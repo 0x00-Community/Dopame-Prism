@@ -8,10 +8,10 @@
 | 等级 | 含义 |
 |---|---|
 | **[S]** | 内网源码 `main`：libacde `8aebd4d`、acdes `9f4a512`、acdev `93d0c5e`、dopame `c0a12ab`（均为 2026-11-20/21）。文档与代码冲突时以代码为准 |
-| **[M]** | 实测：macOS 26.5 / Apple M4，acdev 0.1.1（npm）与 0.1.2 运行时（`pkgs.dopame.ai/acdev/0.1.2/`，sha256 已校验）。探针工程 `waste-file/probe` |
+| **[M]** | 实测：macOS 26.5 / Apple M4，acdev 0.1.1（npm）与 0.1.2 运行时（`pkgs.dopame.ai/acdev/0.1.2/`，sha256 已校验）。探针工程 `work_space/dopame/experiments/platform-probe` |
 | **[U]** | 未验证：Dopame OS 真机（x86_64 + 真实 Vulkan GPU）、Windows 宿主 |
 
-详细报告（在规格包之外，`work_space/dopame/docs/`）：`平台组件与SPEC修正_v2_源码main.md`（源码盘点与 0.1.2 实测）、`平台组件实测与SPEC修正.md`（0.1.1 实测）、`GPU测试报告.md`、`三项结论复核.md`。
+详细报告（在规格包之外，`work_space/dopame/docs/`）：`platform/平台组件与SPEC修正_v2_源码main.md`（源码盘点与 0.1.2 实测）、`platform/平台组件实测与SPEC修正.md`（0.1.1 实测）、`gpu/GPU测试报告.md`、`gpu/三项结论复核.md`。上游源码克隆在 `work_space/dopame/upstream/`。
 
 ## 2. 两种运行形态
 

@@ -290,7 +290,7 @@ repo/
 
 | 阶段 | 交付物 | 进入下一阶段的硬条件 |
 |---|---|---|
-| **G0 — 兼容证明** | C++17 worker demo + Dopame UI + App Backend + 文件分块 + WebGPU tile 预览与一个 WGSL 算子；（第一方发行时）Desktop Service 隔离验证 | T01/T02/T03/T04/T06/T07 在 macOS 宿主（≥0.1.2）通过（v1.1：已由 `waste-file/probe` 完成首轮），并在一台 x86_64 + 真实 Vulkan GPU 的 Dopame OS 机器上复验 |
+| **G0 — 兼容证明** | C++17 worker demo + Dopame UI + App Backend + 文件分块 + WebGPU tile 预览与一个 WGSL 算子；（第一方发行时）Desktop Service 隔离验证 | T01/T02/T03/T04/T06/T07 在 macOS 宿主（≥0.1.2）通过（v1.1：已由 `work_space/dopame/experiments/platform-probe` 完成首轮），并在一台 x86_64 + 真实 Vulkan GPU 的 Dopame OS 机器上复验 |
 | **G1 — 核心契约** | Document IR、Edit DSL、Native RPC、Tile/Color/Policy Schema、CI 构建矩阵 | Schema 评审冻结、对抗性冲突测试、C++17 type tests |
 | **G2 — 最小可用编辑器** | 图层/蒙版/画笔/变换/混合/Undo/PNG/JPEG/基本 PSD 兼容路线 | 人类编辑与 Agent 编辑可互相撤销并记录 provenance |
 | **G3 — 高性能/跨平台** | WGSL GPU 算子全集 + CPU SIMD/WASM 后端、GPU/CPU goldens、缓存/性能目标；（可选）原生离线 GPU 后端 | 4K 测试素材 P95 目标达到工程批准的预算，会话与宿主核心行为一致；压感笔刷依赖缺口 G4 |
