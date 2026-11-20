@@ -6,7 +6,7 @@
 **实现目标**：Dopame OS 优先、macOS / Windows / Linux 开发宿主可运行、C++17 高性能内核、Agent 原生文档编辑  
 **适用对象**：前端、图像算法、渲染、OS 适配、Agent、QA、构建与安全团队
 
-> **平台事实的唯一来源**：[PLATFORM-BASELINE](PLATFORM-BASELINE.md)（内网源码 main 与 0.1.1/0.1.2 实测）。本文出现的平台能力、限制与数据都以它为准；两者不一致时以 PLATFORM-BASELINE 为准并修订本文。
+> **平台事实的唯一来源**：[PLATFORM-BASELINE](PLATFORM-BASELINE.md)（内网源码 main、acdev 0.1.2 实测与 acde-RFC 一致性结果）。本文出现的平台能力、限制与数据都以它为准；两者不一致时以 PLATFORM-BASELINE 为准并修订本文。
 >
 > **核验边界**：本文将 [D] 官方明确支持、[P] 文档出现但存在平台限制/签名不全、[G] 本项目拟定规范、[T] 需目标机器实测、[S] 内网源码确认、[M] 已实测 6 类分开。Dopame API 的权威来源是 `@dopame/acde-api` 当前安装版、配置 schema 和真实运行时；本文不是对其内部内核源码的审计。上一轮 Photoshop 竞品清单共有 25 个功能域、2,720 条末级规划条目；这一数字不是 Adobe 官方独立功能数量，也未全部通过 Photoshop 实机验证。
 
@@ -24,7 +24,7 @@
 
 **ADR-006** — **类型化协议先于实现**：先冻结 Document IR、事务、IPC、Tile、Color、Capability/Policy、Plugin ABI、Crash Recovery 规范，再并行实现画笔、蒙版、变换、生成与滤镜。
 
-**ADR-007（v1.1 新增）** — **区分两种运行形态**：Dopame OS **会话**（acdes，有管家：全部 `fs` 根、`launch.start`、服务、Linux 系统模块）与开发机**宿主窗口**（acdev 单 App 启动器：只有 `fs` 私有目录，没有服务、`launch`、桌面）[S]。产品功能不得依赖只存在于会话中的能力，除非以 `optional` 声明并有降级。开发验证最低使用运行时 0.1.2（0.1.1 不启动 Backend）[M]。
+**ADR-007（v1.1 新增）** — **区分两种运行形态**：Dopame OS **会话**（acdes，有管家：全部 `fs` 根、`launch.start`、服务、Linux 系统模块）与开发机**宿主窗口**（acdev 单 App 启动器：只有 `fs` 私有目录，没有服务、`launch`、桌面）[S]。产品功能不得依赖只存在于会话中的能力，除非以 `optional` 声明并有降级。开发验证使用当前可得的最新运行时（目前为 0.1.2；npm 上的 0.1.1 早于启动 Backend 的提交，不使用）[S]。宿主窗口不安装 `acde:capabilities`（平台缺陷，见 PLATFORM-BASELINE G8）。
 
 **ADR-008（v1.1 新增）** — **WASM-in-Worker 作为 CPU 算子的第二部署形态（模式 W）**：在包含 Web Worker 的运行时上（libacde `31760f6` 之后；0.1.2 还没有），C++17 CPU 算子可以编成 WASM（SIMD，**不开线程**），每个 Worker 一个实例，按瓦片**转移**（零拷贝）ArrayBuffer 并行处理。平台不支持向 Worker 传 SharedArrayBuffer，pthreads 不可用（缺口 G1），因此并行粒度固定为瓦片级。
 
@@ -39,7 +39,7 @@
 | 类别 | 官方模块 | 会话 | 宿主 | 图像编辑器的使用位置 |
 |---|---|---|---|---|
 | 独立应用常用 | `acde:window`, `acde:apps`, `acde:open` | [S] ✅ | [M] ✅ | 窗口、应用互通 |
-| 能力探测 | `acde:capabilities` | [S] ✅ | [M] ❌ 0.1.1/0.1.2 导入均被拒 | 能力探测；宿主上要用 `try { await import() }` 降级 |
+| 能力探测 | `acde:capabilities` | [S] ✅ | [S][M] ❌ 不安装（启动器 `tier: null`） | 能力探测；宿主上要用 `try { await import() }` 降级 |
 | 文件与关联 | `acde:fs`, `acde:openPath`, `acde:handlers` | [S] ✅ 全部根、借出文件夹 | [M] ⚠️ `fs` 只有私有目录（0.1.2） | 文件选择、授权根、分块导入与交付 |
 | 原生程序 | `acde:launch` | [S] `start` ✅（argv 必须匹配已安装 `.desktop`，结果是窗口，没有 stdio）；`embed` ❌ 501 | [M] ❌ 501 | **不用作 Worker 通道**；Worker 由 Backend `child_process` 拉起 |
 | 终端 | `acde:terminal` | [S] ✅ | ❌ | 仅开发/诊断 |
@@ -79,10 +79,10 @@
 | JS 堆 `heapMb` 默认 256，可调高；超限时页面被**直接终止**；ArrayBuffer、WASM、GPU 内存不计入 | 像素放在 ArrayBuffer/WASM/GPU 缓冲中并自设预算；JS 对象图要严格受控 | [S] web.rs:582-597；[M] |
 | App Backend（bun 优先，否则 Node ≥22.3）：随应用启停；崩溃 0.5 秒后重启（每分钟最多 3 次）；停止时向进程组 SIGTERM，3 秒后 SIGKILL；页面经运行时转发到 unix socket（RTT p50 0.15 ms，流式 1.23 GB/s）；WS 单帧 16 MiB、单条消息 64 MiB，Node 不支持 WS | 控制面可用；二进制数据面基于 HTTP 流或（Bun 下）WebSocket；Worker 在 3 秒内落盘 journal | [S] backend.ts、child.rs；[M] 0.1.2 |
 | **没有沙箱**：页面 realm 能拿到 `sys`（读写文件、spawn），Backend 是普通用户进程 | SPEC-08 的边界无法由平台强制，只能靠产品自律加审计（缺口 G6） | [S] webs.md:190-192、sys.rs:151-195 |
-| 运行时版本：npm 最新 0.1.1（宿主窗口不启动 Backend）；0.1.2 只发了一半（`pkgs.dopame.ai/acdev/0.1.2/`）；Worker 只在 main | 开发验证最低 0.1.2；锁定版本并记录 | [M]；PLATFORM-BASELINE §4 |
+| 运行时版本：npm 停在 0.1.1（不使用）；0.1.2 只发了一半（`pkgs.dopame.ai/acdev/0.1.2/`），是当前可得的最新版；Worker 只在 main | 只在最新可得运行时上测试；锁定版本并记录；版本更新后重测 | [S][M]；PLATFORM-BASELINE §4 |
 | CLI 命令名为 `acdev`（npm 包同时提供 `acde`） | 构建脚本统一使用 `acdev` | [M] |
 
-**文档差异提醒**：官方网页文档与运行时自带 skill 存在多处与实际行为不符（如 WebGL2“返回 null”实际可用，`createImageBitmap`“不支持”实际可用，宿主窗口“支持 Backend/desktop”在 0.1.1 中并不成立）。以 [PLATFORM-BASELINE](PLATFORM-BASELINE.md) 记录的源码与实测为准。
+**文档差异提醒**：官方网页文档与运行时自带 skill 存在多处与实际行为不符（如 WebGL2“返回 null”实际可用，`createImageBitmap`“不支持”实际可用，宿主窗口“支持 desktop”实际上需要管家）。以 [PLATFORM-BASELINE](PLATFORM-BASELINE.md) 记录的源码与实测为准。
 
 ## 2. 分层规范：S0–S7，另设 A0–A3 Agent 控制平面
 
@@ -113,7 +113,7 @@ Dopame App 进程（acdes runtime app / acdev 单 App 启动器）
        └── App Backend (bun 优先 / Node)：随应用启停，进程组回收
             ├── Capability/Access Broker（产品自建，平台不强制）
             ├── Native RPC Client + Binary Tile Gateway (HTTP 流)
-            └── child_process → C++17 editor-worker（stdio 帧协议，实测 5.9 GB/s）
+            └── child_process → C++17 editor-worker（stdio 帧协议，实测 6.0 GB/s）
                  ├── DocumentGraph + Transaction + Undo + AssetStore + Journal
                  ├── Brush/Mask/Blend/Geometry/Color/Effect/Codec 的 CPU 实现
                  └── CPU SIMD（原生 Metal/D3D12/Vulkan 只作离线可选后端）
@@ -268,7 +268,7 @@ repo/
 
 ## 7. 必须实测的 Dopame 关键兼容点
 
-> v1.1：状态列来自 [PLATFORM-BASELINE](PLATFORM-BASELINE.md)（[S] 源码 / [M] macOS 实测 0.1.1、0.1.2）。Dopame OS 真机结果仍待补。
+> v1.1：状态列来自 [PLATFORM-BASELINE](PLATFORM-BASELINE.md)（[S] 源码 / [M] macOS 实测 acdev 0.1.2）。Dopame OS 真机结果仍待补。
 
 | 测试编号 | 测试点 | 成功判据 | 未通过时退路 | v1.1 状态 |
 |---|---|---|---|---|
@@ -285,6 +285,7 @@ repo/
 | T11 | 指针与数位板输入 | 压力、倾角、合并事件采样率满足笔刷需求 | 鼠标插值笔刷；压感功能标为不可用 | [S] ❌ `pressure` 固定 0.5、合并事件是空壳（缺口 G4） |
 | T12 | Worker 与模式 W | Worker 并行、瓦片转移、WASM SIMD | 原生 Worker 或单线程 WASM | [S] main ✅；[M] 0.1.2 ❌（没有 Worker）；SAB 不可传（缺口 G1） |
 | T13 | 运行时版本与形态 | 记录 `acdev --version`、`ACDEV_RUNTIME`、会话/宿主 | — | 必填，每次验收记录 |
+| T14 | acde-RFC 一致性 | 目标运行时在 app 范围（第一方发行时加 shell 范围）通过 RFC 一致性测试 | 记录未通过项，按 PLATFORM-BASELINE 降级 | [M] 0.1.2 宿主窗口 fail（`acde:capabilities` 缺失，见 PLATFORM-BASELINE §6） |
 
 ## 8. 研发阶段与优先级
 
@@ -330,6 +331,6 @@ repo/
 - [10] [acde 测试 API](https://docs.dopame.ai/zh/guide/testing/)
 - [11] [配置](https://docs.dopame.ai/zh/reference/config/)
 - [12] [MCP / 调试工具](https://docs.dopame.ai/zh/guide/mcp/)
-- [13] [PLATFORM-BASELINE](PLATFORM-BASELINE.md)：内网源码 libacde `8aebd4d`、acdes `9f4a512`、acdev `93d0c5e`、dopame `c0a12ab` 与 0.1.1/0.1.2 实测（v1.1 起优先于 [1]–[12]）
+- [13] [PLATFORM-BASELINE](PLATFORM-BASELINE.md)：内网源码 libacde `1cb32a6`、acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab`、acde-RFC `3bbf237`、acdev 0.1.2 实测与 RFC 0.1 一致性结果（v1.1 起优先于 [1]–[12]）
 
 每次升级 Dopame CLI / runtime，必须生成 `API_DIFF.md`（新增/删除方法、能力需求变化、平台差异），运行 `acde check --platform`（或安装版相应命令）、端到端测试和 native ABI 回归。所有协议须可追溯到明确 schema 版本/ADR；未经评审不得破坏下游插件和已有文档兼容性。

@@ -2,7 +2,7 @@
 
 ## v1.1（2026-11-21）：平台修订
 
-依据：[PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md)，内容来自内网源码 main（libacde `8aebd4d`、acdes `9f4a512`、acdev `93d0c5e`、dopame `c0a12ab`）与 macOS 上 acdev 0.1.1、0.1.2 的实测。
+依据：[PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md)，内容来自内网源码 main（libacde `1cb32a6`、acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab`、acde-RFC `3bbf237`）、macOS 上 acdev 0.1.2 的实测与 acde-RFC 0.1 一致性结果。只采用当前可得的最新运行时的测试，旧版本测试已删除。
 
 ### 新增
 - `architecture/PLATFORM-BASELINE.md`：平台能力基线，包括两种运行形态、能力矩阵、运行时版本和平台缺口 G1–G13。是平台事实的唯一来源。
@@ -10,6 +10,7 @@
 - ARCH-EDIT-001 **ADR-008 / 模式 W**：C++17 CPU 算子编成 WASM，在 Worker 中按瓦片转移并行。
 - ARCH-EDIT-001 §7：新增 T11（数位板输入）、T12（Worker 与模式 W）、T13（运行时版本与形态），并给 T01–T10 加了状态列。
 - 各 SPEC 新增“§9 平台约束（v1.1）”。
+- PLATFORM-BASELINE §6：官方 acde-RFC 0.1 一致性结果；ARCH-EDIT-001 §7 新增 T14。
 
 ### 修改（设计方向）
 - **ADR-001**：交互期 GPU 算子改为 WGSL，在页面 WebGPU 上执行；原生 Metal/D3D12/Vulkan 降为离线可选后端。原因：没有任何零拷贝途径能把原生 GPU 结果送进页面；而页面 WebGPU 已支持 compute、原子操作、`mapAsync`，实测 4096² pass 4.66 ms。

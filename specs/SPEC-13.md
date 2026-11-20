@@ -57,5 +57,5 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 
 - Spike 结果（macOS 宿主，acdev 0.1.2）[M]：构建会把 `public/bin/worker` 原样复制并保留可执行位；Backend 用 `import.meta.url` 定位并拉起；页面→Backend→Worker 闭环可用；`acdev stop` 时 Backend、Worker 及普通子进程都会被回收，自己 `setsid` 的孙进程在 macOS 上残留。
 - 已知风险：`public/` 下的二进制同时作为网页资源对外提供（可以通过 `/app/<id>/bin/…` 下载）[M]；在缺口 G5 解决前，二进制中不得包含密钥。
-- 运行时版本：npm 上的 0.1.1 在宿主窗口中不启动 Backend，开发验证最低用 0.1.2 [M]；第三方包安装到 `$XDG_DATA_HOME/acde/packages/<id>`（桌面的 `packages.install`），或作为系统包放到 `/usr/share/acde/packages` [S]。
+- 运行时版本：只在当前可得的最新运行时（目前 0.1.2）上验收，版本更新后重测；npm 上的 0.1.1 不使用 [S]；第三方包安装到 `$XDG_DATA_HOME/acde/packages/<id>`（桌面的 `packages.install`），或作为系统包放到 `/usr/share/acde/packages` [S]。
 

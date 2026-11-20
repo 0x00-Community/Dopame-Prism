@@ -57,5 +57,5 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 
 - 平台没有 Landlock/seccomp；页面 realm 能拿到运行时的 `sys`（读写文件、spawn）；Backend 和原生 Worker 是普通用户进程，可以读整个 home [S][M]。
 - Backend 不能导入 `acde:` 模块，也拿不到用户所选文件的路径；授权只能以“句柄读出的字节”形式经页面传给 Backend（缺口 G7）[S]。
-- 只有相机、麦克风、空闲检测会弹出用户授权；其他能力在清单里声明即授予 [S]。宿主窗口中 `acde:capabilities` 导入被拒（0.1.1/0.1.2 实测）[M]，能力探测须用动态 `import()` 加降级。
+- 只有相机、麦克风、空闲检测会弹出用户授权；其他能力在清单里声明即授予 [S]。宿主窗口不安装 `acde:capabilities`（启动器 `tier: null`）[S][M]，能力探测须用动态 `import()` 加降级。
 

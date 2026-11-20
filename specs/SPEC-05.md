@@ -57,7 +57,7 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 
 以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
 
-- WebGPU 实测（macOS 0.1.2）[M]：4096² f32 的 pass（workgroup 共享内存 + 原子直方图）4.66 ms（timestamp-query），`mapAsync` 回读 64 MB 3.8 ms 且不阻塞主线程。WebGL2 散射法做同样的直方图需要 173–271 ms，因此 WebGL2 只作显示回退，不作计算后端。
+- WebGPU 实测（macOS 0.1.2）[M]：4096² f32 的 pass（workgroup 共享内存 + 原子直方图）4.66 ms（timestamp-query），`mapAsync` 回读 64 MB 3.8 ms 且不阻塞主线程。WebGL2 散射法做同样的直方图需要 150–241 ms [M]，因此 WebGL2 只作显示回退，不作计算后端。
 - 派发单维上限 65535（标准值）：像素数 ÷ workgroup 大小超过 65535 时（如 4096²、workgroup 256 得到 65536）必须用二维或三维派发 [M]。
 - Worker 里没有 WebGPU [S]：所有 GPU 提交都在页面主线程，调度器必须是异步的。
 - `navigator.hardwareConcurrency` 固定报 4 [S]：模式 W 的 Worker 数不能据此确定；原生 Worker 用 `std::thread::hardware_concurrency()`（实测 10）。原生 4096² 盒式模糊：1 线程 831 ms，10 线程 197 ms [M]。

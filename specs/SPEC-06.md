@@ -56,6 +56,6 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
 
 - 页面↔Backend：fetch/XHR/SSE 经运行时转发到 unix socket，RTT p50 0.15 ms [M]；WebSocket 单帧 16 MiB、单条消息 64 MiB，**Node 后端不支持 WebSocket 升级**，需要 Bun [S][M]。控制面用 HTTP；事件订阅用 SSE 或长轮询。
-- Backend↔原生 Worker：`u8 cmd | u32 len | payload` 帧协议，实测 5.9 GB/s [M]；Worker 在 stdin EOF 时必须退出。
+- Backend↔原生 Worker：`u8 cmd | u32 len | payload` 帧协议，实测 6.0 GB/s [M]；Worker 在 stdin EOF 时必须退出。
 - Backend 崩溃后 0.5 秒重启（每分钟最多 3 次）[S]：handshake 必须在每次重启后重做，挂起的请求返回 `retryable`。
 
