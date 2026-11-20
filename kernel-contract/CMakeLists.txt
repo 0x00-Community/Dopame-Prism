@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.16)
+project(dopame_editor_contracts VERSION 1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+add_library(editor_contracts INTERFACE)
+target_include_directories(editor_contracts INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/contracts)
+add_executable(contracts_smoke tests/contracts_smoke.cpp)
+target_link_libraries(contracts_smoke PRIVATE editor_contracts)
+enable_testing()
+add_test(NAME contracts_smoke COMMAND contracts_smoke)
+# The file proves only that contract type definitions compile. It does NOT implement rendering.
