@@ -1,6 +1,6 @@
 # SPEC-04 — Color Pipeline / 色彩与 Alpha
 
-> 状态：Draft for Implementation · 版本：1.0.0 · 语言：C++17 + TypeScript · 责任层：S4
+> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：S4
 
 ## 1. 目标与边界
 
@@ -49,4 +49,13 @@
 
 ## 8. 官方平台边界
 
-Dopame 公开 API 与本规范的自研接口严格分开。有关 `acde:inspect`、ServiceContext、Backend 和原生启动能力，以官方最新文档及本地 SDK 实测为准：https://docs.dopame.ai/zh/reference/service/ 。
+Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限制与实测数据以 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md) 为准（v1.1 起取代官方网页文档作为依据），并注明会话 / 宿主与运行时版本。
+
+## 9. 平台约束（v1.1）
+
+以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
+
+- 显示输出只有 **sRGB 8 bit**：2D canvas 的 `colorSpace`、WebGL 的 `drawingBufferColorSpace`/`drawingBufferStorage`、WebGPU canvas 的 `colorSpace`/`toneMapping` 都不生效，WebGPU canvas 实际分配 RGBA8 [S][M]。
+- 工作空间可以是线性 16F/32F（WebGPU 存储缓冲或纹理；`float32-filterable`、`shader-f16` 取决于适配器），但预览必须在着色器里转换到 sRGB 8 bit；Display P3 只用于工作空间和导出的测试向量，**不作为预览验收项**，直到缺口 G10 解决。
+- CPU（C++17 scalar）是色彩转换的 golden；WGSL 实现按 SPEC-05 的容差矩阵与之对比。
+

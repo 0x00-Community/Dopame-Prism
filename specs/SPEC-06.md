@@ -1,6 +1,6 @@
 # SPEC-06 — Native RPC / 控制面协议
 
-> 状态：Draft for Implementation · 版本：1.0.0 · 语言：C++17 + TypeScript · 责任层：S1/S2
+> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：S1/S2
 
 ## 1. 目标与边界
 
@@ -16,7 +16,7 @@
 2. **MUST** 请求包括 protocolVersion/requestId/sessionId/method/traceId/deadlineMs；响应必须有规范错误码。
 3. **MUST** 建立 handshake 协商 schemaVersion、capabilities、limits、endianness；不兼容时明确拒绝。
 4. **MUST** 所有有副作用调用支持 idempotencyKey；取消与过期请求不可形成隐式提交。
-5. **MUST** 本机传输应具备身份验证、权限隔离和长度限制；不能开放无鉴权公网端口。
+5. **MUST** 本机传输应具备身份验证、权限隔离和长度限制；不能开放无鉴权公网端口。平台约束：Backend 的 `listen()` 被改写为运行时目录下的 unix socket（macOS 路径不超过 104 字节），只有本应用页面能经运行时访问；Backend↔原生 Worker 使用 stdio 帧协议（父子进程私有管道），不另开 socket。
 
 ## 4. 接口与数据模型
 
@@ -49,4 +49,13 @@
 
 ## 8. 官方平台边界
 
-Dopame 公开 API 与本规范的自研接口严格分开。有关 `acde:inspect`、ServiceContext、Backend 和原生启动能力，以官方最新文档及本地 SDK 实测为准：https://docs.dopame.ai/zh/reference/service/ 。
+Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限制与实测数据以 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md) 为准（v1.1 起取代官方网页文档作为依据），并注明会话 / 宿主与运行时版本。
+
+## 9. 平台约束（v1.1）
+
+以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
+
+- 页面↔Backend：fetch/XHR/SSE 经运行时转发到 unix socket，RTT p50 0.15 ms [M]；WebSocket 单帧 16 MiB、单条消息 64 MiB，**Node 后端不支持 WebSocket 升级**，需要 Bun [S][M]。控制面用 HTTP；事件订阅用 SSE 或长轮询。
+- Backend↔原生 Worker：`u8 cmd | u32 len | payload` 帧协议，实测 5.9 GB/s [M]；Worker 在 stdin EOF 时必须退出。
+- Backend 崩溃后 0.5 秒重启（每分钟最多 3 次）[S]：handshake 必须在每次重启后重做，挂起的请求返回 `retryable`。
+

@@ -1,0 +1,42 @@
+# 变更记录
+
+## v1.1（2026-11-21）：平台修订
+
+依据：[PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md)，内容来自内网源码 main（libacde `8aebd4d`、acdes `9f4a512`、acdev `93d0c5e`、dopame `c0a12ab`）与 macOS 上 acdev 0.1.1、0.1.2 的实测。
+
+### 新增
+- `architecture/PLATFORM-BASELINE.md`：平台能力基线，包括两种运行形态、能力矩阵、运行时版本和平台缺口 G1–G13。是平台事实的唯一来源。
+- ARCH-EDIT-001 **ADR-007**：区分 Dopame OS 会话与开发机宿主窗口。
+- ARCH-EDIT-001 **ADR-008 / 模式 W**：C++17 CPU 算子编成 WASM，在 Worker 中按瓦片转移并行。
+- ARCH-EDIT-001 §7：新增 T11（数位板输入）、T12（Worker 与模式 W）、T13（运行时版本与形态），并给 T01–T10 加了状态列。
+- 各 SPEC 新增“§9 平台约束（v1.1）”。
+
+### 修改（设计方向）
+- **ADR-001**：交互期 GPU 算子改为 WGSL，在页面 WebGPU 上执行；原生 Metal/D3D12/Vulkan 降为离线可选后端。原因：没有任何零拷贝途径能把原生 GPU 结果送进页面；而页面 WebGPU 已支持 compute、原子操作、`mapAsync`，实测 4096² pass 4.66 ms。
+- **ADR-002**：Worker 由 Backend 的 `child_process` 拉起；服务、`ctx.inspect`、shell 模块只给桌面包，第三方编辑器不可用。
+- **ADR-004**：平台没有共享内存、纹理导入和 slots 嵌入，“逐平台升级”改为依赖平台缺口；跨进程回传不用于每帧反馈。
+- **ADR-005**：Spike 结论：没有原生组件清单字段，二进制放在 `public/`，按架构自行选择，由进程组回收。
+- §2.1：取消 v1.0 讨论中的“slots 嵌入原生视口”（Dopame OS 上返回 501）；模式 B 只限第一方桌面发行。
+- SPEC-05 MUST 3、4，新增 MUST 6；SPEC-06 MUST 5；SPEC-07 MUST 1、5；SPEC-08 MUST 4；SPEC-13 MUST 1、2、4。
+
+### 修改（事实更正）
+- 官方网页文档写 WebGL2“返回 null”，实际可用；`createImageBitmap`“不支持”，实际可用；WebGPU“只在 Linux”，实际 macOS 宿主也有（0.1.2 起）。
+- `acde:launch` 不适合作为 Worker 通道：`start` 只接受已安装 `.desktop`、没有 stdio、宿主上返回 501；`embed` 在任何环境都返回 501。
+- 指针没有数位板支持：`pressure` 固定 0.5，合并事件是空壳。
+
+### 派生文件待同步
+以下文件仍是 v1.0 内容，需要用生成脚本重出：
+
+| 文件 | 过时内容 |
+|---|---|
+| `Dopame-PS-Atlas.html` | 组件 P13 的说明“原生后端以 Metal、D3D12、Vulkan 为设计目标”（应改为 WebGPU/WGSL 为交互后端，原生 GPU 离线可选）；P17 的输出“WebGL2 预览画面”（应改为 WebGPU，回退 WebGL2）；内嵌的 SPEC 正文（尤其 SPEC-05 MUST 3、4、6，SPEC-07 MUST 1、5，SPEC-08 MUST 4，SPEC-13 MUST 1、2、4）；旧标准 STD-006 的“Vulkan/Metal/D3D12/CPU 统一执行计划” |
+| `Dopame-PS-Overview.pdf` | 涉及 GPU 后端（Metal/D3D12/Vulkan）与 WebGL2 视口的图示，以及模式 B 的适用范围（未逐页核对，重出时一并检查）；规范依赖关系不变 |
+| `architecture/Dopame-PS-Architecture.drawio` | 进程节点与 GPU 节点同上 |
+| `indexes/Dopame-PS-Relations.xlsx` | 「宿主接口基线」表的状态需要按 PLATFORM-BASELINE §3 改为会话 / 宿主两列 |
+
+### 未改动
+- `kernel-contract/`（C++/TS 契约与 Schema 不涉及平台假设）。
+- SPEC-01、SPEC-02 的正文（只更新了 §8 的依据链接）。
+
+## v1.0（2026-11-20）
+初始规格包（ARCH-EDIT-001 v1.0，SPEC-01–13 v1.0.0）。

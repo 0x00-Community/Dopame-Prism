@@ -1,6 +1,6 @@
 # SPEC-05 — CPU/GPU Operator & Scheduler / 算子调度
 
-> 状态：Draft for Implementation · 版本：1.0.0 · 语言：C++17 + TypeScript · 责任层：S4/S5
+> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：S4/S5
 
 ## 1. 目标与边界
 
@@ -14,15 +14,17 @@
 
 1. **MUST** 以 C++17 定义稳定的 IImageOp 语义层，不暴露平台 GPU 句柄给上层文档对象。
 2. **MUST** 每个算子声明输入/输出格式、ROI 扩展、tile halo、确定性、并行性及缓存键。
-3. **MUST** 优先 CPU reference 语义，然后实现 CPU SIMD 与 Metal/D3D12/Vulkan 后端。
-4. **MUST** 运行时按设备能力、数据规模、传输成本和预算选择后端；CPU fallback 必须存在。
+3. **MUST** 优先 CPU reference 语义，然后实现 CPU SIMD 与 **WebGPU（WGSL，在页面执行）** 后端；C++17→WASM（模式 W）为第二 CPU 后端；Metal/D3D12/Vulkan 原生后端为可选的离线后端（ARCH-EDIT-001 ADR-001 v1.1）。
+4. **MUST** 运行时按设备能力、数据规模、传输成本和预算选择后端；CPU fallback 必须存在：Dopame OS 会话在 `cpu`、`detour`、`gles` 绘制模式下以及 Windows 宿主上都**没有 WebGPU**。
 5. **MUST** 建立 Effect DAG 的脏区传播、任务取消、异步完成和调度优先级。
+6. **MUST** 页面 WebGPU 与显示渲染共用同一个 GPU 设备、没有独立计算队列：单次提交的 GPU 作业应切到不超过一帧预算（8–16 ms），长作业分块提交并可取消，避免推迟 UI 帧。
 
 ## 4. 接口与数据模型
 
 - `IImageOp::describe/execute`
 - `OpDescriptor{inputs,output,halo,determinism,requiredCapabilities}`
 - `BackendRegistry::select/execute`
+- `GpuKernel{wgsl, workgroupSize, dispatch(2D), bindings, cpuReference}`（页面侧，TS）
 
 规范所列符号若与仓库示例源码不一致，先更新 Schema 和版本记录，再修改调用方；不得悄悄改变对外契约。
 
@@ -49,4 +51,15 @@
 
 ## 8. 官方平台边界
 
-Dopame 公开 API 与本规范的自研接口严格分开。有关 `acde:inspect`、ServiceContext、Backend 和原生启动能力，以官方最新文档及本地 SDK 实测为准：https://docs.dopame.ai/zh/reference/service/ 。
+Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限制与实测数据以 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md) 为准（v1.1 起取代官方网页文档作为依据），并注明会话 / 宿主与运行时版本。
+
+## 9. 平台约束（v1.1）
+
+以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
+
+- WebGPU 实测（macOS 0.1.2）[M]：4096² f32 的 pass（workgroup 共享内存 + 原子直方图）4.66 ms（timestamp-query），`mapAsync` 回读 64 MB 3.8 ms 且不阻塞主线程。WebGL2 散射法做同样的直方图需要 173–271 ms，因此 WebGL2 只作显示回退，不作计算后端。
+- 派发单维上限 65535（标准值）：像素数 ÷ workgroup 大小超过 65535 时（如 4096²、workgroup 256 得到 65536）必须用二维或三维派发 [M]。
+- Worker 里没有 WebGPU [S]：所有 GPU 提交都在页面主线程，调度器必须是异步的。
+- `navigator.hardwareConcurrency` 固定报 4 [S]：模式 W 的 Worker 数不能据此确定；原生 Worker 用 `std::thread::hardware_concurrency()`（实测 10）。原生 4096² 盒式模糊：1 线程 831 ms，10 线程 197 ms [M]。
+- 模式 W 需要包含 Web Worker 的运行时（libacde `31760f6`，0.1.2 没有）；不能向 Worker 传 SharedArrayBuffer，所以 WASM 不能多线程（缺口 G1），并行按瓦片转移实现。
+

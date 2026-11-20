@@ -1,6 +1,6 @@
 # SPEC-10 — Journal & Recovery / 持久化恢复
 
-> 状态：Draft for Implementation · 版本：1.0.0 · 语言：C++17 + TypeScript · 责任层：S2/S3
+> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：S2/S3
 
 ## 1. 目标与边界
 
@@ -49,4 +49,13 @@
 
 ## 8. 官方平台边界
 
-Dopame 公开 API 与本规范的自研接口严格分开。有关 `acde:inspect`、ServiceContext、Backend 和原生启动能力，以官方最新文档及本地 SDK 实测为准：https://docs.dopame.ai/zh/reference/service/ 。
+Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限制与实测数据以 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md) 为准（v1.1 起取代官方网页文档作为依据），并注明会话 / 宿主与运行时版本。
+
+## 9. 平台约束（v1.1）
+
+以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
+
+- Backend 停止时：向进程组发 SIGTERM，3 秒后 SIGKILL [S]。journal 必须由原生 Worker 自己落盘，并在 3 秒内完成；Worker 在 stdin EOF 时开始安全退出。
+- **应用崩溃后不会被重启**（向桌面发 `windowcrash`）；页面 JS 堆超限会被直接终止；Backend 崩溃后 0.5 秒重启，每分钟最多 3 次 [S]。恢复流程必须在下次打开文档时完成，不依赖进程存活。
+- `suspend`/`resume` 已声明但运行时不发送 [S]：自动保存不能依赖这两个事件，要按时间或操作次数触发。
+

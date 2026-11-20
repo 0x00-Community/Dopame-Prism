@@ -1,6 +1,6 @@
 # SPEC-07 — Asset Data Plane / 分块数据通道
 
-> 状态：Draft for Implementation · 版本：1.0.0 · 语言：C++17 + TypeScript · 责任层：S2
+> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：S2
 
 ## 1. 目标与边界
 
@@ -12,11 +12,11 @@
 
 ## 3. 强制设计要求
 
-1. **MUST** 大图、PSD、缓存与 GPU 结果只能通过分块 I/O、共享内存或受控文件句柄传输。
+1. **MUST** 大图、PSD、缓存与 GPU 结果只能通过分块 I/O 或受控文件句柄传输。平台目前**没有**页面↔原生的共享内存（缺口 G2），该选项在缺口解决前不可用。
 2. **MUST** 控制消息仅承载 AssetRef/TileTicket/元数据，数据通道传像素块。
 3. **MUST** AssetStore 提供哈希校验、流式读取、seek/range、写临时文件与原子 rename。
 4. **MUST** 跨进程引用采用 owner/lease/expiry 协议；禁止无界增长。
-5. **MUST** 不得假设 Dopame WebGL 与 Native GPU 纹理支持零拷贝；先使用可靠的像素回传路径。
+5. **MUST** 不得假设 Dopame 页面 GPU 与原生 GPU 之间有零拷贝：平台不支持 `importExternalTexture`，`launch.embed` 返回 501（缺口 G3）。跨进程像素回传只用于视口刷新、提交同步和导入导出，**不用于每帧反馈**。
 
 ## 4. 接口与数据模型
 
@@ -49,4 +49,13 @@
 
 ## 8. 官方平台边界
 
-Dopame 公开 API 与本规范的自研接口严格分开。有关 `acde:inspect`、ServiceContext、Backend 和原生启动能力，以官方最新文档及本地 SDK 实测为准：https://docs.dopame.ai/zh/reference/service/ 。
+Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限制与实测数据以 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md) 为准（v1.1 起取代官方网页文档作为依据），并注明会话 / 宿主与运行时版本。
+
+## 9. 平台约束（v1.1）
+
+以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
+
+- `acde:fs` 限制 [S][M]：整文件读写 64 MiB；`readRange`/`writeChunk` 每次 16 MiB（超限 `EFBIG`/413）；`getFile()` 超过 64 MiB 时按 4 MiB 流式读。实测写 1.3–1.7 GB/s、`readRange` 6.2 GB/s。
+- 用户文件交给原生 Worker 的唯一路径是“页面句柄流式读 → POST/流给 Backend → stdio 给 Worker”（缺口 G7）。不得依赖 `acde:fs` 私有目录在磁盘上的实际位置（`~/.local/share/acde/files/<id>/`）让 Backend 直接读取，这是未写进文档的实现细节。
+- 传输实测 [M]：页面→Backend 流式下载 1.23 GB/s、POST 0.47–0.73 GB/s；页面→Backend→Worker 往返 64 MB 约 755 MB/s；4K 视口 40 块 512² 瓦片 41 ms。
+

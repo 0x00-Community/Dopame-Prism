@@ -1,6 +1,8 @@
 # Dopame-PS 规格包
 
-C++17 设计基线 · ARCH-EDIT-001 v1.0 · 整理日期 2026-11-20
+C++17 设计基线 · ARCH-EDIT-001 **v1.1** · 整理日期 2026-11-20 · 平台修订 2026-11-21（见 [CHANGELOG](CHANGELOG.md)）
+
+> **v1.1 说明**：Markdown 源文件（`architecture/*.md`、`specs/*.md`）已按平台源码与实测修订，平台事实统一记在 [PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md)。**派生文件尚未重新生成**，仍是 v1.0 内容：`Dopame-PS-Atlas.html`、`Dopame-PS-Overview.pdf`、`architecture/Dopame-PS-Architecture.drawio`、`indexes/Dopame-PS-Relations.xlsx`。具体过时之处见 CHANGELOG「派生文件待同步」。两者冲突时以 Markdown 为准。
 
 **先打开 [全量架构、组件与功能图](Dopame-PS-Atlas.html)。** 点击“复用矩阵”中的一个方格，看到功能域、组件归属及其主要规范。点击“功能树”，可从 25 个域展开到每个原始 ID。HTML 的数据、图形和导航都在文件内，可下载到本地离线使用。
 
@@ -11,6 +13,7 @@ C++17 设计基线 · ARCH-EDIT-001 v1.0 · 整理日期 2026-11-20
 | 修改节点图 | [可编辑架构图](architecture/Dopame-PS-Architecture.drawio)。在 diagrams.net 桌面程序打开，第一页是可点选的矩阵，另有 25 页按域展开的全量功能树 |
 | 确定一个组件需要遵守的条款 | [20 个组件目录](Dopame-PS-Atlas.html#components) → 组件 → 主要／协作 SPEC → 验收用例；[规范索引与旧标准衔接](specs/README.md)链接全部规范原文 |
 | 查看架构决策、进程边界、平台与部署假设 | [架构基线 ARCH-EDIT-001](architecture/ARCH-EDIT-001.md) |
+| 查 Dopame 平台实际提供什么、限制与实测数据 | [平台能力基线 PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md) |
 | 核对 C++、TypeScript 与 wire 协议 | [契约对照与可运行的类型检查示例](kernel-contract/README.md) |
 | 用表格筛选全部记录、交接给各领域负责人 | [关系索引工作簿](indexes/Dopame-PS-Relations.xlsx)。含末级 ID、规则、源状态、Agent 能力、宿主接口和旧标准 |
 

@@ -1,6 +1,6 @@
 # SPEC-09 — Agent-Native Runtime / 原生 Agent 接口
 
-> 状态：Draft for Implementation · 版本：1.0.0 · 语言：C++17 + TypeScript · 责任层：A0–A3
+> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：A0–A3
 
 ## 1. 目标与边界
 
@@ -49,4 +49,13 @@
 
 ## 8. 官方平台边界
 
-Dopame 公开 API 与本规范的自研接口严格分开。有关 `acde:inspect`、ServiceContext、Backend 和原生启动能力，以官方最新文档及本地 SDK 实测为准：https://docs.dopame.ai/zh/reference/service/ 。
+Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限制与实测数据以 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md) 为准（v1.1 起取代官方网页文档作为依据），并注明会话 / 宿主与运行时版本。
+
+## 9. 平台约束（v1.1）
+
+以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
+
+- 服务、`ctx.inspect`、shell 模块只给桌面包；第三方应用属于 third-party 级别 [S]。A0（System Observer）只有在编辑器作为第一方桌面组件发布时才实现；第三方发行版只实现 A1–A3。
+- 宿主窗口（开发机）没有管家，也没有服务，A0 只能在 Dopame OS 会话中开发和验收 [S]。
+- 第一方桌面 dopame 的 agent 栈（assistant 服务、agentrt、pi + bwrap jail）可作为 A2 预算与隔离的参照（dopame `docs/harness.md`）。
+

@@ -1,6 +1,6 @@
 # SPEC-08 — Host Permission Broker / 宿主授权
 
-> 状态：Draft for Implementation · 版本：1.0.0 · 语言：C++17 + TypeScript · 责任层：S1/A2
+> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：S1/A2
 
 ## 1. 目标与边界
 
@@ -15,7 +15,7 @@
 1. **MUST** Dopame 授权从 Host Adapter 进入；不得把宿主直接授予 JS 的能力无验证转发给 Native Worker。
 2. **MUST** 授权令牌必须绑定 principal、resource、operations、expiry、scope 与审计信息。
 3. **MUST** Agent 提议不等于用户授权；敏感写文件、外传模型、进程执行需独立审批。
-4. **MUST** 撤权必须可传播至运行中任务；Worker 只访问显式允许的文件/服务。
+4. **MUST** 撤权必须可传播至运行中任务；Worker 只访问显式允许的文件/服务。平台**没有沙箱**（缺口 G6），这一条由产品代码自律与审计保证，规范和对外说明中不得声称由平台强制。
 5. **MUST** 区分 App、Shell、System Service 权限等级；禁止默认借用桌面超级权限。
 
 ## 4. 接口与数据模型
@@ -49,4 +49,13 @@
 
 ## 8. 官方平台边界
 
-Dopame 公开 API 与本规范的自研接口严格分开。有关 `acde:inspect`、ServiceContext、Backend 和原生启动能力，以官方最新文档及本地 SDK 实测为准：https://docs.dopame.ai/zh/reference/service/ 。
+Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限制与实测数据以 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md) 为准（v1.1 起取代官方网页文档作为依据），并注明会话 / 宿主与运行时版本。
+
+## 9. 平台约束（v1.1）
+
+以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
+
+- 平台没有 Landlock/seccomp；页面 realm 能拿到运行时的 `sys`（读写文件、spawn）；Backend 和原生 Worker 是普通用户进程，可以读整个 home [S][M]。
+- Backend 不能导入 `acde:` 模块，也拿不到用户所选文件的路径；授权只能以“句柄读出的字节”形式经页面传给 Backend（缺口 G7）[S]。
+- 只有相机、麦克风、空闲检测会弹出用户授权；其他能力在清单里声明即授予 [S]。宿主窗口中 `acde:capabilities` 导入被拒（0.1.1/0.1.2 实测）[M]，能力探测须用动态 `import()` 加降级。
+

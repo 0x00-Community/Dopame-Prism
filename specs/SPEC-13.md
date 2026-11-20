@@ -1,6 +1,6 @@
 # SPEC-13 — Native Packaging & Lifecycle / 部署生命周期
 
-> 状态：Draft for Implementation · 版本：1.0.0 · 语言：C++17 + TypeScript · 责任层：S1
+> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：S1
 
 ## 1. 目标与边界
 
@@ -12,10 +12,10 @@
 
 ## 3. 强制设计要求
 
-1. **MUST** 在安装开发之前先通过 Dopame Native Worker 启动可行性 Spike。
-2. **MUST** 针对 macOS arm64、Windows x64、Linux x64 构建并签名/校验原生 worker。
+1. **MUST** 在安装开发之前先通过 Dopame Native Worker 启动可行性 Spike。（v1.1：macOS 宿主首轮已完成，结论见 §9；Dopame OS 真机待复验。）
+2. **MUST** 针对 macOS arm64、Windows x64、Linux x64（即 Dopame OS 目标，镜像目前只有 x86_64）构建并签名/校验原生 worker；签名由产品自行校验，平台不提供（缺口 G5）。
 3. **MUST** 定义 app/backend/service/worker 各自启动顺序、健康检查、升级与退出时资源释放。
-4. **MUST** Dopame 未承诺 Native Sidecar 自动打包，必须实机确认后才能将该路径写为正式依赖。
+4. **MUST** Dopame 未承诺 Native Sidecar 自动打包（v1.1 已确认：清单没有原生组件字段）。正式路径为：二进制随包放在 `public/` 下按 `os-arch` 分目录，由 Backend 用 `child_process` 拉起；**不使用 `acde:launch.start`**（它只接受已安装 `.desktop`、没有 stdio、宿主上返回 501）。
 5. **MUST** 需要独立应用 fallback，不依赖 Desktop Service 存在才能打开本地图像编辑器。
 
 ## 4. 接口与数据模型
@@ -49,4 +49,13 @@
 
 ## 8. 官方平台边界
 
-Dopame 公开 API 与本规范的自研接口严格分开。有关 `acde:inspect`、ServiceContext、Backend 和原生启动能力，以官方最新文档及本地 SDK 实测为准：https://docs.dopame.ai/zh/reference/service/ 。
+Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限制与实测数据以 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md) 为准（v1.1 起取代官方网页文档作为依据），并注明会话 / 宿主与运行时版本。
+
+## 9. 平台约束（v1.1）
+
+以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
+
+- Spike 结果（macOS 宿主，acdev 0.1.2）[M]：构建会把 `public/bin/worker` 原样复制并保留可执行位；Backend 用 `import.meta.url` 定位并拉起；页面→Backend→Worker 闭环可用；`acdev stop` 时 Backend、Worker 及普通子进程都会被回收，自己 `setsid` 的孙进程在 macOS 上残留。
+- 已知风险：`public/` 下的二进制同时作为网页资源对外提供（可以通过 `/app/<id>/bin/…` 下载）[M]；在缺口 G5 解决前，二进制中不得包含密钥。
+- 运行时版本：npm 上的 0.1.1 在宿主窗口中不启动 Backend，开发验证最低用 0.1.2 [M]；第三方包安装到 `$XDG_DATA_HOME/acde/packages/<id>`（桌面的 `packages.install`），或作为系统包放到 `/usr/share/acde/packages` [S]。
+

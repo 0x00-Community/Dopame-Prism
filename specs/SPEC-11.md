@@ -1,6 +1,6 @@
 # SPEC-11 — Plugin ABI / 插件边界
 
-> 状态：Draft for Implementation · 版本：1.0.0 · 语言：C++17 + TypeScript · 责任层：S1/S4
+> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：S1/S4
 
 ## 1. 目标与边界
 
@@ -49,4 +49,12 @@
 
 ## 8. 官方平台边界
 
-Dopame 公开 API 与本规范的自研接口严格分开。有关 `acde:inspect`、ServiceContext、Backend 和原生启动能力，以官方最新文档及本地 SDK 实测为准：https://docs.dopame.ai/zh/reference/service/ 。
+Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限制与实测数据以 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md) 为准（v1.1 起取代官方网页文档作为依据），并注明会话 / 宿主与运行时版本。
+
+## 9. 平台约束（v1.1）
+
+以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
+
+- 平台没有原生插件 ABI，也没有进程隔离或沙箱 [S]。不可信插件必须由产品自建隔离：独立进程 + Linux 上的 bwrap + JSON 行协议 + 心跳与进程组回收。第一方桌面 dopame 的第三方插件宿主就是这种做法（dopame `docs/plugins.md`），可以照搬。
+- GPU 插件只能提交 WGSL 作业给页面调度器，不能直接持有 GPU 设备。
+

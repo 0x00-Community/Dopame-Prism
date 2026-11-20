@@ -1,6 +1,6 @@
 # SPEC-12 — Observability & QA / 可观测与质量
 
-> 状态：Draft for Implementation · 版本：1.0.0 · 语言：C++17 + TypeScript · 责任层：全层
+> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：全层
 
 ## 1. 目标与边界
 
@@ -49,4 +49,13 @@
 
 ## 8. 官方平台边界
 
-Dopame 公开 API 与本规范的自研接口严格分开。有关 `acde:inspect`、ServiceContext、Backend 和原生启动能力，以官方最新文档及本地 SDK 实测为准：https://docs.dopame.ai/zh/reference/service/ 。
+Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限制与实测数据以 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md) 为准（v1.1 起取代官方网页文档作为依据），并注明会话 / 宿主与运行时版本。
+
+## 9. 平台约束（v1.1）
+
+以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
+
+- GPU 段计时：WebGPU timestamp-query（适配器支持时，M4 实测可用）；WebGL 没有计时查询 [S][M]。
+- 每次性能或验收记录必须包含：运行时版本（`acdev --version`、`ACDEV_RUNTIME`）、运行形态（会话/宿主）、会话的 `ACDE_RENDER` 模式（ARCH-EDIT-001 T13）。
+- Worker 线程的 CPU 时间计入所属 web 的 `cpuMs`；没有 `performance.memory` [S]。
+
