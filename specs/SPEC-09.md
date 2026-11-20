@@ -1,6 +1,6 @@
 # SPEC-09 — Agent-Native Runtime / 原生 Agent 接口
 
-> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：A0–A3
+> 状态：Draft for Implementation · 版本：1.2.0（2026-11-21 平台修订 v1.2） · 语言：C++17 + TypeScript · 责任层：A0–A3
 
 ## 1. 目标与边界
 
@@ -55,7 +55,8 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 
 以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
 
-- 服务、`ctx.inspect`、shell 模块只给桌面包；第三方应用属于 third-party 级别 [S]。A0（System Observer）只有在编辑器作为第一方桌面组件发布时才实现；第三方发行版只实现 A1–A3。
+- 第三方应用不能使用 `ctx.inspect` 和 shell 模块（`inspect` 只给桌面服务，页面上没有定义）[S]，所以 A0（System Observer）只有在编辑器作为第一方桌面组件发布时才实现；第三方发行版只实现 A1–A3。第三方应用**可以**在清单 `services` 中声明并使用当前桌面提供的服务（如 dopame 的 `agentrt`、`npu`、`assistant`），但它们不是 RFC 标准、只在 dopame 桌面中存在、且不校验调用方（G17、G20），只能作为可选增强。
 - 宿主窗口（开发机）没有管家，也没有服务，A0 只能在 Dopame OS 会话中开发和验收 [S]。
 - 第一方桌面 dopame 的 agent 栈（assistant 服务、agentrt、pi + bwrap jail）可作为 A2 预算与隔离的参照（dopame `docs/harness.md`）。
+- NPU：Dopame 硬件可配 Calculet NPU 卡（前面是 vLLM 服务），应用只能经 dopame 私有服务 `acde:npu` 访问 [S]。P16 ModelProvider 把它作为可选后端，默认走产品自己的模型接入（G20）。
 

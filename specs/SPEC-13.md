@@ -1,6 +1,6 @@
 # SPEC-13 — Native Packaging & Lifecycle / 部署生命周期
 
-> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：S1
+> 状态：Draft for Implementation · 版本：1.2.0（2026-11-21 平台修订 v1.2） · 语言：C++17 + TypeScript · 责任层：S1
 
 ## 1. 目标与边界
 
@@ -55,7 +55,8 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 
 以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
 
-- Spike 结果（macOS 宿主，acdev 0.1.2）[M]：构建会把 `public/bin/worker` 原样复制并保留可执行位；Backend 用 `import.meta.url` 定位并拉起；页面→Backend→Worker 闭环可用；`acdev stop` 时 Backend、Worker 及普通子进程都会被回收，自己 `setsid` 的孙进程在 macOS 上残留。
+- Spike 结果（macOS 宿主，main 源码构建）[M]：构建会把 `public/bin/worker` 原样复制并保留可执行位；Backend 用 `import.meta.url` 定位并拉起；页面→Backend→Worker 闭环可用；`acdev stop` 时 Backend、Worker 及普通子进程都会被回收，自己 `setsid` 的孙进程在 macOS 上残留。
 - 已知风险：`public/` 下的二进制同时作为网页资源对外提供（可以通过 `/app/<id>/bin/…` 下载）[M]；在缺口 G5 解决前，二进制中不得包含密钥。
-- 运行时版本：只在当前可得的最新运行时（目前 0.1.2）上验收，版本更新后重测；npm 上的 0.1.1 不使用 [S]；第三方包安装到 `$XDG_DATA_HOME/acde/packages/<id>`（桌面的 `packages.install`），或作为系统包放到 `/usr/share/acde/packages` [S]。
+- 运行时版本：没有可用的正式发布（npm 0.1.1，0.1.2 只发了一半），验收以本机从源码构建的最新 main 为准（工作区 `build/build-main.sh`；官方流程需要内网 cargo 注册表令牌，本工作区以源码替换 taffy、acss 绕过）[M]；上游更新后重测；第三方包安装到 `$XDG_DATA_HOME/acde/packages/<id>`（桌面的 `packages.install`），或作为系统包放到 `/usr/share/acde/packages` [S]。
+- 编译目标：Dopame OS 的内核按 x86-64-v3 构建 [S]，原生 Worker 可以以 `-march=x86-64-v3` 为基线；镜像只有 x86_64。第三方包没有签名、仓库和更新渠道（G19）。
 

@@ -1,5 +1,23 @@
 # 变更记录
 
+## v1.2（2026-11-21）：规范化与适配矩阵
+
+依据：内网源码 main（libacde `1cb32a6`、acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab`、acde-RFC `3bbf237`）；**本机从源码构建的 main 运行时**上的实测（工作区 `build/`，`--profile dist`）；全量缺口扫查。只采用最新版本的实测，0.1.1、0.1.2 的结果已删除。
+
+### 新增
+- `architecture/PLATFORM-ADAPTATION.md`：66 条 MUST 的条款级适配矩阵（状态 ✅/🛠/⛔/❓，局限类别 L0–L6），以及被平台阻塞的产品功能 F1–F17。
+- PLATFORM-BASELINE 2.0.0：能力目录 `PC-<域>-<nn>`；缺口编号规则（一经发布不重排）；新增 G15–G28；运行时版本与构建方式。
+- ARCH-EDIT-001：测试项 T15（Backend 传输上限）；架构选项“模式 N（原生 Wayland 应用）”的评估。
+
+### 更正
+- **第三方应用可以使用桌面服务**：v1.1 写的是“服务只给桌面包”，实际上第三方不能**定义**服务，但只要在清单 `services` 中声明就能**使用**当前桌面的服务（ADR-002、§1.1、§1.2、SPEC-09）。同时发现服务不校验调用方（G17）。
+- **`acde:capabilities` 在会话中同样不安装**（v1.1 只写了宿主）。
+- Backend 在 Dopame OS 上由 **Bun** 运行：请求体上限 128 MiB；WebSocket 消息只到 4 MiB；Node 没有 WebSocket（G18，SPEC-06/07）。
+- 实测数据全部换成 main 的（SPEC-03/05/06/07、ARCH §1.3 与 §7）。
+
+### 未改动
+- `kernel-contract/`；派生文件（Atlas、PDF、drawio、xlsx）仍然是 v1.0，见下文 v1.1 的“派生文件待同步”。
+
 ## v1.1（2026-11-21）：平台修订
 
 依据：[PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md)，内容来自内网源码 main（libacde `1cb32a6`、acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab`、acde-RFC `3bbf237`）、macOS 上 acdev 0.1.2 的实测与 acde-RFC 0.1 一致性结果。只采用当前可得的最新运行时的测试，旧版本测试已删除。

@@ -1,94 +1,124 @@
 # PLATFORM-BASELINE：Dopame 平台能力基线
 
-**文档编号**：PLATFORM-BASELINE · **版本**：1.1.0 · **日期**：2026-11-21（只保留 0.1.2 实测，加入 RFC 一致性）
-**用途**：ARCH-EDIT-001 v1.1 及 SPEC-01–13 所依赖的平台事实，只在本文件维护。平台升级时先更新本文件，再按“影响”列修改各规范。
+**文档编号**：PLATFORM-BASELINE · **版本**：2.0.0 · **日期**：2026-11-21
+**用途**：ARCH-EDIT-001 与 SPEC-01–13 所依赖的平台事实只在本文件维护（规范性）。条款级的适配状态见 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md)。
+**详细证据**（规格包之外）：`work_space/dopame/docs/platform/Dopame平台分析.md`（行号级引用、实测原始数据路径）。
 
-## 1. 依据与证据等级
+## 1. 依据、版本与编号
 
-| 等级 | 含义 |
+| 项 | 内容 |
 |---|---|
-| **[S]** | 内网源码 `main`：libacde `1cb32a6`、acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab`、acde-RFC `3bbf237`（均为 2026-11-21）。文档与代码冲突时以代码为准 |
-| **[M]** | 实测：macOS 26.5 / Apple M4，**只用当前可得的最新运行时 acdev 0.1.2**（`pkgs.dopame.ai/acdev/0.1.2/`，sha256 已校验）。旧版本测试已删除，不作为依据。实验工程 `work_space/dopame/experiments/{platform-probe,gpu-webgl2,rfc-conformance}` |
-| **[U]** | 未验证：Dopame OS 真机（x86_64 + 真实 Vulkan GPU）、Windows 宿主 |
+| 源码 [S] | 内网 main：libacde `1cb32a6`、acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab`、acde-RFC `3bbf237`（2026-11-21） |
+| 实测 [M] | **本机从源码构建的 main**（libacde `1cb32a6` + acdev `7b27e09`，`--profile dist`，SHA256 `3076f8f8…`，两次构建一致），CLI 也来自 main；macOS 26.5 / Apple M4 宿主窗口。只采用最新版本的实测，旧版本结果已删除 |
+| 未验证 [U] | Dopame OS 会话真机（x86_64 + 真实 Vulkan GPU）、Windows 宿主 |
+| 编号规则 | 能力 `PC-<域>-<nn>`；缺口 `G<n>`（**一经发布不重排，只追加**）；域：GFX 图形、CMP 计算、INP 输入、CLR 色彩显示、FS 文件、IPC 通信、PRC 进程、SEC 安全、SYS 系统与服务、STD 标准、DST 分发 |
+| 形态与级别 | **S** = Dopame OS 会话（acdes，有管家）；**H** = 宿主窗口（acdev 单 App 启动器）；**3P** = 第三方应用（本编辑器）；**Sys** = 系统应用；**D** = 桌面页 |
 
-详细报告（在规格包之外，`work_space/dopame/docs/`）：`platform/平台组件盘点与SPEC修正.md`、`gpu/GPU能力测试_acdev0.1.2.md`。上游源码克隆在 `work_space/dopame/upstream/`。
+## 2. 运行形态与级别（规范性结论）
 
-## 2. 两种运行形态
+1. 宿主窗口（H）是单 App 启动器：没有管家、服务、桌面、`launch`；`fs` 只有私有目录；有 App Backend。
+2. 本编辑器是 **3P**。它可以使用：
+   - 页面能力（WebGPU、WebGL2、Worker、WASM）；
+   - 清单中声明的能力模块；
+   - App Backend；
+   - **当前桌面提供的服务**：在清单 `services` 中声明服务名即可，管家只检查名字是否在清单里，不区分级别。
 
-| | **会话**（Dopame OS，acdes） | **宿主窗口**（acdev，macOS/Windows/Linux 开发机） |
-|---|---|---|
-| 管家 `ACDE_MANAGER_FD` | 有 | **没有**（单 App 启动器，Broker 已于 11-17 移除）[S] |
-| 桌面、服务、`launch.start`、借出文件夹 | 有 | 没有 |
-| `acde:fs` | 全部根 | 只有私有目录 `~/.local/share/acde/files/<id>/` [M 0.1.2] |
-| App Backend | 由应用进程启动 | 由启动器启动 [S][M 0.1.2] |
-| `acde:capabilities` | ✅ | ❌ **不安装**：libacde `js/launcher/src/main.ts:119`（`tier: null`）与 `js/page/src/remote.ts:391-395` [S][M] |
-| Linux 系统模块（system/display/input/power/devices/audio/bluetooth、network、office） | 有 | macOS 没有 |
-| 页面 GPU | `ACDE_RENDER` 选择：`wgpu:vulkan`（需要真实 GPU，不接受 lavapipe）/`detour`（只在点名时）/`gles`/`cpu` | Metal（macOS）、DX12（Windows）、Vulkan（Linux） |
-| CPU 架构 | 镜像只有 x86_64；包同时有 x86_64 和 aarch64 [S] | macOS arm64/x64、Windows x64、Linux x64 |
+   它**不能**：定义服务，使用 shell 模块、`acde:inspect`、`launch.embed`。
+3. 桌面服务不校验调用方（G17）：服务的接口对所有声明了它的应用一视同仁。
 
-## 3. 能力矩阵
+## 3. 能力目录（main）
 
-✅ 可用 · ⚠️ 受限 · ❌ 没有 · S/H = 会话 / 宿主窗口
-
-| 能力 | S | H | 限制与数据 | 影响的规范 |
+| ID | 能力 | S | H | 限制与实测（[M] 均为 main / macOS） |
 |---|---|---|---|---|
-| WebGPU（compute、storage、原子操作、workgroup 共享内存、`mapAsync`、timestamp-query） | ✅ 只在 `wgpu:vulkan` | ✅ macOS/Linux；❌ Windows | 页面、渲染器、WebGL、canvas **共用一个 GPU 设备**；单维派发上限 65535；不支持 `importExternalTexture`；Worker 里没有 WebGPU。实测 4096² f32 的 pass（共享内存 + 原子直方图）4.66 ms，`mapAsync` 64 MB 3.8 ms 且不阻塞 [M 0.1.2] | ADR-001，SPEC-05/12 |
-| WebGL2 | ✅ | ✅ | 在 wgpu 上实现；**没有 PBO、Transform Feedback、计时查询**；`readPixels` 同步阻塞；512² 上传 RGBA8 0.21 ms、RGBA16F 0.36 ms [M] | SPEC-03/05 |
-| 色彩输出 | ❌ | ❌ | 2D、WebGL、WebGPU 三种画布都只有 sRGB 8 bit；P3、HDR、float16 设置无效 [S][M] | SPEC-04 |
-| Web Worker | ✅ main | ✅ main；❌ 0.1.2 | 转移 ArrayBuffer 零拷贝；**不能传 SharedArrayBuffer**、MessagePort、`WebAssembly.Module`；每页最多 64 个 [S][M] | ADR-008，SPEC-05 |
-| WASM | ⚠️ | ⚠️ | 有 SIMD（19.8 GB/s）、memory64、4 GB 线性内存；**没有 pthreads** [M] | ADR-008 |
-| `hardwareConcurrency` | 固定 4 | 固定 4 | [S][M] | SPEC-05 |
-| 指针输入 | ❌ 数位板 | ❌ | `pointerType` 固定 `'mouse'`、`pressure` 固定 0.5；合并事件是空壳；每帧只留最后一个 move [S] | SPEC-05、P07 |
-| JS 堆 `heapMb` | ⚠️ | ⚠️ | 默认 256，可调高；超限时页面被**直接终止**；ArrayBuffer、WASM、GPU 内存不计入 [S][M] | SPEC-03/10 |
-| `acde:fs` | ✅ | ⚠️ 只有私有目录 | 整文件 64 MiB；`readRange`/`writeChunk` 每次 16 MiB（返回 EFBIG/413）；写 1.3–1.7 GB/s，读 6.2 GB/s [M 0.1.2] | SPEC-07 |
-| 文件交给 Backend 或原生进程 | ❌ | ❌ | 页面看不到路径；借出文件夹只在管家→应用进程内有效 [S] | SPEC-07/08 |
-| App Backend（Node/bun） | ✅ | ✅ 0.1.2 | 崩溃 0.5 秒后重启，每分钟最多 3 次；停止时向进程组发 SIGTERM，3 秒后 SIGKILL；Linux 上加 `setsid` + PDEATHSIG [S]；macOS 上自己 `setsid` 的孙进程会残留 [M] | SPEC-10/13 |
-| 页面↔Backend | ⚠️ | ⚠️ | 经运行时转发到 unix socket，有拷贝；RTT p50 0.15 ms；流式下载 1.23 GB/s；POST 0.47–0.73 GB/s；WS 单帧 16 MiB、单条消息 64 MiB；Node 不支持 WS [M][S] | SPEC-06/07 |
-| Backend↔原生 Worker（stdio） | ✅ | ✅ | 64 MB 回显 6.0 GB/s；页面→Backend→Worker 往返 64 MB 约 755 MB/s；512² 瓦片 4K 视口（40 块）41 ms [M] | SPEC-06/07 |
-| 原生二进制随包分发 | ⚠️ | ⚠️ | 没有清单字段；只能放在 `public/`，会被当作网页资源公开；构建保留可执行位 [S][M] | SPEC-13 |
-| `launch.start` | ✅（argv 要匹配已安装的 `.desktop`，结果是窗口，没有 stdio） | ❌ 501 | [S] | SPEC-13 |
-| `launch.embed` / slots | ❌ 501 | ❌ | 合成器的嵌入槽位只是占位 [S] | ADR-004 |
-| 服务 `ctx.spawn`、`acde:inspect` | ✅ 只给桌面包 | ❌ | 第三方应用属于 third-party 级别 [S] | SPEC-09 |
-| 沙箱 | ❌ | ❌ | 没有 Landlock/seccomp；**页面 realm 能拿到 `sys`（读写文件、spawn）**；Backend 能读整个 home [S][M] | SPEC-08/11 |
-| 生命周期事件 | ⚠️ | ⚠️ | 有 `beforeclose`（3 秒）、`windowcrash`、`windowhang`；`suspend/resume` 已声明但不发送；**应用崩溃不重启** [S] | SPEC-10 |
-| 解码与压缩 | ⚠️ | ⚠️ | 有 `createImageBitmap`、`VideoFrame`、`ClipboardItem`（PNG）；没有 ImageDecoder、CompressionStream、`crypto.subtle` [S][M] | SPEC-07/12 |
+| PC-GFX-01 | WebGPU（compute、storage、原子操作、共享内存、`mapAsync`、timestamp） | ⚠️ 只在 `wgpu:vulkan` | ✅ macOS/Linux；❌ Windows | 计算 pass 2.0–3.0 ms；`mapAsync` 64 MB 4.5 ms 不阻塞；单维派发上限 65535；与渲染器共用一个设备 |
+| PC-GFX-02 | 外部纹理导入 | ❌ | ❌ | `importExternalTexture` 抛 NotSupportedError |
+| PC-GFX-03 | WebGL2 | ✅ | ✅ | 卷积 2.2–2.3 ms；没有 PBO、Transform Feedback、计时查询；`readPixels` 同步 |
+| PC-GFX-04 | 2D canvas | ⚠️ | ⚠️ | 边长 >4096 无法回读；只导出 PNG；回读同步 |
+| PC-GFX-05 | 绘制模式 | `wgpu:vulkan` / `detour`（点名）/ `gles` / `cpu` | Metal/Vulkan/DX12 | 后三种会话模式下页面没有 WebGPU |
+| PC-CMP-01 | Web Worker | ✅ | ✅ | 只在 main（尚未发布）；转移 64 MB 0.6–0.8 ms；8 个 Worker 约 5 倍；Worker 内没有 WebGPU、OffscreenCanvas、IndexedDB |
+| PC-CMP-02 | SAB 跨 Worker | ❌ | ❌ | 不能克隆 |
+| PC-CMP-03 | WASM | ⚠️ | ⚠️ | SIMD 19.4 GB/s、memory64、4 GiB；没有 pthreads |
+| PC-CMP-05 | 原生多线程（Backend 拉起的 Worker） | ✅ | ✅ | 4096² 模糊：10 线程 204–288 ms，1 线程 845–869 ms，页面 JS 单线程 736–749 ms |
+| PC-CMP-06 | `hardwareConcurrency` | 4 | 4 | 写死 |
+| PC-INP-01 | 页面指针事件 | ⚠️ 只有鼠标 | ⚠️ | `pressure` 固定 0.5；合并事件是空壳；每帧只留最后一个 move |
+| PC-INP-02 | 合成器输入 | ⚠️ | — | 读 evdev；没有 tablet-v2、触摸；键盘布局只有 US |
+| PC-INP-04 | CSS 光标 | ❌ | ❌ | `cursor` 被忽略（包括 `none`）；只有系统默认箭头 |
+| PC-CLR-01 | 页面色彩 | ❌ 广色域 | ❌ | 只有 sRGB 8 bit |
+| PC-CLR-02 | 合成与扫描输出 | ⚠️ | — | legacy KMS；XRGB8888；没有色彩管理和 HDR；没有 overlay 平面；GPU 合成用最近邻缩放 |
+| PC-CLR-03 | 呈现时序 | ❌ | — | 没有 presentation-time、tearing-control |
+| PC-FS-01 | `acde:fs` | ✅ 全部根 | ⚠️ 只有私有目录 | 整文件 64 MiB、范围读写每次 16 MiB（EFBIG/413）；写 1.15–1.85 GB/s，读 4.3–4.6 GB/s |
+| PC-FS-04 | 把授权交给 Backend/原生进程 | ❌ | ❌ | — |
+| PC-FS-06 | 大文件在页面内传递 | ⚠️ | ⚠️ | 超过 64 MiB 的 File/Blob 不能 postMessage、fetch、存 IndexedDB、经 WebSocket 发送，只能 `stream()` 每次读 4 MiB；句柄不能持久化；没有文件监听 |
+| PC-IPC-01 | 页面→Backend HTTP | ✅ | ✅ | Bun：RTT p50 0.09 ms，流式 1.09 GB/s，**请求体上限 128 MiB**；Node：RTT 0.14 ms，流式 1.22 GB/s，256 MB POST 正常 |
+| PC-IPC-02 | 页面↔Backend WebSocket | ✅ 只在 Bun | ⚠️ | Bun：1 KB RTT p50 0.058 ms；**消息 ≤4 MiB**（8 MiB 起失败）；Node：没有 WebSocket |
+| PC-IPC-04 | Backend↔原生 Worker（stdio） | ✅ | ✅ | 5.3–7.5 GB/s；页面→Backend→Worker 往返 64 MB 531–703 MB/s |
+| PC-IPC-06 | 4K 视口瓦片刷新（40 块 512²） | ✅ | ✅ | 35–40 ms（约 25–29 fps 当量） |
+| PC-IPC-07 | 页面↔原生共享内存 | ❌ | ❌ | — |
+| PC-PRC-01 | Backend 生命周期 | ✅ | ✅ | **在 Dopame OS 上跑在 Bun 上**（PATH 中有 Bun 时优先用 Bun，否则 Node ≥22.3）；崩溃 0.5 秒后重启，每分钟最多 3 次；向进程组 SIGTERM，3 秒后 SIGKILL；Linux 另加 PDEATHSIG |
+| PC-PRC-03 | 应用崩溃 | 不重启 | 不重启 | 向桌面发 `windowcrash` |
+| PC-PRC-04 | 内存 | ⚠️ | ⚠️ | `heapMb` 256：JS 到 240 MB 时页面被终止；ArrayBuffer 4 GiB 不受限；没有内存压力事件 |
+| PC-PRC-05 | `suspend`/`resume` | ❌ 不发送 | ❌ | — |
+| PC-PRC-07 | 窗口 | ⚠️ | ⚠️ | 没有全屏；每个窗口一个进程（窗口之间不共享堆和 GPU 设备）；渲染线程 panic 结束整个应用；rAF 至少约 2 帧延迟 |
+| PC-SEC-01 | 应用沙箱 | ❌ | ❌ | 页面 realm 能拿到 `sys`（读写文件、spawn） |
+| PC-SEC-03 | 服务调用方校验 | ❌ | — | G17 |
+| PC-SYS-01 | Linux 系统模块 | ✅ | ❌ macOS | — |
+| PC-SYS-02 | `launch.start` | ⚠️ 只能启动已安装的 `.desktop`，没有 stdio | ❌ 501 | — |
+| PC-SYS-03 | 原生 Wayland 应用 | ✅ | — | linux-dmabuf v5、fractional-scale、text-input-v3；没有 tablet、色彩管理、presentation-time；没有 Xwayland |
+| PC-SYS-04 | NPU | ⚠️ 只有 dopame 私有服务 `acde:npu` | ❌ | Calculet 卡 + vLLM；没有标准接口 |
+| PC-SYS-06 | CPU 基线 | x86-64-v3（AVX2/BMI2） | — | 内核按 v3 构建 |
+| PC-DST-01 | 运行时分发 | — | — | npm 0.1.1 过旧；0.1.2 只发了一半；main 可以本机从源码构建（官方流程需要内网注册表令牌） |
+| PC-DST-02 | 第三方包 | ⚠️ | ⚠️ | 没有签名、仓库、更新；用户级用 `acdev install`；系统级用 pacman |
 
-## 4. 运行时版本
+## 4. 接口标准与一致性（acde-RFC 0.1）
 
-| 版本 | 状态 | 关键差异 |
+- 标准：`AC/acde-RFC` 的 RFC 0.1（api-level 1），判断运行时是否合规以它的 runner 为准。
+- main 实测（H，app 范围）：**fail**。
+  - 表面检查：6 通过、1 失败、11 跳过。
+  - 测试：1 通过、5 失败、25 跳过。
+  - 失败原因：`acde:capabilities` 缺失（3 项）；`minsize` 事件已被删除（`launch_list`）；`apps.list` 返回 501。
+  - 跳过：17 项因 `acde:capabilities` 缺失而被连带跳过。
+- 结构性偏离（源码）：
+  - `acde:capabilities` 在 **S 和 H 都不安装**（G15）；
+  - 删除了 RFC 0.1 要求的 `minsize`、`animated` 事件，并有 RFC 之外的成员（G16）。
+- 会话（S）中的一致性：[U]。
+
+## 5. 缺口登记
+
+| # | 域 | 级 | 形态 | 缺口 | 解决后可放开的规范条款 |
+|---|---|---|---|---|---|
+| G1 | CMP | P0 | S/H | 不能把 SAB 传给 Worker，所以没有 WASM pthreads；Worker 只在 main | ADR-008 的多线程 WASM |
+| G2 | IPC | P0 | S/H | 页面↔原生没有共享内存或零拷贝 | SPEC-07 M1 的共享内存选项 |
+| G3 | GFX | P0 | S/H | GPU 纹理无法导入页面；slots/embed 返回 501 | ADR-004 零拷贝；原生 GPU 参与显示 |
+| G4 | INP | P0 | S/H | 没有数位板：页面只有鼠标；合成器没有 tablet-v2 和触摸 | P07 压感与倾角 |
+| G5 | DST | P0 | S/H | 第三方原生组件没有清单字段、签名、按架构分发，会被当作网页资源公开 | SPEC-13 M2/M4 |
+| G6 | SEC | P0 | S/H | 没有沙箱；页面 realm 能拿到 `sys` | SPEC-08 M4、SPEC-11 M5 的平台强制 |
+| G7 | FS | P0 | S/H | 文件授权无法交给 Backend/原生进程 | SPEC-07 M3、SPEC-08 M1 |
+| G8 | DST | P0 | S/H | 运行时没有可用的发布（npm 0.1.1、0.1.2 只发了一半）；源码构建依赖内网注册表令牌；没有 qcow2/aarch64 镜像，`acdev vm` 不认 ISO | G0 验收 |
+| G9 | GFX | P1 | S/H | Worker 里没有 WebGPU；没有计算队列和优先级；Windows 没有 WebGPU | SPEC-05 M6 |
+| G10 | CLR | P1 | S/H | 画布没有 P3/HDR/16F；合成器只有 XRGB8888，没有色彩管理 | SPEC-04 M5 的广色域预览 |
+| G11 | PRC | P1 | S/H | 超过 `heapMb` 直接终止，没有内存压力事件；`suspend/resume` 不发送；应用崩溃不重启 | SPEC-03 M4、SPEC-10 M3/M5 |
+| G12 | CMP | P1 | S/H | `hardwareConcurrency` 固定 4；没有 ImageDecoder、CompressionStream、`crypto.subtle` | SPEC-05、SPEC-07 |
+| G13 | GFX | P1 | S | detour 不画 WebGPU；默认 CPU 合成；没有 overlay 和直接扫描输出；最近邻缩放；CPU 模式下整页重绘 | SPEC-05、SPEC-12 |
+| G14 | GFX | P2 | S/H | WebGL2：同时用 `gl_VertexID` 和 `gl_PointSize` 时编译失败 | — |
+| G15 | STD | P1 | S/H | `acde:capabilities` 在会话和宿主都不安装 | ARCH §1.1 的能力探测、SPEC-08 |
+| G16 | STD | P1 | S/H | 实现与 RFC 0.1 不一致 | ARCH T14 |
+| G17 | SEC | P0 | S | 桌面服务不校验调用方：第三方应用可以调用 dopame `assistant` 的 `waiting.answer`、`secrets`、`setModelProvider` | SPEC-08 M3/M5、SPEC-09 |
+| G18 | IPC | P1 | S/H | Backend 的传输上限取决于 JS 运行时：Bun 请求体 128 MiB、WebSocket 消息 ≤4 MiB；Node 没有 WebSocket；CLI 不传 `ACDE_RUNTIME` | SPEC-06 M5、SPEC-07 M1 |
+| G19 | DST | P1 | S | 第三方包没有签名、仓库、更新；`packages.install` 只给桌面和系统应用 | SPEC-13 |
+| G20 | SYS | P1 | S | NPU 和 agent 运行时没有标准接口（只有 dopame 私有服务） | SPEC-09 M5、P16 |
+| G21 | DST | P2 | — | 文档与代码不一致（列表见详细证据文件附录 A） | — |
+| G22 | INP | P1 | S/H | CSS `cursor` 被忽略（包括 `none`），自绘画笔轮廓时系统箭头始终可见 | P07、S7 的画笔光标 |
+| G23 | GFX | P1 | S/H | 2D canvas 边长 >4096 无法回读；`toBlob`/`toDataURL` 只出 PNG；回读同步 | SPEC-03、SPEC-05（文档像素不进 2D canvas） |
+| G24 | FS | P1 | S/H | 超过 64 MiB 的 File/Blob 不能经 postMessage、fetch、IndexedDB、WebSocket 传递；fetch 请求体整体缓冲；句柄不能持久化；没有文件监听 | SPEC-07 M1/M3、SPEC-10 |
+| G25 | PRC | P1 | S/H | 没有全屏；每个窗口一个进程；渲染线程 panic 结束整个应用；rAF 至少约 2 帧延迟 | S7 多窗口面板、SPEC-10 |
+| G26 | DST | P1 | S/H | 包的 `apiLevel` 必须与运行时完全一致；SDK 不在 npm 上；uikit 私有 | SPEC-13 |
+| G27 | WEB | P2 | S/H | UI 兼容：没有 top layer、`@container`；shadow root 样式泄漏；FontFace(ArrayBuffer) 不注册；没有 `<input type=color>` 和 EyeDropper；应用不能截屏 | S7 |
+| G28 | DST | P2 | — | 工具：CDP 没有 Tracing/GPU；Worker 和 Backend 不是调试目标；没有 HMR；不能合成笔输入；e2e 不在 CI | SPEC-12 |
+
+## 6. 运行时版本与构建
+
+| 版本 | 状态 | 用途 |
 |---|---|---|
-| 0.1.1（npm `@dopame/acdev`） | 已发布 | 早于启动 Backend（libacde `5355e51`）与 macOS WebGPU（`bfb2223`）的提交 [S]；**不用于测试** |
-| 0.1.2（`pkgs.dopame.ai/acdev/0.1.2/`） | 只发了一半（没有 `latest` 和 npm） | 启动 Backend；`fs` 私有目录；macOS WebGPU；进程组回收；**没有 Worker** |
-| main（libacde `1cb32a6`） | 未发布；从源码构建需要内网 cargo 注册表令牌与 rusty_v8 镜像 | 0.1.2 的全部能力 + Web Worker；宿主窗口仍不安装 `acde:capabilities` |
-
-开发验证的最低版本：**0.1.2**。依赖 Worker 的功能（ADR-008）需要包含 libacde `31760f6` 的版本。
-
-## 5. 平台缺口（向 Dopame 提出）
-
-| # | 优先级 | 缺口 | 解决后可放开的规范条款 |
-|---|---|---|---|
-| G1 | P0 | SharedArrayBuffer 跨 Worker（WASM pthreads） | ADR-008 的多线程 WASM |
-| G2 | P0 | 页面↔原生之间的共享内存或二进制通道 | SPEC-07 的共享内存传输 |
-| G3 | P0 | GPU 纹理导入（dma-buf/IOSurface + fence），或可用的 slots 嵌入 | ADR-004 的零拷贝；原生 GPU 后端参与显示 |
-| G4 | P0 | 数位板：pen、pressure、tilt、合并事件、tablet-v2 | P07 笔迹引擎的压感 |
-| G5 | P0 | 清单 `natives`：按 os-arch 区分、签名、生命周期，不作为网页资源公开 | SPEC-13 |
-| G6 | P0 | 沙箱：Landlock/seccomp，把 `sys` 从页面拿走 | SPEC-08/11 的平台强制 |
-| G7 | P0 | 把文件授权交给 Backend/原生进程（fd 或令牌） | SPEC-07/08 |
-| G8 | P0 | 发布运行时（0.1.2+、npm）；公开 qcow2 镜像（含 aarch64）；`acdev vm` 支持 ISO；**宿主窗口安装 `acde:capabilities`**（否则官方 RFC 一致性无法评估，见 §6） | G0 验收、T14 |
-| G9 | P1 | Worker 里的 WebGPU；计算队列和优先级；Windows WebGPU | SPEC-05 |
-| G10 | P1 | P3/HDR/rgba16float 画布 | SPEC-04 |
-| G11 | P1 | 内存压力事件，超限时抛出可捕获的错误；`suspend/resume`；应用崩溃自动重启 | SPEC-03/10 |
-| G12 | P1 | `hardwareConcurrency` 报告真实核数；ImageDecoder、CompressionStream | SPEC-05/07 |
-| G13 | P1 | detour 补齐 WebGPU；默认 GPU 合成；画布单独成层 | SPEC-05/12 |
-| G14 | P1 | WebGL2：同时用 `gl_VertexID` 和 `gl_PointSize` 时着色器编译失败；RGBA8 回读比浮点慢 [M] | SPEC-05 |
-
-## 6. 官方一致性（acde-RFC 0.1）
-
-`AC/acde-RFC` 是 `acde:` 模块接口的版本化标准；判断运行时是否符合某个版本，以它的 runner 结果为准 [S libacde `AGENTS.md:31-33`]。
-
-| 运行时 / 形态 | 范围 | 结果 |
-|---|---|---|
-| 0.1.2 / macOS 宿主窗口 [M] | app（不含有副作用的测试） | **fail**。表面检查 6 通过、1 失败（capabilities）、11 跳过；测试 2 通过、4 失败（3 个因 `acde:capabilities` 缺失，1 个因 `apps.list` 在单 App 启动器中不支持）、25 跳过（17 个因可用性由 `acde:capabilities` 判断而被连带跳过） |
-| Dopame OS 会话 | app + shell | [U] 待测 |
-
-结果文件：`experiments/rfc-conformance/results/rfc-0.1-app-acdev0.1.2-macos.json`。
+| npm 0.1.1 | 已发布，过旧 | 不使用 |
+| 0.1.2 | 只发了一半 | 不再使用（已被 main 取代） |
+| **main（源码构建）** | 本机可复现构建：工作区 `build/build-main.sh`（taffy/acss 从源码替换，不需要注册表令牌） | **当前所有实测的依据**；上游更新后重新构建并重测，旧结果删除 |

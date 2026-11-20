@@ -1,6 +1,6 @@
 # Dopame-PS 规格包
 
-C++17 设计基线 · ARCH-EDIT-001 **v1.1** · 整理日期 2026-11-20 · 平台修订 2026-11-21（见 [CHANGELOG](CHANGELOG.md)）
+C++17 设计基线 · ARCH-EDIT-001 **v1.2** · 整理日期 2026-11-20 · 平台修订 2026-11-21（见 [CHANGELOG](CHANGELOG.md)）
 
 > **v1.1 说明**：Markdown 源文件（`architecture/*.md`、`specs/*.md`）已按平台源码与实测修订，平台事实统一记在 [PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md)。**派生文件尚未重新生成**，仍是 v1.0 内容：`Dopame-PS-Atlas.html`、`Dopame-PS-Overview.pdf`、`architecture/Dopame-PS-Architecture.drawio`、`indexes/Dopame-PS-Relations.xlsx`。具体过时之处见 CHANGELOG「派生文件待同步」。两者冲突时以 Markdown 为准。
 
@@ -14,6 +14,7 @@ C++17 设计基线 · ARCH-EDIT-001 **v1.1** · 整理日期 2026-11-20 · 平�
 | 确定一个组件需要遵守的条款 | [20 个组件目录](Dopame-PS-Atlas.html#components) → 组件 → 主要／协作 SPEC → 验收用例；[规范索引与旧标准衔接](specs/README.md)链接全部规范原文 |
 | 查看架构决策、进程边界、平台与部署假设 | [架构基线 ARCH-EDIT-001](architecture/ARCH-EDIT-001.md) |
 | 查 Dopame 平台实际提供什么、限制与实测数据 | [平台能力基线 PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md) |
+| 查某条 SPEC 条款在 Dopame 上能否满足、怎么适配、哪些功能被平台阻塞 | [条款级适配 PLATFORM-ADAPTATION](architecture/PLATFORM-ADAPTATION.md) |
 | 核对 C++、TypeScript 与 wire 协议 | [契约对照与可运行的类型检查示例](kernel-contract/README.md) |
 | 用表格筛选全部记录、交接给各领域负责人 | [关系索引工作簿](indexes/Dopame-PS-Relations.xlsx)。含末级 ID、规则、源状态、Agent 能力、宿主接口和旧标准 |
 
