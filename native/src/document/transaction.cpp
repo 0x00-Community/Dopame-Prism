@@ -1,0 +1,460 @@
+#include "editor/transaction.hpp"
+
+#include "editor/args.hpp"
+#include "editor/brush.hpp"
+#include "editor/png_codec.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace editor {
+
+namespace {
+
+const std::vector<std::string> kOps = {"layer.create",      "layer.delete",         "layer.duplicate", "layer.rename",
+                                       "layer.opacity.set", "layer.visibility.set", "layer.blend.set", "layer.reorder",
+                                       "layer.translate",   "layer.merge_down",     "stroke.apply",    "fill.apply",
+                                       "pixels.clear",      "image.place"};
+
+struct OpContext {
+  const Document &doc;
+  DocState &state;
+  PixelRects &rects;
+  TouchedSet &touched;
+  std::vector<std::string> &warnings;
+  const std::vector<BinarySlice> &binaries;
+  std::uint64_t &next_layer_id;
+  ThreadPool &pool;
+  std::string prefix;
+};
+
+IRect canvas_of(const Document &doc) { return {0, 0, doc.width, doc.height}; }
+
+std::size_t target_index(OpContext &c, const Json &op) {
+  if (!has_field(op, "target_id")) {
+    fail(StatusCode::InvalidArgument, "target_id is required");
+  }
+  const Json &t = op["target_id"];
+  if (!t.is_string()) {
+    fail(StatusCode::InvalidArgument, "target_id must be a string");
+  }
+  int idx = find_layer(c.state, t.get<std::string>());
+  if (idx < 0) {
+    fail(StatusCode::NotFound, "layer " + t.get<std::string>() + " not found");
+  }
+  c.touched.insert(c.state.layers[static_cast<std::size_t>(idx)].id);
+  return static_cast<std::size_t>(idx);
+}
+
+void add_rect(OpContext &c, const std::string &id, const IRect &rect) {
+  if (rect.empty()) {
+    c.warnings.push_back(c.prefix + "no pixels affected");
+    return;
+  }
+  IRect &slot = c.rects[id];
+  slot = unite(slot, rect);
+}
+
+std::string new_layer_id(OpContext &c) { return "L" + std::to_string(++c.next_layer_id); }
+
+std::size_t insert_index(OpContext &c, const Json &args) {
+  std::int64_t n = static_cast<std::int64_t>(c.state.layers.size());
+  return static_cast<std::size_t>(has_field(args, "index") ? get_int_in(args, "index", 0, n) : n);
+}
+
+void op_layer_create(OpContext &c, const Json &args) {
+  Layer layer;
+  layer.id = new_layer_id(c);
+  layer.name = get_string_or(args, "name", "Layer " + std::to_string(c.state.layers.size() + 1));
+  layer.raster = Raster(c.doc.width, c.doc.height);
+  std::size_t index = insert_index(c, args);
+  if (has_field(args, "fill")) {
+    fill_raw(layer.raster, parse_color(args["fill"], 4, "fill"));
+  }
+  c.touched.insert(layer.id);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
+}
+
+void op_layer_delete(OpContext &c, const Json &op) {
+  std::size_t idx = target_index(c, op);
+  if (c.state.layers.size() <= 1) {
+    fail(StatusCode::InvalidArgument, "the last layer cannot be deleted");
+  }
+  std::string id = c.state.layers[idx].id;
+  c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
+  c.rects.erase(id);
+  c.touched.erase(id);
+}
+
+void op_layer_duplicate(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  Layer copy = c.state.layers[idx];
+  copy.id = new_layer_id(c);
+  copy.name = get_string_or(args, "name", c.state.layers[idx].name + " copy");
+  c.touched.insert(copy.id);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx + 1), std::move(copy));
+}
+
+void op_layer_reorder(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  std::size_t to =
+      static_cast<std::size_t>(get_int_in(args, "index", 0, static_cast<std::int64_t>(c.state.layers.size()) - 1));
+  if (to == idx) {
+    return;
+  }
+  Layer moved = std::move(c.state.layers[idx]);
+  c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
+}
+
+void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  Layer &layer = c.state.layers[idx];
+  std::int64_t dx = get_int(args, "dx");
+  std::int64_t dy = get_int(args, "dy");
+  dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.doc.width), c.doc.width);
+  dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.doc.height), c.doc.height);
+  IRect before = layer.raster.bounds();
+  if ((dx == 0 && dy == 0) || before.empty()) {
+    add_rect(c, layer.id, {});
+    return;
+  }
+  layer.raster = translate_raster(layer.raster, static_cast<int>(dx), static_cast<int>(dy), c.pool);
+  IRect moved = intersect({before.x + static_cast<int>(dx), before.y + static_cast<int>(dy), before.w, before.h},
+                          canvas_of(c.doc));
+  add_rect(c, layer.id, unite(before, moved));
+}
+
+void op_layer_merge_down(OpContext &c, const Json &op) {
+  std::size_t idx = target_index(c, op);
+  if (idx == 0) {
+    fail(StatusCode::InvalidArgument, "the bottom layer has no layer below");
+  }
+  Layer &upper = c.state.layers[idx];
+  Layer &lower = c.state.layers[idx - 1];
+  c.touched.insert(lower.id);
+  IRect rect;
+  if (upper.visible && upper.opacity > 0.0) {
+    rect = merge_onto(lower.raster, upper.raster, static_cast<float>(upper.opacity), upper.blend, c.pool);
+  }
+  add_rect(c, lower.id, rect);
+  std::string id = upper.id;
+  c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
+  c.rects.erase(id);
+  c.touched.erase(id);
+}
+
+float unit_float(const Json &args, const char *key, double fallback, bool required) {
+  return static_cast<float>(get_unit(args, key, fallback, required));
+}
+
+StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
+  StrokeParams p;
+  std::string tool = get_string(args, "tool");
+  if (tool == "eraser") {
+    p.eraser = true;
+  } else if (tool != "brush") {
+    fail(StatusCode::InvalidArgument, "tool must be \"brush\" or \"eraser\"");
+  }
+  if (!p.eraser || has_field(args, "color")) {
+    Rgba8 color = parse_color(require_field(args, "color"), 3, "color");
+    p.color = {{color[0], color[1], color[2]}};
+  }
+  double size = get_number(args, "size");
+  if (size <= 0.0 || size > 65536.0) {
+    fail(StatusCode::InvalidArgument, "size must be in (0, 65536]");
+  }
+  p.size = static_cast<float>(size);
+  p.hardness = unit_float(args, "hardness", 1.0, false);
+  p.opacity = unit_float(args, "opacity", 1.0, false);
+  p.flow = unit_float(args, "flow", 1.0, false);
+  if (has_field(args, "clip")) {
+    const Json &clip = args["clip"];
+    if (!clip.is_object()) {
+      fail(StatusCode::InvalidArgument, "clip must be an object or null");
+    }
+    double x = get_number(clip, "x");
+    double y = get_number(clip, "y");
+    double w = get_number(clip, "w");
+    double h = get_number(clip, "h");
+    if (w < 0.0 || h < 0.0) {
+      fail(StatusCode::InvalidArgument, "clip: w and h must be >= 0");
+    }
+    double lim = static_cast<double>(kMaxCanvas) * 4.0;
+    auto edge = [&](double v) { return std::clamp(std::ceil(v - 0.5), -lim, lim); };
+    double x0 = edge(x);
+    double y0 = edge(y);
+    double x1 = edge(x + w);
+    double y1 = edge(y + h);
+    p.has_clip = true;
+    p.clip = clip_rect64(static_cast<std::int64_t>(x0), static_cast<std::int64_t>(y0),
+                         static_cast<std::int64_t>(x1 - x0), static_cast<std::int64_t>(y1 - y0), canvas);
+  }
+  const Json &dabs = require_field(args, "dabs");
+  if (!dabs.is_array() || dabs.size() % 2 != 0) {
+    fail(StatusCode::InvalidArgument, "dabs must be a flat array [x0, y0, x1, y1, ...]");
+  }
+  p.dabs.resize(dabs.size());
+  for (std::size_t i = 0; i < dabs.size(); ++i) {
+    const Json &v = dabs[i];
+    if (!v.is_number()) {
+      fail(StatusCode::InvalidArgument, "dabs must contain numbers");
+    }
+    double d = v.get<double>();
+    if (!std::isfinite(d) || std::fabs(d) > 1.0e7) {
+      fail(StatusCode::InvalidArgument, "dab coordinates must be finite and within +-1e7");
+    }
+    p.dabs[i] = static_cast<float>(d);
+  }
+  return p;
+}
+
+void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  StrokeParams params = parse_stroke(args, canvas_of(c.doc));
+  Layer &layer = c.state.layers[idx];
+  IRect rect = apply_stroke(layer.raster, params, c.pool);
+  add_rect(c, layer.id, rect);
+}
+
+void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  Rgba8 color = parse_color(require_field(args, "color"), 4, "color");
+  IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.doc), "rect") : canvas_of(c.doc);
+  Layer &layer = c.state.layers[idx];
+  add_rect(c, layer.id, fill_over(layer.raster, rect, color, c.pool));
+}
+
+void op_pixels_clear(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.doc), "rect") : canvas_of(c.doc);
+  Layer &layer = c.state.layers[idx];
+  add_rect(c, layer.id, clear_pixels(layer.raster, rect, c.pool));
+}
+
+void op_image_place(OpContext &c, const Json &args) {
+  std::int64_t bi = get_int_or(args, "binary_index", 0);
+  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
+  }
+  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  int w = 0;
+  int h = 0;
+  if (!png_dimensions(slice.data, slice.size, w, h)) {
+    fail(StatusCode::InvalidArgument, "binary is not a readable PNG");
+  }
+  if (w > kMaxCanvas || h > kMaxCanvas) {
+    fail(StatusCode::OutOfBudget, "PNG larger than max_canvas");
+  }
+  Image image;
+  std::string error;
+  if (!decode_png(slice.data, slice.size, image, error)) {
+    fail(StatusCode::InvalidArgument, error);
+  }
+  std::int64_t x = get_int_or(args, "x", 0);
+  std::int64_t y = get_int_or(args, "y", 0);
+  const std::int64_t lim = std::int64_t{1} << 30;
+  if (std::llabs(x) > lim || std::llabs(y) > lim) {
+    fail(StatusCode::InvalidArgument, "x/y out of range");
+  }
+  Layer layer;
+  layer.id = new_layer_id(c);
+  layer.name = get_string_or(args, "name", "Image");
+  layer.raster = Raster(c.doc.width, c.doc.height);
+  std::size_t index = insert_index(c, args);
+  IRect target = clip_rect64(x, y, image.width, image.height, canvas_of(c.doc));
+  if (!target.empty()) {
+    const std::uint8_t *src = image.rgba.data() + static_cast<std::size_t>(target.y - y) * image.width * 4 +
+                              static_cast<std::size_t>(target.x - x) * 4;
+    write_pixels(layer.raster, target.x, target.y, src, target.w, target.h, static_cast<std::size_t>(image.width) * 4,
+                 c.pool);
+  } else {
+    c.warnings.push_back(c.prefix + "image lies outside the canvas");
+  }
+  c.touched.insert(layer.id);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
+}
+
+void apply_one(OpContext &c, const Json &op) {
+  if (!op.is_object()) {
+    fail(StatusCode::InvalidArgument, "operation must be an object");
+  }
+  std::string name = get_string(op, "op");
+  static const Json kEmpty = Json::object();
+  const Json &args = has_field(op, "args") ? op["args"] : kEmpty;
+  if (!args.is_object()) {
+    fail(StatusCode::InvalidArgument, "args must be an object");
+  }
+  if (name == "layer.create") {
+    op_layer_create(c, args);
+  } else if (name == "layer.delete") {
+    op_layer_delete(c, op);
+  } else if (name == "layer.duplicate") {
+    op_layer_duplicate(c, op, args);
+  } else if (name == "layer.rename") {
+    std::size_t idx = target_index(c, op);
+    c.state.layers[idx].name = get_string(args, "name");
+  } else if (name == "layer.opacity.set") {
+    std::size_t idx = target_index(c, op);
+    c.state.layers[idx].opacity = get_unit(args, "opacity", 1.0, true);
+  } else if (name == "layer.visibility.set") {
+    std::size_t idx = target_index(c, op);
+    c.state.layers[idx].visible = get_bool(args, "visible");
+  } else if (name == "layer.blend.set") {
+    std::size_t idx = target_index(c, op);
+    BlendMode mode;
+    if (!parse_blend_mode(get_string(args, "mode"), mode)) {
+      fail(StatusCode::InvalidArgument, "unknown blend mode " + args["mode"].get<std::string>());
+    }
+    c.state.layers[idx].blend = mode;
+  } else if (name == "layer.reorder") {
+    op_layer_reorder(c, op, args);
+  } else if (name == "layer.translate") {
+    op_layer_translate(c, op, args);
+  } else if (name == "layer.merge_down") {
+    op_layer_merge_down(c, op);
+  } else if (name == "stroke.apply") {
+    op_stroke_apply(c, op, args);
+  } else if (name == "fill.apply") {
+    op_fill_apply(c, op, args);
+  } else if (name == "pixels.clear") {
+    op_pixels_clear(c, op, args);
+  } else if (name == "image.place") {
+    op_image_place(c, args);
+  } else {
+    fail(StatusCode::Unsupported, "unknown op " + name);
+  }
+}
+
+std::uint32_t read_u32(const std::uint8_t *p) {
+  return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
+         (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
+}
+
+}
+
+const std::vector<std::string> &supported_ops() { return kOps; }
+
+TxHeader parse_transaction(const Json &tx, const std::string &document_id) {
+  if (!tx.is_object()) {
+    fail(StatusCode::InvalidArgument, "transaction must be an object");
+  }
+  if (has_field(tx, "schema_version") && get_string(tx, "schema_version") != "1.0") {
+    fail(StatusCode::InvalidArgument, "transaction.schema_version must be \"1.0\"");
+  }
+  TxHeader h;
+  h.transaction_id = get_string(tx, "transaction_id");
+  if (h.transaction_id.empty()) {
+    fail(StatusCode::InvalidArgument, "transaction_id must not be empty");
+  }
+  if (has_field(tx, "document_id") && get_string(tx, "document_id") != document_id) {
+    fail(StatusCode::InvalidArgument, "transaction.document_id does not match payload.document_id");
+  }
+  std::int64_t rev = get_int(tx, "expected_revision");
+  if (rev < 0) {
+    fail(StatusCode::InvalidArgument, "expected_revision must be >= 0");
+  }
+  h.expected_revision = static_cast<std::uint64_t>(rev);
+  h.origin = get_string(tx, "origin");
+  if (h.origin != "human" && h.origin != "agent" && h.origin != "automation" && h.origin != "plugin") {
+    fail(StatusCode::InvalidArgument, "origin must be human, agent, automation or plugin");
+  }
+  h.label = get_string_or(tx, "label", "");
+  const Json &ops = require_field(tx, "operations");
+  if (!ops.is_array() || ops.empty()) {
+    fail(StatusCode::InvalidArgument, "operations must be a non-empty array");
+  }
+  return h;
+}
+
+void check_policy(const Json &tx, const TxHeader &header) {
+  if (!has_field(tx, "policy")) {
+    fail(StatusCode::PermissionDenied, "transaction has no policy");
+  }
+  const Json &policy = tx["policy"];
+  if (!policy.is_object()) {
+    fail(StatusCode::InvalidArgument, "policy must be an object");
+  }
+  bool write = false;
+  if (has_field(policy, "scopes")) {
+    const Json &scopes = policy["scopes"];
+    if (!scopes.is_array()) {
+      fail(StatusCode::InvalidArgument, "policy.scopes must be an array");
+    }
+    for (const Json &s : scopes) {
+      if (s.is_string() && s.get<std::string>() == "document:write") {
+        write = true;
+      }
+    }
+  }
+  if (!write) {
+    fail(StatusCode::PermissionDenied, "principal lacks scope document:write");
+  }
+  bool approved = has_field(policy, "approved") && policy["approved"].is_boolean() && policy["approved"].get<bool>();
+  if (header.origin == "agent" && !approved) {
+    fail(StatusCode::PermissionDenied, "agent transactions require approved: true");
+  }
+}
+
+std::vector<BinarySlice> split_binaries(const Json &operations, const std::vector<std::uint8_t> &binary) {
+  std::size_t binary_ops = 0;
+  for (const Json &op : operations) {
+    if (op.is_object() && op.contains("op") && op["op"].is_string() && op["op"].get<std::string>() == "image.place") {
+      ++binary_ops;
+    }
+  }
+  std::vector<BinarySlice> out;
+  if (binary_ops == 0) {
+    return out;
+  }
+  if (binary_ops == 1) {
+    out.push_back({binary.data(), binary.size()});
+    return out;
+  }
+  if (binary.size() < 4) {
+    fail(StatusCode::InvalidArgument, "binary container: missing count");
+  }
+  std::uint32_t count = read_u32(binary.data());
+  std::size_t pos = 4;
+  for (std::uint32_t i = 0; i < count; ++i) {
+    if (binary.size() - pos < 4) {
+      fail(StatusCode::InvalidArgument, "binary container: truncated length");
+    }
+    std::uint32_t len = read_u32(binary.data() + pos);
+    pos += 4;
+    if (binary.size() - pos < len) {
+      fail(StatusCode::InvalidArgument, "binary container: truncated entry");
+    }
+    out.push_back({binary.data() + pos, len});
+    pos += len;
+  }
+  return out;
+}
+
+TxOutcome apply_operations(const Document &doc, const Json &operations, const std::vector<BinarySlice> &binaries,
+                           std::uint64_t &next_layer_id, ThreadPool &pool) {
+  TxOutcome out;
+  out.state = doc.state;
+  OpContext c{doc, out.state, out.rects, out.touched, out.warnings, binaries, next_layer_id, pool, ""};
+  for (std::size_t i = 0; i < operations.size(); ++i) {
+    const Json &op = operations[i];
+    std::string label = "operations[" + std::to_string(i) + "]";
+    if (op.is_object() && op.contains("op") && op["op"].is_string()) {
+      label += " (" + op["op"].get<std::string>() + ")";
+    }
+    c.prefix = label + ": ";
+    try {
+      apply_one(c, op);
+    } catch (const Error &e) {
+      throw Error(e.code(), c.prefix + e.what());
+    } catch (const Json::exception &e) {
+      throw Error(StatusCode::InvalidArgument, c.prefix + e.what());
+    }
+  }
+  return out;
+}
+
+}

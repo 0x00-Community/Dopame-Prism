@@ -1,0 +1,231 @@
+#include "harness.hpp"
+
+#include "editor/blend.hpp"
+#include "editor/brush.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <array>
+#include <cmath>
+#include <random>
+
+using namespace editor;
+
+namespace {
+
+ThreadPool &pool() {
+  static ThreadPool p(4);
+  return p;
+}
+
+std::array<int, 4> px(const Raster &r, int x, int y) {
+  const std::uint8_t *p = r.pixel(x, y);
+  if (!p) {
+    return {0, 0, 0, 0};
+  }
+  return {p[0], p[1], p[2], p[3]};
+}
+
+StrokeParams dab(float x, float y, float size, float hardness) {
+  StrokeParams s;
+  s.color = {{255, 0, 0}};
+  s.size = size;
+  s.hardness = hardness;
+  s.dabs = {x, y};
+  return s;
+}
+
+std::vector<std::uint8_t> dump(const Raster &r) {
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(r.width()) * r.height() * 4);
+  read_pixels(r, r.canvas(), out.data(), static_cast<std::size_t>(r.width()) * 4, pool());
+  return out;
+}
+
+void reference_stroke(std::vector<std::uint8_t> &img, int w, int h, const StrokeParams &p) {
+  float r = brush_radius(p.size);
+  float inner = brush_inner(r, p.hardness);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      if (p.has_clip && (x < p.clip.x || x >= p.clip.right() || y < p.clip.y || y >= p.clip.bottom())) {
+        continue;
+      }
+      float prod = 1.0f;
+      for (std::size_t i = 0; i + 1 < p.dabs.size(); i += 2) {
+        float dx = (static_cast<float>(x) + 0.5f) - p.dabs[i];
+        float dy = (static_cast<float>(y) + 0.5f) - p.dabs[i + 1];
+        float d = std::sqrt(dx * dx + dy * dy) / r;
+        prod = prod * (1.0f - p.flow * brush_falloff(d, inner));
+      }
+      float s = (1.0f - prod) * p.opacity;
+      if (s == 0.0f) {
+        continue;
+      }
+      std::uint8_t *q = img.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      float al = unorm8(q[3]);
+      if (p.eraser) {
+        q[3] = quantize8(al * (1.0f - s));
+        continue;
+      }
+      float a = s + al * (1.0f - s);
+      for (int c = 0; c < 3; ++c) {
+        float cb = unorm8(p.color[static_cast<std::size_t>(c)]);
+        float cl = unorm8(q[c]);
+        q[c] = quantize8(a > 0.0f ? (cb * s + cl * al * (1.0f - s)) / a : 0.0f);
+      }
+      q[3] = quantize8(a);
+    }
+  }
+}
+
+}
+
+TEST(quantize_roundtrips_every_byte) {
+  bool ok = true;
+  for (int v = 0; v < 256; ++v) {
+    ok = ok && quantize8(unorm8(static_cast<std::uint8_t>(v))) == v;
+  }
+  CHECK(ok);
+  CHECK_EQ(quantize8(-0.5f), 0);
+  CHECK_EQ(quantize8(2.0f), 255);
+  CHECK_EQ(quantize8(0.5f), 128);
+}
+
+TEST(brush_radius_and_inner) {
+  CHECK_EQ(brush_radius(20.0f), 10.0f);
+  CHECK_EQ(brush_radius(0.2f), 0.5f);
+  CHECK_EQ(brush_inner(10.0f, 0.5f), 0.5f);
+  CHECK_NEAR(brush_inner(10.0f, 1.0f), 0.9, 1e-6);
+  CHECK_EQ(brush_inner(0.5f, 1.0f), 0.0f);
+  CHECK_EQ(brush_falloff(1.0f, 0.5f), 0.0f);
+  CHECK_EQ(brush_falloff(0.5f, 0.5f), 1.0f);
+  CHECK_EQ(brush_falloff(0.75f, 0.5f), 0.5f);
+}
+
+TEST(brush_golden_hardness_0) {
+  Raster r(64, 32);
+  IRect rect = apply_stroke(r, dab(10.5f, 10.5f, 20.0f, 0.0f), pool());
+  CHECK(rect == (IRect{0, 0, 21, 21}));
+  CHECK(px(r, 10, 10) == (std::array<int, 4>{255, 0, 0, 255}));
+  CHECK(px(r, 12, 10) == (std::array<int, 4>{255, 0, 0, 228}));
+  CHECK(px(r, 15, 10) == (std::array<int, 4>{255, 0, 0, 128}));
+  CHECK(px(r, 18, 10) == (std::array<int, 4>{255, 0, 0, 27}));
+  CHECK(px(r, 20, 10) == (std::array<int, 4>{0, 0, 0, 0}));
+  CHECK(px(r, 10, 15) == (std::array<int, 4>{255, 0, 0, 128}));
+}
+
+TEST(brush_golden_hardness_half_and_one) {
+  Raster half(64, 32);
+  apply_stroke(half, dab(11.0f, 10.5f, 20.0f, 0.5f), pool());
+  CHECK(px(half, 13, 10) == (std::array<int, 4>{255, 0, 0, 255}));
+  CHECK(px(half, 16, 10) == (std::array<int, 4>{255, 0, 0, 248}));
+  CHECK(px(half, 18, 10) == (std::array<int, 4>{255, 0, 0, 128}));
+  CHECK(px(half, 21, 10) == (std::array<int, 4>{0, 0, 0, 0}));
+  Raster hard(64, 32);
+  apply_stroke(hard, dab(10.5f, 10.5f, 20.0f, 1.0f), pool());
+  CHECK(px(hard, 18, 10) == (std::array<int, 4>{255, 0, 0, 255}));
+  CHECK(px(hard, 10, 2) == (std::array<int, 4>{255, 0, 0, 255}));
+  CHECK(px(hard, 20, 10) == (std::array<int, 4>{0, 0, 0, 0}));
+}
+
+TEST(brush_flow_opacity_and_order_independence) {
+  Raster one(32, 32);
+  StrokeParams p = dab(10.5f, 10.5f, 20.0f, 1.0f);
+  p.flow = 0.5f;
+  apply_stroke(one, p, pool());
+  CHECK_EQ(px(one, 10, 10)[3], 128);
+  Raster two(32, 32);
+  p.dabs = {10.5f, 10.5f, 10.5f, 10.5f};
+  apply_stroke(two, p, pool());
+  CHECK_EQ(px(two, 10, 10)[3], 191);
+  Raster op(32, 32);
+  StrokeParams q = dab(10.5f, 10.5f, 20.0f, 1.0f);
+  q.opacity = 0.5f;
+  apply_stroke(op, q, pool());
+  CHECK_EQ(px(op, 10, 10)[3], 128);
+
+  StrokeParams ab = dab(0, 0, 23.0f, 0.3f);
+  ab.flow = 0.37f;
+  ab.opacity = 0.81f;
+  ab.color = {{30, 140, 220}};
+  ab.dabs = {12.3f, 14.7f, 19.9f, 11.2f};
+  StrokeParams ba = ab;
+  ba.dabs = {19.9f, 11.2f, 12.3f, 14.7f};
+  Raster r1(40, 30);
+  Raster r2(40, 30);
+  fill_raw(r1, {{200, 50, 10, 120}});
+  fill_raw(r2, {{200, 50, 10, 120}});
+  apply_stroke(r1, ab, pool());
+  apply_stroke(r2, ba, pool());
+  CHECK(dump(r1) == dump(r2));
+}
+
+TEST(brush_over_existing_color_and_eraser) {
+  Raster r(32, 32);
+  fill_raw(r, {{255, 0, 0, 255}});
+  StrokeParams blue = dab(10.5f, 10.5f, 20.0f, 1.0f);
+  blue.color = {{0, 0, 255}};
+  blue.opacity = 0.5f;
+  apply_stroke(r, blue, pool());
+  CHECK(px(r, 10, 10) == (std::array<int, 4>{128, 0, 128, 255}));
+  CHECK(px(r, 25, 25) == (std::array<int, 4>{255, 0, 0, 255}));
+
+  Raster e(32, 32);
+  fill_raw(e, {{255, 0, 0, 255}});
+  StrokeParams half = dab(10.5f, 10.5f, 20.0f, 1.0f);
+  half.eraser = true;
+  half.opacity = 0.5f;
+  apply_stroke(e, half, pool());
+  CHECK(px(e, 10, 10) == (std::array<int, 4>{255, 0, 0, 128}));
+  StrokeParams full = dab(10.5f, 10.5f, 20.0f, 1.0f);
+  full.eraser = true;
+  apply_stroke(e, full, pool());
+  CHECK(px(e, 10, 10) == (std::array<int, 4>{255, 0, 0, 0}));
+  CHECK(px(e, 25, 25) == (std::array<int, 4>{255, 0, 0, 255}));
+}
+
+TEST(brush_zero_coverage_is_bit_identical_and_clip_respected) {
+  Raster r(64, 32);
+  fill_raw(r, {{10, 20, 30, 0}});
+  StrokeParams p = dab(10.5f, 10.5f, 20.0f, 1.0f);
+  p.has_clip = true;
+  p.clip = {0, 0, 10, 32};
+  IRect rect = apply_stroke(r, p, pool());
+  CHECK(rect == (IRect{0, 0, 10, 21}));
+  CHECK(px(r, 9, 10) == (std::array<int, 4>{255, 0, 0, 255}));
+  CHECK(px(r, 10, 10) == (std::array<int, 4>{10, 20, 30, 0}));
+  CHECK(px(r, 40, 10) == (std::array<int, 4>{10, 20, 30, 0}));
+  StrokeParams none = dab(10.5f, 10.5f, 20.0f, 1.0f);
+  none.opacity = 0.0f;
+  CHECK(apply_stroke(r, none, pool()).empty());
+}
+
+TEST(brush_tiled_parallel_matches_reference) {
+  const int w = 700;
+  const int h = 530;
+  std::mt19937 rng(1234);
+  std::uniform_real_distribution<float> ux(-20.0f, 720.0f);
+  std::uniform_real_distribution<float> uy(-20.0f, 550.0f);
+  for (int round = 0; round < 3; ++round) {
+    StrokeParams p;
+    p.eraser = round == 2;
+    p.color = {{static_cast<std::uint8_t>(40 * round), 200, 77}};
+    p.size = 37.0f + 20.0f * round;
+    p.hardness = 0.6f - 0.25f * round;
+    p.flow = 0.7f;
+    p.opacity = 0.9f;
+    if (round == 1) {
+      p.has_clip = true;
+      p.clip = {100, 50, 400, 300};
+    }
+    for (int i = 0; i < 80; ++i) {
+      p.dabs.push_back(ux(rng));
+      p.dabs.push_back(uy(rng));
+    }
+    Raster r(w, h);
+    fill_raw(r, {{90, 60, 30, 100}});
+    std::vector<std::uint8_t> expected = dump(r);
+    apply_stroke(r, p, pool());
+    reference_stroke(expected, w, h, p);
+    CHECK(dump(r) == expected);
+  }
+}

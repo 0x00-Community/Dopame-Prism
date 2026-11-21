@@ -1,0 +1,62 @@
+#pragma once
+
+#include "editor/blob.hpp"
+#include "editor/document.hpp"
+#include "editor/journal.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/transaction.hpp"
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace editor {
+
+class ThreadPool;
+
+constexpr std::size_t kMaxJsonBytes = std::size_t{16} << 20;
+constexpr std::size_t kMaxBinBytes = std::size_t{256} << 20;
+
+struct Reply {
+  Json result;
+  Blob binary;
+};
+
+class Kernel {
+public:
+  Kernel(ThreadPool &pool, Journal &journal);
+
+  Reply create_document(const Json &payload);
+  Reply open_png(const Json &payload, const std::vector<std::uint8_t> &binary);
+  Reply snapshot(const Json &payload);
+  Reply close_document(const Json &payload);
+  Reply export_png(const Json &payload);
+  Reply layer_read(const Json &payload);
+  Reply composite_read(const Json &payload);
+  Reply layer_thumbnail(const Json &payload);
+  Reply validate(const Json &payload, const std::vector<std::uint8_t> &binary);
+  Reply commit(const Json &payload, const std::vector<std::uint8_t> &binary);
+  Reply undo(const Json &payload);
+  Reply redo(const Json &payload);
+  Reply history(const Json &payload);
+
+  const Document *document(const std::string &id) const;
+  ThreadPool &pool() { return pool_; }
+
+private:
+  Document &document_for(const Json &payload);
+  Document &install_document(std::unique_ptr<Document> doc, const std::string &kind);
+  Json hash_tiles(const std::vector<TileChange> &changes);
+  Reply step_history(const Json &payload, bool forward);
+  std::vector<CompositeLayer> visible_layers(const Document &doc) const;
+
+  ThreadPool &pool_;
+  Journal &journal_;
+  std::map<std::string, std::unique_ptr<Document>> docs_;
+  std::uint64_t next_document_id_ = 0;
+  std::uint64_t next_layer_id_ = 0;
+};
+
+}

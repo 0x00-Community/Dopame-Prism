@@ -1,0 +1,367 @@
+#include "editor/kernel.hpp"
+
+#include "editor/args.hpp"
+#include "editor/png_codec.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/sha256.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <chrono>
+#include <unordered_map>
+
+namespace editor {
+
+namespace {
+
+std::int64_t now_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+std::string dump_line(const Json &record) { return record.dump(-1, ' ', false, Json::error_handler_t::replace); }
+
+std::string journal_id(std::uint64_t revision) { return "j-" + std::to_string(revision); }
+
+void check_output_size(const IRect &rect) {
+  std::size_t bytes = static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4;
+  if (bytes > kMaxBinBytes) {
+    fail(StatusCode::OutOfBudget, "result of " + std::to_string(bytes) + " bytes exceeds max_bin; read a smaller rect");
+  }
+}
+
+void check_canvas(std::int64_t width, std::int64_t height) {
+  if (width <= 0 || height <= 0) {
+    fail(StatusCode::InvalidArgument, "width and height must be >= 1");
+  }
+  if (width > kMaxCanvas || height > kMaxCanvas) {
+    fail(StatusCode::OutOfBudget, "canvas larger than max_canvas " + std::to_string(kMaxCanvas));
+  }
+}
+
+Json read_result(const IRect &rect) {
+  return Json{{"rect", rect_json(rect)},
+              {"stride", static_cast<std::int64_t>(rect.w) * 4},
+              {"format", "rgba8"},
+              {"alpha", "straight"}};
+}
+
+}
+
+Kernel::Kernel(ThreadPool &pool, Journal &journal) : pool_(pool), journal_(journal) {}
+
+const Document *Kernel::document(const std::string &id) const {
+  auto it = docs_.find(id);
+  return it == docs_.end() ? nullptr : it->second.get();
+}
+
+Document &Kernel::document_for(const Json &payload) {
+  std::string id = get_string(payload, "document_id");
+  auto it = docs_.find(id);
+  if (it == docs_.end()) {
+    fail(StatusCode::NotFound, "document " + id + " not found");
+  }
+  return *it->second;
+}
+
+Json Kernel::hash_tiles(const std::vector<TileChange> &changes) {
+  std::vector<const Tile *> unique;
+  std::unordered_map<const Tile *, std::size_t> slot;
+  for (const TileChange &c : changes) {
+    if (c.tile && slot.emplace(c.tile, unique.size()).second) {
+      unique.push_back(c.tile);
+    }
+  }
+  std::vector<std::string> digests(unique.size());
+  pool_.parallel_for(unique.size(), [&](std::size_t i) {
+    const Tile *tile = unique[i];
+    if (!tile->digest_valid) {
+      tile->digest = sha256(tile->px, kTileBytes);
+      tile->digest_valid = true;
+    }
+    digests[i] = to_hex(tile->digest);
+  });
+  Json out = Json::array();
+  for (const TileChange &c : changes) {
+    Json entry{{"layer_id", c.layer_id}, {"tx", c.tx}, {"ty", c.ty}};
+    entry["sha256"] = c.tile ? Json(digests[slot[c.tile]]) : Json(nullptr);
+    out.push_back(std::move(entry));
+  }
+  return out;
+}
+
+Document &Kernel::install_document(std::unique_ptr<Document> doc, const std::string &kind) {
+  Affected all;
+  for (const Layer &l : doc->state.layers) {
+    all.created.push_back(l.id);
+  }
+  Json record{{"kind", kind},
+              {"document_id", doc->id},
+              {"journal_id", journal_id(doc->revision)},
+              {"revision", doc->revision},
+              {"time_ms", now_ms()},
+              {"tile_size", kTileSize},
+              {"snapshot", snapshot_json(*doc)},
+              {"tiles", hash_tiles(changed_tiles(DocState{}, doc->state, all))}};
+  journal_.append(doc->id, dump_line(record));
+  Document &ref = *doc;
+  docs_[doc->id] = std::move(doc);
+  return ref;
+}
+
+Reply Kernel::create_document(const Json &payload) {
+  std::int64_t width = get_int(payload, "width");
+  std::int64_t height = get_int(payload, "height");
+  check_canvas(width, height);
+  Rgba8 background{{255, 255, 255, 255}};
+  if (has_field(payload, "background")) {
+    const Json &bg = payload["background"];
+    if (bg.is_string()) {
+      std::string s = bg.get<std::string>();
+      if (s == "transparent") {
+        background = {{0, 0, 0, 0}};
+      } else if (s != "white") {
+        fail(StatusCode::InvalidArgument, "background must be \"white\", \"transparent\" or [r,g,b,a]");
+      }
+    } else {
+      background = parse_color(bg, 4, "background");
+    }
+  }
+  auto doc = std::make_unique<Document>();
+  doc->id = "D" + std::to_string(++next_document_id_);
+  doc->name = get_string_or(payload, "name", "Untitled-" + std::to_string(next_document_id_));
+  doc->width = static_cast<int>(width);
+  doc->height = static_cast<int>(height);
+  Layer layer;
+  layer.id = "L" + std::to_string(++next_layer_id_);
+  layer.name = "Background";
+  layer.generation = ++doc->generation_clock;
+  layer.raster = Raster(doc->width, doc->height);
+  fill_raw(layer.raster, background);
+  doc->state.layers.push_back(std::move(layer));
+  Document &ref = install_document(std::move(doc), "create");
+  return {snapshot_json(ref), {}};
+}
+
+Reply Kernel::open_png(const Json &payload, const std::vector<std::uint8_t> &binary) {
+  int w = 0;
+  int h = 0;
+  if (!png_dimensions(binary.data(), binary.size(), w, h)) {
+    fail(StatusCode::InvalidArgument, "request binary is not a readable PNG");
+  }
+  check_canvas(w, h);
+  Image image;
+  std::string error;
+  if (!decode_png(binary.data(), binary.size(), image, error)) {
+    fail(StatusCode::InvalidArgument, error);
+  }
+  auto doc = std::make_unique<Document>();
+  doc->id = "D" + std::to_string(++next_document_id_);
+  doc->name = get_string_or(payload, "name", "Untitled-" + std::to_string(next_document_id_));
+  doc->width = image.width;
+  doc->height = image.height;
+  Layer layer;
+  layer.id = "L" + std::to_string(++next_layer_id_);
+  layer.name = "Background";
+  layer.generation = ++doc->generation_clock;
+  layer.raster = Raster(doc->width, doc->height);
+  write_pixels(layer.raster, 0, 0, image.rgba.data(), image.width, image.height,
+               static_cast<std::size_t>(image.width) * 4, pool_);
+  doc->state.layers.push_back(std::move(layer));
+  Document &ref = install_document(std::move(doc), "open_png");
+  return {snapshot_json(ref), {}};
+}
+
+Reply Kernel::snapshot(const Json &payload) { return {snapshot_json(document_for(payload)), {}}; }
+
+Reply Kernel::close_document(const Json &payload) {
+  Document &doc = document_for(payload);
+  std::string id = doc.id;
+  journal_.close(id);
+  docs_.erase(id);
+  return {Json::object(), {}};
+}
+
+std::vector<CompositeLayer> Kernel::visible_layers(const Document &doc) const {
+  std::vector<CompositeLayer> out;
+  for (const Layer &l : doc.state.layers) {
+    if (l.visible && l.opacity > 0.0) {
+      out.push_back({&l.raster, static_cast<float>(l.opacity), l.blend});
+    }
+  }
+  return out;
+}
+
+Reply Kernel::export_png(const Json &payload) {
+  Document &doc = document_for(payload);
+  IRect canvas{0, 0, doc.width, doc.height};
+  Blob pixels = make_blob(static_cast<std::size_t>(doc.width) * static_cast<std::size_t>(doc.height) * 4);
+  composite_region(visible_layers(doc), canvas, pixels.bytes(), static_cast<std::size_t>(doc.width) * 4, pool_);
+  std::vector<std::uint8_t> png =
+      encode_png(pixels.bytes(), doc.width, doc.height, static_cast<std::size_t>(doc.width) * 4, &pool_);
+  if (png.empty()) {
+    fail(StatusCode::InternalError, "PNG encoding failed");
+  }
+  if (png.size() > kMaxBinBytes) {
+    fail(StatusCode::OutOfBudget, "encoded PNG exceeds max_bin");
+  }
+  Json result{{"width", doc.width}, {"height", doc.height}, {"bytes", png.size()}};
+  return {std::move(result), blob_from(std::move(png))};
+}
+
+Reply Kernel::layer_read(const Json &payload) {
+  Document &doc = document_for(payload);
+  std::string layer_id = get_string(payload, "layer_id");
+  int idx = find_layer(doc.state, layer_id);
+  if (idx < 0) {
+    fail(StatusCode::NotFound, "layer " + layer_id + " not found");
+  }
+  const Layer &layer = doc.state.layers[static_cast<std::size_t>(idx)];
+  IRect canvas{0, 0, doc.width, doc.height};
+  IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
+  check_output_size(rect);
+  Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
+  read_pixels(layer.raster, rect, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
+  Json result = read_result(rect);
+  result["generation"] = layer.generation;
+  return {std::move(result), std::move(blob)};
+}
+
+Reply Kernel::composite_read(const Json &payload) {
+  Document &doc = document_for(payload);
+  IRect canvas{0, 0, doc.width, doc.height};
+  IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
+  check_output_size(rect);
+  Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
+  composite_region(visible_layers(doc), rect, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
+  return {read_result(rect), std::move(blob)};
+}
+
+Reply Kernel::layer_thumbnail(const Json &payload) {
+  Document &doc = document_for(payload);
+  std::string layer_id = get_string(payload, "layer_id");
+  int idx = find_layer(doc.state, layer_id);
+  if (idx < 0) {
+    fail(StatusCode::NotFound, "layer " + layer_id + " not found");
+  }
+  int max = static_cast<int>(has_field(payload, "max") ? get_int_in(payload, "max", 1, 1024) : 64);
+  int w = 0;
+  int h = 0;
+  std::vector<std::uint8_t> pixels =
+      thumbnail(doc.state.layers[static_cast<std::size_t>(idx)].raster, max, w, h, pool_);
+  return {Json{{"width", w}, {"height", h}}, blob_from(std::move(pixels))};
+}
+
+Reply Kernel::validate(const Json &payload, const std::vector<std::uint8_t> &binary) {
+  Document &doc = document_for(payload);
+  const Json &tx = require_object(payload, "transaction");
+  TxHeader header = parse_transaction(tx, doc.id);
+  check_policy(tx, header);
+  if (header.expected_revision != doc.revision) {
+    fail(StatusCode::RevisionConflict, "expected_revision " + std::to_string(header.expected_revision) +
+                                           " but document is at " + std::to_string(doc.revision));
+  }
+  const Json &ops = tx["operations"];
+  std::vector<BinarySlice> binaries = split_binaries(ops, binary);
+  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_);
+  return {Json{{"warnings", outcome.warnings}}, {}};
+}
+
+Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binary) {
+  Document &doc = document_for(payload);
+  const Json &tx = require_object(payload, "transaction");
+  TxHeader header = parse_transaction(tx, doc.id);
+  check_policy(tx, header);
+  if (header.expected_revision != doc.revision) {
+    fail(StatusCode::RevisionConflict, "expected_revision " + std::to_string(header.expected_revision) +
+                                           " but document is at " + std::to_string(doc.revision));
+  }
+  const Json &ops = tx["operations"];
+  std::vector<BinarySlice> binaries = split_binaries(ops, binary);
+  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_);
+  Affected affected = diff_states(doc.state, outcome.state, outcome.rects, outcome.touched);
+  std::uint64_t clock = assign_generations(outcome.state, affected, doc.generation_clock);
+  std::uint64_t revision = doc.revision + 1;
+  Json record{{"kind", "commit"},
+              {"document_id", doc.id},
+              {"journal_id", journal_id(revision)},
+              {"revision", revision},
+              {"transaction_id", header.transaction_id},
+              {"time_ms", now_ms()},
+              {"transaction", tx},
+              {"tiles", hash_tiles(changed_tiles(doc.state, outcome.state, affected))}};
+  journal_.append(doc.id, dump_line(record));
+
+  HistoryEntry entry;
+  entry.transaction_id = header.transaction_id;
+  entry.label = header.label;
+  entry.origin = header.origin;
+  entry.revision = revision;
+  entry.before = std::move(doc.state);
+  entry.after = outcome.state;
+  entry.pixel_rects = std::move(outcome.rects);
+  entry.touched = std::move(outcome.touched);
+  doc.history.resize(doc.cursor);
+  doc.history.push_back(std::move(entry));
+  doc.cursor = doc.history.size();
+  doc.state = std::move(outcome.state);
+  doc.revision = revision;
+  doc.generation_clock = clock;
+
+  Json receipt{{"transaction_id", header.transaction_id},
+               {"revision", revision},
+               {"journal_id", journal_id(revision)},
+               {"affected", affected_json(affected)},
+               {"snapshot", snapshot_json(doc)}};
+  return {std::move(receipt), {}};
+}
+
+Reply Kernel::step_history(const Json &payload, bool forward) {
+  Document &doc = document_for(payload);
+  std::int64_t expected = get_int(payload, "expected_revision");
+  if (expected < 0 || static_cast<std::uint64_t>(expected) != doc.revision) {
+    fail(StatusCode::RevisionConflict,
+         "expected_revision " + std::to_string(expected) + " but document is at " + std::to_string(doc.revision));
+  }
+  if (forward ? doc.cursor >= doc.history.size() : doc.cursor == 0) {
+    fail(StatusCode::InvalidArgument, forward ? "nothing to redo" : "nothing to undo");
+  }
+  HistoryEntry &entry = doc.history[forward ? doc.cursor : doc.cursor - 1];
+  DocState target = forward ? entry.after : entry.before;
+  Affected affected = diff_states(doc.state, target, entry.pixel_rects, entry.touched);
+  std::uint64_t clock = assign_generations(target, affected, doc.generation_clock);
+  std::uint64_t revision = doc.revision + 1;
+  Json record{{"kind", forward ? "redo" : "undo"},
+              {"document_id", doc.id},
+              {"journal_id", journal_id(revision)},
+              {"revision", revision},
+              {"transaction_id", entry.transaction_id},
+              {"time_ms", now_ms()},
+              {"tiles", hash_tiles(changed_tiles(doc.state, target, affected))}};
+  journal_.append(doc.id, dump_line(record));
+  doc.state = std::move(target);
+  doc.cursor = forward ? doc.cursor + 1 : doc.cursor - 1;
+  doc.revision = revision;
+  doc.generation_clock = clock;
+  Json receipt{{"transaction_id", entry.transaction_id},
+               {"revision", revision},
+               {"journal_id", journal_id(revision)},
+               {"affected", affected_json(affected)},
+               {"snapshot", snapshot_json(doc)}};
+  return {std::move(receipt), {}};
+}
+
+Reply Kernel::undo(const Json &payload) { return step_history(payload, false); }
+
+Reply Kernel::redo(const Json &payload) { return step_history(payload, true); }
+
+Reply Kernel::history(const Json &payload) {
+  Document &doc = document_for(payload);
+  Json entries = Json::array();
+  for (const HistoryEntry &e : doc.history) {
+    entries.push_back(
+        Json{{"transaction_id", e.transaction_id}, {"label", e.label}, {"revision", e.revision}, {"origin", e.origin}});
+  }
+  return {Json{{"entries", std::move(entries)}, {"cursor", doc.cursor}}, {}};
+}
+
+}

@@ -1,0 +1,4 @@
+BasedOnStyle: LLVM
+ColumnLimit: 120
+Standard: c++17
+FixNamespaceComments: false

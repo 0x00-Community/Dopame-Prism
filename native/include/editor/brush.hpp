@@ -1,0 +1,32 @@
+#pragma once
+
+#include "editor/geometry.hpp"
+#include "editor/tile_store.hpp"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace editor {
+
+class ThreadPool;
+
+struct StrokeParams {
+  bool eraser = false;
+  std::array<std::uint8_t, 3> color{{0, 0, 0}};
+  float size = 1.0f;
+  float hardness = 1.0f;
+  float opacity = 1.0f;
+  float flow = 1.0f;
+  bool has_clip = false;
+  IRect clip;
+  std::vector<float> dabs;
+};
+
+float brush_radius(float size);
+float brush_inner(float radius, float hardness);
+float brush_falloff(float d, float inner);
+IRect stroke_bounds(const StrokeParams &params, const IRect &canvas);
+IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool);
+
+}

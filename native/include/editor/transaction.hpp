@@ -1,0 +1,42 @@
+#pragma once
+
+#include "editor/document.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace editor {
+
+class ThreadPool;
+
+struct BinarySlice {
+  const std::uint8_t *data = nullptr;
+  std::size_t size = 0;
+};
+
+struct TxHeader {
+  std::string transaction_id;
+  std::string label;
+  std::string origin;
+  std::uint64_t expected_revision = 0;
+};
+
+struct TxOutcome {
+  DocState state;
+  PixelRects rects;
+  TouchedSet touched;
+  std::vector<std::string> warnings;
+};
+
+constexpr int kMaxCanvas = 16384;
+
+TxHeader parse_transaction(const Json &tx, const std::string &document_id);
+void check_policy(const Json &tx, const TxHeader &header);
+std::vector<BinarySlice> split_binaries(const Json &operations, const std::vector<std::uint8_t> &binary);
+TxOutcome apply_operations(const Document &doc, const Json &operations, const std::vector<BinarySlice> &binaries,
+                           std::uint64_t &next_layer_id, ThreadPool &pool);
+const std::vector<std::string> &supported_ops();
+
+}

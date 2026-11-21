@@ -1,0 +1,84 @@
+#pragma once
+
+#include "editor/blend.hpp"
+#include "editor/geometry.hpp"
+#include "editor/tile_store.hpp"
+
+#include "json.hpp"
+
+#include <cstdint>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace editor {
+
+using Json = nlohmann::json;
+
+struct Layer {
+  std::string id;
+  std::string name;
+  bool visible = true;
+  double opacity = 1.0;
+  BlendMode blend = BlendMode::Normal;
+  std::uint64_t generation = 0;
+  Raster raster;
+};
+
+struct DocState {
+  std::vector<Layer> layers;
+};
+
+using PixelRects = std::map<std::string, IRect>;
+using TouchedSet = std::set<std::string>;
+
+struct HistoryEntry {
+  std::string transaction_id;
+  std::string label;
+  std::string origin;
+  std::uint64_t revision = 0;
+  DocState before;
+  DocState after;
+  PixelRects pixel_rects;
+  TouchedSet touched;
+};
+
+struct Document {
+  std::string id;
+  std::string name;
+  int width = 0;
+  int height = 0;
+  std::uint64_t revision = 0;
+  std::uint64_t generation_clock = 0;
+  DocState state;
+  std::vector<HistoryEntry> history;
+  std::size_t cursor = 0;
+};
+
+struct Affected {
+  std::vector<std::string> objects;
+  std::vector<std::string> created;
+  std::vector<std::string> deleted;
+  bool structure = false;
+  std::vector<std::pair<std::string, IRect>> rects;
+};
+
+struct TileChange {
+  std::string layer_id;
+  int tx = 0;
+  int ty = 0;
+  const Tile *tile = nullptr;
+};
+
+int find_layer(const DocState &state, const std::string &id);
+Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
+                     const TouchedSet &touched);
+std::uint64_t assign_generations(DocState &to, const Affected &affected, std::uint64_t clock);
+std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
+Json layer_json(const Layer &layer);
+Json snapshot_json(const Document &doc);
+Json affected_json(const Affected &affected);
+Json rect_json(const IRect &rect);
+
+}

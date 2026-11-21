@@ -1,0 +1,557 @@
+#include "editor/raster_ops.hpp"
+
+#include "editor/thread_pool.hpp"
+
+#include <algorithm>
+#include <cstring>
+
+#if defined(__clang__)
+#define EDITOR_VECTORIZE_LOOP _Pragma("clang loop vectorize(enable) interleave(enable)")
+#else
+#define EDITOR_VECTORIZE_LOOP
+#endif
+
+namespace editor {
+
+namespace {
+
+struct TileSpan {
+  int tx = 0;
+  int ty = 0;
+  IRect sub;
+};
+
+std::vector<TileSpan> spans_of(const Raster &raster, const IRect &rect) {
+  std::vector<TileSpan> out;
+  IRect r = intersect(rect, raster.canvas());
+  if (r.empty()) {
+    return out;
+  }
+  int tx0 = r.x / kTileSize;
+  int ty0 = r.y / kTileSize;
+  int tx1 = (r.right() - 1) / kTileSize;
+  int ty1 = (r.bottom() - 1) / kTileSize;
+  out.reserve(static_cast<std::size_t>(tx1 - tx0 + 1) * static_cast<std::size_t>(ty1 - ty0 + 1));
+  for (int ty = ty0; ty <= ty1; ++ty) {
+    for (int tx = tx0; tx <= tx1; ++tx) {
+      out.push_back({tx, ty, intersect(raster.tile_rect(tx, ty), r)});
+    }
+  }
+  return out;
+}
+
+inline std::uint8_t *tile_at(Tile &tile, int tx, int ty, int x, int y) {
+  return tile.px + static_cast<std::size_t>(y - ty * kTileSize) * kTileStride +
+         static_cast<std::size_t>(x - tx * kTileSize) * 4;
+}
+
+inline const std::uint8_t *tile_at(const Tile &tile, int tx, int ty, int x, int y) {
+  return tile.px + static_cast<std::size_t>(y - ty * kTileSize) * kTileStride +
+         static_cast<std::size_t>(x - tx * kTileSize) * 4;
+}
+
+void fill_span(Tile &tile, int tx, int ty, const IRect &sub, const Rgba8 &color) {
+  for (int y = sub.y; y < sub.bottom(); ++y) {
+    std::uint8_t *p = tile_at(tile, tx, ty, sub.x, y);
+    for (int x = 0; x < sub.w; ++x, p += 4) {
+      std::memcpy(p, color.data(), 4);
+    }
+  }
+}
+
+IRect absolute_bounds(const Tile &tile, int tx, int ty) {
+  IRect b = tile.bounds;
+  b.x += tx * kTileSize;
+  b.y += ty * kTileSize;
+  return b;
+}
+
+Rgba8 over_transparent(const Rgba8 &color) {
+  float rgb[3] = {0.0f, 0.0f, 0.0f};
+  float a = 0.0f;
+  float src[3] = {unorm8(color[0]), unorm8(color[1]), unorm8(color[2])};
+  composite_pixel_t<BlendMode::Normal>(rgb, a, src, unorm8(color[3]));
+  return {quantize8(rgb[0]), quantize8(rgb[1]), quantize8(rgb[2]), quantize8(a)};
+}
+
+template <BlendMode M> void merge_span(Tile &dst, const Tile &src, int tx, int ty, const IRect &sub, float opacity) {
+  for (int y = sub.y; y < sub.bottom(); ++y) {
+    std::uint8_t *d = tile_at(dst, tx, ty, sub.x, y);
+    const std::uint8_t *s = tile_at(src, tx, ty, sub.x, y);
+    for (int x = 0; x < sub.w; ++x, d += 4, s += 4) {
+      if (s[3] == 0) {
+        continue;
+      }
+      float as = unorm8(s[3]) * opacity;
+      if (as == 0.0f) {
+        continue;
+      }
+      float rgb[3] = {unorm8(d[0]), unorm8(d[1]), unorm8(d[2])};
+      float ab = unorm8(d[3]);
+      float cs[3] = {unorm8(s[0]), unorm8(s[1]), unorm8(s[2])};
+      composite_pixel_t<M>(rgb, ab, cs, as);
+      d[0] = quantize8(rgb[0]);
+      d[1] = quantize8(rgb[1]);
+      d[2] = quantize8(rgb[2]);
+      d[3] = quantize8(ab);
+    }
+  }
+}
+
+template <BlendMode M>
+void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict cb, float *__restrict ca,
+                   const std::uint8_t *__restrict src, int n, float opacity) {
+  constexpr int kChunk = 64;
+  float sr[kChunk];
+  float sg[kChunk];
+  float sb[kChunk];
+  float sa[kChunk];
+  for (int base = 0; base < n; base += kChunk) {
+    int m = std::min(kChunk, n - base);
+    const std::uint8_t *p = src + static_cast<std::size_t>(base) * 4;
+    EDITOR_VECTORIZE_LOOP
+    for (int i = 0; i < m; ++i) {
+      sr[i] = static_cast<float>(p[i * 4]) / 255.0f;
+      sg[i] = static_cast<float>(p[i * 4 + 1]) / 255.0f;
+      sb[i] = static_cast<float>(p[i * 4 + 2]) / 255.0f;
+      sa[i] = static_cast<float>(p[i * 4 + 3]) / 255.0f * opacity;
+    }
+    float *r = cr + base;
+    float *g = cg + base;
+    float *b = cb + base;
+    float *a = ca + base;
+    EDITOR_VECTORIZE_LOOP
+    for (int i = 0; i < m; ++i) {
+      float as = sa[i];
+      float ab = a[i];
+      float ao = as + ab * (1.0f - as);
+      float nr = composite_channel_t<M>(r[i], sr[i], ab, as, ao);
+      float ng = composite_channel_t<M>(g[i], sg[i], ab, as, ao);
+      float nb = composite_channel_t<M>(b[i], sb[i], ab, as, ao);
+      bool keep = as == 0.0f;
+      r[i] = keep ? r[i] : nr;
+      g[i] = keep ? g[i] : ng;
+      b[i] = keep ? b[i] : nb;
+      a[i] = keep ? ab : ao;
+    }
+  }
+}
+
+template <BlendMode M>
+void composite_span(float *acc, int acc_w, std::size_t plane, const IRect &origin, const Tile &src, int tx, int ty,
+                    const IRect &sub, float opacity) {
+  for (int y = sub.y; y < sub.bottom(); ++y) {
+    std::size_t offset = static_cast<std::size_t>(y - origin.y) * static_cast<std::size_t>(acc_w) +
+                         static_cast<std::size_t>(sub.x - origin.x);
+    float *r = acc + offset;
+    composite_row<M>(r, r + plane, r + 2 * plane, r + 3 * plane, tile_at(src, tx, ty, sub.x, y), sub.w, opacity);
+  }
+}
+
+void quantize_plane(const float *__restrict src, std::uint8_t *__restrict dst, int n) {
+  for (int i = 0; i < n; ++i) {
+    dst[i] = quantize8(src[i]);
+  }
+}
+
+void interleave_row(const std::uint8_t *__restrict q, std::uint8_t *__restrict out, int n) {
+  const std::uint8_t *r = q;
+  const std::uint8_t *g = q + kTileSize;
+  const std::uint8_t *b = q + 2 * kTileSize;
+  const std::uint8_t *a = q + 3 * kTileSize;
+  for (int i = 0; i < n; ++i) {
+    out[i * 4] = r[i];
+    out[i * 4 + 1] = g[i];
+    out[i * 4 + 2] = b[i];
+    out[i * 4 + 3] = a[i];
+  }
+}
+
+using MergeFn = void (*)(Tile &, const Tile &, int, int, const IRect &, float);
+using CompositeFn = void (*)(float *, int, std::size_t, const IRect &, const Tile &, int, int, const IRect &, float);
+
+template <BlendMode M> constexpr MergeFn merge_fn() { return &merge_span<M>; }
+template <BlendMode M> constexpr CompositeFn composite_fn() { return &composite_span<M>; }
+
+MergeFn select_merge(BlendMode mode) {
+  switch (mode) {
+  case BlendMode::Normal:
+    return merge_fn<BlendMode::Normal>();
+  case BlendMode::Multiply:
+    return merge_fn<BlendMode::Multiply>();
+  case BlendMode::Screen:
+    return merge_fn<BlendMode::Screen>();
+  case BlendMode::Overlay:
+    return merge_fn<BlendMode::Overlay>();
+  case BlendMode::Darken:
+    return merge_fn<BlendMode::Darken>();
+  case BlendMode::Lighten:
+    return merge_fn<BlendMode::Lighten>();
+  case BlendMode::ColorDodge:
+    return merge_fn<BlendMode::ColorDodge>();
+  case BlendMode::ColorBurn:
+    return merge_fn<BlendMode::ColorBurn>();
+  case BlendMode::HardLight:
+    return merge_fn<BlendMode::HardLight>();
+  case BlendMode::SoftLight:
+    return merge_fn<BlendMode::SoftLight>();
+  case BlendMode::Difference:
+    return merge_fn<BlendMode::Difference>();
+  case BlendMode::Exclusion:
+    return merge_fn<BlendMode::Exclusion>();
+  case BlendMode::LinearDodge:
+    return merge_fn<BlendMode::LinearDodge>();
+  }
+  return merge_fn<BlendMode::Normal>();
+}
+
+CompositeFn select_composite(BlendMode mode) {
+  switch (mode) {
+  case BlendMode::Normal:
+    return composite_fn<BlendMode::Normal>();
+  case BlendMode::Multiply:
+    return composite_fn<BlendMode::Multiply>();
+  case BlendMode::Screen:
+    return composite_fn<BlendMode::Screen>();
+  case BlendMode::Overlay:
+    return composite_fn<BlendMode::Overlay>();
+  case BlendMode::Darken:
+    return composite_fn<BlendMode::Darken>();
+  case BlendMode::Lighten:
+    return composite_fn<BlendMode::Lighten>();
+  case BlendMode::ColorDodge:
+    return composite_fn<BlendMode::ColorDodge>();
+  case BlendMode::ColorBurn:
+    return composite_fn<BlendMode::ColorBurn>();
+  case BlendMode::HardLight:
+    return composite_fn<BlendMode::HardLight>();
+  case BlendMode::SoftLight:
+    return composite_fn<BlendMode::SoftLight>();
+  case BlendMode::Difference:
+    return composite_fn<BlendMode::Difference>();
+  case BlendMode::Exclusion:
+    return composite_fn<BlendMode::Exclusion>();
+  case BlendMode::LinearDodge:
+    return composite_fn<BlendMode::LinearDodge>();
+  }
+  return composite_fn<BlendMode::Normal>();
+}
+
+}
+
+void read_pixels(const Raster &raster, const IRect &rect, std::uint8_t *dst, std::size_t stride, ThreadPool &pool) {
+  std::vector<TileSpan> spans = spans_of(raster, rect);
+  pool.parallel_for(spans.size(), [&](std::size_t i) {
+    const TileSpan &s = spans[i];
+    const Tile *tile = raster.tile(s.tx, s.ty);
+    for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
+      std::uint8_t *out =
+          dst + static_cast<std::size_t>(y - rect.y) * stride + static_cast<std::size_t>(s.sub.x - rect.x) * 4;
+      if (tile) {
+        std::memcpy(out, tile_at(*tile, s.tx, s.ty, s.sub.x, y), static_cast<std::size_t>(s.sub.w) * 4);
+      } else {
+        std::memset(out, 0, static_cast<std::size_t>(s.sub.w) * 4);
+      }
+    }
+  });
+}
+
+IRect write_pixels(Raster &raster, int x, int y, const std::uint8_t *src, int width, int height, std::size_t stride,
+                   ThreadPool &pool) {
+  IRect target = clip_rect64(x, y, width, height, raster.canvas());
+  std::vector<TileSpan> spans = spans_of(raster, target);
+  pool.parallel_for(spans.size(), [&](std::size_t i) {
+    const TileSpan &s = spans[i];
+    Tile &tile = raster.writable(s.tx, s.ty);
+    for (int row = s.sub.y; row < s.sub.bottom(); ++row) {
+      const std::uint8_t *in =
+          src + static_cast<std::size_t>(row - y) * stride + static_cast<std::size_t>(s.sub.x - x) * 4;
+      std::memcpy(tile_at(tile, s.tx, s.ty, s.sub.x, row), in, static_cast<std::size_t>(s.sub.w) * 4);
+    }
+    raster.finish(s.tx, s.ty);
+  });
+  return target;
+}
+
+void fill_raw(Raster &raster, const Rgba8 &color) {
+  bool zero = color[0] == 0 && color[1] == 0 && color[2] == 0 && color[3] == 0;
+  TilePtr full;
+  for (int ty = 0; ty < raster.tiles_y(); ++ty) {
+    for (int tx = 0; tx < raster.tiles_x(); ++tx) {
+      if (zero) {
+        raster.set_tile(tx, ty, nullptr);
+        continue;
+      }
+      IRect r = raster.tile_rect(tx, ty);
+      bool whole = r.w == kTileSize && r.h == kTileSize;
+      if (whole && full) {
+        raster.set_tile(tx, ty, full);
+        continue;
+      }
+      TilePtr tile = make_zero_tile();
+      fill_span(*tile, tx, ty, r, color);
+      update_tile_bounds(*tile);
+      if (whole) {
+        full = tile;
+      }
+      raster.set_tile(tx, ty, std::move(tile));
+    }
+  }
+}
+
+IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPool &pool) {
+  if (color[3] == 0) {
+    return {};
+  }
+  IRect region = intersect(rect, raster.canvas());
+  std::vector<TileSpan> spans = spans_of(raster, region);
+  Rgba8 fresh = over_transparent(color);
+  TilePtr shared_full;
+  for (const TileSpan &s : spans) {
+    if (!raster.tile(s.tx, s.ty) && s.sub.w == kTileSize && s.sub.h == kTileSize) {
+      shared_full = make_zero_tile();
+      fill_span(*shared_full, s.tx, s.ty, s.sub, fresh);
+      update_tile_bounds(*shared_full);
+      break;
+    }
+  }
+  float src[3] = {unorm8(color[0]), unorm8(color[1]), unorm8(color[2])};
+  float as = unorm8(color[3]);
+  pool.parallel_for(spans.size(), [&](std::size_t i) {
+    const TileSpan &s = spans[i];
+    if (!raster.tile(s.tx, s.ty)) {
+      if (shared_full && s.sub.w == kTileSize && s.sub.h == kTileSize) {
+        raster.set_tile(s.tx, s.ty, shared_full);
+        return;
+      }
+      Tile &tile = raster.writable(s.tx, s.ty);
+      fill_span(tile, s.tx, s.ty, s.sub, fresh);
+      raster.finish(s.tx, s.ty);
+      return;
+    }
+    Tile &tile = raster.writable(s.tx, s.ty);
+    for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
+      std::uint8_t *d = tile_at(tile, s.tx, s.ty, s.sub.x, y);
+      for (int x = 0; x < s.sub.w; ++x, d += 4) {
+        float rgb[3] = {unorm8(d[0]), unorm8(d[1]), unorm8(d[2])};
+        float ab = unorm8(d[3]);
+        composite_pixel_t<BlendMode::Normal>(rgb, ab, src, as);
+        d[0] = quantize8(rgb[0]);
+        d[1] = quantize8(rgb[1]);
+        d[2] = quantize8(rgb[2]);
+        d[3] = quantize8(ab);
+      }
+    }
+    raster.finish(s.tx, s.ty);
+  });
+  return region;
+}
+
+IRect clear_pixels(Raster &raster, const IRect &rect, ThreadPool &pool) {
+  std::vector<TileSpan> spans = spans_of(raster, rect);
+  std::vector<std::uint8_t> touched(spans.size(), 0);
+  pool.parallel_for(spans.size(), [&](std::size_t i) {
+    const TileSpan &s = spans[i];
+    if (!raster.tile(s.tx, s.ty)) {
+      return;
+    }
+    touched[i] = 1;
+    if (s.sub == raster.tile_rect(s.tx, s.ty)) {
+      raster.set_tile(s.tx, s.ty, nullptr);
+      return;
+    }
+    Tile &tile = raster.writable(s.tx, s.ty);
+    for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
+      std::memset(tile_at(tile, s.tx, s.ty, s.sub.x, y), 0, static_cast<std::size_t>(s.sub.w) * 4);
+    }
+    raster.finish(s.tx, s.ty);
+  });
+  IRect out;
+  for (std::size_t i = 0; i < spans.size(); ++i) {
+    if (touched[i]) {
+      out = unite(out, spans[i].sub);
+    }
+  }
+  return out;
+}
+
+Raster translate_raster(const Raster &raster, int dx, int dy, ThreadPool &pool) {
+  Raster out(raster.width(), raster.height());
+  std::size_t count = out.tile_count();
+  pool.parallel_for(count, [&](std::size_t i) {
+    int tx = static_cast<int>(i % static_cast<std::size_t>(out.tiles_x()));
+    int ty = static_cast<int>(i / static_cast<std::size_t>(out.tiles_x()));
+    IRect dest = out.tile_rect(tx, ty);
+    IRect source = clip_rect64(static_cast<std::int64_t>(dest.x) - dx, static_cast<std::int64_t>(dest.y) - dy, dest.w,
+                               dest.h, raster.canvas());
+    std::vector<TileSpan> spans = spans_of(raster, source);
+    TilePtr tile;
+    for (const TileSpan &s : spans) {
+      const Tile *src = raster.tile(s.tx, s.ty);
+      if (!src) {
+        continue;
+      }
+      if (!tile) {
+        tile = make_zero_tile();
+      }
+      for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
+        std::memcpy(tile_at(*tile, tx, ty, s.sub.x + dx, y + dy), tile_at(*src, s.tx, s.ty, s.sub.x, y),
+                    static_cast<std::size_t>(s.sub.w) * 4);
+      }
+    }
+    if (tile && !update_tile_bounds(*tile)) {
+      out.set_tile(tx, ty, std::move(tile));
+    }
+  });
+  return out;
+}
+
+IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, ThreadPool &pool) {
+  if (opacity <= 0.0f) {
+    return {};
+  }
+  MergeFn fn = select_merge(mode);
+  std::vector<TileSpan> spans;
+  for (int ty = 0; ty < src.tiles_y(); ++ty) {
+    for (int tx = 0; tx < src.tiles_x(); ++tx) {
+      const Tile *t = src.tile(tx, ty);
+      if (t && !t->bounds.empty()) {
+        spans.push_back({tx, ty, absolute_bounds(*t, tx, ty)});
+      }
+    }
+  }
+  pool.parallel_for(spans.size(), [&](std::size_t i) {
+    const TileSpan &s = spans[i];
+    Tile &tile = dst.writable(s.tx, s.ty);
+    fn(tile, *src.tile(s.tx, s.ty), s.tx, s.ty, s.sub, opacity);
+    dst.finish(s.tx, s.ty);
+  });
+  IRect out;
+  for (const TileSpan &s : spans) {
+    out = unite(out, s.sub);
+  }
+  return out;
+}
+
+void composite_region(const std::vector<CompositeLayer> &layers, const IRect &rect, std::uint8_t *dst,
+                      std::size_t stride, ThreadPool &pool) {
+  if (rect.empty()) {
+    return;
+  }
+  std::vector<CompositeLayer> active;
+  std::vector<CompositeFn> fns;
+  for (const CompositeLayer &l : layers) {
+    if (l.raster && l.opacity > 0.0f) {
+      active.push_back(l);
+      fns.push_back(select_composite(l.mode));
+    }
+  }
+  Raster grid(rect.right(), rect.bottom());
+  std::vector<TileSpan> spans = spans_of(grid, rect);
+  pool.parallel_for(spans.size(), [&](std::size_t i) {
+    const TileSpan &s = spans[i];
+    thread_local std::vector<float> acc;
+    std::size_t plane = static_cast<std::size_t>(s.sub.w) * static_cast<std::size_t>(s.sub.h);
+    acc.assign(plane * 4, 0.0f);
+    for (std::size_t li = 0; li < active.size(); ++li) {
+      const Tile *tile = active[li].raster->tile(s.tx, s.ty);
+      if (!tile || tile->bounds.empty()) {
+        continue;
+      }
+      IRect sub = intersect(s.sub, absolute_bounds(*tile, s.tx, s.ty));
+      if (sub.empty()) {
+        continue;
+      }
+      fns[li](acc.data(), s.sub.w, plane, s.sub, *tile, s.tx, s.ty, sub, active[li].opacity);
+    }
+    thread_local std::vector<std::uint8_t> q;
+    q.resize(static_cast<std::size_t>(kTileSize) * 4);
+    for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
+      std::size_t row = static_cast<std::size_t>(y - s.sub.y) * static_cast<std::size_t>(s.sub.w);
+      for (int c = 0; c < 4; ++c) {
+        quantize_plane(acc.data() + row + static_cast<std::size_t>(c) * plane, q.data() + c * kTileSize, s.sub.w);
+      }
+      std::uint8_t *out =
+          dst + static_cast<std::size_t>(y - rect.y) * stride + static_cast<std::size_t>(s.sub.x - rect.x) * 4;
+      interleave_row(q.data(), out, s.sub.w);
+    }
+  });
+}
+
+void thumbnail_size(int width, int height, int max, int &out_width, int &out_height) {
+  if (width <= max && height <= max) {
+    out_width = width;
+    out_height = height;
+    return;
+  }
+  if (width >= height) {
+    out_width = max;
+    out_height = std::max(1, static_cast<int>((static_cast<std::int64_t>(height) * max * 2 + width) / (2 * width)));
+  } else {
+    out_height = max;
+    out_width = std::max(1, static_cast<int>((static_cast<std::int64_t>(width) * max * 2 + height) / (2 * height)));
+  }
+}
+
+std::vector<std::uint8_t> thumbnail(const Raster &raster, int max, int &out_width, int &out_height, ThreadPool &pool) {
+  const int w = raster.width();
+  const int h = raster.height();
+  thumbnail_size(w, h, max, out_width, out_height);
+  const int tw = out_width;
+  const int th = out_height;
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(tw) * static_cast<std::size_t>(th) * 4, 0);
+  std::vector<int> xmap(static_cast<std::size_t>(w));
+  for (int ox = 0; ox < tw; ++ox) {
+    int x0 = static_cast<int>(static_cast<std::int64_t>(ox) * w / tw);
+    int x1 = static_cast<int>(static_cast<std::int64_t>(ox + 1) * w / tw);
+    for (int x = x0; x < x1; ++x) {
+      xmap[static_cast<std::size_t>(x)] = ox;
+    }
+  }
+  pool.parallel_for(static_cast<std::size_t>(th), [&](std::size_t oy_index) {
+    int oy = static_cast<int>(oy_index);
+    int y0 = static_cast<int>(static_cast<std::int64_t>(oy) * h / th);
+    int y1 = static_cast<int>(static_cast<std::int64_t>(oy + 1) * h / th);
+    std::vector<std::uint64_t> sums(static_cast<std::size_t>(tw) * 4, 0);
+    for (int y = y0; y < y1; ++y) {
+      int ty = y / kTileSize;
+      for (int tx = 0; tx < raster.tiles_x(); ++tx) {
+        const Tile *tile = raster.tile(tx, ty);
+        if (!tile) {
+          continue;
+        }
+        IRect r = raster.tile_rect(tx, ty);
+        const std::uint8_t *p = tile_at(*tile, tx, ty, r.x, y);
+        for (int x = r.x; x < r.right(); ++x, p += 4) {
+          std::uint64_t a = p[3];
+          if (a == 0) {
+            continue;
+          }
+          std::uint64_t *s = sums.data() + static_cast<std::size_t>(xmap[static_cast<std::size_t>(x)]) * 4;
+          s[0] += p[0] * a;
+          s[1] += p[1] * a;
+          s[2] += p[2] * a;
+          s[3] += a;
+        }
+      }
+    }
+    for (int ox = 0; ox < tw; ++ox) {
+      int x0 = static_cast<int>(static_cast<std::int64_t>(ox) * w / tw);
+      int x1 = static_cast<int>(static_cast<std::int64_t>(ox + 1) * w / tw);
+      std::uint64_t count = static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0);
+      const std::uint64_t *s = sums.data() + static_cast<std::size_t>(ox) * 4;
+      std::uint8_t *o =
+          out.data() + (static_cast<std::size_t>(oy) * static_cast<std::size_t>(tw) + static_cast<std::size_t>(ox)) * 4;
+      if (s[3] == 0) {
+        continue;
+      }
+      for (int c = 0; c < 3; ++c) {
+        o[c] = static_cast<std::uint8_t>((s[c] + s[3] / 2) / s[3]);
+      }
+      o[3] = static_cast<std::uint8_t>((s[3] + count / 2) / count);
+    }
+  });
+  return out;
+}
+
+}

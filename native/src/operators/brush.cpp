@@ -1,0 +1,242 @@
+#include "editor/brush.hpp"
+
+#include "editor/blend.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace editor {
+
+namespace {
+
+IRect stroke_region(const StrokeParams &params, const IRect &canvas) {
+  return params.has_clip ? intersect(canvas, params.clip) : canvas;
+}
+
+IRect dab_box(double cx, double cy, double r, const IRect &region) {
+  double lo = -2.0;
+  double hi_x = static_cast<double>(region.right()) + 2.0;
+  double hi_y = static_cast<double>(region.bottom()) + 2.0;
+  double x0 = std::clamp(std::floor(cx - r - 0.5), lo, hi_x);
+  double y0 = std::clamp(std::floor(cy - r - 0.5), lo, hi_y);
+  double x1 = std::clamp(std::ceil(cx + r - 0.5) + 1.0, lo, hi_x);
+  double y1 = std::clamp(std::ceil(cy + r - 0.5) + 1.0, lo, hi_y);
+  IRect box{static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1 - x0), static_cast<int>(y1 - y0)};
+  return intersect(box, region);
+}
+
+void dab_row(float *__restrict row, int x0, int n, float cx, float dy2, float r, float inner, float den, float flow) {
+  for (int k = 0; k < n; ++k) {
+    float dx = (static_cast<float>(x0 + k) + 0.5f) - cx;
+    float d = std::sqrt(dx * dx + dy2) / r;
+    float t = (d - inner) / den;
+    float a = d >= 1.0f ? 0.0f : (d <= inner ? 1.0f : 1.0f - t * t * (3.0f - 2.0f * t));
+    row[k] = row[k] * (1.0f - flow * a);
+  }
+}
+
+struct StrokeJob {
+  const StrokeParams *params = nullptr;
+  Raster *raster = nullptr;
+  IRect region;
+  float r = 0.5f;
+  float inner = 0.0f;
+  float den = 1.0f;
+  float color[3] = {0, 0, 0};
+  std::vector<IRect> boxes;
+  std::vector<std::vector<std::uint32_t>> bins;
+  std::vector<std::uint32_t> touched;
+};
+
+void blend_brush_row(std::uint8_t *px, const float *p, int n, float opacity, const float *color) {
+  for (int i = 0; i < n; ++i, px += 4) {
+    float m = 1.0f - p[i];
+    float s = m * opacity;
+    if (s == 0.0f) {
+      continue;
+    }
+    float al = unorm8(px[3]);
+    float a = s + al * (1.0f - s);
+    for (int c = 0; c < 3; ++c) {
+      float cl = unorm8(px[c]);
+      float v = a > 0.0f ? (color[c] * s + cl * al * (1.0f - s)) / a : 0.0f;
+      px[c] = quantize8(v);
+    }
+    px[3] = quantize8(a);
+  }
+}
+
+void blend_eraser_row(std::uint8_t *px, const float *p, int n, float opacity) {
+  for (int i = 0; i < n; ++i, px += 4) {
+    float m = 1.0f - p[i];
+    float s = m * opacity;
+    if (s == 0.0f) {
+      continue;
+    }
+    float al = unorm8(px[3]);
+    px[3] = quantize8(al * (1.0f - s));
+  }
+}
+
+void process_tile(StrokeJob &job, std::uint32_t tile_index) {
+  Raster &raster = *job.raster;
+  const StrokeParams &params = *job.params;
+  int tx = static_cast<int>(tile_index % static_cast<std::uint32_t>(raster.tiles_x()));
+  int ty = static_cast<int>(tile_index / static_cast<std::uint32_t>(raster.tiles_x()));
+  const auto &list = job.bins[tile_index];
+  IRect trect = intersect(raster.tile_rect(tx, ty), job.region);
+  IRect cover;
+  for (std::uint32_t i : list) {
+    cover = unite(cover, intersect(job.boxes[i], trect));
+  }
+  if (cover.empty()) {
+    return;
+  }
+  thread_local std::vector<float> buffer(static_cast<std::size_t>(kTileSize) * kTileSize);
+  const int ox = tx * kTileSize;
+  const int oy = ty * kTileSize;
+  float *base = buffer.data();
+  for (int y = cover.y; y < cover.bottom(); ++y) {
+    float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
+    std::fill(row, row + cover.w, 1.0f);
+  }
+  for (std::uint32_t i : list) {
+    IRect b = intersect(job.boxes[i], trect);
+    if (b.empty()) {
+      continue;
+    }
+    float cx = params.dabs[static_cast<std::size_t>(i) * 2];
+    float cy = params.dabs[static_cast<std::size_t>(i) * 2 + 1];
+    for (int y = b.y; y < b.bottom(); ++y) {
+      float dy = (static_cast<float>(y) + 0.5f) - cy;
+      float dy2 = dy * dy;
+      float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (b.x - ox);
+      dab_row(row, b.x, b.w, cx, dy2, job.r, job.inner, job.den, params.flow);
+    }
+  }
+  bool any = false;
+  for (int y = cover.y; y < cover.bottom() && !any; ++y) {
+    const float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
+    for (int x = 0; x < cover.w; ++x) {
+      if ((1.0f - row[x]) * params.opacity != 0.0f) {
+        any = true;
+        break;
+      }
+    }
+  }
+  if (!any) {
+    return;
+  }
+  Tile &tile = raster.writable(tx, ty);
+  for (int y = cover.y; y < cover.bottom(); ++y) {
+    const float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
+    std::uint8_t *px =
+        tile.px + static_cast<std::size_t>(y - oy) * kTileStride + static_cast<std::size_t>(cover.x - ox) * 4;
+    if (params.eraser) {
+      blend_eraser_row(px, row, cover.w, params.opacity);
+    } else {
+      blend_brush_row(px, row, cover.w, params.opacity, job.color);
+    }
+  }
+  raster.finish(tx, ty);
+}
+
+}
+
+float brush_radius(float size) {
+  float half = size / 2.0f;
+  return half > 0.5f ? half : 0.5f;
+}
+
+float brush_inner(float radius, float hardness) {
+  float edge = 1.0f - 1.0f / radius;
+  float lo = edge > 0.0f ? edge : 0.0f;
+  return hardness < lo ? hardness : lo;
+}
+
+float brush_falloff(float d, float inner) {
+  if (d >= 1.0f) {
+    return 0.0f;
+  }
+  if (d <= inner) {
+    return 1.0f;
+  }
+  float t = (d - inner) / (1.0f - inner);
+  return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
+IRect stroke_bounds(const StrokeParams &params, const IRect &canvas) {
+  if (params.opacity == 0.0f || params.flow == 0.0f) {
+    return {};
+  }
+  IRect region = stroke_region(params, canvas);
+  double r = brush_radius(params.size);
+  IRect out;
+  for (std::size_t i = 0; i + 1 < params.dabs.size(); i += 2) {
+    out = unite(out, dab_box(params.dabs[i], params.dabs[i + 1], r, region));
+  }
+  return out;
+}
+
+IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool) {
+  if (params.opacity == 0.0f || params.flow == 0.0f || params.dabs.size() < 2) {
+    return {};
+  }
+  StrokeJob job;
+  job.params = &params;
+  job.raster = &raster;
+  job.region = stroke_region(params, raster.canvas());
+  if (job.region.empty()) {
+    return {};
+  }
+  job.r = brush_radius(params.size);
+  job.inner = brush_inner(job.r, params.hardness);
+  job.den = 1.0f - job.inner;
+  for (int c = 0; c < 3; ++c) {
+    job.color[c] = unorm8(params.color[static_cast<std::size_t>(c)]);
+  }
+  std::size_t dab_count = params.dabs.size() / 2;
+  job.boxes.resize(dab_count);
+  job.bins.resize(raster.tile_count());
+  IRect affected;
+  for (std::size_t i = 0; i < dab_count; ++i) {
+    IRect box = dab_box(params.dabs[i * 2], params.dabs[i * 2 + 1], job.r, job.region);
+    job.boxes[i] = box;
+    if (box.empty()) {
+      continue;
+    }
+    affected = unite(affected, box);
+    int tx0 = box.x / kTileSize;
+    int ty0 = box.y / kTileSize;
+    int tx1 = (box.right() - 1) / kTileSize;
+    int ty1 = (box.bottom() - 1) / kTileSize;
+    for (int ty = ty0; ty <= ty1; ++ty) {
+      for (int tx = tx0; tx <= tx1; ++tx) {
+        std::size_t t =
+            static_cast<std::size_t>(ty) * static_cast<std::size_t>(raster.tiles_x()) + static_cast<std::size_t>(tx);
+        if (job.bins[t].empty()) {
+          job.touched.push_back(static_cast<std::uint32_t>(t));
+        }
+        job.bins[t].push_back(static_cast<std::uint32_t>(i));
+      }
+    }
+  }
+  std::vector<std::pair<std::int64_t, std::uint32_t>> order;
+  for (std::uint32_t t : job.touched) {
+    int tx = static_cast<int>(t % static_cast<std::uint32_t>(raster.tiles_x()));
+    int ty = static_cast<int>(t / static_cast<std::uint32_t>(raster.tiles_x()));
+    IRect trect = intersect(raster.tile_rect(tx, ty), job.region);
+    std::int64_t cost = 0;
+    for (std::uint32_t i : job.bins[t]) {
+      IRect bb = intersect(job.boxes[i], trect);
+      cost += static_cast<std::int64_t>(bb.w) * bb.h;
+    }
+    order.emplace_back(-cost, t);
+  }
+  std::sort(order.begin(), order.end());
+  pool.parallel_for(order.size(), [&](std::size_t k) { process_tile(job, order[k].second); });
+  return affected;
+}
+
+}

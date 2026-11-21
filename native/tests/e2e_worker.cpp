@@ -1,0 +1,242 @@
+#include "editor/frame.hpp"
+#include "editor/png_codec.hpp"
+
+#include "json.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <spawn.h>
+#include <string>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
+extern char **environ;
+
+using Json = nlohmann::json;
+
+namespace {
+
+int g_failures = 0;
+
+void expect(bool cond, const std::string &what) {
+  if (!cond) {
+    ++g_failures;
+    std::fprintf(stderr, "  FAIL %s\n", what.c_str());
+  } else {
+    std::fprintf(stderr, "  ok   %s\n", what.c_str());
+  }
+}
+
+struct Worker {
+  pid_t pid = -1;
+  int to_worker = -1;
+  int from_worker = -1;
+};
+
+Worker spawn_worker(const std::string &path, const std::string &data_dir) {
+  int in_pipe[2];
+  int out_pipe[2];
+  if (pipe(in_pipe) != 0 || pipe(out_pipe) != 0) {
+    std::perror("pipe");
+    std::exit(1);
+  }
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  posix_spawn_file_actions_adddup2(&actions, in_pipe[0], 0);
+  posix_spawn_file_actions_adddup2(&actions, out_pipe[1], 1);
+  posix_spawn_file_actions_addclose(&actions, in_pipe[1]);
+  posix_spawn_file_actions_addclose(&actions, out_pipe[0]);
+  std::vector<std::string> args = {path, "--data-dir", data_dir};
+  std::vector<char *> argv;
+  for (auto &a : args) {
+    argv.push_back(&a[0]);
+  }
+  argv.push_back(nullptr);
+  Worker w;
+  if (posix_spawn(&w.pid, path.c_str(), &actions, nullptr, argv.data(), environ) != 0) {
+    std::perror("posix_spawn");
+    std::exit(1);
+  }
+  posix_spawn_file_actions_destroy(&actions);
+  close(in_pipe[0]);
+  close(out_pipe[1]);
+  w.to_worker = in_pipe[1];
+  w.from_worker = out_pipe[0];
+  return w;
+}
+
+int request_counter = 0;
+
+void send(Worker &w, const std::string &method, const Json &payload, const std::vector<std::uint8_t> &bin = {}) {
+  Json req{{"protocol_version", "1.0"}, {"request_id", "r" + std::to_string(++request_counter)},
+           {"session_id", "e2e"},       {"trace_id", "t-e2e"},
+           {"method", method},          {"payload", payload}};
+  if (!editor::write_frame(w.to_worker, req.dump(), bin.data(), bin.size())) {
+    std::fprintf(stderr, "write to worker failed\n");
+    std::exit(1);
+  }
+}
+
+struct Response {
+  Json json;
+  std::vector<std::uint8_t> binary;
+};
+
+Response receive(Worker &w) {
+  editor::InFrame in;
+  editor::ReadStatus st = editor::read_frame(w.from_worker, in, std::size_t{16} << 20, std::size_t{256} << 20);
+  if (st != editor::ReadStatus::Ok) {
+    std::fprintf(stderr, "read from worker failed (%d)\n", static_cast<int>(st));
+    std::exit(1);
+  }
+  return {Json::parse(in.json), std::move(in.binary)};
+}
+
+Response call(Worker &w, const std::string &method, const Json &payload, const std::vector<std::uint8_t> &bin = {}) {
+  send(w, method, payload, bin);
+  return receive(w);
+}
+
+Json tx(std::uint64_t rev, Json ops) {
+  return Json{{"schema_version", "1.0"},
+              {"transaction_id", "tx-" + std::to_string(rev)},
+              {"expected_revision", rev},
+              {"origin", "human"},
+              {"label", "Brush Tool"},
+              {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+              {"operations", ops}};
+}
+
+int wait_exit(Worker &w) {
+  int status = 0;
+  waitpid(w.pid, &status, 0);
+  return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
+
+std::string temp_dir() {
+  const char *tmp = std::getenv("TMPDIR");
+  std::string pattern = std::string(tmp && *tmp ? tmp : "/tmp") + "/editor-e2e-XXXXXX";
+  std::vector<char> buf(pattern.begin(), pattern.end());
+  buf.push_back('\0');
+  if (!mkdtemp(buf.data())) {
+    std::perror("mkdtemp");
+    std::exit(1);
+  }
+  return std::string(buf.data());
+}
+
+void session(const std::string &worker_path) {
+  std::string dir = temp_dir();
+  Worker w = spawn_worker(worker_path, dir);
+
+  Response hs = call(w, "session.handshake", {{"client", "e2e"}, {"protocol_versions", {"1.0"}}});
+  expect(hs.json["ok"] == true && hs.json["result"]["protocol_version"] == "1.0", "handshake");
+  expect(hs.json["request_id"] == "r1" && hs.json["trace_id"] == "t-e2e", "request_id/trace_id echoed");
+
+  Response created =
+      call(w, "document.create", {{"name", "E2E"}, {"width", 512}, {"height", 512}, {"background", "white"}});
+  expect(created.json["ok"] == true, "document.create");
+  std::string doc = created.json["result"]["document_id"];
+
+  Response layer =
+      call(w, "edit.commit",
+           {{"document_id", doc}, {"transaction", tx(0, {{{"op", "layer.create"}, {"args", {{"name", "Ink"}}}}})}});
+  expect(layer.json["ok"] == true && layer.json["result"]["revision"] == 1, "commit layer.create");
+  std::string ink = layer.json["result"]["affected"]["created"][0];
+
+  Json stroke{{"op", "stroke.apply"},
+              {"target_id", ink},
+              {"args",
+               {{"tool", "brush"},
+                {"color", {10, 20, 30}},
+                {"size", 50},
+                {"hardness", 0.8},
+                {"opacity", 1},
+                {"flow", 1},
+                {"clip", nullptr},
+                {"dabs", {100.0, 100.0, 140.5, 120.25}}}}};
+  Response painted = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(1, {stroke})}});
+  expect(painted.json["ok"] == true && painted.json["result"]["revision"] == 2, "commit stroke.apply");
+  expect(painted.json["result"]["affected"]["rects"].size() == 1, "receipt carries one rect");
+  expect(painted.json.contains("worker_ms"), "worker_ms present");
+
+  Json rect{{"x", 90}, {"y", 90}, {"w", 20}, {"h", 20}};
+  Response read = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", rect}});
+  expect(read.json["ok"] == true && read.binary.size() == 20 * 20 * 4, "layer.read size");
+  std::size_t center = (10 * 20 + 10) * 4;
+  expect(read.binary.size() == 1600 && read.binary[center] == 10 && read.binary[center + 1] == 20 &&
+             read.binary[center + 2] == 30 && read.binary[center + 3] == 255,
+         "layer.read pixel under the dab");
+
+  send(w, "edit.undo", {{"document_id", doc}, {"expected_revision", 2}});
+  send(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", rect}});
+  send(w, "document.export_png", {{"document_id", doc}});
+  Response undo = receive(w);
+  Response after = receive(w);
+  Response png = receive(w);
+  expect(undo.json["request_id"] == "r6" && after.json["request_id"] == "r7" && png.json["request_id"] == "r8",
+         "pipelined responses in order");
+  expect(undo.json["ok"] == true && undo.json["result"]["revision"] == 3, "edit.undo");
+  bool all_zero = after.binary.size() == 1600;
+  for (std::uint8_t b : after.binary) {
+    all_zero = all_zero && b == 0;
+  }
+  expect(all_zero, "layer.read after undo is transparent");
+  editor::Image image;
+  std::string error;
+  expect(png.json["ok"] == true && editor::decode_png(png.binary.data(), png.binary.size(), image, error) &&
+             image.width == 512 && image.rgba[0] == 255,
+         "export_png decodes");
+
+  close(w.to_worker);
+  editor::InFrame tail;
+  editor::ReadStatus st = editor::read_frame(w.from_worker, tail, 1 << 20, 1 << 20);
+  expect(st == editor::ReadStatus::Eof, "stdout reaches EOF after stdin EOF");
+  close(w.from_worker);
+  expect(wait_exit(w) == 0, "worker exits with code 0");
+
+  std::ifstream journal(dir + "/journal/" + doc + ".wal");
+  int lines = 0;
+  bool parsed = true;
+  std::string line;
+  while (std::getline(journal, line)) {
+    ++lines;
+    parsed = parsed && Json::parse(line, nullptr, false).is_object();
+  }
+  expect(lines == 4 && parsed, "journal holds create + 2 commits + undo");
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+}
+
+void bad_magic(const std::string &worker_path) {
+  std::string dir = temp_dir();
+  Worker w = spawn_worker(worker_path, dir);
+  const char garbage[] = "GET / HTTP/1.1\r\n\r\n";
+  ssize_t n = write(w.to_worker, garbage, sizeof(garbage) - 1);
+  (void)n;
+  editor::InFrame in;
+  editor::ReadStatus st = editor::read_frame(w.from_worker, in, 1 << 20, 1 << 20);
+  expect(st == editor::ReadStatus::Ok && Json::parse(in.json)["error"]["code"] == "INVALID_ARGUMENT",
+         "bad magic answered with an error frame");
+  close(w.to_worker);
+  close(w.from_worker);
+  expect(wait_exit(w) == 2, "bad magic exits with code 2");
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+}
+
+}
+
+int main(int argc, char **argv) {
+  if (argc < 2) {
+    std::fprintf(stderr, "usage: editor_e2e <path-to-editor-worker>\n");
+    return 2;
+  }
+  session(argv[1]);
+  bad_magic(argv[1]);
+  std::fprintf(stderr, "%d failures\n", g_failures);
+  return g_failures == 0 ? 0 : 1;
+}

@@ -1,0 +1,572 @@
+#include "harness.hpp"
+
+#include "editor/journal.hpp"
+#include "editor/kernel.hpp"
+#include "editor/png_codec.hpp"
+#include "editor/service.hpp"
+#include "editor/sha256.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <unistd.h>
+
+using namespace editor;
+
+namespace {
+
+std::string make_temp_dir() {
+  const char *tmp = std::getenv("TMPDIR");
+  std::string pattern = std::string(tmp && *tmp ? tmp : "/tmp") + "/editor-test-XXXXXX";
+  std::vector<char> buf(pattern.begin(), pattern.end());
+  buf.push_back('\0');
+  char *dir = mkdtemp(buf.data());
+  if (!dir) {
+    std::fprintf(stderr, "mkdtemp failed\n");
+    std::exit(1);
+  }
+  return std::string(dir);
+}
+
+struct Call {
+  Json response;
+  Blob binary;
+  bool ok() const { return response.value("ok", false); }
+  const Json &result() const { return response["result"]; }
+  std::string code() const { return response.contains("error") ? response["error"]["code"].get<std::string>() : ""; }
+};
+
+struct Env {
+  ThreadPool pool{4};
+  std::string dir = make_temp_dir();
+  Journal journal{dir};
+  Kernel kernel{pool, journal};
+  Service service{kernel};
+  int counter = 0;
+
+  ~Env() {
+    journal.close_all();
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+  }
+
+  Call call(const std::string &method, const Json &payload, const std::vector<std::uint8_t> &bin = {},
+            const Json &extra = Json::object()) {
+    Json req{{"protocol_version", "1.0"},
+             {"request_id", "r" + std::to_string(++counter)},
+             {"session_id", "s1"},
+             {"method", method},
+             {"payload", payload}};
+    for (auto it = extra.begin(); it != extra.end(); ++it) {
+      req[it.key()] = it.value();
+    }
+    InFrame in;
+    in.json = req.dump();
+    in.binary = bin;
+    in.received = std::chrono::steady_clock::now();
+    OutFrame out = service.handle(in);
+    Call c;
+    c.response = Json::parse(out.json);
+    c.binary = out.binary;
+    return c;
+  }
+
+  Json create(int w, int h, const Json &background = "white") {
+    Call c = call("document.create", {{"name", "Test"}, {"width", w}, {"height", h}, {"background", background}});
+    return c.result();
+  }
+
+  Call commit(const std::string &doc, std::uint64_t rev, Json ops, const Json &extra = Json::object(),
+              const std::vector<std::uint8_t> &bin = {}) {
+    Json tx{{"schema_version", "1.0"},
+            {"transaction_id", "tx-" + std::to_string(counter + 1)},
+            {"document_id", doc},
+            {"expected_revision", rev},
+            {"origin", "human"},
+            {"label", "test"},
+            {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+            {"operations", ops}};
+    for (auto it = extra.begin(); it != extra.end(); ++it) {
+      tx[it.key()] = it.value();
+    }
+    return call("edit.commit", {{"document_id", doc}, {"transaction", tx}}, bin);
+  }
+
+  std::vector<std::uint8_t> read_layer(const std::string &doc, const std::string &layer) {
+    Call c =
+        call("layer.read",
+             {{"document_id", doc}, {"layer_id", layer}, {"rect", {{"x", 0}, {"y", 0}, {"w", 100000}, {"h", 100000}}}});
+    return std::vector<std::uint8_t>(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  }
+
+  std::vector<std::uint8_t> read_composite(const std::string &doc) {
+    Call c =
+        call("composite.read", {{"document_id", doc}, {"rect", {{"x", 0}, {"y", 0}, {"w", 100000}, {"h", 100000}}}});
+    return std::vector<std::uint8_t>(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  }
+
+  Json snapshot(const std::string &doc) { return call("document.snapshot", {{"document_id", doc}}).result(); }
+
+  std::size_t journal_lines(const std::string &doc) {
+    std::ifstream in(journal.path_for(doc));
+    std::size_t n = 0;
+    std::string line;
+    while (std::getline(in, line)) {
+      ++n;
+    }
+    return n;
+  }
+};
+
+Json stroke(const std::string &layer, const std::string &tool, std::vector<double> dabs, double size = 40,
+            Json color = Json::array({20, 120, 220})) {
+  return Json{{"op", "stroke.apply"},
+              {"target_id", layer},
+              {"args",
+               {{"tool", tool},
+                {"color", color},
+                {"size", size},
+                {"hardness", 0.7},
+                {"opacity", 1},
+                {"flow", 1},
+                {"clip", nullptr},
+                {"dabs", dabs}}}};
+}
+
+std::vector<std::uint8_t> tiny_png(int w, int h, std::uint8_t seed) {
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (std::size_t i = 0; i < px.size(); ++i) {
+    px[i] = static_cast<std::uint8_t>(seed + i * 13);
+  }
+  for (std::size_t i = 3; i < px.size(); i += 4) {
+    px[i] = 255;
+  }
+  return encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, nullptr);
+}
+
+}
+
+TEST(service_handshake_and_envelope) {
+  Env env;
+  Call h =
+      env.call("session.handshake", {{"client", "test"}, {"protocol_versions", {"1.0"}}}, {}, {{"trace_id", "t-1"}});
+  REQUIRE(h.ok());
+  CHECK_EQ(h.result()["protocol_version"].get<std::string>(), std::string("1.0"));
+  CHECK_EQ(h.result()["limits"]["tile_size"].get<int>(), 256);
+  CHECK_EQ(h.result()["limits"]["max_canvas"].get<int>(), 16384);
+  CHECK_EQ(h.result()["endianness"].get<std::string>(), std::string("little"));
+  CHECK(h.result()["threads"].get<int>() >= 1);
+  CHECK_EQ(h.response["trace_id"].get<std::string>(), std::string("t-1"));
+  CHECK_EQ(h.response["request_id"].get<std::string>(), std::string("r1"));
+  CHECK(h.response["worker_ms"].is_number());
+  CHECK_EQ(env.call("session.handshake", {{"protocol_versions", {"2.0"}}}).code(), std::string("UNSUPPORTED"));
+  CHECK_EQ(env.call("no.such.method", Json::object()).code(), std::string("UNSUPPORTED"));
+  Call caps = env.call("capabilities.list", Json::object());
+  CHECK_EQ(caps.result()["blend_modes"].size(), static_cast<std::size_t>(13));
+  CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(14));
+  CHECK_EQ(env.call("job.cancel", {{"job_id", "j1"}}).result()["cancelled"].get<bool>(), false);
+
+  InFrame bad;
+  bad.json = "{\"protocol_version\":\"9.9\",\"request_id\":\"x\",\"method\":\"document.create\",\"payload\":{}}";
+  bad.received = std::chrono::steady_clock::now();
+  Json r = Json::parse(env.service.handle(bad).json);
+  CHECK_EQ(r["error"]["code"].get<std::string>(), std::string("UNSUPPORTED"));
+  CHECK(env.kernel.document("D1") == nullptr);
+  bad.json = "{not json";
+  r = Json::parse(env.service.handle(bad).json);
+  CHECK_EQ(r["error"]["code"].get<std::string>(), std::string("INVALID_ARGUMENT"));
+  CHECK(r["request_id"].is_null());
+  r = Json::parse(env.service.handle(bad, ReadStatus::TooLarge).json);
+  CHECK_EQ(r["error"]["code"].get<std::string>(), std::string("OUT_OF_BUDGET"));
+
+  Call late = env.call("document.create", {{"width", 10}, {"height", 10}}, {}, {{"deadline_ms", 0}});
+  CHECK_EQ(late.code(), std::string("DEADLINE_EXCEEDED"));
+  CHECK_EQ(late.response["error"]["retryable"].get<bool>(), true);
+  CHECK(env.kernel.document("D1") == nullptr);
+  Call in_time = env.call("document.create", {{"width", 10}, {"height", 10}}, {}, {{"deadline_ms", 5000}});
+  CHECK(in_time.ok());
+}
+
+TEST(service_create_snapshot_and_limits) {
+  Env env;
+  Json snap = env.create(300, 200);
+  CHECK_EQ(snap["document_id"].get<std::string>(), std::string("D1"));
+  CHECK_EQ(snap["revision"].get<int>(), 0);
+  CHECK_EQ(snap["color"]["blend_space"].get<std::string>(), std::string("srgb-nonlinear"));
+  REQUIRE(snap["nodes"].size() == 1);
+  const Json &node = snap["nodes"][0];
+  CHECK_EQ(node["name"].get<std::string>(), std::string("Background"));
+  CHECK_EQ(node["bounds"]["w"].get<int>(), 300);
+  CHECK_EQ(node["generation"].get<int>(), 1);
+  CHECK(node["parent_id"].is_null());
+  Json clear = env.create(64, 64, "transparent");
+  CHECK_EQ(clear["nodes"][0]["bounds"]["w"].get<int>(), 0);
+  Json colored = env.create(8, 8, Json::array({1, 2, 3, 4}));
+  std::vector<std::uint8_t> px = env.read_layer(colored["document_id"], colored["nodes"][0]["id"]);
+  CHECK_EQ(px[0], 1);
+  CHECK_EQ(px[3], 4);
+  CHECK_EQ(env.call("document.create", {{"width", 20000}, {"height", 10}}).code(), std::string("OUT_OF_BUDGET"));
+  CHECK_EQ(env.call("document.create", {{"width", 0}, {"height", 10}}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.call("document.snapshot", {{"document_id", "D99"}}).code(), std::string("NOT_FOUND"));
+  Call read = env.call(
+      "layer.read",
+      {{"document_id", "D1"}, {"layer_id", node["id"]}, {"rect", {{"x", 290}, {"y", -5}, {"w", 20}, {"h", 10}}}});
+  REQUIRE(read.ok());
+  CHECK_EQ(read.result()["rect"]["x"].get<int>(), 290);
+  CHECK_EQ(read.result()["rect"]["w"].get<int>(), 10);
+  CHECK_EQ(read.result()["rect"]["h"].get<int>(), 5);
+  CHECK_EQ(read.result()["stride"].get<int>(), 40);
+  CHECK_EQ(read.binary.size, static_cast<std::size_t>(200));
+  CHECK_EQ(env.call("document.close", {{"document_id", "D2"}}).ok(), true);
+  CHECK_EQ(env.call("document.snapshot", {{"document_id", "D2"}}).code(), std::string("NOT_FOUND"));
+}
+
+TEST(service_transaction_atomicity_conflict_permission) {
+  Env env;
+  Json snap = env.create(320, 240);
+  std::string doc = snap["document_id"];
+  std::string bg = snap["nodes"][0]["id"];
+  std::size_t lines = env.journal_lines(doc);
+  Call bad = env.commit(doc, 0,
+                        {{{"op", "layer.rename"}, {"target_id", bg}, {"args", {{"name", "Renamed"}}}},
+                         {{"op", "layer.opacity.set"}, {"target_id", bg}, {"args", {{"opacity", 2.0}}}}});
+  CHECK_EQ(bad.code(), std::string("INVALID_ARGUMENT"));
+  Json after = env.snapshot(doc);
+  CHECK_EQ(after["revision"].get<int>(), 0);
+  CHECK_EQ(after["nodes"][0]["name"].get<std::string>(), std::string("Background"));
+  Call missing =
+      env.commit(doc, 0, {{{"op", "layer.create"}, {"args", {{"name", "A"}}}}, stroke("L999", "brush", {10, 10})});
+  CHECK_EQ(missing.code(), std::string("NOT_FOUND"));
+  CHECK_EQ(env.snapshot(doc)["nodes"].size(), static_cast<std::size_t>(1));
+  Call strokes_then_bad = env.commit(doc, 0, {stroke(bg, "brush", {50, 50, 60, 60}), {{"op", "nope.op"}}});
+  CHECK_EQ(strokes_then_bad.code(), std::string("UNSUPPORTED"));
+  std::vector<std::uint8_t> px = env.read_layer(doc, bg);
+  CHECK_EQ(px[(50 * 320 + 50) * 4], 255);
+  CHECK_EQ(env.journal_lines(doc), lines);
+
+  CHECK_EQ(env.commit(doc, 5, {{{"op", "layer.create"}}}).code(), std::string("REVISION_CONFLICT"));
+  Call no_scope = env.commit(doc, 0, {{{"op", "layer.create"}}},
+                             {{"policy", {{"principal", "user"}, {"scopes", Json::array()}, {"approved", true}}}});
+  CHECK_EQ(no_scope.code(), std::string("PERMISSION_DENIED"));
+  Call agent =
+      env.commit(doc, 0, {{{"op", "layer.create"}}},
+                 {{"origin", "agent"},
+                  {"policy", {{"principal", "agent:x"}, {"scopes", {"document:write"}}, {"approved", false}}}});
+  CHECK_EQ(agent.code(), std::string("PERMISSION_DENIED"));
+  CHECK_EQ(env.snapshot(doc)["revision"].get<int>(), 0);
+  Call approved =
+      env.commit(doc, 0, {{{"op", "layer.create"}}},
+                 {{"origin", "agent"},
+                  {"policy", {{"principal", "agent:x"}, {"scopes", {"document:write"}}, {"approved", true}}}});
+  CHECK(approved.ok());
+  CHECK_EQ(approved.result()["revision"].get<int>(), 1);
+  CHECK_EQ(env.journal_lines(doc), lines + 1);
+}
+
+TEST(service_idempotent_replay) {
+  Env env;
+  Call c1 = env.call("document.create", {{"width", 64}, {"height", 64}}, {}, {{"idempotency_key", "create-1"}});
+  Call c2 = env.call("document.create", {{"width", 64}, {"height", 64}}, {}, {{"idempotency_key", "create-1"}});
+  REQUIRE(c1.ok() && c2.ok());
+  CHECK_EQ(c1.result()["document_id"], c2.result()["document_id"]);
+  CHECK(c2.response.value("replayed", false));
+  CHECK(env.kernel.document("D2") == nullptr);
+  std::string doc = c1.result()["document_id"];
+  std::string bg = c1.result()["nodes"][0]["id"];
+  Json ops = {stroke(bg, "brush", {10, 10, 20, 20})};
+  Call a = env.commit(doc, 0, ops, Json::object());
+  REQUIRE(a.ok());
+  Json tx_ops = {stroke(bg, "eraser", {30, 30})};
+  Call k1 = env.commit(doc, 1, tx_ops);
+  REQUIRE(k1.ok());
+  Call first =
+      env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 2}}, {}, {{"idempotency_key", "u-1"}});
+  Call again =
+      env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 2}}, {}, {{"idempotency_key", "u-1"}});
+  REQUIRE(first.ok() && again.ok());
+  CHECK_EQ(first.result()["revision"], again.result()["revision"]);
+  CHECK_EQ(env.snapshot(doc)["revision"].get<int>(), 3);
+  CHECK_EQ(env.call("history.list", {{"document_id", doc}}).result()["cursor"].get<int>(), 1);
+  Call conflict1 =
+      env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 99}}, {}, {{"idempotency_key", "r-x"}});
+  Call conflict2 =
+      env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 3}}, {}, {{"idempotency_key", "r-x"}});
+  CHECK_EQ(conflict1.code(), std::string("REVISION_CONFLICT"));
+  CHECK_EQ(conflict2.code(), std::string("REVISION_CONFLICT"));
+  CHECK(conflict2.response.value("replayed", false));
+  for (int i = 0; i < 300; ++i) {
+    env.call("document.snapshot", {{"document_id", doc}}, {}, {{"idempotency_key", "ignored"}});
+    env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 1000 + i}}, {},
+             {{"idempotency_key", "k" + std::to_string(i)}});
+  }
+  CHECK(env.service.cached_keys() <= kIdempotencyCapacity);
+  Call evicted =
+      env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 3}}, {}, {{"idempotency_key", "u-1"}});
+  CHECK(evicted.ok());
+  CHECK(!evicted.response.value("replayed", false));
+  CHECK_EQ(evicted.result()["revision"].get<int>(), 4);
+}
+
+TEST(service_undo_redo_bit_identical) {
+  Env env;
+  Json snap = env.create(600, 400);
+  std::string doc = snap["document_id"];
+  std::string bg = snap["nodes"][0]["id"];
+  Call a = env.commit(doc, 0, {{{"op", "layer.create"}, {"args", {{"name", "Paint"}}}}});
+  REQUIRE(a.ok());
+  CHECK(a.result()["affected"]["structure"].get<bool>());
+  std::string paint = a.result()["affected"]["created"][0];
+  Call b = env.commit(doc, 1, {stroke(paint, "brush", {100, 100, 300, 250, 520, 380}, 60)});
+  REQUIRE(b.ok());
+  CHECK(!b.result()["affected"]["structure"].get<bool>());
+  REQUIRE(b.result()["affected"]["rects"].size() == 1);
+  std::vector<std::uint8_t> layer_b = env.read_layer(doc, paint);
+  std::vector<std::uint8_t> comp_b = env.read_composite(doc);
+  std::uint64_t gen_b = env.snapshot(doc)["nodes"][1]["generation"];
+  Call c = env.commit(
+      doc, 2, {stroke(paint, "eraser", {300, 250}, 80), stroke(bg, "brush", {10, 10, 590, 390}, 30, {0, 0, 0})});
+  REQUIRE(c.ok());
+  CHECK_EQ(c.result()["affected"]["rects"].size(), static_cast<std::size_t>(2));
+  std::vector<std::uint8_t> layer_c = env.read_layer(doc, paint);
+  std::vector<std::uint8_t> comp_c = env.read_composite(doc);
+  std::vector<std::uint8_t> bg_c = env.read_layer(doc, bg);
+  CHECK(layer_b != layer_c);
+
+  Call u = env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 3}});
+  REQUIRE(u.ok());
+  CHECK_EQ(u.result()["revision"].get<int>(), 4);
+  CHECK_EQ(u.result()["affected"]["rects"].size(), static_cast<std::size_t>(2));
+  CHECK(env.read_layer(doc, paint) == layer_b);
+  CHECK(env.read_composite(doc) == comp_b);
+  std::uint64_t gen_u = env.snapshot(doc)["nodes"][1]["generation"];
+  CHECK(gen_u > gen_b);
+  Call r = env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 4}});
+  REQUIRE(r.ok());
+  CHECK(env.read_layer(doc, paint) == layer_c);
+  CHECK(env.read_layer(doc, bg) == bg_c);
+  CHECK(env.read_composite(doc) == comp_c);
+  CHECK(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 5}}).ok());
+  CHECK(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 6}}).ok());
+  Call drop = env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 7}});
+  REQUIRE(drop.ok());
+  CHECK(drop.result()["affected"]["structure"].get<bool>());
+  CHECK_EQ(drop.result()["affected"]["deleted"][0].get<std::string>(), paint);
+  CHECK_EQ(drop.result()["snapshot"]["nodes"].size(), static_cast<std::size_t>(1));
+  CHECK_EQ(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 8}}).code(),
+           std::string("INVALID_ARGUMENT"));
+  Call back = env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 8}});
+  REQUIRE(back.ok());
+  CHECK_EQ(back.result()["affected"]["created"][0].get<std::string>(), paint);
+  Json hist = env.call("history.list", {{"document_id", doc}}).result();
+  CHECK_EQ(hist["entries"].size(), static_cast<std::size_t>(3));
+  CHECK_EQ(hist["cursor"].get<int>(), 1);
+  CHECK_EQ(hist["entries"][1]["revision"].get<int>(), 2);
+  Call fresh = env.commit(doc, 9, {{{"op", "layer.rename"}, {"target_id", paint}, {"args", {{"name", "P2"}}}}});
+  REQUIRE(fresh.ok());
+  hist = env.call("history.list", {{"document_id", doc}}).result();
+  CHECK_EQ(hist["entries"].size(), static_cast<std::size_t>(2));
+  CHECK_EQ(hist["cursor"].get<int>(), 2);
+  CHECK_EQ(env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 10}}).code(),
+           std::string("INVALID_ARGUMENT"));
+
+  std::vector<std::uint8_t> before_delete = env.read_layer(doc, bg);
+  Call del = env.commit(doc, 10, {{{"op", "layer.delete"}, {"target_id", bg}}});
+  REQUIRE(del.ok());
+  CHECK_EQ(del.result()["snapshot"]["nodes"].size(), static_cast<std::size_t>(1));
+  Call undel = env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 11}});
+  REQUIRE(undel.ok());
+  CHECK_EQ(undel.result()["snapshot"]["nodes"][0]["id"].get<std::string>(), bg);
+  CHECK(env.read_layer(doc, bg) == before_delete);
+  CHECK_EQ(
+      env.commit(doc, 12, {{{"op", "layer.delete"}, {"target_id", bg}}, {{"op", "layer.delete"}, {"target_id", paint}}})
+          .code(),
+      std::string("INVALID_ARGUMENT"));
+}
+
+TEST(service_layer_ops) {
+  Env env;
+  Json snap = env.create(512, 300);
+  std::string doc = snap["document_id"];
+  std::string bg = snap["nodes"][0]["id"];
+  Call a = env.commit(doc, 0,
+                      {{{"op", "layer.create"}, {"args", {{"name", "Top"}, {"fill", {255, 0, 0, 255}}}}},
+                       {{"op", "layer.create"}, {"args", {{"name", "Under"}, {"index", 1}}}}});
+  REQUIRE(a.ok());
+  Json nodes = a.result()["snapshot"]["nodes"];
+  REQUIRE(nodes.size() == 3);
+  CHECK_EQ(nodes[1]["name"].get<std::string>(), std::string("Under"));
+  CHECK_EQ(nodes[2]["name"].get<std::string>(), std::string("Top"));
+  std::string top = nodes[2]["id"];
+  std::string under = nodes[1]["id"];
+  CHECK_EQ(a.result()["affected"]["rects"].size(), static_cast<std::size_t>(1));
+  Call meta = env.commit(doc, 1,
+                         {{{"op", "layer.opacity.set"}, {"target_id", top}, {"args", {{"opacity", 0.5}}}},
+                          {{"op", "layer.blend.set"}, {"target_id", top}, {"args", {{"mode", "multiply"}}}},
+                          {{"op", "layer.rename"}, {"target_id", top}, {"args", {{"name", "Red"}}}}});
+  REQUIRE(meta.ok());
+  CHECK(meta.result()["affected"]["structure"].get<bool>());
+  CHECK_EQ(meta.result()["affected"]["rects"].size(), static_cast<std::size_t>(0));
+  CHECK_EQ(meta.result()["affected"]["objects"][0].get<std::string>(), top);
+  Json topnode = meta.result()["snapshot"]["nodes"][2];
+  CHECK_EQ(topnode["opacity"].get<double>(), 0.5);
+  CHECK_EQ(topnode["blend_mode"].get<std::string>(), std::string("multiply"));
+  std::vector<std::uint8_t> comp = env.read_composite(doc);
+  CHECK_EQ(comp[0], 255);
+  CHECK_EQ(comp[1], 128);
+  CHECK_EQ(comp[3], 255);
+  Call dup = env.commit(doc, 2, {{{"op", "layer.duplicate"}, {"target_id", top}}});
+  REQUIRE(dup.ok());
+  CHECK_EQ(dup.result()["snapshot"]["nodes"][3]["name"].get<std::string>(), std::string("Red copy"));
+  CHECK_EQ(dup.result()["snapshot"]["nodes"][3]["blend_mode"].get<std::string>(), std::string("multiply"));
+  std::string copy = dup.result()["affected"]["created"][0];
+  Call reorder = env.commit(doc, 3, {{{"op", "layer.reorder"}, {"target_id", copy}, {"args", {{"index", 0}}}}});
+  REQUIRE(reorder.ok());
+  CHECK_EQ(reorder.result()["snapshot"]["nodes"][0]["id"].get<std::string>(), copy);
+  CHECK(reorder.result()["affected"]["structure"].get<bool>());
+  Call hide = env.commit(
+      doc, 4,
+      {{{"op", "layer.visibility.set"}, {"target_id", copy}, {"args", {{"visible", false}}}},
+       {{"op", "pixels.clear"}, {"target_id", top}, {"args", {{"rect", {{"x", 0}, {"y", 0}, {"w", 256}, {"h", 300}}}}}},
+       {{"op", "fill.apply"},
+        {"target_id", under},
+        {"args", {{"color", {0, 0, 255, 255}}, {"rect", {{"x", 10}, {"y", 10}, {"w", 5}, {"h", 5}}}}}}});
+  REQUIRE(hide.ok());
+  Json rects = hide.result()["affected"]["rects"];
+  CHECK_EQ(rects.size(), static_cast<std::size_t>(2));
+  std::vector<std::uint8_t> top_px = env.read_layer(doc, top);
+  CHECK_EQ(top_px[3], 0);
+  CHECK_EQ(top_px[(0 * 512 + 300) * 4 + 3], 255);
+  Call move =
+      env.commit(doc, 5, {{{"op", "layer.translate"}, {"target_id", under}, {"args", {{"dx", 100}, {"dy", -5}}}}});
+  REQUIRE(move.ok());
+  Json mr = move.result()["affected"]["rects"][0];
+  CHECK_EQ(mr["x"].get<int>(), 10);
+  CHECK_EQ(mr["y"].get<int>(), 5);
+  CHECK_EQ(mr["w"].get<int>(), 105);
+  CHECK_EQ(mr["h"].get<int>(), 10);
+  std::vector<std::uint8_t> under_px = env.read_layer(doc, under);
+  CHECK_EQ(under_px[(5 * 512 + 110) * 4 + 2], 255);
+  CHECK_EQ(under_px[(10 * 512 + 10) * 4 + 3], 0);
+  Call merge = env.commit(doc, 6, {{{"op", "layer.merge_down"}, {"target_id", under}}});
+  REQUIRE(merge.ok());
+  CHECK_EQ(merge.result()["affected"]["deleted"][0].get<std::string>(), under);
+  std::vector<std::uint8_t> bg_px = env.read_layer(doc, bg);
+  CHECK_EQ(bg_px[(5 * 512 + 110) * 4 + 0], 0);
+  CHECK_EQ(bg_px[(5 * 512 + 110) * 4 + 2], 255);
+  CHECK_EQ(env.commit(doc, 7, {{{"op", "layer.merge_down"}, {"target_id", copy}}}).code(),
+           std::string("INVALID_ARGUMENT"));
+  Call thumb = env.call("layer.thumbnail", {{"document_id", doc}, {"layer_id", top}, {"max", 64}});
+  REQUIRE(thumb.ok());
+  CHECK_EQ(thumb.result()["width"].get<int>(), 64);
+  CHECK_EQ(thumb.result()["height"].get<int>(), 38);
+  CHECK_EQ(thumb.binary.size, static_cast<std::size_t>(64 * 38 * 4));
+  Call warn =
+      env.call("edit.validate", {{"document_id", doc},
+                                 {"transaction",
+                                  {{"transaction_id", "v1"},
+                                   {"expected_revision", 7},
+                                   {"origin", "human"},
+                                   {"policy", {{"principal", "u"}, {"scopes", {"document:write"}}, {"approved", true}}},
+                                   {"operations", {stroke(top, "brush", {-500, -500})}}}}});
+  REQUIRE(warn.ok());
+  CHECK_EQ(warn.result()["warnings"].size(), static_cast<std::size_t>(1));
+  CHECK_EQ(env.snapshot(doc)["revision"].get<int>(), 7);
+}
+
+TEST(service_image_place_and_export) {
+  Env env;
+  Json snap = env.create(40, 30, "transparent");
+  std::string doc = snap["document_id"];
+  std::vector<std::uint8_t> png = tiny_png(3, 2, 7);
+  Call place = env.commit(
+      doc, 0, {{{"op", "image.place"}, {"args", {{"name", "Img"}, {"x", 5}, {"y", 6}, {"binary_index", 0}}}}},
+      Json::object(), png);
+  REQUIRE(place.ok());
+  std::string img = place.result()["affected"]["created"][0];
+  Json bounds = place.result()["snapshot"]["nodes"][1]["bounds"];
+  CHECK_EQ(bounds["x"].get<int>(), 5);
+  CHECK_EQ(bounds["w"].get<int>(), 3);
+  std::vector<std::uint8_t> px = env.read_layer(doc, img);
+  CHECK_EQ(px[(6 * 40 + 5) * 4], 7);
+  CHECK_EQ(px[(6 * 40 + 5) * 4 + 3], 255);
+  std::vector<std::uint8_t> second = tiny_png(2, 2, 99);
+  std::vector<std::uint8_t> container;
+  auto put32 = [&](std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) {
+      container.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+    }
+  };
+  put32(2);
+  put32(static_cast<std::uint32_t>(png.size()));
+  container.insert(container.end(), png.begin(), png.end());
+  put32(static_cast<std::uint32_t>(second.size()));
+  container.insert(container.end(), second.begin(), second.end());
+  Call two = env.commit(doc, 1,
+                        {{{"op", "image.place"}, {"args", {{"x", 0}, {"y", 0}, {"binary_index", 1}}}},
+                         {{"op", "image.place"}, {"args", {{"x", 38}, {"y", 28}, {"binary_index", 0}}}}},
+                        Json::object(), container);
+  REQUIRE(two.ok());
+  CHECK_EQ(two.result()["affected"]["created"].size(), static_cast<std::size_t>(2));
+  CHECK_EQ(
+      env.commit(doc, 2, {{{"op", "image.place"}, {"args", {{"x", 0}, {"y", 0}}}}}, Json::object(), {1, 2, 3}).code(),
+      std::string("INVALID_ARGUMENT"));
+  Call exported = env.call("document.export_png", {{"document_id", doc}});
+  REQUIRE(exported.ok());
+  CHECK_EQ(exported.result()["bytes"].get<std::size_t>(), exported.binary.size);
+  Image image;
+  std::string error;
+  REQUIRE(decode_png(exported.binary.bytes(), exported.binary.size, image, error));
+  CHECK(image.rgba == env.read_composite(doc));
+  std::vector<std::uint8_t> exported_png(exported.binary.bytes(), exported.binary.bytes() + exported.binary.size);
+  Call opened = env.call("document.open_png", {{"name", "Opened"}}, exported_png);
+  REQUIRE(opened.ok());
+  CHECK_EQ(opened.result()["width"].get<int>(), 40);
+  std::string doc2 = opened.result()["document_id"];
+  CHECK(env.read_composite(doc2) == image.rgba);
+  CHECK_EQ(env.call("document.open_png", {{"name", "x"}}, {1, 2, 3}).code(), std::string("INVALID_ARGUMENT"));
+}
+
+TEST(service_journal_records) {
+  Env env;
+  Json snap = env.create(300, 300);
+  std::string doc = snap["document_id"];
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(env.commit(doc, 0, {stroke(bg, "brush", {250, 250, 270, 270}, 30)}).ok());
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 1}}).ok());
+  std::ifstream in(env.journal.path_for(doc));
+  std::vector<Json> records;
+  std::string line;
+  while (std::getline(in, line)) {
+    records.push_back(Json::parse(line));
+  }
+  REQUIRE(records.size() == 3);
+  CHECK_EQ(records[0]["kind"].get<std::string>(), std::string("create"));
+  CHECK_EQ(records[1]["kind"].get<std::string>(), std::string("commit"));
+  CHECK_EQ(records[1]["journal_id"].get<std::string>(), std::string("j-1"));
+  CHECK_EQ(records[1]["transaction"]["operations"].size(), static_cast<std::size_t>(1));
+  CHECK_EQ(records[1]["tiles"].size(), static_cast<std::size_t>(4));
+  CHECK_EQ(records[1]["tiles"][0]["sha256"].get<std::string>().size(), static_cast<std::size_t>(64));
+  CHECK_EQ(records[2]["kind"].get<std::string>(), std::string("undo"));
+  CHECK_EQ(records[2]["tiles"].size(), static_cast<std::size_t>(4));
+  CHECK_EQ(records[2]["tiles"][0]["sha256"], records[0]["tiles"][0]["sha256"]);
+  CHECK(records[1]["tiles"][0]["sha256"] != records[0]["tiles"][0]["sha256"]);
+  const Raster &raster = env.kernel.document(doc)->state.layers[0].raster;
+  const Tile *t = raster.tile(1, 1);
+  REQUIRE(t != nullptr);
+  CHECK_EQ(to_hex(sha256(t->px, kTileBytes)), records[0]["tiles"][3]["sha256"].get<std::string>());
+  REQUIRE(env.commit(doc, 2, {stroke(bg, "brush", {285, 285}, 10)}).ok());
+  std::ifstream again(env.journal.path_for(doc));
+  std::vector<Json> all;
+  while (std::getline(again, line)) {
+    all.push_back(Json::parse(line));
+  }
+  REQUIRE(all.size() == 4);
+  REQUIRE(all[3]["tiles"].size() == 1);
+  const Raster &now = env.kernel.document(doc)->state.layers[0].raster;
+  CHECK_EQ(all[3]["tiles"][0]["sha256"].get<std::string>(), to_hex(sha256(now.tile(1, 1)->px, kTileBytes)));
+  CHECK(all[3]["tiles"][0]["sha256"] != records[0]["tiles"][3]["sha256"]);
+}

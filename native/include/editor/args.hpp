@@ -1,0 +1,33 @@
+#pragma once
+
+#include "editor/geometry.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/status.hpp"
+
+#include "json.hpp"
+
+#include <cstdint>
+#include <string>
+
+namespace editor {
+
+using Json = nlohmann::json;
+
+bool has_field(const Json &obj, const char *key);
+const Json &require_field(const Json &obj, const char *key);
+const Json &require_object(const Json &obj, const char *key);
+std::string get_string(const Json &obj, const char *key);
+std::string get_string_or(const Json &obj, const char *key, const std::string &fallback);
+std::int64_t as_int(const Json &value, const char *key);
+std::int64_t get_int(const Json &obj, const char *key);
+std::int64_t get_int_or(const Json &obj, const char *key, std::int64_t fallback);
+std::int64_t get_int_in(const Json &obj, const char *key, std::int64_t lo, std::int64_t hi);
+double as_number(const Json &value, const char *key);
+double get_number(const Json &obj, const char *key);
+double get_number_or(const Json &obj, const char *key, double fallback);
+double get_unit(const Json &obj, const char *key, double fallback, bool required);
+bool get_bool(const Json &obj, const char *key);
+Rgba8 parse_color(const Json &value, std::size_t channels, const char *key);
+IRect parse_rect(const Json &value, const IRect &canvas, const char *key);
+
+}

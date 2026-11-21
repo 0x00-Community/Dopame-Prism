@@ -1,0 +1,185 @@
+#include "editor/document.hpp"
+
+#include <algorithm>
+#include <unordered_map>
+
+namespace editor {
+
+int find_layer(const DocState &state, const std::string &id) {
+  for (std::size_t i = 0; i < state.layers.size(); ++i) {
+    if (state.layers[i].id == id) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
+}
+
+namespace {
+
+bool same_meta(const Layer &a, const Layer &b) {
+  return a.name == b.name && a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend;
+}
+
+bool contains(const std::vector<std::string> &v, const std::string &id) {
+  return std::find(v.begin(), v.end(), id) != v.end();
+}
+
+}
+
+Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
+                     const TouchedSet &touched) {
+  Affected out;
+  std::unordered_map<std::string, std::size_t> from_index;
+  std::unordered_map<std::string, std::size_t> to_index;
+  for (std::size_t i = 0; i < from.layers.size(); ++i) {
+    from_index[from.layers[i].id] = i;
+  }
+  for (std::size_t i = 0; i < to.layers.size(); ++i) {
+    to_index[to.layers[i].id] = i;
+  }
+  std::vector<std::string> common_from;
+  std::vector<std::string> common_to;
+  for (const Layer &l : from.layers) {
+    if (to_index.count(l.id)) {
+      common_from.push_back(l.id);
+    } else {
+      out.deleted.push_back(l.id);
+    }
+  }
+  for (const Layer &l : to.layers) {
+    if (from_index.count(l.id)) {
+      common_to.push_back(l.id);
+    } else {
+      out.created.push_back(l.id);
+    }
+  }
+  out.structure = !out.created.empty() || !out.deleted.empty() || common_from != common_to;
+  for (const std::string &id : common_to) {
+    const Layer &before = from.layers[from_index[id]];
+    const Layer &after = to.layers[to_index[id]];
+    bool meta_changed = !same_meta(before, after);
+    if (meta_changed) {
+      out.structure = true;
+    }
+    auto rect_it = pixel_rects.find(id);
+    bool pixels = rect_it != pixel_rects.end() && !rect_it->second.empty();
+    if (meta_changed || pixels || touched.count(id)) {
+      out.objects.push_back(id);
+    }
+    if (pixels) {
+      out.rects.emplace_back(id, rect_it->second);
+    }
+  }
+  for (const std::string &id : out.created) {
+    IRect b = to.layers[to_index[id]].raster.bounds();
+    if (!b.empty()) {
+      out.rects.emplace_back(id, b);
+    }
+  }
+  return out;
+}
+
+std::uint64_t assign_generations(DocState &to, const Affected &affected, std::uint64_t clock) {
+  for (Layer &l : to.layers) {
+    bool changed = contains(affected.created, l.id);
+    if (!changed) {
+      for (const auto &r : affected.rects) {
+        if (r.first == l.id) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (changed) {
+      l.generation = ++clock;
+    }
+  }
+  return clock;
+}
+
+std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected) {
+  std::vector<TileChange> out;
+  for (const Layer &l : to.layers) {
+    bool created = contains(affected.created, l.id);
+    int prev = created ? -1 : find_layer(from, l.id);
+    if (!created) {
+      bool pixels = false;
+      for (const auto &r : affected.rects) {
+        if (r.first == l.id) {
+          pixels = true;
+          break;
+        }
+      }
+      if (!pixels || prev < 0) {
+        continue;
+      }
+    }
+    const Raster &raster = l.raster;
+    for (int ty = 0; ty < raster.tiles_y(); ++ty) {
+      for (int tx = 0; tx < raster.tiles_x(); ++tx) {
+        if (created) {
+          if (raster.tile(tx, ty)) {
+            out.push_back({l.id, tx, ty, raster.tile(tx, ty)});
+          }
+        } else if (!raster.shares_tile(from.layers[static_cast<std::size_t>(prev)].raster, tx, ty)) {
+          out.push_back({l.id, tx, ty, raster.tile(tx, ty)});
+        }
+      }
+    }
+  }
+  return out;
+}
+
+Json rect_json(const IRect &rect) {
+  if (rect.empty()) {
+    return Json{{"x", 0}, {"y", 0}, {"w", 0}, {"h", 0}};
+  }
+  return Json{{"x", rect.x}, {"y", rect.y}, {"w", rect.w}, {"h", rect.h}};
+}
+
+Json layer_json(const Layer &layer) {
+  return Json{{"id", layer.id},
+              {"kind", "raster"},
+              {"parent_id", nullptr},
+              {"name", layer.name},
+              {"visible", layer.visible},
+              {"opacity", layer.opacity},
+              {"blend_mode", blend_mode_name(layer.blend)},
+              {"generation", layer.generation},
+              {"bounds", rect_json(layer.raster.bounds())}};
+}
+
+Json snapshot_json(const Document &doc) {
+  Json nodes = Json::array();
+  for (const Layer &l : doc.state.layers) {
+    nodes.push_back(layer_json(l));
+  }
+  return Json{{"schema_version", "1.0"},
+              {"document_id", doc.id},
+              {"name", doc.name},
+              {"revision", doc.revision},
+              {"width", doc.width},
+              {"height", doc.height},
+              {"working_color_space", "srgb"},
+              {"color",
+               {{"transfer", "srgb"},
+                {"alpha_mode", "straight"},
+                {"pixel_format", "rgba8"},
+                {"blend_space", "srgb-nonlinear"}}},
+              {"nodes", std::move(nodes)}};
+}
+
+Json affected_json(const Affected &affected) {
+  Json rects = Json::array();
+  for (const auto &r : affected.rects) {
+    rects.push_back(
+        Json{{"layer_id", r.first}, {"x", r.second.x}, {"y", r.second.y}, {"w", r.second.w}, {"h", r.second.h}});
+  }
+  return Json{{"objects", affected.objects},
+              {"created", affected.created},
+              {"deleted", affected.deleted},
+              {"structure", affected.structure},
+              {"rects", std::move(rects)}};
+}
+
+}

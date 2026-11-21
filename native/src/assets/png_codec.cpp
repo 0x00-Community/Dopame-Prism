@@ -1,0 +1,329 @@
+#include "editor/png_codec.hpp"
+
+#include "editor/thread_pool.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <climits>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+
+#define STBI_WRITE_NO_STDIO
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
+
+#if defined(EDITOR_HAVE_ZLIB)
+#include <zlib.h>
+#endif
+
+namespace editor {
+
+namespace {
+
+constexpr std::uint8_t kPngSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+
+void append_bytes(void *context, void *data, int size) {
+  auto *out = static_cast<std::vector<std::uint8_t> *>(context);
+  const auto *p = static_cast<const std::uint8_t *>(data);
+  out->insert(out->end(), p, p + size);
+}
+
+}
+
+bool png_signature(const std::uint8_t *data, std::size_t size) {
+  return size >= 8 && std::memcmp(data, kPngSignature, 8) == 0;
+}
+
+bool png_dimensions(const std::uint8_t *data, std::size_t size, int &width, int &height) {
+  if (!png_signature(data, size) || size > static_cast<std::size_t>(INT_MAX)) {
+    return false;
+  }
+  int comp = 0;
+  return stbi_info_from_memory(data, static_cast<int>(size), &width, &height, &comp) != 0;
+}
+
+bool decode_png(const std::uint8_t *data, std::size_t size, Image &out, std::string &error) {
+  if (!png_signature(data, size)) {
+    error = "binary is not a PNG";
+    return false;
+  }
+  if (size > static_cast<std::size_t>(INT_MAX)) {
+    error = "PNG too large";
+    return false;
+  }
+  int w = 0;
+  int h = 0;
+  int comp = 0;
+  stbi_uc *pixels = stbi_load_from_memory(data, static_cast<int>(size), &w, &h, &comp, 4);
+  if (!pixels) {
+    const char *reason = stbi_failure_reason();
+    error = std::string("PNG decode failed: ") + (reason ? reason : "unknown");
+    return false;
+  }
+  out.width = w;
+  out.height = h;
+  out.rgba.assign(pixels, pixels + static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+  stbi_image_free(pixels);
+  return true;
+}
+
+std::vector<std::uint8_t> encode_png_stb(const std::uint8_t *rgba, int width, int height, std::size_t stride) {
+  std::vector<std::uint8_t> out;
+  stbi_write_png_to_func(append_bytes, &out, width, height, 4, rgba, static_cast<int>(stride));
+  return out;
+}
+
+#if defined(EDITOR_HAVE_ZLIB)
+
+namespace {
+
+constexpr std::size_t kChunkTarget = std::size_t{1} << 20;
+
+void run_parallel(ThreadPool *pool, std::size_t n, const std::function<void(std::size_t)> &fn) {
+  if (pool) {
+    pool->parallel_for(n, fn);
+    return;
+  }
+  for (std::size_t i = 0; i < n; ++i) {
+    fn(i);
+  }
+}
+
+void put_be32(std::uint8_t *p, std::uint32_t v) {
+  p[0] = static_cast<std::uint8_t>(v >> 24);
+  p[1] = static_cast<std::uint8_t>(v >> 16);
+  p[2] = static_cast<std::uint8_t>(v >> 8);
+  p[3] = static_cast<std::uint8_t>(v);
+}
+
+void append_be32(std::vector<std::uint8_t> &out, std::uint32_t v) {
+  std::uint8_t b[4];
+  put_be32(b, v);
+  out.insert(out.end(), b, b + 4);
+}
+
+inline std::uint8_t paeth(int a, int b, int c) {
+  int p = a + b - c;
+  int pa = p > a ? p - a : a - p;
+  int pb = p > b ? p - b : b - p;
+  int pc = p > c ? p - c : c - p;
+  if (pa <= pb && pa <= pc) {
+    return static_cast<std::uint8_t>(a);
+  }
+  return static_cast<std::uint8_t>(pb <= pc ? b : c);
+}
+
+std::uint64_t residual_cost(const std::uint8_t *r, std::size_t n) {
+  std::uint64_t cost = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    std::uint8_t v = r[i];
+    cost += v < 128 ? v : 256u - v;
+  }
+  return cost;
+}
+
+void filter_row(const std::uint8_t *row, const std::uint8_t *prev, std::size_t n, std::uint8_t *out) {
+  thread_local std::vector<std::uint8_t> scratch;
+  thread_local std::vector<std::uint8_t> zeros;
+  if (scratch.size() < n * 4) {
+    scratch.assign(n * 4, 0);
+  }
+  if (!prev) {
+    if (zeros.size() < n) {
+      zeros.assign(n, 0);
+    }
+    prev = zeros.data();
+  }
+  std::uint8_t *sub = scratch.data();
+  std::uint8_t *up = sub + n;
+  std::uint8_t *avg = up + n;
+  std::uint8_t *pae = avg + n;
+  for (std::size_t i = 0; i < 4 && i < n; ++i) {
+    sub[i] = row[i];
+    up[i] = static_cast<std::uint8_t>(row[i] - prev[i]);
+    avg[i] = static_cast<std::uint8_t>(row[i] - (prev[i] >> 1));
+    pae[i] = static_cast<std::uint8_t>(row[i] - prev[i]);
+  }
+  for (std::size_t i = 4; i < n; ++i) {
+    sub[i] = static_cast<std::uint8_t>(row[i] - row[i - 4]);
+    up[i] = static_cast<std::uint8_t>(row[i] - prev[i]);
+    avg[i] = static_cast<std::uint8_t>(row[i] - ((row[i - 4] + prev[i]) >> 1));
+  }
+  for (std::size_t i = 4; i < n; ++i) {
+    pae[i] = static_cast<std::uint8_t>(row[i] - paeth(row[i - 4], prev[i], prev[i - 4]));
+  }
+  const std::uint8_t *candidates[5] = {row, sub, up, avg, pae};
+  std::uint64_t best_cost = UINT64_MAX;
+  int best = 0;
+  for (int f = 0; f < 5; ++f) {
+    std::uint64_t cost = residual_cost(candidates[f], n);
+    if (cost < best_cost) {
+      best_cost = cost;
+      best = f;
+    }
+  }
+  out[0] = static_cast<std::uint8_t>(best);
+  std::memcpy(out + 1, candidates[best], n);
+}
+
+struct DeflatePart {
+  std::vector<std::uint8_t> bytes;
+  std::uint32_t adler = 1;
+  std::uint32_t crc = 0;
+  std::size_t input = 0;
+  bool ok = false;
+};
+
+void deflate_part(const std::uint8_t *data, std::size_t start, std::size_t len, bool last, int level,
+                  DeflatePart &part) {
+  z_stream zs;
+  std::memset(&zs, 0, sizeof(zs));
+  if (deflateInit2(&zs, level, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
+    return;
+  }
+  if (start > 0) {
+    std::size_t dict = std::min<std::size_t>(32768, start);
+    deflateSetDictionary(&zs, data + start - dict, static_cast<uInt>(dict));
+  }
+  part.bytes.resize(deflateBound(&zs, static_cast<uLong>(len)) + 64);
+  zs.next_in = const_cast<Bytef *>(data + start);
+  zs.avail_in = static_cast<uInt>(len);
+  int flush = last ? Z_FINISH : Z_SYNC_FLUSH;
+  for (;;) {
+    if (zs.total_out == part.bytes.size()) {
+      part.bytes.resize(part.bytes.size() * 2);
+    }
+    zs.next_out = part.bytes.data() + zs.total_out;
+    zs.avail_out = static_cast<uInt>(part.bytes.size() - zs.total_out);
+    int rc = deflate(&zs, flush);
+    if (rc == Z_STREAM_ERROR) {
+      deflateEnd(&zs);
+      return;
+    }
+    if (last ? rc == Z_STREAM_END : (zs.avail_in == 0 && zs.avail_out > 0)) {
+      break;
+    }
+  }
+  part.bytes.resize(zs.total_out);
+  deflateEnd(&zs);
+  part.input = len;
+  part.adler = static_cast<std::uint32_t>(adler32(1, data + start, static_cast<uInt>(len)));
+  part.crc = static_cast<std::uint32_t>(crc32(0, part.bytes.data(), static_cast<uInt>(part.bytes.size())));
+  part.ok = true;
+}
+
+void append_chunk(std::vector<std::uint8_t> &out, const char *type, const std::uint8_t *data, std::size_t len) {
+  append_be32(out, static_cast<std::uint32_t>(len));
+  std::size_t start = out.size();
+  out.insert(out.end(), type, type + 4);
+  if (len > 0) {
+    out.insert(out.end(), data, data + len);
+  }
+  uLong crc = crc32(0, out.data() + start, static_cast<uInt>(len + 4));
+  append_be32(out, static_cast<std::uint32_t>(crc));
+}
+
+}
+
+std::vector<std::uint8_t> encode_png_level(const std::uint8_t *rgba, int width, int height, std::size_t stride,
+                                           ThreadPool *pool, int level, PngTimings *timings) {
+  auto t0 = std::chrono::steady_clock::now();
+  const std::size_t row_bytes = static_cast<std::size_t>(width) * 4;
+  const std::size_t line = row_bytes + 1;
+  const std::size_t rows = static_cast<std::size_t>(height);
+  std::vector<std::uint8_t> filtered(line * rows);
+  const std::size_t band = 16;
+  run_parallel(pool, (rows + band - 1) / band, [&](std::size_t b) {
+    for (std::size_t y = b * band; y < std::min(rows, (b + 1) * band); ++y) {
+      const std::uint8_t *row = rgba + y * stride;
+      const std::uint8_t *prev = y > 0 ? rgba + (y - 1) * stride : nullptr;
+      filter_row(row, prev, row_bytes, filtered.data() + y * line);
+    }
+  });
+  auto t1 = std::chrono::steady_clock::now();
+  std::size_t rows_per_part = std::max<std::size_t>(1, kChunkTarget / line);
+  std::size_t parts_count = (rows + rows_per_part - 1) / rows_per_part;
+  std::vector<DeflatePart> parts(parts_count);
+  run_parallel(pool, parts_count, [&](std::size_t i) {
+    std::size_t start = i * rows_per_part * line;
+    std::size_t end = std::min(rows, (i + 1) * rows_per_part) * line;
+    deflate_part(filtered.data(), start, end - start, i + 1 == parts_count, level, parts[i]);
+  });
+  auto t2 = std::chrono::steady_clock::now();
+  std::size_t compressed = 2 + 4;
+  uLong adler = 1;
+  for (const DeflatePart &p : parts) {
+    if (!p.ok) {
+      return {};
+    }
+    compressed += p.bytes.size();
+    adler = adler32_combine(adler, p.adler, static_cast<z_off_t>(p.input));
+  }
+  if (compressed > static_cast<std::size_t>(INT32_MAX)) {
+    return {};
+  }
+  std::vector<std::uint8_t> out;
+  out.reserve(compressed + 128);
+  static const std::uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+  out.insert(out.end(), kSignature, kSignature + 8);
+  std::uint8_t ihdr[13];
+  put_be32(ihdr, static_cast<std::uint32_t>(width));
+  put_be32(ihdr + 4, static_cast<std::uint32_t>(height));
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  append_chunk(out, "IHDR", ihdr, sizeof(ihdr));
+  append_be32(out, static_cast<std::uint32_t>(compressed));
+  static const std::uint8_t kIdatHead[6] = {'I', 'D', 'A', 'T', 0x78, 0x9c};
+  out.insert(out.end(), kIdatHead, kIdatHead + 6);
+  uLong crc = crc32(0, kIdatHead, 6);
+  for (const DeflatePart &p : parts) {
+    out.insert(out.end(), p.bytes.begin(), p.bytes.end());
+    crc = crc32_combine(crc, p.crc, static_cast<z_off_t>(p.bytes.size()));
+  }
+  std::uint8_t trailer[4];
+  put_be32(trailer, static_cast<std::uint32_t>(adler));
+  out.insert(out.end(), trailer, trailer + 4);
+  crc = crc32(crc, trailer, 4);
+  append_be32(out, static_cast<std::uint32_t>(crc));
+  append_chunk(out, "IEND", nullptr, 0);
+  if (timings) {
+    timings->filter_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    timings->deflate_ms = std::chrono::duration<double, std::milli>(t2 - t1).count();
+    timings->assemble_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t2).count();
+  }
+  return out;
+}
+
+std::vector<std::uint8_t> encode_png(const std::uint8_t *rgba, int width, int height, std::size_t stride,
+                                     ThreadPool *pool) {
+  return encode_png_level(rgba, width, height, stride, pool, kPngDefaultLevel, nullptr);
+}
+
+#else
+
+std::vector<std::uint8_t> encode_png_level(const std::uint8_t *rgba, int width, int height, std::size_t stride,
+                                           ThreadPool *pool, int level, PngTimings *timings) {
+  (void)pool;
+  (void)level;
+  (void)timings;
+  return encode_png_stb(rgba, width, height, stride);
+}
+
+std::vector<std::uint8_t> encode_png(const std::uint8_t *rgba, int width, int height, std::size_t stride,
+                                     ThreadPool *pool) {
+  (void)pool;
+  return encode_png_stb(rgba, width, height, stride);
+}
+
+#endif
+
+}
