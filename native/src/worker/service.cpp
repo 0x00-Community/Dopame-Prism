@@ -56,6 +56,7 @@ Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbo
   handlers_["composite.read"] = [this](const Json &p, const InFrame &) { return kernel_.composite_read(p); };
   handlers_["layer.thumbnail"] = [this](const Json &p, const InFrame &) { return kernel_.layer_thumbnail(p); };
   handlers_["selection.read"] = [this](const Json &p, const InFrame &) { return kernel_.selection_read(p); };
+  handlers_["mask.read"] = [this](const Json &p, const InFrame &) { return kernel_.mask_read(p); };
   handlers_["edit.validate"] = [this](const Json &p, const InFrame &in) { return kernel_.validate(p, in.binary); };
   handlers_["edit.commit"] = [this](const Json &p, const InFrame &in) { return kernel_.commit(p, in.binary); };
   handlers_["edit.undo"] = [this](const Json &p, const InFrame &) { return kernel_.undo(p); };
@@ -82,7 +83,8 @@ Reply Service::handshake(const Json &payload) {
       {"protocol_version", "1.0"},
       {"worker_version", EDITOR_WORKER_VERSION},
       {"capabilities",
-       {"transactions", "undo", "journal", "idempotency", "png", "composite", "thumbnail", "tiles-256", "selection"}},
+       {"transactions", "undo", "journal", "idempotency", "png", "composite", "thumbnail", "tiles-256", "selection",
+        "layer-mask"}},
       {"limits",
        {{"max_json", kMaxJsonBytes}, {"max_bin", kMaxBinBytes}, {"tile_size", kTileSize}, {"max_canvas", kMaxCanvas}}},
       {"endianness", "little"},

@@ -37,6 +37,7 @@ public:
   Reply composite_read(const Json &payload);
   Reply layer_thumbnail(const Json &payload);
   Reply selection_read(const Json &payload);
+  Reply mask_read(const Json &payload);
   Reply validate(const Json &payload, const std::vector<std::uint8_t> &binary);
   Reply commit(const Json &payload, const std::vector<std::uint8_t> &binary);
   Reply undo(const Json &payload);
@@ -51,6 +52,7 @@ private:
   Document &install_document(std::unique_ptr<Document> doc, const std::string &kind);
   Json hash_tiles(const std::vector<TileChange> &changes);
   Json selection_record(const DocState &from, const DocState &to);
+  Json mask_records(const DocState &from, const DocState &to);
   Reply step_history(const Json &payload, bool forward);
   std::vector<CompositeLayer> visible_layers(const Document &doc) const;
 

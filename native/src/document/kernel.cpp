@@ -6,6 +6,7 @@
 #include "editor/sha256.hpp"
 #include "editor/thread_pool.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <unordered_map>
 
@@ -123,6 +124,77 @@ Json Kernel::selection_record(const DocState &from, const DocState &to) {
               {"tiles", std::move(tiles)}};
 }
 
+Json Kernel::mask_records(const DocState &from, const DocState &to) {
+  struct Pending {
+    std::string layer_id;
+    const LayerMask *mask = nullptr;
+    std::vector<MaskTileChange> tiles;
+  };
+  std::vector<Pending> pending;
+  for (const Layer &l : to.layers) {
+    int prev = find_layer(from, l.id);
+    const LayerMask *before = prev >= 0 && from.layers[static_cast<std::size_t>(prev)].mask
+                                  ? &*from.layers[static_cast<std::size_t>(prev)].mask
+                                  : nullptr;
+    const LayerMask *after = l.mask ? &*l.mask : nullptr;
+    if (same_layer_mask(before, after)) {
+      continue;
+    }
+    Pending p;
+    p.layer_id = l.id;
+    p.mask = after;
+    if (after) {
+      const Mask &grid = *after->grid;
+      const Mask *old = before ? before->grid.get() : nullptr;
+      if (old && (old->width() != grid.width() || old->height() != grid.height())) {
+        old = nullptr;
+      }
+      for (int ty = 0; ty < grid.tiles_y(); ++ty) {
+        for (int tx = 0; tx < grid.tiles_x(); ++tx) {
+          if (old ? old->tile_ptr(tx, ty) != grid.tile_ptr(tx, ty) : grid.tile(tx, ty) != nullptr) {
+            p.tiles.push_back({tx, ty, grid.tile(tx, ty)});
+          }
+        }
+      }
+    }
+    pending.push_back(std::move(p));
+  }
+  std::vector<const MaskTile *> unique;
+  for (const Pending &p : pending) {
+    for (const MaskTileChange &c : p.tiles) {
+      if (c.tile && !c.tile->digest_valid) {
+        unique.push_back(c.tile);
+      }
+    }
+  }
+  std::sort(unique.begin(), unique.end());
+  unique.erase(std::unique(unique.begin(), unique.end()), unique.end());
+  pool_.parallel_for(unique.size(), [&](std::size_t i) {
+    const MaskTile *tile = unique[i];
+    tile->digest = sha256(tile->px, kMaskTilePixels);
+    tile->digest_valid = true;
+  });
+  Json out = Json::array();
+  for (const Pending &p : pending) {
+    if (!p.mask) {
+      out.push_back(Json{{"layer_id", p.layer_id}, {"mask", nullptr}});
+      continue;
+    }
+    Json tiles = Json::array();
+    for (const MaskTileChange &c : p.tiles) {
+      Json entry{{"tx", c.tx}, {"ty", c.ty}};
+      entry["sha256"] = c.tile ? Json(to_hex(c.tile->digest)) : Json(nullptr);
+      tiles.push_back(std::move(entry));
+    }
+    out.push_back(Json{{"layer_id", p.layer_id},
+                       {"enabled", p.mask->enabled},
+                       {"default", p.mask->value},
+                       {"generation", p.mask->generation},
+                       {"tiles", std::move(tiles)}});
+  }
+  return out;
+}
+
 Document &Kernel::install_document(std::unique_ptr<Document> doc, const std::string &kind) {
   Affected all;
   for (const Layer &l : doc->state.layers) {
@@ -219,7 +291,12 @@ std::vector<CompositeLayer> Kernel::visible_layers(const Document &doc) const {
   std::vector<CompositeLayer> out;
   for (const Layer &l : doc.state.layers) {
     if (l.visible && l.opacity > 0.0) {
-      out.push_back({&l.raster, static_cast<float>(l.opacity), l.blend});
+      CompositeLayer c{&l.raster, static_cast<float>(l.opacity), l.blend};
+      if (l.mask && l.mask->enabled) {
+        c.mask = l.mask->grid.get();
+        c.mask_value = l.mask->value;
+      }
+      out.push_back(c);
     }
   }
   return out;
@@ -278,11 +355,52 @@ Reply Kernel::layer_thumbnail(const Json &payload) {
     fail(StatusCode::NotFound, "layer " + layer_id + " not found");
   }
   int max = static_cast<int>(has_field(payload, "max") ? get_int_in(payload, "max", 1, 1024) : 64);
+  std::string channel = get_string_or(payload, "channel", "pixels");
+  if (channel != "pixels" && channel != "mask") {
+    fail(StatusCode::InvalidArgument, "channel must be \"pixels\" or \"mask\"");
+  }
+  const Layer &layer = doc.state.layers[static_cast<std::size_t>(idx)];
   int w = 0;
   int h = 0;
-  std::vector<std::uint8_t> pixels =
-      thumbnail(doc.state.layers[static_cast<std::size_t>(idx)].raster, max, w, h, pool_);
+  std::vector<std::uint8_t> pixels;
+  if (channel == "mask") {
+    if (!layer.mask) {
+      fail(StatusCode::NotFound, "layer " + layer_id + " has no mask");
+    }
+    pixels = mask_thumbnail(*layer.mask, max, w, h, pool_);
+  } else {
+    pixels = thumbnail(layer.raster, max, w, h, pool_);
+  }
   return {Json{{"width", w}, {"height", h}}, blob_from(std::move(pixels))};
+}
+
+Reply Kernel::mask_read(const Json &payload) {
+  Document &doc = document_for(payload);
+  std::string layer_id = get_string(payload, "layer_id");
+  int idx = find_layer(doc.state, layer_id);
+  if (idx < 0) {
+    fail(StatusCode::NotFound, "layer " + layer_id + " not found");
+  }
+  const Layer &layer = doc.state.layers[static_cast<std::size_t>(idx)];
+  IRect canvas{0, 0, doc.state.width, doc.state.height};
+  IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
+  if (!layer.mask) {
+    fail(StatusCode::NotFound, "layer " + layer_id + " has no mask");
+  }
+  std::size_t bytes = static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h);
+  if (bytes > kMaxBinBytes) {
+    fail(StatusCode::OutOfBudget, "result of " + std::to_string(bytes) + " bytes exceeds max_bin; read a smaller rect");
+  }
+  Blob blob;
+  if (!rect.empty()) {
+    blob = make_blob(bytes);
+    read_layer_mask(*layer.mask, rect, blob.bytes(), static_cast<std::size_t>(rect.w), pool_);
+  }
+  Json result{{"rect", rect_json(rect)},
+              {"stride", rect.empty() ? 0 : rect.w},
+              {"format", "r8"},
+              {"generation", layer.mask->generation}};
+  return {std::move(result), std::move(blob)};
 }
 
 Reply Kernel::selection_read(const Json &payload) {
@@ -338,7 +456,7 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   const Json &ops = tx["operations"];
   std::vector<BinarySlice> binaries = split_binaries(ops, binary);
   TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_);
-  Affected affected = diff_states(doc.state, outcome.state, outcome.rects, outcome.touched);
+  Affected affected = diff_states(doc.state, outcome.state, outcome.rects, outcome.mask_rects, outcome.touched);
   std::uint64_t clock = assign_generations(outcome.state, affected, doc.generation_clock);
   std::uint64_t revision = doc.revision + 1;
   Json record{{"kind", "commit"},
@@ -353,6 +471,10 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   if (affected.selection) {
     record["selection"] = selection_record(doc.state, outcome.state);
   }
+  Json masks = mask_records(doc.state, outcome.state);
+  if (!masks.empty()) {
+    record["masks"] = std::move(masks);
+  }
   journal_.append(doc.id, dump_line(record));
 
   HistoryEntry entry;
@@ -363,6 +485,7 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   entry.before = std::move(doc.state);
   entry.after = outcome.state;
   entry.pixel_rects = std::move(outcome.rects);
+  entry.mask_rects = std::move(outcome.mask_rects);
   entry.touched = std::move(outcome.touched);
   doc.history.resize(doc.cursor);
   doc.history.push_back(std::move(entry));
@@ -391,7 +514,7 @@ Reply Kernel::step_history(const Json &payload, bool forward) {
   }
   HistoryEntry &entry = doc.history[forward ? doc.cursor : doc.cursor - 1];
   DocState target = forward ? entry.after : entry.before;
-  Affected affected = diff_states(doc.state, target, entry.pixel_rects, entry.touched);
+  Affected affected = diff_states(doc.state, target, entry.pixel_rects, entry.mask_rects, entry.touched);
   std::uint64_t clock = assign_generations(target, affected, doc.generation_clock);
   std::uint64_t revision = doc.revision + 1;
   Json record{{"kind", forward ? "redo" : "undo"},
@@ -404,6 +527,10 @@ Reply Kernel::step_history(const Json &payload, bool forward) {
   add_canvas(record, doc.state, target);
   if (affected.selection) {
     record["selection"] = selection_record(doc.state, target);
+  }
+  Json masks = mask_records(doc.state, target);
+  if (!masks.empty()) {
+    record["masks"] = std::move(masks);
   }
   journal_.append(doc.id, dump_line(record));
   doc.state = std::move(target);

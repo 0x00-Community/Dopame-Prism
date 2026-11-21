@@ -61,7 +61,12 @@
               "selection.feather",
               "selection.translate",
               "selection.clear",
-              "adjust.apply"
+              "adjust.apply",
+              "mask.add",
+              "mask.delete",
+              "mask.apply",
+              "mask.enable",
+              "pixels.move"
             ]
           },
           "target_id": {

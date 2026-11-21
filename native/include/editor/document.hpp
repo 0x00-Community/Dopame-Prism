@@ -2,6 +2,7 @@
 
 #include "editor/blend.hpp"
 #include "editor/geometry.hpp"
+#include "editor/layer_mask.hpp"
 #include "editor/selection.hpp"
 #include "editor/tile_store.hpp"
 
@@ -9,6 +10,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -25,6 +27,7 @@ struct Layer {
   BlendMode blend = BlendMode::Normal;
   std::uint64_t generation = 0;
   Raster raster;
+  std::optional<LayerMask> mask;
 };
 
 struct DocState {
@@ -46,6 +49,7 @@ struct HistoryEntry {
   DocState before;
   DocState after;
   PixelRects pixel_rects;
+  PixelRects mask_rects;
   TouchedSet touched;
 };
 
@@ -66,6 +70,7 @@ struct Affected {
   bool structure = false;
   bool selection = false;
   std::vector<std::pair<std::string, IRect>> rects;
+  std::vector<std::pair<std::string, IRect>> mask_rects;
 };
 
 struct MaskTileChange {
@@ -84,7 +89,7 @@ struct TileChange {
 int find_layer(const DocState &state, const std::string &id);
 bool canvas_changed(const DocState &from, const DocState &to);
 Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
-                     const TouchedSet &touched);
+                     const PixelRects &mask_rects, const TouchedSet &touched);
 std::uint64_t assign_generations(DocState &to, const Affected &affected, std::uint64_t clock);
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
 std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to);

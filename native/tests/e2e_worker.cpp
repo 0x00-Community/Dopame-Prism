@@ -360,6 +360,58 @@ void session(const std::string &worker_path) {
   Response row_back = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", row150}});
   expect(unadjusted.json["ok"] == true && row_back.binary == row_plain.binary, "undo adjust.apply is bit-identical");
 
+  Json left{{"op", "selection.set"},
+            {"target_id", ""},
+            {"args", {{"mode", "replace"}, {"shape", {{"kind", "rect"}, {"x", 0}, {"y", 0}, {"w", 320}, {"h", 600}}}}}};
+  Json add_mask{{"op", "mask.add"}, {"target_id", ink}, {"args", {{"from", "selection"}}}};
+  Response masked = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(15, {left, add_mask})}});
+  Json ink_mask;
+  for (const Json &node : masked.json["result"]["snapshot"]["nodes"]) {
+    if (node["id"] == ink) {
+      ink_mask = node["mask"];
+    }
+  }
+  const Json &mrects = masked.json["result"]["affected"]["rects"];
+  expect(masked.json["ok"] == true && ink_mask.is_object() && ink_mask["default"] == 0 && ink_mask["enabled"] == true &&
+             mrects.size() == 1 && mrects[0]["channel"] == "mask" && mrects[0]["w"] == 640,
+         "commit selection.set + mask.add from selection");
+  Json strip{{"x", 300}, {"y", 150}, {"w", 40}, {"h", 1}};
+  Response mread = call(w, "mask.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", strip}});
+  expect(mread.json["ok"] == true && mread.json["result"]["format"] == "r8" && mread.binary.size() == 40 &&
+             mread.binary[19] == 255 && mread.binary[20] == 0 &&
+             mread.json["result"]["generation"] == ink_mask["generation"],
+         "mask.read returns the selection-shaped mask incl. default");
+  Json probe{{"x", 400}, {"y", 150}, {"w", 1}, {"h", 1}};
+  Response hidden = call(w, "composite.read", {{"document_id", doc}, {"rect", probe}});
+  expect(hidden.binary.size() == 4 && hidden.binary[0] == 255 && hidden.binary[1] == 255 && hidden.binary[2] == 255,
+         "composite.read hides the layer where the mask is 0");
+  Json shove{{"op", "pixels.move"}, {"target_id", ink}, {"args", {{"dx", 10}, {"dy", 0}}}};
+  Response shoved = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(16, {shove})}});
+  expect(shoved.json["ok"] == true && shoved.json["result"]["affected"]["selection"] == true &&
+             shoved.json["result"]["snapshot"]["selection"]["bounds"]["x"] == 10 &&
+             shoved.json["result"]["snapshot"]["selection"]["bounds"]["w"] == 320,
+         "commit pixels.move moves the selection");
+  Json mask_dab{{"op", "stroke.apply"},
+                {"target_id", ink},
+                {"args",
+                 {{"tool", "brush"},
+                  {"color", {0, 0, 0}},
+                  {"size", 20},
+                  {"hardness", 1},
+                  {"dabs", {100.5, 150.5}},
+                  {"channel", "mask"}}}};
+  Response dabbed = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(17, {mask_dab})}});
+  const Json &dr = dabbed.json["result"]["affected"]["rects"];
+  Json dot{{"x", 100}, {"y", 150}, {"w", 1}, {"h", 1}};
+  Response dab_read = call(w, "mask.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", dot}});
+  expect(dabbed.json["ok"] == true && dr.size() == 1 && dr[0]["channel"] == "mask" && dab_read.binary.size() == 1 &&
+             dab_read.binary[0] == 0,
+         "stroke.apply on the mask");
+  Response mask_undo = call(w, "edit.undo", {{"document_id", doc}, {"expected_revision", 18}});
+  Response undo_read = call(w, "mask.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", dot}});
+  expect(mask_undo.json["ok"] == true && undo_read.binary.size() == 1 && undo_read.binary[0] == 255,
+         "undo restores the mask");
+
   close(w.to_worker);
   editor::InFrame tail;
   editor::ReadStatus st = editor::read_frame(w.from_worker, tail, 1 << 20, 1 << 20);
@@ -375,7 +427,7 @@ void session(const std::string &worker_path) {
     ++lines;
     parsed = parsed && Json::parse(line, nullptr, false).is_object();
   }
-  expect(lines == 16 && parsed, "journal holds create + 10 commits + 5 undos");
+  expect(lines == 20 && parsed, "journal holds create + 13 commits + 6 undos");
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }

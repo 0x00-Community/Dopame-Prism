@@ -26,6 +26,7 @@ struct TxHeader {
 struct TxOutcome {
   DocState state;
   PixelRects rects;
+  PixelRects mask_rects;
   TouchedSet touched;
   std::vector<std::string> warnings;
 };

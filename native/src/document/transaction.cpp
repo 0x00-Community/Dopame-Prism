@@ -5,6 +5,8 @@
 #include "editor/brush.hpp"
 #include "editor/flood.hpp"
 #include "editor/gradient.hpp"
+#include "editor/layer_mask.hpp"
+#include "editor/move_pixels.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/resize.hpp"
@@ -27,12 +29,14 @@ const std::vector<std::string> kOps = {"layer.create",      "layer.delete",     
                                        "canvas.resize",     "image.resize",         "layer.transform", "selection.set",
                                        "selection.wand",    "selection.from_alpha", "selection.invert",
                                        "selection.feather", "selection.translate",  "selection.clear",
-                                       "adjust.apply"};
+                                       "adjust.apply",      "mask.add",             "mask.delete",
+                                       "mask.apply",        "mask.enable",          "pixels.move"};
 
 struct OpContext {
   const Document &doc;
   DocState &state;
   PixelRects &rects;
+  PixelRects &mask_rects;
   TouchedSet &touched;
   std::vector<std::string> &warnings;
   const std::vector<BinarySlice> &binaries;
@@ -73,6 +77,40 @@ void add_rect(OpContext &c, const std::string &id, const IRect &rect) {
   slot = unite(slot, rect);
 }
 
+void add_mask_rect(OpContext &c, const std::string &id, const IRect &rect) {
+  if (rect.empty()) {
+    c.warnings.push_back(c.prefix + "no mask values affected");
+    return;
+  }
+  IRect &slot = c.mask_rects[id];
+  slot = unite(slot, rect);
+}
+
+bool mask_channel(const Json &args) {
+  std::string channel = get_string_or(args, "channel", "pixels");
+  if (channel == "pixels") {
+    return false;
+  }
+  if (channel != "mask") {
+    fail(StatusCode::InvalidArgument, "channel must be \"pixels\" or \"mask\"");
+  }
+  return true;
+}
+
+void pixels_only(const Json &args) {
+  if (mask_channel(args)) {
+    fail(StatusCode::InvalidArgument, "channel \"mask\" is not supported by this op");
+  }
+}
+
+LayerMask &mask_for(OpContext &c, std::size_t idx) {
+  Layer &layer = c.state.layers[idx];
+  if (!layer.mask) {
+    fail(StatusCode::NotFound, "layer " + layer.id + " has no mask");
+  }
+  return *layer.mask;
+}
+
 std::string new_layer_id(OpContext &c) { return "L" + std::to_string(++c.next_layer_id); }
 
 std::size_t insert_index(OpContext &c, const Json &args) {
@@ -101,6 +139,7 @@ void op_layer_delete(OpContext &c, const Json &op) {
   std::string id = c.state.layers[idx].id;
   c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
   c.rects.erase(id);
+  c.mask_rects.erase(id);
   c.touched.erase(id);
 }
 
@@ -129,9 +168,28 @@ void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_
   Layer &layer = c.state.layers[idx];
   dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.state.width), c.state.width);
   dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.state.height), c.state.height);
-  IRect before = layer.raster.bounds();
-  if ((dx == 0 && dy == 0) || before.empty()) {
+  if (dx == 0 && dy == 0) {
     add_rect(c, layer.id, {});
+    return;
+  }
+  bool moved_mask = false;
+  if (layer.mask) {
+    const Mask &grid = *layer.mask->grid;
+    IRect stored = stored_bounds(grid);
+    if (!stored.empty()) {
+      layer.mask->grid = shift_mask(grid, layer.mask->value, c.state.width, c.state.height, static_cast<int>(dx),
+                                    static_cast<int>(dy), c.pool);
+      IRect shifted = intersect({stored.x + static_cast<int>(dx), stored.y + static_cast<int>(dy), stored.w, stored.h},
+                                canvas_of(c.state));
+      add_mask_rect(c, layer.id, unite(stored, shifted));
+      moved_mask = true;
+    }
+  }
+  IRect before = layer.raster.bounds();
+  if (before.empty()) {
+    if (!moved_mask) {
+      add_rect(c, layer.id, {});
+    }
     return;
   }
   layer.raster = translate_raster(layer.raster, static_cast<int>(dx), static_cast<int>(dy), c.pool);
@@ -155,12 +213,15 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   c.touched.insert(lower.id);
   IRect rect;
   if (upper.visible && upper.opacity > 0.0) {
-    rect = merge_onto(lower.raster, upper.raster, static_cast<float>(upper.opacity), upper.blend, c.pool);
+    const LayerMask *mask = upper.mask && upper.mask->enabled ? &*upper.mask : nullptr;
+    rect = merge_onto(lower.raster, upper.raster, static_cast<float>(upper.opacity), upper.blend, c.pool,
+                      mask ? mask->grid.get() : nullptr, mask ? mask->value : 255);
   }
   add_rect(c, lower.id, rect);
   std::string id = upper.id;
   c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
   c.rects.erase(id);
+  c.mask_rects.erase(id);
   c.touched.erase(id);
 }
 
@@ -236,17 +297,38 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
 
 void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  bool on_mask = mask_channel(args);
   StrokeParams params = parse_stroke(args, canvas_of(c.state));
   Layer &layer = c.state.layers[idx];
+  if (on_mask) {
+    LayerMask &mask = mask_for(c, idx);
+    if (params.eraser && !has_field(args, "color")) {
+      fail(StatusCode::InvalidArgument, "color is required for the eraser on the mask");
+    }
+    add_mask_rect(c, layer.id, apply_stroke_mask(mask, params, c.pool, selection_of(c.state)));
+    return;
+  }
   IRect rect = apply_stroke(layer.raster, params, c.pool, selection_of(c.state));
   add_rect(c, layer.id, rect);
 }
 
 void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  bool on_mask = mask_channel(args);
   Rgba8 color = parse_color(require_field(args, "color"), 4, "color");
   IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.state), "rect") : canvas_of(c.state);
   Layer &layer = c.state.layers[idx];
+  if (on_mask) {
+    LayerMask &mask = mask_for(c, idx);
+    if (color[3] == 0) {
+      add_mask_rect(c, layer.id, {});
+      return;
+    }
+    const Mask *selection = selection_of(c.state);
+    bool whole = !selection && rect == canvas_of(c.state);
+    add_mask_rect(c, layer.id, apply_mask_lut(mask, rect, fill_mask_lut(color), selection, whole, c.pool));
+    return;
+  }
   add_rect(c, layer.id, fill_over(layer.raster, rect, color, c.pool, selection_of(c.state)));
 }
 
@@ -254,7 +336,12 @@ std::vector<CompositeLayer> composite_layers(const DocState &state) {
   std::vector<CompositeLayer> out;
   for (const Layer &l : state.layers) {
     if (l.visible && l.opacity > 0.0) {
-      out.push_back({&l.raster, static_cast<float>(l.opacity), l.blend});
+      CompositeLayer layer{&l.raster, static_cast<float>(l.opacity), l.blend};
+      if (l.mask && l.mask->enabled) {
+        layer.mask = l.mask->grid.get();
+        layer.mask_value = l.mask->value;
+      }
+      out.push_back(layer);
     }
   }
   return out;
@@ -262,6 +349,7 @@ std::vector<CompositeLayer> composite_layers(const DocState &state) {
 
 void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  pixels_only(args);
   const IRect canvas = canvas_of(c.state);
   FloodParams p;
   std::int64_t x = get_int(args, "x");
@@ -300,6 +388,7 @@ float coordinate(const Json &args, const char *key) {
 
 void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  bool on_mask = mask_channel(args);
   GradientParams p;
   std::string kind = get_string(args, "kind");
   if (kind == "radial") {
@@ -319,11 +408,17 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
   p.opacity = unit_float(args, "opacity", 1.0, false);
   p.has_clip = parse_clip(args, canvas_of(c.state), p.clip);
   Layer &layer = c.state.layers[idx];
+  if (on_mask) {
+    LayerMask &mask = mask_for(c, idx);
+    add_mask_rect(c, layer.id, apply_gradient_mask(mask, p, c.pool, selection_of(c.state)));
+    return;
+  }
   add_rect(c, layer.id, apply_gradient(layer.raster, p, c.pool, selection_of(c.state)));
 }
 
 void op_pixels_clear(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  pixels_only(args);
   IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.state), "rect") : canvas_of(c.state);
   Layer &layer = c.state.layers[idx];
   add_rect(c, layer.id, clear_pixels(layer.raster, rect, c.pool, selection_of(c.state)));
@@ -364,8 +459,16 @@ AdjustParams parse_adjust(const Json &args) {
 
 void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  bool on_mask = mask_channel(args);
   AdjustParams p = parse_adjust(args);
   Layer &layer = c.state.layers[idx];
+  if (on_mask) {
+    LayerMask &mask = mask_for(c, idx);
+    const Mask *selection = selection_of(c.state);
+    add_mask_rect(c, layer.id,
+                  apply_mask_lut(mask, canvas_of(c.state), adjust_mask_lut(p, c.pool), selection, !selection, c.pool));
+    return;
+  }
   add_rect(c, layer.id, apply_adjustment(layer.raster, p, c.pool, selection_of(c.state)));
 }
 
@@ -443,7 +546,7 @@ std::vector<const Raster *> layer_rasters(const DocState &state) {
   return out;
 }
 
-void install_rasters(OpContext &c, std::vector<Raster> rasters, int width, int height) {
+void install_rasters(OpContext &c, std::vector<Raster> rasters, std::vector<MaskPtr> masks, int width, int height) {
   c.state.width = width;
   c.state.height = height;
   c.state.selection = nullptr;
@@ -452,6 +555,10 @@ void install_rasters(OpContext &c, std::vector<Raster> rasters, int width, int h
     Layer &l = c.state.layers[i];
     l.raster = std::move(rasters[i]);
     c.rects[l.id] = canvas;
+    if (l.mask) {
+      l.mask->grid = std::move(masks[i]);
+      c.mask_rects[l.id] = canvas;
+    }
   }
 }
 
@@ -477,7 +584,13 @@ void op_canvas_resize(OpContext &c, const Json &args) {
   int dy = anchor_offset(height, c.state.height, ay);
   std::vector<Raster> out =
       resize_canvas(layer_rasters(c.state), width, height, dx, dy, has_fill ? &fill : nullptr, c.pool);
-  install_rasters(c, std::move(out), width, height);
+  std::vector<MaskPtr> masks(c.state.layers.size());
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    if (const auto &m = c.state.layers[i].mask) {
+      masks[i] = shift_mask(*m->grid, m->value, width, height, dx, dy, c.pool);
+    }
+  }
+  install_rasters(c, std::move(out), std::move(masks), width, height);
 }
 
 Resample parse_resample(const Json &args) {
@@ -503,7 +616,13 @@ void op_image_resize(OpContext &c, const Json &args) {
     return;
   }
   std::vector<Raster> out = resample_layers(layer_rasters(c.state), width, height, mode, c.pool);
-  install_rasters(c, std::move(out), width, height);
+  std::vector<MaskPtr> masks(c.state.layers.size());
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    if (const auto &m = c.state.layers[i].mask) {
+      masks[i] = resample_mask(*m->grid, m->value, width, height, mode, c.pool);
+    }
+  }
+  install_rasters(c, std::move(out), std::move(masks), width, height);
 }
 
 void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
@@ -532,9 +651,20 @@ void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   Layer &layer = c.state.layers[idx];
+  bool mask_changed = false;
+  if (layer.mask) {
+    IRect old_stored = stored_bounds(*layer.mask->grid);
+    if (!old_stored.empty()) {
+      layer.mask->grid = transform_mask(*layer.mask->grid, layer.mask->value, m, mode, c.pool);
+      add_mask_rect(c, layer.id, unite(old_stored, stored_bounds(*layer.mask->grid)));
+      mask_changed = true;
+    }
+  }
   IRect before = layer.raster.bounds();
   if (before.empty()) {
-    add_rect(c, layer.id, {});
+    if (!mask_changed) {
+      add_rect(c, layer.id, {});
+    }
     return;
   }
   layer.raster = transform_raster(layer.raster, m, mode, c.pool);
@@ -692,6 +822,75 @@ void op_selection_clear(OpContext &c) {
   c.state.selection = nullptr;
 }
 
+void op_mask_add(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  MaskSource source = MaskSource::RevealAll;
+  if (has_field(args, "from") && !parse_mask_source(get_string(args, "from"), source)) {
+    fail(StatusCode::InvalidArgument,
+         "from must be \"reveal_all\", \"hide_all\", \"selection\" or \"selection_inverse\"");
+  }
+  Layer &layer = c.state.layers[idx];
+  if (layer.mask) {
+    fail(StatusCode::InvalidArgument, "layer " + layer.id + " already has a mask");
+  }
+  MaskPtr selection = selection_of(c.state) ? c.state.selection : nullptr;
+  layer.mask = make_layer_mask(source, selection, c.state.width, c.state.height, c.pool);
+  c.mask_rects[layer.id] = canvas_of(c.state);
+}
+
+void op_mask_delete(OpContext &c, const Json &op) {
+  std::size_t idx = target_index(c, op);
+  mask_for(c, idx);
+  Layer &layer = c.state.layers[idx];
+  layer.mask.reset();
+  c.mask_rects[layer.id] = canvas_of(c.state);
+}
+
+void op_mask_apply(OpContext &c, const Json &op) {
+  std::size_t idx = target_index(c, op);
+  LayerMask &mask = mask_for(c, idx);
+  Layer &layer = c.state.layers[idx];
+  IRect rect = apply_mask_to_alpha(layer.raster, mask, c.pool);
+  if (!rect.empty()) {
+    add_rect(c, layer.id, rect);
+  }
+  layer.mask.reset();
+  c.mask_rects[layer.id] = canvas_of(c.state);
+}
+
+void op_mask_enable(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  bool enabled = get_bool(args, "enabled");
+  mask_for(c, idx).enabled = enabled;
+}
+
+void op_pixels_move(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  pixels_only(args);
+  std::int64_t dx = get_int(args, "dx");
+  std::int64_t dy = get_int(args, "dy");
+  bool has_fill = has_field(args, "fill") && !args["fill"].is_null();
+  Rgba8 fill{};
+  if (has_fill) {
+    fill = parse_color(args["fill"], 4, "fill");
+  }
+  MaskPtr selection = selection_of(c.state) ? c.state.selection : nullptr;
+  if (!selection) {
+    fail(StatusCode::InvalidArgument, "pixels.move needs a selection (use layer.translate without one)");
+  }
+  Layer &layer = c.state.layers[idx];
+  if (dx == 0 && dy == 0) {
+    add_rect(c, layer.id, {});
+    return;
+  }
+  dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.state.width), c.state.width);
+  dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.state.height), c.state.height);
+  IRect rect = move_pixels(layer.raster, *selection, static_cast<int>(dx), static_cast<int>(dy),
+                           has_fill ? &fill : nullptr, c.pool);
+  add_rect(c, layer.id, rect);
+  c.state.selection = translate_selection(*selection, static_cast<int>(dx), static_cast<int>(dy), c.pool);
+}
+
 void apply_one(OpContext &c, const Json &op) {
   if (!op.is_object()) {
     fail(StatusCode::InvalidArgument, "operation must be an object");
@@ -764,6 +963,16 @@ void apply_one(OpContext &c, const Json &op) {
     op_selection_clear(c);
   } else if (name == "adjust.apply") {
     op_adjust_apply(c, op, args);
+  } else if (name == "mask.add") {
+    op_mask_add(c, op, args);
+  } else if (name == "mask.delete") {
+    op_mask_delete(c, op);
+  } else if (name == "mask.apply") {
+    op_mask_apply(c, op);
+  } else if (name == "mask.enable") {
+    op_mask_enable(c, op, args);
+  } else if (name == "pixels.move") {
+    op_pixels_move(c, op, args);
   } else {
     fail(StatusCode::Unsupported, "unknown op " + name);
   }
@@ -878,7 +1087,7 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
                            std::uint64_t &next_layer_id, ThreadPool &pool) {
   TxOutcome out;
   out.state = doc.state;
-  OpContext c{doc, out.state, out.rects, out.touched, out.warnings, binaries, next_layer_id, pool, ""};
+  OpContext c{doc, out.state, out.rects, out.mask_rects, out.touched, out.warnings, binaries, next_layer_id, pool, ""};
   for (std::size_t i = 0; i < operations.size(); ++i) {
     const Json &op = operations[i];
     std::string label = "operations[" + std::to_string(i) + "]";

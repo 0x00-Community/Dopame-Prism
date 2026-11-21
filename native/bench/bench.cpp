@@ -4,6 +4,8 @@
 #include "editor/gradient.hpp"
 #include "editor/journal.hpp"
 #include "editor/kernel.hpp"
+#include "editor/layer_mask.hpp"
+#include "editor/move_pixels.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/resize.hpp"
@@ -974,6 +976,184 @@ int adjust_bench(Bench &b, int iterations, const std::string &loop, double secon
   return 0;
 }
 
+std::vector<float> mask_dabs(int count, int w, int h) {
+  std::vector<float> dabs;
+  for (int i = 0; i < count; ++i) {
+    double t = static_cast<double>(i) / (count - 1);
+    dabs.push_back(static_cast<float>(t * w));
+    dabs.push_back(static_cast<float>(t * h));
+  }
+  return dabs;
+}
+
+LayerMask gradient_mask(int w, int h, float x0, float x1, ThreadPool &pool) {
+  LayerMask m;
+  m.value = 255;
+  m.grid = std::make_shared<const Mask>(w, h);
+  GradientParams g;
+  g.x0 = x0;
+  g.y0 = 0.0f;
+  g.x1 = x1;
+  g.y1 = static_cast<float>(h);
+  g.from = {{0, 0, 0, 255}};
+  g.to = {{255, 255, 255, 255}};
+  apply_gradient_mask(m, g, pool);
+  return m;
+}
+
+int mask_bench(Bench &b, int iterations) {
+  const int w = 4000;
+  const int h = 3000;
+  std::vector<std::uint8_t> px = photo_like(w, h);
+  Raster photo(w, h);
+  write_pixels(photo, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, b.pool);
+  SelectionPtr soft = select_ellipse(40.0, b.pool);
+
+  StrokeParams stroke;
+  stroke.color = {{0, 0, 0}};
+  stroke.size = 100;
+  stroke.hardness = 0.8f;
+  stroke.dabs = mask_dabs(1000, w, h);
+  LayerMask reveal;
+  reveal.value = 255;
+  reveal.grid = std::make_shared<const Mask>(w, h);
+  time_op("stroke on mask, 1000 dabs size 100, reveal_all", iterations, [&] {
+    LayerMask m = reveal;
+    apply_stroke_mask(m, stroke, b.pool);
+  });
+  LayerMask full = gradient_mask(w, h, 0.0f, static_cast<float>(w), b.pool);
+  time_op("stroke on mask, 1000 dabs, fully stored mask", iterations, [&] {
+    LayerMask m = full;
+    apply_stroke_mask(m, stroke, b.pool);
+  });
+  time_op("stroke on mask, 1000 dabs, feathered selection", iterations, [&] {
+    LayerMask m = reveal;
+    apply_stroke_mask(m, stroke, b.pool, soft.get());
+  });
+
+  LayerMask from_sel = make_layer_mask(MaskSource::Selection, soft, w, h, b.pool);
+  time_op("mask.apply 4000x3000, feathered-ellipse mask", iterations, [&] {
+    Raster r = photo;
+    apply_mask_to_alpha(r, from_sel, b.pool);
+  });
+  time_op("mask.apply 4000x3000, gradient mask (all stored)", iterations, [&] {
+    Raster r = photo;
+    apply_mask_to_alpha(r, full, b.pool);
+  });
+  time_op("  reference: Raster copy + COW of 192 tiles", iterations, [&] {
+    Raster r = photo;
+    for (int ty = 0; ty < r.tiles_y(); ++ty) {
+      for (int tx = 0; tx < r.tiles_x(); ++tx) {
+        r.writable(tx, ty);
+      }
+    }
+  });
+
+  time_op("pixels.move 4000x3000, feathered ellipse, (137,-89)", iterations, [&] {
+    Raster r = photo;
+    move_pixels(r, *soft, 137, -89, nullptr, b.pool);
+  });
+  const Rgba8 white{{255, 255, 255, 255}};
+  time_op("pixels.move, same, with fill", iterations, [&] {
+    Raster r = photo;
+    move_pixels(r, *soft, 137, -89, &white, b.pool);
+  });
+  time_op("  selection.translate of it", iterations, [&] { translate_selection(*soft, 137, -89, b.pool); });
+
+  const Affine spin = rotate_about(15.0, 1.0, w / 2.0, h / 2.0);
+  time_op("mask follows layer.transform 15 deg bicubic (gradient mask)", iterations,
+          [&] { transform_mask(*full.grid, full.value, spin, Resample::Bicubic, b.pool); });
+  time_op("mask follows layer.transform, feathered-ellipse mask", iterations,
+          [&] { transform_mask(*from_sel.grid, from_sel.value, spin, Resample::Bicubic, b.pool); });
+  time_op("mask follows image.resize 50% bicubic (gradient mask)", iterations,
+          [&] { resample_mask(*full.grid, full.value, w / 2, h / 2, Resample::Bicubic, b.pool); });
+  time_op("mask follows layer.translate (137,-89), gradient mask", iterations,
+          [&] { shift_mask(*full.grid, full.value, w, h, 137, -89, b.pool); });
+
+  std::vector<Raster> stack;
+  stack.push_back(photo);
+  const Rgba8 fills[4] = {{{200, 120, 40, 255}}, {{40, 90, 220, 200}}, {{250, 250, 250, 180}}, {{10, 160, 90, 255}}};
+  const BlendMode modes[4] = {BlendMode::Multiply, BlendMode::Screen, BlendMode::Overlay, BlendMode::Normal};
+  const float opacities[4] = {1.0f, 0.7f, 0.35f, 0.8f};
+  for (const Rgba8 &c : fills) {
+    Raster r(w, h);
+    fill_raw(r, c);
+    stack.push_back(std::move(r));
+  }
+  std::vector<LayerMask> masks;
+  for (int i = 0; i < 5; ++i) {
+    masks.push_back(gradient_mask(w, h, static_cast<float>(i * 300), static_cast<float>(w - i * 200), b.pool));
+  }
+  std::vector<CompositeLayer> plain;
+  std::vector<CompositeLayer> masked;
+  for (std::size_t i = 0; i < stack.size(); ++i) {
+    CompositeLayer l{&stack[i], i == 0 ? 1.0f : opacities[i - 1], i == 0 ? BlendMode::Normal : modes[i - 1]};
+    plain.push_back(l);
+    l.mask = masks[i].grid.get();
+    l.mask_value = masks[i].value;
+    masked.push_back(l);
+  }
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * h * 4);
+  time_op("composite 5 layers 4000x3000, no masks", iterations,
+          [&] { composite_region(plain, {0, 0, w, h}, out.data(), static_cast<std::size_t>(w) * 4, b.pool); });
+  time_op("composite 5 layers 4000x3000, 5 gradient masks", iterations,
+          [&] { composite_region(masked, {0, 0, w, h}, out.data(), static_cast<std::size_t>(w) * 4, b.pool); });
+
+  std::vector<std::uint8_t> png = encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, &b.pool);
+  Json opened = b.call("document.open_png", {{"name", "mask"}}, png).response["result"];
+  std::string doc = opened["document_id"];
+  std::string layer = opened["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  Json add{{"op", "mask.add"}, {"target_id", layer}, {"args", {{"from", "reveal_all"}}}};
+  b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, Json::array({add}))}});
+  ++rev;
+  auto commit_loop = [&](const char *label, const Json &ops) {
+    std::vector<double> wall;
+    std::vector<double> worker;
+    std::vector<double> undo;
+    for (int i = 0; i < iterations; ++i) {
+      Bench::Result r = b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, ops)}});
+      ++rev;
+      wall.push_back(r.wall_ms);
+      worker.push_back(r.response["worker_ms"].get<double>());
+      Bench::Result u = b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});
+      ++rev;
+      undo.push_back(u.wall_ms);
+    }
+    print(label, wall, worker);
+    print("  edit.undo of it", undo, undo);
+  };
+  Json dabs = Json::array();
+  for (float v : stroke.dabs) {
+    dabs.push_back(v);
+  }
+  Json mask_stroke{{"op", "stroke.apply"},
+                   {"target_id", layer},
+                   {"args",
+                    {{"tool", "brush"},
+                     {"color", {0, 0, 0}},
+                     {"size", 100},
+                     {"hardness", 0.8},
+                     {"dabs", dabs},
+                     {"channel", "mask"}}}};
+  commit_loop("edit.commit stroke.apply on the mask (1000 dabs)", Json::array({mask_stroke}));
+  Json ellipse{
+      {"op", "selection.set"},
+      {"target_id", ""},
+      {"args", {{"shape", {{"kind", "ellipse"}, {"x", 200}, {"y", 150}, {"w", 3600}, {"h", 2700}}}, {"feather", 40}}}};
+  b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, Json::array({ellipse}))}});
+  ++rev;
+  Json move{{"op", "pixels.move"}, {"target_id", layer}, {"args", {{"dx", 137}, {"dy", -89}}}};
+  commit_loop("edit.commit pixels.move (feathered ellipse)", Json::array({move}));
+  Json apply_sel{{"op", "mask.apply"}, {"target_id", layer}, {"args", Json::object()}};
+  Json from_selection{{"op", "mask.delete"}, {"target_id", layer}, {"args", Json::object()}};
+  Json add_sel{{"op", "mask.add"}, {"target_id", layer}, {"args", {{"from", "selection"}}}};
+  b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, Json::array({from_selection, add_sel}))}});
+  ++rev;
+  commit_loop("edit.commit mask.apply (feathered-ellipse mask)", Json::array({apply_sel}));
+  return 0;
+}
+
 int main(int argc, char **argv) {
   std::string loop;
   int iterations = 9;
@@ -987,6 +1167,7 @@ int main(int argc, char **argv) {
   bool transform_only = false;
   bool selection_only = false;
   bool adjust_only = false;
+  bool mask_only = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -1011,12 +1192,14 @@ int main(int argc, char **argv) {
       selection_only = true;
     } else if (a == "--adjust") {
       adjust_only = true;
+    } else if (a == "--mask") {
+      mask_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
     } else {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-                   "[--selection] [--adjust] "
+                   "[--selection] [--adjust] [--mask] "
                    "[--loop stroke|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|resize-down|"
                    "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
                    "adjust-levels|adjust-hsl "
@@ -1041,6 +1224,10 @@ int main(int argc, char **argv) {
   if (selection_only || loop == "select-feather" || loop == "select-wand") {
     std::printf("editor-bench selection: %u threads\n", b.pool.threads());
     return selection_bench(b, iterations, loop, seconds);
+  }
+  if (mask_only) {
+    std::printf("editor-bench mask: %u threads\n", b.pool.threads());
+    return mask_bench(b, iterations);
   }
   if (adjust_only || loop == "adjust-levels" || loop == "adjust-hsl") {
     std::printf("editor-bench adjust: %u threads\n", b.pool.threads());

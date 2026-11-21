@@ -27,6 +27,8 @@ add_library(editor_core STATIC
   src/operators/brush.cpp
   src/operators/flood.cpp
   src/operators/gradient.cpp
+  src/operators/layer_mask.cpp
+  src/operators/move_pixels.cpp
   src/operators/raster_ops.cpp
   src/operators/resize.cpp
   src/operators/selection.cpp
@@ -74,6 +76,8 @@ add_executable(editor_tests
   tests/test_selection.cpp
   tests/test_selection_service.cpp
   tests/test_adjust.cpp
+  tests/test_mask.cpp
+  tests/test_mask_service.cpp
   tests/test_png.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)

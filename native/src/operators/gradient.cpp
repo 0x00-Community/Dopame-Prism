@@ -1,6 +1,7 @@
 #include "editor/gradient.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/layer_mask.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -61,6 +62,8 @@ struct GradientJob {
   bool radial = false;
   float from[4] = {0, 0, 0, 0};
   float to[4] = {0, 0, 0, 0};
+  float grey_from = 0.0f;
+  float grey_to = 0.0f;
   float opacity = 1.0f;
 };
 
@@ -150,25 +153,67 @@ bool mask_row_coverage(float *__restrict s, const std::uint8_t *__restrict k, in
   return any != 0;
 }
 
-bool process_tile(const GradientJob &job, Raster &raster, int tx, int ty, const IRect &sub, const MaskTile *mask) {
-  thread_local std::vector<float> tbuf(kTilePixels);
-  thread_local std::vector<float> sbuf(kTilePixels);
+bool tile_coverage(const GradientJob &job, int tx, int ty, const IRect &sub, const MaskTile *mask, float *tbuf,
+                   float *sbuf) {
   const int ox = tx * kTileSize;
   const int oy = ty * kTileSize;
   bool any = false;
   for (int y = sub.y; y < sub.bottom(); ++y) {
     std::size_t off = static_cast<std::size_t>(y - sub.y) * kTileSize;
     float py = static_cast<float>(y) + 0.5f;
-    bool row_any = job.radial ? coverage_row<true>(job, sub.x, sub.w, py, tbuf.data() + off, sbuf.data() + off)
-                              : coverage_row<false>(job, sub.x, sub.w, py, tbuf.data() + off, sbuf.data() + off);
+    bool row_any = job.radial ? coverage_row<true>(job, sub.x, sub.w, py, tbuf + off, sbuf + off)
+                              : coverage_row<false>(job, sub.x, sub.w, py, tbuf + off, sbuf + off);
     if (mask) {
-      row_any = mask_row_coverage(sbuf.data() + off, mask_row(*mask, sub.x - ox, y - oy), sub.w);
+      row_any = mask_row_coverage(sbuf + off, mask_row(*mask, sub.x - ox, y - oy), sub.w);
     }
     any = any || row_any;
   }
-  if (!any) {
+  return any;
+}
+
+struct MaskTarget {
+  const Mask *src = nullptr;
+  Mask *out = nullptr;
+  std::uint8_t value = 255;
+};
+
+bool process_mask_tile(const GradientJob &job, const MaskTarget &target, int tx, int ty, const IRect &sub,
+                       const MaskTile *mask) {
+  thread_local std::vector<float> tbuf(kTilePixels);
+  thread_local std::vector<float> sbuf(kTilePixels);
+  if (!tile_coverage(job, tx, ty, sub, mask, tbuf.data(), sbuf.data())) {
     return false;
   }
+  const int ox = tx * kTileSize;
+  const int oy = ty * kTileSize;
+  auto tile = editable_mask_tile(*target.src, target.value, tx, ty);
+  for (int y = sub.y; y < sub.bottom(); ++y) {
+    std::size_t off = static_cast<std::size_t>(y - sub.y) * kTileSize;
+    const float *t = tbuf.data() + off;
+    const float *sv = sbuf.data() + off;
+    std::uint8_t *px = tile->px + static_cast<std::size_t>(y - oy) * kTileSize + static_cast<std::size_t>(sub.x - ox);
+    for (int i = 0; i < sub.w; ++i) {
+      float si = sv[i];
+      if (si == 0.0f) {
+        continue;
+      }
+      float g = mix(job.grey_from, job.grey_to, t[i]);
+      px[i] = quantize8(mask_paint(unorm8(px[i]), g, si));
+    }
+  }
+  IRect r = target.src->tile_rect(tx, ty);
+  target.out->set_tile(tx, ty, finish_mask_tile(std::move(tile), {r.x - ox, r.y - oy, r.w, r.h}, target.value));
+  return true;
+}
+
+bool process_tile(const GradientJob &job, Raster &raster, int tx, int ty, const IRect &sub, const MaskTile *mask) {
+  thread_local std::vector<float> tbuf(kTilePixels);
+  thread_local std::vector<float> sbuf(kTilePixels);
+  if (!tile_coverage(job, tx, ty, sub, mask, tbuf.data(), sbuf.data())) {
+    return false;
+  }
+  const int ox = tx * kTileSize;
+  const int oy = ty * kTileSize;
   Tile &tile = raster.writable(tx, ty);
   for (int y = sub.y; y < sub.bottom(); ++y) {
     std::size_t off = static_cast<std::size_t>(y - sub.y) * kTileSize;
@@ -192,11 +237,14 @@ float gradient_t(const GradientParams &params, float px, float py) {
   return params.radial ? radial_t(g, px, py) : linear_t(g, px, py);
 }
 
-IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &pool, const Mask *mask) {
+namespace {
+
+IRect run_gradient(const GradientParams &params, const IRect &canvas, ThreadPool &pool, const Mask *mask,
+                   Raster *raster, const MaskTarget *target) {
   if (gradient_degenerate(params) || params.opacity == 0.0f || (params.from[3] == 0 && params.to[3] == 0)) {
     return {};
   }
-  IRect region = params.has_clip ? intersect(raster.canvas(), params.clip) : raster.canvas();
+  IRect region = params.has_clip ? intersect(canvas, params.clip) : canvas;
   if (mask) {
     region = intersect(region, mask->bounds());
   }
@@ -210,6 +258,8 @@ IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &p
     job.from[c] = unorm8(params.from[static_cast<std::size_t>(c)]);
     job.to[c] = unorm8(params.to[static_cast<std::size_t>(c)]);
   }
+  job.grey_from = mask_grey(params.from[0], params.from[1], params.from[2]);
+  job.grey_to = mask_grey(params.to[0], params.to[1], params.to[2]);
   job.opacity = params.opacity;
   int tx0 = region.x / kTileSize;
   int ty0 = region.y / kTileSize;
@@ -225,7 +275,7 @@ IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &p
   pool.parallel_for(list.size(), [&](std::size_t i) {
     int tx = list[i].first;
     int ty = list[i].second;
-    IRect sub = intersect(raster.tile_rect(tx, ty), region);
+    IRect sub = intersect(intersect({tx * kTileSize, ty * kTileSize, kTileSize, kTileSize}, canvas), region);
     const MaskTile *m = nullptr;
     if (mask) {
       m = mask->tile(tx, ty);
@@ -240,7 +290,8 @@ IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &p
         m = nullptr;
       }
     }
-    if (process_tile(job, raster, tx, ty, sub, m)) {
+    bool done = target ? process_mask_tile(job, *target, tx, ty, sub, m) : process_tile(job, *raster, tx, ty, sub, m);
+    if (done) {
       boxes[i] = sub;
     }
   });
@@ -248,6 +299,21 @@ IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &p
   for (const IRect &b : boxes) {
     out = unite(out, b);
   }
+  return out;
+}
+
+}
+
+IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &pool, const Mask *mask) {
+  return run_gradient(params, raster.canvas(), pool, mask, &raster, nullptr);
+}
+
+IRect apply_gradient_mask(LayerMask &target, const GradientParams &params, ThreadPool &pool, const Mask *mask) {
+  const Mask &src = *target.grid;
+  Mask next = src;
+  MaskTarget t{&src, &next, target.value};
+  IRect out = run_gradient(params, src.canvas(), pool, mask, nullptr, &t);
+  target.grid = std::make_shared<const Mask>(std::move(next));
   return out;
 }
 

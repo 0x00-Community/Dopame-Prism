@@ -17,7 +17,17 @@ int find_layer(const DocState &state, const std::string &id) {
 namespace {
 
 bool same_meta(const Layer &a, const Layer &b) {
-  return a.name == b.name && a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend;
+  bool masks = a.mask.has_value() == b.mask.has_value() && (!a.mask || a.mask->enabled == b.mask->enabled);
+  return masks && a.name == b.name && a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend;
+}
+
+const LayerMask *mask_of(const Layer &layer) { return layer.mask ? &*layer.mask : nullptr; }
+
+bool same_mask_values(const Layer &a, const Layer &b) {
+  if (!a.mask || !b.mask) {
+    return !a.mask && !b.mask;
+  }
+  return a.mask->value == b.mask->value && same_selection(a.mask->grid.get(), b.mask->grid.get());
 }
 
 bool contains(const std::vector<std::string> &v, const std::string &id) {
@@ -31,7 +41,7 @@ bool canvas_changed(const DocState &from, const DocState &to) {
 }
 
 Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
-                     const TouchedSet &touched) {
+                     const PixelRects &mask_rects, const TouchedSet &touched) {
   Affected out;
   std::unordered_map<std::string, std::size_t> from_index;
   std::unordered_map<std::string, std::size_t> to_index;
@@ -69,17 +79,35 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
     }
     auto rect_it = pixel_rects.find(id);
     bool pixels = resized || (rect_it != pixel_rects.end() && !rect_it->second.empty());
-    if (meta_changed || pixels || touched.count(id)) {
+    IRect mask_rect;
+    if (after.mask) {
+      auto mask_it = mask_rects.find(id);
+      if (resized) {
+        mask_rect = canvas;
+      } else if (mask_it != mask_rects.end() && !mask_it->second.empty()) {
+        mask_rect = intersect(mask_it->second, canvas);
+      } else if (!same_mask_values(before, after)) {
+        mask_rect = canvas;
+      }
+    }
+    if (meta_changed || pixels || !mask_rect.empty() || touched.count(id)) {
       out.objects.push_back(id);
     }
     if (pixels) {
       out.rects.emplace_back(id, resized ? canvas : rect_it->second);
     }
+    if (!mask_rect.empty()) {
+      out.mask_rects.emplace_back(id, mask_rect);
+    }
   }
   for (const std::string &id : out.created) {
-    IRect b = to.layers[to_index[id]].raster.bounds();
+    const Layer &layer = to.layers[to_index[id]];
+    IRect b = layer.raster.bounds();
     if (!b.empty()) {
       out.rects.emplace_back(id, b);
+    }
+    if (layer.mask) {
+      out.mask_rects.emplace_back(id, canvas);
     }
   }
   out.selection = !same_selection(from.selection.get(), to.selection.get());
@@ -99,6 +127,14 @@ std::uint64_t assign_generations(DocState &to, const Affected &affected, std::ui
     }
     if (changed) {
       l.generation = ++clock;
+    }
+    if (l.mask) {
+      for (const auto &r : affected.mask_rects) {
+        if (r.first == l.id) {
+          l.mask->generation = ++clock;
+          break;
+        }
+      }
     }
   }
   if (affected.selection) {
@@ -172,15 +208,19 @@ Json rect_json(const IRect &rect) {
 }
 
 Json layer_json(const Layer &layer) {
-  return Json{{"id", layer.id},
-              {"kind", "raster"},
-              {"parent_id", nullptr},
-              {"name", layer.name},
-              {"visible", layer.visible},
-              {"opacity", layer.opacity},
-              {"blend_mode", blend_mode_name(layer.blend)},
-              {"generation", layer.generation},
-              {"bounds", rect_json(layer.raster.bounds())}};
+  Json out{{"id", layer.id},
+           {"kind", "raster"},
+           {"parent_id", nullptr},
+           {"name", layer.name},
+           {"visible", layer.visible},
+           {"opacity", layer.opacity},
+           {"blend_mode", blend_mode_name(layer.blend)},
+           {"generation", layer.generation},
+           {"bounds", rect_json(layer.raster.bounds())}};
+  if (const LayerMask *mask = mask_of(layer)) {
+    out["mask"] = Json{{"enabled", mask->enabled}, {"default", mask->value}, {"generation", mask->generation}};
+  }
+  return out;
 }
 
 Json snapshot_json(const Document &doc) {
@@ -216,6 +256,14 @@ Json affected_json(const Affected &affected) {
   for (const auto &r : affected.rects) {
     rects.push_back(
         Json{{"layer_id", r.first}, {"x", r.second.x}, {"y", r.second.y}, {"w", r.second.w}, {"h", r.second.h}});
+  }
+  for (const auto &r : affected.mask_rects) {
+    rects.push_back(Json{{"layer_id", r.first},
+                         {"channel", "mask"},
+                         {"x", r.second.x},
+                         {"y", r.second.y},
+                         {"w", r.second.w},
+                         {"h", r.second.h}});
   }
   return Json{{"objects", affected.objects},
               {"created", affected.created},

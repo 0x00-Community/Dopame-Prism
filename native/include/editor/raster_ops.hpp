@@ -20,6 +20,8 @@ struct CompositeLayer {
   const Raster *raster = nullptr;
   float opacity = 1.0f;
   BlendMode mode = BlendMode::Normal;
+  const Mask *mask = nullptr;
+  std::uint8_t mask_value = 255;
 };
 
 inline void over_pixel(std::uint8_t *d, const float *src, float as) {
@@ -39,7 +41,8 @@ void fill_raw(Raster &raster, const Rgba8 &color);
 IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPool &pool, const Mask *mask = nullptr);
 IRect clear_pixels(Raster &raster, const IRect &rect, ThreadPool &pool, const Mask *mask = nullptr);
 Raster translate_raster(const Raster &raster, int dx, int dy, ThreadPool &pool);
-IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, ThreadPool &pool);
+IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, ThreadPool &pool,
+                 const Mask *mask = nullptr, std::uint8_t mask_value = 255);
 void composite_region(const std::vector<CompositeLayer> &layers, const IRect &rect, std::uint8_t *dst,
                       std::size_t stride, ThreadPool &pool);
 void composite_tile(const std::vector<CompositeLayer> &layers, int tx, int ty, const IRect &sub, std::uint8_t *dst,

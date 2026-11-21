@@ -1,6 +1,7 @@
 #include "editor/brush.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/layer_mask.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -40,6 +41,12 @@ void dab_row(float *__restrict row, int x0, int n, float cx, float dy2, float r,
 struct StrokeJob {
   const StrokeParams *params = nullptr;
   Raster *raster = nullptr;
+  const Mask *target_src = nullptr;
+  Mask *target_out = nullptr;
+  std::uint8_t target_value = 255;
+  float grey = 0.0f;
+  int tiles_x = 0;
+  IRect canvas;
   const Mask *mask = nullptr;
   IRect region;
   float r = 0.5f;
@@ -88,11 +95,28 @@ void blend_eraser_row(std::uint8_t *px, const float *p, const std::uint8_t *k, i
   }
 }
 
+void blend_mask_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity, float grey) {
+  for (int i = 0; i < n; ++i) {
+    float m = 1.0f - p[i];
+    float s = m * opacity;
+    if (k) {
+      s = s * unorm8(k[i]);
+    }
+    if (s == 0.0f) {
+      continue;
+    }
+    px[i] = quantize8(mask_paint(unorm8(px[i]), grey, s));
+  }
+}
+
+IRect tile_rect_of(const StrokeJob &job, int tx, int ty) {
+  return intersect({tx * kTileSize, ty * kTileSize, kTileSize, kTileSize}, job.canvas);
+}
+
 void process_tile(StrokeJob &job, std::uint32_t tile_index) {
-  Raster &raster = *job.raster;
   const StrokeParams &params = *job.params;
-  int tx = static_cast<int>(tile_index % static_cast<std::uint32_t>(raster.tiles_x()));
-  int ty = static_cast<int>(tile_index / static_cast<std::uint32_t>(raster.tiles_x()));
+  int tx = static_cast<int>(tile_index % static_cast<std::uint32_t>(job.tiles_x));
+  int ty = static_cast<int>(tile_index / static_cast<std::uint32_t>(job.tiles_x));
   const MaskTile *mask = nullptr;
   if (job.mask) {
     mask = job.mask->tile(tx, ty);
@@ -104,7 +128,7 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     }
   }
   const auto &list = job.bins[tile_index];
-  IRect trect = intersect(raster.tile_rect(tx, ty), job.region);
+  IRect trect = intersect(tile_rect_of(job, tx, ty), job.region);
   IRect cover;
   for (std::uint32_t i : list) {
     cover = unite(cover, intersect(job.boxes[i], trect));
@@ -152,6 +176,21 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
   if (!any) {
     return;
   }
+  if (job.target_out) {
+    auto tile = editable_mask_tile(*job.target_src, job.target_value, tx, ty);
+    for (int y = cover.y; y < cover.bottom(); ++y) {
+      const float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
+      std::uint8_t *px =
+          tile->px + static_cast<std::size_t>(y - oy) * kTileSize + static_cast<std::size_t>(cover.x - ox);
+      const std::uint8_t *k = mask ? mask_row(*mask, cover.x - ox, y - oy) : nullptr;
+      blend_mask_row(px, row, k, cover.w, params.opacity, job.grey);
+    }
+    IRect r = tile_rect_of(job, tx, ty);
+    job.target_out->set_tile(tx, ty,
+                             finish_mask_tile(std::move(tile), {r.x - ox, r.y - oy, r.w, r.h}, job.target_value));
+    return;
+  }
+  Raster &raster = *job.raster;
   Tile &tile = raster.writable(tx, ty);
   for (int y = cover.y; y < cover.bottom(); ++y) {
     const float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
@@ -204,15 +243,16 @@ IRect stroke_bounds(const StrokeParams &params, const IRect &canvas) {
   return out;
 }
 
-IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
+namespace {
+
+IRect run_stroke(StrokeJob &job, const StrokeParams &params, std::size_t tile_count, ThreadPool &pool,
+                 const Mask *mask) {
   if (params.opacity == 0.0f || params.flow == 0.0f || params.dabs.size() < 2) {
     return {};
   }
-  StrokeJob job;
   job.params = &params;
-  job.raster = &raster;
   job.mask = mask;
-  job.region = stroke_region(params, raster.canvas());
+  job.region = stroke_region(params, job.canvas);
   if (mask) {
     job.region = intersect(job.region, mask->bounds());
   }
@@ -227,7 +267,7 @@ IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool,
   }
   std::size_t dab_count = params.dabs.size() / 2;
   job.boxes.resize(dab_count);
-  job.bins.resize(raster.tile_count());
+  job.bins.resize(tile_count);
   IRect affected;
   for (std::size_t i = 0; i < dab_count; ++i) {
     IRect box = dab_box(params.dabs[i * 2], params.dabs[i * 2 + 1], job.r, job.region);
@@ -243,7 +283,7 @@ IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool,
     for (int ty = ty0; ty <= ty1; ++ty) {
       for (int tx = tx0; tx <= tx1; ++tx) {
         std::size_t t =
-            static_cast<std::size_t>(ty) * static_cast<std::size_t>(raster.tiles_x()) + static_cast<std::size_t>(tx);
+            static_cast<std::size_t>(ty) * static_cast<std::size_t>(job.tiles_x) + static_cast<std::size_t>(tx);
         if (job.bins[t].empty()) {
           job.touched.push_back(static_cast<std::uint32_t>(t));
         }
@@ -253,9 +293,9 @@ IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool,
   }
   std::vector<std::pair<std::int64_t, std::uint32_t>> order;
   for (std::uint32_t t : job.touched) {
-    int tx = static_cast<int>(t % static_cast<std::uint32_t>(raster.tiles_x()));
-    int ty = static_cast<int>(t / static_cast<std::uint32_t>(raster.tiles_x()));
-    IRect trect = intersect(raster.tile_rect(tx, ty), job.region);
+    int tx = static_cast<int>(t % static_cast<std::uint32_t>(job.tiles_x));
+    int ty = static_cast<int>(t / static_cast<std::uint32_t>(job.tiles_x));
+    IRect trect = intersect(tile_rect_of(job, tx, ty), job.region);
     std::int64_t cost = 0;
     for (std::uint32_t i : job.bins[t]) {
       IRect bb = intersect(job.boxes[i], trect);
@@ -266,6 +306,31 @@ IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool,
   std::sort(order.begin(), order.end());
   pool.parallel_for(order.size(), [&](std::size_t k) { process_tile(job, order[k].second); });
   return affected;
+}
+
+}
+
+IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
+  StrokeJob job;
+  job.raster = &raster;
+  job.tiles_x = raster.tiles_x();
+  job.canvas = raster.canvas();
+  return run_stroke(job, params, raster.tile_count(), pool, mask);
+}
+
+IRect apply_stroke_mask(LayerMask &target, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
+  const Mask &src = *target.grid;
+  Mask next = src;
+  StrokeJob job;
+  job.target_src = &src;
+  job.target_out = &next;
+  job.target_value = target.value;
+  job.grey = mask_grey(params.color[0], params.color[1], params.color[2]);
+  job.tiles_x = src.tiles_x();
+  job.canvas = src.canvas();
+  IRect out = run_stroke(job, params, src.tile_count(), pool, mask);
+  target.grid = std::make_shared<const Mask>(std::move(next));
+  return out;
 }
 
 }

@@ -30,6 +30,7 @@
         "job.cancel",
         "tile.request",
         "selection.read",
+        "mask.read",
         "capabilities.list"
       ]
     },

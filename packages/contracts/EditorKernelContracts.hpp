@@ -29,11 +29,17 @@ struct TileRef final {
     std::string digest_sha256;
 };
 
+struct LayerMaskSummary final {
+    bool enabled=true;
+    std::uint8_t default_value=255;
+    std::uint64_t generation=0;
+};
 struct LayerSummary final {
     ObjectId id;
     std::string name;
     bool visible=true;
     float opacity=1.0f;
+    std::optional<LayerMaskSummary> mask;
 };
 struct SelectionSummary final {
     RectI bounds;

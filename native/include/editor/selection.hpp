@@ -63,6 +63,7 @@ private:
 };
 
 using SelectionPtr = std::shared_ptr<const Mask>;
+using MaskPtr = std::shared_ptr<const Mask>;
 
 enum class SelectMode : std::uint8_t { Replace, Add, Subtract, Intersect };
 enum class ShapeKind : std::uint8_t { Rect, Ellipse, Polygon, All };
@@ -85,7 +86,8 @@ constexpr double kMaxFeather = 250.0;
 
 bool parse_select_mode(const std::string &name, SelectMode &mode);
 MaskTilePtr full_mask_tile();
-MaskTilePtr finish_mask_tile(std::shared_ptr<MaskTile> tile, const IRect &local);
+MaskTilePtr uniform_mask_tile(std::uint8_t value);
+MaskTilePtr finish_mask_tile(std::shared_ptr<MaskTile> tile, const IRect &local, std::uint8_t null_value = 0);
 bool same_selection(const Mask *a, const Mask *b);
 double round_half_up(double v);
 IRect rect_shape_pixels(const SelectionShape &shape, const IRect &canvas);
@@ -98,7 +100,8 @@ SelectionPtr apply_coverage(const Mask *existing, const Coverage &coverage, doub
 SelectionPtr feather_selection(const Mask &existing, double radius, ThreadPool &pool);
 SelectionPtr invert_selection(const Mask *existing, int width, int height, ThreadPool &pool);
 SelectionPtr translate_selection(const Mask &existing, int dx, int dy, ThreadPool &pool);
-void read_selection(const Mask &mask, const IRect &rect, std::uint8_t *dst, std::size_t stride, ThreadPool &pool);
+void read_selection(const Mask &mask, const IRect &rect, std::uint8_t *dst, std::size_t stride, ThreadPool &pool,
+                    std::uint8_t null_value = 0);
 
 inline const std::uint8_t *mask_row(const MaskTile &tile, int local_x, int local_y) {
   return tile.px + static_cast<std::size_t>(local_y) * kTileSize + static_cast<std::size_t>(local_x);

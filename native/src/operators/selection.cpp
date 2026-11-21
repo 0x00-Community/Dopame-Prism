@@ -42,7 +42,7 @@ MaskTilePtr shared_uniform_tile(std::uint8_t value) {
   if (!slot) {
     auto tile = std::make_shared<MaskTile>();
     std::memset(tile->px, value, kMaskTilePixels);
-    tile->bounds = {0, 0, kTileSize, kTileSize};
+    tile->bounds = value != 0 ? IRect{0, 0, kTileSize, kTileSize} : IRect{};
     tile->uniform = value;
     slot = std::move(tile);
   }
@@ -674,7 +674,11 @@ MaskTilePtr full_mask_tile() {
   return tile;
 }
 
-MaskTilePtr finish_mask_tile(std::shared_ptr<MaskTile> tile, const IRect &local) {
+MaskTilePtr uniform_mask_tile(std::uint8_t value) {
+  return value == 255 ? full_mask_tile() : shared_uniform_tile(value);
+}
+
+MaskTilePtr finish_mask_tile(std::shared_ptr<MaskTile> tile, const IRect &local, std::uint8_t null_value) {
   int x0 = kTileSize;
   int x1 = -1;
   int y0 = kTileSize;
@@ -704,8 +708,16 @@ MaskTilePtr finish_mask_tile(std::shared_ptr<MaskTile> tile, const IRect &local)
       y1 = y;
     }
   }
-  if (x1 < 0) {
+  if (uniform && first == null_value) {
     return nullptr;
+  }
+  if (x1 < 0) {
+    if (complete(local)) {
+      return shared_uniform_tile(0);
+    }
+    tile->bounds = {};
+    tile->uniform = 0;
+    return tile;
   }
   if (uniform && first == 255 && complete(local)) {
     return full_mask_tile();
@@ -936,7 +948,8 @@ SelectionPtr translate_selection(const Mask &existing, int dx, int dy, ThreadPoo
   return finish_selection(std::move(out));
 }
 
-void read_selection(const Mask &mask, const IRect &rect, std::uint8_t *dst, std::size_t stride, ThreadPool &pool) {
+void read_selection(const Mask &mask, const IRect &rect, std::uint8_t *dst, std::size_t stride, ThreadPool &pool,
+                    std::uint8_t null_value) {
   IRect r = intersect(rect, mask.canvas());
   std::vector<std::size_t> list = tiles_in(mask, r);
   pool.parallel_for(list.size(), [&](std::size_t k) {
@@ -949,7 +962,7 @@ void read_selection(const Mask &mask, const IRect &rect, std::uint8_t *dst, std:
       if (t) {
         std::memcpy(o, mask_row(*t, sub.x - tx * kTileSize, y - ty * kTileSize), static_cast<std::size_t>(sub.w));
       } else {
-        std::memset(o, 0, static_cast<std::size_t>(sub.w));
+        std::memset(o, null_value, static_cast<std::size_t>(sub.w));
       }
     }
   });
