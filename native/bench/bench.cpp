@@ -5,6 +5,7 @@
 #include "editor/kernel.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
+#include "editor/resize.hpp"
 #include "editor/service.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -378,6 +379,161 @@ int fill_bench(Bench &b, int size, int iterations, const std::string &loop, doub
   return 0;
 }
 
+Raster photo_raster(int size, ThreadPool &pool) {
+  std::vector<std::uint8_t> px = photo_like(size, size);
+  Raster r(size, size);
+  write_pixels(r, 0, 0, px.data(), size, size, static_cast<std::size_t>(size) * 4, pool);
+  return r;
+}
+
+std::vector<Raster> five_layers(int size, ThreadPool &pool) {
+  std::vector<Raster> layers;
+  layers.push_back(photo_raster(size, pool));
+  layers.emplace_back(size, size);
+  const Rgba8 fills[3] = {{{250, 200, 120, 160}}, {{20, 60, 140, 200}}, {{128, 30, 220, 255}}};
+  for (const Rgba8 &c : fills) {
+    Raster r(size, size);
+    fill_raw(r, c);
+    layers.push_back(std::move(r));
+  }
+  return layers;
+}
+
+std::vector<const Raster *> pointers(const std::vector<Raster> &layers) {
+  std::vector<const Raster *> out;
+  for (const Raster &r : layers) {
+    out.push_back(&r);
+  }
+  return out;
+}
+
+void time_op(const char *name, int iterations, const std::function<void()> &fn) {
+  std::vector<double> wall;
+  for (int i = 0; i < iterations; ++i) {
+    auto t0 = Clock::now();
+    fn();
+    wall.push_back(ms_since(t0));
+  }
+  print(name, wall, wall);
+}
+
+int resize_bench(Bench &b, int size, int iterations, const std::string &loop, double seconds) {
+  const int half = size / 2;
+  const int grown = size + size * 904 / 4096;
+  Raster big = photo_raster(size, b.pool);
+  Raster small = photo_raster(half, b.pool);
+  std::vector<Raster> stack = five_layers(size, b.pool);
+  std::vector<const Raster *> stack_ptrs = pointers(stack);
+  const Rgba8 white{{255, 255, 255, 255}};
+  if (!loop.empty()) {
+    auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
+    int n = 0;
+    while (Clock::now() < end) {
+      if (loop == "resize-down") {
+        resample_layers({&big}, half, half, Resample::Bicubic, b.pool);
+      } else if (loop == "resize-up") {
+        resample_layers({&small}, size, size, Resample::Bicubic, b.pool);
+      } else if (loop == "canvas") {
+        int d = (grown - size) / 2;
+        resize_canvas(stack_ptrs, grown, grown, d, d, &white, b.pool);
+      } else {
+        std::fprintf(stderr, "unknown loop %s\n", loop.c_str());
+        return 2;
+      }
+      ++n;
+    }
+    std::printf("loop %s: %d iterations\n", loop.c_str(), n);
+    return 0;
+  }
+  char name[128];
+  const struct {
+    Resample mode;
+    const char *label;
+  } modes[] = {{Resample::Bicubic, "bicubic"}, {Resample::Bilinear, "bilinear"}, {Resample::Nearest, "nearest"}};
+  for (const auto &m : modes) {
+    std::snprintf(name, sizeof(name), "resample %d->%d %s, 1 opaque layer", size, half, m.label);
+    time_op(name, iterations, [&] { resample_layers({&big}, half, half, m.mode, b.pool); });
+    std::snprintf(name, sizeof(name), "resample %d->%d %s, 1 opaque layer", half, size, m.label);
+    time_op(name, iterations, [&] { resample_layers({&small}, size, size, m.mode, b.pool); });
+  }
+  const int wide = size * 1000 / 4096;
+  std::snprintf(name, sizeof(name), "resample %d->%d bicubic (widened x%.2f)", size, wide,
+                static_cast<double>(size) / wide);
+  time_op(name, iterations, [&] { resample_layers({&big}, wide, wide, Resample::Bicubic, b.pool); });
+  std::snprintf(name, sizeof(name), "resample 5 layers %d->%d bicubic", size, half);
+  time_op(name, iterations, [&] { resample_layers(stack_ptrs, half, half, Resample::Bicubic, b.pool); });
+  const int centre = anchor_offset(grown, size, 0.5);
+  std::snprintf(name, sizeof(name), "canvas 5 layers %d->%d centre (d=%d)", size, grown, centre);
+  time_op(name, iterations, [&] { resize_canvas(stack_ptrs, grown, grown, centre, centre, &white, b.pool); });
+  std::snprintf(name, sizeof(name), "canvas 5 layers %d->%d top-left", size, grown);
+  time_op(name, iterations, [&] { resize_canvas(stack_ptrs, grown, grown, 0, 0, &white, b.pool); });
+  std::snprintf(name, sizeof(name), "canvas 5 layers %d->%d centre (d=%d)", size, size + 1024, 512);
+  time_op(name, iterations, [&] { resize_canvas(stack_ptrs, size + 1024, size + 1024, 512, 512, &white, b.pool); });
+
+  {
+    std::vector<Raster> photos;
+    for (int i = 0; i < 5; ++i) {
+      photos.push_back(photo_raster(size, b.pool));
+    }
+    std::vector<const Raster *> ptrs = pointers(photos);
+    std::snprintf(name, sizeof(name), "canvas 5 opaque photo layers %d->%d centre", size, grown);
+    time_op(name, iterations, [&] { resize_canvas(ptrs, grown, grown, centre, centre, &white, b.pool); });
+    std::snprintf(name, sizeof(name), "resample 5 opaque photo layers %d->%d bicubic", size, half);
+    time_op(name, iterations, [&] { resample_layers(ptrs, half, half, Resample::Bicubic, b.pool); });
+  }
+
+  std::vector<std::uint8_t> photo = photo_like(size, size);
+  std::vector<std::uint8_t> png = encode_png(photo.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool);
+  Json snap = b.call("document.open_png", {{"name", "resize"}}, png).response["result"];
+  std::string doc = snap["document_id"];
+  Json made =
+      b.call("edit.commit",
+             {{"document_id", doc},
+              {"transaction",
+               b.tx(0, {{{"op", "layer.create"}, {"args", {{"name", "Paint"}}}},
+                        {{"op", "layer.create"}, {"args", {{"name", "Multiply"}, {"fill", {250, 200, 120, 160}}}}},
+                        {{"op", "layer.create"}, {"args", {{"name", "Screen"}, {"fill", {20, 60, 140, 200}}}}},
+                        {{"op", "layer.create"}, {"args", {{"name", "Overlay"}, {"fill", {128, 30, 220, 255}}}}}})}})
+          .response["result"];
+  std::uint64_t rev = made["revision"];
+  std::vector<std::uint8_t> half_png =
+      encode_png(photo.data(), half, half, static_cast<std::size_t>(size) * 4, &b.pool);
+  std::string single = b.call("document.open_png", {{"name", "one"}}, png).response["result"]["document_id"];
+  std::string single_half = b.call("document.open_png", {{"name", "half"}}, half_png).response["result"]["document_id"];
+  auto commit_loop = [&](const char *label, const std::string &d, std::uint64_t &r, const Json &op) {
+    std::vector<double> wall;
+    std::vector<double> worker;
+    std::vector<double> undo;
+    for (int i = 0; i < iterations; ++i) {
+      Bench::Result c = b.call("edit.commit", {{"document_id", d}, {"transaction", b.tx(r, Json::array({op}))}});
+      ++r;
+      wall.push_back(c.wall_ms);
+      worker.push_back(c.response["worker_ms"].get<double>());
+      Bench::Result u = b.call("edit.undo", {{"document_id", d}, {"expected_revision", r}});
+      ++r;
+      undo.push_back(u.wall_ms);
+    }
+    print(label, wall, worker);
+    print("  edit.undo of it", undo, undo);
+  };
+  auto canvas_op = [](int w, double a) {
+    return Json{{"op", "canvas.resize"},
+                {"target_id", ""},
+                {"args", {{"width", w}, {"height", w}, {"anchor", {a, a}}, {"fill", {255, 255, 255, 255}}}}};
+  };
+  auto image_op = [](int w, const char *mode) {
+    return Json{{"op", "image.resize"}, {"target_id", ""}, {"args", {{"width", w}, {"height", w}, {"resample", mode}}}};
+  };
+  commit_loop("edit.commit canvas.resize 5 layers centre", doc, rev, canvas_op(grown, 0.5));
+  commit_loop("edit.commit canvas.resize 5 layers top-left", doc, rev, canvas_op(grown, 0.0));
+  std::uint64_t r1 = 0;
+  commit_loop("edit.commit image.resize 1 layer down bicubic", single, r1, image_op(half, "bicubic"));
+  std::uint64_t r2 = 0;
+  commit_loop("edit.commit image.resize 1 layer up bicubic", single_half, r2, image_op(size, "bicubic"));
+  commit_loop("edit.commit image.resize 5 layers down bicubic", doc, rev, image_op(half, "bicubic"));
+  return 0;
+}
+
 struct PipeWorker {
   pid_t pid = -1;
   int to = -1;
@@ -508,6 +664,7 @@ int main(int argc, char **argv) {
   std::string dump;
   std::string worker;
   bool fill_only = false;
+  bool resize_only = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -524,13 +681,16 @@ int main(int argc, char **argv) {
       worker = argv[++i];
     } else if (a == "--fill") {
       fill_only = true;
+    } else if (a == "--resize") {
+      resize_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
     } else {
-      std::fprintf(stderr,
-                   "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--loop stroke|composite|"
-                   "read|export|commit|flood|flood-unshared|flood-noisy|gradient --seconds S] [--dump export.png] "
-                   "[--worker path]\n");
+      std::fprintf(
+          stderr, "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--loop stroke|"
+                  "composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|resize-down|resize-up|canvas "
+                  "--seconds S] [--dump export.png] "
+                  "[--worker path]\n");
       return 2;
     }
   }
@@ -542,6 +702,10 @@ int main(int argc, char **argv) {
   if (fill_only || loop == "flood" || loop == "flood-unshared" || loop == "flood-noisy" || loop == "gradient") {
     std::printf("editor-bench fill: %d x %d, %u threads\n", size, size, b.pool.threads());
     return fill_bench(b, size, iterations, loop, seconds);
+  }
+  if (resize_only || loop == "resize-down" || loop == "resize-up" || loop == "canvas") {
+    std::printf("editor-bench resize: source %d x %d, %u threads\n", size, size, b.pool.threads());
+    return resize_bench(b, size, iterations, loop, seconds);
   }
   std::printf("editor-bench: %d x %d, %u threads, journal in %s\n", size, size, b.pool.threads(), b.dir.c_str());
 

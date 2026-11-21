@@ -7,6 +7,7 @@
 #include "editor/sha256.hpp"
 #include "editor/thread_pool.hpp"
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -167,14 +168,12 @@ TEST(service_handshake_and_envelope) {
   CHECK_EQ(env.call("no.such.method", Json::object()).code(), std::string("UNSUPPORTED"));
   Call caps = env.call("capabilities.list", Json::object());
   CHECK_EQ(caps.result()["blend_modes"].size(), static_cast<std::size_t>(13));
-  CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(16));
-  bool has_flood = false;
-  bool has_gradient = false;
+  CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(18));
+  int found = 0;
   for (const Json &op : caps.result()["ops"]) {
-    has_flood = has_flood || op == "fill.flood";
-    has_gradient = has_gradient || op == "gradient.apply";
+    found += op == "fill.flood" || op == "gradient.apply" || op == "canvas.resize" || op == "image.resize" ? 1 : 0;
   }
-  CHECK(has_flood && has_gradient);
+  CHECK_EQ(found, 4);
   CHECK_EQ(env.call("job.cancel", {{"job_id", "j1"}}).result()["cancelled"].get<bool>(), false);
 
   InFrame bad;
@@ -696,4 +695,260 @@ TEST(service_flood_and_gradient) {
                                    {"operations", {missed}}}}});
   REQUIRE(warn.ok());
   CHECK_EQ(warn.result()["warnings"].size(), static_cast<std::size_t>(1));
+}
+
+namespace {
+
+Json canvas_resize(int w, int h, double ax, double ay, const Json &fill = nullptr) {
+  Json args{{"width", w}, {"height", h}, {"anchor", {ax, ay}}};
+  if (!fill.is_null()) {
+    args["fill"] = fill;
+  }
+  return Json{{"op", "canvas.resize"}, {"target_id", ""}, {"args", args}};
+}
+
+Json image_resize(int w, int h, const std::string &resample) {
+  return Json{
+      {"op", "image.resize"}, {"target_id", ""}, {"args", {{"width", w}, {"height", h}, {"resample", resample}}}};
+}
+
+Json fill_rect(const std::string &layer, int x, int y, int w, int h, Json color) {
+  return Json{{"op", "fill.apply"},
+              {"target_id", layer},
+              {"args", {{"color", color}, {"rect", {{"x", x}, {"y", y}, {"w", w}, {"h", h}}}}}};
+}
+
+std::array<int, 4> pixel_of(const std::vector<std::uint8_t> &bytes, int width, int x, int y) {
+  const std::uint8_t *p = bytes.data() + (static_cast<std::size_t>(y) * width + x) * 4;
+  return {p[0], p[1], p[2], p[3]};
+}
+
+}
+
+TEST(service_canvas_resize_anchors) {
+  struct Case {
+    double ax, ay;
+    int dx, dy;
+  };
+  const Case cases[] = {{0, 0, 0, 0}, {1, 0, 100, 0}, {0, 1, 0, 61}, {1, 1, 100, 61}, {0.5, 0.5, 50, 31}};
+  for (const Case &k : cases) {
+    Env env;
+    Json snap = env.create(300, 200);
+    std::string doc = snap["document_id"];
+    std::string bg = snap["nodes"][0]["id"];
+    Call a = env.commit(doc, 0, {{{"op", "layer.create"}, {"args", {{"name", "Top"}}}}});
+    REQUIRE(a.ok());
+    std::string top = a.result()["affected"]["created"][0];
+    REQUIRE(env.commit(doc, 1, {fill_rect(top, 0, 0, 10, 10, {255, 0, 0, 255})}).ok());
+    std::uint64_t gen_bg = env.snapshot(doc)["nodes"][0]["generation"];
+    std::uint64_t gen_top = env.snapshot(doc)["nodes"][1]["generation"];
+    Call r = env.commit(doc, 2, {canvas_resize(400, 261, k.ax, k.ay, {10, 20, 30, 255})});
+    REQUIRE(r.ok());
+    const Json &snap2 = r.result()["snapshot"];
+    CHECK_EQ(snap2["width"].get<int>(), 400);
+    CHECK_EQ(snap2["height"].get<int>(), 261);
+    const Json &aff = r.result()["affected"];
+    CHECK_EQ(aff["structure"].get<bool>(), true);
+    REQUIRE(aff["rects"].size() == 2);
+    for (const Json &rect : aff["rects"]) {
+      CHECK_EQ(rect["x"].get<int>(), 0);
+      CHECK_EQ(rect["w"].get<int>(), 400);
+      CHECK_EQ(rect["h"].get<int>(), 261);
+    }
+    CHECK(snap2["nodes"][0]["generation"].get<std::uint64_t>() > gen_bg);
+    CHECK(snap2["nodes"][1]["generation"].get<std::uint64_t>() > gen_top);
+    const Json &tb = snap2["nodes"][1]["bounds"];
+    CHECK_EQ(tb["x"].get<int>(), k.dx);
+    CHECK_EQ(tb["y"].get<int>(), k.dy);
+    CHECK_EQ(tb["w"].get<int>(), 10);
+    CHECK_EQ(tb["h"].get<int>(), 10);
+    CHECK_EQ(snap2["nodes"][0]["bounds"]["w"].get<int>(), 400);
+    std::vector<std::uint8_t> top_px = env.read_layer(doc, top);
+    std::vector<std::uint8_t> bg_px = env.read_layer(doc, bg);
+    REQUIRE(top_px.size() == 400u * 261u * 4u);
+    CHECK((pixel_of(top_px, 400, k.dx, k.dy) == std::array<int, 4>{255, 0, 0, 255}));
+    CHECK((pixel_of(top_px, 400, k.dx + 10, k.dy) == std::array<int, 4>{0, 0, 0, 0}));
+    int ex = k.dx == 0 ? 399 : 0;
+    int ey = k.dy == 0 ? 260 : 0;
+    CHECK((pixel_of(bg_px, 400, ex, ey) == std::array<int, 4>{10, 20, 30, 255}));
+    CHECK((pixel_of(top_px, 400, ex, ey) == std::array<int, 4>{0, 0, 0, 0}));
+    CHECK((pixel_of(bg_px, 400, k.dx + 150, k.dy + 100) == std::array<int, 4>{255, 255, 255, 255}));
+    CHECK((pixel_of(bg_px, 400, k.dx + 299, k.dy + 199) == std::array<int, 4>{255, 255, 255, 255}));
+  }
+}
+
+TEST(service_canvas_resize_shrink_undo_redo_and_sharing) {
+  Env env;
+  Json snap = env.create(300, 300);
+  std::string doc = snap["document_id"];
+  std::string bg = snap["nodes"][0]["id"];
+  Call a = env.commit(
+      doc, 0, {{{"op", "layer.create"}, {"args", {{"name", "Top"}}}}, stroke(bg, "brush", {40, 40, 260, 250}, 30)});
+  REQUIRE(a.ok());
+  std::string top = a.result()["affected"]["created"][0];
+  REQUIRE(env.commit(doc, 1, {fill_rect(top, 100, 120, 7, 9, {0, 200, 0, 255})}).ok());
+  Json before = env.snapshot(doc);
+  std::vector<std::uint8_t> bg0 = env.read_layer(doc, bg);
+  std::vector<std::uint8_t> top0 = env.read_layer(doc, top);
+  std::vector<std::uint8_t> comp0 = env.read_composite(doc);
+  const Tile *bg_tile = env.kernel.document(doc)->state.layers[0].raster.tile(0, 0);
+  const Tile *top_tile = env.kernel.document(doc)->state.layers[1].raster.tile(0, 0);
+
+  Call grow = env.commit(doc, 2, {canvas_resize(812, 812, 0.5, 0.5, {0, 0, 0, 255})});
+  REQUIRE(grow.ok());
+  const Document *d = env.kernel.document(doc);
+  CHECK(d->state.layers[1].raster.tile(1, 1) == top_tile);
+  CHECK(d->state.layers[0].raster.tile(1, 1) == bg_tile);
+  CHECK(d->state.layers[0].raster.tile(2, 2) != nullptr);
+  CHECK_EQ(grow.result()["snapshot"]["nodes"][1]["bounds"]["x"].get<int>(), 356);
+  std::vector<std::uint8_t> bg1 = env.read_layer(doc, bg);
+  std::vector<std::uint8_t> comp1 = env.read_composite(doc);
+  CHECK((pixel_of(bg1, 812, 0, 0) == std::array<int, 4>{0, 0, 0, 255}));
+  CHECK((pixel_of(bg1, 812, 811, 811) == std::array<int, 4>{0, 0, 0, 255}));
+  CHECK((pixel_of(bg1, 812, 555, 555) == std::array<int, 4>{255, 255, 255, 255}));
+  CHECK((pixel_of(bg1, 812, 556, 555) == std::array<int, 4>{0, 0, 0, 255}));
+
+  Call shrink = env.commit(doc, 3, {canvas_resize(101, 51, 0.5, 0.5)});
+  REQUIRE(shrink.ok());
+  CHECK_EQ(shrink.result()["snapshot"]["width"].get<int>(), 101);
+  std::vector<std::uint8_t> top2 = env.read_layer(doc, top);
+  REQUIRE(top2.size() == 101u * 51u * 4u);
+  CHECK((pixel_of(top2, 101, 1, 0) == std::array<int, 4>{0, 200, 0, 255}));
+  CHECK((pixel_of(top2, 101, 0, 0) == std::array<int, 4>{0, 0, 0, 0}));
+  CHECK_EQ(shrink.result()["snapshot"]["nodes"][1]["bounds"]["x"].get<int>(), 1);
+  CHECK_EQ(shrink.result()["snapshot"]["nodes"][1]["bounds"]["y"].get<int>(), 0);
+  CHECK_EQ(shrink.result()["snapshot"]["nodes"][1]["bounds"]["h"].get<int>(), 5);
+
+  Call u1 = env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 4}});
+  REQUIRE(u1.ok());
+  CHECK_EQ(u1.result()["snapshot"]["width"].get<int>(), 812);
+  CHECK_EQ(u1.result()["affected"]["structure"].get<bool>(), true);
+  CHECK_EQ(u1.result()["affected"]["rects"][0]["w"].get<int>(), 812);
+  CHECK(env.read_layer(doc, bg) == bg1);
+  CHECK(env.read_composite(doc) == comp1);
+  Call u2 = env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 5}});
+  REQUIRE(u2.ok());
+  Json after_undo = u2.result()["snapshot"];
+  CHECK_EQ(after_undo["width"].get<int>(), 300);
+  CHECK_EQ(after_undo["height"].get<int>(), 300);
+  CHECK(env.read_layer(doc, bg) == bg0);
+  CHECK(env.read_layer(doc, top) == top0);
+  CHECK(env.read_composite(doc) == comp0);
+  CHECK(env.kernel.document(doc)->state.layers[0].raster.tile(0, 0) == bg_tile);
+  for (int i = 0; i < 2; ++i) {
+    CHECK(after_undo["nodes"][i]["bounds"] == before["nodes"][i]["bounds"]);
+    CHECK(after_undo["nodes"][i]["generation"].get<std::uint64_t>() >
+          before["nodes"][i]["generation"].get<std::uint64_t>());
+  }
+  REQUIRE(env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 6}}).ok());
+  CHECK(env.read_layer(doc, bg) == bg1);
+  CHECK(env.read_composite(doc) == comp1);
+  Call r2 = env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 7}});
+  REQUIRE(r2.ok());
+  CHECK_EQ(r2.result()["snapshot"]["width"].get<int>(), 101);
+  CHECK(env.read_layer(doc, top) == top2);
+
+  std::ifstream in(env.journal.path_for(doc));
+  std::string line;
+  std::vector<Json> records;
+  while (std::getline(in, line)) {
+    records.push_back(Json::parse(line));
+  }
+  REQUIRE(records.size() == 9);
+  CHECK_EQ(records[3]["canvas"]["width"].get<int>(), 812);
+  CHECK_EQ(records[5]["canvas"]["width"].get<int>(), 812);
+  CHECK_EQ(records[6]["canvas"]["width"].get<int>(), 300);
+  CHECK_EQ(records[8]["canvas"]["width"].get<int>(), 101);
+  CHECK_EQ(records[8]["kind"].get<std::string>(), std::string("redo"));
+  CHECK(!records[2].contains("canvas"));
+  std::size_t top_tiles = 0;
+  for (const Json &t : records[3]["tiles"]) {
+    top_tiles += t["layer_id"] == top ? 1 : 0;
+    CHECK(!t["sha256"].is_null());
+  }
+  CHECK_EQ(top_tiles, static_cast<std::size_t>(1));
+}
+
+TEST(service_image_resize_undo_and_atomicity) {
+  Env env;
+  Json snap = env.create(600, 400);
+  std::string doc = snap["document_id"];
+  std::string bg = snap["nodes"][0]["id"];
+  Call a = env.commit(doc, 0,
+                      {{{"op", "layer.create"}, {"args", {{"name", "Top"}}}},
+                       stroke(bg, "brush", {100, 100, 500, 300}, 60, Json::array({200, 30, 10}))});
+  REQUIRE(a.ok());
+  std::string top = a.result()["affected"]["created"][0];
+  REQUIRE(env.commit(doc, 1, {fill_rect(top, 200, 100, 200, 100, {0, 0, 255, 255})}).ok());
+  std::vector<std::uint8_t> bg0 = env.read_layer(doc, bg);
+  std::vector<std::uint8_t> top0 = env.read_layer(doc, top);
+  std::vector<std::uint8_t> comp0 = env.read_composite(doc);
+  std::size_t lines = env.journal_lines(doc);
+
+  CHECK_EQ(env.commit(doc, 2, {image_resize(0, 10, "bilinear")}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.commit(doc, 2, {image_resize(16385, 10, "bilinear")}).code(), std::string("OUT_OF_BUDGET"));
+  CHECK_EQ(env.commit(doc, 2, {image_resize(10, 10, "lanczos")}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.commit(doc, 2, {canvas_resize(10, 10, 0.25, 0)}).code(), std::string("INVALID_ARGUMENT"));
+  Json no_anchor = canvas_resize(10, 10, 0, 0);
+  no_anchor["args"].erase("anchor");
+  CHECK_EQ(env.commit(doc, 2, {no_anchor}).code(), std::string("INVALID_ARGUMENT"));
+  Call bad = env.commit(doc, 2, {image_resize(300, 200, "bicubic"), fill_rect("L999", 0, 0, 1, 1, {0, 0, 0, 255})});
+  CHECK_EQ(bad.code(), std::string("NOT_FOUND"));
+  Call bad2 = env.commit(doc, 2, {canvas_resize(900, 900, 0, 0), fill_rect(top, 0, 0, 1, 1, {0, 0, 0})});
+  CHECK_EQ(bad2.code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.snapshot(doc)["width"].get<int>(), 600);
+  CHECK_EQ(env.snapshot(doc)["revision"].get<int>(), 2);
+  CHECK(env.read_layer(doc, top) == top0);
+  CHECK_EQ(env.journal_lines(doc), lines);
+
+  Call ok = env.commit(doc, 2,
+                       {image_resize(300, 200, "bicubic"), canvas_resize(400, 300, 0, 0, {9, 9, 9, 255}),
+                        fill_rect(top, 350, 250, 10, 10, {0, 255, 0, 255})});
+  REQUIRE(ok.ok());
+  const Json &s2 = ok.result()["snapshot"];
+  CHECK_EQ(s2["width"].get<int>(), 400);
+  CHECK_EQ(s2["height"].get<int>(), 300);
+  Json tb = s2["nodes"][1]["bounds"];
+  CHECK_EQ(tb["x"].get<int>(), 99);
+  CHECK_EQ(tb["y"].get<int>(), 49);
+  CHECK_EQ(tb["w"].get<int>(), 261);
+  CHECK_EQ(tb["h"].get<int>(), 211);
+  std::vector<std::uint8_t> top1 = env.read_layer(doc, top);
+  std::vector<std::uint8_t> bg1 = env.read_layer(doc, bg);
+  CHECK((pixel_of(top1, 400, 150, 75) == std::array<int, 4>{0, 0, 255, 255}));
+  CHECK((pixel_of(top1, 400, 100, 50) == std::array<int, 4>{0, 0, 255, 255}));
+  CHECK((pixel_of(top1, 400, 99, 75) == std::array<int, 4>{0, 0, 0, 0}));
+  CHECK((pixel_of(top1, 400, 99, 49) == std::array<int, 4>{0, 0, 255, 1}));
+  CHECK((pixel_of(top1, 400, 355, 255) == std::array<int, 4>{0, 255, 0, 255}));
+  CHECK((pixel_of(bg1, 400, 350, 10) == std::array<int, 4>{9, 9, 9, 255}));
+  CHECK((pixel_of(bg1, 400, 10, 10) == std::array<int, 4>{255, 255, 255, 255}));
+  for (const Json &r : ok.result()["affected"]["rects"]) {
+    CHECK_EQ(r["w"].get<int>(), 400);
+    CHECK_EQ(r["h"].get<int>(), 300);
+  }
+
+  Call u = env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 3}});
+  REQUIRE(u.ok());
+  CHECK_EQ(u.result()["snapshot"]["width"].get<int>(), 600);
+  CHECK_EQ(u.result()["affected"]["rects"][0]["w"].get<int>(), 600);
+  CHECK(env.read_layer(doc, bg) == bg0);
+  CHECK(env.read_layer(doc, top) == top0);
+  CHECK(env.read_composite(doc) == comp0);
+  Call r = env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 4}});
+  REQUIRE(r.ok());
+  CHECK(r.result()["snapshot"]["nodes"][1]["bounds"] == tb);
+  CHECK(env.read_layer(doc, top) == top1);
+  CHECK(env.read_layer(doc, bg) == bg1);
+
+  Json same = image_resize(400, 300, "nearest");
+  Call warn =
+      env.call("edit.validate", {{"document_id", doc},
+                                 {"transaction",
+                                  {{"transaction_id", "v1"},
+                                   {"expected_revision", 5},
+                                   {"origin", "human"},
+                                   {"policy", {{"principal", "u"}, {"scopes", {"document:write"}}, {"approved", true}}},
+                                   {"operations", {same, canvas_resize(400, 300, 0.5, 0.5)}}}}});
+  REQUIRE(warn.ok());
+  CHECK_EQ(warn.result()["warnings"].size(), static_cast<std::size_t>(2));
 }

@@ -6,6 +6,7 @@
 #include "editor/gradient.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
+#include "editor/resize.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
@@ -16,11 +17,11 @@ namespace editor {
 
 namespace {
 
-const std::vector<std::string> kOps = {
-    "layer.create",      "layer.delete",         "layer.duplicate", "layer.rename",
-    "layer.opacity.set", "layer.visibility.set", "layer.blend.set", "layer.reorder",
-    "layer.translate",   "layer.merge_down",     "stroke.apply",    "fill.apply",
-    "pixels.clear",      "image.place",          "fill.flood",      "gradient.apply"};
+const std::vector<std::string> kOps = {"layer.create",      "layer.delete",         "layer.duplicate", "layer.rename",
+                                       "layer.opacity.set", "layer.visibility.set", "layer.blend.set", "layer.reorder",
+                                       "layer.translate",   "layer.merge_down",     "stroke.apply",    "fill.apply",
+                                       "pixels.clear",      "image.place",          "fill.flood",      "gradient.apply",
+                                       "canvas.resize",     "image.resize"};
 
 struct OpContext {
   const Document &doc;
@@ -34,7 +35,7 @@ struct OpContext {
   std::string prefix;
 };
 
-IRect canvas_of(const Document &doc) { return {0, 0, doc.width, doc.height}; }
+IRect canvas_of(const DocState &state) { return {0, 0, state.width, state.height}; }
 
 std::size_t target_index(OpContext &c, const Json &op) {
   if (!has_field(op, "target_id")) {
@@ -72,7 +73,7 @@ void op_layer_create(OpContext &c, const Json &args) {
   Layer layer;
   layer.id = new_layer_id(c);
   layer.name = get_string_or(args, "name", "Layer " + std::to_string(c.state.layers.size() + 1));
-  layer.raster = Raster(c.doc.width, c.doc.height);
+  layer.raster = Raster(c.state.width, c.state.height);
   std::size_t index = insert_index(c, args);
   if (has_field(args, "fill")) {
     fill_raw(layer.raster, parse_color(args["fill"], 4, "fill"));
@@ -118,8 +119,8 @@ void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   Layer &layer = c.state.layers[idx];
   std::int64_t dx = get_int(args, "dx");
   std::int64_t dy = get_int(args, "dy");
-  dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.doc.width), c.doc.width);
-  dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.doc.height), c.doc.height);
+  dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.state.width), c.state.width);
+  dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.state.height), c.state.height);
   IRect before = layer.raster.bounds();
   if ((dx == 0 && dy == 0) || before.empty()) {
     add_rect(c, layer.id, {});
@@ -127,7 +128,7 @@ void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   }
   layer.raster = translate_raster(layer.raster, static_cast<int>(dx), static_cast<int>(dy), c.pool);
   IRect moved = intersect({before.x + static_cast<int>(dx), before.y + static_cast<int>(dy), before.w, before.h},
-                          canvas_of(c.doc));
+                          canvas_of(c.state));
   add_rect(c, layer.id, unite(before, moved));
 }
 
@@ -222,7 +223,7 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
 
 void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
-  StrokeParams params = parse_stroke(args, canvas_of(c.doc));
+  StrokeParams params = parse_stroke(args, canvas_of(c.state));
   Layer &layer = c.state.layers[idx];
   IRect rect = apply_stroke(layer.raster, params, c.pool);
   add_rect(c, layer.id, rect);
@@ -231,7 +232,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
 void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   Rgba8 color = parse_color(require_field(args, "color"), 4, "color");
-  IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.doc), "rect") : canvas_of(c.doc);
+  IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.state), "rect") : canvas_of(c.state);
   Layer &layer = c.state.layers[idx];
   add_rect(c, layer.id, fill_over(layer.raster, rect, color, c.pool));
 }
@@ -248,7 +249,7 @@ std::vector<CompositeLayer> composite_layers(const DocState &state) {
 
 void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
-  const IRect canvas = canvas_of(c.doc);
+  const IRect canvas = canvas_of(c.state);
   FloodParams p;
   std::int64_t x = get_int(args, "x");
   std::int64_t y = get_int(args, "y");
@@ -303,14 +304,14 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
   p.from = parse_color(require_field(args, "from"), 4, "from");
   p.to = parse_color(require_field(args, "to"), 4, "to");
   p.opacity = unit_float(args, "opacity", 1.0, false);
-  p.has_clip = parse_clip(args, canvas_of(c.doc), p.clip);
+  p.has_clip = parse_clip(args, canvas_of(c.state), p.clip);
   Layer &layer = c.state.layers[idx];
   add_rect(c, layer.id, apply_gradient(layer.raster, p, c.pool));
 }
 
 void op_pixels_clear(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
-  IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.doc), "rect") : canvas_of(c.doc);
+  IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.state), "rect") : canvas_of(c.state);
   Layer &layer = c.state.layers[idx];
   add_rect(c, layer.id, clear_pixels(layer.raster, rect, c.pool));
 }
@@ -343,9 +344,9 @@ void op_image_place(OpContext &c, const Json &args) {
   Layer layer;
   layer.id = new_layer_id(c);
   layer.name = get_string_or(args, "name", "Image");
-  layer.raster = Raster(c.doc.width, c.doc.height);
+  layer.raster = Raster(c.state.width, c.state.height);
   std::size_t index = insert_index(c, args);
-  IRect target = clip_rect64(x, y, image.width, image.height, canvas_of(c.doc));
+  IRect target = clip_rect64(x, y, image.width, image.height, canvas_of(c.state));
   if (!target.empty()) {
     const std::uint8_t *src = image.rgba.data() + static_cast<std::size_t>(target.y - y) * image.width * 4 +
                               static_cast<std::size_t>(target.x - x) * 4;
@@ -356,6 +357,95 @@ void op_image_place(OpContext &c, const Json &args) {
   }
   c.touched.insert(layer.id);
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
+}
+
+int parse_dimension(const Json &args, const char *key) {
+  std::int64_t v = get_int(args, key);
+  if (v < 1) {
+    fail(StatusCode::InvalidArgument, std::string(key) + " must be >= 1");
+  }
+  if (v > kMaxCanvas) {
+    fail(StatusCode::OutOfBudget, std::string(key) + " larger than max_canvas " + std::to_string(kMaxCanvas));
+  }
+  return static_cast<int>(v);
+}
+
+double parse_anchor(const Json &value) {
+  if (!value.is_number()) {
+    fail(StatusCode::InvalidArgument, "anchor must be [ax, ay] with each in {0, 0.5, 1}");
+  }
+  double a = value.get<double>();
+  if (a != 0.0 && a != 0.5 && a != 1.0) {
+    fail(StatusCode::InvalidArgument, "anchor must be [ax, ay] with each in {0, 0.5, 1}");
+  }
+  return a;
+}
+
+std::vector<const Raster *> layer_rasters(const DocState &state) {
+  std::vector<const Raster *> out;
+  out.reserve(state.layers.size());
+  for (const Layer &l : state.layers) {
+    out.push_back(&l.raster);
+  }
+  return out;
+}
+
+void install_rasters(OpContext &c, std::vector<Raster> rasters, int width, int height) {
+  c.state.width = width;
+  c.state.height = height;
+  const IRect canvas{0, 0, width, height};
+  for (std::size_t i = 0; i < rasters.size(); ++i) {
+    Layer &l = c.state.layers[i];
+    l.raster = std::move(rasters[i]);
+    c.rects[l.id] = canvas;
+  }
+}
+
+void op_canvas_resize(OpContext &c, const Json &args) {
+  int width = parse_dimension(args, "width");
+  int height = parse_dimension(args, "height");
+  const Json &anchor = require_field(args, "anchor");
+  if (!anchor.is_array() || anchor.size() != 2) {
+    fail(StatusCode::InvalidArgument, "anchor must be [ax, ay] with each in {0, 0.5, 1}");
+  }
+  double ax = parse_anchor(anchor[0]);
+  double ay = parse_anchor(anchor[1]);
+  bool has_fill = has_field(args, "fill") && !args["fill"].is_null();
+  Rgba8 fill{};
+  if (has_fill) {
+    fill = parse_color(args["fill"], 4, "fill");
+  }
+  if (width == c.state.width && height == c.state.height) {
+    c.warnings.push_back(c.prefix + "canvas size unchanged");
+    return;
+  }
+  int dx = anchor_offset(width, c.state.width, ax);
+  int dy = anchor_offset(height, c.state.height, ay);
+  std::vector<Raster> out =
+      resize_canvas(layer_rasters(c.state), width, height, dx, dy, has_fill ? &fill : nullptr, c.pool);
+  install_rasters(c, std::move(out), width, height);
+}
+
+void op_image_resize(OpContext &c, const Json &args) {
+  int width = parse_dimension(args, "width");
+  int height = parse_dimension(args, "height");
+  std::string name = get_string(args, "resample");
+  Resample mode;
+  if (name == "nearest") {
+    mode = Resample::Nearest;
+  } else if (name == "bilinear") {
+    mode = Resample::Bilinear;
+  } else if (name == "bicubic") {
+    mode = Resample::Bicubic;
+  } else {
+    fail(StatusCode::InvalidArgument, "resample must be \"nearest\", \"bilinear\" or \"bicubic\"");
+  }
+  if (width == c.state.width && height == c.state.height) {
+    c.warnings.push_back(c.prefix + "image size unchanged");
+    return;
+  }
+  std::vector<Raster> out = resample_layers(layer_rasters(c.state), width, height, mode, c.pool);
+  install_rasters(c, std::move(out), width, height);
 }
 
 void apply_one(OpContext &c, const Json &op) {
@@ -408,6 +498,10 @@ void apply_one(OpContext &c, const Json &op) {
     op_fill_flood(c, op, args);
   } else if (name == "gradient.apply") {
     op_gradient_apply(c, op, args);
+  } else if (name == "canvas.resize") {
+    op_canvas_resize(c, args);
+  } else if (name == "image.resize") {
+    op_image_resize(c, args);
   } else {
     fail(StatusCode::Unsupported, "unknown op " + name);
   }

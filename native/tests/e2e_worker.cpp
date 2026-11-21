@@ -231,6 +231,37 @@ void session(const std::string &worker_path) {
              at(300, 5, 0) == 200 && at(300, 10, 1) == 40 && at(50, 10, 0) == 200,
          "layer.read shows flood and gradient pixels");
 
+  Json canvas{{"op", "canvas.resize"},
+              {"target_id", ""},
+              {"args", {{"width", 640}, {"height", 600}, {"anchor", {0.5, 0.5}}, {"fill", {255, 255, 255, 255}}}}};
+  Response grown = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(5, {canvas})}});
+  const Json &cr = grown.json["result"]["affected"];
+  expect(grown.json["ok"] == true && grown.json["result"]["snapshot"]["width"] == 640 &&
+             grown.json["result"]["snapshot"]["height"] == 600 && cr["structure"] == true && cr["rects"].size() == 2 &&
+             cr["rects"][0]["w"] == 640 && grown.json["result"]["snapshot"]["nodes"][1]["bounds"]["x"] == 64,
+         "commit canvas.resize");
+  Response moved =
+      call(w, "layer.read",
+           {{"document_id", doc}, {"layer_id", ink}, {"rect", {{"x", 0}, {"y", 0}, {"w", 640}, {"h", 600}}}});
+  auto px640 = [&](int x, int y, int c) {
+    return static_cast<int>(moved.binary[(static_cast<std::size_t>(y) * 640 + x) * 4 + c]);
+  };
+  expect(moved.binary.size() == 640 * 600 * 4 && px640(64 + 300, 44 + 5, 0) == 200 && px640(63, 300, 3) == 0 &&
+             px640(64 + 50, 44 + 5, 0) == 128,
+         "layer.read after canvas.resize");
+  Json resize_op{
+      {"op", "image.resize"}, {"target_id", ""}, {"args", {{"width", 320}, {"height", 300}, {"resample", "bilinear"}}}};
+  Response shrunk = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(6, {resize_op})}});
+  expect(shrunk.json["ok"] == true && shrunk.json["result"]["snapshot"]["width"] == 320 &&
+             shrunk.json["result"]["affected"]["rects"][1]["h"] == 300,
+         "commit image.resize");
+  Response small = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}});
+  expect(small.binary.size() == 320 * 300 * 4 && small.binary[(150 * 320 + 160) * 4] == 200 &&
+             small.binary[(150 * 320 + 160) * 4 + 3] == 255 && small.binary[(150 * 320 + 5) * 4 + 3] == 0,
+         "layer.read after image.resize");
+  Response back = call(w, "edit.undo", {{"document_id", doc}, {"expected_revision", 7}});
+  expect(back.json["ok"] == true && back.json["result"]["snapshot"]["width"] == 640, "undo image.resize restores size");
+
   close(w.to_worker);
   editor::InFrame tail;
   editor::ReadStatus st = editor::read_frame(w.from_worker, tail, 1 << 20, 1 << 20);
@@ -246,7 +277,7 @@ void session(const std::string &worker_path) {
     ++lines;
     parsed = parsed && Json::parse(line, nullptr, false).is_object();
   }
-  expect(lines == 6 && parsed, "journal holds create + 4 commits + undo");
+  expect(lines == 9 && parsed, "journal holds create + 6 commits + 2 undos");
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }

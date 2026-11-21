@@ -26,6 +26,10 @@ bool contains(const std::vector<std::string> &v, const std::string &id) {
 
 }
 
+bool canvas_changed(const DocState &from, const DocState &to) {
+  return from.width != to.width || from.height != to.height;
+}
+
 Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
                      const TouchedSet &touched) {
   Affected out;
@@ -53,7 +57,9 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
       out.created.push_back(l.id);
     }
   }
-  out.structure = !out.created.empty() || !out.deleted.empty() || common_from != common_to;
+  const bool resized = canvas_changed(from, to);
+  const IRect canvas{0, 0, to.width, to.height};
+  out.structure = resized || !out.created.empty() || !out.deleted.empty() || common_from != common_to;
   for (const std::string &id : common_to) {
     const Layer &before = from.layers[from_index[id]];
     const Layer &after = to.layers[to_index[id]];
@@ -62,12 +68,12 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
       out.structure = true;
     }
     auto rect_it = pixel_rects.find(id);
-    bool pixels = rect_it != pixel_rects.end() && !rect_it->second.empty();
+    bool pixels = resized || (rect_it != pixel_rects.end() && !rect_it->second.empty());
     if (meta_changed || pixels || touched.count(id)) {
       out.objects.push_back(id);
     }
     if (pixels) {
-      out.rects.emplace_back(id, rect_it->second);
+      out.rects.emplace_back(id, resized ? canvas : rect_it->second);
     }
   }
   for (const std::string &id : out.created) {
@@ -115,6 +121,10 @@ std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, 
       }
     }
     const Raster &raster = l.raster;
+    if (!created) {
+      const Raster &old = from.layers[static_cast<std::size_t>(prev)].raster;
+      created = old.width() != raster.width() || old.height() != raster.height();
+    }
     for (int ty = 0; ty < raster.tiles_y(); ++ty) {
       for (int tx = 0; tx < raster.tiles_x(); ++tx) {
         if (created) {
@@ -158,8 +168,8 @@ Json snapshot_json(const Document &doc) {
               {"document_id", doc.id},
               {"name", doc.name},
               {"revision", doc.revision},
-              {"width", doc.width},
-              {"height", doc.height},
+              {"width", doc.state.width},
+              {"height", doc.state.height},
               {"working_color_space", "srgb"},
               {"color",
                {{"transfer", "srgb"},

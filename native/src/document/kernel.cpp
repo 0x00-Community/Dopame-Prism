@@ -38,6 +38,12 @@ void check_canvas(std::int64_t width, std::int64_t height) {
   }
 }
 
+void add_canvas(Json &record, const DocState &from, const DocState &to) {
+  if (canvas_changed(from, to)) {
+    record["canvas"] = Json{{"width", to.width}, {"height", to.height}};
+  }
+}
+
 Json read_result(const IRect &rect) {
   return Json{{"rect", rect_json(rect)},
               {"stride", static_cast<std::int64_t>(rect.w) * 4},
@@ -129,13 +135,13 @@ Reply Kernel::create_document(const Json &payload) {
   auto doc = std::make_unique<Document>();
   doc->id = "D" + std::to_string(++next_document_id_);
   doc->name = get_string_or(payload, "name", "Untitled-" + std::to_string(next_document_id_));
-  doc->width = static_cast<int>(width);
-  doc->height = static_cast<int>(height);
+  doc->state.width = static_cast<int>(width);
+  doc->state.height = static_cast<int>(height);
   Layer layer;
   layer.id = "L" + std::to_string(++next_layer_id_);
   layer.name = "Background";
   layer.generation = ++doc->generation_clock;
-  layer.raster = Raster(doc->width, doc->height);
+  layer.raster = Raster(doc->state.width, doc->state.height);
   fill_raw(layer.raster, background);
   doc->state.layers.push_back(std::move(layer));
   Document &ref = install_document(std::move(doc), "create");
@@ -157,13 +163,13 @@ Reply Kernel::open_png(const Json &payload, const std::vector<std::uint8_t> &bin
   auto doc = std::make_unique<Document>();
   doc->id = "D" + std::to_string(++next_document_id_);
   doc->name = get_string_or(payload, "name", "Untitled-" + std::to_string(next_document_id_));
-  doc->width = image.width;
-  doc->height = image.height;
+  doc->state.width = image.width;
+  doc->state.height = image.height;
   Layer layer;
   layer.id = "L" + std::to_string(++next_layer_id_);
   layer.name = "Background";
   layer.generation = ++doc->generation_clock;
-  layer.raster = Raster(doc->width, doc->height);
+  layer.raster = Raster(doc->state.width, doc->state.height);
   write_pixels(layer.raster, 0, 0, image.rgba.data(), image.width, image.height,
                static_cast<std::size_t>(image.width) * 4, pool_);
   doc->state.layers.push_back(std::move(layer));
@@ -193,18 +199,18 @@ std::vector<CompositeLayer> Kernel::visible_layers(const Document &doc) const {
 
 Reply Kernel::export_png(const Json &payload) {
   Document &doc = document_for(payload);
-  IRect canvas{0, 0, doc.width, doc.height};
-  Blob pixels = make_blob(static_cast<std::size_t>(doc.width) * static_cast<std::size_t>(doc.height) * 4);
-  composite_region(visible_layers(doc), canvas, pixels.bytes(), static_cast<std::size_t>(doc.width) * 4, pool_);
-  std::vector<std::uint8_t> png =
-      encode_png(pixels.bytes(), doc.width, doc.height, static_cast<std::size_t>(doc.width) * 4, &pool_);
+  IRect canvas{0, 0, doc.state.width, doc.state.height};
+  Blob pixels = make_blob(static_cast<std::size_t>(doc.state.width) * static_cast<std::size_t>(doc.state.height) * 4);
+  composite_region(visible_layers(doc), canvas, pixels.bytes(), static_cast<std::size_t>(doc.state.width) * 4, pool_);
+  std::vector<std::uint8_t> png = encode_png(pixels.bytes(), doc.state.width, doc.state.height,
+                                             static_cast<std::size_t>(doc.state.width) * 4, &pool_);
   if (png.empty()) {
     fail(StatusCode::InternalError, "PNG encoding failed");
   }
   if (png.size() > kMaxBinBytes) {
     fail(StatusCode::OutOfBudget, "encoded PNG exceeds max_bin");
   }
-  Json result{{"width", doc.width}, {"height", doc.height}, {"bytes", png.size()}};
+  Json result{{"width", doc.state.width}, {"height", doc.state.height}, {"bytes", png.size()}};
   return {std::move(result), blob_from(std::move(png))};
 }
 
@@ -216,7 +222,7 @@ Reply Kernel::layer_read(const Json &payload) {
     fail(StatusCode::NotFound, "layer " + layer_id + " not found");
   }
   const Layer &layer = doc.state.layers[static_cast<std::size_t>(idx)];
-  IRect canvas{0, 0, doc.width, doc.height};
+  IRect canvas{0, 0, doc.state.width, doc.state.height};
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
   check_output_size(rect);
   Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
@@ -228,7 +234,7 @@ Reply Kernel::layer_read(const Json &payload) {
 
 Reply Kernel::composite_read(const Json &payload) {
   Document &doc = document_for(payload);
-  IRect canvas{0, 0, doc.width, doc.height};
+  IRect canvas{0, 0, doc.state.width, doc.state.height};
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
   check_output_size(rect);
   Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
@@ -289,6 +295,7 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
               {"time_ms", now_ms()},
               {"transaction", tx},
               {"tiles", hash_tiles(changed_tiles(doc.state, outcome.state, affected))}};
+  add_canvas(record, doc.state, outcome.state);
   journal_.append(doc.id, dump_line(record));
 
   HistoryEntry entry;
@@ -337,6 +344,7 @@ Reply Kernel::step_history(const Json &payload, bool forward) {
               {"transaction_id", entry.transaction_id},
               {"time_ms", now_ms()},
               {"tiles", hash_tiles(changed_tiles(doc.state, target, affected))}};
+  add_canvas(record, doc.state, target);
   journal_.append(doc.id, dump_line(record));
   doc.state = std::move(target);
   doc.cursor = forward ? doc.cursor + 1 : doc.cursor - 1;

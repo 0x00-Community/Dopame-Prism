@@ -27,6 +27,7 @@ add_library(editor_core STATIC
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/raster_ops.cpp
+  src/operators/resize.cpp
   src/document/args.cpp
   src/document/document.cpp
   src/document/transaction.cpp
@@ -64,6 +65,7 @@ add_executable(editor_tests
   tests/test_blend.cpp
   tests/test_ops.cpp
   tests/test_fill.cpp
+  tests/test_resize.cpp
   tests/test_service.cpp
   tests/test_png.cpp
 )

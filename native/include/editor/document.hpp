@@ -27,6 +27,8 @@ struct Layer {
 };
 
 struct DocState {
+  int width = 0;
+  int height = 0;
   std::vector<Layer> layers;
 };
 
@@ -47,8 +49,6 @@ struct HistoryEntry {
 struct Document {
   std::string id;
   std::string name;
-  int width = 0;
-  int height = 0;
   std::uint64_t revision = 0;
   std::uint64_t generation_clock = 0;
   DocState state;
@@ -72,6 +72,7 @@ struct TileChange {
 };
 
 int find_layer(const DocState &state, const std::string &id);
+bool canvas_changed(const DocState &from, const DocState &to);
 Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
                      const TouchedSet &touched);
 std::uint64_t assign_generations(DocState &to, const Affected &affected, std::uint64_t clock);
