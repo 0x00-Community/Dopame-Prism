@@ -58,7 +58,8 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
 | `layer.read` | `{document_id, layer_id, rect{x,y,w,h}}` | `{rect, stride, format: "rgba8", alpha: "straight", generation}` | out: RGBA8 rows of `rect ∩ canvas` (`rect` in the result is the clipped one; `stride = w*4`) |
 | `composite.read` | `{document_id, rect}` | same as `layer.read` (without `generation`) | out: RGBA8 composite (§6) |
 | `selection.read` | `{document_id, rect?}` | `{rect, stride, format: "r8", generation}` | out: 8-bit selection coverage rows of `rect ∩ canvas` (`stride = w`); no `rect` = the selection bounds; no selection → `rect` with `w = h = 0` and no bytes (§5.6) |
-| `layer.thumbnail` | `{document_id, layer_id, max: 64}` | `{width, height}` | out: RGBA8, aspect-fit into `max × max`, box filtered |
+| `mask.read` | `{document_id, layer_id, rect?}` | `{rect, stride, format: "r8", generation}` | out: the layer mask's 8-bit values over `rect ∩ canvas` (`stride = w`), including the default value where nothing is stored; no `rect` = the whole canvas; no mask → `NOT_FOUND` (§5.8) |
+| `layer.thumbnail` | `{document_id, layer_id, max: 64, channel?: "mask"}` | `{width, height}` | out: RGBA8, aspect-fit into `max × max`, box filtered |
 | `edit.validate` | `{document_id, transaction}` | `{warnings[]}` or error | — |
 | `edit.commit` | `{document_id, transaction}` | receipt | in: op binaries (see `image.place`) |
 | `edit.undo` / `edit.redo` | `{document_id, expected_revision}` | receipt | — |
@@ -79,7 +80,7 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
 
 `selection` is `null` or `{"bounds": {x, y, w, h}, "generation": g}` (§5.6); `generation` increases whenever the selection changes (including undo/redo).
 
-`nodes` is bottom-to-top. IDs are opaque strings issued by the worker (`L<n>` for layers, `D<n>` for documents) and never reused within a worker session. `generation` increases whenever the layer's pixels change. `bounds` is the bounding box of non-transparent pixels (empty layer: `w = h = 0`).
+A raster node may carry `"mask": {"enabled": true, "default": 255, "generation": g}` (§5.8); absent = no mask. `nodes` is bottom-to-top. IDs are opaque strings issued by the worker (`L<n>` for layers, `D<n>` for documents) and never reused within a worker session. `generation` increases whenever the layer's pixels change. `bounds` is the bounding box of non-transparent pixels (empty layer: `w = h = 0`).
 
 **Transaction** (SPEC-02; `edit-transaction.schema.json`):
 
@@ -133,7 +134,12 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
 | `selection.feather` | — (document) | `{radius}` px, 0 < radius ≤ 250 §5.6 | — |
 | `selection.translate` | — (document) | `{dx, dy}` integers §5.6 | — |
 | `selection.clear` | — (document) | `{}` (Deselect) | — |
-| `adjust.apply` | layer | `{kind, …params}` §5.7 | — |
+| `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
+| `mask.add` | layer | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
+| `mask.delete` | layer | `{}` | — |
+| `mask.apply` | layer | `{}` multiplies the layer's alpha by the mask, then deletes the mask | — |
+| `mask.enable` | layer | `{enabled}` | — |
+| `pixels.move` | layer | `{dx, dy, fill?: [r,g,b,a]}` integers; moves the selected pixels §5.9 | — |
 
 Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` too. Rects are document pixels, `{x, y, w, h}`, clipped to the canvas. Several ops with binaries in one request: the binary is `u32 count | (u32 len | bytes) × count`; with one binary op the binary is just that PNG (`binary_index` 0).
 
@@ -236,6 +242,28 @@ Destructive Image > Adjustments on the target layer's pixels. Colour channels ar
 **5.7.1 Hue/Saturation.** Convert to HSL (`max`, `min`, `l = (max + min) / 2`, `d = max - min`; `s = d == 0 ? 0 : d / (1 - |2l - 1|)`; `h` in degrees `0..360` by the standard hexcone formula, `h = 0` when `d == 0`). Then `h' = h + hue` wrapped into `0..360`; `S = saturation / 100`: `s' = clamp(s * (1 + S), 0, 1)` (greys stay grey); convert `(h', s', l)` back to RGB (standard HSL→RGB). Then lightness `L = lightness / 100`: `c'' = L >= 0 ? c' * (1 - L) + L : c' * (1 + L)`. This is Photoshop-like, not bit-identical to Photoshop (its algorithm is not published); differences are stated here so tests stay meaningful.
 
 **Selection and store.** With `k` the selection coverage (§5.6; `k = 1` without a selection): `c_out = c + (c' - c) * k`, then store as in §5 (`floor(clamp(v, 0, 1) * 255 + 0.5)`). Pixels with `k == 0` and fully transparent pixels (`A == 0`) are left bit-identical. `affected.rects`: the layer bounds ∩ selection bounds. Parameter out of range → `INVALID_ARGUMENT`. The page's WGSL preview and its GPU bake follow the same formulas in the same order and must match within ±1.
+
+### 5.8 Layer masks
+
+A raster layer has at most one mask: 8-bit values `n(x, y) ∈ 0..255` over the canvas (Photoshop's layer mask; 255 reveals, 0 hides), stored like the selection (§5.6) with a per-mask `default` value for everything not stored (255 after `reveal_all`, 0 after `hide_all`; `selection` → default 0 and the selection's coverage; `selection_inverse` → default 255 and `255 - m`; `selection` / `selection_inverse` without a selection → like `reveal_all` / `hide_all`). `mask.add` on a layer that has a mask → `INVALID_ARGUMENT`. Masks are part of the undoable state; a mask change bumps the node's `mask.generation`, puts the layer in `affected.objects` and its changed rect in `affected.rects` with `"channel": "mask"`.
+
+**Compositing (§6).** With an enabled mask the layer's source alpha becomes `as = A_layer * (n / 255) * opacity` (in that order, float). A disabled mask is ignored. Export and `composite.read` follow the same rule.
+
+**Editing the mask.** `stroke.apply`, `fill.apply`, `gradient.apply` and `adjust.apply` accept `"channel": "mask"` (default `"pixels"`). On the mask the colour becomes grey `g = (299 R + 587 G + 114 B) / 255000` (float from 8-bit integers; for `gradient.apply` the `from`/`to` colours are converted first and then mixed), the value is `c = n / 255`, and with the op's coverage `S` (§5, §5.2; `fill.apply`: `S = color[3] / 255`) the new value is `c' = c + (g - c) * S`. The `eraser` tool on the mask paints the given colour like `brush` (the page sends the background colour, as Photoshop does). `adjust.apply` on the mask treats `c` as the grey value of all three channels and stores the first channel of the result. The selection multiplies `S` (or the adjustment's blend) by `k` exactly as on pixels. Store as in §5.
+
+**Mask follows its layer.** `layer.translate` moves the mask with the pixels (uncovered area gets `default`); `layer.transform` and `image.resize` resample it with the same matrix / kernel (one channel, no premultiplication; outside the source → `default`); `canvas.resize` shifts it like the pixels (new area = `default`); `layer.duplicate` copies it; `layer.merge_down` applies an enabled mask to the upper layer before merging (a disabled mask is dropped); `mask.apply` sets `A = A * n / 255` (stored as in §5, colour bytes unchanged; pixels with `n == 255` bit-identical) and removes the mask.
+
+### 5.9 Moving selected pixels (`pixels.move`)
+
+With a selection `k` (§5.6) on the target layer, integer offset `d = (dx, dy)`, and optional `fill` (the page sends the background colour when the target is the opaque bottom "Background" layer, as Photoshop does):
+
+```
+hole(p)  = fill ? mix_straight(L(p), fill, k(p)) : (C_L(p), A_L(p) * (1 - k(p)))
+float(p) = (C_L(p - d), A_L(p - d) * k(p - d))           (outside the canvas → transparent)
+out(p)   = float(p) source-over hole(p)                   (§5 brush formula with S = float alpha, C_b = float colour)
+```
+
+`mix_straight(L, F, k)`: alpha `A = A_L + (F_a - A_L) * k`, colour `C = A > 0 ? (C_L A_L (1 - k) + C_F F_a k) / A : 0`. The selection moves by `d` in the same transaction (as `selection.translate`). Without a selection → `INVALID_ARGUMENT` (the page uses `layer.translate`). The layer's mask, if any, is not moved (Photoshop moves only pixels when the mask is unlinked; v1 has no link toggle, so masks stay). `affected.rects`: the union of the selection bounds before and after. Store as in §5; pixels outside both bounds are bit-identical.
 
 ## 6. Compositing (display and export)
 
