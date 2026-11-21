@@ -56,12 +56,25 @@ receipt     ─► layer.read(受影响矩形) ─► 同步上传覆盖 GPU 结
 
 页面上的 GPU 结果只是预览；文档的唯一真相在 Worker（ARCH ADR-001）。同一图层上还有更新的本地笔迹未确认时，旧回执不覆盖该图层（`session.ts` 的 `#local` 计数），避免闪回。
 
-## 3. 与平台缺口的关系（里程碑 1 观察到的）
+## 3. 与平台缺口的关系（里程碑 1 实测）
 
-| 现象 | 平台条目 | 处理 |
-|---|---|---|
-| 笔刷的指针采样每帧只有一个、`getCoalescedEvents()` 为空壳、压感固定 | G4 / PC-INP-01 | 在 `../os/` 修复（见 `../docs/os/input-pointer-cursor.md`）；编辑器已经按标准读 `getCoalescedEvents()` |
-| CSS `cursor` 被忽略，画笔轮廓下仍有系统箭头 | G22 / PC-INP-04 | 同上；编辑器按标准写 `cursor`，轮廓由 `DISPLAY` 着色器画 |
-| 空闲时进程的 GPU 内存约 415 MB | PC-PRC-04、G25 | 在 `../os/mem/` 追查（见 `../docs/os/gpu-memory-footprint.md`） |
-| 没有 `<input type=color>` | G27 | Color 面板用 2D canvas 自绘 HSB |
-| 模态对话框的 `position: fixed; z-index: 100` 遮罩只盖住工具栏和画布区，菜单栏、选项栏、右侧面板仍画在遮罩之上（截图核实，宿主窗口，libacde `666d8f0`） | G27（UI 兼容，待归类） | 外观问题，暂不处理；记录待查 Blitz 的绘制顺序 |
+| 现象 | 平台条目 | 处理 | 状态 |
+|---|---|---|---|
+| 笔刷的指针采样每帧只有一个、`getCoalescedEvents()` 为空壳、排队的 move 被覆盖 | G4、G33 / PC-INP-01 | 在 `../os/` 修复（`../docs/os/input-pointer-cursor.md`）；编辑器按标准读 `getCoalescedEvents()` | ✅ 宿主已修（未进上游）；数位板压感仍缺 |
+| CSS `cursor` 被忽略，画笔轮廓下仍有系统箭头 | G22 / PC-INP-04 | 同上；编辑器写 `cursor: none` 并由 `DISPLAY` 着色器画轮廓 | ✅ 宿主已修（会话侧待 acdes） |
+| 空闲进程的 GPU 内存（vello 每个渲染器 165 MiB） | G35 / PC-PRC-04 | 运行时空闲 2 秒后释放（`../docs/os/gpu-memory-footprint.md`）；编辑器只在尺寸变化时重画 | ✅ 空闲 footprint 728–734 → 317–321 MB |
+| 原生 Worker 放进 `public/` 后 `acdev dev` 无限重建 | G34 | 修 acdev 的监听（`../docs/os/dev-watch-clone-loop.md`） | ✅ |
+| 页面 ⇄ Backend 的瓦片通道 | PC-IPC-01、G2 | 剖析（`../docs/os/ipc-tile-path-profile.md`）：没有单点 OS 缺陷；改进在编辑器侧（视口读取、复用缓冲） | 分析完成，未改 |
+| 没有 `<input type=color>` | G27 | Color 面板用 2D canvas 自绘 HSB | ✅ |
+| 模态对话框的 `position: fixed; z-index: 100` 遮罩只盖住工具栏和画布区（截图核实） | G27（UI 兼容，待归类） | 外观问题，暂不处理；记录待查 Blitz 的绘制顺序 | 未处理 |
+
+## 4. 里程碑 1 已验证 / 未完成
+
+**已验证（截图 + 日志，macOS 宿主，补丁运行时 `acdev-os-f7556ce-dc69ad6`，Bun Backend）**：新建文档、文档标签、画笔（GPU 实时预览 → bake → Worker 提交；golden 比对 446,022 像素最大差 1）、新建图层、拾色、混合模式（Multiply 结果正确）、历史面板与 undo/redo、缩略图、属性面板、空闲内存、Worker 监管（重启上限、SIGTERM 视为停止）。原生 Worker：31 个单元测试 + 真实进程 e2e。
+
+**未完成 / 未验证**：
+- 没有 WebGPU 时的 CPU 回退显示（SPEC-05 M4；会话的 `cpu` 绘制模式需要）。
+- 选区之外的工具只做了基本形态：油漆桶目前是“填充选区 / 整层”，不是洪水填充；移动工具丢弃画布外像素。
+- 视口按需读取瓦片（目前打开文档时整层读入 GPU，4K 以上的文档会受显存限制）；Journal 恢复；插件；Agent 网关只保留入口（返回 501）。
+- 文档 `protocol.md` 是英文，其余是中文，后续统一。
+- Linux / Dopame OS 会话、Windows 均未运行。
