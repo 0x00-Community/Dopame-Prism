@@ -88,6 +88,17 @@ receipt     ─► layer.read(受影响矩形) ─► 同步上传覆盖 GPU 结
 
 Worker 侧的设计、测量与协议解读见 `docs/native.md` §6.11、§7.4、§9（39–54）：稀疏 256² 不可变瓦片，历史状态共享未改的瓦片；4000×3000 上椭圆 + 羽化 40 为 10.7 ms（10 线程），1920×1080 魔棒 0.46 ms。与 PS 不同的解读：油漆桶找区域时不看选区（只在写入时乘选区）；清除在选区内只把 alpha 乘 `1 - k`，颜色字节不变。
 
+**图像 > 调整（protocol §5.7）**：Levels（⌘L，直方图，输入 / 灰度系数 / 输出）、Hue/Saturation（⌘U）、Threshold（直方图）、Invert（⌘I）、Desaturate（⇧⌘U），作用于当前图层并乘选区；Image 菜单支持子菜单，PS 里还没实现的调整（Curves、Exposure、Color Balance 等）列出但置灰。WGSL 的 `adjustRgb()` 与 Worker 的浮点顺序一致（HSL→RGB 用 CSS Color 4 的 `f(n)` 形式、色相两步回绕、`pow` 在 0 处保护、阈值用整数亮度）：对话框里是合成管线上的实时预览；确定后先在 GPU 上烘焙图层，再提交，与 Worker 返回的字节逐像素比较（与画笔同一路径）。
+
+| 验证（截图 + golden，Worker `cb7ab96`） | 结果 |
+|---|---|
+| Invert / Desaturate，1920×1080 整层 | 2,073,600 像素最大差 0 / 1（1 为 .5 舍入的边界） |
+| Hue/Saturation +116 / +39（红渐变 → 绿） | 最大差 0 |
+| 椭圆选区内 Levels 灰度系数 3 | 580,580 像素最大差 0，选区外不变 |
+| Threshold 预览、取消 | 预览按 128 分界；取消后取样与原图相同 |
+
+Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 线程 invert 2.1 ms、hue_saturation 7.8 ms，完整 `edit.commit` 5.6 / 11.5 ms。
+
 **已知代价（已测，交给运行时修）**：选区存在时蚂蚁线每 100 ms 重画一次画布，运行时“2 秒没有新内容才修剪 vello 缓冲池”的条件一直不成立：同一进程有选区时 footprint 1180 MB，取消选择空闲 35 秒后 814 MB。另外长时间运行的开发进程里有约 385 MB `MALLOC_LARGE (empty)`（已释放、仍计入 footprint 的大块，3–4 MB 一块，和瓦片传输大小一致）；开关 5 个文档（754→748 MB）和 5 次页面重载（748→720 MB）都不再增长，所以不是泄漏。两项都在 `../os/` 处理，见 `../docs/os/gpu-memory-footprint.md`。
 
 **未完成 / 未验证**：
