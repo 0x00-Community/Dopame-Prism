@@ -4,7 +4,7 @@ import { perf } from '../core/perf.ts'
 import { store, useApp } from '../core/store.ts'
 import { GpuEngine } from '../gpu/engine.ts'
 import { AboutDialog, chooseTool, MenuBar, NewDocumentDialog, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
-import { CanvasSizeDialog, FeatherDialog, HueSaturationDialog, ImageSizeDialog, LevelsDialog, ThresholdDialog } from './dialogs.tsx'
+import { BrightnessContrastDialog, CanvasSizeDialog, CurvesDialog, FeatherDialog, HueSaturationDialog, ImageSizeDialog, LevelsDialog, PosterizeDialog, ThresholdDialog } from './dialogs.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { Viewport } from './Viewport.tsx'
 
@@ -45,6 +45,10 @@ function inField(e: KeyboardEvent): boolean {
 function shortcut(e: KeyboardEvent): boolean {
   const mod = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
+  if (store.state.crop && store.state.tool === 'crop') {
+    if (key === 'enter') return actions.commitCrop(), true
+    if (key === 'escape') return actions.cancelCrop(), true
+  }
   if (store.state.transform) {
     if (key === 'enter') return actions.commitTransform(), true
     if (key === 'escape') return actions.cancelTransform(), true
@@ -80,6 +84,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'u' && e.shiftKey && store.doc) return actions.applyAdjust({ kind: 'desaturate', params: {} }), true
     if (key === 'u' && store.doc) return store.set({ dialog: 'hueSaturation' }), true
     if (key === 'l' && store.doc) return store.set({ dialog: 'levels' }), true
+    if (key === 'm' && store.doc) return store.set({ dialog: 'curves' }), true
     if (key === 'r') return store.set({ rulers: !store.state.rulers }), true
     if (key === '0') return actions.fit(), true
     if (key === '1') return actions.actualPixels(), true
@@ -151,6 +156,9 @@ export function App() {
       {dialog === 'levels' ? <LevelsDialog /> : null}
       {dialog === 'hueSaturation' ? <HueSaturationDialog /> : null}
       {dialog === 'threshold' ? <ThresholdDialog /> : null}
+      {dialog === 'curves' ? <CurvesDialog /> : null}
+      {dialog === 'brightnessContrast' ? <BrightnessContrastDialog /> : null}
+      {dialog === 'posterize' ? <PosterizeDialog /> : null}
     </div>
   )
 }

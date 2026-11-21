@@ -97,6 +97,15 @@ fn rgbOf(h: f32, s: f32, l: f32) -> vec3<f32> {
   return vec3<f32>(hslChannel(0.0, q, l, a), hslChannel(8.0, q, l, a), hslChannel(4.0, q, l, a));
 }
 
+@group(0) @binding(7) var<storage, read> lut: array<f32>;
+
+fn posterize1(c: f32, levels: u32) -> f32 {
+  let v = u32(round(c * 255.0));
+  let n = levels - 1u;
+  let t = (2u * v * n + 255u) / 510u;
+  return f32((2u * t * 255u + n) / (2u * n)) / 255.0;
+}
+
 fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
   switch kind {
     case 1u: { return vec3<f32>(1.0) - c; }
@@ -124,6 +133,15 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       let rgb = rgbOf(h, s, hsl.z);
       if (a.z >= 0.0) { return rgb * (1.0 - a.z) + vec3<f32>(a.z); }
       return rgb * (1.0 + a.z);
+    }
+    case 6u: {
+      let q = vec3<u32>(round(c * 255.0));
+      return vec3<f32>(lut[q.r], lut[q.g], lut[q.b]) / 255.0;
+    }
+    case 7u: { return clamp((c - vec3<f32>(0.5)) * a.y + vec3<f32>(0.5) + vec3<f32>(a.x), vec3<f32>(0.0), vec3<f32>(1.0)); }
+    case 8u: {
+      let l = u32(a.x);
+      return vec3<f32>(posterize1(c.r, l), posterize1(c.g, l), posterize1(c.b, l));
     }
     default: { return c; }
   }

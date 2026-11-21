@@ -39,14 +39,15 @@ export interface StrokeStyle {
   readonly target?: 'pixels' | 'mask'
 }
 
-export type AdjustKind = 'invert' | 'desaturate' | 'threshold' | 'levels' | 'hue_saturation'
+export type AdjustKind = 'invert' | 'desaturate' | 'threshold' | 'levels' | 'hue_saturation' | 'curves' | 'brightness_contrast' | 'posterize'
 
 export interface Adjustment {
   readonly kind: AdjustKind
   readonly params: Readonly<Record<string, number>>
+  readonly lut?: readonly number[]
 }
 
-const ADJUST_CODES: Record<AdjustKind, number> = { invert: 1, desaturate: 2, threshold: 3, levels: 4, hue_saturation: 5 }
+const ADJUST_CODES: Record<AdjustKind, number> = { invert: 1, desaturate: 2, threshold: 3, levels: 4, hue_saturation: 5, curves: 6, brightness_contrast: 7, posterize: 8 }
 
 function adjustUniform(adj: Adjustment): { code: number; a: number[]; b: number[] } {
   const p = adj.params
@@ -54,6 +55,12 @@ function adjustUniform(adj: Adjustment): { code: number; a: number[]; b: number[
   if (adj.kind === 'levels') {
     return { code: 4, a: [(p.in_black ?? 0) / 255, (p.in_white ?? 255) / 255, p.gamma ?? 1, (p.out_black ?? 0) / 255], b: [(p.out_white ?? 255) / 255, 0, 0, 0] }
   }
+  if (adj.kind === 'brightness_contrast') {
+    const contrast = p.contrast ?? 0
+    const k = contrast >= 0 ? 1 / (1 - contrast / 101) : 1 + contrast / 100
+    return { code: 7, a: [(p.brightness ?? 0) / 255, k, 0, 0], b: [0, 0, 0, 0] }
+  }
+  if (adj.kind === 'posterize') return { code: 8, a: [p.levels ?? 4, 0, 0, 0], b: [0, 0, 0, 0] }
   if (adj.kind === 'hue_saturation') return { code: 5, a: [p.hue ?? 0, (p.saturation ?? 0) / 100, (p.lightness ?? 0) / 100, 0], b: [0, 0, 0, 0] }
   return { code: ADJUST_CODES[adj.kind], a: [0, 0, 0, 0], b: [0, 0, 0, 0] }
 }
@@ -179,6 +186,7 @@ export class DocGpu {
   readonly #composite: GPUTexture
   readonly #scratch: GPUTexture
   readonly #mask: GPUBuffer
+  readonly #lut: GPUBuffer
   readonly #selection: GPUTexture
   #selBounds: Rect | null = null
   #metaBuffer: GPUBuffer
@@ -225,6 +233,7 @@ export class DocGpu {
       format: 'r8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     })
+    this.#lut = device.createBuffer({ label: 'curves lut', size: 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#mask = device.createBuffer({ label: 'mask', size: width * height * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#metaBuffer = device.createBuffer({ label: 'metas', size: META_STRIDE * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
@@ -416,7 +425,12 @@ export class DocGpu {
     }
   }
 
+  #writeLut(adj: Adjustment | null): void {
+    if (adj?.lut) this.engine.device.queue.writeBuffer(this.#lut, 0, new Float32Array(adj.lut))
+  }
+
   setAdjust(id: string | null, adj: Adjustment | null): void {
+    this.#writeLut(adj)
     this.#adjust = id && adj ? { id, adj } : null
     this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
@@ -427,6 +441,7 @@ export class DocGpu {
     if (r && this.#selBounds) r = clipRect(intersect(r, this.#selBounds), this.width, this.height)
     if (slot === undefined || !r) return
     const device = this.engine.device
+    this.#writeLut(adj)
     const encoder = device.createCommandEncoder({ label: 'adjust' })
     encoder.copyTextureToTexture({ texture: this.#layers, origin: { x: r.x, y: r.y, z: slot } }, { texture: this.#scratch }, { width: r.w, height: r.h, depthOrArrayLayers: 1 })
     const u = adjustUniform(adj)
@@ -449,6 +464,7 @@ export class DocGpu {
           { binding: 1, resource: this.#layers.createView({ dimension: '2d', baseArrayLayer: slot, arrayLayerCount: 1 }) },
           { binding: 2, resource: { buffer: uniform } },
           { binding: 3, resource: this.#selection.createView() },
+          { binding: 7, resource: { buffer: this.#lut } },
         ],
       }),
     )
@@ -695,6 +711,7 @@ export class DocGpu {
           { binding: 4, resource: { buffer: this.#compositeUniform } },
           { binding: 5, resource: this.#selection.createView() },
           { binding: 6, resource: this.#masks.createView({ dimension: '2d-array' }) },
+          { binding: 7, resource: { buffer: this.#lut } },
         ],
       }),
     )

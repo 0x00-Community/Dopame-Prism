@@ -57,9 +57,9 @@ function menus(): Array<[string, MenuEntry[]]> {
           label: 'Adjustments',
           disabled: !hasDoc,
           items: [
-            { label: 'Brightness/Contrast…', disabled: true },
+            { label: 'Brightness/Contrast…', run: () => store.set({ dialog: 'brightnessContrast' }) },
             { label: 'Levels…', keys: '⌘L', run: () => store.set({ dialog: 'levels' }) },
-            { label: 'Curves…', keys: '⌘M', disabled: true },
+            { label: 'Curves…', keys: '⌘M', run: () => store.set({ dialog: 'curves' }) },
             { label: 'Exposure…', disabled: true },
             'separator',
             { label: 'Vibrance…', disabled: true },
@@ -68,7 +68,7 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Black & White…', keys: '⌥⇧⌘B', disabled: true },
             'separator',
             { label: 'Invert', keys: '⌘I', run: () => actions.applyAdjust({ kind: 'invert', params: {} }) },
-            { label: 'Posterize…', disabled: true },
+            { label: 'Posterize…', run: () => store.set({ dialog: 'posterize' }) },
             { label: 'Threshold…', run: () => store.set({ dialog: 'threshold' }) },
             { label: 'Gradient Map…', disabled: true },
             'separator',
@@ -214,6 +214,7 @@ const T = {
   lasso: { id: 'lasso', icon: 'lasso', label: 'Lasso Tool', key: 'L' },
   polygon: { id: 'polygon', icon: 'polygon', label: 'Polygonal Lasso Tool', key: 'L' },
   wand: { id: 'wand', icon: 'wand', label: 'Magic Wand Tool', key: 'W' },
+  crop: { id: 'crop', icon: 'crop', label: 'Crop Tool', key: 'C' },
   eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
   brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
   eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
@@ -228,6 +229,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'marquee', tools: [T.marquee, T.ellipse] },
   { key: 'lasso', tools: [T.lasso, T.polygon] },
   { key: 'wand', tools: [T.wand] },
+  { key: 'crop', tools: [T.crop] },
   'separator',
   { key: 'eyedropper', tools: [T.eyedropper] },
   { key: 'brush', tools: [T.brush] },
@@ -407,6 +409,7 @@ export function OptionsBar() {
   const bucket = useApp((s) => s.bucket)
   const gradient = useApp((s) => s.gradient)
   const select = useApp((s) => s.select)
+  const crop = useApp((s) => s.crop)
   const wand = useApp((s) => s.wand)
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)
@@ -558,6 +561,23 @@ export function OptionsBar() {
             Select and Mask…
           </button>
           {doc?.selection ? <span className="muted">{`${doc.selection.w} × ${doc.selection.h} px`}</span> : null}
+        </>
+      ) : null}
+      {tool === 'crop' ? (
+        <>
+          <Field label="Ratio:">
+            <span className="field-static">Free</span>
+          </Field>
+          <span className="field-static">{crop ? `${crop.w} × ${crop.h} px` : ''}</span>
+          <span className="options-divider" />
+          <Check label="Delete Cropped Pixels" checked disabled />
+          <span className="grow" />
+          <button className="small" title="Cancel the current crop (Esc)" onPointerUp={() => actions.cancelCrop()}>
+            <Icon name="x" size={13} />
+          </button>
+          <button className="small primary" title="Commit the current crop (Enter)" onPointerUp={() => actions.commitCrop()}>
+            <Icon name="check" size={13} />
+          </button>
         </>
       ) : null}
       {tool === 'wand' ? (

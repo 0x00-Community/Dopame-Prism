@@ -244,8 +244,8 @@ Destructive Image > Adjustments on the target layer's pixels. Colour channels ar
 | `levels` | `in_black: 0..253, in_white: 2..255 (> in_black + 1), gamma: 0.1..9.99, out_black: 0..255, out_white: 0..255` | per channel: `t = clamp((c - ib) / (iw - ib), 0, 1)`; `t = pow(t, 1 / gamma)`; `c' = ob + (ow - ob) * t` with `ib = in_black / 255` etc. (the composite RGB channel of Photoshop's Levels) |
 | `hue_saturation` | `hue: -180..180, saturation: -100..100, lightness: -100..100` | §5.7.1 |
 | `curves` | `lut: [256 integers 0..255]` (the page computes it from the curve's points) | per channel on the 8-bit value: `c' = lut[v] / 255` |
-| `brightness_contrast` | `brightness: -150..150, contrast: -50..100` | `B = brightness / 255`, `K = contrast >= 0 ? 1 / (1 - contrast / 101) : 1 + contrast / 100`; `c' = (c - 0.5) * K + 0.5 + B` (Photoshop-like; not bit-identical) |
-| `posterize` | `levels: 2..255` | integers: `t = (2 v (L - 1) + 255) div 510`, `v' = (2 t 255 + (L - 1)) div (2 (L - 1))` with `L = levels`; `c' = v' / 255` |
+| `brightness_contrast` | `brightness: -150..150, contrast: -50..100` | `B = brightness / 255`, `K = contrast >= 0 ? 1 / (1 - contrast / 101) : 1 + contrast / 100`; `c' = clamp((c - 0.5) * K + 0.5 + B, 0, 1)` (clamped before the selection blend; Photoshop-like, not bit-identical) |
+| `posterize` | `levels: 2..255` | integers: `t = (2 v (L - 1) + 255) div 510`, `v' = (2 t 255 + (L - 1)) div (2 (L - 1))` with `L = levels`; `c' = v' / 255` (`levels: 255` is not an exact identity: 127 → 128) |
 
 **5.7.1 Hue/Saturation.** Convert to HSL (`max`, `min`, `l = (max + min) / 2`, `d = max - min`; `s = d == 0 ? 0 : d / (1 - |2l - 1|)`; `h` in degrees `0..360` by the standard hexcone formula, `h = 0` when `d == 0`). Then `h' = h + hue` wrapped into `0..360`; `S = saturation / 100`: `s' = clamp(s * (1 + S), 0, 1)` (greys stay grey); convert `(h', s', l)` back to RGB (standard HSL→RGB). Then lightness `L = lightness / 100`: `c'' = L >= 0 ? c' * (1 - L) + L : c' * (1 + L)`. This is Photoshop-like, not bit-identical to Photoshop (its algorithm is not published); differences are stated here so tests stay meaningful.
 

@@ -366,8 +366,31 @@ export function selectLayerPixels(layerId: string, mode: SelectionMode = 'replac
 }
 
 export function setTool(tool: ToolId): void {
-  store.set({ tool, menu: null, draft: null })
+  const doc = store.doc
+  store.set({ tool, menu: null, draft: null, crop: tool === 'crop' && doc ? { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height } : null })
   viewport.invalidate()
+}
+
+export function setCrop(rect: { x: number; y: number; w: number; h: number } | null): void {
+  store.set({ crop: rect })
+  viewport.invalidate()
+}
+
+export function cancelCrop(): void {
+  const doc = store.doc
+  setCrop(doc ? { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height } : null)
+}
+
+export function commitCrop(): void {
+  const doc = store.doc
+  const crop = store.state.crop
+  if (!doc || !crop) return
+  const full = crop.x === 0 && crop.y === 0 && crop.w === doc.snapshot.width && crop.h === doc.snapshot.height
+  if (full || crop.w < 1 || crop.h < 1) return
+  store.set({ crop: null })
+  void guarded(() => doc.commit('Crop', [{ op: 'canvas.crop', target_id: '', args: { ...crop } }])).then(() => {
+    if (store.state.tool === 'crop' && store.doc) setCrop({ x: 0, y: 0, w: store.doc.snapshot.width, h: store.doc.snapshot.height })
+  })
 }
 
 export function swapColors(): void {
@@ -413,6 +436,9 @@ const ADJUST_LABELS: Record<Adjustment['kind'], string> = {
   threshold: 'Threshold',
   levels: 'Levels',
   hue_saturation: 'Hue/Saturation',
+  curves: 'Curves',
+  brightness_contrast: 'Brightness/Contrast',
+  posterize: 'Posterize',
 }
 
 export function previewAdjust(adj: Adjustment | null): void {
@@ -433,7 +459,7 @@ export function applyAdjust(adj: Adjustment): void {
     return
   }
   if (doc.maskTarget) {
-    void guarded(() => doc.commit(ADJUST_LABELS[adj.kind], [{ op: 'adjust.apply', target_id: layer.id, args: { kind: adj.kind, ...adj.params, channel: 'mask' } }])).then(() =>
+    void guarded(() => doc.commit(ADJUST_LABELS[adj.kind], [{ op: 'adjust.apply', target_id: layer.id, args: { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}), channel: 'mask' } }])).then(() =>
       viewport.invalidate(),
     )
     return
@@ -441,7 +467,7 @@ export function applyAdjust(adj: Adjustment): void {
   if (layer.bounds.w > 0 && layer.bounds.h > 0) doc.gpu.bakeAdjust(layer.id, layer.bounds, adj)
   viewport.invalidate()
   void doc
-    .commit(ADJUST_LABELS[adj.kind], [{ op: 'adjust.apply', target_id: layer.id, args: { kind: adj.kind, ...adj.params } }], { localLayer: layer.id, verify: store.state.hud })
+    .commit(ADJUST_LABELS[adj.kind], [{ op: 'adjust.apply', target_id: layer.id, args: { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}) } }], { localLayer: layer.id, verify: store.state.hud })
     .catch((error: unknown) => {
       report(error)
       return doc.reloadLayers()

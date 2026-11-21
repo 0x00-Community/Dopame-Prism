@@ -4,7 +4,7 @@ import type { DocumentSession } from './session.ts'
 import type { TransformParts } from '../tools/affine.ts'
 import type { Rgb } from './types.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -63,12 +63,13 @@ export interface AppState {
   readonly draft: SelectionDraft | null
   readonly flyout: string | null
   readonly groupTool: Readonly<Record<string, ToolId>>
-  readonly dialog: 'new' | 'about' | 'imageSize' | 'canvasSize' | 'feather' | 'levels' | 'hueSaturation' | 'threshold' | null
+  readonly dialog: 'new' | 'about' | 'imageSize' | 'canvasSize' | 'feather' | 'levels' | 'hueSaturation' | 'threshold' | 'curves' | 'brightnessContrast' | 'posterize' | null
   readonly menu: string | null
   readonly status: string
   readonly hud: boolean
   readonly rulers: boolean
   readonly transform: (TransformParts & { readonly layerId: string }) | null
+  readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
   readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean }
   readonly tabs: Readonly<Record<string, number>>
 }
@@ -100,6 +101,7 @@ class Store {
     hud: false,
     rulers: true,
     transform: null,
+    crop: null,
     panels: { color: true, properties: true, layers: true, history: true },
     tabs: {},
   }
