@@ -34,14 +34,14 @@
 | 文件 | 层 | 职责 | 依据 |
 |---|---|---|---|
 | `core/rpc.ts` | S1 客户端 | HTTP 帧体（`u32 json_len · json · bin`）、请求 ID、trace ID、耗时拆分（总耗时 / Backend / Worker） | SPEC-06 M2、SPEC-12 M1 |
-| `core/session.ts` | S6 | 一个文档：快照、提交队列（串行、自动带 `expected_revision`）、回执应用（先取齐受影响区域，再在同一个同步块里上传 GPU，不出现半应用的帧）、undo/redo、历史、缩略图、CPU↔GPU golden 校验 | SPEC-02、SPEC-05 M3 |
+| `core/session.ts` | S6 | 一个文档：快照、提交队列（串行、自动带 `expected_revision`）、回执应用（先取齐受影响区域和选区 mask，再在同一个同步块里上传 GPU，不出现半应用的帧）、undo/redo、历史、缩略图、CPU↔GPU golden 校验；选区 mask 的 CPU 副本（点在选区内的判断） | SPEC-02、SPEC-05 M3 |
 | `core/actions.ts` | S6 | 所有用户命令（菜单、快捷键、面板共用）：文件、图层、选区、视图、颜色 | — |
 | `core/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`） | — |
 | `core/perf.ts` | — | 滑动窗口 P50/P95、`[perf]` 日志（`?perf` 打开） | SPEC-12 M2/M5 |
-| `gpu/engine.ts` | S5-GPU | WebGPU 设备与能力；每个文档的 GPU 状态：图层纹理数组（槽位分配、按需扩容）、笔迹 mask、合成纹理；每帧一次合并的 stamp 派发、脏矩形合成、落笔 bake、显示、回读 | ADR-001、SPEC-05 M6 |
-| `gpu/shaders.ts` | S4-GPU | WGSL：`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹）、`BAKE`（把笔迹写进图层）、`DISPLAY`（视图变换、棋盘格、选区蚂蚁线、笔刷轮廓） | protocol §5–6 |
+| `gpu/engine.ts` | S5-GPU | WebGPU 设备与能力；每个文档的 GPU 状态：图层纹理数组（槽位分配、按需扩容）、笔迹 mask、选区纹理（`r8unorm`，与 Worker 的字节相同）、合成纹理；每帧一次合并的 stamp 派发、脏矩形合成、落笔 bake、显示、回读 | ADR-001、SPEC-05 M6 |
+| `gpu/shaders.ts` | S4-GPU | WGSL：`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹，乘选区）、`BAKE`（把笔迹写进图层，乘选区）、`DISPLAY`（视图变换、棋盘格、从选区 mask 的 50% 边界画蚂蚁线、笔刷轮廓） | protocol §5–6 |
 | `tools/dabs.ts` | S7 | 指针采样 → 笔刷印点（间距 25%，余量跨段累计） | — |
-| `ui/*.tsx` | S7 | 菜单栏、选项栏、工具栏、文档标签与画布（`Viewport`）、Color / Properties / Layers / History 面板、新建文档对话框 | — |
+| `ui/*.tsx` | S7 | 菜单栏、选项栏、工具栏、文档标签与画布（`Viewport`）、Color / Properties / Layers / History 面板、对话框；`SelectionOverlay` 画选区拖动中的形状（2D canvas 虚线），`TransformOverlay` 画变换框 | — |
 
 ### 一笔画的完整路径
 
@@ -75,9 +75,24 @@ receipt     ─► layer.read(受影响矩形) ─► 同步上传覆盖 GPU 结
 
 **里程碑 2（与 PS 对齐，均截图 / 取样核实）**：工具按组（右下角小三角、右键或长按弹出、Shift+字母循环）；每个工具一套选项栏（未实现的选项置灰，不做假功能）；渐变工具（线性 / 径向，拖动引导线，Shift 吸附 45°）与油漆桶（容差、连续、所有图层）；标尺（⌘R）、可输入的缩放比例、方向键微移；面板标签可切换、Swatches、图层面板的种类筛选 / 锁定 / Fill 行、右键菜单、⌘ 点缩略图载入选区；Image Size（⌥⌘I）与 Canvas Size（⌥⌘C，锚点、相对尺寸）及撤销恢复尺寸；自由变换（⌘T：缩放 / 旋转 / 移动的实时预览，回车提交，Esc 取消；预览用双线性，提交用双三次，边缘差几级）。Worker 新增 `fill.flood`、`gradient.apply`、`canvas.resize`、`image.resize`、`layer.transform`（64 个单元测试）。
 
+**里程碑 3：选区（protocol §5.6，均截图 / 取样核实，运行时 `acdev-os-d0ce00b-1240455`）**：选区是 Worker 文档状态里的 8 位 mask，进历史、可撤销；所有画像素的操作都乘选区。工具：矩形 / 椭圆选框（M 组）、套索 / 多边形套索（L 组，多边形单击加点、双击或点回起点闭合、回车闭合、Esc 取消、⌫ 删最后一点）、魔棒（W，容差 / 连续 / 所有图层）；新建 / 添加 / 减去 / 交叉四种模式（选项栏或 Shift / Option / Shift+Option）；拖动开始后 Shift 约束正方 / 正圆、Option 从中心；在选区内拖动移动选区轮廓（任何选区工具）。Select 菜单：全选、取消选择、反选（⇧⌘I）、羽化（⇧F6）；⌘ 点图层缩略图与右键 Select Pixels 载入图层透明度。
+
+| 验证 | 结果 |
+|---|---|
+| 椭圆选区内画笔，GPU 预览与 Worker 结果逐像素比较 | 227,500 像素最大差 1，大于 1 的 0 个；笔迹在椭圆边缘截断 |
+| 魔棒点白色 → 反选 → 羽化 5 → 新图层上渐变 | 渐变只落在螺旋笔迹上，边缘外侧取样 252→237→220→160→35（约 7 文档像素的过渡） |
+| Shift + 套索 | 与原选区合并（边界 1143×650） |
+| 矩形选区再 Shift+Option 椭圆 | 交叉成四分之一椭圆（364×273） |
+| 取消选择后 ⌘Z | 选区恢复 |
+| 多边形套索双击闭合，再在选区内拖动 | 历史记录 Polygonal Lasso、Move Selection，轮廓移动 |
+
+Worker 侧的设计、测量与协议解读见 `docs/native.md` §6.11、§7.4、§9（39–54）：稀疏 256² 不可变瓦片，历史状态共享未改的瓦片；4000×3000 上椭圆 + 羽化 40 为 10.7 ms（10 线程），1920×1080 魔棒 0.46 ms。与 PS 不同的解读：油漆桶找区域时不看选区（只在写入时乘选区）；清除在选区内只把 alpha 乘 `1 - k`，颜色字节不变。
+
+**已知代价（已测，交给运行时修）**：选区存在时蚂蚁线每 100 ms 重画一次画布，运行时“2 秒没有新内容才修剪 vello 缓冲池”的条件一直不成立：同一进程有选区时 footprint 1180 MB，取消选择空闲 35 秒后 814 MB。另外长时间运行的开发进程里有约 385 MB `MALLOC_LARGE (empty)`（已释放、仍计入 footprint 的大块，3–4 MB 一块，和瓦片传输大小一致）；开关 5 个文档（754→748 MB）和 5 次页面重载（748→720 MB）都不再增长，所以不是泄漏。两项都在 `../os/` 处理，见 `../docs/os/gpu-memory-footprint.md`。
+
 **未完成 / 未验证**：
 - 没有 WebGPU 时的 CPU 回退显示（SPEC-05 M4；会话的 `cpu` 绘制模式需要）。
-- 选区只有矩形（没有椭圆、套索、羽化、蒙版式选区）；移动和变换丢弃画布外像素（PS 会保留）；没有文字、形状、钢笔、图层蒙版、调整图层、图层样式。
+- 选区：没有 Reselect、Select and Mask、变换选区、快速蒙版、存储 / 载入选区（Alpha 通道）；魔棒没有抗锯齿；改画布 / 图像大小会丢掉选区。移动和变换丢弃画布外像素（PS 会保留），也不只作用于选区内像素；没有文字、形状、钢笔、图层蒙版、调整图层、图层样式。
 - 视口按需读取瓦片（目前打开文档时整层读入 GPU，4K 以上的文档会受显存限制）；Journal 恢复；插件；Agent 网关只保留入口（返回 501）。
 - 文档 `protocol.md` 是英文，其余是中文，后续统一。
 - Linux / Dopame OS 会话、Windows 均未运行。
