@@ -38,6 +38,39 @@ function close(): void {
   store.set({ dialog: null })
 }
 
+export function FeatherDialog() {
+  const [radius, setRadius] = useState(5)
+  const valid = radius > 0 && radius <= 250
+  const ok = () => {
+    if (!valid) return
+    close()
+    actions.featherSelection(radius)
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog">
+        <div className="dialog-title">Feather Selection</div>
+        <div className="dialog-body column">
+          <div className="dialog-form">
+            <Field label="Feather Radius:">
+              <input value={String(radius)} onChange={(e) => setRadius(digits(e.target.value))} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+            </Field>
+            <span className="muted">pixels</span>
+          </div>
+          <Check label="Apply effect at canvas bounds" checked={false} disabled />
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" disabled={!valid} onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function ImageSizeDialog() {
   const doc = useDoc()
   const W = doc?.snapshot.width ?? 1

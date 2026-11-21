@@ -73,6 +73,7 @@ export interface Snapshot {
   readonly height: number
   readonly working_color_space: string
   readonly nodes: readonly LayerNode[]
+  readonly selection?: { readonly bounds: Rect; readonly generation: number } | null
 }
 
 export interface Receipt {
@@ -85,6 +86,7 @@ export interface Receipt {
     readonly deleted: readonly string[]
     readonly structure: boolean
     readonly rects: readonly ({ layer_id: string } & Rect)[]
+    readonly selection?: boolean
   }
   readonly snapshot: Snapshot
 }

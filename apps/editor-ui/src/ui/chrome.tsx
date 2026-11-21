@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
-import { rgbToHex, store, useApp, useDoc, type ToolId } from '../core/store.ts'
+import { rgbToHex, store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
 import { Field, Icon, ImageCanvas, Slider, type IconName } from './widgets.tsx'
 
 interface MenuItem {
@@ -15,6 +15,7 @@ type MenuEntry = MenuItem | 'separator'
 
 function menus(): Array<[string, MenuEntry[]]> {
   const hasDoc = store.doc !== null
+  const hasSelection = !!store.doc?.selection
   const s = store.state
   return [
     [
@@ -65,7 +66,12 @@ function menus(): Array<[string, MenuEntry[]]> {
       'Select',
       [
         { label: 'All', keys: '⌘A', run: actions.selectAll, disabled: !hasDoc },
-        { label: 'Deselect', keys: '⌘D', run: () => actions.setSelection(null), disabled: !hasDoc },
+        { label: 'Deselect', keys: '⌘D', run: actions.deselect, disabled: !hasSelection },
+        { label: 'Reselect', keys: '⇧⌘D', disabled: true },
+        { label: 'Inverse', keys: '⇧⌘I', run: actions.invertSelection, disabled: !hasSelection },
+        'separator',
+        { label: 'Feather…', keys: '⇧F6', run: () => store.set({ dialog: 'feather' }), disabled: !hasSelection },
+        { label: 'Select and Mask…', keys: '⌥⌘R', disabled: true },
       ],
     ],
     ['Filter', [{ label: 'Blur', disabled: true }, { label: 'Sharpen', disabled: true }, { label: 'Noise', disabled: true }]],
@@ -152,6 +158,10 @@ interface ToolDef {
 const T = {
   move: { id: 'move', icon: 'move', label: 'Move Tool', key: 'V' },
   marquee: { id: 'marquee', icon: 'marquee', label: 'Rectangular Marquee Tool', key: 'M' },
+  ellipse: { id: 'ellipse', icon: 'ellipse', label: 'Elliptical Marquee Tool', key: 'M' },
+  lasso: { id: 'lasso', icon: 'lasso', label: 'Lasso Tool', key: 'L' },
+  polygon: { id: 'polygon', icon: 'polygon', label: 'Polygonal Lasso Tool', key: 'L' },
+  wand: { id: 'wand', icon: 'wand', label: 'Magic Wand Tool', key: 'W' },
   eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
   brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
   eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
@@ -163,7 +173,9 @@ const T = {
 
 export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: readonly ToolDef[] } | 'separator'> = [
   { key: 'move', tools: [T.move] },
-  { key: 'marquee', tools: [T.marquee] },
+  { key: 'marquee', tools: [T.marquee, T.ellipse] },
+  { key: 'lasso', tools: [T.lasso, T.polygon] },
+  { key: 'wand', tools: [T.wand] },
   'separator',
   { key: 'eyedropper', tools: [T.eyedropper] },
   { key: 'brush', tools: [T.brush] },
@@ -293,11 +305,57 @@ function GradientSwatch({ from, to }: { from: readonly number[]; to: readonly nu
   )
 }
 
+const MODES: ReadonlyArray<readonly [SelectionMode, IconName, string]> = [
+  ['replace', 'selNew', 'New selection'],
+  ['add', 'selAdd', 'Add to selection (Shift)'],
+  ['subtract', 'selSubtract', 'Subtract from selection (Option)'],
+  ['intersect', 'selIntersect', 'Intersect with selection (Shift+Option)'],
+]
+
+function SelectionModes() {
+  const mode = useApp((s) => s.select.mode)
+  return (
+    <span className="selection-modes">
+      {MODES.map(([m, icon, title]) => (
+        <span key={m} className={mode === m ? 'active' : ''} title={title} onPointerUp={() => store.set((s) => ({ select: { ...s.select, mode: m } }))}>
+          <Icon name={icon} size={13} />
+        </span>
+      ))}
+    </span>
+  )
+}
+
+export function NumberInput({ value, min, max, unit, onChange }: { value: number; min: number; max: number; unit?: string; onChange: (v: number) => void }) {
+  const text = unit ? `${value} ${unit}` : `${value}`
+  const commit = (input: HTMLInputElement) => {
+    const v = parseFloat(input.value)
+    if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, Math.round(v))))
+    else input.value = text
+  }
+  return (
+    <input
+      key={value}
+      className="number-input"
+      defaultValue={text}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') {
+          commit(e.target as HTMLInputElement)
+          ;(e.target as HTMLInputElement).blur()
+        }
+      }}
+      onBlur={(e) => commit(e.target)}
+    />
+  )
+}
+
 export function OptionsBar() {
   const tool = useApp((s) => s.tool)
   const brush = useApp((s) => (s.tool === 'eraser' ? s.eraser : s.brush))
   const bucket = useApp((s) => s.bucket)
   const gradient = useApp((s) => s.gradient)
+  const select = useApp((s) => s.select)
+  const wand = useApp((s) => s.wand)
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)
   const doc = useDoc()
@@ -344,6 +402,8 @@ export function OptionsBar() {
   }
   const setBucket = (patch: Partial<typeof bucket>) => store.set((s) => ({ bucket: { ...s.bucket, ...patch } }))
   const setGradient = (patch: Partial<typeof gradient>) => store.set((s) => ({ gradient: { ...s.gradient, ...patch } }))
+  const setSelect = (patch: Partial<typeof select>) => store.set((s) => ({ select: { ...s.select, ...patch } }))
+  const setWand = (patch: Partial<typeof wand>) => store.set((s) => ({ wand: { ...s.wand, ...patch } }))
   return (
     <div className="options-bar">
       <span className="options-tool" title={def?.label}>
@@ -428,23 +488,43 @@ export function OptionsBar() {
           <span className="muted">Shift constrains to horizontal / vertical</span>
         </>
       ) : null}
-      {tool === 'marquee' ? (
+      {tool === 'marquee' || tool === 'ellipse' || tool === 'lasso' || tool === 'polygon' ? (
         <>
-          <span className="selection-modes" title="New selection">
-            <span className="active" />
-            <span />
-            <span />
-            <span />
-          </span>
+          <SelectionModes />
           <span className="options-divider" />
           <Field label="Feather:">
-            <span className="field-static">0 px</span>
+            <NumberInput value={select.feather} min={0} max={250} unit="px" onChange={(v) => setSelect({ feather: v })} />
+          </Field>
+          <Check label="Anti-alias" checked={tool !== 'marquee' && select.antialias} disabled={tool === 'marquee'} onChange={(v) => setSelect({ antialias: v })} />
+          {tool === 'marquee' || tool === 'ellipse' ? (
+            <Field label="Style:">
+              <span className="field-static">Normal</span>
+            </Field>
+          ) : null}
+          <span className="options-divider" />
+          <button className="small" disabled title="Not implemented yet">
+            Select and Mask…
+          </button>
+          {doc?.selection ? <span className="muted">{`${doc.selection.w} × ${doc.selection.h} px`}</span> : null}
+        </>
+      ) : null}
+      {tool === 'wand' ? (
+        <>
+          <SelectionModes />
+          <span className="options-divider" />
+          <Field label="Sample Size:">
+            <span className="field-static">Point Sample</span>
+          </Field>
+          <Field label="Tolerance:">
+            <NumberInput value={wand.tolerance} min={0} max={255} onChange={(v) => setWand({ tolerance: v })} />
           </Field>
           <Check label="Anti-alias" checked={false} disabled />
-          <Field label="Style:">
-            <span className="field-static">Normal</span>
-          </Field>
-          {doc?.selection ? <span className="muted">{`${doc.selection.w} × ${doc.selection.h} px`}</span> : null}
+          <Check label="Contiguous" checked={wand.contiguous} onChange={(v) => setWand({ contiguous: v })} />
+          <Check label="Sample All Layers" checked={wand.allLayers} onChange={(v) => setWand({ allLayers: v })} />
+          <span className="options-divider" />
+          <button className="small" disabled title="Not implemented yet">
+            Select and Mask…
+          </button>
         </>
       ) : null}
       {tool === 'eyedropper' ? (

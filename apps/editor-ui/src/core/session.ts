@@ -26,13 +26,20 @@ export interface View {
 
 const CHUNK = 1024
 const PARALLEL = 6
+const MASK_BYTES = 8 * 1024 * 1024
+
+export interface SelectionMask {
+  readonly rect: Rect
+  readonly bytes: Uint8Array
+  readonly generation: number
+}
 
 export class DocumentSession {
   readonly id: string
   gpu: DocGpu
   snapshot: Snapshot
   activeLayerId: string
-  selection: Rect | null = null
+  mask: SelectionMask | null = null
   history: HistoryEntry[] = []
   historyCursor = 0
   readonly thumbs = new Map<string, Thumb>()
@@ -70,6 +77,47 @@ export class DocumentSession {
     return this.snapshot.nodes
   }
 
+  get selection(): Rect | null {
+    const s = this.snapshot.selection
+    return s && s.bounds.w > 0 && s.bounds.h > 0 ? s.bounds : null
+  }
+
+  selected(x: number, y: number): boolean {
+    const m = this.mask
+    if (!m) return false
+    const px = Math.floor(x) - m.rect.x
+    const py = Math.floor(y) - m.rect.y
+    if (px < 0 || py < 0 || px >= m.rect.w || py >= m.rect.h) return false
+    return m.bytes[py * m.rect.w + px]! >= 128
+  }
+
+  async #readMask(snapshot: Snapshot): Promise<SelectionMask | null | undefined> {
+    const s = snapshot.selection
+    const generation = s?.generation ?? -1
+    if (this.mask ? this.mask.generation === generation : !s) return undefined
+    if (!s || s.bounds.w <= 0 || s.bounds.h <= 0) return null
+    const b = s.bounds
+    const bytes = new Uint8Array(b.w * b.h)
+    const rows = Math.max(1, Math.floor(MASK_BYTES / b.w))
+    const jobs: Array<() => Promise<void>> = []
+    for (let y = b.y; y < b.y + b.h; y += rows) {
+      const part = { x: b.x, y, w: b.w, h: Math.min(rows, b.y + b.h - y) }
+      jobs.push(async () => {
+        const reply = await call<{ rect: Rect }>('selection.read', { document_id: this.id, rect: part })
+        const got = reply.result.rect
+        for (let r = 0; r < got.h; r++) bytes.set(reply.bin.subarray(r * got.w, (r + 1) * got.w), (got.y - b.y + r) * b.w + (got.x - b.x))
+      })
+    }
+    await runLimited(jobs, PARALLEL)
+    return { rect: { ...b }, bytes, generation }
+  }
+
+  #setMask(mask: SelectionMask | null | undefined): void {
+    if (mask === undefined) return
+    this.mask = mask
+    this.gpu.setSelection(mask ? mask.rect : null, mask?.bytes)
+  }
+
   get activeLayer(): LayerNode | undefined {
     return this.snapshot.nodes.find((n) => n.id === this.activeLayerId)
   }
@@ -99,6 +147,8 @@ export class DocumentSession {
       if (node.bounds.w > 0 && node.bounds.h > 0) jobs.push(...this.#regionJobs(node.id, node.bounds))
     }
     await runLimited(jobs, PARALLEL)
+    this.mask = null
+    this.#setMask(await this.#readMask(this.snapshot))
     perf.span('doc', 'load', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height, layers: this.snapshot.nodes.length })
     await this.refreshHistory()
     this.#requestThumbs(this.snapshot.nodes.map((n) => n.id))
@@ -192,7 +242,9 @@ export class DocumentSession {
       if (newer && r.layer_id === local) continue
       jobs.push(...this.#fetchJobs(r.layer_id, r, (rect, rgba) => fetched.push({ layer: r.layer_id, rect, rgba })))
     }
+    const maskJob = this.#readMask(receipt.snapshot)
     await runLimited(jobs, PARALLEL)
+    const mask = await maskJob
     const tFetched = performance.now()
     if (options.verify && local && !newer) await this.#verify(local, fetched.filter((f) => f.layer === local))
     const before = new Set(this.snapshot.nodes.map((n) => n.id))
@@ -201,6 +253,7 @@ export class DocumentSession {
     if (!now.has(this.activeLayerId)) this.activeLayerId = this.snapshot.nodes[this.snapshot.nodes.length - 1]?.id ?? ''
     if (receipt.affected.created.length > 0) this.activeLayerId = receipt.affected.created[receipt.affected.created.length - 1]!
     options.onApply?.()
+    this.#setMask(mask)
     for (const id of receipt.affected.created) this.gpu.clearLayer(id)
     for (const f of fetched) this.gpu.upload(f.layer, f.rect, f.rgba)
     this.#pushLayers()
@@ -234,7 +287,6 @@ export class DocumentSession {
     this.snapshot = receipt.snapshot
     this.gpu = new DocGpu(old.engine, this.snapshot.width, this.snapshot.height)
     if (!this.snapshot.nodes.some((n) => n.id === this.activeLayerId)) this.activeLayerId = this.snapshot.nodes[this.snapshot.nodes.length - 1]?.id ?? ''
-    this.selection = null
     await this.#loadAll()
     old.destroy()
     this.fitted = false

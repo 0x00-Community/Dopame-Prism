@@ -1,8 +1,8 @@
 import { forward, invert, type TransformParts } from '../tools/affine.ts'
 import { perf } from './perf.ts'
 import { DocumentSession } from './session.ts'
-import { store, type ToolId } from './store.ts'
-import type { BlendMode, Rect } from './types.ts'
+import { store, type SelectionMode, type ToolId } from './store.ts'
+import type { BlendMode } from './types.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 
@@ -232,7 +232,6 @@ export function fillSelection(which: 'fg' | 'bg' = 'fg'): void {
   if (!doc) return
   const color = which === 'fg' ? store.state.fg : store.state.bg
   const args: Record<string, unknown> = { color: [...color, 255] }
-  if (doc.selection) args.rect = doc.selection
   void guarded(() => doc.commit('Fill', [{ op: 'fill.apply', target_id: doc.activeLayerId, args }]))
 }
 
@@ -240,25 +239,75 @@ export function clearSelection(): void {
   const doc = store.doc
   if (!doc) return
   const args: Record<string, unknown> = {}
-  if (doc.selection) args.rect = doc.selection
   void guarded(() => doc.commit('Clear', [{ op: 'pixels.clear', target_id: doc.activeLayerId, args }]))
 }
 
-export function setSelection(rect: Rect | null): void {
+export type SelectionShape =
+  | { readonly kind: 'rect' | 'ellipse'; readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+  | { readonly kind: 'polygon'; readonly points: readonly number[] }
+  | { readonly kind: 'all' }
+
+function selectionOp(label: string, op: string, args: Record<string, unknown> = {}, target = ''): Promise<void> {
   const doc = store.doc
-  if (!doc) return
-  doc.selection = rect
-  doc.changed()
+  if (!doc) return Promise.resolve()
+  return guarded(() => doc.commit(label, [{ op, target_id: target, args }])).then(() => viewport.invalidate())
+}
+
+export function selectShape(label: string, shape: SelectionShape, mode: SelectionMode): Promise<void> {
+  const { feather, antialias } = store.state.select
+  return selectionOp(label, 'selection.set', { mode, shape, antialias, feather })
+}
+
+export function finishPolygon(): void {
+  const draft = store.state.draft
+  if (draft?.kind !== 'polygon') return
+  if (draft.points.length < 6) {
+    store.set({ draft: null })
+    return
+  }
+  store.set({ draft: { ...draft, cursor: null } })
+  void selectShape('Polygonal Lasso', { kind: 'polygon', points: draft.points }, draft.mode).finally(() => store.set({ draft: null }))
+}
+
+export function cancelDraft(): void {
+  if (store.state.draft) store.set({ draft: null })
   viewport.invalidate()
 }
 
 export function selectAll(): void {
+  selectionOp('Select All', 'selection.set', { mode: 'replace', shape: { kind: 'all' }, antialias: false, feather: 0 })
+}
+
+export function deselect(): void {
+  if (store.doc?.selection) selectionOp('Deselect', 'selection.clear')
+}
+
+export function invertSelection(): void {
+  if (store.doc) selectionOp('Select Inverse', 'selection.invert')
+}
+
+export function featherSelection(radius: number): void {
+  if (store.doc?.selection && radius > 0) selectionOp('Feather', 'selection.feather', { radius })
+}
+
+export function translateSelection(dx: number, dy: number): Promise<void> {
+  if (!store.doc?.selection || (dx === 0 && dy === 0)) return Promise.resolve()
+  return selectionOp('Move Selection', 'selection.translate', { dx, dy })
+}
+
+export function magicWand(x: number, y: number, mode: SelectionMode): void {
   const doc = store.doc
-  if (doc) setSelection({ x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height })
+  if (!doc || x < 0 || y < 0 || x >= doc.snapshot.width || y >= doc.snapshot.height) return
+  const { tolerance, contiguous, allLayers } = store.state.wand
+  selectionOp('Magic Wand', 'selection.wand', { x, y, tolerance, contiguous, sample: allLayers ? 'composite' : 'layer', mode }, doc.activeLayerId)
+}
+
+export function selectLayerPixels(layerId: string, mode: SelectionMode = 'replace'): void {
+  selectionOp('Load Selection', 'selection.from_alpha', { mode }, layerId)
 }
 
 export function setTool(tool: ToolId): void {
-  store.set({ tool, menu: null })
+  store.set({ tool, menu: null, draft: null })
   viewport.invalidate()
 }
 
@@ -283,7 +332,6 @@ export function floodFill(x: number, y: number): void {
     contiguous: bucket.contiguous,
     sample: bucket.allLayers ? 'composite' : 'layer',
   }
-  if (doc.selection) args.clip = doc.selection
   void guarded(() => doc.commit('Paint Bucket', [{ op: 'fill.flood', target_id: doc.activeLayerId, args }]))
 }
 
@@ -293,7 +341,6 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
   const { fg, bg, gradient } = store.state
   const [from, to] = gradient.reverse ? [bg, fg] : [fg, bg]
   const args: Record<string, unknown> = { kind: gradient.kind, x0, y0, x1, y1, from: [...from, 255], to: [...to, 255], opacity: gradient.opacity }
-  if (doc.selection) args.clip = doc.selection
   void guarded(() => doc.commit('Gradient', [{ op: 'gradient.apply', target_id: doc.activeLayerId, args }]))
 }
 

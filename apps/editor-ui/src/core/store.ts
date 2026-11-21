@@ -4,7 +4,26 @@ import type { DocumentSession } from './session.ts'
 import type { TransformParts } from '../tools/affine.ts'
 import type { Rgb } from './types.ts'
 
-export type ToolId = 'move' | 'marquee' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+
+export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
+
+export interface SelectSettings {
+  mode: SelectionMode
+  feather: number
+  antialias: boolean
+}
+
+export interface WandSettings {
+  tolerance: number
+  contiguous: boolean
+  allLayers: boolean
+}
+
+export type SelectionDraft =
+  | { readonly kind: 'rect' | 'ellipse'; readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+  | { readonly kind: 'lasso' | 'polygon'; readonly points: readonly number[]; readonly cursor: readonly [number, number] | null; readonly mode: SelectionMode }
+  | { readonly kind: 'move'; readonly dx: number; readonly dy: number }
 
 export interface BrushSettings {
   size: number
@@ -39,9 +58,12 @@ export interface AppState {
   readonly eraser: BrushSettings
   readonly bucket: BucketSettings
   readonly gradient: GradientSettings
+  readonly select: SelectSettings
+  readonly wand: WandSettings
+  readonly draft: SelectionDraft | null
   readonly flyout: string | null
   readonly groupTool: Readonly<Record<string, ToolId>>
-  readonly dialog: 'new' | 'about' | 'imageSize' | 'canvasSize' | null
+  readonly dialog: 'new' | 'about' | 'imageSize' | 'canvasSize' | 'feather' | null
   readonly menu: string | null
   readonly status: string
   readonly hud: boolean
@@ -67,6 +89,9 @@ class Store {
     eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1 },
     bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },
     gradient: { kind: 'linear', opacity: 1, reverse: false },
+    select: { mode: 'replace', feather: 0, antialias: true },
+    wand: { tolerance: 32, contiguous: true, allLayers: false },
+    draft: null,
     flyout: null,
     groupTool: {},
     dialog: null,

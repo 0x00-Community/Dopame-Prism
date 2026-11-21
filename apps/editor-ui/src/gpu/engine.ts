@@ -32,7 +32,7 @@ export interface ViewState {
   readonly panX: number
   readonly panY: number
   readonly dpr: number
-  readonly selection: Rect | null
+  readonly selectionOffset: readonly [number, number]
   readonly cursor: { x: number; y: number; radius: number } | null
   readonly line: { x0: number; y0: number; x1: number; y1: number } | null
   readonly time: number
@@ -134,6 +134,8 @@ export class DocGpu {
   readonly #composite: GPUTexture
   readonly #scratch: GPUTexture
   readonly #mask: GPUBuffer
+  readonly #selection: GPUTexture
+  #selBounds: Rect | null = null
   #metaBuffer: GPUBuffer
   #dabBuffer: GPUBuffer
   readonly #stampUniform: GPUBuffer
@@ -169,18 +171,24 @@ export class DocGpu {
       format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     })
+    this.#selection = device.createTexture({
+      label: 'selection',
+      size: { width, height },
+      format: 'r8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    })
     this.#mask = device.createBuffer({ label: 'mask', size: width * height * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#metaBuffer = device.createBuffer({ label: 'metas', size: META_STRIDE * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#stampUniform = uniform('stamp', 64)
     this.#compositeUniform = uniform('composite', 64)
-    this.#bakeUniform = uniform('bake', 48)
-    this.#viewUniform = uniform('view', 112)
+    this.#bakeUniform = uniform('bake', 64)
+    this.#viewUniform = uniform('view', 128)
   }
 
   get memoryBytes(): number {
-    return this.width * this.height * 4 * (this.#capacity + 2) + this.width * this.height * 4
+    return this.width * this.height * 4 * (this.#capacity + 2) + this.width * this.height * 5
   }
 
   attach(canvas: HTMLCanvasElement): void {
@@ -197,6 +205,7 @@ export class DocGpu {
     this.#composite.destroy()
     this.#scratch.destroy()
     this.#mask.destroy()
+    this.#selection.destroy()
     this.#metaBuffer.destroy()
     this.#dabBuffer.destroy()
   }
@@ -295,6 +304,23 @@ export class DocGpu {
     this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
+  get selectionBounds(): Rect | null {
+    return this.#selBounds
+  }
+
+  setSelection(rect: Rect | null, bytes?: Uint8Array): void {
+    const queue = this.engine.device.queue
+    const old = this.#selBounds
+    if (old) {
+      queue.writeTexture({ texture: this.#selection, origin: { x: old.x, y: old.y } }, new Uint8Array(old.w * old.h), { bytesPerRow: old.w, rowsPerImage: old.h }, { width: old.w, height: old.h })
+    }
+    this.#selBounds = rect && bytes ? clipRect(rect, this.width, this.height) : null
+    const b = this.#selBounds
+    if (b && bytes) {
+      queue.writeTexture({ texture: this.#selection, origin: { x: b.x, y: b.y } }, bytes as Uint8Array<ArrayBuffer>, { bytesPerRow: b.w, rowsPerImage: b.h }, { width: b.w, height: b.h })
+    }
+  }
+
   markDirty(rect: Rect): void {
     const clipped = clipRect(rect, this.width, this.height)
     if (clipped) this.#dirty = union(this.#dirty, clipped)
@@ -329,6 +355,7 @@ export class DocGpu {
     }
     let rect = clipRect({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, this.width, this.height)
     if (rect && stroke.clip) rect = clipRect(intersect(rect, stroke.clip), this.width, this.height)
+    if (rect && this.#selBounds) rect = clipRect(intersect(rect, this.#selBounds), this.width, this.height)
     this.#pending.rect = union(this.#pending.rect, rect)
   }
 
@@ -346,12 +373,13 @@ export class DocGpu {
         { texture: this.#scratch },
         { width: rect.w, height: rect.h, depthOrArrayLayers: 1 },
       )
-      const data = new ArrayBuffer(48)
+      const data = new ArrayBuffer(64)
       const u = new Uint32Array(data)
       const f = new Float32Array(data)
       u.set([rect.x, rect.y, rect.w, rect.h, this.width, this.height, stroke.tool === 'eraser' ? 2 : 1], 0)
       f[7] = stroke.opacity
       f.set([stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1], 8)
+      u[12] = this.#selBounds ? 1 : 0
       device.queue.writeBuffer(this.#bakeUniform, 0, data)
       const pass = encoder.beginComputePass({ label: 'bake' })
       pass.setPipeline(this.engine.bakePipeline)
@@ -364,6 +392,7 @@ export class DocGpu {
             { binding: 1, resource: { buffer: this.#mask } },
             { binding: 2, resource: this.#layers.createView({ dimension: '2d', baseArrayLayer: slot, arrayLayerCount: 1 }) },
             { binding: 3, resource: { buffer: this.#bakeUniform } },
+            { binding: 4, resource: this.#selection.createView() },
           ],
         }),
       )
@@ -460,6 +489,7 @@ export class DocGpu {
     const f = new Float32Array(data)
     u.set([dirty.x, dirty.y, dirty.w, dirty.h, this.width, this.height, count, activeIndex, stroke ? (stroke.tool === 'eraser' ? 2 : 1) : 0], 0)
     f[9] = stroke?.opacity ?? 0
+    u[10] = this.#selBounds ? 1 : 0
     if (stroke) f.set([stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1], 12)
     device.queue.writeBuffer(this.#compositeUniform, 0, data)
     const pass = encoder.beginComputePass({ label: 'composite' })
@@ -474,6 +504,7 @@ export class DocGpu {
           { binding: 2, resource: { buffer: this.#mask } },
           { binding: 3, resource: this.#composite.createView() },
           { binding: 4, resource: { buffer: this.#compositeUniform } },
+          { binding: 5, resource: this.#selection.createView() },
         ],
       }),
     )
@@ -490,10 +521,10 @@ export class DocGpu {
     const encoder = device.createCommandEncoder({ label: 'frame' })
     this.#encodeStamps(encoder)
     this.#encodeComposite(encoder)
-    const data = new ArrayBuffer(112)
+    const data = new ArrayBuffer(128)
     const f = new Float32Array(data)
     const u = new Uint32Array(data)
-    const sel = view.selection
+    const sel = this.#selBounds
     f.set([canvas.width, canvas.height, this.width, this.height, view.panX, view.panY, view.zoom, view.dpr], 0)
     if (sel) f.set([sel.x, sel.y, sel.x + sel.w, sel.y + sel.h], 8)
     if (view.cursor) f.set([view.cursor.x, view.cursor.y, view.cursor.radius], 12)
@@ -503,6 +534,7 @@ export class DocGpu {
     u[21] = view.cursor ? 1 : 0
     u[22] = view.line ? 1 : 0
     if (view.line) f.set([view.line.x0, view.line.y0, view.line.x1, view.line.y1], 24)
+    f.set(view.selectionOffset, 28)
     device.queue.writeBuffer(this.#viewUniform, 0, data)
     const pass = encoder.beginRenderPass({
       label: 'display',
@@ -517,6 +549,7 @@ export class DocGpu {
           { binding: 0, resource: this.#composite.createView() },
           { binding: 1, resource: this.engine.sampler },
           { binding: 2, resource: { buffer: this.#viewUniform } },
+          { binding: 3, resource: this.#selection.createView() },
         ],
       }),
     )

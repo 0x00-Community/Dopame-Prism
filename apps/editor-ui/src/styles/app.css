@@ -588,6 +588,7 @@ input {
 }
 
 .panel-body {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -793,11 +794,11 @@ input {
 }
 
 .history-list {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  height: 132px;
   overflow-y: auto;
-  margin: -8px;
 }
 
 .history-row {
@@ -1075,16 +1076,27 @@ input {
 }
 
 .selection-modes span {
-  width: 18px;
-  height: 18px;
-  border: 1px solid #6a6a6a;
-  border-radius: 2px;
-  background: var(--input);
+  width: 22px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  color: var(--text);
+}
+
+.selection-modes span:hover {
+  background: #4a4a4a;
 }
 
 .selection-modes span.active {
   background: #5a5a5a;
-  border-color: #b0b0b0;
+  color: #ffffff;
+}
+
+.number-input {
+  width: 52px;
+  text-align: left;
 }
 
 button.small {
@@ -1268,6 +1280,7 @@ button.small {
 }
 
 .transform-overlay {
+  pointer-events: none;
   position: absolute;
   left: 0;
   top: 0;

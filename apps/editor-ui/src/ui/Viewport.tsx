@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { perf } from '../core/perf.ts'
 import type { DocumentSession } from '../core/session.ts'
-import { store, useApp, useDoc, type ToolId } from '../core/store.ts'
-import type { Rect } from '../core/types.ts'
+import { store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
 import { DabPath } from '../tools/dabs.ts'
 import { HANDLES, handlePoint, inside, scaleBy, centre } from '../tools/affine.ts'
 import { Rulers } from './Rulers.tsx'
+import { SelectionOverlay } from './SelectionOverlay.tsx'
 import { TransformOverlay } from './TransformOverlay.tsx'
 import { Icon } from './widgets.tsx'
 
@@ -18,6 +18,10 @@ interface Gesture {
 const CURSORS: Record<ToolId, string> = {
   move: 'move',
   marquee: 'crosshair',
+  ellipse: 'crosshair',
+  lasso: 'crosshair',
+  polygon: 'crosshair',
+  wand: 'crosshair',
   eyedropper: 'crosshair',
   brush: 'none',
   eraser: 'none',
@@ -33,6 +37,13 @@ function toDoc(doc: DocumentSession, canvas: HTMLCanvasElement, e: { clientX: nu
   const cssY = e.clientY - box.top
   const dpr = actions.viewport.dpr
   return { x: (cssX * dpr - doc.view.panX) / (doc.view.zoom * dpr), y: (cssY * dpr - doc.view.panY) / (doc.view.zoom * dpr), cssX, cssY }
+}
+
+function modeOf(e: { shiftKey: boolean; altKey: boolean }): SelectionMode {
+  if (e.shiftKey && e.altKey) return 'intersect'
+  if (e.shiftKey) return 'add'
+  if (e.altKey) return 'subtract'
+  return store.state.select.mode
 }
 
 function samplesOf(e: PointerEvent): PointerEvent[] {
@@ -84,6 +95,7 @@ export function Viewport() {
   const spaceDown = useRef(false)
   const [docPoint, setDocPoint] = useState<{ x: number; y: number } | null>(null)
   const meter = useRef(new InputMeter())
+  const lastDown = useRef({ x: 0, y: 0, t: 0 })
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -121,7 +133,7 @@ export function Viewport() {
         panX: d.view.panX,
         panY: d.view.panY,
         dpr: actions.viewport.dpr,
-        selection: d.selection,
+        selectionOffset: store.state.draft?.kind === 'move' ? [store.state.draft.dx, store.state.draft.dy] : [0, 0],
         cursor: brushy && c && !spaceDown.current ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: settings.size / 2 } : null,
         line: guide.current,
         time: time / 1000,
@@ -243,32 +255,96 @@ export function Viewport() {
       pick(start)
       return { move: (ev) => pick(toDoc(d, canvas, ev)), up: () => undefined }
     }
-    if (active === 'marquee') {
-      const sx = Math.round(start.x)
-      const sy = Math.round(start.y)
-      let moved = false
+    if (active === 'marquee' || active === 'ellipse' || active === 'lasso') {
+      const mode = modeOf(e)
+      if (mode === 'replace' && d.selected(start.x, start.y)) {
+        let dx = 0
+        let dy = 0
+        return {
+          move: (ev) => {
+            const p = toDoc(d, canvas, ev)
+            dx = Math.round(p.x - start.x)
+            dy = Math.round(p.y - start.y)
+            store.set({ draft: { kind: 'move', dx, dy } })
+            actions.viewport.invalidate()
+          },
+          up: () => {
+            void actions.translateSelection(dx, dy).finally(() => {
+              store.set({ draft: null })
+              actions.viewport.invalidate()
+            })
+          },
+        }
+      }
+      const abandon = () => {
+        store.set({ draft: null })
+        if (mode === 'replace') actions.deselect()
+      }
+      if (active === 'lasso') {
+        const points = [start.x, start.y]
+        store.set({ draft: { kind: 'lasso', points, cursor: null, mode } })
+        return {
+          move: (ev) => {
+            for (const s of samplesOf(ev)) {
+              const p = toDoc(d, canvas, s)
+              const lx = points[points.length - 2]!
+              const ly = points[points.length - 1]!
+              if (Math.hypot(p.x - lx, p.y - ly) * d.view.zoom >= 1) points.push(p.x, p.y)
+            }
+            store.set({ draft: { kind: 'lasso', points, cursor: null, mode } })
+          },
+          up: () => {
+            if (points.length < 6) return abandon()
+            void actions.selectShape('Lasso', { kind: 'polygon', points }, mode).finally(() => store.set({ draft: null }))
+          },
+        }
+      }
+      const kind = active === 'marquee' ? 'rect' : 'ellipse'
+      const snap = (v: number) => (kind === 'rect' ? Math.round(v) : v)
+      const sx = snap(start.x)
+      const sy = snap(start.y)
+      let box: { x: number; y: number; w: number; h: number } | null = null
       return {
         move: (ev) => {
           const p = toDoc(d, canvas, ev)
-          let ex = Math.round(p.x)
-          let ey = Math.round(p.y)
-          if (ev.shiftKey) {
-            const side = Math.max(Math.abs(ex - sx), Math.abs(ey - sy))
-            ex = sx + Math.sign(ex - sx || 1) * side
-            ey = sy + Math.sign(ey - sy || 1) * side
+          let dx = snap(p.x) - sx
+          let dy = snap(p.y) - sy
+          if (ev.shiftKey && !e.shiftKey) {
+            const side = Math.max(Math.abs(dx), Math.abs(dy))
+            dx = Math.sign(dx || 1) * side
+            dy = Math.sign(dy || 1) * side
           }
-          const r: Rect = { x: Math.min(sx, ex), y: Math.min(sy, ey), w: Math.abs(ex - sx), h: Math.abs(ey - sy) }
-          const x2 = Math.min(d.snapshot.width, r.x + r.w)
-          const y2 = Math.min(d.snapshot.height, r.y + r.h)
-          const x1 = Math.max(0, r.x)
-          const y1 = Math.max(0, r.y)
-          moved = true
-          actions.setSelection(x2 > x1 && y2 > y1 ? { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : null)
+          const fromCentre = ev.altKey && !e.altKey
+          const x0 = fromCentre ? sx - dx : sx
+          const y0 = fromCentre ? sy - dy : sy
+          box = { x: Math.min(x0, sx + dx), y: Math.min(y0, sy + dy), w: Math.abs(sx + dx - x0), h: Math.abs(sy + dy - y0) }
+          store.set({ draft: { kind, ...box } })
         },
         up: () => {
-          if (!moved) actions.setSelection(null)
+          const b = box
+          if (!b || b.w < 1 || b.h < 1) return abandon()
+          void actions.selectShape(kind === 'rect' ? 'Rectangular Marquee' : 'Elliptical Marquee', { kind, ...b }, mode).finally(() => store.set({ draft: null }))
         },
       }
+    }
+    if (active === 'polygon') {
+      const draft = store.state.draft
+      const now = performance.now()
+      const last = lastDown.current
+      const double = now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 5
+      lastDown.current = { x: e.clientX, y: e.clientY, t: now }
+      if (draft?.kind === 'polygon') {
+        const near = Math.hypot((draft.points[0]! - start.x) * d.view.zoom, (draft.points[1]! - start.y) * d.view.zoom) <= 8
+        if ((near && draft.points.length >= 6) || double) actions.finishPolygon()
+        else store.set({ draft: { ...draft, points: [...draft.points, start.x, start.y] } })
+      } else {
+        store.set({ draft: { kind: 'polygon', points: [start.x, start.y], cursor: [start.x, start.y], mode: modeOf(e) } })
+      }
+      return null
+    }
+    if (active === 'wand') {
+      actions.magicWand(Math.floor(start.x), Math.floor(start.y), modeOf(e))
+      return null
     }
     if (active === 'bucket') {
       actions.floodFill(Math.floor(start.x), Math.floor(start.y))
@@ -334,7 +410,7 @@ export function Viewport() {
     if (active === 'brush' || active === 'eraser') {
       const settings = active === 'eraser' ? store.state.eraser : store.state.brush
       const fg = store.state.fg
-      const style = { tool: active, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: d.selection } as const
+      const style = { tool: active, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null } as const
       const path = new DabPath(settings.size)
       d.gpu.beginStroke(style)
       const t0 = performance.now()
@@ -410,6 +486,8 @@ export function Viewport() {
       if (d) {
         const p = toDoc(d, canvas, e)
         setDocPoint({ x: Math.floor(p.x), y: Math.floor(p.y) })
+        const draft = store.state.draft
+        if (draft?.kind === 'polygon' && draft.cursor) store.set({ draft: { ...draft, cursor: [p.x, p.y] } })
       }
       if (gesture.current) gesture.current.move(e)
       else actions.viewport.invalidate()
@@ -467,6 +545,7 @@ export function Viewport() {
       <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : CURSORS[tool] }}>
         <canvas ref={canvasRef} className="viewport-canvas" />
         <TransformOverlay />
+        <SelectionOverlay />
         {rulers ? <Rulers point={docPoint} /> : null}
         {!doc ? <StartScreen /> : null}
       </div>

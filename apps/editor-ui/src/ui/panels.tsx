@@ -334,9 +334,9 @@ export function LayersPanel() {
                 onPointerDown={(e) => {
                   if (!e.metaKey || node.bounds.w <= 0) return
                   e.stopPropagation()
-                  actions.setSelection({ ...node.bounds })
+                  actions.selectLayerPixels(node.id, e.shiftKey && e.altKey ? 'intersect' : e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'replace')
                 }}
-                title="Cmd-click: load the layer bounds as a selection"
+                title="Cmd-click: load the layer's pixels as a selection"
               >
                 <LayerThumb thumb={doc!.thumbs.get(node.id)} />
               </span>
@@ -399,13 +399,23 @@ export function LayersPanel() {
 
 export function HistoryPanel() {
   const doc = useDoc()
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const list = listRef.current
+    const row = list?.querySelector('.history-row.active')
+    if (!list || !row) return
+    const outer = list.getBoundingClientRect()
+    const inner = row.getBoundingClientRect()
+    if (inner.bottom > outer.bottom) list.scrollTop += inner.bottom - outer.bottom
+    else if (inner.top < outer.top) list.scrollTop -= outer.top - inner.top
+  }, [doc?.version, doc?.historyCursor])
   if (!doc) return <Panel id="history" tabs={['History', 'Actions']} pages={[<div key="none" className="empty">No document</div>]} />
   const step = async (target: number) => {
     while (doc.historyCursor > target) if (!(await doc.undo())) break
     while (doc.historyCursor < target) if (!(await doc.redo())) break
   }
   const page = (
-    <div className="history-list">
+    <div className="history-list" ref={listRef}>
         <div className={doc.historyCursor === 0 ? 'history-row snapshot active' : 'history-row snapshot'} onPointerUp={() => void step(0)}>
           <Icon name="image" size={13} />
           <span>{doc.snapshot.name}</span>
@@ -422,7 +432,7 @@ export function HistoryPanel() {
         ))}
     </div>
   )
-  return <Panel id="history" tabs={['History', 'Actions']} pages={[page]} />
+  return <Panel id="history" tabs={['History', 'Actions']} pages={[page]} grow />
 }
 
 type MenuEntry = { label: string; run?: () => void; disabled?: boolean } | 'separator'
@@ -441,7 +451,7 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
     { label: layer?.visible ? 'Hide Layer' : 'Show Layer', run: () => layer && actions.setVisibility(id, !layer.visible) },
     'separator',
     { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 },
-    { label: 'Select Layer Bounds', run: () => layer && layer.bounds.w > 0 && actions.setSelection({ ...layer.bounds }), disabled: !layer || layer.bounds.w <= 0 },
+    { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || layer.bounds.w <= 0 },
   ]
   return (
     <div className="context-backdrop" onPointerDown={close}>

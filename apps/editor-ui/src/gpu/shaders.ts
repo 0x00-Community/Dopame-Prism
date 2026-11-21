@@ -143,6 +143,7 @@ struct Params {
 @group(0) @binding(2) var<storage, read> mask: array<f32>;
 @group(0) @binding(3) var outTex: texture_storage_2d<rgba8unorm, write>;
 @group(0) @binding(4) var<uniform> P: Params;
+@group(0) @binding(5) var sel: texture_2d<f32>;
 
 fn texel(slot: i32, q: vec2<i32>, canvas: vec2<i32>) -> vec4<f32> {
   if (any(q < vec2<i32>(0)) || any(q >= canvas)) { return vec4<f32>(0.0); }
@@ -185,7 +186,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       if (any(q < vec2<i32>(0)) || any(q >= canvas)) { q = clamp(q, vec2<i32>(0), canvas - vec2<i32>(1)); }
     }
     if (i == P.activeIndex && P.tool != 0u) {
-      let s = mask[u32(q.y) * P.canvas.x + u32(q.x)] * P.strokeOpacity;
+      var k = 1.0;
+      if (P.pad.x != 0u) { k = textureLoad(sel, q, 0).r; }
+      let s = mask[u32(q.y) * P.canvas.x + u32(q.x)] * P.strokeOpacity * k;
       src = applyStroke(src, s, P.tool, P.color.rgb);
     }
     acc = over(acc, src, m.opacity, m.mode);
@@ -204,12 +207,17 @@ struct Bake {
   tool: u32,
   opacity: f32,
   color: vec4<f32>,
+  hasSel: u32,
+  pad0: u32,
+  pad1: u32,
+  pad2: u32,
 }
 
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<storage, read_write> mask: array<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba8unorm, write>;
 @group(0) @binding(3) var<uniform> B: Bake;
+@group(0) @binding(4) var sel: texture_2d<f32>;
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -217,7 +225,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let p = B.origin + gid.xy;
   let index = p.y * B.canvas.x + p.x;
   let src = textureLoad(source, vec2<i32>(gid.xy), 0);
-  let s = mask[index] * B.opacity;
+  var k = 1.0;
+  if (B.hasSel != 0u) { k = textureLoad(sel, vec2<i32>(p), 0).r; }
+  let s = mask[index] * B.opacity * k;
   mask[index] = 0.0;
   textureStore(dst, vec2<i32>(p), applyStroke(src, s, B.tool, B.color.rgb));
 }
@@ -242,11 +252,19 @@ struct View {
   pad: u32,
   lineA: vec2<f32>,
   lineB: vec2<f32>,
+  selOffset: vec2<f32>,
 }
 
 @group(0) @binding(0) var image: texture_2d<f32>;
 @group(0) @binding(1) var smp: sampler;
 @group(0) @binding(2) var<uniform> V: View;
+@group(0) @binding(3) var sel: texture_2d<f32>;
+
+fn selectedAt(doc: vec2<f32>) -> bool {
+  let q = vec2<i32>(floor(doc - V.selOffset));
+  if (any(q < vec2<i32>(V.selMin)) || any(q >= vec2<i32>(V.selMax))) { return false; }
+  return textureLoad(sel, q, 0).r >= 0.5;
+}
 
 struct Out {
   @builtin(position) position: vec4<f32>,
@@ -283,8 +301,9 @@ fn sampleDoc(doc: vec2<f32>) -> vec4<f32> {
 }
 
 fn ants(screen: vec2<f32>) -> f32 {
-  let phase = floor((screen.x + screen.y) / (4.0 * V.dpr) + V.time * 8.0);
-  return select(0.0, 1.0, (i32(phase) & 1) == 0);
+  let shift = V.time * 8.0;
+  let cell = floor(screen / (4.0 * V.dpr) + vec2<f32>(shift, -shift));
+  return select(0.0, 1.0, ((i32(cell.x) + i32(cell.y)) & 1) == 0);
 }
 
 @fragment
@@ -297,11 +316,14 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     color = mix(checker(screen), src.rgb, src.a);
   }
   if (V.hasSelection != 0u) {
-    let a = V.selMin * V.zoom * V.dpr + V.pan;
-    let b = V.selMax * V.zoom * V.dpr + V.pan;
-    let inside = all(screen >= a - vec2<f32>(0.5)) && all(screen <= b + vec2<f32>(0.5));
-    let onEdge = inside && (abs(screen.x - a.x) < 0.5 * V.dpr + 0.5 || abs(screen.x - b.x) < 0.5 * V.dpr + 0.5 || abs(screen.y - a.y) < 0.5 * V.dpr + 0.5 || abs(screen.y - b.y) < 0.5 * V.dpr + 0.5);
-    if (onEdge) { color = vec3<f32>(ants(screen)); }
+    let step = 1.0 / (V.zoom * V.dpr);
+    let lo = (V.selMin + V.selOffset - vec2<f32>(1.0)) * V.zoom * V.dpr + V.pan;
+    let hi = (V.selMax + V.selOffset + vec2<f32>(1.0)) * V.zoom * V.dpr + V.pan;
+    if (all(screen >= lo) && all(screen <= hi)) {
+      let here = selectedAt(doc);
+      let onEdge = here != selectedAt(doc + vec2<f32>(step, 0.0)) || here != selectedAt(doc + vec2<f32>(0.0, step));
+      if (onEdge) { color = vec3<f32>(ants(screen)); }
+    }
   }
   if (V.showCursor != 0u) {
     let r = max(V.cursorRadius * V.zoom * V.dpr, 2.0 * V.dpr);

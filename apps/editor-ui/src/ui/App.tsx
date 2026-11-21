@@ -4,7 +4,7 @@ import { perf } from '../core/perf.ts'
 import { store, useApp } from '../core/store.ts'
 import { GpuEngine } from '../gpu/engine.ts'
 import { AboutDialog, chooseTool, MenuBar, NewDocumentDialog, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
-import { CanvasSizeDialog, ImageSizeDialog } from './dialogs.tsx'
+import { CanvasSizeDialog, FeatherDialog, ImageSizeDialog } from './dialogs.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { Viewport } from './Viewport.tsx'
 
@@ -49,6 +49,16 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'enter') return actions.commitTransform(), true
     if (key === 'escape') return actions.cancelTransform(), true
   }
+  const draft = store.state.draft
+  if (draft?.kind === 'polygon') {
+    if (key === 'enter') return actions.finishPolygon(), true
+    if (key === 'escape') return actions.cancelDraft(), true
+    if (key === 'backspace' || key === 'delete') {
+      if (draft.points.length <= 2) return actions.cancelDraft(), true
+      return store.set({ draft: { ...draft, points: draft.points.slice(0, -2) } }), true
+    }
+  }
+  if (e.shiftKey && e.code === 'F6' && store.doc?.selection) return store.set({ dialog: 'feather' }), true
   if (mod && key === 't') return actions.beginTransform(), true
   if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
   if (e.metaKey && e.altKey && e.code === 'KeyC' && store.doc) return store.set({ dialog: 'canvasSize' }), true
@@ -64,7 +74,8 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'j') return actions.duplicateLayer(), true
     if (key === 'w') return actions.closeDocument(), true
     if (key === 'a') return actions.selectAll(), true
-    if (key === 'd') return actions.setSelection(null), true
+    if (key === 'd' && !e.shiftKey) return actions.deselect(), true
+    if (key === 'i' && e.shiftKey) return actions.invertSelection(), true
     if (key === 'r') return store.set({ rulers: !store.state.rulers }), true
     if (key === '0') return actions.fit(), true
     if (key === '1') return actions.actualPixels(), true
@@ -82,7 +93,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if (key === 'x') return actions.swapColors(), true
   if (key === 'd') return actions.resetColors(), true
   if (key === 'backspace' || key === 'delete') return actions.clearSelection(), true
-  if (key === 'escape') return store.set({ menu: null, dialog: null }), actions.setSelection(null), true
+  if (key === 'escape') return store.set({ menu: null, dialog: null }), true
   const brush = store.state.tool === 'eraser' ? store.state.eraser : store.state.brush
   if (key === '[' && e.shiftKey) return actions.adjustBrush({ hardness: brush.hardness - 0.25 }), true
   if (key === ']' && e.shiftKey) return actions.adjustBrush({ hardness: brush.hardness + 0.25 }), true
@@ -132,6 +143,7 @@ export function App() {
       {dialog === 'about' ? <AboutDialog /> : null}
       {dialog === 'imageSize' ? <ImageSizeDialog /> : null}
       {dialog === 'canvasSize' ? <CanvasSizeDialog /> : null}
+      {dialog === 'feather' ? <FeatherDialog /> : null}
     </div>
   )
 }
