@@ -63,6 +63,7 @@ receipt     ─► layer.read(受影响矩形) ─► 同步上传覆盖 GPU 结
 | 笔刷的指针采样每帧只有一个、`getCoalescedEvents()` 为空壳、排队的 move 被覆盖 | G4、G33 / PC-INP-01 | 在 `../os/` 修复（`../docs/os/input-pointer-cursor.md`）；编辑器按标准读 `getCoalescedEvents()` | ✅ 宿主已修（未进上游）；数位板压感仍缺 |
 | CSS `cursor` 被忽略，画笔轮廓下仍有系统箭头 | G22 / PC-INP-04 | 同上；编辑器写 `cursor: none` 并由 `DISPLAY` 着色器画轮廓 | ✅ 宿主已修（会话侧待 acdes） |
 | 空闲进程的 GPU 内存（vello 每个渲染器 165 MiB） | G35 / PC-PRC-04 | 运行时空闲 2 秒后释放（`../docs/os/gpu-memory-footprint.md`）；编辑器只在尺寸变化时重画 | ✅ 空闲 footprint 728–734 → 317–321 MB |
+| 笔刷输入到上屏延迟（rAF 不跟 vsync，合成队列多排一帧） | G25 / PC-PRC-07 | macOS 宿主改为跟 `CVDisplayLink` 出帧、2 个 drawable（`../docs/os/input-latency.md`）；编辑器在新运行时回归：画笔 GPU/CPU 对比最大差 1，渐变、自由变换截图核对 | ✅ 宿主已修（未进上游）：最新输入 → 上屏 p50 61.3 → 44.5 ms；剩下约 32 ms 是 WindowServer 固有 |
 | 原生 Worker 放进 `public/` 后 `acdev dev` 无限重建 | G34 | 修 acdev 的监听（`../docs/os/dev-watch-clone-loop.md`） | ✅ |
 | 页面 ⇄ Backend 的瓦片通道 | PC-IPC-01、G2 | 剖析（`../docs/os/ipc-tile-path-profile.md`）：没有单点 OS 缺陷；改进在编辑器侧（视口读取、复用缓冲） | 分析完成，未改 |
 | 没有 `<input type=color>` | G27 | Color 面板用 2D canvas 自绘 HSB | ✅ |
