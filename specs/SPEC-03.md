@@ -1,6 +1,6 @@
 # SPEC-03 — Tile & Buffer Ownership / 瓦片与内存
 
-> 状态：Draft for Implementation · 版本：1.2.0（2026-11-21 平台修订 v1.2） · 语言：C++17 + TypeScript · 责任层：S2/S5
+> 状态：Draft for Implementation · 版本：1.2.2（2026-11-21 平台修订 v1.2；实测数据换成 libacde `666d8f0` 的结果） · 语言：C++17 + TypeScript · 责任层：S2/S5
 
 ## 1. 目标与边界
 
@@ -56,6 +56,6 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
 
 - 页面中的像素必须放在 ArrayBuffer、WASM 内存或 GPU 缓冲里：它们不计入 `heapMb`（实测可分配 4 GB），而 JS 对象堆超过 `heapMb`（默认 256 MiB）时页面会被直接终止，没有可捕获的异常 [S][M]。S5 必须自行维护 RAM 与 GPU 预算；平台不提供显存预算查询和内存压力事件（缺口 G11）。
-- 页面↔Worker 交接瓦片用**转移**（零拷贝，发送方随即分离；main 实测 64 MB 0.6–0.8 ms）；页面↔Backend↔原生 Worker 每一跳都有拷贝 [S]。`BufferLease` 的跨进程语义按“拷贝 + 版本号”实现，不按共享内存实现（缺口 G2）。
-- 实测基线 [M]：512² 上传 RGBA8 0.24–0.46 ms、RGBA16F 0.56–0.70 ms、RGBA32F 0.79–0.99 ms（main）；原生 Worker→页面每块约 1–2 ms；WebGPU `maxStorageBufferBindingSize` 取决于适配器（M4 约 4 GiB），必须在运行时查询。
+- 页面↔Worker 交接瓦片用**转移**（零拷贝，发送方随即分离；main 实测 64 MB 0.7–0.8 ms）；页面↔Backend↔原生 Worker 每一跳都有拷贝 [S]。`BufferLease` 的跨进程语义按“拷贝 + 版本号”实现，不按共享内存实现（缺口 G2）。
+- 实测基线 [M]：512² 上传 RGBA8 0.24–0.40 ms、RGBA16F 0.40–0.42 ms、RGBA32F 0.75–1.01 ms（main）；原生 Worker→页面每块约 1–2 ms；WebGPU `maxStorageBufferBindingSize` 取决于适配器（M4 约 4 GiB），必须在运行时查询。
 

@@ -1,6 +1,6 @@
 # SPEC-07 — Asset Data Plane / 分块数据通道
 
-> 状态：Draft for Implementation · 版本：1.2.0（2026-11-21 平台修订 v1.2） · 语言：C++17 + TypeScript · 责任层：S2
+> 状态：Draft for Implementation · 版本：1.2.2（2026-11-21 平台修订 v1.2；实测数据换成 libacde `666d8f0` 的结果） · 语言：C++17 + TypeScript · 责任层：S2
 
 ## 1. 目标与边界
 
@@ -55,8 +55,8 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 
 以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
 
-- `acde:fs` 限制 [S][M]：整文件读写 64 MiB；`readRange`/`writeChunk` 每次 16 MiB（超限 `EFBIG`/413）；`getFile()` 超过 64 MiB 时按 4 MiB 流式读。main 实测写 1.15–1.85 GB/s、`readRange` 4.3–4.6 GB/s。
+- `acde:fs` 限制 [S][M]：整文件读写 64 MiB；`readRange`/`writeChunk` 每次 16 MiB（超限 `EFBIG`/413）；`getFile()` 超过 64 MiB 时按 4 MiB 流式读。main 实测写 0.83–1.72 GB/s、`readRange` 3.1–5.5 GB/s。
 - 超过 64 MiB 的 File/Blob 不能经 postMessage、fetch、IndexedDB、WebSocket 传递（NotReadableError），fetch 请求体会整体缓冲（G24）[S]：读取一律用 `stream()`（每次 4 MiB）或 `slice()` 分块，每块单独发送。
 - 用户文件交给原生 Worker 的唯一路径是“页面句柄流式读 → POST/流给 Backend → stdio 给 Worker”（缺口 G7）。不得依赖 `acde:fs` 私有目录在磁盘上的实际位置（`~/.local/share/acde/files/<id>/`）让 Backend 直接读取，这是未写进文档的实现细节。
-- 传输实测（main）[M]：页面→Backend 流式下载 1.09–1.22 GB/s；POST 0.47–0.94 GB/s，Bun 下单个请求体超过 128 MiB 失败；WebSocket（只在 Bun）消息 ≤4 MiB；页面→Backend→Worker 往返 64 MB 531–703 MB/s；4K 视口 40 块 512² 瓦片 35–40 ms。分块建议：HTTP 单个请求 ≤64 MiB，WebSocket 消息 ≤4 MiB（G18）。
+- 传输实测（main）[M]：页面→Backend 流式下载 1.07–1.22 GB/s；POST 0.48–0.79 GB/s，Bun 下单个请求体超过 128 MiB 失败；WebSocket（只在 Bun）消息 ≤4 MiB；页面→Backend→Worker 往返 64 MB 768–899 MB/s；4K 视口 40 块 512² 瓦片 34–46 ms。分块建议：HTTP 单个请求 ≤64 MiB，WebSocket 消息 ≤4 MiB（G18）。
 

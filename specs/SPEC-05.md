@@ -1,6 +1,6 @@
 # SPEC-05 — CPU/GPU Operator & Scheduler / 算子调度
 
-> 状态：Draft for Implementation · 版本：1.2.0（2026-11-21 平台修订 v1.2） · 语言：C++17 + TypeScript · 责任层：S4/S5
+> 状态：Draft for Implementation · 版本：1.2.2（2026-11-21 平台修订 v1.2；实测数据换成 libacde `666d8f0` 的结果） · 语言：C++17 + TypeScript · 责任层：S4/S5
 
 ## 1. 目标与边界
 
@@ -57,10 +57,10 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 
 以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
 
-- WebGPU 实测（macOS，main）[M]：4096² f32 的 pass（workgroup 共享内存 + 原子直方图）2.0–3.0 ms（timestamp-query），`mapAsync` 回读 64 MB 4.5 ms 且不阻塞主线程。WebGL2 散射法做同样的直方图需要 142–240 ms [M]，因此 WebGL2 只作显示回退，不作计算后端。
+- WebGPU 实测（macOS，main）[M]：4096² f32 的 pass（workgroup 共享内存 + 原子直方图）2.9–4.6 ms（timestamp-query），`mapAsync` 回读 64 MB 3.2–6.9 ms 且不阻塞主线程。WebGL2 散射法做同样的直方图需要 74–170 ms [M]，因此 WebGL2 只作显示回退，不作计算后端。
 - 派发单维上限 65535（标准值）：像素数 ÷ workgroup 大小超过 65535 时（如 4096²、workgroup 256 得到 65536）必须用二维或三维派发 [M]。
 - Worker 里没有 WebGPU [S]：所有 GPU 提交都在页面主线程，调度器必须是异步的。
 - 2D canvas 边长超过 4096 无法回读，`toBlob`/`toDataURL` 只出 PNG（G23）[S]：文档像素和导出不经 2D canvas；编码器用 WASM/C++。
-- `navigator.hardwareConcurrency` 固定报 4 [S]：模式 W 的 Worker 数不能据此确定；原生 Worker 用 `std::thread::hardware_concurrency()`（实测 10）。原生 4096² 盒式模糊：1 线程 845–869 ms，10 线程 204–288 ms [M]（main）。会话的目标 CPU 基线为 x86-64-v3（AVX2/BMI2，内核即按 v3 构建）[S]。
-- 模式 W 已在 main 源码构建上实测：转移 64 MB 0.6–0.8 ms，8 个 Worker 约 5 倍加速 [M]；Worker 尚未进入正式发布。不能向 Worker 传 SharedArrayBuffer，所以 WASM 不能多线程（缺口 G1），并行按瓦片转移实现。
+- `navigator.hardwareConcurrency` 固定报 4 [S]：模式 W 的 Worker 数不能据此确定；原生 Worker 用 `std::thread::hardware_concurrency()`（实测 10）。原生 4096² 盒式模糊：1 线程 795–868 ms，10 线程 199–221 ms [M]（main）。会话的目标 CPU 基线为 x86-64-v3（AVX2/BMI2，内核即按 v3 构建）[S]。
+- 模式 W 已在 main 源码构建上实测：转移 64 MB 0.7–0.8 ms，8 个 Worker 4.9–5.4 倍加速 [M]；Worker 尚未进入正式发布。不能向 Worker 传 SharedArrayBuffer，所以 WASM 不能多线程（缺口 G1），并行按瓦片转移实现。
 

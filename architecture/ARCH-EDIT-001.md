@@ -1,7 +1,7 @@
 # Dopame OS 上的 Agent 原生图像编辑器：C++17 分层架构与底层接口规范
 
 **文档编号**：ARCH-EDIT-001  
-**版本**：1.2.1（按平台源码、main 源码构建实测与 RFC 一致性修订；2026-11-21 上游差分，待 ADR 审批）  
+**版本**：1.2.2（按平台源码、main 源码构建实测与 RFC 一致性修订；2026-11-21 两轮上游差分，待 ADR 审批）  
 **基线日期**：2026-11-20 · **修订日期**：2026-11-21（v1.1 变更见 [CHANGELOG](../CHANGELOG.md)）  
 **实现目标**：Dopame OS 优先、macOS / Windows / Linux 开发宿主可运行、C++17 高性能内核、Agent 原生文档编辑  
 **适用对象**：前端、图像算法、渲染、OS 适配、Agent、QA、构建与安全团队
@@ -12,7 +12,7 @@
 
 ## 0. 一页决策摘要
 
-**ADR-001（v1.1 修订）** — **C++17 是文档真相源、事务、资产 I/O 与 CPU 算子的主实现语言；交互路径上的 GPU 算子用 WGSL 编写，在页面的 WebGPU 上执行。** 原因：平台没有任何把原生进程的 GPU 结果零拷贝送进页面的接口（不支持 `importExternalTexture`，`launch.embed` 返回 501）；而页面 WebGPU 已支持 compute、原子操作、workgroup 共享内存和异步 `mapAsync`，并与显示共用同一个 GPU 设备（main 实测 4096² 计算 pass 2–3 ms）[S][M]。C++17 必须提供每个 GPU 算子的 CPU 参考实现（golden）。Metal/D3D12/Vulkan 原生后端降为可选，只用于离线导出和批处理，待平台缺口 G3 解决后再评估能否参与显示。TypeScript 负责 UI、应用编排和 GPU 调度胶水。业务数据不得在 JS 中复制成另一个权威文档。
+**ADR-001（v1.1 修订）** — **C++17 是文档真相源、事务、资产 I/O 与 CPU 算子的主实现语言；交互路径上的 GPU 算子用 WGSL 编写，在页面的 WebGPU 上执行。** 原因：平台没有任何把原生进程的 GPU 结果零拷贝送进页面的接口（不支持 `importExternalTexture`，`launch.embed` 返回 501）；而页面 WebGPU 已支持 compute、原子操作、workgroup 共享内存和异步 `mapAsync`，并与显示共用同一个 GPU 设备（main 实测 4096² 计算 pass 3–5 ms）[S][M]。C++17 必须提供每个 GPU 算子的 CPU 参考实现（golden）。Metal/D3D12/Vulkan 原生后端降为可选，只用于离线导出和批处理，待平台缺口 G3 解决后再评估能否参与显示。TypeScript 负责 UI、应用编排和 GPU 调度胶水。业务数据不得在 JS 中复制成另一个权威文档。
 
 **ADR-002（v1.2.1 修订）** — **Dopame 只适配，不侵入核心**：JS 页面负责视图与 WebGPU 执行；App Backend（Dopame OS 上由 Bun 运行，否则 Node）负责受控 RPC，并用 `child_process` 拉起 C++17 原生 Worker；Worker 负责文档、事务、编解码与 CPU 算子。第三方应用**不能定义**服务，也不能用 `ctx.spawn`、`acde:inspect`、shell 模块；但**可以**在清单 `services` 中声明并使用当前桌面提供的服务 [S]。这些服务不是 acde-RFC 标准接口，只存在于对应的桌面，并且不校验调用方（G17；经 dopame 的会话总管甚至能通到以 root 运行的系统总管，G29），所以编辑器的核心功能和安全决策**不得依赖**它们：清单**不声明** `desk`、`store`；如为 AI 功能声明 `assistant`，只用对话类方法，不调 `waiting.*`、`secrets.*`、`setModelProvider`、`settings.*`、`plugins.*`（Dopame 修复 G17 后，这类调用可能被拒绝）。跨应用系统级 Agent（A0，需要 `inspect`）只有在编辑器作为第一方桌面组件发布时才成立。
 
@@ -40,7 +40,7 @@
 |---|---|---|---|---|
 | 独立应用常用 | `acde:window`, `acde:apps`, `acde:open` | [S] ✅ | [M] ✅ | 窗口、应用互通 |
 | 能力探测 | `acde:capabilities` | [S] ❌ 不安装（管家构造的 tier 没有 `capabilities`） | [S][M] ❌ 不安装（启动器 `tier: null`） | 两种形态都要用 `try { await import('acde:x') }` 探测（G15） |
-| 文件与关联 | `acde:fs`, `acde:openPath`, `acde:handlers` | [S] ✅ 全部根、借出文件夹 | [M] ⚠️ `fs` 只有私有目录（0.1.2） | 文件选择、授权根、分块导入与交付 |
+| 文件与关联 | `acde:fs`, `acde:openPath`, `acde:handlers` | [S] ✅ 全部根、借出文件夹 | [M] ⚠️ `fs` 只有私有目录（main） | 文件选择、授权根、分块导入与交付 |
 | 原生程序 | `acde:launch` | [S] `start` ✅（argv 必须匹配已安装 `.desktop`，结果是窗口，没有 stdio）；`embed` ❌ 501 | [M] ❌ 501 | **不用作 Worker 通道**；Worker 由 Backend `child_process` 拉起 |
 | 终端 | `acde:terminal` | [S] ✅ | ❌ | 仅开发/诊断 |
 | Linux 系统模块 | `acde:network`, `acde:office`, `acde:system`, `acde:bluetooth`, `acde:audio`, `acde:devices`, `acde:power`, `acde:input`, `acde:display` | [S] ✅（进程内模块） | ❌ macOS | OS 可选集成，图像内核不依赖 |
@@ -69,7 +69,7 @@
 
 | 平台约束（v1.1） | 设计后果 | 证据 |
 |---|---|---|
-| `acde:fs` 整文件读写最多 64 MiB；`readRange`、`writeChunk` 每次最多 16 MiB（超限返回 `EFBIG`/413）；`getFile()` 超过 64 MiB 时按 4 MiB 流式读；实测写 1.3–1.7 GB/s、读 6.2 GB/s | 不能整幅传大 PSD；实现流式资产摄取、版本冲突与事务写入 | [S] libacde `docs/web/fs.md`；[M] 0.1.2 |
+| `acde:fs` 整文件读写最多 64 MiB；`readRange`、`writeChunk` 每次最多 16 MiB（超限返回 `EFBIG`/413）；`getFile()` 超过 64 MiB 时按 4 MiB 流式读；实测写 0.83–1.72 GB/s、读 3.1–5.5 GB/s | 不能整幅传大 PSD；实现流式资产摄取、版本冲突与事务写入 | [S] libacde `docs/web/fs.md`；[M] main |
 | 应用看到的是 root ID 和授权句柄，**没有路径**；平台**没有**把授权交给 Backend 或原生进程的接口；借出文件夹只在管家→应用进程内有效 | 用户文件只能“页面流式读 → POST 给 Backend → 交给 Worker”，多两次拷贝；Access Broker 只能由产品自建（缺口 G7） | [S] fs.md:17-32,72-74 |
 | **WebGPU**：会话中 `wgpu:vulkan` 完整；`gles` 降级（GLES 设备，计算能力未验证）；`detour` 不画 WebGPU 画布；`cpu` 没有；宿主 macOS/Linux 可用，Windows 没有；支持 compute、原子操作、`mapAsync`、timestamp；不支持 `importExternalTexture`；Worker 里没有 WebGPU | **交互 GPU 算子在页面 WebGPU 上执行（ADR-001）**；没有 WebGPU 时走 CPU 回退 | [S] render-gpu.md:89-121；[M] 0.1.2 |
 | **WebGL1/2** 各平台可用（在 wgpu 上实现）；没有 PBO、Transform Feedback、计时查询；`readPixels` 同步阻塞；上下文可以恢复 | 作为没有 WebGPU 时的显示回退；回读改用 WebGPU `mapAsync` | [S] webgl.md；[M] |
@@ -277,14 +277,14 @@ repo/
 | T02 | ~~`acde:launch.start` 启动 Worker~~ → **Backend `child_process` 启动随包 Worker** | 三平台可启动、通信并随应用退出回收 | — | [S] `launch.start` 只接受已安装 `.desktop`、没有 stdio、宿主上 501 → 改用 Backend；[M] main（macOS 宿主，Bun 和 Node Backend）✅ |
 | T03 | App Backend 的 native child_process、生命周期 | 最后窗口关闭时未丢 journal，进程树全部退出 | OS service/外部授权宿主 | [M] main ✅ 进程组回收；自己 `setsid` 的孙进程在 macOS 上残留；journal 落盘时限 3 秒 |
 | T04 | 大文件 `readRange` 与 `openWrite/writeChunk` | >1GiB 流式往返一致，`ifVersion` 冲突生效 | File System Access API stream（受授权句柄） | [M] ⚠️ 宿主只有私有目录：256 MiB 分块往返 ✅、16/64 MiB 限制 ✅；会话中的用户目录待测 |
-| T05 | 进程间 Tile 传输的吞吐/延迟 | 4K 文档视口 ROI 只传必要 tile，交互不卡顿 | 压缩 tiles/降 LOD，独立预览显示通道 | [M] main ⚠️ 40 块 512² 35–40 ms（约 25–29 fps）→ 只用于视口刷新（ADR-004） |
+| T05 | 进程间 Tile 传输的吞吐/延迟 | 4K 文档视口 ROI 只传必要 tile，交互不卡顿 | 压缩 tiles/降 LOD，独立预览显示通道 | [M] main ⚠️ 40 块 512² 34–46 ms（约 22–29 fps）→ 只用于视口刷新（ADR-004） |
 | T06 | WebGL2 功能与上下文丢失 | 离屏纹理/上传/重建按已支持接口完成 | 主动重新建立 canvas/context/重启视口 | [M] ✅ 可用；没有 PBO；[S] 上下文可恢复 |
 | T07 | **页面 WebGPU（WGSL）** 在会话 `wgpu:vulkan` / macOS / Linux 宿主上 | WGSL 算子与 C++ scalar golden 在容差内一致 | CPU fallback（会话 `cpu` 模式、`detour` 模式的画布、Windows 宿主）；`gles` 降级设备另测 | [M] main macOS ✅（计算 pass 2–3 ms，`mapAsync` 不阻塞）；会话待测 |
 | T08 | `ctx.inspect` 和 A0 权限边界 | Desktop Service 可读 UI 语义，独立 App 不假设有 Shell module | 应用内 A1/A3 仍完整工作 | [S] `inspect` 只给桌面服务（页面上没有定义）；第三方编辑器跳过 A0 |
 | T09 | 独立 App 与 Desktop 增强版打包 | 两个模式分别能启动、权限说明一致 | 拆成单独发行包 | [S] 第三方包装到 `$XDG_DATA_HOME/acde/packages`；原生二进制没有清单字段（缺口 G5） |
 | T10 | Agent 并发冲突/中止 | revision 冲突明确；cancel 不留下半个提交 | 单文档串行 writer + journal | 产品自身逻辑 |
 | T11 | 指针与数位板输入 | 压力、倾角、合并事件采样率满足笔刷需求 | 鼠标插值笔刷；压感功能标为不可用 | [S] ❌ 页面 `pressure` 固定 0.5、合并事件是空壳；合成器也没有 tablet-v2（缺口 G4） |
-| T12 | Worker 与模式 W | Worker 并行、瓦片转移、WASM SIMD | 原生 Worker 或单线程 WASM | [M] main ✅（转移 64 MB 0.6 ms，8 个 Worker 约 5 倍）；SAB 不可传（G1）；尚未进入正式发布 |
+| T12 | Worker 与模式 W | Worker 并行、瓦片转移、WASM SIMD | 原生 Worker 或单线程 WASM | [M] main ✅（转移 64 MB 0.7–0.8 ms，8 个 Worker 约 5 倍）；SAB 不可传（G1）；尚未进入正式发布 |
 | T13 | 运行时版本与形态 | 记录运行时版本或源码提交、`ACDEV_RUNTIME`、会话/宿主、Backend 的 JS 运行时（Bun/Node）、会话的 `ACDE_RENDER` | — | 必填，每次验收记录 |
 | T14 | acde-RFC 一致性 | 目标运行时在 app 范围（第一方发行时加 shell 范围）通过 RFC 一致性测试 | 记录未通过项，按 PLATFORM-BASELINE 降级 | [M] main 宿主 fail：`acde:capabilities` 缺失（会话同样缺失，G15）；`minsize` 事件已被删除（G16）；`apps.list` 返回 501 |
 | T15 | Backend 传输上限 | 在 Bun 与 Node 两种 Backend 下测请求体与 WebSocket 消息上限 | 分块（单个请求 ≤64 MiB，WebSocket 消息 ≤4 MiB） | [M] main：Bun 请求体 128 MiB、WebSocket 消息 ≤4 MiB；Node 没有 WebSocket（G18） |
@@ -335,6 +335,6 @@ repo/
 - [10] [acde 测试 API](https://docs.dopame.ai/zh/guide/testing/)
 - [11] [配置](https://docs.dopame.ai/zh/reference/config/)
 - [12] [MCP / 调试工具](https://docs.dopame.ai/zh/guide/mcp/)
-- [13] [PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.1.0 与 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md) 1.1.0：内网源码 libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b`、dopame `0559a88b`、acde-RFC `3bbf237`；本机从源码构建的 main 实测（v1.1 起优先于 [1]–[12]）
+- [13] [PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.2.0 与 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md) 1.1.1：内网源码 libacde `666d8f0`、acdes `d017ea7`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`；本机从源码构建的 main 实测（v1.1 起优先于 [1]–[12]）
 
 每次升级 Dopame CLI / runtime，必须生成 `API_DIFF.md`（新增/删除方法、能力需求变化、平台差异），运行 `acde check --platform`（或安装版相应命令）、端到端测试和 native ABI 回归。所有协议须可追溯到明确 schema 版本/ADR；未经评审不得破坏下游插件和已有文档兼容性。

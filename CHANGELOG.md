@@ -1,5 +1,23 @@
 # 变更记录
 
+## v1.2.2（2026-11-21）：上游更新差分（18:17）
+
+依据：内网源码 main 18:17 拉取（libacde `666d8f0`、acdes `d017ea7`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2.1 所依据的 libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b` 逐提交做差分（工作区 `docs/platform/差分分析_2026-11-21_1817.md`）。运行时库有变化，本机重新构建的二进制（SHA256 `196bfe78…`）与 v1.2.1 实测所用的不同，四个实验工程已全部重跑，旧结果已删除。
+
+### 新增
+- PLATFORM-BASELINE 2.2.0：PC-IPC-09（启动时交给页面的端口，`linePort`）。运行时已支持，但 acdes main 不发、宿主没有管家，第三方应用拿不到；它只走 JSON（单行 ≤262144 字节），不是数据通道，不改变 G2、G3、G7。
+
+### 更新
+- PC-CMP-01：MessagePort 一端关闭时，另一端收到 `close` 事件。
+- PC-GFX-05：会话 GPU 路径提速（页面挂 fence 提交、合成器在 GPU 上等、一帧一次 vello、按绘制区域切块；上游实测，本机未验证）。G13 的限制不变。
+- G8：上游 acdev main 落后于 libacde main，两者编不到一起；本机构建补了两处不改变行为的处理。
+- G26：libacde 运行时与 SDK 已接受 `MIN_API_LEVEL..=API_LEVEL`（目前都是 1），acdes 管家仍要求完全相等。PLATFORM-ADAPTATION 1.1.1 的 F17 补充这一点；它的“依据”从过时的 2.0.0 更正为 2.2.0。
+- 实测数据（PLATFORM-BASELINE §3；SPEC-03、SPEC-05、SPEC-06、SPEC-07 升到 1.2.2；ARCH-EDIT-001 1.2.2）：全部换成新二进制的结果。功能结论没有任何变化（RFC 一致性与内存上限的输出逐字节相同，`acde:capabilities` 仍缺失，Bun 请求体仍以 128 MiB 为限，WebSocket 消息仍 ≤4 MiB）。数值大多在原有波动范围内；明显变化的是 WebGL2 散射直方图（142–240 → 74–170 ms）和 headless rAF 间隔（p50 约 20.5 → 17.6–18.4 ms），原因未查明。WebGPU 计算 pass 2.9–4.6 ms（原 2.0–3.0 ms），区间有重叠，不作为结论。
+- 更正：ARCH-EDIT-001 的 `acde:fs` 一行和平台能力表仍引用 0.1.2 的实测，改为 main。
+
+### 未改动
+- G17（libacde 服务宿主仍丢掉 `caller`）、G29–G32、ADR 与 SPEC-01–13 的条款；派生文件（Atlas、PDF、drawio、xlsx）仍是 v1.0。
+
 ## v1.2.1（2026-11-21）：上游更新差分
 
 依据：内网源码 main 12:10 拉取（libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2 所依据的 acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab` 逐提交做差分（工作区 `docs/platform/差分分析_2026-11-21.md`）。运行时库没有变化；acdev 只改了 `acdev vm`，重新构建的二进制与实测所用完全相同，所以实测数据和性能相关的条款都不变。

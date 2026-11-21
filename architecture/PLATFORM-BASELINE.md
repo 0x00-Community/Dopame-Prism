@@ -1,6 +1,6 @@
 # PLATFORM-BASELINE：Dopame 平台能力基线
 
-**文档编号**：PLATFORM-BASELINE · **版本**：2.1.0 · **日期**：2026-11-21（上游 12:10 更新后）
+**文档编号**：PLATFORM-BASELINE · **版本**：2.2.0 · **日期**：2026-11-21（上游 18:17 更新后）
 **用途**：ARCH-EDIT-001 与 SPEC-01–13 所依赖的平台事实只在本文件维护（规范性）。条款级的适配状态见 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md)。
 **详细证据**（规格包之外）：`work_space/dopame/docs/platform/Dopame平台分析.md`（行号级引用、实测原始数据路径）。
 
@@ -8,8 +8,8 @@
 
 | 项 | 内容 |
 |---|---|
-| 源码 [S] | 内网 main：libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b`、dopame `0559a88b`、acde-RFC `3bbf237`（2026-11-21 12:10 拉取）。与 2.0.0 所依据的 acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab` 的逐提交差分见工作区 `docs/platform/差分分析_2026-11-21.md` |
-| 实测 [M] | **本机从源码构建的 main**（libacde `1cb32a6` + acdev `8729c3b`，`--profile dist`，SHA256 `3076f8f8…`；三次构建一致，acdev `7b27e09` 与 `8729c3b` 的二进制相同，所以实测对最新版有效），CLI 也来自 main；macOS 26.5 / Apple M4 宿主窗口。只采用最新版本的实测，旧版本结果已删除 |
+| 源码 [S] | 内网 main：libacde `666d8f0`、acdes `d017ea7`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`（2026-11-21 18:17 拉取）。与 2.1.0 所依据的 libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b` 的逐提交差分见工作区 `docs/platform/差分分析_2026-11-21_1817.md`（更早一轮见 `差分分析_2026-11-21.md`） |
+| 实测 [M] | **本机从源码构建的 main**（libacde `666d8f0` + acdev `ba6efaa`，`--profile dist`，SHA256 `196bfe78…`；acdev 落后于 libacde，构建时补了一处不改变行为的兼容处理，见 §6），CLI 也来自 main；macOS 26.5 / Apple M4 宿主窗口。二进制相对 2.1.0 有变化，全部实测已重跑；只采用最新版本的实测，旧结果已删除 |
 | 未验证 [U] | Dopame OS 会话真机（x86_64 + 真实 Vulkan GPU）、Windows 宿主 |
 | 编号规则 | 能力 `PC-<域>-<nn>`；缺口 `G<n>`（**一经发布不重排，只追加**）；域：GFX 图形、CMP 计算、INP 输入、CLR 色彩显示、FS 文件、IPC 通信、PRC 进程、SEC 安全、SYS 系统与服务、STD 标准、DST 分发 |
 | 形态与级别 | **S** = Dopame OS 会话（acdes，有管家）；**H** = 宿主窗口（acdev 单 App 启动器）；**3P** = 第三方应用（本编辑器）；**Sys** = 系统应用；**D** = 桌面页 |
@@ -31,15 +31,15 @@
 
 | ID | 能力 | S | H | 限制与实测（[M] 均为 main / macOS） |
 |---|---|---|---|---|
-| PC-GFX-01 | WebGPU（compute、storage、原子操作、共享内存、`mapAsync`、timestamp） | ⚠️ `wgpu:vulkan` 完整；`gles` 降级（GLES 设备，计算能力未验证）；`detour` 不画 WebGPU 画布；`cpu` 没有 | ✅ macOS/Linux；❌ Windows | 计算 pass 2.0–3.0 ms；`mapAsync` 64 MB 4.5 ms 不阻塞；单维派发上限 65535；与渲染器共用一个设备 |
+| PC-GFX-01 | WebGPU（compute、storage、原子操作、共享内存、`mapAsync`、timestamp） | ⚠️ `wgpu:vulkan` 完整；`gles` 降级（GLES 设备，计算能力未验证）；`detour` 不画 WebGPU 画布；`cpu` 没有 | ✅ macOS/Linux；❌ Windows | 计算 pass 2.9–4.6 ms；`mapAsync` 64 MB 3.2–6.9 ms（一次 16.4 ms）不阻塞；单维派发上限 65535；与渲染器共用一个设备 |
 | PC-GFX-02 | 外部纹理导入 | ❌ | ❌ | `importExternalTexture` 抛 NotSupportedError |
-| PC-GFX-03 | WebGL2 | ✅ | ✅ | 卷积 2.2–2.3 ms；没有 PBO、Transform Feedback、计时查询；`readPixels` 同步 |
+| PC-GFX-03 | WebGL2 | ✅ | ✅ | 卷积 2.2 ms；没有 PBO、Transform Feedback、计时查询；`readPixels` 同步 |
 | PC-GFX-04 | 2D canvas | ⚠️ | ⚠️ | 边长 >4096 无法回读；只导出 PNG；回读同步 |
-| PC-GFX-05 | 绘制模式 | `wgpu:vulkan` / `detour`（点名）/ `gles` / `cpu` | Metal/Vulkan/DX12 | `gles` 与 `cpu` 下页面本身由 CPU 画；WebGPU：`gles` 降级、`detour` 不画 WebGPU 画布、`cpu` 没有 |
-| PC-CMP-01 | Web Worker | ✅ | ✅ | 只在 main（尚未发布）；转移 64 MB 0.6–0.8 ms；8 个 Worker 约 5 倍；Worker 内没有 WebGPU、OffscreenCanvas、IndexedDB |
+| PC-GFX-05 | 绘制模式 | `wgpu:vulkan` / `detour`（点名）/ `gles` / `cpu` | Metal/Vulkan/DX12 | `gles` 与 `cpu` 下页面本身由 CPU 画；WebGPU：`gles` 降级、`detour` 不画 WebGPU 画布、`cpu` 没有。会话 GPU 路径（`666d8f0`/`d017ea7` 起）：页面挂 fence 提交、合成器在 GPU 上等、一帧一次 vello、按绘制区域切块（上游压力页 24 → 123 fps，[U]） |
+| PC-CMP-01 | Web Worker | ✅ | ✅ | 只在 main（尚未发布）；MessagePort 一端关闭时另一端收到 `close`（libacde `666d8f0` 起）；转移 64 MB 0.7–0.8 ms；8 个 Worker 4.9–5.4 倍；Worker 内没有 WebGPU、OffscreenCanvas、IndexedDB |
 | PC-CMP-02 | SAB 跨 Worker | ❌ | ❌ | 不能克隆 |
-| PC-CMP-03 | WASM | ⚠️ | ⚠️ | SIMD 19.4 GB/s、memory64、4 GiB；没有 pthreads |
-| PC-CMP-05 | 原生多线程（Backend 拉起的 Worker） | ✅ | ✅ | 4096² 模糊：10 线程 204–288 ms，1 线程 845–869 ms，页面 JS 单线程 736–749 ms |
+| PC-CMP-03 | WASM | ⚠️ | ⚠️ | SIMD 17.5–20.0 GB/s、memory64、4 GiB；没有 pthreads |
+| PC-CMP-05 | 原生多线程（Backend 拉起的 Worker） | ✅ | ✅ | 4096² 模糊：10 线程 199–221 ms，1 线程 795–868 ms，页面 JS 单线程 742–777 ms |
 | PC-CMP-06 | `hardwareConcurrency` | 4 | 4 | 写死 |
 | PC-INP-01 | 页面指针事件 | ⚠️ 只有鼠标 | ⚠️ | `pressure` 固定 0.5；合并事件是空壳；每帧只留最后一个 move |
 | PC-INP-02 | 合成器输入 | ⚠️ | — | 读 evdev；没有 tablet-v2、触摸；键盘布局只有 US |
@@ -47,14 +47,15 @@
 | PC-CLR-01 | 页面色彩 | ❌ 广色域 | ❌ | 只有 sRGB 8 bit |
 | PC-CLR-02 | 合成与扫描输出 | ⚠️ | — | legacy KMS；XRGB8888；没有色彩管理和 HDR；没有 overlay 平面；GPU 合成用最近邻缩放 |
 | PC-CLR-03 | 呈现时序 | ❌ | — | 没有 presentation-time、tearing-control |
-| PC-FS-01 | `acde:fs` | ✅ 全部根 | ⚠️ 只有私有目录 | 整文件 64 MiB、范围读写每次 16 MiB（EFBIG/413）；写 1.15–1.85 GB/s，读 4.3–4.6 GB/s |
+| PC-FS-01 | `acde:fs` | ✅ 全部根 | ⚠️ 只有私有目录 | 整文件 64 MiB、范围读写每次 16 MiB（EFBIG/413）；写 0.83–1.72 GB/s，读 3.1–5.5 GB/s（256 MB 分块） |
 | PC-FS-04 | 把授权交给 Backend/原生进程 | ❌ | ❌ | — |
 | PC-FS-06 | 大文件在页面内传递 | ⚠️ | ⚠️ | 超过 64 MiB 的 File/Blob 不能 postMessage、fetch、存 IndexedDB、经 WebSocket 发送，只能 `stream()` 每次读 4 MiB；句柄不能持久化；没有文件监听 |
-| PC-IPC-01 | 页面→Backend HTTP | ✅ | ✅ | Bun：RTT p50 0.09 ms，流式 1.09 GB/s，**请求体上限 128 MiB**；Node：RTT 0.14 ms，流式 1.22 GB/s，256 MB POST 正常 |
-| PC-IPC-02 | 页面↔Backend WebSocket | ✅ 只在 Bun | ⚠️ | Bun：1 KB RTT p50 0.058 ms；**消息 ≤4 MiB**（8 MiB 起失败）；Node：没有 WebSocket |
-| PC-IPC-04 | Backend↔原生 Worker（stdio） | ✅ | ✅ | 5.3–7.5 GB/s；页面→Backend→Worker 往返 64 MB 531–703 MB/s |
-| PC-IPC-06 | 4K 视口瓦片刷新（40 块 512²） | ✅ | ✅ | 35–40 ms（约 25–29 fps 当量） |
+| PC-IPC-01 | 页面→Backend HTTP | ✅ | ✅ | Bun：RTT p50 0.10–0.11 ms，流式 1.07–1.20 GB/s，**请求体上限 128 MiB**；Node：RTT 0.16 ms，流式 1.22 GB/s，256 MB POST 正常 |
+| PC-IPC-02 | 页面↔Backend WebSocket | ✅ 只在 Bun | ⚠️ | Bun：1 KB RTT p50 0.045–0.057 ms；**消息 ≤4 MiB**（8 MiB 起失败）；Node：没有 WebSocket |
+| PC-IPC-04 | Backend↔原生 Worker（stdio） | ✅ | ✅ | 5.7–8.7 GB/s；页面→Backend→Worker 往返 64 MB 768–899 MB/s |
+| PC-IPC-06 | 4K 视口瓦片刷新（40 块 512²） | ✅ | ✅ | 34–46 ms（约 22–29 fps 当量） |
 | PC-IPC-07 | 页面↔原生共享内存 | ❌ | ❌ | — |
+| PC-IPC-09 | 启动时交给页面的端口（`linePort`） | ❌ 运行时支持，acdes main 不发 | ❌ 没有管家 | 管家在欢迎消息带 `port` 时，页面在 `load` 后收到一个 `MessagePort`，另一端由管家决定（`connectBackend`，应用调用 403）；只走 JSON，单行 ≤262144 字节；不是数据通道，不改变 G2、G3、G7 |
 | PC-PRC-01 | Backend 生命周期 | ✅ | ✅ | **在 Dopame OS 上跑在 Bun 上**（PATH 中有 Bun 时优先用 Bun，否则 Node ≥22.3）；崩溃 0.5 秒后重启，每分钟最多 3 次；向进程组 SIGTERM，3 秒后 SIGKILL；Linux 另加 PDEATHSIG |
 | PC-PRC-03 | 应用崩溃 | 不重启 | 不重启 | 向桌面发 `windowcrash` |
 | PC-PRC-04 | 内存 | ⚠️ | ⚠️ | `heapMb` 256：JS 到 240 MB 时页面被终止；ArrayBuffer 4 GiB 不受限；没有内存压力事件 |
@@ -96,7 +97,7 @@
 | G5 | DST | P0 | S/H | 第三方原生组件没有清单字段、签名、按架构分发，会被当作网页资源公开 | SPEC-13 M2/M4 |
 | G6 | SEC | P0 | S/H | 没有沙箱；页面 realm 能拿到 `sys` | SPEC-08 M4、SPEC-11 M5 的平台强制 |
 | G7 | FS | P0 | S/H | 文件授权无法交给 Backend/原生进程 | SPEC-07 M3、SPEC-08 M1 |
-| G8 | DST | P0 | S/H | 运行时没有可用的发布（npm 0.1.1、0.1.2 只发了一半）；源码构建依赖内网注册表令牌；没有 qcow2/aarch64 镜像，`acdev vm` 不认 ISO | G0 验收 |
+| G8 | DST | P0 | S/H | 运行时没有可用的发布（npm 0.1.1、0.1.2 只发了一半）；源码构建依赖内网注册表令牌；上游 acdev main 可能落后于 libacde main 而无法一起编译（2026-11-21：`render::Layer.areas`、`acss_taffy`）；没有 qcow2/aarch64 镜像，`acdev vm` 不认 ISO | G0 验收 |
 | G9 | GFX | P1 | S/H | Worker 里没有 WebGPU；没有计算队列和优先级；Windows 没有 WebGPU | SPEC-05 M6 |
 | G10 | CLR | P1 | S/H | 画布没有 P3/HDR/16F；合成器只有 XRGB8888，没有色彩管理 | SPEC-04 M5 的广色域预览 |
 | G11 | PRC | P1 | S/H | 超过 `heapMb` 直接终止，没有内存压力事件；`suspend/resume` 不发送；应用崩溃不重启 | SPEC-03 M4、SPEC-10 M3/M5 |
@@ -114,7 +115,7 @@
 | G23 | GFX | P1 | S/H | 2D canvas 边长 >4096 无法回读；`toBlob`/`toDataURL` 只出 PNG；回读同步 | SPEC-03、SPEC-05（文档像素不进 2D canvas） |
 | G24 | FS | P1 | S/H | 超过 64 MiB 的 File/Blob 不能经 postMessage、fetch、IndexedDB、WebSocket 传递；fetch 请求体整体缓冲；句柄不能持久化；没有文件监听 | SPEC-07 M1/M3、SPEC-10 |
 | G25 | PRC | P1 | S/H | 没有全屏；每个窗口一个进程；渲染线程 panic 结束整个应用；rAF 至少约 2 帧延迟 | S7 多窗口面板、SPEC-10 |
-| G26 | DST | P1 | S/H | 包的 `apiLevel` 必须与运行时完全一致；SDK 不在 npm 上；uikit 私有 | SPEC-13 |
+| G26 | DST | P1 | S/H | 契约升级后已安装的包立即失效：libacde 运行时与 SDK 已改为接受 `MIN_API_LEVEL..=API_LEVEL`，但两者目前都是 1；acdes 管家仍要求 `apiLevel` 完全相等。SDK 不在 npm 上；uikit 私有 | SPEC-13 |
 | G27 | WEB | P2 | S/H | UI 兼容：没有 top layer、`@container`；shadow root 样式泄漏；FontFace(ArrayBuffer) 不注册；没有 `<input type=color>` 和 EyeDropper；应用不能截屏 | S7 |
 | G28 | DST | P2 | — | 工具：CDP 没有 Tracing/GPU；Worker 和 Backend 不是调试目标；没有 HMR；不能合成笔输入；e2e 不在 CI | SPEC-12 |
 | G29 | SEC | P0 | S | 声明 `store` 的应用能让系统总管以 root 静默安装官方仓库的包或整体更新系统（用户是管理员时策略直接放行）；请求的 purpose 写死为“用户在商店里点了…”，审计中看起来是用户本人的操作 | SPEC-08、SPEC-13 |
@@ -128,4 +129,4 @@
 |---|---|---|
 | npm 0.1.1 | 已发布，过旧 | 不使用 |
 | 0.1.2 | 只发了一半 | 不再使用（已被 main 取代） |
-| **main（源码构建）** | 本机可复现构建：工作区 `build/build-main.sh`（taffy/acss 从源码替换，不需要注册表令牌）；acdev `8729c3b` 与 `7b27e09` 构建出的二进制完全相同 | **当前所有实测的依据**；上游更新后重新构建，二进制变了才重测，旧结果删除 |
+| **main（源码构建）** | 本机可复现构建：工作区 `build/build-main.sh`（taffy/acss 从源码替换，不需要注册表令牌；acdev 落后于 libacde 时先离线补锁，并在 `hostwin` 补上 `Layer.areas` 的空值，行为与之前相同）；当前 libacde `666d8f0` + acdev `ba6efaa`，SHA256 `196bfe78…` | **当前所有实测的依据**；上游更新后重新构建，二进制变了才重测，旧结果删除 |
