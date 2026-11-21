@@ -548,3 +548,199 @@ TEST(adjust_identity_parameters_keep_every_colour) {
   }
   CHECK_EQ(bad, 0L);
 }
+
+namespace {
+
+AdjustParams curves(bool inverted) {
+  AdjustParams p = kind(AdjustKind::Curves);
+  for (int i = 0; i < 256; ++i) {
+    p.lut[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(inverted ? 255 - i : i);
+  }
+  return p;
+}
+
+AdjustParams bc(int brightness, int contrast) {
+  AdjustParams p = kind(AdjustKind::BrightnessContrast);
+  p.brightness = brightness;
+  p.contrast = contrast;
+  return p;
+}
+
+AdjustParams posterize(int levels) {
+  AdjustParams p = kind(AdjustKind::Posterize);
+  p.posterize = levels;
+  return p;
+}
+
+}
+
+TEST(adjust_curves_golden) {
+  AdjustParams id = curves(false);
+  AdjustParams inv = curves(true);
+  CHECK((one(id, {10, 200, 255, 255}) == Px{10, 200, 255, 255}));
+  CHECK((one(inv, {10, 200, 255, 255}) == Px{245, 55, 0, 255}));
+  CHECK((one(inv, {12, 34, 56, 0}) == Px{12, 34, 56, 0}));
+  CHECK((one(inv, {0, 128, 255, 255}, 128) == Px{128, 127, 127, 255}));
+  AdjustParams step = kind(AdjustKind::Curves);
+  for (int i = 0; i < 256; ++i) {
+    step.lut[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(i < 100 ? 7 : 250);
+  }
+  CHECK((one(step, {99, 100, 0, 200}) == Px{7, 250, 7, 200}));
+  long bad = 0;
+  for (int v = 0; v < 256; ++v) {
+    bad += levels_grey(id, v) != v ? 1 : 0;
+    bad += levels_grey(inv, v) != 255 - v ? 1 : 0;
+  }
+  CHECK_EQ(bad, 0L);
+}
+
+TEST(adjust_brightness_contrast_golden) {
+  CHECK_EQ(levels_grey(bc(0, 0), 0), 0);
+  CHECK_EQ(levels_grey(bc(0, 0), 77), 77);
+  CHECK_EQ(levels_grey(bc(0, 0), 255), 255);
+  CHECK_EQ(levels_grey(bc(150, 0), 100), 250);
+  CHECK_EQ(levels_grey(bc(150, 0), 200), 255);
+  CHECK_EQ(levels_grey(bc(-150, 0), 100), 0);
+  CHECK_EQ(levels_grey(bc(-150, 0), 200), 50);
+  CHECK_EQ(levels_grey(bc(0, 100), 127), 77);
+  CHECK_EQ(levels_grey(bc(0, 100), 128), 178);
+  CHECK_EQ(levels_grey(bc(0, 100), 100), 0);
+  CHECK_EQ(levels_grey(bc(0, 100), 200), 255);
+  CHECK_EQ(levels_grey(bc(0, -50), 0), 64);
+  CHECK_EQ(levels_grey(bc(0, -50), 100), 114);
+  CHECK_EQ(levels_grey(bc(0, -50), 255), 191);
+  CHECK((one(bc(150, 0), {100, 100, 100, 255}, 128) == Px{175, 175, 175, 255}));
+  CHECK((one(bc(150, 0), {200, 200, 200, 255}, 128) == Px{228, 228, 228, 255}));
+  CHECK((one(bc(150, 0), {9, 9, 9, 0}) == Px{9, 9, 9, 0}));
+}
+
+TEST(adjust_posterize_golden) {
+  CHECK_EQ(levels_grey(posterize(2), 0), 0);
+  CHECK_EQ(levels_grey(posterize(2), 127), 0);
+  CHECK_EQ(levels_grey(posterize(2), 128), 255);
+  CHECK_EQ(levels_grey(posterize(2), 255), 255);
+  CHECK_EQ(levels_grey(posterize(4), 42), 0);
+  CHECK_EQ(levels_grey(posterize(4), 43), 85);
+  CHECK_EQ(levels_grey(posterize(4), 100), 85);
+  CHECK_EQ(levels_grey(posterize(4), 200), 170);
+  CHECK_EQ(levels_grey(posterize(4), 213), 255);
+  CHECK((one(posterize(2), {127, 128, 255, 255}, 128) == Px{63, 192, 255, 255}));
+  long bad = 0;
+  for (int v = 0; v < 256; ++v) {
+    bad += levels_grey(posterize(255), v) != (v == 127 ? 128 : v) ? 1 : 0;
+  }
+  CHECK_EQ(bad, 0L);
+}
+
+TEST(adjust_new_kinds_match_reference_under_selection) {
+  const int w = 300;
+  const int h = 130;
+  Bytes src = photo(w, h, 99);
+  Bytes km(static_cast<std::size_t>(w) * h);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      km[static_cast<std::size_t>(y) * w + x] = static_cast<std::uint8_t>((x * 7 + y * 3) % 256);
+    }
+  }
+  SelectionPtr sel = make_mask(w, h, km);
+  AdjustParams mono = curves(false);
+  for (int i = 0; i < 256; ++i) {
+    mono.lut[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>((i * i) / 255);
+  }
+  for (const AdjustParams &p :
+       {mono, curves(true), bc(-37, 61), bc(150, -50), bc(-150, 100), posterize(5), posterize(2), posterize(255)}) {
+    for (bool masked : {false, true}) {
+      Raster r = from_pixels(w, h, src);
+      apply_adjustment(r, p, pool(), masked ? sel.get() : nullptr);
+      Bytes out = dump(r);
+      long bad = 0;
+      for (std::size_t i = 0; i < out.size(); i += 4) {
+        std::uint8_t k = masked ? km[i / 4] : 255;
+        if (src[i + 3] == 0 || k == 0) {
+          bad += std::memcmp(out.data() + i, src.data() + i, 4) != 0 ? 1 : 0;
+          continue;
+        }
+        std::array<std::uint8_t, 3> e = expected(p, src.data() + i, k);
+        bad += out[i] != e[0] || out[i + 1] != e[1] || out[i + 2] != e[2] || out[i + 3] != src[i + 3] ? 1 : 0;
+      }
+      CHECK_EQ(bad, 0L);
+    }
+  }
+}
+
+TEST(adjust_new_kinds_service_and_errors) {
+  Env env;
+  Json doc_json = env.create(64, 32);
+  std::string doc = doc_json["document_id"];
+  std::string bg = doc_json["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {100, 100, 100, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 64}, {"h", 32}}}}}};
+  REQUIRE(env.commit(doc, 0, {fill}).ok());
+  Json lut = Json::array();
+  for (int i = 0; i < 256; ++i) {
+    lut.push_back(255 - i);
+  }
+  Call c = env.commit(doc, 1,
+                      {{{"op", "adjust.apply"}, {"target_id", bg}, {"args", {{"kind", "curves"}, {"lut", lut}}}},
+                       {{"op", "adjust.apply"},
+                        {"target_id", bg},
+                        {"args", {{"kind", "brightness_contrast"}, {"brightness", 50}, {"contrast", 0}}}},
+                       {{"op", "adjust.apply"}, {"target_id", bg}, {"args", {{"kind", "posterize"}, {"levels", 2}}}}});
+  REQUIRE(c.ok());
+  Bytes px = env.read_layer(doc, bg);
+  CHECK_EQ(static_cast<int>(px[0]), 255);
+  CHECK_EQ(static_cast<int>(px[3]), 255);
+
+  REQUIRE(env.commit(doc, 2, {{{"op", "mask.add"}, {"target_id", bg}, {"args", {{"from", "reveal_all"}}}}}).ok());
+  Json half = Json::array();
+  for (int i = 0; i < 256; ++i) {
+    half.push_back(i / 2);
+  }
+  Call m = env.commit(doc, 3,
+                      {{{"op", "adjust.apply"},
+                        {"target_id", bg},
+                        {"args", {{"kind", "curves"}, {"lut", half}, {"channel", "mask"}}}},
+                       {{"op", "adjust.apply"},
+                        {"target_id", bg},
+                        {"args", {{"kind", "posterize"}, {"levels", 3}, {"channel", "mask"}}}}});
+  REQUIRE(m.ok());
+  Call mr = env.call("mask.read", {{"document_id", doc}, {"layer_id", bg}});
+  REQUIRE(mr.binary.size == static_cast<std::size_t>(64 * 32));
+  CHECK_EQ(static_cast<int>(mr.binary.bytes()[0]), 128);
+  CHECK(env.read_layer(doc, bg) == px);
+
+  Json short_lut = lut;
+  short_lut.erase(255);
+  Json big_lut = lut;
+  big_lut[7] = 256;
+  Json neg_lut = lut;
+  neg_lut[0] = -1;
+  Json str_lut = lut;
+  str_lut[3] = "x";
+  Json frac_lut = lut;
+  frac_lut[3] = 1.5;
+  std::uint64_t revision = env.snapshot(doc)["revision"];
+  const std::vector<Json> bad_args = {
+      {{"kind", "curves"}},
+      {{"kind", "curves"}, {"lut", short_lut}},
+      {{"kind", "curves"}, {"lut", big_lut}},
+      {{"kind", "curves"}, {"lut", neg_lut}},
+      {{"kind", "curves"}, {"lut", str_lut}},
+      {{"kind", "curves"}, {"lut", frac_lut}},
+      {{"kind", "curves"}, {"lut", 5}},
+      {{"kind", "brightness_contrast"}, {"brightness", 151}},
+      {{"kind", "brightness_contrast"}, {"brightness", -151}},
+      {{"kind", "brightness_contrast"}, {"contrast", 101}},
+      {{"kind", "brightness_contrast"}, {"contrast", -51}},
+      {{"kind", "brightness_contrast"}, {"contrast", 2.5}},
+      {{"kind", "posterize"}},
+      {{"kind", "posterize"}, {"levels", 1}},
+      {{"kind", "posterize"}, {"levels", 256}},
+  };
+  for (const Json &args : bad_args) {
+    Call e = env.commit(doc, revision, {{{"op", "adjust.apply"}, {"target_id", bg}, {"args", args}}});
+    CHECK_EQ(e.code(), std::string("INVALID_ARGUMENT"));
+  }
+  CHECK_EQ(env.snapshot(doc)["revision"].get<std::uint64_t>(), revision);
+}

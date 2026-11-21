@@ -67,12 +67,15 @@ TEST(service_handshake_and_envelope) {
   CHECK_EQ(env.call("no.such.method", Json::object()).code(), std::string("UNSUPPORTED"));
   Call caps = env.call("capabilities.list", Json::object());
   CHECK_EQ(caps.result()["blend_modes"].size(), static_cast<std::size_t>(13));
-  CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(32));
+  CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(33));
   int found = 0;
   for (const Json &op : caps.result()["ops"]) {
-    found += op == "fill.flood" || op == "gradient.apply" || op == "canvas.resize" || op == "image.resize" ? 1 : 0;
+    found += op == "fill.flood" || op == "gradient.apply" || op == "canvas.resize" || op == "image.resize" ||
+             op == "canvas.crop"
+         ? 1
+         : 0;
   }
-  CHECK_EQ(found, 4);
+  CHECK_EQ(found, 5);
   CHECK_EQ(env.call("job.cancel", {{"job_id", "j1"}}).result()["cancelled"].get<bool>(), false);
 
   InFrame bad;

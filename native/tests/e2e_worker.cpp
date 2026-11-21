@@ -411,6 +411,32 @@ void session(const std::string &worker_path) {
   Response undo_read = call(w, "mask.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", dot}});
   expect(mask_undo.json["ok"] == true && undo_read.binary.size() == 1 && undo_read.binary[0] == 255,
          "undo restores the mask");
+  Json keep{{"x", 5}, {"y", 2}, {"w", 300}, {"h", 100}};
+  Response pre = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", keep}});
+  Response pre_mask = call(w, "mask.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", keep}});
+  Json poster{{"op", "adjust.apply"}, {"target_id", ink}, {"args", {{"kind", "posterize"}, {"levels", 255}}}};
+  Json bright{{"op", "adjust.apply"},
+              {"target_id", ink},
+              {"args", {{"kind", "brightness_contrast"}, {"brightness", 0}, {"contrast", 0}, {"channel", "mask"}}}};
+  Response tuned = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(19, {poster, bright})}});
+  Response mid = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", keep}});
+  Response mid_mask = call(w, "mask.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", keep}});
+  expect(tuned.json["ok"] == true && mid_mask.binary.size() == pre_mask.binary.size() &&
+             std::equal(mid_mask.binary.begin(), mid_mask.binary.end(), pre_mask.binary.begin()) &&
+             mid.binary.size() == pre.binary.size(),
+         "commit adjust.apply posterize + brightness_contrast on the mask");
+  Json crop{{"op", "canvas.crop"}, {"target_id", ""}, {"args", keep}};
+  Response cropped = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(20, {crop})}});
+  const Json &cs = cropped.json["result"]["snapshot"];
+  Response post = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}});
+  Response post_mask = call(w, "mask.read", {{"document_id", doc}, {"layer_id", ink}});
+  expect(cropped.json["ok"] == true && cs["width"] == 300 && cs["height"] == 100 &&
+             cropped.json["result"]["affected"]["structure"] == true && cs["selection"]["bounds"]["x"] == 5 &&
+             cs["selection"]["bounds"]["w"] == 295 && post.binary.size() == mid.binary.size() &&
+             std::equal(post.binary.begin(), post.binary.end(), mid.binary.begin()) &&
+             post_mask.binary.size() == mid_mask.binary.size() &&
+             std::equal(post_mask.binary.begin(), post_mask.binary.end(), mid_mask.binary.begin()),
+         "commit canvas.crop keeps pixels, mask and selection bit-identical");
 
   close(w.to_worker);
   editor::InFrame tail;
@@ -427,7 +453,7 @@ void session(const std::string &worker_path) {
     ++lines;
     parsed = parsed && Json::parse(line, nullptr, false).is_object();
   }
-  expect(lines == 20 && parsed, "journal holds create + 13 commits + 6 undos");
+  expect(lines == 22 && parsed, "journal holds create + 15 commits + 6 undos");
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }

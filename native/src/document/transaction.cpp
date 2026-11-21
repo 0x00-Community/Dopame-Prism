@@ -26,11 +26,14 @@ const std::vector<std::string> kOps = {"layer.create",      "layer.delete",     
                                        "layer.opacity.set", "layer.visibility.set", "layer.blend.set", "layer.reorder",
                                        "layer.translate",   "layer.merge_down",     "stroke.apply",    "fill.apply",
                                        "pixels.clear",      "image.place",          "fill.flood",      "gradient.apply",
-                                       "canvas.resize",     "image.resize",         "layer.transform", "selection.set",
-                                       "selection.wand",    "selection.from_alpha", "selection.invert",
+                                       "canvas.resize",     "canvas.crop",          "image.resize",    "layer.transform",
+                                       "selection.set",     "selection.wand",       "selection.from_alpha",
+                                       "selection.invert",
                                        "selection.feather", "selection.translate",  "selection.clear",
                                        "adjust.apply",      "mask.add",             "mask.delete",
                                        "mask.apply",        "mask.enable",          "pixels.move"};
+
+constexpr std::int64_t kMaxCropCoord = 1 << 20;
 
 struct OpContext {
   const Document &doc;
@@ -453,6 +456,23 @@ AdjustParams parse_adjust(const Json &args) {
     p.hue = adjust_int(args, "hue", -180, 180, 0);
     p.saturation = adjust_int(args, "saturation", -100, 100, 0);
     p.lightness = adjust_int(args, "lightness", -100, 100, 0);
+  } else if (p.kind == AdjustKind::Curves) {
+    const Json &lut = require_field(args, "lut");
+    if (!lut.is_array() || lut.size() != 256) {
+      fail(StatusCode::InvalidArgument, "lut: must be an array of 256 integers 0..255");
+    }
+    for (std::size_t i = 0; i < 256; ++i) {
+      std::int64_t v = as_int(lut[i], "lut");
+      if (v < 0 || v > 255) {
+        fail(StatusCode::InvalidArgument, "lut: must be an array of 256 integers 0..255");
+      }
+      p.lut[i] = static_cast<std::uint8_t>(v);
+    }
+  } else if (p.kind == AdjustKind::BrightnessContrast) {
+    p.brightness = adjust_int(args, "brightness", -150, 150, 0);
+    p.contrast = adjust_int(args, "contrast", -50, 100, 0);
+  } else if (p.kind == AdjustKind::Posterize) {
+    p.posterize = static_cast<int>(get_int_in(args, "levels", 2, 255));
   }
   return p;
 }
@@ -591,6 +611,44 @@ void op_canvas_resize(OpContext &c, const Json &args) {
     }
   }
   install_rasters(c, std::move(out), std::move(masks), width, height);
+}
+
+void op_canvas_crop(OpContext &c, const Json &args) {
+  std::int64_t x = get_int_in(args, "x", -kMaxCropCoord, kMaxCropCoord);
+  std::int64_t y = get_int_in(args, "y", -kMaxCropCoord, kMaxCropCoord);
+  std::int64_t w = get_int_in(args, "w", 0, kMaxCropCoord);
+  std::int64_t h = get_int_in(args, "h", 0, kMaxCropCoord);
+  std::int64_t x0 = std::max<std::int64_t>(x, 0);
+  std::int64_t y0 = std::max<std::int64_t>(y, 0);
+  std::int64_t x1 = std::min<std::int64_t>(x + w, c.state.width);
+  std::int64_t y1 = std::min<std::int64_t>(y + h, c.state.height);
+  if (x1 <= x0 || y1 <= y0) {
+    fail(StatusCode::InvalidArgument, "crop rect does not intersect the canvas");
+  }
+  int dx = -static_cast<int>(x0);
+  int dy = -static_cast<int>(y0);
+  int width = static_cast<int>(x1 - x0);
+  int height = static_cast<int>(y1 - y0);
+  if (dx == 0 && dy == 0 && width == c.state.width && height == c.state.height) {
+    c.warnings.push_back(c.prefix + "crop covers the whole canvas");
+    return;
+  }
+  std::vector<Raster> out = resize_canvas(layer_rasters(c.state), width, height, dx, dy, nullptr, c.pool);
+  std::vector<MaskPtr> masks(c.state.layers.size());
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    if (const auto &m = c.state.layers[i].mask) {
+      masks[i] = shift_mask(*m->grid, m->value, width, height, dx, dy, c.pool);
+    }
+  }
+  SelectionPtr selection;
+  if (const Mask *sel = selection_of(c.state)) {
+    MaskPtr shifted = shift_mask(*sel, 0, width, height, dx, dy, c.pool);
+    if (!shifted->empty()) {
+      selection = shifted;
+    }
+  }
+  install_rasters(c, std::move(out), std::move(masks), width, height);
+  c.state.selection = selection;
 }
 
 Resample parse_resample(const Json &args) {
@@ -941,6 +999,8 @@ void apply_one(OpContext &c, const Json &op) {
     op_fill_flood(c, op, args);
   } else if (name == "gradient.apply") {
     op_gradient_apply(c, op, args);
+  } else if (name == "canvas.crop") {
+    op_canvas_crop(c, args);
   } else if (name == "canvas.resize") {
     op_canvas_resize(c, args);
   } else if (name == "image.resize") {

@@ -33,6 +33,10 @@ struct Consts {
   float sat = 0.0f;
   float light = 0.0f;
   int threshold = 128000;
+  float brightness = 0.0f;
+  float contrast = 1.0f;
+  int levels_minus_one = 254;
+  const std::uint8_t *lut = nullptr;
 };
 
 Consts consts_of(const AdjustParams &p) {
@@ -46,6 +50,11 @@ Consts consts_of(const AdjustParams &p) {
   c.sat = static_cast<float>(p.saturation) / 100.0f;
   c.light = static_cast<float>(p.lightness) / 100.0f;
   c.threshold = 1000 * p.level;
+  c.brightness = static_cast<float>(p.brightness) / 255.0f;
+  float ct = static_cast<float>(p.contrast);
+  c.contrast = p.contrast >= 0 ? 1.0f / (1.0f - ct / 101.0f) : 1.0f + ct / 100.0f;
+  c.levels_minus_one = p.posterize - 1;
+  c.lut = p.lut.data();
   return c;
 }
 
@@ -108,8 +117,34 @@ inline float lighten(float c, float lightness) {
   out_b = lighten(hsl_channel(4.0f, q, l, a), k.light);
 }
 
-inline float channel_target(AdjustKind kind, const Consts &k, float c) {
-  return kind == AdjustKind::Invert ? 1.0f - c : levels_channel(k, c);
+inline float brightness_contrast(const Consts &k, float c) {
+  float t = (c - 0.5f) * k.contrast + 0.5f + k.brightness;
+  return clamp01(t);
+}
+
+inline float posterize(const Consts &k, std::uint8_t v) {
+  int l1 = k.levels_minus_one;
+  int t = (2 * v * l1 + 255) / 510;
+  int q = (2 * t * 255 + l1) / (2 * l1);
+  return unorm8(static_cast<std::uint8_t>(q));
+}
+
+float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
+  float c = unorm8(v);
+  switch (kind) {
+  case AdjustKind::Invert:
+    return 1.0f - c;
+  case AdjustKind::Levels:
+    return levels_channel(k, c);
+  case AdjustKind::Curves:
+    return unorm8(k.lut[v]);
+  case AdjustKind::BrightnessContrast:
+    return brightness_contrast(k, c);
+  case AdjustKind::Posterize:
+    return posterize(k, v);
+  default:
+    return c;
+  }
 }
 
 void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, float *out) {
@@ -119,9 +154,12 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
   switch (p.kind) {
   case AdjustKind::Invert:
   case AdjustKind::Levels:
-    out[0] = channel_target(p.kind, k, r);
-    out[1] = channel_target(p.kind, k, g);
-    out[2] = channel_target(p.kind, k, b);
+  case AdjustKind::Curves:
+  case AdjustKind::BrightnessContrast:
+  case AdjustKind::Posterize:
+    out[0] = channel_target(p.kind, k, rgb[0]);
+    out[1] = channel_target(p.kind, k, rgb[1]);
+    out[2] = channel_target(p.kind, k, rgb[2]);
     break;
   case AdjustKind::Desaturate: {
     float l = desaturate_l(r, g, b);
@@ -150,9 +188,7 @@ struct Job {
   std::vector<std::uint8_t> lut;
 };
 
-bool uses_lut(AdjustKind kind) {
-  return kind == AdjustKind::Invert || kind == AdjustKind::Levels || kind == AdjustKind::Threshold;
-}
+bool uses_lut(AdjustKind kind) { return kind != AdjustKind::Desaturate && kind != AdjustKind::HueSaturation; }
 
 void build_lut(Job &job, bool all_rows, ThreadPool &pool) {
   AdjustKind kind = job.params.kind;
@@ -160,8 +196,7 @@ void build_lut(Job &job, bool all_rows, ThreadPool &pool) {
   job.lut.assign(planes * kLutPlane, 0);
   float targets[2][256];
   for (int c = 0; c < 256; ++c) {
-    float v = unorm8(static_cast<std::uint8_t>(c));
-    targets[0][c] = kind == AdjustKind::Threshold ? 0.0f : channel_target(kind, job.k, v);
+    targets[0][c] = kind == AdjustKind::Threshold ? 0.0f : channel_target(kind, job.k, static_cast<std::uint8_t>(c));
     targets[1][c] = 1.0f;
   }
   auto row = [&](std::size_t k) {
@@ -272,6 +307,9 @@ void process_row(const Job &job, std::uint8_t *px, const std::uint8_t *km, int n
   switch (job.params.kind) {
   case AdjustKind::Invert:
   case AdjustKind::Levels:
+  case AdjustKind::Curves:
+  case AdjustKind::BrightnessContrast:
+  case AdjustKind::Posterize:
     lut_row(job, px, km, n);
     break;
   case AdjustKind::Threshold:
@@ -340,6 +378,12 @@ bool parse_adjust_kind(const std::string &name, AdjustKind &kind) {
     kind = AdjustKind::Levels;
   } else if (name == "hue_saturation") {
     kind = AdjustKind::HueSaturation;
+  } else if (name == "curves") {
+    kind = AdjustKind::Curves;
+  } else if (name == "brightness_contrast") {
+    kind = AdjustKind::BrightnessContrast;
+  } else if (name == "posterize") {
+    kind = AdjustKind::Posterize;
   } else {
     return false;
   }
@@ -412,7 +456,7 @@ IRect apply_adjustment(Raster &raster, const AdjustParams &params, ThreadPool &p
   }
   Job job;
   job.params = params;
-  job.k = consts_of(params);
+  job.k = consts_of(job.params);
   if (uses_lut(params.kind)) {
     build_lut(job, any_partial_mask, pool);
   }

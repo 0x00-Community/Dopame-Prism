@@ -3,6 +3,7 @@
 #include "editor/geometry.hpp"
 #include "editor/tile_store.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -11,7 +12,16 @@ namespace editor {
 class ThreadPool;
 class Mask;
 
-enum class AdjustKind : std::uint8_t { Invert, Desaturate, Threshold, Levels, HueSaturation };
+enum class AdjustKind : std::uint8_t {
+  Invert,
+  Desaturate,
+  Threshold,
+  Levels,
+  HueSaturation,
+  Curves,
+  BrightnessContrast,
+  Posterize
+};
 
 struct AdjustParams {
   AdjustKind kind = AdjustKind::Invert;
@@ -24,6 +34,10 @@ struct AdjustParams {
   int hue = 0;
   int saturation = 0;
   int lightness = 0;
+  std::array<std::uint8_t, 256> lut{};
+  int brightness = 0;
+  int contrast = 0;
+  int posterize = 255;
 };
 
 bool parse_adjust_kind(const std::string &name, AdjustKind &kind);

@@ -28,7 +28,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/selection.hpp`、`src/operators/selection.cpp` | S4 | §5.6 选区：`Mask`（不可变的 256² 8 位瓦片网格）、形状光栅化（矩形 / 椭圆 / 多边形 / 全选，4×4 超采样）、组合模式、可分离高斯羽化、反选、平移、来自 alpha、`selection.read` 的读出；魔棒的区域查找在 `flood.cpp`（`flood_select`） |
 | `include/editor/layer_mask.hpp`、`src/operators/layer_mask.cpp` | S4 | §5.8 图层蒙版：`LayerMask`（选区的 `Mask` 瓦片网格 + 缺省值 + 启用 + generation）、四种来源、`mask.read` / 缩略图读出、跟随图层的平移与画布大小（`shift_mask`）、图像大小（`resample_mask`）、自由变换（`transform_mask`）、`mask.apply`、填充 / 调整的 `(k, n)` 查表 |
 | `include/editor/move_pixels.hpp`、`src/operators/move_pixels.cpp` | S4 | §5.9 `pixels.move`：洞 + 浮动像素的逐像素合成，按目标瓦片并行 |
-| `include/editor/adjust.hpp`、`src/operators/adjust.cpp` | S4 | §5.7 调整 `adjust.apply`：反相 / 去色 / 阈值 / 色阶 / 色相饱和度；逐通道查表（反相、色阶、阈值）、SoA 浮点行（去色、色相饱和度）、选区遮罩、共享瓦片分组 |
+| `include/editor/adjust.hpp`、`src/operators/adjust.cpp` | S4 | §5.7 调整 `adjust.apply`：反相 / 去色 / 阈值 / 色阶 / 色相饱和度 / 曲线 / 亮度对比度 / 色调分离；逐通道查表（反相、色阶、阈值、曲线、亮度对比度、色调分离）、SoA 浮点行（去色、色相饱和度）、选区遮罩、共享瓦片分组 |
 | `include/editor/document.hpp`、`src/document/document.cpp` | S3 | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分（affected，含蒙版 rect）、generation 分配（含 `mask.generation`）、变化瓦片枚举、快照 JSON |
 | `include/editor/args.hpp`、`src/document/args.cpp` | S3 | JSON 参数校验（类型、范围、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
 | `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分、32 种 op 的应用（含 7 个选区 op、4 个 `mask.*` op 与 `pixels.move`，把选区传给 6 个被遮罩的像素 op，以及 4 个 op 的 `channel: "mask"`） |
@@ -136,7 +136,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 | `edit.undo` / `edit.redo` | `Kernel::step_history` | 没有可撤销 / 可重做的 → `INVALID_ARGUMENT` |
 | `history.list` | `Kernel::history` | 全部条目（含可 redo 的）+ `cursor` |
 
-op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.translate`（`translate_raster`）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）、`selection.set`（`rasterize_shape` + `apply_coverage`）、`selection.wand`（`flood_select` + `apply_coverage`）、`selection.from_alpha`（`alpha_coverage` + `apply_coverage`）、`selection.invert`（`invert_selection`）、`selection.feather`（`feather_selection`）、`selection.translate`（`translate_selection`）、`selection.clear`、`adjust.apply`（`apply_adjustment`）、`mask.add`（`make_layer_mask`）、`mask.delete`、`mask.apply`（`apply_mask_to_alpha`）、`mask.enable`、`pixels.move`（`move_pixels` + `translate_selection`）。`stroke.apply` / `gradient.apply` / `fill.apply` / `adjust.apply` 带 `channel: "mask"` 时分别走 `apply_stroke_mask` / `apply_gradient_mask` / `apply_mask_lut(fill_mask_lut)` / `apply_mask_lut(adjust_mask_lut)`；`layer.translate`、`layer.transform`、`canvas.resize`、`image.resize` 另外对蒙版调用 `shift_mask` / `transform_mask` / `resample_mask`；合成（`visible_layers`、事务里的 `composite_layers`）与 `layer.merge_down` 把启用的蒙版交给 `CompositeLayer` / `merge_onto`。`stroke.apply`、`gradient.apply`、`fill.apply`、`fill.flood`、`pixels.clear`、`adjust.apply` 额外收到当前工作状态的选区（`selection_of(state)`，没有选区时为空指针，算子走原来的代码路径）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`、`selection.set`、`selection.invert`、`selection.feather`、`selection.translate`、`selection.clear`）忽略 `target_id`（页面发空串）；`selection.wand` 与 `selection.from_alpha` 的 `target_id` 是读取的源图层；错误消息带 `operations[i] (op): ` 前缀。
+op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`canvas.crop`（`resize_canvas` + `shift_mask`，§6.15）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.translate`（`translate_raster`）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）、`selection.set`（`rasterize_shape` + `apply_coverage`）、`selection.wand`（`flood_select` + `apply_coverage`）、`selection.from_alpha`（`alpha_coverage` + `apply_coverage`）、`selection.invert`（`invert_selection`）、`selection.feather`（`feather_selection`）、`selection.translate`（`translate_selection`）、`selection.clear`、`adjust.apply`（`apply_adjustment`）、`mask.add`（`make_layer_mask`）、`mask.delete`、`mask.apply`（`apply_mask_to_alpha`）、`mask.enable`、`pixels.move`（`move_pixels` + `translate_selection`）。`stroke.apply` / `gradient.apply` / `fill.apply` / `adjust.apply` 带 `channel: "mask"` 时分别走 `apply_stroke_mask` / `apply_gradient_mask` / `apply_mask_lut(fill_mask_lut)` / `apply_mask_lut(adjust_mask_lut)`；`layer.translate`、`layer.transform`、`canvas.resize`、`image.resize` 另外对蒙版调用 `shift_mask` / `transform_mask` / `resample_mask`；合成（`visible_layers`、事务里的 `composite_layers`）与 `layer.merge_down` 把启用的蒙版交给 `CompositeLayer` / `merge_onto`。`stroke.apply`、`gradient.apply`、`fill.apply`、`fill.flood`、`pixels.clear`、`adjust.apply` 额外收到当前工作状态的选区（`selection_of(state)`，没有选区时为空指针，算子走原来的代码路径）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`、`selection.set`、`selection.invert`、`selection.feather`、`selection.translate`、`selection.clear`）忽略 `target_id`（页面发空串）；`selection.wand` 与 `selection.from_alpha` 的 `target_id` 是读取的源图层；错误消息带 `operations[i] (op): ` 前缀。
 
 信封（`Service::handle`）：JSON 解析失败 / 不是对象 → `INVALID_ARGUMENT`（`request_id: null`）；`protocol_version` 不是 `"1.0"` → `UNSUPPORTED`，不做任何事；超出 `max_json`/`max_bin` 的帧被读掉丢弃并回 `OUT_OF_BUDGET`；帧魔数错误无法再同步，回一帧 `INVALID_ARGUMENT` 后以退出码 2 结束。任何异常都在 `handle` 内变成错误码（`bad_alloc` → `OUT_OF_BUDGET`，其他 → `INTERNAL_ERROR`），不会穿出帧循环。
 
@@ -288,6 +288,7 @@ op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradien
   - `pixels.clear`：`A = quantize8(A_l·(1 - k))`，颜色字节不变；`k == 0` 或 `A_l == 0` 的像素不动（公式结果相同）。没有选区时仍是原来的整块清零（§9 解读 48）。
   - 笔刷与渐变的工作区域先与选区非零包围盒求交，渐变 / 填充 / 清除 / 油漆桶的 `affected.rects` 逐瓦片与掩码瓦片的非零包围盒求交（油漆桶是实际写入像素的包围盒）。
   - 测试里用“左 1/6 k = 0、中间 k = 128、右边 k = 255”的掩码（600×560，跨瓦片，含一整块 k = 255 的完整瓦片）对五个 op 检查：k = 0 处与原图逐字节相同（含 alpha 0 但带颜色字节的像素），k = 255 处与不带选区的结果逐字节相同，k = 128 处等于手算值；笔刷另外在随机掩码 + 随机图层上与按公式逐像素的朴素实现逐字节比较。
+- **平移**：`canvas.crop` 把选区平移 `(-x0, -y0)` 到新画布（§6.15）。
 - **丢弃**：`canvas.resize` / `image.resize` 在尺寸真的改变时（`install_rasters`）把选区设为空；`layer.translate` / `layer.transform` / `layer.merge_down` / `image.place` 不看选区。
 - **`selection.read`**：`rect ∩ 画布` 的掩码字节，行优先、从上到下、每行 `w` 字节（`stride = w`），按瓦片并行 `memcpy`（空瓦片写 0）。字节就是存储值，页面可以直接上传成 `r8unorm` 纹理。
 
@@ -320,6 +321,17 @@ hue_saturation
              f(n) = { kk = n + q; if (kk >= 12) kk = kk - 12; l - a · max(min(min(kk - 3, 9 - kk), 1), -1) }
              r' = f(0), g' = f(8), b' = f(4)
              c'' = L >= 0 ? c' · (1 - L) + L : c' · (1 + L)
+curves       c' = lut[v] / 255                  （v 是本通道 8 位值；unorm8 表）
+brightness_contrast
+             B = float(brightness) / 255
+             C = float(contrast)
+             K = contrast >= 0 ? 1 / (1 - C / 101) : 1 + C / 100
+             t = (c - 0.5) · K + 0.5 + B        （从左到右：((c - 0.5) · K + 0.5) + B）
+             c' = clamp(t, 0, 1)                （§9 解读 79）
+posterize    整数（i32，div 向零截断，操作数都非负）：l1 = levels - 1
+             t = (2·v·l1 + 255) div 510
+             q = (2·t·255 + l1) div (2·l1)
+             c' = q / 255                       （unorm8 表）
 store        v = c + (c' - c) · k;  byte = floor(clamp(v, 0, 1) · 255 + 0.5)；alpha 字节不变
 ```
 
@@ -329,7 +341,7 @@ store        v = c + (c' - c) · k;  byte = floor(clamp(v, 0, 1) · 255 + 0.5)�
 
 **实现**：
 
-- **查表**：反相、色阶的 `c'` 只取决于本通道的 8 位值，阈值的 `c'` 只有 0 / 1 两种，所以输出字节是 `(k, c)`（阈值再加 `c'`）的函数。op 开始时按上面的公式（同一个 `adjust_store`）算一张 `[k][c]` 字节表：没有部分覆盖的掩码瓦片时只算 `k = 255` 一行（256 项），否则 256 行（阈值两张，共 128 KiB，按行并行）。逐像素只是 3 次查表，结果与逐像素浮点逐位相同（测试 `adjust_matches_per_pixel_formula`）。
+- **查表**：反相、色阶、曲线、亮度/对比度、色调分离的 `c'` 只取决于本通道的 8 位值，阈值的 `c'` 只有 0 / 1 两种，所以输出字节是 `(k, c)`（阈值再加 `c'`）的函数。op 开始时按上面的公式（同一个 `adjust_store`）算一张 `[k][c]` 字节表：没有部分覆盖的掩码瓦片时只算 `k = 255` 一行（256 项），否则 256 行（阈值两张，共 128 KiB，按行并行）。逐像素只是 3 次查表，结果与逐像素浮点逐位相同（测试 `adjust_matches_per_pixel_formula`）。
 - **浮点行**：去色、色相饱和度按行做 SoA：RGBA8 → 三个 float 平面（`k` 一个平面）→ 公式（`hue_saturation` 强制内联，分支全写成选择，编译器报告确认整段 4 路 NEON 向量化，含 3 次除法）→ 每平面量化 → 只把 `A ≠ 0 且 k ≠ 0` 的像素写回。
 - **瓦片分类**（`apply_adjustment`）：区域 = 图层 bounds ∩ 选区非零包围盒；区域内每块瓦片：图层瓦片为空或 bounds 为空 → 跳过；掩码瓦片为空 → 跳过（不 COW、不进 journal）；掩码瓦片 `uniform == 255` 或没有选区 → `k = 1` 的整块；否则逐像素 `k`。
   - `k = 1` 的整块按 `(源 Tile 指针, 瓦片内 sub)` 分组：同一块共享瓦片（`fill_raw` 的白底等）只算一次，结果瓦片在所有槽位共享（4000×3000 白底反相：165 块内部瓦片只算 1 次、共享 1 块结果；`fill_raw` 本来就不共享的 27 块边缘瓦片各算一次）。只有 1 个槽位的组直接 `writable()`（COW）就地改。
@@ -399,6 +411,16 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
   洞不量化，直接以 float 参与合成，只在最后量化一次。没有 `fill` 时洞就是 §5.6 带选区的 `pixels.clear`（`A·(1−k)`、颜色字节不变）。
 - 之后选区用 `translate_selection` 平移 `d`（移出画布的部分丢掉），图层蒙版不动。像素 rect = 上面的区域（至少改了一块瓦片时），否则空 + warning。
+
+### 6.15 裁剪（§5.3.1，`canvas.crop`）
+
+- 参数 `x, y, w, h` 都是整数（`as_int`：整数值的浮点也接受，`0.5` → `INVALID_ARGUMENT`）；`x`、`y` 在 ±2²⁰，`w`、`h` 在 `0..2²⁰`，缺字段 → `INVALID_ARGUMENT`。
+- 先与画布求交：`x0 = max(x, 0)`、`y0 = max(y, 0)`、`x1 = min(x + w, W)`、`y1 = min(y + h, H)`；`x1 <= x0` 或 `y1 <= y0` → `INVALID_ARGUMENT`（含 `w = 0`）。新画布 `(x1 - x0) × (y1 - y0)`，偏移 `(-x0, -y0)`（§9 解读 81）。
+- 交集等于整张画布 → 什么都不做 + warning（`crop covers the whole canvas`），与 `canvas.resize` 尺寸不变时一样。
+- 像素：复用 §6.8 的 `resize_canvas(rasters, w, h, -x0, -y0, nullptr)`（不填充）；偏移是 256 的倍数时内部瓦片直接共享，否则逐行 `memcpy`，所以裁剪区内逐位相同。
+- 蒙版：`shift_mask(grid, default, w, h, -x0, -y0)`（与 `canvas.resize` 相同），缺省值保留。
+- 选区：`shift_mask(selection, 0, w, h, -x0, -y0)`；结果为空 → 没有选区（快照 `selection: null`）。`canvas.resize` / `image.resize` 仍然清除选区（不变）。
+- 回执与 `canvas.resize` 相同（`install_rasters`）：`structure: true`、每层整画布 rect、有蒙版的层再加整画布 `channel: "mask"` rect；选区变化体现在快照里。undo / redo 走通用的状态快照，恢复尺寸、像素、蒙版与选区。
 
 ## 7. 测量
 
@@ -603,6 +625,26 @@ native/build/editor-bench --adjust --iterations 7 --threads 1
 - 色相饱和度 10 线程比单线程快 5.7 倍，与笔刷、渐变、羽化相当；查表类只有 ~5 倍，每像素只有 3 次查表，克隆 48 MB 与内存带宽占比更大（推测，没有单独测克隆的时间）。
 - 带选区更快：40 块空瓦片不处理也不克隆，部分覆盖的瓦片只有在有 `A ≠ 0 且 k ≠ 0` 的像素时才克隆。
 - commit 比算子多出的约 3.5 ms 是 192 块新瓦片（48 MB）的 SHA-256 与 journal；undo 只安装旧状态（摘要缓存命中）。
+- 新增三种（2026-11-22 另一轮，同机，1 分钟负载 3.3–3.6，10 线程 1 轮 × 15 次，没有跑单线程）。曲线表 `lut[i] = i·i div 255`，亮度/对比度 40/60，色调分离 4。三种都走查表路径，所以与反相 / 色阶同一量级；同一轮里反相 2.02 ms、色相饱和度 8.15 ms 作对照：
+
+  | 场景（4000×3000，10 线程） | 中位数 | 最小 |
+  |---|---|---|
+  | 曲线（查表） | **2.05 ms** | 1.89 ms |
+  | 亮度/对比度（查表） | **1.96 ms** | 1.90 ms |
+  | 色调分离 4（查表） | **1.97 ms** | 1.92 ms |
+  | 曲线，羽化椭圆选区 | 1.59 ms | 1.54 ms |
+  | 亮度/对比度，羽化椭圆选区 | 1.56 ms | 1.51 ms |
+  | 色调分离，羽化椭圆选区 | 1.56 ms | 1.52 ms |
+  | `edit.commit` `adjust.apply` 曲线（JSON 里 256 项表） | 5.48 ms | 5.21 ms |
+  | `edit.commit` 亮度/对比度 | 5.33 ms | 5.17 ms |
+  | `edit.commit` 色调分离 | 5.30 ms | 5.18 ms |
+  | 以上三个的 `edit.undo` | 0.28–0.29 ms | 0.27 ms |
+  | `edit.commit` `canvas.crop` → 3000×2000 at (500, 500)（1 层 + 渐变蒙版 + 羽化椭圆选区，非对齐） | **4.30 ms** | 4.20 ms |
+  | 它的 `edit.undo` | 0.61 ms | 0.57 ms |
+  | `edit.commit` `canvas.crop` → 3584×2560 at (256, 256)（同上，256 对齐，内部瓦片共享） | **0.62 ms** | 0.45 ms |
+  | 它的 `edit.undo` | 0.57 ms | 0.49 ms |
+
+  命令同上（`editor-bench --adjust --iterations 15`，裁剪也在 `--adjust` 里）。裁剪不对齐时要逐行复制约 24 MB 像素 + 6 MB 蒙版 + 6 MB 选区并对新瓦片算 SHA-256；对齐时只有边缘瓦片复制。都是进程内 `Service::handle`，不经过管道 / `acdev`，没有 Bun/Node。
 - 没有做 profile：最慢的色相饱和度单次 7.8 ms，对一次性的破坏性调整已足够；记忆化或更窄的 SoA 没有尝试。
 
 ### 7.6 图层蒙版与移动像素
@@ -794,6 +836,10 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 76. **`layer.thumbnail` 的 `channel`**：省略或 `"pixels"` = 原来的像素缩略图；`"mask"` = 蒙版灰度（含缺省值区域），alpha 恒 255，不放大，盒式平均四舍五入。
 77. **`mask.read` 的 `rect`**：省略 = 整张画布（协议）；部分在画布外时裁剪，`rect` 返回裁剪后的；完全在画布外 → `rect {0,0,0,0}`、`stride 0`、空二进制（与解读 5 一致）。
 78. **journal** 的 `masks` 字段（§2.4）是这里定的格式。
+79. **亮度/对比度的钳制**：§5.7 只写了 `c' = (c - 0.5)·K + 0.5 + B`，没说先钳制再做选区混合。这里 `c'` 先钳到 0..1 再 `c + (c' - c)·k`；k = 1 时与不钳制逐位相同（量化本来就钳），k < 1 时结果是“调整后的颜色按选区淡入”，与其他 kind（`c'` 都在 0..1）一致。WGSL 需要同样先 `clamp`。
+80. **色调分离 255 不是恒等**：按 §5.7 的整数公式，`levels = 255` 时只有 v = 127 变成 128（t = (2·127·254 + 255) div 510 = 127，q = (127·510 + 254) div 508 = 128，即 127.5 的四舍五入），其余 255 个值不变。按协议原样实现，测试写的是这个结果；若要恒等需改协议公式（不在本仓库的职责里，报给协议负责人）。
+81. **裁剪参数**：`x`、`y` 可以为负、`x + w` 可以超出画布（先求交，与 Photoshop 拖出画布外的裁剪框一致）；`w` / `h` 为负 → `INVALID_ARGUMENT`（`get_int_in` 下限 0），为 0 → 交集为空 → `INVALID_ARGUMENT`。裁剪后选区为空 → 没有选区。整画布 → no-op + warning。
+82. **曲线 / 亮度对比度 / 色调分离的参数**：`curves.lut` 必须是恰好 256 个 0..255 的整数（整数值的浮点接受）；`brightness`、`contrast` 是整数，缺省 0（与 hue_saturation 一致）；`posterize.levels` 必填。`channel: "mask"` 时三者都按 §6.13 的灰度路径（`adjust_target` 对 `(n, n, n)` 求值）作用在蒙版上。
 
 
 ## 10. 已知限制 / 未实现
@@ -818,7 +864,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 
 `ctest --test-dir native/build`：
 
-- `unit`（`editor_tests`，98 个用例）
+- `unit`（`editor_tests`，105 个用例）
   - 笔刷 golden：单印点 `(10.5, 10.5)`、size 20（r = 10）、红色画在透明层上，`A = S`、颜色保持 255：
     - hardness 0（inner 0）：d = 0 → 255；d = 0.2 → `1-0.2²(3-0.4) = 0.896` → 228；d = 0.5 → 0.5 → 128；d = 0.8 → 0.104 → 27；d = 1 → 不动。
     - hardness 0.5（inner 0.5，印点 `(11, 10.5)`）：d = 0.25 → 255；d = 0.55 → t = 0.1 → 0.972 → 248；d = 0.75 → t = 0.5 → 128。
@@ -843,7 +889,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
     - 5 种锚点（四角 + 居中）300×200 → 400×261：快照尺寸、`structure: true`、两层都是整画布 rect、generation 增加、上层 bounds 恰好平移 `(dx, dy)`、底层暴露区是 `fill`、上层暴露区透明、原内容位置正确。
     - 300² → 812² 居中（偏移 256，对齐）：瓦片指针与提交前相同；再缩到 101×51（偏移 -355/-380，裁剪）；连续两次 undo 依次恢复 812² 与 300²（尺寸、`layer.read`、`composite.read` 逐字节、bounds 相同、generation 增大，回执 rects 是被恢复状态的画布），两次 redo 逐字节重现；journal 9 行，尺寸变化的 commit / undo / redo 带 `canvas`，对齐扩展里上层只记 1 块非空瓦片。
     - 原子性：`image.resize` + 不存在的图层 → `NOT_FOUND`；`canvas.resize` + 非法颜色 → `INVALID_ARGUMENT`；尺寸 0、16385（`OUT_OF_BUDGET`）、未知 resample、锚点 0.25、缺锚点；以上都不改尺寸、像素、revision、journal。一个事务里 `image.resize`（bicubic 缩一半）→ `canvas.resize`（左上、带 fill）→ 在新画布坐标里 `fill.apply`：bounds（含 bicubic 对角的 alpha 1 像素）、像素、rects 正确；undo 逐字节恢复 600×400，redo 逐字节重现；尺寸不变的两个 op 经 `edit.validate` 各给一条 warning。
-    - `capabilities.list` 共 32 个 op。
+    - `capabilities.list` 共 33 个 op（含 `canvas.crop`）。
     - `layer.transform`：单位矩阵 → rect 为空、像素与 generation 不变；`[1,0,0,1,37,-12]` 与 `layer.translate` 37/-12 逐字节相同、rect 相同；奇异矩阵、5 个元素、未知 resample、目标不存在 → 错误，且第二个 op 奇异时第一个 op 也不生效；旋转 15° bicubic：`structure: false`、rect = 旧 bounds ∪ 新 bounds、generation 增加；undo 逐字节恢复图层与合成、redo 逐字节重现；journal 行数。
   - 自由变换（`test_transform.cpp`）：
     - 奇异判断（`[1,2,2,4]`、`1e-5` 缩放）与逆矩阵、放宽系数（50% 不放宽，x 25% 放宽 4、y 50% 不放宽，旋转 37° × 0.2 两轴都是 5）。
@@ -871,6 +917,13 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
     - 空图层 → 空 rect；600² `fill_raw` 白底反相 → 内部瓦片仍共享同一块结果、原图层不变；选区只在一块瓦片里时其余瓦片仍与原状态共享，选区内 k = 200 → 55；选区与图层不相交 → 空 rect、不 COW。
     - 色相饱和度 0/0/0 与色阶默认值对全部 2²⁴ 种颜色恒等，反相两次恒等。
     - 服务层：渐变图层上 `adjust.apply hue_saturation` 的回执（rect = 整图层、`structure: false`）、结果与逐像素公式相同；undo 后 `layer.read` 与 `composite.read` 逐字节恢复，redo 逐字节重现；同一事务里 `selection.set` 矩形 + 反相 → rect 等于矩形，矩形边界内外各一像素正确；18 种非法参数（未知 / 缺少 kind、level 0 / 256 / 12.5、in_black 254、in_white 1、in_white = in_black + 1、gamma 0.09 / 10 / 字符串、out 越界、hue ±181、saturation 101、lightness −101）→ `INVALID_ARGUMENT`，不存在的图层 → `NOT_FOUND`，都不改像素、revision 与 journal；边界值（in 0/2、γ 9.99、输出 255/0）接受；透明图层上 `edit.validate` 给 1 条 warning；`capabilities.list` 含 `adjust.apply`。
+  - 曲线 / 亮度对比度 / 色调分离（`test_adjust.cpp`，期望值手算，见 §6.12 的公式）：
+    - 曲线：恒等表对 256 个值恒等、反转表 `255 - i` 对 256 个值等于 `255 - v`，`(10, 200, 255)` → `(245, 55, 0)`，`A = 0` 不变；k = 128 时 `(0, 128, 255)` → `(128, 127, 127)`；阶跃表 `i < 100 ? 7 : 250` 在 99 / 100 处切换。
+    - 亮度/对比度：0/0 恒等；亮度 +150：100 → 250、200 → 255（钳）；−150：100 → 0、200 → 50；对比度 100（K = 101）：127 → 77、128 → 178、100 → 0、200 → 255；对比度 −50（K = 0.5）：0 → 64、100 → 114、255 → 191；k = 128 时亮度 +150：100 → 175、200 → 228（钳制后再混合，§9 解读 79）；`A = 0` 不变。
+    - 色调分离：2 级 127 → 0、128 → 255；4 级 42 → 0、43 → 85、100 → 85、200 → 170、213 → 255；k = 128 时 2 级 `(127, 128, 255)` → `(63, 192, 255)`；255 级除 127 → 128 外恒等（§9 解读 80）。
+    - 300×130 随机图层（含 `A = 0`）× 逐像素变化的掩码 × 8 组参数（曲线 2、亮度对比度 3、色调分离 3），有 / 无选区与 `adjust_target` + `adjust_store` 逐字节相同，`k = 0` / `A = 0` 逐字节不变。
+    - 服务层：一个事务里曲线（反转）+ 亮度 50 + 色调分离 2 → 100 灰 → 255；蒙版上曲线 `i div 2` + 色调分离 3 → 255 → 128，像素不变；15 种非法参数（缺 lut、255 项、256 / −1 / 字符串 / 1.5、lut 不是数组、亮度 ±151、对比度 101 / −51 / 2.5、缺 levels、levels 1 / 256）→ `INVALID_ARGUMENT`，revision 不变。
+  - 裁剪（`test_mask_service.cpp`）：300×200，上层径向渐变（半透明）+ 来自矩形选区的蒙版 + 另一个矩形选区，裁到 `(50, 40, 200, 100)`：快照尺寸、`structure: true`、2 个像素 rect + 1 个蒙版 rect 都是整画布；两层像素、蒙版、选区、合成都与裁剪前对应子矩形逐字节相同，选区 bounds `x 0 w 190`；undo 逐字节恢复 300×200（像素、蒙版、选区），redo 逐字节重现；部分在画布外的 `(-10, 90, 30, 500)` → 20×10；覆盖整画布 → warning；6 种非法（画布外、w 0、交集为空、w −3、x 0.5、缺 h）→ `INVALID_ARGUMENT`、revision 不变；选区完全在裁剪框外 → 没有选区。
   - 图层蒙版与移动像素算子（`test_mask.cpp`，期望值由独立的 Python float32 逐步模拟按 §6.13 / §6.14 的顺序算出，或由测试里的逐像素朴素实现给出）：
     - 合成：白底上红色层、蒙版 128 → `(255, 127, 127, 255)`，opacity 0.5 → G = 191；没有蒙版（停用）→ 纯红；蒙版 255 与没有蒙版逐字节相同；蒙版 0 与只有底层逐字节相同；600×520 随机图层（含 alpha 0）× 随机蒙版（缺省 77，含空瓦片、全 0 / 全 255 像素）× normal / multiply / screen（opacity 0.8）与逐像素 `composite_pixel` 参考逐字节相同。
     - 四种来源（600×300，跨瓦片的选区含 255 与渐变值）：`reveal_all` / `hide_all` 全 255 / 全 0；`selection` 共享选区对象、字节相同、缺省 0；`selection_inverse` 逐字节 `255 − m`、缺省 255；没有选区时退化为 `reveal_all` / `hide_all`。
@@ -885,4 +938,4 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
   - 事务：第二个 op 非法 → 文档与 revision 不变、journal 行数不变；`REVISION_CONFLICT`；缺 `document:write` 与 agent 未批准 → `PERMISSION_DENIED`；幂等重放（create / undo / 错误结果）与 256 个 key 的淘汰。
   - undo/redo：图层像素与合成逐字节恢复；undo 掉建层后 `deleted` / redo 后 `created`；新提交后 redo 分支丢弃；删除图层再 undo 恢复结构与像素；generation 单调增。
   - 其余：所有 op、`edit.validate` 的 warnings、`image.place`（单个与多二进制容器）、导出 PNG 解码后等于 `composite.read`、`document.open_png` 往返、journal 记录内容（undo 记录的瓦片摘要等于创建时的摘要）、PNG 编解码往返（含 3 块并行压缩）、SHA-256、线程池（每项恰执行一次、嵌套、异常传播）、COW。
-- `e2e_worker`（`editor_e2e <editor-worker>`）：真实进程 + 管道 + DPF1 帧：握手 → 建文档 → 建层 → 提交笔刷 → `layer.read` 校验像素 → 一次写入 3 个请求（undo、read、export）验证按序应答 → 提交 `fill.flood`（空层整层填充，rect 512×512）→ 提交 `gradient.apply`（带 clip）→ `layer.read` 校验渐变中点 128 与填充色 → 提交 `canvas.resize`（512² → 640×600 居中、白色 fill；检查尺寸、rects、bounds 平移、`layer.read` 里的平移像素与透明暴露区）→ 提交 `image.resize`（→ 320×300 bilinear；检查尺寸与像素）→ undo 恢复 640 宽 → 提交 `layer.transform`（50% bilinear；rect `{32,22,544,534}`、bounds 256×256、`layer.read` 中心像素是填充色）→ 提交 `selection.set`（椭圆 `100,100 200×100`，抗锯齿；回执 `affected.selection` 与快照 bounds）→ `selection.read`（`format: r8`、`stride 200`、20000 字节，中心 255、角 0、存在中间值）→ 提交 `fill.apply` 绿色（rect 是选区包围盒；`layer.read` 第 150 行选区外逐字节不变、中心变绿）→ undo 填充（选区不变）→ undo 选区（快照 `selection: null`、`selection.read` 为空且 generation 更大）→ 提交 `adjust.apply invert`（rect 等于快照里该图层的 bounds；`layer.read` 第 150 行：alpha 0 的像素逐字节不变，其余 RGB = 255 − 原值、alpha 不变）→ undo（同一行逐字节恢复）→ 一个事务里 `selection.set` 左半边 + `mask.add from: selection`（回执的 `channel: "mask"` rect、快照 `mask.default 0`）→ `mask.read`（选区边界两侧 255 / 0、generation 与快照一致）→ `composite.read` 在蒙版为 0 处是白底 → 提交 `pixels.move`（选区跟着移动）→ 提交蒙版上的笔刷（回执是蒙版 rect，`mask.read` 中心 0）→ undo（`mask.read` 恢复 255）→ 关闭 stdin → stdout EOF、退出码 0 → journal 有 20 行合法 JSON；另起一个进程写入错误魔数 → 收到错误帧、退出码 2。
+- `e2e_worker`（`editor_e2e <editor-worker>`）：真实进程 + 管道 + DPF1 帧：握手 → 建文档 → 建层 → 提交笔刷 → `layer.read` 校验像素 → 一次写入 3 个请求（undo、read、export）验证按序应答 → 提交 `fill.flood`（空层整层填充，rect 512×512）→ 提交 `gradient.apply`（带 clip）→ `layer.read` 校验渐变中点 128 与填充色 → 提交 `canvas.resize`（512² → 640×600 居中、白色 fill；检查尺寸、rects、bounds 平移、`layer.read` 里的平移像素与透明暴露区）→ 提交 `image.resize`（→ 320×300 bilinear；检查尺寸与像素）→ undo 恢复 640 宽 → 提交 `layer.transform`（50% bilinear；rect `{32,22,544,534}`、bounds 256×256、`layer.read` 中心像素是填充色）→ 提交 `selection.set`（椭圆 `100,100 200×100`，抗锯齿；回执 `affected.selection` 与快照 bounds）→ `selection.read`（`format: r8`、`stride 200`、20000 字节，中心 255、角 0、存在中间值）→ 提交 `fill.apply` 绿色（rect 是选区包围盒；`layer.read` 第 150 行选区外逐字节不变、中心变绿）→ undo 填充（选区不变）→ undo 选区（快照 `selection: null`、`selection.read` 为空且 generation 更大）→ 提交 `adjust.apply invert`（rect 等于快照里该图层的 bounds；`layer.read` 第 150 行：alpha 0 的像素逐字节不变，其余 RGB = 255 − 原值、alpha 不变）→ undo（同一行逐字节恢复）→ 一个事务里 `selection.set` 左半边 + `mask.add from: selection`（回执的 `channel: "mask"` rect、快照 `mask.default 0`）→ `mask.read`（选区边界两侧 255 / 0、generation 与快照一致）→ `composite.read` 在蒙版为 0 处是白底 → 提交 `pixels.move`（选区跟着移动）→ 提交蒙版上的笔刷（回执是蒙版 rect，`mask.read` 中心 0）→ undo（`mask.read` 恢复 255）→ 一个事务里 `adjust.apply posterize 255`（像素）+ `brightness_contrast 0/0`（蒙版，恒等，`mask.read` 逐字节不变）→ 提交 `canvas.crop` `(5, 2, 300, 100)`（快照 300×100、`structure: true`、选区 bounds 平移到 `x 5 w 295`、`layer.read` / `mask.read` 与裁剪前读到的同一矩形逐字节相同）→ 关闭 stdin → stdout EOF、退出码 0 → journal 有 22 行合法 JSON；另起一个进程写入错误魔数 → 收到错误帧、退出码 2。

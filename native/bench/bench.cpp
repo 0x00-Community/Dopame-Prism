@@ -903,6 +903,21 @@ std::vector<AdjustCase> adjust_cases() {
   p.saturation = 40;
   p.lightness = -20;
   out.push_back({"hue_saturation 73/40/-20", p});
+  p = AdjustParams{};
+  p.kind = AdjustKind::Curves;
+  for (int i = 0; i < 256; ++i) {
+    p.lut[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>((i * i) / 255);
+  }
+  out.push_back({"curves (v*v/255)", p});
+  p = AdjustParams{};
+  p.kind = AdjustKind::BrightnessContrast;
+  p.brightness = 40;
+  p.contrast = 60;
+  out.push_back({"brightness_contrast 40/60", p});
+  p = AdjustParams{};
+  p.kind = AdjustKind::Posterize;
+  p.posterize = 4;
+  out.push_back({"posterize 4", p});
   return out;
 }
 
@@ -973,6 +988,53 @@ int adjust_bench(Bench &b, int iterations, const std::string &loop, double secon
   commit_loop("edit.commit adjust.apply invert 4000x3000", {{"kind", "invert"}});
   commit_loop("edit.commit adjust.apply hue_saturation 4000x3000",
               {{"kind", "hue_saturation"}, {"hue", 73}, {"saturation", 40}, {"lightness", -20}});
+  Json lut = Json::array();
+  for (int i = 0; i < 256; ++i) {
+    lut.push_back((i * i) / 255);
+  }
+  commit_loop("edit.commit adjust.apply curves 4000x3000", {{"kind", "curves"}, {"lut", lut}});
+  commit_loop("edit.commit adjust.apply brightness_contrast 4000x3000",
+              {{"kind", "brightness_contrast"}, {"brightness", 40}, {"contrast", 60}});
+  commit_loop("edit.commit adjust.apply posterize 4000x3000", {{"kind", "posterize"}, {"levels", 4}});
+
+  Json mask_op{{"op", "mask.add"}, {"target_id", layer}, {"args", {{"from", "reveal_all"}}}};
+  Json grad_op{{"op", "gradient.apply"},
+               {"target_id", layer},
+               {"args",
+                {{"kind", "linear"},
+                 {"x0", 0},
+                 {"y0", 0},
+                 {"x1", w},
+                 {"y1", 0},
+                 {"from", {0, 0, 0, 255}},
+                 {"to", {255, 255, 255, 255}},
+                 {"channel", "mask"}}}};
+  Json sel_op{{"op", "selection.set"},
+              {"target_id", ""},
+              {"args",
+               {{"mode", "replace"},
+                {"shape", {{"kind", "ellipse"}, {"x", 200}, {"y", 150}, {"w", 3600}, {"h", 2700}}}}}};
+  b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, Json::array({mask_op, grad_op, sel_op}))}});
+  ++rev;
+  auto crop_loop = [&](const char *label, int x, int y, int cw, int ch) {
+    std::vector<double> wall;
+    std::vector<double> worker;
+    std::vector<double> undo;
+    Json op{{"op", "canvas.crop"}, {"target_id", ""}, {"args", {{"x", x}, {"y", y}, {"w", cw}, {"h", ch}}}};
+    for (int i = 0; i < iterations; ++i) {
+      Bench::Result r = b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, Json::array({op}))}});
+      ++rev;
+      wall.push_back(r.wall_ms);
+      worker.push_back(r.response["worker_ms"].get<double>());
+      Bench::Result u = b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});
+      ++rev;
+      undo.push_back(u.wall_ms);
+    }
+    print(label, wall, worker);
+    print("  edit.undo of it", undo, undo);
+  };
+  crop_loop("edit.commit canvas.crop 4000x3000 -> 3000x2000 at (500,500), mask + selection", 500, 500, 3000, 2000);
+  crop_loop("edit.commit canvas.crop 4000x3000 -> 3584x2560 at (256,256) tile-aligned", 256, 256, 3584, 2560);
   return 0;
 }
 

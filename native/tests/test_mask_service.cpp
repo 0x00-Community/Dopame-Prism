@@ -514,3 +514,102 @@ TEST(service_pixels_move_selection_and_undo) {
   REQUIRE(env.commit(doc, 7, {op("pixels.move", top, {{"dx", 10}, {"dy", 10}})}).ok());
   CHECK(read_mask(env, doc, top) == mask_before);
 }
+
+namespace {
+
+Bytes sub_rect(const Bytes &src, int stride_px, int bpp, int x, int y, int w, int h) {
+  Bytes out;
+  for (int r = y; r < y + h; ++r) {
+    auto b = src.begin() + (static_cast<std::ptrdiff_t>(r) * stride_px + x) * bpp;
+    out.insert(out.end(), b, b + static_cast<std::ptrdiff_t>(w) * bpp);
+  }
+  return out;
+}
+
+}
+
+TEST(service_canvas_crop_moves_layers_masks_selection) {
+  Env env;
+  Json snap = env.create(300, 200);
+  std::string doc = snap["document_id"];
+  std::string bg = snap["nodes"][0]["id"];
+  std::string top = add_layer(env, doc, 0, nullptr);
+  Json grad{{"kind", "radial"}, {"x0", 120}, {"y0", 90}, {"x1", 260}, {"y1", 90},
+            {"from", {255, 0, 30, 255}}, {"to", {0, 90, 255, 40}}};
+  REQUIRE(env.commit(doc, 1, {op("gradient.apply", top, grad), rect_sel(70, 60, 90, 50),
+                              op("mask.add", top, {{"from", "selection"}}), rect_sel(40, 30, 200, 120)})
+              .ok());
+  Bytes top_before = env.read_layer(doc, top);
+  Bytes bg_before = env.read_layer(doc, bg);
+  Bytes mask_before = read_mask(env, doc, top);
+  Bytes sel_before = read_sel(env, doc, whole(300, 200));
+  Bytes comp_before = env.read_composite(doc);
+  REQUIRE(sel_before.size() == static_cast<std::size_t>(300 * 200));
+
+  Call crop = env.commit(doc, 2, {op("canvas.crop", "", {{"x", 50}, {"y", 40}, {"w", 200}, {"h", 100}})});
+  REQUIRE(crop.ok());
+  const Json &aff = crop.result()["affected"];
+  CHECK(aff["structure"] == true);
+  CHECK(crop.result()["snapshot"]["width"] == 200 && crop.result()["snapshot"]["height"] == 100);
+  CHECK_EQ(pixel_rects(aff).size(), static_cast<std::size_t>(2));
+  CHECK_EQ(mask_rects(aff).size(), static_cast<std::size_t>(1));
+  for (const Json &r : aff["rects"]) {
+    CHECK(r["x"] == 0 && r["y"] == 0 && r["w"] == 200 && r["h"] == 100);
+  }
+  Bytes top_after = env.read_layer(doc, top);
+  Bytes mask_after = read_mask(env, doc, top);
+  Bytes sel_after = read_sel(env, doc, whole(200, 100));
+  CHECK(top_after == sub_rect(top_before, 300, 4, 50, 40, 200, 100));
+  CHECK(env.read_layer(doc, bg) == sub_rect(bg_before, 300, 4, 50, 40, 200, 100));
+  CHECK(mask_after == sub_rect(mask_before, 300, 1, 50, 40, 200, 100));
+  CHECK(sel_after == sub_rect(sel_before, 300, 1, 50, 40, 200, 100));
+  CHECK(env.read_composite(doc) == sub_rect(comp_before, 300, 4, 50, 40, 200, 100));
+  CHECK(crop.result()["snapshot"]["selection"]["bounds"]["x"] == 0);
+  CHECK(crop.result()["snapshot"]["selection"]["bounds"]["w"] == 190);
+
+  Call u = env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 3}});
+  REQUIRE(u.ok());
+  CHECK(env.snapshot(doc)["width"] == 300);
+  CHECK(env.read_layer(doc, top) == top_before);
+  CHECK(read_mask(env, doc, top) == mask_before);
+  CHECK(read_sel(env, doc, whole(300, 200)) == sel_before);
+  Call r = env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 4}});
+  REQUIRE(r.ok());
+  CHECK(env.read_layer(doc, top) == top_after);
+  CHECK(read_mask(env, doc, top) == mask_after);
+  CHECK(read_sel(env, doc, whole(200, 100)) == sel_after);
+
+  Call clipped = env.commit(doc, 5, {op("canvas.crop", "", {{"x", -10}, {"y", 90}, {"w", 30}, {"h", 500}})});
+  REQUIRE(clipped.ok());
+  CHECK(clipped.result()["snapshot"]["width"] == 20 && clipped.result()["snapshot"]["height"] == 10);
+  CHECK(env.read_layer(doc, top) == sub_rect(top_after, 200, 4, 0, 90, 20, 10));
+  CHECK(clipped.result()["snapshot"]["selection"].is_null() ||
+        !clipped.result()["snapshot"].contains("selection") ||
+        clipped.result()["snapshot"]["selection"]["bounds"]["h"] == 10);
+
+  Call same = env.commit(doc, 6, {op("canvas.crop", "", {{"x", -5}, {"y", 0}, {"w", 100}, {"h", 10}})});
+  REQUIRE(same.ok());
+  CHECK_EQ(same.result()["warnings"].size(), static_cast<std::size_t>(1));
+
+  std::uint64_t revision = env.snapshot(doc)["revision"];
+  const std::vector<Json> bad = {
+      {{"x", 20}, {"y", 0}, {"w", 5}, {"h", 5}},  {{"x", 0}, {"y", 0}, {"w", 0}, {"h", 5}},
+      {{"x", -5}, {"y", 0}, {"w", 5}, {"h", 5}},  {{"x", 0}, {"y", 0}, {"w", -3}, {"h", 5}},
+      {{"x", 0.5}, {"y", 0}, {"w", 5}, {"h", 5}}, {{"x", 0}, {"y", 0}, {"w", 5}},
+  };
+  for (const Json &args : bad) {
+    Call e = env.commit(doc, revision, {op("canvas.crop", "", args)});
+    CHECK_EQ(e.code(), std::string("INVALID_ARGUMENT"));
+  }
+  CHECK_EQ(env.snapshot(doc)["revision"].get<std::uint64_t>(), revision);
+}
+
+TEST(service_canvas_crop_drops_selection_outside) {
+  Env env;
+  Json snap = env.create(100, 100);
+  std::string doc = snap["document_id"];
+  REQUIRE(env.commit(doc, 0, {rect_sel(0, 0, 10, 10)}).ok());
+  Call crop = env.commit(doc, 1, {op("canvas.crop", "", {{"x", 50}, {"y", 50}, {"w", 20}, {"h", 20}})});
+  REQUIRE(crop.ok());
+  CHECK(!crop.result()["snapshot"].contains("selection") || crop.result()["snapshot"]["selection"].is_null());
+}
