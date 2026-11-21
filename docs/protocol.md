@@ -133,6 +133,7 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
 | `selection.feather` | — (document) | `{radius}` px, 0 < radius ≤ 250 §5.6 | — |
 | `selection.translate` | — (document) | `{dx, dy}` integers §5.6 | — |
 | `selection.clear` | — (document) | `{}` (Deselect) | — |
+| `adjust.apply` | layer | `{kind, …params}` §5.7 | — |
 
 Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` too. Rects are document pixels, `{x, y, w, h}`, clipped to the canvas. Several ops with binaries in one request: the binary is `u32 count | (u32 len | bytes) × count`; with one binary op the binary is just that PNG (`binary_index` 0).
 
@@ -219,6 +220,22 @@ Store `m = floor(clamp(v, 0, 1) * 255 + 0.5)`.
 **Magic wand** (`selection.wand`): the pixel set of §5.1 (`fill.flood` matching with the same `tolerance`, `contiguous` and `sample`; the target layer is the `layer` sample source), as coverage 1, combined with `mode`. It ignores the existing selection when finding the region (Photoshop does too). **From alpha** (`selection.from_alpha`): `c = A_layer / 255`. **Invert**: `m' = 255 - m` (no selection → everything selected). **Translate**: the mask moves by integer `(dx, dy)`; what leaves the canvas is dropped.
 
 `selection.read` returns the stored bytes, so the page shows and masks with exactly what the worker uses.
+
+### 5.7 Adjustments (`adjust.apply`)
+
+Destructive Image > Adjustments on the target layer's pixels. Colour channels are `c = v / 255` (straight alpha, sRGB-encoded, 32-bit float); alpha is never changed. Each kind maps `(r, g, b)` to `(r', g', b')`:
+
+| `kind` | params | mapping |
+|---|---|---|
+| `invert` | — | `c' = 1 - c` |
+| `desaturate` | — | `l = (max(r,g,b) + min(r,g,b)) / 2`; `r' = g' = b' = l` |
+| `threshold` | `level: 1..255` | in 8-bit integers `Y = 299 R + 587 G + 114 B` (exact, so CPU and GPU agree at the boundary); `c' = (Y >= 1000 * level) ? 1 : 0` for all three channels |
+| `levels` | `in_black: 0..253, in_white: 2..255 (> in_black + 1), gamma: 0.1..9.99, out_black: 0..255, out_white: 0..255` | per channel: `t = clamp((c - ib) / (iw - ib), 0, 1)`; `t = pow(t, 1 / gamma)`; `c' = ob + (ow - ob) * t` with `ib = in_black / 255` etc. (the composite RGB channel of Photoshop's Levels) |
+| `hue_saturation` | `hue: -180..180, saturation: -100..100, lightness: -100..100` | §5.7.1 |
+
+**5.7.1 Hue/Saturation.** Convert to HSL (`max`, `min`, `l = (max + min) / 2`, `d = max - min`; `s = d == 0 ? 0 : d / (1 - |2l - 1|)`; `h` in degrees `0..360` by the standard hexcone formula, `h = 0` when `d == 0`). Then `h' = h + hue` wrapped into `0..360`; `S = saturation / 100`: `s' = clamp(s * (1 + S), 0, 1)` (greys stay grey); convert `(h', s', l)` back to RGB (standard HSL→RGB). Then lightness `L = lightness / 100`: `c'' = L >= 0 ? c' * (1 - L) + L : c' * (1 + L)`. This is Photoshop-like, not bit-identical to Photoshop (its algorithm is not published); differences are stated here so tests stay meaningful.
+
+**Selection and store.** With `k` the selection coverage (§5.6; `k = 1` without a selection): `c_out = c + (c' - c) * k`, then store as in §5 (`floor(clamp(v, 0, 1) * 255 + 0.5)`). Pixels with `k == 0` and fully transparent pixels (`A == 0`) are left bit-identical. `affected.rects`: the layer bounds ∩ selection bounds. Parameter out of range → `INVALID_ARGUMENT`. The page's WGSL preview and its GPU bake follow the same formulas in the same order and must match within ±1.
 
 ## 6. Compositing (display and export)
 
