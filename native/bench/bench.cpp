@@ -1,4 +1,6 @@
 #include "editor/brush.hpp"
+#include "editor/flood.hpp"
+#include "editor/gradient.hpp"
 #include "editor/journal.hpp"
 #include "editor/kernel.hpp"
 #include "editor/png_codec.hpp"
@@ -13,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <random>
 #include <spawn.h>
 #include <string>
@@ -163,6 +166,218 @@ void print(const char *name, const std::vector<double> &wall, const std::vector<
   std::fflush(stdout);
 }
 
+std::vector<std::uint8_t> noisy(int w, int h) {
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  std::mt19937 rng(7);
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    for (int c = 0; c < 3; ++c) {
+      px[i + static_cast<std::size_t>(c)] = static_cast<std::uint8_t>(92 + rng() % 73);
+    }
+    px[i + 3] = 255;
+  }
+  std::size_t seed = (static_cast<std::size_t>(h / 2) * w + static_cast<std::size_t>(w / 2)) * 4;
+  px[seed] = 128;
+  px[seed + 1] = 128;
+  px[seed + 2] = 128;
+  return px;
+}
+
+FloodParams flood_params(int size, int tolerance, int color) {
+  FloodParams p;
+  p.x = size / 2;
+  p.y = size / 2;
+  p.color = {{static_cast<std::uint8_t>(color), 90, 200, 255}};
+  p.tolerance = tolerance;
+  return p;
+}
+
+GradientParams gradient_params(int size) {
+  GradientParams g;
+  g.x0 = 0.0f;
+  g.y0 = 0.0f;
+  g.x1 = static_cast<float>(size);
+  g.y1 = static_cast<float>(size) * 0.5f;
+  g.from = {{255, 120, 0, 255}};
+  g.to = {{0, 60, 255, 128}};
+  g.opacity = 0.9f;
+  return g;
+}
+
+Json flood_op(const std::string &layer, int size, int tolerance, int color) {
+  return Json{{"op", "fill.flood"},
+              {"target_id", layer},
+              {"args",
+               {{"x", size / 2},
+                {"y", size / 2},
+                {"color", {color, 90, 200, 255}},
+                {"tolerance", tolerance},
+                {"contiguous", true},
+                {"sample", "layer"}}}};
+}
+
+Json gradient_op(const std::string &layer, int size) {
+  return Json{{"op", "gradient.apply"},
+              {"target_id", layer},
+              {"args",
+               {{"kind", "linear"},
+                {"x0", 0},
+                {"y0", 0},
+                {"x1", size},
+                {"y1", size / 2},
+                {"from", {255, 120, 0, 255}},
+                {"to", {0, 60, 255, 128}},
+                {"opacity", 0.9}}}};
+}
+
+std::size_t count_changed(const Raster &a, const Raster &b, ThreadPool &pool) {
+  std::size_t bytes = static_cast<std::size_t>(a.width()) * a.height() * 4;
+  std::vector<std::uint8_t> x(bytes);
+  std::vector<std::uint8_t> y(bytes);
+  read_pixels(a, a.canvas(), x.data(), static_cast<std::size_t>(a.width()) * 4, pool);
+  read_pixels(b, b.canvas(), y.data(), static_cast<std::size_t>(b.width()) * 4, pool);
+  std::size_t n = 0;
+  for (std::size_t i = 0; i < bytes; i += 4) {
+    n += std::memcmp(x.data() + i, y.data() + i, 4) != 0 ? 1 : 0;
+  }
+  return n;
+}
+
+int fill_bench(Bench &b, int size, int iterations, const std::string &loop, double seconds) {
+  Raster white(size, size);
+  fill_raw(white, {{255, 255, 255, 255}});
+  std::vector<std::uint8_t> noise = noisy(size, size);
+  Raster grain(size, size);
+  write_pixels(grain, 0, 0, noise.data(), size, size, static_cast<std::size_t>(size) * 4, b.pool);
+  std::vector<std::uint8_t> plain(static_cast<std::size_t>(size) * size * 4, 255);
+  Raster unshared(size, size);
+  write_pixels(unshared, 0, 0, plain.data(), size, size, static_cast<std::size_t>(size) * 4, b.pool);
+  if (!loop.empty()) {
+    auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
+    int n = 0;
+    while (Clock::now() < end) {
+      if (loop == "flood") {
+        Raster r = white;
+        flood_fill(r, flood_params(size, 0, n % 200), nullptr, b.pool);
+      } else if (loop == "flood-unshared") {
+        Raster r = unshared;
+        flood_fill(r, flood_params(size, 0, n % 200), nullptr, b.pool);
+      } else if (loop == "flood-noisy") {
+        Raster r = grain;
+        flood_fill(r, flood_params(size, 32, n % 200), nullptr, b.pool);
+      } else if (loop == "gradient") {
+        Raster r = white;
+        apply_gradient(r, gradient_params(size), b.pool);
+      } else {
+        std::fprintf(stderr, "unknown loop %s\n", loop.c_str());
+        return 2;
+      }
+      ++n;
+    }
+    std::printf("loop %s: %d iterations\n", loop.c_str(), n);
+    return 0;
+  }
+  {
+    std::vector<double> wall;
+    IRect rect;
+    for (int i = 0; i < iterations; ++i) {
+      Raster r = white;
+      auto t0 = Clock::now();
+      rect = flood_fill(r, flood_params(size, 0, i % 200), nullptr, b.pool);
+      wall.push_back(ms_since(t0));
+    }
+    print("operator flood_fill uniform white, contiguous", wall, wall);
+    std::printf("  rect %d,%d %dx%d\n", rect.x, rect.y, rect.w, rect.h);
+    wall.clear();
+    for (int i = 0; i < iterations; ++i) {
+      Raster r = unshared;
+      auto t0 = Clock::now();
+      rect = flood_fill(r, flood_params(size, 0, i % 200), nullptr, b.pool);
+      wall.push_back(ms_since(t0));
+    }
+    print("operator flood_fill uniform white, unshared tiles", wall, wall);
+  }
+  {
+    std::vector<double> wall;
+    IRect rect;
+    Raster last;
+    for (int i = 0; i < iterations; ++i) {
+      Raster r = grain;
+      auto t0 = Clock::now();
+      rect = flood_fill(r, flood_params(size, 32, i % 200), nullptr, b.pool);
+      wall.push_back(ms_since(t0));
+      last = r;
+    }
+    print("operator flood_fill noisy, tolerance 32", wall, wall);
+    std::size_t changed = count_changed(grain, last, b.pool);
+    std::printf("  rect %d,%d %dx%d, filled %zu of %zu pixels (%.1f%%)\n", rect.x, rect.y, rect.w, rect.h, changed,
+                static_cast<std::size_t>(size) * size, 100.0 * static_cast<double>(changed) / (double(size) * size));
+  }
+  {
+    std::vector<double> wall;
+    FloodParams p = flood_params(size, 32, 7);
+    p.contiguous = false;
+    for (int i = 0; i < iterations; ++i) {
+      Raster r = grain;
+      auto t0 = Clock::now();
+      flood_fill(r, p, nullptr, b.pool);
+      wall.push_back(ms_since(t0));
+    }
+    print("operator flood_fill noisy, tolerance 32, global", wall, wall);
+  }
+  {
+    std::vector<double> wall;
+    for (int i = 0; i < iterations; ++i) {
+      Raster r = white;
+      auto t0 = Clock::now();
+      apply_gradient(r, gradient_params(size), b.pool);
+      wall.push_back(ms_since(t0));
+    }
+    print("operator apply_gradient linear (opaque layer)", wall, wall);
+    wall.clear();
+    Raster empty(size, size);
+    for (int i = 0; i < iterations; ++i) {
+      Raster r = empty;
+      auto t0 = Clock::now();
+      apply_gradient(r, gradient_params(size), b.pool);
+      wall.push_back(ms_since(t0));
+    }
+    print("operator apply_gradient linear (empty layer)", wall, wall);
+  }
+  Json made = b.call("document.create", {{"name", "fill"}, {"width", size}, {"height", size}, {"background", "white"}})
+                  .response["result"];
+  std::string doc = made["document_id"];
+  std::string bg = made["nodes"][0]["id"];
+  std::vector<std::uint8_t> noise_png =
+      encode_png(noise.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool);
+  Json opened = b.call("document.open_png", {{"name", "noise"}}, noise_png).response["result"];
+  std::string ndoc = opened["document_id"];
+  std::string nbg = opened["nodes"][0]["id"];
+  auto commit_loop = [&](const char *name, const std::string &d, const std::function<Json(int)> &ops) {
+    std::vector<double> wall;
+    std::vector<double> worker;
+    std::vector<double> undo_wall;
+    std::uint64_t rev = b.call("document.snapshot", {{"document_id", d}}).response["result"]["revision"];
+    for (int i = 0; i < iterations; ++i) {
+      Bench::Result r = b.call("edit.commit", {{"document_id", d}, {"transaction", b.tx(rev, ops(i))}});
+      ++rev;
+      wall.push_back(r.wall_ms);
+      worker.push_back(r.response["worker_ms"].get<double>());
+      Bench::Result u = b.call("edit.undo", {{"document_id", d}, {"expected_revision", rev}});
+      ++rev;
+      undo_wall.push_back(u.wall_ms);
+    }
+    print(name, wall, worker);
+    std::string undo_name = std::string("  edit.undo of it");
+    print(undo_name.c_str(), undo_wall, undo_wall);
+  };
+  commit_loop("edit.commit fill.flood uniform white", doc,
+              [&](int i) { return Json::array({flood_op(bg, size, 0, (i * 20) % 200)}); });
+  commit_loop("edit.commit fill.flood noisy tol 32", ndoc,
+              [&](int i) { return Json::array({flood_op(nbg, size, 32, (i * 20) % 200)}); });
+  commit_loop("edit.commit gradient.apply linear", doc, [&](int) { return Json::array({gradient_op(bg, size)}); });
+  return 0;
+}
+
 struct PipeWorker {
   pid_t pid = -1;
   int to = -1;
@@ -292,6 +507,7 @@ int main(int argc, char **argv) {
   int size = 4096;
   std::string dump;
   std::string worker;
+  bool fill_only = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -306,11 +522,15 @@ int main(int argc, char **argv) {
       size = std::atoi(argv[++i]);
     } else if (a == "--worker" && i + 1 < argc) {
       worker = argv[++i];
+    } else if (a == "--fill") {
+      fill_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
     } else {
-      std::fprintf(stderr, "usage: editor-bench [--iterations N] [--threads N] [--size S] [--loop stroke|composite|"
-                           "read|export|commit --seconds S] [--dump export.png] [--worker path]\n");
+      std::fprintf(stderr,
+                   "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--loop stroke|composite|"
+                   "read|export|commit|flood|flood-unshared|flood-noisy|gradient --seconds S] [--dump export.png] "
+                   "[--worker path]\n");
       return 2;
     }
   }
@@ -319,6 +539,10 @@ int main(int argc, char **argv) {
     return 0;
   }
   Bench b(threads);
+  if (fill_only || loop == "flood" || loop == "flood-unshared" || loop == "flood-noisy" || loop == "gradient") {
+    std::printf("editor-bench fill: %d x %d, %u threads\n", size, size, b.pool.threads());
+    return fill_bench(b, size, iterations, loop, seconds);
+  }
   std::printf("editor-bench: %d x %d, %u threads, journal in %s\n", size, size, b.pool.threads(), b.dir.c_str());
 
   auto t_setup = Clock::now();

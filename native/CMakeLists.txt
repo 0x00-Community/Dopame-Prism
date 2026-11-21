@@ -24,6 +24,8 @@ add_library(editor_core STATIC
   src/scheduler/thread_pool.cpp
   src/operators/blend.cpp
   src/operators/brush.cpp
+  src/operators/flood.cpp
+  src/operators/gradient.cpp
   src/operators/raster_ops.cpp
   src/document/args.cpp
   src/document/document.cpp
@@ -61,6 +63,7 @@ add_executable(editor_tests
   tests/test_brush.cpp
   tests/test_blend.cpp
   tests/test_ops.cpp
+  tests/test_fill.cpp
   tests/test_service.cpp
   tests/test_png.cpp
 )

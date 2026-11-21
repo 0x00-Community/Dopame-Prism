@@ -20,10 +20,12 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/thread_pool.hpp`、`src/scheduler/thread_pool.cpp` | S5 | 固定线程池，`parallel_for`（原子计数领取任务，调用线程也干活） |
 | `include/editor/blend.hpp`、`src/operators/blend.cpp` | S4 | 13 种混合模式、§6 合成公式、`v/255` 查表、8 位量化 |
 | `include/editor/brush.hpp`、`src/operators/brush.cpp` | S4 | §5 笔刷 / 橡皮（按瓦片分箱、按瓦片并行） |
-| `include/editor/raster_ops.hpp`、`src/operators/raster_ops.cpp` | S4 | 读写像素、填充（直写 / source-over）、清除、平移、向下合并、区域合成、缩略图 |
+| `include/editor/raster_ops.hpp`、`src/operators/raster_ops.cpp` | S4 | 读写像素、填充（直写 / source-over）、清除、平移、向下合并、区域合成（含单瓦片 `composite_tile`）、缩略图；`over_pixel`（`fill.apply` 与油漆桶共用的 source-over） |
+| `include/editor/flood.hpp`、`src/operators/flood.cpp` | S4 | §5.1 油漆桶（按瓦片分层的扫描线填充、按轮次并行、整块瓦片快速路径） |
+| `include/editor/gradient.hpp`、`src/operators/gradient.cpp` | S4 | §5.2 线性 / 径向渐变（按瓦片并行、SoA 向量化） |
 | `include/editor/document.hpp`、`src/document/document.cpp` | S3 | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分（affected）、generation 分配、变化瓦片枚举、快照 JSON |
 | `include/editor/args.hpp`、`src/document/args.cpp` | S3 | JSON 参数校验（类型、范围、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
-| `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分、14 种 op 的应用 |
+| `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分、16 种 op 的应用 |
 | `include/editor/kernel.hpp`、`src/document/kernel.cpp` | S3 | 文档表、ID 分配、各方法的语义（commit / undo / redo / 读像素 / 导出……）、journal 记录 |
 | `include/editor/frame.hpp`、`src/host/frame.cpp` | S1 | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃 |
 | `include/editor/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法分发、`worker_ms` |
@@ -69,7 +71,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 
 - `created` / `deleted`：图层 ID 集合之差；`structure`：有增删、公共图层相对顺序变了、或名称 / 可见性 / 不透明度 / 混合模式变了。
 - `objects`：公共图层中元数据变了、像素矩形非空、或被 op 指定为 target 的。
-- `rects`：op 在执行时累积的每层“可能变化的像素”包围矩形（笔刷 = 所有印点包围盒之并，裁到 clip 与画布；平移 = 旧 bounds ∪ 新 bounds；填充 / 清除 = 裁剪后的矩形；合并 = 上层 bounds）；新出现的图层用它的 `bounds`。undo/redo 复用该条历史的 `pixel_rects`（变化区域相同）。
+- `rects`：op 在执行时累积的每层“可能变化的像素”包围矩形（笔刷 = 所有印点包围盒之并，裁到 clip 与画布；平移 = 旧 bounds ∪ 新 bounds；填充 / 清除 = 裁剪后的矩形；合并 = 上层 bounds；油漆桶 = 实际被填充像素的包围盒；渐变 = 有 `S > 0` 像素的瓦片与 `clip ∩ 画布` 之交的并）；新出现的图层用它的 `bounds`。undo/redo 复用该条历史的 `pixel_rects`（变化区域相同）。
 
 ### 2.4 journal
 
@@ -92,7 +94,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 - **读帧线程**：阻塞读 stdin，读完一帧记下时间戳（`deadline_ms` 从这里起算）放入有界队列（≤ 8 帧且 ≤ 512 MiB）。
 - **主线程**：按序取帧 → `Service::handle` → `writev` 写回。所有文档状态只在这个线程上改，不需要锁。
 - **线程池**（S5）：`hardware_concurrency()` 个参与者（含调用线程，M4 上 = 10）。`parallel_for(n, fn)`：原子计数器领任务，调用线程同时干活，最后等所有已领任务完成；任务里抛的第一个异常在调用线程重新抛出；在池内再调 `parallel_for` 会串行执行（不会死锁）。
-- 并行的地方：笔刷（按瓦片，工作量大的先做）、合成 / 导出（按瓦片）、`layer.read`（按瓦片）、填充 / 清除 / 平移 / 合并 / 写像素（按瓦片）、缩略图（按输出行）、PNG 编码（滤波按 16 行、压缩按 ~1 MiB 块）、journal 瓦片哈希（按瓦片）。
+- 并行的地方：笔刷（按瓦片，工作量大的先做）、油漆桶（连续：按“轮次”并行处理当前前沿上的瓦片；全局：按瓦片）、渐变（按瓦片）、合成 / 导出（按瓦片）、`layer.read`（按瓦片）、填充 / 清除 / 平移 / 合并 / 写像素（按瓦片）、缩略图（按输出行）、PNG 编码（滤波按 16 行、压缩按 ~1 MiB 块）、journal 瓦片哈希（按瓦片）。
 
 ## 4. 方法 → 代码
 
@@ -113,7 +115,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 | `edit.undo` / `edit.redo` | `Kernel::step_history` | 没有可撤销 / 可重做的 → `INVALID_ARGUMENT` |
 | `history.list` | `Kernel::history` | 全部条目（含可 redo 的）+ `cursor` |
 
-op（`transaction.cpp::apply_one`）：`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.translate`（`translate_raster`）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；错误消息带 `operations[i] (op): ` 前缀。
+op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.translate`（`translate_raster`）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；错误消息带 `operations[i] (op): ` 前缀。
 
 信封（`Service::handle`）：JSON 解析失败 / 不是对象 → `INVALID_ARGUMENT`（`request_id: null`）；`protocol_version` 不是 `"1.0"` → `UNSUPPORTED`，不做任何事；超出 `max_json`/`max_bin` 的帧被读掉丢弃并回 `OUT_OF_BUDGET`；帧魔数错误无法再同步，回一帧 `INVALID_ARGUMENT` 后以退出码 2 结束。任何异常都在 `handle` 内变成错误码（`bad_alloc` → `OUT_OF_BUDGET`，其他 → `INTERNAL_ERROR`），不会穿出帧循环。
 
@@ -164,6 +166,23 @@ op（`transaction.cpp::apply_one`）：`layer.create`、`layer.delete`、`layer.
 
 `Sha256` 类，流式 `update`/`finish`。在 `__ARM_FEATURE_SHA2`（Apple Silicon 默认开启）下用 `vsha256hq_u32` / `vsha256h2q_u32` / `vsha256su0q_u32` / `vsha256su1q_u32`，否则用可移植实现。测试覆盖 FIPS 180-2 的向量（空串、`abc`、448 位消息、一百万个 `a`）以及硬件路径与可移植路径在多种长度、分段方式下结果一致。
 
+### 6.6 油漆桶（§5.1，`fill.flood`）
+
+- 参考色：`sample: "layer"` 取目标图层的种子像素（空瓦片 = `(0,0,0,0)`）；`"composite"` 用 `composite_region` 合成 1×1 得到（与 `composite.read` 同一套 §6 代码，用当前事务里的工作状态，可见且 opacity > 0 的图层）。匹配：`max(|ΔR|,|ΔG|,|ΔB|,|ΔA|) <= tolerance`，8 位直通 alpha 值（`match_row` 用 `uabd`/`umax` 向量化，16 路）。
+- 区域 = `clip ∩ 画布`（clip 与笔刷同一个解析函数，按像素中心）。区域外的像素一律当“不匹配”，所以 clip 既限制测试也限制填充。
+- **两层结构**：每块瓦片一个状态 `Unknown / Empty（无匹配）/ AllMatch（区域内全匹配）/ AllFilled / Mixed`。只有 `Mixed` 才分配 64 KiB 的逐像素状态字节（0 不匹配、1 匹配未填、2 已填）；`AllMatch` 与空瓦片不分配任何东西。瓦片的匹配状态是**惰性**算的：只有填充前沿到达时才算（`sample: composite` 时就地合成这一块）。
+- **连续（4 连通）**：从种子瓦片开始按“轮”推进。一轮里把所有有待处理种子的瓦片交给线程池（只有 1 块时直接在调用线程跑，避免唤醒开销），每块瓦片内部是**迭代**扫描线填充（显式栈 `vector<uint32_t>`，不递归）：取种子 → 左右扩展成一段 → `memset` 为已填 → 对上下两行在 `[xl, xr]` 内找“匹配未填”的连续段，每段压一个种子。段碰到瓦片边界时，把相邻瓦片边上的那一段（横向）或那一个像素（纵向）作为种子交给邻居，下一轮处理。`AllMatch` 瓦片收到落在区域内的种子就整块变成 `AllFilled`（矩形 4 连通），只向四个邻居发整条边，不碰像素。瓦片可以被多次访问（迷宫、蛇形走廊），已填像素直接跳过，所以总工作量 ≈ 被填像素 + 段数。8192² 也只用堆内存：栈深度 ≤ 一块瓦片里的段数，跨瓦片靠轮次（测试 `flood_serpentine_revisits_tiles` 是 8192×520 的蛇形走廊，要来回穿过 32 列瓦片 260 次）。
+- **全局（`contiguous: false`）**：区域内所有瓦片并行算匹配，匹配即填充。
+- **写回**：先分组再并行。`AllFilled` 且区域覆盖整块瓦片的，结果只取决于源瓦片内容，所以按 `(源 Tile 指针, 宽, 高)` 分组，每组只算一次（空瓦片也是一组），然后所有槽位共享同一块结果瓦片 —— 4096² 白底（`fill_raw` 共享同一块）填充后仍只有 1 块瓦片、journal 只哈希 1 次。其余（`Mixed`、部分覆盖的 `AllFilled`）`writable()`（COW）后逐像素合成并 `finish`。没有被填像素的瓦片不会被 COW。
+- 合成算术与 `fill.apply` 完全相同（`over_pixel`：§6 normal 公式 + `quantize8`）。两个只改速度不改结果的捷径：颜色 alpha = 255 时直接写颜色字节（`as = 1` 时 `ao = 1`、`Co = cs ± 1 ulp`，量化后恰为原值；`over_pixel_opaque_source_is_a_copy` 对 256 种颜色 × 全部 65536 种 `(Cb, Ab)` 逐个核对）；否则缓存“上一个输入像素 → 输出”，均匀区域每像素只是一次比较。
+- 颜色 alpha = 0 时与 `fill.apply` 一样什么都不改（返回空矩形，`edit.validate` 给 warning）。
+
+### 6.7 渐变（§5.2，`gradient.apply`）
+
+- 全部 `float`、按 §5.2 书写顺序：`q = p - a`，`e = b - a`；linear `t = (qx·ex + qy·ey) / (ex·ex + ey·ey)`；radial `t = sqrt(qx·qx + qy·qy) / sqrt(ex·ex + ey·ey)`；`clamp(t, 0, 1)`；`mix(f, t, k) = f·(1-k) + t·k`（WGSL `mix` 的定义）；`S = g_a · opacity`；然后与笔刷相同的 `A = S + A_l(1-S)`、`C = (C_b·S + C_l·A_l·(1-S)) / A`。`-ffp-contract=off`，无 FMA，WGSL 版按同一顺序写即可在 ±1 内对上。
+- `|b - a| = 0` 用 float 判断（`ex·ex + ey·ey == 0`，包括下溢到 0 的极短向量），`INVALID_ARGUMENT`；坐标限制在 ±1e7（与印点相同），避免平方溢出。
+- 按瓦片并行：每块先算整块的 `t` 与 `S`（两个线程局部 256×256 float 缓冲，循环 4 路向量化），没有 `S > 0` 的瓦片不 COW、不进 journal（例如 `from`/`to` 某端 alpha 为 0 的区域）。然后逐行 SoA：把 RGBA8 转成四个 float 平面 → 公式（`S == 0` 的像素选回原值，`quantize8(v/255) == v` 保证逐位不变）→ 每平面量化 → 交错写回。编译器报告确认这几段循环都是 NEON 向量化的。测试 `gradient_matches_naive_reference` 拿逐像素的朴素实现在 700×530（跨瓦片，含 clip、透明像素、opacity）上逐字节比较。
+
 ## 7. 测量
 
 机器：Apple M4（4 性能核 + 6 能效核，共 10 核），macOS 26.5，Apple clang 21.0.0，Release `-O2`。被测对象：`editor_service` 进程内调用（`Service::handle`，含 JSON 解析 / 序列化、journal 哈希与 `fsync`，**不含**管道传输）；`worker_ms` 与外部计时一致。命令：
@@ -212,6 +231,37 @@ PNG 编码级别（只编码照片层 4096²，不含合成；滤波 10–13 ms�
 
 SHA-256 吞吐（单核，64 MiB）：ARMv8 SHA2 路径 2.0 GB/s，可移植路径 0.35 GB/s。
 
+### 7.1 油漆桶与渐变
+
+同一台机器，2026-11-21 21:50，**负载 7–9**（同机其他会话在跑，结果仍偏保守）；3 轮 × 15 次，表中是 3 轮中位数的中位数与最小单次（3 轮之间中位数差 < 5%）。命令：
+
+```bash
+tools/build-native.sh
+native/build/editor-bench --fill --iterations 15                 # 4096²
+native/build/editor-bench --fill --iterations 7 --size 8192      # 8192²
+native/build/editor-bench --fill --iterations 7 --threads 1      # 单线程对照
+```
+
+场景：白底 = `fill_raw` 的白色图层（所有内部瓦片共享一块）；“不共享瓦片”= 用 `write_pixels` 写入的全白图层（每块瓦片单独一份，相当于打开一张白色 PNG）；噪声图 = 每通道独立均匀分布 `92..164`、alpha 255，种子在中心并设为 `(128,128,128)`，tolerance 32 时连续区域是一个带大量孔洞的连通块，覆盖 69.5% 像素（4096² 中 11,663,832 个）；渐变 = linear `(0,0)→(4096,2048)`，from `(255,120,0,255)` to `(0,60,255,128)`，opacity 0.9。
+
+| 场景（4096²，10 线程） | 中位数 | 最小 |
+|---|---|---|
+| `flood_fill` 算子，白底，连续，tolerance 0（目标 < 200 ms） | **0.90 ms** | 0.81 ms |
+| `flood_fill` 算子，白底但瓦片不共享 | 3.2 ms | 3.0 ms |
+| `flood_fill` 算子，噪声图，tolerance 32，连续 | **24 ms** | 23.5 ms |
+| `flood_fill` 算子，噪声图，tolerance 32，全局 | 5.5 ms | 5.3 ms |
+| `apply_gradient` 算子，linear，不透明图层（含 256 块 COW） | **8.1 ms** | 7.8 ms |
+| `apply_gradient` 算子，linear，空图层 | 8.1 ms | 7.6 ms |
+| `edit.commit` `fill.flood` 白底（含 journal：1 块哈希 + `fsync`） | 1.3 ms | 1.2 ms |
+| `edit.commit` `fill.flood` 噪声图 tolerance 32（256 块哈希） | 28.5 ms | 27.8 ms |
+| `edit.commit` `gradient.apply` linear（白底文档） | 12.7 ms | 12.3 ms |
+| 以上三者的 `edit.undo` | 0.26–0.38 ms | |
+
+8192²（7 次中位数）：白底连续 2.9 ms，不共享瓦片 12.1 ms，噪声连续 92 ms，噪声全局 22 ms，linear 渐变 32 ms；`edit.commit` 噪声 120 ms、渐变 57 ms。
+单线程（4096²）：白底 2.2 ms，噪声连续 146 ms（10 线程是它的 6.1 倍快），噪声全局 36 ms，渐变 47 ms（5.8 倍）。
+
+白底连续填充快，是因为整块全匹配的瓦片只在瓦片层面传播（不逐像素扫描），结果瓦片又按源瓦片分组共享；剩下的是每块瓦片一次 64K 像素的匹配判断（同一块共享瓦片在每个槽位各判断一次，没有按指针缓存）和约 32 轮调度；这一项没有单独 profile。
+
 ## 8. Profile
 
 命令（profile 期间 bench 进程在循环里跑，`sample` 每 1 ms 采一次全部 11 个线程，5 秒）：
@@ -241,6 +291,14 @@ sample $(pgrep -f "editor-bench --loop composite") 5 -file native/build/profile-
 - 输出量化循环（四个平面交错写成 RGBA8）同样没有向量化。→ 拆成每个平面一个量化循环（16 路）再交错写出；源像素的 `v/255` 也改成可向量化的除法。
 - 这几步都是在高负载下、同一窗口先后运行对比的：单线程 8 秒内 24 → 28 次，10 线程 6 秒内 131–142 → 147–174 次，每步大约 15–20%，噪声大，只作方向参考。
 
+**油漆桶（噪声图 4096²，tolerance 32，连续）**：`editor-bench --loop flood-noisy --seconds 8 &` + `sample <pid> 5 -file native/build/profile-flood-noisy.txt`。
+- 第一版（约 29 ms）：`process_tile`（内联的扫描线）12577，`over_pixel` 6402，`cvwait` 6041，写回 lambda 3216，`memset` 861，栈 `push_back` 819，`compute_tile`（匹配，已向量化）731。
+- 逐像素 source-over 占了忙碌样本约 30%。颜色不透明时它恒等于直接写颜色（见 §6.6，穷举验证）→ 加快速路径，全局模式 11 → 6 ms，连续 29 → 25 ms。
+- 又试了把写回改成无分支的 `mask ? color : px` 选择并用 pragma 强制向量化（编译器报告变成 16 路）：同一窗口交替 A/B 4 轮，强制向量化反而更慢（全局 9.5–11.1 ms 对 5.9–6.8 ms，噪声图里被填像素零散、整行 `ld4/st4` 不划算），**已撤回 pragma**，保留标量选择循环。
+- 最终版（5 秒）：`process_tile` 18302，`cvwait` 9597，写回 lambda 6717，`memset` 1263（`Mixed` 状态清零 + 填段），`push_back` 1110，`compute_tile` 864，`memmove` 756，`finish` 250。扫描线本身是主要成本（噪声图平均每段只有 ~3 像素，几百万次压栈 / 出栈），`cvwait` 是前沿较窄时（种子附近的前几轮、最后几轮）空闲线程的等待。离 200 ms 目标很远，没有继续优化。
+
+**渐变（linear 4096²，不透明图层）**：`--loop gradient`，5 秒：任务 lambda（内联的 `coverage_row` + `blend_row`）35525，`cvwait` 1285，`memmove`（COW 克隆）985，`finish` 577。几乎全是向量化后的算术，负载均衡良好，没有改动。
+
 **PNG 导出**：第一版用 stb_image_write 要 1.7 s（4096²、5 层）。换成并行编码后第一版是 857 ms，其中滤波 133 ms（每个字节一次 `switch` 选滤波器）、deflate（级别 6）524 ms。→ 5 种滤波各写一个专用循环（滤波降到 9–17 ms）、默认级别改为 3（见 §7 的对比），现在是 ~270 ms，其中合成约 40 ms、编码约 175 ms，其余主要是两块 64 MiB 临时缓冲（合成结果、滤波结果）的分配与首次写入，未单独测量。
 
 ## 9. 协议解读与偏差
@@ -267,9 +325,16 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 18. **帧错误**：魔数错误 → 回一帧 `INVALID_ARGUMENT` 后退出码 2；stdin 在帧中途 EOF → 丢弃半帧，退出码 0；stdout 写失败 → 退出码 1。
 19. **journal** 额外记录 `create` / `open_png`；瓦片坐标是瓦片索引；释放的瓦片记 `sha256: null`。
 20. **PNG 编码**不用 stb（见 §6.4），解码仍用 stb。
+21. **`fill.flood` 参数缺省**：`x`、`y`、`color` 必填；`tolerance` 缺省 0、`contiguous` 缺省 `true`、`sample` 缺省 `"layer"`、`clip` 缺省 / `null` = 不裁剪（与 `stroke.apply` 一样宽松）。`x`/`y` 必须是整数，不在画布内 → `INVALID_ARGUMENT`；`tolerance` 不在 0..255 → `INVALID_ARGUMENT`。
+22. **种子在 clip 外**：连续模式下种子本身不被测试，所以什么都不填（空矩形 + warning）；全局模式下仍用种子像素作参考色，填 clip 内所有匹配像素。
+23. **`sample: "composite"`** 用事务当前的工作状态（同一事务里前面的 op 已生效）合成，规则同 §6（隐藏层、opacity 0 的层不参与）。
+24. **`fill.flood` 颜色 alpha 为 0** 时不改任何像素（与解读 8 的 `fill.apply` 一致；按公式 alpha 0 的像素颜色字节会被清零，这里选择不动）。
+25. **`gradient.apply` 参数**：`kind`、`x0..y1`、`from`、`to` 必填（坐标可为小数，±1e7 内）；`opacity` 缺省 1；`|b - a| = 0` 按 float 计算判断，包括下溢为 0 的极短向量。`S == 0` 的像素逐位不变（沿用 §5 的规定）。
+26. **渐变的 `affected.rects`** 是“有 `S > 0` 的瓦片 ∩ 区域”之并（可能比实际变化的像素稍大），不是逐像素包围盒。
 
 ## 10. 已知限制 / 未实现
 
+- 油漆桶的 `Mixed` 瓦片各占 64 KiB 临时状态（只在 op 执行期间存在）：最坏情况（16384² 全画布都是混合瓦片）约 256 MiB，未做预算检查。连续模式的轮数等于前沿穿过的瓦片“步数”，蛇形 / 迷宫区域会有成千上万轮（单块瓦片的轮在调用线程上直接跑，开销是微秒级）。
 - 历史条数不设上限，内存随“改过的瓦片”增长（COW 只存变化的瓦片；4096² 上一笔 2000 印点约 48 块 = 12 MiB）。没有按内存预算裁剪历史。
 - journal 只写不读：v1 不做恢复（protocol §7）。`fsync` 在 macOS 上不等于落到盘片（需要 `F_FULLFSYNC`，慢一个数量级），这里按协议用 `fsync`。
 - `deadline_ms` 只在开始执行前检查；执行中的操作不可中断，`job.cancel` 恒返回 `false`。
@@ -283,7 +348,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 
 `ctest --test-dir native/build`：
 
-- `unit`（`editor_tests`，31 个用例）
+- `unit`（`editor_tests`，45 个用例）
   - 笔刷 golden：单印点 `(10.5, 10.5)`、size 20（r = 10）、红色画在透明层上，`A = S`、颜色保持 255：
     - hardness 0（inner 0）：d = 0 → 255；d = 0.2 → `1-0.2²(3-0.4) = 0.896` → 228；d = 0.5 → 0.5 → 128；d = 0.8 → 0.104 → 27；d = 1 → 不动。
     - hardness 0.5（inner 0.5，印点 `(11, 10.5)`）：d = 0.25 → 255；d = 0.55 → t = 0.1 → 0.972 → 248；d = 0.75 → t = 0.5 → 128。
@@ -291,8 +356,11 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
     - flow 0.5：单印点 → 128；两个重合印点 → `1-0.5²` = 0.75 → 191；opacity 0.5 → 128；两个不同印点交换顺序结果逐字节相同。
     - 不透明红底上 opacity 0.5 的蓝 → `(128, 0, 128, 255)`；橡皮 0.5 → alpha 128、颜色不变；橡皮 1 → `(255, 0, 0, 0)`（保留颜色字节）。
     - clip 外与 `S = 0` 的像素逐位不变（包括 alpha 为 0 但带颜色的像素）；3 组随机参数（含 clip、橡皮）在 700×530（跨瓦片）上与朴素参考实现逐字节一致；`quantize8(v/255) == v` 对全部 256 个值成立。
+  - 油漆桶：两块分离的同色红矩形（跨瓦片）—— 连续只填种子所在的一块、全局两块都填，矩形分别是 `{20,20,100,100}` 与二者之并；对角线屏障证明是 4 连通；tolerance 边界（max 通道差恰为 30 的像素：tolerance 29 不填、30 填、0 只填完全相同的，差 31 的只有全局 + 31 才填，255 全填）；clip（只填 clip 内、返回 clip、种子在 clip 外的连续 / 全局两种行为）；`sample: composite`（目标是空层，按合成结果避开下层的红块；opacity 0.5 的下层参与合成）；颜色 alpha 0 不改像素；6 组随机“迷宫”（700×530，66% 通路，含 clip、半透明颜色、全局）与朴素 BFS 参考逐字节一致、矩形一致；8192×520 蛇形走廊与参考一致；8192² 白底填充后结果瓦片共享、原状态未被改；不透明 source-over 恒等于写颜色（穷举）。
+  - 渐变 golden：linear `a=(10.5,1)`、`b=(210.5,1)`，黑→白：x=0（起点前，钳到 0）→ 0，x=10（起点）→ 0，x=11 → 1，x=60（t=0.25）→ 64，x=110（中点）→ 128，x=210（终点）→ 255，x=299（终点后钳到 1）→ 255；radial `a=(100.5,100.5)`、`|b-a|=50`，红→蓝：中心 `(255,0,0)`，半径 25 → `(128,0,128)`，`(100,140)`（t=0.8）→ `(51,0,204)`，`(118,124)`（距离 30）→ `(102,0,153)`，`(130,140)`（距离 50）及更远 → `(0,0,255)`；opacity 0.5 / 0.25 的黑色叠白底 → 128 / 191；alpha 渐变（`S = 0` 处带颜色字节的透明像素逐位不变，t=0.5 → `(255,0,0,128)`）；clip 外不变、clip 外瓦片不分配；opacity 0 或两端 alpha 0 → 不碰瓦片；零长度判定；6 组随机参数与朴素实现逐字节一致。
+  - 服务层：`capabilities.list` 含两个新 op（共 16）；一次事务里 `fill.flood`（composite 采样）+ `gradient.apply`（带 clip），回执两个 rect；undo 后图层与合成逐字节恢复、redo 逐字节重现；全局 flood 的 rect；零长度、未知 kind、种子越界、未知 sample、tolerance 256 → `INVALID_ARGUMENT`，且出错的事务不改文档、不写 journal；种子在 clip 外的连续填充经 `edit.validate` 得到 1 条 warning。
   - 混合模式：13 种模式在 `(Cb, Cs) = (0.2, 0.6)`、`(0.8, 0.3)` 以及 color-dodge / color-burn / soft-light 的分支边界上与手算的 W3C 值比较（误差 ≤ 1e-5）；部分 alpha 的公式（multiply，ab = as = 0.5 → 0.30667）；`composite_region` 的字节结果（multiply 0.2×0.6 → 31，opacity 0.5 → 41，screen → 173）。
   - 事务：第二个 op 非法 → 文档与 revision 不变、journal 行数不变；`REVISION_CONFLICT`；缺 `document:write` 与 agent 未批准 → `PERMISSION_DENIED`；幂等重放（create / undo / 错误结果）与 256 个 key 的淘汰。
   - undo/redo：图层像素与合成逐字节恢复；undo 掉建层后 `deleted` / redo 后 `created`；新提交后 redo 分支丢弃；删除图层再 undo 恢复结构与像素；generation 单调增。
   - 其余：所有 op、`edit.validate` 的 warnings、`image.place`（单个与多二进制容器）、导出 PNG 解码后等于 `composite.read`、`document.open_png` 往返、journal 记录内容（undo 记录的瓦片摘要等于创建时的摘要）、PNG 编解码往返（含 3 块并行压缩）、SHA-256、线程池（每项恰执行一次、嵌套、异常传播）、COW。
-- `e2e_worker`（`editor_e2e <editor-worker>`）：真实进程 + 管道 + DPF1 帧：握手 → 建文档 → 建层 → 提交笔刷 → `layer.read` 校验像素 → 一次写入 3 个请求（undo、read、export）验证按序应答 → 关闭 stdin → stdout EOF、退出码 0 → journal 有 4 行合法 JSON；另起一个进程写入错误魔数 → 收到错误帧、退出码 2。
+- `e2e_worker`（`editor_e2e <editor-worker>`）：真实进程 + 管道 + DPF1 帧：握手 → 建文档 → 建层 → 提交笔刷 → `layer.read` 校验像素 → 一次写入 3 个请求（undo、read、export）验证按序应答 → 提交 `fill.flood`（空层整层填充，rect 512×512）→ 提交 `gradient.apply`（带 clip）→ `layer.read` 校验渐变中点 128 与填充色 → 关闭 stdin → stdout EOF、退出码 0 → journal 有 6 行合法 JSON；另起一个进程写入错误魔数 → 收到错误帧、退出码 2。

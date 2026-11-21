@@ -167,7 +167,14 @@ TEST(service_handshake_and_envelope) {
   CHECK_EQ(env.call("no.such.method", Json::object()).code(), std::string("UNSUPPORTED"));
   Call caps = env.call("capabilities.list", Json::object());
   CHECK_EQ(caps.result()["blend_modes"].size(), static_cast<std::size_t>(13));
-  CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(14));
+  CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(16));
+  bool has_flood = false;
+  bool has_gradient = false;
+  for (const Json &op : caps.result()["ops"]) {
+    has_flood = has_flood || op == "fill.flood";
+    has_gradient = has_gradient || op == "gradient.apply";
+  }
+  CHECK(has_flood && has_gradient);
   CHECK_EQ(env.call("job.cancel", {{"job_id", "j1"}}).result()["cancelled"].get<bool>(), false);
 
   InFrame bad;
@@ -569,4 +576,124 @@ TEST(service_journal_records) {
   const Raster &now = env.kernel.document(doc)->state.layers[0].raster;
   CHECK_EQ(all[3]["tiles"][0]["sha256"].get<std::string>(), to_hex(sha256(now.tile(1, 1)->px, kTileBytes)));
   CHECK(all[3]["tiles"][0]["sha256"] != records[0]["tiles"][3]["sha256"]);
+}
+
+TEST(service_flood_and_gradient) {
+  Env env;
+  Json snap = env.create(600, 400);
+  std::string doc = snap["document_id"];
+  std::string bg = snap["nodes"][0]["id"];
+  Call a =
+      env.commit(doc, 0,
+                 {{{"op", "layer.create"}, {"args", {{"name", "Top"}}}},
+                  {{"op", "fill.apply"},
+                   {"target_id", bg},
+                   {"args", {{"color", {255, 0, 0, 255}}, {"rect", {{"x", 300}, {"y", 100}, {"w", 50}, {"h", 50}}}}}}});
+  REQUIRE(a.ok());
+  std::string top = a.result()["affected"]["created"][0];
+  std::vector<std::uint8_t> bg_before = env.read_layer(doc, bg);
+  std::vector<std::uint8_t> top_before = env.read_layer(doc, top);
+  std::vector<std::uint8_t> comp_before = env.read_composite(doc);
+  Json flood{{"op", "fill.flood"},
+             {"target_id", top},
+             {"args",
+              {{"x", 5},
+               {"y", 5},
+               {"color", {0, 0, 255, 255}},
+               {"tolerance", 0},
+               {"contiguous", true},
+               {"sample", "composite"},
+               {"clip", nullptr}}}};
+  Json gradient{{"op", "gradient.apply"},
+                {"target_id", bg},
+                {"args",
+                 {{"kind", "linear"},
+                  {"x0", 0},
+                  {"y0", 0},
+                  {"x1", 600},
+                  {"y1", 0},
+                  {"from", {0, 0, 0, 255}},
+                  {"to", {255, 255, 255, 255}},
+                  {"opacity", 1},
+                  {"clip", {{"x", 0}, {"y", 300}, {"w", 600}, {"h", 100}}}}}};
+  Call b = env.commit(doc, 1, {flood, gradient});
+  REQUIRE(b.ok());
+  Json rects = b.result()["affected"]["rects"];
+  REQUIRE(rects.size() == 2);
+  for (const Json &r : rects) {
+    if (r["layer_id"] == top) {
+      CHECK_EQ(r["w"].get<int>(), 600);
+      CHECK_EQ(r["h"].get<int>(), 400);
+    } else {
+      CHECK_EQ(r["y"].get<int>(), 300);
+      CHECK_EQ(r["h"].get<int>(), 100);
+    }
+  }
+  std::vector<std::uint8_t> top_after = env.read_layer(doc, top);
+  CHECK_EQ(top_after[(5 * 600 + 5) * 4 + 2], 255);
+  CHECK_EQ(top_after[(120 * 600 + 320) * 4 + 3], 0);
+  std::vector<std::uint8_t> bg_after = env.read_layer(doc, bg);
+  CHECK_EQ(bg_after[(350 * 600 + 300) * 4], 128);
+  CHECK_EQ(bg_after[(299 * 600 + 300) * 4], 255);
+  CHECK_EQ(env.snapshot(doc)["nodes"][1]["bounds"]["w"].get<int>(), 600);
+
+  Call u = env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 2}});
+  REQUIRE(u.ok());
+  CHECK_EQ(u.result()["affected"]["rects"].size(), static_cast<std::size_t>(2));
+  CHECK(env.read_layer(doc, bg) == bg_before);
+  CHECK(env.read_layer(doc, top) == top_before);
+  CHECK(env.read_composite(doc) == comp_before);
+  REQUIRE(env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 3}}).ok());
+  CHECK(env.read_layer(doc, top) == top_after);
+  CHECK(env.read_layer(doc, bg) == bg_after);
+
+  Json global = flood;
+  global["args"]["sample"] = "layer";
+  global["args"]["contiguous"] = false;
+  global["target_id"] = bg;
+  global["args"]["x"] = 310;
+  global["args"]["y"] = 110;
+  global["args"]["color"] = {0, 255, 0, 255};
+  Call c = env.commit(doc, 4, {global});
+  REQUIRE(c.ok());
+  Json gr = c.result()["affected"]["rects"][0];
+  CHECK_EQ(gr["x"].get<int>(), 300);
+  CHECK_EQ(gr["w"].get<int>(), 50);
+  CHECK_EQ(env.read_layer(doc, bg)[(110 * 600 + 310) * 4 + 1], 255);
+
+  std::size_t lines = env.journal_lines(doc);
+  Json zero = gradient;
+  zero["args"]["x1"] = 0;
+  CHECK_EQ(env.commit(doc, 5, {zero}).code(), std::string("INVALID_ARGUMENT"));
+  Json kind = gradient;
+  kind["args"]["kind"] = "conic";
+  CHECK_EQ(env.commit(doc, 5, {kind}).code(), std::string("INVALID_ARGUMENT"));
+  Json outside = flood;
+  outside["args"]["x"] = 600;
+  CHECK_EQ(env.commit(doc, 5, {outside}).code(), std::string("INVALID_ARGUMENT"));
+  Json negative = flood;
+  negative["args"]["y"] = -1;
+  CHECK_EQ(env.commit(doc, 5, {negative}).code(), std::string("INVALID_ARGUMENT"));
+  Json sample = flood;
+  sample["args"]["sample"] = "merged";
+  CHECK_EQ(env.commit(doc, 5, {sample}).code(), std::string("INVALID_ARGUMENT"));
+  Json tol = flood;
+  tol["args"]["tolerance"] = 256;
+  CHECK_EQ(env.commit(doc, 5, {tol}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.commit(doc, 5, {flood, zero}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK(env.read_layer(doc, top) == top_after);
+  CHECK_EQ(env.snapshot(doc)["revision"].get<int>(), 5);
+  CHECK_EQ(env.journal_lines(doc), lines);
+  Json missed = flood;
+  missed["args"]["clip"] = {{"x", 100}, {"y", 100}, {"w", 10}, {"h", 10}};
+  Call warn =
+      env.call("edit.validate", {{"document_id", doc},
+                                 {"transaction",
+                                  {{"transaction_id", "v1"},
+                                   {"expected_revision", 5},
+                                   {"origin", "human"},
+                                   {"policy", {{"principal", "u"}, {"scopes", {"document:write"}}, {"approved", true}}},
+                                   {"operations", {missed}}}}});
+  REQUIRE(warn.ok());
+  CHECK_EQ(warn.result()["warnings"].size(), static_cast<std::size_t>(1));
 }

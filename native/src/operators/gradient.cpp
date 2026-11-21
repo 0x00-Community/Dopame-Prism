@@ -1,0 +1,222 @@
+#include "editor/gradient.hpp"
+
+#include "editor/blend.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#if defined(__clang__)
+#define EDITOR_VECTORIZE_LOOP _Pragma("clang loop vectorize(enable) interleave(enable)")
+#else
+#define EDITOR_VECTORIZE_LOOP
+#endif
+
+namespace editor {
+
+namespace {
+
+constexpr std::size_t kTilePixels = static_cast<std::size_t>(kTileSize) * kTileSize;
+
+struct Geometry {
+  float ax = 0.0f;
+  float ay = 0.0f;
+  float dx = 0.0f;
+  float dy = 0.0f;
+  float len2 = 0.0f;
+  float len = 0.0f;
+};
+
+Geometry geometry_of(const GradientParams &p) {
+  Geometry g;
+  g.ax = p.x0;
+  g.ay = p.y0;
+  g.dx = p.x1 - p.x0;
+  g.dy = p.y1 - p.y0;
+  g.len2 = g.dx * g.dx + g.dy * g.dy;
+  g.len = std::sqrt(g.len2);
+  return g;
+}
+
+inline float clamp01(float t) { return t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t); }
+
+inline float linear_t(const Geometry &g, float px, float py) {
+  float qx = px - g.ax;
+  float qy = py - g.ay;
+  return clamp01((qx * g.dx + qy * g.dy) / g.len2);
+}
+
+inline float radial_t(const Geometry &g, float px, float py) {
+  float qx = px - g.ax;
+  float qy = py - g.ay;
+  return clamp01(std::sqrt(qx * qx + qy * qy) / g.len);
+}
+
+inline float mix(float a, float b, float t) { return a * (1.0f - t) + b * t; }
+
+struct GradientJob {
+  Geometry geo;
+  bool radial = false;
+  float from[4] = {0, 0, 0, 0};
+  float to[4] = {0, 0, 0, 0};
+  float opacity = 1.0f;
+};
+
+template <bool Radial>
+bool coverage_row(const GradientJob &job, int x0, int n, float py, float *__restrict t, float *__restrict s) {
+  const Geometry g = job.geo;
+  const float fa = job.from[3];
+  const float ta = job.to[3];
+  const float opacity = job.opacity;
+  int any = 0;
+  EDITOR_VECTORIZE_LOOP
+  for (int i = 0; i < n; ++i) {
+    float px = static_cast<float>(x0 + i) + 0.5f;
+    float ti = Radial ? radial_t(g, px, py) : linear_t(g, px, py);
+    float si = mix(fa, ta, ti) * opacity;
+    t[i] = ti;
+    s[i] = si;
+    any |= si != 0.0f ? 1 : 0;
+  }
+  return any != 0;
+}
+
+void blend_row(const GradientJob &job, std::uint8_t *__restrict px, const float *__restrict t,
+               const float *__restrict s, int n) {
+  float pr[kTileSize];
+  float pg[kTileSize];
+  float pb[kTileSize];
+  float pa[kTileSize];
+  EDITOR_VECTORIZE_LOOP
+  for (int i = 0; i < n; ++i) {
+    pr[i] = static_cast<float>(px[i * 4]) / 255.0f;
+    pg[i] = static_cast<float>(px[i * 4 + 1]) / 255.0f;
+    pb[i] = static_cast<float>(px[i * 4 + 2]) / 255.0f;
+    pa[i] = static_cast<float>(px[i * 4 + 3]) / 255.0f;
+  }
+  const float fr = job.from[0];
+  const float fg = job.from[1];
+  const float fb = job.from[2];
+  const float tr = job.to[0];
+  const float tg = job.to[1];
+  const float tb = job.to[2];
+  EDITOR_VECTORIZE_LOOP
+  for (int i = 0; i < n; ++i) {
+    float si = s[i];
+    float ti = t[i];
+    float al = pa[i];
+    float a = si + al * (1.0f - si);
+    float keep = 1.0f - si;
+    float cr = a > 0.0f ? (mix(fr, tr, ti) * si + pr[i] * al * keep) / a : 0.0f;
+    float cg = a > 0.0f ? (mix(fg, tg, ti) * si + pg[i] * al * keep) / a : 0.0f;
+    float cb = a > 0.0f ? (mix(fb, tb, ti) * si + pb[i] * al * keep) / a : 0.0f;
+    bool skip = si == 0.0f;
+    pr[i] = skip ? pr[i] : cr;
+    pg[i] = skip ? pg[i] : cg;
+    pb[i] = skip ? pb[i] : cb;
+    pa[i] = skip ? al : a;
+  }
+  std::uint8_t q[4][kTileSize];
+  for (int i = 0; i < n; ++i) {
+    q[0][i] = quantize8(pr[i]);
+  }
+  for (int i = 0; i < n; ++i) {
+    q[1][i] = quantize8(pg[i]);
+  }
+  for (int i = 0; i < n; ++i) {
+    q[2][i] = quantize8(pb[i]);
+  }
+  for (int i = 0; i < n; ++i) {
+    q[3][i] = quantize8(pa[i]);
+  }
+  for (int i = 0; i < n; ++i) {
+    px[i * 4] = q[0][i];
+    px[i * 4 + 1] = q[1][i];
+    px[i * 4 + 2] = q[2][i];
+    px[i * 4 + 3] = q[3][i];
+  }
+}
+
+bool process_tile(const GradientJob &job, Raster &raster, int tx, int ty, const IRect &sub) {
+  thread_local std::vector<float> tbuf(kTilePixels);
+  thread_local std::vector<float> sbuf(kTilePixels);
+  const int ox = tx * kTileSize;
+  const int oy = ty * kTileSize;
+  bool any = false;
+  for (int y = sub.y; y < sub.bottom(); ++y) {
+    std::size_t off = static_cast<std::size_t>(y - sub.y) * kTileSize;
+    float py = static_cast<float>(y) + 0.5f;
+    bool row_any = job.radial ? coverage_row<true>(job, sub.x, sub.w, py, tbuf.data() + off, sbuf.data() + off)
+                              : coverage_row<false>(job, sub.x, sub.w, py, tbuf.data() + off, sbuf.data() + off);
+    any = any || row_any;
+  }
+  if (!any) {
+    return false;
+  }
+  Tile &tile = raster.writable(tx, ty);
+  for (int y = sub.y; y < sub.bottom(); ++y) {
+    std::size_t off = static_cast<std::size_t>(y - sub.y) * kTileSize;
+    std::uint8_t *px =
+        tile.px + static_cast<std::size_t>(y - oy) * kTileStride + static_cast<std::size_t>(sub.x - ox) * 4;
+    blend_row(job, px, tbuf.data() + off, sbuf.data() + off, sub.w);
+  }
+  raster.finish(tx, ty);
+  return true;
+}
+
+}
+
+bool gradient_degenerate(const GradientParams &params) {
+  Geometry g = geometry_of(params);
+  return !(g.len2 > 0.0f) || !std::isfinite(g.len2) || !(g.len > 0.0f);
+}
+
+float gradient_t(const GradientParams &params, float px, float py) {
+  Geometry g = geometry_of(params);
+  return params.radial ? radial_t(g, px, py) : linear_t(g, px, py);
+}
+
+IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &pool) {
+  if (gradient_degenerate(params) || params.opacity == 0.0f || (params.from[3] == 0 && params.to[3] == 0)) {
+    return {};
+  }
+  IRect region = params.has_clip ? intersect(raster.canvas(), params.clip) : raster.canvas();
+  if (region.empty()) {
+    return {};
+  }
+  GradientJob job;
+  job.geo = geometry_of(params);
+  job.radial = params.radial;
+  for (int c = 0; c < 4; ++c) {
+    job.from[c] = unorm8(params.from[static_cast<std::size_t>(c)]);
+    job.to[c] = unorm8(params.to[static_cast<std::size_t>(c)]);
+  }
+  job.opacity = params.opacity;
+  int tx0 = region.x / kTileSize;
+  int ty0 = region.y / kTileSize;
+  int tx1 = (region.right() - 1) / kTileSize;
+  int ty1 = (region.bottom() - 1) / kTileSize;
+  std::vector<std::pair<int, int>> list;
+  for (int ty = ty0; ty <= ty1; ++ty) {
+    for (int tx = tx0; tx <= tx1; ++tx) {
+      list.emplace_back(tx, ty);
+    }
+  }
+  std::vector<IRect> boxes(list.size());
+  pool.parallel_for(list.size(), [&](std::size_t i) {
+    int tx = list[i].first;
+    int ty = list[i].second;
+    IRect sub = intersect(raster.tile_rect(tx, ty), region);
+    if (process_tile(job, raster, tx, ty, sub)) {
+      boxes[i] = sub;
+    }
+  });
+  IRect out;
+  for (const IRect &b : boxes) {
+    out = unite(out, b);
+  }
+  return out;
+}
+
+}

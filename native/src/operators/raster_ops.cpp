@@ -67,11 +67,10 @@ IRect absolute_bounds(const Tile &tile, int tx, int ty) {
 }
 
 Rgba8 over_transparent(const Rgba8 &color) {
-  float rgb[3] = {0.0f, 0.0f, 0.0f};
-  float a = 0.0f;
+  Rgba8 out{{0, 0, 0, 0}};
   float src[3] = {unorm8(color[0]), unorm8(color[1]), unorm8(color[2])};
-  composite_pixel_t<BlendMode::Normal>(rgb, a, src, unorm8(color[3]));
-  return {quantize8(rgb[0]), quantize8(rgb[1]), quantize8(rgb[2]), quantize8(a)};
+  over_pixel(out.data(), src, unorm8(color[3]));
+  return out;
 }
 
 template <BlendMode M> void merge_span(Tile &dst, const Tile &src, int tx, int ty, const IRect &sub, float opacity) {
@@ -237,6 +236,49 @@ CompositeFn select_composite(BlendMode mode) {
   return composite_fn<BlendMode::Normal>();
 }
 
+struct ActiveLayers {
+  std::vector<CompositeLayer> layers;
+  std::vector<CompositeFn> fns;
+};
+
+ActiveLayers active_layers(const std::vector<CompositeLayer> &layers) {
+  ActiveLayers out;
+  for (const CompositeLayer &l : layers) {
+    if (l.raster && l.opacity > 0.0f) {
+      out.layers.push_back(l);
+      out.fns.push_back(select_composite(l.mode));
+    }
+  }
+  return out;
+}
+
+void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect &sub, std::uint8_t *dst,
+                        std::size_t stride) {
+  thread_local std::vector<float> acc;
+  std::size_t plane = static_cast<std::size_t>(sub.w) * static_cast<std::size_t>(sub.h);
+  acc.assign(plane * 4, 0.0f);
+  for (std::size_t li = 0; li < active.layers.size(); ++li) {
+    const Tile *tile = active.layers[li].raster->tile(tx, ty);
+    if (!tile || tile->bounds.empty()) {
+      continue;
+    }
+    IRect part = intersect(sub, absolute_bounds(*tile, tx, ty));
+    if (part.empty()) {
+      continue;
+    }
+    active.fns[li](acc.data(), sub.w, plane, sub, *tile, tx, ty, part, active.layers[li].opacity);
+  }
+  thread_local std::vector<std::uint8_t> q;
+  q.resize(static_cast<std::size_t>(kTileSize) * 4);
+  for (int y = sub.y; y < sub.bottom(); ++y) {
+    std::size_t row = static_cast<std::size_t>(y - sub.y) * static_cast<std::size_t>(sub.w);
+    for (int c = 0; c < 4; ++c) {
+      quantize_plane(acc.data() + row + static_cast<std::size_t>(c) * plane, q.data() + c * kTileSize, sub.w);
+    }
+    interleave_row(q.data(), dst + static_cast<std::size_t>(y - sub.y) * stride, sub.w);
+  }
+}
+
 }
 
 void read_pixels(const Raster &raster, const IRect &rect, std::uint8_t *dst, std::size_t stride, ThreadPool &pool) {
@@ -333,13 +375,7 @@ IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPoo
     for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
       std::uint8_t *d = tile_at(tile, s.tx, s.ty, s.sub.x, y);
       for (int x = 0; x < s.sub.w; ++x, d += 4) {
-        float rgb[3] = {unorm8(d[0]), unorm8(d[1]), unorm8(d[2])};
-        float ab = unorm8(d[3]);
-        composite_pixel_t<BlendMode::Normal>(rgb, ab, src, as);
-        d[0] = quantize8(rgb[0]);
-        d[1] = quantize8(rgb[1]);
-        d[2] = quantize8(rgb[2]);
-        d[3] = quantize8(ab);
+        over_pixel(d, src, as);
       }
     }
     raster.finish(s.tx, s.ty);
@@ -438,44 +474,24 @@ void composite_region(const std::vector<CompositeLayer> &layers, const IRect &re
   if (rect.empty()) {
     return;
   }
-  std::vector<CompositeLayer> active;
-  std::vector<CompositeFn> fns;
-  for (const CompositeLayer &l : layers) {
-    if (l.raster && l.opacity > 0.0f) {
-      active.push_back(l);
-      fns.push_back(select_composite(l.mode));
-    }
-  }
+  ActiveLayers active = active_layers(layers);
   Raster grid(rect.right(), rect.bottom());
   std::vector<TileSpan> spans = spans_of(grid, rect);
   pool.parallel_for(spans.size(), [&](std::size_t i) {
     const TileSpan &s = spans[i];
-    thread_local std::vector<float> acc;
-    std::size_t plane = static_cast<std::size_t>(s.sub.w) * static_cast<std::size_t>(s.sub.h);
-    acc.assign(plane * 4, 0.0f);
-    for (std::size_t li = 0; li < active.size(); ++li) {
-      const Tile *tile = active[li].raster->tile(s.tx, s.ty);
-      if (!tile || tile->bounds.empty()) {
-        continue;
-      }
-      IRect sub = intersect(s.sub, absolute_bounds(*tile, s.tx, s.ty));
-      if (sub.empty()) {
-        continue;
-      }
-      fns[li](acc.data(), s.sub.w, plane, s.sub, *tile, s.tx, s.ty, sub, active[li].opacity);
-    }
-    thread_local std::vector<std::uint8_t> q;
-    q.resize(static_cast<std::size_t>(kTileSize) * 4);
-    for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
-      std::size_t row = static_cast<std::size_t>(y - s.sub.y) * static_cast<std::size_t>(s.sub.w);
-      for (int c = 0; c < 4; ++c) {
-        quantize_plane(acc.data() + row + static_cast<std::size_t>(c) * plane, q.data() + c * kTileSize, s.sub.w);
-      }
-      std::uint8_t *out =
-          dst + static_cast<std::size_t>(y - rect.y) * stride + static_cast<std::size_t>(s.sub.x - rect.x) * 4;
-      interleave_row(q.data(), out, s.sub.w);
-    }
+    composite_span_out(active, s.tx, s.ty, s.sub,
+                       dst + static_cast<std::size_t>(s.sub.y - rect.y) * stride +
+                           static_cast<std::size_t>(s.sub.x - rect.x) * 4,
+                       stride);
   });
+}
+
+void composite_tile(const std::vector<CompositeLayer> &layers, int tx, int ty, const IRect &sub, std::uint8_t *dst,
+                    std::size_t stride) {
+  if (sub.empty()) {
+    return;
+  }
+  composite_span_out(active_layers(layers), tx, ty, sub, dst, stride);
 }
 
 void thumbnail_size(int width, int height, int max, int &out_width, int &out_height) {

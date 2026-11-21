@@ -191,6 +191,46 @@ void session(const std::string &worker_path) {
              image.width == 512 && image.rgba[0] == 255,
          "export_png decodes");
 
+  Json flood{{"op", "fill.flood"},
+             {"target_id", ink},
+             {"args",
+              {{"x", 10},
+               {"y", 10},
+               {"color", {200, 40, 10, 255}},
+               {"tolerance", 0},
+               {"contiguous", true},
+               {"sample", "layer"}}}};
+  Response flooded = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(3, {flood})}});
+  const Json &fr = flooded.json["result"]["affected"]["rects"];
+  expect(flooded.json["ok"] == true && flooded.json["result"]["revision"] == 4 && fr.size() == 1 && fr[0]["w"] == 512 &&
+             fr[0]["h"] == 512,
+         "commit fill.flood covers the empty layer");
+  Json gradient{{"op", "gradient.apply"},
+                {"target_id", ink},
+                {"args",
+                 {{"kind", "linear"},
+                  {"x0", 0.5},
+                  {"y0", 0},
+                  {"x1", 100.5},
+                  {"y1", 0},
+                  {"from", {0, 0, 0, 255}},
+                  {"to", {255, 255, 255, 255}},
+                  {"opacity", 1},
+                  {"clip", {{"x", 0}, {"y", 0}, {"w", 200}, {"h", 10}}}}}};
+  Response graded = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(4, {gradient})}});
+  const Json &gr = graded.json["result"]["affected"]["rects"];
+  expect(graded.json["ok"] == true && graded.json["result"]["revision"] == 5 && gr.size() == 1 && gr[0]["w"] == 200 &&
+             gr[0]["h"] == 10,
+         "commit gradient.apply");
+  Response row = call(w, "layer.read",
+                      {{"document_id", doc}, {"layer_id", ink}, {"rect", {{"x", 0}, {"y", 0}, {"w", 512}, {"h", 11}}}});
+  auto at = [&](int x, int y, int c) {
+    return static_cast<int>(row.binary[(static_cast<std::size_t>(y) * 512 + x) * 4 + c]);
+  };
+  expect(row.binary.size() == 512 * 11 * 4 && at(0, 0, 0) == 0 && at(50, 5, 0) == 128 && at(150, 9, 1) == 255 &&
+             at(300, 5, 0) == 200 && at(300, 10, 1) == 40 && at(50, 10, 0) == 200,
+         "layer.read shows flood and gradient pixels");
+
   close(w.to_worker);
   editor::InFrame tail;
   editor::ReadStatus st = editor::read_frame(w.from_worker, tail, 1 << 20, 1 << 20);
@@ -206,7 +246,7 @@ void session(const std::string &worker_path) {
     ++lines;
     parsed = parsed && Json::parse(line, nullptr, false).is_object();
   }
-  expect(lines == 4 && parsed, "journal holds create + 2 commits + undo");
+  expect(lines == 6 && parsed, "journal holds create + 4 commits + undo");
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }

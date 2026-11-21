@@ -14,6 +14,10 @@ function point(t: number): [number, number] {
     return [x0 + w / 2 + Math.cos(a) * r, y0 + h / 2 + Math.sin(a) * r]
   }
   if (shape === 'line') return [x0 + w * t, y0 + h * t]
+  if (shape === 'circle') {
+    const a = t * Math.PI * 2.05
+    return [x0 + w / 2 + (Math.cos(a) * w) / 2, y0 + h / 2 + (Math.sin(a) * h) / 2]
+  }
   return [x0 + w * t, y0 + h / 2 + (Math.sin(t * Math.PI * 4) * h) / 2]
 }
 

@@ -2,6 +2,8 @@
 
 #include "editor/args.hpp"
 #include "editor/brush.hpp"
+#include "editor/flood.hpp"
+#include "editor/gradient.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/thread_pool.hpp"
@@ -14,10 +16,11 @@ namespace editor {
 
 namespace {
 
-const std::vector<std::string> kOps = {"layer.create",      "layer.delete",         "layer.duplicate", "layer.rename",
-                                       "layer.opacity.set", "layer.visibility.set", "layer.blend.set", "layer.reorder",
-                                       "layer.translate",   "layer.merge_down",     "stroke.apply",    "fill.apply",
-                                       "pixels.clear",      "image.place"};
+const std::vector<std::string> kOps = {
+    "layer.create",      "layer.delete",         "layer.duplicate", "layer.rename",
+    "layer.opacity.set", "layer.visibility.set", "layer.blend.set", "layer.reorder",
+    "layer.translate",   "layer.merge_down",     "stroke.apply",    "fill.apply",
+    "pixels.clear",      "image.place",          "fill.flood",      "gradient.apply"};
 
 struct OpContext {
   const Document &doc;
@@ -151,6 +154,32 @@ float unit_float(const Json &args, const char *key, double fallback, bool requir
   return static_cast<float>(get_unit(args, key, fallback, required));
 }
 
+bool parse_clip(const Json &args, const IRect &canvas, IRect &out) {
+  if (!has_field(args, "clip")) {
+    return false;
+  }
+  const Json &clip = args["clip"];
+  if (!clip.is_object()) {
+    fail(StatusCode::InvalidArgument, "clip must be an object or null");
+  }
+  double x = get_number(clip, "x");
+  double y = get_number(clip, "y");
+  double w = get_number(clip, "w");
+  double h = get_number(clip, "h");
+  if (w < 0.0 || h < 0.0) {
+    fail(StatusCode::InvalidArgument, "clip: w and h must be >= 0");
+  }
+  double lim = static_cast<double>(kMaxCanvas) * 4.0;
+  auto edge = [&](double v) { return std::clamp(std::ceil(v - 0.5), -lim, lim); };
+  double x0 = edge(x);
+  double y0 = edge(y);
+  double x1 = edge(x + w);
+  double y1 = edge(y + h);
+  out = clip_rect64(static_cast<std::int64_t>(x0), static_cast<std::int64_t>(y0), static_cast<std::int64_t>(x1 - x0),
+                    static_cast<std::int64_t>(y1 - y0), canvas);
+  return true;
+}
+
 StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
   StrokeParams p;
   std::string tool = get_string(args, "tool");
@@ -171,28 +200,7 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
   p.hardness = unit_float(args, "hardness", 1.0, false);
   p.opacity = unit_float(args, "opacity", 1.0, false);
   p.flow = unit_float(args, "flow", 1.0, false);
-  if (has_field(args, "clip")) {
-    const Json &clip = args["clip"];
-    if (!clip.is_object()) {
-      fail(StatusCode::InvalidArgument, "clip must be an object or null");
-    }
-    double x = get_number(clip, "x");
-    double y = get_number(clip, "y");
-    double w = get_number(clip, "w");
-    double h = get_number(clip, "h");
-    if (w < 0.0 || h < 0.0) {
-      fail(StatusCode::InvalidArgument, "clip: w and h must be >= 0");
-    }
-    double lim = static_cast<double>(kMaxCanvas) * 4.0;
-    auto edge = [&](double v) { return std::clamp(std::ceil(v - 0.5), -lim, lim); };
-    double x0 = edge(x);
-    double y0 = edge(y);
-    double x1 = edge(x + w);
-    double y1 = edge(y + h);
-    p.has_clip = true;
-    p.clip = clip_rect64(static_cast<std::int64_t>(x0), static_cast<std::int64_t>(y0),
-                         static_cast<std::int64_t>(x1 - x0), static_cast<std::int64_t>(y1 - y0), canvas);
-  }
+  p.has_clip = parse_clip(args, canvas, p.clip);
   const Json &dabs = require_field(args, "dabs");
   if (!dabs.is_array() || dabs.size() % 2 != 0) {
     fail(StatusCode::InvalidArgument, "dabs must be a flat array [x0, y0, x1, y1, ...]");
@@ -226,6 +234,78 @@ void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
   IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.doc), "rect") : canvas_of(c.doc);
   Layer &layer = c.state.layers[idx];
   add_rect(c, layer.id, fill_over(layer.raster, rect, color, c.pool));
+}
+
+std::vector<CompositeLayer> composite_layers(const DocState &state) {
+  std::vector<CompositeLayer> out;
+  for (const Layer &l : state.layers) {
+    if (l.visible && l.opacity > 0.0) {
+      out.push_back({&l.raster, static_cast<float>(l.opacity), l.blend});
+    }
+  }
+  return out;
+}
+
+void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  const IRect canvas = canvas_of(c.doc);
+  FloodParams p;
+  std::int64_t x = get_int(args, "x");
+  std::int64_t y = get_int(args, "y");
+  if (x < 0 || y < 0 || x >= canvas.w || y >= canvas.h) {
+    fail(StatusCode::InvalidArgument, "seed (x, y) lies outside the canvas");
+  }
+  p.x = static_cast<int>(x);
+  p.y = static_cast<int>(y);
+  p.color = parse_color(require_field(args, "color"), 4, "color");
+  p.tolerance = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 0);
+  p.contiguous = has_field(args, "contiguous") ? get_bool(args, "contiguous") : true;
+  std::string sample = get_string_or(args, "sample", "layer");
+  if (sample != "layer" && sample != "composite") {
+    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
+  }
+  p.has_clip = parse_clip(args, canvas, p.clip);
+  Layer &layer = c.state.layers[idx];
+  IRect rect;
+  if (sample == "composite") {
+    std::vector<CompositeLayer> layers = composite_layers(c.state);
+    rect = flood_fill(layer.raster, p, &layers, c.pool);
+  } else {
+    rect = flood_fill(layer.raster, p, nullptr, c.pool);
+  }
+  add_rect(c, layer.id, rect);
+}
+
+float coordinate(const Json &args, const char *key) {
+  double v = get_number(args, key);
+  if (std::fabs(v) > 1.0e7) {
+    fail(StatusCode::InvalidArgument, std::string(key) + ": must be within +-1e7");
+  }
+  return static_cast<float>(v);
+}
+
+void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  GradientParams p;
+  std::string kind = get_string(args, "kind");
+  if (kind == "radial") {
+    p.radial = true;
+  } else if (kind != "linear") {
+    fail(StatusCode::InvalidArgument, "kind must be \"linear\" or \"radial\"");
+  }
+  p.x0 = coordinate(args, "x0");
+  p.y0 = coordinate(args, "y0");
+  p.x1 = coordinate(args, "x1");
+  p.y1 = coordinate(args, "y1");
+  if (gradient_degenerate(p)) {
+    fail(StatusCode::InvalidArgument, "gradient has zero length (|b - a| = 0)");
+  }
+  p.from = parse_color(require_field(args, "from"), 4, "from");
+  p.to = parse_color(require_field(args, "to"), 4, "to");
+  p.opacity = unit_float(args, "opacity", 1.0, false);
+  p.has_clip = parse_clip(args, canvas_of(c.doc), p.clip);
+  Layer &layer = c.state.layers[idx];
+  add_rect(c, layer.id, apply_gradient(layer.raster, p, c.pool));
 }
 
 void op_pixels_clear(OpContext &c, const Json &op, const Json &args) {
@@ -324,6 +404,10 @@ void apply_one(OpContext &c, const Json &op) {
     op_pixels_clear(c, op, args);
   } else if (name == "image.place") {
     op_image_place(c, args);
+  } else if (name == "fill.flood") {
+    op_fill_flood(c, op, args);
+  } else if (name == "gradient.apply") {
+    op_gradient_apply(c, op, args);
   } else {
     fail(StatusCode::Unsupported, "unknown op " + name);
   }
