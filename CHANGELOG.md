@@ -1,5 +1,16 @@
 # 变更记录
 
+## v1.2.3（2026-11-21）：上游更新差分（19:49）
+
+依据：内网源码 main 19:49 拉取（libacde `666d8f0`、acdes `4292c9b`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2.2 所依据的提交逐个做差分（工作区 `docs/platform/差分分析_2026-11-21_1949.md`）。只有 acdes 的一个提交；libacde、acdev 没变，本机重建的二进制与实测所用的逐字节相同（SHA256 `196bfe78…`），实测数据不变。
+
+### 更新
+- PLATFORM-BASELINE 2.2.1：G8、PC-DST-01 补充 acdes 的构建政策：不留 `Cargo.lock`、依赖只写第一位、打包不带 `--locked`，同一提交的会话包随构建日期变化；`ash = "0"` 与 libacde wgpu-hal 的 `"0.38"` 在 ash 0.39 发布后会分叉。会话侧的验收结论因此要连同构建日期记录。
+- PLATFORM-ADAPTATION 1.1.2、ARCH-EDIT-001 1.2.3：只更新依据版本与来源提交。
+
+### 未改动
+- 条款判定、ADR、SPEC-01–13 正文、实测数字；G17、G29–G32；派生文件（Atlas、PDF、drawio、xlsx）仍是 v1.0。
+
 ## v1.2.2（2026-11-21）：上游更新差分（18:17）
 
 依据：内网源码 main 18:17 拉取（libacde `666d8f0`、acdes `d017ea7`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2.1 所依据的 libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b` 逐提交做差分（工作区 `docs/platform/差分分析_2026-11-21_1817.md`）。运行时库有变化，本机重新构建的二进制（SHA256 `196bfe78…`）与 v1.2.1 实测所用的不同，四个实验工程已全部重跑，旧结果已删除。

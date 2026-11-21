@@ -1,6 +1,6 @@
 # PLATFORM-BASELINE：Dopame 平台能力基线
 
-**文档编号**：PLATFORM-BASELINE · **版本**：2.2.0 · **日期**：2026-11-21（上游 18:17 更新后）
+**文档编号**：PLATFORM-BASELINE · **版本**：2.2.1 · **日期**：2026-11-21（上游 19:49 更新后）
 **用途**：ARCH-EDIT-001 与 SPEC-01–13 所依赖的平台事实只在本文件维护（规范性）。条款级的适配状态见 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md)。
 **详细证据**（规格包之外）：`work_space/dopame/docs/platform/Dopame平台分析.md`（行号级引用、实测原始数据路径）。
 
@@ -8,7 +8,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 源码 [S] | 内网 main：libacde `666d8f0`、acdes `d017ea7`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`（2026-11-21 18:17 拉取）。与 2.1.0 所依据的 libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b` 的逐提交差分见工作区 `docs/platform/差分分析_2026-11-21_1817.md`（更早一轮见 `差分分析_2026-11-21.md`） |
+| 源码 [S] | 内网 main：libacde `666d8f0`、acdes `4292c9b`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`（2026-11-21 19:49 拉取；相对 2.2.0 只有 acdes 改了构建政策，见工作区 `docs/platform/差分分析_2026-11-21_1949.md`）。与 2.1.0 所依据的 libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b` 的逐提交差分见工作区 `docs/platform/差分分析_2026-11-21_1817.md`（更早一轮见 `差分分析_2026-11-21.md`） |
 | 实测 [M] | **本机从源码构建的 main**（libacde `666d8f0` + acdev `ba6efaa`，`--profile dist`，SHA256 `196bfe78…`；acdev 落后于 libacde，构建时补了一处不改变行为的兼容处理，见 §6），CLI 也来自 main；macOS 26.5 / Apple M4 宿主窗口。二进制相对 2.1.0 有变化，全部实测已重跑；只采用最新版本的实测，旧结果已删除 |
 | 未验证 [U] | Dopame OS 会话真机（x86_64 + 真实 Vulkan GPU）、Windows 宿主 |
 | 编号规则 | 能力 `PC-<域>-<nn>`；缺口 `G<n>`（**一经发布不重排，只追加**）；域：GFX 图形、CMP 计算、INP 输入、CLR 色彩显示、FS 文件、IPC 通信、PRC 进程、SEC 安全、SYS 系统与服务、STD 标准、DST 分发 |
@@ -70,7 +70,7 @@
 | PC-SYS-03 | 原生 Wayland 应用 | ✅ | — | linux-dmabuf v5、fractional-scale、text-input-v3；没有 tablet、色彩管理、presentation-time；没有 Xwayland |
 | PC-SYS-04 | NPU | ⚠️ 只有 dopame 私有服务 `acde:npu` | ❌ | Calculet 卡 + vLLM；没有标准接口 |
 | PC-SYS-06 | CPU 基线 | x86-64-v3（AVX2/BMI2） | — | 内核按 v3 构建 |
-| PC-DST-01 | 运行时分发 | — | — | npm 0.1.1 过旧；0.1.2 只发了一半；main 可以本机从源码构建（官方流程需要内网注册表令牌） |
+| PC-DST-01 | 运行时分发 | — | — | npm 0.1.1 过旧；0.1.2 只发了一半；main 可以本机从源码构建（官方流程需要内网注册表令牌）；acdes（会话包）自 `4292c9b` 起不留锁文件、每次构建取最新依赖，构建不可复现 |
 | PC-DST-02 | 第三方包 | ⚠️ | ⚠️ | 没有签名、仓库、更新；用户级用 `acdev install`；系统级用 pacman |
 
 ## 4. 接口标准与一致性（acde-RFC 0.1）
@@ -97,7 +97,7 @@
 | G5 | DST | P0 | S/H | 第三方原生组件没有清单字段、签名、按架构分发，会被当作网页资源公开 | SPEC-13 M2/M4 |
 | G6 | SEC | P0 | S/H | 没有沙箱；页面 realm 能拿到 `sys` | SPEC-08 M4、SPEC-11 M5 的平台强制 |
 | G7 | FS | P0 | S/H | 文件授权无法交给 Backend/原生进程 | SPEC-07 M3、SPEC-08 M1 |
-| G8 | DST | P0 | S/H | 运行时没有可用的发布（npm 0.1.1、0.1.2 只发了一半）；源码构建依赖内网注册表令牌；上游 acdev main 可能落后于 libacde main 而无法一起编译（2026-11-21：`render::Layer.areas`、`acss_taffy`）；没有 qcow2/aarch64 镜像，`acdev vm` 不认 ISO | G0 验收 |
+| G8 | DST | P0 | S/H | 运行时没有可用的发布（npm 0.1.1、0.1.2 只发了一半）；源码构建依赖内网注册表令牌；上游 acdev main 可能落后于 libacde main 而无法一起编译（2026-11-21：`render::Layer.areas`、`acss_taffy`）；acdes 不锁依赖版本（只写第一位、不带 `--locked`），同一提交的会话包随构建日期变化，`ash = "0"` 与 libacde wgpu-hal 的 `"0.38"` 在 ash 0.39 发布后会分叉；没有 qcow2/aarch64 镜像，`acdev vm` 不认 ISO | G0 验收 |
 | G9 | GFX | P1 | S/H | Worker 里没有 WebGPU；没有计算队列和优先级；Windows 没有 WebGPU | SPEC-05 M6 |
 | G10 | CLR | P1 | S/H | 画布没有 P3/HDR/16F；合成器只有 XRGB8888，没有色彩管理 | SPEC-04 M5 的广色域预览 |
 | G11 | PRC | P1 | S/H | 超过 `heapMb` 直接终止，没有内存压力事件；`suspend/resume` 不发送；应用崩溃不重启 | SPEC-03 M4、SPEC-10 M3/M5 |
