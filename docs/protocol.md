@@ -125,6 +125,7 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 | `fill.flood` | layer | `{x, y, color: [r,g,b,a], tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", clip?}` §5.1 | — |
 | `gradient.apply` | layer | `{kind: "linear" \| "radial", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` §5.2 | — |
 | `canvas.resize` | — (document) | `{width, height, anchor: [ax, ay], fill?: [r,g,b,a]}` §5.3 | — |
+| `canvas.crop` | — (document) | `{x, y, w, h}` integers, the kept rect in current canvas pixels §5.3.1 | — |
 | `image.resize` | — (document) | `{width, height, resample: "nearest" \| "bilinear" \| "bicubic"}` §5.4 | — |
 | `layer.transform` | layer | `{matrix: [a, b, c, d, e, f], resample: "nearest" \| "bilinear" \| "bicubic"}` §5.5 | — |
 | `selection.set` | — (document) | `{mode, shape, antialias: true, feather: 0}` §5.6 | — |
@@ -185,6 +186,10 @@ For each pixel centre `p = (x+0.5, y+0.5)` inside `clip` (if given) and the canv
 
 New canvas `width × height` (1..16384). `anchor` is `[ax, ay]` with each in `{0, 0.5, 1}` (Photoshop's 3×3 anchor grid: 0 = left/top, 0.5 = centre, 1 = right/bottom). Every layer's pixels move by `dx = round((width - W) * ax)`, `dy = round((height - H) * ay)` (W, H the old size); pixels outside the new canvas are dropped. Newly exposed area is transparent, except on the bottom layer when `fill` is given (the page sends the background colour when the bottom layer is the opaque Background, as Photoshop does). The receipt has `structure: true` and full-canvas rects for every layer.
 
+### 5.3.1 Crop (`canvas.crop`)
+
+The rect is intersected with the canvas; empty → `INVALID_ARGUMENT`. The new canvas is `w × h`; every layer's pixels, every layer mask and the selection move by `(-x, -y)`; what falls outside is dropped (no resampling, bit-identical inside). Receipt as in §5.3. This is Photoshop's Crop tool with "Delete Cropped Pixels" on and no rotation.
+
 ### 5.4 Image size (`image.resize`)
 
 Resamples every layer to `width × height` (1..16384). Sampling is in premultiplied alpha (straight colours are premultiplied before filtering and divided after, so transparent edges do not darken), at pixel centres: source coordinate `u = (x + 0.5) * W / width - 0.5`. `nearest`: the source pixel containing the sample point. `bilinear`: 2×2 tent, clamp to edge. `bicubic`: Catmull-Rom (a = -0.5) 4×4, clamp to edge, result clamped to 0..1. When downscaling by more than 2× in a direction, `bilinear` and `bicubic` widen the kernel by the scale factor (area-averaging) so the result does not alias. Round as in §5. Receipt as in §5.3.
@@ -238,6 +243,9 @@ Destructive Image > Adjustments on the target layer's pixels. Colour channels ar
 | `threshold` | `level: 1..255` | in 8-bit integers `Y = 299 R + 587 G + 114 B` (exact, so CPU and GPU agree at the boundary); `c' = (Y >= 1000 * level) ? 1 : 0` for all three channels |
 | `levels` | `in_black: 0..253, in_white: 2..255 (> in_black + 1), gamma: 0.1..9.99, out_black: 0..255, out_white: 0..255` | per channel: `t = clamp((c - ib) / (iw - ib), 0, 1)`; `t = pow(t, 1 / gamma)`; `c' = ob + (ow - ob) * t` with `ib = in_black / 255` etc. (the composite RGB channel of Photoshop's Levels) |
 | `hue_saturation` | `hue: -180..180, saturation: -100..100, lightness: -100..100` | §5.7.1 |
+| `curves` | `lut: [256 integers 0..255]` (the page computes it from the curve's points) | per channel on the 8-bit value: `c' = lut[v] / 255` |
+| `brightness_contrast` | `brightness: -150..150, contrast: -50..100` | `B = brightness / 255`, `K = contrast >= 0 ? 1 / (1 - contrast / 101) : 1 + contrast / 100`; `c' = (c - 0.5) * K + 0.5 + B` (Photoshop-like; not bit-identical) |
+| `posterize` | `levels: 2..255` | integers: `t = (2 v (L - 1) + 255) div 510`, `v' = (2 t 255 + (L - 1)) div (2 (L - 1))` with `L = levels`; `c' = v' / 255` |
 
 **5.7.1 Hue/Saturation.** Convert to HSL (`max`, `min`, `l = (max + min) / 2`, `d = max - min`; `s = d == 0 ? 0 : d / (1 - |2l - 1|)`; `h` in degrees `0..360` by the standard hexcone formula, `h = 0` when `d == 0`). Then `h' = h + hue` wrapped into `0..360`; `S = saturation / 100`: `s' = clamp(s * (1 + S), 0, 1)` (greys stay grey); convert `(h', s', l)` back to RGB (standard HSL→RGB). Then lightness `L = lightness / 100`: `c'' = L >= 0 ? c' * (1 - L) + L : c' * (1 + L)`. This is Photoshop-like, not bit-identical to Photoshop (its algorithm is not published); differences are stated here so tests stay meaningful.
 
