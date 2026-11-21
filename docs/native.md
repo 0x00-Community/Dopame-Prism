@@ -25,14 +25,15 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/gradient.hpp`、`src/operators/gradient.cpp` | S4 | §5.2 线性 / 径向渐变（按瓦片并行、SoA 向量化） |
 | `include/editor/resize.hpp`、`src/operators/resize.cpp` | S4 | §5.3 画布大小（按目标瓦片搬移，256 对齐时只搬指针）、§5.4 图像大小（nearest / bilinear / bicubic，预乘、可分离、按目标瓦片并行） |
 | `include/editor/transform.hpp`、`src/operators/transform.cpp` | S4 | §5.5 自由变换（逆映射、预乘采样、按 64×64 目标块并行，复用 §5.4 的核） |
+| `include/editor/selection.hpp`、`src/operators/selection.cpp` | S4 | §5.6 选区：`Mask`（不可变的 256² 8 位瓦片网格）、形状光栅化（矩形 / 椭圆 / 多边形 / 全选，4×4 超采样）、组合模式、可分离高斯羽化、反选、平移、来自 alpha、`selection.read` 的读出；魔棒的区域查找在 `flood.cpp`（`flood_select`） |
 | `include/editor/document.hpp`、`src/document/document.cpp` | S3 | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分（affected）、generation 分配、变化瓦片枚举、快照 JSON |
 | `include/editor/args.hpp`、`src/document/args.cpp` | S3 | JSON 参数校验（类型、范围、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
-| `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分、19 种 op 的应用 |
+| `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分、26 种 op 的应用（含 7 个选区 op，以及把选区传给 5 个被遮罩的像素 op） |
 | `include/editor/kernel.hpp`、`src/document/kernel.cpp` | S3 | 文档表、ID 分配、各方法的语义（commit / undo / redo / 读像素 / 导出……）、journal 记录 |
 | `include/editor/frame.hpp`、`src/host/frame.cpp` | S1 | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃 |
 | `include/editor/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法分发、`worker_ms` |
 | `src/worker/main.cpp` | worker | 参数（`--data-dir`、`--threads`、`--verbose`）、读帧线程 + 有界队列、请求循环、退出码 |
-| `tests/*.cpp`、`tests/harness.hpp` | — | 单元测试（自写断言框架）+ 端到端测试（拉起真实进程） |
+| `tests/*.cpp`、`tests/harness.hpp`、`tests/service_env.hpp` | — | 单元测试（自写断言框架；`service_env.hpp` 是服务层测试共用的 `Env` / `Call`）+ 端到端测试（拉起真实进程） |
 | `bench/bench.cpp` | — | `editor-bench` 基准与 profile 循环（不进 ctest） |
 
 CMake 目标：`editor_core`（S1–S5 全部，静态库）、`editor_service`（`service.cpp`，依赖 core）、`editor-worker`、`editor_tests`、`editor_e2e`、`editor-bench`。
@@ -53,6 +54,7 @@ CMake 目标：`editor_core`（S1–S5 全部，静态库）、`editor_service`�
 ```
 Document { id, name, revision, generation_clock,
            DocState state,                      // 当前：width、height + vector<Layer>（自底向上）
+                                                //       + selection（shared_ptr<const Mask>，空 = 无选区）+ selection_generation
            vector<HistoryEntry> history, cursor }
 Layer    { id, name, visible, opacity(double), blend, generation, Raster raster }
 HistoryEntry { transaction_id, label, origin, revision,
@@ -63,6 +65,8 @@ HistoryEntry { transaction_id, label, origin, revision,
 - 事务：`work = doc.state`（拷贝指针网格，不拷像素）→ 按顺序应用 op（写入时 COW）→ 任一 op 抛错就丢弃 `work`，文档原样不动（原子性是结构上保证的，不需要回滚代码）→ 成功则写 journal → `history.resize(cursor)`（丢掉 redo 分支）→ 追加 `{before = 旧 state, after = work}` → 安装。
 - undo / redo：安装 `entry.before` / `entry.after` 的拷贝。因为 COW，`before` 里的瓦片从未被改过，所以 undo 后像素与提交前**逐位相同**（测试 `service_undo_redo_bit_identical` 用 `layer.read` 与 `composite.read` 逐字节比较）。
 - **画布尺寸属于 `DocState`**（`width`/`height` 与图层列表放在一起），所以 `canvas.resize` / `image.resize` 不需要特殊的 undo 代码：`before` 里是旧尺寸 + 旧瓦片网格，undo 安装它就同时恢复尺寸和所有图层的像素（测试逐字节比较）。同一事务里排在缩放之后的 op 看到的是新尺寸（`canvas_of(state)`），排在前面的看到旧尺寸。
+- **选区也属于 `DocState`**（`selection` + `selection_generation`），所以选区同样不需要特殊的 undo 代码：undo/redo 安装的旧状态里就是旧选区。`Mask` 用与 `Raster` 相同的 256² 瓦片网格（同一个 `(tx, ty)` 下标，遮罩像素 op 时直接按瓦片对齐查找），每块是 64 KiB 的 8 位覆盖率 `MaskTile`，**空指针 = 全 0（未选中）**，而且瓦片**不可变**：每个选区 op 生成一个新的 `Mask`，没变的瓦片直接共享指针（例如 `add` 一个小矩形只新建它碰到的那几块）。事务拷贝 `DocState` 时只多拷一个 `shared_ptr`。
+- **存储方式的选择**：稀疏瓦片，不用整幅稠密数组。16384² 的稠密 8 位掩码是 256 MiB，每条历史各存一份不可行，而且全选 / 反选 / 平移都会变成 256 MiB 的写。瓦片化之后：全选 = 4096 个指针都指向进程里**唯一的一块**全 255 瓦片（`full_mask_tile()`），内存约为 0；§7.4 的 4000×3000 羽化椭圆：192 块里 152 块非空，其中 85 块是共享的全 255 瓦片，只有边缘一圈 67 块（约 4.2 MiB）是独立瓦片。规范化统一在 `finish_mask_tile`：全 0 → 空指针；完整瓦片且全 255 → 共享瓦片；否则记下非零包围盒 `bounds` 与 `uniform`（瓦片矩形内所有像素同值时的那个值，否则 -1；遮罩时 `uniform == 255` 的瓦片等同于 k = 1）。画布边缘的不完整瓦片超出画布的字节恒为 0（与 `Raster` 相同的不变式），不与共享瓦片合并。所有选区 op 的结果都经过 `finish_selection`：一个非空瓦片都没有就存空指针，这就是协议的“覆盖率处处为 0 = 没有选区”。
 - 内存：每条历史只多占“这一步改过的瓦片”，没改的瓦片在所有状态间共享。历史条数不设上限（见 §10）。
 - `revision`：创建时 0，commit / undo / redo 各 +1，永不复用。
 - `generation`：文档级单调时钟。凡是像素可能变化的图层（`affected.rects` 里有它，或它是新出现的图层）都拿一个新值，**undo/redo 也拿新值**，所以 `(layer_id, generation)` 永远唯一对应一份像素，页面可以拿它做缓存键。
@@ -75,6 +79,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 - `created` / `deleted`：图层 ID 集合之差；`structure`：有增删、公共图层相对顺序变了、或名称 / 可见性 / 不透明度 / 混合模式变了。
 - `objects`：公共图层中元数据变了、像素矩形非空、或被 op 指定为 target 的。
 - **尺寸变化**（`from` 与 `to` 的 `width`/`height` 不同，commit 与 undo/redo 都适用）：`structure = true`，每个公共图层都进 `objects`，`rects` 一律是 `to` 的整张画布（§5.3 “full-canvas rects for every layer”），因此每层都拿新 generation。op 本身也把每层的 `pixel_rects` 设成新画布（替换而不是合并，旧坐标的矩形没有意义），这样“放大再缩回原尺寸”的事务尺寸没变，也仍然报告全部图层变化。
+- `selection`：`from.selection` 与 `to.selection` 不是“同一份选区”时为真。“同一份”= 同一个指针，或者尺寸相同且每块瓦片指针都相同（`same_selection`）。所以 `add` 一个完全落在画布外的形状、`selection.translate 0 0`、或者“没有选区时 `selection.clear`”都不算变化；重新算出来、内容碰巧相同的瓦片算“可能变化”（与 `rects` 的语义一致）。为真时 `assign_generations` 给 `selection_generation` 发文档时钟的新值，commit 与 undo/redo 一样。有选区时画布尺寸变化会丢掉选区（§6.11），这时也为真。
 - `rects`：op 在执行时累积的每层“可能变化的像素”包围矩形（笔刷 = 所有印点包围盒之并，裁到 clip 与画布；平移 = 旧 bounds ∪ 新 bounds；填充 / 清除 = 裁剪后的矩形；合并 = 上层 bounds；油漆桶 = 实际被填充像素的包围盒；渐变 = 有 `S > 0` 像素的瓦片与 `clip ∩ 画布` 之交的并）；新出现的图层用它的 `bounds`。undo/redo 复用该条历史的 `pixel_rects`（变化区域相同）。
 
 ### 2.4 journal
@@ -86,6 +91,8 @@ HistoryEntry { transaction_id, label, origin, revision,
 | `create` / `open_png` | 建文档 | `snapshot` + 全部非空瓦片的摘要 |
 | `commit` | 每次提交 | `transaction`（请求里的原始控制 JSON）+ 本次写过的瓦片 |
 | `undo` / `redo` | 每次撤销 / 重做 | `transaction_id` + 本次变化的瓦片 |
+
+选区变化（`affected.selection`）的 commit / undo / redo 多一个 `"selection"` 字段：变成没有选区时是 `null`，否则 `{"generation", "bounds", "tiles": [{"tx", "ty", "sha256"}]}`。`tiles` 列出与前一状态指针不同的掩码瓦片（摘要是瓦片 65536 个原始字节的 SHA-256，变成全 0 的瓦片记 `sha256: null`；前一状态没有选区就列出全部非空瓦片）。摘要缓存在 `MaskTile` 上，掩码瓦片不可变所以缓存永不作废，共享的全 255 瓦片整个进程只哈希一次。选区 op 本身的参数已经在 `transaction` 里。
 
 瓦片记录：`{"layer_id", "tx", "ty", "sha256"}`（瓦片索引，`tile_size: 256`）；变成全透明的瓦片 `sha256: null`。尺寸变化的 commit / undo / redo 记录多一个 `"canvas": {"width", "height"}`（新尺寸），这时每个图层按“新建”处理：网格整体换掉，列出新网格里**全部非空**瓦片（空瓦片不列，恢复时从新尺寸的空网格开始即可）。256 对齐的画布扩展里搬过去的瓦片还是原来的 `Tile`，摘要缓存命中，不重算。“写过的瓦片” = 前后状态里指针不同的瓦片，所以同一块被多层共享时只算一次哈希；哈希在线程池上并行。摘要缓存在 `Tile` 上（`digest` / `digest_valid`）：共享中的瓦片不可变，任何写入都要先经过 `Raster::writable()`，那里把缓存作废；所以 undo/redo 恢复的是早已哈希过的瓦片，不再重算（undo 从 ~0.9 ms 降到 ~0.16 ms）。写失败会截回原长度并返回 `INTERNAL_ERROR`，**此时状态不安装**（先落盘、后生效）。`document_id` 每个 Worker 会话从 `D1` 重新编号，所以同名文件可能含多个会话的记录（每段以 `create`/`open_png` 开头）；v1 不做恢复。
 
@@ -114,12 +121,13 @@ HistoryEntry { transaction_id, label, origin, revision,
 | `layer.read` | `Kernel::layer_read` → `read_pixels` | 不传 `rect` = 全画布；输出 > `max_bin` → `OUT_OF_BUDGET` |
 | `composite.read` | `Kernel::composite_read` → `composite_region` | 同上 |
 | `layer.thumbnail` | `Kernel::layer_thumbnail` → `thumbnail` | `max` 默认 64，范围 1..1024 |
+| `selection.read` | `Kernel::selection_read` → `read_selection` | 不传 `rect` = 选区的非零包围盒；r8 行优先、`stride = w`；没有选区 → `rect {0,0,0,0}`、`stride 0`、空二进制（§9 解读 40）；输出 > `max_bin` → `OUT_OF_BUDGET` |
 | `edit.validate` | `Kernel::validate` | 与 commit 完全相同的检查 + 在副本上真跑一遍，返回 `warnings`（例如某 op 没有影响任何像素），状态不变 |
 | `edit.commit` | `Kernel::commit` | 顺序：解析（`INVALID_ARGUMENT`）→ 策略（`PERMISSION_DENIED`）→ `expected_revision`（`REVISION_CONFLICT`）→ 拆分二进制 → 应用 op → 差分 → journal → 安装 |
 | `edit.undo` / `edit.redo` | `Kernel::step_history` | 没有可撤销 / 可重做的 → `INVALID_ARGUMENT` |
 | `history.list` | `Kernel::history` | 全部条目（含可 redo 的）+ `cursor` |
 
-op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.translate`（`translate_raster`）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`）忽略 `target_id`（页面发空串）；错误消息带 `operations[i] (op): ` 前缀。
+op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.translate`（`translate_raster`）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）、`selection.set`（`rasterize_shape` + `apply_coverage`）、`selection.wand`（`flood_select` + `apply_coverage`）、`selection.from_alpha`（`alpha_coverage` + `apply_coverage`）、`selection.invert`（`invert_selection`）、`selection.feather`（`feather_selection`）、`selection.translate`（`translate_selection`）、`selection.clear`。`stroke.apply`、`gradient.apply`、`fill.apply`、`fill.flood`、`pixels.clear` 额外收到当前工作状态的选区（`selection_of(state)`，没有选区时为空指针，算子走原来的代码路径）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`、`selection.set`、`selection.invert`、`selection.feather`、`selection.translate`、`selection.clear`）忽略 `target_id`（页面发空串）；`selection.wand` 与 `selection.from_alpha` 的 `target_id` 是读取的源图层；错误消息带 `operations[i] (op): ` 前缀。
 
 信封（`Service::handle`）：JSON 解析失败 / 不是对象 → `INVALID_ARGUMENT`（`request_id: null`）；`protocol_version` 不是 `"1.0"` → `UNSUPPORTED`，不做任何事；超出 `max_json`/`max_bin` 的帧被读掉丢弃并回 `OUT_OF_BUDGET`；帧魔数错误无法再同步，回一帧 `INVALID_ARGUMENT` 后以退出码 2 结束。任何异常都在 `handle` 内变成错误码（`bad_alloc` → `OUT_OF_BUDGET`，其他 → `INTERNAL_ERROR`），不会穿出帧循环。
 
@@ -131,11 +139,13 @@ op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradien
 |---|---|
 | `StatusCode::{Ok, InvalidArgument, RevisionConflict, PermissionDenied, OutOfBudget, Unsupported, Interrupted, InternalError}` | `editor::StatusCode` 同名枚举值，另加 `NotFound`、`DeadlineExceeded`（protocol §2 有这两个码） |
 | `Snapshot` / `LayerSummary{id, name, visible, opacity}` | 快照 JSON 的 `nodes[]`（多出 `kind`、`parent_id`、`blend_mode`、`generation`、`bounds`） |
+| `Snapshot::selection` / `SelectionSummary{bounds, generation}` | 快照 JSON 的 `selection`（`null` 或 `{bounds, generation}`）；`document-ir.schema.json` 里加了同名属性 |
+| `PixelFormat::Mask8Unorm` | `selection.read` 的 `format: "r8"` |
 | `EditTransaction` / `PolicyContext{origin, principal, granted_scopes, user_approved}` | 事务 JSON；`TxHeader`；`policy{principal, scopes, approved}` |
 | `CommitReceipt{status, new_revision, id}` | 回执 JSON `{transaction_id, revision, journal_id, affected, snapshot}` |
 | `TileRef{x, y, digest_sha256}` | journal 瓦片记录 `{layer_id, tx, ty, sha256}` |
 
-`edit-transaction.schema.json` 的 op 枚举与 `native-rpc.schema.json` 的方法枚举还是早期版本（例如没有 `stroke.apply`、`document.create`），Worker 按 protocol.md 实现。
+`edit-transaction.schema.json` 的 op 枚举与 `native-rpc.schema.json` 的方法枚举还是早期版本（例如没有 `stroke.apply`、`document.create`），Worker 按 protocol.md 实现。选区这次把 7 个 `selection.*` op 加进了 op 枚举、把 `selection.read` 加进了方法枚举，但没有补齐此前就缺的其他 op / 方法（是否整体对齐 protocol.md 留给契约的维护者决定）。
 
 ## 6. 算法要点
 
@@ -231,6 +241,45 @@ op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradien
   - 足迹超过 2¹⁹ 像素（bicubic 缩小到约 1/180、bilinear 约 1/360 以下）即使 1×1 的块也放不下：这种极端情况走“直接模式”，逐抽头从瓦片读像素（抽头先裁到 `clip`），慢但不额外占内存。
 - **nearest**：`floor(q)`（`q = J·(p' - (e,f))`，即包含采样点 `s + 0.5` 的源像素）在 `clip` 内且 alpha ≠ 0 时复制 4 字节，否则透明。
 - `affected.rects` = 旧 bounds ∪ 新图层 bounds（逐像素的结果，不是理论包围盒）。旧 bounds 为空的图层不处理（warning）。
+
+### 6.11 选区（§5.6）
+
+数据结构见 §2.2。所有选区 op 都分两步：先得到一张**覆盖率网格**（同样是 `Mask`，外加 `scale`：值 `v` 表示 `c = v / scale`），再用 `apply_coverage` 与已有选区按 `mode` 组合成新的选区。
+
+- **矩形 / 全选**：`x0 = floor(x + 0.5)`、`x1 = floor(x + w + 0.5)`（`y` 同理，JS `Math.round`），裁到画布；矩形内值 255、`scale = 255`。完整瓦片直接用共享的全 255 瓦片，不分配。
+- **椭圆 / 多边形**（`rasterize_shape`）：采样网格每像素 `n × n`（`antialias` 时 n = 4，否则 n = 1）。把第 `s` 个横向子采样点记作 `xs = (s + 0.5) / n`，它恰好等于 `x + (i + 0.5) / 4`（`s = 4x + i`，double 里精确）。
+  1. 按 32 像素行一段并行：对每个子采样行 `ys` 求出“在形状内的子采样列区间” `[a, b]`。椭圆：先用 `cx ± rx·sqrt(1 - dy²)` 得到候选端点，再用规范里的逐点判定 `((xs-cx)/rx)² + dy² ≤ 1`（double，`dy = (ys-cy)/ry`）把两端各向内 / 向外修正到第一个不满足的点为止，所以结果与逐点测试**逐位相同**（凸形状每行是一个区间）。多边形：每段先挑出 y 范围相交的边；对每个 `ys`，`ymin ≤ ys < ymax` 的边求交点 `xc = x0 + (ys - y0)(x1 - x0)/(y1 - y0)`（水平边忽略），按 `xc` 排序后累加方向（向下 +1、向上 -1），累计非 0 的区间就是内部：子采样点在内当且仅当 `Σ_{xc ≤ xs} dir ≠ 0`（非零环绕规则）。
+  2. 按瓦片并行：每个像素数落在区间里的子采样点（0..16，中间整像素一次加 n，两端按余数），存成瓦片字节；`antialias` 时 `scale = 16`（`c = count / 16`，float 精确），否则 `0/255`、`scale = 255`。瓦片矩形被所有子采样行的某个区间整段覆盖时直接共享“全 16”的瓦片，和区间都不相交的瓦片是空指针，不分配。
+- **组合**（`apply_grid`，按瓦片并行）：每块覆盖率分成三类 —— `Zero`（空瓦片，或羽化时离覆盖率包围盒超过核半径）、`One`（`uniform == scale`）、`Values`（逐像素 `c`）。前两类用瓦片级捷径，都与逐像素公式逐位相同（`quantize8(unorm8(m)) == m`，`max(e, 0) = e`，`min(e, 1) = e`）：
+
+  | mode | `Zero` | `One` | `Values` |
+  |---|---|---|---|
+  | `replace` | 空 | 全 255 | `c` |
+  | `add` | 共享旧瓦片 | 全 255 | `max(e, c)` |
+  | `subtract` | 共享旧瓦片 | 空 | `min(e, 1 - c)` |
+  | `intersect` | 空 | 共享旧瓦片 | `min(e, c)` |
+
+  逐像素：`e = m / 255`（`unorm8`），按表在 float 里算，`m' = quantize8(v)` = `floor(clamp(v, 0, 1)·255 + 0.5)`，只在这里量化一次。结果瓦片经 `finish_mask_tile` 规范化，全空就是“没有选区”。
+- **羽化**（`blur_tile`）：`σ = radius / 2`，`R = ceil(3σ)`，权重 `exp(-j²/(2σ²))` 在 double 里算并除以和，再转 float（`gaussian_weights`）。每块输出瓦片：
+  1. 横向：对行 `[y0 - R, y1 + R)` 的每一行，读列 `[x0 - R, x1 + R)` 的覆盖率字节（画布外 = 0），转成 `c`；输出 `h(x) = Σ_j w_j · c(x - R + j)`，**j 从小到大、从 `0.0f` 开始 `acc = acc + w·v`**。
+  2. 纵向：同样的写法对 `h` 的 `2R + 1` 行求和，得到这块的 `c`，再按上表组合。
+  - 捷径（都逐位精确）：窗口内全 0 → 0；横向窗口全是 1 → `S1`（`S1` 就是用同样顺序算的 `Σ w_j·1`）；纵向窗口全是 `S1` → `S2 = Σ w_j·S1`（同样顺序）；纵向求和跳过整行为 0 的行（加 `+0.0f` 不改变 `acc`）。横向用前缀计数判断窗口，纵向用随行滑动的逐列计数。所以只有离边缘 `R` 以内的像素做完整的 `2R + 1` 次乘加，形状内部与远处都是 O(1)。
+  - 需要完整计算的连续列段用“j 在外、x 在内”的循环（每个输出的求和顺序不变，内层对 x 向量化）。每个线程一块 `(256 + 2R) × 256` 的 float 缓冲（R = 375 时约 1 MiB）；横向结果按输出瓦片重算，冗余 `(256 + 2R)/256` 倍（R = 60 时 1.5 倍）。
+  - 测试 `selection_feather_symmetry_and_reference` 用不带任何捷径的朴素两遍 float 实现逐字节比较（羽化 12 与 40，跨瓦片），以及全选羽化与朴素实现逐字节相同（覆盖 `S1`/`S2` 捷径）。
+- **魔棒**（`flood_select`，在 `flood.cpp`）：与 `fill.flood` 共用同一个 `run_flood`（参考色、`max(|Δ|) ≤ tolerance`、连续 4 连通 / 全局、`sample`、按瓦片两层状态），没有 clip；结束后 `AllFilled` 瓦片 → 全 255（完整瓦片共享），`Mixed` 瓦片 → 已填像素 255，`scale = 255`，再按 `mode` 组合。查找区域时不看已有选区。
+- **来自 alpha**：图层每块瓦片的 alpha 字节拷成覆盖率（`scale = 255`，`c = A / 255`），空图层瓦片 → 空。
+- **反选**：逐瓦片 `255 - m`；空瓦片 → 全 255（完整瓦片共享），全 255 → 空。没有选区 = 全选。
+- **平移**：`dx`、`dy` 先钳到 ±画布尺寸；每块目标瓦片取源矩形，256 对齐且是完整瓦片时直接共享源瓦片指针，否则逐行 `memcpy`；移出画布的丢掉。
+- **`selection.feather`**：把已有选区当作 `scale = 255` 的覆盖率，羽化后以 `replace` 写回。
+- **遮罩**（§5.6 的 masking）：五个像素 op 收到 `const Mask *`，对每块要写的图层瓦片查同一下标的掩码瓦片：空 → 整块跳过（不 COW、不进 journal、不进 rect）；`uniform == 255` → 走没有选区时的原代码（`x·1.0f == x`，逐位相同，包括 `fill.apply` 的共享瓦片、油漆桶的分组与不透明快速路径）；否则逐像素 `k = m / 255`（`unorm8`，与 `float(m) / 255.0f` 逐位相同）。精确的 float 顺序：
+  - `stroke.apply`：`s = (1 - P)·opacity; s = s·k`，`s == 0` 的像素不动，之后与 §5 相同。橡皮同样。
+  - `gradient.apply`：`s = mix(fa, ta, t)·opacity; s = s·(m / 255.0f)`（单独一个向量化循环），`s == 0` 不动。
+  - `fill.apply` / `fill.flood`：`as = color[3] / 255`，`a = as·k`，用 `a` 做 §6 normal source-over（`over_pixel`）；`k == 0` 的像素不动。油漆桶：k = 255 的像素走原来的快速路径（不透明直写 / 记忆化）。
+  - `pixels.clear`：`A = quantize8(A_l·(1 - k))`，颜色字节不变；`k == 0` 或 `A_l == 0` 的像素不动（公式结果相同）。没有选区时仍是原来的整块清零（§9 解读 48）。
+  - 笔刷与渐变的工作区域先与选区非零包围盒求交，渐变 / 填充 / 清除 / 油漆桶的 `affected.rects` 逐瓦片与掩码瓦片的非零包围盒求交（油漆桶是实际写入像素的包围盒）。
+  - 测试里用“左 1/6 k = 0、中间 k = 128、右边 k = 255”的掩码（600×560，跨瓦片，含一整块 k = 255 的完整瓦片）对五个 op 检查：k = 0 处与原图逐字节相同（含 alpha 0 但带颜色字节的像素），k = 255 处与不带选区的结果逐字节相同，k = 128 处等于手算值；笔刷另外在随机掩码 + 随机图层上与按公式逐像素的朴素实现逐字节比较。
+- **丢弃**：`canvas.resize` / `image.resize` 在尺寸真的改变时（`install_rasters`）把选区设为空；`layer.translate` / `layer.transform` / `layer.merge_down` / `image.place` 不看选区。
+- **`selection.read`**：`rect ∩ 画布` 的掩码字节，行优先、从上到下、每行 `w` 字节（`stride = w`），按瓦片并行 `memcpy`（空瓦片写 0）。字节就是存储值，页面可以直接上传成 `r8unorm` 纹理。
 
 ## 7. 测量
 
@@ -371,6 +420,37 @@ native/build/editor-bench --transform --iterations 5 --threads 1
 
 第一次测量（固定抽头路径与 16 字节向量之前）恰逢同机负载 20–35，旋转 15° 中位数 135 ms、最小 81 ms，接近目标，所以做了下面 §8 的 profile。上表是最终版本在负载约 6 时的数据。
 
+### 7.4 选区
+
+同一台机器（Apple M4，4P + 6E，macOS 26.5.2，Apple clang 21.0.0，Release `-O2`），2026-11-21 23:18–23:19，负载 2.4–3.9（同机有其他会话）。被测对象：`editor-bench` 进程内调用（`editor_core` 算子与 `editor_service` 的 `Service::handle`），**不经过管道，也不是 `acdev` 运行时里的 Worker**，所以没有运行时二进制、也没有 Backend 的 Bun/Node 参与。只跑了 1 轮：10 线程 15 次、单线程 5 次，给中位数与最小单次（没有像 §7.1–7.3 那样跑 3 轮）。命令：
+
+```bash
+tools/build-native.sh
+native/build/editor-bench --selection --iterations 15
+native/build/editor-bench --selection --iterations 5 --threads 1
+```
+
+场景：4000×3000 文档里的椭圆 `x=200, y=150, w=3600, h=2700`，`antialias: true`（羽化 40 后非零包围盒 `146,96 3708×2808`）；魔棒图像 1920×1080：“照片类”= §7 的程序生成图像（渐变 + 正弦纹理 + ±4 噪声，种子在中心，tolerance 32 的连续区域 500×288），“噪声图”= §7.1 的均匀噪声 `92..164`。
+
+| 场景 | 中位数 | 最小 | 单线程中位数 |
+|---|---|---|---|
+| 椭圆光栅化 + 组合，无羽化（4000×3000） | 1.26 ms | 1.18 ms | 5.97 ms |
+| **`selection.set` 椭圆 + `feather: 40`**（σ = 20，121 抽头，4000×3000） | **10.7 ms** | 10.5 ms | 61.2 ms |
+| `selection.feather 40`（对上面无羽化的椭圆） | 9.9 ms | 9.7 ms | 56.2 ms |
+| 全选 + 羽化 40（4000×3000，只有四条边需要完整计算） | 7.9 ms | 7.7 ms | 42.4 ms |
+| `edit.commit` `selection.set` 椭圆 + 羽化 40（含变化掩码瓦片的 SHA-256、journal `fsync`、回执） | 11.1 ms | 10.9 ms | 61.6 ms |
+| 它的 `edit.undo` | 0.04 ms | 0.04 ms | |
+| `selection.read` 整个羽化椭圆（3708×2808 = 10.4 MB r8，Worker 内部） | 0.17 ms | 0.14 ms | |
+| `edit.commit` `stroke.apply` 在羽化椭圆选区内（2000 印点 size 100，白底） | 3.7 ms | 3.65 ms | |
+| **`selection.wand` 照片类 1920×1080，tolerance 32，连续** | **0.46 ms** | 0.44 ms | 0.79 ms |
+| 同上，全局 / tolerance 0 连续 / tolerance 0 全局 | 0.33 / 0.17 / 0.23 ms | | |
+| `selection.wand` 噪声图 1920×1080，tolerance 32，连续 / 全局 | 4.3 / 0.79 ms | 4.2 / 0.78 ms | 16.8 / 4.2 ms |
+| `edit.commit` `selection.wand` 照片类 tolerance 32 | 0.55 ms | 0.52 ms | |
+
+- 羽化后的选区 10 线程比单线程快 5.7 倍，与笔刷、渐变的扩展相当。commit 比算子多出的 0.4 ms 是 67 块边缘掩码瓦片的 SHA-256（内部瓦片是共享的全 255 瓦片，摘要早已缓存）。
+- `selection.read` 的 0.17 ms 是 `make_blob` 复用上一次释放的内存之后的数字；第一次（新页缺页）是 4.0 ms（表中的最大值）。过管道的成本按 §7 的 ~5.9 GB/s 估算约 2 ms，没有单独测。
+- 魔棒复用油漆桶的区域查找，成本与 §7.1 同量级（照片类区域小，主要是一次 1×1 的参考色读取与少量瓦片的扫描线）。
+
 ## 8. Profile
 
 命令（profile 期间 bench 进程在循环里跑，`sample` 每 1 ms 采一次全部 11 个线程，5 秒）：
@@ -435,6 +515,8 @@ sample $(pgrep -f "editor-bench --loop canvas") 5 -file native/build/profile-can
 - 预乘缓冲原来先整块 `memset` 再覆盖，改成只清零 `clip` 外的部分：交替 A/B 3 轮在噪声内（旋转 33.3–36.3 对 33.0–36.9 ms），保留（少一次写）。
 - 最终 profile（5 秒，负载约 6）：旋转 —— lambda（内联了缓冲填充、采样、输出）37306，`cvwait` 794，`update_tile_bounds` 559，`bzero`（新瓦片）62；缩放 50% —— lambda 36567，`cvwait` 1174，`update_tile_bounds` 767。负载均衡良好，剩下的是采样本身（每像素 16 次 4 路乘加、两组权重多项式、4 次除法与量化）。两项都比目标快 4–5 倍，没有继续做。
 
+**选区羽化（椭圆 3600×2700 + 羽化 40，4000×3000）**：`editor-bench --loop select-feather --seconds 8 &` + `tools/flame-native.sh <pid> 5 native/build/flame-select-feather`，火焰图存为 [`measurements/flame-native-select-feather.svg`](measurements/flame-native-select-feather.svg)（5 秒内 657 次）。“Sort by top of stack”：`apply_grid` 的任务 lambda（内联了 `blur_tile` 与组合）31950（82%），`finish_mask_tile` 4384（11%），`cvwait` 1336（3%，负载均衡良好），光栅化第二步 468，`memset` 293，`memmove` 275。第一版就是上面描述的带捷径的实现，没有再改：剩下的是边缘带里真正的 121 抽头乘加；`finish_mask_tile` 是逐字节带分支的扫描（每块 64K 字节找非零包围盒与是否同值），改成按 8 字节字比较大约能省一成，没有做。
+
 ## 9. 协议解读与偏差
 
 protocol.md 没写死、按“最简单的读法”实现的地方（同时列在交付报告的 protocol questions 里）：
@@ -477,6 +559,22 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 36. **`layer.transform` 参数**：`matrix`（6 个有限数，绝对值 ≤ 1e7）与 `resample` 都必填；奇异判断在参数解析之后。纯整数平移（含单位矩阵）走 `layer.translate` 的代码，保留 alpha 为 0 的颜色字节；其他矩阵的输出与 §6.9 一样把 alpha 量化为 0 的像素写成全 0。
 37. **只计算旧 bounds 的变换包围盒**：bounds 按 alpha ≠ 0 计算，所以 bounds 外“alpha 为 0 但有颜色字节”的像素在变换后被清掉，且不一定在 `affected.rects` 里（这些像素不可见）。
 38. **`layer.transform` 的 rect** 是旧 bounds ∪ 结果的实际 bounds（逐像素），不是理论上的变换包围盒。
+39. **选区的 `generation`** 用文档级时钟（与图层 generation 是同一个计数器，值交错但单调递增）；选区变成“没有”（`selection.clear`、resize 丢弃、undo 掉建立选区的事务）也发新值。`selection.read` 在没有选区时也返回 `generation`（最近一次选区变化时的值，文档从未有过选区则为 0），页面可以用它判断“已知没有选区”是否过期。
+40. **`selection.read`**：没有选区时不看 `rect`（只校验格式），返回 `rect {0,0,0,0}`、`stride 0`、空二进制；有选区但 `rect` 与画布不相交时同样返回全 0 的 rect 与 `stride 0`（与 `layer.read` 的解读 5 一致）。默认 rect 是选区**非零**像素的包围盒（与快照 `selection.bounds` 相同）。
+41. **选区 op 参数**：`mode` 缺省 `replace`，未知值 → `INVALID_ARGUMENT`；`antialias` 缺省 `true`；`feather` 缺省 0，范围 `[0, 250]`；`selection.feather` 的 `radius` 范围 `(0, 250]`；坐标（`x, y, w, h`、`points`）是有限数且在 ±1e7 内，可以是小数；`polygon` 至少 3 个点；`shape.kind` 未知 → `INVALID_ARGUMENT`。`selection.wand` 的 `tolerance`、`contiguous`、`sample` 缺省与 `fill.flood` 相同（解读 21），种子不在画布内 → `INVALID_ARGUMENT`。`selection.translate` 的 `dx`、`dy` 必须是整数。
+42. **矩形取整**：`x`、`y`、`x + w`、`y + h` 各自 `floor(v + 0.5)`（JS `Math.round`，与解读 27 一致）。取整后为空（例如 `w = 0.4`）或完全在画布外时覆盖率为 0：`replace` 的结果就是“没有选区”（相当于 Photoshop 单击取消选择），`add` / `subtract` 不改变选区。`antialias` 对矩形无效。
+43. **椭圆 / 多边形的几何**在 double 里算（不是 float），结果与逐个子采样点做规范里的判定逐位相同。WGSL 不需要复现形状光栅化：页面按 §5.6 的最后一句用 `selection.read` 的字节显示和遮罩。
+44. **多边形边界**：水平边忽略；边覆盖子采样行 `ys` 当 `min(y0, y1) ≤ ys < max(y0, y1)`；子采样点 `xs` 在内当且仅当 `Σ_{xc ≤ xs} dir ≠ 0`。所以恰好落在边上的点在左边界上算内、右边界上算外（与常见的“左上规则”一致）。子采样点在 `.125/.375/.625/.875` 位置，整数或半整数坐标的边不会碰到这种情况。
+45. **羽化的数值细节**：权重在 double 里算 `exp(-j²/(2σ²))`、除以和、再转 float；两遍都在 float 里按 j 从小到大、从 0 开始 `acc = acc + w·v` 累加，先横后纵，画布外为 0。`selection.set` 带 `feather` 时先羽化形状的浮点覆盖率 `c`（`count/16`，未量化），再与已有选区组合，只量化一次。
+46. **没有选区时**：`selection.invert` = 全选；`selection.translate` 与 `selection.clear` 什么都不做并给一条 warning（`no selection`）；`selection.feather` → `INVALID_ARGUMENT`（协议规定）。
+47. **`selection.wand` / `selection.from_alpha` 的 `target_id`** 只是读取的源图层，图层没有被修改，所以**不**进 `affected.objects`、generation 不变（其他带 target 的 op 即使没改像素也会进 `objects`，见解读 15）。
+48. **带选区的 `pixels.clear`** 严格按 `A = A_l·(1 - k)`、颜色字节不变：即使 k = 1（完全选中、包括全选），结果也是 `(C, 0)`，而不是没有选区时的 `(0, 0, 0, 0)`。两者都不可见，但 `layer.read` 的字节不同，且这样的瓦片不会被释放（与橡皮的解读 10 一致）。如果希望“全选 + 删除”与“无选区删除”逐字节相同，需要在协议里规定 k = 1 时清零颜色。
+49. **带选区的 `fill.flood`**：区域查找不看选区（与魔棒一样在整层上找，连通区域可以穿过未选中的部分），只在写回时乘 k；`affected.rects` 是实际写入（k > 0）像素的包围盒。
+50. **不受选区影响的写像素 op**：`layer.merge_down`、`image.place`、`layer.create` 的 `fill`、`layer.duplicate`（协议只列了 5 个被遮罩的 op 和 4 个忽略选区的 op，这几个按“不遮罩”处理，与 Photoshop 一致）。
+51. **尺寸不变的 `canvas.resize` / `image.resize`**（warning、什么都不做，解读 32）保留选区；只有尺寸真的变化才丢弃。
+52. **`affected.selection`** 按瓦片指针判断（§2.3），不是逐字节比较：例如画布尺寸不是 256 的倍数时“全选后再 `add` 全选”算变化（边缘的不完整瓦片是新算出来的；完整瓦片仍是同一块共享瓦片），“`add` 一个画布外的矩形”不算。
+53. **遮罩时 `k = 255` 的整块瓦片走原代码路径**，`k` 介于两者的瓦片逐像素乘 k；两者逐位一致（`x·1.0f == x`），只影响速度。笔刷、渐变的 `rects` 与选区包围盒求交，可能比 `S > 0` 的区域略大，但不会含 k = 0 的整块瓦片。
+54. **journal** 的 `selection` 字段（§2.4）是这里定的格式；协议 §7 只说“像其他事务一样记录”。
 
 ## 10. 已知限制 / 未实现
 
@@ -491,12 +589,13 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 - 单进程单会话：`session_id` 只回显，不区分会话；文档只存在内存里。
 - 没有 SIMD 手写内核：向量化依赖 clang 自动向量化（已用编译器报告核对过笔刷内层与合成内层确实是 4 路 NEON）。
 - `-ffp-contract=off` 依赖 clang/gcc 语义；换编译器需要重新核对 golden 测试。
+- 选区：最坏情况（16384² 全画布都是非均匀的羽化边缘）一个选区约 256 MiB，每条改变选区的历史各一份（没变的瓦片共享）；没有按内存预算检查。魔棒与油漆桶一样，`Mixed` 瓦片各占 64 KiB 临时状态。`canvas.resize` / `image.resize` 直接丢掉选区（协议 v1 如此，Photoshop 会保留并变换）。羽化半径上限 250（核 751 抽头），大半径时每块瓦片的横向结果要重算约 4 次。多边形每 32 行一段都要扫一遍全部边，点数极多（10⁵ 以上）的套索没有优化。
 
 ## 11. 测试
 
 `ctest --test-dir native/build`：
 
-- `unit`（`editor_tests`，64 个用例）
+- `unit`（`editor_tests`，75 个用例）
   - 笔刷 golden：单印点 `(10.5, 10.5)`、size 20（r = 10）、红色画在透明层上，`A = S`、颜色保持 255：
     - hardness 0（inner 0）：d = 0 → 255；d = 0.2 → `1-0.2²(3-0.4) = 0.896` → 228；d = 0.5 → 0.5 → 128；d = 0.8 → 0.104 → 27；d = 1 → 不动。
     - hardness 0.5（inner 0.5，印点 `(11, 10.5)`）：d = 0.25 → 255；d = 0.55 → t = 0.1 → 0.972 → 248；d = 0.75 → t = 0.5 → 128。
@@ -521,7 +620,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
     - 5 种锚点（四角 + 居中）300×200 → 400×261：快照尺寸、`structure: true`、两层都是整画布 rect、generation 增加、上层 bounds 恰好平移 `(dx, dy)`、底层暴露区是 `fill`、上层暴露区透明、原内容位置正确。
     - 300² → 812² 居中（偏移 256，对齐）：瓦片指针与提交前相同；再缩到 101×51（偏移 -355/-380，裁剪）；连续两次 undo 依次恢复 812² 与 300²（尺寸、`layer.read`、`composite.read` 逐字节、bounds 相同、generation 增大，回执 rects 是被恢复状态的画布），两次 redo 逐字节重现；journal 9 行，尺寸变化的 commit / undo / redo 带 `canvas`，对齐扩展里上层只记 1 块非空瓦片。
     - 原子性：`image.resize` + 不存在的图层 → `NOT_FOUND`；`canvas.resize` + 非法颜色 → `INVALID_ARGUMENT`；尺寸 0、16385（`OUT_OF_BUDGET`）、未知 resample、锚点 0.25、缺锚点；以上都不改尺寸、像素、revision、journal。一个事务里 `image.resize`（bicubic 缩一半）→ `canvas.resize`（左上、带 fill）→ 在新画布坐标里 `fill.apply`：bounds（含 bicubic 对角的 alpha 1 像素）、像素、rects 正确；undo 逐字节恢复 600×400，redo 逐字节重现；尺寸不变的两个 op 经 `edit.validate` 各给一条 warning。
-    - `capabilities.list` 共 19 个 op。
+    - `capabilities.list` 共 26 个 op。
     - `layer.transform`：单位矩阵 → rect 为空、像素与 generation 不变；`[1,0,0,1,37,-12]` 与 `layer.translate` 37/-12 逐字节相同、rect 相同；奇异矩阵、5 个元素、未知 resample、目标不存在 → 错误，且第二个 op 奇异时第一个 op 也不生效；旋转 15° bicubic：`structure: false`、rect = 旧 bounds ∪ 新 bounds、generation 增加；undo 逐字节恢复图层与合成、redo 逐字节重现；journal 行数。
   - 自由变换（`test_transform.cpp`）：
     - 奇异判断（`[1,2,2,4]`、`1e-5` 缩放）与逆矩阵、放宽系数（50% 不放宽，x 25% 放宽 4、y 50% 不放宽，旋转 37° × 0.2 两轴都是 5）。
@@ -530,8 +629,17 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
     - 7 组与 double 精度的朴素逆映射参考比较（520×500 画布里 300×270 随机含透明像素的块）：旋转 30° bilinear / bicubic、旋转 -20° × 0.3（放宽）、旋转 73° × 1.7、切变、x 方向 0.11（放宽 9 倍）bilinear，差 ≤ 1；nearest 旋转 30° 逐字节相同。
     - 抗锯齿：1 像素棋盘格 64² 缩 25%（放宽 4 倍）bilinear / bicubic 内部像素 128 ± 1、alpha 255；nearest 对照全是同一个值。
     - 变换到画布外 → 空；空图层 → 空；600² 白色缩到 0.001（走直接模式）→ 1–4 像素宽、颜色白、alpha > 0。
+  - 选区算子（`test_selection.cpp`）：
+    - 矩形 golden：`(10.4, 20.6, 30.2, 9.8)` → 像素 `[10, 41) × [21, 30)` 恰好 31×9 个 255，四条边外侧都是 0；全选 600×300：完整瓦片是同一块共享瓦片，边缘瓦片画布内 255、画布外 0；画布外 / 取整为空的矩形 → 没有选区。
+    - 抗锯齿椭圆 golden：`(0, 0, 8, 8)`（r = 4）在 16×16 上手算 4×4 子采样点：`(0, 2)` 有 11/16 个点在内 → 175，`(0, 1)` 3/16 → 48，`(3, 3)` 255，`(0, 0)` 0；8 个对称位置相等；不抗锯齿时 `(0, 2)` 中心在内 → 255、`(0, 1)` → 0。600×520 上跨瓦片、部分出画布的椭圆，每个像素的子采样计数与 `quantize8(count/16)` 都与逐点参考逐位相同。
+    - 多边形：五角星（自相交，非零规则下中心五边形是 16/16）与出画布的三角形，抗锯齿与不抗锯齿都与“射线向右”的独立环绕数参考逐像素相同。
+    - 羽化：41×41 方块羽化 10 后左右、上下、对角三种对称逐像素成立；边缘内外两个像素之和 = 255 ± 1；与朴素两遍 float 实现逐字节相同（椭圆羽化 12、40，以及全选羽化 20）；权重表长度 / 和为 1 / 对称。
+    - 组合：四种模式的矩形结果，`subtract` / `intersect` 在没有选区或结果为空时 → 没有选区，`add` 画布外形状 → `same_selection`；两个部分重叠的抗锯齿椭圆在四种模式下逐像素等于 `quantize8(f(e, c))`。
+    - 魔棒：两块分离红矩形（其中一个像素差 30）——连续 tolerance 0 / 30、全局、`add` 组合；反选两次逐字节复原、反选全选 → 没有选区；6 组平移（含 ±256 对齐时共享瓦片指针、整体移出画布）与逐像素参考相同；来自 alpha 与图层 alpha 逐字节相同。
+    - 遮罩（半覆盖掩码，见 §6.11）：笔刷、橡皮、`fill.apply`（含空图层）、`pixels.clear`、渐变（两组）、油漆桶（连续不透明、全局半透明）都满足“k = 0 逐字节不变、k = 255 等于无选区结果、k = 128 等于手算值（笔刷 / 填充 / 渐变 / 油漆桶黑色叠白 = 127，清除 alpha 255 → 127，空图层填红 → `(255,0,0,128)`）”；rects 等于选区包围盒；随机掩码 × 随机图层 × 12 个随机印点与朴素公式逐字节相同；白底共享瓦片上的油漆桶只改有掩码的瓦片，其余仍与原状态共享。
+  - 选区服务层（`test_selection_service.cpp`）：没有选区时快照 `selection: null`、`selection.read` 返回空；`selection.set` 的回执（`affected.selection: true`、`objects` / `rects` 为空、快照 bounds 与 generation）；`selection.read` 默认 rect、部分出画布的 rect（裁剪后 `stride = 20` 的字节）、画布外 rect；`add` 羽化椭圆后 generation 增大；带选区的 `fill.apply` 结果 alpha 与掩码逐字节相同、rect 等于选区包围盒、`affected.selection: false`；undo / redo 逐字节恢复选区且每次 generation 都增大；`selection.clear` 与它的 undo；journal 10 行（`selection` 字段：建立时 1 块瓦片的 64 位十六进制摘要、清除时 `null`、undo/redo 时有）。另一组：选区左半边时笔刷只改左半边；来自 alpha 与图层 alpha 相同；`sample: composite` 的魔棒；一次事务里 set → translate → invert → invert；`selection.feather`；`canvas.resize` 丢弃选区、undo 恢复，尺寸不变时保留；`image.resize` 丢弃；9 种非法参数（含没有选区时羽化、出画布的种子、不存在的源图层 → `NOT_FOUND`）都不改选区、revision 与 journal；`edit.validate` 对两个“没有选区”的 op 给 2 条 warning；`capabilities.list` 有 7 个 `selection.*` op 与 `selection.read`，握手特性里有 `selection`。
   - 混合模式：13 种模式在 `(Cb, Cs) = (0.2, 0.6)`、`(0.8, 0.3)` 以及 color-dodge / color-burn / soft-light 的分支边界上与手算的 W3C 值比较（误差 ≤ 1e-5）；部分 alpha 的公式（multiply，ab = as = 0.5 → 0.30667）；`composite_region` 的字节结果（multiply 0.2×0.6 → 31，opacity 0.5 → 41，screen → 173）。
   - 事务：第二个 op 非法 → 文档与 revision 不变、journal 行数不变；`REVISION_CONFLICT`；缺 `document:write` 与 agent 未批准 → `PERMISSION_DENIED`；幂等重放（create / undo / 错误结果）与 256 个 key 的淘汰。
   - undo/redo：图层像素与合成逐字节恢复；undo 掉建层后 `deleted` / redo 后 `created`；新提交后 redo 分支丢弃；删除图层再 undo 恢复结构与像素；generation 单调增。
   - 其余：所有 op、`edit.validate` 的 warnings、`image.place`（单个与多二进制容器）、导出 PNG 解码后等于 `composite.read`、`document.open_png` 往返、journal 记录内容（undo 记录的瓦片摘要等于创建时的摘要）、PNG 编解码往返（含 3 块并行压缩）、SHA-256、线程池（每项恰执行一次、嵌套、异常传播）、COW。
-- `e2e_worker`（`editor_e2e <editor-worker>`）：真实进程 + 管道 + DPF1 帧：握手 → 建文档 → 建层 → 提交笔刷 → `layer.read` 校验像素 → 一次写入 3 个请求（undo、read、export）验证按序应答 → 提交 `fill.flood`（空层整层填充，rect 512×512）→ 提交 `gradient.apply`（带 clip）→ `layer.read` 校验渐变中点 128 与填充色 → 提交 `canvas.resize`（512² → 640×600 居中、白色 fill；检查尺寸、rects、bounds 平移、`layer.read` 里的平移像素与透明暴露区）→ 提交 `image.resize`（→ 320×300 bilinear；检查尺寸与像素）→ undo 恢复 640 宽 → 提交 `layer.transform`（50% bilinear；rect `{32,22,544,534}`、bounds 256×256、`layer.read` 中心像素是填充色）→ 关闭 stdin → stdout EOF、退出码 0 → journal 有 10 行合法 JSON；另起一个进程写入错误魔数 → 收到错误帧、退出码 2。
+- `e2e_worker`（`editor_e2e <editor-worker>`）：真实进程 + 管道 + DPF1 帧：握手 → 建文档 → 建层 → 提交笔刷 → `layer.read` 校验像素 → 一次写入 3 个请求（undo、read、export）验证按序应答 → 提交 `fill.flood`（空层整层填充，rect 512×512）→ 提交 `gradient.apply`（带 clip）→ `layer.read` 校验渐变中点 128 与填充色 → 提交 `canvas.resize`（512² → 640×600 居中、白色 fill；检查尺寸、rects、bounds 平移、`layer.read` 里的平移像素与透明暴露区）→ 提交 `image.resize`（→ 320×300 bilinear；检查尺寸与像素）→ undo 恢复 640 宽 → 提交 `layer.transform`（50% bilinear；rect `{32,22,544,534}`、bounds 256×256、`layer.read` 中心像素是填充色）→ 提交 `selection.set`（椭圆 `100,100 200×100`，抗锯齿；回执 `affected.selection` 与快照 bounds）→ `selection.read`（`format: r8`、`stride 200`、20000 字节，中心 255、角 0、存在中间值）→ 提交 `fill.apply` 绿色（rect 是选区包围盒；`layer.read` 第 150 行选区外逐字节不变、中心变绿）→ undo 填充（选区不变）→ undo 选区（快照 `selection: null`、`selection.read` 为空且 generation 更大）→ 关闭 stdin → stdout EOF、退出码 0 → journal 有 14 行合法 JSON；另起一个进程写入错误魔数 → 收到错误帧、退出码 2。
