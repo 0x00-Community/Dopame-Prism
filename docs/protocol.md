@@ -121,6 +121,7 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
 | `gradient.apply` | layer | `{kind: "linear" \| "radial", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` §5.2 | — |
 | `canvas.resize` | — (document) | `{width, height, anchor: [ax, ay], fill?: [r,g,b,a]}` §5.3 | — |
 | `image.resize` | — (document) | `{width, height, resample: "nearest" \| "bilinear" \| "bicubic"}` §5.4 | — |
+| `layer.transform` | layer | `{matrix: [a, b, c, d, e, f], resample: "nearest" \| "bilinear" \| "bicubic"}` §5.5 | — |
 
 Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` too. Rects are document pixels, `{x, y, w, h}`, clipped to the canvas. Several ops with binaries in one request: the binary is `u32 count | (u32 len | bytes) × count`; with one binary op the binary is just that PNG (`binary_index` 0).
 
@@ -169,6 +170,10 @@ New canvas `width × height` (1..16384). `anchor` is `[ax, ay]` with each in `{0
 ### 5.4 Image size (`image.resize`)
 
 Resamples every layer to `width × height` (1..16384). Sampling is in premultiplied alpha (straight colours are premultiplied before filtering and divided after, so transparent edges do not darken), at pixel centres: source coordinate `u = (x + 0.5) * W / width - 0.5`. `nearest`: the source pixel containing the sample point. `bilinear`: 2×2 tent, clamp to edge. `bicubic`: Catmull-Rom (a = -0.5) 4×4, clamp to edge, result clamped to 0..1. When downscaling by more than 2× in a direction, `bilinear` and `bicubic` widen the kernel by the scale factor (area-averaging) so the result does not alias. Round as in §5. Receipt as in §5.3.
+
+### 5.5 Free transform (`layer.transform`)
+
+`matrix` maps layer (source) document coordinates to destination document coordinates: `x' = a x + c y + e`, `y' = b x + d y + f` (the canvas 2D `setTransform` order). Each destination pixel centre `p' = (x' + 0.5, y' + 0.5)` inside the canvas is mapped back with the inverse matrix to `p`, and the source is sampled at `p - (0.5, 0.5)` with the §5.4 kernels in premultiplied alpha (outside the source canvas is transparent). When the transform shrinks by more than 2× along a source axis (per the matrix's singular values), `bilinear`/`bicubic` widen the kernel accordingly. Destination pixels whose source falls entirely outside the old layer become transparent; the layer is replaced by the result (pixels transformed off-canvas are dropped, as `layer.translate` does). A singular matrix (|det| < 1e-8) → `INVALID_ARGUMENT`. `affected.rects`: the union of the old layer bounds and the transformed bounds.
 
 ## 6. Compositing (display and export)
 

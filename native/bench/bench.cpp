@@ -8,6 +8,7 @@
 #include "editor/resize.hpp"
 #include "editor/service.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/transform.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -534,6 +535,87 @@ int resize_bench(Bench &b, int size, int iterations, const std::string &loop, do
   return 0;
 }
 
+Affine rotate_about(double degrees, double scale, double cx, double cy) {
+  const double r = degrees * 3.14159265358979323846 / 180.0;
+  Affine m;
+  m.a = std::cos(r) * scale;
+  m.b = std::sin(r) * scale;
+  m.c = -std::sin(r) * scale;
+  m.d = std::cos(r) * scale;
+  m.e = cx - (m.a * cx + m.c * cy);
+  m.f = cy - (m.b * cx + m.d * cy);
+  return m;
+}
+
+int transform_bench(Bench &b, int size, int iterations, const std::string &loop, double seconds) {
+  Raster photo = photo_raster(size, b.pool);
+  const double c = size / 2.0;
+  const Affine rot = rotate_about(15.0, 1.0, c, c);
+  const Affine half{0.5, 0.0, 0.0, 0.5, c / 2.0, c / 2.0};
+  if (!loop.empty()) {
+    auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
+    int n = 0;
+    while (Clock::now() < end) {
+      if (loop == "transform-rotate") {
+        transform_raster(photo, rot, Resample::Bicubic, b.pool);
+      } else if (loop == "transform-scale") {
+        transform_raster(photo, half, Resample::Bicubic, b.pool);
+      } else {
+        std::fprintf(stderr, "unknown loop %s\n", loop.c_str());
+        return 2;
+      }
+      ++n;
+    }
+    std::printf("loop %s: %d iterations\n", loop.c_str(), n);
+    return 0;
+  }
+  char name[128];
+  const struct {
+    Resample mode;
+    const char *label;
+  } modes[] = {{Resample::Bicubic, "bicubic"}, {Resample::Bilinear, "bilinear"}, {Resample::Nearest, "nearest"}};
+  for (const auto &m : modes) {
+    std::snprintf(name, sizeof(name), "transform %d rotate 15 %s", size, m.label);
+    time_op(name, iterations, [&] { transform_raster(photo, rot, m.mode, b.pool); });
+    std::snprintf(name, sizeof(name), "transform %d scale 50%% %s", size, m.label);
+    time_op(name, iterations, [&] { transform_raster(photo, half, m.mode, b.pool); });
+  }
+  std::snprintf(name, sizeof(name), "transform %d rotate 15 scale 30%% bicubic", size);
+  time_op(name, iterations, [&] { transform_raster(photo, rotate_about(15.0, 0.3, c, c), Resample::Bicubic, b.pool); });
+  std::snprintf(name, sizeof(name), "transform %d scale 200%% bicubic", size);
+  time_op(name, iterations,
+          [&] { transform_raster(photo, Affine{2.0, 0.0, 0.0, 2.0, -c, -c}, Resample::Bicubic, b.pool); });
+
+  std::vector<std::uint8_t> px = photo_like(size, size);
+  std::vector<std::uint8_t> png = encode_png(px.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool);
+  Json snap = b.call("document.open_png", {{"name", "transform"}}, png).response["result"];
+  std::string doc = snap["document_id"];
+  std::string layer = snap["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  auto commit_loop = [&](const char *label, const Affine &m) {
+    Json op{{"op", "layer.transform"},
+            {"target_id", layer},
+            {"args", {{"matrix", {m.a, m.b, m.c, m.d, m.e, m.f}}, {"resample", "bicubic"}}}};
+    std::vector<double> wall;
+    std::vector<double> worker;
+    std::vector<double> undo;
+    for (int i = 0; i < iterations; ++i) {
+      Bench::Result r = b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, Json::array({op}))}});
+      ++rev;
+      wall.push_back(r.wall_ms);
+      worker.push_back(r.response["worker_ms"].get<double>());
+      Bench::Result u = b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});
+      ++rev;
+      undo.push_back(u.wall_ms);
+    }
+    print(label, wall, worker);
+    print("  edit.undo of it", undo, undo);
+  };
+  commit_loop("edit.commit layer.transform rotate 15 bicubic", rot);
+  commit_loop("edit.commit layer.transform scale 50% bicubic", half);
+  return 0;
+}
+
 struct PipeWorker {
   pid_t pid = -1;
   int to = -1;
@@ -665,6 +747,7 @@ int main(int argc, char **argv) {
   std::string worker;
   bool fill_only = false;
   bool resize_only = false;
+  bool transform_only = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -683,14 +766,17 @@ int main(int argc, char **argv) {
       fill_only = true;
     } else if (a == "--resize") {
       resize_only = true;
+    } else if (a == "--transform") {
+      transform_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
     } else {
-      std::fprintf(
-          stderr, "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--loop stroke|"
-                  "composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|resize-down|resize-up|canvas "
-                  "--seconds S] [--dump export.png] "
-                  "[--worker path]\n");
+      std::fprintf(stderr,
+                   "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
+                   "[--loop stroke|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|resize-down|"
+                   "resize-up|canvas|transform-rotate|transform-scale "
+                   "--seconds S] [--dump export.png] "
+                   "[--worker path]\n");
       return 2;
     }
   }
@@ -706,6 +792,10 @@ int main(int argc, char **argv) {
   if (resize_only || loop == "resize-down" || loop == "resize-up" || loop == "canvas") {
     std::printf("editor-bench resize: source %d x %d, %u threads\n", size, size, b.pool.threads());
     return resize_bench(b, size, iterations, loop, seconds);
+  }
+  if (transform_only || loop == "transform-rotate" || loop == "transform-scale") {
+    std::printf("editor-bench transform: %d x %d, %u threads\n", size, size, b.pool.threads());
+    return transform_bench(b, size, iterations, loop, seconds);
   }
   std::printf("editor-bench: %d x %d, %u threads, journal in %s\n", size, size, b.pool.threads(), b.dir.c_str());
 

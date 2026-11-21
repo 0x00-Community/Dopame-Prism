@@ -24,9 +24,10 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/flood.hpp`、`src/operators/flood.cpp` | S4 | §5.1 油漆桶（按瓦片分层的扫描线填充、按轮次并行、整块瓦片快速路径） |
 | `include/editor/gradient.hpp`、`src/operators/gradient.cpp` | S4 | §5.2 线性 / 径向渐变（按瓦片并行、SoA 向量化） |
 | `include/editor/resize.hpp`、`src/operators/resize.cpp` | S4 | §5.3 画布大小（按目标瓦片搬移，256 对齐时只搬指针）、§5.4 图像大小（nearest / bilinear / bicubic，预乘、可分离、按目标瓦片并行） |
+| `include/editor/transform.hpp`、`src/operators/transform.cpp` | S4 | §5.5 自由变换（逆映射、预乘采样、按 64×64 目标块并行，复用 §5.4 的核） |
 | `include/editor/document.hpp`、`src/document/document.cpp` | S3 | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分（affected）、generation 分配、变化瓦片枚举、快照 JSON |
 | `include/editor/args.hpp`、`src/document/args.cpp` | S3 | JSON 参数校验（类型、范围、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
-| `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分、18 种 op 的应用 |
+| `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分、19 种 op 的应用 |
 | `include/editor/kernel.hpp`、`src/document/kernel.cpp` | S3 | 文档表、ID 分配、各方法的语义（commit / undo / redo / 读像素 / 导出……）、journal 记录 |
 | `include/editor/frame.hpp`、`src/host/frame.cpp` | S1 | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃 |
 | `include/editor/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法分发、`worker_ms` |
@@ -97,7 +98,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 - **读帧线程**：阻塞读 stdin，读完一帧记下时间戳（`deadline_ms` 从这里起算）放入有界队列（≤ 8 帧且 ≤ 512 MiB）。
 - **主线程**：按序取帧 → `Service::handle` → `writev` 写回。所有文档状态只在这个线程上改，不需要锁。
 - **线程池**（S5）：`hardware_concurrency()` 个参与者（含调用线程，M4 上 = 10）。`parallel_for(n, fn)`：原子计数器领任务，调用线程同时干活，最后等所有已领任务完成；任务里抛的第一个异常在调用线程重新抛出；在池内再调 `parallel_for` 会串行执行（不会死锁）。
-- 并行的地方：笔刷（按瓦片，工作量大的先做）、油漆桶（连续：按“轮次”并行处理当前前沿上的瓦片；全局：按瓦片）、渐变（按瓦片）、画布大小 / 图像大小（所有图层 × 目标瓦片放进**一次** `parallel_for`，层与层之间没有屏障）、合成 / 导出（按瓦片）、`layer.read`（按瓦片）、填充 / 清除 / 平移 / 合并 / 写像素（按瓦片）、缩略图（按输出行）、PNG 编码（滤波按 16 行、压缩按 ~1 MiB 块）、journal 瓦片哈希（按瓦片）。
+- 并行的地方：笔刷（按瓦片，工作量大的先做）、油漆桶（连续：按“轮次”并行处理当前前沿上的瓦片；全局：按瓦片）、渐变（按瓦片）、画布大小 / 图像大小（所有图层 × 目标瓦片放进**一次** `parallel_for`，层与层之间没有屏障）、自由变换（按 ≤ 64×64 的目标块）、合成 / 导出（按瓦片）、`layer.read`（按瓦片）、填充 / 清除 / 平移 / 合并 / 写像素（按瓦片）、缩略图（按输出行）、PNG 编码（滤波按 16 行、压缩按 ~1 MiB 块）、journal 瓦片哈希（按瓦片）。
 
 ## 4. 方法 → 代码
 
@@ -118,7 +119,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 | `edit.undo` / `edit.redo` | `Kernel::step_history` | 没有可撤销 / 可重做的 → `INVALID_ARGUMENT` |
 | `history.list` | `Kernel::history` | 全部条目（含可 redo 的）+ `cursor` |
 
-op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`image.resize`（`resample_layers`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.translate`（`translate_raster`）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`）忽略 `target_id`（页面发空串）；错误消息带 `operations[i] (op): ` 前缀。
+op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.translate`（`translate_raster`）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`）忽略 `target_id`（页面发空串）；错误消息带 `operations[i] (op): ` 前缀。
 
 信封（`Service::handle`）：JSON 解析失败 / 不是对象 → `INVALID_ARGUMENT`（`request_id: null`）；`protocol_version` 不是 `"1.0"` → `UNSUPPORTED`，不做任何事；超出 `max_json`/`max_bin` 的帧被读掉丢弃并回 `OUT_OF_BUDGET`；帧魔数错误无法再同步，回一帧 `INVALID_ARGUMENT` 后以退出码 2 结束。任何异常都在 `handle` 内变成错误码（`bad_alloc` → `OUT_OF_BUDGET`，其他 → `INTERNAL_ERROR`），不会穿出帧循环。
 
@@ -214,6 +215,22 @@ op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradien
 - 结果：透明邻居不会染色 —— 白色不透明像素旁边是 `(255,0,0,0)` 时，预乘后红色的贡献是 0，`P/A` 恰好是 1（同一组权重、同一顺序求和，分子分母逐位相同），测试检查 bilinear / bicubic 结果里所有 alpha > 0 的像素都是 `(255,255,255)`。
 - bicubic 在两个方向的负瓣相乘时为正：不透明矩形缩小后，矩形外对角的那一个像素会得到 alpha 1（例如测试里 600×400 → 300×200 时 `(99, 49)` = `(0,0,255,1)`），所以 bounds 比矩形大 1 像素。这是公式的结果，没有特殊处理。
 - 宽高都不变时不做任何事并给 warning（`image size unchanged`）—— 否则 alpha 为 0 但带颜色字节的像素会被清零，这不是“什么都没变”。
+
+### 6.10 自由变换（§5.5，`layer.transform`）
+
+- 矩阵 `M = [[a, c], [b, d]]` + `(e, f)`，`det = a·d - b·c`；`|det| < 1e-8` 或不是有限数 → `INVALID_ARGUMENT`。逆矩阵 `J = M⁻¹` 在 double 里算一次，目标像素中心 `p'` 的源采样点 `s = J·(p' - (e, f)) - 0.5`（每个像素直接算，不累加增量，避免漂移）。
+- **纯整数平移**（`a = d = 1`、`b = c = 0`、`e`、`f` 是整数）直接调用 `layer.translate` 的同一段代码（`translate_layer` → `translate_raster`），所以与 `layer.translate` 逐字节相同（包括 alpha 为 0 的颜色字节）、rect 也相同；单位矩阵就是平移 0，什么都不做（rect 为空、generation 不变、`edit.validate` 给 warning）。
+- **核放宽**：用 `J` 的**行**长度 `kx = |(J00, J01)|`、`ky = |(J10, J11)|` 作为“沿源 x / 源 y 轴每走一个目标像素，源坐标最多走多远”；`> 2` 时该轴的核放宽 `k` 倍（与 §5.4 一样严格大于 2），否则不放宽。对“旋转 × 各向同性缩放”这正好是奇异值的倒数，对轴对齐缩放等于 §5.4 的 `W/width`；有切变时是近似（见 §9 解读 34）。
+- **只算需要的区域**：裁剪框 `clip` = 旧图层 bounds（alpha ≠ 0 的包围盒）∩ 画布；核支撑能碰到 `clip` 的采样点 `q` 落在 `[clip.x + 0.5 - R·kx, clip.right - 0.5 + R·kx] × …`（nearest：`[clip.x, clip.right)`），把这个矩形的四角正向变换、取包围盒、外扩 1–2 像素再裁到画布。区域外的目标像素一律透明（新 `Raster` 里根本不分配）。bounds 之外的源像素 alpha 都是 0，预乘后贡献为 0，所以按 bounds 裁剪不改变结果。
+- **按块并行**：区域切成与 64 对齐的块（每块落在一块瓦片里），所有块一次 `parallel_for`，事先给区域内每块瓦片分配零瓦片，最后并行 `update_tile_bounds`，全零的不保存。块大小按“源足迹 ≤ 2¹⁹ 像素”选（64、32、…、1）：足迹宽 ≈ `B·(|J00|+|J01|) + 2R·kx + 6`。
+- **每块**：算出块四角的源采样点，外扩核半径得到足迹矩形，把足迹 ∩ `clip` 转成预乘浮点缓冲（`v/255` 向量化除法，逐位等于查表；足迹的其余部分清零，“源画布外 / 图层外是透明”就这样实现，不需要逐抽头判断边界）。然后逐像素：
+  - 支撑完全落在 `clip` 外的像素直接跳过；
+  - **不放宽**（两轴 `k = 1`）走固定抽头路径：`f = s - floor(s)`，bilinear 权重 `(1-f, f)`，bicubic 用 Catmull-Rom 在 `f` 处的展开式 `w0 = ((-0.5f+1)f-0.5)f`、`w1 = (1.5f-2.5)f²+1`、`w2 = ((-1.5f+2)f+0.5)f`、`w3 = (0.5f-0.5)f²`（与 `resample_kernel` 在 `1+f, f, 1-f, 2-f` 处的值数学上相同，float 计算）；2×2 / 4×4 抽头，4 个通道用 16 字节向量（`vector_size(16)`，逐元素运算与标量写法逐位相同，`-ffp-contract=off` 下不融合）先按行横向求和、再乘行权重累加；
+  - **放宽**走通用路径：`[ceil(s - R·k), floor(s + R·k)]` 内每个抽头 `K((i - s)/k)`（double 求值、存 float），同样先横后纵；
+  - 归一化：`norm = Σwx · Σwy`（**包括落在透明区域的抽头**——它们贡献 0 但计入权重和，所以图层边缘会渐隐，而不是像 §5.4 那样钳到边）；`A = Σ(w·a) / norm`，`C = Σ(w·c·a) / Σ(w·a)`（norm 约掉），量化与 alpha 为 0 的处理同 §6.9。
+  - 足迹超过 2¹⁹ 像素（bicubic 缩小到约 1/180、bilinear 约 1/360 以下）即使 1×1 的块也放不下：这种极端情况走“直接模式”，逐抽头从瓦片读像素（抽头先裁到 `clip`），慢但不额外占内存。
+- **nearest**：`floor(q)`（`q = J·(p' - (e,f))`，即包含采样点 `s + 0.5` 的源像素）在 `clip` 内且 alpha ≠ 0 时复制 4 字节，否则透明。
+- `affected.rects` = 旧 bounds ∪ 新图层 bounds（逐像素的结果，不是理论包围盒）。旧 bounds 为空的图层不处理（warning）。
 
 ## 7. 测量
 
@@ -331,6 +348,30 @@ native/build/editor-bench --resize --iterations 5 --threads 1   # 单线程对�
 - commit 比算子多出的部分主要是新瓦片的 SHA-256（居中画布：照片层 400 块 = 100 MiB；放大：256 块 = 64 MiB）。
 - undo 只安装旧状态 + 摘要缓存命中，0.2–1.6 ms（5 层时要为 5 个图层 × 256–400 块瓦片生成 journal 行）。
 
+### 7.3 自由变换
+
+同一台机器，2026-11-21 22:30，负载 5.5–6.0；3 轮 × 15 次，表中是 3 轮中位数的中位数与最小单次（被测对象同上：`editor_service` 进程内）。“照片层”同 §7.2（4096²，每块瓦片单独一份，全不透明）；旋转绕画布中心，50% 缩放把图像放在画布中央（`e = f = 1024`），200% 放大以中心为不动点（只计算落在画布内的部分，仍是全画布 1600 万像素）。
+
+```bash
+native/build/editor-bench --transform --iterations 15
+native/build/editor-bench --transform --iterations 5 --threads 1
+```
+
+| 场景（4096²，10 线程） | 目标 | 中位数 | 最小 | 单线程 |
+|---|---|---|---|---|
+| `transform_raster` 旋转 15° bicubic | < 150 ms | **36.1 ms** | 33.4 ms | 184 ms |
+| `transform_raster` 缩放 50% bicubic | < 60 ms | **11.9 ms** | 11.4 ms | 60.3 ms |
+| 旋转 15° bilinear / nearest | | 26.5 / 12.0 ms | 25.2 / 8.9 ms | 132 / 42.9 ms |
+| 缩放 50% bilinear / nearest | | 8.8 / 3.5 ms | 8.4 / 2.7 ms | 45.5 / 11.7 ms |
+| 旋转 15° + 缩放 30% bicubic（放宽 3.3 倍，通用路径，每像素约 14×14 抽头） | | 40.9 ms | 33.9 ms | 191 ms |
+| 放大 200% bicubic | | 42.2 ms | 36.6 ms | 185 ms |
+| `edit.commit` `layer.transform` 旋转 15° bicubic（含 256 块新瓦片 SHA-256） | | 43.8 ms | 39.2 ms | |
+| `edit.commit` `layer.transform` 缩放 50% bicubic | | 14.8 ms | 12.9 ms | |
+| 以上的 `edit.undo` | | 0.39–0.48 ms | | |
+
+第一次测量（固定抽头路径与 16 字节向量之前）恰逢同机负载 20–35，旋转 15° 中位数 135 ms、最小 81 ms，接近目标，所以做了下面 §8 的 profile。上表是最终版本在负载约 6 时的数据。
+
+## 8. Profile
 
 命令（profile 期间 bench 进程在循环里跑，`sample` 每 1 ms 采一次全部 11 个线程，5 秒）：
 
@@ -388,6 +429,12 @@ sample $(pgrep -f "editor-bench --loop canvas") 5 -file native/build/profile-can
   - 缩小：lambda 32428，`cvwait` 3898（只有 64 块目标瓦片，10 个线程里大小核的尾巴更明显），`assign` 1310。
   - 画布 5 层居中：`memmove`（照片层逐行复制）19034，`update_tile_bounds` 6360，lambda 3710，`cvwait` 3503，`bzero` 3006。剩下的明显可省项是“完整覆盖的目标瓦片先清零再整块覆盖”（`bzero`）与复制后重新扫描 bounds；都远低于目标，没有继续做。
 
+**自由变换（旋转 15° bicubic 4096²）**：`editor-bench --loop transform-rotate --seconds 8 &` + `sample <pid> 5 -file native/build/profile-transform-rotate.txt`（同样有 `--loop transform-scale`）。
+- 第一版（每像素两次调用通用的 `axis_taps`，抽头放在 `vector<float>` 里，4 个通道是 4 个标量累加器）：任务 lambda 27232，`axis_taps`（没有被内联）9006 —— 约占忙碌样本的 25%，`cvwait` 3345（当时同机负载 20+）。→ 两轴都不放宽时走模板化的固定抽头路径（N = 2 / 4，权重是内联的多项式，循环完全展开）。
+- 反汇编显示展开后的累加被 SLP 做成了 2 路（`fmul.2s` / `fadd.2s`），不是 4 路。→ 用 `float __attribute__((vector_size(16)))` 显式写 4 通道向量（GCC / clang 都支持；逐元素运算，与标量写法逐位相同）。单线程交替 A/B 2 轮：旋转 254–260 → 188–211 ms，缩放 50% 79–81 → 61–72 ms。
+- 预乘缓冲原来先整块 `memset` 再覆盖，改成只清零 `clip` 外的部分：交替 A/B 3 轮在噪声内（旋转 33.3–36.3 对 33.0–36.9 ms），保留（少一次写）。
+- 最终 profile（5 秒，负载约 6）：旋转 —— lambda（内联了缓冲填充、采样、输出）37306，`cvwait` 794，`update_tile_bounds` 559，`bzero`（新瓦片）62；缩放 50% —— lambda 36567，`cvwait` 1174，`update_tile_bounds` 767。负载均衡良好，剩下的是采样本身（每像素 16 次 4 路乘加、两组权重多项式、4 次除法与量化）。两项都比目标快 4–5 倍，没有继续做。
+
 ## 9. 协议解读与偏差
 
 protocol.md 没写死、按“最简单的读法”实现的地方（同时列在交付报告的 protocol questions 里）：
@@ -425,10 +472,16 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 31. **bicubic 的钳制**：先算预乘的 `P`、`A`，`alpha = clamp(A)`、`C = clamp(P / A)`（不是 `P / clamp(A)`）；`A ≤ 0` 或 alpha 量化为 0 → 全 0。负瓣在两个方向相乘为正，会在不透明块对角外产生 alpha 1 的像素（§6.9）。
 32. **尺寸不变**的 `canvas.resize` / `image.resize`：不做任何事、给 warning；事务仍然成功（与其他“没有影响像素”的 op 一样）。
 33. **尺寸变化时的回执**：每个公共图层都在 `objects` 和 `rects`（整张新画布）里、都拿新 generation，undo/redo 也一样（rect 是被恢复状态的画布）；新建图层仍只出现在 `created`。journal 记录多 `canvas` 字段（§2.4）。
+34. **`layer.transform` 的放宽系数**用逆矩阵的**行**长度（每个源轴各一个），不是奇异值：核在源坐标里是两个源轴方向的可分离核，所以需要“每个源轴”的缩放量。旋转 + 各向同性缩放、轴对齐缩放时与奇异值给出的结果相同；有切变或非等比缩放再旋转时是近似（比真正的椭圆足迹略宽或略窄）。阈值同 §5.4：严格大于 2 才放宽。
+35. **图层外 / 画布外是透明而不是钳到边**（§5.5 的 “outside the source canvas is transparent”），而且透明抽头仍计入权重和，所以变换后的图层边缘有约 1 像素（bicubic 2 像素）的 alpha 渐隐；`image.resize` 是钳到边，二者在图像边缘的像素因此不同。
+36. **`layer.transform` 参数**：`matrix`（6 个有限数，绝对值 ≤ 1e7）与 `resample` 都必填；奇异判断在参数解析之后。纯整数平移（含单位矩阵）走 `layer.translate` 的代码，保留 alpha 为 0 的颜色字节；其他矩阵的输出与 §6.9 一样把 alpha 量化为 0 的像素写成全 0。
+37. **只计算旧 bounds 的变换包围盒**：bounds 按 alpha ≠ 0 计算，所以 bounds 外“alpha 为 0 但有颜色字节”的像素在变换后被清掉，且不一定在 `affected.rects` 里（这些像素不可见）。
+38. **`layer.transform` 的 rect** 是旧 bounds ∪ 结果的实际 bounds（逐像素），不是理论上的变换包围盒。
 
 ## 10. 已知限制 / 未实现
 
 - 油漆桶的 `Mixed` 瓦片各占 64 KiB 临时状态（只在 op 执行期间存在）：最坏情况（16384² 全画布都是混合瓦片）约 256 MiB，未做预算检查。连续模式的轮数等于前沿穿过的瓦片“步数”，蛇形 / 迷宫区域会有成千上万轮（单块瓦片的轮在调用线程上直接跑，开销是微秒级）。
+- 自由变换的“直接模式”（bicubic 缩小到约 1/180、bilinear 约 1/360 以下，单个目标像素的源足迹超过 2¹⁹ 像素）逐抽头读瓦片，没有优化：最坏每个目标像素要读整个图层。
 - 图像大小与非对齐的画布大小会给每个非均匀图层分配一整套新瓦片（无法与旧状态共享），它们和旧网格一起留在历史里：4096² 照片层每做一次约多 64–100 MiB；没有按内存预算检查或裁剪。
 - 历史条数不设上限，内存随“改过的瓦片”增长（COW 只存变化的瓦片；4096² 上一笔 2000 印点约 48 块 = 12 MiB）。没有按内存预算裁剪历史。
 - journal 只写不读：v1 不做恢复（protocol §7）。`fsync` 在 macOS 上不等于落到盘片（需要 `F_FULLFSYNC`，慢一个数量级），这里按协议用 `fsync`。
@@ -443,7 +496,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 
 `ctest --test-dir native/build`：
 
-- `unit`（`editor_tests`，57 个用例）
+- `unit`（`editor_tests`，64 个用例）
   - 笔刷 golden：单印点 `(10.5, 10.5)`、size 20（r = 10）、红色画在透明层上，`A = S`、颜色保持 255：
     - hardness 0（inner 0）：d = 0 → 255；d = 0.2 → `1-0.2²(3-0.4) = 0.896` → 228；d = 0.5 → 0.5 → 128；d = 0.8 → 0.104 → 27；d = 1 → 不动。
     - hardness 0.5（inner 0.5，印点 `(11, 10.5)`）：d = 0.25 → 255；d = 0.55 → t = 0.1 → 0.972 → 248；d = 0.75 → t = 0.5 → 128。
@@ -468,9 +521,17 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
     - 5 种锚点（四角 + 居中）300×200 → 400×261：快照尺寸、`structure: true`、两层都是整画布 rect、generation 增加、上层 bounds 恰好平移 `(dx, dy)`、底层暴露区是 `fill`、上层暴露区透明、原内容位置正确。
     - 300² → 812² 居中（偏移 256，对齐）：瓦片指针与提交前相同；再缩到 101×51（偏移 -355/-380，裁剪）；连续两次 undo 依次恢复 812² 与 300²（尺寸、`layer.read`、`composite.read` 逐字节、bounds 相同、generation 增大，回执 rects 是被恢复状态的画布），两次 redo 逐字节重现；journal 9 行，尺寸变化的 commit / undo / redo 带 `canvas`，对齐扩展里上层只记 1 块非空瓦片。
     - 原子性：`image.resize` + 不存在的图层 → `NOT_FOUND`；`canvas.resize` + 非法颜色 → `INVALID_ARGUMENT`；尺寸 0、16385（`OUT_OF_BUDGET`）、未知 resample、锚点 0.25、缺锚点；以上都不改尺寸、像素、revision、journal。一个事务里 `image.resize`（bicubic 缩一半）→ `canvas.resize`（左上、带 fill）→ 在新画布坐标里 `fill.apply`：bounds（含 bicubic 对角的 alpha 1 像素）、像素、rects 正确；undo 逐字节恢复 600×400，redo 逐字节重现；尺寸不变的两个 op 经 `edit.validate` 各给一条 warning。
-    - `capabilities.list` 共 18 个 op。
+    - `capabilities.list` 共 19 个 op。
+    - `layer.transform`：单位矩阵 → rect 为空、像素与 generation 不变；`[1,0,0,1,37,-12]` 与 `layer.translate` 37/-12 逐字节相同、rect 相同；奇异矩阵、5 个元素、未知 resample、目标不存在 → 错误，且第二个 op 奇异时第一个 op 也不生效；旋转 15° bicubic：`structure: false`、rect = 旧 bounds ∪ 新 bounds、generation 增加；undo 逐字节恢复图层与合成、redo 逐字节重现；journal 行数。
+  - 自由变换（`test_transform.cpp`）：
+    - 奇异判断（`[1,2,2,4]`、`1e-5` 缩放）与逆矩阵、放宽系数（50% 不放宽，x 25% 放宽 4、y 50% 不放宽，旋转 37° × 0.2 两轴都是 5）。
+    - 90° 旋转（`[0,1,-1,0,2,0]`）3×2 不对称图像（含 alpha 128 的像素）：nearest、bilinear、bicubic 三种都与“目标 (x,y) = 源 (y, 1-x)”逐字节相同，bounds `{0,0,2,3}`。
+    - 2× bilinear golden：2×2 图（R 沿 x、G 沿 y）→ R/G 沿各自方向 `0, 64, 191, 255, 255`，alpha = 覆盖率乘积（边缘 0.75、角 0.5625 → 143、最外角 0.0625 → 16），B 恒 100，bounds 5×5。
+    - 7 组与 double 精度的朴素逆映射参考比较（520×500 画布里 300×270 随机含透明像素的块）：旋转 30° bilinear / bicubic、旋转 -20° × 0.3（放宽）、旋转 73° × 1.7、切变、x 方向 0.11（放宽 9 倍）bilinear，差 ≤ 1；nearest 旋转 30° 逐字节相同。
+    - 抗锯齿：1 像素棋盘格 64² 缩 25%（放宽 4 倍）bilinear / bicubic 内部像素 128 ± 1、alpha 255；nearest 对照全是同一个值。
+    - 变换到画布外 → 空；空图层 → 空；600² 白色缩到 0.001（走直接模式）→ 1–4 像素宽、颜色白、alpha > 0。
   - 混合模式：13 种模式在 `(Cb, Cs) = (0.2, 0.6)`、`(0.8, 0.3)` 以及 color-dodge / color-burn / soft-light 的分支边界上与手算的 W3C 值比较（误差 ≤ 1e-5）；部分 alpha 的公式（multiply，ab = as = 0.5 → 0.30667）；`composite_region` 的字节结果（multiply 0.2×0.6 → 31，opacity 0.5 → 41，screen → 173）。
   - 事务：第二个 op 非法 → 文档与 revision 不变、journal 行数不变；`REVISION_CONFLICT`；缺 `document:write` 与 agent 未批准 → `PERMISSION_DENIED`；幂等重放（create / undo / 错误结果）与 256 个 key 的淘汰。
   - undo/redo：图层像素与合成逐字节恢复；undo 掉建层后 `deleted` / redo 后 `created`；新提交后 redo 分支丢弃；删除图层再 undo 恢复结构与像素；generation 单调增。
   - 其余：所有 op、`edit.validate` 的 warnings、`image.place`（单个与多二进制容器）、导出 PNG 解码后等于 `composite.read`、`document.open_png` 往返、journal 记录内容（undo 记录的瓦片摘要等于创建时的摘要）、PNG 编解码往返（含 3 块并行压缩）、SHA-256、线程池（每项恰执行一次、嵌套、异常传播）、COW。
-- `e2e_worker`（`editor_e2e <editor-worker>`）：真实进程 + 管道 + DPF1 帧：握手 → 建文档 → 建层 → 提交笔刷 → `layer.read` 校验像素 → 一次写入 3 个请求（undo、read、export）验证按序应答 → 提交 `fill.flood`（空层整层填充，rect 512×512）→ 提交 `gradient.apply`（带 clip）→ `layer.read` 校验渐变中点 128 与填充色 → 提交 `canvas.resize`（512² → 640×600 居中、白色 fill；检查尺寸、rects、bounds 平移、`layer.read` 里的平移像素与透明暴露区）→ 提交 `image.resize`（→ 320×300 bilinear；检查尺寸与像素）→ undo 恢复 640 宽 → 关闭 stdin → stdout EOF、退出码 0 → journal 有 9 行合法 JSON；另起一个进程写入错误魔数 → 收到错误帧、退出码 2。
+- `e2e_worker`（`editor_e2e <editor-worker>`）：真实进程 + 管道 + DPF1 帧：握手 → 建文档 → 建层 → 提交笔刷 → `layer.read` 校验像素 → 一次写入 3 个请求（undo、read、export）验证按序应答 → 提交 `fill.flood`（空层整层填充，rect 512×512）→ 提交 `gradient.apply`（带 clip）→ `layer.read` 校验渐变中点 128 与填充色 → 提交 `canvas.resize`（512² → 640×600 居中、白色 fill；检查尺寸、rects、bounds 平移、`layer.read` 里的平移像素与透明暴露区）→ 提交 `image.resize`（→ 320×300 bilinear；检查尺寸与像素）→ undo 恢复 640 宽 → 提交 `layer.transform`（50% bilinear；rect `{32,22,544,534}`、bounds 256×256、`layer.read` 中心像素是填充色）→ 关闭 stdin → stdout EOF、退出码 0 → journal 有 10 行合法 JSON；另起一个进程写入错误魔数 → 收到错误帧、退出码 2。

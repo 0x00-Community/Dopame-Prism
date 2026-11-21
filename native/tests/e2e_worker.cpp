@@ -261,6 +261,20 @@ void session(const std::string &worker_path) {
          "layer.read after image.resize");
   Response back = call(w, "edit.undo", {{"document_id", doc}, {"expected_revision", 7}});
   expect(back.json["ok"] == true && back.json["result"]["snapshot"]["width"] == 640, "undo image.resize restores size");
+  Json transform{{"op", "layer.transform"},
+                 {"target_id", ink},
+                 {"args", {{"matrix", {0.5, 0, 0, 0.5, 0, 0}}, {"resample", "bilinear"}}}};
+  Response turned = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(8, {transform})}});
+  const Json &tr = turned.json["result"]["affected"]["rects"];
+  const Json &tb = turned.json["result"]["snapshot"]["nodes"][1]["bounds"];
+  expect(turned.json["ok"] == true && tr.size() == 1 && tr[0]["x"] == 32 && tr[0]["y"] == 22 && tr[0]["w"] == 544 &&
+             tr[0]["h"] == 534 && tb["x"] == 32 && tb["w"] == 256 && tb["h"] == 256,
+         "commit layer.transform");
+  Response half =
+      call(w, "layer.read",
+           {{"document_id", doc}, {"layer_id", ink}, {"rect", {{"x", 160}, {"y", 150}, {"w", 1}, {"h", 1}}}});
+  expect(half.binary.size() == 4 && half.binary[0] == 200 && half.binary[1] == 40 && half.binary[3] == 255,
+         "layer.read after layer.transform");
 
   close(w.to_worker);
   editor::InFrame tail;
@@ -277,7 +291,7 @@ void session(const std::string &worker_path) {
     ++lines;
     parsed = parsed && Json::parse(line, nullptr, false).is_object();
   }
-  expect(lines == 9 && parsed, "journal holds create + 6 commits + 2 undos");
+  expect(lines == 10 && parsed, "journal holds create + 7 commits + 2 undos");
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }

@@ -168,7 +168,7 @@ TEST(service_handshake_and_envelope) {
   CHECK_EQ(env.call("no.such.method", Json::object()).code(), std::string("UNSUPPORTED"));
   Call caps = env.call("capabilities.list", Json::object());
   CHECK_EQ(caps.result()["blend_modes"].size(), static_cast<std::size_t>(13));
-  CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(18));
+  CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(19));
   int found = 0;
   for (const Json &op : caps.result()["ops"]) {
     found += op == "fill.flood" || op == "gradient.apply" || op == "canvas.resize" || op == "image.resize" ? 1 : 0;
@@ -951,4 +951,96 @@ TEST(service_image_resize_undo_and_atomicity) {
                                    {"operations", {same, canvas_resize(400, 300, 0.5, 0.5)}}}}});
   REQUIRE(warn.ok());
   CHECK_EQ(warn.result()["warnings"].size(), static_cast<std::size_t>(2));
+}
+
+namespace {
+
+Json transform_op(const std::string &layer, std::vector<double> m, const std::string &resample = "bicubic") {
+  return Json{{"op", "layer.transform"}, {"target_id", layer}, {"args", {{"matrix", m}, {"resample", resample}}}};
+}
+
+}
+
+TEST(service_layer_transform) {
+  Env env;
+  Json snap = env.create(400, 300);
+  std::string doc = snap["document_id"];
+  Call a = env.commit(doc, 0, {{{"op", "layer.create"}, {"args", {{"name", "Top"}}}}});
+  REQUIRE(a.ok());
+  std::string top = a.result()["affected"]["created"][0];
+  REQUIRE(
+      env.commit(doc, 1,
+                 {stroke(top, "brush", {100, 100, 160, 130}, 40), fill_rect(top, 50, 200, 30, 20, {0, 90, 200, 255})})
+          .ok());
+  std::vector<std::uint8_t> top0 = env.read_layer(doc, top);
+  std::vector<std::uint8_t> comp0 = env.read_composite(doc);
+  Json before = env.snapshot(doc);
+  std::size_t lines = env.journal_lines(doc);
+
+  Call id = env.commit(doc, 2, {transform_op(top, {1, 0, 0, 1, 0, 0})});
+  REQUIRE(id.ok());
+  CHECK(id.result()["affected"]["rects"].empty());
+  CHECK(env.read_layer(doc, top) == top0);
+  CHECK_EQ(id.result()["snapshot"]["nodes"][1]["generation"], before["nodes"][1]["generation"]);
+
+  Call moved = env.commit(doc, 3, {transform_op(top, {1, 0, 0, 1, 37, -12}, "bilinear")});
+  REQUIRE(moved.ok());
+  std::vector<std::uint8_t> via_transform = env.read_layer(doc, top);
+  Json moved_rect = moved.result()["affected"]["rects"][0];
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 4}}).ok());
+  Call translated =
+      env.commit(doc, 5, {{{"op", "layer.translate"}, {"target_id", top}, {"args", {{"dx", 37}, {"dy", -12}}}}});
+  REQUIRE(translated.ok());
+  CHECK(env.read_layer(doc, top) == via_transform);
+  CHECK(translated.result()["affected"]["rects"][0] == moved_rect);
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 6}}).ok());
+  CHECK(env.read_layer(doc, top) == top0);
+
+  CHECK_EQ(env.commit(doc, 7, {transform_op(top, {1, 2, 2, 4, 0, 0})}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.commit(doc, 7, {transform_op(top, {1, 0, 0, 1, 0})}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.commit(doc, 7, {transform_op(top, {0.5, 0, 0, 0.5, 0, 0}, "cubic")}).code(),
+           std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.commit(doc, 7, {transform_op("L999", {0.5, 0, 0, 0.5, 0, 0})}).code(), std::string("NOT_FOUND"));
+  CHECK_EQ(
+      env.commit(doc, 7, {transform_op(top, {0.5, 0, 0, 0.5, 0, 0}), transform_op(top, {0, 0, 0, 0, 0, 0})}).code(),
+      std::string("INVALID_ARGUMENT"));
+  CHECK(env.read_layer(doc, top) == top0);
+
+  const double r = 15.0 * 3.14159265358979323846 / 180.0;
+  std::vector<double> rot = {std::cos(r), std::sin(r), -std::sin(r), std::cos(r), 30.5, -20.25};
+  Call t = env.commit(doc, 7, {transform_op(top, rot)});
+  REQUIRE(t.ok());
+  const Json &aff = t.result()["affected"];
+  CHECK_EQ(aff["structure"].get<bool>(), false);
+  REQUIRE(aff["rects"].size() == 1);
+  Json old_b = before["nodes"][1]["bounds"];
+  Json new_b = t.result()["snapshot"]["nodes"][1]["bounds"];
+  const Json &rect = aff["rects"][0];
+  int ux0 = std::min(old_b["x"].get<int>(), new_b["x"].get<int>());
+  int uy0 = std::min(old_b["y"].get<int>(), new_b["y"].get<int>());
+  int ux1 = std::max(old_b["x"].get<int>() + old_b["w"].get<int>(), new_b["x"].get<int>() + new_b["w"].get<int>());
+  CHECK_EQ(rect["x"].get<int>(), ux0);
+  CHECK_EQ(rect["y"].get<int>(), uy0);
+  CHECK_EQ(rect["w"].get<int>(), ux1 - ux0);
+  CHECK(new_b != old_b);
+  CHECK(t.result()["snapshot"]["nodes"][1]["generation"].get<std::uint64_t>() >
+        before["nodes"][1]["generation"].get<std::uint64_t>());
+  std::vector<std::uint8_t> top1 = env.read_layer(doc, top);
+  std::vector<std::uint8_t> comp1 = env.read_composite(doc);
+  CHECK(top1 != top0);
+  Call u = env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 8}});
+  REQUIRE(u.ok());
+  CHECK(u.result()["snapshot"]["nodes"][1]["bounds"] == old_b);
+  CHECK(env.read_layer(doc, top) == top0);
+  CHECK(env.read_composite(doc) == comp0);
+  REQUIRE(env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 9}}).ok());
+  CHECK(env.read_layer(doc, top) == top1);
+  CHECK(env.read_composite(doc) == comp1);
+  CHECK_EQ(env.journal_lines(doc), lines + 8);
+  Call caps = env.call("capabilities.list", Json::object());
+  bool listed = false;
+  for (const Json &op : caps.result()["ops"]) {
+    listed = listed || op == "layer.transform";
+  }
+  CHECK(listed);
 }

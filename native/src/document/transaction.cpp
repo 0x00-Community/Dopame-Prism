@@ -8,6 +8,7 @@
 #include "editor/raster_ops.hpp"
 #include "editor/resize.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/transform.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -21,7 +22,7 @@ const std::vector<std::string> kOps = {"layer.create",      "layer.delete",     
                                        "layer.opacity.set", "layer.visibility.set", "layer.blend.set", "layer.reorder",
                                        "layer.translate",   "layer.merge_down",     "stroke.apply",    "fill.apply",
                                        "pixels.clear",      "image.place",          "fill.flood",      "gradient.apply",
-                                       "canvas.resize",     "image.resize"};
+                                       "canvas.resize",     "image.resize",         "layer.transform"};
 
 struct OpContext {
   const Document &doc;
@@ -114,11 +115,8 @@ void op_layer_reorder(OpContext &c, const Json &op, const Json &args) {
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
 }
 
-void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
-  std::size_t idx = target_index(c, op);
+void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_t dy) {
   Layer &layer = c.state.layers[idx];
-  std::int64_t dx = get_int(args, "dx");
-  std::int64_t dy = get_int(args, "dy");
   dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.state.width), c.state.width);
   dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.state.height), c.state.height);
   IRect before = layer.raster.bounds();
@@ -130,6 +128,11 @@ void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   IRect moved = intersect({before.x + static_cast<int>(dx), before.y + static_cast<int>(dy), before.w, before.h},
                           canvas_of(c.state));
   add_rect(c, layer.id, unite(before, moved));
+}
+
+void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  translate_layer(c, idx, get_int(args, "dx"), get_int(args, "dy"));
 }
 
 void op_layer_merge_down(OpContext &c, const Json &op) {
@@ -426,26 +429,65 @@ void op_canvas_resize(OpContext &c, const Json &args) {
   install_rasters(c, std::move(out), width, height);
 }
 
+Resample parse_resample(const Json &args) {
+  std::string name = get_string(args, "resample");
+  if (name == "nearest") {
+    return Resample::Nearest;
+  }
+  if (name == "bilinear") {
+    return Resample::Bilinear;
+  }
+  if (name != "bicubic") {
+    fail(StatusCode::InvalidArgument, "resample must be \"nearest\", \"bilinear\" or \"bicubic\"");
+  }
+  return Resample::Bicubic;
+}
+
 void op_image_resize(OpContext &c, const Json &args) {
   int width = parse_dimension(args, "width");
   int height = parse_dimension(args, "height");
-  std::string name = get_string(args, "resample");
-  Resample mode;
-  if (name == "nearest") {
-    mode = Resample::Nearest;
-  } else if (name == "bilinear") {
-    mode = Resample::Bilinear;
-  } else if (name == "bicubic") {
-    mode = Resample::Bicubic;
-  } else {
-    fail(StatusCode::InvalidArgument, "resample must be \"nearest\", \"bilinear\" or \"bicubic\"");
-  }
+  Resample mode = parse_resample(args);
   if (width == c.state.width && height == c.state.height) {
     c.warnings.push_back(c.prefix + "image size unchanged");
     return;
   }
   std::vector<Raster> out = resample_layers(layer_rasters(c.state), width, height, mode, c.pool);
   install_rasters(c, std::move(out), width, height);
+}
+
+void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  const Json &matrix = require_field(args, "matrix");
+  if (!matrix.is_array() || matrix.size() != 6) {
+    fail(StatusCode::InvalidArgument, "matrix must be [a, b, c, d, e, f]");
+  }
+  double v[6];
+  for (std::size_t i = 0; i < 6; ++i) {
+    if (!matrix[i].is_number()) {
+      fail(StatusCode::InvalidArgument, "matrix must contain numbers");
+    }
+    v[i] = matrix[i].get<double>();
+    if (!std::isfinite(v[i]) || std::fabs(v[i]) > 1.0e7) {
+      fail(StatusCode::InvalidArgument, "matrix entries must be finite and within +-1e7");
+    }
+  }
+  Affine m{v[0], v[1], v[2], v[3], v[4], v[5]};
+  Resample mode = parse_resample(args);
+  if (affine_singular(m)) {
+    fail(StatusCode::InvalidArgument, "matrix is singular (|det| < 1e-8)");
+  }
+  if (m.a == 1.0 && m.b == 0.0 && m.c == 0.0 && m.d == 1.0 && m.e == std::floor(m.e) && m.f == std::floor(m.f)) {
+    translate_layer(c, idx, static_cast<std::int64_t>(m.e), static_cast<std::int64_t>(m.f));
+    return;
+  }
+  Layer &layer = c.state.layers[idx];
+  IRect before = layer.raster.bounds();
+  if (before.empty()) {
+    add_rect(c, layer.id, {});
+    return;
+  }
+  layer.raster = transform_raster(layer.raster, m, mode, c.pool);
+  add_rect(c, layer.id, unite(before, layer.raster.bounds()));
 }
 
 void apply_one(OpContext &c, const Json &op) {
@@ -502,6 +544,8 @@ void apply_one(OpContext &c, const Json &op) {
     op_canvas_resize(c, args);
   } else if (name == "image.resize") {
     op_image_resize(c, args);
+  } else if (name == "layer.transform") {
+    op_layer_transform(c, op, args);
   } else {
     fail(StatusCode::Unsupported, "unknown op " + name);
   }
