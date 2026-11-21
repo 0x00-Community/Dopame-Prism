@@ -65,6 +65,71 @@ fn applyStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>) -> vec4<f32>
 }
 `
 
+const ADJUST_FN = `
+fn hslOf(c: vec3<f32>) -> vec3<f32> {
+  let mx = max(c.r, max(c.g, c.b));
+  let mn = min(c.r, min(c.g, c.b));
+  let l = (mx + mn) * 0.5;
+  let d = mx - mn;
+  if (d == 0.0) { return vec3<f32>(0.0, 0.0, l); }
+  let s = d / (1.0 - abs(2.0 * l - 1.0));
+  var h = 0.0;
+  if (mx == c.r) {
+    h = 60.0 * ((c.g - c.b) / d);
+    if (h < 0.0) { h = h + 360.0; }
+  } else if (mx == c.g) {
+    h = 60.0 * ((c.b - c.r) / d + 2.0);
+  } else {
+    h = 60.0 * ((c.r - c.g) / d + 4.0);
+  }
+  return vec3<f32>(h, s, l);
+}
+
+fn hslChannel(n: f32, q: f32, l: f32, a: f32) -> f32 {
+  var k = n + q;
+  if (k >= 12.0) { k = k - 12.0; }
+  return l - a * max(min(min(k - 3.0, 9.0 - k), 1.0), -1.0);
+}
+
+fn rgbOf(h: f32, s: f32, l: f32) -> vec3<f32> {
+  let a = s * min(l, 1.0 - l);
+  let q = h / 30.0;
+  return vec3<f32>(hslChannel(0.0, q, l, a), hslChannel(8.0, q, l, a), hslChannel(4.0, q, l, a));
+}
+
+fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
+  switch kind {
+    case 1u: { return vec3<f32>(1.0) - c; }
+    case 2u: {
+      let l = (max(c.r, max(c.g, c.b)) + min(c.r, min(c.g, c.b))) * 0.5;
+      return vec3<f32>(l);
+    }
+    case 3u: {
+      let q = vec3<u32>(round(c * 255.0));
+      let y = 299u * q.r + 587u * q.g + 114u * q.b;
+      return vec3<f32>(select(0.0, 1.0, y >= 1000u * u32(a.x)));
+    }
+    case 4u: {
+      let t = clamp((c - vec3<f32>(a.x)) / (a.y - a.x), vec3<f32>(0.0), vec3<f32>(1.0));
+      let g = 1.0 / a.z;
+      let p = select(pow(t, vec3<f32>(g)), vec3<f32>(0.0), t <= vec3<f32>(0.0));
+      return vec3<f32>(a.w) + (b.x - a.w) * p;
+    }
+    case 5u: {
+      let hsl = hslOf(c);
+      var h = hsl.x + a.x;
+      if (h < 0.0) { h = h + 360.0; }
+      if (h >= 360.0) { h = h - 360.0; }
+      let s = clamp(hsl.y * (1.0 + a.y), 0.0, 1.0);
+      let rgb = rgbOf(h, s, hsl.z);
+      if (a.z >= 0.0) { return rgb * (1.0 - a.z) + vec3<f32>(a.z); }
+      return rgb * (1.0 + a.z);
+    }
+    default: { return c; }
+  }
+}
+`
+
 export const STAMP = `
 struct Stamp {
   origin: vec2<u32>,
@@ -114,6 +179,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 export const COMPOSITE = `
 ${BLEND}
+${ADJUST_FN}
 
 struct LayerMeta {
   opacity: f32,
@@ -136,6 +202,12 @@ struct Params {
   strokeOpacity: f32,
   pad: vec2<u32>,
   color: vec4<f32>,
+  adjKind: u32,
+  adjPad0: u32,
+  adjPad1: u32,
+  adjPad2: u32,
+  adjA: vec4<f32>,
+  adjB: vec4<f32>,
 }
 
 @group(0) @binding(0) var layers: texture_2d_array<f32>;
@@ -191,6 +263,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       let s = mask[u32(q.y) * P.canvas.x + u32(q.x)] * P.strokeOpacity * k;
       src = applyStroke(src, s, P.tool, P.color.rgb);
     }
+    if (i == P.activeIndex && P.adjKind != 0u && src.a > 0.0) {
+      var k = 1.0;
+      if (P.pad.x != 0u) { k = textureLoad(sel, q, 0).r; }
+      let rgb = adjustRgb(src.rgb, P.adjKind, P.adjA, P.adjB);
+      src = vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a);
+    }
     acc = over(acc, src, m.opacity, m.mode);
   }
   textureStore(outTex, p, acc);
@@ -230,6 +308,40 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let s = mask[index] * B.opacity * k;
   mask[index] = 0.0;
   textureStore(dst, vec2<i32>(p), applyStroke(src, s, B.tool, B.color.rgb));
+}
+`
+
+export const ADJUST = `
+${ADJUST_FN}
+
+struct Params {
+  origin: vec2<u32>,
+  size: vec2<u32>,
+  kind: u32,
+  hasSel: u32,
+  pad: vec2<u32>,
+  a: vec4<f32>,
+  b: vec4<f32>,
+}
+
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var dst: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(2) var<uniform> P: Params;
+@group(0) @binding(3) var sel: texture_2d<f32>;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (gid.x >= P.size.x || gid.y >= P.size.y) { return; }
+  let p = P.origin + gid.xy;
+  let src = textureLoad(source, vec2<i32>(gid.xy), 0);
+  var k = 1.0;
+  if (P.hasSel != 0u) { k = textureLoad(sel, vec2<i32>(p), 0).r; }
+  if (src.a <= 0.0 || k <= 0.0) {
+    textureStore(dst, vec2<i32>(p), src);
+    return;
+  }
+  let rgb = adjustRgb(src.rgb, P.kind, P.a, P.b);
+  textureStore(dst, vec2<i32>(p), vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a));
 }
 `
 

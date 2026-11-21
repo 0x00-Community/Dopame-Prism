@@ -161,9 +161,39 @@ input {
 }
 
 .menu-item {
+  position: relative;
   display: flex;
   align-items: center;
   padding: 4px 12px 4px 4px;
+}
+
+.menu-item.open {
+  background: var(--accent);
+  color: white;
+}
+
+.menu-list.submenu {
+  top: -5px;
+  left: 100%;
+  color: var(--text);
+}
+
+.histogram {
+  width: 256px;
+  height: 100px;
+  background: #1e1e1e;
+  border: 1px solid #4a4a4a;
+}
+
+.levels-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 258px;
+}
+
+.levels-row input {
+  width: 56px;
 }
 
 .menu-item:hover {
@@ -1287,4 +1317,9 @@ button.small {
   width: 100%;
   height: 100%;
   z-index: 1;
+}
+
+.dialog-body.adjust .field-label {
+  min-width: 78px;
+  text-align: right;
 }

@@ -9,6 +9,7 @@ interface MenuItem {
   readonly run?: () => void
   readonly disabled?: boolean
   readonly check?: boolean
+  readonly items?: readonly MenuEntry[]
 }
 
 type MenuEntry = MenuItem | 'separator'
@@ -49,7 +50,28 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Image Size…', keys: '⌥⌘I', run: () => store.set({ dialog: 'imageSize' }), disabled: !hasDoc },
         { label: 'Canvas Size…', keys: '⌥⌘C', run: () => store.set({ dialog: 'canvasSize' }), disabled: !hasDoc },
         'separator',
-        { label: 'Adjustments', disabled: true },
+        {
+          label: 'Adjustments',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Brightness/Contrast…', disabled: true },
+            { label: 'Levels…', keys: '⌘L', run: () => store.set({ dialog: 'levels' }) },
+            { label: 'Curves…', keys: '⌘M', disabled: true },
+            { label: 'Exposure…', disabled: true },
+            'separator',
+            { label: 'Vibrance…', disabled: true },
+            { label: 'Hue/Saturation…', keys: '⌘U', run: () => store.set({ dialog: 'hueSaturation' }) },
+            { label: 'Color Balance…', keys: '⌘B', disabled: true },
+            { label: 'Black & White…', keys: '⌥⇧⌘B', disabled: true },
+            'separator',
+            { label: 'Invert', keys: '⌘I', run: () => actions.applyAdjust({ kind: 'invert', params: {} }) },
+            { label: 'Posterize…', disabled: true },
+            { label: 'Threshold…', run: () => store.set({ dialog: 'threshold' }) },
+            { label: 'Gradient Map…', disabled: true },
+            'separator',
+            { label: 'Desaturate', keys: '⇧⌘U', run: () => actions.applyAdjust({ kind: 'desaturate', params: {} }) },
+          ],
+        },
       ],
     ],
     [
@@ -100,6 +122,35 @@ function menus(): Array<[string, MenuEntry[]]> {
   ]
 }
 
+function MenuList({ items, sub }: { items: readonly MenuEntry[]; sub?: boolean }) {
+  const [hover, setHover] = useState<string | null>(null)
+  return (
+    <div className={sub ? 'menu-list submenu' : 'menu-list'}>
+      {items.map((item, i) =>
+        item === 'separator' ? (
+          <div key={i} className="menu-separator" />
+        ) : (
+          <div
+            key={item.label}
+            className={[item.disabled ? 'menu-item disabled' : 'menu-item', item.items && hover === item.label ? 'open' : ''].join(' ')}
+            onPointerEnter={() => setHover(item.label)}
+            onPointerUp={() => {
+              if (item.disabled || item.items) return
+              store.set({ menu: null })
+              item.run?.()
+            }}
+          >
+            <span className="menu-check">{item.check ? '✓' : ''}</span>
+            <span className="menu-label">{item.label}</span>
+            <span className="menu-keys">{item.items ? '▸' : (item.keys ?? '')}</span>
+            {item.items && !item.disabled && hover === item.label ? <MenuList items={item.items} sub /> : null}
+          </div>
+        ),
+      )}
+    </div>
+  )
+}
+
 export function MenuBar() {
   const open = useApp((s) => s.menu)
   useApp((s) => s.docs)
@@ -117,29 +168,7 @@ export function MenuBar() {
           >
             {title}
           </span>
-          {open === title ? (
-            <div className="menu-list">
-              {items.map((item, i) =>
-                item === 'separator' ? (
-                  <div key={i} className="menu-separator" />
-                ) : (
-                  <div
-                    key={item.label}
-                    className={item.disabled ? 'menu-item disabled' : 'menu-item'}
-                    onPointerUp={() => {
-                      if (item.disabled) return
-                      store.set({ menu: null })
-                      item.run?.()
-                    }}
-                  >
-                    <span className="menu-check">{item.check ? '✓' : ''}</span>
-                    <span className="menu-label">{item.label}</span>
-                    <span className="menu-keys">{item.keys ?? ''}</span>
-                  </div>
-                ),
-              )}
-            </div>
-          ) : null}
+          {open === title ? <MenuList items={items} /> : null}
         </div>
       ))}
       <span className="grow" />

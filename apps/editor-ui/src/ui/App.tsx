@@ -4,7 +4,7 @@ import { perf } from '../core/perf.ts'
 import { store, useApp } from '../core/store.ts'
 import { GpuEngine } from '../gpu/engine.ts'
 import { AboutDialog, chooseTool, MenuBar, NewDocumentDialog, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
-import { CanvasSizeDialog, FeatherDialog, ImageSizeDialog } from './dialogs.tsx'
+import { CanvasSizeDialog, FeatherDialog, HueSaturationDialog, ImageSizeDialog, LevelsDialog, ThresholdDialog } from './dialogs.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { Viewport } from './Viewport.tsx'
 
@@ -76,6 +76,10 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'a') return actions.selectAll(), true
     if (key === 'd' && !e.shiftKey) return actions.deselect(), true
     if (key === 'i' && e.shiftKey) return actions.invertSelection(), true
+    if (key === 'i' && store.doc) return actions.applyAdjust({ kind: 'invert', params: {} }), true
+    if (key === 'u' && e.shiftKey && store.doc) return actions.applyAdjust({ kind: 'desaturate', params: {} }), true
+    if (key === 'u' && store.doc) return store.set({ dialog: 'hueSaturation' }), true
+    if (key === 'l' && store.doc) return store.set({ dialog: 'levels' }), true
     if (key === 'r') return store.set({ rulers: !store.state.rulers }), true
     if (key === '0') return actions.fit(), true
     if (key === '1') return actions.actualPixels(), true
@@ -144,6 +148,9 @@ export function App() {
       {dialog === 'imageSize' ? <ImageSizeDialog /> : null}
       {dialog === 'canvasSize' ? <CanvasSizeDialog /> : null}
       {dialog === 'feather' ? <FeatherDialog /> : null}
+      {dialog === 'levels' ? <LevelsDialog /> : null}
+      {dialog === 'hueSaturation' ? <HueSaturationDialog /> : null}
+      {dialog === 'threshold' ? <ThresholdDialog /> : null}
     </div>
   )
 }

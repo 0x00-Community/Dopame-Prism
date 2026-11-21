@@ -1,6 +1,6 @@
 import { perf } from '../core/perf.ts'
 import type { Rect } from '../core/types.ts'
-import { BAKE, COMPOSITE, DISPLAY, STAMP } from './shaders.ts'
+import { ADJUST, BAKE, COMPOSITE, DISPLAY, STAMP } from './shaders.ts'
 
 export interface GpuInfo {
   readonly adapter: string
@@ -25,6 +25,25 @@ export interface StrokeStyle {
   readonly opacity: number
   readonly flow: number
   readonly clip: Rect | null
+}
+
+export type AdjustKind = 'invert' | 'desaturate' | 'threshold' | 'levels' | 'hue_saturation'
+
+export interface Adjustment {
+  readonly kind: AdjustKind
+  readonly params: Readonly<Record<string, number>>
+}
+
+const ADJUST_CODES: Record<AdjustKind, number> = { invert: 1, desaturate: 2, threshold: 3, levels: 4, hue_saturation: 5 }
+
+function adjustUniform(adj: Adjustment): { code: number; a: number[]; b: number[] } {
+  const p = adj.params
+  if (adj.kind === 'threshold') return { code: 3, a: [p.level ?? 128, 0, 0, 0], b: [0, 0, 0, 0] }
+  if (adj.kind === 'levels') {
+    return { code: 4, a: [(p.in_black ?? 0) / 255, (p.in_white ?? 255) / 255, p.gamma ?? 1, (p.out_black ?? 0) / 255], b: [(p.out_white ?? 255) / 255, 0, 0, 0] }
+  }
+  if (adj.kind === 'hue_saturation') return { code: 5, a: [p.hue ?? 0, (p.saturation ?? 0) / 100, (p.lightness ?? 0) / 100, 0], b: [0, 0, 0, 0] }
+  return { code: ADJUST_CODES[adj.kind], a: [0, 0, 0, 0], b: [0, 0, 0, 0] }
 }
 
 export interface ViewState {
@@ -64,6 +83,7 @@ export class GpuEngine {
   readonly stampPipeline: GPUComputePipeline
   readonly compositePipeline: GPUComputePipeline
   readonly bakePipeline: GPUComputePipeline
+  readonly adjustPipeline: GPUComputePipeline
   readonly displayPipeline: GPURenderPipeline
   readonly sampler: GPUSampler
   lost: string | null = null
@@ -77,6 +97,7 @@ export class GpuEngine {
     this.stampPipeline = compute(STAMP, 'stamp')
     this.compositePipeline = compute(COMPOSITE, 'composite')
     this.bakePipeline = compute(BAKE, 'bake')
+    this.adjustPipeline = compute(ADJUST, 'adjust')
     const display = device.createShaderModule({ label: 'display', code: DISPLAY })
     this.displayPipeline = device.createRenderPipeline({
       label: 'display',
@@ -146,6 +167,7 @@ export class DocGpu {
   #activeId: string | null = null
   #transforms = new Map<string, { inverse: readonly number[]; smooth: boolean }>()
   #stroke: StrokeStyle | null = null
+  #adjust: { id: string; adj: Adjustment } | null = null
   #strokeRect: Rect | null = null
   #pending: PendingStamp = { dabs: [], rect: null }
   #dirty: Rect | null = null
@@ -182,7 +204,7 @@ export class DocGpu {
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#stampUniform = uniform('stamp', 64)
-    this.#compositeUniform = uniform('composite', 64)
+    this.#compositeUniform = uniform('composite', 112)
     this.#bakeUniform = uniform('bake', 64)
     this.#viewUniform = uniform('view', 128)
   }
@@ -319,6 +341,49 @@ export class DocGpu {
     if (b && bytes) {
       queue.writeTexture({ texture: this.#selection, origin: { x: b.x, y: b.y } }, bytes as Uint8Array<ArrayBuffer>, { bytesPerRow: b.w, rowsPerImage: b.h }, { width: b.w, height: b.h })
     }
+  }
+
+  setAdjust(id: string | null, adj: Adjustment | null): void {
+    this.#adjust = id && adj ? { id, adj } : null
+    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+  }
+
+  bakeAdjust(id: string, rect: Rect, adj: Adjustment): void {
+    const slot = this.#slots.get(id)
+    let r = clipRect(rect, this.width, this.height)
+    if (r && this.#selBounds) r = clipRect(intersect(r, this.#selBounds), this.width, this.height)
+    if (slot === undefined || !r) return
+    const device = this.engine.device
+    const encoder = device.createCommandEncoder({ label: 'adjust' })
+    encoder.copyTextureToTexture({ texture: this.#layers, origin: { x: r.x, y: r.y, z: slot } }, { texture: this.#scratch }, { width: r.w, height: r.h, depthOrArrayLayers: 1 })
+    const u = adjustUniform(adj)
+    const data = new ArrayBuffer(64)
+    const ui = new Uint32Array(data)
+    const f = new Float32Array(data)
+    ui.set([r.x, r.y, r.w, r.h, u.code, this.#selBounds ? 1 : 0], 0)
+    f.set(u.a, 8)
+    f.set(u.b, 12)
+    const uniform = device.createBuffer({ label: 'adjust', size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    device.queue.writeBuffer(uniform, 0, data)
+    const pass = encoder.beginComputePass({ label: 'adjust' })
+    pass.setPipeline(this.engine.adjustPipeline)
+    pass.setBindGroup(
+      0,
+      device.createBindGroup({
+        layout: this.engine.adjustPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: this.#scratch.createView() },
+          { binding: 1, resource: this.#layers.createView({ dimension: '2d', baseArrayLayer: slot, arrayLayerCount: 1 }) },
+          { binding: 2, resource: { buffer: uniform } },
+          { binding: 3, resource: this.#selection.createView() },
+        ],
+      }),
+    )
+    pass.dispatchWorkgroups(Math.ceil(r.w / 8), Math.ceil(r.h / 8))
+    pass.end()
+    device.queue.submit([encoder.finish()])
+    uniform.destroy()
+    this.markDirty(r)
   }
 
   markDirty(rect: Rect): void {
@@ -484,10 +549,17 @@ export class DocGpu {
     })
     device.queue.writeBuffer(this.#metaBuffer, 0, metas)
     const stroke = this.#stroke
-    const data = new ArrayBuffer(64)
+    const data = new ArrayBuffer(112)
     const u = new Uint32Array(data)
     const f = new Float32Array(data)
     u.set([dirty.x, dirty.y, dirty.w, dirty.h, this.width, this.height, count, activeIndex, stroke ? (stroke.tool === 'eraser' ? 2 : 1) : 0], 0)
+    const adjust = this.#adjust
+    if (adjust && adjust.id === this.#activeId) {
+      const au = adjustUniform(adjust.adj)
+      u[16] = au.code
+      f.set(au.a, 20)
+      f.set(au.b, 24)
+    }
     f[9] = stroke?.opacity ?? 0
     u[10] = this.#selBounds ? 1 : 0
     if (stroke) f.set([stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1], 12)

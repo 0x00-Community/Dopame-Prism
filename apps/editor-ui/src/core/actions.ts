@@ -1,4 +1,5 @@
 import { forward, invert, type TransformParts } from '../tools/affine.ts'
+import type { Adjustment } from '../gpu/engine.ts'
 import { perf } from './perf.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
@@ -342,6 +343,55 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
   const [from, to] = gradient.reverse ? [bg, fg] : [fg, bg]
   const args: Record<string, unknown> = { kind: gradient.kind, x0, y0, x1, y1, from: [...from, 255], to: [...to, 255], opacity: gradient.opacity }
   void guarded(() => doc.commit('Gradient', [{ op: 'gradient.apply', target_id: doc.activeLayerId, args }]))
+}
+
+const ADJUST_LABELS: Record<Adjustment['kind'], string> = {
+  invert: 'Invert',
+  desaturate: 'Desaturate',
+  threshold: 'Threshold',
+  levels: 'Levels',
+  hue_saturation: 'Hue/Saturation',
+}
+
+export function previewAdjust(adj: Adjustment | null): void {
+  const doc = store.doc
+  if (!doc) return
+  doc.gpu.setAdjust(adj ? doc.activeLayerId : null, adj)
+  viewport.invalidate()
+}
+
+export function applyAdjust(adj: Adjustment): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer) return
+  doc.gpu.setAdjust(null, null)
+  if (!layer.visible) {
+    store.set({ status: 'Could not complete the command because the target layer is hidden.' })
+    viewport.invalidate()
+    return
+  }
+  if (layer.bounds.w > 0 && layer.bounds.h > 0) doc.gpu.bakeAdjust(layer.id, layer.bounds, adj)
+  viewport.invalidate()
+  void doc
+    .commit(ADJUST_LABELS[adj.kind], [{ op: 'adjust.apply', target_id: layer.id, args: { kind: adj.kind, ...adj.params } }], { localLayer: layer.id, verify: store.state.hud })
+    .catch((error: unknown) => {
+      report(error)
+      return doc.reloadLayers()
+    })
+    .finally(() => viewport.invalidate())
+}
+
+export async function layerHistogram(): Promise<Uint32Array | null> {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer || layer.bounds.w <= 0 || layer.bounds.h <= 0) return null
+  const px = await doc.gpu.readPixels({ layer: layer.id }, layer.bounds)
+  const bins = new Uint32Array(256)
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] === 0) continue
+    bins[Math.round(0.299 * px[i]! + 0.587 * px[i + 1]! + 0.114 * px[i + 2]!)]!++
+  }
+  return bins
 }
 
 export function resizeImage(width: number, height: number, resample: 'bicubic' | 'bilinear' | 'nearest'): void {

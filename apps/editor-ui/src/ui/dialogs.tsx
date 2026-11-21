@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { store, useDoc } from '../core/store.ts'
 import { Check } from './chrome.tsx'
-import { Dropdown, Field, Icon } from './widgets.tsx'
+import type { Adjustment } from '../gpu/engine.ts'
+import { Dropdown, Field, Icon, Slider } from './widgets.tsx'
 
 type Resample = 'bicubic' | 'bilinear' | 'nearest'
 
@@ -36,6 +37,191 @@ function useEnter(run: () => void): void {
 
 function close(): void {
   store.set({ dialog: null })
+}
+
+function useHistogram(): Uint32Array | null {
+  const [bins, setBins] = useState<Uint32Array | null>(null)
+  useEffect(() => {
+    void actions.layerHistogram().then(setBins)
+  }, [])
+  return bins
+}
+
+function Histogram({ bins, marks }: { bins: Uint32Array | null; marks?: readonly number[] }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const canvas = ref.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    canvas.width = 256
+    canvas.height = 100
+    ctx.clearRect(0, 0, 256, 100)
+    if (bins) {
+      const sorted = [...bins].sort((a, b) => a - b)
+      const top = Math.max(1, sorted[Math.floor(sorted.length * 0.995)] ?? 1)
+      ctx.fillStyle = '#c8c8c8'
+      for (let i = 0; i < 256; i++) {
+        const h = Math.min(100, (bins[i]! / top) * 100)
+        ctx.fillRect(i, 100 - h, 1, h)
+      }
+    }
+    ctx.fillStyle = '#e8a33a'
+    for (const m of marks ?? []) ctx.fillRect(Math.round(m), 0, 1, 100)
+  })
+  return <canvas ref={ref} className="histogram" />
+}
+
+function useAdjustPreview(adj: Adjustment, preview: boolean): void {
+  useEffect(() => {
+    actions.previewAdjust(preview ? adj : null)
+  }, [JSON.stringify(adj), preview])
+  useEffect(() => () => actions.previewAdjust(null), [])
+}
+
+function NumberBox({ value, onChange, width }: { value: string; onChange: (v: string) => void; width?: number }) {
+  return <input value={value} style={width ? { width } : undefined} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+}
+
+function clampInt(text: string, min: number, max: number, fallback: number): number {
+  const v = parseInt(text, 10)
+  return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback
+}
+
+export function LevelsDialog() {
+  const bins = useHistogram()
+  const [ib, setIb] = useState('0')
+  const [gamma, setGamma] = useState('1.00')
+  const [iw, setIw] = useState('255')
+  const [ob, setOb] = useState('0')
+  const [ow, setOw] = useState('255')
+  const [preview, setPreview] = useState(true)
+  const inBlack = clampInt(ib, 0, 253, 0)
+  const inWhite = Math.max(inBlack + 2, clampInt(iw, 2, 255, 255))
+  const g = parseFloat(gamma)
+  const params = { in_black: inBlack, in_white: inWhite, gamma: Number.isFinite(g) ? Math.min(9.99, Math.max(0.1, g)) : 1, out_black: clampInt(ob, 0, 255, 0), out_white: clampInt(ow, 0, 255, 255) }
+  const adj: Adjustment = { kind: 'levels', params }
+  useAdjustPreview(adj, preview)
+  const ok = () => {
+    close()
+    actions.applyAdjust(adj)
+  }
+  useEnter(ok)
+  const mid = inBlack + (inWhite - inBlack) * Math.pow(0.5, params.gamma)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Levels</div>
+        <div className="dialog-body column">
+          <Field label="Preset:">
+            <span className="field-static">Default</span>
+          </Field>
+          <Field label="Channel:">
+            <span className="field-static">RGB</span>
+          </Field>
+          <span className="muted">Input Levels:</span>
+          <Histogram bins={bins} marks={[inBlack, mid, inWhite]} />
+          <div className="levels-row">
+            <NumberBox value={ib} onChange={setIb} />
+            <NumberBox value={gamma} onChange={setGamma} />
+            <NumberBox value={iw} onChange={setIw} />
+          </div>
+          <span className="muted">Output Levels:</span>
+          <div className="levels-row">
+            <NumberBox value={ob} onChange={setOb} />
+            <NumberBox value={ow} onChange={setOw} />
+          </div>
+          <Check label="Preview" checked={preview} onChange={setPreview} />
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function HueSaturationDialog() {
+  const [hue, setHue] = useState(0)
+  const [saturation, setSaturation] = useState(0)
+  const [lightness, setLightness] = useState(0)
+  const [preview, setPreview] = useState(true)
+  const adj: Adjustment = { kind: 'hue_saturation', params: { hue, saturation, lightness } }
+  useAdjustPreview(adj, preview)
+  const ok = () => {
+    close()
+    actions.applyAdjust(adj)
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Hue/Saturation</div>
+        <div className="dialog-body column adjust">
+          <Field label="Preset:">
+            <span className="field-static">Default</span>
+          </Field>
+          <Field label="Range:">
+            <span className="field-static">Master</span>
+          </Field>
+          <Field label="Hue:">
+            <Slider value={hue} min={-180} max={180} format={(v) => `${v}`} onChange={setHue} width={220} />
+          </Field>
+          <Field label="Saturation:">
+            <Slider value={saturation} min={-100} max={100} format={(v) => `${v}`} onChange={setSaturation} width={220} />
+          </Field>
+          <Field label="Lightness:">
+            <Slider value={lightness} min={-100} max={100} format={(v) => `${v}`} onChange={setLightness} width={220} />
+          </Field>
+          <div className="dialog-form">
+            <Check label="Colorize" checked={false} disabled />
+            <Check label="Preview" checked={preview} onChange={setPreview} />
+          </div>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function ThresholdDialog() {
+  const bins = useHistogram()
+  const [level, setLevel] = useState(128)
+  const [preview, setPreview] = useState(true)
+  const adj: Adjustment = { kind: 'threshold', params: { level } }
+  useAdjustPreview(adj, preview)
+  const ok = () => {
+    close()
+    actions.applyAdjust(adj)
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Threshold</div>
+        <div className="dialog-body column adjust">
+          <Histogram bins={bins} marks={[level]} />
+          <Field label="Threshold Level:">
+            <Slider value={level} min={1} max={255} format={(v) => `${v}`} onChange={setLevel} width={200} />
+          </Field>
+          <Check label="Preview" checked={preview} onChange={setPreview} />
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export function FeatherDialog() {

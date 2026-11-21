@@ -63,7 +63,7 @@ export interface AppState {
   readonly draft: SelectionDraft | null
   readonly flyout: string | null
   readonly groupTool: Readonly<Record<string, ToolId>>
-  readonly dialog: 'new' | 'about' | 'imageSize' | 'canvasSize' | 'feather' | null
+  readonly dialog: 'new' | 'about' | 'imageSize' | 'canvasSize' | 'feather' | 'levels' | 'hueSaturation' | 'threshold' | null
   readonly menu: string | null
   readonly status: string
   readonly hud: boolean
