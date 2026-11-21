@@ -1,7 +1,7 @@
 # Dopame OS 上的 Agent 原生图像编辑器：C++17 分层架构与底层接口规范
 
 **文档编号**：ARCH-EDIT-001  
-**版本**：1.2.0（按平台源码、main 源码构建实测与 RFC 一致性修订，待 ADR 审批）  
+**版本**：1.2.1（按平台源码、main 源码构建实测与 RFC 一致性修订；2026-11-21 上游差分，待 ADR 审批）  
 **基线日期**：2026-11-20 · **修订日期**：2026-11-21（v1.1 变更见 [CHANGELOG](../CHANGELOG.md)）  
 **实现目标**：Dopame OS 优先、macOS / Windows / Linux 开发宿主可运行、C++17 高性能内核、Agent 原生文档编辑  
 **适用对象**：前端、图像算法、渲染、OS 适配、Agent、QA、构建与安全团队
@@ -14,7 +14,7 @@
 
 **ADR-001（v1.1 修订）** — **C++17 是文档真相源、事务、资产 I/O 与 CPU 算子的主实现语言；交互路径上的 GPU 算子用 WGSL 编写，在页面的 WebGPU 上执行。** 原因：平台没有任何把原生进程的 GPU 结果零拷贝送进页面的接口（不支持 `importExternalTexture`，`launch.embed` 返回 501）；而页面 WebGPU 已支持 compute、原子操作、workgroup 共享内存和异步 `mapAsync`，并与显示共用同一个 GPU 设备（main 实测 4096² 计算 pass 2–3 ms）[S][M]。C++17 必须提供每个 GPU 算子的 CPU 参考实现（golden）。Metal/D3D12/Vulkan 原生后端降为可选，只用于离线导出和批处理，待平台缺口 G3 解决后再评估能否参与显示。TypeScript 负责 UI、应用编排和 GPU 调度胶水。业务数据不得在 JS 中复制成另一个权威文档。
 
-**ADR-002（v1.2 修订）** — **Dopame 只适配，不侵入核心**：JS 页面负责视图与 WebGPU 执行；App Backend（Dopame OS 上由 Bun 运行，否则 Node）负责受控 RPC，并用 `child_process` 拉起 C++17 原生 Worker；Worker 负责文档、事务、编解码与 CPU 算子。第三方应用**不能定义**服务，也不能用 `ctx.spawn`、`acde:inspect`、shell 模块；但**可以**在清单 `services` 中声明并使用当前桌面提供的服务 [S]。这些服务不是 acde-RFC 标准接口，只存在于对应的桌面，并且不校验调用方（G17），所以编辑器的核心功能和安全决策**不得依赖**它们。跨应用系统级 Agent（A0，需要 `inspect`）只有在编辑器作为第一方桌面组件发布时才成立。
+**ADR-002（v1.2.1 修订）** — **Dopame 只适配，不侵入核心**：JS 页面负责视图与 WebGPU 执行；App Backend（Dopame OS 上由 Bun 运行，否则 Node）负责受控 RPC，并用 `child_process` 拉起 C++17 原生 Worker；Worker 负责文档、事务、编解码与 CPU 算子。第三方应用**不能定义**服务，也不能用 `ctx.spawn`、`acde:inspect`、shell 模块；但**可以**在清单 `services` 中声明并使用当前桌面提供的服务 [S]。这些服务不是 acde-RFC 标准接口，只存在于对应的桌面，并且不校验调用方（G17；经 dopame 的会话总管甚至能通到以 root 运行的系统总管，G29），所以编辑器的核心功能和安全决策**不得依赖**它们：清单**不声明** `desk`、`store`；如为 AI 功能声明 `assistant`，只用对话类方法，不调 `waiting.*`、`secrets.*`、`setModelProvider`、`settings.*`、`plugins.*`（Dopame 修复 G17 后，这类调用可能被拒绝）。跨应用系统级 Agent（A0，需要 `inspect`）只有在编辑器作为第一方桌面组件发布时才成立。
 
 **ADR-003** — **Agent 语义并非 UI 自动化**：`acde:inspect` 仅提供 OS UI 语义树和临时 UI ref；产品另建 `DocumentSemanticAPI` + `Typed Edit Transaction` + `PolicyBroker` + `AuditLog`，人类 UI 与 Agent 同一事务入口。
 
@@ -46,7 +46,7 @@
 | Linux 系统模块 | `acde:network`, `acde:office`, `acde:system`, `acde:bluetooth`, `acde:audio`, `acde:devices`, `acde:power`, `acde:input`, `acde:display` | [S] ✅（进程内模块） | ❌ macOS | OS 可选集成，图像内核不依赖 |
 | Shell 层 | `acde:session`, `acde:desktops`, `acde:packages`, `acde:windows`, `acde:desktop`, `acde:setDefault`, `acde:permissions` | [S] 只给桌面包和系统应用 | ❌ | 第三方编辑器不可用 |
 | Agent 观察/行为 | `acde:inspect` | [S] 只给桌面服务（页面上没有定义） | ❌ | A0；第三方编辑器不可用 |
-| 桌面服务 | 使用：在清单 `services` 中声明服务名，导入 `acde:<命名空间>`；定义：只有受信任的桌面包 | [S] ✅ 第三方应用可以使用当前桌面的服务（不校验调用方，G17） | ❌（没有管家，也就没有服务） | 只作可选增强（如 dopame 的 `agentrt`、`npu`）；不是 RFC 标准，不能作为核心依赖 |
+| 桌面服务 | 使用：在清单 `services` 中声明服务名，导入 `acde:<命名空间>`；定义：只有受信任的桌面包 | [S] ✅ 第三方应用可以使用当前桌面的服务（不校验调用方，G17） | ❌（没有管家，也就没有服务） | 只作可选增强（如 dopame 的 `agentrt`、`npu`）；不是 RFC 标准，不能作为核心依赖；不声明 `desk`、`store`（G17、G29） |
 
 **严禁混同的三类接口**：
 
@@ -335,6 +335,6 @@ repo/
 - [10] [acde 测试 API](https://docs.dopame.ai/zh/guide/testing/)
 - [11] [配置](https://docs.dopame.ai/zh/reference/config/)
 - [12] [MCP / 调试工具](https://docs.dopame.ai/zh/guide/mcp/)
-- [13] [PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.0.0 与 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md)：内网源码 libacde `1cb32a6`、acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab`、acde-RFC `3bbf237`；本机从源码构建的 main 实测（v1.1 起优先于 [1]–[12]）
+- [13] [PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.1.0 与 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md) 1.1.0：内网源码 libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b`、dopame `0559a88b`、acde-RFC `3bbf237`；本机从源码构建的 main 实测（v1.1 起优先于 [1]–[12]）
 
 每次升级 Dopame CLI / runtime，必须生成 `API_DIFF.md`（新增/删除方法、能力需求变化、平台差异），运行 `acde check --platform`（或安装版相应命令）、端到端测试和 native ABI 回归。所有协议须可追溯到明确 schema 版本/ADR；未经评审不得破坏下游插件和已有文档兼容性。

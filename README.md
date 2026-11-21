@@ -1,6 +1,6 @@
 # Dopame-PS 规格包
 
-C++17 设计基线 · ARCH-EDIT-001 **v1.2** · 整理日期 2026-11-20 · 平台修订 2026-11-21（见 [CHANGELOG](CHANGELOG.md)）
+C++17 设计基线 · ARCH-EDIT-001 **v1.2.1** · 整理日期 2026-11-20 · 平台修订 2026-11-21（含上游差分，见 [CHANGELOG](CHANGELOG.md)）
 
 > **v1.1 说明**：Markdown 源文件（`architecture/*.md`、`specs/*.md`）已按平台源码与实测修订，平台事实统一记在 [PLATFORM-BASELINE](architecture/PLATFORM-BASELINE.md)。**派生文件尚未重新生成**，仍是 v1.0 内容：`Dopame-PS-Atlas.html`、`Dopame-PS-Overview.pdf`、`architecture/Dopame-PS-Architecture.drawio`、`indexes/Dopame-PS-Relations.xlsx`。具体过时之处见 CHANGELOG「派生文件待同步」。两者冲突时以 Markdown 为准。
 

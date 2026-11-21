@@ -1,6 +1,6 @@
 # PLATFORM-BASELINE：Dopame 平台能力基线
 
-**文档编号**：PLATFORM-BASELINE · **版本**：2.0.0 · **日期**：2026-11-21
+**文档编号**：PLATFORM-BASELINE · **版本**：2.1.0 · **日期**：2026-11-21（上游 12:10 更新后）
 **用途**：ARCH-EDIT-001 与 SPEC-01–13 所依赖的平台事实只在本文件维护（规范性）。条款级的适配状态见 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md)。
 **详细证据**（规格包之外）：`work_space/dopame/docs/platform/Dopame平台分析.md`（行号级引用、实测原始数据路径）。
 
@@ -8,8 +8,8 @@
 
 | 项 | 内容 |
 |---|---|
-| 源码 [S] | 内网 main：libacde `1cb32a6`、acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab`、acde-RFC `3bbf237`（2026-11-21） |
-| 实测 [M] | **本机从源码构建的 main**（libacde `1cb32a6` + acdev `7b27e09`，`--profile dist`，SHA256 `3076f8f8…`，两次构建一致），CLI 也来自 main；macOS 26.5 / Apple M4 宿主窗口。只采用最新版本的实测，旧版本结果已删除 |
+| 源码 [S] | 内网 main：libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b`、dopame `0559a88b`、acde-RFC `3bbf237`（2026-11-21 12:10 拉取）。与 2.0.0 所依据的 acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab` 的逐提交差分见工作区 `docs/platform/差分分析_2026-11-21.md` |
+| 实测 [M] | **本机从源码构建的 main**（libacde `1cb32a6` + acdev `8729c3b`，`--profile dist`，SHA256 `3076f8f8…`；三次构建一致，acdev `7b27e09` 与 `8729c3b` 的二进制相同，所以实测对最新版有效），CLI 也来自 main；macOS 26.5 / Apple M4 宿主窗口。只采用最新版本的实测，旧版本结果已删除 |
 | 未验证 [U] | Dopame OS 会话真机（x86_64 + 真实 Vulkan GPU）、Windows 宿主 |
 | 编号规则 | 能力 `PC-<域>-<nn>`；缺口 `G<n>`（**一经发布不重排，只追加**）；域：GFX 图形、CMP 计算、INP 输入、CLR 色彩显示、FS 文件、IPC 通信、PRC 进程、SEC 安全、SYS 系统与服务、STD 标准、DST 分发 |
 | 形态与级别 | **S** = Dopame OS 会话（acdes，有管家）；**H** = 宿主窗口（acdev 单 App 启动器）；**3P** = 第三方应用（本编辑器）；**Sys** = 系统应用；**D** = 桌面页 |
@@ -24,7 +24,8 @@
    - **当前桌面提供的服务**：在清单 `services` 中声明服务名即可，管家只检查名字是否在清单里，不区分级别。
 
    它**不能**：定义服务，使用 shell 模块、`acde:inspect`、`launch.embed`。
-3. 桌面服务不校验调用方（G17）：服务的接口对所有声明了它的应用一视同仁。
+3. 桌面服务不校验调用方（G17）：管家转发时带上 `caller`，但 libacde 服务宿主把它丢掉，服务的接口对所有声明了它的应用一视同仁；经 dopame 的会话总管，这一缺口能一路通到系统总管的 root 操作（G17、G29）。
+4. Dopame OS 会话里另有两个 systemd 单元：每个用户的**会话总管** `acdes-session-agent@UID`（dopame 后台，以该用户身份运行 Bun）和以 root 运行的**系统总管** `acdes-system-agent`（按规则 → 模型 → 人审查并执行风险操作）。3P 连不到二者：`backend.connect` 对应用返回 403。acdes 文档把主进程改称“会话进程”。
 
 ## 3. 能力目录（main）
 
@@ -59,8 +60,10 @@
 | PC-PRC-04 | 内存 | ⚠️ | ⚠️ | `heapMb` 256：JS 到 240 MB 时页面被终止；ArrayBuffer 4 GiB 不受限；没有内存压力事件 |
 | PC-PRC-05 | `suspend`/`resume` | ❌ 不发送 | ❌ | — |
 | PC-PRC-07 | 窗口 | ⚠️ | ⚠️ | 没有全屏；每个窗口一个进程（窗口之间不共享堆和 GPU 设备）；渲染线程 panic 结束整个应用；rAF 至少约 2 帧延迟 |
+| PC-PRC-08 | 桌面服务进程 | 退避重启（1→30 秒，永不放弃） | — | 拉起本身失败时不再排程；用户真实输入后 3 秒内，服务的 `inspect` 操作回 409 |
 | PC-SEC-01 | 应用沙箱 | ❌ | ❌ | 页面 realm 能拿到 `sys`（读写文件、spawn） |
-| PC-SEC-03 | 服务调用方校验 | ❌ | — | G17 |
+| PC-SEC-03 | 服务调用方校验 | ❌ | — | G17：管家带 `caller`，libacde 服务宿主丢掉它；会话总管只按连接角色分级 |
+| PC-SEC-06 | 系统总管与会话总管 | ⚠️ | — | 系统总管（root）按规则 → 模型 → 人审查风险操作，官方仓库的安装和整体更新直接放行；会话总管由 systemd 启动；3P 连不到，但能经服务间接触达（G17、G29） |
 | PC-SYS-01 | Linux 系统模块 | ✅ | ❌ macOS | — |
 | PC-SYS-02 | `launch.start` | ⚠️ 只能启动已安装的 `.desktop`，没有 stdio | ❌ 501 | — |
 | PC-SYS-03 | 原生 Wayland 应用 | ✅ | — | linux-dmabuf v5、fractional-scale、text-input-v3；没有 tablet、色彩管理、presentation-time；没有 Xwayland |
@@ -102,7 +105,7 @@
 | G14 | GFX | P2 | S/H | WebGL2：同时用 `gl_VertexID` 和 `gl_PointSize` 时编译失败 | — |
 | G15 | STD | P1 | S/H | `acde:capabilities` 在会话和宿主都不安装 | ARCH §1.1 的能力探测、SPEC-08 |
 | G16 | STD | P1 | S/H | 实现与 RFC 0.1 不一致 | ARCH T14 |
-| G17 | SEC | P0 | S | 桌面服务不校验调用方：第三方应用可以调用 dopame `assistant` 的 `waiting.answer`、`secrets`、`setModelProvider` | SPEC-08 M3/M5、SPEC-09 |
+| G17 | SEC | P0 | S | 桌面服务不校验调用方：管家转发时带 `caller`，libacde 服务宿主丢掉它（根因）；dopame 的服务和会话总管不区分调用方。第三方声明 `assistant` 就能调用 `waiting.answer`（包括批准系统总管只要点击确认的 root 操作）、`secrets`、`setModelProvider`；声明 `desk` 能用 `desk.serve()` 劫持设置窗口发来的机密和 API key | SPEC-08 M3/M5、SPEC-09 |
 | G18 | IPC | P1 | S/H | Backend 的传输上限取决于 JS 运行时：Bun 请求体 128 MiB、WebSocket 消息 ≤4 MiB；Node 没有 WebSocket；CLI 不传 `ACDE_RUNTIME` | SPEC-06 M5、SPEC-07 M1 |
 | G19 | DST | P1 | S | 第三方包没有签名、仓库、更新；`packages.install` 只给桌面和系统应用 | SPEC-13 |
 | G20 | SYS | P1 | S | NPU 和 agent 运行时没有标准接口（只有 dopame 私有服务） | SPEC-09 M5、P16 |
@@ -114,6 +117,10 @@
 | G26 | DST | P1 | S/H | 包的 `apiLevel` 必须与运行时完全一致；SDK 不在 npm 上；uikit 私有 | SPEC-13 |
 | G27 | WEB | P2 | S/H | UI 兼容：没有 top layer、`@container`；shadow root 样式泄漏；FontFace(ArrayBuffer) 不注册；没有 `<input type=color>` 和 EyeDropper；应用不能截屏 | S7 |
 | G28 | DST | P2 | — | 工具：CDP 没有 Tracing/GPU；Worker 和 Backend 不是调试目标；没有 HMR；不能合成笔输入；e2e 不在 CI | SPEC-12 |
+| G29 | SEC | P0 | S | 声明 `store` 的应用能让系统总管以 root 静默安装官方仓库的包或整体更新系统（用户是管理员时策略直接放行）；请求的 purpose 写死为“用户在商店里点了…”，审计中看起来是用户本人的操作 | SPEC-08、SPEC-13 |
+| G30 | SEC | P2 | S（开发机） | 开发机上（acdev 客户机或有 `/etc/acde/dev-packages`），同一用户的任何进程都能经管家控制套接字拿到会话总管的 `debug` 连接（不能调敏感方法） | — |
+| G31 | SEC | P1 | S | 会话总管按文件名顺序使用 `$XDG_RUNTIME_DIR/*.acde-manager` 登记，不核对对端；同一用户的进程可以冒充管家（源码推断，待实机验证） | SPEC-08 |
+| G32 | SEC | P2 | S | 系统总管经抽象名找会话总管；抽象名被抢先绑定时连不上（只能拒绝服务，不能冒充） | — |
 
 ## 6. 运行时版本与构建
 
@@ -121,4 +128,4 @@
 |---|---|---|
 | npm 0.1.1 | 已发布，过旧 | 不使用 |
 | 0.1.2 | 只发了一半 | 不再使用（已被 main 取代） |
-| **main（源码构建）** | 本机可复现构建：工作区 `build/build-main.sh`（taffy/acss 从源码替换，不需要注册表令牌） | **当前所有实测的依据**；上游更新后重新构建并重测，旧结果删除 |
+| **main（源码构建）** | 本机可复现构建：工作区 `build/build-main.sh`（taffy/acss 从源码替换，不需要注册表令牌）；acdev `8729c3b` 与 `7b27e09` 构建出的二进制完全相同 | **当前所有实测的依据**；上游更新后重新构建，二进制变了才重测，旧结果删除 |

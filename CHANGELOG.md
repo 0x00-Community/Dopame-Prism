@@ -1,5 +1,19 @@
 # 变更记录
 
+## v1.2.1（2026-11-21）：上游更新差分
+
+依据：内网源码 main 12:10 拉取（libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2 所依据的 acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab` 逐提交做差分（工作区 `docs/platform/差分分析_2026-11-21.md`）。运行时库没有变化；acdev 只改了 `acdev vm`，重新构建的二进制与实测所用完全相同，所以实测数据和性能相关的条款都不变。
+
+### 新增
+- PLATFORM-BASELINE 2.1.0：PC-SEC-06（系统总管与会话总管）、PC-PRC-08（服务退避重启）；缺口 G29–G32。G29：声明 `store` 的应用能让系统总管以 root 静默安装官方包；G30–G32 是会话总管、系统总管与管家之间的连接问题。
+
+### 更正与收紧
+- G17 补全根因与调用链：管家转发时带 `caller`，libacde 服务宿主把它丢掉；dopame 的会话总管只按连接角色分级，所以 `waiting.answer` 还能批准系统总管只要点击确认的 root 操作；`desk.serve()` 可以被任何声明 `desk` 的应用替换。
+- ADR-002、SPEC-08、SPEC-09、PLATFORM-ADAPTATION 1.1.0：编辑器**不声明** `desk`、`store`；声明 `assistant` 时只用对话类方法。
+
+### 未改动
+- 性能、图形、文件、IPC 相关的平台事实与条款；派生文件（Atlas、PDF、drawio、xlsx）仍是 v1.0。
+
 ## v1.2（2026-11-21）：规范化与适配矩阵
 
 依据：内网源码 main（libacde `1cb32a6`、acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab`、acde-RFC `3bbf237`）；**本机从源码构建的 main 运行时**上的实测（工作区 `build/`，`--profile dist`）；全量缺口扫查。只采用最新版本的实测，0.1.1、0.1.2 的结果已删除。

@@ -1,6 +1,6 @@
 # SPEC-08 — Host Permission Broker / 宿主授权
 
-> 状态：Draft for Implementation · 版本：1.2.0（2026-11-21 平台修订 v1.2） · 语言：C++17 + TypeScript · 责任层：S1/A2
+> 状态：Draft for Implementation · 版本：1.2.1（2026-11-21 平台修订 v1.2.1） · 语言：C++17 + TypeScript · 责任层：S1/A2
 
 ## 1. 目标与边界
 
@@ -58,5 +58,5 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 - 平台没有 Landlock/seccomp；页面 realm 能拿到运行时的 `sys`（读写文件、spawn）；Backend 和原生 Worker 是普通用户进程，可以读整个 home [S][M]。
 - Backend 不能导入 `acde:` 模块，也拿不到用户所选文件的路径；授权只能以“句柄读出的字节”形式经页面传给 Backend（缺口 G7）[S]。
 - 只有相机、麦克风、空闲检测会弹出用户授权；其他能力在清单里声明即授予 [S]。`acde:capabilities` 在会话和宿主都不安装（G15）[S][M]，能力探测须用动态 `import()` 加降级。
-- 桌面服务不校验调用方（G17）[S]：第三方应用只要在清单 `services` 中声明，就能调用 dopame `assistant` 的 `waiting.answer`（批准 agent 动作）、`secrets.*`、`setModelProvider`。编辑器的审批和密钥管理必须自建，不得借用第一方服务；该问题应报告给 Dopame。
+- 桌面服务不校验调用方（G17）[S]：第三方应用只要在清单 `services` 中声明，就能调用 dopame `assistant` 的 `waiting.answer`（批准 agent 动作；经会话总管还能批准系统总管只要点击确认的 root 操作）、`secrets.*`、`setModelProvider`；声明 `desk` 的应用能劫持设置窗口发来的机密，声明 `store` 的应用能让系统总管静默安装官方包（G29）。编辑器的审批和密钥管理必须自建，不得借用第一方服务；**清单不得声明 `desk`、`store`**，声明 `assistant` 时只用对话类方法；该问题应报告给 Dopame。
 
