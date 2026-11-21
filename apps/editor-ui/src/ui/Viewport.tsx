@@ -93,13 +93,13 @@ export function Viewport() {
       actions.viewport.dpr = dpr
       const w = Math.max(1, Math.round(box.width * dpr))
       const h = Math.max(1, Math.round(box.height * dpr))
+      const d = store.doc
+      if (d && !d.fitted) actions.fit(d)
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w
         canvas.height = h
+        invalidate()
       }
-      const d = store.doc
-      if (d && !d.fitted) actions.fit(d)
-      invalidate()
     }
     const tick = (time: number) => {
       raf = 0
@@ -133,6 +133,7 @@ export function Viewport() {
     }
     actions.viewport.invalidate = invalidate
     resize()
+    invalidate()
     window.addEventListener('resize', resize)
     const timer = setInterval(resize, 500)
     return () => {

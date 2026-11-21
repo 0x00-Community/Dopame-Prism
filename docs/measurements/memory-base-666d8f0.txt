@@ -1,0 +1,53 @@
+label base-666d8f0
+binary /Users/guzhengcheng/work_space/dopame/build/bin/acdev-base-666d8f0-8586982 sha256 00c55a08bc89eff8
+date 2026-11-21 20:39:42 loadavg { 1.79 3.36 8.02 }
+pid 4452 idle 35s after one stroke on a 1920x1080 document
+================================================================================
+acdev-base-666d8f0-8586982 [4452]: 64-bit    Footprint: 734 MB (16384 bytes per page)
+================================================================================
+
+  Dirty  (Swapped)      Clean  Reclaimable    Regions    Category
+    ---        ---        ---          ---        ---    ---
+ 557 MB        0 B        0 B          0 B         61    Owned physical footprint (unmapped) (graphics)
+  71 MB        0 B        0 B          0 B         25    MALLOC_SMALL
+  54 MB        0 B        0 B          0 B         15    IOSurface
+  15 MB        0 B        0 B          0 B          4    MALLOC_LARGE
+  15 MB        0 B        0 B       384 KB        203    app-specific tag 16
+7280 KB        0 B        0 B        43 MB       1237    IOAccelerator (graphics)
+4631 KB        0 B        0 B          0 B          1    page table
+1872 KB        0 B      80 KB          0 B       1018    __DATA_CONST
+1767 KB        0 B        0 B          0 B        868    __DATA_DIRTY
+1244 KB        0 B        0 B          0 B        964    __DATA
+ 992 KB        0 B        0 B          0 B         10    MALLOC metadata
+ 976 KB        0 B        0 B        32 KB         50    stack
+ 544 KB        0 B        0 B          0 B          4    CoreUI image data
+ 528 KB        0 B        0 B        48 KB          1    libdispatch
+ 432 KB        0 B        0 B          0 B         75    untagged (VM_ALLOCATE)
+ 336 KB        0 B        0 B          0 B          1    MALLOC_TINY
+ 304 KB        0 B        0 B          0 B         18    CoreAnimation
+ 285 KB        0 B        0 B          0 B        626    __AUTH
+ 271 KB        0 B        0 B          0 B       2512    unused dyld shared cache area
+ 256 KB        0 B        0 B          0 B          6    IOAccelerator
+ 128 KB        0 B        0 B          0 B          1    Accelerate image backing stores
+ 112 KB        0 B        0 B          0 B       1011    __AUTH_CONST
+ 112 KB        0 B        0 B          0 B          2    __TPRO_CONST
+  64 KB        0 B        0 B          0 B          8    IOKit
+  48 KB        0 B        0 B          0 B          3    CoreGraphics
+  32 KB        0 B        0 B          0 B          1    Activity Tracing
+  16 KB        0 B        0 B          0 B          1    tag 22
+  16 KB        0 B        0 B          0 B          1    Foundation
+  16 KB        0 B        0 B          0 B          1    os_alloc_once
+  16 KB        0 B        0 B          0 B          1    ColorSync
+    0 B        0 B      39 MB          0 B       1040    __TEXT
+    0 B        0 B      17 MB          0 B         34    mapped file
+    0 B        0 B      13 MB          0 B          5    __LINKEDIT
+    0 B        0 B        0 B          0 B          1    __FONT_DATA
+Physical footprint:         733.9M
+Physical footprint (peak):  889.4M
+IOSurface                         54.3M    54.2M    54.2M       0K       0K    54.2M       0K       15 
+MALLOC_SMALL                      87.7M    67.1M    67.1M       0K       0K       0K       0K       65         see MALLOC ZONE table below
+MALLOC_SMALL (empty)              12.3M    4192K    4192K       0K       0K       0K       0K       13         see MALLOC ZONE table below
+Memory Tag 255                    17.1G    15.3M    14.9M       0K       0K       0K       0K       72 
+Memory Tag 255 (reserved)          128K       0K       0K       0K       0K       0K       0K        2         reserved VM address space (unallocated)
+owned unmapped (graphics)        557.8M   556.8M   556.8M       0K       0K       0K       0K       61 
+rebuilds during the run: 0
