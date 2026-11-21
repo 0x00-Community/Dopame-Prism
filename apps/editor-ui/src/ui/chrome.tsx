@@ -79,7 +79,7 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'History', check: s.panels.history, run: () => store.set({ panels: { ...s.panels, history: !s.panels.history } }) },
       ],
     ],
-    ['Help', [{ label: 'About Dopame PS', run: () => store.set({ dialog: 'about' }) }]],
+    ['Help', [{ label: 'About Dopame PS', run: () => store.set({ dialog: 'about' }) }, 'separator', { label: 'Benchmark: Reload Layers ×10', run: () => void actions.benchmarkReload(10), disabled: !hasDoc }]],
   ]
 }
 

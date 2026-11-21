@@ -256,6 +256,23 @@ export class DocumentSession {
     }
   }
 
+  async reloadLayers(): Promise<{ ms: number; bytes: number }> {
+    const t0 = performance.now()
+    let bytes = 0
+    const jobs: Array<() => Promise<void>> = []
+    for (const node of this.snapshot.nodes) {
+      if (node.bounds.w <= 0 || node.bounds.h <= 0) continue
+      jobs.push(
+        ...this.#fetchJobs(node.id, node.bounds, (rect, rgba) => {
+          bytes += rgba.byteLength
+          this.gpu.upload(node.id, rect, rgba)
+        }),
+      )
+    }
+    await runLimited(jobs, PARALLEL)
+    return { ms: performance.now() - t0, bytes }
+  }
+
   async exportPng(): Promise<Uint8Array> {
     const reply = await call<{ width: number; height: number }>('document.export_png', { document_id: this.id })
     return reply.bin
