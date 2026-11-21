@@ -50,7 +50,7 @@
 | SPEC-05 M1 IImageOp 不暴露 GPU 句柄 | — | ✅ | ✅ | L0 | — | — |
 | SPEC-05 M2 算子声明 | — | ✅ | ✅ | L0 | — | — |
 | **SPEC-05 M3** CPU 参考 → SIMD → WGSL → WASM | PC-GFX-01、PC-CMP-03 | 🛠 | 🛠 | L4 | WGSL 只在有 WebGPU 时用；WASM 不开线程；会话的目标 CPU 基线是 x86-64-v3 | G1、G9 |
-| **SPEC-05 M4** 运行时选择后端、CPU 回退 | PC-GFX-05 | 🛠 | 🛠 | L4 | 会话的 `cpu`/`detour`/`gles` 模式和 Windows 宿主都没有 WebGPU：CPU 回退是必需路径；用 `navigator.gpu` 和 `requestAdapter` 探测 | G9、G13 |
+| **SPEC-05 M4** 运行时选择后端、CPU 回退 | PC-GFX-05 | 🛠 | 🛠 | L4 | 会话 `cpu` 模式和 Windows 宿主没有 WebGPU，`gles` 只有降级的 GLES 设备，`detour` 不画 WebGPU 画布：CPU 回退是必需路径；用 `navigator.gpu` 和 `requestAdapter` 探测 | G9、G13 |
 | SPEC-05 M5 Effect DAG | — | ✅ | ✅ | L0 | — | — |
 | **SPEC-05 M6** GPU 作业切片 | PC-GFX-01 | 🛠 | 🛠 | L2 | 与显示共用设备：单次提交 ≤8–16 ms，可取消 | G9 |
 | SPEC-06 M1–M4 协议、请求字段、握手、幂等 | — | ✅ | ✅ | L0 | 握手中加入 Backend 的运行时（bun/node）与传输上限 | — |
@@ -87,7 +87,7 @@
 
 | 决策 | S | H | 类别 | 说明 | 缺口 |
 |---|---|---|---|---|---|
-| ADR-001 GPU 算子用 WGSL 在页面执行 | 🛠 | 🛠 | L4 | 会话只在 `wgpu:vulkan` 下有 WebGPU；其他情况走 CPU | G9、G13 |
+| ADR-001 GPU 算子用 WGSL 在页面执行 | 🛠 | 🛠 | L4 | 会话 `wgpu:vulkan` 完整；`gles` 降级（GLES 设备，计算能力未验证）；`detour` 不画 WebGPU 画布；`cpu` 没有；不可用时走 CPU | G9、G13 |
 | ADR-002 Backend 拉起 Worker | ✅ | ✅ | L0 | main 实测通过 | — |
 | ADR-004 不假设零拷贝 | ✅ | ✅ | L1 | 不存在升级路径，依赖 G2/G3 | G2、G3 |
 | ADR-005 原生组件打包 | 🛠 | 🛠 | L5 | 产品自管 | G5、G19 |

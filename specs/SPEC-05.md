@@ -15,7 +15,7 @@
 1. **MUST** 以 C++17 定义稳定的 IImageOp 语义层，不暴露平台 GPU 句柄给上层文档对象。
 2. **MUST** 每个算子声明输入/输出格式、ROI 扩展、tile halo、确定性、并行性及缓存键。
 3. **MUST** 优先 CPU reference 语义，然后实现 CPU SIMD 与 **WebGPU（WGSL，在页面执行）** 后端；C++17→WASM（模式 W）为第二 CPU 后端；Metal/D3D12/Vulkan 原生后端为可选的离线后端（ARCH-EDIT-001 ADR-001 v1.1）。
-4. **MUST** 运行时按设备能力、数据规模、传输成本和预算选择后端；CPU fallback 必须存在：Dopame OS 会话在 `cpu`、`detour`、`gles` 绘制模式下以及 Windows 宿主上都**没有 WebGPU**。
+4. **MUST** 运行时按设备能力、数据规模、传输成本和预算选择后端；CPU fallback 必须存在：Dopame OS 会话的 `cpu` 绘制模式和 Windows 宿主上**没有 WebGPU**；`gles` 模式只有降级的 GLES 设备；`detour` 模式不画 WebGPU 画布。
 5. **MUST** 建立 Effect DAG 的脏区传播、任务取消、异步完成和调度优先级。
 6. **MUST** 页面 WebGPU 与显示渲染共用同一个 GPU 设备、没有独立计算队列：单次提交的 GPU 作业应切到不超过一帧预算（8–16 ms），长作业分块提交并可取消，避免推迟 UI 帧。
 

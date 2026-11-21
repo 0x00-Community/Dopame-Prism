@@ -30,11 +30,11 @@
 
 | ID | 能力 | S | H | 限制与实测（[M] 均为 main / macOS） |
 |---|---|---|---|---|
-| PC-GFX-01 | WebGPU（compute、storage、原子操作、共享内存、`mapAsync`、timestamp） | ⚠️ 只在 `wgpu:vulkan` | ✅ macOS/Linux；❌ Windows | 计算 pass 2.0–3.0 ms；`mapAsync` 64 MB 4.5 ms 不阻塞；单维派发上限 65535；与渲染器共用一个设备 |
+| PC-GFX-01 | WebGPU（compute、storage、原子操作、共享内存、`mapAsync`、timestamp） | ⚠️ `wgpu:vulkan` 完整；`gles` 降级（GLES 设备，计算能力未验证）；`detour` 不画 WebGPU 画布；`cpu` 没有 | ✅ macOS/Linux；❌ Windows | 计算 pass 2.0–3.0 ms；`mapAsync` 64 MB 4.5 ms 不阻塞；单维派发上限 65535；与渲染器共用一个设备 |
 | PC-GFX-02 | 外部纹理导入 | ❌ | ❌ | `importExternalTexture` 抛 NotSupportedError |
 | PC-GFX-03 | WebGL2 | ✅ | ✅ | 卷积 2.2–2.3 ms；没有 PBO、Transform Feedback、计时查询；`readPixels` 同步 |
 | PC-GFX-04 | 2D canvas | ⚠️ | ⚠️ | 边长 >4096 无法回读；只导出 PNG；回读同步 |
-| PC-GFX-05 | 绘制模式 | `wgpu:vulkan` / `detour`（点名）/ `gles` / `cpu` | Metal/Vulkan/DX12 | 后三种会话模式下页面没有 WebGPU |
+| PC-GFX-05 | 绘制模式 | `wgpu:vulkan` / `detour`（点名）/ `gles` / `cpu` | Metal/Vulkan/DX12 | `gles` 与 `cpu` 下页面本身由 CPU 画；WebGPU：`gles` 降级、`detour` 不画 WebGPU 画布、`cpu` 没有 |
 | PC-CMP-01 | Web Worker | ✅ | ✅ | 只在 main（尚未发布）；转移 64 MB 0.6–0.8 ms；8 个 Worker 约 5 倍；Worker 内没有 WebGPU、OffscreenCanvas、IndexedDB |
 | PC-CMP-02 | SAB 跨 Worker | ❌ | ❌ | 不能克隆 |
 | PC-CMP-03 | WASM | ⚠️ | ⚠️ | SIMD 19.4 GB/s、memory64、4 GiB；没有 pthreads |

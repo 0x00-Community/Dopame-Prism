@@ -71,7 +71,7 @@
 |---|---|---|
 | `acde:fs` 整文件读写最多 64 MiB；`readRange`、`writeChunk` 每次最多 16 MiB（超限返回 `EFBIG`/413）；`getFile()` 超过 64 MiB 时按 4 MiB 流式读；实测写 1.3–1.7 GB/s、读 6.2 GB/s | 不能整幅传大 PSD；实现流式资产摄取、版本冲突与事务写入 | [S] libacde `docs/web/fs.md`；[M] 0.1.2 |
 | 应用看到的是 root ID 和授权句柄，**没有路径**；平台**没有**把授权交给 Backend 或原生进程的接口；借出文件夹只在管家→应用进程内有效 | 用户文件只能“页面流式读 → POST 给 Backend → 交给 Worker”，多两次拷贝；Access Broker 只能由产品自建（缺口 G7） | [S] fs.md:17-32,72-74 |
-| **WebGPU**：会话只在 `wgpu:vulkan` 下可用（`cpu`/`detour`/`gles` 都没有）；宿主 macOS/Linux 可用，Windows 没有；支持 compute、原子操作、`mapAsync`、timestamp；不支持 `importExternalTexture`；Worker 里没有 WebGPU | **交互 GPU 算子在页面 WebGPU 上执行（ADR-001）**；没有 WebGPU 时走 CPU 回退 | [S] render-gpu.md:89-121；[M] 0.1.2 |
+| **WebGPU**：会话中 `wgpu:vulkan` 完整；`gles` 降级（GLES 设备，计算能力未验证）；`detour` 不画 WebGPU 画布；`cpu` 没有；宿主 macOS/Linux 可用，Windows 没有；支持 compute、原子操作、`mapAsync`、timestamp；不支持 `importExternalTexture`；Worker 里没有 WebGPU | **交互 GPU 算子在页面 WebGPU 上执行（ADR-001）**；没有 WebGPU 时走 CPU 回退 | [S] render-gpu.md:89-121；[M] 0.1.2 |
 | **WebGL1/2** 各平台可用（在 wgpu 上实现）；没有 PBO、Transform Feedback、计时查询；`readPixels` 同步阻塞；上下文可以恢复 | 作为没有 WebGPU 时的显示回退；回读改用 WebGPU `mapAsync` | [S] webgl.md；[M] |
 | 没有 `OffscreenCanvas`；有 `createImageBitmap`、`VideoFrame`、PNG 剪贴板；没有 ImageDecoder、CompressionStream | 解码走 `<img>`/`createImageBitmap` 或自带 WASM 解码器 | [S][M] |
 | 色彩输出只有 sRGB 8 bit（P3、HDR、float16 设置无效） | 广色域/HDR 预览暂不可行（SPEC-04） | [S][M] |
@@ -215,7 +215,7 @@ MCP 是可选的外围工具互操作协议，适合连接外部 Agent；本项�
 
 | 模块 | 推荐 | 备注 |
 |---|---|---|
-| UI | TypeScript + React + WebGPU（回退 WebGL2/2D） | 页面负责可见 tile、辅助叠层、交互与**交互期 GPU 算子**；没有 WebGPU（会话的 `cpu`/`detour`/`gles` 模式、Windows 宿主）时降级为 WebGL2 显示 + CPU 算子 |
+| UI | TypeScript + React + WebGPU（回退 WebGL2/2D） | 页面负责可见 tile、辅助叠层、交互与**交互期 GPU 算子**；没有可用的 WebGPU（会话 `cpu` 模式、`detour` 模式的画布、Windows 宿主）时降级为 WebGL2 显示 + CPU 算子；`gles` 模式的降级设备单独验证 |
 | 应用后端 / System Service | TypeScript + Bun/Node + Dopame `@dopame/acde-api` | 轻任务编排、权限、RPC/文件代理；不要以 JS 重型逐像素计算为主 |
 | **核心内核** | **ISO C++17 + CMake/Ninja** | `editor-core`, `editor-worker`, `render-scheduler`, `document`, `assets`；同一份 CPU 算子源码另编 WASM（SIMD、不开线程）供模式 W 使用 |
 | GPU 算子（交互） | **WGSL**，页面 WebGPU 执行 | 每个 WGSL 算子都有 C++17 CPU 参考实现与 golden 对照；派发单维不超过 65535，大图用二维派发 |
@@ -279,7 +279,7 @@ repo/
 | T04 | 大文件 `readRange` 与 `openWrite/writeChunk` | >1GiB 流式往返一致，`ifVersion` 冲突生效 | File System Access API stream（受授权句柄） | [M] ⚠️ 宿主只有私有目录：256 MiB 分块往返 ✅、16/64 MiB 限制 ✅；会话中的用户目录待测 |
 | T05 | 进程间 Tile 传输的吞吐/延迟 | 4K 文档视口 ROI 只传必要 tile，交互不卡顿 | 压缩 tiles/降 LOD，独立预览显示通道 | [M] main ⚠️ 40 块 512² 35–40 ms（约 25–29 fps）→ 只用于视口刷新（ADR-004） |
 | T06 | WebGL2 功能与上下文丢失 | 离屏纹理/上传/重建按已支持接口完成 | 主动重新建立 canvas/context/重启视口 | [M] ✅ 可用；没有 PBO；[S] 上下文可恢复 |
-| T07 | **页面 WebGPU（WGSL）** 在会话 `wgpu:vulkan` / macOS / Linux 宿主上 | WGSL 算子与 C++ scalar golden 在容差内一致 | CPU fallback（会话 `cpu`/`detour`/`gles` 模式、Windows 宿主） | [M] main macOS ✅（计算 pass 2–3 ms，`mapAsync` 不阻塞）；会话待测 |
+| T07 | **页面 WebGPU（WGSL）** 在会话 `wgpu:vulkan` / macOS / Linux 宿主上 | WGSL 算子与 C++ scalar golden 在容差内一致 | CPU fallback（会话 `cpu` 模式、`detour` 模式的画布、Windows 宿主）；`gles` 降级设备另测 | [M] main macOS ✅（计算 pass 2–3 ms，`mapAsync` 不阻塞）；会话待测 |
 | T08 | `ctx.inspect` 和 A0 权限边界 | Desktop Service 可读 UI 语义，独立 App 不假设有 Shell module | 应用内 A1/A3 仍完整工作 | [S] `inspect` 只给桌面服务（页面上没有定义）；第三方编辑器跳过 A0 |
 | T09 | 独立 App 与 Desktop 增强版打包 | 两个模式分别能启动、权限说明一致 | 拆成单独发行包 | [S] 第三方包装到 `$XDG_DATA_HOME/acde/packages`；原生二进制没有清单字段（缺口 G5） |
 | T10 | Agent 并发冲突/中止 | revision 冲突明确；cancel 不留下半个提交 | 单文档串行 writer + journal | 产品自身逻辑 |
