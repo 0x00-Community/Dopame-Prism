@@ -1,7 +1,7 @@
 # Dopame OS 上的 Agent 原生图像编辑器：C++17 分层架构与底层接口规范
 
 **文档编号**：ARCH-EDIT-001  
-**版本**：1.2.3（按平台源码、main 源码构建实测与 RFC 一致性修订；2026-11-21 三轮上游差分，待 ADR 审批）  
+**版本**：1.2.4（按平台源码、main 源码构建实测与 RFC 一致性修订；2026-11-21 三轮上游差分，待 ADR 审批）  
 **基线日期**：2026-11-20 · **修订日期**：2026-11-21（v1.1 变更见 [CHANGELOG](../CHANGELOG.md)）  
 **实现目标**：Dopame OS 优先、macOS / Windows / Linux 开发宿主可运行、C++17 高性能内核、Agent 原生文档编辑  
 **适用对象**：前端、图像算法、渲染、OS 适配、Agent、QA、构建与安全团队
@@ -75,7 +75,7 @@
 | **WebGL1/2** 各平台可用（在 wgpu 上实现）；没有 PBO、Transform Feedback、计时查询；`readPixels` 同步阻塞；上下文可以恢复 | 作为没有 WebGPU 时的显示回退；回读改用 WebGPU `mapAsync` | [S] webgl.md；[M] |
 | 没有 `OffscreenCanvas`；有 `createImageBitmap`、`VideoFrame`、PNG 剪贴板；没有 ImageDecoder、CompressionStream | 解码走 `<img>`/`createImageBitmap` 或自带 WASM 解码器 | [S][M] |
 | 色彩输出只有 sRGB 8 bit（P3、HDR、float16 设置无效） | 广色域/HDR 预览暂不可行（SPEC-04） | [S][M] |
-| 指针只有鼠标：`pressure` 固定 0.5，合并事件是空壳，每帧只留最后一个 move | **压感笔刷无法实现**（缺口 G4）；笔迹引擎必须做插值 | [S] input.ts:88、events.ts:246 |
+| 指针只有鼠标：没有笔的 `pressure`（鼠标按下时为标准值 0.5）和倾角，合并事件是空壳，每帧只留最后一个 move（工作区 `ps/os-perf` 已修合并事件，未进上游） | **压感笔刷无法实现**（缺口 G4）；笔迹引擎必须做插值 | [S] input.ts:88、events.ts:246 |
 | JS 堆 `heapMb` 默认 256，可调高；超限时页面被**直接终止**；ArrayBuffer、WASM、GPU 内存不计入 | 像素放在 ArrayBuffer/WASM/GPU 缓冲中并自设预算；JS 对象图要严格受控 | [S] web.rs:582-597；[M] |
 | App Backend：PATH 中有 Bun 时用 **Bun**（Dopame OS 上总是如此），否则 Node ≥22.3；随应用启停；崩溃 0.5 秒后重启（每分钟最多 3 次）；停止时向进程组 SIGTERM，3 秒后 SIGKILL。页面经运行时转发到 unix socket：Bun 下 RTT p50 0.09 ms、流式 1.09 GB/s、**请求体上限 128 MiB**、WebSocket 消息 ≤4 MiB；Node 下 RTT 0.14 ms、流式 1.22 GB/s、没有 WebSocket | 控制面用 HTTP；数据面按 Backend 的运行时选择 HTTP 流或 WebSocket，并按上限分块（G18）；Worker 在 3 秒内落盘 journal | [S] backend.ts、child.rs；[M] main |
 | **没有沙箱**：页面 realm 能拿到 `sys`（读写文件、spawn），Backend 是普通用户进程 | SPEC-08 的边界无法由平台强制，只能靠产品自律加审计（缺口 G6） | [S] webs.md:190-192、sys.rs:151-195 |
@@ -283,7 +283,7 @@ repo/
 | T08 | `ctx.inspect` 和 A0 权限边界 | Desktop Service 可读 UI 语义，独立 App 不假设有 Shell module | 应用内 A1/A3 仍完整工作 | [S] `inspect` 只给桌面服务（页面上没有定义）；第三方编辑器跳过 A0 |
 | T09 | 独立 App 与 Desktop 增强版打包 | 两个模式分别能启动、权限说明一致 | 拆成单独发行包 | [S] 第三方包装到 `$XDG_DATA_HOME/acde/packages`；原生二进制没有清单字段（缺口 G5） |
 | T10 | Agent 并发冲突/中止 | revision 冲突明确；cancel 不留下半个提交 | 单文档串行 writer + journal | 产品自身逻辑 |
-| T11 | 指针与数位板输入 | 压力、倾角、合并事件采样率满足笔刷需求 | 鼠标插值笔刷；压感功能标为不可用 | [S] ❌ 页面 `pressure` 固定 0.5、合并事件是空壳；合成器也没有 tablet-v2（缺口 G4） |
+| T11 | 指针与数位板输入 | 压力、倾角、合并事件采样率满足笔刷需求 | 鼠标插值笔刷；压感功能标为不可用 | [S] ❌ 页面没有笔的压力与倾角（鼠标按下时 `pressure` 是标准值 0.5）、合并事件是空壳；合成器也没有 tablet-v2（缺口 G4）；[M] 工作区 `ps/os-perf` 修好合并事件后，500 Hz 拖动的样本 65 → 500/秒 |
 | T12 | Worker 与模式 W | Worker 并行、瓦片转移、WASM SIMD | 原生 Worker 或单线程 WASM | [M] main ✅（转移 64 MB 0.7–0.8 ms，8 个 Worker 约 5 倍）；SAB 不可传（G1）；尚未进入正式发布 |
 | T13 | 运行时版本与形态 | 记录运行时版本或源码提交、`ACDEV_RUNTIME`、会话/宿主、Backend 的 JS 运行时（Bun/Node）、会话的 `ACDE_RENDER` | — | 必填，每次验收记录 |
 | T14 | acde-RFC 一致性 | 目标运行时在 app 范围（第一方发行时加 shell 范围）通过 RFC 一致性测试 | 记录未通过项，按 PLATFORM-BASELINE 降级 | [M] main 宿主 fail：`acde:capabilities` 缺失（会话同样缺失，G15）；`minsize` 事件已被删除（G16）；`apps.list` 返回 501 |
@@ -335,6 +335,6 @@ repo/
 - [10] [acde 测试 API](https://docs.dopame.ai/zh/guide/testing/)
 - [11] [配置](https://docs.dopame.ai/zh/reference/config/)
 - [12] [MCP / 调试工具](https://docs.dopame.ai/zh/guide/mcp/)
-- [13] [PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.2.1 与 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md) 1.1.2：内网源码 libacde `666d8f0`、acdes `4292c9b`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`；本机从源码构建的 main 实测（v1.1 起优先于 [1]–[12]）
+- [13] [PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.3.0 与 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md) 1.2.0：内网源码 libacde `666d8f0`、acdes `4292c9b`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`；本机从源码构建的 main 实测（v1.1 起优先于 [1]–[12]）
 
 每次升级 Dopame CLI / runtime，必须生成 `API_DIFF.md`（新增/删除方法、能力需求变化、平台差异），运行 `acde check --platform`（或安装版相应命令）、端到端测试和 native ABI 回归。所有协议须可追溯到明确 schema 版本/ADR；未经评审不得破坏下游插件和已有文档兼容性。

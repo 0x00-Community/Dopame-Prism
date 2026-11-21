@@ -1,5 +1,16 @@
 # 变更记录
 
+## v1.2.4（2026-11-21）：编辑器开发中发现的平台缺陷
+
+依据：编辑器（工作区 `editor/`）在 main 运行时上开发时的剖析与修复（工作区 `docs/os/`）。修复在工作区 `os/` 的本地分支 `ps/os-perf`，**没有进上游**；本基线仍描述上游 main，修复情况只作备注。
+
+### 更正
+- PC-INP-01：`pressure` 按下时 0.5、否则 0，是鼠标的标准值；以前写成“固定 0.5”有误（libacde `js/dom/src/dom/input.ts:88`）。
+
+### 新增
+- PLATFORM-BASELINE 2.3.0：G33（排队的 pointermove 被覆盖，指针锁定的位移丢失）、G34（`acdev dev` 在 `public/` 有文件时无限重建，macOS）、G35（vello 每个画过的渲染器常驻 165 MiB 中间缓冲）；PC-PRC-04 补充编辑器空闲内存的实测；G4、G22、PC-INP-04 注明工作区已修的部分。
+- PLATFORM-ADAPTATION 1.2.0：SPEC-03 M4 的适配补充“空闲时不要无条件重画”（否则 G35 的修复不生效）。
+
 ## v1.2.3（2026-11-21）：上游更新差分（19:49）
 
 依据：内网源码 main 19:49 拉取（libacde `666d8f0`、acdes `4292c9b`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2.2 所依据的提交逐个做差分（工作区 `docs/platform/差分分析_2026-11-21_1949.md`）。只有 acdes 的一个提交；libacde、acdev 没变，本机重建的二进制与实测所用的逐字节相同（SHA256 `196bfe78…`），实测数据不变。

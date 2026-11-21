@@ -1,6 +1,6 @@
 # PLATFORM-BASELINE：Dopame 平台能力基线
 
-**文档编号**：PLATFORM-BASELINE · **版本**：2.2.1 · **日期**：2026-11-21（上游 19:49 更新后）
+**文档编号**：PLATFORM-BASELINE · **版本**：2.3.0 · **日期**：2026-11-21（上游 19:49 更新后；编辑器开发中新发现的平台缺陷）
 **用途**：ARCH-EDIT-001 与 SPEC-01–13 所依赖的平台事实只在本文件维护（规范性）。条款级的适配状态见 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md)。
 **详细证据**（规格包之外）：`work_space/dopame/docs/platform/Dopame平台分析.md`（行号级引用、实测原始数据路径）。
 
@@ -41,9 +41,9 @@
 | PC-CMP-03 | WASM | ⚠️ | ⚠️ | SIMD 17.5–20.0 GB/s、memory64、4 GiB；没有 pthreads |
 | PC-CMP-05 | 原生多线程（Backend 拉起的 Worker） | ✅ | ✅ | 4096² 模糊：10 线程 199–221 ms，1 线程 795–868 ms，页面 JS 单线程 742–777 ms |
 | PC-CMP-06 | `hardwareConcurrency` | 4 | 4 | 写死 |
-| PC-INP-01 | 页面指针事件 | ⚠️ 只有鼠标 | ⚠️ | `pressure` 固定 0.5；合并事件是空壳；每帧只留最后一个 move |
+| PC-INP-01 | 页面指针事件 | ⚠️ 只有鼠标 | ⚠️ | `pressure` 按下时 0.5、否则 0（鼠标的标准值；2.2.1 及以前写成“固定 0.5”是错的）；合并事件是空壳；每帧只留最后一个 move，排队的 move 被覆盖时 `movementX/Y` 丢失（G33）。工作区 `os/` 的 `ps/os-perf` 已在宿主上修好样本与时间戳（未进上游） |
 | PC-INP-02 | 合成器输入 | ⚠️ | — | 读 evdev；没有 tablet-v2、触摸；键盘布局只有 US |
-| PC-INP-04 | CSS 光标 | ❌ | ❌ | `cursor` 被忽略（包括 `none`）；只有系统默认箭头 |
+| PC-INP-04 | CSS 光标 | ❌ | ❌ | `cursor` 被忽略（包括 `none`）；只有系统默认箭头。工作区 `ps/os-perf` 已在 macOS 宿主上实现（未进上游；会话侧还需 acdes 的 `crates/window` 跟进） |
 | PC-CLR-01 | 页面色彩 | ❌ 广色域 | ❌ | 只有 sRGB 8 bit |
 | PC-CLR-02 | 合成与扫描输出 | ⚠️ | — | legacy KMS；XRGB8888；没有色彩管理和 HDR；没有 overlay 平面；GPU 合成用最近邻缩放 |
 | PC-CLR-03 | 呈现时序 | ❌ | — | 没有 presentation-time、tearing-control |
@@ -58,7 +58,7 @@
 | PC-IPC-09 | 启动时交给页面的端口（`linePort`） | ❌ 运行时支持，acdes main 不发 | ❌ 没有管家 | 管家在欢迎消息带 `port` 时，页面在 `load` 后收到一个 `MessagePort`，另一端由管家决定（`connectBackend`，应用调用 403）；只走 JSON，单行 ≤262144 字节；不是数据通道，不改变 G2、G3、G7 |
 | PC-PRC-01 | Backend 生命周期 | ✅ | ✅ | **在 Dopame OS 上跑在 Bun 上**（PATH 中有 Bun 时优先用 Bun，否则 Node ≥22.3）；崩溃 0.5 秒后重启，每分钟最多 3 次；向进程组 SIGTERM，3 秒后 SIGKILL；Linux 另加 PDEATHSIG |
 | PC-PRC-03 | 应用崩溃 | 不重启 | 不重启 | 向桌面发 `windowcrash` |
-| PC-PRC-04 | 内存 | ⚠️ | ⚠️ | `heapMb` 256：JS 到 240 MB 时页面被终止；ArrayBuffer 4 GiB 不受限；没有内存压力事件 |
+| PC-PRC-04 | 内存 | ⚠️ | ⚠️ | `heapMb` 256：JS 到 240 MB 时页面被终止；ArrayBuffer 4 GiB 不受限；没有内存压力事件；每个画过的 vello 渲染器常驻 165 MiB 中间缓冲（G35），编辑器空闲时进程 footprint 728–734 MB，其中 GPU 557 MB |
 | PC-PRC-05 | `suspend`/`resume` | ❌ 不发送 | ❌ | — |
 | PC-PRC-07 | 窗口 | ⚠️ | ⚠️ | 没有全屏；每个窗口一个进程（窗口之间不共享堆和 GPU 设备）；渲染线程 panic 结束整个应用；rAF 至少约 2 帧延迟 |
 | PC-PRC-08 | 桌面服务进程 | 退避重启（1→30 秒，永不放弃） | — | 拉起本身失败时不再排程；用户真实输入后 3 秒内，服务的 `inspect` 操作回 409 |
@@ -93,7 +93,7 @@
 | G1 | CMP | P0 | S/H | 不能把 SAB 传给 Worker，所以没有 WASM pthreads；Worker 只在 main | ADR-008 的多线程 WASM |
 | G2 | IPC | P0 | S/H | 页面↔原生没有共享内存或零拷贝 | SPEC-07 M1 的共享内存选项 |
 | G3 | GFX | P0 | S/H | GPU 纹理无法导入页面；slots/embed 返回 501 | ADR-004 零拷贝；原生 GPU 参与显示 |
-| G4 | INP | P0 | S/H | 没有数位板：页面只有鼠标；合成器没有 tablet-v2 和触摸 | P07 压感与倾角 |
+| G4 | INP | P0 | S/H | 没有数位板：页面只有鼠标；合成器没有 tablet-v2 和触摸；宿主的 winit 0.30 在 macOS 不报笔的压力、倾斜（合并事件与时间戳已在工作区 `ps/os-perf` 修好，压感仍缺） | P07 压感与倾角 |
 | G5 | DST | P0 | S/H | 第三方原生组件没有清单字段、签名、按架构分发，会被当作网页资源公开 | SPEC-13 M2/M4 |
 | G6 | SEC | P0 | S/H | 没有沙箱；页面 realm 能拿到 `sys` | SPEC-08 M4、SPEC-11 M5 的平台强制 |
 | G7 | FS | P0 | S/H | 文件授权无法交给 Backend/原生进程 | SPEC-07 M3、SPEC-08 M1 |
@@ -122,6 +122,9 @@
 | G30 | SEC | P2 | S（开发机） | 开发机上（acdev 客户机或有 `/etc/acde/dev-packages`），同一用户的任何进程都能经管家控制套接字拿到会话总管的 `debug` 连接（不能调敏感方法） | — |
 | G31 | SEC | P1 | S | 会话总管按文件名顺序使用 `$XDG_RUNTIME_DIR/*.acde-manager` 登记，不核对对端；同一用户的进程可以冒充管家（源码推断，待实机验证） | SPEC-08 |
 | G32 | SEC | P2 | S | 系统总管经抽象名找会话总管；抽象名被抢先绑定时连不上（只能拒绝服务，不能冒充） | — |
+| G33 | INP | P1 | S/H | 排队的 `pointermove` 被新的覆盖（libacde `src/model/event.rs` `Inbox::push`），指针锁定时 `movementX/Y` 丢失（实测 500 次 1 px 只收到 387）。工作区 `ps/os-perf` 已修（未进上游） | P07、视图拖动 |
+| G34 | DST | P1 | H（macOS） | `acdev dev` 在 `public/` 有文件时无限重建：构建以 APFS 克隆复制 `public/`，FSEvents 给源文件报事件（acdev `npm/src/app.ts:249`、`watch.ts`）；带原生 Worker 的应用（SPEC-13 M4）每 ~200 ms 重载一次。工作区 `ps/os-perf` 已修（acdev `c6fd6e9`，未进上游） | SPEC-13、G0 验收 |
+| G35 | PRC | P1 | S/H | vello 0.12 每个画过一次的渲染器常驻 165 MiB、大小写死的中间缓冲池（`vello_encoding` `config.rs:398-408`，从不缩小）；页面渲染器与离屏渲染器各一份。工作区 `ps/os-perf` 在空闲 2 秒后重建渲染器释放（编辑器空闲 footprint 728–734 → 317–321 MB，未进上游） | SPEC-03 M4、G25 |
 
 ## 6. 运行时版本与构建
 

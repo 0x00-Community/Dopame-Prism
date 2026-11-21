@@ -1,7 +1,7 @@
 # PLATFORM-ADAPTATION：SPEC 与 Dopame 平台的条款级适配
 
-**文档编号**：PLATFORM-ADAPTATION · **版本**：1.1.2 · **日期**：2026-11-21（上游 19:49 更新后）
-**依据**：[PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.2.1（能力 `PC-*`、缺口 `G*`）。平台变化时先改基线，再按本表的“缺口”列复核受影响的条款。
+**文档编号**：PLATFORM-ADAPTATION · **版本**：1.2.0 · **日期**：2026-11-21（上游 19:49 更新后；新增 G33–G35）
+**依据**：[PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.3.0（能力 `PC-*`、缺口 `G*`）。平台变化时先改基线，再按本表的“缺口”列复核受影响的条款。
 
 ## 1. 判定规则
 
@@ -40,7 +40,7 @@
 | **SPEC-03 M1** 像素与控制分离 | PC-IPC-01/02/04 | 🛠 | 🛠 | L2 | 像素走 HTTP 流（Bun 下单个请求 ≤128 MiB，建议 ≤64 MiB）或 WebSocket（只在 Bun，消息 ≤4 MiB）；控制走小 JSON | G18 |
 | SPEC-03 M2 TileKey | — | ✅ | ✅ | L0 | — | — |
 | **SPEC-03 M3** 跨线程 Buffer 移动语义、GPU fence | PC-CMP-01、PC-GFX-01 | 🛠 | 🛠 | L4 | 页面↔Worker 用转移（只在 main）；跨进程按“拷贝 + 版本号”；GPU 用 `onSubmittedWorkDone` | G1、G2 |
-| **SPEC-03 M4** RAM/VRAM 预算与淘汰 | PC-PRC-04 | 🛠 | 🛠 | L1 | 没有显存预算查询和内存压力事件：自设预算；像素放在 ArrayBuffer/GPU；JS 对象图远低于 `heapMb` | G11 |
+| **SPEC-03 M4** RAM/VRAM 预算与淘汰 | PC-PRC-04 | 🛠 | 🛠 | L1 | 没有显存预算查询和内存压力事件：自设预算；像素放在 ArrayBuffer/GPU；JS 对象图远低于 `heapMb`；空闲时不要无条件重画（否则 G35 的修复不生效），少用会带出离屏渲染器的 2D canvas 读写 | G11、G35 |
 | SPEC-03 M5 stride/ROI | — | ✅ | ✅ | L0 | — | — |
 | **SPEC-04 M1** 工作空间与 ICC | PC-CLR-01/02 | 🛠 | 🛠 | L1 | 拿不到显示器 ICC：预览按 sRGB 显示设备处理 | G10 |
 | SPEC-04 M2 alphaMode、位深 | PC-GFX-01 | ✅ | ✅ | L0 | WebGPU 存储可以用 16F/32F | — |
@@ -109,7 +109,7 @@
 | F9 | NPU 加速的标准接入 | G20 | 抽象为 ModelProvider；dopame 的 `acde:npu` 只作可选后端（非标准，且受 G17 影响） |
 | F10 | Windows 宿主上的 GPU 计算 | G9 | CPU 回退 |
 | F11 | 在会话中按官方标准探测能力 | G15 | `try { await import('acde:x') }` |
-| F12 | 自定义光标（画笔轮廓、十字、隐藏光标） | G22 | 在画布上自绘轮廓，但系统箭头仍然可见 |
+| F12 | 自定义光标（画笔轮廓、十字、隐藏光标） | G22 | 在画布上自绘轮廓，但系统箭头仍然可见（工作区 `ps/os-perf` 已在 macOS 宿主修好，未进上游） |
 | F13 | 用 2D canvas 处理或导出超过 4096 像素的图像；canvas 导出 JPEG/WebP | G23 | 用 WebGPU 与 `mapAsync`；编码用 WASM/C++ |
 | F14 | 把超过 64 MiB 的文件整块交给 Worker 或 Backend；“最近文件”列表；外部修改自动重载 | G24 | 分块读取并发送；最近文件只记名字，重新选择 |
 | F15 | 全屏编辑；独立的浮动面板窗口共享文档和 GPU | G25 | 单窗口内做面板 |
