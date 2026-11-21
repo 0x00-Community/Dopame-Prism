@@ -1,5 +1,6 @@
 #include "editor/transaction.hpp"
 
+#include "editor/adjust.hpp"
 #include "editor/args.hpp"
 #include "editor/brush.hpp"
 #include "editor/flood.hpp"
@@ -25,7 +26,8 @@ const std::vector<std::string> kOps = {"layer.create",      "layer.delete",     
                                        "pixels.clear",      "image.place",          "fill.flood",      "gradient.apply",
                                        "canvas.resize",     "image.resize",         "layer.transform", "selection.set",
                                        "selection.wand",    "selection.from_alpha", "selection.invert",
-                                       "selection.feather", "selection.translate",  "selection.clear"};
+                                       "selection.feather", "selection.translate",  "selection.clear",
+                                       "adjust.apply"};
 
 struct OpContext {
   const Document &doc;
@@ -325,6 +327,46 @@ void op_pixels_clear(OpContext &c, const Json &op, const Json &args) {
   IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.state), "rect") : canvas_of(c.state);
   Layer &layer = c.state.layers[idx];
   add_rect(c, layer.id, clear_pixels(layer.raster, rect, c.pool, selection_of(c.state)));
+}
+
+int adjust_int(const Json &args, const char *key, std::int64_t lo, std::int64_t hi, int fallback) {
+  return static_cast<int>(has_field(args, key) ? get_int_in(args, key, lo, hi) : fallback);
+}
+
+AdjustParams parse_adjust(const Json &args) {
+  AdjustParams p;
+  std::string kind = get_string(args, "kind");
+  if (!parse_adjust_kind(kind, p.kind)) {
+    fail(StatusCode::InvalidArgument, "kind: unknown adjustment " + kind);
+  }
+  if (p.kind == AdjustKind::Threshold) {
+    p.level = static_cast<int>(get_int_in(args, "level", 1, 255));
+  } else if (p.kind == AdjustKind::Levels) {
+    p.in_black = adjust_int(args, "in_black", 0, 253, 0);
+    p.in_white = adjust_int(args, "in_white", 2, 255, 255);
+    if (p.in_white <= p.in_black + 1) {
+      fail(StatusCode::InvalidArgument, "in_white: must be greater than in_black + 1");
+    }
+    double gamma = get_number_or(args, "gamma", 1.0);
+    if (gamma < 0.1 || gamma > 9.99) {
+      fail(StatusCode::InvalidArgument, "gamma: must be in [0.1, 9.99]");
+    }
+    p.gamma = static_cast<float>(gamma);
+    p.out_black = adjust_int(args, "out_black", 0, 255, 0);
+    p.out_white = adjust_int(args, "out_white", 0, 255, 255);
+  } else if (p.kind == AdjustKind::HueSaturation) {
+    p.hue = adjust_int(args, "hue", -180, 180, 0);
+    p.saturation = adjust_int(args, "saturation", -100, 100, 0);
+    p.lightness = adjust_int(args, "lightness", -100, 100, 0);
+  }
+  return p;
+}
+
+void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  AdjustParams p = parse_adjust(args);
+  Layer &layer = c.state.layers[idx];
+  add_rect(c, layer.id, apply_adjustment(layer.raster, p, c.pool, selection_of(c.state)));
 }
 
 void op_image_place(OpContext &c, const Json &args) {
@@ -720,6 +762,8 @@ void apply_one(OpContext &c, const Json &op) {
     op_selection_translate(c, args);
   } else if (name == "selection.clear") {
     op_selection_clear(c);
+  } else if (name == "adjust.apply") {
+    op_adjust_apply(c, op, args);
   } else {
     fail(StatusCode::Unsupported, "unknown op " + name);
   }

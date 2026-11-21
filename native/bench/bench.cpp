@@ -1,3 +1,4 @@
+#include "editor/adjust.hpp"
 #include "editor/brush.hpp"
 #include "editor/flood.hpp"
 #include "editor/gradient.hpp"
@@ -871,6 +872,108 @@ void pipe_bench(const std::string &worker, int size, int iterations, const std::
 
 }
 
+struct AdjustCase {
+  const char *name;
+  AdjustParams params;
+};
+
+std::vector<AdjustCase> adjust_cases() {
+  std::vector<AdjustCase> out;
+  AdjustParams p;
+  p.kind = AdjustKind::Invert;
+  out.push_back({"invert", p});
+  p.kind = AdjustKind::Desaturate;
+  out.push_back({"desaturate", p});
+  p.kind = AdjustKind::Threshold;
+  p.level = 128;
+  out.push_back({"threshold 128", p});
+  p = AdjustParams{};
+  p.kind = AdjustKind::Levels;
+  p.in_black = 30;
+  p.in_white = 220;
+  p.gamma = 1.7f;
+  p.out_black = 10;
+  p.out_white = 240;
+  out.push_back({"levels 30/220 gamma 1.7 out 10/240", p});
+  p = AdjustParams{};
+  p.kind = AdjustKind::HueSaturation;
+  p.hue = 73;
+  p.saturation = 40;
+  p.lightness = -20;
+  out.push_back({"hue_saturation 73/40/-20", p});
+  return out;
+}
+
+int adjust_bench(Bench &b, int iterations, const std::string &loop, double seconds) {
+  const int w = 4000;
+  const int h = 3000;
+  std::vector<std::uint8_t> px = photo_like(w, h);
+  Raster photo(w, h);
+  write_pixels(photo, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, b.pool);
+  std::vector<AdjustCase> cases = adjust_cases();
+  if (!loop.empty()) {
+    const AdjustParams &p = loop == "adjust-hsl" ? cases[4].params : cases[3].params;
+    auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
+    int n = 0;
+    while (Clock::now() < end) {
+      Raster r = photo;
+      apply_adjustment(r, p, b.pool);
+      ++n;
+    }
+    std::printf("loop %s: %d iterations\n", loop.c_str(), n);
+    return 0;
+  }
+  SelectionPtr soft = select_ellipse(40.0, b.pool);
+  char name[160];
+  for (const AdjustCase &c : cases) {
+    std::snprintf(name, sizeof(name), "adjust %s 4000x3000", c.name);
+    time_op(name, iterations, [&] {
+      Raster r = photo;
+      apply_adjustment(r, c.params, b.pool);
+    });
+  }
+  for (const AdjustCase &c : cases) {
+    std::snprintf(name, sizeof(name), "adjust %s, feathered ellipse selection", c.name);
+    time_op(name, iterations, [&] {
+      Raster r = photo;
+      apply_adjustment(r, c.params, b.pool, soft.get());
+    });
+  }
+  Raster white(w, h);
+  fill_raw(white, {{255, 255, 255, 255}});
+  time_op("adjust invert on a shared white fill_raw layer", iterations, [&] {
+    Raster r = white;
+    apply_adjustment(r, cases[0].params, b.pool);
+  });
+
+  std::vector<std::uint8_t> png = encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, &b.pool);
+  Json opened = b.call("document.open_png", {{"name", "adjust"}}, png).response["result"];
+  std::string doc = opened["document_id"];
+  std::string layer = opened["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  auto commit_loop = [&](const char *label, const Json &args) {
+    std::vector<double> wall;
+    std::vector<double> worker;
+    std::vector<double> undo;
+    Json op{{"op", "adjust.apply"}, {"target_id", layer}, {"args", args}};
+    for (int i = 0; i < iterations; ++i) {
+      Bench::Result r = b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, Json::array({op}))}});
+      ++rev;
+      wall.push_back(r.wall_ms);
+      worker.push_back(r.response["worker_ms"].get<double>());
+      Bench::Result u = b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});
+      ++rev;
+      undo.push_back(u.wall_ms);
+    }
+    print(label, wall, worker);
+    print("  edit.undo of it", undo, undo);
+  };
+  commit_loop("edit.commit adjust.apply invert 4000x3000", {{"kind", "invert"}});
+  commit_loop("edit.commit adjust.apply hue_saturation 4000x3000",
+              {{"kind", "hue_saturation"}, {"hue", 73}, {"saturation", 40}, {"lightness", -20}});
+  return 0;
+}
+
 int main(int argc, char **argv) {
   std::string loop;
   int iterations = 9;
@@ -883,6 +986,7 @@ int main(int argc, char **argv) {
   bool resize_only = false;
   bool transform_only = false;
   bool selection_only = false;
+  bool adjust_only = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -905,14 +1009,17 @@ int main(int argc, char **argv) {
       transform_only = true;
     } else if (a == "--selection") {
       selection_only = true;
+    } else if (a == "--adjust") {
+      adjust_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
     } else {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-                   "[--selection] "
+                   "[--selection] [--adjust] "
                    "[--loop stroke|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|resize-down|"
-                   "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand "
+                   "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
+                   "adjust-levels|adjust-hsl "
                    "--seconds S] [--dump export.png] "
                    "[--worker path]\n");
       return 2;
@@ -934,6 +1041,10 @@ int main(int argc, char **argv) {
   if (selection_only || loop == "select-feather" || loop == "select-wand") {
     std::printf("editor-bench selection: %u threads\n", b.pool.threads());
     return selection_bench(b, iterations, loop, seconds);
+  }
+  if (adjust_only || loop == "adjust-levels" || loop == "adjust-hsl") {
+    std::printf("editor-bench adjust: %u threads\n", b.pool.threads());
+    return adjust_bench(b, iterations, loop, seconds);
   }
   if (transform_only || loop == "transform-rotate" || loop == "transform-scale") {
     std::printf("editor-bench transform: %d x %d, %u threads\n", size, size, b.pool.threads());

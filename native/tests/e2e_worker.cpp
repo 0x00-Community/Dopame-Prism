@@ -329,6 +329,37 @@ void session(const std::string &worker_path) {
              gone.json["result"]["generation"].get<std::uint64_t>() > ss["generation"].get<std::uint64_t>(),
          "undo selection.set removes the selection");
 
+  Response row_plain = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", row150}});
+  Json invert{{"op", "adjust.apply"}, {"target_id", ink}, {"args", {{"kind", "invert"}}}};
+  Response adjusted = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(13, {invert})}});
+  Json ink_bounds;
+  for (const Json &node : adjusted.json["result"]["snapshot"]["nodes"]) {
+    if (node["id"] == ink) {
+      ink_bounds = node["bounds"];
+    }
+  }
+  const Json &ar = adjusted.json["result"]["affected"]["rects"];
+  expect(adjusted.json["ok"] == true && ar.size() == 1 && ar[0]["layer_id"] == ink && ar[0]["x"] == ink_bounds["x"] &&
+             ar[0]["y"] == ink_bounds["y"] && ar[0]["w"] == ink_bounds["w"] && ar[0]["h"] == ink_bounds["h"],
+         "commit adjust.apply invert (rect = layer bounds)");
+  Response row_inverted = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", row150}});
+  bool inverted_ok = row_plain.binary.size() == 640 * 4 && row_inverted.binary.size() == 640 * 4;
+  int opaque = 0;
+  for (std::size_t i = 0; i < 640 * 4 && inverted_ok; i += 4) {
+    const std::uint8_t *a = row_plain.binary.data() + i;
+    const std::uint8_t *b = row_inverted.binary.data() + i;
+    if (a[3] == 0) {
+      inverted_ok = std::equal(a, a + 4, b);
+    } else {
+      ++opaque;
+      inverted_ok = b[0] == 255 - a[0] && b[1] == 255 - a[1] && b[2] == 255 - a[2] && b[3] == a[3];
+    }
+  }
+  expect(inverted_ok && opaque > 0, "adjust.apply inverts colour, keeps alpha and transparent pixels");
+  Response unadjusted = call(w, "edit.undo", {{"document_id", doc}, {"expected_revision", 14}});
+  Response row_back = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", row150}});
+  expect(unadjusted.json["ok"] == true && row_back.binary == row_plain.binary, "undo adjust.apply is bit-identical");
+
   close(w.to_worker);
   editor::InFrame tail;
   editor::ReadStatus st = editor::read_frame(w.from_worker, tail, 1 << 20, 1 << 20);
@@ -344,7 +375,7 @@ void session(const std::string &worker_path) {
     ++lines;
     parsed = parsed && Json::parse(line, nullptr, false).is_object();
   }
-  expect(lines == 14 && parsed, "journal holds create + 9 commits + 4 undos");
+  expect(lines == 16 && parsed, "journal holds create + 10 commits + 5 undos");
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }

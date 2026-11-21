@@ -22,6 +22,7 @@ add_library(editor_core STATIC
   src/assets/png_codec.cpp
   src/assets/journal.cpp
   src/scheduler/thread_pool.cpp
+  src/operators/adjust.cpp
   src/operators/blend.cpp
   src/operators/brush.cpp
   src/operators/flood.cpp
@@ -72,6 +73,7 @@ add_executable(editor_tests
   tests/test_service.cpp
   tests/test_selection.cpp
   tests/test_selection_service.cpp
+  tests/test_adjust.cpp
   tests/test_png.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
