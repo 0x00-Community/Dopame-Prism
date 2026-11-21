@@ -57,6 +57,7 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
 | `document.export_png` | `{document_id}` | `{width, height, bytes}` | out: PNG of the composite |
 | `layer.read` | `{document_id, layer_id, rect{x,y,w,h}}` | `{rect, stride, format: "rgba8", alpha: "straight", generation}` | out: RGBA8 rows of `rect ∩ canvas` (`rect` in the result is the clipped one; `stride = w*4`) |
 | `composite.read` | `{document_id, rect}` | same as `layer.read` (without `generation`) | out: RGBA8 composite (§6) |
+| `selection.read` | `{document_id, rect?}` | `{rect, stride, format: "r8", generation}` | out: 8-bit selection coverage rows of `rect ∩ canvas` (`stride = w`); no `rect` = the selection bounds; no selection → `rect` with `w = h = 0` and no bytes (§5.6) |
 | `layer.thumbnail` | `{document_id, layer_id, max: 64}` | `{width, height}` | out: RGBA8, aspect-fit into `max × max`, box filtered |
 | `edit.validate` | `{document_id, transaction}` | `{warnings[]}` or error | — |
 | `edit.commit` | `{document_id, transaction}` | receipt | in: op binaries (see `image.place`) |
@@ -72,8 +73,11 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
   "width": 1920, "height": 1080, "working_color_space": "srgb",
   "color": { "transfer": "srgb", "alpha_mode": "straight", "pixel_format": "rgba8", "blend_space": "srgb-nonlinear" },
   "nodes": [ { "id": "L1", "kind": "raster", "parent_id": null, "name": "Background", "visible": true,
-               "opacity": 1, "blend_mode": "normal", "generation": 4, "bounds": {"x":0,"y":0,"w":1920,"h":1080} } ] }
+               "opacity": 1, "blend_mode": "normal", "generation": 4, "bounds": {"x":0,"y":0,"w":1920,"h":1080} } ],
+  "selection": null }
 ```
+
+`selection` is `null` or `{"bounds": {x, y, w, h}, "generation": g}` (§5.6); `generation` increases whenever the selection changes (including undo/redo).
 
 `nodes` is bottom-to-top. IDs are opaque strings issued by the worker (`L<n>` for layers, `D<n>` for documents) and never reused within a worker session. `generation` increases whenever the layer's pixels change. `bounds` is the bounding box of non-transparent pixels (empty layer: `w = h = 0`).
 
@@ -93,11 +97,11 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
 ```json
 { "transaction_id": "tx-…", "revision": 4, "journal_id": "j-4",
   "affected": { "objects": ["L2"], "created": ["L3"], "deleted": [], "structure": false,
-                "rects": [ { "layer_id": "L2", "x": 100, "y": 80, "w": 64, "h": 64 } ] },
+                "rects": [ { "layer_id": "L2", "x": 100, "y": 80, "w": 64, "h": 64 } ], "selection": false },
   "snapshot": { } }
 ```
 
-`structure: true` when layer order, names, visibility, opacity, blend mode or the layer set changed. `rects` lists, per layer, the bounding rect of pixels that may have changed (so the page re-reads only those). `snapshot` is always included (it is small).
+`structure: true` when layer order, names, visibility, opacity, blend mode or the layer set changed. `selection: true` when the document selection changed (the page then re-reads it with `selection.read`). `rects` lists, per layer, the bounding rect of pixels that may have changed (so the page re-reads only those). `snapshot` is always included (it is small).
 
 ## 4. Operations
 
@@ -122,6 +126,13 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
 | `canvas.resize` | — (document) | `{width, height, anchor: [ax, ay], fill?: [r,g,b,a]}` §5.3 | — |
 | `image.resize` | — (document) | `{width, height, resample: "nearest" \| "bilinear" \| "bicubic"}` §5.4 | — |
 | `layer.transform` | layer | `{matrix: [a, b, c, d, e, f], resample: "nearest" \| "bilinear" \| "bicubic"}` §5.5 | — |
+| `selection.set` | — (document) | `{mode, shape, antialias: true, feather: 0}` §5.6 | — |
+| `selection.wand` | layer | `{x, y, tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", mode}` §5.6 | — |
+| `selection.from_alpha` | layer | `{mode}` the layer's alpha as coverage (Cmd-click on a layer thumbnail) §5.6 | — |
+| `selection.invert` | — (document) | `{}` §5.6 | — |
+| `selection.feather` | — (document) | `{radius}` px, 0 < radius ≤ 250 §5.6 | — |
+| `selection.translate` | — (document) | `{dx, dy}` integers §5.6 | — |
+| `selection.clear` | — (document) | `{}` (Deselect) | — |
 
 Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` too. Rects are document pixels, `{x, y, w, h}`, clipped to the canvas. Several ops with binaries in one request: the binary is `u32 count | (u32 len | bytes) × count`; with one binary op the binary is just that PNG (`binary_index` 0).
 
@@ -174,6 +185,40 @@ Resamples every layer to `width × height` (1..16384). Sampling is in premultipl
 ### 5.5 Free transform (`layer.transform`)
 
 `matrix` maps layer (source) document coordinates to destination document coordinates: `x' = a x + c y + e`, `y' = b x + d y + f` (the canvas 2D `setTransform` order). Each destination pixel centre `p' = (x' + 0.5, y' + 0.5)` inside the canvas is mapped back with the inverse matrix to `p`, and the source is sampled at `p - (0.5, 0.5)` with the §5.4 kernels in premultiplied alpha (outside the source canvas is transparent). When the transform shrinks by more than 2× along a source axis (per the matrix's singular values), `bilinear`/`bicubic` widen the kernel accordingly. Destination pixels whose source falls entirely outside the old layer become transparent; the layer is replaced by the result (pixels transformed off-canvas are dropped, as `layer.translate` does). A singular matrix (|det| < 1e-8) → `INVALID_ARGUMENT`. `affected.rects`: the union of the old layer bounds and the transformed bounds.
+
+### 5.6 Selection
+
+The document has at most one selection: an 8-bit coverage mask `m(x, y) ∈ 0..255` over the canvas (Photoshop's selection channel). It is part of the undoable document state: undo/redo restore it, and a transaction that changes it sets `affected.selection`. A selection whose coverage is 0 everywhere is stored as no selection (`snapshot.selection = null`).
+
+**Masking.** While a selection exists, every pixel-writing op masks its effect with `k = m(x, y) / 255` (float): `stroke.apply` uses `S = M * opacity * k`; `gradient.apply` uses `S = g_a * opacity * k`; `fill.apply` and `fill.flood` composite with alpha `(color[3] / 255) * k`; `pixels.clear` sets `A = A_l * (1 - k)` (colour unchanged). The multiplications happen in that order in 32-bit float, so the WGSL preview (which samples the same mask as an `r8unorm` texture) matches within ±1. `k = 0` leaves pixels bit-identical. An explicit `clip` / `rect` argument still applies in addition. `layer.translate`, `layer.transform`, `canvas.resize` and `image.resize` ignore the selection in v1; `canvas.resize` and `image.resize` drop the selection (Photoshop keeps it; not implemented).
+
+**Shapes** (`selection.set`). `shape` is one of:
+
+| `kind` | fields | coverage `c(p)` at pixel centre `p = (x + 0.5, y + 0.5)` |
+|---|---|---|
+| `rect` | `x, y, w, h` | `x, y, x+w, y+h` are rounded to integers first; `c = 1` inside, `0` outside (no antialiasing, as Photoshop's rectangular marquee) |
+| `ellipse` | `x, y, w, h` (bounding box, float) | inside test `((px - cx) / rx)² + ((py - cy) / ry)² ≤ 1` |
+| `polygon` | `points: [x0, y0, x1, y1, …]` (≥ 3 points, float, implicitly closed) | non-zero winding rule |
+| `all` | — | `c = 1` everywhere |
+
+With `antialias: true`, `ellipse` and `polygon` coverage is the fraction of the 4 × 4 sub-sample points `(x + (i + 0.5) / 4, y + (j + 0.5) / 4)` that are inside; otherwise only the centre is tested. `w ≤ 0`, `h ≤ 0` or fewer than 3 points → `INVALID_ARGUMENT`.
+
+**Feather** (`feather > 0` on `selection.set`, or `selection.feather {radius}` on the existing selection): the shape's coverage (or the selection) is blurred by a separable Gaussian with `σ = radius / 2`, kernel radius `ceil(3σ)`, weights normalised, outside the canvas counting as 0 (unselected). Horizontal pass then vertical pass, float intermediate, rounded once at the end. `selection.feather` with no selection → `INVALID_ARGUMENT`.
+
+**Combining** the new coverage `c` (0..1) with the existing selection `e = m / 255` (0 when there is none):
+
+| `mode` | result |
+|---|---|
+| `replace` | `c` |
+| `add` | `max(e, c)` |
+| `subtract` | `min(e, 1 - c)` |
+| `intersect` | `min(e, c)` |
+
+Store `m = floor(clamp(v, 0, 1) * 255 + 0.5)`.
+
+**Magic wand** (`selection.wand`): the pixel set of §5.1 (`fill.flood` matching with the same `tolerance`, `contiguous` and `sample`; the target layer is the `layer` sample source), as coverage 1, combined with `mode`. It ignores the existing selection when finding the region (Photoshop does too). **From alpha** (`selection.from_alpha`): `c = A_layer / 255`. **Invert**: `m' = 255 - m` (no selection → everything selected). **Translate**: the mask moves by integer `(dx, dy)`; what leaves the canvas is dropped.
+
+`selection.read` returns the stored bytes, so the page shows and masks with exactly what the worker uses.
 
 ## 6. Compositing (display and export)
 
