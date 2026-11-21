@@ -1,6 +1,6 @@
 import { perf } from '../core/perf.ts'
 import type { Rect } from '../core/types.ts'
-import { ADJUST, BAKE, COMPOSITE, DISPLAY, STAMP } from './shaders.ts'
+import { ADJUST, BAKE, COMPOSITE, DISPLAY, MASK_BAKE, STAMP } from './shaders.ts'
 
 export interface GpuInfo {
   readonly adapter: string
@@ -15,6 +15,17 @@ export interface LayerGpuMeta {
   readonly visible: boolean
   readonly opacity: number
   readonly mode: number
+  readonly mask: 0 | 1 | 2
+}
+
+export interface FloatMove {
+  readonly dx: number
+  readonly dy: number
+  readonly fill: readonly [number, number, number, number] | null
+}
+
+export function grayOf(c: readonly [number, number, number]): number {
+  return Math.fround((299 * c[0] + 587 * c[1] + 114 * c[2]) / 255000)
 }
 
 export interface StrokeStyle {
@@ -25,6 +36,7 @@ export interface StrokeStyle {
   readonly opacity: number
   readonly flow: number
   readonly clip: Rect | null
+  readonly target?: 'pixels' | 'mask'
 }
 
 export type AdjustKind = 'invert' | 'desaturate' | 'threshold' | 'levels' | 'hue_saturation'
@@ -84,6 +96,7 @@ export class GpuEngine {
   readonly compositePipeline: GPUComputePipeline
   readonly bakePipeline: GPUComputePipeline
   readonly adjustPipeline: GPUComputePipeline
+  readonly maskBakePipeline: GPURenderPipeline
   readonly displayPipeline: GPURenderPipeline
   readonly sampler: GPUSampler
   lost: string | null = null
@@ -104,6 +117,14 @@ export class GpuEngine {
       layout: 'auto',
       vertex: { module: display, entryPoint: 'vs' },
       fragment: { module: display, entryPoint: 'fs', targets: [{ format: this.format }] },
+      primitive: { topology: 'triangle-list' },
+    })
+    const maskBake = device.createShaderModule({ label: 'mask bake', code: MASK_BAKE })
+    this.maskBakePipeline = device.createRenderPipeline({
+      label: 'mask bake',
+      layout: 'auto',
+      vertex: { module: maskBake, entryPoint: 'vs' },
+      fragment: { module: maskBake, entryPoint: 'fs', targets: [{ format: 'r8unorm' }] },
       primitive: { topology: 'triangle-list' },
     })
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
@@ -149,6 +170,9 @@ export class DocGpu {
   readonly width: number
   readonly height: number
   #layers: GPUTexture
+  #masks: GPUTexture
+  readonly #maskScratch: GPUTexture
+  #float: FloatMove | null = null
   #capacity: number
   readonly #slots = new Map<string, number>()
   readonly #free: number[] = []
@@ -181,6 +205,8 @@ export class DocGpu {
     this.height = height
     this.#capacity = 4
     this.#layers = this.#createLayers(this.#capacity)
+    this.#masks = this.#createMasks(this.#capacity)
+    this.#maskScratch = device.createTexture({ label: 'mask scratch', size: { width, height }, format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
     this.#composite = device.createTexture({
       label: 'composite',
       size: { width, height },
@@ -204,13 +230,13 @@ export class DocGpu {
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#stampUniform = uniform('stamp', 64)
-    this.#compositeUniform = uniform('composite', 112)
+    this.#compositeUniform = uniform('composite', 160)
     this.#bakeUniform = uniform('bake', 64)
     this.#viewUniform = uniform('view', 128)
   }
 
   get memoryBytes(): number {
-    return this.width * this.height * 4 * (this.#capacity + 2) + this.width * this.height * 5
+    return this.width * this.height * 4 * (this.#capacity + 2) + this.width * this.height * (6 + this.#capacity)
   }
 
   attach(canvas: HTMLCanvasElement): void {
@@ -224,6 +250,8 @@ export class DocGpu {
 
   destroy(): void {
     this.#layers.destroy()
+    this.#masks.destroy()
+    this.#maskScratch.destroy()
     this.#composite.destroy()
     this.#scratch.destroy()
     this.#mask.destroy()
@@ -239,6 +267,47 @@ export class DocGpu {
       format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.STORAGE_BINDING,
     })
+  }
+
+  #createMasks(capacity: number): GPUTexture {
+    return this.engine.device.createTexture({
+      label: `masks x${capacity}`,
+      size: { width: this.width, height: this.height, depthOrArrayLayers: capacity },
+      format: 'r8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT,
+    })
+  }
+
+  uploadMask(id: string, rect: Rect, bytes: Uint8Array): void {
+    const slot = this.slotOf(id)
+    this.engine.device.queue.writeTexture(
+      { texture: this.#masks, origin: { x: rect.x, y: rect.y, z: slot } },
+      bytes as Uint8Array<ArrayBuffer>,
+      { bytesPerRow: rect.w, rowsPerImage: rect.h },
+      { width: rect.w, height: rect.h, depthOrArrayLayers: 1 },
+    )
+    this.markDirty(rect)
+  }
+
+  async readMask(id: string, rect: Rect): Promise<Uint8Array> {
+    const device = this.engine.device
+    const bytesPerRow = Math.ceil(rect.w / 256) * 256
+    const buffer = device.createBuffer({ size: bytesPerRow * rect.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+    const encoder = device.createCommandEncoder({ label: 'mask readback' })
+    encoder.copyTextureToBuffer({ texture: this.#masks, origin: { x: rect.x, y: rect.y, z: this.#slots.get(id) ?? 0 } }, { buffer, bytesPerRow, rowsPerImage: rect.h }, { width: rect.w, height: rect.h, depthOrArrayLayers: 1 })
+    device.queue.submit([encoder.finish()])
+    await buffer.mapAsync(GPUMapMode.READ)
+    const mapped = new Uint8Array(buffer.getMappedRange())
+    const out = new Uint8Array(rect.w * rect.h)
+    for (let y = 0; y < rect.h; y++) out.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w), y * rect.w)
+    buffer.unmap()
+    buffer.destroy()
+    return out
+  }
+
+  setFloat(move: FloatMove | null): void {
+    this.#float = move
+    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
   slotOf(id: string): number {
@@ -264,10 +333,14 @@ export class DocGpu {
     const device = this.engine.device
     const next = this.#createLayers(capacity)
     const encoder = device.createCommandEncoder({ label: 'grow layers' })
+    const nextMasks = this.#createMasks(capacity)
     encoder.copyTextureToTexture({ texture: this.#layers }, { texture: next }, { width: this.width, height: this.height, depthOrArrayLayers: this.#capacity })
+    encoder.copyTextureToTexture({ texture: this.#masks }, { texture: nextMasks }, { width: this.width, height: this.height, depthOrArrayLayers: this.#capacity })
     device.queue.submit([encoder.finish()])
     this.#layers.destroy()
+    this.#masks.destroy()
     this.#layers = next
+    this.#masks = nextMasks
     this.#capacity = capacity
   }
 
@@ -304,7 +377,7 @@ export class DocGpu {
       order.length !== this.#order.length ||
       order.some((m, i) => {
         const o = this.#order[i]
-        return !o || o.id !== m.id || o.visible !== m.visible || o.opacity !== m.opacity || o.mode !== m.mode
+        return !o || o.id !== m.id || o.visible !== m.visible || o.opacity !== m.opacity || o.mode !== m.mode || o.mask !== m.mask
       })
     this.#order = [...order]
     this.#activeId = activeId
@@ -432,7 +505,38 @@ export class DocGpu {
     this.#encodeStamps(encoder)
     const rect = this.#strokeRect
     const slot = this.#activeId ? this.#slots.get(this.#activeId) : undefined
-    if (rect && slot !== undefined) {
+    if (rect && slot !== undefined && stroke.target === 'mask') {
+      encoder.copyTextureToTexture({ texture: this.#masks, origin: { x: rect.x, y: rect.y, z: slot } }, { texture: this.#maskScratch }, { width: rect.w, height: rect.h, depthOrArrayLayers: 1 })
+      const data = new ArrayBuffer(32)
+      const u = new Uint32Array(data)
+      const f = new Float32Array(data)
+      u.set([rect.x, rect.y, this.width, this.#selBounds ? 1 : 0], 0)
+      f[4] = stroke.opacity
+      f[5] = grayOf(stroke.color)
+      device.queue.writeBuffer(this.#bakeUniform, 0, data)
+      const pass = encoder.beginRenderPass({
+        label: 'mask bake',
+        colorAttachments: [{ view: this.#masks.createView({ dimension: '2d', baseArrayLayer: slot, arrayLayerCount: 1 }), loadOp: 'load', storeOp: 'store' }],
+      })
+      pass.setPipeline(this.engine.maskBakePipeline)
+      pass.setBindGroup(
+        0,
+        device.createBindGroup({
+          layout: this.engine.maskBakePipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: this.#maskScratch.createView() },
+            { binding: 1, resource: { buffer: this.#mask } },
+            { binding: 2, resource: { buffer: this.#bakeUniform, size: 32 } },
+            { binding: 3, resource: this.#selection.createView() },
+          ],
+        }),
+      )
+      pass.setScissorRect(rect.x, rect.y, rect.w, rect.h)
+      pass.draw(3)
+      pass.end()
+      encoder.clearBuffer(this.#mask)
+      this.markDirty(rect)
+    } else if (rect && slot !== undefined) {
       encoder.copyTextureToTexture(
         { texture: this.#layers, origin: { x: rect.x, y: rect.y, z: slot } },
         { texture: this.#scratch },
@@ -545,14 +649,27 @@ export class DocGpu {
       mu[base + 3] = this.#slots.get(meta.id) ?? 0
       mf.set([inv[0]!, inv[1]!, inv[2]!, inv[3]!, inv[4]!, inv[5]!], base + 4)
       mu[base + 10] = transform?.smooth ? 1 : 0
+      mu[base + 11] = meta.mask
       if (meta.id === this.#activeId) activeIndex = index
     })
     device.queue.writeBuffer(this.#metaBuffer, 0, metas)
     const stroke = this.#stroke
-    const data = new ArrayBuffer(112)
+    const data = new ArrayBuffer(160)
     const u = new Uint32Array(data)
     const f = new Float32Array(data)
-    u.set([dirty.x, dirty.y, dirty.w, dirty.h, this.width, this.height, count, activeIndex, stroke ? (stroke.tool === 'eraser' ? 2 : 1) : 0], 0)
+    const i32 = new Int32Array(data)
+    const onMask = stroke?.target === 'mask'
+    u.set([dirty.x, dirty.y, dirty.w, dirty.h, this.width, this.height, count, activeIndex, stroke ? (onMask ? 1 : stroke.tool === 'eraser' ? 2 : 1) : 0], 0)
+    u[28] = onMask ? 1 : 0
+    if (stroke && onMask) f[29] = grayOf(stroke.color)
+    const float = this.#float
+    if (float) {
+      u[30] = 1
+      u[31] = float.fill ? 1 : 0
+      i32[32] = float.dx
+      i32[33] = float.dy
+      if (float.fill) f.set(float.fill.map((v) => v / 255), 36)
+    }
     const adjust = this.#adjust
     if (adjust && adjust.id === this.#activeId) {
       const au = adjustUniform(adjust.adj)
@@ -577,6 +694,7 @@ export class DocGpu {
           { binding: 3, resource: this.#composite.createView() },
           { binding: 4, resource: { buffer: this.#compositeUniform } },
           { binding: 5, resource: this.#selection.createView() },
+          { binding: 6, resource: this.#masks.createView({ dimension: '2d-array' }) },
         ],
       }),
     )

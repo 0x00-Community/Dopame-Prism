@@ -17,6 +17,9 @@ type MenuEntry = MenuItem | 'separator'
 function menus(): Array<[string, MenuEntry[]]> {
   const hasDoc = store.doc !== null
   const hasSelection = !!store.doc?.selection
+  const activeMask = store.doc?.activeLayer?.mask
+  const hasMask = !!activeMask
+  const maskEnabled = activeMask?.enabled
   const s = store.state
   return [
     [
@@ -82,6 +85,26 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Delete Layer', run: () => actions.deleteLayer(), disabled: !hasDoc },
         'separator',
         { label: 'Merge Down', keys: '⌘E', run: actions.mergeDown, disabled: !hasDoc },
+        'separator',
+        {
+          label: 'Layer Mask',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Reveal All', run: () => actions.addMask('reveal_all'), disabled: hasMask },
+            { label: 'Hide All', run: () => actions.addMask('hide_all'), disabled: hasMask },
+            { label: 'Reveal Selection', run: () => actions.addMask('selection'), disabled: hasMask || !hasSelection },
+            { label: 'Hide Selection', run: () => actions.addMask('selection_inverse'), disabled: hasMask || !hasSelection },
+            'separator',
+            { label: 'Delete', run: () => actions.deleteMask(), disabled: !hasMask },
+            { label: 'Apply', run: () => actions.applyMask(), disabled: !hasMask },
+            'separator',
+            {
+              label: maskEnabled === false ? 'Enable' : 'Disable',
+              run: () => store.doc && actions.enableMask(store.doc.activeLayerId, maskEnabled === false),
+              disabled: !hasMask,
+            },
+          ],
+        },
       ],
     ],
     [

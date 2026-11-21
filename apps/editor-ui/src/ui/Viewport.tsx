@@ -391,6 +391,32 @@ export function Viewport() {
       store.set({ status: 'Could not use the tool because the target layer is hidden.' })
       return null
     }
+    if (active === 'move' && d.selection) {
+      const fill = actions.backgroundFill(d, layerId)
+      let dx = 0
+      let dy = 0
+      return {
+        move: (ev) => {
+          const p = toDoc(d, canvas, ev)
+          dx = Math.round(p.x - start.x)
+          dy = Math.round(p.y - start.y)
+          if (ev.shiftKey) {
+            if (Math.abs(dx) > Math.abs(dy)) dy = 0
+            else dx = 0
+          }
+          d.gpu.setFloat({ dx, dy, fill })
+          store.set({ draft: { kind: 'move', dx, dy } })
+          actions.viewport.invalidate()
+        },
+        up: () => {
+          void actions.moveSelectedPixels(layerId, dx, dy).finally(() => {
+            d.gpu.setFloat(null)
+            store.set({ draft: null })
+            actions.viewport.invalidate()
+          })
+        },
+      }
+    }
     if (active === 'move') {
       let dx = 0
       let dy = 0
@@ -417,8 +443,9 @@ export function Viewport() {
     }
     if (active === 'brush' || active === 'eraser') {
       const settings = active === 'eraser' ? store.state.eraser : store.state.brush
-      const fg = store.state.fg
-      const style = { tool: active, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null } as const
+      const onMask = d.maskTarget
+      const fg = onMask && active === 'eraser' ? store.state.bg : store.state.fg
+      const style = { tool: active, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels' } as const
       const path = new DabPath(settings.size)
       d.gpu.beginStroke(style)
       const t0 = performance.now()
@@ -455,6 +482,7 @@ export function Viewport() {
           perf.span('stroke', 'gpu', performance.now() - t0, { dabs: path.all.length / 2 })
           if (!rect) return
           const label = active === 'eraser' ? 'Eraser' : 'Brush Tool'
+          const channel = onMask ? { channel: 'mask' } : {}
           void d
             .commit(
               label,
@@ -462,10 +490,10 @@ export function Viewport() {
                 {
                   op: 'stroke.apply',
                   target_id: layerId,
-                  args: { tool: active, color: [...fg], size: style.size, hardness: style.hardness, opacity: style.opacity, flow: style.flow, clip: style.clip, dabs: path.all },
+                  args: { tool: active, color: [...fg], size: style.size, hardness: style.hardness, opacity: style.opacity, flow: style.flow, clip: style.clip, dabs: path.all, ...channel },
                 },
               ],
-              { localLayer: layerId, verify: store.state.hud },
+              { localLayer: layerId, verify: store.state.hud, localMask: onMask },
             )
             .catch((error) => store.set({ status: String(error) }))
         },
@@ -536,7 +564,7 @@ export function Viewport() {
         {docs.map((d) => (
           <div key={d.id} className={d.id === doc?.id ? 'doc-tab active' : 'doc-tab'} onPointerDown={() => store.set({ activeDoc: d.id })}>
             <span>
-              {d.snapshot.name} @ {Math.round(d.view.zoom * 100)}% ({d.activeLayer?.name ?? '—'}, RGB/8)
+              {d.snapshot.name} @ {Math.round(d.view.zoom * 100)}% ({d.activeLayer?.name ?? '—'}, {d.maskTarget ? 'Layer Mask/8' : 'RGB/8'})
             </span>
             <span
               className="doc-tab-close"

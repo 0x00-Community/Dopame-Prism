@@ -232,13 +232,71 @@ export function fillSelection(which: 'fg' | 'bg' = 'fg'): void {
   const doc = store.doc
   if (!doc) return
   const color = which === 'fg' ? store.state.fg : store.state.bg
-  const args: Record<string, unknown> = { color: [...color, 255] }
+  const args: Record<string, unknown> = { color: [...color, 255], ...channelArg(doc) }
   void guarded(() => doc.commit('Fill', [{ op: 'fill.apply', target_id: doc.activeLayerId, args }]))
+}
+
+function channelArg(doc: DocumentSession): Record<string, unknown> {
+  return doc.maskTarget ? { channel: 'mask' } : {}
+}
+
+export type MaskSource = 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse'
+
+export function addMask(from?: MaskSource): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer) return
+  if (layer.mask) {
+    store.set({ status: 'The layer already has a layer mask.' })
+    return
+  }
+  const source = from ?? (doc.selection ? 'selection' : 'reveal_all')
+  void guarded(() => doc.commit('Add Layer Mask', [{ op: 'mask.add', target_id: layer.id, args: { from: source } }])).then(() => {
+    doc.setActive(layer.id, true)
+    viewport.invalidate()
+  })
+}
+
+export function deleteMask(id = store.doc?.activeLayerId): void {
+  const doc = store.doc
+  if (!doc || !id || !doc.layers.find((n) => n.id === id)?.mask) return
+  void guarded(() => doc.commit('Delete Layer Mask', [{ op: 'mask.delete', target_id: id, args: {} }])).then(() => viewport.invalidate())
+}
+
+export function applyMask(id = store.doc?.activeLayerId): void {
+  const doc = store.doc
+  if (!doc || !id || !doc.layers.find((n) => n.id === id)?.mask) return
+  void guarded(() => doc.commit('Apply Layer Mask', [{ op: 'mask.apply', target_id: id, args: {} }])).then(() => viewport.invalidate())
+}
+
+export function enableMask(id: string, enabled: boolean): void {
+  const doc = store.doc
+  if (!doc || !doc.layers.find((n) => n.id === id)?.mask) return
+  void guarded(() => doc.commit(enabled ? 'Enable Layer Mask' : 'Disable Layer Mask', [{ op: 'mask.enable', target_id: id, args: { enabled } }])).then(() =>
+    viewport.invalidate(),
+  )
+}
+
+export function moveSelectedPixels(id: string, dx: number, dy: number): Promise<void> {
+  const doc = store.doc
+  if (!doc || (dx === 0 && dy === 0)) return Promise.resolve()
+  const fill = backgroundFill(doc, id)
+  const args: Record<string, unknown> = { dx, dy }
+  if (fill) args.fill = fill
+  return guarded(() => doc.commit('Move', [{ op: 'pixels.move', target_id: id, args }])).then(() => undefined)
+}
+
+export function backgroundFill(doc: DocumentSession, id: string): [number, number, number, number] | null {
+  return doc.layers[0]?.id === id && doc.layers[0]?.name === 'Background' ? [...store.state.bg, 255] : null
 }
 
 export function clearSelection(): void {
   const doc = store.doc
   if (!doc) return
+  if (doc.maskTarget) {
+    void guarded(() => doc.commit('Clear', [{ op: 'fill.apply', target_id: doc.activeLayerId, args: { color: [...store.state.bg, 255], channel: 'mask' } }]))
+    return
+  }
   const args: Record<string, unknown> = {}
   void guarded(() => doc.commit('Clear', [{ op: 'pixels.clear', target_id: doc.activeLayerId, args }]))
 }
@@ -325,6 +383,10 @@ export function floodFill(x: number, y: number): void {
   if (!doc) return
   const { fg, bucket } = store.state
   if (x < 0 || y < 0 || x >= doc.snapshot.width || y >= doc.snapshot.height) return
+  if (doc.maskTarget) {
+    store.set({ status: 'The Paint Bucket does not work on a layer mask yet.' })
+    return
+  }
   const args: Record<string, unknown> = {
     x,
     y,
@@ -341,7 +403,7 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
   if (!doc || (x0 === x1 && y0 === y1)) return
   const { fg, bg, gradient } = store.state
   const [from, to] = gradient.reverse ? [bg, fg] : [fg, bg]
-  const args: Record<string, unknown> = { kind: gradient.kind, x0, y0, x1, y1, from: [...from, 255], to: [...to, 255], opacity: gradient.opacity }
+  const args: Record<string, unknown> = { kind: gradient.kind, x0, y0, x1, y1, from: [...from, 255], to: [...to, 255], opacity: gradient.opacity, ...channelArg(doc) }
   void guarded(() => doc.commit('Gradient', [{ op: 'gradient.apply', target_id: doc.activeLayerId, args }]))
 }
 
@@ -356,7 +418,7 @@ const ADJUST_LABELS: Record<Adjustment['kind'], string> = {
 export function previewAdjust(adj: Adjustment | null): void {
   const doc = store.doc
   if (!doc) return
-  doc.gpu.setAdjust(adj ? doc.activeLayerId : null, adj)
+  doc.gpu.setAdjust(adj && !doc.maskTarget ? doc.activeLayerId : null, adj)
   viewport.invalidate()
 }
 
@@ -368,6 +430,12 @@ export function applyAdjust(adj: Adjustment): void {
   if (!layer.visible) {
     store.set({ status: 'Could not complete the command because the target layer is hidden.' })
     viewport.invalidate()
+    return
+  }
+  if (doc.maskTarget) {
+    void guarded(() => doc.commit(ADJUST_LABELS[adj.kind], [{ op: 'adjust.apply', target_id: layer.id, args: { kind: adj.kind, ...adj.params, channel: 'mask' } }])).then(() =>
+      viewport.invalidate(),
+    )
     return
   }
   if (layer.bounds.w > 0 && layer.bounds.h > 0) doc.gpu.bakeAdjust(layer.id, layer.bounds, adj)

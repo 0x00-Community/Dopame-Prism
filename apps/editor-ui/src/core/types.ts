@@ -62,6 +62,7 @@ export interface LayerNode {
   readonly blend_mode: BlendMode
   readonly generation: number
   readonly bounds: Rect
+  readonly mask?: { readonly enabled: boolean; readonly default: number; readonly generation: number }
 }
 
 export interface Snapshot {
@@ -85,7 +86,7 @@ export interface Receipt {
     readonly created: readonly string[]
     readonly deleted: readonly string[]
     readonly structure: boolean
-    readonly rects: readonly ({ layer_id: string } & Rect)[]
+    readonly rects: readonly ({ layer_id: string; channel?: 'pixels' | 'mask' } & Rect)[]
     readonly selection?: boolean
   }
   readonly snapshot: Snapshot

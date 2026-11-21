@@ -16,6 +16,7 @@ export interface CommitOptions {
   readonly onApply?: () => void
   readonly localLayer?: string
   readonly verify?: boolean
+  readonly localMask?: boolean
 }
 
 export interface View {
@@ -43,6 +44,9 @@ export class DocumentSession {
   history: HistoryEntry[] = []
   historyCursor = 0
   readonly thumbs = new Map<string, Thumb>()
+  readonly maskThumbs = new Map<string, Thumb>()
+  maskTarget = false
+  readonly #layerMaskGen = new Map<string, number>()
   view: View = { zoom: 1, panX: 0, panY: 0 }
   fitted = false
   #queue: Promise<unknown> = Promise.resolve()
@@ -132,7 +136,8 @@ export class DocumentSession {
     for (const listener of this.#listeners) listener()
   }
 
-  setActive(id: string): void {
+  setActive(id: string, mask = false): void {
+    this.maskTarget = mask && !!this.snapshot.nodes.find((n) => n.id === id)?.mask
     this.activeLayerId = id
     this.#pushLayers()
     this.changed()
@@ -149,6 +154,8 @@ export class DocumentSession {
     await runLimited(jobs, PARALLEL)
     this.mask = null
     this.#setMask(await this.#readMask(this.snapshot))
+    this.#layerMaskGen.clear()
+    this.#setLayerMasks(await this.#readLayerMasks(this.snapshot, [], null))
     perf.span('doc', 'load', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height, layers: this.snapshot.nodes.length })
     await this.refreshHistory()
     this.#requestThumbs(this.snapshot.nodes.map((n) => n.id))
@@ -175,7 +182,7 @@ export class DocumentSession {
 
   #pushLayers(): void {
     this.gpu.setLayers(
-      this.snapshot.nodes.map((n) => ({ id: n.id, visible: n.visible, opacity: n.opacity, mode: BLEND_INDEX[n.blend_mode] ?? 0 })),
+      this.snapshot.nodes.map((n) => ({ id: n.id, visible: n.visible, opacity: n.opacity, mode: BLEND_INDEX[n.blend_mode] ?? 0, mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0 })),
       this.activeLayerId,
     )
   }
@@ -238,15 +245,18 @@ export class DocumentSession {
     const fetched: Array<{ layer: string; rect: Rect; rgba: Uint8Array }> = []
     const jobs: Array<() => Promise<void>> = []
     for (const r of receipt.affected.rects) {
-      if (!now.has(r.layer_id) || r.w <= 0 || r.h <= 0) continue
+      if (!now.has(r.layer_id) || r.w <= 0 || r.h <= 0 || r.channel === 'mask') continue
       if (newer && r.layer_id === local) continue
       jobs.push(...this.#fetchJobs(r.layer_id, r, (rect, rgba) => fetched.push({ layer: r.layer_id, rect, rgba })))
     }
     const maskJob = this.#readMask(receipt.snapshot)
+    const layerMaskJob = this.#readLayerMasks(receipt.snapshot, receipt.affected.rects, newer && options.localMask ? (local ?? null) : null)
     await runLimited(jobs, PARALLEL)
     const mask = await maskJob
+    const layerMasks = await layerMaskJob
     const tFetched = performance.now()
-    if (options.verify && local && !newer) await this.#verify(local, fetched.filter((f) => f.layer === local))
+    if (options.verify && local && !newer && !options.localMask) await this.#verify(local, fetched.filter((f) => f.layer === local))
+    if (options.verify && local && !newer && options.localMask) await this.#verifyMask(local, layerMasks.filter((m) => m.layer === local))
     const before = new Set(this.snapshot.nodes.map((n) => n.id))
     this.snapshot = receipt.snapshot
     for (const id of before) if (!now.has(id)) this.gpu.release(id)
@@ -254,6 +264,8 @@ export class DocumentSession {
     if (receipt.affected.created.length > 0) this.activeLayerId = receipt.affected.created[receipt.affected.created.length - 1]!
     options.onApply?.()
     this.#setMask(mask)
+    this.#setLayerMasks(layerMasks)
+    if (this.maskTarget && !this.activeLayer?.mask) this.maskTarget = false
     for (const id of receipt.affected.created) this.gpu.clearLayer(id)
     for (const f of fetched) this.gpu.upload(f.layer, f.rect, f.rgba)
     this.#pushLayers()
@@ -262,6 +274,69 @@ export class DocumentSession {
     await this.refreshHistory()
     this.#requestThumbs([...new Set([...receipt.affected.objects, ...receipt.affected.created])])
     this.changed()
+  }
+
+  async #readLayerMasks(
+    snapshot: Snapshot,
+    rects: Receipt['affected']['rects'],
+    skip: string | null,
+  ): Promise<Array<{ layer: string; rect: Rect; bytes: Uint8Array | null; generation: number }>> {
+    const out: Array<{ layer: string; rect: Rect; bytes: Uint8Array | null; generation: number }> = []
+    const full = { x: 0, y: 0, w: snapshot.width, h: snapshot.height }
+    const jobs: Array<() => Promise<void>> = []
+    for (const node of snapshot.nodes) {
+      const known = this.#layerMaskGen.get(node.id)
+      if (!node.mask) {
+        if (known !== undefined) out.push({ layer: node.id, rect: full, bytes: null, generation: -1 })
+        continue
+      }
+      if (known === node.mask.generation || node.id === skip) continue
+      const own = rects.filter((r) => r.layer_id === node.id && r.channel === 'mask' && r.w > 0 && r.h > 0)
+      const region = known !== undefined && own.length > 0 ? own.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })).reduce(unionRect) : full
+      const bytes = new Uint8Array(region.w * region.h)
+      const rows = Math.max(1, Math.floor(MASK_BYTES / region.w))
+      for (let y = region.y; y < region.y + region.h; y += rows) {
+        const part = { x: region.x, y, w: region.w, h: Math.min(rows, region.y + region.h - y) }
+        jobs.push(async () => {
+          const reply = await call<{ rect: Rect }>('mask.read', { document_id: this.id, layer_id: node.id, rect: part })
+          const got = reply.result.rect
+          for (let r = 0; r < got.h; r++) bytes.set(reply.bin.subarray(r * got.w, (r + 1) * got.w), (got.y - region.y + r) * region.w + (got.x - region.x))
+        })
+      }
+      out.push({ layer: node.id, rect: region, bytes, generation: node.mask.generation })
+    }
+    await runLimited(jobs, PARALLEL)
+    return out
+  }
+
+  #setLayerMasks(masks: ReadonlyArray<{ layer: string; rect: Rect; bytes: Uint8Array | null; generation: number }>): void {
+    for (const m of masks) {
+      if (!m.bytes) {
+        this.#layerMaskGen.delete(m.layer)
+        this.maskThumbs.delete(m.layer)
+        continue
+      }
+      this.gpu.uploadMask(m.layer, m.rect, m.bytes)
+      this.#layerMaskGen.set(m.layer, m.generation)
+    }
+  }
+
+  async #verifyMask(layer: string, regions: ReadonlyArray<{ rect: Rect; bytes: Uint8Array | null }>): Promise<void> {
+    let maxDiff = 0
+    let over1 = 0
+    let pixels = 0
+    for (const { rect, bytes } of regions) {
+      if (!bytes) continue
+      const gpu = await this.gpu.readMask(layer, rect)
+      pixels += rect.w * rect.h
+      for (let i = 0; i < bytes.length; i++) {
+        const d = Math.abs(bytes[i]! - gpu[i]!)
+        if (d > maxDiff) maxDiff = d
+        if (d > 1) over1++
+      }
+    }
+    perf.sample('golden:maxdiff', maxDiff)
+    console.log(`[golden] ${JSON.stringify({ layer, channel: 'mask', pixels, maxDiff, over1 })}`)
   }
 
   async #verify(layer: string, regions: ReadonlyArray<{ rect: Rect; rgba: Uint8Array }>): Promise<void> {
@@ -318,6 +393,17 @@ export class DocumentSession {
     try {
       const reply = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.id, layer_id: id, max: 64 })
       this.thumbs.set(id, { width: reply.result.width, height: reply.result.height, data: new Uint8ClampedArray(reply.bin), generation: node.generation })
+      if (node.mask) {
+        const m = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.id, layer_id: id, max: 64, channel: 'mask' })
+        const { width, height } = m.result
+        let data = new Uint8ClampedArray(m.bin)
+        if (data.length === width * height) {
+          const rgba = new Uint8ClampedArray(width * height * 4)
+          for (let i = 0; i < width * height; i++) rgba.set([data[i]!, data[i]!, data[i]!, 255], i * 4)
+          data = rgba
+        }
+        this.maskThumbs.set(id, { width, height, data, generation: node.mask.generation })
+      } else this.maskThumbs.delete(id)
     } catch (error) {
       console.log(`[editor] thumbnail ${id}: ${String(error)}`)
     }
@@ -349,6 +435,12 @@ export class DocumentSession {
     void call('document.close', { document_id: this.id }).catch(() => undefined)
     this.gpu.destroy()
   }
+}
+
+function unionRect(a: Rect, b: Rect): Rect {
+  const x = Math.min(a.x, b.x)
+  const y = Math.min(a.y, b.y)
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }
 }
 
 async function runLimited(jobs: readonly (() => Promise<void>)[], limit: number): Promise<void> {

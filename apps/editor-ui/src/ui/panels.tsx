@@ -229,9 +229,9 @@ function thumbPixels(thumb: Thumb | undefined): { w: number; h: number; data: Ui
   return { w, h, data: out }
 }
 
-function LayerThumb({ thumb }: { thumb: Thumb | undefined }) {
+function LayerThumb({ thumb, target }: { thumb: Thumb | undefined; target?: boolean }) {
   const px = useMemo(() => thumbPixels(thumb), [thumb])
-  return <div className="layer-thumb">{px ? <ImageCanvas width={px.w} height={px.h} data={px.data} /> : null}</div>
+  return <div className={target ? 'layer-thumb target' : 'layer-thumb'}>{px ? <ImageCanvas width={px.w} height={px.h} data={px.data} /> : null}</div>
 }
 
 export function LayersPanel() {
@@ -338,8 +338,24 @@ export function LayersPanel() {
                 }}
                 title="Cmd-click: load the layer's pixels as a selection"
               >
-                <LayerThumb thumb={doc!.thumbs.get(node.id)} />
+                <LayerThumb thumb={doc!.thumbs.get(node.id)} target={active && !!node.mask && !doc!.maskTarget} />
               </span>
+              {node.mask ? (
+                <span
+                  className={node.mask.enabled ? 'mask-thumb' : 'mask-thumb disabled'}
+                  title="Layer mask. Click: edit the mask · Shift-click: disable or enable"
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    if (e.shiftKey) {
+                      actions.enableMask(node.id, !node.mask!.enabled)
+                      return
+                    }
+                    doc!.setActive(node.id, true)
+                  }}
+                >
+                  <LayerThumb thumb={doc!.maskThumbs.get(node.id)} target={active && doc!.maskTarget} />
+                </span>
+              ) : null}
               {editing === node.id ? (
                 <input
                   className="layer-name-input"
@@ -376,7 +392,12 @@ export function LayersPanel() {
         <button title="Add a layer style" aria-label="Add a layer style" disabled>
           <Icon name="fx" size={15} />
         </button>
-        <button title="Add layer mask" aria-label="Add layer mask" disabled>
+        <button
+          title="Add layer mask (Option: hide)"
+          aria-label="Add layer mask"
+          disabled={!layer || !!layer.mask}
+          onPointerUp={(e) => actions.addMask(doc?.selection ? (e.altKey ? 'selection_inverse' : 'selection') : e.altKey ? 'hide_all' : 'reveal_all')}
+        >
           <Icon name="mask" size={15} />
         </button>
         <button title="Create new fill or adjustment layer" aria-label="Create new fill or adjustment layer" disabled>
@@ -452,6 +473,12 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
     'separator',
     { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 },
     { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || layer.bounds.w <= 0 },
+    'separator',
+    layer?.mask
+      ? { label: layer.mask.enabled ? 'Disable Layer Mask' : 'Enable Layer Mask', run: () => actions.enableMask(id, !layer.mask!.enabled) }
+      : { label: 'Add Layer Mask', run: () => actions.addMask() },
+    { label: 'Delete Layer Mask', run: () => actions.deleteMask(id), disabled: !layer?.mask },
+    { label: 'Apply Layer Mask', run: () => actions.applyMask(id), disabled: !layer?.mask },
   ]
   return (
     <div className="context-backdrop" onPointerDown={close}>

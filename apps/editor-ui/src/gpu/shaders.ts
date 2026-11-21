@@ -208,6 +208,14 @@ struct Params {
   adjPad2: u32,
   adjA: vec4<f32>,
   adjB: vec4<f32>,
+  editMask: u32,
+  gray: f32,
+  floatOn: u32,
+  fillOn: u32,
+  floatD: vec2<i32>,
+  fpad0: u32,
+  fpad1: u32,
+  fill: vec4<f32>,
 }
 
 @group(0) @binding(0) var layers: texture_2d_array<f32>;
@@ -216,6 +224,18 @@ struct Params {
 @group(0) @binding(3) var outTex: texture_storage_2d<rgba8unorm, write>;
 @group(0) @binding(4) var<uniform> P: Params;
 @group(0) @binding(5) var sel: texture_2d<f32>;
+@group(0) @binding(6) var masks: texture_2d_array<f32>;
+
+fn selAt(q: vec2<i32>) -> f32 {
+  if (P.pad.x == 0u) { return 1.0; }
+  return textureLoad(sel, q, 0).r;
+}
+
+fn mixStraight(l: vec4<f32>, f: vec4<f32>, k: f32) -> vec4<f32> {
+  let a = l.a + (f.a - l.a) * k;
+  if (a <= 0.0) { return vec4<f32>(0.0); }
+  return vec4<f32>((l.rgb * l.a * (1.0 - k) + f.rgb * f.a * k) / a, a);
+}
 
 fn texel(slot: i32, q: vec2<i32>, canvas: vec2<i32>) -> vec4<f32> {
   if (any(q < vec2<i32>(0)) || any(q >= canvas)) { return vec4<f32>(0.0); }
@@ -257,10 +277,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       q = vec2<i32>(floor(s + vec2<f32>(0.5)));
       if (any(q < vec2<i32>(0)) || any(q >= canvas)) { q = clamp(q, vec2<i32>(0), canvas - vec2<i32>(1)); }
     }
-    if (i == P.activeIndex && P.tool != 0u) {
-      var k = 1.0;
-      if (P.pad.x != 0u) { k = textureLoad(sel, q, 0).r; }
-      let s = mask[u32(q.y) * P.canvas.x + u32(q.x)] * P.strokeOpacity * k;
+    if (i == P.activeIndex && P.floatOn != 0u) {
+      let k0 = selAt(q);
+      var hole = vec4<f32>(src.rgb, src.a * (1.0 - k0));
+      if (P.fillOn != 0u) { hole = mixStraight(src, P.fill, k0); }
+      src = hole;
+      let qs = q - P.floatD;
+      if (all(qs >= vec2<i32>(0)) && all(qs < canvas)) {
+        let f = textureLoad(layers, qs, i32(m.slot), 0);
+        src = applyStroke(hole, f.a * selAt(qs), 1u, f.rgb);
+      }
+    }
+    if (i == P.activeIndex && P.tool != 0u && P.editMask == 0u) {
+      let s = mask[u32(q.y) * P.canvas.x + u32(q.x)] * P.strokeOpacity * selAt(q);
       src = applyStroke(src, s, P.tool, P.color.rgb);
     }
     if (i == P.activeIndex && P.adjKind != 0u && src.a > 0.0) {
@@ -268,6 +297,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       if (P.pad.x != 0u) { k = textureLoad(sel, q, 0).r; }
       let rgb = adjustRgb(src.rgb, P.adjKind, P.adjA, P.adjB);
       src = vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a);
+    }
+    if (m.pad != 0u) {
+      var n = textureLoad(masks, q, i32(m.slot), 0).r;
+      if (i == P.activeIndex && P.tool != 0u && P.editMask == 1u) {
+        let s = mask[u32(q.y) * P.canvas.x + u32(q.x)] * P.strokeOpacity * selAt(q);
+        n = n + (P.gray - n) * s;
+      }
+      if (m.pad == 1u) { src = vec4<f32>(src.rgb, src.a * n); }
     }
     acc = over(acc, src, m.opacity, m.mode);
   }
@@ -342,6 +379,38 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   }
   let rgb = adjustRgb(src.rgb, P.kind, P.a, P.b);
   textureStore(dst, vec2<i32>(p), vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a));
+}
+`
+
+export const MASK_BAKE = `
+struct Params {
+  origin: vec2<u32>,
+  canvasW: u32,
+  hasSel: u32,
+  opacity: f32,
+  gray: f32,
+  pad: vec2<u32>,
+}
+
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read> mask: array<f32>;
+@group(0) @binding(2) var<uniform> P: Params;
+@group(0) @binding(3) var sel: texture_2d<f32>;
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+  var xy = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  return vec4<f32>(xy[i], 0.0, 1.0);
+}
+
+@fragment
+fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  let p = vec2<u32>(floor(position.xy));
+  let n = textureLoad(source, vec2<i32>(p - P.origin), 0).r;
+  var k = 1.0;
+  if (P.hasSel != 0u) { k = textureLoad(sel, vec2<i32>(p), 0).r; }
+  let s = mask[p.y * P.canvasW + p.x] * P.opacity * k;
+  return vec4<f32>(n + (P.gray - n) * s, 0.0, 0.0, 1.0);
 }
 `
 
