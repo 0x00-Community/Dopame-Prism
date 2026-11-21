@@ -10,6 +10,7 @@ const GLYPHS = {
   bucket: 0xe2e6,
   gradient: 0xe3b6,
   search: 0xe151,
+  check: 0xe06c,
   hand: 0xe1d7,
   zoom: 0xe1b6,
   zoomOut: 0xe1b7,

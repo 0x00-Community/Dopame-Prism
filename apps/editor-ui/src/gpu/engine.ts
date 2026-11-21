@@ -38,7 +38,7 @@ export interface ViewState {
   readonly time: number
 }
 
-const META_STRIDE = 32
+const META_STRIDE = 48
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
 
 export function union(a: Rect | null, b: Rect | null): Rect | null {
@@ -142,7 +142,7 @@ export class DocGpu {
   readonly #viewUniform: GPUBuffer
   #order: LayerGpuMeta[] = []
   #activeId: string | null = null
-  #offsets = new Map<string, [number, number]>()
+  #transforms = new Map<string, { inverse: readonly number[]; smooth: boolean }>()
   #stroke: StrokeStyle | null = null
   #strokeRect: Rect | null = null
   #pending: PendingStamp = { dabs: [], rect: null }
@@ -282,10 +282,16 @@ export class DocGpu {
   }
 
   setOffset(id: string, dx: number, dy: number): void {
-    const before = this.#offsets.get(id) ?? [0, 0]
-    if (before[0] === dx && before[1] === dy) return
-    if (dx === 0 && dy === 0) this.#offsets.delete(id)
-    else this.#offsets.set(id, [dx, dy])
+    if (dx === 0 && dy === 0) this.setTransform(id, null)
+    else this.setTransform(id, [1, 0, 0, 1, -dx, -dy], false)
+  }
+
+  setTransform(id: string, inverse: readonly number[] | null, smooth = true): void {
+    const before = this.#transforms.get(id)
+    if (!inverse && !before) return
+    if (inverse && before && before.smooth === smooth && inverse.every((v, i) => v === before.inverse[i])) return
+    if (inverse) this.#transforms.set(id, { inverse, smooth })
+    else this.#transforms.delete(id)
     this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
@@ -434,17 +440,17 @@ export class DocGpu {
     const metas = new ArrayBuffer(metaBytes)
     const mf = new Float32Array(metas)
     const mu = new Uint32Array(metas)
-    const mi = new Int32Array(metas)
     let activeIndex = 0xffffffff
     this.#order.forEach((meta, index) => {
       const base = (index * META_STRIDE) / 4
-      const offset = this.#offsets.get(meta.id) ?? [0, 0]
+      const transform = this.#transforms.get(meta.id)
+      const inv = transform?.inverse ?? [1, 0, 0, 1, 0, 0]
       mf[base] = meta.opacity
       mu[base + 1] = meta.mode
       mu[base + 2] = meta.visible ? 1 : 0
       mu[base + 3] = this.#slots.get(meta.id) ?? 0
-      mi[base + 4] = offset[0]
-      mi[base + 5] = offset[1]
+      mf.set([inv[0]!, inv[1]!, inv[2]!, inv[3]!, inv[4]!, inv[5]!], base + 4)
+      mu[base + 10] = transform?.smooth ? 1 : 0
       if (meta.id === this.#activeId) activeIndex = index
     })
     device.queue.writeBuffer(this.#metaBuffer, 0, metas)

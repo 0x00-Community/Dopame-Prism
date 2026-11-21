@@ -38,6 +38,8 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Fill with Foreground', keys: '⌥⌫', run: () => actions.fillSelection('fg'), disabled: !hasDoc },
         { label: 'Fill with Background', keys: '⌘⌫', run: () => actions.fillSelection('bg'), disabled: !hasDoc },
         { label: 'Clear', keys: '⌫', run: actions.clearSelection, disabled: !hasDoc },
+        'separator',
+        { label: 'Free Transform', keys: '⌘T', run: actions.beginTransform, disabled: !hasDoc },
       ],
     ],
     [
@@ -299,7 +301,47 @@ export function OptionsBar() {
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)
   const doc = useDoc()
+  const transform = useApp((s) => s.transform)
   const def = TOOLS.find((t) => t.id === tool)
+  if (transform) {
+    const cx = transform.bounds.x + transform.bounds.w / 2 + transform.tx
+    const cy = transform.bounds.y + transform.bounds.h / 2 + transform.ty
+    return (
+      <div className="options-bar">
+        <span className="options-tool" title="Free Transform">
+          <Icon name="move" size={16} />
+        </span>
+        <span className="options-divider" />
+        <Field label="X:">
+          <span className="field-static">{cx.toFixed(1)} px</span>
+        </Field>
+        <Field label="Y:">
+          <span className="field-static">{cy.toFixed(1)} px</span>
+        </Field>
+        <span className="options-divider" />
+        <Field label="W:">
+          <span className="field-static">{(transform.sx * 100).toFixed(1)}%</span>
+        </Field>
+        <Field label="H:">
+          <span className="field-static">{(transform.sy * 100).toFixed(1)}%</span>
+        </Field>
+        <span className="options-divider" />
+        <Field label="∠">
+          <span className="field-static">{((transform.angle * 180) / Math.PI).toFixed(1)}°</span>
+        </Field>
+        <Field label="Interpolation:">
+          <span className="field-static">Bicubic</span>
+        </Field>
+        <span className="grow" />
+        <button className="small" title="Cancel transform (Esc)" onPointerUp={() => actions.cancelTransform()}>
+          <Icon name="x" size={13} />
+        </button>
+        <button className="small primary" title="Commit transform (Enter)" onPointerUp={() => actions.commitTransform()}>
+          <Icon name="check" size={13} />
+        </button>
+      </div>
+    )
+  }
   const setBucket = (patch: Partial<typeof bucket>) => store.set((s) => ({ bucket: { ...s.bucket, ...patch } }))
   const setGradient = (patch: Partial<typeof gradient>) => store.set((s) => ({ gradient: { ...s.gradient, ...patch } }))
   return (

@@ -120,8 +120,10 @@ struct LayerMeta {
   mode: u32,
   visible: u32,
   slot: u32,
-  offset: vec2<i32>,
-  pad: vec2<u32>,
+  m: vec4<f32>,
+  t: vec2<f32>,
+  interp: u32,
+  pad: u32,
 }
 
 struct Params {
@@ -142,6 +144,23 @@ struct Params {
 @group(0) @binding(3) var outTex: texture_storage_2d<rgba8unorm, write>;
 @group(0) @binding(4) var<uniform> P: Params;
 
+fn texel(slot: i32, q: vec2<i32>, canvas: vec2<i32>) -> vec4<f32> {
+  if (any(q < vec2<i32>(0)) || any(q >= canvas)) { return vec4<f32>(0.0); }
+  let v = textureLoad(layers, q, slot, 0);
+  return vec4<f32>(v.rgb * v.a, v.a);
+}
+
+fn bilinear(slot: i32, s: vec2<f32>, canvas: vec2<i32>) -> vec4<f32> {
+  let f = floor(s);
+  let w = s - f;
+  let q = vec2<i32>(f);
+  let a = mix(texel(slot, q, canvas), texel(slot, q + vec2<i32>(1, 0), canvas), w.x);
+  let b = mix(texel(slot, q + vec2<i32>(0, 1), canvas), texel(slot, q + vec2<i32>(1, 1), canvas), w.x);
+  let v = mix(a, b, w.y);
+  if (v.a <= 0.0) { return vec4<f32>(0.0); }
+  return vec4<f32>(v.rgb / v.a, v.a);
+}
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (gid.x >= P.size.x || gid.y >= P.size.y) { return; }
@@ -151,9 +170,20 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   for (var i = 0u; i < P.count; i++) {
     let m = metas[i];
     if (m.visible == 0u || m.opacity <= 0.0) { continue; }
-    let q = p - m.offset;
-    if (any(q < vec2<i32>(0)) || any(q >= canvas)) { continue; }
-    var src = textureLoad(layers, q, i32(m.slot), 0);
+    var src = vec4<f32>(0.0);
+    var q = vec2<i32>(0);
+    if (m.interp == 0u) {
+      q = p + vec2<i32>(i32(m.t.x), i32(m.t.y));
+      if (any(q < vec2<i32>(0)) || any(q >= canvas)) { continue; }
+      src = textureLoad(layers, q, i32(m.slot), 0);
+    } else {
+      let c = vec2<f32>(p) + vec2<f32>(0.5);
+      let s = vec2<f32>(m.m.x * c.x + m.m.z * c.y + m.t.x, m.m.y * c.x + m.m.w * c.y + m.t.y) - vec2<f32>(0.5);
+      src = bilinear(i32(m.slot), s, canvas);
+      if (src.a <= 0.0) { continue; }
+      q = vec2<i32>(floor(s + vec2<f32>(0.5)));
+      if (any(q < vec2<i32>(0)) || any(q >= canvas)) { q = clamp(q, vec2<i32>(0), canvas - vec2<i32>(1)); }
+    }
     if (i == P.activeIndex && P.tool != 0u) {
       let s = mask[u32(q.y) * P.canvas.x + u32(q.x)] * P.strokeOpacity;
       src = applyStroke(src, s, P.tool, P.color.rgb);

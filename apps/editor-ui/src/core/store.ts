@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { GpuEngine } from '../gpu/engine.ts'
 import type { DocumentSession } from './session.ts'
+import type { TransformParts } from '../tools/affine.ts'
 import type { Rgb } from './types.ts'
 
 export type ToolId = 'move' | 'marquee' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
@@ -45,6 +46,7 @@ export interface AppState {
   readonly status: string
   readonly hud: boolean
   readonly rulers: boolean
+  readonly transform: (TransformParts & { readonly layerId: string }) | null
   readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean }
   readonly tabs: Readonly<Record<string, number>>
 }
@@ -72,6 +74,7 @@ class Store {
     status: 'Starting…',
     hud: false,
     rulers: true,
+    transform: null,
     panels: { color: true, properties: true, layers: true, history: true },
     tabs: {},
   }

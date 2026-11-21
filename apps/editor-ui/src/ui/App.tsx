@@ -45,6 +45,11 @@ function inField(e: KeyboardEvent): boolean {
 function shortcut(e: KeyboardEvent): boolean {
   const mod = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
+  if (store.state.transform) {
+    if (key === 'enter') return actions.commitTransform(), true
+    if (key === 'escape') return actions.cancelTransform(), true
+  }
+  if (mod && key === 't') return actions.beginTransform(), true
   if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
   if (e.metaKey && e.altKey && e.code === 'KeyC' && store.doc) return store.set({ dialog: 'canvasSize' }), true
   if (e.ctrlKey && e.altKey && e.code === 'KeyB') return void actions.benchmarkReload(e.shiftKey ? 1 : 10, e.shiftKey), true

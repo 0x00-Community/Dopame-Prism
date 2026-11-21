@@ -5,7 +5,9 @@ import type { DocumentSession } from '../core/session.ts'
 import { store, useApp, useDoc, type ToolId } from '../core/store.ts'
 import type { Rect } from '../core/types.ts'
 import { DabPath } from '../tools/dabs.ts'
+import { HANDLES, handlePoint, inside, scaleBy, centre } from '../tools/affine.ts'
 import { Rulers } from './Rulers.tsx'
+import { TransformOverlay } from './TransformOverlay.tsx'
 import { Icon } from './widgets.tsx'
 
 interface Gesture {
@@ -188,6 +190,45 @@ export function Viewport() {
         up: () => undefined,
       }
     }
+    const transform = store.state.transform
+    if (transform) {
+      const zoom = d.view.zoom
+      const handle = HANDLES.find((h) => {
+        const [hx, hy] = handlePoint(transform, h)
+        return Math.hypot((hx - start.x) * zoom, (hy - start.y) * zoom) <= 8
+      })
+      if (handle) {
+        return {
+          move: (ev) => {
+            const p = toDoc(d, canvas, ev)
+            actions.updateTransform(scaleBy(transform, handle, p.x, p.y, ev.shiftKey))
+          },
+          up: () => undefined,
+        }
+      }
+      if (inside(transform, start.x, start.y)) {
+        return {
+          move: (ev) => {
+            const p = toDoc(d, canvas, ev)
+            actions.updateTransform({ ...transform, tx: transform.tx + p.x - start.x, ty: transform.ty + p.y - start.y })
+          },
+          up: () => undefined,
+        }
+      }
+      const [cx, cy] = centre(transform)
+      const pivotX = cx + transform.tx
+      const pivotY = cy + transform.ty
+      const a0 = Math.atan2(start.y - pivotY, start.x - pivotX)
+      return {
+        move: (ev) => {
+          const p = toDoc(d, canvas, ev)
+          let angle = transform.angle + Math.atan2(p.y - pivotY, p.x - pivotX) - a0
+          if (ev.shiftKey) angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12)
+          actions.updateTransform({ ...transform, angle })
+        },
+        up: () => undefined,
+      }
+    }
     if (active === 'zoom') {
       actions.zoomAt(e.altKey ? 0.5 : 2, start.cssX, start.cssY)
       return null
@@ -355,6 +396,7 @@ export function Viewport() {
     const down = (e: PointerEvent) => {
       const d = store.doc
       if (!d || e.button === 2) return
+      if ((e.target as HTMLElement | null)?.className?.toString().startsWith('ruler')) return
       store.set({ menu: null })
       try {
         canvas.setPointerCapture(e.pointerId)
@@ -387,13 +429,14 @@ export function Viewport() {
       if (e.ctrlKey || e.metaKey || e.altKey) actions.zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - box.left, e.clientY - box.top)
       else actions.panBy(-e.deltaX, -e.deltaY)
     }
-    canvas.addEventListener('pointerdown', down)
+    const wrap = wrapRef.current!
+    wrap.addEventListener('pointerdown', down)
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     canvas.addEventListener('pointerleave', leave)
     canvas.addEventListener('wheel', wheel, { passive: false })
     return () => {
-      canvas.removeEventListener('pointerdown', down)
+      wrap.removeEventListener('pointerdown', down)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       canvas.removeEventListener('pointerleave', leave)
@@ -423,6 +466,7 @@ export function Viewport() {
       </div>
       <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : CURSORS[tool] }}>
         <canvas ref={canvasRef} className="viewport-canvas" />
+        <TransformOverlay />
         {rulers ? <Rulers point={docPoint} /> : null}
         {!doc ? <StartScreen /> : null}
       </div>

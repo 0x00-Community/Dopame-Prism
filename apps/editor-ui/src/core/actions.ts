@@ -1,3 +1,4 @@
+import { forward, invert, type TransformParts } from '../tools/affine.ts'
 import { perf } from './perf.ts'
 import { DocumentSession } from './session.ts'
 import { store, type ToolId } from './store.ts'
@@ -23,7 +24,7 @@ async function guarded<T>(work: () => Promise<T>): Promise<T | undefined> {
 }
 
 function adopt(doc: DocumentSession): void {
-  store.set((s) => ({ docs: [...s.docs, doc], activeDoc: doc.id, status: `${doc.snapshot.name}: ${doc.snapshot.width} × ${doc.snapshot.height}` }))
+  store.set((s) => ({ docs: [...s.docs, doc], activeDoc: doc.id, status: '' }))
   fit(doc)
 }
 
@@ -308,6 +309,59 @@ export function resizeCanvas(width: number, height: number, anchor: readonly [nu
   const args: Record<string, unknown> = { width, height, anchor: [...anchor] }
   if (doc.layers[0]?.name === 'Background') args.fill = [...store.state.bg, 255]
   void guarded(() => doc.commit('Canvas Size', [{ op: 'canvas.resize', target_id: '', args }]))
+}
+
+export function beginTransform(): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer) return
+  if (layer.bounds.w <= 0 || layer.bounds.h <= 0) {
+    store.set({ status: 'Could not use Free Transform because the layer is empty.' })
+    return
+  }
+  store.set({ transform: { layerId: layer.id, bounds: { ...layer.bounds }, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0 }, menu: null })
+  viewport.invalidate()
+}
+
+export function updateTransform(parts: TransformParts): void {
+  const doc = store.doc
+  const current = store.state.transform
+  if (!doc || !current) return
+  const next = { ...parts, layerId: current.layerId }
+  store.set({ transform: next })
+  const inverse = invert(forward(next))
+  if (inverse) doc.gpu.setTransform(current.layerId, inverse, true)
+  viewport.invalidate()
+}
+
+export function cancelTransform(): void {
+  const doc = store.doc
+  const current = store.state.transform
+  store.set({ transform: null })
+  if (doc && current) doc.gpu.setTransform(current.layerId, null)
+  viewport.invalidate()
+}
+
+export function commitTransform(): void {
+  const doc = store.doc
+  const current = store.state.transform
+  if (!doc || !current) return
+  store.set({ transform: null })
+  const m = forward(current)
+  const identity = m.every((v, i) => Math.abs(v - [1, 0, 0, 1, 0, 0][i]!) < 1e-9)
+  if (identity) {
+    doc.gpu.setTransform(current.layerId, null)
+    viewport.invalidate()
+    return
+  }
+  void guarded(() =>
+    doc.commit('Free Transform', [{ op: 'layer.transform', target_id: current.layerId, args: { matrix: [...m], resample: 'bicubic' } }], {
+      onApply: () => doc.gpu.setTransform(current.layerId, null),
+    }),
+  ).finally(() => {
+    doc.gpu.setTransform(current.layerId, null)
+    viewport.invalidate()
+  })
 }
 
 export function nudge(dx: number, dy: number): void {
