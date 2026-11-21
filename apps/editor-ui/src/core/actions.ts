@@ -296,6 +296,18 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
   void guarded(() => doc.commit('Gradient', [{ op: 'gradient.apply', target_id: doc.activeLayerId, args }]))
 }
 
+export function nudge(dx: number, dy: number): void {
+  const doc = store.doc
+  if (!doc) return
+  void guarded(() => doc.commit('Nudge', [{ op: 'layer.translate', target_id: doc.activeLayerId, args: { dx, dy } }]))
+}
+
+export function zoomTo(percent: number): void {
+  const doc = store.doc
+  if (!doc || !Number.isFinite(percent) || percent <= 0) return
+  zoomAt(percent / 100 / doc.view.zoom)
+}
+
 export function brushKey(): 'brush' | 'eraser' {
   return store.state.tool === 'eraser' ? 'eraser' : 'brush'
 }

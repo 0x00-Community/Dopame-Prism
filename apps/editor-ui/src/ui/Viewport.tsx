@@ -5,6 +5,7 @@ import type { DocumentSession } from '../core/session.ts'
 import { store, useApp, useDoc, type ToolId } from '../core/store.ts'
 import type { Rect } from '../core/types.ts'
 import { DabPath } from '../tools/dabs.ts'
+import { Rulers } from './Rulers.tsx'
 import { Icon } from './widgets.tsx'
 
 interface Gesture {
@@ -72,6 +73,7 @@ export function Viewport() {
   const docs = useApp((s) => s.docs)
   const tool = useApp((s) => s.tool)
   const status = useApp((s) => s.status)
+  const rulers = useApp((s) => s.rulers)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
@@ -421,12 +423,13 @@ export function Viewport() {
       </div>
       <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : CURSORS[tool] }}>
         <canvas ref={canvasRef} className="viewport-canvas" />
+        {rulers ? <Rulers point={docPoint} /> : null}
         {!doc ? <StartScreen /> : null}
       </div>
       <div className="status-bar">
         {doc ? (
           <>
-            <span>{Math.round(doc.view.zoom * 100)}%</span>
+            <ZoomField key={`${doc.id}:${Math.round(doc.view.zoom * 1000)}`} zoom={doc.view.zoom} />
             <span className="sep" />
             <span>
               {doc.snapshot.width} px × {doc.snapshot.height} px (72 ppi)
@@ -441,6 +444,22 @@ export function Viewport() {
         )}
       </div>
     </div>
+  )
+}
+
+function ZoomField({ zoom }: { zoom: number }) {
+  return (
+    <input
+      className="zoom-field"
+      defaultValue={`${+(zoom * 100).toFixed(2)}%`}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') {
+          actions.zoomTo(parseFloat((e.target as HTMLInputElement).value))
+          ;(e.target as HTMLInputElement).blur()
+        }
+      }}
+    />
   )
 }
 

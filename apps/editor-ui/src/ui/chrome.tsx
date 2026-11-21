@@ -66,6 +66,7 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Zoom Out', keys: '⌘−', run: () => actions.zoomAt(0.5), disabled: !hasDoc },
         { label: 'Fit on Screen', keys: '⌘0', run: () => actions.fit(), disabled: !hasDoc },
         { label: '100%', keys: '⌘1', run: actions.actualPixels, disabled: !hasDoc },
+        { label: 'Rulers', keys: '⌘R', check: s.rulers, run: () => store.set({ rulers: !s.rulers }) },
         'separator',
         { label: 'Performance HUD', check: s.hud, run: () => store.set({ hud: !s.hud }) },
       ],

@@ -57,6 +57,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'w') return actions.closeDocument(), true
     if (key === 'a') return actions.selectAll(), true
     if (key === 'd') return actions.setSelection(null), true
+    if (key === 'r') return store.set({ rulers: !store.state.rulers }), true
     if (key === '0') return actions.fit(), true
     if (key === '1') return actions.actualPixels(), true
     if (key === '=' || key === '+') return actions.zoomAt(2), true
@@ -65,6 +66,9 @@ function shortcut(e: KeyboardEvent): boolean {
     return false
   }
   if (e.altKey && key === 'backspace') return actions.fillSelection('fg'), true
+  const arrows: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
+  const arrow = arrows[key]
+  if (arrow && store.state.tool === 'move') return actions.nudge(arrow[0] * (e.shiftKey ? 10 : 1), arrow[1] * (e.shiftKey ? 10 : 1)), true
   const picked = /^[a-z]$/.test(key) ? toolForKey(key, e.shiftKey) : null
   if (picked) return chooseTool(picked), true
   if (key === 'x') return actions.swapColors(), true

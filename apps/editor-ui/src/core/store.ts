@@ -44,6 +44,7 @@ export interface AppState {
   readonly menu: string | null
   readonly status: string
   readonly hud: boolean
+  readonly rulers: boolean
   readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean }
   readonly tabs: Readonly<Record<string, number>>
 }
@@ -70,6 +71,7 @@ class Store {
     menu: null,
     status: 'Starting…',
     hud: false,
+    rulers: true,
     panels: { color: true, properties: true, layers: true, history: true },
     tabs: {},
   }
