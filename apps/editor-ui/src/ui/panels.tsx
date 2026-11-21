@@ -237,6 +237,7 @@ function LayerThumb({ thumb }: { thumb: Thumb | undefined }) {
 export function LayersPanel() {
   const doc = useDoc()
   const [editing, setEditing] = useState<string | null>(null)
+  const [context, setContext] = useState<{ id: string; x: number; y: number } | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: number } | null>(null)
   const [opacityDraft, setOpacityDraft] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -320,11 +321,25 @@ export function LayersPanel() {
                 window.addEventListener('pointerup', up)
               }}
               onDoubleClick={() => setEditing(node.id)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                doc!.setActive(node.id)
+                setContext({ id: node.id, x: e.clientX, y: e.clientY })
+              }}
             >
               <span className="layer-eye" onPointerDown={() => actions.setVisibility(node.id, !node.visible)}>
                 {node.visible ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
               </span>
-              <LayerThumb thumb={doc!.thumbs.get(node.id)} />
+              <span
+                onPointerDown={(e) => {
+                  if (!e.metaKey || node.bounds.w <= 0) return
+                  e.stopPropagation()
+                  actions.setSelection({ ...node.bounds })
+                }}
+                title="Cmd-click: load the layer bounds as a selection"
+              >
+                <LayerThumb thumb={doc!.thumbs.get(node.id)} />
+              </span>
               {editing === node.id ? (
                 <input
                   className="layer-name-input"
@@ -353,6 +368,7 @@ export function LayersPanel() {
           )
         })}
       </div>
+      {context ? <LayerMenu id={context.id} x={context.x} y={context.y} close={() => setContext(null)} rename={setEditing} /> : null}
       <footer className="panel-footer">
         <button title="Link layers" aria-label="Link layers" disabled>
           <Icon name="link" size={15} />
@@ -407,4 +423,48 @@ export function HistoryPanel() {
     </div>
   )
   return <Panel id="history" tabs={['History', 'Actions']} pages={[page]} />
+}
+
+type MenuEntry = { label: string; run?: () => void; disabled?: boolean } | 'separator'
+
+function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: number; close: () => void; rename: (id: string) => void }) {
+  const doc = useDoc()
+  const layer = doc?.layers.find((l) => l.id === id)
+  const index = doc?.layers.findIndex((l) => l.id === id) ?? 0
+  const items: MenuEntry[] = [
+    { label: 'Blending Options…', disabled: true },
+    'separator',
+    { label: 'Duplicate Layer…', run: () => actions.duplicateLayer() },
+    { label: 'Delete Layer', run: () => actions.deleteLayer(id), disabled: (doc?.layers.length ?? 0) <= 1 },
+    'separator',
+    { label: 'Rename Layer…', run: () => rename(id) },
+    { label: layer?.visible ? 'Hide Layer' : 'Show Layer', run: () => layer && actions.setVisibility(id, !layer.visible) },
+    'separator',
+    { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 },
+    { label: 'Select Layer Bounds', run: () => layer && layer.bounds.w > 0 && actions.setSelection({ ...layer.bounds }), disabled: !layer || layer.bounds.w <= 0 },
+  ]
+  return (
+    <div className="context-backdrop" onPointerDown={close}>
+      <div className="menu-list context-menu" style={{ left: Math.min(x, window.innerWidth - 210), top: Math.min(y, window.innerHeight - 280) }} onPointerDown={(e) => e.stopPropagation()}>
+        {items.map((item, i) =>
+          item === 'separator' ? (
+            <div key={i} className="menu-separator" />
+          ) : (
+            <div
+              key={item.label}
+              className={item.disabled ? 'menu-item disabled' : 'menu-item'}
+              onPointerUp={() => {
+                if (item.disabled) return
+                close()
+                item.run?.()
+              }}
+            >
+              <span className="menu-check" />
+              <span className="menu-label">{item.label}</span>
+            </div>
+          ),
+        )}
+      </div>
+    </div>
+  )
 }

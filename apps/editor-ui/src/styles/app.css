@@ -1248,3 +1248,21 @@ button.small {
 .anchor.on {
   background: #cfcfcf;
 }
+
+.context-backdrop {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 80;
+}
+
+.context-menu {
+  position: absolute;
+  min-width: 200px;
+}
+
+.panel {
+  position: relative;
+}
