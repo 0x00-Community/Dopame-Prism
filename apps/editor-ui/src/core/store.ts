@@ -40,7 +40,7 @@ export interface AppState {
   readonly gradient: GradientSettings
   readonly flyout: string | null
   readonly groupTool: Readonly<Record<string, ToolId>>
-  readonly dialog: 'new' | 'about' | null
+  readonly dialog: 'new' | 'about' | 'imageSize' | 'canvasSize' | null
   readonly menu: string | null
   readonly status: string
   readonly hud: boolean

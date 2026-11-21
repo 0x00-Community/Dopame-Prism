@@ -296,6 +296,20 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
   void guarded(() => doc.commit('Gradient', [{ op: 'gradient.apply', target_id: doc.activeLayerId, args }]))
 }
 
+export function resizeImage(width: number, height: number, resample: 'bicubic' | 'bilinear' | 'nearest'): void {
+  const doc = store.doc
+  if (!doc) return
+  void guarded(() => doc.commit('Image Size', [{ op: 'image.resize', target_id: '', args: { width, height, resample } }]))
+}
+
+export function resizeCanvas(width: number, height: number, anchor: readonly [number, number]): void {
+  const doc = store.doc
+  if (!doc) return
+  const args: Record<string, unknown> = { width, height, anchor: [...anchor] }
+  if (doc.layers[0]?.name === 'Background') args.fill = [...store.state.bg, 255]
+  void guarded(() => doc.commit('Canvas Size', [{ op: 'canvas.resize', target_id: '', args }]))
+}
+
 export function nudge(dx: number, dy: number): void {
   const doc = store.doc
   if (!doc) return

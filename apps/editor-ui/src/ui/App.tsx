@@ -4,6 +4,7 @@ import { perf } from '../core/perf.ts'
 import { store, useApp } from '../core/store.ts'
 import { GpuEngine } from '../gpu/engine.ts'
 import { AboutDialog, chooseTool, MenuBar, NewDocumentDialog, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
+import { CanvasSizeDialog, ImageSizeDialog } from './dialogs.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { Viewport } from './Viewport.tsx'
 
@@ -44,6 +45,8 @@ function inField(e: KeyboardEvent): boolean {
 function shortcut(e: KeyboardEvent): boolean {
   const mod = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
+  if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
+  if (e.metaKey && e.altKey && e.code === 'KeyC' && store.doc) return store.set({ dialog: 'canvasSize' }), true
   if (e.ctrlKey && e.altKey && e.code === 'KeyB') return void actions.benchmarkReload(e.shiftKey ? 1 : 10, e.shiftKey), true
   if (mod) {
     if (key === 'z' && e.shiftKey) return actions.redo(), true
@@ -93,7 +96,7 @@ export function App() {
     void boot()
     const key = (e: KeyboardEvent) => {
       if (inField(e) || e.repeat) return
-      if (store.state.dialog === 'new' && e.key !== 'Escape') return
+      if (store.state.dialog && e.key !== 'Escape') return
       if (shortcut(e)) e.preventDefault()
     }
     window.addEventListener('keydown', key)
@@ -122,6 +125,8 @@ export function App() {
       </div>
       {dialog === 'new' ? <NewDocumentDialog /> : null}
       {dialog === 'about' ? <AboutDialog /> : null}
+      {dialog === 'imageSize' ? <ImageSizeDialog /> : null}
+      {dialog === 'canvasSize' ? <CanvasSizeDialog /> : null}
     </div>
   )
 }

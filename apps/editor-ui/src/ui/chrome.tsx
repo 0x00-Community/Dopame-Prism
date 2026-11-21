@@ -40,7 +40,15 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Clear', keys: '⌫', run: actions.clearSelection, disabled: !hasDoc },
       ],
     ],
-    ['Image', [{ label: 'Canvas Size…', disabled: true }, { label: 'Image Size…', disabled: true }, 'separator', { label: 'Adjustments', disabled: true }]],
+    [
+      'Image',
+      [
+        { label: 'Image Size…', keys: '⌥⌘I', run: () => store.set({ dialog: 'imageSize' }), disabled: !hasDoc },
+        { label: 'Canvas Size…', keys: '⌥⌘C', run: () => store.set({ dialog: 'canvasSize' }), disabled: !hasDoc },
+        'separator',
+        { label: 'Adjustments', disabled: true },
+      ],
+    ],
     [
       'Layer',
       [

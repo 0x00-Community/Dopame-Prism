@@ -29,7 +29,7 @@ const PARALLEL = 6
 
 export class DocumentSession {
   readonly id: string
-  readonly gpu: DocGpu
+  gpu: DocGpu
   snapshot: Snapshot
   activeLayerId: string
   selection: Rect | null = null
@@ -181,6 +181,7 @@ export class DocumentSession {
 
   async #apply(receipt: Receipt, options: CommitOptions = {}): Promise<void> {
     const t0 = performance.now()
+    if (receipt.snapshot.width !== this.snapshot.width || receipt.snapshot.height !== this.snapshot.height) return this.#reshape(receipt)
     const local = options.localLayer
     const newer = local ? (this.#local.get(local) ?? 0) > 1 : false
     const now = new Set(receipt.snapshot.nodes.map((n) => n.id))
@@ -225,6 +226,20 @@ export class DocumentSession {
     }
     perf.sample('golden:maxdiff', maxDiff)
     console.log(`[golden] ${JSON.stringify({ layer, pixels, maxDiff, over1 })}`)
+  }
+
+  async #reshape(receipt: Receipt): Promise<void> {
+    const t0 = performance.now()
+    const old = this.gpu
+    this.snapshot = receipt.snapshot
+    this.gpu = new DocGpu(old.engine, this.snapshot.width, this.snapshot.height)
+    if (!this.snapshot.nodes.some((n) => n.id === this.activeLayerId)) this.activeLayerId = this.snapshot.nodes[this.snapshot.nodes.length - 1]?.id ?? ''
+    this.selection = null
+    await this.#loadAll()
+    old.destroy()
+    this.fitted = false
+    perf.span('sync', 'reshape', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height })
+    this.changed()
   }
 
   async refreshHistory(): Promise<void> {

@@ -119,6 +119,8 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
 | `image.place` | — | `{name, x, y, index?, binary_index: 0}` new layer from a PNG in the request binary | PNG |
 | `fill.flood` | layer | `{x, y, color: [r,g,b,a], tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", clip?}` §5.1 | — |
 | `gradient.apply` | layer | `{kind: "linear" \| "radial", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` §5.2 | — |
+| `canvas.resize` | — (document) | `{width, height, anchor: [ax, ay], fill?: [r,g,b,a]}` §5.3 | — |
+| `image.resize` | — (document) | `{width, height, resample: "nearest" \| "bilinear" \| "bicubic"}` §5.4 | — |
 
 Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` too. Rects are document pixels, `{x, y, w, h}`, clipped to the canvas. Several ops with binaries in one request: the binary is `u32 count | (u32 len | bytes) × count`; with one binary op the binary is just that PNG (`binary_index` 0).
 
@@ -159,6 +161,14 @@ Seed pixel `(x, y)` (integer document pixels; outside the canvas → `INVALID_AR
 ### 5.2 Gradient (`gradient.apply`)
 
 For each pixel centre `p = (x+0.5, y+0.5)` inside `clip` (if given) and the canvas: `linear`: `t = clamp(dot(p - a, b - a) / |b - a|², 0, 1)`; `radial`: `t = clamp(|p - a| / |b - a|, 0, 1)` with `a = (x0, y0)`, `b = (x1, y1)`; `|b - a| = 0` → `INVALID_ARGUMENT`. The gradient colour is `mix(from, to, t)` per channel in 8-bit sRGB-encoded straight alpha (as floats `v/255`), then composited source-over onto the layer with alpha `g_a * opacity`, using the brush formula of §5 with `S = g_a * opacity` and `C_b = g_rgb`. Store as in §5.
+
+### 5.3 Canvas size (`canvas.resize`)
+
+New canvas `width × height` (1..16384). `anchor` is `[ax, ay]` with each in `{0, 0.5, 1}` (Photoshop's 3×3 anchor grid: 0 = left/top, 0.5 = centre, 1 = right/bottom). Every layer's pixels move by `dx = round((width - W) * ax)`, `dy = round((height - H) * ay)` (W, H the old size); pixels outside the new canvas are dropped. Newly exposed area is transparent, except on the bottom layer when `fill` is given (the page sends the background colour when the bottom layer is the opaque Background, as Photoshop does). The receipt has `structure: true` and full-canvas rects for every layer.
+
+### 5.4 Image size (`image.resize`)
+
+Resamples every layer to `width × height` (1..16384). Sampling is in premultiplied alpha (straight colours are premultiplied before filtering and divided after, so transparent edges do not darken), at pixel centres: source coordinate `u = (x + 0.5) * W / width - 0.5`. `nearest`: the source pixel containing the sample point. `bilinear`: 2×2 tent, clamp to edge. `bicubic`: Catmull-Rom (a = -0.5) 4×4, clamp to edge, result clamped to 0..1. When downscaling by more than 2× in a direction, `bilinear` and `bicubic` widen the kernel by the scale factor (area-averaging) so the result does not alias. Round as in §5. Receipt as in §5.3.
 
 ## 6. Compositing (display and export)
 

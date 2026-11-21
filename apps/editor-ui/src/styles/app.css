@@ -1202,3 +1202,49 @@ button.small {
   border-color: #4a4a4a;
   background: var(--input);
 }
+
+.dialog.medium {
+  width: 500px;
+}
+
+.size-grid {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 6px;
+}
+
+.size-link {
+  color: #707070;
+  padding: 4px;
+  border-radius: 3px;
+}
+
+.size-link.on {
+  color: #ffffff;
+  background: #3d3d3d;
+}
+
+.anchor-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.anchor-grid {
+  display: flex;
+  flex-wrap: wrap;
+  width: 78px;
+  gap: 3px;
+}
+
+.anchor {
+  width: 24px;
+  height: 24px;
+  border: 1px solid #5a5a5a;
+  background: #2a2a2a;
+}
+
+.anchor.on {
+  background: #cfcfcf;
+}
