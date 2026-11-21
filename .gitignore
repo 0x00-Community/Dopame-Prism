@@ -1,0 +1,7 @@
+node_modules/
+.acde/
+build/
+native/build/
+*.log
+.DS_Store
+.claude/
