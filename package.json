@@ -1,0 +1,24 @@
+{
+  "name": "dopame-ps",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "dev": "../build/acdev-os dev --verbose",
+    "typecheck": "tsc --noEmit -p .",
+    "build:native": "tools/build-native.sh"
+  },
+  "dependencies": {
+    "lucide-static": "1.72.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@acde/api": "file:/Users/guzhengcheng/work_space/dopame/os/libacde/acde-api",
+    "@types/node": "^26.6.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@webgpu/types": "^0.1.66",
+    "typescript": "5.9.3"
+  }
+}

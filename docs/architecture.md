@@ -1,0 +1,67 @@
+# 编辑器代码结构（里程碑 1）
+
+对应 ARCH-EDIT-001 v1.2.2 的模式 A（页面 + App Backend + C++17 原生 Worker）。规格在 `../Dopame-PS/SPEC`，平台事实只引用 PLATFORM-BASELINE；平台本身的修改在 `../os/`，说明在 `../docs/os/`。
+
+## 1. 进程与数据流
+
+```
+┌──────────────────────── Dopame 应用进程（acdev 宿主窗口 / acdes 会话）────────────────────────┐
+│ 页面 isolate (V8)                                                                              │
+│  React UI (S7)  ── actions.ts ──►  DocumentSession (session.ts) ──► rpc.ts ──fetch('/rpc')──┐ │
+│      │                                  │  ▲ receipt: affected rects                         │ │
+│      │ pointer/keys                     ▼  │                                                  │ │
+│  Viewport.tsx ─ DabPath ─► DocGpu (gpu/engine.ts) ── WGSL: stamp / composite / bake / display │ │
+│                  (每帧反馈全在 GPU，不出进程：ADR-004)                                         │ │
+└──────────────────────────────────────────────────────────────────────────────────────────────┼─┘
+                       运行时转发：同源非资源路径 → 应用的 unix socket（有拷贝，PC-IPC-01）       │
+┌─────────────────────────── App Backend（Bun，Node 也可）S1/S6 ──────────────────────────────▼─┐
+│ server.ts: /rpc 帧代理、/health、/agent/*（入口保留，返回 501）                                  │
+│ worker.ts: WorkerSupervisor（定位 public/bin/<os>-<arch>/editor-worker、拉起、握手、FIFO、     │
+│            崩溃后重启：每分钟最多 3 次）   frames.ts: DPF1 帧编解码                             │
+└───────────────────────────── stdin/stdout（私有管道，DPF1 帧）──────────────────────────────────┘
+┌─────────────────────────── editor-worker（C++17）S2–S5 ─────────────────────────────────────────┐
+│ document/  DocumentGraph、稳定 ID、revision、事务（原子、幂等、expected_revision）、undo/redo    │
+│ operators/ 笔刷/橡皮（CPU 参考实现）、13 种混合模式、填充、平移、合并、缩略图                     │
+│ assets/    256² 稀疏瓦片存储（写时复制，供 undo）、PNG 编解码、SHA-256、journal                  │
+│ scheduler/ 线程池（按瓦片并行）      host/ 帧 I/O      worker/ 主循环与分发                       │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+规范性的线协议见 [protocol.md](protocol.md)，Worker 内部见 [native.md](native.md)。
+
+## 2. 页面模块（`apps/editor-ui/src`）
+
+| 文件 | 层 | 职责 | 依据 |
+|---|---|---|---|
+| `core/rpc.ts` | S1 客户端 | HTTP 帧体（`u32 json_len · json · bin`）、请求 ID、trace ID、耗时拆分（总耗时 / Backend / Worker） | SPEC-06 M2、SPEC-12 M1 |
+| `core/session.ts` | S6 | 一个文档：快照、提交队列（串行、自动带 `expected_revision`）、回执应用（先取齐受影响区域，再在同一个同步块里上传 GPU，不出现半应用的帧）、undo/redo、历史、缩略图、CPU↔GPU golden 校验 | SPEC-02、SPEC-05 M3 |
+| `core/actions.ts` | S6 | 所有用户命令（菜单、快捷键、面板共用）：文件、图层、选区、视图、颜色 | — |
+| `core/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`） | — |
+| `core/perf.ts` | — | 滑动窗口 P50/P95、`[perf]` 日志（`?perf` 打开） | SPEC-12 M2/M5 |
+| `gpu/engine.ts` | S5-GPU | WebGPU 设备与能力；每个文档的 GPU 状态：图层纹理数组（槽位分配、按需扩容）、笔迹 mask、合成纹理；每帧一次合并的 stamp 派发、脏矩形合成、落笔 bake、显示、回读 | ADR-001、SPEC-05 M6 |
+| `gpu/shaders.ts` | S4-GPU | WGSL：`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹）、`BAKE`（把笔迹写进图层）、`DISPLAY`（视图变换、棋盘格、选区蚂蚁线、笔刷轮廓） | protocol §5–6 |
+| `tools/dabs.ts` | S7 | 指针采样 → 笔刷印点（间距 25%，余量跨段累计） | — |
+| `ui/*.tsx` | S7 | 菜单栏、选项栏、工具栏、文档标签与画布（`Viewport`）、Color / Properties / Layers / History 面板、新建文档对话框 | — |
+
+### 一笔画的完整路径
+
+```
+pointerdown ─► DocGpu.beginStroke(style)
+pointermove ─► getCoalescedEvents() ─► DabPath.add() ─► DocGpu.addDabs()        （只记录，不提交）
+rAF         ─► DocGpu.frame(): STAMP（本帧全部印点一次派发）→ COMPOSITE（脏矩形）→ DISPLAY
+pointerup   ─► DocGpu.endStroke(): 复制图层区域 → BAKE（写回图层并清 mask）
+            ─► session.commit('stroke.apply', 同一份印点) ─► Backend ─► Worker（CPU 参考实现写入权威像素）
+receipt     ─► layer.read(受影响矩形) ─► 同步上传覆盖 GPU 结果；HUD 打开时先回读 GPU 比对（golden Δ）
+```
+
+页面上的 GPU 结果只是预览；文档的唯一真相在 Worker（ARCH ADR-001）。同一图层上还有更新的本地笔迹未确认时，旧回执不覆盖该图层（`session.ts` 的 `#local` 计数），避免闪回。
+
+## 3. 与平台缺口的关系（里程碑 1 观察到的）
+
+| 现象 | 平台条目 | 处理 |
+|---|---|---|
+| 笔刷的指针采样每帧只有一个、`getCoalescedEvents()` 为空壳、压感固定 | G4 / PC-INP-01 | 在 `../os/` 修复（见 `../docs/os/input-pointer-cursor.md`）；编辑器已经按标准读 `getCoalescedEvents()` |
+| CSS `cursor` 被忽略，画笔轮廓下仍有系统箭头 | G22 / PC-INP-04 | 同上；编辑器按标准写 `cursor`，轮廓由 `DISPLAY` 着色器画 |
+| 空闲时进程的 GPU 内存约 415 MB | PC-PRC-04、G25 | 在 `../os/mem/` 追查（见 `../docs/os/gpu-memory-footprint.md`） |
+| 没有 `<input type=color>` | G27 | Color 面板用 2D canvas 自绘 HSB |
+| 模态对话框的 `position: fixed; z-index: 100` 遮罩只盖住工具栏和画布区，菜单栏、选项栏、右侧面板仍画在遮罩之上（截图核实，宿主窗口，libacde `666d8f0`） | G27（UI 兼容，待归类） | 外观问题，暂不处理；记录待查 Blitz 的绘制顺序 |

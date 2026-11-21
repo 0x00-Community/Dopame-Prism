@@ -1,0 +1,16 @@
+{
+  "type": "app",
+  "id": "dopame-ps",
+  "label": "Dopame PS",
+  "icon": "app",
+  "entry": "apps/editor-ui/index.html",
+  "public": "public",
+  "backend": { "entry": "apps/editor-backend/server.ts" },
+  "capabilities": { "fs": true },
+  "optional": [],
+  "services": [],
+  "requests": [],
+  "schemes": [],
+  "heapMb": 512,
+  "size": [1440, 900]
+}

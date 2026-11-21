@@ -1,0 +1,105 @@
+export type BlendMode =
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'color-dodge'
+  | 'color-burn'
+  | 'hard-light'
+  | 'soft-light'
+  | 'difference'
+  | 'exclusion'
+  | 'linear-dodge'
+
+export const BLEND_MODES: readonly { readonly id: BlendMode; readonly label: string; readonly group: number }[] = [
+  { id: 'normal', label: 'Normal', group: 0 },
+  { id: 'darken', label: 'Darken', group: 1 },
+  { id: 'multiply', label: 'Multiply', group: 1 },
+  { id: 'color-burn', label: 'Color Burn', group: 1 },
+  { id: 'lighten', label: 'Lighten', group: 2 },
+  { id: 'screen', label: 'Screen', group: 2 },
+  { id: 'color-dodge', label: 'Color Dodge', group: 2 },
+  { id: 'linear-dodge', label: 'Linear Dodge (Add)', group: 2 },
+  { id: 'overlay', label: 'Overlay', group: 3 },
+  { id: 'soft-light', label: 'Soft Light', group: 3 },
+  { id: 'hard-light', label: 'Hard Light', group: 3 },
+  { id: 'difference', label: 'Difference', group: 4 },
+  { id: 'exclusion', label: 'Exclusion', group: 4 },
+]
+
+export const BLEND_INDEX: Readonly<Record<BlendMode, number>> = {
+  normal: 0,
+  multiply: 1,
+  screen: 2,
+  overlay: 3,
+  darken: 4,
+  lighten: 5,
+  'color-dodge': 6,
+  'color-burn': 7,
+  'hard-light': 8,
+  'soft-light': 9,
+  difference: 10,
+  exclusion: 11,
+  'linear-dodge': 12,
+}
+
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface LayerNode {
+  readonly id: string
+  readonly kind: string
+  readonly parent_id: string | null
+  readonly name: string
+  readonly visible: boolean
+  readonly opacity: number
+  readonly blend_mode: BlendMode
+  readonly generation: number
+  readonly bounds: Rect
+}
+
+export interface Snapshot {
+  readonly schema_version: string
+  readonly document_id: string
+  readonly name: string
+  readonly revision: number
+  readonly width: number
+  readonly height: number
+  readonly working_color_space: string
+  readonly nodes: readonly LayerNode[]
+}
+
+export interface Receipt {
+  readonly transaction_id: string
+  readonly revision: number
+  readonly journal_id?: string
+  readonly affected: {
+    readonly objects: readonly string[]
+    readonly created: readonly string[]
+    readonly deleted: readonly string[]
+    readonly structure: boolean
+    readonly rects: readonly ({ layer_id: string } & Rect)[]
+  }
+  readonly snapshot: Snapshot
+}
+
+export interface EditOperation {
+  readonly op: string
+  readonly target_id: string
+  readonly args: Record<string, unknown>
+}
+
+export interface HistoryEntry {
+  readonly transaction_id: string
+  readonly label: string
+  readonly revision: number
+  readonly origin: string
+}
+
+export type Rgb = readonly [number, number, number]

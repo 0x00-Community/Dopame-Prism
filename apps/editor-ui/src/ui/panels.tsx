@@ -1,0 +1,310 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import * as actions from '../core/actions.ts'
+import { hsvToRgb, rgbToHex, rgbToHsv, store, useApp, useDoc } from '../core/store.ts'
+import type { Thumb } from '../core/session.ts'
+import { BLEND_MODES, type BlendMode, type Rgb } from '../core/types.ts'
+import { Dropdown, Icon, ImageCanvas, Panel, Slider } from './widgets.tsx'
+
+const FIELD_W = 216
+const FIELD_H = 120
+const HUE_W = 16
+
+function fieldPixels(hue: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(FIELD_W * FIELD_H * 4)
+  for (let y = 0; y < FIELD_H; y++) {
+    const v = 1 - y / (FIELD_H - 1)
+    for (let x = 0; x < FIELD_W; x++) {
+      const [r, g, b] = hsvToRgb(hue, x / (FIELD_W - 1), v)
+      const i = (y * FIELD_W + x) * 4
+      out[i] = r
+      out[i + 1] = g
+      out[i + 2] = b
+      out[i + 3] = 255
+    }
+  }
+  return out
+}
+
+function huePixels(): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(HUE_W * FIELD_H * 4)
+  for (let y = 0; y < FIELD_H; y++) {
+    const [r, g, b] = hsvToRgb(360 * (1 - y / FIELD_H), 1, 1)
+    for (let x = 0; x < HUE_W; x++) {
+      const i = (y * HUE_W + x) * 4
+      out[i] = r
+      out[i + 1] = g
+      out[i + 2] = b
+      out[i + 3] = 255
+    }
+  }
+  return out
+}
+
+const HUE = huePixels()
+
+function drag(el: HTMLElement | null, first: PointerEvent | React.PointerEvent, apply: (fx: number, fy: number) => void): void {
+  if (!el) return
+  const box = el.getBoundingClientRect()
+  const at = (e: { clientX: number; clientY: number }) =>
+    apply(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)), Math.min(1, Math.max(0, (e.clientY - box.top) / box.height)))
+  at(first)
+  const move = (e: PointerEvent) => at(e)
+  const up = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+}
+
+export function ColorPanel() {
+  const fg = useApp((s) => s.fg)
+  const [h, s, v] = rgbToHsv(fg)
+  const [hue, setHue] = useState(h)
+  useEffect(() => {
+    if (s > 0 && v > 0) setHue(h)
+  }, [h, s, v])
+  const field = useMemo(() => fieldPixels(hue), [hue])
+  const fieldRef = useRef<HTMLDivElement>(null)
+  const hueRef = useRef<HTMLDivElement>(null)
+  const setFg = (c: Rgb) => store.set({ fg: c })
+  return (
+    <Panel tabs={['Color', 'Swatches']}>
+      <div className="color-panel">
+        <div
+          className="color-field"
+          ref={fieldRef}
+          onPointerDown={(e) => drag(fieldRef.current, e, (fx, fy) => setFg(hsvToRgb(hue, fx, 1 - fy)))}
+        >
+          <ImageCanvas width={FIELD_W} height={FIELD_H} data={field} />
+          <div className="color-field-mark" style={{ left: s * FIELD_W - 5, top: (1 - v) * FIELD_H - 5 }} />
+        </div>
+        <div
+          className="color-hue"
+          ref={hueRef}
+          onPointerDown={(e) =>
+            drag(hueRef.current, e, (_fx, fy) => {
+              const nh = 360 * (1 - fy)
+              setHue(nh)
+              setFg(hsvToRgb(nh, s || 1, v || 1))
+            })
+          }
+        >
+          <ImageCanvas width={HUE_W} height={FIELD_H} data={HUE} />
+          <div className="color-hue-mark" style={{ top: (1 - hue / 360) * FIELD_H - 2 }} />
+        </div>
+      </div>
+      <div className="color-readout">
+        <span className="swatch-small" style={{ background: rgbToHex(fg) }} />
+        <span>#{rgbToHex(fg).slice(1).toUpperCase()}</span>
+        <span className="muted">
+          R {fg[0]} G {fg[1]} B {fg[2]}
+        </span>
+      </div>
+    </Panel>
+  )
+}
+
+export function PropertiesPanel() {
+  const doc = useDoc()
+  const layer = doc?.activeLayer
+  return (
+    <Panel tabs={['Properties', 'Adjustments']}>
+      {!doc ? (
+        <div className="empty">No document</div>
+      ) : (
+        <div className="props">
+          <div className="props-title">
+            <Icon name="image" size={14} /> {layer ? 'Pixel Layer' : 'Document'}
+          </div>
+          <div className="props-grid">
+            <span>W</span>
+            <span>{layer && layer.bounds.w > 0 ? layer.bounds.w : doc.snapshot.width} px</span>
+            <span>H</span>
+            <span>{layer && layer.bounds.h > 0 ? layer.bounds.h : doc.snapshot.height} px</span>
+            <span>X</span>
+            <span>{layer ? layer.bounds.x : 0} px</span>
+            <span>Y</span>
+            <span>{layer ? layer.bounds.y : 0} px</span>
+          </div>
+          <div className="props-sub">
+            Canvas {doc.snapshot.width} × {doc.snapshot.height} · RGB/8 · {doc.snapshot.working_color_space}
+          </div>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function thumbPixels(thumb: Thumb | undefined): { w: number; h: number; data: Uint8ClampedArray } | null {
+  if (!thumb || thumb.width === 0) return null
+  const { width: w, height: h, data } = thumb
+  const out = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4
+      const check = ((x >> 2) + (y >> 2)) & 1 ? 204 : 255
+      const a = data[i + 3]! / 255
+      out[i] = data[i]! * a + check * (1 - a)
+      out[i + 1] = data[i + 1]! * a + check * (1 - a)
+      out[i + 2] = data[i + 2]! * a + check * (1 - a)
+      out[i + 3] = 255
+    }
+  }
+  return { w, h, data: out }
+}
+
+function LayerThumb({ thumb }: { thumb: Thumb | undefined }) {
+  const px = useMemo(() => thumbPixels(thumb), [thumb])
+  return <div className="layer-thumb">{px ? <ImageCanvas width={px.w} height={px.h} data={px.data} /> : null}</div>
+}
+
+export function LayersPanel() {
+  const doc = useDoc()
+  const [editing, setEditing] = useState<string | null>(null)
+  const [dragging, setDragging] = useState<{ id: string; over: number } | null>(null)
+  const [opacityDraft, setOpacityDraft] = useState<number | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const layer = doc?.activeLayer
+  const rows = doc ? [...doc.layers].reverse() : []
+  return (
+    <Panel tabs={['Layers', 'Channels', 'Paths']} grow>
+      <div className="layers-controls">
+        <Dropdown<BlendMode>
+          value={layer?.blend_mode ?? 'normal'}
+          options={BLEND_MODES}
+          width={124}
+          onChange={(mode) => layer && actions.setBlend(layer.id, mode)}
+        />
+        <span className="muted">Opacity:</span>
+        <Slider
+          width={88}
+          value={Math.round((opacityDraft ?? layer?.opacity ?? 1) * 100)}
+          min={0}
+          max={100}
+          format={(v) => `${v}%`}
+          onChange={(v) => setOpacityDraft(v / 100)}
+          onCommit={(v) => {
+            setOpacityDraft(null)
+            if (layer) actions.setOpacity(layer.id, v / 100)
+          }}
+        />
+      </div>
+      <div className="layers-locks">
+        <span className="muted">Lock:</span>
+        <Icon name="lock" size={13} />
+      </div>
+      <div className="layers-list" ref={listRef}>
+        {rows.map((node, row) => {
+          const active = node.id === doc!.activeLayerId
+          const dropHere = dragging && dragging.over === row && dragging.id !== node.id
+          return (
+            <div
+              key={node.id}
+              className={['layer-row', active ? 'active' : '', dropHere ? 'drop' : ''].join(' ')}
+              onPointerDown={(e) => {
+                if ((e.target as HTMLElement).closest('.layer-eye')) return
+                doc!.setActive(node.id)
+                const startY = e.clientY
+                const move = (ev: PointerEvent) => {
+                  if (Math.abs(ev.clientY - startY) < 4) return
+                  const box = listRef.current!.getBoundingClientRect()
+                  const over = Math.max(0, Math.min(rows.length - 1, Math.floor((ev.clientY - box.top) / 44)))
+                  setDragging({ id: node.id, over })
+                }
+                const up = (ev: PointerEvent) => {
+                  window.removeEventListener('pointermove', move)
+                  window.removeEventListener('pointerup', up)
+                  setDragging((d) => {
+                    if (d && Math.abs(ev.clientY - startY) >= 4) actions.reorderLayer(d.id, rows.length - 1 - d.over)
+                    return null
+                  })
+                }
+                window.addEventListener('pointermove', move)
+                window.addEventListener('pointerup', up)
+              }}
+              onDoubleClick={() => setEditing(node.id)}
+            >
+              <span className="layer-eye" onPointerDown={() => actions.setVisibility(node.id, !node.visible)}>
+                {node.visible ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
+              </span>
+              <LayerThumb thumb={doc!.thumbs.get(node.id)} />
+              {editing === node.id ? (
+                <input
+                  className="layer-name-input"
+                  defaultValue={node.name}
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      actions.renameLayer(node.id, (e.target as HTMLInputElement).value)
+                      setEditing(null)
+                    }
+                    if (e.key === 'Escape') setEditing(null)
+                    e.stopPropagation()
+                  }}
+                  onBlur={(e) => {
+                    actions.renameLayer(node.id, e.target.value)
+                    setEditing(null)
+                  }}
+                />
+              ) : (
+                <span className="layer-name">{node.name}</span>
+              )}
+              {node.blend_mode !== 'normal' || node.opacity < 1 ? (
+                <span className="layer-badge">{node.opacity < 1 ? `${Math.round(node.opacity * 100)}%` : ''}</span>
+              ) : null}
+            </div>
+          )
+        })}
+      </div>
+      <footer className="panel-footer">
+        <button title="Link layers" aria-label="Link layers" disabled>
+          <Icon name="link" size={15} />
+        </button>
+        <button title="Add a layer style" aria-label="Add a layer style" disabled>
+          <Icon name="fx" size={15} />
+        </button>
+        <button title="Add layer mask" aria-label="Add layer mask" disabled>
+          <Icon name="mask" size={15} />
+        </button>
+        <button title="Create new fill or adjustment layer" aria-label="Create new fill or adjustment layer" disabled>
+          <Icon name="adjust" size={15} />
+        </button>
+        <button title="Merge down (⌘E)" aria-label="Merge down" onPointerUp={() => actions.mergeDown()}>
+          <Icon name="merge" size={15} />
+        </button>
+        <button title="Create a new layer (⇧⌘N)" aria-label="Create a new layer" onPointerUp={() => actions.newLayer()}>
+          <Icon name="plus" size={15} />
+        </button>
+        <button title="Delete layer" aria-label="Delete layer" onPointerUp={() => actions.deleteLayer()}>
+          <Icon name="trash" size={15} />
+        </button>
+      </footer>
+    </Panel>
+  )
+}
+
+export function HistoryPanel() {
+  const doc = useDoc()
+  if (!doc) return <Panel tabs={['History']}>{<div className="empty">No document</div>}</Panel>
+  const step = async (target: number) => {
+    while (doc.historyCursor > target) if (!(await doc.undo())) break
+    while (doc.historyCursor < target) if (!(await doc.redo())) break
+  }
+  return (
+    <Panel tabs={['History', 'Actions']}>
+      <div className="history-list">
+        {doc.history.map((entry, i) => (
+          <div
+            key={entry.transaction_id + i}
+            className={['history-row', i + 1 === doc.historyCursor ? 'active' : '', i + 1 > doc.historyCursor ? 'undone' : ''].join(' ')}
+            onPointerUp={() => void step(i + 1)}
+          >
+            <Icon name={entry.origin === 'agent' ? 'sparkles' : 'history'} size={13} />
+            <span>{entry.label || 'Edit'}</span>
+          </div>
+        ))}
+      </div>
+    </Panel>
+  )
+}

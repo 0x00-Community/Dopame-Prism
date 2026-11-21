@@ -1,0 +1,121 @@
+import { useSyncExternalStore } from 'react'
+import type { GpuEngine } from '../gpu/engine.ts'
+import type { DocumentSession } from './session.ts'
+import type { Rgb } from './types.ts'
+
+export type ToolId = 'move' | 'marquee' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'hand' | 'zoom'
+
+export interface BrushSettings {
+  size: number
+  hardness: number
+  opacity: number
+  flow: number
+}
+
+export interface AppState {
+  readonly engine: GpuEngine | null
+  readonly gpuError: string | null
+  readonly backend: { runtime: string; worker: string } | null
+  readonly docs: readonly DocumentSession[]
+  readonly activeDoc: string | null
+  readonly tool: ToolId
+  readonly fg: Rgb
+  readonly bg: Rgb
+  readonly brush: BrushSettings
+  readonly eraser: BrushSettings
+  readonly dialog: 'new' | 'about' | null
+  readonly menu: string | null
+  readonly status: string
+  readonly hud: boolean
+  readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean }
+}
+
+type Listener = () => void
+
+class Store {
+  #state: AppState = {
+    engine: null,
+    gpuError: null,
+    backend: null,
+    docs: [],
+    activeDoc: null,
+    tool: 'brush',
+    fg: [0, 0, 0],
+    bg: [255, 255, 255],
+    brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1 },
+    eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1 },
+    dialog: null,
+    menu: null,
+    status: 'Starting…',
+    hud: false,
+    panels: { color: true, properties: true, layers: true, history: true },
+  }
+  readonly #listeners = new Set<Listener>()
+
+  get state(): AppState {
+    return this.#state
+  }
+
+  set(patch: Partial<AppState> | ((state: AppState) => Partial<AppState>)): void {
+    const next = typeof patch === 'function' ? patch(this.#state) : patch
+    this.#state = { ...this.#state, ...next }
+    for (const listener of this.#listeners) listener()
+  }
+
+  subscribe = (listener: Listener): (() => void) => {
+    this.#listeners.add(listener)
+    return () => this.#listeners.delete(listener)
+  }
+
+  get doc(): DocumentSession | null {
+    const id = this.#state.activeDoc
+    return this.#state.docs.find((d) => d.id === id) ?? null
+  }
+}
+
+export const store = new Store()
+
+export function useApp<T>(select: (state: AppState) => T): T {
+  return useSyncExternalStore(store.subscribe, () => select(store.state))
+}
+
+export function useDoc(): DocumentSession | null {
+  const docs = useApp((s) => s.docs)
+  const active = useApp((s) => s.activeDoc)
+  const doc = docs.find((d) => d.id === active) ?? null
+  useSyncExternalStore(
+    (listener) => (doc ? doc.subscribe(listener) : () => undefined),
+    () => doc?.version ?? -1,
+  )
+  return doc
+}
+
+export function rgbToHex(c: Rgb): string {
+  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('')
+}
+
+export function rgbToHsv([r, g, b]: Rgb): [number, number, number] {
+  const rf = r / 255
+  const gf = g / 255
+  const bf = b / 255
+  const max = Math.max(rf, gf, bf)
+  const min = Math.min(rf, gf, bf)
+  const d = max - min
+  let h = 0
+  if (d > 0) {
+    if (max === rf) h = ((gf - bf) / d) % 6
+    else if (max === gf) h = (bf - rf) / d + 2
+    else h = (rf - gf) / d + 4
+    h *= 60
+    if (h < 0) h += 360
+  }
+  return [h, max === 0 ? 0 : d / max, max]
+}
+
+export function hsvToRgb(h: number, s: number, v: number): Rgb {
+  const c = v * s
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
+  const m = v - c
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x]
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)]
+}

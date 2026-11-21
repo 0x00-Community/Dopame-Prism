@@ -1,0 +1,281 @@
+const BLEND = `
+fn softD(cb: f32) -> f32 {
+  if (cb <= 0.25) { return ((16.0 * cb - 12.0) * cb + 4.0) * cb; }
+  return sqrt(cb);
+}
+
+fn blend1(mode: u32, cb: f32, cs: f32) -> f32 {
+  switch mode {
+    case 1u: { return cb * cs; }
+    case 2u: { return cb + cs - cb * cs; }
+    case 3u: {
+      if (cb <= 0.5) { return cs * 2.0 * cb; }
+      let t = 2.0 * cb - 1.0;
+      return cs + t - cs * t;
+    }
+    case 4u: { return min(cb, cs); }
+    case 5u: { return max(cb, cs); }
+    case 6u: {
+      if (cb == 0.0) { return 0.0; }
+      if (cs >= 1.0) { return 1.0; }
+      return min(1.0, cb / (1.0 - cs));
+    }
+    case 7u: {
+      if (cb >= 1.0) { return 1.0; }
+      if (cs <= 0.0) { return 0.0; }
+      return 1.0 - min(1.0, (1.0 - cb) / cs);
+    }
+    case 8u: {
+      if (cs <= 0.5) { return cb * 2.0 * cs; }
+      let t = 2.0 * cs - 1.0;
+      return cb + t - cb * t;
+    }
+    case 9u: {
+      if (cs <= 0.5) { return cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb); }
+      return cb + (2.0 * cs - 1.0) * (softD(cb) - cb);
+    }
+    case 10u: { return abs(cb - cs); }
+    case 11u: { return cb + cs - 2.0 * cb * cs; }
+    case 12u: { return min(1.0, cb + cs); }
+    default: { return cs; }
+  }
+}
+
+fn blend3(mode: u32, cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(blend1(mode, cb.r, cs.r), blend1(mode, cb.g, cs.g), blend1(mode, cb.b, cs.b));
+}
+
+fn over(acc: vec4<f32>, src: vec4<f32>, opacity: f32, mode: u32) -> vec4<f32> {
+  let as_ = src.a * opacity;
+  if (as_ <= 0.0) { return acc; }
+  let ab = acc.a;
+  let cb = acc.rgb;
+  let csp = (1.0 - ab) * src.rgb + ab * blend3(mode, cb, src.rgb);
+  let ao = as_ + ab * (1.0 - as_);
+  if (ao <= 0.0) { return vec4<f32>(0.0); }
+  return vec4<f32>((as_ * csp + ab * cb * (1.0 - as_)) / ao, ao);
+}
+
+fn applyStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>) -> vec4<f32> {
+  if (s <= 0.0) { return dst; }
+  if (tool == 2u) { return vec4<f32>(dst.rgb, dst.a * (1.0 - s)); }
+  let a = s + dst.a * (1.0 - s);
+  if (a <= 0.0) { return vec4<f32>(0.0); }
+  return vec4<f32>((color * s + dst.rgb * dst.a * (1.0 - s)) / a, a);
+}
+`
+
+export const STAMP = `
+struct Stamp {
+  origin: vec2<u32>,
+  size: vec2<u32>,
+  canvas: vec2<u32>,
+  count: u32,
+  radius: f32,
+  inner: f32,
+  flow: f32,
+  clipMin: vec2<i32>,
+  clipMax: vec2<i32>,
+}
+
+@group(0) @binding(0) var<storage, read_write> mask: array<f32>;
+@group(0) @binding(1) var<storage, read> dabs: array<vec2<f32>>;
+@group(0) @binding(2) var<uniform> S: Stamp;
+
+fn dabAlpha(d: f32) -> f32 {
+  if (d >= 1.0) { return 0.0; }
+  if (d <= S.inner) { return 1.0; }
+  let t = (d - S.inner) / (1.0 - S.inner);
+  return 1.0 - t * t * (3.0 - 2.0 * t);
+}
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (gid.x >= S.size.x || gid.y >= S.size.y) { return; }
+  let p = S.origin + gid.xy;
+  let pi = vec2<i32>(p);
+  if (any(pi < S.clipMin) || any(pi >= S.clipMax)) { return; }
+  let c = vec2<f32>(p) + vec2<f32>(0.5);
+  let index = p.y * S.canvas.x + p.x;
+  var keep = 1.0 - mask[index];
+  var touched = false;
+  for (var i = 0u; i < S.count; i++) {
+    let delta = c - dabs[i];
+    let d = sqrt(delta.x * delta.x + delta.y * delta.y) / S.radius;
+    let a = dabAlpha(d);
+    if (a > 0.0) {
+      keep = keep * (1.0 - S.flow * a);
+      touched = true;
+    }
+  }
+  if (touched) { mask[index] = 1.0 - keep; }
+}
+`
+
+export const COMPOSITE = `
+${BLEND}
+
+struct LayerMeta {
+  opacity: f32,
+  mode: u32,
+  visible: u32,
+  slot: u32,
+  offset: vec2<i32>,
+  pad: vec2<u32>,
+}
+
+struct Params {
+  origin: vec2<u32>,
+  size: vec2<u32>,
+  canvas: vec2<u32>,
+  count: u32,
+  activeIndex: u32,
+  tool: u32,
+  strokeOpacity: f32,
+  pad: vec2<u32>,
+  color: vec4<f32>,
+}
+
+@group(0) @binding(0) var layers: texture_2d_array<f32>;
+@group(0) @binding(1) var<storage, read> metas: array<LayerMeta>;
+@group(0) @binding(2) var<storage, read> mask: array<f32>;
+@group(0) @binding(3) var outTex: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(4) var<uniform> P: Params;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (gid.x >= P.size.x || gid.y >= P.size.y) { return; }
+  let p = vec2<i32>(P.origin + gid.xy);
+  let canvas = vec2<i32>(P.canvas);
+  var acc = vec4<f32>(0.0);
+  for (var i = 0u; i < P.count; i++) {
+    let m = metas[i];
+    if (m.visible == 0u || m.opacity <= 0.0) { continue; }
+    let q = p - m.offset;
+    if (any(q < vec2<i32>(0)) || any(q >= canvas)) { continue; }
+    var src = textureLoad(layers, q, i32(m.slot), 0);
+    if (i == P.activeIndex && P.tool != 0u) {
+      let s = mask[u32(q.y) * P.canvas.x + u32(q.x)] * P.strokeOpacity;
+      src = applyStroke(src, s, P.tool, P.color.rgb);
+    }
+    acc = over(acc, src, m.opacity, m.mode);
+  }
+  textureStore(outTex, p, acc);
+}
+`
+
+export const BAKE = `
+${BLEND}
+
+struct Bake {
+  origin: vec2<u32>,
+  size: vec2<u32>,
+  canvas: vec2<u32>,
+  tool: u32,
+  opacity: f32,
+  color: vec4<f32>,
+}
+
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> mask: array<f32>;
+@group(0) @binding(2) var dst: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(3) var<uniform> B: Bake;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (gid.x >= B.size.x || gid.y >= B.size.y) { return; }
+  let p = B.origin + gid.xy;
+  let index = p.y * B.canvas.x + p.x;
+  let src = textureLoad(source, vec2<i32>(gid.xy), 0);
+  let s = mask[index] * B.opacity;
+  mask[index] = 0.0;
+  textureStore(dst, vec2<i32>(p), applyStroke(src, s, B.tool, B.color.rgb));
+}
+`
+
+export const DISPLAY = `
+struct View {
+  viewport: vec2<f32>,
+  canvas: vec2<f32>,
+  pan: vec2<f32>,
+  zoom: f32,
+  dpr: f32,
+  selMin: vec2<f32>,
+  selMax: vec2<f32>,
+  cursor: vec2<f32>,
+  cursorRadius: f32,
+  time: f32,
+  background: vec4<f32>,
+  hasSelection: u32,
+  showCursor: u32,
+  pad: vec2<u32>,
+}
+
+@group(0) @binding(0) var image: texture_2d<f32>;
+@group(0) @binding(1) var smp: sampler;
+@group(0) @binding(2) var<uniform> V: View;
+
+struct Out {
+  @builtin(position) position: vec4<f32>,
+}
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> Out {
+  var xy = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  var o: Out;
+  o.position = vec4<f32>(xy[i], 0.0, 1.0);
+  return o;
+}
+
+fn checker(screen: vec2<f32>) -> vec3<f32> {
+  let cell = floor(screen / (8.0 * V.dpr));
+  let odd = (i32(cell.x) + i32(cell.y)) & 1;
+  return select(vec3<f32>(1.0), vec3<f32>(0.8), odd == 1);
+}
+
+fn sampleDoc(doc: vec2<f32>) -> vec4<f32> {
+  if (V.zoom * V.dpr >= 1.0) {
+    let texel = vec2<i32>(floor(doc));
+    return textureLoad(image, clamp(texel, vec2<i32>(0), vec2<i32>(V.canvas) - vec2<i32>(1)), 0);
+  }
+  let footprint = 1.0 / (V.zoom * V.dpr);
+  let uv = doc / V.canvas;
+  let d = vec2<f32>(footprint * 0.25) / V.canvas;
+  var sum = vec4<f32>(0.0);
+  sum += textureSampleLevel(image, smp, uv + vec2<f32>(-d.x, -d.y), 0.0);
+  sum += textureSampleLevel(image, smp, uv + vec2<f32>(d.x, -d.y), 0.0);
+  sum += textureSampleLevel(image, smp, uv + vec2<f32>(-d.x, d.y), 0.0);
+  sum += textureSampleLevel(image, smp, uv + vec2<f32>(d.x, d.y), 0.0);
+  return sum * 0.25;
+}
+
+fn ants(screen: vec2<f32>) -> f32 {
+  let phase = floor((screen.x + screen.y) / (4.0 * V.dpr) + V.time * 8.0);
+  return select(0.0, 1.0, (i32(phase) & 1) == 0);
+}
+
+@fragment
+fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  let screen = position.xy;
+  let doc = (screen - V.pan) / (V.zoom * V.dpr);
+  var color = V.background.rgb;
+  if (all(doc >= vec2<f32>(0.0)) && all(doc < V.canvas)) {
+    let src = sampleDoc(doc);
+    color = mix(checker(screen), src.rgb, src.a);
+  }
+  if (V.hasSelection != 0u) {
+    let a = V.selMin * V.zoom * V.dpr + V.pan;
+    let b = V.selMax * V.zoom * V.dpr + V.pan;
+    let inside = all(screen >= a - vec2<f32>(0.5)) && all(screen <= b + vec2<f32>(0.5));
+    let onEdge = inside && (abs(screen.x - a.x) < 0.5 * V.dpr + 0.5 || abs(screen.x - b.x) < 0.5 * V.dpr + 0.5 || abs(screen.y - a.y) < 0.5 * V.dpr + 0.5 || abs(screen.y - b.y) < 0.5 * V.dpr + 0.5);
+    if (onEdge) { color = vec3<f32>(ants(screen)); }
+  }
+  if (V.showCursor != 0u) {
+    let r = max(V.cursorRadius * V.zoom * V.dpr, 2.0 * V.dpr);
+    let dist = abs(length(screen - V.cursor) - r);
+    if (dist < 0.75 * V.dpr) { color = vec3<f32>(1.0) - color; }
+    if (dist >= 0.75 * V.dpr && dist < 1.5 * V.dpr) { color = mix(color, vec3<f32>(0.0), 0.35); }
+  }
+  return vec4<f32>(color, 1.0);
+}
+`

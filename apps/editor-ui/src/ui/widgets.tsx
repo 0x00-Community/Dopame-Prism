@@ -1,0 +1,207 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+
+const GLYPHS = {
+  move: 0xe121,
+  marquee: 0xe1cb,
+  eyedropper: 0xe13b,
+  brush: 0xe1d3,
+  eraser: 0xe28f,
+  bucket: 0xe2e6,
+  hand: 0xe1d7,
+  zoom: 0xe1b6,
+  zoomOut: 0xe1b7,
+  eye: 0xe0ba,
+  eyeOff: 0xe0bb,
+  plus: 0xe13d,
+  trash: 0xe18e,
+  folder: 0xe0d7,
+  history: 0xe1f5,
+  undo: 0xe2a1,
+  redo: 0xe2a0,
+  lock: 0xe10b,
+  link: 0xe102,
+  chevronDown: 0xe06d,
+  chevronRight: 0xe06f,
+  swap: 0xe24a,
+  x: 0xe1b2,
+  copy: 0xe09e,
+  image: 0xe0f6,
+  filePlus: 0xe0c9,
+  fx: 0xe22d,
+  mask: 0xe173,
+  adjust: 0xe09d,
+  group: 0xe0d9,
+  layers: 0xe529,
+  sliders: 0xe29a,
+  palette: 0xe1dd,
+  merge: 0xe43f,
+  info: 0xe0f9,
+  ellipsis: 0xe0b6,
+  crop: 0xe0ab,
+  lasso: 0xe1ce,
+  type: 0xe198,
+  pen: 0xe131,
+  stamp: 0xe3bb,
+  sparkles: 0xe412,
+} as const
+
+export type IconName = keyof typeof GLYPHS
+
+export function Icon({ name, size }: { name: IconName; size?: number }) {
+  return (
+    <i className="icon" style={size ? { fontSize: size } : undefined}>
+      {String.fromCodePoint(GLYPHS[name])}
+    </i>
+  )
+}
+
+export function Slider({
+  value,
+  min,
+  max,
+  step = 1,
+  format,
+  onChange,
+  onCommit,
+  width = 120,
+}: {
+  value: number
+  min: number
+  max: number
+  step?: number
+  format?: (v: number) => string
+  onChange: (v: number) => void
+  onCommit?: (v: number) => void
+  width?: number
+}) {
+  const track = useRef<HTMLDivElement>(null)
+  const latest = useRef(value)
+  latest.current = value
+  const t = (value - min) / (max - min)
+  const set = (clientX: number) => {
+    const el = track.current
+    if (!el) return
+    const box = el.getBoundingClientRect()
+    const ratio = Math.min(1, Math.max(0, (clientX - box.left) / box.width))
+    const raw = min + ratio * (max - min)
+    const v = Math.round(raw / step) * step
+    latest.current = v
+    onChange(v)
+  }
+  return (
+    <div
+      className="slider"
+      style={{ width }}
+      ref={track}
+      onPointerDown={(e) => {
+        set(e.clientX)
+        const move = (ev: PointerEvent) => set(ev.clientX)
+        const up = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          onCommit?.(latest.current)
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+      }}
+    >
+      <div className="slider-fill" style={{ width: `${t * 100}%` }} />
+      <div className="slider-thumb" style={{ left: `${t * 100}%` }} />
+      {format ? <span className="slider-value">{format(value)}</span> : null}
+    </div>
+  )
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      {children}
+    </label>
+  )
+}
+
+export function Dropdown<T extends string>({
+  value,
+  options,
+  onChange,
+  width = 140,
+}: {
+  value: T
+  options: readonly { id: T; label: string; group?: number }[]
+  onChange: (v: T) => void
+  width?: number
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [open])
+  const current = options.find((o) => o.id === value)
+  let lastGroup = options[0]?.group
+  return (
+    <div className="dropdown" style={{ width }} ref={ref}>
+      <div className={open ? 'dropdown-button open' : 'dropdown-button'} onPointerDown={() => setOpen(!open)}>
+        <span>{current?.label ?? value}</span>
+        <Icon name="chevronDown" size={12} />
+      </div>
+      {open ? (
+        <div className="dropdown-list">
+          {options.map((o) => {
+            const separator = o.group !== lastGroup
+            lastGroup = o.group
+            return (
+              <div key={o.id}>
+                {separator ? <div className="menu-separator" /> : null}
+                <div
+                  className={o.id === value ? 'dropdown-item selected' : 'dropdown-item'}
+                  onPointerUp={() => {
+                    setOpen(false)
+                    onChange(o.id)
+                  }}
+                >
+                  {o.label}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export function Panel({ tabs, active = 0, children, grow }: { tabs: readonly string[]; active?: number; children: ReactNode; grow?: boolean }) {
+  return (
+    <section className={grow ? 'panel grow' : 'panel'}>
+      <header className="panel-tabs">
+        {tabs.map((t, i) => (
+          <span key={t} className={i === active ? 'panel-tab active' : 'panel-tab'}>
+            {t}
+          </span>
+        ))}
+        <span className="panel-menu">
+          <Icon name="ellipsis" size={14} />
+        </span>
+      </header>
+      <div className="panel-body">{children}</div>
+    </section>
+  )
+}
+
+export function ImageCanvas({ width, height, data, className }: { width: number; height: number; data: Uint8ClampedArray | null; className?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas || !data || width === 0 || height === 0) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0)
+  }, [data, width, height])
+  return <canvas ref={ref} width={Math.max(1, width)} height={Math.max(1, height)} className={className} />
+}

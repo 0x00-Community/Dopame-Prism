@@ -1,0 +1,116 @@
+import { useEffect } from 'react'
+import * as actions from '../core/actions.ts'
+import { perf } from '../core/perf.ts'
+import { store, useApp } from '../core/store.ts'
+import { GpuEngine } from '../gpu/engine.ts'
+import { AboutDialog, MenuBar, NewDocumentDialog, OptionsBar, Toolbar } from './chrome.tsx'
+import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
+import { Viewport } from './Viewport.tsx'
+
+async function boot(): Promise<void> {
+  const engine = await GpuEngine.create().catch((error: unknown) => String(error))
+  if (typeof engine === 'string') {
+    store.set({ gpuError: `WebGPU unavailable: ${engine}`, status: `WebGPU unavailable: ${engine}` })
+    console.log(`[editor] webgpu unavailable: ${engine}`)
+  } else {
+    store.set({ engine, status: `WebGPU ready: ${engine.info.adapter}` })
+    console.log(`[editor] webgpu ${JSON.stringify(engine.info)}`)
+  }
+  try {
+    const health = (await (await fetch('/health')).json()) as { runtime: string; worker: { state: string; pid?: number; handshake?: { worker_version?: string; simd?: string; threads?: number } } }
+    const w = health.worker
+    store.set({ backend: { runtime: health.runtime, worker: w.state === 'ready' ? `${w.handshake?.worker_version ?? '?'} ${w.handshake?.simd ?? ''} ×${w.handshake?.threads ?? '?'}` : w.state } })
+    console.log(`[editor] backend ${JSON.stringify(health)}`)
+  } catch (error) {
+    store.set({ status: `Backend unavailable: ${String(error)}` })
+  }
+  const params = new URLSearchParams(location.search)
+  if (params.has('perf')) {
+    perf.enableLog(true)
+    store.set({ hud: true })
+  }
+  const size = params.get('new')
+  if (size) {
+    const [w, h] = size.split('x').map(Number)
+    await actions.newDocument('Untitled-1', w || 1920, h || 1080, 'white')
+  }
+}
+
+function inField(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null
+  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')
+}
+
+function shortcut(e: KeyboardEvent): boolean {
+  const mod = e.metaKey || e.ctrlKey
+  const key = e.key.toLowerCase()
+  if (mod) {
+    if (key === 'z' && e.shiftKey) return actions.redo(), true
+    if (key === 'z') return actions.undo(), true
+    if (key === 'n' && e.shiftKey) return actions.newLayer(), true
+    if (key === 'n') return store.set({ dialog: 'new' }), true
+    if (key === 'o') return void actions.openPng(), true
+    if (key === 'e' && e.shiftKey) return void actions.exportPng(), true
+    if (key === 'e') return actions.mergeDown(), true
+    if (key === 'j') return actions.duplicateLayer(), true
+    if (key === 'w') return actions.closeDocument(), true
+    if (key === 'a') return actions.selectAll(), true
+    if (key === 'd') return actions.setSelection(null), true
+    if (key === '0') return actions.fit(), true
+    if (key === '1') return actions.actualPixels(), true
+    if (key === '=' || key === '+') return actions.zoomAt(2), true
+    if (key === '-') return actions.zoomAt(0.5), true
+    if (key === 'backspace') return actions.fillSelection('bg'), true
+    return false
+  }
+  if (e.altKey && key === 'backspace') return actions.fillSelection('fg'), true
+  const tools: Record<string, Parameters<typeof actions.setTool>[0]> = { v: 'move', m: 'marquee', i: 'eyedropper', b: 'brush', e: 'eraser', g: 'bucket', h: 'hand', z: 'zoom' }
+  const tool = tools[key]
+  if (tool) return actions.setTool(tool), true
+  if (key === 'x') return actions.swapColors(), true
+  if (key === 'd') return actions.resetColors(), true
+  if (key === 'backspace' || key === 'delete') return actions.clearSelection(), true
+  if (key === 'escape') return store.set({ menu: null, dialog: null }), actions.setSelection(null), true
+  const brush = store.state.tool === 'eraser' ? store.state.eraser : store.state.brush
+  if (key === '[' && e.shiftKey) return actions.adjustBrush({ hardness: brush.hardness - 0.25 }), true
+  if (key === ']' && e.shiftKey) return actions.adjustBrush({ hardness: brush.hardness + 0.25 }), true
+  if (key === '{') return actions.adjustBrush({ hardness: brush.hardness - 0.25 }), true
+  if (key === '}') return actions.adjustBrush({ hardness: brush.hardness + 0.25 }), true
+  if (key === '[') return actions.adjustBrush({ size: brush.size < 10 ? brush.size - 1 : brush.size < 100 ? brush.size - 10 : brush.size - 25 }), true
+  if (key === ']') return actions.adjustBrush({ size: brush.size < 10 ? brush.size + 1 : brush.size < 100 ? brush.size + 10 : brush.size + 25 }), true
+  if (/^[0-9]$/.test(key) && (store.state.tool === 'brush' || store.state.tool === 'eraser')) return actions.adjustBrush({ opacity: key === '0' ? 1 : Number(key) / 10 }), true
+  return false
+}
+
+export function App() {
+  const dialog = useApp((s) => s.dialog)
+  const panels = useApp((s) => s.panels)
+  useEffect(() => {
+    void boot()
+    const key = (e: KeyboardEvent) => {
+      if (inField(e) || e.repeat) return
+      if (store.state.dialog === 'new' && e.key !== 'Escape') return
+      if (shortcut(e)) e.preventDefault()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+  return (
+    <div className="app" onPointerDown={(e) => store.state.menu && !(e.target as HTMLElement).closest('.menubar') && store.set({ menu: null })}>
+      <MenuBar />
+      <OptionsBar />
+      <div className="workspace">
+        <Toolbar />
+        <Viewport />
+        <div className="dock">
+          {panels.color ? <ColorPanel /> : null}
+          {panels.properties ? <PropertiesPanel /> : null}
+          {panels.layers ? <LayersPanel /> : null}
+          {panels.history ? <HistoryPanel /> : null}
+        </div>
+      </div>
+      {dialog === 'new' ? <NewDocumentDialog /> : null}
+      {dialog === 'about' ? <AboutDialog /> : null}
+    </div>
+  )
+}

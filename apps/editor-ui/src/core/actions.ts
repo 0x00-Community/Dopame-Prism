@@ -1,0 +1,287 @@
+import { DocumentSession } from './session.ts'
+import { store, type ToolId } from './store.ts'
+import type { BlendMode, Rect } from './types.ts'
+
+export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
+
+let untitled = 0
+
+function report(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error)
+  console.log(`[editor] ${message}`)
+  store.set({ status: message })
+}
+
+async function guarded<T>(work: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await work()
+  } catch (error) {
+    report(error)
+    return undefined
+  }
+}
+
+function adopt(doc: DocumentSession): void {
+  store.set((s) => ({ docs: [...s.docs, doc], activeDoc: doc.id, status: `${doc.snapshot.name}: ${doc.snapshot.width} × ${doc.snapshot.height}` }))
+  fit(doc)
+}
+
+export function fit(doc = store.doc): void {
+  if (!doc) return
+  const margin = 24
+  const zoom = Math.min((viewport.width - margin * 2) / doc.snapshot.width, (viewport.height - margin * 2) / doc.snapshot.height, 1)
+  setZoom(doc, Math.max(zoom, 0.01))
+  doc.view.panX = ((viewport.width - doc.snapshot.width * doc.view.zoom) / 2) * viewport.dpr
+  doc.view.panY = ((viewport.height - doc.snapshot.height * doc.view.zoom) / 2) * viewport.dpr
+  doc.fitted = true
+  doc.changed()
+  viewport.invalidate()
+}
+
+function setZoom(doc: DocumentSession, zoom: number): void {
+  doc.view.zoom = Math.min(64, Math.max(0.01, zoom))
+}
+
+export function zoomAt(factor: number, cssX = viewport.width / 2, cssY = viewport.height / 2, doc = store.doc): void {
+  if (!doc) return
+  const dpr = viewport.dpr
+  const before = doc.view.zoom
+  const docX = (cssX * dpr - doc.view.panX) / (before * dpr)
+  const docY = (cssY * dpr - doc.view.panY) / (before * dpr)
+  setZoom(doc, before * factor)
+  doc.view.panX = cssX * dpr - docX * doc.view.zoom * dpr
+  doc.view.panY = cssY * dpr - docY * doc.view.zoom * dpr
+  doc.changed()
+  viewport.invalidate()
+}
+
+export function actualPixels(): void {
+  const doc = store.doc
+  if (!doc) return
+  zoomAt(1 / doc.view.zoom)
+}
+
+export function panBy(dx: number, dy: number): void {
+  const doc = store.doc
+  if (!doc) return
+  doc.view.panX += dx * viewport.dpr
+  doc.view.panY += dy * viewport.dpr
+  doc.changed()
+  viewport.invalidate()
+}
+
+export function newDocument(name: string, width: number, height: number, background: 'white' | 'transparent'): Promise<void> {
+  return guarded(async () => {
+    const engine = store.state.engine
+    if (!engine) throw new Error(store.state.gpuError ?? 'WebGPU is not available')
+    store.set({ status: `Creating ${width} × ${height}…`, dialog: null })
+    adopt(await DocumentSession.create(engine, name || `Untitled-${++untitled}`, width, height, background))
+  }) as Promise<void>
+}
+
+export function nextUntitled(): string {
+  return `Untitled-${untitled + 1}`
+}
+
+async function pickPng(): Promise<File | null> {
+  const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker
+  if (!picker) throw new Error('showOpenFilePicker is not available')
+  try {
+    const [handle] = await picker({ types: [{ description: 'PNG image', accept: { 'image/png': ['.png'] } }], multiple: false })
+    return handle ? await handle.getFile() : null
+  } catch (error) {
+    if ((error as DOMException).name === 'AbortError') return null
+    throw error
+  }
+}
+
+export function openPng(): Promise<void> {
+  return guarded(async () => {
+    const engine = store.state.engine
+    if (!engine) throw new Error('WebGPU is not available')
+    const file = await pickPng()
+    if (!file) return
+    if (file.size > 60 * 1024 * 1024) throw new Error(`${file.name} is ${(file.size / 2 ** 20).toFixed(0)} MiB; files over 60 MiB need the chunked import (SPEC-07), not implemented yet`)
+    store.set({ status: `Opening ${file.name}…` })
+    adopt(await DocumentSession.openPng(engine, file.name.replace(/\.png$/i, ''), new Uint8Array(await file.arrayBuffer())))
+  }) as Promise<void>
+}
+
+export function placePng(): Promise<void> {
+  return guarded(async () => {
+    const doc = store.doc
+    if (!doc) return
+    const file = await pickPng()
+    if (!file) return
+    const index = doc.layers.findIndex((l) => l.id === doc.activeLayerId) + 1
+    await doc.commit('Place Embedded', [{ op: 'image.place', target_id: '', args: { name: file.name.replace(/\.png$/i, ''), x: 0, y: 0, index, binary_index: 0 } }], {
+      bin: new Uint8Array(await file.arrayBuffer()),
+    })
+  }) as Promise<void>
+}
+
+export function exportPng(): Promise<void> {
+  return guarded(async () => {
+    const doc = store.doc
+    if (!doc) return
+    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+    if (!picker) throw new Error('showSaveFilePicker is not available')
+    let handle: FileSystemFileHandle
+    try {
+      handle = await picker({ suggestedName: `${doc.snapshot.name}.png`, types: [{ description: 'PNG image', accept: { 'image/png': ['.png'] } }] })
+    } catch (error) {
+      if ((error as DOMException).name === 'AbortError') return
+      throw error
+    }
+    const png = await doc.exportPng()
+    const writable = await handle.createWritable()
+    await writable.write(png as Uint8Array<ArrayBuffer>)
+    await writable.close()
+    store.set({ status: `Exported ${handle.name} (${(png.byteLength / 1024).toFixed(0)} KiB)` })
+  }) as Promise<void>
+}
+
+export function closeDocument(id = store.state.activeDoc): void {
+  const doc = store.state.docs.find((d) => d.id === id)
+  if (!doc) return
+  doc.close()
+  store.set((s) => {
+    const docs = s.docs.filter((d) => d.id !== id)
+    return { docs, activeDoc: s.activeDoc === id ? (docs[docs.length - 1]?.id ?? null) : s.activeDoc }
+  })
+}
+
+export function undo(): void {
+  const doc = store.doc
+  if (doc) void guarded(() => doc.undo())
+}
+
+export function redo(): void {
+  const doc = store.doc
+  if (doc) void guarded(() => doc.redo())
+}
+
+function layerIndex(doc: DocumentSession, id: string): number {
+  return doc.layers.findIndex((l) => l.id === id)
+}
+
+export function newLayer(): void {
+  const doc = store.doc
+  if (!doc) return
+  const count = doc.layers.length
+  void guarded(() => doc.commit('New Layer', [{ op: 'layer.create', target_id: '', args: { name: `Layer ${count}`, index: layerIndex(doc, doc.activeLayerId) + 1 } }]))
+}
+
+export function duplicateLayer(): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer) return
+  void guarded(() => doc.commit('Duplicate Layer', [{ op: 'layer.duplicate', target_id: layer.id, args: { name: `${layer.name} copy` } }]))
+}
+
+export function deleteLayer(id = store.doc?.activeLayerId): void {
+  const doc = store.doc
+  if (!doc || !id || doc.layers.length <= 1) return
+  void guarded(() => doc.commit('Delete Layer', [{ op: 'layer.delete', target_id: id, args: {} }]))
+}
+
+export function mergeDown(): void {
+  const doc = store.doc
+  if (!doc || layerIndex(doc, doc.activeLayerId) <= 0) return
+  void guarded(() => doc.commit('Merge Down', [{ op: 'layer.merge_down', target_id: doc.activeLayerId, args: {} }]))
+}
+
+export function setVisibility(id: string, visible: boolean): void {
+  const doc = store.doc
+  if (doc) void guarded(() => doc.commit(visible ? 'Show Layer' : 'Hide Layer', [{ op: 'layer.visibility.set', target_id: id, args: { visible } }]))
+}
+
+export function setOpacity(id: string, opacity: number): void {
+  const doc = store.doc
+  if (doc) void guarded(() => doc.commit('Layer Opacity', [{ op: 'layer.opacity.set', target_id: id, args: { opacity: Math.round(opacity * 100) / 100 } }]))
+}
+
+export function setBlend(id: string, mode: BlendMode): void {
+  const doc = store.doc
+  if (doc) void guarded(() => doc.commit('Blending Change', [{ op: 'layer.blend.set', target_id: id, args: { mode } }]))
+}
+
+export function renameLayer(id: string, name: string): void {
+  const doc = store.doc
+  if (doc && name.trim()) void guarded(() => doc.commit('Rename Layer', [{ op: 'layer.rename', target_id: id, args: { name: name.trim() } }]))
+}
+
+export function reorderLayer(id: string, index: number): void {
+  const doc = store.doc
+  if (!doc) return
+  const clamped = Math.max(0, Math.min(doc.layers.length - 1, index))
+  if (clamped === layerIndex(doc, id)) return
+  void guarded(() => doc.commit('Layer Order', [{ op: 'layer.reorder', target_id: id, args: { index: clamped } }]))
+}
+
+export function translateLayer(id: string, dx: number, dy: number, onReceipt: () => void): Promise<void> {
+  const doc = store.doc
+  if (!doc) return Promise.resolve()
+  return guarded(() => doc.commit('Move', [{ op: 'layer.translate', target_id: id, args: { dx, dy } }], { onApply: onReceipt })).then(() => undefined)
+}
+
+export function fillSelection(which: 'fg' | 'bg' = 'fg'): void {
+  const doc = store.doc
+  if (!doc) return
+  const color = which === 'fg' ? store.state.fg : store.state.bg
+  const args: Record<string, unknown> = { color: [...color, 255] }
+  if (doc.selection) args.rect = doc.selection
+  void guarded(() => doc.commit('Fill', [{ op: 'fill.apply', target_id: doc.activeLayerId, args }]))
+}
+
+export function clearSelection(): void {
+  const doc = store.doc
+  if (!doc) return
+  const args: Record<string, unknown> = {}
+  if (doc.selection) args.rect = doc.selection
+  void guarded(() => doc.commit('Clear', [{ op: 'pixels.clear', target_id: doc.activeLayerId, args }]))
+}
+
+export function setSelection(rect: Rect | null): void {
+  const doc = store.doc
+  if (!doc) return
+  doc.selection = rect
+  doc.changed()
+  viewport.invalidate()
+}
+
+export function selectAll(): void {
+  const doc = store.doc
+  if (doc) setSelection({ x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height })
+}
+
+export function setTool(tool: ToolId): void {
+  store.set({ tool, menu: null })
+  viewport.invalidate()
+}
+
+export function swapColors(): void {
+  store.set((s) => ({ fg: s.bg, bg: s.fg }))
+}
+
+export function resetColors(): void {
+  store.set({ fg: [0, 0, 0], bg: [255, 255, 255] })
+}
+
+export function brushKey(): 'brush' | 'eraser' {
+  return store.state.tool === 'eraser' ? 'eraser' : 'brush'
+}
+
+export function adjustBrush(patch: Partial<{ size: number; hardness: number; opacity: number; flow: number }>): void {
+  const key = brushKey()
+  store.set((s) => {
+    const current = s[key]
+    const next = { ...current, ...patch }
+    next.size = Math.round(Math.min(2500, Math.max(1, next.size)))
+    next.hardness = Math.min(1, Math.max(0, next.hardness))
+    next.opacity = Math.min(1, Math.max(0.01, next.opacity))
+    next.flow = Math.min(1, Math.max(0.01, next.flow))
+    return { [key]: next } as Partial<typeof s>
+  })
+  viewport.invalidate()
+}
