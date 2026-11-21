@@ -1,7 +1,7 @@
 # PLATFORM-ADAPTATION：SPEC 与 Dopame 平台的条款级适配
 
 **文档编号**：PLATFORM-ADAPTATION · **版本**：1.2.0 · **日期**：2026-11-21（上游 19:49 更新后；新增 G33–G35）
-**依据**：[PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.3.0（能力 `PC-*`、缺口 `G*`）。平台变化时先改基线，再按本表的“缺口”列复核受影响的条款。
+**依据**：[PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.3.1（能力 `PC-*`、缺口 `G*`）。平台变化时先改基线，再按本表的“缺口”列复核受影响的条款。
 
 ## 1. 判定规则
 

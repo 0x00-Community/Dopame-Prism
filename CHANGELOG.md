@@ -1,5 +1,13 @@
 # 变更记录
 
+## v1.2.5（2026-11-21）：输入到上屏延迟的分段实测
+
+依据：工作区 `experiments/latency-probe/`（WebGPU 画布探针，Metal `addPresentedHandler` 取真实上屏时刻，`sample` 火焰图），详细数据与方法见工作区 `docs/os/input-latency.md`。修复在 `ps/os-perf`（libacde `d0ce00b`、acdev `1240455`），**没有进上游**；本基线仍描述上游 main。
+
+### 更正
+- PLATFORM-BASELINE 2.3.1：PC-PRC-07、G25 的“rAF 至少约 2 帧延迟”是黑盒结论，分段后实为：WindowServer 固有两帧（约 32 ms）+ 运行时多排的一帧（出帧定时器 0.9 周期比 60 Hz 快、3 个 drawable 的合成队列一直满）+ 输入等下一帧的半帧；最新输入 → 上屏 p50 61 ms。注明工作区修复后 44.5 ms。G25 的影响列加 SPEC-12（延迟预算）。
+- ARCH-EDIT-001 1.2.5、PLATFORM-ADAPTATION 只更新所引用的基线版本，条款不变。
+
 ## v1.2.4（2026-11-21）：编辑器开发中发现的平台缺陷
 
 依据：编辑器（工作区 `editor/`）在 main 运行时上开发时的剖析与修复（工作区 `docs/os/`）。修复在工作区 `os/` 的本地分支 `ps/os-perf`，**没有进上游**；本基线仍描述上游 main，修复情况只作备注。

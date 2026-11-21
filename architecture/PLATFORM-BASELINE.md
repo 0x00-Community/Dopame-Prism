@@ -1,6 +1,6 @@
 # PLATFORM-BASELINE：Dopame 平台能力基线
 
-**文档编号**：PLATFORM-BASELINE · **版本**：2.3.0 · **日期**：2026-11-21（上游 19:49 更新后；编辑器开发中新发现的平台缺陷）
+**文档编号**：PLATFORM-BASELINE · **版本**：2.3.1 · **日期**：2026-11-21（上游 19:49 更新后；编辑器开发中新发现的平台缺陷；输入到上屏延迟的分段实测）
 **用途**：ARCH-EDIT-001 与 SPEC-01–13 所依赖的平台事实只在本文件维护（规范性）。条款级的适配状态见 [PLATFORM-ADAPTATION](PLATFORM-ADAPTATION.md)。
 **详细证据**（规格包之外）：`work_space/dopame/docs/platform/Dopame平台分析.md`（行号级引用、实测原始数据路径）。
 
@@ -60,7 +60,7 @@
 | PC-PRC-03 | 应用崩溃 | 不重启 | 不重启 | 向桌面发 `windowcrash` |
 | PC-PRC-04 | 内存 | ⚠️ | ⚠️ | `heapMb` 256：JS 到 240 MB 时页面被终止；ArrayBuffer 4 GiB 不受限；没有内存压力事件；每个画过的 vello 渲染器常驻 165 MiB 中间缓冲（G35），编辑器空闲时进程 footprint 728–734 MB，其中 GPU 557 MB |
 | PC-PRC-05 | `suspend`/`resume` | ❌ 不发送 | ❌ | — |
-| PC-PRC-07 | 窗口 | ⚠️ | ⚠️ | 没有全屏；每个窗口一个进程（窗口之间不共享堆和 GPU 设备）；渲染线程 panic 结束整个应用；rAF 至少约 2 帧延迟 |
+| PC-PRC-07 | 窗口 | ⚠️ | ⚠️ | 没有全屏；每个窗口一个进程（窗口之间不共享堆和 GPU 设备）；渲染线程 panic 结束整个应用；rAF 节奏不跟显示器：出帧定时器周期 0.9 个刷新周期、合成队列 3 个 drawable，队列一直满，每帧在 WindowServer 前多排一个刷新周期；macOS 宿主窗口最新输入 → 上屏 p50 61 ms / p95 72 ms（约 3.7 帧，其中 WindowServer 固有约 32 ms），5 秒内 14–27 帧画了未上屏。工作区 `ps/os-perf` 改为跟 `CVDisplayLink` 出帧 + 2 个 drawable 后 p50 44.5 ms / p95 51.6 ms（未进上游，Linux 会话未改） |
 | PC-PRC-08 | 桌面服务进程 | 退避重启（1→30 秒，永不放弃） | — | 拉起本身失败时不再排程；用户真实输入后 3 秒内，服务的 `inspect` 操作回 409 |
 | PC-SEC-01 | 应用沙箱 | ❌ | ❌ | 页面 realm 能拿到 `sys`（读写文件、spawn） |
 | PC-SEC-03 | 服务调用方校验 | ❌ | — | G17：管家带 `caller`，libacde 服务宿主丢掉它；会话总管只按连接角色分级 |
@@ -114,7 +114,7 @@
 | G22 | INP | P1 | S/H | CSS `cursor` 被忽略（包括 `none`），自绘画笔轮廓时系统箭头始终可见 | P07、S7 的画笔光标 |
 | G23 | GFX | P1 | S/H | 2D canvas 边长 >4096 无法回读；`toBlob`/`toDataURL` 只出 PNG；回读同步 | SPEC-03、SPEC-05（文档像素不进 2D canvas） |
 | G24 | FS | P1 | S/H | 超过 64 MiB 的 File/Blob 不能经 postMessage、fetch、IndexedDB、WebSocket 传递；fetch 请求体整体缓冲；句柄不能持久化；没有文件监听 | SPEC-07 M1/M3、SPEC-10 |
-| G25 | PRC | P1 | S/H | 没有全屏；每个窗口一个进程；渲染线程 panic 结束整个应用；rAF 至少约 2 帧延迟 | S7 多窗口面板、SPEC-10 |
+| G25 | PRC | P1 | S/H | 没有全屏；每个窗口一个进程；渲染线程 panic 结束整个应用；rAF 节奏不跟显示器：出帧定时器周期 0.9 个刷新周期、合成队列 3 个 drawable，队列一直满，每帧在 WindowServer 前多排一个刷新周期；macOS 宿主窗口最新输入 → 上屏 p50 61 ms / p95 72 ms（约 3.7 帧，其中 WindowServer 固有约 32 ms），5 秒内 14–27 帧画了未上屏。工作区 `ps/os-perf` 改为跟 `CVDisplayLink` 出帧 + 2 个 drawable 后 p50 44.5 ms / p95 51.6 ms（未进上游，Linux 会话未改） | S7 多窗口面板、SPEC-10、SPEC-12 |
 | G26 | DST | P1 | S/H | 契约升级后已安装的包立即失效：libacde 运行时与 SDK 已改为接受 `MIN_API_LEVEL..=API_LEVEL`，但两者目前都是 1；acdes 管家仍要求 `apiLevel` 完全相等。SDK 不在 npm 上；uikit 私有 | SPEC-13 |
 | G27 | WEB | P2 | S/H | UI 兼容：没有 top layer、`@container`；shadow root 样式泄漏；FontFace(ArrayBuffer) 不注册；没有 `<input type=color>` 和 EyeDropper；应用不能截屏 | S7 |
 | G28 | DST | P2 | — | 工具：CDP 没有 Tracing/GPU；Worker 和 Backend 不是调试目标；没有 HMR；不能合成笔输入；e2e 不在 CI | SPEC-12 |
