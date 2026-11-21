@@ -255,27 +255,32 @@ export function Viewport() {
       pick(start)
       return { move: (ev) => pick(toDoc(d, canvas, ev)), up: () => undefined }
     }
+    const moveSelection = (orClick: () => void): Gesture => {
+      let dx = 0
+      let dy = 0
+      return {
+        move: (ev) => {
+          const p = toDoc(d, canvas, ev)
+          dx = Math.round(p.x - start.x)
+          dy = Math.round(p.y - start.y)
+          store.set({ draft: { kind: 'move', dx, dy } })
+          actions.viewport.invalidate()
+        },
+        up: () => {
+          if (dx === 0 && dy === 0) {
+            store.set({ draft: null })
+            return orClick()
+          }
+          void actions.translateSelection(dx, dy).finally(() => {
+            store.set({ draft: null })
+            actions.viewport.invalidate()
+          })
+        },
+      }
+    }
     if (active === 'marquee' || active === 'ellipse' || active === 'lasso') {
       const mode = modeOf(e)
-      if (mode === 'replace' && d.selected(start.x, start.y)) {
-        let dx = 0
-        let dy = 0
-        return {
-          move: (ev) => {
-            const p = toDoc(d, canvas, ev)
-            dx = Math.round(p.x - start.x)
-            dy = Math.round(p.y - start.y)
-            store.set({ draft: { kind: 'move', dx, dy } })
-            actions.viewport.invalidate()
-          },
-          up: () => {
-            void actions.translateSelection(dx, dy).finally(() => {
-              store.set({ draft: null })
-              actions.viewport.invalidate()
-            })
-          },
-        }
-      }
+      if (mode === 'replace' && d.selected(start.x, start.y)) return moveSelection(() => actions.deselect())
       const abandon = () => {
         store.set({ draft: null })
         if (mode === 'replace') actions.deselect()
@@ -338,7 +343,10 @@ export function Viewport() {
         if ((near && draft.points.length >= 6) || double) actions.finishPolygon()
         else store.set({ draft: { ...draft, points: [...draft.points, start.x, start.y] } })
       } else {
-        store.set({ draft: { kind: 'polygon', points: [start.x, start.y], cursor: [start.x, start.y], mode: modeOf(e) } })
+        const mode = modeOf(e)
+        const begin = () => store.set({ draft: { kind: 'polygon', points: [start.x, start.y], cursor: [start.x, start.y], mode } })
+        if (mode === 'replace' && d.selected(start.x, start.y)) return moveSelection(begin)
+        begin()
       }
       return null
     }

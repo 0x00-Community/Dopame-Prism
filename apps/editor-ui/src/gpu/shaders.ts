@@ -321,7 +321,7 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let hi = (V.selMax + V.selOffset + vec2<f32>(1.0)) * V.zoom * V.dpr + V.pan;
     if (all(screen >= lo) && all(screen <= hi)) {
       let here = selectedAt(doc);
-      let onEdge = here != selectedAt(doc + vec2<f32>(step, 0.0)) || here != selectedAt(doc + vec2<f32>(0.0, step));
+      let onEdge = here != selectedAt(doc + vec2<f32>(step, 0.0)) || here != selectedAt(doc + vec2<f32>(0.0, step)) || here != selectedAt(doc + vec2<f32>(step, step));
       if (onEdge) { color = vec3<f32>(ants(screen)); }
     }
   }
