@@ -136,7 +136,7 @@ export class WorkerSupervisor {
   #exited(child: ChildProcessWithoutNullStreams, code: number | null, signal: string | null): void {
     if (this.#child !== child) return
     this.#child = null
-    this.state = code === 0 ? 'stopped' : 'crashed'
+    this.state = code === 0 || signal === 'SIGTERM' ? 'stopped' : 'crashed'
     this.lastExit = { code, signal, at: Date.now() }
     console.log(`[editor-backend] worker exited code=${code} signal=${signal}`)
     const pending = this.#pending

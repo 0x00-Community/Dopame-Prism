@@ -294,6 +294,10 @@ export function HistoryPanel() {
   return (
     <Panel tabs={['History', 'Actions']}>
       <div className="history-list">
+        <div className={doc.historyCursor === 0 ? 'history-row snapshot active' : 'history-row snapshot'} onPointerUp={() => void step(0)}>
+          <Icon name="image" size={13} />
+          <span>{doc.snapshot.name}</span>
+        </div>
         {doc.history.map((entry, i) => (
           <div
             key={entry.transaction_id + i}

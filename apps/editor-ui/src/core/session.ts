@@ -168,7 +168,7 @@ export class DocumentSession {
 
   #step(method: 'edit.undo' | 'edit.redo'): Promise<Receipt | null> {
     const run = async () => {
-      if (method === 'edit.undo' && this.historyCursor <= 1) return null
+      if (method === 'edit.undo' && this.historyCursor <= 0) return null
       if (method === 'edit.redo' && this.historyCursor >= this.history.length) return null
       const reply = await call<Receipt>(method, { document_id: this.id, expected_revision: this.snapshot.revision }, { idempotencyKey: newId(method) })
       await this.#apply(reply.result)

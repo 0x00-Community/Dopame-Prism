@@ -543,12 +543,14 @@ input {
 .panel {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   background: var(--panel);
 }
 
 .panel.grow {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 0;
+  flex-shrink: 1;
+  min-height: 140px;
 }
 
 .panel-tabs {
@@ -788,7 +790,7 @@ input {
 .history-list {
   display: flex;
   flex-direction: column;
-  max-height: 150px;
+  height: 132px;
   overflow-y: auto;
   margin: -8px;
 }
