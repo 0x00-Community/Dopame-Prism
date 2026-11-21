@@ -10,6 +10,7 @@
 namespace editor {
 
 class ThreadPool;
+class Mask;
 
 struct StrokeParams {
   bool eraser = false;
@@ -27,6 +28,6 @@ float brush_radius(float size);
 float brush_inner(float radius, float hardness);
 float brush_falloff(float d, float inner);
 IRect stroke_bounds(const StrokeParams &params, const IRect &canvas);
-IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool);
+IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask = nullptr);
 
 }

@@ -1,6 +1,7 @@
 #include "editor/gradient.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
@@ -138,7 +139,18 @@ void blend_row(const GradientJob &job, std::uint8_t *__restrict px, const float 
   }
 }
 
-bool process_tile(const GradientJob &job, Raster &raster, int tx, int ty, const IRect &sub) {
+bool mask_row_coverage(float *__restrict s, const std::uint8_t *__restrict k, int n) {
+  int any = 0;
+  EDITOR_VECTORIZE_LOOP
+  for (int i = 0; i < n; ++i) {
+    float si = s[i] * (static_cast<float>(k[i]) / 255.0f);
+    s[i] = si;
+    any |= si != 0.0f ? 1 : 0;
+  }
+  return any != 0;
+}
+
+bool process_tile(const GradientJob &job, Raster &raster, int tx, int ty, const IRect &sub, const MaskTile *mask) {
   thread_local std::vector<float> tbuf(kTilePixels);
   thread_local std::vector<float> sbuf(kTilePixels);
   const int ox = tx * kTileSize;
@@ -149,6 +161,9 @@ bool process_tile(const GradientJob &job, Raster &raster, int tx, int ty, const 
     float py = static_cast<float>(y) + 0.5f;
     bool row_any = job.radial ? coverage_row<true>(job, sub.x, sub.w, py, tbuf.data() + off, sbuf.data() + off)
                               : coverage_row<false>(job, sub.x, sub.w, py, tbuf.data() + off, sbuf.data() + off);
+    if (mask) {
+      row_any = mask_row_coverage(sbuf.data() + off, mask_row(*mask, sub.x - ox, y - oy), sub.w);
+    }
     any = any || row_any;
   }
   if (!any) {
@@ -177,11 +192,14 @@ float gradient_t(const GradientParams &params, float px, float py) {
   return params.radial ? radial_t(g, px, py) : linear_t(g, px, py);
 }
 
-IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &pool) {
+IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &pool, const Mask *mask) {
   if (gradient_degenerate(params) || params.opacity == 0.0f || (params.from[3] == 0 && params.to[3] == 0)) {
     return {};
   }
   IRect region = params.has_clip ? intersect(raster.canvas(), params.clip) : raster.canvas();
+  if (mask) {
+    region = intersect(region, mask->bounds());
+  }
   if (region.empty()) {
     return {};
   }
@@ -208,7 +226,21 @@ IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &p
     int tx = list[i].first;
     int ty = list[i].second;
     IRect sub = intersect(raster.tile_rect(tx, ty), region);
-    if (process_tile(job, raster, tx, ty, sub)) {
+    const MaskTile *m = nullptr;
+    if (mask) {
+      m = mask->tile(tx, ty);
+      if (!m) {
+        return;
+      }
+      sub = intersect(sub, mask_tile_bounds(*m, tx, ty));
+      if (sub.empty()) {
+        return;
+      }
+      if (m->uniform == 255) {
+        m = nullptr;
+      }
+    }
+    if (process_tile(job, raster, tx, ty, sub, m)) {
       boxes[i] = sub;
     }
   });

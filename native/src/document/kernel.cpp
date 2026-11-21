@@ -95,6 +95,34 @@ Json Kernel::hash_tiles(const std::vector<TileChange> &changes) {
   return out;
 }
 
+Json Kernel::selection_record(const DocState &from, const DocState &to) {
+  if (!to.selection) {
+    return nullptr;
+  }
+  std::vector<MaskTileChange> changes = changed_mask_tiles(from, to);
+  std::vector<std::string> digests(changes.size());
+  pool_.parallel_for(changes.size(), [&](std::size_t i) {
+    const MaskTile *tile = changes[i].tile;
+    if (!tile) {
+      return;
+    }
+    if (!tile->digest_valid) {
+      tile->digest = sha256(tile->px, kMaskTilePixels);
+      tile->digest_valid = true;
+    }
+    digests[i] = to_hex(tile->digest);
+  });
+  Json tiles = Json::array();
+  for (std::size_t i = 0; i < changes.size(); ++i) {
+    Json entry{{"tx", changes[i].tx}, {"ty", changes[i].ty}};
+    entry["sha256"] = changes[i].tile ? Json(digests[i]) : Json(nullptr);
+    tiles.push_back(std::move(entry));
+  }
+  return Json{{"generation", to.selection_generation},
+              {"bounds", rect_json(to.selection->bounds())},
+              {"tiles", std::move(tiles)}};
+}
+
 Document &Kernel::install_document(std::unique_ptr<Document> doc, const std::string &kind) {
   Affected all;
   for (const Layer &l : doc->state.layers) {
@@ -257,6 +285,32 @@ Reply Kernel::layer_thumbnail(const Json &payload) {
   return {Json{{"width", w}, {"height", h}}, blob_from(std::move(pixels))};
 }
 
+Reply Kernel::selection_read(const Json &payload) {
+  Document &doc = document_for(payload);
+  const Mask *mask = doc.state.selection.get();
+  IRect canvas{0, 0, doc.state.width, doc.state.height};
+  IRect rect;
+  if (mask) {
+    rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : mask->bounds();
+  } else if (has_field(payload, "rect")) {
+    parse_rect(payload["rect"], canvas, "rect");
+  }
+  std::size_t bytes = static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h);
+  if (bytes > kMaxBinBytes) {
+    fail(StatusCode::OutOfBudget, "result of " + std::to_string(bytes) + " bytes exceeds max_bin; read a smaller rect");
+  }
+  Blob blob;
+  if (mask && !rect.empty()) {
+    blob = make_blob(bytes);
+    read_selection(*mask, rect, blob.bytes(), static_cast<std::size_t>(rect.w), pool_);
+  }
+  Json result{{"rect", rect_json(rect)},
+              {"stride", rect.empty() ? 0 : rect.w},
+              {"format", "r8"},
+              {"generation", doc.state.selection_generation}};
+  return {std::move(result), std::move(blob)};
+}
+
 Reply Kernel::validate(const Json &payload, const std::vector<std::uint8_t> &binary) {
   Document &doc = document_for(payload);
   const Json &tx = require_object(payload, "transaction");
@@ -296,6 +350,9 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
               {"transaction", tx},
               {"tiles", hash_tiles(changed_tiles(doc.state, outcome.state, affected))}};
   add_canvas(record, doc.state, outcome.state);
+  if (affected.selection) {
+    record["selection"] = selection_record(doc.state, outcome.state);
+  }
   journal_.append(doc.id, dump_line(record));
 
   HistoryEntry entry;
@@ -345,6 +402,9 @@ Reply Kernel::step_history(const Json &payload, bool forward) {
               {"time_ms", now_ms()},
               {"tiles", hash_tiles(changed_tiles(doc.state, target, affected))}};
   add_canvas(record, doc.state, target);
+  if (affected.selection) {
+    record["selection"] = selection_record(doc.state, target);
+  }
   journal_.append(doc.id, dump_line(record));
   doc.state = std::move(target);
   doc.cursor = forward ? doc.cursor + 1 : doc.cursor - 1;

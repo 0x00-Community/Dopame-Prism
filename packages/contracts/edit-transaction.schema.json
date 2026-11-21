@@ -53,7 +53,14 @@
               "layer.visibility.set",
               "mask.stroke.apply",
               "effect.add",
-              "generated.attach"
+              "generated.attach",
+              "selection.set",
+              "selection.wand",
+              "selection.from_alpha",
+              "selection.invert",
+              "selection.feather",
+              "selection.translate",
+              "selection.clear"
             ]
           },
           "target_id": {

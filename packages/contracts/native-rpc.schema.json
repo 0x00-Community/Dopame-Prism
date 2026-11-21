@@ -29,6 +29,7 @@
         "edit.undo",
         "job.cancel",
         "tile.request",
+        "selection.read",
         "capabilities.list"
       ]
     },

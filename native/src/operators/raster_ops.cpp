@@ -1,5 +1,6 @@
 #include "editor/raster_ops.hpp"
 
+#include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
@@ -341,16 +342,28 @@ void fill_raw(Raster &raster, const Rgba8 &color) {
   }
 }
 
-IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPool &pool) {
+IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPool &pool, const Mask *mask) {
   if (color[3] == 0) {
     return {};
   }
   IRect region = intersect(rect, raster.canvas());
   std::vector<TileSpan> spans = spans_of(raster, region);
+  std::vector<const MaskTile *> masks(spans.size(), nullptr);
+  std::vector<std::uint8_t> skip(spans.size(), 0);
+  if (mask) {
+    for (std::size_t i = 0; i < spans.size(); ++i) {
+      TileSpan &s = spans[i];
+      const MaskTile *m = mask->tile(s.tx, s.ty);
+      s.sub = m ? intersect(s.sub, mask_tile_bounds(*m, s.tx, s.ty)) : IRect{};
+      skip[i] = s.sub.empty() ? 1 : 0;
+      masks[i] = m && m->uniform != 255 ? m : nullptr;
+    }
+  }
   Rgba8 fresh = over_transparent(color);
   TilePtr shared_full;
-  for (const TileSpan &s : spans) {
-    if (!raster.tile(s.tx, s.ty) && s.sub.w == kTileSize && s.sub.h == kTileSize) {
+  for (std::size_t i = 0; i < spans.size(); ++i) {
+    const TileSpan &s = spans[i];
+    if (!skip[i] && !masks[i] && !raster.tile(s.tx, s.ty) && s.sub.w == kTileSize && s.sub.h == kTileSize) {
       shared_full = make_zero_tile();
       fill_span(*shared_full, s.tx, s.ty, s.sub, fresh);
       update_tile_bounds(*shared_full);
@@ -361,6 +374,23 @@ IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPoo
   float as = unorm8(color[3]);
   pool.parallel_for(spans.size(), [&](std::size_t i) {
     const TileSpan &s = spans[i];
+    if (skip[i]) {
+      return;
+    }
+    if (const MaskTile *m = masks[i]) {
+      Tile &tile = raster.writable(s.tx, s.ty);
+      for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
+        std::uint8_t *d = tile_at(tile, s.tx, s.ty, s.sub.x, y);
+        const std::uint8_t *k = mask_row(*m, s.sub.x - s.tx * kTileSize, y - s.ty * kTileSize);
+        for (int x = 0; x < s.sub.w; ++x, d += 4) {
+          if (k[x] != 0) {
+            over_pixel(d, src, as * unorm8(k[x]));
+          }
+        }
+      }
+      raster.finish(s.tx, s.ty);
+      return;
+    }
     if (!raster.tile(s.tx, s.ty)) {
       if (shared_full && s.sub.w == kTileSize && s.sub.h == kTileSize) {
         raster.set_tile(s.tx, s.ty, shared_full);
@@ -380,25 +410,56 @@ IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPoo
     }
     raster.finish(s.tx, s.ty);
   });
-  return region;
+  if (!mask) {
+    return region;
+  }
+  IRect out;
+  for (std::size_t i = 0; i < spans.size(); ++i) {
+    if (!skip[i]) {
+      out = unite(out, spans[i].sub);
+    }
+  }
+  return out;
 }
 
-IRect clear_pixels(Raster &raster, const IRect &rect, ThreadPool &pool) {
+IRect clear_pixels(Raster &raster, const IRect &rect, ThreadPool &pool, const Mask *mask) {
   std::vector<TileSpan> spans = spans_of(raster, rect);
   std::vector<std::uint8_t> touched(spans.size(), 0);
   pool.parallel_for(spans.size(), [&](std::size_t i) {
-    const TileSpan &s = spans[i];
-    if (!raster.tile(s.tx, s.ty)) {
+    TileSpan &s = spans[i];
+    const Tile *current = raster.tile(s.tx, s.ty);
+    if (!current) {
       return;
     }
+    const MaskTile *m = nullptr;
+    if (mask) {
+      m = mask->tile(s.tx, s.ty);
+      if (!m) {
+        return;
+      }
+      s.sub = intersect(intersect(s.sub, mask_tile_bounds(*m, s.tx, s.ty)), absolute_bounds(*current, s.tx, s.ty));
+      if (s.sub.empty()) {
+        return;
+      }
+    }
     touched[i] = 1;
-    if (s.sub == raster.tile_rect(s.tx, s.ty)) {
+    if (!mask && s.sub == raster.tile_rect(s.tx, s.ty)) {
       raster.set_tile(s.tx, s.ty, nullptr);
       return;
     }
     Tile &tile = raster.writable(s.tx, s.ty);
     for (int y = s.sub.y; y < s.sub.bottom(); ++y) {
-      std::memset(tile_at(tile, s.tx, s.ty, s.sub.x, y), 0, static_cast<std::size_t>(s.sub.w) * 4);
+      std::uint8_t *d = tile_at(tile, s.tx, s.ty, s.sub.x, y);
+      if (!m) {
+        std::memset(d, 0, static_cast<std::size_t>(s.sub.w) * 4);
+        continue;
+      }
+      const std::uint8_t *k = mask_row(*m, s.sub.x - s.tx * kTileSize, y - s.ty * kTileSize);
+      for (int x = 0; x < s.sub.w; ++x, d += 4) {
+        if (k[x] != 0 && d[3] != 0) {
+          d[3] = quantize8(unorm8(d[3]) * (1.0f - unorm8(k[x])));
+        }
+      }
     }
     raster.finish(s.tx, s.ty);
   });

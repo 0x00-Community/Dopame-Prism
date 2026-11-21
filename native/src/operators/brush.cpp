@@ -1,6 +1,7 @@
 #include "editor/brush.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
@@ -39,6 +40,7 @@ void dab_row(float *__restrict row, int x0, int n, float cx, float dy2, float r,
 struct StrokeJob {
   const StrokeParams *params = nullptr;
   Raster *raster = nullptr;
+  const Mask *mask = nullptr;
   IRect region;
   float r = 0.5f;
   float inner = 0.0f;
@@ -49,10 +51,14 @@ struct StrokeJob {
   std::vector<std::uint32_t> touched;
 };
 
-void blend_brush_row(std::uint8_t *px, const float *p, int n, float opacity, const float *color) {
+void blend_brush_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity,
+                     const float *color) {
   for (int i = 0; i < n; ++i, px += 4) {
     float m = 1.0f - p[i];
     float s = m * opacity;
+    if (k) {
+      s = s * unorm8(k[i]);
+    }
     if (s == 0.0f) {
       continue;
     }
@@ -67,10 +73,13 @@ void blend_brush_row(std::uint8_t *px, const float *p, int n, float opacity, con
   }
 }
 
-void blend_eraser_row(std::uint8_t *px, const float *p, int n, float opacity) {
+void blend_eraser_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity) {
   for (int i = 0; i < n; ++i, px += 4) {
     float m = 1.0f - p[i];
     float s = m * opacity;
+    if (k) {
+      s = s * unorm8(k[i]);
+    }
     if (s == 0.0f) {
       continue;
     }
@@ -84,6 +93,16 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
   const StrokeParams &params = *job.params;
   int tx = static_cast<int>(tile_index % static_cast<std::uint32_t>(raster.tiles_x()));
   int ty = static_cast<int>(tile_index / static_cast<std::uint32_t>(raster.tiles_x()));
+  const MaskTile *mask = nullptr;
+  if (job.mask) {
+    mask = job.mask->tile(tx, ty);
+    if (!mask) {
+      return;
+    }
+    if (mask->uniform == 255) {
+      mask = nullptr;
+    }
+  }
   const auto &list = job.bins[tile_index];
   IRect trect = intersect(raster.tile_rect(tx, ty), job.region);
   IRect cover;
@@ -118,8 +137,13 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
   bool any = false;
   for (int y = cover.y; y < cover.bottom() && !any; ++y) {
     const float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
+    const std::uint8_t *k = mask ? mask_row(*mask, cover.x - ox, y - oy) : nullptr;
     for (int x = 0; x < cover.w; ++x) {
-      if ((1.0f - row[x]) * params.opacity != 0.0f) {
+      float s = (1.0f - row[x]) * params.opacity;
+      if (k) {
+        s = s * unorm8(k[x]);
+      }
+      if (s != 0.0f) {
         any = true;
         break;
       }
@@ -133,10 +157,11 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     const float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
     std::uint8_t *px =
         tile.px + static_cast<std::size_t>(y - oy) * kTileStride + static_cast<std::size_t>(cover.x - ox) * 4;
+    const std::uint8_t *k = mask ? mask_row(*mask, cover.x - ox, y - oy) : nullptr;
     if (params.eraser) {
-      blend_eraser_row(px, row, cover.w, params.opacity);
+      blend_eraser_row(px, row, k, cover.w, params.opacity);
     } else {
-      blend_brush_row(px, row, cover.w, params.opacity, job.color);
+      blend_brush_row(px, row, k, cover.w, params.opacity, job.color);
     }
   }
   raster.finish(tx, ty);
@@ -179,14 +204,18 @@ IRect stroke_bounds(const StrokeParams &params, const IRect &canvas) {
   return out;
 }
 
-IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool) {
+IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
   if (params.opacity == 0.0f || params.flow == 0.0f || params.dabs.size() < 2) {
     return {};
   }
   StrokeJob job;
   job.params = &params;
   job.raster = &raster;
+  job.mask = mask;
   job.region = stroke_region(params, raster.canvas());
+  if (mask) {
+    job.region = intersect(job.region, mask->bounds());
+  }
   if (job.region.empty()) {
     return {};
   }

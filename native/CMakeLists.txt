@@ -28,6 +28,7 @@ add_library(editor_core STATIC
   src/operators/gradient.cpp
   src/operators/raster_ops.cpp
   src/operators/resize.cpp
+  src/operators/selection.cpp
   src/operators/transform.cpp
   src/document/args.cpp
   src/document/document.cpp
@@ -69,6 +70,8 @@ add_executable(editor_tests
   tests/test_resize.cpp
   tests/test_transform.cpp
   tests/test_service.cpp
+  tests/test_selection.cpp
+  tests/test_selection_service.cpp
   tests/test_png.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)

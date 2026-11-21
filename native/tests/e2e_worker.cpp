@@ -3,6 +3,7 @@
 
 #include "json.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -276,6 +277,58 @@ void session(const std::string &worker_path) {
   expect(half.binary.size() == 4 && half.binary[0] == 200 && half.binary[1] == 40 && half.binary[3] == 255,
          "layer.read after layer.transform");
 
+  Json marquee{{"op", "selection.set"},
+               {"target_id", ""},
+               {"args",
+                {{"mode", "replace"},
+                 {"shape", {{"kind", "ellipse"}, {"x", 100}, {"y", 100}, {"w", 200}, {"h", 100}}},
+                 {"antialias", true},
+                 {"feather", 0}}}};
+  Response selected = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(9, {marquee})}});
+  const Json &ss = selected.json["result"]["snapshot"]["selection"];
+  expect(selected.json["ok"] == true && selected.json["result"]["affected"]["selection"] == true &&
+             ss["bounds"] == Json{{"x", 100}, {"y", 100}, {"w", 200}, {"h", 100}} && ss["generation"].is_number(),
+         "commit selection.set ellipse");
+  Response mask = call(w, "selection.read", {{"document_id", doc}});
+  auto m = [&](int x, int y) {
+    return static_cast<int>(mask.binary[static_cast<std::size_t>(y - 100) * 200 + static_cast<std::size_t>(x - 100)]);
+  };
+  expect(mask.json["ok"] == true && mask.json["result"]["format"] == "r8" && mask.json["result"]["stride"] == 200 &&
+             mask.binary.size() == 200 * 100 && m(200, 150) == 255 && m(100, 100) == 0 && m(299, 199) == 0 &&
+             m(100, 150) == 255 && std::any_of(mask.binary.begin(), mask.binary.end(), [](std::uint8_t v) {
+               return v > 0 && v < 255;
+             }),
+         "selection.read returns the r8 mask");
+  Json row150{{"x", 0}, {"y", 150}, {"w", 640}, {"h", 1}};
+  Response row_before = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", row150}});
+  Json green{{"op", "fill.apply"}, {"target_id", ink}, {"args", {{"color", {0, 255, 0, 255}}}}};
+  Response greened = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(10, {green})}});
+  const Json &gr2 = greened.json["result"]["affected"]["rects"];
+  expect(greened.json["ok"] == true && gr2.size() == 1 && gr2[0]["x"] == 100 && gr2[0]["w"] == 200,
+         "commit fill.apply inside the selection");
+  Response row_after = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", row150}});
+  bool outside_same = row_before.binary.size() == 640 * 4 && row_after.binary.size() == 640 * 4;
+  for (int x = 0; x < 640 && outside_same; ++x) {
+    if (x < 100 || x >= 300) {
+      outside_same = std::equal(row_before.binary.begin() + x * 4, row_before.binary.begin() + x * 4 + 4,
+                                row_after.binary.begin() + x * 4);
+    }
+  }
+  expect(outside_same && row_after.binary[200 * 4] == 0 && row_after.binary[200 * 4 + 1] == 255 &&
+             row_after.binary[200 * 4 + 3] == 255,
+         "fill.apply masked: outside bit-identical, inside green");
+  Response undone = call(w, "edit.undo", {{"document_id", doc}, {"expected_revision", 11}});
+  expect(undone.json["ok"] == true && undone.json["result"]["affected"]["selection"] == false &&
+             undone.json["result"]["snapshot"]["selection"]["bounds"] == ss["bounds"],
+         "undo fill keeps the selection");
+  Response deselected = call(w, "edit.undo", {{"document_id", doc}, {"expected_revision", 12}});
+  Response gone = call(w, "selection.read", {{"document_id", doc}});
+  expect(deselected.json["ok"] == true && deselected.json["result"]["affected"]["selection"] == true &&
+             deselected.json["result"]["snapshot"]["selection"].is_null() && gone.binary.empty() &&
+             gone.json["result"]["rect"]["w"] == 0 &&
+             gone.json["result"]["generation"].get<std::uint64_t>() > ss["generation"].get<std::uint64_t>(),
+         "undo selection.set removes the selection");
+
   close(w.to_worker);
   editor::InFrame tail;
   editor::ReadStatus st = editor::read_frame(w.from_worker, tail, 1 << 20, 1 << 20);
@@ -291,7 +344,7 @@ void session(const std::string &worker_path) {
     ++lines;
     parsed = parsed && Json::parse(line, nullptr, false).is_object();
   }
-  expect(lines == 10 && parsed, "journal holds create + 7 commits + 2 undos");
+  expect(lines == 14 && parsed, "journal holds create + 9 commits + 4 undos");
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }

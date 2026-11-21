@@ -2,6 +2,7 @@
 
 #include "editor/blend.hpp"
 #include "editor/geometry.hpp"
+#include "editor/selection.hpp"
 #include "editor/tile_store.hpp"
 
 #include "json.hpp"
@@ -30,6 +31,8 @@ struct DocState {
   int width = 0;
   int height = 0;
   std::vector<Layer> layers;
+  SelectionPtr selection;
+  std::uint64_t selection_generation = 0;
 };
 
 using PixelRects = std::map<std::string, IRect>;
@@ -61,7 +64,14 @@ struct Affected {
   std::vector<std::string> created;
   std::vector<std::string> deleted;
   bool structure = false;
+  bool selection = false;
   std::vector<std::pair<std::string, IRect>> rects;
+};
+
+struct MaskTileChange {
+  int tx = 0;
+  int ty = 0;
+  const MaskTile *tile = nullptr;
 };
 
 struct TileChange {
@@ -77,6 +87,8 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
                      const TouchedSet &touched);
 std::uint64_t assign_generations(DocState &to, const Affected &affected, std::uint64_t clock);
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
+std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to);
+Json selection_json(const DocState &state);
 Json layer_json(const Layer &layer);
 Json snapshot_json(const Document &doc);
 Json affected_json(const Affected &affected);

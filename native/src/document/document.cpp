@@ -82,6 +82,7 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
       out.rects.emplace_back(id, b);
     }
   }
+  out.selection = !same_selection(from.selection.get(), to.selection.get());
   return out;
 }
 
@@ -99,6 +100,9 @@ std::uint64_t assign_generations(DocState &to, const Affected &affected, std::ui
     if (changed) {
       l.generation = ++clock;
     }
+  }
+  if (affected.selection) {
+    to.selection_generation = ++clock;
   }
   return clock;
 }
@@ -134,6 +138,26 @@ std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, 
         } else if (!raster.shares_tile(from.layers[static_cast<std::size_t>(prev)].raster, tx, ty)) {
           out.push_back({l.id, tx, ty, raster.tile(tx, ty)});
         }
+      }
+    }
+  }
+  return out;
+}
+
+std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to) {
+  std::vector<MaskTileChange> out;
+  const Mask *after = to.selection.get();
+  if (!after) {
+    return out;
+  }
+  const Mask *before = from.selection.get();
+  if (before && (before->width() != after->width() || before->height() != after->height())) {
+    before = nullptr;
+  }
+  for (int ty = 0; ty < after->tiles_y(); ++ty) {
+    for (int tx = 0; tx < after->tiles_x(); ++tx) {
+      if (before ? before->tile_ptr(tx, ty) != after->tile_ptr(tx, ty) : after->tile(tx, ty) != nullptr) {
+        out.push_back({tx, ty, after->tile(tx, ty)});
       }
     }
   }
@@ -176,7 +200,15 @@ Json snapshot_json(const Document &doc) {
                 {"alpha_mode", "straight"},
                 {"pixel_format", "rgba8"},
                 {"blend_space", "srgb-nonlinear"}}},
-              {"nodes", std::move(nodes)}};
+              {"nodes", std::move(nodes)},
+              {"selection", selection_json(doc.state)}};
+}
+
+Json selection_json(const DocState &state) {
+  if (!state.selection) {
+    return nullptr;
+  }
+  return Json{{"bounds", rect_json(state.selection->bounds())}, {"generation", state.selection_generation}};
 }
 
 Json affected_json(const Affected &affected) {
@@ -189,7 +221,8 @@ Json affected_json(const Affected &affected) {
               {"created", affected.created},
               {"deleted", affected.deleted},
               {"structure", affected.structure},
-              {"rects", std::move(rects)}};
+              {"rects", std::move(rects)},
+              {"selection", affected.selection}};
 }
 
 }

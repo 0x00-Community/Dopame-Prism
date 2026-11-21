@@ -7,6 +7,7 @@
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/resize.hpp"
+#include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 #include "editor/transform.hpp"
 
@@ -22,7 +23,9 @@ const std::vector<std::string> kOps = {"layer.create",      "layer.delete",     
                                        "layer.opacity.set", "layer.visibility.set", "layer.blend.set", "layer.reorder",
                                        "layer.translate",   "layer.merge_down",     "stroke.apply",    "fill.apply",
                                        "pixels.clear",      "image.place",          "fill.flood",      "gradient.apply",
-                                       "canvas.resize",     "image.resize",         "layer.transform"};
+                                       "canvas.resize",     "image.resize",         "layer.transform", "selection.set",
+                                       "selection.wand",    "selection.from_alpha", "selection.invert",
+                                       "selection.feather", "selection.translate",  "selection.clear"};
 
 struct OpContext {
   const Document &doc;
@@ -37,6 +40,11 @@ struct OpContext {
 };
 
 IRect canvas_of(const DocState &state) { return {0, 0, state.width, state.height}; }
+
+const Mask *selection_of(const DocState &state) {
+  const Mask *m = state.selection.get();
+  return m && m->width() == state.width && m->height() == state.height ? m : nullptr;
+}
 
 std::size_t target_index(OpContext &c, const Json &op) {
   if (!has_field(op, "target_id")) {
@@ -228,7 +236,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   StrokeParams params = parse_stroke(args, canvas_of(c.state));
   Layer &layer = c.state.layers[idx];
-  IRect rect = apply_stroke(layer.raster, params, c.pool);
+  IRect rect = apply_stroke(layer.raster, params, c.pool, selection_of(c.state));
   add_rect(c, layer.id, rect);
 }
 
@@ -237,7 +245,7 @@ void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
   Rgba8 color = parse_color(require_field(args, "color"), 4, "color");
   IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.state), "rect") : canvas_of(c.state);
   Layer &layer = c.state.layers[idx];
-  add_rect(c, layer.id, fill_over(layer.raster, rect, color, c.pool));
+  add_rect(c, layer.id, fill_over(layer.raster, rect, color, c.pool, selection_of(c.state)));
 }
 
 std::vector<CompositeLayer> composite_layers(const DocState &state) {
@@ -273,9 +281,9 @@ void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   IRect rect;
   if (sample == "composite") {
     std::vector<CompositeLayer> layers = composite_layers(c.state);
-    rect = flood_fill(layer.raster, p, &layers, c.pool);
+    rect = flood_fill(layer.raster, p, &layers, c.pool, selection_of(c.state));
   } else {
-    rect = flood_fill(layer.raster, p, nullptr, c.pool);
+    rect = flood_fill(layer.raster, p, nullptr, c.pool, selection_of(c.state));
   }
   add_rect(c, layer.id, rect);
 }
@@ -309,14 +317,14 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
   p.opacity = unit_float(args, "opacity", 1.0, false);
   p.has_clip = parse_clip(args, canvas_of(c.state), p.clip);
   Layer &layer = c.state.layers[idx];
-  add_rect(c, layer.id, apply_gradient(layer.raster, p, c.pool));
+  add_rect(c, layer.id, apply_gradient(layer.raster, p, c.pool, selection_of(c.state)));
 }
 
 void op_pixels_clear(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.state), "rect") : canvas_of(c.state);
   Layer &layer = c.state.layers[idx];
-  add_rect(c, layer.id, clear_pixels(layer.raster, rect, c.pool));
+  add_rect(c, layer.id, clear_pixels(layer.raster, rect, c.pool, selection_of(c.state)));
 }
 
 void op_image_place(OpContext &c, const Json &args) {
@@ -396,6 +404,7 @@ std::vector<const Raster *> layer_rasters(const DocState &state) {
 void install_rasters(OpContext &c, std::vector<Raster> rasters, int width, int height) {
   c.state.width = width;
   c.state.height = height;
+  c.state.selection = nullptr;
   const IRect canvas{0, 0, width, height};
   for (std::size_t i = 0; i < rasters.size(); ++i) {
     Layer &l = c.state.layers[i];
@@ -490,6 +499,157 @@ void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, unite(before, layer.raster.bounds()));
 }
 
+SelectMode parse_mode(const Json &args) {
+  SelectMode mode = SelectMode::Replace;
+  if (has_field(args, "mode") && !parse_select_mode(get_string(args, "mode"), mode)) {
+    fail(StatusCode::InvalidArgument, "mode must be \"replace\", \"add\", \"subtract\" or \"intersect\"");
+  }
+  return mode;
+}
+
+double finite_coordinate(const Json &value, const char *key) {
+  double v = as_number(value, key);
+  if (std::fabs(v) > 1.0e7) {
+    fail(StatusCode::InvalidArgument, std::string(key) + ": must be within +-1e7");
+  }
+  return v;
+}
+
+SelectionShape parse_shape(const Json &args) {
+  const Json &shape = require_object(args, "shape");
+  std::string kind = get_string(shape, "kind");
+  SelectionShape out;
+  if (kind == "all") {
+    out.kind = ShapeKind::All;
+    return out;
+  }
+  if (kind == "rect" || kind == "ellipse") {
+    out.kind = kind == "rect" ? ShapeKind::Rect : ShapeKind::Ellipse;
+    out.x = finite_coordinate(require_field(shape, "x"), "x");
+    out.y = finite_coordinate(require_field(shape, "y"), "y");
+    out.w = finite_coordinate(require_field(shape, "w"), "w");
+    out.h = finite_coordinate(require_field(shape, "h"), "h");
+    if (out.w <= 0.0 || out.h <= 0.0) {
+      fail(StatusCode::InvalidArgument, "shape: w and h must be > 0");
+    }
+    return out;
+  }
+  if (kind != "polygon") {
+    fail(StatusCode::InvalidArgument, "shape.kind must be \"rect\", \"ellipse\", \"polygon\" or \"all\"");
+  }
+  out.kind = ShapeKind::Polygon;
+  const Json &points = require_field(shape, "points");
+  if (!points.is_array() || points.size() % 2 != 0 || points.size() < 6) {
+    fail(StatusCode::InvalidArgument, "shape.points must be [x0, y0, x1, y1, ...] with at least 3 points");
+  }
+  out.points.reserve(points.size());
+  for (const Json &v : points) {
+    out.points.push_back(finite_coordinate(v, "points"));
+  }
+  return out;
+}
+
+double parse_feather(const Json &args, const char *key, bool required) {
+  double v = required ? get_number(args, key) : get_number_or(args, key, 0.0);
+  if (v < 0.0 || v > kMaxFeather || (required && v <= 0.0)) {
+    fail(StatusCode::InvalidArgument,
+         std::string(key) + (required ? " must be in (0, 250]" : " must be in [0, 250]"));
+  }
+  return v;
+}
+
+void op_selection_set(OpContext &c, const Json &args) {
+  SelectMode mode = parse_mode(args);
+  SelectionShape shape = parse_shape(args);
+  bool antialias = has_field(args, "antialias") ? get_bool(args, "antialias") : true;
+  double feather = parse_feather(args, "feather", false);
+  Coverage coverage = rasterize_shape(shape, antialias, c.state.width, c.state.height, c.pool);
+  c.state.selection = apply_coverage(selection_of(c.state), coverage, feather, mode, c.pool);
+}
+
+std::size_t source_layer(OpContext &c, const Json &op) {
+  if (!has_field(op, "target_id")) {
+    fail(StatusCode::InvalidArgument, "target_id is required");
+  }
+  const Json &t = op["target_id"];
+  if (!t.is_string()) {
+    fail(StatusCode::InvalidArgument, "target_id must be a string");
+  }
+  int idx = find_layer(c.state, t.get<std::string>());
+  if (idx < 0) {
+    fail(StatusCode::NotFound, "layer " + t.get<std::string>() + " not found");
+  }
+  return static_cast<std::size_t>(idx);
+}
+
+void op_selection_wand(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = source_layer(c, op);
+  const IRect canvas = canvas_of(c.state);
+  std::int64_t x = get_int(args, "x");
+  std::int64_t y = get_int(args, "y");
+  if (x < 0 || y < 0 || x >= canvas.w || y >= canvas.h) {
+    fail(StatusCode::InvalidArgument, "seed (x, y) lies outside the canvas");
+  }
+  FloodParams p;
+  p.x = static_cast<int>(x);
+  p.y = static_cast<int>(y);
+  p.tolerance = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 0);
+  p.contiguous = has_field(args, "contiguous") ? get_bool(args, "contiguous") : true;
+  std::string sample = get_string_or(args, "sample", "layer");
+  if (sample != "layer" && sample != "composite") {
+    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
+  }
+  SelectMode mode = parse_mode(args);
+  const Raster &raster = c.state.layers[idx].raster;
+  Coverage coverage;
+  if (sample == "composite") {
+    std::vector<CompositeLayer> layers = composite_layers(c.state);
+    coverage.grid = flood_select(raster, p, &layers, c.pool);
+  } else {
+    coverage.grid = flood_select(raster, p, nullptr, c.pool);
+  }
+  c.state.selection = apply_coverage(selection_of(c.state), coverage, 0.0, mode, c.pool);
+}
+
+void op_selection_from_alpha(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = source_layer(c, op);
+  SelectMode mode = parse_mode(args);
+  Coverage coverage = alpha_coverage(c.state.layers[idx].raster, c.pool);
+  c.state.selection = apply_coverage(selection_of(c.state), coverage, 0.0, mode, c.pool);
+}
+
+void op_selection_feather(OpContext &c, const Json &args) {
+  double radius = parse_feather(args, "radius", true);
+  const Mask *current = selection_of(c.state);
+  if (!current) {
+    fail(StatusCode::InvalidArgument, "there is no selection to feather");
+  }
+  c.state.selection = feather_selection(*current, radius, c.pool);
+}
+
+void op_selection_translate(OpContext &c, const Json &args) {
+  std::int64_t dx = get_int(args, "dx");
+  std::int64_t dy = get_int(args, "dy");
+  const Mask *current = selection_of(c.state);
+  if (!current) {
+    c.warnings.push_back(c.prefix + "no selection");
+    return;
+  }
+  if (dx == 0 && dy == 0) {
+    return;
+  }
+  dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.state.width), c.state.width);
+  dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.state.height), c.state.height);
+  c.state.selection = translate_selection(*current, static_cast<int>(dx), static_cast<int>(dy), c.pool);
+}
+
+void op_selection_clear(OpContext &c) {
+  if (!c.state.selection) {
+    c.warnings.push_back(c.prefix + "no selection");
+  }
+  c.state.selection = nullptr;
+}
+
 void apply_one(OpContext &c, const Json &op) {
   if (!op.is_object()) {
     fail(StatusCode::InvalidArgument, "operation must be an object");
@@ -546,6 +706,20 @@ void apply_one(OpContext &c, const Json &op) {
     op_image_resize(c, args);
   } else if (name == "layer.transform") {
     op_layer_transform(c, op, args);
+  } else if (name == "selection.set") {
+    op_selection_set(c, args);
+  } else if (name == "selection.wand") {
+    op_selection_wand(c, op, args);
+  } else if (name == "selection.from_alpha") {
+    op_selection_from_alpha(c, op, args);
+  } else if (name == "selection.invert") {
+    c.state.selection = invert_selection(selection_of(c.state), c.state.width, c.state.height, c.pool);
+  } else if (name == "selection.feather") {
+    op_selection_feather(c, args);
+  } else if (name == "selection.translate") {
+    op_selection_translate(c, args);
+  } else if (name == "selection.clear") {
+    op_selection_clear(c);
   } else {
     fail(StatusCode::Unsupported, "unknown op " + name);
   }

@@ -17,7 +17,7 @@ using TxId = std::string;
 using JobId = std::string;
 
 struct RectI final { std::int32_t x=0, y=0, width=0, height=0; };
-enum class PixelFormat : std::uint8_t { Rgba8Unorm, Rgba16Float, Rgba32Float, Mask16Unorm };
+enum class PixelFormat : std::uint8_t { Rgba8Unorm, Rgba16Float, Rgba32Float, Mask16Unorm, Mask8Unorm };
 enum class ColorSpace : std::uint8_t { Srgb, LinearSrgb, DisplayP3, WorkingIcc };
 enum class Intent : std::uint8_t { Human, Agent, Automation, Plugin };
 
@@ -35,10 +35,15 @@ struct LayerSummary final {
     bool visible=true;
     float opacity=1.0f;
 };
+struct SelectionSummary final {
+    RectI bounds;
+    std::uint64_t generation=0;
+};
 struct Snapshot final {
     DocumentId document;
     Revision revision=0;
     std::vector<LayerSummary> layers;
+    std::optional<SelectionSummary> selection;
 };
 
 struct CreateRasterLayer final { ObjectId id; ObjectId parent_id; std::string name; };

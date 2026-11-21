@@ -7,6 +7,7 @@
 namespace editor {
 
 class ThreadPool;
+class Mask;
 
 struct GradientParams {
   bool radial = false;
@@ -23,6 +24,6 @@ struct GradientParams {
 
 bool gradient_degenerate(const GradientParams &params);
 float gradient_t(const GradientParams &params, float px, float py);
-IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &pool);
+IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &pool, const Mask *mask = nullptr);
 
 }

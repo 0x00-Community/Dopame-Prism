@@ -6,6 +6,7 @@
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/resize.hpp"
+#include "editor/selection.hpp"
 #include "editor/service.hpp"
 #include "editor/thread_pool.hpp"
 #include "editor/transform.hpp"
@@ -616,6 +617,139 @@ int transform_bench(Bench &b, int size, int iterations, const std::string &loop,
   return 0;
 }
 
+SelectionShape bench_ellipse() {
+  SelectionShape e;
+  e.kind = ShapeKind::Ellipse;
+  e.x = 200.0;
+  e.y = 150.0;
+  e.w = 3600.0;
+  e.h = 2700.0;
+  return e;
+}
+
+SelectionPtr select_ellipse(double feather, ThreadPool &pool) {
+  return apply_coverage(nullptr, rasterize_shape(bench_ellipse(), true, 4000, 3000, pool), feather,
+                        SelectMode::Replace, pool);
+}
+
+FloodParams wand_params(int tolerance, bool contiguous) {
+  FloodParams p;
+  p.x = 960;
+  p.y = 540;
+  p.tolerance = tolerance;
+  p.contiguous = contiguous;
+  return p;
+}
+
+SelectionPtr wand(const Raster &layer, const FloodParams &p, ThreadPool &pool) {
+  Coverage c{flood_select(layer, p, nullptr, pool), 255};
+  return apply_coverage(nullptr, c, 0.0, SelectMode::Replace, pool);
+}
+
+int selection_bench(Bench &b, int iterations, const std::string &loop, double seconds) {
+  std::vector<std::uint8_t> photo = photo_like(1920, 1080);
+  Raster photo_layer(1920, 1080);
+  write_pixels(photo_layer, 0, 0, photo.data(), 1920, 1080, 1920 * 4, b.pool);
+  std::vector<std::uint8_t> grain = noisy(1920, 1080);
+  Raster noisy_layer(1920, 1080);
+  write_pixels(noisy_layer, 0, 0, grain.data(), 1920, 1080, 1920 * 4, b.pool);
+  if (!loop.empty()) {
+    auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
+    int n = 0;
+    while (Clock::now() < end) {
+      if (loop == "select-feather") {
+        select_ellipse(40.0, b.pool);
+      } else if (loop == "select-wand") {
+        wand(noisy_layer, wand_params(32, true), b.pool);
+      } else {
+        std::fprintf(stderr, "unknown loop %s\n", loop.c_str());
+        return 2;
+      }
+      ++n;
+    }
+    std::printf("loop %s: %d iterations\n", loop.c_str(), n);
+    return 0;
+  }
+  SelectionPtr sharp = select_ellipse(0.0, b.pool);
+  SelectionPtr soft = select_ellipse(40.0, b.pool);
+  std::printf("ellipse 3600x2700 in 4000x3000: bounds %d,%d %dx%d; feather 40 bounds %d,%d %dx%d\n",
+              sharp->bounds().x, sharp->bounds().y, sharp->bounds().w, sharp->bounds().h, soft->bounds().x,
+              soft->bounds().y, soft->bounds().w, soft->bounds().h);
+  time_op("selection.set ellipse 4000x3000 antialias", iterations, [&] { select_ellipse(0.0, b.pool); });
+  time_op("selection.set ellipse 4000x3000 feather 40", iterations, [&] { select_ellipse(40.0, b.pool); });
+  time_op("selection.feather 40 of that ellipse", iterations, [&] { feather_selection(*sharp, 40.0, b.pool); });
+  SelectionShape all;
+  all.kind = ShapeKind::All;
+  time_op("selection.set all 4000x3000 feather 40", iterations, [&] {
+    apply_coverage(nullptr, rasterize_shape(all, true, 4000, 3000, b.pool), 40.0, SelectMode::Replace, b.pool);
+  });
+  for (int tol : {0, 32}) {
+    char name[128];
+    SelectionPtr s = wand(photo_layer, wand_params(tol, true), b.pool);
+    std::printf("wand photo 1920x1080 tolerance %d contiguous: bounds %dx%d\n", tol, s->bounds().w, s->bounds().h);
+    std::snprintf(name, sizeof(name), "selection.wand photo 1920x1080 tol %d contiguous", tol);
+    time_op(name, iterations, [&] { wand(photo_layer, wand_params(tol, true), b.pool); });
+    std::snprintf(name, sizeof(name), "selection.wand photo 1920x1080 tol %d global", tol);
+    time_op(name, iterations, [&] { wand(photo_layer, wand_params(tol, false), b.pool); });
+  }
+  time_op("selection.wand noisy 1920x1080 tol 32 contiguous", iterations,
+          [&] { wand(noisy_layer, wand_params(32, true), b.pool); });
+  time_op("selection.wand noisy 1920x1080 tol 32 global", iterations,
+          [&] { wand(noisy_layer, wand_params(32, false), b.pool); });
+
+  Json created = b.call("document.create", {{"name", "select"}, {"width", 4000}, {"height", 3000}}).response["result"];
+  std::string doc = created["document_id"];
+  std::string bg = created["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  auto commit_loop = [&](const char *label, const std::string &document, std::uint64_t &revision, const Json &op) {
+    std::vector<double> wall;
+    std::vector<double> worker;
+    std::vector<double> undo;
+    for (int i = 0; i < iterations; ++i) {
+      Bench::Result r =
+          b.call("edit.commit", {{"document_id", document}, {"transaction", b.tx(revision, Json::array({op}))}});
+      ++revision;
+      wall.push_back(r.wall_ms);
+      worker.push_back(r.response["worker_ms"].get<double>());
+      Bench::Result u = b.call("edit.undo", {{"document_id", document}, {"expected_revision", revision}});
+      ++revision;
+      undo.push_back(u.wall_ms);
+    }
+    print(label, wall, worker);
+    print("  edit.undo of it", undo, undo);
+  };
+  Json ellipse_op{{"op", "selection.set"},
+                  {"target_id", ""},
+                  {"args",
+                   {{"mode", "replace"},
+                    {"shape", {{"kind", "ellipse"}, {"x", 200}, {"y", 150}, {"w", 3600}, {"h", 2700}}},
+                    {"antialias", true},
+                    {"feather", 40}}}};
+  commit_loop("edit.commit selection.set ellipse feather 40", doc, rev, ellipse_op);
+  b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, Json::array({ellipse_op}))}});
+  ++rev;
+  std::vector<double> reads;
+  std::vector<double> read_worker;
+  for (int i = 0; i < iterations; ++i) {
+    Bench::Result r = b.call("selection.read", {{"document_id", doc}});
+    reads.push_back(r.wall_ms);
+    read_worker.push_back(r.response["worker_ms"].get<double>());
+  }
+  print("selection.read whole feathered ellipse", reads, read_worker);
+  Json stroke = stroke_op(bg, diagonal_dabs(2000, 3000), 120);
+  commit_loop("edit.commit stroke.apply inside the selection", doc, rev, stroke);
+
+  std::vector<std::uint8_t> png = encode_png(photo.data(), 1920, 1080, 1920 * 4, &b.pool);
+  Json opened = b.call("document.open_png", {{"name", "wand"}}, png).response["result"];
+  std::string wdoc = opened["document_id"];
+  std::uint64_t wrev = 0;
+  Json wand_op{{"op", "selection.wand"},
+               {"target_id", opened["nodes"][0]["id"]},
+               {"args", {{"x", 960}, {"y", 540}, {"tolerance", 32}, {"contiguous", true}, {"mode", "replace"}}}};
+  commit_loop("edit.commit selection.wand photo tol 32", wdoc, wrev, wand_op);
+  return 0;
+}
+
 struct PipeWorker {
   pid_t pid = -1;
   int to = -1;
@@ -748,6 +882,7 @@ int main(int argc, char **argv) {
   bool fill_only = false;
   bool resize_only = false;
   bool transform_only = false;
+  bool selection_only = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -768,13 +903,16 @@ int main(int argc, char **argv) {
       resize_only = true;
     } else if (a == "--transform") {
       transform_only = true;
+    } else if (a == "--selection") {
+      selection_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
     } else {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
+                   "[--selection] "
                    "[--loop stroke|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|resize-down|"
-                   "resize-up|canvas|transform-rotate|transform-scale "
+                   "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand "
                    "--seconds S] [--dump export.png] "
                    "[--worker path]\n");
       return 2;
@@ -792,6 +930,10 @@ int main(int argc, char **argv) {
   if (resize_only || loop == "resize-down" || loop == "resize-up" || loop == "canvas") {
     std::printf("editor-bench resize: source %d x %d, %u threads\n", size, size, b.pool.threads());
     return resize_bench(b, size, iterations, loop, seconds);
+  }
+  if (selection_only || loop == "select-feather" || loop == "select-wand") {
+    std::printf("editor-bench selection: %u threads\n", b.pool.threads());
+    return selection_bench(b, iterations, loop, seconds);
   }
   if (transform_only || loop == "transform-rotate" || loop == "transform-scale") {
     std::printf("editor-bench transform: %d x %d, %u threads\n", size, size, b.pool.threads());

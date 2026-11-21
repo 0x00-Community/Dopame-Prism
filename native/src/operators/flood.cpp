@@ -42,7 +42,7 @@ struct FloodTile {
 };
 
 struct Flood {
-  Raster *raster = nullptr;
+  const Raster *raster = nullptr;
   const std::vector<CompositeLayer> *composite = nullptr;
   IRect region;
   Rgba8 ref{{0, 0, 0, 0}};
@@ -62,6 +62,14 @@ public:
   explicit OverMemo(const Rgba8 &color)
       : src_{unorm8(color[0]), unorm8(color[1]), unorm8(color[2])}, as_(unorm8(color[3])), opaque_(color[3] == 255) {
     std::memcpy(&color_, color.data(), 4);
+  }
+
+  void apply_masked(std::uint8_t *d, std::uint8_t m) {
+    if (m == 255) {
+      apply(d);
+      return;
+    }
+    over_pixel(d, src_, as_ * unorm8(m));
   }
 
   void apply(std::uint8_t *d) {
@@ -353,6 +361,7 @@ struct Group {
 struct FillJob {
   std::size_t tile = 0;
   int group = -1;
+  const MaskTile *mask = nullptr;
 };
 
 void select_row(std::uint8_t *__restrict px, const std::uint8_t *__restrict mask, int x0, int x1, const Rgba8 &color) {
@@ -370,25 +379,86 @@ void select_row(std::uint8_t *__restrict px, const std::uint8_t *__restrict mask
   }
 }
 
-IRect apply_fill(Flood &f, const Rgba8 &color, ThreadPool &pool) {
-  Raster &raster = *f.raster;
+IRect masked_fill(const FloodTile &t, Tile &tile, const MaskTile &mask, int tx, int ty, const Rgba8 &color) {
+  const int ox = tx * kTileSize;
+  const int oy = ty * kTileSize;
+  OverMemo over(color);
+  const IRect local = {t.sub.x - ox, t.sub.y - oy, t.sub.w, t.sub.h};
+  const std::uint8_t *state = t.kind == Kind::Mixed ? t.state.get() : nullptr;
+  int x0 = kTileSize;
+  int x1 = -1;
+  int y0 = kTileSize;
+  int y1 = -1;
+  for (int y = local.y; y < local.bottom(); ++y) {
+    const std::uint8_t *m = mask_row(mask, 0, y);
+    const std::uint8_t *s = state ? state + static_cast<std::size_t>(y) * kTileSize : nullptr;
+    std::uint8_t *prow = tile.px + static_cast<std::size_t>(y) * kTileStride;
+    int first = -1;
+    int last = -1;
+    for (int x = local.x; x < local.right(); ++x) {
+      if (m[x] == 0 || (s && s[x] != kFilled)) {
+        continue;
+      }
+      over.apply_masked(prow + static_cast<std::size_t>(x) * 4, m[x]);
+      if (first < 0) {
+        first = x;
+      }
+      last = x;
+    }
+    if (first >= 0) {
+      x0 = std::min(x0, first);
+      x1 = std::max(x1, last);
+      y0 = std::min(y0, y);
+      y1 = y;
+    }
+  }
+  return x1 < 0 ? IRect{} : IRect{ox + x0, oy + y0, x1 - x0 + 1, y1 - y0 + 1};
+}
+
+bool masked_hits(const FloodTile &t, const MaskTile &mask, int tx, int ty) {
+  const IRect local = intersect({t.sub.x - tx * kTileSize, t.sub.y - ty * kTileSize, t.sub.w, t.sub.h}, mask.bounds);
+  const std::uint8_t *state = t.kind == Kind::Mixed ? t.state.get() : nullptr;
+  for (int y = local.y; y < local.bottom(); ++y) {
+    const std::uint8_t *m = mask_row(mask, 0, y);
+    const std::uint8_t *s = state ? state + static_cast<std::size_t>(y) * kTileSize : nullptr;
+    for (int x = local.x; x < local.right(); ++x) {
+      if (m[x] != 0 && (!s || s[x] == kFilled)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+IRect apply_fill(Flood &f, Raster &raster, const Rgba8 &color, const Mask *mask, ThreadPool &pool) {
   const bool opaque = color[3] == 255;
   std::vector<FillJob> jobs;
   std::vector<Group> groups;
   std::map<std::tuple<const Tile *, int, int>, int> group_of;
   for (std::size_t i = 0; i < f.tiles.size(); ++i) {
     const FloodTile &t = f.tiles[i];
-    if (t.kind == Kind::Mixed && t.any) {
-      jobs.push_back({i, -1});
-      continue;
-    }
-    if (t.kind != Kind::AllFilled) {
+    bool filled = (t.kind == Kind::Mixed && t.any) || t.kind == Kind::AllFilled;
+    if (!filled) {
       continue;
     }
     int tx = static_cast<int>(i % static_cast<std::size_t>(f.tiles_x()));
     int ty = static_cast<int>(i / static_cast<std::size_t>(f.tiles_x()));
+    const MaskTile *mt = nullptr;
+    if (mask) {
+      mt = mask->tile(tx, ty);
+      if (!mt) {
+        continue;
+      }
+      if (mt->uniform == 255) {
+        mt = nullptr;
+      }
+    }
+    if (t.kind == Kind::Mixed || mt) {
+      jobs.push_back({i, -1, mt});
+      continue;
+    }
     IRect trect = raster.tile_rect(tx, ty);
-    FillJob job{i, -1};
+    FillJob job{i, -1, nullptr};
     if (t.sub == trect) {
       const TilePtr &src = raster.tile_ptr(tx, ty);
       auto key = std::make_tuple(src.get(), trect.w, trect.h);
@@ -425,6 +495,15 @@ IRect apply_fill(Flood &f, const Rgba8 &color, ThreadPool &pool) {
     if (job.group >= 0) {
       raster.set_tile(tx, ty, groups[static_cast<std::size_t>(job.group)].result);
       boxes[k] = t.sub;
+      return;
+    }
+    if (job.mask) {
+      if (!masked_hits(t, *job.mask, tx, ty)) {
+        return;
+      }
+      Tile &tile = raster.writable(tx, ty);
+      boxes[k] = masked_fill(t, tile, *job.mask, tx, ty, color);
+      raster.finish(tx, ty);
       return;
     }
     const int ox = tx * kTileSize;
@@ -488,6 +567,34 @@ IRect apply_fill(Flood &f, const Rgba8 &color, ThreadPool &pool) {
   return out;
 }
 
+bool run_flood(Flood &f, const Raster &raster, const FloodParams &params, const std::vector<CompositeLayer> *composite,
+               ThreadPool &pool) {
+  const IRect canvas = raster.canvas();
+  if (params.x < 0 || params.y < 0 || params.x >= canvas.w || params.y >= canvas.h) {
+    return false;
+  }
+  f.raster = &raster;
+  f.composite = composite;
+  f.region = params.has_clip ? intersect(canvas, params.clip) : canvas;
+  if (f.region.empty()) {
+    return false;
+  }
+  f.ref = flood_reference(raster, composite, params.x, params.y, pool);
+  f.tolerance = std::clamp(params.tolerance, 0, 255);
+  f.hit = params.contiguous ? kMatch : kFilled;
+  f.tiles.resize(raster.tile_count());
+  if (params.contiguous) {
+    if (params.x < f.region.x || params.x >= f.region.right() || params.y < f.region.y ||
+        params.y >= f.region.bottom()) {
+      return false;
+    }
+    run_contiguous(f, params.x, params.y, pool);
+  } else {
+    run_global(f, pool);
+  }
+  return true;
+}
+
 }
 
 Rgba8 flood_reference(const Raster &raster, const std::vector<CompositeLayer> *composite, int x, int y,
@@ -502,32 +609,52 @@ Rgba8 flood_reference(const Raster &raster, const std::vector<CompositeLayer> *c
 }
 
 IRect flood_fill(Raster &raster, const FloodParams &params, const std::vector<CompositeLayer> *composite,
-                 ThreadPool &pool) {
-  const IRect canvas = raster.canvas();
-  if (params.x < 0 || params.y < 0 || params.x >= canvas.w || params.y >= canvas.h || params.color[3] == 0) {
+                 ThreadPool &pool, const Mask *mask) {
+  if (params.color[3] == 0) {
     return {};
   }
   Flood f;
-  f.raster = &raster;
-  f.composite = composite;
-  f.region = params.has_clip ? intersect(canvas, params.clip) : canvas;
-  if (f.region.empty()) {
+  if (!run_flood(f, raster, params, composite, pool)) {
     return {};
   }
-  f.ref = flood_reference(raster, composite, params.x, params.y, pool);
-  f.tolerance = std::clamp(params.tolerance, 0, 255);
-  f.hit = params.contiguous ? kMatch : kFilled;
-  f.tiles.resize(raster.tile_count());
-  if (params.contiguous) {
-    if (params.x < f.region.x || params.x >= f.region.right() || params.y < f.region.y ||
-        params.y >= f.region.bottom()) {
-      return {};
-    }
-    run_contiguous(f, params.x, params.y, pool);
-  } else {
-    run_global(f, pool);
+  return apply_fill(f, raster, params.color, mask, pool);
+}
+
+Mask flood_select(const Raster &raster, const FloodParams &params, const std::vector<CompositeLayer> *composite,
+                  ThreadPool &pool) {
+  Mask out(raster.width(), raster.height());
+  Flood f;
+  if (!run_flood(f, raster, params, composite, pool)) {
+    return out;
   }
-  return apply_fill(f, params.color, pool);
+  pool.parallel_for(f.tiles.size(), [&](std::size_t i) {
+    const FloodTile &t = f.tiles[i];
+    bool filled = (t.kind == Kind::Mixed && t.any) || t.kind == Kind::AllFilled;
+    if (!filled) {
+      return;
+    }
+    int tx = static_cast<int>(i % static_cast<std::size_t>(f.tiles_x()));
+    int ty = static_cast<int>(i / static_cast<std::size_t>(f.tiles_x()));
+    const IRect trect = raster.tile_rect(tx, ty);
+    const IRect local{0, 0, trect.w, trect.h};
+    if (t.kind == Kind::AllFilled && t.sub == trect && trect.w == kTileSize && trect.h == kTileSize) {
+      out.set_tile(tx, ty, full_mask_tile());
+      return;
+    }
+    auto tile = std::make_shared<MaskTile>();
+    std::memset(tile->px, 0, kMaskTilePixels);
+    const std::uint8_t *s = t.kind == Kind::Mixed ? t.state.get() : nullptr;
+    const IRect sub{t.sub.x - tx * kTileSize, t.sub.y - ty * kTileSize, t.sub.w, t.sub.h};
+    for (int y = sub.y; y < sub.bottom(); ++y) {
+      std::uint8_t *d = tile->px + static_cast<std::size_t>(y) * kTileSize;
+      const std::uint8_t *sr = s ? s + static_cast<std::size_t>(y) * kTileSize : nullptr;
+      for (int x = sub.x; x < sub.right(); ++x) {
+        d[x] = !sr || sr[x] == kFilled ? 255 : 0;
+      }
+    }
+    out.set_tile(tx, ty, finish_mask_tile(std::move(tile), local));
+  });
+  return out;
 }
 
 }

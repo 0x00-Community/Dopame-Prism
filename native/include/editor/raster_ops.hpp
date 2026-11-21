@@ -12,6 +12,7 @@
 namespace editor {
 
 class ThreadPool;
+class Mask;
 
 using Rgba8 = std::array<std::uint8_t, 4>;
 
@@ -35,8 +36,8 @@ void read_pixels(const Raster &raster, const IRect &rect, std::uint8_t *dst, std
 IRect write_pixels(Raster &raster, int x, int y, const std::uint8_t *src, int width, int height, std::size_t stride,
                    ThreadPool &pool);
 void fill_raw(Raster &raster, const Rgba8 &color);
-IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPool &pool);
-IRect clear_pixels(Raster &raster, const IRect &rect, ThreadPool &pool);
+IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPool &pool, const Mask *mask = nullptr);
+IRect clear_pixels(Raster &raster, const IRect &rect, ThreadPool &pool, const Mask *mask = nullptr);
 Raster translate_raster(const Raster &raster, int dx, int dy, ThreadPool &pool);
 IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, ThreadPool &pool);
 void composite_region(const std::vector<CompositeLayer> &layers, const IRect &rect, std::uint8_t *dst,
