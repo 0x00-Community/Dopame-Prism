@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { rgbToHex, store, useApp, useDoc, type ToolId } from '../core/store.ts'
-import { Field, Icon, Slider, type IconName } from './widgets.tsx'
+import { Field, Icon, ImageCanvas, Slider, type IconName } from './widgets.tsx'
 
 interface MenuItem {
   readonly label: string
@@ -131,35 +131,110 @@ export function MenuBar() {
   )
 }
 
-const TOOLS: ReadonlyArray<{ id: ToolId; icon: IconName; label: string; key: string } | 'separator'> = [
-  { id: 'move', icon: 'move', label: 'Move Tool', key: 'V' },
-  { id: 'marquee', icon: 'marquee', label: 'Rectangular Marquee Tool', key: 'M' },
+interface ToolDef {
+  readonly id: ToolId
+  readonly icon: IconName
+  readonly label: string
+  readonly key: string
+}
+
+const T = {
+  move: { id: 'move', icon: 'move', label: 'Move Tool', key: 'V' },
+  marquee: { id: 'marquee', icon: 'marquee', label: 'Rectangular Marquee Tool', key: 'M' },
+  eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
+  brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
+  eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
+  gradient: { id: 'gradient', icon: 'gradient', label: 'Gradient Tool', key: 'G' },
+  bucket: { id: 'bucket', icon: 'bucket', label: 'Paint Bucket Tool', key: 'G' },
+  hand: { id: 'hand', icon: 'hand', label: 'Hand Tool', key: 'H' },
+  zoom: { id: 'zoom', icon: 'zoom', label: 'Zoom Tool', key: 'Z' },
+} as const satisfies Record<string, ToolDef>
+
+export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: readonly ToolDef[] } | 'separator'> = [
+  { key: 'move', tools: [T.move] },
+  { key: 'marquee', tools: [T.marquee] },
   'separator',
-  { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
-  { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
-  { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
-  { id: 'bucket', icon: 'bucket', label: 'Paint Bucket Tool (fills the selection)', key: 'G' },
+  { key: 'eyedropper', tools: [T.eyedropper] },
+  { key: 'brush', tools: [T.brush] },
+  { key: 'eraser', tools: [T.eraser] },
+  { key: 'fill', tools: [T.gradient, T.bucket] },
   'separator',
-  { id: 'hand', icon: 'hand', label: 'Hand Tool', key: 'H' },
-  { id: 'zoom', icon: 'zoom', label: 'Zoom Tool', key: 'Z' },
+  { key: 'hand', tools: [T.hand] },
+  { key: 'zoom', tools: [T.zoom] },
 ]
+
+export const TOOLS: readonly ToolDef[] = Object.values(T)
+
+export function toolForKey(letter: string, cycle: boolean): ToolId | null {
+  for (const group of GROUPS) {
+    if (group === 'separator' || group.tools[0]!.key.toLowerCase() !== letter) continue
+    const current = store.state.groupTool[group.key] ?? group.tools[0]!.id
+    if (!cycle || group.tools.length === 1) return current
+    const index = group.tools.findIndex((t) => t.id === current)
+    return group.tools[(index + 1) % group.tools.length]!.id
+  }
+  return null
+}
+
+export function chooseTool(id: ToolId): void {
+  const group = GROUPS.find((g) => g !== 'separator' && g.tools.some((t) => t.id === id))
+  if (group && group !== 'separator') store.set((s) => ({ groupTool: { ...s.groupTool, [group.key]: id }, flyout: null }))
+  actions.setTool(id)
+}
 
 export function Toolbar() {
   const tool = useApp((s) => s.tool)
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)
+  const groupTool = useApp((s) => s.groupTool)
+  const flyout = useApp((s) => s.flyout)
+  const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
   return (
     <aside className="toolbar">
       <div className="toolbar-grip" />
-      {TOOLS.map((t, i) =>
-        t === 'separator' ? (
-          <div key={i} className="tool-separator" />
-        ) : (
-          <button key={t.id} className={tool === t.id ? 'tool active' : 'tool'} title={`${t.label} (${t.key})`} aria-label={t.label} onPointerDown={() => actions.setTool(t.id)}>
-            <Icon name={t.icon} size={17} />
-          </button>
-        ),
-      )}
+      {GROUPS.map((group, i) => {
+        if (group === 'separator') return <div key={i} className="tool-separator" />
+        const shown = group.tools.find((t) => t.id === (groupTool[group.key] ?? group.tools[0]!.id)) ?? group.tools[0]!
+        const active = group.tools.some((t) => t.id === tool)
+        const many = group.tools.length > 1
+        return (
+          <div key={group.key} className="tool-slot">
+            <button
+              className={active ? 'tool active' : 'tool'}
+              title={`${shown.label} (${shown.key})`}
+              aria-label={shown.label}
+              onPointerDown={(e) => {
+                if (e.button === 2 && many) {
+                  store.set({ flyout: group.key })
+                  return
+                }
+                chooseTool(shown.id)
+                if (many) hold.current = setTimeout(() => store.set({ flyout: group.key }), 450)
+              }}
+              onPointerUp={() => {
+                if (hold.current) clearTimeout(hold.current)
+                hold.current = null
+              }}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              <Icon name={shown.icon} size={17} />
+              {many ? <span className="tool-more" /> : null}
+            </button>
+            {flyout === group.key ? (
+              <div className="tool-flyout">
+                {group.tools.map((t) => (
+                  <div key={t.id} className="tool-flyout-item" onPointerUp={() => chooseTool(t.id)}>
+                    <span className="tool-flyout-mark">{t.id === shown.id ? '■' : ''}</span>
+                    <Icon name={t.icon} size={15} />
+                    <span className="tool-flyout-label">{t.label}</span>
+                    <span className="muted">{t.key}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        )
+      })}
       <div className="tool-separator" />
       <div className="color-chips">
         <span className="chip bg" style={{ background: rgbToHex(bg) }} onPointerUp={() => actions.swapColors()} />
@@ -176,15 +251,52 @@ export function Toolbar() {
   )
 }
 
+export function Check({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange?: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <span className={disabled ? 'check disabled' : 'check'} onPointerUp={() => !disabled && onChange?.(!checked)}>
+      <span className={checked ? 'check-box on' : 'check-box'}>{checked ? '✓' : ''}</span>
+      <span>{label}</span>
+    </span>
+  )
+}
+
+function GradientSwatch({ from, to }: { from: readonly number[]; to: readonly number[] }) {
+  const w = 96
+  const h = 18
+  const data = new Uint8ClampedArray(w * h * 4)
+  for (let x = 0; x < w; x++) {
+    const t = x / (w - 1)
+    for (let y = 0; y < h; y++) {
+      const i = (y * w + x) * 4
+      data[i] = from[0]! + (to[0]! - from[0]!) * t
+      data[i + 1] = from[1]! + (to[1]! - from[1]!) * t
+      data[i + 2] = from[2]! + (to[2]! - from[2]!) * t
+      data[i + 3] = 255
+    }
+  }
+  return (
+    <span className="gradient-swatch">
+      <ImageCanvas width={w} height={h} data={data} />
+      <Icon name="chevronDown" size={10} />
+    </span>
+  )
+}
+
 export function OptionsBar() {
   const tool = useApp((s) => s.tool)
   const brush = useApp((s) => (s.tool === 'eraser' ? s.eraser : s.brush))
+  const bucket = useApp((s) => s.bucket)
+  const gradient = useApp((s) => s.gradient)
+  const fg = useApp((s) => s.fg)
+  const bg = useApp((s) => s.bg)
   const doc = useDoc()
-  const icon = TOOLS.find((t) => t !== 'separator' && t.id === tool) as { icon: IconName } | undefined
+  const def = TOOLS.find((t) => t.id === tool)
+  const setBucket = (patch: Partial<typeof bucket>) => store.set((s) => ({ bucket: { ...s.bucket, ...patch } }))
+  const setGradient = (patch: Partial<typeof gradient>) => store.set((s) => ({ gradient: { ...s.gradient, ...patch } }))
   return (
     <div className="options-bar">
-      <span className="options-tool">
-        {icon ? <Icon name={icon.icon} size={16} /> : null}
+      <span className="options-tool" title={def?.label}>
+        {def ? <Icon name={def.icon} size={16} /> : null}
         <Icon name="chevronDown" size={10} />
       </span>
       <span className="options-divider" />
@@ -201,6 +313,9 @@ export function OptionsBar() {
             <Slider value={Math.round(brush.hardness * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ hardness: v / 100 })} width={90} />
           </Field>
           <span className="options-divider" />
+          <Field label="Mode:">
+            <span className="field-static">Normal</span>
+          </Field>
           <Field label="Opacity:">
             <Slider value={Math.round(brush.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ opacity: v / 100 })} width={90} />
           </Field>
@@ -212,25 +327,107 @@ export function OptionsBar() {
           </span>
         </>
       ) : null}
+      {tool === 'bucket' ? (
+        <>
+          <Field label="Fill:">
+            <span className="field-static">Foreground</span>
+          </Field>
+          <Field label="Mode:">
+            <span className="field-static">Normal</span>
+          </Field>
+          <Field label="Opacity:">
+            <Slider value={Math.round(bucket.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => setBucket({ opacity: v / 100 })} width={90} />
+          </Field>
+          <Field label="Tolerance:">
+            <Slider value={bucket.tolerance} min={0} max={255} format={(v) => `${v}`} onChange={(v) => setBucket({ tolerance: v })} width={90} />
+          </Field>
+          <Check label="Anti-alias" checked={false} disabled />
+          <Check label="Contiguous" checked={bucket.contiguous} onChange={(v) => setBucket({ contiguous: v })} />
+          <Check label="All Layers" checked={bucket.allLayers} onChange={(v) => setBucket({ allLayers: v })} />
+        </>
+      ) : null}
+      {tool === 'gradient' ? (
+        <>
+          <GradientSwatch from={gradient.reverse ? bg : fg} to={gradient.reverse ? fg : bg} />
+          <span className="segmented compact">
+            <span className={gradient.kind === 'linear' ? 'active' : ''} title="Linear Gradient" onPointerUp={() => setGradient({ kind: 'linear' })}>
+              Linear
+            </span>
+            <span className={gradient.kind === 'radial' ? 'active' : ''} title="Radial Gradient" onPointerUp={() => setGradient({ kind: 'radial' })}>
+              Radial
+            </span>
+          </span>
+          <span className="options-divider" />
+          <Field label="Mode:">
+            <span className="field-static">Normal</span>
+          </Field>
+          <Field label="Opacity:">
+            <Slider value={Math.round(gradient.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => setGradient({ opacity: v / 100 })} width={90} />
+          </Field>
+          <Check label="Reverse" checked={gradient.reverse} onChange={(v) => setGradient({ reverse: v })} />
+          <Check label="Dither" checked={false} disabled />
+        </>
+      ) : null}
       {tool === 'move' ? (
         <>
-          <span className="muted">Auto-Select: off</span>
+          <Check label="Auto-Select:" checked={false} disabled />
+          <span className="field-static disabled">Layer</span>
+          <Check label="Show Transform Controls" checked={false} disabled />
           <span className="options-divider" />
-          <span className="muted">Drag to move the active layer · Shift constrains</span>
+          <span className="muted">Shift constrains to horizontal / vertical</span>
         </>
       ) : null}
       {tool === 'marquee' ? (
         <>
-          <span className="muted">Feather: 0 px</span>
+          <span className="selection-modes" title="New selection">
+            <span className="active" />
+            <span />
+            <span />
+            <span />
+          </span>
           <span className="options-divider" />
-          <span className="muted">Style: Normal · Shift for square</span>
-          {doc?.selection ? <span className="muted">{`  ${doc.selection.w} × ${doc.selection.h} px`}</span> : null}
+          <Field label="Feather:">
+            <span className="field-static">0 px</span>
+          </Field>
+          <Check label="Anti-alias" checked={false} disabled />
+          <Field label="Style:">
+            <span className="field-static">Normal</span>
+          </Field>
+          {doc?.selection ? <span className="muted">{`${doc.selection.w} × ${doc.selection.h} px`}</span> : null}
         </>
       ) : null}
-      {tool === 'bucket' ? <span className="muted">Fills the selection (or the whole layer) with the foreground colour · flood fill comes later</span> : null}
-      {tool === 'eyedropper' ? <span className="muted">Sample: All Layers · Point Sample</span> : null}
-      {tool === 'zoom' ? <span className="muted">Click to zoom in · ⌥-click to zoom out · ⌘0 fit</span> : null}
-      {tool === 'hand' ? <span className="muted">Drag to scroll · or hold Space with any tool</span> : null}
+      {tool === 'eyedropper' ? (
+        <>
+          <Field label="Sample Size:">
+            <span className="field-static">Point Sample</span>
+          </Field>
+          <Field label="Sample:">
+            <span className="field-static">All Layers</span>
+          </Field>
+        </>
+      ) : null}
+      {tool === 'zoom' ? (
+        <>
+          <span className="muted">Click to zoom in · ⌥-click to zoom out</span>
+          <span className="options-divider" />
+          <button className="small" onPointerUp={() => actions.actualPixels()}>
+            100%
+          </button>
+          <button className="small" onPointerUp={() => actions.fit()}>
+            Fit Screen
+          </button>
+        </>
+      ) : null}
+      {tool === 'hand' ? (
+        <>
+          <button className="small" onPointerUp={() => actions.actualPixels()}>
+            100%
+          </button>
+          <button className="small" onPointerUp={() => actions.fit()}>
+            Fit Screen
+          </button>
+        </>
+      ) : null}
     </div>
   )
 }
@@ -248,6 +445,19 @@ export function NewDocumentDialog() {
   const [w, setW] = useState(1920)
   const [h, setH] = useState(1080)
   const [bg, setBg] = useState<'white' | 'transparent'>('white')
+  const latest = useRef({ name, w, h, bg })
+  latest.current = { name, w, h, bg }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter') return
+      const v = latest.current
+      if (v.w < 1 || v.h < 1 || v.w > 8192 || v.h > 8192) return
+      e.preventDefault()
+      void actions.newDocument(v.name, v.w, v.h, v.bg)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
   return (
     <div className="dialog-backdrop">
       <div className="dialog">

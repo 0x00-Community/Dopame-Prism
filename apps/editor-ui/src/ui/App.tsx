@@ -3,7 +3,7 @@ import * as actions from '../core/actions.ts'
 import { perf } from '../core/perf.ts'
 import { store, useApp } from '../core/store.ts'
 import { GpuEngine } from '../gpu/engine.ts'
-import { AboutDialog, MenuBar, NewDocumentDialog, OptionsBar, Toolbar } from './chrome.tsx'
+import { AboutDialog, chooseTool, MenuBar, NewDocumentDialog, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { Viewport } from './Viewport.tsx'
 
@@ -65,9 +65,8 @@ function shortcut(e: KeyboardEvent): boolean {
     return false
   }
   if (e.altKey && key === 'backspace') return actions.fillSelection('fg'), true
-  const tools: Record<string, Parameters<typeof actions.setTool>[0]> = { v: 'move', m: 'marquee', i: 'eyedropper', b: 'brush', e: 'eraser', g: 'bucket', h: 'hand', z: 'zoom' }
-  const tool = tools[key]
-  if (tool) return actions.setTool(tool), true
+  const picked = /^[a-z]$/.test(key) ? toolForKey(key, e.shiftKey) : null
+  if (picked) return chooseTool(picked), true
   if (key === 'x') return actions.swapColors(), true
   if (key === 'd') return actions.resetColors(), true
   if (key === 'backspace' || key === 'delete') return actions.clearSelection(), true
@@ -97,7 +96,14 @@ export function App() {
     return () => window.removeEventListener('keydown', key)
   }, [])
   return (
-    <div className="app" onPointerDown={(e) => store.state.menu && !(e.target as HTMLElement).closest('.menubar') && store.set({ menu: null })}>
+    <div
+      className="app"
+      onPointerDown={(e) => {
+        const target = e.target as HTMLElement
+        if (store.state.menu && !target.closest('.menubar')) store.set({ menu: null })
+        if (store.state.flyout && !target.closest('.tool-slot')) store.set({ flyout: null })
+      }}
+    >
       <MenuBar />
       <OptionsBar />
       <div className="workspace">

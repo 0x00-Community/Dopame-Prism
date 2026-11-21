@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { store, useApp } from '../core/store.ts'
 
 const GLYPHS = {
   move: 0xe121,
@@ -7,6 +8,8 @@ const GLYPHS = {
   brush: 0xe1d3,
   eraser: 0xe28f,
   bucket: 0xe2e6,
+  gradient: 0xe3b6,
+  search: 0xe151,
   hand: 0xe1d7,
   zoom: 0xe1b6,
   zoomOut: 0xe1b7,
@@ -176,12 +179,14 @@ export function Dropdown<T extends string>({
   )
 }
 
-export function Panel({ tabs, active = 0, children, grow }: { tabs: readonly string[]; active?: number; children: ReactNode; grow?: boolean }) {
+export function Panel({ id, tabs, pages, grow }: { id: string; tabs: readonly string[]; pages: readonly ReactNode[]; grow?: boolean }) {
+  const active = useApp((s) => Math.min(s.tabs[id] ?? 0, tabs.length - 1))
+  const page = pages[active]
   return (
     <section className={grow ? 'panel grow' : 'panel'}>
       <header className="panel-tabs">
         {tabs.map((t, i) => (
-          <span key={t} className={i === active ? 'panel-tab active' : 'panel-tab'}>
+          <span key={t} className={i === active ? 'panel-tab active' : 'panel-tab'} onPointerDown={() => store.set((s) => ({ tabs: { ...s.tabs, [id]: i } }))}>
             {t}
           </span>
         ))}
@@ -189,7 +194,7 @@ export function Panel({ tabs, active = 0, children, grow }: { tabs: readonly str
           <Icon name="ellipsis" size={14} />
         </span>
       </header>
-      <div className="panel-body">{children}</div>
+      <div className="panel-body">{page ?? <div className="empty">{tabs[active]}: not available yet</div>}</div>
     </section>
   )
 }

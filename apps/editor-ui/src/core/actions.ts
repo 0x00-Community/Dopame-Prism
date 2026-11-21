@@ -269,6 +269,33 @@ export function resetColors(): void {
   store.set({ fg: [0, 0, 0], bg: [255, 255, 255] })
 }
 
+export function floodFill(x: number, y: number): void {
+  const doc = store.doc
+  if (!doc) return
+  const { fg, bucket } = store.state
+  if (x < 0 || y < 0 || x >= doc.snapshot.width || y >= doc.snapshot.height) return
+  const args: Record<string, unknown> = {
+    x,
+    y,
+    color: [...fg, Math.round(bucket.opacity * 255)],
+    tolerance: bucket.tolerance,
+    contiguous: bucket.contiguous,
+    sample: bucket.allLayers ? 'composite' : 'layer',
+  }
+  if (doc.selection) args.clip = doc.selection
+  void guarded(() => doc.commit('Paint Bucket', [{ op: 'fill.flood', target_id: doc.activeLayerId, args }]))
+}
+
+export function applyGradient(x0: number, y0: number, x1: number, y1: number): void {
+  const doc = store.doc
+  if (!doc || (x0 === x1 && y0 === y1)) return
+  const { fg, bg, gradient } = store.state
+  const [from, to] = gradient.reverse ? [bg, fg] : [fg, bg]
+  const args: Record<string, unknown> = { kind: gradient.kind, x0, y0, x1, y1, from: [...from, 255], to: [...to, 255], opacity: gradient.opacity }
+  if (doc.selection) args.clip = doc.selection
+  void guarded(() => doc.commit('Gradient', [{ op: 'gradient.apply', target_id: doc.activeLayerId, args }]))
+}
+
 export function brushKey(): 'brush' | 'eraser' {
   return store.state.tool === 'eraser' ? 'eraser' : 'brush'
 }

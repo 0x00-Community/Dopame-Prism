@@ -117,6 +117,8 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
 | `fill.apply` | layer | `{color: [r,g,b,a], rect?}` (no `rect` = whole layer); normal source-over of the colour | — |
 | `pixels.clear` | layer | `{rect?}` | — |
 | `image.place` | — | `{name, x, y, index?, binary_index: 0}` new layer from a PNG in the request binary | PNG |
+| `fill.flood` | layer | `{x, y, color: [r,g,b,a], tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", clip?}` §5.1 | — |
+| `gradient.apply` | layer | `{kind: "linear" \| "radial", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` §5.2 | — |
 
 Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` too. Rects are document pixels, `{x, y, w, h}`, clipped to the canvas. Several ops with binaries in one request: the binary is `u32 count | (u32 len | bytes) × count`; with one binary op the binary is just that PNG (`binary_index` 0).
 
@@ -149,6 +151,14 @@ store:  v8 = floor(clamp(v, 0, 1) * 255 + 0.5)
 ```
 
 Pixels with `S == 0` are left bit-identical. Compute in 32-bit float (`float`) in the order written, so CPU and GPU agree.
+
+### 5.1 Paint bucket (`fill.flood`)
+
+Seed pixel `(x, y)` (integer document pixels; outside the canvas → `INVALID_ARGUMENT`). The reference colour is the seed pixel of the `sample` source (`layer`: the target layer; `composite`: the composite of all visible layers, §6). A pixel matches when `max(|R-Rs|, |G-Gs|, |B-Bs|, |A-As|) <= tolerance` (8-bit values, straight alpha) — Photoshop's per-channel tolerance. `contiguous: true` fills the 4-connected region of matching pixels containing the seed; `false` fills every matching pixel. Only pixels inside `clip` (if given) are tested and filled. Each filled pixel gets the colour composited source-over with alpha `color[3]/255` (same arithmetic as `fill.apply`). `affected.rects` is the bounding box of filled pixels.
+
+### 5.2 Gradient (`gradient.apply`)
+
+For each pixel centre `p = (x+0.5, y+0.5)` inside `clip` (if given) and the canvas: `linear`: `t = clamp(dot(p - a, b - a) / |b - a|², 0, 1)`; `radial`: `t = clamp(|p - a| / |b - a|, 0, 1)` with `a = (x0, y0)`, `b = (x1, y1)`; `|b - a| = 0` → `INVALID_ARGUMENT`. The gradient colour is `mix(from, to, t)` per channel in 8-bit sRGB-encoded straight alpha (as floats `v/255`), then composited source-over onto the layer with alpha `g_a * opacity`, using the brush formula of §5 with `S = g_a * opacity` and `C_b = g_rgb`. Store as in §5.
 
 ## 6. Compositing (display and export)
 

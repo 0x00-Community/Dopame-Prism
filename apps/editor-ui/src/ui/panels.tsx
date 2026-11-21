@@ -68,8 +68,8 @@ export function ColorPanel() {
   const fieldRef = useRef<HTMLDivElement>(null)
   const hueRef = useRef<HTMLDivElement>(null)
   const setFg = (c: Rgb) => store.set({ fg: c })
-  return (
-    <Panel tabs={['Color', 'Swatches']}>
+  const colorPage = (
+    <>
       <div className="color-panel">
         <div
           className="color-field"
@@ -101,15 +101,89 @@ export function ColorPanel() {
           R {fg[0]} G {fg[1]} B {fg[2]}
         </span>
       </div>
-    </Panel>
+    </>
+  )
+  return <Panel id="color" tabs={['Color', 'Swatches']} pages={[colorPage, <SwatchesPage key="swatches" />]} />
+}
+
+const SWATCH_GROUPS: ReadonlyArray<{ name: string; colors: readonly Rgb[] }> = [
+  {
+    name: 'RGB',
+    colors: [
+      [255, 0, 0],
+      [255, 255, 0],
+      [0, 255, 0],
+      [0, 255, 255],
+      [0, 0, 255],
+      [255, 0, 255],
+    ],
+  },
+  {
+    name: 'CMYK',
+    colors: [
+      [0, 174, 239],
+      [236, 0, 140],
+      [255, 242, 0],
+      [35, 31, 32],
+      [237, 28, 36],
+      [0, 166, 81],
+    ],
+  },
+  {
+    name: 'Grayscale',
+    colors: [
+      [255, 255, 255],
+      [204, 204, 204],
+      [153, 153, 153],
+      [102, 102, 102],
+      [51, 51, 51],
+      [0, 0, 0],
+    ],
+  },
+  {
+    name: 'Pastel',
+    colors: [
+      [246, 150, 121],
+      [249, 173, 129],
+      [253, 198, 137],
+      [196, 223, 155],
+      [125, 167, 217],
+      [161, 134, 190],
+    ],
+  },
+]
+
+function SwatchesPage() {
+  const fg = useApp((s) => s.fg)
+  return (
+    <div className="swatches">
+      {SWATCH_GROUPS.map((group) => (
+        <div key={group.name} className="swatch-group">
+          <div className="swatch-group-name">
+            <Icon name="chevronDown" size={10} /> <Icon name="folder" size={12} /> {group.name}
+          </div>
+          <div className="swatch-row">
+            {group.colors.map((c) => (
+              <span
+                key={c.join(',')}
+                className={c.every((v, i) => v === fg[i]) ? 'swatch selected' : 'swatch'}
+                title={rgbToHex(c).toUpperCase()}
+                style={{ background: rgbToHex(c) }}
+                onPointerUp={(e) => store.set(e.altKey ? { bg: c } : { fg: c })}
+              />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }
 
 export function PropertiesPanel() {
   const doc = useDoc()
   const layer = doc?.activeLayer
-  return (
-    <Panel tabs={['Properties', 'Adjustments']}>
+  const page = (
+    <>
       {!doc ? (
         <div className="empty">No document</div>
       ) : (
@@ -132,8 +206,9 @@ export function PropertiesPanel() {
           </div>
         </div>
       )}
-    </Panel>
+    </>
   )
+  return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page]} />
 }
 
 function thumbPixels(thumb: Thumb | undefined): { w: number; h: number; data: Uint8ClampedArray } | null {
@@ -167,8 +242,18 @@ export function LayersPanel() {
   const listRef = useRef<HTMLDivElement>(null)
   const layer = doc?.activeLayer
   const rows = doc ? [...doc.layers].reverse() : []
-  return (
-    <Panel tabs={['Layers', 'Channels', 'Paths']} grow>
+  const page = (
+    <>
+      <div className="layers-filter" title="Filter by kind (not available yet)">
+        <span className="layers-kind">
+          <Icon name="search" size={12} /> Kind <Icon name="chevronDown" size={10} />
+        </span>
+        <Icon name="image" size={14} />
+        <Icon name="adjust" size={14} />
+        <Icon name="type" size={14} />
+        <Icon name="pen" size={14} />
+        <Icon name="copy" size={14} />
+      </div>
       <div className="layers-controls">
         <Dropdown<BlendMode>
           value={layer?.blend_mode ?? 'normal'}
@@ -192,7 +277,18 @@ export function LayersPanel() {
       </div>
       <div className="layers-locks">
         <span className="muted">Lock:</span>
-        <Icon name="lock" size={13} />
+        <span className="lock-icons" title="Layer locks (not available yet)">
+          <span className="lock-checker" />
+          <Icon name="brush" size={13} />
+          <Icon name="move" size={13} />
+          <Icon name="crop" size={13} />
+          <Icon name="lock" size={13} />
+        </span>
+        <span className="grow" />
+        <span className="muted">Fill:</span>
+        <span className="field-static disabled" title="Fill opacity equals layer opacity until layer styles exist">
+          100%
+        </span>
       </div>
       <div className="layers-list" ref={listRef}>
         {rows.map((node, row) => {
@@ -280,20 +376,20 @@ export function LayersPanel() {
           <Icon name="trash" size={15} />
         </button>
       </footer>
-    </Panel>
+    </>
   )
+  return <Panel id="layers" tabs={['Layers', 'Channels', 'Paths']} pages={[page]} grow />
 }
 
 export function HistoryPanel() {
   const doc = useDoc()
-  if (!doc) return <Panel tabs={['History']}>{<div className="empty">No document</div>}</Panel>
+  if (!doc) return <Panel id="history" tabs={['History', 'Actions']} pages={[<div key="none" className="empty">No document</div>]} />
   const step = async (target: number) => {
     while (doc.historyCursor > target) if (!(await doc.undo())) break
     while (doc.historyCursor < target) if (!(await doc.redo())) break
   }
-  return (
-    <Panel tabs={['History', 'Actions']}>
-      <div className="history-list">
+  const page = (
+    <div className="history-list">
         <div className={doc.historyCursor === 0 ? 'history-row snapshot active' : 'history-row snapshot'} onPointerUp={() => void step(0)}>
           <Icon name="image" size={13} />
           <span>{doc.snapshot.name}</span>
@@ -308,7 +404,7 @@ export function HistoryPanel() {
             <span>{entry.label || 'Edit'}</span>
           </div>
         ))}
-      </div>
-    </Panel>
+    </div>
   )
+  return <Panel id="history" tabs={['History', 'Actions']} pages={[page]} />
 }

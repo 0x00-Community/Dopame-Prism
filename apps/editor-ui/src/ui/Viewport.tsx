@@ -19,6 +19,7 @@ const CURSORS: Record<ToolId, string> = {
   brush: 'none',
   eraser: 'none',
   bucket: 'crosshair',
+  gradient: 'crosshair',
   hand: 'grab',
   zoom: 'zoom-in',
 }
@@ -75,6 +76,7 @@ export function Viewport() {
   const wrapRef = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
   const cursor = useRef<{ x: number; y: number } | null>(null)
+  const guide = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const spaceDown = useRef(false)
   const [docPoint, setDocPoint] = useState<{ x: number; y: number } | null>(null)
   const meter = useRef(new InputMeter())
@@ -117,6 +119,7 @@ export function Viewport() {
         dpr: actions.viewport.dpr,
         selection: d.selection,
         cursor: brushy && c && !spaceDown.current ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: settings.size / 2 } : null,
+        line: guide.current,
         time: time / 1000,
       })
       perf.sample('frame:cpu', performance.now() - t0)
@@ -225,8 +228,34 @@ export function Viewport() {
       }
     }
     if (active === 'bucket') {
-      actions.fillSelection('fg')
+      actions.floodFill(Math.floor(start.x), Math.floor(start.y))
       return null
+    }
+    if (active === 'gradient') {
+      const dpr = actions.viewport.dpr
+      let end = { x: start.x, y: start.y, cssX: start.cssX, cssY: start.cssY }
+      const update = (ev: PointerEvent) => {
+        const p = toDoc(d, canvas, ev)
+        if (ev.shiftKey) {
+          const dx = p.x - start.x
+          const dy = p.y - start.y
+          const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4)
+          const len = Math.hypot(dx, dy)
+          const x = start.x + Math.cos(angle) * len
+          const y = start.y + Math.sin(angle) * len
+          end = { x, y, cssX: start.cssX + (x - start.x) * d.view.zoom, cssY: start.cssY + (y - start.y) * d.view.zoom }
+        } else end = p
+        guide.current = { x0: start.cssX * dpr, y0: start.cssY * dpr, x1: end.cssX * dpr, y1: end.cssY * dpr }
+        actions.viewport.invalidate()
+      }
+      return {
+        move: update,
+        up: () => {
+          guide.current = null
+          actions.viewport.invalidate()
+          actions.applyGradient(start.x, start.y, end.x, end.y)
+        },
+      }
     }
     const layerId = d.activeLayerId
     const layer = d.activeLayer
@@ -275,10 +304,21 @@ export function Viewport() {
         actions.viewport.invalidate()
       }
       feed([e])
+      let lastSample: { x: number; y: number; t: number } | null = { x: e.clientX, y: e.clientY, t: e.timeStamp }
       return {
         move: (ev) => {
           const samples = samplesOf(ev)
           meter.current.record(samples)
+          let previous = lastSample
+          for (const s of samples) {
+            if (previous && Math.hypot(s.clientX - previous.x, s.clientY - previous.y) > 150) {
+              console.log(
+                `[input-jump] ${JSON.stringify({ from: previous, to: { x: s.clientX, y: s.clientY, t: s.timeStamp }, event: { x: ev.clientX, y: ev.clientY, t: ev.timeStamp }, samples: samples.length, downAt: { x: e.clientX, y: e.clientY, t: e.timeStamp } })}`,
+              )
+            }
+            previous = { x: s.clientX, y: s.clientY, t: s.timeStamp }
+          }
+          lastSample = previous
           feed(samples)
         },
         up: () => {

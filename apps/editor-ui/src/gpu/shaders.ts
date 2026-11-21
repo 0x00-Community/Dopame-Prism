@@ -208,7 +208,10 @@ struct View {
   background: vec4<f32>,
   hasSelection: u32,
   showCursor: u32,
-  pad: vec2<u32>,
+  showLine: u32,
+  pad: u32,
+  lineA: vec2<f32>,
+  lineB: vec2<f32>,
 }
 
 @group(0) @binding(0) var image: texture_2d<f32>;
@@ -275,6 +278,15 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let dist = abs(length(screen - V.cursor) - r);
     if (dist < 0.75 * V.dpr) { color = vec3<f32>(1.0) - color; }
     if (dist >= 0.75 * V.dpr && dist < 1.5 * V.dpr) { color = mix(color, vec3<f32>(0.0), 0.35); }
+  }
+  if (V.showLine != 0u) {
+    let ab = V.lineB - V.lineA;
+    let len2 = max(dot(ab, ab), 1e-6);
+    let t = clamp(dot(screen - V.lineA, ab) / len2, 0.0, 1.0);
+    let dist = length(screen - (V.lineA + ab * t));
+    if (dist < 0.8 * V.dpr) { color = vec3<f32>(1.0) - color; }
+    let ends = min(length(screen - V.lineA), length(screen - V.lineB));
+    if (abs(ends - 3.0 * V.dpr) < 0.8 * V.dpr) { color = vec3<f32>(1.0) - color; }
   }
   return vec4<f32>(color, 1.0);
 }

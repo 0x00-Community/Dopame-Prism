@@ -3,13 +3,26 @@ import type { GpuEngine } from '../gpu/engine.ts'
 import type { DocumentSession } from './session.ts'
 import type { Rgb } from './types.ts'
 
-export type ToolId = 'move' | 'marquee' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export interface BrushSettings {
   size: number
   hardness: number
   opacity: number
   flow: number
+}
+
+export interface BucketSettings {
+  tolerance: number
+  contiguous: boolean
+  allLayers: boolean
+  opacity: number
+}
+
+export interface GradientSettings {
+  kind: 'linear' | 'radial'
+  opacity: number
+  reverse: boolean
 }
 
 export interface AppState {
@@ -23,11 +36,16 @@ export interface AppState {
   readonly bg: Rgb
   readonly brush: BrushSettings
   readonly eraser: BrushSettings
+  readonly bucket: BucketSettings
+  readonly gradient: GradientSettings
+  readonly flyout: string | null
+  readonly groupTool: Readonly<Record<string, ToolId>>
   readonly dialog: 'new' | 'about' | null
   readonly menu: string | null
   readonly status: string
   readonly hud: boolean
   readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean }
+  readonly tabs: Readonly<Record<string, number>>
 }
 
 type Listener = () => void
@@ -44,11 +62,16 @@ class Store {
     bg: [255, 255, 255],
     brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1 },
     eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1 },
+    bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },
+    gradient: { kind: 'linear', opacity: 1, reverse: false },
+    flyout: null,
+    groupTool: {},
     dialog: null,
     menu: null,
     status: 'Starting…',
     hud: false,
     panels: { color: true, properties: true, layers: true, history: true },
+    tabs: {},
   }
   readonly #listeners = new Set<Listener>()
 

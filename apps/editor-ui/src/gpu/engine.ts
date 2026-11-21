@@ -34,6 +34,7 @@ export interface ViewState {
   readonly dpr: number
   readonly selection: Rect | null
   readonly cursor: { x: number; y: number; radius: number } | null
+  readonly line: { x0: number; y0: number; x1: number; y1: number } | null
   readonly time: number
 }
 
@@ -175,7 +176,7 @@ export class DocGpu {
     this.#stampUniform = uniform('stamp', 64)
     this.#compositeUniform = uniform('composite', 64)
     this.#bakeUniform = uniform('bake', 48)
-    this.#viewUniform = uniform('view', 96)
+    this.#viewUniform = uniform('view', 112)
   }
 
   get memoryBytes(): number {
@@ -483,7 +484,7 @@ export class DocGpu {
     const encoder = device.createCommandEncoder({ label: 'frame' })
     this.#encodeStamps(encoder)
     this.#encodeComposite(encoder)
-    const data = new ArrayBuffer(96)
+    const data = new ArrayBuffer(112)
     const f = new Float32Array(data)
     const u = new Uint32Array(data)
     const sel = view.selection
@@ -494,6 +495,8 @@ export class DocGpu {
     f.set([BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 1], 16)
     u[20] = sel ? 1 : 0
     u[21] = view.cursor ? 1 : 0
+    u[22] = view.line ? 1 : 0
+    if (view.line) f.set([view.line.x0, view.line.y0, view.line.x1, view.line.y1], 24)
     device.queue.writeBuffer(this.#viewUniform, 0, data)
     const pass = encoder.beginRenderPass({
       label: 'display',
