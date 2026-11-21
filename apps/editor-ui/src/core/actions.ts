@@ -1,3 +1,4 @@
+import { perf } from './perf.ts'
 import { DocumentSession } from './session.ts'
 import { store, type ToolId } from './store.ts'
 import type { BlendMode, Rect } from './types.ts'
@@ -286,10 +287,11 @@ export function adjustBrush(patch: Partial<{ size: number; hardness: number; opa
   viewport.invalidate()
 }
 
-export function benchmarkReload(runs = 10): Promise<void> {
+export function benchmarkReload(runs = 10, trace = false): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
+    if (trace) perf.enableLog(true)
     const results: number[] = []
     let bytes = 0
     for (let i = 0; i < runs; i++) {
@@ -297,6 +299,7 @@ export function benchmarkReload(runs = 10): Promise<void> {
       results.push(r.ms)
       bytes = r.bytes
     }
+    if (trace) perf.enableLog(false)
     viewport.invalidate()
     const sorted = [...results].sort((a, b) => a - b)
     const p50 = sorted[Math.floor(sorted.length / 2)]!

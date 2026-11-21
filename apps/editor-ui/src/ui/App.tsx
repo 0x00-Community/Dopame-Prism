@@ -44,6 +44,7 @@ function inField(e: KeyboardEvent): boolean {
 function shortcut(e: KeyboardEvent): boolean {
   const mod = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
+  if (e.ctrlKey && e.altKey && e.code === 'KeyB') return void actions.benchmarkReload(e.shiftKey ? 1 : 10, e.shiftKey), true
   if (mod) {
     if (key === 'z' && e.shiftKey) return actions.redo(), true
     if (key === 'z') return actions.undo(), true
