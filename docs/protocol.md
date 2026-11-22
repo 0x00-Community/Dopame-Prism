@@ -140,6 +140,9 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 | `mask.delete` | layer | `{}` | — |
 | `mask.apply` | layer | `{}` multiplies the layer's alpha by the mask, then deletes the mask | — |
 | `mask.enable` | layer | `{enabled}` | — |
+| `text.create` | — | `{name, text, rect, index?, binary_index: 0}` new text layer §5.10 | raw RGBA8 |
+| `text.update` | text layer | `{text, rect, binary_index: 0}` §5.10 | raw RGBA8 |
+| `layer.rasterize` | text layer | `{}` the layer becomes `raster`, its pixels unchanged | — |
 | `pixels.move` | layer | `{dx, dy, fill?: [r,g,b,a]}` integers; moves the selected pixels §5.9 | — |
 
 Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` too. Rects are document pixels, `{x, y, w, h}`, clipped to the canvas. Several ops with binaries in one request: the binary is `u32 count | (u32 len | bytes) × count`; with one binary op the binary is just that PNG (`binary_index` 0).
@@ -272,6 +275,10 @@ out(p)   = float(p) source-over hole(p)                   (§5 brush formula wit
 ```
 
 `mix_straight(L, F, k)`: alpha `A = A_L + (F_a - A_L) * k`, colour `C = A > 0 ? (C_L A_L (1 - k) + C_F F_a k) / A : 0`. The selection moves by `d` in the same transaction (as `selection.translate`). Without a selection → `INVALID_ARGUMENT` (the page uses `layer.translate`). The layer's mask, if any, is not moved (Photoshop moves only pixels when the mask is unlinked; v1 has no link toggle, so masks stay). `affected.rects`: the union of the selection bounds before and after. Store as in §5; pixels outside both bounds are bit-identical.
+
+### 5.10 Text layers
+
+A node with `"kind": "text"` carries `"text": {content, font, size, color: [r,g,b], x, y, align: "left" | "center" | "right", leading, antialias}` (`content` may contain `\n`; `size` and `leading` in document pixels; `x, y` is the anchor: the first baseline's left, centre or right point). The worker treats it as data: it does not shape or rasterize text. The page renders the text and sends the pixels: `rect` is `{x, y, w, h}` in document pixels and the binary is `w * h * 4` bytes of RGBA8 straight alpha, row-major (wrong size → `INVALID_ARGUMENT`). `text.create` makes a new layer whose pixels are the binary placed at `rect` (outside the canvas dropped; elsewhere transparent); `text.update` replaces the layer's text and all its pixels the same way. Both are undoable; the receipt has `structure: true` and the old ∪ new rects. Masks, opacity, blend modes, visibility, reorder, duplicate, translate (the anchor moves too), merge down (the result is `raster`) and compositing behave as for raster layers. Pixel-editing ops on a text layer (`stroke.apply`, `fill.*`, `gradient.apply`, `pixels.*`, `adjust.apply` on pixels, `layer.transform`) → `INVALID_ARGUMENT` with message `"rasterize the type layer first"`; the page offers `layer.rasterize` like Photoshop. `canvas.resize`/`canvas.crop` move the anchor; `image.resize` rasterizes text layers (v1).
 
 ## 6. Compositing (display and export)
 
