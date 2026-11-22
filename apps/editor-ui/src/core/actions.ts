@@ -1265,7 +1265,8 @@ export function applyAdjust(adj: Adjustment): void {
 
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   gaussian_blur: 'Gaussian Blur',
-  unsharp_mask: 'Unsharp Mask', add_noise: 'Add Noise', box_blur: 'Box Blur', motion_blur: 'Motion Blur' }
+  unsharp_mask: 'Unsharp Mask', add_noise: 'Add Noise', box_blur: 'Box Blur', motion_blur: 'Motion Blur',
+  high_pass: 'High Pass', minimum: 'Minimum', maximum: 'Maximum', emboss: 'Emboss', find_edges: 'Find Edges' }
 
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
@@ -1292,6 +1293,14 @@ export function applyFilter(filter: FilterPreview): void {
         ? { kind: 'motion_blur', angle: filter.angle ?? 0, distance: filter.distance ?? 10 }
       : filter.kind === 'add_noise'
         ? { kind: 'add_noise', amount: filter.amount ?? 0.1, distribution: filter.distribution ?? 'uniform', monochromatic: !!filter.monochromatic, seed: filter.seed ?? 0 }
+      : filter.kind === 'high_pass'
+        ? { kind: 'high_pass', radius: filter.radius }
+      : filter.kind === 'minimum' || filter.kind === 'maximum'
+        ? { kind: filter.kind, radius: Math.round(filter.radius) }
+      : filter.kind === 'emboss'
+        ? { kind: 'emboss', angle: filter.angle ?? 135, height: filter.height ?? 3, amount: filter.amount ?? 1 }
+      : filter.kind === 'find_edges'
+        ? { kind: 'find_edges' }
         : { kind: 'gaussian_blur', radius: filter.radius }
   const label = FILTER_LABELS[filter.kind]
   const verify = store.state.hud && !doc.snapshot.selection ? doc.display.readFilterPreview() : Promise.resolve(null)

@@ -245,8 +245,10 @@ export interface Adjustment {
 }
 
 export interface FilterPreview {
-  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur'
+  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges'
   readonly radius: number
+  // Emboss: Height (with angle and amount)
+  readonly height?: number
   readonly amount?: number
   readonly threshold?: number
   // Add Noise (protocol §5.11)

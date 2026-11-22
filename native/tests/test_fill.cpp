@@ -1,6 +1,7 @@
 #include "harness.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/filter.hpp"
 #include "editor/flood.hpp"
 #include "editor/gradient.hpp"
 #include "editor/raster_ops.hpp"
@@ -583,5 +584,62 @@ TEST(gradient_matches_naive_reference) {
     reference_gradient(pixels, w, h, g);
     apply_gradient(r, g, pool());
     CHECK(dump(r) == pixels);
+  }
+}
+
+// Minimum / Maximum: the O(1) running extreme against a naive window, with
+// transparency (colours over alpha > 0 only) and the canvas edges replicated.
+TEST(filter_minimum_maximum_match_naive) {
+  const int w = 61;
+  const int h = 47;
+  std::mt19937 rng(5);
+  std::vector<std::uint8_t> pixels(static_cast<std::size_t>(w) * h * 4);
+  for (std::size_t i = 0; i < pixels.size(); i += 4) {
+    const bool clear = rng() % 5 == 0;
+    for (int c = 0; c < 3; ++c) {
+      pixels[i + static_cast<std::size_t>(c)] = clear ? 0 : static_cast<std::uint8_t>(rng());
+    }
+    pixels[i + 3] = clear ? 0 : static_cast<std::uint8_t>(64 + rng() % 192);
+  }
+  for (FilterKind kind : {FilterKind::Minimum, FilterKind::Maximum}) {
+    for (int r : {1, 3}) {
+      Raster img = from_pixels(w, h, pixels);
+      FilterParams p;
+      p.kind = kind;
+      p.radius = r;
+      apply_filter(img, p, pool());
+      const std::vector<std::uint8_t> got = dump(img);
+      const bool maximum = kind == FilterKind::Maximum;
+      int worst = 0;
+      for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+          float e[4] = {maximum ? -1.0f : 2.0f, maximum ? -1.0f : 2.0f, maximum ? -1.0f : 2.0f, maximum ? -1.0f : 2.0f};
+          for (int j = -r; j <= r; ++j) {
+            for (int i = -r; i <= r; ++i) {
+              const int sx = std::min(std::max(x + i, 0), w - 1);
+              const int sy = std::min(std::max(y + j, 0), h - 1);
+              const std::uint8_t *q = pixels.data() + (static_cast<std::size_t>(sy) * w + sx) * 4;
+              for (int c = 0; c < 4; ++c) {
+                if (c < 3 && q[3] == 0) {
+                  continue;
+                }
+                const float v = unorm8(q[c]);
+                e[c] = maximum ? std::max(e[c], v) : std::min(e[c], v);
+              }
+            }
+          }
+          const std::uint8_t *g = got.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+          const int a = quantize8(e[3]);
+          worst = std::max(worst, std::abs(g[3] - a));
+          if (a > 0) {
+            for (int c = 0; c < 3; ++c) {
+              const float v = e[c] < 0.0f || e[c] > 1.0f ? 0.0f : e[c];
+              worst = std::max(worst, std::abs(g[c] - quantize8(v)));
+            }
+          }
+        }
+      }
+      CHECK(worst <= 1);
+    }
   }
 }

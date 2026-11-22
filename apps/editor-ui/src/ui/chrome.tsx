@@ -279,8 +279,25 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Motion Blur…', run: () => store.set({ dialog: 'motionBlur' }), disabled: !hasDoc },
           ],
         },
-        { label: 'Sharpen', disabled: !hasDoc, items: [{ label: 'Unsharp Mask…', run: () => store.set({ dialog: 'unsharpMask' }), disabled: !hasDoc }] },
         { label: 'Noise', disabled: !hasDoc, items: [{ label: 'Add Noise…', run: () => store.set({ dialog: 'addNoise' }), disabled: !hasDoc }] },
+        { label: 'Sharpen', disabled: !hasDoc, items: [{ label: 'Unsharp Mask…', run: () => store.set({ dialog: 'unsharpMask' }), disabled: !hasDoc }] },
+        {
+          label: 'Stylize',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Emboss…', run: () => store.set({ dialog: 'emboss' }), disabled: !hasDoc },
+            { label: 'Find Edges', run: () => actions.applyFilter({ kind: 'find_edges', radius: 1 }), disabled: !hasDoc },
+          ],
+        },
+        {
+          label: 'Other',
+          disabled: !hasDoc,
+          items: [
+            { label: 'High Pass…', run: () => store.set({ dialog: 'highPass' }), disabled: !hasDoc },
+            { label: 'Maximum…', run: () => store.set({ dialog: 'maximum' }), disabled: !hasDoc },
+            { label: 'Minimum…', run: () => store.set({ dialog: 'minimum' }), disabled: !hasDoc },
+          ],
+        },
       ],
     ],
     [

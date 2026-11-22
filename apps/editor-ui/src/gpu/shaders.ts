@@ -1069,6 +1069,28 @@ fn box(@builtin(global_invocation_id) gid: vec3<u32>) {
   textureStore(tmpOut, p, acc / f32(Q.left + Q.right + 1));
 }
 
+// Minimum / Maximum (kinds 7 / 8): the running extreme along one axis. The first pass
+// reads the loaded premultiplied layer and works on straight colour, with transparent
+// samples neutral (2 for min, -1 for max); the second reads that.
+@compute @workgroup_size(8, 8)
+fn extreme(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let p = vec2<i32>(gid.xy);
+  if (any(p >= F.src.zw)) { return; }
+  let maximum = F.kind == 8u;
+  let neutral = select(2.0, -1.0, maximum);
+  var e = vec4<f32>(neutral);
+  for (var t = -Q.left; t <= Q.right; t++) {
+    var v = tapAt(p, t);
+    if (Q.axis == 0u) {
+      var rgb = vec3<f32>(neutral);
+      if (v.a > 0.0) { rgb = min(v.rgb / v.a, vec3<f32>(1.0)); }
+      v = vec4<f32>(rgb, v.a);
+    }
+    e = select(min(e, v), max(e, v), maximum);
+  }
+  textureStore(tmpOut, p, e);
+}
+
 fn blurTexel(q: vec2<i32>) -> vec4<f32> {
   return textureLoad(tmpIn, clamp(q, vec2<i32>(0), F.src.zw - vec2<i32>(1)), 0);
 }
@@ -1086,6 +1108,13 @@ fn blurredAt(p: vec2<i32>) -> vec4<f32> {
 
 fn quantize(v: vec3<f32>) -> vec3<f32> {
   return floor(clamp(v, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + vec3<f32>(0.5));
+}
+
+// The loaded (premultiplied) layer at q (clamped) as straight 8-bit levels.
+fn straight8(q: vec2<i32>) -> vec3<f32> {
+  let v = blurTexel(q);
+  if (v.a <= 0.0) { return vec3<f32>(0.0); }
+  return quantize(v.rgb / v.a);
 }
 
 fn pcgHash(v: u32) -> u32 {
@@ -1132,11 +1161,52 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
     return;
   }
+  if (F.kind == 7u || F.kind == 8u) {
+    let e = blurTexel(p - F.src.xy);
+    let rgb = select(e.rgb, vec3<f32>(0.0), (e.rgb < vec3<f32>(0.0)) | (e.rgb > vec3<f32>(1.0)));
+    let a = floor(clamp(e.a, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(quantize(rgb) / 255.0, a), vec4<f32>(0.0), a == 0.0));
+    return;
+  }
+  if (F.kind == 5u || F.kind == 6u) {
+    // Emboss / Find Edges: the worker's formulas on straight 8-bit colour, alpha kept.
+    let orig = layerAt(F.slot, F.outLevel, p);
+    if (orig.a <= 0.0) { textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(0.0)); return; }
+    let q = p - F.src.xy;
+    var outRgb = vec3<f32>(0.0);
+    if (F.kind == 5u) {
+      let o = vec2<i32>(i32(weights[0]), i32(weights[1]));
+      let lum = vec3<f32>(0.299, 0.587, 0.114);
+      let d = dot(straight8(q - o), lum) - dot(straight8(q + o), lum);
+      outRgb = vec3<f32>(clamp(floor(128.0 + F.amount * d + 0.5), 0.0, 255.0));
+    } else {
+      let tl = straight8(q + vec2<i32>(-1, -1));
+      let t = straight8(q + vec2<i32>(0, -1));
+      let tr = straight8(q + vec2<i32>(1, -1));
+      let l = straight8(q + vec2<i32>(-1, 0));
+      let r = straight8(q + vec2<i32>(1, 0));
+      let bl = straight8(q + vec2<i32>(-1, 1));
+      let b = straight8(q + vec2<i32>(0, 1));
+      let br = straight8(q + vec2<i32>(1, 1));
+      let gx = (tr + 2.0 * r + br) - (tl + 2.0 * l + bl);
+      let gy = (bl + 2.0 * b + br) - (tl + 2.0 * t + tr);
+      let g = sqrt(gx * gx + gy * gy) * 0.25;
+      outRgb = clamp(floor(vec3<f32>(255.0) - g + vec3<f32>(0.5)), vec3<f32>(0.0), vec3<f32>(255.0));
+    }
+    textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(outRgb / 255.0, orig.a));
+    return;
+  }
   var acc = blurredAt(p);
   if (F.kind == 3u) { acc = motion; }
   var rgb = vec3<f32>(0.0);
   if (acc.a > 0.0) { rgb = min(acc.rgb / acc.a, vec3<f32>(1.0)); }
   var outv = vec4<f32>(quantize(rgb), floor(clamp(acc.a, 0.0, 1.0) * 255.0 + 0.5)) / 255.0;
+  if (F.kind == 4u) {
+    // High Pass: mid grey plus the detail the blur removed.
+    let orig = layerAt(F.slot, F.outLevel, p);
+    let hp = clamp(quantize(orig.rgb) - quantize(rgb) + vec3<f32>(128.0), vec3<f32>(0.0), vec3<f32>(255.0));
+    outv = vec4<f32>(hp / 255.0, orig.a);
+  }
   if (F.kind == 1u) {
     let orig = layerAt(F.slot, F.outLevel, p);
     let o = quantize(orig.rgb);

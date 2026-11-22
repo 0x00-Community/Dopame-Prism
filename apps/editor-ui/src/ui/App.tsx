@@ -36,6 +36,9 @@ import {
   TrimDialog,
   BoxBlurDialog,
   MotionBlurDialog,
+  HighPassDialog,
+  ExtremeDialog,
+  EmbossDialog,
 } from './dialogs.tsx'
 import { LayerStyleDialog } from './layerStyle.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
@@ -246,6 +249,10 @@ export function App() {
       {dialog === 'trim' ? <TrimDialog /> : null}
       {dialog === 'boxBlur' ? <BoxBlurDialog /> : null}
       {dialog === 'motionBlur' ? <MotionBlurDialog /> : null}
+      {dialog === 'highPass' ? <HighPassDialog /> : null}
+      {dialog === 'minimum' ? <ExtremeDialog kind="minimum" /> : null}
+      {dialog === 'maximum' ? <ExtremeDialog kind="maximum" /> : null}
+      {dialog === 'emboss' ? <EmbossDialog /> : null}
       {dialog === 'compat' ? <CompatDialog /> : null}
       {dialog === 'recover' ? <RecoverDialog /> : null}
       {dialog === 'layerStyle' ? <LayerStyleDialog /> : null}

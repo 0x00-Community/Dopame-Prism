@@ -506,6 +506,55 @@ TEST(layer_transform_projective) {
            std::string("INVALID_ARGUMENT"));
 }
 
+// High Pass, Minimum / Maximum, Emboss and Find Edges (protocol §5.11).
+TEST(other_and_stylize_filters) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  auto filter = [&](const std::string &layer, Json args) { return d.commit({op("filter.apply", layer, args)}); };
+  // Flat grey has no detail: High Pass gives 128; across an edge it splits around 128.
+  REQUIRE(d.commit({fill(bg, 100, 100, 100, 0, 0, kW, kH), fill(bg, 200, 200, 200, 50, 0, kW - 50, kH)}).ok());
+  REQUIRE(filter(bg, {{"kind", "high_pass"}, {"radius", 3}}).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 10, 10, 0), 128);
+  CHECK(px(p, 49, 10, 0) < 100);
+  CHECK(px(p, 50, 10, 0) > 156);
+  CHECK_EQ(px(p, 49, 10, 3), 255);
+  // Find Edges: white where flat, dark on the edge.
+  REQUIRE(d.commit({fill(bg, 0, 0, 0, 0, 0, kW, kH), fill(bg, 255, 255, 255, 50, 0, kW - 50, kH)}).ok());
+  REQUIRE(filter(bg, {{"kind", "find_edges"}}).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 10, 10, 0), 255);
+  CHECK_EQ(px(p, 49, 10, 0), 0); // |gx| = 4 * 255
+  CHECK_EQ(px(p, 80, 10, 0), 255);
+  // Emboss lit from the left (0 degrees, height 1, 100 %): flat 128, the edge's lit side bright.
+  REQUIRE(d.commit({fill(bg, 0, 0, 0, 0, 0, kW, kH), fill(bg, 100, 100, 100, 50, 0, kW - 50, kH)}).ok());
+  REQUIRE(filter(bg, {{"kind", "emboss"}, {"angle", 0}, {"height", 1}, {"amount", 1.0}}).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 10, 10, 0), 128);
+  CHECK_EQ(px(p, 49, 10, 0), 28); // 128 + (0 - 100)
+  CHECK_EQ(px(p, 50, 10, 0), 28);
+  CHECK_EQ(px(p, 51, 10, 0), 128);
+  CHECK_EQ(px(p, 49, 10, 1), px(p, 49, 10, 0)); // grey
+  // Maximum grows a transparent layer's red square by r (still red), Minimum shrinks it.
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Dot"}})}).ok());
+  std::string top = env.snapshot(d.id)["nodes"][1]["id"];
+  REQUIRE(d.commit({fill(top, 255, 0, 0, 40, 30, 10, 10)}).ok());
+  REQUIRE(filter(top, {{"kind", "maximum"}, {"radius", 2}}).ok());
+  p = env.read_layer(d.id, top);
+  CHECK_EQ(px(p, 38, 28, 3), 255);
+  CHECK_EQ(px(p, 38, 28, 0), 255);
+  CHECK_EQ(px(p, 38, 28, 1), 0);
+  CHECK_EQ(px(p, 37, 30, 3), 0);
+  REQUIRE(filter(top, {{"kind", "minimum"}, {"radius", 3}}).ok());
+  p = env.read_layer(d.id, top);
+  CHECK_EQ(px(p, 41, 31, 3), 255); // 38 + 3
+  CHECK_EQ(px(p, 40, 31, 3), 0);
+  CHECK_EQ(filter(bg, {{"kind", "emboss"}, {"angle", 0}, {"height", 11}, {"amount", 1.0}}).code(),
+           std::string("INVALID_ARGUMENT"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);

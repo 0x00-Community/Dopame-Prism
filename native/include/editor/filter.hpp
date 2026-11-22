@@ -12,7 +12,18 @@ namespace editor {
 class ThreadPool;
 class Mask;
 
-enum class FilterKind : std::uint8_t { GaussianBlur, UnsharpMask, AddNoise, BoxBlur, MotionBlur };
+enum class FilterKind : std::uint8_t {
+  GaussianBlur,
+  UnsharpMask,
+  AddNoise,
+  BoxBlur,
+  MotionBlur,
+  HighPass,
+  Minimum,
+  Maximum,
+  Emboss,
+  FindEdges
+};
 
 struct FilterParams {
   FilterKind kind = FilterKind::GaussianBlur;
@@ -28,7 +39,12 @@ struct FilterParams {
   // (`radius` is unused); Box Blur uses round(radius).
   double angle = 0.0;
   int distance = 10;
+  // Emboss: the light's `angle`, `distance` is the Height and `amount` the Amount
+  // (1 = 100 %); Minimum / Maximum use round(radius).
 };
+
+// Emboss's sample offset: (round(h cos a), round(-h sin a)) with h the Height.
+std::pair<int, int> emboss_offset(double angle, int height);
 
 // Motion Blur's sample offsets: a Bresenham line between the two endpoints
 // (+-round(distance / 2 * cos), -+round(distance / 2 * sin)); the page uses the same list.

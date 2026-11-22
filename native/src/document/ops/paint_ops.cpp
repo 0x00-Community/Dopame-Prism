@@ -384,9 +384,23 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   }
   FilterParams p;
   if (!parse_filter_kind(get_string(args, "kind"), p.kind)) {
-    fail(StatusCode::InvalidArgument, "kind must be gaussian_blur, unsharp_mask, add_noise, box_blur or motion_blur");
+    fail(StatusCode::InvalidArgument, "kind must be gaussian_blur, unsharp_mask, add_noise, box_blur, motion_blur, "
+                                      "high_pass, minimum, maximum, emboss or find_edges");
   }
-  if (p.kind == FilterKind::MotionBlur) {
+  if (p.kind == FilterKind::Emboss) {
+    p.angle = get_number(args, "angle");
+    if (!(p.angle >= -360.0 && p.angle <= 360.0)) {
+      fail(StatusCode::InvalidArgument, "angle must be between -360 and 360");
+    }
+    p.distance = static_cast<int>(get_int_in(args, "height", 1, 10));
+    p.amount = get_number(args, "amount");
+    if (!(p.amount >= 0.01 && p.amount <= 5.0)) {
+      fail(StatusCode::InvalidArgument, "amount must be between 0.01 and 5 (1 % to 500 %)");
+    }
+  } else if (p.kind == FilterKind::FindEdges) {
+  } else if (p.kind == FilterKind::Minimum || p.kind == FilterKind::Maximum) {
+    p.radius = static_cast<double>(get_int_in(args, "radius", 1, 500));
+  } else if (p.kind == FilterKind::MotionBlur) {
     p.angle = get_number(args, "angle");
     if (!(p.angle >= -360.0 && p.angle <= 360.0)) {
       fail(StatusCode::InvalidArgument, "angle must be between -360 and 360");

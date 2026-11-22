@@ -31,7 +31,7 @@ export interface FilterSources {
 }
 
 type FilterFormat = 'rgba32float' | 'rgba16float'
-type Pipelines = { load: GPUComputePipeline; convolve: GPUComputePipeline; box: GPUComputePipeline; finish: GPUComputePipeline }
+type Pipelines = { load: GPUComputePipeline; convolve: GPUComputePipeline; box: GPUComputePipeline; extreme: GPUComputePipeline; finish: GPUComputePipeline }
 export type FilterPipelines = Record<FilterFormat, Pipelines>
 
 function boxPlan(sigma: number): Array<[number, number]> {
@@ -87,6 +87,9 @@ export function motionOffsets(angle: number, distance: number): Array<[number, n
   return out
 }
 
+// The finish pass's kind codes (filterShader).
+const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8 }
+
 // Box and Motion Blur run at the display level (no blur pyramid); offsets and radius scale with it.
 function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
   const s = 2 ** level
@@ -94,6 +97,19 @@ function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
     const r = Math.max(1, Math.round(Math.round(params.radius) / s))
     return { level, taps: r, weights: new Float32Array([1]), boxes: [[r, r]] }
   }
+  if (params.kind === 'minimum' || params.kind === 'maximum') {
+    const r = Math.max(1, Math.round(Math.round(params.radius) / s))
+    return { level, taps: r, weights: new Float32Array([1]), boxes: null }
+  }
+  if (params.kind === 'emboss') {
+    // Emboss's offset, as the worker's emboss_offset, at the display level.
+    const a = ((params.angle ?? 135) * Math.PI) / 180
+    const h = params.height ?? 3
+    const ox = Math.round(lround(h * Math.cos(a)) / s)
+    const oy = Math.round(lround(-h * Math.sin(a)) / s)
+    return { level, taps: Math.max(1, Math.abs(ox), Math.abs(oy)), weights: new Float32Array([ox, oy]), boxes: null }
+  }
+  if (params.kind === 'find_edges') return { level, taps: 1, weights: new Float32Array([1]), boxes: null }
   if (params.kind === 'motion_blur') {
     const offs = motionOffsets(params.angle ?? 0, params.distance ?? 10).map(([x, y]) => [Math.round(x / s), Math.round(y / s)])
     const taps = Math.max(1, ...offs.map(([x, y]) => Math.max(Math.abs(x!), Math.abs(y!))))
@@ -106,7 +122,7 @@ export function createFilterPipelines(device: GPUDevice): FilterPipelines {
   const make = (format: FilterFormat): Pipelines => {
     const module = device.createShaderModule({ label: `filter ${format}`, code: filterShader(format) })
     const pass = (entryPoint: string) => device.createComputePipeline({ label: `filter ${entryPoint}`, layout: 'auto', compute: { module, entryPoint } })
-    return { load: pass('load'), convolve: pass('convolve'), box: pass('box'), finish: pass('finish') }
+    return { load: pass('load'), convolve: pass('convolve'), box: pass('box'), extreme: pass('extreme'), finish: pass('finish') }
   }
   return { rgba32float: make('rgba32float'), rgba16float: make('rgba16float') }
 }
@@ -224,17 +240,21 @@ export class FilterPass {
       .set('level', plan.level)
       .set('outLevel', region.level)
       .set('taps', plan.taps)
-      .set('kind', target.params.kind === 'unsharp_mask' ? 1 : target.params.kind === 'add_noise' ? 2 : target.params.kind === 'motion_blur' ? 3 : 0)
+      .set('kind', KIND_CODES[target.params.kind] ?? 0)
       .set('seed', target.params.seed ?? 0)
       .set('flags', (target.params.distribution === 'gaussian' ? 1 : 0) | (target.params.monochromatic ? 2 : 0))
       .set('scale', scale)
       .set('amount', target.params.amount ?? 1)
       .set('threshold', target.params.threshold ?? 0)
     device.queue.writeBuffer(this.#uniform, 0, params.data)
-    // Add Noise needs no blur: the finish pass reads the layer itself.
-    const passes: Array<{ box: boolean; axis: number; left: number; right: number }> =
-      target.params.kind === 'add_noise' || target.params.kind === 'motion_blur'
+    // Add Noise, Motion Blur, Emboss and Find Edges need no blur passes: the finish pass
+    // reads the loaded layer; Minimum / Maximum run the extreme pass each way.
+    const kind = target.params.kind
+    const passes: Array<{ box: boolean; axis: number; left: number; right: number; extreme?: boolean }> =
+      kind === 'add_noise' || kind === 'motion_blur' || kind === 'emboss' || kind === 'find_edges'
         ? []
+        : kind === 'minimum' || kind === 'maximum'
+          ? [0, 1].map((axis) => ({ box: false, axis, left: plan.taps, right: plan.taps, extreme: true }))
         : plan.boxes
           ? [0, 1].flatMap((axis) => plan.boxes!.map(([left, right]) => ({ box: true, axis, left, right })))
           : [0, 1].map((axis) => ({ box: false, axis, left: 0, right: 0 }))
@@ -272,8 +292,8 @@ export class FilterPass {
         { binding: 7, resource: to.createView() },
         { binding: 9, resource: { buffer: this.#passUniform, offset: i * PASS_STRIDE, size: FILTER_PASS.size } },
       ]
-      if (!p.box) entries.push({ binding: 5, resource: { buffer: weights } })
-      run(p.box ? pipes.box : pipes.convolve, entries, src.w, src.h)
+      if (!p.box && !p.extreme) entries.push({ binding: 5, resource: { buffer: weights } })
+      run(p.extreme ? pipes.extreme : p.box ? pipes.box : pipes.convolve, entries, src.w, src.h)
       ;[from, to] = [to, from]
     })
     const finish = [...pages, uniformEntry, { binding: 5, resource: { buffer: weights } }, { binding: 6, resource: from.createView() }, { binding: 8, resource: this.#texture.createView() }]

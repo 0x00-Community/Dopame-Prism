@@ -228,7 +228,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `selection.from_path` | — (document) | `{path_id, mode?: "replace", feather?: 0, antialias?: true}` (Make Selection / Cmd-Enter) §5.16 | — |
 | `path.fill` | layer | `{path_id, color: [r,g,b,a]}` fills the path's area (the selection is not used) §5.16 | — |
 | `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
-| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?}` §5.11 | — |
+| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur" \| "high_pass" \| "minimum" \| "maximum" \| "emboss" \| "find_edges", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?, height?}` §5.11 | — |
 | `mask.add` | layer | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
 | `mask.delete` | layer | `{}` | — |
 | `mask.apply` | layer | `{}` multiplies the layer's alpha by the mask, then deletes the mask | — |
@@ -423,6 +423,10 @@ Destructive Filter menu commands on the target layer's pixels.
 | `box_blur` | `radius: 1..2000` integer |
 | `motion_blur` | `angle: −360..360` (degrees, counter-clockwise from +x), `distance: 1..2000` integer px |
 | `add_noise` | `amount: 0.001..4` (Photoshop's Amount / 100), `distribution: "uniform" \| "gaussian"` (default uniform), `monochromatic` (false), `seed: 0..2³²−1` |
+| `high_pass` | `radius: 0.1..250` |
+| `minimum`, `maximum` | `radius: 1..500` integer (square) |
+| `emboss` | `angle: −360..360` (the light's direction), `height: 1..10` integer px, `amount: 0.01..5` (Amount / 100) |
+| `find_edges` | — |
 
 **Box Blur**: the blur above with a single box of radius `r` per direction (the mean over a `(2r+1)²` square, edges clamped), region grown by `r`. **Motion Blur**: the premultiplied mean over the integer offsets of a Bresenham line from `(−e_x, −e_y)` to `(e_x, e_y)`, `e_x = lround(distance/2 · cos θ)`, `e_y = lround(−distance/2 · sin θ)` (samples clamped to the canvas), un-premultiplied and stored like the blur; region grown by the largest offset. The page computes the same offset list and its preview is bit-identical at 100 % display level (in-app check: max diff 0).
 
@@ -435,6 +439,8 @@ Destructive Filter menu commands on the target layer's pixels.
 The result is un-premultiplied and stored as in §5; a pixel whose stored alpha byte is 0 is stored as `(0, 0, 0, 0)`.
 
 **Unsharp mask**: with `o` the original 8-bit colour, `b = floor(B_c · 255 + 0.5)` the blurred colour, `d = o - b` per channel: `o' = |d| >= threshold ? clamp(o + amount · d, 0, 255) : o`, stored rounded; alpha is unchanged.
+
+**High Pass**: the unsharp-mask path with `o' = clamp(128 + d, 0, 255)` (mid grey plus the detail the blur removed), alpha unchanged. **Minimum / Maximum**: per channel the extreme over the `(2r+1)²` square (edges clamped), colours (straight) over the samples with alpha > 0 only and alpha over all samples; computed separably with the van Herk / Gil-Werman running extreme; Maximum grows the region by `r`. **Emboss**: with `L = 0.299 R + 0.587 G + 0.114 B` of the straight 8-bit colours and the offset `o = (round(h cos a), round(−h sin a))`, grey `clamp(floor(128 + amount · (L(p − o) − L(p + o)) + 0.5), 0, 255)` (the side facing the light is brighter), alpha unchanged. **Find Edges**: per channel the 3×3 Sobel gradient `g = √(gx² + gy²) / 4` of the 8-bit colours, `clamp(floor(255 − g + 0.5), 0, 255)`, alpha unchanged. Both work on the layer bounds, edges clamped. The page previews them exactly at 100 % zoom (Emboss and Find Edges on the quantized straight colours of the loaded layer, Minimum / Maximum with a separable extreme pass).
 
 **Region and selection.** Gaussian blur works on the layer bounds grown by `ceil(3σ)` (blur spreads into transparent pixels), unsharp mask on the layer bounds; both ∩ canvas ∩ selection bounds. With selection coverage `k` the stored pixel is `mix_straight(original, filtered, k)` (§5.9), again `(0, 0, 0, 0)` when its alpha byte is 0; pixels with `k == 0` are bit-identical (colour bytes of transparent pixels included). Every band of output is computed from the layer as it was before the op (no output feeds back into later rows). `affected.rects`: that region. `channel: "mask"` → `UNSUPPORTED` (v1); text layers → `"rasterize the type layer first"` (§5.10); parameters out of range → `INVALID_ARGUMENT`.
 

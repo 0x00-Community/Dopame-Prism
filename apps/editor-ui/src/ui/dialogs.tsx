@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as actions from '../core/actions.ts'
 import { discardJournals, recoverJournals } from '../core/recovery.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
@@ -832,6 +832,83 @@ export function MotionBlurDialog() {
         </div>
       </div>
     </div>
+  )
+}
+
+function FilterDialog({ title, preview, setPreview, ok, children }: { title: string; preview: boolean; setPreview: (v: boolean) => void; ok: () => void; children: ReactNode }) {
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">{title}</div>
+        <div className="dialog-body column adjust">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
+          {children}
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Filter > Other > High Pass (protocol §5.11): 128 plus the detail a Gaussian blur removes.
+export function HighPassDialog() {
+  const [text, setText] = useState('10.0')
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'high_pass', radius: clampFloat(text, RADIUS_MIN, RADIUS_MAX, 10) }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="High Pass" preview={preview} setPreview={setPreview} ok={ok}>
+      <RadiusField text={text} onText={setText} fallback={10} />
+    </FilterDialog>
+  )
+}
+
+// Filter > Other > Minimum / Maximum (protocol §5.11): the darkest / lightest value in a square.
+export function ExtremeDialog({ kind }: { kind: 'minimum' | 'maximum' }) {
+  const [radius, setRadius] = useState(1)
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind, radius }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title={kind === 'minimum' ? 'Minimum' : 'Maximum'} preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Radius:">
+        <Slider value={radius} min={1} max={500} format={(v) => `${v} px`} onChange={setRadius} width={220} />
+      </Field>
+      <Field label="Preserve:">
+        <span className="field-static">Squareness</span>
+      </Field>
+    </FilterDialog>
+  )
+}
+
+// Filter > Stylize > Emboss (protocol §5.11): grey relief lit from Angle.
+export function EmbossDialog() {
+  const [angle, setAngle] = useState(135)
+  const [height, setHeight] = useState(3)
+  const [amount, setAmount] = useState(100)
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'emboss', radius: 1, angle, height, amount: amount / 100 }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Emboss" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Angle:">
+        <Slider value={angle} min={-180} max={180} format={(v) => `${v}°`} onChange={setAngle} width={220} />
+      </Field>
+      <Field label="Height:">
+        <Slider value={height} min={1} max={10} format={(v) => `${v} px`} onChange={setHeight} width={220} />
+      </Field>
+      <Field label="Amount:">
+        <Slider value={amount} min={1} max={500} format={(v) => `${v}%`} onChange={setAmount} width={220} />
+      </Field>
+    </FilterDialog>
   )
 }
 
