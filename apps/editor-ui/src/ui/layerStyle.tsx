@@ -226,6 +226,56 @@ export function LayerStyleDialog() {
                 <Pixels label="Size:" value={s.inner_shadow.size} min={0} max={250} onChange={(size) => set('inner_shadow', { size })} />
               </>
             ) : null}
+            {page === 'bevel_emboss' ? (
+              <>
+                <span className="muted">Structure</span>
+                <Field label="Style:">
+                  <Dropdown<'inner_bevel' | 'outer_bevel' | 'emboss' | 'pillow_emboss'>
+                    value={s.bevel_emboss.style}
+                    options={[
+                      { id: 'outer_bevel', label: 'Outer Bevel' },
+                      { id: 'inner_bevel', label: 'Inner Bevel' },
+                      { id: 'emboss', label: 'Emboss' },
+                      { id: 'pillow_emboss', label: 'Pillow Emboss' },
+                    ]}
+                    width={150}
+                    onChange={(v) => set('bevel_emboss', { style: v })}
+                  />
+                </Field>
+                <Field label="Technique:">
+                  <span className="muted" title="Chisel Hard and Chisel Soft are not available yet">
+                    Smooth
+                  </span>
+                </Field>
+                <Pixels label="Depth:" value={s.bevel_emboss.depth} min={1} max={1000} unit="%" onChange={(depth) => set('bevel_emboss', { depth })} />
+                <Field label="Direction:">
+                  <Dropdown<'up' | 'down'>
+                    value={s.bevel_emboss.direction}
+                    options={[
+                      { id: 'up', label: 'Up' },
+                      { id: 'down', label: 'Down' },
+                    ]}
+                    width={150}
+                    onChange={(direction) => set('bevel_emboss', { direction })}
+                  />
+                </Field>
+                <Pixels label="Size:" value={s.bevel_emboss.size} min={0} max={250} onChange={(size) => set('bevel_emboss', { size })} />
+                <Pixels label="Soften:" value={s.bevel_emboss.soften} min={0} max={16} onChange={(soften) => set('bevel_emboss', { soften })} />
+                <span className="muted">Shading</span>
+                <Pixels label="Angle:" value={s.bevel_emboss.angle} min={-180} max={180} unit="°" onChange={(angle) => set('bevel_emboss', { angle })} />
+                <Pixels label="Altitude:" value={s.bevel_emboss.altitude} min={0} max={90} unit="°" onChange={(altitude) => set('bevel_emboss', { altitude })} />
+                <Field label="Highlight:">
+                  <Dropdown<BlendMode> value={s.bevel_emboss.highlight_mode} options={BLEND_MODES} width={120} onChange={(highlight_mode) => set('bevel_emboss', { highlight_mode })} />
+                  <ColorField value={s.bevel_emboss.highlight_color} onChange={(highlight_color) => set('bevel_emboss', { highlight_color })} />
+                </Field>
+                <Percent label="Opacity:" value={s.bevel_emboss.highlight_opacity} onChange={(highlight_opacity) => set('bevel_emboss', { highlight_opacity })} />
+                <Field label="Shadow:">
+                  <Dropdown<BlendMode> value={s.bevel_emboss.shadow_mode} options={BLEND_MODES} width={120} onChange={(shadow_mode) => set('bevel_emboss', { shadow_mode })} />
+                  <ColorField value={s.bevel_emboss.shadow_color} onChange={(shadow_color) => set('bevel_emboss', { shadow_color })} />
+                </Field>
+                <Percent label="Opacity:" value={s.bevel_emboss.shadow_opacity} onChange={(shadow_opacity) => set('bevel_emboss', { shadow_opacity })} />
+              </>
+            ) : null}
             {page === 'inner_glow' ? (
               <>
                 <Mode value={s.inner_glow.mode} onChange={(mode) => set('inner_glow', { mode })} />

@@ -9,13 +9,30 @@ export const DEFAULT_STYLE: LayerStyleSpec = {
   outer_glow: { enabled: false, color: [255, 255, 190], opacity: 0.75, mode: 'screen', spread: 0, size: 5 },
   inner_shadow: { enabled: false, color: [0, 0, 0], opacity: 0.75, mode: 'multiply', angle: 120, distance: 5, choke: 0, size: 5 },
   inner_glow: { enabled: false, color: [255, 255, 190], opacity: 0.75, mode: 'screen', source: 'edge', choke: 0, size: 5 },
+  bevel_emboss: {
+    enabled: false,
+    style: 'inner_bevel',
+    depth: 100,
+    direction: 'up',
+    size: 5,
+    soften: 0,
+    angle: 120,
+    altitude: 30,
+    highlight_color: [255, 255, 255],
+    highlight_mode: 'screen',
+    highlight_opacity: 0.75,
+    shadow_color: [0, 0, 0],
+    shadow_mode: 'multiply',
+    shadow_opacity: 0.75,
+  },
   gradient_overlay: { enabled: false, from: [0, 0, 0], to: [255, 255, 255], opacity: 1, mode: 'normal', style: 'linear', angle: 90, scale: 100, reverse: false },
 }
 
-export type StylePage = 'blending' | 'drop_shadow' | 'stroke' | 'color_overlay' | 'outer_glow' | 'inner_shadow' | 'inner_glow' | 'gradient_overlay'
+export type StylePage = 'blending' | 'bevel_emboss' | 'drop_shadow' | 'stroke' | 'color_overlay' | 'outer_glow' | 'inner_shadow' | 'inner_glow' | 'gradient_overlay'
 
 export const STYLE_PAGES: ReadonlyArray<{ readonly id: StylePage; readonly label: string }> = [
   { id: 'blending', label: 'Blending Options' },
+  { id: 'bevel_emboss', label: 'Bevel & Emboss' },
   { id: 'stroke', label: 'Stroke' },
   { id: 'inner_shadow', label: 'Inner Shadow' },
   { id: 'inner_glow', label: 'Inner Glow' },
@@ -36,8 +53,9 @@ export function styleOf(node: LayerNode | undefined): LayerStyleSpec {
     inner_shadow: { ...DEFAULT_STYLE.inner_shadow, ...s.inner_shadow },
     inner_glow: { ...DEFAULT_STYLE.inner_glow, ...s.inner_glow },
     gradient_overlay: { ...DEFAULT_STYLE.gradient_overlay, ...s.gradient_overlay },
+    bevel_emboss: { ...DEFAULT_STYLE.bevel_emboss, ...s.bevel_emboss },
   }
 }
 
 export const hasEffects = (s: LayerStyleSpec | undefined): boolean =>
-  !!s && (s.drop_shadow.enabled || s.stroke.enabled || s.color_overlay.enabled || !!s.outer_glow?.enabled || !!s.inner_shadow?.enabled || !!s.inner_glow?.enabled || !!s.gradient_overlay?.enabled)
+  !!s && (s.drop_shadow.enabled || s.stroke.enabled || s.color_overlay.enabled || !!s.outer_glow?.enabled || !!s.inner_shadow?.enabled || !!s.inner_glow?.enabled || !!s.gradient_overlay?.enabled || !!s.bevel_emboss?.enabled)

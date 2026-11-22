@@ -103,6 +103,22 @@ export interface LayerStyleSpec {
   readonly outer_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly spread: number; readonly size: number }
   readonly inner_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly choke: number; readonly size: number }
   readonly inner_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly source: 'edge' | 'center'; readonly choke: number; readonly size: number }
+  readonly bevel_emboss: {
+    readonly enabled: boolean
+    readonly style: 'inner_bevel' | 'outer_bevel' | 'emboss' | 'pillow_emboss'
+    readonly depth: number
+    readonly direction: 'up' | 'down'
+    readonly size: number
+    readonly soften: number
+    readonly angle: number
+    readonly altitude: number
+    readonly highlight_color: Rgb3
+    readonly highlight_mode: BlendMode
+    readonly highlight_opacity: number
+    readonly shadow_color: Rgb3
+    readonly shadow_mode: BlendMode
+    readonly shadow_opacity: number
+  }
   readonly gradient_overlay: { readonly enabled: boolean; readonly from: Rgb3; readonly to: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly style: 'linear' | 'radial'; readonly angle: number; readonly scale: number; readonly reverse: boolean }
 }
 
@@ -152,7 +168,7 @@ export interface Receipt {
     readonly created: readonly string[]
     readonly deleted: readonly string[]
     readonly structure: boolean
-    readonly rects: readonly ({ layer_id: string; channel?: 'pixels' | 'mask' | 'shadow' | 'stroke' | 'fill' | 'glow' | 'inner' | 'inner_glow' } & Rect)[]
+    readonly rects: readonly ({ layer_id: string; channel?: 'pixels' | 'mask' | 'shadow' | 'stroke' | 'fill' | 'glow' | 'inner' | 'inner_glow' | 'bevel_highlight' | 'bevel_shadow' } & Rect)[]
     readonly selection?: boolean
     readonly channels?: boolean
     readonly channel_rects?: readonly ({ channel_id: string } & Rect)[]

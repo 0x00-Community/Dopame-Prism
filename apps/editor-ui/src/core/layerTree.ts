@@ -66,8 +66,8 @@ export function positionLocked(nodes: readonly LayerNode[], id: string): boolean
 // styled layer; the display shows them as pseudo-layers `<id>::shadow` / `<id>::stroke`
 // read with layer.read's `channel`. Color and Gradient Overlay are applied in the
 // shader instead.
-export type EffectChannel = 'shadow' | 'stroke' | 'glow' | 'inner' | 'inner_glow'
-const EFFECT_CHANNELS: readonly string[] = ['shadow', 'stroke', 'glow', 'inner', 'inner_glow']
+export type EffectChannel = 'shadow' | 'stroke' | 'glow' | 'inner' | 'inner_glow' | 'bevel_highlight' | 'bevel_shadow'
+const EFFECT_CHANNELS: readonly string[] = ['shadow', 'stroke', 'glow', 'inner', 'inner_glow', 'bevel_highlight', 'bevel_shadow']
 
 export const effectId = (id: string, channel: EffectChannel): string => `${id}::${channel}`
 
@@ -101,7 +101,7 @@ export function gradientMeta(g: LayerStyleSpec['gradient_overlay'], b: Rect): No
 export function activeStyle(n: LayerNode): LayerStyleSpec | null {
   if (!ownsPixels(n) || !n.style) return null
   const s = n.style
-  return s.drop_shadow.enabled || s.stroke.enabled || s.color_overlay.enabled || s.outer_glow?.enabled || s.inner_shadow?.enabled || s.inner_glow?.enabled || s.gradient_overlay?.enabled ? s : null
+  return s.drop_shadow.enabled || s.stroke.enabled || s.color_overlay.enabled || s.outer_glow?.enabled || s.inner_shadow?.enabled || s.inner_glow?.enabled || s.gradient_overlay?.enabled || s.bevel_emboss?.enabled ? s : null
 }
 
 // The effect pseudo-layers of a document with where their pixels can be: the layer's
@@ -121,6 +121,11 @@ export function effectLayers(nodes: readonly LayerNode[], width: number, height:
     if (s.outer_glow?.enabled) out.push({ id: effectId(n.id, 'glow'), bounds: grow(n.bounds, s.outer_glow.size + 2) })
     if (s.inner_shadow?.enabled) out.push({ id: effectId(n.id, 'inner'), bounds: grow(n.bounds, 0) })
     if (s.inner_glow?.enabled) out.push({ id: effectId(n.id, 'inner_glow'), bounds: grow(n.bounds, 0) })
+    if (s.bevel_emboss?.enabled) {
+      const reach = s.bevel_emboss.style === 'inner_bevel' ? 0 : s.bevel_emboss.size + s.bevel_emboss.soften + 4
+      out.push({ id: effectId(n.id, 'bevel_shadow'), bounds: grow(n.bounds, reach) })
+      out.push({ id: effectId(n.id, 'bevel_highlight'), bounds: grow(n.bounds, reach) })
+    }
     if (s.stroke.enabled) out.push({ id: effectId(n.id, 'stroke'), bounds: grow(n.bounds, s.stroke.size + 2) })
   }
   return out
@@ -254,6 +259,11 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     })
     if (style?.inner_glow?.enabled) out.push(effect('inner_glow', style.inner_glow))
     if (style?.inner_shadow?.enabled) out.push(effect('inner', style.inner_shadow))
+    if (style?.bevel_emboss?.enabled) {
+      const b = style.bevel_emboss
+      out.push(effect('bevel_shadow', { opacity: b.shadow_opacity, mode: b.shadow_mode }))
+      out.push(effect('bevel_highlight', { opacity: b.highlight_opacity, mode: b.highlight_mode }))
+    }
     if (style?.stroke.enabled) out.push(effect('stroke', style.stroke))
   })
   return out
