@@ -1502,6 +1502,17 @@ export class DocGpu implements DisplayBackend {
 
   async readPixels(source: 'composite' | { layer: string }, rect: Rect): Promise<Uint8Array> {
     if (source !== 'composite') return this.#readAtlas(this.#layers, this.#slots.get(source.layer), rect)
+    // Full-resolution pages first: where they are missing the shader falls back to a
+    // coarser level, which a golden at level 0 would report as drift (8K zoomed out).
+    const loads: Promise<void>[] = []
+    for (const meta of this.#order) {
+      const slot = this.#slots.get(meta.id)
+      if (slot === undefined || !meta.visible) continue
+      for (const t of this.#layers.touch(slot, 0, rect)) loads.push(this.#request(meta.id, 'pixels', 0, t.tx, t.ty))
+      if (meta.mask) for (const t of this.#masks.touch(slot, 0, rect)) loads.push(this.#request(meta.id, 'mask', 0, t.tx, t.ty))
+    }
+    await Promise.all(loads)
+    this.#sync()
     const device = this.engine.device
     const target = this.#createComposite(rect.w, rect.h)
     const uniform = device.createBuffer({ label: 'composite readback', size: COMPOSITE_PARAMS.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
