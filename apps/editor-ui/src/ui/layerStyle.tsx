@@ -4,6 +4,7 @@ import { store, useApp, useDoc } from '../core/store.ts'
 import { DEFAULT_STYLE, STYLE_PAGES, styleOf, type StylePage } from '../core/styles.ts'
 import { BLEND_MODES, type BlendMode, type LayerStyleSpec, type Rgb3 } from '../core/types.ts'
 import { Dropdown, Field, Slider } from './widgets.tsx'
+import { useEnter } from './dialogs.tsx'
 
 // Layer > Layer Style (Photoshop's dialog, three effects): a list of effects with
 // enable boxes on the left, the selected one's settings on the right. Every change
@@ -129,6 +130,7 @@ export function LayerStyleDialog() {
     }
     close()
   }
+  useEnter(ok)
   const cancel = () => {
     if (pending.current) clearTimeout(pending.current.timer)
     pending.current = null
@@ -198,6 +200,30 @@ export function LayerStyleDialog() {
                 <Field label="Color:">
                   <ColorField value={s.stroke.color} onChange={(color) => set('stroke', { color })} />
                 </Field>
+              </>
+            ) : null}
+            {page === 'outer_glow' ? (
+              <>
+                <Mode value={s.outer_glow.mode} onChange={(mode) => set('outer_glow', { mode })} />
+                <Percent label="Opacity:" value={s.outer_glow.opacity} onChange={(opacity) => set('outer_glow', { opacity })} />
+                <Field label="Color:">
+                  <ColorField value={s.outer_glow.color} onChange={(color) => set('outer_glow', { color })} />
+                </Field>
+                <Pixels label="Spread:" value={s.outer_glow.spread} min={0} max={100} unit="%" onChange={(spread) => set('outer_glow', { spread })} />
+                <Pixels label="Size:" value={s.outer_glow.size} min={0} max={250} onChange={(size) => set('outer_glow', { size })} />
+              </>
+            ) : null}
+            {page === 'inner_shadow' ? (
+              <>
+                <Mode value={s.inner_shadow.mode} onChange={(mode) => set('inner_shadow', { mode })} />
+                <Field label="Color:">
+                  <ColorField value={s.inner_shadow.color} onChange={(color) => set('inner_shadow', { color })} />
+                </Field>
+                <Percent label="Opacity:" value={s.inner_shadow.opacity} onChange={(opacity) => set('inner_shadow', { opacity })} />
+                <Pixels label="Angle:" value={s.inner_shadow.angle} min={-180} max={180} unit="°" onChange={(angle) => set('inner_shadow', { angle })} />
+                <Pixels label="Distance:" value={s.inner_shadow.distance} min={0} max={100} onChange={(distance) => set('inner_shadow', { distance })} />
+                <Pixels label="Choke:" value={s.inner_shadow.choke} min={0} max={100} unit="%" onChange={(choke) => set('inner_shadow', { choke })} />
+                <Pixels label="Size:" value={s.inner_shadow.size} min={0} max={250} onChange={(size) => set('inner_shadow', { size })} />
               </>
             ) : null}
             {page === 'color_overlay' ? (

@@ -100,6 +100,8 @@ export interface LayerStyleSpec {
   readonly drop_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly spread: number; readonly size: number }
   readonly stroke: { readonly enabled: boolean; readonly size: number; readonly position: 'outside' | 'inside' | 'center'; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode }
   readonly color_overlay: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode }
+  readonly outer_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly spread: number; readonly size: number }
+  readonly inner_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly choke: number; readonly size: number }
 }
 
 export interface Snapshot {
@@ -148,7 +150,7 @@ export interface Receipt {
     readonly created: readonly string[]
     readonly deleted: readonly string[]
     readonly structure: boolean
-    readonly rects: readonly ({ layer_id: string; channel?: 'pixels' | 'mask' | 'shadow' | 'stroke' | 'fill' } & Rect)[]
+    readonly rects: readonly ({ layer_id: string; channel?: 'pixels' | 'mask' | 'shadow' | 'stroke' | 'fill' | 'glow' | 'inner' } & Rect)[]
     readonly selection?: boolean
     readonly channels?: boolean
     readonly channel_rects?: readonly ({ channel_id: string } & Rect)[]

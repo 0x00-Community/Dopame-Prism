@@ -65,7 +65,7 @@ export function positionLocked(nodes: readonly LayerNode[], id: string): boolean
 // Layer styles (protocol §5.12): the worker derives a shadow and a stroke raster per
 // styled layer; the display shows them as pseudo-layers `<id>::shadow` / `<id>::stroke`
 // read with layer.read's `channel`. Color Overlay is applied in the shader instead.
-export type EffectChannel = 'shadow' | 'stroke'
+export type EffectChannel = 'shadow' | 'stroke' | 'glow' | 'inner'
 
 export const effectId = (id: string, channel: EffectChannel): string => `${id}::${channel}`
 
@@ -73,13 +73,13 @@ export function parseEffectId(id: string): { layer: string; channel: EffectChann
   const at = id.indexOf('::')
   if (at < 0) return null
   const channel = id.slice(at + 2)
-  return channel === 'shadow' || channel === 'stroke' ? { layer: id.slice(0, at), channel } : null
+  return channel === 'shadow' || channel === 'stroke' || channel === 'glow' || channel === 'inner' ? { layer: id.slice(0, at), channel } : null
 }
 
 export function activeStyle(n: LayerNode): LayerStyleSpec | null {
   if (!ownsPixels(n) || !n.style) return null
   const s = n.style
-  return s.drop_shadow.enabled || s.stroke.enabled || s.color_overlay.enabled ? s : null
+  return s.drop_shadow.enabled || s.stroke.enabled || s.color_overlay.enabled || s.outer_glow?.enabled || s.inner_shadow?.enabled ? s : null
 }
 
 // The effect pseudo-layers of a document with where their pixels can be: the layer's
@@ -96,6 +96,8 @@ export function effectLayers(nodes: readonly LayerNode[], width: number, height:
     const s = activeStyle(n)
     if (!s) continue
     if (s.drop_shadow.enabled) out.push({ id: effectId(n.id, 'shadow'), bounds: grow(n.bounds, s.drop_shadow.size + s.drop_shadow.distance + 2) })
+    if (s.outer_glow?.enabled) out.push({ id: effectId(n.id, 'glow'), bounds: grow(n.bounds, s.outer_glow.size + 2) })
+    if (s.inner_shadow?.enabled) out.push({ id: effectId(n.id, 'inner'), bounds: grow(n.bounds, 0) })
     if (s.stroke.enabled) out.push({ id: effectId(n.id, 'stroke'), bounds: grow(n.bounds, s.stroke.size + 2) })
   }
   return out
@@ -213,6 +215,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       maskValue: 255,
     })
     if (style?.drop_shadow.enabled) out.push(effect('shadow', style.drop_shadow))
+    if (style?.outer_glow?.enabled) out.push(effect('glow', style.outer_glow))
     const overlay = style?.color_overlay.enabled ? style.color_overlay : null
     out.push({
       id: n.id,
@@ -224,6 +227,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       ...(adjust ? { op: 'adjust' as const, adjust } : {}),
       ...(overlay ? { overlay: { color: overlay.color, opacity: overlay.opacity, mode: BLEND_INDEX[overlay.mode] ?? 0 } } : {}),
     })
+    if (style?.inner_shadow?.enabled) out.push(effect('inner', style.inner_shadow))
     if (style?.stroke.enabled) out.push(effect('stroke', style.stroke))
   })
   return out

@@ -25,7 +25,7 @@ function digits(value: string): number {
   return Number(value.replace(/[^\d]/g, '')) || 0
 }
 
-function useEnter(run: () => void): void {
+export function useEnter(run: () => void): void {
   const latest = useRef(run)
   latest.current = run
   useEffect(() => {
