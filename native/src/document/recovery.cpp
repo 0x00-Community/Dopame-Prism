@@ -40,6 +40,7 @@ struct Replay {
   std::uint64_t selection_generation = 0;
   TileMap selection_tiles;
   Json channels = Json::array();
+  Json paths = Json::array();
   std::size_t records = 0;
   std::uint64_t valid_bytes = 0;
 };
@@ -93,6 +94,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.height = snap.at("height").get<int>();
         r.nodes = snap.at("nodes");
         r.channels = snap.value("channels", Json::array());
+        r.paths = snap.value("paths", Json::array());
         r.layers.clear();
         r.masks.clear();
         r.selection = false;
@@ -136,6 +138,9 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
       }
       if (rec.contains("channels")) {
         r.channels = rec.at("channels");
+      }
+      if (rec.contains("paths")) {
+        r.paths = rec.at("paths");
       }
       std::map<std::string, TileMap> kept;
       std::map<std::string, MaskReplay> kept_masks;
@@ -378,6 +383,13 @@ Reply Kernel::recover(const Json &payload) {
       layer.mask = std::move(mask);
     }
     state.layers.push_back(std::move(layer));
+  }
+  for (const Json &meta : r.paths) {
+    PathItem path;
+    path.id = meta.at("id").get<std::string>();
+    path.name = meta.at("name").get<std::string>();
+    path.subpaths = parse_subpaths(meta.at("subpaths"));
+    state.paths.push_back(std::move(path));
   }
   for (const Json &meta : r.channels) {
     AlphaChannel ch;

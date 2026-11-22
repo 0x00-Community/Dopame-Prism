@@ -168,6 +168,12 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
     }
   }
   out.channels = list_changed || !out.channel_rects.empty();
+  out.paths = from.paths.size() != to.paths.size();
+  for (std::size_t i = 0; i < to.paths.size() && !out.paths; ++i) {
+    const PathItem &a = from.paths[i];
+    const PathItem &b = to.paths[i];
+    out.paths = a.id != b.id || a.name != b.name || a.subpaths != b.subpaths;
+  }
   return out;
 }
 
@@ -343,6 +349,7 @@ Json snapshot_json(const Document &doc) {
               {"nodes", std::move(nodes)},
               {"selection", selection_json(doc.state)},
               {"channels", channels_json(doc.state)},
+              {"paths", paths_json(doc.state)},
               {"can_reselect", doc.state.last_selection != nullptr}};
 }
 
@@ -357,6 +364,23 @@ Json channels_json(const DocState &state) {
                        {"quick_mask", ch.id == kQuickMaskId}});
   }
   return out;
+}
+
+Json paths_json(const DocState &state) {
+  Json out = Json::array();
+  for (const PathItem &p : state.paths) {
+    out.push_back(Json{{"id", p.id}, {"name", p.name}, {"subpaths", p.subpaths}});
+  }
+  return out;
+}
+
+int find_path(const DocState &state, const std::string &id) {
+  for (std::size_t i = 0; i < state.paths.size(); ++i) {
+    if (state.paths[i].id == id) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
 }
 
 int find_channel(const DocState &state, const std::string &id) {
@@ -399,7 +423,8 @@ Json affected_json(const Affected &affected) {
   return Json{{"objects", affected.objects},   {"created", affected.created},
               {"deleted", affected.deleted},   {"structure", affected.structure},
               {"rects", std::move(rects)},     {"selection", affected.selection},
-              {"channels", affected.channels}, {"channel_rects", std::move(channel_rects)}};
+              {"channels", affected.channels}, {"channel_rects", std::move(channel_rects)},
+              {"paths", affected.paths}};
 }
 
 }

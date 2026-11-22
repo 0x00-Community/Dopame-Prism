@@ -927,6 +927,9 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   if (affected.channels) {
     record["channels"] = channels_json(outcome.state);
   }
+  if (affected.paths) {
+    record["paths"] = paths_json(outcome.state);
+  }
   record["nodes"] = nodes_json(outcome.state);
   HistoryEntry entry;
   entry.transaction_id = header.transaction_id;
@@ -1008,6 +1011,9 @@ Reply Kernel::step_history(const Json &payload, bool forward) {
   }
   if (affected.channels) {
     record["channels"] = channels_json(target);
+  }
+  if (affected.paths) {
+    record["paths"] = paths_json(target);
   }
   record["nodes"] = nodes_json(target);
   persist(doc, doc.state, target, affected);

@@ -208,6 +208,10 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `channel.rename` | — (document) | `{channel_id, name}` | — |
 | `channel.delete` | — (document) | `{channel_id}` | — |
 | `quickmask.enter` / `quickmask.exit` | — (document) | `{}` Quick Mask mode §5.15 | — |
+| `path.set` | — (document) | `{path_id?, name?, subpaths}` §5.16: without `path_id` a new path (id `P<n>`, default name `Work Path`); with it, replaces the geometry (and the name if given) | — |
+| `path.rename` / `path.delete` | — (document) | `{path_id, name}` / `{path_id}` | — |
+| `selection.from_path` | — (document) | `{path_id, mode?: "replace", feather?: 0, antialias?: true}` (Make Selection / Cmd-Enter) §5.16 | — |
+| `path.fill` | layer | `{path_id, color: [r,g,b,a]}` fills the path's area (the selection is not used) §5.16 | — |
 | `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
 | `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask", radius, amount?, threshold?}` §5.11 | — |
 | `mask.add` | layer | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
@@ -425,6 +429,14 @@ The snapshot lists `"channels": [{id, name, default, generation, stored, quick_m
 - **Quick Mask**: `quickmask.enter` moves the selection into a channel with id `"Q"`, name `Quick Mask` (no selection → everything selected, `default` 255), and clears the selection. `stroke.apply`, `fill.apply`, `gradient.apply` and `adjust.apply` paint any alpha channel with `{channel: "alpha", channel_id}` (still needing a valid `target_id`, which is not changed; layer locks do not apply), with the same values as on a layer mask (§5.8: grey of the colour; the eraser needs `color`), clipped by the selection if one was made meanwhile. `quickmask.exit` turns `Q` back into the selection (all zero → no selection) and removes it. While `Q` exists, `channel.save`, `selection.load`, `selection.reselect` and a second `quickmask.enter` → `INVALID_ARGUMENT`; `channel.rename` / `channel.delete` of `Q` too. Other ops with `channel: "alpha"` → `UNSUPPORTED`.
 - `canvas.resize`, `canvas.crop` and `image.resize` move / scale the channels and the selection with the pixels (they forget the Reselect memory).
 - Channels are part of history and the journal (recovered); PSD export does not write them yet (reported lost).
+
+### 5.16 Paths (Pen tool, Paths panel)
+
+The snapshot lists `"paths": [{id, name, subpaths}]` (Paths panel order); `affected.paths` is `true` when a path was added, removed, renamed or reshaped. `subpaths` = `[{closed, anchors: [[x, y, in_x, in_y, out_x, out_y], …]}]` (1–64 subpaths, 1–4096 anchors each, document pixels within ±1e6): each anchor with its incoming and outgoing Bezier handle (a corner has both equal to the anchor). Consecutive anchors are joined by the cubic `anchor_i, out_i, in_{i+1}, anchor_{i+1}` (and the last to the first when `closed`).
+
+The path's area: every subpath is flattened (one segment per ~4 px of control polygon, 1–64 per curve; straight joins stay one segment), filled as a polygon (an open subpath as if closed; fewer than 3 points → nothing) with the selection rasterizer (§5.6, 4×4 samples when `antialias`), and the subpaths are united (Photoshop's "combine shapes"). `selection.from_path` combines that area with the selection by `mode`, then feathers; `path.fill` source-overs `color` through the area as coverage (with the layer locks of §5.14). Stroke Path is done by the page as `stroke.apply` dabs along the flattened path.
+
+Paths are part of history and the journal (recovered). PSD export does not write them yet.
 
 ## 6. Compositing (display and export)
 

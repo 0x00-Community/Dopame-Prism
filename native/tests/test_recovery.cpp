@@ -314,15 +314,24 @@ TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
   Json rounded{{"kind", "rounded_rect"}, {"x", 30}, {"y", 20}, {"w", 25}, {"h", 18}, {"radius", 6},
                {"fill", {20, 90, 200}}};
   REQUIRE(commit({{{"op", "shape.create"}, {"args", {{"shape", rounded}}}}}));
-  REQUIRE(commit({{{"op", "selection.set"},
-                   {"target_id", ""},
-                   {"args",
-                    {{"mode", "replace"},
-                     {"shape", {{"kind", "ellipse"}, {"x", 4}, {"y", 4}, {"w", 30}, {"h", 20}}},
-                     {"antialias", true},
-                     {"feather", 0}}}},
-                  {{"op", "channel.save"}, {"target_id", ""}, {"args", {{"name", "Saved"}}}},
-                  {{"op", "quickmask.enter"}, {"target_id", ""}, {"args", Json::object()}}}));
+  REQUIRE(commit(
+      {{{"op", "selection.set"},
+        {"target_id", ""},
+        {"args",
+         {{"mode", "replace"},
+          {"shape", {{"kind", "ellipse"}, {"x", 4}, {"y", 4}, {"w", 30}, {"h", 20}}},
+          {"antialias", true},
+          {"feather", 0}}}},
+       {{"op", "channel.save"}, {"target_id", ""}, {"args", {{"name", "Saved"}}}},
+       {{"op", "path.set"},
+        {"target_id", ""},
+        {"args",
+         {{"name", "Outline"},
+          {"subpaths", Json::array({Json{{"closed", true},
+                                         {"anchors",
+                                          {Json::array({1.5, 2, 1.5, 2, 10, 2}), Json::array({30, 20, 25, 20, 30, 20}),
+                                           Json::array({5, 40, 5, 40, 5, 40})}}}})}}}},
+       {{"op", "quickmask.enter"}, {"target_id", ""}, {"args", Json::object()}}}));
   REQUIRE(commit({{{"op", "fill.apply"},
                    {"target_id", bg},
                    {"args",
@@ -349,6 +358,8 @@ TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
   const std::string recovered = rec.result()["document_id"];
   const Json chans_after = second.call("document.snapshot", {{"document_id", recovered}}).result()["channels"];
   REQUIRE(chans_after.size() == 2);
+  CHECK_EQ(second.call("document.snapshot", {{"document_id", recovered}}).result()["paths"],
+           env.call("document.snapshot", {{"document_id", doc}}).result()["paths"]);
   CHECK_EQ(chans_after, chans_before);
   for (const Json &ch : chans_before) {
     const std::string cid = ch["id"];

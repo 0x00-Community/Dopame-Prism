@@ -5,6 +5,7 @@
 #include "editor/geometry.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_style.hpp"
+#include "editor/path.hpp"
 #include "editor/selection.hpp"
 #include "editor/shape.hpp"
 #include "editor/tile_store.hpp"
@@ -76,6 +77,7 @@ struct DocState {
   std::uint64_t selection_generation = 0;
   SelectionPtr last_selection; // the selection Deselect removed, for Select > Reselect
   std::vector<AlphaChannel> channels;
+  std::vector<PathItem> paths; // Paths panel order
 };
 
 // Keys of alpha-channel entries in PixelRects / journal mask records ("#" + channel id),
@@ -115,6 +117,7 @@ struct Affected {
   bool structure = false;
   bool selection = false;
   bool channels = false; // the channel list, a name or channel pixels changed
+  bool paths = false;    // a path was added, removed, renamed or reshaped
   std::vector<std::pair<std::string, IRect>> channel_rects;
   std::vector<std::pair<std::string, IRect>> rects;
   std::vector<std::pair<std::string, IRect>> mask_rects;
@@ -144,6 +147,8 @@ std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, 
 std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to);
 Json selection_json(const DocState &state);
 Json channels_json(const DocState &state);
+Json paths_json(const DocState &state);
+int find_path(const DocState &state, const std::string &id);
 int find_channel(const DocState &state, const std::string &id);
 Json nodes_json(const DocState &state);
 Json snapshot_json(const Document &doc);

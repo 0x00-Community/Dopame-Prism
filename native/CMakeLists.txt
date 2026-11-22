@@ -43,6 +43,7 @@ add_library(editor_core STATIC
   src/document/adjust_args.cpp
   src/document/args.cpp
   src/document/shape_args.cpp
+  src/document/path.cpp
   src/document/style_args.cpp
   src/document/document.cpp
   src/document/layer_tree.cpp
@@ -56,6 +57,7 @@ add_library(editor_core STATIC
   src/document/ops/selection_ops.cpp
   src/document/ops/shape_ops.cpp
   src/document/ops/channel_ops.cpp
+  src/document/ops/path_ops.cpp
   src/document/ops/mask_ops.cpp
   src/document/ops/text_ops.cpp
   src/document/kernel.cpp
@@ -112,6 +114,7 @@ add_executable(editor_tests
   tests/test_locks.cpp
   tests/test_channels.cpp
   tests/test_adjust_more.cpp
+  tests/test_paths.cpp
   tests/test_groups.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
