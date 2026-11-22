@@ -31,6 +31,8 @@ export interface OpArgs {
   'shape.update': { readonly shape: ShapeSpecWire }
   'fill_layer.create': { readonly fill: FillLayerWire; readonly name?: string; readonly index?: number }
   'fill_layer.update': { readonly fill: FillLayerWire }
+  'layer.via_copy': { readonly cut?: boolean; readonly fill?: Rgba; readonly name?: string }
+  'pixels.paste': { readonly rect: Rect; readonly name?: string; readonly index?: number }
   'layer.fill.set': { readonly fill: number }
   'layer.locks.set': Partial<LayerLocks>
   'adjustment.create': { readonly kind: AdjustKind; readonly lut?: readonly number[]; readonly name?: string; readonly index?: number } & Readonly<Record<string, unknown>>
@@ -146,6 +148,8 @@ const OP_TABLE: Record<OpName, true> = {
   'shape.update': true,
   'fill_layer.create': true,
   'fill_layer.update': true,
+  'layer.via_copy': true,
+  'pixels.paste': true,
   'layer.fill.set': true,
   'layer.locks.set': true,
   'adjustment.create': true,

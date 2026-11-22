@@ -117,11 +117,15 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'n' && e.shiftKey) return actions.newLayer(), true
     if (key === 'n') return store.set({ dialog: 'new' }), true
     if (key === 'o') return void actions.openImage(), true
-    if (key === 'e' && e.shiftKey) return void actions.exportImage('png'), true
+    if (key === 'w' && e.shiftKey && e.altKey) return void actions.exportImage('png'), true
     if (key === 's' && e.shiftKey) return void actions.exportImage('psd'), true
     if (key === 'e' && e.shiftKey) return actions.mergeVisible(), true
     if (key === 'e') return actions.mergeDown(), true
-    if (key === 'j') return actions.duplicateLayer(), true
+    if (key === 'j') return actions.layerViaCopy(e.shiftKey), true
+    if (key === 'c' && e.shiftKey && !e.altKey) return void actions.copySelection(true), true
+    if (key === 'c' && !e.altKey) return void actions.copySelection(), true
+    if (key === 'x') return void actions.cutSelection(), true
+    if (key === 'v') return actions.paste(), true
     if (key === 'g' && e.shiftKey) return actions.ungroupLayer(), true
     if (key === 'g') return actions.groupLayer(), true
     if (key === 'w') return actions.closeDocument(), true

@@ -35,7 +35,7 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Save As…', keys: '⇧⌘S', run: () => void actions.exportImage('psd'), disabled: !hasDoc },
         'separator',
         { label: 'Place Embedded…', run: () => void actions.placeImage(), disabled: !hasDoc },
-        { label: 'Export As PNG…', keys: '⇧⌘E', run: () => void actions.exportImage('png'), disabled: !hasDoc },
+        { label: 'Export As PNG…', keys: '⌥⇧⌘W', run: () => void actions.exportImage('png'), disabled: !hasDoc },
         { label: 'Export As JPEG…', run: () => void actions.exportImage('jpeg'), disabled: !hasDoc },
       ],
     ],
@@ -44,6 +44,11 @@ function menus(): Array<[string, MenuEntry[]]> {
       [
         { label: 'Undo', keys: '⌘Z', run: actions.undo, disabled: !hasDoc },
         { label: 'Redo', keys: '⇧⌘Z', run: actions.redo, disabled: !hasDoc },
+        'separator',
+        { label: 'Cut', keys: '⌘X', run: () => void actions.cutSelection(), disabled: !hasSelection },
+        { label: 'Copy', keys: '⌘C', run: () => void actions.copySelection(), disabled: !hasDoc },
+        { label: 'Copy Merged', keys: '⇧⌘C', run: () => void actions.copySelection(true), disabled: !hasDoc },
+        { label: 'Paste', keys: '⌘V', run: actions.paste, disabled: !hasDoc },
         'separator',
         { label: 'Fill with Foreground', keys: '⌥⌫', run: () => actions.fillSelection('fg'), disabled: !hasDoc },
         { label: 'Fill with Background', keys: '⌘⌫', run: () => actions.fillSelection('bg'), disabled: !hasDoc },
@@ -98,6 +103,15 @@ function menus(): Array<[string, MenuEntry[]]> {
           label: 'Layer Style',
           disabled: !hasDoc,
           items: STYLE_PAGES.map((p) => ({ label: `${p.label}…`, run: () => actions.openLayerStyle(p.id) })),
+        },
+        {
+          label: 'New',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Layer…', keys: '⇧⌘N', run: actions.newLayer },
+            { label: 'Layer via Copy', keys: '⌘J', run: () => actions.layerViaCopy(false) },
+            { label: 'Layer via Cut', keys: '⇧⌘J', run: () => actions.layerViaCopy(true), disabled: !hasSelection },
+          ],
         },
         {
           label: 'New Fill Layer',

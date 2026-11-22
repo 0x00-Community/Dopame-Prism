@@ -648,6 +648,12 @@ export class DocumentSession {
     return { ms: performance.now() - t0, bytes }
   }
 
+  // A layer's own pixels over `rect` (level 0), straight RGBA rows.
+  async readLayer(id: string, rect: Rect): Promise<Uint8Array> {
+    const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: id, rect, level: 0 })
+    return reply.bin
+  }
+
   // The composite over `rect` at display `level`, RGBA rows.
   async readComposite(rect: Rect, level: number): Promise<Uint8Array> {
     const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect, level })
