@@ -11,6 +11,21 @@ int adjust_int(const Json &args, const char *key, std::int64_t lo, std::int64_t 
   return static_cast<int>(has_field(args, key) ? get_int_in(args, key, lo, hi) : fallback);
 }
 
+float adjust_float(const Json &args, const char *key, double lo, double hi, double fallback) {
+  const double v = get_number_or(args, key, fallback);
+  if (!(v >= lo && v <= hi)) {
+    fail(StatusCode::InvalidArgument,
+         std::string(key) + ": must be in [" + Json(lo).dump() + ", " + Json(hi).dump() + "]");
+  }
+  return static_cast<float>(v);
+}
+
+constexpr const char *kBalanceKeys[9] = {"shadow_r", "shadow_g", "shadow_b", "mid_r", "mid_g",
+                                         "mid_b",    "high_r",   "high_g",   "high_b"};
+constexpr const char *kBwKeys[6] = {"reds", "yellows", "greens", "cyans", "blues", "magentas"};
+constexpr const char *kFromKeys[3] = {"from_r", "from_g", "from_b"};
+constexpr const char *kToKeys[3] = {"to_r", "to_g", "to_b"};
+
 }
 
 AdjustParams parse_adjust(const Json &args) {
@@ -72,6 +87,27 @@ AdjustParams parse_adjust(const Json &args) {
     p.contrast = adjust_int(args, "contrast", -50, 100, 0);
   } else if (p.kind == AdjustKind::Posterize) {
     p.posterize = static_cast<int>(get_int_in(args, "levels", 2, 255));
+  } else if (p.kind == AdjustKind::Exposure) {
+    p.exposure = adjust_float(args, "exposure", -20.0, 20.0, 0.0);
+    p.offset = adjust_float(args, "offset", -0.5, 0.5, 0.0);
+    p.exposure_gamma = adjust_float(args, "gamma", 0.01, 9.99, 1.0);
+  } else if (p.kind == AdjustKind::Vibrance) {
+    p.vibrance = adjust_int(args, "vibrance", -100, 100, 0);
+    p.saturation = adjust_int(args, "saturation", -100, 100, 0);
+  } else if (p.kind == AdjustKind::ColorBalance) {
+    for (std::size_t i = 0; i < 9; ++i) {
+      p.balance[i] = adjust_int(args, kBalanceKeys[i], -100, 100, 0);
+    }
+    p.preserve_luminosity = adjust_int(args, "preserve", 0, 1, 1) == 1;
+  } else if (p.kind == AdjustKind::BlackWhite) {
+    for (std::size_t i = 0; i < 6; ++i) {
+      p.bw[i] = adjust_int(args, kBwKeys[i], -200, 300, p.bw[i]);
+    }
+  } else if (p.kind == AdjustKind::GradientMap) {
+    for (std::size_t i = 0; i < 3; ++i) {
+      p.gradient_from[i] = adjust_int(args, kFromKeys[i], 0, 255, p.gradient_from[i]);
+      p.gradient_to[i] = adjust_int(args, kToKeys[i], 0, 255, p.gradient_to[i]);
+    }
   }
   return p;
 }
@@ -106,6 +142,32 @@ Json adjust_json(const AdjustParams &p) {
     break;
   case AdjustKind::Posterize:
     out["levels"] = p.posterize;
+    break;
+  case AdjustKind::Exposure:
+    out["exposure"] = std::round(static_cast<double>(p.exposure) * 100.0) / 100.0;
+    out["offset"] = std::round(static_cast<double>(p.offset) * 10000.0) / 10000.0;
+    out["gamma"] = std::round(static_cast<double>(p.exposure_gamma) * 100.0) / 100.0;
+    break;
+  case AdjustKind::Vibrance:
+    out["vibrance"] = p.vibrance;
+    out["saturation"] = p.saturation;
+    break;
+  case AdjustKind::ColorBalance:
+    for (std::size_t i = 0; i < 9; ++i) {
+      out[kBalanceKeys[i]] = p.balance[i];
+    }
+    out["preserve"] = p.preserve_luminosity ? 1 : 0;
+    break;
+  case AdjustKind::BlackWhite:
+    for (std::size_t i = 0; i < 6; ++i) {
+      out[kBwKeys[i]] = p.bw[i];
+    }
+    break;
+  case AdjustKind::GradientMap:
+    for (std::size_t i = 0; i < 3; ++i) {
+      out[kFromKeys[i]] = p.gradient_from[i];
+      out[kToKeys[i]] = p.gradient_to[i];
+    }
     break;
   case AdjustKind::Invert:
   case AdjustKind::Desaturate:

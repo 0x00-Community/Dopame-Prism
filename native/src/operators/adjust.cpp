@@ -37,6 +37,15 @@ struct Consts {
   float contrast = 1.0f;
   int levels_minus_one = 254;
   const std::uint8_t *lut = nullptr;
+  float exposure_scale = 1.0f;
+  float offset = 0.0f;
+  float exposure_inv_gamma = 1.0f;
+  float vibrance = 0.0f;
+  float bw[6] = {};
+  float gradient_from[3] = {};
+  float gradient_to[3] = {};
+  bool preserve = true;
+  std::array<std::array<float, 256>, 3> balance{};
 };
 
 Consts consts_of(const AdjustParams &p) {
@@ -55,6 +64,27 @@ Consts consts_of(const AdjustParams &p) {
   c.contrast = p.contrast >= 0 ? 1.0f / (1.0f - ct / 101.0f) : 1.0f + ct / 100.0f;
   c.levels_minus_one = p.posterize - 1;
   c.lut = p.lut.data();
+  c.exposure_scale = std::exp2(p.exposure);
+  c.offset = p.offset;
+  c.exposure_inv_gamma = 1.0f / p.exposure_gamma;
+  c.vibrance = static_cast<float>(p.vibrance) / 100.0f;
+  for (int i = 0; i < 6; ++i) {
+    c.bw[i] = static_cast<float>(p.bw[static_cast<std::size_t>(i)]) / 100.0f;
+  }
+  for (int i = 0; i < 3; ++i) {
+    c.gradient_from[i] = unorm8(static_cast<std::uint8_t>(p.gradient_from[static_cast<std::size_t>(i)]));
+    c.gradient_to[i] = unorm8(static_cast<std::uint8_t>(p.gradient_to[static_cast<std::size_t>(i)]));
+  }
+  c.preserve = p.preserve_luminosity;
+  if (p.kind == AdjustKind::ColorBalance) {
+    for (int l8 = 0; l8 < 256; ++l8) {
+      float shift[3];
+      color_balance_shift(p, l8, shift);
+      for (std::size_t ch = 0; ch < 3; ++ch) {
+        c.balance[ch][static_cast<std::size_t>(l8)] = shift[ch];
+      }
+    }
+  }
   return c;
 }
 
@@ -117,6 +147,105 @@ inline float lighten(float c, float lightness) {
   out_b = lighten(hsl_channel(4.0f, q, l, a), k.light);
 }
 
+// HSL of straight 8-bit-derived colour, as in hue_saturation (h in degrees).
+[[gnu::always_inline]] inline void hsl_of(float r, float g, float b, float &h, float &s, float &l) {
+  float mx = fmax2(fmax2(r, g), b);
+  float mn = fmin2(fmin2(r, g), b);
+  l = (mx + mn) / 2.0f;
+  float d = mx - mn;
+  bool grey = d == 0.0f;
+  float safe_d = grey ? 1.0f : d;
+  bool rmax = mx == r;
+  bool gmax = mx == g;
+  float num = rmax ? g - b : (gmax ? b - r : r - g);
+  float off = rmax ? 0.0f : (gmax ? 2.0f : 4.0f);
+  h = 60.0f * (num / safe_d + off);
+  h = h < 0.0f ? h + 360.0f : h;
+  h = grey ? 0.0f : h;
+  float denom = 1.0f - std::fabs(2.0f * l - 1.0f);
+  s = grey ? 0.0f : d / (grey ? 1.0f : denom);
+}
+
+[[gnu::always_inline]] inline void rgb_of(float h, float s, float l, float &r, float &g, float &b) {
+  float a = s * fmin2(l, 1.0f - l);
+  float q = h / 30.0f;
+  r = hsl_channel(0.0f, q, l, a);
+  g = hsl_channel(8.0f, q, l, a);
+  b = hsl_channel(4.0f, q, l, a);
+}
+
+inline float srgb_to_linear(float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); }
+
+inline float linear_to_srgb(float c) {
+  return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+}
+
+// Exposure: in linear light, scale by 2^exposure, add the offset, then the gamma.
+inline float exposure(const Consts &k, float c) {
+  float v = srgb_to_linear(c) * k.exposure_scale + k.offset;
+  v = v <= 0.0f ? 0.0f : std::pow(v, k.exposure_inv_gamma);
+  return linear_to_srgb(clamp01(v));
+}
+
+// Vibrance: saturation first (as Hue/Saturation), then vibrance, which moves dull
+// colours most (s * (1 + v * (1 - s))) and leaves greys alone.
+inline void vibrance(const Consts &k, float r, float g, float b, float &out_r, float &out_g, float &out_b) {
+  float h;
+  float s;
+  float l;
+  hsl_of(r, g, b, h, s, l);
+  float s1 = clamp01(s * (1.0f + k.sat));
+  float s2 = clamp01(s1 * (1.0f + k.vibrance * (1.0f - s1)));
+  rgb_of(h, s2, l, out_r, out_g, out_b);
+}
+
+// Black & White: grey = min + (mid - min) * weight of the secondary hue (the max and
+// mid channels: yellow, cyan or magenta) + (max - mid) * weight of the primary (the
+// max channel). Ties pick red over green over blue.
+inline float black_white(const Consts &k, float r, float g, float b) {
+  int top;
+  int second;
+  if (r >= g && r >= b) {
+    top = 0;
+    second = g >= b ? 1 : 2;
+  } else if (g >= b) {
+    top = 1;
+    second = r >= b ? 0 : 2;
+  } else {
+    top = 2;
+    second = r >= g ? 0 : 1;
+  }
+  const float c[3] = {r, g, b};
+  const float mx = c[top];
+  const float mid = c[second];
+  const float mn = c[3 - top - second];
+  static constexpr int kPrimary[3] = {0, 2, 4};                                 // reds, greens, blues
+  static constexpr int kSecondary[3][3] = {{-1, 1, 5}, {1, -1, 3}, {5, 3, -1}}; // yellows, cyans, magentas
+  const float wp = k.bw[kPrimary[top]];
+  const float ws = k.bw[kSecondary[top][second]];
+  return clamp01(mn + (mid - mn) * ws + (mx - mid) * wp);
+}
+
+inline void color_balance(const Consts &k, const std::uint8_t *q, float r, float g, float b, float &out_r, float &out_g,
+                          float &out_b) {
+  const int mx = std::max({q[0], q[1], q[2]});
+  const int mn = std::min({q[0], q[1], q[2]});
+  const std::size_t l8 = static_cast<std::size_t>((mx + mn + 1) / 2);
+  float nr = clamp01(r + k.balance[0][l8]);
+  float ng = clamp01(g + k.balance[1][l8]);
+  float nb = clamp01(b + k.balance[2][l8]);
+  if (k.preserve) {
+    float h;
+    float s;
+    float l;
+    hsl_of(nr, ng, nb, h, s, l);
+    rgb_of(h, s, (static_cast<float>(mx) + static_cast<float>(mn)) / 510.0f, nr, ng, nb);
+  }
+  out_r = nr;
+  out_g = ng;
+  out_b = nb;
+}
+
 inline float brightness_contrast(const Consts &k, float c) {
   float t = (c - 0.5f) * k.contrast + 0.5f + k.brightness;
   return clamp01(t);
@@ -142,8 +271,42 @@ float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
     return brightness_contrast(k, c);
   case AdjustKind::Posterize:
     return posterize(k, v);
+  case AdjustKind::Exposure:
+    return exposure(k, c);
   default:
     return c;
+  }
+}
+
+// The cross-channel kinds computed per pixel (besides Desaturate and Hue/Saturation).
+[[gnu::always_inline]] inline void pixel_target(AdjustKind kind, const Consts &k, const std::uint8_t *q, float r,
+                                                float g, float b, float &tr, float &tg, float &tb) {
+  switch (kind) {
+  case AdjustKind::Vibrance:
+    vibrance(k, r, g, b, tr, tg, tb);
+    break;
+  case AdjustKind::ColorBalance:
+    color_balance(k, q, r, g, b, tr, tg, tb);
+    break;
+  case AdjustKind::BlackWhite: {
+    const float v = black_white(k, r, g, b);
+    tr = v;
+    tg = v;
+    tb = v;
+    break;
+  }
+  case AdjustKind::GradientMap: {
+    const float y = static_cast<float>(299 * q[0] + 587 * q[1] + 114 * q[2]) / 255000.0f;
+    tr = k.gradient_from[0] + (k.gradient_to[0] - k.gradient_from[0]) * y;
+    tg = k.gradient_from[1] + (k.gradient_to[1] - k.gradient_from[1]) * y;
+    tb = k.gradient_from[2] + (k.gradient_to[2] - k.gradient_from[2]) * y;
+    break;
+  }
+  default:
+    tr = r;
+    tg = g;
+    tb = b;
+    break;
   }
 }
 
@@ -157,6 +320,7 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
   case AdjustKind::Curves:
   case AdjustKind::BrightnessContrast:
   case AdjustKind::Posterize:
+  case AdjustKind::Exposure:
     out[0] = channel_target(p.kind, k, rgb[0]);
     out[1] = channel_target(p.kind, k, rgb[1]);
     out[2] = channel_target(p.kind, k, rgb[2]);
@@ -179,6 +343,12 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
   case AdjustKind::HueSaturation:
     hue_saturation(k, r, g, b, out[0], out[1], out[2]);
     break;
+  case AdjustKind::Vibrance:
+  case AdjustKind::ColorBalance:
+  case AdjustKind::BlackWhite:
+  case AdjustKind::GradientMap:
+    pixel_target(p.kind, k, rgb, r, g, b, out[0], out[1], out[2]);
+    break;
   }
 }
 
@@ -188,7 +358,20 @@ struct Job {
   std::vector<std::uint8_t> lut;
 };
 
-bool uses_lut(AdjustKind kind) { return kind != AdjustKind::Desaturate && kind != AdjustKind::HueSaturation; }
+bool uses_lut(AdjustKind kind) {
+  switch (kind) {
+  case AdjustKind::Invert:
+  case AdjustKind::Threshold:
+  case AdjustKind::Levels:
+  case AdjustKind::Curves:
+  case AdjustKind::BrightnessContrast:
+  case AdjustKind::Posterize:
+  case AdjustKind::Exposure:
+    return true;
+  default:
+    return false;
+  }
+}
 
 void build_lut(Job &job, bool all_rows, ThreadPool &pool) {
   AdjustKind kind = job.params.kind;
@@ -267,8 +450,10 @@ void float_row(const Consts &cs, std::uint8_t *__restrict px, const std::uint8_t
       tr = l;
       tg = l;
       tb = l;
-    } else {
+    } else if constexpr (Kind == AdjustKind::HueSaturation) {
       hue_saturation(k, r[i], g[i], b[i], tr, tg, tb);
+    } else {
+      pixel_target(Kind, k, px + i * 4, r[i], g[i], b[i], tr, tg, tb);
     }
     float ki = kf[i];
     r[i] = store_value(r[i], tr, ki);
@@ -310,6 +495,7 @@ void process_row(const Job &job, std::uint8_t *px, const std::uint8_t *km, int n
   case AdjustKind::Curves:
   case AdjustKind::BrightnessContrast:
   case AdjustKind::Posterize:
+  case AdjustKind::Exposure:
     lut_row(job, px, km, n);
     break;
   case AdjustKind::Threshold:
@@ -320,6 +506,18 @@ void process_row(const Job &job, std::uint8_t *px, const std::uint8_t *km, int n
     break;
   case AdjustKind::HueSaturation:
     float_row_any<AdjustKind::HueSaturation>(job.k, px, km, n);
+    break;
+  case AdjustKind::Vibrance:
+    float_row_any<AdjustKind::Vibrance>(job.k, px, km, n);
+    break;
+  case AdjustKind::ColorBalance:
+    float_row_any<AdjustKind::ColorBalance>(job.k, px, km, n);
+    break;
+  case AdjustKind::BlackWhite:
+    float_row_any<AdjustKind::BlackWhite>(job.k, px, km, n);
+    break;
+  case AdjustKind::GradientMap:
+    float_row_any<AdjustKind::GradientMap>(job.k, px, km, n);
     break;
   }
 }
@@ -378,6 +576,11 @@ constexpr std::pair<AdjustKind, const char *> kKindNames[] = {
     {AdjustKind::Curves, "curves"},
     {AdjustKind::BrightnessContrast, "brightness_contrast"},
     {AdjustKind::Posterize, "posterize"},
+    {AdjustKind::Exposure, "exposure"},
+    {AdjustKind::Vibrance, "vibrance"},
+    {AdjustKind::ColorBalance, "color_balance"},
+    {AdjustKind::BlackWhite, "black_white"},
+    {AdjustKind::GradientMap, "gradient_map"},
 };
 
 }
@@ -423,6 +626,23 @@ void AdjustMap::apply(const std::uint8_t *rgb, float *out) const {
 
 void adjust_target(const AdjustParams &params, const std::uint8_t *rgb, float *out) {
   target_of(params, consts_of(params), rgb, out);
+}
+
+void color_balance_shift(const AdjustParams &params, int l8, float *out) {
+  constexpr float a = 0.25f;
+  constexpr float b = 0.333f;
+  constexpr float scale = 0.7f;
+  const float l = static_cast<float>(l8) / 255.0f;
+  const float shadows = std::clamp((l - b) / -a + 0.5f, 0.0f, 1.0f) * scale;
+  const float midtones =
+      std::clamp((l - b) / a + 0.5f, 0.0f, 1.0f) * std::clamp((l + b - 1.0f) / -a + 0.5f, 0.0f, 1.0f) * scale;
+  const float highlights = std::clamp((l + b - 1.0f) / a + 0.5f, 0.0f, 1.0f) * scale;
+  for (std::size_t ch = 0; ch < 3; ++ch) {
+    out[ch] =
+        (static_cast<float>(params.balance[ch]) * shadows + static_cast<float>(params.balance[3 + ch]) * midtones +
+         static_cast<float>(params.balance[6 + ch]) * highlights) /
+        100.0f;
+  }
 }
 
 std::uint8_t adjust_store(std::uint8_t c, float target, std::uint8_t k) {

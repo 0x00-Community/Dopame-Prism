@@ -111,6 +111,7 @@ add_executable(editor_tests
   tests/test_shapes.cpp
   tests/test_locks.cpp
   tests/test_channels.cpp
+  tests/test_adjust_more.cpp
   tests/test_groups.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)

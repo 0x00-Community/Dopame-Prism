@@ -21,7 +21,12 @@ enum class AdjustKind : std::uint8_t {
   HueSaturation,
   Curves,
   BrightnessContrast,
-  Posterize
+  Posterize,
+  Exposure,
+  Vibrance,
+  ColorBalance,
+  BlackWhite,
+  GradientMap
 };
 
 struct AdjustParams {
@@ -41,7 +46,21 @@ struct AdjustParams {
   int brightness = 0;
   int contrast = 0;
   int posterize = 255;
+  float exposure = 0.0f; // stops
+  float offset = 0.0f;   // added in linear light
+  float exposure_gamma = 1.0f;
+  int vibrance = 0;             // vibrance also uses `saturation`
+  std::array<int, 9> balance{}; // shadows, midtones, highlights x (cyan-red, magenta-green, yellow-blue)
+  bool preserve_luminosity = true;
+  std::array<int, 6> bw{40, 60, 40, 60, 20, 80}; // reds, yellows, greens, cyans, blues, magentas (%)
+  std::array<int, 3> gradient_from{0, 0, 0};
+  std::array<int, 3> gradient_to{255, 255, 255};
 };
+
+// Color Balance's per-channel shift for a pixel of 8-bit HSL lightness `l8`
+// (round((max + min) / 2)): GIMP's shadows / midtones / highlights masks
+// (protocol §5.7). out[c] for c = red, green, blue.
+void color_balance_shift(const AdjustParams &params, int l8, float *out);
 
 bool parse_adjust_kind(const std::string &name, AdjustKind &kind);
 const char *adjust_kind_name(AdjustKind kind);
