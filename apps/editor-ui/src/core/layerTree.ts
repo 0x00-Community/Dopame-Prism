@@ -1,5 +1,6 @@
+import { adjustmentOf } from './adjustments.ts'
 import type { LayerDisplayMeta } from './display.ts'
-import { BLEND_INDEX, type LayerNode } from './types.ts'
+import { BLEND_INDEX, type Adjustment, type LayerNode } from './types.ts'
 
 // The snapshot lists layers bottom to top. A group header sits directly above its
 // contiguous subtree and every node names its parent, so the tree is implicit in
@@ -8,6 +9,9 @@ import { BLEND_INDEX, type LayerNode } from './types.ts'
 // tree walks.
 
 export const isGroup = (n: LayerNode): boolean => n.kind === 'group'
+export const isAdjustment = (n: LayerNode): boolean => n.kind === 'adjustment'
+// Raster and type layers; groups and adjustment layers have no pixels.
+export const ownsPixels = (n: LayerNode): boolean => !isGroup(n) && !isAdjustment(n)
 
 function lookup(nodes: readonly LayerNode[]): Map<string, number> {
   return new Map(nodes.map((n, i) => [n.id, i]))
@@ -94,8 +98,9 @@ export function planDrop(nodes: readonly LayerNode[], dragId: string, target: Tr
 
 // The display program: layers bottom to top with begin/end markers around each
 // visible group. Mirrors composite_program in the worker (layer_tree.cpp) so the
-// GPU and CPU displays composite groups exactly like composite.read.
-export function displayProgram(nodes: readonly LayerNode[]): LayerDisplayMeta[] {
+// GPU and CPU displays composite groups exactly like composite.read. `adjusting`
+// overrides an adjustment layer's parameters while the Properties panel edits them.
+export function displayProgram(nodes: readonly LayerNode[], adjusting?: ReadonlyMap<string, Adjustment>): LayerDisplayMeta[] {
   const index = lookup(nodes)
   const inside = (i: number, group: string): boolean => {
     let p = nodes[i]!.parent_id
@@ -132,7 +137,16 @@ export function displayProgram(nodes: readonly LayerNode[]): LayerDisplayMeta[] 
       out.push({ id: `${n.id}#end`, visible: true, opacity: n.opacity, mode: mode(n), mask: 0, maskValue: 255, op: 'end', isolated: n.blend_mode !== 'pass-through' })
       return
     }
-    out.push({ id: n.id, visible: n.visible, opacity: n.opacity, mode: mode(n), mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0, maskValue: n.mask?.default ?? 255 })
+    const adjust = isAdjustment(n) ? (adjusting?.get(n.id) ?? adjustmentOf(n)) : null
+    out.push({
+      id: n.id,
+      visible: n.visible,
+      opacity: n.opacity,
+      mode: mode(n),
+      mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0,
+      maskValue: n.mask?.default ?? 255,
+      ...(adjust ? { op: 'adjust' as const, adjust } : {}),
+    })
   })
   return out
 }

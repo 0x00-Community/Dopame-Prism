@@ -18,7 +18,8 @@ export function grayOf(c: readonly [number, number, number]): number {
   return Math.fround((299 * c[0] + 587 * c[1] + 114 * c[2]) / 255000)
 }
 
-function adjustUniform(adj: Adjustment): { code: number; a: number[]; b: number[] } {
+// `lutBase`: where a curves adjustment's table starts in the LUT buffer (b.x).
+function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: number[]; b: number[] } {
   const p = adj.params
   if (adj.kind === 'threshold') return { code: ADJUST_CODES.threshold, a: [p.level ?? 128, 0, 0, 0], b: [0, 0, 0, 0] }
   if (adj.kind === 'levels') {
@@ -34,10 +35,11 @@ function adjustUniform(adj: Adjustment): { code: number; a: number[]; b: number[
   if (adj.kind === 'hue_saturation') {
     return { code: ADJUST_CODES.hue_saturation, a: [p.hue ?? 0, (p.saturation ?? 0) / 100, (p.lightness ?? 0) / 100, 0], b: [0, 0, 0, 0] }
   }
-  return { code: ADJUST_CODES[adj.kind], a: [0, 0, 0, 0], b: [0, 0, 0, 0] }
+  return { code: ADJUST_CODES[adj.kind], a: [0, 0, 0, 0], b: [lutBase, 0, 0, 0] }
 }
 
-const META_STRIDE = 64
+const META_STRIDE = 96
+const LUT_ENTRIES = 256
 const STROKE_PAGE_BYTES = 256 * 256 * 4
 const STROKE_PAGES_INITIAL = 16
 const LOAD_LANES = 6
@@ -179,7 +181,10 @@ export class DocGpu implements DisplayBackend {
   readonly #strokeCpu: Uint32Array<ArrayBuffer>
   #strokePages = 0
   #strokeDirty = false
-  readonly #lut: GPUBuffer
+  #lut: GPUBuffer
+  // Curves adjustment layers: id → first entry of the layer's 256-entry block in #lut
+  // (block 0 is the destructive preview's).
+  #layerLuts = new Map<string, number>()
   #selection: GPUTexture
   #selBounds: Rect | null = null
   #metaBuffer: GPUBuffer
@@ -333,15 +338,18 @@ export class DocGpu implements DisplayBackend {
     this.#masks.frame = this.#frame
     const rect = this.#visible
     for (const meta of this.#order) {
-      if (!meta.visible || (meta.op ?? 'layer') !== 'layer') continue
+      const op = meta.op ?? 'layer'
+      if (!meta.visible || (op !== 'layer' && op !== 'adjust')) continue
       const slot = this.#slots.get(meta.id)
       if (slot === undefined) continue
       const transformed = this.#transforms.has(meta.id)
       const want = transformed ? { x: 0, y: 0, w: this.#layers.geometry.width[region.level]!, h: this.#layers.geometry.height[region.level]! } : rect
-      for (const t of this.#layers.touch(slot, region.level, want)) void this.#request(meta.id, 'pixels', region.level, t.tx, t.ty)
-      this.#layers.touch(slot, LEVELS - 1, levelRect(this.#toBase(want, region.level), LEVELS - 1))
+      if (op === 'layer') {
+        for (const t of this.#layers.touch(slot, region.level, want)) void this.#request(meta.id, 'pixels', region.level, t.tx, t.ty)
+        this.#layers.touch(slot, LEVELS - 1, levelRect(this.#toBase(want, region.level), LEVELS - 1))
+      }
       const filter = this.#filter.target
-      if (filter?.id === meta.id) {
+      if (op === 'layer' && filter?.id === meta.id) {
         const plan = filterPlan(filter.params.radius, region.level)
         const margin = plan.taps * 2 ** (plan.level - region.level)
         const around = { x: want.x - margin, y: want.y - margin, w: want.w + 2 * margin, h: want.h + 2 * margin }
@@ -637,13 +645,35 @@ export class DocGpu implements DisplayBackend {
           o.mode !== m.mode ||
           o.mask !== m.mask ||
           o.op !== m.op ||
-          o.isolated !== m.isolated
+          o.isolated !== m.isolated ||
+          JSON.stringify(o.adjust) !== JSON.stringify(m.adjust)
         )
       })
     this.#order = [...order]
     this.#activeId = activeId
-    for (const meta of order) if ((meta.op ?? 'layer') === 'layer') this.slotOf(meta.id)
+    for (const meta of order) if ((meta.op ?? 'layer') === 'layer' || meta.op === 'adjust') this.slotOf(meta.id)
+    if (changed) this.#writeLayerLuts()
     if (changed) this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+  }
+
+  #writeLayerLuts(): void {
+    const curves = this.#order.filter((m) => m.op === 'adjust' && m.adjust?.lut)
+    this.#layerLuts.clear()
+    if (curves.length === 0) return
+    const bytes = (curves.length + 1) * LUT_ENTRIES * 4
+    if (this.#lut.size < bytes) {
+      const old = this.#lut
+      this.#lut = this.engine.device.createBuffer({ label: 'curves lut', size: bytes * 2, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC })
+      const encoder = this.engine.device.createCommandEncoder({ label: 'lut grow' })
+      encoder.copyBufferToBuffer(old, 0, this.#lut, 0, LUT_ENTRIES * 4)
+      this.#submit(encoder)
+      this.#retired.push(old)
+    }
+    curves.forEach((m, i) => {
+      const base = (i + 1) * LUT_ENTRIES
+      this.#layerLuts.set(m.id, base)
+      this.engine.device.queue.writeBuffer(this.#lut, base * 4, new Float32Array(m.adjust!.lut!))
+    })
   }
 
   setOffset(id: string, dx: number, dy: number): void {
@@ -1094,8 +1124,14 @@ export class DocGpu implements DisplayBackend {
       mu[base + 10] = transform?.smooth ? 1 : 0
       mu[base + 11] = meta.mask
       mf[base + 12] = meta.maskValue / 255
-      mu[base + 13] = meta.op === 'begin' ? 1 : meta.op === 'end' ? 2 : 0
+      mu[base + 13] = meta.op === 'begin' ? 1 : meta.op === 'end' ? 2 : meta.op === 'adjust' ? 3 : 0
       mu[base + 14] = meta.isolated ? 1 : 0
+      if (meta.op === 'adjust' && meta.adjust) {
+        const au = adjustUniform(meta.adjust, this.#layerLuts.get(meta.id) ?? 0)
+        mu[base + 15] = au.code
+        mf.set(au.a, base + 16)
+        mf.set(au.b, base + 20)
+      }
       if (meta.id === this.#activeId) activeIndex = index
     })
     device.queue.writeBuffer(this.#metaBuffer, 0, metas)

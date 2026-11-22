@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { hsvToRgb, rgbToHex, rgbToHsv, store, useApp, useDoc } from '../core/store.ts'
 import type { Thumb } from '../core/session.ts'
+import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { planDrop, treeRows, type DropZone, type TreeRow } from '../core/layerTree.ts'
-import { BLEND_MODES, type BlendMode, type Rgb } from '../core/types.ts'
+import { AdjustControls } from './adjustControls.tsx'
+import { BLEND_MODES, type Adjustment, type BlendMode, type LayerNode, type Rgb } from '../core/types.ts'
 import { chooseTool } from './chrome.tsx'
 import { Dropdown, Icon, ImageCanvas, Panel, Slider } from './widgets.tsx'
 
@@ -181,9 +183,64 @@ function SwatchesPage() {
   )
 }
 
+// Properties of an adjustment layer: the same controls as the Image > Adjustments
+// dialogs, applied live through the display and committed when a gesture ends.
+// Remounted when the committed settings change (undo, another edit).
+function AdjustmentProperties({ layer }: { layer: LayerNode }) {
+  const committed = adjustmentOf(layer)!
+  const [adj, setAdj] = useState<Adjustment>(committed)
+  const doc = useDoc()
+  const preview = (next: Adjustment) => {
+    setAdj(next)
+    doc?.previewAdjustment(layer.id, next)
+  }
+  return (
+    <div className="props adjust-props">
+      <div className="props-title">
+        <Icon name="adjust" size={14} /> {ADJUST_LABELS[adj.kind]}
+      </div>
+      <div className="column adjust">
+        <AdjustControls adj={adj} onChange={preview} onCommit={(next) => actions.commitAdjustment(layer.id, next)} bins={null} width={170} />
+      </div>
+      <div className="props-actions">
+        <button title="Reset to adjustment defaults" onPointerUp={() => actions.commitAdjustment(layer.id, defaultAdjustment(adj.kind))}>
+          Reset
+        </button>
+        <button title={layer.visible ? 'Hide this adjustment' : 'Show this adjustment'} onPointerUp={() => actions.setVisibility(layer.id, !layer.visible)}>
+          <Icon name="eye" size={14} />
+        </button>
+        <button title="Delete this adjustment layer" onPointerUp={() => actions.deleteLayer(layer.id)}>
+          <Icon name="trash" size={14} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// Photoshop's Adjustments panel: add an adjustment layer above the active layer.
+function AdjustmentsPage() {
+  const doc = useDoc()
+  if (!doc) return <div className="empty">No document</div>
+  return (
+    <div className="adjustments-list">
+      <span className="muted">Add an adjustment</span>
+      {LAYER_ADJUSTMENTS.map((kind) => (
+        <button key={kind} className="adjustment-add" onPointerUp={() => actions.newAdjustmentLayer(kind)}>
+          <Icon name="adjust" size={14} /> {ADJUST_LABELS[kind]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function PropertiesPanel() {
   const doc = useDoc()
   const layer = doc?.activeLayer
+  const adjustments = <AdjustmentsPage key="adjustments" />
+  if (doc && layer?.kind === 'adjustment') {
+    const page = <AdjustmentProperties key={`${layer.id}:${JSON.stringify(layer.adjustment)}`} layer={layer} />
+    return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+  }
   const page = (
     <>
       {!doc ? (
@@ -211,7 +268,7 @@ export function PropertiesPanel() {
       )}
     </>
   )
-  return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page]} />
+  return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
 }
 
 function thumbPixels(thumb: Thumb | undefined): { w: number; h: number; data: Uint8ClampedArray } | null {
@@ -243,6 +300,7 @@ export function LayersPanel() {
   const [context, setContext] = useState<{ id: string; x: number; y: number } | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: string; zone: DropZone } | null>(null)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
+  const [adding, setAdding] = useState<{ x: number; y: number } | null>(null)
   const [opacityDraft, setOpacityDraft] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const layer = doc?.activeLayer
@@ -374,7 +432,18 @@ export function LayersPanel() {
                 }}
                 title="Cmd-click: load the layer's pixels as a selection"
               >
-                {node.kind === 'text' ? (
+                {node.kind === 'adjustment' ? (
+                  <div
+                    className="layer-thumb type-thumb"
+                    title="Adjustment layer. Double-click to edit its settings in the Properties panel"
+                    onDoubleClick={(e) => {
+                      e.stopPropagation()
+                      store.set((s) => ({ panels: { ...s.panels, properties: true }, tabs: { ...s.tabs, properties: 0 } }))
+                    }}
+                  >
+                    <Icon name="adjust" size={20} />
+                  </div>
+                ) : node.kind === 'text' ? (
                   <div
                     className={active && !!node.mask && !doc!.maskTarget ? 'layer-thumb type-thumb target' : 'layer-thumb type-thumb'}
                     title="Type layer. Double-click to edit the text"
@@ -434,6 +503,9 @@ export function LayersPanel() {
           )
         })}
       </div>
+      {adding ? (
+        <PopupMenu items={LAYER_ADJUSTMENTS.map((kind) => ({ label: `${ADJUST_LABELS[kind]}…`, run: () => actions.newAdjustmentLayer(kind) }))} x={adding.x} y={adding.y} close={() => setAdding(null)} />
+      ) : null}
       {context ? <LayerMenu id={context.id} x={context.x} y={context.y} close={() => setContext(null)} rename={setEditing} /> : null}
       <footer className="panel-footer">
         <button title="Link layers" aria-label="Link layers" disabled>
@@ -450,7 +522,15 @@ export function LayersPanel() {
         >
           <Icon name="mask" size={15} />
         </button>
-        <button title="Create new fill or adjustment layer" aria-label="Create new fill or adjustment layer" disabled>
+        <button
+          title="Create new fill or adjustment layer"
+          aria-label="Create new fill or adjustment layer"
+          disabled={!doc}
+          onPointerUp={(e) => {
+            const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+            setAdding({ x: box.left, y: box.top - LAYER_ADJUSTMENTS.length * 24 - 8 })
+          }}
+        >
           <Icon name="adjust" size={15} />
         </button>
         <button title="Merge down (⌘E)" aria-label="Merge down" onPointerUp={() => actions.mergeDown()}>
@@ -516,6 +596,7 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
   const layer = doc?.layers.find((l) => l.id === id)
   const index = doc?.layers.findIndex((l) => l.id === id) ?? 0
   const group = layer?.kind === 'group'
+  const adjustment = layer?.kind === 'adjustment'
   const noun = group ? 'Group' : 'Layer'
   const items: MenuEntry[] = [
     { label: 'Blending Options…', disabled: true },
@@ -529,8 +610,8 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
     { label: 'Group from Layers…', run: () => actions.groupLayer() },
     ...(group ? [{ label: 'Ungroup Layers', run: () => actions.ungroupLayer() }] : []),
     'separator',
-    { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 || group },
-    { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || group || layer.bounds.w <= 0 },
+    { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 || group || adjustment },
+    { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || group || adjustment || layer.bounds.w <= 0 },
     ...(layer?.kind === 'text' ? [{ label: 'Rasterize Type', run: () => actions.rasterizeType(id) }] : []),
     'separator',
     layer?.mask
@@ -539,9 +620,14 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
     { label: 'Delete Layer Mask', run: () => actions.deleteMask(id), disabled: !layer?.mask },
     { label: 'Apply Layer Mask', run: () => actions.applyMask(id), disabled: !layer?.mask },
   ]
+  return <PopupMenu items={items} x={x} y={y} close={close} />
+}
+
+function PopupMenu({ items, x, y, close }: { items: readonly MenuEntry[]; x: number; y: number; close: () => void }) {
+  const height = items.length * 24
   return (
     <div className="context-backdrop" onPointerDown={close}>
-      <div className="menu-list context-menu" style={{ left: Math.min(x, window.innerWidth - 210), top: Math.min(y, window.innerHeight - 280) }} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="menu-list context-menu" style={{ left: Math.min(x, window.innerWidth - 210), top: Math.max(4, Math.min(y, window.innerHeight - height - 8)) }} onPointerDown={(e) => e.stopPropagation()}>
         {items.map((item, i) =>
           item === 'separator' ? (
             <div key={i} className="menu-separator" />

@@ -25,6 +25,8 @@ export interface OpArgs {
   'layer.move': { readonly parent: string | null; readonly index: number }
   'layer.group': { readonly name?: string; readonly empty?: boolean }
   'layer.ungroup': Empty
+  'adjustment.create': { readonly kind: AdjustKind; readonly lut?: readonly number[]; readonly name?: string; readonly index?: number } & Readonly<Record<string, unknown>>
+  'adjustment.update': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
   'layer.transform': { readonly matrix: readonly number[]; readonly resample: Resample }
   'layer.rasterize': Empty
   'stroke.apply': {
@@ -107,6 +109,8 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.move': true,
   'layer.group': true,
   'layer.ungroup': true,
+  'adjustment.create': true,
+  'adjustment.update': true,
   'layer.transform': true,
   'layer.rasterize': true,
   'stroke.apply': true,

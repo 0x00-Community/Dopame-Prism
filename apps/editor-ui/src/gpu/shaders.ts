@@ -138,7 +138,7 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       return rgb * (1.0 + a.z);
     }
     case ADJ_CURVES: {
-      let q = vec3<u32>(round(c * 255.0));
+      let q = vec3<u32>(round(c * 255.0)) + vec3<u32>(u32(b.x));
       return vec3<f32>(lut[q.r], lut[q.g], lut[q.b]) / 255.0;
     }
     case ADJ_BRIGHTNESS_CONTRAST: { return clamp((c - vec3<f32>(0.5)) * a.y + vec3<f32>(0.5) + vec3<f32>(a.x), vec3<f32>(0.0), vec3<f32>(1.0)); }
@@ -286,6 +286,9 @@ struct LayerMeta {
   maskValue: f32,
   op: u32,
   isolated: u32,
+  adjKind: u32,
+  adjA: vec4<f32>,
+  adjB: vec4<f32>,
 }
 
 ${COMPOSITE_PARAMS.wgsl}
@@ -415,6 +418,28 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       continue;
     }
     if (m.visible == 0u || m.opacity <= 0.0) { continue; }
+    if (m.op == 3u) {
+      // Adjustment layer (protocol §6): adjust the 8-bit colour composited so far,
+      // blend it back at coverage opacity * mask as over an opaque backdrop; alpha
+      // stays. Matches adjust_span in the worker.
+      if (acc.a <= 0.0) { continue; }
+      var k = m.opacity;
+      if (m.pad != 0u) {
+        let qa = vec2<i32>(floor(vec2<f32>(o * n) / nf));
+        var nm = maskAt(m.slot, P.level, qa, m.maskValue);
+        if (i == P.activeIndex && P.tool != 0u && P.editMask == 1u) {
+          let s = strokeBlock(qa) * P.strokeOpacity * selAtL(qa);
+          nm = nm + (P.gray - nm) * s;
+        }
+        if (m.pad == 1u) { k = k * nm; }
+      }
+      if (k <= 0.0) { continue; }
+      let c8 = round(clamp(acc.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0) / 255.0;
+      let rgb = adjustRgb(c8, m.adjKind, m.adjA, m.adjB);
+      let mixed = over(vec4<f32>(acc.rgb, 1.0), vec4<f32>(rgb, 1.0), k, m.mode);
+      acc = vec4<f32>(mixed.rgb, acc.a);
+      continue;
+    }
     var src = vec4<f32>(0.0);
     var q = vec2<i32>(0);
     if (m.interp == 0u) {

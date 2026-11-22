@@ -5,7 +5,8 @@ import { fontString, render, type TextSpec } from '../tools/text.ts'
 import { downloadAsset, releaseAsset, uploadFile } from './assets.ts'
 import type { DisplayFactory } from './display.ts'
 import { perf } from './perf.ts'
-import { isGroup } from './layerTree.ts'
+import { ADJUST_LABELS, adjustArgs, defaultAdjustment } from './adjustments.ts'
+import { isAdjustment, isGroup, ownsPixels } from './layerTree.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
@@ -36,6 +37,7 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
     return null
   }
   if (guard.group && isGroup(layer)) return refuse(`Could not ${guard.group} because the target layer is a group.`)
+  if (guard.group && isAdjustment(layer) && !doc.maskTarget) return refuse(`Could not ${guard.group} because the target layer is an adjustment layer.`)
   if (guard.hidden && !layer.visible) return refuse(`Could not ${guard.hidden} because the target layer is hidden.`)
   if (guard.mask && doc.maskTarget) return refuse(guard.mask)
   if (guard.text && layer.kind === 'text' && !doc.maskTarget) return refuse(`This type layer must be rasterized before ${guard.text} (Layer > Rasterize Type).`)
@@ -340,6 +342,27 @@ export function groupLayer(empty = false): void {
   void guarded(() => doc.commit(empty ? 'New Group' : 'Group Layers', [op('layer.group', layer.id, empty ? { empty: true } : {})]))
 }
 
+// Layer > New Adjustment Layer: a new layer above the active one with Photoshop's
+// defaults and a reveal-all mask; the Properties panel then shows its settings.
+export function newAdjustmentLayer(kind: Adjustment['kind']): void {
+  const doc = store.doc
+  if (!doc) return
+  const count = doc.layers.filter((n) => n.adjustment?.kind === kind).length + 1
+  const name = `${ADJUST_LABELS[kind]} ${count}`
+  const index = layerIndex(doc, doc.activeLayerId) + 1
+  store.set((s) => ({ panels: { ...s.panels, properties: true }, tabs: { ...s.tabs, properties: 0 } }))
+  void guarded(() => doc.commit(`New ${ADJUST_LABELS[kind]} Layer`, [op('adjustment.create', '', { ...adjustArgs(defaultAdjustment(kind)), name, index })]))
+}
+
+// The Properties panel edits an adjustment layer live (previewAdjustment) and
+// records a history step when a gesture ends.
+export function commitAdjustment(id: string, adj: Adjustment): void {
+  const doc = store.doc
+  if (!doc) return
+  doc.previewAdjustment(id, adj)
+  void guarded(() => doc.commit(`Modify ${ADJUST_LABELS[adj.kind]} Layer`, [op('adjustment.update', id, adjustArgs(adj))])).finally(() => doc.previewAdjustment(id, null))
+}
+
 export function ungroupLayer(): void {
   const doc = store.doc
   const layer = doc?.activeLayer
@@ -607,16 +630,6 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
   void guarded(() => doc.commit('Gradient', [op('gradient.apply', doc.activeLayerId, args)]))
 }
 
-const ADJUST_LABELS: Record<Adjustment['kind'], string> = {
-  invert: 'Invert',
-  desaturate: 'Desaturate',
-  threshold: 'Threshold',
-  levels: 'Levels',
-  hue_saturation: 'Hue/Saturation',
-  curves: 'Curves',
-  brightness_contrast: 'Brightness/Contrast',
-  posterize: 'Posterize',
-}
 
 export function previewAdjust(adj: Adjustment | null): void {
   const doc = store.doc
@@ -635,15 +648,14 @@ export function applyAdjust(adj: Adjustment): void {
     return
   }
   if (doc.maskTarget) {
-    void guarded(() => doc.commit(ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}), channel: 'mask' })])).then(() =>
+    void guarded(() => doc.commit(ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, { ...adjustArgs(adj), channel: 'mask' })])).then(() =>
       viewport.invalidate(),
     )
     return
   }
   if (layer.bounds.w > 0 && layer.bounds.h > 0) doc.display.bakeAdjust(layer.id, layer.bounds, adj)
   viewport.invalidate()
-  const args = { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}) }
-  void commitLocal(doc, ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, args)], layer.id).finally(() => viewport.invalidate())
+  void commitLocal(doc, ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, adjustArgs(adj))], layer.id).finally(() => viewport.invalidate())
 }
 
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
@@ -711,6 +723,10 @@ export function beginTransform(): void {
   if (!doc) return
   const layer = guardLayer(doc, { group: 'transform it' })
   if (!layer) return
+  if (!ownsPixels(layer)) {
+    store.set({ status: 'Could not transform it because the target layer is an adjustment layer.' })
+    return
+  }
   if (layer.bounds.w <= 0 || layer.bounds.h <= 0) {
     store.set({ status: 'Could not use Free Transform because the layer is empty.' })
     return

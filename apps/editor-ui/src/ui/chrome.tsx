@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
+import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { rgbToHex, store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
 import { Dropdown, Field, Icon, ImageCanvas, Slider, type IconName } from './widgets.tsx'
 import { FONTS, fontString, parseFont } from '../tools/text.ts'
@@ -91,7 +92,13 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Group Layers', keys: '⌘G', run: () => actions.groupLayer(), disabled: !hasDoc },
         { label: 'Ungroup Layers', keys: '⇧⌘G', run: actions.ungroupLayer, disabled: store.doc?.activeLayer?.kind !== 'group' },
         'separator',
-        { label: 'Merge Down', keys: '⌘E', run: actions.mergeDown, disabled: !hasDoc || store.doc?.activeLayer?.kind === 'group' },
+        {
+          label: 'New Adjustment Layer',
+          disabled: !hasDoc,
+          items: LAYER_ADJUSTMENTS.map((kind) => ({ label: `${ADJUST_LABELS[kind]}…`, run: () => actions.newAdjustmentLayer(kind) })),
+        },
+        'separator',
+        { label: 'Merge Down', keys: '⌘E', run: actions.mergeDown, disabled: !hasDoc || store.doc?.activeLayer?.kind === 'group' || store.doc?.activeLayer?.kind === 'adjustment' },
         { label: 'Rasterize Type', run: () => actions.rasterizeType(), disabled: store.doc?.activeLayer?.kind !== 'text' },
         'separator',
         {

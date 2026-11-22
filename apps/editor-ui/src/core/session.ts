@@ -3,8 +3,8 @@ import type { AssetRef } from './assets.ts'
 import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
 import type { EditOp } from './ops.ts'
-import { displayProgram, isGroup } from './layerTree.ts'
-import { type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
+import { displayProgram, isAdjustment, isGroup, ownsPixels } from './layerTree.ts'
+import { type Adjustment, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
 
 export interface Thumb {
   readonly width: number
@@ -188,8 +188,19 @@ export class DocumentSession {
   }
 
   // Layers that own pixels; groups only shape the composite program.
-  get #pixelNodes(): LayerNode[] {
+  // Layers with a display slot: pixel layers, and adjustment layers for their mask.
+  get #slotNodes(): LayerNode[] {
     return this.snapshot.nodes.filter((n) => !isGroup(n))
+  }
+
+  // Adjustment parameters shown while the Properties panel edits them, before the
+  // adjustment.update commit lands.
+  readonly #adjusting = new Map<string, Adjustment>()
+
+  previewAdjustment(id: string, adj: Adjustment | null): void {
+    if (adj) this.#adjusting.set(id, adj)
+    else this.#adjusting.delete(id)
+    this.#pushLayers()
   }
 
   get activeLayer(): LayerNode | undefined {
@@ -207,7 +218,9 @@ export class DocumentSession {
   }
 
   setActive(id: string, mask = false): void {
-    this.maskTarget = mask && !!this.snapshot.nodes.find((n) => n.id === id)?.mask
+    const node = this.snapshot.nodes.find((n) => n.id === id)
+    // An adjustment layer has no pixels, so like Photoshop it always targets its mask.
+    this.maskTarget = (mask || (!!node && isAdjustment(node))) && !!node?.mask
     this.activeLayerId = id
     this.#pushLayers()
     this.changed()
@@ -216,19 +229,19 @@ export class DocumentSession {
   async #loadAll(): Promise<void> {
     const t0 = performance.now()
     this.#pushLayers()
-    for (const node of this.#pixelNodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
-    await this.display.warm(this.#pixelNodes.map((n) => n.id))
+    for (const node of this.#slotNodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
+    await this.display.warm(this.#slotNodes.map((n) => n.id))
     this.mask = null
     this.#setMask(await this.#readMask(this.snapshot))
     this.#layerMaskGen.clear()
     this.#setLayerMasks(await this.#readLayerMasks(this.snapshot, [], null))
     perf.span('doc', 'load', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height, layers: this.snapshot.nodes.length })
     await this.refreshHistory()
-    this.#requestThumbs(this.#pixelNodes.map((n) => n.id))
+    this.#requestThumbs(this.#slotNodes.map((n) => n.id))
   }
 
   #pushLayers(): void {
-    this.display.setLayers(displayProgram(this.snapshot.nodes), this.activeLayerId)
+    this.display.setLayers(displayProgram(this.snapshot.nodes, this.#adjusting), this.activeLayerId)
   }
 
 
@@ -322,6 +335,7 @@ export class DocumentSession {
     this.#setMask(mask)
     this.#setLayerMasks(layerMasks)
     if (this.maskTarget && !this.activeLayer?.mask) this.maskTarget = false
+    if (this.activeLayer && isAdjustment(this.activeLayer) && this.activeLayer.mask) this.maskTarget = true
     const groups = new Set(this.snapshot.nodes.filter(isGroup).map((n) => n.id))
     for (const id of receipt.affected.created) if (!groups.has(id)) this.display.invalidate(id, this.#fullCanvas(), bounds.get(id) ?? null)
     for (const r of refreshed) this.display.invalidate(r.layer, r.rect, bounds.get(r.layer) ?? null)
@@ -408,7 +422,7 @@ export class DocumentSession {
         diff.add(reply.bin, await this.display.readPixels('composite', rect), rect)
       }
     }
-    diff.report({ composite: this.display.kind, groups: String(this.snapshot.nodes.filter(isGroup).length) })
+    diff.report({ composite: this.display.kind, groups: String(this.snapshot.nodes.filter(isGroup).length), adjustments: String(this.snapshot.nodes.filter(isAdjustment).length) })
     return diff.maxDiff
   }
 
@@ -457,8 +471,10 @@ export class DocumentSession {
     const node = this.snapshot.nodes.find((n) => n.id === id)
     if (!node || isGroup(node)) return
     try {
-      const reply = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.id, layer_id: id, max: 64 })
-      this.thumbs.set(id, { width: reply.result.width, height: reply.result.height, data: new Uint8ClampedArray(reply.bin), generation: node.generation })
+      if (ownsPixels(node)) {
+        const reply = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.id, layer_id: id, max: 64 })
+        this.thumbs.set(id, { width: reply.result.width, height: reply.result.height, data: new Uint8ClampedArray(reply.bin), generation: node.generation })
+      }
       if (node.mask) {
         const m = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.id, layer_id: id, max: 64, channel: 'mask' })
         const { width, height } = m.result
@@ -477,7 +493,7 @@ export class DocumentSession {
 
   async reloadLayers(): Promise<{ ms: number; bytes: number }> {
     const t0 = performance.now()
-    for (const node of this.#pixelNodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
+    for (const node of this.#slotNodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
     const bytes = await this.display.settle()
     return { ms: performance.now() - t0, bytes }
   }

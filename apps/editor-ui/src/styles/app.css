@@ -591,6 +591,18 @@ input {
 /* Photoshop's default workspace gives Layers most of the column. */
 .panel.grow[data-panel='layers'] {
   flex-grow: 2.5;
+  min-height: 250px;
+}
+
+/* A tall Properties page (curves, levels) scrolls instead of pushing Layers out. */
+.panel[data-panel='properties'] {
+  flex-shrink: 1;
+  min-height: 96px;
+  max-height: 36vh;
+}
+
+.panel[data-panel='properties'] .panel-body {
+  overflow-y: auto;
 }
 
 .panel-tabs {
@@ -1428,4 +1440,48 @@ button.small {
   background: var(--input);
   color: var(--text-strong);
   line-height: 1.5;
+}
+
+/* Properties of an adjustment layer and the Adjustments panel (M14). */
+.adjust-props .column.adjust {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.adjust-props .field-label {
+  min-width: 70px;
+}
+
+.adjust-props .curve-graph {
+  width: 200px;
+  height: 200px;
+}
+
+.adjust-props .histogram,
+.adjust-props .levels-row {
+  width: 200px;
+}
+
+.adjust-props .levels-row input {
+  width: 48px;
+}
+
+.props-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.adjustments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.adjustment-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
 }
