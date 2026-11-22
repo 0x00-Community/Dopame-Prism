@@ -1,0 +1,118 @@
+#include "op_context.hpp"
+
+#include "editor/args.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/selection.hpp"
+
+namespace editor {
+
+namespace ops {
+
+namespace {
+
+Json parse_text(const Json &args) {
+  const Json &text = require_object(args, "text");
+  get_string(text, "content");
+  get_string(text, "font");
+  auto positive = [&](const char *key) {
+    double v = get_number(text, key);
+    if (!(v > 0.0) || v > 1.0e6) {
+      fail(StatusCode::InvalidArgument, std::string("text.") + key + " must be in (0, 1e6]");
+    }
+  };
+  positive("size");
+  positive("leading");
+  parse_color(require_field(text, "color"), 3, "text.color");
+  finite_coordinate(require_field(text, "x"), "text.x");
+  finite_coordinate(require_field(text, "y"), "text.y");
+  std::string align = get_string(text, "align");
+  if (align != "left" && align != "center" && align != "right") {
+    fail(StatusCode::InvalidArgument, "text.align must be \"left\", \"center\" or \"right\"");
+  }
+  get_bool(text, "antialias");
+  return text;
+}
+
+Raster text_raster(OpContext &c, const Json &args) {
+  const Json &rect = require_object(args, "rect");
+  const std::int64_t lim = std::int64_t{1} << 30;
+  std::int64_t x = get_int_in(rect, "x", -lim, lim);
+  std::int64_t y = get_int_in(rect, "y", -lim, lim);
+  std::int64_t w = get_int_in(rect, "w", 0, kMaxCanvas * 4);
+  std::int64_t h = get_int_in(rect, "h", 0, kMaxCanvas * 4);
+  std::int64_t bi = get_int_or(args, "binary_index", 0);
+  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
+  }
+  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  std::size_t expected = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4;
+  if (slice.size != expected) {
+    fail(StatusCode::InvalidArgument,
+         "binary has " + std::to_string(slice.size) + " bytes, rect needs w * h * 4 = " + std::to_string(expected));
+  }
+  Raster raster(c.state.width, c.state.height);
+  IRect target = clip_rect64(x, y, w, h, canvas_of(c.state));
+  if (!target.empty()) {
+    const std::uint8_t *src = slice.data + static_cast<std::size_t>(target.y - y) * static_cast<std::size_t>(w) * 4 +
+                              static_cast<std::size_t>(target.x - x) * 4;
+    write_pixels(raster, target.x, target.y, src, target.w, target.h, static_cast<std::size_t>(w) * 4, c.pool);
+  } else if (w > 0 && h > 0) {
+    c.warnings.push_back(c.prefix + "text pixels lie outside the canvas");
+  }
+  return raster;
+}
+
+void op_text_create(OpContext &c, const Json &args) {
+  Json text = parse_text(args);
+  Layer layer;
+  layer.id = new_layer_id(c);
+  layer.name = get_string_or(args, "name", text["content"].get<std::string>());
+  std::size_t index = insert_index(c, args);
+  layer.raster = text_raster(c, args);
+  layer.text = std::move(text);
+  c.touched.insert(layer.id);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
+}
+
+std::size_t text_target(OpContext &c, const Json &op) {
+  std::size_t idx = target_index(c, op);
+  if (!c.state.layers[idx].text) {
+    fail(StatusCode::InvalidArgument, "layer " + c.state.layers[idx].id + " is not a text layer");
+  }
+  return idx;
+}
+
+void op_text_update(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = text_target(c, op);
+  Json text = parse_text(args);
+  Raster raster = text_raster(c, args);
+  Layer &layer = c.state.layers[idx];
+  IRect rect = unite(layer.raster.bounds(), raster.bounds());
+  layer.raster = std::move(raster);
+  layer.text = std::move(text);
+  ++layer.text_version;
+  if (!rect.empty()) {
+    add_rect(c, layer.id, rect);
+  }
+}
+
+void op_layer_rasterize(OpContext &c, const Json &op) {
+  std::size_t idx = text_target(c, op);
+  c.state.layers[idx].text.reset();
+}
+
+}
+
+void add_text_ops(OpTable &table) {
+  table.insert(
+      table.end(),
+      {
+          {"text.create", [](OpContext &c, const Json &, const Json &args) { op_text_create(c, args); }, true},
+          {"text.update", [](OpContext &c, const Json &op, const Json &args) { op_text_update(c, op, args); }, true},
+          {"layer.rasterize", [](OpContext &c, const Json &op, const Json &) { op_layer_rasterize(c, op); }, false},
+      });
+}
+
+}
+
+}

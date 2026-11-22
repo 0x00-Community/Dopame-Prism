@@ -1,0 +1,168 @@
+#include "op_context.hpp"
+
+#include "editor/args.hpp"
+#include "editor/layer_mask.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/selection.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace editor {
+
+namespace ops {
+
+IRect canvas_of(const DocState &state) { return {0, 0, state.width, state.height}; }
+
+const Mask *selection_of(const DocState &state) {
+  const Mask *m = state.selection.get();
+  return m && m->width() == state.width && m->height() == state.height ? m : nullptr;
+}
+
+std::size_t target_index(OpContext &c, const Json &op) {
+  if (!has_field(op, "target_id")) {
+    fail(StatusCode::InvalidArgument, "target_id is required");
+  }
+  const Json &t = op["target_id"];
+  if (!t.is_string()) {
+    fail(StatusCode::InvalidArgument, "target_id must be a string");
+  }
+  int idx = find_layer(c.state, t.get<std::string>());
+  if (idx < 0) {
+    fail(StatusCode::NotFound, "layer " + t.get<std::string>() + " not found");
+  }
+  c.touched.insert(c.state.layers[static_cast<std::size_t>(idx)].id);
+  return static_cast<std::size_t>(idx);
+}
+
+void add_rect(OpContext &c, const std::string &id, const IRect &rect) {
+  if (rect.empty()) {
+    c.warnings.push_back(c.prefix + "no pixels affected");
+    return;
+  }
+  IRect &slot = c.rects[id];
+  slot = unite(slot, rect);
+}
+
+void add_mask_rect(OpContext &c, const std::string &id, const IRect &rect) {
+  if (rect.empty()) {
+    c.warnings.push_back(c.prefix + "no mask values affected");
+    return;
+  }
+  IRect &slot = c.mask_rects[id];
+  slot = unite(slot, rect);
+}
+
+bool mask_channel(const Json &args) {
+  std::string channel = get_string_or(args, "channel", "pixels");
+  if (channel == "pixels") {
+    return false;
+  }
+  if (channel != "mask") {
+    fail(StatusCode::InvalidArgument, "channel must be \"pixels\" or \"mask\"");
+  }
+  return true;
+}
+
+void pixels_only(const Json &args) {
+  if (mask_channel(args)) {
+    fail(StatusCode::InvalidArgument, "channel \"mask\" is not supported by this op");
+  }
+}
+
+LayerMask &mask_for(OpContext &c, std::size_t idx) {
+  Layer &layer = c.state.layers[idx];
+  if (!layer.mask) {
+    fail(StatusCode::NotFound, "layer " + layer.id + " has no mask");
+  }
+  return *layer.mask;
+}
+
+void require_raster(OpContext &c, std::size_t idx) {
+  if (c.state.layers[idx].text) {
+    fail(StatusCode::InvalidArgument, "rasterize the type layer first");
+  }
+}
+
+void shift_anchor(Json &text, std::int64_t dx, std::int64_t dy) {
+  auto shift = [](Json &v, std::int64_t d) {
+    if (v.is_number_integer()) {
+      v = v.get<std::int64_t>() + d;
+    } else {
+      v = v.get<double>() + static_cast<double>(d);
+    }
+  };
+  shift(text["x"], dx);
+  shift(text["y"], dy);
+}
+
+std::string new_layer_id(OpContext &c) { return "L" + std::to_string(++c.next_layer_id); }
+
+std::size_t insert_index(OpContext &c, const Json &args) {
+  std::int64_t n = static_cast<std::int64_t>(c.state.layers.size());
+  return static_cast<std::size_t>(has_field(args, "index") ? get_int_in(args, "index", 0, n) : n);
+}
+
+void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_t dy) {
+  Layer &layer = c.state.layers[idx];
+  dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.state.width), c.state.width);
+  dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.state.height), c.state.height);
+  if (dx == 0 && dy == 0) {
+    add_rect(c, layer.id, {});
+    return;
+  }
+  if (layer.text) {
+    shift_anchor(*layer.text, dx, dy);
+  }
+  bool moved_mask = false;
+  if (layer.mask) {
+    const Mask &grid = *layer.mask->grid;
+    IRect stored = stored_bounds(grid);
+    if (!stored.empty()) {
+      layer.mask->grid = shift_mask(grid, layer.mask->value, c.state.width, c.state.height, static_cast<int>(dx),
+                                    static_cast<int>(dy), c.pool);
+      IRect shifted = intersect({stored.x + static_cast<int>(dx), stored.y + static_cast<int>(dy), stored.w, stored.h},
+                                canvas_of(c.state));
+      add_mask_rect(c, layer.id, unite(stored, shifted));
+      moved_mask = true;
+    }
+  }
+  IRect before = layer.raster.bounds();
+  if (before.empty()) {
+    if (!moved_mask) {
+      add_rect(c, layer.id, {});
+    }
+    return;
+  }
+  layer.raster = translate_raster(layer.raster, static_cast<int>(dx), static_cast<int>(dy), c.pool);
+  IRect moved = intersect({before.x + static_cast<int>(dx), before.y + static_cast<int>(dy), before.w, before.h},
+                          canvas_of(c.state));
+  add_rect(c, layer.id, unite(before, moved));
+}
+
+std::vector<CompositeLayer> composite_layers(const DocState &state) {
+  std::vector<CompositeLayer> out;
+  for (const Layer &l : state.layers) {
+    if (l.visible && l.opacity > 0.0) {
+      CompositeLayer layer{&l.raster, static_cast<float>(l.opacity), l.blend};
+      if (l.mask && l.mask->enabled) {
+        layer.mask = l.mask->grid.get();
+        layer.mask_value = l.mask->value;
+      }
+      out.push_back(layer);
+    }
+  }
+  return out;
+}
+
+double finite_coordinate(const Json &value, const char *key) {
+  double v = as_number(value, key);
+  if (std::fabs(v) > 1.0e7) {
+    fail(StatusCode::InvalidArgument, std::string(key) + ": must be within +-1e7");
+  }
+  return v;
+}
+
+}
+
+}

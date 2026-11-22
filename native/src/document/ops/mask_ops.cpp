@@ -1,0 +1,70 @@
+#include "op_context.hpp"
+
+#include "editor/args.hpp"
+#include "editor/layer_mask.hpp"
+
+namespace editor {
+
+namespace ops {
+
+namespace {
+
+void op_mask_add(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  MaskSource source = MaskSource::RevealAll;
+  if (has_field(args, "from") && !parse_mask_source(get_string(args, "from"), source)) {
+    fail(StatusCode::InvalidArgument,
+         "from must be \"reveal_all\", \"hide_all\", \"selection\" or \"selection_inverse\"");
+  }
+  Layer &layer = c.state.layers[idx];
+  if (layer.mask) {
+    fail(StatusCode::InvalidArgument, "layer " + layer.id + " already has a mask");
+  }
+  MaskPtr selection = selection_of(c.state) ? c.state.selection : nullptr;
+  layer.mask = make_layer_mask(source, selection, c.state.width, c.state.height, c.pool);
+  c.mask_rects[layer.id] = canvas_of(c.state);
+}
+
+void op_mask_delete(OpContext &c, const Json &op) {
+  std::size_t idx = target_index(c, op);
+  mask_for(c, idx);
+  Layer &layer = c.state.layers[idx];
+  layer.mask.reset();
+  c.mask_rects[layer.id] = canvas_of(c.state);
+}
+
+void op_mask_apply(OpContext &c, const Json &op) {
+  std::size_t idx = target_index(c, op);
+  LayerMask &mask = mask_for(c, idx);
+  require_raster(c, idx);
+  Layer &layer = c.state.layers[idx];
+  IRect rect = apply_mask_to_alpha(layer.raster, mask, c.pool);
+  if (!rect.empty()) {
+    add_rect(c, layer.id, rect);
+  }
+  layer.mask.reset();
+  c.mask_rects[layer.id] = canvas_of(c.state);
+}
+
+void op_mask_enable(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  bool enabled = get_bool(args, "enabled");
+  mask_for(c, idx).enabled = enabled;
+}
+
+}
+
+void add_mask_ops(OpTable &table) {
+  table.insert(
+      table.end(),
+      {
+          {"mask.add", [](OpContext &c, const Json &op, const Json &args) { op_mask_add(c, op, args); }, false},
+          {"mask.delete", [](OpContext &c, const Json &op, const Json &) { op_mask_delete(c, op); }, false},
+          {"mask.apply", [](OpContext &c, const Json &op, const Json &) { op_mask_apply(c, op); }, false},
+          {"mask.enable", [](OpContext &c, const Json &op, const Json &args) { op_mask_enable(c, op, args); }, false},
+      });
+}
+
+}
+
+}

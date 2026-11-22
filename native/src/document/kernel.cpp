@@ -428,7 +428,7 @@ std::vector<BinarySlice> Kernel::binaries_for(const Json &ops, const std::vector
       continue;
     }
     const std::string name = op["op"].get<std::string>();
-    if (name == "image.place" || name == "text.create" || name == "text.update") {
+    if (is_binary_op(name)) {
       ++binary_ops;
       if (has_field(op, "args") && op["args"].is_object() && has_field(op["args"], "asset_id")) {
         with_asset = &op["args"];
@@ -734,7 +734,8 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   journal_.append(doc.id, dump_line(record));
 
   static_assert(std::is_nothrow_move_assignable<DocState>::value, "commit must not throw after the journal append");
-  static_assert(std::is_nothrow_move_constructible<HistoryEntry>::value, "commit must not throw after the journal append");
+  static_assert(std::is_nothrow_move_constructible<HistoryEntry>::value,
+                "commit must not throw after the journal append");
   entry.before = std::move(doc.state);
   doc.history.resize(doc.cursor);
   doc.history.push_back(std::move(entry));

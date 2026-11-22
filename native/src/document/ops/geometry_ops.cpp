@@ -1,0 +1,298 @@
+#include "op_context.hpp"
+
+#include "editor/args.hpp"
+#include "editor/image_codec.hpp"
+#include "editor/layer_mask.hpp"
+#include "editor/png_codec.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/resize.hpp"
+#include "editor/selection.hpp"
+#include "editor/transform.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace editor {
+
+namespace ops {
+
+namespace {
+
+constexpr std::int64_t kMaxCropCoord = 1 << 20;
+
+void shift_anchors(OpContext &c, int dx, int dy) {
+  for (Layer &l : c.state.layers) {
+    if (l.text && (dx != 0 || dy != 0)) {
+      shift_anchor(*l.text, dx, dy);
+    }
+  }
+}
+
+int parse_dimension(const Json &args, const char *key) {
+  std::int64_t v = get_int(args, key);
+  if (v < 1) {
+    fail(StatusCode::InvalidArgument, std::string(key) + " must be >= 1");
+  }
+  if (v > kMaxCanvas) {
+    fail(StatusCode::OutOfBudget, std::string(key) + " larger than max_canvas " + std::to_string(kMaxCanvas));
+  }
+  return static_cast<int>(v);
+}
+
+double parse_anchor(const Json &value) {
+  if (!value.is_number()) {
+    fail(StatusCode::InvalidArgument, "anchor must be [ax, ay] with each in {0, 0.5, 1}");
+  }
+  double a = value.get<double>();
+  if (a != 0.0 && a != 0.5 && a != 1.0) {
+    fail(StatusCode::InvalidArgument, "anchor must be [ax, ay] with each in {0, 0.5, 1}");
+  }
+  return a;
+}
+
+std::vector<const Raster *> layer_rasters(const DocState &state) {
+  std::vector<const Raster *> out;
+  out.reserve(state.layers.size());
+  for (const Layer &l : state.layers) {
+    out.push_back(&l.raster);
+  }
+  return out;
+}
+
+void install_rasters(OpContext &c, std::vector<Raster> rasters, std::vector<MaskPtr> masks, int width, int height) {
+  c.state.width = width;
+  c.state.height = height;
+  c.state.selection = nullptr;
+  const IRect canvas{0, 0, width, height};
+  for (std::size_t i = 0; i < rasters.size(); ++i) {
+    Layer &l = c.state.layers[i];
+    l.raster = std::move(rasters[i]);
+    c.rects[l.id] = canvas;
+    if (l.mask) {
+      l.mask->grid = std::move(masks[i]);
+      c.mask_rects[l.id] = canvas;
+    }
+  }
+}
+
+void op_canvas_resize(OpContext &c, const Json &args) {
+  int width = parse_dimension(args, "width");
+  int height = parse_dimension(args, "height");
+  const Json &anchor = require_field(args, "anchor");
+  if (!anchor.is_array() || anchor.size() != 2) {
+    fail(StatusCode::InvalidArgument, "anchor must be [ax, ay] with each in {0, 0.5, 1}");
+  }
+  double ax = parse_anchor(anchor[0]);
+  double ay = parse_anchor(anchor[1]);
+  bool has_fill = has_field(args, "fill") && !args["fill"].is_null();
+  Rgba8 fill{};
+  if (has_fill) {
+    fill = parse_color(args["fill"], 4, "fill");
+  }
+  if (width == c.state.width && height == c.state.height) {
+    c.warnings.push_back(c.prefix + "canvas size unchanged");
+    return;
+  }
+  int dx = anchor_offset(width, c.state.width, ax);
+  int dy = anchor_offset(height, c.state.height, ay);
+  std::vector<Raster> out =
+      resize_canvas(layer_rasters(c.state), width, height, dx, dy, has_fill ? &fill : nullptr, c.pool);
+  std::vector<MaskPtr> masks(c.state.layers.size());
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    if (const auto &m = c.state.layers[i].mask) {
+      masks[i] = shift_mask(*m->grid, m->value, width, height, dx, dy, c.pool);
+    }
+  }
+  install_rasters(c, std::move(out), std::move(masks), width, height);
+  shift_anchors(c, dx, dy);
+}
+
+void op_canvas_crop(OpContext &c, const Json &args) {
+  std::int64_t x = get_int_in(args, "x", -kMaxCropCoord, kMaxCropCoord);
+  std::int64_t y = get_int_in(args, "y", -kMaxCropCoord, kMaxCropCoord);
+  std::int64_t w = get_int_in(args, "w", 0, kMaxCropCoord);
+  std::int64_t h = get_int_in(args, "h", 0, kMaxCropCoord);
+  std::int64_t x0 = std::max<std::int64_t>(x, 0);
+  std::int64_t y0 = std::max<std::int64_t>(y, 0);
+  std::int64_t x1 = std::min<std::int64_t>(x + w, c.state.width);
+  std::int64_t y1 = std::min<std::int64_t>(y + h, c.state.height);
+  if (x1 <= x0 || y1 <= y0) {
+    fail(StatusCode::InvalidArgument, "crop rect does not intersect the canvas");
+  }
+  int dx = -static_cast<int>(x0);
+  int dy = -static_cast<int>(y0);
+  int width = static_cast<int>(x1 - x0);
+  int height = static_cast<int>(y1 - y0);
+  if (dx == 0 && dy == 0 && width == c.state.width && height == c.state.height) {
+    c.warnings.push_back(c.prefix + "crop covers the whole canvas");
+    return;
+  }
+  std::vector<Raster> out = resize_canvas(layer_rasters(c.state), width, height, dx, dy, nullptr, c.pool);
+  std::vector<MaskPtr> masks(c.state.layers.size());
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    if (const auto &m = c.state.layers[i].mask) {
+      masks[i] = shift_mask(*m->grid, m->value, width, height, dx, dy, c.pool);
+    }
+  }
+  SelectionPtr selection;
+  if (const Mask *sel = selection_of(c.state)) {
+    MaskPtr shifted = shift_mask(*sel, 0, width, height, dx, dy, c.pool);
+    if (!shifted->empty()) {
+      selection = shifted;
+    }
+  }
+  install_rasters(c, std::move(out), std::move(masks), width, height);
+  shift_anchors(c, dx, dy);
+  c.state.selection = selection;
+}
+
+Resample parse_resample(const Json &args) {
+  std::string name = get_string(args, "resample");
+  if (name == "nearest") {
+    return Resample::Nearest;
+  }
+  if (name == "bilinear") {
+    return Resample::Bilinear;
+  }
+  if (name != "bicubic") {
+    fail(StatusCode::InvalidArgument, "resample must be \"nearest\", \"bilinear\" or \"bicubic\"");
+  }
+  return Resample::Bicubic;
+}
+
+void op_image_resize(OpContext &c, const Json &args) {
+  int width = parse_dimension(args, "width");
+  int height = parse_dimension(args, "height");
+  Resample mode = parse_resample(args);
+  if (width == c.state.width && height == c.state.height) {
+    c.warnings.push_back(c.prefix + "image size unchanged");
+    return;
+  }
+  std::vector<Raster> out = resample_layers(layer_rasters(c.state), width, height, mode, c.pool);
+  std::vector<MaskPtr> masks(c.state.layers.size());
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    if (const auto &m = c.state.layers[i].mask) {
+      masks[i] = resample_mask(*m->grid, m->value, width, height, mode, c.pool);
+    }
+  }
+  install_rasters(c, std::move(out), std::move(masks), width, height);
+  for (Layer &l : c.state.layers) {
+    l.text.reset();
+  }
+}
+
+void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  require_raster(c, idx);
+  const Json &matrix = require_field(args, "matrix");
+  if (!matrix.is_array() || matrix.size() != 6) {
+    fail(StatusCode::InvalidArgument, "matrix must be [a, b, c, d, e, f]");
+  }
+  double v[6];
+  for (std::size_t i = 0; i < 6; ++i) {
+    if (!matrix[i].is_number()) {
+      fail(StatusCode::InvalidArgument, "matrix must contain numbers");
+    }
+    v[i] = matrix[i].get<double>();
+    if (!std::isfinite(v[i]) || std::fabs(v[i]) > 1.0e7) {
+      fail(StatusCode::InvalidArgument, "matrix entries must be finite and within +-1e7");
+    }
+  }
+  Affine m{v[0], v[1], v[2], v[3], v[4], v[5]};
+  Resample mode = parse_resample(args);
+  if (affine_singular(m)) {
+    fail(StatusCode::InvalidArgument, "matrix is singular (|det| < 1e-8)");
+  }
+  if (m.a == 1.0 && m.b == 0.0 && m.c == 0.0 && m.d == 1.0 && m.e == std::floor(m.e) && m.f == std::floor(m.f)) {
+    translate_layer(c, idx, static_cast<std::int64_t>(m.e), static_cast<std::int64_t>(m.f));
+    return;
+  }
+  Layer &layer = c.state.layers[idx];
+  bool mask_changed = false;
+  if (layer.mask) {
+    IRect old_stored = stored_bounds(*layer.mask->grid);
+    if (!old_stored.empty()) {
+      layer.mask->grid = transform_mask(*layer.mask->grid, layer.mask->value, m, mode, c.pool);
+      add_mask_rect(c, layer.id, unite(old_stored, stored_bounds(*layer.mask->grid)));
+      mask_changed = true;
+    }
+  }
+  IRect before = layer.raster.bounds();
+  if (before.empty()) {
+    if (!mask_changed) {
+      add_rect(c, layer.id, {});
+    }
+    return;
+  }
+  layer.raster = transform_raster(layer.raster, m, mode, c.pool);
+  add_rect(c, layer.id, unite(before, layer.raster.bounds()));
+}
+
+void op_image_place(OpContext &c, const Json &args) {
+  std::int64_t bi = get_int_or(args, "binary_index", 0);
+  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
+  }
+  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  int w = 0;
+  int h = 0;
+  if (!image_dimensions(slice.data, slice.size, w, h)) {
+    fail(StatusCode::InvalidArgument, "binary is not a readable PNG or JPEG");
+  }
+  if (w > kMaxCanvas || h > kMaxCanvas) {
+    fail(StatusCode::OutOfBudget, "image larger than max_canvas");
+  }
+  std::int64_t x = get_int_or(args, "x", 0);
+  std::int64_t y = get_int_or(args, "y", 0);
+  const std::int64_t lim = std::int64_t{1} << 30;
+  if (std::llabs(x) > lim || std::llabs(y) > lim) {
+    fail(StatusCode::InvalidArgument, "x/y out of range");
+  }
+  Layer layer;
+  layer.id = new_layer_id(c);
+  layer.name = get_string_or(args, "name", "Image");
+  layer.raster = Raster(c.state.width, c.state.height);
+  std::size_t index = insert_index(c, args);
+  const IRect canvas = canvas_of(c.state);
+  IRect target = clip_rect64(x, y, w, h, canvas);
+  std::string error;
+  bool ok = decode_image(
+      slice.data, slice.size,
+      [&](int row, int rows, const std::uint8_t *rgba, std::size_t stride) {
+        IRect strip = clip_rect64(x, y + row, w, rows, canvas);
+        if (strip.empty()) {
+          return;
+        }
+        const std::uint8_t *src =
+            rgba + static_cast<std::size_t>(strip.y - (y + row)) * stride + static_cast<std::size_t>(strip.x - x) * 4;
+        write_pixels(layer.raster, strip.x, strip.y, src, strip.w, strip.h, stride, c.pool);
+      },
+      error);
+  if (!ok) {
+    fail(StatusCode::InvalidArgument, error);
+  }
+  if (target.empty()) {
+    c.warnings.push_back(c.prefix + "image lies outside the canvas");
+  }
+  c.touched.insert(layer.id);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
+}
+
+}
+
+void add_geometry_ops(OpTable &table) {
+  table.insert(
+      table.end(),
+      {
+          {"image.place", [](OpContext &c, const Json &, const Json &args) { op_image_place(c, args); }, true},
+          {"canvas.crop", [](OpContext &c, const Json &, const Json &args) { op_canvas_crop(c, args); }, false},
+          {"canvas.resize", [](OpContext &c, const Json &, const Json &args) { op_canvas_resize(c, args); }, false},
+          {"image.resize", [](OpContext &c, const Json &, const Json &args) { op_image_resize(c, args); }, false},
+          {"layer.transform", [](OpContext &c, const Json &op, const Json &args) { op_layer_transform(c, op, args); },
+           false},
+      });
+}
+
+}
+
+}

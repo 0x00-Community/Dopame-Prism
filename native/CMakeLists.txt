@@ -40,6 +40,13 @@ add_library(editor_core STATIC
   src/document/args.cpp
   src/document/document.cpp
   src/document/transaction.cpp
+  src/document/ops/op_context.cpp
+  src/document/ops/layer_ops.cpp
+  src/document/ops/paint_ops.cpp
+  src/document/ops/geometry_ops.cpp
+  src/document/ops/selection_ops.cpp
+  src/document/ops/mask_ops.cpp
+  src/document/ops/text_ops.cpp
   src/document/kernel.cpp
   src/host/frame.cpp
 )

@@ -39,5 +39,6 @@ std::vector<BinarySlice> split_binaries(const Json &operations, const std::vecto
 TxOutcome apply_operations(const Document &doc, const Json &operations, const std::vector<BinarySlice> &binaries,
                            std::uint64_t &next_layer_id, ThreadPool &pool);
 const std::vector<std::string> &supported_ops();
+bool is_binary_op(const std::string &name);
 
 }
