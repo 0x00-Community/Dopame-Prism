@@ -442,6 +442,10 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - 租约：每次访问续 120 s；每个 `asset.*` 调用先 `sweep()` 删掉过期的。上限：单个 4 GiB、同时 16 个、合计 8 GiB、磁盘至少剩 256 MiB。Worker 退出时删掉自己的目录；启动时删掉已不存在的 pid 的目录（崩溃残留）。
 - 导出：`document.export` 合成整张画布 → PNG（并行编码器）或 JPEG → `put()` 写成已提交的资产，页面再 `asset.read` 按 ≤ 16 MiB 一段取回。
 
+### 6.17.1 按级别读取（`layer.read` / `mask.read` 的 `level`）
+
+页面只取当前显示级别需要的瓦片（ARCH §6.4）。L 级像素 = 0 级 2^L×2^L 块（只算画布内的像素，n 个）的盒式平均：颜色按预乘求和 `c = round(Σ(c·a) / Σa)`，`a = round(Σa / n)`，`Σa = 0` 时为 `(0,0,0,0)`；蒙版 `round(Σm / n)`。256 是 2^L 的倍数，所以一个块总在同一块瓦片里：`read_level_rgba` 按输出行并行，每个输出像素直接在瓦片里累加（空瓦片直接写 0），不逐像素查找；蒙版按 64 个输出行一段先读出 0 级条带再归约。与朴素实现逐字节一致（`service_level_reads_box_filter_premultiplied`，1000×700 随机 alpha，1–4 级）。GPU 的 `DOWNSAMPLE` 用同一公式（浮点，±1）。
+
 ### 6.18 内存归还（为什么不用 malloc 放大块）
 
 实测（macOS 26.5.2，`tools/measure-open.py` + `footprint` / `vmmap` / `malloc_history -highWaterMark`）：
