@@ -5,6 +5,10 @@
 
 #include <random>
 
+inline std::vector<std::uint8_t> to_vector(const editor::ByteBuffer &b) {
+  return std::vector<std::uint8_t>(b.begin(), b.end());
+}
+
 using namespace editor;
 
 TEST(png_roundtrip_random_rgba) {
@@ -17,7 +21,7 @@ TEST(png_roundtrip_random_rgba) {
     for (std::size_t i = 0; i < pixels.size(); ++i) {
       pixels[i] = round == 2 ? static_cast<std::uint8_t>((i / 4) % 7 * 30) : static_cast<std::uint8_t>(rng());
     }
-    std::vector<std::uint8_t> png = encode_png(pixels.data(), w, h, static_cast<std::size_t>(w) * 4, &pool);
+    std::vector<std::uint8_t> png = to_vector(encode_png(pixels.data(), w, h, static_cast<std::size_t>(w) * 4, &pool));
     REQUIRE(png_signature(png.data(), png.size()));
     int dw = 0;
     int dh = 0;
@@ -30,7 +34,8 @@ TEST(png_roundtrip_random_rgba) {
     CHECK_EQ(image.width, w);
     CHECK_EQ(image.height, h);
     CHECK(image.rgba == pixels);
-    std::vector<std::uint8_t> reference = encode_png_stb(pixels.data(), w, h, static_cast<std::size_t>(w) * 4);
+    std::vector<std::uint8_t> reference =
+        to_vector(encode_png_stb(pixels.data(), w, h, static_cast<std::size_t>(w) * 4));
     Image ref_image;
     REQUIRE(decode_png(reference.data(), reference.size(), ref_image, error));
     CHECK(ref_image.rgba == pixels);

@@ -1,8 +1,14 @@
 #include "editor/tile_store.hpp"
 
+#include "editor/memory.hpp"
+
 #include <cstring>
 
 namespace editor {
+
+Tile::Tile() : px(static_cast<std::uint8_t *>(cached_block_alloc(kTileBytes))) {}
+
+Tile::~Tile() { cached_block_free(px, kTileBytes); }
 
 TilePtr make_zero_tile() {
   TilePtr tile(new Tile);

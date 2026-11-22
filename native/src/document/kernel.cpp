@@ -1,6 +1,7 @@
 #include "editor/kernel.hpp"
 
 #include "editor/args.hpp"
+#include "editor/image_codec.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/sha256.hpp"
@@ -54,7 +55,8 @@ Json read_result(const IRect &rect) {
 
 }
 
-Kernel::Kernel(ThreadPool &pool, Journal &journal) : pool_(pool), journal_(journal) {}
+Kernel::Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets)
+    : pool_(pool), journal_(journal), assets_(assets) {}
 
 const Document *Kernel::document(const std::string &id) const {
   auto it = docs_.find(id);
@@ -255,29 +257,93 @@ Reply Kernel::open_png(const Json &payload, const std::vector<std::uint8_t> &bin
     fail(StatusCode::InvalidArgument, "request binary is not a readable PNG");
   }
   check_canvas(w, h);
-  Image image;
-  std::string error;
-  if (!decode_png(binary.data(), binary.size(), image, error)) {
-    fail(StatusCode::InvalidArgument, error);
-  }
-  auto doc = std::make_unique<Document>();
-  doc->id = "D" + std::to_string(++next_document_id_);
-  doc->name = get_string_or(payload, "name", "Untitled-" + std::to_string(next_document_id_));
-  doc->state.width = image.width;
-  doc->state.height = image.height;
+  auto doc = new_document(get_string_or(payload, "name", ""), w, h);
   Layer layer;
   layer.id = "L" + std::to_string(++next_layer_id_);
   layer.name = "Background";
   layer.generation = ++doc->generation_clock;
-  layer.raster = Raster(doc->state.width, doc->state.height);
-  write_pixels(layer.raster, 0, 0, image.rgba.data(), image.width, image.height,
-               static_cast<std::size_t>(image.width) * 4, pool_);
+  layer.raster = Raster(w, h);
+  std::string error;
+  bool ok = decode_image(
+      binary.data(), binary.size(),
+      [&](int y, int rows, const std::uint8_t *rgba, std::size_t stride) {
+        write_pixels(layer.raster, 0, y, rgba, w, rows, stride, pool_);
+      },
+      error);
+  if (!ok) {
+    fail(StatusCode::InvalidArgument, error);
+  }
   doc->state.layers.push_back(std::move(layer));
   Document &ref = install_document(std::move(doc), "open_png");
   return {snapshot_json(ref), {}};
 }
 
 Reply Kernel::snapshot(const Json &payload) { return {snapshot_json(document_for(payload)), {}}; }
+
+std::unique_ptr<Document> Kernel::new_document(const std::string &name, int width, int height) {
+  auto doc = std::make_unique<Document>();
+  doc->id = "D" + std::to_string(++next_document_id_);
+  doc->name = name.empty() ? "Untitled-" + std::to_string(next_document_id_) : name;
+  doc->state.width = width;
+  doc->state.height = height;
+  return doc;
+}
+
+Reply Kernel::open_asset(const Json &payload) {
+  const std::string asset_id = get_string(payload, "asset_id");
+  MappedFile file = assets_.map(asset_id);
+  int w = 0;
+  int h = 0;
+  if (!image_dimensions(file.data(), file.size(), w, h)) {
+    fail(StatusCode::InvalidArgument, "asset " + asset_id + " is not a readable PNG or JPEG");
+  }
+  check_canvas(w, h);
+  auto doc = new_document(get_string_or(payload, "name", ""), w, h);
+  Layer layer;
+  layer.id = "L" + std::to_string(++next_layer_id_);
+  layer.name = "Background";
+  layer.generation = ++doc->generation_clock;
+  layer.raster = Raster(w, h);
+  std::string error;
+  bool ok = decode_image(
+      file.data(), file.size(),
+      [&](int y, int rows, const std::uint8_t *rgba, std::size_t stride) {
+        write_pixels(layer.raster, 0, y, rgba, w, rows, stride, pool_);
+      },
+      error);
+  if (!ok) {
+    fail(StatusCode::InvalidArgument, error);
+  }
+  doc->state.layers.push_back(std::move(layer));
+  Document &ref = install_document(std::move(doc), "open_asset");
+  return {snapshot_json(ref), {}};
+}
+
+std::vector<BinarySlice> Kernel::binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary,
+                                              MappedFile &mapped) {
+  const Json *with_asset = nullptr;
+  std::size_t binary_ops = 0;
+  for (const Json &op : ops) {
+    if (!op.is_object() || !has_field(op, "op") || !op["op"].is_string()) {
+      continue;
+    }
+    const std::string name = op["op"].get<std::string>();
+    if (name == "image.place" || name == "text.create" || name == "text.update") {
+      ++binary_ops;
+      if (has_field(op, "args") && op["args"].is_object() && has_field(op["args"], "asset_id")) {
+        with_asset = &op["args"];
+      }
+    }
+  }
+  if (!with_asset) {
+    return split_binaries(ops, binary);
+  }
+  if (binary_ops != 1 || !binary.empty()) {
+    fail(StatusCode::InvalidArgument, "an image.place with asset_id must be the only binary op and carry no binary");
+  }
+  mapped = assets_.map(get_string(*with_asset, "asset_id"));
+  return {BinarySlice{mapped.data(), mapped.size()}};
+}
 
 Reply Kernel::close_document(const Json &payload) {
   Document &doc = document_for(payload);
@@ -307,8 +373,8 @@ Reply Kernel::export_png(const Json &payload) {
   IRect canvas{0, 0, doc.state.width, doc.state.height};
   Blob pixels = make_blob(static_cast<std::size_t>(doc.state.width) * static_cast<std::size_t>(doc.state.height) * 4);
   composite_region(visible_layers(doc), canvas, pixels.bytes(), static_cast<std::size_t>(doc.state.width) * 4, pool_);
-  std::vector<std::uint8_t> png = encode_png(pixels.bytes(), doc.state.width, doc.state.height,
-                                             static_cast<std::size_t>(doc.state.width) * 4, &pool_);
+  ByteBuffer png = encode_png(pixels.bytes(), doc.state.width, doc.state.height,
+                              static_cast<std::size_t>(doc.state.width) * 4, &pool_);
   if (png.empty()) {
     fail(StatusCode::InternalError, "PNG encoding failed");
   }
@@ -317,6 +383,39 @@ Reply Kernel::export_png(const Json &payload) {
   }
   Json result{{"width", doc.state.width}, {"height", doc.state.height}, {"bytes", png.size()}};
   return {std::move(result), blob_from(std::move(png))};
+}
+
+Reply Kernel::export_asset(const Json &payload) {
+  Document &doc = document_for(payload);
+  const std::string format = get_string_or(payload, "format", "png");
+  if (format != "png" && format != "jpeg") {
+    fail(StatusCode::Unsupported, "export format must be png or jpeg");
+  }
+  std::int64_t quality = get_int_or(payload, "quality", 90);
+  if (quality < 1 || quality > 100) {
+    fail(StatusCode::InvalidArgument, "quality must be between 1 and 100");
+  }
+  const int w = doc.state.width;
+  const int h = doc.state.height;
+  const std::size_t stride = static_cast<std::size_t>(w) * 4;
+  ByteBuffer encoded;
+  {
+    Blob pixels = make_blob(stride * static_cast<std::size_t>(h));
+    composite_region(visible_layers(doc), IRect{0, 0, w, h}, pixels.bytes(), stride, pool_);
+    encoded = format == "png" ? encode_png(pixels.bytes(), w, h, stride, &pool_)
+                              : encode_jpeg(pixels.bytes(), w, h, stride, static_cast<int>(quality));
+  }
+  if (encoded.empty()) {
+    fail(StatusCode::InternalError, format + " encoding failed");
+  }
+  const std::string ext = format == "png" ? ".png" : ".jpg";
+  AssetInfo info = assets_.put(get_string_or(payload, "name", doc.name + ext),
+                               format == "png" ? "image/png" : "image/jpeg", encoded.data(), encoded.size());
+  Json result = asset_json(info);
+  result["width"] = w;
+  result["height"] = h;
+  result["format"] = format;
+  return {std::move(result), {}};
 }
 
 Reply Kernel::layer_read(const Json &payload) {
@@ -439,7 +538,8 @@ Reply Kernel::validate(const Json &payload, const std::vector<std::uint8_t> &bin
                                            " but document is at " + std::to_string(doc.revision));
   }
   const Json &ops = tx["operations"];
-  std::vector<BinarySlice> binaries = split_binaries(ops, binary);
+  MappedFile mapped;
+  std::vector<BinarySlice> binaries = binaries_for(ops, binary, mapped);
   TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_);
   return {Json{{"warnings", outcome.warnings}}, {}};
 }
@@ -454,7 +554,8 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
                                            " but document is at " + std::to_string(doc.revision));
   }
   const Json &ops = tx["operations"];
-  std::vector<BinarySlice> binaries = split_binaries(ops, binary);
+  MappedFile mapped;
+  std::vector<BinarySlice> binaries = binaries_for(ops, binary, mapped);
   TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_);
   Affected affected = diff_states(doc.state, outcome.state, outcome.rects, outcome.mask_rects, outcome.touched);
   std::uint64_t clock = assign_generations(outcome.state, affected, doc.generation_clock);

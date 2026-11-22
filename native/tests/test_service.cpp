@@ -17,6 +17,10 @@
 #include <string>
 #include <unistd.h>
 
+inline std::vector<std::uint8_t> to_vector(const editor::ByteBuffer &b) {
+  return std::vector<std::uint8_t>(b.begin(), b.end());
+}
+
 using namespace editor;
 using namespace service_env;
 
@@ -45,7 +49,7 @@ std::vector<std::uint8_t> tiny_png(int w, int h, std::uint8_t seed) {
   for (std::size_t i = 3; i < px.size(); i += 4) {
     px[i] = 255;
   }
-  return encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, nullptr);
+  return to_vector(encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, nullptr));
 }
 
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/asset_store.hpp"
 #include "editor/blob.hpp"
 #include "editor/document.hpp"
 #include "editor/journal.hpp"
@@ -26,13 +27,15 @@ struct Reply {
 
 class Kernel {
 public:
-  Kernel(ThreadPool &pool, Journal &journal);
+  Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets);
 
   Reply create_document(const Json &payload);
   Reply open_png(const Json &payload, const std::vector<std::uint8_t> &binary);
+  Reply open_asset(const Json &payload);
   Reply snapshot(const Json &payload);
   Reply close_document(const Json &payload);
   Reply export_png(const Json &payload);
+  Reply export_asset(const Json &payload);
   Reply layer_read(const Json &payload);
   Reply composite_read(const Json &payload);
   Reply layer_thumbnail(const Json &payload);
@@ -46,6 +49,7 @@ public:
 
   const Document *document(const std::string &id) const;
   ThreadPool &pool() { return pool_; }
+  AssetStore &assets() { return assets_; }
 
 private:
   Document &document_for(const Json &payload);
@@ -55,9 +59,12 @@ private:
   Json mask_records(const DocState &from, const DocState &to);
   Reply step_history(const Json &payload, bool forward);
   std::vector<CompositeLayer> visible_layers(const Document &doc) const;
+  std::vector<BinarySlice> binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary, MappedFile &mapped);
+  std::unique_ptr<Document> new_document(const std::string &name, int width, int height);
 
   ThreadPool &pool_;
   Journal &journal_;
+  AssetStore &assets_;
   std::map<std::string, std::unique_ptr<Document>> docs_;
   std::uint64_t next_document_id_ = 0;
   std::uint64_t next_layer_id_ = 0;

@@ -20,6 +20,9 @@ add_library(editor_core STATIC
   src/assets/tile_store.cpp
   src/assets/sha256.cpp
   src/assets/png_codec.cpp
+  src/assets/image_codec.cpp
+  src/assets/asset_store.cpp
+  src/assets/memory.cpp
   src/assets/journal.cpp
   src/scheduler/thread_pool.cpp
   src/operators/adjust.cpp
@@ -80,6 +83,7 @@ add_executable(editor_tests
   tests/test_mask_service.cpp
   tests/test_text.cpp
   tests/test_png.cpp
+  tests/test_assets.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 add_test(NAME unit COMMAND editor_tests)

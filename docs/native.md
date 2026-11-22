@@ -184,7 +184,8 @@ op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradien
 
 ### 6.4 PNG
 
-- 解码：`stb_image`（`STBI_ONLY_PNG`），一律转成 RGBA8。16 位 PNG 会被 stb 降到 8 位；gAMA/iCCP 等色彩块被忽略（按 sRGB 处理）。
+- 解码（`image_codec.cpp` `decode_image`）：非隔行 PNG 走自己的流式解码——扫描块表（IHDR/PLTE/tRNS/IDAT），zlib `inflate` 每次解出 256 行（= 一行瓦片）的过滤数据，逐行反滤波（5 种滤波）并转成 RGBA8，经 `RowSink` 直接写进图层瓦片。整张图从不同时存在于内存里：8192² 只多 2 × 8 MiB 的条带缓冲。支持全部颜色类型与位深（1/2/4/8/16，调色板 + tRNS，灰度 / RGB 的 tRNS 色键），与 stb 逐字节一致（`png_streaming_matches_stb_for_every_format` 覆盖 18 种组合、5 种滤波、IDAT 分 37 段）。隔行（Adam7）PNG 与 JPEG 仍用 `stb_image`（`STBI_ONLY_PNG` + `STBI_ONLY_JPEG`），整图解出后一次交给 `RowSink`；stb 的内存经 `STBI_MALLOC` 走 `heap_malloc`（§6.18）。16 位取高字节（与 stb 相同）；gAMA/iCCP 等色彩块被忽略（按 sRGB 处理）；块 CRC 不校验（与 stb 相同），压缩数据损坏由 inflate 报错。
+- JPEG 编码（`encode_jpeg`）：`stb_image_write`，单线程；先把合成结果按 alpha 压到白底（JPEG 没有 alpha）。
 - 编码（`encode_png`）：自己写 PNG 容器，行滤波用 libpng 的启发式（5 种滤波各算一遍残差绝对值和，取最小，按 16 行一组并行），压缩按 ~1 MiB 一块并行做原始 deflate（pigz 的做法：每块用前一块末尾 32 KiB 作字典，非末块 `Z_SYNC_FLUSH` 字节对齐，末块 `Z_FINISH`），各块的 adler32 / crc32 用 `adler32_combine` / `crc32_combine` 拼起来，写成一个 IDAT。zlib 级别 3（见 §7 的级别对比）。输出用 Python `zlib`（校验 CRC 与 adler32）和 macOS `sips` 读过。
 - 偏差（任务原文“PNG 编解码用 stb”）：stb_image_write 单线程、4096² 照片类图像要 ~1.2 s（§7），所以编码换成上述并行实现（macOS SDK 自带的系统 zlib，不是下载的依赖）；stb 编码保留为 `encode_png_stb`（测试交叉验证、bench 对照），CMake 找不到 zlib 时 `encode_png` 自动退回 stb。
 
@@ -432,6 +433,27 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - `text.create`：新图层（`name` 缺省为 `content`，`index` 同 `layer.create`），回执 `created` + 它的 bounds。`text.update`：目标必须是文字图层（否则 `INVALID_ARGUMENT`），整层换成新像素，rect = 旧 bounds ∪ 新 bounds，`text_version + 1` 保证 `structure: true`。`layer.rasterize`：目标必须是文字图层，只清掉 `text`，像素与 generation 不变，`rects` 为空、`structure: true`。
 - 拒绝的像素 op（`require_raster`，消息 `rasterize the type layer first`，前面带通用的 `operations[i] (op): ` 前缀）：`stroke.apply`、`fill.apply`、`gradient.apply`、`adjust.apply`（都只在 `channel` 为 `pixels` 时）、`fill.flood`、`pixels.clear`、`pixels.move`、`layer.transform`（包括整数平移矩阵），以及 `mask.apply`（会改 alpha，§9 解读 84）。`channel: "mask"` 的绘制、`mask.add/delete/enable`、不透明度 / 混合 / 可见性 / 重排 / 重命名、`selection.from_alpha`、魔棒采样都照常。
 - 几何：`layer.translate` 把锚点 `x/y` 加上（钳制后的）`dx/dy`；`canvas.resize` / `canvas.crop` 给所有文字图层的锚点加上同一个像素偏移；整数锚点保持整数，浮点锚点加成浮点。`image.resize` 把所有文字图层变成 raster（像素照常重采样）。`layer.merge_down` 的结果层一律是 raster（上层是文字也好、下层是文字也好）。`layer.duplicate` 复制出的仍是文字图层。
+
+### 6.17 资产（SPEC-07，protocol §3.1）
+
+- `AssetStore`（`asset_store.cpp`）：每个资产是 `<data-dir>/assets/<pid>/<id>.part` 文件，`asset.begin` 时 `ftruncate` 到声明的大小；`asset.chunk` 用 `pwrite` 写到 `offset`，所以分块可以乱序、可以多个在途。每块都在 Worker 里算 SHA-256（硬件指令，16 MiB 约 8 ms），带 `sha256` 时比对，不符 → `INTERRUPTED`（可重试），块不落盘。
+- 整文件哈希边收边算：块按顺序到达时直接 `update`；乱序到达的块先落盘，等前面补齐后用 `pread` 读回接着算（`advance_hash`），所以 commit 时通常不需要再读一遍文件。`chunks_sha256` 是各块摘要串起来的 SHA-256：页面用 `crypto.subtle.digest` 只算每块一次就能核对整份上传。
+- 提交 = 检查块是否到齐 → 核对摘要 → `fsync` → `rename(.part → .bin)`。已提交的资产只读，打开 / 置入时 `mmap`（`MappedFile`，`MADV_SEQUENTIAL`），解码直接读映射，不再拷进堆。
+- 租约：每次访问续 120 s；每个 `asset.*` 调用先 `sweep()` 删掉过期的。上限：单个 4 GiB、同时 16 个、合计 8 GiB、磁盘至少剩 256 MiB。Worker 退出时删掉自己的目录；启动时删掉已不存在的 pid 的目录（崩溃残留）。
+- 导出：`document.export` 合成整张画布 → PNG（并行编码器）或 JPEG → `put()` 写成已提交的资产，页面再 `asset.read` 按 ≤ 16 MiB 一段取回。
+
+### 6.18 内存归还（为什么不用 malloc 放大块）
+
+实测（macOS 26.5.2，`tools/measure-open.py` + `footprint` / `vmmap` / `malloc_history -highWaterMark`）：
+
+- 系统 malloc 释放的 256 KiB 瓦片与 ≥ 1 MiB 的大块**不归还**：`vmmap` 显示为 `MALLOC_SMALL (empty)` / `MALLOC_LARGE (empty)`，仍计入 phys_footprint。打开并导出一张 8192² PNG 再关掉文档，Worker 仍占 1105 MB。
+- `malloc_zone_pressure_relief(NULL, 0)` 在这台机器上返回 0、什么也不做（单独的测试程序：释放 2048 块 256 KiB 后调用，footprint 不变；`malloc_zone_statistics` 甚至不统计缓存的大块）。
+- 所以大块不经 malloc（与运行时 O8 同一结论）：`memory.hpp` 的 `page_alloc` / `page_free` 直接 `mmap` / `munmap`；`kPageBlockMin` = 256 KiB 起走页面。
+  - 瓦片像素：`Tile::px` 是一块正好 256 KiB（16 页）的页面块，经 `cached_block_alloc` 分配，最多缓存 64 块（16 MiB）给笔刷的写时复制用，多余的立即 `munmap`。
+  - `make_blob` ≥ 256 KiB 走页面；编码器的大缓冲（行滤波结果、每段 deflate 输出、最终 PNG/JPEG）是 `ByteBuffer`（`std::vector` + `PageAllocator`）；stb 的 `STBI_MALLOC/REALLOC/FREE` 走 `heap_malloc`（16 字节头记录大小，≥ 256 KiB 走页面）。
+  - 曾经漏掉的一处：PNG 每段 deflate 缓冲约 0.97 MiB（31 行 × 32769 字节），起初阈值是 1 MiB，正好落在 malloc 里，256 段累计 262 MB 不归还；`malloc_history -callTree -highWaterMark` 指出 `DeflatePart` 后把阈值降到 256 KiB。
+- `Service::handle` 仍在重请求（打开 / 导出 / 关闭等，或耗时 ≥ 50 ms）之后调 `release_free_heap()`（macOS `malloc_zone_pressure_relief`，glibc `malloc_trim`）；在 macOS 上它目前无效，Linux 上有效。
+- 测试里的副作用：`Tile` 像素块会被复用（不再是“新鲜的零页”），暴露了两个测试读回执里并不存在的 `warnings` 键（nlohmann 的 const `operator[]` 读不存在的键是未定义行为，原来 1/30 失败，复用后 12/30）。改为从 `edit.validate` 读 warning，40 次全过。
 
 ## 7. 测量
 
@@ -703,6 +725,20 @@ native/build/editor-bench --mask --iterations 7 --threads 1
 - `pixels.move` 是逐像素标量代码（洞 + 浮动合成，含 2–3 次除法），10 线程快 5.4 倍；没有为“完全选中的内部”做整块捷径（§10）。commit 比算子多出的约 4 ms 推测主要是新像素瓦片（几乎全部 192 块）的 SHA-256 与 journal，没有单独测。
 - 自由变换的蒙版是 double 逐像素 16 抽头，是这组里最慢的；只在提交 `layer.transform` 时发生一次（页面的实时预览不经过 Worker）。羽化椭圆那一行的单线程数字是加均匀捷径之前测的，10 线程数字是之后的。
 
+### 7.7 打开 / 导出大图（里程碑 8）
+
+`tools/measure-open.py <worker> <图像>`：经 stdio 帧直接驱动 Worker（不经页面与 Backend），`footprint` 取 phys_footprint，峰值是 `ru_maxrss`。macOS 26.5.2，安静时（负载 < 6，避开编译）交替跑旧 / 新两轮，取第二轮。旧 = 提交 `64a33dd` 的 Worker（`document.open_png` 整文件一帧），新 = 本里程碑。
+
+| 场景 | 旧：打开 | 新：打开 | 打开后 footprint 旧 → 新 | 导出后 | 关闭文档后 | 峰值 RSS |
+|---|---|---|---|---|---|---|
+| 8192² 平滑 PNG（22 MiB） | 405–445 ms | 358–378 ms | 833 → 275 MB | PNG 1112 → 309 MB | 1105 → 73 MB | 1112 → 1082 MiB |
+| 8192² 噪声 PNG（193 MiB） | 997–1037 ms | 620–627 ms | 1174 → 276 MB | PNG 1453 → 291 MB | — → 50 MB | 1453 → 1209 MiB |
+| 8192² JPEG（13.8 MiB，质量 92） | 不支持 | 417–427 ms | — → 267 MB | JPEG → 277 MB | → 37 MB | 748 MiB |
+
+- 上传（Worker 内）：25 块 8 MiB 共 174–179 ms（每块含 SHA-256 校验与 `pwrite`）；commit 0.3 ms（哈希已边收边算完）。
+- 打开 = 解码 + 写瓦片 + journal 记录所有瓦片的 SHA-256（`hash_tiles`，线程池并行）。`sample` 火焰图（安静时的新 Worker）：解码（inflate + 反滤波 + 转换，单线程）142 个样本，SHA-256 130 个（分在 10 个线程上），`memmove` 51 个。
+- 导出峰值仍约 1.1–1.2 GiB：整画布合成（256 MiB）+ 行滤波结果（256 MiB）+ 图层瓦片 + 编码输出同时存在；按条带合成 + 编码可以再降，未做。
+
 ## 8. Profile
 
 命令（profile 期间 bench 进程在循环里跑，`sample` 每 1 ms 采一次全部 11 个线程，5 秒）：
@@ -871,6 +907,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 - 只有 `raster` 与 `text` 图层；没有组、调整层。文字图层的像素全部由页面渲染，Worker 不排版、不检查像素与 `text` 是否一致。`parent_id` 恒为 `null`。蒙版只有图层蒙版：没有矢量蒙版、剪贴蒙版、蒙版的“链接”开关（`layer.translate` / `layer.transform` 总是带着蒙版，`pixels.move` 总是不动蒙版）、蒙版属性面板的浓度 / 羽化。
 - 色彩：只有 sRGB 编码值上的合成（`blend_space: srgb-nonlinear`），不做色彩管理；打开 PNG 时忽略嵌入的 ICC / gAMA。
 - 单进程单会话：`session_id` 只回显，不区分会话；文档只存在内存里。
+- 资产：只有 POSIX 实现（`pwrite` / `mmap` / `statvfs`），Windows 未写。导出先在内存里生成整份编码结果再写成资产（峰值见 §7.7）；JPEG 解码 / 编码都是 stb 单线程，没有 EXIF 方向、CMYK、色彩配置；PNG 解码单线程（标准 PNG 只有一条 deflate 流）。
 - 没有 SIMD 手写内核：向量化依赖 clang 自动向量化（已用编译器报告核对过笔刷内层与合成内层确实是 4 路 NEON）。
 - `-ffp-contract=off` 依赖 clang/gcc 语义；换编译器需要重新核对 golden 测试。
 - 调整：色相饱和度与去色逐像素做浮点运算，没有“相同输入像素 → 输出”的记忆化（大片纯色区域也逐像素算）；其余 kind 是查表（§6.12）。没有 Photoshop 的调整图层（非破坏）、按色彩范围的色相饱和度（“编辑：红色”等）、Levels 的分通道（R/G/B 各自）设置，也没有色彩平衡等其他调整。
@@ -882,7 +919,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 
 `ctest --test-dir native/build`：
 
-- `unit`（`editor_tests`，105 个用例）
+- `unit`（`editor_tests`，122 个用例；里程碑 8 新增 `test_assets.cpp`：流式 PNG 与 stb 逐字节一致（18 种格式组合）、截断 / 损坏输入、JPEG 往返、资产乱序分块 / 校验失败 / 重复块 / 缺块 / 摘要清单 / 租约过期 / 预算、经服务层的上传 → 打开 → 置入 → 导出 → 分段读回）
   - 笔刷 golden：单印点 `(10.5, 10.5)`、size 20（r = 10）、红色画在透明层上，`A = S`、颜色保持 255：
     - hardness 0（inner 0）：d = 0 → 255；d = 0.2 → `1-0.2²(3-0.4) = 0.896` → 228；d = 0.5 → 0.5 → 128；d = 0.8 → 0.104 → 27；d = 1 → 不动。
     - hardness 0.5（inner 0.5，印点 `(11, 10.5)`）：d = 0.25 → 255；d = 0.55 → t = 0.1 → 0.972 → 248；d = 0.75 → t = 0.5 → 128。

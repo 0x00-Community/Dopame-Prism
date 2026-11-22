@@ -99,7 +99,8 @@ int main(int argc, char **argv) {
 
   editor::ThreadPool pool(threads);
   editor::Journal journal(data_dir);
-  editor::Kernel kernel(pool, journal);
+  editor::AssetStore assets(data_dir);
+  editor::Kernel kernel(pool, journal, assets);
   editor::Service service(kernel, verbose);
   std::fprintf(stderr, "[editor-worker] ready: %u threads, data-dir %s\n", pool.threads(), data_dir.c_str());
 

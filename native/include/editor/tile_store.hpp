@@ -15,7 +15,12 @@ constexpr std::size_t kTileStride = static_cast<std::size_t>(kTileSize) * 4;
 constexpr std::size_t kTileBytes = kTileStride * kTileSize;
 
 struct Tile {
-  std::uint8_t px[kTileBytes];
+  Tile();
+  ~Tile();
+  Tile(const Tile &) = delete;
+  Tile &operator=(const Tile &) = delete;
+
+  std::uint8_t *const px;
   IRect bounds;
   mutable std::array<std::uint8_t, 32> digest{};
   mutable bool digest_valid = false;

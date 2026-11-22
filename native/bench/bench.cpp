@@ -29,6 +29,10 @@
 #include <unistd.h>
 #include <vector>
 
+inline std::vector<std::uint8_t> to_vector(const editor::ByteBuffer &b) {
+  return std::vector<std::uint8_t>(b.begin(), b.end());
+}
+
 extern char **environ;
 
 using namespace editor;
@@ -75,7 +79,8 @@ struct Bench {
   ThreadPool pool;
   std::string dir = temp_dir();
   Journal journal{dir};
-  Kernel kernel{pool, journal};
+  AssetStore assets{dir};
+  Kernel kernel{pool, journal, assets};
   Service service{kernel};
   int counter = 0;
 
@@ -354,7 +359,7 @@ int fill_bench(Bench &b, int size, int iterations, const std::string &loop, doub
   std::string doc = made["document_id"];
   std::string bg = made["nodes"][0]["id"];
   std::vector<std::uint8_t> noise_png =
-      encode_png(noise.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool);
+      to_vector(encode_png(noise.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool));
   Json opened = b.call("document.open_png", {{"name", "noise"}}, noise_png).response["result"];
   std::string ndoc = opened["document_id"];
   std::string nbg = opened["nodes"][0]["id"];
@@ -488,7 +493,8 @@ int resize_bench(Bench &b, int size, int iterations, const std::string &loop, do
   }
 
   std::vector<std::uint8_t> photo = photo_like(size, size);
-  std::vector<std::uint8_t> png = encode_png(photo.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool);
+  std::vector<std::uint8_t> png =
+      to_vector(encode_png(photo.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool));
   Json snap = b.call("document.open_png", {{"name", "resize"}}, png).response["result"];
   std::string doc = snap["document_id"];
   Json made =
@@ -502,7 +508,7 @@ int resize_bench(Bench &b, int size, int iterations, const std::string &loop, do
           .response["result"];
   std::uint64_t rev = made["revision"];
   std::vector<std::uint8_t> half_png =
-      encode_png(photo.data(), half, half, static_cast<std::size_t>(size) * 4, &b.pool);
+      to_vector(encode_png(photo.data(), half, half, static_cast<std::size_t>(size) * 4, &b.pool));
   std::string single = b.call("document.open_png", {{"name", "one"}}, png).response["result"]["document_id"];
   std::string single_half = b.call("document.open_png", {{"name", "half"}}, half_png).response["result"]["document_id"];
   auto commit_loop = [&](const char *label, const std::string &d, std::uint64_t &r, const Json &op) {
@@ -591,7 +597,8 @@ int transform_bench(Bench &b, int size, int iterations, const std::string &loop,
           [&] { transform_raster(photo, Affine{2.0, 0.0, 0.0, 2.0, -c, -c}, Resample::Bicubic, b.pool); });
 
   std::vector<std::uint8_t> px = photo_like(size, size);
-  std::vector<std::uint8_t> png = encode_png(px.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool);
+  std::vector<std::uint8_t> png =
+      to_vector(encode_png(px.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool));
   Json snap = b.call("document.open_png", {{"name", "transform"}}, png).response["result"];
   std::string doc = snap["document_id"];
   std::string layer = snap["nodes"][0]["id"];
@@ -742,7 +749,7 @@ int selection_bench(Bench &b, int iterations, const std::string &loop, double se
   Json stroke = stroke_op(bg, diagonal_dabs(2000, 3000), 120);
   commit_loop("edit.commit stroke.apply inside the selection", doc, rev, stroke);
 
-  std::vector<std::uint8_t> png = encode_png(photo.data(), 1920, 1080, 1920 * 4, &b.pool);
+  std::vector<std::uint8_t> png = to_vector(encode_png(photo.data(), 1920, 1080, 1920 * 4, &b.pool));
   Json opened = b.call("document.open_png", {{"name", "wand"}}, png).response["result"];
   std::string wdoc = opened["document_id"];
   std::uint64_t wrev = 0;
@@ -963,7 +970,7 @@ int adjust_bench(Bench &b, int iterations, const std::string &loop, double secon
     apply_adjustment(r, cases[0].params, b.pool);
   });
 
-  std::vector<std::uint8_t> png = encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, &b.pool);
+  std::vector<std::uint8_t> png = to_vector(encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, &b.pool));
   Json opened = b.call("document.open_png", {{"name", "adjust"}}, png).response["result"];
   std::string doc = opened["document_id"];
   std::string layer = opened["nodes"][0]["id"];
@@ -1161,7 +1168,7 @@ int mask_bench(Bench &b, int iterations) {
   time_op("composite 5 layers 4000x3000, 5 gradient masks", iterations,
           [&] { composite_region(masked, {0, 0, w, h}, out.data(), static_cast<std::size_t>(w) * 4, b.pool); });
 
-  std::vector<std::uint8_t> png = encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, &b.pool);
+  std::vector<std::uint8_t> png = to_vector(encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, &b.pool));
   Json opened = b.call("document.open_png", {{"name", "mask"}}, png).response["result"];
   std::string doc = opened["document_id"];
   std::string layer = opened["nodes"][0]["id"];
@@ -1304,7 +1311,7 @@ int main(int argc, char **argv) {
   auto t_setup = Clock::now();
   std::vector<std::uint8_t> photo = photo_like(size, size);
   std::vector<std::uint8_t> photo_png =
-      encode_png(photo.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool);
+      to_vector(encode_png(photo.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool));
   Json snap = b.call("document.open_png", {{"name", "bench"}}, photo_png).response["result"];
   std::string doc = snap["document_id"];
   std::string bg = snap["nodes"][0]["id"];
@@ -1472,7 +1479,8 @@ int main(int argc, char **argv) {
     std::vector<double> wall;
     for (int i = 0; i < 3; ++i) {
       auto t0 = Clock::now();
-      std::vector<std::uint8_t> png = encode_png_stb(photo.data(), size, size, static_cast<std::size_t>(size) * 4);
+      std::vector<std::uint8_t> png =
+          to_vector(encode_png_stb(photo.data(), size, size, static_cast<std::size_t>(size) * 4));
       wall.push_back(ms_since(t0));
     }
     print("reference: stb_image_write PNG of the photo layer", wall, wall);
@@ -1484,7 +1492,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 3; ++i) {
       auto t0 = Clock::now();
       std::vector<std::uint8_t> png =
-          encode_png_level(photo.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool, level, &t);
+          to_vector(encode_png_level(photo.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool, level, &t));
       wall.push_back(ms_since(t0));
       bytes = png.size();
     }

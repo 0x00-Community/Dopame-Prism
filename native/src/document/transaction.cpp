@@ -5,6 +5,7 @@
 #include "editor/brush.hpp"
 #include "editor/flood.hpp"
 #include "editor/gradient.hpp"
+#include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/move_pixels.hpp"
 #include "editor/png_codec.hpp"
@@ -537,16 +538,11 @@ void op_image_place(OpContext &c, const Json &args) {
   const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
   int w = 0;
   int h = 0;
-  if (!png_dimensions(slice.data, slice.size, w, h)) {
-    fail(StatusCode::InvalidArgument, "binary is not a readable PNG");
+  if (!image_dimensions(slice.data, slice.size, w, h)) {
+    fail(StatusCode::InvalidArgument, "binary is not a readable PNG or JPEG");
   }
   if (w > kMaxCanvas || h > kMaxCanvas) {
-    fail(StatusCode::OutOfBudget, "PNG larger than max_canvas");
-  }
-  Image image;
-  std::string error;
-  if (!decode_png(slice.data, slice.size, image, error)) {
-    fail(StatusCode::InvalidArgument, error);
+    fail(StatusCode::OutOfBudget, "image larger than max_canvas");
   }
   std::int64_t x = get_int_or(args, "x", 0);
   std::int64_t y = get_int_or(args, "y", 0);
@@ -559,13 +555,25 @@ void op_image_place(OpContext &c, const Json &args) {
   layer.name = get_string_or(args, "name", "Image");
   layer.raster = Raster(c.state.width, c.state.height);
   std::size_t index = insert_index(c, args);
-  IRect target = clip_rect64(x, y, image.width, image.height, canvas_of(c.state));
-  if (!target.empty()) {
-    const std::uint8_t *src = image.rgba.data() + static_cast<std::size_t>(target.y - y) * image.width * 4 +
-                              static_cast<std::size_t>(target.x - x) * 4;
-    write_pixels(layer.raster, target.x, target.y, src, target.w, target.h, static_cast<std::size_t>(image.width) * 4,
-                 c.pool);
-  } else {
+  const IRect canvas = canvas_of(c.state);
+  IRect target = clip_rect64(x, y, w, h, canvas);
+  std::string error;
+  bool ok = decode_image(
+      slice.data, slice.size,
+      [&](int row, int rows, const std::uint8_t *rgba, std::size_t stride) {
+        IRect strip = clip_rect64(x, y + row, w, rows, canvas);
+        if (strip.empty()) {
+          return;
+        }
+        const std::uint8_t *src =
+            rgba + static_cast<std::size_t>(strip.y - (y + row)) * stride + static_cast<std::size_t>(strip.x - x) * 4;
+        write_pixels(layer.raster, strip.x, strip.y, src, strip.w, strip.h, stride, c.pool);
+      },
+      error);
+  if (!ok) {
+    fail(StatusCode::InvalidArgument, error);
+  }
+  if (target.empty()) {
     c.warnings.push_back(c.prefix + "image lies outside the canvas");
   }
   c.touched.insert(layer.id);

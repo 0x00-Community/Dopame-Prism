@@ -2,6 +2,7 @@
 
 #include "editor/args.hpp"
 #include "editor/blend.hpp"
+#include "editor/memory.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <cmath>
@@ -32,6 +33,15 @@ Json error_body(StatusCode code, const std::string &message) {
   return Json{{"code", status_name(code)}, {"message", message}, {"retryable", status_retryable(code)}};
 }
 
+constexpr std::size_t kSlackBeforeRelief = std::size_t{32} << 20;
+constexpr double kHeavyRequestMs = 50.0;
+
+bool heavy_method(const std::string &method) {
+  return method == "document.open" || method == "document.open_png" || method == "document.close" ||
+         method == "document.export" || method == "document.export_png" || method == "asset.commit" ||
+         method == "asset.release";
+}
+
 double elapsed_ms(std::chrono::steady_clock::time_point since) {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
 }
@@ -39,8 +49,9 @@ double elapsed_ms(std::chrono::steady_clock::time_point since) {
 }
 
 bool side_effecting_method(const std::string &method) {
-  return method == "document.create" || method == "document.open_png" || method == "edit.commit" ||
-         method == "edit.undo" || method == "edit.redo";
+  return method == "document.create" || method == "document.open_png" || method == "document.open" ||
+         method == "document.export" || method == "asset.begin" || method == "asset.commit" ||
+         method == "edit.commit" || method == "edit.undo" || method == "edit.redo";
 }
 
 Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbose) {
@@ -49,6 +60,23 @@ Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbo
   handlers_["job.cancel"] = [](const Json &, const InFrame &) { return Reply{Json{{"cancelled", false}}, {}}; };
   handlers_["document.create"] = [this](const Json &p, const InFrame &) { return kernel_.create_document(p); };
   handlers_["document.open_png"] = [this](const Json &p, const InFrame &in) { return kernel_.open_png(p, in.binary); };
+  handlers_["document.open"] = [this](const Json &p, const InFrame &) { return kernel_.open_asset(p); };
+  handlers_["document.export"] = [this](const Json &p, const InFrame &) { return kernel_.export_asset(p); };
+  handlers_["asset.begin"] = [this](const Json &p, const InFrame &) { return Reply{kernel_.assets().begin(p), {}}; };
+  handlers_["asset.chunk"] = [this](const Json &p, const InFrame &in) {
+    return Reply{kernel_.assets().chunk(p, in.binary.data(), in.binary.size()), {}};
+  };
+  handlers_["asset.commit"] = [this](const Json &p, const InFrame &) { return Reply{kernel_.assets().commit(p), {}}; };
+  handlers_["asset.read"] = [this](const Json &p, const InFrame &) {
+    Json result;
+    Blob blob = kernel_.assets().read(p, result);
+    return Reply{std::move(result), std::move(blob)};
+  };
+  handlers_["asset.release"] = [this](const Json &p, const InFrame &) {
+    kernel_.assets().release(get_string(p, "asset_id"));
+    return Reply{Json::object(), {}};
+  };
+  handlers_["asset.abort"] = handlers_["asset.release"];
   handlers_["document.snapshot"] = [this](const Json &p, const InFrame &) { return kernel_.snapshot(p); };
   handlers_["document.close"] = [this](const Json &p, const InFrame &) { return kernel_.close_document(p); };
   handlers_["document.export_png"] = [this](const Json &p, const InFrame &) { return kernel_.export_png(p); };
@@ -79,17 +107,22 @@ Reply Service::handshake(const Json &payload) {
       fail(StatusCode::Unsupported, "worker speaks protocol 1.0 only");
     }
   }
-  Json result{
-      {"protocol_version", "1.0"},
-      {"worker_version", EDITOR_WORKER_VERSION},
-      {"capabilities",
-       {"transactions", "undo", "journal", "idempotency", "png", "composite", "thumbnail", "tiles-256", "selection",
-        "layer-mask"}},
-      {"limits",
-       {{"max_json", kMaxJsonBytes}, {"max_bin", kMaxBinBytes}, {"tile_size", kTileSize}, {"max_canvas", kMaxCanvas}}},
-      {"endianness", "little"},
-      {"simd", simd_name()},
-      {"threads", kernel_.pool().threads()}};
+  Json result{{"protocol_version", "1.0"},
+              {"worker_version", EDITOR_WORKER_VERSION},
+              {"capabilities",
+               {"transactions", "undo", "journal", "idempotency", "png", "jpeg", "assets", "composite", "thumbnail",
+                "tiles-256", "selection", "layer-mask"}},
+              {"limits",
+               {{"max_json", kMaxJsonBytes},
+                {"max_bin", kMaxBinBytes},
+                {"tile_size", kTileSize},
+                {"max_canvas", kMaxCanvas},
+                {"chunk_bytes", kDefaultChunkBytes},
+                {"max_chunk", kMaxChunkBytes},
+                {"max_asset", kMaxAssetBytes}}},
+              {"endianness", "little"},
+              {"simd", simd_name()},
+              {"threads", kernel_.pool().threads()}};
   return {std::move(result), {}};
 }
 
@@ -235,6 +268,15 @@ OutFrame Service::handle(const InFrame &in, ReadStatus status) {
   }
   double ms = elapsed_ms(start);
   response["worker_ms"] = std::round(ms * 1000.0) / 1000.0;
+  if (heavy_method(method) || ms >= kHeavyRequestMs) {
+    HeapState heap = heap_state();
+    if (heap.reserved > heap.in_use + kSlackBeforeRelief) {
+      std::size_t released = release_free_heap();
+      if (verbose_) {
+        std::fprintf(stderr, "[editor-worker] heap relief after %s: %zu bytes returned\n", method.c_str(), released);
+      }
+    }
+  }
   OutFrame out;
   out.json = response.dump(-1, ' ', false, Json::error_handler_t::replace);
   out.binary = std::move(binary);

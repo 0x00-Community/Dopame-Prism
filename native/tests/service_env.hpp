@@ -44,7 +44,8 @@ struct Env {
   ThreadPool pool{4};
   std::string dir = make_temp_dir();
   Journal journal{dir};
-  Kernel kernel{pool, journal};
+  AssetStore assets{dir};
+  Kernel kernel{pool, journal, assets};
   Service service{kernel};
   int counter = 0;
 

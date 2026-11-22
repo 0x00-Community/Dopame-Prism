@@ -1,5 +1,7 @@
 #include "editor/png_codec.hpp"
 
+#include "editor/image_codec.hpp"
+#include "editor/memory.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
@@ -8,11 +10,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
-
-#define STBI_ONLY_PNG
-#define STBI_NO_STDIO
-#define STB_IMAGE_IMPLEMENTATION
-#include "stb_image.h"
 
 #define STBI_WRITE_NO_STDIO
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -29,7 +26,7 @@ namespace {
 constexpr std::uint8_t kPngSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
 
 void append_bytes(void *context, void *data, int size) {
-  auto *out = static_cast<std::vector<std::uint8_t> *>(context);
+  auto *out = static_cast<ByteBuffer *>(context);
   const auto *p = static_cast<const std::uint8_t *>(data);
   out->insert(out->end(), p, p + size);
 }
@@ -41,41 +38,53 @@ bool png_signature(const std::uint8_t *data, std::size_t size) {
 }
 
 bool png_dimensions(const std::uint8_t *data, std::size_t size, int &width, int &height) {
-  if (!png_signature(data, size) || size > static_cast<std::size_t>(INT_MAX)) {
-    return false;
-  }
-  int comp = 0;
-  return stbi_info_from_memory(data, static_cast<int>(size), &width, &height, &comp) != 0;
+  return png_signature(data, size) && image_dimensions(data, size, width, height);
 }
 
 bool decode_png(const std::uint8_t *data, std::size_t size, Image &out, std::string &error) {
-  if (!png_signature(data, size)) {
-    error = "binary is not a PNG";
-    return false;
-  }
-  if (size > static_cast<std::size_t>(INT_MAX)) {
-    error = "PNG too large";
-    return false;
-  }
   int w = 0;
   int h = 0;
-  int comp = 0;
-  stbi_uc *pixels = stbi_load_from_memory(data, static_cast<int>(size), &w, &h, &comp, 4);
-  if (!pixels) {
-    const char *reason = stbi_failure_reason();
-    error = std::string("PNG decode failed: ") + (reason ? reason : "unknown");
+  if (!png_dimensions(data, size, w, h)) {
+    error = "binary is not a PNG";
     return false;
   }
   out.width = w;
   out.height = h;
-  out.rgba.assign(pixels, pixels + static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
-  stbi_image_free(pixels);
-  return true;
+  out.rgba.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4, 0);
+  const std::size_t pitch = static_cast<std::size_t>(w) * 4;
+  return decode_image(
+      data, size,
+      [&](int y, int rows, const std::uint8_t *rgba, std::size_t stride) {
+        for (int r = 0; r < rows; ++r) {
+          std::memcpy(out.rgba.data() + static_cast<std::size_t>(y + r) * pitch,
+                      rgba + static_cast<std::size_t>(r) * stride, pitch);
+        }
+      },
+      error);
 }
 
-std::vector<std::uint8_t> encode_png_stb(const std::uint8_t *rgba, int width, int height, std::size_t stride) {
-  std::vector<std::uint8_t> out;
+ByteBuffer encode_png_stb(const std::uint8_t *rgba, int width, int height, std::size_t stride) {
+  ByteBuffer out;
   stbi_write_png_to_func(append_bytes, &out, width, height, 4, rgba, static_cast<int>(stride));
+  return out;
+}
+
+ByteBuffer encode_jpeg(const std::uint8_t *rgba, int width, int height, std::size_t stride, int quality) {
+  ByteBuffer rgb(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 3);
+  for (int y = 0; y < height; ++y) {
+    const std::uint8_t *src = rgba + static_cast<std::size_t>(y) * stride;
+    std::uint8_t *dst = rgb.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width) * 3;
+    for (int x = 0; x < width; ++x) {
+      const unsigned a = src[x * 4 + 3];
+      for (int c = 0; c < 3; ++c) {
+        dst[x * 3 + c] = static_cast<std::uint8_t>((src[x * 4 + c] * a + 255u * (255u - a) + 127u) / 255u);
+      }
+    }
+  }
+  ByteBuffer out;
+  if (!stbi_write_jpg_to_func(append_bytes, &out, width, height, 3, rgb.data(), std::clamp(quality, 1, 100))) {
+    out.clear();
+  }
   return out;
 }
 
@@ -102,7 +111,7 @@ void put_be32(std::uint8_t *p, std::uint32_t v) {
   p[3] = static_cast<std::uint8_t>(v);
 }
 
-void append_be32(std::vector<std::uint8_t> &out, std::uint32_t v) {
+void append_be32(ByteBuffer &out, std::uint32_t v) {
   std::uint8_t b[4];
   put_be32(b, v);
   out.insert(out.end(), b, b + 4);
@@ -173,7 +182,7 @@ void filter_row(const std::uint8_t *row, const std::uint8_t *prev, std::size_t n
 }
 
 struct DeflatePart {
-  std::vector<std::uint8_t> bytes;
+  ByteBuffer bytes;
   std::uint32_t adler = 1;
   std::uint32_t crc = 0;
   std::size_t input = 0;
@@ -218,7 +227,7 @@ void deflate_part(const std::uint8_t *data, std::size_t start, std::size_t len, 
   part.ok = true;
 }
 
-void append_chunk(std::vector<std::uint8_t> &out, const char *type, const std::uint8_t *data, std::size_t len) {
+void append_chunk(ByteBuffer &out, const char *type, const std::uint8_t *data, std::size_t len) {
   append_be32(out, static_cast<std::uint32_t>(len));
   std::size_t start = out.size();
   out.insert(out.end(), type, type + 4);
@@ -228,16 +237,15 @@ void append_chunk(std::vector<std::uint8_t> &out, const char *type, const std::u
   uLong crc = crc32(0, out.data() + start, static_cast<uInt>(len + 4));
   append_be32(out, static_cast<std::uint32_t>(crc));
 }
-
 }
 
-std::vector<std::uint8_t> encode_png_level(const std::uint8_t *rgba, int width, int height, std::size_t stride,
-                                           ThreadPool *pool, int level, PngTimings *timings) {
+ByteBuffer encode_png_level(const std::uint8_t *rgba, int width, int height, std::size_t stride, ThreadPool *pool,
+                            int level, PngTimings *timings) {
   auto t0 = std::chrono::steady_clock::now();
   const std::size_t row_bytes = static_cast<std::size_t>(width) * 4;
   const std::size_t line = row_bytes + 1;
   const std::size_t rows = static_cast<std::size_t>(height);
-  std::vector<std::uint8_t> filtered(line * rows);
+  ByteBuffer filtered(line * rows);
   const std::size_t band = 16;
   run_parallel(pool, (rows + band - 1) / band, [&](std::size_t b) {
     for (std::size_t y = b * band; y < std::min(rows, (b + 1) * band); ++y) {
@@ -268,7 +276,7 @@ std::vector<std::uint8_t> encode_png_level(const std::uint8_t *rgba, int width, 
   if (compressed > static_cast<std::size_t>(INT32_MAX)) {
     return {};
   }
-  std::vector<std::uint8_t> out;
+  ByteBuffer out;
   out.reserve(compressed + 128);
   static const std::uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
   out.insert(out.end(), kSignature, kSignature + 8);
@@ -303,23 +311,21 @@ std::vector<std::uint8_t> encode_png_level(const std::uint8_t *rgba, int width, 
   return out;
 }
 
-std::vector<std::uint8_t> encode_png(const std::uint8_t *rgba, int width, int height, std::size_t stride,
-                                     ThreadPool *pool) {
+ByteBuffer encode_png(const std::uint8_t *rgba, int width, int height, std::size_t stride, ThreadPool *pool) {
   return encode_png_level(rgba, width, height, stride, pool, kPngDefaultLevel, nullptr);
 }
 
 #else
 
-std::vector<std::uint8_t> encode_png_level(const std::uint8_t *rgba, int width, int height, std::size_t stride,
-                                           ThreadPool *pool, int level, PngTimings *timings) {
+ByteBuffer encode_png_level(const std::uint8_t *rgba, int width, int height, std::size_t stride, ThreadPool *pool,
+                            int level, PngTimings *timings) {
   (void)pool;
   (void)level;
   (void)timings;
   return encode_png_stb(rgba, width, height, stride);
 }
 
-std::vector<std::uint8_t> encode_png(const std::uint8_t *rgba, int width, int height, std::size_t stride,
-                                     ThreadPool *pool) {
+ByteBuffer encode_png(const std::uint8_t *rgba, int width, int height, std::size_t stride, ThreadPool *pool) {
   (void)pool;
   return encode_png_stb(rgba, width, height, stride);
 }
