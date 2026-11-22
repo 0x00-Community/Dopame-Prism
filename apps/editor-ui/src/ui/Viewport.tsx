@@ -205,6 +205,10 @@ export function Viewport() {
   const begin = (e: PointerEvent, d: DocumentSession, canvas: HTMLCanvasElement): Gesture | null => {
     const active = spaceDown.current ? 'hand' : store.state.tool
     const start = toDoc(d, canvas, e)
+    if (store.state.dialog === 'colorRange') {
+      actions.sampleColorRange(start.x, start.y, e.shiftKey)
+      return null
+    }
     if (active === 'hand' || e.button === 1) {
       let lx = e.clientX
       let ly = e.clientY

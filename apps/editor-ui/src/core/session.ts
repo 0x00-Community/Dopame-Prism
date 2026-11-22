@@ -648,6 +648,12 @@ export class DocumentSession {
     return { ms: performance.now() - t0, bytes }
   }
 
+  // The composite over `rect` at display `level`, RGBA rows.
+  async readComposite(rect: Rect, level: number): Promise<Uint8Array> {
+    const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect, level })
+    return reply.bin
+  }
+
   async sampleComposite(x: number, y: number): Promise<Uint8Array> {
     const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect: { x, y, w: 1, h: 1 } })
     return reply.bin

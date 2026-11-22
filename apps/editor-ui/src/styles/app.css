@@ -1808,3 +1808,31 @@ button.small {
 .path-fill-icon {
   background: currentColor;
 }
+
+/* Select > Color Range (M26): the dialog floats at the side and leaves the canvas clickable. */
+.dialog-backdrop.passthrough {
+  background: transparent;
+  pointer-events: none;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 120px 440px 0 0;
+}
+
+.dialog-backdrop.passthrough .dialog {
+  pointer-events: auto;
+}
+
+.color-range-samples {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-height: 20px;
+  align-items: center;
+}
+
+.color-range-preview {
+  max-width: 200px;
+  max-height: 200px;
+  border: 1px solid #555;
+  align-self: center;
+}

@@ -69,6 +69,8 @@ export interface AppState {
   readonly activePath: string | null
   readonly penSubpath: number | null
   readonly modifyKind: 'expand' | 'contract' | 'border' | 'smooth'
+  // Select > Color Range: colours sampled by clicking the image while the dialog is open
+  readonly colorSamples: ReadonlyArray<readonly [number, number, number]>
   // The anchor being placed while its handle is dragged (document pixels)
   readonly penDrag: { readonly x: number; readonly y: number; readonly hx: number; readonly hy: number } | null
   // Path editing: the active path's subpaths while a drag edits them, and the anchor
@@ -84,6 +86,7 @@ export interface AppState {
     | 'canvasSize'
     | 'feather'
     | 'saveSelection'
+    | 'colorRange'
     | 'modifySelection'
     | 'strokeSelection'
     | 'loadSelection'
@@ -143,6 +146,7 @@ class Store {
     activePath: null,
     penSubpath: null,
     modifyKind: 'expand',
+    colorSamples: [],
     penDrag: null,
     pathPreview: null,
     pathAnchor: null,

@@ -144,6 +144,8 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Reselect', keys: '⇧⌘D', run: actions.reselect, disabled: !store.doc?.canReselect },
         { label: 'Inverse', keys: '⇧⌘I', run: actions.invertSelection, disabled: !hasSelection },
         'separator',
+        { label: 'Color Range…', run: () => store.set({ dialog: 'colorRange', colorSamples: [] }), disabled: !hasDoc },
+        'separator',
         {
           label: 'Modify',
           disabled: !hasSelection,

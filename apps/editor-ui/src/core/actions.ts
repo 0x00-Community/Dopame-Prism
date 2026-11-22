@@ -622,6 +622,43 @@ export function strokeSelection(width: number, color: Rgb, location: 'inside' | 
   void guarded(() => doc.commit('Stroke', [op('stroke.selection', layer.id, { width, color: [...color], location, opacity })]))
 }
 
+export type ColorRangeKind = 'sampled' | 'highlights' | 'midtones' | 'shadows'
+
+// The Color Range coverage of one pixel (protocol §5.6.2), for the dialog's preview.
+export function colorRangeValue(kind: ColorRangeKind, colors: ReadonlyArray<readonly [number, number, number]>, fuzziness: number, r: number, g: number, b: number): number {
+  const clamp = (v: number) => Math.min(1, Math.max(0, v))
+  if (kind !== 'sampled') {
+    const y = (299 * r + 587 * g + 114 * b) / 1000
+    if (kind === 'shadows') return clamp((128 - y) / 64)
+    if (kind === 'highlights') return clamp((y - 128) / 64)
+    return clamp(1 - (Math.abs(y - 128) - 32) / 32)
+  }
+  let best = Infinity
+  for (const c of colors) best = Math.min(best, Math.hypot(r - c[0], g - c[1], b - c[2]))
+  if (fuzziness <= 0) return best === 0 ? 1 : 0
+  return clamp((fuzziness - best) / (fuzziness / 2))
+}
+
+// A click on the image while Color Range is open samples the composite (Shift adds).
+export function sampleColorRange(x: number, y: number, add: boolean): void {
+  const doc = store.doc
+  if (!doc || x < 0 || y < 0 || x >= doc.snapshot.width || y >= doc.snapshot.height) return
+  void doc.sampleComposite(Math.floor(x), Math.floor(y)).then((px) => {
+    const c: readonly [number, number, number] = [px[0]!, px[1]!, px[2]!]
+    store.set((s) => ({ colorSamples: add ? [...s.colorSamples, c].slice(-32) : [c] }))
+  })
+}
+
+export function colorRange(kind: ColorRangeKind, fuzziness: number, mode: SelectionMode): void {
+  const doc = store.doc
+  if (!doc) return
+  const colors = store.state.colorSamples
+  if (kind === 'sampled' && colors.length === 0) return
+  void selectionOp('Color Range', 'selection.color_range', kind === 'sampled' ? { colors, fuzziness, mode } : { range: kind, mode }).then(() => {
+    if (store.doc && !store.doc.selection) store.set({ status: 'No pixels are selected.' })
+  })
+}
+
 export function reselect(): void {
   if (store.doc?.canReselect) selectionOp('Reselect', 'selection.reselect', {})
 }

@@ -14,6 +14,7 @@ import {
   FeatherDialog,
   LoadSelectionDialog,
   SaveSelectionDialog,
+  ColorRangeDialog,
   ModifySelectionDialog,
   StrokeSelectionDialog,
   GaussianBlurDialog,
@@ -206,6 +207,7 @@ export function App() {
       {dialog === 'canvasSize' ? <CanvasSizeDialog /> : null}
       {dialog === 'feather' ? <FeatherDialog /> : null}
       {dialog === 'saveSelection' ? <SaveSelectionDialog /> : null}
+      {dialog === 'colorRange' ? <ColorRangeDialog /> : null}
       {dialog === 'modifySelection' ? <ModifySelectionDialog /> : null}
       {dialog === 'strokeSelection' ? <StrokeSelectionDialog /> : null}
       {dialog === 'loadSelection' ? <LoadSelectionDialog /> : null}

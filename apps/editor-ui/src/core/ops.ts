@@ -88,6 +88,13 @@ export interface OpArgs {
   'selection.translate': { readonly dx: number; readonly dy: number }
   'selection.clear': Empty
   'selection.reselect': Empty
+  'selection.color_range': {
+    readonly range?: 'sampled' | 'highlights' | 'midtones' | 'shadows'
+    readonly colors?: ReadonlyArray<readonly [number, number, number]>
+    readonly fuzziness?: number
+    readonly sample?: 'composite' | 'layer'
+    readonly mode?: SelectionMode
+  }
   'selection.modify': { readonly kind: 'expand' | 'contract' | 'border' | 'smooth'; readonly radius: number }
   'stroke.selection': { readonly width: number; readonly color: readonly [number, number, number]; readonly location: 'inside' | 'center' | 'outside'; readonly opacity?: number }
   'selection.load': { readonly channel_id: string; readonly invert?: boolean; readonly mode?: SelectionMode }
@@ -157,6 +164,7 @@ const OP_TABLE: Record<OpName, true> = {
   'selection.translate': true,
   'selection.clear': true,
   'selection.reselect': true,
+  'selection.color_range': true,
   'selection.modify': true,
   'stroke.selection': true,
   'selection.load': true,

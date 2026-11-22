@@ -359,6 +359,83 @@ export function StrokeSelectionDialog() {
   )
 }
 
+// Select > Color Range: click the image to sample (Shift adds), fuzziness, a live
+// grey preview of what will be selected. The dialog does not block the canvas.
+export function ColorRangeDialog() {
+  const doc = useDoc()
+  const samples = useApp((s) => s.colorSamples)
+  const [kind, setKind] = useState<actions.ColorRangeKind>('sampled')
+  const [fuzziness, setFuzziness] = useState(40)
+  const [image, setImage] = useState<{ w: number; h: number; rgba: Uint8Array } | null>(null)
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    if (!doc) return
+    let level = 0
+    while (level < 4 && Math.max(doc.snapshot.width, doc.snapshot.height) >> level > 200) level++
+    const w = Math.ceil(doc.snapshot.width / 2 ** level)
+    const h = Math.ceil(doc.snapshot.height / 2 ** level)
+    void doc.readComposite({ x: 0, y: 0, w, h }, level).then((rgba) => setImage({ w, h, rgba }))
+  }, [doc])
+  useEffect(() => {
+    const canvas = ref.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx || !image) return
+    canvas.width = image.w
+    canvas.height = image.h
+    const out = ctx.createImageData(image.w, image.h)
+    for (let i = 0; i < image.w * image.h; i++) {
+      const p = i * 4
+      const v = kind === 'sampled' && samples.length === 0 ? 0 : actions.colorRangeValue(kind, samples, fuzziness, image.rgba[p]!, image.rgba[p + 1]!, image.rgba[p + 2]!) * (image.rgba[p + 3]! / 255)
+      out.data.set([v * 255, v * 255, v * 255, 255], p)
+    }
+    ctx.putImageData(out, 0, 0)
+  })
+  const ok = () => {
+    close()
+    actions.colorRange(kind, fuzziness, 'replace')
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop passthrough">
+      <div className="dialog small floating">
+        <div className="dialog-title">Color Range</div>
+        <div className="dialog-body column">
+          <Field label="Select:">
+            <Dropdown<actions.ColorRangeKind>
+              value={kind}
+              options={[
+                { id: 'sampled', label: 'Sampled Colors' },
+                { id: 'highlights', label: 'Highlights' },
+                { id: 'midtones', label: 'Midtones' },
+                { id: 'shadows', label: 'Shadows' },
+              ]}
+              onChange={setKind}
+              width={170}
+            />
+          </Field>
+          <Field label="Fuzziness:">
+            <Slider value={fuzziness} min={0} max={200} format={(v) => `${v}`} onChange={setFuzziness} width={170} />
+          </Field>
+          <div className="color-range-samples">
+            {samples.length === 0 ? <span className="muted">Click the image to sample a color (Shift: add)</span> : null}
+            {samples.map((c, i) => (
+              <span key={i} className="options-swatch" style={{ background: `rgb(${c[0]},${c[1]},${c[2]})` }} />
+            ))}
+          </div>
+          <canvas ref={ref} className="color-range-preview" />
+          <span className="muted">Selection preview (white = selected)</span>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" disabled={kind === 'sampled' && samples.length === 0} onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function ImageSizeDialog() {
   const doc = useDoc()
   const W = doc?.snapshot.width ?? 1
