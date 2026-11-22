@@ -1,0 +1,331 @@
+#include "harness.hpp"
+#include "service_env.hpp"
+
+#include "editor/filter.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/selection.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <cmath>
+#include <cstring>
+#include <random>
+#include <vector>
+
+using namespace editor;
+using service_env::Call;
+using service_env::Env;
+
+namespace {
+
+ThreadPool &fpool() {
+  static ThreadPool p(4);
+  return p;
+}
+
+using Bytes = std::vector<std::uint8_t>;
+
+Raster raster_of(int w, int h, const Bytes &data) {
+  Raster r(w, h);
+  write_pixels(r, 0, 0, data.data(), w, h, static_cast<std::size_t>(w) * 4, fpool());
+  return r;
+}
+
+Bytes pixels_of(const Raster &r) {
+  Bytes out(static_cast<std::size_t>(r.width()) * static_cast<std::size_t>(r.height()) * 4);
+  read_pixels(r, r.canvas(), out.data(), static_cast<std::size_t>(r.width()) * 4, fpool());
+  return out;
+}
+
+std::uint8_t q8(double v) { return static_cast<std::uint8_t>(std::floor(std::min(1.0, std::max(0.0, v)) * 255.0 + 0.5)); }
+
+std::vector<std::vector<double>> premult(int w, int h, const Bytes &src) {
+  std::vector<std::vector<double>> p(4, std::vector<double>(static_cast<std::size_t>(w) * h));
+  for (std::size_t i = 0; i < p[0].size(); ++i) {
+    const double a = src[i * 4 + 3] / 255.0;
+    for (int c = 0; c < 3; ++c) {
+      p[static_cast<std::size_t>(c)][i] = src[i * 4 + c] / 255.0 * a;
+    }
+    p[3][i] = a;
+  }
+  return p;
+}
+
+Bytes straight(int w, int h, const std::vector<std::vector<double>> &p) {
+  Bytes out(static_cast<std::size_t>(w) * h * 4);
+  for (std::size_t i = 0; i < p[0].size(); ++i) {
+    for (int c = 0; c < 3; ++c) {
+      out[i * 4 + c] = p[3][i] > 0 ? q8(p[static_cast<std::size_t>(c)][i] / p[3][i]) : 0;
+    }
+    out[i * 4 + 3] = q8(p[3][i]);
+  }
+  return out;
+}
+
+void box_axis(std::vector<double> &v, int w, int h, bool horizontal, int left, int right) {
+  std::vector<double> out(v.size());
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      double sum = 0;
+      for (int j = -left; j <= right; ++j) {
+        const int xx = horizontal ? std::min(std::max(x + j, 0), w - 1) : x;
+        const int yy = horizontal ? y : std::min(std::max(y + j, 0), h - 1);
+        sum += v[static_cast<std::size_t>(yy) * w + xx];
+      }
+      out[static_cast<std::size_t>(y) * w + x] = sum / (left + right + 1);
+    }
+  }
+  v.swap(out);
+}
+
+Bytes naive_box_blur(int w, int h, const Bytes &src, double sigma) {
+  const int d = static_cast<int>(std::floor(sigma * 3.0 * std::sqrt(2.0 * 3.14159265358979323846) / 4.0 + 0.5));
+  int plan[3][2] = {{(d - 1) / 2, (d - 1) / 2}, {(d - 1) / 2, (d - 1) / 2}, {(d - 1) / 2, (d - 1) / 2}};
+  if (d % 2 == 0) {
+    int even[3][2] = {{d / 2, d / 2 - 1}, {d / 2 - 1, d / 2}, {d / 2, d / 2}};
+    std::memcpy(plan, even, sizeof(plan));
+  }
+  auto p = premult(w, h, src);
+  for (auto &ch : p) {
+    for (int k = 0; k < 3; ++k) {
+      box_axis(ch, w, h, true, plan[k][0], plan[k][1]);
+    }
+    for (int k = 0; k < 3; ++k) {
+      box_axis(ch, w, h, false, plan[k][0], plan[k][1]);
+    }
+  }
+  return straight(w, h, p);
+}
+
+Bytes naive_gauss_blur(int w, int h, const Bytes &src, double radius) {
+  const int r = blur_taps(radius);
+  std::vector<double> wt(static_cast<std::size_t>(2 * r + 1));
+  double sum = 0;
+  for (int i = -r; i <= r; ++i) {
+    wt[static_cast<std::size_t>(i + r)] = std::exp(-double(i) * i / (2 * radius * radius));
+    sum += wt[static_cast<std::size_t>(i + r)];
+  }
+  for (double &v : wt) {
+    v /= sum;
+  }
+  auto p = premult(w, h, src);
+  for (auto &ch : p) {
+    for (int axis = 0; axis < 2; ++axis) {
+      std::vector<double> out(ch.size());
+      for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+          double acc = 0;
+          for (int i = -r; i <= r; ++i) {
+            const int xx = axis == 0 ? std::min(std::max(x + i, 0), w - 1) : x;
+            const int yy = axis == 0 ? y : std::min(std::max(y + i, 0), h - 1);
+            acc += wt[static_cast<std::size_t>(i + r)] * ch[static_cast<std::size_t>(yy) * w + xx];
+          }
+          out[static_cast<std::size_t>(y) * w + x] = acc;
+        }
+      }
+      ch.swap(out);
+    }
+  }
+  return straight(w, h, p);
+}
+
+Bytes naive_blur(int w, int h, const Bytes &src, double radius) {
+  return radius >= 2.0 ? naive_box_blur(w, h, src, radius) : naive_gauss_blur(w, h, src, radius);
+}
+
+SelectionPtr selection_of(int w, int h, const Bytes &bytes) {
+  Mask m(w, h);
+  for (int ty = 0; ty < m.tiles_y(); ++ty) {
+    for (int tx = 0; tx < m.tiles_x(); ++tx) {
+      IRect tr = m.tile_rect(tx, ty);
+      auto tile = std::make_shared<MaskTile>();
+      std::memset(tile->px, 0, kMaskTilePixels);
+      for (int y = tr.y; y < tr.bottom(); ++y) {
+        for (int x = tr.x; x < tr.right(); ++x) {
+          tile->px[static_cast<std::size_t>(y - tr.y) * kTileSize + static_cast<std::size_t>(x - tr.x)] =
+              bytes[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x];
+        }
+      }
+      m.set_tile(tx, ty, finish_mask_tile(std::move(tile), {0, 0, tr.w, tr.h}));
+    }
+  }
+  return std::make_shared<const Mask>(std::move(m));
+}
+
+int max_diff(const Bytes &a, const Bytes &b) {
+  int worst = 0;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    if (a[i / 4 * 4 + 3] == 0 && b[i / 4 * 4 + 3] == 0) {
+      continue;
+    }
+    worst = std::max(worst, std::abs(int(a[i]) - int(b[i])));
+  }
+  return worst;
+}
+
+}
+
+TEST(filter_gaussian_uniform_layer_is_unchanged) {
+  const int w = 300;
+  const int h = 280;
+  Bytes px(static_cast<std::size_t>(w) * h * 4);
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    px[i] = 40;
+    px[i + 1] = 120;
+    px[i + 2] = 200;
+    px[i + 3] = 255;
+  }
+  Raster r = raster_of(w, h, px);
+  FilterParams p;
+  p.radius = 7.5;
+  apply_filter(r, p, fpool());
+  CHECK(pixels_of(r) == px);
+}
+
+TEST(filter_gaussian_matches_naive_2d_reference) {
+  const int w = 90;
+  const int h = 70;
+  std::mt19937 rng(3);
+  Bytes px(static_cast<std::size_t>(w) * h * 4);
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    px[i] = static_cast<std::uint8_t>(rng());
+    px[i + 1] = static_cast<std::uint8_t>(rng());
+    px[i + 2] = static_cast<std::uint8_t>(rng());
+    const unsigned m = rng() % 3;
+    px[i + 3] = m == 0 ? 0 : m == 1 ? 255 : static_cast<std::uint8_t>(rng());
+  }
+  for (double radius : {0.6, 1.7, 2.3, 5.0, 12.0}) {
+    Raster r = raster_of(w, h, px);
+    FilterParams p;
+    p.radius = radius;
+    apply_filter(r, p, fpool());
+    Bytes got = pixels_of(r);
+    CHECK(max_diff(got, naive_blur(w, h, px, radius)) <= 1);
+    if (radius >= 2.0) {
+      Bytes exact = naive_gauss_blur(w, h, px, radius);
+      double total = 0;
+      for (std::size_t i = 3; i < got.size(); i += 4) {
+        total += std::abs(int(got[i]) - int(exact[i]));
+      }
+      CHECK(total / (got.size() / 4) < 2.0);
+    }
+  }
+}
+
+TEST(filter_gaussian_spreads_a_dot_symmetrically) {
+  const int w = 41;
+  const int h = 41;
+  Bytes px(static_cast<std::size_t>(w) * h * 4, 0);
+  std::uint8_t *c = &px[(static_cast<std::size_t>(20) * w + 20) * 4];
+  c[0] = c[1] = c[2] = c[3] = 255;
+  Raster r = raster_of(w, h, px);
+  FilterParams p;
+  p.radius = 1.5;
+  IRect changed = apply_filter(r, p, fpool());
+  CHECK(changed.x == 15 && changed.w == 11);
+  Bytes out = pixels_of(r);
+  const std::vector<float> wt = blur_weights(1.5);
+  const int taps = blur_taps(1.5);
+  for (int d = 0; d <= taps; ++d) {
+    const std::uint8_t right = out[(static_cast<std::size_t>(20) * w + 20 + d) * 4 + 3];
+    const std::uint8_t down = out[(static_cast<std::size_t>(20 + d) * w + 20) * 4 + 3];
+    CHECK_EQ(right, down);
+    CHECK_EQ(int(right), int(q8(double(wt[static_cast<std::size_t>(taps)]) * wt[static_cast<std::size_t>(taps + d)])));
+  }
+  CHECK_EQ(int(out[(static_cast<std::size_t>(20) * w + 20) * 4]), 255);
+  Raster big = raster_of(w, h, px);
+  p.radius = 4.0;
+  apply_filter(big, p, fpool());
+  Bytes b = pixels_of(big);
+  for (int d = 1; d <= 10; ++d) {
+    CHECK_EQ(b[(static_cast<std::size_t>(20) * w + 20 + d) * 4 + 3], b[(static_cast<std::size_t>(20) * w + 20 - d) * 4 + 3]);
+    CHECK_EQ(b[(static_cast<std::size_t>(20 + d) * w + 20) * 4 + 3], b[(static_cast<std::size_t>(20) * w + 20 + d) * 4 + 3]);
+  }
+}
+
+TEST(filter_respects_the_selection) {
+  const int w = 120;
+  const int h = 80;
+  std::mt19937 rng(9);
+  Bytes px(static_cast<std::size_t>(w) * h * 4);
+  for (std::size_t i = 0; i < px.size(); ++i) {
+    px[i] = i % 4 == 3 ? 255 : static_cast<std::uint8_t>(rng());
+  }
+  Bytes m(static_cast<std::size_t>(w) * h, 0);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 60; x < w; ++x) {
+      m[static_cast<std::size_t>(y) * w + x] = 255;
+    }
+  }
+  SelectionPtr sel = selection_of(w, h, m);
+  Raster r = raster_of(w, h, px);
+  FilterParams p;
+  p.radius = 3.0;
+  apply_filter(r, p, fpool(), sel.get());
+  Bytes out = pixels_of(r);
+  int outside = 0;
+  int inside = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      bool same = std::equal(&out[(static_cast<std::size_t>(y) * w + x) * 4], &out[(static_cast<std::size_t>(y) * w + x) * 4] + 4,
+                             &px[(static_cast<std::size_t>(y) * w + x) * 4]);
+      (x < 60 ? outside : inside) += same ? 0 : 1;
+    }
+  }
+  CHECK_EQ(outside, 0);
+  CHECK(inside > (w - 60) * h / 2);
+}
+
+TEST(filter_unsharp_mask_sharpens_edges_and_honours_threshold) {
+  const int w = 64;
+  const int h = 16;
+  Bytes px(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t v = x < 32 ? 80 : 160;
+      std::uint8_t *p = &px[(static_cast<std::size_t>(y) * w + x) * 4];
+      p[0] = p[1] = p[2] = v;
+      p[3] = 255;
+    }
+  }
+  FilterParams p;
+  p.kind = FilterKind::UnsharpMask;
+  p.radius = 2.0;
+  p.amount = 1.0;
+  Raster r = raster_of(w, h, px);
+  apply_filter(r, p, fpool());
+  Bytes out = pixels_of(r);
+  CHECK(out[(8 * w + 31) * 4] < 80);
+  CHECK(out[(8 * w + 32) * 4] > 160);
+  CHECK_EQ(int(out[(8 * w + 5) * 4]), 80);
+  CHECK_EQ(int(out[(8 * w + 60) * 4]), 160);
+  CHECK_EQ(int(out[(8 * w + 31) * 4 + 3]), 255);
+  p.threshold = 255;
+  Raster t = raster_of(w, h, px);
+  apply_filter(t, p, fpool());
+  CHECK(pixels_of(t) == px);
+}
+
+TEST(service_filter_apply_undo_and_errors) {
+  Env env;
+  Json doc = env.create(400, 300);
+  std::string id = doc["document_id"];
+  std::string layer = doc["nodes"][0]["id"];
+  Call painted = env.commit(id, 0, Json::array({{{"op", "fill.apply"}, {"target_id", layer}, {"args", {{"color", {10, 20, 200, 255}}, {"rect", {{"x", 100}, {"y", 100}, {"w", 50}, {"h", 50}}}}}}}));
+  REQUIRE(painted.ok());
+  Bytes before = env.read_layer(id, layer);
+  Call blurred = env.commit(id, 1, Json::array({{{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "gaussian_blur"}, {"radius", 4}}}}}));
+  REQUIRE(blurred.ok());
+  CHECK(env.read_layer(id, layer) != before);
+  CHECK(!blurred.result()["affected"]["rects"].empty());
+  Call undone = env.call("edit.undo", {{"document_id", id}, {"expected_revision", 2}});
+  REQUIRE(undone.ok());
+  CHECK(env.read_layer(id, layer) == before);
+  auto code = [&](Json args) {
+    return env.commit(id, env.snapshot(id)["revision"].get<std::uint64_t>(), Json::array({{{"op", "filter.apply"}, {"target_id", layer}, {"args", args}}})).code();
+  };
+  CHECK_EQ(code({{"kind", "gaussian_blur"}, {"radius", 0}}), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(code({{"kind", "gaussian_blur"}, {"radius", 300}}), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(code({{"kind", "emboss"}, {"radius", 3}}), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(code({{"kind", "unsharp_mask"}, {"radius", 3}, {"amount", 9}}), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(code({{"kind", "gaussian_blur"}, {"radius", 3}, {"channel", "mask"}}), std::string("UNSUPPORTED"));
+}

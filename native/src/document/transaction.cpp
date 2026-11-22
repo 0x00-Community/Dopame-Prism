@@ -3,6 +3,7 @@
 #include "editor/adjust.hpp"
 #include "editor/args.hpp"
 #include "editor/brush.hpp"
+#include "editor/filter.hpp"
 #include "editor/flood.hpp"
 #include "editor/gradient.hpp"
 #include "editor/image_codec.hpp"
@@ -26,7 +27,7 @@ namespace {
 const std::vector<std::string> kOps = {"layer.create",      "layer.delete",         "layer.duplicate", "layer.rename",
                                        "layer.opacity.set", "layer.visibility.set", "layer.blend.set", "layer.reorder",
                                        "layer.translate",   "layer.merge_down",     "stroke.apply",    "fill.apply",
-                                       "pixels.clear",      "image.place",          "fill.flood",      "gradient.apply",
+                                       "pixels.clear",      "image.place",    "filter.apply",          "fill.flood",      "gradient.apply",
                                        "canvas.resize",     "canvas.crop",          "image.resize",    "layer.transform",
                                        "selection.set",     "selection.wand",       "selection.from_alpha",
                                        "selection.invert",
@@ -528,6 +529,35 @@ void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
   }
   require_raster(c, idx);
   add_rect(c, layer.id, apply_adjustment(layer.raster, p, c.pool, selection_of(c.state)));
+}
+
+void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  if (mask_channel(args)) {
+    fail(StatusCode::Unsupported, "filters on a layer mask are not supported yet");
+  }
+  FilterParams p;
+  if (!parse_filter_kind(get_string(args, "kind"), p.kind)) {
+    fail(StatusCode::InvalidArgument, "kind must be gaussian_blur or unsharp_mask");
+  }
+  p.radius = get_number(args, "radius");
+  if (!(p.radius >= 0.1 && p.radius <= kMaxFilterRadius)) {
+    fail(StatusCode::InvalidArgument, "radius must be between 0.1 and 250");
+  }
+  if (p.kind == FilterKind::UnsharpMask) {
+    p.amount = get_number(args, "amount");
+    if (!(p.amount >= 0.0 && p.amount <= 5.0)) {
+      fail(StatusCode::InvalidArgument, "amount must be between 0 and 5");
+    }
+    std::int64_t threshold = get_int_or(args, "threshold", 0);
+    if (threshold < 0 || threshold > 255) {
+      fail(StatusCode::InvalidArgument, "threshold must be between 0 and 255");
+    }
+    p.threshold = static_cast<int>(threshold);
+  }
+  require_raster(c, idx);
+  Layer &layer = c.state.layers[idx];
+  add_rect(c, layer.id, apply_filter(layer.raster, p, c.pool, selection_of(c.state)));
 }
 
 void op_image_place(OpContext &c, const Json &args) {
@@ -1138,6 +1168,8 @@ void apply_one(OpContext &c, const Json &op) {
     op_fill_apply(c, op, args);
   } else if (name == "pixels.clear") {
     op_pixels_clear(c, op, args);
+  } else if (name == "filter.apply") {
+    op_filter_apply(c, op, args);
   } else if (name == "image.place") {
     op_image_place(c, args);
   } else if (name == "fill.flood") {

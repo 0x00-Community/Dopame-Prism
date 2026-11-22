@@ -28,6 +28,7 @@ add_library(editor_core STATIC
   src/operators/adjust.cpp
   src/operators/blend.cpp
   src/operators/brush.cpp
+  src/operators/filter.cpp
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/layer_mask.cpp
@@ -84,6 +85,7 @@ add_executable(editor_tests
   tests/test_text.cpp
   tests/test_png.cpp
   tests/test_assets.cpp
+  tests/test_filter.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 add_test(NAME unit COMMAND editor_tests)

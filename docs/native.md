@@ -29,6 +29,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/layer_mask.hpp`、`src/operators/layer_mask.cpp` | S4 | §5.8 图层蒙版：`LayerMask`（选区的 `Mask` 瓦片网格 + 缺省值 + 启用 + generation）、四种来源、`mask.read` / 缩略图读出、跟随图层的平移与画布大小（`shift_mask`）、图像大小（`resample_mask`）、自由变换（`transform_mask`）、`mask.apply`、填充 / 调整的 `(k, n)` 查表 |
 | `include/editor/move_pixels.hpp`、`src/operators/move_pixels.cpp` | S4 | §5.9 `pixels.move`：洞 + 浮动像素的逐像素合成，按目标瓦片并行 |
 | `include/editor/adjust.hpp`、`src/operators/adjust.cpp` | S4 | §5.7 调整 `adjust.apply`：反相 / 去色 / 阈值 / 色阶 / 色相饱和度 / 曲线 / 亮度对比度 / 色调分离；逐通道查表（反相、色阶、阈值、曲线、亮度对比度、色调分离）、SoA 浮点行（去色、色相饱和度）、选区遮罩、共享瓦片分组 |
+| `include/editor/filter.hpp`、`src/operators/filter.cpp` | S4 | §5.11 滤镜 `filter.apply`：高斯模糊（σ < 2 精确核，σ ≥ 2 三次盒式近似）、USM 锐化；128 行条带、预乘浮点、水平滑动和 + 按 256 列分条并行的垂直滑动和、选区混合 |
 | `include/editor/document.hpp`、`src/document/document.cpp` | S3 | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分（affected，含蒙版 rect）、generation 分配（含 `mask.generation`）、变化瓦片枚举、快照 JSON |
 | `include/editor/args.hpp`、`src/document/args.cpp` | S3 | JSON 参数校验（类型、范围、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
 | `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分、32 种 op 的应用（含 7 个选区 op、4 个 `mask.*` op 与 `pixels.move`，把选区传给 6 个被遮罩的像素 op，以及 4 个 op 的 `channel: "mask"`） |
@@ -138,7 +139,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 | `edit.undo` / `edit.redo` | `Kernel::step_history` | 没有可撤销 / 可重做的 → `INVALID_ARGUMENT` |
 | `history.list` | `Kernel::history` | 全部条目（含可 redo 的）+ `cursor` |
 
-op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`canvas.crop`（`resize_canvas` + `shift_mask`，§6.15）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.translate`（`translate_raster`）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）、`selection.set`（`rasterize_shape` + `apply_coverage`）、`selection.wand`（`flood_select` + `apply_coverage`）、`selection.from_alpha`（`alpha_coverage` + `apply_coverage`）、`selection.invert`（`invert_selection`）、`selection.feather`（`feather_selection`）、`selection.translate`（`translate_selection`）、`selection.clear`、`adjust.apply`（`apply_adjustment`）、`mask.add`（`make_layer_mask`）、`mask.delete`、`mask.apply`（`apply_mask_to_alpha`）、`mask.enable`、`pixels.move`（`move_pixels` + `translate_selection`）。`stroke.apply` / `gradient.apply` / `fill.apply` / `adjust.apply` 带 `channel: "mask"` 时分别走 `apply_stroke_mask` / `apply_gradient_mask` / `apply_mask_lut(fill_mask_lut)` / `apply_mask_lut(adjust_mask_lut)`；`layer.translate`、`layer.transform`、`canvas.resize`、`image.resize` 另外对蒙版调用 `shift_mask` / `transform_mask` / `resample_mask`；合成（`visible_layers`、事务里的 `composite_layers`）与 `layer.merge_down` 把启用的蒙版交给 `CompositeLayer` / `merge_onto`。`stroke.apply`、`gradient.apply`、`fill.apply`、`fill.flood`、`pixels.clear`、`adjust.apply` 额外收到当前工作状态的选区（`selection_of(state)`，没有选区时为空指针，算子走原来的代码路径）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`、`selection.set`、`selection.invert`、`selection.feather`、`selection.translate`、`selection.clear`）忽略 `target_id`（页面发空串）；`selection.wand` 与 `selection.from_alpha` 的 `target_id` 是读取的源图层；错误消息带 `operations[i] (op): ` 前缀。
+op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`canvas.crop`（`resize_canvas` + `shift_mask`，§6.15）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.translate`（`translate_raster`）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）、`selection.set`（`rasterize_shape` + `apply_coverage`）、`selection.wand`（`flood_select` + `apply_coverage`）、`selection.from_alpha`（`alpha_coverage` + `apply_coverage`）、`selection.invert`（`invert_selection`）、`selection.feather`（`feather_selection`）、`selection.translate`（`translate_selection`）、`selection.clear`、`adjust.apply`（`apply_adjustment`）、`mask.add`（`make_layer_mask`）、`mask.delete`、`mask.apply`（`apply_mask_to_alpha`）、`mask.enable`、`pixels.move`（`move_pixels` + `translate_selection`）、`filter.apply`（`apply_filter`）。`stroke.apply` / `gradient.apply` / `fill.apply` / `adjust.apply` 带 `channel: "mask"` 时分别走 `apply_stroke_mask` / `apply_gradient_mask` / `apply_mask_lut(fill_mask_lut)` / `apply_mask_lut(adjust_mask_lut)`；`layer.translate`、`layer.transform`、`canvas.resize`、`image.resize` 另外对蒙版调用 `shift_mask` / `transform_mask` / `resample_mask`；合成（`visible_layers`、事务里的 `composite_layers`）与 `layer.merge_down` 把启用的蒙版交给 `CompositeLayer` / `merge_onto`。`stroke.apply`、`gradient.apply`、`fill.apply`、`fill.flood`、`pixels.clear`、`adjust.apply` 额外收到当前工作状态的选区（`selection_of(state)`，没有选区时为空指针，算子走原来的代码路径）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`、`selection.set`、`selection.invert`、`selection.feather`、`selection.translate`、`selection.clear`）忽略 `target_id`（页面发空串）；`selection.wand` 与 `selection.from_alpha` 的 `target_id` 是读取的源图层；错误消息带 `operations[i] (op): ` 前缀。
 
 信封（`Service::handle`）：JSON 解析失败 / 不是对象 → `INVALID_ARGUMENT`（`request_id: null`）；`protocol_version` 不是 `"1.0"` → `UNSUPPORTED`，不做任何事；超出 `max_json`/`max_bin` 的帧被读掉丢弃并回 `OUT_OF_BUDGET`；帧魔数错误无法再同步，回一帧 `INVALID_ARGUMENT` 后以退出码 2 结束。任何异常都在 `handle` 内变成错误码（`bad_alloc` → `OUT_OF_BUDGET`，其他 → `INTERNAL_ERROR`），不会穿出帧循环。
 
@@ -458,6 +459,25 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
   - 曾经漏掉的一处：PNG 每段 deflate 缓冲约 0.97 MiB（31 行 × 32769 字节），起初阈值是 1 MiB，正好落在 malloc 里，256 段累计 262 MB 不归还；`malloc_history -callTree -highWaterMark` 指出 `DeflatePart` 后把阈值降到 256 KiB。
 - `Service::handle` 仍在重请求（打开 / 导出 / 关闭等，或耗时 ≥ 50 ms）之后调 `release_free_heap()`（macOS `malloc_zone_pressure_relief`，glibc `malloc_trim`）；在 macOS 上它目前无效，Linux 上有效。
 - 测试里的副作用：`Tile` 像素块会被复用（不再是“新鲜的零页”），暴露了两个测试读回执里并不存在的 `warnings` 键（nlohmann 的 const `operator[]` 读不存在的键是未定义行为，原来 1/30 失败，复用后 12/30）。改为从 `edit.validate` 读 warning，40 次全过。
+
+### 6.19 滤镜（§5.11，`filter.apply`）
+
+- **条带**：区域按 128 行一条处理。每条读 `区域 ± r`（`r = ceil(3σ)`，与画布求交）的 RGBA8，转成预乘 float，水平一遍写进 `region.w × (rows + 2r)` 的中间缓冲，再垂直一遍得到 `rows` 行，之后反预乘、USM、选区混合，`write_pixels` 写回。峰值额外内存 ≈ 条带输入 + 两个 float 缓冲（8K 宽、r = 40 时约 30 MB），与图层大小无关。
+- **σ < 2**：精确核（`blur_weights`，`2·ceil(3σ) + 1` 个权重），逐像素乘加，按行并行。
+- **σ ≥ 2**：三次盒式模糊（`box_plan`，W3C 公式）。水平：每行一次滑动和（`box_row`，O(1)/像素，与半径无关，边缘按索引钳位）。垂直：`box_columns` 把列分成 256 像素宽的条，每条并行地逐行滑动（读写都是连续内存，cache 友好），三次盒式各一遍。
+- **为什么这样**：最初的版本是逐像素精确核，8K 噪声图 r = 10 要 2093 ms、r = 40 要 16094 ms。`sample` 火焰图里 98% 都在两个卷积 lambda 里，耗时随 taps 线性增长；换成滑动和后与半径基本无关（下表）。
+- **USM**：模糊照上面算，结果只拿颜色；`d = o - round(b·255)`，`|d| ≥ threshold` 时 `o + amount·d` 钳到 0..255 再四舍五入，alpha 不变。
+- **选区**：区域先与选区非零包围盒求交；每像素 `k = sel / 255`，按 `mix_straight` 混合原像素与滤镜结果；`k == 0` 的像素逐字节不变。
+- **测量**（8192² 噪声图，10 线程，`edit.commit` 的 `workerMs`，2026-11-22，单次）：
+
+  | 操作 | 精确核 | 滑动和 |
+  |---|---|---|
+  | 高斯 r = 2 | — | 341 ms |
+  | 高斯 r = 10 | 2093 ms | 408 ms |
+  | 高斯 r = 40 | 16094 ms | 762 ms |
+  | USM r = 5 | 1084 ms | 377 ms |
+
+  界面里在 8K 照片上实测：高斯 r = 40 提交 703 ms，USM r = 3 / 300% 326 ms。
 
 ## 7. 测量
 
@@ -900,6 +920,10 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 85. **`text.update` / `layer.rasterize` 的目标不是文字图层** → `INVALID_ARGUMENT`（`layer … is not a text layer`）。`text.update` 即使文字与像素都没变也是一次 `structure: true` 的提交。
 86. **`image.resize` 栅格化文字图层**（协议 v1），undo 恢复文字图层；`canvas.resize` / `canvas.crop` 只移动锚点，不重新渲染，被裁掉的文字像素不会回来（页面若要重新渲染应发 `text.update`）。
 
+87. **滤镜的半径单位**：`radius` 就是 σ（像素），与 Photoshop 对话框的 Radius 同义（Photoshop 的确切核没有公开；常见的复现都按 σ = radius）。上限 250 与 `selection.feather` 一致（Photoshop 是 1000）。
+88. **σ ≥ 2 用三次盒式近似**：与真高斯的平均 alpha 差 < 2（测试 `filter_gaussian_matches_naive_2d_reference`），换来与半径无关的耗时；σ < 2 时盒子太窄、误差大，所以用精确核。
+89. **USM 的 `amount` 必填、`threshold` 可省略**（缺省 0）；`amount = 0` 合法（结果等于原图，仍是一次提交）。蒙版通道上的滤镜 → `UNSUPPORTED`（v1 未实现，页面在蒙版目标时给出提示）。
+
 ## 10. 已知限制 / 未实现
 
 - 油漆桶的 `Mixed` 瓦片各占 64 KiB 临时状态（只在 op 执行期间存在）：最坏情况（16384² 全画布都是混合瓦片）约 256 MiB，未做预算检查。连续模式的轮数等于前沿穿过的瓦片“步数”，蛇形 / 迷宫区域会有成千上万轮（单块瓦片的轮在调用线程上直接跑，开销是微秒级）。
@@ -994,6 +1018,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
     - 合并：带蒙版的 `merge_onto`（multiply 0.7）与同样两层的 `composite_region` 逐字节相同。
     - `pixels.move`：硬选区移动 30 → 洞 `(255,0,0,0)`、目的地红色、其余逐字节不变、rect `{10,10,40,10}`；带白色 `fill` → 洞是白色；k = 128 的选区：只有洞 → alpha 127、颜色保留，红色浮动像素叠在蓝色洞上 → `(171, 0, 84, 191)`，叠在 k = 0 的蓝色上 → `(128, 0, 127, 255)`，带白色 fill → `(192, 64, 127, 255)`；移出画布左边（−15）时 rect 被裁到 `{0,10,20,10}`；620×540 随机图层（含 alpha 0）× 羽化 12 的椭圆选区 × 3 组偏移（含大半移出画布）× 有 / 无 `fill`，与逐像素朴素公式逐字节相同。
   - 蒙版服务层（`test_mask_service.cpp`）：`mask.add` 的回执（`structure: true`、`objects`、`channel: "mask"` 的整画布 rect、没有像素 rect、快照 `mask {enabled, default, generation}`、像素 generation 不变）；`mask.read` 默认整画布、部分出画布的裁剪、画布外为空、没有蒙版 → `NOT_FOUND`；11 种非法请求（重复 `mask.add`、没有蒙版的 `mask.*` 与 `channel: "mask"`、缺 `enabled`、未知 `from` / `channel`、`fill.flood` / `pixels.clear` 带蒙版通道、蒙版上不带颜色的橡皮）都不改 revision 与 journal；`selection` / `selection_inverse` 来源与 `selection.read` 的字节对应，没有选区时 `selection_inverse` 是全 0；`capabilities.list` 有 5 个新 op 与 `mask.read`。在蒙版上画：回执只有蒙版 rect、像素与像素 generation 不变、`mask.generation` 增大、`composite.read` 与导出 PNG 按 §5.8 变化（d = 0.5 处 G = 127）；一个事务里蒙版渐变 + 填充 + 整幅反相（缺省值变 0）；`mask.enable false`（`structure: true`、没有蒙版 rect、合成忽略蒙版）；4 次 undo 与 3 次 redo 逐字节恢复 / 重现蒙版与合成，undo 掉 `mask.add` 后快照没有 `mask`；journal 11 行带 `masks`，含一条 `mask: null`。跟随图层：平移（rect 是瓦片粒度的 `{0,0,286,256}`，露出区是缺省值）、整数 `layer.transform` 平移回来逐字节复原、复制（同样的字节、新的 generation）、向下合并后合成逐字节不变、两次画布大小（新区域是各自的缺省值）、图像大小、90° nearest 变换与定义逐像素相同、undo。`mask.apply` / 停用蒙版的合并 / 蒙版缩略图（512×256 左黑右白 → 64×32）。`pixels.move`：没有选区 → `INVALID_ARGUMENT`；移动后的 rect、`affected.selection`、快照选区 bounds、洞与目的地像素；undo 逐字节恢复像素与选区；带 `fill` 左移出画布；`dx = dy = 0` 经 `edit.validate` 给 1 条 warning；蒙版不随 `pixels.move` 移动。
+  - 滤镜（`test_filter.cpp`）：均匀图层模糊后逐字节不变；与朴素二维参考比较（σ < 2 精确核逐像素 ±1，σ ≥ 2 与朴素三次盒式 ±1，且与真高斯的平均 alpha 差 < 2）；单点扩散左右上下对称、σ = 1.5 时中心值等于精确权重的乘积；半覆盖选区下 k = 0 逐字节不变、k = 255 等于无选区结果；USM 让边缘两侧变亮 / 变暗、threshold 大于边缘差时不变、alpha 不变；服务层的 undo 逐字节复原、半径越界 / 未知 kind / 蒙版通道 / 文字图层的错误码。
   - 混合模式：13 种模式在 `(Cb, Cs) = (0.2, 0.6)`、`(0.8, 0.3)` 以及 color-dodge / color-burn / soft-light 的分支边界上与手算的 W3C 值比较（误差 ≤ 1e-5）；部分 alpha 的公式（multiply，ab = as = 0.5 → 0.30667）；`composite_region` 的字节结果（multiply 0.2×0.6 → 31，opacity 0.5 → 41，screen → 173）。
   - 事务：第二个 op 非法 → 文档与 revision 不变、journal 行数不变；`REVISION_CONFLICT`；缺 `document:write` 与 agent 未批准 → `PERMISSION_DENIED`；幂等重放（create / undo / 错误结果）与 256 个 key 的淘汰。
   - undo/redo：图层像素与合成逐字节恢复；undo 掉建层后 `deleted` / redo 后 `created`；新提交后 redo 分支丢弃；删除图层再 undo 恢复结构与像素；generation 单调增。

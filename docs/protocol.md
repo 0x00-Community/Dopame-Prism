@@ -160,6 +160,7 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 | `selection.translate` | — (document) | `{dx, dy}` integers §5.6 | — |
 | `selection.clear` | — (document) | `{}` (Deselect) | — |
 | `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
+| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask", radius, amount?, threshold?}` §5.11 | — |
 | `mask.add` | layer | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
 | `mask.delete` | layer | `{}` | — |
 | `mask.apply` | layer | `{}` multiplies the layer's alpha by the mask, then deletes the mask | — |
@@ -303,6 +304,27 @@ out(p)   = float(p) source-over hole(p)                   (§5 brush formula wit
 ### 5.10 Text layers
 
 A node with `"kind": "text"` carries `"text": {content, font, size, color: [r,g,b], x, y, align: "left" | "center" | "right", leading, antialias}` (`content` may contain `\n`; `size` and `leading` in document pixels; `x, y` is the anchor: the first baseline's left, centre or right point). The worker treats it as data: it does not shape or rasterize text. The page renders the text and sends the pixels: `rect` is `{x, y, w, h}` in document pixels and the binary is `w * h * 4` bytes of RGBA8 straight alpha, row-major (wrong size → `INVALID_ARGUMENT`). `text.create` makes a new layer whose pixels are the binary placed at `rect` (outside the canvas dropped; elsewhere transparent); `text.update` replaces the layer's text and all its pixels the same way. Both are undoable; the receipt has `structure: true` and the old ∪ new rects. Masks, opacity, blend modes, visibility, reorder, duplicate, translate (the anchor moves too), merge down (the result is `raster`) and compositing behave as for raster layers. Pixel-editing ops on a text layer (`stroke.apply`, `fill.*`, `gradient.apply`, `pixels.*`, `adjust.apply` on pixels, `layer.transform`) → `INVALID_ARGUMENT` with message `"rasterize the type layer first"`; the page offers `layer.rasterize` like Photoshop. `canvas.resize`/`canvas.crop` move the anchor; `image.resize` rasterizes text layers (v1).
+
+### 5.11 Filters (`filter.apply`)
+
+Destructive Filter menu commands on the target layer's pixels.
+
+| `kind` | params |
+|---|---|
+| `gaussian_blur` | `radius: 0.1..250` (px, Photoshop's Radius; σ = radius) |
+| `unsharp_mask` | `radius: 0.1..250`, `amount: 0..5` (Photoshop's Amount / 100), `threshold: 0..255` integer, default 0 |
+
+**Blur** `B(p)`: separable, horizontal then vertical, on premultiplied 32-bit float `(c·a, a)` with `c = v / 255`; samples outside the canvas repeat the nearest edge pixel (clamp) in each pass.
+- σ < 2: exact kernel over `t = -n..n`, `n = ceil(3σ)`, weights `exp(-t² / 2σ²)` normalised to sum 1.
+- σ ≥ 2: three successive box blurs per direction (the W3C Filter Effects approximation): `d = floor(σ · 3 · √(2π) / 4 + 0.5)`; odd `d`: three boxes of `d` taps centred; even `d`: boxes covering `[-d/2, d/2 - 1]`, `[-(d/2 - 1), d/2]`, then `[-d/2, d/2]` (sizes `d`, `d`, `d + 1`). Within 2 levels of the exact Gaussian on average; Photoshop's own kernel is not published either.
+
+The result is un-premultiplied (`a == 0` → transparent black) and stored as in §5.
+
+**Unsharp mask**: with `o` the original 8-bit colour, `b = floor(B_c · 255 + 0.5)` the blurred colour, `d = o - b` per channel: `o' = |d| >= threshold ? clamp(o + amount · d, 0, 255) : o`, stored rounded; alpha is unchanged.
+
+**Region and selection.** Gaussian blur works on the layer bounds grown by `ceil(3σ)` (blur spreads into transparent pixels), unsharp mask on the layer bounds; both ∩ canvas ∩ selection bounds. With selection coverage `k` the stored pixel is `mix_straight(original, filtered, k)` (§5.9); pixels with `k == 0` are bit-identical. `affected.rects`: that region. `channel: "mask"` → `UNSUPPORTED` (v1); text layers → `"rasterize the type layer first"` (§5.10); parameters out of range → `INVALID_ARGUMENT`.
+
+**Page preview.** While the dialog is open the page previews on the GPU with an exact Gaussian at the display level (blurring at a coarser level, at most 4, when σ / 2^level > 8, then sampling bilinearly). The preview is approximate. On OK the page commits `filter.apply` and replaces the preview with the worker's pixels in the same frame. There is no local GPU bake.
 
 ## 6. Compositing (display and export)
 
