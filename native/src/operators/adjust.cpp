@@ -46,6 +46,10 @@ struct Consts {
   float gradient_to[3] = {};
   bool preserve = true;
   std::array<std::array<float, 256>, 3> balance{};
+  float photo[3] = {};
+  float density = 0.0f;
+  float mixer[12] = {};
+  bool monochrome = false;
 };
 
 Consts consts_of(const AdjustParams &p) {
@@ -76,6 +80,14 @@ Consts consts_of(const AdjustParams &p) {
     c.gradient_to[i] = unorm8(static_cast<std::uint8_t>(p.gradient_to[static_cast<std::size_t>(i)]));
   }
   c.preserve = p.preserve_luminosity;
+  for (int i = 0; i < 3; ++i) {
+    c.photo[i] = unorm8(static_cast<std::uint8_t>(p.photo[static_cast<std::size_t>(i)]));
+  }
+  c.density = static_cast<float>(p.density) / 100.0f;
+  for (int i = 0; i < 12; ++i) {
+    c.mixer[i] = static_cast<float>(p.mixer[static_cast<std::size_t>(i)]) / 100.0f;
+  }
+  c.monochrome = p.monochrome;
   if (p.kind == AdjustKind::ColorBalance) {
     for (int l8 = 0; l8 < 256; ++l8) {
       float shift[3];
@@ -295,6 +307,37 @@ float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
     tb = v;
     break;
   }
+  case AdjustKind::PhotoFilter: {
+    // A coloured filter: the colour multiplied by the filter, mixed in by Density;
+    // Preserve Luminosity restores the HSL lightness (as Color Balance does).
+    float nr = r + (r * k.photo[0] - r) * k.density;
+    float ng = g + (g * k.photo[1] - g) * k.density;
+    float nb = b + (b * k.photo[2] - b) * k.density;
+    if (k.preserve) {
+      const int mx = std::max({q[0], q[1], q[2]});
+      const int mn = std::min({q[0], q[1], q[2]});
+      float h;
+      float s;
+      float l;
+      hsl_of(nr, ng, nb, h, s, l);
+      rgb_of(h, s, (static_cast<float>(mx) + static_cast<float>(mn)) / 510.0f, nr, ng, nb);
+    }
+    tr = nr;
+    tg = ng;
+    tb = nb;
+    break;
+  }
+  case AdjustKind::ChannelMixer: {
+    float o[3];
+    for (int c = 0; c < 3; ++c) {
+      const float *m = k.mixer + (k.monochrome ? 0 : c * 4);
+      o[c] = clamp01(r * m[0] + g * m[1] + b * m[2] + m[3]);
+    }
+    tr = o[0];
+    tg = o[1];
+    tb = o[2];
+    break;
+  }
   case AdjustKind::GradientMap: {
     const float y = static_cast<float>(299 * q[0] + 587 * q[1] + 114 * q[2]) / 255000.0f;
     tr = k.gradient_from[0] + (k.gradient_to[0] - k.gradient_from[0]) * y;
@@ -347,6 +390,8 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
   case AdjustKind::ColorBalance:
   case AdjustKind::BlackWhite:
   case AdjustKind::GradientMap:
+  case AdjustKind::PhotoFilter:
+  case AdjustKind::ChannelMixer:
     pixel_target(p.kind, k, rgb, r, g, b, out[0], out[1], out[2]);
     break;
   }
@@ -519,6 +564,12 @@ void process_row(const Job &job, std::uint8_t *px, const std::uint8_t *km, int n
   case AdjustKind::GradientMap:
     float_row_any<AdjustKind::GradientMap>(job.k, px, km, n);
     break;
+  case AdjustKind::PhotoFilter:
+    float_row_any<AdjustKind::PhotoFilter>(job.k, px, km, n);
+    break;
+  case AdjustKind::ChannelMixer:
+    float_row_any<AdjustKind::ChannelMixer>(job.k, px, km, n);
+    break;
   }
 }
 
@@ -581,6 +632,8 @@ constexpr std::pair<AdjustKind, const char *> kKindNames[] = {
     {AdjustKind::ColorBalance, "color_balance"},
     {AdjustKind::BlackWhite, "black_white"},
     {AdjustKind::GradientMap, "gradient_map"},
+    {AdjustKind::PhotoFilter, "photo_filter"},
+    {AdjustKind::ChannelMixer, "channel_mixer"},
 };
 
 }

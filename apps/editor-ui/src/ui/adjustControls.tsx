@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Adjustment } from '../core/types.ts'
-import { Field, Slider } from './widgets.tsx'
+import { Dropdown, Field, Slider } from './widgets.tsx'
 import { Check } from './chrome.tsx'
 
 // The controls of each adjustment kind, shared by the Image > Adjustments dialogs
@@ -311,6 +311,96 @@ function ColorBalanceControls(props: AdjustControlsProps) {
   )
 }
 
+// Photoshop's Photo Filter presets (Filter: list) with their colours.
+const PHOTO_FILTERS: ReadonlyArray<readonly [string, number, number, number]> = [
+  ['Warming Filter (85)', 236, 138, 0],
+  ['Warming Filter (LBA)', 250, 150, 0],
+  ['Warming Filter (81)', 235, 177, 19],
+  ['Cooling Filter (80)', 0, 109, 255],
+  ['Cooling Filter (LBB)', 0, 181, 255],
+  ['Cooling Filter (82)', 0, 181, 255],
+  ['Red', 234, 26, 26],
+  ['Orange', 243, 132, 23],
+  ['Yellow', 249, 227, 28],
+  ['Green', 25, 201, 25],
+  ['Cyan', 29, 203, 234],
+  ['Blue', 29, 53, 234],
+  ['Violet', 155, 29, 234],
+  ['Magenta', 227, 24, 227],
+  ['Sepia', 172, 122, 51],
+  ['Deep Red', 255, 0, 0],
+  ['Deep Blue', 0, 34, 205],
+  ['Deep Emerald', 0, 140, 0],
+  ['Deep Yellow', 255, 213, 0],
+  ['Underwater', 0, 194, 177],
+]
+
+// Photo Filter: the filter (or its colour), Density and Preserve Luminosity.
+function PhotoFilterControls(props: AdjustControlsProps) {
+  const { adj, onChange, onCommit } = props
+  const p = adj.params
+  const rgb = [p.filter_r ?? 236, p.filter_g ?? 138, p.filter_b ?? 0] as const
+  const current = PHOTO_FILTERS.find(([, r, g, b]) => r === rgb[0] && g === rgb[1] && b === rgb[2])?.[0] ?? 'Custom'
+  const set = (patch: Record<string, number>) => {
+    const next = { ...adj, params: { ...p, ...patch } }
+    onChange(next)
+    onCommit?.(next)
+  }
+  return (
+    <>
+      <Field label="Filter:">
+        <Dropdown<string>
+          value={current}
+          options={[...PHOTO_FILTERS.map(([name]) => ({ id: name, label: name })), ...(current === 'Custom' ? [{ id: 'Custom', label: 'Custom' }] : [])]}
+          width={190}
+          onChange={(name) => {
+            const f = PHOTO_FILTERS.find(([n]) => n === name)
+            if (f) set({ filter_r: f[1], filter_g: f[2], filter_b: f[3] })
+          }}
+        />
+        <span className="color-chip" style={{ background: hex(rgb[0], rgb[1], rgb[2]) }} />
+      </Field>
+      <SliderField {...props} label="Density:" name="density" min={1} max={100} fallback={25} />
+      <Check label="Preserve Luminosity" checked={(p.preserve ?? 1) !== 0} onChange={(on) => set({ preserve: on ? 1 : 0 })} />
+    </>
+  )
+}
+
+const OUTPUTS = [
+  { id: 'red', label: 'Red' },
+  { id: 'green', label: 'Green' },
+  { id: 'blue', label: 'Blue' },
+] as const
+
+// Channel Mixer: the output channel's source weights and constant; Monochrome makes
+// one grey output from the red row (Photoshop's Gray channel).
+function ChannelMixerControls(props: AdjustControlsProps) {
+  const { adj, onChange, onCommit } = props
+  const [output, setOutput] = useState<'red' | 'green' | 'blue'>('red')
+  const mono = (adj.params.monochrome ?? 0) !== 0
+  const row = mono ? 'red' : output
+  const total = ['r', 'g', 'b'].reduce((sum, c) => sum + (adj.params[`${row}_${c}`] ?? (row[0] === c ? 100 : 0)), 0)
+  const toggle = (on: boolean) => {
+    // Photoshop starts the grey mix at 40 / 40 / 20.
+    const next = { ...adj, params: { ...adj.params, monochrome: on ? 1 : 0, ...(on ? { red_r: 40, red_g: 40, red_b: 20, red_c: 0 } : {}) } }
+    onChange(next)
+    onCommit?.(next)
+  }
+  return (
+    <>
+      <Field label="Output Channel:">
+        {mono ? <span className="field-static">Gray</span> : <Dropdown<'red' | 'green' | 'blue'> value={output} options={OUTPUTS} width={120} onChange={setOutput} />}
+      </Field>
+      <Check label="Monochrome" checked={mono} onChange={toggle} />
+      <SliderField {...props} key={`${row}_r`} label="Red:" name={`${row}_r`} min={-200} max={200} fallback={row === 'red' ? 100 : 0} />
+      <SliderField {...props} key={`${row}_g`} label="Green:" name={`${row}_g`} min={-200} max={200} fallback={row === 'green' ? 100 : 0} />
+      <SliderField {...props} key={`${row}_b`} label="Blue:" name={`${row}_b`} min={-200} max={200} fallback={row === 'blue' ? 100 : 0} />
+      <span className={total === 100 ? 'muted' : 'warning-text'}>Total: {total > 0 ? '+' : ''}{total}%</span>
+      <SliderField {...props} key={`${row}_c`} label="Constant:" name={`${row}_c`} min={-200} max={200} />
+    </>
+  )
+}
+
 const hex = (r: number, g: number, b: number) => `rgb(${r}, ${g}, ${b})`
 
 // Gradient Map: the gradient (foreground to background by default) and Reverse.
@@ -408,6 +498,10 @@ export function AdjustControls(props: AdjustControlsProps) {
       )
     case 'gradient_map':
       return <GradientMapControls {...props} />
+    case 'photo_filter':
+      return <PhotoFilterControls {...props} />
+    case 'channel_mixer':
+      return <ChannelMixerControls {...props} />
     default:
       return <span className="muted">This adjustment has no settings.</span>
   }

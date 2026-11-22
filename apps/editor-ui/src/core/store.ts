@@ -113,6 +113,8 @@ export interface AppState {
     | 'colorBalance'
     | 'blackWhite'
     | 'gradientMap'
+    | 'photoFilter'
+    | 'channelMixer'
     | 'gaussianBlur'
     | 'unsharpMask'
     | 'addNoise'

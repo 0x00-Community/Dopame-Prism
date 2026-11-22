@@ -25,6 +25,9 @@ constexpr const char *kBalanceKeys[9] = {"shadow_r", "shadow_g", "shadow_b", "mi
 constexpr const char *kBwKeys[6] = {"reds", "yellows", "greens", "cyans", "blues", "magentas"};
 constexpr const char *kFromKeys[3] = {"from_r", "from_g", "from_b"};
 constexpr const char *kToKeys[3] = {"to_r", "to_g", "to_b"};
+constexpr const char *kPhotoKeys[3] = {"filter_r", "filter_g", "filter_b"};
+constexpr const char *kMixerKeys[12] = {"red_r",   "red_g",   "red_b",  "red_c",  "green_r", "green_g",
+                                        "green_b", "green_c", "blue_r", "blue_g", "blue_b",  "blue_c"};
 
 }
 
@@ -108,6 +111,17 @@ AdjustParams parse_adjust(const Json &args) {
       p.gradient_from[i] = adjust_int(args, kFromKeys[i], 0, 255, p.gradient_from[i]);
       p.gradient_to[i] = adjust_int(args, kToKeys[i], 0, 255, p.gradient_to[i]);
     }
+  } else if (p.kind == AdjustKind::PhotoFilter) {
+    for (std::size_t i = 0; i < 3; ++i) {
+      p.photo[i] = adjust_int(args, kPhotoKeys[i], 0, 255, p.photo[i]);
+    }
+    p.density = adjust_int(args, "density", 1, 100, 25);
+    p.preserve_luminosity = adjust_int(args, "preserve", 0, 1, 1) == 1;
+  } else if (p.kind == AdjustKind::ChannelMixer) {
+    for (std::size_t i = 0; i < 12; ++i) {
+      p.mixer[i] = adjust_int(args, kMixerKeys[i], -200, 200, p.mixer[i]);
+    }
+    p.monochrome = adjust_int(args, "monochrome", 0, 1, 0) == 1;
   }
   return p;
 }
@@ -168,6 +182,19 @@ Json adjust_json(const AdjustParams &p) {
       out[kFromKeys[i]] = p.gradient_from[i];
       out[kToKeys[i]] = p.gradient_to[i];
     }
+    break;
+  case AdjustKind::PhotoFilter:
+    for (std::size_t i = 0; i < 3; ++i) {
+      out[kPhotoKeys[i]] = p.photo[i];
+    }
+    out["density"] = p.density;
+    out["preserve"] = p.preserve_luminosity ? 1 : 0;
+    break;
+  case AdjustKind::ChannelMixer:
+    for (std::size_t i = 0; i < 12; ++i) {
+      out[kMixerKeys[i]] = p.mixer[i];
+    }
+    out["monochrome"] = p.monochrome ? 1 : 0;
     break;
   case AdjustKind::Invert:
   case AdjustKind::Desaturate:

@@ -555,6 +555,53 @@ TEST(other_and_stylize_filters) {
            std::string("INVALID_ARGUMENT"));
 }
 
+// Image > Adjustments > Channel Mixer and Photo Filter (protocol §5.7).
+TEST(channel_mixer_and_photo_filter) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  auto adjust = [&](Json args) { return d.commit({op("adjust.apply", bg, args)}); };
+  REQUIRE(d.commit({fill(bg, 200, 50, 10, 0, 0, kW, kH)}).ok());
+  // Swap red and blue.
+  REQUIRE(adjust({{"kind", "channel_mixer"}, {"red_r", 0}, {"red_b", 100}, {"blue_r", 100}, {"blue_b", 0}}).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 5, 5, 0), 10);
+  CHECK_EQ(px(p, 5, 5, 1), 50);
+  CHECK_EQ(px(p, 5, 5, 2), 200);
+  // A constant adds a share of white; Monochrome uses the red row for all channels.
+  REQUIRE(adjust({{"kind", "channel_mixer"}, {"green_c", 50}}).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 5, 5, 1) - 178) <= 1); // 50 + 127.5
+  REQUIRE(adjust({{"kind", "channel_mixer"}, {"monochrome", 1}, {"red_r", 40}, {"red_g", 40}, {"red_b", 20}}).ok());
+  p = env.read_layer(d.id, bg);
+  const int grey = static_cast<int>(std::lround(0.4 * 10 + 0.4 * 178 + 0.2 * 200));
+  CHECK(std::abs(px(p, 5, 5, 0) - grey) <= 1);
+  CHECK_EQ(px(p, 5, 5, 0), px(p, 5, 5, 2));
+  // Photo Filter at 100 % red without Preserve Luminosity multiplies by the filter.
+  REQUIRE(d.commit({fill(bg, 200, 100, 50, 0, 0, kW, kH)}).ok());
+  REQUIRE(adjust({{"kind", "photo_filter"},
+                  {"filter_r", 255},
+                  {"filter_g", 0},
+                  {"filter_b", 0},
+                  {"density", 100},
+                  {"preserve", 0}})
+              .ok());
+  p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 5, 5, 0), 200);
+  CHECK_EQ(px(p, 5, 5, 1), 0);
+  CHECK_EQ(px(p, 5, 5, 2), 0);
+  // With Preserve Luminosity a grey keeps its lightness and takes the filter's hue.
+  REQUIRE(d.commit({fill(bg, 128, 128, 128, 0, 0, kW, kH)}).ok());
+  REQUIRE(adjust({{"kind", "photo_filter"}, {"density", 50}}).ok());
+  p = env.read_layer(d.id, bg);
+  const int mx = std::max({px(p, 5, 5, 0), px(p, 5, 5, 1), px(p, 5, 5, 2)});
+  const int mn = std::min({px(p, 5, 5, 0), px(p, 5, 5, 1), px(p, 5, 5, 2)});
+  CHECK(std::abs((mx + mn) / 2 - 128) <= 1);
+  CHECK(px(p, 5, 5, 0) > px(p, 5, 5, 2)); // warming
+  CHECK_EQ(adjust({{"kind", "channel_mixer"}, {"red_r", 300}}).code(), std::string("INVALID_ARGUMENT"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);

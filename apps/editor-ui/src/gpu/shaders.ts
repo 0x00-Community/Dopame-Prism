@@ -222,6 +222,28 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       let grey = clamp(mn + (mid - mn) * w[sec] + (mx - mid) * w[primary[top]], 0.0, 1.0);
       return vec3<f32>(grey);
     }
+    case ADJ_PHOTO_FILTER: {
+      // The worker's photo filter: multiply by the filter, mixed by density (a.w);
+      // b.y: Preserve Luminosity restores the HSL lightness.
+      var n = c + (c * a.rgb - c) * a.w;
+      if (b.y != 0.0) {
+        let q = vec3<u32>(round(c * 255.0));
+        let mx = max(q.r, max(q.g, q.b));
+        let mn = min(q.r, min(q.g, q.b));
+        let hsl = hslOf(n);
+        n = rgbOf(hsl.x, hsl.y, f32(mx + mn) / 510.0);
+      }
+      return n;
+    }
+    case ADJ_CHANNEL_MIXER: {
+      let base = u32(b.x);
+      var o = vec3<f32>(0.0);
+      for (var ch = 0u; ch < 3u; ch++) {
+        let row = base + select(ch * 4u, 0u, a.x != 0.0);
+        o[ch] = clamp(c.r * lut[row] + c.g * lut[row + 1u] + c.b * lut[row + 2u] + lut[row + 3u], 0.0, 1.0);
+      }
+      return o;
+    }
     case ADJ_GRADIENT_MAP: {
       let q = vec3<u32>(round(c * 255.0));
       let y = f32(299u * q.r + 587u * q.g + 114u * q.b) / 255000.0;

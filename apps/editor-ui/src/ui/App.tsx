@@ -37,6 +37,8 @@ import {
   BoxBlurDialog,
   MotionBlurDialog,
   HighPassDialog,
+  PhotoFilterDialog,
+  ChannelMixerDialog,
   ExtremeDialog,
   EmbossDialog,
 } from './dialogs.tsx'
@@ -250,6 +252,8 @@ export function App() {
       {dialog === 'boxBlur' ? <BoxBlurDialog /> : null}
       {dialog === 'motionBlur' ? <MotionBlurDialog /> : null}
       {dialog === 'highPass' ? <HighPassDialog /> : null}
+      {dialog === 'photoFilter' ? <PhotoFilterDialog /> : null}
+      {dialog === 'channelMixer' ? <ChannelMixerDialog /> : null}
       {dialog === 'minimum' ? <ExtremeDialog kind="minimum" /> : null}
       {dialog === 'maximum' ? <ExtremeDialog kind="maximum" /> : null}
       {dialog === 'emboss' ? <EmbossDialog /> : null}

@@ -26,7 +26,9 @@ enum class AdjustKind : std::uint8_t {
   Vibrance,
   ColorBalance,
   BlackWhite,
-  GradientMap
+  GradientMap,
+  PhotoFilter,
+  ChannelMixer
 };
 
 struct AdjustParams {
@@ -55,6 +57,14 @@ struct AdjustParams {
   std::array<int, 6> bw{40, 60, 40, 60, 20, 80}; // reds, yellows, greens, cyans, blues, magentas (%)
   std::array<int, 3> gradient_from{0, 0, 0};
   std::array<int, 3> gradient_to{255, 255, 255};
+  // Photo Filter: the filter colour and Density (%); Preserve Luminosity is
+  // `preserve_luminosity`. Default: Photoshop's Warming Filter (85) at 25 %.
+  std::array<int, 3> photo{236, 138, 0};
+  int density = 25;
+  // Channel Mixer: per output channel (red, green, blue) the source red, green and blue
+  // weights and the constant, in %; Monochrome uses the red row for all three.
+  std::array<int, 12> mixer{100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 100, 0};
+  bool monochrome = false;
 };
 
 // Color Balance's per-channel shift for a pixel of 8-bit HSL lightness `l8`

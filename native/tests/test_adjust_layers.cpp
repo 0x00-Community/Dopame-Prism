@@ -145,6 +145,8 @@ TEST(adjustment_layers_composite_like_the_reference) {
       {{"kind", "hue_saturation"}, {"hue", 70}, {"saturation", -40}, {"lightness", 20}},
       {{"kind", "brightness_contrast"}, {"brightness", 40}, {"contrast", 30}},
       {{"kind", "posterize"}, {"levels", 4}},
+      {{"kind", "photo_filter"}, {"density", 60}, {"filter_r", 0}, {"filter_g", 109}, {"filter_b", 255}},
+      {{"kind", "channel_mixer"}, {"red_r", 50}, {"red_g", 50}, {"green_b", -40}, {"blue_c", 30}},
   };
   Json lut = Json::array();
   for (int i = 0; i < 256; ++i) {

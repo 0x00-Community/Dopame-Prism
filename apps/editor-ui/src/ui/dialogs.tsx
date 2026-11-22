@@ -100,6 +100,8 @@ export const VibranceDialog = () => <AdjustDialog kind="vibrance" title="Vibranc
 export const ColorBalanceDialog = () => <AdjustDialog kind="color_balance" title="Color Balance" size="medium" />
 export const BlackWhiteDialog = () => <AdjustDialog kind="black_white" title="Black and White" size="medium" />
 export const GradientMapDialog = () => <AdjustDialog kind="gradient_map" title="Gradient Map" size="medium" />
+export const PhotoFilterDialog = () => <AdjustDialog kind="photo_filter" title="Photo Filter" size="medium" />
+export const ChannelMixerDialog = () => <AdjustDialog kind="channel_mixer" title="Channel Mixer" size="medium" />
 
 // Photoshop's Gradient Map starts from the foreground and background colors.
 function initialAdjustment(kind: AdjustKind): Adjustment {

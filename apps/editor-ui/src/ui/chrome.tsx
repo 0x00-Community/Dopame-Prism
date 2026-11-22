@@ -112,6 +112,8 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Hue/Saturation…', keys: '⌘U', run: () => store.set({ dialog: 'hueSaturation' }) },
             { label: 'Color Balance…', keys: '⌘B', run: () => store.set({ dialog: 'colorBalance' }) },
             { label: 'Black & White…', keys: '⌥⇧⌘B', run: () => store.set({ dialog: 'blackWhite' }) },
+            { label: 'Photo Filter…', run: () => store.set({ dialog: 'photoFilter' }) },
+            { label: 'Channel Mixer…', run: () => store.set({ dialog: 'channelMixer' }) },
             'separator',
             { label: 'Invert', keys: '⌘I', run: () => actions.applyAdjust({ kind: 'invert', params: {} }) },
             { label: 'Posterize…', run: () => store.set({ dialog: 'posterize' }) },

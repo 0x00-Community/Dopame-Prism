@@ -236,6 +236,8 @@ export type AdjustKind =
   | 'color_balance'
   | 'black_white'
   | 'gradient_map'
+  | 'photo_filter'
+  | 'channel_mixer'
 
 export interface Adjustment {
   readonly kind: AdjustKind

@@ -75,6 +75,8 @@ export const ADJUST_CODES = {
   color_balance: 11,
   black_white: 12,
   gradient_map: 13,
+  photo_filter: 14,
+  channel_mixer: 15,
 } as const satisfies Record<AdjustKind, number>
 
 export const ADJUST_CONSTS = Object.entries(ADJUST_CODES)

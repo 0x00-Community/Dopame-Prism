@@ -18,6 +18,8 @@ export const ADJUST_LABELS: Record<AdjustKind, string> = {
   color_balance: 'Color Balance',
   black_white: 'Black & White',
   gradient_map: 'Gradient Map',
+  photo_filter: 'Photo Filter',
+  channel_mixer: 'Channel Mixer',
 }
 
 // Layer > New Adjustment Layer, in Photoshop's order (Desaturate is not one).
@@ -30,6 +32,8 @@ export const LAYER_ADJUSTMENTS: readonly AdjustKind[] = [
   'hue_saturation',
   'color_balance',
   'black_white',
+  'photo_filter',
+  'channel_mixer',
   'invert',
   'posterize',
   'threshold',
@@ -64,10 +68,17 @@ export function defaultAdjustment(kind: AdjustKind): Adjustment {
       return { kind, params: { reds: 40, yellows: 60, greens: 40, cyans: 60, blues: 20, magentas: 80 } }
     case 'gradient_map':
       return { kind, params: { from_r: 0, from_g: 0, from_b: 0, to_r: 255, to_g: 255, to_b: 255 } }
+    case 'photo_filter':
+      return { kind, params: { filter_r: 236, filter_g: 138, filter_b: 0, density: 25, preserve: 1 } }
+    case 'channel_mixer':
+      return { kind, params: { ...Object.fromEntries(MIXER_KEYS.map((k, i) => [k, i % 5 === 0 ? 100 : 0])), monochrome: 0 } }
     default:
       return { kind, params: {} }
   }
 }
+
+// Channel Mixer: per output channel the red, green, blue weights and the constant (%).
+export const MIXER_KEYS = ['red_r', 'red_g', 'red_b', 'red_c', 'green_r', 'green_g', 'green_b', 'green_c', 'blue_r', 'blue_g', 'blue_b', 'blue_c'] as const
 
 export const BALANCE_KEYS = ['shadow_r', 'shadow_g', 'shadow_b', 'mid_r', 'mid_g', 'mid_b', 'high_r', 'high_g', 'high_b'] as const
 
@@ -96,6 +107,7 @@ export function colorBalanceTable(params: Readonly<Record<string, number>>): num
 export function adjustTable(adj: Adjustment): readonly number[] | null {
   if (adj.kind === 'curves') return adj.lut ?? null
   if (adj.kind === 'color_balance') return colorBalanceTable(adj.params)
+  if (adj.kind === 'channel_mixer') return MIXER_KEYS.map((k, i) => (adj.params[k] ?? (i % 5 === 0 ? 100 : 0)) / 100)
   return null
 }
 
