@@ -2,6 +2,7 @@
 
 #include "editor/args.hpp"
 #include "editor/image_codec.hpp"
+#include "editor/layer_mask.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/sha256.hpp"
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <unordered_map>
 
 namespace editor {
@@ -28,6 +30,102 @@ void check_output_size(const IRect &rect) {
   std::size_t bytes = static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4;
   if (bytes > kMaxBinBytes) {
     fail(StatusCode::OutOfBudget, "result of " + std::to_string(bytes) + " bytes exceeds max_bin; read a smaller rect");
+  }
+}
+
+constexpr int kMaxReadLevel = 4;
+
+int parse_level(const Json &payload) {
+  std::int64_t level = get_int_or(payload, "level", 0);
+  if (level < 0 || level > kMaxReadLevel) {
+    fail(StatusCode::InvalidArgument, "level must be between 0 and 4");
+  }
+  return static_cast<int>(level);
+}
+
+IRect level_canvas(int width, int height, int level) {
+  const int n = 1 << level;
+  return {0, 0, (width + n - 1) / n, (height + n - 1) / n};
+}
+
+void read_level_rgba(const Raster &raster, const IRect &rect, int level, std::uint8_t *dst, std::size_t stride,
+                     ThreadPool &pool) {
+  const int n = 1 << level;
+  pool.parallel_for(static_cast<std::size_t>(rect.h), [&](std::size_t i) {
+    const int oy = rect.y + static_cast<int>(i);
+    const int y0 = oy * n;
+    const int y1 = std::min(raster.height(), y0 + n);
+    const int ty = y0 / kTileSize;
+    std::uint8_t *row = dst + i * stride;
+    for (int ox = rect.x; ox < rect.right(); ++ox) {
+      const int x0 = ox * n;
+      const int x1 = std::min(raster.width(), x0 + n);
+      const int tx = x0 / kTileSize;
+      std::uint8_t *o = row + static_cast<std::size_t>(ox - rect.x) * 4;
+      const Tile *tile = raster.tile(tx, ty);
+      if (!tile) {
+        std::memset(o, 0, 4);
+        continue;
+      }
+      std::uint64_t sr = 0;
+      std::uint64_t sg = 0;
+      std::uint64_t sb = 0;
+      std::uint64_t sa = 0;
+      for (int y = y0; y < y1; ++y) {
+        const std::uint8_t *p = tile->px + (static_cast<std::size_t>(y - ty * kTileSize) * kTileSize +
+                                            static_cast<std::size_t>(x0 - tx * kTileSize)) *
+                                               4;
+        for (int x = x0; x < x1; ++x, p += 4) {
+          const std::uint64_t a = p[3];
+          sr += p[0] * a;
+          sg += p[1] * a;
+          sb += p[2] * a;
+          sa += a;
+        }
+      }
+      const std::uint64_t count = static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0);
+      if (sa == 0) {
+        std::memset(o, 0, 4);
+        continue;
+      }
+      o[0] = static_cast<std::uint8_t>((2 * sr + sa) / (2 * sa));
+      o[1] = static_cast<std::uint8_t>((2 * sg + sa) / (2 * sa));
+      o[2] = static_cast<std::uint8_t>((2 * sb + sa) / (2 * sa));
+      o[3] = static_cast<std::uint8_t>((2 * sa + count) / (2 * count));
+    }
+  });
+}
+
+void read_level_mask(const LayerMask &mask, int width, int height, const IRect &rect, int level, std::uint8_t *dst,
+                     std::size_t stride, ThreadPool &pool) {
+  const int n = 1 << level;
+  constexpr int kBandRows = 64;
+  for (int band = rect.y; band < rect.bottom(); band += kBandRows) {
+    const int rows = std::min(kBandRows, rect.bottom() - band);
+    const IRect src = clip_rect64(static_cast<std::int64_t>(rect.x) * n, static_cast<std::int64_t>(band) * n,
+                                  static_cast<std::int64_t>(rect.w) * n, static_cast<std::int64_t>(rows) * n,
+                                  IRect{0, 0, width, height});
+    std::vector<std::uint8_t> full(static_cast<std::size_t>(src.w) * static_cast<std::size_t>(src.h));
+    read_layer_mask(mask, src, full.data(), static_cast<std::size_t>(src.w), pool);
+    pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t i) {
+      const int oy = band + static_cast<int>(i);
+      std::uint8_t *row = dst + static_cast<std::size_t>(oy - rect.y) * stride;
+      const int y0 = oy * n - src.y;
+      const int y1 = std::min(src.h, y0 + n);
+      for (int ox = rect.x; ox < rect.right(); ++ox) {
+        const int x0 = ox * n - src.x;
+        const int x1 = std::min(src.w, x0 + n);
+        std::uint64_t sum = 0;
+        for (int y = y0; y < y1; ++y) {
+          const std::uint8_t *p = full.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(src.w);
+          for (int x = x0; x < x1; ++x) {
+            sum += p[x];
+          }
+        }
+        const std::uint64_t count = static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0);
+        row[ox - rect.x] = static_cast<std::uint8_t>(count ? (2 * sum + count) / (2 * count) : mask.value);
+      }
+    });
   }
 }
 
@@ -426,13 +524,19 @@ Reply Kernel::layer_read(const Json &payload) {
     fail(StatusCode::NotFound, "layer " + layer_id + " not found");
   }
   const Layer &layer = doc.state.layers[static_cast<std::size_t>(idx)];
-  IRect canvas{0, 0, doc.state.width, doc.state.height};
+  const int level = parse_level(payload);
+  IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
   check_output_size(rect);
   Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
-  read_pixels(layer.raster, rect, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
+  if (level == 0) {
+    read_pixels(layer.raster, rect, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
+  } else {
+    read_level_rgba(layer.raster, rect, level, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
+  }
   Json result = read_result(rect);
   result["generation"] = layer.generation;
+  result["level"] = level;
   return {std::move(result), std::move(blob)};
 }
 
@@ -481,7 +585,8 @@ Reply Kernel::mask_read(const Json &payload) {
     fail(StatusCode::NotFound, "layer " + layer_id + " not found");
   }
   const Layer &layer = doc.state.layers[static_cast<std::size_t>(idx)];
-  IRect canvas{0, 0, doc.state.width, doc.state.height};
+  const int level = parse_level(payload);
+  IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
   if (!layer.mask) {
     fail(StatusCode::NotFound, "layer " + layer_id + " has no mask");
@@ -493,12 +598,18 @@ Reply Kernel::mask_read(const Json &payload) {
   Blob blob;
   if (!rect.empty()) {
     blob = make_blob(bytes);
-    read_layer_mask(*layer.mask, rect, blob.bytes(), static_cast<std::size_t>(rect.w), pool_);
+    if (level == 0) {
+      read_layer_mask(*layer.mask, rect, blob.bytes(), static_cast<std::size_t>(rect.w), pool_);
+    } else {
+      read_level_mask(*layer.mask, doc.state.width, doc.state.height, rect, level, blob.bytes(),
+                      static_cast<std::size_t>(rect.w), pool_);
+    }
   }
   Json result{{"rect", rect_json(rect)},
               {"stride", rect.empty() ? 0 : rect.w},
               {"format", "r8"},
-              {"generation", layer.mask->generation}};
+              {"generation", layer.mask->generation},
+              {"level", level}};
   return {std::move(result), std::move(blob)};
 }
 

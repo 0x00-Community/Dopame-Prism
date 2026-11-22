@@ -62,10 +62,10 @@ Side-effecting methods (`document.create`, `document.open_png`, `document.open`,
 | `asset.commit` | `{asset_id, chunks_sha256?, sha256?}` | AssetRef | — |
 | `asset.read` | `{asset_id, offset, length ≤ max_chunk}` | `{asset_id, offset, length, size}` | out: `length` bytes from `offset` |
 | `asset.release` / `asset.abort` | `{asset_id}` | `{}` | — |
-| `layer.read` | `{document_id, layer_id, rect{x,y,w,h}}` | `{rect, stride, format: "rgba8", alpha: "straight", generation}` | out: RGBA8 rows of `rect ∩ canvas` (`rect` in the result is the clipped one; `stride = w*4`) |
+| `layer.read` | `{document_id, layer_id, rect{x,y,w,h}, level?: 0..4}` | `{rect, stride, format: "rgba8", alpha: "straight", generation, level}` | out: RGBA8 rows of `rect ∩ canvas` (`rect` in the result is the clipped one; `stride = w*4`). With `level` L > 0, `rect` and the canvas are in level-L pixels (`ceil(width / 2^L)` × `ceil(height / 2^L)`) and each pixel is the box average of its 2^L × 2^L block inside the canvas: `a = round(Σa / n)`, `c = round(Σ(c·a) / Σa)` (premultiplied), `(0,0,0,0)` when `Σa = 0` |
 | `composite.read` | `{document_id, rect}` | same as `layer.read` (without `generation`) | out: RGBA8 composite (§6) |
 | `selection.read` | `{document_id, rect?}` | `{rect, stride, format: "r8", generation}` | out: 8-bit selection coverage rows of `rect ∩ canvas` (`stride = w`); no `rect` = the selection bounds; no selection → `rect` with `w = h = 0` and no bytes (§5.6) |
-| `mask.read` | `{document_id, layer_id, rect?}` | `{rect, stride, format: "r8", generation}` | out: the layer mask's 8-bit values over `rect ∩ canvas` (`stride = w`), including the default value where nothing is stored; no `rect` = the whole canvas; no mask → `NOT_FOUND` (§5.8) |
+| `mask.read` | `{document_id, layer_id, rect?, level?: 0..4}` | `{rect, stride, format: "r8", generation, level}` | out: the layer mask's 8-bit values over `rect ∩ canvas` (`stride = w`), including the default value where nothing is stored; no `rect` = the whole canvas; no mask → `NOT_FOUND` (§5.8). `level` as for `layer.read`, value `round(Σm / n)` |
 | `layer.thumbnail` | `{document_id, layer_id, max: 64, channel?: "mask"}` | `{width, height}` | out: RGBA8, aspect-fit into `max × max`, box filtered |
 | `edit.validate` | `{document_id, transaction}` | `{warnings[]}` or error | — |
 | `edit.commit` | `{document_id, transaction}` | receipt | in: op binaries (see `image.place`) |

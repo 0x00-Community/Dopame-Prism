@@ -6,6 +6,8 @@
 #include "editor/png_codec.hpp"
 #include "editor/sha256.hpp"
 
+#include <algorithm>
+#include <cstring>
 #include <random>
 #include <string>
 #include <vector>
@@ -408,4 +410,72 @@ TEST(service_open_place_and_export_through_assets) {
   CHECK(env.call("asset.release", {{"asset_id", out_id}}).ok());
   CHECK_EQ(env.call("asset.read", {{"asset_id", out_id}}).code(), std::string("NOT_FOUND"));
   CHECK_EQ(env.call("document.open", {{"asset_id", "A999"}}).code(), std::string("NOT_FOUND"));
+}
+
+TEST(service_level_reads_box_filter_premultiplied) {
+  Env env;
+  const int w = 1000;
+  const int h = 700;
+  std::mt19937 rng(21);
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    px[i] = static_cast<std::uint8_t>(rng());
+    px[i + 1] = static_cast<std::uint8_t>(rng());
+    px[i + 2] = static_cast<std::uint8_t>(rng());
+    const unsigned r = rng() % 4;
+    px[i + 3] = r == 0 ? 0 : r == 1 ? 255 : static_cast<std::uint8_t>(rng());
+  }
+  std::vector<std::uint8_t> png = to_vector(encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, nullptr));
+  Call opened = env.call("document.open_png", {{"name", "lv"}}, png);
+  REQUIRE(opened.ok());
+  std::string doc = opened.result()["document_id"];
+  std::string layer = opened.result()["nodes"][0]["id"];
+  std::vector<std::uint8_t> base = env.read_layer(doc, layer);
+  REQUIRE(base == px);
+  for (int level = 1; level <= 4; ++level) {
+    const int n = 1 << level;
+    const int lw = (w + n - 1) / n;
+    const int lh = (h + n - 1) / n;
+    Call r = env.call("layer.read", {{"document_id", doc}, {"layer_id", layer}, {"level", level}, {"rect", {{"x", 0}, {"y", 0}, {"w", 4096}, {"h", 4096}}}});
+    REQUIRE(r.ok());
+    CHECK_EQ(r.result()["rect"]["w"].get<int>(), lw);
+    CHECK_EQ(r.result()["rect"]["h"].get<int>(), lh);
+    int bad = 0;
+    for (int oy = 0; oy < lh; ++oy) {
+      for (int ox = 0; ox < lw; ++ox) {
+        std::uint64_t s[4] = {0, 0, 0, 0};
+        std::uint64_t count = 0;
+        for (int y = oy * n; y < std::min(h, oy * n + n); ++y) {
+          for (int x = ox * n; x < std::min(w, ox * n + n); ++x) {
+            const std::uint8_t *p = &px[(static_cast<std::size_t>(y) * w + x) * 4];
+            s[0] += p[0] * p[3];
+            s[1] += p[1] * p[3];
+            s[2] += p[2] * p[3];
+            s[3] += p[3];
+            ++count;
+          }
+        }
+        std::uint8_t e[4] = {0, 0, 0, 0};
+        if (s[3]) {
+          for (int c = 0; c < 3; ++c) {
+            e[c] = static_cast<std::uint8_t>((2 * s[c] + s[3]) / (2 * s[3]));
+          }
+          e[3] = static_cast<std::uint8_t>((2 * s[3] + count) / (2 * count));
+        }
+        const std::uint8_t *g = r.binary.bytes() + (static_cast<std::size_t>(oy) * lw + ox) * 4;
+        if (std::memcmp(g, e, 4) != 0) {
+          ++bad;
+        }
+      }
+    }
+    CHECK_EQ(bad, 0);
+  }
+  Call masked = env.commit(doc, opened.result()["revision"].get<std::uint64_t>(), Json::array({{{"op", "mask.add"}, {"target_id", layer}, {"args", {{"from", "reveal_all"}}}}}));
+  REQUIRE(masked.ok());
+  Call m1 = env.call("mask.read", {{"document_id", doc}, {"layer_id", layer}, {"level", 3}});
+  REQUIRE(m1.ok());
+  CHECK_EQ(m1.result()["rect"]["w"].get<int>(), 125);
+  CHECK_EQ(m1.result()["rect"]["h"].get<int>(), 88);
+  CHECK(std::all_of(m1.binary.bytes(), m1.binary.bytes() + m1.binary.size, [](std::uint8_t v) { return v == 255; }));
+  CHECK_EQ(env.call("layer.read", {{"document_id", doc}, {"layer_id", layer}, {"level", 5}}).code(), std::string("INVALID_ARGUMENT"));
 }
