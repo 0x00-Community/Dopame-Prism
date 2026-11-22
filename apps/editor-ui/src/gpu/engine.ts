@@ -80,6 +80,8 @@ export interface ViewState {
 const META_STRIDE = 48
 const STROKE_PAGE_BYTES = 256 * 256 * 4
 const STROKE_PAGES_INITIAL = 16
+const MAX_LEVEL = 4
+const REGION_MARGIN = 0.25
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
 
 export function union(a: Rect | null, b: Rect | null): Rect | null {
@@ -186,7 +188,8 @@ export class DocGpu {
   #capacity: number
   readonly #slots = new Map<string, number>()
   readonly #free: number[] = []
-  readonly #composite: GPUTexture
+  #composite: GPUTexture
+  #region: { level: number; x: number; y: number; w: number; h: number } | null = null
   #stroke: GPUBuffer
   readonly #strokeTable: GPUBuffer
   readonly #strokeCpu: Uint32Array<ArrayBuffer>
@@ -220,12 +223,7 @@ export class DocGpu {
     this.#capacity = 4
     this.#layers = new PageAtlas(device, width, height, 'rgba8unorm', 0, GPUTextureUsage.STORAGE_BINDING, this.#capacity)
     this.#masks = new PageAtlas(device, width, height, 'r8unorm', 255, GPUTextureUsage.RENDER_ATTACHMENT, this.#capacity)
-    this.#composite = device.createTexture({
-      label: 'composite',
-      size: { width, height },
-      format: 'rgba8unorm',
-      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
-    })
+    this.#composite = this.#createComposite(1, 1)
     this.#selection = this.#createSelection(1, 1)
     this.#lut = device.createBuffer({ label: 'curves lut', size: 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#stroke = this.#createStroke(STROKE_PAGES_INITIAL)
@@ -235,17 +233,53 @@ export class DocGpu {
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#stampUniform = uniform('stamp', 64)
-    this.#compositeUniform = uniform('composite', 176)
+    this.#compositeUniform = uniform('composite', 192)
     this.#bakeUniform = uniform('bake', 80)
-    this.#viewUniform = uniform('view', 128)
+    this.#viewUniform = uniform('view', 160)
   }
 
   get memoryBytes(): number {
-    return this.#layers.bytes + this.#masks.bytes + this.width * this.height * 4 + this.#stroke.size + this.#selection.width * this.#selection.height
+    return this.#layers.bytes + this.#masks.bytes + this.#composite.width * this.#composite.height * 4 + this.#stroke.size + this.#selection.width * this.#selection.height
   }
 
-  get residentPages(): { layers: number; masks: number; stroke: number } {
-    return { layers: this.#layers.pagesInUse, masks: this.#masks.pagesInUse, stroke: this.#strokePages }
+  get residentPages(): { layers: number; masks: number; stroke: number; level: number; view: number } {
+    return { layers: this.#layers.pagesInUse, masks: this.#masks.pagesInUse, stroke: this.#strokePages, level: this.#region?.level ?? 0, view: this.#composite.width * this.#composite.height }
+  }
+
+  #createComposite(width: number, height: number): GPUTexture {
+    return this.engine.device.createTexture({
+      label: `composite ${width}x${height}`,
+      size: { width, height },
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
+    })
+  }
+
+  #updateRegion(view: ViewState, cw: number, ch: number): void {
+    const s = view.zoom * view.dpr
+    const level = Math.max(0, Math.min(MAX_LEVEL, Math.floor(Math.log2(1 / s) + 1e-9)))
+    const n = 2 ** level
+    const lw = Math.ceil(this.width / n)
+    const lh = Math.ceil(this.height / n)
+    const clampTo = (v: number, hi: number) => Math.max(0, Math.min(hi, v))
+    let x0 = clampTo(Math.floor(-view.panX / s / n), lw)
+    let y0 = clampTo(Math.floor(-view.panY / s / n), lh)
+    let x1 = clampTo(Math.ceil((cw - view.panX) / s / n), lw)
+    let y1 = clampTo(Math.ceil((ch - view.panY) / s / n), lh)
+    if (x1 <= x0 || y1 <= y0) [x0, y0, x1, y1] = [0, 0, Math.min(1, lw), Math.min(1, lh)]
+    const r = this.#region
+    if (r && r.level === level && x0 >= r.x && y0 >= r.y && x1 <= r.x + r.w && y1 <= r.y + r.h) return
+    const mx = Math.ceil((x1 - x0) * REGION_MARGIN) + 64
+    const my = Math.ceil((y1 - y0) * REGION_MARGIN) + 64
+    const x = Math.max(0, x0 - mx)
+    const y = Math.max(0, y0 - my)
+    const next = { level, x, y, w: Math.min(lw, x1 + mx) - x, h: Math.min(lh, y1 + my) - y }
+    if (this.#composite.width !== next.w || this.#composite.height !== next.h) {
+      this.#composite.destroy()
+      this.#composite = this.#createComposite(next.w, next.h)
+    }
+    this.#region = next
+    this.#dirty = { x: 0, y: 0, w: this.width, h: this.height }
   }
 
   attach(canvas: HTMLCanvasElement): void {
@@ -720,8 +754,19 @@ export class DocGpu {
 
   #encodeComposite(encoder: GPUCommandEncoder): void {
     const dirty = this.#dirty
-    if (!dirty) return
+    const region = this.#region
+    if (!dirty || !region) return
     this.#dirty = null
+    const n = 2 ** region.level
+    const x0 = Math.max(region.x, Math.floor(dirty.x / n))
+    const y0 = Math.max(region.y, Math.floor(dirty.y / n))
+    const x1 = Math.min(region.x + region.w, Math.ceil((dirty.x + dirty.w) / n))
+    const y1 = Math.min(region.y + region.h, Math.ceil((dirty.y + dirty.h) / n))
+    if (x1 <= x0 || y1 <= y0) return
+    this.#compositePass(encoder, this.#composite, this.#compositeUniform, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, region, region.level)
+  }
+
+  #compositePass(encoder: GPUCommandEncoder, target: GPUTexture, uniform: GPUBuffer, dirty: Rect, origin: { x: number; y: number }, level: number): void {
     const device = this.engine.device
     const count = this.#order.length
     const metaBytes = Math.max(1, count) * META_STRIDE
@@ -748,7 +793,7 @@ export class DocGpu {
     })
     device.queue.writeBuffer(this.#metaBuffer, 0, metas)
     const stroke = this.#strokeStyle
-    const data = new ArrayBuffer(176)
+    const data = new ArrayBuffer(192)
     const u = new Uint32Array(data)
     const f = new Float32Array(data)
     const i32 = new Int32Array(data)
@@ -775,7 +820,9 @@ export class DocGpu {
     u[10] = this.#selBounds ? 1 : 0
     if (stroke) f.set([stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1], 12)
     i32.set(this.#selRect(), 40)
-    device.queue.writeBuffer(this.#compositeUniform, 0, data)
+    i32.set([origin.x, origin.y], 44)
+    u[46] = level
+    device.queue.writeBuffer(uniform, 0, data)
     const pass = encoder.beginComputePass({ label: 'composite' })
     pass.setPipeline(this.engine.compositePipeline)
     pass.setBindGroup(
@@ -786,8 +833,8 @@ export class DocGpu {
           { binding: 0, resource: this.#layers.texture.createView({ dimension: '2d-array' }) },
           { binding: 1, resource: { buffer: this.#metaBuffer } },
           { binding: 2, resource: { buffer: this.#stroke } },
-          { binding: 3, resource: this.#composite.createView() },
-          { binding: 4, resource: { buffer: this.#compositeUniform } },
+          { binding: 3, resource: target.createView() },
+          { binding: 4, resource: { buffer: uniform } },
           { binding: 5, resource: this.#selection.createView() },
           { binding: 6, resource: this.#masks.texture.createView({ dimension: '2d-array' }) },
           { binding: 7, resource: { buffer: this.#lut } },
@@ -809,8 +856,9 @@ export class DocGpu {
     const device = this.engine.device
     const encoder = device.createCommandEncoder({ label: 'frame' })
     this.#encodeStamps(encoder)
+    this.#updateRegion(view, canvas.width, canvas.height)
     this.#encodeComposite(encoder)
-    const data = new ArrayBuffer(128)
+    const data = new ArrayBuffer(160)
     const f = new Float32Array(data)
     const u = new Uint32Array(data)
     const sel = this.#selBounds
@@ -824,6 +872,8 @@ export class DocGpu {
     u[22] = view.line ? 1 : 0
     if (view.line) f.set([view.line.x0, view.line.y0, view.line.x1, view.line.y1], 24)
     f.set(view.selectionOffset, 28)
+    const region = this.#region
+    if (region) f.set([region.x, region.y, region.w, region.h, 2 ** region.level], 32)
     device.queue.writeBuffer(this.#viewUniform, 0, data)
     const pass = encoder.beginRenderPass({
       label: 'display',
@@ -853,10 +903,14 @@ export class DocGpu {
     const device = this.engine.device
     const bytesPerRow = Math.ceil((rect.w * 4) / 256) * 256
     const buffer = device.createBuffer({ size: bytesPerRow * rect.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+    const target = this.#createComposite(rect.w, rect.h)
+    const uniform = device.createBuffer({ label: 'composite readback', size: 192, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     const encoder = device.createCommandEncoder({ label: 'readback' })
-    this.#encodeComposite(encoder)
-    encoder.copyTextureToBuffer({ texture: this.#composite, origin: { x: rect.x, y: rect.y } }, { buffer, bytesPerRow, rowsPerImage: rect.h }, { width: rect.w, height: rect.h })
+    this.#compositePass(encoder, target, uniform, rect, rect, 0)
+    encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow, rowsPerImage: rect.h }, { width: rect.w, height: rect.h })
     this.#submit(encoder)
+    target.destroy()
+    uniform.destroy()
     await buffer.mapAsync(GPUMapMode.READ)
     const mapped = new Uint8Array(buffer.getMappedRange())
     const out = new Uint8Array(rect.w * rect.h * 4)

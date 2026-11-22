@@ -263,6 +263,9 @@ struct Params {
   fpad1: u32,
   fill: vec4<f32>,
   selRect: vec4<i32>,
+  region: vec2<i32>,
+  level: u32,
+  lpad: u32,
 }
 
 ${PAGES}
@@ -326,10 +329,7 @@ fn bilinear(slot: i32, s: vec2<f32>, canvas: vec2<i32>) -> vec4<f32> {
   return vec4<f32>(v.rgb / v.a, v.a);
 }
 
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-  if (gid.x >= P.size.x || gid.y >= P.size.y) { return; }
-  let p = vec2<i32>(P.origin + gid.xy);
+fn compositeAt(p: vec2<i32>) -> vec4<f32> {
   let canvas = vec2<i32>(P.canvas);
   var acc = vec4<f32>(0.0);
   for (var i = 0u; i < P.count; i++) {
@@ -379,7 +379,36 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     acc = over(acc, src, m.opacity, m.mode);
   }
-  textureStore(outTex, p, acc);
+  return acc;
+}
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (gid.x >= P.size.x || gid.y >= P.size.y) { return; }
+  let o = vec2<i32>(P.origin + gid.xy);
+  let px = o - P.region;
+  if (P.level == 0u) {
+    textureStore(outTex, px, compositeAt(o));
+    return;
+  }
+  let n = i32(1u << P.level);
+  let canvas = vec2<i32>(P.canvas);
+  var rgb = vec3<f32>(0.0);
+  var a = 0.0;
+  var count = 0.0;
+  for (var dy = 0; dy < n; dy++) {
+    for (var dx = 0; dx < n; dx++) {
+      let q = o * n + vec2<i32>(dx, dy);
+      if (any(q >= canvas)) { continue; }
+      let c = compositeAt(q);
+      rgb += c.rgb * c.a;
+      a += c.a;
+      count += 1.0;
+    }
+  }
+  var v = vec4<f32>(0.0);
+  if (a > 0.0) { v = vec4<f32>(rgb / a, a / max(count, 1.0)); }
+  textureStore(outTex, px, v);
 }
 `
 
@@ -546,6 +575,12 @@ struct View {
   lineA: vec2<f32>,
   lineB: vec2<f32>,
   selOffset: vec2<f32>,
+  vpad: vec2<f32>,
+  region: vec4<f32>,
+  scale: f32,
+  vp0: f32,
+  vp1: f32,
+  vp2: f32,
 }
 
 @group(0) @binding(0) var image: texture_2d<f32>;
@@ -578,13 +613,15 @@ fn checker(screen: vec2<f32>) -> vec3<f32> {
 }
 
 fn sampleDoc(doc: vec2<f32>) -> vec4<f32> {
+  let at = doc / V.scale - V.region.xy;
   if (V.zoom * V.dpr >= 1.0) {
-    let texel = vec2<i32>(floor(doc));
-    return textureLoad(image, clamp(texel, vec2<i32>(0), vec2<i32>(V.canvas) - vec2<i32>(1)), 0);
+    let texel = vec2<i32>(floor(at));
+    return textureLoad(image, clamp(texel, vec2<i32>(0), vec2<i32>(V.region.zw) - vec2<i32>(1)), 0);
   }
-  let footprint = 1.0 / (V.zoom * V.dpr);
-  let uv = doc / V.canvas;
-  let d = vec2<f32>(footprint * 0.25) / V.canvas;
+  let footprint = 1.0 / (V.zoom * V.dpr * V.scale);
+  let size = vec2<f32>(textureDimensions(image));
+  let uv = at / size;
+  let d = vec2<f32>(footprint * 0.25) / size;
   var sum = vec4<f32>(0.0);
   sum += textureSampleLevel(image, smp, uv + vec2<f32>(-d.x, -d.y), 0.0);
   sum += textureSampleLevel(image, smp, uv + vec2<f32>(d.x, -d.y), 0.0);
