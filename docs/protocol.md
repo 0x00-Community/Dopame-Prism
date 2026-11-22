@@ -301,3 +301,22 @@ The journal (SPEC-10 M1) appends every committed transaction (control JSON plus 
 ## 8. Limits
 
 Tile size 256 (internal storage, sparse: missing tile = transparent). Canvas up to 16384 × 16384. `max_json` 16 MiB, `max_bin` 256 MiB. The page keeps every HTTP request body ≤ 64 MiB (PLATFORM-BASELINE PC-IPC-01, G18).
+
+## 9. Clarifications (normative)
+
+Where the text above is ambiguous, this is the rule (the worker implements it; `native.md` §9 has the reasoning).
+
+| # | Section | Rule |
+|---|---|---|
+| 1 | §2 idempotency | Keys are global per worker session, not per method (native §9 #1). |
+| 2 | §2 deadline | A request is expired when the elapsed time is ≥ `deadline_ms`; `deadline_ms: 0` always expires (native §9 #2). |
+| 3 | §4 binaries | "One binary op → the binary is the payload itself" applies to every binary op; the payload is PNG for `image.place` and raw RGBA8 for `text.create` / `text.update`. |
+| 4 | §5.1 | A seed outside `clip` fills nothing (warning, no error) (native §9 #22). |
+| 5 | §5.3 | `round(v)` means `floor(v + 0.5)` (−1.5 → −1) (native §9 #27). |
+| 6 | §5.5 | Kernel widening uses the row lengths of the inverse matrix (native §9 #34). |
+| 7 | §5.6 | Masked ops: everything listed there, plus `adjust.apply` (§5.7 blend) and `pixels.move` (§5.9); layer ops that create pixels are not masked. |
+| 8 | §5.6 | `selection.read` without a selection returns the current document `generation` (native §9 #39). |
+| 9 | §5.7.1 | Hue is wrapped into `[0, 360)` (native §9 #56). |
+| 10 | §5.7 levels | `t <= 0` gives `0` without calling `pow` (native §9 #58). |
+| 11 | §5.8 | For `image.resize` the mask clamps to the edge like pixels; "outside → default" applies to `layer.transform` only (native §9 #74). |
+| 12 | §5.7 posterize | `levels: 255` maps 127 to 128 by design of the integer formula (native §9 #80). |
