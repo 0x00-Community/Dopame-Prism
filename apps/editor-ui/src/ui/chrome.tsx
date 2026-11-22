@@ -56,6 +56,18 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Stroke…', run: () => store.set({ dialog: 'strokeSelection' }), disabled: !hasSelection },
         'separator',
         { label: 'Free Transform', keys: '⌘T', run: actions.beginTransform, disabled: !hasDoc },
+        {
+          label: 'Transform',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Rotate 180°', run: () => actions.transformPreset('180') },
+            { label: 'Rotate 90° Clockwise', run: () => actions.transformPreset('cw90') },
+            { label: 'Rotate 90° Counter Clockwise', run: () => actions.transformPreset('ccw90') },
+            'separator',
+            { label: 'Flip Horizontal', run: () => actions.transformPreset('flip_h') },
+            { label: 'Flip Vertical', run: () => actions.transformPreset('flip_v') },
+          ],
+        },
       ],
     ],
     [
@@ -63,6 +75,19 @@ function menus(): Array<[string, MenuEntry[]]> {
       [
         { label: 'Image Size…', keys: '⌥⌘I', run: () => store.set({ dialog: 'imageSize' }), disabled: !hasDoc },
         { label: 'Canvas Size…', keys: '⌥⌘C', run: () => store.set({ dialog: 'canvasSize' }), disabled: !hasDoc },
+        {
+          label: 'Image Rotation',
+          disabled: !hasDoc,
+          items: [
+            { label: '180°', run: () => actions.rotateImage('180') },
+            { label: '90° Clockwise', run: () => actions.rotateImage('cw90') },
+            { label: '90° Counter Clockwise', run: () => actions.rotateImage('ccw90') },
+            'separator',
+            { label: 'Flip Canvas Horizontal', run: () => actions.rotateImage('flip_h') },
+            { label: 'Flip Canvas Vertical', run: () => actions.rotateImage('flip_v') },
+          ],
+        },
+        { label: 'Crop', run: actions.cropToSelection, disabled: !hasSelection },
         'separator',
         {
           label: 'Adjustments',

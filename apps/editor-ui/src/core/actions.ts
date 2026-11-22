@@ -1186,6 +1186,47 @@ export function resizeCanvas(width: number, height: number, anchor: readonly [nu
   void guarded(() => doc.commit('Canvas Size', [op('canvas.resize', '', { width, height, anchor: [anchor[0], anchor[1]], ...(fill ? { fill } : {}) })]))
 }
 
+// Image > Image Rotation (protocol §5.19): the whole canvas, losslessly.
+export function rotateImage(rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v'): void {
+  const doc = store.doc
+  if (!doc) return
+  const labels = { cw90: 'Rotate 90° Clockwise', ccw90: 'Rotate 90° Counter Clockwise', '180': 'Rotate 180°', flip_h: 'Flip Canvas Horizontal', flip_v: 'Flip Canvas Vertical' }
+  void guarded(() => doc.commit(labels[rotation], [op('image.rotate', '', { rotation })])).then(() => fit())
+}
+
+// Image > Crop: the canvas cropped to the selection's bounds.
+export function cropToSelection(): void {
+  const doc = store.doc
+  const sel = doc?.selection
+  if (!doc || !sel) return
+  void guarded(() => doc.commit('Crop', [op('canvas.crop', '', { x: sel.x, y: sel.y, w: sel.w, h: sel.h })])).then(() => fit())
+}
+
+// Edit > Transform > Rotate / Flip: exact quarter turns and flips of the layer (or of
+// the selected pixels) about the centre of its bounds, rounded so pixel centres land
+// on pixel centres; sampled nearest, so no pixel changes value.
+export function transformPreset(kind: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v'): void {
+  const doc = store.doc
+  if (!doc) return
+  const refuse: LockName[] = doc.selection ? ['pixels', 'position', 'transparent'] : ['position']
+  const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse } })
+  if (!layer || !ownsPixels(layer)) return
+  const b = doc.selection && !layer.shape ? intersect(doc.selection, layer.bounds) : layer.bounds
+  if (b.w <= 0 || b.h <= 0) return
+  const sx = 2 * b.x + b.w
+  const sy = 2 * b.y + b.h
+  const matrices = {
+    flip_h: [-1, 0, 0, 1, sx, 0],
+    flip_v: [1, 0, 0, -1, 0, sy],
+    '180': [-1, 0, 0, -1, sx, sy],
+    cw90: [0, 1, -1, 0, Math.round((sx + sy) / 2), Math.round((sy - sx) / 2)],
+    ccw90: [0, -1, 1, 0, Math.round((sx - sy) / 2), Math.round((sx + sy) / 2)],
+  } as const
+  const labels = { flip_h: 'Flip Horizontal', flip_v: 'Flip Vertical', '180': 'Rotate 180°', cw90: 'Rotate 90° Clockwise', ccw90: 'Rotate 90° Counter Clockwise' }
+  const fill = doc.selection ? backgroundFill(doc, layer.id) : null
+  void guarded(() => doc.commit(labels[kind], [op('layer.transform', layer.id, { matrix: [...matrices[kind]], resample: 'nearest', ...(fill ? { fill } : {}) })]))
+}
+
 export function beginTransform(): void {
   const doc = store.doc
   if (!doc) return

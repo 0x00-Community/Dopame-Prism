@@ -141,6 +141,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 36：图像旋转、变换预设、裁剪到选区（protocol §5.19）**：Image 菜单新增 Image Rotation（180° / 90° 顺时针 / 90° 逆时针 / 水平翻转画布 / 垂直翻转画布，无损，图层、蒙版、通道、选区、路径、形状都跟着转）和 Crop（裁到选区外接矩形）；Edit ▸ Transform 新增 Rotate 180° / 90° CW / 90° CCW / Flip Horizontal / Flip Vertical（对当前图层，有选区时只对选中像素；矩阵的中心取整到像素网格、最近邻采样，所以不改变任何像素值）。顺带修正：裁剪、画布大小、图像大小以前不移动路径，现在路径与像素一起移动 / 缩放。
+
+| 检查（colors.png 文档，4 个图层） | 结果 |
+|---|---|
+| Image ▸ Image Rotation ▸ 90° Clockwise | 画布变为 800×1200，原上边到了右边，图层尺寸互换；历史 “Rotate 90° Clockwise” |
+| 再 90° Counter Clockwise，与旋转前的截图比较 | 画布 0 个像素不同（只有笔刷光标圈的位置不同） |
+| 选 Layer 2 → Edit ▸ Transform ▸ Flip Horizontal，两次 | 第一次色块左右镜像、边界不变；两次后该区域 0 个像素不同 |
+| 矩形选区 → Image ▸ Crop | 画布变为 621×373（选区外接矩形）；历史 “Crop” |
+| Worker 测试（90° 后像素位置、来回无损、180° / 翻转两次还原、选区 / 路径 / 形状跟着转、非法参数拒绝、裁剪移动路径） | 188 个全部通过 |
+
 **里程碑 35：剪切 / 拷贝 / 粘贴、合并拷贝、通过拷贝 / 剪切的图层（protocol §5.18）**：Edit 菜单新增 Cut（⌘X）、Copy（⌘C）、Copy Merged（⇧⌘C）、Paste（⌘V）；Layer ▸ New 子菜单新增 Layer…、Layer via Copy（⌘J）、Layer via Cut（⇧⌘J）。拷贝取选区外接矩形里的像素并乘选区覆盖率（无选区时取整层 / 整幅合成），存在页面里的剪贴板，可跨文档粘贴；粘贴为活动图层上方的新图层、位置与拷贝时相同。剪切 / 通过剪切在 Background 上用背景色填洞（与 Photoshop 一致）。无选区时 ⌘J 复制图层。顺带修正快捷键冲突：⇧⌘E 原来同时绑了 Export As PNG 和 Merge Visible（后者永远触发不了），Export As 改为 Photoshop 的 ⌥⇧⌘W。
 
 | 检查（colors.png 1200×800） | 结果 |
