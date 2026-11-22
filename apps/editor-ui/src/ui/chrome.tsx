@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
+import { STYLE_PAGES } from '../core/styles.ts'
 import { rgbToHex, store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
 import { Dropdown, Field, Icon, ImageCanvas, Slider, type IconName } from './widgets.tsx'
 import { FONTS, fontString, parseFont } from '../tools/text.ts'
@@ -92,6 +93,11 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Group Layers', keys: '⌘G', run: () => actions.groupLayer(), disabled: !hasDoc },
         { label: 'Ungroup Layers', keys: '⇧⌘G', run: actions.ungroupLayer, disabled: store.doc?.activeLayer?.kind !== 'group' },
         'separator',
+        {
+          label: 'Layer Style',
+          disabled: !hasDoc,
+          items: STYLE_PAGES.map((p) => ({ label: `${p.label}…`, run: () => actions.openLayerStyle(p.id) })),
+        },
         {
           label: 'New Adjustment Layer',
           disabled: !hasDoc,

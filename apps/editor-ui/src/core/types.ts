@@ -64,8 +64,18 @@ export interface LayerNode {
   readonly bounds: Rect
   readonly mask?: { readonly enabled: boolean; readonly default: number; readonly generation: number }
   readonly text?: import('../tools/text.ts').TextSpec
+  readonly fill?: number
+  readonly style?: LayerStyleSpec
   // kind "adjustment": the adjustment on the wire, `{kind, ...params, lut?}` (protocol §5.7)
   readonly adjustment?: { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
+}
+
+// Layer style on the wire (protocol §5.12).
+export type Rgb3 = readonly [number, number, number]
+export interface LayerStyleSpec {
+  readonly drop_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly spread: number; readonly size: number }
+  readonly stroke: { readonly enabled: boolean; readonly size: number; readonly position: 'outside' | 'inside' | 'center'; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode }
+  readonly color_overlay: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode }
 }
 
 export interface Snapshot {
@@ -89,7 +99,7 @@ export interface Receipt {
     readonly created: readonly string[]
     readonly deleted: readonly string[]
     readonly structure: boolean
-    readonly rects: readonly ({ layer_id: string; channel?: 'pixels' | 'mask' } & Rect)[]
+    readonly rects: readonly ({ layer_id: string; channel?: 'pixels' | 'mask' | 'shadow' | 'stroke' | 'fill' } & Rect)[]
     readonly selection?: boolean
   }
   readonly snapshot: Snapshot

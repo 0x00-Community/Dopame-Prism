@@ -3,7 +3,7 @@ import type { AssetRef } from './assets.ts'
 import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
 import type { EditOp } from './ops.ts'
-import { displayProgram, isAdjustment, isGroup, ownsPixels } from './layerTree.ts'
+import { displayProgram, effectId, effectLayers, isAdjustment, isGroup, ownsPixels, parseEffectId } from './layerTree.ts'
 import { type Adjustment, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
 
 export interface Thumb {
@@ -20,6 +20,8 @@ export interface CommitOptions {
   readonly localLayer?: string
   readonly verify?: boolean
   readonly localMask?: boolean
+  // replace the previous history step when it has the same label (dialog previews)
+  readonly amend?: boolean
 }
 
 export interface View {
@@ -109,12 +111,25 @@ export class DocumentSession {
   #attachLoader(): void {
     this.display.setLoader(
       async (layerId, kind, level, rect) => {
-        const reply = await call<{ rect: Rect }>(kind === 'mask' ? 'mask.read' : 'layer.read', { document_id: this.id, layer_id: layerId, rect, level })
+        const reply = kind === 'mask' ? await call<{ rect: Rect }>('mask.read', { document_id: this.id, layer_id: layerId, rect, level }) : await this.#readPixels(layerId, rect, level)
         const got = reply.result.rect
         return got.w === rect.w && got.h === rect.h ? reply.bin : null
       },
       () => this.onRedraw(),
     )
+  }
+
+  // layer.read for a layer or an effect pseudo-layer (`<id>::shadow`, `<id>::stroke`).
+  #readPixels(id: string, rect: Rect, level: number) {
+    const fx = parseEffectId(id)
+    return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: fx ? fx.layer : id, rect, level, ...(fx ? { channel: fx.channel } : {}) })
+  }
+
+  // Effect pseudo-layers shown last time, so the ones that go away give back their slot.
+  #effects = new Set<string>()
+
+  #invalidateEffects(): void {
+    for (const e of effectLayers(this.snapshot.nodes, this.snapshot.width, this.snapshot.height)) this.display.invalidate(e.id, this.#fullCanvas(), e.bounds)
   }
 
   #fullCanvas(): Rect {
@@ -230,6 +245,7 @@ export class DocumentSession {
     const t0 = performance.now()
     this.#pushLayers()
     for (const node of this.#slotNodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
+    this.#invalidateEffects()
     await this.display.warm(this.#slotNodes.map((n) => n.id))
     this.mask = null
     this.#setMask(await this.#readMask(this.snapshot))
@@ -241,7 +257,11 @@ export class DocumentSession {
   }
 
   #pushLayers(): void {
-    this.display.setLayers(displayProgram(this.snapshot.nodes, this.#adjusting), this.activeLayerId)
+    const program = displayProgram(this.snapshot.nodes, this.#adjusting)
+    const effects = new Set(program.filter((m) => parseEffectId(m.id)).map((m) => m.id))
+    for (const id of this.#effects) if (!effects.has(id)) this.display.release(id)
+    this.#effects = effects
+    this.display.setLayers(program, this.activeLayerId)
   }
 
 
@@ -258,6 +278,7 @@ export class DocumentSession {
         label,
         policy: { principal: 'user', scopes: ['document:write'], approved: true },
         operations,
+        ...(options.amend ? { amend: true } : {}),
       }
       const reply = await call<Receipt>(
         'edit.commit',
@@ -305,15 +326,18 @@ export class DocumentSession {
     const jobs: Array<() => Promise<void>> = []
     const bounds = new Map(receipt.snapshot.nodes.map((n) => [n.id, n.bounds] as const))
     for (const r of receipt.affected.rects) {
-      if (!now.has(r.layer_id) || r.w <= 0 || r.h <= 0 || r.channel === 'mask') continue
-      if (newer && r.layer_id === local) continue
+      if (!now.has(r.layer_id) || r.w <= 0 || r.h <= 0 || r.channel === 'mask' || r.channel === 'fill') continue
+      const effect = r.channel === 'shadow' || r.channel === 'stroke' ? effectId(r.layer_id, r.channel) : null
+      if (!effect && newer && r.layer_id === local) continue
+      const id = effect ?? r.layer_id
       const rect = { x: r.x, y: r.y, w: r.w, h: r.h }
-      refreshed.push({ layer: r.layer_id, rect })
-      for (const item of this.display.residentRects(r.layer_id, rect)) {
+      refreshed.push({ layer: id, rect })
+      if (effect) bounds.set(effect, rect)
+      for (const item of this.display.residentRects(id, rect)) {
         jobs.push(async () => {
-          const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: r.layer_id, rect: item.rect, level: item.level })
+          const reply = await this.#readPixels(id, item.rect, item.level)
           const got = reply.result.rect
-          if (got.w > 0 && got.h > 0) fetched.push({ layer: r.layer_id, level: item.level, rect: got, rgba: reply.bin })
+          if (got.w > 0 && got.h > 0) fetched.push({ layer: id, level: item.level, rect: got, rgba: reply.bin })
         })
       }
     }
@@ -494,6 +518,7 @@ export class DocumentSession {
   async reloadLayers(): Promise<{ ms: number; bytes: number }> {
     const t0 = performance.now()
     for (const node of this.#slotNodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
+    this.#invalidateEffects()
     const bytes = await this.display.settle()
     return { ms: performance.now() - t0, bytes }
   }

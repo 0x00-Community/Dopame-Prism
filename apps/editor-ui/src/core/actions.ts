@@ -7,10 +7,11 @@ import type { DisplayFactory } from './display.ts'
 import { perf } from './perf.ts'
 import { ADJUST_LABELS, adjustArgs, defaultAdjustment } from './adjustments.ts'
 import { isAdjustment, isGroup, ownsPixels } from './layerTree.ts'
+import { hasEffects, type StylePage } from './styles.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
-import type { Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, Rect, Rgb, Rgba } from './types.ts'
+import type { Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, Rect, Rgb, Rgba } from './types.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 
@@ -361,6 +362,33 @@ export function commitAdjustment(id: string, adj: Adjustment): void {
   if (!doc) return
   doc.previewAdjustment(id, adj)
   void guarded(() => doc.commit(`Modify ${ADJUST_LABELS[adj.kind]} Layer`, [op('adjustment.update', id, adjustArgs(adj))])).finally(() => doc.previewAdjustment(id, null))
+}
+
+// Layer > Layer Style: opens the dialog on `page`; only layers with pixels have styles.
+export function openLayerStyle(page: StylePage = 'blending'): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer) return
+  if (!ownsPixels(layer)) {
+    store.set({ status: `Could not open Layer Style because the target layer is ${isGroup(layer) ? 'a group' : 'an adjustment layer'}.` })
+    return
+  }
+  store.set({ dialog: 'layerStyle', stylePage: page })
+}
+
+// The Layer Style dialog previews through commits: the first one is a new history
+// step, the rest amend it, so the dialog leaves one "Layer Style" step (or none
+// after Cancel, which undoes it).
+export function previewLayerStyle(id: string, style: LayerStyleSpec, fill: number, opacity: number, first: boolean): Promise<void> {
+  const doc = store.doc
+  if (!doc) return Promise.resolve()
+  const ops = [op('layer.style.set', id, { style: hasEffects(style) ? style : null }), op('layer.fill.set', id, { fill: Math.round(fill * 100) / 100 }), op('layer.opacity.set', id, { opacity: Math.round(opacity * 100) / 100 })]
+  return guarded(() => doc.commit('Layer Style', ops, { amend: !first })).then(() => undefined)
+}
+
+export function setFill(id: string, fill: number): void {
+  const doc = store.doc
+  if (doc) void guarded(() => doc.commit('Fill Opacity', [op('layer.fill.set', id, { fill: Math.round(fill * 100) / 100 })]))
 }
 
 export function ungroupLayer(): void {

@@ -1,0 +1,228 @@
+import { useEffect, useRef, useState } from 'react'
+import * as actions from '../core/actions.ts'
+import { store, useApp, useDoc } from '../core/store.ts'
+import { DEFAULT_STYLE, STYLE_PAGES, styleOf, type StylePage } from '../core/styles.ts'
+import { BLEND_MODES, type BlendMode, type LayerStyleSpec, type Rgb3 } from '../core/types.ts'
+import { Dropdown, Field, Slider } from './widgets.tsx'
+
+// Layer > Layer Style (Photoshop's dialog, three effects): a list of effects with
+// enable boxes on the left, the selected one's settings on the right. Every change
+// previews through a commit (debounced); OK keeps the single "Layer Style" step,
+// Cancel undoes it.
+
+const hex = (c: Rgb3): string => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`
+
+function parseHex(text: string): Rgb3 | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(text.trim())
+  if (!m) return null
+  const v = parseInt(m[1]!, 16)
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+}
+
+function ColorField({ value, onChange }: { value: Rgb3; onChange: (c: Rgb3) => void }) {
+  const [text, setText] = useState(hex(value))
+  useEffect(() => setText(hex(value)), [value[0], value[1], value[2]])
+  return (
+    <span className="style-color">
+      <span
+        className="style-swatch"
+        style={{ background: hex(value) }}
+        title="Click: use the foreground color"
+        onPointerUp={() => {
+          const fg = store.state.fg
+          onChange([fg[0], fg[1], fg[2]])
+        }}
+      />
+      <input
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          const c = parseHex(e.target.value)
+          if (c) onChange(c)
+        }}
+        onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()}
+      />
+    </span>
+  )
+}
+
+function Percent({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <Field label={label}>
+      <Slider value={Math.round(value * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => onChange(v / 100)} width={200} />
+    </Field>
+  )
+}
+
+function Pixels({ label, value, min, max, onChange, unit = 'px' }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void; unit?: string }) {
+  return (
+    <Field label={label}>
+      <Slider value={value} min={min} max={max} format={(v) => `${v} ${unit}`} onChange={onChange} width={200} />
+    </Field>
+  )
+}
+
+function Mode({ value, onChange }: { value: BlendMode; onChange: (m: BlendMode) => void }) {
+  return (
+    <Field label="Blend Mode:">
+      <Dropdown<BlendMode> value={value} options={BLEND_MODES} width={150} onChange={onChange} />
+    </Field>
+  )
+}
+
+function EffectCheck({ id, checked, onChange }: { id: keyof LayerStyleSpec; checked: boolean; onChange: (id: keyof LayerStyleSpec, enabled: boolean) => void }) {
+  // The app's own check box (the runtime draws no native check mark).
+  return (
+    <span
+      className={checked ? 'check-box on' : 'check-box'}
+      role="checkbox"
+      aria-checked={checked}
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={() => onChange(id, !checked)}
+    >
+      {checked ? '✓' : ''}
+    </span>
+  )
+}
+
+export function LayerStyleDialog() {
+  const doc = useDoc()
+  const layer = doc?.activeLayer
+  const page = useApp((s) => s.stylePage)
+  const [style, setStyle] = useState<LayerStyleSpec>(() => {
+    const s = styleOf(layer)
+    // Opening on an effect turns it on, as in Photoshop.
+    if (page !== 'blending' && !s[page].enabled) return { ...s, [page]: { ...s[page], enabled: true } }
+    return s
+  })
+  const [fill, setFill] = useState(layer?.fill ?? 1)
+  const [opacity, setOpacity] = useState(layer?.opacity ?? 1)
+  const committed = useRef(0)
+  const pending = useRef<{ timer: ReturnType<typeof setTimeout>; run: () => void } | null>(null)
+  const id = layer?.id
+
+  const schedule = (s: LayerStyleSpec, f: number, o: number) => {
+    if (!id) return
+    if (pending.current) clearTimeout(pending.current.timer)
+    const run = () => {
+      pending.current = null
+      void actions.previewLayerStyle(id, s, f, o, committed.current === 0)
+      committed.current++
+    }
+    pending.current = { timer: setTimeout(run, 120), run }
+  }
+  const update = (s: LayerStyleSpec, f = fill, o = opacity) => {
+    setStyle(s)
+    setFill(f)
+    setOpacity(o)
+    schedule(s, f, o)
+  }
+  useEffect(() => {
+    if (page !== 'blending' && !styleOf(layer)[page].enabled) schedule(style, fill, opacity)
+  }, [])
+
+  const close = () => store.set({ dialog: null })
+  const ok = () => {
+    if (pending.current) {
+      clearTimeout(pending.current.timer)
+      pending.current.run()
+    }
+    close()
+  }
+  const cancel = () => {
+    if (pending.current) clearTimeout(pending.current.timer)
+    pending.current = null
+    close()
+    if (committed.current > 0) actions.undo()
+  }
+  if (!layer) return null
+  const set = <K extends keyof LayerStyleSpec>(key: K, patch: Partial<LayerStyleSpec[K]>) => update({ ...style, [key]: { ...style[key], ...patch } })
+  const select = (p: StylePage) => store.set({ stylePage: p })
+  const s = style
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog wide layer-style">
+        <div className="dialog-title">Layer Style</div>
+        <div className="layer-style-body">
+          <div className="layer-style-list">
+            {STYLE_PAGES.map((p) => (
+              <div key={p.id} className={p.id === page ? 'layer-style-item active' : 'layer-style-item'} onPointerDown={() => select(p.id)}>
+                {p.id === 'blending' ? (
+                  <span className="layer-style-check" />
+                ) : (
+                  <EffectCheck id={p.id} checked={s[p.id].enabled} onChange={(key, enabled) => set(key, { enabled })} />
+                )}
+                <span>{p.label}</span>
+              </div>
+            ))}
+          </div>
+          <div className="dialog-body column adjust layer-style-page">
+            {page === 'blending' ? (
+              <>
+                <span className="muted">General Blending</span>
+                <Percent label="Opacity:" value={opacity} onChange={(v) => update(s, fill, v)} />
+                <span className="muted">Advanced Blending</span>
+                <Percent label="Fill Opacity:" value={fill} onChange={(v) => update(s, v, opacity)} />
+              </>
+            ) : null}
+            {page === 'drop_shadow' ? (
+              <>
+                <Mode value={s.drop_shadow.mode} onChange={(mode) => set('drop_shadow', { mode })} />
+                <Field label="Color:">
+                  <ColorField value={s.drop_shadow.color} onChange={(color) => set('drop_shadow', { color })} />
+                </Field>
+                <Percent label="Opacity:" value={s.drop_shadow.opacity} onChange={(opacity) => set('drop_shadow', { opacity })} />
+                <Pixels label="Angle:" value={s.drop_shadow.angle} min={-180} max={180} unit="°" onChange={(angle) => set('drop_shadow', { angle })} />
+                <Pixels label="Distance:" value={s.drop_shadow.distance} min={0} max={100} onChange={(distance) => set('drop_shadow', { distance })} />
+                <Pixels label="Spread:" value={s.drop_shadow.spread} min={0} max={100} unit="%" onChange={(spread) => set('drop_shadow', { spread })} />
+                <Pixels label="Size:" value={s.drop_shadow.size} min={0} max={250} onChange={(size) => set('drop_shadow', { size })} />
+              </>
+            ) : null}
+            {page === 'stroke' ? (
+              <>
+                <Pixels label="Size:" value={s.stroke.size} min={1} max={250} onChange={(size) => set('stroke', { size })} />
+                <Field label="Position:">
+                  <Dropdown<'outside' | 'inside' | 'center'>
+                    value={s.stroke.position}
+                    options={[
+                      { id: 'outside', label: 'Outside' },
+                      { id: 'inside', label: 'Inside' },
+                      { id: 'center', label: 'Center' },
+                    ]}
+                    width={150}
+                    onChange={(position) => set('stroke', { position })}
+                  />
+                </Field>
+                <Mode value={s.stroke.mode} onChange={(mode) => set('stroke', { mode })} />
+                <Percent label="Opacity:" value={s.stroke.opacity} onChange={(opacity) => set('stroke', { opacity })} />
+                <Field label="Color:">
+                  <ColorField value={s.stroke.color} onChange={(color) => set('stroke', { color })} />
+                </Field>
+              </>
+            ) : null}
+            {page === 'color_overlay' ? (
+              <>
+                <Mode value={s.color_overlay.mode} onChange={(mode) => set('color_overlay', { mode })} />
+                <Field label="Color:">
+                  <ColorField value={s.color_overlay.color} onChange={(color) => set('color_overlay', { color })} />
+                </Field>
+                <Percent label="Opacity:" value={s.color_overlay.opacity} onChange={(opacity) => set('color_overlay', { opacity })} />
+              </>
+            ) : null}
+            {page !== 'blending' ? (
+              <div className="dialog-form">
+                <button onPointerUp={() => set(page, { ...DEFAULT_STYLE[page], enabled: true })}>Reset to Default</button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={cancel}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

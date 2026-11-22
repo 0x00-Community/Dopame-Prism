@@ -81,7 +81,9 @@ export interface AppState {
     | 'unsharpMask'
     | 'compat'
     | 'recover'
+    | 'layerStyle'
     | null
+  readonly stylePage: import('./styles.ts').StylePage
   readonly menu: string | null
   readonly status: string
   readonly hud: boolean
@@ -119,6 +121,7 @@ class Store {
     flyout: null,
     groupTool: {},
     dialog: null,
+    stylePage: 'blending',
     menu: null,
     status: 'Starting…',
     hud: false,

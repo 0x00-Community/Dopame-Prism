@@ -1485,3 +1485,63 @@ button.small {
   gap: 6px;
   text-align: left;
 }
+
+/* Layer Style dialog and the fx badge (M15). */
+.dialog.layer-style {
+  width: 620px;
+}
+
+.layer-style-body {
+  display: flex;
+  min-height: 300px;
+}
+
+.layer-style-list {
+  width: 170px;
+  padding: 8px 0;
+  border-right: 1px solid #505050;
+}
+
+.layer-style-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  color: var(--text);
+}
+
+.layer-style-item.active {
+  background: #4b4b4b;
+  color: var(--text-strong);
+}
+
+.layer-style-check {
+  width: 13px;
+}
+
+.layer-style-page {
+  flex: 1;
+}
+
+.style-color {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.style-color input {
+  width: 72px;
+}
+
+.style-swatch {
+  width: 22px;
+  height: 18px;
+  border: 1px solid #8a8a8a;
+}
+
+.layer-fx {
+  color: var(--text-strong);
+  font-style: italic;
+  font-size: 11px;
+  padding: 0 4px;
+}

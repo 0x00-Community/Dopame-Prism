@@ -40,6 +40,7 @@
 | `core/display.ts` | S7 | `DisplayBackend`：会话、动作、画布用到的显示接口（约 30 个方法），以及 `DisplayFactory`、`PageLoader`、`ViewState` 等共用类型。`DocGpu` 和 `CpuDisplay` 都实现它 | SPEC-05 M4 |
 | `cpu/display.ts` | S7 | `CpuDisplay`：没有 WebGPU（或 `?cpu`）时使用。每块是 Worker `composite.read` 按显示级别算好的 256² 合成，放在一个 2D canvas 里；按可见范围请求（4 路并发），在 2D 上下文里缩放绘制，放大时用最近邻，坐标对齐整像素以免拼缝；缺块时退到更粗级别的块；失效按矩形和代次计算（请求进行中失效的块，到达后仍然标为过期）；笔迹在提交回执刷新前画成覆盖层；蚂蚁线由选区 mask 预先生成边缘图（最长边 ≤ 2048）；最多缓存 512 块 | SPEC-05 M4 |
 | `core/layerTree.ts` | S6 | 图层组在页面上的树运算：`treeRows`（面板行：自顶向下、深度、跳过收起的组）、`planDrop`（拖放落点 → `layer.move` 的 `{parent, index}`）、`pixelSubtree`（移动组时一起偏移的图层）、`displayProgram`（与 Worker `composite_program` 相同规则的 begin / layer / end 显示程序） | protocol §3、§6 |
+| `core/styles.ts` | S6 | 图层样式的默认值（与 Photoshop 相同）、对话框的页、`styleOf` / `hasEffects` | protocol §5.12 |
 | `core/adjustments.ts` | S6 | 调整的两种形式互转（线上是扁平的 `{kind, ...params, lut?, points?}`，页面是 `{kind, params, lut, points}`）、名字、新调整图层的默认值、菜单里的种类顺序 | protocol §5.7 |
 | `core/protocol.ts` | S6 | 启动时用 `capabilities.list` 核对页面的 op 名与 `BLEND_INDEX` 的顺序，不一致时 `console.warn` | — |
 | `core/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`） | — |
@@ -51,6 +52,7 @@
 | `gpu/filter.ts` | S5-GPU | 滤镜预览 `FilterPass`：计划（`filterPlan`：级别、taps、精确核或三次盒式）、管线、中间纹理缓存、覆盖纹理；`DocGpu` 只传入页图集、级别表与槽位 | protocol §5.11 |
 | `gpu/shaders.ts` | S4-GPU | WGSL：`PAGES`（页表查找：`cellXY`、`sheetOf`、`tileIndex`）、`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹，乘选区）、`BAKE`（把笔迹写进图层，乘选区）、`DISPLAY`（视图变换、棋盘格、从选区 mask 的 50% 边界画蚂蚁线、笔刷轮廓） | protocol §5–6 |
 | `tools/dabs.ts` | S7 | 指针采样 → 笔刷印点（间距 25%，余量跨段累计） | — |
+| `ui/layerStyle.tsx` | S7 | Layer Style 对话框：效果列表 + 每种效果的设置，防抖后 `amend` 提交预览，Cancel 撤销 | — |
 | `ui/adjustControls.tsx` | S7 | 每种调整的控件（色阶输入框 + 直方图、曲线图、滑块），`onChange` 预览、`onCommit` 结束一次操作；Image ▸ Adjustments 对话框（`AdjustDialog`）和调整图层的 Properties 共用 | — |
 | `ui/*.tsx` | S7 | 菜单栏、选项栏、工具栏、文档标签与画布（`Viewport`）、Color / Properties / Layers / History 面板、对话框；`SelectionOverlay` 画选区拖动中的形状（2D canvas 虚线），`TransformOverlay` 画变换框 | — |
 
@@ -138,6 +140,20 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 15：图层样式（SPEC-01 MUST 3 的 Effect 节点）**：投影、描边（外 / 内 / 居中）、颜色叠加，以及真正的填充不透明度。入口：图层面板的 fx 按钮（菜单）、Layer ▸ Layer Style ▸ …、右键 Blending Options…、双击图层上的 fx 标记。Layer Style 对话框按 Photoshop 的布局：左边效果列表带勾选框，右边是选中效果的设置（混合模式、颜色、不透明度、角度、距离、扩展、大小 / 位置），Blending Options 页有 Opacity 和 Fill Opacity；从某个效果打开时自动勾上。拖动即预览（防抖后用 `amend` 提交），OK 只留一步 “Layer Style”，Cancel 撤销这一步。图层面板的 Fill 滑块可用，带样式的图层显示 fx。描边也投影、图层挖空投影，与 Photoshop 默认一致。
+
+| 检查（`?perf`，1920×1080，黑色矩形图层） | 结果 |
+|---|---|
+| fx ▸ Stroke…，颜色 #ff0000、大小 22 | 外描边 22 px、圆角；历史只有一步 “Layer Style”；Ctrl+Alt+G 2,073,600 像素差 0 |
+| 页面重载、Worker 重启后 Recover | 描边还在；差 0 |
+| Drop Shadow，距离 31、大小 21 | 阴影由矩形 + 描边一起投出、向右下偏移；差 1 |
+| Color Overlay #2060ff | 矩形变蓝（着色器内完成）；差 1 |
+| Fill 滑块拖到 0 | 历史 “Fill Opacity”；矩形内部变成背景白（挖空投影），描边和外面的阴影保留；差 1 |
+| 打开 Stroke 改大小后 Cancel | 历史回到打开前那一步，画布与之前逐像素相同（只差光标） |
+| 在这个 Fill 0 的图层上画一笔 | 笔迹周围自动出现描边和阴影；差 1 |
+| ⌘E 合并向下 | 画布与合并前最大差 1；合并后差 0 |
+| `?cpu` 显示 | Ctrl+Alt+G 差 0；与 GPU 截图只在硬边缘差 1 像素宽（55% 缩放下重采样不同）和光标 |
+
 **里程碑 14：调整图层（SPEC-01 MUST 3 的 Adjustment 节点）**：Layer ▸ New Adjustment Layer（Brightness/Contrast、Levels、Curves、Hue/Saturation、Invert、Posterize、Threshold），图层面板底部的调整按钮，Properties 旁的 Adjustments 页。新图层带白色蒙版，缩略图位置显示调整图标；选中时目标总是蒙版（标题栏 “Layer Mask/8”），画笔在蒙版上擦掉调整，与 Photoshop 一致。Properties 面板显示它的设置（与 Image ▸ Adjustments 对话框共用 `AdjustControls`）：拖动时只改显示程序里的参数（GPU 实时预览），松开、离开输入框或回车才提交一步 `adjustment.update`；Reset、显示 / 隐藏、删除。双击图层的调整图标打开 Properties。曲线保存控制点，重新打开还能继续编辑。Properties 面板过高时滚动，不再挤掉图层列表。
 
 | 检查（`?perf`，渐变图 1200×800） | 结果 |
@@ -212,7 +228,7 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 - CPU 显示（里程碑 11）没有实时预览：调整、滤镜、自由变换、移动的拖动过程看不到效果，确定后由 Worker 结果刷新；笔刷预览是把印点画成平涂圆，不是 GPU 的笔迹 mask；蚂蚁线是静止的。
 - 选区：没有 Reselect、Select and Mask、变换选区、快速蒙版、存储 / 载入选区（Alpha 通道）；魔棒没有抗锯齿；改画布 / 图像大小会丢掉选区。
 - 移动图层和自由变换丢弃画布外像素（PS 会保留）；自由变换不能只作用于选区内（移动工具已能，见 §5.9）；蒙版不能与图层取消链接。
-- 没有形状、钢笔、图层样式、填充图层；调整图层不能向下合并，PSD 里的调整图层读写都没做（打开时报告丢失，保存时不写、效果留在合成图里），Properties 里没有直方图；图层组没有组蒙版、不能合并组（Merge Group）、不能多选图层一起成组，收起状态不进文档；文字只有点文字（无段落文字、字符 / 段落面板）。
+- 没有形状、钢笔、填充图层；图层样式只有投影、描边、颜色叠加（没有内阴影、外发光、斜面浮雕、渐变 / 图案叠加），组和调整图层不能加样式，PSD 不读写样式（`lfx2`），没有“效果”子列表和单个效果的眼睛开关，样式参数不能在画布上拖动调整；调整图层不能向下合并，PSD 里的调整图层读写都没做（打开时报告丢失，保存时不写、效果留在合成图里），Properties 里没有直方图；图层组没有组蒙版、不能合并组（Merge Group）、不能多选图层一起成组，收起状态不进文档；文字只有点文字（无段落文字、字符 / 段落面板）。
 - 显存：图层页面按可见区域与显示级别驻留、按预算淘汰（里程碑 8）；蒙版变化时仍整块读入（有单独的较小预算）；缩小视图下的调整 / 笔刷 / 变换预览是在 L 级像素上近似（PS 同样如此），确定后由 Worker 回执刷新。变换提交后偶见一列瓦片边界的亮缝（合成纹理残留，下一次重新合成即消失，GPU 页面数据经 golden 校验无误，原因未定位）。Journal 没有检查点和压缩（里程碑 12）；插件；Agent 网关只保留入口（返回 501）。
 - 文档 `protocol.md` 是英文，其余是中文，后续统一。
 - Linux / Dopame OS 会话、Windows 均未运行。

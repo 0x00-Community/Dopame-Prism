@@ -16,6 +16,8 @@ export interface LayerDisplayMeta {
   readonly op?: 'layer' | 'begin' | 'end' | 'adjust'
   readonly isolated?: boolean
   readonly adjust?: Adjustment
+  // Color Overlay, applied to the layer's pixels in the shader (protocol §5.12)
+  readonly overlay?: { readonly color: readonly [number, number, number]; readonly opacity: number; readonly mode: number }
 }
 
 export interface FloatMove {

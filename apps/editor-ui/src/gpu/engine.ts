@@ -38,7 +38,7 @@ function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: number[
   return { code: ADJUST_CODES[adj.kind], a: [0, 0, 0, 0], b: [lutBase, 0, 0, 0] }
 }
 
-const META_STRIDE = 96
+const META_STRIDE = 128
 const LUT_ENTRIES = 256
 const STROKE_PAGE_BYTES = 256 * 256 * 4
 const STROKE_PAGES_INITIAL = 16
@@ -646,7 +646,8 @@ export class DocGpu implements DisplayBackend {
           o.mask !== m.mask ||
           o.op !== m.op ||
           o.isolated !== m.isolated ||
-          JSON.stringify(o.adjust) !== JSON.stringify(m.adjust)
+          JSON.stringify(o.adjust) !== JSON.stringify(m.adjust) ||
+          JSON.stringify(o.overlay) !== JSON.stringify(m.overlay)
         )
       })
     this.#order = [...order]
@@ -1131,6 +1132,12 @@ export class DocGpu implements DisplayBackend {
         mu[base + 15] = au.code
         mf.set(au.a, base + 16)
         mf.set(au.b, base + 20)
+      }
+      if (meta.overlay) {
+        const c = meta.overlay.color
+        mf.set([c[0] / 255, c[1] / 255, c[2] / 255, meta.overlay.opacity], base + 24)
+        mu[base + 28] = meta.overlay.mode
+        mu[base + 29] = 1
       }
       if (meta.id === this.#activeId) activeIndex = index
     })

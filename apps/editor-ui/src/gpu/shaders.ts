@@ -289,6 +289,9 @@ struct LayerMeta {
   adjKind: u32,
   adjA: vec4<f32>,
   adjB: vec4<f32>,
+  ovColor: vec4<f32>,
+  ovMode: u32,
+  ovOn: u32,
 }
 
 ${COMPOSITE_PARAMS.wgsl}
@@ -479,6 +482,12 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       let k = selAtL(q);
       let rgb = adjustRgb(src.rgb, P.adjKind, P.adjA, P.adjB);
       src = vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a);
+    }
+    if (m.ovOn != 0u && src.a > 0.0) {
+      // Color Overlay (protocol §5.12): recolour like the worker's fill raster, as
+      // over an opaque backdrop so alpha stays.
+      let tinted = over(vec4<f32>(src.rgb, 1.0), vec4<f32>(m.ovColor.rgb, 1.0), m.ovColor.a, m.ovMode);
+      src = vec4<f32>(tinted.rgb, src.a);
     }
     if (m.pad != 0u) {
       var nm = maskAt(m.slot, P.level, q, m.maskValue);

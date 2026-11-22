@@ -1,6 +1,6 @@
 import { adjustmentOf } from './adjustments.ts'
 import type { LayerDisplayMeta } from './display.ts'
-import { BLEND_INDEX, type Adjustment, type LayerNode } from './types.ts'
+import { BLEND_INDEX, type Adjustment, type LayerNode, type LayerStyleSpec, type Rect } from './types.ts'
 
 // The snapshot lists layers bottom to top. A group header sits directly above its
 // contiguous subtree and every node names its parent, so the tree is implicit in
@@ -34,6 +34,45 @@ export function pixelSubtree(nodes: readonly LayerNode[], id: string): string[] 
   if (!node) return []
   if (!isGroup(node)) return [id]
   return nodes.filter((n) => !isGroup(n) && isInside(nodes, n.id, id)).map((n) => n.id)
+}
+
+// Layer styles (protocol §5.12): the worker derives a shadow and a stroke raster per
+// styled layer; the display shows them as pseudo-layers `<id>::shadow` / `<id>::stroke`
+// read with layer.read's `channel`. Color Overlay is applied in the shader instead.
+export type EffectChannel = 'shadow' | 'stroke'
+
+export const effectId = (id: string, channel: EffectChannel): string => `${id}::${channel}`
+
+export function parseEffectId(id: string): { layer: string; channel: EffectChannel } | null {
+  const at = id.indexOf('::')
+  if (at < 0) return null
+  const channel = id.slice(at + 2)
+  return channel === 'shadow' || channel === 'stroke' ? { layer: id.slice(0, at), channel } : null
+}
+
+export function activeStyle(n: LayerNode): LayerStyleSpec | null {
+  if (!ownsPixels(n) || !n.style) return null
+  const s = n.style
+  return s.drop_shadow.enabled || s.stroke.enabled || s.color_overlay.enabled ? s : null
+}
+
+// The effect pseudo-layers of a document with where their pixels can be: the layer's
+// bounds grown by how far the effect reaches.
+export function effectLayers(nodes: readonly LayerNode[], width: number, height: number): Array<{ id: string; bounds: Rect | null }> {
+  const out: Array<{ id: string; bounds: Rect | null }> = []
+  const grow = (b: Rect, m: number): Rect | null => {
+    if (b.w <= 0 || b.h <= 0) return null
+    const x = Math.max(0, b.x - m)
+    const y = Math.max(0, b.y - m)
+    return { x, y, w: Math.min(width, b.x + b.w + m) - x, h: Math.min(height, b.y + b.h + m) - y }
+  }
+  for (const n of nodes) {
+    const s = activeStyle(n)
+    if (!s) continue
+    if (s.drop_shadow.enabled) out.push({ id: effectId(n.id, 'shadow'), bounds: grow(n.bounds, s.drop_shadow.size + s.drop_shadow.distance + 2) })
+    if (s.stroke.enabled) out.push({ id: effectId(n.id, 'stroke'), bounds: grow(n.bounds, s.stroke.size + 2) })
+  }
+  return out
 }
 
 export interface TreeRow {
@@ -138,15 +177,28 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       return
     }
     const adjust = isAdjustment(n) ? (adjusting?.get(n.id) ?? adjustmentOf(n)) : null
+    const style = activeStyle(n)
+    const effect = (channel: EffectChannel, e: { opacity: number; mode: string }): LayerDisplayMeta => ({
+      id: effectId(n.id, channel),
+      visible: true,
+      opacity: n.opacity * e.opacity,
+      mode: BLEND_INDEX[e.mode as keyof typeof BLEND_INDEX] ?? 0,
+      mask: 0,
+      maskValue: 255,
+    })
+    if (style?.drop_shadow.enabled) out.push(effect('shadow', style.drop_shadow))
+    const overlay = style?.color_overlay.enabled ? style.color_overlay : null
     out.push({
       id: n.id,
       visible: n.visible,
-      opacity: n.opacity,
+      opacity: n.opacity * (n.fill ?? 1),
       mode: mode(n),
       mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0,
       maskValue: n.mask?.default ?? 255,
       ...(adjust ? { op: 'adjust' as const, adjust } : {}),
+      ...(overlay ? { overlay: { color: overlay.color, opacity: overlay.opacity, mode: BLEND_INDEX[overlay.mode] ?? 0 } } : {}),
     })
+    if (style?.stroke.enabled) out.push(effect('stroke', style.stroke))
   })
   return out
 }

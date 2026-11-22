@@ -4,6 +4,7 @@ import { hsvToRgb, rgbToHex, rgbToHsv, store, useApp, useDoc } from '../core/sto
 import type { Thumb } from '../core/session.ts'
 import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { planDrop, treeRows, type DropZone, type TreeRow } from '../core/layerTree.ts'
+import { hasEffects, STYLE_PAGES } from '../core/styles.ts'
 import { AdjustControls } from './adjustControls.tsx'
 import { BLEND_MODES, type Adjustment, type BlendMode, type LayerNode, type Rgb } from '../core/types.ts'
 import { chooseTool } from './chrome.tsx'
@@ -301,7 +302,9 @@ export function LayersPanel() {
   const [dragging, setDragging] = useState<{ id: string; over: string; zone: DropZone } | null>(null)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [adding, setAdding] = useState<{ x: number; y: number } | null>(null)
+  const [styling, setStyling] = useState<{ x: number; y: number } | null>(null)
   const [opacityDraft, setOpacityDraft] = useState<number | null>(null)
+  const [fillDraft, setFillDraft] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const layer = doc?.activeLayer
   const rows = useMemo(() => (doc ? treeRows(doc.layers, collapsed) : []), [doc, doc?.version, collapsed])
@@ -367,9 +370,18 @@ export function LayersPanel() {
         </span>
         <span className="grow" />
         <span className="muted">Fill:</span>
-        <span className="field-static disabled" title="Fill opacity equals layer opacity until layer styles exist">
-          100%
-        </span>
+        <Slider
+          width={64}
+          value={Math.round((fillDraft ?? layer?.fill ?? 1) * 100)}
+          min={0}
+          max={100}
+          format={(v) => `${v}%`}
+          onChange={(v) => setFillDraft(v / 100)}
+          onCommit={(v) => {
+            setFillDraft(null)
+            if (layer) actions.setFill(layer.id, v / 100)
+          }}
+        />
       </div>
       <div className="layers-list" ref={listRef}>
         {rows.map((row) => {
@@ -496,6 +508,15 @@ export function LayersPanel() {
               ) : (
                 <span className="layer-name">{node.name}</span>
               )}
+              {hasEffects(node.style) ? (
+                <span className="layer-fx" title="Layer style. Double-click to edit it" onDoubleClick={(e) => {
+                  e.stopPropagation()
+                  doc!.setActive(node.id)
+                  actions.openLayerStyle()
+                }}>
+                  fx
+                </span>
+              ) : null}
               {(node.blend_mode !== 'normal' && node.blend_mode !== 'pass-through') || node.opacity < 1 ? (
                 <span className="layer-badge">{node.opacity < 1 ? `${Math.round(node.opacity * 100)}%` : ''}</span>
               ) : null}
@@ -503,6 +524,9 @@ export function LayersPanel() {
           )
         })}
       </div>
+      {styling ? (
+        <PopupMenu items={STYLE_PAGES.map((p) => ({ label: `${p.label}…`, run: () => actions.openLayerStyle(p.id) }))} x={styling.x} y={styling.y} close={() => setStyling(null)} />
+      ) : null}
       {adding ? (
         <PopupMenu items={LAYER_ADJUSTMENTS.map((kind) => ({ label: `${ADJUST_LABELS[kind]}…`, run: () => actions.newAdjustmentLayer(kind) }))} x={adding.x} y={adding.y} close={() => setAdding(null)} />
       ) : null}
@@ -511,7 +535,15 @@ export function LayersPanel() {
         <button title="Link layers" aria-label="Link layers" disabled>
           <Icon name="link" size={15} />
         </button>
-        <button title="Add a layer style" aria-label="Add a layer style" disabled>
+        <button
+          title="Add a layer style"
+          aria-label="Add a layer style"
+          disabled={!layer}
+          onPointerUp={(e) => {
+            const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+            setStyling({ x: box.left, y: box.top - STYLE_PAGES.length * 24 - 8 })
+          }}
+        >
           <Icon name="fx" size={15} />
         </button>
         <button
@@ -599,7 +631,7 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
   const adjustment = layer?.kind === 'adjustment'
   const noun = group ? 'Group' : 'Layer'
   const items: MenuEntry[] = [
-    { label: 'Blending Options…', disabled: true },
+    { label: 'Blending Options…', run: () => actions.openLayerStyle('blending'), disabled: group || adjustment },
     'separator',
     { label: `Duplicate ${noun}…`, run: () => actions.duplicateLayer() },
     { label: `Delete ${noun}`, run: () => actions.deleteLayer(id), disabled: (doc?.layers.length ?? 0) <= 1 },

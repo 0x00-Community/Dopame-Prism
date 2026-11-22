@@ -21,6 +21,7 @@ import {
   ThresholdDialog,
   UnsharpMaskDialog,
 } from './dialogs.tsx'
+import { LayerStyleDialog } from './layerStyle.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { Viewport } from './Viewport.tsx'
 
@@ -197,6 +198,7 @@ export function App() {
       {dialog === 'unsharpMask' ? <UnsharpMaskDialog /> : null}
       {dialog === 'compat' ? <CompatDialog /> : null}
       {dialog === 'recover' ? <RecoverDialog /> : null}
+      {dialog === 'layerStyle' ? <LayerStyleDialog /> : null}
     </div>
   )
 }

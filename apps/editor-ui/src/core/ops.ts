@@ -1,5 +1,5 @@
 import type { TextSpec } from '../tools/text.ts'
-import type { AdjustKind, BlendMode, Rect, Rgba } from './types.ts'
+import type { AdjustKind, BlendMode, LayerStyleSpec, Rect, Rgba } from './types.ts'
 
 type Channel = { readonly channel?: 'pixels' | 'mask' }
 type Empty = Readonly<Record<string, never>>
@@ -25,6 +25,8 @@ export interface OpArgs {
   'layer.move': { readonly parent: string | null; readonly index: number }
   'layer.group': { readonly name?: string; readonly empty?: boolean }
   'layer.ungroup': Empty
+  'layer.style.set': { readonly style: LayerStyleSpec | null }
+  'layer.fill.set': { readonly fill: number }
   'adjustment.create': { readonly kind: AdjustKind; readonly lut?: readonly number[]; readonly name?: string; readonly index?: number } & Readonly<Record<string, unknown>>
   'adjustment.update': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
   'layer.transform': { readonly matrix: readonly number[]; readonly resample: Resample }
@@ -109,6 +111,8 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.move': true,
   'layer.group': true,
   'layer.ungroup': true,
+  'layer.style.set': true,
+  'layer.fill.set': true,
   'adjustment.create': true,
   'adjustment.update': true,
   'layer.transform': true,
