@@ -148,6 +148,8 @@ export class DocumentSession {
     const t0 = performance.now()
     this.#pushLayers()
     const jobs: Array<() => Promise<void>> = []
+    const span = (a: number, n: number) => (n > 0 ? Math.floor((a + n - 1) / 256) - Math.floor(a / 256) + 1 : 0)
+    this.gpu.reserve(this.snapshot.nodes.reduce((sum, n) => sum + span(n.bounds.x, n.bounds.w) * span(n.bounds.y, n.bounds.h), 0))
     for (const node of this.snapshot.nodes) {
       this.gpu.slotOf(node.id)
       if (node.bounds.w > 0 && node.bounds.h > 0) jobs.push(...this.#regionJobs(node.id, node.bounds))

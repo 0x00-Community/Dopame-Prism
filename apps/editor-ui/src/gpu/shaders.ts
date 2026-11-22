@@ -148,6 +148,29 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
 }
 `
 
+export const PAGES = `
+fn cellXY(page: u32, q: vec2<i32>) -> vec2<i32> {
+  let c = page % 64u;
+  return vec2<i32>(i32(c % 8u) * 256, i32(c / 8u) * 256) + (q & vec2<i32>(255));
+}
+
+fn sheetOf(page: u32) -> i32 {
+  return i32(page / 64u);
+}
+
+fn tileIndex(q: vec2<i32>, canvasW: u32) -> u32 {
+  return u32(q.y >> 8u) * ((canvasW + 255u) / 256u) + u32(q.x >> 8u);
+}
+
+fn tilesPer(canvas: vec2<u32>) -> u32 {
+  return ((canvas.x + 255u) / 256u) * ((canvas.y + 255u) / 256u);
+}
+
+fn strokeIndex(page: u32, q: vec2<i32>) -> u32 {
+  return page * 65536u + u32(q.y & 255) * 256u + u32(q.x & 255);
+}
+`
+
 export const STAMP = `
 struct Stamp {
   origin: vec2<u32>,
@@ -161,9 +184,12 @@ struct Stamp {
   clipMax: vec2<i32>,
 }
 
+${PAGES}
+
 @group(0) @binding(0) var<storage, read_write> mask: array<f32>;
 @group(0) @binding(1) var<storage, read> dabs: array<vec2<f32>>;
 @group(0) @binding(2) var<uniform> S: Stamp;
+@group(0) @binding(3) var<storage, read> strokeTable: array<u32>;
 
 fn dabAlpha(d: f32) -> f32 {
   if (d >= 1.0) { return 0.0; }
@@ -179,7 +205,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let pi = vec2<i32>(p);
   if (any(pi < S.clipMin) || any(pi >= S.clipMax)) { return; }
   let c = vec2<f32>(p) + vec2<f32>(0.5);
-  let index = p.y * S.canvas.x + p.x;
+  let page = strokeTable[tileIndex(pi, S.canvas.x)];
+  if (page == 0u) { return; }
+  let index = strokeIndex(page - 1u, pi);
   var keep = 1.0 - mask[index];
   var touched = false;
   for (var i = 0u; i < S.count; i++) {
@@ -234,7 +262,10 @@ struct Params {
   fpad0: u32,
   fpad1: u32,
   fill: vec4<f32>,
+  selRect: vec4<i32>,
 }
+
+${PAGES}
 
 @group(0) @binding(0) var layers: texture_2d_array<f32>;
 @group(0) @binding(1) var<storage, read> metas: array<LayerMeta>;
@@ -243,10 +274,33 @@ struct Params {
 @group(0) @binding(4) var<uniform> P: Params;
 @group(0) @binding(5) var sel: texture_2d<f32>;
 @group(0) @binding(6) var masks: texture_2d_array<f32>;
+@group(0) @binding(8) var<storage, read> layerTable: array<u32>;
+@group(0) @binding(9) var<storage, read> maskTable: array<u32>;
+@group(0) @binding(10) var<storage, read> strokeTable: array<u32>;
 
 fn selAt(q: vec2<i32>) -> f32 {
   if (P.pad.x == 0u) { return 1.0; }
-  return textureLoad(sel, q, 0).r;
+  let o = q - P.selRect.xy;
+  if (any(o < vec2<i32>(0)) || any(o >= P.selRect.zw)) { return 0.0; }
+  return textureLoad(sel, o, 0).r;
+}
+
+fn layerAt(slot: u32, q: vec2<i32>) -> vec4<f32> {
+  let page = layerTable[slot * tilesPer(P.canvas) + tileIndex(q, P.canvas.x)];
+  if (page == 0u) { return vec4<f32>(0.0); }
+  return textureLoad(layers, cellXY(page - 1u, q), sheetOf(page - 1u), 0);
+}
+
+fn maskAt(slot: u32, q: vec2<i32>) -> f32 {
+  let page = maskTable[slot * tilesPer(P.canvas) + tileIndex(q, P.canvas.x)];
+  if (page == 0u) { return 1.0; }
+  return textureLoad(masks, cellXY(page - 1u, q), sheetOf(page - 1u), 0).r;
+}
+
+fn strokeAt(q: vec2<i32>) -> f32 {
+  let page = strokeTable[tileIndex(q, P.canvas.x)];
+  if (page == 0u) { return 0.0; }
+  return mask[strokeIndex(page - 1u, q)];
 }
 
 fn mixStraight(l: vec4<f32>, f: vec4<f32>, k: f32) -> vec4<f32> {
@@ -257,7 +311,7 @@ fn mixStraight(l: vec4<f32>, f: vec4<f32>, k: f32) -> vec4<f32> {
 
 fn texel(slot: i32, q: vec2<i32>, canvas: vec2<i32>) -> vec4<f32> {
   if (any(q < vec2<i32>(0)) || any(q >= canvas)) { return vec4<f32>(0.0); }
-  let v = textureLoad(layers, q, slot, 0);
+  let v = layerAt(u32(slot), q);
   return vec4<f32>(v.rgb * v.a, v.a);
 }
 
@@ -286,7 +340,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (m.interp == 0u) {
       q = p + vec2<i32>(i32(m.t.x), i32(m.t.y));
       if (any(q < vec2<i32>(0)) || any(q >= canvas)) { continue; }
-      src = textureLoad(layers, q, i32(m.slot), 0);
+      src = layerAt(m.slot, q);
     } else {
       let c = vec2<f32>(p) + vec2<f32>(0.5);
       let s = vec2<f32>(m.m.x * c.x + m.m.z * c.y + m.t.x, m.m.y * c.x + m.m.w * c.y + m.t.y) - vec2<f32>(0.5);
@@ -302,24 +356,23 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       src = hole;
       let qs = q - P.floatD;
       if (all(qs >= vec2<i32>(0)) && all(qs < canvas)) {
-        let f = textureLoad(layers, qs, i32(m.slot), 0);
+        let f = layerAt(m.slot, qs);
         src = applyStroke(hole, f.a * selAt(qs), 1u, f.rgb);
       }
     }
     if (i == P.activeIndex && P.tool != 0u && P.editMask == 0u) {
-      let s = mask[u32(q.y) * P.canvas.x + u32(q.x)] * P.strokeOpacity * selAt(q);
+      let s = strokeAt(q) * P.strokeOpacity * selAt(q);
       src = applyStroke(src, s, P.tool, P.color.rgb);
     }
     if (i == P.activeIndex && P.adjKind != 0u && src.a > 0.0) {
-      var k = 1.0;
-      if (P.pad.x != 0u) { k = textureLoad(sel, q, 0).r; }
+      let k = selAt(q);
       let rgb = adjustRgb(src.rgb, P.adjKind, P.adjA, P.adjB);
       src = vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a);
     }
     if (m.pad != 0u) {
-      var n = textureLoad(masks, q, i32(m.slot), 0).r;
+      var n = maskAt(m.slot, q);
       if (i == P.activeIndex && P.tool != 0u && P.editMask == 1u) {
-        let s = mask[u32(q.y) * P.canvas.x + u32(q.x)] * P.strokeOpacity * selAt(q);
+        let s = strokeAt(q) * P.strokeOpacity * selAt(q);
         n = n + (P.gray - n) * s;
       }
       if (m.pad == 1u) { src = vec4<f32>(src.rgb, src.a * n); }
@@ -332,6 +385,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 export const BAKE = `
 ${BLEND}
+${PAGES}
 
 struct Bake {
   origin: vec2<u32>,
@@ -341,79 +395,111 @@ struct Bake {
   opacity: f32,
   color: vec4<f32>,
   hasSel: u32,
+  slot: u32,
   pad0: u32,
   pad1: u32,
-  pad2: u32,
+  selRect: vec4<i32>,
 }
 
 @group(0) @binding(0) var source: texture_2d<f32>;
-@group(0) @binding(1) var<storage, read_write> mask: array<f32>;
-@group(0) @binding(2) var dst: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(1) var<storage, read> mask: array<f32>;
+@group(0) @binding(2) var dst: texture_storage_2d_array<rgba8unorm, write>;
 @group(0) @binding(3) var<uniform> B: Bake;
 @group(0) @binding(4) var sel: texture_2d<f32>;
+@group(0) @binding(5) var<storage, read> layerTable: array<u32>;
+@group(0) @binding(6) var<storage, read> strokeTable: array<u32>;
+
+fn selAt(q: vec2<i32>) -> f32 {
+  if (B.hasSel == 0u) { return 1.0; }
+  let o = q - B.selRect.xy;
+  if (any(o < vec2<i32>(0)) || any(o >= B.selRect.zw)) { return 0.0; }
+  return textureLoad(sel, o, 0).r;
+}
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (gid.x >= B.size.x || gid.y >= B.size.y) { return; }
-  let p = B.origin + gid.xy;
-  let index = p.y * B.canvas.x + p.x;
+  let p = vec2<i32>(B.origin + gid.xy);
+  let page = layerTable[B.slot * tilesPer(B.canvas) + tileIndex(p, B.canvas.x)];
+  if (page == 0u) { return; }
   let src = textureLoad(source, vec2<i32>(gid.xy), 0);
-  var k = 1.0;
-  if (B.hasSel != 0u) { k = textureLoad(sel, vec2<i32>(p), 0).r; }
-  let s = mask[index] * B.opacity * k;
-  mask[index] = 0.0;
-  textureStore(dst, vec2<i32>(p), applyStroke(src, s, B.tool, B.color.rgb));
+  let stroke = strokeTable[tileIndex(p, B.canvas.x)];
+  var m = 0.0;
+  if (stroke != 0u) { m = mask[strokeIndex(stroke - 1u, p)]; }
+  let s = m * B.opacity * selAt(p);
+  textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), applyStroke(src, s, B.tool, B.color.rgb));
 }
 `
 
 export const ADJUST = `
 ${ADJUST_FN}
+${PAGES}
 
 struct Params {
   origin: vec2<u32>,
   size: vec2<u32>,
   kind: u32,
   hasSel: u32,
-  pad: vec2<u32>,
+  slot: u32,
+  pad: u32,
+  canvas: vec2<u32>,
+  pad2: vec2<u32>,
   a: vec4<f32>,
   b: vec4<f32>,
+  selRect: vec4<i32>,
 }
 
 @group(0) @binding(0) var source: texture_2d<f32>;
-@group(0) @binding(1) var dst: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(1) var dst: texture_storage_2d_array<rgba8unorm, write>;
 @group(0) @binding(2) var<uniform> P: Params;
 @group(0) @binding(3) var sel: texture_2d<f32>;
+@group(0) @binding(4) var<storage, read> layerTable: array<u32>;
+
+fn selAt(q: vec2<i32>) -> f32 {
+  if (P.hasSel == 0u) { return 1.0; }
+  let o = q - P.selRect.xy;
+  if (any(o < vec2<i32>(0)) || any(o >= P.selRect.zw)) { return 0.0; }
+  return textureLoad(sel, o, 0).r;
+}
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (gid.x >= P.size.x || gid.y >= P.size.y) { return; }
-  let p = P.origin + gid.xy;
+  let p = vec2<i32>(P.origin + gid.xy);
+  let page = layerTable[P.slot * tilesPer(P.canvas) + tileIndex(p, P.canvas.x)];
+  if (page == 0u) { return; }
+  let at = cellXY(page - 1u, p);
   let src = textureLoad(source, vec2<i32>(gid.xy), 0);
-  var k = 1.0;
-  if (P.hasSel != 0u) { k = textureLoad(sel, vec2<i32>(p), 0).r; }
+  let k = selAt(p);
   if (src.a <= 0.0 || k <= 0.0) {
-    textureStore(dst, vec2<i32>(p), src);
+    textureStore(dst, at, sheetOf(page - 1u), src);
     return;
   }
   let rgb = adjustRgb(src.rgb, P.kind, P.a, P.b);
-  textureStore(dst, vec2<i32>(p), vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a));
+  textureStore(dst, at, sheetOf(page - 1u), vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a));
 }
 `
 
 export const MASK_BAKE = `
+${PAGES}
+
 struct Params {
-  origin: vec2<u32>,
+  srcOrigin: vec2<i32>,
   canvasW: u32,
   hasSel: u32,
   opacity: f32,
   gray: f32,
   pad: vec2<u32>,
+  selRect: vec4<i32>,
+  cellOrigin: vec2<i32>,
+  tileOrigin: vec2<i32>,
 }
 
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<storage, read> mask: array<f32>;
 @group(0) @binding(2) var<uniform> P: Params;
 @group(0) @binding(3) var sel: texture_2d<f32>;
+@group(0) @binding(4) var<storage, read> strokeTable: array<u32>;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -421,13 +507,21 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
   return vec4<f32>(xy[i], 0.0, 1.0);
 }
 
+fn selAt(q: vec2<i32>) -> f32 {
+  if (P.hasSel == 0u) { return 1.0; }
+  let o = q - P.selRect.xy;
+  if (any(o < vec2<i32>(0)) || any(o >= P.selRect.zw)) { return 0.0; }
+  return textureLoad(sel, o, 0).r;
+}
+
 @fragment
 fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-  let p = vec2<u32>(floor(position.xy));
-  let n = textureLoad(source, vec2<i32>(p - P.origin), 0).r;
-  var k = 1.0;
-  if (P.hasSel != 0u) { k = textureLoad(sel, vec2<i32>(p), 0).r; }
-  let s = mask[p.y * P.canvasW + p.x] * P.opacity * k;
+  let p = P.tileOrigin + vec2<i32>(floor(position.xy)) - P.cellOrigin;
+  let n = textureLoad(source, p - P.srcOrigin, 0).r;
+  let stroke = strokeTable[tileIndex(p, P.canvasW)];
+  var m = 0.0;
+  if (stroke != 0u) { m = mask[strokeIndex(stroke - 1u, p)]; }
+  let s = m * P.opacity * selAt(p);
   return vec4<f32>(n + (P.gray - n) * s, 0.0, 0.0, 1.0);
 }
 `
@@ -462,7 +556,7 @@ struct View {
 fn selectedAt(doc: vec2<f32>) -> bool {
   let q = vec2<i32>(floor(doc - V.selOffset));
   if (any(q < vec2<i32>(V.selMin)) || any(q >= vec2<i32>(V.selMax))) { return false; }
-  return textureLoad(sel, q, 0).r >= 0.5;
+  return textureLoad(sel, q - vec2<i32>(V.selMin), 0).r >= 0.5;
 }
 
 struct Out {

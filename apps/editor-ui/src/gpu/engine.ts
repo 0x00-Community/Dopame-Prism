@@ -1,5 +1,6 @@
 import { perf } from '../core/perf.ts'
 import type { Rect } from '../core/types.ts'
+import { cellOf, PageAtlas, TILE, tilesOf } from './atlas.ts'
 import { ADJUST, BAKE, COMPOSITE, DISPLAY, MASK_BAKE, STAMP } from './shaders.ts'
 
 export interface GpuInfo {
@@ -77,6 +78,8 @@ export interface ViewState {
 }
 
 const META_STRIDE = 48
+const STROKE_PAGE_BYTES = 256 * 256 * 4
+const STROKE_PAGES_INITIAL = 16
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
 
 export function union(a: Rect | null, b: Rect | null): Rect | null {
@@ -176,19 +179,21 @@ export class DocGpu {
   readonly engine: GpuEngine
   readonly width: number
   readonly height: number
-  #layers: GPUTexture
-  #masks: GPUTexture
-  readonly #maskScratch: GPUTexture
+  readonly #layers: PageAtlas
+  readonly #masks: PageAtlas
   #float: FloatMove | null = null
   #hidden: string | null = null
   #capacity: number
   readonly #slots = new Map<string, number>()
   readonly #free: number[] = []
   readonly #composite: GPUTexture
-  readonly #scratch: GPUTexture
-  readonly #mask: GPUBuffer
+  #stroke: GPUBuffer
+  readonly #strokeTable: GPUBuffer
+  readonly #strokeCpu: Uint32Array<ArrayBuffer>
+  #strokePages = 0
+  #strokeDirty = false
   readonly #lut: GPUBuffer
-  readonly #selection: GPUTexture
+  #selection: GPUTexture
   #selBounds: Rect | null = null
   #metaBuffer: GPUBuffer
   #dabBuffer: GPUBuffer
@@ -199,7 +204,7 @@ export class DocGpu {
   #order: LayerGpuMeta[] = []
   #activeId: string | null = null
   #transforms = new Map<string, { inverse: readonly number[]; smooth: boolean }>()
-  #stroke: StrokeStyle | null = null
+  #strokeStyle: StrokeStyle | null = null
   #adjust: { id: string; adj: Adjustment } | null = null
   #strokeRect: Rect | null = null
   #pending: PendingStamp = { dabs: [], rect: null }
@@ -213,40 +218,34 @@ export class DocGpu {
     this.width = width
     this.height = height
     this.#capacity = 4
-    this.#layers = this.#createLayers(this.#capacity)
-    this.#masks = this.#createMasks(this.#capacity)
-    this.#maskScratch = device.createTexture({ label: 'mask scratch', size: { width, height }, format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
+    this.#layers = new PageAtlas(device, width, height, 'rgba8unorm', 0, GPUTextureUsage.STORAGE_BINDING, this.#capacity)
+    this.#masks = new PageAtlas(device, width, height, 'r8unorm', 255, GPUTextureUsage.RENDER_ATTACHMENT, this.#capacity)
     this.#composite = device.createTexture({
       label: 'composite',
       size: { width, height },
       format: 'rgba8unorm',
       usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
     })
-    this.#scratch = device.createTexture({
-      label: 'scratch',
-      size: { width, height },
-      format: 'rgba8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    })
-    this.#selection = device.createTexture({
-      label: 'selection',
-      size: { width, height },
-      format: 'r8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    })
+    this.#selection = this.#createSelection(1, 1)
     this.#lut = device.createBuffer({ label: 'curves lut', size: 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
-    this.#mask = device.createBuffer({ label: 'mask', size: width * height * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    this.#stroke = this.#createStroke(STROKE_PAGES_INITIAL)
+    this.#strokeCpu = new Uint32Array(this.#layers.tilesPer)
+    this.#strokeTable = device.createBuffer({ label: 'stroke page table', size: Math.max(4, this.#strokeCpu.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#metaBuffer = device.createBuffer({ label: 'metas', size: META_STRIDE * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#stampUniform = uniform('stamp', 64)
-    this.#compositeUniform = uniform('composite', 160)
-    this.#bakeUniform = uniform('bake', 64)
+    this.#compositeUniform = uniform('composite', 176)
+    this.#bakeUniform = uniform('bake', 80)
     this.#viewUniform = uniform('view', 128)
   }
 
   get memoryBytes(): number {
-    return this.width * this.height * 4 * (this.#capacity + 2) + this.width * this.height * (6 + this.#capacity)
+    return this.#layers.bytes + this.#masks.bytes + this.width * this.height * 4 + this.#stroke.size + this.#selection.width * this.#selection.height
+  }
+
+  get residentPages(): { layers: number; masks: number; stroke: number } {
+    return { layers: this.#layers.pagesInUse, masks: this.#masks.pagesInUse, stroke: this.#strokePages }
   }
 
   attach(canvas: HTMLCanvasElement): void {
@@ -261,58 +260,60 @@ export class DocGpu {
   destroy(): void {
     this.#layers.destroy()
     this.#masks.destroy()
-    this.#maskScratch.destroy()
     this.#composite.destroy()
-    this.#scratch.destroy()
-    this.#mask.destroy()
+    this.#stroke.destroy()
+    this.#strokeTable.destroy()
     this.#selection.destroy()
     this.#metaBuffer.destroy()
     this.#dabBuffer.destroy()
   }
 
-  #createLayers(capacity: number): GPUTexture {
-    return this.engine.device.createTexture({
-      label: `layers x${capacity}`,
-      size: { width: this.width, height: this.height, depthOrArrayLayers: capacity },
-      format: 'rgba8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.STORAGE_BINDING,
-    })
+  #createSelection(width: number, height: number): GPUTexture {
+    return this.engine.device.createTexture({ label: 'selection', size: { width, height }, format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
   }
 
-  #createMasks(capacity: number): GPUTexture {
-    return this.engine.device.createTexture({
-      label: `masks x${capacity}`,
-      size: { width: this.width, height: this.height, depthOrArrayLayers: capacity },
-      format: 'r8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT,
-    })
+  #createStroke(pages: number): GPUBuffer {
+    return this.engine.device.createBuffer({ label: `stroke x${pages}`, size: pages * STROKE_PAGE_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC })
+  }
+
+  #scratch(rect: Rect, format: 'rgba8unorm' | 'r8unorm'): GPUTexture {
+    return this.engine.device.createTexture({ label: `${format} scratch`, size: { width: rect.w, height: rect.h }, format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
+  }
+
+  #copyRegion(encoder: GPUCommandEncoder, atlas: PageAtlas, slot: number, rect: Rect, dst: GPUTexture): void {
+    atlas.copyOut(slot, rect, this.width, this.height, (src, at, size) => encoder.copyTextureToTexture(src, { texture: dst, origin: { x: at.x, y: at.y } }, size))
   }
 
   uploadMask(id: string, rect: Rect, bytes: Uint8Array): void {
-    const slot = this.slotOf(id)
-    this.engine.device.queue.writeTexture(
-      { texture: this.#masks, origin: { x: rect.x, y: rect.y, z: slot } },
-      bytes as Uint8Array<ArrayBuffer>,
-      { bytesPerRow: rect.w, rowsPerImage: rect.h },
-      { width: rect.w, height: rect.h, depthOrArrayLayers: 1 },
-    )
+    this.#masks.write(this.slotOf(id), rect, bytes, rect.w, this.width, this.height)
     this.markDirty(rect)
   }
 
-  async readMask(id: string, rect: Rect): Promise<Uint8Array> {
+  async #readAtlas(atlas: PageAtlas, slot: number | undefined, rect: Rect): Promise<Uint8Array> {
     const device = this.engine.device
-    const bytesPerRow = Math.ceil(rect.w / 256) * 256
+    const bpp = atlas.bpp
+    const bytesPerRow = Math.ceil((rect.w * bpp) / 256) * 256
     const buffer = device.createBuffer({ size: bytesPerRow * rect.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
-    const encoder = device.createCommandEncoder({ label: 'mask readback' })
-    encoder.copyTextureToBuffer({ texture: this.#masks, origin: { x: rect.x, y: rect.y, z: this.#slots.get(id) ?? 0 } }, { buffer, bytesPerRow, rowsPerImage: rect.h }, { width: rect.w, height: rect.h, depthOrArrayLayers: 1 })
+    const encoder = device.createCommandEncoder({ label: 'atlas readback' })
+    const absent = slot === undefined ? [rect] : atlas.copyOut(slot, rect, this.width, this.height, (src, at, size) =>
+      encoder.copyTextureToBuffer(src, { buffer, offset: at.y * bytesPerRow + at.x * bpp, bytesPerRow, rowsPerImage: size.height }, size))
     device.queue.submit([encoder.finish()])
     await buffer.mapAsync(GPUMapMode.READ)
     const mapped = new Uint8Array(buffer.getMappedRange())
-    const out = new Uint8Array(rect.w * rect.h)
-    for (let y = 0; y < rect.h; y++) out.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w), y * rect.w)
+    const out = new Uint8Array(rect.w * rect.h * bpp)
+    for (let y = 0; y < rect.h; y++) out.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * bpp), y * rect.w * bpp)
     buffer.unmap()
     buffer.destroy()
+    if (atlas.fill !== 0) {
+      for (const r of absent) {
+        for (let y = r.y - rect.y; y < r.y - rect.y + r.h; y++) out.fill(atlas.fill, (y * rect.w + (r.x - rect.x)) * bpp, (y * rect.w + (r.x - rect.x) + r.w) * bpp)
+      }
+    }
     return out
+  }
+
+  readMask(id: string, rect: Rect): Promise<Uint8Array> {
+    return this.#readAtlas(this.#masks, this.#slots.get(id), rect)
   }
 
   setHidden(id: string | null): void {
@@ -341,50 +342,30 @@ export class DocGpu {
   release(id: string): void {
     const slot = this.#slots.get(id)
     if (slot === undefined) return
+    this.#layers.dropSlot(slot)
+    this.#masks.dropSlot(slot)
     this.#slots.delete(id)
     this.#free.push(slot)
   }
 
   #grow(capacity: number): void {
-    const device = this.engine.device
-    const next = this.#createLayers(capacity)
-    const encoder = device.createCommandEncoder({ label: 'grow layers' })
-    const nextMasks = this.#createMasks(capacity)
-    encoder.copyTextureToTexture({ texture: this.#layers }, { texture: next }, { width: this.width, height: this.height, depthOrArrayLayers: this.#capacity })
-    encoder.copyTextureToTexture({ texture: this.#masks }, { texture: nextMasks }, { width: this.width, height: this.height, depthOrArrayLayers: this.#capacity })
-    device.queue.submit([encoder.finish()])
-    this.#layers.destroy()
-    this.#masks.destroy()
-    this.#layers = next
-    this.#masks = nextMasks
+    this.#layers.growSlots(capacity)
+    this.#masks.growSlots(capacity)
     this.#capacity = capacity
   }
 
+  reserve(pages: number): void {
+    this.#layers.reserve(pages)
+  }
+
   upload(id: string, rect: Rect, rgba: Uint8Array): void {
-    const slot = this.slotOf(id)
-    this.engine.device.queue.writeTexture(
-      { texture: this.#layers, origin: { x: rect.x, y: rect.y, z: slot } },
-      rgba as Uint8Array<ArrayBuffer>,
-      { bytesPerRow: rect.w * 4, rowsPerImage: rect.h },
-      { width: rect.w, height: rect.h, depthOrArrayLayers: 1 },
-    )
+    this.#layers.write(this.slotOf(id), rect, rgba, rect.w * 4, this.width, this.height)
     this.markDirty(rect)
   }
 
   clearLayer(id: string): void {
     const slot = this.slotOf(id)
-    const rowBytes = this.width * 4
-    const rows = Math.max(1, Math.floor((4 * 1024 * 1024) / rowBytes))
-    const zeros = new Uint8Array(rowBytes * rows)
-    for (let y = 0; y < this.height; y += rows) {
-      const h = Math.min(rows, this.height - y)
-      this.engine.device.queue.writeTexture(
-        { texture: this.#layers, origin: { x: 0, y, z: slot } },
-        zeros,
-        { bytesPerRow: rowBytes, rowsPerImage: h },
-        { width: this.width, height: h, depthOrArrayLayers: 1 },
-      )
-    }
+    this.#layers.dropSlot(slot)
     this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
@@ -420,16 +401,22 @@ export class DocGpu {
   }
 
   setSelection(rect: Rect | null, bytes?: Uint8Array): void {
-    const queue = this.engine.device.queue
-    const old = this.#selBounds
-    if (old) {
-      queue.writeTexture({ texture: this.#selection, origin: { x: old.x, y: old.y } }, new Uint8Array(old.w * old.h), { bytesPerRow: old.w, rowsPerImage: old.h }, { width: old.w, height: old.h })
+    const b = rect && bytes ? clipRect(rect, this.width, this.height) : null
+    this.#selBounds = b
+    const w = b ? b.w : 1
+    const h = b ? b.h : 1
+    if (this.#selection.width !== w || this.#selection.height !== h) {
+      this.#selection.destroy()
+      this.#selection = this.#createSelection(w, h)
     }
-    this.#selBounds = rect && bytes ? clipRect(rect, this.width, this.height) : null
-    const b = this.#selBounds
     if (b && bytes) {
-      queue.writeTexture({ texture: this.#selection, origin: { x: b.x, y: b.y } }, bytes as Uint8Array<ArrayBuffer>, { bytesPerRow: b.w, rowsPerImage: b.h }, { width: b.w, height: b.h })
+      this.engine.device.queue.writeTexture({ texture: this.#selection }, bytes as Uint8Array<ArrayBuffer>, { bytesPerRow: b.w, rowsPerImage: b.h }, { width: b.w, height: b.h })
     }
+  }
+
+  #selRect(): [number, number, number, number] {
+    const b = this.#selBounds
+    return b ? [b.x, b.y, b.w, b.h] : [0, 0, 0, 0]
   }
 
   #writeLut(adj: Adjustment | null): void {
@@ -449,16 +436,20 @@ export class DocGpu {
     if (slot === undefined || !r) return
     const device = this.engine.device
     this.#writeLut(adj)
+    this.#layers.sync()
+    const scratch = this.#scratch(r, 'rgba8unorm')
     const encoder = device.createCommandEncoder({ label: 'adjust' })
-    encoder.copyTextureToTexture({ texture: this.#layers, origin: { x: r.x, y: r.y, z: slot } }, { texture: this.#scratch }, { width: r.w, height: r.h, depthOrArrayLayers: 1 })
+    this.#copyRegion(encoder, this.#layers, slot, r, scratch)
     const u = adjustUniform(adj)
-    const data = new ArrayBuffer(64)
+    const data = new ArrayBuffer(96)
     const ui = new Uint32Array(data)
     const f = new Float32Array(data)
-    ui.set([r.x, r.y, r.w, r.h, u.code, this.#selBounds ? 1 : 0], 0)
-    f.set(u.a, 8)
-    f.set(u.b, 12)
-    const uniform = device.createBuffer({ label: 'adjust', size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    const i32 = new Int32Array(data)
+    ui.set([r.x, r.y, r.w, r.h, u.code, this.#selBounds ? 1 : 0, slot, 0, this.width, this.height, 0, 0], 0)
+    f.set(u.a, 12)
+    f.set(u.b, 16)
+    i32.set(this.#selRect(), 20)
+    const uniform = device.createBuffer({ label: 'adjust', size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     device.queue.writeBuffer(uniform, 0, data)
     const pass = encoder.beginComputePass({ label: 'adjust' })
     pass.setPipeline(this.engine.adjustPipeline)
@@ -467,10 +458,11 @@ export class DocGpu {
       device.createBindGroup({
         layout: this.engine.adjustPipeline.getBindGroupLayout(0),
         entries: [
-          { binding: 0, resource: this.#scratch.createView() },
-          { binding: 1, resource: this.#layers.createView({ dimension: '2d', baseArrayLayer: slot, arrayLayerCount: 1 }) },
+          { binding: 0, resource: scratch.createView() },
+          { binding: 1, resource: this.#layers.texture.createView({ dimension: '2d-array' }) },
           { binding: 2, resource: { buffer: uniform } },
           { binding: 3, resource: this.#selection.createView() },
+          { binding: 4, resource: { buffer: this.#layers.table } },
           { binding: 7, resource: { buffer: this.#lut } },
         ],
       }),
@@ -479,6 +471,7 @@ export class DocGpu {
     pass.end()
     device.queue.submit([encoder.finish()])
     uniform.destroy()
+    scratch.destroy()
     this.markDirty(r)
   }
 
@@ -488,17 +481,17 @@ export class DocGpu {
   }
 
   get stroking(): boolean {
-    return this.#stroke !== null
+    return this.#strokeStyle !== null
   }
 
   beginStroke(style: StrokeStyle): void {
-    this.#stroke = style
+    this.#strokeStyle = style
     this.#strokeRect = null
     this.#pending = { dabs: [], rect: null }
   }
 
   addDabs(dabs: readonly number[]): void {
-    const stroke = this.#stroke
+    const stroke = this.#strokeStyle
     if (!stroke || dabs.length === 0) return
     const r = Math.max(stroke.size / 2, 0.5)
     let x0 = Infinity
@@ -520,58 +513,129 @@ export class DocGpu {
     this.#pending.rect = union(this.#pending.rect, rect)
   }
 
+  #retired: GPUBuffer[] = []
+
+  #ensureStroke(encoder: GPUCommandEncoder, rect: Rect): void {
+    const tilesX = this.#layers.tilesX
+    const need = tilesOf(rect, this.width, this.height).filter((t) => this.#strokeCpu[t.ty * tilesX + t.tx] === 0)
+    if (need.length === 0) return
+    const total = this.#strokePages + need.length
+    if (total * STROKE_PAGE_BYTES > this.#stroke.size) {
+      const next = this.#createStroke(Math.max(total, (this.#stroke.size / STROKE_PAGE_BYTES) * 2))
+      encoder.copyBufferToBuffer(this.#stroke, 0, next, 0, this.#strokePages * STROKE_PAGE_BYTES)
+      this.#retired.push(this.#stroke)
+      this.#stroke = next
+    }
+    for (const t of need) {
+      const page = this.#strokePages++
+      this.#strokeCpu[t.ty * tilesX + t.tx] = page + 1
+      encoder.clearBuffer(this.#stroke, page * STROKE_PAGE_BYTES, STROKE_PAGE_BYTES)
+    }
+    this.#strokeDirty = true
+  }
+
+  #resetStroke(): void {
+    this.#strokeCpu.fill(0)
+    this.#strokePages = 0
+    this.#strokeDirty = true
+  }
+
+  #sync(): void {
+    this.#layers.sync()
+    this.#masks.sync()
+    if (this.#strokeDirty) {
+      this.engine.device.queue.writeBuffer(this.#strokeTable, 0, this.#strokeCpu)
+      this.#strokeDirty = false
+    }
+  }
+
+  #submit(encoder: GPUCommandEncoder): void {
+    this.#sync()
+    this.engine.device.queue.submit([encoder.finish()])
+    for (const b of this.#retired) b.destroy()
+    this.#retired = []
+  }
+
   endStroke(): Rect | null {
-    const stroke = this.#stroke
+    const stroke = this.#strokeStyle
     if (!stroke) return null
     const device = this.engine.device
     const encoder = device.createCommandEncoder({ label: 'end stroke' })
     this.#encodeStamps(encoder)
     const rect = this.#strokeRect
     const slot = this.#activeId ? this.#slots.get(this.#activeId) : undefined
+    const scratches: GPUTexture[] = []
+    const uniforms: GPUBuffer[] = []
     if (rect && slot !== undefined && stroke.target === 'mask') {
-      encoder.copyTextureToTexture({ texture: this.#masks, origin: { x: rect.x, y: rect.y, z: slot } }, { texture: this.#maskScratch }, { width: rect.w, height: rect.h, depthOrArrayLayers: 1 })
-      const data = new ArrayBuffer(32)
-      const u = new Uint32Array(data)
-      const f = new Float32Array(data)
-      u.set([rect.x, rect.y, this.width, this.#selBounds ? 1 : 0], 0)
-      f[4] = stroke.opacity
-      f[5] = grayOf(stroke.color)
-      device.queue.writeBuffer(this.#bakeUniform, 0, data)
-      const pass = encoder.beginRenderPass({
-        label: 'mask bake',
-        colorAttachments: [{ view: this.#masks.createView({ dimension: '2d', baseArrayLayer: slot, arrayLayerCount: 1 }), loadOp: 'load', storeOp: 'store' }],
+      this.#masks.ensure(slot, rect, this.width, this.height)
+      const scratch = this.#scratch(rect, 'r8unorm')
+      scratches.push(scratch)
+      this.#copyRegion(encoder, this.#masks, slot, rect, scratch)
+      const tiles = tilesOf(rect, this.width, this.height)
+      const uniform = device.createBuffer({ label: 'mask bake', size: tiles.length * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+      uniforms.push(uniform)
+      const data = new ArrayBuffer(tiles.length * 256)
+      const sel = this.#selRect()
+      tiles.forEach((t, i) => {
+        const c = cellOf(this.#masks.page(slot, t.tx, t.ty) - 1)
+        const base = (i * 256) / 4
+        const i32 = new Int32Array(data)
+        const u32 = new Uint32Array(data)
+        const f32 = new Float32Array(data)
+        i32.set([rect.x, rect.y], base)
+        u32.set([this.width, this.#selBounds ? 1 : 0], base + 2)
+        f32.set([stroke.opacity, grayOf(stroke.color)], base + 4)
+        i32.set(sel, base + 8)
+        i32.set([c.x, c.y, t.tx * TILE, t.ty * TILE], base + 12)
       })
-      pass.setPipeline(this.engine.maskBakePipeline)
-      pass.setBindGroup(
-        0,
-        device.createBindGroup({
-          layout: this.engine.maskBakePipeline.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: this.#maskScratch.createView() },
-            { binding: 1, resource: { buffer: this.#mask } },
-            { binding: 2, resource: { buffer: this.#bakeUniform, size: 32 } },
-            { binding: 3, resource: this.#selection.createView() },
-          ],
-        }),
-      )
-      pass.setScissorRect(rect.x, rect.y, rect.w, rect.h)
-      pass.draw(3)
-      pass.end()
-      encoder.clearBuffer(this.#mask)
+      device.queue.writeBuffer(uniform, 0, data)
+      const bySheet = new Map<number, number[]>()
+      tiles.forEach((t, i) => {
+        const sheet = cellOf(this.#masks.page(slot, t.tx, t.ty) - 1).sheet
+        bySheet.set(sheet, [...(bySheet.get(sheet) ?? []), i])
+      })
+      for (const [sheet, indices] of bySheet) {
+        const pass = encoder.beginRenderPass({
+          label: 'mask bake',
+          colorAttachments: [{ view: this.#masks.texture.createView({ dimension: '2d', baseArrayLayer: sheet, arrayLayerCount: 1 }), loadOp: 'load', storeOp: 'store' }],
+        })
+        pass.setPipeline(this.engine.maskBakePipeline)
+        for (const i of indices) {
+          const t = tiles[i]!
+          const c = cellOf(this.#masks.page(slot, t.tx, t.ty) - 1)
+          pass.setBindGroup(
+            0,
+            device.createBindGroup({
+              layout: this.engine.maskBakePipeline.getBindGroupLayout(0),
+              entries: [
+                { binding: 0, resource: scratch.createView() },
+                { binding: 1, resource: { buffer: this.#stroke } },
+                { binding: 2, resource: { buffer: uniform, offset: i * 256, size: 64 } },
+                { binding: 3, resource: this.#selection.createView() },
+                { binding: 4, resource: { buffer: this.#strokeTable } },
+              ],
+            }),
+          )
+          pass.setScissorRect(c.x + (t.rect.x - t.tx * TILE), c.y + (t.rect.y - t.ty * TILE), t.rect.w, t.rect.h)
+          pass.draw(3)
+        }
+        pass.end()
+      }
       this.markDirty(rect)
     } else if (rect && slot !== undefined) {
-      encoder.copyTextureToTexture(
-        { texture: this.#layers, origin: { x: rect.x, y: rect.y, z: slot } },
-        { texture: this.#scratch },
-        { width: rect.w, height: rect.h, depthOrArrayLayers: 1 },
-      )
-      const data = new ArrayBuffer(64)
+      this.#layers.ensure(slot, rect, this.width, this.height)
+      const scratch = this.#scratch(rect, 'rgba8unorm')
+      scratches.push(scratch)
+      this.#copyRegion(encoder, this.#layers, slot, rect, scratch)
+      const data = new ArrayBuffer(80)
       const u = new Uint32Array(data)
       const f = new Float32Array(data)
+      const i32 = new Int32Array(data)
       u.set([rect.x, rect.y, rect.w, rect.h, this.width, this.height, stroke.tool === 'eraser' ? 2 : 1], 0)
       f[7] = stroke.opacity
       f.set([stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1], 8)
-      u[12] = this.#selBounds ? 1 : 0
+      u.set([this.#selBounds ? 1 : 0, slot], 12)
+      i32.set(this.#selRect(), 16)
       device.queue.writeBuffer(this.#bakeUniform, 0, data)
       const pass = encoder.beginComputePass({ label: 'bake' })
       pass.setPipeline(this.engine.bakePipeline)
@@ -580,11 +644,13 @@ export class DocGpu {
         device.createBindGroup({
           layout: this.engine.bakePipeline.getBindGroupLayout(0),
           entries: [
-            { binding: 0, resource: this.#scratch.createView() },
-            { binding: 1, resource: { buffer: this.#mask } },
-            { binding: 2, resource: this.#layers.createView({ dimension: '2d', baseArrayLayer: slot, arrayLayerCount: 1 }) },
+            { binding: 0, resource: scratch.createView() },
+            { binding: 1, resource: { buffer: this.#stroke } },
+            { binding: 2, resource: this.#layers.texture.createView({ dimension: '2d-array' }) },
             { binding: 3, resource: { buffer: this.#bakeUniform } },
             { binding: 4, resource: this.#selection.createView() },
+            { binding: 5, resource: { buffer: this.#layers.table } },
+            { binding: 6, resource: { buffer: this.#strokeTable } },
           ],
         }),
       )
@@ -592,14 +658,17 @@ export class DocGpu {
       pass.end()
       this.markDirty(rect)
     }
-    device.queue.submit([encoder.finish()])
-    this.#stroke = null
+    this.#submit(encoder)
+    for (const t of scratches) t.destroy()
+    for (const b of uniforms) b.destroy()
+    this.#resetStroke()
+    this.#strokeStyle = null
     this.#strokeRect = null
     return rect
   }
 
   #encodeStamps(encoder: GPUCommandEncoder): void {
-    const stroke = this.#stroke
+    const stroke = this.#strokeStyle
     const pending = this.#pending
     if (!stroke || pending.dabs.length === 0 || !pending.rect) {
       this.#pending = { dabs: [], rect: null }
@@ -607,10 +676,11 @@ export class DocGpu {
     }
     const device = this.engine.device
     const rect = pending.rect
+    this.#ensureStroke(encoder, rect)
     const count = pending.dabs.length / 2
     const bytes = pending.dabs.length * 4
     if (this.#dabBuffer.size < bytes) {
-      this.#dabBuffer.destroy()
+      this.#retired.push(this.#dabBuffer)
       this.#dabBuffer = device.createBuffer({ label: 'dabs', size: Math.max(bytes, this.#dabBuffer.size * 2), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     }
     device.queue.writeBuffer(this.#dabBuffer, 0, new Float32Array(pending.dabs))
@@ -634,9 +704,10 @@ export class DocGpu {
       device.createBindGroup({
         layout: this.engine.stampPipeline.getBindGroupLayout(0),
         entries: [
-          { binding: 0, resource: { buffer: this.#mask } },
+          { binding: 0, resource: { buffer: this.#stroke } },
           { binding: 1, resource: { buffer: this.#dabBuffer, size: bytes } },
           { binding: 2, resource: { buffer: this.#stampUniform } },
+          { binding: 3, resource: { buffer: this.#strokeTable } },
         ],
       }),
     )
@@ -655,7 +726,7 @@ export class DocGpu {
     const count = this.#order.length
     const metaBytes = Math.max(1, count) * META_STRIDE
     if (this.#metaBuffer.size < metaBytes) {
-      this.#metaBuffer.destroy()
+      this.#retired.push(this.#metaBuffer)
       this.#metaBuffer = device.createBuffer({ label: 'metas', size: metaBytes * 2, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     }
     const metas = new ArrayBuffer(metaBytes)
@@ -676,8 +747,8 @@ export class DocGpu {
       if (meta.id === this.#activeId) activeIndex = index
     })
     device.queue.writeBuffer(this.#metaBuffer, 0, metas)
-    const stroke = this.#stroke
-    const data = new ArrayBuffer(160)
+    const stroke = this.#strokeStyle
+    const data = new ArrayBuffer(176)
     const u = new Uint32Array(data)
     const f = new Float32Array(data)
     const i32 = new Int32Array(data)
@@ -703,6 +774,7 @@ export class DocGpu {
     f[9] = stroke?.opacity ?? 0
     u[10] = this.#selBounds ? 1 : 0
     if (stroke) f.set([stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1], 12)
+    i32.set(this.#selRect(), 40)
     device.queue.writeBuffer(this.#compositeUniform, 0, data)
     const pass = encoder.beginComputePass({ label: 'composite' })
     pass.setPipeline(this.engine.compositePipeline)
@@ -711,14 +783,17 @@ export class DocGpu {
       device.createBindGroup({
         layout: this.engine.compositePipeline.getBindGroupLayout(0),
         entries: [
-          { binding: 0, resource: this.#layers.createView({ dimension: '2d-array' }) },
+          { binding: 0, resource: this.#layers.texture.createView({ dimension: '2d-array' }) },
           { binding: 1, resource: { buffer: this.#metaBuffer } },
-          { binding: 2, resource: { buffer: this.#mask } },
+          { binding: 2, resource: { buffer: this.#stroke } },
           { binding: 3, resource: this.#composite.createView() },
           { binding: 4, resource: { buffer: this.#compositeUniform } },
           { binding: 5, resource: this.#selection.createView() },
-          { binding: 6, resource: this.#masks.createView({ dimension: '2d-array' }) },
+          { binding: 6, resource: this.#masks.texture.createView({ dimension: '2d-array' }) },
           { binding: 7, resource: { buffer: this.#lut } },
+          { binding: 8, resource: { buffer: this.#layers.table } },
+          { binding: 9, resource: { buffer: this.#masks.table } },
+          { binding: 10, resource: { buffer: this.#strokeTable } },
         ],
       }),
     )
@@ -769,20 +844,19 @@ export class DocGpu {
     )
     pass.draw(3)
     pass.end()
-    device.queue.submit([encoder.finish()])
+    this.#submit(encoder)
     perf.sample('gpu:encode', performance.now() - t0)
   }
 
   async readPixels(source: 'composite' | { layer: string }, rect: Rect): Promise<Uint8Array> {
+    if (source !== 'composite') return this.#readAtlas(this.#layers, this.#slots.get(source.layer), rect)
     const device = this.engine.device
     const bytesPerRow = Math.ceil((rect.w * 4) / 256) * 256
     const buffer = device.createBuffer({ size: bytesPerRow * rect.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
     const encoder = device.createCommandEncoder({ label: 'readback' })
-    if (source === 'composite') this.#encodeComposite(encoder)
-    const texture = source === 'composite' ? this.#composite : this.#layers
-    const z = source === 'composite' ? 0 : (this.#slots.get(source.layer) ?? 0)
-    encoder.copyTextureToBuffer({ texture, origin: { x: rect.x, y: rect.y, z } }, { buffer, bytesPerRow, rowsPerImage: rect.h }, { width: rect.w, height: rect.h, depthOrArrayLayers: 1 })
-    device.queue.submit([encoder.finish()])
+    this.#encodeComposite(encoder)
+    encoder.copyTextureToBuffer({ texture: this.#composite, origin: { x: rect.x, y: rect.y } }, { buffer, bytesPerRow, rowsPerImage: rect.h }, { width: rect.w, height: rect.h })
+    this.#submit(encoder)
     await buffer.mapAsync(GPUMapMode.READ)
     const mapped = new Uint8Array(buffer.getMappedRange())
     const out = new Uint8Array(rect.w * rect.h * 4)
