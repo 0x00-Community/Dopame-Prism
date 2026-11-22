@@ -87,6 +87,9 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
       fail(StatusCode::InvalidArgument, "mode must be \"saturate\" or \"desaturate\"");
     }
     p.tone = mode == "saturate" ? ToneTool::Saturate : ToneTool::Desaturate;
+  } else if (tool == "history") {
+    // History Brush (protocol §5): the source is resolved by the op.
+    p.clone = true;
   } else if (tool == "smudge") {
     // Smudge (protocol §5): `opacity` is the strength; `finger` paints `color` first.
     p.smudge = true;
@@ -95,8 +98,9 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     // Blur / Sharpen (protocol §5): `opacity` is the strength.
     p.focus = tool == "blur" ? FocusTool::Blur : FocusTool::Sharpen;
   } else if (tool != "brush") {
-    fail(StatusCode::InvalidArgument, "tool must be \"brush\", \"eraser\", \"clone\", \"heal\", \"spot_heal\", "
-                                      "\"dodge\", \"burn\", \"sponge\", \"blur\", \"sharpen\" or \"smudge\"");
+    fail(StatusCode::InvalidArgument,
+         "tool must be \"brush\", \"eraser\", \"clone\", \"heal\", \"spot_heal\", "
+         "\"dodge\", \"burn\", \"sponge\", \"blur\", \"sharpen\", \"smudge\" or \"history\"");
   }
   if ((!p.eraser && !p.clone && p.tone == ToneTool::None && p.focus == FocusTool::None && !p.smudge) || p.finger ||
       has_field(args, "color")) {
@@ -137,6 +141,19 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   bool on_mask = !alpha && mask_channel(args);
   StrokeParams params = parse_stroke(args, canvas_of(c.state));
   Layer &layer = c.state.layers[idx];
+  if (get_string(args, "tool") == "history") {
+    const DocState &then = history_state(c.doc, get_int(args, "source_step"));
+    const int at = find_layer(then, layer.id);
+    if (at < 0) {
+      fail(StatusCode::InvalidArgument,
+           "Could not use the history brush because the history state does not contain a corresponding layer.");
+    }
+    if (canvas_changed(then, c.state)) {
+      fail(StatusCode::InvalidArgument,
+           "Could not use the history brush because the canvas size of the history state is different.");
+    }
+    params.source = &then.layers[static_cast<std::size_t>(at)].raster;
+  }
   if ((params.clone || params.tone != ToneTool::None || params.focus != FocusTool::None || params.smudge) &&
       (alpha || on_mask)) {
     fail(StatusCode::Unsupported, "this tool paints layer pixels only");

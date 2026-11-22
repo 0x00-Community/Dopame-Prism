@@ -418,6 +418,7 @@ const T = {
   spotHealing: { id: 'spotHealing', icon: 'sparkles', label: 'Spot Healing Brush Tool', key: 'J' },
   healing: { id: 'healing', icon: 'bandage', label: 'Healing Brush Tool', key: 'J' },
   cloneStamp: { id: 'cloneStamp', icon: 'stamp', label: 'Clone Stamp Tool', key: 'S' },
+  historyBrush: { id: 'historyBrush', icon: 'history', label: 'History Brush Tool', key: 'Y' },
   dodge: { id: 'dodge', icon: 'sunDim', label: 'Dodge Tool', key: 'O' },
   burn: { id: 'burn', icon: 'flame', label: 'Burn Tool', key: 'O' },
   sponge: { id: 'sponge', icon: 'blend', label: 'Sponge Tool', key: 'O' },
@@ -443,6 +444,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'heal', tools: [T.spotHealing, T.healing] },
   { key: 'brush', tools: [T.brush] },
   { key: 'clone', tools: [T.cloneStamp] },
+  { key: 'historyBrush', tools: [T.historyBrush] },
   { key: 'eraser', tools: [T.eraser] },
   { key: 'fill', tools: [T.gradient, T.bucket] },
   { key: 'blur', tools: [T.blur, T.sharpen, T.smudge] },
@@ -846,7 +848,7 @@ export function OptionsBar() {
           )}
         </>
       ) : null}
-      {tool === 'brush' || tool === 'eraser' || tool === 'cloneStamp' || tool === 'healing' || tool === 'spotHealing' ? (
+      {tool === 'brush' || tool === 'eraser' || tool === 'cloneStamp' || tool === 'historyBrush' || tool === 'healing' || tool === 'spotHealing' ? (
         <>
           <span className="brush-preview" title="Brush preset">
             <span style={{ width: Math.min(22, Math.max(4, brush.size / 4)), height: Math.min(22, Math.max(4, brush.size / 4)), opacity: 0.4 + brush.hardness * 0.6 }} />

@@ -29,6 +29,9 @@ struct StrokeParams {
   // Strength. With `finger` (Finger Painting) the brush starts loaded with `color`.
   bool smudge = false;
   bool finger = false;
+  // History Brush: paint `source` (the layer at a History step) like a clone with no
+  // offset; set by the op, not parsed.
+  const Raster *source = nullptr;
   // Clone Stamp: paint the layer's own pixels from (x - clone_dx, y - clone_dy), as
   // they were before the stroke, instead of `color`.
   bool clone = false;

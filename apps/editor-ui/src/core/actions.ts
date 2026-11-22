@@ -84,9 +84,10 @@ function commitLocal(doc: DocumentSession, label: string, ops: EditOp[], layerId
 }
 
 export interface StrokeCommit {
-  readonly tool: 'brush' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge'
+  readonly tool: 'brush' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'history'
   readonly source?: { readonly dx: number; readonly dy: number }
   readonly finger?: boolean
+  readonly source_step?: number
   readonly range?: 'shadows' | 'midtones' | 'highlights'
   readonly mode?: 'saturate' | 'desaturate'
   readonly color: Rgb
@@ -99,7 +100,7 @@ export interface StrokeCommit {
 }
 
 export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean): void {
-  const labels = { eraser: 'Eraser', clone: 'Clone Stamp', heal: 'Healing Brush', spot_heal: 'Spot Healing Brush', dodge: 'Dodge Tool', burn: 'Burn Tool', sponge: 'Sponge Tool', blur: 'Blur Tool', sharpen: 'Sharpen Tool', smudge: 'Smudge Tool', brush: 'Brush Tool' } as const
+  const labels = { eraser: 'Eraser', clone: 'Clone Stamp', heal: 'Healing Brush', spot_heal: 'Spot Healing Brush', dodge: 'Dodge Tool', burn: 'Burn Tool', sponge: 'Sponge Tool', blur: 'Blur Tool', sharpen: 'Sharpen Tool', smudge: 'Smudge Tool', history: 'History Brush', brush: 'Brush Tool' } as const
   const label = labels[stroke.tool]
   if (doc.channelTarget) {
     const args = { ...stroke, color: [...stroke.color], ...channelArg(doc) }

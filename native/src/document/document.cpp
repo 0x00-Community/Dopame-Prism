@@ -78,6 +78,16 @@ bool contains(const std::vector<std::string> &v, const std::string &id) {
 
 }
 
+const DocState &history_state(const Document &doc, std::int64_t step) {
+  if (step < 0 || static_cast<std::uint64_t>(step) > doc.cursor) {
+    fail(StatusCode::InvalidArgument, "source_step must be a History step up to the current one");
+  }
+  if (step == 0) {
+    return doc.history.empty() ? doc.state : doc.history[0].before;
+  }
+  return doc.history[static_cast<std::size_t>(step - 1)].after;
+}
+
 bool canvas_changed(const DocState &from, const DocState &to) {
   return from.width != to.width || from.height != to.height;
 }

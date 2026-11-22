@@ -41,9 +41,10 @@ export interface OpArgs {
   'layer.transform': { readonly matrix: readonly number[]; readonly resample: Resample; readonly fill?: Rgba }
   'layer.rasterize': Empty
   'stroke.apply': {
-    readonly tool: 'brush' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge'
+    readonly tool: 'brush' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'history'
     readonly source?: { readonly dx: number; readonly dy: number }
     readonly finger?: boolean
+    readonly source_step?: number
     readonly range?: 'shadows' | 'midtones' | 'highlights'
     readonly mode?: 'saturate' | 'desaturate'
     readonly color: readonly number[]

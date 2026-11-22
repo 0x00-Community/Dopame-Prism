@@ -144,6 +144,9 @@ struct TileChange {
 
 int find_layer(const DocState &state, const std::string &id);
 bool canvas_changed(const DocState &from, const DocState &to);
+// The document as it was at History step `step` (0 = the snapshot it opened as, n = after
+// the n-th entry), for the History Brush; steps past the cursor -> INVALID_ARGUMENT.
+const DocState &history_state(const Document &doc, std::int64_t step);
 Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
                      const PixelRects &mask_rects, const TouchedSet &touched);
 std::uint64_t assign_generations(DocState &to, const Affected &affected, std::uint64_t clock);

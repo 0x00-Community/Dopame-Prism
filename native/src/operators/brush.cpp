@@ -832,10 +832,13 @@ IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool,
   }
   StrokeJob job;
   job.raster = &raster;
-  const bool needs_source = params.clone || params.focus != FocusTool::None;
+  const bool needs_source = (params.clone || params.focus != FocusTool::None) && !params.source;
   const Raster before = needs_source ? raster : Raster();
   if (needs_source) {
     job.source = &before;
+  }
+  if (params.source) {
+    job.source = params.source;
   }
   job.tiles_x = raster.tiles_x();
   job.canvas = raster.canvas();

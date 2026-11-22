@@ -376,6 +376,9 @@ export class DocGpu implements DisplayBackend {
     this.#layers.frame = this.#frame
     this.#masks.frame = this.#frame
     const rect = this.#visible
+    // History Brush: keep its source (not in the layer order) loaded where it shows.
+    const cloneId = this.#strokeStyle?.cloneId
+    if (cloneId) for (const t of this.#layers.touch(this.slotOf(cloneId), region.level, rect)) void this.#request(cloneId, 'pixels', region.level, t.tx, t.ty)
     for (const meta of this.#order) {
       const op = meta.op ?? 'layer'
       if (!meta.visible || (op !== 'layer' && op !== 'adjust' && op !== 'quickmask')) continue
@@ -987,7 +990,7 @@ export class DocGpu implements DisplayBackend {
     this.#pendingBake = job
     if (rect && id) await this.#resident(stroke.target === 'mask' ? 'mask' : 'pixels', id, rect)
     const source = rect && id ? (focusHalo(stroke, rect, this.width, this.height) ?? (stroke.cloneOffset ? cloneSourceRect(rect, stroke.cloneOffset, this.width, this.height) : null)) : null
-    if (source && id) await this.#resident('pixels', id, source)
+    if (source && id) await this.#resident('pixels', stroke.cloneId ?? id, source)
     const out = job.run()
     if (this.#pendingBake === job) this.#pendingBake = null
     return out
@@ -1076,7 +1079,8 @@ export class DocGpu implements DisplayBackend {
         clone = this.#scratch(rect, 'rgba8unorm')
         scratches.push(clone)
         const [dx, dy] = stroke.cloneOffset
-        this.#copyRegion(encoder, this.#layers, slot, { x: rect.x - dx, y: rect.y - dy, w: rect.w, h: rect.h }, clone)
+        const from = stroke.cloneId ? this.slotOf(stroke.cloneId) : slot
+        this.#copyRegion(encoder, this.#layers, from, { x: rect.x - dx, y: rect.y - dy, w: rect.w, h: rect.h }, clone)
       }
       const data = new ArrayBuffer(80)
       const u = new Uint32Array(data)
@@ -1373,6 +1377,7 @@ export class DocGpu implements DisplayBackend {
     if (stroke) p.set('color', strokeColor(stroke))
     if (stroke && onMask) p.set('gray', grayOf(stroke.color))
     if (stroke?.cloneOffset) p.set('cloneD', [stroke.cloneOffset[0], stroke.cloneOffset[1]])
+    if (stroke?.cloneId) p.set('cloneSlot', this.slotOf(stroke.cloneId)).set('cloneOwn', 1)
     const float = this.#float
     if (float) {
       p.set('floatOn', float.inverse ? 2 : 1).set('fillOn', float.fill ? 1 : 0).set('floatD', [float.dx, float.dy])

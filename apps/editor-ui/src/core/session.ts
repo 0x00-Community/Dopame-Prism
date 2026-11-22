@@ -76,6 +76,9 @@ export class DocumentSession {
   mask: SelectionMask | null = null
   history: HistoryEntry[] = []
   historyCursor = 0
+  // History Brush source: a History step (0 = the snapshot), Photoshop's left column
+  historySource = 0
+  #historyPseudo: string | null = null
   readonly thumbs = new Map<string, Thumb>()
   readonly maskThumbs = new Map<string, Thumb>()
   maskTarget = false
@@ -124,8 +127,26 @@ export class DocumentSession {
     )
   }
 
-  // layer.read for a layer or an effect pseudo-layer (`<id>::shadow`, `<id>::stroke`).
+  // The History Brush's source as a display pseudo-layer `<layer>@<step>@<entry>`: the
+  // layer at that History step (the entry id keeps a later, different step apart).
+  historySourceId(layerId: string): { id: string; step: number } {
+    if (this.historySource > this.historyCursor) this.historySource = 0
+    const step = this.historySource
+    const id = `${layerId}@${step}@${step === 0 ? 'snapshot' : this.history[step - 1]!.transaction_id}`
+    if (this.#historyPseudo !== id) {
+      if (this.#historyPseudo) this.display.release(this.#historyPseudo)
+      // A new slot reads as empty until its pages are marked missing (then loaded on demand).
+      this.display.invalidate(id, this.#fullCanvas(), this.#fullCanvas())
+    }
+    this.#historyPseudo = id
+    return { id, step }
+  }
+
+  // layer.read for a layer, an effect pseudo-layer (`<id>::shadow`, `<id>::stroke`) or
+  // a History Brush source (`<id>@<step>@…`).
   #readPixels(id: string, rect: Rect, level: number) {
+    const at = id.indexOf('@')
+    if (at > 0) return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: id.slice(0, at), step: Number(id.split('@')[1]), rect, level })
     const fx = parseEffectId(id)
     return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: fx ? fx.layer : id, rect, level, ...(fx ? { channel: fx.channel } : {}) })
   }

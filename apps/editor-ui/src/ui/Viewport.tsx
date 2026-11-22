@@ -46,6 +46,7 @@ const CURSORS: Record<ToolId, string> = {
   eyedropper: 'crosshair',
   brush: 'none',
   cloneStamp: 'none',
+  historyBrush: 'none',
   healing: 'none',
   spotHealing: 'none',
   dodge: 'none',
@@ -156,7 +157,7 @@ export function Viewport() {
       const t0 = performance.now()
       d.display.attach(canvas)
       const settings = store.state.tool === 'eraser' ? store.state.eraser : store.state.brush
-      const brushy = ['brush', 'eraser', 'cloneStamp', 'healing', 'spotHealing', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge'].includes(store.state.tool)
+      const brushy = ['brush', 'eraser', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge'].includes(store.state.tool)
       const c = cursor.current
       d.display.frame({
         zoom: d.view.zoom,
@@ -677,11 +678,11 @@ export function Viewport() {
       }
     }
     const toning = active === 'dodge' || active === 'burn' || active === 'sponge' || active === 'blur' || active === 'sharpen' || active === 'smudge'
-    if (active === 'spotHealing' && (d.maskTarget || d.channelTarget)) {
-      store.set({ status: 'The spot healing brush paints layer pixels only.' })
+    if ((active === 'spotHealing' || active === 'historyBrush') && (d.maskTarget || d.channelTarget)) {
+      store.set({ status: active === 'historyBrush' ? 'The history brush paints layer pixels only.' : 'The spot healing brush paints layer pixels only.' })
       return null
     }
-    const painting = active === 'brush' || active === 'eraser' || active === 'cloneStamp' || active === 'healing' || active === 'spotHealing' || toning
+    const painting = active === 'brush' || active === 'eraser' || active === 'cloneStamp' || active === 'historyBrush' || active === 'healing' || active === 'spotHealing' || toning
     const movesGroup = active === 'move' && !d.selection
     const refuse: LockName[] = active === 'brush' ? ['pixels'] : active === 'eraser' ? ['pixels', 'transparent'] : active === 'move' ? (d.selection ? ['pixels', 'position', 'transparent'] : ['position']) : []
     const locks = { verb: `use the ${active} tool`, refuse }
@@ -772,7 +773,7 @@ export function Viewport() {
         },
       }
     }
-    if (active === 'brush' || active === 'eraser' || active === 'cloneStamp' || active === 'healing' || active === 'spotHealing' || toning) {
+    if (active === 'brush' || active === 'eraser' || active === 'cloneStamp' || active === 'historyBrush' || active === 'healing' || active === 'spotHealing' || toning) {
       const toneSettings = store.state.tone
       const base = active === 'eraser' ? store.state.eraser : store.state.brush
       // Dodge / Burn use Exposure, Sponge Flow and Blur / Sharpen Strength as the stroke's strength.
@@ -787,18 +788,21 @@ export function Viewport() {
       const fg = onMask && active === 'eraser' ? store.state.bg : store.state.fg
       // Clone Stamp: Aligned keeps the first stroke's offset until the next Option-click.
       let cloneOffset: readonly [number, number] | undefined
+      // History Brush: a clone with no offset from the layer at the History source step.
+      const history = active === 'historyBrush' ? d.historySourceId(layerId) : null
+      if (history) cloneOffset = [0, 0]
       if (active === 'cloneStamp' || active === 'healing') {
         const src = store.state.cloneSource!
         cloneOffset = store.state.cloneAligned && store.state.cloneOffset ? store.state.cloneOffset : [Math.round(start.x - src.x), Math.round(start.y - src.y)]
         if (store.state.cloneAligned) store.set({ cloneOffset })
       }
-      const tool = active === 'cloneStamp' ? ('clone' as const) : active === 'healing' ? ('heal' as const) : active === 'spotHealing' ? ('spot_heal' as const) : active
+      const tool = active === 'cloneStamp' ? ('clone' as const) : active === 'historyBrush' ? ('history' as const) : active === 'healing' ? ('heal' as const) : active === 'spotHealing' ? ('spot_heal' as const) : active
       // Spot Healing previews as Photoshop does: a translucent dark stroke.
-      const styleTool = tool === 'sponge' ? toneSettings.sponge : tool === 'heal' ? ('clone' as const) : tool === 'spot_heal' ? ('brush' as const) : tool
+      const styleTool = tool === 'sponge' ? toneSettings.sponge : tool === 'heal' || tool === 'history' ? ('clone' as const) : tool === 'spot_heal' ? ('brush' as const) : tool
       const toneRange = active === 'dodge' || active === 'burn' ? { toneRange: ['shadows', 'midtones', 'highlights'].indexOf(toneSettings.range) } : {}
       const spot = tool === 'spot_heal'
       const finger = active === 'smudge' && store.state.focus.finger
-      const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, opacity: spot ? 0.5 : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}) } as const
+      const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, opacity: spot ? 0.5 : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
       const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size)
       d.display.beginStroke(style)
       const t0 = performance.now()
@@ -835,7 +839,7 @@ export function Viewport() {
           perf.span('stroke', 'gpu', performance.now() - t0, { dabs: path.all.length / 2 })
           if (!rect) return
           const { size, hardness, opacity, flow, clip } = style
-          const source = cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1] } } : {}
+          const source = history ? { source_step: history.step } : cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1] } } : {}
           const toneArgs = active === 'sponge' ? { mode: toneSettings.sponge } : active === 'dodge' || active === 'burn' ? { range: toneSettings.range } : {}
           actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, opacity: spot ? settings.opacity : opacity, flow, clip, dabs: path.all, ...source, ...toneArgs, ...(finger ? { finger } : {}) }, onMask)
         },

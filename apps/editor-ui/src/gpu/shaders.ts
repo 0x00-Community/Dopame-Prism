@@ -642,7 +642,8 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
       let qs = vec2<i32>(floor(vec2<f32>(q * n - P.cloneD) / nf));
       if (s > 0.0 && all(qs >= vec2<i32>(0)) && all(qs < canvas)) {
-        let f = layerAt(m.slot, P.level, qs);
+        // History Brush: the source is another display layer (the layer at a History step).
+        let f = layerAt(select(m.slot, P.cloneSlot, P.cloneOwn != 0u), P.level, qs);
         src = applyStroke(src, s * f.a, 1u, f.rgb);
       }
     } else if (i == P.activeIndex && P.tool >= 9u && P.editMask == 0u) {

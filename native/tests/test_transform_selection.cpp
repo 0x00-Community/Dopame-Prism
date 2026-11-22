@@ -602,6 +602,45 @@ TEST(channel_mixer_and_photo_filter) {
   CHECK_EQ(adjust({{"kind", "channel_mixer"}, {"red_r", 300}}).code(), std::string("INVALID_ARGUMENT"));
 }
 
+// History Brush: paint the layer as it was at a History step (protocol §5).
+TEST(history_brush_paints_an_earlier_state) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 255, 0, 0, 0, 0, kW, kH)}).ok()); // step 1
+  REQUIRE(d.commit({fill(bg, 0, 0, 255, 0, 0, kW, kH)}).ok()); // step 2
+  auto brush = [&](int step, double x) {
+    return d.commit(
+        {op("stroke.apply", bg,
+            {{"tool", "history"}, {"source_step", step}, {"size", 10}, {"hardness", 1.0}, {"dabs", {x, 20}}})});
+  };
+  REQUIRE(brush(1, 20).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 20, 20, 0), 255);
+  CHECK_EQ(px(p, 20, 20, 2), 0);
+  CHECK_EQ(px(p, 40, 20, 2), 255); // outside the brush
+  REQUIRE(brush(0, 60).ok());      // the snapshot: the white background
+  p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 60, 20, 0), 255);
+  CHECK_EQ(px(p, 60, 20, 1), 255);
+  // layer.read at a step gives that state's pixels.
+  Call c = env.call(
+      "layer.read",
+      {{"document_id", d.id}, {"layer_id", bg}, {"step", 1}, {"rect", {{"x", 0}, {"y", 0}, {"w", kW}, {"h", kH}}}});
+  REQUIRE(c.ok());
+  CHECK_EQ(c.binary.bytes()[(20 * kW + 40) * 4], 255);
+  CHECK_EQ(c.binary.bytes()[(20 * kW + 40) * 4 + 2], 0);
+  // A step past the current one, or a layer that did not exist then, is refused.
+  CHECK_EQ(brush(9, 20).code(), std::string("INVALID_ARGUMENT"));
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Late"}})}).ok());
+  std::string top = env.snapshot(d.id)["nodes"][1]["id"];
+  CHECK_EQ(
+      d.commit({op("stroke.apply", top, {{"tool", "history"}, {"source_step", 1}, {"size", 10}, {"dabs", {20, 20}}})})
+          .code(),
+      std::string("INVALID_ARGUMENT"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);

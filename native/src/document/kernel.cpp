@@ -752,6 +752,29 @@ Reply Kernel::export_asset(const Json &payload) {
 Reply Kernel::layer_read(const Json &payload) {
   Document &doc = document_for(payload);
   std::string layer_id = get_string(payload, "layer_id");
+  if (has_field(payload, "step")) {
+    // The layer's pixels at a History step (the History Brush's source); a layer that
+    // did not exist then, or a different canvas, reads as transparent.
+    const DocState &then = history_state(doc, get_int(payload, "step"));
+    const int level = parse_level(payload);
+    IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
+    IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
+    check_output_size(rect);
+    Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
+    const int at = find_layer(then, layer_id);
+    if (at < 0 || canvas_changed(then, doc.state)) {
+      std::memset(blob.bytes(), 0, blob.size);
+    } else if (level == 0) {
+      read_pixels(then.layers[static_cast<std::size_t>(at)].raster, rect, blob.bytes(),
+                  static_cast<std::size_t>(rect.w) * 4, pool_);
+    } else {
+      read_level_rgba(then.layers[static_cast<std::size_t>(at)].raster, rect, level, blob.bytes(),
+                      static_cast<std::size_t>(rect.w) * 4, pool_);
+    }
+    Json result = read_result(rect);
+    result["level"] = level;
+    return {std::move(result), std::move(blob)};
+  }
   int idx = find_layer(doc.state, layer_id);
   if (idx < 0) {
     fail(StatusCode::NotFound, "layer " + layer_id + " not found");

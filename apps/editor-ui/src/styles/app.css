@@ -1938,3 +1938,20 @@ button.small {
 .warning-text {
   color: #e8b04a;
 }
+
+/* History panel: the History Brush source column */
+.history-source {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 2px;
+  border: 1px solid #4a4a4a;
+  border-radius: 2px;
+  flex: none;
+}
+
+.history-source.on {
+  border-color: #8a8a8a;
+}
