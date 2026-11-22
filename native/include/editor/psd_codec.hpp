@@ -1,0 +1,77 @@
+#pragma once
+
+#include "editor/geometry.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace editor {
+
+class ThreadPool;
+
+bool psd_signature(const std::uint8_t *data, std::size_t size);
+bool psd_dimensions(const std::uint8_t *data, std::size_t size, int &width, int &height);
+
+enum class PsdSection : std::uint8_t { None, GroupOpen, GroupClosed, GroupEnd };
+
+struct PsdMask {
+  IRect rect;
+  std::uint8_t default_color = 255;
+  bool disabled = false;
+  std::vector<std::uint8_t> bytes;
+};
+
+struct PsdLayer {
+  std::string name;
+  IRect rect;
+  IRect pixels;
+  std::vector<std::uint8_t> rgba;
+  bool visible = true;
+  std::uint8_t opacity = 255;
+  std::uint8_t fill = 255;
+  bool clipping = false;
+  std::string blend_key = "norm";
+  PsdSection section = PsdSection::None;
+  bool has_mask = false;
+  PsdMask mask;
+  std::vector<std::string> blocks;
+};
+
+struct PsdDocument {
+  int version = 1;
+  int width = 0;
+  int height = 0;
+  int depth = 8;
+  int color_mode = 3;
+  bool has_layer_section = false;
+  std::vector<PsdLayer> layers;
+  std::vector<std::uint8_t> merged;
+};
+
+bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std::string &error, ThreadPool &pool);
+
+using PsdRows = std::function<void(int y, int rows, std::uint8_t *dst, std::size_t stride)>;
+
+struct PsdOutLayer {
+  std::string name;
+  IRect rect;
+  bool visible = true;
+  std::uint8_t opacity = 255;
+  std::string blend_key = "norm";
+  PsdRows rgba;
+  bool has_mask = false;
+  IRect mask_rect;
+  std::uint8_t mask_default = 255;
+  bool mask_disabled = false;
+  PsdRows mask;
+};
+
+using PsdSink = std::function<void(const std::uint8_t *data, std::size_t size)>;
+
+void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
+               const PsdSink &sink, ThreadPool &pool);
+
+}

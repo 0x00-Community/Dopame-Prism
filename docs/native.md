@@ -14,6 +14,9 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/status.hpp`、`src/assets/status.cpp` | — | `StatusCode`（协议错误码）、`Error` 异常、`retryable` 规则 |
 | `include/editor/tile_store.hpp`、`src/assets/tile_store.cpp` | S2 | 256² RGBA8 瓦片、`Raster`（稀疏瓦片网格 + 写时复制）、瓦片内非透明包围盒 |
 | `include/editor/png_codec.hpp`、`src/assets/png_codec.cpp` | S2 | PNG 解码（stb_image，只编进 PNG 解码器）、并行 PNG 编码（行滤波 + 分块 zlib）、stb 编码参考 |
+| `include/editor/psd_codec.hpp`、`src/assets/psd_codec.cpp` | S2 | PSD / PSB 读（RGB / 灰度，8 / 16 位，raw / RLE / ZIP / ZIP 预测；`lsct` 分组、`luni` 名字、用户蒙版、16 位文档尾部的 `Lr16` 图层块；合成图按白底反合成）与写（PSD v1、RGB 8 位、RLE 两遍：先算每行长度，再输出；合成图按白底合成）；只处理字节，不认识文档 |
+| `include/editor/psd_document.hpp`、`src/document/psd_document.cpp` | S3 | PSD ↔ `DocState`：混合模式键、分组展平（可见性与不透明度下传）、蒙版（`mask_from_bytes`）、不支持内容的识别；生成 `preserved / degraded / lost` 报告 |
+| `include/editor/unique_fd.hpp`、`include/editor/zlib_stream.hpp` | S2 | RAII：只能移动的文件描述符；不可复制的 `InflateStream` / `DeflateStream`（zlib 在 `z_stream` 里存了回指，不能移动） |
 | `include/editor/sha256.hpp`、`src/assets/sha256.cpp` | S2 | 自写 SHA-256：ARMv8 SHA2 指令路径 + 可移植路径 |
 | `include/editor/journal.hpp`、`src/assets/journal.cpp` | S2 | `<data-dir>/journal/<document_id>.wal` 追加写 + `fsync` |
 | `include/editor/blob.hpp` | S2 | 响应二进制的共享所有权（幂等缓存重放时不复制） |
@@ -482,6 +485,16 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
   界面里在 8K 照片上实测：高斯 r = 40 提交 703 ms，USM r = 3 / 300% 326 ms。
 
+### 6.20 PSD（protocol §3.2）
+
+- **读**：`Reader` 是带边界检查的大端读取器，越界抛 `PsdError`（`read_psd` 内部捕获后转成错误消息，不会越过 Worker 的帧循环）。图层记录先全部解析，记下每个通道的偏移，再按（图层 × 通道）并行解码（`decode_channel`：raw / PackBits 逐行 / zlib 整块 / zlib + 逐行差分，16 位四舍五入到 8 位），最后按画布裁剪组装成 RGBA。PSB 的节长度和部分块长度是 8 字节（`wide_block` 列出这些键），RLE 行长度是 4 字节。
+- **名字**：优先 `luni`（UTF-16BE）；没有时 Pascal 名按 MacRoman 解码。psd-tools 写的文件只有 Pascal 名，最初按 UTF-8 读，“é” 变成了 “�”。写出时 Pascal 名按 MacRoman 编码（无法表示的字符写 `?`），另写 `luni` 保存完整名字。
+- **分组**：记录顺序是从下往上，所以从上往下扫一遍，用栈记录所在的组。组隐藏 → 子图层隐藏；组不透明度乘进每个子图层（重叠部分与 Photoshop 不完全相同，记为 degraded）；组的混合模式丢弃。
+- **合成图**：Photoshop 存的是按白底合成后的颜色（`c·a + 255·(1 − a)`），psd-tools 和 Preview 读取时再除掉白底。最初写的是未合成的颜色，psd-tools 读出来暗了（128 → 34 @ α147）。现在写出时合成白底，读入（无图层的文件、第 4 通道是透明度时）时除掉。
+- **写**：`write_psd` 不在内存里保存整个文件：每组通道（图层的 4 个通道 / 蒙版 / 合成图）先扫一遍算出每行的 RLE 长度（`measure`，只存长度），这样就能先写出各节的长度，再按通道顺序逐行压缩、输出到资产文件（`assets_.append`，边写边算 SHA-256）。合成图共做 5 次（量 1 次 + 输出 4 次，因为 PSD 要求按通道存放）。
+- **测量**（Apple M4，10 线程，8192² 照片 + 一个带蒙版的笔迹图层，噪声内容 RLE 压不下去）：导出 1355 ms，文件 399 MB；打开同一文件 660 ms；页面下载 707 ms。
+- **对照检查**（`tools/psd-check.py`，用 psd-tools 1.11 独立解码）：系统自带的 23 个 Photoshop 文件逐图层像素全部相同，可见性（含隐藏的组）与名字一致；Worker 导出的 PSD 由 psd-tools 读回，名字、可见性、不透明度、混合模式、图层像素都一致，合成图（白底合成后）差 ≤ 1；psd-tools 生成的 raw / RLE / ZIP / ZIP 预测文件也都通过。与文件里 Photoshop 自己的合成图相比，22 个不同文件中有 20 个差 ≤ 3；其余两个是报告里列出的损失（矢量蒙版和剪贴组、图层效果）。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
@@ -928,12 +941,17 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 89. **USM 的 `amount` 必填、`threshold` 可省略**（缺省 0）；`amount = 0` 合法（结果等于原图，仍是一次提交）。蒙版通道上的滤镜 → `UNSUPPORTED`（v1 未实现，页面在蒙版目标时给出提示）。
 90. **滤镜结果 alpha 字节为 0 时颜色也清零**：按量化后的字节判断，不按 float 的 `a > 0` 判断，与 GPU 预览一致；`k == 0` 的像素例外（逐字节不变，§5.11）。
 
+91. **PSD 组展平**：没有图层组，组记录不进文档；组的可见性和不透明度下传给子图层，组的混合模式（含“穿透”以外的模式）丢弃，都列入 `degraded`。
+92. **PSD 里不支持的内容**：类型图层、智能对象、填充图层保留像素（Photoshop 存了渲染好的像素），列入 `degraded`；调整图层（没有像素）与图层效果列入 `lost`；剪贴蒙版、矢量蒙版忽略。未知的附加信息块不回写（STD-021 要求的“未知块往返”还没做，记在 §10）。
+93. **PSD 不透明度是 8 位**：导出 `round(opacity · 255)`，所以往返后不透明度变成 `k / 255`；测试用 0.6（= 153/255）检查合成逐字节相同。
+
 ## 10. 已知限制 / 未实现
 
 - 油漆桶的 `Mixed` 瓦片各占 64 KiB 临时状态（只在 op 执行期间存在）：最坏情况（16384² 全画布都是混合瓦片）约 256 MiB，未做预算检查。连续模式的轮数等于前沿穿过的瓦片“步数”，蛇形 / 迷宫区域会有成千上万轮（单块瓦片的轮在调用线程上直接跑，开销是微秒级）。
 - 自由变换的“直接模式”（bicubic 缩小到约 1/180、bilinear 约 1/360 以下，单个目标像素的源足迹超过 2¹⁹ 像素）逐抽头读瓦片，没有优化：最坏每个目标像素要读整个图层。
 - 图像大小与非对齐的画布大小会给每个非均匀图层分配一整套新瓦片（无法与旧状态共享），它们和旧网格一起留在历史里：4096² 照片层每做一次约多 64–100 MiB；没有按内存预算检查或裁剪。
 - 历史条数不设上限，内存随“改过的瓦片”增长（COW 只存变化的瓦片；4096² 上一笔 2000 印点约 48 块 = 12 MiB）。没有按内存预算裁剪历史。
+- PSD：未知的附加信息块不回写（STD-021 的“未知块往返”）；不导出 PSB（超过 4 GiB 的图层数据会被拒绝，画布上限 16384² 时实际碰不到）；读入时一个图层整块解码在内存里（8192² 图层约 256 MiB 临时内存）；CMYK、Lab、索引色、32 位不支持。
 - journal 只写不读：v1 不做恢复（protocol §7）。`fsync` 在 macOS 上不等于落到盘片（需要 `F_FULLFSYNC`，慢一个数量级），这里按协议用 `fsync`。
 - `deadline_ms` 只在开始执行前检查；执行中的操作不可中断，`job.cancel` 恒返回 `false`。
 - 只有 `raster` 与 `text` 图层；没有组、调整层。文字图层的像素全部由页面渲染，Worker 不排版、不检查像素与 `text` 是否一致。`parent_id` 恒为 `null`。蒙版只有图层蒙版：没有矢量蒙版、剪贴蒙版、蒙版的“链接”开关（`layer.translate` / `layer.transform` 总是带着蒙版，`pixels.move` 总是不动蒙版）、蒙版属性面板的浓度 / 羽化。
@@ -1023,6 +1041,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
     - `pixels.move`：硬选区移动 30 → 洞 `(255,0,0,0)`、目的地红色、其余逐字节不变、rect `{10,10,40,10}`；带白色 `fill` → 洞是白色；k = 128 的选区：只有洞 → alpha 127、颜色保留，红色浮动像素叠在蓝色洞上 → `(171, 0, 84, 191)`，叠在 k = 0 的蓝色上 → `(128, 0, 127, 255)`，带白色 fill → `(192, 64, 127, 255)`；移出画布左边（−15）时 rect 被裁到 `{0,10,20,10}`；620×540 随机图层（含 alpha 0）× 羽化 12 的椭圆选区 × 3 组偏移（含大半移出画布）× 有 / 无 `fill`，与逐像素朴素公式逐字节相同。
   - 蒙版服务层（`test_mask_service.cpp`）：`mask.add` 的回执（`structure: true`、`objects`、`channel: "mask"` 的整画布 rect、没有像素 rect、快照 `mask {enabled, default, generation}`、像素 generation 不变）；`mask.read` 默认整画布、部分出画布的裁剪、画布外为空、没有蒙版 → `NOT_FOUND`；11 种非法请求（重复 `mask.add`、没有蒙版的 `mask.*` 与 `channel: "mask"`、缺 `enabled`、未知 `from` / `channel`、`fill.flood` / `pixels.clear` 带蒙版通道、蒙版上不带颜色的橡皮）都不改 revision 与 journal；`selection` / `selection_inverse` 来源与 `selection.read` 的字节对应，没有选区时 `selection_inverse` 是全 0；`capabilities.list` 有 5 个新 op 与 `mask.read`。在蒙版上画：回执只有蒙版 rect、像素与像素 generation 不变、`mask.generation` 增大、`composite.read` 与导出 PNG 按 §5.8 变化（d = 0.5 处 G = 127）；一个事务里蒙版渐变 + 填充 + 整幅反相（缺省值变 0）；`mask.enable false`（`structure: true`、没有蒙版 rect、合成忽略蒙版）；4 次 undo 与 3 次 redo 逐字节恢复 / 重现蒙版与合成，undo 掉 `mask.add` 后快照没有 `mask`；journal 11 行带 `masks`，含一条 `mask: null`。跟随图层：平移（rect 是瓦片粒度的 `{0,0,286,256}`，露出区是缺省值）、整数 `layer.transform` 平移回来逐字节复原、复制（同样的字节、新的 generation）、向下合并后合成逐字节不变、两次画布大小（新区域是各自的缺省值）、图像大小、90° nearest 变换与定义逐像素相同、undo。`mask.apply` / 停用蒙版的合并 / 蒙版缩略图（512×256 左黑右白 → 64×32）。`pixels.move`：没有选区 → `INVALID_ARGUMENT`；移动后的 rect、`affected.selection`、快照选区 bounds、洞与目的地像素；undo 逐字节恢复像素与选区；带 `fill` 左移出画布；`dx = dy = 0` 经 `edit.validate` 给 1 条 warning；蒙版不随 `pixels.move` 移动。
   - 滤镜（`test_filter.cpp`）：均匀图层模糊后逐字节不变；与朴素二维参考比较（90×300，跨 3 条带；σ < 2 精确核逐像素 ±1，σ ≥ 2 与朴素三次盒式 ±1，且与真高斯的平均 alpha 差 < 2）；单点扩散左右上下对称、σ = 1.5 时中心值等于精确权重的乘积；半覆盖选区下 k = 0 逐字节不变、k = 255 等于无选区结果；USM 让边缘两侧变亮 / 变暗、threshold 大于边缘差时不变、alpha 不变；服务层的 undo 逐字节复原、半径越界 / 未知 kind / 蒙版通道 / 文字图层的错误码；alpha 0 的结果颜色字节为 0、选区内 k = 0 的洞（含带颜色的透明像素）逐字节不变（高斯 / USM × 半径 1.5 / 6）。
+  - PSD（`test_psd.cpp`）：服务层往返（Unicode 名字、半透明、不透明度、正片叠底、隐藏、选区蒙版、停用的显示全部蒙版、文字图层）：图层属性、像素、蒙版字节与合成逐字节相同，报告内容；手工构造的 8 / 16 位文件（隐藏且半透明的组、调整图层、文字块、剪贴、未知混合模式、超出画布的图层）的映射与报告；CMYK、截断、签名错误被拒绝；无图层文件用 RLE 合成图。
   - 混合模式：13 种模式在 `(Cb, Cs) = (0.2, 0.6)`、`(0.8, 0.3)` 以及 color-dodge / color-burn / soft-light 的分支边界上与手算的 W3C 值比较（误差 ≤ 1e-5）；部分 alpha 的公式（multiply，ab = as = 0.5 → 0.30667）；`composite_region` 的字节结果（multiply 0.2×0.6 → 31，opacity 0.5 → 41，screen → 173）。
   - 事务：第二个 op 非法 → 文档与 revision 不变、journal 行数不变；`REVISION_CONFLICT`；缺 `document:write` 与 agent 未批准 → `PERMISSION_DENIED`；幂等重放（create / undo / 错误结果）与 256 个 key 的淘汰。
   - undo/redo：图层像素与合成逐字节恢复；undo 掉建层后 `deleted` / redo 后 `created`；新提交后 redo 分支丢弃；删除图层再 undo 恢复结构与像素；generation 单调增。

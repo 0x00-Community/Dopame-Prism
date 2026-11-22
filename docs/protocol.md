@@ -52,11 +52,11 @@ Side-effecting methods (`document.create`, `document.open_png`, `document.open`,
 | `session.handshake` | `{client, protocol_versions: ["1.0"]}` | `{protocol_version, worker_version, capabilities[], limits{max_json, max_bin, tile_size, max_canvas, chunk_bytes, max_chunk, max_asset}, endianness: "little", simd, threads}` | — |
 | `document.create` | `{name, width, height, background: "white" \| "transparent" \| [r,g,b,a]}` | snapshot | — |
 | `document.open_png` | `{name}` | snapshot | in: PNG bytes (small files only; the page uses `document.open` for every file) |
-| `document.open` | `{name, asset_id}` | snapshot | — (the pixels come from a committed asset, PNG or JPEG, §3.1) |
+| `document.open` | `{name, asset_id}` | snapshot, plus `import_report` for PSD (§3.2) | — (the pixels come from a committed asset, PNG, JPEG or PSD/PSB, §3.1) |
 | `document.snapshot` | `{document_id}` | snapshot | — |
 | `document.close` | `{document_id}` | `{}` | — |
 | `document.export_png` | `{document_id}` | `{width, height, bytes}` | out: PNG of the composite (≤ `max_bin`) |
-| `document.export` | `{document_id, format: "png" \| "jpeg", quality?: 1..100 (default 90), name?}` | AssetRef plus `{width, height, format}` | — (read the bytes with `asset.read`, §3.1) |
+| `document.export` | `{document_id, format: "png" \| "jpeg" \| "psd", quality?: 1..100 (default 90), name?}` | AssetRef plus `{width, height, format}`, plus `export_report` for PSD (§3.2) | — (read the bytes with `asset.read`, §3.1) |
 | `asset.begin` | `{name?, mime?, size, chunk_bytes?}` | `{asset_id, chunk_bytes, chunks, lease_ms}` | — |
 | `asset.chunk` | `{asset_id, offset, sha256?}` | `{asset_id, received, size}` | in: the chunk's bytes |
 | `asset.commit` | `{asset_id, chunks_sha256?, sha256?}` | AssetRef | — |
@@ -127,6 +127,29 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 ```
 
 `structure: true` when layer order, names, visibility, opacity, blend mode or the layer set changed. `selection: true` when the document selection changed (the page then re-reads it with `selection.read`). `rects` lists, per layer, the bounding rect of pixels that may have changed (so the page re-reads only those). `snapshot` is always included (it is small).
+
+### 3.2 PSD / PSB
+
+**Open.** `document.open` sniffs `8BPS`. It reads PSD (version 1) and PSB (version 2) in RGB or Grayscale at 8 or 16 bits per channel, with raw, RLE, ZIP and ZIP-with-prediction channels. Other modes or depths are refused with `INVALID_ARGUMENT` and a message that names them, as is a damaged or truncated file. Layer records become layers in the same order (the first record is the bottom layer):
+- name (`luni` when present, otherwise the Pascal name read as MacRoman), position, pixels (cropped to the canvas), visibility;
+- opacity = `opacity · fill / 255²`, then multiplied by the opacity of every enclosing group;
+- blend mode (the 13 modes of §6; any other key becomes `normal`);
+- user layer mask (channel −2: rect, default colour, disabled flag).
+
+Group records (`lsct` 1/2/3) are dropped: their children stay in place, a hidden group hides its children, and a group's blend mode is lost. A PSD without layers opens as one `Background` layer from the composite image. 16-bit samples become `round(v · 255 / 65535)`.
+
+**Export.** `document.export {format: "psd"}` writes a PSD, version 1, RGB 8-bit, with 4 channels and a negative layer count (the 4th composite channel is transparency). Each layer gets one record:
+- rect = its pixel bounds ∩ canvas, channels −1, 0, 1, 2 (+ −2 for a mask), RLE compressed;
+- blend key per §6, opacity `round(opacity · 255)`, the hidden flag;
+- a MacRoman Pascal name plus `luni`.
+
+A mask is written with the rect of its stored tiles, its default colour and the disabled flag. The composite image is the §6 composite, **matted against white** like Photoshop's (`round((c·a + 255·(255 − a)) / 255)`, alpha in the 4th channel), and RLE compressed. Type layers are written as pixels. Opacity is stored in 8 bits, so a round trip rounds it to `k / 255`.
+
+**Reports.** `import_report` and `export_report` are `{preserved: [string], degraded: [string], lost: [string]}` (STD-021): human-readable lines, each list capped at 40 with an "… and N more" line. Import reports these:
+- degraded: flattened groups (with dropped group opacity or blend), type layers, smart objects and fill layers kept as pixels, vector masks and clipping ignored, unsupported blend modes, cropped pixels, 16-bit and Grayscale conversion;
+- lost: adjustment layers and layer effects.
+
+Export reports type layers saved as pixels and a selection that is not saved.
 
 ## 4. Operations
 

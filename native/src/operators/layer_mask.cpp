@@ -275,6 +275,32 @@ std::vector<std::uint8_t> mask_thumbnail(const LayerMask &mask, int max, int &ou
   return out;
 }
 
+MaskPtr mask_from_bytes(int width, int height, std::uint8_t value, const IRect &rect, const std::uint8_t *bytes,
+                        std::size_t stride, ThreadPool &pool) {
+  Mask out(width, height);
+  const IRect area = intersect(rect, out.canvas());
+  pool.parallel_for(out.tile_count(), [&](std::size_t i) {
+    int tx = 0;
+    int ty = 0;
+    tile_xy(out, i, tx, ty);
+    const IRect dest = out.tile_rect(tx, ty);
+    const IRect part = intersect(dest, area);
+    if (part.empty()) {
+      return;
+    }
+    const IRect local = local_of(dest, tx, ty);
+    auto tile = blank_tile(value, local);
+    for (int y = part.y; y < part.bottom(); ++y) {
+      std::memcpy(tile->px + static_cast<std::size_t>(y - ty * kTileSize) * kTileSize +
+                      static_cast<std::size_t>(part.x - tx * kTileSize),
+                  bytes + static_cast<std::size_t>(y - rect.y) * stride + static_cast<std::size_t>(part.x - rect.x),
+                  static_cast<std::size_t>(part.w));
+    }
+    out.set_tile(tx, ty, finish_mask_tile(std::move(tile), local, value));
+  });
+  return std::make_shared<const Mask>(std::move(out));
+}
+
 MaskPtr shift_mask(const Mask &src, std::uint8_t value, int width, int height, int dx, int dy, ThreadPool &pool) {
   Mask out(width, height);
   pool.parallel_for(out.tile_count(), [&](std::size_t i) {

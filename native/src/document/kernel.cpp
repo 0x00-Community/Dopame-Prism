@@ -4,6 +4,8 @@
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/png_codec.hpp"
+#include "editor/psd_codec.hpp"
+#include "editor/psd_document.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/sha256.hpp"
 #include "editor/thread_pool.hpp"
@@ -392,6 +394,20 @@ std::unique_ptr<Document> Kernel::new_document(const std::string &name, int widt
 Reply Kernel::open_asset(const Json &payload) {
   const std::string asset_id = get_string(payload, "asset_id");
   MappedFile file = assets_.map(asset_id);
+  if (psd_signature(file.data(), file.size())) {
+    PsdDocument psd;
+    std::string error;
+    if (!read_psd(file.data(), file.size(), psd, error, pool_)) {
+      fail(StatusCode::InvalidArgument, error);
+    }
+    check_canvas(psd.width, psd.height);
+    auto doc = new_document(get_string_or(payload, "name", ""), psd.width, psd.height);
+    Json report = import_psd(psd, doc->state, next_layer_id_, doc->generation_clock, pool_);
+    Document &ref = install_document(std::move(doc), "open_asset");
+    Json result = snapshot_json(ref);
+    result["import_report"] = std::move(report);
+    return {std::move(result), {}};
+  }
   int w = 0;
   int h = 0;
   if (!image_dimensions(file.data(), file.size(), w, h)) {
@@ -488,8 +504,8 @@ Reply Kernel::export_png(const Json &payload) {
 Reply Kernel::export_asset(const Json &payload) {
   Document &doc = document_for(payload);
   const std::string format = get_string_or(payload, "format", "png");
-  if (format != "png" && format != "jpeg") {
-    fail(StatusCode::Unsupported, "export format must be png or jpeg");
+  if (format != "png" && format != "jpeg" && format != "psd") {
+    fail(StatusCode::Unsupported, "export format must be png, jpeg or psd");
   }
   std::int64_t quality = get_int_or(payload, "quality", 90);
   if (quality < 1 || quality > 100) {
@@ -498,10 +514,22 @@ Reply Kernel::export_asset(const Json &payload) {
   const int w = doc.state.width;
   const int h = doc.state.height;
   const std::vector<CompositeLayer> layers = visible_layers(doc);
-  const std::string ext = format == "png" ? ".png" : ".jpg";
+  const std::string ext = format == "png" ? ".png" : format == "psd" ? ".psd" : ".jpg";
   const std::string name = get_string_or(payload, "name", doc.name + ext);
   AssetInfo info;
-  if (format == "png") {
+  Json report;
+  if (format == "psd") {
+    const std::string id = assets_.open_output(name, "image/vnd.adobe.photoshop");
+    try {
+      report = export_psd(
+          doc.state, layers, [&](const std::uint8_t *data, std::size_t size) { assets_.append(id, data, size); },
+          pool_);
+      info = assets_.close_output(id);
+    } catch (...) {
+      assets_.release(id);
+      throw;
+    }
+  } else if (format == "png") {
     const std::string id = assets_.open_output(name, "image/png");
     try {
       bool ok = encode_png_bands(
@@ -547,6 +575,9 @@ Reply Kernel::export_asset(const Json &payload) {
   result["width"] = w;
   result["height"] = h;
   result["format"] = format;
+  if (!report.is_null()) {
+    result["export_report"] = std::move(report);
+  }
   return {std::move(result), {}};
 }
 

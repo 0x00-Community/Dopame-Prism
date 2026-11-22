@@ -1,0 +1,419 @@
+#include "harness.hpp"
+#include "service_env.hpp"
+
+#include "editor/asset_store.hpp"
+#include "editor/psd_codec.hpp"
+#include "editor/psd_document.hpp"
+#include "editor/sha256.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <algorithm>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace editor;
+using service_env::Call;
+using service_env::Env;
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+
+ThreadPool &ppool() {
+  static ThreadPool p(4);
+  return p;
+}
+
+std::string upload(Env &env, const Bytes &bytes) {
+  Call b = env.call("asset.begin", {{"name", "in.psd"}, {"size", bytes.size()}, {"chunk_bytes", kMinChunkBytes}});
+  if (!b.ok()) {
+    return "";
+  }
+  std::string id = b.result()["asset_id"];
+  for (std::size_t at = 0; at < bytes.size(); at += kMinChunkBytes) {
+    Bytes part(bytes.begin() + static_cast<std::ptrdiff_t>(at),
+               bytes.begin() + static_cast<std::ptrdiff_t>(std::min(bytes.size(), at + kMinChunkBytes)));
+    env.call("asset.chunk", {{"asset_id", id}, {"offset", at}, {"sha256", to_hex(sha256(part.data(), part.size()))}},
+             part);
+  }
+  env.call("asset.commit", {{"asset_id", id}});
+  return id;
+}
+
+Bytes download(Env &env, const std::string &id, std::size_t size) {
+  Bytes file;
+  for (std::size_t at = 0; at < size; at += 300000) {
+    Call r = env.call("asset.read", {{"asset_id", id}, {"offset", at}, {"length", 300000}});
+    if (!r.ok()) {
+      break;
+    }
+    file.insert(file.end(), r.binary.bytes(), r.binary.bytes() + r.binary.size);
+  }
+  return file;
+}
+
+Bytes read_mask(Env &env, const std::string &doc, const std::string &layer, int w, int h) {
+  Call c = env.call("mask.read",
+                    {{"document_id", doc}, {"layer_id", layer}, {"rect", {{"x", 0}, {"y", 0}, {"w", w}, {"h", h}}}});
+  return c.ok() ? Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size) : Bytes{};
+}
+
+bool mentions(const Json &list, const std::string &text) {
+  for (const Json &line : list) {
+    if (line.get<std::string>().find(text) != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+class Builder {
+public:
+  void u8(std::uint8_t v) { out.push_back(v); }
+  void u16(std::uint16_t v) {
+    u8(static_cast<std::uint8_t>(v >> 8));
+    u8(static_cast<std::uint8_t>(v));
+  }
+  void u32(std::uint32_t v) {
+    u16(static_cast<std::uint16_t>(v >> 16));
+    u16(static_cast<std::uint16_t>(v));
+  }
+  void key(const char *k) { out.insert(out.end(), k, k + 4); }
+  void bytes(const Bytes &b) { out.insert(out.end(), b.begin(), b.end()); }
+  Bytes out;
+};
+
+struct TestLayer {
+  std::string name;
+  IRect rect;
+  std::uint8_t opacity = 255;
+  bool hidden = false;
+  bool clipping = false;
+  std::string blend = "norm";
+  int section = -1;
+  std::vector<std::string> blocks;
+  Bytes rgba;
+};
+
+Bytes build_psd(int w, int h, int depth, const std::vector<TestLayer> &layers) {
+  const int bpc = depth / 8;
+  Builder info;
+  info.u16(static_cast<std::uint16_t>(layers.size()));
+  std::vector<Bytes> channels;
+  for (const TestLayer &l : layers) {
+    info.u32(static_cast<std::uint32_t>(l.rect.y));
+    info.u32(static_cast<std::uint32_t>(l.rect.x));
+    info.u32(static_cast<std::uint32_t>(l.rect.bottom()));
+    info.u32(static_cast<std::uint32_t>(l.rect.right()));
+    info.u16(4);
+    const int ids[4] = {-1, 0, 1, 2};
+    const int lanes[4] = {3, 0, 1, 2};
+    for (int c = 0; c < 4; ++c) {
+      Builder ch;
+      ch.u16(0);
+      for (int i = 0; i < l.rect.w * l.rect.h; ++i) {
+        const std::uint8_t v = l.rgba.empty() ? 0 : l.rgba[static_cast<std::size_t>(i) * 4 + lanes[c]];
+        ch.u8(v);
+        if (bpc == 2) {
+          ch.u8(v);
+        }
+      }
+      info.u16(static_cast<std::uint16_t>(ids[c]));
+      info.u32(static_cast<std::uint32_t>(ch.out.size()));
+      channels.push_back(ch.out);
+    }
+    info.key("8BIM");
+    info.key(l.blend.c_str());
+    info.u8(l.opacity);
+    info.u8(l.clipping ? 1 : 0);
+    info.u8(static_cast<std::uint8_t>(0x08 | (l.hidden ? 0x02 : 0)));
+    info.u8(0);
+    Builder extra;
+    extra.u32(0);
+    extra.u32(0);
+    extra.u8(static_cast<std::uint8_t>(l.name.size()));
+    extra.out.insert(extra.out.end(), l.name.begin(), l.name.end());
+    while ((extra.out.size() - 8) % 4 != 0) {
+      extra.u8(0);
+    }
+    if (l.section >= 0) {
+      extra.key("8BIM");
+      extra.key("lsct");
+      extra.u32(12);
+      extra.u32(static_cast<std::uint32_t>(l.section));
+      extra.key("8BIM");
+      extra.key("pass");
+    }
+    for (const std::string &b : l.blocks) {
+      extra.key("8BIM");
+      extra.key(b.c_str());
+      extra.u32(4);
+      extra.u32(0);
+    }
+    info.u32(static_cast<std::uint32_t>(extra.out.size()));
+    info.bytes(extra.out);
+  }
+  for (const Bytes &ch : channels) {
+    info.bytes(ch);
+  }
+  if (info.out.size() % 2 != 0) {
+    info.u8(0);
+  }
+  Builder f;
+  f.key("8BPS");
+  f.u16(1);
+  for (int i = 0; i < 6; ++i) {
+    f.u8(0);
+  }
+  f.u16(3);
+  f.u32(static_cast<std::uint32_t>(h));
+  f.u32(static_cast<std::uint32_t>(w));
+  f.u16(static_cast<std::uint16_t>(depth));
+  f.u16(3);
+  f.u32(0);
+  f.u32(0);
+  f.u32(static_cast<std::uint32_t>(4 + info.out.size() + 4));
+  f.u32(static_cast<std::uint32_t>(info.out.size()));
+  f.bytes(info.out);
+  f.u32(0);
+  f.u16(0);
+  for (int c = 0; c < 3; ++c) {
+    for (int i = 0; i < w * h * bpc; ++i) {
+      f.u8(255);
+    }
+  }
+  return f.out;
+}
+
+Bytes solid(int w, int h, std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a) {
+  Bytes out(static_cast<std::size_t>(w) * h * 4);
+  for (std::size_t i = 0; i < out.size(); i += 4) {
+    out[i] = r;
+    out[i + 1] = g;
+    out[i + 2] = b;
+    out[i + 3] = a;
+  }
+  return out;
+}
+
+}
+
+TEST(psd_export_then_open_round_trips_layers_masks_and_pixels) {
+  Env env;
+  const int w = 300;
+  const int h = 260;
+  Json snap = env.create(w, h);
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops, const Bytes &bin = {}) {
+    Call c = env.commit(doc, rev, std::move(ops), Json::object(), bin);
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  REQUIRE(commit({{{"op", "layer.create"}, {"args", {{"name", "图层 ✓ one"}}}}}).ok());
+  std::string a = env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"][1]["id"];
+  REQUIRE(commit({{{"op", "fill.apply"},
+                   {"target_id", a},
+                   {"args", {{"color", {200, 40, 90, 140}}, {"rect", {{"x", 30}, {"y", 20}, {"w", 150}, {"h", 120}}}}}},
+                  {{"op", "layer.opacity.set"}, {"target_id", a}, {"args", {{"opacity", 0.6}}}},
+                  {{"op", "layer.blend.set"}, {"target_id", a}, {"args", {{"mode", "multiply"}}}}})
+              .ok());
+  REQUIRE(commit({{{"op", "selection.set"},
+                   {"args",
+                    {{"mode", "replace"},
+                     {"shape", {{"kind", "ellipse"}, {"x", 60}, {"y", 40}, {"w", 120}, {"h", 90}}},
+                     {"antialias", true},
+                     {"feather", 0}}}},
+                  {{"op", "mask.add"}, {"target_id", a}, {"args", {{"from", "selection"}}}}})
+              .ok());
+  REQUIRE(commit({{{"op", "layer.create"}, {"args", {{"name", "Hidden"}}}}}).ok());
+  std::string b = env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"][2]["id"];
+  REQUIRE(commit({{{"op", "selection.clear"}},
+                  {{"op", "fill.apply"}, {"target_id", b}, {"args", {{"color", {10, 200, 30, 255}}}}},
+                  {{"op", "layer.visibility.set"}, {"target_id", b}, {"args", {{"visible", false}}}},
+                  {{"op", "mask.add"}, {"target_id", b}, {"args", {{"from", "reveal_all"}}}},
+                  {{"op", "mask.enable"}, {"target_id", b}, {"args", {{"enabled", false}}}}})
+              .ok());
+  std::mt19937 rng(4);
+  Bytes text(40 * 30 * 4);
+  for (auto &v : text) {
+    v = static_cast<std::uint8_t>(rng());
+  }
+  Json spec{{"content", "Hi"}, {"font", "Inter"}, {"size", 24},    {"color", {0, 0, 0}}, {"x", 250},
+            {"y", 230},        {"align", "left"}, {"leading", 28}, {"antialias", true}};
+  REQUIRE(commit({{{"op", "text.create"},
+                   {"args",
+                    {{"name", "Type"},
+                     {"text", spec},
+                     {"rect", {{"x", 270}, {"y", 240}, {"w", 40}, {"h", 30}}},
+                     {"binary_index", 0}}}}},
+                 text)
+              .ok());
+
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  CHECK_EQ(exported.result()["mime"].get<std::string>(), std::string("image/vnd.adobe.photoshop"));
+  CHECK(mentions(exported.result()["export_report"]["degraded"], "type layer 'Type' saved as pixels"));
+  Bytes file = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  CHECK_EQ(to_hex(sha256(file.data(), file.size())), exported.result()["sha256"].get<std::string>());
+
+  Call opened = env.call("document.open", {{"asset_id", upload(env, file)}});
+  REQUIRE(opened.ok());
+  const Json before = env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"];
+  const Json after = opened.result()["nodes"];
+  std::string doc2 = opened.result()["document_id"];
+  REQUIRE(after.size() == before.size());
+  for (std::size_t i = 0; i < after.size(); ++i) {
+    CHECK_EQ(after[i]["name"].get<std::string>(), before[i]["name"].get<std::string>());
+    CHECK_EQ(after[i]["visible"].get<bool>(), before[i]["visible"].get<bool>());
+    CHECK_EQ(after[i]["blend_mode"].get<std::string>(), before[i]["blend_mode"].get<std::string>());
+    CHECK(std::abs(after[i]["opacity"].get<double>() - before[i]["opacity"].get<double>()) < 1.0 / 255.0 + 1e-9);
+    CHECK(env.read_layer(doc2, after[i]["id"]) == env.read_layer(doc, before[i]["id"]));
+    const bool had = before[i].contains("mask") && !before[i]["mask"].is_null();
+    CHECK_EQ(after[i].contains("mask") && !after[i]["mask"].is_null(), had);
+    if (had) {
+      CHECK_EQ(after[i]["mask"]["enabled"].get<bool>(), before[i]["mask"]["enabled"].get<bool>());
+      CHECK(read_mask(env, doc2, after[i]["id"], w, h) == read_mask(env, doc, before[i]["id"], w, h));
+    }
+  }
+  CHECK(env.read_composite(doc2) == env.read_composite(doc));
+  CHECK(mentions(opened.result()["import_report"]["preserved"], "4 layers"));
+  CHECK(mentions(opened.result()["import_report"]["preserved"], "2 layer masks"));
+}
+
+TEST(psd_import_maps_groups_and_reports_unsupported_content) {
+  const int w = 8;
+  const int h = 6;
+  std::vector<TestLayer> layers;
+  TestLayer end;
+  end.name = "</Layer group>";
+  end.section = 3;
+  layers.push_back(end);
+  TestLayer child;
+  child.name = "Child";
+  child.rect = {1, 1, 3, 2};
+  child.rgba = solid(3, 2, 255, 0, 0, 255);
+  layers.push_back(child);
+  TestLayer group;
+  group.name = "Group";
+  group.section = 1;
+  group.hidden = true;
+  group.opacity = 128;
+  layers.push_back(group);
+  TestLayer levels;
+  levels.name = "Levels 1";
+  levels.blocks = {"levl"};
+  layers.push_back(levels);
+  TestLayer type;
+  type.name = "Title";
+  type.rect = {4, 2, 6, 3};
+  type.rgba = solid(6, 3, 0, 0, 255, 200);
+  type.blocks = {"TySh"};
+  layers.push_back(type);
+  TestLayer clip;
+  clip.name = "Clipped";
+  clip.rect = {-2, -1, 4, 3};
+  clip.rgba = solid(4, 3, 0, 255, 0, 255);
+  clip.clipping = true;
+  clip.blend = "vLit";
+  layers.push_back(clip);
+  for (int depth : {8, 16}) {
+    Bytes file = build_psd(w, h, depth, layers);
+    PsdDocument psd;
+    std::string error;
+    REQUIRE(read_psd(file.data(), file.size(), psd, error, ppool()));
+    DocState state;
+    state.width = w;
+    state.height = h;
+    std::uint64_t next = 0;
+    std::uint64_t clock = 0;
+    Json report = import_psd(psd, state, next, clock, ppool());
+    REQUIRE(state.layers.size() == 3);
+    CHECK_EQ(state.layers[0].name, std::string("Child"));
+    CHECK(!state.layers[0].visible);
+    CHECK(std::abs(state.layers[0].opacity - 128.0 / 255.0) < 1e-9);
+    const std::uint8_t *px = state.layers[0].raster.pixel(2, 2);
+    REQUIRE(px != nullptr);
+    CHECK(px[0] == 255 && px[1] == 0 && px[3] == 255);
+    CHECK(state.layers[2].raster.pixel(0, 0) != nullptr);
+    CHECK(state.layers[2].blend == BlendMode::Normal);
+    CHECK(mentions(report["degraded"], "group 'Group' flattened"));
+    CHECK(mentions(report["degraded"], "group opacity applied to each layer"));
+    CHECK(mentions(report["lost"], "adjustment layer 'Levels 1' (Levels)"));
+    CHECK(mentions(report["degraded"], "type layer 'Title' imported as pixels"));
+    CHECK(mentions(report["degraded"], "clipping mask ignored"));
+    CHECK(mentions(report["degraded"], "blend mode 'vLit' replaced by Normal"));
+    CHECK(mentions(report["degraded"], "pixels outside the canvas cropped"));
+    CHECK_EQ(mentions(report["degraded"], "16-bit channels converted to 8-bit"), depth == 16);
+  }
+}
+
+TEST(psd_rejects_unsupported_and_damaged_files) {
+  std::vector<TestLayer> layers(1);
+  layers[0].name = "A";
+  layers[0].rect = {0, 0, 4, 4};
+  layers[0].rgba = solid(4, 4, 1, 2, 3, 255);
+  Bytes good = build_psd(4, 4, 8, layers);
+  PsdDocument psd;
+  std::string error;
+  CHECK(read_psd(good.data(), good.size(), psd, error, ppool()));
+  Bytes cmyk = good;
+  cmyk[25] = 4;
+  PsdDocument a;
+  CHECK(!read_psd(cmyk.data(), cmyk.size(), a, error, ppool()));
+  CHECK(error.find("CMYK") != std::string::npos);
+  Bytes cut(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(good.size() / 2));
+  PsdDocument b;
+  CHECK(!read_psd(cut.data(), cut.size(), b, error, ppool()));
+  CHECK(error.find("truncated") != std::string::npos);
+  Bytes bad = good;
+  bad[0] = 'X';
+  PsdDocument c;
+  CHECK(!read_psd(bad.data(), bad.size(), c, error, ppool()));
+  CHECK(!psd_signature(bad.data(), bad.size()));
+}
+
+TEST(psd_flat_file_uses_the_rle_composite) {
+  const int w = 5;
+  const int h = 3;
+  Builder f;
+  f.key("8BPS");
+  f.u16(1);
+  for (int i = 0; i < 6; ++i) {
+    f.u8(0);
+  }
+  f.u16(3);
+  f.u32(h);
+  f.u32(w);
+  f.u16(8);
+  f.u16(3);
+  f.u32(0);
+  f.u32(0);
+  f.u32(0);
+  f.u16(1);
+  for (int i = 0; i < 3 * h; ++i) {
+    f.u16(2);
+  }
+  for (int c = 0; c < 3; ++c) {
+    for (int y = 0; y < h; ++y) {
+      f.u8(static_cast<std::uint8_t>(257 - w));
+      f.u8(static_cast<std::uint8_t>(10 * (c + 1) + y));
+    }
+  }
+  PsdDocument psd;
+  std::string error;
+  REQUIRE(read_psd(f.out.data(), f.out.size(), psd, error, ppool()));
+  DocState state;
+  state.width = w;
+  state.height = h;
+  std::uint64_t next = 0;
+  std::uint64_t clock = 0;
+  import_psd(psd, state, next, clock, ppool());
+  REQUIRE(state.layers.size() == 1);
+  const std::uint8_t *px = state.layers[0].raster.pixel(4, 2);
+  REQUIRE(px != nullptr);
+  CHECK(px[0] == 12 && px[1] == 22 && px[2] == 32 && px[3] == 255);
+}

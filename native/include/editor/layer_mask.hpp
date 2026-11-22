@@ -53,6 +53,8 @@ MaskPtr resample_mask(const Mask &src, std::uint8_t value, int width, int height
 MaskPtr transform_mask(const Mask &src, std::uint8_t value, const Affine &m, Resample mode, ThreadPool &pool);
 
 IRect apply_mask_to_alpha(Raster &raster, const LayerMask &mask, ThreadPool &pool);
+MaskPtr mask_from_bytes(int width, int height, std::uint8_t value, const IRect &rect, const std::uint8_t *bytes,
+                        std::size_t stride, ThreadPool &pool);
 
 MaskLut fill_mask_lut(const Rgba8 &color);
 MaskLut adjust_mask_lut(const AdjustParams &params, ThreadPool &pool);
