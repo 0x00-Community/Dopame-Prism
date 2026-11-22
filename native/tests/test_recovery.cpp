@@ -311,6 +311,9 @@ TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
                    {"target_id", styled},
                    {"args", {{"style", {{"drop_shadow", {{"distance", 4}, {"size", 4}}}, {"stroke", {{"size", 2}}}}}}}},
                   {{"op", "layer.fill.set"}, {"target_id", styled}, {"args", {{"fill", 0.4}}}}}));
+  Json rounded{{"kind", "rounded_rect"}, {"x", 30}, {"y", 20}, {"w", 25}, {"h", 18}, {"radius", 6},
+               {"fill", {20, 90, 200}}};
+  REQUIRE(commit({{{"op", "shape.create"}, {"args", {{"shape", rounded}}}}}));
   Expected before = capture(env, doc);
 
   Stack second(env.dir);
@@ -318,7 +321,8 @@ TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
   REQUIRE(rec.ok());
   Expected after = capture(second, rec.result()["document_id"].get<std::string>());
   CHECK(same_state(before, after));
-  REQUIRE(after.nodes.size() == 4);
+  REQUIRE(after.nodes.size() == 5);
+  CHECK_EQ(after.nodes[4]["shape"], before.nodes[4]["shape"]);
   CHECK_EQ(after.nodes[1]["style"], before.nodes[1]["style"]);
   CHECK_EQ(after.nodes[1]["fill"], before.nodes[1]["fill"]);
   CHECK_EQ(after.nodes[2]["adjustment"], before.nodes[2]["adjustment"]);

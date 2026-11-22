@@ -6,6 +6,7 @@
 #include "editor/layer_mask.hpp"
 #include "editor/selection.hpp"
 #include "editor/sha256.hpp"
+#include "editor/shape_args.hpp"
 #include "editor/style_args.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -299,6 +300,9 @@ Reply Kernel::recover(const Json &payload) {
       layer.adjust = parse_adjust(node.at("adjustment"));
     }
     layer.fill = node.value("fill", 1.0);
+    if (node.contains("shape") && node.at("shape").is_object()) {
+      layer.shape = parse_shape(node.at("shape"));
+    }
     if (node.contains("style") && !node.at("style").is_null()) {
       layer.style = parse_style(node.at("style"));
       layer.style_version = 1;

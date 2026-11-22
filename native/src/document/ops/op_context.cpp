@@ -90,6 +90,9 @@ void require_raster(OpContext &c, std::size_t idx) {
   if (c.state.layers[idx].adjust) {
     fail(StatusCode::InvalidArgument, "the target is an adjustment layer, which has no pixels");
   }
+  if (c.state.layers[idx].shape) {
+    fail(StatusCode::InvalidArgument, "rasterize the shape layer first");
+  }
 }
 
 void shift_anchor(Json &text, std::int64_t dx, std::int64_t dy) {
@@ -121,6 +124,11 @@ void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_
   }
   if (layer.text) {
     shift_anchor(*layer.text, dx, dy);
+  }
+  if (layer.shape) {
+    layer.shape->x += static_cast<double>(dx);
+    layer.shape->y += static_cast<double>(dy);
+    ++layer.shape_version;
   }
   bool moved_mask = false;
   if (layer.mask) {

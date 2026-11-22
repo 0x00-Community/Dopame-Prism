@@ -99,8 +99,15 @@ void op_text_update(OpContext &c, const Json &op, const Json &args) {
 }
 
 void op_layer_rasterize(OpContext &c, const Json &op) {
-  std::size_t idx = text_target(c, op);
-  c.state.layers[idx].text.reset();
+  std::size_t idx = target_index(c, op);
+  Layer &layer = c.state.layers[idx];
+  if (layer.shape) {
+    layer.shape.reset();
+    ++layer.shape_version;
+    return;
+  }
+  text_target(c, op);
+  layer.text.reset();
 }
 
 }

@@ -326,6 +326,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     if (layer.text) {
       report.degraded("type layer " + quoted(layer.name) + " saved as pixels");
     }
+    if (layer.shape) {
+      report.degraded("shape layer " + quoted(layer.name) + " saved as pixels");
+    }
     out.push_back(std::move(o));
   }
   const int w = state.width;

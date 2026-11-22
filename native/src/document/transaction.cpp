@@ -30,6 +30,7 @@ struct Registry {
     ops::add_selection_ops(table);
     ops::add_mask_ops(table);
     ops::add_text_ops(table);
+    ops::add_shape_ops(table);
     for (const OpSpec &spec : table) {
       names.emplace_back(spec.name);
       by_name.emplace(spec.name, &spec);

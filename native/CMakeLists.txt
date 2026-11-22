@@ -38,9 +38,11 @@ add_library(editor_core STATIC
   src/operators/raster_ops.cpp
   src/operators/resize.cpp
   src/operators/selection.cpp
+  src/operators/shape.cpp
   src/operators/transform.cpp
   src/document/adjust_args.cpp
   src/document/args.cpp
+  src/document/shape_args.cpp
   src/document/style_args.cpp
   src/document/document.cpp
   src/document/layer_tree.cpp
@@ -52,6 +54,7 @@ add_library(editor_core STATIC
   src/document/ops/paint_ops.cpp
   src/document/ops/geometry_ops.cpp
   src/document/ops/selection_ops.cpp
+  src/document/ops/shape_ops.cpp
   src/document/ops/mask_ops.cpp
   src/document/ops/text_ops.cpp
   src/document/kernel.cpp
@@ -104,6 +107,7 @@ add_executable(editor_tests
   tests/test_recovery.cpp
   tests/test_adjust_layers.cpp
   tests/test_styles.cpp
+  tests/test_shapes.cpp
   tests/test_groups.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)

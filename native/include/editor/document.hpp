@@ -6,6 +6,7 @@
 #include "editor/layer_mask.hpp"
 #include "editor/layer_style.hpp"
 #include "editor/selection.hpp"
+#include "editor/shape.hpp"
 #include "editor/tile_store.hpp"
 
 #include "json.hpp"
@@ -43,6 +44,8 @@ struct Layer {
   std::optional<LayerStyle> style; // layer style (protocol §5.12)
   std::uint64_t style_version = 0;
   std::shared_ptr<const LayerEffects> effects; // derived from pixels + mask + style by refresh_effects
+  std::optional<ShapeSpec> shape;              // a shape layer: pixels rendered from this geometry
+  std::uint64_t shape_version = 0;
 };
 
 struct DocState {

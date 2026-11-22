@@ -33,6 +33,8 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/move_pixels.hpp`、`src/operators/move_pixels.cpp` | S4 | §5.9 `pixels.move`：洞 + 浮动像素的逐像素合成，按目标瓦片并行 |
 | `include/editor/adjust.hpp`、`src/operators/adjust.cpp` | S4 | §5.7 调整 `adjust.apply`：反相 / 去色 / 阈值 / 色阶 / 色相饱和度 / 曲线 / 亮度对比度 / 色调分离；逐通道查表（反相、色阶、阈值、曲线、亮度对比度、色调分离）、SoA 浮点行（去色、色相饱和度）、选区遮罩、共享瓦片分组；`AdjustMap`：调整图层合成时用的单像素映射（逐通道的种类建一次 256 项表） |
 | `include/editor/layer_style.hpp`、`src/operators/effects.cpp` | S4 | §5.12 图层样式：`LayerStyle`（投影、描边、颜色叠加）、`LayerEffects`（派生的阴影 / 描边 / 填充栅格 + 来源键）、`render_effects`、精确欧氏距离变换 `squared_distance_transform`、单通道可分离高斯 |
+| `include/editor/shape.hpp`、`src/operators/shape.cpp` | S4 | §5.13 形状图层的光栅化：`ShapeSpec`，`render_shape`（复用选区的 `rasterize_shape`：矩形整像素，椭圆 / 圆角矩形 4×4 抗锯齿，圆角转多边形；覆盖率按 `scale` 换算成 alpha，整块覆盖的瓦片共用一块） |
+| `include/editor/shape_args.hpp`、`src/document/shape_args.cpp`、`src/document/ops/shape_ops.cpp` | S3 | 形状的 JSON（`parse_shape` / `shape_json`）、`shape.create` / `shape.update`、`set_shape`（换几何、重画像素、报告新旧范围的并集） |
 | `include/editor/style_args.hpp`、`src/document/style_args.cpp` | S3 | 样式的 JSON（`parse_style` / `style_json`）与 `refresh_effects`（按来源键决定保留或重算每层的派生栅格） |
 | `include/editor/adjust_args.hpp`、`src/document/adjust_args.cpp` | S3 | 调整参数的 JSON 形式（protocol §5.7）：`parse_adjust`（校验，`adjust.apply`、`adjustment.*`、恢复共用）与 `adjust_json`（只写这个种类的字段，`parse_adjust(adjust_json(p)) == p`） |
 | `include/editor/filter.hpp`、`src/operators/filter.cpp` | S4 | §5.11 滤镜 `filter.apply`：高斯模糊（σ < 2 精确核，σ ≥ 2 三次盒式近似）、USM 锐化；128 行条带、预乘浮点、水平滑动和 + 按 256 列分条并行的垂直滑动和、选区混合 |
@@ -41,7 +43,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/args.hpp`、`src/document/args.cpp` | S3 | JSON 参数校验（类型、范围、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
 | `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分；op 注册表（`Registry`：名字 → `OpSpec`，`supported_ops()`、`is_binary_op()` 与 `apply_one` 都从同一张表来，`kernel.cpp` 判断二进制 op 也用它） |
 | `src/document/ops/op_context.{hpp,cpp}` | S3 | `OpContext`、`OpSpec`（名字、函数、是否带二进制）与多个功能共用的辅助函数（`target_index`、`add_rect`、`selection_of`、`require_raster`、`translate_layer`、`composite_layers` 等） |
-| `src/document/ops/{layer,paint,geometry,selection,mask,text}_ops.cpp` | S3 | 按功能分的 44 种 op：每个文件里是参数解析 + 执行（匿名命名空间），以及 `add_*_ops(table)`；新增 op 只改对应文件的表，`capabilities.list` 自动带上 |
+| `src/document/ops/{layer,paint,geometry,selection,mask,text}_ops.cpp` | S3 | 按功能分的 46 种 op：每个文件里是参数解析 + 执行（匿名命名空间），以及 `add_*_ops(table)`；新增 op 只改对应文件的表，`capabilities.list` 自动带上 |
 | `include/editor/kernel.hpp`、`src/document/kernel.cpp` | S3 | 文档表、ID 分配、各方法的语义（commit / undo / redo / 读像素 / 导出……）、journal 记录 |
 | `include/editor/frame.hpp`、`src/host/frame.cpp` | S1 | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃 |
 | `include/editor/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法分发、`worker_ms` |
@@ -530,6 +532,12 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
   - 合成：按协议公式写的逐像素参考实现（只复用 `blend.hpp` 的单像素混合，不经过 `raster_ops.cpp` 的瓦片合成和组程序）对比 pass-through / 隔离 / 隐藏 / 组不透明度 / 嵌套组，差 ≤ 1。
   - op：move（含移进自身被拒）、translate 组、duplicate 组（新 id，子节点的 parent 指向新组）、delete 组、ungroup 再 undo、pass-through 只允许组、插入点规则、空组、组的 bounds。
   - PSD：两层嵌套组（内层 screen）导出再打开，结构、名字、混合模式、合成逐字节相同。
+
+### 6.25 形状图层（protocol §5.13）
+
+- **存储**：`Layer::shape`（`optional<ShapeSpec>`）和 `shape_version`；像素仍在 `raster` 里，由几何渲染。`same_meta` 比较有无与版本，几何每次变化（更新、平移、画布偏移、图像大小、变换）都加版本，所以页面的属性面板拿到新的 X / Y / W / H。
+- **跟随几何的地方**：`translate_layer`（整数平移像素，几何同步加 dx / dy）、`shift_anchors`（画布大小 / 裁剪，和文字锚点一起）、`image.resize`（先按原来的方法重采样，再对形状图层按比例缩放几何、`set_shape` 重画，所以边缘保持锐利）、`layer.transform`（`transform_shape`：轴对齐矩阵改几何；旋转 / 斜切或带蒙版时落到 `require_raster` 的“rasterize the shape layer first”）。`layer.merge_down` 合到形状图层上时它变成 raster；`layer.rasterize` 对形状图层去掉几何。
+- **测试**（`test_shapes.cpp`，恢复见 `test_recovery.cpp`）：矩形的 bounds 与像素、椭圆的实心中心和抗锯齿边、圆角被切掉的角；更新（结构变化、可撤销）；平移后几何与像素；×2 轴对齐变换后边界像素；旋转被拒并给出提示；像素操作被拒、栅格化后可以；图像大小 ×2 后几何与半径加倍、边缘仍是硬边；参数错误、对非形状图层 update 被拒；PSD 报告。
 
 ### 6.24 图层样式（protocol §5.12、§6）
 

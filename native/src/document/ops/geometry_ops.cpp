@@ -26,6 +26,11 @@ void shift_anchors(OpContext &c, int dx, int dy) {
     if (l.text && (dx != 0 || dy != 0)) {
       shift_anchor(*l.text, dx, dy);
     }
+    if (l.shape && (dx != 0 || dy != 0)) {
+      l.shape->x += dx;
+      l.shape->y += dy;
+      ++l.shape_version;
+    }
   }
 }
 
@@ -169,6 +174,8 @@ void op_image_resize(OpContext &c, const Json &args) {
     c.warnings.push_back(c.prefix + "image size unchanged");
     return;
   }
+  const double sx = static_cast<double>(width) / c.state.width;
+  const double sy = static_cast<double>(height) / c.state.height;
   std::vector<Raster> out = resample_layers(layer_rasters(c.state), width, height, mode, c.pool);
   std::vector<MaskPtr> masks(c.state.layers.size());
   for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
@@ -177,13 +184,61 @@ void op_image_resize(OpContext &c, const Json &args) {
     }
   }
   install_rasters(c, std::move(out), std::move(masks), width, height);
-  for (Layer &l : c.state.layers) {
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    Layer &l = c.state.layers[i];
     l.text.reset();
+    if (l.shape) {
+      ShapeSpec s = *l.shape;
+      s.x *= sx;
+      s.y *= sy;
+      s.w *= sx;
+      s.h *= sy;
+      s.radius *= std::min(sx, sy);
+      set_shape(c, i, s);
+    }
   }
+}
+
+// A shape layer moved or scaled along the axes keeps its geometry and renders again;
+// anything else (rotation, shear, or a mask to transform too) needs rasterizing first.
+bool transform_shape(OpContext &c, std::size_t idx, const Json &args) {
+  Layer &layer = c.state.layers[idx];
+  if (!layer.shape || layer.mask) {
+    return false;
+  }
+  const Json &m = args["matrix"];
+  if (!m.is_array() || m.size() != 6) {
+    return false;
+  }
+  double v[6];
+  for (std::size_t i = 0; i < 6; ++i) {
+    if (!m[i].is_number()) {
+      return false;
+    }
+    v[i] = m[i].get<double>();
+  }
+  if (v[1] != 0.0 || v[2] != 0.0 || v[0] == 0.0 || v[3] == 0.0) {
+    return false;
+  }
+  ShapeSpec s = *layer.shape;
+  const double x0 = v[0] * s.x + v[4];
+  const double x1 = v[0] * (s.x + s.w) + v[4];
+  const double y0 = v[3] * s.y + v[5];
+  const double y1 = v[3] * (s.y + s.h) + v[5];
+  s.x = std::min(x0, x1);
+  s.y = std::min(y0, y1);
+  s.w = std::fabs(x1 - x0);
+  s.h = std::fabs(y1 - y0);
+  s.radius *= std::min(std::fabs(v[0]), std::fabs(v[3]));
+  set_shape(c, idx, s);
+  return true;
 }
 
 void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  if (transform_shape(c, idx, args)) {
+    return;
+  }
   require_raster(c, idx);
   const Json &matrix = require_field(args, "matrix");
   if (!matrix.is_array() || matrix.size() != 6) {

@@ -219,6 +219,10 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   Layer &lower = c.state.layers[idx - 1];
   c.touched.insert(lower.id);
   lower.text.reset();
+  if (lower.shape) {
+    lower.shape.reset();
+    ++lower.shape_version;
+  }
   IRect rect;
   if (upper.visible && upper.opacity > 0.0) {
     const LayerMask *mask = upper.mask && upper.mask->enabled ? &*upper.mask : nullptr;

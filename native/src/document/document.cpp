@@ -2,6 +2,7 @@
 
 #include "editor/adjust_args.hpp"
 #include "editor/layer_tree.hpp"
+#include "editor/shape_args.hpp"
 #include "editor/style_args.hpp"
 
 #include <algorithm>
@@ -26,8 +27,10 @@ bool same_meta(const Layer &a, const Layer &b) {
       a.text.has_value() == b.text.has_value() && a.text_version == b.text_version && (!a.text || *a.text == *b.text);
   bool adjust = a.adjust.has_value() == b.adjust.has_value() && a.adjust_version == b.adjust_version;
   bool style = a.style.has_value() == b.style.has_value() && a.style_version == b.style_version && a.fill == b.fill;
-  return masks && text && adjust && style && a.name == b.name && a.visible == b.visible && a.opacity == b.opacity &&
-         a.blend == b.blend && a.group == b.group && a.pass_through == b.pass_through && a.parent == b.parent;
+  bool shape = a.shape.has_value() == b.shape.has_value() && a.shape_version == b.shape_version;
+  return masks && text && adjust && style && shape && a.name == b.name && a.visible == b.visible &&
+         a.opacity == b.opacity && a.blend == b.blend && a.group == b.group && a.pass_through == b.pass_through &&
+         a.parent == b.parent;
 }
 
 const LayerMask *mask_of(const Layer &layer) { return layer.mask ? &*layer.mask : nullptr; }
@@ -250,6 +253,7 @@ Json layer_json(const DocState &state, std::size_t i) {
            {"kind", layer.group    ? "group"
                     : layer.text   ? "text"
                     : layer.adjust ? "adjustment"
+                    : layer.shape  ? "shape"
                                    : "raster"},
            {"parent_id", layer.parent.empty() ? Json(nullptr) : Json(layer.parent)},
            {"name", layer.name},
@@ -265,6 +269,9 @@ Json layer_json(const DocState &state, std::size_t i) {
     out["adjustment"] = adjust_json(*layer.adjust);
   }
   out["fill"] = layer.fill;
+  if (layer.shape) {
+    out["shape"] = shape_json(*layer.shape);
+  }
   if (layer.style) {
     out["style"] = style_json(*layer.style);
   }
