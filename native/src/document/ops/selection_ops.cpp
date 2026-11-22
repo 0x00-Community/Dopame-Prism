@@ -5,6 +5,7 @@
 #include "editor/layer_tree.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
+#include "editor/selection_modify.hpp"
 
 #include <algorithm>
 
@@ -164,6 +165,23 @@ void op_selection_clear(OpContext &c) {
   c.state.selection = nullptr;
 }
 
+// Select > Modify > Expand / Contract / Border / Smooth.
+void op_selection_modify(OpContext &c, const Json &args) {
+  ModifyKind kind;
+  if (!parse_modify_kind(get_string(args, "kind"), kind)) {
+    fail(StatusCode::InvalidArgument, "kind must be \"expand\", \"contract\", \"border\" or \"smooth\"");
+  }
+  const int radius = static_cast<int>(get_int_in(args, "radius", 1, kind == ModifyKind::Border ? 200 : 500));
+  const Mask *current = selection_of(c.state);
+  if (!current) {
+    fail(StatusCode::InvalidArgument, "there is no selection to modify");
+  }
+  c.state.selection = modify_selection(*current, kind, radius, c.pool);
+  if (!c.state.selection) {
+    c.warnings.push_back(c.prefix + "no pixels are selected");
+  }
+}
+
 // Select > Reselect: the selection the last Deselect removed.
 void op_selection_reselect(OpContext &c) {
   if (!c.state.last_selection) {
@@ -196,6 +214,8 @@ void add_selection_ops(OpTable &table) {
            false},
           {"selection.clear", [](OpContext &c, const Json &, const Json &) { op_selection_clear(c); }, false},
           {"selection.reselect", [](OpContext &c, const Json &, const Json &) { op_selection_reselect(c); }, false},
+          {"selection.modify", [](OpContext &c, const Json &, const Json &args) { op_selection_modify(c, args); },
+           false},
           {"selection.invert", [](OpContext &c, const Json &op, const Json &args) { op_selection_invert(c, op, args); },
            false},
       });

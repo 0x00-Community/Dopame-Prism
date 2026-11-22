@@ -188,6 +188,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `stroke.apply` | layer | §5 | — |
 | `fill.apply` | layer | `{color: [r,g,b,a], rect?}` (no `rect` = whole layer); normal source-over of the colour | — |
 | `pixels.clear` | layer | `{rect?}` | — |
+| `stroke.selection` | layer | `{width: 1..250, color: [r,g,b], location: "inside" \| "center" \| "outside", opacity?: 1}` (Edit > Stroke) §5.6.1 | — |
 | `image.place` | — | `{name, x, y, index?, binary_index: 0}` or `{name, x, y, index?, asset_id}` (§3.1): new layer from a PNG or JPEG | PNG / JPEG, or none with `asset_id` |
 | `fill.flood` | layer | `{x, y, color: [r,g,b,a], tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", clip?}` §5.1 | — |
 | `gradient.apply` | layer | `{kind: "linear" \| "radial", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` §5.2 | — |
@@ -202,6 +203,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `selection.feather` | — (document) | `{radius}` px, 0 < radius ≤ 250 §5.6 | — |
 | `selection.translate` | — (document) | `{dx, dy}` integers §5.6 | — |
 | `selection.clear` | — (document) | `{}` (Deselect); remembers the selection for `selection.reselect` | — |
+| `selection.modify` | — (document) | `{kind: "expand" \| "contract" \| "border" \| "smooth", radius}` (Select > Modify; radius 1..500, border 1..200) §5.6.1 | — |
 | `selection.reselect` | — (document) | `{}` (Select > Reselect): the selection the last `selection.clear` removed; none, or in Quick Mask mode → `INVALID_ARGUMENT` | — |
 | `selection.load` | — (document) | `{channel_id, invert?: false, mode?: "replace"}` (Select > Load Selection) §5.15 | — |
 | `channel.save` | — (document) | `{name?, channel_id?, mode?: "replace"}` (Select > Save Selection): a new alpha channel from the selection, or the selection combined into `channel_id` with `mode` §5.15 | — |
@@ -314,6 +316,17 @@ Store `m = floor(clamp(v, 0, 1) * 255 + 0.5)`.
 **Magic wand** (`selection.wand`): the pixel set of §5.1 (`fill.flood` matching with the same `tolerance`, `contiguous` and `sample`; the target layer is the `layer` sample source), as coverage 1, combined with `mode`. It ignores the existing selection when finding the region (Photoshop does too). **From alpha** (`selection.from_alpha`): `c = A_layer / 255`. **Invert**: `m' = 255 - m` (no selection → everything selected). **Translate**: the mask moves by integer `(dx, dy)`; what leaves the canvas is dropped.
 
 `selection.read` returns the stored bytes, so the page shows and masks with exactly what the worker uses.
+
+### 5.6.1 Select > Modify and Edit > Stroke
+
+With `a` the selection's coverage (0..1) and `d_out` / `d_in` the exact Euclidean distances from a pixel to the nearest pixel with `a ≥ 0.5` / `a < 0.5` (the layer-style transform, §5.12), computed over the selection bounds grown by `radius + 2` where pixels beyond the canvas copy the nearest canvas pixel (so a selection touching the canvas edge does not shrink from it: Photoshop's "Apply effect at canvas bounds" off):
+- **expand** `r`: `max(a, clamp(r + 1 − d_out, 0, 1))` (round corners);
+- **contract** `r`: `a ≥ 0.5 ? min(a, clamp(d_in − r, 0, 1)) : 0`;
+- **border** `w`: `min(expand(w), 1 − contract(w))` — a band of about `2w` across the edge;
+- **smooth** `r`: selected (255) where more than half of the `(2r+1)²` neighbourhood (clipped to the region) has `a ≥ 0.5`, otherwise 0.
+An empty result leaves no selection (a warning). No selection → `INVALID_ARGUMENT`.
+
+`stroke.selection` uses the layer-style stroke coverage (§5.12) with `a` in place of the layer's alpha: `inside` (`S` = width inside), `outside` (`S` outside), `center` (`S/2` on each side), times `opacity`, and source-overs `color` through it onto the layer (layer locks as in §5.14). No selection → `INVALID_ARGUMENT`.
 
 ### 5.7 Adjustments (`adjust.apply`)
 

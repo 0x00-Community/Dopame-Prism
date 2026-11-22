@@ -11,6 +11,7 @@
 #include "editor/move_pixels.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
+#include "editor/selection_modify.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -238,6 +239,36 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, painted);
 }
 
+// Edit > Stroke: a band along the selection edge in the colour, on the layer.
+void op_stroke_selection(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  pixels_only(args);
+  const int width = static_cast<int>(get_int_in(args, "width", 1, 250));
+  const Rgba8 color = parse_color(require_field(args, "color"), 3, "color");
+  const std::string where = get_string_or(args, "location", "center");
+  const int location = where == "inside" ? 0 : where == "center" ? 1 : where == "outside" ? 2 : -1;
+  if (location < 0) {
+    fail(StatusCode::InvalidArgument, "location must be \"inside\", \"center\" or \"outside\"");
+  }
+  const double opacity = get_unit(args, "opacity", 1.0, false);
+  const Mask *selection = selection_of(c.state);
+  if (!selection) {
+    fail(StatusCode::InvalidArgument, "there is no selection to stroke");
+  }
+  require_paintable(c, idx);
+  MaskPtr band = selection_stroke(*selection, width, location, opacity, c.pool);
+  if (!band) {
+    c.warnings.push_back(c.prefix + "the stroke covers no pixels");
+    return;
+  }
+  Layer &layer = c.state.layers[idx];
+  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
+  const IRect painted =
+      fill_over(layer.raster, band->bounds(), Rgba8{color[0], color[1], color[2], 255}, c.pool, band.get());
+  lock.finish();
+  add_rect(c, layer.id, painted);
+}
+
 void op_pixels_clear(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);
@@ -347,6 +378,8 @@ void add_paint_ops(OpTable &table) {
           {"stroke.apply", [](OpContext &c, const Json &op, const Json &args) { op_stroke_apply(c, op, args); }, false},
           {"fill.apply", [](OpContext &c, const Json &op, const Json &args) { op_fill_apply(c, op, args); }, false},
           {"pixels.clear", [](OpContext &c, const Json &op, const Json &args) { op_pixels_clear(c, op, args); }, false},
+          {"stroke.selection", [](OpContext &c, const Json &op, const Json &args) { op_stroke_selection(c, op, args); },
+           false},
           {"filter.apply", [](OpContext &c, const Json &op, const Json &args) { op_filter_apply(c, op, args); }, false},
           {"fill.flood", [](OpContext &c, const Json &op, const Json &args) { op_fill_flood(c, op, args); }, false},
           {"gradient.apply", [](OpContext &c, const Json &op, const Json &args) { op_gradient_apply(c, op, args); },

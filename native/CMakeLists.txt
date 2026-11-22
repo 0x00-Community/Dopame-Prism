@@ -38,6 +38,7 @@ add_library(editor_core STATIC
   src/operators/raster_ops.cpp
   src/operators/resize.cpp
   src/operators/selection.cpp
+  src/operators/selection_modify.cpp
   src/operators/shape.cpp
   src/operators/transform.cpp
   src/document/adjust_args.cpp
@@ -115,6 +116,7 @@ add_executable(editor_tests
   tests/test_channels.cpp
   tests/test_adjust_more.cpp
   tests/test_paths.cpp
+  tests/test_select_modify.cpp
   tests/test_groups.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
