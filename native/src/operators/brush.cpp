@@ -29,10 +29,42 @@ IRect dab_box(double cx, double cy, double r, const IRect &region) {
   return intersect(box, region);
 }
 
-void dab_row(float *__restrict row, int x0, int n, float cx, float dy2, float r, float inner, float den, float flow) {
+// The tip's frame: u along the long axis, v along the short one scaled by 1 / roundness.
+struct TipShape {
+  bool round = true;
+  float cs = 1.0f;
+  float sn = 0.0f;
+  float inv_round = 1.0f;
+};
+
+TipShape tip_of(const StrokeParams &p) {
+  TipShape t;
+  t.round = !(p.roundness < 1.0f);
+  const float a = p.angle * 3.14159265358979323846f / 180.0f;
+  t.cs = std::cos(a);
+  t.sn = std::sin(a);
+  t.inv_round = 1.0f / p.roundness;
+  return t;
+}
+
+void dab_row(float *__restrict row, int x0, int n, float cx, float dy, float r, float inner, float den, float flow,
+             const TipShape &tip) {
+  if (tip.round) {
+    const float dy2 = dy * dy;
+    for (int k = 0; k < n; ++k) {
+      float dx = (static_cast<float>(x0 + k) + 0.5f) - cx;
+      float d = std::sqrt(dx * dx + dy2) / r;
+      float t = (d - inner) / den;
+      float a = d >= 1.0f ? 0.0f : (d <= inner ? 1.0f : 1.0f - t * t * (3.0f - 2.0f * t));
+      row[k] = row[k] * (1.0f - flow * a);
+    }
+    return;
+  }
   for (int k = 0; k < n; ++k) {
     float dx = (static_cast<float>(x0 + k) + 0.5f) - cx;
-    float d = std::sqrt(dx * dx + dy2) / r;
+    float u = dx * tip.cs - dy * tip.sn;
+    float v = (dx * tip.sn + dy * tip.cs) * tip.inv_round;
+    float d = std::sqrt(u * u + v * v) / r;
     float t = (d - inner) / den;
     float a = d >= 1.0f ? 0.0f : (d <= inner ? 1.0f : 1.0f - t * t * (3.0f - 2.0f * t));
     row[k] = row[k] * (1.0f - flow * a);
@@ -319,11 +351,11 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     }
     float cx = params.dabs[static_cast<std::size_t>(i) * 2];
     float cy = params.dabs[static_cast<std::size_t>(i) * 2 + 1];
+    const TipShape tip = tip_of(params);
     for (int y = b.y; y < b.bottom(); ++y) {
       float dy = (static_cast<float>(y) + 0.5f) - cy;
-      float dy2 = dy * dy;
       float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (b.x - ox);
-      dab_row(row, b.x, b.w, cx, dy2, job.r, job.inner, job.den, params.flow);
+      dab_row(row, b.x, b.w, cx, dy, job.r, job.inner, job.den, params.flow, tip);
     }
   }
   bool any = false;
@@ -517,7 +549,7 @@ IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, c
     for (int y = b.y; y < b.bottom(); ++y) {
       const float dy = (static_cast<float>(y) + 0.5f) - cy;
       dab_row(keep.data() + static_cast<std::size_t>(y - work.y) * static_cast<std::size_t>(w) + (b.x - work.x), b.x,
-              b.w, cx, dy * dy, r, inner, den, params.flow);
+              b.w, cx, dy, r, inner, den, params.flow, tip_of(params));
     }
   }
   std::vector<float> s(n, 0.0f);

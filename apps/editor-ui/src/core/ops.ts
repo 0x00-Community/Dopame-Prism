@@ -50,6 +50,8 @@ export interface OpArgs {
     readonly color: readonly number[]
     readonly size: number
     readonly hardness: number
+    readonly angle?: number
+    readonly roundness?: number
     readonly opacity: number
     readonly flow: number
     readonly clip: Rect | null

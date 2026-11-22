@@ -357,6 +357,8 @@ struct Stamp {
   flow: f32,
   clipMin: vec2<i32>,
   clipMax: vec2<i32>,
+  // Brush tip: cos, sin of the angle, 1 / roundness, 1 when round (protocol §5)
+  tip: vec4<f32>,
 }
 
 ${PAGES}
@@ -387,7 +389,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   var touched = false;
   for (var i = 0u; i < S.count; i++) {
     let delta = c - dabs[i];
-    let d = sqrt(delta.x * delta.x + delta.y * delta.y) / S.radius;
+    var d = sqrt(delta.x * delta.x + delta.y * delta.y) / S.radius;
+    if (S.tip.w == 0.0) {
+      // The worker's elliptical tip: u along the long axis, v across it / roundness.
+      let u = delta.x * S.tip.x - delta.y * S.tip.y;
+      let v = (delta.x * S.tip.y + delta.y * S.tip.x) * S.tip.z;
+      d = sqrt(u * u + v * v) / S.radius;
+    }
     let a = dabAlpha(d);
     if (a > 0.0) {
       keep = keep * (1.0 - S.flow * a);

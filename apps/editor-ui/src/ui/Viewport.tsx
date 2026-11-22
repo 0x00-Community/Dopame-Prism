@@ -807,8 +807,11 @@ export function Viewport() {
       const toneRange = active === 'dodge' || active === 'burn' ? { toneRange: ['shadows', 'midtones', 'highlights'].indexOf(toneSettings.range) } : {}
       const spot = tool === 'spot_heal'
       const finger = active === 'smudge' && store.state.focus.finger
-      const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, opacity: spot ? 0.5 : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
-      const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size)
+      // The brush tip's Angle / Roundness (Smudge keeps a round tip, as its worker pass does).
+      const tip = active === 'smudge' || base.roundness >= 1 ? {} : { angle: base.angle, roundness: base.roundness }
+      const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
+      // Spacing is a share of the tip's short axis, so a flat tip still draws a solid stroke.
+      const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing)
       d.display.beginStroke(style)
       const t0 = performance.now()
       meter.current.flush('idle')
@@ -846,7 +849,7 @@ export function Viewport() {
           const { size, hardness, opacity, flow, clip } = style
           const source = history ? { source_step: history.step } : cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1] } } : {}
           const toneArgs = active === 'sponge' ? { mode: toneSettings.sponge } : active === 'dodge' || active === 'burn' ? { range: toneSettings.range } : {}
-          actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, opacity: spot ? settings.opacity : opacity, flow, clip, dabs: path.all, ...source, ...toneArgs, ...(finger ? { finger } : {}) }, onMask)
+          actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, ...tip, opacity: spot ? settings.opacity : opacity, flow, clip, dabs: path.all, ...source, ...toneArgs, ...(finger ? { finger } : {}) }, onMask)
         },
       }
     }

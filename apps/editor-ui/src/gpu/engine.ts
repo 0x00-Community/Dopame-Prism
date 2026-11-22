@@ -267,7 +267,7 @@ export class DocGpu implements DisplayBackend {
     this.#metaBuffer = device.createBuffer({ label: 'metas', size: META_STRIDE * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
-    this.#stampUniform = uniform('stamp', 64)
+    this.#stampUniform = uniform('stamp', 80)
     this.#compositeUniform = uniform('composite', COMPOSITE_PARAMS.size)
     this.#bakeUniform = uniform('bake', 80)
     this.#viewUniform = uniform('view', 192)
@@ -1255,7 +1255,7 @@ export class DocGpu implements DisplayBackend {
     const r = Math.max(stroke.size / 2, 0.5)
     const inner = Math.min(stroke.hardness, Math.max(0, 1 - 1 / r))
     const clip = stroke.clip ?? { x: 0, y: 0, w: this.width, h: this.height }
-    const data = new ArrayBuffer(64)
+    const data = new ArrayBuffer(80)
     const u = new Uint32Array(data)
     const f = new Float32Array(data)
     const i = new Int32Array(data)
@@ -1264,6 +1264,9 @@ export class DocGpu implements DisplayBackend {
     f[8] = inner
     f[9] = stroke.flow
     i.set([Math.floor(clip.x), Math.floor(clip.y), Math.ceil(clip.x + clip.w), Math.ceil(clip.y + clip.h)], 10)
+    const roundness = stroke.roundness ?? 1
+    const angle = ((stroke.angle ?? 0) * Math.PI) / 180
+    f.set([Math.fround(Math.cos(Math.fround(angle))), Math.fround(Math.sin(Math.fround(angle))), 1 / roundness, roundness < 1 ? 0 : 1], 16)
     device.queue.writeBuffer(this.#stampUniform, 0, data)
     const pass = encoder.beginComputePass({ label: 'stamp' })
     pass.setPipeline(this.engine.stampPipeline)

@@ -34,6 +34,10 @@ export interface BrushSettings {
   hardness: number
   opacity: number
   flow: number
+  // Brush tip: Angle (degrees), Roundness (0..1], Spacing (fraction of the size)
+  angle: number
+  roundness: number
+  spacing: number
 }
 
 export interface BucketSettings {
@@ -171,8 +175,8 @@ class Store {
     tool: 'brush',
     fg: [0, 0, 0],
     bg: [255, 255, 255],
-    brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1 },
-    eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1 },
+    brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25 },
+    eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25 },
     tone: { range: 'midtones', exposure: 0.5, sponge: 'desaturate', spongeFlow: 0.5 },
     focus: { blur: 0.5, sharpen: 0.5, smudge: 0.5, finger: false },
     bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },

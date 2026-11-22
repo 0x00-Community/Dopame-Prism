@@ -114,6 +114,20 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
   }
   p.size = static_cast<float>(size);
   p.hardness = unit_float(args, "hardness", 1.0, false);
+  if (has_field(args, "angle")) {
+    const double a = get_number(args, "angle");
+    if (!(a >= -360.0 && a <= 360.0)) {
+      fail(StatusCode::InvalidArgument, "angle must be between -360 and 360");
+    }
+    p.angle = static_cast<float>(a);
+  }
+  if (has_field(args, "roundness")) {
+    const double r = get_number(args, "roundness");
+    if (!(r >= 0.01 && r <= 1.0)) {
+      fail(StatusCode::InvalidArgument, "roundness must be between 0.01 and 1");
+    }
+    p.roundness = static_cast<float>(r);
+  }
   p.opacity = unit_float(args, "opacity", 1.0, false);
   p.flow = unit_float(args, "flow", 1.0, false);
   p.has_clip = parse_clip(args, canvas, p.clip);

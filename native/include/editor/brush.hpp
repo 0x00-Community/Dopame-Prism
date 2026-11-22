@@ -45,6 +45,10 @@ struct StrokeParams {
   std::array<std::uint8_t, 3> color{{0, 0, 0}};
   float size = 1.0f;
   float hardness = 1.0f;
+  // Brush tip shape (Photoshop's Angle and Roundness): an ellipse with its long axis at
+  // `angle` degrees counter-clockwise from +x and its short axis `roundness` times as long.
+  float angle = 0.0f;
+  float roundness = 1.0f;
   float opacity = 1.0f;
   float flow = 1.0f;
   bool has_clip = false;

@@ -1955,3 +1955,34 @@ button.small {
 .history-source.on {
   border-color: #8a8a8a;
 }
+
+/* Brush Preset picker */
+.brush-picker {
+  position: relative;
+}
+
+.brush-preview canvas {
+  border-radius: 2px;
+}
+
+.brush-popover {
+  position: absolute;
+  top: 28px;
+  left: 0;
+  width: 290px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: #2e2e2e;
+  border: 1px solid #4a4a4a;
+  border-radius: 5px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  z-index: 50;
+}
+
+.brush-popover-tip {
+  display: flex;
+  justify-content: center;
+  padding-bottom: 4px;
+}

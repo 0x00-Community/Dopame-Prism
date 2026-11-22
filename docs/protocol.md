@@ -252,6 +252,8 @@ Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` t
 
 The page generates the dab centres (document pixels, float) from pointer input and sends the same list it used for the live preview, so CPU and GPU results come from identical input. This is the CPU reference (golden) semantics; the WGSL path (`apps/editor-ui/src/gpu/`) must match it within ±1 per 8-bit channel.
 
+**Brush tip** (optional `"angle": −360..360` degrees, `"roundness": 0.01..1`, default 0 / 1; Photoshop's Angle and Roundness): with `roundness < 1` the distance below is measured in the tip's frame, `u = dx cos a − dy sin a`, `v = (dx sin a + dy cos a) / roundness`, `d = √(u² + v²) / r` (an ellipse whose long axis lies `a` counter-clockwise from +x; `dx, dy` from the dab centre). Brush, eraser, clone, history, tone, blur / sharpen and the healing brushes use it; Smudge stays round. The page spaces dabs at Spacing × size × roundness (the tip's short axis).
+
 For each pixel with centre `p = (x + 0.5, y + 0.5)` inside `clip` (if given) and inside the canvas:
 
 ```

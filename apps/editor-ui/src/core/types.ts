@@ -216,6 +216,9 @@ export interface StrokeStyle {
   readonly color: readonly [number, number, number]
   readonly size: number
   readonly hardness: number
+  // Brush tip Angle (degrees) and Roundness (0..1]
+  readonly angle?: number
+  readonly roundness?: number
   readonly opacity: number
   readonly flow: number
   readonly clip: Rect | null

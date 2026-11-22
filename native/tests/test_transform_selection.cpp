@@ -724,6 +724,37 @@ TEST(magic_eraser_erases_the_flood_region) {
   CHECK_EQ(erase(Json::object()).code(), std::string("INVALID_ARGUMENT"));
 }
 
+// Brush tip Angle / Roundness: an elliptical dab.
+TEST(brush_tip_angle_and_roundness) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  auto dab = [&](double angle, double x, double y) {
+    return d.commit({op("stroke.apply", bg,
+                        {{"tool", "brush"},
+                         {"color", {0, 0, 0}},
+                         {"size", 40},
+                         {"hardness", 1.0},
+                         {"roundness", 0.25},
+                         {"angle", angle},
+                         {"dabs", {x, y}}})});
+  };
+  REQUIRE(dab(0, 30.5, 30.5).ok()); // long axis horizontal: 20 px, short 5 px
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 45, 30, 0), 0);     // 15 px along
+  CHECK_EQ(px(p, 30, 33, 0), 0);     // 3 px across
+  CHECK_EQ(px(p, 30, 38, 0), 255);   // 8 px across: outside
+  REQUIRE(dab(90, 70.5, 40.5).ok()); // turned upright
+  p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 70, 25, 0), 0);
+  CHECK_EQ(px(p, 78, 40, 0), 255);
+  CHECK_EQ(d.commit({op("stroke.apply", bg,
+                        {{"tool", "brush"}, {"color", {0, 0, 0}}, {"size", 4}, {"roundness", 0}, {"dabs", {5, 5}}})})
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);
