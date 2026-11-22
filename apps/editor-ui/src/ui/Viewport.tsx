@@ -129,11 +129,11 @@ export function Viewport() {
       const d = store.doc
       if (!d) return
       const t0 = performance.now()
-      d.gpu.attach(canvas)
+      d.display.attach(canvas)
       const settings = store.state.tool === 'eraser' ? store.state.eraser : store.state.brush
       const brushy = store.state.tool === 'brush' || store.state.tool === 'eraser'
       const c = cursor.current
-      d.gpu.frame({
+      d.display.frame({
         zoom: d.view.zoom,
         panX: d.view.panX,
         panY: d.view.panY,
@@ -449,13 +449,13 @@ export function Viewport() {
             if (Math.abs(dx) > Math.abs(dy)) dy = 0
             else dx = 0
           }
-          d.gpu.setFloat({ dx, dy, fill })
+          d.display.setFloat({ dx, dy, fill })
           store.set({ draft: { kind: 'move', dx, dy } })
           actions.viewport.invalidate()
         },
         up: () => {
           void actions.moveSelectedPixels(layerId, dx, dy).finally(() => {
-            d.gpu.setFloat(null)
+            d.display.setFloat(null)
             store.set({ draft: null })
             actions.viewport.invalidate()
           })
@@ -474,13 +474,13 @@ export function Viewport() {
             if (Math.abs(dx) > Math.abs(dy)) dy = 0
             else dx = 0
           }
-          d.gpu.setOffset(layerId, dx, dy)
+          d.display.setOffset(layerId, dx, dy)
           actions.viewport.invalidate()
         },
         up: () => {
           if (dx === 0 && dy === 0) return
-          void actions.translateLayer(layerId, dx, dy, () => d.gpu.setOffset(layerId, 0, 0)).finally(() => {
-            d.gpu.setOffset(layerId, 0, 0)
+          void actions.translateLayer(layerId, dx, dy, () => d.display.setOffset(layerId, 0, 0)).finally(() => {
+            d.display.setOffset(layerId, 0, 0)
             actions.viewport.invalidate()
           })
         },
@@ -492,13 +492,13 @@ export function Viewport() {
       const fg = onMask && active === 'eraser' ? store.state.bg : store.state.fg
       const style = { tool: active, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels' } as const
       const path = new DabPath(settings.size)
-      d.gpu.beginStroke(style)
+      d.display.beginStroke(style)
       const t0 = performance.now()
       meter.current.flush('idle')
       const feed = (samples: readonly PointerEvent[]) => {
         for (const s of samples) {
           const p = toDoc(d, canvas, s)
-          d.gpu.addDabs(path.add(p.x, p.y))
+          d.display.addDabs(path.add(p.x, p.y))
         }
         actions.viewport.invalidate()
       }
@@ -521,7 +521,7 @@ export function Viewport() {
           feed(samples)
         },
         up: async () => {
-          const rect = await d.gpu.endStroke()
+          const rect = await d.display.endStroke()
           meter.current.flush(active)
           actions.viewport.invalidate()
           perf.span('stroke', 'gpu', performance.now() - t0, { dabs: path.all.length / 2 })
@@ -685,7 +685,7 @@ function StartScreen() {
     <div className="start-screen">
       <div className="start-card">
         <div className="start-title">Dopame PS</div>
-        <div className="start-sub">{engine ? `WebGPU · ${engine.info.adapter}` : (gpuError ?? 'Starting…')}</div>
+        <div className="start-sub">{engine ? `WebGPU · ${engine.info.adapter}` : gpuError ? `CPU display · ${gpuError}` : 'Starting…'}</div>
         <div className="start-actions">
           <button className="primary" onPointerUp={() => store.set({ dialog: 'new' })}>
             <Icon name="filePlus" size={15} /> New file

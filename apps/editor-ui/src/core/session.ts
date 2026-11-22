@@ -1,4 +1,4 @@
-import { DocGpu, type GpuEngine } from '../gpu/engine.ts'
+import type { DisplayBackend, DisplayFactory } from './display.ts'
 import type { AssetRef } from './assets.ts'
 import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
@@ -66,7 +66,8 @@ class GoldenDiff {
 
 export class DocumentSession {
   readonly id: string
-  gpu: DocGpu
+  display: DisplayBackend
+  readonly #factory: DisplayFactory
   snapshot: Snapshot
   activeLayerId: string
   mask: SelectionMask | null = null
@@ -85,18 +86,27 @@ export class DocumentSession {
   #thumbWanted = new Set<string>()
   version = 0
 
-  private constructor(engine: GpuEngine, snapshot: Snapshot) {
+  private constructor(factory: DisplayFactory, snapshot: Snapshot) {
     this.id = snapshot.document_id
     this.snapshot = snapshot
-    this.gpu = new DocGpu(engine, snapshot.width, snapshot.height)
+    this.#factory = factory
+    this.display = this.#createDisplay()
     this.#attachLoader()
     this.activeLayerId = snapshot.nodes[snapshot.nodes.length - 1]?.id ?? ''
   }
 
   onRedraw: () => void = () => {}
 
+  #createDisplay(): DisplayBackend {
+    return this.#factory(this.snapshot.width, this.snapshot.height, async (rect, level) => {
+      const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect, level })
+      const got = reply.result.rect
+      return got.w === rect.w && got.h === rect.h ? reply.bin : null
+    })
+  }
+
   #attachLoader(): void {
-    this.gpu.setLoader(
+    this.display.setLoader(
       async (layerId, kind, level, rect) => {
         const reply = await call<{ rect: Rect }>(kind === 'mask' ? 'mask.read' : 'layer.read', { document_id: this.id, layer_id: layerId, rect, level })
         const got = reply.result.rect
@@ -110,17 +120,17 @@ export class DocumentSession {
     return { x: 0, y: 0, w: this.snapshot.width, h: this.snapshot.height }
   }
 
-  static async create(engine: GpuEngine, name: string, width: number, height: number, background: 'white' | 'transparent'): Promise<DocumentSession> {
+  static async create(factory: DisplayFactory, name: string, width: number, height: number, background: 'white' | 'transparent'): Promise<DocumentSession> {
     const reply = await call<Snapshot>('document.create', { name, width, height, background }, { idempotencyKey: newId('create') })
-    const session = new DocumentSession(engine, reply.result)
+    const session = new DocumentSession(factory, reply.result)
     await session.#loadAll()
     return session
   }
 
-  static async openAsset(engine: GpuEngine, name: string, asset: AssetRef): Promise<{ session: DocumentSession; report: CompatReport | null }> {
+  static async openAsset(factory: DisplayFactory, name: string, asset: AssetRef): Promise<{ session: DocumentSession; report: CompatReport | null }> {
     const payload = { name, asset_id: asset.asset_id }
     const reply = await call<Snapshot & { import_report?: CompatReport }>('document.open', payload, { idempotencyKey: newId('open') })
-    const session = new DocumentSession(engine, reply.result)
+    const session = new DocumentSession(factory, reply.result)
     await session.#loadAll()
     return { session, report: reply.result.import_report ?? null }
   }
@@ -167,7 +177,7 @@ export class DocumentSession {
   #setMask(mask: SelectionMask | null | undefined): void {
     if (mask === undefined) return
     this.mask = mask
-    this.gpu.setSelection(mask ? mask.rect : null, mask?.bytes)
+    this.display.setSelection(mask ? mask.rect : null, mask?.bytes)
   }
 
   get activeLayer(): LayerNode | undefined {
@@ -194,8 +204,8 @@ export class DocumentSession {
   async #loadAll(): Promise<void> {
     const t0 = performance.now()
     this.#pushLayers()
-    for (const node of this.snapshot.nodes) this.gpu.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
-    await this.gpu.warm(this.snapshot.nodes.map((n) => n.id))
+    for (const node of this.snapshot.nodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
+    await this.display.warm(this.snapshot.nodes.map((n) => n.id))
     this.mask = null
     this.#setMask(await this.#readMask(this.snapshot))
     this.#layerMaskGen.clear()
@@ -206,7 +216,7 @@ export class DocumentSession {
   }
 
   #pushLayers(): void {
-    this.gpu.setLayers(
+    this.display.setLayers(
       this.snapshot.nodes.map((n) => ({
         id: n.id,
         visible: n.visible,
@@ -283,7 +293,7 @@ export class DocumentSession {
       if (newer && r.layer_id === local) continue
       const rect = { x: r.x, y: r.y, w: r.w, h: r.h }
       refreshed.push({ layer: r.layer_id, rect })
-      for (const item of this.gpu.residentRects(r.layer_id, rect)) {
+      for (const item of this.display.residentRects(r.layer_id, rect)) {
         jobs.push(async () => {
           const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: r.layer_id, rect: item.rect, level: item.level })
           const got = reply.result.rect
@@ -297,25 +307,26 @@ export class DocumentSession {
     const mask = await maskJob
     const layerMasks = await layerMaskJob
     const tFetched = performance.now()
-    if (options.verify && local && !newer && !options.localMask) await this.#verify(local, fetched.filter((f) => f.layer === local && f.level === 0))
-    if (options.verify && local && !newer && options.localMask) await this.#verifyMask(local, layerMasks.filter((m) => m.layer === local))
+    const verify = options.verify && this.display.kind === 'gpu'
+    if (verify && local && !newer && !options.localMask) await this.#verify(local, fetched.filter((f) => f.layer === local && f.level === 0))
+    if (verify && local && !newer && options.localMask) await this.#verifyMask(local, layerMasks.filter((m) => m.layer === local))
     const before = new Set(this.snapshot.nodes.map((n) => n.id))
     this.snapshot = receipt.snapshot
-    for (const id of before) if (!now.has(id)) this.gpu.release(id)
+    for (const id of before) if (!now.has(id)) this.display.release(id)
     if (!now.has(this.activeLayerId)) this.activeLayerId = this.snapshot.nodes[this.snapshot.nodes.length - 1]?.id ?? ''
     if (receipt.affected.created.length > 0) this.activeLayerId = receipt.affected.created[receipt.affected.created.length - 1]!
     options.onApply?.()
     this.#setMask(mask)
     this.#setLayerMasks(layerMasks)
     if (this.maskTarget && !this.activeLayer?.mask) this.maskTarget = false
-    for (const id of receipt.affected.created) this.gpu.invalidate(id, this.#fullCanvas(), bounds.get(id) ?? null)
-    for (const r of refreshed) this.gpu.invalidate(r.layer, r.rect, bounds.get(r.layer) ?? null)
-    for (const f of fetched) this.gpu.uploadAt(f.layer, 'pixels', f.level, f.rect, f.rgba)
+    for (const id of receipt.affected.created) this.display.invalidate(id, this.#fullCanvas(), bounds.get(id) ?? null)
+    for (const r of refreshed) this.display.invalidate(r.layer, r.rect, bounds.get(r.layer) ?? null)
+    for (const f of fetched) this.display.uploadAt(f.layer, 'pixels', f.level, f.rect, f.rgba)
     this.#pushLayers()
     if (local) {
       const left = Math.max(0, (this.#local.get(local) ?? 1) - 1)
       this.#local.set(local, left)
-      if (left === 0) this.gpu.unpin(local)
+      if (left === 0) this.display.unpin(local)
     }
     perf.span('sync', 'receipt', performance.now() - t0, { fetchMs: tFetched - t0, bytes: fetched.reduce((n, f) => n + f.rgba.byteLength, 0), skipped: newer })
     await this.refreshHistory()
@@ -363,20 +374,20 @@ export class DocumentSession {
         this.maskThumbs.delete(m.layer)
         continue
       }
-      this.gpu.uploadMask(m.layer, m.rect, m.bytes, m.value)
+      this.display.uploadMask(m.layer, m.rect, m.bytes, m.value)
       this.#layerMaskGen.set(m.layer, m.generation)
     }
   }
 
   async #verifyMask(layer: string, regions: ReadonlyArray<{ rect: Rect; bytes: Uint8Array | null }>): Promise<void> {
     const diff = new GoldenDiff()
-    for (const { rect, bytes } of regions) if (bytes) diff.add(bytes, await this.gpu.readMask(layer, rect), rect, 1)
+    for (const { rect, bytes } of regions) if (bytes) diff.add(bytes, await this.display.readMask(layer, rect), rect, 1)
     diff.report({ layer, channel: 'mask' })
   }
 
   async #verify(layer: string, regions: ReadonlyArray<{ rect: Rect; rgba: Uint8Array }>): Promise<void> {
     const diff = new GoldenDiff()
-    for (const { rect, rgba } of regions) diff.add(rgba, await this.gpu.readPixels({ layer }, rect), rect)
+    for (const { rect, rgba } of regions) diff.add(rgba, await this.display.readPixels({ layer }, rect), rect)
     diff.report({ layer })
   }
 
@@ -391,9 +402,9 @@ export class DocumentSession {
 
   async #reshape(receipt: Receipt): Promise<void> {
     const t0 = performance.now()
-    const old = this.gpu
+    const old = this.display
     this.snapshot = receipt.snapshot
-    this.gpu = new DocGpu(old.engine, this.snapshot.width, this.snapshot.height)
+    this.display = this.#createDisplay()
     this.#attachLoader()
     if (!this.snapshot.nodes.some((n) => n.id === this.activeLayerId)) this.activeLayerId = this.snapshot.nodes[this.snapshot.nodes.length - 1]?.id ?? ''
     await this.#loadAll()
@@ -445,8 +456,8 @@ export class DocumentSession {
 
   async reloadLayers(): Promise<{ ms: number; bytes: number }> {
     const t0 = performance.now()
-    for (const node of this.snapshot.nodes) this.gpu.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
-    const bytes = await this.gpu.settle()
+    for (const node of this.snapshot.nodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
+    const bytes = await this.display.settle()
     return { ms: performance.now() - t0, bytes }
   }
 
@@ -463,7 +474,7 @@ export class DocumentSession {
 
   close(): void {
     void call('document.close', { document_id: this.id }).catch(() => undefined)
-    this.gpu.destroy()
+    this.display.destroy()
   }
 }
 

@@ -37,6 +37,8 @@
 | `core/session.ts` | S6 | 一个文档：快照、提交队列（串行、自动带 `expected_revision`）、回执应用（先取齐受影响区域和选区 mask，再在同一个同步块里上传 GPU，不出现半应用的帧）、undo/redo、历史、缩略图、CPU↔GPU golden 校验；选区 mask 的 CPU 副本（点在选区内的判断） | SPEC-02、SPEC-05 M3 |
 | `core/actions.ts` | S6 | 所有用户命令（菜单、快捷键、面板共用）：文件、图层、选区、视图、颜色。`guardLayer`：隐藏 / 文字 / 蒙版目标的拒绝提示集中在这里；`commitLocal`：先在本地 bake，再提交并做 golden，出错时提示并重读图层；`commitStroke`：画布只负责逐帧的笔迹，提交在这里 | — |
 | `core/ops.ts` | S6 | 编辑 op 的类型：`OpArgs`（op 名 → 参数形状，按 protocol §4）、`op(name, target, args)`、`OP_NAMES`（`Record<OpName, true>`，漏掉任何 op 都编译不过） | protocol §4 |
+| `core/display.ts` | S7 | `DisplayBackend`：会话、动作、画布用到的显示接口（约 30 个方法），以及 `DisplayFactory`、`PageLoader`、`ViewState` 等共用类型。`DocGpu` 和 `CpuDisplay` 都实现它 | SPEC-05 M4 |
+| `cpu/display.ts` | S7 | `CpuDisplay`：没有 WebGPU（或 `?cpu`）时使用。每块是 Worker `composite.read` 按显示级别算好的 256² 合成，放在一个 2D canvas 里；按可见范围请求（4 路并发），在 2D 上下文里缩放绘制，放大时用最近邻，坐标对齐整像素以免拼缝；缺块时退到更粗级别的块；失效按矩形和代次计算（请求进行中失效的块，到达后仍然标为过期）；笔迹在提交回执刷新前画成覆盖层；蚂蚁线由选区 mask 预先生成边缘图（最长边 ≤ 2048）；最多缓存 512 块 | SPEC-05 M4 |
 | `core/protocol.ts` | S6 | 启动时用 `capabilities.list` 核对页面的 op 名与 `BLEND_INDEX` 的顺序，不一致时 `console.warn` | — |
 | `core/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`） | — |
 | `core/perf.ts` | — | 滑动窗口 P50/P95、`[perf]` 日志（`?perf` 打开） | SPEC-12 M2/M5 |
@@ -133,6 +135,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 11：没有 GPU 时的 CPU 显示（SPEC-05 M4：“无 GPU、GPU 丢失、驱动报错后 CPU fallback 可完成基础编辑”）**：WebGPU 初始化失败，或地址带 `?cpu` 时，文档用 `CpuDisplay`：画面由 Worker 按显示级别合成好（`composite.read` 新增 `level`），页面只负责拼块、缩放和叠加层；编辑照常经 Worker 提交。之前没有 WebGPU 时编辑器打不开任何文档；Dopame OS 会话在 `render: cpu`（没有 GPU 的虚拟机）下就是这种情况。
+
+| 检查（`?cpu&perf`，截图取样） | 结果 |
+|---|---|
+| 新建文档 + 笔刷 | 提交后由 Worker 合成刷新；修复前块边界有浅色接缝（目标坐标是小数），对齐整像素后，整行取样全白 |
+| 8K PSD（带蒙版的笔迹图层）在适合屏幕下 | 64 块，每块 Worker 约 1.3 ms；与 GPU 显示比较：平均差 0.91，p99 6；较大的差值出现在 1 像素宽的笔迹上和光标圆圈处 |
+| 8K 照片高斯模糊 60 px，再放大到 100% | Worker 885 ms，画面刷新为模糊后的结果；一帧约 1.2 ms |
+| 矩形选区 | 蚂蚁线沿选区边缘显示 |
+| GPU 模式回归 | 滤镜 golden PASS，笔刷 golden 差 0 |
+
 **里程碑 10：PSD（protocol §3.2，STD-021 的基本路线）**：File ▸ Open 能打开 PSD / PSB；File ▸ Save As…（⇧⌘S）保存为 PSD。有内容被改动或丢失时，弹出 PSD Compatibility 对话框，分 Changed / Not kept / Kept 三栏列出（打开和保存都会）。分组展平；类型图层、智能对象按像素读入；调整图层、图层效果丢失，都写在报告里（细节见 native.md §6.20）。
 
 | 检查 | 结果 |
@@ -158,7 +170,7 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 **已知代价（已测，交给运行时修）**：选区存在时蚂蚁线每 100 ms 重画一次画布，运行时“2 秒没有新内容才修剪 vello 缓冲池”的条件一直不成立：同一进程有选区时 footprint 1180 MB，取消选择空闲 35 秒后 814 MB。另外长时间运行的开发进程里有约 385 MB `MALLOC_LARGE (empty)`（已释放、仍计入 footprint 的大块，3–4 MB 一块，和瓦片传输大小一致）；开关 5 个文档（754→748 MB）和 5 次页面重载（748→720 MB）都不再增长，所以不是泄漏。两项都在 `../os/` 处理，见 `../docs/os/gpu-memory-footprint.md`。
 
 **未完成 / 未验证**：
-- 没有 WebGPU 时的 CPU 回退显示（SPEC-05 M4；会话的 `cpu` 绘制模式需要）。
+- CPU 显示（里程碑 11）没有实时预览：调整、滤镜、自由变换、移动的拖动过程看不到效果，确定后由 Worker 结果刷新；笔刷预览是把印点画成平涂圆，不是 GPU 的笔迹 mask；蚂蚁线是静止的。
 - 选区：没有 Reselect、Select and Mask、变换选区、快速蒙版、存储 / 载入选区（Alpha 通道）；魔棒没有抗锯齿；改画布 / 图像大小会丢掉选区。
 - 移动图层和自由变换丢弃画布外像素（PS 会保留）；自由变换不能只作用于选区内（移动工具已能，见 §5.9）；蒙版不能与图层取消链接。
 - 没有形状、钢笔、调整图层、图层样式、图层组；文字只有点文字（无段落文字、字符 / 段落面板）。

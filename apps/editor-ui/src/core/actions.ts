@@ -1,6 +1,9 @@
+import { CpuDisplay } from '../cpu/display.ts'
+import { DocGpu } from '../gpu/engine.ts'
 import { forward, invert, type TransformParts } from '../tools/affine.ts'
 import { fontString, render, type TextSpec } from '../tools/text.ts'
 import { downloadAsset, releaseAsset, uploadFile } from './assets.ts'
+import type { DisplayFactory } from './display.ts'
 import { perf } from './perf.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
@@ -121,12 +124,16 @@ export function panBy(dx: number, dy: number): void {
   viewport.invalidate()
 }
 
+export function displayFactory(): DisplayFactory {
+  const engine = store.state.engine
+  if (engine && !store.state.cpu) return (width, height) => new DocGpu(engine, width, height)
+  return (width, height, composite) => new CpuDisplay(width, height, composite)
+}
+
 export function newDocument(name: string, width: number, height: number, background: 'white' | 'transparent'): Promise<void> {
   return guarded(async () => {
-    const engine = store.state.engine
-    if (!engine) throw new Error(store.state.gpuError ?? 'WebGPU is not available')
     store.set({ status: `Creating ${width} × ${height}…`, dialog: null })
-    adopt(await DocumentSession.create(engine, name || `Untitled-${++untitled}`, width, height, background))
+    adopt(await DocumentSession.create(displayFactory(), name || `Untitled-${++untitled}`, width, height, background))
   }) as Promise<void>
 }
 
@@ -174,15 +181,13 @@ function progress(verb: string, name: string): (done: number, total: number) => 
 
 export function openImage(): Promise<void> {
   return guarded(async () => {
-    const engine = store.state.engine
-    if (!engine) throw new Error('WebGPU is not available')
     const file = await pickImage()
     if (!file) return
     store.set({ status: `Reading ${file.name}…` })
     const asset = await uploadFile(file, progress('Reading', file.name))
     try {
       store.set({ status: `Decoding ${file.name}…` })
-      const { session, report } = await DocumentSession.openAsset(engine, baseName(file.name), asset)
+      const { session, report } = await DocumentSession.openAsset(displayFactory(), baseName(file.name), asset)
       adopt(session)
       showCompat(file.name, 'open', report)
     } finally {
@@ -473,7 +478,7 @@ export function editTextLayer(id: string): void {
   const node = doc?.layers.find((n) => n.id === id)
   if (!doc || !node || node.kind !== 'text' || !node.text) return
   doc.setActive(id)
-  doc.gpu.setHidden(id)
+  doc.display.setHidden(id)
   store.set({ textEdit: { layerId: id, spec: node.text } })
   viewport.invalidate()
 }
@@ -485,7 +490,7 @@ export function updateText(patch: Partial<TextSpec>): void {
 }
 
 export function cancelText(): void {
-  store.doc?.gpu.setHidden(null)
+  store.doc?.display.setHidden(null)
   store.set({ textEdit: null })
   viewport.invalidate()
 }
@@ -504,8 +509,9 @@ export function commitText(): void {
   const autoNamed = node?.text && node.name === node.text.content.split('\n')[0]!.slice(0, 40)
   const ops = autoNamed && node.name !== name ? [textOp, op('layer.rename', edit.layerId!, { name })] : [textOp]
   store.set({ textEdit: null })
-  void guarded(() => doc.commit(edit.layerId ? 'Edit Type Layer' : 'Type Layer', ops, { bin: rgba, onApply: () => doc.gpu.setHidden(null) })).finally(() => {
-    doc.gpu.setHidden(null)
+  const label = edit.layerId ? 'Edit Type Layer' : 'Type Layer'
+  void guarded(() => doc.commit(label, ops, { bin: rgba, onApply: () => doc.display.setHidden(null) })).finally(() => {
+    doc.display.setHidden(null)
     viewport.invalidate()
   })
 }
@@ -586,14 +592,14 @@ const ADJUST_LABELS: Record<Adjustment['kind'], string> = {
 export function previewAdjust(adj: Adjustment | null): void {
   const doc = store.doc
   if (!doc) return
-  doc.gpu.setAdjust(adj && !doc.maskTarget ? doc.activeLayerId : null, adj)
+  doc.display.setAdjust(adj && !doc.maskTarget ? doc.activeLayerId : null, adj)
   viewport.invalidate()
 }
 
 export function applyAdjust(adj: Adjustment): void {
   const doc = store.doc
   if (!doc) return
-  doc.gpu.setAdjust(null, null)
+  doc.display.setAdjust(null, null)
   const layer = guardLayer(doc, { hidden: 'complete the command' })
   if (!layer) {
     viewport.invalidate()
@@ -605,7 +611,7 @@ export function applyAdjust(adj: Adjustment): void {
     )
     return
   }
-  if (layer.bounds.w > 0 && layer.bounds.h > 0) doc.gpu.bakeAdjust(layer.id, layer.bounds, adj)
+  if (layer.bounds.w > 0 && layer.bounds.h > 0) doc.display.bakeAdjust(layer.id, layer.bounds, adj)
   viewport.invalidate()
   const args = { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}) }
   void commitLocal(doc, ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, args)], layer.id).finally(() => viewport.invalidate())
@@ -619,7 +625,7 @@ const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
   if (!doc) return
-  doc.gpu.setFilter(filter && !doc.maskTarget ? doc.activeLayerId : null, filter)
+  doc.display.setFilter(filter && !doc.maskTarget ? doc.activeLayerId : null, filter)
   viewport.invalidate()
 }
 
@@ -627,7 +633,7 @@ export function applyFilter(filter: FilterPreview): void {
   const doc = store.doc
   if (!doc) return
   const clear = () => {
-    doc.gpu.setFilter(null, null)
+    doc.display.setFilter(null, null)
     viewport.invalidate()
   }
   const layer = guardLayer(doc, { hidden: 'complete the command', mask: 'Filters on layer masks are not supported yet.' })
@@ -637,7 +643,7 @@ export function applyFilter(filter: FilterPreview): void {
       ? { kind: 'unsharp_mask', radius: filter.radius, amount: filter.amount ?? 1, threshold: filter.threshold ?? 0 }
       : { kind: 'gaussian_blur', radius: filter.radius }
   const label = FILTER_LABELS[filter.kind]
-  const verify = store.state.hud && !doc.snapshot.selection ? doc.gpu.readFilterPreview() : Promise.resolve(null)
+  const verify = store.state.hud && !doc.snapshot.selection ? doc.display.readFilterPreview() : Promise.resolve(null)
   void guarded(async () => {
     const preview = await verify
     await doc.commit(label, [op('filter.apply', layer.id, args)], { onApply: clear })
@@ -649,7 +655,7 @@ export async function layerHistogram(): Promise<Uint32Array | null> {
   const doc = store.doc
   const layer = doc?.activeLayer
   if (!doc || !layer || layer.bounds.w <= 0 || layer.bounds.h <= 0) return null
-  const px = await doc.gpu.readPixels({ layer: layer.id }, layer.bounds)
+  const px = await doc.display.readPixels({ layer: layer.id }, layer.bounds)
   const bins = new Uint32Array(256)
   for (let i = 0; i < px.length; i += 4) {
     if (px[i + 3] === 0) continue
@@ -690,7 +696,7 @@ export function updateTransform(parts: TransformParts): void {
   const next = { ...parts, layerId: current.layerId }
   store.set({ transform: next })
   const inverse = invert(forward(next))
-  if (inverse) doc.gpu.setTransform(current.layerId, inverse, true)
+  if (inverse) doc.display.setTransform(current.layerId, inverse, true)
   viewport.invalidate()
 }
 
@@ -698,7 +704,7 @@ export function cancelTransform(): void {
   const doc = store.doc
   const current = store.state.transform
   store.set({ transform: null })
-  if (doc && current) doc.gpu.setTransform(current.layerId, null)
+  if (doc && current) doc.display.setTransform(current.layerId, null)
   viewport.invalidate()
 }
 
@@ -710,16 +716,16 @@ export function commitTransform(): void {
   const m = forward(current)
   const identity = m.every((v, i) => Math.abs(v - [1, 0, 0, 1, 0, 0][i]!) < 1e-9)
   if (identity) {
-    doc.gpu.setTransform(current.layerId, null)
+    doc.display.setTransform(current.layerId, null)
     viewport.invalidate()
     return
   }
   void guarded(() =>
     doc.commit('Free Transform', [op('layer.transform', current.layerId, { matrix: [...m], resample: 'bicubic' })], {
-      onApply: () => doc.gpu.setTransform(current.layerId, null),
+      onApply: () => doc.display.setTransform(current.layerId, null),
     }),
   ).finally(() => {
-    doc.gpu.setTransform(current.layerId, null)
+    doc.display.setTransform(current.layerId, null)
     viewport.invalidate()
   })
 }

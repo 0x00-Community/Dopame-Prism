@@ -23,10 +23,11 @@ import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels
 import { Viewport } from './Viewport.tsx'
 
 async function boot(): Promise<void> {
-  const engine = await GpuEngine.create().catch((error: unknown) => String(error))
+  const forceCpu = new URLSearchParams(location.search).has('cpu')
+  const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
   if (typeof engine === 'string') {
-    store.set({ gpuError: `WebGPU unavailable: ${engine}`, status: `WebGPU unavailable: ${engine}` })
-    console.log(`[editor] webgpu unavailable: ${engine}`)
+    store.set({ cpu: true, gpuError: `WebGPU unavailable: ${engine}`, status: `CPU display: ${engine}` })
+    console.log(`[editor] cpu display: ${engine}`)
   } else {
     store.set({ engine, status: `WebGPU ready: ${engine.info.adapter}` })
     console.log(`[editor] webgpu ${JSON.stringify(engine.info)}`)

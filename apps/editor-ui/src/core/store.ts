@@ -48,6 +48,7 @@ export interface GradientSettings {
 
 export interface AppState {
   readonly engine: GpuEngine | null
+  readonly cpu: boolean
   readonly gpuError: string | null
   readonly backend: { runtime: string; worker: string } | null
   readonly docs: readonly DocumentSession[]
@@ -98,6 +99,7 @@ type Listener = () => void
 class Store {
   #state: AppState = {
     engine: null,
+    cpu: false,
     gpuError: null,
     backend: null,
     docs: [],

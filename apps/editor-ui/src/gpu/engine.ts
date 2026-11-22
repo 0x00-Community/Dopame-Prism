@@ -1,4 +1,5 @@
 import { perf } from '../core/perf.ts'
+import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, ViewState } from '../core/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../core/types.ts'
 import { cellOf, LEVELS, levelRect, PageAtlas, TILE, tilesOf } from './atlas.ts'
 import { ADJUST_CODES, COMPOSITE_PARAMS } from './layout.ts'
@@ -13,25 +14,9 @@ export interface GpuInfo {
   readonly maxBuffer: number
 }
 
-export interface LayerGpuMeta {
-  readonly id: string
-  readonly visible: boolean
-  readonly opacity: number
-  readonly mode: number
-  readonly mask: 0 | 1 | 2
-  readonly maskValue: number
-}
-
-export interface FloatMove {
-  readonly dx: number
-  readonly dy: number
-  readonly fill: readonly [number, number, number, number] | null
-}
-
 export function grayOf(c: readonly [number, number, number]): number {
   return Math.fround((299 * c[0] + 587 * c[1] + 114 * c[2]) / 255000)
 }
-
 
 function adjustUniform(adj: Adjustment): { code: number; a: number[]; b: number[] } {
   const p = adj.params
@@ -50,17 +35,6 @@ function adjustUniform(adj: Adjustment): { code: number; a: number[]; b: number[
     return { code: ADJUST_CODES.hue_saturation, a: [p.hue ?? 0, (p.saturation ?? 0) / 100, (p.lightness ?? 0) / 100, 0], b: [0, 0, 0, 0] }
   }
   return { code: ADJUST_CODES[adj.kind], a: [0, 0, 0, 0], b: [0, 0, 0, 0] }
-}
-
-export interface ViewState {
-  readonly zoom: number
-  readonly panX: number
-  readonly panY: number
-  readonly dpr: number
-  readonly selectionOffset: readonly [number, number]
-  readonly cursor: { x: number; y: number; radius: number } | null
-  readonly line: { x0: number; y0: number; x1: number; y1: number } | null
-  readonly time: number
 }
 
 const META_STRIDE = 64
@@ -165,10 +139,6 @@ export class GpuEngine {
   }
 }
 
-export type PageKind = 'pixels' | 'mask'
-
-export type PageLoader = (layerId: string, kind: PageKind, level: number, rect: Rect) => Promise<Uint8Array | null>
-
 export interface GpuBudget {
   readonly basePages: number
   readonly levelPages: number
@@ -181,7 +151,8 @@ interface PendingStamp {
   rect: Rect | null
 }
 
-export class DocGpu {
+export class DocGpu implements DisplayBackend {
+  readonly kind = 'gpu' as const
   readonly engine: GpuEngine
   readonly width: number
   readonly height: number
@@ -217,7 +188,7 @@ export class DocGpu {
   readonly #compositeUniform: GPUBuffer
   readonly #bakeUniform: GPUBuffer
   readonly #viewUniform: GPUBuffer
-  #order: LayerGpuMeta[] = []
+  #order: LayerDisplayMeta[] = []
   #activeId: string | null = null
   #transforms = new Map<string, { inverse: readonly number[]; smooth: boolean }>()
   #strokeStyle: StrokeStyle | null = null
@@ -653,7 +624,7 @@ export class DocGpu {
     this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
-  setLayers(order: readonly LayerGpuMeta[], activeId: string | null): void {
+  setLayers(order: readonly LayerDisplayMeta[], activeId: string | null): void {
     const changed =
       order.length !== this.#order.length ||
       order.some((m, i) => {
