@@ -87,6 +87,9 @@ void require_raster(OpContext &c, std::size_t idx) {
   if (c.state.layers[idx].text) {
     fail(StatusCode::InvalidArgument, "rasterize the type layer first");
   }
+  if (c.state.layers[idx].adjust) {
+    fail(StatusCode::InvalidArgument, "the target is an adjustment layer, which has no pixels");
+  }
 }
 
 void shift_anchor(Json &text, std::int64_t dx, std::int64_t dy) {

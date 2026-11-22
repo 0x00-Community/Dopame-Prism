@@ -1,11 +1,13 @@
 #include "editor/raster_ops.hpp"
 
+#include "editor/adjust.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 
 #if defined(__clang__)
 #define EDITOR_VECTORIZE_LOOP _Pragma("clang loop vectorize(enable) interleave(enable)")
@@ -261,20 +263,60 @@ CompositeFn select_composite(BlendMode mode) {
 struct ActiveLayers {
   std::vector<CompositeLayer> layers;
   std::vector<CompositeFn> fns;
+  std::vector<std::shared_ptr<const AdjustMap>> maps;
 };
 
 ActiveLayers active_layers(const std::vector<CompositeLayer> &layers) {
   ActiveLayers out;
   for (const CompositeLayer &l : layers) {
-    if (l.op != CompositeOp::Layer) {
+    if (l.op == CompositeOp::Adjust) {
+      if (l.adjust && l.opacity > 0.0f) {
+        out.layers.push_back(l);
+        out.fns.push_back(nullptr);
+        out.maps.push_back(std::make_shared<const AdjustMap>(*l.adjust));
+      }
+    } else if (l.op != CompositeOp::Layer) {
       out.layers.push_back(l);
       out.fns.push_back(nullptr);
+      out.maps.push_back(nullptr);
     } else if (l.raster && l.opacity > 0.0f) {
       out.layers.push_back(l);
       out.fns.push_back(select_composite(l.mode));
+      out.maps.push_back(nullptr);
     }
   }
   return out;
+}
+
+// An adjustment layer (protocol §6): the colour composited so far, quantised to
+// 8 bits, goes through the adjustment; the result is blended back with the layer's
+// mode at coverage k = opacity * mask as if the backdrop were opaque, so alpha
+// never changes and transparent pixels stay transparent.
+void adjust_span(float *acc, std::size_t plane, const IRect &sub, int tx, int ty, const AdjustMap &map,
+                 const CompositeLayer &entry, const MaskTile *mask) {
+  for (int y = sub.y; y < sub.bottom(); ++y) {
+    const std::size_t row = static_cast<std::size_t>(y - sub.y) * static_cast<std::size_t>(sub.w);
+    const std::uint8_t *km = mask ? mask_row(*mask, sub.x - tx * kTileSize, y - ty * kTileSize) : nullptr;
+    for (int x = 0; x < sub.w; ++x) {
+      const std::size_t i = row + static_cast<std::size_t>(x);
+      if (acc[i + 3 * plane] <= 0.0f) {
+        continue;
+      }
+      const float k = km ? entry.opacity * unorm8(km[x]) : entry.opacity;
+      if (k <= 0.0f) {
+        continue;
+      }
+      float rgb[3] = {acc[i], acc[i + plane], acc[i + 2 * plane]};
+      const std::uint8_t q[3] = {quantize8(rgb[0]), quantize8(rgb[1]), quantize8(rgb[2])};
+      float target[3];
+      map.apply(q, target);
+      float opaque = 1.0f;
+      composite_pixel(entry.mode, rgb, opaque, target, k);
+      acc[i] = rgb[0];
+      acc[i + plane] = rgb[1];
+      acc[i + 2 * plane] = rgb[2];
+    }
+  }
 }
 
 void end_group(float *acc, const float *back, std::size_t plane, const CompositeLayer &group) {
@@ -328,6 +370,15 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
       }
       --depth;
       end_group(acc.data(), stack[depth].data(), plane, entry);
+      continue;
+    }
+    if (entry.op == CompositeOp::Adjust) {
+      const MaskTile *mask = entry.mask ? layer_mask_tile(*entry.mask, entry.mask_value, tx, ty) : nullptr;
+      if (mask && mask->uniform == 0) {
+        continue;
+      }
+      adjust_span(acc.data(), plane, sub, tx, ty, *active.maps[li], entry,
+                  mask && mask->uniform == 255 ? nullptr : mask);
       continue;
     }
     const Tile *tile = active.layers[li].raster->tile(tx, ty);

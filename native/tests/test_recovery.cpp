@@ -273,3 +273,44 @@ TEST(recovery_refuses_a_journal_whose_tiles_are_missing) {
   CHECK_EQ(std::filesystem::file_size(env.dir + "/journal/" + doc + ".wal"), wal_size);
   CHECK(s.call("journal.list", Json::object()).result()["journals"].size() == 1);
 }
+
+TEST(recovery_keeps_groups_and_adjustment_layers) {
+  Env env;
+  Json snap = env.create(64, 48);
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  auto nodes = [&]() { return env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"]; };
+  const std::string bg = nodes()[0]["id"];
+  REQUIRE(commit({{{"op", "fill.apply"}, {"target_id", bg}, {"args", {{"color", {40, 160, 90, 255}}}}}}));
+  REQUIRE(commit({{{"op", "adjustment.create"},
+                   {"args", {{"kind", "hue_saturation"}, {"hue", 120}, {"saturation", 30}, {"lightness", -10}}}}}));
+  const std::string adj = nodes()[1]["id"];
+  REQUIRE(commit(
+      {{{"op", "fill.apply"},
+        {"target_id", adj},
+        {"args",
+         {{"channel", "mask"}, {"color", {0, 0, 0, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 20}, {"h", 48}}}}}},
+       {{"op", "layer.opacity.set"}, {"target_id", adj}, {"args", {{"opacity", 0.75}}}},
+       {{"op", "layer.group"}, {"target_id", adj}, {"args", {{"name", "Looks"}}}}}));
+  REQUIRE(commit({{{"op", "adjustment.update"},
+                   {"target_id", adj},
+                   {"args", {{"kind", "hue_saturation"}, {"hue", -60}, {"saturation", 30}, {"lightness", -10}}}}}));
+  Expected before = capture(env, doc);
+
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  Expected after = capture(second, rec.result()["document_id"].get<std::string>());
+  CHECK(same_state(before, after));
+  REQUIRE(after.nodes.size() == 3);
+  CHECK_EQ(after.nodes[1]["adjustment"], before.nodes[1]["adjustment"]);
+  CHECK_EQ(after.nodes[1]["parent_id"], before.nodes[1]["parent_id"]);
+  CHECK_EQ(after.nodes[2]["kind"].get<std::string>(), std::string("group"));
+}

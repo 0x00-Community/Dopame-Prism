@@ -109,7 +109,9 @@ Upload: `asset.begin {size, chunk_bytes}` → `asset.chunk` for every chunk (any
 
 A raster node may carry `"mask": {"enabled": true, "default": 255, "generation": g}` (§5.8); absent = no mask. `nodes` is bottom-to-top. IDs are opaque strings issued by the worker (`L<n>` for layers, `D<n>` for documents) and never reused within a worker session. `generation` increases whenever the layer's pixels change. `bounds` is the bounding box of non-transparent pixels (empty layer: `w = h = 0`).
 
-**Layer groups.** `kind` is `"raster"`, `"text"` or `"group"`. `parent_id` is `null` at the top level, otherwise the id of the enclosing group. The tree is stored in the flat bottom-to-top list: a group's node comes directly **above** its contents, and the contents (children and their subtrees) are contiguous right below it. Siblings keep their relative order. The worker checks this after every transaction; a violation is `INTERNAL_ERROR` and the transaction is not applied. A group node has no pixels and no mask. Its `bounds` is the union of the bounds of all the pixel layers inside it, and its `generation` does not change when its contents change. Its `blend_mode` is `"pass-through"` (the Photoshop default for new groups) or one of the §6 modes, which isolates the group (§6).
+**Layer groups.** `kind` is `"raster"`, `"text"`, `"group"` or `"adjustment"`. `parent_id` is `null` at the top level, otherwise the id of the enclosing group. The tree is stored in the flat bottom-to-top list: a group's node comes directly **above** its contents, and the contents (children and their subtrees) are contiguous right below it. Siblings keep their relative order. The worker checks this after every transaction; a violation is `INTERNAL_ERROR` and the transaction is not applied. A group node has no pixels and no mask. Its `bounds` is the union of the bounds of all the pixel layers inside it, and its `generation` does not change when its contents change. Its `blend_mode` is `"pass-through"` (the Photoshop default for new groups) or one of the §6 modes, which isolates the group (§6).
+
+**Adjustment layers.** A node with `"kind": "adjustment"` has no pixels (`bounds` is empty) and carries `"adjustment": {kind, ...params}` in the `adjust.apply` form of §5.7 (only the fields of its kind; `curves` also keeps its `points`). It adjusts everything composited below it within its group (§6). It is created with a reveal-all mask, which is painted, filled and adjusted like any layer mask (`channel: "mask"`); its opacity, blend mode and visibility work as for other layers.
 
 **Transaction** (SPEC-02; `edit-transaction.schema.json`):
 
@@ -154,7 +156,7 @@ A mask is written with the rect of its stored tiles, its default colour and the 
 - degraded: unsupported group blend modes and unterminated groups, type layers, smart objects and fill layers kept as pixels, vector masks and clipping ignored, unsupported blend modes, cropped pixels, 16-bit and Grayscale conversion;
 - lost: adjustment layers and layer effects.
 
-Export reports type layers saved as pixels and a selection that is not saved.
+Export reports type layers saved as pixels and a selection that is not saved. Adjustment layers are not written (lost; Photoshop's `levl` / `curv` / `hue2` … blocks are not implemented); their effect is in the merged image.
 
 ## 4. Operations
 
@@ -165,6 +167,8 @@ Export reports type layers saved as pixels and a selection that is not saved.
 | `layer.duplicate` | layer | `{name?}` copy placed directly above; a group is copied with its contents (new ids) | — |
 | `layer.move` | layer or group | `{parent: id \| null, index}` moves the node and its contents into `parent` (a group; `null` = top level) at `index` among the parent's children, counted bottom to top after the node has been taken out (`index` = child count → top). Moving a group into itself or its own contents → `INVALID_ARGUMENT` | — |
 | `layer.group` | layer or group | `{name?, empty?: false}` puts a new pass-through group directly above the target and moves the target into it (Layer > Group Layers). With `empty: true` the group is created empty, beside the target | — |
+| `adjustment.create` | — | `{kind, ...params (§5.7), name?, index?}` new adjustment layer, placed by the `layer.create` rule, with a reveal-all mask (Layer > New Adjustment Layer). Default name = the kind | — |
+| `adjustment.update` | adjustment layer | `{kind, ...params}` replaces the settings; `kind` must stay the same (otherwise, or on another kind of layer, `INVALID_ARGUMENT`); the receipt has `structure: true` | — |
 | `layer.ungroup` | group | `{}` deletes the group node; its children move to its parent in place (not a group → `INVALID_ARGUMENT`) | — |
 | `layer.rename` | layer | `{name}` | — |
 | `layer.opacity.set` | layer | `{opacity}` 0..1 | — |
@@ -201,7 +205,7 @@ Export reports type layers saved as pixels and a selection that is not saved.
 | `layer.rasterize` | text layer | `{}` the layer becomes `raster`, its pixels unchanged | — |
 | `pixels.move` | layer | `{dx, dy, fill?: [r,g,b,a]}` integers; moves the selected pixels §5.9 | — |
 
-Ops that read or write a layer's pixels (`stroke.apply`, `fill.*`, `pixels.*`, `gradient.apply`, `adjust.apply`, `filter.apply`, `layer.transform`, and `selection.wand` / `selection.from_alpha` whatever their `sample`) on a group → `INVALID_ARGUMENT` (`"the target is a layer group, which has no pixels"`); `mask.add` on a group → `UNSUPPORTED` (group masks are not in v1). `image.place` and `text.create` place the new layer by the `layer.create` rule.
+Ops that read or write a layer's pixels (`stroke.apply`, `fill.*`, `pixels.*`, `gradient.apply`, `adjust.apply`, `filter.apply`, `layer.transform`, and `selection.wand` / `selection.from_alpha` whatever their `sample`) on a group or an adjustment layer → `INVALID_ARGUMENT` (`"the target is a layer group, which has no pixels"` / `"... an adjustment layer ..."`; their `channel: "mask"` forms still work on an adjustment layer's mask), as does `mask.apply` on an adjustment layer; `mask.add` on a group → `UNSUPPORTED` (group masks are not in v1); `layer.merge_down` with an adjustment layer on either side → `UNSUPPORTED`. `image.place` and `text.create` place the new layer by the `layer.create` rule.
 
 Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` too. Rects are document pixels, `{x, y, w, h}`, clipped to the canvas. Several ops with binaries in one request: the binary is `u32 count | (u32 len | bytes) × count`; with one binary op the binary is just that PNG (`binary_index` 0).
 
@@ -304,7 +308,7 @@ Destructive Image > Adjustments on the target layer's pixels. Colour channels ar
 | `threshold` | `level: 1..255` | in 8-bit integers `Y = 299 R + 587 G + 114 B` (exact, so CPU and GPU agree at the boundary); `c' = (Y >= 1000 * level) ? 1 : 0` for all three channels |
 | `levels` | `in_black: 0..253, in_white: 2..255 (> in_black + 1), gamma: 0.1..9.99, out_black: 0..255, out_white: 0..255` | per channel: `t = clamp((c - ib) / (iw - ib), 0, 1)`; `t = pow(t, 1 / gamma)`; `c' = ob + (ow - ob) * t` with `ib = in_black / 255` etc. (the composite RGB channel of Photoshop's Levels) |
 | `hue_saturation` | `hue: -180..180, saturation: -100..100, lightness: -100..100` | §5.7.1 |
-| `curves` | `lut: [256 integers 0..255]` (the page computes it from the curve's points) | per channel on the 8-bit value: `c' = lut[v] / 255` |
+| `curves` | `lut: [256 integers 0..255]` (the page computes it from the curve's points), `points?: [[x, y], …]` (2–16 pairs 0..255, kept with an adjustment layer so the curve can be edited again; not used to compute) | per channel on the 8-bit value: `c' = lut[v] / 255` |
 | `brightness_contrast` | `brightness: -150..150, contrast: -50..100` | `B = brightness / 255`, `K = contrast >= 0 ? 1 / (1 - contrast / 101) : 1 + contrast / 100`; `c' = clamp((c - 0.5) * K + 0.5 + B, 0, 1)` (clamped before the selection blend; Photoshop-like, not bit-identical) |
 | `posterize` | `levels: 2..255` | integers: `t = (2 v (L - 1) + 255) div 510`, `v' = (2 t 255 + (L - 1)) div (2 (L - 1))` with `L = levels`; `c' = v' / 255` (`levels: 255` is not an exact identity: 127 → 128) |
 
@@ -376,6 +380,8 @@ Co  = ao > 0 ? (as Cs' + ab Cb (1 - as)) / ao : 0
 - **pass-through**: the accumulator starts as a copy of the backdrop, so the children blend with the layers below the group directly. The group's opacity then mixes in premultiplied form: `ao = ab + (ag − ab) · o`, `Co = ao > 0 ? (Cb ab (1 − o) + Cg ag o) / ao : 0`. With `o = 1` this is exactly the children composited onto the backdrop.
 
 Groups nest. The worker (`composite_program` in `layer_tree.cpp`) and the page (`displayProgram` in `core/layerTree.ts`, run by the WGSL composite with a stack of 8 levels) build the same program of layer, begin and end entries, so the display matches `composite.read` within ±1.
+
+**Adjustment layers.** At an adjustment layer the colour composited so far `(Cb, ab)` is quantised to 8 bits (`v = floor(clamp(Cb) · 255 + 0.5)`), mapped by its §5.7 adjustment to `f`, and blended back with the layer's mode at coverage `k = opacity · m(x, y) / 255` (`m` = its mask, 255 without one) as if the backdrop were opaque: `Co = Cb + (B(Cb, f) − Cb) · k`, `ao = ab`. Alpha never changes and transparent pixels stay transparent. Inside an isolated group it sees only the group's contents; in a pass-through group, everything below. The GPU computes the same steps; each adjustment matches within ±1, but a later adjustment multiplies an earlier one's ±1 by its slope (a steep curve over Hue/Saturation: measured 3).
 
 ## 7. Undo, history and journal
 

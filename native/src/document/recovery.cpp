@@ -1,5 +1,6 @@
 #include "editor/kernel.hpp"
 
+#include "editor/adjust_args.hpp"
 #include "editor/args.hpp"
 #include "editor/blend.hpp"
 #include "editor/layer_mask.hpp"
@@ -293,6 +294,9 @@ Reply Kernel::recover(const Json &payload) {
     BlendMode mode = BlendMode::Normal;
     parse_blend_mode(blend, mode);
     layer.blend = mode;
+    if (node.contains("adjustment")) {
+      layer.adjust = parse_adjust(node.at("adjustment"));
+    }
     if (node.contains("text")) {
       layer.text = node.at("text");
     }

@@ -174,6 +174,11 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
     }
     CompositeLayer c{&l.raster, static_cast<float>(l.opacity), l.blend};
     c.index = i;
+    if (l.adjust) {
+      c.op = CompositeOp::Adjust;
+      c.raster = nullptr;
+      c.adjust = &*l.adjust;
+    }
     if (l.mask && l.mask->enabled) {
       c.mask = l.mask->grid.get();
       c.mask_value = l.mask->value;

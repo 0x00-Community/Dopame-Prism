@@ -38,6 +38,7 @@ add_library(editor_core STATIC
   src/operators/resize.cpp
   src/operators/selection.cpp
   src/operators/transform.cpp
+  src/document/adjust_args.cpp
   src/document/args.cpp
   src/document/document.cpp
   src/document/layer_tree.cpp
@@ -99,6 +100,7 @@ add_executable(editor_tests
   tests/test_filter.cpp
   tests/test_psd.cpp
   tests/test_recovery.cpp
+  tests/test_adjust_layers.cpp
   tests/test_groups.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)

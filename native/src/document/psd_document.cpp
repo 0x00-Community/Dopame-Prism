@@ -291,6 +291,10 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       ++groups;
       continue;
     }
+    if (layer.adjust) {
+      report.lost("adjustment layer " + quoted(layer.name) + " (its effect is in the merged image)");
+      continue;
+    }
     PsdOutLayer o;
     o.name = layer.name;
     o.rect = intersect(layer.raster.bounds(), canvas);

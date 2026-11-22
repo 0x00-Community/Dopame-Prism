@@ -1,6 +1,7 @@
 #include "op_context.hpp"
 
 #include "editor/adjust.hpp"
+#include "editor/adjust_args.hpp"
 #include "editor/args.hpp"
 #include "editor/brush.hpp"
 #include "editor/filter.hpp"
@@ -235,56 +236,6 @@ void op_pixels_move(OpContext &c, const Json &op, const Json &args) {
                            has_fill ? &fill : nullptr, c.pool);
   add_rect(c, layer.id, rect);
   c.state.selection = translate_selection(*selection, static_cast<int>(dx), static_cast<int>(dy), c.pool);
-}
-
-int adjust_int(const Json &args, const char *key, std::int64_t lo, std::int64_t hi, int fallback) {
-  return static_cast<int>(has_field(args, key) ? get_int_in(args, key, lo, hi) : fallback);
-}
-
-AdjustParams parse_adjust(const Json &args) {
-  AdjustParams p;
-  std::string kind = get_string(args, "kind");
-  if (!parse_adjust_kind(kind, p.kind)) {
-    fail(StatusCode::InvalidArgument, "kind: unknown adjustment " + kind);
-  }
-  if (p.kind == AdjustKind::Threshold) {
-    p.level = static_cast<int>(get_int_in(args, "level", 1, 255));
-  } else if (p.kind == AdjustKind::Levels) {
-    p.in_black = adjust_int(args, "in_black", 0, 253, 0);
-    p.in_white = adjust_int(args, "in_white", 2, 255, 255);
-    if (p.in_white <= p.in_black + 1) {
-      fail(StatusCode::InvalidArgument, "in_white: must be greater than in_black + 1");
-    }
-    double gamma = get_number_or(args, "gamma", 1.0);
-    if (gamma < 0.1 || gamma > 9.99) {
-      fail(StatusCode::InvalidArgument, "gamma: must be in [0.1, 9.99]");
-    }
-    p.gamma = static_cast<float>(gamma);
-    p.out_black = adjust_int(args, "out_black", 0, 255, 0);
-    p.out_white = adjust_int(args, "out_white", 0, 255, 255);
-  } else if (p.kind == AdjustKind::HueSaturation) {
-    p.hue = adjust_int(args, "hue", -180, 180, 0);
-    p.saturation = adjust_int(args, "saturation", -100, 100, 0);
-    p.lightness = adjust_int(args, "lightness", -100, 100, 0);
-  } else if (p.kind == AdjustKind::Curves) {
-    const Json &lut = require_field(args, "lut");
-    if (!lut.is_array() || lut.size() != 256) {
-      fail(StatusCode::InvalidArgument, "lut: must be an array of 256 integers 0..255");
-    }
-    for (std::size_t i = 0; i < 256; ++i) {
-      std::int64_t v = as_int(lut[i], "lut");
-      if (v < 0 || v > 255) {
-        fail(StatusCode::InvalidArgument, "lut: must be an array of 256 integers 0..255");
-      }
-      p.lut[i] = static_cast<std::uint8_t>(v);
-    }
-  } else if (p.kind == AdjustKind::BrightnessContrast) {
-    p.brightness = adjust_int(args, "brightness", -150, 150, 0);
-    p.contrast = adjust_int(args, "contrast", -50, 100, 0);
-  } else if (p.kind == AdjustKind::Posterize) {
-    p.posterize = static_cast<int>(get_int_in(args, "levels", 2, 255));
-  }
-  return p;
 }
 
 void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {

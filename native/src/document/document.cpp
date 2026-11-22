@@ -1,5 +1,6 @@
 #include "editor/document.hpp"
 
+#include "editor/adjust_args.hpp"
 #include "editor/layer_tree.hpp"
 
 #include <algorithm>
@@ -22,8 +23,9 @@ bool same_meta(const Layer &a, const Layer &b) {
   bool masks = a.mask.has_value() == b.mask.has_value() && (!a.mask || a.mask->enabled == b.mask->enabled);
   bool text =
       a.text.has_value() == b.text.has_value() && a.text_version == b.text_version && (!a.text || *a.text == *b.text);
-  return masks && text && a.name == b.name && a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend &&
-         a.group == b.group && a.pass_through == b.pass_through && a.parent == b.parent;
+  bool adjust = a.adjust.has_value() == b.adjust.has_value() && a.adjust_version == b.adjust_version;
+  return masks && text && adjust && a.name == b.name && a.visible == b.visible && a.opacity == b.opacity &&
+         a.blend == b.blend && a.group == b.group && a.pass_through == b.pass_through && a.parent == b.parent;
 }
 
 const LayerMask *mask_of(const Layer &layer) { return layer.mask ? &*layer.mask : nullptr; }
@@ -218,9 +220,10 @@ namespace {
 Json layer_json(const DocState &state, std::size_t i) {
   const Layer &layer = state.layers[i];
   Json out{{"id", layer.id},
-           {"kind", layer.group  ? "group"
-                    : layer.text ? "text"
-                                 : "raster"},
+           {"kind", layer.group    ? "group"
+                    : layer.text   ? "text"
+                    : layer.adjust ? "adjustment"
+                                   : "raster"},
            {"parent_id", layer.parent.empty() ? Json(nullptr) : Json(layer.parent)},
            {"name", layer.name},
            {"visible", layer.visible},
@@ -230,6 +233,9 @@ Json layer_json(const DocState &state, std::size_t i) {
            {"bounds", rect_json(layer.group ? subtree_bounds(state, i) : layer.raster.bounds())}};
   if (layer.text) {
     out["text"] = *layer.text;
+  }
+  if (layer.adjust) {
+    out["adjustment"] = adjust_json(*layer.adjust);
   }
   if (const LayerMask *mask = mask_of(layer)) {
     out["mask"] = Json{{"enabled", mask->enabled}, {"default", mask->value}, {"generation", mask->generation}};

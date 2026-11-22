@@ -674,14 +674,16 @@ Reply Kernel::composite_read(const Json &payload) {
     std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(rect.h));
     std::vector<std::uint8_t> grey(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h));
     for (CompositeLayer &c : layers) {
-      if (c.op != CompositeOp::Layer) {
+      if (c.op != CompositeOp::Layer && c.op != CompositeOp::Adjust) {
         continue;
       }
       const Layer &l = doc.state.layers[c.index];
-      read_level_rgba(l.raster, rect, level, rgba.data(), stride, pool_);
-      rasters.emplace_back(rect.right(), rect.bottom());
-      write_pixels(rasters.back(), rect.x, rect.y, rgba.data(), rect.w, rect.h, stride, pool_);
-      c.raster = &rasters.back();
+      if (c.op == CompositeOp::Layer) {
+        read_level_rgba(l.raster, rect, level, rgba.data(), stride, pool_);
+        rasters.emplace_back(rect.right(), rect.bottom());
+        write_pixels(rasters.back(), rect.x, rect.y, rgba.data(), rect.w, rect.h, stride, pool_);
+        c.raster = &rasters.back();
+      }
       if (c.mask) {
         read_level_mask(*l.mask, doc.state.width, doc.state.height, rect, level, grey.data(),
                         static_cast<std::size_t>(rect.w), pool_);

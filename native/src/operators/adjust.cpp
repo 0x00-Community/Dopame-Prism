@@ -367,27 +367,58 @@ struct Partial {
 
 }
 
+namespace {
+
+constexpr std::pair<AdjustKind, const char *> kKindNames[] = {
+    {AdjustKind::Invert, "invert"},
+    {AdjustKind::Desaturate, "desaturate"},
+    {AdjustKind::Threshold, "threshold"},
+    {AdjustKind::Levels, "levels"},
+    {AdjustKind::HueSaturation, "hue_saturation"},
+    {AdjustKind::Curves, "curves"},
+    {AdjustKind::BrightnessContrast, "brightness_contrast"},
+    {AdjustKind::Posterize, "posterize"},
+};
+
+}
+
 bool parse_adjust_kind(const std::string &name, AdjustKind &kind) {
-  if (name == "invert") {
-    kind = AdjustKind::Invert;
-  } else if (name == "desaturate") {
-    kind = AdjustKind::Desaturate;
-  } else if (name == "threshold") {
-    kind = AdjustKind::Threshold;
-  } else if (name == "levels") {
-    kind = AdjustKind::Levels;
-  } else if (name == "hue_saturation") {
-    kind = AdjustKind::HueSaturation;
-  } else if (name == "curves") {
-    kind = AdjustKind::Curves;
-  } else if (name == "brightness_contrast") {
-    kind = AdjustKind::BrightnessContrast;
-  } else if (name == "posterize") {
-    kind = AdjustKind::Posterize;
-  } else {
-    return false;
+  for (const auto &entry : kKindNames) {
+    if (name == entry.second) {
+      kind = entry.first;
+      return true;
+    }
   }
-  return true;
+  return false;
+}
+
+const char *adjust_kind_name(AdjustKind kind) {
+  for (const auto &entry : kKindNames) {
+    if (kind == entry.first) {
+      return entry.second;
+    }
+  }
+  return "invert";
+}
+
+AdjustMap::AdjustMap(const AdjustParams &params)
+    : params_(params), table_(uses_lut(params.kind) && params.kind != AdjustKind::Threshold) {
+  if (table_) {
+    const Consts k = consts_of(params_);
+    for (int v = 0; v < 256; ++v) {
+      values_[static_cast<std::size_t>(v)] = channel_target(params_.kind, k, static_cast<std::uint8_t>(v));
+    }
+  }
+}
+
+void AdjustMap::apply(const std::uint8_t *rgb, float *out) const {
+  if (table_) {
+    out[0] = values_[rgb[0]];
+    out[1] = values_[rgb[1]];
+    out[2] = values_[rgb[2]];
+    return;
+  }
+  adjust_target(params_, rgb, out);
 }
 
 void adjust_target(const AdjustParams &params, const std::uint8_t *rgb, float *out) {

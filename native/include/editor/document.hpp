@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/adjust.hpp"
 #include "editor/blend.hpp"
 #include "editor/geometry.hpp"
 #include "editor/layer_mask.hpp"
@@ -34,6 +35,8 @@ struct Layer {
   bool group = false;
   bool pass_through = true;
   std::string parent;
+  std::optional<AdjustParams> adjust; // an adjustment layer: no pixels, adjusts what is below it
+  std::uint64_t adjust_version = 0;
 };
 
 struct DocState {

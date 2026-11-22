@@ -16,7 +16,11 @@ class Mask;
 
 using Rgba8 = std::array<std::uint8_t, 4>;
 
-enum class CompositeOp : std::uint8_t { Layer, Begin, End };
+struct AdjustParams;
+
+// Layer composites a raster; Begin/End bracket a group (protocol §6); Adjust applies
+// an adjustment layer to everything composited so far.
+enum class CompositeOp : std::uint8_t { Layer, Begin, End, Adjust };
 
 struct CompositeLayer {
   const Raster *raster = nullptr;
@@ -27,6 +31,7 @@ struct CompositeLayer {
   CompositeOp op = CompositeOp::Layer;
   bool isolated = false;
   std::size_t index = 0;
+  const AdjustParams *adjust = nullptr;
 };
 
 inline void over_pixel(std::uint8_t *d, const float *src, float as) {

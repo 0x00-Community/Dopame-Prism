@@ -1,5 +1,6 @@
 #include "op_context.hpp"
 
+#include "editor/adjust_args.hpp"
 #include "editor/args.hpp"
 #include "editor/blend.hpp"
 #include "editor/layer_mask.hpp"
@@ -28,6 +29,37 @@ void op_layer_create(OpContext &c, const Json &args) {
   }
   c.touched.insert(layer.id);
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
+}
+
+// Layer > New Adjustment Layer: like Photoshop, the new layer comes with a
+// reveal-all mask so the adjustment can be painted out.
+void op_adjustment_create(OpContext &c, const Json &args) {
+  Layer layer;
+  layer.id = new_layer_id(c);
+  layer.adjust = parse_adjust(args);
+  layer.name = get_string_or(args, "name", adjust_kind_name(layer.adjust->kind));
+  layer.raster = Raster(c.state.width, c.state.height);
+  layer.mask = make_layer_mask(MaskSource::RevealAll, nullptr, c.state.width, c.state.height, c.pool);
+  std::size_t index = insert_index(c, args);
+  layer.parent = parent_for_insert(c.state, index);
+  c.touched.insert(layer.id);
+  c.mask_rects[layer.id] = canvas_of(c.state);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
+}
+
+void op_adjustment_update(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  Layer &layer = c.state.layers[idx];
+  if (!layer.adjust) {
+    fail(StatusCode::InvalidArgument, "layer " + layer.id + " is not an adjustment layer");
+  }
+  AdjustParams params = parse_adjust(args);
+  if (params.kind != layer.adjust->kind) {
+    fail(StatusCode::InvalidArgument, std::string("kind: this layer is a ") + adjust_kind_name(layer.adjust->kind) +
+                                          " adjustment and cannot change kind");
+  }
+  layer.adjust = params;
+  ++layer.adjust_version;
 }
 
 void forget(OpContext &c, const std::string &id) {
@@ -173,6 +205,9 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
       c.state.layers[idx - 1].parent != c.state.layers[idx].parent) {
     fail(StatusCode::Unsupported, "merging layer groups is not supported yet");
   }
+  if (c.state.layers[idx].adjust || c.state.layers[idx - 1].adjust) {
+    fail(StatusCode::Unsupported, "merging adjustment layers is not supported yet");
+  }
   Layer &upper = c.state.layers[idx];
   Layer &lower = c.state.layers[idx - 1];
   c.touched.insert(lower.id);
@@ -238,6 +273,10 @@ void add_layer_ops(OpTable &table) {
           {"layer.translate", [](OpContext &c, const Json &op, const Json &args) { op_layer_translate(c, op, args); },
            false},
           {"layer.merge_down", [](OpContext &c, const Json &op, const Json &) { op_layer_merge_down(c, op); }, false},
+          {"adjustment.create", [](OpContext &c, const Json &, const Json &args) { op_adjustment_create(c, args); },
+           false},
+          {"adjustment.update",
+           [](OpContext &c, const Json &op, const Json &args) { op_adjustment_update(c, op, args); }, false},
           {"layer.move", [](OpContext &c, const Json &op, const Json &args) { op_layer_move(c, op, args); }, false},
           {"layer.group", [](OpContext &c, const Json &op, const Json &args) { op_layer_group(c, op, args); }, false},
           {"layer.ungroup", [](OpContext &c, const Json &op, const Json &) { op_layer_ungroup(c, op); }, false},

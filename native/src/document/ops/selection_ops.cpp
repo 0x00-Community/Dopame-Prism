@@ -88,6 +88,9 @@ std::size_t source_layer(OpContext &c, const Json &op) {
   if (c.state.layers[static_cast<std::size_t>(idx)].group) {
     fail(StatusCode::InvalidArgument, "the source is a layer group, which has no pixels");
   }
+  if (c.state.layers[static_cast<std::size_t>(idx)].adjust) {
+    fail(StatusCode::InvalidArgument, "the source is an adjustment layer, which has no pixels");
+  }
   return static_cast<std::size_t>(idx);
 }
 
