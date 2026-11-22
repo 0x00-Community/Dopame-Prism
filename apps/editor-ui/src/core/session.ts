@@ -61,7 +61,25 @@ export class DocumentSession {
     this.id = snapshot.document_id
     this.snapshot = snapshot
     this.gpu = new DocGpu(engine, snapshot.width, snapshot.height)
+    this.#attachLoader()
     this.activeLayerId = snapshot.nodes[snapshot.nodes.length - 1]?.id ?? ''
+  }
+
+  onRedraw: () => void = () => {}
+
+  #attachLoader(): void {
+    this.gpu.setLoader(
+      async (layerId, kind, level, rect) => {
+        const reply = await call<{ rect: Rect }>(kind === 'mask' ? 'mask.read' : 'layer.read', { document_id: this.id, layer_id: layerId, rect, level })
+        const got = reply.result.rect
+        return got.w === rect.w && got.h === rect.h ? reply.bin : null
+      },
+      () => this.onRedraw(),
+    )
+  }
+
+  #fullCanvas(): Rect {
+    return { x: 0, y: 0, w: this.snapshot.width, h: this.snapshot.height }
   }
 
   static async create(engine: GpuEngine, name: string, width: number, height: number, background: 'white' | 'transparent'): Promise<DocumentSession> {
@@ -147,14 +165,8 @@ export class DocumentSession {
   async #loadAll(): Promise<void> {
     const t0 = performance.now()
     this.#pushLayers()
-    const jobs: Array<() => Promise<void>> = []
-    const span = (a: number, n: number) => (n > 0 ? Math.floor((a + n - 1) / 256) - Math.floor(a / 256) + 1 : 0)
-    this.gpu.reserve(this.snapshot.nodes.reduce((sum, n) => sum + span(n.bounds.x, n.bounds.w) * span(n.bounds.y, n.bounds.h), 0))
-    for (const node of this.snapshot.nodes) {
-      this.gpu.slotOf(node.id)
-      if (node.bounds.w > 0 && node.bounds.h > 0) jobs.push(...this.#regionJobs(node.id, node.bounds))
-    }
-    await runLimited(jobs, PARALLEL)
+    for (const node of this.snapshot.nodes) this.gpu.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
+    await this.gpu.warm(this.snapshot.nodes.map((n) => n.id))
     this.mask = null
     this.#setMask(await this.#readMask(this.snapshot))
     this.#layerMaskGen.clear()
@@ -162,25 +174,6 @@ export class DocumentSession {
     perf.span('doc', 'load', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height, layers: this.snapshot.nodes.length })
     await this.refreshHistory()
     this.#requestThumbs(this.snapshot.nodes.map((n) => n.id))
-  }
-
-  #regionJobs(layerId: string, rect: Rect): Array<() => Promise<void>> {
-    return this.#fetchJobs(layerId, rect, (got, rgba) => this.gpu.upload(layerId, got, rgba))
-  }
-
-  #fetchJobs(layerId: string, rect: Rect, sink: (rect: Rect, rgba: Uint8Array) => void): Array<() => Promise<void>> {
-    const jobs: Array<() => Promise<void>> = []
-    for (let y = rect.y; y < rect.y + rect.h; y += CHUNK) {
-      for (let x = rect.x; x < rect.x + rect.w; x += CHUNK) {
-        const part = { x, y, w: Math.min(CHUNK, rect.x + rect.w - x), h: Math.min(CHUNK, rect.y + rect.h - y) }
-        jobs.push(async () => {
-          const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layerId, rect: part })
-          const got = reply.result.rect
-          if (got.w > 0 && got.h > 0) sink(got, reply.bin)
-        })
-      }
-    }
-    return jobs
   }
 
   #pushLayers(): void {
@@ -245,12 +238,22 @@ export class DocumentSession {
     const local = options.localLayer
     const newer = local ? (this.#local.get(local) ?? 0) > 1 : false
     const now = new Set(receipt.snapshot.nodes.map((n) => n.id))
-    const fetched: Array<{ layer: string; rect: Rect; rgba: Uint8Array }> = []
+    const fetched: Array<{ layer: string; level: number; rect: Rect; rgba: Uint8Array }> = []
+    const refreshed: Array<{ layer: string; rect: Rect }> = []
     const jobs: Array<() => Promise<void>> = []
+    const bounds = new Map(receipt.snapshot.nodes.map((n) => [n.id, n.bounds] as const))
     for (const r of receipt.affected.rects) {
       if (!now.has(r.layer_id) || r.w <= 0 || r.h <= 0 || r.channel === 'mask') continue
       if (newer && r.layer_id === local) continue
-      jobs.push(...this.#fetchJobs(r.layer_id, r, (rect, rgba) => fetched.push({ layer: r.layer_id, rect, rgba })))
+      const rect = { x: r.x, y: r.y, w: r.w, h: r.h }
+      refreshed.push({ layer: r.layer_id, rect })
+      for (const item of this.gpu.residentRects(r.layer_id, rect)) {
+        jobs.push(async () => {
+          const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: r.layer_id, rect: item.rect, level: item.level })
+          const got = reply.result.rect
+          if (got.w > 0 && got.h > 0) fetched.push({ layer: r.layer_id, level: item.level, rect: got, rgba: reply.bin })
+        })
+      }
     }
     const maskJob = this.#readMask(receipt.snapshot)
     const layerMaskJob = this.#readLayerMasks(receipt.snapshot, receipt.affected.rects, newer && options.localMask ? (local ?? null) : null)
@@ -258,7 +261,7 @@ export class DocumentSession {
     const mask = await maskJob
     const layerMasks = await layerMaskJob
     const tFetched = performance.now()
-    if (options.verify && local && !newer && !options.localMask) await this.#verify(local, fetched.filter((f) => f.layer === local))
+    if (options.verify && local && !newer && !options.localMask) await this.#verify(local, fetched.filter((f) => f.layer === local && f.level === 0))
     if (options.verify && local && !newer && options.localMask) await this.#verifyMask(local, layerMasks.filter((m) => m.layer === local))
     const before = new Set(this.snapshot.nodes.map((n) => n.id))
     this.snapshot = receipt.snapshot
@@ -269,10 +272,15 @@ export class DocumentSession {
     this.#setMask(mask)
     this.#setLayerMasks(layerMasks)
     if (this.maskTarget && !this.activeLayer?.mask) this.maskTarget = false
-    for (const id of receipt.affected.created) this.gpu.clearLayer(id)
-    for (const f of fetched) this.gpu.upload(f.layer, f.rect, f.rgba)
+    for (const id of receipt.affected.created) this.gpu.invalidate(id, this.#fullCanvas(), bounds.get(id) ?? null)
+    for (const r of refreshed) this.gpu.invalidate(r.layer, r.rect, bounds.get(r.layer) ?? null)
+    for (const f of fetched) this.gpu.uploadAt(f.layer, 'pixels', f.level, f.rect, f.rgba)
     this.#pushLayers()
-    if (local) this.#local.set(local, Math.max(0, (this.#local.get(local) ?? 1) - 1))
+    if (local) {
+      const left = Math.max(0, (this.#local.get(local) ?? 1) - 1)
+      this.#local.set(local, left)
+      if (left === 0) this.gpu.unpin(local)
+    }
     perf.span('sync', 'receipt', performance.now() - t0, { fetchMs: tFetched - t0, bytes: fetched.reduce((n, f) => n + f.rgba.byteLength, 0), skipped: newer })
     await this.refreshHistory()
     this.#requestThumbs([...new Set([...receipt.affected.objects, ...receipt.affected.created])])
@@ -364,6 +372,7 @@ export class DocumentSession {
     const old = this.gpu
     this.snapshot = receipt.snapshot
     this.gpu = new DocGpu(old.engine, this.snapshot.width, this.snapshot.height)
+    this.#attachLoader()
     if (!this.snapshot.nodes.some((n) => n.id === this.activeLayerId)) this.activeLayerId = this.snapshot.nodes[this.snapshot.nodes.length - 1]?.id ?? ''
     await this.#loadAll()
     old.destroy()
@@ -414,19 +423,14 @@ export class DocumentSession {
 
   async reloadLayers(): Promise<{ ms: number; bytes: number }> {
     const t0 = performance.now()
-    let bytes = 0
-    const jobs: Array<() => Promise<void>> = []
-    for (const node of this.snapshot.nodes) {
-      if (node.bounds.w <= 0 || node.bounds.h <= 0) continue
-      jobs.push(
-        ...this.#fetchJobs(node.id, node.bounds, (rect, rgba) => {
-          bytes += rgba.byteLength
-          this.gpu.upload(node.id, rect, rgba)
-        }),
-      )
-    }
-    await runLimited(jobs, PARALLEL)
+    for (const node of this.snapshot.nodes) this.gpu.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
+    const bytes = await this.gpu.settle()
     return { ms: performance.now() - t0, bytes }
+  }
+
+  async sampleComposite(x: number, y: number): Promise<Uint8Array> {
+    const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect: { x, y, w: 1, h: 1 } })
+    return reply.bin
   }
 
   async exportAsset(format: 'png' | 'jpeg', quality = 92): Promise<AssetRef> {

@@ -26,6 +26,8 @@ async function boot(): Promise<void> {
     store.set({ status: `Backend unavailable: ${String(error)}` })
   }
   const params = new URLSearchParams(location.search)
+  const budget = Number(params.get('budget'))
+  if (budget > 0 && store.state.engine) store.state.engine.budget = { basePages: Math.max(16, Math.floor(budget * 3)), levelPages: Math.max(16, Math.floor(budget)) }
   if (params.has('perf')) {
     perf.enableLog(true)
     store.set({ hud: true })

@@ -255,7 +255,7 @@ export function Viewport() {
         const x = Math.floor(p.x)
         const y = Math.floor(p.y)
         if (x < 0 || y < 0 || x >= d.snapshot.width || y >= d.snapshot.height) return
-        void d.gpu.readPixels('composite', { x, y, w: 1, h: 1 }).then((px) => store.set({ fg: [px[0]!, px[1]!, px[2]!] }))
+        void d.sampleComposite(x, y).then((px) => store.set({ fg: [px[0]!, px[1]!, px[2]!] }))
       }
       pick(start)
       return { move: (ev) => pick(toDoc(d, canvas, ev)), up: () => undefined }
@@ -528,8 +528,8 @@ export function Viewport() {
           lastSample = previous
           feed(samples)
         },
-        up: () => {
-          const rect = d.gpu.endStroke()
+        up: async () => {
+          const rect = await d.gpu.endStroke()
           meter.current.flush(active)
           actions.viewport.invalidate()
           perf.span('stroke', 'gpu', performance.now() - t0, { dabs: path.all.length / 2 })

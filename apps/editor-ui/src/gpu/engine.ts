@@ -1,7 +1,7 @@
 import { perf } from '../core/perf.ts'
 import type { Rect } from '../core/types.ts'
-import { cellOf, PageAtlas, TILE, tilesOf } from './atlas.ts'
-import { ADJUST, BAKE, COMPOSITE, DISPLAY, MASK_BAKE, STAMP } from './shaders.ts'
+import { cellOf, LEVELS, levelRect, PageAtlas, TILE, tilesOf } from './atlas.ts'
+import { ADJUST, BAKE, COMPOSITE, DISPLAY, DOWNSAMPLE, MASK_BAKE, STAMP } from './shaders.ts'
 
 export interface GpuInfo {
   readonly adapter: string
@@ -80,6 +80,7 @@ export interface ViewState {
 const META_STRIDE = 48
 const STROKE_PAGE_BYTES = 256 * 256 * 4
 const STROKE_PAGES_INITIAL = 16
+const LOAD_LANES = 6
 const MAX_LEVEL = 4
 const REGION_MARGIN = 0.25
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
@@ -108,9 +109,11 @@ export class GpuEngine {
   readonly compositePipeline: GPUComputePipeline
   readonly bakePipeline: GPUComputePipeline
   readonly adjustPipeline: GPUComputePipeline
+  readonly downsamplePipeline: GPUComputePipeline
   readonly maskBakePipeline: GPURenderPipeline
   readonly displayPipeline: GPURenderPipeline
   readonly sampler: GPUSampler
+  budget: GpuBudget = { basePages: 3072, levelPages: 1024 }
   lost: string | null = null
 
   private constructor(device: GPUDevice, info: GpuInfo) {
@@ -123,6 +126,7 @@ export class GpuEngine {
     this.compositePipeline = compute(COMPOSITE, 'composite')
     this.bakePipeline = compute(BAKE, 'bake')
     this.adjustPipeline = compute(ADJUST, 'adjust')
+    this.downsamplePipeline = compute(DOWNSAMPLE, 'downsample')
     const display = device.createShaderModule({ label: 'display', code: DISPLAY })
     this.displayPipeline = device.createRenderPipeline({
       label: 'display',
@@ -172,6 +176,17 @@ export class GpuEngine {
   }
 }
 
+export type PageKind = 'pixels' | 'mask'
+
+export type PageLoader = (layerId: string, kind: PageKind, level: number, rect: Rect) => Promise<Uint8Array | null>
+
+export interface GpuBudget {
+  readonly basePages: number
+  readonly levelPages: number
+}
+
+export const DEFAULT_BUDGET: GpuBudget = { basePages: 3072, levelPages: 1024 }
+
 interface PendingStamp {
   dabs: number[]
   rect: Rect | null
@@ -183,6 +198,14 @@ export class DocGpu {
   readonly height: number
   readonly #layers: PageAtlas
   readonly #masks: PageAtlas
+  readonly #levels: GPUBuffer
+  #frame = 1
+  #loader: PageLoader | null = null
+  #onLoaded: () => void = () => {}
+  readonly #inflight = new Map<string, Promise<void>>()
+  readonly #generation = new Map<string, number>()
+  #queued: Array<{ key: string; run: () => Promise<void> }> = []
+  #running = 0
   #float: FloatMove | null = null
   #hidden: string | null = null
   #capacity: number
@@ -190,6 +213,7 @@ export class DocGpu {
   readonly #free: number[] = []
   #composite: GPUTexture
   #region: { level: number; x: number; y: number; w: number; h: number } | null = null
+  #visible: Rect = { x: 0, y: 0, w: 1, h: 1 }
   #stroke: GPUBuffer
   readonly #strokeTable: GPUBuffer
   readonly #strokeCpu: Uint32Array<ArrayBuffer>
@@ -221,13 +245,18 @@ export class DocGpu {
     this.width = width
     this.height = height
     this.#capacity = 4
-    this.#layers = new PageAtlas(device, width, height, 'rgba8unorm', 0, GPUTextureUsage.STORAGE_BINDING, this.#capacity)
-    this.#masks = new PageAtlas(device, width, height, 'r8unorm', 255, GPUTextureUsage.RENDER_ATTACHMENT, this.#capacity)
+    const budget = engine.budget
+    this.#layers = new PageAtlas(device, width, height, 'rgba8unorm', 0, GPUTextureUsage.STORAGE_BINDING, this.#capacity, [budget.basePages, budget.levelPages])
+    this.#masks = new PageAtlas(device, width, height, 'r8unorm', 255, GPUTextureUsage.RENDER_ATTACHMENT, this.#capacity, [Math.max(64, budget.basePages / 4), Math.max(64, budget.levelPages / 4)])
+    const g = this.#layers.geometry
+    const lv = new Uint32Array([g.offset[0]!, g.offset[1]!, g.offset[2]!, g.offset[3]!, g.tilesX[0]!, g.tilesX[1]!, g.tilesX[2]!, g.tilesX[3]!, g.offset[4]!, g.tilesX[4]!, g.stride, 0])
+    this.#levels = device.createBuffer({ label: 'levels', size: lv.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    device.queue.writeBuffer(this.#levels, 0, lv)
     this.#composite = this.#createComposite(1, 1)
     this.#selection = this.#createSelection(1, 1)
     this.#lut = device.createBuffer({ label: 'curves lut', size: 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#stroke = this.#createStroke(STROKE_PAGES_INITIAL)
-    this.#strokeCpu = new Uint32Array(this.#layers.tilesPer)
+    this.#strokeCpu = new Uint32Array(this.#layers.geometry.tilesX[0]! * this.#layers.geometry.tilesY[0]!)
     this.#strokeTable = device.createBuffer({ label: 'stroke page table', size: Math.max(4, this.#strokeCpu.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#metaBuffer = device.createBuffer({ label: 'metas', size: META_STRIDE * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
@@ -244,6 +273,215 @@ export class DocGpu {
 
   get residentPages(): { layers: number; masks: number; stroke: number; level: number; view: number } {
     return { layers: this.#layers.pagesInUse, masks: this.#masks.pagesInUse, stroke: this.#strokePages, level: this.#region?.level ?? 0, view: this.#composite.width * this.#composite.height }
+  }
+
+  get levelPages(): { layers: number; masks: number; inflight: number } {
+    return { layers: this.#layers.levelPagesInUse, masks: this.#masks.levelPagesInUse, inflight: this.#inflight.size }
+  }
+
+  setLoader(loader: PageLoader, onLoaded: () => void): void {
+    this.#loader = loader
+    this.#onLoaded = onLoaded
+  }
+
+  #idOf(slot: number): string | null {
+    for (const [id, s] of this.#slots) if (s === slot) return id
+    return null
+  }
+
+  #atlas(kind: PageKind): PageAtlas {
+    return kind === 'mask' ? this.#masks : this.#layers
+  }
+
+  #request(id: string, kind: PageKind, level: number, tx: number, ty: number): Promise<void> {
+    const key = `${kind}:${id}:${level}:${tx}:${ty}`
+    const existing = this.#inflight.get(key)
+    if (existing) return existing
+    const loader = this.#loader
+    if (!loader) return Promise.resolve()
+    const gen = this.#generation.get(`${kind}:${id}`) ?? 0
+    let settle: () => void = () => {}
+    const done = new Promise<void>((resolve) => (settle = resolve))
+    this.#inflight.set(key, done)
+    const run = async () => {
+      try {
+        const g = this.#atlas(kind).geometry
+        const rect = { x: tx * TILE, y: ty * TILE, w: Math.min(TILE, g.width[level]! - tx * TILE), h: Math.min(TILE, g.height[level]! - ty * TILE) }
+        const bytes = await loader(id, kind, level, rect)
+        const slot = this.#slots.get(id)
+        if (!bytes || slot === undefined || (this.#generation.get(`${kind}:${id}`) ?? 0) !== gen) return
+        const atlas = this.#atlas(kind)
+        if (atlas.entry(slot, level, tx, ty) !== 0xffffffff) return
+        atlas.write(slot, rect, bytes, rect.w * atlas.bpp, g.width[level]!, g.height[level]!, level)
+        this.#loadedBytes += bytes.byteLength
+        this.markDirty(this.#toBase(rect, level))
+        this.#onLoaded()
+      } finally {
+        this.#inflight.delete(key)
+        settle()
+      }
+    }
+    this.#queued.push({ key, run })
+    this.#pump()
+    return done
+  }
+
+  #pump(): void {
+    while (this.#running < LOAD_LANES && this.#queued.length) {
+      const job = this.#queued.shift()!
+      this.#running++
+      void job.run().finally(() => {
+        this.#running--
+        this.#pump()
+      })
+    }
+  }
+
+  #loadedBytes = 0
+
+  async warm(ids: readonly string[]): Promise<void> {
+    const level = LEVELS - 1
+    const g = this.#layers.geometry
+    const waits: Promise<void>[] = []
+    for (const id of ids) {
+      const slot = this.slotOf(id)
+      for (const t of this.#layers.touch(slot, level, { x: 0, y: 0, w: g.width[level]!, h: g.height[level]! })) waits.push(this.#request(id, 'pixels', level, t.tx, t.ty))
+    }
+    await Promise.all(waits)
+  }
+
+  async settle(): Promise<number> {
+    const start = this.#loadedBytes
+    this.#onLoaded()
+    await new Promise((r) => setTimeout(r, 0))
+    while (this.#inflight.size > 0 || this.#queued.length > 0) await Promise.all([...this.#inflight.values()])
+    return this.#loadedBytes - start
+  }
+
+  #toBase(rect: Rect, level: number): Rect {
+    const n = 2 ** level
+    return { x: rect.x * n, y: rect.y * n, w: rect.w * n, h: rect.h * n }
+  }
+
+  #residency(): void {
+    const region = this.#region
+    if (!region) return
+    this.#frame++
+    this.#layers.frame = this.#frame
+    this.#masks.frame = this.#frame
+    const rect = this.#visible
+    for (const meta of this.#order) {
+      if (!meta.visible) continue
+      const slot = this.#slots.get(meta.id)
+      if (slot === undefined) continue
+      const transformed = this.#transforms.has(meta.id)
+      const want = transformed ? { x: 0, y: 0, w: this.#layers.geometry.width[region.level]!, h: this.#layers.geometry.height[region.level]! } : rect
+      for (const t of this.#layers.touch(slot, region.level, want)) void this.#request(meta.id, 'pixels', region.level, t.tx, t.ty)
+      this.#layers.touch(slot, LEVELS - 1, levelRect(this.#toBase(want, region.level), LEVELS - 1))
+      if (meta.mask) for (const t of this.#masks.touch(slot, region.level, want)) void this.#request(meta.id, 'mask', region.level, t.tx, t.ty)
+    }
+    this.#layers.trim()
+    this.#masks.trim()
+  }
+
+  #resident(kind: PageKind, id: string, rect: Rect): Promise<void> {
+    const slot = this.#slots.get(id)
+    if (slot === undefined) return Promise.resolve()
+    const atlas = this.#atlas(kind)
+    const missing = atlas.touch(slot, 0, rect)
+    atlas.pin(slot, rect)
+    return Promise.all(missing.map((t) => this.#request(id, kind, 0, t.tx, t.ty))).then(() => undefined)
+  }
+
+  invalidate(id: string, rect: Rect, bounds: Rect | null, kind: PageKind = 'pixels'): void {
+    const slot = this.slotOf(id)
+    const key = `${kind}:${id}`
+    this.#generation.set(key, (this.#generation.get(key) ?? 0) + 1)
+    this.#atlas(kind).markMissing(slot, rect, bounds)
+    this.markDirty(rect)
+  }
+
+  residentRects(id: string, rect: Rect, kind: PageKind = 'pixels'): Array<{ level: number; rect: Rect }> {
+    const slot = this.#slots.get(id)
+    if (slot === undefined) return []
+    const atlas = this.#atlas(kind)
+    const levels = [0, ...(this.#region && this.#region.level > 0 ? [this.#region.level] : [])]
+    const out: Array<{ level: number; rect: Rect }> = []
+    for (const level of levels) {
+      const g = atlas.geometry
+      for (const t of tilesOf(levelRect(rect, level), g.width[level]!, g.height[level]!)) {
+        const e = atlas.entry(slot, level, t.tx, t.ty)
+        const x = t.tx * TILE
+        const y = t.ty * TILE
+        if (e !== 0 && e !== 0xffffffff) out.push({ level, rect: { x, y, w: Math.min(TILE, g.width[level]! - x), h: Math.min(TILE, g.height[level]! - y) } })
+      }
+    }
+    return out
+  }
+
+  uploadAt(id: string, kind: PageKind, level: number, rect: Rect, bytes: Uint8Array): void {
+    const atlas = this.#atlas(kind)
+    const g = atlas.geometry
+    atlas.write(this.slotOf(id), rect, bytes, rect.w * atlas.bpp, g.width[level]!, g.height[level]!, level)
+    this.markDirty(this.#toBase(rect, level))
+  }
+
+  dropLevels(id: string, rect: Rect, keep: readonly number[], kind: PageKind = 'pixels'): void {
+    const slot = this.#slots.get(id)
+    if (slot === undefined) return
+    const atlas = this.#atlas(kind)
+    for (let level = 0; level < LEVELS; level++) if (!keep.includes(level)) atlas.markMissing(slot, rect, { x: 0, y: 0, w: this.width, h: this.height }, level)
+  }
+
+  unpin(id: string): void {
+    const slot = this.#slots.get(id)
+    if (slot === undefined) return
+    this.#layers.unpin(slot)
+    this.#masks.unpin(slot)
+  }
+
+  get displayLevel(): number {
+    return this.#region?.level ?? 0
+  }
+
+  #downsample(encoder: GPUCommandEncoder, kind: PageKind, slot: number, rect: Rect): void {
+    const atlas = this.#atlas(kind)
+    const device = this.engine.device
+    for (let level = 1; level < LEVELS; level++) {
+      const r = levelRect(rect, level)
+      if (atlas.claimLevel(slot, level, r).length === 0) continue
+      const data = new ArrayBuffer(48)
+      const u = new Uint32Array(data)
+      const f = new Float32Array(data)
+      u.set([r.x, r.y, r.w, r.h, this.width, this.height, slot, level, kind === 'mask' ? 1 : 0], 0)
+      f[9] = kind === 'mask' ? 1 : 0
+      const uniform = device.createBuffer({ label: 'downsample', size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+      device.queue.writeBuffer(uniform, 0, data)
+      this.#retired.push(uniform)
+      const pass = encoder.beginComputePass({ label: 'downsample' })
+      pass.setPipeline(this.engine.downsamplePipeline)
+      pass.setBindGroup(
+        0,
+        device.createBindGroup({
+          layout: this.engine.downsamplePipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: atlas.texture.createView({ dimension: '2d-array' }) },
+            { binding: 1, resource: atlas.levelTexture.createView({ dimension: '2d-array' }) },
+            { binding: 2, resource: { buffer: atlas.table } },
+            { binding: 3, resource: { buffer: uniform } },
+            { binding: 4, resource: { buffer: this.#levels } },
+          ],
+        }),
+      )
+      pass.dispatchWorkgroups(Math.ceil(r.w / 8), Math.ceil(r.h / 8))
+      pass.end()
+    }
+  }
+
+  #downsampleNow(kind: PageKind, slot: number, rect: Rect): void {
+    const encoder = this.engine.device.createCommandEncoder({ label: 'downsample' })
+    this.#downsample(encoder, kind, slot, rect)
+    this.#submit(encoder)
   }
 
   #createComposite(width: number, height: number): GPUTexture {
@@ -267,6 +505,7 @@ export class DocGpu {
     let x1 = clampTo(Math.ceil((cw - view.panX) / s / n), lw)
     let y1 = clampTo(Math.ceil((ch - view.panY) / s / n), lh)
     if (x1 <= x0 || y1 <= y0) [x0, y0, x1, y1] = [0, 0, Math.min(1, lw), Math.min(1, lh)]
+    this.#visible = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
     const r = this.#region
     if (r && r.level === level && x0 >= r.x && y0 >= r.y && x1 <= r.x + r.w && y1 <= r.y + r.h) return
     const mx = Math.ceil((x1 - x0) * REGION_MARGIN) + 64
@@ -280,6 +519,7 @@ export class DocGpu {
     }
     this.#region = next
     this.#dirty = { x: 0, y: 0, w: this.width, h: this.height }
+    perf.span('gpu', 'region', 0, { level, w: next.w, h: next.h, base: this.#layers.pagesInUse, levels: this.#layers.levelPagesInUse, budget: this.engine.budget })
   }
 
   attach(canvas: HTMLCanvasElement): void {
@@ -294,6 +534,7 @@ export class DocGpu {
   destroy(): void {
     this.#layers.destroy()
     this.#masks.destroy()
+    this.#levels.destroy()
     this.#composite.destroy()
     this.#stroke.destroy()
     this.#strokeTable.destroy()
@@ -319,7 +560,9 @@ export class DocGpu {
   }
 
   uploadMask(id: string, rect: Rect, bytes: Uint8Array): void {
-    this.#masks.write(this.slotOf(id), rect, bytes, rect.w, this.width, this.height)
+    const slot = this.slotOf(id)
+    this.#masks.write(slot, rect, bytes, rect.w, this.width, this.height)
+    this.#downsampleNow('mask', slot, rect)
     this.markDirty(rect)
   }
 
@@ -393,7 +636,9 @@ export class DocGpu {
   }
 
   upload(id: string, rect: Rect, rgba: Uint8Array): void {
-    this.#layers.write(this.slotOf(id), rect, rgba, rect.w * 4, this.width, this.height)
+    const slot = this.slotOf(id)
+    this.#layers.write(slot, rect, rgba, rect.w * 4, this.width, this.height)
+    this.#downsampleNow('pixels', slot, rect)
     this.markDirty(rect)
   }
 
@@ -497,13 +742,15 @@ export class DocGpu {
           { binding: 2, resource: { buffer: uniform } },
           { binding: 3, resource: this.#selection.createView() },
           { binding: 4, resource: { buffer: this.#layers.table } },
+          { binding: 5, resource: { buffer: this.#levels } },
           { binding: 7, resource: { buffer: this.#lut } },
         ],
       }),
     )
     pass.dispatchWorkgroups(Math.ceil(r.w / 8), Math.ceil(r.h / 8))
     pass.end()
-    device.queue.submit([encoder.finish()])
+    this.#downsample(encoder, 'pixels', slot, r)
+    this.#submit(encoder)
     uniform.destroy()
     scratch.destroy()
     this.markDirty(r)
@@ -519,6 +766,8 @@ export class DocGpu {
   }
 
   beginStroke(style: StrokeStyle): void {
+    this.#pendingBake?.run()
+    this.#pendingBake = null
     this.#strokeStyle = style
     this.#strokeRect = null
     this.#pending = { dabs: [], rect: null }
@@ -550,7 +799,7 @@ export class DocGpu {
   #retired: GPUBuffer[] = []
 
   #ensureStroke(encoder: GPUCommandEncoder, rect: Rect): void {
-    const tilesX = this.#layers.tilesX
+    const tilesX = this.#layers.geometry.tilesX[0]!
     const need = tilesOf(rect, this.width, this.height).filter((t) => this.#strokeCpu[t.ty * tilesX + t.tx] === 0)
     if (need.length === 0) return
     const total = this.#strokePages + need.length
@@ -590,14 +839,38 @@ export class DocGpu {
     this.#retired = []
   }
 
-  endStroke(): Rect | null {
+  #pendingBake: { done: boolean; rect: Rect | null; run: () => Rect | null } | null = null
+
+  async endStroke(): Promise<Rect | null> {
     const stroke = this.#strokeStyle
     if (!stroke) return null
+    const flush = this.engine.device.createCommandEncoder({ label: 'stroke flush' })
+    this.#encodeStamps(flush)
+    this.#submit(flush)
+    const rect = this.#strokeRect
+    const id = this.#activeId
+    const job = {
+      done: false,
+      rect: null as Rect | null,
+      run: (): Rect | null => {
+        if (!job.done) {
+          job.done = true
+          job.rect = this.#bakeStroke(stroke, rect, id)
+        }
+        return job.rect
+      },
+    }
+    this.#pendingBake = job
+    if (rect && id) await this.#resident(stroke.target === 'mask' ? 'mask' : 'pixels', id, rect)
+    const out = job.run()
+    if (this.#pendingBake === job) this.#pendingBake = null
+    return out
+  }
+
+  #bakeStroke(stroke: StrokeStyle, rect: Rect | null, id: string | null): Rect | null {
     const device = this.engine.device
     const encoder = device.createCommandEncoder({ label: 'end stroke' })
-    this.#encodeStamps(encoder)
-    const rect = this.#strokeRect
-    const slot = this.#activeId ? this.#slots.get(this.#activeId) : undefined
+    const slot = id ? this.#slots.get(id) : undefined
     const scratches: GPUTexture[] = []
     const uniforms: GPUBuffer[] = []
     if (rect && slot !== undefined && stroke.target === 'mask') {
@@ -655,6 +928,7 @@ export class DocGpu {
         }
         pass.end()
       }
+      this.#downsample(encoder, 'mask', slot, rect)
       this.markDirty(rect)
     } else if (rect && slot !== undefined) {
       this.#layers.ensure(slot, rect, this.width, this.height)
@@ -685,11 +959,13 @@ export class DocGpu {
             { binding: 4, resource: this.#selection.createView() },
             { binding: 5, resource: { buffer: this.#layers.table } },
             { binding: 6, resource: { buffer: this.#strokeTable } },
+            { binding: 7, resource: { buffer: this.#levels } },
           ],
         }),
       )
       pass.dispatchWorkgroups(Math.ceil(rect.w / 8), Math.ceil(rect.h / 8))
       pass.end()
+      this.#downsample(encoder, 'pixels', slot, rect)
       this.markDirty(rect)
     }
     this.#submit(encoder)
@@ -841,6 +1117,9 @@ export class DocGpu {
           { binding: 8, resource: { buffer: this.#layers.table } },
           { binding: 9, resource: { buffer: this.#masks.table } },
           { binding: 10, resource: { buffer: this.#strokeTable } },
+          { binding: 12, resource: this.#layers.levelTexture.createView({ dimension: '2d-array' }) },
+          { binding: 13, resource: this.#masks.levelTexture.createView({ dimension: '2d-array' }) },
+          { binding: 14, resource: { buffer: this.#levels } },
         ],
       }),
     )
@@ -857,6 +1136,7 @@ export class DocGpu {
     const encoder = device.createCommandEncoder({ label: 'frame' })
     this.#encodeStamps(encoder)
     this.#updateRegion(view, canvas.width, canvas.height)
+    this.#residency()
     this.#encodeComposite(encoder)
     const data = new ArrayBuffer(160)
     const f = new Float32Array(data)

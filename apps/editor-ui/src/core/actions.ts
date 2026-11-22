@@ -27,6 +27,7 @@ async function guarded<T>(work: () => Promise<T>): Promise<T | undefined> {
 }
 
 function adopt(doc: DocumentSession): void {
+  doc.onRedraw = () => viewport.invalidate()
   store.set((s) => ({ docs: [...s.docs, doc], activeDoc: doc.id, status: '' }))
   fit(doc)
 }

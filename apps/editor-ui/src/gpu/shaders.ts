@@ -171,6 +171,35 @@ fn strokeIndex(page: u32, q: vec2<i32>) -> u32 {
 }
 `
 
+export const LEVEL_LOOKUP = `
+const MISSING: u32 = 0xffffffffu;
+
+fn lvOffset(l: u32) -> u32 {
+  if (l < 4u) { return Lv.offset[l]; }
+  return Lv.offset4;
+}
+
+fn lvTx(l: u32) -> u32 {
+  if (l < 4u) { return Lv.tx[l]; }
+  return Lv.tx4;
+}
+
+fn entryIndex(slot: u32, l: u32, q: vec2<i32>) -> u32 {
+  return slot * Lv.stride + lvOffset(l) + u32(q.y >> 8u) * lvTx(l) + u32(q.x >> 8u);
+}
+`
+
+export const LEVELS_STRUCT = `
+struct Levels {
+  offset: vec4<u32>,
+  tx: vec4<u32>,
+  offset4: u32,
+  tx4: u32,
+  stride: u32,
+  pad: u32,
+}
+`
+
 export const STAMP = `
 struct Stamp {
   origin: vec2<u32>,
@@ -269,6 +298,7 @@ struct Params {
 }
 
 ${PAGES}
+${LEVELS_STRUCT}
 
 @group(0) @binding(0) var layers: texture_2d_array<f32>;
 @group(0) @binding(1) var<storage, read> metas: array<LayerMeta>;
@@ -280,6 +310,15 @@ ${PAGES}
 @group(0) @binding(8) var<storage, read> layerTable: array<u32>;
 @group(0) @binding(9) var<storage, read> maskTable: array<u32>;
 @group(0) @binding(10) var<storage, read> strokeTable: array<u32>;
+@group(0) @binding(12) var layerLevels: texture_2d_array<f32>;
+@group(0) @binding(13) var maskLevels: texture_2d_array<f32>;
+@group(0) @binding(14) var<uniform> Lv: Levels;
+
+${LEVEL_LOOKUP}
+
+fn scaleN() -> i32 {
+  return i32(1u << P.level);
+}
 
 fn selAt(q: vec2<i32>) -> f32 {
   if (P.pad.x == 0u) { return 1.0; }
@@ -288,16 +327,35 @@ fn selAt(q: vec2<i32>) -> f32 {
   return textureLoad(sel, o, 0).r;
 }
 
-fn layerAt(slot: u32, q: vec2<i32>) -> vec4<f32> {
-  let page = layerTable[slot * tilesPer(P.canvas) + tileIndex(q, P.canvas.x)];
-  if (page == 0u) { return vec4<f32>(0.0); }
-  return textureLoad(layers, cellXY(page - 1u, q), sheetOf(page - 1u), 0);
+fn selAtL(q: vec2<i32>) -> f32 {
+  let n = scaleN();
+  return selAt(q * n + vec2<i32>(n / 2));
 }
 
-fn maskAt(slot: u32, q: vec2<i32>) -> f32 {
-  let page = maskTable[slot * tilesPer(P.canvas) + tileIndex(q, P.canvas.x)];
-  if (page == 0u) { return 1.0; }
-  return textureLoad(masks, cellXY(page - 1u, q), sheetOf(page - 1u), 0).r;
+fn layerAt(slot: u32, l: u32, q: vec2<i32>) -> vec4<f32> {
+  for (var k = l; k < 5u; k++) {
+    let qk = q >> vec2<u32>(k - l);
+    let e = layerTable[entryIndex(slot, k, qk)];
+    if (e == MISSING) { continue; }
+    if (e == 0u) { return vec4<f32>(0.0); }
+    let page = e - 1u;
+    if (k == 0u) { return textureLoad(layers, cellXY(page, qk), sheetOf(page), 0); }
+    return textureLoad(layerLevels, cellXY(page, qk), sheetOf(page), 0);
+  }
+  return vec4<f32>(0.0);
+}
+
+fn maskAt(slot: u32, l: u32, q: vec2<i32>) -> f32 {
+  for (var k = l; k < 5u; k++) {
+    let qk = q >> vec2<u32>(k - l);
+    let e = maskTable[entryIndex(slot, k, qk)];
+    if (e == MISSING) { continue; }
+    if (e == 0u) { return 1.0; }
+    let page = e - 1u;
+    if (k == 0u) { return textureLoad(masks, cellXY(page, qk), sheetOf(page), 0).r; }
+    return textureLoad(maskLevels, cellXY(page, qk), sheetOf(page), 0).r;
+  }
+  return 1.0;
 }
 
 fn strokeAt(q: vec2<i32>) -> f32 {
@@ -306,19 +364,38 @@ fn strokeAt(q: vec2<i32>) -> f32 {
   return mask[strokeIndex(page - 1u, q)];
 }
 
+fn strokeBlock(q: vec2<i32>) -> f32 {
+  if (P.level == 0u) { return strokeAt(q); }
+  let n = scaleN();
+  let base = q * n;
+  if (strokeTable[tileIndex(base, P.canvas.x)] == 0u) { return 0.0; }
+  let canvas = vec2<i32>(P.canvas);
+  var sum = 0.0;
+  var count = 0.0;
+  for (var dy = 0; dy < n; dy++) {
+    for (var dx = 0; dx < n; dx++) {
+      let r = base + vec2<i32>(dx, dy);
+      if (any(r >= canvas)) { continue; }
+      sum += strokeAt(r);
+      count += 1.0;
+    }
+  }
+  return sum / max(count, 1.0);
+}
+
 fn mixStraight(l: vec4<f32>, f: vec4<f32>, k: f32) -> vec4<f32> {
   let a = l.a + (f.a - l.a) * k;
   if (a <= 0.0) { return vec4<f32>(0.0); }
   return vec4<f32>((l.rgb * l.a * (1.0 - k) + f.rgb * f.a * k) / a, a);
 }
 
-fn texel(slot: i32, q: vec2<i32>, canvas: vec2<i32>) -> vec4<f32> {
+fn texel(slot: u32, q: vec2<i32>, canvas: vec2<i32>) -> vec4<f32> {
   if (any(q < vec2<i32>(0)) || any(q >= canvas)) { return vec4<f32>(0.0); }
-  let v = layerAt(u32(slot), q);
+  let v = layerAt(slot, P.level, q);
   return vec4<f32>(v.rgb * v.a, v.a);
 }
 
-fn bilinear(slot: i32, s: vec2<f32>, canvas: vec2<i32>) -> vec4<f32> {
+fn bilinear(slot: u32, s: vec2<f32>, canvas: vec2<i32>) -> vec4<f32> {
   let f = floor(s);
   let w = s - f;
   let q = vec2<i32>(f);
@@ -329,8 +406,10 @@ fn bilinear(slot: i32, s: vec2<f32>, canvas: vec2<i32>) -> vec4<f32> {
   return vec4<f32>(v.rgb / v.a, v.a);
 }
 
-fn compositeAt(p: vec2<i32>) -> vec4<f32> {
-  let canvas = vec2<i32>(P.canvas);
+fn compositeAt(o: vec2<i32>) -> vec4<f32> {
+  let n = scaleN();
+  let nf = f32(n);
+  let canvas = (vec2<i32>(P.canvas) + vec2<i32>(n - 1)) / n;
   var acc = vec4<f32>(0.0);
   for (var i = 0u; i < P.count; i++) {
     let m = metas[i];
@@ -338,44 +417,44 @@ fn compositeAt(p: vec2<i32>) -> vec4<f32> {
     var src = vec4<f32>(0.0);
     var q = vec2<i32>(0);
     if (m.interp == 0u) {
-      q = p + vec2<i32>(i32(m.t.x), i32(m.t.y));
+      q = vec2<i32>(floor((vec2<f32>(o * n) + m.t) / nf));
       if (any(q < vec2<i32>(0)) || any(q >= canvas)) { continue; }
-      src = layerAt(m.slot, q);
+      src = layerAt(m.slot, P.level, q);
     } else {
-      let c = vec2<f32>(p) + vec2<f32>(0.5);
-      let s = vec2<f32>(m.m.x * c.x + m.m.z * c.y + m.t.x, m.m.y * c.x + m.m.w * c.y + m.t.y) - vec2<f32>(0.5);
-      src = bilinear(i32(m.slot), s, canvas);
+      let c = (vec2<f32>(o) + vec2<f32>(0.5)) * nf;
+      let s = (vec2<f32>(m.m.x * c.x + m.m.z * c.y + m.t.x, m.m.y * c.x + m.m.w * c.y + m.t.y)) / nf - vec2<f32>(0.5);
+      src = bilinear(m.slot, s, canvas);
       if (src.a <= 0.0) { continue; }
       q = vec2<i32>(floor(s + vec2<f32>(0.5)));
       if (any(q < vec2<i32>(0)) || any(q >= canvas)) { q = clamp(q, vec2<i32>(0), canvas - vec2<i32>(1)); }
     }
     if (i == P.activeIndex && P.floatOn != 0u) {
-      let k0 = selAt(q);
+      let k0 = selAtL(q);
       var hole = vec4<f32>(src.rgb, src.a * (1.0 - k0));
       if (P.fillOn != 0u) { hole = mixStraight(src, P.fill, k0); }
       src = hole;
-      let qs = q - P.floatD;
+      let qs = vec2<i32>(floor(vec2<f32>(q * n - P.floatD) / nf));
       if (all(qs >= vec2<i32>(0)) && all(qs < canvas)) {
-        let f = layerAt(m.slot, qs);
-        src = applyStroke(hole, f.a * selAt(qs), 1u, f.rgb);
+        let f = layerAt(m.slot, P.level, qs);
+        src = applyStroke(hole, f.a * selAtL(qs), 1u, f.rgb);
       }
     }
     if (i == P.activeIndex && P.tool != 0u && P.editMask == 0u) {
-      let s = strokeAt(q) * P.strokeOpacity * selAt(q);
+      let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
       src = applyStroke(src, s, P.tool, P.color.rgb);
     }
     if (i == P.activeIndex && P.adjKind != 0u && src.a > 0.0) {
-      let k = selAt(q);
+      let k = selAtL(q);
       let rgb = adjustRgb(src.rgb, P.adjKind, P.adjA, P.adjB);
       src = vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a);
     }
     if (m.pad != 0u) {
-      var n = maskAt(m.slot, q);
+      var nm = maskAt(m.slot, P.level, q);
       if (i == P.activeIndex && P.tool != 0u && P.editMask == 1u) {
-        let s = strokeAt(q) * P.strokeOpacity * selAt(q);
-        n = n + (P.gray - n) * s;
+        let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
+        nm = nm + (P.gray - nm) * s;
       }
-      if (m.pad == 1u) { src = vec4<f32>(src.rgb, src.a * n); }
+      if (m.pad == 1u) { src = vec4<f32>(src.rgb, src.a * nm); }
     }
     acc = over(acc, src, m.opacity, m.mode);
   }
@@ -386,35 +465,14 @@ fn compositeAt(p: vec2<i32>) -> vec4<f32> {
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (gid.x >= P.size.x || gid.y >= P.size.y) { return; }
   let o = vec2<i32>(P.origin + gid.xy);
-  let px = o - P.region;
-  if (P.level == 0u) {
-    textureStore(outTex, px, compositeAt(o));
-    return;
-  }
-  let n = i32(1u << P.level);
-  let canvas = vec2<i32>(P.canvas);
-  var rgb = vec3<f32>(0.0);
-  var a = 0.0;
-  var count = 0.0;
-  for (var dy = 0; dy < n; dy++) {
-    for (var dx = 0; dx < n; dx++) {
-      let q = o * n + vec2<i32>(dx, dy);
-      if (any(q >= canvas)) { continue; }
-      let c = compositeAt(q);
-      rgb += c.rgb * c.a;
-      a += c.a;
-      count += 1.0;
-    }
-  }
-  var v = vec4<f32>(0.0);
-  if (a > 0.0) { v = vec4<f32>(rgb / a, a / max(count, 1.0)); }
-  textureStore(outTex, px, v);
+  textureStore(outTex, o - P.region, compositeAt(o));
 }
 `
 
 export const BAKE = `
 ${BLEND}
 ${PAGES}
+${LEVELS_STRUCT}
 
 struct Bake {
   origin: vec2<u32>,
@@ -437,6 +495,9 @@ struct Bake {
 @group(0) @binding(4) var sel: texture_2d<f32>;
 @group(0) @binding(5) var<storage, read> layerTable: array<u32>;
 @group(0) @binding(6) var<storage, read> strokeTable: array<u32>;
+@group(0) @binding(7) var<uniform> Lv: Levels;
+
+${LEVEL_LOOKUP}
 
 fn selAt(q: vec2<i32>) -> f32 {
   if (B.hasSel == 0u) { return 1.0; }
@@ -449,8 +510,8 @@ fn selAt(q: vec2<i32>) -> f32 {
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (gid.x >= B.size.x || gid.y >= B.size.y) { return; }
   let p = vec2<i32>(B.origin + gid.xy);
-  let page = layerTable[B.slot * tilesPer(B.canvas) + tileIndex(p, B.canvas.x)];
-  if (page == 0u) { return; }
+  let page = layerTable[entryIndex(B.slot, 0u, p)];
+  if (page == 0u || page == MISSING) { return; }
   let src = textureLoad(source, vec2<i32>(gid.xy), 0);
   let stroke = strokeTable[tileIndex(p, B.canvas.x)];
   var m = 0.0;
@@ -463,6 +524,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 export const ADJUST = `
 ${ADJUST_FN}
 ${PAGES}
+${LEVELS_STRUCT}
 
 struct Params {
   origin: vec2<u32>,
@@ -483,6 +545,9 @@ struct Params {
 @group(0) @binding(2) var<uniform> P: Params;
 @group(0) @binding(3) var sel: texture_2d<f32>;
 @group(0) @binding(4) var<storage, read> layerTable: array<u32>;
+@group(0) @binding(5) var<uniform> Lv: Levels;
+
+${LEVEL_LOOKUP}
 
 fn selAt(q: vec2<i32>) -> f32 {
   if (P.hasSel == 0u) { return 1.0; }
@@ -495,8 +560,8 @@ fn selAt(q: vec2<i32>) -> f32 {
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (gid.x >= P.size.x || gid.y >= P.size.y) { return; }
   let p = vec2<i32>(P.origin + gid.xy);
-  let page = layerTable[P.slot * tilesPer(P.canvas) + tileIndex(p, P.canvas.x)];
-  if (page == 0u) { return; }
+  let page = layerTable[entryIndex(P.slot, 0u, p)];
+  if (page == 0u || page == MISSING) { return; }
   let at = cellXY(page - 1u, p);
   let src = textureLoad(source, vec2<i32>(gid.xy), 0);
   let k = selAt(p);
@@ -552,6 +617,72 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   if (stroke != 0u) { m = mask[strokeIndex(stroke - 1u, p)]; }
   let s = m * P.opacity * selAt(p);
   return vec4<f32>(n + (P.gray - n) * s, 0.0, 0.0, 1.0);
+}
+`
+
+export const DOWNSAMPLE = `
+${PAGES}
+${LEVELS_STRUCT}
+
+struct Down {
+  origin: vec2<u32>,
+  size: vec2<u32>,
+  canvas: vec2<u32>,
+  slot: u32,
+  level: u32,
+  mask: u32,
+  fill: f32,
+  pad: vec2<u32>,
+}
+
+@group(0) @binding(0) var base: texture_2d_array<f32>;
+@group(0) @binding(1) var dst: texture_storage_2d_array<rgba8unorm, write>;
+@group(0) @binding(2) var<storage, read> table: array<u32>;
+@group(0) @binding(3) var<uniform> D: Down;
+@group(0) @binding(4) var<uniform> Lv: Levels;
+
+${LEVEL_LOOKUP}
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (gid.x >= D.size.x || gid.y >= D.size.y) { return; }
+  let o = vec2<i32>(D.origin + gid.xy);
+  let dstPage = table[entryIndex(D.slot, D.level, o)];
+  if (dstPage == 0u || dstPage == MISSING) { return; }
+  let n = i32(1u << D.level);
+  let b = o * n;
+  let src = table[entryIndex(D.slot, 0u, b)];
+  if (src == MISSING) { return; }
+  var v = vec4<f32>(D.fill, D.fill, D.fill, select(0.0, 1.0, D.mask != 0u));
+  if (src != 0u) {
+    let canvas = vec2<i32>(D.canvas);
+    var rgb = vec3<f32>(0.0);
+    var a = 0.0;
+    var count = 0.0;
+    for (var dy = 0; dy < n; dy++) {
+      for (var dx = 0; dx < n; dx++) {
+        let q = b + vec2<i32>(dx, dy);
+        if (any(q >= canvas)) { continue; }
+        let t = textureLoad(base, cellXY(src - 1u, q), sheetOf(src - 1u), 0);
+        if (D.mask != 0u) {
+          a += t.r;
+        } else {
+          rgb += t.rgb * t.a;
+          a += t.a;
+        }
+        count += 1.0;
+      }
+    }
+    if (D.mask != 0u) {
+      let m = a / max(count, 1.0);
+      v = vec4<f32>(m, m, m, 1.0);
+    } else if (a > 0.0) {
+      v = vec4<f32>(rgb / a, a / max(count, 1.0));
+    } else {
+      v = vec4<f32>(0.0);
+    }
+  }
+  textureStore(dst, cellXY(dstPage - 1u, o), sheetOf(dstPage - 1u), v);
 }
 `
 
