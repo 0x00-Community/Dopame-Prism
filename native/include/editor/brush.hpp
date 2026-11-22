@@ -24,6 +24,9 @@ struct StrokeParams {
   // Clone Stamp: paint the layer's own pixels from (x - clone_dx, y - clone_dy), as
   // they were before the stroke, instead of `color`.
   bool clone = false;
+  // Healing Brush: like the clone, then the copied texture is blended into the target's
+  // colours (a Laplace solve of target - source over the stroke).
+  bool heal = false;
   int clone_dx = 0;
   int clone_dy = 0;
   std::array<std::uint8_t, 3> color{{0, 0, 0}};

@@ -57,11 +57,12 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
   std::string tool = get_string(args, "tool");
   if (tool == "eraser") {
     p.eraser = true;
-  } else if (tool == "clone") {
+  } else if (tool == "clone" || tool == "heal") {
     // Clone Stamp (protocol §5.2): `source` is the offset from the painted pixel back
     // to the pixel it copies.
     const Json &source = require_object(args, "source");
     p.clone = true;
+    p.heal = tool == "heal";
     p.clone_dx = static_cast<int>(get_int_in(source, "dx", -kMaxCanvas, kMaxCanvas));
     p.clone_dy = static_cast<int>(get_int_in(source, "dy", -kMaxCanvas, kMaxCanvas));
   } else if (tool == "dodge" || tool == "burn") {
@@ -83,7 +84,7 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     p.tone = mode == "saturate" ? ToneTool::Saturate : ToneTool::Desaturate;
   } else if (tool != "brush") {
     fail(StatusCode::InvalidArgument,
-         "tool must be \"brush\", \"eraser\", \"clone\", \"dodge\", \"burn\" or \"sponge\"");
+         "tool must be \"brush\", \"eraser\", \"clone\", \"heal\", \"dodge\", \"burn\" or \"sponge\"");
   }
   if ((!p.eraser && !p.clone && p.tone == ToneTool::None) || has_field(args, "color")) {
     Rgba8 color = parse_color(require_field(args, "color"), 3, "color");

@@ -453,3 +453,29 @@ TEST(box_and_motion_blur_spread_a_dot) {
   CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "motion_blur"}, {"angle", 0}, {"distance", 0}})}).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(healing_brush_takes_the_target_colour_and_the_source_texture) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  // Left half white with one dark dot (the source); right half grey 100 (the target).
+  REQUIRE(d.commit({fill(bg, 255, 255, 255, 0, 0, 50, kH), fill(bg, 100, 100, 100, 50, 0, 50, kH),
+                    fill(bg, 155, 155, 155, 20, 40, 1, 1)})
+              .ok());
+  // Heal at (70, 40) from 50 px to the left: the flat white heals to grey 100, and the
+  // dot (100 levels darker than its surroundings) comes over as 100 - 100.
+  REQUIRE(d.commit({op("stroke.apply", bg,
+                       {{"tool", "heal"},
+                        {"source", {{"dx", 50}, {"dy", 0}}},
+                        {"size", 16},
+                        {"hardness", 1.0},
+                        {"dabs", {70, 40}}})})
+              .ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 66, 40, 0) - 100) <= 2);
+  CHECK(std::abs(px(p, 74, 44, 1) - 100) <= 2);
+  CHECK(px(p, 70, 40, 0) < 20);    // the dot, now dark against grey
+  CHECK_EQ(px(p, 80, 40, 0), 100); // outside the brush
+  CHECK_EQ(px(p, 20, 40, 0), 155); // the source is untouched
+}
