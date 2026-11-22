@@ -8,6 +8,7 @@
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/resize.hpp"
+#include "editor/rotate.hpp"
 #include "editor/selection.hpp"
 #include "editor/transform.hpp"
 
@@ -22,7 +23,31 @@ namespace {
 
 constexpr std::int64_t kMaxCropCoord = 1 << 20;
 
+// Every path anchor and handle through `map(x, y, ox, oy)`: paths follow canvas
+// changes like the pixels do.
+template <typename Map> void map_paths(OpContext &c, Map map) {
+  for (PathItem &p : c.state.paths) {
+    for (Json &sub : p.subpaths) {
+      for (Json &a : sub["anchors"]) {
+        for (std::size_t k = 0; k < 6; k += 2) {
+          double ox = 0.0;
+          double oy = 0.0;
+          map(a[k].get<double>(), a[k + 1].get<double>(), ox, oy);
+          a[k] = std::round(ox * 100.0) / 100.0;
+          a[k + 1] = std::round(oy * 100.0) / 100.0;
+        }
+      }
+    }
+  }
+}
+
 void shift_anchors(OpContext &c, int dx, int dy) {
+  if (dx != 0 || dy != 0) {
+    map_paths(c, [&](double x, double y, double &ox, double &oy) {
+      ox = x + dx;
+      oy = y + dy;
+    });
+  }
   for (Layer &l : c.state.layers) {
     if (l.text && (dx != 0 || dy != 0)) {
       shift_anchor(*l.text, dx, dy);
@@ -203,6 +228,10 @@ void op_image_resize(OpContext &c, const Json &args) {
   remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
     return resample_mask(grid, value, width, height, mode, c.pool);
   });
+  map_paths(c, [&](double x, double y, double &ox, double &oy) {
+    ox = x * sx;
+    oy = y * sy;
+  });
   for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
     Layer &l = c.state.layers[i];
     l.text.reset();
@@ -213,6 +242,51 @@ void op_image_resize(OpContext &c, const Json &args) {
       s.w *= sx;
       s.h *= sy;
       s.radius *= std::min(sx, sy);
+      set_shape(c, i, s);
+    }
+  }
+}
+
+// Image > Image Rotation: every layer, mask, channel, the selection and the paths
+// turn or flip losslessly; shapes keep their (still axis-aligned) geometry; type
+// layers become pixels, as with Image Size.
+void op_image_rotate(OpContext &c, const Json &args) {
+  Rotation r = Rotation::R180;
+  if (!parse_rotation(get_string(args, "rotation"), r)) {
+    fail(StatusCode::InvalidArgument, "rotation must be \"cw90\", \"ccw90\", \"180\", \"flip_h\" or \"flip_v\"");
+  }
+  const int w = c.state.width;
+  const int h = c.state.height;
+  int width = 0;
+  int height = 0;
+  rotated_size(r, w, h, width, height);
+  std::vector<Raster> out;
+  out.reserve(c.state.layers.size());
+  std::vector<MaskPtr> masks(c.state.layers.size());
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    const Layer &l = c.state.layers[i];
+    out.push_back(rotate_raster(l.raster, r, c.pool));
+    if (l.mask) {
+      masks[i] = rotate_mask(*l.mask->grid, l.mask->value, r, c.pool);
+    }
+  }
+  const SelectionPtr selection = c.state.selection;
+  install_rasters(c, std::move(out), std::move(masks), width, height);
+  remap_channels(c, selection,
+                 [&](const Mask &grid, std::uint8_t value) { return rotate_mask(grid, value, r, c.pool); });
+  map_paths(c, [&](double x, double y, double &ox, double &oy) { rotate_point(r, w, h, x, y, ox, oy); });
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    Layer &l = c.state.layers[i];
+    l.text.reset();
+    if (l.shape) {
+      ShapeSpec s = *l.shape;
+      double ax = 0, ay = 0, bx = 0, by = 0;
+      rotate_point(r, w, h, s.x, s.y, ax, ay);
+      rotate_point(r, w, h, s.x + s.w, s.y + s.h, bx, by);
+      s.x = std::min(ax, bx);
+      s.y = std::min(ay, by);
+      s.w = std::fabs(bx - ax);
+      s.h = std::fabs(by - ay);
       set_shape(c, i, s);
     }
   }
@@ -426,6 +500,7 @@ void add_geometry_ops(OpTable &table) {
           {"canvas.crop", [](OpContext &c, const Json &, const Json &args) { op_canvas_crop(c, args); }, false},
           {"canvas.resize", [](OpContext &c, const Json &, const Json &args) { op_canvas_resize(c, args); }, false},
           {"image.resize", [](OpContext &c, const Json &, const Json &args) { op_image_resize(c, args); }, false},
+          {"image.rotate", [](OpContext &c, const Json &, const Json &args) { op_image_rotate(c, args); }, false},
           {"layer.transform", [](OpContext &c, const Json &op, const Json &args) { op_layer_transform(c, op, args); },
            false},
           {"selection.transform", [](OpContext &c, const Json &, const Json &args) { op_selection_transform(c, args); },

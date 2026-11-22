@@ -230,3 +230,64 @@ TEST(layer_via_copy_cut_and_paste) {
                .code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(image_rotation_is_lossless_and_moves_everything) {
+  Env env;
+  Json snap = env.create(kW, kH, "transparent");
+  Doc d{env, snap["document_id"]};
+  std::string layer = snap["nodes"][0]["id"];
+  REQUIRE(
+      d.commit(
+           {fill(layer, 255, 0, 0, 10, 5, 1, 1), fill(layer, 0, 255, 0, 30, 40, 20, 10),
+            op("mask.add", layer, {{"from", "reveal_all"}}), select(10, 20, 30, 10),
+            op("channel.save", "", {{"name", "Saved"}}),
+            op("path.set", "",
+               {{"name", "P"},
+                {"subpaths",
+                 Json::array({Json{
+                     {"closed", false},
+                     {"anchors", {Json::array({10, 20, 10, 20, 15, 20}), Json::array({40, 30, 40, 30, 40, 30})}}}})}}),
+            op("shape.create", "",
+               {{"shape", {{"kind", "rect"}, {"x", 10}, {"y", 20}, {"w", 30}, {"h", 10}, {"fill", {0, 0, 255}}}}})})
+          .ok());
+  const std::vector<std::uint8_t> before = env.read_layer(d.id, layer);
+  const Json snap0 = env.snapshot(d.id);
+
+  // 90 degrees clockwise: (x, y) -> (H - 1 - y, x) for pixels; the canvas is 80 x 100.
+  Call c = d.commit({op("image.rotate", "", {{"rotation", "cw90"}})});
+  REQUIRE(c.ok());
+  Json s = env.snapshot(d.id);
+  CHECK_EQ(s["width"].get<int>(), kH);
+  CHECK_EQ(s["height"].get<int>(), kW);
+  Call red = env.call(
+      "layer.read", {{"document_id", d.id}, {"layer_id", layer}, {"rect", {{"x", 74}, {"y", 10}, {"w", 1}, {"h", 1}}}});
+  CHECK_EQ(static_cast<int>(red.binary.bytes()[0]), 255);
+  CHECK_EQ(static_cast<int>(red.binary.bytes()[3]), 255);
+  CHECK(s["selection"]["bounds"] == (Json{{"x", 50}, {"y", 10}, {"w", 10}, {"h", 30}}));
+  CHECK(s["paths"][0]["subpaths"][0]["anchors"][0] == Json::array({60, 10, 60, 10, 60, 15}));
+  CHECK(s["nodes"][1]["shape"]["x"] == 50 && s["nodes"][1]["shape"]["w"] == 10 && s["nodes"][1]["shape"]["h"] == 30);
+
+  // ...and back: bit for bit.
+  REQUIRE(d.commit({op("image.rotate", "", {{"rotation", "ccw90"}})}).ok());
+  CHECK(env.read_layer(d.id, layer) == before);
+  s = env.snapshot(d.id);
+  CHECK(s["selection"]["bounds"] == snap0["selection"]["bounds"]);
+  CHECK(s["paths"] == snap0["paths"]);
+  CHECK(s["nodes"][1]["shape"] == snap0["nodes"][1]["shape"]);
+
+  for (const char *r : {"180", "flip_h", "flip_v"}) {
+    REQUIRE(d.commit({op("image.rotate", "", {{"rotation", r}})}).ok());
+    CHECK(env.read_layer(d.id, layer) != before);
+    REQUIRE(d.commit({op("image.rotate", "", {{"rotation", r}})}).ok());
+    CHECK(env.read_layer(d.id, layer) == before);
+  }
+  REQUIRE(d.commit({op("image.rotate", "", {{"rotation", "flip_h"}})}).ok());
+  Call flipped = env.call(
+      "layer.read", {{"document_id", d.id}, {"layer_id", layer}, {"rect", {{"x", 89}, {"y", 5}, {"w", 1}, {"h", 1}}}});
+  CHECK_EQ(static_cast<int>(flipped.binary.bytes()[0]), 255);
+  CHECK_EQ(d.commit({op("image.rotate", "", {{"rotation", "45"}})}).code(), std::string("INVALID_ARGUMENT"));
+
+  // Crop moves paths with the pixels now.
+  REQUIRE(d.commit({op("canvas.crop", "", {{"x", 5}, {"y", 5}, {"w", 50}, {"h", 50}})}).ok());
+  CHECK(env.snapshot(d.id)["paths"][0]["subpaths"][0]["anchors"][1] == Json::array({55, 25, 55, 25, 55, 25}));
+}

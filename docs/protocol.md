@@ -173,6 +173,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `shape.create` | — | `{shape: {kind: "rect" \| "rounded_rect" \| "ellipse", x, y, w, h, radius?, fill: [r,g,b]}, name?, index?}` new shape layer (§5.13), placed by the `layer.create` rule; default name Rectangle / Rounded Rectangle / Ellipse | — |
 | `shape.update` | shape layer | `{shape}` replaces the geometry and fill and renders the pixels again (another kind of layer → `INVALID_ARGUMENT`) | — |
 | `fill_layer.create` | — (document) | `{fill, name?, index?}` §5.17: a new fill layer (`kind: "fill"`); with a selection it gets a mask from it | — |
+| `image.rotate` | — (document) | `{rotation: "cw90" \| "ccw90" \| "180" \| "flip_h" \| "flip_v"}` §5.19 (Image > Image Rotation) | — |
 | `layer.via_copy` | raster layer | `{cut?, fill?: [r,g,b,a], name?}` §5.18 (Layer via Copy / Cut) | — |
 | `pixels.paste` | — (document) | `{rect: {x, y, w, h}, name?, index?}` + binary `w·h·4` straight RGBA8 §5.18 (Paste) | — |
 | `fill_layer.update` | fill layer | `{fill}` §5.17: replaces the spec and renders the pixels again (another kind of layer, or pixels locked → `INVALID_ARGUMENT`) | — |
@@ -485,6 +486,12 @@ Paths are part of history and the journal (recovered). PSD export does not write
 `layer.via_copy` puts the target's pixels under the selection (`L` composited onto transparent through the selection, i.e. alpha · `m/255`) on a new raster layer just above the target, in the same group, with Normal blending, full opacity, no mask or style. Without a selection it copies all the pixels. With `cut: true` (needs a selection) the target loses them as `pixels.clear` does under the selection, or, with `fill`, gets `fill` composited at the coverage (the page sends the background colour for the Background layer). Nothing under the selection → `INVALID_ARGUMENT` (`"the selected area is empty"`); text / shape / fill layers → the §5 "rasterize first" errors; Cut also needs paintable, unlocked pixels.
 
 `pixels.paste` makes a new raster layer (placed by the `layer.create` rule) holding the binary at `rect` (outside the canvas dropped, with a warning when nothing is left); a binary of the wrong size → `INVALID_ARGUMENT`. The clipboard itself lives in the page (Edit > Copy reads `layer.read` or `composite.read` over the selection bounds and multiplies alpha by the selection), so it works across documents; there is no system clipboard exchange in v1.
+
+### 5.19 Image rotation
+
+`image.rotate` turns or flips the whole canvas losslessly: every pixel moves, none is resampled (a quarter turn swaps width and height; output pixel `(x', y')` takes source pixel `(y', H−1−x')` for `cw90`, `(W−1−y', x')` for `ccw90`, `(W−1−x', H−1−y')` for `180`, `(W−1−x', y')` / `(x', H−1−y')` for the flips). Layer pixels, layer masks, alpha channels and the selection move the same way; path anchors and handles map with the continuous form (`cw90`: `(x, y) → (H − y, x)`, …); shape layers keep their geometry (still axis-aligned) and render again; fill layers render again over the new canvas (a gradient fill keeps its angle); type layers become raster layers, as with `image.resize`. Undoable; receipt as in §5.3.
+
+Paths also follow `canvas.crop` / `canvas.resize` (moved with the pixels) and `image.resize` (scaled); before this they stayed where they were.
 
 ## 6. Compositing (display and export)
 

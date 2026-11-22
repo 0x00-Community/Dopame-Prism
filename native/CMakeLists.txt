@@ -40,6 +40,7 @@ add_library(editor_core STATIC
   src/operators/selection.cpp
   src/operators/selection_modify.cpp
   src/operators/shape.cpp
+  src/operators/rotate.cpp
   src/operators/transform.cpp
   src/document/adjust_args.cpp
   src/document/args.cpp
