@@ -41,6 +41,13 @@ struct PsdLayer {
   std::vector<std::string> blocks;
 };
 
+// An image resource block ('8BIM', id, Pascal name, data); paths are ids 2000..2997.
+struct PsdResource {
+  std::uint16_t id = 0;
+  std::string name;
+  std::vector<std::uint8_t> data;
+};
+
 struct PsdDocument {
   int version = 1;
   int width = 0;
@@ -50,6 +57,11 @@ struct PsdDocument {
   bool has_layer_section = false;
   std::vector<PsdLayer> layers;
   std::vector<std::uint8_t> merged;
+  // Alpha channels: names from resources 1045 (Unicode) or 1006, planes (w * h bytes)
+  // from the last channels of the image data.
+  std::vector<std::string> alpha_names;
+  std::vector<std::vector<std::uint8_t>> alpha_planes;
+  std::vector<PsdResource> paths;
 };
 
 bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std::string &error, ThreadPool &pool);
@@ -75,7 +87,14 @@ struct PsdOutLayer {
 
 using PsdSink = std::function<void(const std::uint8_t *data, std::size_t size)>;
 
+// An alpha channel to write after the composite's channels; `rows` gives 1 byte per pixel.
+struct PsdOutChannel {
+  std::string name;
+  PsdRows rows;
+};
+
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
-               const PsdSink &sink, ThreadPool &pool);
+               const PsdSink &sink, ThreadPool &pool, const std::vector<PsdOutChannel> &channels = {},
+               const std::vector<PsdResource> &resources = {});
 
 }

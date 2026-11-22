@@ -1,6 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -495,4 +496,72 @@ TEST(spot_healing_removes_a_blemish) {
   CHECK(std::abs(px(p, 49, 39, 0) - 120) <= 2);
   CHECK(std::abs(px(p, 50, 40, 0) - 120) <= 2);
   CHECK_EQ(px(p, 70, 40, 0), 120);
+}
+
+TEST(psd_keeps_alpha_channels_and_paths) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(
+      d.commit(
+           {fill(bg, 255, 0, 0, 10, 10, 20, 20),
+            op("selection.set", "",
+               {{"mode", "replace"},
+                {"shape", {{"kind", "ellipse"}, {"x", 20}, {"y", 15}, {"w", 50}, {"h", 40}}},
+                {"antialias", true},
+                {"feather", 0}}),
+            op("channel.save", "", {{"name", "Mask é"}}), op("selection.clear", "", Json::object()),
+            op("path.set", "",
+               {{"name", "Outline"},
+                {"subpaths",
+                 Json::array({Json{{"closed", true},
+                                   {"anchors",
+                                    {Json::array({10, 10, 10, 10, 10, 10}), Json::array({60, 12, 50, 8, 70, 16}),
+                                     Json::array({30, 50, 30, 50, 30, 50})}}},
+                              Json{{"closed", false},
+                                   {"anchors",
+                                    {Json::array({5, 70, 5, 70, 5, 70}), Json::array({90, 75, 90, 75, 90, 75})}}}})}})})
+          .ok());
+  const Json snap0 = env.snapshot(d.id);
+  Call before = env.call("channel.read", {{"document_id", d.id}, {"channel_id", snap0["channels"][0]["id"]}});
+  REQUIRE(before.ok());
+  Call exported = env.call("document.export", {{"document_id", d.id}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  const std::string report = exported.result()["export_report"].dump();
+  CHECK(report.find("1 alpha channels") != std::string::npos);
+  CHECK(report.find("1 paths") != std::string::npos);
+  std::vector<std::uint8_t> file;
+  const std::size_t size = exported.result()["size"];
+  for (std::size_t at = 0; at < size; at += 300000) {
+    Call r = env.call("asset.read", {{"asset_id", exported.result()["asset_id"]}, {"offset", at}, {"length", 300000}});
+    file.insert(file.end(), r.binary.bytes(), r.binary.bytes() + r.binary.size);
+  }
+  Call begun = env.call("asset.begin", {{"name", "c.psd"}, {"size", file.size()}});
+  std::string asset = begun.result()["asset_id"];
+  env.call("asset.chunk", {{"asset_id", asset}, {"offset", 0}}, file);
+  env.call("asset.commit", {{"asset_id", asset}});
+  Call opened = env.call("document.open", {{"asset_id", asset}});
+  REQUIRE(opened.ok());
+  const std::string doc2 = opened.result()["document_id"];
+  const Json snap1 = env.snapshot(doc2);
+  REQUIRE(snap1["channels"].size() == 1);
+  CHECK_EQ(snap1["channels"][0]["name"].get<std::string>(), std::string("Mask é"));
+  Call after = env.call("channel.read", {{"document_id", doc2}, {"channel_id", snap1["channels"][0]["id"]}});
+  REQUIRE(after.binary.size == before.binary.size);
+  CHECK(std::equal(before.binary.bytes(), before.binary.bytes() + before.binary.size, after.binary.bytes()));
+  REQUIRE(snap1["paths"].size() == 1);
+  CHECK_EQ(snap1["paths"][0]["name"].get<std::string>(), std::string("Outline"));
+  const Json &a = snap0["paths"][0]["subpaths"];
+  const Json &b = snap1["paths"][0]["subpaths"];
+  REQUIRE(a.size() == b.size());
+  for (std::size_t s = 0; s < a.size(); ++s) {
+    CHECK(a[s]["closed"] == b[s]["closed"]);
+    REQUIRE(a[s]["anchors"].size() == b[s]["anchors"].size());
+    for (std::size_t i = 0; i < a[s]["anchors"].size(); ++i) {
+      for (std::size_t k = 0; k < 6; ++k) {
+        CHECK(std::fabs(a[s]["anchors"][i][k].get<double>() - b[s]["anchors"][i][k].get<double>()) < 0.02);
+      }
+    }
+  }
 }

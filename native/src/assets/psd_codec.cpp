@@ -491,7 +491,76 @@ void parse_layers(Reader &r, std::size_t end, PsdDocument &doc, ThreadPool &pool
   r.seek(end);
 }
 
-void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool) {
+// Image resources: alpha channel names (1006 Pascal, 1045 Unicode) and paths (2000..2997).
+void parse_resources(Reader &r, PsdDocument &doc) {
+  const std::uint32_t len = r.u32();
+  const std::size_t end = r.pos() + len;
+  if (end > r.size()) {
+    throw PsdError("PSD image resources are truncated");
+  }
+  std::vector<std::string> pascal;
+  std::vector<std::string> unicode;
+  while (r.pos() + 12 <= end) {
+    if (r.key() != "8BIM") {
+      break;
+    }
+    const std::uint16_t id = r.u16();
+    const std::uint8_t nlen = r.u8();
+    r.need(nlen);
+    std::string name(reinterpret_cast<const char *>(r.at(r.pos())), nlen);
+    r.skip(nlen);
+    if ((nlen + 1) % 2 != 0) {
+      r.skip(1);
+    }
+    const std::uint32_t size = r.u32();
+    const std::size_t start = r.pos();
+    if (start + size > end) {
+      break;
+    }
+    if (id == 1006) {
+      while (r.pos() < start + size) {
+        const std::uint8_t n = r.u8();
+        if (r.pos() + n > start + size) {
+          break;
+        }
+        pascal.push_back(mac_roman_to_utf8(std::string(reinterpret_cast<const char *>(r.at(r.pos())), n)));
+        r.skip(n);
+      }
+    } else if (id == 1045) {
+      while (r.pos() + 4 <= start + size) {
+        const std::uint32_t n = r.u32();
+        if (r.pos() + static_cast<std::size_t>(n) * 2 > start + size) {
+          break;
+        }
+        std::string s;
+        for (std::uint32_t i = 0; i < n; ++i) {
+          const std::uint16_t c = r.u16();
+          if (c == 0) {
+            continue;
+          }
+          if (c < 0x80) {
+            s.push_back(static_cast<char>(c));
+          } else if (c < 0x800) {
+            s.push_back(static_cast<char>(0xC0 | (c >> 6)));
+            s.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+          } else {
+            s.push_back(static_cast<char>(0xE0 | (c >> 12)));
+            s.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
+            s.push_back(static_cast<char>(0x80 | (c & 0x3F)));
+          }
+        }
+        unicode.push_back(std::move(s));
+      }
+    } else if (id >= 2000 && id <= 2997) {
+      doc.paths.push_back({id, mac_roman_to_utf8(name), std::vector<std::uint8_t>(r.at(start), r.at(start) + size)});
+    }
+    r.seek(start + size + (size % 2));
+  }
+  doc.alpha_names = !unicode.empty() ? unicode : pascal;
+  r.seek(end);
+}
+
+void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool, bool composite = true) {
   const bool wide = doc.version == 2;
   const int compression = r.u16();
   const int w = doc.width;
@@ -500,7 +569,26 @@ void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool) {
   const std::size_t plane = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * bpc;
   const int lanes = doc.color_mode == 1 ? 1 : 3;
   const int used = std::min(channels, lanes + (doc.has_layer_section ? 1 : 0));
-  std::vector<std::vector<std::uint8_t>> planes(static_cast<std::size_t>(used));
+  // Photoshop names every channel after the colour ones (resources 1006 / 1045), the
+  // merged transparency first as "Transparency"; the rest are alpha channels.
+  int named = std::min(static_cast<int>(doc.alpha_names.size()), std::max(0, channels - lanes));
+  int first = channels - named;
+  if (named > 0 && doc.alpha_names.front() == "Transparency") {
+    doc.alpha_names.erase(doc.alpha_names.begin());
+    --named;
+    ++first;
+  }
+  const int alphas = named;
+  std::vector<int> want;
+  for (int c = 0; c < (composite ? used : 0); ++c) {
+    want.push_back(c);
+  }
+  for (int c = first; c < first + alphas; ++c) {
+    if (std::find(want.begin(), want.end(), c) == want.end()) {
+      want.push_back(c);
+    }
+  }
+  std::vector<std::vector<std::uint8_t>> planes(static_cast<std::size_t>(channels));
   if (compression == 0 || compression == 1) {
     std::vector<std::size_t> starts(static_cast<std::size_t>(channels) + 1, r.pos());
     std::vector<std::size_t> lengths(static_cast<std::size_t>(channels));
@@ -523,7 +611,8 @@ void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool) {
         off += sum;
       }
     }
-    pool.parallel_for(static_cast<std::size_t>(used), [&](std::size_t c) {
+    pool.parallel_for(want.size(), [&](std::size_t k) {
+      const std::size_t c = static_cast<std::size_t>(want[k]);
       const std::size_t start = starts[c];
       if (start + lengths[c] > r.size()) {
         throw PsdError("PSD image data is truncated");
@@ -541,6 +630,14 @@ void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool) {
     });
   } else {
     throw PsdError("PSD composite image uses ZIP compression, which is not supported");
+  }
+  doc.alpha_planes.clear();
+  for (int c = first; c < first + alphas; ++c) {
+    doc.alpha_planes.push_back(std::move(planes[static_cast<std::size_t>(c)]));
+  }
+  doc.alpha_names.resize(static_cast<std::size_t>(alphas));
+  if (!composite) {
+    return;
   }
   doc.merged.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4, 255);
   for (std::size_t i = 0; i < static_cast<std::size_t>(w) * static_cast<std::size_t>(h); ++i) {
@@ -610,7 +707,7 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
                      " is not supported (RGB and Grayscale are)");
     }
     r.skip(r.u32());
-    r.skip(r.u32());
+    parse_resources(r, out);
     const std::uint64_t lm_len = r.length(wide);
     const std::size_t lm_end = r.pos() + static_cast<std::size_t>(lm_len);
     if (lm_end > size) {
@@ -652,8 +749,8 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
       }
       r.seek(lm_end);
     }
-    if (out.layers.empty()) {
-      parse_merged(r, channels, out, pool);
+    if (out.layers.empty() || !out.alpha_names.empty()) {
+      parse_merged(r, channels, out, pool, out.layers.empty());
     }
     return true;
   } catch (const PsdError &e) {
@@ -808,7 +905,8 @@ const char *pad_key(const std::string &key) { return key.size() == 4 ? key.c_str
 }
 
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
-               const PsdSink &sink, ThreadPool &pool) {
+               const PsdSink &sink, ThreadPool &pool, const std::vector<PsdOutChannel> &channels,
+               const std::vector<PsdResource> &resources) {
   struct Prepared {
     const PsdOutLayer *layer;
     std::vector<Plane> planes;
@@ -924,6 +1022,62 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     merged_planes[static_cast<std::size_t>(c)].lane = c;
   }
   measure({&merged_planes[0], &merged_planes[1], &merged_planes[2], &merged_planes[3]}, 4, matted, pool);
+  // Alpha channels follow the composite's four channels, named by resources 1006 / 1045.
+  std::vector<Plane> alpha_planes(channels.size());
+  for (std::size_t i = 0; i < channels.size(); ++i) {
+    alpha_planes[i].rect = canvas;
+    measure({&alpha_planes[i]}, 1, channels[i].rows, pool);
+  }
+  std::vector<PsdResource> blocks = resources;
+  if (!channels.empty()) {
+    PsdResource pascal{1006, "", {}};
+    PsdResource unicode{1045, "", {}};
+    std::vector<std::string> names{"Transparency"};
+    for (const PsdOutChannel &ch : channels) {
+      names.push_back(ch.name);
+    }
+    for (const std::string &n : names) {
+      const std::string roman = utf8_to_mac_roman(n).substr(0, 255);
+      pascal.data.push_back(static_cast<std::uint8_t>(roman.size()));
+      pascal.data.insert(pascal.data.end(), roman.begin(), roman.end());
+      std::vector<std::uint16_t> units;
+      for (std::size_t i = 0; i < n.size();) {
+        const unsigned char c = static_cast<unsigned char>(n[i]);
+        std::uint32_t cp = c;
+        int extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+        cp = extra == 0 ? c : c & (0x3F >> extra);
+        for (int k = 1; k <= extra && i + static_cast<std::size_t>(k) < n.size(); ++k) {
+          cp = (cp << 6) | (static_cast<unsigned char>(n[i + static_cast<std::size_t>(k)]) & 0x3F);
+        }
+        i += static_cast<std::size_t>(extra) + 1;
+        units.push_back(static_cast<std::uint16_t>(cp > 0xFFFF ? 0xFFFD : cp));
+      }
+      units.push_back(0); // Photoshop ends each name with NUL
+      const std::uint32_t count = static_cast<std::uint32_t>(units.size());
+      for (int b = 3; b >= 0; --b) {
+        unicode.data.push_back(static_cast<std::uint8_t>(count >> (8 * b)));
+      }
+      for (std::uint16_t u : units) {
+        unicode.data.push_back(static_cast<std::uint8_t>(u >> 8));
+        unicode.data.push_back(static_cast<std::uint8_t>(u & 0xFF));
+      }
+    }
+    // Alpha identifiers (1053): 0 marks the merged transparency, as Photoshop writes it.
+    PsdResource ids{1053, "", {}};
+    for (std::uint32_t i = 0; i < names.size(); ++i) {
+      for (int b = 3; b >= 0; --b) {
+        ids.data.push_back(static_cast<std::uint8_t>(i >> (8 * b)));
+      }
+    }
+    blocks.push_back(std::move(pascal));
+    blocks.push_back(std::move(unicode));
+    blocks.push_back(std::move(ids));
+  }
+  std::uint64_t resource_len = 0;
+  for (const PsdResource &b : blocks) {
+    const std::size_t name = utf8_to_mac_roman(b.name).substr(0, 255).size();
+    resource_len += 4 + 2 + name + 1 + ((name + 1) % 2) + 4 + b.data.size() + (b.data.size() % 2);
+  }
   if (info + 4 + 4 > 0xffffffffull) {
     throw std::runtime_error("PSD layer data exceeds 4 GiB; PSB export is not supported");
   }
@@ -932,13 +1086,28 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
   out.u16(1);
   const std::uint8_t reserved[6] = {0, 0, 0, 0, 0, 0};
   out.bytes(reserved, 6);
-  out.u16(4);
+  out.u16(static_cast<std::uint16_t>(4 + channels.size()));
   out.u32(static_cast<std::uint32_t>(height));
   out.u32(static_cast<std::uint32_t>(width));
   out.u16(8);
   out.u16(3);
   out.u32(0);
-  out.u32(0);
+  out.u32(static_cast<std::uint32_t>(resource_len));
+  for (const PsdResource &b : blocks) {
+    const std::string name = utf8_to_mac_roman(b.name).substr(0, 255);
+    out.key("8BIM");
+    out.u16(b.id);
+    out.u8(static_cast<std::uint8_t>(name.size()));
+    out.bytes(name.data(), name.size());
+    if ((name.size() + 1) % 2 != 0) {
+      out.u8(0);
+    }
+    out.u32(static_cast<std::uint32_t>(b.data.size()));
+    out.bytes(b.data.data(), b.data.size());
+    if (b.data.size() % 2 != 0) {
+      out.u8(0);
+    }
+  }
   out.u32(static_cast<std::uint32_t>(4 + info + 4));
   out.u32(static_cast<std::uint32_t>(info));
   out.u16(static_cast<std::uint16_t>(-static_cast<int>(layers.size())));
@@ -980,6 +1149,11 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       out.u16(n);
     }
   }
+  for (const Plane &plane : alpha_planes) {
+    for (std::uint16_t n : plane.rows) {
+      out.u16(n);
+    }
+  }
   for (const Plane &plane : merged_planes) {
     scan_rows(plane.rect, 4, matted, pool, [&](int y, int rows, const std::uint8_t *band, std::size_t stride) {
       std::vector<ByteBuffer> packed(static_cast<std::size_t>(rows));
@@ -995,6 +1169,17 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
         out.bytes(packed[static_cast<std::size_t>(r)].data(), packed[static_cast<std::size_t>(r)].size());
       }
       (void)y;
+    });
+  }
+  for (std::size_t i = 0; i < channels.size(); ++i) {
+    scan_rows(canvas, 1, channels[i].rows, pool, [&](int, int rows, const std::uint8_t *band, std::size_t stride) {
+      std::vector<ByteBuffer> packed(static_cast<std::size_t>(rows));
+      pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+        pack_bits(band + r * stride, static_cast<std::size_t>(width), packed[r]);
+      });
+      for (int r = 0; r < rows; ++r) {
+        out.bytes(packed[static_cast<std::size_t>(r)].data(), packed[static_cast<std::size_t>(r)].size());
+      }
     });
   }
 }

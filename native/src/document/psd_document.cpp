@@ -131,6 +131,133 @@ std::string adjustment_kind(const PsdLayer &layer) {
 
 std::string quoted(const std::string &name) { return "'" + name + "'"; }
 
+// Paths as PSD path resources (Adobe's path record format): 26-byte records, a fill rule
+// record, then per subpath a length record and its knots, each point (y, x) as 8.24
+// fixed point relative to the canvas height / width.
+void put_u16(std::vector<std::uint8_t> &out, std::uint16_t v) {
+  out.push_back(static_cast<std::uint8_t>(v >> 8));
+  out.push_back(static_cast<std::uint8_t>(v & 0xFF));
+}
+
+void put_fixed(std::vector<std::uint8_t> &out, double v) {
+  const std::int32_t f = static_cast<std::int32_t>(std::lround(v * 16777216.0));
+  const std::uint32_t u = static_cast<std::uint32_t>(f);
+  for (int b = 3; b >= 0; --b) {
+    out.push_back(static_cast<std::uint8_t>(u >> (8 * b)));
+  }
+}
+
+std::vector<std::uint8_t> path_records(const Json &subpaths, int width, int height) {
+  std::vector<std::uint8_t> out;
+  auto blank = [&](std::uint16_t selector) {
+    put_u16(out, selector);
+    out.insert(out.end(), 24, 0);
+  };
+  blank(6); // path fill rule record
+  blank(8); // initial fill rule: 0
+  for (const Json &sp : subpaths) {
+    const bool closed = sp.value("closed", false);
+    const Json &anchors = sp["anchors"];
+    put_u16(out, closed ? 0 : 3);
+    put_u16(out, static_cast<std::uint16_t>(anchors.size()));
+    out.insert(out.end(), 22, 0);
+    for (const Json &a : anchors) {
+      const double x = a[0], y = a[1], ix = a[2], iy = a[3], ox = a[4], oy = a[5];
+      // Linked (smooth) when the handles are opposite each other.
+      const double cross = (ix - x) * (oy - y) - (iy - y) * (ox - x);
+      const double dot = (ix - x) * (ox - x) + (iy - y) * (oy - y);
+      const bool linked = std::fabs(cross) < 1e-3 && dot <= 0.0;
+      put_u16(out, closed ? (linked ? 1 : 2) : (linked ? 4 : 5));
+      put_fixed(out, iy / height);
+      put_fixed(out, ix / width);
+      put_fixed(out, y / height);
+      put_fixed(out, x / width);
+      put_fixed(out, oy / height);
+      put_fixed(out, ox / width);
+    }
+  }
+  return out;
+}
+
+Json subpaths_from_records(const std::vector<std::uint8_t> &data, int width, int height) {
+  Json subpaths = Json::array();
+  auto u16 = [&](std::size_t p) { return static_cast<std::uint16_t>((data[p] << 8) | data[p + 1]); };
+  auto fixed = [&](std::size_t p) {
+    const std::uint32_t u = (static_cast<std::uint32_t>(data[p]) << 24) |
+                            (static_cast<std::uint32_t>(data[p + 1]) << 16) |
+                            (static_cast<std::uint32_t>(data[p + 2]) << 8) | data[p + 3];
+    return static_cast<double>(static_cast<std::int32_t>(u)) / 16777216.0;
+  };
+  auto r2 = [](double v) { return std::round(v * 100.0) / 100.0; };
+  Json current;
+  std::size_t left = 0;
+  for (std::size_t p = 0; p + 26 <= data.size(); p += 26) {
+    const std::uint16_t sel = u16(p);
+    if (sel == 0 || sel == 3) {
+      if (!current.is_null() && !current["anchors"].empty()) {
+        subpaths.push_back(current);
+      }
+      current = Json{{"closed", sel == 0}, {"anchors", Json::array()}};
+      left = u16(p + 2);
+    } else if (sel == 1 || sel == 2 || sel == 4 || sel == 5) {
+      if (current.is_null() || left == 0) {
+        continue;
+      }
+      const double iy = fixed(p + 2) * height, ix = fixed(p + 6) * width;
+      const double y = fixed(p + 10) * height, x = fixed(p + 14) * width;
+      const double oy = fixed(p + 18) * height, ox = fixed(p + 22) * width;
+      current["anchors"].push_back(Json::array({r2(x), r2(y), r2(ix), r2(iy), r2(ox), r2(oy)}));
+      --left;
+    }
+  }
+  if (!current.is_null() && !current["anchors"].empty()) {
+    subpaths.push_back(current);
+  }
+  return subpaths;
+}
+
+// Alpha channels and paths read from a PSD into the document.
+void import_extras(const PsdDocument &psd, DocState &state, Report &report, ThreadPool &pool) {
+  const int w = state.width;
+  const int h = state.height;
+  for (std::size_t i = 0; i < psd.alpha_planes.size() && i < psd.alpha_names.size(); ++i) {
+    if (psd.alpha_planes[i].size() != static_cast<std::size_t>(w) * static_cast<std::size_t>(h)) {
+      continue;
+    }
+    AlphaChannel ch;
+    ch.id = "C" + std::to_string(state.channels.size() + 1);
+    ch.name = psd.alpha_names[i];
+    ch.mask.value = 0;
+    ch.mask.grid =
+        mask_from_bytes(w, h, 0, IRect{0, 0, w, h}, psd.alpha_planes[i].data(), static_cast<std::size_t>(w), pool);
+    state.channels.push_back(std::move(ch));
+  }
+  if (!state.channels.empty()) {
+    report.preserved(std::to_string(state.channels.size()) + " alpha channels");
+  }
+  int paths = 0;
+  for (const PsdResource &res : psd.paths) {
+    Json subpaths = subpaths_from_records(res.data, w, h);
+    if (subpaths.empty()) {
+      continue;
+    }
+    PathItem item;
+    item.id = "P" + std::to_string(state.paths.size() + 1);
+    item.name = res.name.empty() ? "Path " + std::to_string(state.paths.size() + 1) : res.name;
+    try {
+      item.subpaths = parse_subpaths(subpaths);
+    } catch (...) {
+      report.degraded("path '" + item.name + "' could not be read");
+      continue;
+    }
+    state.paths.push_back(std::move(item));
+    ++paths;
+  }
+  if (paths > 0) {
+    report.preserved(std::to_string(paths) + " paths");
+  }
+}
+
 }
 
 Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_layer_id, std::uint64_t &generation_clock,
@@ -162,6 +289,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     }
     state.layers.push_back(std::move(layer));
     report.preserved("flattened image");
+    import_extras(psd, state, report, pool);
     return report.json();
   }
   std::vector<std::string> open;
@@ -272,6 +400,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   if (groups > 0) {
     report.preserved(std::to_string(groups) + " layer groups");
   }
+  import_extras(psd, state, report, pool);
   return report.json();
 }
 
@@ -354,12 +483,28 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     out.push_back(std::move(o));
   }
   const int w = state.width;
+  std::vector<PsdOutChannel> channels;
+  for (const AlphaChannel &ch : state.channels) {
+    if (ch.id == kQuickMaskId) {
+      continue;
+    }
+    const LayerMask *m = &ch.mask;
+    channels.push_back({ch.name, [m, &pool, w](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+                          read_layer_mask(*m, IRect{0, y, w, rows}, dst, stride, pool);
+                        }});
+  }
+  std::vector<PsdResource> resources;
+  for (std::size_t i = 0; i < state.paths.size() && i < 998; ++i) {
+    const PathItem &p = state.paths[i];
+    resources.push_back(
+        {static_cast<std::uint16_t>(2000 + i), p.name, path_records(p.subpaths, state.width, state.height)});
+  }
   write_psd(
       state.width, state.height, out,
       [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
         composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
       },
-      sink, pool);
+      sink, pool, channels, resources);
   report.preserved(std::to_string(out.size() - static_cast<std::size_t>(groups) * 2) +
                    " layers with names, positions, opacity, visibility and blend modes");
   if (masks > 0) {
@@ -371,8 +516,11 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   if (state.selection) {
     report.lost("the selection (PSD alpha channels are not written)");
   }
-  for (const AlphaChannel &ch : state.channels) {
-    report.lost("channel " + quoted(ch.name) + " (PSD alpha channels are not written yet)");
+  if (!channels.empty()) {
+    report.preserved(std::to_string(channels.size()) + " alpha channels");
+  }
+  if (!resources.empty()) {
+    report.preserved(std::to_string(resources.size()) + " paths");
   }
   return report.json();
 }

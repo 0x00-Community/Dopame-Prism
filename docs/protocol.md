@@ -146,12 +146,16 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 - blend mode (the 13 modes of §6; any other key becomes `normal`);
 - user layer mask (channel −2: rect, default colour, disabled flag).
 
+**Alpha channels and paths** (image resources): the composite's channels after the colour ones are named by resource 1045 (Unicode, NUL-terminated) or 1006 (Pascal, MacRoman); Photoshop names the merged transparency "Transparency" and resource 1053 gives it identifier 0. Those channels other than the transparency become alpha channels (§5.15) with their names; the rest of the composite is read as before. Path resources 2000–2997 become paths (§5.16) with the resource's name: 26-byte path records, subpath length records (0 closed, 3 open) followed by their knots (1/2, 4/5), each point (y, x) in 8.24 fixed point relative to the canvas.
+
 Group records become group nodes (§3). A divider record (`lsct` 3) opens a group, and the folder record (`lsct` 1 or 2) that follows its children closes it and carries the group's name, visibility, opacity and blend key: `pass` → `"pass-through"`, any other key → that mode (unknown keys → `normal`, reported). A divider left open at the top is closed there and reported. Open/closed folder state is not kept. A PSD without layers opens as one `Background` layer from the composite image. 16-bit samples become `round(v · 255 / 65535)`.
 
 **Export.** `document.export {format: "psd"}` writes a PSD, version 1, RGB 8-bit, with 4 channels and a negative layer count (the 4th composite channel is transparency). Each group is written as a divider record below its contents and a folder record (`lsct` 1, blend key `pass` for pass-through, its opacity and hidden flag) above them, as Photoshop does. Each other layer gets one record:
 - rect = its pixel bounds ∩ canvas, channels −1, 0, 1, 2 (+ −2 for a mask), RLE compressed;
 - blend key per §6, opacity `round(opacity · 255)`, the hidden flag;
 - a MacRoman Pascal name plus `luni`.
+
+Alpha channels (except Quick Mask) are written as composite channels after the 4th (transparency), RLE compressed, with resources 1006 and 1045 naming all extra channels ("Transparency" first, as Photoshop does) and 1053 giving identifiers 0, 1, 2, …; paths are written as resources 2000 + i named after the path, with a path fill rule record, an initial fill rule record, and per subpath its length record and knots (linked when the handles are opposite). Checked with psd-tools 1.11 (channels, names, decoded path records, composite alpha) and macOS ImageIO (composite alpha); not checked in Photoshop itself.
 
 A mask is written with the rect of its stored tiles, its default colour and the disabled flag. The composite image is the §6 composite, **matted against white** like Photoshop's (`round((c·a + 255·(255 − a)) / 255)`, alpha in the 4th channel), and RLE compressed. Type layers are written as pixels. Opacity is stored in 8 bits, so a round trip rounds it to `k / 255`.
 
