@@ -72,8 +72,8 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'z') return actions.undo(), true
     if (key === 'n' && e.shiftKey) return actions.newLayer(), true
     if (key === 'n') return store.set({ dialog: 'new' }), true
-    if (key === 'o') return void actions.openPng(), true
-    if (key === 'e' && e.shiftKey) return void actions.exportPng(), true
+    if (key === 'o') return void actions.openImage(), true
+    if (key === 'e' && e.shiftKey) return void actions.exportImage('png'), true
     if (key === 'e') return actions.mergeDown(), true
     if (key === 'j') return actions.duplicateLayer(), true
     if (key === 'w') return actions.closeDocument(), true

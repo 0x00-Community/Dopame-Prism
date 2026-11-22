@@ -1,4 +1,5 @@
 import { DocGpu, type GpuEngine } from '../gpu/engine.ts'
+import type { AssetRef } from './assets.ts'
 import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
 import { BLEND_INDEX, type EditOperation, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
@@ -70,8 +71,8 @@ export class DocumentSession {
     return session
   }
 
-  static async openPng(engine: GpuEngine, name: string, png: Uint8Array): Promise<DocumentSession> {
-    const reply = await call<Snapshot>('document.open_png', { name }, { bin: png, idempotencyKey: newId('open') })
+  static async openAsset(engine: GpuEngine, name: string, asset: AssetRef): Promise<DocumentSession> {
+    const reply = await call<Snapshot>('document.open', { name, asset_id: asset.asset_id }, { idempotencyKey: newId('open') })
     const session = new DocumentSession(engine, reply.result)
     await session.#loadAll()
     return session
@@ -426,9 +427,9 @@ export class DocumentSession {
     return { ms: performance.now() - t0, bytes }
   }
 
-  async exportPng(): Promise<Uint8Array> {
-    const reply = await call<{ width: number; height: number }>('document.export_png', { document_id: this.id })
-    return reply.bin
+  async exportAsset(format: 'png' | 'jpeg', quality = 92): Promise<AssetRef> {
+    const reply = await call<AssetRef>('document.export', { document_id: this.id, format, quality }, { idempotencyKey: newId('export') })
+    return reply.result
   }
 
   close(): void {

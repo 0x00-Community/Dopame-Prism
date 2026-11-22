@@ -27,12 +27,13 @@ function menus(): Array<[string, MenuEntry[]]> {
       'File',
       [
         { label: 'New…', keys: '⌘N', run: () => store.set({ dialog: 'new' }) },
-        { label: 'Open…', keys: '⌘O', run: () => void actions.openPng() },
+        { label: 'Open…', keys: '⌘O', run: () => void actions.openImage() },
         'separator',
         { label: 'Close', keys: '⌘W', run: () => actions.closeDocument(), disabled: !hasDoc },
         'separator',
-        { label: 'Place Embedded…', run: () => void actions.placePng(), disabled: !hasDoc },
-        { label: 'Export As PNG…', keys: '⇧⌘E', run: () => void actions.exportPng(), disabled: !hasDoc },
+        { label: 'Place Embedded…', run: () => void actions.placeImage(), disabled: !hasDoc },
+        { label: 'Export As PNG…', keys: '⇧⌘E', run: () => void actions.exportImage('png'), disabled: !hasDoc },
+        { label: 'Export As JPEG…', run: () => void actions.exportImage('jpeg'), disabled: !hasDoc },
       ],
     ],
     [

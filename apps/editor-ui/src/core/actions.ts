@@ -1,6 +1,7 @@
 import { forward, invert, type TransformParts } from '../tools/affine.ts'
 import { fontString, render, type TextSpec } from '../tools/text.ts'
 import type { Adjustment } from '../gpu/engine.ts'
+import { downloadAsset, releaseAsset, uploadFile } from './assets.ts'
 import { perf } from './perf.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
@@ -87,11 +88,17 @@ export function nextUntitled(): string {
   return `Untitled-${untitled + 1}`
 }
 
-async function pickPng(): Promise<File | null> {
+const IMAGE_TYPES = [{ description: 'Images (PNG, JPEG)', accept: { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'] } }]
+const EXPORT_TYPES = {
+  png: { description: 'PNG image', accept: { 'image/png': ['.png'] } },
+  jpeg: { description: 'JPEG image', accept: { 'image/jpeg': ['.jpg'] } },
+}
+
+async function pickImage(): Promise<File | null> {
   const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker
   if (!picker) throw new Error('showOpenFilePicker is not available')
   try {
-    const [handle] = await picker({ types: [{ description: 'PNG image', accept: { 'image/png': ['.png'] } }], multiple: false })
+    const [handle] = await picker({ types: IMAGE_TYPES, multiple: false })
     return handle ? await handle.getFile() : null
   } catch (error) {
     if ((error as DOMException).name === 'AbortError') return null
@@ -99,32 +106,53 @@ async function pickPng(): Promise<File | null> {
   }
 }
 
-export function openPng(): Promise<void> {
+function baseName(name: string): string {
+  return name.replace(/\.(png|jpe?g)$/i, '')
+}
+
+function mib(bytes: number): string {
+  return `${(bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0)} MiB`
+}
+
+function progress(verb: string, name: string): (done: number, total: number) => void {
+  return (done, total) => store.set({ status: `${verb} ${name}… ${Math.floor((done / Math.max(1, total)) * 100)}% of ${mib(total)}` })
+}
+
+export function openImage(): Promise<void> {
   return guarded(async () => {
     const engine = store.state.engine
     if (!engine) throw new Error('WebGPU is not available')
-    const file = await pickPng()
+    const file = await pickImage()
     if (!file) return
-    if (file.size > 60 * 1024 * 1024) throw new Error(`${file.name} is ${(file.size / 2 ** 20).toFixed(0)} MiB; files over 60 MiB need the chunked import (SPEC-07), not implemented yet`)
-    store.set({ status: `Opening ${file.name}…` })
-    adopt(await DocumentSession.openPng(engine, file.name.replace(/\.png$/i, ''), new Uint8Array(await file.arrayBuffer())))
+    store.set({ status: `Reading ${file.name}…` })
+    const asset = await uploadFile(file, progress('Reading', file.name))
+    try {
+      store.set({ status: `Decoding ${file.name}…` })
+      adopt(await DocumentSession.openAsset(engine, baseName(file.name), asset))
+    } finally {
+      releaseAsset(asset)
+    }
   }) as Promise<void>
 }
 
-export function placePng(): Promise<void> {
+export function placeImage(): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const file = await pickPng()
+    const file = await pickImage()
     if (!file) return
-    const index = doc.layers.findIndex((l) => l.id === doc.activeLayerId) + 1
-    await doc.commit('Place Embedded', [{ op: 'image.place', target_id: '', args: { name: file.name.replace(/\.png$/i, ''), x: 0, y: 0, index, binary_index: 0 } }], {
-      bin: new Uint8Array(await file.arrayBuffer()),
-    })
+    const asset = await uploadFile(file, progress('Reading', file.name))
+    try {
+      const index = doc.layers.findIndex((l) => l.id === doc.activeLayerId) + 1
+      await doc.commit('Place Embedded', [{ op: 'image.place', target_id: '', args: { name: baseName(file.name), x: 0, y: 0, index, asset_id: asset.asset_id } }])
+      store.set({ status: '' })
+    } finally {
+      releaseAsset(asset)
+    }
   }) as Promise<void>
 }
 
-export function exportPng(): Promise<void> {
+export function exportImage(format: 'png' | 'jpeg'): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
@@ -132,16 +160,26 @@ export function exportPng(): Promise<void> {
     if (!picker) throw new Error('showSaveFilePicker is not available')
     let handle: FileSystemFileHandle
     try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name}.png`, types: [{ description: 'PNG image', accept: { 'image/png': ['.png'] } }] })
+      handle = await picker({ suggestedName: `${doc.snapshot.name}.${format === 'png' ? 'png' : 'jpg'}`, types: [EXPORT_TYPES[format]] })
     } catch (error) {
       if ((error as DOMException).name === 'AbortError') return
       throw error
     }
-    const png = await doc.exportPng()
-    const writable = await handle.createWritable()
-    await writable.write(png as Uint8Array<ArrayBuffer>)
-    await writable.close()
-    store.set({ status: `Exported ${handle.name} (${(png.byteLength / 1024).toFixed(0)} KiB)` })
+    store.set({ status: `Encoding ${handle.name}…` })
+    const asset = await doc.exportAsset(format)
+    try {
+      const writable = await handle.createWritable()
+      try {
+        await downloadAsset(asset, (bytes) => writable.write(bytes as Uint8Array<ArrayBuffer>), progress('Writing', handle.name))
+      } catch (error) {
+        await writable.abort().catch(() => undefined)
+        throw error
+      }
+      await writable.close()
+      store.set({ status: `Exported ${handle.name} (${mib(asset.size)})` })
+    } finally {
+      releaseAsset(asset)
+    }
   }) as Promise<void>
 }
 

@@ -714,7 +714,7 @@ function StartScreen() {
           <button className="primary" onPointerUp={() => store.set({ dialog: 'new' })}>
             <Icon name="filePlus" size={15} /> New file
           </button>
-          <button onPointerUp={() => void actions.openPng()}>
+          <button onPointerUp={() => void actions.openImage()}>
             <Icon name="folder" size={15} /> Open…
           </button>
         </div>
