@@ -203,6 +203,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `selection.invert` | — (document) | `{}` §5.6 | — |
 | `selection.feather` | — (document) | `{radius}` px, 0 < radius ≤ 250 §5.6 | — |
 | `selection.translate` | — (document) | `{dx, dy}` integers §5.6 | — |
+| `selection.transform` | — (document) | `{matrix: [a, b, c, d, e, f], resample?: "nearest" \| "bilinear" \| "bicubic"}` (Select > Transform Selection; default `bilinear`): the selection resampled with the §5.5 matrix (outside → 0), pixels untouched; no selection → `INVALID_ARGUMENT`; nothing left on the canvas → no selection | — |
 | `selection.clear` | — (document) | `{}` (Deselect); remembers the selection for `selection.reselect` | — |
 | `selection.color_range` | layer (with `sample: "layer"`) | `{range?: "sampled" \| "highlights" \| "midtones" \| "shadows", colors?: [[r,g,b], …] (1–32, for sampled), fuzziness?: 0..200 (40), sample?: "composite" \| "layer", mode?}` (Select > Color Range) §5.6.2 | — |
 | `selection.modify` | — (document) | `{kind: "expand" \| "contract" \| "border" \| "smooth", radius}` (Select > Modify; radius 1..500, border 1..200) §5.6.1 | — |

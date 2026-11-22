@@ -139,3 +139,29 @@ TEST(transform_selection_refusals) {
   REQUIRE(d.commit({select(10, 10, 20, 20), op("layer.locks.set", layer, {{"transparent", true}})}).ok());
   CHECK_EQ(d.commit({transform(layer, {2, 0, 0, 2, 0, 0})}).code(), std::string("INVALID_ARGUMENT"));
 }
+
+TEST(transform_selection_outline_only) {
+  Env env;
+  Json snap = env.create(kW, kH, "transparent");
+  Doc d{env, snap["document_id"]};
+  std::string layer = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(layer, 255, 0, 0, 10, 10, 20, 20), select(10, 10, 20, 20)}).ok());
+  std::vector<std::uint8_t> before = env.read_layer(d.id, layer);
+  auto outline = [&](std::vector<double> m) {
+    return d.commit({op("selection.transform", "", {{"matrix", m}, {"resample", "nearest"}})});
+  };
+  // Move by (40, 20) and double the width: pixels stay, the selection changes.
+  Call c = outline({2, 0, 0, 1, 20, 20});
+  REQUIRE(c.ok());
+  CHECK_EQ(c.result()["affected"]["selection"].get<bool>(), true);
+  CHECK(c.result()["snapshot"]["selection"]["bounds"] == (Json{{"x", 40}, {"y", 30}, {"w", 40}, {"h", 20}}));
+  CHECK(env.read_layer(d.id, layer) == before);
+  d.undo();
+  CHECK(env.snapshot(d.id)["selection"]["bounds"] == (Json{{"x", 10}, {"y", 10}, {"w", 20}, {"h", 20}}));
+  // Moved entirely off the canvas: no selection left.
+  REQUIRE(outline({1, 0, 0, 1, 500, 0}).ok());
+  CHECK(env.snapshot(d.id)["selection"].is_null());
+  CHECK_EQ(outline({1, 0, 0, 1, 1, 0}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(d.commit({select(10, 10, 20, 20)}).ok(), true);
+  CHECK_EQ(outline({0, 0, 0, 0, 0, 0}).code(), std::string("INVALID_ARGUMENT"));
+}

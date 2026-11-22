@@ -253,6 +253,42 @@ bool transform_shape(OpContext &c, std::size_t idx, const Json &args) {
   return true;
 }
 
+// `matrix: [a, b, c, d, e, f]` of layer.transform and selection.transform (§5.5).
+Affine parse_matrix(const Json &args) {
+  const Json &matrix = require_field(args, "matrix");
+  if (!matrix.is_array() || matrix.size() != 6) {
+    fail(StatusCode::InvalidArgument, "matrix must be [a, b, c, d, e, f]");
+  }
+  double v[6];
+  for (std::size_t i = 0; i < 6; ++i) {
+    if (!matrix[i].is_number()) {
+      fail(StatusCode::InvalidArgument, "matrix must contain numbers");
+    }
+    v[i] = matrix[i].get<double>();
+    if (!std::isfinite(v[i]) || std::fabs(v[i]) > 1.0e7) {
+      fail(StatusCode::InvalidArgument, "matrix entries must be finite and within +-1e7");
+    }
+  }
+  Affine m{v[0], v[1], v[2], v[3], v[4], v[5]};
+  if (affine_singular(m)) {
+    fail(StatusCode::InvalidArgument, "matrix is singular (|det| < 1e-8)");
+  }
+  return m;
+}
+
+// Select > Transform Selection: the selection resampled with the matrix (outside -> 0);
+// pixels are untouched.
+void op_selection_transform(OpContext &c, const Json &args) {
+  const Affine m = parse_matrix(args);
+  const Resample mode = has_field(args, "resample") ? parse_resample(args) : Resample::Bilinear;
+  const Mask *current = selection_of(c.state);
+  if (!current) {
+    fail(StatusCode::InvalidArgument, "there is no selection to transform");
+  }
+  MaskPtr next = transform_mask(*current, 0, m, mode, c.pool);
+  c.state.selection = next->empty() ? nullptr : next;
+}
+
 // Free Transform with a selection (protocol §5.5): only the selected pixels move. They
 // are lifted (alpha times coverage), the hole is cleared or filled like pixels.move,
 // the lifted pixels are resampled and composited back, and the selection follows.
@@ -298,25 +334,8 @@ void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   require_raster(c, idx);
-  const Json &matrix = require_field(args, "matrix");
-  if (!matrix.is_array() || matrix.size() != 6) {
-    fail(StatusCode::InvalidArgument, "matrix must be [a, b, c, d, e, f]");
-  }
-  double v[6];
-  for (std::size_t i = 0; i < 6; ++i) {
-    if (!matrix[i].is_number()) {
-      fail(StatusCode::InvalidArgument, "matrix must contain numbers");
-    }
-    v[i] = matrix[i].get<double>();
-    if (!std::isfinite(v[i]) || std::fabs(v[i]) > 1.0e7) {
-      fail(StatusCode::InvalidArgument, "matrix entries must be finite and within +-1e7");
-    }
-  }
-  Affine m{v[0], v[1], v[2], v[3], v[4], v[5]};
+  const Affine m = parse_matrix(args);
   Resample mode = parse_resample(args);
-  if (affine_singular(m)) {
-    fail(StatusCode::InvalidArgument, "matrix is singular (|det| < 1e-8)");
-  }
   if (selection_of(c.state)) {
     transform_selected(c, idx, m, mode, args);
     return;
@@ -408,6 +427,8 @@ void add_geometry_ops(OpTable &table) {
           {"canvas.resize", [](OpContext &c, const Json &, const Json &args) { op_canvas_resize(c, args); }, false},
           {"image.resize", [](OpContext &c, const Json &, const Json &args) { op_image_resize(c, args); }, false},
           {"layer.transform", [](OpContext &c, const Json &op, const Json &args) { op_layer_transform(c, op, args); },
+           false},
+          {"selection.transform", [](OpContext &c, const Json &, const Json &args) { op_selection_transform(c, args); },
            false},
       });
 }
