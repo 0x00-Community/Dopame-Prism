@@ -1,11 +1,13 @@
 #include "editor/psd_document.hpp"
 
 #include "editor/layer_mask.hpp"
+#include "editor/layer_tree.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 #include <string>
 
@@ -147,44 +149,39 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     report.preserved("flattened image");
     return report.json();
   }
-  struct Group {
-    std::string name;
-    bool visible;
-    double opacity;
-  };
-  std::vector<bool> visible(psd.layers.size(), true);
-  std::vector<double> factor(psd.layers.size(), 1.0);
-  std::vector<Group> stack;
-  for (std::size_t k = psd.layers.size(); k-- > 0;) {
-    const PsdLayer &l = psd.layers[k];
-    if (l.section == PsdSection::GroupOpen || l.section == PsdSection::GroupClosed) {
-      stack.push_back({l.name, l.visible, l.opacity / 255.0});
-      std::string why;
-      if (l.opacity != 255) {
-        why = "group opacity applied to each layer";
-      }
-      if (l.blend_key != "pass" && l.blend_key != "norm") {
-        why += std::string(why.empty() ? "" : ", ") + "group blend mode dropped";
-      }
-      report.degraded("group " + quoted(l.name) + " flattened (layers kept" + (why.empty() ? "" : "; " + why) + ")");
-      continue;
-    }
-    if (l.section == PsdSection::GroupEnd) {
-      if (!stack.empty()) {
-        stack.pop_back();
-      }
-      continue;
-    }
-    for (const Group &g : stack) {
-      visible[k] = visible[k] && g.visible;
-      factor[k] *= g.opacity;
-    }
-  }
+  std::vector<std::string> open;
   int pixel_layers = 0;
   int masks = 0;
+  int groups = 0;
   for (std::size_t k = 0; k < psd.layers.size(); ++k) {
     const PsdLayer &l = psd.layers[k];
-    if (l.section != PsdSection::None) {
+    if (l.section == PsdSection::GroupEnd) {
+      open.push_back("L" + std::to_string(++next_layer_id));
+      continue;
+    }
+    if (l.section == PsdSection::GroupOpen || l.section == PsdSection::GroupClosed) {
+      Layer group;
+      group.id = open.empty() ? "L" + std::to_string(++next_layer_id) : open.back();
+      if (!open.empty()) {
+        open.pop_back();
+      }
+      group.group = true;
+      group.name = l.name;
+      group.visible = l.visible;
+      group.opacity = l.opacity / 255.0;
+      group.generation = ++generation_clock;
+      group.raster = Raster(w, h);
+      group.parent = open.empty() ? "" : open.back();
+      if (l.blend_key == "pass") {
+        group.pass_through = true;
+      } else {
+        group.pass_through = false;
+        if (!blend_from_key(l.blend_key, group.blend)) {
+          report.degraded("group " + quoted(l.name) + ": blend mode '" + l.blend_key + "' replaced by Normal");
+        }
+      }
+      state.layers.push_back(std::move(group));
+      ++groups;
       continue;
     }
     const std::string name = quoted(l.name);
@@ -194,8 +191,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       continue;
     }
     Layer layer = new_layer(l.name);
-    layer.visible = l.visible && visible[k];
-    layer.opacity = std::round(l.opacity * (l.fill / 255.0) * factor[k]) / 255.0;
+    layer.parent = open.empty() ? "" : open.back();
+    layer.visible = l.visible;
+    layer.opacity = std::round(l.opacity * (l.fill / 255.0)) / 255.0;
     if (!blend_from_key(l.blend_key, layer.blend)) {
       report.degraded("layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
     }
@@ -237,12 +235,24 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     state.layers.push_back(std::move(layer));
     ++pixel_layers;
   }
-  if (state.layers.empty()) {
-    state.layers.push_back(new_layer("Layer 1"));
+  while (!open.empty()) {
+    Layer group = new_layer("Group");
+    group.id = open.back();
+    open.pop_back();
+    group.group = true;
+    group.parent = open.empty() ? "" : open.back();
+    state.layers.push_back(std::move(group));
+    report.degraded("an unterminated group was closed at the top of the layer stack");
+  }
+  if (std::none_of(state.layers.begin(), state.layers.end(), [](const Layer &l) { return !l.group; })) {
+    state.layers.insert(state.layers.begin(), new_layer("Layer 1"));
   }
   report.preserved(std::to_string(pixel_layers) + " layers with names, positions, opacity, visibility and blend modes");
   if (masks > 0) {
     report.preserved(std::to_string(masks) + " layer masks");
+  }
+  if (groups > 0) {
+    report.preserved(std::to_string(groups) + " layer groups");
   }
   return report.json();
 }
@@ -253,7 +263,34 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   const IRect canvas{0, 0, state.width, state.height};
   std::vector<PsdOutLayer> out;
   int masks = 0;
-  for (const Layer &layer : state.layers) {
+  std::map<std::size_t, int> dividers;
+  for (std::size_t i = 0; i < state.layers.size(); ++i) {
+    if (state.layers[i].group) {
+      ++dividers[subtree_start(state, i)];
+    }
+  }
+  int groups = 0;
+  for (std::size_t li = 0; li < state.layers.size(); ++li) {
+    const Layer &layer = state.layers[li];
+    for (int n = dividers.count(li) ? dividers[li] : 0; n > 0; --n) {
+      PsdOutLayer divider;
+      divider.name = "</Layer group>";
+      divider.section = PsdSection::GroupEnd;
+      divider.visible = true;
+      divider.blend_key = "pass";
+      out.push_back(std::move(divider));
+    }
+    if (layer.group) {
+      PsdOutLayer folder;
+      folder.name = layer.name;
+      folder.section = PsdSection::GroupOpen;
+      folder.visible = layer.visible;
+      folder.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
+      folder.blend_key = layer.pass_through ? "pass" : key_from_blend(layer.blend);
+      out.push_back(std::move(folder));
+      ++groups;
+      continue;
+    }
     PsdOutLayer o;
     o.name = layer.name;
     o.rect = intersect(layer.raster.bounds(), canvas);
@@ -289,9 +326,13 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
         composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
       },
       sink, pool);
-  report.preserved(std::to_string(out.size()) + " layers with names, positions, opacity, visibility and blend modes");
+  report.preserved(std::to_string(out.size() - static_cast<std::size_t>(groups) * 2) +
+                   " layers with names, positions, opacity, visibility and blend modes");
   if (masks > 0) {
     report.preserved(std::to_string(masks) + " layer masks");
+  }
+  if (groups > 0) {
+    report.preserved(std::to_string(groups) + " layer groups");
   }
   if (state.selection) {
     report.lost("the selection (PSD alpha channels are not written)");

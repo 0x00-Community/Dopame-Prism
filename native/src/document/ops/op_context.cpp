@@ -1,5 +1,7 @@
 #include "op_context.hpp"
 
+#include "editor/layer_tree.hpp"
+
 #include "editor/args.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/raster_ops.hpp"
@@ -79,6 +81,9 @@ LayerMask &mask_for(OpContext &c, std::size_t idx) {
 }
 
 void require_raster(OpContext &c, std::size_t idx) {
+  if (c.state.layers[idx].group) {
+    fail(StatusCode::InvalidArgument, "the target is a layer group, which has no pixels");
+  }
   if (c.state.layers[idx].text) {
     fail(StatusCode::InvalidArgument, "rasterize the type layer first");
   }
@@ -140,20 +145,7 @@ void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_
   add_rect(c, layer.id, unite(before, moved));
 }
 
-std::vector<CompositeLayer> composite_layers(const DocState &state) {
-  std::vector<CompositeLayer> out;
-  for (const Layer &l : state.layers) {
-    if (l.visible && l.opacity > 0.0) {
-      CompositeLayer layer{&l.raster, static_cast<float>(l.opacity), l.blend};
-      if (l.mask && l.mask->enabled) {
-        layer.mask = l.mask->grid.get();
-        layer.mask_value = l.mask->value;
-      }
-      out.push_back(layer);
-    }
-  }
-  return out;
-}
+std::vector<CompositeLayer> composite_layers(const DocState &state) { return composite_program(state); }
 
 double finite_coordinate(const Json &value, const char *key) {
   double v = as_number(value, key);

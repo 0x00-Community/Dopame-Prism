@@ -876,6 +876,14 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     for (std::uint32_t i = luni; i < padded; ++i) {
       x.push_back(0);
     }
+    if (layer.section != PsdSection::None) {
+      x.insert(x.end(), {'8', 'B', 'I', 'M', 'l', 's', 'c', 't'});
+      put32(12);
+      put32(layer.section == PsdSection::GroupEnd ? 3u : layer.section == PsdSection::GroupClosed ? 2u : 1u);
+      x.insert(x.end(), {'8', 'B', 'I', 'M'});
+      const std::string key = layer.blend_key.size() == 4 ? layer.blend_key : "pass";
+      x.insert(x.end(), key.begin(), key.end());
+    }
     info += 16 + 2 + static_cast<std::uint64_t>(p.planes.size()) * 6 + 12 + 4 + x.size();
     for (const Plane &plane : p.planes) {
       info += plane.length;

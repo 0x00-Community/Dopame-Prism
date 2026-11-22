@@ -3,6 +3,7 @@
 #include "editor/args.hpp"
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/layer_tree.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/resize.hpp"
@@ -253,6 +254,7 @@ void op_image_place(OpContext &c, const Json &args) {
   layer.name = get_string_or(args, "name", "Image");
   layer.raster = Raster(c.state.width, c.state.height);
   std::size_t index = insert_index(c, args);
+  layer.parent = parent_for_insert(c.state, index);
   const IRect canvas = canvas_of(c.state);
   IRect target = clip_rect64(x, y, w, h, canvas);
   std::string error;

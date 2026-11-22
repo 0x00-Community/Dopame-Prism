@@ -285,8 +285,13 @@ Reply Kernel::recover(const Json &payload) {
     layer.opacity = node.at("opacity").get<double>();
     layer.generation = node.value("generation", std::uint64_t{0});
     clock = std::max(clock, layer.generation);
+    layer.group = node.value("kind", std::string()) == "group";
+    layer.parent =
+        node.contains("parent_id") && node.at("parent_id").is_string() ? node.at("parent_id").get<std::string>() : "";
+    const std::string blend = node.at("blend_mode").get<std::string>();
+    layer.pass_through = blend == "pass-through";
     BlendMode mode = BlendMode::Normal;
-    parse_blend_mode(node.at("blend_mode").get<std::string>(), mode);
+    parse_blend_mode(blend, mode);
     layer.blend = mode;
     if (node.contains("text")) {
       layer.text = node.at("text");

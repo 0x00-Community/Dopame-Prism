@@ -90,17 +90,31 @@ def reference(layer, box):
     return arr[oy:oy + box[3], ox:ox + box[2]]
 
 
-def compare_layers(w, psd, doc, nodes, label):
+def parent_name(layer):
+    p = layer.parent
+    return p.name if p is not None and getattr(p, 'kind', None) == 'group' else None
+
+
+def compare_layers(w, psd, doc, all_nodes, label):
     layers = pixel_layers(psd)
+    names = {n['id']: n['name'] for n in all_nodes}
+    nodes = [n for n in all_nodes if n.get('kind') != 'group']
+    groups = [n for n in all_nodes if n.get('kind') == 'group']
     problems = []
+    ref_groups = [l for l in psd.descendants() if l.kind == 'group']
+    if len(groups) != len(ref_groups):
+        problems.append(f'{label}: {len(groups)} worker groups vs {len(ref_groups)} psd-tools groups')
     if len(layers) != len(nodes):
         return [f'{label}: {len(nodes)} worker layers vs {len(layers)} psd-tools layers']
     worst = 0
     for ref, node in zip(layers, nodes):
         if ref.name != node['name']:
             problems.append(f'{label}: name {node["name"]!r} vs {ref.name!r}')
-        if ref.is_visible() != node['visible']:
-            problems.append(f'{label}: {ref.name!r} visible {node["visible"]} vs {ref.is_visible()}')
+        if ref.visible != node['visible']:
+            problems.append(f'{label}: {ref.name!r} visible {node["visible"]} vs {ref.visible}')
+        mine = names.get(node.get('parent_id')) if node.get('parent_id') else None
+        if mine != parent_name(ref):
+            problems.append(f'{label}: {ref.name!r} parent {mine!r} vs {parent_name(ref)!r}')
         box = clip_box(ref, psd.width, psd.height)
         expected = reference(ref, box)
         if expected is None:
@@ -133,6 +147,7 @@ def main():
         doc, nodes = opened['document_id'], opened['nodes']
         report = opened.get('import_report', {})
         problems = compare_layers(w, psd, doc, nodes, 'import')
+        all_nodes = nodes
         if mode == 'roundtrip':
             exported, _ = w.call('document.export', {'document_id': doc, 'format': 'psd'})
             blob = w.download(exported['asset_id'], exported['size'])
@@ -141,6 +156,7 @@ def main():
             out.close()
             again = PSDImage.open(out.name)
             layers = pixel_layers(again)
+            nodes = [n for n in nodes if n.get('kind') != 'group']
             if len(layers) != len(nodes):
                 problems.append(f'export: {len(layers)} layers vs {len(nodes)}')
             for ref, node in zip(layers, nodes):
@@ -151,7 +167,7 @@ def main():
                     problems.append(f'export: {ref.name!r} opacity {ref.opacity} vs {node["opacity"]}')
                 if ref.visible != node['visible']:
                     problems.append(f'export: {ref.name!r} visible {ref.visible} vs {node["visible"]}')
-            problems += compare_layers(w, again, doc, nodes, 'export')
+            problems += compare_layers(w, again, doc, all_nodes, 'export')
             merged = matte(np.array(again.topil().convert('RGBA')))
             composite = matte(w.pixels(doc, None, (0, 0, again.width, again.height)))
             diff = int(np.abs(merged - composite).max())

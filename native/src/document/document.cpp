@@ -1,5 +1,7 @@
 #include "editor/document.hpp"
 
+#include "editor/layer_tree.hpp"
+
 #include <algorithm>
 #include <unordered_map>
 
@@ -20,7 +22,8 @@ bool same_meta(const Layer &a, const Layer &b) {
   bool masks = a.mask.has_value() == b.mask.has_value() && (!a.mask || a.mask->enabled == b.mask->enabled);
   bool text =
       a.text.has_value() == b.text.has_value() && a.text_version == b.text_version && (!a.text || *a.text == *b.text);
-  return masks && text && a.name == b.name && a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend;
+  return masks && text && a.name == b.name && a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend &&
+         a.group == b.group && a.pass_through == b.pass_through && a.parent == b.parent;
 }
 
 const LayerMask *mask_of(const Layer &layer) { return layer.mask ? &*layer.mask : nullptr; }
@@ -209,16 +212,22 @@ Json rect_json(const IRect &rect) {
   return Json{{"x", rect.x}, {"y", rect.y}, {"w", rect.w}, {"h", rect.h}};
 }
 
-Json layer_json(const Layer &layer) {
+namespace {
+
+// A group's own raster stays empty; its bounds are those of its contents.
+Json layer_json(const DocState &state, std::size_t i) {
+  const Layer &layer = state.layers[i];
   Json out{{"id", layer.id},
-           {"kind", layer.text ? "text" : "raster"},
-           {"parent_id", nullptr},
+           {"kind", layer.group  ? "group"
+                    : layer.text ? "text"
+                                 : "raster"},
+           {"parent_id", layer.parent.empty() ? Json(nullptr) : Json(layer.parent)},
            {"name", layer.name},
            {"visible", layer.visible},
            {"opacity", layer.opacity},
-           {"blend_mode", blend_mode_name(layer.blend)},
+           {"blend_mode", layer.group && layer.pass_through ? "pass-through" : blend_mode_name(layer.blend)},
            {"generation", layer.generation},
-           {"bounds", rect_json(layer.raster.bounds())}};
+           {"bounds", rect_json(layer.group ? subtree_bounds(state, i) : layer.raster.bounds())}};
   if (layer.text) {
     out["text"] = *layer.text;
   }
@@ -228,11 +237,18 @@ Json layer_json(const Layer &layer) {
   return out;
 }
 
-Json snapshot_json(const Document &doc) {
+}
+
+Json nodes_json(const DocState &state) {
   Json nodes = Json::array();
-  for (const Layer &l : doc.state.layers) {
-    nodes.push_back(layer_json(l));
+  for (std::size_t i = 0; i < state.layers.size(); ++i) {
+    nodes.push_back(layer_json(state, i));
   }
+  return nodes;
+}
+
+Json snapshot_json(const Document &doc) {
+  Json nodes = nodes_json(doc.state);
   return Json{{"schema_version", "1.0"},
               {"document_id", doc.id},
               {"name", doc.name},

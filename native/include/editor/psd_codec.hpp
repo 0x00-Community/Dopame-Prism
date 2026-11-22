@@ -56,6 +56,7 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
 using PsdRows = std::function<void(int y, int rows, std::uint8_t *dst, std::size_t stride)>;
 
 struct PsdOutLayer {
+  PsdSection section = PsdSection::None;
   std::string name;
   IRect rect;
   bool visible = true;

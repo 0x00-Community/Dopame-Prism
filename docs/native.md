@@ -34,10 +34,11 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/adjust.hpp`、`src/operators/adjust.cpp` | S4 | §5.7 调整 `adjust.apply`：反相 / 去色 / 阈值 / 色阶 / 色相饱和度 / 曲线 / 亮度对比度 / 色调分离；逐通道查表（反相、色阶、阈值、曲线、亮度对比度、色调分离）、SoA 浮点行（去色、色相饱和度）、选区遮罩、共享瓦片分组 |
 | `include/editor/filter.hpp`、`src/operators/filter.cpp` | S4 | §5.11 滤镜 `filter.apply`：高斯模糊（σ < 2 精确核，σ ≥ 2 三次盒式近似）、USM 锐化；128 行条带、预乘浮点、水平滑动和 + 按 256 列分条并行的垂直滑动和、选区混合 |
 | `include/editor/document.hpp`、`src/document/document.cpp` | S3 | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分（affected，含蒙版 rect）、generation 分配（含 `mask.generation`）、变化瓦片枚举、快照 JSON |
+| `include/editor/layer_tree.hpp`、`src/document/layer_tree.cpp` | S3 | 图层组：扁平列表上的树（`index_layers`、`has_ancestor`、`subtree_start`、插入点的父组 `parent_for_insert`、`sibling_position`、`move_subtree`、`effectively_visible`、`subtree_bounds`、结构检查 `check_tree`）与合成程序 `composite_program`（§6.22） |
 | `include/editor/args.hpp`、`src/document/args.cpp` | S3 | JSON 参数校验（类型、范围、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
 | `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分；op 注册表（`Registry`：名字 → `OpSpec`，`supported_ops()`、`is_binary_op()` 与 `apply_one` 都从同一张表来，`kernel.cpp` 判断二进制 op 也用它） |
 | `src/document/ops/op_context.{hpp,cpp}` | S3 | `OpContext`、`OpSpec`（名字、函数、是否带二进制）与多个功能共用的辅助函数（`target_index`、`add_rect`、`selection_of`、`require_raster`、`translate_layer`、`composite_layers` 等） |
-| `src/document/ops/{layer,paint,geometry,selection,mask,text}_ops.cpp` | S3 | 按功能分的 37 种 op：每个文件里是参数解析 + 执行（匿名命名空间），以及 `add_*_ops(table)`；新增 op 只改对应文件的表，`capabilities.list` 自动带上 |
+| `src/document/ops/{layer,paint,geometry,selection,mask,text}_ops.cpp` | S3 | 按功能分的 40 种 op：每个文件里是参数解析 + 执行（匿名命名空间），以及 `add_*_ops(table)`；新增 op 只改对应文件的表，`capabilities.list` 自动带上 |
 | `include/editor/kernel.hpp`、`src/document/kernel.cpp` | S3 | 文档表、ID 分配、各方法的语义（commit / undo / redo / 读像素 / 导出……）、journal 记录 |
 | `include/editor/frame.hpp`、`src/host/frame.cpp` | S1 | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃 |
 | `include/editor/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法分发、`worker_ms` |
@@ -67,7 +68,8 @@ Document { id, name, revision, generation_clock,
            vector<HistoryEntry> history, cursor }
 Layer    { id, name, visible, opacity(double), blend, generation, Raster raster,
            optional<LayerMask> mask,           // LayerMask { MaskPtr grid, value（缺省值）, enabled, generation }
-           optional<Json> text, text_version }  // 有 text = 文字图层（§6.16）
+           optional<Json> text, text_version,   // 有 text = 文字图层（§6.16）
+           group, pass_through, parent }        // 图层组（§6.22）：group 节点没有像素；parent 是所在组的 id，空 = 顶层
 HistoryEntry { transaction_id, label, origin, revision,
                DocState before, after,          // 只是瓦片指针网格的拷贝
                pixel_rects, mask_rects, touched }
@@ -144,7 +146,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 | `edit.undo` / `edit.redo` | `Kernel::step_history` | 没有可撤销 / 可重做的 → `INVALID_ARGUMENT` |
 | `history.list` | `Kernel::history` | 全部条目（含可 redo 的）+ `cursor` |
 
-op（`transaction.cpp::apply_one` 查注册表，实现在 `src/document/ops/*_ops.cpp`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`canvas.crop`（`resize_canvas` + `shift_mask`，§6.15）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.translate`（`translate_raster`）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）、`selection.set`（`rasterize_shape` + `apply_coverage`）、`selection.wand`（`flood_select` + `apply_coverage`）、`selection.from_alpha`（`alpha_coverage` + `apply_coverage`）、`selection.invert`（`invert_selection`）、`selection.feather`（`feather_selection`）、`selection.translate`（`translate_selection`）、`selection.clear`、`adjust.apply`（`apply_adjustment`）、`mask.add`（`make_layer_mask`）、`mask.delete`、`mask.apply`（`apply_mask_to_alpha`）、`mask.enable`、`pixels.move`（`move_pixels` + `translate_selection`）、`filter.apply`（`apply_filter`）。`stroke.apply` / `gradient.apply` / `fill.apply` / `adjust.apply` 带 `channel: "mask"` 时分别走 `apply_stroke_mask` / `apply_gradient_mask` / `apply_mask_lut(fill_mask_lut)` / `apply_mask_lut(adjust_mask_lut)`；`layer.translate`、`layer.transform`、`canvas.resize`、`image.resize` 另外对蒙版调用 `shift_mask` / `transform_mask` / `resample_mask`；合成（`visible_layers`、事务里的 `composite_layers`）与 `layer.merge_down` 把启用的蒙版交给 `CompositeLayer` / `merge_onto`。`stroke.apply`、`gradient.apply`、`fill.apply`、`fill.flood`、`pixels.clear`、`adjust.apply` 额外收到当前工作状态的选区（`selection_of(state)`，没有选区时为空指针，算子走原来的代码路径）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`、`selection.set`、`selection.invert`、`selection.feather`、`selection.translate`、`selection.clear`）忽略 `target_id`（页面发空串）；`selection.wand` 与 `selection.from_alpha` 的 `target_id` 是读取的源图层；错误消息带 `operations[i] (op): ` 前缀。
+op（`transaction.cpp::apply_one` 查注册表，实现在 `src/document/ops/*_ops.cpp`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`canvas.crop`（`resize_canvas` + `shift_mask`，§6.15）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.move` / `layer.group` / `layer.ungroup`（`move_subtree`，§6.22）、`layer.translate`（`translate_raster`，组 = 组内每个像素图层）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）、`selection.set`（`rasterize_shape` + `apply_coverage`）、`selection.wand`（`flood_select` + `apply_coverage`）、`selection.from_alpha`（`alpha_coverage` + `apply_coverage`）、`selection.invert`（`invert_selection`）、`selection.feather`（`feather_selection`）、`selection.translate`（`translate_selection`）、`selection.clear`、`adjust.apply`（`apply_adjustment`）、`mask.add`（`make_layer_mask`）、`mask.delete`、`mask.apply`（`apply_mask_to_alpha`）、`mask.enable`、`pixels.move`（`move_pixels` + `translate_selection`）、`filter.apply`（`apply_filter`）。`stroke.apply` / `gradient.apply` / `fill.apply` / `adjust.apply` 带 `channel: "mask"` 时分别走 `apply_stroke_mask` / `apply_gradient_mask` / `apply_mask_lut(fill_mask_lut)` / `apply_mask_lut(adjust_mask_lut)`；`layer.translate`、`layer.transform`、`canvas.resize`、`image.resize` 另外对蒙版调用 `shift_mask` / `transform_mask` / `resample_mask`；合成（`visible_layers`、事务里的 `composite_layers`）与 `layer.merge_down` 把启用的蒙版交给 `CompositeLayer` / `merge_onto`。`stroke.apply`、`gradient.apply`、`fill.apply`、`fill.flood`、`pixels.clear`、`adjust.apply` 额外收到当前工作状态的选区（`selection_of(state)`，没有选区时为空指针，算子走原来的代码路径）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`、`selection.set`、`selection.invert`、`selection.feather`、`selection.translate`、`selection.clear`）忽略 `target_id`（页面发空串）；`selection.wand` 与 `selection.from_alpha` 的 `target_id` 是读取的源图层；错误消息带 `operations[i] (op): ` 前缀。
 
 信封（`Service::handle`）：JSON 解析失败 / 不是对象 → `INVALID_ARGUMENT`（`request_id: null`）；`protocol_version` 不是 `"1.0"` → `UNSUPPORTED`，不做任何事；超出 `max_json`/`max_bin` 的帧被读掉丢弃并回 `OUT_OF_BUDGET`；帧魔数错误无法再同步，回一帧 `INVALID_ARGUMENT` 后以退出码 2 结束。任何异常都在 `handle` 内变成错误码（`bad_alloc` → `OUT_OF_BUDGET`，其他 → `INTERNAL_ERROR`），不会穿出帧循环。
 
@@ -183,6 +185,7 @@ op（`transaction.cpp::apply_one` 查注册表，实现在 `src/document/ops/*_o
 - 每行先把源像素转成 `v/255` 浮点（向量化的除法，逐位等于查表），再用模板化的混合函数计算，循环用 `#pragma clang loop vectorize(enable)` 强制向量化（clang 的代价模型默认认为不划算，实测向量化更快）。
 - 源 alpha 为 0 的像素（以及整块空瓦片、瓦片 `bounds` 之外的像素）跳过。按公式此时 `Co = (ab·Cb)/ab`，与 `Cb` 至多差 1 ulp，量化后实际不会变；跳过使空白区域零成本。
 - `fill.apply` 与 `layer.merge_down` 用同一套逐像素公式（normal / 上层混合模式与不透明度），源 alpha 为 0 的像素不动，所以合并空白区域是逐位不变的。
+- 图层组：合成的输入不再是“可见图层列表”，而是 `composite_program` 生成的 Layer / Begin / End 序列（§6.22）。没有组的文档生成的序列与以前的图层列表相同，代码路径和测量都不变。
 
 ### 6.3 缩略图
 
@@ -491,7 +494,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 - **读**：`Reader` 是带边界检查的大端读取器，越界抛 `PsdError`（`read_psd` 内部捕获后转成错误消息，不会越过 Worker 的帧循环）。图层记录先全部解析，记下每个通道的偏移，再按（图层 × 通道）并行解码（`decode_channel`：raw / PackBits 逐行 / zlib 整块 / zlib + 逐行差分，16 位四舍五入到 8 位），最后按画布裁剪组装成 RGBA。PSB 的节长度和部分块长度是 8 字节（`wide_block` 列出这些键），RLE 行长度是 4 字节。
 - **名字**：优先 `luni`（UTF-16BE）；没有时 Pascal 名按 MacRoman 解码。psd-tools 写的文件只有 Pascal 名，最初按 UTF-8 读，“é” 变成了 “�”。写出时 Pascal 名按 MacRoman 编码（无法表示的字符写 `?`），另写 `luni` 保存完整名字。
-- **分组**：记录顺序是从下往上，所以从上往下扫一遍，用栈记录所在的组。组隐藏 → 子图层隐藏；组不透明度乘进每个子图层（重叠部分与 Photoshop 不完全相同，记为 degraded）；组的混合模式丢弃。
+- **分组**：记录顺序是从下往上：分隔记录（`lsct` 3，名字 `</Layer group>`）在组内容的下面，文件夹记录（`lsct` 1/2）在上面。读入时遇到分隔记录就先分配组 id 压栈，其间的图层 `parent` 取栈顶，遇到文件夹记录出栈、建组节点（名字、可见性、不透明度、`pass` → pass-through，其他键 → 对应混合模式）。写出时在每个组的 `subtree_start` 前写分隔记录（同一位置开始的嵌套组写多条），组节点写成文件夹记录。（M10 时组被拍平：隐藏传给子图层、不透明度乘进子图层、混合模式丢弃；M13 起保留为真正的组。）
 - **合成图**：Photoshop 存的是按白底合成后的颜色（`c·a + 255·(1 − a)`），psd-tools 和 Preview 读取时再除掉白底。最初写的是未合成的颜色，psd-tools 读出来暗了（128 → 34 @ α147）。现在写出时合成白底，读入（无图层的文件、第 4 通道是透明度时）时除掉。
 - **写**：`write_psd` 不在内存里保存整个文件：每组通道（图层的 4 个通道 / 蒙版 / 合成图）先扫一遍算出每行的 RLE 长度（`measure`，只存长度），这样就能先写出各节的长度，再按通道顺序逐行压缩、输出到资产文件（`assets_.append`，边写边算 SHA-256）。合成图共做 5 次（量 1 次 + 输出 4 次，因为 PSD 要求按通道存放）。
 - **测量**（Apple M4，10 线程，8192² 照片 + 一个带蒙版的笔迹图层，噪声内容 RLE 压不下去）：导出 1355 ms，文件 399 MB；打开同一文件 660 ms；页面下载 707 ms。
@@ -500,7 +503,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 ### 6.21 Journal 恢复（protocol §7，SPEC-10）
 
 - **写入顺序**：`persist`（kernel.cpp）找出这一步引用、而本文档的 pack 里还没有的瓦片（图层瓦片、选区和蒙版瓦片），一次追加并 `fsync`；然后 `journal_.append` 写记录并 `fsync`；最后回执。崩溃只会落在三个位置：pack 写到一半（对应的记录不存在）、pack 已落盘但记录没写（多出孤立的 blob）、记录写到一半（没有换行，或 JSON 解析失败）。三种情况重放结果都是完整的旧版本。
-- **记录**：在原有的瓦片摘要之外，新增 `nodes`（这一步之后的图层列表：`layer_json`），安装记录（create / open）新增 `masks`（PSD 打开时带的蒙版）。
+- **记录**：在原有的瓦片摘要之外，新增 `nodes`（这一步之后的图层列表：`nodes_json`，含组节点与 `parent_id`），安装记录（create / open）新增 `masks`（PSD 打开时带的蒙版）。
 - **恢复**（recovery.cpp）：`replay` 逐行解析，维护每个图层、蒙版、选区的“位置 → sha”表，遇到第一条不完整的记录就停。`index_pack` 顺序扫描 pack，并行校验每个 blob 的 SHA-256，遇到第一个坏的就停。重建时瓦片从 pack 里复制，图层瓦片经 `update_tile_bounds` 去掉空瓦片，蒙版瓦片经 `finish_mask_tile` 按缺省值处理。缺瓦片时报错，不改动文件；成功则把两个文件截到有效长度，再改名为新的文档 id。
 - **id**：`Kernel` 构造时 `reserve_journal_ids` 让 `next_document_id_` 从现有最大的 journal id 往后数，重启后的 Worker 不会覆盖崩溃前的文件。
 - **测试**（`test_recovery.cpp`）：
@@ -508,6 +511,19 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
   - 把 journal 截在最后两条记录内的每个 7 字节偏移上（14 种截断），恢复出的 revision 都是最后一条完整记录的 revision，合成与当时逐字节相同。
   - pack 被截断、缺瓦片时返回 `INTERRUPTED`，wal 不变，仍可在 `journal.list` 里看到。
 - **代价**：8192² 打开多写 256 MiB 的 pack 并 `fsync`：smooth 356 → 411 ms，noisy 604 → 647 ms，JPEG 427 → 474 ms（新旧二进制交替各两次）。一笔笔刷提交的 Worker 时间约 1.0 → 1.5 ms。
+
+### 6.22 图层组（protocol §3、§4、§6）
+
+- **存储**：不引入树结构，仍是 `vector<Layer>`（自底向上）。组节点紧挨在它的内容上面，内容连续，每个节点记 `parent`。这样 undo/redo、journal、COW 拷贝、`same_meta` 差分都不需要新代码：组、`parent`、`pass_through` 只是多出的元数据（`same_meta` 比较它们，变化 = `structure: true`）。`subtree_start(i)` 从组节点往下找到第一个不在组内的位置；子树操作（删除、复制、移动、平移）都是对 `[subtree_start(i), i]` 这一段。
+- **不变式**：`check_tree` 检查 parent 存在且是组、没有环、每个组的内容连续且紧挨在组下面。每个事务应用完 op 之后检查一次，违反就是 Worker 的 bug：返回 `INTERNAL_ERROR`，`work` 丢弃，文档不变。
+- **插入规则**：新图层（`layer.create`、`image.place`、`text.create`、`layer.reorder` 落点）的 `parent` = 插入点下面那个节点的 `parent`（`parent_for_insert`）。插入点在组的顶层子节点上面 → 进组；在组节点上面 → 与组同级。这与 Photoshop 在选中组内图层时新建图层的行为一致。
+- **合成程序**：`composite_program(state)` 从下往上输出：在每个组的 `subtree_start` 处输出 Begin（嵌套组按外层先），图层输出 Layer，组节点处输出 End。不可见（自身或任一祖先隐藏或不透明度为 0）的组整段不输出。`composite_span_out` 给每块瓦片维护一个线程局部的背景栈：Begin 把当前累加器压栈；隔离组把累加器清成透明，pass-through 组保留（子图层直接与下面的图层混合）；End 调用 `end_group` 合回去（公式见 protocol §6）。`composite.read`、导出、`fill.flood` / `selection.wand` 的 `sample: "composite"` 和缩略级别都走这一条路径。
+- **页面一致性**：页面的 `displayProgram`（`core/layerTree.ts`）按同一规则生成程序，WGSL 合成用 8 层的 `vec4` 栈执行。`?perf` 下 Ctrl+Alt+G 把显示后端的整张合成与 `composite.read` 逐块比较（`[golden]` 日志）。
+- **拒绝**：读写像素的 op 对组返回 `INVALID_ARGUMENT`（`require_raster` / `source_layer`），`mask.add` 对组返回 `UNSUPPORTED`，`layer.merge_down` 遇到组或不同父级的相邻图层返回 `UNSUPPORTED`。
+- **测试**（`test_groups.cpp`）：
+  - 合成：按协议公式写的逐像素参考实现（只复用 `blend.hpp` 的单像素混合，不经过 `raster_ops.cpp` 的瓦片合成和组程序）对比 pass-through / 隔离 / 隐藏 / 组不透明度 / 嵌套组，差 ≤ 1。
+  - op：move（含移进自身被拒）、translate 组、duplicate 组（新 id，子节点的 parent 指向新组）、delete 组、ungroup 再 undo、pass-through 只允许组、插入点规则、空组、组的 bounds。
+  - PSD：两层嵌套组（内层 screen）导出再打开，结构、名字、混合模式、合成逐字节相同。
 
 ## 7. 测量
 

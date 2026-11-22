@@ -40,6 +40,7 @@ add_library(editor_core STATIC
   src/operators/transform.cpp
   src/document/args.cpp
   src/document/document.cpp
+  src/document/layer_tree.cpp
   src/document/transaction.cpp
   src/document/psd_document.cpp
   src/document/recovery.cpp
@@ -98,6 +99,7 @@ add_executable(editor_tests
   tests/test_filter.cpp
   tests/test_psd.cpp
   tests/test_recovery.cpp
+  tests/test_groups.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 add_test(NAME unit COMMAND editor_tests)

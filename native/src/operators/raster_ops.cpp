@@ -266,7 +266,10 @@ struct ActiveLayers {
 ActiveLayers active_layers(const std::vector<CompositeLayer> &layers) {
   ActiveLayers out;
   for (const CompositeLayer &l : layers) {
-    if (l.raster && l.opacity > 0.0f) {
+    if (l.op != CompositeOp::Layer) {
+      out.layers.push_back(l);
+      out.fns.push_back(nullptr);
+    } else if (l.raster && l.opacity > 0.0f) {
       out.layers.push_back(l);
       out.fns.push_back(select_composite(l.mode));
     }
@@ -274,12 +277,59 @@ ActiveLayers active_layers(const std::vector<CompositeLayer> &layers) {
   return out;
 }
 
+void end_group(float *acc, const float *back, std::size_t plane, const CompositeLayer &group) {
+  const float o = group.opacity;
+  for (std::size_t i = 0; i < plane; ++i) {
+    float rgb[3] = {back[i], back[i + plane], back[i + 2 * plane]};
+    float a = back[i + 3 * plane];
+    const float src[3] = {acc[i], acc[i + plane], acc[i + 2 * plane]};
+    const float sa = acc[i + 3 * plane];
+    if (group.isolated) {
+      if (sa * o > 0.0f) {
+        composite_pixel(group.mode, rgb, a, src, sa * o);
+      }
+    } else {
+      const float mixed = a + (sa - a) * o;
+      for (int c = 0; c < 3; ++c) {
+        rgb[c] = mixed > 0.0f ? (rgb[c] * a * (1.0f - o) + src[c] * sa * o) / mixed : 0.0f;
+      }
+      a = mixed;
+    }
+    acc[i] = rgb[0];
+    acc[i + plane] = rgb[1];
+    acc[i + 2 * plane] = rgb[2];
+    acc[i + 3 * plane] = a;
+  }
+}
+
 void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect &sub, std::uint8_t *dst,
                         std::size_t stride) {
   thread_local std::vector<float> acc;
   std::size_t plane = static_cast<std::size_t>(sub.w) * static_cast<std::size_t>(sub.h);
   acc.assign(plane * 4, 0.0f);
+  thread_local std::vector<std::vector<float>> stack;
+  std::size_t depth = 0;
   for (std::size_t li = 0; li < active.layers.size(); ++li) {
+    const CompositeLayer &entry = active.layers[li];
+    if (entry.op == CompositeOp::Begin) {
+      if (stack.size() <= depth) {
+        stack.emplace_back();
+      }
+      stack[depth].assign(acc.begin(), acc.end());
+      ++depth;
+      if (entry.isolated) {
+        std::fill(acc.begin(), acc.end(), 0.0f);
+      }
+      continue;
+    }
+    if (entry.op == CompositeOp::End) {
+      if (depth == 0) {
+        continue;
+      }
+      --depth;
+      end_group(acc.data(), stack[depth].data(), plane, entry);
+      continue;
+    }
     const Tile *tile = active.layers[li].raster->tile(tx, ty);
     if (!tile || tile->bounds.empty()) {
       continue;

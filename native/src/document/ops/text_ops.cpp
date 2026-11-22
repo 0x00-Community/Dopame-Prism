@@ -1,6 +1,7 @@
 #include "op_context.hpp"
 
 #include "editor/args.hpp"
+#include "editor/layer_tree.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 
@@ -68,6 +69,7 @@ void op_text_create(OpContext &c, const Json &args) {
   layer.id = new_layer_id(c);
   layer.name = get_string_or(args, "name", text["content"].get<std::string>());
   std::size_t index = insert_index(c, args);
+  layer.parent = parent_for_insert(c.state, index);
   layer.raster = text_raster(c, args);
   layer.text = std::move(text);
   c.touched.insert(layer.id);

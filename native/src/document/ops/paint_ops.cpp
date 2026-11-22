@@ -144,7 +144,7 @@ void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   p.y = static_cast<int>(y);
   p.color = parse_color(require_field(args, "color"), 4, "color");
   p.tolerance = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 0);
-  p.contiguous = has_field(args, "contiguous") ? get_bool(args, "contiguous") : true;
+  p.contiguous = get_bool_or(args, "contiguous", true);
   std::string sample = get_string_or(args, "sample", "layer");
   if (sample != "layer" && sample != "composite") {
     fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");

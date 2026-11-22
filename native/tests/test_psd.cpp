@@ -2,6 +2,7 @@
 #include "service_env.hpp"
 
 #include "editor/asset_store.hpp"
+#include "editor/layer_tree.hpp"
 #include "editor/psd_codec.hpp"
 #include "editor/psd_document.hpp"
 #include "editor/sha256.hpp"
@@ -331,17 +332,23 @@ TEST(psd_import_maps_groups_and_reports_unsupported_content) {
     std::uint64_t next = 0;
     std::uint64_t clock = 0;
     Json report = import_psd(psd, state, next, clock, ppool());
-    REQUIRE(state.layers.size() == 3);
+    REQUIRE(state.layers.size() == 4);
     CHECK_EQ(state.layers[0].name, std::string("Child"));
-    CHECK(!state.layers[0].visible);
-    CHECK(std::abs(state.layers[0].opacity - 128.0 / 255.0) < 1e-9);
+    CHECK(state.layers[0].visible);
+    CHECK_EQ(state.layers[0].parent, state.layers[1].id);
+    CHECK(state.layers[1].group);
+    CHECK_EQ(state.layers[1].name, std::string("Group"));
+    CHECK(!state.layers[1].visible);
+    CHECK(state.layers[1].pass_through);
+    CHECK(std::abs(state.layers[1].opacity - 128.0 / 255.0) < 1e-9);
+    CHECK(state.layers[2].parent.empty());
     const std::uint8_t *px = state.layers[0].raster.pixel(2, 2);
     REQUIRE(px != nullptr);
     CHECK(px[0] == 255 && px[1] == 0 && px[3] == 255);
-    CHECK(state.layers[2].raster.pixel(0, 0) != nullptr);
-    CHECK(state.layers[2].blend == BlendMode::Normal);
-    CHECK(mentions(report["degraded"], "group 'Group' flattened"));
-    CHECK(mentions(report["degraded"], "group opacity applied to each layer"));
+    CHECK(state.layers[3].raster.pixel(0, 0) != nullptr);
+    CHECK(state.layers[3].blend == BlendMode::Normal);
+    CHECK(check_tree(state).empty());
+    CHECK(mentions(report["preserved"], "1 layer groups"));
     CHECK(mentions(report["lost"], "adjustment layer 'Levels 1' (Levels)"));
     CHECK(mentions(report["degraded"], "type layer 'Title' imported as pixels"));
     CHECK(mentions(report["degraded"], "clipping mask ignored"));

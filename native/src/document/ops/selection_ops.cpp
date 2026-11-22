@@ -2,6 +2,7 @@
 
 #include "editor/args.hpp"
 #include "editor/flood.hpp"
+#include "editor/layer_tree.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 
@@ -66,7 +67,7 @@ double parse_feather(const Json &args, const char *key, bool required) {
 void op_selection_set(OpContext &c, const Json &args) {
   SelectMode mode = parse_mode(args);
   SelectionShape shape = parse_shape(args);
-  bool antialias = has_field(args, "antialias") ? get_bool(args, "antialias") : true;
+  bool antialias = get_bool_or(args, "antialias", true);
   double feather = parse_feather(args, "feather", false);
   Coverage coverage = rasterize_shape(shape, antialias, c.state.width, c.state.height, c.pool);
   c.state.selection = apply_coverage(selection_of(c.state), coverage, feather, mode, c.pool);
@@ -84,6 +85,9 @@ std::size_t source_layer(OpContext &c, const Json &op) {
   if (idx < 0) {
     fail(StatusCode::NotFound, "layer " + t.get<std::string>() + " not found");
   }
+  if (c.state.layers[static_cast<std::size_t>(idx)].group) {
+    fail(StatusCode::InvalidArgument, "the source is a layer group, which has no pixels");
+  }
   return static_cast<std::size_t>(idx);
 }
 
@@ -99,7 +103,7 @@ void op_selection_wand(OpContext &c, const Json &op, const Json &args) {
   p.x = static_cast<int>(x);
   p.y = static_cast<int>(y);
   p.tolerance = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 0);
-  p.contiguous = has_field(args, "contiguous") ? get_bool(args, "contiguous") : true;
+  p.contiguous = get_bool_or(args, "contiguous", true);
   std::string sample = get_string_or(args, "sample", "layer");
   if (sample != "layer" && sample != "composite") {
     fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");

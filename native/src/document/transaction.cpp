@@ -3,6 +3,7 @@
 #include "ops/op_context.hpp"
 
 #include "editor/args.hpp"
+#include "editor/layer_tree.hpp"
 
 #include <string>
 #include <unordered_map>
@@ -187,6 +188,10 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
     } catch (const Json::exception &e) {
       throw Error(StatusCode::InvalidArgument, c.prefix + e.what());
     }
+  }
+  const std::string broken = check_tree(out.state);
+  if (!broken.empty()) {
+    fail(StatusCode::InternalError, "layer tree is inconsistent after the transaction: " + broken);
   }
   return out;
 }

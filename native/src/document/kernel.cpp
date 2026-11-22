@@ -3,6 +3,7 @@
 #include "editor/args.hpp"
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/layer_tree.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/psd_codec.hpp"
 #include "editor/psd_document.hpp"
@@ -301,14 +302,6 @@ Json Kernel::mask_records(const DocState &from, const DocState &to) {
   return out;
 }
 
-Json Kernel::nodes_json(const DocState &state) {
-  Json nodes = Json::array();
-  for (const Layer &l : state.layers) {
-    nodes.push_back(layer_json(l));
-  }
-  return nodes;
-}
-
 void Kernel::persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected) {
   std::vector<PackBlob> blobs;
   std::vector<std::string> fresh;
@@ -539,20 +532,7 @@ Reply Kernel::close_document(const Json &payload) {
   return {Json::object(), {}};
 }
 
-std::vector<CompositeLayer> Kernel::visible_layers(const Document &doc) const {
-  std::vector<CompositeLayer> out;
-  for (const Layer &l : doc.state.layers) {
-    if (l.visible && l.opacity > 0.0) {
-      CompositeLayer c{&l.raster, static_cast<float>(l.opacity), l.blend};
-      if (l.mask && l.mask->enabled) {
-        c.mask = l.mask->grid.get();
-        c.mask_value = l.mask->value;
-      }
-      out.push_back(c);
-    }
-  }
-  return out;
-}
+std::vector<CompositeLayer> Kernel::visible_layers(const Document &doc) const { return composite_program(doc.state); }
 
 Reply Kernel::export_png(const Json &payload) {
   Document &doc = document_for(payload);
@@ -686,33 +666,29 @@ Reply Kernel::composite_read(const Json &payload) {
   if (level == 0) {
     composite_region(visible_layers(doc), rect, blob.bytes(), stride, pool_);
   } else {
+    std::vector<CompositeLayer> layers = composite_program(doc.state);
     std::vector<Raster> rasters;
     std::vector<MaskPtr> masks;
-    std::vector<const Layer *> shown;
-    for (const Layer &l : doc.state.layers) {
-      if (l.visible && l.opacity > 0.0) {
-        shown.push_back(&l);
-      }
-    }
-    rasters.reserve(shown.size());
-    masks.reserve(shown.size());
+    rasters.reserve(layers.size());
+    masks.reserve(layers.size());
     std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(rect.h));
     std::vector<std::uint8_t> grey(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h));
-    std::vector<CompositeLayer> layers;
-    for (const Layer *l : shown) {
-      read_level_rgba(l->raster, rect, level, rgba.data(), stride, pool_);
+    for (CompositeLayer &c : layers) {
+      if (c.op != CompositeOp::Layer) {
+        continue;
+      }
+      const Layer &l = doc.state.layers[c.index];
+      read_level_rgba(l.raster, rect, level, rgba.data(), stride, pool_);
       rasters.emplace_back(rect.right(), rect.bottom());
       write_pixels(rasters.back(), rect.x, rect.y, rgba.data(), rect.w, rect.h, stride, pool_);
-      CompositeLayer c{&rasters.back(), static_cast<float>(l->opacity), l->blend};
-      if (l->mask && l->mask->enabled) {
-        read_level_mask(*l->mask, doc.state.width, doc.state.height, rect, level, grey.data(),
+      c.raster = &rasters.back();
+      if (c.mask) {
+        read_level_mask(*l.mask, doc.state.width, doc.state.height, rect, level, grey.data(),
                         static_cast<std::size_t>(rect.w), pool_);
-        masks.push_back(mask_from_bytes(rect.right(), rect.bottom(), l->mask->value, rect, grey.data(),
+        masks.push_back(mask_from_bytes(rect.right(), rect.bottom(), l.mask->value, rect, grey.data(),
                                         static_cast<std::size_t>(rect.w), pool_));
         c.mask = masks.back().get();
-        c.mask_value = l->mask->value;
       }
-      layers.push_back(c);
     }
     composite_region(layers, rect, blob.bytes(), stride, pool_);
   }

@@ -109,6 +109,8 @@ Upload: `asset.begin {size, chunk_bytes}` → `asset.chunk` for every chunk (any
 
 A raster node may carry `"mask": {"enabled": true, "default": 255, "generation": g}` (§5.8); absent = no mask. `nodes` is bottom-to-top. IDs are opaque strings issued by the worker (`L<n>` for layers, `D<n>` for documents) and never reused within a worker session. `generation` increases whenever the layer's pixels change. `bounds` is the bounding box of non-transparent pixels (empty layer: `w = h = 0`).
 
+**Layer groups.** `kind` is `"raster"`, `"text"` or `"group"`. `parent_id` is `null` at the top level, otherwise the id of the enclosing group. The tree is stored in the flat bottom-to-top list: a group's node comes directly **above** its contents, and the contents (children and their subtrees) are contiguous right below it. Siblings keep their relative order. The worker checks this after every transaction; a violation is `INTERNAL_ERROR` and the transaction is not applied. A group node has no pixels and no mask. Its `bounds` is the union of the bounds of all the pixel layers inside it, and its `generation` does not change when its contents change. Its `blend_mode` is `"pass-through"` (the Photoshop default for new groups) or one of the §6 modes, which isolates the group (§6).
+
 **Transaction** (SPEC-02; `edit-transaction.schema.json`):
 
 ```json
@@ -135,13 +137,13 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 
 **Open.** `document.open` sniffs `8BPS`. It reads PSD (version 1) and PSB (version 2) in RGB or Grayscale at 8 or 16 bits per channel, with raw, RLE, ZIP and ZIP-with-prediction channels. Other modes or depths are refused with `INVALID_ARGUMENT` and a message that names them, as is a damaged or truncated file. Layer records become layers in the same order (the first record is the bottom layer):
 - name (`luni` when present, otherwise the Pascal name read as MacRoman), position, pixels (cropped to the canvas), visibility;
-- opacity = `opacity · fill / 255²`, then multiplied by the opacity of every enclosing group;
+- opacity = `opacity · fill / 255²`;
 - blend mode (the 13 modes of §6; any other key becomes `normal`);
 - user layer mask (channel −2: rect, default colour, disabled flag).
 
-Group records (`lsct` 1/2/3) are dropped: their children stay in place, a hidden group hides its children, and a group's blend mode is lost. A PSD without layers opens as one `Background` layer from the composite image. 16-bit samples become `round(v · 255 / 65535)`.
+Group records become group nodes (§3). A divider record (`lsct` 3) opens a group, and the folder record (`lsct` 1 or 2) that follows its children closes it and carries the group's name, visibility, opacity and blend key: `pass` → `"pass-through"`, any other key → that mode (unknown keys → `normal`, reported). A divider left open at the top is closed there and reported. Open/closed folder state is not kept. A PSD without layers opens as one `Background` layer from the composite image. 16-bit samples become `round(v · 255 / 65535)`.
 
-**Export.** `document.export {format: "psd"}` writes a PSD, version 1, RGB 8-bit, with 4 channels and a negative layer count (the 4th composite channel is transparency). Each layer gets one record:
+**Export.** `document.export {format: "psd"}` writes a PSD, version 1, RGB 8-bit, with 4 channels and a negative layer count (the 4th composite channel is transparency). Each group is written as a divider record below its contents and a folder record (`lsct` 1, blend key `pass` for pass-through, its opacity and hidden flag) above them, as Photoshop does. Each other layer gets one record:
 - rect = its pixel bounds ∩ canvas, channels −1, 0, 1, 2 (+ −2 for a mask), RLE compressed;
 - blend key per §6, opacity `round(opacity · 255)`, the hidden flag;
 - a MacRoman Pascal name plus `luni`.
@@ -149,7 +151,7 @@ Group records (`lsct` 1/2/3) are dropped: their children stay in place, a hidden
 A mask is written with the rect of its stored tiles, its default colour and the disabled flag. The composite image is the §6 composite, **matted against white** like Photoshop's (`round((c·a + 255·(255 − a)) / 255)`, alpha in the 4th channel), and RLE compressed. Type layers are written as pixels. Opacity is stored in 8 bits, so a round trip rounds it to `k / 255`.
 
 **Reports.** `import_report` and `export_report` are `{preserved: [string], degraded: [string], lost: [string]}` (STD-021): human-readable lines, each list capped at 40 with an "… and N more" line. Import reports these:
-- degraded: flattened groups (with dropped group opacity or blend), type layers, smart objects and fill layers kept as pixels, vector masks and clipping ignored, unsupported blend modes, cropped pixels, 16-bit and Grayscale conversion;
+- degraded: unsupported group blend modes and unterminated groups, type layers, smart objects and fill layers kept as pixels, vector masks and clipping ignored, unsupported blend modes, cropped pixels, 16-bit and Grayscale conversion;
 - lost: adjustment layers and layer effects.
 
 Export reports type layers saved as pixels and a selection that is not saved.
@@ -158,16 +160,19 @@ Export reports type layers saved as pixels and a selection that is not saved.
 
 | op | target | args | binary |
 |---|---|---|---|
-| `layer.create` | — | `{name, index?, fill?: [r,g,b,a]}` (index counts from the bottom; default: above the top) | — |
-| `layer.delete` | layer | `{}` (the last layer cannot be deleted → `INVALID_ARGUMENT`) | — |
-| `layer.duplicate` | layer | `{name?}` (copy placed directly above) | — |
+| `layer.create` | — | `{name, index?, fill?: [r,g,b,a]}` (index counts from the bottom of the flat list; default: above the top). The new layer joins the parent of the node directly below it, so inserting above a group's top child puts it inside that group, and above a group node puts it beside the group | — |
+| `layer.delete` | layer | `{}` deletes the layer, or a group with everything inside it (deleting the last pixel layer → `INVALID_ARGUMENT`) | — |
+| `layer.duplicate` | layer | `{name?}` copy placed directly above; a group is copied with its contents (new ids) | — |
+| `layer.move` | layer or group | `{parent: id \| null, index}` moves the node and its contents into `parent` (a group; `null` = top level) at `index` among the parent's children, counted bottom to top after the node has been taken out (`index` = child count → top). Moving a group into itself or its own contents → `INVALID_ARGUMENT` | — |
+| `layer.group` | layer or group | `{name?, empty?: false}` puts a new pass-through group directly above the target and moves the target into it (Layer > Group Layers). With `empty: true` the group is created empty, beside the target | — |
+| `layer.ungroup` | group | `{}` deletes the group node; its children move to its parent in place (not a group → `INVALID_ARGUMENT`) | — |
 | `layer.rename` | layer | `{name}` | — |
 | `layer.opacity.set` | layer | `{opacity}` 0..1 | — |
 | `layer.visibility.set` | layer | `{visible}` | — |
-| `layer.blend.set` | layer | `{mode}` (§6) | — |
-| `layer.reorder` | layer | `{index}` | — |
-| `layer.translate` | layer | `{dx, dy}` integers; pixels moved outside the canvas are dropped | — |
-| `layer.merge_down` | layer | `{}` composites the layer onto the one below with its opacity and blend mode, then deletes it | — |
+| `layer.blend.set` | layer | `{mode}` (§6); `"pass-through"` only for groups (otherwise `INVALID_ARGUMENT`) | — |
+| `layer.reorder` | layer | `{index}` position in the flat list; a group moves with its contents, and the node takes the parent of the node it lands above (`layer.move` is the tree-aware form) | — |
+| `layer.translate` | layer | `{dx, dy}` integers; pixels moved outside the canvas are dropped; on a group, every pixel layer inside moves | — |
+| `layer.merge_down` | layer | `{}` composites the layer onto the one below with its opacity and blend mode, then deletes it. Groups, and a layer whose lower neighbour is not its sibling, → `UNSUPPORTED` | — |
 | `stroke.apply` | layer | §5 | — |
 | `fill.apply` | layer | `{color: [r,g,b,a], rect?}` (no `rect` = whole layer); normal source-over of the colour | — |
 | `pixels.clear` | layer | `{rect?}` | — |
@@ -195,6 +200,8 @@ Export reports type layers saved as pixels and a selection that is not saved.
 | `text.update` | text layer | `{text, rect, binary_index: 0}` §5.10 | raw RGBA8 |
 | `layer.rasterize` | text layer | `{}` the layer becomes `raster`, its pixels unchanged | — |
 | `pixels.move` | layer | `{dx, dy, fill?: [r,g,b,a]}` integers; moves the selected pixels §5.9 | — |
+
+Ops that read or write a layer's pixels (`stroke.apply`, `fill.*`, `pixels.*`, `gradient.apply`, `adjust.apply`, `filter.apply`, `layer.transform`, and `selection.wand` / `selection.from_alpha` whatever their `sample`) on a group → `INVALID_ARGUMENT` (`"the target is a layer group, which has no pixels"`); `mask.add` on a group → `UNSUPPORTED` (group masks are not in v1). `image.place` and `text.create` place the new layer by the `layer.create` rule.
 
 Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` too. Rects are document pixels, `{x, y, w, h}`, clipped to the canvas. Several ops with binaries in one request: the binary is `u32 count | (u32 len | bytes) × count`; with one binary op the binary is just that PNG (`binary_index` 0).
 
@@ -363,6 +370,12 @@ Co  = ao > 0 ? (as Cs' + ab Cb (1 - as)) / ao : 0
 ```
 
 `B` for the supported modes: `normal` (Cs), `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion` (W3C definitions), and `linear-dodge` (`min(1, Cb + Cs)`). Hidden layers and layers with opacity 0 are skipped.
+
+**Groups.** A hidden group, or one with opacity 0, skips everything inside it. Otherwise the group's contents are composited in order onto a group accumulator, and the result `(Cg, ag)` is combined with the backdrop `(Cb, ab)` that was current where the group starts:
+- **isolated** (any §6 mode): the accumulator starts transparent, and `(Cg, ag · opacity)` is composited onto the backdrop with the group's mode by the formulas above;
+- **pass-through**: the accumulator starts as a copy of the backdrop, so the children blend with the layers below the group directly. The group's opacity then mixes in premultiplied form: `ao = ab + (ag − ab) · o`, `Co = ao > 0 ? (Cb ab (1 − o) + Cg ag o) / ao : 0`. With `o = 1` this is exactly the children composited onto the backdrop.
+
+Groups nest. The worker (`composite_program` in `layer_tree.cpp`) and the page (`displayProgram` in `core/layerTree.ts`, run by the WGSL composite with a stack of 8 levels) build the same program of layer, begin and end entries, so the display matches `composite.read` within ±1.
 
 ## 7. Undo, history and journal
 

@@ -61,7 +61,6 @@ private:
   Json selection_record(const DocState &from, const DocState &to);
   Json mask_records(const DocState &from, const DocState &to);
   void persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected);
-  static Json nodes_json(const DocState &state);
   Reply step_history(const Json &payload, bool forward);
   std::vector<CompositeLayer> visible_layers(const Document &doc) const;
   std::vector<BinarySlice> binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary, MappedFile &mapped);

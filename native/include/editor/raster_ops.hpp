@@ -16,12 +16,17 @@ class Mask;
 
 using Rgba8 = std::array<std::uint8_t, 4>;
 
+enum class CompositeOp : std::uint8_t { Layer, Begin, End };
+
 struct CompositeLayer {
   const Raster *raster = nullptr;
   float opacity = 1.0f;
   BlendMode mode = BlendMode::Normal;
   const Mask *mask = nullptr;
   std::uint8_t mask_value = 255;
+  CompositeOp op = CompositeOp::Layer;
+  bool isolated = false;
+  std::size_t index = 0;
 };
 
 inline void over_pixel(std::uint8_t *d, const float *src, float as) {

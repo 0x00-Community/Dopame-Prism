@@ -116,6 +116,10 @@ bool get_bool(const Json &obj, const char *key) {
   return v.get<bool>();
 }
 
+bool get_bool_or(const Json &obj, const char *key, bool fallback) {
+  return has_field(obj, key) ? get_bool(obj, key) : fallback;
+}
+
 Rgba8 parse_color(const Json &value, std::size_t channels, const char *key) {
   if (!value.is_array() || value.size() != channels) {
     invalid(key, "must be an array of " + std::to_string(channels) + " integers 0..255");

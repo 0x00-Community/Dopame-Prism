@@ -2,6 +2,7 @@
 
 #include "editor/args.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/layer_tree.hpp"
 
 namespace editor {
 
@@ -17,6 +18,9 @@ void op_mask_add(OpContext &c, const Json &op, const Json &args) {
          "from must be \"reveal_all\", \"hide_all\", \"selection\" or \"selection_inverse\"");
   }
   Layer &layer = c.state.layers[idx];
+  if (layer.group) {
+    fail(StatusCode::Unsupported, "masks on layer groups are not supported yet");
+  }
   if (layer.mask) {
     fail(StatusCode::InvalidArgument, "layer " + layer.id + " already has a mask");
   }

@@ -3,8 +3,12 @@
 #include "editor/args.hpp"
 #include "editor/blend.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/layer_tree.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
+
+#include <algorithm>
+#include <unordered_map>
 
 namespace editor {
 
@@ -18,6 +22,7 @@ void op_layer_create(OpContext &c, const Json &args) {
   layer.name = get_string_or(args, "name", "Layer " + std::to_string(c.state.layers.size() + 1));
   layer.raster = Raster(c.state.width, c.state.height);
   std::size_t index = insert_index(c, args);
+  layer.parent = parent_for_insert(c.state, index);
   if (has_field(args, "fill")) {
     fill_raw(layer.raster, parse_color(args["fill"], 4, "fill"));
   }
@@ -25,25 +30,51 @@ void op_layer_create(OpContext &c, const Json &args) {
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
 }
 
-void op_layer_delete(OpContext &c, const Json &op) {
-  std::size_t idx = target_index(c, op);
-  if (c.state.layers.size() <= 1) {
-    fail(StatusCode::InvalidArgument, "the last layer cannot be deleted");
-  }
-  std::string id = c.state.layers[idx].id;
-  c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
+void forget(OpContext &c, const std::string &id) {
   c.rects.erase(id);
   c.mask_rects.erase(id);
   c.touched.erase(id);
 }
 
+void op_layer_delete(OpContext &c, const Json &op) {
+  std::size_t idx = target_index(c, op);
+  const std::size_t start = subtree_start(c.state, idx);
+  std::size_t remaining = 0;
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    if ((i < start || i > idx) && !c.state.layers[i].group) {
+      ++remaining;
+    }
+  }
+  if (remaining == 0) {
+    fail(StatusCode::InvalidArgument, "the last layer cannot be deleted");
+  }
+  for (std::size_t i = start; i <= idx; ++i) {
+    forget(c, c.state.layers[i].id);
+  }
+  c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(start),
+                       c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx) + 1);
+}
+
 void op_layer_duplicate(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
-  Layer copy = c.state.layers[idx];
-  copy.id = new_layer_id(c);
-  copy.name = get_string_or(args, "name", c.state.layers[idx].name + " copy");
-  c.touched.insert(copy.id);
-  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx + 1), std::move(copy));
+  const std::size_t start = subtree_start(c.state, idx);
+  std::vector<Layer> copies(c.state.layers.begin() + static_cast<std::ptrdiff_t>(start),
+                            c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx) + 1);
+  std::unordered_map<std::string, std::string> renamed;
+  for (Layer &l : copies) {
+    const std::string fresh = new_layer_id(c);
+    renamed[l.id] = fresh;
+    l.id = fresh;
+    c.touched.insert(fresh);
+  }
+  for (Layer &l : copies) {
+    if (auto it = renamed.find(l.parent); it != renamed.end()) {
+      l.parent = it->second;
+    }
+  }
+  copies.back().name = get_string_or(args, "name", c.state.layers[idx].name + " copy");
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx + 1),
+                        std::make_move_iterator(copies.begin()), std::make_move_iterator(copies.end()));
 }
 
 void op_layer_reorder(OpContext &c, const Json &op, const Json &args) {
@@ -53,20 +84,94 @@ void op_layer_reorder(OpContext &c, const Json &op, const Json &args) {
   if (to == idx) {
     return;
   }
-  Layer moved = std::move(c.state.layers[idx]);
+  const std::size_t start = subtree_start(c.state, idx);
+  if (to >= start && to <= idx) {
+    return;
+  }
+  std::vector<Layer> moving(std::make_move_iterator(c.state.layers.begin() + static_cast<std::ptrdiff_t>(start)),
+                            std::make_move_iterator(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx) + 1));
+  c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(start),
+                       c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx) + 1);
+  std::size_t at = to > idx ? to - moving.size() + 1 : to;
+  at = std::min(at, c.state.layers.size());
+  moving.back().parent = parent_for_insert(c.state, at);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(at),
+                        std::make_move_iterator(moving.begin()), std::make_move_iterator(moving.end()));
+}
+
+void op_layer_move(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  std::string parent;
+  if (has_field(args, "parent") && !args["parent"].is_null()) {
+    parent = get_string(args, "parent");
+    int p = find_layer(c.state, parent);
+    if (p < 0 || !c.state.layers[static_cast<std::size_t>(p)].group) {
+      fail(StatusCode::InvalidArgument, "parent " + parent + " is not a layer group");
+    }
+    const LayerIndex index = index_layers(c.state);
+    if (parent == c.state.layers[idx].id ||
+        has_ancestor(c.state, index, static_cast<std::size_t>(p), c.state.layers[idx].id)) {
+      fail(StatusCode::InvalidArgument, "a group cannot be moved into itself");
+    }
+  }
+  const std::int64_t index = get_int_in(args, "index", 0, static_cast<std::int64_t>(c.state.layers.size()));
+  move_subtree(c.state, idx, parent, static_cast<std::size_t>(index));
+}
+
+void op_layer_group(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  Layer group;
+  group.id = new_layer_id(c);
+  group.group = true;
+  group.name = get_string_or(args, "name",
+                             "Group " + std::to_string(std::count_if(c.state.layers.begin(), c.state.layers.end(),
+                                                                     [](const Layer &l) { return l.group; }) +
+                                                       1));
+  group.raster = Raster(c.state.width, c.state.height);
+  group.parent = c.state.layers[idx].parent;
+  if (!get_bool_or(args, "empty", false)) {
+    c.state.layers[idx].parent = group.id;
+  }
+  c.touched.insert(group.id);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx + 1), std::move(group));
+}
+
+void op_layer_ungroup(OpContext &c, const Json &op) {
+  std::size_t idx = target_index(c, op);
+  Layer &group = c.state.layers[idx];
+  if (!group.group) {
+    fail(StatusCode::InvalidArgument, "layer " + group.id + " is not a layer group");
+  }
+  const std::string id = group.id;
+  const std::string parent = group.parent;
+  for (Layer &l : c.state.layers) {
+    if (l.parent == id) {
+      l.parent = parent;
+    }
+  }
+  forget(c, id);
   c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
-  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
 }
 
 void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
-  translate_layer(c, idx, get_int(args, "dx"), get_int(args, "dy"));
+  const std::int64_t dx = get_int(args, "dx");
+  const std::int64_t dy = get_int(args, "dy");
+  for (std::size_t i = subtree_start(c.state, idx); i <= idx; ++i) {
+    if (!c.state.layers[i].group) {
+      translate_layer(c, i, dx, dy);
+    }
+  }
 }
 
 void op_layer_merge_down(OpContext &c, const Json &op) {
   std::size_t idx = target_index(c, op);
   if (idx == 0) {
     fail(StatusCode::InvalidArgument, "the bottom layer has no layer below");
+  }
+  if (c.state.layers[idx].group || c.state.layers[idx - 1].group ||
+      c.state.layers[idx - 1].parent != c.state.layers[idx].parent) {
+    fail(StatusCode::Unsupported, "merging layer groups is not supported yet");
   }
   Layer &upper = c.state.layers[idx];
   Layer &lower = c.state.layers[idx - 1];
@@ -81,9 +186,7 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   add_rect(c, lower.id, rect);
   std::string id = upper.id;
   c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
-  c.rects.erase(id);
-  c.mask_rects.erase(id);
-  c.touched.erase(id);
+  forget(c, id);
 }
 
 void op_layer_rename(OpContext &c, const Json &op, const Json &args) {
@@ -103,11 +206,21 @@ void op_layer_visibility_set(OpContext &c, const Json &op, const Json &args) {
 
 void op_layer_blend_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
-  BlendMode mode;
-  if (!parse_blend_mode(get_string(args, "mode"), mode)) {
-    fail(StatusCode::InvalidArgument, "unknown blend mode " + args["mode"].get<std::string>());
+  const std::string name = get_string(args, "mode");
+  Layer &layer = c.state.layers[idx];
+  if (name == "pass-through") {
+    if (!layer.group) {
+      fail(StatusCode::InvalidArgument, "pass-through is only for layer groups");
+    }
+    layer.pass_through = true;
+    return;
   }
-  c.state.layers[idx].blend = mode;
+  BlendMode mode;
+  if (!parse_blend_mode(name, mode)) {
+    fail(StatusCode::InvalidArgument, "unknown blend mode " + name);
+  }
+  layer.blend = mode;
+  layer.pass_through = false;
 }
 
 }
@@ -125,6 +238,9 @@ void add_layer_ops(OpTable &table) {
           {"layer.translate", [](OpContext &c, const Json &op, const Json &args) { op_layer_translate(c, op, args); },
            false},
           {"layer.merge_down", [](OpContext &c, const Json &op, const Json &) { op_layer_merge_down(c, op); }, false},
+          {"layer.move", [](OpContext &c, const Json &op, const Json &args) { op_layer_move(c, op, args); }, false},
+          {"layer.group", [](OpContext &c, const Json &op, const Json &args) { op_layer_group(c, op, args); }, false},
+          {"layer.ungroup", [](OpContext &c, const Json &op, const Json &) { op_layer_ungroup(c, op); }, false},
           {"layer.rename", [](OpContext &c, const Json &op, const Json &args) { op_layer_rename(c, op, args); }, false},
           {"layer.opacity.set",
            [](OpContext &c, const Json &op, const Json &args) { op_layer_opacity_set(c, op, args); }, false},

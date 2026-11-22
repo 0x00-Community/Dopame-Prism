@@ -27,6 +27,7 @@ double get_number(const Json &obj, const char *key);
 double get_number_or(const Json &obj, const char *key, double fallback);
 double get_unit(const Json &obj, const char *key, double fallback, bool required);
 bool get_bool(const Json &obj, const char *key);
+bool get_bool_or(const Json &obj, const char *key, bool fallback);
 Rgba8 parse_color(const Json &value, std::size_t channels, const char *key);
 IRect parse_rect(const Json &value, const IRect &canvas, const char *key);
 

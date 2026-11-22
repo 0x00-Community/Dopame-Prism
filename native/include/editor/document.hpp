@@ -31,6 +31,9 @@ struct Layer {
   std::optional<LayerMask> mask;
   std::optional<Json> text;
   std::uint64_t text_version = 0;
+  bool group = false;
+  bool pass_through = true;
+  std::string parent;
 };
 
 struct DocState {
@@ -98,7 +101,7 @@ std::uint64_t assign_generations(DocState &to, const Affected &affected, std::ui
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
 std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to);
 Json selection_json(const DocState &state);
-Json layer_json(const Layer &layer);
+Json nodes_json(const DocState &state);
 Json snapshot_json(const Document &doc);
 Json affected_json(const Affected &affected);
 Json rect_json(const IRect &rect);
