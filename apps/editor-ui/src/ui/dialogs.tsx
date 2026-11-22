@@ -5,6 +5,7 @@ import { store, useDoc } from '../core/store.ts'
 import { Check } from './chrome.tsx'
 import { defaultAdjustment } from '../core/adjustments.ts'
 import type { Adjustment, AdjustKind, FilterPreview } from '../core/types.ts'
+import type { SelectionMode } from '../core/store.ts'
 import { AdjustControls, NumberBox } from './adjustControls.tsx'
 import { Dropdown, Field, Icon, Slider } from './widgets.tsx'
 
@@ -119,6 +120,135 @@ export function FeatherDialog() {
         <div className="dialog-actions">
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" disabled={!valid} onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// A column of radio buttons (Photoshop's "Operation" groups).
+function Radios<T extends string>({ value, options, onChange }: { value: T; options: readonly { id: T; label: string; disabled?: boolean }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="radios">
+      {options.map((o) => (
+        <span key={o.id} className={['radio', o.id === value ? 'on' : '', o.disabled ? 'disabled' : ''].join(' ')} onPointerUp={() => !o.disabled && onChange(o.id)}>
+          <span className="radio-dot" />
+          {o.label}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+const NEW_CHANNEL = '__new__'
+
+// Select > Save Selection (Photoshop's dialog: destination, then operation).
+export function SaveSelectionDialog() {
+  const doc = useDoc()
+  const channels = (doc?.channels ?? []).filter((c) => !c.quick_mask)
+  const [channel, setChannel] = useState<string>(NEW_CHANNEL)
+  const [name, setName] = useState('')
+  const [mode, setMode] = useState<SelectionMode>('replace')
+  const isNew = channel === NEW_CHANNEL
+  const ok = () => {
+    close()
+    actions.saveSelection(isNew ? { name: name.trim() } : { channel, mode })
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog small">
+        <div className="dialog-title">Save Selection</div>
+        <div className="dialog-body column">
+          <div className="dialog-section">Destination</div>
+          <div className="dialog-form column">
+            <Field label="Document:">
+              <Dropdown value="doc" options={[{ id: 'doc', label: doc?.snapshot.name ?? '' }]} onChange={() => {}} width={180} />
+            </Field>
+            <Field label="Channel:">
+              <Dropdown
+                value={channel}
+                options={[{ id: NEW_CHANNEL, label: 'New', group: 0 }, ...channels.map((c) => ({ id: c.id, label: c.name, group: 1 }))]}
+                onChange={(v) => {
+                  setChannel(v)
+                  setMode('replace')
+                }}
+                width={180}
+              />
+            </Field>
+            <Field label="Name:">
+              <input value={isNew ? name : ''} disabled={!isNew} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+            </Field>
+          </div>
+          <div className="dialog-section">Operation</div>
+          <Radios<SelectionMode>
+            value={mode}
+            onChange={setMode}
+            options={[
+              { id: 'replace', label: isNew ? 'New Channel' : 'Replace Channel' },
+              { id: 'add', label: 'Add to Channel', disabled: isNew },
+              { id: 'subtract', label: 'Subtract from Channel', disabled: isNew },
+              { id: 'intersect', label: 'Intersect with Channel', disabled: isNew },
+            ]}
+          />
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Select > Load Selection: source channel, invert, then how it meets the current selection.
+export function LoadSelectionDialog() {
+  const doc = useDoc()
+  const channels = (doc?.channels ?? []).filter((c) => !c.quick_mask)
+  const [channel, setChannel] = useState<string>(channels[0]?.id ?? '')
+  const [invert, setInvert] = useState(false)
+  const [mode, setMode] = useState<SelectionMode>('replace')
+  const hasSelection = !!doc?.selection
+  const ok = () => {
+    if (!channel) return
+    close()
+    actions.loadSelection(channel, mode, invert)
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog small">
+        <div className="dialog-title">Load Selection</div>
+        <div className="dialog-body column">
+          <div className="dialog-section">Source</div>
+          <div className="dialog-form column">
+            <Field label="Document:">
+              <Dropdown value="doc" options={[{ id: 'doc', label: doc?.snapshot.name ?? '' }]} onChange={() => {}} width={180} />
+            </Field>
+            <Field label="Channel:">
+              <Dropdown value={channel} options={channels.map((c) => ({ id: c.id, label: c.name }))} onChange={setChannel} width={180} />
+            </Field>
+            <Check label="Invert" checked={invert} onChange={setInvert} />
+          </div>
+          <div className="dialog-section">Operation</div>
+          <Radios<SelectionMode>
+            value={mode}
+            onChange={setMode}
+            options={[
+              { id: 'replace', label: 'New Selection' },
+              { id: 'add', label: 'Add to Selection', disabled: !hasSelection },
+              { id: 'subtract', label: 'Subtract from Selection', disabled: !hasSelection },
+              { id: 'intersect', label: 'Intersect with Selection', disabled: !hasSelection },
+            ]}
+          />
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" disabled={!channel} onPointerUp={ok}>
             OK
           </button>
         </div>

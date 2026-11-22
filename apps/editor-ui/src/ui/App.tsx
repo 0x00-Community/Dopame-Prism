@@ -12,6 +12,8 @@ import {
   CompatDialog,
   CurvesDialog,
   FeatherDialog,
+  LoadSelectionDialog,
+  SaveSelectionDialog,
   GaussianBlurDialog,
   HueSaturationDialog,
   ImageSizeDialog,
@@ -114,6 +116,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'w') return actions.closeDocument(), true
     if (key === 'a') return actions.selectAll(), true
     if (key === 'd' && !e.shiftKey) return actions.deselect(), true
+    if (key === 'd' && e.shiftKey) return actions.reselect(), true
     if (key === 'i' && e.shiftKey) return actions.invertSelection(), true
     if (key === 'i' && store.doc) return actions.applyAdjust({ kind: 'invert', params: {} }), true
     if (key === 'u' && e.shiftKey && store.doc) return actions.applyAdjust({ kind: 'desaturate', params: {} }), true
@@ -135,6 +138,7 @@ function shortcut(e: KeyboardEvent): boolean {
   const picked = /^[a-z]$/.test(key) ? toolForKey(key, e.shiftKey) : null
   if (picked) return chooseTool(picked), true
   if (key === 'x') return actions.swapColors(), true
+  if (key === 'q' && store.doc) return actions.toggleQuickMask(), true
   if (key === 'd') return actions.resetColors(), true
   if (key === 'backspace' || key === 'delete') return actions.clearSelection(), true
   if (key === 'escape') return store.set({ menu: null, dialog: null }), true
@@ -188,6 +192,8 @@ export function App() {
       {dialog === 'imageSize' ? <ImageSizeDialog /> : null}
       {dialog === 'canvasSize' ? <CanvasSizeDialog /> : null}
       {dialog === 'feather' ? <FeatherDialog /> : null}
+      {dialog === 'saveSelection' ? <SaveSelectionDialog /> : null}
+      {dialog === 'loadSelection' ? <LoadSelectionDialog /> : null}
       {dialog === 'levels' ? <LevelsDialog /> : null}
       {dialog === 'hueSaturation' ? <HueSaturationDialog /> : null}
       {dialog === 'threshold' ? <ThresholdDialog /> : null}

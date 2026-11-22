@@ -422,6 +422,18 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       continue;
     }
     if (m.visible == 0u || m.opacity <= 0.0) { continue; }
+    if (m.op == 4u) {
+      // Quick Mask (protocol §5.15): Photoshop's overlay, red at the meta's opacity
+      // (50 %) over what is not selected; the brush preview paints the channel.
+      let qa = vec2<i32>(floor(vec2<f32>(o * n) / nf));
+      var nm = maskAt(m.slot, P.level, qa, m.maskValue);
+      if (i == P.activeIndex && P.tool != 0u && P.editMask == 1u) {
+        let s = strokeBlock(qa) * P.strokeOpacity * selAtL(qa);
+        nm = nm + (P.gray - nm) * s;
+      }
+      acc = over(acc, vec4<f32>(1.0, 0.0, 0.0, 1.0 - nm), m.opacity, 0u);
+      continue;
+    }
     if (m.op == 3u) {
       // Adjustment layer (protocol §6): adjust the 8-bit colour composited so far,
       // blend it back at coverage opacity * mask as over an opaque backdrop; alpha

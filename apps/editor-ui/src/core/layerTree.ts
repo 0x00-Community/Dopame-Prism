@@ -36,6 +36,9 @@ export function pixelSubtree(nodes: readonly LayerNode[], id: string): string[] 
   return nodes.filter((n) => !isGroup(n) && isInside(nodes, n.id, id)).map((n) => n.id)
 }
 
+// The display pseudo-layer that shows the Quick Mask channel (protocol §5.15).
+export const QUICK_MASK_LAYER = '::quickmask'
+
 export const NO_LOCKS: LayerLocks = { transparent: false, pixels: false, position: false, all: false }
 
 // A layer's locks as the worker applies them (protocol §5.14): its own or any

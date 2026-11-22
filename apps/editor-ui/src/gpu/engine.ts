@@ -345,7 +345,7 @@ export class DocGpu implements DisplayBackend {
     const rect = this.#visible
     for (const meta of this.#order) {
       const op = meta.op ?? 'layer'
-      if (!meta.visible || (op !== 'layer' && op !== 'adjust')) continue
+      if (!meta.visible || (op !== 'layer' && op !== 'adjust' && op !== 'quickmask')) continue
       const slot = this.#slots.get(meta.id)
       if (slot === undefined) continue
       const transformed = this.#transforms.has(meta.id)
@@ -658,7 +658,7 @@ export class DocGpu implements DisplayBackend {
       })
     this.#order = [...order]
     this.#activeId = activeId
-    for (const meta of order) if ((meta.op ?? 'layer') === 'layer' || meta.op === 'adjust') this.slotOf(meta.id)
+    for (const meta of order) if ((meta.op ?? 'layer') === 'layer' || meta.op === 'adjust' || meta.op === 'quickmask') this.slotOf(meta.id)
     if (changed) this.#writeLayerLuts()
     if (changed) this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
@@ -1131,7 +1131,7 @@ export class DocGpu implements DisplayBackend {
       mu[base + 10] = transform?.smooth ? 1 : 0
       mu[base + 11] = meta.mask
       mf[base + 12] = meta.maskValue / 255
-      mu[base + 13] = meta.op === 'begin' ? 1 : meta.op === 'end' ? 2 : meta.op === 'adjust' ? 3 : 0
+      mu[base + 13] = meta.op === 'begin' ? 1 : meta.op === 'end' ? 2 : meta.op === 'adjust' ? 3 : meta.op === 'quickmask' ? 4 : 0
       mu[base + 14] = meta.isolated ? 1 : 0
       if (meta.op === 'adjust' && meta.adjust) {
         const au = adjustUniform(meta.adjust, this.#layerLuts.get(meta.id) ?? 0)

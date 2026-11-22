@@ -73,6 +73,8 @@ export interface AppState {
     | 'imageSize'
     | 'canvasSize'
     | 'feather'
+    | 'saveSelection'
+    | 'loadSelection'
     | 'levels'
     | 'hueSaturation'
     | 'threshold'

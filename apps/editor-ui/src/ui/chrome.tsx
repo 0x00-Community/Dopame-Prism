@@ -133,11 +133,16 @@ function menus(): Array<[string, MenuEntry[]]> {
       [
         { label: 'All', keys: '⌘A', run: actions.selectAll, disabled: !hasDoc },
         { label: 'Deselect', keys: '⌘D', run: actions.deselect, disabled: !hasSelection },
-        { label: 'Reselect', keys: '⇧⌘D', disabled: true },
+        { label: 'Reselect', keys: '⇧⌘D', run: actions.reselect, disabled: !store.doc?.canReselect },
         { label: 'Inverse', keys: '⇧⌘I', run: actions.invertSelection, disabled: !hasSelection },
         'separator',
         { label: 'Feather…', keys: '⇧F6', run: () => store.set({ dialog: 'feather' }), disabled: !hasSelection },
         { label: 'Select and Mask…', keys: '⌥⌘R', disabled: true },
+        'separator',
+        { label: 'Edit in Quick Mask Mode', keys: 'Q', check: !!store.doc?.quickMask, run: actions.toggleQuickMask, disabled: !hasDoc },
+        'separator',
+        { label: 'Load Selection…', run: () => store.set({ dialog: 'loadSelection' }), disabled: !store.doc || store.doc.quickMask !== null || !store.doc.channels.some((c) => !c.quick_mask) },
+        { label: 'Save Selection…', run: () => store.set({ dialog: 'saveSelection' }), disabled: !hasSelection || !!store.doc?.quickMask },
       ],
     ],
     [
@@ -359,7 +364,18 @@ export function Toolbar() {
           <span />
         </span>
       </div>
+      <QuickMaskButton />
     </aside>
+  )
+}
+
+// Below the color chips, as in Photoshop: toggles Quick Mask mode (Q).
+function QuickMaskButton() {
+  const on = !!useDoc()?.quickMask
+  return (
+    <button className={on ? 'tool quick-mask active' : 'tool quick-mask'} title="Edit in Quick Mask Mode (Q)" aria-label="Quick Mask" onPointerDown={() => actions.toggleQuickMask()}>
+      <span className="quick-mask-icon" />
+    </button>
   )
 }
 

@@ -111,6 +111,17 @@ export interface Snapshot {
   readonly working_color_space: string
   readonly nodes: readonly LayerNode[]
   readonly selection?: { readonly bounds: Rect; readonly generation: number } | null
+  readonly channels?: readonly ChannelInfo[]
+  readonly can_reselect?: boolean
+}
+
+// An alpha channel (protocol §5.15); the Quick Mask is the one with `quick_mask`.
+export interface ChannelInfo {
+  readonly id: string
+  readonly name: string
+  readonly default: number
+  readonly generation: number
+  readonly quick_mask: boolean
 }
 
 export interface Receipt {
@@ -124,6 +135,8 @@ export interface Receipt {
     readonly structure: boolean
     readonly rects: readonly ({ layer_id: string; channel?: 'pixels' | 'mask' | 'shadow' | 'stroke' | 'fill' } & Rect)[]
     readonly selection?: boolean
+    readonly channels?: boolean
+    readonly channel_rects?: readonly ({ channel_id: string } & Rect)[]
   }
   readonly snapshot: Snapshot
 }

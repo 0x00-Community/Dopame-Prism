@@ -6,7 +6,7 @@ import { downloadAsset, releaseAsset, uploadFile } from './assets.ts'
 import type { DisplayFactory } from './display.ts'
 import { perf } from './perf.ts'
 import { ADJUST_LABELS, adjustArgs, defaultAdjustment } from './adjustments.ts'
-import { effectiveLocks, isAdjustment, isGroup, NO_LOCKS, ownsPixels, positionLocked } from './layerTree.ts'
+import { effectiveLocks, isAdjustment, isGroup, NO_LOCKS, ownsPixels, positionLocked, QUICK_MASK_LAYER } from './layerTree.ts'
 import { hasEffects, type StylePage } from './styles.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
@@ -39,6 +39,8 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
     store.set({ status })
     return null
   }
+  // In Quick Mask mode paint goes to the channel, whatever the layer is.
+  if (doc.channelTarget) return guard.mask ? refuse('This command does not work in Quick Mask mode yet.') : layer
   if (guard.group && isGroup(layer)) return refuse(`Could not ${guard.group} because the target layer is a group.`)
   if (guard.group && isAdjustment(layer) && !doc.maskTarget) return refuse(`Could not ${guard.group} because the target layer is an adjustment layer.`)
   if (guard.hidden && !layer.visible) return refuse(`Could not ${guard.hidden} because the target layer is hidden.`)
@@ -52,6 +54,7 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
 // On the mask only "lock all" applies; on pixels, the listed locks.
 function lockRefusal(doc: DocumentSession, id: string, refuse: readonly LockName[]): boolean {
   const locks = effectiveLocks(doc.layers, id)
+  if (doc.channelTarget) return false
   if (locks.all) return true
   if (doc.maskTarget) return false
   return refuse.some((k) => (k === 'position' ? positionLocked(doc.layers, id) : locks[k]))
@@ -87,8 +90,14 @@ export interface StrokeCommit {
 }
 
 export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean): void {
+  const label = stroke.tool === 'eraser' ? 'Eraser' : 'Brush Tool'
+  if (doc.channelTarget) {
+    const args = { ...stroke, color: [...stroke.color], ...channelArg(doc) }
+    void commitLocal(doc, label, [op('stroke.apply', layerId, args)], QUICK_MASK_LAYER, true)
+    return
+  }
   const args = { ...stroke, color: [...stroke.color], ...(onMask ? ({ channel: 'mask' } as const) : {}) }
-  void commitLocal(doc, stroke.tool === 'eraser' ? 'Eraser' : 'Brush Tool', [op('stroke.apply', layerId, args)], layerId, onMask)
+  void commitLocal(doc, label, [op('stroke.apply', layerId, args)], layerId, onMask)
 }
 
 async function guarded<T>(work: () => Promise<T>): Promise<T | undefined> {
@@ -445,7 +454,8 @@ export function fillSelection(which: 'fg' | 'bg' = 'fg'): void {
   void guarded(() => doc.commit('Fill', [op('fill.apply', doc.activeLayerId, { color: [...color, 255], ...channelArg(doc) })]))
 }
 
-function channelArg(doc: DocumentSession): { channel?: 'mask' } {
+function channelArg(doc: DocumentSession): { channel?: 'mask' | 'alpha'; channel_id?: string } {
+  if (doc.channelTarget) return { channel: 'alpha', channel_id: doc.channelTarget }
   return doc.maskTarget ? { channel: 'mask' } : {}
 }
 
@@ -502,8 +512,8 @@ export function clearSelection(): void {
   const doc = store.doc
   if (!doc) return
   if (lockBlocks(doc, ['pixels', 'transparent'], 'complete the Clear command')) return
-  if (doc.maskTarget) {
-    void guarded(() => doc.commit('Clear', [op('fill.apply', doc.activeLayerId, { color: [...store.state.bg, 255], channel: 'mask' })]))
+  if (doc.maskTarget || doc.channelTarget) {
+    void guarded(() => doc.commit('Clear', [op('fill.apply', doc.activeLayerId, { color: [...store.state.bg, 255], ...channelArg(doc) })]))
     return
   }
   void guarded(() => doc.commit('Clear', [op('pixels.clear', doc.activeLayerId, {})]))
@@ -542,6 +552,47 @@ export function selectAll(): void {
 
 export function deselect(): void {
   if (store.doc?.selection) selectionOp('Deselect', 'selection.clear', {})
+}
+
+export function reselect(): void {
+  if (store.doc?.canReselect) selectionOp('Reselect', 'selection.reselect', {})
+}
+
+// Q / the toolbar button / Select > Edit in Quick Mask Mode.
+export function toggleQuickMask(): void {
+  const doc = store.doc
+  if (!doc) return
+  if (!doc.quickMask) {
+    void selectionOp('Quick Mask', 'quickmask.enter', {})
+    return
+  }
+  void selectionOp('Clear Quick Mask', 'quickmask.exit', {}).then(() => {
+    if (store.doc === doc && !doc.quickMask && !doc.selection) store.set({ status: 'No pixels are selected.' })
+  })
+}
+
+// Select > Save Selection: a new channel, or combined into an existing one.
+export function saveSelection(target: { name: string } | { channel: string; mode: SelectionMode }): void {
+  const doc = store.doc
+  if (!doc || !doc.selection) return
+  const args = 'name' in target ? (target.name ? { name: target.name } : {}) : { channel_id: target.channel, mode: target.mode }
+  void selectionOp('Save Selection', 'channel.save', args)
+}
+
+// Select > Load Selection and Cmd-click on a channel thumbnail.
+export function loadSelection(channel: string, mode: SelectionMode = 'replace', invert = false): void {
+  void selectionOp('Load Selection', 'selection.load', { channel_id: channel, mode, ...(invert ? { invert } : {}) })
+}
+
+export function renameChannel(channel: string, name: string): void {
+  const doc = store.doc
+  const old = doc?.channels.find((c) => c.id === channel)
+  if (!doc || !old || !name || old.name === name) return
+  void selectionOp('Channel Properties', 'channel.rename', { channel_id: channel, name })
+}
+
+export function deleteChannel(channel: string): void {
+  void selectionOp('Delete Channel', 'channel.delete', { channel_id: channel })
 }
 
 export function invertSelection(): void {
@@ -714,7 +765,7 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
 export function previewAdjust(adj: Adjustment | null): void {
   const doc = store.doc
   if (!doc) return
-  doc.display.setAdjust(adj && !doc.maskTarget ? doc.activeLayerId : null, adj)
+  doc.display.setAdjust(adj && !doc.maskTarget && !doc.channelTarget ? doc.activeLayerId : null, adj)
   viewport.invalidate()
 }
 
@@ -727,8 +778,8 @@ export function applyAdjust(adj: Adjustment): void {
     viewport.invalidate()
     return
   }
-  if (doc.maskTarget) {
-    void guarded(() => doc.commit(ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, { ...adjustArgs(adj), channel: 'mask' })])).then(() =>
+  if (doc.maskTarget || doc.channelTarget) {
+    void guarded(() => doc.commit(ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, { ...adjustArgs(adj), ...channelArg(doc) })])).then(() =>
       viewport.invalidate(),
     )
     return

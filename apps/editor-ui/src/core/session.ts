@@ -3,8 +3,8 @@ import type { AssetRef } from './assets.ts'
 import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
 import type { EditOp } from './ops.ts'
-import { displayProgram, effectId, effectLayers, isAdjustment, isGroup, ownsPixels, parseEffectId } from './layerTree.ts'
-import { type Adjustment, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
+import { displayProgram, effectId, effectLayers, isAdjustment, isGroup, ownsPixels, parseEffectId, QUICK_MASK_LAYER } from './layerTree.ts'
+import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
 
 export interface Thumb {
   readonly width: number
@@ -111,7 +111,12 @@ export class DocumentSession {
   #attachLoader(): void {
     this.display.setLoader(
       async (layerId, kind, level, rect) => {
-        const reply = kind === 'mask' ? await call<{ rect: Rect }>('mask.read', { document_id: this.id, layer_id: layerId, rect, level }) : await this.#readPixels(layerId, rect, level)
+        const reply =
+          kind !== 'mask'
+            ? await this.#readPixels(layerId, rect, level)
+            : layerId === QUICK_MASK_LAYER
+              ? await call<{ rect: Rect }>('channel.read', { document_id: this.id, channel_id: 'Q', rect, level })
+              : await call<{ rect: Rect }>('mask.read', { document_id: this.id, layer_id: layerId, rect, level })
         const got = reply.result.rect
         return got.w === rect.w && got.h === rect.h ? reply.bin : null
       },
@@ -254,6 +259,7 @@ export class DocumentSession {
     perf.span('doc', 'load', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height, layers: this.snapshot.nodes.length })
     await this.refreshHistory()
     this.#requestThumbs(this.#slotNodes.map((n) => n.id))
+    this.requestChannelThumbs()
   }
 
   #pushLayers(): void {
@@ -261,7 +267,78 @@ export class DocumentSession {
     const effects = new Set(program.filter((m) => parseEffectId(m.id)).map((m) => m.id))
     for (const id of this.#effects) if (!effects.has(id)) this.display.release(id)
     this.#effects = effects
-    this.display.setLayers(program, this.activeLayerId)
+    const quick = this.quickMask
+    if (quick) program.push({ id: QUICK_MASK_LAYER, visible: true, opacity: 0.5, mode: 0, mask: 1, maskValue: quick.default, op: 'quickmask' })
+    else if (this.#quickShown) this.display.release(QUICK_MASK_LAYER)
+    this.#quickShown = !!quick
+    this.display.setLayers(program, quick ? QUICK_MASK_LAYER : this.activeLayerId)
+  }
+
+  #quickShown = false
+
+  get channels(): readonly ChannelInfo[] {
+    return this.snapshot.channels ?? []
+  }
+
+  // Quick Mask mode: the channel exists while it lasts (protocol §5.15).
+  get quickMask(): ChannelInfo | null {
+    return this.channels.find((c) => c.quick_mask) ?? null
+  }
+
+  // The alpha channel paint ops target instead of the layer (only the Quick Mask for now).
+  get channelTarget(): string | null {
+    return this.quickMask?.id ?? null
+  }
+
+  get canReselect(): boolean {
+    return !!this.snapshot.can_reselect && !this.quickMask
+  }
+
+  readonly channelThumbs = new Map<string, Thumb>()
+  // The composite's red, green and blue as grey thumbnails, then RGB itself.
+  colorThumbs: { rgb: Thumb; r: Thumb; g: Thumb; b: Thumb } | null = null
+  #channelsTimer: ReturnType<typeof setTimeout> | null = null
+
+  // Channels panel thumbnails: the composite and each alpha channel, read at a coarse
+  // level and boxed down to 64 px.
+  requestChannelThumbs(): void {
+    if (this.#channelsTimer) return
+    this.#channelsTimer = setTimeout(() => {
+      this.#channelsTimer = null
+      void this.#channelThumbs().then(() => this.changed())
+    }, 200)
+  }
+
+  async #channelThumbs(): Promise<void> {
+    const { width, height } = this.snapshot
+    let level = 0
+    while (level < 4 && Math.max(width, height) >> level > 256) level++
+    const rect = { x: 0, y: 0, w: Math.ceil(width / 2 ** level), h: Math.ceil(height / 2 ** level) }
+    try {
+      const comp = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect, level })
+      const got = comp.result.rect
+      const rgba = boxThumb(comp.bin, got.w, got.h, 4, 64)
+      const grey = (c: number): Thumb => {
+        const out = new Uint8ClampedArray(rgba.data.length)
+        for (let i = 0; i < out.length; i += 4) {
+          const v = rgba.data[i + c]!
+          out.set([v, v, v, 255], i)
+        }
+        return { ...rgba, data: out }
+      }
+      this.colorThumbs = { rgb: rgba, r: grey(0), g: grey(1), b: grey(2) }
+      const keep = new Set<string>()
+      for (const ch of this.channels) {
+        keep.add(ch.id)
+        if (this.channelThumbs.get(ch.id)?.generation === ch.generation) continue
+        const reply = await call<{ rect: Rect }>('channel.read', { document_id: this.id, channel_id: ch.id, rect, level })
+        const r = reply.result.rect
+        this.channelThumbs.set(ch.id, { ...boxThumb(reply.bin, r.w, r.h, 1, 64), generation: ch.generation })
+      }
+      for (const id of [...this.channelThumbs.keys()]) if (!keep.has(id)) this.channelThumbs.delete(id)
+    } catch (error) {
+      console.log(`[editor] channel thumbnails: ${String(error)}`)
+    }
   }
 
 
@@ -342,7 +419,7 @@ export class DocumentSession {
       }
     }
     const maskJob = this.#readMask(receipt.snapshot)
-    const layerMaskJob = this.#readLayerMasks(receipt.snapshot, receipt.affected.rects, newer && options.localMask ? (local ?? null) : null)
+    const layerMaskJob = this.#readLayerMasks(receipt.snapshot, receipt.affected.rects, newer && options.localMask ? (local ?? null) : null, receipt.affected.channel_rects)
     await runLimited(jobs, PARALLEL)
     const mask = await maskJob
     const layerMasks = await layerMaskJob
@@ -373,6 +450,7 @@ export class DocumentSession {
     perf.span('sync', 'receipt', performance.now() - t0, { fetchMs: tFetched - t0, bytes: fetched.reduce((n, f) => n + f.rgba.byteLength, 0), skipped: newer })
     await this.refreshHistory()
     this.#requestThumbs([...new Set([...receipt.affected.objects, ...receipt.affected.created])])
+    if (receipt.affected.channels || receipt.affected.rects.length > 0) this.requestChannelThumbs()
     this.changed()
   }
 
@@ -380,6 +458,7 @@ export class DocumentSession {
     snapshot: Snapshot,
     rects: Receipt['affected']['rects'],
     skip: string | null,
+    channelRects: Receipt['affected']['channel_rects'] = [],
   ): Promise<Array<{ layer: string; rect: Rect; bytes: Uint8Array | null; generation: number; value: number }>> {
     const out: Array<{ layer: string; rect: Rect; bytes: Uint8Array | null; generation: number; value: number }> = []
     const full = { x: 0, y: 0, w: snapshot.width, h: snapshot.height }
@@ -404,6 +483,28 @@ export class DocumentSession {
         })
       }
       out.push({ layer: node.id, rect: region, bytes, generation: node.mask.generation, value: node.mask.default })
+    }
+    // The Quick Mask channel, shown through the same mask pages as a layer mask.
+    const quick = snapshot.channels?.find((c) => c.quick_mask)
+    const knownQuick = this.#layerMaskGen.get(QUICK_MASK_LAYER)
+    if (!quick) {
+      if (knownQuick !== undefined) out.push({ layer: QUICK_MASK_LAYER, rect: full, bytes: null, generation: -1, value: 255 })
+    } else if (knownQuick !== quick.generation && skip !== QUICK_MASK_LAYER) {
+      const own = (channelRects ?? []).filter((r) => r.channel_id === quick.id && r.w > 0 && r.h > 0)
+      const region = knownQuick !== undefined && own.length > 0 ? own.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })).reduce(unionRect) : full
+      const bytes = new Uint8Array(region.w * region.h)
+      const rows = Math.max(1, Math.floor(MASK_BYTES / region.w))
+      const parts: Array<() => Promise<void>> = []
+      for (let y = region.y; y < region.y + region.h; y += rows) {
+        const part = { x: region.x, y, w: region.w, h: Math.min(rows, region.y + region.h - y) }
+        parts.push(async () => {
+          const reply = await call<{ rect: Rect }>('channel.read', { document_id: this.id, channel_id: quick.id, rect: part })
+          const got = reply.result.rect
+          for (let r = 0; r < got.h; r++) bytes.set(reply.bin.subarray(r * got.w, (r + 1) * got.w), (got.y - region.y + r) * region.w + (got.x - region.x))
+        })
+      }
+      jobs.push(...parts)
+      out.push({ layer: QUICK_MASK_LAYER, rect: region, bytes, generation: quick.generation, value: quick.default })
     }
     await runLimited(jobs, PARALLEL)
     return out
@@ -555,4 +656,39 @@ async function runLimited(jobs: readonly (() => Promise<void>)[], limit: number)
     }
   })
   await Promise.all(lanes)
+}
+
+// A thumbnail of `max` px on the long side from rows of `channels` bytes per pixel,
+// each output pixel the mean of its box (grey input becomes grey RGBA).
+function boxThumb(src: Uint8Array, w: number, h: number, channels: 1 | 4, max: number): Thumb {
+  const scale = Math.max(1, Math.max(w, h) / max)
+  const tw = Math.max(1, Math.round(w / scale))
+  const th = Math.max(1, Math.round(h / scale))
+  const data = new Uint8ClampedArray(tw * th * 4)
+  for (let ty = 0; ty < th; ty++) {
+    const y0 = Math.floor((ty * h) / th)
+    const y1 = Math.max(y0 + 1, Math.floor(((ty + 1) * h) / th))
+    for (let tx = 0; tx < tw; tx++) {
+      const x0 = Math.floor((tx * w) / tw)
+      const x1 = Math.max(x0 + 1, Math.floor(((tx + 1) * w) / tw))
+      const sum: [number, number, number, number] = [0, 0, 0, 0]
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * w + x) * channels
+          if (channels === 1) {
+            sum[0] += src[i]!
+          } else {
+            const a = src[i + 3]!
+            // over white, as Photoshop's channel thumbnails show transparent areas
+            for (let c = 0; c < 3; c++) sum[c as 0 | 1 | 2] += (src[i + c]! * a + 255 * (255 - a)) / 255
+          }
+        }
+      }
+      const n = (y1 - y0) * (x1 - x0)
+      const o = (ty * tw + tx) * 4
+      if (channels === 1) data.set([sum[0] / n, sum[0] / n, sum[0] / n, 255], o)
+      else data.set([sum[0] / n, sum[1] / n, sum[2] / n, 255], o)
+    }
+  }
+  return { width: tw, height: th, data, generation: 0 }
 }

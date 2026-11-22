@@ -529,7 +529,7 @@ export function Viewport() {
     }
     if (active === 'brush' || active === 'eraser') {
       const settings = active === 'eraser' ? store.state.eraser : store.state.brush
-      const onMask = d.maskTarget
+      const onMask = d.maskTarget || !!d.channelTarget
       const fg = onMask && active === 'eraser' ? store.state.bg : store.state.fg
       const style = { tool: active, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent } as const
       const path = new DabPath(settings.size)
@@ -637,7 +637,7 @@ export function Viewport() {
         {docs.map((d) => (
           <div key={d.id} className={d.id === doc?.id ? 'doc-tab active' : 'doc-tab'} onPointerDown={() => store.set({ activeDoc: d.id })}>
             <span>
-              {d.snapshot.name} @ {Math.round(d.view.zoom * 100)}% ({d.activeLayer?.name ?? '—'}, {d.maskTarget ? 'Layer Mask/8' : 'RGB/8'})
+              {d.snapshot.name} @ {Math.round(d.view.zoom * 100)}% ({d.activeLayer?.name ?? '—'}, {d.quickMask ? 'Quick Mask/8' : d.maskTarget ? 'Layer Mask/8' : 'RGB/8'})
             </span>
             <span
               className="doc-tab-close"

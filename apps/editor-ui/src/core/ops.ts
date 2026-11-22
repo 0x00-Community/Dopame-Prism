@@ -1,7 +1,7 @@
 import type { TextSpec } from '../tools/text.ts'
 import type { AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire } from './types.ts'
 
-type Channel = { readonly channel?: 'pixels' | 'mask' }
+type Channel = { readonly channel?: 'pixels' | 'mask' | 'alpha'; readonly channel_id?: string }
 type Empty = Readonly<Record<string, never>>
 type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 type Resample = 'nearest' | 'bilinear' | 'bicubic'
@@ -86,6 +86,13 @@ export interface OpArgs {
   'selection.feather': { readonly radius: number }
   'selection.translate': { readonly dx: number; readonly dy: number }
   'selection.clear': Empty
+  'selection.reselect': Empty
+  'selection.load': { readonly channel_id: string; readonly invert?: boolean; readonly mode?: SelectionMode }
+  'channel.save': { readonly name?: string; readonly channel_id?: string; readonly mode?: SelectionMode }
+  'channel.rename': { readonly channel_id: string; readonly name: string }
+  'channel.delete': { readonly channel_id: string }
+  'quickmask.enter': Empty
+  'quickmask.exit': Empty
   'adjust.apply': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Channel & Readonly<Record<string, unknown>>
   'filter.apply': { readonly kind: 'gaussian_blur'; readonly radius: number } | { readonly kind: 'unsharp_mask'; readonly radius: number; readonly amount: number; readonly threshold: number }
   'mask.add': { readonly from: 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse' }
@@ -140,6 +147,13 @@ const OP_TABLE: Record<OpName, true> = {
   'selection.feather': true,
   'selection.translate': true,
   'selection.clear': true,
+  'selection.reselect': true,
+  'selection.load': true,
+  'channel.save': true,
+  'channel.rename': true,
+  'channel.delete': true,
+  'quickmask.enter': true,
+  'quickmask.exit': true,
   'adjust.apply': true,
   'filter.apply': true,
   'mask.add': true,

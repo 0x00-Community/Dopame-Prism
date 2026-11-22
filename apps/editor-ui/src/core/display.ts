@@ -13,7 +13,8 @@ export interface LayerDisplayMeta {
   readonly mode: number
   readonly mask: 0 | 1 | 2
   readonly maskValue: number
-  readonly op?: 'layer' | 'begin' | 'end' | 'adjust'
+  // 'quickmask': the Quick Mask channel shown as Photoshop's red overlay (mask pages only)
+  readonly op?: 'layer' | 'begin' | 'end' | 'adjust' | 'quickmask'
   readonly isolated?: boolean
   readonly adjust?: Adjustment
   // Color Overlay, applied to the layer's pixels in the shader (protocol §5.12)
