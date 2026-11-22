@@ -515,3 +515,55 @@ TEST(service_level_reads_box_filter_premultiplied) {
   CHECK_EQ(env.call("layer.read", {{"document_id", doc}, {"layer_id", layer}, {"level", 5}}).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(service_composite_read_at_levels_matches_level_layers) {
+  Env env;
+  const int w = 900;
+  const int h = 610;
+  std::mt19937 rng(31);
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (std::size_t i = 0; i < px.size(); ++i) {
+    px[i] = i % 4 == 3 ? 255 : static_cast<std::uint8_t>(rng());
+  }
+  std::vector<std::uint8_t> png = to_vector(encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, nullptr));
+  Call opened = env.call("document.open_png", {{"name", "lv"}}, png);
+  REQUIRE(opened.ok());
+  std::string doc = opened.result()["document_id"];
+  std::string layer = opened.result()["nodes"][0]["id"];
+  auto read = [&](const std::string &method, int level, bool with_layer) {
+    Json payload{{"document_id", doc}, {"level", level}};
+    if (with_layer) {
+      payload["layer_id"] = layer;
+    }
+    Call r = env.call(method, payload);
+    return r.ok() ? std::vector<std::uint8_t>(r.binary.bytes(), r.binary.bytes() + r.binary.size)
+                  : std::vector<std::uint8_t>{};
+  };
+  for (int level = 1; level <= 4; ++level) {
+    CHECK(read("composite.read", level, false) == read("layer.read", level, true));
+  }
+  Json sel{{"mode", "replace"},
+           {"shape", {{"kind", "ellipse"}, {"x", 100}, {"y", 80}, {"w", 600}, {"h", 400}}},
+           {"antialias", true},
+           {"feather", 0}};
+  REQUIRE(env.commit(doc, 0,
+                     {{{"op", "selection.set"}, {"args", sel}},
+                      {{"op", "mask.add"}, {"target_id", layer}, {"args", {{"from", "selection"}}}}})
+              .ok());
+  for (int level = 1; level <= 4; ++level) {
+    std::vector<std::uint8_t> comp = read("composite.read", level, false);
+    std::vector<std::uint8_t> colour = read("layer.read", level, true);
+    std::vector<std::uint8_t> mask = read("mask.read", level, true);
+    REQUIRE(!comp.empty() && comp.size() == colour.size() && mask.size() * 4 == comp.size());
+    int bad = 0;
+    for (std::size_t i = 0; i < mask.size(); ++i) {
+      const std::uint8_t *c = &comp[i * 4];
+      if (c[3] != mask[i]) {
+        ++bad;
+      } else if (mask[i] > 0 && (c[0] != colour[i * 4] || c[1] != colour[i * 4 + 1] || c[2] != colour[i * 4 + 2])) {
+        ++bad;
+      }
+    }
+    CHECK_EQ(bad, 0);
+  }
+}

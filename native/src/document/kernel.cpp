@@ -607,12 +607,48 @@ Reply Kernel::layer_read(const Json &payload) {
 
 Reply Kernel::composite_read(const Json &payload) {
   Document &doc = document_for(payload);
-  IRect canvas{0, 0, doc.state.width, doc.state.height};
+  const int level = parse_level(payload);
+  const IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
   check_output_size(rect);
-  Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
-  composite_region(visible_layers(doc), rect, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
-  return {read_result(rect), std::move(blob)};
+  const std::size_t stride = static_cast<std::size_t>(rect.w) * 4;
+  Blob blob = make_blob(stride * static_cast<std::size_t>(rect.h));
+  if (level == 0) {
+    composite_region(visible_layers(doc), rect, blob.bytes(), stride, pool_);
+  } else {
+    std::vector<Raster> rasters;
+    std::vector<MaskPtr> masks;
+    std::vector<const Layer *> shown;
+    for (const Layer &l : doc.state.layers) {
+      if (l.visible && l.opacity > 0.0) {
+        shown.push_back(&l);
+      }
+    }
+    rasters.reserve(shown.size());
+    masks.reserve(shown.size());
+    std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(rect.h));
+    std::vector<std::uint8_t> grey(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h));
+    std::vector<CompositeLayer> layers;
+    for (const Layer *l : shown) {
+      read_level_rgba(l->raster, rect, level, rgba.data(), stride, pool_);
+      rasters.emplace_back(rect.right(), rect.bottom());
+      write_pixels(rasters.back(), rect.x, rect.y, rgba.data(), rect.w, rect.h, stride, pool_);
+      CompositeLayer c{&rasters.back(), static_cast<float>(l->opacity), l->blend};
+      if (l->mask && l->mask->enabled) {
+        read_level_mask(*l->mask, doc.state.width, doc.state.height, rect, level, grey.data(),
+                        static_cast<std::size_t>(rect.w), pool_);
+        masks.push_back(mask_from_bytes(rect.right(), rect.bottom(), l->mask->value, rect, grey.data(),
+                                        static_cast<std::size_t>(rect.w), pool_));
+        c.mask = masks.back().get();
+        c.mask_value = l->mask->value;
+      }
+      layers.push_back(c);
+    }
+    composite_region(layers, rect, blob.bytes(), stride, pool_);
+  }
+  Json result = read_result(rect);
+  result["level"] = level;
+  return {std::move(result), std::move(blob)};
 }
 
 Reply Kernel::layer_thumbnail(const Json &payload) {
