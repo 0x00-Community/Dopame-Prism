@@ -27,6 +27,8 @@ struct StrokeParams {
   // Healing Brush: like the clone, then the copied texture is blended into the target's
   // colours (a Laplace solve of target - source over the stroke).
   bool heal = false;
+  // Spot Healing Brush: heal with a source offset the worker picks nearby.
+  bool spot = false;
   int clone_dx = 0;
   int clone_dy = 0;
   std::array<std::uint8_t, 3> color{{0, 0, 0}};

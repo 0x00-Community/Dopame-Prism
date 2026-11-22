@@ -65,6 +65,11 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     p.heal = tool == "heal";
     p.clone_dx = static_cast<int>(get_int_in(source, "dx", -kMaxCanvas, kMaxCanvas));
     p.clone_dy = static_cast<int>(get_int_in(source, "dy", -kMaxCanvas, kMaxCanvas));
+  } else if (tool == "spot_heal") {
+    // Spot Healing Brush: the worker picks the source (protocol §5).
+    p.clone = true;
+    p.heal = true;
+    p.spot = true;
   } else if (tool == "dodge" || tool == "burn") {
     // Dodge / Burn (protocol §5): `opacity` is the exposure, `range` the tones it hits.
     p.tone = tool == "dodge" ? ToneTool::Dodge : ToneTool::Burn;
@@ -84,7 +89,7 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     p.tone = mode == "saturate" ? ToneTool::Saturate : ToneTool::Desaturate;
   } else if (tool != "brush") {
     fail(StatusCode::InvalidArgument,
-         "tool must be \"brush\", \"eraser\", \"clone\", \"heal\", \"dodge\", \"burn\" or \"sponge\"");
+         "tool must be \"brush\", \"eraser\", \"clone\", \"heal\", \"spot_heal\", \"dodge\", \"burn\" or \"sponge\"");
   }
   if ((!p.eraser && !p.clone && p.tone == ToneTool::None) || has_field(args, "color")) {
     Rgba8 color = parse_color(require_field(args, "color"), 3, "color");

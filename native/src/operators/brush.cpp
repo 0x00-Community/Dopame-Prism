@@ -537,7 +537,62 @@ IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, c
 
 }
 
+namespace {
+
+// Spot Healing (Photoshop's Proximity Match): of the 8 directions at 1.5 x the brush
+// size from the stroke, the offset whose shifted ring (the box's one-pixel border)
+// best matches the target's ring, with the shifted box inside the canvas.
+std::pair<int, int> spot_source(const Raster &raster, const StrokeParams &params) {
+  const IRect canvas = raster.canvas();
+  const IRect box = stroke_bounds(params, canvas);
+  const IRect ring = intersect({box.x - 1, box.y - 1, box.w + 2, box.h + 2}, canvas);
+  const int dist = std::max(2, static_cast<int>(std::lround(params.size * 1.5f)));
+  std::vector<std::uint8_t> row(static_cast<std::size_t>(ring.w) * 4);
+  std::vector<std::uint8_t> other(row.size());
+  auto edge = [&](int y) { return y == ring.y || y == ring.bottom() - 1; };
+  double best = -1.0;
+  std::pair<int, int> pick{dist, 0};
+  for (int k = 0; k < 8; ++k) {
+    const double a = k * 3.14159265358979323846 / 4.0;
+    const int dx = static_cast<int>(std::lround(std::cos(a) * dist));
+    const int dy = static_cast<int>(std::lround(std::sin(a) * dist));
+    const IRect shifted{ring.x - dx, ring.y - dy, ring.w, ring.h};
+    if (intersect(shifted, canvas) != shifted) {
+      continue;
+    }
+    double sum = 0.0;
+    for (int y = ring.y; y < ring.bottom(); ++y) {
+      source_row(raster, ring.x, y, ring.w, row.data());
+      source_row(raster, ring.x - dx, y - dy, ring.w, other.data());
+      for (int x = 0; x < ring.w; ++x) {
+        if (!edge(y) && x != 0 && x != ring.w - 1) {
+          continue;
+        }
+        for (int c = 0; c < 4; ++c) {
+          const double e = static_cast<double>(row[static_cast<std::size_t>(x) * 4 + c]) -
+                           other[static_cast<std::size_t>(x) * 4 + c];
+          sum += e * e;
+        }
+      }
+    }
+    if (best < 0.0 || sum < best) {
+      best = sum;
+      pick = {dx, dy};
+    }
+  }
+  return pick;
+}
+
+}
+
 IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
+  if (params.spot) {
+    StrokeParams p = params;
+    const std::pair<int, int> off = spot_source(raster, params);
+    p.clone_dx = off.first;
+    p.clone_dy = off.second;
+    return apply_heal(raster, p, pool, mask);
+  }
   if (params.heal) {
     return apply_heal(raster, params, pool, mask);
   }

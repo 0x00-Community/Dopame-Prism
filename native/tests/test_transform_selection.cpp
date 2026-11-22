@@ -1,6 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -478,4 +479,20 @@ TEST(healing_brush_takes_the_target_colour_and_the_source_texture) {
   CHECK(px(p, 70, 40, 0) < 20);    // the dot, now dark against grey
   CHECK_EQ(px(p, 80, 40, 0), 100); // outside the brush
   CHECK_EQ(px(p, 20, 40, 0), 155); // the source is untouched
+}
+
+TEST(spot_healing_removes_a_blemish) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  // Grey 120 with a dark 4 x 4 blemish at (48, 38).
+  REQUIRE(d.commit({fill(bg, 120, 120, 120, 0, 0, kW, kH), fill(bg, 10, 10, 10, 48, 38, 4, 4)}).ok());
+  REQUIRE(
+      d.commit({op("stroke.apply", bg, {{"tool", "spot_heal"}, {"size", 12}, {"hardness", 1.0}, {"dabs", {50, 40}}})})
+          .ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 49, 39, 0) - 120) <= 2);
+  CHECK(std::abs(px(p, 50, 40, 0) - 120) <= 2);
+  CHECK_EQ(px(p, 70, 40, 0), 120);
 }
