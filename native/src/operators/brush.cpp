@@ -106,6 +106,43 @@ void blend_clone_row(std::uint8_t *px, const float *p, const std::uint8_t *k, in
   }
 }
 
+// Dodge / Burn / Sponge on straight colour, alpha unchanged (the WGSL toneStroke).
+void blend_tone_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity, ToneTool tool,
+                    ToneRange range) {
+  for (int i = 0; i < n; ++i, px += 4) {
+    float m = 1.0f - p[i];
+    float s = m * opacity;
+    if (k) {
+      s = s * unorm8(k[i]);
+    }
+    if (s <= 0.0f || px[3] == 0) {
+      continue;
+    }
+    float c[3] = {unorm8(px[0]), unorm8(px[1]), unorm8(px[2])};
+    const float l = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+    if (tool == ToneTool::Dodge || tool == ToneTool::Burn) {
+      float w = 4.0f * l * (1.0f - l);
+      if (range == ToneRange::Shadows) {
+        w = (1.0f - l) * (1.0f - l);
+      } else if (range == ToneRange::Highlights) {
+        w = l * l;
+      }
+      const float t = s * w;
+      for (int ch = 0; ch < 3; ++ch) {
+        c[ch] = tool == ToneTool::Dodge ? c[ch] + (1.0f - c[ch]) * t : c[ch] - c[ch] * t;
+      }
+    } else {
+      const float g = tool == ToneTool::Saturate ? 1.0f + s : 1.0f - s;
+      for (int ch = 0; ch < 3; ++ch) {
+        c[ch] = std::clamp(l + (c[ch] - l) * g, 0.0f, 1.0f);
+      }
+    }
+    for (int ch = 0; ch < 3; ++ch) {
+      px[ch] = quantize8(c[ch]);
+    }
+  }
+}
+
 // One row of `source` from (x, y), transparent outside it.
 void source_row(const Raster &source, int x, int y, int n, std::uint8_t *dst) {
   std::memset(dst, 0, static_cast<std::size_t>(n) * 4);
@@ -253,6 +290,8 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     const std::uint8_t *k = mask ? mask_row(*mask, cover.x - ox, y - oy) : nullptr;
     if (params.eraser) {
       blend_eraser_row(px, row, k, cover.w, params.opacity);
+    } else if (params.tone != ToneTool::None) {
+      blend_tone_row(px, row, k, cover.w, params.opacity, params.tone, params.range);
     } else if (job.source) {
       thread_local std::vector<std::uint8_t> src(static_cast<std::size_t>(kTileSize) * 4);
       source_row(*job.source, cover.x - params.clone_dx, y - params.clone_dy, cover.w, src.data());

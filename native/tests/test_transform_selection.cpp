@@ -337,3 +337,42 @@ TEST(clone_stamp_copies_the_layer_from_the_offset) {
                .code(),
            std::string("UNSUPPORTED"));
 }
+
+TEST(dodge_burn_sponge_change_tone_only) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 128, 128, 128, 0, 0, kW, kH), fill(bg, 200, 60, 60, 0, 40, kW, 40)}).ok());
+  auto tone = [&](const char *tool, Json extra, double x, double y) {
+    Json args{{"tool", tool}, {"size", 10}, {"hardness", 1.0}, {"opacity", 0.5}, {"dabs", {x, y}}};
+    for (auto it = extra.begin(); it != extra.end(); ++it) {
+      args[it.key()] = it.value();
+    }
+    return d.commit({op("stroke.apply", bg, args)});
+  };
+  // Dodge midtones at 50 %: grey 128 (l = 0.502, weight 4 l (1 - l) = 1) -> 128 + 127 * 0.5.
+  REQUIRE(tone("dodge", Json::object(), 20, 20).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 20, 20, 0) - 192) <= 1);
+  CHECK_EQ(px(p, 20, 20, 3), 255);
+  CHECK_EQ(px(p, 30, 20, 0), 128); // outside the brush
+  // Burn midtones: 128 * (1 - 0.5).
+  REQUIRE(tone("burn", Json::object(), 50, 20).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 50, 20, 0) - 64) <= 1);
+  // Highlights barely touch a dark pixel: weight l^2.
+  REQUIRE(tone("burn", {{"range", "highlights"}}, 80, 20).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 80, 20, 0) - 112) <= 1); // 128 * (1 - 0.5 * 0.252)
+  // Sponge desaturate halves the distance to luminance; saturate pushes it out.
+  REQUIRE(tone("sponge", {{"mode", "desaturate"}}, 20, 60).ok());
+  p = env.read_layer(d.id, bg);
+  const int l = static_cast<int>(std::lround(0.299 * 200 + 0.587 * 60 + 0.114 * 60));
+  CHECK(std::abs(px(p, 20, 60, 0) - (l + (200 - l) / 2)) <= 1);
+  REQUIRE(tone("sponge", {{"mode", "saturate"}}, 50, 60).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK(px(p, 50, 60, 0) > 200);
+  CHECK(px(p, 50, 60, 1) < 60);
+  CHECK_EQ(tone("dodge", {{"range", "everything"}}, 20, 20).code(), std::string("INVALID_ARGUMENT"));
+}

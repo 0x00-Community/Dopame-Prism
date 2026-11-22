@@ -13,8 +13,14 @@ class ThreadPool;
 class Mask;
 struct LayerMask;
 
+// Dodge / Burn / Sponge (protocol §5): the brush changes tone instead of painting.
+enum class ToneTool : std::uint8_t { None, Dodge, Burn, Saturate, Desaturate };
+enum class ToneRange : std::uint8_t { Shadows, Midtones, Highlights };
+
 struct StrokeParams {
   bool eraser = false;
+  ToneTool tone = ToneTool::None;
+  ToneRange range = ToneRange::Midtones;
   // Clone Stamp: paint the layer's own pixels from (x - clone_dx, y - clone_dy), as
   // they were before the stroke, instead of `color`.
   bool clone = false;

@@ -64,10 +64,28 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     p.clone = true;
     p.clone_dx = static_cast<int>(get_int_in(source, "dx", -kMaxCanvas, kMaxCanvas));
     p.clone_dy = static_cast<int>(get_int_in(source, "dy", -kMaxCanvas, kMaxCanvas));
+  } else if (tool == "dodge" || tool == "burn") {
+    // Dodge / Burn (protocol §5): `opacity` is the exposure, `range` the tones it hits.
+    p.tone = tool == "dodge" ? ToneTool::Dodge : ToneTool::Burn;
+    const std::string range = get_string_or(args, "range", "midtones");
+    if (range == "shadows") {
+      p.range = ToneRange::Shadows;
+    } else if (range == "highlights") {
+      p.range = ToneRange::Highlights;
+    } else if (range != "midtones") {
+      fail(StatusCode::InvalidArgument, "range must be \"shadows\", \"midtones\" or \"highlights\"");
+    }
+  } else if (tool == "sponge") {
+    const std::string mode = get_string_or(args, "mode", "desaturate");
+    if (mode != "saturate" && mode != "desaturate") {
+      fail(StatusCode::InvalidArgument, "mode must be \"saturate\" or \"desaturate\"");
+    }
+    p.tone = mode == "saturate" ? ToneTool::Saturate : ToneTool::Desaturate;
   } else if (tool != "brush") {
-    fail(StatusCode::InvalidArgument, "tool must be \"brush\", \"eraser\" or \"clone\"");
+    fail(StatusCode::InvalidArgument,
+         "tool must be \"brush\", \"eraser\", \"clone\", \"dodge\", \"burn\" or \"sponge\"");
   }
-  if ((!p.eraser && !p.clone) || has_field(args, "color")) {
+  if ((!p.eraser && !p.clone && p.tone == ToneTool::None) || has_field(args, "color")) {
     Rgba8 color = parse_color(require_field(args, "color"), 3, "color");
     p.color = {{color[0], color[1], color[2]}};
   }
@@ -105,8 +123,8 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   bool on_mask = !alpha && mask_channel(args);
   StrokeParams params = parse_stroke(args, canvas_of(c.state));
   Layer &layer = c.state.layers[idx];
-  if (params.clone && (alpha || on_mask)) {
-    fail(StatusCode::Unsupported, "the clone stamp paints layer pixels only");
+  if ((params.clone || params.tone != ToneTool::None) && (alpha || on_mask)) {
+    fail(StatusCode::Unsupported, "this tool paints layer pixels only");
   }
   if (alpha) {
     if (params.eraser && !has_field(args, "color")) {
