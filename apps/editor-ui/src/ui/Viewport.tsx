@@ -579,7 +579,8 @@ export function Viewport() {
     if (active === 'move') {
       let dx = 0
       let dy = 0
-      const carried = pixelSubtree(d.layers, layerId)
+      const moving = d.selectedTop
+      const carried = [...new Set(moving.flatMap((id) => pixelSubtree(d.layers, id)))]
       const offset = (x: number, y: number) => {
         for (const id of carried) d.display.setOffset(id, x, y)
       }
@@ -597,7 +598,7 @@ export function Viewport() {
         },
         up: () => {
           if (dx === 0 && dy === 0) return
-          void actions.translateLayer(layerId, dx, dy, () => offset(0, 0)).finally(() => {
+          void actions.translateLayer(moving, dx, dy, () => offset(0, 0)).finally(() => {
             offset(0, 0)
             actions.viewport.invalidate()
           })

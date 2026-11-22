@@ -527,9 +527,27 @@ export function LayersPanel() {
             <div
               key={node.id}
               data-id={node.id}
-              className={['layer-row', group ? 'group' : '', active ? 'active' : '', drop].join(' ')}
+              className={['layer-row', group ? 'group' : '', active || doc!.selectedIds.has(node.id) ? 'active' : '', drop].join(' ')}
               onPointerDown={(e) => {
                 if ((e.target as HTMLElement).closest('.layer-eye, .layer-disclosure')) return
+                if (e.shiftKey) {
+                  // Shift: everything between the active row and this one.
+                  const ids = rows.map((r) => r.node.id)
+                  const a = ids.indexOf(doc!.activeLayerId)
+                  const b = ids.indexOf(node.id)
+                  doc!.selectLayers(a < 0 ? [node.id] : ids.slice(Math.min(a, b), Math.max(a, b) + 1), node.id)
+                  return
+                }
+                if (e.metaKey) {
+                  // Cmd: add or remove this layer.
+                  const next = new Set(doc!.selectedIds)
+                  if (next.has(node.id) && next.size > 1) {
+                    next.delete(node.id)
+                    const rest = [...next]
+                    doc!.selectLayers(rest, node.id === doc!.activeLayerId ? rest[rest.length - 1]! : doc!.activeLayerId)
+                  } else doc!.selectLayers([...next, node.id], node.id)
+                  return
+                }
                 doc!.setActive(node.id)
                 const startY = e.clientY
                 const move = (ev: PointerEvent) => {

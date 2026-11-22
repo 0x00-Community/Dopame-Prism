@@ -320,10 +320,12 @@ export function duplicateLayer(): void {
   void guarded(() => doc.commit('Duplicate Layer', [op('layer.duplicate', layer.id, { name: `${layer.name} copy` })]))
 }
 
-export function deleteLayer(id = store.doc?.activeLayerId): void {
+export function deleteLayer(id?: string): void {
   const doc = store.doc
-  if (!doc || !id || doc.layers.length <= 1) return
-  void guarded(() => doc.commit('Delete Layer', [op('layer.delete', id, {})]))
+  if (!doc || doc.layers.length <= 1) return
+  const ids = id ? [id] : doc.selectedTop
+  if (ids.length === 0) return
+  void guarded(() => doc.commit(ids.length > 1 ? 'Delete Layers' : 'Delete Layer', ids.map((l) => op('layer.delete', l, {}))))
 }
 
 export function mergeDown(): void {
@@ -371,6 +373,11 @@ export function groupLayer(empty = false): void {
   const doc = store.doc
   const layer = doc?.activeLayer
   if (!doc || !layer) return
+  const top = doc.selectedTop
+  if (!empty && top.length > 1) {
+    void guarded(() => doc.commit('Group Layers', [op('layer.group', top[0]!, { with: top.slice(1) })]))
+    return
+  }
   void guarded(() => doc.commit(empty ? 'New Group' : 'Group Layers', [op('layer.group', layer.id, empty ? { empty: true } : {})]))
 }
 
@@ -442,10 +449,11 @@ export function ungroupLayer(): void {
   void guarded(() => doc.commit('Ungroup Layers', [op('layer.ungroup', layer.id, {})]))
 }
 
-export function translateLayer(id: string, dx: number, dy: number, onReceipt: () => void): Promise<void> {
+export function translateLayer(ids: string | readonly string[], dx: number, dy: number, onReceipt: () => void): Promise<void> {
   const doc = store.doc
   if (!doc) return Promise.resolve()
-  return guarded(() => doc.commit('Move', [op('layer.translate', id, { dx, dy })], { onApply: onReceipt })).then(() => undefined)
+  const list = typeof ids === 'string' ? [ids] : ids
+  return guarded(() => doc.commit('Move', list.map((id) => op('layer.translate', id, { dx, dy })), { onApply: onReceipt })).then(() => undefined)
 }
 
 export function fillSelection(which: 'fg' | 'bg' = 'fg'): void {
@@ -1021,7 +1029,7 @@ export function commitTransform(): void {
 export function nudge(dx: number, dy: number): void {
   const doc = store.doc
   if (!doc || lockBlocks(doc, ['position'], 'use the move tool')) return
-  void guarded(() => doc.commit('Nudge', [op('layer.translate', doc.activeLayerId, { dx, dy })]))
+  void guarded(() => doc.commit('Nudge', doc.selectedTop.map((id) => op('layer.translate', id, { dx, dy }))))
 }
 
 export function zoomTo(percent: number): void {

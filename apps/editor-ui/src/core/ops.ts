@@ -23,7 +23,7 @@ export interface OpArgs {
   'layer.translate': { readonly dx: number; readonly dy: number }
   'layer.merge_down': Empty
   'layer.move': { readonly parent: string | null; readonly index: number }
-  'layer.group': { readonly name?: string; readonly empty?: boolean }
+  'layer.group': { readonly name?: string; readonly empty?: boolean; readonly with?: readonly string[] }
   'layer.ungroup': Empty
   'layer.style.set': { readonly style: LayerStyleSpec | null }
   'shape.create': { readonly shape: ShapeSpecWire; readonly name?: string; readonly index?: number }

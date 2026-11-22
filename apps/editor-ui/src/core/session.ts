@@ -242,8 +242,32 @@ export class DocumentSession {
     // An adjustment layer has no pixels, so like Photoshop it always targets its mask.
     this.maskTarget = (mask || (!!node && isAdjustment(node))) && !!node?.mask
     this.activeLayerId = id
+    this.selectedIds = new Set([id])
     this.#pushLayers()
     this.changed()
+  }
+
+  // Layers selected in the Layers panel (Shift / Cmd-click); always holds the active one.
+  selectedIds: ReadonlySet<string> = new Set()
+
+  selectLayers(ids: readonly string[], active: string): void {
+    this.setActive(active)
+    this.selectedIds = new Set([...ids, active])
+    this.changed()
+  }
+
+  // The selected layers that move as units, top of the stack first: a layer inside a
+  // selected group is left out (it goes with the group).
+  get selectedTop(): string[] {
+    const nodes = this.snapshot.nodes
+    const chosen = nodes.filter((n) => this.selectedIds.has(n.id) || n.id === this.activeLayerId)
+    const ids = new Set(chosen.map((n) => n.id))
+    const byId = new Map(nodes.map((n) => [n.id, n] as const))
+    const nested = (n: LayerNode) => {
+      for (let p = n.parent_id, guard = 0; p && guard <= nodes.length; guard++, p = byId.get(p)?.parent_id ?? null) if (ids.has(p)) return true
+      return false
+    }
+    return chosen.filter((n) => !nested(n)).map((n) => n.id).reverse()
   }
 
   async #loadAll(): Promise<void> {
@@ -431,6 +455,8 @@ export class DocumentSession {
     for (const id of before) if (!now.has(id)) this.display.release(id)
     if (!now.has(this.activeLayerId)) this.activeLayerId = this.snapshot.nodes[this.snapshot.nodes.length - 1]?.id ?? ''
     if (receipt.affected.created.length > 0) this.activeLayerId = receipt.affected.created[receipt.affected.created.length - 1]!
+    const kept = [...this.selectedIds].filter((id) => now.has(id) && receipt.affected.created.length === 0)
+    this.selectedIds = new Set([...kept, this.activeLayerId])
     options.onApply?.()
     this.#setMask(mask)
     this.#setLayerMasks(layerMasks)
