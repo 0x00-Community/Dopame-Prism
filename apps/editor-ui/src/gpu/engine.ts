@@ -19,6 +19,12 @@ export function grayOf(c: readonly [number, number, number]): number {
 }
 
 // `lutBase`: where a curves adjustment's table starts in the LUT buffer (b.x).
+// Stroke modes in the shaders' applyStroke: 1 paint, 2 erase, 3 paint keeping alpha.
+function strokeCode(stroke: StrokeStyle): number {
+  if (stroke.tool === 'eraser') return 2
+  return stroke.lockAlpha ? 3 : 1
+}
+
 function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: number[]; b: number[] } {
   const p = adj.params
   if (adj.kind === 'threshold') return { code: ADJUST_CODES.threshold, a: [p.level ?? 128, 0, 0, 0], b: [0, 0, 0, 0] }
@@ -992,7 +998,7 @@ export class DocGpu implements DisplayBackend {
       const u = new Uint32Array(data)
       const f = new Float32Array(data)
       const i32 = new Int32Array(data)
-      u.set([rect.x, rect.y, rect.w, rect.h, this.width, this.height, stroke.tool === 'eraser' ? 2 : 1], 0)
+      u.set([rect.x, rect.y, rect.w, rect.h, this.width, this.height, strokeCode(stroke)], 0)
       f[7] = stroke.opacity
       f.set([stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1], 8)
       u.set([this.#selBounds ? 1 : 0, slot], 12)
@@ -1150,7 +1156,7 @@ export class DocGpu implements DisplayBackend {
       .set('canvas', [this.width, this.height])
       .set('count', count)
       .set('activeIndex', activeIndex)
-      .set('tool', stroke ? (onMask ? 1 : stroke.tool === 'eraser' ? 2 : 1) : 0)
+      .set('tool', stroke ? (onMask ? 1 : strokeCode(stroke)) : 0)
       .set('strokeOpacity', stroke?.opacity ?? 0)
       .set('selOn', this.#selBounds ? 1 : 0)
       .set('editMask', onMask ? 1 : 0)

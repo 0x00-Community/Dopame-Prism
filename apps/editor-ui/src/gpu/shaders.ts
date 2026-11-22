@@ -61,6 +61,7 @@ fn over(acc: vec4<f32>, src: vec4<f32>, opacity: f32, mode: u32) -> vec4<f32> {
 fn applyStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>) -> vec4<f32> {
   if (s <= 0.0) { return dst; }
   if (tool == 2u) { return vec4<f32>(dst.rgb, dst.a * (1.0 - s)); }
+  if (tool == 3u) { return vec4<f32>(mix(dst.rgb, color, s), dst.a); }
   let a = s + dst.a * (1.0 - s);
   if (a <= 0.0) { return vec4<f32>(0.0); }
   return vec4<f32>((color * s + dst.rgb * dst.a * (1.0 - s)) / a, a);

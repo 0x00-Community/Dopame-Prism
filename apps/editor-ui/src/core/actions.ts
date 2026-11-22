@@ -6,12 +6,12 @@ import { downloadAsset, releaseAsset, uploadFile } from './assets.ts'
 import type { DisplayFactory } from './display.ts'
 import { perf } from './perf.ts'
 import { ADJUST_LABELS, adjustArgs, defaultAdjustment } from './adjustments.ts'
-import { isAdjustment, isGroup, ownsPixels } from './layerTree.ts'
+import { effectiveLocks, isAdjustment, isGroup, NO_LOCKS, ownsPixels, positionLocked } from './layerTree.ts'
 import { hasEffects, type StylePage } from './styles.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
-import type { Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire } from './types.ts'
+import type { Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, LockName, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire } from './types.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 
@@ -28,6 +28,8 @@ export interface LayerGuard {
   readonly hidden?: string
   readonly text?: string
   readonly mask?: string
+  // refuse when any of these locks applies (own or a containing group's); `verb` completes "Could not …"
+  readonly locks?: { readonly verb: string; readonly refuse: readonly LockName[] }
 }
 
 export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode | null {
@@ -43,7 +45,24 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
   if (guard.mask && doc.maskTarget) return refuse(guard.mask)
   if (guard.text && layer.kind === 'text' && !doc.maskTarget) return refuse(`This type layer must be rasterized before ${guard.text} (Layer > Rasterize Type).`)
   if (guard.text && layer.kind === 'shape' && !doc.maskTarget) return refuse(`This shape layer must be rasterized before ${guard.text} (Layer > Rasterize Shape).`)
+  if (guard.locks && lockRefusal(doc, layer.id, guard.locks.refuse)) return refuse(`Could not ${guard.locks.verb} because the layer is locked.`)
   return layer
+}
+
+// On the mask only "lock all" applies; on pixels, the listed locks.
+function lockRefusal(doc: DocumentSession, id: string, refuse: readonly LockName[]): boolean {
+  const locks = effectiveLocks(doc.layers, id)
+  if (locks.all) return true
+  if (doc.maskTarget) return false
+  return refuse.some((k) => (k === 'position' ? positionLocked(doc.layers, id) : locks[k]))
+}
+
+// For commands that bypass guardLayer: shows Photoshop's message and returns true when refused.
+function lockBlocks(doc: DocumentSession, refuse: readonly LockName[], verb: string): boolean {
+  const id = doc.activeLayerId
+  if (!id || !lockRefusal(doc, id, refuse)) return false
+  store.set({ status: `Could not ${verb} because the layer is locked.` })
+  return true
 }
 
 function commitLocal(doc: DocumentSession, label: string, ops: EditOp[], layerId: string, mask = false): Promise<void> {
@@ -392,6 +411,15 @@ export function setFill(id: string, fill: number): void {
   if (doc) void guarded(() => doc.commit('Fill Opacity', [op('layer.fill.set', id, { fill: Math.round(fill * 100) / 100 })]))
 }
 
+// A Layers panel lock button: toggles one of the four locks (protocol §5.14).
+export function toggleLock(id: string, name: LockName): void {
+  const doc = store.doc
+  const node = doc?.layers.find((n) => n.id === id)
+  if (!doc || !node) return
+  const locks = { ...NO_LOCKS, ...node.locks, [name]: !(node.locks?.[name] ?? false) }
+  void guarded(() => doc.commit(locks[name] ? 'Lock Layer' : 'Unlock Layer', [op('layer.locks.set', id, locks)]))
+}
+
 export function ungroupLayer(): void {
   const doc = store.doc
   const layer = doc?.activeLayer
@@ -413,6 +441,7 @@ export function fillSelection(which: 'fg' | 'bg' = 'fg'): void {
   const doc = store.doc
   if (!doc) return
   const color = which === 'fg' ? store.state.fg : store.state.bg
+  if (lockBlocks(doc, ['pixels'], 'complete the Fill command')) return
   void guarded(() => doc.commit('Fill', [op('fill.apply', doc.activeLayerId, { color: [...color, 255], ...channelArg(doc) })]))
 }
 
@@ -425,7 +454,7 @@ export type MaskSource = 'reveal_all' | 'hide_all' | 'selection' | 'selection_in
 export function addMask(from?: MaskSource): void {
   const doc = store.doc
   if (!doc) return
-  const layer = guardLayer(doc, { group: 'add a layer mask' })
+  const layer = guardLayer(doc, { group: 'add a layer mask', locks: { verb: 'add a layer mask', refuse: [] } })
   if (!layer) return
   if (layer.mask) {
     store.set({ status: 'The layer already has a layer mask.' })
@@ -472,6 +501,7 @@ export function backgroundFill(doc: DocumentSession, id: string): [number, numbe
 export function clearSelection(): void {
   const doc = store.doc
   if (!doc) return
+  if (lockBlocks(doc, ['pixels', 'transparent'], 'complete the Clear command')) return
   if (doc.maskTarget) {
     void guarded(() => doc.commit('Clear', [op('fill.apply', doc.activeLayerId, { color: [...store.state.bg, 255], channel: 'mask' })]))
     return
@@ -658,7 +688,7 @@ export function floodFill(x: number, y: number): void {
   if (!doc) return
   const { fg, bucket } = store.state
   if (x < 0 || y < 0 || x >= doc.snapshot.width || y >= doc.snapshot.height) return
-  if (!guardLayer(doc, { group: 'use the Paint Bucket', mask: 'The Paint Bucket does not work on a layer mask yet.', text: 'filling it' })) return
+  if (!guardLayer(doc, { group: 'use the Paint Bucket', mask: 'The Paint Bucket does not work on a layer mask yet.', text: 'filling it', locks: { verb: 'use the paint bucket', refuse: ['pixels'] } })) return
   const args: OpArgs['fill.flood'] = {
     x,
     y,
@@ -676,6 +706,7 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
   const { fg, bg, gradient } = store.state
   const [from, to] = gradient.reverse ? [bg, fg] : [fg, bg]
   const args: OpArgs['gradient.apply'] = { kind: gradient.kind, x0, y0, x1, y1, from: [...from, 255], to: [...to, 255], opacity: gradient.opacity, ...channelArg(doc) }
+  if (lockBlocks(doc, ['pixels'], 'use the gradient tool')) return
   void guarded(() => doc.commit('Gradient', [op('gradient.apply', doc.activeLayerId, args)]))
 }
 
@@ -691,7 +722,7 @@ export function applyAdjust(adj: Adjustment): void {
   const doc = store.doc
   if (!doc) return
   doc.display.setAdjust(null, null)
-  const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command' })
+  const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', locks: { verb: 'complete the command', refuse: ['pixels'] } })
   if (!layer) {
     viewport.invalidate()
     return
@@ -726,7 +757,7 @@ export function applyFilter(filter: FilterPreview): void {
     doc.display.setFilter(null, null)
     viewport.invalidate()
   }
-  const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', mask: 'Filters on layer masks are not supported yet.' })
+  const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', mask: 'Filters on layer masks are not supported yet.', locks: { verb: 'complete the command', refuse: ['pixels'] } })
   if (!layer) return clear()
   const args: OpArgs['filter.apply'] =
     filter.kind === 'unsharp_mask'
@@ -770,7 +801,7 @@ export function resizeCanvas(width: number, height: number, anchor: readonly [nu
 export function beginTransform(): void {
   const doc = store.doc
   if (!doc) return
-  const layer = guardLayer(doc, { group: 'transform it' })
+  const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse: ['position'] } })
   if (!layer) return
   if (!ownsPixels(layer)) {
     store.set({ status: 'Could not transform it because the target layer is an adjustment layer.' })
@@ -827,7 +858,7 @@ export function commitTransform(): void {
 
 export function nudge(dx: number, dy: number): void {
   const doc = store.doc
-  if (!doc) return
+  if (!doc || lockBlocks(doc, ['position'], 'use the move tool')) return
   void guarded(() => doc.commit('Nudge', [op('layer.translate', doc.activeLayerId, { dx, dy })]))
 }
 

@@ -1,6 +1,6 @@
 import { adjustmentOf } from './adjustments.ts'
 import type { LayerDisplayMeta } from './display.ts'
-import { BLEND_INDEX, type Adjustment, type LayerNode, type LayerStyleSpec, type Rect } from './types.ts'
+import { BLEND_INDEX, type Adjustment, type LayerLocks, type LayerNode, type LayerStyleSpec, type LockName, type Rect } from './types.ts'
 
 // The snapshot lists layers bottom to top. A group header sits directly above its
 // contiguous subtree and every node names its parent, so the tree is implicit in
@@ -34,6 +34,29 @@ export function pixelSubtree(nodes: readonly LayerNode[], id: string): string[] 
   if (!node) return []
   if (!isGroup(node)) return [id]
   return nodes.filter((n) => !isGroup(n) && isInside(nodes, n.id, id)).map((n) => n.id)
+}
+
+export const NO_LOCKS: LayerLocks = { transparent: false, pixels: false, position: false, all: false }
+
+// A layer's locks as the worker applies them (protocol §5.14): its own or any
+// containing group's, with `all` implying the other three.
+export function effectiveLocks(nodes: readonly LayerNode[], id: string): LayerLocks {
+  const index = lookup(nodes)
+  const out = { ...NO_LOCKS }
+  let node = nodes[index.get(id) ?? -1]
+  for (let guard = 0; node && guard <= nodes.length; guard++) {
+    const l = node.locks ?? NO_LOCKS
+    for (const k of Object.keys(out) as LockName[]) out[k] ||= l[k] || l.all
+    node = node.parent_id ? nodes[index.get(node.parent_id) ?? -1] : undefined
+  }
+  return out
+}
+
+// Whether moving `id` is refused: its position is locked, or (for a group) that of
+// any layer inside it.
+export function positionLocked(nodes: readonly LayerNode[], id: string): boolean {
+  if (effectiveLocks(nodes, id).position) return true
+  return nodes.some((n) => isInside(nodes, n.id, id) && effectiveLocks(nodes, n.id).position)
 }
 
 // Layer styles (protocol §5.12): the worker derives a shadow and a stroke raster per

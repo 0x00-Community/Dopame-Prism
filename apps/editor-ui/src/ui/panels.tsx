@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as actions from '../core/actions.ts'
 import { hsvToRgb, rgbToHex, rgbToHsv, store, useApp, useDoc } from '../core/store.ts'
 import type { Thumb } from '../core/session.ts'
 import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
-import { planDrop, treeRows, type DropZone, type TreeRow } from '../core/layerTree.ts'
+import { effectiveLocks, NO_LOCKS, planDrop, treeRows, type DropZone, type TreeRow } from '../core/layerTree.ts'
 import { hasEffects, STYLE_PAGES } from '../core/styles.ts'
 import { AdjustControls } from './adjustControls.tsx'
-import { BLEND_MODES, type Adjustment, type BlendMode, type LayerNode, type Rgb } from '../core/types.ts'
+import { BLEND_MODES, type Adjustment, type BlendMode, type LayerNode, type LockName, type Rgb } from '../core/types.ts'
 import { chooseTool } from './chrome.tsx'
 import { Dropdown, Icon, ImageCanvas, Panel, Slider } from './widgets.tsx'
 
@@ -379,6 +379,61 @@ function LayerThumb({ thumb, target }: { thumb: Thumb | undefined; target?: bool
   return <div className={target ? 'layer-thumb target' : 'layer-thumb'}>{px ? <ImageCanvas width={px.w} height={px.h} data={px.data} /> : null}</div>
 }
 
+// Photoshop's lock buttons, in its order. A lock that only applies through a containing
+// group or through "lock all" shows as on but dimmed.
+const LOCK_BUTTONS: readonly { name: LockName; title: string; icon: ReactNode }[] = [
+  { name: 'transparent', title: 'Lock transparent pixels', icon: <span className="lock-checker" /> },
+  { name: 'pixels', title: 'Lock image pixels', icon: <Icon name="brush" size={13} /> },
+  { name: 'position', title: 'Lock position', icon: <Icon name="move" size={13} /> },
+  { name: 'all', title: 'Lock all', icon: <Icon name="lock" size={13} /> },
+]
+
+function LockButtons() {
+  const doc = useDoc()
+  const layer = doc?.activeLayer
+  const own = layer?.locks ?? NO_LOCKS
+  const effective = doc && layer ? effectiveLocks(doc.layers, layer.id) : NO_LOCKS
+  return (
+    <span className="lock-icons">
+      {LOCK_BUTTONS.slice(0, 3).map((b) => (
+        <LockButton key={b.name} button={b} own={own[b.name]} effective={effective[b.name]} layer={layer} />
+      ))}
+      <span className="lock-btn disabled" title="Prevent auto-nesting in artboards (not available yet)">
+        <Icon name="crop" size={13} />
+      </span>
+      <LockButton button={LOCK_BUTTONS[3]!} own={own.all} effective={effective.all} layer={layer} />
+    </span>
+  )
+}
+
+function LockButton({ button, own, effective, layer }: { button: (typeof LOCK_BUTTONS)[number]; own: boolean; effective: boolean; layer: LayerNode | undefined }) {
+  const state = own ? 'on' : effective ? 'on inherited' : ''
+  return (
+    <span
+      className={['lock-btn', state, layer ? '' : 'disabled'].join(' ')}
+      title={button.title}
+      data-lock={button.name}
+      onPointerDown={(e) => {
+        e.preventDefault()
+        if (layer) actions.toggleLock(layer.id, button.name)
+      }}
+    >
+      {button.icon}
+    </span>
+  )
+}
+
+// The row's lock: solid when everything is locked, faint when some locks are on.
+function LockBadge({ node }: { node: LayerNode }) {
+  const l = node.locks
+  if (!l || !(l.all || l.transparent || l.pixels || l.position)) return null
+  return (
+    <span className={l.all ? 'layer-lock' : 'layer-lock partial'} title={l.all ? 'Locked' : 'Partially locked'}>
+      <Icon name="lock" size={12} />
+    </span>
+  )
+}
+
 export function LayersPanel() {
   const doc = useDoc()
   const [editing, setEditing] = useState<string | null>(null)
@@ -445,13 +500,7 @@ export function LayersPanel() {
       </div>
       <div className="layers-locks">
         <span className="muted">Lock:</span>
-        <span className="lock-icons" title="Layer locks (not available yet)">
-          <span className="lock-checker" />
-          <Icon name="brush" size={13} />
-          <Icon name="move" size={13} />
-          <Icon name="crop" size={13} />
-          <Icon name="lock" size={13} />
-        </span>
+        <LockButtons />
         <span className="grow" />
         <span className="muted">Fill:</span>
         <Slider
@@ -601,6 +650,7 @@ export function LayersPanel() {
                   fx
                 </span>
               ) : null}
+              <LockBadge node={node} />
               {(node.blend_mode !== 'normal' && node.blend_mode !== 'pass-through') || node.opacity < 1 ? (
                 <span className="layer-badge">{node.opacity < 1 ? `${Math.round(node.opacity * 100)}%` : ''}</span>
               ) : null}

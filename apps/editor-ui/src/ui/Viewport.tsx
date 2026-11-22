@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
-import { pixelSubtree } from '../core/layerTree.ts'
+import { effectiveLocks, pixelSubtree } from '../core/layerTree.ts'
 import { perf } from '../core/perf.ts'
 import type { DocumentSession } from '../core/session.ts'
+import type { LockName } from '../core/types.ts'
 import { store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
 import { DabPath } from '../tools/dabs.ts'
 import { HANDLES, handlePoint, inside, scaleBy, centre } from '../tools/affine.ts'
@@ -469,7 +470,9 @@ export function Viewport() {
     const layerId = d.activeLayerId
     const painting = active === 'brush' || active === 'eraser'
     const movesGroup = active === 'move' && !d.selection
-    if (!actions.guardLayer(d, { hidden: 'use the tool', ...(movesGroup ? {} : { group: 'use the tool' }), ...(painting ? { text: 'painting on it' } : {}) })) return null
+    const refuse: LockName[] = active === 'brush' ? ['pixels'] : active === 'eraser' ? ['pixels', 'transparent'] : active === 'move' ? (d.selection ? ['pixels', 'position', 'transparent'] : ['position']) : []
+    const locks = { verb: `use the ${active} tool`, refuse }
+    if (!actions.guardLayer(d, { hidden: 'use the tool', locks, ...(movesGroup ? {} : { group: 'use the tool' }), ...(painting ? { text: 'painting on it' } : {}) })) return null
     if (active === 'move' && d.selection) {
       const fill = actions.backgroundFill(d, layerId)
       let dx = 0
@@ -528,7 +531,7 @@ export function Viewport() {
       const settings = active === 'eraser' ? store.state.eraser : store.state.brush
       const onMask = d.maskTarget
       const fg = onMask && active === 'eraser' ? store.state.bg : store.state.fg
-      const style = { tool: active, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels' } as const
+      const style = { tool: active, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent } as const
       const path = new DabPath(settings.size)
       d.display.beginStroke(style)
       const t0 = performance.now()

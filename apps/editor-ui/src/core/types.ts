@@ -69,7 +69,17 @@ export interface LayerNode {
   readonly shape?: ShapeSpecWire
   // kind "adjustment": the adjustment on the wire, `{kind, ...params, lut?}` (protocol §5.7)
   readonly adjustment?: { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
+  readonly locks?: LayerLocks
 }
+
+// Photoshop's four lock buttons (protocol §5.14).
+export interface LayerLocks {
+  readonly transparent: boolean
+  readonly pixels: boolean
+  readonly position: boolean
+  readonly all: boolean
+}
+export type LockName = keyof LayerLocks
 
 // Shape layer geometry on the wire (protocol §5.13), document pixels.
 export type ShapeKind = 'rect' | 'rounded_rect' | 'ellipse'
@@ -146,6 +156,8 @@ export interface StrokeStyle {
   readonly flow: number
   readonly clip: Rect | null
   readonly target?: 'pixels' | 'mask'
+  // the layer's transparent pixels are locked: paint keeps each pixel's alpha (protocol §5.14)
+  readonly lockAlpha?: boolean
 }
 
 export type AdjustKind = 'invert' | 'desaturate' | 'threshold' | 'levels' | 'hue_saturation' | 'curves' | 'brightness_contrast' | 'posterize'

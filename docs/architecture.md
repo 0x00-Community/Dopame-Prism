@@ -141,6 +141,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 17：图层锁定（SPEC-01 的图层属性；protocol §5.14）**：图层面板 “Lock:” 一行的按钮按 Photoshop 的顺序：锁定透明像素、锁定图像像素、锁定位置、（画板防自动嵌套，未实现，灰）、锁定全部。点一下切换，历史 “Lock Layer” / “Unlock Layer”，可撤销。被锁的图层行右侧有锁标记（全部锁定为实心，部分锁定为半透明）；锁只因上层组或 “锁定全部” 而生效时按钮显示为暗的 “开”。组的锁作用于组内所有图层。页面在发命令前按有效锁拦下并在状态栏提示 Photoshop 的句子（“Could not use the eraser tool because the layer is locked.”），Worker 同样拒绝（`INVALID_ARGUMENT`，整批回滚）。锁定透明像素时画笔预览用着色器模式 3（`mix(dst.rgb, color, s)`，alpha 不变），与 Worker 的结果一致。锁随日志恢复、随 PSD（`lspf`）导入导出。
+
+| 检查（1600×1000 白底文档，黑色矩形图层，WebGPU） | 结果 |
+|---|---|
+| 点 “锁定透明像素”，白色画笔横穿、斜穿矩形 | 白色只出现在矩形里，矩形外和下层红色图层上没有；按钮为开、行尾半透明锁 |
+| 画笔按下未松开时截图 vs 松开提交后截图（画布区域） | 2,074 × 1,294 像素中 2 个差 1，其余相同（预览 = Worker 结果） |
+| 锁定透明像素时用橡皮擦 | 没有新历史；状态栏 “Could not use the eraser tool because the layer is locked.” |
+| 再点 “锁定全部”，移动工具拖动 | 没有 “Move”；状态栏 “Could not use the move tool because the layer is locked.”；行尾锁变实心 |
+| Worker 测试 `test_locks.cpp`（4 个）+ 恢复测试 | 透明锁下整张不透明填充 / 画笔 / 模糊后 alpha 逐像素不变；各锁的拒绝；组的锁；向下合并；PSD 往返；恢复后 `locks` 相同。全部 157 个测试通过 |
+
 **里程碑 16：形状图层（SPEC-01 MUST 3 的 VectorPlaceholder）**：工具栏新的 U 组：矩形、圆角矩形、椭圆工具（Shift+U 轮换）。在画布上拖动画出形状（坐标对齐整像素；Shift 正方形 / 圆，Option 从中心），拖动中按填充色画预览，松开建一个形状图层（前景色填充，名字 “Rectangle 1” 等）。选项栏有填充色和圆角半径。属性面板对形状图层显示 W / H / X / Y、圆角半径和填充色，回车或离开输入框即提交 `shape.update`。移动工具、轴对齐的自由变换、图像大小都改几何后重画，边缘不糊；画笔等像素工具提示先栅格化（Layer ▸ Rasterize Shape）。
 
 | 检查（`?perf`，1600×1000 白底文档） | 结果 |
