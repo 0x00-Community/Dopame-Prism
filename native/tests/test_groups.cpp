@@ -286,3 +286,87 @@ TEST(groups_group_several_selected_layers) {
   CHECK_EQ(commit({{{"op", "layer.group"}, {"target_id", a}, {"args", {{"with", {"L999"}}}}}}).code(),
            std::string("NOT_FOUND"));
 }
+
+TEST(groups_merge_layers_visible_and_flatten) {
+  Env env;
+  Json snap = env.create(48, 32);
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  auto nodes = [&]() { return env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"]; };
+  auto composite = [&]() {
+    Call c = env.call("composite.read", {{"document_id", doc}});
+    return std::vector<std::uint8_t>(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  };
+  auto diff = [](const std::vector<std::uint8_t> &a, const std::vector<std::uint8_t> &b) {
+    int worst = a.size() == b.size() ? 0 : 999;
+    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) {
+      worst = std::max(worst, std::abs(int(a[i]) - int(b[i])));
+    }
+    return worst;
+  };
+  for (const char *name : {"A", "B", "C", "Hidden"}) {
+    REQUIRE(commit({{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", name}}}}}).ok());
+  }
+  Json n = nodes();
+  const std::string a = n[1]["id"], b = n[2]["id"], c = n[3]["id"], h = n[4]["id"];
+  auto fill = [&](const std::string &id, std::array<int, 4> col, int x) {
+    return Json{
+        {"op", "fill.apply"},
+        {"target_id", id},
+        {"args", {{"color", {col[0], col[1], col[2], col[3]}}, {"rect", {{"x", x}, {"y", 4}, {"w", 20}, {"h", 20}}}}}};
+  };
+  REQUIRE(
+      commit({fill(a, {200, 30, 30, 255}, 2),
+              fill(b, {30, 200, 30, 200}, 10),
+              fill(c, {30, 30, 200, 255}, 18),
+              fill(h, {255, 255, 0, 255}, 0),
+              // Multiply on A, over the white Background: merging it by itself keeps its look
+              // (a mode is only lost against layers left out of the merge, as in Photoshop).
+              {{"op", "layer.blend.set"}, {"target_id", a}, {"args", {{"mode", "multiply"}}}},
+              {{"op", "layer.opacity.set"}, {"target_id", c}, {"args", {{"opacity", 0.6}}}},
+              {{"op", "layer.fill.set"}, {"target_id", c}, {"args", {{"fill", 0.8}}}},
+              {{"op", "layer.style.set"}, {"target_id", c}, {"args", {{"style", {{"drop_shadow", {{"size", 3}}}}}}}},
+              {{"op", "layer.visibility.set"}, {"target_id", h}, {"args", {{"visible", false}}}}})
+          .ok());
+  const auto before = composite();
+  CHECK_EQ(commit({{{"op", "layer.merge"}, {"target_id", b}, {"args", {{"with", {c}}}}}}).code(),
+           std::string("INVALID_ARGUMENT"));
+  // Merge Layers: B and C into C (the topmost), then A as well, the hidden layer dropped.
+  REQUIRE(commit({{{"op", "layer.merge"}, {"target_id", c}, {"args", {{"with", {b}}}}}}).ok());
+  CHECK(diff(before, composite()) <= 1);
+  n = nodes();
+  REQUIRE(n.size() == 4);
+  CHECK_EQ(n[2]["name"].get<std::string>(), std::string("C"));
+  CHECK_EQ(n[2]["opacity"].get<double>(), 1.0);
+  CHECK_EQ(n[2]["blend_mode"].get<std::string>(), std::string("normal"));
+  CHECK(!n[2].contains("style"));
+  REQUIRE(commit({{{"op", "layer.merge"}, {"target_id", h}, {"args", {{"with", {a, c}}, {"name", "Merged"}}}}}).ok());
+  CHECK(diff(before, composite()) <= 1);
+  n = nodes();
+  REQUIRE(n.size() == 2);
+  CHECK_EQ(n[1]["name"].get<std::string>(), std::string("Merged"));
+
+  // Flatten: everything over white into one opaque layer.
+  REQUIRE(commit({{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Top"}}}}}).ok());
+  const std::string top = nodes()[2]["id"];
+  const std::string bg = nodes()[0]["id"];
+  REQUIRE(commit({{{"op", "pixels.clear"}, {"target_id", bg}, {"args", Json::object()}}}).ok());
+  REQUIRE(
+      commit({{{"op", "layer.merge"},
+               {"target_id", top},
+               {"args", {{"with", {bg, nodes()[1]["id"]}}, {"background", {255, 255, 255}}, {"name", "Background"}}}}})
+          .ok());
+  n = nodes();
+  REQUIRE(n.size() == 1);
+  CHECK_EQ(n[0]["name"].get<std::string>(), std::string("Background"));
+  Call px = env.call("layer.read",
+                     {{"document_id", doc}, {"layer_id", top}, {"rect", {{"x", 47}, {"y", 31}, {"w", 1}, {"h", 1}}}});
+  CHECK(std::vector<int>(px.binary.bytes(), px.binary.bytes() + 4) == (std::vector<int>{255, 255, 255, 255}));
+}

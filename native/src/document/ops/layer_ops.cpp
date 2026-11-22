@@ -309,6 +309,129 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   forget(c, id);
 }
 
+// Layer > Merge Layers (several selected) / Merge Visible / Flatten Image: the target
+// (the topmost) and the `with` layers, composited by themselves over transparent (or
+// over `background`), become one raster layer in the target's place; the others go.
+void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  std::vector<std::string> chosen{c.state.layers[idx].id};
+  if (has_field(args, "with")) {
+    const Json &with = args["with"];
+    if (!with.is_array()) {
+      fail(StatusCode::InvalidArgument, "with must be an array of layer ids");
+    }
+    for (const Json &v : with) {
+      if (!v.is_string() || find_layer(c.state, v.get<std::string>()) < 0) {
+        fail(StatusCode::NotFound, "layer " + (v.is_string() ? v.get<std::string>() : v.dump()) + " not found");
+      }
+      chosen.push_back(v.get<std::string>());
+    }
+  }
+  const bool has_background = has_field(args, "background") && !args["background"].is_null();
+  Rgba8 background{};
+  if (has_background) {
+    background = parse_color(args["background"], 3, "background");
+    background[3] = 255;
+  }
+  refresh_effects(c.state, c.pool);
+  // Everything chosen, with the contents of chosen groups.
+  LayerIndex index = index_layers(c.state);
+  std::vector<bool> in(c.state.layers.size(), false);
+  for (const std::string &id : chosen) {
+    const std::size_t i = index[id];
+    for (std::size_t k = subtree_start(c.state, i); k <= i; ++k) {
+      in[k] = true;
+    }
+  }
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    if (in[i] && locked(c.state.layers[i], kLockAll)) {
+      fail(StatusCode::InvalidArgument, "layer " + c.state.layers[i].id + " is locked");
+    }
+  }
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    if (in[i] && i > idx && !has_ancestor(c.state, index, idx, c.state.layers[i].id)) {
+      fail(StatusCode::InvalidArgument, "the target must be the topmost of the layers to merge");
+    }
+  }
+  DocState sub;
+  sub.width = c.state.width;
+  sub.height = c.state.height;
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    if (!in[i]) {
+      continue;
+    }
+    Layer l = c.state.layers[i];
+    auto p = l.parent.empty() ? index.end() : index.find(l.parent);
+    if (p != index.end() && !in[p->second]) {
+      l.parent.clear();
+    }
+    sub.layers.push_back(std::move(l));
+  }
+  const IRect canvas = canvas_of(c.state);
+  IRect bounds = has_background ? canvas : IRect{};
+  for (const CompositeLayer &cl : composite_program(sub)) {
+    if (cl.op == CompositeOp::Layer && cl.raster) {
+      bounds = unite(bounds, cl.raster->bounds());
+    }
+  }
+  Raster merged(c.state.width, c.state.height);
+  bounds = intersect(bounds, canvas);
+  if (!bounds.empty()) {
+    const std::size_t stride = static_cast<std::size_t>(bounds.w) * 4;
+    std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(bounds.h));
+    composite_region(composite_program(sub), bounds, rgba.data(), stride, c.pool);
+    if (has_background) {
+      for (std::size_t i = 0; i < rgba.size(); i += 4) {
+        const float a = rgba[i + 3] / 255.0f;
+        for (int ch = 0; ch < 3; ++ch) {
+          rgba[i + ch] = static_cast<std::uint8_t>(std::lround(rgba[i + ch] * a + background[ch] * (1.0f - a)));
+        }
+        rgba[i + 3] = 255;
+      }
+    }
+    write_pixels(merged, bounds.x, bounds.y, rgba.data(), bounds.w, bounds.h, stride, c.pool);
+  }
+  // The target becomes a plain raster layer; the rest of the chosen layers go.
+  Layer &target = c.state.layers[idx];
+  const std::string target_id = target.id;
+  target.raster = std::move(merged);
+  target.group = false;
+  target.pass_through = true;
+  target.visible = true;
+  target.opacity = 1.0;
+  target.blend = BlendMode::Normal;
+  target.fill = 1.0;
+  target.mask.reset();
+  target.text.reset();
+  target.adjust.reset();
+  target.style.reset();
+  ++target.style_version;
+  target.effects.reset();
+  if (target.shape) {
+    target.shape.reset();
+    ++target.shape_version;
+  }
+  if (has_field(args, "name")) {
+    target.name = get_string(args, "name");
+  }
+  c.rects[target_id] = canvas;
+  c.mask_rects[target_id] = canvas;
+  c.touched.insert(target_id);
+  std::vector<std::string> gone;
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    if (in[i] && i != idx) {
+      gone.push_back(c.state.layers[i].id);
+    }
+  }
+  for (const std::string &id : gone) {
+    const int at = find_layer(c.state, id);
+    if (at >= 0) {
+      c.state.layers.erase(c.state.layers.begin() + at);
+      forget(c, id);
+    }
+  }
+}
+
 // Layer > Layer Style: replaces the whole style (null removes it). Groups and
 // adjustment layers have no pixels to derive effects from.
 void op_layer_style_set(OpContext &c, const Json &op, const Json &args) {
@@ -414,6 +537,7 @@ void add_layer_ops(OpTable &table) {
           {"layer.rename", [](OpContext &c, const Json &op, const Json &args) { op_layer_rename(c, op, args); }, false},
           {"layer.opacity.set",
            [](OpContext &c, const Json &op, const Json &args) { op_layer_opacity_set(c, op, args); }, false},
+          {"layer.merge", [](OpContext &c, const Json &op, const Json &args) { op_layer_merge(c, op, args); }, false},
           {"layer.locks.set", [](OpContext &c, const Json &op, const Json &args) { op_layer_locks_set(c, op, args); },
            false},
           {"layer.visibility.set",

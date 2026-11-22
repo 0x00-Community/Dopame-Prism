@@ -184,6 +184,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `layer.blend.set` | layer | `{mode}` (§6); `"pass-through"` only for groups (otherwise `INVALID_ARGUMENT`) | — |
 | `layer.reorder` | layer | `{index}` position in the flat list; a group moves with its contents, and the node takes the parent of the node it lands above (`layer.move` is the tree-aware form) | — |
 | `layer.translate` | layer | `{dx, dy}` integers; pixels moved outside the canvas are dropped; on a group, every pixel layer inside moves | — |
+| `layer.merge` | layer or group (the topmost of those merged) | `{with?: [ids], background?: [r,g,b], name?}` Merge Layers / Merge Visible / Flatten Image: the target and the `with` layers (groups with their contents) are composited by themselves, in stack order, over transparent (or over `background`, then opaque); hidden ones drop out. The target becomes a plain visible raster layer (Normal, 100 %, no mask, style or text) holding the result, the others are deleted. A blend mode acts only on layers inside the merge, as in Photoshop. The target not topmost, or a fully locked layer → `INVALID_ARGUMENT` | — |
 | `layer.merge_down` | layer | `{}` composites the layer onto the one below with its opacity and blend mode, then deletes it. Groups, and a layer whose lower neighbour is not its sibling, → `UNSUPPORTED` | — |
 | `stroke.apply` | layer | §5 | — |
 | `fill.apply` | layer | `{color: [r,g,b,a], rect?}` (no `rect` = whole layer); normal source-over of the colour | — |
