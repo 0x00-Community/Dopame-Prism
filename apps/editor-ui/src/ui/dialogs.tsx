@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { discardJournals, recoverJournals } from '../core/recovery.ts'
-import { store, useDoc } from '../core/store.ts'
+import { store, useApp, useDoc } from '../core/store.ts'
 import { Check } from './chrome.tsx'
 import { defaultAdjustment } from '../core/adjustments.ts'
 import type { Adjustment, AdjustKind, FilterPreview } from '../core/types.ts'
@@ -261,6 +261,96 @@ export function LoadSelectionDialog() {
         <div className="dialog-actions">
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" disabled={!channel} onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Select > Modify > Border / Smooth / Expand / Contract (Photoshop: one number field).
+export function ModifySelectionDialog() {
+  const kind = useApp((s) => s.modifyKind)
+  const spec = actions.MODIFY_LABELS[kind]
+  const [radius, setRadius] = useState(kind === 'border' ? 10 : 5)
+  const valid = radius >= 1 && radius <= spec.max
+  const ok = () => {
+    if (!valid) return
+    close()
+    actions.modifySelection(kind, radius)
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog small">
+        <div className="dialog-title">{spec.title}</div>
+        <div className="dialog-body column">
+          <div className="dialog-form">
+            <Field label={spec.field}>
+              <input value={String(radius)} onChange={(e) => setRadius(digits(e.target.value))} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+            </Field>
+            <span className="muted">pixels</span>
+          </div>
+          <Check label="Apply effect at canvas bounds" checked={false} disabled />
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" disabled={!valid} onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Edit > Stroke (Photoshop's dialog: Stroke, Location, Blending).
+export function StrokeSelectionDialog() {
+  const fg = useApp((s) => s.fg)
+  const [width, setWidth] = useState(1)
+  const [location, setLocation] = useState<'inside' | 'center' | 'outside'>('center')
+  const [opacity, setOpacity] = useState(100)
+  const valid = width >= 1 && width <= 250
+  const ok = () => {
+    if (!valid) return
+    close()
+    actions.strokeSelection(width, fg, location, opacity / 100)
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog small">
+        <div className="dialog-title">Stroke</div>
+        <div className="dialog-body column">
+          <div className="dialog-section">Stroke</div>
+          <div className="dialog-form">
+            <Field label="Width:">
+              <input value={String(width)} onChange={(e) => setWidth(digits(e.target.value))} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+            </Field>
+            <span className="muted">px</span>
+            <Field label="Color:">
+              <span className="options-swatch" style={{ background: `rgb(${fg[0]},${fg[1]},${fg[2]})` }} title="The foreground color" />
+            </Field>
+          </div>
+          <div className="dialog-section">Location</div>
+          <Radios
+            value={location}
+            onChange={setLocation}
+            options={[
+              { id: 'inside', label: 'Inside' },
+              { id: 'center', label: 'Center' },
+              { id: 'outside', label: 'Outside' },
+            ]}
+          />
+          <div className="dialog-section">Blending</div>
+          <Field label="Opacity:">
+            <Slider value={opacity} min={1} max={100} format={(v) => `${v}%`} onChange={setOpacity} width={180} />
+          </Field>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" disabled={!valid} onPointerUp={ok}>
             OK
           </button>
         </div>

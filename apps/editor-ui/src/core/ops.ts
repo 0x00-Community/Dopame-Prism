@@ -87,6 +87,8 @@ export interface OpArgs {
   'selection.translate': { readonly dx: number; readonly dy: number }
   'selection.clear': Empty
   'selection.reselect': Empty
+  'selection.modify': { readonly kind: 'expand' | 'contract' | 'border' | 'smooth'; readonly radius: number }
+  'stroke.selection': { readonly width: number; readonly color: readonly [number, number, number]; readonly location: 'inside' | 'center' | 'outside'; readonly opacity?: number }
   'selection.load': { readonly channel_id: string; readonly invert?: boolean; readonly mode?: SelectionMode }
   'channel.save': { readonly name?: string; readonly channel_id?: string; readonly mode?: SelectionMode }
   'channel.rename': { readonly channel_id: string; readonly name: string }
@@ -153,6 +155,8 @@ const OP_TABLE: Record<OpName, true> = {
   'selection.translate': true,
   'selection.clear': true,
   'selection.reselect': true,
+  'selection.modify': true,
+  'stroke.selection': true,
   'selection.load': true,
   'channel.save': true,
   'channel.rename': true,

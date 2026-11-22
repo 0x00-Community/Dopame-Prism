@@ -48,6 +48,7 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Fill with Foreground', keys: '⌥⌫', run: () => actions.fillSelection('fg'), disabled: !hasDoc },
         { label: 'Fill with Background', keys: '⌘⌫', run: () => actions.fillSelection('bg'), disabled: !hasDoc },
         { label: 'Clear', keys: '⌫', run: actions.clearSelection, disabled: !hasDoc },
+        { label: 'Stroke…', run: () => store.set({ dialog: 'strokeSelection' }), disabled: !hasSelection },
         'separator',
         { label: 'Free Transform', keys: '⌘T', run: actions.beginTransform, disabled: !hasDoc },
       ],
@@ -136,7 +137,18 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Reselect', keys: '⇧⌘D', run: actions.reselect, disabled: !store.doc?.canReselect },
         { label: 'Inverse', keys: '⇧⌘I', run: actions.invertSelection, disabled: !hasSelection },
         'separator',
-        { label: 'Feather…', keys: '⇧F6', run: () => store.set({ dialog: 'feather' }), disabled: !hasSelection },
+        {
+          label: 'Modify',
+          disabled: !hasSelection,
+          items: [
+            ...(['border', 'smooth', 'expand', 'contract'] as const).map((kind) => ({
+              label: `${kind[0]!.toUpperCase()}${kind.slice(1)}…`,
+              run: () => store.set({ dialog: 'modifySelection', modifyKind: kind }),
+              disabled: !hasSelection,
+            })),
+            { label: 'Feather…', keys: '⇧F6', run: () => store.set({ dialog: 'feather' }), disabled: !hasSelection },
+          ],
+        },
         { label: 'Select and Mask…', keys: '⌥⌘R', disabled: true },
         'separator',
         { label: 'Edit in Quick Mask Mode', keys: 'Q', check: !!store.doc?.quickMask, run: actions.toggleQuickMask, disabled: !hasDoc },

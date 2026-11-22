@@ -564,6 +564,32 @@ export function deselect(): void {
   if (store.doc?.selection) selectionOp('Deselect', 'selection.clear', {})
 }
 
+export type ModifyKind = 'expand' | 'contract' | 'border' | 'smooth'
+export const MODIFY_LABELS: Record<ModifyKind, { title: string; field: string; max: number }> = {
+  border: { title: 'Border Selection', field: 'Width:', max: 200 },
+  smooth: { title: 'Smooth Selection', field: 'Sample Radius:', max: 500 },
+  expand: { title: 'Expand Selection', field: 'Expand By:', max: 500 },
+  contract: { title: 'Contract Selection', field: 'Contract By:', max: 500 },
+}
+
+// Select > Modify > Border / Smooth / Expand / Contract.
+export function modifySelection(kind: ModifyKind, radius: number): void {
+  if (!store.doc?.selection) return
+  const label = { border: 'Border', smooth: 'Smooth', expand: 'Expand', contract: 'Contract' }[kind]
+  void selectionOp(label, 'selection.modify', { kind, radius }).then(() => {
+    if (store.doc && !store.doc.selection) store.set({ status: 'No pixels are selected.' })
+  })
+}
+
+// Edit > Stroke.
+export function strokeSelection(width: number, color: Rgb, location: 'inside' | 'center' | 'outside', opacity: number): void {
+  const doc = store.doc
+  if (!doc?.selection) return
+  const layer = guardLayer(doc, { group: 'complete the Stroke command', text: 'stroking it', locks: { verb: 'complete the Stroke command', refuse: ['pixels'] }, mask: 'Stroke does not work on a layer mask yet.' })
+  if (!layer) return
+  void guarded(() => doc.commit('Stroke', [op('stroke.selection', layer.id, { width, color: [...color], location, opacity })]))
+}
+
 export function reselect(): void {
   if (store.doc?.canReselect) selectionOp('Reselect', 'selection.reselect', {})
 }

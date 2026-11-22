@@ -68,6 +68,7 @@ export interface AppState {
   // Paths panel selection (shown on the canvas) and the Pen tool's open subpath
   readonly activePath: string | null
   readonly penSubpath: number | null
+  readonly modifyKind: 'expand' | 'contract' | 'border' | 'smooth'
   // The anchor being placed while its handle is dragged (document pixels)
   readonly penDrag: { readonly x: number; readonly y: number; readonly hx: number; readonly hy: number } | null
   // Path editing: the active path's subpaths while a drag edits them, and the anchor
@@ -83,6 +84,8 @@ export interface AppState {
     | 'canvasSize'
     | 'feather'
     | 'saveSelection'
+    | 'modifySelection'
+    | 'strokeSelection'
     | 'loadSelection'
     | 'levels'
     | 'hueSaturation'
@@ -139,6 +142,7 @@ class Store {
     draft: null,
     activePath: null,
     penSubpath: null,
+    modifyKind: 'expand',
     penDrag: null,
     pathPreview: null,
     pathAnchor: null,
