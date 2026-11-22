@@ -4,6 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <iterator>
+#include <unordered_map>
 
 namespace editor {
 
@@ -115,6 +118,198 @@ SelectionPtr path_area(const Json &subpaths, bool antialias, int width, int heig
     area = apply_coverage(area.get(), cov, 0.0, area ? SelectMode::Add : SelectMode::Replace, pool);
   }
   return area;
+}
+
+}
+
+namespace editor {
+
+namespace {
+
+struct Pt {
+  double x;
+  double y;
+};
+
+double segment_distance(const Pt &p, const Pt &a, const Pt &b) {
+  const double dx = b.x - a.x;
+  const double dy = b.y - a.y;
+  const double len2 = dx * dx + dy * dy;
+  if (len2 == 0.0) {
+    return std::hypot(p.x - a.x, p.y - a.y);
+  }
+  const double t = std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0.0, 1.0);
+  return std::hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+}
+
+void douglas_peucker(const std::vector<Pt> &pts, std::size_t first, std::size_t last, double tol,
+                     std::vector<bool> &keep) {
+  double worst = 0.0;
+  std::size_t at = first;
+  for (std::size_t i = first + 1; i < last; ++i) {
+    const double d = segment_distance(pts[i], pts[first], pts[last]);
+    if (d > worst) {
+      worst = d;
+      at = i;
+    }
+  }
+  if (worst > tol) {
+    keep[at] = true;
+    douglas_peucker(pts, first, at, tol, keep);
+    douglas_peucker(pts, at, last, tol, keep);
+  }
+}
+
+// A closed loop simplified: split at the point farthest from the first, then each half.
+std::vector<Pt> simplify(const std::vector<Pt> &loop, double tol) {
+  if (loop.size() < 4) {
+    return loop;
+  }
+  std::size_t far = 0;
+  double best = -1.0;
+  for (std::size_t i = 1; i < loop.size(); ++i) {
+    const double d = std::hypot(loop[i].x - loop[0].x, loop[i].y - loop[0].y);
+    if (d > best) {
+      best = d;
+      far = i;
+    }
+  }
+  std::vector<Pt> ring(loop);
+  ring.push_back(loop[0]);
+  std::vector<bool> keep(ring.size(), false);
+  keep[0] = keep[far] = keep[ring.size() - 1] = true;
+  douglas_peucker(ring, 0, far, tol, keep);
+  douglas_peucker(ring, far, ring.size() - 1, tol, keep);
+  std::vector<Pt> out;
+  for (std::size_t i = 0; i + 1 < ring.size(); ++i) {
+    if (keep[i]) {
+      out.push_back(ring[i]);
+    }
+  }
+  return out;
+}
+
+}
+
+Json trace_selection(const Mask &selection, double tolerance, ThreadPool &pool) {
+  const IRect b = selection.bounds();
+  Json subpaths = Json::array();
+  if (b.empty()) {
+    return subpaths;
+  }
+  // Inside = coverage >= 50 %, read with a one-pixel empty border.
+  const int w = b.w + 2;
+  const int h = b.h + 2;
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(b.w) * static_cast<std::size_t>(b.h));
+  read_selection(selection, b, bytes.data(), static_cast<std::size_t>(b.w), pool);
+  std::vector<std::uint8_t> in(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+  for (int y = 0; y < b.h; ++y) {
+    for (int x = 0; x < b.w; ++x) {
+      in[static_cast<std::size_t>(y + 1) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x + 1)] =
+          bytes[static_cast<std::size_t>(y) * static_cast<std::size_t>(b.w) + static_cast<std::size_t>(x)] >= 128;
+    }
+  }
+  auto inside = [&](int x, int y) {
+    return x >= 0 && y >= 0 && x < w && y < h &&
+           in[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)];
+  };
+  // Directed boundary edges between pixel corners, inside on the right (clockwise in
+  // screen coordinates), keyed by their start corner.
+  const auto key = [w](int x, int y) { return static_cast<std::int64_t>(y) * (w + 1) + x; };
+  std::unordered_multimap<std::int64_t, std::pair<int, int>> edges; // start -> end corner
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      if (!inside(x, y)) {
+        continue;
+      }
+      if (!inside(x, y - 1)) {
+        edges.emplace(key(x, y), std::make_pair(x + 1, y));
+      }
+      if (!inside(x + 1, y)) {
+        edges.emplace(key(x + 1, y), std::make_pair(x + 1, y + 1));
+      }
+      if (!inside(x, y + 1)) {
+        edges.emplace(key(x + 1, y + 1), std::make_pair(x, y + 1));
+      }
+      if (!inside(x - 1, y)) {
+        edges.emplace(key(x, y + 1), std::make_pair(x, y));
+      }
+    }
+  }
+  while (!edges.empty() && subpaths.size() < 64) {
+    auto it = edges.begin();
+    const int sx = static_cast<int>(it->first % (w + 1));
+    const int sy = static_cast<int>(it->first / (w + 1));
+    std::vector<Pt> loop;
+    int cx = sx;
+    int cy = sy;
+    int px = 0;
+    int py = 0;
+    bool first = true;
+    while (true) {
+      auto range = edges.equal_range(key(cx, cy));
+      if (range.first == range.second) {
+        break;
+      }
+      // At a corner shared by two diagonal pixels, turn right (keep regions apart).
+      auto pick = range.first;
+      if (std::distance(range.first, range.second) > 1 && !first) {
+        for (auto e = range.first; e != range.second; ++e) {
+          const int dx = e->second.first - cx;
+          const int dy = e->second.second - cy;
+          if (dx == -py && dy == px) { // a right turn of (px, py)
+            pick = e;
+          }
+        }
+      }
+      const int nx = pick->second.first;
+      const int ny = pick->second.second;
+      px = nx - cx;
+      py = ny - cy;
+      edges.erase(pick);
+      loop.push_back({static_cast<double>(cx + b.x - 1), static_cast<double>(cy + b.y - 1)});
+      cx = nx;
+      cy = ny;
+      first = false;
+      if (cx == sx && cy == sy) {
+        break;
+      }
+    }
+    // Drop corners on straight runs, then simplify within the tolerance.
+    std::vector<Pt> corners;
+    for (std::size_t i = 0; i < loop.size(); ++i) {
+      const Pt &a = loop[(i + loop.size() - 1) % loop.size()];
+      const Pt &p = loop[i];
+      const Pt &c = loop[(i + 1) % loop.size()];
+      if ((p.x - a.x) * (c.y - p.y) - (p.y - a.y) * (c.x - p.x) != 0.0) {
+        corners.push_back(p);
+      }
+    }
+    std::vector<Pt> pts = simplify(corners, tolerance);
+    if (pts.size() < 3) {
+      continue;
+    }
+    // Sharp turns stay corners; gentle ones become smooth anchors (Catmull-Rom handles).
+    Json anchors = Json::array();
+    const std::size_t n = pts.size();
+    for (std::size_t i = 0; i < n; ++i) {
+      const Pt &a = pts[(i + n - 1) % n];
+      const Pt &p = pts[i];
+      const Pt &c = pts[(i + 1) % n];
+      const double v1x = p.x - a.x, v1y = p.y - a.y, v2x = c.x - p.x, v2y = c.y - p.y;
+      const double cosang = (v1x * v2x + v1y * v2y) / (std::hypot(v1x, v1y) * std::hypot(v2x, v2y) + 1e-12);
+      auto r = [](double v) { return std::round(v * 100.0) / 100.0; };
+      if (cosang < 0.5) { // turning more than 60 degrees
+        anchors.push_back(Json::array({r(p.x), r(p.y), r(p.x), r(p.y), r(p.x), r(p.y)}));
+      } else {
+        const double tx = (c.x - a.x) / 6.0;
+        const double ty = (c.y - a.y) / 6.0;
+        anchors.push_back(Json::array({r(p.x), r(p.y), r(p.x - tx), r(p.y - ty), r(p.x + tx), r(p.y + ty)}));
+      }
+    }
+    subpaths.push_back(Json{{"closed", true}, {"anchors", std::move(anchors)}});
+  }
+  return subpaths;
 }
 
 }

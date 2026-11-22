@@ -213,6 +213,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `channel.delete` | — (document) | `{channel_id}` | — |
 | `quickmask.enter` / `quickmask.exit` | — (document) | `{}` Quick Mask mode §5.15 | — |
 | `path.set` | — (document) | `{path_id?, name?, subpaths}` §5.16: without `path_id` a new path (id `P<n>`, default name `Work Path`); with it, replaces the geometry (and the name if given) | — |
+| `path.from_selection` | — (document) | `{tolerance?: 0.5..10 (2), name?}` (Make Work Path): a new path tracing the selection's 50 % boundary along pixel edges, simplified (Douglas–Peucker) within `tolerance` px; turns over 60° are corner anchors, the rest smooth (Catmull–Rom handles); one closed subpath per boundary loop (at most 64). No selection → `INVALID_ARGUMENT` | — |
 | `path.rename` / `path.delete` | — (document) | `{path_id, name}` / `{path_id}` | — |
 | `selection.from_path` | — (document) | `{path_id, mode?: "replace", feather?: 0, antialias?: true}` (Make Selection / Cmd-Enter) §5.16 | — |
 | `path.fill` | layer | `{path_id, color: [r,g,b,a]}` fills the path's area (the selection is not used) §5.16 | — |

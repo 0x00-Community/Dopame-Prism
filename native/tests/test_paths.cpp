@@ -2,6 +2,7 @@
 #include "service_env.hpp"
 
 #include <cmath>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -144,4 +145,58 @@ TEST(paths_open_paths_fill_as_closed_and_short_ones_select_nothing) {
   REQUIRE(d.commit({op("path.set", {{"path_id", p}, {"subpaths", line}})}).ok());
   REQUIRE(d.commit({op("selection.from_path", {{"path_id", p}})}).ok());
   CHECK(d.snapshot()["selection"].is_null());
+}
+
+TEST(paths_make_work_path_from_selection) {
+  Env env;
+  Json snap = env.create(100, 80);
+  Doc d{env, snap["document_id"]};
+  auto select = [&](const char *kind, int x, int y, int w, int h, const char *mode = "replace") {
+    return d.commit({op("selection.set", {{"mode", mode},
+                                          {"shape", {{"kind", kind}, {"x", x}, {"y", y}, {"w", w}, {"h", h}}},
+                                          {"antialias", false},
+                                          {"feather", 0}})});
+  };
+  CHECK_EQ(d.commit({op("path.from_selection", Json::object())}).code(), std::string("INVALID_ARGUMENT"));
+  REQUIRE(select("rect", 20, 20, 40, 30).ok());
+  REQUIRE(d.commit({op("path.from_selection", Json::object())}).ok());
+  Json p = d.snapshot()["paths"][0];
+  CHECK_EQ(p["name"].get<std::string>(), std::string("Work Path"));
+  REQUIRE(p["subpaths"].size() == 1);
+  Json anchors = p["subpaths"][0]["anchors"];
+  REQUIRE(anchors.size() == 4);
+  std::set<std::pair<int, int>> pts;
+  for (const Json &a : anchors) {
+    CHECK(a[0] == a[2] && a[1] == a[3]); // corners
+    pts.insert({a[0].get<int>(), a[1].get<int>()});
+  }
+  CHECK(pts == (std::set<std::pair<int, int>>{{20, 20}, {60, 20}, {60, 50}, {20, 50}}));
+
+  // An ellipse traces to mostly smooth anchors; the path selects about the same area.
+  REQUIRE(select("ellipse", 10, 10, 70, 50).ok());
+  const std::vector<std::uint8_t> before = d.selection(100, 80);
+  REQUIRE(d.commit({op("path.from_selection", {{"tolerance", 1.0}})}).ok());
+  Json e = d.snapshot()["paths"][1];
+  int smooth = 0;
+  for (const Json &a : e["subpaths"][0]["anchors"]) {
+    smooth += a[0] != a[2] ? 1 : 0;
+  }
+  CHECK(smooth >= static_cast<int>(e["subpaths"][0]["anchors"].size()) / 2);
+  REQUIRE(d.commit({op("selection.from_path", {{"path_id", e["id"]}})}).ok());
+  const std::vector<std::uint8_t> after = d.selection(100, 80);
+  double a0 = 0, a1 = 0, overlap = 0;
+  for (std::size_t i = 0; i < before.size(); ++i) {
+    a0 += before[i] / 255.0;
+    a1 += after[i] / 255.0;
+    overlap += std::min(before[i], after[i]) / 255.0;
+  }
+  CHECK(std::fabs(a1 - a0) < 0.03 * a0);
+  CHECK(overlap > 0.96 * a0);
+
+  // Two separate shapes give two subpaths.
+  REQUIRE(select("rect", 5, 5, 10, 10).ok());
+  REQUIRE(select("rect", 50, 40, 20, 20, "add").ok());
+  REQUIRE(d.commit({op("path.from_selection", Json::object())}).ok());
+  CHECK_EQ(d.snapshot()["paths"][2]["subpaths"].size(), static_cast<std::size_t>(2));
+  CHECK_EQ(d.commit({op("path.from_selection", {{"tolerance", 20}})}).code(), std::string("INVALID_ARGUMENT"));
 }

@@ -89,6 +89,26 @@ void op_selection_from_path(OpContext &c, const Json &args) {
   }
 }
 
+// Paths panel "Make work path from selection".
+void op_path_from_selection(OpContext &c, const Json &args) {
+  const Mask *selection = selection_of(c.state);
+  if (!selection) {
+    fail(StatusCode::InvalidArgument, "there is no selection to make a path from");
+  }
+  const double tolerance = get_number_or(args, "tolerance", 2.0);
+  if (!(tolerance >= 0.5 && tolerance <= 10.0)) {
+    fail(StatusCode::InvalidArgument, "tolerance must be in [0.5, 10]");
+  }
+  PathItem p;
+  p.id = new_path_id(c.state);
+  p.name = has_field(args, "name") ? get_string(args, "name") : "Work Path";
+  p.subpaths = trace_selection(*selection, tolerance, c.pool);
+  if (p.subpaths.empty()) {
+    fail(StatusCode::InvalidArgument, "the selection has no edge to trace");
+  }
+  c.state.paths.push_back(std::move(p));
+}
+
 // Paths panel "Fill path with foreground color": the path's area, not the selection.
 void op_path_fill(OpContext &c, const Json &op, const Json &args) {
   const std::size_t idx = target_index(c, op);
@@ -117,6 +137,8 @@ void add_path_ops(OpTable &table) {
           {"path.rename", [](OpContext &c, const Json &, const Json &args) { op_path_rename(c, args); }, false},
           {"path.delete", [](OpContext &c, const Json &, const Json &args) { op_path_delete(c, args); }, false},
           {"path.fill", [](OpContext &c, const Json &op, const Json &args) { op_path_fill(c, op, args); }, false},
+          {"path.from_selection", [](OpContext &c, const Json &, const Json &args) { op_path_from_selection(c, args); },
+           false},
           {"selection.from_path", [](OpContext &c, const Json &, const Json &args) { op_selection_from_path(c, args); },
            false},
       });
