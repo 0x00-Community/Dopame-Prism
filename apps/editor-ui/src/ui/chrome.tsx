@@ -389,6 +389,7 @@ const T = {
   ellipseShape: { id: 'ellipseShape', icon: 'ellipseShape', label: 'Ellipse Tool', key: 'U' },
   eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
   brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
+  healing: { id: 'healing', icon: 'bandage', label: 'Healing Brush Tool', key: 'J' },
   cloneStamp: { id: 'cloneStamp', icon: 'stamp', label: 'Clone Stamp Tool', key: 'S' },
   dodge: { id: 'dodge', icon: 'sunDim', label: 'Dodge Tool', key: 'O' },
   burn: { id: 'burn', icon: 'flame', label: 'Burn Tool', key: 'O' },
@@ -408,6 +409,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'crop', tools: [T.crop] },
   'separator',
   { key: 'eyedropper', tools: [T.eyedropper] },
+  { key: 'heal', tools: [T.healing] },
   { key: 'brush', tools: [T.brush] },
   { key: 'clone', tools: [T.cloneStamp] },
   { key: 'eraser', tools: [T.eraser] },
@@ -763,7 +765,7 @@ export function OptionsBar() {
           )}
         </>
       ) : null}
-      {tool === 'brush' || tool === 'eraser' || tool === 'cloneStamp' ? (
+      {tool === 'brush' || tool === 'eraser' || tool === 'cloneStamp' || tool === 'healing' ? (
         <>
           <span className="brush-preview" title="Brush preset">
             <span style={{ width: Math.min(22, Math.max(4, brush.size / 4)), height: Math.min(22, Math.max(4, brush.size / 4)), opacity: 0.4 + brush.hardness * 0.6 }} />
@@ -788,7 +790,7 @@ export function OptionsBar() {
           <span className="options-note muted" title="Platform gap G4: no tablet pressure on this runtime">
             Pressure: n/a
           </span>
-          {tool === 'cloneStamp' ? (
+          {tool === 'cloneStamp' || tool === 'healing' ? (
             <>
               <span className="options-divider" />
               <Check label="Aligned" checked={cloneAligned} onChange={(v) => store.set({ cloneAligned: v, cloneOffset: null })} />

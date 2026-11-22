@@ -82,7 +82,7 @@ function commitLocal(doc: DocumentSession, label: string, ops: EditOp[], layerId
 }
 
 export interface StrokeCommit {
-  readonly tool: 'brush' | 'eraser' | 'clone' | 'dodge' | 'burn' | 'sponge'
+  readonly tool: 'brush' | 'eraser' | 'clone' | 'heal' | 'dodge' | 'burn' | 'sponge'
   readonly source?: { readonly dx: number; readonly dy: number }
   readonly range?: 'shadows' | 'midtones' | 'highlights'
   readonly mode?: 'saturate' | 'desaturate'
@@ -96,7 +96,7 @@ export interface StrokeCommit {
 }
 
 export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean): void {
-  const labels = { eraser: 'Eraser', clone: 'Clone Stamp', dodge: 'Dodge Tool', burn: 'Burn Tool', sponge: 'Sponge Tool', brush: 'Brush Tool' } as const
+  const labels = { eraser: 'Eraser', clone: 'Clone Stamp', heal: 'Healing Brush', dodge: 'Dodge Tool', burn: 'Burn Tool', sponge: 'Sponge Tool', brush: 'Brush Tool' } as const
   const label = labels[stroke.tool]
   if (doc.channelTarget) {
     const args = { ...stroke, color: [...stroke.color], ...channelArg(doc) }
@@ -104,6 +104,11 @@ export function commitStroke(doc: DocumentSession, layerId: string, stroke: Stro
     return
   }
   const args = { ...stroke, color: [...stroke.color], ...(onMask ? ({ channel: 'mask' } as const) : {}) }
+  // The Healing Brush previews as a clone; the worker's healed pixels replace it.
+  if (stroke.tool === 'heal') {
+    void guarded(() => doc.commit(label, [op('stroke.apply', layerId, args)]))
+    return
+  }
   void commitLocal(doc, label, [op('stroke.apply', layerId, args)], layerId, onMask)
 }
 

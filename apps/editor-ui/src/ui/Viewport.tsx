@@ -45,6 +45,7 @@ const CURSORS: Record<ToolId, string> = {
   eyedropper: 'crosshair',
   brush: 'none',
   cloneStamp: 'none',
+  healing: 'none',
   dodge: 'none',
   burn: 'none',
   sponge: 'none',
@@ -150,7 +151,7 @@ export function Viewport() {
       const t0 = performance.now()
       d.display.attach(canvas)
       const settings = store.state.tool === 'eraser' ? store.state.eraser : store.state.brush
-      const brushy = ['brush', 'eraser', 'cloneStamp', 'dodge', 'burn', 'sponge'].includes(store.state.tool)
+      const brushy = ['brush', 'eraser', 'cloneStamp', 'healing', 'dodge', 'burn', 'sponge'].includes(store.state.tool)
       const c = cursor.current
       d.display.frame({
         zoom: d.view.zoom,
@@ -614,7 +615,7 @@ export function Viewport() {
       store.set({ status: 'This tool paints layer pixels only.' })
       return null
     }
-    if (active === 'cloneStamp') {
+    if (active === 'cloneStamp' || active === 'healing') {
       // Option-click sets the source; painting needs one (Photoshop's message).
       if (e.altKey) {
         store.set({ cloneSource: { x: Math.round(start.x), y: Math.round(start.y) }, cloneOffset: null, status: 'Clone source set.' })
@@ -630,7 +631,7 @@ export function Viewport() {
       }
     }
     const toning = active === 'dodge' || active === 'burn' || active === 'sponge'
-    const painting = active === 'brush' || active === 'eraser' || active === 'cloneStamp' || toning
+    const painting = active === 'brush' || active === 'eraser' || active === 'cloneStamp' || active === 'healing' || toning
     const movesGroup = active === 'move' && !d.selection
     const refuse: LockName[] = active === 'brush' ? ['pixels'] : active === 'eraser' ? ['pixels', 'transparent'] : active === 'move' ? (d.selection ? ['pixels', 'position', 'transparent'] : ['position']) : []
     const locks = { verb: `use the ${active} tool`, refuse }
@@ -721,7 +722,7 @@ export function Viewport() {
         },
       }
     }
-    if (active === 'brush' || active === 'eraser' || active === 'cloneStamp' || toning) {
+    if (active === 'brush' || active === 'eraser' || active === 'cloneStamp' || active === 'healing' || toning) {
       const toneSettings = store.state.tone
       const base = active === 'eraser' ? store.state.eraser : store.state.brush
       // Dodge / Burn use Exposure and Sponge uses Flow as the stroke's strength.
@@ -731,13 +732,13 @@ export function Viewport() {
       const fg = onMask && active === 'eraser' ? store.state.bg : store.state.fg
       // Clone Stamp: Aligned keeps the first stroke's offset until the next Option-click.
       let cloneOffset: readonly [number, number] | undefined
-      if (active === 'cloneStamp') {
+      if (active === 'cloneStamp' || active === 'healing') {
         const src = store.state.cloneSource!
         cloneOffset = store.state.cloneAligned && store.state.cloneOffset ? store.state.cloneOffset : [Math.round(start.x - src.x), Math.round(start.y - src.y)]
         if (store.state.cloneAligned) store.set({ cloneOffset })
       }
-      const tool = active === 'cloneStamp' ? ('clone' as const) : active
-      const styleTool = tool === 'sponge' ? toneSettings.sponge : tool
+      const tool = active === 'cloneStamp' ? ('clone' as const) : active === 'healing' ? ('heal' as const) : active
+      const styleTool = tool === 'sponge' ? toneSettings.sponge : tool === 'heal' ? ('clone' as const) : tool
       const toneRange = active === 'dodge' || active === 'burn' ? { toneRange: ['shadows', 'midtones', 'highlights'].indexOf(toneSettings.range) } : {}
       const style = { tool: styleTool, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange } as const
       const path = new DabPath(settings.size)
