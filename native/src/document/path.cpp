@@ -131,59 +131,238 @@ struct Pt {
   double y;
 };
 
-double segment_distance(const Pt &p, const Pt &a, const Pt &b) {
-  const double dx = b.x - a.x;
-  const double dy = b.y - a.y;
-  const double len2 = dx * dx + dy * dy;
-  if (len2 == 0.0) {
-    return std::hypot(p.x - a.x, p.y - a.y);
-  }
-  const double t = std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0.0, 1.0);
-  return std::hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+Pt operator+(const Pt &a, const Pt &b) { return {a.x + b.x, a.y + b.y}; }
+Pt operator-(const Pt &a, const Pt &b) { return {a.x - b.x, a.y - b.y}; }
+Pt operator*(const Pt &a, double k) { return {a.x * k, a.y * k}; }
+double dot(const Pt &a, const Pt &b) { return a.x * b.x + a.y * b.y; }
+double length(const Pt &a) { return std::hypot(a.x, a.y); }
+Pt unit(const Pt &a) {
+  const double l = length(a);
+  return l > 1e-12 ? a * (1.0 / l) : Pt{0.0, 0.0};
 }
 
-void douglas_peucker(const std::vector<Pt> &pts, std::size_t first, std::size_t last, double tol,
-                     std::vector<bool> &keep) {
-  double worst = 0.0;
-  std::size_t at = first;
-  for (std::size_t i = first + 1; i < last; ++i) {
-    const double d = segment_distance(pts[i], pts[first], pts[last]);
-    if (d > worst) {
-      worst = d;
-      at = i;
-    }
-  }
-  if (worst > tol) {
-    keep[at] = true;
-    douglas_peucker(pts, first, at, tol, keep);
-    douglas_peucker(pts, at, last, tol, keep);
-  }
+struct Cubic {
+  Pt p0, c1, c2, p3;
+};
+
+Pt bezier(const Cubic &b, double t) {
+  const double u = 1.0 - t;
+  return b.p0 * (u * u * u) + b.c1 * (3 * u * u * t) + b.c2 * (3 * u * t * t) + b.p3 * (t * t * t);
 }
 
-// A closed loop simplified: split at the point farthest from the first, then each half.
-std::vector<Pt> simplify(const std::vector<Pt> &loop, double tol) {
-  if (loop.size() < 4) {
-    return loop;
+// Curve fitting after Schneider ("An Algorithm for Automatically Fitting Digitized
+// Curves", Graphics Gems 1990): least-squares handle lengths along fixed end tangents,
+// Newton reparameterization, split at the worst point with a centred tangent.
+class Fitter {
+public:
+  Fitter(const std::vector<Pt> &pts, double tolerance) : pts_(pts), tol_(tolerance) {}
+
+  // pts_[first..last] (indices may exceed size: they wrap) with unit tangents `t1`
+  // (leaving first) and `t2` (pointing back from last).
+  void fit(std::size_t first, std::size_t last, Pt t1, Pt t2, std::vector<Cubic> &out) const {
+    const std::size_t n = last - first + 1;
+    if (n <= 2) {
+      const double d = length(at(last) - at(first)) / 3.0;
+      out.push_back({at(first), at(first) + t1 * d, at(last) + t2 * d, at(last)});
+      return;
+    }
+    std::vector<double> u = chord_lengths(first, last);
+    Cubic b = generate(first, last, u, t1, t2);
+    std::size_t split = 0;
+    double err = max_error(first, last, b, u, split);
+    if (err <= tol_) {
+      out.push_back(b);
+      return;
+    }
+    if (err <= tol_ * 4.0) {
+      for (int i = 0; i < 6; ++i) {
+        reparameterize(first, last, b, u);
+        b = generate(first, last, u, t1, t2);
+        err = max_error(first, last, b, u, split);
+        if (err <= tol_) {
+          out.push_back(b);
+          return;
+        }
+      }
+    }
+    const Pt tc = centre_tangent(split);
+    fit(first, split, t1, tc * -1.0, out);
+    fit(split, last, tc, t2, out);
   }
-  std::size_t far = 0;
-  double best = -1.0;
-  for (std::size_t i = 1; i < loop.size(); ++i) {
-    const double d = std::hypot(loop[i].x - loop[0].x, loop[i].y - loop[0].y);
-    if (d > best) {
-      best = d;
-      far = i;
+
+  // The tangent through point i, from neighbours a few pixels away (the staircase is noisy).
+  Pt centre_tangent(std::size_t i) const {
+    const std::size_t k = std::min<std::size_t>(3, pts_.size() / 4 + 1);
+    return unit(at(i + k) - at(i + pts_.size() * 4 - k));
+  }
+
+  Pt at(std::size_t i) const { return pts_[i % pts_.size()]; }
+
+private:
+  std::vector<double> chord_lengths(std::size_t first, std::size_t last) const {
+    std::vector<double> u(last - first + 1, 0.0);
+    for (std::size_t i = first + 1; i <= last; ++i) {
+      u[i - first] = u[i - first - 1] + length(at(i) - at(i - 1));
+    }
+    const double total = u.back();
+    for (double &v : u) {
+      v = total > 0.0 ? v / total : 0.0;
+    }
+    return u;
+  }
+
+  Cubic generate(std::size_t first, std::size_t last, const std::vector<double> &u, Pt t1, Pt t2) const {
+    const Pt p0 = at(first);
+    const Pt p3 = at(last);
+    double c00 = 0, c01 = 0, c11 = 0, x0 = 0, x1 = 0;
+    for (std::size_t i = 0; i < u.size(); ++i) {
+      const double t = u[i];
+      const double s = 1.0 - t;
+      const Pt a1 = t1 * (3 * s * s * t);
+      const Pt a2 = t2 * (3 * s * t * t);
+      c00 += dot(a1, a1);
+      c01 += dot(a1, a2);
+      c11 += dot(a2, a2);
+      const Pt tmp = at(first + i) - (p0 * (s * s * s + 3 * s * s * t) + p3 * (3 * s * t * t + t * t * t));
+      x0 += dot(a1, tmp);
+      x1 += dot(a2, tmp);
+    }
+    const double det = c00 * c11 - c01 * c01;
+    double alpha1 = std::fabs(det) > 1e-12 ? (x0 * c11 - x1 * c01) / det : 0.0;
+    double alpha2 = std::fabs(det) > 1e-12 ? (c00 * x1 - c01 * x0) / det : 0.0;
+    const double seg = length(p3 - p0);
+    const double eps = 1e-6 * seg;
+    if (alpha1 < eps || alpha2 < eps) {
+      alpha1 = alpha2 = seg / 3.0;
+    }
+    return {p0, p0 + t1 * alpha1, p3 + t2 * alpha2, p3};
+  }
+
+  double max_error(std::size_t first, std::size_t last, const Cubic &b, const std::vector<double> &u,
+                   std::size_t &split) const {
+    double worst = 0.0;
+    split = (first + last) / 2;
+    for (std::size_t i = first + 1; i < last; ++i) {
+      const double d = length(bezier(b, u[i - first]) - at(i));
+      if (d > worst) {
+        worst = d;
+        split = i;
+      }
+    }
+    return worst;
+  }
+
+  void reparameterize(std::size_t first, std::size_t last, const Cubic &b, std::vector<double> &u) const {
+    const Pt d1[3] = {(b.c1 - b.p0) * 3.0, (b.c2 - b.c1) * 3.0, (b.p3 - b.c2) * 3.0};
+    const Pt d2[2] = {(d1[1] - d1[0]) * 2.0, (d1[2] - d1[1]) * 2.0};
+    for (std::size_t i = first; i <= last; ++i) {
+      double &t = u[i - first];
+      const double s = 1.0 - t;
+      const Pt q = bezier(b, t);
+      const Pt q1 = d1[0] * (s * s) + d1[1] * (2 * s * t) + d1[2] * (t * t);
+      const Pt q2 = d2[0] * s + d2[1] * t;
+      const Pt diff = q - at(i);
+      const double den = dot(q1, q1) + dot(diff, q2);
+      if (std::fabs(den) > 1e-12) {
+        t = std::clamp(t - dot(diff, q1) / den, 0.0, 1.0);
+      }
     }
   }
-  std::vector<Pt> ring(loop);
-  ring.push_back(loop[0]);
-  std::vector<bool> keep(ring.size(), false);
-  keep[0] = keep[far] = keep[ring.size() - 1] = true;
-  douglas_peucker(ring, 0, far, tol, keep);
-  douglas_peucker(ring, far, ring.size() - 1, tol, keep);
-  std::vector<Pt> out;
-  for (std::size_t i = 0; i + 1 < ring.size(); ++i) {
-    if (keep[i]) {
-      out.push_back(ring[i]);
+
+  const std::vector<Pt> &pts_;
+  double tol_;
+};
+
+// One closed pixel-edge loop as Bezier segments: corners (turns over 60 degrees between
+// 4 px chords) stay exact; the staircase between them is smoothed and fitted.
+std::vector<Cubic> fit_loop(const std::vector<Pt> &loop, double tolerance) {
+  const std::size_t n = loop.size();
+  const std::size_t k = std::min<std::size_t>(4, n / 4);
+  auto ring = [&](std::size_t i) { return loop[i % n]; };
+  std::vector<double> turn(n, 0.0);
+  for (std::size_t i = 0; i < n && k > 0; ++i) {
+    const Pt a = unit(ring(i + n) - ring(i + n - k));
+    const Pt b = unit(ring(i + k) - ring(i));
+    turn[i] = std::acos(std::clamp(dot(a, b), -1.0, 1.0));
+  }
+  std::vector<std::size_t> corners;
+  const double kCorner = 60.0 * 3.14159265358979323846 / 180.0;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (turn[i] <= kCorner) {
+      continue;
+    }
+    bool peak = true;
+    for (std::size_t j = 1; j <= k && peak; ++j) {
+      const double l = turn[(i + n - j) % n];
+      const double r = turn[(i + j) % n];
+      peak = turn[i] > l && turn[i] >= r;
+    }
+    if (peak) {
+      corners.push_back(i);
+    }
+  }
+  // Two passes of a [1 2 1] filter, corners held.
+  std::vector<bool> fixed(n, false);
+  for (std::size_t c : corners) {
+    fixed[c] = true;
+  }
+  std::vector<Pt> pts(loop);
+  for (int pass = 0; pass < 2; ++pass) {
+    std::vector<Pt> next(pts);
+    for (std::size_t i = 0; i < n; ++i) {
+      if (!fixed[i]) {
+        next[i] = (pts[(i + n - 1) % n] + pts[i] * 2.0 + pts[(i + 1) % n]) * 0.25;
+      }
+    }
+    pts.swap(next);
+  }
+  Fitter fitter(pts, tolerance);
+  std::vector<Cubic> out;
+  if (corners.empty()) {
+    // A smooth closed shape starts as quarters from the middle of its top edge, so an
+    // ellipse gets Photoshop's 4 anchors at its extremes.
+    double top = pts[0].y;
+    for (const Pt &q : pts) {
+      top = std::min(top, q.y);
+    }
+    std::size_t lo = 0;
+    while (lo < n && !(pts[lo].y <= top + 1e-9 && pts[(lo + n - 1) % n].y > top + 1e-9)) {
+      ++lo;
+    }
+    std::size_t hi = lo;
+    while (hi + 1 < lo + n && pts[(hi + 1) % n].y <= top + 1e-9) {
+      ++hi;
+    }
+    const std::size_t start = lo < n ? ((lo + hi) / 2) % n : 0;
+    for (std::size_t q = 0; q < 4; ++q) {
+      const std::size_t first = start + n * q / 4;
+      const std::size_t last = start + n * (q + 1) / 4;
+      fitter.fit(first, last, fitter.centre_tangent(first), fitter.centre_tangent(last) * -1.0, out);
+    }
+  } else {
+    const std::size_t m = std::min<std::size_t>(3, n / 8 + 1);
+    for (std::size_t c = 0; c < corners.size(); ++c) {
+      const std::size_t first = corners[c];
+      std::size_t last = corners[(c + 1) % corners.size()];
+      if (last <= first) {
+        last += n;
+      }
+      const std::size_t reach = std::min(m, last - first);
+      const Pt t1 = unit(fitter.at(first + reach) - fitter.at(first));
+      const Pt t2 = unit(fitter.at(last - reach) - fitter.at(last));
+      fitter.fit(first, last, t1, t2, out);
+    }
+  }
+  // Nearly straight segments become lines (handles on their anchors).
+  for (Cubic &b : out) {
+    const Pt d = b.p3 - b.p0;
+    const double len = length(d);
+    auto off = [&](const Pt &q) {
+      return len > 1e-9 ? std::fabs((q.x - b.p0.x) * d.y - (q.y - b.p0.y) * d.x) / len : length(q - b.p0);
+    };
+    if (off(b.c1) < 0.25 && off(b.c2) < 0.25) {
+      b.c1 = b.p0;
+      b.c2 = b.p3;
     }
   }
   return out;
@@ -275,37 +454,17 @@ Json trace_selection(const Mask &selection, double tolerance, ThreadPool &pool) 
         break;
       }
     }
-    // Drop corners on straight runs, then simplify within the tolerance.
-    std::vector<Pt> corners;
-    for (std::size_t i = 0; i < loop.size(); ++i) {
-      const Pt &a = loop[(i + loop.size() - 1) % loop.size()];
-      const Pt &p = loop[i];
-      const Pt &c = loop[(i + 1) % loop.size()];
-      if ((p.x - a.x) * (c.y - p.y) - (p.y - a.y) * (c.x - p.x) != 0.0) {
-        corners.push_back(p);
-      }
-    }
-    std::vector<Pt> pts = simplify(corners, tolerance);
-    if (pts.size() < 3) {
+    if (loop.size() < 4) {
       continue;
     }
-    // Sharp turns stay corners; gentle ones become smooth anchors (Catmull-Rom handles).
+    const std::vector<Cubic> segs = fit_loop(loop, tolerance);
+    // Anchor i is where segment i starts; its handles are the neighbouring controls.
     Json anchors = Json::array();
-    const std::size_t n = pts.size();
-    for (std::size_t i = 0; i < n; ++i) {
-      const Pt &a = pts[(i + n - 1) % n];
-      const Pt &p = pts[i];
-      const Pt &c = pts[(i + 1) % n];
-      const double v1x = p.x - a.x, v1y = p.y - a.y, v2x = c.x - p.x, v2y = c.y - p.y;
-      const double cosang = (v1x * v2x + v1y * v2y) / (std::hypot(v1x, v1y) * std::hypot(v2x, v2y) + 1e-12);
-      auto r = [](double v) { return std::round(v * 100.0) / 100.0; };
-      if (cosang < 0.5) { // turning more than 60 degrees
-        anchors.push_back(Json::array({r(p.x), r(p.y), r(p.x), r(p.y), r(p.x), r(p.y)}));
-      } else {
-        const double tx = (c.x - a.x) / 6.0;
-        const double ty = (c.y - a.y) / 6.0;
-        anchors.push_back(Json::array({r(p.x), r(p.y), r(p.x - tx), r(p.y - ty), r(p.x + tx), r(p.y + ty)}));
-      }
+    auto r = [](double v) { return std::round(v * 100.0) / 100.0; };
+    for (std::size_t i = 0; i < segs.size(); ++i) {
+      const Cubic &prev = segs[(i + segs.size() - 1) % segs.size()];
+      const Cubic &seg = segs[i];
+      anchors.push_back(Json::array({r(seg.p0.x), r(seg.p0.y), r(prev.c2.x), r(prev.c2.y), r(seg.c1.x), r(seg.c1.y)}));
     }
     subpaths.push_back(Json{{"closed", true}, {"anchors", std::move(anchors)}});
   }

@@ -1,5 +1,6 @@
 #include "harness.hpp"
 #include "service_env.hpp"
+#include <cstdio>
 
 #include <cmath>
 #include <set>
@@ -199,4 +200,44 @@ TEST(paths_make_work_path_from_selection) {
   REQUIRE(d.commit({op("path.from_selection", Json::object())}).ok());
   CHECK_EQ(d.snapshot()["paths"][2]["subpaths"].size(), static_cast<std::size_t>(2));
   CHECK_EQ(d.commit({op("path.from_selection", {{"tolerance", 20}})}).code(), std::string("INVALID_ARGUMENT"));
+
+  // A rectangle with an ellipse added: exact corners plus a few curve anchors, and
+  // the path selects about the same area.
+  REQUIRE(select("rect", 10, 30, 40, 40).ok());
+  REQUIRE(select("ellipse", 30, 10, 50, 40, "add").ok());
+  const std::vector<std::uint8_t> mixed = d.selection(100, 80);
+  REQUIRE(d.commit({op("path.from_selection", Json::object())}).ok());
+  Json mp = d.snapshot()["paths"].back();
+  const Json &ma = mp["subpaths"][0]["anchors"];
+  CHECK(ma.size() >= 5 && ma.size() <= 14);
+  bool corner = false;
+  for (const Json &a : ma) {
+    corner = corner || (a[0] == 10 && a[1] == 70 && a[2] == 10 && a[3] == 70);
+  }
+  CHECK(corner); // the bottom-left corner of the rectangle stays exact
+  REQUIRE(d.commit({op("selection.from_path", {{"path_id", mp["id"]}})}).ok());
+  const std::vector<std::uint8_t> back = d.selection(100, 80);
+  double m0 = 0, m1 = 0;
+  for (std::size_t i = 0; i < mixed.size(); ++i) {
+    m0 += mixed[i] / 255.0;
+    m1 += back[i] / 255.0;
+  }
+  CHECK(std::fabs(m1 - m0) < 0.03 * m0);
+
+  // Curve fitting keeps the anchor count near Photoshop's (4-8 for an ellipse).
+  for (int size : {20, 50, 70}) {
+    REQUIRE(select("ellipse", 5, 5, size + 20, size).ok());
+    REQUIRE(d.commit({op("path.from_selection", Json::object())}).ok());
+    Json last = d.snapshot()["paths"].back();
+    const Json &a4 = last["subpaths"][0]["anchors"];
+    CHECK_EQ(a4.size(), static_cast<std::size_t>(4));
+    if (a4.size() == 4) { // the first anchor is the top extreme, then right, bottom, left
+      CHECK(std::fabs(a4[0][0].get<double>() - (15.0 + size / 2.0)) <= 1.5 &&
+            std::fabs(a4[0][1].get<double>() - 5.0) <= 1.0);
+      CHECK(std::fabs(a4[2][1].get<double>() - (5.0 + size)) <= 1.0);
+    }
+    REQUIRE(d.commit({op("path.from_selection", {{"tolerance", 0.5}})}).ok());
+    last = d.snapshot()["paths"].back();
+    CHECK(last["subpaths"][0]["anchors"].size() >= 4 && last["subpaths"][0]["anchors"].size() <= 8);
+  }
 }

@@ -28,8 +28,9 @@ std::vector<std::vector<double>> flatten_path(const Json &subpaths);
 // polygon (open ones as if closed) and united, Photoshop's "combine shapes".
 SelectionPtr path_area(const Json &subpaths, bool antialias, int width, int height, ThreadPool &pool);
 
-// Make Work Path: the selection's 50 % boundary traced along pixel edges, simplified
-// to within `tolerance` px; turns over 60 degrees stay corners, the rest are smooth.
+// Make Work Path: the selection's 50 % boundary traced along pixel edges and fitted
+// with cubic Beziers to within `tolerance` px; turns over 60 degrees (between 4 px
+// chords) stay exact corners, a shape without corners starts from 4 smooth anchors.
 Json trace_selection(const Mask &selection, double tolerance, ThreadPool &pool);
 
 }
