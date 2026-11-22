@@ -31,6 +31,8 @@ import {
   ThresholdDialog,
   UnsharpMaskDialog,
   AddNoiseDialog,
+  FillDialog,
+  TrimDialog,
   BoxBlurDialog,
   MotionBlurDialog,
 } from './dialogs.tsx'
@@ -109,6 +111,7 @@ function shortcut(e: KeyboardEvent): boolean {
     }
   }
   if (e.shiftKey && e.code === 'F6' && store.doc?.selection) return store.set({ dialog: 'feather' }), true
+  if (e.shiftKey && e.code === 'F5' && store.doc) return store.set({ dialog: 'fill' }), true
   if (mod && key === 't') return actions.beginTransform(), true
   if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
   if (e.metaKey && e.altKey && e.code === 'KeyC' && store.doc) return store.set({ dialog: 'canvasSize' }), true
@@ -234,6 +237,8 @@ export function App() {
       {dialog === 'gaussianBlur' ? <GaussianBlurDialog /> : null}
       {dialog === 'unsharpMask' ? <UnsharpMaskDialog /> : null}
       {dialog === 'addNoise' ? <AddNoiseDialog /> : null}
+      {dialog === 'fill' ? <FillDialog /> : null}
+      {dialog === 'trim' ? <TrimDialog /> : null}
       {dialog === 'boxBlur' ? <BoxBlurDialog /> : null}
       {dialog === 'motionBlur' ? <MotionBlurDialog /> : null}
       {dialog === 'compat' ? <CompatDialog /> : null}

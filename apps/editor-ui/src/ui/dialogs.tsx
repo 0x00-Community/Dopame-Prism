@@ -107,6 +107,89 @@ function initialAdjustment(kind: AdjustKind): Adjustment {
   return { kind, params: { from_r: fg[0], from_g: fg[1], from_b: fg[2], to_r: bg[0], to_g: bg[1], to_b: bg[2] } }
 }
 
+// Edit > Fill… (Photoshop's dialog: Contents, Opacity; other blending modes are not in v1).
+export function FillDialog() {
+  const [contents, setContents] = useState<'fg' | 'bg' | 'black' | 'gray' | 'white'>('fg')
+  const [opacity, setOpacity] = useState(100)
+  const ok = () => {
+    store.set({ dialog: null })
+    actions.fillWith(contents, opacity / 100)
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Fill</div>
+        <div className="dialog-body column adjust">
+          <Field label="Contents:">
+            <Dropdown<'fg' | 'bg' | 'black' | 'gray' | 'white'>
+              value={contents}
+              options={[
+                { id: 'fg', label: 'Foreground Color' },
+                { id: 'bg', label: 'Background Color' },
+                { id: 'black', label: 'Black' },
+                { id: 'gray', label: '50% Gray' },
+                { id: 'white', label: 'White' },
+              ]}
+              width={180}
+              onChange={setContents}
+            />
+          </Field>
+          <span className="muted">Blending</span>
+          <Field label="Mode:">
+            <span className="field-static">Normal</span>
+          </Field>
+          <Field label="Opacity:">
+            <Slider value={opacity} min={1} max={100} format={(v) => `${v}%`} onChange={setOpacity} width={200} />
+          </Field>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Image > Trim… (Photoshop's dialog).
+export function TrimDialog() {
+  const [basis, setBasis] = useState<'transparent' | 'topLeft' | 'bottomRight'>('topLeft')
+  const [sides, setSides] = useState({ top: true, bottom: true, left: true, right: true })
+  const ok = () => {
+    store.set({ dialog: null })
+    void actions.trimImage(basis, sides)
+  }
+  useEnter(ok)
+  const side = (key: keyof typeof sides, label: string) => <Check label={label} checked={sides[key]} onChange={(v) => setSides({ ...sides, [key]: v })} />
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Trim</div>
+        <div className="dialog-body column adjust">
+          <span className="muted">Based On</span>
+          <Check label="Transparent Pixels" checked={basis === 'transparent'} onChange={() => setBasis('transparent')} />
+          <Check label="Top Left Pixel Color" checked={basis === 'topLeft'} onChange={() => setBasis('topLeft')} />
+          <Check label="Bottom Right Pixel Color" checked={basis === 'bottomRight'} onChange={() => setBasis('bottomRight')} />
+          <span className="muted">Trim Away</span>
+          {side('top', 'Top')}
+          {side('bottom', 'Bottom')}
+          {side('left', 'Left')}
+          {side('right', 'Right')}
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function FeatherDialog() {
   const [radius, setRadius] = useState(5)
   const valid = radius > 0 && radius <= 250

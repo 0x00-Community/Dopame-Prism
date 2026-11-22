@@ -652,6 +652,57 @@ export function translateLayer(ids: string | readonly string[], dx: number, dy: 
   return guarded(() => doc.commit('Move', list.map((id) => op('layer.translate', id, { dx, dy })), { onApply: onReceipt })).then(() => undefined)
 }
 
+// Edit > Fill… (Shift+F5): Photoshop's Contents choices at an opacity, through fill.apply.
+export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white', opacity: number): void {
+  const doc = store.doc
+  if (!doc) return
+  if (lockBlocks(doc, ['pixels'], 'complete the Fill command')) return
+  const colors = { fg: store.state.fg, bg: store.state.bg, black: [0, 0, 0], gray: [128, 128, 128], white: [255, 255, 255] } as const
+  const c = colors[contents]
+  const alpha = Math.round(Math.min(1, Math.max(0, opacity)) * 255)
+  if (alpha === 0) return
+  void guarded(() => doc.commit('Fill', [op('fill.apply', doc.activeLayerId, { color: [c[0], c[1], c[2], alpha], ...channelArg(doc) })]))
+}
+
+// Image > Trim…: the canvas cropped to what differs from transparency or from a corner
+// pixel's colour, on the chosen sides (read from the composite).
+export async function trimImage(basis: 'transparent' | 'topLeft' | 'bottomRight', sides: { top: boolean; bottom: boolean; left: boolean; right: boolean }): Promise<void> {
+  const doc = store.doc
+  if (!doc) return
+  const w = doc.snapshot.width
+  const h = doc.snapshot.height
+  const px = await doc.readComposite({ x: 0, y: 0, w, h }, 0)
+  const ref = basis === 'topLeft' ? 0 : (w * h - 1) * 4
+  const differs = (i: number): boolean =>
+    basis === 'transparent' ? px[i + 3]! > 0 : px[i] !== px[ref] || px[i + 1] !== px[ref + 1] || px[i + 2] !== px[ref + 2] || px[i + 3] !== px[ref + 3]
+  let x0 = w
+  let y0 = h
+  let x1 = -1
+  let y1 = -1
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!differs((y * w + x) * 4)) continue
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      y1 = y
+    }
+  }
+  if (x1 < 0) {
+    store.set({ status: 'Could not trim because the whole image would be removed.' })
+    return
+  }
+  const left = sides.left ? x0 : 0
+  const top = sides.top ? y0 : 0
+  const right = sides.right ? x1 + 1 : w
+  const bottom = sides.bottom ? y1 + 1 : h
+  if (left === 0 && top === 0 && right === w && bottom === h) {
+    store.set({ status: 'Nothing to trim.' })
+    return
+  }
+  void guarded(() => doc.commit('Trim', [op('canvas.crop', '', { x: left, y: top, w: right - left, h: bottom - top })])).then(() => fit())
+}
+
 export function fillSelection(which: 'fg' | 'bg' = 'fg'): void {
   const doc = store.doc
   if (!doc) return
