@@ -43,18 +43,25 @@ Response:
 
 `worker_ms` is the time the worker spent on the request (SPEC-12 M1 span). Error codes (SPEC-06 M2, contracts `StatusCode`): `INVALID_ARGUMENT`, `NOT_FOUND`, `REVISION_CONFLICT`, `PERMISSION_DENIED`, `OUT_OF_BUDGET`, `UNSUPPORTED`, `INTERRUPTED`, `DEADLINE_EXCEEDED`, `INTERNAL_ERROR`. Unknown methods → `UNSUPPORTED`. Unknown `protocol_version` → `UNSUPPORTED` and nothing else happens.
 
-Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `edit.undo`, `edit.redo`) honour `idempotency_key`: the worker keeps the last 256 keys with their responses; a repeated key returns the stored response (and binary) without applying anything again (SPEC-06 M4). A request whose `deadline_ms` (relative, measured from when the worker read the frame) has passed before it starts is answered with `DEADLINE_EXCEEDED` and has no effect.
+Side-effecting methods (`document.create`, `document.open_png`, `document.open`, `document.export`, `asset.begin`, `asset.commit`, `edit.commit`, `edit.undo`, `edit.redo`) honour `idempotency_key`: the worker keeps the last 256 keys with their responses; a repeated key returns the stored response (and binary) without applying anything again (SPEC-06 M4). A request whose `deadline_ms` (relative, measured from when the worker read the frame) has passed before it starts is answered with `DEADLINE_EXCEEDED` and has no effect.
 
 ## 3. Methods
 
 | Method | Payload | Result | Binary |
 |---|---|---|---|
-| `session.handshake` | `{client, protocol_versions: ["1.0"]}` | `{protocol_version, worker_version, capabilities[], limits{max_json, max_bin, tile_size, max_canvas}, endianness: "little", simd, threads}` | — |
+| `session.handshake` | `{client, protocol_versions: ["1.0"]}` | `{protocol_version, worker_version, capabilities[], limits{max_json, max_bin, tile_size, max_canvas, chunk_bytes, max_chunk, max_asset}, endianness: "little", simd, threads}` | — |
 | `document.create` | `{name, width, height, background: "white" \| "transparent" \| [r,g,b,a]}` | snapshot | — |
-| `document.open_png` | `{name}` | snapshot | in: PNG bytes |
+| `document.open_png` | `{name}` | snapshot | in: PNG bytes (small files only; the page uses `document.open` for every file) |
+| `document.open` | `{name, asset_id}` | snapshot | — (the pixels come from a committed asset, PNG or JPEG, §3.1) |
 | `document.snapshot` | `{document_id}` | snapshot | — |
 | `document.close` | `{document_id}` | `{}` | — |
-| `document.export_png` | `{document_id}` | `{width, height, bytes}` | out: PNG of the composite |
+| `document.export_png` | `{document_id}` | `{width, height, bytes}` | out: PNG of the composite (≤ `max_bin`) |
+| `document.export` | `{document_id, format: "png" \| "jpeg", quality?: 1..100 (default 90), name?}` | AssetRef plus `{width, height, format}` | — (read the bytes with `asset.read`, §3.1) |
+| `asset.begin` | `{name?, mime?, size, chunk_bytes?}` | `{asset_id, chunk_bytes, chunks, lease_ms}` | — |
+| `asset.chunk` | `{asset_id, offset, sha256?}` | `{asset_id, received, size}` | in: the chunk's bytes |
+| `asset.commit` | `{asset_id, chunks_sha256?, sha256?}` | AssetRef | — |
+| `asset.read` | `{asset_id, offset, length ≤ max_chunk}` | `{asset_id, offset, length, size}` | out: `length` bytes from `offset` |
+| `asset.release` / `asset.abort` | `{asset_id}` | `{}` | — |
 | `layer.read` | `{document_id, layer_id, rect{x,y,w,h}}` | `{rect, stride, format: "rgba8", alpha: "straight", generation}` | out: RGBA8 rows of `rect ∩ canvas` (`rect` in the result is the clipped one; `stride = w*4`) |
 | `composite.read` | `{document_id, rect}` | same as `layer.read` (without `generation`) | out: RGBA8 composite (§6) |
 | `selection.read` | `{document_id, rect?}` | `{rect, stride, format: "r8", generation}` | out: 8-bit selection coverage rows of `rect ∩ canvas` (`stride = w`); no `rect` = the selection bounds; no selection → `rect` with `w = h = 0` and no bytes (§5.6) |
@@ -66,6 +73,23 @@ Side-effecting methods (`document.create`, `document.open_png`, `edit.commit`, `
 | `history.list` | `{document_id}` | `{entries: [{transaction_id, label, revision, origin}], cursor}` | — |
 | `job.cancel` | `{job_id}` | `{cancelled: false}` (no long jobs yet) | — |
 | `capabilities.list` | `{}` | `{methods[], ops[], blend_modes[]}` | — |
+
+### 3.1 Assets (SPEC-07 data plane)
+
+Files never travel in one request. The page streams them into the worker in chunks; the worker keeps each one as a file (an **asset**) and decodes or serves it from there. `AssetRef = {asset_id, name, mime, size, sha256}`; `sha256` is the SHA-256 of the whole file, computed by the worker.
+
+Upload: `asset.begin {size, chunk_bytes}` → `asset.chunk` for every chunk (any order, any number in flight) → `asset.commit`. Then `document.open {asset_id}` or `image.place` with `args.asset_id`. Download: `document.export` → `asset.read` until `size` bytes → `asset.release`.
+
+| Rule | Value |
+|---|---|
+| Chunk size | `chunk_bytes` between 64 KiB and `max_chunk` (16 MiB), default `chunk_bytes` (8 MiB). Chunk *i* starts at `i × chunk_bytes`; every chunk is exactly `chunk_bytes` long except the last. Another length or offset → `INVALID_ARGUMENT`. |
+| Chunk checksum | `sha256` (hex) of the chunk's bytes, optional. A mismatch → `INTERRUPTED` (retryable): nothing is written, send the chunk again. A chunk sent twice with the same bytes is accepted again (a lost reply can be retried); with other bytes → `INVALID_ARGUMENT`. |
+| Commit | Every chunk must have arrived, else `INVALID_ARGUMENT` naming the first missing offset. `chunks_sha256` (optional) is the SHA-256 of the concatenated raw 32-byte chunk digests in offset order, so the page can check the whole upload without hashing the file twice; `sha256` (optional) is the whole file. A mismatch of either → `INTERRUPTED`: upload the asset again. A committed asset is read-only. |
+| Lease | An asset lives `lease_ms` (120 s) after its last use (`asset.*`, `document.open`, `image.place` with it); then it and its file are deleted and its id answers `NOT_FOUND`. `asset.release` deletes it at once; `asset.abort` is the same for an unfinished upload. |
+| Budgets | One asset ≤ `max_asset` (4 GiB); at most 16 live assets and 8 GiB together; the disk must keep 256 MiB free after the upload. Otherwise `OUT_OF_BUDGET` at `asset.begin` (or at `document.export`). |
+| Location | `<data-dir>/assets/<worker pid>/<asset_id>.part` while uploading, `.bin` once committed (fsync, then rename). The directory is removed when the worker exits; at start the worker removes the directories of worker pids that no longer run. Paths never appear on the wire (SPEC-08). |
+| `image.place` | `args.asset_id` instead of a request binary: it must be the only binary op of the transaction and the request must carry no binary, else `INVALID_ARGUMENT`. |
+| Formats | Decoding sniffs the bytes: PNG (signature) or JPEG (`FF D8 FF`); anything else → `INVALID_ARGUMENT`. Output is RGBA8 straight alpha, as everywhere. 16-bit PNG keeps the high byte; JPEG ignores EXIF orientation and has no CMYK. `document.export` JPEG has no alpha: the composite is flattened over white (`round((c·a + 255·(255 − a)) / 255)`), like Photoshop's Save As JPEG. |
 
 **Snapshot** (Document IR, SPEC-01; `packages/contracts/document-ir.schema.json` plus product fields):
 
@@ -121,7 +145,7 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 | `stroke.apply` | layer | §5 | — |
 | `fill.apply` | layer | `{color: [r,g,b,a], rect?}` (no `rect` = whole layer); normal source-over of the colour | — |
 | `pixels.clear` | layer | `{rect?}` | — |
-| `image.place` | — | `{name, x, y, index?, binary_index: 0}` new layer from a PNG in the request binary | PNG |
+| `image.place` | — | `{name, x, y, index?, binary_index: 0}` or `{name, x, y, index?, asset_id}` (§3.1): new layer from a PNG or JPEG | PNG / JPEG, or none with `asset_id` |
 | `fill.flood` | layer | `{x, y, color: [r,g,b,a], tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", clip?}` §5.1 | — |
 | `gradient.apply` | layer | `{kind: "linear" \| "radial", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` §5.2 | — |
 | `canvas.resize` | — (document) | `{width, height, anchor: [ax, ay], fill?: [r,g,b,a]}` §5.3 | — |
@@ -300,7 +324,7 @@ The journal (SPEC-10 M1) appends every committed transaction (control JSON plus 
 
 ## 8. Limits
 
-Tile size 256 (internal storage, sparse: missing tile = transparent). Canvas up to 16384 × 16384. `max_json` 16 MiB, `max_bin` 256 MiB. The page keeps every HTTP request body ≤ 64 MiB (PLATFORM-BASELINE PC-IPC-01, G18).
+Tile size 256 (internal storage, sparse: missing tile = transparent). Canvas up to 16384 × 16384. `max_json` 16 MiB, `max_bin` 256 MiB. The page keeps every HTTP request body ≤ 64 MiB (PLATFORM-BASELINE PC-IPC-01, G18); files and exports of any size go through assets (§3.1) in chunks of at most 16 MiB.
 
 ## 9. Clarifications (normative)
 
