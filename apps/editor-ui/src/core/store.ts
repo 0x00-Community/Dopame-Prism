@@ -5,7 +5,7 @@ import type { TransformParts } from '../tools/affine.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'healing' | 'cloneStamp' | 'dodge' | 'burn' | 'sponge' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'dodge' | 'burn' | 'sponge' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 

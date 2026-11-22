@@ -389,6 +389,7 @@ const T = {
   ellipseShape: { id: 'ellipseShape', icon: 'ellipseShape', label: 'Ellipse Tool', key: 'U' },
   eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
   brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
+  spotHealing: { id: 'spotHealing', icon: 'sparkles', label: 'Spot Healing Brush Tool', key: 'J' },
   healing: { id: 'healing', icon: 'bandage', label: 'Healing Brush Tool', key: 'J' },
   cloneStamp: { id: 'cloneStamp', icon: 'stamp', label: 'Clone Stamp Tool', key: 'S' },
   dodge: { id: 'dodge', icon: 'sunDim', label: 'Dodge Tool', key: 'O' },
@@ -409,7 +410,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'crop', tools: [T.crop] },
   'separator',
   { key: 'eyedropper', tools: [T.eyedropper] },
-  { key: 'heal', tools: [T.healing] },
+  { key: 'heal', tools: [T.spotHealing, T.healing] },
   { key: 'brush', tools: [T.brush] },
   { key: 'clone', tools: [T.cloneStamp] },
   { key: 'eraser', tools: [T.eraser] },
@@ -765,7 +766,7 @@ export function OptionsBar() {
           )}
         </>
       ) : null}
-      {tool === 'brush' || tool === 'eraser' || tool === 'cloneStamp' || tool === 'healing' ? (
+      {tool === 'brush' || tool === 'eraser' || tool === 'cloneStamp' || tool === 'healing' || tool === 'spotHealing' ? (
         <>
           <span className="brush-preview" title="Brush preset">
             <span style={{ width: Math.min(22, Math.max(4, brush.size / 4)), height: Math.min(22, Math.max(4, brush.size / 4)), opacity: 0.4 + brush.hardness * 0.6 }} />
