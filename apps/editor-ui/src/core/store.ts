@@ -6,7 +6,7 @@ import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
 import type { GradientKind, GradientPreset } from './gradient.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -63,8 +63,8 @@ export interface AppState {
   readonly eraser: BrushSettings
   // Dodge / Burn (range, exposure) and Sponge (mode, flow); they use the brush's size and hardness.
   readonly tone: { readonly range: 'shadows' | 'midtones' | 'highlights'; readonly exposure: number; readonly sponge: 'saturate' | 'desaturate'; readonly spongeFlow: number }
-  // Blur / Sharpen Strength, kept per tool as Photoshop does
-  readonly focus: { readonly blur: number; readonly sharpen: number }
+  // Blur / Sharpen / Smudge Strength, kept per tool as Photoshop does; Smudge's Finger Painting
+  readonly focus: { readonly blur: number; readonly sharpen: number; readonly smudge: number; readonly finger: boolean }
   readonly bucket: BucketSettings
   readonly shapeRadius: number
   readonly gradient: GradientSettings
@@ -163,7 +163,7 @@ class Store {
     brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1 },
     eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1 },
     tone: { range: 'midtones', exposure: 0.5, sponge: 'desaturate', spongeFlow: 0.5 },
-    focus: { blur: 0.5, sharpen: 0.5 },
+    focus: { blur: 0.5, sharpen: 0.5, smudge: 0.5, finger: false },
     bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },
     shapeRadius: 10,
     gradient: { kind: 'linear', preset: 'fg-bg', opacity: 1, reverse: false },

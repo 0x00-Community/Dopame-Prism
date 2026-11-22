@@ -399,6 +399,7 @@ const T = {
   // Photoshop gives the Blur group no default shortcut.
   blur: { id: 'blur', icon: 'droplet', label: 'Blur Tool', key: '' },
   sharpen: { id: 'sharpen', icon: 'triangle', label: 'Sharpen Tool', key: '' },
+  smudge: { id: 'smudge', icon: 'pointer', label: 'Smudge Tool', key: '' },
   eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
   gradient: { id: 'gradient', icon: 'gradient', label: 'Gradient Tool', key: 'G' },
   bucket: { id: 'bucket', icon: 'bucket', label: 'Paint Bucket Tool', key: 'G' },
@@ -419,7 +420,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'clone', tools: [T.cloneStamp] },
   { key: 'eraser', tools: [T.eraser] },
   { key: 'fill', tools: [T.gradient, T.bucket] },
-  { key: 'blur', tools: [T.blur, T.sharpen] },
+  { key: 'blur', tools: [T.blur, T.sharpen, T.smudge] },
   { key: 'dodge', tools: [T.dodge, T.burn, T.sponge] },
   'separator',
   { key: 'pen', tools: [T.pen, T.addAnchor, T.deleteAnchor, T.convertPoint] },
@@ -753,7 +754,7 @@ export function OptionsBar() {
         <Icon name="chevronDown" size={10} />
       </span>
       <span className="options-divider" />
-      {tool === 'blur' || tool === 'sharpen' ? (
+      {tool === 'blur' || tool === 'sharpen' || tool === 'smudge' ? (
         <>
           <Field label="Size:">
             <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
@@ -770,6 +771,7 @@ export function OptionsBar() {
           </Field>
           <Check label="Sample All Layers" checked={false} disabled />
           {tool === 'sharpen' ? <Check label="Protect Detail" checked={false} disabled /> : null}
+          {tool === 'smudge' ? <Check label="Finger Painting" checked={focus.finger} onChange={(finger) => store.set((s) => ({ focus: { ...s.focus, finger } }))} /> : null}
         </>
       ) : null}
       {tool === 'dodge' || tool === 'burn' || tool === 'sponge' ? (

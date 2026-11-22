@@ -204,7 +204,9 @@ export interface CompatReport {
 }
 
 export interface StrokeStyle {
-  readonly tool: 'brush' | 'eraser' | 'clone' | 'dodge' | 'burn' | 'saturate' | 'desaturate' | 'blur' | 'sharpen'
+  readonly tool: 'brush' | 'eraser' | 'clone' | 'dodge' | 'burn' | 'saturate' | 'desaturate' | 'blur' | 'sharpen' | 'smudge'
+  // Smudge: Finger Painting starts with `color`
+  readonly finger?: boolean
   // Dodge / Burn: 0 shadows, 1 midtones, 2 highlights
   readonly toneRange?: number
   // Clone Stamp: painted pixel (x, y) copies the layer at (x - dx, y - dy)

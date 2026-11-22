@@ -1407,14 +1407,15 @@ int main(int argc, char **argv) {
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
     } else {
-      std::fprintf(stderr,
-                   "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-                   "[--selection] [--adjust] [--mask] "
-                   "[--loop stroke|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|resize-down|"
-                   "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
-                   "adjust-levels|adjust-hsl "
-                   "--seconds S] [--dump export.png] "
-                   "[--worker path]\n");
+      std::fprintf(
+          stderr,
+          "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
+          "[--selection] [--adjust] [--mask] "
+          "[--loop stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|resize-down|"
+          "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
+          "adjust-levels|adjust-hsl "
+          "--seconds S] [--dump export.png] "
+          "[--worker path]\n");
       return 2;
     }
   }
@@ -1513,6 +1514,23 @@ int main(int argc, char **argv) {
       if (loop == "stroke") {
         Raster r = scratch;
         apply_stroke(r, params, b.pool);
+      } else if (loop == "smudge") {
+        // Smudge: sequential dabs, a 225 px brush at 5 % spacing along the diagonal.
+        StrokeParams smudge = params;
+        smudge.smudge = true;
+        smudge.size = 225.0f;
+        smudge.opacity = 0.87f;
+        smudge.dabs.clear();
+        for (float t = 0.0f; t < static_cast<float>(size) * 0.4f; t += 11.25f) {
+          smudge.dabs.push_back(t);
+          smudge.dabs.push_back(t);
+        }
+        Raster r = scratch;
+        auto t0 = Clock::now();
+        apply_stroke(r, smudge, b.pool);
+        if (n == 0) {
+          std::printf("smudge %zu dabs %.1f ms\n", smudge.dabs.size() / 2, ms_since(t0));
+        }
       } else if (loop == "commit") {
         b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, {stroke_op(paint, dabs, n % 200)})}});
         ++rev;

@@ -87,14 +87,19 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
       fail(StatusCode::InvalidArgument, "mode must be \"saturate\" or \"desaturate\"");
     }
     p.tone = mode == "saturate" ? ToneTool::Saturate : ToneTool::Desaturate;
+  } else if (tool == "smudge") {
+    // Smudge (protocol §5): `opacity` is the strength; `finger` paints `color` first.
+    p.smudge = true;
+    p.finger = get_bool_or(args, "finger", false);
   } else if (tool == "blur" || tool == "sharpen") {
     // Blur / Sharpen (protocol §5): `opacity` is the strength.
     p.focus = tool == "blur" ? FocusTool::Blur : FocusTool::Sharpen;
   } else if (tool != "brush") {
     fail(StatusCode::InvalidArgument, "tool must be \"brush\", \"eraser\", \"clone\", \"heal\", \"spot_heal\", "
-                                      "\"dodge\", \"burn\", \"sponge\", \"blur\" or \"sharpen\"");
+                                      "\"dodge\", \"burn\", \"sponge\", \"blur\", \"sharpen\" or \"smudge\"");
   }
-  if ((!p.eraser && !p.clone && p.tone == ToneTool::None && p.focus == FocusTool::None) || has_field(args, "color")) {
+  if ((!p.eraser && !p.clone && p.tone == ToneTool::None && p.focus == FocusTool::None && !p.smudge) || p.finger ||
+      has_field(args, "color")) {
     Rgba8 color = parse_color(require_field(args, "color"), 3, "color");
     p.color = {{color[0], color[1], color[2]}};
   }
@@ -132,7 +137,8 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   bool on_mask = !alpha && mask_channel(args);
   StrokeParams params = parse_stroke(args, canvas_of(c.state));
   Layer &layer = c.state.layers[idx];
-  if ((params.clone || params.tone != ToneTool::None || params.focus != FocusTool::None) && (alpha || on_mask)) {
+  if ((params.clone || params.tone != ToneTool::None || params.focus != FocusTool::None || params.smudge) &&
+      (alpha || on_mask)) {
     fail(StatusCode::Unsupported, "this tool paints layer pixels only");
   }
   if (alpha) {

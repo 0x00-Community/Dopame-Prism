@@ -25,6 +25,10 @@ struct StrokeParams {
   ToneTool tone = ToneTool::None;
   ToneRange range = ToneRange::Midtones;
   FocusTool focus = FocusTool::None;
+  // Smudge: dabs run in order and drag colour along the stroke; `opacity` is the
+  // Strength. With `finger` (Finger Painting) the brush starts loaded with `color`.
+  bool smudge = false;
+  bool finger = false;
   // Clone Stamp: paint the layer's own pixels from (x - clone_dx, y - clone_dy), as
   // they were before the stroke, instead of `color`.
   bool clone = false;

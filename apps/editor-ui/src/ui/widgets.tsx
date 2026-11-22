@@ -69,6 +69,7 @@ const GLYPHS = {
   stamp: 0xe3bb,
   sparkles: 0xe412,
   triangle: 0xe192,
+  pointer: 0xe1e8,
   blend: 0xe59c,
 } as const
 

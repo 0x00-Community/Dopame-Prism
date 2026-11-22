@@ -5,7 +5,7 @@ import { cellOf, LEVELS, levelRect, PageAtlas, TILE, tilesOf } from './atlas.ts'
 import { ADJUST_CODES, COMPOSITE_PARAMS } from './layout.ts'
 import { adjustTable } from '../core/adjustments.ts'
 import { createFilterPipelines, FilterPass, filterPlan, type FilterPipelines } from './filter.ts'
-import { ADJUST, BAKE, COMPOSITE, DISPLAY, DOWNSAMPLE, MASK_BAKE, STAMP } from './shaders.ts'
+import { ADJUST, BAKE, COMPOSITE, DISPLAY, DOWNSAMPLE, MASK_BAKE, SMUDGE, STAMP } from './shaders.ts'
 
 export interface GpuInfo {
   readonly adapter: string
@@ -22,6 +22,8 @@ export function grayOf(c: readonly [number, number, number]): number {
 // `lutBase`: where a curves adjustment's table starts in the LUT buffer (b.x).
 // Stroke modes in the shaders' applyStroke: 1 paint, 2 erase, 3 paint keeping alpha.
 function strokeCode(stroke: StrokeStyle): number {
+  // Smudge writes the layer itself as it goes (#encodeSmudge); nothing to overlay.
+  if (stroke.tool === 'smudge') return 0
   if (stroke.tool === 'eraser') return 2
   if (stroke.tool === 'clone') return 4
   const tone = { dodge: 5, burn: 6, saturate: 7, desaturate: 8, blur: 9, sharpen: 10 } as const
@@ -99,6 +101,7 @@ export class GpuEngine {
   readonly stampPipeline: GPUComputePipeline
   readonly compositePipeline: GPUComputePipeline
   readonly bakePipeline: GPUComputePipeline
+  readonly smudgePipeline: GPUComputePipeline
   readonly adjustPipeline: GPUComputePipeline
   readonly downsamplePipeline: GPUComputePipeline
   readonly filterPipelines: FilterPipelines
@@ -118,6 +121,7 @@ export class GpuEngine {
     this.stampPipeline = compute(STAMP, 'stamp')
     this.compositePipeline = compute(COMPOSITE, 'composite')
     this.bakePipeline = compute(BAKE, 'bake')
+    this.smudgePipeline = compute(SMUDGE, 'smudge')
     this.adjustPipeline = compute(ADJUST, 'adjust')
     this.downsamplePipeline = compute(DOWNSAMPLE, 'downsample')
     this.filterPipelines = createFilterPipelines(device)
@@ -856,6 +860,13 @@ export class DocGpu implements DisplayBackend {
   beginStroke(style: StrokeStyle): void {
     this.#pendingBake?.run()
     this.#pendingBake = null
+    this.#smudge?.accum.destroy()
+    this.#smudge = null
+    if (style.tool === 'smudge') {
+      const r = Math.max(style.size / 2, 0.5)
+      const d = 2 * (Math.ceil(r) + 1) + 1
+      this.#smudge = { accum: this.engine.device.createBuffer({ label: 'smudge accum', size: d * d * 16, usage: GPUBufferUsage.STORAGE }), d, started: false, wait: null }
+    }
     this.#strokeStyle = style
     this.#strokeRect = null
     this.#pending = { dabs: [], rect: null }
@@ -925,6 +936,8 @@ export class DocGpu implements DisplayBackend {
     this.engine.device.queue.submit([encoder.finish()])
     for (const b of this.#retired) b.destroy()
     this.#retired = []
+    for (const t of this.#retiredTextures) t.destroy()
+    this.#retiredTextures = []
   }
 
   #pendingBake: { done: boolean; rect: Rect | null; run: () => Rect | null } | null = null
@@ -935,6 +948,23 @@ export class DocGpu implements DisplayBackend {
     const flush = this.engine.device.createCommandEncoder({ label: 'stroke flush' })
     this.#encodeStamps(flush)
     this.#submit(flush)
+    if (this.#smudge) {
+      // Smudge is already in the layer (after any pages it still waits for); the
+      // worker's result replaces it on commit.
+      for (let guard = 0; guard < 64 && this.#smudge.wait && this.#pending.dabs.length > 0; guard++) {
+        await this.#smudge.wait
+        const more = this.engine.device.createCommandEncoder({ label: 'smudge flush' })
+        this.#encodeStamps(more)
+        this.#submit(more)
+      }
+      const done = this.#strokeRect
+      this.#smudge.accum.destroy()
+      this.#smudge = null
+      this.#resetStroke()
+      this.#strokeStyle = null
+      this.#strokeRect = null
+      return done
+    }
     const rect = this.#strokeRect
     const id = this.#activeId
     const job = {
@@ -1085,8 +1115,118 @@ export class DocGpu implements DisplayBackend {
     return rect
   }
 
+  #smudge: { accum: GPUBuffer; d: number; started: boolean; wait: Promise<void> | null } | null = null
+  #retiredTextures: GPUTexture[] = []
+
+  // Smudge (protocol §5): the pending dabs in order, each a copy of its box and one
+  // dispatch writing the layer atlas, with the same box geometry as the worker.
+  #encodeSmudge(encoder: GPUCommandEncoder, stroke: StrokeStyle, smudge: { accum: GPUBuffer; d: number; started: boolean; wait: Promise<void> | null }): void {
+    const pending = this.#pending
+    this.#pending = { dabs: [], rect: null }
+    const slot = this.#activeId ? this.#slots.get(this.#activeId) : undefined
+    if (slot === undefined || pending.dabs.length === 0) return
+    const device = this.engine.device
+    const r = Math.max(stroke.size / 2, 0.5)
+    const inner = Math.min(stroke.hardness, Math.max(0, 1 - 1 / r))
+    const R = Math.ceil(r) + 1
+    let region: Rect = { x: 0, y: 0, w: this.width, h: this.height }
+    if (stroke.clip) region = intersect(region, { x: Math.floor(stroke.clip.x), y: Math.floor(stroke.clip.y), w: Math.ceil(stroke.clip.x + stroke.clip.w) - Math.floor(stroke.clip.x), h: Math.ceil(stroke.clip.y + stroke.clip.h) - Math.floor(stroke.clip.y) })
+    if (this.#selBounds) region = intersect(region, this.#selBounds)
+    const count = pending.dabs.length / 2
+    const uniform = device.createBuffer({ label: 'smudge uniforms', size: (count + 1) * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.#retired.push(uniform)
+    const data = new ArrayBuffer((count + 1) * 256)
+    const sel = this.#selRect()
+    const write = (k: number, box: Rect, ox: number, oy: number, mode: number, cx: number, cy: number) => {
+      const i32 = new Int32Array(data, k * 256, 28)
+      const u32 = new Uint32Array(data, k * 256, 28)
+      const f32 = new Float32Array(data, k * 256, 28)
+      i32.set([box.x, box.y, box.w, box.h, ox, oy], 0)
+      u32.set([smudge.d, mode], 6)
+      f32.set([cx, cy, r, inner, stroke.flow, stroke.opacity], 8)
+      u32.set([this.#selBounds ? 1 : 0, slot], 14)
+      f32.set([stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1], 16)
+      i32.set(sel, 20)
+      u32[24] = stroke.finger ? 1 : 0
+    }
+    let rect: Rect | null = null
+    let k = 0
+    for (let i = 0; i < count; i++) {
+      const cx = pending.dabs[i * 2]!
+      const cy = pending.dabs[i * 2 + 1]!
+      const ox = Math.floor(cx) - R
+      const oy = Math.floor(cy) - R
+      const box = intersect({ x: ox, y: oy, w: smudge.d, h: smudge.d }, region)
+      const empty = box.w <= 0 || box.h <= 0
+      if (empty && smudge.started) continue
+      if (!empty && this.#layers.ensure(slot, box, this.width, this.height).length > 0) {
+        // Full-resolution pages under the brush are not loaded (zoomed out): keep this
+        // dab and the rest in order, load them, and carry on in a later frame.
+        this.#pending = { dabs: pending.dabs.slice(i * 2), rect: pending.rect }
+        if (!smudge.wait && this.#activeId) {
+          let need = box
+          for (let j = i + 1; j < count; j++) {
+            const b = { x: Math.floor(pending.dabs[j * 2]!) - R, y: Math.floor(pending.dabs[j * 2 + 1]!) - R, w: smudge.d, h: smudge.d }
+            const part = intersect(b, region)
+            if (part.w > 0 && part.h > 0) need = union(need, part) ?? need
+          }
+          smudge.wait = this.#resident('pixels', this.#activeId, need).finally(() => {
+            smudge.wait = null
+            this.markDirty(need)
+          })
+        }
+        break
+      }
+      const scratch = this.#scratch(empty ? { x: 0, y: 0, w: 1, h: 1 } : box, 'rgba8unorm')
+      this.#retiredTextures.push(scratch)
+      if (!empty) this.#copyRegion(encoder, this.#layers, slot, box, scratch)
+      if (!smudge.started) {
+        // The first dab loads the brush buffer (one extra uniform slot).
+        write(k, empty ? { x: 0, y: 0, w: 0, h: 0 } : box, ox, oy, 0, cx, cy)
+        this.#runSmudge(encoder, uniform, k++, scratch, Math.ceil(smudge.d / 8), Math.ceil(smudge.d / 8), smudge.accum)
+        smudge.started = true
+        if (empty) continue
+      }
+      write(k, box, ox, oy, 1, cx, cy)
+      this.#runSmudge(encoder, uniform, k++, scratch, Math.ceil(box.w / 8), Math.ceil(box.h / 8), smudge.accum)
+      rect = union(rect, box)
+    }
+    device.queue.writeBuffer(uniform, 0, data)
+    if (!rect) return
+    this.#downsample(encoder, 'pixels', slot, rect)
+    this.#strokeRect = union(this.#strokeRect, rect)
+    this.markDirty(rect)
+  }
+
+  #runSmudge(encoder: GPUCommandEncoder, uniform: GPUBuffer, k: number, scratch: GPUTexture, gx: number, gy: number, accum: GPUBuffer): void {
+    const device = this.engine.device
+    const pass = encoder.beginComputePass({ label: 'smudge' })
+    pass.setPipeline(this.engine.smudgePipeline)
+    pass.setBindGroup(
+      0,
+      device.createBindGroup({
+        layout: this.engine.smudgePipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: scratch.createView() },
+          { binding: 1, resource: { buffer: accum } },
+          { binding: 2, resource: this.#layers.texture.createView({ dimension: '2d-array' }) },
+          { binding: 3, resource: { buffer: uniform, offset: k * 256, size: 112 } },
+          { binding: 4, resource: this.#selection.createView() },
+          { binding: 5, resource: { buffer: this.#layers.table } },
+          { binding: 6, resource: { buffer: this.#levels } },
+        ],
+      }),
+    )
+    pass.dispatchWorkgroups(gx, gy)
+    pass.end()
+  }
+
   #encodeStamps(encoder: GPUCommandEncoder): void {
     const stroke = this.#strokeStyle
+    if (stroke && this.#smudge) {
+      this.#encodeSmudge(encoder, stroke, this.#smudge)
+      return
+    }
     const pending = this.#pending
     if (!stroke || pending.dabs.length === 0 || !pending.rect) {
       this.#pending = { dabs: [], rect: null }

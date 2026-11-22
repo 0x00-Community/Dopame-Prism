@@ -83,8 +83,9 @@ function commitLocal(doc: DocumentSession, label: string, ops: EditOp[], layerId
 }
 
 export interface StrokeCommit {
-  readonly tool: 'brush' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen'
+  readonly tool: 'brush' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge'
   readonly source?: { readonly dx: number; readonly dy: number }
+  readonly finger?: boolean
   readonly range?: 'shadows' | 'midtones' | 'highlights'
   readonly mode?: 'saturate' | 'desaturate'
   readonly color: Rgb
@@ -97,7 +98,7 @@ export interface StrokeCommit {
 }
 
 export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean): void {
-  const labels = { eraser: 'Eraser', clone: 'Clone Stamp', heal: 'Healing Brush', spot_heal: 'Spot Healing Brush', dodge: 'Dodge Tool', burn: 'Burn Tool', sponge: 'Sponge Tool', blur: 'Blur Tool', sharpen: 'Sharpen Tool', brush: 'Brush Tool' } as const
+  const labels = { eraser: 'Eraser', clone: 'Clone Stamp', heal: 'Healing Brush', spot_heal: 'Spot Healing Brush', dodge: 'Dodge Tool', burn: 'Burn Tool', sponge: 'Sponge Tool', blur: 'Blur Tool', sharpen: 'Sharpen Tool', smudge: 'Smudge Tool', brush: 'Brush Tool' } as const
   const label = labels[stroke.tool]
   if (doc.channelTarget) {
     const args = { ...stroke, color: [...stroke.color], ...channelArg(doc) }
@@ -105,8 +106,8 @@ export function commitStroke(doc: DocumentSession, layerId: string, stroke: Stro
     return
   }
   const args = { ...stroke, color: [...stroke.color], ...(onMask ? ({ channel: 'mask' } as const) : {}) }
-  // The Healing Brush previews as a clone; the worker's healed pixels replace it.
-  if (stroke.tool === 'heal' || stroke.tool === 'spot_heal') {
+  // The Healing Brush previews as a clone and Smudge on the GPU; the worker's pixels replace them.
+  if (stroke.tool === 'heal' || stroke.tool === 'spot_heal' || stroke.tool === 'smudge') {
     void guarded(() => doc.commit(label, [op('stroke.apply', layerId, args)]))
     return
   }

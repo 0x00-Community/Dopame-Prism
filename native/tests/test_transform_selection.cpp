@@ -427,6 +427,59 @@ TEST(blur_and_sharpen_tools) {
            std::string("UNSUPPORTED"));
 }
 
+// Smudge drags colour along the stroke: with Strength 1 the first dab's pixels are
+// carried unchanged, at 0 nothing changes, in between the colour fades out.
+TEST(smudge_drags_colour_along_the_stroke) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 255, 0, 0, 0, 0, 40, kH), fill(bg, 0, 0, 255, 40, 0, kW - 40, kH)}).ok());
+  auto smudge = [&](double strength, double y, Json extra = Json::object()) {
+    Json dabs = Json::array();
+    for (double x = 30; x <= 62; x += 2) {
+      dabs.push_back(x);
+      dabs.push_back(y);
+    }
+    Json args{{"tool", "smudge"}, {"size", 10}, {"hardness", 1.0}, {"opacity", strength}, {"dabs", dabs}};
+    for (auto it = extra.begin(); it != extra.end(); ++it) {
+      args[it.key()] = it.value();
+    }
+    return d.commit({op("stroke.apply", bg, args)});
+  };
+  std::vector<std::uint8_t> before = env.read_layer(d.id, bg);
+  REQUIRE(smudge(0.0, 20).ok());
+  CHECK(env.read_layer(d.id, bg) == before);
+  REQUIRE(smudge(1.0, 20).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 55, 20, 0), 255); // red carried 15 px into the blue
+  CHECK_EQ(px(p, 55, 20, 2), 0);
+  CHECK_EQ(px(p, 55, 30, 2), 255); // below the stroke
+  CHECK_EQ(px(p, 75, 20, 2), 255); // past its end
+  REQUIRE(smudge(0.5, 50).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK(px(p, 42, 50, 0) > px(p, 55, 50, 0)); // fades along the stroke
+  CHECK(px(p, 42, 50, 0) > 60);
+  CHECK(px(p, 55, 50, 2) > 200);
+  // Finger Painting starts with the colour.
+  REQUIRE(smudge(1.0, 70, {{"finger", true}, {"color", {0, 255, 0}}}).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 30, 70, 1), 255);
+  CHECK_EQ(px(p, 60, 70, 1), 255);
+  CHECK_EQ(px(p, 60, 70, 0), 0);
+  // The selection limits the paste.
+  REQUIRE(d.commit({fill(bg, 0, 0, 255, 40, 0, kW - 40, kH), select(0, 0, 50, kH)}).ok());
+  REQUIRE(smudge(1.0, 20).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 45, 20, 0), 255);
+  CHECK_EQ(px(p, 55, 20, 2), 255);
+  REQUIRE(d.commit({op("mask.add", bg, {{"from", "reveal_all"}})}).ok());
+  CHECK_EQ(
+      d.commit({op("stroke.apply", bg, {{"tool", "smudge"}, {"channel", "mask"}, {"size", 12}, {"dabs", {60, 20}}})})
+          .code(),
+      std::string("UNSUPPORTED"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);
