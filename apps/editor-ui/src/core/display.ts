@@ -48,7 +48,7 @@ export interface ViewState {
   readonly hideSelection?: boolean
   // Select > Transform Selection: the ants drawn through this inverse matrix.
   readonly selectionInverse?: readonly number[] | null
-  readonly cursor: { x: number; y: number; radius: number } | null
+  readonly cursor: { x: number; y: number; radius: number; angle?: number; roundness?: number } | null
   readonly line: { x0: number; y0: number; x1: number; y1: number } | null
   readonly time: number
 }

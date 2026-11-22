@@ -1441,6 +1441,10 @@ export class DocGpu implements DisplayBackend {
     f.set([canvas.width, canvas.height, this.width, this.height, view.panX, view.panY, view.zoom, view.dpr], 0)
     if (sel) f.set([sel.x, sel.y, sel.x + sel.w, sel.y + sel.h], 8)
     if (view.cursor) f.set([view.cursor.x, view.cursor.y, view.cursor.radius], 12)
+    if (view.cursor?.roundness !== undefined && view.cursor.roundness < 1) {
+      const a = ((view.cursor.angle ?? 0) * Math.PI) / 180
+      f.set([Math.cos(a), Math.sin(a), view.cursor.roundness], 37)
+    }
     f[15] = view.time
     f.set([BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 1], 16)
     u[20] = sel && !view.hideSelection ? 1 : 0

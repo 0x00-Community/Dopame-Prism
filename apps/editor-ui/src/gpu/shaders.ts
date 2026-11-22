@@ -1274,9 +1274,10 @@ struct View {
   vpad: vec2<f32>,
   region: vec4<f32>,
   scale: f32,
-  vp0: f32,
-  vp1: f32,
-  vp2: f32,
+  // the brush cursor's tip: cos, sin of the angle and the roundness (0 = round)
+  tipCos: f32,
+  tipSin: f32,
+  tipRound: f32,
   selM: vec4<f32>,
   selT: vec2<f32>,
   selXf: u32,
@@ -1361,7 +1362,16 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   }
   if (V.showCursor != 0u) {
     let r = max(V.cursorRadius * V.zoom * V.dpr, 2.0 * V.dpr);
-    let dist = abs(length(screen - V.cursor) - r);
+    var dist = abs(length(screen - V.cursor) - r);
+    if (V.tipRound > 0.0 && V.tipRound < 1.0) {
+      // The tip's outline: the ellipse distance divided by its gradient (an even line).
+      let o = screen - V.cursor;
+      let u = o.x * V.tipCos - o.y * V.tipSin;
+      let w = (o.x * V.tipSin + o.y * V.tipCos) / V.tipRound;
+      let g = max(length(vec2<f32>(u, w)), 1e-3);
+      let grad = length(vec2<f32>(u, w / V.tipRound)) / g;
+      dist = abs(g - r) / max(grad, 1e-3);
+    }
     if (dist < 0.75 * V.dpr) { color = vec3<f32>(1.0) - color; }
     if (dist >= 0.75 * V.dpr && dist < 1.5 * V.dpr) { color = mix(color, vec3<f32>(0.0), 0.35); }
   }
