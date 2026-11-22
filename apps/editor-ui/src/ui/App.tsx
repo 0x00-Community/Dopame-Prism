@@ -125,6 +125,8 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'e' && e.shiftKey) return actions.mergeVisible(), true
     if (key === 'e') return actions.mergeDown(), true
     if (key === 'j') return actions.layerViaCopy(e.shiftKey), true
+    if (e.code === 'BracketRight') return actions.arrangeLayer(e.shiftKey ? 'front' : 'forward'), true
+    if (e.code === 'BracketLeft') return actions.arrangeLayer(e.shiftKey ? 'back' : 'backward'), true
     if (key === 'c' && e.shiftKey && !e.altKey) return void actions.copySelection(true), true
     if (key === 'c' && !e.altKey) return void actions.copySelection(), true
     if (key === 'x') return void actions.cutSelection(), true

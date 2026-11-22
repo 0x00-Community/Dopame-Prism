@@ -484,6 +484,80 @@ export function reorderLayer(id: string, index: number): void {
   void guarded(() => doc.commit('Layer Order', [op('layer.reorder', id, { index: clamped })]))
 }
 
+// Layer > Arrange: among the layer's siblings (bottom to top), never below the
+// Background, which itself stays put (Photoshop's rules).
+export function arrangeLayer(where: 'front' | 'forward' | 'backward' | 'back'): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer) return
+  const isBackground = (n: LayerNode) => n.parent_id === null && n.name === 'Background' && doc.layers[0]?.id === n.id
+  if (isBackground(layer)) {
+    store.set({ status: 'Could not arrange the Background layer.' })
+    return
+  }
+  const siblings = doc.layers.filter((n) => n.parent_id === layer.parent_id)
+  const i = siblings.findIndex((n) => n.id === layer.id)
+  const floor = siblings[0] && isBackground(siblings[0]) ? 1 : 0
+  const top = siblings.length - 1
+  const index = where === 'front' ? top : where === 'back' ? floor : where === 'forward' ? Math.min(i + 1, top) : Math.max(i - 1, floor)
+  if (index === i) return
+  const labels = { front: 'Bring to Front', forward: 'Bring Forward', backward: 'Send Backward', back: 'Send to Back' }
+  void guarded(() => doc.commit(labels[where], [op('layer.move', layer.id, { parent: layer.parent_id, index })]))
+}
+
+// Layer > Align / Distribute: to the selection's bounds when there is one, else
+// across the selected layers' bounds (to the canvas for a single layer).
+export function alignLayers(edge: 'top' | 'vcenter' | 'bottom' | 'left' | 'hcenter' | 'right'): void {
+  const doc = store.doc
+  if (!doc) return
+  const layers = doc.selectedTop.map((id) => doc.layers.find((n) => n.id === id)).filter((n): n is LayerNode => !!n && n.bounds.w > 0 && n.bounds.h > 0)
+  if (layers.length === 0) return
+  if (lockBlocks(doc, ['position'], 'align the layers')) return
+  const union = (rs: readonly Rect[]): Rect => {
+    const x = Math.min(...rs.map((r) => r.x))
+    const y = Math.min(...rs.map((r) => r.y))
+    return { x, y, w: Math.max(...rs.map((r) => r.x + r.w)) - x, h: Math.max(...rs.map((r) => r.y + r.h)) - y }
+  }
+  const t = doc.selection ?? (layers.length > 1 ? union(layers.map((n) => n.bounds)) : { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height })
+  const ops = layers.flatMap((n) => {
+    const b = n.bounds
+    let dx = 0
+    let dy = 0
+    if (edge === 'left') dx = t.x - b.x
+    if (edge === 'right') dx = t.x + t.w - (b.x + b.w)
+    if (edge === 'hcenter') dx = Math.round(t.x + t.w / 2 - (b.x + b.w / 2))
+    if (edge === 'top') dy = t.y - b.y
+    if (edge === 'bottom') dy = t.y + t.h - (b.y + b.h)
+    if (edge === 'vcenter') dy = Math.round(t.y + t.h / 2 - (b.y + b.h / 2))
+    return dx !== 0 || dy !== 0 ? [op('layer.translate', n.id, { dx, dy })] : []
+  })
+  if (ops.length === 0) return
+  void guarded(() => doc.commit('Align', ops))
+}
+
+// Distribute: three or more layers, their centres (or edges) evenly spaced between the outermost two.
+export function distributeLayers(edge: 'top' | 'vcenter' | 'bottom' | 'left' | 'hcenter' | 'right'): void {
+  const doc = store.doc
+  if (!doc) return
+  const layers = doc.selectedTop.map((id) => doc.layers.find((n) => n.id === id)).filter((n): n is LayerNode => !!n && n.bounds.w > 0 && n.bounds.h > 0)
+  if (layers.length < 3) {
+    store.set({ status: 'Select three or more layers to distribute them.' })
+    return
+  }
+  if (lockBlocks(doc, ['position'], 'distribute the layers')) return
+  const key = (b: Rect): number =>
+    edge === 'left' ? b.x : edge === 'right' ? b.x + b.w : edge === 'hcenter' ? b.x + b.w / 2 : edge === 'top' ? b.y : edge === 'bottom' ? b.y + b.h : b.y + b.h / 2
+  const sorted = [...layers].sort((a, b) => key(a.bounds) - key(b.bounds))
+  const first = key(sorted[0]!.bounds)
+  const step = (key(sorted[sorted.length - 1]!.bounds) - first) / (sorted.length - 1)
+  const horizontal = edge === 'left' || edge === 'right' || edge === 'hcenter'
+  const ops = sorted.flatMap((n, i) => {
+    const d = Math.round(first + step * i - key(n.bounds))
+    return d !== 0 ? [op('layer.translate', n.id, horizontal ? { dx: d, dy: 0 } : { dx: 0, dy: d })] : []
+  })
+  if (ops.length > 0) void guarded(() => doc.commit('Distribute', ops))
+}
+
 export function moveLayer(id: string, parent: string | null, index: number): void {
   const doc = store.doc
   if (doc) void guarded(() => doc.commit('Layer Order', [op('layer.move', id, { parent, index })]))

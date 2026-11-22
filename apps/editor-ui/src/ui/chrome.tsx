@@ -139,6 +139,43 @@ function menus(): Array<[string, MenuEntry[]]> {
           ],
         },
         {
+          label: 'Arrange',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Bring to Front', keys: '⇧⌘]', run: () => actions.arrangeLayer('front') },
+            { label: 'Bring Forward', keys: '⌘]', run: () => actions.arrangeLayer('forward') },
+            { label: 'Send Backward', keys: '⌘[', run: () => actions.arrangeLayer('backward') },
+            { label: 'Send to Back', keys: '⇧⌘[', run: () => actions.arrangeLayer('back') },
+          ],
+        },
+        {
+          label: hasSelection ? 'Align Layers to Selection' : 'Align',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Top Edges', run: () => actions.alignLayers('top') },
+            { label: 'Vertical Centers', run: () => actions.alignLayers('vcenter') },
+            { label: 'Bottom Edges', run: () => actions.alignLayers('bottom') },
+            'separator',
+            { label: 'Left Edges', run: () => actions.alignLayers('left') },
+            { label: 'Horizontal Centers', run: () => actions.alignLayers('hcenter') },
+            { label: 'Right Edges', run: () => actions.alignLayers('right') },
+          ],
+        },
+        {
+          label: 'Distribute',
+          disabled: (store.doc?.selectedTop.length ?? 0) < 3,
+          items: [
+            { label: 'Top Edges', run: () => actions.distributeLayers('top') },
+            { label: 'Vertical Centers', run: () => actions.distributeLayers('vcenter') },
+            { label: 'Bottom Edges', run: () => actions.distributeLayers('bottom') },
+            'separator',
+            { label: 'Left Edges', run: () => actions.distributeLayers('left') },
+            { label: 'Horizontal Centers', run: () => actions.distributeLayers('hcenter') },
+            { label: 'Right Edges', run: () => actions.distributeLayers('right') },
+          ],
+        },
+        'separator',
+        {
           label: 'New Fill Layer',
           disabled: !hasDoc,
           items: [

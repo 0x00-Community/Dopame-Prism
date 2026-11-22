@@ -141,6 +141,14 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 41：排列、对齐与分布（Layer ▸ Arrange / Align / Distribute）**：Arrange 子菜单与快捷键 ⇧⌘] 置为顶层、⌘] 前移一层、⌘[ 后移一层、⇧⌘[ 置为底层（在同级图层之间移动，不能移到 Background 下面，Background 本身不能排列）；Align（有选区时为 “Align Layers to Selection”）顶边 / 垂直居中 / 底边 / 左边 / 水平居中 / 右边：对齐到选区，否则对齐到所选图层的合并边界（只选一个图层时对齐到画布）；Distribute（选 3 个以上图层）按边或中心均匀分布。都用已有的 `layer.move` / `layer.translate`，一步一条历史。
+
+| 检查（1920×1080，三个矩形形状图层） | 结果 |
+|---|---|
+| 选中三个图层 → Layer ▸ Align ▸ Top Edges | 三个矩形顶边对齐；历史 “Align” |
+| Layer ▸ Distribute ▸ Horizontal Centers | 中心间距相等（屏幕上 376 / 374 px，55% 缩放取整）；历史 “Distribute” |
+| 只选 Rectangle 3：⌘[、⇧⌘]、⇧⌘[ | 顺序依次变为 R2 > R3 > R1、R3 > R2 > R1、R2 > R1 > R3 > Background（停在 Background 上方）；历史 Send Backward、Bring to Front |
+
 **里程碑 40：方框模糊与动感模糊（Filter ▸ Blur，protocol §5.11）**：模糊子菜单新增 Box Blur（半径）与 Motion Blur（角度、距离），都有实时预览。方框模糊复用高斯模糊的方框通道（每方向一个方框）；动感模糊沿 Bresenham 直线取整数偏移求预乘平均，页面算出同一份偏移表交给着色器，所以预览与 Worker 逐位一致。Worker 的方框流程从写死“三个方框”改成按方框表循环。
 
 | 检查（colors.png 1200×800，HUD 打开） | 结果 |
