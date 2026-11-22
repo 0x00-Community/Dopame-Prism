@@ -40,6 +40,9 @@ const CURSORS: Record<ToolId, string> = {
   eyedropper: 'crosshair',
   brush: 'none',
   cloneStamp: 'none',
+  dodge: 'none',
+  burn: 'none',
+  sponge: 'none',
   eraser: 'none',
   bucket: 'crosshair',
   gradient: 'crosshair',
@@ -142,7 +145,7 @@ export function Viewport() {
       const t0 = performance.now()
       d.display.attach(canvas)
       const settings = store.state.tool === 'eraser' ? store.state.eraser : store.state.brush
-      const brushy = store.state.tool === 'brush' || store.state.tool === 'eraser' || store.state.tool === 'cloneStamp'
+      const brushy = ['brush', 'eraser', 'cloneStamp', 'dodge', 'burn', 'sponge'].includes(store.state.tool)
       const c = cursor.current
       d.display.frame({
         zoom: d.view.zoom,
@@ -552,6 +555,10 @@ export function Viewport() {
       }
     }
     const layerId = d.activeLayerId
+    if ((active === 'dodge' || active === 'burn' || active === 'sponge') && (d.maskTarget || d.channelTarget)) {
+      store.set({ status: 'This tool paints layer pixels only.' })
+      return null
+    }
     if (active === 'cloneStamp') {
       // Option-click sets the source; painting needs one (Photoshop's message).
       if (e.altKey) {
@@ -567,7 +574,8 @@ export function Viewport() {
         return null
       }
     }
-    const painting = active === 'brush' || active === 'eraser' || active === 'cloneStamp'
+    const toning = active === 'dodge' || active === 'burn' || active === 'sponge'
+    const painting = active === 'brush' || active === 'eraser' || active === 'cloneStamp' || toning
     const movesGroup = active === 'move' && !d.selection
     const refuse: LockName[] = active === 'brush' ? ['pixels'] : active === 'eraser' ? ['pixels', 'transparent'] : active === 'move' ? (d.selection ? ['pixels', 'position', 'transparent'] : ['position']) : []
     const locks = { verb: `use the ${active} tool`, refuse }
@@ -627,8 +635,12 @@ export function Viewport() {
         },
       }
     }
-    if (active === 'brush' || active === 'eraser' || active === 'cloneStamp') {
-      const settings = active === 'eraser' ? store.state.eraser : store.state.brush
+    if (active === 'brush' || active === 'eraser' || active === 'cloneStamp' || toning) {
+      const toneSettings = store.state.tone
+      const base = active === 'eraser' ? store.state.eraser : store.state.brush
+      // Dodge / Burn use Exposure and Sponge uses Flow as the stroke's strength.
+      const strength = active === 'sponge' ? toneSettings.spongeFlow : toneSettings.exposure
+      const settings = toning ? { ...base, opacity: strength, flow: 1 } : base
       const onMask = d.maskTarget || !!d.channelTarget
       const fg = onMask && active === 'eraser' ? store.state.bg : store.state.fg
       // Clone Stamp: Aligned keeps the first stroke's offset until the next Option-click.
@@ -639,7 +651,9 @@ export function Viewport() {
         if (store.state.cloneAligned) store.set({ cloneOffset })
       }
       const tool = active === 'cloneStamp' ? ('clone' as const) : active
-      const style = { tool, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}) } as const
+      const styleTool = tool === 'sponge' ? toneSettings.sponge : tool
+      const toneRange = active === 'dodge' || active === 'burn' ? { toneRange: ['shadows', 'midtones', 'highlights'].indexOf(toneSettings.range) } : {}
+      const style = { tool: styleTool, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange } as const
       const path = new DabPath(settings.size)
       d.display.beginStroke(style)
       const t0 = performance.now()
@@ -671,13 +685,14 @@ export function Viewport() {
         },
         up: async () => {
           const rect = await d.display.endStroke()
-          meter.current.flush(active === 'cloneStamp' ? 'brush' : active)
+          meter.current.flush(active === 'eraser' ? 'eraser' : 'brush')
           actions.viewport.invalidate()
           perf.span('stroke', 'gpu', performance.now() - t0, { dabs: path.all.length / 2 })
           if (!rect) return
           const { size, hardness, opacity, flow, clip } = style
           const source = cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1] } } : {}
-          actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, opacity, flow, clip, dabs: path.all, ...source }, onMask)
+          const toneArgs = active === 'sponge' ? { mode: toneSettings.sponge } : active === 'dodge' || active === 'burn' ? { range: toneSettings.range } : {}
+          actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, opacity, flow, clip, dabs: path.all, ...source, ...toneArgs }, onMask)
         },
       }
     }

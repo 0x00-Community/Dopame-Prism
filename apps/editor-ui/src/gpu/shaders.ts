@@ -58,6 +58,24 @@ fn over(acc: vec4<f32>, src: vec4<f32>, opacity: f32, mode: u32) -> vec4<f32> {
   return vec4<f32>((as_ * csp + ab * cb * (1.0 - as_)) / ao, ao);
 }
 
+// Dodge / Burn / Sponge (protocol §5): tool 5 dodge, 6 burn, 7 saturate, 8 desaturate;
+// range 0 shadows, 1 midtones, 2 highlights; alpha unchanged. Same order as the worker.
+fn toneStroke(dst: vec4<f32>, s: f32, tool: u32, range: u32) -> vec4<f32> {
+  if (s <= 0.0 || dst.a <= 0.0) { return dst; }
+  let c = round(clamp(dst.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0) / 255.0;
+  let l = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+  if (tool == 5u || tool == 6u) {
+    var w = 4.0 * l * (1.0 - l);
+    if (range == 0u) { w = (1.0 - l) * (1.0 - l); }
+    if (range == 2u) { w = l * l; }
+    let t = s * w;
+    if (tool == 5u) { return vec4<f32>(c + (vec3<f32>(1.0) - c) * t, dst.a); }
+    return vec4<f32>(c - c * t, dst.a);
+  }
+  let g = select(1.0 - s, 1.0 + s, tool == 7u);
+  return vec4<f32>(clamp(vec3<f32>(l) + (c - vec3<f32>(l)) * g, vec3<f32>(0.0), vec3<f32>(1.0)), dst.a);
+}
+
 fn applyStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>) -> vec4<f32> {
   if (s <= 0.0) { return dst; }
   if (tool == 2u) { return vec4<f32>(dst.rgb, dst.a * (1.0 - s)); }
@@ -567,6 +585,9 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
         let f = layerAt(m.slot, P.level, qs);
         src = applyStroke(src, s * f.a, 1u, f.rgb);
       }
+    } else if (i == P.activeIndex && P.tool >= 5u && P.editMask == 0u) {
+      let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
+      src = toneStroke(src, s, P.tool, u32(P.color.r));
     } else if (i == P.activeIndex && P.tool != 0u && P.editMask == 0u) {
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
       src = applyStroke(src, s, P.tool, P.color.rgb);
@@ -663,6 +684,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   var m = 0.0;
   if (stroke != 0u) { m = mask[strokeIndex(stroke - 1u, p)]; }
   let s = m * B.opacity * selAt(p);
+  if (B.tool >= 5u) {
+    textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), toneStroke(src, s, B.tool, u32(B.color.r)));
+    return;
+  }
   if (B.tool == 4u) {
     // Clone Stamp: cloneSrc holds the layer at the source offset, aligned with source.
     let f = textureLoad(cloneSrc, vec2<i32>(gid.xy), 0);

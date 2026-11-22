@@ -333,6 +333,9 @@ const T = {
   eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
   brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
   cloneStamp: { id: 'cloneStamp', icon: 'stamp', label: 'Clone Stamp Tool', key: 'S' },
+  dodge: { id: 'dodge', icon: 'sunDim', label: 'Dodge Tool', key: 'O' },
+  burn: { id: 'burn', icon: 'flame', label: 'Burn Tool', key: 'O' },
+  sponge: { id: 'sponge', icon: 'droplet', label: 'Sponge Tool', key: 'O' },
   eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
   gradient: { id: 'gradient', icon: 'gradient', label: 'Gradient Tool', key: 'G' },
   bucket: { id: 'bucket', icon: 'bucket', label: 'Paint Bucket Tool', key: 'G' },
@@ -352,6 +355,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'clone', tools: [T.cloneStamp] },
   { key: 'eraser', tools: [T.eraser] },
   { key: 'fill', tools: [T.gradient, T.bucket] },
+  { key: 'dodge', tools: [T.dodge, T.burn, T.sponge] },
   'separator',
   { key: 'pen', tools: [T.pen] },
   { key: 'type', tools: [T.type] },
@@ -594,6 +598,7 @@ export function OptionsBar() {
   const brush = useApp((s) => (s.tool === 'eraser' ? s.eraser : s.brush))
   const bucket = useApp((s) => s.bucket)
   const cloneAligned = useApp((s) => s.cloneAligned)
+  const tone = useApp((s) => s.tone)
   const cloneSource = useApp((s) => s.cloneSource)
   const gradient = useApp((s) => s.gradient)
   const select = useApp((s) => s.select)
@@ -654,6 +659,53 @@ export function OptionsBar() {
         <Icon name="chevronDown" size={10} />
       </span>
       <span className="options-divider" />
+      {tool === 'dodge' || tool === 'burn' || tool === 'sponge' ? (
+        <>
+          <Field label="Size:">
+            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
+          </Field>
+          <Field label="Hardness:">
+            <Slider value={Math.round(brush.hardness * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ hardness: v / 100 })} width={90} />
+          </Field>
+          <span className="options-divider" />
+          {tool === 'sponge' ? (
+            <>
+              <Field label="Mode:">
+                <Dropdown<'saturate' | 'desaturate'>
+                  value={tone.sponge}
+                  options={[
+                    { id: 'desaturate', label: 'Desaturate' },
+                    { id: 'saturate', label: 'Saturate' },
+                  ]}
+                  width={120}
+                  onChange={(sponge) => store.set((s) => ({ tone: { ...s.tone, sponge } }))}
+                />
+              </Field>
+              <Field label="Flow:">
+                <Slider value={Math.round(tone.spongeFlow * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => store.set((s) => ({ tone: { ...s.tone, spongeFlow: v / 100 } }))} width={90} />
+              </Field>
+            </>
+          ) : (
+            <>
+              <Field label="Range:">
+                <Dropdown<'shadows' | 'midtones' | 'highlights'>
+                  value={tone.range}
+                  options={[
+                    { id: 'shadows', label: 'Shadows' },
+                    { id: 'midtones', label: 'Midtones' },
+                    { id: 'highlights', label: 'Highlights' },
+                  ]}
+                  width={120}
+                  onChange={(range) => store.set((s) => ({ tone: { ...s.tone, range } }))}
+                />
+              </Field>
+              <Field label="Exposure:">
+                <Slider value={Math.round(tone.exposure * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => store.set((s) => ({ tone: { ...s.tone, exposure: v / 100 } }))} width={90} />
+              </Field>
+            </>
+          )}
+        </>
+      ) : null}
       {tool === 'brush' || tool === 'eraser' || tool === 'cloneStamp' ? (
         <>
           <span className="brush-preview" title="Brush preset">

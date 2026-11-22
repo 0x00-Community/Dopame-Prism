@@ -5,7 +5,7 @@ import type { TransformParts } from '../tools/affine.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'cloneStamp' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'cloneStamp' | 'dodge' | 'burn' | 'sponge' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -59,6 +59,8 @@ export interface AppState {
   readonly bg: Rgb
   readonly brush: BrushSettings
   readonly eraser: BrushSettings
+  // Dodge / Burn (range, exposure) and Sponge (mode, flow); they use the brush's size and hardness.
+  readonly tone: { readonly range: 'shadows' | 'midtones' | 'highlights'; readonly exposure: number; readonly sponge: 'saturate' | 'desaturate'; readonly spongeFlow: number }
   readonly bucket: BucketSettings
   readonly shapeRadius: number
   readonly gradient: GradientSettings
@@ -144,6 +146,7 @@ class Store {
     bg: [255, 255, 255],
     brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1 },
     eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1 },
+    tone: { range: 'midtones', exposure: 0.5, sponge: 'desaturate', spongeFlow: 0.5 },
     bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },
     shapeRadius: 10,
     gradient: { kind: 'linear', opacity: 1, reverse: false },

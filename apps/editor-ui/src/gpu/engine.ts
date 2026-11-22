@@ -24,7 +24,15 @@ export function grayOf(c: readonly [number, number, number]): number {
 function strokeCode(stroke: StrokeStyle): number {
   if (stroke.tool === 'eraser') return 2
   if (stroke.tool === 'clone') return 4
+  const tone = { dodge: 5, burn: 6, saturate: 7, desaturate: 8 } as const
+  if (stroke.tool in tone) return tone[stroke.tool as keyof typeof tone]
   return stroke.lockAlpha ? 3 : 1
+}
+
+// The stroke's colour uniform; the tone tools carry their range in .r instead.
+function strokeColor(stroke: StrokeStyle): number[] {
+  if (stroke.toneRange !== undefined) return [stroke.toneRange, 0, 0, 1]
+  return [stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1]
 }
 
 function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: number[]; b: number[] } {
@@ -1031,7 +1039,7 @@ export class DocGpu implements DisplayBackend {
       const i32 = new Int32Array(data)
       u.set([rect.x, rect.y, rect.w, rect.h, this.width, this.height, strokeCode(stroke)], 0)
       f[7] = stroke.opacity
-      f.set([stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1], 8)
+      f.set(strokeColor(stroke), 8)
       u.set([this.#selBounds ? 1 : 0, slot], 12)
       i32.set(this.#selRect(), 16)
       device.queue.writeBuffer(this.#bakeUniform, 0, data)
@@ -1205,7 +1213,7 @@ export class DocGpu implements DisplayBackend {
       .set('selRect', this.#selRect())
       .set('region', [origin.x, origin.y])
       .set('level', level)
-    if (stroke) p.set('color', [stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1])
+    if (stroke) p.set('color', strokeColor(stroke))
     if (stroke && onMask) p.set('gray', grayOf(stroke.color))
     if (stroke?.cloneOffset) p.set('cloneD', [stroke.cloneOffset[0], stroke.cloneOffset[1]])
     const float = this.#float

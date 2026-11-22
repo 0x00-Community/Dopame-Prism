@@ -204,7 +204,9 @@ export interface CompatReport {
 }
 
 export interface StrokeStyle {
-  readonly tool: 'brush' | 'eraser' | 'clone'
+  readonly tool: 'brush' | 'eraser' | 'clone' | 'dodge' | 'burn' | 'saturate' | 'desaturate'
+  // Dodge / Burn: 0 shadows, 1 midtones, 2 highlights
+  readonly toneRange?: number
   // Clone Stamp: painted pixel (x, y) copies the layer at (x - dx, y - dy)
   readonly cloneOffset?: readonly [number, number]
   readonly color: readonly [number, number, number]
