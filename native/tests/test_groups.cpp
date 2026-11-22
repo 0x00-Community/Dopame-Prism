@@ -242,3 +242,47 @@ TEST(groups_round_trip_through_psd) {
   }
   CHECK(env.read_composite(opened.result()["document_id"]) == env.read_composite(d.id));
 }
+
+TEST(groups_group_several_selected_layers) {
+  Env env;
+  Json snap = env.create(32, 32);
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  auto nodes = [&]() { return env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"]; };
+  for (const char *name : {"A", "B", "C", "D"}) {
+    REQUIRE(commit({{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", name}}}}}).ok());
+  }
+  Json n = nodes();
+  const std::string a = n[1]["id"], b = n[2]["id"], c = n[3]["id"], d = n[4]["id"];
+  REQUIRE(commit({{{"op", "layer.group"}, {"target_id", d}, {"args", {{"name", "G"}, {"with", {a, b}}}}}}).ok());
+  n = nodes();
+  REQUIRE(n.size() == 6);
+  std::vector<std::string> order;
+  for (const Json &x : n) {
+    order.push_back(x["name"]);
+  }
+  CHECK(order == (std::vector<std::string>{"Background", "C", "A", "B", "D", "G"}));
+  const std::string g = n[5]["id"];
+  CHECK_EQ(n[2]["parent_id"].get<std::string>(), g);
+  CHECK_EQ(n[3]["parent_id"].get<std::string>(), g);
+  CHECK_EQ(n[4]["parent_id"].get<std::string>(), g);
+  CHECK(n[1]["parent_id"].is_null());
+
+  // A layer inside a selected group moves with it; grouping a group with its own child fails.
+  REQUIRE(commit({{{"op", "layer.group"}, {"target_id", g}, {"args", {{"name", "Outer"}, {"with", {c, a}}}}}}).ok());
+  n = nodes();
+  CHECK_EQ(n[n.size() - 1]["name"].get<std::string>(), std::string("Outer"));
+  CHECK_EQ(n[1]["name"].get<std::string>(), std::string("C"));
+  CHECK_EQ(n[2]["parent_id"].get<std::string>(), g);
+  CHECK_EQ(commit({{{"op", "layer.group"}, {"target_id", a}, {"args", {{"with", {g}}}}}}).code(),
+           std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(commit({{{"op", "layer.group"}, {"target_id", a}, {"args", {{"with", {"L999"}}}}}}).code(),
+           std::string("NOT_FOUND"));
+}

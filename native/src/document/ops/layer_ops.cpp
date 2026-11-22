@@ -166,8 +166,57 @@ void op_layer_group(OpContext &c, const Json &op, const Json &args) {
   if (!get_bool_or(args, "empty", false)) {
     c.state.layers[idx].parent = group.id;
   }
+  const std::string group_id = group.id;
+  const std::string target_id = c.state.layers[idx].id;
   c.touched.insert(group.id);
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx + 1), std::move(group));
+  if (!has_field(args, "with")) {
+    return;
+  }
+  // Group Layers with several layers selected: the others join the new group below
+  // the target, keeping their stacking order; one inside another selected layer moves
+  // with it.
+  const Json &with = args["with"];
+  if (!with.is_array()) {
+    fail(StatusCode::InvalidArgument, "with must be an array of layer ids");
+  }
+  std::vector<std::string> ids;
+  for (const Json &v : with) {
+    if (!v.is_string()) {
+      fail(StatusCode::InvalidArgument, "with must be an array of layer ids");
+    }
+    const std::string id = v.get<std::string>();
+    if (find_layer(c.state, id) < 0) {
+      fail(StatusCode::NotFound, "layer " + id + " not found");
+    }
+    if (id == target_id || id == group_id) {
+      continue;
+    }
+    ids.push_back(id);
+  }
+  LayerIndex index = index_layers(c.state);
+  for (const std::string &id : ids) {
+    if (has_ancestor(c.state, index, index[target_id], id)) {
+      fail(StatusCode::InvalidArgument, "a group cannot be grouped with a layer inside it");
+    }
+  }
+  std::vector<std::string> moving;
+  for (const std::string &id : ids) {
+    bool nested = has_ancestor(c.state, index, index[id], target_id);
+    for (const std::string &other : ids) {
+      nested = nested || (other != id && has_ancestor(c.state, index, index[id], other));
+    }
+    if (!nested && std::find(moving.begin(), moving.end(), id) == moving.end()) {
+      moving.push_back(id);
+    }
+  }
+  std::sort(moving.begin(), moving.end(),
+            [&](const std::string &a, const std::string &b) { return index[a] > index[b]; });
+  for (const std::string &id : moving) {
+    const int at = find_layer(c.state, id);
+    c.touched.insert(id);
+    move_subtree(c.state, static_cast<std::size_t>(at), group_id, 0);
+  }
 }
 
 void op_layer_ungroup(OpContext &c, const Json &op) {
