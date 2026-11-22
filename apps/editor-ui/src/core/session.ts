@@ -259,7 +259,6 @@ export class DocumentSession {
     perf.span('doc', 'load', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height, layers: this.snapshot.nodes.length })
     await this.refreshHistory()
     this.#requestThumbs(this.#slotNodes.map((n) => n.id))
-    this.requestChannelThumbs()
   }
 
   #pushLayers(): void {
@@ -450,7 +449,6 @@ export class DocumentSession {
     perf.span('sync', 'receipt', performance.now() - t0, { fetchMs: tFetched - t0, bytes: fetched.reduce((n, f) => n + f.rgba.byteLength, 0), skipped: newer })
     await this.refreshHistory()
     this.#requestThumbs([...new Set([...receipt.affected.objects, ...receipt.affected.created])])
-    if (receipt.affected.channels || receipt.affected.rects.length > 0) this.requestChannelThumbs()
     this.changed()
   }
 
@@ -471,9 +469,9 @@ export class DocumentSession {
       }
       if (known === node.mask.generation || node.id === skip) continue
       const own = rects.filter((r) => r.layer_id === node.id && r.channel === 'mask' && r.w > 0 && r.h > 0)
-      const region = known !== undefined && own.length > 0 ? own.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })).reduce(unionRect) : full
+      const region = known !== undefined && own.length > 0 ? own.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })).reduce(unionRect) : firstRegion(known, node.mask.stored, full)
       const bytes = new Uint8Array(region.w * region.h)
-      const rows = Math.max(1, Math.floor(MASK_BYTES / region.w))
+      const rows = Math.max(1, Math.floor(MASK_BYTES / Math.max(1, region.w)))
       for (let y = region.y; y < region.y + region.h; y += rows) {
         const part = { x: region.x, y, w: region.w, h: Math.min(rows, region.y + region.h - y) }
         jobs.push(async () => {
@@ -491,9 +489,9 @@ export class DocumentSession {
       if (knownQuick !== undefined) out.push({ layer: QUICK_MASK_LAYER, rect: full, bytes: null, generation: -1, value: 255 })
     } else if (knownQuick !== quick.generation && skip !== QUICK_MASK_LAYER) {
       const own = (channelRects ?? []).filter((r) => r.channel_id === quick.id && r.w > 0 && r.h > 0)
-      const region = knownQuick !== undefined && own.length > 0 ? own.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })).reduce(unionRect) : full
+      const region = knownQuick !== undefined && own.length > 0 ? own.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })).reduce(unionRect) : firstRegion(knownQuick, quick.stored, full)
       const bytes = new Uint8Array(region.w * region.h)
-      const rows = Math.max(1, Math.floor(MASK_BYTES / region.w))
+      const rows = Math.max(1, Math.floor(MASK_BYTES / Math.max(1, region.w)))
       const parts: Array<() => Promise<void>> = []
       for (let y = region.y; y < region.y + region.h; y += rows) {
         const part = { x: region.x, y, w: region.w, h: Math.min(rows, region.y + region.h - y) }
@@ -691,4 +689,11 @@ function boxThumb(src: Uint8Array, w: number, h: number, channels: 1 | 4, max: n
     }
   }
   return { width: tw, height: th, data, generation: 0 }
+}
+
+// The first read of a mask or channel needs only what the worker stores: the rest is
+// its default, which the display fills in (pages it has not loaded take the slot's fill).
+// Later full refreshes (undo, a changed default) read everything.
+function firstRegion(known: number | undefined, stored: Rect | undefined, full: Rect): Rect {
+  return known === undefined && stored ? stored : full
 }

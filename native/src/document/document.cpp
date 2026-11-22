@@ -308,7 +308,10 @@ Json layer_json(const DocState &state, std::size_t i) {
     out["style"] = style_json(*layer.style);
   }
   if (const LayerMask *mask = mask_of(layer)) {
-    out["mask"] = Json{{"enabled", mask->enabled}, {"default", mask->value}, {"generation", mask->generation}};
+    out["mask"] = Json{{"enabled", mask->enabled},
+                       {"default", mask->value},
+                       {"generation", mask->generation},
+                       {"stored", rect_json(stored_bounds(*mask->grid))}};
   }
   return out;
 }
@@ -350,6 +353,7 @@ Json channels_json(const DocState &state) {
                        {"name", ch.name},
                        {"default", ch.mask.value},
                        {"generation", ch.mask.generation},
+                       {"stored", rect_json(stored_bounds(*ch.mask.grid))},
                        {"quick_mask", ch.id == kQuickMaskId}});
   }
   return out;

@@ -62,7 +62,8 @@ export interface LayerNode {
   readonly blend_mode: BlendMode | 'pass-through'
   readonly generation: number
   readonly bounds: Rect
-  readonly mask?: { readonly enabled: boolean; readonly default: number; readonly generation: number }
+  // `stored`: where the worker keeps values; elsewhere the mask is `default` (protocol §3)
+  readonly mask?: { readonly enabled: boolean; readonly default: number; readonly generation: number; readonly stored?: Rect }
   readonly text?: import('../tools/text.ts').TextSpec
   readonly fill?: number
   readonly style?: LayerStyleSpec
@@ -121,6 +122,7 @@ export interface ChannelInfo {
   readonly name: string
   readonly default: number
   readonly generation: number
+  readonly stored?: Rect
   readonly quick_mask: boolean
 }
 

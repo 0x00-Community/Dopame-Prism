@@ -723,6 +723,11 @@ function ChannelsPage() {
   const doc = useDoc()
   const [picked, setPicked] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
+  // Thumbnails are read only while this page shows (each refresh reads the composite).
+  const revision = doc?.snapshot.revision
+  useEffect(() => {
+    doc?.requestChannelThumbs()
+  }, [doc, revision])
   if (!doc) return <div className="empty">No document</div>
   const alphas = doc.channels.filter((c) => !c.quick_mask)
   const quick = doc.quickMask

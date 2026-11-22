@@ -413,7 +413,7 @@ Locks are part of history (undoable), the journal (recovered), and PSD (`lspf`: 
 
 ### 5.15 Alpha channels and Quick Mask
 
-The snapshot lists `"channels": [{id, name, default, generation, quick_mask}]` (Channels panel order) and `"can_reselect"`. An alpha channel holds 8-bit coverage, white = selected, stored like a layer mask (tiles plus `default` for tiles not stored); `channel.read` reads it.
+The snapshot lists `"channels": [{id, name, default, generation, stored, quick_mask}]` (`stored`: the bounds of the stored tiles; outside them the value is `default`, as for a layer mask's `mask.stored`) (Channels panel order) and `"can_reselect"`. An alpha channel holds 8-bit coverage, white = selected, stored like a layer mask (tiles plus `default` for tiles not stored); `channel.read` reads it.
 
 - `channel.save` without `channel_id` adds a channel (id `C<n>`, default name the first free `Alpha N`) holding the selection; with `channel_id`, `mode` combines the selection into that channel as `selection.set` combines shapes. No selection → `INVALID_ARGUMENT`.
 - `selection.load` turns a channel into the selection (`invert` first, then `mode` against the current selection), exactly: loading what `channel.save` stored gives back the same bytes.

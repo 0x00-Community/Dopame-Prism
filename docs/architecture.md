@@ -153,6 +153,7 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | ⌘D 后 ⌘ 点击 Alpha 1 缩略图 | 选区载入；历史 “Load Selection” |
 | 页面重载、Worker 重启后 Recover | Alpha 1 和选区都在 |
 | Worker 测试 `test_channels.cpp`（4 个）+ 恢复测试 | 161 个全部通过 |
+| 7680×4320 文档（`?perf`）：进入快速蒙版（无选区）/ 有矩形选区时 / 快速蒙版里画一笔 / 退出 | 3.8 / 27.9 / 19.5 / 46.5 ms（Worker 0.16 / 0.58 / 2.6 / 0.87 ms）。首次读通道和蒙版只读 Worker 存了值的范围（快照里的 `stored`），其余按缺省值由显示层按需分页读：进入从 54 ms 降到 3.8 ms；退出的 40 ms 是读回整个选区（与 M18 之前相同） |
 
 **里程碑 17：图层锁定（SPEC-01 的图层属性；protocol §5.14）**：图层面板 “Lock:” 一行的按钮按 Photoshop 的顺序：锁定透明像素、锁定图像像素、锁定位置、（画板防自动嵌套，未实现，灰）、锁定全部。点一下切换，历史 “Lock Layer” / “Unlock Layer”，可撤销。被锁的图层行右侧有锁标记（全部锁定为实心，部分锁定为半透明）；锁只因上层组或 “锁定全部” 而生效时按钮显示为暗的 “开”。组的锁作用于组内所有图层。页面在发命令前按有效锁拦下并在状态栏提示 Photoshop 的句子（“Could not use the eraser tool because the layer is locked.”），Worker 同样拒绝（`INVALID_ARGUMENT`，整批回滚）。锁定透明像素时画笔预览用着色器模式 3（`mix(dst.rgb, color, s)`，alpha 不变），与 Worker 的结果一致。锁随日志恢复、随 PSD（`lspf`）导入导出。
 
