@@ -4,6 +4,7 @@
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
+#include "editor/move_pixels.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/resize.hpp"
@@ -252,6 +253,44 @@ bool transform_shape(OpContext &c, std::size_t idx, const Json &args) {
   return true;
 }
 
+// Free Transform with a selection (protocol §5.5): only the selected pixels move. They
+// are lifted (alpha times coverage), the hole is cleared or filled like pixels.move,
+// the lifted pixels are resampled and composited back, and the selection follows.
+void transform_selected(OpContext &c, std::size_t idx, const Affine &m, Resample mode, const Json &args) {
+  if (layer_locked(c, idx, kLockTransparent)) {
+    fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
+  }
+  const bool has_fill = has_field(args, "fill") && !args["fill"].is_null();
+  const Rgba8 fill = has_fill ? parse_color(args["fill"], 4, "fill") : Rgba8{};
+  const SelectionPtr selection = c.state.selection;
+  Layer &layer = c.state.layers[idx];
+  const IRect before = intersect(selection->bounds(), canvas_of(c.state));
+  Raster lifted(c.state.width, c.state.height);
+  merge_onto(lifted, layer.raster, 1.0f, BlendMode::Normal, c.pool, selection.get(), 0);
+  if (lifted.bounds().empty()) {
+    fail(StatusCode::InvalidArgument, "the selected area is empty");
+  }
+  if (m.a == 1.0 && m.b == 0.0 && m.c == 0.0 && m.d == 1.0 && m.e == std::floor(m.e) && m.f == std::floor(m.f)) {
+    // A whole-pixel move is pixels.move, bit for bit.
+    const int dx = static_cast<int>(std::clamp<double>(m.e, -c.state.width, c.state.width));
+    const int dy = static_cast<int>(std::clamp<double>(m.f, -c.state.height, c.state.height));
+    add_rect(c, layer.id, move_pixels(layer.raster, *selection, dx, dy, has_fill ? &fill : nullptr, c.pool));
+    c.state.selection = translate_selection(*selection, dx, dy, c.pool);
+    return;
+  }
+  if (has_fill) {
+    fill_over(layer.raster, before, fill, c.pool, selection.get());
+  } else {
+    clear_pixels(layer.raster, before, c.pool, selection.get());
+  }
+  Raster moved = transform_raster(lifted, m, mode, c.pool);
+  const IRect after = moved.bounds();
+  merge_onto(layer.raster, moved, 1.0f, BlendMode::Normal, c.pool);
+  add_rect(c, layer.id, unite(before, after));
+  MaskPtr next = transform_mask(*selection, 0, m, mode, c.pool);
+  c.state.selection = next->empty() ? nullptr : SelectionPtr(next);
+}
+
 void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_movable(c, idx);
@@ -277,6 +316,10 @@ void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
   Resample mode = parse_resample(args);
   if (affine_singular(m)) {
     fail(StatusCode::InvalidArgument, "matrix is singular (|det| < 1e-8)");
+  }
+  if (selection_of(c.state)) {
+    transform_selected(c, idx, m, mode, args);
+    return;
   }
   if (m.a == 1.0 && m.b == 0.0 && m.c == 0.0 && m.d == 1.0 && m.e == std::floor(m.e) && m.f == std::floor(m.f)) {
     translate_layer(c, idx, static_cast<std::int64_t>(m.e), static_cast<std::int64_t>(m.f));

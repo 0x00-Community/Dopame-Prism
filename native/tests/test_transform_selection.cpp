@@ -1,0 +1,141 @@
+#include "harness.hpp"
+#include "service_env.hpp"
+
+#include <string>
+#include <vector>
+
+using namespace editor;
+using service_env::Call;
+using service_env::Env;
+
+namespace {
+
+constexpr int kW = 100;
+constexpr int kH = 80;
+
+struct Doc {
+  Env &env;
+  std::string id;
+  std::uint64_t rev = 0;
+
+  Call commit(Json ops) {
+    Call c = env.commit(id, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  }
+
+  void undo() {
+    REQUIRE(env.call("edit.undo", {{"document_id", id}, {"expected_revision", rev}}).ok());
+    ++rev;
+  }
+};
+
+Json op(const char *name, const std::string &target, Json args) {
+  return {{"op", name}, {"target_id", target}, {"args", std::move(args)}};
+}
+
+Json fill(const std::string &layer, int r, int g, int b, int x, int y, int w, int h) {
+  return op("fill.apply", layer, {{"color", {r, g, b, 255}}, {"rect", {{"x", x}, {"y", y}, {"w", w}, {"h", h}}}});
+}
+
+Json select(int x, int y, int w, int h) {
+  return op("selection.set", "",
+            {{"mode", "replace"},
+             {"shape", {{"kind", "rect"}, {"x", x}, {"y", y}, {"w", w}, {"h", h}}},
+             {"antialias", false},
+             {"feather", 0}});
+}
+
+Json transform(const std::string &layer, std::vector<double> m, Json extra = Json::object()) {
+  Json args = std::move(extra);
+  args["matrix"] = m;
+  args["resample"] = "bicubic";
+  return op("layer.transform", layer, std::move(args));
+}
+
+int px(const std::vector<std::uint8_t> &b, int x, int y, int c) {
+  return b[(static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)) * 4 + static_cast<std::size_t>(c)];
+}
+
+}
+
+TEST(transform_selection_moves_only_selected_pixels) {
+  Env env;
+  Json snap = env.create(kW, kH, "transparent");
+  Doc d{env, snap["document_id"]};
+  std::string layer = snap["nodes"][0]["id"];
+  REQUIRE(
+      d.commit({fill(layer, 255, 0, 0, 10, 10, 20, 20), fill(layer, 0, 0, 255, 60, 10, 20, 20), select(10, 10, 20, 20)})
+          .ok());
+  std::vector<std::uint8_t> before = env.read_layer(d.id, layer);
+
+  // Scale 2x about (10, 10): the red square doubles, the blue one (unselected) stays.
+  Call c = d.commit({transform(layer, {2, 0, 0, 2, -10, -10})});
+  REQUIRE(c.ok());
+  // The selection scales with the pixels; bicubic softens its edge by up to 2 px.
+  const Json b = c.result()["snapshot"]["selection"]["bounds"];
+  CHECK(b["x"].get<int>() >= 8 && b["x"].get<int>() <= 10 && b["y"].get<int>() >= 8 && b["y"].get<int>() <= 10);
+  CHECK(b["x"].get<int>() + b["w"].get<int>() >= 50 && b["x"].get<int>() + b["w"].get<int>() <= 52);
+  std::vector<std::uint8_t> after = env.read_layer(d.id, layer);
+  CHECK_EQ(px(after, 45, 45, 0), 255);
+  CHECK_EQ(px(after, 45, 45, 3), 255);
+  CHECK_EQ(px(after, 52, 30, 3), 0);
+  // The unselected blue square is untouched.
+  for (int y = 10; y < 30; ++y) {
+    for (int x = 60; x < 80; ++x) {
+      CHECK_EQ(px(after, x, y, 2), 255);
+      CHECK_EQ(px(after, x, y, 3), 255);
+    }
+  }
+  d.undo();
+  CHECK(env.read_layer(d.id, layer) == before);
+
+  // Shrinking leaves a cleared hole behind.
+  REQUIRE(d.commit({transform(layer, {0.5, 0, 0, 0.5, 5, 5})}).ok());
+  after = env.read_layer(d.id, layer);
+  CHECK_EQ(px(after, 15, 15, 0), 255);
+  CHECK_EQ(px(after, 15, 15, 3), 255);
+  CHECK_EQ(px(after, 25, 25, 3), 0);
+  CHECK_EQ(px(after, 70, 20, 3), 255);
+}
+
+TEST(transform_selection_fill_and_whole_pixel_move) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 255, 0, 0, 10, 10, 20, 20), select(10, 10, 20, 20)}).ok());
+
+  // On the Background the hole takes the fill (the background colour).
+  REQUIRE(d.commit({transform(bg, {0.5, 0, 0, 0.5, 5, 5}, {{"fill", {0, 255, 0, 255}}})}).ok());
+  std::vector<std::uint8_t> f = env.read_layer(d.id, bg);
+  CHECK_EQ(px(f, 25, 25, 1), 255);
+  CHECK_EQ(px(f, 25, 25, 3), 255);
+  CHECK_EQ(px(f, 15, 15, 0), 255);
+  CHECK_EQ(px(f, 15, 15, 1), 0);
+  CHECK_EQ(px(f, 50, 50, 0), 255); // white outside, untouched
+  d.undo();
+
+  // A whole-pixel translation is pixels.move bit for bit, selection included.
+  REQUIRE(d.commit({transform(bg, {1, 0, 0, 1, 7, 3})}).ok());
+  std::vector<std::uint8_t> via_transform = env.read_layer(d.id, bg);
+  Json sel_transform = env.snapshot(d.id)["selection"];
+  d.undo();
+  REQUIRE(d.commit({op("pixels.move", bg, {{"dx", 7}, {"dy", 3}})}).ok());
+  CHECK(env.read_layer(d.id, bg) == via_transform);
+  CHECK(env.snapshot(d.id)["selection"]["bounds"] == sel_transform["bounds"]);
+}
+
+TEST(transform_selection_refusals) {
+  Env env;
+  Json snap = env.create(kW, kH, "transparent");
+  Doc d{env, snap["document_id"]};
+  std::string layer = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(layer, 255, 0, 0, 10, 10, 20, 20), select(50, 40, 20, 20)}).ok());
+  Call empty = d.commit({transform(layer, {2, 0, 0, 2, 0, 0})});
+  CHECK_EQ(empty.code(), std::string("INVALID_ARGUMENT"));
+  REQUIRE(d.commit({select(10, 10, 20, 20), op("layer.locks.set", layer, {{"transparent", true}})}).ok());
+  CHECK_EQ(d.commit({transform(layer, {2, 0, 0, 2, 0, 0})}).code(), std::string("INVALID_ARGUMENT"));
+}
