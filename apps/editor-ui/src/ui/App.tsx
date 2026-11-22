@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import * as actions from '../core/actions.ts'
 import { perf } from '../core/perf.ts'
+import { checkProtocol } from '../core/protocol.ts'
 import { store, useApp } from '../core/store.ts'
 import { GpuEngine } from '../gpu/engine.ts'
 import { AboutDialog, chooseTool, MenuBar, NewDocumentDialog, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
@@ -46,6 +47,13 @@ async function boot(): Promise<void> {
     perf.enableLog(true)
     store.set({ hud: true })
   }
+  void checkProtocol()
+    .then((drift) => {
+      const clean = drift.missing.length === 0 && drift.unknown.length === 0 && drift.blend.length === 0
+      if (!clean) console.warn(`[protocol] drift between page and worker ${JSON.stringify(drift)}`)
+      else if (params.has('perf')) console.log('[protocol] page ops and blend modes match the worker')
+    })
+    .catch(() => undefined)
   const size = params.get('new')
   if (size) {
     const [w, h] = size.split('x').map(Number)

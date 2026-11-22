@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { store, useDoc } from '../core/store.ts'
 import { Check } from './chrome.tsx'
-import type { Adjustment, FilterPreview } from '../gpu/engine.ts'
+import type { Adjustment, FilterPreview } from '../core/types.ts'
 import { Dropdown, Field, Icon, Slider } from './widgets.tsx'
 
 type Resample = 'bicubic' | 'bilinear' | 'nearest'

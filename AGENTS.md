@@ -9,7 +9,7 @@ The Photoshop-class image editor specified by `../Dopame-PS/SPEC` (ARCH-EDIT-001
 | `apps/editor-ui/` | S7 / S5-GPU | React 19 + TypeScript page; WebGPU viewport and WGSL operators in `src/gpu/` |
 | `apps/editor-backend/` | S1 / S6 | Bun/Node backend: spawns and supervises the worker, `/rpc` frame proxy, agent gateway entry (disabled) |
 | `native/` | S2–S5 | C++17 worker: document graph, transactions, undo, tile store, CPU operators (golden references), PNG codec |
-| `packages/contracts/` | — | Schemas and C++/TS contract types (source of truth for the wire); `docs/protocol.md` is the normative wire description |
+| `packages/contracts/` | — | Early JSON schemas, not kept in step with the worker (not normative). `docs/protocol.md` is the normative wire description. The op names live in two places: the op table in `native/src/document/ops/` and `apps/editor-ui/src/core/ops.ts`. The page compares them with `capabilities.list` at startup (`core/protocol.ts`). |
 | `public/bin/<os>-<arch>/editor-worker` | — | Built worker, copied into the package (SPEC-13 M4) |
 | `e2e/` | — | End-to-end checks driven through `acdev` (`input`, `shot`, `eval`) |
 | `tools/` | — | Build, profiling and measurement scripts |

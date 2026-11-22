@@ -2,7 +2,8 @@ import { DocGpu, type GpuEngine } from '../gpu/engine.ts'
 import type { AssetRef } from './assets.ts'
 import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
-import { BLEND_INDEX, type EditOperation, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
+import type { EditOp } from './ops.ts'
+import { BLEND_INDEX, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
 
 export interface Thumb {
   readonly width: number
@@ -210,7 +211,7 @@ export class DocumentSession {
     )
   }
 
-  commit(label: string, operations: EditOperation[], options: CommitOptions = {}): Promise<Receipt> {
+  commit(label: string, operations: EditOp[], options: CommitOptions = {}): Promise<Receipt> {
     if (options.localLayer) this.#local.set(options.localLayer, (this.#local.get(options.localLayer) ?? 0) + 1)
     const run = async () => {
       const t0 = performance.now()

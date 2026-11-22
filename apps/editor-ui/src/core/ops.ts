@@ -1,0 +1,143 @@
+import type { TextSpec } from '../tools/text.ts'
+import type { AdjustKind, BlendMode, Rect, Rgba } from './types.ts'
+
+type Channel = { readonly channel?: 'pixels' | 'mask' }
+type Empty = Readonly<Record<string, never>>
+type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
+type Resample = 'nearest' | 'bilinear' | 'bicubic'
+
+export type SelectionShape =
+  | { readonly kind: 'rect' | 'ellipse'; readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+  | { readonly kind: 'polygon'; readonly points: readonly number[] }
+  | { readonly kind: 'all' }
+
+export interface OpArgs {
+  'layer.create': { readonly name: string; readonly index?: number; readonly fill?: Rgba }
+  'layer.delete': Empty
+  'layer.duplicate': { readonly name?: string }
+  'layer.rename': { readonly name: string }
+  'layer.opacity.set': { readonly opacity: number }
+  'layer.visibility.set': { readonly visible: boolean }
+  'layer.blend.set': { readonly mode: BlendMode }
+  'layer.reorder': { readonly index: number }
+  'layer.translate': { readonly dx: number; readonly dy: number }
+  'layer.merge_down': Empty
+  'layer.transform': { readonly matrix: readonly number[]; readonly resample: Resample }
+  'layer.rasterize': Empty
+  'stroke.apply': {
+    readonly tool: 'brush' | 'eraser'
+    readonly color: readonly number[]
+    readonly size: number
+    readonly hardness: number
+    readonly opacity: number
+    readonly flow: number
+    readonly clip: Rect | null
+    readonly dabs: readonly number[]
+  } & Channel
+  'fill.apply': { readonly color: Rgba; readonly rect?: Rect } & Channel
+  'fill.flood': {
+    readonly x: number
+    readonly y: number
+    readonly color: Rgba
+    readonly tolerance: number
+    readonly contiguous: boolean
+    readonly sample: 'layer' | 'composite'
+  }
+  'gradient.apply': {
+    readonly kind: 'linear' | 'radial'
+    readonly x0: number
+    readonly y0: number
+    readonly x1: number
+    readonly y1: number
+    readonly from: Rgba
+    readonly to: Rgba
+    readonly opacity: number
+  } & Channel
+  'pixels.clear': { readonly rect?: Rect }
+  'pixels.move': { readonly dx: number; readonly dy: number; readonly fill?: Rgba }
+  'image.place': { readonly name: string; readonly x: number; readonly y: number; readonly index?: number } & (
+    | { readonly binary_index: number }
+    | { readonly asset_id: string }
+  )
+  'canvas.resize': { readonly width: number; readonly height: number; readonly anchor: readonly [number, number]; readonly fill?: Rgba }
+  'canvas.crop': Rect
+  'image.resize': { readonly width: number; readonly height: number; readonly resample: Resample }
+  'selection.set': { readonly mode: SelectionMode; readonly shape: SelectionShape; readonly antialias: boolean; readonly feather: number }
+  'selection.wand': {
+    readonly x: number
+    readonly y: number
+    readonly tolerance: number
+    readonly contiguous: boolean
+    readonly sample: 'layer' | 'composite'
+    readonly mode: SelectionMode
+  }
+  'selection.from_alpha': { readonly mode: SelectionMode }
+  'selection.invert': Empty
+  'selection.feather': { readonly radius: number }
+  'selection.translate': { readonly dx: number; readonly dy: number }
+  'selection.clear': Empty
+  'adjust.apply': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Channel & Readonly<Record<string, unknown>>
+  'filter.apply': { readonly kind: 'gaussian_blur'; readonly radius: number } | { readonly kind: 'unsharp_mask'; readonly radius: number; readonly amount: number; readonly threshold: number }
+  'mask.add': { readonly from: 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse' }
+  'mask.delete': Empty
+  'mask.apply': Empty
+  'mask.enable': { readonly enabled: boolean }
+  'text.create': { readonly name: string; readonly text: TextSpec; readonly rect: Rect; readonly index?: number; readonly binary_index: number }
+  'text.update': { readonly text: TextSpec; readonly rect: Rect; readonly binary_index: number }
+}
+
+export type OpName = keyof OpArgs
+
+export type EditOp = { [K in OpName]: { readonly op: K; readonly target_id: string; readonly args: OpArgs[K] } }[OpName]
+
+const OP_TABLE: Record<OpName, true> = {
+  'layer.create': true,
+  'layer.delete': true,
+  'layer.duplicate': true,
+  'layer.rename': true,
+  'layer.opacity.set': true,
+  'layer.visibility.set': true,
+  'layer.blend.set': true,
+  'layer.reorder': true,
+  'layer.translate': true,
+  'layer.merge_down': true,
+  'layer.transform': true,
+  'layer.rasterize': true,
+  'stroke.apply': true,
+  'fill.apply': true,
+  'fill.flood': true,
+  'gradient.apply': true,
+  'pixels.clear': true,
+  'pixels.move': true,
+  'image.place': true,
+  'canvas.resize': true,
+  'canvas.crop': true,
+  'image.resize': true,
+  'selection.set': true,
+  'selection.wand': true,
+  'selection.from_alpha': true,
+  'selection.invert': true,
+  'selection.feather': true,
+  'selection.translate': true,
+  'selection.clear': true,
+  'adjust.apply': true,
+  'filter.apply': true,
+  'mask.add': true,
+  'mask.delete': true,
+  'mask.apply': true,
+  'mask.enable': true,
+  'text.create': true,
+  'text.update': true,
+}
+
+export const OP_NAMES = Object.keys(OP_TABLE) as OpName[]
+
+export function op<K extends OpName>(name: K, target: string, args: OpArgs[K]): EditOp {
+  return { op: name, target_id: target, args } as EditOp
+}
+
+export function protocolDrift(workerOps: readonly string[]): { missing: string[]; unknown: string[] } {
+  const worker = new Set(workerOps)
+  const page = new Set<string>(OP_NAMES)
+  return { missing: OP_NAMES.filter((n) => !worker.has(n)), unknown: workerOps.filter((n) => !page.has(n)) }
+}

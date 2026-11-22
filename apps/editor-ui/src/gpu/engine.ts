@@ -1,5 +1,5 @@
 import { perf } from '../core/perf.ts'
-import type { Rect } from '../core/types.ts'
+import type { Adjustment, AdjustKind, FilterPreview, Rect, StrokeStyle } from '../core/types.ts'
 import { cellOf, LEVELS, levelRect, PageAtlas, TILE, tilesOf } from './atlas.ts'
 import { ADJUST, BAKE, COMPOSITE, DISPLAY, DOWNSAMPLE, filterShader, MASK_BAKE, STAMP } from './shaders.ts'
 
@@ -27,25 +27,6 @@ export interface FloatMove {
 
 export function grayOf(c: readonly [number, number, number]): number {
   return Math.fround((299 * c[0] + 587 * c[1] + 114 * c[2]) / 255000)
-}
-
-export interface StrokeStyle {
-  readonly tool: 'brush' | 'eraser'
-  readonly color: readonly [number, number, number]
-  readonly size: number
-  readonly hardness: number
-  readonly opacity: number
-  readonly flow: number
-  readonly clip: Rect | null
-  readonly target?: 'pixels' | 'mask'
-}
-
-export type AdjustKind = 'invert' | 'desaturate' | 'threshold' | 'levels' | 'hue_saturation' | 'curves' | 'brightness_contrast' | 'posterize'
-
-export interface Adjustment {
-  readonly kind: AdjustKind
-  readonly params: Readonly<Record<string, number>>
-  readonly lut?: readonly number[]
 }
 
 const ADJUST_CODES: Record<AdjustKind, number> = { invert: 1, desaturate: 2, threshold: 3, levels: 4, hue_saturation: 5, curves: 6, brightness_contrast: 7, posterize: 8 }
@@ -99,13 +80,6 @@ export function clipRect(r: Rect, width: number, height: number): Rect | null {
   const x2 = Math.min(width, Math.ceil(r.x + r.w))
   const y2 = Math.min(height, Math.ceil(r.y + r.h))
   return x2 > x && y2 > y ? { x, y, w: x2 - x, h: y2 - y } : null
-}
-
-export interface FilterPreview {
-  kind: 'gaussian_blur' | 'unsharp_mask'
-  radius: number
-  amount?: number
-  threshold?: number
 }
 
 const FILTER_MAX_SIGMA = 8

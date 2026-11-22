@@ -1,11 +1,11 @@
 import { forward, invert, type TransformParts } from '../tools/affine.ts'
 import { fontString, render, type TextSpec } from '../tools/text.ts'
-import type { Adjustment, FilterPreview } from '../gpu/engine.ts'
 import { downloadAsset, releaseAsset, uploadFile } from './assets.ts'
 import { perf } from './perf.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
-import type { BlendMode } from './types.ts'
+import { op, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
+import type { Adjustment, BlendMode, FilterPreview, Rgba } from './types.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 
@@ -145,7 +145,7 @@ export function placeImage(): Promise<void> {
     const asset = await uploadFile(file, progress('Reading', file.name))
     try {
       const index = doc.layers.findIndex((l) => l.id === doc.activeLayerId) + 1
-      await doc.commit('Place Embedded', [{ op: 'image.place', target_id: '', args: { name: baseName(file.name), x: 0, y: 0, index, asset_id: asset.asset_id } }])
+      await doc.commit('Place Embedded', [op('image.place', '', { name: baseName(file.name), x: 0, y: 0, index, asset_id: asset.asset_id })])
       store.set({ status: '' })
     } finally {
       releaseAsset(asset)
@@ -212,46 +212,46 @@ export function newLayer(): void {
   const doc = store.doc
   if (!doc) return
   const count = doc.layers.length
-  void guarded(() => doc.commit('New Layer', [{ op: 'layer.create', target_id: '', args: { name: `Layer ${count}`, index: layerIndex(doc, doc.activeLayerId) + 1 } }]))
+  void guarded(() => doc.commit('New Layer', [op('layer.create', '', { name: `Layer ${count}`, index: layerIndex(doc, doc.activeLayerId) + 1 })]))
 }
 
 export function duplicateLayer(): void {
   const doc = store.doc
   const layer = doc?.activeLayer
   if (!doc || !layer) return
-  void guarded(() => doc.commit('Duplicate Layer', [{ op: 'layer.duplicate', target_id: layer.id, args: { name: `${layer.name} copy` } }]))
+  void guarded(() => doc.commit('Duplicate Layer', [op('layer.duplicate', layer.id, { name: `${layer.name} copy` })]))
 }
 
 export function deleteLayer(id = store.doc?.activeLayerId): void {
   const doc = store.doc
   if (!doc || !id || doc.layers.length <= 1) return
-  void guarded(() => doc.commit('Delete Layer', [{ op: 'layer.delete', target_id: id, args: {} }]))
+  void guarded(() => doc.commit('Delete Layer', [op('layer.delete', id, {})]))
 }
 
 export function mergeDown(): void {
   const doc = store.doc
   if (!doc || layerIndex(doc, doc.activeLayerId) <= 0) return
-  void guarded(() => doc.commit('Merge Down', [{ op: 'layer.merge_down', target_id: doc.activeLayerId, args: {} }]))
+  void guarded(() => doc.commit('Merge Down', [op('layer.merge_down', doc.activeLayerId, {})]))
 }
 
 export function setVisibility(id: string, visible: boolean): void {
   const doc = store.doc
-  if (doc) void guarded(() => doc.commit(visible ? 'Show Layer' : 'Hide Layer', [{ op: 'layer.visibility.set', target_id: id, args: { visible } }]))
+  if (doc) void guarded(() => doc.commit(visible ? 'Show Layer' : 'Hide Layer', [op('layer.visibility.set', id, { visible })]))
 }
 
 export function setOpacity(id: string, opacity: number): void {
   const doc = store.doc
-  if (doc) void guarded(() => doc.commit('Layer Opacity', [{ op: 'layer.opacity.set', target_id: id, args: { opacity: Math.round(opacity * 100) / 100 } }]))
+  if (doc) void guarded(() => doc.commit('Layer Opacity', [op('layer.opacity.set', id, { opacity: Math.round(opacity * 100) / 100 })]))
 }
 
 export function setBlend(id: string, mode: BlendMode): void {
   const doc = store.doc
-  if (doc) void guarded(() => doc.commit('Blending Change', [{ op: 'layer.blend.set', target_id: id, args: { mode } }]))
+  if (doc) void guarded(() => doc.commit('Blending Change', [op('layer.blend.set', id, { mode })]))
 }
 
 export function renameLayer(id: string, name: string): void {
   const doc = store.doc
-  if (doc && name.trim()) void guarded(() => doc.commit('Rename Layer', [{ op: 'layer.rename', target_id: id, args: { name: name.trim() } }]))
+  if (doc && name.trim()) void guarded(() => doc.commit('Rename Layer', [op('layer.rename', id, { name: name.trim() })]))
 }
 
 export function reorderLayer(id: string, index: number): void {
@@ -259,24 +259,23 @@ export function reorderLayer(id: string, index: number): void {
   if (!doc) return
   const clamped = Math.max(0, Math.min(doc.layers.length - 1, index))
   if (clamped === layerIndex(doc, id)) return
-  void guarded(() => doc.commit('Layer Order', [{ op: 'layer.reorder', target_id: id, args: { index: clamped } }]))
+  void guarded(() => doc.commit('Layer Order', [op('layer.reorder', id, { index: clamped })]))
 }
 
 export function translateLayer(id: string, dx: number, dy: number, onReceipt: () => void): Promise<void> {
   const doc = store.doc
   if (!doc) return Promise.resolve()
-  return guarded(() => doc.commit('Move', [{ op: 'layer.translate', target_id: id, args: { dx, dy } }], { onApply: onReceipt })).then(() => undefined)
+  return guarded(() => doc.commit('Move', [op('layer.translate', id, { dx, dy })], { onApply: onReceipt })).then(() => undefined)
 }
 
 export function fillSelection(which: 'fg' | 'bg' = 'fg'): void {
   const doc = store.doc
   if (!doc) return
   const color = which === 'fg' ? store.state.fg : store.state.bg
-  const args: Record<string, unknown> = { color: [...color, 255], ...channelArg(doc) }
-  void guarded(() => doc.commit('Fill', [{ op: 'fill.apply', target_id: doc.activeLayerId, args }]))
+  void guarded(() => doc.commit('Fill', [op('fill.apply', doc.activeLayerId, { color: [...color, 255], ...channelArg(doc) })]))
 }
 
-function channelArg(doc: DocumentSession): Record<string, unknown> {
+function channelArg(doc: DocumentSession): { channel?: 'mask' } {
   return doc.maskTarget ? { channel: 'mask' } : {}
 }
 
@@ -291,7 +290,7 @@ export function addMask(from?: MaskSource): void {
     return
   }
   const source = from ?? (doc.selection ? 'selection' : 'reveal_all')
-  void guarded(() => doc.commit('Add Layer Mask', [{ op: 'mask.add', target_id: layer.id, args: { from: source } }])).then(() => {
+  void guarded(() => doc.commit('Add Layer Mask', [op('mask.add', layer.id, { from: source })])).then(() => {
     doc.setActive(layer.id, true)
     viewport.invalidate()
   })
@@ -300,19 +299,19 @@ export function addMask(from?: MaskSource): void {
 export function deleteMask(id = store.doc?.activeLayerId): void {
   const doc = store.doc
   if (!doc || !id || !doc.layers.find((n) => n.id === id)?.mask) return
-  void guarded(() => doc.commit('Delete Layer Mask', [{ op: 'mask.delete', target_id: id, args: {} }])).then(() => viewport.invalidate())
+  void guarded(() => doc.commit('Delete Layer Mask', [op('mask.delete', id, {})])).then(() => viewport.invalidate())
 }
 
 export function applyMask(id = store.doc?.activeLayerId): void {
   const doc = store.doc
   if (!doc || !id || !doc.layers.find((n) => n.id === id)?.mask) return
-  void guarded(() => doc.commit('Apply Layer Mask', [{ op: 'mask.apply', target_id: id, args: {} }])).then(() => viewport.invalidate())
+  void guarded(() => doc.commit('Apply Layer Mask', [op('mask.apply', id, {})])).then(() => viewport.invalidate())
 }
 
 export function enableMask(id: string, enabled: boolean): void {
   const doc = store.doc
   if (!doc || !doc.layers.find((n) => n.id === id)?.mask) return
-  void guarded(() => doc.commit(enabled ? 'Enable Layer Mask' : 'Disable Layer Mask', [{ op: 'mask.enable', target_id: id, args: { enabled } }])).then(() =>
+  void guarded(() => doc.commit(enabled ? 'Enable Layer Mask' : 'Disable Layer Mask', [op('mask.enable', id, { enabled })])).then(() =>
     viewport.invalidate(),
   )
 }
@@ -321,9 +320,7 @@ export function moveSelectedPixels(id: string, dx: number, dy: number): Promise<
   const doc = store.doc
   if (!doc || (dx === 0 && dy === 0)) return Promise.resolve()
   const fill = backgroundFill(doc, id)
-  const args: Record<string, unknown> = { dx, dy }
-  if (fill) args.fill = fill
-  return guarded(() => doc.commit('Move', [{ op: 'pixels.move', target_id: id, args }])).then(() => undefined)
+  return guarded(() => doc.commit('Move', [op('pixels.move', id, fill ? { dx, dy, fill } : { dx, dy })])).then(() => undefined)
 }
 
 export function backgroundFill(doc: DocumentSession, id: string): [number, number, number, number] | null {
@@ -334,22 +331,16 @@ export function clearSelection(): void {
   const doc = store.doc
   if (!doc) return
   if (doc.maskTarget) {
-    void guarded(() => doc.commit('Clear', [{ op: 'fill.apply', target_id: doc.activeLayerId, args: { color: [...store.state.bg, 255], channel: 'mask' } }]))
+    void guarded(() => doc.commit('Clear', [op('fill.apply', doc.activeLayerId, { color: [...store.state.bg, 255], channel: 'mask' })]))
     return
   }
-  const args: Record<string, unknown> = {}
-  void guarded(() => doc.commit('Clear', [{ op: 'pixels.clear', target_id: doc.activeLayerId, args }]))
+  void guarded(() => doc.commit('Clear', [op('pixels.clear', doc.activeLayerId, {})]))
 }
 
-export type SelectionShape =
-  | { readonly kind: 'rect' | 'ellipse'; readonly x: number; readonly y: number; readonly w: number; readonly h: number }
-  | { readonly kind: 'polygon'; readonly points: readonly number[] }
-  | { readonly kind: 'all' }
-
-function selectionOp(label: string, op: string, args: Record<string, unknown> = {}, target = ''): Promise<void> {
+function selectionOp<K extends OpName>(label: string, name: K, args: OpArgs[K], target = ''): Promise<void> {
   const doc = store.doc
   if (!doc) return Promise.resolve()
-  return guarded(() => doc.commit(label, [{ op, target_id: target, args }])).then(() => viewport.invalidate())
+  return guarded(() => doc.commit(label, [op(name, target, args)])).then(() => viewport.invalidate())
 }
 
 export function selectShape(label: string, shape: SelectionShape, mode: SelectionMode): Promise<void> {
@@ -378,11 +369,11 @@ export function selectAll(): void {
 }
 
 export function deselect(): void {
-  if (store.doc?.selection) selectionOp('Deselect', 'selection.clear')
+  if (store.doc?.selection) selectionOp('Deselect', 'selection.clear', {})
 }
 
 export function invertSelection(): void {
-  if (store.doc) selectionOp('Select Inverse', 'selection.invert')
+  if (store.doc) selectionOp('Select Inverse', 'selection.invert', {})
 }
 
 export function featherSelection(radius: number): void {
@@ -450,12 +441,12 @@ export function commitText(): void {
   if (edit.spec.content.trim() === '') return cancelText()
   const { rect, rgba } = render(edit.spec)
   const name = edit.spec.content.split('\n')[0]!.slice(0, 40)
-  const op = edit.layerId
-    ? { op: 'text.update', target_id: edit.layerId, args: { text: edit.spec, rect, binary_index: 0 } }
-    : { op: 'text.create', target_id: '', args: { name, text: edit.spec, rect, binary_index: 0 } }
+  const textOp = edit.layerId
+    ? op('text.update', edit.layerId, { text: edit.spec, rect, binary_index: 0 })
+    : op('text.create', '', { name, text: edit.spec, rect, binary_index: 0 })
   const node = edit.layerId ? doc.layers.find((n) => n.id === edit.layerId) : undefined
   const autoNamed = node?.text && node.name === node.text.content.split('\n')[0]!.slice(0, 40)
-  const ops = autoNamed && node.name !== name ? [op, { op: 'layer.rename', target_id: edit.layerId!, args: { name } }] : [op]
+  const ops = autoNamed && node.name !== name ? [textOp, op('layer.rename', edit.layerId!, { name })] : [textOp]
   store.set({ textEdit: null })
   void guarded(() => doc.commit(edit.layerId ? 'Edit Type Layer' : 'Type Layer', ops, { bin: rgba, onApply: () => doc.gpu.setHidden(null) })).finally(() => {
     doc.gpu.setHidden(null)
@@ -466,7 +457,7 @@ export function commitText(): void {
 export function rasterizeType(id = store.doc?.activeLayerId): void {
   const doc = store.doc
   if (!doc || !id || doc.layers.find((n) => n.id === id)?.kind !== 'text') return
-  void guarded(() => doc.commit('Rasterize Type', [{ op: 'layer.rasterize', target_id: id, args: {} }]))
+  void guarded(() => doc.commit('Rasterize Type', [op('layer.rasterize', id, {})]))
 }
 
 export function setCrop(rect: { x: number; y: number; w: number; h: number } | null): void {
@@ -486,7 +477,7 @@ export function commitCrop(): void {
   const full = crop.x === 0 && crop.y === 0 && crop.w === doc.snapshot.width && crop.h === doc.snapshot.height
   if (full || crop.w < 1 || crop.h < 1) return
   store.set({ crop: null })
-  void guarded(() => doc.commit('Crop', [{ op: 'canvas.crop', target_id: '', args: { ...crop } }])).then(() => {
+  void guarded(() => doc.commit('Crop', [op('canvas.crop', '', { ...crop })])).then(() => {
     if (store.state.tool === 'crop' && store.doc) setCrop({ x: 0, y: 0, w: store.doc.snapshot.width, h: store.doc.snapshot.height })
   })
 }
@@ -512,7 +503,7 @@ export function floodFill(x: number, y: number): void {
     store.set({ status: 'This type layer must be rasterized before filling it (Layer > Rasterize Type).' })
     return
   }
-  const args: Record<string, unknown> = {
+  const args: OpArgs['fill.flood'] = {
     x,
     y,
     color: [...fg, Math.round(bucket.opacity * 255)],
@@ -520,7 +511,7 @@ export function floodFill(x: number, y: number): void {
     contiguous: bucket.contiguous,
     sample: bucket.allLayers ? 'composite' : 'layer',
   }
-  void guarded(() => doc.commit('Paint Bucket', [{ op: 'fill.flood', target_id: doc.activeLayerId, args }]))
+  void guarded(() => doc.commit('Paint Bucket', [op('fill.flood', doc.activeLayerId, args)]))
 }
 
 export function applyGradient(x0: number, y0: number, x1: number, y1: number): void {
@@ -528,8 +519,8 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
   if (!doc || (x0 === x1 && y0 === y1)) return
   const { fg, bg, gradient } = store.state
   const [from, to] = gradient.reverse ? [bg, fg] : [fg, bg]
-  const args: Record<string, unknown> = { kind: gradient.kind, x0, y0, x1, y1, from: [...from, 255], to: [...to, 255], opacity: gradient.opacity, ...channelArg(doc) }
-  void guarded(() => doc.commit('Gradient', [{ op: 'gradient.apply', target_id: doc.activeLayerId, args }]))
+  const args: OpArgs['gradient.apply'] = { kind: gradient.kind, x0, y0, x1, y1, from: [...from, 255], to: [...to, 255], opacity: gradient.opacity, ...channelArg(doc) }
+  void guarded(() => doc.commit('Gradient', [op('gradient.apply', doc.activeLayerId, args)]))
 }
 
 const ADJUST_LABELS: Record<Adjustment['kind'], string> = {
@@ -561,7 +552,7 @@ export function applyAdjust(adj: Adjustment): void {
     return
   }
   if (doc.maskTarget) {
-    void guarded(() => doc.commit(ADJUST_LABELS[adj.kind], [{ op: 'adjust.apply', target_id: layer.id, args: { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}), channel: 'mask' } }])).then(() =>
+    void guarded(() => doc.commit(ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}), channel: 'mask' })])).then(() =>
       viewport.invalidate(),
     )
     return
@@ -569,7 +560,7 @@ export function applyAdjust(adj: Adjustment): void {
   if (layer.bounds.w > 0 && layer.bounds.h > 0) doc.gpu.bakeAdjust(layer.id, layer.bounds, adj)
   viewport.invalidate()
   void doc
-    .commit(ADJUST_LABELS[adj.kind], [{ op: 'adjust.apply', target_id: layer.id, args: { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}) } }], { localLayer: layer.id, verify: store.state.hud })
+    .commit(ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}) })], { localLayer: layer.id, verify: store.state.hud })
     .catch((error: unknown) => {
       report(error)
       return doc.reloadLayers()
@@ -603,13 +594,15 @@ export function applyFilter(filter: FilterPreview): void {
     store.set({ status })
     return
   }
-  const args: Record<string, unknown> = { kind: filter.kind, radius: filter.radius }
-  if (filter.kind === 'unsharp_mask') Object.assign(args, { amount: filter.amount ?? 1, threshold: filter.threshold ?? 0 })
+  const args: OpArgs['filter.apply'] =
+    filter.kind === 'unsharp_mask'
+      ? { kind: 'unsharp_mask', radius: filter.radius, amount: filter.amount ?? 1, threshold: filter.threshold ?? 0 }
+      : { kind: 'gaussian_blur', radius: filter.radius }
   const label = FILTER_LABELS[filter.kind]
   const verify = store.state.hud && !doc.snapshot.selection ? doc.gpu.readFilterPreview() : Promise.resolve(null)
   void guarded(async () => {
     const preview = await verify
-    await doc.commit(label, [{ op: 'filter.apply', target_id: layer.id, args }], { onApply: clear })
+    await doc.commit(label, [op('filter.apply', layer.id, args)], { onApply: clear })
     if (preview) await doc.verifyPreview(layer.id, label, preview)
   }).finally(clear)
 }
@@ -630,15 +623,14 @@ export async function layerHistogram(): Promise<Uint32Array | null> {
 export function resizeImage(width: number, height: number, resample: 'bicubic' | 'bilinear' | 'nearest'): void {
   const doc = store.doc
   if (!doc) return
-  void guarded(() => doc.commit('Image Size', [{ op: 'image.resize', target_id: '', args: { width, height, resample } }]))
+  void guarded(() => doc.commit('Image Size', [op('image.resize', '', { width, height, resample })]))
 }
 
 export function resizeCanvas(width: number, height: number, anchor: readonly [number, number]): void {
   const doc = store.doc
   if (!doc) return
-  const args: Record<string, unknown> = { width, height, anchor: [...anchor] }
-  if (doc.layers[0]?.name === 'Background') args.fill = [...store.state.bg, 255]
-  void guarded(() => doc.commit('Canvas Size', [{ op: 'canvas.resize', target_id: '', args }]))
+  const fill: Rgba | undefined = doc.layers[0]?.name === 'Background' ? [...store.state.bg, 255] : undefined
+  void guarded(() => doc.commit('Canvas Size', [op('canvas.resize', '', { width, height, anchor: [anchor[0], anchor[1]], ...(fill ? { fill } : {}) })]))
 }
 
 export function beginTransform(): void {
@@ -685,7 +677,7 @@ export function commitTransform(): void {
     return
   }
   void guarded(() =>
-    doc.commit('Free Transform', [{ op: 'layer.transform', target_id: current.layerId, args: { matrix: [...m], resample: 'bicubic' } }], {
+    doc.commit('Free Transform', [op('layer.transform', current.layerId, { matrix: [...m], resample: 'bicubic' })], {
       onApply: () => doc.gpu.setTransform(current.layerId, null),
     }),
   ).finally(() => {
@@ -697,7 +689,7 @@ export function commitTransform(): void {
 export function nudge(dx: number, dy: number): void {
   const doc = store.doc
   if (!doc) return
-  void guarded(() => doc.commit('Nudge', [{ op: 'layer.translate', target_id: doc.activeLayerId, args: { dx, dy } }]))
+  void guarded(() => doc.commit('Nudge', [op('layer.translate', doc.activeLayerId, { dx, dy })]))
 }
 
 export function zoomTo(percent: number): void {

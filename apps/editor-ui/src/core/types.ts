@@ -93,12 +93,6 @@ export interface Receipt {
   readonly snapshot: Snapshot
 }
 
-export interface EditOperation {
-  readonly op: string
-  readonly target_id: string
-  readonly args: Record<string, unknown>
-}
-
 export interface HistoryEntry {
   readonly transaction_id: string
   readonly label: string
@@ -107,3 +101,31 @@ export interface HistoryEntry {
 }
 
 export type Rgb = readonly [number, number, number]
+
+export type Rgba = readonly [number, number, number, number]
+
+export interface StrokeStyle {
+  readonly tool: 'brush' | 'eraser'
+  readonly color: readonly [number, number, number]
+  readonly size: number
+  readonly hardness: number
+  readonly opacity: number
+  readonly flow: number
+  readonly clip: Rect | null
+  readonly target?: 'pixels' | 'mask'
+}
+
+export type AdjustKind = 'invert' | 'desaturate' | 'threshold' | 'levels' | 'hue_saturation' | 'curves' | 'brightness_contrast' | 'posterize'
+
+export interface Adjustment {
+  readonly kind: AdjustKind
+  readonly params: Readonly<Record<string, number>>
+  readonly lut?: readonly number[]
+}
+
+export interface FilterPreview {
+  readonly kind: 'gaussian_blur' | 'unsharp_mask'
+  readonly radius: number
+  readonly amount?: number
+  readonly threshold?: number
+}
