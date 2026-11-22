@@ -17,6 +17,7 @@ void op_mask_add(OpContext &c, const Json &op, const Json &args) {
     fail(StatusCode::InvalidArgument,
          "from must be \"reveal_all\", \"hide_all\", \"selection\" or \"selection_inverse\"");
   }
+  require_unlocked(c, idx);
   Layer &layer = c.state.layers[idx];
   if (layer.group) {
     fail(StatusCode::Unsupported, "masks on layer groups are not supported yet");
@@ -40,7 +41,10 @@ void op_mask_delete(OpContext &c, const Json &op) {
 void op_mask_apply(OpContext &c, const Json &op) {
   std::size_t idx = target_index(c, op);
   LayerMask &mask = mask_for(c, idx);
-  require_raster(c, idx);
+  require_paintable(c, idx);
+  if (layer_locked(c, idx, kLockTransparent)) {
+    fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
+  }
   Layer &layer = c.state.layers[idx];
   IRect rect = apply_mask_to_alpha(layer.raster, mask, c.pool);
   if (!rect.empty()) {

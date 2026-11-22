@@ -54,6 +54,7 @@ void op_adjustment_update(OpContext &c, const Json &op, const Json &args) {
   if (!layer.adjust) {
     fail(StatusCode::InvalidArgument, "layer " + layer.id + " is not an adjustment layer");
   }
+  require_unlocked(c, idx);
   AdjustParams params = parse_adjust(args);
   if (params.kind != layer.adjust->kind) {
     fail(StatusCode::InvalidArgument, std::string("kind: this layer is a ") + adjust_kind_name(layer.adjust->kind) +
@@ -190,6 +191,7 @@ void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   const std::int64_t dx = get_int(args, "dx");
   const std::int64_t dy = get_int(args, "dy");
+  require_movable(c, idx);
   for (std::size_t i = subtree_start(c.state, idx); i <= idx; ++i) {
     if (!c.state.layers[i].group) {
       translate_layer(c, i, dx, dy);
@@ -208,6 +210,10 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   }
   if (c.state.layers[idx].adjust || c.state.layers[idx - 1].adjust) {
     fail(StatusCode::Unsupported, "merging adjustment layers is not supported yet");
+  }
+  require_unlocked(c, idx);
+  if (layer_locked(c, idx - 1, kLockPixels)) {
+    fail(StatusCode::InvalidArgument, "the layer below has its pixels locked");
   }
   if (c.state.layers[idx - 1].style && c.state.layers[idx - 1].style->any_enabled()) {
     fail(StatusCode::Unsupported, "merging into a layer with a layer style is not supported yet");
@@ -250,6 +256,7 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
 // adjustment layers have no pixels to derive effects from.
 void op_layer_style_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  require_unlocked(c, idx);
   Layer &layer = c.state.layers[idx];
   if (layer.group || layer.adjust) {
     fail(StatusCode::Unsupported, "layer styles on groups and adjustment layers are not supported yet");
@@ -264,6 +271,7 @@ void op_layer_style_set(OpContext &c, const Json &op, const Json &args) {
 
 void op_layer_fill_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  require_unlocked(c, idx);
   c.state.layers[idx].fill = get_unit(args, "fill", 1.0, true);
 }
 
@@ -274,7 +282,25 @@ void op_layer_rename(OpContext &c, const Json &op, const Json &args) {
 
 void op_layer_opacity_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  require_unlocked(c, idx);
   c.state.layers[idx].opacity = get_unit(args, "opacity", 1.0, true);
+}
+
+// Layers panel lock buttons: replaces all four locks (a missing field is unlocked).
+void op_layer_locks_set(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  if (!args.is_object()) {
+    fail(StatusCode::InvalidArgument, "args must be an object");
+  }
+  std::uint8_t locks = 0;
+  const std::pair<const char *, std::uint8_t> names[] = {
+      {"transparent", kLockTransparent}, {"pixels", kLockPixels}, {"position", kLockPosition}, {"all", kLockAll}};
+  for (const auto &[name, bit] : names) {
+    if (has_field(args, name) && get_bool(args, name)) {
+      locks |= bit;
+    }
+  }
+  c.state.layers[idx].locks = locks;
 }
 
 void op_layer_visibility_set(OpContext &c, const Json &op, const Json &args) {
@@ -285,6 +311,7 @@ void op_layer_visibility_set(OpContext &c, const Json &op, const Json &args) {
 void op_layer_blend_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   const std::string name = get_string(args, "mode");
+  require_unlocked(c, idx);
   Layer &layer = c.state.layers[idx];
   if (name == "pass-through") {
     if (!layer.group) {
@@ -330,6 +357,8 @@ void add_layer_ops(OpTable &table) {
           {"layer.rename", [](OpContext &c, const Json &op, const Json &args) { op_layer_rename(c, op, args); }, false},
           {"layer.opacity.set",
            [](OpContext &c, const Json &op, const Json &args) { op_layer_opacity_set(c, op, args); }, false},
+          {"layer.locks.set", [](OpContext &c, const Json &op, const Json &args) { op_layer_locks_set(c, op, args); },
+           false},
           {"layer.visibility.set",
            [](OpContext &c, const Json &op, const Json &args) { op_layer_visibility_set(c, op, args); }, false},
           {"layer.blend.set", [](OpContext &c, const Json &op, const Json &args) { op_layer_blend_set(c, op, args); },

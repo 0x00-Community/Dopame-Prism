@@ -46,7 +46,16 @@ struct Layer {
   std::shared_ptr<const LayerEffects> effects; // derived from pixels + mask + style by refresh_effects
   std::optional<ShapeSpec> shape;              // a shape layer: pixels rendered from this geometry
   std::uint64_t shape_version = 0;
+  std::uint8_t locks = 0; // kLock* bits (protocol §5.14)
 };
+
+// Layer locks, Photoshop's four: transparent pixels, image pixels, position, all.
+constexpr std::uint8_t kLockTransparent = 1;
+constexpr std::uint8_t kLockPixels = 2;
+constexpr std::uint8_t kLockPosition = 4;
+constexpr std::uint8_t kLockAll = 8;
+
+inline bool locked(const Layer &layer, std::uint8_t bit) { return (layer.locks & (bit | kLockAll)) != 0; }
 
 struct DocState {
   int width = 0;

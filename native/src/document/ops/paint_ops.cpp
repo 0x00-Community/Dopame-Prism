@@ -104,8 +104,13 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
     add_mask_rect(c, layer.id, apply_stroke_mask(mask, params, c.pool, selection_of(c.state)));
     return;
   }
-  require_raster(c, idx);
+  require_paintable(c, idx);
+  if (params.eraser && layer_locked(c, idx, kLockTransparent)) {
+    fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
+  }
+  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
   IRect rect = apply_stroke(layer.raster, params, c.pool, selection_of(c.state));
+  lock.finish();
   add_rect(c, layer.id, rect);
 }
 
@@ -126,14 +131,17 @@ void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
     add_mask_rect(c, layer.id, apply_mask_lut(mask, rect, fill_mask_lut(color), selection, whole, c.pool));
     return;
   }
-  require_raster(c, idx);
-  add_rect(c, layer.id, fill_over(layer.raster, rect, color, c.pool, selection_of(c.state)));
+  require_paintable(c, idx);
+  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
+  const IRect filled = fill_over(layer.raster, rect, color, c.pool, selection_of(c.state));
+  lock.finish();
+  add_rect(c, layer.id, filled);
 }
 
 void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);
-  require_raster(c, idx);
+  require_paintable(c, idx);
   const IRect canvas = canvas_of(c.state);
   FloodParams p;
   std::int64_t x = get_int(args, "x");
@@ -153,12 +161,14 @@ void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   p.has_clip = parse_clip(args, canvas, p.clip);
   Layer &layer = c.state.layers[idx];
   IRect rect;
+  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
   if (sample == "composite") {
     std::vector<CompositeLayer> layers = composite_layers(c.state);
     rect = flood_fill(layer.raster, p, &layers, c.pool, selection_of(c.state));
   } else {
     rect = flood_fill(layer.raster, p, nullptr, c.pool, selection_of(c.state));
   }
+  lock.finish();
   add_rect(c, layer.id, rect);
 }
 
@@ -197,14 +207,20 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
     add_mask_rect(c, layer.id, apply_gradient_mask(mask, p, c.pool, selection_of(c.state)));
     return;
   }
-  require_raster(c, idx);
-  add_rect(c, layer.id, apply_gradient(layer.raster, p, c.pool, selection_of(c.state)));
+  require_paintable(c, idx);
+  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
+  const IRect painted = apply_gradient(layer.raster, p, c.pool, selection_of(c.state));
+  lock.finish();
+  add_rect(c, layer.id, painted);
 }
 
 void op_pixels_clear(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);
-  require_raster(c, idx);
+  require_paintable(c, idx);
+  if (layer_locked(c, idx, kLockTransparent)) {
+    fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
+  }
   IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.state), "rect") : canvas_of(c.state);
   Layer &layer = c.state.layers[idx];
   add_rect(c, layer.id, clear_pixels(layer.raster, rect, c.pool, selection_of(c.state)));
@@ -213,7 +229,11 @@ void op_pixels_clear(OpContext &c, const Json &op, const Json &args) {
 void op_pixels_move(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);
-  require_raster(c, idx);
+  require_paintable(c, idx);
+  require_movable(c, idx);
+  if (layer_locked(c, idx, kLockTransparent)) {
+    fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
+  }
   std::int64_t dx = get_int(args, "dx");
   std::int64_t dy = get_int(args, "dy");
   bool has_fill = has_field(args, "fill") && !args["fill"].is_null();
@@ -250,7 +270,7 @@ void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
                   apply_mask_lut(mask, canvas_of(c.state), adjust_mask_lut(p, c.pool), selection, !selection, c.pool));
     return;
   }
-  require_raster(c, idx);
+  require_paintable(c, idx);
   add_rect(c, layer.id, apply_adjustment(layer.raster, p, c.pool, selection_of(c.state)));
 }
 
@@ -278,9 +298,12 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
     }
     p.threshold = static_cast<int>(threshold);
   }
-  require_raster(c, idx);
+  require_paintable(c, idx);
   Layer &layer = c.state.layers[idx];
-  add_rect(c, layer.id, apply_filter(layer.raster, p, c.pool, selection_of(c.state)));
+  AlphaLock lock(c, idx, AlphaLock::Mode::Restore);
+  const IRect filtered = apply_filter(layer.raster, p, c.pool, selection_of(c.state));
+  lock.finish();
+  add_rect(c, layer.id, filtered);
 }
 
 }

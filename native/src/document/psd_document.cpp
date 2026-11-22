@@ -15,6 +15,21 @@ namespace editor {
 
 namespace {
 
+constexpr std::uint32_t kProtectAll = 0x80000000u;
+
+std::uint8_t locks_from_protect(std::uint32_t p) {
+  if (p & kProtectAll) {
+    return kLockAll;
+  }
+  return static_cast<std::uint8_t>((p & 1 ? kLockTransparent : 0) | (p & 2 ? kLockPixels : 0) |
+                                   (p & 4 ? kLockPosition : 0));
+}
+
+std::uint32_t protect_from_locks(std::uint8_t locks) {
+  return (locks & kLockTransparent ? 1u : 0u) | (locks & kLockPixels ? 2u : 0u) | (locks & kLockPosition ? 4u : 0u) |
+         (locks & kLockAll ? kProtectAll : 0u);
+}
+
 constexpr std::size_t kMaxReportLines = 40;
 
 struct BlendKey {
@@ -169,6 +184,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       group.name = l.name;
       group.visible = l.visible;
       group.opacity = l.opacity / 255.0;
+      group.locks = locks_from_protect(l.protect);
       group.generation = ++generation_clock;
       group.raster = Raster(w, h);
       group.parent = open.empty() ? "" : open.back();
@@ -195,6 +211,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     layer.visible = l.visible;
     layer.opacity = l.opacity / 255.0;
     layer.fill = l.fill / 255.0;
+    layer.locks = locks_from_protect(l.protect);
     if (!blend_from_key(l.blend_key, layer.blend)) {
       report.degraded("layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
     }
@@ -288,6 +305,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       folder.visible = layer.visible;
       folder.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
       folder.blend_key = layer.pass_through ? "pass" : key_from_blend(layer.blend);
+      folder.protect = protect_from_locks(layer.locks);
       out.push_back(std::move(folder));
       ++groups;
       continue;
@@ -303,6 +321,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     o.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
     o.blend_key = key_from_blend(layer.blend);
     o.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
+    o.protect = protect_from_locks(layer.locks);
     if (layer.style && layer.style->any_enabled()) {
       report.lost("layer style on " + quoted(layer.name) + " (its effects are in the merged image)");
     }

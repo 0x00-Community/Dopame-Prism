@@ -300,6 +300,13 @@ Reply Kernel::recover(const Json &payload) {
       layer.adjust = parse_adjust(node.at("adjustment"));
     }
     layer.fill = node.value("fill", 1.0);
+    if (node.contains("locks") && node.at("locks").is_object()) {
+      const Json &locks = node.at("locks");
+      layer.locks = static_cast<std::uint8_t>((locks.value("transparent", false) ? kLockTransparent : 0) |
+                                              (locks.value("pixels", false) ? kLockPixels : 0) |
+                                              (locks.value("position", false) ? kLockPosition : 0) |
+                                              (locks.value("all", false) ? kLockAll : 0));
+    }
     if (node.contains("shape") && node.at("shape").is_object()) {
       layer.shape = parse_shape(node.at("shape"));
     }

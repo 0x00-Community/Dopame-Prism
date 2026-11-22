@@ -31,6 +31,9 @@ void op_shape_update(OpContext &c, const Json &op, const Json &args) {
   if (!layer.shape) {
     fail(StatusCode::InvalidArgument, "layer " + layer.id + " is not a shape layer");
   }
+  if (layer_locked(c, idx, kLockPixels)) {
+    fail(StatusCode::InvalidArgument, "the layer's pixels are locked");
+  }
   set_shape(c, idx, parse_shape(require_field(args, "shape")));
 }
 

@@ -374,6 +374,8 @@ void parse_extra(Reader &r, std::size_t end, PsdLayer &layer, bool wide_file) {
       }
     } else if (key == "iOpa" && len >= 1) {
       layer.fill = r.u8();
+    } else if (key == "lspf" && len >= 4) {
+      layer.protect = r.u32();
     }
     r.seek(start + len);
     if ((len & 1) != 0 && r.pos() < end && r.pos() + 4 <= r.size() && std::memcmp(r.at(r.pos()), "8B", 2) != 0) {
@@ -880,6 +882,11 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       x.insert(x.end(), {'8', 'B', 'I', 'M', 'i', 'O', 'p', 'a'});
       put32(4);
       x.insert(x.end(), {layer.fill, 0, 0, 0});
+    }
+    if (layer.protect != 0) {
+      x.insert(x.end(), {'8', 'B', 'I', 'M', 'l', 's', 'p', 'f'});
+      put32(4);
+      put32(layer.protect);
     }
     if (layer.section != PsdSection::None) {
       x.insert(x.end(), {'8', 'B', 'I', 'M', 'l', 's', 'c', 't'});

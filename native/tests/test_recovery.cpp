@@ -314,6 +314,8 @@ TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
   Json rounded{{"kind", "rounded_rect"}, {"x", 30}, {"y", 20}, {"w", 25}, {"h", 18}, {"radius", 6},
                {"fill", {20, 90, 200}}};
   REQUIRE(commit({{{"op", "shape.create"}, {"args", {{"shape", rounded}}}}}));
+  REQUIRE(commit(
+      {{{"op", "layer.locks.set"}, {"target_id", styled}, {"args", {{"transparent", true}, {"position", true}}}}}));
   Expected before = capture(env, doc);
 
   Stack second(env.dir);
@@ -325,6 +327,8 @@ TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
   CHECK_EQ(after.nodes[4]["shape"], before.nodes[4]["shape"]);
   CHECK_EQ(after.nodes[1]["style"], before.nodes[1]["style"]);
   CHECK_EQ(after.nodes[1]["fill"], before.nodes[1]["fill"]);
+  CHECK_EQ(after.nodes[1]["locks"], before.nodes[1]["locks"]);
+  CHECK(after.nodes[1]["locks"]["transparent"].get<bool>());
   CHECK_EQ(after.nodes[2]["adjustment"], before.nodes[2]["adjustment"]);
   CHECK_EQ(after.nodes[2]["parent_id"], before.nodes[2]["parent_id"]);
   CHECK_EQ(after.nodes[3]["kind"].get<std::string>(), std::string("group"));

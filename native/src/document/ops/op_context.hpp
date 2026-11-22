@@ -49,6 +49,32 @@ bool mask_channel(const Json &args);
 void pixels_only(const Json &args);
 LayerMask &mask_for(OpContext &c, std::size_t idx);
 void require_raster(OpContext &c, std::size_t idx);
+// require_raster plus the image-pixels lock: for ops that paint or change pixels.
+void require_paintable(OpContext &c, std::size_t idx);
+// The layer's own lock bits or a containing group's (a locked group locks its contents).
+bool layer_locked(const OpContext &c, std::size_t idx, std::uint8_t bit);
+// The position lock (of the layer, or of any layer inside a group): translate, transform.
+void require_movable(OpContext &c, std::size_t idx);
+// The all lock: opacity, blend mode, fill, style and mask edits.
+void require_unlocked(OpContext &c, std::size_t idx);
+
+// Lock transparent pixels while a paint op runs (protocol §5.14). Paint mode: the
+// layer's partly transparent tiles are made opaque first, so the op's source-over
+// gives exactly the source-atop colour; finish() puts the original alpha back (and
+// whole original pixels where alpha was 0). Restore mode (filters): the op runs on
+// the real pixels and finish() only puts the alpha back. No-op without the lock.
+class AlphaLock {
+public:
+  enum class Mode { Paint, Restore };
+  AlphaLock(OpContext &c, std::size_t idx, Mode mode);
+  void finish();
+
+private:
+  OpContext &c_;
+  std::size_t idx_;
+  bool active_ = false;
+  Raster original_;
+};
 void shift_anchor(Json &text, std::int64_t dx, std::int64_t dy);
 std::string new_layer_id(OpContext &c);
 std::size_t insert_index(OpContext &c, const Json &args);

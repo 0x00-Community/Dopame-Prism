@@ -34,6 +34,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/adjust.hpp`、`src/operators/adjust.cpp` | S4 | §5.7 调整 `adjust.apply`：反相 / 去色 / 阈值 / 色阶 / 色相饱和度 / 曲线 / 亮度对比度 / 色调分离；逐通道查表（反相、色阶、阈值、曲线、亮度对比度、色调分离）、SoA 浮点行（去色、色相饱和度）、选区遮罩、共享瓦片分组；`AdjustMap`：调整图层合成时用的单像素映射（逐通道的种类建一次 256 项表） |
 | `include/editor/layer_style.hpp`、`src/operators/effects.cpp` | S4 | §5.12 图层样式：`LayerStyle`（投影、描边、颜色叠加）、`LayerEffects`（派生的阴影 / 描边 / 填充栅格 + 来源键）、`render_effects`、精确欧氏距离变换 `squared_distance_transform`、单通道可分离高斯 |
 | `include/editor/shape.hpp`、`src/operators/shape.cpp` | S4 | §5.13 形状图层的光栅化：`ShapeSpec`，`render_shape`（复用选区的 `rasterize_shape`：矩形整像素，椭圆 / 圆角矩形 4×4 抗锯齿，圆角转多边形；覆盖率按 `scale` 换算成 alpha，整块覆盖的瓦片共用一块） |
+| `src/document/ops/op_context.{hpp,cpp}`（锁） | S3 | §5.14 图层锁定：`layer_locked`、`require_paintable` / `require_movable` / `require_unlocked`，锁定透明像素的 `AlphaLock` |
 | `include/editor/shape_args.hpp`、`src/document/shape_args.cpp`、`src/document/ops/shape_ops.cpp` | S3 | 形状的 JSON（`parse_shape` / `shape_json`）、`shape.create` / `shape.update`、`set_shape`（换几何、重画像素、报告新旧范围的并集） |
 | `include/editor/style_args.hpp`、`src/document/style_args.cpp` | S3 | 样式的 JSON（`parse_style` / `style_json`）与 `refresh_effects`（按来源键决定保留或重算每层的派生栅格） |
 | `include/editor/adjust_args.hpp`、`src/document/adjust_args.cpp` | S3 | 调整参数的 JSON 形式（protocol §5.7）：`parse_adjust`（校验，`adjust.apply`、`adjustment.*`、恢复共用）与 `adjust_json`（只写这个种类的字段，`parse_adjust(adjust_json(p)) == p`） |
@@ -532,6 +533,12 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
   - 合成：按协议公式写的逐像素参考实现（只复用 `blend.hpp` 的单像素混合，不经过 `raster_ops.cpp` 的瓦片合成和组程序）对比 pass-through / 隔离 / 隐藏 / 组不透明度 / 嵌套组，差 ≤ 1。
   - op：move（含移进自身被拒）、translate 组、duplicate 组（新 id，子节点的 parent 指向新组）、delete 组、ungroup 再 undo、pass-through 只允许组、插入点规则、空组、组的 bounds。
   - PSD：两层嵌套组（内层 screen）导出再打开，结构、名字、混合模式、合成逐字节相同。
+
+### 6.26 图层锁定（protocol §5.14）
+
+- **存储**：`Layer::locks`（`kLockTransparent | kLockPixels | kLockPosition | kLockAll` 四位，`document.hpp`）。`same_meta` 比较它，所以 `layer.locks.set` 是一次元数据变化、可撤销；`layer_json` 总写 `locks` 对象；恢复从节点读回；PSD 读写 `lspf`（`psd_document.cpp` 的 `locks_from_protect` / `protect_from_locks`）。
+- **检查**（`op_context.cpp`）：`layer_locked(c, idx, bit)` 看自己和所有上层组（`kLockAll` 覆盖其余三位）。`require_paintable` = `require_raster` + 像素锁；`require_movable` 查目标及组内每一层的位置锁；`require_unlocked` 查全部锁定。各 op 在改任何东西之前调用，失败抛 `INVALID_ARGUMENT`，事务整体回滚。
+- **锁定透明像素**（`AlphaLock`）：`Paint` 模式在 op 之前把含半透明像素的瓦片复制一份、alpha 全设 255（全不透明的瓦片和空瓶块不动），让画笔 / 填充 / 渐变按“不透明”画；`finish()` 逐块对比 op 前的瓦片指针：没变的跳过，原来空的恢复为空，其余逐像素恢复 alpha 字节，原 alpha 为 0 的像素恢复全部 4 个字节。`Restore` 模式（滤镜）不预处理，只做 `finish()`。代价只落在被锁的图层上：多一次瓦片克隆和一次逐像素扫描，都按瓦片并行。
 
 ### 6.25 形状图层（protocol §5.13）
 

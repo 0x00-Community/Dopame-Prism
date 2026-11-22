@@ -86,6 +86,9 @@ std::size_t text_target(OpContext &c, const Json &op) {
 
 void op_text_update(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = text_target(c, op);
+  if (layer_locked(c, idx, kLockPixels)) {
+    fail(StatusCode::InvalidArgument, "the layer's pixels are locked");
+  }
   Json text = parse_text(args);
   Raster raster = text_raster(c, args);
   Layer &layer = c.state.layers[idx];
@@ -100,6 +103,7 @@ void op_text_update(OpContext &c, const Json &op, const Json &args) {
 
 void op_layer_rasterize(OpContext &c, const Json &op) {
   std::size_t idx = target_index(c, op);
+  require_unlocked(c, idx);
   Layer &layer = c.state.layers[idx];
   if (layer.shape) {
     layer.shape.reset();

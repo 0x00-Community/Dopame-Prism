@@ -236,6 +236,7 @@ bool transform_shape(OpContext &c, std::size_t idx, const Json &args) {
 
 void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  require_movable(c, idx);
   if (transform_shape(c, idx, args)) {
     return;
   }

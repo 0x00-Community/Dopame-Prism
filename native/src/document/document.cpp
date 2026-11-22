@@ -30,7 +30,7 @@ bool same_meta(const Layer &a, const Layer &b) {
   bool shape = a.shape.has_value() == b.shape.has_value() && a.shape_version == b.shape_version;
   return masks && text && adjust && style && shape && a.name == b.name && a.visible == b.visible &&
          a.opacity == b.opacity && a.blend == b.blend && a.group == b.group && a.pass_through == b.pass_through &&
-         a.parent == b.parent;
+         a.parent == b.parent && a.locks == b.locks;
 }
 
 const LayerMask *mask_of(const Layer &layer) { return layer.mask ? &*layer.mask : nullptr; }
@@ -269,6 +269,10 @@ Json layer_json(const DocState &state, std::size_t i) {
     out["adjustment"] = adjust_json(*layer.adjust);
   }
   out["fill"] = layer.fill;
+  out["locks"] = Json{{"transparent", (layer.locks & kLockTransparent) != 0},
+                      {"pixels", (layer.locks & kLockPixels) != 0},
+                      {"position", (layer.locks & kLockPosition) != 0},
+                      {"all", (layer.locks & kLockAll) != 0}};
   if (layer.shape) {
     out["shape"] = shape_json(*layer.shape);
   }

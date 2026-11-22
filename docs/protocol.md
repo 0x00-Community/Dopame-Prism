@@ -179,6 +179,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `layer.rename` | layer | `{name}` | — |
 | `layer.opacity.set` | layer | `{opacity}` 0..1 | — |
 | `layer.visibility.set` | layer | `{visible}` | — |
+| `layer.locks.set` | layer or group | `{transparent?, pixels?, position?, all?}` booleans; replaces all four locks (a missing one is off) §5.14 | — |
 | `layer.blend.set` | layer | `{mode}` (§6); `"pass-through"` only for groups (otherwise `INVALID_ARGUMENT`) | — |
 | `layer.reorder` | layer | `{index}` position in the flat list; a group moves with its contents, and the node takes the parent of the node it lands above (`layer.move` is the tree-aware form) | — |
 | `layer.translate` | layer | `{dx, dy}` integers; pixels moved outside the canvas are dropped; on a group, every pixel layer inside moves | — |
@@ -389,6 +390,19 @@ The worker derives the effects from the layer's alpha `A` multiplied by its enab
 - **color overlay**: the layer's pixels recoloured as over an opaque backdrop: `C' = C + (B(C, overlay) − C) · opacity`, alpha unchanged (quantised to 8 bits).
 
 These rasters are cached with the layer and rebuilt only when its pixels, mask or style change; undo/redo reuse them. Photoshop-like, not bit-identical to Photoshop (its blur, choke and anti-aliasing differ in detail).
+
+### 5.14 Layer locks (`layer.locks.set`)
+
+Every node carries `"locks": {transparent, pixels, position, all}` (Photoshop's four lock buttons). A group's locks apply to everything inside it. The worker refuses with `INVALID_ARGUMENT` and leaves the document unchanged (a refused op fails the whole request):
+
+| lock | refused | still allowed |
+|---|---|---|
+| `transparent` | `stroke.apply` with the eraser, `pixels.clear`, `pixels.move`, `mask.apply` | painting, filling, gradients, adjustments, filters: they run as if every pixel with alpha > 0 were opaque, then each pixel keeps its alpha byte, and pixels with alpha 0 keep all four bytes (Photoshop's "Lock transparent pixels"; a filter may move colour but not coverage) |
+| `pixels` | every op that changes the layer's pixels (`stroke.apply`, `fill.*`, `gradient.apply`, `pixels.*`, `adjust.apply`, `filter.apply`, `mask.apply`, `shape.update`, `text.update`), and `layer.merge_down` onto it | moving, transforming, opacity, blend, style, masks |
+| `position` | `layer.translate`, `layer.transform`, `pixels.move`; on a group, also when any layer inside has its position locked | painting, everything else |
+| `all` | all of the above, plus `layer.opacity.set` / `blend.set` / `fill.set` / `style.set`, `adjustment.update`, `layer.rasterize`, `layer.merge_down` of it, every `mask.*` op and the `channel: "mask"` forms | `layer.rename`, `layer.visibility.set`, `layer.locks.set`, `layer.delete`, `layer.reorder` / `move` / `group`, `layer.duplicate` (the copy keeps the locks), document ops (`canvas.*`, `image.resize`) |
+
+Locks are part of history (undoable), the journal (recovered), and PSD (`lspf`: bit 0 transparency, bit 1 pixels, bit 2 position, bit 31 all).
 
 ## 6. Compositing (display and export)
 

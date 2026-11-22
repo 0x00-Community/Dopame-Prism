@@ -6,9 +6,11 @@
 #include "editor/layer_mask.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
+#include "editor/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace editor {
 
@@ -77,6 +79,7 @@ LayerMask &mask_for(OpContext &c, std::size_t idx) {
   if (!layer.mask) {
     fail(StatusCode::NotFound, "layer " + layer.id + " has no mask");
   }
+  require_unlocked(c, idx);
   return *layer.mask;
 }
 
@@ -93,6 +96,119 @@ void require_raster(OpContext &c, std::size_t idx) {
   if (c.state.layers[idx].shape) {
     fail(StatusCode::InvalidArgument, "rasterize the shape layer first");
   }
+}
+
+bool layer_locked(const OpContext &c, std::size_t idx, std::uint8_t bit) {
+  const Layer *layer = &c.state.layers[idx];
+  while (true) {
+    if (locked(*layer, bit)) {
+      return true;
+    }
+    if (layer->parent.empty()) {
+      return false;
+    }
+    const int p = find_layer(c.state, layer->parent);
+    if (p < 0) {
+      return false;
+    }
+    layer = &c.state.layers[static_cast<std::size_t>(p)];
+  }
+}
+
+void require_paintable(OpContext &c, std::size_t idx) {
+  require_raster(c, idx);
+  if (layer_locked(c, idx, kLockPixels)) {
+    fail(StatusCode::InvalidArgument, "the layer's pixels are locked");
+  }
+}
+
+void require_movable(OpContext &c, std::size_t idx) {
+  for (std::size_t i = subtree_start(c.state, idx); i <= idx; ++i) {
+    if (layer_locked(c, i, kLockPosition)) {
+      fail(StatusCode::InvalidArgument, "the layer's position is locked");
+    }
+  }
+}
+
+void require_unlocked(OpContext &c, std::size_t idx) {
+  if (layer_locked(c, idx, kLockAll)) {
+    fail(StatusCode::InvalidArgument, "the layer is locked");
+  }
+}
+
+AlphaLock::AlphaLock(OpContext &c, std::size_t idx, Mode mode) : c_(c), idx_(idx) {
+  Layer &layer = c.state.layers[idx];
+  if (!layer_locked(c, idx, kLockTransparent)) {
+    return;
+  }
+  active_ = true;
+  original_ = layer.raster;
+  if (mode == Mode::Restore) {
+    return;
+  }
+  const std::size_t count =
+      static_cast<std::size_t>(layer.raster.tiles_x()) * static_cast<std::size_t>(layer.raster.tiles_y());
+  c.pool.parallel_for(count, [&](std::size_t i) {
+    const int tx = static_cast<int>(i % static_cast<std::size_t>(layer.raster.tiles_x()));
+    const int ty = static_cast<int>(i / static_cast<std::size_t>(layer.raster.tiles_x()));
+    const Tile *t = layer.raster.tile(tx, ty);
+    if (!t) {
+      return;
+    }
+    bool opaque = true;
+    for (std::size_t p = 0; p < static_cast<std::size_t>(kTileSize) * kTileSize && opaque; ++p) {
+      opaque = t->px[p * 4 + 3] == 255;
+    }
+    if (opaque) {
+      return;
+    }
+    TilePtr copy = clone_tile(*t);
+    for (std::size_t p = 0; p < static_cast<std::size_t>(kTileSize) * kTileSize; ++p) {
+      copy->px[p * 4 + 3] = 255;
+    }
+    update_tile_bounds(*copy);
+    layer.raster.set_tile(tx, ty, std::move(copy));
+  });
+}
+
+void AlphaLock::finish() {
+  if (!active_) {
+    return;
+  }
+  Raster &raster = c_.state.layers[idx_].raster;
+  const std::size_t count = static_cast<std::size_t>(raster.tiles_x()) * static_cast<std::size_t>(raster.tiles_y());
+  c_.pool.parallel_for(count, [&](std::size_t i) {
+    const int tx = static_cast<int>(i % static_cast<std::size_t>(raster.tiles_x()));
+    const int ty = static_cast<int>(i / static_cast<std::size_t>(raster.tiles_x()));
+    const TilePtr &before = original_.tile_ptr(tx, ty);
+    const TilePtr &after = raster.tile_ptr(tx, ty);
+    if (before == after) {
+      return;
+    }
+    if (!before) {
+      raster.set_tile(tx, ty, nullptr);
+      return;
+    }
+    if (!after) {
+      raster.set_tile(tx, ty, before);
+      return;
+    }
+    TilePtr out = clone_tile(*after);
+    for (std::size_t p = 0; p < static_cast<std::size_t>(kTileSize) * kTileSize; ++p) {
+      const std::uint8_t a = before->px[p * 4 + 3];
+      if (a == 0) {
+        std::memcpy(out->px + p * 4, before->px + p * 4, 4);
+      } else {
+        out->px[p * 4 + 3] = a;
+      }
+    }
+    if (update_tile_bounds(*out)) {
+      raster.set_tile(tx, ty, nullptr);
+    } else {
+      raster.set_tile(tx, ty, std::move(out));
+    }
+  });
+  active_ = false;
 }
 
 void shift_anchor(Json &text, std::int64_t dx, std::int64_t dy) {

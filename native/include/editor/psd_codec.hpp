@@ -32,6 +32,7 @@ struct PsdLayer {
   bool visible = true;
   std::uint8_t opacity = 255;
   std::uint8_t fill = 255;
+  std::uint32_t protect = 0; // lspf: bit 0 transparency, 1 pixels, 2 position, 31 all
   bool clipping = false;
   std::string blend_key = "norm";
   PsdSection section = PsdSection::None;
@@ -61,7 +62,8 @@ struct PsdOutLayer {
   IRect rect;
   bool visible = true;
   std::uint8_t opacity = 255;
-  std::uint8_t fill = 255; // written as an iOpa block when below 255
+  std::uint8_t fill = 255;   // written as an iOpa block when below 255
+  std::uint32_t protect = 0; // written as an lspf block when not 0
   std::string blend_key = "norm";
   PsdRows rgba;
   bool has_mask = false;
