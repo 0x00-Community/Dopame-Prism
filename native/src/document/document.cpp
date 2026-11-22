@@ -68,6 +68,7 @@ void add_effect_rects(Affected &out, const std::string &id, const LayerEffects *
   channel("glow", &LayerEffects::has_glow, &LayerEffects::glow);
   channel("inner", &LayerEffects::has_inner, &LayerEffects::inner);
   channel("inner_glow", &LayerEffects::has_inner_glow, &LayerEffects::inner_glow);
+  channel("satin", &LayerEffects::has_satin, &LayerEffects::satin);
   channel("bevel_highlight", &LayerEffects::has_bevel, &LayerEffects::bevel_highlight);
   channel("bevel_shadow", &LayerEffects::has_bevel, &LayerEffects::bevel_shadow);
 }

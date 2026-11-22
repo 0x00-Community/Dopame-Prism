@@ -405,6 +405,35 @@ TEST(styles_outer_glow_and_inner_shadow) {
   CHECK(max_diff(before, d.composite()) <= 1);
 }
 
+// Satin (protocol §5.12): blurred copies moved apart along the angle; inverted, it is
+// full where both agree and dark where only one covers.
+TEST(styles_satin) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d); // 20x20 at (20, 20)
+  auto channel = [&](int x, int y) {
+    Call c = env.call("layer.read", {{"document_id", d.id},
+                                     {"layer_id", sq},
+                                     {"channel", "satin"},
+                                     {"rect", {{"x", x}, {"y", y}, {"w", 1}, {"h", 1}}}});
+    const std::uint8_t *p = c.binary.bytes();
+    return std::array<int, 4>{p[0], p[1], p[2], p[3]};
+  };
+  REQUIRE(d.commit(style_op(sq, {{"satin", {{"angle", 0}, {"distance", 4}, {"size", 4}, {"color", {0, 0, 0}}}}})).ok());
+  CHECK(channel(30, 30)[3] > 240);                // both copies inside
+  CHECK(channel(21, 30)[3] < 80);                 // the left edge along the offset: only one covers
+  CHECK(channel(30, 21)[3] > channel(21, 30)[3]); // the top edge is across the offset
+  CHECK_EQ(channel(18, 30)[3], 0);                // outside the shape
+  // Not inverted: the opposite.
+  REQUIRE(d.commit(style_op(sq, {{"satin", {{"angle", 0}, {"distance", 4}, {"size", 4}, {"invert", false}}}})).ok());
+  CHECK(channel(30, 30)[3] < 15);
+  CHECK(channel(21, 30)[3] > 175);
+  Json style = d.nodes().back()["style"];
+  CHECK_EQ(style["satin"]["mode"].get<std::string>(), std::string("multiply"));
+  CHECK_EQ(style["satin"]["invert"].get<bool>(), false);
+}
+
 TEST(styles_inner_glow_and_gradient_overlay) {
   Env env;
   Json snap = env.create(64, 64);

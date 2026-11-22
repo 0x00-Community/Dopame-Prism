@@ -489,6 +489,8 @@ The worker derives the effects from the layer's alpha `A` multiplied by its enab
 
 These rasters are cached with the layer and rebuilt only when its pixels, mask or style change; undo/redo reuse them. Photoshop-like, not bit-identical to Photoshop (its blur, choke and anti-aliasing differ in detail).
 
+
+**Satin** (`satin: {enabled, color, opacity, mode (default multiply), angle (19), distance: 1..250 (11), size: 0..250 (14), invert (true)}`): with `o = (round(cos a · distance), round(−sin a · distance))`, `E(±o)` is the outside of the shape (`1 − alpha`, beyond the region 1) blurred like Inner Shadow's edge light with `size` and sampled moved by `±o`; the satin coverage is `|E(+o) − E(−o)|` (or `1 −` that with `invert`) times the layer's alpha, coloured with `color` and blended at `opacity` with `mode`. It composites after the overlays and before Inner Glow (Photoshop's order); `layer.read` channel `satin`.
 ### 5.14 Layer locks (`layer.locks.set`)
 
 Every node carries `"locks": {transparent, pixels, position, all}` (Photoshop's four lock buttons). A group's locks apply to everything inside it. The worker refuses with `INVALID_ARGUMENT` and leaves the document unchanged (a refused op fails the whole request):

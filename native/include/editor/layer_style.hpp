@@ -74,6 +74,19 @@ struct InnerGlow {
   int size = 5;
 };
 
+// Satin: two blurred copies of the shape moved apart along `angle` by `distance`,
+// their difference (inverted by default) inside the shape (protocol §5.12).
+struct Satin {
+  bool enabled = false;
+  std::array<std::uint8_t, 3> color{0, 0, 0};
+  double opacity = 0.5;
+  BlendMode mode = BlendMode::Multiply;
+  double angle = 19.0;
+  int distance = 11;
+  int size = 14;
+  bool invert = true;
+};
+
 // Bevel & Emboss (Smooth technique): a height profile from the distance to the shape's
 // edge, lit from `angle` / `altitude`; slopes facing the light get the highlight,
 // slopes facing away the shadow.
@@ -142,10 +155,11 @@ struct LayerStyle {
   InnerGlow inner_glow;
   GradientOverlay gradient;
   BevelEmboss bevel;
+  Satin satin;
 
   bool any_enabled() const {
     return shadow.enabled || stroke.enabled || overlay.enabled || glow.enabled || inner.enabled || inner_glow.enabled ||
-           gradient.enabled || bevel.enabled;
+           gradient.enabled || bevel.enabled || satin.enabled;
   }
 };
 
@@ -174,6 +188,7 @@ struct LayerEffects {
   Raster glow;            // outer glow colour and coverage, behind the layer
   Raster inner;           // inner shadow colour and coverage, already inside the shape
   Raster inner_glow;      // inner glow colour and coverage, inside the shape
+  Raster satin;           // satin colour and coverage, inside the shape
   Raster bevel_highlight; // bevel highlight colour and coverage
   Raster bevel_shadow;    // bevel shadow colour and coverage
   bool has_shadow = false;
@@ -182,6 +197,7 @@ struct LayerEffects {
   bool has_glow = false;
   bool has_inner = false;
   bool has_inner_glow = false;
+  bool has_satin = false;
   bool has_bevel = false;
 };
 

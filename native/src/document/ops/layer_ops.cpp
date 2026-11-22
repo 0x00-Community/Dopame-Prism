@@ -338,6 +338,10 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
     rect = unite(rect, merge_onto(lower.raster, fx && fx->has_fill ? fx->fill : upper.raster,
                                   o * static_cast<float>(upper.fill), upper.blend, c.pool,
                                   mask ? mask->grid.get() : nullptr, mask ? mask->value : 255));
+    if (fx && fx->has_satin) {
+      rect = unite(rect, merge_onto(lower.raster, fx->satin, o * static_cast<float>(upper.style->satin.opacity),
+                                    upper.style->satin.mode, c.pool, nullptr, 255));
+    }
     if (fx && fx->has_inner_glow) {
       rect =
           unite(rect, merge_onto(lower.raster, fx->inner_glow, o * static_cast<float>(upper.style->inner_glow.opacity),

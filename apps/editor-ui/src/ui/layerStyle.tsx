@@ -5,6 +5,7 @@ import { DEFAULT_STYLE, STYLE_PAGES, styleOf, type StylePage } from '../core/sty
 import { BLEND_MODES, type BlendMode, type LayerStyleSpec, type Rgb3 } from '../core/types.ts'
 import { Dropdown, Field, Slider } from './widgets.tsx'
 import { useEnter } from './dialogs.tsx'
+import { Check } from './chrome.tsx'
 
 // Layer > Layer Style (Photoshop's dialog, three effects): a list of effects with
 // enable boxes on the left, the selected one's settings on the right. Every change
@@ -224,6 +225,19 @@ export function LayerStyleDialog() {
                 <Pixels label="Distance:" value={s.inner_shadow.distance} min={0} max={100} onChange={(distance) => set('inner_shadow', { distance })} />
                 <Pixels label="Choke:" value={s.inner_shadow.choke} min={0} max={100} unit="%" onChange={(choke) => set('inner_shadow', { choke })} />
                 <Pixels label="Size:" value={s.inner_shadow.size} min={0} max={250} onChange={(size) => set('inner_shadow', { size })} />
+              </>
+            ) : null}
+            {page === 'satin' ? (
+              <>
+                <Mode value={s.satin.mode} onChange={(mode) => set('satin', { mode })} />
+                <Field label="Color:">
+                  <ColorField value={s.satin.color} onChange={(color) => set('satin', { color })} />
+                </Field>
+                <Percent label="Opacity:" value={s.satin.opacity} onChange={(opacity) => set('satin', { opacity })} />
+                <Pixels label="Angle:" value={s.satin.angle} min={-180} max={180} unit="°" onChange={(angle) => set('satin', { angle })} />
+                <Pixels label="Distance:" value={s.satin.distance} min={1} max={250} onChange={(distance) => set('satin', { distance })} />
+                <Pixels label="Size:" value={s.satin.size} min={0} max={250} onChange={(size) => set('satin', { size })} />
+                <Check label="Invert" checked={s.satin.invert} onChange={(invert) => set('satin', { invert })} />
               </>
             ) : null}
             {page === 'bevel_emboss' ? (

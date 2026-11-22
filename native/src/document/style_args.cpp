@@ -139,6 +139,19 @@ LayerStyle parse_style(const Json &style) {
   out.inner_glow.choke = int_in(iglow, "choke", 0, 100, out.inner_glow.choke);
   out.inner_glow.size = int_in(iglow, "size", 0, 250, out.inner_glow.size);
 
+  const Json &satin = effect(style, "satin");
+  out.satin.enabled = get_bool_or(satin, "enabled", has_field(style, "satin"));
+  out.satin.color = color_of(satin, "color", out.satin.color);
+  out.satin.opacity = get_unit(satin, "opacity", out.satin.opacity, false);
+  out.satin.mode = mode_of(satin, out.satin.mode);
+  out.satin.angle = has_field(satin, "angle") ? get_number(satin, "angle") : out.satin.angle;
+  if (out.satin.angle < -180.0 || out.satin.angle > 360.0) {
+    fail(StatusCode::InvalidArgument, "satin.angle: must be in [-180, 360]");
+  }
+  out.satin.distance = int_in(satin, "distance", 1, 250, out.satin.distance);
+  out.satin.size = int_in(satin, "size", 0, 250, out.satin.size);
+  out.satin.invert = get_bool_or(satin, "invert", out.satin.invert);
+
   const Json &bevel = effect(style, "bevel_emboss");
   out.bevel.enabled = get_bool_or(bevel, "enabled", has_field(style, "bevel_emboss"));
   const std::string bstyle = get_string_or(bevel, "style", "inner_bevel");
@@ -251,6 +264,15 @@ Json style_json(const LayerStyle &s) {
                 {"distance", s.inner.distance},
                 {"choke", s.inner.choke},
                 {"size", s.inner.size}}},
+              {"satin",
+               {{"enabled", s.satin.enabled},
+                {"color", color_json(s.satin.color)},
+                {"opacity", s.satin.opacity},
+                {"mode", blend_mode_name(s.satin.mode)},
+                {"angle", s.satin.angle},
+                {"distance", s.satin.distance},
+                {"size", s.satin.size},
+                {"invert", s.satin.invert}}},
               {"inner_glow",
                {{"enabled", s.inner_glow.enabled},
                 {"color", color_json(s.inner_glow.color)},

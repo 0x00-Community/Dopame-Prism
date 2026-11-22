@@ -195,6 +195,11 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       c.mask_value = l.mask->value;
     }
     out.push_back(c);
+    if (fx && fx->has_satin && l.style) {
+      CompositeLayer s{&fx->satin, static_cast<float>(l.opacity * l.style->satin.opacity), l.style->satin.mode};
+      s.index = i;
+      out.push_back(s);
+    }
     if (fx && fx->has_inner_glow && l.style) {
       CompositeLayer s{&fx->inner_glow, static_cast<float>(l.opacity * l.style->inner_glow.opacity),
                        l.style->inner_glow.mode};

@@ -343,8 +343,9 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->has_fill = true;
   }
   const IRect bounds = pixels.bounds();
-  if (bounds.empty() || (!style.shadow.enabled && !style.stroke.enabled && !style.glow.enabled &&
-                         !style.inner.enabled && !style.inner_glow.enabled && !style.bevel.enabled)) {
+  if (bounds.empty() ||
+      (!style.shadow.enabled && !style.stroke.enabled && !style.glow.enabled && !style.inner.enabled &&
+       !style.inner_glow.enabled && !style.bevel.enabled && !style.satin.enabled)) {
     return fx;
   }
   int margin = 2;
@@ -517,6 +518,23 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     each(pool, n, 65536, [&](std::size_t i) { cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f; });
     fx->inner = coverage_raster(cov, r, width, height, s.color, pool);
     fx->has_inner = true;
+  }
+  if (style.satin.enabled) {
+    // Satin: the blurred outside moved by +o and by -o; where they differ the light
+    // bands of the satin run (inverted by default), kept inside the shape.
+    const Satin &s = style.satin;
+    const double a = s.angle * kPi / 180.0;
+    const int dx = static_cast<int>(std::lround(std::cos(a) * s.distance));
+    const int dy = static_cast<int>(std::lround(-std::sin(a) * s.distance));
+    std::vector<float> c1 = edge_light(s.size, 0, dx, dy);
+    const std::vector<float> c2 = edge_light(s.size, 0, -dx, -dy);
+    each(pool, n, 65536, [&](std::size_t i) {
+      const float d = std::fabs(c1[i] - c2[i]);
+      const float v = s.invert ? 1.0f - d : d;
+      c1[i] = alpha[i] > 0.0f ? v * alpha[i] : 0.0f;
+    });
+    fx->satin = coverage_raster(c1, r, width, height, s.color, pool);
+    fx->has_satin = true;
   }
   if (style.inner_glow.enabled) {
     // Inner Glow: the edge light in place (source Edge), or its complement (source
