@@ -38,7 +38,7 @@
 | `core/actions.ts` | S6 | 所有用户命令（菜单、快捷键、面板共用）：文件、图层、选区、视图、颜色。`guardLayer`：隐藏 / 文字 / 蒙版目标的拒绝提示集中在这里；`commitLocal`：先在本地 bake，再提交并做 golden，出错时提示并重读图层；`commitStroke`：画布只负责逐帧的笔迹，提交在这里 | — |
 | `core/ops.ts` | S6 | 编辑 op 的类型：`OpArgs`（op 名 → 参数形状，按 protocol §4）、`op(name, target, args)`、`OP_NAMES`（`Record<OpName, true>`，漏掉任何 op 都编译不过） | protocol §4 |
 | `core/display.ts` | S7 | `DisplayBackend`：会话、动作、画布用到的显示接口（约 30 个方法），以及 `DisplayFactory`、`PageLoader`、`ViewState` 等共用类型。`DocGpu` 和 `CpuDisplay` 都实现它 | SPEC-05 M4 |
-| `cpu/display.ts` | S7 | `CpuDisplay`：没有 WebGPU（或 `?cpu`）时使用。每块是 Worker `composite.read` 按显示级别算好的 256² 合成，放在一个 2D canvas 里；按可见范围请求（4 路并发），在 2D 上下文里缩放绘制，放大时用最近邻，坐标对齐整像素以免拼缝；缺块时退到更粗级别的块；失效按矩形和代次计算（请求进行中失效的块，到达后仍然标为过期）；笔迹在提交回执刷新前画成覆盖层；蚂蚁线由选区 mask 预先生成边缘图（最长边 ≤ 2048）；最多缓存 512 块 | SPEC-05 M4 |
+| `cpu/display.ts` | S7 | `CpuDisplay`：没有 WebGPU（或 `?cpu`）时使用。每帧先整张 `clearRect` 再画（运行时的 2D canvas 保留命令，铺满的 `fillRect` 不会丢掉旧命令，见工作区 `docs/os/canvas-put-image-bitmap.md`），透明棋盘格用一次图案填充（原来每格一次 `fillRect`，4K 文档每帧几千条命令，每几帧触发一次整张离屏渲染）。每块是 Worker `composite.read` 按显示级别算好的 256² 合成，放在一个 2D canvas 里；按可见范围请求（4 路并发），在 2D 上下文里缩放绘制，放大时用最近邻，坐标对齐整像素以免拼缝；缺块时退到更粗级别的块；失效按矩形和代次计算（请求进行中失效的块，到达后仍然标为过期）；笔迹在提交回执刷新前画成覆盖层；蚂蚁线由选区 mask 预先生成边缘图（最长边 ≤ 2048）；最多缓存 512 块 | SPEC-05 M4 |
 | `core/layerTree.ts` | S6 | 图层组在页面上的树运算：`treeRows`（面板行：自顶向下、深度、跳过收起的组）、`planDrop`（拖放落点 → `layer.move` 的 `{parent, index}`）、`pixelSubtree`（移动组时一起偏移的图层）、`displayProgram`（与 Worker `composite_program` 相同规则的 begin / layer / end 显示程序） | protocol §3、§6 |
 | `core/styles.ts` | S6 | 图层样式的默认值（与 Photoshop 相同）、对话框的页、`styleOf` / `hasEffects` | protocol §5.12 |
 | `core/adjustments.ts` | S6 | 调整的两种形式互转（线上是扁平的 `{kind, ...params, lut?, points?}`，页面是 `{kind, params, lut, points}`）、名字、新调整图层的默认值、菜单里的种类顺序 | protocol §5.7 |

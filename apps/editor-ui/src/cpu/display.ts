@@ -184,6 +184,8 @@ export class CpuDisplay implements DisplayBackend {
     this.#ctx = canvas.getContext('2d')
   }
 
+  #checkerTile: { cell: number; pattern: CanvasPattern | null } | null = null
+
   frame(view: ViewState): void {
     const ctx = this.#ctx
     const canvas = this.#canvas
@@ -196,6 +198,9 @@ export class CpuDisplay implements DisplayBackend {
     const n = 2 ** level
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.globalAlpha = 1
+    // A whole-canvas clearRect starts a fresh frame: the runtime's canvas keeps its
+    // commands until something covers all of them.
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.fillStyle = BACKGROUND
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     const docX = Math.max(0, view.panX)
@@ -382,18 +387,23 @@ export class CpuDisplay implements DisplayBackend {
     if (this.#pending.length > 0) setTimeout(() => this.#onLoaded(), 100)
   }
 
+  // The transparency checkerboard as one patterned fill (one command, not one per cell).
   #checker(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, dpr: number): void {
     const cell = 8 * dpr
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
-    ctx.fillStyle = '#cccccc'
-    for (let y = Math.floor(y0 / cell) * cell; y < y1; y += cell) {
-      for (let x = Math.floor(x0 / cell) * cell + (((Math.floor(y / cell) & 1) === 1) ? 0 : cell); x < x1; x += 2 * cell) {
-        const cx = Math.max(x, x0)
-        const cy = Math.max(y, y0)
-        ctx.fillRect(cx, cy, Math.min(x + cell, x1) - cx, Math.min(y + cell, y1) - cy)
-      }
+    if (!this.#checkerTile || this.#checkerTile.cell !== cell) {
+      const tile = document.createElement('canvas')
+      tile.width = cell * 2
+      tile.height = cell * 2
+      const t = tile.getContext('2d')!
+      t.fillStyle = '#ffffff'
+      t.fillRect(0, 0, cell * 2, cell * 2)
+      t.fillStyle = '#cccccc'
+      t.fillRect(cell, 0, cell, cell)
+      t.fillRect(0, cell, cell, cell)
+      this.#checkerTile = { cell, pattern: ctx.createPattern(tile, 'repeat') }
     }
+    ctx.fillStyle = this.#checkerTile.pattern ?? '#ffffff'
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
   }
 
   #ants(rect: Rect, bytes: Uint8Array): { canvas: HTMLCanvasElement; scale: number } {
