@@ -5,7 +5,7 @@ import { perf } from './perf.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
-import type { Adjustment, BlendMode, FilterPreview, LayerNode, Rect, Rgb, Rgba } from './types.ts'
+import type { Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, Rect, Rgb, Rgba } from './types.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 
@@ -134,10 +134,18 @@ export function nextUntitled(): string {
   return `Untitled-${untitled + 1}`
 }
 
-const IMAGE_TYPES = [{ description: 'Images (PNG, JPEG)', accept: { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'] } }]
+const IMAGE_TYPES = [
+  { description: 'Images (PSD, PNG, JPEG)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'] } },
+]
 const EXPORT_TYPES = {
   png: { description: 'PNG image', accept: { 'image/png': ['.png'] } },
   jpeg: { description: 'JPEG image', accept: { 'image/jpeg': ['.jpg'] } },
+  psd: { description: 'Photoshop document', accept: { 'image/vnd.adobe.photoshop': ['.psd'] } },
+}
+const EXTENSIONS: Record<ExportFormat, string> = { png: 'png', jpeg: 'jpg', psd: 'psd' }
+
+function showCompat(file: string, action: 'open' | 'save', report: CompatReport | null | undefined): void {
+  if (report && (report.degraded.length > 0 || report.lost.length > 0)) store.set({ dialog: 'compat', compat: { file, action, report } })
 }
 
 async function pickImage(): Promise<File | null> {
@@ -153,7 +161,7 @@ async function pickImage(): Promise<File | null> {
 }
 
 function baseName(name: string): string {
-  return name.replace(/\.(png|jpe?g)$/i, '')
+  return name.replace(/\.(png|jpe?g|psd|psb)$/i, '')
 }
 
 function mib(bytes: number): string {
@@ -174,7 +182,9 @@ export function openImage(): Promise<void> {
     const asset = await uploadFile(file, progress('Reading', file.name))
     try {
       store.set({ status: `Decoding ${file.name}…` })
-      adopt(await DocumentSession.openAsset(engine, baseName(file.name), asset))
+      const { session, report } = await DocumentSession.openAsset(engine, baseName(file.name), asset)
+      adopt(session)
+      showCompat(file.name, 'open', report)
     } finally {
       releaseAsset(asset)
     }
@@ -198,7 +208,7 @@ export function placeImage(): Promise<void> {
   }) as Promise<void>
 }
 
-export function exportImage(format: 'png' | 'jpeg'): Promise<void> {
+export function exportImage(format: ExportFormat): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
@@ -206,7 +216,7 @@ export function exportImage(format: 'png' | 'jpeg'): Promise<void> {
     if (!picker) throw new Error('showSaveFilePicker is not available')
     let handle: FileSystemFileHandle
     try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name}.${format === 'png' ? 'png' : 'jpg'}`, types: [EXPORT_TYPES[format]] })
+      handle = await picker({ suggestedName: `${doc.snapshot.name}.${EXTENSIONS[format]}`, types: [EXPORT_TYPES[format]] })
     } catch (error) {
       if ((error as DOMException).name === 'AbortError') return
       throw error
@@ -222,7 +232,8 @@ export function exportImage(format: 'png' | 'jpeg'): Promise<void> {
         throw error
       }
       await writable.close()
-      store.set({ status: `Exported ${handle.name} (${mib(asset.size)})` })
+      store.set({ status: `${format === 'psd' ? 'Saved' : 'Exported'} ${handle.name} (${mib(asset.size)})` })
+      showCompat(handle.name, 'save', asset.export_report)
     } finally {
       releaseAsset(asset)
     }

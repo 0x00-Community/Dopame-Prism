@@ -133,6 +133,22 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 10：PSD（protocol §3.2，STD-021 的基本路线）**：File ▸ Open 能打开 PSD / PSB；File ▸ Save As…（⇧⌘S）保存为 PSD。有内容被改动或丢失时，弹出 PSD Compatibility 对话框，分 Changed / Not kept / Kept 三栏列出（打开和保存都会）。分组展平；类型图层、智能对象按像素读入；调整图层、图层效果丢失，都写在报告里（细节见 native.md §6.20）。
+
+| 检查 | 结果 |
+|---|---|
+| 系统自带的 23 个 Photoshop 文件（`tools/psd-check.py roundtrip`，psd-tools 独立解码） | 23/23：读入的图层像素与 psd-tools 逐字节相同，名字、可见性（含隐藏的组）一致；再导出后 psd-tools 读回，属性与像素一致，合成图 ≤ 1 |
+| psd-tools 生成的 raw / RLE / ZIP / ZIP 预测 PSD | 4/4 |
+| 与文件里 Photoshop 自己的合成图比较 | 22 个不同文件中 20 个差 ≤ 3；`traffic-lights`（矢量蒙版、剪贴组）与 `PageGradient`（图层效果）差得多，两者的报告都列出了这些损失 |
+| 界面里打开 `traffic-lights_2.psd` | 对话框列出 5 个展平的组、3 个忽略的矢量蒙版；保留 4 个图层、3 个蒙版 |
+| 8K 两图层（带蒙版）另存为 PSD，再打开 | 导出 1.36 s（399 MB），打开 0.66 s；重新打开后画布截图与保存前逐像素相同（180,900 个取样点，差 0） |
+
+**顺带修复的 GPU 蒙版问题（在 M10 的 8K 测试里发现，之前就存在）**：
+- 蒙版页的“空”只表示 255。从选区建的蒙版缺省值是 0，所以选区外每块全 0 的瓦片都要占一页。8K 需要约 1024 页，超过 768 页的预算后被淘汰；而 `maskAt` 在条目为空、或各级都缺页时返回 1.0（显示）。结果是缩小视图下蒙版外的笔迹又露了出来。Worker 的合成是对的。
+- 现在每个槽位有自己的缺省值（`PageAtlas.setSlotFill`）：`write` / `ensure` / 读回 / 降采样都用它，`LayerMeta.maskValue` 传给 `maskAt`；缺省值变了，就先把该槽位的页全部标为缺失。
+- `claimLevel` 以前给每个非缺失的级别瓦片都分配页（8K 蒙版的 1–4 级共 340 多页，超过 256 的预算）。现在只在对应的 0 级源瓦片里有存储页时才分配。`#downsample` 改成先分配所有级别的页、再编码各个 pass，避免页池扩容销毁纹理后，同一个编码器里前面的 pass 还引用着旧纹理（以前的 WebGPU validation error）。
+- 验证：重新打开后，缩小视图下笔迹停在蒙版边缘；在蒙版缺省为 0 的区域画白色，蒙版 golden 差 0（182,688 像素）；滤镜 golden 与笔刷 golden 不变。
+
 **解耦（2026-11-22 审查后）**：Worker 端 op 注册表按功能拆分（native.md §1）；页面端 op 有类型，启动时与 Worker 核对；uniform 结构从 `gpu/layout.ts` 一处生成；滤镜预览从 `DocGpu` 拆到 `gpu/filter.ts`；画布不再拼协议 op。还没做（行为不变的机械拆分，留到下一轮）：
 - `DocGpu` 里的页面驻留 / 加载与笔迹缓冲拆成 `gpu/residency.ts`、`gpu/stroke.ts`。
 - 菜单快捷键与 `App.onKey` 合并成一张命令表。

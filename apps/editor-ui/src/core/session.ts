@@ -3,7 +3,7 @@ import type { AssetRef } from './assets.ts'
 import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
 import type { EditOp } from './ops.ts'
-import { BLEND_INDEX, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
+import { BLEND_INDEX, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
 
 export interface Thumb {
   readonly width: number
@@ -117,11 +117,12 @@ export class DocumentSession {
     return session
   }
 
-  static async openAsset(engine: GpuEngine, name: string, asset: AssetRef): Promise<DocumentSession> {
-    const reply = await call<Snapshot>('document.open', { name, asset_id: asset.asset_id }, { idempotencyKey: newId('open') })
+  static async openAsset(engine: GpuEngine, name: string, asset: AssetRef): Promise<{ session: DocumentSession; report: CompatReport | null }> {
+    const payload = { name, asset_id: asset.asset_id }
+    const reply = await call<Snapshot & { import_report?: CompatReport }>('document.open', payload, { idempotencyKey: newId('open') })
     const session = new DocumentSession(engine, reply.result)
     await session.#loadAll()
-    return session
+    return { session, report: reply.result.import_report ?? null }
   }
 
   get layers(): readonly LayerNode[] {
@@ -454,8 +455,9 @@ export class DocumentSession {
     return reply.bin
   }
 
-  async exportAsset(format: 'png' | 'jpeg', quality = 92): Promise<AssetRef> {
-    const reply = await call<AssetRef>('document.export', { document_id: this.id, format, quality }, { idempotencyKey: newId('export') })
+  async exportAsset(format: ExportFormat, quality = 92): Promise<AssetRef & { export_report?: CompatReport }> {
+    const payload = { document_id: this.id, format, quality }
+    const reply = await call<AssetRef & { export_report?: CompatReport }>('document.export', payload, { idempotencyKey: newId('export') })
     return reply.result
   }
 

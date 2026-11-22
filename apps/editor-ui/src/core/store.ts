@@ -3,7 +3,7 @@ import type { GpuEngine } from '../gpu/engine.ts'
 import type { DocumentSession } from './session.ts'
 import type { TransformParts } from '../tools/affine.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
-import type { Rgb } from './types.ts'
+import type { CompatReport, Rgb } from './types.ts'
 
 export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'type' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
@@ -78,6 +78,7 @@ export interface AppState {
     | 'posterize'
     | 'gaussianBlur'
     | 'unsharpMask'
+    | 'compat'
     | null
   readonly menu: string | null
   readonly status: string
@@ -87,6 +88,7 @@ export interface AppState {
   readonly typeSettings: { readonly family: string; readonly style: TextStyle; readonly size: number; readonly align: TextAlign }
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
+  readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null
   readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean }
   readonly tabs: Readonly<Record<string, number>>
 }
@@ -119,6 +121,7 @@ class Store {
     rulers: true,
     transform: null,
     crop: null,
+    compat: null,
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
     panels: { color: true, properties: true, layers: true, history: true },

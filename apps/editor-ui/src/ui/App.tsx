@@ -8,6 +8,7 @@ import { AboutDialog, chooseTool, MenuBar, NewDocumentDialog, OptionsBar, Toolba
 import {
   BrightnessContrastDialog,
   CanvasSizeDialog,
+  CompatDialog,
   CurvesDialog,
   FeatherDialog,
   GaussianBlurDialog,
@@ -98,6 +99,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'n') return store.set({ dialog: 'new' }), true
     if (key === 'o') return void actions.openImage(), true
     if (key === 'e' && e.shiftKey) return void actions.exportImage('png'), true
+    if (key === 's' && e.shiftKey) return void actions.exportImage('psd'), true
     if (key === 'e') return actions.mergeDown(), true
     if (key === 'j') return actions.duplicateLayer(), true
     if (key === 'w') return actions.closeDocument(), true
@@ -185,6 +187,7 @@ export function App() {
       {dialog === 'posterize' ? <PosterizeDialog /> : null}
       {dialog === 'gaussianBlur' ? <GaussianBlurDialog /> : null}
       {dialog === 'unsharpMask' ? <UnsharpMaskDialog /> : null}
+      {dialog === 'compat' ? <CompatDialog /> : null}
     </div>
   )
 }

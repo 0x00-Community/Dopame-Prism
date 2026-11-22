@@ -104,6 +104,14 @@ export type Rgb = readonly [number, number, number]
 
 export type Rgba = readonly [number, number, number, number]
 
+export type ExportFormat = 'png' | 'jpeg' | 'psd'
+
+export interface CompatReport {
+  readonly preserved: readonly string[]
+  readonly degraded: readonly string[]
+  readonly lost: readonly string[]
+}
+
 export interface StrokeStyle {
   readonly tool: 'brush' | 'eraser'
   readonly color: readonly [number, number, number]

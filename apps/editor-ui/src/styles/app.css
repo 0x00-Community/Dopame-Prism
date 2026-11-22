@@ -1378,3 +1378,21 @@ button.small {
   opacity: 0.01;
   z-index: 2;
 }
+
+.compat-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.compat-list {
+  margin: 0;
+  padding: 6px 10px 6px 24px;
+  max-height: 150px;
+  overflow-y: auto;
+  border: 1px solid #4a4a4a;
+  border-radius: 3px;
+  background: var(--input);
+  color: var(--text-strong);
+  line-height: 1.5;
+}

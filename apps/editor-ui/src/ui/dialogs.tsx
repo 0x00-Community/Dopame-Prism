@@ -749,3 +749,47 @@ export function UnsharpMaskDialog() {
     </div>
   )
 }
+
+function CompatSection({ title, items }: { title: string; items: readonly string[] }) {
+  if (items.length === 0) return null
+  return (
+    <div className="compat-section">
+      <span className="muted">{title}</span>
+      <ul className="compat-list">
+        {items.map((item, i) => (
+          <li key={i}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+export function CompatDialog() {
+  const compat = store.state.compat
+  const ok = () => store.set({ dialog: null, compat: null })
+  useEnter(ok)
+  if (!compat) return null
+  const { report } = compat
+  const lead =
+    compat.action === 'open'
+      ? `“${compat.file}” uses features this editor does not support yet. It was opened with these changes:`
+      : `Some parts of the document cannot be stored in “${compat.file}”:`
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">PSD Compatibility</div>
+        <div className="dialog-body column">
+          <span>{lead}</span>
+          <CompatSection title="Changed" items={report.degraded} />
+          <CompatSection title="Not kept" items={report.lost} />
+          <CompatSection title="Kept" items={report.preserved} />
+        </div>
+        <div className="dialog-actions">
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
