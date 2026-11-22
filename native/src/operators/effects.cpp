@@ -191,10 +191,22 @@ Raster coverage_raster(const std::vector<float> &cov, const IRect &at, int width
   return out;
 }
 
-Raster overlay_raster(const Raster &pixels, const ColorOverlay &overlay, ThreadPool &pool) {
+// The layer's pixels recoloured by Gradient Overlay, then Color Overlay (Photoshop's
+// order), each as over an opaque backdrop so alpha stays.
+Raster overlay_raster(const Raster &pixels, const LayerStyle &style, ThreadPool &pool) {
   Raster out(pixels.width(), pixels.height());
+  const ColorOverlay &overlay = style.overlay;
+  const GradientOverlay &grad = style.gradient;
+  const IRect lb = pixels.bounds();
   const float oc[3] = {unorm8(overlay.color[0]), unorm8(overlay.color[1]), unorm8(overlay.color[2])};
   const float k = static_cast<float>(overlay.opacity);
+  const float gk = static_cast<float>(grad.opacity);
+  float g0[3];
+  float g1[3];
+  for (int c = 0; c < 3; ++c) {
+    g0[c] = unorm8(grad.from[static_cast<std::size_t>(c)]);
+    g1[c] = unorm8(grad.to[static_cast<std::size_t>(c)]);
+  }
   const std::size_t count = static_cast<std::size_t>(pixels.tiles_x()) * static_cast<std::size_t>(pixels.tiles_y());
   pool.parallel_for(count, [&](std::size_t i) {
     const int tx = static_cast<int>(i % static_cast<std::size_t>(pixels.tiles_x()));
@@ -211,7 +223,17 @@ Raster overlay_raster(const Raster &pixels, const ColorOverlay &overlay, ThreadP
       }
       float rgb[3] = {unorm8(px[0]), unorm8(px[1]), unorm8(px[2])};
       float opaque = 1.0f;
-      composite_pixel(overlay.mode, rgb, opaque, oc, k);
+      if (grad.enabled) {
+        const int x = tx * kTileSize + static_cast<int>(p % kTileSize);
+        const int y = ty * kTileSize + static_cast<int>(p / kTileSize);
+        const float t = static_cast<float>(gradient_position(grad, lb, x + 0.5, y + 0.5));
+        const float gc[3] = {g0[0] + (g1[0] - g0[0]) * t, g0[1] + (g1[1] - g0[1]) * t, g0[2] + (g1[2] - g0[2]) * t};
+        composite_pixel(grad.mode, rgb, opaque, gc, gk);
+        opaque = 1.0f;
+      }
+      if (overlay.enabled) {
+        composite_pixel(overlay.mode, rgb, opaque, oc, k);
+      }
       px[0] = quantize8(rgb[0]);
       px[1] = quantize8(rgb[1]);
       px[2] = quantize8(rgb[2]);
@@ -245,19 +267,38 @@ void squared_distance_transform(std::vector<float> &g, int w, int h, ThreadPool 
   });
 }
 
+double gradient_position(const GradientOverlay &g, const IRect &b, double px, double py) {
+  const double cx = b.x + b.w / 2.0;
+  const double cy = b.y + b.h / 2.0;
+  const double scale = std::max(g.scale, 1) / 100.0;
+  double t = 0.0;
+  if (g.style == GradientStyle::Radial) {
+    const double radius = std::max(b.w, b.h) / 2.0 * scale;
+    t = radius > 0.0 ? std::hypot(px - cx, py - cy) / radius : 0.0;
+  } else {
+    const double a = g.angle * kPi / 180.0;
+    const double dx = std::cos(a);
+    const double dy = -std::sin(a);
+    const double half = (std::fabs(b.w * dx) + std::fabs(b.h * dy)) / 2.0 * scale;
+    t = half > 0.0 ? 0.5 + ((px - cx) * dx + (py - cy) * dy) / (2.0 * half) : 0.5;
+  }
+  t = std::clamp(t, 0.0, 1.0);
+  return g.reverse ? 1.0 - t : t;
+}
+
 std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const LayerMask *mask, const LayerStyle &style,
                                                    LayerEffects::Source source, ThreadPool &pool) {
   auto fx = std::make_shared<LayerEffects>();
   fx->source = std::move(source);
   const int width = pixels.width();
   const int height = pixels.height();
-  if (style.overlay.enabled) {
-    fx->fill = overlay_raster(pixels, style.overlay, pool);
+  if (style.overlay.enabled || style.gradient.enabled) {
+    fx->fill = overlay_raster(pixels, style, pool);
     fx->has_fill = true;
   }
   const IRect bounds = pixels.bounds();
-  if (bounds.empty() ||
-      (!style.shadow.enabled && !style.stroke.enabled && !style.glow.enabled && !style.inner.enabled)) {
+  if (bounds.empty() || (!style.shadow.enabled && !style.stroke.enabled && !style.glow.enabled &&
+                         !style.inner.enabled && !style.inner_glow.enabled)) {
     return fx;
   }
   int margin = 2;
@@ -371,23 +412,21 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->glow = coverage_raster(d, r, width, height, g.color, pool);
     fx->has_glow = true;
   }
-  if (style.inner.enabled) {
-    // The outside of the shape (1 - alpha), choked inwards, blurred and moved like the
-    // drop shadow, kept only where the layer is (times its alpha). Beyond the region
-    // the outside counts as 1.
-    const InnerShadow &s = style.inner;
+  // The outside of the shape (1 - alpha), choked inwards by `choke_px`, blurred and
+  // moved by (dx, dy), sampled where the layer is: 1 at the edge, 0 deep inside. Beyond
+  // the region the outside counts as 1.
+  auto edge_light = [&](int size, int choke_px, int dx, int dy) {
     std::vector<float> d(n);
     for (std::size_t i = 0; i < n; ++i) {
       d[i] = 1.0f - alpha[i];
     }
-    const int choke = static_cast<int>(std::lround(s.size * s.choke / 100.0));
-    if (choke > 0) {
+    if (choke_px > 0) {
       const std::vector<float> in = distances(alpha, r.w, r.h, false, pool);
       for (std::size_t i = 0; i < n; ++i) {
-        d[i] = std::max(d[i], std::clamp(static_cast<float>(choke) - in[i] + 1.0f, 0.0f, 1.0f));
+        d[i] = std::max(d[i], std::clamp(static_cast<float>(choke_px) - in[i] + 1.0f, 0.0f, 1.0f));
       }
     }
-    const int pad = s.size + s.distance + 2;
+    const int pad = size + std::max(std::abs(dx), std::abs(dy)) + 2;
     const int pw = r.w + 2 * pad;
     const int ph = r.h + 2 * pad;
     std::vector<float> p(static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph), 1.0f);
@@ -395,25 +434,43 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
       std::copy_n(d.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w), r.w,
                   p.data() + static_cast<std::size_t>(y + pad) * static_cast<std::size_t>(pw) + pad);
     }
-    if (s.size - choke >= 1) {
-      gaussian_like_blur(p, pw, ph, (s.size - choke) / 3.0, pool);
+    if (size - choke_px >= 1) {
+      gaussian_like_blur(p, pw, ph, (size - choke_px) / 3.0, pool);
     }
+    std::vector<float> out(n, 0.0f);
+    for (int y = 0; y < r.h; ++y) {
+      for (int x = 0; x < r.w; ++x) {
+        out[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)] =
+            p[static_cast<std::size_t>(y + pad - dy) * static_cast<std::size_t>(pw) +
+              static_cast<std::size_t>(x + pad - dx)];
+      }
+    }
+    return out;
+  };
+  if (style.inner.enabled) {
+    // Inner Shadow: the edge light moved like the drop shadow, times the layer's alpha.
+    const InnerShadow &s = style.inner;
     const double a = s.angle * kPi / 180.0;
     const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
     const int dy = static_cast<int>(std::lround(std::sin(a) * s.distance));
-    std::vector<float> cov(n, 0.0f);
-    for (int y = 0; y < r.h; ++y) {
-      for (int x = 0; x < r.w; ++x) {
-        const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x);
-        if (alpha[i] > 0.0f) {
-          cov[i] = p[static_cast<std::size_t>(y + pad - dy) * static_cast<std::size_t>(pw) +
-                     static_cast<std::size_t>(x + pad - dx)] *
-                   alpha[i];
-        }
-      }
+    std::vector<float> cov = edge_light(s.size, static_cast<int>(std::lround(s.size * s.choke / 100.0)), dx, dy);
+    for (std::size_t i = 0; i < n; ++i) {
+      cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f;
     }
     fx->inner = coverage_raster(cov, r, width, height, s.color, pool);
     fx->has_inner = true;
+  }
+  if (style.inner_glow.enabled) {
+    // Inner Glow: the edge light in place (source Edge), or its complement (source
+    // Center: bright in the middle, fading towards the edges), times the layer's alpha.
+    const InnerGlow &g = style.inner_glow;
+    std::vector<float> cov = edge_light(g.size, static_cast<int>(std::lround(g.size * g.choke / 100.0)), 0, 0);
+    for (std::size_t i = 0; i < n; ++i) {
+      const float v = g.source == GlowSource::Center ? 1.0f - cov[i] : cov[i];
+      cov[i] = alpha[i] > 0.0f ? v * alpha[i] : 0.0f;
+    }
+    fx->inner_glow = coverage_raster(cov, r, width, height, g.color, pool);
+    fx->has_inner_glow = true;
   }
 
   return fx;

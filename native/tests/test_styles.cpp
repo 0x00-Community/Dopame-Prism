@@ -404,3 +404,72 @@ TEST(styles_outer_glow_and_inner_shadow) {
   REQUIRE(d.commit({{{"op", "layer.merge_down"}, {"target_id", sq}, {"args", Json::object()}}}).ok());
   CHECK(max_diff(before, d.composite()) <= 1);
 }
+
+TEST(styles_inner_glow_and_gradient_overlay) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d); // blue 20x20 at (20, 20)
+  auto channel = [&](const char *name, int x, int y) {
+    Call c = env.call("layer.read", {{"document_id", d.id},
+                                     {"layer_id", sq},
+                                     {"channel", name},
+                                     {"rect", {{"x", x}, {"y", y}, {"w", 1}, {"h", 1}}}});
+    const std::uint8_t *p = c.binary.bytes();
+    return std::array<int, 4>{p[0], p[1], p[2], p[3]};
+  };
+
+  // Inner glow from the edge: strongest at the edge, gone in the middle, nothing outside.
+  REQUIRE(d.commit(style_op(sq, {{"inner_glow",
+                                  {{"size", 6}, {"color", {255, 255, 0}}, {"opacity", 1.0}, {"mode", "normal"}}}}))
+              .ok());
+  CHECK(channel("inner_glow", 20, 30)[3] > channel("inner_glow", 23, 30)[3]);
+  CHECK(channel("inner_glow", 23, 30)[3] > channel("inner_glow", 26, 30)[3]);
+  CHECK(channel("inner_glow", 20, 30)[3] > 100);
+  CHECK(channel("inner_glow", 30, 30)[3] <= 2);
+  CHECK_EQ(channel("inner_glow", 18, 30)[3], 0);
+  CHECK(d.at(20, 30)[0] > 100); // yellow over blue at the edge
+  CHECK(near(d.at(30, 30), {0, 0, 255, 255}, 2));
+  Json st = d.nodes()[1]["style"];
+  CHECK_EQ(st["inner_glow"]["source"].get<std::string>(), std::string("edge"));
+
+  // From the centre: the opposite.
+  REQUIRE(d.commit(style_op(sq, {{"inner_glow", {{"size", 6}, {"source", "center"}, {"opacity", 1.0}}}})).ok());
+  CHECK(channel("inner_glow", 30, 30)[3] >= 253);
+  CHECK(channel("inner_glow", 20, 30)[3] < channel("inner_glow", 22, 30)[3]);
+  CHECK(channel("inner_glow", 22, 30)[3] < channel("inner_glow", 30, 30)[3]);
+  CHECK_EQ(d.commit(style_op(sq, {{"inner_glow", {{"source", "middle"}}}})).code(), std::string("INVALID_ARGUMENT"));
+
+  // Gradient overlay, linear at 0 degrees: black on the left edge to white on the right,
+  // across the layer's bounds (20..40).
+  REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"angle", 0}}}})).ok());
+  CHECK(near(d.at(20, 30), {6, 6, 6, 255}, 2)); // pixel centre 20.5 -> t = 0.025
+  CHECK(near(d.at(39, 30), {249, 249, 249, 255}, 2));
+  CHECK(near(d.at(30, 30), {134, 134, 134, 255}, 2));
+  CHECK(near(d.at(10, 30), {255, 255, 255, 255}, 0)); // outside the layer: background
+  // 90 degrees runs bottom to top; reverse flips it.
+  REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"angle", 90}}}})).ok());
+  CHECK(d.at(30, 21)[0] > 200);
+  CHECK(d.at(30, 38)[0] < 50);
+  REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"angle", 90}, {"reverse", true}}}})).ok());
+  CHECK(d.at(30, 21)[0] < 50);
+  // Radial: from the centre out to half the larger side.
+  REQUIRE(
+      d.commit(style_op(sq, {{"gradient_overlay", {{"style", "radial"}, {"from", {255, 0, 0}}, {"to", {0, 0, 255}}}}}))
+          .ok());
+  CHECK(d.at(30, 30)[0] > 230);
+  CHECK(d.at(20, 20)[2] >= 250);
+  // Color Overlay goes on top of the gradient.
+  REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"angle", 0}}},
+                                 {"color_overlay", {{"color", {0, 255, 0}}, {"opacity", 0.5}}}}))
+              .ok());
+  CHECK(near(d.at(20, 30), {3, 131, 3, 255}, 2));
+  CHECK_EQ(d.commit(style_op(sq, {{"gradient_overlay", {{"style", "angle"}}}})).code(),
+           std::string("INVALID_ARGUMENT"));
+
+  // Baked by Merge Down exactly as composited.
+  REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"angle", 45}}}, {"inner_glow", {{"size", 5}}}})).ok());
+  const Bytes before = d.composite();
+  REQUIRE(d.commit({{{"op", "layer.merge_down"}, {"target_id", sq}, {"args", Json::object()}}}).ok());
+  CHECK(max_diff(before, d.composite()) <= 1);
+}

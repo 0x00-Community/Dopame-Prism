@@ -762,20 +762,23 @@ Reply Kernel::layer_read(const Json &payload) {
   const std::string channel = get_string_or(payload, "channel", "pixels");
   const LayerEffects *fx = layer.effects.get();
   const Raster *source = &layer.raster;
-  if (channel == "shadow" || channel == "stroke" || channel == "fill" || channel == "glow" || channel == "inner") {
-    const bool has = fx && (channel == "shadow"   ? fx->has_shadow
-                            : channel == "stroke" ? fx->has_stroke
-                            : channel == "glow"   ? fx->has_glow
-                            : channel == "inner"  ? fx->has_inner
-                                                  : fx->has_fill);
-    source = !has                  ? nullptr
-             : channel == "shadow" ? &fx->shadow
-             : channel == "stroke" ? &fx->stroke
-             : channel == "glow"   ? &fx->glow
-             : channel == "inner"  ? &fx->inner
-                                   : &fx->fill;
+  if (channel == "shadow" || channel == "stroke" || channel == "fill" || channel == "glow" || channel == "inner" ||
+      channel == "inner_glow") {
+    const bool has = fx && (channel == "shadow"       ? fx->has_shadow
+                            : channel == "stroke"     ? fx->has_stroke
+                            : channel == "glow"       ? fx->has_glow
+                            : channel == "inner"      ? fx->has_inner
+                            : channel == "inner_glow" ? fx->has_inner_glow
+                                                      : fx->has_fill);
+    source = !has                      ? nullptr
+             : channel == "shadow"     ? &fx->shadow
+             : channel == "stroke"     ? &fx->stroke
+             : channel == "glow"       ? &fx->glow
+             : channel == "inner"      ? &fx->inner
+             : channel == "inner_glow" ? &fx->inner_glow
+                                       : &fx->fill;
   } else if (channel != "pixels") {
-    fail(StatusCode::InvalidArgument, "channel must be pixels, shadow, stroke, fill, glow or inner");
+    fail(StatusCode::InvalidArgument, "channel must be pixels, shadow, stroke, fill, glow, inner or inner_glow");
   }
   const int level = parse_level(payload);
   IRect canvas = level_canvas(doc.state.width, doc.state.height, level);

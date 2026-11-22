@@ -61,6 +61,39 @@ struct InnerShadow {
   int size = 5;
 };
 
+// Inner Glow: light from the shape's edges inwards (or from its centre outwards).
+enum class GlowSource : std::uint8_t { Edge, Center };
+
+struct InnerGlow {
+  bool enabled = false;
+  std::array<std::uint8_t, 3> color{255, 255, 190};
+  double opacity = 0.75;
+  BlendMode mode = BlendMode::Screen;
+  GlowSource source = GlowSource::Edge;
+  int choke = 0; // percent of size
+  int size = 5;
+};
+
+// Gradient Overlay: a two-colour gradient over the layer's pixels, aligned with the
+// layer's bounds (Photoshop's "Align with Layer"). Applied before Color Overlay.
+enum class GradientStyle : std::uint8_t { Linear, Radial };
+
+struct GradientOverlay {
+  bool enabled = false;
+  std::array<std::uint8_t, 3> from{0, 0, 0};
+  std::array<std::uint8_t, 3> to{255, 255, 255};
+  double opacity = 1.0;
+  BlendMode mode = BlendMode::Normal;
+  GradientStyle style = GradientStyle::Linear;
+  double angle = 90.0; // degrees; the gradient runs from `from` towards this direction
+  int scale = 100;     // percent
+  bool reverse = false;
+};
+
+// t in [0, 1] of the gradient at pixel centre (px, py) for a layer with bounds `b`
+// (protocol §5.12); the page's shader uses the same formula.
+double gradient_position(const GradientOverlay &g, const IRect &b, double px, double py);
+
 struct ColorOverlay {
   bool enabled = false;
   std::array<std::uint8_t, 3> color{255, 0, 0};
@@ -74,9 +107,12 @@ struct LayerStyle {
   ColorOverlay overlay;
   OuterGlow glow;
   InnerShadow inner;
+  InnerGlow inner_glow;
+  GradientOverlay gradient;
 
   bool any_enabled() const {
-    return shadow.enabled || stroke.enabled || overlay.enabled || glow.enabled || inner.enabled;
+    return shadow.enabled || stroke.enabled || overlay.enabled || glow.enabled || inner.enabled || inner_glow.enabled ||
+           gradient.enabled;
   }
 };
 
@@ -99,16 +135,18 @@ struct LayerEffects {
   };
 
   Source source;
-  Raster shadow; // drop shadow colour and coverage, already offset
-  Raster stroke; // stroke colour and coverage
-  Raster fill;   // the layer's pixels after Color Overlay (only when it is enabled)
-  Raster glow;   // outer glow colour and coverage, behind the layer
-  Raster inner;  // inner shadow colour and coverage, already inside the shape
+  Raster shadow;     // drop shadow colour and coverage, already offset
+  Raster stroke;     // stroke colour and coverage
+  Raster fill;       // the layer's pixels after Gradient and Color Overlay (when either is on)
+  Raster glow;       // outer glow colour and coverage, behind the layer
+  Raster inner;      // inner shadow colour and coverage, already inside the shape
+  Raster inner_glow; // inner glow colour and coverage, inside the shape
   bool has_shadow = false;
   bool has_stroke = false;
   bool has_fill = false;
   bool has_glow = false;
   bool has_inner = false;
+  bool has_inner_glow = false;
 };
 
 // Renders the effects of `pixels` (alpha multiplied by an enabled `mask`).

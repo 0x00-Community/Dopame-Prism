@@ -125,6 +125,39 @@ LayerStyle parse_style(const Json &style) {
   out.inner.choke = int_in(inner, "choke", 0, 100, out.inner.choke);
   out.inner.size = int_in(inner, "size", 0, 250, out.inner.size);
 
+  const Json &iglow = effect(style, "inner_glow");
+  out.inner_glow.enabled = get_bool_or(iglow, "enabled", has_field(style, "inner_glow"));
+  out.inner_glow.color = color_of(iglow, "color", out.inner_glow.color);
+  out.inner_glow.opacity = get_unit(iglow, "opacity", out.inner_glow.opacity, false);
+  out.inner_glow.mode = mode_of(iglow, out.inner_glow.mode);
+  const std::string source = get_string_or(iglow, "source", "edge");
+  if (source == "edge" || source == "center") {
+    out.inner_glow.source = source == "edge" ? GlowSource::Edge : GlowSource::Center;
+  } else {
+    fail(StatusCode::InvalidArgument, "inner_glow.source: must be edge or center");
+  }
+  out.inner_glow.choke = int_in(iglow, "choke", 0, 100, out.inner_glow.choke);
+  out.inner_glow.size = int_in(iglow, "size", 0, 250, out.inner_glow.size);
+
+  const Json &grad = effect(style, "gradient_overlay");
+  out.gradient.enabled = get_bool_or(grad, "enabled", has_field(style, "gradient_overlay"));
+  out.gradient.from = color_of(grad, "from", out.gradient.from);
+  out.gradient.to = color_of(grad, "to", out.gradient.to);
+  out.gradient.opacity = get_unit(grad, "opacity", out.gradient.opacity, false);
+  out.gradient.mode = mode_of(grad, out.gradient.mode);
+  const std::string gstyle = get_string_or(grad, "style", "linear");
+  if (gstyle == "linear" || gstyle == "radial") {
+    out.gradient.style = gstyle == "linear" ? GradientStyle::Linear : GradientStyle::Radial;
+  } else {
+    fail(StatusCode::InvalidArgument, "gradient_overlay.style: must be linear or radial");
+  }
+  out.gradient.angle = has_field(grad, "angle") ? get_number(grad, "angle") : out.gradient.angle;
+  if (out.gradient.angle < -180.0 || out.gradient.angle > 360.0) {
+    fail(StatusCode::InvalidArgument, "gradient_overlay.angle: must be in [-180, 360]");
+  }
+  out.gradient.scale = int_in(grad, "scale", 10, 150, out.gradient.scale);
+  out.gradient.reverse = get_bool_or(grad, "reverse", false);
+
   const Json &overlay = effect(style, "color_overlay");
   out.overlay.enabled = get_bool_or(overlay, "enabled", has_field(style, "color_overlay"));
   out.overlay.color = color_of(overlay, "color", out.overlay.color);
@@ -170,7 +203,25 @@ Json style_json(const LayerStyle &s) {
                 {"angle", s.inner.angle},
                 {"distance", s.inner.distance},
                 {"choke", s.inner.choke},
-                {"size", s.inner.size}}}};
+                {"size", s.inner.size}}},
+              {"inner_glow",
+               {{"enabled", s.inner_glow.enabled},
+                {"color", color_json(s.inner_glow.color)},
+                {"opacity", s.inner_glow.opacity},
+                {"mode", blend_mode_name(s.inner_glow.mode)},
+                {"source", s.inner_glow.source == GlowSource::Edge ? "edge" : "center"},
+                {"choke", s.inner_glow.choke},
+                {"size", s.inner_glow.size}}},
+              {"gradient_overlay",
+               {{"enabled", s.gradient.enabled},
+                {"from", color_json(s.gradient.from)},
+                {"to", color_json(s.gradient.to)},
+                {"opacity", s.gradient.opacity},
+                {"mode", blend_mode_name(s.gradient.mode)},
+                {"style", s.gradient.style == GradientStyle::Linear ? "linear" : "radial"},
+                {"angle", s.gradient.angle},
+                {"scale", s.gradient.scale},
+                {"reverse", s.gradient.reverse}}}};
 }
 
 void refresh_effects(DocState &state, ThreadPool &pool) {
