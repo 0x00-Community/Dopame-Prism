@@ -688,6 +688,42 @@ TEST(auto_tone_contrast_color_equalize) {
   CHECK_EQ(d.commit({op("adjust.auto", bg, {{"mode", "levels"}})}).code(), std::string("INVALID_ARGUMENT"));
 }
 
+// Magic Eraser: the flood region erased (alpha only), soft-edged with anti-alias.
+TEST(magic_eraser_erases_the_flood_region) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Art"}})}).ok());
+  std::string top = env.snapshot(d.id)["nodes"][1]["id"];
+  REQUIRE(d.commit({fill(top, 250, 250, 250, 0, 0, kW, kH), fill(top, 30, 60, 200, 30, 20, 30, 30),
+                    fill(top, 245, 245, 245, 80, 10, 10, 10)})
+              .ok());
+  auto erase = [&](Json extra) {
+    Json args{{"x", 5}, {"y", 5}, {"tolerance", 32}, {"antialias", false}};
+    for (auto it = extra.begin(); it != extra.end(); ++it) {
+      args[it.key()] = it.value();
+    }
+    return d.commit({op("pixels.magic_erase", top, args)});
+  };
+  REQUIRE(erase(Json::object()).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, top);
+  CHECK_EQ(px(p, 5, 5, 3), 0);
+  CHECK_EQ(px(p, 85, 15, 3), 0);   // 245 is within the tolerance and connected
+  CHECK_EQ(px(p, 40, 30, 3), 255); // the blue square stays
+  CHECK_EQ(px(p, 40, 30, 2), 200);
+  // The blue square at half opacity with anti-alias: the coverage is a 3x3 mean.
+  REQUIRE(d.commit({fill(top, 250, 250, 250, 0, 0, kW, kH), fill(top, 30, 60, 200, 30, 20, 30, 30)}).ok());
+  REQUIRE(erase({{"x", 40}, {"y", 30}, {"opacity", 0.5}, {"antialias", true}}).ok());
+  p = env.read_layer(d.id, top);
+  CHECK(std::abs(px(p, 40, 30, 3) - 128) <= 1); // k = 0.5
+  CHECK(std::abs(px(p, 30, 30, 3) - 170) <= 1); // left column: 6 / 9 of the region
+  CHECK(std::abs(px(p, 29, 30, 3) - 213) <= 1); // just outside: 3 / 9
+  CHECK_EQ(px(p, 5, 5, 3), 255);
+  CHECK_EQ(px(p, 40, 30, 2), 200); // colour kept
+  REQUIRE(d.commit({op("layer.locks.set", top, {{"transparent", true}})}).ok());
+  CHECK_EQ(erase(Json::object()).code(), std::string("INVALID_ARGUMENT"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);

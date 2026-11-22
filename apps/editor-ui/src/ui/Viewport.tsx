@@ -57,6 +57,7 @@ const CURSORS: Record<ToolId, string> = {
   smudge: 'none',
   eraser: 'none',
   bucket: 'crosshair',
+  magicEraser: 'crosshair',
   gradient: 'crosshair',
   hand: 'grab',
   zoom: 'zoom-in',
@@ -629,6 +630,10 @@ export function Viewport() {
     }
     if (active === 'bucket') {
       actions.floodFill(Math.floor(start.x), Math.floor(start.y))
+      return null
+    }
+    if (active === 'magicEraser') {
+      actions.magicErase(Math.floor(start.x), Math.floor(start.y))
       return null
     }
     if (active === 'gradient') {

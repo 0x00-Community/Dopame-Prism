@@ -201,6 +201,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `stroke.selection` | layer | `{width: 1..250, color: [r,g,b], location: "inside" \| "center" \| "outside", opacity?: 1}` (Edit > Stroke) §5.6.1 | — |
 | `image.place` | — | `{name, x, y, index?, binary_index: 0}` or `{name, x, y, index?, asset_id}` (§3.1): new layer from a PNG or JPEG | PNG / JPEG, or none with `asset_id` |
 | `fill.flood` | layer | `{x, y, color: [r,g,b,a], tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", clip?}` §5.1 | — |
+| `pixels.magic_erase` | layer | `{x, y, tolerance?: 0..255 (32), contiguous?: true, antialias?: true, opacity?: 0..1 (1), sample?: "layer" \| "composite"}` §5.1 (Magic Eraser) | — |
 | `gradient.apply` | layer | `{kind: "linear" \| "radial" \| "angle" \| "reflected" \| "diamond", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` §5.2 | — |
 | `canvas.resize` | — (document) | `{width, height, anchor: [ax, ay], fill?: [r,g,b,a]}` §5.3 | — |
 | `canvas.crop` | — (document) | `{x, y, w, h}` integers, the kept rect in current canvas pixels §5.3.1 | — |
@@ -289,6 +290,8 @@ Pixels with `S == 0` are left bit-identical. Compute in 32-bit float (`float`) i
 ### 5.1 Paint bucket (`fill.flood`)
 
 Seed pixel `(x, y)` (integer document pixels; outside the canvas → `INVALID_ARGUMENT`). The reference colour is the seed pixel of the `sample` source (`layer`: the target layer; `composite`: the composite of all visible layers, §6). A pixel matches when `max(|R-Rs|, |G-Gs|, |B-Bs|, |A-As|) <= tolerance` (8-bit values, straight alpha) — Photoshop's per-channel tolerance. `contiguous: true` fills the 4-connected region of matching pixels containing the seed; `false` fills every matching pixel. Only pixels inside `clip` (if given) are tested and filled. Each filled pixel gets the colour composited source-over with alpha `color[3]/255` (same arithmetic as `fill.apply`). `affected.rects` is the bounding box of filled pixels.
+
+**Magic Eraser** (`pixels.magic_erase`): the region `fill.flood` would fill from the seed (same tolerance and contiguity rules, `sample` as there) becomes the coverage `m` (1 inside); with `antialias` it is the mean of `m` over the 3×3 neighbourhood (edges clamped). Each pixel's alpha becomes `A · (1 − m · opacity · k)` (`k` the selection coverage), colours unchanged. A layer with transparent pixels locked → `INVALID_ARGUMENT`. On the Background the page first renames it `Layer 0` in the same transaction, as Photoshop converts it.
 
 ### 5.2 Gradient (`gradient.apply`)
 

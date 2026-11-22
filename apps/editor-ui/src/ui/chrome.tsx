@@ -432,6 +432,7 @@ const T = {
   sharpen: { id: 'sharpen', icon: 'triangle', label: 'Sharpen Tool', key: '' },
   smudge: { id: 'smudge', icon: 'pointer', label: 'Smudge Tool', key: '' },
   eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
+  magicEraser: { id: 'magicEraser', icon: 'wand', label: 'Magic Eraser Tool', key: 'E' },
   gradient: { id: 'gradient', icon: 'gradient', label: 'Gradient Tool', key: 'G' },
   bucket: { id: 'bucket', icon: 'bucket', label: 'Paint Bucket Tool', key: 'G' },
   hand: { id: 'hand', icon: 'hand', label: 'Hand Tool', key: 'H' },
@@ -450,7 +451,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'brush', tools: [T.brush] },
   { key: 'clone', tools: [T.cloneStamp] },
   { key: 'historyBrush', tools: [T.historyBrush] },
-  { key: 'eraser', tools: [T.eraser] },
+  { key: 'eraser', tools: [T.eraser, T.magicEraser] },
   { key: 'fill', tools: [T.gradient, T.bucket] },
   { key: 'blur', tools: [T.blur, T.sharpen, T.smudge] },
   { key: 'dodge', tools: [T.dodge, T.burn, T.sponge] },
@@ -723,6 +724,7 @@ export function OptionsBar() {
   const tool = useApp((s) => s.tool)
   const brush = useApp((s) => (s.tool === 'eraser' ? s.eraser : s.brush))
   const bucket = useApp((s) => s.bucket)
+  const magic = useApp((s) => s.magicEraser)
   const cloneAligned = useApp((s) => s.cloneAligned)
   const tone = useApp((s) => s.tone)
   const focus = useApp((s) => s.focus)
@@ -888,6 +890,19 @@ export function OptionsBar() {
               <span className="options-note muted">{cloneSource ? `Source ${Math.round(cloneSource.x)}, ${Math.round(cloneSource.y)}` : '⌥-click to define a source point'}</span>
             </>
           ) : null}
+        </>
+      ) : null}
+      {tool === 'magicEraser' ? (
+        <>
+          <Field label="Tolerance:">
+            <Slider value={magic.tolerance} min={0} max={255} format={(v) => `${v}`} onChange={(v) => store.set((s) => ({ magicEraser: { ...s.magicEraser, tolerance: v } }))} width={90} />
+          </Field>
+          <Check label="Anti-alias" checked={magic.antialias} onChange={(v) => store.set((s) => ({ magicEraser: { ...s.magicEraser, antialias: v } }))} />
+          <Check label="Contiguous" checked={magic.contiguous} onChange={(v) => store.set((s) => ({ magicEraser: { ...s.magicEraser, contiguous: v } }))} />
+          <Check label="Sample All Layers" checked={magic.allLayers} onChange={(v) => store.set((s) => ({ magicEraser: { ...s.magicEraser, allLayers: v } }))} />
+          <Field label="Opacity:">
+            <Slider value={Math.round(magic.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => store.set((s) => ({ magicEraser: { ...s.magicEraser, opacity: v / 100 } }))} width={90} />
+          </Field>
         </>
       ) : null}
       {tool === 'bucket' ? (

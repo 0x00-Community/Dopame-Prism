@@ -1209,6 +1209,21 @@ export function resetColors(): void {
   store.set({ fg: [0, 0, 0], bg: [255, 255, 255] })
 }
 
+// Magic Eraser (protocol §5.1): erases the region the Paint Bucket would fill. On the
+// Background Photoshop first makes it a normal layer, "Layer 0".
+export function magicErase(x: number, y: number): void {
+  const doc = store.doc
+  if (!doc) return
+  const m = store.state.magicEraser
+  if (x < 0 || y < 0 || x >= doc.snapshot.width || y >= doc.snapshot.height) return
+  const layer = guardLayer(doc, { group: 'use the Magic Eraser', mask: 'The Magic Eraser works on layer pixels only.', text: 'erasing it', locks: { verb: 'use the magic eraser', refuse: ['pixels', 'transparent'] } })
+  if (!layer) return
+  const args: OpArgs['pixels.magic_erase'] = { x, y, tolerance: m.tolerance, contiguous: m.contiguous, antialias: m.antialias, opacity: m.opacity, sample: m.allLayers ? 'composite' : 'layer' }
+  const background = layer.parent_id === null && layer.name === 'Background' && doc.layers[0]?.id === layer.id
+  const ops = [...(background ? [op('layer.rename', layer.id, { name: 'Layer 0' })] : []), op('pixels.magic_erase', layer.id, args)]
+  void guarded(() => doc.commit('Magic Eraser', ops))
+}
+
 export function floodFill(x: number, y: number): void {
   const doc = store.doc
   if (!doc) return

@@ -12,6 +12,7 @@
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/selection_modify.hpp"
+#include "editor/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -252,6 +253,88 @@ void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, rect);
 }
 
+// Magic Eraser (protocol §5.1): the region fill.flood would fill from (x, y), erased at
+// `opacity` (alpha * (1 - k), colours kept); anti-alias softens its edge with a 3x3
+// mean of the region's coverage. The selection limits it.
+void op_pixels_magic_erase(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  pixels_only(args);
+  require_paintable(c, idx);
+  if (layer_locked(c, idx, kLockTransparent)) {
+    fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
+  }
+  const IRect canvas = canvas_of(c.state);
+  FloodParams p;
+  std::int64_t x = get_int(args, "x");
+  std::int64_t y = get_int(args, "y");
+  if (x < 0 || y < 0 || x >= canvas.w || y >= canvas.h) {
+    fail(StatusCode::InvalidArgument, "seed (x, y) lies outside the canvas");
+  }
+  p.x = static_cast<int>(x);
+  p.y = static_cast<int>(y);
+  p.tolerance = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 32);
+  p.contiguous = get_bool_or(args, "contiguous", true);
+  const bool antialias = get_bool_or(args, "antialias", true);
+  const float opacity = unit_float(args, "opacity", 1.0, false);
+  std::string sample = get_string_or(args, "sample", "layer");
+  if (sample != "layer" && sample != "composite") {
+    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
+  }
+  Layer &layer = c.state.layers[idx];
+  Mask region;
+  if (sample == "composite") {
+    std::vector<CompositeLayer> layers = composite_layers(c.state);
+    region = flood_select(layer.raster, p, &layers, c.pool);
+  } else {
+    region = flood_select(layer.raster, p, nullptr, c.pool);
+  }
+  const Mask *selection = selection_of(c.state);
+  IRect rect = intersect(region.bounds(), layer.raster.bounds());
+  if (antialias && !rect.empty()) {
+    rect = intersect({rect.x - 1, rect.y - 1, rect.w + 2, rect.h + 2}, canvas);
+  }
+  if (selection) {
+    rect = intersect(rect, selection->bounds());
+  }
+  if (rect.empty() || opacity == 0.0f) {
+    add_rect(c, layer.id, {});
+    return;
+  }
+  const std::size_t stride = static_cast<std::size_t>(rect.w) * 4;
+  std::vector<std::uint8_t> px(stride * static_cast<std::size_t>(rect.h));
+  read_pixels(layer.raster, rect, px.data(), stride, c.pool);
+  auto cover = [&](int qx, int qy) -> float {
+    if (!antialias) {
+      return unorm8(region.at(qx, qy));
+    }
+    int sum = 0;
+    for (int j = -1; j <= 1; ++j) {
+      for (int i = -1; i <= 1; ++i) {
+        const int sx = std::min(std::max(qx + i, 0), canvas.w - 1);
+        const int sy = std::min(std::max(qy + j, 0), canvas.h - 1);
+        sum += region.at(sx, sy);
+      }
+    }
+    return static_cast<float>(sum) / (9.0f * 255.0f);
+  };
+  c.pool.parallel_for(static_cast<std::size_t>(rect.h), [&](std::size_t r) {
+    const int qy = rect.y + static_cast<int>(r);
+    std::uint8_t *row = px.data() + r * stride;
+    for (int i = 0; i < rect.w; ++i) {
+      const int qx = rect.x + i;
+      float k = cover(qx, qy) * opacity;
+      if (selection) {
+        k *= unorm8(selection->at(qx, qy));
+      }
+      if (k > 0.0f) {
+        row[i * 4 + 3] = quantize8(unorm8(row[i * 4 + 3]) * (1.0f - k));
+      }
+    }
+  });
+  write_pixels(layer.raster, rect.x, rect.y, px.data(), rect.w, rect.h, stride, c.pool);
+  add_rect(c, layer.id, rect);
+}
+
 float coordinate(const Json &args, const char *key) {
   double v = get_number(args, key);
   if (std::fabs(v) > 1.0e7) {
@@ -488,6 +571,8 @@ void add_paint_ops(OpTable &table) {
            false},
           {"filter.apply", [](OpContext &c, const Json &op, const Json &args) { op_filter_apply(c, op, args); }, false},
           {"fill.flood", [](OpContext &c, const Json &op, const Json &args) { op_fill_flood(c, op, args); }, false},
+          {"pixels.magic_erase",
+           [](OpContext &c, const Json &op, const Json &args) { op_pixels_magic_erase(c, op, args); }, false},
           {"gradient.apply", [](OpContext &c, const Json &op, const Json &args) { op_gradient_apply(c, op, args); },
            false},
           {"adjust.apply", [](OpContext &c, const Json &op, const Json &args) { op_adjust_apply(c, op, args); }, false},

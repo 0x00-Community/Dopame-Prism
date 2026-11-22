@@ -122,6 +122,7 @@ export interface OpArgs {
   'selection.from_path': { readonly path_id: string; readonly mode?: SelectionMode; readonly feather?: number; readonly antialias?: boolean }
   'adjust.apply': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Channel & Readonly<Record<string, unknown>>
   'adjust.auto': { readonly mode: 'tone' | 'contrast' | 'color' | 'equalize' }
+  'pixels.magic_erase': { readonly x: number; readonly y: number; readonly tolerance: number; readonly contiguous: boolean; readonly antialias: boolean; readonly opacity: number; readonly sample: 'layer' | 'composite' }
   'filter.apply':
     | { readonly kind: 'gaussian_blur'; readonly radius: number }
     | { readonly kind: 'unsharp_mask'; readonly radius: number; readonly amount: number; readonly threshold: number }
@@ -209,6 +210,7 @@ const OP_TABLE: Record<OpName, true> = {
   'selection.from_path': true,
   'adjust.apply': true,
   'adjust.auto': true,
+  'pixels.magic_erase': true,
   'filter.apply': true,
   'mask.add': true,
   'mask.delete': true,

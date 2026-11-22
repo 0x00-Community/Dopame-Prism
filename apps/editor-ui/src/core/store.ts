@@ -7,7 +7,7 @@ import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
 import type { GradientKind, GradientPreset } from './gradient.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -67,6 +67,8 @@ export interface AppState {
   // Blur / Sharpen / Smudge Strength, kept per tool as Photoshop does; Smudge's Finger Painting
   readonly focus: { readonly blur: number; readonly sharpen: number; readonly smudge: number; readonly finger: boolean }
   readonly bucket: BucketSettings
+  // Magic Eraser: the bucket's settings plus Anti-alias
+  readonly magicEraser: BucketSettings & { readonly antialias: boolean }
   readonly shapeRadius: number
   readonly gradient: GradientSettings
   readonly select: SelectSettings
@@ -174,6 +176,7 @@ class Store {
     tone: { range: 'midtones', exposure: 0.5, sponge: 'desaturate', spongeFlow: 0.5 },
     focus: { blur: 0.5, sharpen: 0.5, smudge: 0.5, finger: false },
     bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },
+    magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true },
     shapeRadius: 10,
     gradient: { kind: 'linear', preset: 'fg-bg', opacity: 1, reverse: false },
     select: { mode: 'replace', feather: 0, antialias: true },
