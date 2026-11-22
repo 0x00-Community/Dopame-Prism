@@ -224,7 +224,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `selection.from_path` | — (document) | `{path_id, mode?: "replace", feather?: 0, antialias?: true}` (Make Selection / Cmd-Enter) §5.16 | — |
 | `path.fill` | layer | `{path_id, color: [r,g,b,a]}` fills the path's area (the selection is not used) §5.16 | — |
 | `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
-| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask", radius, amount?, threshold?}` §5.11 | — |
+| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise", radius?, amount?, threshold?, distribution?, monochromatic?, seed?}` §5.11 | — |
 | `mask.add` | layer | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
 | `mask.delete` | layer | `{}` | — |
 | `mask.apply` | layer | `{}` multiplies the layer's alpha by the mask, then deletes the mask | — |
@@ -405,6 +405,9 @@ Destructive Filter menu commands on the target layer's pixels.
 |---|---|
 | `gaussian_blur` | `radius: 0.1..250` (px, Photoshop's Radius; σ = radius) |
 | `unsharp_mask` | `radius: 0.1..250`, `amount: 0..5` (Photoshop's Amount / 100), `threshold: 0..255` integer, default 0 |
+| `add_noise` | `amount: 0.001..4` (Photoshop's Amount / 100), `distribution: "uniform" \| "gaussian"` (default uniform), `monochromatic` (false), `seed: 0..2³²−1` |
+
+**Add Noise**: on the layer bounds ∩ selection bounds, for pixels with alpha > 0: `o' = clamp(floor(o + n + 0.5), 0, 255)` per channel (alpha unchanged, mixed through the selection as above), with `n` from a hash so the page's preview is bit-identical: `h(v) = PCG(v)` (`s = v·747796405 + 2891336453; w = ((s >> ((s >> 28) + 4)) ^ s)·277803737; (w >> 22) ^ w`, 32-bit wrapping), `u(k) = (h(x + h(y + h(seed·16 + c·4 + k))) >> 8) / 2²⁴` (`c` the channel, 0 for all when monochromatic); uniform `n = (2u(0) − 1) · amount · 128`; gaussian `n = (u(0)+u(1)+u(2)+u(3) − 2) · √3 · amount · 64` (Irwin–Hall, so only adds and multiplies). The page draws a new seed each time the dialog opens.
 
 **Blur** `B(p)`: separable, horizontal then vertical, on premultiplied 32-bit float `(c·a, a)` with `c = v / 255`; samples outside the canvas repeat the nearest edge pixel (clamp) in each pass.
 - σ < 2: exact kernel over `t = -n..n`, `n = ceil(3σ)`, weights `exp(-t² / 2σ²)` normalised to sum 1.

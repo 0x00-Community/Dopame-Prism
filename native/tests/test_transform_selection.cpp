@@ -376,3 +376,48 @@ TEST(dodge_burn_sponge_change_tone_only) {
   CHECK(px(p, 50, 60, 1) < 60);
   CHECK_EQ(tone("dodge", {{"range", "everything"}}, 20, 20).code(), std::string("INVALID_ARGUMENT"));
 }
+
+TEST(add_noise_is_deterministic_and_bounded) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 128, 128, 128, 0, 0, kW, kH)}).ok());
+  auto noise = [&](double amount, const char *dist, bool mono, int seed) {
+    return d.commit({op(
+        "filter.apply", bg,
+        {{"kind", "add_noise"}, {"amount", amount}, {"distribution", dist}, {"monochromatic", mono}, {"seed", seed}})});
+  };
+  REQUIRE(noise(0.25, "uniform", false, 7).ok());
+  std::vector<std::uint8_t> a = env.read_layer(d.id, bg);
+  int lo = 255, hi = 0;
+  double sum = 0;
+  bool grey = true;
+  for (std::size_t i = 0; i < a.size(); i += 4) {
+    lo = std::min<int>(lo, a[i]);
+    hi = std::max<int>(hi, a[i]);
+    sum += a[i];
+    grey = grey && a[i] == a[i + 1];
+    CHECK_EQ(static_cast<int>(a[i + 3]), 255);
+  }
+  CHECK(lo >= 128 - 32 && hi <= 128 + 32); // 25 % uniform: +-32 levels
+  CHECK(lo < 110 && hi > 146);
+  CHECK(std::fabs(sum / (kW * kH) - 128.0) < 1.5);
+  CHECK(!grey); // colour noise differs per channel
+  d.undo();
+  // Same seed, same noise; another seed, other noise; monochromatic stays grey.
+  REQUIRE(noise(0.25, "uniform", false, 7).ok());
+  CHECK(env.read_layer(d.id, bg) == a);
+  d.undo();
+  REQUIRE(noise(0.25, "uniform", false, 8).ok());
+  CHECK(env.read_layer(d.id, bg) != a);
+  d.undo();
+  REQUIRE(noise(0.5, "gaussian", true, 3).ok());
+  std::vector<std::uint8_t> g = env.read_layer(d.id, bg);
+  bool mono = true;
+  for (std::size_t i = 0; i < g.size(); i += 4) {
+    mono = mono && g[i] == g[i + 1] && g[i] == g[i + 2];
+  }
+  CHECK(mono);
+  CHECK_EQ(noise(5.0, "uniform", false, 1).code(), std::string("INVALID_ARGUMENT"));
+}

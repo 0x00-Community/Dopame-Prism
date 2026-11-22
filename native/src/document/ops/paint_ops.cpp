@@ -372,11 +372,25 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   }
   FilterParams p;
   if (!parse_filter_kind(get_string(args, "kind"), p.kind)) {
-    fail(StatusCode::InvalidArgument, "kind must be gaussian_blur or unsharp_mask");
+    fail(StatusCode::InvalidArgument, "kind must be gaussian_blur, unsharp_mask or add_noise");
   }
-  p.radius = get_number(args, "radius");
-  if (!(p.radius >= 0.1 && p.radius <= kMaxFilterRadius)) {
-    fail(StatusCode::InvalidArgument, "radius must be between 0.1 and 250");
+  if (p.kind == FilterKind::AddNoise) {
+    p.amount = get_number(args, "amount");
+    if (!(p.amount >= 0.001 && p.amount <= 4.0)) {
+      fail(StatusCode::InvalidArgument, "amount must be between 0.001 and 4 (0.1 % to 400 %)");
+    }
+    const std::string distribution = get_string_or(args, "distribution", "uniform");
+    if (distribution != "uniform" && distribution != "gaussian") {
+      fail(StatusCode::InvalidArgument, "distribution must be uniform or gaussian");
+    }
+    p.gaussian = distribution == "gaussian";
+    p.monochromatic = get_bool_or(args, "monochromatic", false);
+    p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
+  } else {
+    p.radius = get_number(args, "radius");
+    if (!(p.radius >= 0.1 && p.radius <= kMaxFilterRadius)) {
+      fail(StatusCode::InvalidArgument, "radius must be between 0.1 and 250");
+    }
   }
   if (p.kind == FilterKind::UnsharpMask) {
     p.amount = get_number(args, "amount");

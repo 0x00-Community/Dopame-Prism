@@ -110,10 +110,86 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::GaussianBlur;
   } else if (name == "unsharp_mask") {
     kind = FilterKind::UnsharpMask;
+  } else if (name == "add_noise") {
+    kind = FilterKind::AddNoise;
   } else {
     return false;
   }
   return true;
+}
+
+namespace {
+
+inline std::uint32_t pcg_hash(std::uint32_t v) {
+  const std::uint32_t state = v * 747796405u + 2891336453u;
+  const std::uint32_t word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+  return (word >> 22u) ^ word;
+}
+
+inline float unit_hash(std::uint32_t seed, int x, int y, int c, std::uint32_t k) {
+  const std::uint32_t h =
+      pcg_hash(static_cast<std::uint32_t>(x) +
+               pcg_hash(static_cast<std::uint32_t>(y) + pcg_hash(seed * 16u + static_cast<std::uint32_t>(c) * 4u + k)));
+  return static_cast<float>(h >> 8u) / 16777216.0f; // 24 bits: exact in float, as in WGSL
+}
+
+}
+
+float noise_offset(const FilterParams &params, int x, int y, int c) {
+  const float a = static_cast<float>(params.amount);
+  if (!params.gaussian) {
+    return (2.0f * unit_hash(params.seed, x, y, c, 0) - 1.0f) * a * 128.0f;
+  }
+  // Irwin-Hall: four uniforms make a near-Gaussian with only adds and multiplies, so
+  // the WGSL preview computes the same value.
+  const float s = unit_hash(params.seed, x, y, c, 0) + unit_hash(params.seed, x, y, c, 1) +
+                  unit_hash(params.seed, x, y, c, 2) + unit_hash(params.seed, x, y, c, 3);
+  return (s - 2.0f) * 1.7320508f * a * 64.0f;
+}
+
+namespace {
+
+IRect apply_noise(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> in(stride * static_cast<std::size_t>(region.h));
+  read_pixels(raster, region, in.data(), stride, pool);
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  std::vector<std::uint8_t> out(in.size());
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    for (int x = 0; x < region.w; ++x) {
+      const std::size_t i = ry * stride + static_cast<std::size_t>(x) * 4;
+      const std::uint8_t *orig = in.data() + i;
+      float noisy[4];
+      for (int c = 0; c < 3; ++c) {
+        const float n =
+            noise_offset(params, region.x + x, region.y + static_cast<int>(ry), params.monochromatic ? 0 : c);
+        noisy[c] = std::min(255.0f, std::max(0.0f, std::floor(static_cast<float>(orig[c]) + n + 0.5f))) / 255.0f;
+      }
+      noisy[3] = unorm8(orig[3]);
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x)]) : 1.0f;
+      if (orig[3] == 0) {
+        std::copy(orig, orig + 4, out.data() + i);
+      } else {
+        mix_straight(orig, noisy, k, out.data() + i);
+      }
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
 }
 
 int blur_taps(double radius) { return std::max(1, static_cast<int>(std::ceil(3.0 * radius))); }
@@ -135,6 +211,9 @@ std::vector<float> blur_weights(double radius) {
 }
 
 IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  if (params.kind == FilterKind::AddNoise) {
+    return apply_noise(raster, params, pool, selection);
+  }
   const IRect canvas = raster.canvas();
   const int r = blur_taps(params.radius);
   const std::vector<float> w = blur_weights(params.radius);
