@@ -76,6 +76,23 @@ fn toneStroke(dst: vec4<f32>, s: f32, tool: u32, range: u32) -> vec4<f32> {
   return vec4<f32>(clamp(vec3<f32>(l) + (c - vec3<f32>(l)) * g, vec3<f32>(0.0), vec3<f32>(1.0)), dst.a);
 }
 
+// Blur / Sharpen (protocol §5): tool 9 blur, 10 sharpen. b is the 5x5 binomial blur of
+// the layer before the stroke on premultiplied colour ((1 4 6 4 1) / 16 each way, edge
+// pixels repeated); same order as the worker.
+
+fn focusStroke(dst: vec4<f32>, s: f32, tool: u32, b: vec4<f32>) -> vec4<f32> {
+  if (s <= 0.0) { return dst; }
+  let o = vec4<f32>(dst.rgb * dst.a, dst.a);
+  var t = b;
+  if (tool == 10u) {
+    let ta = clamp(2.0 * o.a - b.a, 0.0, 1.0);
+    t = vec4<f32>(clamp(2.0 * o.rgb - b.rgb, vec3<f32>(0.0), vec3<f32>(ta)), ta);
+  }
+  let r = o + (t - o) * s;
+  if (r.a <= 0.0) { return vec4<f32>(0.0); }
+  return vec4<f32>(min(r.rgb / r.a, vec3<f32>(1.0)), r.a);
+}
+
 fn applyStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>) -> vec4<f32> {
   if (s <= 0.0) { return dst; }
   if (tool == 2u) { return vec4<f32>(dst.rgb, dst.a * (1.0 - s)); }
@@ -287,6 +304,23 @@ fn layerAt(slot: u32, l: u32, q: vec2<i32>) -> vec4<f32> {
     return textureLoad(layerLevels, cellXY(page, qk), sheetOf(page), 0);
   }
   return vec4<f32>(0.0);
+}
+
+// Blur / Sharpen preview: the 5x5 blur of the layer at the display level (exact at
+// 100 %, display pixels when zoomed out).
+fn focusBlurAt(slot: u32, l: u32, q: vec2<i32>, canvas: vec2<i32>) -> vec4<f32> {
+  var taps = array<f32, 5>(0.0625, 0.25, 0.375, 0.25, 0.0625);
+  var acc = vec4<f32>(0.0);
+  for (var k = 0; k < 5; k++) {
+    let y = clamp(q.y + k - 2, 0, canvas.y - 1);
+    var row = vec4<f32>(0.0);
+    for (var i = 0; i < 5; i++) {
+      let c = layerAt(slot, l, vec2<i32>(clamp(q.x + i - 2, 0, canvas.x - 1), y));
+      row += vec4<f32>(c.rgb * c.a, c.a) * taps[i];
+    }
+    acc += row * taps[k];
+  }
+  return acc;
 }
 `
 
@@ -585,6 +619,9 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
         let f = layerAt(m.slot, P.level, qs);
         src = applyStroke(src, s * f.a, 1u, f.rgb);
       }
+    } else if (i == P.activeIndex && P.tool >= 9u && P.editMask == 0u) {
+      let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
+      if (s > 0.0) { src = focusStroke(src, s, P.tool, focusBlurAt(m.slot, P.level, q, canvas)); }
     } else if (i == P.activeIndex && P.tool >= 5u && P.editMask == 0u) {
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
       src = toneStroke(src, s, P.tool, u32(P.color.r));
@@ -684,6 +721,26 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   var m = 0.0;
   if (stroke != 0u) { m = mask[strokeIndex(stroke - 1u, p)]; }
   let s = m * B.opacity * selAt(p);
+  if (B.tool >= 9u) {
+    // Blur / Sharpen: cloneSrc holds the stroke rect grown by 2 px (clipped to the
+    // canvas); B.color is the rect's offset in it and its size.
+    let off = vec2<i32>(B.color.xy);
+    let size = vec2<i32>(B.color.zw);
+    let c0 = vec2<i32>(gid.xy) + off;
+    var taps = array<f32, 5>(0.0625, 0.25, 0.375, 0.25, 0.0625);
+    var acc = vec4<f32>(0.0);
+    for (var k = 0; k < 5; k++) {
+      let y = clamp(c0.y + k - 2, 0, size.y - 1);
+      var row = vec4<f32>(0.0);
+      for (var i = 0; i < 5; i++) {
+        let c = textureLoad(cloneSrc, vec2<i32>(clamp(c0.x + i - 2, 0, size.x - 1), y), 0);
+        row += vec4<f32>(c.rgb * c.a, c.a) * taps[i];
+      }
+      acc += row * taps[k];
+    }
+    textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), focusStroke(src, s, B.tool, acc));
+    return;
+  }
   if (B.tool >= 5u) {
     textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), toneStroke(src, s, B.tool, u32(B.color.r)));
     return;

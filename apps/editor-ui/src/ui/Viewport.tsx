@@ -50,6 +50,8 @@ const CURSORS: Record<ToolId, string> = {
   dodge: 'none',
   burn: 'none',
   sponge: 'none',
+  blur: 'none',
+  sharpen: 'none',
   eraser: 'none',
   bucket: 'crosshair',
   gradient: 'crosshair',
@@ -152,7 +154,7 @@ export function Viewport() {
       const t0 = performance.now()
       d.display.attach(canvas)
       const settings = store.state.tool === 'eraser' ? store.state.eraser : store.state.brush
-      const brushy = ['brush', 'eraser', 'cloneStamp', 'healing', 'spotHealing', 'dodge', 'burn', 'sponge'].includes(store.state.tool)
+      const brushy = ['brush', 'eraser', 'cloneStamp', 'healing', 'spotHealing', 'dodge', 'burn', 'sponge', 'blur', 'sharpen'].includes(store.state.tool)
       const c = cursor.current
       d.display.frame({
         zoom: d.view.zoom,
@@ -612,7 +614,7 @@ export function Viewport() {
       }
     }
     const layerId = d.activeLayerId
-    if ((active === 'dodge' || active === 'burn' || active === 'sponge') && (d.maskTarget || d.channelTarget)) {
+    if ((active === 'dodge' || active === 'burn' || active === 'sponge' || active === 'blur' || active === 'sharpen') && (d.maskTarget || d.channelTarget)) {
       store.set({ status: 'This tool paints layer pixels only.' })
       return null
     }
@@ -631,7 +633,7 @@ export function Viewport() {
         return null
       }
     }
-    const toning = active === 'dodge' || active === 'burn' || active === 'sponge'
+    const toning = active === 'dodge' || active === 'burn' || active === 'sponge' || active === 'blur' || active === 'sharpen'
     if (active === 'spotHealing' && (d.maskTarget || d.channelTarget)) {
       store.set({ status: 'The spot healing brush paints layer pixels only.' })
       return null
@@ -730,8 +732,8 @@ export function Viewport() {
     if (active === 'brush' || active === 'eraser' || active === 'cloneStamp' || active === 'healing' || active === 'spotHealing' || toning) {
       const toneSettings = store.state.tone
       const base = active === 'eraser' ? store.state.eraser : store.state.brush
-      // Dodge / Burn use Exposure and Sponge uses Flow as the stroke's strength.
-      const strength = active === 'sponge' ? toneSettings.spongeFlow : toneSettings.exposure
+      // Dodge / Burn use Exposure, Sponge Flow and Blur / Sharpen Strength as the stroke's strength.
+      const strength = active === 'sponge' ? toneSettings.spongeFlow : active === 'blur' || active === 'sharpen' ? store.state.focus[active] : toneSettings.exposure
       const settings = toning ? { ...base, opacity: strength, flow: 1 } : base
       const onMask = d.maskTarget || !!d.channelTarget
       const fg = onMask && active === 'eraser' ? store.state.bg : store.state.fg

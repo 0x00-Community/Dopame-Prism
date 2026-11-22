@@ -171,6 +171,83 @@ void source_row(const Raster &source, int x, int y, int n, std::uint8_t *dst) {
   }
 }
 
+// Blur / Sharpen source: the 5x5 binomial blur ((1 4 6 4 1) / 16 each way) of the
+// layer before the stroke on premultiplied colour, edge pixels repeated, for the n
+// pixels from (x, y); `out` gets n premultiplied RGBA floats in 0..1.
+void focus_row(const Raster &source, int x, int y, int n, float *out) {
+  static constexpr float kTaps[5] = {1.0f / 16.0f, 4.0f / 16.0f, 6.0f / 16.0f, 4.0f / 16.0f, 1.0f / 16.0f};
+  const int w = source.width();
+  const int h = source.height();
+  const int lo = std::max(0, x - 2);
+  const int hi = std::min(w, x + n + 2);
+  const int span = n + 4;
+  thread_local std::vector<std::uint8_t> raw;
+  thread_local std::vector<float> pre;
+  raw.resize(static_cast<std::size_t>(w > 0 ? hi - lo : 0) * 4 + 4);
+  pre.resize(static_cast<std::size_t>(span) * 4);
+  std::fill(out, out + static_cast<std::size_t>(n) * 4, 0.0f);
+  for (int k = 0; k < 5; ++k) {
+    const int yy = std::min(std::max(y + k - 2, 0), h - 1);
+    source_row(source, lo, yy, hi - lo, raw.data());
+    for (int i = 0; i < span; ++i) {
+      const int sx = std::min(std::max(x - 2 + i, 0), w - 1) - lo;
+      const std::uint8_t *s = raw.data() + static_cast<std::size_t>(sx) * 4;
+      const float a = unorm8(s[3]);
+      float *d = pre.data() + static_cast<std::size_t>(i) * 4;
+      d[0] = unorm8(s[0]) * a;
+      d[1] = unorm8(s[1]) * a;
+      d[2] = unorm8(s[2]) * a;
+      d[3] = a;
+    }
+    const float wy = kTaps[k];
+    for (int i = 0; i < n; ++i) {
+      const float *p = pre.data() + static_cast<std::size_t>(i) * 4;
+      for (int c = 0; c < 4; ++c) {
+        float v =
+            p[c] * kTaps[0] + p[4 + c] * kTaps[1] + p[8 + c] * kTaps[2] + p[12 + c] * kTaps[3] + p[16 + c] * kTaps[4];
+        out[static_cast<std::size_t>(i) * 4 + c] += v * wy;
+      }
+    }
+  }
+}
+
+// Blur mixes the blurred colour in by the coverage; Sharpen mixes in o + (o - blur),
+// clamped to a valid premultiplied colour.
+void blend_focus_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity, FocusTool tool,
+                     const float *blurred) {
+  for (int i = 0; i < n; ++i, px += 4) {
+    float s = (1.0f - p[i]) * opacity;
+    if (k) {
+      s = s * unorm8(k[i]);
+    }
+    if (s == 0.0f) {
+      continue;
+    }
+    const float a0 = unorm8(px[3]);
+    const float o[4] = {unorm8(px[0]) * a0, unorm8(px[1]) * a0, unorm8(px[2]) * a0, a0};
+    const float *b = blurred + static_cast<std::size_t>(i) * 4;
+    float t[4];
+    if (tool == FocusTool::Blur) {
+      for (int c = 0; c < 4; ++c) {
+        t[c] = b[c];
+      }
+    } else {
+      t[3] = std::min(std::max(2.0f * o[3] - b[3], 0.0f), 1.0f);
+      for (int c = 0; c < 3; ++c) {
+        t[c] = std::min(std::max(2.0f * o[c] - b[c], 0.0f), t[3]);
+      }
+    }
+    float r[4];
+    for (int c = 0; c < 4; ++c) {
+      r[c] = o[c] + (t[c] - o[c]) * s;
+    }
+    for (int c = 0; c < 3; ++c) {
+      px[c] = quantize8(r[3] > 0.0f ? std::min(r[c] / r[3], 1.0f) : 0.0f);
+    }
+    px[3] = quantize8(r[3]);
+  }
+}
+
 void blend_eraser_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity) {
   for (int i = 0; i < n; ++i, px += 4) {
     float m = 1.0f - p[i];
@@ -292,6 +369,10 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
       blend_eraser_row(px, row, k, cover.w, params.opacity);
     } else if (params.tone != ToneTool::None) {
       blend_tone_row(px, row, k, cover.w, params.opacity, params.tone, params.range);
+    } else if (params.focus != FocusTool::None) {
+      thread_local std::vector<float> blurred(static_cast<std::size_t>(kTileSize) * 4);
+      focus_row(*job.source, cover.x, y, cover.w, blurred.data());
+      blend_focus_row(px, row, k, cover.w, params.opacity, params.focus, blurred.data());
     } else if (job.source) {
       thread_local std::vector<std::uint8_t> src(static_cast<std::size_t>(kTileSize) * 4);
       source_row(*job.source, cover.x - params.clone_dx, y - params.clone_dy, cover.w, src.data());
@@ -598,8 +679,9 @@ IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool,
   }
   StrokeJob job;
   job.raster = &raster;
-  const Raster before = params.clone ? raster : Raster();
-  if (params.clone) {
+  const bool needs_source = params.clone || params.focus != FocusTool::None;
+  const Raster before = needs_source ? raster : Raster();
+  if (needs_source) {
     job.source = &before;
   }
   job.tiles_x = raster.tiles_x();

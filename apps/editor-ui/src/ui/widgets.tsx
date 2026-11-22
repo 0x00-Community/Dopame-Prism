@@ -68,6 +68,8 @@ const GLYPHS = {
   directSelect: 0xe11f,
   stamp: 0xe3bb,
   sparkles: 0xe412,
+  triangle: 0xe192,
+  blend: 0xe59c,
 } as const
 
 export type IconName = keyof typeof GLYPHS

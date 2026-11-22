@@ -24,7 +24,7 @@ export function grayOf(c: readonly [number, number, number]): number {
 function strokeCode(stroke: StrokeStyle): number {
   if (stroke.tool === 'eraser') return 2
   if (stroke.tool === 'clone') return 4
-  const tone = { dodge: 5, burn: 6, saturate: 7, desaturate: 8 } as const
+  const tone = { dodge: 5, burn: 6, saturate: 7, desaturate: 8, blur: 9, sharpen: 10 } as const
   if (stroke.tool in tone) return tone[stroke.tool as keyof typeof tone]
   return stroke.lockAlpha ? 3 : 1
 }
@@ -950,7 +950,7 @@ export class DocGpu implements DisplayBackend {
     }
     this.#pendingBake = job
     if (rect && id) await this.#resident(stroke.target === 'mask' ? 'mask' : 'pixels', id, rect)
-    const source = rect && id && stroke.cloneOffset ? cloneSourceRect(rect, stroke.cloneOffset, this.width, this.height) : null
+    const source = rect && id ? (focusHalo(stroke, rect, this.width, this.height) ?? (stroke.cloneOffset ? cloneSourceRect(rect, stroke.cloneOffset, this.width, this.height) : null)) : null
     if (source && id) await this.#resident('pixels', id, source)
     const out = job.run()
     if (this.#pendingBake === job) this.#pendingBake = null
@@ -1027,7 +1027,16 @@ export class DocGpu implements DisplayBackend {
       this.#copyRegion(encoder, this.#layers, slot, rect, scratch)
       // Clone Stamp: the layer at the source offset, aligned with `scratch`.
       let clone = scratch
-      if (stroke.cloneOffset) {
+      let color = strokeColor(stroke)
+      const halo = focusHalo(stroke, rect, this.width, this.height)
+      if (halo) {
+        // Blur / Sharpen read 2 px around the rect.
+        this.#layers.ensure(slot, halo, this.width, this.height)
+        clone = this.#scratch(halo, 'rgba8unorm')
+        scratches.push(clone)
+        this.#copyRegion(encoder, this.#layers, slot, halo, clone)
+        color = [rect.x - halo.x, rect.y - halo.y, halo.w, halo.h]
+      } else if (stroke.cloneOffset) {
         clone = this.#scratch(rect, 'rgba8unorm')
         scratches.push(clone)
         const [dx, dy] = stroke.cloneOffset
@@ -1039,7 +1048,7 @@ export class DocGpu implements DisplayBackend {
       const i32 = new Int32Array(data)
       u.set([rect.x, rect.y, rect.w, rect.h, this.width, this.height, strokeCode(stroke)], 0)
       f[7] = stroke.opacity
-      f.set(strokeColor(stroke), 8)
+      f.set(color, 8)
       u.set([this.#selBounds ? 1 : 0, slot], 12)
       i32.set(this.#selRect(), 16)
       device.queue.writeBuffer(this.#bakeUniform, 0, data)
@@ -1354,6 +1363,12 @@ export class DocGpu implements DisplayBackend {
 }
 
 // Where a Clone Stamp stroke over `rect` reads from, on the canvas (null when nowhere).
+// Blur / Sharpen: the stroke rect grown by the 5x5 kernel's reach, clipped to the canvas.
+function focusHalo(stroke: StrokeStyle, rect: Rect, width: number, height: number): Rect | null {
+  if (stroke.tool !== 'blur' && stroke.tool !== 'sharpen') return null
+  return intersect({ x: rect.x - 2, y: rect.y - 2, w: rect.w + 4, h: rect.h + 4 }, { x: 0, y: 0, w: width, h: height })
+}
+
 function cloneSourceRect(rect: Rect, offset: readonly [number, number], width: number, height: number): Rect | null {
   const r = intersect({ x: rect.x - offset[0], y: rect.y - offset[1], w: rect.w, h: rect.h }, { x: 0, y: 0, w: width, h: height })
   return r.w > 0 && r.h > 0 ? r : null

@@ -16,11 +16,15 @@ struct LayerMask;
 // Dodge / Burn / Sponge (protocol §5): the brush changes tone instead of painting.
 enum class ToneTool : std::uint8_t { None, Dodge, Burn, Saturate, Desaturate };
 enum class ToneRange : std::uint8_t { Shadows, Midtones, Highlights };
+// Blur / Sharpen (protocol §5): the brush mixes in a blurred or sharpened copy of the
+// layer as it was before the stroke.
+enum class FocusTool : std::uint8_t { None, Blur, Sharpen };
 
 struct StrokeParams {
   bool eraser = false;
   ToneTool tone = ToneTool::None;
   ToneRange range = ToneRange::Midtones;
+  FocusTool focus = FocusTool::None;
   // Clone Stamp: paint the layer's own pixels from (x - clone_dx, y - clone_dy), as
   // they were before the stroke, instead of `color`.
   bool clone = false;

@@ -379,6 +379,54 @@ TEST(dodge_burn_sponge_change_tone_only) {
   CHECK_EQ(tone("dodge", {{"range", "everything"}}, 20, 20).code(), std::string("INVALID_ARGUMENT"));
 }
 
+// Blur / Sharpen mix a 5x5 binomial blur of the layer before the stroke (or
+// o + (o - blur)) in by the coverage times the strength.
+TEST(blur_and_sharpen_tools) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  // Grey 100 left of x = 40, 150 from it on.
+  REQUIRE(d.commit({fill(bg, 100, 100, 100, 0, 0, 40, kH), fill(bg, 150, 150, 150, 40, 0, kW - 40, kH)}).ok());
+  auto focus = [&](const std::string &layer, const char *tool, double strength, double x, double y) {
+    return d.commit({op("stroke.apply", layer,
+                        {{"tool", tool}, {"size", 16}, {"hardness", 1.0}, {"opacity", strength}, {"dabs", {x, y}}})});
+  };
+  REQUIRE(focus(bg, "blur", 1.0, 40, 20).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  // x = 39 sees 150 at taps x = 40, 41 (weights 4 + 1): (100 * 11 + 150 * 5) / 16 = 115.6.
+  CHECK(std::abs(px(p, 39, 20, 0) - 116) <= 1);
+  CHECK(std::abs(px(p, 40, 20, 0) - 134) <= 1);
+  CHECK_EQ(px(p, 36, 20, 0), 100); // all taps on one side
+  CHECK_EQ(px(p, 40, 20, 3), 255);
+  CHECK_EQ(px(p, 40, 40, 0), 150); // outside the brush
+  // Sharpen at 50 %: x = 39 goes to 100 + (84.4 - 100) / 2, x = 40 to 150 + (165.6 - 150) / 2.
+  REQUIRE(focus(bg, "sharpen", 0.5, 40, 60).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 39, 60, 0) - 92) <= 1);
+  CHECK(std::abs(px(p, 40, 60, 0) - 158) <= 1);
+  CHECK_EQ(px(p, 36, 60, 0), 100);
+  // At the canvas corner the edge pixels repeat: an even area stays even and opaque.
+  REQUIRE(focus(bg, "blur", 1.0, 0, 0).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 0, 0, 0), 100);
+  CHECK_EQ(px(p, 0, 0, 3), 255);
+  // On a transparent layer the blur works on premultiplied colour: no dark fringe.
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Square"}})}).ok());
+  std::string top = env.snapshot(d.id)["nodes"][1]["id"];
+  REQUIRE(d.commit({fill(top, 255, 0, 0, 60, 20, 20, 20)}).ok());
+  REQUIRE(focus(top, "blur", 1.0, 60, 30).ok());
+  p = env.read_layer(d.id, top);
+  CHECK(std::abs(px(p, 59, 30, 3) - 80) <= 1); // 255 * 5 / 16
+  CHECK_EQ(px(p, 59, 30, 0), 255);
+  CHECK_EQ(px(p, 59, 30, 1), 0);
+  CHECK(std::abs(px(p, 60, 30, 3) - 175) <= 1); // 255 * 11 / 16
+  REQUIRE(d.commit({op("mask.add", bg, {{"from", "reveal_all"}})}).ok());
+  CHECK_EQ(d.commit({op("stroke.apply", bg, {{"tool", "blur"}, {"channel", "mask"}, {"size", 12}, {"dabs", {60, 20}}})})
+               .code(),
+           std::string("UNSUPPORTED"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);

@@ -395,7 +395,10 @@ const T = {
   cloneStamp: { id: 'cloneStamp', icon: 'stamp', label: 'Clone Stamp Tool', key: 'S' },
   dodge: { id: 'dodge', icon: 'sunDim', label: 'Dodge Tool', key: 'O' },
   burn: { id: 'burn', icon: 'flame', label: 'Burn Tool', key: 'O' },
-  sponge: { id: 'sponge', icon: 'droplet', label: 'Sponge Tool', key: 'O' },
+  sponge: { id: 'sponge', icon: 'blend', label: 'Sponge Tool', key: 'O' },
+  // Photoshop gives the Blur group no default shortcut.
+  blur: { id: 'blur', icon: 'droplet', label: 'Blur Tool', key: '' },
+  sharpen: { id: 'sharpen', icon: 'triangle', label: 'Sharpen Tool', key: '' },
   eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
   gradient: { id: 'gradient', icon: 'gradient', label: 'Gradient Tool', key: 'G' },
   bucket: { id: 'bucket', icon: 'bucket', label: 'Paint Bucket Tool', key: 'G' },
@@ -416,6 +419,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'clone', tools: [T.cloneStamp] },
   { key: 'eraser', tools: [T.eraser] },
   { key: 'fill', tools: [T.gradient, T.bucket] },
+  { key: 'blur', tools: [T.blur, T.sharpen] },
   { key: 'dodge', tools: [T.dodge, T.burn, T.sponge] },
   'separator',
   { key: 'pen', tools: [T.pen, T.addAnchor, T.deleteAnchor, T.convertPoint] },
@@ -431,7 +435,7 @@ export const TOOLS: readonly ToolDef[] = Object.values(T)
 
 export function toolForKey(letter: string, cycle: boolean): ToolId | null {
   for (const group of GROUPS) {
-    if (group === 'separator' || group.tools[0]!.key.toLowerCase() !== letter) continue
+    if (group === 'separator' || !group.tools[0]!.key || group.tools[0]!.key.toLowerCase() !== letter) continue
     const current = store.state.groupTool[group.key] ?? group.tools[0]!.id
     if (!cycle || group.tools.length === 1) return current
     const index = group.tools.findIndex((t) => t.id === current)
@@ -465,7 +469,7 @@ export function Toolbar() {
           <div key={group.key} className="tool-slot">
             <button
               className={active ? 'tool active' : 'tool'}
-              title={`${shown.label} (${shown.key})`}
+              title={shown.key ? `${shown.label} (${shown.key})` : shown.label}
               aria-label={shown.label}
               onPointerDown={(e) => {
                 if (e.button === 2 && many) {
@@ -688,6 +692,7 @@ export function OptionsBar() {
   const bucket = useApp((s) => s.bucket)
   const cloneAligned = useApp((s) => s.cloneAligned)
   const tone = useApp((s) => s.tone)
+  const focus = useApp((s) => s.focus)
   const cloneSource = useApp((s) => s.cloneSource)
   const gradient = useApp((s) => s.gradient)
   const select = useApp((s) => s.select)
@@ -748,6 +753,25 @@ export function OptionsBar() {
         <Icon name="chevronDown" size={10} />
       </span>
       <span className="options-divider" />
+      {tool === 'blur' || tool === 'sharpen' ? (
+        <>
+          <Field label="Size:">
+            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
+          </Field>
+          <Field label="Hardness:">
+            <Slider value={Math.round(brush.hardness * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ hardness: v / 100 })} width={90} />
+          </Field>
+          <span className="options-divider" />
+          <Field label="Mode:">
+            <span className="field-static">Normal</span>
+          </Field>
+          <Field label="Strength:">
+            <Slider value={Math.round(focus[tool] * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => store.set((s) => ({ focus: { ...s.focus, [tool]: v / 100 } }))} width={90} />
+          </Field>
+          <Check label="Sample All Layers" checked={false} disabled />
+          {tool === 'sharpen' ? <Check label="Protect Detail" checked={false} disabled /> : null}
+        </>
+      ) : null}
       {tool === 'dodge' || tool === 'burn' || tool === 'sponge' ? (
         <>
           <Field label="Size:">
