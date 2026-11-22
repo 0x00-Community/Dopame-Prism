@@ -13,6 +13,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace editor {
@@ -63,6 +64,7 @@ struct Document {
   DocState state;
   std::vector<HistoryEntry> history;
   std::size_t cursor = 0;
+  std::unordered_set<std::string> packed;
 };
 
 struct Affected {

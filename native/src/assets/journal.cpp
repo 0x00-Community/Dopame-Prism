@@ -4,7 +4,9 @@
 
 #include <cerrno>
 #include <cstring>
+#include <dirent.h>
 #include <fcntl.h>
+#include <memory>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -55,24 +57,33 @@ Journal::~Journal() { close_all(); }
 
 std::string Journal::path_for(const std::string &document_id) const { return dir_ + "/" + document_id + ".wal"; }
 
-int Journal::open_fd(const std::string &document_id) {
-  auto it = fds_.find(document_id);
+std::string Journal::pack_path(const std::string &document_id) const { return dir_ + "/" + document_id + ".pack"; }
+
+int Journal::open_file(const std::string &path) {
+  auto it = fds_.find(path);
   if (it != fds_.end()) {
     return it->second.get();
   }
   if (!make_dirs(dir_)) {
     fail(StatusCode::InternalError, "journal: cannot create " + dir_ + ": " + std::strerror(errno));
   }
-  std::string path = path_for(document_id);
   UniqueFd fd(::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600));
   if (!fd) {
     fail(StatusCode::InternalError, "journal: cannot open " + path + ": " + std::strerror(errno));
   }
-  return fds_.emplace(document_id, std::move(fd)).first->second.get();
+  return fds_.emplace(path, std::move(fd)).first->second.get();
+}
+
+void Journal::close_file(const std::string &path) {
+  auto it = fds_.find(path);
+  if (it != fds_.end()) {
+    ::fsync(it->second.get());
+    fds_.erase(it);
+  }
 }
 
 void Journal::append(const std::string &document_id, const std::string &line) {
-  int fd = open_fd(document_id);
+  int fd = open_file(path_for(document_id));
   std::string record = line;
   record.push_back('\n');
   off_t start = ::lseek(fd, 0, SEEK_END);
@@ -90,12 +101,41 @@ void Journal::append(const std::string &document_id, const std::string &line) {
   }
 }
 
-void Journal::close(const std::string &document_id) {
-  auto it = fds_.find(document_id);
-  if (it != fds_.end()) {
-    ::fsync(it->second.get());
-    fds_.erase(it);
+void Journal::store(const std::string &document_id, const std::vector<PackBlob> &blobs) {
+  if (blobs.empty()) {
+    return;
   }
+  int fd = open_file(pack_path(document_id));
+  off_t start = ::lseek(fd, 0, SEEK_END);
+  for (const PackBlob &b : blobs) {
+    std::uint8_t header[kPackHeader];
+    std::memcpy(header, kPackMagic, 4);
+    header[4] = static_cast<std::uint8_t>(b.kind);
+    std::memcpy(header + 5, b.digest.data(), 32);
+    const std::uint32_t n = static_cast<std::uint32_t>(b.size);
+    header[37] = static_cast<std::uint8_t>(n >> 24);
+    header[38] = static_cast<std::uint8_t>(n >> 16);
+    header[39] = static_cast<std::uint8_t>(n >> 8);
+    header[40] = static_cast<std::uint8_t>(n);
+    if (!write_all(fd, reinterpret_cast<const char *>(header), kPackHeader) ||
+        !write_all(fd, reinterpret_cast<const char *>(b.data), b.size)) {
+      int saved = errno;
+      if (start >= 0) {
+        (void)::ftruncate(fd, start);
+      }
+      fail(StatusCode::InternalError, std::string("journal: tile pack write failed: ") + std::strerror(saved));
+    }
+  }
+  while (::fsync(fd) != 0) {
+    if (errno != EINTR) {
+      fail(StatusCode::InternalError, std::string("journal: tile pack fsync failed: ") + std::strerror(errno));
+    }
+  }
+}
+
+void Journal::close(const std::string &document_id) {
+  close_file(path_for(document_id));
+  close_file(pack_path(document_id));
 }
 
 void Journal::close_all() {
@@ -103,6 +143,46 @@ void Journal::close_all() {
     ::fsync(entry.second.get());
   }
   fds_.clear();
+}
+
+void Journal::remove(const std::string &document_id) {
+  close(document_id);
+  ::unlink(path_for(document_id).c_str());
+  ::unlink(pack_path(document_id).c_str());
+}
+
+void Journal::rename(const std::string &from, const std::string &to) {
+  close(from);
+  if (::rename(path_for(from).c_str(), path_for(to).c_str()) != 0) {
+    fail(StatusCode::InternalError, "journal: cannot rename " + from + ": " + std::strerror(errno));
+  }
+  ::rename(pack_path(from).c_str(), pack_path(to).c_str());
+}
+
+void Journal::truncate(const std::string &document_id, std::uint64_t wal_bytes, std::uint64_t pack_bytes) {
+  close(document_id);
+  if (::truncate(path_for(document_id).c_str(), static_cast<off_t>(wal_bytes)) != 0) {
+    fail(StatusCode::InternalError, "journal: cannot truncate " + document_id + ": " + std::strerror(errno));
+  }
+  struct stat st{};
+  if (::stat(pack_path(document_id).c_str(), &st) == 0 && static_cast<std::uint64_t>(st.st_size) > pack_bytes) {
+    (void)::truncate(pack_path(document_id).c_str(), static_cast<off_t>(pack_bytes));
+  }
+}
+
+std::vector<std::string> Journal::list() const {
+  std::vector<std::string> out;
+  std::unique_ptr<DIR, int (*)(DIR *)> dir(::opendir(dir_.c_str()), ::closedir);
+  if (!dir) {
+    return out;
+  }
+  while (dirent *e = ::readdir(dir.get())) {
+    std::string name = e->d_name;
+    if (name.size() > 4 && name.compare(name.size() - 4, 4, ".wal") == 0) {
+      out.push_back(name.substr(0, name.size() - 4));
+    }
+  }
+  return out;
 }
 
 }

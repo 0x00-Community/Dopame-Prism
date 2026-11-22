@@ -46,6 +46,9 @@ public:
   Reply undo(const Json &payload);
   Reply redo(const Json &payload);
   Reply history(const Json &payload);
+  Reply journal_list(const Json &payload);
+  Reply journal_discard(const Json &payload);
+  Reply recover(const Json &payload);
 
   const Document *document(const std::string &id) const;
   ThreadPool &pool() { return pool_; }
@@ -57,10 +60,13 @@ private:
   Json hash_tiles(const std::vector<TileChange> &changes);
   Json selection_record(const DocState &from, const DocState &to);
   Json mask_records(const DocState &from, const DocState &to);
+  void persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected);
+  static Json nodes_json(const DocState &state);
   Reply step_history(const Json &payload, bool forward);
   std::vector<CompositeLayer> visible_layers(const Document &doc) const;
   std::vector<BinarySlice> binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary, MappedFile &mapped);
   std::unique_ptr<Document> new_document(const std::string &name, int width, int height);
+  void reserve_journal_ids();
 
   ThreadPool &pool_;
   Journal &journal_;

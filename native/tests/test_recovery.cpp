@@ -1,0 +1,275 @@
+#include "harness.hpp"
+#include "service_env.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace editor;
+using service_env::Call;
+using service_env::Env;
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+
+struct Stack {
+  ThreadPool pool{4};
+  Journal journal;
+  AssetStore assets;
+  Kernel kernel;
+  Service service;
+  int counter = 0;
+
+  explicit Stack(const std::string &dir) : journal(dir), assets(dir), kernel(pool, journal, assets), service(kernel) {}
+
+  Call call(const std::string &method, const Json &payload) {
+    Json req{{"protocol_version", "1.0"},
+             {"request_id", "q" + std::to_string(++counter)},
+             {"method", method},
+             {"payload", payload}};
+    InFrame in;
+    in.json = req.dump();
+    in.received = std::chrono::steady_clock::now();
+    OutFrame out = service.handle(in);
+    Call c;
+    c.response = Json::parse(out.json);
+    c.binary = out.binary;
+    return c;
+  }
+
+  Bytes read(const std::string &method, const Json &payload) {
+    Call c = call(method, payload);
+    return c.ok() ? Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size) : Bytes{};
+  }
+};
+
+Bytes file_bytes(const std::string &path) {
+  std::ifstream in(path, std::ios::binary);
+  return Bytes(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+void write_bytes(const std::string &path, const Bytes &bytes, std::size_t n) {
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(n));
+}
+
+struct Expected {
+  Json nodes;
+  std::map<std::string, Bytes> pixels;
+  std::map<std::string, Bytes> masks;
+  Bytes selection;
+  Bytes composite;
+  std::uint64_t revision = 0;
+};
+
+template <typename Caller> Expected capture(Caller &env, const std::string &doc) {
+  Expected e;
+  Json snap = env.call("document.snapshot", {{"document_id", doc}}).result();
+  e.revision = snap["revision"];
+  e.nodes = snap["nodes"];
+  const int w = snap["width"];
+  const int h = snap["height"];
+  Json full{{"x", 0}, {"y", 0}, {"w", w}, {"h", h}};
+  for (const Json &n : e.nodes) {
+    const std::string id = n["id"];
+    Call l = env.call("layer.read", {{"document_id", doc}, {"layer_id", id}});
+    e.pixels[id] = Bytes(l.binary.bytes(), l.binary.bytes() + l.binary.size);
+    if (n.contains("mask")) {
+      Call m = env.call("mask.read", {{"document_id", doc}, {"layer_id", id}, {"rect", full}});
+      e.masks[id] = Bytes(m.binary.bytes(), m.binary.bytes() + m.binary.size);
+    }
+  }
+  Call s = env.call("selection.read", {{"document_id", doc}, {"rect", full}});
+  e.selection = Bytes(s.binary.bytes(), s.binary.bytes() + s.binary.size);
+  Call c = env.call("composite.read", {{"document_id", doc}});
+  e.composite = Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  return e;
+}
+
+bool same_state(const Expected &a, const Expected &b) {
+  if (a.revision != b.revision || a.nodes.size() != b.nodes.size() || a.composite != b.composite ||
+      a.selection != b.selection || a.pixels != b.pixels || a.masks != b.masks) {
+    return false;
+  }
+  for (std::size_t i = 0; i < a.nodes.size(); ++i) {
+    for (const char *key : {"id", "name", "visible", "opacity", "blend_mode", "kind"}) {
+      if (a.nodes[i][key] != b.nodes[i][key]) {
+        return false;
+      }
+    }
+    if (a.nodes[i].contains("mask") != b.nodes[i].contains("mask") ||
+        a.nodes[i].contains("text") != b.nodes[i].contains("text")) {
+      return false;
+    }
+  }
+  return true;
+}
+
+Json sel_args(const char *kind, int x, int y, int w, int h) {
+  return {{"mode", "replace"},
+          {"shape", {{"kind", kind}, {"x", x}, {"y", y}, {"w", w}, {"h", h}}},
+          {"antialias", true},
+          {"feather", 0}};
+}
+
+}
+
+TEST(recovery_restores_the_last_state_and_keeps_journaling) {
+  Env env;
+  Json snap = env.create(700, 520);
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops, const Bytes &bin = {}) {
+    Call c = env.commit(doc, rev, std::move(ops), Json::object(), bin);
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  REQUIRE(commit({{{"op", "layer.create"}, {"args", {{"name", "Paint"}}}}}));
+  std::string paint = env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"][1]["id"];
+  REQUIRE(
+      commit({{{"op", "fill.apply"},
+               {"target_id", paint},
+               {"args", {{"color", {30, 120, 220, 160}}, {"rect", {{"x", 50}, {"y", 40}, {"w", 400}, {"h", 300}}}}}}}));
+  REQUIRE(commit({{{"op", "selection.set"}, {"args", sel_args("ellipse", 100, 80, 300, 220)}},
+                  {{"op", "mask.add"}, {"target_id", paint}, {"args", {{"from", "selection"}}}}}));
+  REQUIRE(commit({{{"op", "layer.blend.set"}, {"target_id", paint}, {"args", {{"mode", "multiply"}}}},
+                  {{"op", "layer.opacity.set"}, {"target_id", paint}, {"args", {{"opacity", 0.7}}}}}));
+  REQUIRE(commit({{{"op", "layer.create"}, {"args", {{"name", "Gone"}}}}}));
+  std::string gone = env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"][2]["id"];
+  REQUIRE(commit({{{"op", "layer.delete"}, {"target_id", gone}}}));
+  std::mt19937 rng(7);
+  Bytes text(30 * 20 * 4);
+  for (auto &v : text) {
+    v = static_cast<std::uint8_t>(rng());
+  }
+  Json spec{{"content", "Hi"}, {"font", "Inter"}, {"size", 20},    {"color", {0, 0, 0}}, {"x", 600},
+            {"y", 480},        {"align", "left"}, {"leading", 24}, {"antialias", true}};
+  REQUIRE(commit({{{"op", "text.create"},
+                   {"args",
+                    {{"name", "Type"},
+                     {"text", spec},
+                     {"rect", {{"x", 600}, {"y", 470}, {"w", 30}, {"h", 20}}},
+                     {"binary_index", 0}}}}},
+                 text));
+  REQUIRE(commit({{{"op", "canvas.crop"}, {"args", {{"x", 10}, {"y", 5}, {"w", 660}, {"h", 500}}}}}));
+  REQUIRE(commit({{{"op", "selection.set"}, {"args", sel_args("rect", 20, 30, 200, 100)}}}));
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
+  ++rev;
+  Expected before = capture(env, doc);
+
+  Stack second(env.dir);
+  Json listed = second.call("journal.list", Json::object()).result()["journals"];
+  REQUIRE(listed.size() == 1);
+  CHECK_EQ(listed[0]["journal_id"].get<std::string>(), doc);
+  CHECK_EQ(listed[0]["revision"].get<std::uint64_t>(), before.revision);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["recovery"]["discarded_bytes"].get<int>(), 0);
+  std::string doc2 = rec.result()["document_id"];
+  CHECK(doc2 != doc);
+  Expected after = capture(second, doc2);
+  CHECK(same_state(before, after));
+  CHECK(second.call("journal.list", Json::object()).result()["journals"].empty());
+
+  Json tx{{"schema_version", "1.0"},
+          {"transaction_id", "after-recovery"},
+          {"document_id", doc2},
+          {"expected_revision", after.revision},
+          {"origin", "human"},
+          {"label", "Fill"},
+          {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+          {"operations",
+           {{{"op", "fill.apply"},
+             {"target_id", paint},
+             {"args", {{"color", {250, 10, 10, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 64}, {"h", 64}}}}}}}}};
+  REQUIRE(second.call("edit.commit", {{"document_id", doc2}, {"transaction", tx}}).ok());
+  Expected edited = capture(second, doc2);
+  Stack third(env.dir);
+  Call again = third.call("document.recover", {{"journal_id", doc2}});
+  REQUIRE(again.ok());
+  CHECK(same_state(edited, capture(third, again.result()["document_id"].get<std::string>())));
+  CHECK(third.call("document.close", {{"document_id", again.result()["document_id"]}}).ok());
+  CHECK(third.call("journal.list", Json::object()).result()["journals"].empty());
+}
+
+TEST(recovery_after_a_torn_write_lands_on_the_last_complete_revision) {
+  Env env;
+  Json snap = env.create(520, 300);
+  std::string doc = snap["document_id"];
+  std::map<std::uint64_t, Bytes> composites;
+  composites[0] = env.read_composite(doc);
+  std::uint64_t rev = 0;
+  for (int i = 0; i < 4; ++i) {
+    Call c = env.commit(doc, rev,
+                        {{{"op", "fill.apply"},
+                          {"target_id", snap["nodes"][0]["id"]},
+                          {"args",
+                           {{"color", {40 * i, 200 - 40 * i, 90, 255}},
+                            {"rect", {{"x", 60 * i}, {"y", 30}, {"w", 200}, {"h", 200}}}}}}});
+    REQUIRE(c.ok());
+    rev = c.result()["revision"];
+    composites[rev] = env.read_composite(doc);
+  }
+  const std::string jdir = env.dir + "/journal";
+  const Bytes wal = file_bytes(jdir + "/" + doc + ".wal");
+  const Bytes pack = file_bytes(jdir + "/" + doc + ".pack");
+  std::vector<std::size_t> ends;
+  for (std::size_t i = 0; i < wal.size(); ++i) {
+    if (wal[i] == '\n') {
+      ends.push_back(i + 1);
+    }
+  }
+  REQUIRE(ends.size() == 5);
+  int checked = 0;
+  for (std::size_t cut = ends[2] + 1; cut <= wal.size(); cut += 7) {
+    const std::string dir = service_env::make_temp_dir();
+    std::filesystem::create_directories(dir + "/journal");
+    write_bytes(dir + "/journal/" + doc + ".wal", wal, cut);
+    write_bytes(dir + "/journal/" + doc + ".pack", pack, pack.size());
+    std::uint64_t expect = 0;
+    for (std::size_t k = 0; k < ends.size(); ++k) {
+      if (ends[k] <= cut) {
+        expect = k;
+      }
+    }
+    {
+      Stack s(dir);
+      Call rec = s.call("document.recover", {{"journal_id", doc}});
+      REQUIRE(rec.ok());
+      CHECK_EQ(rec.result()["revision"].get<std::uint64_t>(), expect);
+      CHECK(s.read("composite.read", {{"document_id", rec.result()["document_id"]}}) == composites[expect]);
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    ++checked;
+  }
+  CHECK(checked > 10);
+}
+
+TEST(recovery_refuses_a_journal_whose_tiles_are_missing) {
+  Env env;
+  Json snap = env.create(300, 300);
+  std::string doc = snap["document_id"];
+  REQUIRE(
+      env.commit(
+             doc, 0,
+             {{{"op", "fill.apply"}, {"target_id", snap["nodes"][0]["id"]}, {"args", {{"color", {9, 99, 199, 255}}}}}})
+          .ok());
+  const std::string pack = env.dir + "/journal/" + doc + ".pack";
+  const Bytes bytes = file_bytes(pack);
+  REQUIRE(bytes.size() > 1000);
+  write_bytes(pack, bytes, 600);
+  const auto wal_size = std::filesystem::file_size(env.dir + "/journal/" + doc + ".wal");
+  Stack s(env.dir);
+  Call rec = s.call("document.recover", {{"journal_id", doc}});
+  CHECK_EQ(rec.code(), std::string("INTERRUPTED"));
+  CHECK_EQ(std::filesystem::file_size(env.dir + "/journal/" + doc + ".wal"), wal_size);
+  CHECK(s.call("journal.list", Json::object()).result()["journals"].size() == 1);
+}

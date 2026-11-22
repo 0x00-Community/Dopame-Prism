@@ -1,0 +1,396 @@
+#include "editor/kernel.hpp"
+
+#include "editor/args.hpp"
+#include "editor/blend.hpp"
+#include "editor/layer_mask.hpp"
+#include "editor/selection.hpp"
+#include "editor/sha256.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include <sys/stat.h>
+
+namespace editor {
+
+namespace {
+
+using TileMap = std::map<std::pair<int, int>, std::string>;
+
+struct MaskReplay {
+  std::uint8_t value = 255;
+  bool enabled = true;
+  TileMap tiles;
+};
+
+struct Replay {
+  std::string name;
+  int width = 0;
+  int height = 0;
+  std::uint64_t revision = 0;
+  std::int64_t time_ms = 0;
+  Json nodes = Json::array();
+  std::map<std::string, TileMap> layers;
+  std::map<std::string, MaskReplay> masks;
+  bool selection = false;
+  std::uint64_t selection_generation = 0;
+  TileMap selection_tiles;
+  std::size_t records = 0;
+  std::uint64_t valid_bytes = 0;
+};
+
+struct PackEntry {
+  std::size_t offset = 0;
+  std::uint32_t size = 0;
+  Sha256Digest digest{};
+};
+
+bool file_exists(const std::string &path) {
+  struct stat st{};
+  return ::stat(path.c_str(), &st) == 0;
+}
+
+void apply_tile(TileMap &map, const Json &t) {
+  const std::pair<int, int> key{t.at("tx").get<int>(), t.at("ty").get<int>()};
+  const Json &sha = t.at("sha256");
+  if (sha.is_null()) {
+    map.erase(key);
+  } else {
+    map[key] = sha.get<std::string>();
+  }
+}
+
+void apply_tiles(TileMap &map, const Json &tiles) {
+  for (const Json &t : tiles) {
+    apply_tile(map, t);
+  }
+}
+
+Replay replay(const std::uint8_t *data, std::size_t size) {
+  Replay r;
+  std::size_t pos = 0;
+  const char *text = reinterpret_cast<const char *>(data);
+  while (pos < size) {
+    const void *found = std::memchr(text + pos, '\n', size - pos);
+    if (!found) {
+      break;
+    }
+    const std::size_t end = static_cast<std::size_t>(static_cast<const char *>(found) - text);
+    try {
+      const Json rec = Json::parse(text + pos, text + end);
+      if (!rec.is_object() || !rec.contains("revision")) {
+        break;
+      }
+      if (rec.contains("snapshot")) {
+        const Json &snap = rec.at("snapshot");
+        r.name = snap.at("name").get<std::string>();
+        r.width = snap.at("width").get<int>();
+        r.height = snap.at("height").get<int>();
+        r.nodes = snap.at("nodes");
+        r.layers.clear();
+        r.masks.clear();
+        r.selection = false;
+        r.selection_tiles.clear();
+      }
+      if (rec.contains("canvas")) {
+        r.width = rec.at("canvas").at("width").get<int>();
+        r.height = rec.at("canvas").at("height").get<int>();
+      }
+      if (rec.contains("tiles")) {
+        for (const Json &t : rec.at("tiles")) {
+          apply_tile(r.layers[t.at("layer_id").get<std::string>()], t);
+        }
+      }
+      if (rec.contains("masks")) {
+        for (const Json &m : rec.at("masks")) {
+          const std::string id = m.at("layer_id").get<std::string>();
+          if (m.contains("mask") && m.at("mask").is_null()) {
+            r.masks.erase(id);
+            continue;
+          }
+          MaskReplay &mask = r.masks[id];
+          mask.value = static_cast<std::uint8_t>(m.at("default").get<int>());
+          mask.enabled = m.at("enabled").get<bool>();
+          apply_tiles(mask.tiles, m.at("tiles"));
+        }
+      }
+      if (rec.contains("selection")) {
+        const Json &sel = rec.at("selection");
+        if (sel.is_null()) {
+          r.selection = false;
+          r.selection_tiles.clear();
+        } else {
+          r.selection = true;
+          r.selection_generation = sel.at("generation").get<std::uint64_t>();
+          apply_tiles(r.selection_tiles, sel.at("tiles"));
+        }
+      }
+      if (rec.contains("nodes")) {
+        r.nodes = rec.at("nodes");
+      }
+      std::map<std::string, TileMap> kept;
+      std::map<std::string, MaskReplay> kept_masks;
+      for (const Json &node : r.nodes) {
+        const std::string id = node.at("id").get<std::string>();
+        if (auto it = r.layers.find(id); it != r.layers.end()) {
+          kept[id] = std::move(it->second);
+        }
+        if (auto it = r.masks.find(id); it != r.masks.end() && node.contains("mask")) {
+          kept_masks[id] = std::move(it->second);
+        }
+      }
+      r.layers = std::move(kept);
+      r.masks = std::move(kept_masks);
+      r.revision = rec.at("revision").get<std::uint64_t>();
+      r.time_ms = rec.value("time_ms", std::int64_t{0});
+    } catch (const Json::exception &) {
+      break;
+    }
+    ++r.records;
+    pos = end + 1;
+    r.valid_bytes = pos;
+  }
+  return r;
+}
+
+std::map<std::string, PackEntry> index_pack(const std::uint8_t *data, std::size_t size, std::uint64_t &valid,
+                                            ThreadPool &pool) {
+  std::vector<PackEntry> entries;
+  std::size_t pos = 0;
+  while (pos + kPackHeader <= size && std::memcmp(data + pos, kPackMagic, 4) == 0) {
+    PackEntry e;
+    std::memcpy(e.digest.data(), data + pos + 5, 32);
+    e.size = (static_cast<std::uint32_t>(data[pos + 37]) << 24) | (static_cast<std::uint32_t>(data[pos + 38]) << 16) |
+             (static_cast<std::uint32_t>(data[pos + 39]) << 8) | data[pos + 40];
+    e.offset = pos + kPackHeader;
+    if (e.offset + e.size > size) {
+      break;
+    }
+    entries.push_back(e);
+    pos = e.offset + e.size;
+  }
+  std::vector<char> good(entries.size(), 0);
+  pool.parallel_for(entries.size(), [&](std::size_t i) {
+    good[i] = sha256(data + entries[i].offset, entries[i].size) == entries[i].digest ? 1 : 0;
+  });
+  std::map<std::string, PackEntry> index;
+  valid = 0;
+  for (std::size_t i = 0; i < entries.size() && good[i]; ++i) {
+    index.emplace(to_hex(entries[i].digest), entries[i]);
+    valid = entries[i].offset + entries[i].size;
+  }
+  return index;
+}
+
+IRect local_of(const IRect &r, int tx, int ty) { return {r.x - tx * kTileSize, r.y - ty * kTileSize, r.w, r.h}; }
+
+std::uint64_t numeric_id(const std::string &id, char prefix) {
+  if (id.size() < 2 || id[0] != prefix) {
+    return 0;
+  }
+  std::uint64_t n = 0;
+  for (std::size_t i = 1; i < id.size(); ++i) {
+    if (id[i] < '0' || id[i] > '9') {
+      return 0;
+    }
+    n = n * 10 + static_cast<std::uint64_t>(id[i] - '0');
+  }
+  return n;
+}
+
+}
+
+void Kernel::reserve_journal_ids() {
+  for (const std::string &id : journal_.list()) {
+    next_document_id_ = std::max(next_document_id_, numeric_id(id, 'D'));
+  }
+}
+
+Reply Kernel::journal_list(const Json &) {
+  Json out = Json::array();
+  for (const std::string &id : journal_.list()) {
+    if (docs_.count(id) != 0) {
+      continue;
+    }
+    MappedFile wal(journal_.path_for(id));
+    const Replay r = replay(wal.data(), wal.size());
+    if (r.records == 0) {
+      continue;
+    }
+    out.push_back(Json{{"journal_id", id},
+                       {"name", r.name},
+                       {"revision", r.revision},
+                       {"width", r.width},
+                       {"height", r.height},
+                       {"time_ms", r.time_ms},
+                       {"records", r.records},
+                       {"bytes", wal.size()},
+                       {"recoverable", file_exists(journal_.pack_path(id))}});
+  }
+  return {Json{{"journals", std::move(out)}}, {}};
+}
+
+Reply Kernel::journal_discard(const Json &payload) {
+  const std::string id = get_string(payload, "journal_id");
+  if (docs_.count(id) != 0) {
+    fail(StatusCode::InvalidArgument, "journal " + id + " belongs to an open document");
+  }
+  if (!file_exists(journal_.path_for(id))) {
+    fail(StatusCode::NotFound, "journal " + id + " not found");
+  }
+  journal_.remove(id);
+  return {Json::object(), {}};
+}
+
+Reply Kernel::recover(const Json &payload) {
+  const std::string old_id = get_string(payload, "journal_id");
+  if (docs_.count(old_id) != 0) {
+    fail(StatusCode::InvalidArgument, "journal " + old_id + " belongs to an open document");
+  }
+  if (!file_exists(journal_.path_for(old_id))) {
+    fail(StatusCode::NotFound, "journal " + old_id + " not found");
+  }
+  MappedFile wal(journal_.path_for(old_id));
+  const Replay r = replay(wal.data(), wal.size());
+  if (r.records == 0 || r.width <= 0 || r.height <= 0) {
+    fail(StatusCode::Interrupted, "journal " + old_id + " has no complete record");
+  }
+  MappedFile pack;
+  if (file_exists(journal_.pack_path(old_id))) {
+    pack = MappedFile(journal_.pack_path(old_id));
+  }
+  std::uint64_t pack_valid = 0;
+  const std::map<std::string, PackEntry> index = index_pack(pack.data(), pack.size(), pack_valid, pool_);
+  std::size_t missing = 0;
+  std::size_t restored = 0;
+  auto fetch = [&](const std::string &sha, std::size_t want) -> const PackEntry * {
+    auto it = index.find(sha);
+    if (it == index.end() || it->second.size != want) {
+      ++missing;
+      return nullptr;
+    }
+    ++restored;
+    return &it->second;
+  };
+  DocState state;
+  state.width = r.width;
+  state.height = r.height;
+  std::uint64_t clock = 0;
+  for (const Json &node : r.nodes) {
+    Layer layer;
+    layer.id = node.at("id").get<std::string>();
+    layer.name = node.at("name").get<std::string>();
+    layer.visible = node.at("visible").get<bool>();
+    layer.opacity = node.at("opacity").get<double>();
+    layer.generation = node.value("generation", std::uint64_t{0});
+    clock = std::max(clock, layer.generation);
+    BlendMode mode = BlendMode::Normal;
+    parse_blend_mode(node.at("blend_mode").get<std::string>(), mode);
+    layer.blend = mode;
+    if (node.contains("text")) {
+      layer.text = node.at("text");
+    }
+    layer.raster = Raster(r.width, r.height);
+    if (auto it = r.layers.find(layer.id); it != r.layers.end()) {
+      for (const auto &kv : it->second) {
+        const auto [tx, ty] = kv.first;
+        if (tx < 0 || ty < 0 || tx >= layer.raster.tiles_x() || ty >= layer.raster.tiles_y()) {
+          continue;
+        }
+        const PackEntry *e = fetch(kv.second, kTileBytes);
+        if (!e) {
+          continue;
+        }
+        TilePtr tile = make_zero_tile();
+        std::memcpy(tile->px, pack.data() + e->offset, kTileBytes);
+        tile->digest = e->digest;
+        tile->digest_valid = true;
+        if (!update_tile_bounds(*tile)) {
+          layer.raster.set_tile(tx, ty, std::move(tile));
+        }
+      }
+    }
+    if (node.contains("mask")) {
+      const Json &meta = node.at("mask");
+      LayerMask mask;
+      mask.value = static_cast<std::uint8_t>(meta.at("default").get<int>());
+      mask.enabled = meta.at("enabled").get<bool>();
+      mask.generation = meta.value("generation", std::uint64_t{0});
+      clock = std::max(clock, mask.generation);
+      Mask grid(r.width, r.height);
+      if (auto it = r.masks.find(layer.id); it != r.masks.end()) {
+        for (const auto &kv : it->second.tiles) {
+          const auto [tx, ty] = kv.first;
+          if (tx < 0 || ty < 0 || tx >= grid.tiles_x() || ty >= grid.tiles_y()) {
+            continue;
+          }
+          const PackEntry *e = fetch(kv.second, kMaskTilePixels);
+          if (!e) {
+            continue;
+          }
+          auto tile = std::make_shared<MaskTile>();
+          std::memcpy(tile->px, pack.data() + e->offset, kMaskTilePixels);
+          tile->digest = e->digest;
+          tile->digest_valid = true;
+          grid.set_tile(tx, ty,
+                        finish_mask_tile(std::move(tile), local_of(grid.tile_rect(tx, ty), tx, ty), mask.value));
+        }
+      }
+      mask.grid = std::make_shared<const Mask>(std::move(grid));
+      layer.mask = std::move(mask);
+    }
+    state.layers.push_back(std::move(layer));
+  }
+  if (r.selection) {
+    Mask grid(r.width, r.height);
+    for (const auto &kv : r.selection_tiles) {
+      const auto [tx, ty] = kv.first;
+      if (tx < 0 || ty < 0 || tx >= grid.tiles_x() || ty >= grid.tiles_y()) {
+        continue;
+      }
+      const PackEntry *e = fetch(kv.second, kMaskTilePixels);
+      if (!e) {
+        continue;
+      }
+      auto tile = std::make_shared<MaskTile>();
+      std::memcpy(tile->px, pack.data() + e->offset, kMaskTilePixels);
+      tile->digest = e->digest;
+      tile->digest_valid = true;
+      grid.set_tile(tx, ty, finish_mask_tile(std::move(tile), local_of(grid.tile_rect(tx, ty), tx, ty)));
+    }
+    state.selection = std::make_shared<const Mask>(std::move(grid));
+    state.selection_generation = r.selection_generation;
+    clock = std::max(clock, r.selection_generation);
+  }
+  if (missing > 0) {
+    fail(StatusCode::Interrupted, "journal " + old_id + " cannot be recovered: " + std::to_string(missing) +
+                                      " tiles are missing from its tile pack");
+  }
+  const std::uint64_t discarded = wal.size() - r.valid_bytes;
+  wal = MappedFile();
+  pack = MappedFile();
+  journal_.truncate(old_id, r.valid_bytes, pack_valid);
+  auto doc = std::make_unique<Document>();
+  doc->id = "D" + std::to_string(++next_document_id_);
+  doc->name = r.name;
+  doc->revision = r.revision;
+  doc->generation_clock = clock;
+  doc->state = std::move(state);
+  for (const auto &kv : index) {
+    doc->packed.insert(kv.first);
+  }
+  for (const Layer &l : doc->state.layers) {
+    next_layer_id_ = std::max(next_layer_id_, numeric_id(l.id, 'L'));
+  }
+  journal_.rename(old_id, doc->id);
+  Document &ref = *doc;
+  docs_[doc->id] = std::move(doc);
+  Json result = snapshot_json(ref);
+  result["recovery"] = Json{{"journal_id", old_id}, {"restored_revision", r.revision},
+                            {"records", r.records}, {"discarded_bytes", discarded},
+                            {"tiles", restored},    {"history", "not restored"}};
+  return {std::move(result), {}};
+}
+
+}

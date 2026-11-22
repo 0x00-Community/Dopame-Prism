@@ -42,6 +42,7 @@ add_library(editor_core STATIC
   src/document/document.cpp
   src/document/transaction.cpp
   src/document/psd_document.cpp
+  src/document/recovery.cpp
   src/document/ops/op_context.cpp
   src/document/ops/layer_ops.cpp
   src/document/ops/paint_ops.cpp
@@ -96,6 +97,7 @@ add_executable(editor_tests
   tests/test_assets.cpp
   tests/test_filter.cpp
   tests/test_psd.cpp
+  tests/test_recovery.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 add_test(NAME unit COMMAND editor_tests)

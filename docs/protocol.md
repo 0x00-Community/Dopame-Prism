@@ -54,7 +54,10 @@ Side-effecting methods (`document.create`, `document.open_png`, `document.open`,
 | `document.open_png` | `{name}` | snapshot | in: PNG bytes (small files only; the page uses `document.open` for every file) |
 | `document.open` | `{name, asset_id}` | snapshot, plus `import_report` for PSD (§3.2) | — (the pixels come from a committed asset, PNG, JPEG or PSD/PSB, §3.1) |
 | `document.snapshot` | `{document_id}` | snapshot | — |
-| `document.close` | `{document_id}` | `{}` | — |
+| `document.close` | `{document_id}` | `{}` | — (also deletes the document's journal and tile pack, §7) |
+| `journal.list` | `{}` | `{journals: [{journal_id, name, revision, width, height, time_ms, records, bytes, recoverable}]}` | — (journals of documents that are not open, e.g. left by a crashed worker, §7) |
+| `document.recover` | `{journal_id}` | snapshot (new `document_id`) plus `recovery: {journal_id, restored_revision, records, discarded_bytes, tiles, history: "not restored"}` | — (§7) |
+| `journal.discard` | `{journal_id}` | `{}` | — |
 | `document.export_png` | `{document_id}` | `{width, height, bytes}` | out: PNG of the composite (≤ `max_bin`) |
 | `document.export` | `{document_id, format: "png" \| "jpeg" \| "psd", quality?: 1..100 (default 90), name?}` | AssetRef plus `{width, height, format}`, plus `export_report` for PSD (§3.2) | — (read the bytes with `asset.read`, §3.1) |
 | `asset.begin` | `{name?, mime?, size, chunk_bytes?}` | `{asset_id, chunk_bytes, chunks, lease_ms}` | — |
@@ -365,7 +368,17 @@ Co  = ao > 0 ? (as Cs' + ab Cb (1 - as)) / ao : 0
 
 Each committed transaction is one history entry. Undo restores the exact pre-transaction pixels (copy-on-write tile snapshots) and structure; redo reapplies the stored result. A new commit after an undo drops the redo branch. `history.list` returns entries and the cursor (number of applied entries). Undo/redo also bump `revision` (the revision always increases; it is never reused). Undo receipts carry `affected` like commits.
 
-The journal (SPEC-10 M1) appends every committed transaction (control JSON plus the SHA-256 of each written tile) to `<data-dir>/journal/<document_id>.wal` and flushes (`fsync`) before the receipt is sent. `<data-dir>` comes from the worker's `--data-dir` argument (the Backend passes `ACDE_APP_DATA` or a temp directory). Recovery from the journal is not implemented in v1.
+The journal (SPEC-10) has two files per document in `<data-dir>/journal/`. `<data-dir>` comes from the worker's `--data-dir` argument; the Backend passes `ACDE_APP_DATA` or a temp directory, and a restarted worker gets the same one.
+- `<document_id>.pack`: an append-only, content-addressed tile store. Each blob is `"DPK1" · kind (u8: 0 RGBA tile, 1 mask/selection tile) · sha256 (32 bytes) · length (u32 BE) · bytes`.
+- `<document_id>.wal`: one JSON record per line, for create/open, every commit, undo and redo. A record holds the control JSON, the SHA-256 of every changed layer, mask and selection tile, canvas changes, and `nodes` (the layer list after the step).
+
+For each step the worker first appends the tiles it has not stored yet to the pack and `fsync`s it. Then it appends the record and `fsync`s, and only then sends the receipt. A crash at any point therefore leaves either the complete old revision or the complete new one. A torn record has no trailing newline or doesn't parse; a torn blob fails its length or hash check. Orphan blobs from a crash between the two `fsync`s are harmless.
+
+Document ids continue after the largest existing journal id, so a restarted worker never reuses a crashed worker's files. `document.close` deletes both files.
+
+`document.recover {journal_id}` replays the complete records. It discards and truncates a torn tail, verifies the SHA-256 of every pack blob, and rebuilds layers, masks and the selection from the last record. If any referenced tile is missing it answers `INTERRUPTED` and leaves the files untouched. On success the document gets a new id, the files are renamed to it, and journaling continues on them. The revision is kept; the undo history is not.
+
+The page calls `document.recover` for every open document when the backend restarts a crashed worker (it detects "worker exited" errors and `NOT_FOUND document …`). At startup it offers the documents from `journal.list` in a Recover Documents dialog. Journals written before the tile pack existed are listed with `recoverable: false`. There is no checkpointing or compaction yet: recovery replays every record, and the pack grows with every changed tile.
 
 ## 8. Limits
 

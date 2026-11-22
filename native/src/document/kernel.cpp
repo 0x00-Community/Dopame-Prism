@@ -157,7 +157,9 @@ Json read_result(const IRect &rect) {
 }
 
 Kernel::Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets)
-    : pool_(pool), journal_(journal), assets_(assets) {}
+    : pool_(pool), journal_(journal), assets_(assets) {
+  reserve_journal_ids();
+}
 
 const Document *Kernel::document(const std::string &id) const {
   auto it = docs_.find(id);
@@ -299,6 +301,69 @@ Json Kernel::mask_records(const DocState &from, const DocState &to) {
   return out;
 }
 
+Json Kernel::nodes_json(const DocState &state) {
+  Json nodes = Json::array();
+  for (const Layer &l : state.layers) {
+    nodes.push_back(layer_json(l));
+  }
+  return nodes;
+}
+
+void Kernel::persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected) {
+  std::vector<PackBlob> blobs;
+  std::vector<std::string> fresh;
+  auto add = [&](PackKind kind, const std::array<std::uint8_t, 32> &digest, const std::uint8_t *data,
+                 std::size_t size) {
+    std::string hex = to_hex(digest);
+    if (doc.packed.count(hex) != 0 || std::find(fresh.begin(), fresh.end(), hex) != fresh.end()) {
+      return;
+    }
+    fresh.push_back(std::move(hex));
+    blobs.push_back(PackBlob{kind, digest, data, size});
+  };
+  for (const TileChange &c : changed_tiles(from, to, affected)) {
+    if (c.tile && c.tile->digest_valid) {
+      add(PackKind::RasterTile, c.tile->digest, c.tile->px, kTileBytes);
+    }
+  }
+  if (affected.selection && to.selection) {
+    for (const MaskTileChange &c : changed_mask_tiles(from, to)) {
+      if (c.tile && c.tile->digest_valid) {
+        add(PackKind::MaskTile, c.tile->digest, c.tile->px, kMaskTilePixels);
+      }
+    }
+  }
+  for (const Layer &l : to.layers) {
+    if (!l.mask) {
+      continue;
+    }
+    int prev = find_layer(from, l.id);
+    const LayerMask *before = prev >= 0 && from.layers[static_cast<std::size_t>(prev)].mask
+                                  ? &*from.layers[static_cast<std::size_t>(prev)].mask
+                                  : nullptr;
+    if (same_layer_mask(before, &*l.mask)) {
+      continue;
+    }
+    const Mask &grid = *l.mask->grid;
+    const Mask *old = before ? before->grid.get() : nullptr;
+    if (old && (old->width() != grid.width() || old->height() != grid.height())) {
+      old = nullptr;
+    }
+    for (int ty = 0; ty < grid.tiles_y(); ++ty) {
+      for (int tx = 0; tx < grid.tiles_x(); ++tx) {
+        const MaskTile *t = grid.tile(tx, ty);
+        if (t && t->digest_valid && (!old || old->tile_ptr(tx, ty) != grid.tile_ptr(tx, ty))) {
+          add(PackKind::MaskTile, t->digest, t->px, kMaskTilePixels);
+        }
+      }
+    }
+  }
+  journal_.store(doc.id, blobs);
+  for (std::string &hex : fresh) {
+    doc.packed.insert(std::move(hex));
+  }
+}
+
 Document &Kernel::install_document(std::unique_ptr<Document> doc, const std::string &kind) {
   Affected all;
   for (const Layer &l : doc->state.layers) {
@@ -312,6 +377,11 @@ Document &Kernel::install_document(std::unique_ptr<Document> doc, const std::str
               {"tile_size", kTileSize},
               {"snapshot", snapshot_json(*doc)},
               {"tiles", hash_tiles(changed_tiles(DocState{}, doc->state, all))}};
+  Json masks = mask_records(DocState{}, doc->state);
+  if (!masks.empty()) {
+    record["masks"] = std::move(masks);
+  }
+  persist(*doc, DocState{}, doc->state, all);
   journal_.append(doc->id, dump_line(record));
   Document &ref = *doc;
   docs_[doc->id] = std::move(doc);
@@ -464,7 +534,7 @@ std::vector<BinarySlice> Kernel::binaries_for(const Json &ops, const std::vector
 Reply Kernel::close_document(const Json &payload) {
   Document &doc = document_for(payload);
   std::string id = doc.id;
-  journal_.close(id);
+  journal_.remove(id);
   docs_.erase(id);
   return {Json::object(), {}};
 }
@@ -788,6 +858,7 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   if (!masks.empty()) {
     record["masks"] = std::move(masks);
   }
+  record["nodes"] = nodes_json(outcome.state);
   HistoryEntry entry;
   entry.transaction_id = header.transaction_id;
   entry.label = header.label;
@@ -798,6 +869,7 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   entry.mask_rects = std::move(outcome.mask_rects);
   entry.touched = std::move(outcome.touched);
   doc.history.reserve(doc.cursor + 1);
+  persist(doc, doc.state, outcome.state, affected);
   journal_.append(doc.id, dump_line(record));
 
   static_assert(std::is_nothrow_move_assignable<DocState>::value, "commit must not throw after the journal append");
@@ -849,6 +921,8 @@ Reply Kernel::step_history(const Json &payload, bool forward) {
   if (!masks.empty()) {
     record["masks"] = std::move(masks);
   }
+  record["nodes"] = nodes_json(target);
+  persist(doc, doc.state, target, affected);
   journal_.append(doc.id, dump_line(record));
   doc.state = std::move(target);
   doc.cursor = forward ? doc.cursor + 1 : doc.cursor - 1;

@@ -497,6 +497,18 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - **测量**（Apple M4，10 线程，8192² 照片 + 一个带蒙版的笔迹图层，噪声内容 RLE 压不下去）：导出 1355 ms，文件 399 MB；打开同一文件 660 ms；页面下载 707 ms。
 - **对照检查**（`tools/psd-check.py`，用 psd-tools 1.11 独立解码）：系统自带的 23 个 Photoshop 文件逐图层像素全部相同，可见性（含隐藏的组）与名字一致；Worker 导出的 PSD 由 psd-tools 读回，名字、可见性、不透明度、混合模式、图层像素都一致，合成图（白底合成后）差 ≤ 1；psd-tools 生成的 raw / RLE / ZIP / ZIP 预测文件也都通过。与文件里 Photoshop 自己的合成图相比，22 个不同文件中有 20 个差 ≤ 3；其余两个是报告里列出的损失（矢量蒙版和剪贴组、图层效果）。
 
+### 6.21 Journal 恢复（protocol §7，SPEC-10）
+
+- **写入顺序**：`persist`（kernel.cpp）找出这一步引用、而本文档的 pack 里还没有的瓦片（图层瓦片、选区和蒙版瓦片），一次追加并 `fsync`；然后 `journal_.append` 写记录并 `fsync`；最后回执。崩溃只会落在三个位置：pack 写到一半（对应的记录不存在）、pack 已落盘但记录没写（多出孤立的 blob）、记录写到一半（没有换行，或 JSON 解析失败）。三种情况重放结果都是完整的旧版本。
+- **记录**：在原有的瓦片摘要之外，新增 `nodes`（这一步之后的图层列表：`layer_json`），安装记录（create / open）新增 `masks`（PSD 打开时带的蒙版）。
+- **恢复**（recovery.cpp）：`replay` 逐行解析，维护每个图层、蒙版、选区的“位置 → sha”表，遇到第一条不完整的记录就停。`index_pack` 顺序扫描 pack，并行校验每个 blob 的 SHA-256，遇到第一个坏的就停。重建时瓦片从 pack 里复制，图层瓦片经 `update_tile_bounds` 去掉空瓦片，蒙版瓦片经 `finish_mask_tile` 按缺省值处理。缺瓦片时报错，不改动文件；成功则把两个文件截到有效长度，再改名为新的文档 id。
+- **id**：`Kernel` 构造时 `reserve_journal_ids` 让 `next_document_id_` 从现有最大的 journal id 往后数，重启后的 Worker 不会覆盖崩溃前的文件。
+- **测试**（`test_recovery.cpp`）：
+  - 同一个数据目录换一套 Journal / Kernel / Service（等于重启）后，`journal.list` 列出文档；恢复后快照、图层像素、蒙版字节、选区字节与合成都与崩溃前相同。覆盖的操作：新建图层、半透明填充、选区蒙版、混合与不透明度、删除图层、文字图层、裁剪、选区、撤销。在恢复后的文档上继续提交、再“重启”一次、再恢复，结果仍然一致；关闭后 journal 消失。
+  - 把 journal 截在最后两条记录内的每个 7 字节偏移上（14 种截断），恢复出的 revision 都是最后一条完整记录的 revision，合成与当时逐字节相同。
+  - pack 被截断、缺瓦片时返回 `INTERRUPTED`，wal 不变，仍可在 `journal.list` 里看到。
+- **代价**：8192² 打开多写 256 MiB 的 pack 并 `fsync`：smooth 356 → 411 ms，noisy 604 → 647 ms，JPEG 427 → 474 ms（新旧二进制交替各两次）。一笔笔刷提交的 Worker 时间约 1.0 → 1.5 ms。
+
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
@@ -954,7 +966,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 - 图像大小与非对齐的画布大小会给每个非均匀图层分配一整套新瓦片（无法与旧状态共享），它们和旧网格一起留在历史里：4096² 照片层每做一次约多 64–100 MiB；没有按内存预算检查或裁剪。
 - 历史条数不设上限，内存随“改过的瓦片”增长（COW 只存变化的瓦片；4096² 上一笔 2000 印点约 48 块 = 12 MiB）。没有按内存预算裁剪历史。
 - PSD：未知的附加信息块不回写（STD-021 的“未知块往返”）；不导出 PSB（超过 4 GiB 的图层数据会被拒绝，画布上限 16384² 时实际碰不到）；读入时一个图层整块解码在内存里（8192² 图层约 256 MiB 临时内存）；CMYK、Lab、索引色、32 位不支持。
-- journal 只写不读：v1 不做恢复（protocol §7）。`fsync` 在 macOS 上不等于落到盘片（需要 `F_FULLFSYNC`，慢一个数量级），这里按协议用 `fsync`。
+- journal 没有检查点和压缩：恢复时从头重放所有记录，pack 里每个改过的瓦片版本都会留下（protocol §7）。撤销历史不恢复。`fsync` 在 macOS 上不等于落到盘片（需要 `F_FULLFSYNC`，慢一个数量级），这里按协议用 `fsync`。
 - `deadline_ms` 只在开始执行前检查；执行中的操作不可中断，`job.cancel` 恒返回 `false`。
 - 只有 `raster` 与 `text` 图层；没有组、调整层。文字图层的像素全部由页面渲染，Worker 不排版、不检查像素与 `text` 是否一致。`parent_id` 恒为 `null`。蒙版只有图层蒙版：没有矢量蒙版、剪贴蒙版、蒙版的“链接”开关（`layer.translate` / `layer.transform` 总是带着蒙版，`pixels.move` 总是不动蒙版）、蒙版属性面板的浓度 / 羽化。
 - 色彩：只有 sRGB 编码值上的合成（`blend_space: srgb-nonlinear`），不做色彩管理；打开 PNG 时忽略嵌入的 ICC / gAMA。

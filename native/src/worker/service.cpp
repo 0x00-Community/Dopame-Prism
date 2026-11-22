@@ -39,7 +39,7 @@ constexpr double kHeavyRequestMs = 50.0;
 bool heavy_method(const std::string &method) {
   return method == "document.open" || method == "document.open_png" || method == "document.close" ||
          method == "document.export" || method == "document.export_png" || method == "asset.commit" ||
-         method == "asset.release";
+         method == "asset.release" || method == "document.recover";
 }
 
 double elapsed_ms(std::chrono::steady_clock::time_point since) {
@@ -51,7 +51,8 @@ double elapsed_ms(std::chrono::steady_clock::time_point since) {
 bool side_effecting_method(const std::string &method) {
   return method == "document.create" || method == "document.open_png" || method == "document.open" ||
          method == "document.export" || method == "asset.begin" || method == "asset.commit" ||
-         method == "edit.commit" || method == "edit.undo" || method == "edit.redo";
+         method == "edit.commit" || method == "edit.undo" || method == "edit.redo" || method == "document.recover" ||
+         method == "journal.discard";
 }
 
 Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbose) {
@@ -79,6 +80,9 @@ Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbo
   handlers_["asset.abort"] = handlers_["asset.release"];
   handlers_["document.snapshot"] = [this](const Json &p, const InFrame &) { return kernel_.snapshot(p); };
   handlers_["document.close"] = [this](const Json &p, const InFrame &) { return kernel_.close_document(p); };
+  handlers_["journal.list"] = [this](const Json &p, const InFrame &) { return kernel_.journal_list(p); };
+  handlers_["journal.discard"] = [this](const Json &p, const InFrame &) { return kernel_.journal_discard(p); };
+  handlers_["document.recover"] = [this](const Json &p, const InFrame &) { return kernel_.recover(p); };
   handlers_["document.export_png"] = [this](const Json &p, const InFrame &) { return kernel_.export_png(p); };
   handlers_["layer.read"] = [this](const Json &p, const InFrame &) { return kernel_.layer_read(p); };
   handlers_["composite.read"] = [this](const Json &p, const InFrame &) { return kernel_.composite_read(p); };
