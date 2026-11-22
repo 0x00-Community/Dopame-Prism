@@ -251,7 +251,7 @@ export class DocGpu implements DisplayBackend {
     this.#stampUniform = uniform('stamp', 64)
     this.#compositeUniform = uniform('composite', COMPOSITE_PARAMS.size)
     this.#bakeUniform = uniform('bake', 80)
-    this.#viewUniform = uniform('view', 160)
+    this.#viewUniform = uniform('view', 192)
   }
 
   get memoryBytes(): number {
@@ -1238,7 +1238,7 @@ export class DocGpu implements DisplayBackend {
     this.#updateRegion(view, canvas.width, canvas.height)
     this.#residency()
     this.#encodeComposite(encoder)
-    const data = new ArrayBuffer(160)
+    const data = new ArrayBuffer(192)
     const f = new Float32Array(data)
     const u = new Uint32Array(data)
     const sel = this.#selBounds
@@ -1252,6 +1252,10 @@ export class DocGpu implements DisplayBackend {
     u[22] = view.line ? 1 : 0
     if (view.line) f.set([view.line.x0, view.line.y0, view.line.x1, view.line.y1], 24)
     f.set(view.selectionOffset, 28)
+    if (view.selectionInverse) {
+      f.set(view.selectionInverse.slice(0, 6), 40)
+      u[46] = 1
+    }
     const region = this.#region
     if (region) f.set([region.x, region.y, region.w, region.h, 2 ** region.level], 32)
     device.queue.writeBuffer(this.#viewUniform, 0, data)

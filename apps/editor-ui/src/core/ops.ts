@@ -95,6 +95,7 @@ export interface OpArgs {
     readonly sample?: 'composite' | 'layer'
     readonly mode?: SelectionMode
   }
+  'selection.transform': { readonly matrix: readonly number[]; readonly resample: Resample }
   'selection.modify': { readonly kind: 'expand' | 'contract' | 'border' | 'smooth'; readonly radius: number }
   'stroke.selection': { readonly width: number; readonly color: readonly [number, number, number]; readonly location: 'inside' | 'center' | 'outside'; readonly opacity?: number }
   'selection.load': { readonly channel_id: string; readonly invert?: boolean; readonly mode?: SelectionMode }
@@ -167,6 +168,7 @@ const OP_TABLE: Record<OpName, true> = {
   'selection.reselect': true,
   'selection.color_range': true,
   'selection.modify': true,
+  'selection.transform': true,
   'stroke.selection': true,
   'selection.load': true,
   'channel.save': true,

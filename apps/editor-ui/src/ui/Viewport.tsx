@@ -7,7 +7,7 @@ import type { DocumentSession } from '../core/session.ts'
 import type { LockName } from '../core/types.ts'
 import { store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
 import { DabPath } from '../tools/dabs.ts'
-import { HANDLES, handlePoint, inside, scaleBy, centre } from '../tools/affine.ts'
+import { HANDLES, handlePoint, inside, scaleBy, centre, forward, invert } from '../tools/affine.ts'
 import { Rulers } from './Rulers.tsx'
 import { CropOverlay, cropHandleAt } from './CropOverlay.tsx'
 import { TextOverlay } from './TextOverlay.tsx'
@@ -150,6 +150,7 @@ export function Viewport() {
         dpr: actions.viewport.dpr,
         selectionOffset: store.state.draft?.kind === 'move' ? [store.state.draft.dx, store.state.draft.dy] : [0, 0],
         hideSelection: !!store.state.transform?.selection,
+        selectionInverse: store.state.transform?.outline ? invert(forward(store.state.transform)) : null,
         cursor: brushy && c && !spaceDown.current ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: settings.size / 2 } : null,
         line: guide.current,
         time: time / 1000,

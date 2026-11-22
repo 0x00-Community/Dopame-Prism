@@ -1101,7 +1101,18 @@ export function beginTransform(): void {
   viewport.invalidate()
 }
 
-function clearTransformPreview(doc: DocumentSession, current: { readonly layerId: string; readonly selection?: boolean }): void {
+// Select > Transform Selection: the Free Transform box on the selection; the ants
+// follow live (the display's selection matrix) and the commit moves only the selection.
+export function beginTransformSelection(): void {
+  const doc = store.doc
+  const sel = doc?.selection
+  if (!doc || !sel || doc.quickMask) return
+  store.set({ transform: { layerId: '', bounds: { ...sel }, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0, outline: true }, menu: null })
+  viewport.invalidate()
+}
+
+function clearTransformPreview(doc: DocumentSession, current: { readonly layerId: string; readonly selection?: boolean; readonly outline?: boolean }): void {
+  if (current.outline) return
   if (current.selection) doc.display.setFloat(null)
   else doc.display.setTransform(current.layerId, null)
 }
@@ -1110,10 +1121,12 @@ export function updateTransform(parts: TransformParts): void {
   const doc = store.doc
   const current = store.state.transform
   if (!doc || !current) return
-  const next = { ...parts, layerId: current.layerId, ...(current.selection ? { selection: true } : {}) }
+  const next = { ...current, ...parts, layerId: current.layerId }
   store.set({ transform: next })
   const inverse = invert(forward(next))
-  if (inverse && current.selection) doc.display.setFloat({ dx: 0, dy: 0, fill: backgroundFill(doc, current.layerId), inverse })
+  if (current.outline) {
+    // The frame reads the matrix from the store.
+  } else if (inverse && current.selection) doc.display.setFloat({ dx: 0, dy: 0, fill: backgroundFill(doc, current.layerId), inverse })
   else if (inverse) doc.display.setTransform(current.layerId, inverse, true)
   viewport.invalidate()
 }
@@ -1136,6 +1149,10 @@ export function commitTransform(): void {
   if (identity) {
     clearTransformPreview(doc, current)
     viewport.invalidate()
+    return
+  }
+  if (current.outline) {
+    void guarded(() => doc.commit('Transform Selection', [op('selection.transform', '', { matrix: [...m], resample: 'bilinear' })])).finally(() => viewport.invalidate())
     return
   }
   const fill = current.selection ? backgroundFill(doc, current.layerId) : null

@@ -929,6 +929,10 @@ struct View {
   vp0: f32,
   vp1: f32,
   vp2: f32,
+  selM: vec4<f32>,
+  selT: vec2<f32>,
+  selXf: u32,
+  vp3: u32,
 }
 
 @group(0) @binding(0) var image: texture_2d<f32>;
@@ -937,7 +941,11 @@ struct View {
 @group(0) @binding(3) var sel: texture_2d<f32>;
 
 fn selectedAt(doc: vec2<f32>) -> bool {
-  let q = vec2<i32>(floor(doc - V.selOffset));
+  var q = vec2<i32>(floor(doc - V.selOffset));
+  if (V.selXf != 0u) {
+    // Transform Selection preview: back through the inverse matrix.
+    q = vec2<i32>(floor(vec2<f32>(V.selM.x * doc.x + V.selM.z * doc.y + V.selT.x, V.selM.y * doc.x + V.selM.w * doc.y + V.selT.y)));
+  }
   if (any(q < vec2<i32>(V.selMin)) || any(q >= vec2<i32>(V.selMax))) { return false; }
   return textureLoad(sel, q - vec2<i32>(V.selMin), 0).r >= 0.5;
 }
@@ -997,7 +1005,7 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let step = 1.0 / (V.zoom * V.dpr);
     let lo = (V.selMin + V.selOffset - vec2<f32>(1.0)) * V.zoom * V.dpr + V.pan;
     let hi = (V.selMax + V.selOffset + vec2<f32>(1.0)) * V.zoom * V.dpr + V.pan;
-    if (all(screen >= lo) && all(screen <= hi)) {
+    if (V.selXf != 0u || (all(screen >= lo) && all(screen <= hi))) {
       let here = selectedAt(doc);
       let onEdge = here != selectedAt(doc + vec2<f32>(step, 0.0)) || here != selectedAt(doc + vec2<f32>(0.0, step)) || here != selectedAt(doc + vec2<f32>(step, step));
       if (onEdge) { color = vec3<f32>(ants(screen)); }

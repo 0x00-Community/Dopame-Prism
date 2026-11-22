@@ -1,6 +1,7 @@
 import { perf } from '../core/perf.ts'
 import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../core/display.ts'
 import type { Rect, StrokeStyle } from '../core/types.ts'
+import { invert, type Affine } from '../tools/affine.ts'
 
 const TILE = 256
 const MAX_LEVEL = 4
@@ -442,6 +443,16 @@ export class CpuDisplay implements DisplayBackend {
     const s = view.zoom * view.dpr
     const [ox, oy] = view.selectionOffset
     ctx.imageSmoothingEnabled = false
+    const fwd = view.selectionInverse ? invert(view.selectionInverse as Affine) : null
+    if (fwd) {
+      // Transform Selection preview: the outline image through the forward matrix.
+      ctx.save()
+      ctx.setTransform(s, 0, 0, s, view.panX, view.panY)
+      ctx.transform(fwd[0], fwd[1], fwd[2], fwd[3], fwd[4], fwd[5])
+      ctx.drawImage(sel.canvas, sel.rect.x - 1 / sel.scale, sel.rect.y - 1 / sel.scale, sel.canvas.width / sel.scale, sel.canvas.height / sel.scale)
+      ctx.restore()
+      return
+    }
     const x = view.panX + (sel.rect.x + ox - 1 / sel.scale) * s
     const y = view.panY + (sel.rect.y + oy - 1 / sel.scale) * s
     ctx.drawImage(sel.canvas, x, y, (sel.canvas.width / sel.scale) * s, (sel.canvas.height / sel.scale) * s)
