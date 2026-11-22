@@ -1187,7 +1187,8 @@ export class DocGpu implements DisplayBackend {
     if (stroke && onMask) p.set('gray', grayOf(stroke.color))
     const float = this.#float
     if (float) {
-      p.set('floatOn', 1).set('fillOn', float.fill ? 1 : 0).set('floatD', [float.dx, float.dy])
+      p.set('floatOn', float.inverse ? 2 : 1).set('fillOn', float.fill ? 1 : 0).set('floatD', [float.dx, float.dy])
+      if (float.inverse) p.set('floatM', float.inverse.slice(0, 4)).set('floatT', float.inverse.slice(4, 6))
       if (float.fill) p.set('fill', float.fill.map((v) => v / 255))
     }
     const adjust = this.#adjust
@@ -1246,7 +1247,7 @@ export class DocGpu implements DisplayBackend {
     if (view.cursor) f.set([view.cursor.x, view.cursor.y, view.cursor.radius], 12)
     f[15] = view.time
     f.set([BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 1], 16)
-    u[20] = sel ? 1 : 0
+    u[20] = sel && !view.hideSelection ? 1 : 0
     u[21] = view.cursor ? 1 : 0
     u[22] = view.line ? 1 : 0
     if (view.line) f.set([view.line.x0, view.line.y0, view.line.x1, view.line.y1], 24)

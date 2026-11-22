@@ -33,7 +33,7 @@ export interface OpArgs {
   'layer.locks.set': Partial<LayerLocks>
   'adjustment.create': { readonly kind: AdjustKind; readonly lut?: readonly number[]; readonly name?: string; readonly index?: number } & Readonly<Record<string, unknown>>
   'adjustment.update': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
-  'layer.transform': { readonly matrix: readonly number[]; readonly resample: Resample }
+  'layer.transform': { readonly matrix: readonly number[]; readonly resample: Resample; readonly fill?: Rgba }
   'layer.rasterize': Empty
   'stroke.apply': {
     readonly tool: 'brush' | 'eraser'

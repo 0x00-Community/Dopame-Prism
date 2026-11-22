@@ -149,6 +149,7 @@ export function Viewport() {
         panY: d.view.panY,
         dpr: actions.viewport.dpr,
         selectionOffset: store.state.draft?.kind === 'move' ? [store.state.draft.dx, store.state.draft.dy] : [0, 0],
+        hideSelection: !!store.state.transform?.selection,
         cursor: brushy && c && !spaceDown.current ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: settings.size / 2 } : null,
         line: guide.current,
         time: time / 1000,

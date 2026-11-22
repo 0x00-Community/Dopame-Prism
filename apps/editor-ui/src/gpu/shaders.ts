@@ -534,10 +534,22 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       var hole = vec4<f32>(src.rgb, src.a * (1.0 - k0));
       if (P.fillOn != 0u) { hole = mixStraight(src, P.fill, k0); }
       src = hole;
-      let qs = vec2<i32>(floor(vec2<f32>(q * n - P.floatD) / nf));
-      if (all(qs >= vec2<i32>(0)) && all(qs < canvas)) {
-        let f = layerAt(m.slot, P.level, qs);
-        src = applyStroke(hole, f.a * selAtL(qs), 1u, f.rgb);
+      if (P.floatOn == 2u) {
+        // Free Transform of the selection: the lifted pixels through the inverse
+        // matrix, bilinear like a layer transform (the commit is bicubic).
+        let c = (vec2<f32>(q) + vec2<f32>(0.5)) * nf;
+        let s = vec2<f32>(P.floatM.x * c.x + P.floatM.z * c.y + P.floatT.x, P.floatM.y * c.x + P.floatM.w * c.y + P.floatT.y) / nf - vec2<f32>(0.5);
+        let f = bilinear(m.slot, s, canvas);
+        let qs = vec2<i32>(floor(s + vec2<f32>(0.5)));
+        if (f.a > 0.0 && all(qs >= vec2<i32>(0)) && all(qs < canvas)) {
+          src = applyStroke(hole, f.a * selAtL(qs), 1u, f.rgb);
+        }
+      } else {
+        let qs = vec2<i32>(floor(vec2<f32>(q * n - P.floatD) / nf));
+        if (all(qs >= vec2<i32>(0)) && all(qs < canvas)) {
+          let f = layerAt(m.slot, P.level, qs);
+          src = applyStroke(hole, f.a * selAtL(qs), 1u, f.rgb);
+        }
       }
     }
     if (i == P.activeIndex && P.tool != 0u && P.editMask == 0u) {

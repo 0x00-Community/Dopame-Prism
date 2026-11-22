@@ -25,6 +25,8 @@ export interface FloatMove {
   readonly dx: number
   readonly dy: number
   readonly fill: readonly [number, number, number, number] | null
+  // Free Transform of the selection: the inverse matrix [a, b, c, d, e, f] (dx, dy unused).
+  readonly inverse?: readonly number[]
 }
 
 export interface ViewState {
@@ -33,6 +35,7 @@ export interface ViewState {
   readonly panY: number
   readonly dpr: number
   readonly selectionOffset: readonly [number, number]
+  readonly hideSelection?: boolean
   readonly cursor: { x: number; y: number; radius: number } | null
   readonly line: { x0: number; y0: number; x1: number; y1: number } | null
   readonly time: number

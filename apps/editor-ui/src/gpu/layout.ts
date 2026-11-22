@@ -105,6 +105,8 @@ export const COMPOSITE_PARAMS = new UniformLayout('Params', [
   ['region', 'vec2<i32>'],
   ['level', 'u32'],
   ['filterOn', 'u32'],
+  ['floatM', 'vec4<f32>'],
+  ['floatT', 'vec2<f32>'],
 ] as const)
 
 export const FILTER_PARAMS = new UniformLayout('Filt', [

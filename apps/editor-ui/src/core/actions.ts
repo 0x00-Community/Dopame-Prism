@@ -1,5 +1,5 @@
 import { CpuDisplay } from '../cpu/display.ts'
-import { DocGpu } from '../gpu/engine.ts'
+import { DocGpu, intersect } from '../gpu/engine.ts'
 import { forward, invert, type TransformParts } from '../tools/affine.ts'
 import { fontString, render, type TextSpec } from '../tools/text.ts'
 import { downloadAsset, releaseAsset, uploadFile } from './assets.ts'
@@ -1078,7 +1078,8 @@ export function resizeCanvas(width: number, height: number, anchor: readonly [nu
 export function beginTransform(): void {
   const doc = store.doc
   if (!doc) return
-  const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse: ['position'] } })
+  const refuse: LockName[] = doc.selection ? ['pixels', 'position', 'transparent'] : ['position']
+  const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse } })
   if (!layer) return
   if (!ownsPixels(layer)) {
     store.set({ status: 'Could not transform it because the target layer is an adjustment layer.' })
@@ -1088,18 +1089,32 @@ export function beginTransform(): void {
     store.set({ status: 'Could not use Free Transform because the layer is empty.' })
     return
   }
-  store.set({ transform: { layerId: layer.id, bounds: { ...layer.bounds }, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0 }, menu: null })
+  // With a selection only the selected pixels transform (a shape layer ignores it).
+  const sel = doc.selection && !layer.shape ? doc.selection : null
+  const bounds = sel ? intersect(sel, layer.bounds) : { ...layer.bounds }
+  if (bounds.w <= 0 || bounds.h <= 0) {
+    store.set({ status: 'Could not complete the Free Transform command because the selected area is empty.' })
+    return
+  }
+  store.set({ transform: { layerId: layer.id, bounds, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0, ...(sel ? { selection: true } : {}) }, menu: null })
+  if (sel) doc.display.setFloat({ dx: 0, dy: 0, fill: backgroundFill(doc, layer.id), inverse: [1, 0, 0, 1, 0, 0] })
   viewport.invalidate()
+}
+
+function clearTransformPreview(doc: DocumentSession, current: { readonly layerId: string; readonly selection?: boolean }): void {
+  if (current.selection) doc.display.setFloat(null)
+  else doc.display.setTransform(current.layerId, null)
 }
 
 export function updateTransform(parts: TransformParts): void {
   const doc = store.doc
   const current = store.state.transform
   if (!doc || !current) return
-  const next = { ...parts, layerId: current.layerId }
+  const next = { ...parts, layerId: current.layerId, ...(current.selection ? { selection: true } : {}) }
   store.set({ transform: next })
   const inverse = invert(forward(next))
-  if (inverse) doc.display.setTransform(current.layerId, inverse, true)
+  if (inverse && current.selection) doc.display.setFloat({ dx: 0, dy: 0, fill: backgroundFill(doc, current.layerId), inverse })
+  else if (inverse) doc.display.setTransform(current.layerId, inverse, true)
   viewport.invalidate()
 }
 
@@ -1107,7 +1122,7 @@ export function cancelTransform(): void {
   const doc = store.doc
   const current = store.state.transform
   store.set({ transform: null })
-  if (doc && current) doc.display.setTransform(current.layerId, null)
+  if (doc && current) clearTransformPreview(doc, current)
   viewport.invalidate()
 }
 
@@ -1119,16 +1134,17 @@ export function commitTransform(): void {
   const m = forward(current)
   const identity = m.every((v, i) => Math.abs(v - [1, 0, 0, 1, 0, 0][i]!) < 1e-9)
   if (identity) {
-    doc.display.setTransform(current.layerId, null)
+    clearTransformPreview(doc, current)
     viewport.invalidate()
     return
   }
+  const fill = current.selection ? backgroundFill(doc, current.layerId) : null
   void guarded(() =>
-    doc.commit('Free Transform', [op('layer.transform', current.layerId, { matrix: [...m], resample: 'bicubic' })], {
-      onApply: () => doc.display.setTransform(current.layerId, null),
+    doc.commit('Free Transform', [op('layer.transform', current.layerId, { matrix: [...m], resample: 'bicubic', ...(fill ? { fill } : {}) })], {
+      onApply: () => clearTransformPreview(doc, current),
     }),
   ).finally(() => {
-    doc.display.setTransform(current.layerId, null)
+    clearTransformPreview(doc, current)
     viewport.invalidate()
   })
 }

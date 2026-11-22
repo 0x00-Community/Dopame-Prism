@@ -438,7 +438,7 @@ export class CpuDisplay implements DisplayBackend {
 
   #drawSelection(ctx: CanvasRenderingContext2D, view: ViewState): void {
     const sel = this.#selection
-    if (!sel) return
+    if (!sel || view.hideSelection) return
     const s = view.zoom * view.dpr
     const [ox, oy] = view.selectionOffset
     ctx.imageSmoothingEnabled = false

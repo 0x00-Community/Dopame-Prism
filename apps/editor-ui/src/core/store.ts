@@ -112,7 +112,8 @@ export interface AppState {
   readonly status: string
   readonly hud: boolean
   readonly rulers: boolean
-  readonly transform: (TransformParts & { readonly layerId: string }) | null
+  // `selection`: Free Transform of the selected pixels only (protocol §5.5).
+  readonly transform: (TransformParts & { readonly layerId: string; readonly selection?: boolean }) | null
   readonly typeSettings: { readonly family: string; readonly style: TextStyle; readonly size: number; readonly align: TextAlign }
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
