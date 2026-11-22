@@ -141,6 +141,14 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 25：合并图层、合并可见图层、拼合图像**：⌘E 在多选时为 Merge Layers（菜单项名字随之改变），单选时仍是向下合并；⇧⌘E 合并所有可见图层到最上面的可见图层（隐藏图层保留）；Layer ▸ Flatten Image 把全部可见内容压到白底上成为一个不透明的 “Background”，丢弃隐藏图层。三者都是 Worker 的 `layer.merge`：被合并的图层单独合成（样式、调整、不透明度、填充都烘进去），结果成为一个普通、可见、100% 的像素图层；与 Photoshop 一样，混合模式只对合并在一起的图层起作用。
+
+| 检查（1600×1000，三块黑色方块，Layer 2 不透明度 50%） | 结果 |
+|---|---|
+| 选 Layer 2 + Layer 1，⌘E | 两层变为一层 “Layer 2”（100%），画布区域截图前后逐像素相同；历史 “Merge Layers” |
+| Layer ▸ Flatten Image | 只剩 “Background”，画布区域逐像素相同；历史 “Flatten Image” |
+| Worker 测试（带投影 / 填充 / 正片叠底的合并保持合成结果、隐藏图层、拼合到白底、非最上面的目标被拒） | 176 个全部通过 |
+
 **里程碑 24：修改选区与描边（protocol §5.6.1）**：Select ▸ Modify 子菜单：Border…、Smooth…、Expand…、Contract…、Feather…（Photoshop 的位置），各自一个像素数输入框（“Apply effect at canvas bounds” 置灰：画布边缘不收缩，与 Photoshop 默认一致）。Edit ▸ Stroke… 按 Photoshop 的对话框：宽度、颜色（前景色）、位置（内部 / 居中 / 外部）、不透明度。Worker 用图层样式的同一个精确距离变换计算（扩展的角是圆的）。
 
 | 检查（1600×1000） | 结果 |

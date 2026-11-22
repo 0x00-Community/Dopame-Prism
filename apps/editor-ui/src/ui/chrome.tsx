@@ -105,7 +105,14 @@ function menus(): Array<[string, MenuEntry[]]> {
           items: LAYER_ADJUSTMENTS.map((kind) => ({ label: `${ADJUST_LABELS[kind]}…`, run: () => actions.newAdjustmentLayer(kind) })),
         },
         'separator',
-        { label: 'Merge Down', keys: '⌘E', run: actions.mergeDown, disabled: !hasDoc || store.doc?.activeLayer?.kind === 'group' || store.doc?.activeLayer?.kind === 'adjustment' },
+        {
+          label: (store.doc?.selectedTop.length ?? 0) > 1 ? 'Merge Layers' : 'Merge Down',
+          keys: '⌘E',
+          run: actions.mergeDown,
+          disabled: !hasDoc || ((store.doc?.selectedTop.length ?? 0) < 2 && (store.doc?.activeLayer?.kind === 'group' || store.doc?.activeLayer?.kind === 'adjustment')),
+        },
+        { label: 'Merge Visible', keys: '⇧⌘E', run: actions.mergeVisible, disabled: !hasDoc },
+        { label: 'Flatten Image', run: actions.flattenImage, disabled: !hasDoc },
         { label: store.doc?.activeLayer?.kind === 'shape' ? 'Rasterize Shape' : 'Rasterize Type', run: () => actions.rasterizeType(), disabled: store.doc?.activeLayer?.kind !== 'text' && store.doc?.activeLayer?.kind !== 'shape' },
         'separator',
         {

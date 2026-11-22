@@ -328,10 +328,42 @@ export function deleteLayer(id?: string): void {
   void guarded(() => doc.commit(ids.length > 1 ? 'Delete Layers' : 'Delete Layer', ids.map((l) => op('layer.delete', l, {}))))
 }
 
+// Cmd-E: Merge Layers when several are selected, otherwise Merge Down.
 export function mergeDown(): void {
   const doc = store.doc
-  if (!doc || layerIndex(doc, doc.activeLayerId) <= 0) return
+  if (!doc) return
+  const top = doc.selectedTop
+  if (top.length > 1) {
+    void guarded(() => doc.commit('Merge Layers', [op('layer.merge', top[0]!, { with: top.slice(1) })]))
+    return
+  }
+  if (layerIndex(doc, doc.activeLayerId) <= 0) return
   void guarded(() => doc.commit('Merge Down', [op('layer.merge_down', doc.activeLayerId, {})]))
+}
+
+// The top-level nodes, top of the stack first (a group stands for its contents).
+function topLevel(doc: DocumentSession): LayerNode[] {
+  return doc.layers.filter((n) => !n.parent_id).reverse()
+}
+
+// Shift-Cmd-E: every visible layer into the topmost visible one; hidden layers stay.
+export function mergeVisible(): void {
+  const doc = store.doc
+  if (!doc) return
+  const visible = topLevel(doc).filter((n) => n.visible)
+  if (visible.length < 2) return
+  void guarded(() => doc.commit('Merge Visible', [op('layer.merge', visible[0]!.id, { with: visible.slice(1).map((n) => n.id) })]))
+}
+
+// Layer > Flatten Image: one opaque Background over white; hidden layers are discarded.
+export function flattenImage(): void {
+  const doc = store.doc
+  if (!doc) return
+  const all = topLevel(doc)
+  if (all.length === 0) return
+  void guarded(() =>
+    doc.commit('Flatten Image', [op('layer.merge', all[0]!.id, { with: all.slice(1).map((n) => n.id), background: [255, 255, 255], name: 'Background' })]),
+  )
 }
 
 export function setVisibility(id: string, visible: boolean): void {
