@@ -318,13 +318,13 @@ Destructive Filter menu commands on the target layer's pixels.
 - σ < 2: exact kernel over `t = -n..n`, `n = ceil(3σ)`, weights `exp(-t² / 2σ²)` normalised to sum 1.
 - σ ≥ 2: three successive box blurs per direction (the W3C Filter Effects approximation): `d = floor(σ · 3 · √(2π) / 4 + 0.5)`; odd `d`: three boxes of `d` taps centred; even `d`: boxes covering `[-d/2, d/2 - 1]`, `[-(d/2 - 1), d/2]`, then `[-d/2, d/2]` (sizes `d`, `d`, `d + 1`). Within 2 levels of the exact Gaussian on average; Photoshop's own kernel is not published either.
 
-The result is un-premultiplied (`a == 0` → transparent black) and stored as in §5.
+The result is un-premultiplied and stored as in §5; a pixel whose stored alpha byte is 0 is stored as `(0, 0, 0, 0)`.
 
 **Unsharp mask**: with `o` the original 8-bit colour, `b = floor(B_c · 255 + 0.5)` the blurred colour, `d = o - b` per channel: `o' = |d| >= threshold ? clamp(o + amount · d, 0, 255) : o`, stored rounded; alpha is unchanged.
 
-**Region and selection.** Gaussian blur works on the layer bounds grown by `ceil(3σ)` (blur spreads into transparent pixels), unsharp mask on the layer bounds; both ∩ canvas ∩ selection bounds. With selection coverage `k` the stored pixel is `mix_straight(original, filtered, k)` (§5.9); pixels with `k == 0` are bit-identical. `affected.rects`: that region. `channel: "mask"` → `UNSUPPORTED` (v1); text layers → `"rasterize the type layer first"` (§5.10); parameters out of range → `INVALID_ARGUMENT`.
+**Region and selection.** Gaussian blur works on the layer bounds grown by `ceil(3σ)` (blur spreads into transparent pixels), unsharp mask on the layer bounds; both ∩ canvas ∩ selection bounds. With selection coverage `k` the stored pixel is `mix_straight(original, filtered, k)` (§5.9), again `(0, 0, 0, 0)` when its alpha byte is 0; pixels with `k == 0` are bit-identical (colour bytes of transparent pixels included). Every band of output is computed from the layer as it was before the op (no output feeds back into later rows). `affected.rects`: that region. `channel: "mask"` → `UNSUPPORTED` (v1); text layers → `"rasterize the type layer first"` (§5.10); parameters out of range → `INVALID_ARGUMENT`.
 
-**Page preview.** While the dialog is open the page previews on the GPU with an exact Gaussian at the display level (blurring at a coarser level, at most 4, when σ / 2^level > 8, then sampling bilinearly). The preview is approximate. On OK the page commits `filter.apply` and replaces the preview with the worker's pixels in the same frame. There is no local GPU bake.
+**Page preview.** While the dialog is open the page previews on the GPU with the same passes as above (exact kernel below σ = 2, the same three boxes from σ = 2), on 32-bit float intermediates. At display level 0 with σ ≤ 8 it must match the worker within ±1 (checked by `e2e/filter-golden.sh`). At coarser display levels, or when σ / 2^level > 8, it blurs at a coarser level (at most 4) with σ scaled down and samples bilinearly. That is an approximation. On OK the page commits `filter.apply` and replaces the preview with the worker's pixels in the same frame; there is no local GPU bake.
 
 ## 6. Compositing (display and export)
 

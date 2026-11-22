@@ -183,7 +183,7 @@ TEST(filter_gaussian_uniform_layer_is_unchanged) {
 
 TEST(filter_gaussian_matches_naive_2d_reference) {
   const int w = 90;
-  const int h = 70;
+  const int h = 300;
   std::mt19937 rng(3);
   Bytes px(static_cast<std::size_t>(w) * h * 4);
   for (std::size_t i = 0; i < px.size(); i += 4) {
@@ -273,6 +273,54 @@ TEST(filter_respects_the_selection) {
   }
   CHECK_EQ(outside, 0);
   CHECK(inside > (w - 60) * h / 2);
+}
+
+TEST(filter_stores_transparent_results_as_zero_and_keeps_unselected_bytes) {
+  const int w = 200;
+  const int h = 300;
+  std::mt19937 rng(21);
+  Bytes px(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = &px[(static_cast<std::size_t>(y) * w + x) * 4];
+      p[0] = static_cast<std::uint8_t>(rng());
+      p[1] = static_cast<std::uint8_t>(rng());
+      p[2] = static_cast<std::uint8_t>(rng());
+      p[3] = (x / 40 + y / 50) % 2 == 0 ? 0 : 255;
+    }
+  }
+  Bytes m(static_cast<std::size_t>(w) * h, 255);
+  for (int y = 100; y < 140; ++y) {
+    for (int x = 20; x < 60; ++x) {
+      m[static_cast<std::size_t>(y) * w + x] = 0;
+    }
+  }
+  SelectionPtr sel = selection_of(w, h, m);
+  for (FilterKind kind : {FilterKind::GaussianBlur, FilterKind::UnsharpMask}) {
+    for (double radius : {1.5, 6.0}) {
+      Raster r = raster_of(w, h, px);
+      FilterParams p;
+      p.kind = kind;
+      p.radius = radius;
+      p.amount = 2.0;
+      apply_filter(r, p, fpool(), sel.get());
+      Bytes out = pixels_of(r);
+      int dirty = 0;
+      int changed = 0;
+      for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+          const std::size_t i = (static_cast<std::size_t>(y) * w + x) * 4;
+          if (m[i / 4] == 0) {
+            changed += std::equal(&out[i], &out[i] + 4, &px[i]) ? 0 : 1;
+          } else if (out[i + 3] == 0 && (out[i] | out[i + 1] | out[i + 2]) != 0) {
+            ++dirty;
+          }
+        }
+      }
+      CHECK_EQ(dirty, 0);
+      CHECK_EQ(changed, 0);
+    }
+  }
 }
 
 TEST(filter_unsharp_mask_sharpens_edges_and_honours_threshold) {

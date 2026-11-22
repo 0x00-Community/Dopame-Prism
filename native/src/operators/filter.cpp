@@ -86,10 +86,14 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 std::uint8_t to8(float v) { return quantize8(v); }
 
 void mix_straight(const std::uint8_t *orig, const float *filtered, float k, std::uint8_t *out) {
+  if (k <= 0.0f) {
+    std::copy(orig, orig + 4, out);
+    return;
+  }
   const float a0 = unorm8(orig[3]);
   const float a1 = filtered[3];
   const float a = a0 + (a1 - a0) * k;
-  if (a <= 0.0f) {
+  if (to8(a) == 0) {
     out[0] = out[1] = out[2] = out[3] = 0;
     return;
   }
@@ -142,6 +146,7 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   if (region.empty()) {
     return {};
   }
+  const Raster source = raster;
   const IRect src_cols = intersect({region.x - r, region.y, region.w + 2 * r, region.h}, canvas);
   const int sw = src_cols.w;
   const std::size_t out_stride = static_cast<std::size_t>(region.w) * 4;
@@ -149,7 +154,7 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
     const int rows = std::min(kBandRows, region.bottom() - y0);
     const IRect src = intersect({src_cols.x, y0 - r, sw, rows + 2 * r}, canvas);
     std::vector<std::uint8_t> in(static_cast<std::size_t>(src.w) * static_cast<std::size_t>(src.h) * 4);
-    read_pixels(raster, src, in.data(), static_cast<std::size_t>(src.w) * 4, pool);
+    read_pixels(source, src, in.data(), static_cast<std::size_t>(src.w) * 4, pool);
     std::vector<float> h(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(src.h) * 4);
     const bool boxes = params.radius >= kBoxSigma;
     const std::vector<Box> plan = boxes ? box_plan(params.radius) : std::vector<Box>{};

@@ -463,11 +463,12 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 ### 6.19 滤镜（§5.11，`filter.apply`）
 
 - **条带**：区域按 128 行一条处理。每条读 `区域 ± r`（`r = ceil(3σ)`，与画布求交）的 RGBA8，转成预乘 float，水平一遍写进 `region.w × (rows + 2r)` 的中间缓冲，再垂直一遍得到 `rows` 行，之后反预乘、USM、选区混合，`write_pixels` 写回。峰值额外内存 ≈ 条带输入 + 两个 float 缓冲（8K 宽、r = 40 时约 30 MB），与图层大小无关。
+- **从快照读**：条带之间上下各重叠 `r` 行，所以输入一律从 op 开始时的快照 `const Raster source = raster` 读（只复制瓦片指针；写入时 `writable` 发现 `use_count > 1` 就复制瓦片，撤销本来就共享这些瓦片，所以不多花内存）。最初的版本直接从 `raster` 读，前一条带写回之后，后一条带读到的上方 `r` 行已经是模糊过的结果。这个错误是 `e2e/filter-golden.sh` 发现的：GPU 预览与提交结果的最大差只出现在 y = 4096（第 32 条带的起点）。单元测试的图只有 70 行，不到一条带，所以没有覆盖到。现在参考测试用 300 行。
 - **σ < 2**：精确核（`blur_weights`，`2·ceil(3σ) + 1` 个权重），逐像素乘加，按行并行。
 - **σ ≥ 2**：三次盒式模糊（`box_plan`，W3C 公式）。水平：每行一次滑动和（`box_row`，O(1)/像素，与半径无关，边缘按索引钳位）。垂直：`box_columns` 把列分成 256 像素宽的条，每条并行地逐行滑动（读写都是连续内存，cache 友好），三次盒式各一遍。
 - **为什么这样**：最初的版本是逐像素精确核，8K 噪声图 r = 10 要 2093 ms、r = 40 要 16094 ms。`sample` 火焰图里 98% 都在两个卷积 lambda 里，耗时随 taps 线性增长；换成滑动和后与半径基本无关（下表）。
 - **USM**：模糊照上面算，结果只拿颜色；`d = o - round(b·255)`，`|d| ≥ threshold` 时 `o + amount·d` 钳到 0..255 再四舍五入，alpha 不变。
-- **选区**：区域先与选区非零包围盒求交；每像素 `k = sel / 255`，按 `mix_straight` 混合原像素与滤镜结果；`k == 0` 的像素逐字节不变。
+- **选区**：区域先与选区非零包围盒求交；每像素 `k = sel / 255`，按 `mix_straight` 混合原像素与滤镜结果。`k == 0` 的像素原样复制，透明像素的颜色字节也保持不变。混合后 alpha 字节为 0 的像素存成 `(0, 0, 0, 0)`。盒式滑动和有 float 残差，会留下 1e-7 量级的 alpha，以前这里只判断 `a > 0`，于是存出“alpha 0、颜色非 0”的像素，与 GPU 不一致。
 - **测量**（8192² 噪声图，10 线程，`edit.commit` 的 `workerMs`，2026-11-22，单次）：
 
   | 操作 | 精确核 | 滑动和 |
@@ -923,6 +924,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 87. **滤镜的半径单位**：`radius` 就是 σ（像素），与 Photoshop 对话框的 Radius 同义（Photoshop 的确切核没有公开；常见的复现都按 σ = radius）。上限 250 与 `selection.feather` 一致（Photoshop 是 1000）。
 88. **σ ≥ 2 用三次盒式近似**：与真高斯的平均 alpha 差 < 2（测试 `filter_gaussian_matches_naive_2d_reference`），换来与半径无关的耗时；σ < 2 时盒子太窄、误差大，所以用精确核。
 89. **USM 的 `amount` 必填、`threshold` 可省略**（缺省 0）；`amount = 0` 合法（结果等于原图，仍是一次提交）。蒙版通道上的滤镜 → `UNSUPPORTED`（v1 未实现，页面在蒙版目标时给出提示）。
+90. **滤镜结果 alpha 字节为 0 时颜色也清零**：按量化后的字节判断，不按 float 的 `a > 0` 判断，与 GPU 预览一致；`k == 0` 的像素例外（逐字节不变，§5.11）。
 
 ## 10. 已知限制 / 未实现
 
@@ -1018,7 +1020,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
     - 合并：带蒙版的 `merge_onto`（multiply 0.7）与同样两层的 `composite_region` 逐字节相同。
     - `pixels.move`：硬选区移动 30 → 洞 `(255,0,0,0)`、目的地红色、其余逐字节不变、rect `{10,10,40,10}`；带白色 `fill` → 洞是白色；k = 128 的选区：只有洞 → alpha 127、颜色保留，红色浮动像素叠在蓝色洞上 → `(171, 0, 84, 191)`，叠在 k = 0 的蓝色上 → `(128, 0, 127, 255)`，带白色 fill → `(192, 64, 127, 255)`；移出画布左边（−15）时 rect 被裁到 `{0,10,20,10}`；620×540 随机图层（含 alpha 0）× 羽化 12 的椭圆选区 × 3 组偏移（含大半移出画布）× 有 / 无 `fill`，与逐像素朴素公式逐字节相同。
   - 蒙版服务层（`test_mask_service.cpp`）：`mask.add` 的回执（`structure: true`、`objects`、`channel: "mask"` 的整画布 rect、没有像素 rect、快照 `mask {enabled, default, generation}`、像素 generation 不变）；`mask.read` 默认整画布、部分出画布的裁剪、画布外为空、没有蒙版 → `NOT_FOUND`；11 种非法请求（重复 `mask.add`、没有蒙版的 `mask.*` 与 `channel: "mask"`、缺 `enabled`、未知 `from` / `channel`、`fill.flood` / `pixels.clear` 带蒙版通道、蒙版上不带颜色的橡皮）都不改 revision 与 journal；`selection` / `selection_inverse` 来源与 `selection.read` 的字节对应，没有选区时 `selection_inverse` 是全 0；`capabilities.list` 有 5 个新 op 与 `mask.read`。在蒙版上画：回执只有蒙版 rect、像素与像素 generation 不变、`mask.generation` 增大、`composite.read` 与导出 PNG 按 §5.8 变化（d = 0.5 处 G = 127）；一个事务里蒙版渐变 + 填充 + 整幅反相（缺省值变 0）；`mask.enable false`（`structure: true`、没有蒙版 rect、合成忽略蒙版）；4 次 undo 与 3 次 redo 逐字节恢复 / 重现蒙版与合成，undo 掉 `mask.add` 后快照没有 `mask`；journal 11 行带 `masks`，含一条 `mask: null`。跟随图层：平移（rect 是瓦片粒度的 `{0,0,286,256}`，露出区是缺省值）、整数 `layer.transform` 平移回来逐字节复原、复制（同样的字节、新的 generation）、向下合并后合成逐字节不变、两次画布大小（新区域是各自的缺省值）、图像大小、90° nearest 变换与定义逐像素相同、undo。`mask.apply` / 停用蒙版的合并 / 蒙版缩略图（512×256 左黑右白 → 64×32）。`pixels.move`：没有选区 → `INVALID_ARGUMENT`；移动后的 rect、`affected.selection`、快照选区 bounds、洞与目的地像素；undo 逐字节恢复像素与选区；带 `fill` 左移出画布；`dx = dy = 0` 经 `edit.validate` 给 1 条 warning；蒙版不随 `pixels.move` 移动。
-  - 滤镜（`test_filter.cpp`）：均匀图层模糊后逐字节不变；与朴素二维参考比较（σ < 2 精确核逐像素 ±1，σ ≥ 2 与朴素三次盒式 ±1，且与真高斯的平均 alpha 差 < 2）；单点扩散左右上下对称、σ = 1.5 时中心值等于精确权重的乘积；半覆盖选区下 k = 0 逐字节不变、k = 255 等于无选区结果；USM 让边缘两侧变亮 / 变暗、threshold 大于边缘差时不变、alpha 不变；服务层的 undo 逐字节复原、半径越界 / 未知 kind / 蒙版通道 / 文字图层的错误码。
+  - 滤镜（`test_filter.cpp`）：均匀图层模糊后逐字节不变；与朴素二维参考比较（90×300，跨 3 条带；σ < 2 精确核逐像素 ±1，σ ≥ 2 与朴素三次盒式 ±1，且与真高斯的平均 alpha 差 < 2）；单点扩散左右上下对称、σ = 1.5 时中心值等于精确权重的乘积；半覆盖选区下 k = 0 逐字节不变、k = 255 等于无选区结果；USM 让边缘两侧变亮 / 变暗、threshold 大于边缘差时不变、alpha 不变；服务层的 undo 逐字节复原、半径越界 / 未知 kind / 蒙版通道 / 文字图层的错误码；alpha 0 的结果颜色字节为 0、选区内 k = 0 的洞（含带颜色的透明像素）逐字节不变（高斯 / USM × 半径 1.5 / 6）。
   - 混合模式：13 种模式在 `(Cb, Cs) = (0.2, 0.6)`、`(0.8, 0.3)` 以及 color-dodge / color-burn / soft-light 的分支边界上与手算的 W3C 值比较（误差 ≤ 1e-5）；部分 alpha 的公式（multiply，ab = as = 0.5 → 0.30667）；`composite_region` 的字节结果（multiply 0.2×0.6 → 31，opacity 0.5 → 41，screen → 173）。
   - 事务：第二个 op 非法 → 文档与 revision 不变、journal 行数不变；`REVISION_CONFLICT`；缺 `document:write` 与 agent 未批准 → `PERMISSION_DENIED`；幂等重放（create / undo / 错误结果）与 256 个 key 的淘汰。
   - undo/redo：图层像素与合成逐字节恢复；undo 掉建层后 `deleted` / redo 后 `created`；新提交后 redo 分支丢弃；删除图层再 undo 恢复结构与像素；generation 单调增。
