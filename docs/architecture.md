@@ -40,7 +40,7 @@
 | `core/perf.ts` | — | 滑动窗口 P50/P95、`[perf]` 日志（`?perf` 打开） | SPEC-12 M2/M5 |
 | `core/assets.ts` | S1 客户端 | 分块数据通道（protocol §3.1）：`uploadFile` 把 File 按 8 MiB 切片、3 路并行、每块 `crypto.subtle` SHA-256、可重试错误重发、块摘要清单提交；`downloadAsset` 按 8 MiB 顺序取回（预取一块）写进保存流 | SPEC-07 |
 | `gpu/atlas.ts` | S5-GPU | `PageAtlas`：每个图集两个页池（0 级；1–4 级用 rgba8，GPU 可写），2048² 纸、每页 256²；一张页表按“槽 × 级别 × 瓦片”排，条目 = 空（透明 / 蒙版 255）/ 缺（在 Worker 里，不在显存）/ 页号；每页记最近使用的帧号，每帧按预算裁剪（默认 768 + 256 MiB，`?budget=MiB` 测试用），可见与钉住的页不淘汰 | SPEC-03 M4、ARCH §6.4 |
-| `gpu/engine.ts` | S5-GPU | WebGPU 设备与能力；每个文档的 GPU 状态：分级分页的图层 / 蒙版、分页的笔迹 mask（每笔重置）、按选区边界大小的选区纹理、**只覆盖可见区域、按显示级别 L 合成的纹理**（L = ⌊log₂(1/(zoom·dpr))⌋ ≤ 4，直接读 L 级页，缺页退到更粗的级别）；每帧：按可见区域请求缺的瓦片（经会话的加载器读 Worker，6 路并发）、裁剪到预算；上传 / bake 后 GPU 从 0 级降采样到 1–4 级；笔迹先把经过的 0 级瓦片取回并钉住，`endStroke` 等到齐再 bake | ADR-001、SPEC-05 M6、SPEC-03 M4 |
+| `gpu/engine.ts` | S5-GPU | WebGPU 设备与能力；每个文档的 GPU 状态：分级分页的图层 / 蒙版、分页的笔迹 mask（每笔重置）、按选区边界大小的选区纹理、**只覆盖可见区域、按显示级别 L 合成的纹理**（L = ⌊log₂(1/(zoom·dpr))⌋ ≤ 4，直接读 L 级页，缺页退到更粗的级别）；每帧：按可见区域请求缺的瓦片（经会话的加载器读 Worker，6 路并发）、裁剪到预算；上传 / bake 后 GPU 从 0 级降采样到 1–4 级；笔迹先把经过的 0 级瓦片取回并钉住，`endStroke` 等到齐再 bake；滤镜预览（`FILTER` 三段、覆盖纹理）；`?probe=x,y`（测试用）每帧把合成纹理在文档坐标 (x, y) 处的像素读回并打印 `[probe]`，用来检查提交交接时是否闪回 | ADR-001、SPEC-05 M6、SPEC-03 M4 |
 | `gpu/shaders.ts` | S4-GPU | WGSL：`PAGES`（页表查找：`cellXY`、`sheetOf`、`tileIndex`）、`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹，乘选区）、`BAKE`（把笔迹写进图层，乘选区）、`DISPLAY`（视图变换、棋盘格、从选区 mask 的 50% 边界画蚂蚁线、笔刷轮廓） | protocol §5–6 |
 | `tools/dabs.ts` | S7 | 指针采样 → 笔刷印点（间距 25%，余量跨段累计） | — |
 | `ui/*.tsx` | S7 | 菜单栏、选项栏、工具栏、文档标签与画布（`Viewport`）、Color / Properties / Layers / History 面板、对话框；`SelectionOverlay` 画选区拖动中的形状（2D canvas 虚线），`TransformOverlay` 画变换框 | — |
@@ -117,7 +117,7 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 
 **文字工具（protocol §5.10，Worker `8d59d7f`，页面 `47140c5`）**：横排文字工具（T）。单击放置后输入，画布上实时显示文字、光标和文字框；⌘Enter 提交，Esc 取消；单击已有文字图层、或双击 T 缩略图，就地重新编辑（编辑时隐藏原图层）。文字由运行时的 canvas 2D 文字引擎渲染（自动行距 120%），以原始 RGBA8 发给 Worker；图层以文字内容命名，内容改了名字跟着改（手动改过名的除外）。选项栏有字体、样式、字号、对齐、颜色和提交 / 取消；属性面板显示 Type Layer；画笔、橡皮、油漆桶遇到文字图层会提示先栅格化（Layer > Rasterize Type）。运行时探针（`experiments/text-probe`）显示：具名系统字体、中文回退、彩色 emoji、粗斜体都正常；`measureText` 的 actualBoundingBox 原来返回字体框而不是字形墨迹，已在 OS 里修复（O9，`../docs/os/canvas-text-metrics.md`）。另一个运行时差异：放在屏幕外的隐藏 textarea 在指针抬起后会失去焦点，输入框改放到文字锚点处并在编辑中自动收回焦点。未验证：输入法中文输入、多行、编辑中改字体或字号。
 
-**滤镜（protocol §5.11，M9）**：Filter > Blur > Gaussian Blur…、Filter > Sharpen > Unsharp Mask…（Amount %、Radius 像素、Threshold 色阶；半径滑块按对数刻度，0.1–250，可直接输入）。对话框打开时在 GPU 上实时预览：`FILTER` 着色器三遍（水平 → 垂直，预乘 `rgba16float` 中间纹理 → `finish` 在显示级别 L 上双线性取样、反预乘、USM），结果作为覆盖纹理（binding 15，按图层坐标 `filterO` 取样）在合成里乘选区混入当前图层。σ / 2^L > 8 时改在更粗的级别 Lb（最多 4）上模糊，使 taps ≤ 24：8K 图在 100% 下半径 250 也只算 1/16 分辨率。确定后提交 `filter.apply`，在回执的同一帧里撤掉预览（`onApply`），不做本地 bake。
+**滤镜（protocol §5.11，M9）**：Filter > Blur > Gaussian Blur…、Filter > Sharpen > Unsharp Mask…（Amount %、Radius 像素、Threshold 色阶；半径滑块按对数刻度，0.1–250，可直接输入）。对话框打开时在 GPU 上实时预览：`FILTER` 着色器三遍（水平 → 垂直，预乘 `rgba16float` 中间纹理 → `finish` 在显示级别 L 上双线性取样、反预乘、USM），结果作为覆盖纹理（binding 15，按图层坐标 `filterO` 取样）在合成里乘选区混入当前图层。σ / 2^L > 8 时改在更粗的级别 Lb（最多 4）上模糊，使 taps ≤ 24：8K 图在 100% 下半径 250 也只算 1/16 分辨率。确定后提交 `filter.apply`，在回执的同一帧里撤掉预览（`onApply`），不做本地 bake。预览按 Worker 的算法执行：load → 精确核 2 遍，或 3 次盒式 × 2 个方向 → finish；每遍的参数放在同一块 uniform 的 256 字节槽里。在 L0 上用 rgba32float 中间纹理（其他级别用 rgba16float），所以 L0 上与 Worker 的差 ≤ 1。HUD 打开时，确定前读回预览纹理的可见部分，提交后与 Worker 像素比较，输出 `[golden] {preview: …}`。golden 测试发现了 Worker 的两个问题：条带边界读到已经模糊过的行；透明像素的颜色字节与 GPU 不一致。两处都已修复，见 native.md §6.19。
 
 | 检查（8K 照片，截图取样） | 结果 |
 |---|---|
@@ -126,6 +126,8 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | 适合屏幕（7.86%，L4），高斯 100 | 棋盘格完全抹平，画布边缘按钳位处理，无暗边 |
 | 取消 | 与打开时的截图相同（只有光标所在的 38 个像素不同） |
 | Worker 耗时 | 高斯 40：703 ms；USM 3 px：326 ms（8192²，10 线程） |
+| golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
+| 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
 **已知代价（已测，交给运行时修）**：选区存在时蚂蚁线每 100 ms 重画一次画布，运行时“2 秒没有新内容才修剪 vello 缓冲池”的条件一直不成立：同一进程有选区时 footprint 1180 MB，取消选择空闲 35 秒后 814 MB。另外长时间运行的开发进程里有约 385 MB `MALLOC_LARGE (empty)`（已释放、仍计入 footprint 的大块，3–4 MB 一块，和瓦片传输大小一致）；开关 5 个文档（754→748 MB）和 5 次页面重载（748→720 MB）都不再增长，所以不是泄漏。两项都在 `../os/` 处理，见 `../docs/os/gpu-memory-footprint.md`。
 

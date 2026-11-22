@@ -696,16 +696,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 `
 
-export const FILTER = `
+export function filterShader(format: 'rgba32float' | 'rgba16float'): string {
+  return `
 ${PAGES}
 ${LEVELS_STRUCT}
 
 struct Filt {
   src: vec4<i32>,
   dst: vec4<i32>,
-  canvas: vec2<i32>,
-  rowStart: i32,
-  rows: i32,
   slot: u32,
   level: u32,
   outLevel: u32,
@@ -716,6 +714,13 @@ struct Filt {
   threshold: f32,
 }
 
+struct Pass {
+  axis: u32,
+  left: i32,
+  right: i32,
+  pad: u32,
+}
+
 @group(0) @binding(0) var layers: texture_2d_array<f32>;
 @group(0) @binding(1) var layerLevels: texture_2d_array<f32>;
 @group(0) @binding(2) var<storage, read> layerTable: array<u32>;
@@ -723,39 +728,48 @@ struct Filt {
 @group(0) @binding(4) var<uniform> F: Filt;
 @group(0) @binding(5) var<storage, read> weights: array<f32>;
 @group(0) @binding(6) var tmpIn: texture_2d<f32>;
-@group(0) @binding(7) var tmpOut: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(7) var tmpOut: texture_storage_2d<${format}, write>;
 @group(0) @binding(8) var outTex: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(9) var<uniform> Q: Pass;
 
 ${LEVEL_LOOKUP}
 ${LAYER_AT}
 
-fn premul(v: vec4<f32>) -> vec4<f32> {
-  return vec4<f32>(v.rgb * v.a, v.a);
+fn tapAt(p: vec2<i32>, t: i32) -> vec4<f32> {
+  let size = F.src.zw;
+  var q = p;
+  if (Q.axis == 0u) { q.x = clamp(p.x + t, 0, size.x - 1); } else { q.y = clamp(p.y + t, 0, size.y - 1); }
+  return textureLoad(tmpIn, q, 0);
 }
 
 @compute @workgroup_size(8, 8)
-fn horizontal(@builtin(global_invocation_id) gid: vec3<u32>) {
-  if (i32(gid.x) >= F.src.z || i32(gid.y) >= F.rows) { return; }
-  let y = F.rowStart + i32(gid.y);
-  let x = F.src.x + i32(gid.x);
-  var acc = vec4<f32>(0.0);
-  for (var t = -F.taps; t <= F.taps; t++) {
-    let q = vec2<i32>(clamp(x + t, 0, F.canvas.x - 1), y);
-    acc += weights[abs(t)] * premul(layerAt(F.slot, F.level, q));
-  }
-  textureStore(tmpOut, vec2<i32>(gid.xy), acc);
+fn load(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let p = vec2<i32>(gid.xy);
+  if (any(p >= F.src.zw)) { return; }
+  let v = layerAt(F.slot, F.level, F.src.xy + p);
+  textureStore(tmpOut, p, vec4<f32>(v.rgb * v.a, v.a));
 }
 
 @compute @workgroup_size(8, 8)
-fn vertical(@builtin(global_invocation_id) gid: vec3<u32>) {
-  if (i32(gid.x) >= F.src.z || i32(gid.y) >= F.src.w) { return; }
-  let row = F.src.y + i32(gid.y) - F.rowStart;
+fn convolve(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let p = vec2<i32>(gid.xy);
+  if (any(p >= F.src.zw)) { return; }
   var acc = vec4<f32>(0.0);
   for (var t = -F.taps; t <= F.taps; t++) {
-    let r = clamp(row + t, 0, F.rows - 1);
-    acc += weights[abs(t)] * textureLoad(tmpIn, vec2<i32>(i32(gid.x), r), 0);
+    acc += weights[t + F.taps] * tapAt(p, t);
   }
-  textureStore(tmpOut, vec2<i32>(gid.xy), acc);
+  textureStore(tmpOut, p, acc);
+}
+
+@compute @workgroup_size(8, 8)
+fn box(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let p = vec2<i32>(gid.xy);
+  if (any(p >= F.src.zw)) { return; }
+  var acc = vec4<f32>(0.0);
+  for (var t = -Q.left; t <= Q.right; t++) {
+    acc += tapAt(p, t);
+  }
+  textureStore(tmpOut, p, acc / f32(Q.left + Q.right + 1));
 }
 
 fn blurTexel(q: vec2<i32>) -> vec4<f32> {
@@ -763,6 +777,7 @@ fn blurTexel(q: vec2<i32>) -> vec4<f32> {
 }
 
 fn blurredAt(p: vec2<i32>) -> vec4<f32> {
+  if (F.scale == 1.0) { return blurTexel(p - F.src.xy); }
   let c = (vec2<f32>(p) + vec2<f32>(0.5)) / F.scale - vec2<f32>(0.5) - vec2<f32>(F.src.xy);
   let f = floor(c);
   let w = c - f;
@@ -772,24 +787,30 @@ fn blurredAt(p: vec2<i32>) -> vec4<f32> {
   return mix(a, b, w.y);
 }
 
+fn quantize(v: vec3<f32>) -> vec3<f32> {
+  return floor(clamp(v, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + vec3<f32>(0.5));
+}
+
 @compute @workgroup_size(8, 8)
 fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (i32(gid.x) >= F.dst.z || i32(gid.y) >= F.dst.w) { return; }
   let p = F.dst.xy + vec2<i32>(gid.xy);
   let acc = blurredAt(p);
-  var outv = vec4<f32>(0.0);
-  if (acc.a > 0.0) { outv = vec4<f32>(min(acc.rgb / acc.a, vec3<f32>(1.0)), min(acc.a, 1.0)); }
+  var rgb = vec3<f32>(0.0);
+  if (acc.a > 0.0) { rgb = min(acc.rgb / acc.a, vec3<f32>(1.0)); }
+  var outv = vec4<f32>(quantize(rgb), floor(clamp(acc.a, 0.0, 1.0) * 255.0 + 0.5)) / 255.0;
   if (F.kind == 1u) {
     let orig = layerAt(F.slot, F.outLevel, p);
-    let o = floor(orig.rgb * 255.0 + vec3<f32>(0.5));
-    let b = floor(outv.rgb * 255.0 + vec3<f32>(0.5));
-    let d = o - b;
+    let o = quantize(orig.rgb);
+    let d = o - quantize(rgb);
     let sharp = clamp(o + F.amount * d, vec3<f32>(0.0), vec3<f32>(255.0));
-    outv = vec4<f32>(select(o, sharp, abs(d) >= vec3<f32>(F.threshold)) / 255.0, orig.a);
+    outv = vec4<f32>(quantize(select(o, sharp, abs(d) >= vec3<f32>(F.threshold)) / 255.0) / 255.0, orig.a);
   }
+  if (outv.a == 0.0) { outv = vec4<f32>(0.0); }
   textureStore(outTex, vec2<i32>(gid.xy), outv);
 }
 `
+}
 
 export const DISPLAY = `
 struct View {

@@ -605,7 +605,13 @@ export function applyFilter(filter: FilterPreview): void {
   }
   const args: Record<string, unknown> = { kind: filter.kind, radius: filter.radius }
   if (filter.kind === 'unsharp_mask') Object.assign(args, { amount: filter.amount ?? 1, threshold: filter.threshold ?? 0 })
-  void guarded(() => doc.commit(FILTER_LABELS[filter.kind], [{ op: 'filter.apply', target_id: layer.id, args }], { onApply: clear })).finally(clear)
+  const label = FILTER_LABELS[filter.kind]
+  const verify = store.state.hud && !doc.snapshot.selection ? doc.gpu.readFilterPreview() : Promise.resolve(null)
+  void guarded(async () => {
+    const preview = await verify
+    await doc.commit(label, [{ op: 'filter.apply', target_id: layer.id, args }], { onApply: clear })
+    if (preview) await doc.verifyPreview(layer.id, label, preview)
+  }).finally(clear)
 }
 
 export async function layerHistogram(): Promise<Uint32Array | null> {

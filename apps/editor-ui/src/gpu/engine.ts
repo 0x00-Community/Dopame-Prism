@@ -1,7 +1,7 @@
 import { perf } from '../core/perf.ts'
 import type { Rect } from '../core/types.ts'
 import { cellOf, LEVELS, levelRect, PageAtlas, TILE, tilesOf } from './atlas.ts'
-import { ADJUST, BAKE, COMPOSITE, DISPLAY, DOWNSAMPLE, FILTER, MASK_BAKE, STAMP } from './shaders.ts'
+import { ADJUST, BAKE, COMPOSITE, DISPLAY, DOWNSAMPLE, filterShader, MASK_BAKE, STAMP } from './shaders.ts'
 
 export interface GpuInfo {
   readonly adapter: string
@@ -109,20 +109,39 @@ export interface FilterPreview {
 }
 
 const FILTER_MAX_SIGMA = 8
+const FILTER_BOX_SIGMA = 2
+const PASS_STRIDE = 256
 
-export function filterPlan(radius: number, level: number): { level: number; taps: number; weights: Float32Array<ArrayBuffer> } {
+export interface FilterPlan {
+  level: number
+  taps: number
+  weights: Float32Array<ArrayBuffer>
+  boxes: ReadonlyArray<readonly [number, number]> | null
+}
+
+function boxPlan(sigma: number): Array<[number, number]> {
+  const d = Math.floor((sigma * 3 * Math.sqrt(2 * Math.PI)) / 4 + 0.5)
+  if (d % 2 === 1) return [0, 1, 2].map(() => [(d - 1) / 2, (d - 1) / 2])
+  return [
+    [d / 2, d / 2 - 1],
+    [d / 2 - 1, d / 2],
+    [d / 2, d / 2],
+  ]
+}
+
+export function filterPlan(radius: number, level: number): FilterPlan {
   const blurLevel = Math.min(LEVELS - 1, Math.max(level, Math.ceil(Math.log2(radius / FILTER_MAX_SIGMA))))
   const sigma = radius / 2 ** blurLevel
   const taps = Math.max(1, Math.ceil(3 * sigma))
-  const weights = new Float32Array(taps + 1)
-  let sum = 0
-  for (let t = 0; t <= taps; t++) {
-    weights[t] = Math.exp(-(t * t) / (2 * sigma * sigma))
-    sum += t === 0 ? weights[t]! : 2 * weights[t]!
-  }
-  for (let t = 0; t <= taps; t++) weights[t] = weights[t]! / sum
-  return { level: blurLevel, taps, weights }
+  const raw: number[] = []
+  for (let t = -taps; t <= taps; t++) raw.push(Math.exp(-(t * t) / (2 * sigma * sigma)))
+  const sum = raw.reduce((a, b) => a + b, 0)
+  const weights = new Float32Array(raw.map((v) => v / sum))
+  return { level: blurLevel, taps, weights, boxes: sigma >= FILTER_BOX_SIGMA ? boxPlan(sigma) : null }
 }
+
+type FilterFormat = 'rgba32float' | 'rgba16float'
+type FilterPipelines = { load: GPUComputePipeline; convolve: GPUComputePipeline; box: GPUComputePipeline; finish: GPUComputePipeline }
 
 export class GpuEngine {
   readonly device: GPUDevice
@@ -133,11 +152,12 @@ export class GpuEngine {
   readonly bakePipeline: GPUComputePipeline
   readonly adjustPipeline: GPUComputePipeline
   readonly downsamplePipeline: GPUComputePipeline
-  readonly filterPipelines: { horizontal: GPUComputePipeline; vertical: GPUComputePipeline; finish: GPUComputePipeline }
+  readonly filterPipelines: Record<FilterFormat, FilterPipelines>
   readonly maskBakePipeline: GPURenderPipeline
   readonly displayPipeline: GPURenderPipeline
   readonly sampler: GPUSampler
   budget: GpuBudget = { basePages: 3072, levelPages: 1024 }
+  probe: { x: number; y: number } | null = null
   lost: string | null = null
 
   private constructor(device: GPUDevice, info: GpuInfo) {
@@ -151,10 +171,12 @@ export class GpuEngine {
     this.bakePipeline = compute(BAKE, 'bake')
     this.adjustPipeline = compute(ADJUST, 'adjust')
     this.downsamplePipeline = compute(DOWNSAMPLE, 'downsample')
-    const filter = device.createShaderModule({ label: 'filter', code: FILTER })
-    const pass = (entryPoint: string) =>
-      device.createComputePipeline({ label: `filter ${entryPoint}`, layout: 'auto', compute: { module: filter, entryPoint } })
-    this.filterPipelines = { horizontal: pass('horizontal'), vertical: pass('vertical'), finish: pass('finish') }
+    const filters = (format: FilterFormat): FilterPipelines => {
+      const module = device.createShaderModule({ label: `filter ${format}`, code: filterShader(format) })
+      const pass = (entryPoint: string) => device.createComputePipeline({ label: `filter ${entryPoint}`, layout: 'auto', compute: { module, entryPoint } })
+      return { load: pass('load'), convolve: pass('convolve'), box: pass('box'), finish: pass('finish') }
+    }
+    this.filterPipelines = { rgba32float: filters('rgba32float'), rgba16float: filters('rgba16float') }
     const display = device.createShaderModule({ label: 'display', code: DISPLAY })
     this.displayPipeline = device.createRenderPipeline({
       label: 'display',
@@ -265,7 +287,10 @@ export class DocGpu {
   #filterTex: GPUTexture
   #filterOrigin: [number, number] = [0, 0]
   #filterOn = false
+  #filterExact = false
+  #filterTemps: { format: FilterFormat; w: number; h: number; a: GPUTexture; b: GPUTexture } | null = null
   readonly #filterUniform: GPUBuffer
+  readonly #passUniform: GPUBuffer
   #strokeRect: Rect | null = null
   #pending: PendingStamp = { dabs: [], rect: null }
   #dirty: Rect | null = null
@@ -299,7 +324,8 @@ export class DocGpu {
     this.#compositeUniform = uniform('composite', 192)
     this.#bakeUniform = uniform('bake', 80)
     this.#viewUniform = uniform('view', 160)
-    this.#filterUniform = uniform('filter', 80)
+    this.#filterUniform = uniform('filter', 64)
+    this.#passUniform = uniform('filter passes', PASS_STRIDE * 6)
   }
 
   get memoryBytes(): number {
@@ -413,10 +439,12 @@ export class DocGpu {
       const want = transformed ? { x: 0, y: 0, w: this.#layers.geometry.width[region.level]!, h: this.#layers.geometry.height[region.level]! } : rect
       for (const t of this.#layers.touch(slot, region.level, want)) void this.#request(meta.id, 'pixels', region.level, t.tx, t.ty)
       this.#layers.touch(slot, LEVELS - 1, levelRect(this.#toBase(want, region.level), LEVELS - 1))
-      const blur = this.#filter?.id === meta.id ? filterPlan(this.#filter.params.radius, region.level).level : region.level
-      if (blur !== region.level) {
-        const coarse = levelRect(this.#toBase(want, region.level), blur)
-        for (const t of this.#layers.touch(slot, blur, coarse)) void this.#request(meta.id, 'pixels', blur, t.tx, t.ty)
+      if (this.#filter?.id === meta.id) {
+        const plan = filterPlan(this.#filter.params.radius, region.level)
+        const margin = plan.taps * 2 ** (plan.level - region.level)
+        const around = { x: want.x - margin, y: want.y - margin, w: want.w + 2 * margin, h: want.h + 2 * margin }
+        const rect = levelRect(this.#toBase(around, region.level), plan.level)
+        for (const t of this.#layers.touch(slot, plan.level, rect)) void this.#request(meta.id, 'pixels', plan.level, t.tx, t.ty)
       }
       if (meta.mask) for (const t of this.#masks.touch(slot, region.level, want)) void this.#request(meta.id, 'mask', region.level, t.tx, t.ty)
     }
@@ -578,6 +606,8 @@ export class DocGpu {
     this.#composite.destroy()
     this.#filterTex.destroy()
     this.#filterUniform.destroy()
+    this.#passUniform.destroy()
+    this.#dropFilterTemps()
     this.#stroke.destroy()
     this.#strokeTable.destroy()
     this.#selection.destroy()
@@ -752,7 +782,25 @@ export class DocGpu {
 
   setFilter(id: string | null, params: FilterPreview | null): void {
     this.#filter = id && params ? { id, params } : null
+    if (!this.#filter) this.#dropFilterTemps()
     this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+  }
+
+  #dropFilterTemps(): void {
+    this.#filterTemps?.a.destroy()
+    this.#filterTemps?.b.destroy()
+    this.#filterTemps = null
+  }
+
+  #temps(format: FilterFormat, w: number, h: number): { a: GPUTexture; b: GPUTexture } {
+    const t = this.#filterTemps
+    if (t && t.format === format && t.w === w && t.h === h) return t
+    this.#dropFilterTemps()
+    const usage = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING
+    const make = (label: string) => this.engine.device.createTexture({ label, size: { width: w, height: h }, format, usage })
+    const next = { format, w, h, a: make('filter a'), b: make('filter b') }
+    this.#filterTemps = next
+    return next
   }
 
   #encodeFilter(encoder: GPUCommandEncoder, region: { level: number; x: number; y: number; w: number; h: number }): boolean {
@@ -765,48 +813,46 @@ export class DocGpu {
     const scale = 2 ** (plan.level - region.level)
     const cw = g.width[plan.level]!
     const ch = g.height[plan.level]!
-    const sx = Math.max(0, Math.floor(region.x / scale) - 1)
-    const sy = Math.max(0, Math.floor(region.y / scale) - 1)
-    const ex = Math.min(cw, Math.ceil((region.x + region.w) / scale) + 1)
-    const ey = Math.min(ch, Math.ceil((region.y + region.h) / scale) + 1)
+    const pad = plan.taps + 1
+    const sx = Math.max(0, Math.floor(region.x / scale) - pad)
+    const sy = Math.max(0, Math.floor(region.y / scale) - pad)
+    const ex = Math.min(cw, Math.ceil((region.x + region.w) / scale) + pad)
+    const ey = Math.min(ch, Math.ceil((region.y + region.h) / scale) + pad)
     const src = { x: sx, y: sy, w: ex - sx, h: ey - sy }
-    const rowStart = Math.max(0, src.y - plan.taps)
-    const rows = Math.min(ch, src.y + src.h + plan.taps) - rowStart
-    if (src.w <= 0 || src.h <= 0 || rows <= 0) return false
+    if (src.w <= 0 || src.h <= 0) return false
     if (this.#filterTex.width !== region.w || this.#filterTex.height !== region.h) {
       this.#filterTex.destroy()
       this.#filterTex = this.#createComposite(region.w, region.h)
     }
     this.#filterOrigin = [region.x, region.y]
-    const data = new ArrayBuffer(80)
+    this.#filterExact = plan.level === 0 && region.level === 0
+    const data = new ArrayBuffer(64)
     const i32 = new Int32Array(data)
     const u = new Uint32Array(data)
     const f = new Float32Array(data)
-    i32.set([src.x, src.y, src.w, src.h, region.x, region.y, region.w, region.h, cw, ch, rowStart, rows], 0)
-    u.set([slot, plan.level, region.level, plan.taps, filter.params.kind === 'unsharp_mask' ? 1 : 0], 12)
-    f.set([scale, filter.params.amount ?? 1, filter.params.threshold ?? 0], 17)
+    i32.set([src.x, src.y, src.w, src.h, region.x, region.y, region.w, region.h], 0)
+    u.set([slot, plan.level, region.level, plan.taps, filter.params.kind === 'unsharp_mask' ? 1 : 0], 8)
+    f.set([scale, filter.params.amount ?? 1, filter.params.threshold ?? 0], 13)
     device.queue.writeBuffer(this.#filterUniform, 0, data)
+    const passes: Array<{ box: boolean; axis: number; left: number; right: number }> = plan.boxes
+      ? [0, 1].flatMap((axis) => plan.boxes!.map(([left, right]) => ({ box: true, axis, left, right })))
+      : [0, 1].map((axis) => ({ box: false, axis, left: 0, right: 0 }))
+    const passData = new Int32Array((PASS_STRIDE / 4) * passes.length)
+    passes.forEach((p, i) => passData.set([p.axis, p.left, p.right, 0], (i * PASS_STRIDE) / 4))
+    device.queue.writeBuffer(this.#passUniform, 0, passData)
     const weights = device.createBuffer({ label: 'filter weights', size: plan.weights.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     device.queue.writeBuffer(weights, 0, plan.weights)
     this.#retired.push(weights)
-    const temp = (label: string, w: number, h: number) =>
-      device.createTexture({
-        label,
-        size: { width: w, height: h },
-        format: 'rgba16float',
-        usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
-      })
-    const across = temp('filter h', src.w, rows)
-    const blurred = temp('filter v', src.w, src.h)
-    this.#retiredTextures.push(across, blurred)
-    const pipes = this.engine.filterPipelines
-    const shared = [
+    const format: FilterFormat = this.#filterExact ? 'rgba32float' : 'rgba16float'
+    const temps = this.#temps(format, src.w, src.h)
+    const pipes = this.engine.filterPipelines[format]
+    const pages = [
       { binding: 0, resource: this.#layers.texture.createView({ dimension: '2d-array' }) },
       { binding: 1, resource: this.#layers.levelTexture.createView({ dimension: '2d-array' }) },
       { binding: 2, resource: { buffer: this.#layers.table } },
       { binding: 3, resource: { buffer: this.#levels } },
-      { binding: 4, resource: { buffer: this.#filterUniform } },
     ]
+    const uniformEntry = { binding: 4, resource: { buffer: this.#filterUniform } }
     const run = (pipeline: GPUComputePipeline, entries: GPUBindGroupEntry[], w: number, h: number) => {
       const pass = encoder.beginComputePass({ label: pipeline.label })
       pass.setPipeline(pipeline)
@@ -814,13 +860,49 @@ export class DocGpu {
       pass.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8))
       pass.end()
     }
-    const taps = { binding: 5, resource: { buffer: weights } }
-    run(pipes.horizontal, [...shared, taps, { binding: 7, resource: across.createView() }], src.w, rows)
-    const vertical = [shared[4]!, taps, { binding: 6, resource: across.createView() }, { binding: 7, resource: blurred.createView() }]
-    run(pipes.vertical, vertical, src.w, src.h)
-    run(pipes.finish, [...shared, { binding: 6, resource: blurred.createView() }, { binding: 8, resource: this.#filterTex.createView() }], region.w, region.h)
-    perf.span('gpu', 'filter', 0, { level: plan.level, taps: plan.taps, w: src.w, h: src.h })
+    run(pipes.load, [...pages, uniformEntry, { binding: 7, resource: temps.a.createView() }], src.w, src.h)
+    let from = temps.a
+    let to = temps.b
+    passes.forEach((p, i) => {
+      const entries: GPUBindGroupEntry[] = [
+        uniformEntry,
+        { binding: 6, resource: from.createView() },
+        { binding: 7, resource: to.createView() },
+        { binding: 9, resource: { buffer: this.#passUniform, offset: i * PASS_STRIDE, size: 16 } },
+      ]
+      if (!p.box) entries.push({ binding: 5, resource: { buffer: weights } })
+      run(p.box ? pipes.box : pipes.convolve, entries, src.w, src.h)
+      ;[from, to] = [to, from]
+    })
+    const finish = [...pages, uniformEntry, { binding: 6, resource: from.createView() }, { binding: 8, resource: this.#filterTex.createView() }]
+    run(pipes.finish, finish, region.w, region.h)
+    perf.span('gpu', 'filter', 0, { level: plan.level, taps: plan.taps, boxes: plan.boxes ? 3 : 0, w: src.w, h: src.h, format })
     return true
+  }
+
+  async readFilterPreview(): Promise<{ rect: Rect; rgba: Uint8Array } | null> {
+    if (!this.#filterOn || !this.#filterExact) return null
+    const [ox, oy] = this.#filterOrigin
+    const rect = intersect(this.#visible, { x: ox, y: oy, w: this.#filterTex.width, h: this.#filterTex.height })
+    if (rect.w <= 0 || rect.h <= 0) return null
+    const rgba = await this.#readTexture(this.#filterTex, { x: rect.x - ox, y: rect.y - oy, w: rect.w, h: rect.h })
+    return { rect, rgba }
+  }
+
+  async #readTexture(texture: GPUTexture, rect: Rect): Promise<Uint8Array> {
+    const device = this.engine.device
+    const bytesPerRow = Math.ceil((rect.w * 4) / 256) * 256
+    const buffer = device.createBuffer({ size: bytesPerRow * rect.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+    const encoder = device.createCommandEncoder({ label: 'texture readback' })
+    encoder.copyTextureToBuffer({ texture, origin: { x: rect.x, y: rect.y } }, { buffer, bytesPerRow, rowsPerImage: rect.h }, { width: rect.w, height: rect.h })
+    this.#submit(encoder)
+    await buffer.mapAsync(GPUMapMode.READ)
+    const mapped = new Uint8Array(buffer.getMappedRange())
+    const out = new Uint8Array(rect.w * rect.h * 4)
+    for (let y = 0; y < rect.h; y++) out.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * 4), y * rect.w * 4)
+    buffer.unmap()
+    buffer.destroy()
+    return out
   }
 
   bakeAdjust(id: string, rect: Rect, adj: Adjustment): void {
@@ -912,7 +994,6 @@ export class DocGpu {
   }
 
   #retired: GPUBuffer[] = []
-  #retiredTextures: GPUTexture[] = []
 
   #ensureStroke(encoder: GPUCommandEncoder, rect: Rect): void {
     const tilesX = this.#layers.geometry.tilesX[0]!
@@ -953,8 +1034,6 @@ export class DocGpu {
     this.engine.device.queue.submit([encoder.finish()])
     for (const b of this.#retired) b.destroy()
     this.#retired = []
-    for (const t of this.#retiredTextures) t.destroy()
-    this.#retiredTextures = []
   }
 
   #pendingBake: { done: boolean; rect: Rect | null; run: () => Rect | null } | null = null
@@ -1303,29 +1382,46 @@ export class DocGpu {
     )
     pass.draw(3)
     pass.end()
+    const probe = this.#encodeProbe(encoder)
     this.#submit(encoder)
     perf.sample('gpu:encode', performance.now() - t0)
+    if (probe) void this.#logProbe(probe)
+  }
+
+  #probeFrame = 0
+
+  #encodeProbe(encoder: GPUCommandEncoder): { buffer: GPUBuffer; frame: number; filter: boolean } | null {
+    const at = this.engine.probe
+    const region = this.#region
+    if (!at || !region) return null
+    const n = 2 ** region.level
+    const x = Math.floor(at.x / n) - region.x
+    const y = Math.floor(at.y / n) - region.y
+    if (x < 0 || y < 0 || x >= this.#composite.width || y >= this.#composite.height) return null
+    const buffer = this.engine.device.createBuffer({ label: 'probe', size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+    encoder.copyTextureToBuffer({ texture: this.#composite, origin: { x, y } }, { buffer, bytesPerRow: 256 }, { width: 1, height: 1 })
+    return { buffer, frame: ++this.#probeFrame, filter: this.#filterOn }
+  }
+
+  async #logProbe(probe: { buffer: GPUBuffer; frame: number; filter: boolean }): Promise<void> {
+    await probe.buffer.mapAsync(GPUMapMode.READ)
+    const rgba = [...new Uint8Array(probe.buffer.getMappedRange(), 0, 4)]
+    probe.buffer.unmap()
+    probe.buffer.destroy()
+    console.log(`[probe] ${JSON.stringify({ frame: probe.frame, t: Math.round(performance.now()), rgba, filter: probe.filter })}`)
   }
 
   async readPixels(source: 'composite' | { layer: string }, rect: Rect): Promise<Uint8Array> {
     if (source !== 'composite') return this.#readAtlas(this.#layers, this.#slots.get(source.layer), rect)
     const device = this.engine.device
-    const bytesPerRow = Math.ceil((rect.w * 4) / 256) * 256
-    const buffer = device.createBuffer({ size: bytesPerRow * rect.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
     const target = this.#createComposite(rect.w, rect.h)
     const uniform = device.createBuffer({ label: 'composite readback', size: 192, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     const encoder = device.createCommandEncoder({ label: 'readback' })
     this.#compositePass(encoder, target, uniform, rect, rect, 0)
-    encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow, rowsPerImage: rect.h }, { width: rect.w, height: rect.h })
     this.#submit(encoder)
+    const out = await this.#readTexture(target, { x: 0, y: 0, w: rect.w, h: rect.h })
     target.destroy()
     uniform.destroy()
-    await buffer.mapAsync(GPUMapMode.READ)
-    const mapped = new Uint8Array(buffer.getMappedRange())
-    const out = new Uint8Array(rect.w * rect.h * 4)
-    for (let y = 0; y < rect.h; y++) out.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * 4), y * rect.w * 4)
-    buffer.unmap()
-    buffer.destroy()
     return out
   }
 }

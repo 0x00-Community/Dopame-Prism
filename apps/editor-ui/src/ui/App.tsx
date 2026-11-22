@@ -40,6 +40,8 @@ async function boot(): Promise<void> {
   const params = new URLSearchParams(location.search)
   const budget = Number(params.get('budget'))
   if (budget > 0 && store.state.engine) store.state.engine.budget = { basePages: Math.max(16, Math.floor(budget * 3)), levelPages: Math.max(16, Math.floor(budget)) }
+  const probe = params.get('probe')?.split(',').map(Number)
+  if (probe?.length === 2 && probe.every(Number.isFinite) && store.state.engine) store.state.engine.probe = { x: probe[0]!, y: probe[1]! }
   if (params.has('perf')) {
     perf.enableLog(true)
     store.set({ hud: true })

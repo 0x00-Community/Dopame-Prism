@@ -36,6 +36,33 @@ export interface SelectionMask {
   readonly generation: number
 }
 
+class GoldenDiff {
+  maxDiff = 0
+  over1 = 0
+  pixels = 0
+  worst: { x: number; y: number; worker: number[]; gpu: number[] } | null = null
+
+  add(worker: Uint8Array, gpu: Uint8Array, rect: Rect, bpp = 4): void {
+    this.pixels += rect.w * rect.h
+    for (let i = 0; i < worker.length; i++) {
+      const d = Math.abs(worker[i]! - gpu[i]!)
+      if (d > 1) this.over1++
+      if (d <= this.maxDiff) continue
+      this.maxDiff = d
+      const p = Math.floor(i / bpp)
+      const at = p * bpp
+      const x = rect.x + (p % rect.w)
+      const y = rect.y + Math.floor(p / rect.w)
+      this.worst = { x, y, worker: [...worker.subarray(at, at + bpp)], gpu: [...gpu.subarray(at, at + bpp)] }
+    }
+  }
+
+  report(fields: Record<string, string>): void {
+    perf.sample('golden:maxdiff', this.maxDiff)
+    console.log(`[golden] ${JSON.stringify({ ...fields, pixels: this.pixels, maxDiff: this.maxDiff, over1: this.over1, worst: this.worst })}`)
+  }
+}
+
 export class DocumentSession {
   readonly id: string
   gpu: DocGpu
@@ -333,38 +360,24 @@ export class DocumentSession {
   }
 
   async #verifyMask(layer: string, regions: ReadonlyArray<{ rect: Rect; bytes: Uint8Array | null }>): Promise<void> {
-    let maxDiff = 0
-    let over1 = 0
-    let pixels = 0
-    for (const { rect, bytes } of regions) {
-      if (!bytes) continue
-      const gpu = await this.gpu.readMask(layer, rect)
-      pixels += rect.w * rect.h
-      for (let i = 0; i < bytes.length; i++) {
-        const d = Math.abs(bytes[i]! - gpu[i]!)
-        if (d > maxDiff) maxDiff = d
-        if (d > 1) over1++
-      }
-    }
-    perf.sample('golden:maxdiff', maxDiff)
-    console.log(`[golden] ${JSON.stringify({ layer, channel: 'mask', pixels, maxDiff, over1 })}`)
+    const diff = new GoldenDiff()
+    for (const { rect, bytes } of regions) if (bytes) diff.add(bytes, await this.gpu.readMask(layer, rect), rect, 1)
+    diff.report({ layer, channel: 'mask' })
   }
 
   async #verify(layer: string, regions: ReadonlyArray<{ rect: Rect; rgba: Uint8Array }>): Promise<void> {
-    let maxDiff = 0
-    let over1 = 0
-    let pixels = 0
-    for (const { rect, rgba } of regions) {
-      const gpu = await this.gpu.readPixels({ layer }, rect)
-      pixels += rect.w * rect.h
-      for (let i = 0; i < rgba.length; i++) {
-        const d = Math.abs(rgba[i]! - gpu[i]!)
-        if (d > maxDiff) maxDiff = d
-        if (d > 1) over1++
-      }
-    }
-    perf.sample('golden:maxdiff', maxDiff)
-    console.log(`[golden] ${JSON.stringify({ layer, pixels, maxDiff, over1 })}`)
+    const diff = new GoldenDiff()
+    for (const { rect, rgba } of regions) diff.add(rgba, await this.gpu.readPixels({ layer }, rect), rect)
+    diff.report({ layer })
+  }
+
+  async verifyPreview(layer: string, label: string, preview: { rect: Rect; rgba: Uint8Array }): Promise<void> {
+    const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layer, rect: preview.rect, level: 0 })
+    const got = reply.result.rect
+    if (got.x !== preview.rect.x || got.y !== preview.rect.y || got.w !== preview.rect.w || got.h !== preview.rect.h) return
+    const diff = new GoldenDiff()
+    diff.add(reply.bin, preview.rgba, got)
+    diff.report({ layer, preview: label })
   }
 
   async #reshape(receipt: Receipt): Promise<void> {
