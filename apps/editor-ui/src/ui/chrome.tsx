@@ -332,6 +332,7 @@ const T = {
   ellipseShape: { id: 'ellipseShape', icon: 'ellipseShape', label: 'Ellipse Tool', key: 'U' },
   eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
   brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
+  cloneStamp: { id: 'cloneStamp', icon: 'stamp', label: 'Clone Stamp Tool', key: 'S' },
   eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
   gradient: { id: 'gradient', icon: 'gradient', label: 'Gradient Tool', key: 'G' },
   bucket: { id: 'bucket', icon: 'bucket', label: 'Paint Bucket Tool', key: 'G' },
@@ -348,6 +349,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   'separator',
   { key: 'eyedropper', tools: [T.eyedropper] },
   { key: 'brush', tools: [T.brush] },
+  { key: 'clone', tools: [T.cloneStamp] },
   { key: 'eraser', tools: [T.eraser] },
   { key: 'fill', tools: [T.gradient, T.bucket] },
   'separator',
@@ -591,6 +593,8 @@ export function OptionsBar() {
   const tool = useApp((s) => s.tool)
   const brush = useApp((s) => (s.tool === 'eraser' ? s.eraser : s.brush))
   const bucket = useApp((s) => s.bucket)
+  const cloneAligned = useApp((s) => s.cloneAligned)
+  const cloneSource = useApp((s) => s.cloneSource)
   const gradient = useApp((s) => s.gradient)
   const select = useApp((s) => s.select)
   const crop = useApp((s) => s.crop)
@@ -650,7 +654,7 @@ export function OptionsBar() {
         <Icon name="chevronDown" size={10} />
       </span>
       <span className="options-divider" />
-      {tool === 'brush' || tool === 'eraser' ? (
+      {tool === 'brush' || tool === 'eraser' || tool === 'cloneStamp' ? (
         <>
           <span className="brush-preview" title="Brush preset">
             <span style={{ width: Math.min(22, Math.max(4, brush.size / 4)), height: Math.min(22, Math.max(4, brush.size / 4)), opacity: 0.4 + brush.hardness * 0.6 }} />
@@ -675,6 +679,16 @@ export function OptionsBar() {
           <span className="options-note muted" title="Platform gap G4: no tablet pressure on this runtime">
             Pressure: n/a
           </span>
+          {tool === 'cloneStamp' ? (
+            <>
+              <span className="options-divider" />
+              <Check label="Aligned" checked={cloneAligned} onChange={(v) => store.set({ cloneAligned: v, cloneOffset: null })} />
+              <Field label="Sample:">
+                <span className="field-static">Current Layer</span>
+              </Field>
+              <span className="options-note muted">{cloneSource ? `Source ${Math.round(cloneSource.x)}, ${Math.round(cloneSource.y)}` : '⌥-click to define a source point'}</span>
+            </>
+          ) : null}
         </>
       ) : null}
       {tool === 'bucket' ? (

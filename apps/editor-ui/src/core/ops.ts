@@ -41,7 +41,8 @@ export interface OpArgs {
   'layer.transform': { readonly matrix: readonly number[]; readonly resample: Resample; readonly fill?: Rgba }
   'layer.rasterize': Empty
   'stroke.apply': {
-    readonly tool: 'brush' | 'eraser'
+    readonly tool: 'brush' | 'eraser' | 'clone'
+    readonly source?: { readonly dx: number; readonly dy: number }
     readonly color: readonly number[]
     readonly size: number
     readonly hardness: number

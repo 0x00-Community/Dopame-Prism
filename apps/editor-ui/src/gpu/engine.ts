@@ -23,6 +23,7 @@ export function grayOf(c: readonly [number, number, number]): number {
 // Stroke modes in the shaders' applyStroke: 1 paint, 2 erase, 3 paint keeping alpha.
 function strokeCode(stroke: StrokeStyle): number {
   if (stroke.tool === 'eraser') return 2
+  if (stroke.tool === 'clone') return 4
   return stroke.lockAlpha ? 3 : 1
 }
 
@@ -941,6 +942,8 @@ export class DocGpu implements DisplayBackend {
     }
     this.#pendingBake = job
     if (rect && id) await this.#resident(stroke.target === 'mask' ? 'mask' : 'pixels', id, rect)
+    const source = rect && id && stroke.cloneOffset ? cloneSourceRect(rect, stroke.cloneOffset, this.width, this.height) : null
+    if (source && id) await this.#resident('pixels', id, source)
     const out = job.run()
     if (this.#pendingBake === job) this.#pendingBake = null
     return out
@@ -1014,6 +1017,14 @@ export class DocGpu implements DisplayBackend {
       const scratch = this.#scratch(rect, 'rgba8unorm')
       scratches.push(scratch)
       this.#copyRegion(encoder, this.#layers, slot, rect, scratch)
+      // Clone Stamp: the layer at the source offset, aligned with `scratch`.
+      let clone = scratch
+      if (stroke.cloneOffset) {
+        clone = this.#scratch(rect, 'rgba8unorm')
+        scratches.push(clone)
+        const [dx, dy] = stroke.cloneOffset
+        this.#copyRegion(encoder, this.#layers, slot, { x: rect.x - dx, y: rect.y - dy, w: rect.w, h: rect.h }, clone)
+      }
       const data = new ArrayBuffer(80)
       const u = new Uint32Array(data)
       const f = new Float32Array(data)
@@ -1039,6 +1050,7 @@ export class DocGpu implements DisplayBackend {
             { binding: 5, resource: { buffer: this.#layers.table } },
             { binding: 6, resource: { buffer: this.#strokeTable } },
             { binding: 7, resource: { buffer: this.#levels } },
+            { binding: 8, resource: clone.createView() },
           ],
         }),
       )
@@ -1195,6 +1207,7 @@ export class DocGpu implements DisplayBackend {
       .set('level', level)
     if (stroke) p.set('color', [stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1])
     if (stroke && onMask) p.set('gray', grayOf(stroke.color))
+    if (stroke?.cloneOffset) p.set('cloneD', [stroke.cloneOffset[0], stroke.cloneOffset[1]])
     const float = this.#float
     if (float) {
       p.set('floatOn', float.inverse ? 2 : 1).set('fillOn', float.fill ? 1 : 0).set('floatD', [float.dx, float.dy])
@@ -1330,6 +1343,12 @@ export class DocGpu implements DisplayBackend {
     uniform.destroy()
     return out
   }
+}
+
+// Where a Clone Stamp stroke over `rect` reads from, on the canvas (null when nowhere).
+function cloneSourceRect(rect: Rect, offset: readonly [number, number], width: number, height: number): Rect | null {
+  const r = intersect({ x: rect.x - offset[0], y: rect.y - offset[1], w: rect.w, h: rect.h }, { x: 0, y: 0, w: width, h: height })
+  return r.w > 0 && r.h > 0 ? r : null
 }
 
 export function intersect(a: Rect, b: Rect): Rect {

@@ -5,7 +5,7 @@ import type { TransformParts } from '../tools/affine.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'cloneStamp' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -79,6 +79,11 @@ export interface AppState {
   readonly pathAnchor: { readonly subpath: number; readonly index: number } | null
   readonly flyout: string | null
   readonly groupTool: Readonly<Record<string, ToolId>>
+  // Clone Stamp: the Option-clicked source point, and (Aligned) the offset from the
+  // painted point back to the source, fixed by the first stroke after the click.
+  readonly cloneSource: { readonly x: number; readonly y: number } | null
+  readonly cloneOffset: readonly [number, number] | null
+  readonly cloneAligned: boolean
   readonly dialog:
     | 'new'
     | 'about'
@@ -154,6 +159,9 @@ class Store {
     pathAnchor: null,
     flyout: null,
     groupTool: {},
+    cloneSource: null,
+    cloneOffset: null,
+    cloneAligned: true,
     dialog: null,
     stylePage: 'blending',
     menu: null,

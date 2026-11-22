@@ -82,7 +82,8 @@ function commitLocal(doc: DocumentSession, label: string, ops: EditOp[], layerId
 }
 
 export interface StrokeCommit {
-  readonly tool: 'brush' | 'eraser'
+  readonly tool: 'brush' | 'eraser' | 'clone'
+  readonly source?: { readonly dx: number; readonly dy: number }
   readonly color: Rgb
   readonly size: number
   readonly hardness: number
@@ -93,7 +94,7 @@ export interface StrokeCommit {
 }
 
 export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean): void {
-  const label = stroke.tool === 'eraser' ? 'Eraser' : 'Brush Tool'
+  const label = stroke.tool === 'eraser' ? 'Eraser' : stroke.tool === 'clone' ? 'Clone Stamp' : 'Brush Tool'
   if (doc.channelTarget) {
     const args = { ...stroke, color: [...stroke.color], ...channelArg(doc) }
     void commitLocal(doc, label, [op('stroke.apply', layerId, args)], QUICK_MASK_LAYER, true)

@@ -39,6 +39,7 @@ const CURSORS: Record<ToolId, string> = {
   ellipseShape: 'crosshair',
   eyedropper: 'crosshair',
   brush: 'none',
+  cloneStamp: 'none',
   eraser: 'none',
   bucket: 'crosshair',
   gradient: 'crosshair',
@@ -141,7 +142,7 @@ export function Viewport() {
       const t0 = performance.now()
       d.display.attach(canvas)
       const settings = store.state.tool === 'eraser' ? store.state.eraser : store.state.brush
-      const brushy = store.state.tool === 'brush' || store.state.tool === 'eraser'
+      const brushy = store.state.tool === 'brush' || store.state.tool === 'eraser' || store.state.tool === 'cloneStamp'
       const c = cursor.current
       d.display.frame({
         zoom: d.view.zoom,
@@ -551,7 +552,22 @@ export function Viewport() {
       }
     }
     const layerId = d.activeLayerId
-    const painting = active === 'brush' || active === 'eraser'
+    if (active === 'cloneStamp') {
+      // Option-click sets the source; painting needs one (Photoshop's message).
+      if (e.altKey) {
+        store.set({ cloneSource: { x: Math.round(start.x), y: Math.round(start.y) }, cloneOffset: null, status: 'Clone source set.' })
+        return null
+      }
+      if (!store.state.cloneSource) {
+        store.set({ status: 'Could not use the clone stamp because the area to clone has not been defined (Option-click to define a source point).' })
+        return null
+      }
+      if (d.maskTarget || d.channelTarget) {
+        store.set({ status: 'The clone stamp paints layer pixels only.' })
+        return null
+      }
+    }
+    const painting = active === 'brush' || active === 'eraser' || active === 'cloneStamp'
     const movesGroup = active === 'move' && !d.selection
     const refuse: LockName[] = active === 'brush' ? ['pixels'] : active === 'eraser' ? ['pixels', 'transparent'] : active === 'move' ? (d.selection ? ['pixels', 'position', 'transparent'] : ['position']) : []
     const locks = { verb: `use the ${active} tool`, refuse }
@@ -611,11 +627,19 @@ export function Viewport() {
         },
       }
     }
-    if (active === 'brush' || active === 'eraser') {
+    if (active === 'brush' || active === 'eraser' || active === 'cloneStamp') {
       const settings = active === 'eraser' ? store.state.eraser : store.state.brush
       const onMask = d.maskTarget || !!d.channelTarget
       const fg = onMask && active === 'eraser' ? store.state.bg : store.state.fg
-      const style = { tool: active, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent } as const
+      // Clone Stamp: Aligned keeps the first stroke's offset until the next Option-click.
+      let cloneOffset: readonly [number, number] | undefined
+      if (active === 'cloneStamp') {
+        const src = store.state.cloneSource!
+        cloneOffset = store.state.cloneAligned && store.state.cloneOffset ? store.state.cloneOffset : [Math.round(start.x - src.x), Math.round(start.y - src.y)]
+        if (store.state.cloneAligned) store.set({ cloneOffset })
+      }
+      const tool = active === 'cloneStamp' ? ('clone' as const) : active
+      const style = { tool, color: fg, size: settings.size, hardness: settings.hardness, opacity: settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}) } as const
       const path = new DabPath(settings.size)
       d.display.beginStroke(style)
       const t0 = performance.now()
@@ -647,12 +671,13 @@ export function Viewport() {
         },
         up: async () => {
           const rect = await d.display.endStroke()
-          meter.current.flush(active)
+          meter.current.flush(active === 'cloneStamp' ? 'brush' : active)
           actions.viewport.invalidate()
           perf.span('stroke', 'gpu', performance.now() - t0, { dabs: path.all.length / 2 })
           if (!rect) return
           const { size, hardness, opacity, flow, clip } = style
-          actions.commitStroke(d, layerId, { tool: active, color: fg, size, hardness, opacity, flow, clip, dabs: path.all }, onMask)
+          const source = cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1] } } : {}
+          actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, opacity, flow, clip, dabs: path.all, ...source }, onMask)
         },
       }
     }

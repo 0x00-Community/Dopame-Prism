@@ -559,7 +559,15 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
         }
       }
     }
-    if (i == P.activeIndex && P.tool != 0u && P.editMask == 0u) {
+    if (i == P.activeIndex && P.tool == 4u && P.editMask == 0u) {
+      // Clone Stamp: the layer's own pixels from the source offset, at coverage x alpha.
+      let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
+      let qs = vec2<i32>(floor(vec2<f32>(q * n - P.cloneD) / nf));
+      if (s > 0.0 && all(qs >= vec2<i32>(0)) && all(qs < canvas)) {
+        let f = layerAt(m.slot, P.level, qs);
+        src = applyStroke(src, s * f.a, 1u, f.rgb);
+      }
+    } else if (i == P.activeIndex && P.tool != 0u && P.editMask == 0u) {
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
       src = applyStroke(src, s, P.tool, P.color.rgb);
     }
@@ -633,6 +641,7 @@ struct Bake {
 @group(0) @binding(5) var<storage, read> layerTable: array<u32>;
 @group(0) @binding(6) var<storage, read> strokeTable: array<u32>;
 @group(0) @binding(7) var<uniform> Lv: Levels;
+@group(0) @binding(8) var cloneSrc: texture_2d<f32>;
 
 ${LEVEL_LOOKUP}
 
@@ -654,6 +663,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   var m = 0.0;
   if (stroke != 0u) { m = mask[strokeIndex(stroke - 1u, p)]; }
   let s = m * B.opacity * selAt(p);
+  if (B.tool == 4u) {
+    // Clone Stamp: cloneSrc holds the layer at the source offset, aligned with source.
+    let f = textureLoad(cloneSrc, vec2<i32>(gid.xy), 0);
+    textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), applyStroke(src, s * f.a, 1u, f.rgb));
+    return;
+  }
   textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), applyStroke(src, s, B.tool, B.color.rgb));
 }
 `
