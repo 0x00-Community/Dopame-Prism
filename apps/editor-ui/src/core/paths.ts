@@ -151,3 +151,85 @@ export function deleteAnchor(subpaths: readonly Subpath[], ref: AnchorRef): Subp
   if (anchors.length === 0) return subpaths.filter((_, k) => k !== ref.subpath)
   return subpaths.map((sp, k) => (k === ref.subpath ? { closed: sp.closed && anchors.length > 2, anchors } : sp))
 }
+
+// The segment (from anchor `index` to the next) passing within `tol` of (x, y), with
+// the curve parameter of the nearest point (Add Anchor Point).
+export function hitSegment(subpaths: readonly Subpath[], x: number, y: number, tol: number): { subpath: number; index: number; t: number } | null {
+  let best: { subpath: number; index: number; t: number } | null = null
+  let bestD = tol
+  subpaths.forEach((sp, s) => {
+    const a = sp.anchors
+    const count = sp.closed ? a.length : a.length - 1
+    for (let i = 0; i < count; i++) {
+      const p = a[i]!
+      const q = a[(i + 1) % a.length]!
+      const at = (t: number) => {
+        const u = 1 - t
+        return [
+          u * u * u * p[0] + 3 * u * u * t * p[4] + 3 * u * t * t * q[2] + t * t * t * q[0],
+          u * u * u * p[1] + 3 * u * u * t * p[5] + 3 * u * t * t * q[3] + t * t * t * q[1],
+        ] as const
+      }
+      const dist = (t: number) => {
+        const [px, py] = at(t)
+        return Math.hypot(px - x, py - y)
+      }
+      let bt = 0
+      let bd = Infinity
+      for (let k = 0; k <= 64; k++) {
+        const d = dist(k / 64)
+        if (d < bd) {
+          bd = d
+          bt = k / 64
+        }
+      }
+      // Refine by halving the step around the best sample.
+      for (let step = 1 / 128; step > 1e-5; step /= 2) {
+        for (const t of [bt - step, bt + step]) {
+          if (t > 0 && t < 1 && dist(t) < bd) {
+            bd = dist(t)
+            bt = t
+          }
+        }
+      }
+      if (bd <= bestD && bt > 0.001 && bt < 0.999) {
+        bestD = bd
+        best = { subpath: s, index: i, t: bt }
+      }
+    }
+  })
+  return best
+}
+
+// Splits the segment at `t` (de Casteljau) with a smooth anchor there; the curve's
+// shape does not change.
+export function insertAnchor(subpaths: readonly Subpath[], seg: { subpath: number; index: number; t: number }): Subpath[] {
+  const sp = subpaths[seg.subpath]!
+  const a = sp.anchors
+  const j = (seg.index + 1) % a.length
+  const p = a[seg.index]!
+  const q = a[j]!
+  const t = seg.t
+  const lerp = (u: number, v: number) => u + (v - u) * t
+  const p01 = [lerp(p[0], p[4]), lerp(p[1], p[5])]
+  const p12 = [lerp(p[4], q[2]), lerp(p[5], q[3])]
+  const p23 = [lerp(q[2], q[0]), lerp(q[3], q[1])]
+  const p012 = [lerp(p01[0]!, p12[0]!), lerp(p01[1]!, p12[1]!)]
+  const p123 = [lerp(p12[0]!, p23[0]!), lerp(p12[1]!, p23[1]!)]
+  const m = [lerp(p012[0]!, p123[0]!), lerp(p012[1]!, p123[1]!)]
+  const next = a.map((x) => [...x] as unknown as PathAnchor)
+  next[seg.index] = [p[0], p[1], p[2], p[3], p01[0]!, p01[1]!]
+  next[j] = [q[0], q[1], p23[0]!, p23[1]!, q[4], q[5]]
+  next.splice(seg.index + 1, 0, [m[0]!, m[1]!, p012[0]!, p012[1]!, p123[0]!, p123[1]!])
+  return replace(subpaths, seg.subpath, next)
+}
+
+// Convert Point: no handle given folds both handles onto the anchor (a corner);
+// otherwise a smooth anchor with its outgoing handle at (hx, hy).
+export function convertAnchor(subpaths: readonly Subpath[], ref: AnchorRef, handle: { x: number; y: number } | null): Subpath[] {
+  return replace(
+    subpaths,
+    ref.subpath,
+    subpaths[ref.subpath]!.anchors.map((a, i) => (i !== ref.index ? a : handle ? smooth(a[0], a[1], handle.x, handle.y) : corner(a[0], a[1]))),
+  )
+}

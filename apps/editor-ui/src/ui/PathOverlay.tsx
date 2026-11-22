@@ -78,7 +78,7 @@ export function PathOverlay() {
       }
     }
     for (const sp of subpaths) for (const a of sp.anchors) square(a, false)
-    const sel = tool === 'directSelect' && selected ? subpaths[selected.subpath]?.anchors[selected.index] : undefined
+    const sel = (tool === 'directSelect' || tool === 'convertPoint') && selected ? subpaths[selected.subpath]?.anchors[selected.index] : undefined
     if (sel) {
       handles(sel)
       square(sel, true)

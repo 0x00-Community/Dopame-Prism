@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { effectiveLocks, pixelSubtree } from '../core/layerTree.ts'
-import { deleteAnchor, hitAnchor, hitHandle, hitSubpath, moveAnchor, moveHandle, moveSubpath, pathOf } from '../core/paths.ts'
+import { deleteAnchor, hitAnchor, hitHandle, hitSubpath, moveAnchor, moveHandle, moveSubpath, pathOf, hitSegment, insertAnchor, convertAnchor } from '../core/paths.ts'
 import { perf } from '../core/perf.ts'
 import type { DocumentSession } from '../core/session.ts'
 import type { LockName } from '../core/types.ts'
@@ -33,6 +33,9 @@ const CURSORS: Record<ToolId, string> = {
   wand: 'crosshair',
   crop: 'crosshair',
   pen: 'crosshair',
+  addAnchor: 'crosshair',
+  deleteAnchor: 'crosshair',
+  convertPoint: 'crosshair',
   pathSelect: 'default',
   directSelect: 'default',
   type: 'text',
@@ -352,6 +355,54 @@ export function Viewport() {
         up: () => {
           store.set({ pathPreview: null })
           if (preview) actions.editPath(id, preview, label)
+        },
+      }
+    }
+    if (active === 'addAnchor' || active === 'deleteAnchor' || active === 'convertPoint') {
+      // The Pen group's editing tools on the selected path (or the one under the pointer).
+      const tol = 6 / d.view.zoom
+      let path = pathOf(d.snapshot.paths, store.state.activePath)
+      if (!path || (hitSubpath(path.subpaths, start.x, start.y, tol) === null && !hitAnchor(path.subpaths, start.x, start.y, tol))) {
+        const under = [...(d.snapshot.paths ?? [])].reverse().find((p) => hitSubpath(p.subpaths, start.x, start.y, tol) !== null)
+        if (under) {
+          actions.selectPath(under.id)
+          path = under
+        }
+      }
+      if (!path) return null
+      const base = path.subpaths
+      const id = path.id
+      if (active === 'addAnchor') {
+        const seg = hitSegment(base, start.x, start.y, tol)
+        if (seg) actions.editPath(id, insertAnchor(base, seg), 'Add Anchor Point')
+        return null
+      }
+      const anchor = hitAnchor(base, start.x, start.y, tol)
+      if (active === 'deleteAnchor') {
+        if (!anchor) return null
+        const next = deleteAnchor(base, anchor)
+        if (next.length === 0) actions.deletePath(id)
+        else actions.editPath(id, next, 'Delete Anchor Point')
+        store.set({ pathAnchor: null })
+        return null
+      }
+      // Convert Point: on a handle of the selected anchor, move it alone; on an anchor,
+      // drag pulls out smooth handles and a click makes it a corner.
+      const handle = hitHandle(base, store.state.pathAnchor, start.x, start.y, tol)
+      const ref = handle ? store.state.pathAnchor : anchor
+      if (!ref) return null
+      store.set({ pathAnchor: ref })
+      let preview: typeof base | null = null
+      return {
+        move: (ev) => {
+          const p = toDoc(d, canvas, ev)
+          if (Math.hypot(p.cssX - start.cssX, p.cssY - start.cssY) < 3) return
+          preview = handle ? moveHandle(base, ref, handle, p.x, p.y, true) : convertAnchor(base, ref, { x: p.x, y: p.y })
+          store.set({ pathPreview: preview })
+        },
+        up: () => {
+          store.set({ pathPreview: null })
+          actions.editPath(id, preview ?? convertAnchor(base, ref, null), handle ? 'Drag Handle' : 'Convert Point')
         },
       }
     }

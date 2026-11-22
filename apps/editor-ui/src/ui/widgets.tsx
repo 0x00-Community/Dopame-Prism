@@ -20,6 +20,8 @@ const GLYPHS = {
   eye: 0xe0ba,
   eyeOff: 0xe0bb,
   plus: 0xe13d,
+  minus: 0xe11c,
+  chevronUp: 0xe070,
   trash: 0xe18e,
   folder: 0xe0d7,
   history: 0xe1f5,
