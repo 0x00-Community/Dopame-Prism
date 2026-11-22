@@ -4,14 +4,24 @@
 #include "editor/raster_ops.hpp"
 #include "editor/tile_store.hpp"
 
+#include <string>
+
 namespace editor {
 
 class ThreadPool;
 class Mask;
 struct LayerMask;
 
+// Photoshop's five gradient types. t runs from the start point a toward the end
+// point b: Linear along a->b, Radial by distance from a, Angle as a
+// counterclockwise sweep from the a->b direction, Reflected mirrored about a,
+// Diamond by the L1 distance in the frame of a->b (b is a corner).
+enum class GradientKind { Linear, Radial, Angle, Reflected, Diamond };
+
+bool parse_gradient_kind(const std::string &name, GradientKind &kind);
+
 struct GradientParams {
-  bool radial = false;
+  GradientKind kind = GradientKind::Linear;
   float x0 = 0.0f;
   float y0 = 0.0f;
   float x1 = 0.0f;

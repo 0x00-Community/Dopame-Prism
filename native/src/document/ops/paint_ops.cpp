@@ -239,11 +239,8 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
   AlphaChannel *alpha = alpha_target(c, args);
   bool on_mask = !alpha && mask_channel(args);
   GradientParams p;
-  std::string kind = get_string(args, "kind");
-  if (kind == "radial") {
-    p.radial = true;
-  } else if (kind != "linear") {
-    fail(StatusCode::InvalidArgument, "kind must be \"linear\" or \"radial\"");
+  if (!parse_gradient_kind(get_string(args, "kind"), p.kind)) {
+    fail(StatusCode::InvalidArgument, "kind must be linear, radial, angle, reflected or diamond");
   }
   p.x0 = coordinate(args, "x0");
   p.y0 = coordinate(args, "y0");

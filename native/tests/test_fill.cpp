@@ -395,19 +395,37 @@ void reference_gradient(std::vector<std::uint8_t> &pixels, int w, int h, const G
       float ay = g.y0;
       float bx = g.x1;
       float by = g.y1;
+      float qx = px - ax;
+      float qy = py - ay;
+      float ex = bx - ax;
+      float ey = by - ay;
+      float e2 = ex * ex + ey * ey;
       float t;
-      if (g.radial) {
-        float qx = px - ax;
-        float qy = py - ay;
-        float ex = bx - ax;
-        float ey = by - ay;
-        t = std::sqrt(qx * qx + qy * qy) / std::sqrt(ex * ex + ey * ey);
-      } else {
-        float qx = px - ax;
-        float qy = py - ay;
-        float ex = bx - ax;
-        float ey = by - ay;
-        t = (qx * ex + qy * ey) / (ex * ex + ey * ey);
+      switch (g.kind) {
+      case GradientKind::Radial:
+        t = std::sqrt(qx * qx + qy * qy) / std::sqrt(e2);
+        break;
+      case GradientKind::Angle: {
+        const float two_pi = 6.28318530717958647692f;
+        float a = std::atan2(-qy, qx) - std::atan2(-ey, ex);
+        if (a < 0.0f) {
+          a += two_pi;
+        }
+        if (a >= two_pi) {
+          a -= two_pi;
+        }
+        t = a / two_pi;
+        break;
+      }
+      case GradientKind::Reflected:
+        t = std::fabs(qx * ex + qy * ey) / e2;
+        break;
+      case GradientKind::Diamond:
+        t = (std::fabs(qx * ex + qy * ey) + std::fabs(qx * ey - qy * ex)) / e2;
+        break;
+      default:
+        t = (qx * ex + qy * ey) / e2;
+        break;
       }
       t = std::min(std::max(t, 0.0f), 1.0f);
       float gc[4];
@@ -453,7 +471,7 @@ TEST(gradient_linear_golden) {
 TEST(gradient_radial_golden) {
   Raster r(300, 300);
   GradientParams g = linear(100.5f, 100.5f, 150.5f, 100.5f, {{255, 0, 0, 255}}, {{0, 0, 255, 255}});
-  g.radial = true;
+  g.kind = GradientKind::Radial;
   apply_gradient(r, g, pool());
   CHECK(px(r, 100, 100) == (Px{255, 0, 0, 255}));
   CHECK(px(r, 125, 100) == (Px{128, 0, 128, 255}));
@@ -463,6 +481,34 @@ TEST(gradient_radial_golden) {
   CHECK(px(r, 130, 140) == (Px{0, 0, 255, 255}));
   CHECK(px(r, 299, 299) == (Px{0, 0, 255, 255}));
   CHECK(px(r, 0, 0) == (Px{0, 0, 255, 255}));
+}
+
+// Photoshop's Angle, Reflected and Diamond types, from a at (100.5, 100.5) to b
+// 40 px to the right.
+TEST(gradient_angle_reflected_diamond_golden) {
+  GradientParams g = linear(100.5f, 100.5f, 140.5f, 100.5f, {{0, 0, 0, 255}}, {{255, 255, 255, 255}});
+  g.kind = GradientKind::Angle;
+  CHECK_EQ(gradient_t(g, 130.5f, 100.5f), 0.0f);
+  CHECK(std::fabs(gradient_t(g, 100.5f, 60.5f) - 0.25f) < 1.0e-6f);
+  CHECK(std::fabs(gradient_t(g, 60.5f, 100.5f) - 0.5f) < 1.0e-6f);
+  CHECK(std::fabs(gradient_t(g, 100.5f, 140.5f) - 0.75f) < 1.0e-6f);
+  CHECK(gradient_t(g, 130.5f, 100.6f) > 0.99f);
+  g.kind = GradientKind::Reflected;
+  CHECK_EQ(gradient_t(g, 120.5f, 7.0f), 0.5f);
+  CHECK_EQ(gradient_t(g, 80.5f, 300.0f), 0.5f);
+  CHECK_EQ(gradient_t(g, 0.0f, 0.0f), 1.0f);
+  g.kind = GradientKind::Diamond;
+  CHECK_EQ(gradient_t(g, 120.5f, 100.5f), 0.5f);
+  CHECK_EQ(gradient_t(g, 110.5f, 110.5f), 0.5f);
+  CHECK_EQ(gradient_t(g, 100.5f, 80.5f), 0.5f);
+  CHECK_EQ(gradient_t(g, 140.5f, 140.5f), 1.0f);
+  Raster r(200, 200);
+  apply_gradient(r, g, pool());
+  CHECK(px(r, 100, 100) == (Px{0, 0, 0, 255}));
+  CHECK(px(r, 110, 110) == (Px{128, 128, 128, 255}));
+  CHECK(px(r, 90, 90) == (Px{128, 128, 128, 255}));
+  CHECK(px(r, 120, 100) == (Px{128, 128, 128, 255}));
+  CHECK(px(r, 199, 0) == (Px{255, 255, 255, 255}));
 }
 
 TEST(gradient_opacity_alpha_and_clip) {
@@ -507,7 +553,7 @@ TEST(gradient_matches_naive_reference) {
   const int h = 530;
   std::mt19937 rng(7);
   std::uniform_real_distribution<float> coord(-200.0f, 900.0f);
-  for (int round = 0; round < 6; ++round) {
+  for (int round = 0; round < 10; ++round) {
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(w) * h * 4);
     for (auto &b : pixels) {
       b = static_cast<std::uint8_t>(rng());
@@ -517,7 +563,7 @@ TEST(gradient_matches_naive_reference) {
     }
     Raster r = from_pixels(w, h, pixels);
     GradientParams g;
-    g.radial = round % 2 == 1;
+    g.kind = static_cast<GradientKind>(round % 5);
     g.x0 = coord(rng);
     g.y0 = coord(rng);
     g.x1 = coord(rng);
@@ -529,8 +575,8 @@ TEST(gradient_matches_naive_reference) {
     if (round == 2) {
       g.from[3] = 0;
     }
-    g.opacity = round == 4 ? 0.37f : 1.0f;
-    if (round >= 4) {
+    g.opacity = round == 4 || round == 8 ? 0.37f : 1.0f;
+    if (round == 4 || round == 7) {
       g.has_clip = true;
       g.clip = {33, 270, 500, 200};
     }

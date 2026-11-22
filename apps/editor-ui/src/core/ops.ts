@@ -63,7 +63,7 @@ export interface OpArgs {
     readonly sample: 'layer' | 'composite'
   }
   'gradient.apply': {
-    readonly kind: 'linear' | 'radial'
+    readonly kind: 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond'
     readonly x0: number
     readonly y0: number
     readonly x1: number

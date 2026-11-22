@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #if defined(__clang__)
@@ -28,6 +29,7 @@ struct Geometry {
   float dy = 0.0f;
   float len2 = 0.0f;
   float len = 0.0f;
+  float base = 0.0f;
 };
 
 Geometry geometry_of(const GradientParams &p) {
@@ -38,6 +40,7 @@ Geometry geometry_of(const GradientParams &p) {
   g.dy = p.y1 - p.y0;
   g.len2 = g.dx * g.dx + g.dy * g.dy;
   g.len = std::sqrt(g.len2);
+  g.base = std::atan2(-g.dy, g.dx);
   return g;
 }
 
@@ -55,11 +58,48 @@ inline float radial_t(const Geometry &g, float px, float py) {
   return clamp01(std::sqrt(qx * qx + qy * qy) / g.len);
 }
 
+inline float reflected_t(const Geometry &g, float px, float py) {
+  float qx = px - g.ax;
+  float qy = py - g.ay;
+  return clamp01(std::fabs(qx * g.dx + qy * g.dy) / g.len2);
+}
+
+// The angle is measured with y up, so the sweep runs counterclockwise on screen.
+inline float angle_t(const Geometry &g, float px, float py) {
+  constexpr float kTwoPi = 6.28318530717958647692f;
+  float a = std::atan2(-(py - g.ay), px - g.ax) - g.base;
+  a = a < 0.0f ? a + kTwoPi : a;
+  a = a >= kTwoPi ? a - kTwoPi : a;
+  return clamp01(a / kTwoPi);
+}
+
+inline float diamond_t(const Geometry &g, float px, float py) {
+  float qx = px - g.ax;
+  float qy = py - g.ay;
+  float u = std::fabs(qx * g.dx + qy * g.dy);
+  float v = std::fabs(qx * g.dy - qy * g.dx);
+  return clamp01((u + v) / g.len2);
+}
+
+template <GradientKind K> inline float kind_t(const Geometry &g, float px, float py) {
+  if constexpr (K == GradientKind::Radial) {
+    return radial_t(g, px, py);
+  } else if constexpr (K == GradientKind::Angle) {
+    return angle_t(g, px, py);
+  } else if constexpr (K == GradientKind::Reflected) {
+    return reflected_t(g, px, py);
+  } else if constexpr (K == GradientKind::Diamond) {
+    return diamond_t(g, px, py);
+  } else {
+    return linear_t(g, px, py);
+  }
+}
+
 inline float mix(float a, float b, float t) { return a * (1.0f - t) + b * t; }
 
 struct GradientJob {
   Geometry geo;
-  bool radial = false;
+  GradientKind kind = GradientKind::Linear;
   float from[4] = {0, 0, 0, 0};
   float to[4] = {0, 0, 0, 0};
   float grey_from = 0.0f;
@@ -67,7 +107,7 @@ struct GradientJob {
   float opacity = 1.0f;
 };
 
-template <bool Radial>
+template <GradientKind K>
 bool coverage_row(const GradientJob &job, int x0, int n, float py, float *__restrict t, float *__restrict s) {
   const Geometry g = job.geo;
   const float fa = job.from[3];
@@ -77,13 +117,29 @@ bool coverage_row(const GradientJob &job, int x0, int n, float py, float *__rest
   EDITOR_VECTORIZE_LOOP
   for (int i = 0; i < n; ++i) {
     float px = static_cast<float>(x0 + i) + 0.5f;
-    float ti = Radial ? radial_t(g, px, py) : linear_t(g, px, py);
+    float ti = kind_t<K>(g, px, py);
     float si = mix(fa, ta, ti) * opacity;
     t[i] = ti;
     s[i] = si;
     any |= si != 0.0f ? 1 : 0;
   }
   return any != 0;
+}
+
+bool coverage(const GradientJob &job, int x0, int n, float py, float *t, float *s) {
+  switch (job.kind) {
+  case GradientKind::Radial:
+    return coverage_row<GradientKind::Radial>(job, x0, n, py, t, s);
+  case GradientKind::Angle:
+    return coverage_row<GradientKind::Angle>(job, x0, n, py, t, s);
+  case GradientKind::Reflected:
+    return coverage_row<GradientKind::Reflected>(job, x0, n, py, t, s);
+  case GradientKind::Diamond:
+    return coverage_row<GradientKind::Diamond>(job, x0, n, py, t, s);
+  case GradientKind::Linear:
+    break;
+  }
+  return coverage_row<GradientKind::Linear>(job, x0, n, py, t, s);
 }
 
 void blend_row(const GradientJob &job, std::uint8_t *__restrict px, const float *__restrict t,
@@ -161,8 +217,7 @@ bool tile_coverage(const GradientJob &job, int tx, int ty, const IRect &sub, con
   for (int y = sub.y; y < sub.bottom(); ++y) {
     std::size_t off = static_cast<std::size_t>(y - sub.y) * kTileSize;
     float py = static_cast<float>(y) + 0.5f;
-    bool row_any = job.radial ? coverage_row<true>(job, sub.x, sub.w, py, tbuf + off, sbuf + off)
-                              : coverage_row<false>(job, sub.x, sub.w, py, tbuf + off, sbuf + off);
+    bool row_any = coverage(job, sub.x, sub.w, py, tbuf + off, sbuf + off);
     if (mask) {
       row_any = mask_row_coverage(sbuf + off, mask_row(*mask, sub.x - ox, y - oy), sub.w);
     }
@@ -234,7 +289,34 @@ bool gradient_degenerate(const GradientParams &params) {
 
 float gradient_t(const GradientParams &params, float px, float py) {
   Geometry g = geometry_of(params);
-  return params.radial ? radial_t(g, px, py) : linear_t(g, px, py);
+  switch (params.kind) {
+  case GradientKind::Radial:
+    return kind_t<GradientKind::Radial>(g, px, py);
+  case GradientKind::Angle:
+    return kind_t<GradientKind::Angle>(g, px, py);
+  case GradientKind::Reflected:
+    return kind_t<GradientKind::Reflected>(g, px, py);
+  case GradientKind::Diamond:
+    return kind_t<GradientKind::Diamond>(g, px, py);
+  case GradientKind::Linear:
+    break;
+  }
+  return kind_t<GradientKind::Linear>(g, px, py);
+}
+
+bool parse_gradient_kind(const std::string &name, GradientKind &kind) {
+  static const std::pair<const char *, GradientKind> kNames[] = {{"linear", GradientKind::Linear},
+                                                                 {"radial", GradientKind::Radial},
+                                                                 {"angle", GradientKind::Angle},
+                                                                 {"reflected", GradientKind::Reflected},
+                                                                 {"diamond", GradientKind::Diamond}};
+  for (const auto &[n, k] : kNames) {
+    if (name == n) {
+      kind = k;
+      return true;
+    }
+  }
+  return false;
 }
 
 namespace {
@@ -253,7 +335,7 @@ IRect run_gradient(const GradientParams &params, const IRect &canvas, ThreadPool
   }
   GradientJob job;
   job.geo = geometry_of(params);
-  job.radial = params.radial;
+  job.kind = params.kind;
   for (int c = 0; c < 4; ++c) {
     job.from[c] = unorm8(params.from[static_cast<std::size_t>(c)]);
     job.to[c] = unorm8(params.to[static_cast<std::size_t>(c)]);

@@ -1141,6 +1141,75 @@ input {
   border-radius: 3px;
 }
 
+.gradient-swatch.open,
+.gradient-swatch:hover {
+  border-color: #7a7a7a;
+}
+
+.gradient-picker {
+  position: relative;
+}
+
+.gradient-presets {
+  position: absolute;
+  top: 26px;
+  left: 0;
+  width: 250px;
+  background: #2e2e2e;
+  border: 1px solid #4a4a4a;
+  border-radius: 5px;
+  padding: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  z-index: 50;
+}
+
+.gradient-presets-title {
+  color: #b0b0b0;
+  padding: 2px 4px 6px;
+}
+
+.gradient-preset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 3px;
+}
+
+.gradient-preset canvas {
+  border: 1px solid #1e1e1e;
+}
+
+.gradient-preset:hover {
+  background: #3a3a3a;
+}
+
+.gradient-preset.selected {
+  background: var(--accent);
+  color: #fff;
+}
+
+.gradient-kinds {
+  display: flex;
+  gap: 3px;
+}
+
+.gradient-kinds span {
+  display: flex;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+}
+
+.gradient-kinds span.active {
+  border-color: #8a8a8a;
+  background: #4a4a4a;
+}
+
+.gradient-kinds canvas {
+  display: block;
+}
+
 .segmented.compact span {
   padding: 2px 9px;
 }

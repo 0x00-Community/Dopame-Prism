@@ -3,6 +3,7 @@ import * as actions from '../core/actions.ts'
 import { clearGuides } from '../core/guides.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { STYLE_PAGES } from '../core/styles.ts'
+import { GRADIENT_KINDS, GRADIENT_PRESETS, gradientStops, gradientSwatch, type GradientPreset } from '../core/gradient.ts'
 import { rgbToHex, store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
 import { Dropdown, Field, Icon, ImageCanvas, Slider, type IconName } from './widgets.tsx'
 import { FONTS, fontString, parseFont } from '../tools/text.ts'
@@ -534,27 +535,55 @@ export function Check({ label, checked, onChange, disabled }: { label: string; c
   )
 }
 
-function GradientSwatch({ from, to }: { from: readonly number[]; to: readonly number[] }) {
-  const w = 96
-  const h = 18
-  const data = new Uint8ClampedArray(w * h * 4)
-  for (let x = 0; x < w; x++) {
-    const t = x / (w - 1)
-    for (let y = 0; y < h; y++) {
-      const i = (y * w + x) * 4
-      data[i] = from[0]! + (to[0]! - from[0]!) * t
-      data[i + 1] = from[1]! + (to[1]! - from[1]!) * t
-      data[i + 2] = from[2]! + (to[2]! - from[2]!) * t
-      data[i + 3] = 255
+// The options bar's gradient picker: the current gradient, opening the Basics
+// presets as Photoshop's Gradient picker does.
+function GradientPicker({ preset, reverse, onPick }: { preset: GradientPreset; reverse: boolean; onPick: (p: GradientPreset) => void }) {
+  const fg = useApp((s) => s.fg)
+  const bg = useApp((s) => s.bg)
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
     }
-  }
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [open])
+  const [from, to] = gradientStops(preset, reverse, fg, bg)
   return (
-    <span className="gradient-swatch">
-      <ImageCanvas width={w} height={h} data={data} />
-      <Icon name="chevronDown" size={10} />
+    <span className="gradient-picker" ref={ref}>
+      <span className={open ? 'gradient-swatch open' : 'gradient-swatch'} title="Click to open the Gradient picker" onPointerDown={() => setOpen(!open)}>
+        <ImageCanvas width={96} height={18} data={gradientSwatch(96, 18, from, to, null)} />
+        <Icon name="chevronDown" size={10} />
+      </span>
+      {open ? (
+        <div className="gradient-presets">
+          <div className="gradient-presets-title">Basics</div>
+          {GRADIENT_PRESETS.map(([id, label]) => {
+            const [f, t] = gradientStops(id, false, fg, bg)
+            return (
+              <div
+                key={id}
+                className={id === preset ? 'gradient-preset selected' : 'gradient-preset'}
+                title={label}
+                onPointerUp={() => {
+                  setOpen(false)
+                  onPick(id)
+                }}
+              >
+                <ImageCanvas width={32} height={32} data={gradientSwatch(32, 32, f, t, null)} />
+                <span>{label}</span>
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
     </span>
   )
 }
+
+const KIND_ICONS = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18, [0, 0, 0, 255], [255, 255, 255, 255], k)]))
 
 const MODES: ReadonlyArray<readonly [SelectionMode, IconName, string]> = [
   ['replace', 'selNew', 'New selection'],
@@ -849,14 +878,13 @@ export function OptionsBar() {
       ) : null}
       {tool === 'gradient' ? (
         <>
-          <GradientSwatch from={gradient.reverse ? bg : fg} to={gradient.reverse ? fg : bg} />
-          <span className="segmented compact">
-            <span className={gradient.kind === 'linear' ? 'active' : ''} title="Linear Gradient" onPointerUp={() => setGradient({ kind: 'linear' })}>
-              Linear
-            </span>
-            <span className={gradient.kind === 'radial' ? 'active' : ''} title="Radial Gradient" onPointerUp={() => setGradient({ kind: 'radial' })}>
-              Radial
-            </span>
+          <GradientPicker preset={gradient.preset} reverse={gradient.reverse} onPick={(preset) => setGradient({ preset })} />
+          <span className="gradient-kinds">
+            {GRADIENT_KINDS.map(([k, label]) => (
+              <span key={k} className={gradient.kind === k ? 'active' : ''} title={label} aria-label={label} onPointerUp={() => setGradient({ kind: k })}>
+                <ImageCanvas width={18} height={18} data={KIND_ICONS.get(k) ?? null} />
+              </span>
+            ))}
           </span>
           <span className="options-divider" />
           <Field label="Mode:">

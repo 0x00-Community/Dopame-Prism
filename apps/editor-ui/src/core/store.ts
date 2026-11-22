@@ -4,6 +4,7 @@ import type { DocumentSession } from './session.ts'
 import type { TransformParts } from '../tools/affine.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
+import type { GradientKind, GradientPreset } from './gradient.ts'
 
 export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'dodge' | 'burn' | 'sponge' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
@@ -42,7 +43,8 @@ export interface BucketSettings {
 }
 
 export interface GradientSettings {
-  kind: 'linear' | 'radial'
+  kind: GradientKind
+  preset: GradientPreset
   opacity: number
   reverse: boolean
 }
@@ -161,7 +163,7 @@ class Store {
     tone: { range: 'midtones', exposure: 0.5, sponge: 'desaturate', spongeFlow: 0.5 },
     bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },
     shapeRadius: 10,
-    gradient: { kind: 'linear', opacity: 1, reverse: false },
+    gradient: { kind: 'linear', preset: 'fg-bg', opacity: 1, reverse: false },
     select: { mode: 'replace', feather: 0, antialias: true },
     wand: { tolerance: 32, contiguous: true, allLayers: false },
     draft: null,

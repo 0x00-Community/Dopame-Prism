@@ -12,6 +12,7 @@ import { corner, deleteAnchor, flatten, pathOf, roundAnchor, smooth } from './pa
 import { DabPath } from '../tools/dabs.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
+import { gradientStops } from './gradient.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
 import type { FillLayerWire, Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, LockName, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire, Subpath } from './types.ts'
 
@@ -1226,8 +1227,8 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
   const doc = store.doc
   if (!doc || (x0 === x1 && y0 === y1)) return
   const { fg, bg, gradient } = store.state
-  const [from, to] = gradient.reverse ? [bg, fg] : [fg, bg]
-  const args: OpArgs['gradient.apply'] = { kind: gradient.kind, x0, y0, x1, y1, from: [...from, 255], to: [...to, 255], opacity: gradient.opacity, ...channelArg(doc) }
+  const [from, to] = gradientStops(gradient.preset, gradient.reverse, fg, bg)
+  const args: OpArgs['gradient.apply'] = { kind: gradient.kind, x0, y0, x1, y1, from, to, opacity: gradient.opacity, ...channelArg(doc) }
   if (lockBlocks(doc, ['pixels'], 'use the gradient tool')) return
   void guarded(() => doc.commit('Gradient', [op('gradient.apply', doc.activeLayerId, args)]))
 }
