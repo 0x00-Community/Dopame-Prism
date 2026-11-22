@@ -801,7 +801,7 @@ function PathsPage() {
         <span className={chosen ? '' : 'disabled'} title="Load path as a selection" onPointerUp={(e) => chosen && actions.selectionFromPath(chosen.id, mode(e))}>
           <span className="load-channel-icon" />
         </span>
-        <span className="disabled" title="Make work path from selection (not available yet)">
+        <span className={doc.selection ? '' : 'disabled'} title="Make work path from selection" onPointerUp={() => doc.selection && actions.pathFromSelection()}>
           <Icon name="pen" size={14} />
         </span>
         <span className="disabled" title="Create new path (not available yet)">

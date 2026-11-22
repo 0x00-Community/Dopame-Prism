@@ -107,6 +107,7 @@ export interface OpArgs {
   'path.rename': { readonly path_id: string; readonly name: string }
   'path.delete': { readonly path_id: string }
   'path.fill': { readonly path_id: string; readonly color: Rgba }
+  'path.from_selection': { readonly tolerance?: number; readonly name?: string }
   'selection.from_path': { readonly path_id: string; readonly mode?: SelectionMode; readonly feather?: number; readonly antialias?: boolean }
   'adjust.apply': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Channel & Readonly<Record<string, unknown>>
   'filter.apply': { readonly kind: 'gaussian_blur'; readonly radius: number } | { readonly kind: 'unsharp_mask'; readonly radius: number; readonly amount: number; readonly threshold: number }
@@ -177,6 +178,7 @@ const OP_TABLE: Record<OpName, true> = {
   'path.rename': true,
   'path.delete': true,
   'path.fill': true,
+  'path.from_selection': true,
   'selection.from_path': true,
   'adjust.apply': true,
   'filter.apply': true,

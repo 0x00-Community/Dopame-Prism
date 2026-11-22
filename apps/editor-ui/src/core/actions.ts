@@ -794,6 +794,18 @@ export function strokePath(id = store.state.activePath): void {
   void guarded(() => doc.commit('Stroke Path', [op('stroke.apply', layer.id, args)]))
 }
 
+// Paths panel "Make work path from selection" (tolerance 2 px, Photoshop's default).
+export function pathFromSelection(tolerance = 2): void {
+  const doc = store.doc
+  if (!doc?.selection) return
+  const before = new Set((doc.snapshot.paths ?? []).map((p) => p.id))
+  void guarded(() => doc.commit('Make Work Path', [op('path.from_selection', '', { tolerance })])).then(() => {
+    const made = (doc.snapshot.paths ?? []).find((p) => !before.has(p.id))
+    if (made) store.set({ activePath: made.id, penSubpath: null })
+    viewport.invalidate()
+  })
+}
+
 export function deletePath(id = store.state.activePath): void {
   const doc = store.doc
   if (!doc || !id) return
