@@ -587,9 +587,13 @@ TEST(service_canvas_crop_moves_layers_masks_selection) {
         !clipped.result()["snapshot"].contains("selection") ||
         clipped.result()["snapshot"]["selection"]["bounds"]["h"] == 10);
 
-  Call same = env.commit(doc, 6, {op("canvas.crop", "", {{"x", -5}, {"y", 0}, {"w", 100}, {"h", 10}})});
+  Json whole_crop = {op("canvas.crop", "", {{"x", -5}, {"y", 0}, {"w", 100}, {"h", 10}})};
+  Call warned = env.validate(doc, 6, whole_crop);
+  REQUIRE(warned.ok());
+  CHECK_EQ(warned.result()["warnings"].size(), static_cast<std::size_t>(1));
+  Call same = env.commit(doc, 6, whole_crop);
   REQUIRE(same.ok());
-  CHECK_EQ(same.result()["warnings"].size(), static_cast<std::size_t>(1));
+  CHECK(!same.result().contains("warnings"));
 
   std::uint64_t revision = env.snapshot(doc)["revision"];
   const std::vector<Json> bad = {

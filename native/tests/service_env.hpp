@@ -80,6 +80,18 @@ struct Env {
     return c.result();
   }
 
+  Call validate(const std::string &doc, std::uint64_t rev, Json ops, const std::vector<std::uint8_t> &bin = {}) {
+    Json tx{{"schema_version", "1.0"},
+            {"transaction_id", "tx-validate-" + std::to_string(counter + 1)},
+            {"document_id", doc},
+            {"expected_revision", rev},
+            {"origin", "human"},
+            {"label", "test"},
+            {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+            {"operations", ops}};
+    return call("edit.validate", {{"document_id", doc}, {"transaction", tx}}, bin);
+  }
+
   Call commit(const std::string &doc, std::uint64_t rev, Json ops, const Json &extra = Json::object(),
               const std::vector<std::uint8_t> &bin = {}) {
     Json tx{{"schema_version", "1.0"},

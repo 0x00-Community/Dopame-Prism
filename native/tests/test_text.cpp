@@ -110,10 +110,13 @@ TEST(text_create_clips_outside_canvas) {
   Bytes layer = env.read_layer(doc, id);
   CHECK_EQ(layer[px(8, 0, 6)], pixels[px(4, 2, 0)]);
   CHECK_EQ(layer[px(8, 1, 7) + 3], pixels[px(4, 3, 1) + 3]);
-  Call away = env.commit(doc, 1, {op("text.create", "", create_args(text_attr("B", 50, 50), rect(50, 50, 1, 1)))},
-                         Json::object(), Bytes(4, 255));
+  Json outside = {op("text.create", "", create_args(text_attr("B", 50, 50), rect(50, 50, 1, 1)))};
+  Call warned = env.validate(doc, 1, outside, Bytes(4, 255));
+  REQUIRE(warned.ok());
+  CHECK_EQ(warned.result()["warnings"].size(), static_cast<std::size_t>(1));
+  Call away = env.commit(doc, 1, outside, Json::object(), Bytes(4, 255));
   REQUIRE(away.ok());
-  CHECK_EQ(away.result()["warnings"].size(), static_cast<std::size_t>(1));
+  CHECK_EQ(away.result()["affected"]["created"].size(), static_cast<std::size_t>(1));
 }
 
 TEST(text_create_and_update_validate) {
