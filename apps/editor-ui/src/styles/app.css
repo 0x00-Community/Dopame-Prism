@@ -1545,3 +1545,37 @@ button.small {
   font-size: 11px;
   padding: 0 4px;
 }
+
+/* Shape tool options and shape layer properties (M16). */
+.options-swatch {
+  display: inline-block;
+  width: 22px;
+  height: 16px;
+  border: 1px solid #8a8a8a;
+  vertical-align: middle;
+}
+
+.field-number {
+  width: 52px;
+}
+
+.props-grid.shape-grid {
+  display: grid;
+  grid-template-columns: 22px 1fr 22px 1fr;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.props-grid.shape-grid > span {
+  width: auto;
+}
+
+.props-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.shape-grid .style-color {
+  grid-column: span 3;
+}

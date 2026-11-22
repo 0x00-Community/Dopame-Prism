@@ -21,6 +21,23 @@ export function SelectionOverlay() {
     const scale = doc.view.zoom * dpr
     const sx = (x: number) => x * scale + doc.view.panX
     const sy = (y: number) => y * scale + doc.view.panY
+    if (draft.kind === 'shape') {
+      // The shape being drawn, filled like the layer it will become.
+      const x = sx(draft.x)
+      const y = sy(draft.y)
+      const w = draft.w * scale
+      const h = draft.h * scale
+      ctx.beginPath()
+      if (draft.shape === 'ellipse') ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2)
+      else if (draft.shape === 'rounded_rect') ctx.roundRect(x, y, w, h, Math.min(draft.radius * scale, w / 2, h / 2))
+      else ctx.rect(x, y, w, h)
+      ctx.fillStyle = `rgba(${draft.fill[0]},${draft.fill[1]},${draft.fill[2]},0.85)`
+      ctx.fill()
+      ctx.lineWidth = dpr
+      ctx.strokeStyle = '#2f80ed'
+      ctx.stroke()
+      return
+    }
     ctx.beginPath()
     if (!('points' in draft)) {
       if (draft.kind === 'rect') ctx.rect(Math.round(sx(draft.x)) + 0.5, Math.round(sy(draft.y)) + 0.5, Math.round(draft.w * scale), Math.round(draft.h * scale))

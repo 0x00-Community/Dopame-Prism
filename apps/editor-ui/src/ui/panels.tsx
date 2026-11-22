@@ -218,6 +218,86 @@ function AdjustmentProperties({ layer }: { layer: LayerNode }) {
   )
 }
 
+// Properties of a shape layer (Photoshop's Live Shape Properties): size, position,
+// corner radius and fill, applied with shape.update on Enter or when a field is left.
+function ShapeProperties({ layer }: { layer: LayerNode }) {
+  const shape = layer.shape!
+  const [text, setText] = useState(() => ({
+    w: String(Math.round(shape.w)),
+    h: String(Math.round(shape.h)),
+    x: String(Math.round(shape.x)),
+    y: String(Math.round(shape.y)),
+    r: String(Math.round(shape.radius ?? 0)),
+    fill: '#' + shape.fill.map((v) => v.toString(16).padStart(2, '0')).join(''),
+  }))
+  const commit = (next = text) => {
+    const num = (v: string, fallback: number, min: number) => {
+      const n = Number(v)
+      return Number.isFinite(n) && n >= min ? n : fallback
+    }
+    const m = /^#?([0-9a-f]{6})$/i.exec(next.fill.trim())
+    const rgb = m ? parseInt(m[1]!, 16) : null
+    const spec = {
+      ...shape,
+      w: num(next.w, shape.w, 1),
+      h: num(next.h, shape.h, 1),
+      x: num(next.x, shape.x, -1e6),
+      y: num(next.y, shape.y, -1e6),
+      ...(shape.kind === 'rounded_rect' ? { radius: num(next.r, shape.radius ?? 0, 0) } : {}),
+      fill: rgb === null ? shape.fill : ([(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255] as const),
+    }
+    if (JSON.stringify(spec) !== JSON.stringify(shape)) actions.updateShape(layer.id, spec)
+  }
+  const field = (key: keyof typeof text, label: string) => (
+    <>
+      <span>{label}</span>
+      <input
+        className="props-input"
+        value={text[key]}
+        onChange={(e) => setText({ ...text, [key]: e.target.value })}
+        onBlur={() => commit()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit()
+          e.stopPropagation()
+        }}
+      />
+    </>
+  )
+  const label = shape.kind === 'ellipse' ? 'Ellipse' : shape.kind === 'rounded_rect' ? 'Rounded Rectangle' : 'Rectangle'
+  return (
+    <div className="props">
+      <div className="props-title">
+        <Icon name={shape.kind === 'ellipse' ? 'ellipseShape' : shape.kind === 'rounded_rect' ? 'roundRectShape' : 'rectShape'} size={14} /> {label}
+      </div>
+      <div className="props-grid shape-grid">
+        {field('w', 'W')}
+        {field('h', 'H')}
+        {field('x', 'X')}
+        {field('y', 'Y')}
+      </div>
+      {shape.kind === 'rounded_rect' ? <div className="props-grid shape-grid">{field('r', 'R')}</div> : null}
+      <div className="props-grid shape-grid">
+        <span>Fill</span>
+        <span className="style-color">
+          <span
+            className="style-swatch"
+            style={{ background: `rgb(${shape.fill[0]},${shape.fill[1]},${shape.fill[2]})` }}
+            title="Click: use the foreground color"
+            onPointerUp={() => {
+              const fg = store.state.fg
+              const next = { ...text, fill: '#' + [fg[0], fg[1], fg[2]].map((v) => v.toString(16).padStart(2, '0')).join('') }
+              setText(next)
+              commit(next)
+            }}
+          />
+          <input className="props-input" value={text.fill} onChange={(e) => setText({ ...text, fill: e.target.value })} onBlur={() => commit()} onKeyDown={(e) => { if (e.key === 'Enter') commit(); e.stopPropagation() }} />
+        </span>
+      </div>
+      <div className="props-sub">Shape layer · Layer ▸ Rasterize Shape turns it into pixels</div>
+    </div>
+  )
+}
+
 // Photoshop's Adjustments panel: add an adjustment layer above the active layer.
 function AdjustmentsPage() {
   const doc = useDoc()
@@ -238,6 +318,10 @@ export function PropertiesPanel() {
   const doc = useDoc()
   const layer = doc?.activeLayer
   const adjustments = <AdjustmentsPage key="adjustments" />
+  if (doc && layer?.kind === 'shape' && layer.shape) {
+    const page = <ShapeProperties key={`${layer.id}:${JSON.stringify(layer.shape)}`} layer={layer} />
+    return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+  }
   if (doc && layer?.kind === 'adjustment') {
     const page = <AdjustmentProperties key={`${layer.id}:${JSON.stringify(layer.adjustment)}`} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
@@ -645,6 +729,7 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
     { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 || group || adjustment },
     { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || group || adjustment || layer.bounds.w <= 0 },
     ...(layer?.kind === 'text' ? [{ label: 'Rasterize Type', run: () => actions.rasterizeType(id) }] : []),
+    ...(layer?.kind === 'shape' ? [{ label: 'Rasterize Shape', run: () => actions.rasterizeType(id) }] : []),
     'separator',
     layer?.mask
       ? { label: layer.mask.enabled ? 'Disable Layer Mask' : 'Enable Layer Mask', run: () => actions.enableMask(id, !layer.mask!.enabled) }

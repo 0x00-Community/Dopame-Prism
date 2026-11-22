@@ -105,7 +105,7 @@ function menus(): Array<[string, MenuEntry[]]> {
         },
         'separator',
         { label: 'Merge Down', keys: '⌘E', run: actions.mergeDown, disabled: !hasDoc || store.doc?.activeLayer?.kind === 'group' || store.doc?.activeLayer?.kind === 'adjustment' },
-        { label: 'Rasterize Type', run: () => actions.rasterizeType(), disabled: store.doc?.activeLayer?.kind !== 'text' },
+        { label: store.doc?.activeLayer?.kind === 'shape' ? 'Rasterize Shape' : 'Rasterize Type', run: () => actions.rasterizeType(), disabled: store.doc?.activeLayer?.kind !== 'text' && store.doc?.activeLayer?.kind !== 'shape' },
         'separator',
         {
           label: 'Layer Mask',
@@ -244,6 +244,9 @@ const T = {
   wand: { id: 'wand', icon: 'wand', label: 'Magic Wand Tool', key: 'W' },
   crop: { id: 'crop', icon: 'crop', label: 'Crop Tool', key: 'C' },
   type: { id: 'type', icon: 'type', label: 'Horizontal Type Tool', key: 'T' },
+  rectangle: { id: 'rectangle', icon: 'rectShape', label: 'Rectangle Tool', key: 'U' },
+  roundedRect: { id: 'roundedRect', icon: 'roundRectShape', label: 'Rounded Rectangle Tool', key: 'U' },
+  ellipseShape: { id: 'ellipseShape', icon: 'ellipseShape', label: 'Ellipse Tool', key: 'U' },
   eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
   brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
   eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
@@ -266,6 +269,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'fill', tools: [T.gradient, T.bucket] },
   'separator',
   { key: 'type', tools: [T.type] },
+  { key: 'shape', tools: [T.rectangle, T.roundedRect, T.ellipseShape] },
   'separator',
   { key: 'hand', tools: [T.hand] },
   { key: 'zoom', tools: [T.zoom] },
@@ -594,6 +598,31 @@ export function OptionsBar() {
           <Check label="Anti-alias" checked={false} disabled />
           <Check label="Contiguous" checked={bucket.contiguous} onChange={(v) => setBucket({ contiguous: v })} />
           <Check label="All Layers" checked={bucket.allLayers} onChange={(v) => setBucket({ allLayers: v })} />
+        </>
+      ) : null}
+      {tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipseShape' ? (
+        <>
+          <span className="segmented compact">
+            <span className="active" title="Shape layer">Shape</span>
+          </span>
+          <Field label="Fill:">
+            <span className="options-swatch" style={{ background: `rgb(${fg[0]},${fg[1]},${fg[2]})` }} title="New shapes use the foreground color" />
+          </Field>
+          {tool === 'roundedRect' ? (
+            <Field label="Radius:">
+              <input
+                className="field-number"
+                defaultValue={String(store.state.shapeRadius)}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  if (Number.isFinite(v) && v >= 0 && v <= 10000) store.set({ shapeRadius: v })
+                }}
+                onKeyDown={(e) => e.stopPropagation()}
+              />
+              <span className="field-unit">px</span>
+            </Field>
+          ) : null}
+          <span className="muted">Shift: square / circle · Option: from the center</span>
         </>
       ) : null}
       {tool === 'gradient' ? (

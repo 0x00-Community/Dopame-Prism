@@ -66,8 +66,21 @@ export interface LayerNode {
   readonly text?: import('../tools/text.ts').TextSpec
   readonly fill?: number
   readonly style?: LayerStyleSpec
+  readonly shape?: ShapeSpecWire
   // kind "adjustment": the adjustment on the wire, `{kind, ...params, lut?}` (protocol §5.7)
   readonly adjustment?: { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
+}
+
+// Shape layer geometry on the wire (protocol §5.13), document pixels.
+export type ShapeKind = 'rect' | 'rounded_rect' | 'ellipse'
+export interface ShapeSpecWire {
+  readonly kind: ShapeKind
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+  readonly radius?: number
+  readonly fill: Rgb3
 }
 
 // Layer style on the wire (protocol §5.12).

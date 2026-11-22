@@ -5,7 +5,7 @@ import type { TransformParts } from '../tools/affine.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb } from './types.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'type' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'type' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -25,6 +25,7 @@ export type SelectionDraft =
   | { readonly kind: 'rect' | 'ellipse'; readonly x: number; readonly y: number; readonly w: number; readonly h: number }
   | { readonly kind: 'lasso' | 'polygon'; readonly points: readonly number[]; readonly cursor: readonly [number, number] | null; readonly mode: SelectionMode }
   | { readonly kind: 'move'; readonly dx: number; readonly dy: number }
+  | { readonly kind: 'shape'; readonly shape: import('./types.ts').ShapeKind; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly radius: number; readonly fill: Rgb }
 
 export interface BrushSettings {
   size: number
@@ -59,6 +60,7 @@ export interface AppState {
   readonly brush: BrushSettings
   readonly eraser: BrushSettings
   readonly bucket: BucketSettings
+  readonly shapeRadius: number
   readonly gradient: GradientSettings
   readonly select: SelectSettings
   readonly wand: WandSettings
@@ -114,6 +116,7 @@ class Store {
     brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1 },
     eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1 },
     bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },
+    shapeRadius: 10,
     gradient: { kind: 'linear', opacity: 1, reverse: false },
     select: { mode: 'replace', feather: 0, antialias: true },
     wand: { tolerance: 32, contiguous: true, allLayers: false },

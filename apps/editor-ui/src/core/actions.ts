@@ -11,7 +11,7 @@ import { hasEffects, type StylePage } from './styles.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
-import type { Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, Rect, Rgb, Rgba } from './types.ts'
+import type { Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire } from './types.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 
@@ -42,6 +42,7 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
   if (guard.hidden && !layer.visible) return refuse(`Could not ${guard.hidden} because the target layer is hidden.`)
   if (guard.mask && doc.maskTarget) return refuse(guard.mask)
   if (guard.text && layer.kind === 'text' && !doc.maskTarget) return refuse(`This type layer must be rasterized before ${guard.text} (Layer > Rasterize Type).`)
+  if (guard.text && layer.kind === 'shape' && !doc.maskTarget) return refuse(`This shape layer must be rasterized before ${guard.text} (Layer > Rasterize Shape).`)
   return layer
 }
 
@@ -598,8 +599,28 @@ export function commitText(): void {
 
 export function rasterizeType(id = store.doc?.activeLayerId): void {
   const doc = store.doc
-  if (!doc || !id || doc.layers.find((n) => n.id === id)?.kind !== 'text') return
-  void guarded(() => doc.commit('Rasterize Type', [op('layer.rasterize', id, {})]))
+  const kind = doc?.layers.find((n) => n.id === id)?.kind
+  if (!doc || !id || (kind !== 'text' && kind !== 'shape')) return
+  void guarded(() => doc.commit(kind === 'shape' ? 'Rasterize Shape' : 'Rasterize Type', [op('layer.rasterize', id, {})]))
+}
+
+const SHAPE_LABELS: Record<ShapeKind, string> = { rect: 'Rectangle', rounded_rect: 'Rounded Rectangle', ellipse: 'Ellipse' }
+
+// Rectangle / Rounded Rectangle / Ellipse tools: a new shape layer above the active
+// layer, filled with the foreground color (Photoshop's default fill).
+export function createShape(kind: ShapeKind, box: { x: number; y: number; w: number; h: number }): void {
+  const doc = store.doc
+  if (!doc) return
+  const fg = store.state.fg
+  const count = doc.layers.filter((n) => n.shape?.kind === kind).length + 1
+  const shape: ShapeSpecWire = { kind, ...box, fill: [fg[0], fg[1], fg[2]], ...(kind === 'rounded_rect' ? { radius: store.state.shapeRadius } : {}) }
+  const index = layerIndex(doc, doc.activeLayerId) + 1
+  void guarded(() => doc.commit(`${SHAPE_LABELS[kind]} Tool`, [op('shape.create', '', { shape, name: `${SHAPE_LABELS[kind]} ${count}`, index })]))
+}
+
+export function updateShape(id: string, shape: ShapeSpecWire): void {
+  const doc = store.doc
+  if (doc) void guarded(() => doc.commit('Edit Shape', [op('shape.update', id, { shape })]))
 }
 
 export function setCrop(rect: { x: number; y: number; w: number; h: number } | null): void {
