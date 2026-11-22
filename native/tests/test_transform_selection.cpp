@@ -165,3 +165,68 @@ TEST(transform_selection_outline_only) {
   CHECK_EQ(d.commit({select(10, 10, 20, 20)}).ok(), true);
   CHECK_EQ(outline({0, 0, 0, 0, 0, 0}).code(), std::string("INVALID_ARGUMENT"));
 }
+
+TEST(layer_via_copy_cut_and_paste) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 255, 0, 0, 10, 10, 20, 20), select(5, 5, 20, 20)}).ok());
+  auto nodes = [&] { return env.snapshot(d.id)["nodes"]; };
+
+  // Via Copy: the selected part of the Background on a new layer above it.
+  Call c = d.commit({op("layer.via_copy", bg, {{"name", "Layer 1"}})});
+  REQUIRE(c.ok());
+  Json n = nodes();
+  REQUIRE(n.size() == 2);
+  CHECK_EQ(n[1]["name"].get<std::string>(), std::string("Layer 1"));
+  CHECK(n[1]["bounds"] == (Json{{"x", 5}, {"y", 5}, {"w", 20}, {"h", 20}}));
+  std::vector<std::uint8_t> copy = env.read_layer(d.id, n[1]["id"]);
+  CHECK_EQ(px(copy, 15, 15, 0), 255); // red part
+  CHECK_EQ(px(copy, 6, 6, 1), 255);   // white part of the Background
+  CHECK_EQ(px(copy, 30, 30, 3), 0);   // outside the selection
+  std::vector<std::uint8_t> before = env.read_layer(d.id, bg);
+  d.undo();
+
+  // Via Cut on the Background: the hole takes the fill.
+  REQUIRE(d.commit({op("layer.via_copy", bg, {{"cut", true}, {"fill", {0, 0, 255, 255}}})}).ok());
+  std::vector<std::uint8_t> cut_bg = env.read_layer(d.id, bg);
+  CHECK_EQ(px(cut_bg, 15, 15, 2), 255);
+  CHECK_EQ(px(cut_bg, 15, 15, 0), 0);
+  CHECK_EQ(px(cut_bg, 28, 28, 0), 255); // red outside the selection stays
+  d.undo();
+  CHECK(env.read_layer(d.id, bg) == before);
+
+  // Without a selection: Via Copy copies everything, Via Cut is refused.
+  REQUIRE(d.commit({op("selection.clear", "", Json::object())}).ok());
+  REQUIRE(d.commit({op("layer.via_copy", bg, Json::object())}).ok());
+  CHECK(nodes()[1]["bounds"] == (Json{{"x", 0}, {"y", 0}, {"w", kW}, {"h", kH}}));
+  CHECK_EQ(d.commit({op("layer.via_copy", bg, {{"cut", true}})}).code(), std::string("INVALID_ARGUMENT"));
+
+  // Paste: the clipboard's straight RGBA as a new layer at its rect.
+  std::vector<std::uint8_t> rgba(4 * 3 * 4, 0);
+  for (std::size_t i = 0; i < rgba.size(); i += 4) {
+    rgba[i] = 10;
+    rgba[i + 1] = 200;
+    rgba[i + 2] = 30;
+    rgba[i + 3] = 128;
+  }
+  Call pasted =
+      env.commit(d.id, d.rev,
+                 {op("pixels.paste", "",
+                     {{"rect", {{"x", 40}, {"y", 50}, {"w", 4}, {"h", 3}}}, {"name", "Pasted"}, {"index", 2}})},
+                 Json::object(), rgba);
+  REQUIRE(pasted.ok());
+  d.rev = pasted.result()["revision"];
+  n = nodes();
+  REQUIRE(n.size() == 3);
+  CHECK_EQ(n[2]["name"].get<std::string>(), std::string("Pasted"));
+  CHECK(n[2]["bounds"] == (Json{{"x", 40}, {"y", 50}, {"w", 4}, {"h", 3}}));
+  std::vector<std::uint8_t> p = env.read_layer(d.id, n[2]["id"]);
+  CHECK_EQ(px(p, 41, 51, 1), 200);
+  CHECK_EQ(px(p, 41, 51, 3), 128);
+  CHECK_EQ(env.commit(d.id, d.rev, {op("pixels.paste", "", {{"rect", {{"x", 0}, {"y", 0}, {"w", 5}, {"h", 3}}}})},
+                      Json::object(), rgba)
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+}

@@ -34,7 +34,7 @@ Json parse_text(const Json &args) {
   return text;
 }
 
-Raster text_raster(OpContext &c, const Json &args) {
+Raster text_raster(OpContext &c, const Json &args, const char *what = "text") {
   const Json &rect = require_object(args, "rect");
   const std::int64_t lim = std::int64_t{1} << 30;
   std::int64_t x = get_int_in(rect, "x", -lim, lim);
@@ -58,7 +58,7 @@ Raster text_raster(OpContext &c, const Json &args) {
                               static_cast<std::size_t>(target.x - x) * 4;
     write_pixels(raster, target.x, target.y, src, target.w, target.h, static_cast<std::size_t>(w) * 4, c.pool);
   } else if (w > 0 && h > 0) {
-    c.warnings.push_back(c.prefix + "text pixels lie outside the canvas");
+    c.warnings.push_back(c.prefix + what + " pixels lie outside the canvas");
   }
   return raster;
 }
@@ -72,6 +72,19 @@ void op_text_create(OpContext &c, const Json &args) {
   layer.parent = parent_for_insert(c.state, index);
   layer.raster = text_raster(c, args);
   layer.text = std::move(text);
+  c.touched.insert(layer.id);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
+}
+
+// Edit > Paste: a new raster layer holding the binary's pixels at `rect` (the page's
+// clipboard, straight RGBA8), placed like layer.create.
+void op_pixels_paste(OpContext &c, const Json &args) {
+  Layer layer;
+  layer.id = new_layer_id(c);
+  layer.name = get_string_or(args, "name", "Layer");
+  std::size_t index = insert_index(c, args);
+  layer.parent = parent_for_insert(c.state, index);
+  layer.raster = text_raster(c, args, "pasted");
   c.touched.insert(layer.id);
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
 }
@@ -128,6 +141,7 @@ void add_text_ops(OpTable &table) {
           {"text.create", [](OpContext &c, const Json &, const Json &args) { op_text_create(c, args); }, true},
           {"text.update", [](OpContext &c, const Json &op, const Json &args) { op_text_update(c, op, args); }, true},
           {"layer.rasterize", [](OpContext &c, const Json &op, const Json &) { op_layer_rasterize(c, op); }, false},
+          {"pixels.paste", [](OpContext &c, const Json &, const Json &args) { op_pixels_paste(c, args); }, true},
       });
 }
 

@@ -111,6 +111,46 @@ void op_layer_duplicate(OpContext &c, const Json &op, const Json &args) {
                         std::make_move_iterator(copies.begin()), std::make_move_iterator(copies.end()));
 }
 
+// Layer > New > Layer via Copy / Layer via Cut: the target's pixels under the selection
+// (alpha times coverage) on a new layer just above it; Cut also removes them from the
+// target (cleared, or `fill` composited at the coverage, as pixels.move does on the
+// Background). Without a selection Layer via Copy copies all the pixels.
+void op_layer_via_copy(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  require_raster(c, idx);
+  const bool cut = get_bool_or(args, "cut", false);
+  const bool has_fill = has_field(args, "fill") && !args["fill"].is_null();
+  const Rgba8 fill = has_fill ? parse_color(args["fill"], 4, "fill") : Rgba8{};
+  const SelectionPtr selection = selection_of(c.state) ? c.state.selection : nullptr;
+  if (cut) {
+    if (!selection) {
+      fail(StatusCode::InvalidArgument, "Layer via Cut needs a selection");
+    }
+    require_paintable(c, idx);
+    if (layer_locked(c, idx, kLockTransparent) && !has_fill) {
+      fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
+    }
+  }
+  Layer &src = c.state.layers[idx];
+  Layer layer;
+  layer.id = new_layer_id(c);
+  layer.name = get_string_or(args, "name", "Layer");
+  layer.parent = src.parent;
+  layer.raster = Raster(c.state.width, c.state.height);
+  merge_onto(layer.raster, src.raster, 1.0f, BlendMode::Normal, c.pool, selection.get(), 0);
+  if (layer.raster.bounds().empty()) {
+    fail(StatusCode::InvalidArgument, "the selected area is empty");
+  }
+  if (cut) {
+    const IRect at = intersect(selection->bounds(), canvas_of(c.state));
+    add_rect(c, src.id,
+             has_fill ? fill_over(src.raster, at, fill, c.pool, selection.get())
+                      : clear_pixels(src.raster, at, c.pool, selection.get()));
+  }
+  c.touched.insert(layer.id);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx + 1), std::move(layer));
+}
+
 void op_layer_reorder(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   std::size_t to =
@@ -536,6 +576,8 @@ void add_layer_ops(OpTable &table) {
       table.end(),
       {
           {"layer.create", [](OpContext &c, const Json &, const Json &args) { op_layer_create(c, args); }, false},
+          {"layer.via_copy", [](OpContext &c, const Json &op, const Json &args) { op_layer_via_copy(c, op, args); },
+           false},
           {"layer.delete", [](OpContext &c, const Json &op, const Json &) { op_layer_delete(c, op); }, false},
           {"layer.duplicate", [](OpContext &c, const Json &op, const Json &args) { op_layer_duplicate(c, op, args); },
            false},

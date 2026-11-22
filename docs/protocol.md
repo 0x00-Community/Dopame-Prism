@@ -173,6 +173,8 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `shape.create` | — | `{shape: {kind: "rect" \| "rounded_rect" \| "ellipse", x, y, w, h, radius?, fill: [r,g,b]}, name?, index?}` new shape layer (§5.13), placed by the `layer.create` rule; default name Rectangle / Rounded Rectangle / Ellipse | — |
 | `shape.update` | shape layer | `{shape}` replaces the geometry and fill and renders the pixels again (another kind of layer → `INVALID_ARGUMENT`) | — |
 | `fill_layer.create` | — (document) | `{fill, name?, index?}` §5.17: a new fill layer (`kind: "fill"`); with a selection it gets a mask from it | — |
+| `layer.via_copy` | raster layer | `{cut?, fill?: [r,g,b,a], name?}` §5.18 (Layer via Copy / Cut) | — |
+| `pixels.paste` | — (document) | `{rect: {x, y, w, h}, name?, index?}` + binary `w·h·4` straight RGBA8 §5.18 (Paste) | — |
 | `fill_layer.update` | fill layer | `{fill}` §5.17: replaces the spec and renders the pixels again (another kind of layer, or pixels locked → `INVALID_ARGUMENT`) | — |
 | `layer.style.set` | raster or text layer | `{style: {drop_shadow?, stroke?, color_overlay?} \| null}` replaces the layer style (§5.12; `null` removes it). Groups and adjustment layers → `UNSUPPORTED` | — |
 | `layer.fill.set` | layer | `{fill}` 0..1, the fill opacity | — |
@@ -477,6 +479,12 @@ Paths are part of history and the journal (recovered). PSD export does not write
 ### 5.17 Fill layers (Layer > New Fill Layer)
 
 `fill` = `{kind: "solid", color: [r, g, b]}` or `{kind: "gradient", from, to, style: "linear" | "radial", angle (90°), scale (100 %, 10..150), reverse}` (the §5.12 Gradient Overlay fields and formula, with the canvas as the bounds `b`). The layer's pixels are the fill over the whole canvas (opaque); its snapshot node has `kind: "fill"` and `fill_layer` (the spec), and the default names are "Color Fill" / "Gradient Fill". Canvas Size, Crop and Image Size render it again over the new canvas; `layer.translate` moves only its mask (the fill covers the canvas wherever it is). Pixel-editing ops refuse it with `"rasterize the fill layer first"`; `layer.rasterize` and merging into it turn it into a raster layer. Masks, opacity, Fill, blend modes, styles, groups, duplicate and recovery behave as for raster layers. PSD saves it as pixels (reported as degraded). Pattern fills are not in v1.
+
+### 5.18 Layer via Copy / Cut, Paste
+
+`layer.via_copy` puts the target's pixels under the selection (`L` composited onto transparent through the selection, i.e. alpha · `m/255`) on a new raster layer just above the target, in the same group, with Normal blending, full opacity, no mask or style. Without a selection it copies all the pixels. With `cut: true` (needs a selection) the target loses them as `pixels.clear` does under the selection, or, with `fill`, gets `fill` composited at the coverage (the page sends the background colour for the Background layer). Nothing under the selection → `INVALID_ARGUMENT` (`"the selected area is empty"`); text / shape / fill layers → the §5 "rasterize first" errors; Cut also needs paintable, unlocked pixels.
+
+`pixels.paste` makes a new raster layer (placed by the `layer.create` rule) holding the binary at `rect` (outside the canvas dropped, with a warning when nothing is left); a binary of the wrong size → `INVALID_ARGUMENT`. The clipboard itself lives in the page (Edit > Copy reads `layer.read` or `composite.read` over the selection bounds and multiplies alpha by the selection), so it works across documents; there is no system clipboard exchange in v1.
 
 ## 6. Compositing (display and export)
 
