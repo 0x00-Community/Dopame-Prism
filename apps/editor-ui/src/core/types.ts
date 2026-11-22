@@ -243,10 +243,14 @@ export interface Adjustment {
 }
 
 export interface FilterPreview {
-  readonly kind: 'gaussian_blur' | 'unsharp_mask'
+  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise'
   readonly radius: number
   readonly amount?: number
   readonly threshold?: number
+  // Add Noise (protocol §5.11)
+  readonly distribution?: 'uniform' | 'gaussian'
+  readonly monochromatic?: boolean
+  readonly seed?: number
 }
 
 export interface JournalEntry {

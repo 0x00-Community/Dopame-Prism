@@ -940,10 +940,41 @@ fn quantize(v: vec3<f32>) -> vec3<f32> {
   return floor(clamp(v, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + vec3<f32>(0.5));
 }
 
+fn pcgHash(v: u32) -> u32 {
+  let state = v * 747796405u + 2891336453u;
+  let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+  return (word >> 22u) ^ word;
+}
+
+fn unitHash(x: i32, y: i32, c: u32, k: u32) -> f32 {
+  let h = pcgHash(u32(x) + pcgHash(u32(y) + pcgHash(F.seed * 16u + c * 4u + k)));
+  return f32(h >> 8u) / 16777216.0;
+}
+
+// Add Noise (protocol §5.11): the worker's noise_offset, in 8-bit levels.
+fn noiseOffset(x: i32, y: i32, c: u32) -> f32 {
+  if ((F.flags & 1u) == 0u) { return (2.0 * unitHash(x, y, c, 0u) - 1.0) * F.amount * 128.0; }
+  let s = unitHash(x, y, c, 0u) + unitHash(x, y, c, 1u) + unitHash(x, y, c, 2u) + unitHash(x, y, c, 3u);
+  return (s - 2.0) * 1.7320508 * F.amount * 64.0;
+}
+
 @compute @workgroup_size(8, 8)
 fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (i32(gid.x) >= F.dst.z || i32(gid.y) >= F.dst.w) { return; }
   let p = F.dst.xy + vec2<i32>(gid.xy);
+  if (F.kind == 2u) {
+    let orig = layerAt(F.slot, F.outLevel, p);
+    if (orig.a <= 0.0) { textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(0.0)); return; }
+    let o = quantize(orig.rgb);
+    let d = p * i32(1u << F.outLevel);
+    var noisy = vec3<f32>(0.0);
+    for (var c = 0u; c < 3u; c++) {
+      let n = noiseOffset(d.x, d.y, select(c, 0u, (F.flags & 2u) != 0u));
+      noisy[c] = clamp(floor(o[c] + n + 0.5), 0.0, 255.0);
+    }
+    textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
+    return;
+  }
   let acc = blurredAt(p);
   var rgb = vec3<f32>(0.0);
   if (acc.a > 0.0) { rgb = min(acc.rgb / acc.a, vec3<f32>(1.0)); }

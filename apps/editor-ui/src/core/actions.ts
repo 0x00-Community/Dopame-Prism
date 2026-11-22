@@ -1132,8 +1132,7 @@ export function applyAdjust(adj: Adjustment): void {
 
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   gaussian_blur: 'Gaussian Blur',
-  unsharp_mask: 'Unsharp Mask',
-}
+  unsharp_mask: 'Unsharp Mask', add_noise: 'Add Noise' }
 
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
@@ -1154,7 +1153,9 @@ export function applyFilter(filter: FilterPreview): void {
   const args: OpArgs['filter.apply'] =
     filter.kind === 'unsharp_mask'
       ? { kind: 'unsharp_mask', radius: filter.radius, amount: filter.amount ?? 1, threshold: filter.threshold ?? 0 }
-      : { kind: 'gaussian_blur', radius: filter.radius }
+      : filter.kind === 'add_noise'
+        ? { kind: 'add_noise', amount: filter.amount ?? 0.1, distribution: filter.distribution ?? 'uniform', monochromatic: !!filter.monochromatic, seed: filter.seed ?? 0 }
+        : { kind: 'gaussian_blur', radius: filter.radius }
   const label = FILTER_LABELS[filter.kind]
   const verify = store.state.hud && !doc.snapshot.selection ? doc.display.readFilterPreview() : Promise.resolve(null)
   void guarded(async () => {

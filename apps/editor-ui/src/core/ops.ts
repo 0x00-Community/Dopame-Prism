@@ -119,7 +119,10 @@ export interface OpArgs {
   'path.from_selection': { readonly tolerance?: number; readonly name?: string }
   'selection.from_path': { readonly path_id: string; readonly mode?: SelectionMode; readonly feather?: number; readonly antialias?: boolean }
   'adjust.apply': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Channel & Readonly<Record<string, unknown>>
-  'filter.apply': { readonly kind: 'gaussian_blur'; readonly radius: number } | { readonly kind: 'unsharp_mask'; readonly radius: number; readonly amount: number; readonly threshold: number }
+  'filter.apply':
+    | { readonly kind: 'gaussian_blur'; readonly radius: number }
+    | { readonly kind: 'unsharp_mask'; readonly radius: number; readonly amount: number; readonly threshold: number }
+    | { readonly kind: 'add_noise'; readonly amount: number; readonly distribution: 'uniform' | 'gaussian'; readonly monochromatic: boolean; readonly seed: number }
   'mask.add': { readonly from: 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse' }
   'mask.delete': Empty
   'mask.apply': Empty

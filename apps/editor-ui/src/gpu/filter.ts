@@ -177,14 +177,20 @@ export class FilterPass {
       .set('level', plan.level)
       .set('outLevel', region.level)
       .set('taps', plan.taps)
-      .set('kind', target.params.kind === 'unsharp_mask' ? 1 : 0)
+      .set('kind', target.params.kind === 'unsharp_mask' ? 1 : target.params.kind === 'add_noise' ? 2 : 0)
+      .set('seed', target.params.seed ?? 0)
+      .set('flags', (target.params.distribution === 'gaussian' ? 1 : 0) | (target.params.monochromatic ? 2 : 0))
       .set('scale', scale)
       .set('amount', target.params.amount ?? 1)
       .set('threshold', target.params.threshold ?? 0)
     device.queue.writeBuffer(this.#uniform, 0, params.data)
-    const passes: Array<{ box: boolean; axis: number; left: number; right: number }> = plan.boxes
-      ? [0, 1].flatMap((axis) => plan.boxes!.map(([left, right]) => ({ box: true, axis, left, right })))
-      : [0, 1].map((axis) => ({ box: false, axis, left: 0, right: 0 }))
+    // Add Noise needs no blur: the finish pass reads the layer itself.
+    const passes: Array<{ box: boolean; axis: number; left: number; right: number }> =
+      target.params.kind === 'add_noise'
+        ? []
+        : plan.boxes
+          ? [0, 1].flatMap((axis) => plan.boxes!.map(([left, right]) => ({ box: true, axis, left, right })))
+          : [0, 1].map((axis) => ({ box: false, axis, left: 0, right: 0 }))
     passes.forEach((p, i) => {
       const w = FILTER_PASS.writer().set('axis', p.axis).set('left', p.left).set('right', p.right)
       device.queue.writeBuffer(this.#passUniform, i * PASS_STRIDE, w.data)

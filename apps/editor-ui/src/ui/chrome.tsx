@@ -225,7 +225,7 @@ function menus(): Array<[string, MenuEntry[]]> {
       [
         { label: 'Blur', disabled: !hasDoc, items: [{ label: 'Gaussian Blur…', run: () => store.set({ dialog: 'gaussianBlur' }), disabled: !hasDoc }] },
         { label: 'Sharpen', disabled: !hasDoc, items: [{ label: 'Unsharp Mask…', run: () => store.set({ dialog: 'unsharpMask' }), disabled: !hasDoc }] },
-        { label: 'Noise', disabled: true },
+        { label: 'Noise', disabled: !hasDoc, items: [{ label: 'Add Noise…', run: () => store.set({ dialog: 'addNoise' }), disabled: !hasDoc }] },
       ],
     ],
     [

@@ -110,6 +110,7 @@ export interface AppState {
     | 'gradientMap'
     | 'gaussianBlur'
     | 'unsharpMask'
+    | 'addNoise'
     | 'compat'
     | 'recover'
     | 'layerStyle'

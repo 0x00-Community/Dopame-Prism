@@ -654,6 +654,41 @@ export function GaussianBlurDialog() {
   )
 }
 
+// Filter > Noise > Add Noise (protocol §5.11): a fresh seed each time the dialog opens.
+export function AddNoiseDialog() {
+  const [amount, setAmount] = useState(12.5)
+  const [gaussian, setGaussian] = useState(false)
+  const [mono, setMono] = useState(false)
+  const [seed] = useState(() => Math.floor(Math.random() * 2 ** 31))
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'add_noise', radius: 1, amount: amount / 100, distribution: gaussian ? 'gaussian' : 'uniform', monochromatic: mono, seed }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Add Noise</div>
+        <div className="dialog-body column adjust">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
+          <Field label="Amount:">
+            <Slider value={amount} min={0.1} max={400} step={0.1} format={(v) => `${v.toFixed(1)}%`} onChange={setAmount} width={220} />
+          </Field>
+          <span className="muted">Distribution</span>
+          <Check label="Uniform" checked={!gaussian} onChange={() => setGaussian(false)} />
+          <Check label="Gaussian" checked={gaussian} onChange={() => setGaussian(true)} />
+          <Check label="Monochromatic" checked={mono} onChange={setMono} />
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function UnsharpMaskDialog() {
   const [amount, setAmount] = useState(100)
   const [text, setText] = useState('1.0')

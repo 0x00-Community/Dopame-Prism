@@ -121,6 +121,8 @@ export const FILTER_PARAMS = new UniformLayout('Filt', [
   ['scale', 'f32'],
   ['amount', 'f32'],
   ['threshold', 'f32'],
+  ['seed', 'u32'],
+  ['flags', 'u32'],
 ] as const)
 
 export const FILTER_PASS = new UniformLayout('Pass', [
