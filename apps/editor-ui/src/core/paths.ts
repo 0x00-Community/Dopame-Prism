@@ -45,3 +45,109 @@ export function flatten(subpaths: readonly Subpath[]): number[][] {
 export function pathOf(paths: readonly PathInfo[] | undefined, id: string | null): PathInfo | null {
   return (id && paths?.find((p) => p.id === id)) || null
 }
+
+export interface AnchorRef {
+  readonly subpath: number
+  readonly index: number
+}
+
+export function hitAnchor(subpaths: readonly Subpath[], x: number, y: number, tol: number): AnchorRef | null {
+  let best: AnchorRef | null = null
+  let bestD = tol
+  subpaths.forEach((sp, s) =>
+    sp.anchors.forEach((a, i) => {
+      const d = Math.hypot(a[0] - x, a[1] - y)
+      if (d <= bestD) {
+        bestD = d
+        best = { subpath: s, index: i }
+      }
+    }),
+  )
+  return best
+}
+
+// Which handle of `ref` (if it is not folded onto its anchor) lies within `tol`.
+export function hitHandle(subpaths: readonly Subpath[], ref: AnchorRef | null, x: number, y: number, tol: number): 'in' | 'out' | null {
+  const a = ref ? subpaths[ref.subpath]?.anchors[ref.index] : undefined
+  if (!a) return null
+  const near = (hx: number, hy: number) => (hx !== a[0] || hy !== a[1]) && Math.hypot(hx - x, hy - y) <= tol
+  if (near(a[4], a[5])) return 'out'
+  if (near(a[2], a[3])) return 'in'
+  return null
+}
+
+function inside(line: readonly number[], x: number, y: number): boolean {
+  let hit = false
+  for (let i = 0, j = line.length - 2; i < line.length; j = i, i += 2) {
+    const xi = line[i]!
+    const yi = line[i + 1]!
+    const xj = line[j]!
+    const yj = line[j + 1]!
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit
+  }
+  return hit
+}
+
+function nearLine(line: readonly number[], x: number, y: number, tol: number): boolean {
+  for (let i = 0; i + 3 < line.length; i += 2) {
+    const ax = line[i]!
+    const ay = line[i + 1]!
+    const dx = line[i + 2]! - ax
+    const dy = line[i + 3]! - ay
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)))
+    if (Math.hypot(ax + t * dx - x, ay + t * dy - y) <= tol) return true
+  }
+  return false
+}
+
+// The subpath under (x, y): on its outline, or inside it when closed.
+export function hitSubpath(subpaths: readonly Subpath[], x: number, y: number, tol: number): number | null {
+  const lines = flatten(subpaths)
+  for (let s = lines.length - 1; s >= 0; s--) {
+    if (nearLine(lines[s]!, x, y, tol) || (subpaths[s]!.closed && inside(lines[s]!, x, y))) return s
+  }
+  return null
+}
+
+const shift = (a: PathAnchor, dx: number, dy: number): PathAnchor => [a[0] + dx, a[1] + dy, a[2] + dx, a[3] + dy, a[4] + dx, a[5] + dy]
+
+function replace(subpaths: readonly Subpath[], s: number, anchors: PathAnchor[]): Subpath[] {
+  return subpaths.map((sp, k) => (k === s ? { closed: sp.closed, anchors: anchors.map(roundAnchor) } : sp))
+}
+
+export function moveSubpath(subpaths: readonly Subpath[], s: number, dx: number, dy: number): Subpath[] {
+  return replace(subpaths, s, subpaths[s]!.anchors.map((a) => shift(a, dx, dy)))
+}
+
+export function moveAnchor(subpaths: readonly Subpath[], ref: AnchorRef, dx: number, dy: number): Subpath[] {
+  return replace(subpaths, ref.subpath, subpaths[ref.subpath]!.anchors.map((a, i) => (i === ref.index ? shift(a, dx, dy) : a)))
+}
+
+// Drag one handle to (x, y). Unless `independent` (Option), the other handle of a
+// smooth anchor turns to stay opposite, keeping its length.
+export function moveHandle(subpaths: readonly Subpath[], ref: AnchorRef, which: 'in' | 'out', x: number, y: number, independent: boolean): Subpath[] {
+  return replace(
+    subpaths,
+    ref.subpath,
+    subpaths[ref.subpath]!.anchors.map((a, i) => {
+      if (i !== ref.index) return a
+      const [ax, ay] = a
+      const other = which === 'out' ? [a[2], a[3]] : [a[4], a[5]]
+      let [ox, oy] = other as [number, number]
+      const len = Math.hypot(ox - ax, oy - ay)
+      const d = Math.hypot(x - ax, y - ay)
+      if (!independent && len > 0 && d > 0) {
+        ox = ax - ((x - ax) / d) * len
+        oy = ay - ((y - ay) / d) * len
+      }
+      return which === 'out' ? [ax, ay, ox, oy, x, y] : [ax, ay, x, y, ox, oy]
+    }),
+  )
+}
+
+// Removes an anchor; a subpath left with none goes too.
+export function deleteAnchor(subpaths: readonly Subpath[], ref: AnchorRef): Subpath[] {
+  const anchors = subpaths[ref.subpath]!.anchors.filter((_, i) => i !== ref.index)
+  if (anchors.length === 0) return subpaths.filter((_, k) => k !== ref.subpath)
+  return subpaths.map((sp, k) => (k === ref.subpath ? { closed: sp.closed && anchors.length > 2, anchors } : sp))
+}

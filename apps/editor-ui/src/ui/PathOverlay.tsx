@@ -14,6 +14,9 @@ export function PathOverlay() {
   const activePath = useApp((s) => s.activePath)
   const open = useApp((s) => s.penSubpath)
   const drag = useApp((s) => s.penDrag)
+  const preview = useApp((s) => s.pathPreview)
+  const selected = useApp((s) => s.pathAnchor)
+  const tool = useApp((s) => s.tool)
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
@@ -32,7 +35,7 @@ export function PathOverlay() {
     const scale = doc.view.zoom * dpr
     const sx = (x: number) => x * scale + doc.view.panX
     const sy = (y: number) => y * scale + doc.view.panY
-    const subpaths: Subpath[] = [...(path?.subpaths ?? [])]
+    const subpaths: Subpath[] = [...(preview ?? path?.subpaths ?? [])]
     const lastOpen = open !== null ? subpaths[open] : undefined
     let pending: Subpath | null = null
     if (drag) {
@@ -75,7 +78,12 @@ export function PathOverlay() {
       }
     }
     for (const sp of subpaths) for (const a of sp.anchors) square(a, false)
-    if (lastOpen && !lastOpen.closed) {
+    const sel = tool === 'directSelect' && selected ? subpaths[selected.subpath]?.anchors[selected.index] : undefined
+    if (sel) {
+      handles(sel)
+      square(sel, true)
+    }
+    if (tool === 'pen' && lastOpen && !lastOpen.closed) {
       const last = lastOpen.anchors[lastOpen.anchors.length - 1]!
       handles(last)
       square(last, true)

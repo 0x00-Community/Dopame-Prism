@@ -3,9 +3,9 @@ import type { GpuEngine } from '../gpu/engine.ts'
 import type { DocumentSession } from './session.ts'
 import type { TransformParts } from '../tools/affine.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
-import type { CompatReport, JournalEntry, Rgb } from './types.ts'
+import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'type' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -70,6 +70,10 @@ export interface AppState {
   readonly penSubpath: number | null
   // The anchor being placed while its handle is dragged (document pixels)
   readonly penDrag: { readonly x: number; readonly y: number; readonly hx: number; readonly hy: number } | null
+  // Path editing: the active path's subpaths while a drag edits them, and the anchor
+  // the Direct Selection tool has selected
+  readonly pathPreview: readonly Subpath[] | null
+  readonly pathAnchor: { readonly subpath: number; readonly index: number } | null
   readonly flyout: string | null
   readonly groupTool: Readonly<Record<string, ToolId>>
   readonly dialog:
@@ -136,6 +140,8 @@ class Store {
     activePath: null,
     penSubpath: null,
     penDrag: null,
+    pathPreview: null,
+    pathAnchor: null,
     flyout: null,
     groupTool: {},
     dialog: null,

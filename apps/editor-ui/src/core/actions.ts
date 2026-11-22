@@ -8,12 +8,12 @@ import { perf } from './perf.ts'
 import { ADJUST_LABELS, adjustArgs, defaultAdjustment } from './adjustments.ts'
 import { effectiveLocks, isAdjustment, isGroup, NO_LOCKS, ownsPixels, positionLocked, QUICK_MASK_LAYER } from './layerTree.ts'
 import { hasEffects, type StylePage } from './styles.ts'
-import { corner, flatten, pathOf, roundAnchor, smooth } from './paths.ts'
+import { corner, deleteAnchor, flatten, pathOf, roundAnchor, smooth } from './paths.ts'
 import { DabPath } from '../tools/dabs.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
-import type { Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, LockName, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire } from './types.ts'
+import type { Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, LockName, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire, Subpath } from './types.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 
@@ -631,13 +631,32 @@ export function penAnchor(x: number, y: number, handle: { x: number; y: number }
   })
 }
 
+// Path Selection / Direct Selection: commit an edited geometry.
+export function editPath(id: string, subpaths: readonly Subpath[], label: string): void {
+  const doc = store.doc
+  if (!doc) return
+  void guarded(() => doc.commit(label, [op('path.set', '', { path_id: id, subpaths })])).then(() => viewport.invalidate())
+}
+
+// Delete with the Direct Selection tool: remove the selected anchor.
+export function deletePathAnchor(): void {
+  const doc = store.doc
+  const path = doc ? pathOf(doc.snapshot.paths, store.state.activePath) : null
+  const ref = store.state.pathAnchor
+  if (!doc || !path || !ref || !path.subpaths[ref.subpath]?.anchors[ref.index]) return
+  const subpaths = deleteAnchor(path.subpaths, ref)
+  store.set({ pathAnchor: null, penSubpath: null })
+  if (subpaths.length === 0) return deletePath(path.id)
+  editPath(path.id, subpaths, 'Delete Anchor Point')
+}
+
 // Enter / Escape with the Pen tool: leave the open subpath as it is.
 export function penFinish(): void {
   store.set({ penSubpath: null })
 }
 
 export function selectPath(id: string | null): void {
-  store.set({ activePath: id, penSubpath: null })
+  store.set({ activePath: id, penSubpath: null, pathAnchor: null })
 }
 
 // Cmd-Enter and the Paths panel's "Load path as a selection" (Shift adds, Option subtracts).

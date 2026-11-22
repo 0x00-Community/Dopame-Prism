@@ -149,6 +149,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if (key === 'x') return actions.swapColors(), true
   if (key === 'q' && store.doc) return actions.toggleQuickMask(), true
   if (key === 'd') return actions.resetColors(), true
+  if ((key === 'backspace' || key === 'delete') && store.state.tool === 'directSelect' && store.state.pathAnchor) return actions.deletePathAnchor(), true
   if (key === 'backspace' || key === 'delete') return actions.clearSelection(), true
   if (key === 'escape') return store.set({ menu: null, dialog: null }), true
   const brush = store.state.tool === 'eraser' ? store.state.eraser : store.state.brush

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { effectiveLocks, pixelSubtree } from '../core/layerTree.ts'
-import { pathOf } from '../core/paths.ts'
+import { deleteAnchor, hitAnchor, hitHandle, hitSubpath, moveAnchor, moveHandle, moveSubpath, pathOf } from '../core/paths.ts'
 import { perf } from '../core/perf.ts'
 import type { DocumentSession } from '../core/session.ts'
 import type { LockName } from '../core/types.ts'
@@ -31,6 +31,8 @@ const CURSORS: Record<ToolId, string> = {
   wand: 'crosshair',
   crop: 'crosshair',
   pen: 'crosshair',
+  pathSelect: 'default',
+  directSelect: 'default',
   type: 'text',
   rectangle: 'crosshair',
   roundedRect: 'crosshair',
@@ -288,6 +290,56 @@ export function Viewport() {
             store.set({ draft: null })
             actions.viewport.invalidate()
           })
+        },
+      }
+    }
+    if (active === 'pathSelect' || active === 'directSelect') {
+      // Path Selection drags a subpath; Direct Selection drags an anchor (with its
+      // handles) or one handle of the selected anchor (Option: independently).
+      const tol = 6 / d.view.zoom
+      let path = pathOf(d.snapshot.paths, store.state.activePath)
+      if (!path || hitSubpath(path.subpaths, start.x, start.y, tol) === null) {
+        const under = [...(d.snapshot.paths ?? [])].reverse().find((p) => hitSubpath(p.subpaths, start.x, start.y, tol) !== null)
+        if (under) {
+          actions.selectPath(under.id)
+          path = under
+        }
+      }
+      if (!path) return null
+      const base = path.subpaths
+      const id = path.id
+      let edit: ((dx: number, dy: number, alt: boolean) => typeof base) | null = null
+      let label = 'Drag Path'
+      if (active === 'directSelect') {
+        const handle = hitHandle(base, store.state.pathAnchor, start.x, start.y, tol)
+        const anchor = handle ? store.state.pathAnchor : hitAnchor(base, start.x, start.y, tol)
+        store.set({ pathAnchor: anchor })
+        if (handle && anchor) {
+          label = 'Drag Handle'
+          edit = (dx, dy, alt) => {
+            const a = base[anchor.subpath]!.anchors[anchor.index]!
+            const [hx, hy] = handle === 'out' ? [a[4], a[5]] : [a[2], a[3]]
+            return moveHandle(base, anchor, handle, hx + dx, hy + dy, alt)
+          }
+        } else if (anchor) {
+          label = 'Drag Anchor Point'
+          edit = (dx, dy) => moveAnchor(base, anchor, dx, dy)
+        }
+      } else {
+        const s = hitSubpath(base, start.x, start.y, tol)
+        if (s !== null) edit = (dx, dy) => moveSubpath(base, s, dx, dy)
+      }
+      if (!edit) return null
+      let preview: typeof base | null = null
+      return {
+        move: (ev) => {
+          const p = toDoc(d, canvas, ev)
+          preview = edit!(p.x - start.x, p.y - start.y, ev.altKey)
+          store.set({ pathPreview: preview })
+        },
+        up: () => {
+          store.set({ pathPreview: null })
+          if (preview) actions.editPath(id, preview, label)
         },
       }
     }
