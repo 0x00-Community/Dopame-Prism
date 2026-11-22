@@ -48,8 +48,8 @@ CMake 目标：`editor_core`（S1–S5 全部，静态库）、`editor_service`�
 - `Tile`：`uint8_t px[256*256*4]`（直通 alpha、sRGB 编码值）+ `bounds`（瓦片内 alpha≠0 像素的包围盒）。
 - `Raster`：画布尺寸 + `tiles_x × tiles_y` 个 `shared_ptr<Tile>`。**空指针 = 全透明**（稀疏）。画布不是 256 的倍数时，边缘瓦片超出画布的部分恒为 0，所有写操作都先裁到画布。
 - 写入：`Raster::writable(tx, ty)` —— 空则分配全零瓦片；`use_count() > 1`（被别的状态共享）则先克隆，这就是写时复制。写完调用 `finish(tx, ty)` 重算 `bounds`，**整块所有字节都是 0** 时释放成空指针。
-  - 只看 alpha 不够：橡皮按 §5 保留 `C = C_l`，alpha 为 0 的像素可能还带颜色字节。为了让 `layer.read` 返回的字节与公式逐位一致，只有全零瓦片才释放；`bounds` 仍按 alpha≠0 计算。
-- 并行写不同瓦片是安全的：每个任务只改自己的网格槽位；同一个 `Tile` 被多个槽位共享时（整层填充会共享），`use_count` 只会被别的任务调小，不会出现“看到 1 但其实还有人引用”的情况。
+  - 不按 alpha 判断：橡皮按 §5 保留 `C = C_l`，alpha 为 0 的像素可能带颜色字节；为让 `layer.read` 与公式逐位一致，只释放全零瓦片（§9 解读 10）。`bounds` 仍按 alpha≠0 计算。
+- 并行写不同瓦片安全：每个任务只改自己的网格槽位；同一个 `Tile` 被多个槽位共享时（整层填充），`use_count` 只会被别的任务调小，不会“看到 1 但其实还有人引用”。
 - `layer.create` 的 `fill`、文档白底：所有完整的内部瓦片共享**同一块** `Tile`，16384² 白底只占一块 256 KiB。
 
 ### 2.2 文档、历史与 undo
@@ -68,12 +68,12 @@ HistoryEntry { transaction_id, label, origin, revision,
 ```
 
 - 事务：`work = doc.state`（拷贝指针网格，不拷像素）→ 按顺序应用 op（写入时 COW）→ 任一 op 抛错就丢弃 `work`，文档原样不动（原子性是结构上保证的，不需要回滚代码）→ 成功则写 journal → `history.resize(cursor)`（丢掉 redo 分支）→ 追加 `{before = 旧 state, after = work}` → 安装。
-- undo / redo：安装 `entry.before` / `entry.after` 的拷贝。因为 COW，`before` 里的瓦片从未被改过，所以 undo 后像素与提交前**逐位相同**（测试 `service_undo_redo_bit_identical` 用 `layer.read` 与 `composite.read` 逐字节比较）。
-- **画布尺寸属于 `DocState`**（`width`/`height` 与图层列表放在一起），所以 `canvas.resize` / `image.resize` 不需要特殊的 undo 代码：`before` 里是旧尺寸 + 旧瓦片网格，undo 安装它就同时恢复尺寸和所有图层的像素（测试逐字节比较）。同一事务里排在缩放之后的 op 看到的是新尺寸（`canvas_of(state)`），排在前面的看到旧尺寸。
-- **选区也属于 `DocState`**（`selection` + `selection_generation`），所以选区同样不需要特殊的 undo 代码：undo/redo 安装的旧状态里就是旧选区。`Mask` 用与 `Raster` 相同的 256² 瓦片网格（同一个 `(tx, ty)` 下标，遮罩像素 op 时直接按瓦片对齐查找），每块是 64 KiB 的 8 位覆盖率 `MaskTile`，**空指针 = 全 0（未选中）**，而且瓦片**不可变**：每个选区 op 生成一个新的 `Mask`，没变的瓦片直接共享指针（例如 `add` 一个小矩形只新建它碰到的那几块）。事务拷贝 `DocState` 时只多拷一个 `shared_ptr`。
-- **存储方式的选择**：稀疏瓦片，不用整幅稠密数组。16384² 的稠密 8 位掩码是 256 MiB，每条历史各存一份不可行，而且全选 / 反选 / 平移都会变成 256 MiB 的写。瓦片化之后：全选 = 4096 个指针都指向进程里**唯一的一块**全 255 瓦片（`full_mask_tile()`），内存约为 0；§7.4 的 4000×3000 羽化椭圆：192 块里 152 块非空，其中 85 块是共享的全 255 瓦片，只有边缘一圈 67 块（约 4.2 MiB）是独立瓦片。规范化统一在 `finish_mask_tile`：全 0 → 空指针；完整瓦片且全 255 → 共享瓦片；否则记下非零包围盒 `bounds` 与 `uniform`（瓦片矩形内所有像素同值时的那个值，否则 -1；遮罩时 `uniform == 255` 的瓦片等同于 k = 1）。画布边缘的不完整瓦片超出画布的字节恒为 0（与 `Raster` 相同的不变式），不与共享瓦片合并。所有选区 op 的结果都经过 `finish_selection`：一个非空瓦片都没有就存空指针，这就是协议的“覆盖率处处为 0 = 没有选区”。
-- **图层蒙版属于 `Layer`**（`optional<LayerMask>`），所以 undo/redo、`layer.duplicate`、删除图层都不需要特殊代码。蒙版复用选区的存储：同一个 `Mask` 类（不可变的 256² 8 位瓦片网格，事务里只拷一个 `shared_ptr`），区别只在于**空指针 = 缺省值 `value`**（选区的空指针 = 0）。规范化用同一个 `finish_mask_tile(tile, local, null_value)`：瓦片在画布内处处等于缺省值 → 空指针；完整瓦片全 255 → 进程里唯一的全 255 瓦片；完整瓦片全 0（缺省值不是 0 时）→ 共享的全 0 瓦片。所以 `reveal_all` / `hide_all` 不分配任何瓦片（16384² 也只是 4096 个空指针），从选区建蒙版（缺省 0）直接**共享选区的 `Mask` 对象**，之后在蒙版上画的瓦片才复制。读取方统一用 `layer_mask_tile(grid, value, tx, ty)`：存储的瓦片，或者“值为 `value` 的共享完整瓦片”，不需要为空指针写分支。蒙版尺寸恒等于画布（画布尺寸变化时随图层一起换网格）。
-- **文字图层也属于 `Layer`**：`text` 是协议 §5.10 的 `text` 对象原样保存（校验后不改写，多余字段也保留），像素仍在 `raster` 里，所以 undo/redo、`layer.duplicate`、合成、蒙版都不需要特殊代码。`text_version` 每次 `text.update` 加 1，只用来让 `same_meta` 认出“文字内容没变的更新”也是结构变化。
+- undo / redo：安装 `entry.before` / `entry.after` 的拷贝。COW 保证 `before` 的瓦片从未被改，undo 后像素与提交前**逐位相同**（测试 `service_undo_redo_bit_identical` 用 `layer.read` 与 `composite.read` 逐字节比较）。
+- **画布尺寸属于 `DocState`**（`width`/`height` 与图层列表在一起），`canvas.resize` / `image.resize` 不需要特殊 undo 代码：undo 安装 `before` 即同时恢复旧尺寸与所有图层像素（测试逐字节比较）。同一事务里排在缩放之后的 op 看到新尺寸（`canvas_of(state)`），之前的看到旧尺寸。
+- **选区也属于 `DocState`**（`selection` + `selection_generation`），同样不需要特殊 undo 代码。`Mask` 用与 `Raster` 相同的 256² 瓦片网格（同一个 `(tx, ty)` 下标，遮罩像素 op 时直接按瓦片对齐查找），每块是 64 KiB 的 8 位覆盖率 `MaskTile`，**空指针 = 全 0（未选中）**，而且瓦片**不可变**：每个选区 op 生成一个新的 `Mask`，没变的瓦片直接共享指针（例如 `add` 一个小矩形只新建它碰到的那几块）。事务拷贝 `DocState` 时只多拷一个 `shared_ptr`。
+- **为什么用稀疏瓦片而不是稠密数组**：16384² 的稠密 8 位掩码是 256 MiB，每条历史各存一份不可行，全选 / 反选 / 平移也都会变成 256 MiB 的写。瓦片化之后：全选 = 4096 个指针都指向进程里**唯一的一块**全 255 瓦片（`full_mask_tile()`），内存约为 0；§7.4 的 4000×3000 羽化椭圆：192 块里 152 块非空，其中 85 块是共享的全 255 瓦片，只有边缘一圈 67 块（约 4.2 MiB）是独立瓦片。规范化统一在 `finish_mask_tile`：全 0 → 空指针；完整瓦片且全 255 → 共享瓦片；否则记下非零包围盒 `bounds` 与 `uniform`（瓦片矩形内所有像素同值时的那个值，否则 -1；遮罩时 `uniform == 255` 的瓦片等同于 k = 1）。画布边缘的不完整瓦片超出画布的字节恒为 0（与 `Raster` 相同的不变式），不与共享瓦片合并。所有选区 op 的结果都经过 `finish_selection`：一个非空瓦片都没有就存空指针，这就是协议的“覆盖率处处为 0 = 没有选区”。
+- **图层蒙版属于 `Layer`**（`optional<LayerMask>`），undo/redo、`layer.duplicate`、删除图层都不需要特殊代码。蒙版复用选区的 `Mask` 类，区别只在于**空指针 = 缺省值 `value`**（选区的空指针 = 0）。规范化用同一个 `finish_mask_tile(tile, local, null_value)`：瓦片在画布内处处等于缺省值 → 空指针；完整瓦片全 255 → 进程里唯一的全 255 瓦片；完整瓦片全 0（缺省值不是 0 时）→ 共享的全 0 瓦片。所以 `reveal_all` / `hide_all` 不分配任何瓦片（16384² 也只是 4096 个空指针），从选区建蒙版（缺省 0）直接**共享选区的 `Mask` 对象**，之后在蒙版上画的瓦片才复制。读取方统一用 `layer_mask_tile(grid, value, tx, ty)`：存储的瓦片，或者“值为 `value` 的共享完整瓦片”，不需要为空指针写分支。蒙版尺寸恒等于画布（画布尺寸变化时随图层一起换网格）。
+- **文字图层也属于 `Layer`**：`text` 原样保存协议 §5.10 的 `text` 对象（校验后不改写，多余字段也保留），像素仍在 `raster` 里，undo/redo、`layer.duplicate`、合成、蒙版都不需要特殊代码。`text_version` 每次 `text.update` 加 1，只用来让 `same_meta` 认出“文字内容没变的更新”也是结构变化。
 - 内存：每条历史只多占“这一步改过的瓦片”，没改的瓦片在所有状态间共享。历史条数不设上限（见 §10）。
 - `revision`：创建时 0，commit / undo / redo 各 +1，永不复用。
 - `generation`：文档级单调时钟。凡是像素可能变化的图层（`affected.rects` 里有它，或它是新出现的图层）都拿一个新值，**undo/redo 也拿新值**，所以 `(layer_id, generation)` 永远唯一对应一份像素，页面可以拿它做缓存键。
@@ -108,11 +108,11 @@ HistoryEntry { transaction_id, label, origin, revision,
 
 ### 2.5 幂等缓存
 
-`Service` 里一个 FIFO（256 个 key）。只对 `document.create`、`document.open_png`、`edit.commit`、`edit.undo`、`edit.redo` 生效。缓存“执行过的”结果：成功，或不可重试的错误（例如 `REVISION_CONFLICT`）；`DEADLINE_EXCEEDED` 这类可重试错误不缓存，否则重试永远失败。重放时 `result`/`error` 与二进制原样返回，`request_id`/`trace_id`/`worker_ms` 用本次请求的，并附加 `"replayed": true`。
+`Service` 里一个 FIFO（256 个 key），只对 `document.create`、`document.open_png`、`edit.commit`、`edit.undo`、`edit.redo` 生效。缓存成功与不可重试的错误（例如 `REVISION_CONFLICT`）；`DEADLINE_EXCEEDED` 这类可重试错误不缓存，否则重试永远失败。重放规则见 §9 解读 1。
 
 ## 3. 线程
 
-- **读帧线程**：阻塞读 stdin，读完一帧记下时间戳（`deadline_ms` 从这里起算）放入有界队列（≤ 8 帧且 ≤ 512 MiB）。
+- **读帧线程**：阻塞读 stdin，每帧记时间戳（`deadline_ms` 的起点）后放入有界队列（≤ 8 帧且 ≤ 512 MiB）。
 - **主线程**：按序取帧 → `Service::handle` → `writev` 写回。所有文档状态只在这个线程上改，不需要锁。
 - **线程池**（S5）：`hardware_concurrency()` 个参与者（含调用线程，M4 上 = 10）。`parallel_for(n, fn)`：原子计数器领任务，调用线程同时干活，最后等所有已领任务完成；任务里抛的第一个异常在调用线程重新抛出；在池内再调 `parallel_for` 会串行执行（不会死锁）。
 - 并行的地方：笔刷（按瓦片，工作量大的先做）、油漆桶（连续：按“轮次”并行处理当前前沿上的瓦片；全局：按瓦片）、渐变（按瓦片）、画布大小 / 图像大小（所有图层 × 目标瓦片放进**一次** `parallel_for`，层与层之间没有屏障）、自由变换（按 ≤ 64×64 的目标块）、调整（按瓦片；内容相同的共享瓦片一组一个任务；带选区时查表的 256 行按行并行）、蒙版（绘制、查表、平移、缩放、变换、`mask.apply` 都按瓦片）、`pixels.move`（按目标瓦片）、合成 / 导出（按瓦片）、`layer.read`（按瓦片）、填充 / 清除 / 平移 / 合并 / 写像素（按瓦片）、缩略图（按输出行）、PNG 编码（滤波按 16 行、压缩按 ~1 MiB 块）、journal 瓦片哈希（按瓦片）。
@@ -186,7 +186,7 @@ op（`transaction.cpp::apply_one`）：`fill.flood`（`flood_fill`）、`gradien
 
 - 解码：`stb_image`（`STBI_ONLY_PNG`），一律转成 RGBA8。16 位 PNG 会被 stb 降到 8 位；gAMA/iCCP 等色彩块被忽略（按 sRGB 处理）。
 - 编码（`encode_png`）：自己写 PNG 容器，行滤波用 libpng 的启发式（5 种滤波各算一遍残差绝对值和，取最小，按 16 行一组并行），压缩按 ~1 MiB 一块并行做原始 deflate（pigz 的做法：每块用前一块末尾 32 KiB 作字典，非末块 `Z_SYNC_FLUSH` 字节对齐，末块 `Z_FINISH`），各块的 adler32 / crc32 用 `adler32_combine` / `crc32_combine` 拼起来，写成一个 IDAT。zlib 级别 3（见 §7 的级别对比）。输出用 Python `zlib`（校验 CRC 与 adler32）和 macOS `sips` 读过。
-- 偏差说明：任务原文是“PNG 编解码用 stb”。stb_image_write 单线程、4096² 照片类图像要 ~1.2 s，太慢，所以编码换成上述并行实现（用的是 macOS SDK 自带的系统 zlib，不是下载的依赖）；stb 编码保留为 `encode_png_stb`（测试里交叉验证、bench 里做对照），CMake 找不到 zlib 时 `encode_png` 自动退回 stb。
+- 偏差（任务原文“PNG 编解码用 stb”）：stb_image_write 单线程、4096² 照片类图像要 ~1.2 s（§7），所以编码换成上述并行实现（macOS SDK 自带的系统 zlib，不是下载的依赖）；stb 编码保留为 `encode_png_stb`（测试交叉验证、bench 对照），CMake 找不到 zlib 时 `encode_png` 自动退回 stb。
 
 ### 6.5 SHA-256
 
@@ -337,7 +337,7 @@ posterize    整数（i32，div 向零截断，操作数都非负）：l1 = leve
 store        v = c + (c' - c) · k;  byte = floor(clamp(v, 0, 1) · 255 + 0.5)；alpha 字节不变
 ```
 
-- RGB→HSL 是 §5.7.1 写的六棱锥公式；HSL→RGB 用 CSS Color 4 / Wikipedia 的“alternative”写法 `f(n) = l − a·max(−1, min(k − 3, 9 − k, 1))`，与 `hue2rgb(p, q, t)` 写法数学上相同，但常数（3、9、12、30）都精确、没有 1/3、1/6、2/3，也没有分支，WGSL 好照抄（§9 解读 57）。`mod 12` 只需一次条件减法（`kk ∈ [0, 20)`）。`h2` 的两个 `if` 依次判断：`h + 360` 在 float 里可能恰好舍入成 360，第二个 `if` 把它变回 0。
+- RGB→HSL 是 §5.7.1 的六棱锥公式；HSL→RGB 用 CSS Color 4 / Wikipedia 的“alternative”写法，常数（3、9、12、30）都精确、无分支（选择理由见 §9 解读 57）。`mod 12` 只需一次条件减法（`kk ∈ [0, 20)`）。`h2` 的两个 `if` 依次判断，理由见 §9 解读 56。
 - 代码里 `d == 0` 用“安全除数”（`num / (d == 0 ? 1 : d)`）算完再 `select`，没有 NaN；结果与上面的分支写法逐位相同。
 - 色相饱和度 0/0/0 与色阶默认参数（0/255/1/0/255）对全部 2²⁴ 种颜色都是恒等（测试穷举）；反相两次也恒等。
 
@@ -435,7 +435,12 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 ## 7. 测量
 
-机器：Apple M4（4 性能核 + 6 能效核，共 10 核），macOS 26.5，Apple clang 21.0.0，Release `-O2`。被测对象：`editor_service` 进程内调用（`Service::handle`，含 JSON 解析 / 序列化、journal 哈希与 `fsync`，**不含**管道传输）；`worker_ms` 与外部计时一致。命令：
+**共同条件**（下面各小节只写与此不同的部分）：
+
+- 机器：Apple M4（4 性能核 + 6 能效核，共 10 核），Apple clang 21.0.0，Release `-O2`；macOS 26.5（§7–§7.3）/ 26.5.2（§7.4–§7.6）。同机始终有其他会话（编译等），负载按小节注明。
+- 被测对象：`editor-bench` 进程内调用（`editor_core` 算子与 `editor_service` 的 `Service::handle`，含 JSON 解析 / 序列化、journal 哈希与 `fsync`），**不经过管道，也不是 `acdev` 运行时里的 Worker**，没有运行时二进制、也没有 Backend 的 Bun/Node 参与（唯一例外是 §7 的“经真实进程与管道”表）。`worker_ms` 与外部墙钟只差 JSON 序列化后的几微秒，表中不重复列。
+- 统计：除另注外，10 线程 3 轮 × 15 次，表中是 3 轮中位数的中位数与 3 轮里的最小单次；`edit.commit` 含 journal（新瓦片 SHA-256 + `fsync`）、回执与快照。
+- 共用场景：“照片类”图像 = 程序生成（渐变 + 正弦纹理 + ±4 噪声）；“照片层”= 它用 `write_pixels` 写入（每块瓦片单独一份，全不透明）；“羽化椭圆”= §7.4 的椭圆 `200,150 3600×2700` 羽化 40（192 块里 40 块空、85 块全 255、67 块边缘逐像素 k）。
 
 ```bash
 tools/build-native.sh
@@ -444,9 +449,9 @@ native/build/editor-bench --iterations 15 --dump native/build/bench-export.png
 
 导出的 `bench-export.png` 另外用 Python 逐块核对过 CRC（`zlib.crc32`）、用 `zlib.decompress` 解开 IDAT（会校验 adler32）并检查长度 = `h·(4w+1)`，再用 `sips -g pixelWidth` 读取，都通过。
 
-场景（`bench/bench.cpp`）：4096² 文档，底层是程序生成的“照片类”图像（渐变 + 正弦纹理 + ±4 噪声，经 `document.open_png` 打开），其上 4 层：空的 Paint 层、整层填充的 multiply / screen(0.7) / overlay(0.35) 层 —— 合成时 5 层都参与。笔刷：size 100、hardness 0.8、2000 个印点从 (0,0) 均匀排到 (4096,4096)。
+场景（`bench/bench.cpp`）：4096² 文档，底层是照片类图像（经 `document.open_png` 打开），其上 4 层：空的 Paint 层、整层填充的 multiply / screen(0.7) / overlay(0.35) 层 —— 合成时 5 层都参与。笔刷：size 100、hardness 0.8、2000 个印点从 (0,0) 均匀排到 (4096,4096)。
 
-机器负载：同机还有其他会话在编译（`rustc`），负载在 5–60 之间波动，单次窗口之间同一指标能差 ±50%。下面的“最终”数据是 2026-11-21 20:18–20:20 的 3 轮（每轮开始前等 1 分钟负载 < 6，轮内负载 5.8–8.4），每轮 15 次取中位数，表中给 3 轮中位数的中位数和 3 轮里的最小单次。`worker_ms` 与外部墙钟只差 JSON 序列化后的几微秒，表中不重复列。
+负载：同机在编译（`rustc`），负载在 5–60 之间波动，单次窗口之间同一指标能差 ±50%。“最终”数据是 2026-11-21 20:18–20:20 的 3 轮（每轮开始前等 1 分钟负载 < 6，轮内负载 5.8–8.4）。
 
 | 场景（4096²） | 中位数 | 最小 | 备注 |
 |---|---|---|---|
@@ -467,7 +472,7 @@ PNG 编码级别（只编码照片层 4096²，不含合成；滤波 10–13 ms�
 | **3（默认）** | 175 ms | 18.45 MB |
 | 6 | 593 ms | 16.42 MB |
 
-级别 3 比 6 快 3.4 倍、文件大 12%；交互式编辑器的导出选 3。改 `kPngDefaultLevel` 即可。
+级别 3 比 6 快 3.4 倍、文件大 12%，交互式编辑器的导出选 3（改 `kPngDefaultLevel` 即可）。
 
 经真实进程与管道（`editor-bench --worker native/build/editor-worker`：bench 拉起 Worker，读写真 DPF1 帧；“往返”= 写请求帧到读完响应帧）：
 
@@ -483,7 +488,7 @@ SHA-256 吞吐（单核，64 MiB）：ARMv8 SHA2 路径 2.0 GB/s，可移植路�
 
 ### 7.1 油漆桶与渐变
 
-同一台机器，2026-11-21 21:50，**负载 7–9**（同机其他会话在跑，结果仍偏保守）；3 轮 × 15 次，表中是 3 轮中位数的中位数与最小单次（3 轮之间中位数差 < 5%）。命令：
+2026-11-21 21:50，**负载 7–9**（结果偏保守）；3 轮之间中位数差 < 5%。
 
 ```bash
 tools/build-native.sh
@@ -507,14 +512,13 @@ native/build/editor-bench --fill --iterations 7 --threads 1      # 单线程对�
 | `edit.commit` `gradient.apply` linear（白底文档） | 12.7 ms | 12.3 ms |
 | 以上三者的 `edit.undo` | 0.26–0.38 ms | |
 
-8192²（7 次中位数）：白底连续 2.9 ms，不共享瓦片 12.1 ms，噪声连续 92 ms，噪声全局 22 ms，linear 渐变 32 ms；`edit.commit` 噪声 120 ms、渐变 57 ms。
-单线程（4096²）：白底 2.2 ms，噪声连续 146 ms（10 线程是它的 6.1 倍快），噪声全局 36 ms，渐变 47 ms（5.8 倍）。
-
-白底连续填充快，是因为整块全匹配的瓦片只在瓦片层面传播（不逐像素扫描），结果瓦片又按源瓦片分组共享；剩下的是每块瓦片一次 64K 像素的匹配判断（同一块共享瓦片在每个槽位各判断一次，没有按指针缓存）和约 32 轮调度；这一项没有单独 profile。
+- 8192²（7 次中位数）：白底连续 2.9 ms，不共享瓦片 12.1 ms，噪声连续 92 ms，噪声全局 22 ms，linear 渐变 32 ms；`edit.commit` 噪声 120 ms、渐变 57 ms。
+- 单线程（4096²）：白底 2.2 ms，噪声连续 146 ms（10 线程快 6.1 倍），噪声全局 36 ms，渐变 47 ms（5.8 倍）。
+- 白底连续填充快：全匹配瓦片只在瓦片层面传播，结果瓦片按源瓦片分组共享；剩下的是每块瓦片一次 64K 像素的匹配判断（同一块共享瓦片在每个槽位各判断一次，没有按指针缓存）和约 32 轮调度；这一项没有单独 profile。
 
 ### 7.2 画布大小与图像大小
 
-同一台机器（Apple M4，4P + 6E，macOS 26.5，Apple clang 21.0.0，Release `-O2`），2026-11-21 22:13，负载 5.9–6.7（同机还有别的会话）。被测对象与上面相同：`editor_service` 进程内调用，不经过管道、不是 `acdev` 运行时里的 Worker。3 轮 × 15 次，表中是 3 轮中位数的中位数与最小单次。命令：
+2026-11-21 22:13，负载 5.9–6.7。
 
 ```bash
 tools/build-native.sh
@@ -522,7 +526,7 @@ native/build/editor-bench --resize --iterations 15              # 源 4096²
 native/build/editor-bench --resize --iterations 5 --threads 1   # 单线程对照
 ```
 
-场景：“照片层”= §7 的程序生成照片类图像，用 `write_pixels` 写入（每块瓦片单独一份）；“5 层”= 照片层 + 空层 + 3 个 `fill_raw` 纯色层（与 §7 的 5 层文档相同：`(250,200,120,160)`、`(20,60,140,200)`、`(128,30,220,255)`）；“5 个照片层”= 5 份独立的照片层（最坏情况：没有任何可共享的瓦片）。画布扩展都带 `fill` 白色（只作用于底层）。`edit.commit` 含 journal（新瓦片 SHA-256 + `fsync`）、回执与快照。
+场景：“5 层”= 照片层 + 空层 + 3 个 `fill_raw` 纯色层（与 §7 的 5 层文档相同：`(250,200,120,160)`、`(20,60,140,200)`、`(128,30,220,255)`）；“5 个照片层”= 5 份独立的照片层（最坏情况：没有可共享的瓦片）。画布扩展都带 `fill` 白色（只作用于底层）。
 
 | 场景（10 线程） | 目标 | 中位数 | 最小 | 单线程 |
 |---|---|---|---|---|
@@ -544,14 +548,14 @@ native/build/editor-bench --resize --iterations 5 --threads 1   # 单线程对�
 | `edit.commit` `image.resize` 5 层 4096² → 2048² bicubic | | 9.8 ms | 9.0 ms | |
 | 以上各项的 `edit.undo` | | 0.19–1.6 ms | | |
 
-- 对齐的画布扩展单线程反而更快（0.06 对 0.22 ms）：每块瓦片只是一次指针拷贝，唤醒 9 个工作线程的开销比工作本身大。没有为这种情况加“小任务直接在调用线程跑”的分支。
-- 画布居中 5 层的 4.4 ms 里几乎全是照片层（400 块瓦片的逐行复制 + bounds 扫描）；3 个纯色层按 §6.8 共享均匀瓦片，不复制。最坏情况（5 个照片层）15 ms。
-- commit 比算子多出的部分主要是新瓦片的 SHA-256（居中画布：照片层 400 块 = 100 MiB；放大：256 块 = 64 MiB）。
+- 对齐的画布扩展单线程反而更快（0.06 对 0.22 ms）：每块瓦片只是一次指针拷贝，唤醒 9 个工作线程比工作本身贵。没有加“小任务直接在调用线程跑”的分支。
+- 画布居中 5 层的 4.4 ms 几乎全是照片层（400 块瓦片的逐行复制 + bounds 扫描）；3 个纯色层按 §6.8 共享均匀瓦片。
+- commit 比算子多出的主要是新瓦片的 SHA-256（居中画布：照片层 400 块 = 100 MiB；放大：256 块 = 64 MiB）。
 - undo 只安装旧状态 + 摘要缓存命中，0.2–1.6 ms（5 层时要为 5 个图层 × 256–400 块瓦片生成 journal 行）。
 
 ### 7.3 自由变换
 
-同一台机器，2026-11-21 22:30，负载 5.5–6.0；3 轮 × 15 次，表中是 3 轮中位数的中位数与最小单次（被测对象同上：`editor_service` 进程内）。“照片层”同 §7.2（4096²，每块瓦片单独一份，全不透明）；旋转绕画布中心，50% 缩放把图像放在画布中央（`e = f = 1024`），200% 放大以中心为不动点（只计算落在画布内的部分，仍是全画布 1600 万像素）。
+2026-11-21 22:30，负载 5.5–6.0。照片层 4096²；旋转绕画布中心，50% 缩放把图像放在画布中央（`e = f = 1024`），200% 放大以中心为不动点（只计算画布内的部分，仍是全画布 1600 万像素）。
 
 ```bash
 native/build/editor-bench --transform --iterations 15
@@ -570,11 +574,11 @@ native/build/editor-bench --transform --iterations 5 --threads 1
 | `edit.commit` `layer.transform` 缩放 50% bicubic | | 14.8 ms | 12.9 ms | |
 | 以上的 `edit.undo` | | 0.39–0.48 ms | | |
 
-第一次测量（固定抽头路径与 16 字节向量之前）恰逢同机负载 20–35，旋转 15° 中位数 135 ms、最小 81 ms，接近目标，所以做了下面 §8 的 profile。上表是最终版本在负载约 6 时的数据。
+第一次测量（固定抽头路径与 16 字节向量之前，同机负载 20–35）旋转 15° 中位数 135 ms、最小 81 ms，接近目标，所以做了 §8 的 profile；上表是最终版本在负载约 6 时的数据。
 
 ### 7.4 选区
 
-同一台机器（Apple M4，4P + 6E，macOS 26.5.2，Apple clang 21.0.0，Release `-O2`），2026-11-21 23:18–23:19，负载 2.4–3.9（同机有其他会话）。被测对象：`editor-bench` 进程内调用（`editor_core` 算子与 `editor_service` 的 `Service::handle`），**不经过管道，也不是 `acdev` 运行时里的 Worker**，所以没有运行时二进制、也没有 Backend 的 Bun/Node 参与。只跑了 1 轮：10 线程 15 次、单线程 5 次，给中位数与最小单次（没有像 §7.1–7.3 那样跑 3 轮）。命令：
+2026-11-21 23:18–23:19，负载 2.4–3.9。**只跑了 1 轮**：10 线程 15 次、单线程 5 次，给中位数与最小单次。
 
 ```bash
 tools/build-native.sh
@@ -582,7 +586,7 @@ native/build/editor-bench --selection --iterations 15
 native/build/editor-bench --selection --iterations 5 --threads 1
 ```
 
-场景：4000×3000 文档里的椭圆 `x=200, y=150, w=3600, h=2700`，`antialias: true`（羽化 40 后非零包围盒 `146,96 3708×2808`）；魔棒图像 1920×1080：“照片类”= §7 的程序生成图像（渐变 + 正弦纹理 + ±4 噪声，种子在中心，tolerance 32 的连续区域 500×288），“噪声图”= §7.1 的均匀噪声 `92..164`。
+场景：4000×3000 文档里的椭圆 `x=200, y=150, w=3600, h=2700`，`antialias: true`（羽化 40 后非零包围盒 `146,96 3708×2808`）；魔棒图像 1920×1080：照片类（种子在中心，tolerance 32 的连续区域 500×288）与 §7.1 的均匀噪声 `92..164`。
 
 | 场景 | 中位数 | 最小 | 单线程中位数 |
 |---|---|---|---|
@@ -599,13 +603,13 @@ native/build/editor-bench --selection --iterations 5 --threads 1
 | `selection.wand` 噪声图 1920×1080，tolerance 32，连续 / 全局 | 4.3 / 0.79 ms | 4.2 / 0.78 ms | 16.8 / 4.2 ms |
 | `edit.commit` `selection.wand` 照片类 tolerance 32 | 0.55 ms | 0.52 ms | |
 
-- 羽化后的选区 10 线程比单线程快 5.7 倍，与笔刷、渐变的扩展相当。commit 比算子多出的 0.4 ms 是 67 块边缘掩码瓦片的 SHA-256（内部瓦片是共享的全 255 瓦片，摘要早已缓存）。
-- `selection.read` 的 0.17 ms 是 `make_blob` 复用上一次释放的内存之后的数字；第一次（新页缺页）是 4.0 ms（表中的最大值）。过管道的成本按 §7 的 ~5.9 GB/s 估算约 2 ms，没有单独测。
+- 羽化 10 线程比单线程快 5.7 倍。commit 比算子多出的 0.4 ms 是 67 块边缘掩码瓦片的 SHA-256（内部的共享全 255 瓦片摘要早已缓存）。
+- `selection.read` 的 0.17 ms 是 `make_blob` 复用上一次释放的内存之后的数字；第一次（新页缺页）是 4.0 ms（表中的最大值）。过管道按 §7 的 ~5.9 GB/s 估算约 2 ms，没有单独测。
 - 魔棒复用油漆桶的区域查找，成本与 §7.1 同量级（照片类区域小，主要是一次 1×1 的参考色读取与少量瓦片的扫描线）。
 
 ### 7.5 调整
 
-同一台机器（Apple M4，4P + 6E，macOS 26.5.2，Apple clang 21.0.0，Release `-O2`），2026-11-22 00:00，1 分钟负载 5.5–6.4（之前同机有别的会话在编译，等负载降到 8 以下才开始）。被测对象：`editor-bench` 进程内调用（`editor_core` 的 `apply_adjustment` 与 `editor_service` 的 `Service::handle`），**不经过管道，也不是 `acdev` 运行时里的 Worker**，没有 Backend 的 Bun/Node 参与。10 线程 3 轮 × 15 次，表中是 3 轮中位数的中位数与最小单次；单线程 2 轮 × 7 次，给两轮的中位数。命令：
+2026-11-22 00:00，1 分钟负载 5.5–6.4（等负载降到 8 以下才开始）。被测算子 `apply_adjustment`。单线程 2 轮 × 7 次，给两轮的中位数。
 
 ```bash
 tools/build-native.sh
@@ -613,7 +617,7 @@ native/build/editor-bench --adjust --iterations 15
 native/build/editor-bench --adjust --iterations 7 --threads 1
 ```
 
-场景：4000×3000 不透明“照片类”图层（§7 的程序生成图像：渐变 + 正弦纹理 + ±4 噪声，`write_pixels` 写入，192 块瓦片各自一份）。每次从同一个原图层的拷贝开始，所以时间**包含**全部 192 块瓦片的 COW 克隆（48 MB `memcpy`），与真实提交相同。“羽化椭圆选区”= §7.4 的椭圆 `200,150 3600×2700` 羽化 40（192 块里 40 块空、85 块全 255、67 块边缘逐像素 k）。参数：色阶 30/220、γ 1.7、输出 10/240；色相饱和度 73 / 40 / −20。
+场景：4000×3000 照片层（192 块瓦片）。每次从同一个原图层的拷贝开始，所以时间**包含**全部 192 块瓦片的 COW 克隆（48 MB `memcpy`），与真实提交相同。选区 = 羽化椭圆。参数：色阶 30/220、γ 1.7、输出 10/240；色相饱和度 73 / 40 / −20。
 
 | 场景（4000×3000） | 10 线程中位数 | 最小 | 单线程（两轮中位数） |
 |---|---|---|---|
@@ -633,10 +637,10 @@ native/build/editor-bench --adjust --iterations 7 --threads 1
 | `edit.commit` `adjust.apply` 色相饱和度 | 11.5 ms | 10.9 ms | |
 | 它的 `edit.undo` | 0.28 ms | 0.26 ms | |
 
-- 色相饱和度 10 线程比单线程快 5.7 倍，与笔刷、渐变、羽化相当；查表类只有 ~5 倍，每像素只有 3 次查表，克隆 48 MB 与内存带宽占比更大（推测，没有单独测克隆的时间）。
+- 色相饱和度 10 线程比单线程快 5.7 倍；查表类只有 ~5 倍（每像素只有 3 次查表，克隆 48 MB 与内存带宽占比更大；推测，没有单独测克隆）。
 - 带选区更快：40 块空瓦片不处理也不克隆，部分覆盖的瓦片只有在有 `A ≠ 0 且 k ≠ 0` 的像素时才克隆。
 - commit 比算子多出的约 3.5 ms 是 192 块新瓦片（48 MB）的 SHA-256 与 journal；undo 只安装旧状态（摘要缓存命中）。
-- 新增三种（2026-11-22 另一轮，同机，1 分钟负载 3.3–3.6，10 线程 1 轮 × 15 次，没有跑单线程）。曲线表 `lut[i] = i·i div 255`，亮度/对比度 40/60，色调分离 4。三种都走查表路径，所以与反相 / 色阶同一量级；同一轮里反相 2.02 ms、色相饱和度 8.15 ms 作对照：
+- 后加的三种 kind 与裁剪：2026-11-22 另一轮，1 分钟负载 3.3–3.6，10 线程 1 轮 × 15 次，没有跑单线程，命令同上（裁剪也在 `--adjust` 里）。曲线表 `lut[i] = i·i div 255`，亮度/对比度 40/60，色调分离 4；都走查表路径，与反相 / 色阶同量级（同一轮里反相 2.02 ms、色相饱和度 8.15 ms 作对照）：
 
   | 场景（4000×3000，10 线程） | 中位数 | 最小 |
   |---|---|---|
@@ -655,12 +659,12 @@ native/build/editor-bench --adjust --iterations 7 --threads 1
   | `edit.commit` `canvas.crop` → 3584×2560 at (256, 256)（同上，256 对齐，内部瓦片共享） | **0.62 ms** | 0.45 ms |
   | 它的 `edit.undo` | 0.57 ms | 0.49 ms |
 
-  命令同上（`editor-bench --adjust --iterations 15`，裁剪也在 `--adjust` 里）。裁剪不对齐时要逐行复制约 24 MB 像素 + 6 MB 蒙版 + 6 MB 选区并对新瓦片算 SHA-256；对齐时只有边缘瓦片复制。都是进程内 `Service::handle`，不经过管道 / `acdev`，没有 Bun/Node。
+  裁剪不对齐时要逐行复制约 24 MB 像素 + 6 MB 蒙版 + 6 MB 选区并对新瓦片算 SHA-256；对齐时只复制边缘瓦片。
 - 没有做 profile：最慢的色相饱和度单次 7.8 ms，对一次性的破坏性调整已足够；记忆化或更窄的 SoA 没有尝试。
 
 ### 7.6 图层蒙版与移动像素
 
-同一台机器（Apple M4，4P + 6E，macOS 26.5.2，Apple clang 21.0.0，Release `-O2`），2026-11-22 03:03–03:06，1 分钟负载 2.3–3.9（同机还有其他会话）。被测对象：`editor-bench` 进程内调用（`editor_core` 算子与 `editor_service` 的 `Service::handle`），**不经过管道，也不是 `acdev` 运行时里的 Worker**，没有 Backend 的 Bun/Node 参与。10 线程 3 轮 × 15 次（表中是 3 轮中位数的中位数与 3 轮里的最小单次），单线程 1 轮 × 7 次（“跟随图层”几行是 10 线程 5 次、单线程 3 次）。命令：
+2026-11-22 03:03–03:06，1 分钟负载 2.3–3.9。单线程 1 轮 × 7 次（“跟随图层”几行是 10 线程 5 次、单线程 3 次）。
 
 ```bash
 tools/build-native.sh
@@ -668,7 +672,7 @@ native/build/editor-bench --mask --iterations 15
 native/build/editor-bench --mask --iterations 7 --threads 1
 ```
 
-场景（4000×3000）：照片层 = §7 的程序生成图像（192 块瓦片各自一份）；笔画 = 1000 个印点从 (0,0) 均匀排到 (4000,3000)，size 100、hardness 0.8、黑色；“羽化椭圆”= §7.4 的椭圆 `200,150 3600×2700` 羽化 40（作为选区，或用 `mask.add from: selection` 变成缺省 0 的蒙版：40 块空、85 块共享全 255、67 块边缘）；“渐变蒙版”= 在 `reveal_all` 蒙版上画一条对角黑→白渐变（192 块全部存储、逐像素不同，最坏情况）。合成 = 照片层 + 4 个整层填充层（multiply 1.0 / screen 0.7 / overlay 0.35 / normal 0.8），“5 个蒙版”时每层各一个不同的渐变蒙版。
+场景（4000×3000）：照片层（192 块瓦片）；笔画 = 1000 个印点从 (0,0) 均匀排到 (4000,3000)，size 100、hardness 0.8、黑色；羽化椭圆作为选区，或用 `mask.add from: selection` 变成缺省 0 的蒙版；“渐变蒙版”= 在 `reveal_all` 蒙版上画一条对角黑→白渐变（192 块全部存储、逐像素不同，最坏情况）。合成 = 照片层 + 4 个整层填充层（multiply 1.0 / screen 0.7 / overlay 0.35 / normal 0.8），“5 个蒙版”时每层各一个不同的渐变蒙版。
 
 | 场景（4000×3000） | 10 线程中位数 | 最小 | 单线程中位数 |
 |---|---|---|---|
@@ -694,10 +698,10 @@ native/build/editor-bench --mask --iterations 7 --threads 1
 | 跟随 `layer.translate (137, -89)`（渐变蒙版） | 1.2 ms | 1.18 ms | 7.1 ms |
 
 - 蒙版让合成多 1–4%（10 线程 1.3%，单线程 3.4%）：每像素多一次 `u8 → float` 与一次乘法，仍是 4 路向量化；全 255 / 全 0 的蒙版瓦片零成本（走原路径 / 整块跳过）。
-- 蒙版上的笔画比 §7 的像素笔画（2000 印点 4096²，约 3.4 ms，印点数与画布都不同，只能粗略比较）便宜：只有 1 个通道，写回是一次乘加，不是 source-over。
-- `mask.apply` 的下限就是 COW 克隆（1.1 ms）；192 块全部要乘时比只克隆多约 1 ms。
-- `pixels.move` 是逐像素标量代码（洞 + 浮动合成，含 2–3 次除法），10 线程比单线程快 5.4 倍；没有为“完全选中的内部”做整块捷径（§10）。commit 比算子多出的约 4 ms 推测主要是新像素瓦片（区域覆盖了几乎全部 192 块）的 SHA-256 与 journal，没有单独测。
-- 自由变换的蒙版是 double 逐像素 16 抽头，是这组里最慢的；只在提交 `layer.transform` 时发生一次（页面的实时预览不经过 Worker）。表中羽化椭圆那一行的单线程数字是加均匀捷径之前测的，10 线程数字是之后的。
+- 蒙版上的笔画比 §7 的像素笔画（2000 印点 4096²，约 3.4 ms；印点数与画布都不同，只能粗略比较）便宜：只有 1 个通道，写回是一次乘加，不是 source-over。
+- `mask.apply` 的下限就是 COW 克隆（1.1 ms）；192 块全部要乘时多约 1 ms。
+- `pixels.move` 是逐像素标量代码（洞 + 浮动合成，含 2–3 次除法），10 线程快 5.4 倍；没有为“完全选中的内部”做整块捷径（§10）。commit 比算子多出的约 4 ms 推测主要是新像素瓦片（几乎全部 192 块）的 SHA-256 与 journal，没有单独测。
+- 自由变换的蒙版是 double 逐像素 16 抽头，是这组里最慢的；只在提交 `layer.transform` 时发生一次（页面的实时预览不经过 Worker）。羽化椭圆那一行的单线程数字是加均匀捷径之前测的，10 线程数字是之后的。
 
 ## 8. Profile
 
@@ -717,7 +721,7 @@ sample $(pgrep -f "editor-bench --loop composite") 5 -file native/build/profile-
 **笔刷（第一版）**：任务 lambda 29506，`__psynch_cvwait` 8928（工作线程空等），`Raster::finish` 737，`__bzero` 111。
 - 反汇编确认印点内层循环已向量化（`fsqrt.4s`、2×`fdiv.4s`）。但写回像素的那段是标量，每个被改的像素做 4 次 `v/255` 除法 + 3 次除以 A。→ 改成 `constexpr` 生成的 `v/255` 表（与运行时除法逐位相同，测试覆盖全部 256 个值）。
 - 空等：一笔对角线只碰到约 16 块“重”瓦片（对角线上）+ 30 块“轻”瓦片，10 个线程里 6 个是能效核，尾巴拖在慢核上。→ 瓦片按工作量从大到小派发。
-- 又试了把每块瓦片切成 32 行一带分别派发（三段：并行 COW → 并行算带 → 并行 finish），交替 A/B 5 轮 × 60 次：按瓦片 2.61–2.96 ms，按带 2.72–2.85 ms，没有收益，且会给最后没被改的瓦片也做 COW，**已撤回**。上面的线程扩展数据说明剩下的空等主要是大小核差异与两次迭代之间主线程的串行部分（分箱、释放上一轮的瓦片），`sample` 自身的挂起也算在里面。
+- 试过把每块瓦片切成 32 行一带分别派发（并行 COW → 并行算带 → 并行 finish），交替 A/B 5 轮 × 60 次：按瓦片 2.61–2.96 ms，按带 2.72–2.85 ms，无收益，且会给最后没被改的瓦片也做 COW，**已撤回**。§7 的线程扩展说明剩下的空等主要是大小核差异与两次迭代之间主线程的串行部分（分箱、释放上一轮的瓦片），`sample` 自身的挂起也算在里面。
 - 最终版：任务 lambda 28034，`cvwait` 10525，`finish` 563（每块 64K 字节扫描 bounds），其余都 < 120。
 
 **提交路径（commit + undo 循环）**：笔刷 lambda 18132，`cvwait` 15309，`Sha256::compress` 4364，`finish` 367，nlohmann 的 `grisu2`（journal 里把坐标写回 JSON）+ 词法分析（解析请求）合计约 300，`fsync` 35。
@@ -726,7 +730,7 @@ sample $(pgrep -f "editor-bench --loop composite") 5 -file native/build/profile-
 
 **合成**：第一版是交错 RGBA 浮点累加器 + 逐像素函数，4096² 5 层约 45 ms（当时机器负载较高）。编译器报告（`-Rpass-missed=loop-vectorize`）说逐像素循环“代价模型认为不划算”，没有向量化。→ 累加器改成 SoA 四平面，混合循环加 `#pragma clang loop vectorize(enable)`（变成 4 路）。之后的 profile：screen 9418、multiply 7978、normal 7448、overlay 5481（各模式的逐像素函数），输出量化循环 5193，`vector::assign`（累加器清零）434，`cvwait` 671（负载均衡良好）。
 - 输出量化循环（四个平面交错写成 RGBA8）同样没有向量化。→ 拆成每个平面一个量化循环（16 路）再交错写出；源像素的 `v/255` 也改成可向量化的除法。
-- 这几步都是在高负载下、同一窗口先后运行对比的：单线程 8 秒内 24 → 28 次，10 线程 6 秒内 131–142 → 147–174 次，每步大约 15–20%，噪声大，只作方向参考。
+- 这几步都在高负载下同一窗口先后对比：单线程 8 秒内 24 → 28 次，10 线程 6 秒内 131–142 → 147–174 次，每步约 15–20%，噪声大，只作方向参考。
 
 **油漆桶（噪声图 4096²，tolerance 32，连续）**：`editor-bench --loop flood-noisy --seconds 8 &` + `sample <pid> 5 -file native/build/profile-flood-noisy.txt`。
 - 第一版（约 29 ms）：`process_tile`（内联的扫描线）12577，`over_pixel` 6402，`cvwait` 6041，写回 lambda 3216，`memset` 861，栈 `push_back` 819，`compute_tile`（匹配，已向量化）731。
@@ -738,7 +742,7 @@ sample $(pgrep -f "editor-bench --loop composite") 5 -file native/build/profile-
 
 **PNG 导出**：第一版用 stb_image_write 要 1.7 s（4096²、5 层）。换成并行编码后第一版是 857 ms，其中滤波 133 ms（每个字节一次 `switch` 选滤波器）、deflate（级别 6）524 ms。→ 5 种滤波各写一个专用循环（滤波降到 9–17 ms）、默认级别改为 3（见 §7 的对比），现在是 ~270 ms，其中合成约 40 ms、编码约 175 ms，其余主要是两块 64 MiB 临时缓冲（合成结果、滤波结果）的分配与首次写入，未单独测量。
 
-**图像大小 / 画布大小**：三个目标第一版就满足（第一版 4096² → 2048² bicubic 11–13 ms、2048² → 4096² 19–23 ms、画布 5 层居中约 4 ms），仍然 profile 了一遍并做了两处小改动。命令：
+**图像大小 / 画布大小**：第一版就满足三个目标（4096² → 2048² bicubic 11–13 ms、2048² → 4096² 19–23 ms、画布 5 层居中约 4 ms），仍 profile 一遍并做了两处小改动：
 
 ```bash
 native/build/editor-bench --loop resize-up --seconds 8 &     # 2048² → 4096² bicubic 循环
@@ -767,9 +771,9 @@ sample $(pgrep -f "editor-bench --loop canvas") 5 -file native/build/profile-can
 
 ## 9. 协议解读与偏差
 
-protocol.md 没写死、按“最简单的读法”实现的地方（同时列在交付报告的 protocol questions 里）：
+protocol.md 没写死、按“最简单的读法”实现的地方（也列在交付报告的 protocol questions 里）。编号稳定，其他文档按“§9 #NN”引用：
 
-1. **幂等重放**：返回缓存的 `result`/`error` 与二进制，但 `request_id`、`trace_id`、`worker_ms` 用本次请求的，另加 `"replayed": true`。只缓存成功和不可重试的错误。key 不区分方法。
+1. **幂等重放**：返回缓存的 `result`/`error` 与二进制，但 `request_id`、`trace_id`、`worker_ms` 用本次请求的，另加 `"replayed": true`。只缓存成功和不可重试的错误（§2.5）。key 不区分方法。
 2. **`deadline_ms`**：`已等待 ≥ deadline_ms` 即超时，所以 `deadline_ms: 0` 必然 `DEADLINE_EXCEEDED`。只在开始执行前检查。
 3. **没有可撤销 / 可重做的条目** → `INVALID_ARGUMENT`。
 4. **尺寸**：`width`/`height` ≤ 0 → `INVALID_ARGUMENT`；> 16384（含 PNG 尺寸）→ `OUT_OF_BUDGET`；读像素的输出 > 256 MiB → `OUT_OF_BUDGET`。
@@ -793,7 +797,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 22. **种子在 clip 外**：连续模式下种子本身不被测试，所以什么都不填（空矩形 + warning）；全局模式下仍用种子像素作参考色，填 clip 内所有匹配像素。
 23. **`sample: "composite"`** 用事务当前的工作状态（同一事务里前面的 op 已生效）合成，规则同 §6（隐藏层、opacity 0 的层不参与）。
 24. **`fill.flood` 颜色 alpha 为 0** 时不改任何像素（与解读 8 的 `fill.apply` 一致；按公式 alpha 0 的像素颜色字节会被清零，这里选择不动）。
-25. **`gradient.apply` 参数**：`kind`、`x0..y1`、`from`、`to` 必填（坐标可为小数，±1e7 内）；`opacity` 缺省 1；`|b - a| = 0` 按 float 计算判断，包括下溢为 0 的极短向量。`S == 0` 的像素逐位不变（沿用 §5 的规定）。
+25. **`gradient.apply` 参数**：`kind`、`x0..y1`、`from`、`to` 必填（坐标可为小数，±1e7 内）；`opacity` 缺省 1；`|b - a| = 0` 的判定见 §6.7。`S == 0` 的像素逐位不变（沿用 §5）。
 26. **渐变的 `affected.rects`** 是“有 `S > 0` 的瓦片 ∩ 区域”之并（可能比实际变化的像素稍大），不是逐像素包围盒。
 27. **`canvas.resize` 的 `round`** 按 `floor(v + 0.5)`（JS `Math.round`，负的半数向 +∞）：13 → 10 居中 `dx = round(-1.5) = -1`，10 → 13 居中 `dx = 2`。C 的 `round` 会给 -2；页面用 `Math.round` 预览时两边一致。
 28. **`canvas.resize` 参数**：`width`、`height`、`anchor` 必填；`anchor` 必须是两个数且各自恰为 0、0.5 或 1，否则 `INVALID_ARGUMENT`；`fill` 可省略或 `null`；`fill` 是直写（同 `layer.create` 的 `fill`），只写底层（`nodes[0]`）新暴露的区域，不管底层是否可见、叫什么名字。尺寸 < 1 → `INVALID_ARGUMENT`，> 16384 → `OUT_OF_BUDGET`（与 `document.create` 一致，解读 4）。`image.resize` 的 `resample` 必填。两者都忽略 `target_id`。
@@ -802,7 +806,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 31. **bicubic 的钳制**：先算预乘的 `P`、`A`，`alpha = clamp(A)`、`C = clamp(P / A)`（不是 `P / clamp(A)`）；`A ≤ 0` 或 alpha 量化为 0 → 全 0。负瓣在两个方向相乘为正，会在不透明块对角外产生 alpha 1 的像素（§6.9）。
 32. **尺寸不变**的 `canvas.resize` / `image.resize`：不做任何事、给 warning；事务仍然成功（与其他“没有影响像素”的 op 一样）。
 33. **尺寸变化时的回执**：每个公共图层都在 `objects` 和 `rects`（整张新画布）里、都拿新 generation，undo/redo 也一样（rect 是被恢复状态的画布）；新建图层仍只出现在 `created`。journal 记录多 `canvas` 字段（§2.4）。
-34. **`layer.transform` 的放宽系数**用逆矩阵的**行**长度（每个源轴各一个），不是奇异值：核在源坐标里是两个源轴方向的可分离核，所以需要“每个源轴”的缩放量。旋转 + 各向同性缩放、轴对齐缩放时与奇异值给出的结果相同；有切变或非等比缩放再旋转时是近似（比真正的椭圆足迹略宽或略窄）。阈值同 §5.4：严格大于 2 才放宽。
+34. **`layer.transform` 的放宽系数**用逆矩阵的**行**长度（每个源轴各一个，§6.10），不是协议写的奇异值：核在源坐标里沿两个源轴可分离，需要的是每个源轴的缩放量。旋转 + 各向同性缩放、轴对齐缩放时两者相同；有切变或非等比缩放再旋转时是近似（比真正的椭圆足迹略宽或略窄）。严格大于 2 才放宽（同 §5.4）。
 35. **图层外 / 画布外是透明而不是钳到边**（§5.5 的 “outside the source canvas is transparent”），而且透明抽头仍计入权重和，所以变换后的图层边缘有约 1 像素（bicubic 2 像素）的 alpha 渐隐；`image.resize` 是钳到边，二者在图像边缘的像素因此不同。
 36. **`layer.transform` 参数**：`matrix`（6 个有限数，绝对值 ≤ 1e7）与 `resample` 都必填；奇异判断在参数解析之后。纯整数平移（含单位矩阵）走 `layer.translate` 的代码，保留 alpha 为 0 的颜色字节；其他矩阵的输出与 §6.9 一样把 alpha 量化为 0 的像素写成全 0。
 37. **只计算旧 bounds 的变换包围盒**：bounds 按 alpha ≠ 0 计算，所以 bounds 外“alpha 为 0 但有颜色字节”的像素在变换后被清掉，且不一定在 `affected.rects` 里（这些像素不可见）。
@@ -813,7 +817,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 42. **矩形取整**：`x`、`y`、`x + w`、`y + h` 各自 `floor(v + 0.5)`（JS `Math.round`，与解读 27 一致）。取整后为空（例如 `w = 0.4`）或完全在画布外时覆盖率为 0：`replace` 的结果就是“没有选区”（相当于 Photoshop 单击取消选择），`add` / `subtract` 不改变选区。`antialias` 对矩形无效。
 43. **椭圆 / 多边形的几何**在 double 里算（不是 float），结果与逐个子采样点做规范里的判定逐位相同。WGSL 不需要复现形状光栅化：页面按 §5.6 的最后一句用 `selection.read` 的字节显示和遮罩。
 44. **多边形边界**：水平边忽略；边覆盖子采样行 `ys` 当 `min(y0, y1) ≤ ys < max(y0, y1)`；子采样点 `xs` 在内当且仅当 `Σ_{xc ≤ xs} dir ≠ 0`。所以恰好落在边上的点在左边界上算内、右边界上算外（与常见的“左上规则”一致）。子采样点在 `.125/.375/.625/.875` 位置，整数或半整数坐标的边不会碰到这种情况。
-45. **羽化的数值细节**：权重在 double 里算 `exp(-j²/(2σ²))`、除以和、再转 float；两遍都在 float 里按 j 从小到大、从 0 开始 `acc = acc + w·v` 累加，先横后纵，画布外为 0。`selection.set` 带 `feather` 时先羽化形状的浮点覆盖率 `c`（`count/16`，未量化），再与已有选区组合，只量化一次。
+45. **羽化的数值细节**：权重与累加顺序见 §6.11（double 算权重再转 float；float 里 j 从小到大、从 0 开始累加，先横后纵，画布外为 0）。`selection.set` 带 `feather` 时先羽化形状的浮点覆盖率 `c`（`count/16`，未量化），再与已有选区组合，只量化一次。
 46. **没有选区时**：`selection.invert` = 全选；`selection.translate` 与 `selection.clear` 什么都不做并给一条 warning（`no selection`）；`selection.feather` → `INVALID_ARGUMENT`（协议规定）。
 47. **`selection.wand` / `selection.from_alpha` 的 `target_id`** 只是读取的源图层，图层没有被修改，所以**不**进 `affected.objects`、generation 不变（其他带 target 的 op 即使没改像素也会进 `objects`，见解读 15）。
 48. **带选区的 `pixels.clear`** 严格按 `A = A_l·(1 - k)`、颜色字节不变：即使 k = 1（完全选中、包括全选），结果也是 `(C, 0)`，而不是没有选区时的 `(0, 0, 0, 0)`。两者都不可见，但 `layer.read` 的字节不同，且这样的瓦片不会被释放（与橡皮的解读 10 一致）。如果希望“全选 + 删除”与“无选区删除”逐字节相同，需要在协议里规定 k = 1 时清零颜色。
@@ -825,7 +829,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 54. **journal** 的 `selection` 字段（§2.4）是这里定的格式；协议 §7 只说“像其他事务一样记录”。
 55. **`adjust.apply` 参数**：`kind` 必填，未知值 → `INVALID_ARGUMENT`（op 本身是支持的，所以不是 `UNSUPPORTED`，与 `gradient.apply` 的未知 `kind` 一致）。`threshold` 的 `level` 必填。`levels` 与 `hue_saturation` 的参数都可省略，缺省是恒等值（`in_black 0`、`in_white 255`、`gamma 1`、`out_black 0`、`out_white 255`；`hue`/`saturation`/`lightness` 0），与 `fill.flood` 的宽松缺省一致（解读 21）。除 `gamma` 外都必须是**整数**（Photoshop 的滑块都是整数；`12.5` → `INVALID_ARGUMENT`，`12.0` 按 12 接受，与其他整数参数相同）；`gamma` 是有限数，范围按 JSON 的 double 判断 `0.1 ≤ γ ≤ 9.99`，然后存成 float32。`in_white > in_black + 1` 在套用缺省值之后检查。`out_black > out_white` 允许（反向输出，Photoshop 也允许；`255/0` 等于反相）。多余字段忽略。
 56. **“standard hexcone formula”** 按 §6.12 的写法：最大值的判断顺序是 r、g、b（并列时取前者；并列时几种写法的 `h` 数学上相同，float 里也相同）；r 分支 `h = 60·((g - b)/d)`，负数加 360；`h ∈ [0, 360)`。**“wrapped into 0..360”** 理解为 `[0, 360)`：先 `< 0` 加 360，再 `>= 360` 减 360，两次判断依次进行（`-ε + 360` 在 float 里会舍入成 360，第二次判断把它变成 0）。`hue ∈ [-180, 180]`，所以一次加减就够。
-57. **“standard HSL→RGB”** 选 CSS Color 4 的 `f(n) = l − a·max(−1, min(k − 3, 9 − k, 1))`、`k = (n + h/30) mod 12`、`a = s·min(l, 1 − l)`（`n = 0, 8, 4` 分别给 r、g、b），而不是 `hue2rgb(p, q, t)`：两者数学上相同，这个写法没有 1/3、1/6、2/3 这类不精确常数，也没有分支，CPU 与 WGSL 更容易逐步对上。`mod 12` 用一次条件减法。
+57. **“standard HSL→RGB”** 选 CSS Color 4 的 `f(n) = l − a·max(−1, min(k − 3, 9 − k, 1))`、`k = (n + h/30) mod 12`、`a = s·min(l, 1 − l)`（`n = 0, 8, 4` 分别给 r、g、b），不用 `hue2rgb(p, q, t)`：两者数学上相同，但这个写法没有 1/3、1/6、2/3 这类不精确常数、没有分支，CPU 与 WGSL 更容易逐步对上。`mod 12` 用一次条件减法。
 58. **色阶的 `pow`**：`inv = 1 / gamma` 在 float 里算一次，`t = t > 0 ? pow(t, inv) : 0`。CPU 是 macOS libm 的 `powf`（误差 < 1 ulp）；WGSL 的 `pow` 只保证与 `exp2(y·log2(x))` 同精度，且 `x = 0` 时结果未定义，所以 WGSL 必须保留 `t > 0` 的判断。两者差几个 ulp，量化后只在 `.5` 边界上可能差 1。
 59. **没有选区时也按 `c + (c' - c)·1` 计算**，不直接存 `c'`（协议写 `k = 1`），两者在 float 里可能差 1 ulp。结果恰好落在 `.5` 边界的像素（例如去色 `(201, 0, 0)`：`l·255 = 100.5` → CPU 得 101；饱和度 +50 的 `(200, 100, 50)`：R = 237.5 → 238）CPU 结果由上述 float 运算决定，GPU 在这些点上可能差 1（协议允许 ±1）。
 60. **`k == 0` 与 `A == 0` 的像素逐字节不变**，包括 `A == 0` 但带颜色字节的像素（橡皮留下的，解读 10）；alpha 从不改变，所以调整不会释放或新建瓦片，图层 `bounds` 不变。
@@ -869,7 +873,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 - 单进程单会话：`session_id` 只回显，不区分会话；文档只存在内存里。
 - 没有 SIMD 手写内核：向量化依赖 clang 自动向量化（已用编译器报告核对过笔刷内层与合成内层确实是 4 路 NEON）。
 - `-ffp-contract=off` 依赖 clang/gcc 语义；换编译器需要重新核对 golden 测试。
-- 调整：色相饱和度与去色逐像素做浮点运算，没有“相同输入像素 → 输出”的记忆化（大片纯色区域也逐像素算）；反相 / 色阶 / 阈值是查表。没有 Photoshop 的调整图层（非破坏）、按色彩范围的色相饱和度（“编辑：红色”等）、Levels 的分通道（R/G/B 各自）设置，也没有曲线、色彩平衡等其他调整。
+- 调整：色相饱和度与去色逐像素做浮点运算，没有“相同输入像素 → 输出”的记忆化（大片纯色区域也逐像素算）；其余 kind 是查表（§6.12）。没有 Photoshop 的调整图层（非破坏）、按色彩范围的色相饱和度（“编辑：红色”等）、Levels 的分通道（R/G/B 各自）设置，也没有色彩平衡等其他调整。
 - 图层蒙版：最坏情况（16384² 全部逐像素不同）一个蒙版约 256 MiB，每条改过它的历史各存改过的瓦片；没有按内存预算检查。蒙版跟随 `layer.transform` 是 double 逐像素、未向量化（4000×3000 全部存储的蒙版 bicubic 约 56 ms）；`image.resize` 的蒙版用收集式横向缓冲，极端缩小（16384 → 256）时每个任务约 16 MB 临时内存。蒙版只在合成时生效，`selection.from_alpha`、魔棒的 `sample: "layer"`、缩略图（`channel: "pixels"`）都只看图层像素。
 - `pixels.move`：逐像素标量计算，没有“完全选中且不带 fill”的整块拷贝捷径；也没有 Photoshop 的“浮动选区”状态（每次 `pixels.move` 都立即合成进图层，连续拖动由页面只在松手时提交一次）。
 - 选区：最坏情况（16384² 全画布都是非均匀的羽化边缘）一个选区约 256 MiB，每条改变选区的历史各一份（没变的瓦片共享）；没有按内存预算检查。魔棒与油漆桶一样，`Mixed` 瓦片各占 64 KiB 临时状态。`canvas.resize` / `image.resize` 直接丢掉选区（协议 v1 如此，Photoshop 会保留并变换）。羽化半径上限 250（核 751 抽头），大半径时每块瓦片的横向结果要重算约 4 次。多边形每 32 行一段都要扫一遍全部边，点数极多（10⁵ 以上）的套索没有优化。
