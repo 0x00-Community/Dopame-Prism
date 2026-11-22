@@ -1,0 +1,231 @@
+import { perf } from '../core/perf.ts'
+import type { FilterPreview } from '../core/types.ts'
+import { LEVELS, type PageAtlas } from './atlas.ts'
+import { FILTER_PARAMS, FILTER_PASS } from './layout.ts'
+import { filterShader } from './shaders.ts'
+
+const FILTER_MAX_SIGMA = 8
+const FILTER_BOX_SIGMA = 2
+const PASS_STRIDE = 256
+const MAX_PASSES = 6
+
+export interface FilterPlan {
+  readonly level: number
+  readonly taps: number
+  readonly weights: Float32Array<ArrayBuffer>
+  readonly boxes: ReadonlyArray<readonly [number, number]> | null
+}
+
+export interface FilterRegion {
+  readonly level: number
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+}
+
+export interface FilterSources {
+  readonly layers: PageAtlas
+  readonly levels: GPUBuffer
+  readonly slot: number
+}
+
+type FilterFormat = 'rgba32float' | 'rgba16float'
+type Pipelines = { load: GPUComputePipeline; convolve: GPUComputePipeline; box: GPUComputePipeline; finish: GPUComputePipeline }
+export type FilterPipelines = Record<FilterFormat, Pipelines>
+
+function boxPlan(sigma: number): Array<[number, number]> {
+  const d = Math.floor((sigma * 3 * Math.sqrt(2 * Math.PI)) / 4 + 0.5)
+  if (d % 2 === 1) return [0, 1, 2].map(() => [(d - 1) / 2, (d - 1) / 2])
+  return [
+    [d / 2, d / 2 - 1],
+    [d / 2 - 1, d / 2],
+    [d / 2, d / 2],
+  ]
+}
+
+export function filterPlan(radius: number, level: number): FilterPlan {
+  const blurLevel = Math.min(LEVELS - 1, Math.max(level, Math.ceil(Math.log2(radius / FILTER_MAX_SIGMA))))
+  const sigma = radius / 2 ** blurLevel
+  const taps = Math.max(1, Math.ceil(3 * sigma))
+  const raw: number[] = []
+  for (let t = -taps; t <= taps; t++) raw.push(Math.exp(-(t * t) / (2 * sigma * sigma)))
+  const sum = raw.reduce((a, b) => a + b, 0)
+  const weights = new Float32Array(raw.map((v) => v / sum))
+  return { level: blurLevel, taps, weights, boxes: sigma >= FILTER_BOX_SIGMA ? boxPlan(sigma) : null }
+}
+
+export function createFilterPipelines(device: GPUDevice): FilterPipelines {
+  const make = (format: FilterFormat): Pipelines => {
+    const module = device.createShaderModule({ label: `filter ${format}`, code: filterShader(format) })
+    const pass = (entryPoint: string) => device.createComputePipeline({ label: `filter ${entryPoint}`, layout: 'auto', compute: { module, entryPoint } })
+    return { load: pass('load'), convolve: pass('convolve'), box: pass('box'), finish: pass('finish') }
+  }
+  return { rgba32float: make('rgba32float'), rgba16float: make('rgba16float') }
+}
+
+function overrideTexture(device: GPUDevice, width: number, height: number): GPUTexture {
+  return device.createTexture({
+    label: 'filter override',
+    size: { width, height },
+    format: 'rgba8unorm',
+    usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
+  })
+}
+
+export class FilterPass {
+  readonly #device: GPUDevice
+  readonly #pipelines: FilterPipelines
+  readonly #uniform: GPUBuffer
+  readonly #passUniform: GPUBuffer
+  #target: { id: string; params: FilterPreview } | null = null
+  #texture: GPUTexture
+  #origin: [number, number] = [0, 0]
+  #on = false
+  #exact = false
+  #temps: { format: FilterFormat; w: number; h: number; a: GPUTexture; b: GPUTexture } | null = null
+
+  constructor(device: GPUDevice, pipelines: FilterPipelines) {
+    this.#device = device
+    this.#pipelines = pipelines
+    const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.#uniform = uniform('filter', FILTER_PARAMS.size)
+    this.#passUniform = uniform('filter passes', PASS_STRIDE * MAX_PASSES)
+    this.#texture = overrideTexture(device, 1, 1)
+  }
+
+  get target(): { readonly id: string; readonly params: FilterPreview } | null {
+    return this.#target
+  }
+
+  get on(): boolean {
+    return this.#on
+  }
+
+  get exact(): boolean {
+    return this.#exact
+  }
+
+  get texture(): GPUTexture {
+    return this.#texture
+  }
+
+  get origin(): readonly [number, number] {
+    return this.#origin
+  }
+
+  set(id: string | null, params: FilterPreview | null): void {
+    this.#target = id && params ? { id, params } : null
+    if (!this.#target) this.#dropTemps()
+  }
+
+  update(encoder: GPUCommandEncoder, region: FilterRegion, sources: FilterSources | null, retire: (buffer: GPUBuffer) => void): boolean {
+    this.#on = sources !== null && this.#encode(encoder, region, sources, retire)
+    return this.#on
+  }
+
+  destroy(): void {
+    this.#texture.destroy()
+    this.#uniform.destroy()
+    this.#passUniform.destroy()
+    this.#dropTemps()
+  }
+
+  #dropTemps(): void {
+    this.#temps?.a.destroy()
+    this.#temps?.b.destroy()
+    this.#temps = null
+  }
+
+  #tempsFor(format: FilterFormat, w: number, h: number): { a: GPUTexture; b: GPUTexture } {
+    const t = this.#temps
+    if (t && t.format === format && t.w === w && t.h === h) return t
+    this.#dropTemps()
+    const usage = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING
+    const make = (label: string) => this.#device.createTexture({ label, size: { width: w, height: h }, format, usage })
+    const next = { format, w, h, a: make('filter a'), b: make('filter b') }
+    this.#temps = next
+    return next
+  }
+
+  #encode(encoder: GPUCommandEncoder, region: FilterRegion, sources: FilterSources, retire: (buffer: GPUBuffer) => void): boolean {
+    const target = this.#target
+    if (!target) return false
+    const device = this.#device
+    const g = sources.layers.geometry
+    const plan = filterPlan(target.params.radius, region.level)
+    const scale = 2 ** (plan.level - region.level)
+    const cw = g.width[plan.level]!
+    const ch = g.height[plan.level]!
+    const pad = plan.taps + 1
+    const sx = Math.max(0, Math.floor(region.x / scale) - pad)
+    const sy = Math.max(0, Math.floor(region.y / scale) - pad)
+    const ex = Math.min(cw, Math.ceil((region.x + region.w) / scale) + pad)
+    const ey = Math.min(ch, Math.ceil((region.y + region.h) / scale) + pad)
+    const src = { x: sx, y: sy, w: ex - sx, h: ey - sy }
+    if (src.w <= 0 || src.h <= 0) return false
+    if (this.#texture.width !== region.w || this.#texture.height !== region.h) {
+      this.#texture.destroy()
+      this.#texture = overrideTexture(device, region.w, region.h)
+    }
+    this.#origin = [region.x, region.y]
+    this.#exact = plan.level === 0 && region.level === 0
+    const params = FILTER_PARAMS.writer()
+      .set('src', [src.x, src.y, src.w, src.h])
+      .set('dst', [region.x, region.y, region.w, region.h])
+      .set('slot', sources.slot)
+      .set('level', plan.level)
+      .set('outLevel', region.level)
+      .set('taps', plan.taps)
+      .set('kind', target.params.kind === 'unsharp_mask' ? 1 : 0)
+      .set('scale', scale)
+      .set('amount', target.params.amount ?? 1)
+      .set('threshold', target.params.threshold ?? 0)
+    device.queue.writeBuffer(this.#uniform, 0, params.data)
+    const passes: Array<{ box: boolean; axis: number; left: number; right: number }> = plan.boxes
+      ? [0, 1].flatMap((axis) => plan.boxes!.map(([left, right]) => ({ box: true, axis, left, right })))
+      : [0, 1].map((axis) => ({ box: false, axis, left: 0, right: 0 }))
+    passes.forEach((p, i) => {
+      const w = FILTER_PASS.writer().set('axis', p.axis).set('left', p.left).set('right', p.right)
+      device.queue.writeBuffer(this.#passUniform, i * PASS_STRIDE, w.data)
+    })
+    const weights = device.createBuffer({ label: 'filter weights', size: plan.weights.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    device.queue.writeBuffer(weights, 0, plan.weights)
+    retire(weights)
+    const format: FilterFormat = this.#exact ? 'rgba32float' : 'rgba16float'
+    const temps = this.#tempsFor(format, src.w, src.h)
+    const pipes = this.#pipelines[format]
+    const pages = [
+      { binding: 0, resource: sources.layers.texture.createView({ dimension: '2d-array' }) },
+      { binding: 1, resource: sources.layers.levelTexture.createView({ dimension: '2d-array' }) },
+      { binding: 2, resource: { buffer: sources.layers.table } },
+      { binding: 3, resource: { buffer: sources.levels } },
+    ]
+    const uniformEntry = { binding: 4, resource: { buffer: this.#uniform } }
+    const run = (pipeline: GPUComputePipeline, entries: GPUBindGroupEntry[], w: number, h: number) => {
+      const pass = encoder.beginComputePass({ label: pipeline.label })
+      pass.setPipeline(pipeline)
+      pass.setBindGroup(0, device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries }))
+      pass.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8))
+      pass.end()
+    }
+    run(pipes.load, [...pages, uniformEntry, { binding: 7, resource: temps.a.createView() }], src.w, src.h)
+    let from = temps.a
+    let to = temps.b
+    passes.forEach((p, i) => {
+      const entries: GPUBindGroupEntry[] = [
+        uniformEntry,
+        { binding: 6, resource: from.createView() },
+        { binding: 7, resource: to.createView() },
+        { binding: 9, resource: { buffer: this.#passUniform, offset: i * PASS_STRIDE, size: FILTER_PASS.size } },
+      ]
+      if (!p.box) entries.push({ binding: 5, resource: { buffer: weights } })
+      run(p.box ? pipes.box : pipes.convolve, entries, src.w, src.h)
+      ;[from, to] = [to, from]
+    })
+    const finish = [...pages, uniformEntry, { binding: 6, resource: from.createView() }, { binding: 8, resource: this.#texture.createView() }]
+    run(pipes.finish, finish, region.w, region.h)
+    perf.span('gpu', 'filter', 0, { level: plan.level, taps: plan.taps, boxes: plan.boxes ? 3 : 0, w: src.w, h: src.h, format })
+    return true
+  }
+}

@@ -35,12 +35,16 @@
 |---|---|---|---|
 | `core/rpc.ts` | S1 客户端 | HTTP 帧体（`u32 json_len · json · bin`）、请求 ID、trace ID、耗时拆分（总耗时 / Backend / Worker） | SPEC-06 M2、SPEC-12 M1 |
 | `core/session.ts` | S6 | 一个文档：快照、提交队列（串行、自动带 `expected_revision`）、回执应用（先取齐受影响区域和选区 mask，再在同一个同步块里上传 GPU，不出现半应用的帧）、undo/redo、历史、缩略图、CPU↔GPU golden 校验；选区 mask 的 CPU 副本（点在选区内的判断） | SPEC-02、SPEC-05 M3 |
-| `core/actions.ts` | S6 | 所有用户命令（菜单、快捷键、面板共用）：文件、图层、选区、视图、颜色 | — |
+| `core/actions.ts` | S6 | 所有用户命令（菜单、快捷键、面板共用）：文件、图层、选区、视图、颜色。`guardLayer`：隐藏 / 文字 / 蒙版目标的拒绝提示集中在这里；`commitLocal`：先在本地 bake，再提交并做 golden，出错时提示并重读图层；`commitStroke`：画布只负责逐帧的笔迹，提交在这里 | — |
+| `core/ops.ts` | S6 | 编辑 op 的类型：`OpArgs`（op 名 → 参数形状，按 protocol §4）、`op(name, target, args)`、`OP_NAMES`（`Record<OpName, true>`，漏掉任何 op 都编译不过） | protocol §4 |
+| `core/protocol.ts` | S6 | 启动时用 `capabilities.list` 核对页面的 op 名与 `BLEND_INDEX` 的顺序，不一致时 `console.warn` | — |
 | `core/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`） | — |
 | `core/perf.ts` | — | 滑动窗口 P50/P95、`[perf]` 日志（`?perf` 打开） | SPEC-12 M2/M5 |
 | `core/assets.ts` | S1 客户端 | 分块数据通道（protocol §3.1）：`uploadFile` 把 File 按 8 MiB 切片、3 路并行、每块 `crypto.subtle` SHA-256、可重试错误重发、块摘要清单提交；`downloadAsset` 按 8 MiB 顺序取回（预取一块）写进保存流 | SPEC-07 |
 | `gpu/atlas.ts` | S5-GPU | `PageAtlas`：每个图集两个页池（0 级；1–4 级用 rgba8，GPU 可写），2048² 纸、每页 256²；一张页表按“槽 × 级别 × 瓦片”排，条目 = 空（透明 / 蒙版 255）/ 缺（在 Worker 里，不在显存）/ 页号；每页记最近使用的帧号，每帧按预算裁剪（默认 768 + 256 MiB，`?budget=MiB` 测试用），可见与钉住的页不淘汰 | SPEC-03 M4、ARCH §6.4 |
 | `gpu/engine.ts` | S5-GPU | WebGPU 设备与能力；每个文档的 GPU 状态：分级分页的图层 / 蒙版、分页的笔迹 mask（每笔重置）、按选区边界大小的选区纹理、**只覆盖可见区域、按显示级别 L 合成的纹理**（L = ⌊log₂(1/(zoom·dpr))⌋ ≤ 4，直接读 L 级页，缺页退到更粗的级别）；每帧：按可见区域请求缺的瓦片（经会话的加载器读 Worker，6 路并发）、裁剪到预算；上传 / bake 后 GPU 从 0 级降采样到 1–4 级；笔迹先把经过的 0 级瓦片取回并钉住，`endStroke` 等到齐再 bake；滤镜预览（`FILTER` 三段、覆盖纹理）；`?probe=x,y`（测试用）每帧把合成纹理在文档坐标 (x, y) 处的像素读回并打印 `[probe]`，用来检查提交交接时是否闪回 | ADR-001、SPEC-05 M6、SPEC-03 M4 |
+| `gpu/layout.ts` | S5-GPU | uniform 结构的唯一定义：`UniformLayout` 按 WGSL 对齐规则算偏移，生成 WGSL `struct` 文本，并给 JS 一个按字段名写入的 writer（合成 `Params`、滤镜 `Filt` / `Pass`）；`ADJUST_CODES` 与生成的 WGSL 常量 `ADJ_*` | — |
+| `gpu/filter.ts` | S5-GPU | 滤镜预览 `FilterPass`：计划（`filterPlan`：级别、taps、精确核或三次盒式）、管线、中间纹理缓存、覆盖纹理；`DocGpu` 只传入页图集、级别表与槽位 | protocol §5.11 |
 | `gpu/shaders.ts` | S4-GPU | WGSL：`PAGES`（页表查找：`cellXY`、`sheetOf`、`tileIndex`）、`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹，乘选区）、`BAKE`（把笔迹写进图层，乘选区）、`DISPLAY`（视图变换、棋盘格、从选区 mask 的 50% 边界画蚂蚁线、笔刷轮廓） | protocol §5–6 |
 | `tools/dabs.ts` | S7 | 指针采样 → 笔刷印点（间距 25%，余量跨段累计） | — |
 | `ui/*.tsx` | S7 | 菜单栏、选项栏、工具栏、文档标签与画布（`Viewport`）、Color / Properties / Layers / History 面板、对话框；`SelectionOverlay` 画选区拖动中的形状（2D canvas 虚线），`TransformOverlay` 画变换框 | — |
@@ -128,6 +132,12 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | Worker 耗时 | 高斯 40：703 ms；USM 3 px：326 ms（8192²，10 线程） |
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
+
+**解耦（2026-11-22 审查后）**：Worker 端 op 注册表按功能拆分（native.md §1）；页面端 op 有类型，启动时与 Worker 核对；uniform 结构从 `gpu/layout.ts` 一处生成；滤镜预览从 `DocGpu` 拆到 `gpu/filter.ts`；画布不再拼协议 op。还没做（行为不变的机械拆分，留到下一轮）：
+- `DocGpu` 里的页面驻留 / 加载与笔迹缓冲拆成 `gpu/residency.ts`、`gpu/stroke.ts`。
+- 菜单快捷键与 `App.onKey` 合并成一张命令表。
+- `kernel.cpp` 的导入导出与读取拆成单独的文件。
+- 11 个对话框共用一个外壳组件。
 
 **已知代价（已测，交给运行时修）**：选区存在时蚂蚁线每 100 ms 重画一次画布，运行时“2 秒没有新内容才修剪 vello 缓冲池”的条件一直不成立：同一进程有选区时 footprint 1180 MB，取消选择空闲 35 秒后 814 MB。另外长时间运行的开发进程里有约 385 MB `MALLOC_LARGE (empty)`（已释放、仍计入 footprint 的大块，3–4 MB 一块，和瓦片传输大小一致）；开关 5 个文档（754→748 MB）和 5 次页面重载（748→720 MB）都不再增长，所以不是泄漏。两项都在 `../os/` 处理，见 `../docs/os/gpu-memory-footprint.md`。
 

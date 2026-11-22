@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
-import { op } from '../core/ops.ts'
 import { perf } from '../core/perf.ts'
 import type { DocumentSession } from '../core/session.ts'
 import { store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
@@ -435,16 +434,8 @@ export function Viewport() {
       }
     }
     const layerId = d.activeLayerId
-    const layer = d.activeLayer
-    if (!layer) return null
-    if (!layer.visible) {
-      store.set({ status: 'Could not use the tool because the target layer is hidden.' })
-      return null
-    }
-    if (layer.kind === 'text' && (active === 'brush' || active === 'eraser') && !d.maskTarget) {
-      store.set({ status: 'This type layer must be rasterized before painting on it (Layer > Rasterize Type).' })
-      return null
-    }
+    const painting = active === 'brush' || active === 'eraser'
+    if (!actions.guardLayer(d, { hidden: 'use the tool', ...(painting ? { text: 'painting on it' } : {}) })) return null
     if (active === 'move' && d.selection) {
       const fill = actions.backgroundFill(d, layerId)
       let dx = 0
@@ -535,15 +526,8 @@ export function Viewport() {
           actions.viewport.invalidate()
           perf.span('stroke', 'gpu', performance.now() - t0, { dabs: path.all.length / 2 })
           if (!rect) return
-          const label = active === 'eraser' ? 'Eraser' : 'Brush Tool'
-          const channel = onMask ? ({ channel: 'mask' } as const) : {}
-          const args = { tool: active, color: [...fg], size: style.size, hardness: style.hardness, opacity: style.opacity, flow: style.flow, clip: style.clip, dabs: path.all }
-          void d
-            .commit(label, [op('stroke.apply', layerId, { ...args, ...channel })], { localLayer: layerId, verify: store.state.hud, localMask: onMask })
-            .catch((error) => {
-              store.set({ status: String(error) })
-              return d.reloadLayers()
-            })
+          const { size, hardness, opacity, flow, clip } = style
+          actions.commitStroke(d, layerId, { tool: active, color: fg, size, hardness, opacity, flow, clip, dabs: path.all }, onMask)
         },
       }
     }

@@ -1,3 +1,5 @@
+import { ADJUST_CONSTS, COMPOSITE_PARAMS, FILTER_PARAMS, FILTER_PASS } from './layout.ts'
+
 const BLEND = `
 fn softD(cb: f32) -> f32 {
   if (cb <= 0.25) { return ((16.0 * cb - 12.0) * cb + 4.0) * cb; }
@@ -106,25 +108,26 @@ fn posterize1(c: f32, levels: u32) -> f32 {
   return f32((2u * t * 255u + n) / (2u * n)) / 255.0;
 }
 
+${ADJUST_CONSTS}
 fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
   switch kind {
-    case 1u: { return vec3<f32>(1.0) - c; }
-    case 2u: {
+    case ADJ_INVERT: { return vec3<f32>(1.0) - c; }
+    case ADJ_DESATURATE: {
       let l = (max(c.r, max(c.g, c.b)) + min(c.r, min(c.g, c.b))) * 0.5;
       return vec3<f32>(l);
     }
-    case 3u: {
+    case ADJ_THRESHOLD: {
       let q = vec3<u32>(round(c * 255.0));
       let y = 299u * q.r + 587u * q.g + 114u * q.b;
       return vec3<f32>(select(0.0, 1.0, y >= 1000u * u32(a.x)));
     }
-    case 4u: {
+    case ADJ_LEVELS: {
       let t = clamp((c - vec3<f32>(a.x)) / (a.y - a.x), vec3<f32>(0.0), vec3<f32>(1.0));
       let g = 1.0 / a.z;
       let p = select(pow(t, vec3<f32>(g)), vec3<f32>(0.0), t <= vec3<f32>(0.0));
       return vec3<f32>(a.w) + (b.x - a.w) * p;
     }
-    case 5u: {
+    case ADJ_HUE_SATURATION: {
       let hsl = hslOf(c);
       var h = hsl.x + a.x;
       if (h < 0.0) { h = h + 360.0; }
@@ -134,12 +137,12 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       if (a.z >= 0.0) { return rgb * (1.0 - a.z) + vec3<f32>(a.z); }
       return rgb * (1.0 + a.z);
     }
-    case 6u: {
+    case ADJ_CURVES: {
       let q = vec3<u32>(round(c * 255.0));
       return vec3<f32>(lut[q.r], lut[q.g], lut[q.b]) / 255.0;
     }
-    case 7u: { return clamp((c - vec3<f32>(0.5)) * a.y + vec3<f32>(0.5) + vec3<f32>(a.x), vec3<f32>(0.0), vec3<f32>(1.0)); }
-    case 8u: {
+    case ADJ_BRIGHTNESS_CONTRAST: { return clamp((c - vec3<f32>(0.5)) * a.y + vec3<f32>(0.5) + vec3<f32>(a.x), vec3<f32>(0.0), vec3<f32>(1.0)); }
+    case ADJ_POSTERIZE: {
       let l = u32(a.x);
       return vec3<f32>(posterize1(c.r, l), posterize1(c.g, l), posterize1(c.b, l));
     }
@@ -282,35 +285,7 @@ struct LayerMeta {
   pad: u32,
 }
 
-struct Params {
-  origin: vec2<u32>,
-  size: vec2<u32>,
-  canvas: vec2<u32>,
-  count: u32,
-  activeIndex: u32,
-  tool: u32,
-  strokeOpacity: f32,
-  pad: vec2<u32>,
-  color: vec4<f32>,
-  adjKind: u32,
-  adjPad0: u32,
-  adjPad1: u32,
-  adjPad2: u32,
-  adjA: vec4<f32>,
-  adjB: vec4<f32>,
-  editMask: u32,
-  gray: f32,
-  floatOn: u32,
-  fillOn: u32,
-  floatD: vec2<i32>,
-  filterO: vec2<i32>,
-  fill: vec4<f32>,
-  selRect: vec4<i32>,
-  region: vec2<i32>,
-  level: u32,
-  filterOn: u32,
-}
-
+${COMPOSITE_PARAMS.wgsl}
 ${PAGES}
 ${LEVELS_STRUCT}
 
@@ -336,7 +311,7 @@ fn scaleN() -> i32 {
 }
 
 fn selAt(q: vec2<i32>) -> f32 {
-  if (P.pad.x == 0u) { return 1.0; }
+  if (P.selOn == 0u) { return 1.0; }
   let o = q - P.selRect.xy;
   if (any(o < vec2<i32>(0)) || any(o >= P.selRect.zw)) { return 0.0; }
   return textureLoad(sel, o, 0).r;
@@ -701,26 +676,8 @@ export function filterShader(format: 'rgba32float' | 'rgba16float'): string {
 ${PAGES}
 ${LEVELS_STRUCT}
 
-struct Filt {
-  src: vec4<i32>,
-  dst: vec4<i32>,
-  slot: u32,
-  level: u32,
-  outLevel: u32,
-  taps: i32,
-  kind: u32,
-  scale: f32,
-  amount: f32,
-  threshold: f32,
-}
-
-struct Pass {
-  axis: u32,
-  left: i32,
-  right: i32,
-  pad: u32,
-}
-
+${FILTER_PARAMS.wgsl}
+${FILTER_PASS.wgsl}
 @group(0) @binding(0) var layers: texture_2d_array<f32>;
 @group(0) @binding(1) var layerLevels: texture_2d_array<f32>;
 @group(0) @binding(2) var<storage, read> layerTable: array<u32>;

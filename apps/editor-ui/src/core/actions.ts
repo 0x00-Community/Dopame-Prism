@@ -4,8 +4,8 @@ import { downloadAsset, releaseAsset, uploadFile } from './assets.ts'
 import { perf } from './perf.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
-import { op, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
-import type { Adjustment, BlendMode, FilterPreview, Rgba } from './types.ts'
+import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
+import type { Adjustment, BlendMode, FilterPreview, LayerNode, Rect, Rgb, Rgba } from './types.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 
@@ -15,6 +15,51 @@ function report(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)
   console.log(`[editor] ${message}`)
   store.set({ status: message })
+}
+
+export interface LayerGuard {
+  readonly hidden?: string
+  readonly text?: string
+  readonly mask?: string
+}
+
+export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode | null {
+  const layer = doc.activeLayer
+  if (!layer) return null
+  const refuse = (status: string) => {
+    store.set({ status })
+    return null
+  }
+  if (guard.hidden && !layer.visible) return refuse(`Could not ${guard.hidden} because the target layer is hidden.`)
+  if (guard.mask && doc.maskTarget) return refuse(guard.mask)
+  if (guard.text && layer.kind === 'text' && !doc.maskTarget) return refuse(`This type layer must be rasterized before ${guard.text} (Layer > Rasterize Type).`)
+  return layer
+}
+
+function commitLocal(doc: DocumentSession, label: string, ops: EditOp[], layerId: string, mask = false): Promise<void> {
+  return doc
+    .commit(label, ops, { localLayer: layerId, verify: store.state.hud, localMask: mask })
+    .then(() => undefined)
+    .catch(async (error: unknown) => {
+      report(error)
+      await doc.reloadLayers()
+    })
+}
+
+export interface StrokeCommit {
+  readonly tool: 'brush' | 'eraser'
+  readonly color: Rgb
+  readonly size: number
+  readonly hardness: number
+  readonly opacity: number
+  readonly flow: number
+  readonly clip: Rect | null
+  readonly dabs: readonly number[]
+}
+
+export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean): void {
+  const args = { ...stroke, color: [...stroke.color], ...(onMask ? ({ channel: 'mask' } as const) : {}) }
+  void commitLocal(doc, stroke.tool === 'eraser' ? 'Eraser' : 'Brush Tool', [op('stroke.apply', layerId, args)], layerId, onMask)
 }
 
 async function guarded<T>(work: () => Promise<T>): Promise<T | undefined> {
@@ -495,14 +540,7 @@ export function floodFill(x: number, y: number): void {
   if (!doc) return
   const { fg, bucket } = store.state
   if (x < 0 || y < 0 || x >= doc.snapshot.width || y >= doc.snapshot.height) return
-  if (doc.maskTarget) {
-    store.set({ status: 'The Paint Bucket does not work on a layer mask yet.' })
-    return
-  }
-  if (doc.activeLayer?.kind === 'text') {
-    store.set({ status: 'This type layer must be rasterized before filling it (Layer > Rasterize Type).' })
-    return
-  }
+  if (!guardLayer(doc, { mask: 'The Paint Bucket does not work on a layer mask yet.', text: 'filling it' })) return
   const args: OpArgs['fill.flood'] = {
     x,
     y,
@@ -543,11 +581,10 @@ export function previewAdjust(adj: Adjustment | null): void {
 
 export function applyAdjust(adj: Adjustment): void {
   const doc = store.doc
-  const layer = doc?.activeLayer
-  if (!doc || !layer) return
+  if (!doc) return
   doc.gpu.setAdjust(null, null)
-  if (!layer.visible) {
-    store.set({ status: 'Could not complete the command because the target layer is hidden.' })
+  const layer = guardLayer(doc, { hidden: 'complete the command' })
+  if (!layer) {
     viewport.invalidate()
     return
   }
@@ -559,13 +596,8 @@ export function applyAdjust(adj: Adjustment): void {
   }
   if (layer.bounds.w > 0 && layer.bounds.h > 0) doc.gpu.bakeAdjust(layer.id, layer.bounds, adj)
   viewport.invalidate()
-  void doc
-    .commit(ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}) })], { localLayer: layer.id, verify: store.state.hud })
-    .catch((error: unknown) => {
-      report(error)
-      return doc.reloadLayers()
-    })
-    .finally(() => viewport.invalidate())
+  const args = { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}) }
+  void commitLocal(doc, ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, args)], layer.id).finally(() => viewport.invalidate())
 }
 
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
@@ -582,18 +614,13 @@ export function previewFilter(filter: FilterPreview | null): void {
 
 export function applyFilter(filter: FilterPreview): void {
   const doc = store.doc
-  const layer = doc?.activeLayer
-  if (!doc || !layer) return
+  if (!doc) return
   const clear = () => {
     doc.gpu.setFilter(null, null)
     viewport.invalidate()
   }
-  if (!layer.visible || doc.maskTarget) {
-    clear()
-    const status = doc.maskTarget ? 'Filters on layer masks are not supported yet.' : 'Could not complete the command because the target layer is hidden.'
-    store.set({ status })
-    return
-  }
+  const layer = guardLayer(doc, { hidden: 'complete the command', mask: 'Filters on layer masks are not supported yet.' })
+  if (!layer) return clear()
   const args: OpArgs['filter.apply'] =
     filter.kind === 'unsharp_mask'
       ? { kind: 'unsharp_mask', radius: filter.radius, amount: filter.amount ?? 1, threshold: filter.threshold ?? 0 }
