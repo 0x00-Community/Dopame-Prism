@@ -7,6 +7,8 @@ import { DabPath } from '../tools/dabs.ts'
 import { HANDLES, handlePoint, inside, scaleBy, centre } from '../tools/affine.ts'
 import { Rulers } from './Rulers.tsx'
 import { CropOverlay, cropHandleAt } from './CropOverlay.tsx'
+import { TextOverlay } from './TextOverlay.tsx'
+import { bounds as textBounds } from '../tools/text.ts'
 import { SelectionOverlay } from './SelectionOverlay.tsx'
 import { TransformOverlay } from './TransformOverlay.tsx'
 import { Icon } from './widgets.tsx'
@@ -24,6 +26,7 @@ const CURSORS: Record<ToolId, string> = {
   polygon: 'crosshair',
   wand: 'crosshair',
   crop: 'crosshair',
+  type: 'text',
   eyedropper: 'crosshair',
   brush: 'none',
   eraser: 'none',
@@ -352,6 +355,19 @@ export function Viewport() {
       }
       return null
     }
+    if (active === 'type') {
+      const edit = store.state.textEdit
+      if (edit) {
+        const b = textBounds(edit.spec)
+        if (start.x >= b.x && start.x <= b.x + b.w && start.y >= b.y && start.y <= b.y + b.h) return null
+        actions.commitText()
+        return null
+      }
+      const hit = [...d.layers].reverse().find((n) => n.kind === 'text' && n.visible && start.x >= n.bounds.x && start.x <= n.bounds.x + n.bounds.w && start.y >= n.bounds.y && start.y <= n.bounds.y + n.bounds.h)
+      if (hit) actions.editTextLayer(hit.id)
+      else actions.beginText(start.x, start.y)
+      return null
+    }
     if (active === 'crop') {
       const W = d.snapshot.width
       const H = d.snapshot.height
@@ -422,6 +438,10 @@ export function Viewport() {
     if (!layer) return null
     if (!layer.visible) {
       store.set({ status: 'Could not use the tool because the target layer is hidden.' })
+      return null
+    }
+    if (layer.kind === 'text' && (active === 'brush' || active === 'eraser') && !d.maskTarget) {
+      store.set({ status: 'This type layer must be rasterized before painting on it (Layer > Rasterize Type).' })
       return null
     }
     if (active === 'move' && d.selection) {
@@ -528,7 +548,10 @@ export function Viewport() {
               ],
               { localLayer: layerId, verify: store.state.hud, localMask: onMask },
             )
-            .catch((error) => store.set({ status: String(error) }))
+            .catch((error) => {
+              store.set({ status: String(error) })
+              return d.reloadLayers()
+            })
         },
       }
     }
@@ -616,6 +639,7 @@ export function Viewport() {
         <TransformOverlay />
         <SelectionOverlay />
         <CropOverlay />
+        <TextOverlay />
         {rulers ? <Rulers point={docPoint} /> : null}
         {!doc ? <StartScreen /> : null}
       </div>

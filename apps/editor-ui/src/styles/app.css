@@ -1349,3 +1349,24 @@ button.small {
   border: 1px solid #4a4a4a;
   cursor: crosshair;
 }
+
+.type-thumb {
+  color: var(--text-strong);
+}
+
+.text-swatch {
+  width: 22px;
+  height: 18px;
+  border: 1px solid #6a6a6a;
+}
+
+.text-input {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  padding: 0;
+  border: 0;
+  resize: none;
+  opacity: 0.01;
+  z-index: 2;
+}

@@ -63,6 +63,7 @@ export interface LayerNode {
   readonly generation: number
   readonly bounds: Rect
   readonly mask?: { readonly enabled: boolean; readonly default: number; readonly generation: number }
+  readonly text?: import('../tools/text.ts').TextSpec
 }
 
 export interface Snapshot {

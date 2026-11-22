@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { rgbToHex, store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
-import { Field, Icon, ImageCanvas, Slider, type IconName } from './widgets.tsx'
+import { Dropdown, Field, Icon, ImageCanvas, Slider, type IconName } from './widgets.tsx'
+import { FONTS, fontString, parseFont } from '../tools/text.ts'
 
 interface MenuItem {
   readonly label: string
@@ -85,6 +86,7 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Delete Layer', run: () => actions.deleteLayer(), disabled: !hasDoc },
         'separator',
         { label: 'Merge Down', keys: '⌘E', run: actions.mergeDown, disabled: !hasDoc },
+        { label: 'Rasterize Type', run: () => actions.rasterizeType(), disabled: store.doc?.activeLayer?.kind !== 'text' },
         'separator',
         {
           label: 'Layer Mask',
@@ -215,6 +217,7 @@ const T = {
   polygon: { id: 'polygon', icon: 'polygon', label: 'Polygonal Lasso Tool', key: 'L' },
   wand: { id: 'wand', icon: 'wand', label: 'Magic Wand Tool', key: 'W' },
   crop: { id: 'crop', icon: 'crop', label: 'Crop Tool', key: 'C' },
+  type: { id: 'type', icon: 'type', label: 'Horizontal Type Tool', key: 'T' },
   eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
   brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
   eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
@@ -235,6 +238,8 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'brush', tools: [T.brush] },
   { key: 'eraser', tools: [T.eraser] },
   { key: 'fill', tools: [T.gradient, T.bucket] },
+  'separator',
+  { key: 'type', tools: [T.type] },
   'separator',
   { key: 'hand', tools: [T.hand] },
   { key: 'zoom', tools: [T.zoom] },
@@ -403,6 +408,59 @@ export function NumberInput({ value, min, max, unit, onChange }: { value: number
   )
 }
 
+const STYLES = ['Regular', 'Bold', 'Italic', 'Bold Italic'] as const
+
+function TypeOptions() {
+  const t = useApp((s) => s.typeSettings)
+  const edit = useApp((s) => s.textEdit)
+  const fg = useApp((s) => s.fg)
+  const current = edit ? parseFont(edit.spec.font) : { family: t.family, style: t.style }
+  const size = edit ? edit.spec.size : t.size
+  const align = edit ? edit.spec.align : t.align
+  const set = (patch: Partial<typeof t>) => {
+    const next = { ...t, ...patch }
+    store.set({ typeSettings: next })
+    if (store.state.textEdit) {
+      actions.updateText({
+        font: fontString(patch.family ?? current.family, patch.style ?? current.style),
+        ...(patch.size ? { size: patch.size, leading: Math.round(patch.size * 1.2) } : {}),
+        ...(patch.align ? { align: patch.align } : {}),
+      })
+    }
+  }
+  return (
+    <>
+      <Dropdown value={current.family} options={FONTS.map((f) => ({ id: f, label: f }))} width={150} onChange={(family) => set({ family })} />
+      <Dropdown value={current.style} options={STYLES.map((s) => ({ id: s, label: s }))} width={100} onChange={(style) => set({ style })} />
+      <Field label="Size:">
+        <NumberInput value={size} min={1} max={2000} unit="px" onChange={(v) => set({ size: v })} />
+      </Field>
+      <Field label="Anti-aliasing:">
+        <span className="field-static">Sharp</span>
+      </Field>
+      <span className="segmented compact">
+        {(['left', 'center', 'right'] as const).map((a) => (
+          <span key={a} className={align === a ? 'active' : ''} title={`${a[0]!.toUpperCase()}${a.slice(1)} align text`} onPointerUp={() => set({ align: a })}>
+            <Icon name={a === 'left' ? 'alignLeft' : a === 'center' ? 'alignCenter' : 'alignRight'} size={13} />
+          </span>
+        ))}
+      </span>
+      <span className="gradient-swatch text-swatch" title="Text color (foreground)" style={{ background: rgbToHex(edit ? edit.spec.color : fg) }} />
+      <span className="grow" />
+      {edit ? (
+        <>
+          <button className="small" title="Cancel current edits (Esc)" onPointerUp={() => actions.cancelText()}>
+            <Icon name="x" size={13} />
+          </button>
+          <button className="small primary" title="Commit current edits (⌘Enter)" onPointerUp={() => actions.commitText()}>
+            <Icon name="check" size={13} />
+          </button>
+        </>
+      ) : null}
+    </>
+  )
+}
+
 export function OptionsBar() {
   const tool = useApp((s) => s.tool)
   const brush = useApp((s) => (s.tool === 'eraser' ? s.eraser : s.brush))
@@ -563,6 +621,7 @@ export function OptionsBar() {
           {doc?.selection ? <span className="muted">{`${doc.selection.w} × ${doc.selection.h} px`}</span> : null}
         </>
       ) : null}
+      {tool === 'type' ? <TypeOptions /> : null}
       {tool === 'crop' ? (
         <>
           <Field label="Ratio:">

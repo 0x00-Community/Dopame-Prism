@@ -1,4 +1,5 @@
 import { forward, invert, type TransformParts } from '../tools/affine.ts'
+import { fontString, render, type TextSpec } from '../tools/text.ts'
 import type { Adjustment } from '../gpu/engine.ts'
 import { perf } from './perf.ts'
 import { DocumentSession } from './session.ts'
@@ -367,8 +368,66 @@ export function selectLayerPixels(layerId: string, mode: SelectionMode = 'replac
 
 export function setTool(tool: ToolId): void {
   const doc = store.doc
+  if (store.state.textEdit && tool !== 'type') commitText()
   store.set({ tool, menu: null, draft: null, crop: tool === 'crop' && doc ? { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height } : null })
   viewport.invalidate()
+}
+
+export function beginText(x: number, y: number): void {
+  const doc = store.doc
+  if (!doc) return
+  const t = store.state.typeSettings
+  const spec: TextSpec = { content: '', font: fontString(t.family, t.style), size: t.size, color: store.state.fg, x: Math.round(x), y: Math.round(y), align: t.align, leading: Math.round(t.size * 1.2), antialias: true }
+  store.set({ textEdit: { layerId: null, spec } })
+  viewport.invalidate()
+}
+
+export function editTextLayer(id: string): void {
+  const doc = store.doc
+  const node = doc?.layers.find((n) => n.id === id)
+  if (!doc || !node || node.kind !== 'text' || !node.text) return
+  doc.setActive(id)
+  doc.gpu.setHidden(id)
+  store.set({ textEdit: { layerId: id, spec: node.text } })
+  viewport.invalidate()
+}
+
+export function updateText(patch: Partial<TextSpec>): void {
+  const edit = store.state.textEdit
+  if (!edit) return
+  store.set({ textEdit: { ...edit, spec: { ...edit.spec, ...patch } } })
+}
+
+export function cancelText(): void {
+  store.doc?.gpu.setHidden(null)
+  store.set({ textEdit: null })
+  viewport.invalidate()
+}
+
+export function commitText(): void {
+  const doc = store.doc
+  const edit = store.state.textEdit
+  if (!doc || !edit) return
+  if (edit.spec.content.trim() === '') return cancelText()
+  const { rect, rgba } = render(edit.spec)
+  const name = edit.spec.content.split('\n')[0]!.slice(0, 40)
+  const op = edit.layerId
+    ? { op: 'text.update', target_id: edit.layerId, args: { text: edit.spec, rect, binary_index: 0 } }
+    : { op: 'text.create', target_id: '', args: { name, text: edit.spec, rect, binary_index: 0 } }
+  const node = edit.layerId ? doc.layers.find((n) => n.id === edit.layerId) : undefined
+  const autoNamed = node?.text && node.name === node.text.content.split('\n')[0]!.slice(0, 40)
+  const ops = autoNamed && node.name !== name ? [op, { op: 'layer.rename', target_id: edit.layerId!, args: { name } }] : [op]
+  store.set({ textEdit: null })
+  void guarded(() => doc.commit(edit.layerId ? 'Edit Type Layer' : 'Type Layer', ops, { bin: rgba, onApply: () => doc.gpu.setHidden(null) })).finally(() => {
+    doc.gpu.setHidden(null)
+    viewport.invalidate()
+  })
+}
+
+export function rasterizeType(id = store.doc?.activeLayerId): void {
+  const doc = store.doc
+  if (!doc || !id || doc.layers.find((n) => n.id === id)?.kind !== 'text') return
+  void guarded(() => doc.commit('Rasterize Type', [{ op: 'layer.rasterize', target_id: id, args: {} }]))
 }
 
 export function setCrop(rect: { x: number; y: number; w: number; h: number } | null): void {
@@ -408,6 +467,10 @@ export function floodFill(x: number, y: number): void {
   if (x < 0 || y < 0 || x >= doc.snapshot.width || y >= doc.snapshot.height) return
   if (doc.maskTarget) {
     store.set({ status: 'The Paint Bucket does not work on a layer mask yet.' })
+    return
+  }
+  if (doc.activeLayer?.kind === 'text') {
+    store.set({ status: 'This type layer must be rasterized before filling it (Layer > Rasterize Type).' })
     return
   }
   const args: Record<string, unknown> = {

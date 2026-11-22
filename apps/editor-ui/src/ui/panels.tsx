@@ -3,6 +3,7 @@ import * as actions from '../core/actions.ts'
 import { hsvToRgb, rgbToHex, rgbToHsv, store, useApp, useDoc } from '../core/store.ts'
 import type { Thumb } from '../core/session.ts'
 import { BLEND_MODES, type BlendMode, type Rgb } from '../core/types.ts'
+import { chooseTool } from './chrome.tsx'
 import { Dropdown, Icon, ImageCanvas, Panel, Slider } from './widgets.tsx'
 
 const FIELD_W = 216
@@ -189,7 +190,7 @@ export function PropertiesPanel() {
       ) : (
         <div className="props">
           <div className="props-title">
-            <Icon name="image" size={14} /> {layer ? 'Pixel Layer' : 'Document'}
+            <Icon name={layer?.kind === 'text' ? 'type' : 'image'} size={14} /> {layer ? (layer.kind === 'text' ? 'Type Layer' : 'Pixel Layer') : 'Document'}
           </div>
           <div className="props-grid">
             <span>W</span>
@@ -338,7 +339,21 @@ export function LayersPanel() {
                 }}
                 title="Cmd-click: load the layer's pixels as a selection"
               >
-                <LayerThumb thumb={doc!.thumbs.get(node.id)} target={active && !!node.mask && !doc!.maskTarget} />
+                {node.kind === 'text' ? (
+                  <div
+                    className={active && !!node.mask && !doc!.maskTarget ? 'layer-thumb type-thumb target' : 'layer-thumb type-thumb'}
+                    title="Type layer. Double-click to edit the text"
+                    onDoubleClick={(e) => {
+                      e.stopPropagation()
+                      chooseTool('type')
+                      actions.editTextLayer(node.id)
+                    }}
+                  >
+                    <Icon name="type" size={20} />
+                  </div>
+                ) : (
+                  <LayerThumb thumb={doc!.thumbs.get(node.id)} target={active && !!node.mask && !doc!.maskTarget} />
+                )}
               </span>
               {node.mask ? (
                 <span
@@ -473,6 +488,7 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
     'separator',
     { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 },
     { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || layer.bounds.w <= 0 },
+    ...(layer?.kind === 'text' ? [{ label: 'Rasterize Type', run: () => actions.rasterizeType(id) }] : []),
     'separator',
     layer?.mask
       ? { label: layer.mask.enabled ? 'Disable Layer Mask' : 'Enable Layer Mask', run: () => actions.enableMask(id, !layer.mask!.enabled) }

@@ -180,6 +180,7 @@ export class DocGpu {
   #masks: GPUTexture
   readonly #maskScratch: GPUTexture
   #float: FloatMove | null = null
+  #hidden: string | null = null
   #capacity: number
   readonly #slots = new Map<string, number>()
   readonly #free: number[] = []
@@ -312,6 +313,12 @@ export class DocGpu {
     buffer.unmap()
     buffer.destroy()
     return out
+  }
+
+  setHidden(id: string | null): void {
+    if (this.#hidden === id) return
+    this.#hidden = id
+    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
   setFloat(move: FloatMove | null): void {
@@ -661,7 +668,7 @@ export class DocGpu {
       const inv = transform?.inverse ?? [1, 0, 0, 1, 0, 0]
       mf[base] = meta.opacity
       mu[base + 1] = meta.mode
-      mu[base + 2] = meta.visible ? 1 : 0
+      mu[base + 2] = meta.visible && meta.id !== this.#hidden ? 1 : 0
       mu[base + 3] = this.#slots.get(meta.id) ?? 0
       mf.set([inv[0]!, inv[1]!, inv[2]!, inv[3]!, inv[4]!, inv[5]!], base + 4)
       mu[base + 10] = transform?.smooth ? 1 : 0
