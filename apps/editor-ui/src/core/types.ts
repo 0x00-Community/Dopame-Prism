@@ -175,7 +175,20 @@ export interface StrokeStyle {
   readonly lockAlpha?: boolean
 }
 
-export type AdjustKind = 'invert' | 'desaturate' | 'threshold' | 'levels' | 'hue_saturation' | 'curves' | 'brightness_contrast' | 'posterize'
+export type AdjustKind =
+  | 'invert'
+  | 'desaturate'
+  | 'threshold'
+  | 'levels'
+  | 'hue_saturation'
+  | 'curves'
+  | 'brightness_contrast'
+  | 'posterize'
+  | 'exposure'
+  | 'vibrance'
+  | 'color_balance'
+  | 'black_white'
+  | 'gradient_map'
 
 export interface Adjustment {
   readonly kind: AdjustKind

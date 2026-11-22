@@ -13,10 +13,28 @@ export const ADJUST_LABELS: Record<AdjustKind, string> = {
   curves: 'Curves',
   brightness_contrast: 'Brightness/Contrast',
   posterize: 'Posterize',
+  exposure: 'Exposure',
+  vibrance: 'Vibrance',
+  color_balance: 'Color Balance',
+  black_white: 'Black & White',
+  gradient_map: 'Gradient Map',
 }
 
 // Layer > New Adjustment Layer, in Photoshop's order (Desaturate is not one).
-export const LAYER_ADJUSTMENTS: readonly AdjustKind[] = ['brightness_contrast', 'levels', 'curves', 'hue_saturation', 'invert', 'posterize', 'threshold']
+export const LAYER_ADJUSTMENTS: readonly AdjustKind[] = [
+  'brightness_contrast',
+  'levels',
+  'curves',
+  'exposure',
+  'vibrance',
+  'hue_saturation',
+  'color_balance',
+  'black_white',
+  'invert',
+  'posterize',
+  'threshold',
+  'gradient_map',
+]
 
 const IDENTITY_LUT: readonly number[] = Array.from({ length: 256 }, (_, i) => i)
 
@@ -36,9 +54,49 @@ export function defaultAdjustment(kind: AdjustKind): Adjustment {
       return { kind, params: { levels: 4 } }
     case 'threshold':
       return { kind, params: { level: 128 } }
+    case 'exposure':
+      return { kind, params: { exposure: 0, offset: 0, gamma: 1 } }
+    case 'vibrance':
+      return { kind, params: { vibrance: 0, saturation: 0 } }
+    case 'color_balance':
+      return { kind, params: { ...Object.fromEntries(BALANCE_KEYS.map((k) => [k, 0])), preserve: 1 } }
+    case 'black_white':
+      return { kind, params: { reds: 40, yellows: 60, greens: 40, cyans: 60, blues: 20, magentas: 80 } }
+    case 'gradient_map':
+      return { kind, params: { from_r: 0, from_g: 0, from_b: 0, to_r: 255, to_g: 255, to_b: 255 } }
     default:
       return { kind, params: {} }
   }
+}
+
+export const BALANCE_KEYS = ['shadow_r', 'shadow_g', 'shadow_b', 'mid_r', 'mid_g', 'mid_b', 'high_r', 'high_g', 'high_b'] as const
+
+// Color Balance's per-channel shift for each 8-bit lightness, as the worker builds it
+// (protocol §5.7): 768 entries, red then green then blue, for the shader's LUT.
+export function colorBalanceTable(params: Readonly<Record<string, number>>): number[] {
+  const a = 0.25
+  const b = 0.333
+  const scale = 0.7
+  const clamp = (v: number) => Math.min(1, Math.max(0, v))
+  const out = new Array<number>(768).fill(0)
+  for (let l8 = 0; l8 < 256; l8++) {
+    const l = l8 / 255
+    const ws = clamp((l - b) / -a + 0.5) * scale
+    const wm = clamp((l - b) / a + 0.5) * clamp((l + b - 1) / -a + 0.5) * scale
+    const wh = clamp((l + b - 1) / a + 0.5) * scale
+    for (let ch = 0; ch < 3; ch++) {
+      const value = (k: number) => params[BALANCE_KEYS[k]!] ?? 0
+      out[ch * 256 + l8] = (value(ch) * ws + value(3 + ch) * wm + value(6 + ch) * wh) / 100
+    }
+  }
+  return out
+}
+
+// The table the shader reads for an adjustment, if its kind uses one.
+export function adjustTable(adj: Adjustment): readonly number[] | null {
+  if (adj.kind === 'curves') return adj.lut ?? null
+  if (adj.kind === 'color_balance') return colorBalanceTable(adj.params)
+  return null
 }
 
 export function adjustArgs(adj: Adjustment): { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>> {

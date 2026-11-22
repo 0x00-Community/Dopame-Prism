@@ -3,6 +3,7 @@ import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader,
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../core/types.ts'
 import { cellOf, LEVELS, levelRect, PageAtlas, TILE, tilesOf } from './atlas.ts'
 import { ADJUST_CODES, COMPOSITE_PARAMS } from './layout.ts'
+import { adjustTable } from '../core/adjustments.ts'
 import { createFilterPipelines, FilterPass, filterPlan, type FilterPipelines } from './filter.ts'
 import { ADJUST, BAKE, COMPOSITE, DISPLAY, DOWNSAMPLE, MASK_BAKE, STAMP } from './shaders.ts'
 
@@ -41,11 +42,24 @@ function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: number[
   if (adj.kind === 'hue_saturation') {
     return { code: ADJUST_CODES.hue_saturation, a: [p.hue ?? 0, (p.saturation ?? 0) / 100, (p.lightness ?? 0) / 100, 0], b: [0, 0, 0, 0] }
   }
+  if (adj.kind === 'exposure') return { code: ADJUST_CODES.exposure, a: [p.exposure ?? 0, p.offset ?? 0, p.gamma ?? 1, 0], b: [0, 0, 0, 0] }
+  if (adj.kind === 'vibrance') return { code: ADJUST_CODES.vibrance, a: [(p.vibrance ?? 0) / 100, (p.saturation ?? 0) / 100, 0, 0], b: [0, 0, 0, 0] }
+  if (adj.kind === 'color_balance') return { code: ADJUST_CODES.color_balance, a: [p.preserve ?? 1, 0, 0, 0], b: [lutBase, 0, 0, 0] }
+  if (adj.kind === 'black_white') {
+    const w = (k: string, d: number) => (p[k] ?? d) / 100
+    return { code: ADJUST_CODES.black_white, a: [w('reds', 40), w('yellows', 60), w('greens', 40), w('cyans', 60)], b: [w('blues', 20), w('magentas', 80), 0, 0] }
+  }
+  if (adj.kind === 'gradient_map') {
+    const c = (k: string, d: number) => (p[k] ?? d) / 255
+    return { code: ADJUST_CODES.gradient_map, a: [c('from_r', 0), c('from_g', 0), c('from_b', 0), 0], b: [c('to_r', 255), c('to_g', 255), c('to_b', 255), 0] }
+  }
   return { code: ADJUST_CODES[adj.kind], a: [0, 0, 0, 0], b: [lutBase, 0, 0, 0] }
 }
 
 const META_STRIDE = 128
-const LUT_ENTRIES = 256
+// The adjustment table buffer: the dialog preview's table first (Color Balance needs
+// 3 x 256), then one block per adjustment layer that uses a table.
+const PREVIEW_LUT = 3 * 256
 const STROKE_PAGE_BYTES = 256 * 256 * 4
 const STROKE_PAGES_INITIAL = 16
 const LOAD_LANES = 6
@@ -227,7 +241,7 @@ export class DocGpu implements DisplayBackend {
     this.#composite = this.#createComposite(1, 1)
     this.#filter = new FilterPass(device, engine.filterPipelines)
     this.#selection = this.#createSelection(1, 1)
-    this.#lut = device.createBuffer({ label: 'curves lut', size: 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    this.#lut = device.createBuffer({ label: 'adjust lut', size: PREVIEW_LUT * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC })
     this.#stroke = this.#createStroke(STROKE_PAGES_INITIAL)
     this.#strokeCpu = new Uint32Array(this.#layers.geometry.tilesX[0]! * this.#layers.geometry.tilesY[0]!)
     this.#strokeTable = device.createBuffer({ label: 'stroke page table', size: Math.max(4, this.#strokeCpu.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
@@ -664,23 +678,28 @@ export class DocGpu implements DisplayBackend {
   }
 
   #writeLayerLuts(): void {
-    const curves = this.#order.filter((m) => m.op === 'adjust' && m.adjust?.lut)
+    const tables: Array<{ id: string; table: readonly number[] }> = []
+    for (const m of this.#order) {
+      const table = m.op === 'adjust' && m.adjust ? adjustTable(m.adjust) : null
+      if (table) tables.push({ id: m.id, table })
+    }
     this.#layerLuts.clear()
-    if (curves.length === 0) return
-    const bytes = (curves.length + 1) * LUT_ENTRIES * 4
+    if (tables.length === 0) return
+    const bytes = (PREVIEW_LUT + tables.reduce((n, t) => n + t.table.length, 0)) * 4
     if (this.#lut.size < bytes) {
       const old = this.#lut
-      this.#lut = this.engine.device.createBuffer({ label: 'curves lut', size: bytes * 2, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC })
+      this.#lut = this.engine.device.createBuffer({ label: 'adjust lut', size: bytes * 2, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC })
       const encoder = this.engine.device.createCommandEncoder({ label: 'lut grow' })
-      encoder.copyBufferToBuffer(old, 0, this.#lut, 0, LUT_ENTRIES * 4)
+      encoder.copyBufferToBuffer(old, 0, this.#lut, 0, PREVIEW_LUT * 4)
       this.#submit(encoder)
       this.#retired.push(old)
     }
-    curves.forEach((m, i) => {
-      const base = (i + 1) * LUT_ENTRIES
-      this.#layerLuts.set(m.id, base)
-      this.engine.device.queue.writeBuffer(this.#lut, base * 4, new Float32Array(m.adjust!.lut!))
-    })
+    let base = PREVIEW_LUT
+    for (const { id, table } of tables) {
+      this.#layerLuts.set(id, base)
+      this.engine.device.queue.writeBuffer(this.#lut, base * 4, new Float32Array(table))
+      base += table.length
+    }
   }
 
   setOffset(id: string, dx: number, dy: number): void {
@@ -721,7 +740,8 @@ export class DocGpu implements DisplayBackend {
   }
 
   #writeLut(adj: Adjustment | null): void {
-    if (adj?.lut) this.engine.device.queue.writeBuffer(this.#lut, 0, new Float32Array(adj.lut))
+    const table = adj ? adjustTable(adj) : null
+    if (table) this.engine.device.queue.writeBuffer(this.#lut, 0, new Float32Array(table))
   }
 
   setAdjust(id: string | null, adj: Adjustment | null): void {

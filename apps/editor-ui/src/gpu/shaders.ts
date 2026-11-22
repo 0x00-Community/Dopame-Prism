@@ -147,8 +147,61 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       let l = u32(a.x);
       return vec3<f32>(posterize1(c.r, l), posterize1(c.g, l), posterize1(c.b, l));
     }
+    case ADJ_EXPOSURE: {
+      let x = linearOf(c) * exp2(a.x) + vec3<f32>(a.y);
+      let g = select(pow(max(x, vec3<f32>(1e-30)), vec3<f32>(1.0 / a.z)), vec3<f32>(0.0), x <= vec3<f32>(0.0));
+      return srgbOf(clamp(g, vec3<f32>(0.0), vec3<f32>(1.0)));
+    }
+    case ADJ_VIBRANCE: {
+      let hsl = hslOf(c);
+      let s1 = clamp(hsl.y * (1.0 + a.y), 0.0, 1.0);
+      let s2 = clamp(s1 * (1.0 + a.x * (1.0 - s1)), 0.0, 1.0);
+      return rgbOf(hsl.x, s2, hsl.z);
+    }
+    case ADJ_COLOR_BALANCE: {
+      let q = vec3<u32>(round(c * 255.0));
+      let mx = max(q.r, max(q.g, q.b));
+      let mn = min(q.r, min(q.g, q.b));
+      let l8 = (mx + mn + 1u) / 2u;
+      let base = u32(b.x);
+      var n = clamp(c + vec3<f32>(lut[base + l8], lut[base + 256u + l8], lut[base + 512u + l8]), vec3<f32>(0.0), vec3<f32>(1.0));
+      if (a.x != 0.0) {
+        let hsl = hslOf(n);
+        n = rgbOf(hsl.x, hsl.y, f32(mx + mn) / 510.0);
+      }
+      return n;
+    }
+    case ADJ_BLACK_WHITE: {
+      var top = 0u;
+      var second = 1u;
+      if (c.r >= c.g && c.r >= c.b) { top = 0u; second = select(2u, 1u, c.g >= c.b); }
+      else if (c.g >= c.b) { top = 1u; second = select(2u, 0u, c.r >= c.b); }
+      else { top = 2u; second = select(1u, 0u, c.r >= c.g); }
+      let mx = c[top];
+      let mid = c[second];
+      let mn = c[3u - top - second];
+      let w = array<f32, 6>(a.x, a.y, a.z, a.w, b.x, b.y);
+      let primary = array<u32, 3>(0u, 2u, 4u);
+      var sec = 5u;
+      if (top + second == 1u) { sec = 1u; } else if (top + second == 3u) { sec = 3u; }
+      let grey = clamp(mn + (mid - mn) * w[sec] + (mx - mid) * w[primary[top]], 0.0, 1.0);
+      return vec3<f32>(grey);
+    }
+    case ADJ_GRADIENT_MAP: {
+      let q = vec3<u32>(round(c * 255.0));
+      let y = f32(299u * q.r + 587u * q.g + 114u * q.b) / 255000.0;
+      return a.xyz + (b.xyz - a.xyz) * y;
+    }
     default: { return c; }
   }
+}
+
+fn linearOf(c: vec3<f32>) -> vec3<f32> {
+  return select(pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+fn srgbOf(c: vec3<f32>) -> vec3<f32> {
+  return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), c * 12.92, c <= vec3<f32>(0.0031308));
 }
 `
 

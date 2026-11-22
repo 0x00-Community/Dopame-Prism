@@ -1365,12 +1365,12 @@ button.small {
 }
 
 .dialog-body.adjust .field-label {
-  min-width: 78px;
+  min-width: 118px;
   text-align: right;
 }
 
 .dialog-body.adjust > .slider {
-  margin-left: 84px;
+  margin-left: 124px;
 }
 
 .field-unit {
@@ -1450,7 +1450,7 @@ button.small {
 }
 
 .adjust-props .field-label {
-  min-width: 70px;
+  min-width: 104px;
 }
 
 .adjust-props .curve-graph {
@@ -1771,4 +1771,17 @@ button.small {
 .channel-thumb .layer-thumb {
   width: 30px;
   height: 30px;
+}
+
+/* More adjustments (M19). */
+.tone-balance {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.gradient-map-bar {
+  height: 22px;
+  border: 1px solid #5a5a5a;
+  border-radius: 3px;
 }

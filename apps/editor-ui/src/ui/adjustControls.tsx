@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Adjustment } from '../core/types.ts'
 import { Field, Slider } from './widgets.tsx'
+import { Check } from './chrome.tsx'
 
 // The controls of each adjustment kind, shared by the Image > Adjustments dialogs
 // (destructive) and the Properties panel of an adjustment layer. `onChange` fires on
@@ -252,13 +253,85 @@ function LevelsControls({ adj, onChange, onCommit, bins }: AdjustControlsProps) 
   )
 }
 
-function SliderField({ label, adj, name, min, max, onChange, onCommit, width }: AdjustControlsProps & { label: string; name: string; min: number; max: number }) {
-  const value = adj.params[name] ?? 0
-  const next = (v: number): Adjustment => ({ ...adj, params: { ...adj.params, [name]: v } })
+function SliderField({
+  label,
+  adj,
+  name,
+  min,
+  max,
+  step = 1,
+  digits = 0,
+  fallback = 0,
+  onChange,
+  onCommit,
+  width,
+}: AdjustControlsProps & { label: string; name: string; min: number; max: number; step?: number; digits?: number; fallback?: number }) {
+  const value = adj.params[name] ?? fallback
+  const round = (v: number) => Number(v.toFixed(Math.max(digits, 0)))
+  const next = (v: number): Adjustment => ({ ...adj, params: { ...adj.params, [name]: round(v) } })
   return (
     <Field label={label}>
-      <Slider value={value} min={min} max={max} format={(v) => `${v}`} onChange={(v) => onChange(next(v))} onCommit={(v) => onCommit?.(next(v))} width={width ?? 220} />
+      <Slider value={value} min={min} max={max} step={step} format={(v) => v.toFixed(digits)} onChange={(v) => onChange(next(v))} onCommit={(v) => onCommit?.(next(v))} width={width ?? 220} />
     </Field>
+  )
+}
+
+const TONES = [
+  { id: 'shadow', label: 'Shadows' },
+  { id: 'mid', label: 'Midtones' },
+  { id: 'high', label: 'Highlights' },
+] as const
+
+// Color Balance: Photoshop's tone radio buttons pick which three sliders show.
+function ColorBalanceControls(props: AdjustControlsProps) {
+  const { adj, onChange, onCommit } = props
+  const [tone, setTone] = useState<(typeof TONES)[number]['id']>('mid')
+  const preserve = (adj.params.preserve ?? 1) !== 0
+  const toggle = (on: boolean) => {
+    const next = { ...adj, params: { ...adj.params, preserve: on ? 1 : 0 } }
+    onChange(next)
+    onCommit?.(next)
+  }
+  return (
+    <>
+      <div className="tone-balance">
+        <span className="muted">Tone:</span>
+        {TONES.map((t) => (
+          <span key={t.id} className={tone === t.id ? 'radio on' : 'radio'} onPointerUp={() => setTone(t.id)}>
+            <span className="radio-dot" />
+            {t.label}
+          </span>
+        ))}
+      </div>
+      <SliderField {...props} label="Cyan / Red:" name={`${tone}_r`} min={-100} max={100} />
+      <SliderField {...props} label="Magenta / Green:" name={`${tone}_g`} min={-100} max={100} />
+      <SliderField {...props} label="Yellow / Blue:" name={`${tone}_b`} min={-100} max={100} />
+      <Check label="Preserve Luminosity" checked={preserve} onChange={toggle} />
+    </>
+  )
+}
+
+const hex = (r: number, g: number, b: number) => `rgb(${r}, ${g}, ${b})`
+
+// Gradient Map: the gradient (foreground to background by default) and Reverse.
+function GradientMapControls({ adj, onChange, onCommit }: AdjustControlsProps) {
+  const [reversed, setReversed] = useState(false)
+  const p = adj.params
+  const from = hex(p.from_r ?? 0, p.from_g ?? 0, p.from_b ?? 0)
+  const to = hex(p.to_r ?? 255, p.to_g ?? 255, p.to_b ?? 255)
+  const reverse = () => {
+    const next = { ...adj, params: { ...p, from_r: p.to_r ?? 255, from_g: p.to_g ?? 255, from_b: p.to_b ?? 255, to_r: p.from_r ?? 0, to_g: p.from_g ?? 0, to_b: p.from_b ?? 0 } }
+    setReversed(!reversed)
+    onChange(next)
+    onCommit?.(next)
+  }
+  return (
+    <>
+      <span className="muted">Gradient Used for Grayscale Mapping</span>
+      <div className="gradient-map-bar" style={{ background: `linear-gradient(to right, ${from}, ${to})` }} />
+      <Check label="Dither" checked={false} disabled />
+      <Check label="Reverse" checked={reversed} onChange={reverse} />
+    </>
   )
 }
 
@@ -304,6 +377,37 @@ export function AdjustControls(props: AdjustControlsProps) {
       )
     case 'posterize':
       return <SliderField {...props} label="Levels:" name="levels" min={2} max={255} width={200} />
+    case 'exposure':
+      return (
+        <>
+          <SliderField {...props} label="Exposure:" name="exposure" min={-20} max={20} step={0.01} digits={2} />
+          <SliderField {...props} label="Offset:" name="offset" min={-0.5} max={0.5} step={0.0001} digits={4} />
+          <SliderField {...props} label="Gamma Correction:" name="gamma" min={0.01} max={9.99} step={0.01} digits={2} fallback={1} />
+        </>
+      )
+    case 'vibrance':
+      return (
+        <>
+          <SliderField {...props} label="Vibrance:" name="vibrance" min={-100} max={100} />
+          <SliderField {...props} label="Saturation:" name="saturation" min={-100} max={100} />
+        </>
+      )
+    case 'color_balance':
+      return <ColorBalanceControls {...props} />
+    case 'black_white':
+      return (
+        <>
+          <SliderField {...props} label="Reds:" name="reds" min={-200} max={300} fallback={40} />
+          <SliderField {...props} label="Yellows:" name="yellows" min={-200} max={300} fallback={60} />
+          <SliderField {...props} label="Greens:" name="greens" min={-200} max={300} fallback={40} />
+          <SliderField {...props} label="Cyans:" name="cyans" min={-200} max={300} fallback={60} />
+          <SliderField {...props} label="Blues:" name="blues" min={-200} max={300} fallback={20} />
+          <SliderField {...props} label="Magentas:" name="magentas" min={-200} max={300} fallback={80} />
+          <Check label="Tint" checked={false} disabled />
+        </>
+      )
+    case 'gradient_map':
+      return <GradientMapControls {...props} />
     default:
       return <span className="muted">This adjustment has no settings.</span>
   }

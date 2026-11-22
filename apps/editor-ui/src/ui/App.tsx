@@ -19,6 +19,11 @@ import {
   ImageSizeDialog,
   LevelsDialog,
   PosterizeDialog,
+  ExposureDialog,
+  VibranceDialog,
+  ColorBalanceDialog,
+  BlackWhiteDialog,
+  GradientMapDialog,
   RecoverDialog,
   ThresholdDialog,
   UnsharpMaskDialog,
@@ -121,6 +126,8 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'i' && store.doc) return actions.applyAdjust({ kind: 'invert', params: {} }), true
     if (key === 'u' && e.shiftKey && store.doc) return actions.applyAdjust({ kind: 'desaturate', params: {} }), true
     if (key === 'u' && store.doc) return store.set({ dialog: 'hueSaturation' }), true
+    if (key === 'b' && e.shiftKey && e.altKey && store.doc) return store.set({ dialog: 'blackWhite' }), true
+    if (key === 'b' && !e.shiftKey && !e.altKey && store.doc) return store.set({ dialog: 'colorBalance' }), true
     if (key === 'l' && store.doc) return store.set({ dialog: 'levels' }), true
     if (key === 'm' && store.doc) return store.set({ dialog: 'curves' }), true
     if (key === 'r') return store.set({ rulers: !store.state.rulers }), true
@@ -200,6 +207,11 @@ export function App() {
       {dialog === 'curves' ? <CurvesDialog /> : null}
       {dialog === 'brightnessContrast' ? <BrightnessContrastDialog /> : null}
       {dialog === 'posterize' ? <PosterizeDialog /> : null}
+      {dialog === 'exposure' ? <ExposureDialog /> : null}
+      {dialog === 'vibrance' ? <VibranceDialog /> : null}
+      {dialog === 'colorBalance' ? <ColorBalanceDialog /> : null}
+      {dialog === 'blackWhite' ? <BlackWhiteDialog /> : null}
+      {dialog === 'gradientMap' ? <GradientMapDialog /> : null}
       {dialog === 'gaussianBlur' ? <GaussianBlurDialog /> : null}
       {dialog === 'unsharpMask' ? <UnsharpMaskDialog /> : null}
       {dialog === 'compat' ? <CompatDialog /> : null}
