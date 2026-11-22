@@ -13,6 +13,8 @@ export interface LayerDisplayMeta {
   readonly mode: number
   readonly mask: 0 | 1 | 2
   readonly maskValue: number
+  readonly op?: 'layer' | 'begin' | 'end'
+  readonly isolated?: boolean
 }
 
 export interface FloatMove {

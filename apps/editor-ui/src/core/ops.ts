@@ -18,10 +18,13 @@ export interface OpArgs {
   'layer.rename': { readonly name: string }
   'layer.opacity.set': { readonly opacity: number }
   'layer.visibility.set': { readonly visible: boolean }
-  'layer.blend.set': { readonly mode: BlendMode }
+  'layer.blend.set': { readonly mode: BlendMode | 'pass-through' }
   'layer.reorder': { readonly index: number }
   'layer.translate': { readonly dx: number; readonly dy: number }
   'layer.merge_down': Empty
+  'layer.move': { readonly parent: string | null; readonly index: number }
+  'layer.group': { readonly name?: string; readonly empty?: boolean }
+  'layer.ungroup': Empty
   'layer.transform': { readonly matrix: readonly number[]; readonly resample: Resample }
   'layer.rasterize': Empty
   'stroke.apply': {
@@ -101,6 +104,9 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.reorder': true,
   'layer.translate': true,
   'layer.merge_down': true,
+  'layer.move': true,
+  'layer.group': true,
+  'layer.ungroup': true,
   'layer.transform': true,
   'layer.rasterize': true,
   'stroke.apply': true,

@@ -5,6 +5,7 @@ import { fontString, render, type TextSpec } from '../tools/text.ts'
 import { downloadAsset, releaseAsset, uploadFile } from './assets.ts'
 import type { DisplayFactory } from './display.ts'
 import { perf } from './perf.ts'
+import { isGroup } from './layerTree.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
@@ -21,6 +22,7 @@ function report(error: unknown): void {
 }
 
 export interface LayerGuard {
+  readonly group?: string
   readonly hidden?: string
   readonly text?: string
   readonly mask?: string
@@ -33,6 +35,7 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
     store.set({ status })
     return null
   }
+  if (guard.group && isGroup(layer)) return refuse(`Could not ${guard.group} because the target layer is a group.`)
   if (guard.hidden && !layer.visible) return refuse(`Could not ${guard.hidden} because the target layer is hidden.`)
   if (guard.mask && doc.maskTarget) return refuse(guard.mask)
   if (guard.text && layer.kind === 'text' && !doc.maskTarget) return refuse(`This type layer must be rasterized before ${guard.text} (Layer > Rasterize Type).`)
@@ -272,7 +275,7 @@ function layerIndex(doc: DocumentSession, id: string): number {
 export function newLayer(): void {
   const doc = store.doc
   if (!doc) return
-  const count = doc.layers.length
+  const count = doc.layers.filter((n) => !isGroup(n)).length
   void guarded(() => doc.commit('New Layer', [op('layer.create', '', { name: `Layer ${count}`, index: layerIndex(doc, doc.activeLayerId) + 1 })]))
 }
 
@@ -305,7 +308,7 @@ export function setOpacity(id: string, opacity: number): void {
   if (doc) void guarded(() => doc.commit('Layer Opacity', [op('layer.opacity.set', id, { opacity: Math.round(opacity * 100) / 100 })]))
 }
 
-export function setBlend(id: string, mode: BlendMode): void {
+export function setBlend(id: string, mode: BlendMode | 'pass-through'): void {
   const doc = store.doc
   if (doc) void guarded(() => doc.commit('Blending Change', [op('layer.blend.set', id, { mode })]))
 }
@@ -321,6 +324,31 @@ export function reorderLayer(id: string, index: number): void {
   const clamped = Math.max(0, Math.min(doc.layers.length - 1, index))
   if (clamped === layerIndex(doc, id)) return
   void guarded(() => doc.commit('Layer Order', [op('layer.reorder', id, { index: clamped })]))
+}
+
+export function moveLayer(id: string, parent: string | null, index: number): void {
+  const doc = store.doc
+  if (doc) void guarded(() => doc.commit('Layer Order', [op('layer.move', id, { parent, index })]))
+}
+
+// Layer > Group Layers (⌘G): wraps the active layer, or with `empty` adds a new
+// group above it (the Layers panel folder button).
+export function groupLayer(empty = false): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer) return
+  void guarded(() => doc.commit(empty ? 'New Group' : 'Group Layers', [op('layer.group', layer.id, empty ? { empty: true } : {})]))
+}
+
+export function ungroupLayer(): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer) return
+  if (!isGroup(layer)) {
+    store.set({ status: 'Ungroup Layers needs a layer group as the target.' })
+    return
+  }
+  void guarded(() => doc.commit('Ungroup Layers', [op('layer.ungroup', layer.id, {})]))
 }
 
 export function translateLayer(id: string, dx: number, dy: number, onReceipt: () => void): Promise<void> {
@@ -344,8 +372,9 @@ export type MaskSource = 'reveal_all' | 'hide_all' | 'selection' | 'selection_in
 
 export function addMask(from?: MaskSource): void {
   const doc = store.doc
-  const layer = doc?.activeLayer
-  if (!doc || !layer) return
+  if (!doc) return
+  const layer = guardLayer(doc, { group: 'add a layer mask' })
+  if (!layer) return
   if (layer.mask) {
     store.set({ status: 'The layer already has a layer mask.' })
     return
@@ -557,7 +586,7 @@ export function floodFill(x: number, y: number): void {
   if (!doc) return
   const { fg, bucket } = store.state
   if (x < 0 || y < 0 || x >= doc.snapshot.width || y >= doc.snapshot.height) return
-  if (!guardLayer(doc, { mask: 'The Paint Bucket does not work on a layer mask yet.', text: 'filling it' })) return
+  if (!guardLayer(doc, { group: 'use the Paint Bucket', mask: 'The Paint Bucket does not work on a layer mask yet.', text: 'filling it' })) return
   const args: OpArgs['fill.flood'] = {
     x,
     y,
@@ -600,7 +629,7 @@ export function applyAdjust(adj: Adjustment): void {
   const doc = store.doc
   if (!doc) return
   doc.display.setAdjust(null, null)
-  const layer = guardLayer(doc, { hidden: 'complete the command' })
+  const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command' })
   if (!layer) {
     viewport.invalidate()
     return
@@ -636,7 +665,7 @@ export function applyFilter(filter: FilterPreview): void {
     doc.display.setFilter(null, null)
     viewport.invalidate()
   }
-  const layer = guardLayer(doc, { hidden: 'complete the command', mask: 'Filters on layer masks are not supported yet.' })
+  const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', mask: 'Filters on layer masks are not supported yet.' })
   if (!layer) return clear()
   const args: OpArgs['filter.apply'] =
     filter.kind === 'unsharp_mask'
@@ -654,7 +683,7 @@ export function applyFilter(filter: FilterPreview): void {
 export async function layerHistogram(): Promise<Uint32Array | null> {
   const doc = store.doc
   const layer = doc?.activeLayer
-  if (!doc || !layer || layer.bounds.w <= 0 || layer.bounds.h <= 0) return null
+  if (!doc || !layer || isGroup(layer) || layer.bounds.w <= 0 || layer.bounds.h <= 0) return null
   const px = await doc.display.readPixels({ layer: layer.id }, layer.bounds)
   const bins = new Uint32Array(256)
   for (let i = 0; i < px.length; i += 4) {
@@ -679,8 +708,9 @@ export function resizeCanvas(width: number, height: number, anchor: readonly [nu
 
 export function beginTransform(): void {
   const doc = store.doc
-  const layer = doc?.activeLayer
-  if (!doc || !layer) return
+  if (!doc) return
+  const layer = guardLayer(doc, { group: 'transform it' })
+  if (!layer) return
   if (layer.bounds.w <= 0 || layer.bounds.h <= 0) {
     store.set({ status: 'Could not use Free Transform because the layer is empty.' })
     return

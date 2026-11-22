@@ -588,6 +588,11 @@ input {
   min-height: 140px;
 }
 
+/* Photoshop's default workspace gives Layers most of the column. */
+.panel.grow[data-panel='layers'] {
+  flex-grow: 2.5;
+}
+
 .panel-tabs {
   display: flex;
   align-items: center;
@@ -772,8 +777,36 @@ input {
   background: #4b4b4b;
 }
 
-.layer-row.drop {
-  border-top: 2px solid var(--accent);
+.layer-row.drop-above {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.layer-row.drop-below {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.layer-row.drop-into {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.layer-indent {
+  flex: none;
+}
+
+.layer-disclosure {
+  width: 12px;
+  display: flex;
+  justify-content: center;
+  color: #bdbdbd;
+  margin-right: -4px;
+}
+
+.layer-folder {
+  width: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #c8c8c8;
 }
 
 .layer-eye {

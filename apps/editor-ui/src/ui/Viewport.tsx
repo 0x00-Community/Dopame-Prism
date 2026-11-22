@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
+import { pixelSubtree } from '../core/layerTree.ts'
 import { perf } from '../core/perf.ts'
 import type { DocumentSession } from '../core/session.ts'
 import { store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
@@ -435,7 +436,8 @@ export function Viewport() {
     }
     const layerId = d.activeLayerId
     const painting = active === 'brush' || active === 'eraser'
-    if (!actions.guardLayer(d, { hidden: 'use the tool', ...(painting ? { text: 'painting on it' } : {}) })) return null
+    const movesGroup = active === 'move' && !d.selection
+    if (!actions.guardLayer(d, { hidden: 'use the tool', ...(movesGroup ? {} : { group: 'use the tool' }), ...(painting ? { text: 'painting on it' } : {}) })) return null
     if (active === 'move' && d.selection) {
       const fill = actions.backgroundFill(d, layerId)
       let dx = 0
@@ -465,6 +467,10 @@ export function Viewport() {
     if (active === 'move') {
       let dx = 0
       let dy = 0
+      const carried = pixelSubtree(d.layers, layerId)
+      const offset = (x: number, y: number) => {
+        for (const id of carried) d.display.setOffset(id, x, y)
+      }
       return {
         move: (ev) => {
           const p = toDoc(d, canvas, ev)
@@ -474,13 +480,13 @@ export function Viewport() {
             if (Math.abs(dx) > Math.abs(dy)) dy = 0
             else dx = 0
           }
-          d.display.setOffset(layerId, dx, dy)
+          offset(dx, dy)
           actions.viewport.invalidate()
         },
         up: () => {
           if (dx === 0 && dy === 0) return
-          void actions.translateLayer(layerId, dx, dy, () => d.display.setOffset(layerId, 0, 0)).finally(() => {
-            d.display.setOffset(layerId, 0, 0)
+          void actions.translateLayer(layerId, dx, dy, () => offset(0, 0)).finally(() => {
+            offset(0, 0)
             actions.viewport.invalidate()
           })
         },

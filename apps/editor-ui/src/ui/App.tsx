@@ -97,6 +97,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
   if (e.metaKey && e.altKey && e.code === 'KeyC' && store.doc) return store.set({ dialog: 'canvasSize' }), true
   if (e.ctrlKey && e.altKey && e.code === 'KeyB') return void actions.benchmarkReload(e.shiftKey ? 1 : 10, e.shiftKey), true
+  if (e.ctrlKey && e.altKey && e.code === 'KeyG' && store.doc) return void store.doc.verifyComposite(), true
   if (mod) {
     if (key === 'z' && e.shiftKey) return actions.redo(), true
     if (key === 'z') return actions.undo(), true
@@ -107,6 +108,8 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 's' && e.shiftKey) return void actions.exportImage('psd'), true
     if (key === 'e') return actions.mergeDown(), true
     if (key === 'j') return actions.duplicateLayer(), true
+    if (key === 'g' && e.shiftKey) return actions.ungroupLayer(), true
+    if (key === 'g') return actions.groupLayer(), true
     if (key === 'w') return actions.closeDocument(), true
     if (key === 'a') return actions.selectAll(), true
     if (key === 'd' && !e.shiftKey) return actions.deselect(), true

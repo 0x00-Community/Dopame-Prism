@@ -87,7 +87,11 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Duplicate Layer', keys: '⌘J', run: actions.duplicateLayer, disabled: !hasDoc },
         { label: 'Delete Layer', run: () => actions.deleteLayer(), disabled: !hasDoc },
         'separator',
-        { label: 'Merge Down', keys: '⌘E', run: actions.mergeDown, disabled: !hasDoc },
+        { label: 'New Group', run: () => actions.groupLayer(true), disabled: !hasDoc },
+        { label: 'Group Layers', keys: '⌘G', run: () => actions.groupLayer(), disabled: !hasDoc },
+        { label: 'Ungroup Layers', keys: '⇧⌘G', run: actions.ungroupLayer, disabled: store.doc?.activeLayer?.kind !== 'group' },
+        'separator',
+        { label: 'Merge Down', keys: '⌘E', run: actions.mergeDown, disabled: !hasDoc || store.doc?.activeLayer?.kind === 'group' },
         { label: 'Rasterize Type', run: () => actions.rasterizeType(), disabled: store.doc?.activeLayer?.kind !== 'text' },
         'separator',
         {

@@ -284,6 +284,8 @@ struct LayerMeta {
   interp: u32,
   pad: u32,
   maskValue: f32,
+  op: u32,
+  isolated: u32,
 }
 
 ${COMPOSITE_PARAMS.wgsl}
@@ -391,8 +393,27 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
   let nf = f32(n);
   let canvas = (vec2<i32>(P.canvas) + vec2<i32>(n - 1)) / n;
   var acc = vec4<f32>(0.0);
+  var stack: array<vec4<f32>, 8>;
+  var depth = 0u;
   for (var i = 0u; i < P.count; i++) {
     let m = metas[i];
+    if (m.op == 1u) {
+      if (depth < 8u) { stack[depth] = acc; }
+      depth++;
+      if (m.isolated != 0u) { acc = vec4<f32>(0.0); }
+      continue;
+    }
+    if (m.op == 2u) {
+      if (depth == 0u) { continue; }
+      depth--;
+      let back = stack[min(depth, 7u)];
+      if (m.isolated != 0u) {
+        acc = over(back, acc, m.opacity, m.mode);
+      } else {
+        acc = mixStraight(back, acc, m.opacity);
+      }
+      continue;
+    }
     if (m.visible == 0u || m.opacity <= 0.0) { continue; }
     var src = vec4<f32>(0.0);
     var q = vec2<i32>(0);

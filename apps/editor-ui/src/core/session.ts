@@ -3,7 +3,8 @@ import type { AssetRef } from './assets.ts'
 import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
 import type { EditOp } from './ops.ts'
-import { BLEND_INDEX, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
+import { displayProgram, isGroup } from './layerTree.ts'
+import { type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
 
 export interface Thumb {
   readonly width: number
@@ -186,6 +187,11 @@ export class DocumentSession {
     this.display.setSelection(mask ? mask.rect : null, mask?.bytes)
   }
 
+  // Layers that own pixels; groups only shape the composite program.
+  get #pixelNodes(): LayerNode[] {
+    return this.snapshot.nodes.filter((n) => !isGroup(n))
+  }
+
   get activeLayer(): LayerNode | undefined {
     return this.snapshot.nodes.find((n) => n.id === this.activeLayerId)
   }
@@ -210,30 +216,21 @@ export class DocumentSession {
   async #loadAll(): Promise<void> {
     const t0 = performance.now()
     this.#pushLayers()
-    for (const node of this.snapshot.nodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
-    await this.display.warm(this.snapshot.nodes.map((n) => n.id))
+    for (const node of this.#pixelNodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
+    await this.display.warm(this.#pixelNodes.map((n) => n.id))
     this.mask = null
     this.#setMask(await this.#readMask(this.snapshot))
     this.#layerMaskGen.clear()
     this.#setLayerMasks(await this.#readLayerMasks(this.snapshot, [], null))
     perf.span('doc', 'load', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height, layers: this.snapshot.nodes.length })
     await this.refreshHistory()
-    this.#requestThumbs(this.snapshot.nodes.map((n) => n.id))
+    this.#requestThumbs(this.#pixelNodes.map((n) => n.id))
   }
 
   #pushLayers(): void {
-    this.display.setLayers(
-      this.snapshot.nodes.map((n) => ({
-        id: n.id,
-        visible: n.visible,
-        opacity: n.opacity,
-        mode: BLEND_INDEX[n.blend_mode] ?? 0,
-        mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0,
-        maskValue: n.mask?.default ?? 255,
-      })),
-      this.activeLayerId,
-    )
+    this.display.setLayers(displayProgram(this.snapshot.nodes), this.activeLayerId)
   }
+
 
   commit(label: string, operations: EditOp[], options: CommitOptions = {}): Promise<Receipt> {
     if (options.localLayer) this.#local.set(options.localLayer, (this.#local.get(options.localLayer) ?? 0) + 1)
@@ -325,7 +322,8 @@ export class DocumentSession {
     this.#setMask(mask)
     this.#setLayerMasks(layerMasks)
     if (this.maskTarget && !this.activeLayer?.mask) this.maskTarget = false
-    for (const id of receipt.affected.created) this.display.invalidate(id, this.#fullCanvas(), bounds.get(id) ?? null)
+    const groups = new Set(this.snapshot.nodes.filter(isGroup).map((n) => n.id))
+    for (const id of receipt.affected.created) if (!groups.has(id)) this.display.invalidate(id, this.#fullCanvas(), bounds.get(id) ?? null)
     for (const r of refreshed) this.display.invalidate(r.layer, r.rect, bounds.get(r.layer) ?? null)
     for (const f of fetched) this.display.uploadAt(f.layer, 'pixels', f.level, f.rect, f.rgba)
     this.#pushLayers()
@@ -397,6 +395,23 @@ export class DocumentSession {
     diff.report({ layer })
   }
 
+  // Whole-document golden: the display's composite (GPU shader, or the CPU tiles)
+  // against composite.read, chunk by chunk. Groups, blend modes and masks all meet
+  // here, so it catches any drift between displayProgram and composite_program.
+  async verifyComposite(): Promise<number> {
+    const diff = new GoldenDiff()
+    const { width, height } = this.snapshot
+    for (let y = 0; y < height; y += CHUNK) {
+      for (let x = 0; x < width; x += CHUNK) {
+        const rect = { x, y, w: Math.min(CHUNK, width - x), h: Math.min(CHUNK, height - y) }
+        const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect, level: 0 })
+        diff.add(reply.bin, await this.display.readPixels('composite', rect), rect)
+      }
+    }
+    diff.report({ composite: this.display.kind, groups: String(this.snapshot.nodes.filter(isGroup).length) })
+    return diff.maxDiff
+  }
+
   async verifyPreview(layer: string, label: string, preview: { rect: Rect; rgba: Uint8Array }): Promise<void> {
     const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layer, rect: preview.rect, level: 0 })
     const got = reply.result.rect
@@ -440,7 +455,7 @@ export class DocumentSession {
 
   async #thumb(id: string): Promise<void> {
     const node = this.snapshot.nodes.find((n) => n.id === id)
-    if (!node) return
+    if (!node || isGroup(node)) return
     try {
       const reply = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.id, layer_id: id, max: 64 })
       this.thumbs.set(id, { width: reply.result.width, height: reply.result.height, data: new Uint8ClampedArray(reply.bin), generation: node.generation })
@@ -462,7 +477,7 @@ export class DocumentSession {
 
   async reloadLayers(): Promise<{ ms: number; bytes: number }> {
     const t0 = performance.now()
-    for (const node of this.snapshot.nodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
+    for (const node of this.#pixelNodes) this.display.invalidate(node.id, this.#fullCanvas(), node.bounds.w > 0 && node.bounds.h > 0 ? node.bounds : null)
     const bytes = await this.display.settle()
     return { ms: performance.now() - t0, bytes }
   }

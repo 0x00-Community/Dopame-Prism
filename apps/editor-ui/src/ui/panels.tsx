@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { hsvToRgb, rgbToHex, rgbToHsv, store, useApp, useDoc } from '../core/store.ts'
 import type { Thumb } from '../core/session.ts'
+import { planDrop, treeRows, type DropZone, type TreeRow } from '../core/layerTree.ts'
 import { BLEND_MODES, type BlendMode, type Rgb } from '../core/types.ts'
 import { chooseTool } from './chrome.tsx'
 import { Dropdown, Icon, ImageCanvas, Panel, Slider } from './widgets.tsx'
@@ -190,7 +191,8 @@ export function PropertiesPanel() {
       ) : (
         <div className="props">
           <div className="props-title">
-            <Icon name={layer?.kind === 'text' ? 'type' : 'image'} size={14} /> {layer ? (layer.kind === 'text' ? 'Type Layer' : 'Pixel Layer') : 'Document'}
+            <Icon name={layer?.kind === 'text' ? 'type' : layer?.kind === 'group' ? 'folder' : 'image'} size={14} />{' '}
+            {layer ? (layer.kind === 'text' ? 'Type Layer' : layer.kind === 'group' ? 'Group' : 'Pixel Layer') : 'Document'}
           </div>
           <div className="props-grid">
             <span>W</span>
@@ -239,11 +241,30 @@ export function LayersPanel() {
   const doc = useDoc()
   const [editing, setEditing] = useState<string | null>(null)
   const [context, setContext] = useState<{ id: string; x: number; y: number } | null>(null)
-  const [dragging, setDragging] = useState<{ id: string; over: number } | null>(null)
+  const [dragging, setDragging] = useState<{ id: string; over: string; zone: DropZone } | null>(null)
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [opacityDraft, setOpacityDraft] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const layer = doc?.activeLayer
-  const rows = doc ? [...doc.layers].reverse() : []
+  const rows = useMemo(() => (doc ? treeRows(doc.layers, collapsed) : []), [doc, doc?.version, collapsed])
+  const toggle = (id: string) =>
+    setCollapsed((c) => {
+      const next = new Set(c)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  // The row under the pointer and which part of it: groups take a drop into their
+  // middle half, other rows split at the midline. Below the last row means below it.
+  const dropAt = (x: number, y: number): { row: TreeRow; zone: DropZone } | null => {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('.layer-row[data-id]')
+    const row = el ? rows.find((r) => r.node.id === el.dataset.id) : rows[rows.length - 1]
+    if (!row) return null
+    if (!el) return { row, zone: 'below' }
+    const box = el.getBoundingClientRect()
+    const t = (y - box.top) / box.height
+    if (row.node.kind === 'group') return { row, zone: t < 0.25 ? 'above' : t > 0.75 ? 'below' : 'into' }
+    return { row, zone: t < 0.5 ? 'above' : 'below' }
+  }
   const page = (
     <>
       <div className="layers-filter" title="Filter by kind (not available yet)">
@@ -257,9 +278,9 @@ export function LayersPanel() {
         <Icon name="copy" size={14} />
       </div>
       <div className="layers-controls">
-        <Dropdown<BlendMode>
+        <Dropdown<BlendMode | 'pass-through'>
           value={layer?.blend_mode ?? 'normal'}
-          options={BLEND_MODES}
+          options={layer?.kind === 'group' ? [{ id: 'pass-through', label: 'Pass Through', group: 0 }, ...BLEND_MODES] : BLEND_MODES}
           width={124}
           onChange={(mode) => layer && actions.setBlend(layer.id, mode)}
         />
@@ -293,30 +314,33 @@ export function LayersPanel() {
         </span>
       </div>
       <div className="layers-list" ref={listRef}>
-        {rows.map((node, row) => {
+        {rows.map((row) => {
+          const node = row.node
+          const group = node.kind === 'group'
           const active = node.id === doc!.activeLayerId
-          const dropHere = dragging && dragging.over === row && dragging.id !== node.id
+          const drop = dragging && dragging.over === node.id && dragging.id !== node.id ? `drop-${dragging.zone}` : ''
           return (
             <div
               key={node.id}
-              className={['layer-row', active ? 'active' : '', dropHere ? 'drop' : ''].join(' ')}
+              data-id={node.id}
+              className={['layer-row', group ? 'group' : '', active ? 'active' : '', drop].join(' ')}
               onPointerDown={(e) => {
-                if ((e.target as HTMLElement).closest('.layer-eye')) return
+                if ((e.target as HTMLElement).closest('.layer-eye, .layer-disclosure')) return
                 doc!.setActive(node.id)
                 const startY = e.clientY
                 const move = (ev: PointerEvent) => {
                   if (Math.abs(ev.clientY - startY) < 4) return
-                  const box = listRef.current!.getBoundingClientRect()
-                  const over = Math.max(0, Math.min(rows.length - 1, Math.floor((ev.clientY - box.top) / 44)))
-                  setDragging({ id: node.id, over })
+                  const at = dropAt(ev.clientX, ev.clientY)
+                  setDragging(at ? { id: node.id, over: at.row.node.id, zone: at.zone } : null)
                 }
                 const up = (ev: PointerEvent) => {
                   window.removeEventListener('pointermove', move)
                   window.removeEventListener('pointerup', up)
-                  setDragging((d) => {
-                    if (d && Math.abs(ev.clientY - startY) >= 4) actions.reorderLayer(d.id, rows.length - 1 - d.over)
-                    return null
-                  })
+                  setDragging(null)
+                  if (Math.abs(ev.clientY - startY) < 4) return
+                  const at = dropAt(ev.clientX, ev.clientY)
+                  const plan = at && planDrop(doc!.layers, node.id, at.row, at.zone, collapsed)
+                  if (plan) actions.moveLayer(node.id, plan.parent, plan.index)
                 }
                 window.addEventListener('pointermove', move)
                 window.addEventListener('pointerup', up)
@@ -331,7 +355,18 @@ export function LayersPanel() {
               <span className="layer-eye" onPointerDown={() => actions.setVisibility(node.id, !node.visible)}>
                 {node.visible ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
               </span>
-              <span
+              {row.depth > 0 ? <span className="layer-indent" style={{ width: row.depth * 18 }} /> : null}
+              {group ? (
+                <>
+                  <span className="layer-disclosure" title={collapsed.has(node.id) ? 'Expand group' : 'Collapse group'} onPointerDown={() => toggle(node.id)}>
+                    <Icon name={collapsed.has(node.id) ? 'chevronRight' : 'chevronDown'} size={12} />
+                  </span>
+                  <span className="layer-folder">
+                    <Icon name="folder" size={18} />
+                  </span>
+                </>
+              ) : null}
+              {group ? null : <span
                 onPointerDown={(e) => {
                   if (!e.metaKey || node.bounds.w <= 0) return
                   e.stopPropagation()
@@ -354,7 +389,7 @@ export function LayersPanel() {
                 ) : (
                   <LayerThumb thumb={doc!.thumbs.get(node.id)} target={active && !!node.mask && !doc!.maskTarget} />
                 )}
-              </span>
+              </span>}
               {node.mask ? (
                 <span
                   className={node.mask.enabled ? 'mask-thumb' : 'mask-thumb disabled'}
@@ -392,7 +427,7 @@ export function LayersPanel() {
               ) : (
                 <span className="layer-name">{node.name}</span>
               )}
-              {node.blend_mode !== 'normal' || node.opacity < 1 ? (
+              {(node.blend_mode !== 'normal' && node.blend_mode !== 'pass-through') || node.opacity < 1 ? (
                 <span className="layer-badge">{node.opacity < 1 ? `${Math.round(node.opacity * 100)}%` : ''}</span>
               ) : null}
             </div>
@@ -420,6 +455,9 @@ export function LayersPanel() {
         </button>
         <button title="Merge down (⌘E)" aria-label="Merge down" onPointerUp={() => actions.mergeDown()}>
           <Icon name="merge" size={15} />
+        </button>
+        <button title="Create a new group" aria-label="Create a new group" disabled={!doc} onPointerUp={() => actions.groupLayer(true)}>
+          <Icon name="folder" size={15} />
         </button>
         <button title="Create a new layer (⇧⌘N)" aria-label="Create a new layer" onPointerUp={() => actions.newLayer()}>
           <Icon name="plus" size={15} />
@@ -477,22 +515,27 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
   const doc = useDoc()
   const layer = doc?.layers.find((l) => l.id === id)
   const index = doc?.layers.findIndex((l) => l.id === id) ?? 0
+  const group = layer?.kind === 'group'
+  const noun = group ? 'Group' : 'Layer'
   const items: MenuEntry[] = [
     { label: 'Blending Options…', disabled: true },
     'separator',
-    { label: 'Duplicate Layer…', run: () => actions.duplicateLayer() },
-    { label: 'Delete Layer', run: () => actions.deleteLayer(id), disabled: (doc?.layers.length ?? 0) <= 1 },
+    { label: `Duplicate ${noun}…`, run: () => actions.duplicateLayer() },
+    { label: `Delete ${noun}`, run: () => actions.deleteLayer(id), disabled: (doc?.layers.length ?? 0) <= 1 },
     'separator',
-    { label: 'Rename Layer…', run: () => rename(id) },
-    { label: layer?.visible ? 'Hide Layer' : 'Show Layer', run: () => layer && actions.setVisibility(id, !layer.visible) },
+    { label: `Rename ${noun}…`, run: () => rename(id) },
+    { label: layer?.visible ? `Hide ${noun}` : `Show ${noun}`, run: () => layer && actions.setVisibility(id, !layer.visible) },
     'separator',
-    { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 },
-    { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || layer.bounds.w <= 0 },
+    { label: 'Group from Layers…', run: () => actions.groupLayer() },
+    ...(group ? [{ label: 'Ungroup Layers', run: () => actions.ungroupLayer() }] : []),
+    'separator',
+    { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 || group },
+    { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || group || layer.bounds.w <= 0 },
     ...(layer?.kind === 'text' ? [{ label: 'Rasterize Type', run: () => actions.rasterizeType(id) }] : []),
     'separator',
     layer?.mask
       ? { label: layer.mask.enabled ? 'Disable Layer Mask' : 'Enable Layer Mask', run: () => actions.enableMask(id, !layer.mask!.enabled) }
-      : { label: 'Add Layer Mask', run: () => actions.addMask() },
+      : { label: 'Add Layer Mask', run: () => actions.addMask(), disabled: group },
     { label: 'Delete Layer Mask', run: () => actions.deleteMask(id), disabled: !layer?.mask },
     { label: 'Apply Layer Mask', run: () => actions.applyMask(id), disabled: !layer?.mask },
   ]

@@ -39,6 +39,7 @@
 | `core/ops.ts` | S6 | 编辑 op 的类型：`OpArgs`（op 名 → 参数形状，按 protocol §4）、`op(name, target, args)`、`OP_NAMES`（`Record<OpName, true>`，漏掉任何 op 都编译不过） | protocol §4 |
 | `core/display.ts` | S7 | `DisplayBackend`：会话、动作、画布用到的显示接口（约 30 个方法），以及 `DisplayFactory`、`PageLoader`、`ViewState` 等共用类型。`DocGpu` 和 `CpuDisplay` 都实现它 | SPEC-05 M4 |
 | `cpu/display.ts` | S7 | `CpuDisplay`：没有 WebGPU（或 `?cpu`）时使用。每块是 Worker `composite.read` 按显示级别算好的 256² 合成，放在一个 2D canvas 里；按可见范围请求（4 路并发），在 2D 上下文里缩放绘制，放大时用最近邻，坐标对齐整像素以免拼缝；缺块时退到更粗级别的块；失效按矩形和代次计算（请求进行中失效的块，到达后仍然标为过期）；笔迹在提交回执刷新前画成覆盖层；蚂蚁线由选区 mask 预先生成边缘图（最长边 ≤ 2048）；最多缓存 512 块 | SPEC-05 M4 |
+| `core/layerTree.ts` | S6 | 图层组在页面上的树运算：`treeRows`（面板行：自顶向下、深度、跳过收起的组）、`planDrop`（拖放落点 → `layer.move` 的 `{parent, index}`）、`pixelSubtree`（移动组时一起偏移的图层）、`displayProgram`（与 Worker `composite_program` 相同规则的 begin / layer / end 显示程序） | protocol §3、§6 |
 | `core/protocol.ts` | S6 | 启动时用 `capabilities.list` 核对页面的 op 名与 `BLEND_INDEX` 的顺序，不一致时 `console.warn` | — |
 | `core/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`） | — |
 | `core/perf.ts` | — | 滑动窗口 P50/P95、`[perf]` 日志（`?perf` 打开） | SPEC-12 M2/M5 |
@@ -135,6 +136,21 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 13：图层组**：Layer ▸ New Group / Group Layers（⌘G）/ Ungroup Layers（⇧⌘G），图层面板底部的文件夹按钮，右键菜单的 Group from Layers / Ungroup Layers。图层面板按树显示：组行有展开三角和文件夹图标，组内图层缩进；拖到组行中间 = 移进组（放在最上面），拖到行的上 / 下半 = 放在它上面 / 下面（与它同级；展开的组行下沿 = 组内最上面）。组的混合模式下拉多一项 Pass Through（新组的默认值），选别的模式即隔离。移动工具可以拖整个组（预览时组内每个图层一起偏移）；画笔、橡皮、油漆桶、渐变、调整、滤镜、自由变换、添加蒙版对组给出 “target layer is a group” 的提示，不提交。属性面板显示 Group 和组内容的边界。PSD 的组按真正的组打开和保存（里程碑 10 时是拍平的）。崩溃恢复保留组结构。
+
+| 检查（`?perf`，Apple M4，渐变图 1200×800 + 白色 Difference 图层） | 结果 |
+|---|---|
+| ⌘G 成组（Pass Through） | 画面不变：矩形内仍是反相 (231,90,90)；整张合成 GPU vs `composite.read`（Ctrl+Alt+G）960,000 像素差 0 |
+| 组改为 Normal（隔离） | 矩形内变成纯白 (255,255,255)（Difference 只在组内对透明背景起作用），矩形外不变；差 0 |
+| 组不透明度 51% | 矩形内 (142,211,211)；差 1，大于 1 的 0 个 |
+| 隐藏组 | 矩形内回到原图 (24,165,165)（= 255 − 反相值）；差 0 |
+| 收起 / 展开组；新图层拖进组、再拖出到组上面 | 行列表分别为 Group 1 · Background / Group 1 · Layer 3（缩进）· Layer 1 · Background / Layer 3 · Group 1 · … |
+| 移动工具拖组 | 拖动中的画面与提交后相同；属性面板 X 300→362、Y 201→238；差 1 |
+| ⇧⌘G 解组，⌘Z | 组消失，差 0；撤销后组回来，差 1 |
+| 选中组用画笔 | 没有新的历史记录 |
+| 换新 Worker 后 Recover | 组、组内图层、Normal 51% 都在；差 1 |
+| `?cpu` 显示 | Ctrl+Alt+G 差 0；与 GPU 画面截图相比，只有矩形边缘 1 像素（81% 缩放下两种重采样不同）和笔刷光标不同 |
+
 **里程碑 12：崩溃恢复（SPEC-10）**：Worker 每一步先把新瓦片写进按内容寻址的 pack 并 `fsync`，再写 journal 记录。Worker 被杀掉后，后端会重启它；页面从 “worker exited” 或 `NOT_FOUND document …` 发现这一情况，对每个打开的文档调用 `document.recover`，原位替换，保留缩放和平移，并在状态栏说明恢复到第几步、撤销历史没有保留。下次启动时，Recover Documents 对话框列出上次没有关闭的文档，旧格式的 journal 标为不可恢复。
 
 | 检查 | 结果 |
@@ -181,7 +197,7 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 - CPU 显示（里程碑 11）没有实时预览：调整、滤镜、自由变换、移动的拖动过程看不到效果，确定后由 Worker 结果刷新；笔刷预览是把印点画成平涂圆，不是 GPU 的笔迹 mask；蚂蚁线是静止的。
 - 选区：没有 Reselect、Select and Mask、变换选区、快速蒙版、存储 / 载入选区（Alpha 通道）；魔棒没有抗锯齿；改画布 / 图像大小会丢掉选区。
 - 移动图层和自由变换丢弃画布外像素（PS 会保留）；自由变换不能只作用于选区内（移动工具已能，见 §5.9）；蒙版不能与图层取消链接。
-- 没有形状、钢笔、调整图层、图层样式、图层组；文字只有点文字（无段落文字、字符 / 段落面板）。
+- 没有形状、钢笔、调整图层、图层样式；图层组没有组蒙版、不能合并组（Merge Group）、不能多选图层一起成组，收起状态不进文档；文字只有点文字（无段落文字、字符 / 段落面板）。
 - 显存：图层页面按可见区域与显示级别驻留、按预算淘汰（里程碑 8）；蒙版变化时仍整块读入（有单独的较小预算）；缩小视图下的调整 / 笔刷 / 变换预览是在 L 级像素上近似（PS 同样如此），确定后由 Worker 回执刷新。变换提交后偶见一列瓦片边界的亮缝（合成纹理残留，下一次重新合成即消失，GPU 页面数据经 golden 校验无误，原因未定位）。Journal 没有检查点和压缩（里程碑 12）；插件；Agent 网关只保留入口（返回 501）。
 - 文档 `protocol.md` 是英文，其余是中文，后续统一。
 - Linux / Dopame OS 会话、Windows 均未运行。

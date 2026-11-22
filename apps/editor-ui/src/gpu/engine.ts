@@ -333,7 +333,7 @@ export class DocGpu implements DisplayBackend {
     this.#masks.frame = this.#frame
     const rect = this.#visible
     for (const meta of this.#order) {
-      if (!meta.visible) continue
+      if (!meta.visible || (meta.op ?? 'layer') !== 'layer') continue
       const slot = this.#slots.get(meta.id)
       if (slot === undefined) continue
       const transformed = this.#transforms.has(meta.id)
@@ -629,11 +629,20 @@ export class DocGpu implements DisplayBackend {
       order.length !== this.#order.length ||
       order.some((m, i) => {
         const o = this.#order[i]
-        return !o || o.id !== m.id || o.visible !== m.visible || o.opacity !== m.opacity || o.mode !== m.mode || o.mask !== m.mask
+        return (
+          !o ||
+          o.id !== m.id ||
+          o.visible !== m.visible ||
+          o.opacity !== m.opacity ||
+          o.mode !== m.mode ||
+          o.mask !== m.mask ||
+          o.op !== m.op ||
+          o.isolated !== m.isolated
+        )
       })
     this.#order = [...order]
     this.#activeId = activeId
-    for (const meta of order) this.slotOf(meta.id)
+    for (const meta of order) if ((meta.op ?? 'layer') === 'layer') this.slotOf(meta.id)
     if (changed) this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
@@ -1085,6 +1094,8 @@ export class DocGpu implements DisplayBackend {
       mu[base + 10] = transform?.smooth ? 1 : 0
       mu[base + 11] = meta.mask
       mf[base + 12] = meta.maskValue / 255
+      mu[base + 13] = meta.op === 'begin' ? 1 : meta.op === 'end' ? 2 : 0
+      mu[base + 14] = meta.isolated ? 1 : 0
       if (meta.id === this.#activeId) activeIndex = index
     })
     device.queue.writeBuffer(this.#metaBuffer, 0, metas)

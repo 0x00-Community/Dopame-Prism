@@ -194,7 +194,7 @@ export function Panel({ id, tabs, pages, grow }: { id: string; tabs: readonly st
   const active = useApp((s) => Math.min(s.tabs[id] ?? 0, tabs.length - 1))
   const page = pages[active]
   return (
-    <section className={grow ? 'panel grow' : 'panel'}>
+    <section className={grow ? 'panel grow' : 'panel'} data-panel={id}>
       <header className="panel-tabs">
         {tabs.map((t, i) => (
           <span key={t} className={i === active ? 'panel-tab active' : 'panel-tab'} onPointerDown={() => store.set((s) => ({ tabs: { ...s.tabs, [id]: i } }))}>
