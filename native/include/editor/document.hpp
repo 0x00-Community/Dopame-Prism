@@ -2,6 +2,7 @@
 
 #include "editor/adjust.hpp"
 #include "editor/blend.hpp"
+#include "editor/fill_layer.hpp"
 #include "editor/geometry.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_style.hpp"
@@ -47,6 +48,8 @@ struct Layer {
   std::shared_ptr<const LayerEffects> effects; // derived from pixels + mask + style by refresh_effects
   std::optional<ShapeSpec> shape;              // a shape layer: pixels rendered from this geometry
   std::uint64_t shape_version = 0;
+  std::optional<FillLayerSpec> fill_layer; // a fill layer: pixels rendered over the canvas from this spec
+  std::uint64_t fill_layer_version = 0;
   std::uint8_t locks = 0; // kLock* bits (protocol §5.14)
 };
 

@@ -274,6 +274,10 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   Layer &lower = c.state.layers[idx - 1];
   c.touched.insert(lower.id);
   lower.text.reset();
+  if (lower.fill_layer) {
+    lower.fill_layer.reset();
+    ++lower.fill_layer_version;
+  }
   if (lower.shape) {
     lower.shape.reset();
     ++lower.shape_version;
@@ -420,6 +424,10 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
   target.style.reset();
   ++target.style_version;
   target.effects.reset();
+  if (target.fill_layer) {
+    target.fill_layer.reset();
+    ++target.fill_layer_version;
+  }
   if (target.shape) {
     target.shape.reset();
     ++target.shape_version;

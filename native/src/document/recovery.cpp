@@ -326,6 +326,9 @@ Reply Kernel::recover(const Json &payload) {
     if (node.contains("shape") && node.at("shape").is_object()) {
       layer.shape = parse_shape(node.at("shape"));
     }
+    if (node.contains("fill_layer") && node.at("fill_layer").is_object()) {
+      layer.fill_layer = parse_fill_layer(node.at("fill_layer"));
+    }
     if (node.contains("style") && !node.at("style").is_null()) {
       layer.style = parse_style(node.at("style"));
       layer.style_version = 1;

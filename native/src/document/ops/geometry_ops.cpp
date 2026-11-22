@@ -73,7 +73,7 @@ void install_rasters(OpContext &c, std::vector<Raster> rasters, std::vector<Mask
   const IRect canvas{0, 0, width, height};
   for (std::size_t i = 0; i < rasters.size(); ++i) {
     Layer &l = c.state.layers[i];
-    l.raster = std::move(rasters[i]);
+    l.raster = l.fill_layer ? render_fill_layer(*l.fill_layer, width, height, c.pool) : std::move(rasters[i]);
     c.rects[l.id] = canvas;
     if (l.mask) {
       l.mask->grid = std::move(masks[i]);

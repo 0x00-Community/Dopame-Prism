@@ -110,6 +110,11 @@ void op_layer_rasterize(OpContext &c, const Json &op) {
     ++layer.shape_version;
     return;
   }
+  if (layer.fill_layer) {
+    layer.fill_layer.reset();
+    ++layer.fill_layer_version;
+    return;
+  }
   text_target(c, op);
   layer.text.reset();
 }

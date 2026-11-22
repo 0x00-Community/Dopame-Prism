@@ -509,3 +509,52 @@ TEST(recovery_checkpoint_crash_between_renames_keeps_a_complete_journal) {
   REQUIRE(rec.ok());
   CHECK(same_state(before, capture(second, rec.result()["document_id"].get<std::string>())));
 }
+
+TEST(recovery_keeps_fill_layers) {
+  Env env;
+  Json snap = env.create(64, 48);
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  REQUIRE(commit({{{"op", "fill_layer.create"},
+                   {"args", {{"fill", {{"kind", "gradient"}, {"style", "radial"}, {"from", {255, 0, 0}}}}}}}}));
+  REQUIRE(commit({{{"op", "selection.set"},
+                   {"target_id", ""},
+                   {"args",
+                    {{"mode", "replace"},
+                     {"shape", {{"kind", "rect"}, {"x", 8}, {"y", 8}, {"w", 20}, {"h", 20}}},
+                     {"antialias", false},
+                     {"feather", 0}}}},
+                  {{"op", "fill_layer.create"}, {"args", {{"fill", {{"kind", "solid"}, {"color", {10, 20, 30}}}}}}}}));
+  Expected before = capture(env, doc);
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  Expected after = capture(second, rec.result()["document_id"].get<std::string>());
+  CHECK(same_state(before, after));
+  REQUIRE(after.nodes.size() == 3);
+  CHECK_EQ(after.nodes[1]["fill_layer"], before.nodes[1]["fill_layer"]);
+  CHECK_EQ(after.nodes[2]["fill_layer"], before.nodes[2]["fill_layer"]);
+  CHECK_EQ(after.nodes[2]["kind"].get<std::string>(), std::string("fill"));
+  // Still a live fill layer: editing it works after recovery.
+  const std::string recovered = rec.result()["document_id"];
+  Json tx{{"schema_version", "1.0"},
+          {"transaction_id", "edit-fill"},
+          {"document_id", recovered},
+          {"expected_revision", after.revision},
+          {"origin", "human"},
+          {"label", "Fill"},
+          {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+          {"operations",
+           {{{"op", "fill_layer.update"},
+             {"target_id", after.nodes[2]["id"]},
+             {"args", {{"fill", {{"kind", "solid"}, {"color", {1, 2, 3}}}}}}}}}};
+  Call edit = second.call("edit.commit", {{"document_id", recovered}, {"transaction", tx}});
+  CHECK(edit.ok());
+}

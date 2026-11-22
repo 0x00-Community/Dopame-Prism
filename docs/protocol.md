@@ -172,6 +172,8 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `layer.group` | layer or group | `{name?, empty?: false, with?: [layer ids]}` puts a new pass-through group directly above the target and moves the target into it (Layer > Group Layers). With `empty: true` the group is created empty, beside the target. `with` (several layers selected; the target is the topmost): those layers move into the group too, below the target, keeping their stacking order; one inside the target or inside another listed layer moves with it; listing a group that contains the target → `INVALID_ARGUMENT` | — |
 | `shape.create` | — | `{shape: {kind: "rect" \| "rounded_rect" \| "ellipse", x, y, w, h, radius?, fill: [r,g,b]}, name?, index?}` new shape layer (§5.13), placed by the `layer.create` rule; default name Rectangle / Rounded Rectangle / Ellipse | — |
 | `shape.update` | shape layer | `{shape}` replaces the geometry and fill and renders the pixels again (another kind of layer → `INVALID_ARGUMENT`) | — |
+| `fill_layer.create` | — (document) | `{fill, name?, index?}` §5.17: a new fill layer (`kind: "fill"`); with a selection it gets a mask from it | — |
+| `fill_layer.update` | fill layer | `{fill}` §5.17: replaces the spec and renders the pixels again (another kind of layer, or pixels locked → `INVALID_ARGUMENT`) | — |
 | `layer.style.set` | raster or text layer | `{style: {drop_shadow?, stroke?, color_overlay?} \| null}` replaces the layer style (§5.12; `null` removes it). Groups and adjustment layers → `UNSUPPORTED` | — |
 | `layer.fill.set` | layer | `{fill}` 0..1, the fill opacity | — |
 | `adjustment.create` | — | `{kind, ...params (§5.7), name?, index?}` new adjustment layer, placed by the `layer.create` rule, with a reveal-all mask (Layer > New Adjustment Layer). Default name = the kind | — |
@@ -471,6 +473,10 @@ The snapshot lists `"paths": [{id, name, subpaths}]` (Paths panel order); `affec
 The path's area: every subpath is flattened (one segment per ~4 px of control polygon, 1–64 per curve; straight joins stay one segment), filled as a polygon (an open subpath as if closed; fewer than 3 points → nothing) with the selection rasterizer (§5.6, 4×4 samples when `antialias`), and the subpaths are united (Photoshop's "combine shapes"). `selection.from_path` combines that area with the selection by `mode`, then feathers; `path.fill` source-overs `color` through the area as coverage (with the layer locks of §5.14). Stroke Path is done by the page as `stroke.apply` dabs along the flattened path.
 
 Paths are part of history and the journal (recovered). PSD export does not write them yet.
+
+### 5.17 Fill layers (Layer > New Fill Layer)
+
+`fill` = `{kind: "solid", color: [r, g, b]}` or `{kind: "gradient", from, to, style: "linear" | "radial", angle (90°), scale (100 %, 10..150), reverse}` (the §5.12 Gradient Overlay fields and formula, with the canvas as the bounds `b`). The layer's pixels are the fill over the whole canvas (opaque); its snapshot node has `kind: "fill"` and `fill_layer` (the spec), and the default names are "Color Fill" / "Gradient Fill". Canvas Size, Crop and Image Size render it again over the new canvas; `layer.translate` moves only its mask (the fill covers the canvas wherever it is). Pixel-editing ops refuse it with `"rasterize the fill layer first"`; `layer.rasterize` and merging into it turn it into a raster layer. Masks, opacity, Fill, blend modes, styles, groups, duplicate and recovery behave as for raster layers. PSD saves it as pixels (reported as degraded). Pattern fills are not in v1.
 
 ## 6. Compositing (display and export)
 

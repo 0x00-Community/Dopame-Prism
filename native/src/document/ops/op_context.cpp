@@ -133,6 +133,9 @@ void require_raster(OpContext &c, std::size_t idx) {
   if (c.state.layers[idx].shape) {
     fail(StatusCode::InvalidArgument, "rasterize the shape layer first");
   }
+  if (c.state.layers[idx].fill_layer) {
+    fail(StatusCode::InvalidArgument, "rasterize the fill layer first");
+  }
 }
 
 bool layer_locked(const OpContext &c, std::size_t idx, std::uint8_t bit) {
@@ -297,7 +300,8 @@ void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_
     }
   }
   IRect before = layer.raster.bounds();
-  if (before.empty()) {
+  // A fill layer covers the canvas wherever it is: only its mask moves.
+  if (before.empty() || layer.fill_layer) {
     if (!moved_mask) {
       add_rect(c, layer.id, {});
     }

@@ -28,7 +28,9 @@ bool same_meta(const Layer &a, const Layer &b) {
   bool adjust = a.adjust.has_value() == b.adjust.has_value() && a.adjust_version == b.adjust_version;
   bool style = a.style.has_value() == b.style.has_value() && a.style_version == b.style_version && a.fill == b.fill;
   bool shape = a.shape.has_value() == b.shape.has_value() && a.shape_version == b.shape_version;
-  return masks && text && adjust && style && shape && a.name == b.name && a.visible == b.visible &&
+  bool fill_layer =
+      a.fill_layer.has_value() == b.fill_layer.has_value() && a.fill_layer_version == b.fill_layer_version;
+  return masks && text && adjust && style && shape && fill_layer && a.name == b.name && a.visible == b.visible &&
          a.opacity == b.opacity && a.blend == b.blend && a.group == b.group && a.pass_through == b.pass_through &&
          a.parent == b.parent && a.locks == b.locks;
 }
@@ -289,11 +291,12 @@ namespace {
 Json layer_json(const DocState &state, std::size_t i) {
   const Layer &layer = state.layers[i];
   Json out{{"id", layer.id},
-           {"kind", layer.group    ? "group"
-                    : layer.text   ? "text"
-                    : layer.adjust ? "adjustment"
-                    : layer.shape  ? "shape"
-                                   : "raster"},
+           {"kind", layer.group        ? "group"
+                    : layer.text       ? "text"
+                    : layer.adjust     ? "adjustment"
+                    : layer.shape      ? "shape"
+                    : layer.fill_layer ? "fill"
+                                       : "raster"},
            {"parent_id", layer.parent.empty() ? Json(nullptr) : Json(layer.parent)},
            {"name", layer.name},
            {"visible", layer.visible},
@@ -314,6 +317,9 @@ Json layer_json(const DocState &state, std::size_t i) {
                       {"all", (layer.locks & kLockAll) != 0}};
   if (layer.shape) {
     out["shape"] = shape_json(*layer.shape);
+  }
+  if (layer.fill_layer) {
+    out["fill_layer"] = fill_layer_json(*layer.fill_layer);
   }
   if (layer.style) {
     out["style"] = style_json(*layer.style);

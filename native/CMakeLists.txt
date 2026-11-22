@@ -44,6 +44,7 @@ add_library(editor_core STATIC
   src/document/adjust_args.cpp
   src/document/args.cpp
   src/document/shape_args.cpp
+  src/document/fill_layer.cpp
   src/document/path.cpp
   src/document/style_args.cpp
   src/document/document.cpp
@@ -118,6 +119,7 @@ add_executable(editor_tests
   tests/test_paths.cpp
   tests/test_select_modify.cpp
   tests/test_transform_selection.cpp
+  tests/test_fill_layers.cpp
   tests/test_groups.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
