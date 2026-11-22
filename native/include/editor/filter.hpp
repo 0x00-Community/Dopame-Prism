@@ -12,7 +12,7 @@ namespace editor {
 class ThreadPool;
 class Mask;
 
-enum class FilterKind : std::uint8_t { GaussianBlur, UnsharpMask, AddNoise };
+enum class FilterKind : std::uint8_t { GaussianBlur, UnsharpMask, AddNoise, BoxBlur, MotionBlur };
 
 struct FilterParams {
   FilterKind kind = FilterKind::GaussianBlur;
@@ -24,7 +24,15 @@ struct FilterParams {
   bool gaussian = false;
   bool monochromatic = false;
   std::uint32_t seed = 0;
+  // Motion Blur: the direction (degrees, counter-clockwise from +x) and the length
+  // (`radius` is unused); Box Blur uses round(radius).
+  double angle = 0.0;
+  int distance = 10;
 };
+
+// Motion Blur's sample offsets: a Bresenham line between the two endpoints
+// (+-round(distance / 2 * cos), -+round(distance / 2 * sin)); the page uses the same list.
+std::vector<std::pair<int, int>> motion_offsets(double angle, int distance);
 
 // The noise value Add Noise adds at (x, y) to channel `c` (0..2; monochromatic uses
 // 0 for all), in 8-bit levels before clamping.

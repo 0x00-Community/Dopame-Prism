@@ -112,6 +112,10 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::UnsharpMask;
   } else if (name == "add_noise") {
     kind = FilterKind::AddNoise;
+  } else if (name == "box_blur") {
+    kind = FilterKind::BoxBlur;
+  } else if (name == "motion_blur") {
+    kind = FilterKind::MotionBlur;
   } else {
     return false;
   }
@@ -192,6 +196,106 @@ IRect apply_noise(Raster &raster, const FilterParams &params, ThreadPool &pool, 
 
 }
 
+std::vector<std::pair<int, int>> motion_offsets(double angle, int distance) {
+  const double a = angle * 3.14159265358979323846 / 180.0;
+  const int ex = static_cast<int>(std::lround(distance / 2.0 * std::cos(a)));
+  const int ey = static_cast<int>(std::lround(-distance / 2.0 * std::sin(a)));
+  std::vector<std::pair<int, int>> out;
+  int x = -ex;
+  int y = -ey;
+  const int dx = std::abs(2 * ex);
+  const int dy = -std::abs(2 * ey);
+  const int sx = ex > 0 ? 1 : -1;
+  const int sy = ey > 0 ? 1 : -1;
+  int err = dx + dy;
+  while (true) {
+    out.emplace_back(x, y);
+    if (x == ex && y == ey) {
+      break;
+    }
+    const int e2 = 2 * err;
+    if (e2 >= dy) {
+      err += dy;
+      x += sx;
+    }
+    if (e2 <= dx) {
+      err += dx;
+      y += sy;
+    }
+  }
+  return out;
+}
+
+namespace {
+
+// Motion Blur: the premultiplied mean of the samples along the line (edges clamp),
+// un-premultiplied and stored like the Gaussian blur.
+IRect apply_motion(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const std::vector<std::pair<int, int>> offs = motion_offsets(params.angle, params.distance);
+  int reach = 0;
+  for (const auto &o : offs) {
+    reach = std::max({reach, std::abs(o.first), std::abs(o.second)});
+  }
+  const IRect canvas = raster.canvas();
+  IRect region = intersect(expand(raster.bounds(), reach), canvas);
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect src = intersect(expand(region, reach), canvas);
+  const std::size_t sstride = static_cast<std::size_t>(src.w) * 4;
+  std::vector<std::uint8_t> in(sstride * static_cast<std::size_t>(src.h));
+  read_pixels(raster, src, in.data(), sstride, pool);
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
+  const float inv = 1.0f / static_cast<float>(offs.size());
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      float acc[4] = {0, 0, 0, 0};
+      for (const auto &o : offs) {
+        const int sx = std::min(std::max(x + o.first, 0), canvas.w - 1) - src.x;
+        const int sy = std::min(std::max(y + o.second, 0), canvas.h - 1) - src.y;
+        const std::uint8_t *p = in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
+        const float a = unorm8(p[3]);
+        acc[0] += unorm8(p[0]) * a;
+        acc[1] += unorm8(p[1]) * a;
+        acc[2] += unorm8(p[2]) * a;
+        acc[3] += a;
+      }
+      float filtered[4];
+      for (float &v : acc) {
+        v *= inv;
+      }
+      if (acc[3] > 0.0f) {
+        filtered[0] = std::min(1.0f, acc[0] / acc[3]);
+        filtered[1] = std::min(1.0f, acc[1] / acc[3]);
+        filtered[2] = std::min(1.0f, acc[2] / acc[3]);
+      } else {
+        filtered[0] = filtered[1] = filtered[2] = 0.0f;
+      }
+      filtered[3] = acc[3];
+      const std::uint8_t *orig =
+          in.data() + static_cast<std::size_t>(y - src.y) * sstride + static_cast<std::size_t>(x - src.x) * 4;
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(orig, filtered, k, out.data() + ry * stride + static_cast<std::size_t>(x - region.x) * 4);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
+}
+
 int blur_taps(double radius) { return std::max(1, static_cast<int>(std::ceil(3.0 * radius))); }
 
 std::vector<float> blur_weights(double radius) {
@@ -214,10 +318,15 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   if (params.kind == FilterKind::AddNoise) {
     return apply_noise(raster, params, pool, selection);
   }
+  if (params.kind == FilterKind::MotionBlur) {
+    return apply_motion(raster, params, pool, selection);
+  }
   const IRect canvas = raster.canvas();
-  const int r = blur_taps(params.radius);
+  const bool box_kind = params.kind == FilterKind::BoxBlur;
+  const int box_r = static_cast<int>(std::lround(params.radius));
+  const int r = box_kind ? box_r : blur_taps(params.radius);
   const std::vector<float> w = blur_weights(params.radius);
-  const bool blur = params.kind == FilterKind::GaussianBlur;
+  const bool blur = params.kind == FilterKind::GaussianBlur || box_kind;
   IRect region = intersect(blur ? expand(raster.bounds(), r) : raster.bounds(), canvas);
   if (selection) {
     region = intersect(region, selection->bounds());
@@ -235,8 +344,11 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
     std::vector<std::uint8_t> in(static_cast<std::size_t>(src.w) * static_cast<std::size_t>(src.h) * 4);
     read_pixels(source, src, in.data(), static_cast<std::size_t>(src.w) * 4, pool);
     std::vector<float> h(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(src.h) * 4);
-    const bool boxes = params.radius >= kBoxSigma;
-    const std::vector<Box> plan = boxes ? box_plan(params.radius) : std::vector<Box>{};
+    // Box Blur: one box of radius r per direction; Gaussian from sigma 2: three boxes.
+    const bool boxes = box_kind || params.radius >= kBoxSigma;
+    const std::vector<Box> plan = box_kind ? std::vector<Box>{Box{box_r, box_r}}
+                                  : boxes  ? box_plan(params.radius)
+                                           : std::vector<Box>{};
     pool.parallel_for(static_cast<std::size_t>(src.h), [&](std::size_t sy) {
       const std::uint8_t *row = in.data() + sy * static_cast<std::size_t>(src.w) * 4;
       float *out = h.data() + sy * static_cast<std::size_t>(region.w) * 4;
@@ -251,11 +363,12 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
           a[static_cast<std::size_t>(x) * 4 + 2] = unorm8(p[2]) * al;
           a[static_cast<std::size_t>(x) * 4 + 3] = al;
         }
-        box_row(a.data(), b.data(), src.w, plan[0]);
-        box_row(b.data(), a.data(), src.w, plan[1]);
-        box_row(a.data(), b.data(), src.w, plan[2]);
-        std::copy(b.begin() + static_cast<std::ptrdiff_t>(region.x - src.x) * 4,
-                  b.begin() + static_cast<std::ptrdiff_t>(region.x - src.x + region.w) * 4, out);
+        for (const Box &box : plan) {
+          box_row(a.data(), b.data(), src.w, box);
+          a.swap(b);
+        }
+        std::copy(a.begin() + static_cast<std::ptrdiff_t>(region.x - src.x) * 4,
+                  a.begin() + static_cast<std::ptrdiff_t>(region.x - src.x + region.w) * 4, out);
         return;
       }
       for (int x = 0; x < region.w; ++x) {
@@ -276,10 +389,10 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
     });
     if (boxes) {
       std::vector<float> t(h.size());
-      box_columns(h.data(), t.data(), region.w, src.h, plan[0], pool);
-      box_columns(t.data(), h.data(), region.w, src.h, plan[1], pool);
-      box_columns(h.data(), t.data(), region.w, src.h, plan[2], pool);
-      h.swap(t);
+      for (const Box &box : plan) {
+        box_columns(h.data(), t.data(), region.w, src.h, box, pool);
+        h.swap(t);
+      }
     }
     std::vector<std::uint8_t> out(out_stride * static_cast<std::size_t>(rows));
     std::vector<std::uint8_t> sel;

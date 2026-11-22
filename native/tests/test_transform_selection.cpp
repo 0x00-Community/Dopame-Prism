@@ -421,3 +421,35 @@ TEST(add_noise_is_deterministic_and_bounded) {
   CHECK(mono);
   CHECK_EQ(noise(5.0, "uniform", false, 1).code(), std::string("INVALID_ARGUMENT"));
 }
+
+TEST(box_and_motion_blur_spread_a_dot) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 128, 128, 128, 0, 0, kW, kH), fill(bg, 255, 255, 255, 50, 40, 1, 1)}).ok());
+  // Box Blur radius 2: a 5 x 5 square at 128 + 127 / 25.
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "box_blur"}, {"radius", 2}})}).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 50, 40, 0) - 133) <= 1);
+  CHECK(std::abs(px(p, 52, 42, 0) - 133) <= 1);
+  CHECK_EQ(px(p, 53, 40, 0), 128);
+  CHECK_EQ(px(p, 50, 43, 0), 128);
+  d.undo();
+  // Motion Blur 0 degrees, distance 10: an 11 px horizontal streak at 128 + 127 / 11.
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "motion_blur"}, {"angle", 0}, {"distance", 10}})}).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 50, 40, 0) - 140) <= 1);
+  CHECK(std::abs(px(p, 45, 40, 0) - 140) <= 1);
+  CHECK(std::abs(px(p, 55, 40, 0) - 140) <= 1);
+  CHECK_EQ(px(p, 56, 40, 0), 128);
+  CHECK_EQ(px(p, 50, 41, 0), 128);
+  d.undo();
+  // 90 degrees: vertical.
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "motion_blur"}, {"angle", 90}, {"distance", 10}})}).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 50, 45, 0) - 140) <= 1);
+  CHECK_EQ(px(p, 51, 40, 0), 128);
+  CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "motion_blur"}, {"angle", 0}, {"distance", 0}})}).code(),
+           std::string("INVALID_ARGUMENT"));
+}

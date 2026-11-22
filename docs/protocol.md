@@ -224,7 +224,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `selection.from_path` | — (document) | `{path_id, mode?: "replace", feather?: 0, antialias?: true}` (Make Selection / Cmd-Enter) §5.16 | — |
 | `path.fill` | layer | `{path_id, color: [r,g,b,a]}` fills the path's area (the selection is not used) §5.16 | — |
 | `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
-| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise", radius?, amount?, threshold?, distribution?, monochromatic?, seed?}` §5.11 | — |
+| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?}` §5.11 | — |
 | `mask.add` | layer | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
 | `mask.delete` | layer | `{}` | — |
 | `mask.apply` | layer | `{}` multiplies the layer's alpha by the mask, then deletes the mask | — |
@@ -405,7 +405,11 @@ Destructive Filter menu commands on the target layer's pixels.
 |---|---|
 | `gaussian_blur` | `radius: 0.1..250` (px, Photoshop's Radius; σ = radius) |
 | `unsharp_mask` | `radius: 0.1..250`, `amount: 0..5` (Photoshop's Amount / 100), `threshold: 0..255` integer, default 0 |
+| `box_blur` | `radius: 1..2000` integer |
+| `motion_blur` | `angle: −360..360` (degrees, counter-clockwise from +x), `distance: 1..2000` integer px |
 | `add_noise` | `amount: 0.001..4` (Photoshop's Amount / 100), `distribution: "uniform" \| "gaussian"` (default uniform), `monochromatic` (false), `seed: 0..2³²−1` |
+
+**Box Blur**: the blur above with a single box of radius `r` per direction (the mean over a `(2r+1)²` square, edges clamped), region grown by `r`. **Motion Blur**: the premultiplied mean over the integer offsets of a Bresenham line from `(−e_x, −e_y)` to `(e_x, e_y)`, `e_x = lround(distance/2 · cos θ)`, `e_y = lround(−distance/2 · sin θ)` (samples clamped to the canvas), un-premultiplied and stored like the blur; region grown by the largest offset. The page computes the same offset list and its preview is bit-identical at 100 % display level (in-app check: max diff 0).
 
 **Add Noise**: on the layer bounds ∩ selection bounds, for pixels with alpha > 0: `o' = clamp(floor(o + n + 0.5), 0, 255)` per channel (alpha unchanged, mixed through the selection as above), with `n` from a hash so the page's preview is bit-identical: `h(v) = PCG(v)` (`s = v·747796405 + 2891336453; w = ((s >> ((s >> 28) + 4)) ^ s)·277803737; (w >> 22) ^ w`, 32-bit wrapping), `u(k) = (h(x + h(y + h(seed·16 + c·4 + k))) >> 8) / 2²⁴` (`c` the channel, 0 for all when monochromatic); uniform `n = (2u(0) − 1) · amount · 128`; gaussian `n = (u(0)+u(1)+u(2)+u(3) − 2) · √3 · amount · 64` (Irwin–Hall, so only adds and multiplies). The page draws a new seed each time the dialog opens.
 

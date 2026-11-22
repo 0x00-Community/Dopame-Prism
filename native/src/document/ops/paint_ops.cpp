@@ -372,9 +372,17 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   }
   FilterParams p;
   if (!parse_filter_kind(get_string(args, "kind"), p.kind)) {
-    fail(StatusCode::InvalidArgument, "kind must be gaussian_blur, unsharp_mask or add_noise");
+    fail(StatusCode::InvalidArgument, "kind must be gaussian_blur, unsharp_mask, add_noise, box_blur or motion_blur");
   }
-  if (p.kind == FilterKind::AddNoise) {
+  if (p.kind == FilterKind::MotionBlur) {
+    p.angle = get_number(args, "angle");
+    if (!(p.angle >= -360.0 && p.angle <= 360.0)) {
+      fail(StatusCode::InvalidArgument, "angle must be between -360 and 360");
+    }
+    p.distance = static_cast<int>(get_int_in(args, "distance", 1, 2000));
+  } else if (p.kind == FilterKind::BoxBlur) {
+    p.radius = static_cast<double>(get_int_in(args, "radius", 1, 2000));
+  } else if (p.kind == FilterKind::AddNoise) {
     p.amount = get_number(args, "amount");
     if (!(p.amount >= 0.001 && p.amount <= 4.0)) {
       fail(StatusCode::InvalidArgument, "amount must be between 0.001 and 4 (0.1 % to 400 %)");
