@@ -741,7 +741,7 @@ native/build/editor-bench --mask --iterations 7 --threads 1
 
 - 上传（Worker 内）：25 块 8 MiB 共 174–179 ms（每块含 SHA-256 校验与 `pwrite`）；commit 0.3 ms（哈希已边收边算完）。
 - 打开 = 解码 + 写瓦片 + journal 记录所有瓦片的 SHA-256（`hash_tiles`，线程池并行）。`sample` 火焰图（安静时的新 Worker）：解码（inflate + 反滤波 + 转换，单线程）142 个样本，SHA-256 130 个（分在 10 个线程上），`memmove` 51 个。
-- 导出峰值仍约 1.1–1.2 GiB：整画布合成（256 MiB）+ 行滤波结果（256 MiB）+ 图层瓦片 + 编码输出同时存在；按条带合成 + 编码可以再降，未做。
+- 导出按条带进行（`encode_png_bands`）：每条带约 16 MiB 的过滤数据，合成 → 行滤波 → 分段并行 deflate（每段用前 32 KiB 作字典），写成一个 IDAT 块直接追加到资产文件（`AssetStore::open_output / append / close_output`，边写边算 SHA-256）；首块带 zlib 头，末块带 adler32。16384² 单层：峰值 RSS 3690 → 1883 MiB（PNG + JPEG 都导出时），只导出 PNG 时 1136 MiB（只打开 1124 MiB，导出只多 12 MiB），PNG 编码 1246 → 793 ms；64 个 IDAT 的结果用 `sips`（ImageIO 校验 CRC / adler）解码与原图逐像素相同。JPEG 仍要整张 RGB（3 字节 / 像素，16K 为 768 MiB），因为 stb 的编码器只接受整图；按条带直接合成进 RGB，省掉了整张 RGBA。
 
 ## 8. Profile
 

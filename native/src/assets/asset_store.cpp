@@ -198,8 +198,8 @@ AssetStore::Entry &AssetStore::entry(const std::string &id) {
 
 AssetStore::Entry &AssetStore::uploading(const Json &payload) {
   Entry &e = entry(get_string(payload, "asset_id"));
-  if (e.ready) {
-    fail(StatusCode::InvalidArgument, "asset " + e.info.id + " is already committed");
+  if (e.ready || e.output) {
+    fail(StatusCode::InvalidArgument, "asset " + e.info.id + " is not an upload in progress");
   }
   return e;
 }
@@ -425,6 +425,56 @@ AssetInfo AssetStore::put(const std::string &name, const std::string &mime, cons
   AssetInfo info = e.info;
   entries_.emplace(e.info.id, std::move(e));
   return info;
+}
+
+std::string AssetStore::open_output(const std::string &name, const std::string &mime) {
+  sweep();
+  reserve(0);
+  Entry e;
+  e.info.id = "A" + std::to_string(++next_id_);
+  e.info.name = name;
+  e.info.mime = mime;
+  e.output = true;
+  e.expires = now() + kAssetLeaseMs;
+  e.fd = ::open(path_of(e).c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (e.fd < 0) {
+    fail(StatusCode::InternalError, "cannot create asset file: " + errno_text());
+  }
+  std::string id = e.info.id;
+  entries_.emplace(id, std::move(e));
+  return id;
+}
+
+void AssetStore::append(const std::string &id, const std::uint8_t *data, std::size_t size) {
+  Entry &e = entry(id);
+  if (!e.output || e.ready) {
+    fail(StatusCode::InternalError, "asset " + id + " is not an open output");
+  }
+  if (e.info.size + size > kMaxAssetBytes) {
+    fail(StatusCode::OutOfBudget, "output asset exceeds max_asset");
+  }
+  if (!write_at(e.fd, data, size, e.info.size)) {
+    fail(StatusCode::InternalError, "cannot write asset file: " + errno_text());
+  }
+  e.running.update(data, size);
+  e.info.size += size;
+}
+
+AssetInfo AssetStore::close_output(const std::string &id) {
+  Entry &e = entry(id);
+  if (!e.output || e.ready) {
+    fail(StatusCode::InternalError, "asset " + id + " is not an open output");
+  }
+  std::string part = path_of(e);
+  ::close(e.fd);
+  e.fd = -1;
+  e.ready = true;
+  if (::rename(part.c_str(), path_of(e).c_str()) != 0) {
+    e.ready = false;
+    fail(StatusCode::InternalError, "cannot publish asset file: " + errno_text());
+  }
+  e.info.sha256 = to_hex(e.running.finish());
+  return e.info;
 }
 
 MappedFile AssetStore::map(const std::string &id) {

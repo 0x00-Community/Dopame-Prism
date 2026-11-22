@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,12 @@ bool decode_png(const std::uint8_t *data, std::size_t size, Image &out, std::str
 ByteBuffer encode_png(const std::uint8_t *rgba, int width, int height, std::size_t stride, ThreadPool *pool);
 ByteBuffer encode_png_level(const std::uint8_t *rgba, int width, int height, std::size_t stride, ThreadPool *pool,
                             int level, PngTimings *timings);
+ByteBuffer encode_jpeg_rgb(const std::uint8_t *rgb, int width, int height, int quality);
 ByteBuffer encode_jpeg(const std::uint8_t *rgba, int width, int height, std::size_t stride, int quality);
+using BandSource = std::function<void(int y, int rows, std::uint8_t *rgba, std::size_t stride)>;
+using ByteSink = std::function<void(const std::uint8_t *data, std::size_t size)>;
+
+bool encode_png_bands(int width, int height, const BandSource &source, const ByteSink &sink, ThreadPool *pool,
+                      int level = kPngDefaultLevel, std::size_t band_bytes = std::size_t{16} << 20);
 ByteBuffer encode_png_stb(const std::uint8_t *rgba, int width, int height, std::size_t stride);
 }

@@ -495,20 +495,52 @@ Reply Kernel::export_asset(const Json &payload) {
   }
   const int w = doc.state.width;
   const int h = doc.state.height;
-  const std::size_t stride = static_cast<std::size_t>(w) * 4;
-  ByteBuffer encoded;
-  {
-    Blob pixels = make_blob(stride * static_cast<std::size_t>(h));
-    composite_region(visible_layers(doc), IRect{0, 0, w, h}, pixels.bytes(), stride, pool_);
-    encoded = format == "png" ? encode_png(pixels.bytes(), w, h, stride, &pool_)
-                              : encode_jpeg(pixels.bytes(), w, h, stride, static_cast<int>(quality));
-  }
-  if (encoded.empty()) {
-    fail(StatusCode::InternalError, format + " encoding failed");
-  }
+  const std::vector<CompositeLayer> layers = visible_layers(doc);
   const std::string ext = format == "png" ? ".png" : ".jpg";
-  AssetInfo info = assets_.put(get_string_or(payload, "name", doc.name + ext),
-                               format == "png" ? "image/png" : "image/jpeg", encoded.data(), encoded.size());
+  const std::string name = get_string_or(payload, "name", doc.name + ext);
+  AssetInfo info;
+  if (format == "png") {
+    const std::string id = assets_.open_output(name, "image/png");
+    try {
+      bool ok = encode_png_bands(
+          w, h,
+          [&](int y, int rows, std::uint8_t *rgba, std::size_t stride) {
+            composite_region(layers, IRect{0, y, w, rows}, rgba, stride, pool_);
+          },
+          [&](const std::uint8_t *data, std::size_t size) { assets_.append(id, data, size); }, &pool_);
+      if (!ok) {
+        fail(StatusCode::InternalError, "png encoding failed");
+      }
+      info = assets_.close_output(id);
+    } catch (...) {
+      assets_.release(id);
+      throw;
+    }
+  } else {
+    const std::size_t stride = static_cast<std::size_t>(w) * 4;
+    constexpr int kBand = 256;
+    ByteBuffer rgb(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3);
+    ByteBuffer band(stride * kBand);
+    for (int y = 0; y < h; y += kBand) {
+      const int rows = std::min(kBand, h - y);
+      composite_region(layers, IRect{0, y, w, rows}, band.data(), stride, pool_);
+      pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+        const std::uint8_t *src = band.data() + r * stride;
+        std::uint8_t *dst = rgb.data() + (static_cast<std::size_t>(y) + r) * static_cast<std::size_t>(w) * 3;
+        for (int x = 0; x < w; ++x) {
+          const unsigned a = src[x * 4 + 3];
+          for (int c = 0; c < 3; ++c) {
+            dst[x * 3 + c] = static_cast<std::uint8_t>((src[x * 4 + c] * a + 255u * (255u - a) + 127u) / 255u);
+          }
+        }
+      });
+    }
+    ByteBuffer encoded = encode_jpeg_rgb(rgb.data(), w, h, static_cast<int>(quality));
+    if (encoded.empty()) {
+      fail(StatusCode::InternalError, "jpeg encoding failed");
+    }
+    info = assets_.put(name, "image/jpeg", encoded.data(), encoded.size());
+  }
   Json result = asset_json(info);
   result["width"] = w;
   result["height"] = h;

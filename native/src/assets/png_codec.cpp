@@ -69,6 +69,14 @@ ByteBuffer encode_png_stb(const std::uint8_t *rgba, int width, int height, std::
   return out;
 }
 
+ByteBuffer encode_jpeg_rgb(const std::uint8_t *rgb, int width, int height, int quality) {
+  ByteBuffer out;
+  if (!stbi_write_jpg_to_func(append_bytes, &out, width, height, 3, rgb, std::clamp(quality, 1, 100))) {
+    out.clear();
+  }
+  return out;
+}
+
 ByteBuffer encode_jpeg(const std::uint8_t *rgba, int width, int height, std::size_t stride, int quality) {
   ByteBuffer rgb(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 3);
   for (int y = 0; y < height; ++y) {
@@ -81,11 +89,7 @@ ByteBuffer encode_jpeg(const std::uint8_t *rgba, int width, int height, std::siz
       }
     }
   }
-  ByteBuffer out;
-  if (!stbi_write_jpg_to_func(append_bytes, &out, width, height, 3, rgb.data(), std::clamp(quality, 1, 100))) {
-    out.clear();
-  }
-  return out;
+  return encode_jpeg_rgb(rgb.data(), width, height, quality);
 }
 
 #if defined(EDITOR_HAVE_ZLIB)
@@ -315,6 +319,94 @@ ByteBuffer encode_png(const std::uint8_t *rgba, int width, int height, std::size
   return encode_png_level(rgba, width, height, stride, pool, kPngDefaultLevel, nullptr);
 }
 
+bool encode_png_bands(int width, int height, const BandSource &source, const ByteSink &sink, ThreadPool *pool,
+                      int level, std::size_t band_bytes) {
+  const std::size_t row_bytes = static_cast<std::size_t>(width) * 4;
+  const std::size_t line = row_bytes + 1;
+  constexpr std::size_t kDict = 32768;
+  const int band_rows = static_cast<int>(std::max<std::size_t>(16, band_bytes / line));
+  const std::size_t rows_per_part = std::max<std::size_t>(1, kChunkTarget / line);
+  ByteBuffer rgba(row_bytes * static_cast<std::size_t>(std::min(band_rows, height)));
+  ByteBuffer prev_row(row_bytes);
+  ByteBuffer filtered(kDict + line * static_cast<std::size_t>(std::min(band_rows, height)));
+  std::size_t prefix = 0;
+  uLong adler = 1;
+  {
+    ByteBuffer head;
+    static const std::uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    head.insert(head.end(), kSignature, kSignature + 8);
+    std::uint8_t ihdr[13];
+    put_be32(ihdr, static_cast<std::uint32_t>(width));
+    put_be32(ihdr + 4, static_cast<std::uint32_t>(height));
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    ihdr[10] = 0;
+    ihdr[11] = 0;
+    ihdr[12] = 0;
+    append_chunk(head, "IHDR", ihdr, sizeof(ihdr));
+    sink(head.data(), head.size());
+  }
+  for (int y0 = 0; y0 < height; y0 += band_rows) {
+    const int rows = std::min(band_rows, height - y0);
+    const bool first = y0 == 0;
+    const bool last = y0 + rows == height;
+    source(y0, rows, rgba.data(), row_bytes);
+    std::uint8_t *band = filtered.data() + prefix;
+    const std::size_t band_parts = (static_cast<std::size_t>(rows) + rows_per_part - 1) / rows_per_part;
+    run_parallel(pool, (static_cast<std::size_t>(rows) + 15) / 16, [&](std::size_t b) {
+      for (std::size_t r = b * 16; r < std::min(static_cast<std::size_t>(rows), (b + 1) * 16); ++r) {
+        const std::uint8_t *row = rgba.data() + r * row_bytes;
+        const std::uint8_t *above = r > 0 ? row - row_bytes : (first ? nullptr : prev_row.data());
+        filter_row(row, above, row_bytes, band + r * line);
+      }
+    });
+    std::memcpy(prev_row.data(), rgba.data() + static_cast<std::size_t>(rows - 1) * row_bytes, row_bytes);
+    std::vector<DeflatePart> parts(band_parts);
+    run_parallel(pool, band_parts, [&](std::size_t i) {
+      const std::size_t start = prefix + i * rows_per_part * line;
+      const std::size_t end = prefix + std::min(static_cast<std::size_t>(rows), (i + 1) * rows_per_part) * line;
+      deflate_part(filtered.data(), start, end - start, last && i + 1 == band_parts, level, parts[i]);
+    });
+    ByteBuffer data;
+    std::size_t total = (first ? 2 : 0) + (last ? 4 : 0);
+    for (const DeflatePart &part : parts) {
+      if (!part.ok) {
+        return false;
+      }
+      total += part.bytes.size();
+    }
+    data.reserve(total);
+    if (first) {
+      data.push_back(0x78);
+      data.push_back(0x9c);
+    }
+    for (const DeflatePart &part : parts) {
+      data.insert(data.end(), part.bytes.begin(), part.bytes.end());
+      adler = adler32_combine(adler, part.adler, static_cast<z_off_t>(part.input));
+    }
+    if (last) {
+      std::uint8_t trailer[4];
+      put_be32(trailer, static_cast<std::uint32_t>(adler));
+      data.insert(data.end(), trailer, trailer + 4);
+    }
+    if (data.size() > static_cast<std::size_t>(INT32_MAX)) {
+      return false;
+    }
+    ByteBuffer chunk;
+    chunk.reserve(data.size() + 12);
+    append_chunk(chunk, "IDAT", data.data(), data.size());
+    sink(chunk.data(), chunk.size());
+    const std::size_t used = prefix + static_cast<std::size_t>(rows) * line;
+    const std::size_t keep = std::min(kDict, used);
+    std::memmove(filtered.data(), filtered.data() + used - keep, keep);
+    prefix = keep;
+  }
+  ByteBuffer tail;
+  append_chunk(tail, "IEND", nullptr, 0);
+  sink(tail.data(), tail.size());
+  return true;
+}
+
 #else
 
 ByteBuffer encode_png_level(const std::uint8_t *rgba, int width, int height, std::size_t stride, ThreadPool *pool,
@@ -328,6 +420,18 @@ ByteBuffer encode_png_level(const std::uint8_t *rgba, int width, int height, std
 ByteBuffer encode_png(const std::uint8_t *rgba, int width, int height, std::size_t stride, ThreadPool *pool) {
   (void)pool;
   return encode_png_stb(rgba, width, height, stride);
+}
+
+bool encode_png_bands(int width, int height, const BandSource &source, const ByteSink &sink, ThreadPool *pool,
+                      int level, std::size_t band_bytes) {
+  (void)pool;
+  (void)level;
+  (void)band_bytes;
+  ByteBuffer rgba(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
+  source(0, height, rgba.data(), static_cast<std::size_t>(width) * 4);
+  ByteBuffer png = encode_png_stb(rgba.data(), width, height, static_cast<std::size_t>(width) * 4);
+  sink(png.data(), png.size());
+  return !png.empty();
 }
 
 #endif

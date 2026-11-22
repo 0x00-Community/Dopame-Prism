@@ -66,6 +66,9 @@ public:
   Blob read(const Json &payload, Json &result);
   void release(const std::string &id);
   AssetInfo put(const std::string &name, const std::string &mime, const std::uint8_t *data, std::size_t size);
+  std::string open_output(const std::string &name, const std::string &mime);
+  void append(const std::string &id, const std::uint8_t *data, std::size_t size);
+  AssetInfo close_output(const std::string &id);
   MappedFile map(const std::string &id);
   const AssetInfo &info(const std::string &id);
   void sweep();
@@ -78,6 +81,7 @@ private:
   struct Entry {
     AssetInfo info;
     bool ready = false;
+    bool output = false;
     int fd = -1;
     std::size_t chunk_bytes = 0;
     std::vector<bool> received;

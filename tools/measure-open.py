@@ -60,6 +60,7 @@ def main():
     ap.add_argument('--export', default='png,jpeg')
     ap.add_argument('--vmmap', action='store_true')
     ap.add_argument('--hold', type=float, default=0)
+    ap.add_argument('--save', default='')
     args = ap.parse_args()
     size = os.path.getsize(args.image)
     w = Worker(args.worker)
@@ -108,10 +109,15 @@ def main():
         rows.append((f'document.export {fmt} ({out["size"] / 2**20:.1f} MiB)', reply['worker_ms'], footprint(w.proc.pid)))
         read_ms = 0.0
         got = 0
+        saved = open(os.path.join(args.save, f'export.{fmt}'), 'wb') if args.save else None
         while got < out['size']:
             r, data = w.call('asset.read', {'asset_id': out['asset_id'], 'offset': got, 'length': 16 << 20})
             read_ms += r['worker_ms']
             got += len(data)
+            if saved:
+                saved.write(data)
+        if saved:
+            saved.close()
         rows.append((f'asset.read {fmt} (sum)', read_ms, footprint(w.proc.pid)))
         w.call('asset.release', {'asset_id': out['asset_id']})
     w.call('document.close', {'document_id': doc})
