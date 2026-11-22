@@ -31,6 +31,7 @@ import {
   ThresholdDialog,
   UnsharpMaskDialog,
   AddNoiseDialog,
+  NewGuideDialog,
   FillDialog,
   TrimDialog,
   BoxBlurDialog,
@@ -149,6 +150,9 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'l' && store.doc) return store.set({ dialog: 'levels' }), true
     if (key === 'm' && store.doc) return store.set({ dialog: 'curves' }), true
     if (key === 'r') return store.set({ rulers: !store.state.rulers }), true
+    if (e.code === 'Semicolon' && e.shiftKey) return store.set({ snap: !store.state.snap }), true
+    if (e.code === 'Semicolon' && e.altKey) return store.set({ lockGuides: !store.state.lockGuides }), true
+    if (e.code === 'Semicolon') return store.set({ showGuides: !store.state.showGuides }), true
     if (key === '0') return actions.fit(), true
     if (key === '1') return actions.actualPixels(), true
     if (key === '=' || key === '+') return actions.zoomAt(2), true
@@ -237,6 +241,7 @@ export function App() {
       {dialog === 'gaussianBlur' ? <GaussianBlurDialog /> : null}
       {dialog === 'unsharpMask' ? <UnsharpMaskDialog /> : null}
       {dialog === 'addNoise' ? <AddNoiseDialog /> : null}
+      {dialog === 'newGuide' ? <NewGuideDialog /> : null}
       {dialog === 'fill' ? <FillDialog /> : null}
       {dialog === 'trim' ? <TrimDialog /> : null}
       {dialog === 'boxBlur' ? <BoxBlurDialog /> : null}

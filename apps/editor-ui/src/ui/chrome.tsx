@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
+import { clearGuides } from '../core/guides.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { STYLE_PAGES } from '../core/styles.ts'
 import { rgbToHex, store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
@@ -283,6 +284,12 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Fit on Screen', keys: '⌘0', run: () => actions.fit(), disabled: !hasDoc },
         { label: '100%', keys: '⌘1', run: actions.actualPixels, disabled: !hasDoc },
         { label: 'Rulers', keys: '⌘R', check: s.rulers, run: () => store.set({ rulers: !s.rulers }) },
+        'separator',
+        { label: 'Guides', keys: '⌘;', check: s.showGuides, run: () => store.set({ showGuides: !s.showGuides }) },
+        { label: 'Snap', keys: '⇧⌘;', check: s.snap, run: () => store.set({ snap: !s.snap }) },
+        { label: 'Lock Guides', keys: '⌥⌘;', check: s.lockGuides, run: () => store.set({ lockGuides: !s.lockGuides }) },
+        { label: 'Clear Guides', run: () => store.doc && clearGuides(store.doc), disabled: !hasDoc },
+        { label: 'New Guide…', run: () => store.set({ dialog: 'newGuide' }), disabled: !hasDoc },
         'separator',
         { label: 'Performance HUD', check: s.hud, run: () => store.set({ hud: !s.hud }) },
       ],

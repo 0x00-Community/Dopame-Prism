@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { discardJournals, recoverJournals } from '../core/recovery.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
+import { addGuide } from '../core/guides.ts'
 import { Check } from './chrome.tsx'
 import { defaultAdjustment } from '../core/adjustments.ts'
 import type { Adjustment, AdjustKind, FilterPreview } from '../core/types.ts'
@@ -178,6 +179,43 @@ export function TrimDialog() {
           {side('bottom', 'Bottom')}
           {side('left', 'Left')}
           {side('right', 'Right')}
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// View > New Guide… (orientation, position in px).
+export function NewGuideDialog() {
+  const [axis, setAxis] = useState<'h' | 'v'>('h')
+  const [text, setText] = useState('0')
+  const ok = () => {
+    const doc = store.doc
+    const v = Math.round(Number(text))
+    store.set({ dialog: null })
+    if (doc && Number.isFinite(v)) {
+      addGuide(doc, axis, v)
+      store.set({ showGuides: true })
+    }
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">New Guide</div>
+        <div className="dialog-body column adjust">
+          <span className="muted">Orientation</span>
+          <Check label="Horizontal" checked={axis === 'h'} onChange={() => setAxis('h')} />
+          <Check label="Vertical" checked={axis === 'v'} onChange={() => setAxis('v')} />
+          <Field label="Position:">
+            <input className="props-input" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} /> px
+          </Field>
         </div>
         <div className="dialog-actions">
           <button onPointerUp={close}>Cancel</button>

@@ -111,6 +111,7 @@ export interface AppState {
     | 'gaussianBlur'
     | 'unsharpMask'
     | 'addNoise'
+    | 'newGuide'
     | 'fill'
     | 'trim'
     | 'boxBlur'
@@ -124,6 +125,12 @@ export interface AppState {
   readonly status: string
   readonly hud: boolean
   readonly rulers: boolean
+  // Guides: per document id; the one being dragged (`index` set when an existing one moves).
+  readonly guides: Readonly<Record<string, import('./guides.ts').Guides>>
+  readonly showGuides: boolean
+  readonly snap: boolean
+  readonly lockGuides: boolean
+  readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly index?: number } | null
   // `selection`: Free Transform of the selected pixels only (protocol §5.5);
   // `outline`: Select > Transform Selection (the selection only, no pixels).
   readonly transform: (TransformParts & { readonly layerId: string; readonly selection?: boolean; readonly outline?: boolean }) | null
@@ -176,6 +183,11 @@ class Store {
     status: 'Starting…',
     hud: false,
     rulers: true,
+    guides: {},
+    showGuides: true,
+    snap: true,
+    lockGuides: false,
+    guideDrag: null,
     transform: null,
     crop: null,
     compat: null,

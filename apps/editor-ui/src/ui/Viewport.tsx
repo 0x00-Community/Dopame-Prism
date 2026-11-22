@@ -15,6 +15,8 @@ import { bounds as textBounds } from '../tools/text.ts'
 import { SelectionOverlay } from './SelectionOverlay.tsx'
 import { PathOverlay } from './PathOverlay.tsx'
 import { TransformOverlay } from './TransformOverlay.tsx'
+import { GuideOverlay } from './GuideOverlay.tsx'
+import { guideAt, moveGuide, snapShift, snapValue } from '../core/guides.ts'
 import { Icon } from './widgets.tsx'
 
 interface Gesture {
@@ -377,16 +379,16 @@ export function Viewport() {
     }
     if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape') {
       const shape = active === 'rectangle' ? 'rect' : active === 'roundedRect' ? 'rounded_rect' : 'ellipse'
-      const sx = Math.round(start.x)
-      const sy = Math.round(start.y)
+      const sx = Math.round(snapValue(d, 'x', start.x))
+      const sy = Math.round(snapValue(d, 'y', start.y))
       const fill = store.state.fg
       const radius = store.state.shapeRadius
       let box: { x: number; y: number; w: number; h: number } | null = null
       return {
         move: (ev) => {
           const p = toDoc(d, canvas, ev)
-          let dx = Math.round(p.x) - sx
-          let dy = Math.round(p.y) - sy
+          let dx = Math.round(snapValue(d, 'x', p.x)) - sx
+          let dy = Math.round(snapValue(d, 'y', p.y)) - sy
           if (ev.shiftKey) {
             const side = Math.max(Math.abs(dx), Math.abs(dy))
             dx = Math.sign(dx || 1) * side
@@ -431,15 +433,17 @@ export function Viewport() {
         }
       }
       const kind = active === 'marquee' ? 'rect' : 'ellipse'
-      const snap = (v: number) => (kind === 'rect' ? Math.round(v) : v)
-      const sx = snap(start.x)
-      const sy = snap(start.y)
+      const round = (v: number) => (kind === 'rect' ? Math.round(v) : v)
+      const snapX = (v: number) => round(snapValue(d, 'x', v))
+      const snapY = (v: number) => round(snapValue(d, 'y', v))
+      const sx = snapX(start.x)
+      const sy = snapY(start.y)
       let box: { x: number; y: number; w: number; h: number } | null = null
       return {
         move: (ev) => {
           const p = toDoc(d, canvas, ev)
-          let dx = snap(p.x) - sx
-          let dy = snap(p.y) - sy
+          let dx = snapX(p.x) - sx
+          let dy = snapY(p.y) - sy
           if (ev.shiftKey && !e.shiftKey) {
             const side = Math.max(Math.abs(dx), Math.abs(dy))
             dx = Math.sign(dx || 1) * side
@@ -606,10 +610,37 @@ export function Viewport() {
         },
       }
     }
+    // Move tool over a guide (unlocked, shown): drag it; dropped off the canvas, it goes.
+    const guideHit = active === 'move' && !store.state.lockGuides ? guideAt(d, start.x, start.y) : null
+    if (guideHit) {
+      let pos = guideHit.axis === 'h' ? Math.round(start.y) : Math.round(start.x)
+      store.set({ guideDrag: { axis: guideHit.axis, pos, index: guideHit.index } })
+      return {
+        move: (ev) => {
+          const p = toDoc(d, canvas, ev)
+          pos = guideHit.axis === 'h' ? Math.round(p.y) : Math.round(p.x)
+          store.set({ guideDrag: { axis: guideHit.axis, pos, index: guideHit.index } })
+        },
+        up: () => {
+          store.set({ guideDrag: null })
+          const size = guideHit.axis === 'h' ? d.snapshot.height : d.snapshot.width
+          moveGuide(d, guideHit.axis, guideHit.index, pos < 0 || pos > size ? null : pos)
+        },
+      }
+    }
     if (active === 'move') {
       let dx = 0
       let dy = 0
       const moving = d.selectedTop
+      // Snap the moved layers' edges and centre onto guides and the canvas edges.
+      const movingBounds = moving.map((id) => d.layers.find((n) => n.id === id)?.bounds).filter((b): b is NonNullable<typeof b> => !!b && b.w > 0 && b.h > 0)
+      const mb = movingBounds.length
+        ? (() => {
+            const x = Math.min(...movingBounds.map((b) => b.x))
+            const y = Math.min(...movingBounds.map((b) => b.y))
+            return { x, y, w: Math.max(...movingBounds.map((b) => b.x + b.w)) - x, h: Math.max(...movingBounds.map((b) => b.y + b.h)) - y }
+          })()
+        : null
       const carried = [...new Set(moving.flatMap((id) => pixelSubtree(d.layers, id)))]
       const offset = (x: number, y: number) => {
         for (const id of carried) d.display.setOffset(id, x, y)
@@ -619,6 +650,10 @@ export function Viewport() {
           const p = toDoc(d, canvas, ev)
           dx = Math.round(p.x - start.x)
           dy = Math.round(p.y - start.y)
+          if (mb) {
+            dx += snapShift(d, 'x', [mb.x + dx, mb.x + mb.w / 2 + dx, mb.x + mb.w + dx])
+            dy += snapShift(d, 'y', [mb.y + dy, mb.y + mb.h / 2 + dy, mb.y + mb.h + dy])
+          }
           if (ev.shiftKey) {
             if (Math.abs(dx) > Math.abs(dy)) dy = 0
             else dx = 0
@@ -780,6 +815,7 @@ export function Viewport() {
         <TransformOverlay />
         <SelectionOverlay />
         <PathOverlay />
+        <GuideOverlay />
         <CropOverlay />
         <TextOverlay />
         {rulers ? <Rulers point={docPoint} /> : null}

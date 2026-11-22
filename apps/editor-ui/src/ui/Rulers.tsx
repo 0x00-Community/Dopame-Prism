@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
-import { useDoc } from '../core/store.ts'
+import { addGuide } from '../core/guides.ts'
+import { store, useDoc } from '../core/store.ts'
 
 export const RULER = 16
 const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]
@@ -83,10 +84,37 @@ export function Rulers({ point }: { point: { x: number; y: number } | null }) {
     draw(left.current, false, viewport.height, doc.view.zoom, doc.view.panY, point?.y ?? null)
   })
   if (!doc) return null
+  // Dragging out of a ruler makes a guide (top ruler: horizontal, left: vertical); it
+  // is kept if released over the view, past the ruler.
+  const dragGuide = (axis: 'h' | 'v') => (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return
+    const wrap = e.currentTarget.parentElement
+    if (!wrap) return
+    const box = wrap.getBoundingClientRect()
+    const dpr = viewport.dpr
+    const at = (ev: { clientX: number; clientY: number }) =>
+      axis === 'h'
+        ? Math.round(((ev.clientY - box.top) * dpr - doc.view.panY) / (doc.view.zoom * dpr))
+        : Math.round(((ev.clientX - box.left) * dpr - doc.view.panX) / (doc.view.zoom * dpr))
+    const move = (ev: PointerEvent) => store.set({ guideDrag: { axis, pos: at(ev) } })
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      store.set({ guideDrag: null })
+      const past = axis === 'h' ? ev.clientY - box.top > RULER : ev.clientX - box.left > RULER
+      if (past) {
+        addGuide(doc, axis, at(ev))
+        store.set({ showGuides: true })
+      }
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    move(e.nativeEvent)
+  }
   return (
     <>
-      <canvas ref={top} className="ruler top" />
-      <canvas ref={left} className="ruler left" />
+      <canvas ref={top} className="ruler top" onPointerDown={dragGuide('h')} />
+      <canvas ref={left} className="ruler left" onPointerDown={dragGuide('v')} />
       <div className="ruler-corner" />
     </>
   )
