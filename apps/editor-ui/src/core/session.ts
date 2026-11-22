@@ -206,7 +206,14 @@ export class DocumentSession {
 
   #pushLayers(): void {
     this.gpu.setLayers(
-      this.snapshot.nodes.map((n) => ({ id: n.id, visible: n.visible, opacity: n.opacity, mode: BLEND_INDEX[n.blend_mode] ?? 0, mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0 })),
+      this.snapshot.nodes.map((n) => ({
+        id: n.id,
+        visible: n.visible,
+        opacity: n.opacity,
+        mode: BLEND_INDEX[n.blend_mode] ?? 0,
+        mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0,
+        maskValue: n.mask?.default ?? 255,
+      })),
       this.activeLayerId,
     )
   }
@@ -319,14 +326,14 @@ export class DocumentSession {
     snapshot: Snapshot,
     rects: Receipt['affected']['rects'],
     skip: string | null,
-  ): Promise<Array<{ layer: string; rect: Rect; bytes: Uint8Array | null; generation: number }>> {
-    const out: Array<{ layer: string; rect: Rect; bytes: Uint8Array | null; generation: number }> = []
+  ): Promise<Array<{ layer: string; rect: Rect; bytes: Uint8Array | null; generation: number; value: number }>> {
+    const out: Array<{ layer: string; rect: Rect; bytes: Uint8Array | null; generation: number; value: number }> = []
     const full = { x: 0, y: 0, w: snapshot.width, h: snapshot.height }
     const jobs: Array<() => Promise<void>> = []
     for (const node of snapshot.nodes) {
       const known = this.#layerMaskGen.get(node.id)
       if (!node.mask) {
-        if (known !== undefined) out.push({ layer: node.id, rect: full, bytes: null, generation: -1 })
+        if (known !== undefined) out.push({ layer: node.id, rect: full, bytes: null, generation: -1, value: 255 })
         continue
       }
       if (known === node.mask.generation || node.id === skip) continue
@@ -342,20 +349,20 @@ export class DocumentSession {
           for (let r = 0; r < got.h; r++) bytes.set(reply.bin.subarray(r * got.w, (r + 1) * got.w), (got.y - region.y + r) * region.w + (got.x - region.x))
         })
       }
-      out.push({ layer: node.id, rect: region, bytes, generation: node.mask.generation })
+      out.push({ layer: node.id, rect: region, bytes, generation: node.mask.generation, value: node.mask.default })
     }
     await runLimited(jobs, PARALLEL)
     return out
   }
 
-  #setLayerMasks(masks: ReadonlyArray<{ layer: string; rect: Rect; bytes: Uint8Array | null; generation: number }>): void {
+  #setLayerMasks(masks: ReadonlyArray<{ layer: string; rect: Rect; bytes: Uint8Array | null; generation: number; value: number }>): void {
     for (const m of masks) {
       if (!m.bytes) {
         this.#layerMaskGen.delete(m.layer)
         this.maskThumbs.delete(m.layer)
         continue
       }
-      this.gpu.uploadMask(m.layer, m.rect, m.bytes)
+      this.gpu.uploadMask(m.layer, m.rect, m.bytes, m.value)
       this.#layerMaskGen.set(m.layer, m.generation)
     }
   }

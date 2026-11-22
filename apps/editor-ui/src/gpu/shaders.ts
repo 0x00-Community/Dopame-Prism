@@ -283,6 +283,7 @@ struct LayerMeta {
   t: vec2<f32>,
   interp: u32,
   pad: u32,
+  maskValue: f32,
 }
 
 ${COMPOSITE_PARAMS.wgsl}
@@ -324,17 +325,17 @@ fn selAtL(q: vec2<i32>) -> f32 {
 
 ${LAYER_AT}
 
-fn maskAt(slot: u32, l: u32, q: vec2<i32>) -> f32 {
+fn maskAt(slot: u32, l: u32, q: vec2<i32>, fallback: f32) -> f32 {
   for (var k = l; k < 5u; k++) {
     let qk = q >> vec2<u32>(k - l);
     let e = maskTable[entryIndex(slot, k, qk)];
     if (e == MISSING) { continue; }
-    if (e == 0u) { return 1.0; }
+    if (e == 0u) { return fallback; }
     let page = e - 1u;
     if (k == 0u) { return textureLoad(masks, cellXY(page, qk), sheetOf(page), 0).r; }
     return textureLoad(maskLevels, cellXY(page, qk), sheetOf(page), 0).r;
   }
-  return 1.0;
+  return fallback;
 }
 
 fn strokeAt(q: vec2<i32>) -> f32 {
@@ -434,7 +435,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       src = vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a);
     }
     if (m.pad != 0u) {
-      var nm = maskAt(m.slot, P.level, q);
+      var nm = maskAt(m.slot, P.level, q, m.maskValue);
       if (i == P.activeIndex && P.tool != 0u && P.editMask == 1u) {
         let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
         nm = nm + (P.gray - nm) * s;

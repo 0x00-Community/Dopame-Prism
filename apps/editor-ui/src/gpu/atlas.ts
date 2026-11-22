@@ -83,7 +83,7 @@ class PagePool {
   #sheets = 1
   #free: number[] = []
   #next = 0
-  #fillBuffer: GPUBuffer
+  #fillBuffers = new Map<number, GPUBuffer>()
   #warned = false
 
   constructor(device: GPUDevice, format: 'rgba8unorm' | 'r8unorm', fill: number, usage: number, budget: number) {
@@ -95,9 +95,18 @@ class PagePool {
     this.#usage = usage | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING
     this.texture = this.#create(1)
     this.#resizeMeta(PAGES_PER_SHEET)
-    this.#fillBuffer = device.createBuffer({ label: `${format} page fill`, size: TILE * TILE * this.bpp, usage: GPUBufferUsage.COPY_SRC, mappedAtCreation: true })
-    new Uint8Array(this.#fillBuffer.getMappedRange()).fill(fill)
-    this.#fillBuffer.unmap()
+  }
+
+  #fillBuffer(value: number): GPUBuffer {
+    let buffer = this.#fillBuffers.get(value)
+    if (!buffer) {
+      const size = TILE * TILE * this.bpp
+      buffer = this.device.createBuffer({ label: `${this.format} page fill ${value}`, size, usage: GPUBufferUsage.COPY_SRC, mappedAtCreation: true })
+      new Uint8Array(buffer.getMappedRange()).fill(value)
+      buffer.unmap()
+      this.#fillBuffers.set(value, buffer)
+    }
+    return buffer
   }
 
   get inUse(): number {
@@ -160,19 +169,21 @@ class PagePool {
     this.#free.push(page)
   }
 
-  fillPages(pages: readonly number[]): void {
+  fillPages(pages: readonly number[], value = this.fill): void {
     if (pages.length === 0) return
     const encoder = this.device.createCommandEncoder({ label: 'fill pages' })
+    const buffer = this.#fillBuffer(value)
     for (const page of pages) {
       const c = cellOf(page)
-      encoder.copyBufferToTexture({ buffer: this.#fillBuffer, bytesPerRow: TILE * this.bpp }, { texture: this.texture, origin: { x: c.x, y: c.y, z: c.sheet } }, { width: TILE, height: TILE })
+      const origin = { x: c.x, y: c.y, z: c.sheet }
+      encoder.copyBufferToTexture({ buffer, bytesPerRow: TILE * this.bpp }, { texture: this.texture, origin }, { width: TILE, height: TILE })
     }
     this.device.queue.submit([encoder.finish()])
   }
 
   destroy(): void {
     this.texture.destroy()
-    this.#fillBuffer.destroy()
+    for (const buffer of this.#fillBuffers.values()) buffer.destroy()
   }
 }
 
@@ -290,7 +301,7 @@ export class PageAtlas {
     }
   }
 
-  #claim(level: number, indices: readonly number[], fill: readonly boolean[]): void {
+  #claim(level: number, indices: readonly number[], fill: readonly boolean[], value = this.fill): void {
     if (indices.length === 0) return
     const pool = this.#pool(level)
     const pages = pool.allocate(indices.length, (needed) => this.#evict(level, needed))
@@ -302,7 +313,7 @@ export class PageAtlas {
       pool.used[page] = this.frame
       if (fill[i]) toFill.push(page)
     })
-    pool.fillPages(toFill)
+    pool.fillPages(toFill, value)
     this.#dirty = true
   }
 
@@ -316,7 +327,7 @@ export class PageAtlas {
       else if (e === 0) claim.push(index)
       else this.#pool(level).used[e - 1] = this.frame
     }
-    this.#claim(level, claim, claim.map(() => true))
+    this.#claim(level, claim, claim.map(() => true), this.fillOf(slot))
     return missing
   }
 
@@ -379,8 +390,21 @@ export class PageAtlas {
     this.unpin(slot)
   }
 
+  readonly #slotFill = new Map<number, number>()
+
+  fillOf(slot: number): number {
+    return this.#slotFill.get(slot) ?? this.fill
+  }
+
+  setSlotFill(slot: number, value: number): boolean {
+    if (this.fillOf(slot) === value) return false
+    this.#slotFill.set(slot, value)
+    return true
+  }
+
   write(slot: number, rect: Rect, data: Uint8Array, stride: number, width = this.#width, height = this.#height, level = 0): void {
     const pool = this.#pool(level)
+    const fill = this.fillOf(slot)
     const writes: Array<{ t: TileSpan; offset: number }> = []
     const claims: number[] = []
     const fills: boolean[] = []
@@ -389,7 +413,7 @@ export class PageAtlas {
       const full = t.rect.w === TILE && t.rect.h === TILE
       const index = this.index(slot, level, t.tx, t.ty)
       const e = this.#cpu[index]!
-      if (isUniform(data, offset, stride, t.rect.w * this.#srcBpp, t.rect.h, this.fill) && (full || e === 0)) {
+      if (isUniform(data, offset, stride, t.rect.w * this.#srcBpp, t.rect.h, fill) && (full || e === 0)) {
         if (full) this.drop(slot, t.tx, t.ty, level)
         continue
       }
@@ -399,7 +423,7 @@ export class PageAtlas {
       } else pool.used[e - 1] = this.frame
       writes.push({ t, offset })
     }
-    this.#claim(level, claims, fills)
+    this.#claim(level, claims, fills, fill)
     const queue = this.device.queue
     for (const { t, offset } of writes) {
       const c = cellOf(this.page(slot, t.tx, t.ty, level) - 1)
@@ -427,14 +451,34 @@ export class PageAtlas {
     const [w, h] = this.#dims(level)
     const claim: number[] = []
     const ready: TileSpan[] = []
+    const n = 2 ** level
+    const [w0, h0] = this.#dims(0)
+    const tiles0x = Math.ceil(w0 / TILE)
+    const tiles0y = Math.ceil(h0 / TILE)
     for (const t of tilesOf(rect, w, h)) {
       const index = this.index(slot, level, t.tx, t.ty)
       const e = this.#cpu[index]!
       if (e === MISSING) continue
+      let stored = false
+      let missing = false
+      for (let sy = t.ty * n; sy < Math.min(tiles0y, (t.ty + 1) * n) && !stored; sy++) {
+        for (let sx = t.tx * n; sx < Math.min(tiles0x, (t.tx + 1) * n); sx++) {
+          const s = this.#cpu[this.index(slot, 0, sx, sy)]!
+          if (s === MISSING) missing = true
+          else if (s !== 0) {
+            stored = true
+            break
+          }
+        }
+      }
+      if (!stored) {
+        if (!missing) this.drop(slot, t.tx, t.ty, level)
+        continue
+      }
       if (e === 0) claim.push(index)
       ready.push(t)
     }
-    this.#claim(level, claim, claim.map(() => true))
+    this.#claim(level, claim, claim.map(() => true), this.fillOf(slot))
     return ready
   }
 

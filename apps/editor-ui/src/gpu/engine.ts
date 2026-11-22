@@ -19,6 +19,7 @@ export interface LayerGpuMeta {
   readonly opacity: number
   readonly mode: number
   readonly mask: 0 | 1 | 2
+  readonly maskValue: number
 }
 
 export interface FloatMove {
@@ -62,7 +63,7 @@ export interface ViewState {
   readonly time: number
 }
 
-const META_STRIDE = 48
+const META_STRIDE = 64
 const STROKE_PAGE_BYTES = 256 * 256 * 4
 const STROKE_PAGES_INITIAL = 16
 const LOAD_LANES = 6
@@ -445,14 +446,17 @@ export class DocGpu {
   #downsample(encoder: GPUCommandEncoder, kind: PageKind, slot: number, rect: Rect): void {
     const atlas = this.#atlas(kind)
     const device = this.engine.device
+    const levels: Array<{ level: number; r: Rect }> = []
     for (let level = 1; level < LEVELS; level++) {
       const r = levelRect(rect, level)
-      if (atlas.claimLevel(slot, level, r).length === 0) continue
+      if (atlas.claimLevel(slot, level, r).length > 0) levels.push({ level, r })
+    }
+    for (const { level, r } of levels) {
       const data = new ArrayBuffer(48)
       const u = new Uint32Array(data)
       const f = new Float32Array(data)
       u.set([r.x, r.y, r.w, r.h, this.width, this.height, slot, level, kind === 'mask' ? 1 : 0], 0)
-      f[9] = kind === 'mask' ? 1 : 0
+      f[9] = kind === 'mask' ? atlas.fillOf(slot) / 255 : 0
       const uniform = device.createBuffer({ label: 'downsample', size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
       device.queue.writeBuffer(uniform, 0, data)
       this.#retired.push(uniform)
@@ -558,8 +562,9 @@ export class DocGpu {
     atlas.copyOut(slot, rect, this.width, this.height, (src, at, size) => encoder.copyTextureToTexture(src, { texture: dst, origin: { x: at.x, y: at.y } }, size))
   }
 
-  uploadMask(id: string, rect: Rect, bytes: Uint8Array): void {
+  uploadMask(id: string, rect: Rect, bytes: Uint8Array, value: number): void {
     const slot = this.slotOf(id)
+    if (this.#masks.setSlotFill(slot, value)) this.#masks.markMissing(slot, { x: 0, y: 0, w: this.width, h: this.height }, null)
     this.#masks.write(slot, rect, bytes, rect.w, this.width, this.height)
     this.#downsampleNow('mask', slot, rect)
     this.markDirty(rect)
@@ -580,9 +585,10 @@ export class DocGpu {
     for (let y = 0; y < rect.h; y++) out.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * bpp), y * rect.w * bpp)
     buffer.unmap()
     buffer.destroy()
-    if (atlas.fill !== 0) {
+    const fill = slot === undefined ? atlas.fill : atlas.fillOf(slot)
+    if (fill !== 0) {
       for (const r of absent) {
-        for (let y = r.y - rect.y; y < r.y - rect.y + r.h; y++) out.fill(atlas.fill, (y * rect.w + (r.x - rect.x)) * bpp, (y * rect.w + (r.x - rect.x) + r.w) * bpp)
+        for (let y = r.y - rect.y; y < r.y - rect.y + r.h; y++) out.fill(fill, (y * rect.w + (r.x - rect.x)) * bpp, (y * rect.w + (r.x - rect.x) + r.w) * bpp)
       }
     }
     return out
@@ -1107,6 +1113,7 @@ export class DocGpu {
       mf.set([inv[0]!, inv[1]!, inv[2]!, inv[3]!, inv[4]!, inv[5]!], base + 4)
       mu[base + 10] = transform?.smooth ? 1 : 0
       mu[base + 11] = meta.mask
+      mf[base + 12] = meta.maskValue / 255
       if (meta.id === this.#activeId) activeIndex = index
     })
     device.queue.writeBuffer(this.#metaBuffer, 0, metas)
