@@ -1,6 +1,5 @@
 #include "editor/layer_style.hpp"
 
-#include "editor/filter.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/thread_pool.hpp"
@@ -62,37 +61,103 @@ struct Scratch {
   }
 };
 
-// Separable Gaussian (sigma) of a w*h plane, zero outside.
-void blur_plane(std::vector<float> &p, int w, int h, double sigma, ThreadPool &pool) {
-  const std::vector<float> weights = blur_weights(sigma);
-  const int r = static_cast<int>(weights.size() / 2);
-  std::vector<float> tmp(p.size(), 0.0f);
+// Radii of three box blurs whose succession approximates a Gaussian of `sigma`
+// (Kutskir's "boxes for Gauss": widths w and w + 2 so the variances add up).
+std::array<int, 3> box_radii(double sigma) {
+  const double ideal = std::sqrt(12.0 * sigma * sigma / 3.0 + 1.0);
+  int wl = static_cast<int>(std::floor(ideal));
+  if (wl % 2 == 0) {
+    --wl;
+  }
+  const int wu = wl + 2;
+  const double m = std::round((12.0 * sigma * sigma - 3.0 * wl * wl - 12.0 * wl - 9.0) / (-4.0 * wl - 4.0));
+  std::array<int, 3> r{};
+  for (int i = 0; i < 3; ++i) {
+    r[static_cast<std::size_t>(i)] = ((i < m ? wl : wu) - 1) / 2;
+  }
+  return r;
+}
+
+// One horizontal box blur of radius r (zero outside), O(1) per pixel.
+void box_rows(const float *src, float *dst, int w, int h, int r, ThreadPool &pool) {
+  const float scale = 1.0f / static_cast<float>(2 * r + 1);
   pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
-    const float *row = p.data() + y * static_cast<std::size_t>(w);
-    float *out = tmp.data() + y * static_cast<std::size_t>(w);
-    for (int x = 0; x < w; ++x) {
-      float acc = 0.0f;
-      const int lo = std::max(-r, -x);
-      const int hi = std::min(r, w - 1 - x);
-      for (int i = lo; i <= hi; ++i) {
-        acc += row[x + i] * weights[static_cast<std::size_t>(i + r)];
-      }
-      out[x] = acc;
+    const float *in = src + y * static_cast<std::size_t>(w);
+    float *out = dst + y * static_cast<std::size_t>(w);
+    double acc = 0.0;
+    for (int x = 0; x <= std::min(r, w - 1); ++x) {
+      acc += in[x];
     }
-  });
-  pool.parallel_for(static_cast<std::size_t>(w), [&](std::size_t x) {
-    for (int y = 0; y < h; ++y) {
-      float acc = 0.0f;
-      const int lo = std::max(-r, -y);
-      const int hi = std::min(r, h - 1 - y);
-      for (int i = lo; i <= hi; ++i) {
-        acc += tmp[static_cast<std::size_t>(y + i) * static_cast<std::size_t>(w) + x] *
-               weights[static_cast<std::size_t>(i + r)];
+    for (int x = 0; x < w; ++x) {
+      out[x] = static_cast<float>(acc) * scale;
+      const int add = x + r + 1;
+      const int sub = x - r;
+      if (add < w) {
+        acc += in[add];
       }
-      p[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x] = acc;
+      if (sub >= 0) {
+        acc -= in[sub];
+      }
     }
   });
 }
+
+// One vertical box blur of radius r, 64 columns at a time so every step reads a
+// contiguous run of a row instead of striding down a column.
+void box_cols(const float *src, float *dst, int w, int h, int r, ThreadPool &pool) {
+  constexpr int kBlock = 64;
+  const float scale = 1.0f / static_cast<float>(2 * r + 1);
+  const std::size_t blocks = static_cast<std::size_t>((w + kBlock - 1) / kBlock);
+  const std::size_t stride = static_cast<std::size_t>(w);
+  pool.parallel_for(blocks, [&](std::size_t b) {
+    const int x0 = static_cast<int>(b) * kBlock;
+    const int n = std::min(kBlock, w - x0);
+    double acc[kBlock] = {};
+    for (int y = 0; y <= std::min(r, h - 1); ++y) {
+      const float *row = src + static_cast<std::size_t>(y) * stride + x0;
+      for (int i = 0; i < n; ++i) {
+        acc[i] += row[i];
+      }
+    }
+    for (int y = 0; y < h; ++y) {
+      float *out = dst + static_cast<std::size_t>(y) * stride + x0;
+      for (int i = 0; i < n; ++i) {
+        out[i] = static_cast<float>(acc[i]) * scale;
+      }
+      const int add = y + r + 1;
+      const int sub = y - r;
+      if (add < h) {
+        const float *row = src + static_cast<std::size_t>(add) * stride + x0;
+        for (int i = 0; i < n; ++i) {
+          acc[i] += row[i];
+        }
+      }
+      if (sub >= 0) {
+        const float *row = src + static_cast<std::size_t>(sub) * stride + x0;
+        for (int i = 0; i < n; ++i) {
+          acc[i] -= row[i];
+        }
+      }
+    }
+  });
+}
+
+// Gaussian-like blur (sigma) of a w*h plane, zero outside: three box blurs per
+// direction, so the cost does not grow with the shadow size.
+}
+
+void gaussian_like_blur(std::vector<float> &p, int w, int h, double sigma, ThreadPool &pool) {
+  std::vector<float> tmp(p.size());
+  for (int r : box_radii(sigma)) {
+    if (r <= 0) {
+      continue;
+    }
+    box_rows(p.data(), tmp.data(), w, h, r, pool);
+    box_cols(tmp.data(), p.data(), w, h, r, pool);
+  }
+}
+
+namespace {
 
 // Distances (not squared) from every pixel to the nearest pixel where `feature` is true.
 std::vector<float> distances(const std::vector<float> &alpha, int w, int h, bool to_inside, ThreadPool &pool) {
@@ -264,7 +329,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
       }
     }
     if (s.size - choke >= 1) {
-      blur_plane(d, r.w, r.h, (s.size - choke) / 3.0, pool);
+      gaussian_like_blur(d, r.w, r.h, (s.size - choke) / 3.0, pool);
     }
     const double a = s.angle * kPi / 180.0;
     const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));

@@ -89,4 +89,8 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
 // w*h grid in place: 0 = feature, a large value elsewhere. Exposed for tests.
 void squared_distance_transform(std::vector<float> &grid, int w, int h, ThreadPool &pool);
 
+// The drop shadow's blur: three box blurs per direction approximating a Gaussian of
+// `sigma` (zero outside the plane), constant cost per pixel. Exposed for tests.
+void gaussian_like_blur(std::vector<float> &plane, int w, int h, double sigma, ThreadPool &pool);
+
 }

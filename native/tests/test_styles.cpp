@@ -321,3 +321,29 @@ TEST(styles_fill_opacity_round_trips_through_psd) {
   CHECK(std::abs(node["fill"].get<double>() - 153.0 / 255.0) < 1e-9);
   CHECK(std::abs(node["opacity"].get<double>() - 204.0 / 255.0) < 1e-9);
 }
+
+TEST(styles_shadow_blur_approximates_a_gaussian) {
+  ThreadPool pool(4);
+  for (double sigma : {2.0, 7.0, 25.0}) {
+    // A vertical edge on a plane tall enough that the middle row sees no top/bottom.
+    const int w = 600;
+    const int h = static_cast<int>(10 * sigma) + 3;
+    std::vector<float> plane(static_cast<std::size_t>(w) * h);
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        plane[static_cast<std::size_t>(y) * w + x] = x < w / 2 ? 1.0f : 0.0f;
+      }
+    }
+    gaussian_like_blur(plane, w, h, sigma, pool);
+    const float *row = plane.data() + static_cast<std::size_t>(h / 2) * w;
+    double worst = 0.0;
+    for (int x = static_cast<int>(4 * sigma); x < w - static_cast<int>(4 * sigma); ++x) {
+      const double ideal = 0.5 * std::erfc((x + 0.5 - w / 2.0) / (sigma * std::sqrt(2.0)));
+      worst = std::max(worst, std::abs(row[x] - ideal));
+    }
+    if (worst > 0.03) {
+      std::fprintf(stderr, "sigma %.1f: worst %.4f\n", sigma, worst);
+    }
+    CHECK(worst <= 0.03);
+  }
+}
