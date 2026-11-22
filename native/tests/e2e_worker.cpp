@@ -295,9 +295,8 @@ void session(const std::string &worker_path) {
   };
   expect(mask.json["ok"] == true && mask.json["result"]["format"] == "r8" && mask.json["result"]["stride"] == 200 &&
              mask.binary.size() == 200 * 100 && m(200, 150) == 255 && m(100, 100) == 0 && m(299, 199) == 0 &&
-             m(100, 150) == 255 && std::any_of(mask.binary.begin(), mask.binary.end(), [](std::uint8_t v) {
-               return v > 0 && v < 255;
-             }),
+             m(100, 150) == 255 &&
+             std::any_of(mask.binary.begin(), mask.binary.end(), [](std::uint8_t v) { return v > 0 && v < 255; }),
          "selection.read returns the r8 mask");
   Json row150{{"x", 0}, {"y", 150}, {"w", 640}, {"h", 1}};
   Response row_before = call(w, "layer.read", {{"document_id", doc}, {"layer_id", ink}, {"rect", row150}});
@@ -437,9 +436,9 @@ void session(const std::string &worker_path) {
              post_mask.binary.size() == mid_mask.binary.size() &&
              std::equal(post_mask.binary.begin(), post_mask.binary.end(), mid_mask.binary.begin()),
          "commit canvas.crop keeps pixels, mask and selection bit-identical");
-  Json type_attr{{"content", "Dopame"}, {"font", "Inter"}, {"size", 32},       {"color", {200, 10, 10}},
-                 {"x", 40},             {"y", 60},         {"align", "left"}, {"leading", 38.4},
-                 {"antialias", true}};
+  Json type_attr{{"content", "Dopame"},    {"font", "Inter"}, {"size", 32},
+                 {"color", {200, 10, 10}}, {"x", 40},         {"y", 60},
+                 {"align", "left"},        {"leading", 38.4}, {"antialias", true}};
   std::vector<std::uint8_t> glyph_px(static_cast<std::size_t>(6) * 4 * 4, 0);
   for (std::size_t i = 0; i < glyph_px.size(); i += 4) {
     glyph_px[i] = 200;

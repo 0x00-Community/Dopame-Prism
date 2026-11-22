@@ -75,9 +75,9 @@ TEST(service_handshake_and_envelope) {
   int found = 0;
   for (const Json &op : caps.result()["ops"]) {
     found += op == "fill.flood" || op == "gradient.apply" || op == "canvas.resize" || op == "image.resize" ||
-             op == "canvas.crop"
-         ? 1
-         : 0;
+                     op == "canvas.crop"
+                 ? 1
+                 : 0;
   }
   CHECK_EQ(found, 5);
   CHECK_EQ(env.call("job.cancel", {{"job_id", "j1"}}).result()["cancelled"].get<bool>(), false);

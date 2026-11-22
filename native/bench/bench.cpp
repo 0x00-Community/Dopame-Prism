@@ -638,8 +638,8 @@ SelectionShape bench_ellipse() {
 }
 
 SelectionPtr select_ellipse(double feather, ThreadPool &pool) {
-  return apply_coverage(nullptr, rasterize_shape(bench_ellipse(), true, 4000, 3000, pool), feather,
-                        SelectMode::Replace, pool);
+  return apply_coverage(nullptr, rasterize_shape(bench_ellipse(), true, 4000, 3000, pool), feather, SelectMode::Replace,
+                        pool);
 }
 
 FloodParams wand_params(int tolerance, bool contiguous) {
@@ -682,9 +682,9 @@ int selection_bench(Bench &b, int iterations, const std::string &loop, double se
   }
   SelectionPtr sharp = select_ellipse(0.0, b.pool);
   SelectionPtr soft = select_ellipse(40.0, b.pool);
-  std::printf("ellipse 3600x2700 in 4000x3000: bounds %d,%d %dx%d; feather 40 bounds %d,%d %dx%d\n",
-              sharp->bounds().x, sharp->bounds().y, sharp->bounds().w, sharp->bounds().h, soft->bounds().x,
-              soft->bounds().y, soft->bounds().w, soft->bounds().h);
+  std::printf("ellipse 3600x2700 in 4000x3000: bounds %d,%d %dx%d; feather 40 bounds %d,%d %dx%d\n", sharp->bounds().x,
+              sharp->bounds().y, sharp->bounds().w, sharp->bounds().h, soft->bounds().x, soft->bounds().y,
+              soft->bounds().w, soft->bounds().h);
   time_op("selection.set ellipse 4000x3000 antialias", iterations, [&] { select_ellipse(0.0, b.pool); });
   time_op("selection.set ellipse 4000x3000 feather 40", iterations, [&] { select_ellipse(40.0, b.pool); });
   time_op("selection.feather 40 of that ellipse", iterations, [&] { feather_selection(*sharp, 40.0, b.pool); });
@@ -1016,11 +1016,11 @@ int adjust_bench(Bench &b, int iterations, const std::string &loop, double secon
                  {"from", {0, 0, 0, 255}},
                  {"to", {255, 255, 255, 255}},
                  {"channel", "mask"}}}};
-  Json sel_op{{"op", "selection.set"},
-              {"target_id", ""},
-              {"args",
-               {{"mode", "replace"},
-                {"shape", {{"kind", "ellipse"}, {"x", 200}, {"y", 150}, {"w", 3600}, {"h", 2700}}}}}};
+  Json sel_op{
+      {"op", "selection.set"},
+      {"target_id", ""},
+      {"args",
+       {{"mode", "replace"}, {"shape", {{"kind", "ellipse"}, {"x", 200}, {"y", 150}, {"w", 3600}, {"h", 2700}}}}}};
   b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, Json::array({mask_op, grad_op, sel_op}))}});
   ++rev;
   auto crop_loop = [&](const char *label, int x, int y, int cw, int ch) {

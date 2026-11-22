@@ -18,8 +18,8 @@ namespace {
 
 bool same_meta(const Layer &a, const Layer &b) {
   bool masks = a.mask.has_value() == b.mask.has_value() && (!a.mask || a.mask->enabled == b.mask->enabled);
-  bool text = a.text.has_value() == b.text.has_value() && a.text_version == b.text_version &&
-              (!a.text || *a.text == *b.text);
+  bool text =
+      a.text.has_value() == b.text.has_value() && a.text_version == b.text_version && (!a.text || *a.text == *b.text);
   return masks && text && a.name == b.name && a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend;
 }
 
@@ -270,12 +270,8 @@ Json affected_json(const Affected &affected) {
                          {"w", r.second.w},
                          {"h", r.second.h}});
   }
-  return Json{{"objects", affected.objects},
-              {"created", affected.created},
-              {"deleted", affected.deleted},
-              {"structure", affected.structure},
-              {"rects", std::move(rects)},
-              {"selection", affected.selection}};
+  return Json{{"objects", affected.objects},     {"created", affected.created}, {"deleted", affected.deleted},
+              {"structure", affected.structure}, {"rects", std::move(rects)},   {"selection", affected.selection}};
 }
 
 }

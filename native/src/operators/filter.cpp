@@ -243,7 +243,8 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
             const float o = unorm8(orig[c]) * 255.0f;
             const float b = std::floor(filtered[c] * 255.0f + 0.5f);
             const float d = o - b;
-            const float v = std::fabs(d) >= static_cast<float>(params.threshold) ? o + static_cast<float>(params.amount) * d : o;
+            const float v =
+                std::fabs(d) >= static_cast<float>(params.threshold) ? o + static_cast<float>(params.amount) * d : o;
             filtered[c] = std::min(255.0f, std::max(0.0f, v)) / 255.0f;
           }
           filtered[3] = unorm8(orig[3]);

@@ -466,7 +466,10 @@ TEST(service_level_reads_box_filter_premultiplied) {
     const int n = 1 << level;
     const int lw = (w + n - 1) / n;
     const int lh = (h + n - 1) / n;
-    Call r = env.call("layer.read", {{"document_id", doc}, {"layer_id", layer}, {"level", level}, {"rect", {{"x", 0}, {"y", 0}, {"w", 4096}, {"h", 4096}}}});
+    Call r = env.call("layer.read", {{"document_id", doc},
+                                     {"layer_id", layer},
+                                     {"level", level},
+                                     {"rect", {{"x", 0}, {"y", 0}, {"w", 4096}, {"h", 4096}}}});
     REQUIRE(r.ok());
     CHECK_EQ(r.result()["rect"]["w"].get<int>(), lw);
     CHECK_EQ(r.result()["rect"]["h"].get<int>(), lh);
@@ -500,12 +503,15 @@ TEST(service_level_reads_box_filter_premultiplied) {
     }
     CHECK_EQ(bad, 0);
   }
-  Call masked = env.commit(doc, opened.result()["revision"].get<std::uint64_t>(), Json::array({{{"op", "mask.add"}, {"target_id", layer}, {"args", {{"from", "reveal_all"}}}}}));
+  Call masked =
+      env.commit(doc, opened.result()["revision"].get<std::uint64_t>(),
+                 Json::array({{{"op", "mask.add"}, {"target_id", layer}, {"args", {{"from", "reveal_all"}}}}}));
   REQUIRE(masked.ok());
   Call m1 = env.call("mask.read", {{"document_id", doc}, {"layer_id", layer}, {"level", 3}});
   REQUIRE(m1.ok());
   CHECK_EQ(m1.result()["rect"]["w"].get<int>(), 125);
   CHECK_EQ(m1.result()["rect"]["h"].get<int>(), 88);
   CHECK(std::all_of(m1.binary.bytes(), m1.binary.bytes() + m1.binary.size, [](std::uint8_t v) { return v == 255; }));
-  CHECK_EQ(env.call("layer.read", {{"document_id", doc}, {"layer_id", layer}, {"level", 5}}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.call("layer.read", {{"document_id", doc}, {"layer_id", layer}, {"level", 5}}).code(),
+           std::string("INVALID_ARGUMENT"));
 }

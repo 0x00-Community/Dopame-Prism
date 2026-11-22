@@ -534,10 +534,11 @@ TEST(service_canvas_crop_moves_layers_masks_selection) {
   std::string doc = snap["document_id"];
   std::string bg = snap["nodes"][0]["id"];
   std::string top = add_layer(env, doc, 0, nullptr);
-  Json grad{{"kind", "radial"}, {"x0", 120}, {"y0", 90}, {"x1", 260}, {"y1", 90},
-            {"from", {255, 0, 30, 255}}, {"to", {0, 90, 255, 40}}};
-  REQUIRE(env.commit(doc, 1, {op("gradient.apply", top, grad), rect_sel(70, 60, 90, 50),
-                              op("mask.add", top, {{"from", "selection"}}), rect_sel(40, 30, 200, 120)})
+  Json grad{{"kind", "radial"},      {"x0", 120}, {"y0", 90}, {"x1", 260}, {"y1", 90}, {"from", {255, 0, 30, 255}},
+            {"to", {0, 90, 255, 40}}};
+  REQUIRE(env.commit(doc, 1,
+                     {op("gradient.apply", top, grad), rect_sel(70, 60, 90, 50),
+                      op("mask.add", top, {{"from", "selection"}}), rect_sel(40, 30, 200, 120)})
               .ok());
   Bytes top_before = env.read_layer(doc, top);
   Bytes bg_before = env.read_layer(doc, bg);
@@ -583,8 +584,7 @@ TEST(service_canvas_crop_moves_layers_masks_selection) {
   REQUIRE(clipped.ok());
   CHECK(clipped.result()["snapshot"]["width"] == 20 && clipped.result()["snapshot"]["height"] == 10);
   CHECK(env.read_layer(doc, top) == sub_rect(top_after, 200, 4, 0, 90, 20, 10));
-  CHECK(clipped.result()["snapshot"]["selection"].is_null() ||
-        !clipped.result()["snapshot"].contains("selection") ||
+  CHECK(clipped.result()["snapshot"]["selection"].is_null() || !clipped.result()["snapshot"].contains("selection") ||
         clipped.result()["snapshot"]["selection"]["bounds"]["h"] == 10);
 
   Json whole_crop = {op("canvas.crop", "", {{"x", -5}, {"y", 0}, {"w", 100}, {"h", 10}})};

@@ -16,9 +16,8 @@ Json op(const std::string &name, const std::string &target, Json args = Json::ob
 }
 
 Json text_attr(const std::string &content, int x, int y) {
-  return Json{{"content", content}, {"font", "Inter"}, {"size", 24},       {"color", {10, 20, 30}},
-              {"x", x},             {"y", y},          {"align", "left"}, {"leading", 28.8},
-              {"antialias", true}};
+  return Json{{"content", content}, {"font", "Inter"}, {"size", 24},       {"color", {10, 20, 30}}, {"x", x}, {"y", y},
+              {"align", "left"},    {"leading", 28.8}, {"antialias", true}};
 }
 
 Json rect(int x, int y, int w, int h) { return Json{{"x", x}, {"y", y}, {"w", w}, {"h", h}}; }
@@ -135,8 +134,8 @@ TEST(text_create_and_update_validate) {
     CHECK_EQ(bad(t, rect(0, 0, 2, 2), ok_bin), inv);
   }
   std::vector<std::pair<const char *, Json>> wrong = {
-      {"content", 5},       {"font", nullptr},          {"size", 0},       {"size", -3},     {"color", {1, 2}},
-      {"color", {1, 2, 256}}, {"x", "1"},               {"align", "justify"}, {"leading", 0}, {"antialias", 1}};
+      {"content", 5},         {"font", nullptr}, {"size", 0},          {"size", -3},   {"color", {1, 2}},
+      {"color", {1, 2, 256}}, {"x", "1"},        {"align", "justify"}, {"leading", 0}, {"antialias", 1}};
   for (const auto &w : wrong) {
     Json t = text_attr("x", 0, 0);
     t[w.first] = w.second;

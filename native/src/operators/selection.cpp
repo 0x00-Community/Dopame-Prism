@@ -297,8 +297,8 @@ void build_tile(Mask &grid, const std::vector<std::vector<Span>> &rows, const IR
     if (!tile) {
       tile = new_mask_tile();
     }
-    std::uint8_t *row = tile->px + static_cast<std::size_t>(y - ty * kTileSize) * kTileSize +
-                        static_cast<std::size_t>(local.x);
+    std::uint8_t *row =
+        tile->px + static_cast<std::size_t>(y - ty * kTileSize) * kTileSize + static_cast<std::size_t>(local.x);
     for (int x = 0; x < tr.w; ++x) {
       row[x] = n == 1 ? (cnt[x] ? 255 : 0) : static_cast<std::uint8_t>(cnt[x]);
     }

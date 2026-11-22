@@ -36,7 +36,9 @@ Bytes pixels_of(const Raster &r) {
   return out;
 }
 
-std::uint8_t q8(double v) { return static_cast<std::uint8_t>(std::floor(std::min(1.0, std::max(0.0, v)) * 255.0 + 0.5)); }
+std::uint8_t q8(double v) {
+  return static_cast<std::uint8_t>(std::floor(std::min(1.0, std::max(0.0, v)) * 255.0 + 0.5));
+}
 
 std::vector<std::vector<double>> premult(int w, int h, const Bytes &src) {
   std::vector<std::vector<double>> p(4, std::vector<double>(static_cast<std::size_t>(w) * h));
@@ -237,8 +239,10 @@ TEST(filter_gaussian_spreads_a_dot_symmetrically) {
   apply_filter(big, p, fpool());
   Bytes b = pixels_of(big);
   for (int d = 1; d <= 10; ++d) {
-    CHECK_EQ(b[(static_cast<std::size_t>(20) * w + 20 + d) * 4 + 3], b[(static_cast<std::size_t>(20) * w + 20 - d) * 4 + 3]);
-    CHECK_EQ(b[(static_cast<std::size_t>(20 + d) * w + 20) * 4 + 3], b[(static_cast<std::size_t>(20) * w + 20 + d) * 4 + 3]);
+    CHECK_EQ(b[(static_cast<std::size_t>(20) * w + 20 + d) * 4 + 3],
+             b[(static_cast<std::size_t>(20) * w + 20 - d) * 4 + 3]);
+    CHECK_EQ(b[(static_cast<std::size_t>(20 + d) * w + 20) * 4 + 3],
+             b[(static_cast<std::size_t>(20) * w + 20 + d) * 4 + 3]);
   }
 }
 
@@ -266,7 +270,8 @@ TEST(filter_respects_the_selection) {
   int inside = 0;
   for (int y = 0; y < h; ++y) {
     for (int x = 0; x < w; ++x) {
-      bool same = std::equal(&out[(static_cast<std::size_t>(y) * w + x) * 4], &out[(static_cast<std::size_t>(y) * w + x) * 4] + 4,
+      bool same = std::equal(&out[(static_cast<std::size_t>(y) * w + x) * 4],
+                             &out[(static_cast<std::size_t>(y) * w + x) * 4] + 4,
                              &px[(static_cast<std::size_t>(y) * w + x) * 4]);
       (x < 60 ? outside : inside) += same ? 0 : 1;
     }
@@ -358,10 +363,18 @@ TEST(service_filter_apply_undo_and_errors) {
   Json doc = env.create(400, 300);
   std::string id = doc["document_id"];
   std::string layer = doc["nodes"][0]["id"];
-  Call painted = env.commit(id, 0, Json::array({{{"op", "fill.apply"}, {"target_id", layer}, {"args", {{"color", {10, 20, 200, 255}}, {"rect", {{"x", 100}, {"y", 100}, {"w", 50}, {"h", 50}}}}}}}));
+  Call painted = env.commit(
+      id, 0,
+      Json::array(
+          {{{"op", "fill.apply"},
+            {"target_id", layer},
+            {"args", {{"color", {10, 20, 200, 255}}, {"rect", {{"x", 100}, {"y", 100}, {"w", 50}, {"h", 50}}}}}}}));
   REQUIRE(painted.ok());
   Bytes before = env.read_layer(id, layer);
-  Call blurred = env.commit(id, 1, Json::array({{{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "gaussian_blur"}, {"radius", 4}}}}}));
+  Call blurred = env.commit(
+      id, 1,
+      Json::array(
+          {{{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "gaussian_blur"}, {"radius", 4}}}}}));
   REQUIRE(blurred.ok());
   CHECK(env.read_layer(id, layer) != before);
   CHECK(!blurred.result()["affected"]["rects"].empty());
@@ -369,7 +382,10 @@ TEST(service_filter_apply_undo_and_errors) {
   REQUIRE(undone.ok());
   CHECK(env.read_layer(id, layer) == before);
   auto code = [&](Json args) {
-    return env.commit(id, env.snapshot(id)["revision"].get<std::uint64_t>(), Json::array({{{"op", "filter.apply"}, {"target_id", layer}, {"args", args}}})).code();
+    return env
+        .commit(id, env.snapshot(id)["revision"].get<std::uint64_t>(),
+                Json::array({{{"op", "filter.apply"}, {"target_id", layer}, {"args", args}}}))
+        .code();
   };
   CHECK_EQ(code({{"kind", "gaussian_blur"}, {"radius", 0}}), std::string("INVALID_ARGUMENT"));
   CHECK_EQ(code({{"kind", "gaussian_blur"}, {"radius", 300}}), std::string("INVALID_ARGUMENT"));

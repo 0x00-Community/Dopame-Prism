@@ -89,8 +89,8 @@ inline float lighten(float c, float lightness) {
   return lightness >= 0.0f ? c * (1.0f - lightness) + lightness : c * (1.0f + lightness);
 }
 
-[[gnu::always_inline]] inline void hue_saturation(const Consts &k, float r, float g, float b, float &out_r, float &out_g,
-                                                  float &out_b) {
+[[gnu::always_inline]] inline void hue_saturation(const Consts &k, float r, float g, float b, float &out_r,
+                                                  float &out_g, float &out_b) {
   float mx = fmax2(fmax2(r, g), b);
   float mn = fmin2(fmin2(r, g), b);
   float l = (mx + mn) / 2.0f;

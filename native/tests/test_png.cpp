@@ -69,8 +69,8 @@ TEST(png_banded_encoder_matches_pixels_across_bands) {
       [&](int y, int rows, std::uint8_t *rgba, std::size_t stride) {
         ++bands;
         for (int r = 0; r < rows; ++r) {
-          std::memcpy(rgba + static_cast<std::size_t>(r) * stride, pixels.data() + static_cast<std::size_t>(y + r) * w * 4,
-                      static_cast<std::size_t>(w) * 4);
+          std::memcpy(rgba + static_cast<std::size_t>(r) * stride,
+                      pixels.data() + static_cast<std::size_t>(y + r) * w * 4, static_cast<std::size_t>(w) * 4);
         }
       },
       [&](const std::uint8_t *data, std::size_t size) { file.insert(file.end(), data, data + size); }, &pool,

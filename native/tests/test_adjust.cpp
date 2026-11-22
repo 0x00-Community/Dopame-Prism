@@ -142,14 +142,9 @@ std::array<std::uint8_t, 3> expected(const AdjustParams &p, const std::uint8_t *
 }
 
 std::vector<AdjustParams> all_kinds() {
-  return {kind(AdjustKind::Invert),
-          kind(AdjustKind::Desaturate),
-          threshold(128),
-          levels(30, 220, 1.7f, 10, 240),
-          levels(0, 255, 0.45f, 255, 0),
-          hue_sat(73, 40, -20),
-          hue_sat(-150, -60, 35),
-          hue_sat(180, 100, 0)};
+  return {kind(AdjustKind::Invert),       kind(AdjustKind::Desaturate),  threshold(128),
+          levels(30, 220, 1.7f, 10, 240), levels(0, 255, 0.45f, 255, 0), hue_sat(73, 40, -20),
+          hue_sat(-150, -60, 35),         hue_sat(180, 100, 0)};
 }
 
 }
@@ -697,13 +692,12 @@ TEST(adjust_new_kinds_service_and_errors) {
   for (int i = 0; i < 256; ++i) {
     half.push_back(i / 2);
   }
-  Call m = env.commit(doc, 3,
-                      {{{"op", "adjust.apply"},
-                        {"target_id", bg},
-                        {"args", {{"kind", "curves"}, {"lut", half}, {"channel", "mask"}}}},
-                       {{"op", "adjust.apply"},
-                        {"target_id", bg},
-                        {"args", {{"kind", "posterize"}, {"levels", 3}, {"channel", "mask"}}}}});
+  Call m = env.commit(
+      doc, 3,
+      {{{"op", "adjust.apply"}, {"target_id", bg}, {"args", {{"kind", "curves"}, {"lut", half}, {"channel", "mask"}}}},
+       {{"op", "adjust.apply"},
+        {"target_id", bg},
+        {"args", {{"kind", "posterize"}, {"levels", 3}, {"channel", "mask"}}}}});
   REQUIRE(m.ok());
   Call mr = env.call("mask.read", {{"document_id", doc}, {"layer_id", bg}});
   REQUIRE(mr.binary.size == static_cast<std::size_t>(64 * 32));

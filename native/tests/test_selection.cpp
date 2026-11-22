@@ -461,8 +461,8 @@ TEST(selection_combine_modes) {
     for (std::size_t i = 0; i < got.size(); ++i) {
       float e = unorm8(eb[i]);
       float c = static_cast<float>(cnt[i]) / 16.0f;
-      float v = mode == SelectMode::Replace ? c
-                : mode == SelectMode::Add   ? std::max(e, c)
+      float v = mode == SelectMode::Replace    ? c
+                : mode == SelectMode::Add      ? std::max(e, c)
                 : mode == SelectMode::Subtract ? std::min(e, 1.0f - c)
                                                : std::min(e, c);
       bad += got[i] != quantize8(v) ? 1 : 0;
