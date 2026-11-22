@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import * as actions from '../core/actions.ts'
 import { perf } from '../core/perf.ts'
 import { checkProtocol } from '../core/protocol.ts'
+import { offerRecovery, watchWorker } from '../core/recovery.ts'
 import { store, useApp } from '../core/store.ts'
 import { GpuEngine } from '../gpu/engine.ts'
 import { AboutDialog, chooseTool, MenuBar, NewDocumentDialog, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
@@ -16,6 +17,7 @@ import {
   ImageSizeDialog,
   LevelsDialog,
   PosterizeDialog,
+  RecoverDialog,
   ThresholdDialog,
   UnsharpMaskDialog,
 } from './dialogs.tsx'
@@ -49,6 +51,8 @@ async function boot(): Promise<void> {
     perf.enableLog(true)
     store.set({ hud: true })
   }
+  watchWorker()
+  void offerRecovery().catch(() => undefined)
   void checkProtocol()
     .then((drift) => {
       const clean = drift.missing.length === 0 && drift.unknown.length === 0 && drift.blend.length === 0
@@ -189,6 +193,7 @@ export function App() {
       {dialog === 'gaussianBlur' ? <GaussianBlurDialog /> : null}
       {dialog === 'unsharpMask' ? <UnsharpMaskDialog /> : null}
       {dialog === 'compat' ? <CompatDialog /> : null}
+      {dialog === 'recover' ? <RecoverDialog /> : null}
     </div>
   )
 }

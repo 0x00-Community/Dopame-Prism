@@ -127,6 +127,12 @@ export class DocumentSession {
     return session
   }
 
+  static async fromSnapshot(factory: DisplayFactory, snapshot: Snapshot): Promise<DocumentSession> {
+    const session = new DocumentSession(factory, snapshot)
+    await session.#loadAll()
+    return session
+  }
+
   static async openAsset(factory: DisplayFactory, name: string, asset: AssetRef): Promise<{ session: DocumentSession; report: CompatReport | null }> {
     const payload = { name, asset_id: asset.asset_id }
     const reply = await call<Snapshot & { import_report?: CompatReport }>('document.open', payload, { idempotencyKey: newId('open') })

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
+import { discardJournals, recoverJournals } from '../core/recovery.ts'
 import { store, useDoc } from '../core/store.ts'
 import { Check } from './chrome.tsx'
 import type { Adjustment, FilterPreview } from '../core/types.ts'
@@ -787,6 +788,45 @@ export function CompatDialog() {
         <div className="dialog-actions">
           <button className="primary" onPointerUp={ok}>
             OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function RecoverDialog() {
+  const journals = store.state.journals
+  const close = () => store.set({ dialog: null, journals: [] })
+  const recover = () => {
+    close()
+    void recoverJournals(journals)
+  }
+  const discard = () => {
+    close()
+    void discardJournals(journals)
+  }
+  useEnter(recover)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Recover Documents</div>
+        <div className="dialog-body column">
+          <span>These documents were open when the editor last stopped. Recover them to their last saved step?</span>
+          <ul className="compat-list">
+            {journals.map((j) => (
+              <li key={j.journal_id}>
+                {j.name} · {j.width} × {j.height} · step {j.revision} · {new Date(j.time_ms).toLocaleString()}
+                {j.recoverable ? '' : ' · cannot be recovered (written by an older version)'}
+              </li>
+            ))}
+          </ul>
+          <span className="muted">Undo history is not recovered.</span>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={discard}>Discard</button>
+          <button className="primary" onPointerUp={recover}>
+            Recover
           </button>
         </div>
       </div>

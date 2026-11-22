@@ -137,3 +137,14 @@ export interface FilterPreview {
   readonly amount?: number
   readonly threshold?: number
 }
+
+export interface JournalEntry {
+  readonly journal_id: string
+  readonly name: string
+  readonly revision: number
+  readonly width: number
+  readonly height: number
+  readonly time_ms: number
+  readonly bytes: number
+  readonly recoverable: boolean
+}

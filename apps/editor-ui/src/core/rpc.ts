@@ -26,6 +26,12 @@ export interface CallOptions {
   readonly deadlineMs?: number
 }
 
+let workerLost: () => void = () => {}
+
+export function onWorkerLost(handler: () => void): void {
+  workerLost = handler
+}
+
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 let sequence = 0
@@ -61,6 +67,10 @@ export async function call<T>(method: string, payload: Record<string, unknown>, 
   const backendMs = Number(response.headers.get('x-backend-ms') ?? 0)
   const workerMs = reply.worker_ms ?? 0
   perf.span('rpc', method, totalMs, { traceId, workerMs, backendMs, bytesIn: body.byteLength, bytesOut: buffer.byteLength })
-  if (!reply.ok) throw new RpcError(reply.error?.code ?? 'INTERNAL_ERROR', reply.error?.message ?? 'unknown error', reply.error?.retryable)
+  if (!reply.ok) {
+    const message = reply.error?.message ?? 'unknown error'
+    if (/worker exited/.test(message) || (reply.error?.code === 'NOT_FOUND' && /^document \S+ not found$/.test(message))) workerLost()
+    throw new RpcError(reply.error?.code ?? 'INTERNAL_ERROR', message, reply.error?.retryable)
+  }
   return { result: reply.result as T, bin: buffer.subarray(4 + jsonLength), totalMs, workerMs, backendMs }
 }
