@@ -226,6 +226,59 @@ export function LayerStyleDialog() {
                 <Pixels label="Size:" value={s.inner_shadow.size} min={0} max={250} onChange={(size) => set('inner_shadow', { size })} />
               </>
             ) : null}
+            {page === 'inner_glow' ? (
+              <>
+                <Mode value={s.inner_glow.mode} onChange={(mode) => set('inner_glow', { mode })} />
+                <Percent label="Opacity:" value={s.inner_glow.opacity} onChange={(opacity) => set('inner_glow', { opacity })} />
+                <Field label="Color:">
+                  <ColorField value={s.inner_glow.color} onChange={(color) => set('inner_glow', { color })} />
+                </Field>
+                <Field label="Source:">
+                  <Dropdown<'edge' | 'center'>
+                    value={s.inner_glow.source}
+                    options={[
+                      { id: 'center', label: 'Center' },
+                      { id: 'edge', label: 'Edge' },
+                    ]}
+                    width={150}
+                    onChange={(source) => set('inner_glow', { source })}
+                  />
+                </Field>
+                <Pixels label="Choke:" value={s.inner_glow.choke} min={0} max={100} unit="%" onChange={(choke) => set('inner_glow', { choke })} />
+                <Pixels label="Size:" value={s.inner_glow.size} min={0} max={250} onChange={(size) => set('inner_glow', { size })} />
+              </>
+            ) : null}
+            {page === 'gradient_overlay' ? (
+              <>
+                <Mode value={s.gradient_overlay.mode} onChange={(mode) => set('gradient_overlay', { mode })} />
+                <Percent label="Opacity:" value={s.gradient_overlay.opacity} onChange={(opacity) => set('gradient_overlay', { opacity })} />
+                <Field label="Gradient:">
+                  <span className="style-gradient" style={{ background: `linear-gradient(to right, ${hex(s.gradient_overlay.from)}, ${hex(s.gradient_overlay.to)})` }} />
+                </Field>
+                <Field label="From:">
+                  <ColorField value={s.gradient_overlay.from} onChange={(from) => set('gradient_overlay', { from })} />
+                </Field>
+                <Field label="To:">
+                  <ColorField value={s.gradient_overlay.to} onChange={(to) => set('gradient_overlay', { to })} />
+                </Field>
+                <Field label="Reverse:">
+                  <input type="checkbox" checked={s.gradient_overlay.reverse} onChange={(e) => set('gradient_overlay', { reverse: e.target.checked })} />
+                </Field>
+                <Field label="Style:">
+                  <Dropdown<'linear' | 'radial'>
+                    value={s.gradient_overlay.style}
+                    options={[
+                      { id: 'linear', label: 'Linear' },
+                      { id: 'radial', label: 'Radial' },
+                    ]}
+                    width={150}
+                    onChange={(style) => set('gradient_overlay', { style })}
+                  />
+                </Field>
+                <Pixels label="Angle:" value={s.gradient_overlay.angle} min={-180} max={180} unit="°" onChange={(angle) => set('gradient_overlay', { angle })} />
+                <Pixels label="Scale:" value={s.gradient_overlay.scale} min={10} max={150} unit="%" onChange={(scale) => set('gradient_overlay', { scale })} />
+              </>
+            ) : null}
             {page === 'color_overlay' ? (
               <>
                 <Mode value={s.color_overlay.mode} onChange={(mode) => set('color_overlay', { mode })} />

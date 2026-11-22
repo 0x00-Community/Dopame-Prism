@@ -346,6 +346,13 @@ struct LayerMeta {
   ovColor: vec4<f32>,
   ovMode: u32,
   ovOn: u32,
+  grOn: u32,
+  grMode: u32,
+  grFrom: vec4<f32>,
+  grTo: vec4<f32>,
+  grLine: vec4<f32>,
+  grRadial: u32,
+  grReverse: u32,
 }
 
 ${COMPOSITE_PARAMS.wgsl}
@@ -560,6 +567,17 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       let k = selAtL(q);
       let rgb = adjustRgb(src.rgb, P.adjKind, P.adjA, P.adjB);
       src = vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a);
+    }
+    if (m.grOn != 0u && src.a > 0.0) {
+      // Gradient Overlay (protocol §5.12): before Color Overlay, as over an opaque backdrop.
+      let p = (vec2<f32>(q) + vec2<f32>(0.5)) * nf;
+      var t = dot(p, m.grLine.xy) + m.grLine.z;
+      if (m.grRadial != 0u) { t = length(p - m.grLine.xy) * m.grLine.z; }
+      t = clamp(t, 0.0, 1.0);
+      if (m.grReverse != 0u) { t = 1.0 - t; }
+      let gc = mix(m.grFrom.rgb, m.grTo.rgb, t);
+      let tinted = over(vec4<f32>(src.rgb, 1.0), vec4<f32>(gc, 1.0), m.grFrom.a, m.grMode);
+      src = vec4<f32>(tinted.rgb, src.a);
     }
     if (m.ovOn != 0u && src.a > 0.0) {
       // Color Overlay (protocol §5.12): recolour like the worker's fill raster, as

@@ -56,7 +56,7 @@ function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: number[
   return { code: ADJUST_CODES[adj.kind], a: [0, 0, 0, 0], b: [lutBase, 0, 0, 0] }
 }
 
-const META_STRIDE = 128
+const META_STRIDE = 192
 // The adjustment table buffer: the dialog preview's table first (Color Balance needs
 // 3 x 256), then one block per adjustment layer that uses a table.
 const PREVIEW_LUT = 3 * 256
@@ -1164,6 +1164,16 @@ export class DocGpu implements DisplayBackend {
         mf.set([c[0] / 255, c[1] / 255, c[2] / 255, meta.overlay.opacity], base + 24)
         mu[base + 28] = meta.overlay.mode
         mu[base + 29] = 1
+      }
+      if (meta.gradient) {
+        const g = meta.gradient
+        mu[base + 30] = 1
+        mu[base + 31] = g.mode
+        mf.set([g.from[0] / 255, g.from[1] / 255, g.from[2] / 255, g.opacity], base + 32)
+        mf.set([g.to[0] / 255, g.to[1] / 255, g.to[2] / 255, 0], base + 36)
+        mf.set([g.line[0], g.line[1], g.line[2], 0], base + 40)
+        mu[base + 44] = g.radial ? 1 : 0
+        mu[base + 45] = g.reverse ? 1 : 0
       }
       if (meta.id === this.#activeId) activeIndex = index
     })

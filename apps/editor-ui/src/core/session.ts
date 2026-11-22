@@ -427,7 +427,7 @@ export class DocumentSession {
     const bounds = new Map(receipt.snapshot.nodes.map((n) => [n.id, n.bounds] as const))
     for (const r of receipt.affected.rects) {
       if (!now.has(r.layer_id) || r.w <= 0 || r.h <= 0 || r.channel === 'mask' || r.channel === 'fill') continue
-      const effect = r.channel === 'shadow' || r.channel === 'stroke' || r.channel === 'glow' || r.channel === 'inner' ? effectId(r.layer_id, r.channel) : null
+      const effect = r.channel === 'shadow' || r.channel === 'stroke' || r.channel === 'glow' || r.channel === 'inner' || r.channel === 'inner_glow' ? effectId(r.layer_id, r.channel) : null
       if (!effect && newer && r.layer_id === local) continue
       const id = effect ?? r.layer_id
       const rect = { x: r.x, y: r.y, w: r.w, h: r.h }

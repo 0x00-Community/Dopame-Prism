@@ -19,6 +19,16 @@ export interface LayerDisplayMeta {
   readonly adjust?: Adjustment
   // Color Overlay, applied to the layer's pixels in the shader (protocol §5.12)
   readonly overlay?: { readonly color: readonly [number, number, number]; readonly opacity: number; readonly mode: number }
+  // Gradient Overlay (applied before `overlay`): see gradientMeta in layerTree.ts.
+  readonly gradient?: {
+    readonly from: readonly [number, number, number]
+    readonly to: readonly [number, number, number]
+    readonly opacity: number
+    readonly mode: number
+    readonly radial: boolean
+    readonly reverse: boolean
+    readonly line: readonly [number, number, number]
+  }
 }
 
 export interface FloatMove {

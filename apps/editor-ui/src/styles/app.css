@@ -1836,3 +1836,10 @@ button.small {
   border: 1px solid #555;
   align-self: center;
 }
+
+.style-gradient {
+  display: inline-block;
+  width: 150px;
+  height: 18px;
+  border: 1px solid #8a8a8a;
+}
