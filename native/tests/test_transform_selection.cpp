@@ -291,3 +291,49 @@ TEST(image_rotation_is_lossless_and_moves_everything) {
   REQUIRE(d.commit({op("canvas.crop", "", {{"x", 5}, {"y", 5}, {"w", 50}, {"h", 50}})}).ok());
   CHECK(env.snapshot(d.id)["paths"][0]["subpaths"][0]["anchors"][1] == Json::array({55, 25, 55, 25, 55, 25}));
 }
+
+TEST(clone_stamp_copies_the_layer_from_the_offset) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 255, 0, 0, 10, 10, 20, 20)}).ok());
+  // A hard 12 px brush at (60, 20), cloning from 40 px to the left (the red square).
+  auto clone = [&](double x, double y, int dx, int dy, double opacity = 1.0) {
+    return d.commit({op("stroke.apply", bg,
+                        {{"tool", "clone"},
+                         {"source", {{"dx", dx}, {"dy", dy}}},
+                         {"size", 12},
+                         {"hardness", 1.0},
+                         {"opacity", opacity},
+                         {"dabs", {x, y}}})});
+  };
+  REQUIRE(clone(60, 20, 40, 0).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 60, 20, 0), 255);
+  CHECK_EQ(px(p, 60, 20, 1), 0);
+  CHECK_EQ(px(p, 64, 20, 1), 0);
+  CHECK_EQ(px(p, 75, 20, 1), 255); // outside the brush
+  // Half opacity mixes the source in halfway.
+  REQUIRE(clone(60, 50, 40, 30, 0.5).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 60, 50, 1) - 128) <= 1);
+  CHECK_EQ(px(p, 60, 50, 0), 255);
+  // A transparent source changes nothing; clone on the mask is refused.
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Empty"}})}).ok());
+  std::string top = env.snapshot(d.id)["nodes"][1]["id"];
+  std::vector<std::uint8_t> before = env.read_layer(d.id, top);
+  REQUIRE(d.commit({op("stroke.apply", top,
+                       {{"tool", "clone"}, {"source", {{"dx", 40}, {"dy", 0}}}, {"size", 12}, {"dabs", {60, 20}}})})
+              .ok());
+  CHECK(env.read_layer(d.id, top) == before);
+  REQUIRE(d.commit({op("mask.add", bg, {{"from", "reveal_all"}})}).ok());
+  CHECK_EQ(d.commit({op("stroke.apply", bg,
+                        {{"tool", "clone"},
+                         {"channel", "mask"},
+                         {"source", {{"dx", 1}, {"dy", 0}}},
+                         {"size", 12},
+                         {"dabs", {60, 20}}})})
+               .code(),
+           std::string("UNSUPPORTED"));
+}

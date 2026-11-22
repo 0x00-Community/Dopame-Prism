@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace editor {
 
@@ -41,6 +42,7 @@ void dab_row(float *__restrict row, int x0, int n, float cx, float dy2, float r,
 struct StrokeJob {
   const StrokeParams *params = nullptr;
   Raster *raster = nullptr;
+  const Raster *source = nullptr; // Clone Stamp: the layer before the stroke
   const Mask *target_src = nullptr;
   Mask *target_out = nullptr;
   std::uint8_t target_value = 255;
@@ -77,6 +79,58 @@ void blend_brush_row(std::uint8_t *px, const float *p, const std::uint8_t *k, in
       px[c] = quantize8(v);
     }
     px[3] = quantize8(a);
+  }
+}
+
+// Clone Stamp: the source pixel composited over at the brush coverage times its alpha.
+void blend_clone_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity,
+                     const std::uint8_t *src) {
+  for (int i = 0; i < n; ++i, px += 4, src += 4) {
+    float m = 1.0f - p[i];
+    float s = m * opacity;
+    if (k) {
+      s = s * unorm8(k[i]);
+    }
+    s = s * unorm8(src[3]);
+    if (s == 0.0f) {
+      continue;
+    }
+    float al = unorm8(px[3]);
+    float a = s + al * (1.0f - s);
+    for (int c = 0; c < 3; ++c) {
+      float cl = unorm8(px[c]);
+      float v = a > 0.0f ? (unorm8(src[c]) * s + cl * al * (1.0f - s)) / a : 0.0f;
+      px[c] = quantize8(v);
+    }
+    px[3] = quantize8(a);
+  }
+}
+
+// One row of `source` from (x, y), transparent outside it.
+void source_row(const Raster &source, int x, int y, int n, std::uint8_t *dst) {
+  std::memset(dst, 0, static_cast<std::size_t>(n) * 4);
+  if (y < 0 || y >= source.height()) {
+    return;
+  }
+  for (int i = 0; i < n;) {
+    const int sx = x + i;
+    if (sx < 0) {
+      const int skip = std::min(n - i, -sx);
+      i += skip;
+      continue;
+    }
+    if (sx >= source.width()) {
+      break;
+    }
+    const int tx = sx / kTileSize;
+    const int run = std::min(n - i, (tx + 1) * kTileSize - sx);
+    if (const Tile *t = source.tile(tx, y / kTileSize)) {
+      std::memcpy(dst + static_cast<std::size_t>(i) * 4,
+                  t->px + static_cast<std::size_t>(y % kTileSize) * kTileStride +
+                      static_cast<std::size_t>(sx - tx * kTileSize) * 4,
+                  static_cast<std::size_t>(run) * 4);
+    }
+    i += run;
   }
 }
 
@@ -199,6 +253,10 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     const std::uint8_t *k = mask ? mask_row(*mask, cover.x - ox, y - oy) : nullptr;
     if (params.eraser) {
       blend_eraser_row(px, row, k, cover.w, params.opacity);
+    } else if (job.source) {
+      thread_local std::vector<std::uint8_t> src(static_cast<std::size_t>(kTileSize) * 4);
+      source_row(*job.source, cover.x - params.clone_dx, y - params.clone_dy, cover.w, src.data());
+      blend_clone_row(px, row, k, cover.w, params.opacity, src.data());
     } else {
       blend_brush_row(px, row, k, cover.w, params.opacity, job.color);
     }
@@ -313,6 +371,10 @@ IRect run_stroke(StrokeJob &job, const StrokeParams &params, std::size_t tile_co
 IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
   StrokeJob job;
   job.raster = &raster;
+  const Raster before = params.clone ? raster : Raster();
+  if (params.clone) {
+    job.source = &before;
+  }
   job.tiles_x = raster.tiles_x();
   job.canvas = raster.canvas();
   return run_stroke(job, params, raster.tile_count(), pool, mask);

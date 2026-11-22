@@ -15,6 +15,11 @@ struct LayerMask;
 
 struct StrokeParams {
   bool eraser = false;
+  // Clone Stamp: paint the layer's own pixels from (x - clone_dx, y - clone_dy), as
+  // they were before the stroke, instead of `color`.
+  bool clone = false;
+  int clone_dx = 0;
+  int clone_dy = 0;
   std::array<std::uint8_t, 3> color{{0, 0, 0}};
   float size = 1.0f;
   float hardness = 1.0f;

@@ -268,6 +268,8 @@ store:  v8 = floor(clamp(v, 0, 1) * 255 + 0.5)
 
 Pixels with `S == 0` are left bit-identical. Compute in 32-bit float (`float`) in the order written, so CPU and GPU agree.
 
+**Clone Stamp** (`"tool": "clone"`, `"source": {"dx", "dy"}` integers, no `color`): the brush paints the target layer's own pixels as they were before the stroke, taken from `(x − dx, y − dy)` (transparent outside the canvas): with that source pixel `(C_s, A_s)`, `S' = S · A_s` and `A = S' + A_l (1 − S')`, `C = A > 0 ? (C_s S' + C_l A_l (1 − S')) / A : 0`. The page sends the offset from the painted point back to the Option-clicked source (fixed after the first stroke when Aligned). On a layer mask or alpha channel → `UNSUPPORTED`. The GPU preview samples the same layer texture at the offset, and the local bake copies the offset region beside the stroke region, so preview, bake and worker agree (in-app composite golden: max diff 0).
+
 ### 5.1 Paint bucket (`fill.flood`)
 
 Seed pixel `(x, y)` (integer document pixels; outside the canvas → `INVALID_ARGUMENT`). The reference colour is the seed pixel of the `sample` source (`layer`: the target layer; `composite`: the composite of all visible layers, §6). A pixel matches when `max(|R-Rs|, |G-Gs|, |B-Bs|, |A-As|) <= tolerance` (8-bit values, straight alpha) — Photoshop's per-channel tolerance. `contiguous: true` fills the 4-connected region of matching pixels containing the seed; `false` fills every matching pixel. Only pixels inside `clip` (if given) are tested and filled. Each filled pixel gets the colour composited source-over with alpha `color[3]/255` (same arithmetic as `fill.apply`). `affected.rects` is the bounding box of filled pixels.

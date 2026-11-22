@@ -57,10 +57,17 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
   std::string tool = get_string(args, "tool");
   if (tool == "eraser") {
     p.eraser = true;
+  } else if (tool == "clone") {
+    // Clone Stamp (protocol §5.2): `source` is the offset from the painted pixel back
+    // to the pixel it copies.
+    const Json &source = require_object(args, "source");
+    p.clone = true;
+    p.clone_dx = static_cast<int>(get_int_in(source, "dx", -kMaxCanvas, kMaxCanvas));
+    p.clone_dy = static_cast<int>(get_int_in(source, "dy", -kMaxCanvas, kMaxCanvas));
   } else if (tool != "brush") {
-    fail(StatusCode::InvalidArgument, "tool must be \"brush\" or \"eraser\"");
+    fail(StatusCode::InvalidArgument, "tool must be \"brush\", \"eraser\" or \"clone\"");
   }
-  if (!p.eraser || has_field(args, "color")) {
+  if ((!p.eraser && !p.clone) || has_field(args, "color")) {
     Rgba8 color = parse_color(require_field(args, "color"), 3, "color");
     p.color = {{color[0], color[1], color[2]}};
   }
@@ -98,6 +105,9 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   bool on_mask = !alpha && mask_channel(args);
   StrokeParams params = parse_stroke(args, canvas_of(c.state));
   Layer &layer = c.state.layers[idx];
+  if (params.clone && (alpha || on_mask)) {
+    fail(StatusCode::Unsupported, "the clone stamp paints layer pixels only");
+  }
   if (alpha) {
     if (params.eraser && !has_field(args, "color")) {
       fail(StatusCode::InvalidArgument, "color is required for the eraser on a channel");
