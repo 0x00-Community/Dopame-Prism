@@ -1,6 +1,10 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include "editor/adjust.hpp"
+
+#include <array>
+
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -639,6 +643,49 @@ TEST(history_brush_paints_an_earlier_state) {
       d.commit({op("stroke.apply", top, {{"tool", "history"}, {"source_step", 1}, {"size", 10}, {"dabs", {20, 20}}})})
           .code(),
       std::string("INVALID_ARGUMENT"));
+}
+
+// Image > Auto Tone / Auto Contrast / Auto Color, Adjustments > Equalize.
+TEST(auto_tone_contrast_color_equalize) {
+  // Tables straight from histograms.
+  std::array<std::array<std::uint64_t, 256>, 3> h{};
+  for (int v = 50; v <= 150; ++v) {
+    h[0][static_cast<std::size_t>(v)] = 10;      // red 50..150
+    h[1][static_cast<std::size_t>(v + 50)] = 10; // green 100..200
+    h[2][static_cast<std::size_t>(v)] = 10;
+  }
+  auto tone = auto_tables(AutoMode::Tone, h);
+  CHECK_EQ(tone[0][50], 0);
+  CHECK_EQ(tone[0][150], 255);
+  CHECK_EQ(tone[1][100], 0);
+  CHECK_EQ(tone[1][200], 255);
+  auto contrast = auto_tables(AutoMode::Contrast, h);
+  CHECK_EQ(contrast[0][50], 0); // one range 50..200 for all channels
+  CHECK_EQ(contrast[0][200], 255);
+  CHECK(contrast[0][150] < 255);
+  CHECK(contrast[0][100] == contrast[1][100]);
+  auto eq = auto_tables(AutoMode::Equalize, h);
+  CHECK_EQ(eq[0][200], 255);
+  CHECK(eq[0][100] > 60 && eq[0][100] < 120);
+  // Through the op: a dull layer gets its full range; the selection limits it.
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 80, 100, 120, 0, 0, kW, kH), fill(bg, 160, 140, 130, 0, 0, 50, kH)}).ok());
+  REQUIRE(d.commit({op("adjust.auto", bg, {{"mode", "tone"}})}).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 10, 10, 0), 255);
+  CHECK_EQ(px(p, 80, 10, 0), 0);
+  CHECK_EQ(px(p, 80, 10, 2), 0);
+  CHECK_EQ(px(p, 10, 10, 2), 255);
+  REQUIRE(d.commit({fill(bg, 80, 100, 120, 0, 0, kW, kH), fill(bg, 160, 140, 130, 0, 0, 50, kH)}).ok());
+  REQUIRE(d.commit({op("adjust.auto", bg, {{"mode", "contrast"}})}).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 80, 10, 0), 0);   // 80 is the darkest value of all channels
+  CHECK_EQ(px(p, 10, 10, 0), 255); // 160 the lightest
+  CHECK(px(p, 80, 10, 2) > 100);   // blue 120 keeps its place in between
+  CHECK_EQ(d.commit({op("adjust.auto", bg, {{"mode", "levels"}})}).code(), std::string("INVALID_ARGUMENT"));
 }
 
 TEST(add_noise_is_deterministic_and_bounded) {

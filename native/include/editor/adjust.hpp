@@ -92,4 +92,14 @@ void adjust_target(const AdjustParams &params, const std::uint8_t *rgb, float *o
 std::uint8_t adjust_store(std::uint8_t c, float target, std::uint8_t k);
 IRect apply_adjustment(Raster &raster, const AdjustParams &params, ThreadPool &pool, const Mask *mask = nullptr);
 
+// Image > Auto Tone / Auto Contrast / Auto Color and Adjustments > Equalize (protocol
+// §5.7): per-channel tables built from the histogram of the selected, non-transparent
+// pixels.
+enum class AutoMode : std::uint8_t { Tone, Contrast, Color, Equalize };
+bool parse_auto_mode(const std::string &name, AutoMode &mode);
+// The three 256-entry tables (red, green, blue) for a histogram hist[channel][value].
+std::array<std::array<std::uint8_t, 256>, 3> auto_tables(AutoMode mode,
+                                                         const std::array<std::array<std::uint64_t, 256>, 3> &hist);
+IRect apply_auto(Raster &raster, AutoMode mode, ThreadPool &pool, const Mask *selection = nullptr);
+
 }

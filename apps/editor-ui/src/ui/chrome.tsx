@@ -121,8 +121,13 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Gradient Map…', run: () => store.set({ dialog: 'gradientMap' }) },
             'separator',
             { label: 'Desaturate', keys: '⇧⌘U', run: () => actions.applyAdjust({ kind: 'desaturate', params: {} }) },
+            { label: 'Equalize', run: () => actions.autoAdjust('equalize') },
           ],
         },
+        'separator',
+        { label: 'Auto Tone', keys: '⇧⌘L', run: () => actions.autoAdjust('tone'), disabled: !hasDoc },
+        { label: 'Auto Contrast', keys: '⌥⇧⌘L', run: () => actions.autoAdjust('contrast'), disabled: !hasDoc },
+        { label: 'Auto Color', keys: '⇧⌘B', run: () => actions.autoAdjust('color'), disabled: !hasDoc },
       ],
     ],
     [

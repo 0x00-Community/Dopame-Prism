@@ -1264,6 +1264,17 @@ export function applyAdjust(adj: Adjustment): void {
   void commitLocal(doc, ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, adjustArgs(adj))], layer.id).finally(() => viewport.invalidate())
 }
 
+// Image > Auto Tone / Auto Contrast / Auto Color and Adjustments > Equalize: computed by
+// the worker from the layer's histogram (protocol §5.7), applied at once as in Photoshop.
+export function autoAdjust(mode: 'tone' | 'contrast' | 'color' | 'equalize'): void {
+  const doc = store.doc
+  if (!doc) return
+  const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', mask: 'This command works on layer pixels only.', locks: { verb: 'complete the command', refuse: ['pixels'] } })
+  if (!layer) return
+  const labels = { tone: 'Auto Tone', contrast: 'Auto Contrast', color: 'Auto Color', equalize: 'Equalize' } as const
+  void guarded(() => doc.commit(labels[mode], [op('adjust.auto', layer.id, { mode })])).finally(() => viewport.invalidate())
+}
+
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   gaussian_blur: 'Gaussian Blur',
   unsharp_mask: 'Unsharp Mask', add_noise: 'Add Noise', box_blur: 'Box Blur', motion_blur: 'Motion Blur',

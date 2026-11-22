@@ -370,6 +370,19 @@ void op_pixels_move(OpContext &c, const Json &op, const Json &args) {
   c.state.selection = translate_selection(*selection, static_cast<int>(dx), static_cast<int>(dy), c.pool);
 }
 
+// Image > Auto Tone / Auto Contrast / Auto Color, Adjustments > Equalize (protocol §5.7).
+void op_adjust_auto(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  pixels_only(args);
+  AutoMode mode;
+  if (!parse_auto_mode(get_string(args, "mode"), mode)) {
+    fail(StatusCode::InvalidArgument, "mode must be tone, contrast, color or equalize");
+  }
+  require_paintable(c, idx);
+  Layer &layer = c.state.layers[idx];
+  add_rect(c, layer.id, apply_auto(layer.raster, mode, c.pool, selection_of(c.state)));
+}
+
 void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   AlphaChannel *alpha = alpha_target(c, args);
@@ -478,6 +491,7 @@ void add_paint_ops(OpTable &table) {
           {"gradient.apply", [](OpContext &c, const Json &op, const Json &args) { op_gradient_apply(c, op, args); },
            false},
           {"adjust.apply", [](OpContext &c, const Json &op, const Json &args) { op_adjust_apply(c, op, args); }, false},
+          {"adjust.auto", [](OpContext &c, const Json &op, const Json &args) { op_adjust_auto(c, op, args); }, false},
           {"pixels.move", [](OpContext &c, const Json &op, const Json &args) { op_pixels_move(c, op, args); }, false},
       });
 }

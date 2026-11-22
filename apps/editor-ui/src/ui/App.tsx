@@ -151,7 +151,10 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'u' && e.shiftKey && store.doc) return actions.applyAdjust({ kind: 'desaturate', params: {} }), true
     if (key === 'u' && store.doc) return store.set({ dialog: 'hueSaturation' }), true
     if (key === 'b' && e.shiftKey && e.altKey && store.doc) return store.set({ dialog: 'blackWhite' }), true
+    if (key === 'b' && e.shiftKey && store.doc) return actions.autoAdjust('color'), true
     if (key === 'b' && !e.shiftKey && !e.altKey && store.doc) return store.set({ dialog: 'colorBalance' }), true
+    if (key === 'l' && e.shiftKey && e.altKey && store.doc) return actions.autoAdjust('contrast'), true
+    if (key === 'l' && e.shiftKey && store.doc) return actions.autoAdjust('tone'), true
     if (key === 'l' && store.doc) return store.set({ dialog: 'levels' }), true
     if (key === 'm' && store.doc) return store.set({ dialog: 'curves' }), true
     if (key === 'r') return store.set({ rulers: !store.state.rulers }), true
