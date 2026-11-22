@@ -437,6 +437,44 @@ void session(const std::string &worker_path) {
              post_mask.binary.size() == mid_mask.binary.size() &&
              std::equal(post_mask.binary.begin(), post_mask.binary.end(), mid_mask.binary.begin()),
          "commit canvas.crop keeps pixels, mask and selection bit-identical");
+  Json type_attr{{"content", "Dopame"}, {"font", "Inter"}, {"size", 32},       {"color", {200, 10, 10}},
+                 {"x", 40},             {"y", 60},         {"align", "left"}, {"leading", 38.4},
+                 {"antialias", true}};
+  std::vector<std::uint8_t> glyph_px(static_cast<std::size_t>(6) * 4 * 4, 0);
+  for (std::size_t i = 0; i < glyph_px.size(); i += 4) {
+    glyph_px[i] = 200;
+    glyph_px[i + 1] = 10;
+    glyph_px[i + 2] = 10;
+    glyph_px[i + 3] = static_cast<std::uint8_t>(i % 8 ? 255 : 128);
+  }
+  Json type_op{{"op", "text.create"},
+               {"target_id", ""},
+               {"args",
+                {{"name", "Dopame"},
+                 {"text", type_attr},
+                 {"rect", {{"x", 40}, {"y", 50}, {"w", 6}, {"h", 4}}},
+                 {"binary_index", 0}}}};
+  Response typed = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(21, {type_op})}}, glyph_px);
+  std::string type_id = typed.json["result"]["affected"]["created"][0];
+  Json type_rect{{"x", 40}, {"y", 50}, {"w", 6}, {"h", 4}};
+  Response type_px = call(w, "layer.read", {{"document_id", doc}, {"layer_id", type_id}, {"rect", type_rect}});
+  const Json &type_node = typed.json["result"]["snapshot"]["nodes"].back();
+  expect(typed.json["ok"] == true && type_node["kind"] == "text" && type_node["text"] == type_attr &&
+             type_px.binary == glyph_px,
+         "commit text.create places the page-rendered pixels");
+  Json refused_op{{"op", "pixels.clear"}, {"target_id", type_id}, {"args", Json::object()}};
+  Response refused = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(22, {refused_op})}});
+  std::string refused_msg = refused.json["error"].value("message", "");
+  expect(refused.json["ok"] == false && refused.json["error"]["code"] == "INVALID_ARGUMENT" &&
+             refused_msg.find("rasterize the type layer first") != std::string::npos,
+         "pixel ops on a text layer are refused");
+  Json raster_op{{"op", "layer.rasterize"}, {"target_id", type_id}, {"args", Json::object()}};
+  Response rasterized = call(w, "edit.commit", {{"document_id", doc}, {"transaction", tx(22, {raster_op})}});
+  expect(rasterized.json["ok"] == true && rasterized.json["result"]["snapshot"]["nodes"].back()["kind"] == "raster",
+         "commit layer.rasterize");
+  Response unraster = call(w, "edit.undo", {{"document_id", doc}, {"expected_revision", 23}});
+  expect(unraster.json["ok"] == true && unraster.json["result"]["snapshot"]["nodes"].back()["kind"] == "text",
+         "undo layer.rasterize restores the text layer");
 
   close(w.to_worker);
   editor::InFrame tail;
@@ -453,7 +491,7 @@ void session(const std::string &worker_path) {
     ++lines;
     parsed = parsed && Json::parse(line, nullptr, false).is_object();
   }
-  expect(lines == 22 && parsed, "journal holds create + 15 commits + 6 undos");
+  expect(lines == 25 && parsed, "journal holds create + 17 commits + 7 undos");
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }

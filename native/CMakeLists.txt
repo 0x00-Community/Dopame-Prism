@@ -78,6 +78,7 @@ add_executable(editor_tests
   tests/test_adjust.cpp
   tests/test_mask.cpp
   tests/test_mask_service.cpp
+  tests/test_text.cpp
   tests/test_png.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)

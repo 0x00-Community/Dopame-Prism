@@ -28,6 +28,8 @@ struct Layer {
   std::uint64_t generation = 0;
   Raster raster;
   std::optional<LayerMask> mask;
+  std::optional<Json> text;
+  std::uint64_t text_version = 0;
 };
 
 struct DocState {

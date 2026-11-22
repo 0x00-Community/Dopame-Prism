@@ -60,7 +60,8 @@ Document { id, name, revision, generation_clock,
                                                 //       + selection（shared_ptr<const Mask>，空 = 无选区）+ selection_generation
            vector<HistoryEntry> history, cursor }
 Layer    { id, name, visible, opacity(double), blend, generation, Raster raster,
-           optional<LayerMask> mask }          // LayerMask { MaskPtr grid, value（缺省值）, enabled, generation }
+           optional<LayerMask> mask,           // LayerMask { MaskPtr grid, value（缺省值）, enabled, generation }
+           optional<Json> text, text_version }  // 有 text = 文字图层（§6.16）
 HistoryEntry { transaction_id, label, origin, revision,
                DocState before, after,          // 只是瓦片指针网格的拷贝
                pixel_rects, mask_rects, touched }
@@ -72,6 +73,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 - **选区也属于 `DocState`**（`selection` + `selection_generation`），所以选区同样不需要特殊的 undo 代码：undo/redo 安装的旧状态里就是旧选区。`Mask` 用与 `Raster` 相同的 256² 瓦片网格（同一个 `(tx, ty)` 下标，遮罩像素 op 时直接按瓦片对齐查找），每块是 64 KiB 的 8 位覆盖率 `MaskTile`，**空指针 = 全 0（未选中）**，而且瓦片**不可变**：每个选区 op 生成一个新的 `Mask`，没变的瓦片直接共享指针（例如 `add` 一个小矩形只新建它碰到的那几块）。事务拷贝 `DocState` 时只多拷一个 `shared_ptr`。
 - **存储方式的选择**：稀疏瓦片，不用整幅稠密数组。16384² 的稠密 8 位掩码是 256 MiB，每条历史各存一份不可行，而且全选 / 反选 / 平移都会变成 256 MiB 的写。瓦片化之后：全选 = 4096 个指针都指向进程里**唯一的一块**全 255 瓦片（`full_mask_tile()`），内存约为 0；§7.4 的 4000×3000 羽化椭圆：192 块里 152 块非空，其中 85 块是共享的全 255 瓦片，只有边缘一圈 67 块（约 4.2 MiB）是独立瓦片。规范化统一在 `finish_mask_tile`：全 0 → 空指针；完整瓦片且全 255 → 共享瓦片；否则记下非零包围盒 `bounds` 与 `uniform`（瓦片矩形内所有像素同值时的那个值，否则 -1；遮罩时 `uniform == 255` 的瓦片等同于 k = 1）。画布边缘的不完整瓦片超出画布的字节恒为 0（与 `Raster` 相同的不变式），不与共享瓦片合并。所有选区 op 的结果都经过 `finish_selection`：一个非空瓦片都没有就存空指针，这就是协议的“覆盖率处处为 0 = 没有选区”。
 - **图层蒙版属于 `Layer`**（`optional<LayerMask>`），所以 undo/redo、`layer.duplicate`、删除图层都不需要特殊代码。蒙版复用选区的存储：同一个 `Mask` 类（不可变的 256² 8 位瓦片网格，事务里只拷一个 `shared_ptr`），区别只在于**空指针 = 缺省值 `value`**（选区的空指针 = 0）。规范化用同一个 `finish_mask_tile(tile, local, null_value)`：瓦片在画布内处处等于缺省值 → 空指针；完整瓦片全 255 → 进程里唯一的全 255 瓦片；完整瓦片全 0（缺省值不是 0 时）→ 共享的全 0 瓦片。所以 `reveal_all` / `hide_all` 不分配任何瓦片（16384² 也只是 4096 个空指针），从选区建蒙版（缺省 0）直接**共享选区的 `Mask` 对象**，之后在蒙版上画的瓦片才复制。读取方统一用 `layer_mask_tile(grid, value, tx, ty)`：存储的瓦片，或者“值为 `value` 的共享完整瓦片”，不需要为空指针写分支。蒙版尺寸恒等于画布（画布尺寸变化时随图层一起换网格）。
+- **文字图层也属于 `Layer`**：`text` 是协议 §5.10 的 `text` 对象原样保存（校验后不改写，多余字段也保留），像素仍在 `raster` 里，所以 undo/redo、`layer.duplicate`、合成、蒙版都不需要特殊代码。`text_version` 每次 `text.update` 加 1，只用来让 `same_meta` 认出“文字内容没变的更新”也是结构变化。
 - 内存：每条历史只多占“这一步改过的瓦片”，没改的瓦片在所有状态间共享。历史条数不设上限（见 §10）。
 - `revision`：创建时 0，commit / undo / redo 各 +1，永不复用。
 - `generation`：文档级单调时钟。凡是像素可能变化的图层（`affected.rects` 里有它，或它是新出现的图层）都拿一个新值，**undo/redo 也拿新值**，所以 `(layer_id, generation)` 永远唯一对应一份像素，页面可以拿它做缓存键。
@@ -85,7 +87,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 - `objects`：公共图层中元数据变了、像素矩形非空、或被 op 指定为 target 的。
 - **尺寸变化**（`from` 与 `to` 的 `width`/`height` 不同，commit 与 undo/redo 都适用）：`structure = true`，每个公共图层都进 `objects`，`rects` 一律是 `to` 的整张画布（§5.3 “full-canvas rects for every layer”），因此每层都拿新 generation。op 本身也把每层的 `pixel_rects` 设成新画布（替换而不是合并，旧坐标的矩形没有意义），这样“放大再缩回原尺寸”的事务尺寸没变，也仍然报告全部图层变化。
 - `selection`：`from.selection` 与 `to.selection` 不是“同一份选区”时为真。“同一份”= 同一个指针，或者尺寸相同且每块瓦片指针都相同（`same_selection`）。所以 `add` 一个完全落在画布外的形状、`selection.translate 0 0`、或者“没有选区时 `selection.clear`”都不算变化；重新算出来、内容碰巧相同的瓦片算“可能变化”（与 `rects` 的语义一致）。为真时 `assign_generations` 给 `selection_generation` 发文档时钟的新值，commit 与 undo/redo 一样。有选区时画布尺寸变化会丢掉选区（§6.11），这时也为真。
-- **蒙版**：op 另外累积每层的 `mask_rects`（蒙版值可能变化的包围矩形），`HistoryEntry` 一起保存，undo/redo 复用。差分时只对 `to` 里**有蒙版**的公共图层输出：尺寸变化 → 整张画布；有记录的矩形 → 它（裁到画布）；没有记录但缺省值或瓦片指针变了 → 整张画布（兜底）。新出现的图层有蒙版 → 整张画布。这些矩形进回执 `rects`，带 `"channel": "mask"`，图层进 `objects`，`assign_generations` 给 `mask.generation` 发新值（像素 `generation` 只看像素 rect）。蒙版的有无与 `enabled` 算图层元数据（`same_meta`）：`mask.add` / `mask.delete` / `mask.apply` / `mask.enable` 及其 undo 都是 `structure: true`。`mask.delete` / `mask.apply` 记的整画布蒙版 rect 在提交时因为 `to` 没有蒙版被过滤掉，undo 时（蒙版回来了）才输出。
+- **蒙版**：op 另外累积每层的 `mask_rects`（蒙版值可能变化的包围矩形），`HistoryEntry` 一起保存，undo/redo 复用。差分时只对 `to` 里**有蒙版**的公共图层输出：尺寸变化 → 整张画布；有记录的矩形 → 它（裁到画布）；没有记录但缺省值或瓦片指针变了 → 整张画布（兜底）。新出现的图层有蒙版 → 整张画布。这些矩形进回执 `rects`，带 `"channel": "mask"`，图层进 `objects`，`assign_generations` 给 `mask.generation` 发新值（像素 `generation` 只看像素 rect）。蒙版的有无与 `enabled` 算图层元数据（`same_meta`）：`mask.add` / `mask.delete` / `mask.apply` / `mask.enable` 及其 undo 都是 `structure: true`。文字图层的有无、`text` 对象与 `text_version` 也算元数据，所以 `text.create` / `text.update` / `layer.rasterize`、平移文字图层（锚点变了）、合并到文字图层上（下层变成 raster）及其 undo 都是 `structure: true`。`mask.delete` / `mask.apply` 记的整画布蒙版 rect 在提交时因为 `to` 没有蒙版被过滤掉，undo 时（蒙版回来了）才输出。
 - `rects`：op 在执行时累积的每层“可能变化的像素”包围矩形（笔刷 = 所有印点包围盒之并，裁到 clip 与画布；平移 = 旧 bounds ∪ 新 bounds；填充 / 清除 = 裁剪后的矩形；合并 = 上层 bounds；油漆桶 = 实际被填充像素的包围盒；渐变 = 有 `S > 0` 像素的瓦片与 `clip ∩ 画布` 之交的并；调整 = 图层 bounds ∩ 选区包围盒，§9 解读 61）；新出现的图层用它的 `bounds`。undo/redo 复用该条历史的 `pixel_rects`（变化区域相同）。
 
 ### 2.4 journal
@@ -421,6 +423,15 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - 蒙版：`shift_mask(grid, default, w, h, -x0, -y0)`（与 `canvas.resize` 相同），缺省值保留。
 - 选区：`shift_mask(selection, 0, w, h, -x0, -y0)`；结果为空 → 没有选区（快照 `selection: null`）。`canvas.resize` / `image.resize` 仍然清除选区（不变）。
 - 回执与 `canvas.resize` 相同（`install_rasters`）：`structure: true`、每层整画布 rect、有蒙版的层再加整画布 `channel: "mask"` rect；选区变化体现在快照里。undo / redo 走通用的状态快照，恢复尺寸、像素、蒙版与选区。
+
+### 6.16 文字图层（§5.10）
+
+- Worker 不排版、不栅格化文字：页面渲染好 RGBA8 直通 alpha 像素，和 `rect {x, y, w, h}` 一起发来。`text.create` / `text.update` 与 `image.place` 一样算“带二进制的 op”（`split_binaries` 的计数包含这三个），所以单个二进制 op 时请求二进制就是像素本身，多个时用 `u32 count | (u32 len | bytes) × count` 容器，`binary_index` 缺省 0。
+- `text` 校验（`parse_text`）：必须是对象；`content`、`font` 字符串；`size`、`leading` 数字且在 `(0, 1e6]`；`color` 3 个 0..255 整数；`x`、`y` 数字且在 ±1e7；`align` ∈ `left/center/right`；`antialias` 布尔；缺字段或类型不对 → `INVALID_ARGUMENT`。通过后整个对象原样存进 `Layer::text`，快照节点 `kind: "text"` 并带 `text` 字段。
+- `rect`：`x`、`y` 整数 ±2³⁰，`w`、`h` 整数 `0..65536`；二进制长度必须恰好 `w*h*4`，否则 `INVALID_ARGUMENT`。像素先裁到画布再 `write_pixels`（逐行拷贝，逐位不变）；完全落在画布外 → warning。
+- `text.create`：新图层（`name` 缺省为 `content`，`index` 同 `layer.create`），回执 `created` + 它的 bounds。`text.update`：目标必须是文字图层（否则 `INVALID_ARGUMENT`），整层换成新像素，rect = 旧 bounds ∪ 新 bounds，`text_version + 1` 保证 `structure: true`。`layer.rasterize`：目标必须是文字图层，只清掉 `text`，像素与 generation 不变，`rects` 为空、`structure: true`。
+- 拒绝的像素 op（`require_raster`，消息 `rasterize the type layer first`，前面带通用的 `operations[i] (op): ` 前缀）：`stroke.apply`、`fill.apply`、`gradient.apply`、`adjust.apply`（都只在 `channel` 为 `pixels` 时）、`fill.flood`、`pixels.clear`、`pixels.move`、`layer.transform`（包括整数平移矩阵），以及 `mask.apply`（会改 alpha，§9 解读 84）。`channel: "mask"` 的绘制、`mask.add/delete/enable`、不透明度 / 混合 / 可见性 / 重排 / 重命名、`selection.from_alpha`、魔棒采样都照常。
+- 几何：`layer.translate` 把锚点 `x/y` 加上（钳制后的）`dx/dy`；`canvas.resize` / `canvas.crop` 给所有文字图层的锚点加上同一个像素偏移；整数锚点保持整数，浮点锚点加成浮点。`image.resize` 把所有文字图层变成 raster（像素照常重采样）。`layer.merge_down` 的结果层一律是 raster（上层是文字也好、下层是文字也好）。`layer.duplicate` 复制出的仍是文字图层。
 
 ## 7. 测量
 
@@ -840,7 +851,10 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 80. **色调分离 255 不是恒等**：按 §5.7 的整数公式，`levels = 255` 时只有 v = 127 变成 128（t = (2·127·254 + 255) div 510 = 127，q = (127·510 + 254) div 508 = 128，即 127.5 的四舍五入），其余 255 个值不变。按协议原样实现，测试写的是这个结果；若要恒等需改协议公式（不在本仓库的职责里，报给协议负责人）。
 81. **裁剪参数**：`x`、`y` 可以为负、`x + w` 可以超出画布（先求交，与 Photoshop 拖出画布外的裁剪框一致）；`w` / `h` 为负 → `INVALID_ARGUMENT`（`get_int_in` 下限 0），为 0 → 交集为空 → `INVALID_ARGUMENT`。裁剪后选区为空 → 没有选区。整画布 → no-op + warning。
 82. **曲线 / 亮度对比度 / 色调分离的参数**：`curves.lut` 必须是恰好 256 个 0..255 的整数（整数值的浮点接受）；`brightness`、`contrast` 是整数，缺省 0（与 hue_saturation 一致）；`posterize.levels` 必填。`channel: "mask"` 时三者都按 §6.13 的灰度路径（`adjust_target` 对 `(n, n, n)` 求值）作用在蒙版上。
-
+83. **文字图层的 `text` 校验**：协议只列了字段；这里全部必填、类型如 §6.16，`size` / `leading` 上限 1e6、`x` / `y` 在 ±1e7（与其他坐标一致）；对象里多余的字段原样保存、原样回到快照。`text.create` 的 `name` 缺省为 `content`（Photoshop 用文字内容命名文字图层）。
+84. **`mask.apply` 在文字图层上被拒绝**：§5.10 说蒙版“照常”，但应用蒙版会改图层 alpha，相当于像素编辑，之后文字属性与像素就不一致了（Photoshop 也要求先栅格化）。所以 `mask.apply` 归入被拒绝的像素 op；其余蒙版 op 照常。
+85. **`text.update` / `layer.rasterize` 的目标不是文字图层** → `INVALID_ARGUMENT`（`layer … is not a text layer`）。`text.update` 即使文字与像素都没变也是一次 `structure: true` 的提交。
+86. **`image.resize` 栅格化文字图层**（协议 v1），undo 恢复文字图层；`canvas.resize` / `canvas.crop` 只移动锚点，不重新渲染，被裁掉的文字像素不会回来（页面若要重新渲染应发 `text.update`）。
 
 ## 10. 已知限制 / 未实现
 
@@ -850,7 +864,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
 - 历史条数不设上限，内存随“改过的瓦片”增长（COW 只存变化的瓦片；4096² 上一笔 2000 印点约 48 块 = 12 MiB）。没有按内存预算裁剪历史。
 - journal 只写不读：v1 不做恢复（protocol §7）。`fsync` 在 macOS 上不等于落到盘片（需要 `F_FULLFSYNC`，慢一个数量级），这里按协议用 `fsync`。
 - `deadline_ms` 只在开始执行前检查；执行中的操作不可中断，`job.cancel` 恒返回 `false`。
-- 只有 `raster` 图层；没有组、调整层、文字。`parent_id` 恒为 `null`。蒙版只有图层蒙版：没有矢量蒙版、剪贴蒙版、蒙版的“链接”开关（`layer.translate` / `layer.transform` 总是带着蒙版，`pixels.move` 总是不动蒙版）、蒙版属性面板的浓度 / 羽化。
+- 只有 `raster` 与 `text` 图层；没有组、调整层。文字图层的像素全部由页面渲染，Worker 不排版、不检查像素与 `text` 是否一致。`parent_id` 恒为 `null`。蒙版只有图层蒙版：没有矢量蒙版、剪贴蒙版、蒙版的“链接”开关（`layer.translate` / `layer.transform` 总是带着蒙版，`pixels.move` 总是不动蒙版）、蒙版属性面板的浓度 / 羽化。
 - 色彩：只有 sRGB 编码值上的合成（`blend_space: srgb-nonlinear`），不做色彩管理；打开 PNG 时忽略嵌入的 ICC / gAMA。
 - 单进程单会话：`session_id` 只回显，不区分会话；文档只存在内存里。
 - 没有 SIMD 手写内核：向量化依赖 clang 自动向量化（已用编译器报告核对过笔刷内层与合成内层确实是 4 路 NEON）。
@@ -889,8 +903,9 @@ protocol.md 没写死、按“最简单的读法”实现的地方（同时列�
     - 5 种锚点（四角 + 居中）300×200 → 400×261：快照尺寸、`structure: true`、两层都是整画布 rect、generation 增加、上层 bounds 恰好平移 `(dx, dy)`、底层暴露区是 `fill`、上层暴露区透明、原内容位置正确。
     - 300² → 812² 居中（偏移 256，对齐）：瓦片指针与提交前相同；再缩到 101×51（偏移 -355/-380，裁剪）；连续两次 undo 依次恢复 812² 与 300²（尺寸、`layer.read`、`composite.read` 逐字节、bounds 相同、generation 增大，回执 rects 是被恢复状态的画布），两次 redo 逐字节重现；journal 9 行，尺寸变化的 commit / undo / redo 带 `canvas`，对齐扩展里上层只记 1 块非空瓦片。
     - 原子性：`image.resize` + 不存在的图层 → `NOT_FOUND`；`canvas.resize` + 非法颜色 → `INVALID_ARGUMENT`；尺寸 0、16385（`OUT_OF_BUDGET`）、未知 resample、锚点 0.25、缺锚点；以上都不改尺寸、像素、revision、journal。一个事务里 `image.resize`（bicubic 缩一半）→ `canvas.resize`（左上、带 fill）→ 在新画布坐标里 `fill.apply`：bounds（含 bicubic 对角的 alpha 1 像素）、像素、rects 正确；undo 逐字节恢复 600×400，redo 逐字节重现；尺寸不变的两个 op 经 `edit.validate` 各给一条 warning。
-    - `capabilities.list` 共 33 个 op（含 `canvas.crop`）。
+    - `capabilities.list` 共 36 个 op（含 `canvas.crop`、`text.create`、`text.update`、`layer.rasterize`）。
     - `layer.transform`：单位矩阵 → rect 为空、像素与 generation 不变；`[1,0,0,1,37,-12]` 与 `layer.translate` 37/-12 逐字节相同、rect 相同；奇异矩阵、5 个元素、未知 resample、目标不存在 → 错误，且第二个 op 奇异时第一个 op 也不生效；旋转 15° bicubic：`structure: false`、rect = 旧 bounds ∪ 新 bounds、generation 增加；undo 逐字节恢复图层与合成、redo 逐字节重现；journal 行数。
+  - 文字图层（`test_text.cpp`）：`text.create` 的像素逐字节等于二进制放在 rect 处、其余透明，快照 `kind: "text"` 与 `text` 原样；部分在画布外时裁剪、完全在外 → warning；二进制长度不对、负宽、每个字段缺失或类型 / 取值错误、非文字图层上的 `text.update` / `layer.rasterize` → `INVALID_ARGUMENT`，不存在的图层 → `NOT_FOUND`，且都不改 revision；`text.update` 的 rect = 旧 ∪ 新、相同内容的更新仍 `structure: true`、undo/redo 逐字节恢复像素与 `text`、journal 行数；7 种像素 op（含整数平移的 `layer.transform`）、`pixels.move`、`mask.apply` 被拒绝且消息含 `rasterize the type layer first`，蒙版通道的 stroke / fill / adjust、`mask.add` / `mask.enable`、不透明度、`selection.from_alpha` 照常；`layer.rasterize` 像素不变、rects 为空、之后可清除、undo 回到文字；复制仍是文字、平移移动锚点与 bounds、合并下来结果是 raster、undo 恢复；浮点锚点平移；`canvas.resize`（右 / 中锚点）与 `canvas.crop` 移动锚点、undo 恢复；`image.resize` 栅格化、undo 恢复；两个 `text.create` 用多二进制容器（`binary_index` 交叉）。
   - 自由变换（`test_transform.cpp`）：
     - 奇异判断（`[1,2,2,4]`、`1e-5` 缩放）与逆矩阵、放宽系数（50% 不放宽，x 25% 放宽 4、y 50% 不放宽，旋转 37° × 0.2 两轴都是 5）。
     - 90° 旋转（`[0,1,-1,0,2,0]`）3×2 不对称图像（含 alpha 128 的像素）：nearest、bilinear、bicubic 三种都与“目标 (x,y) = 源 (y, 1-x)”逐字节相同，bounds `{0,0,2,3}`。

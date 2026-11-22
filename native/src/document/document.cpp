@@ -18,7 +18,9 @@ namespace {
 
 bool same_meta(const Layer &a, const Layer &b) {
   bool masks = a.mask.has_value() == b.mask.has_value() && (!a.mask || a.mask->enabled == b.mask->enabled);
-  return masks && a.name == b.name && a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend;
+  bool text = a.text.has_value() == b.text.has_value() && a.text_version == b.text_version &&
+              (!a.text || *a.text == *b.text);
+  return masks && text && a.name == b.name && a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend;
 }
 
 const LayerMask *mask_of(const Layer &layer) { return layer.mask ? &*layer.mask : nullptr; }
@@ -209,7 +211,7 @@ Json rect_json(const IRect &rect) {
 
 Json layer_json(const Layer &layer) {
   Json out{{"id", layer.id},
-           {"kind", "raster"},
+           {"kind", layer.text ? "text" : "raster"},
            {"parent_id", nullptr},
            {"name", layer.name},
            {"visible", layer.visible},
@@ -217,6 +219,9 @@ Json layer_json(const Layer &layer) {
            {"blend_mode", blend_mode_name(layer.blend)},
            {"generation", layer.generation},
            {"bounds", rect_json(layer.raster.bounds())}};
+  if (layer.text) {
+    out["text"] = *layer.text;
+  }
   if (const LayerMask *mask = mask_of(layer)) {
     out["mask"] = Json{{"enabled", mask->enabled}, {"default", mask->value}, {"generation", mask->generation}};
   }

@@ -66,7 +66,10 @@
               "mask.delete",
               "mask.apply",
               "mask.enable",
-              "pixels.move"
+              "pixels.move",
+              "text.create",
+              "text.update",
+              "layer.rasterize"
             ]
           },
           "target_id": {

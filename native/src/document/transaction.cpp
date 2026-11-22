@@ -31,7 +31,8 @@ const std::vector<std::string> kOps = {"layer.create",      "layer.delete",     
                                        "selection.invert",
                                        "selection.feather", "selection.translate",  "selection.clear",
                                        "adjust.apply",      "mask.add",             "mask.delete",
-                                       "mask.apply",        "mask.enable",          "pixels.move"};
+                                       "mask.apply",        "mask.enable",          "pixels.move",
+                                       "text.create",       "text.update",          "layer.rasterize"};
 
 constexpr std::int64_t kMaxCropCoord = 1 << 20;
 
@@ -114,6 +115,32 @@ LayerMask &mask_for(OpContext &c, std::size_t idx) {
   return *layer.mask;
 }
 
+void require_raster(OpContext &c, std::size_t idx) {
+  if (c.state.layers[idx].text) {
+    fail(StatusCode::InvalidArgument, "rasterize the type layer first");
+  }
+}
+
+void shift_anchor(Json &text, std::int64_t dx, std::int64_t dy) {
+  auto shift = [](Json &v, std::int64_t d) {
+    if (v.is_number_integer()) {
+      v = v.get<std::int64_t>() + d;
+    } else {
+      v = v.get<double>() + static_cast<double>(d);
+    }
+  };
+  shift(text["x"], dx);
+  shift(text["y"], dy);
+}
+
+void shift_anchors(OpContext &c, int dx, int dy) {
+  for (Layer &l : c.state.layers) {
+    if (l.text && (dx != 0 || dy != 0)) {
+      shift_anchor(*l.text, dx, dy);
+    }
+  }
+}
+
 std::string new_layer_id(OpContext &c) { return "L" + std::to_string(++c.next_layer_id); }
 
 std::size_t insert_index(OpContext &c, const Json &args) {
@@ -175,6 +202,9 @@ void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_
     add_rect(c, layer.id, {});
     return;
   }
+  if (layer.text) {
+    shift_anchor(*layer.text, dx, dy);
+  }
   bool moved_mask = false;
   if (layer.mask) {
     const Mask &grid = *layer.mask->grid;
@@ -214,6 +244,7 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   Layer &upper = c.state.layers[idx];
   Layer &lower = c.state.layers[idx - 1];
   c.touched.insert(lower.id);
+  lower.text.reset();
   IRect rect;
   if (upper.visible && upper.opacity > 0.0) {
     const LayerMask *mask = upper.mask && upper.mask->enabled ? &*upper.mask : nullptr;
@@ -311,6 +342,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
     add_mask_rect(c, layer.id, apply_stroke_mask(mask, params, c.pool, selection_of(c.state)));
     return;
   }
+  require_raster(c, idx);
   IRect rect = apply_stroke(layer.raster, params, c.pool, selection_of(c.state));
   add_rect(c, layer.id, rect);
 }
@@ -332,6 +364,7 @@ void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
     add_mask_rect(c, layer.id, apply_mask_lut(mask, rect, fill_mask_lut(color), selection, whole, c.pool));
     return;
   }
+  require_raster(c, idx);
   add_rect(c, layer.id, fill_over(layer.raster, rect, color, c.pool, selection_of(c.state)));
 }
 
@@ -353,6 +386,7 @@ std::vector<CompositeLayer> composite_layers(const DocState &state) {
 void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);
+  require_raster(c, idx);
   const IRect canvas = canvas_of(c.state);
   FloodParams p;
   std::int64_t x = get_int(args, "x");
@@ -416,12 +450,14 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
     add_mask_rect(c, layer.id, apply_gradient_mask(mask, p, c.pool, selection_of(c.state)));
     return;
   }
+  require_raster(c, idx);
   add_rect(c, layer.id, apply_gradient(layer.raster, p, c.pool, selection_of(c.state)));
 }
 
 void op_pixels_clear(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);
+  require_raster(c, idx);
   IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.state), "rect") : canvas_of(c.state);
   Layer &layer = c.state.layers[idx];
   add_rect(c, layer.id, clear_pixels(layer.raster, rect, c.pool, selection_of(c.state)));
@@ -489,6 +525,7 @@ void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
                   apply_mask_lut(mask, canvas_of(c.state), adjust_mask_lut(p, c.pool), selection, !selection, c.pool));
     return;
   }
+  require_raster(c, idx);
   add_rect(c, layer.id, apply_adjustment(layer.raster, p, c.pool, selection_of(c.state)));
 }
 
@@ -611,6 +648,7 @@ void op_canvas_resize(OpContext &c, const Json &args) {
     }
   }
   install_rasters(c, std::move(out), std::move(masks), width, height);
+  shift_anchors(c, dx, dy);
 }
 
 void op_canvas_crop(OpContext &c, const Json &args) {
@@ -648,6 +686,7 @@ void op_canvas_crop(OpContext &c, const Json &args) {
     }
   }
   install_rasters(c, std::move(out), std::move(masks), width, height);
+  shift_anchors(c, dx, dy);
   c.state.selection = selection;
 }
 
@@ -681,10 +720,14 @@ void op_image_resize(OpContext &c, const Json &args) {
     }
   }
   install_rasters(c, std::move(out), std::move(masks), width, height);
+  for (Layer &l : c.state.layers) {
+    l.text.reset();
+  }
 }
 
 void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
+  require_raster(c, idx);
   const Json &matrix = require_field(args, "matrix");
   if (!matrix.is_array() || matrix.size() != 6) {
     fail(StatusCode::InvalidArgument, "matrix must be [a, b, c, d, e, f]");
@@ -907,6 +950,7 @@ void op_mask_delete(OpContext &c, const Json &op) {
 void op_mask_apply(OpContext &c, const Json &op) {
   std::size_t idx = target_index(c, op);
   LayerMask &mask = mask_for(c, idx);
+  require_raster(c, idx);
   Layer &layer = c.state.layers[idx];
   IRect rect = apply_mask_to_alpha(layer.raster, mask, c.pool);
   if (!rect.empty()) {
@@ -925,6 +969,7 @@ void op_mask_enable(OpContext &c, const Json &op, const Json &args) {
 void op_pixels_move(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);
+  require_raster(c, idx);
   std::int64_t dx = get_int(args, "dx");
   std::int64_t dy = get_int(args, "dy");
   bool has_fill = has_field(args, "fill") && !args["fill"].is_null();
@@ -947,6 +992,98 @@ void op_pixels_move(OpContext &c, const Json &op, const Json &args) {
                            has_fill ? &fill : nullptr, c.pool);
   add_rect(c, layer.id, rect);
   c.state.selection = translate_selection(*selection, static_cast<int>(dx), static_cast<int>(dy), c.pool);
+}
+
+Json parse_text(const Json &args) {
+  const Json &text = require_object(args, "text");
+  get_string(text, "content");
+  get_string(text, "font");
+  auto positive = [&](const char *key) {
+    double v = get_number(text, key);
+    if (!(v > 0.0) || v > 1.0e6) {
+      fail(StatusCode::InvalidArgument, std::string("text.") + key + " must be in (0, 1e6]");
+    }
+  };
+  positive("size");
+  positive("leading");
+  parse_color(require_field(text, "color"), 3, "text.color");
+  finite_coordinate(require_field(text, "x"), "text.x");
+  finite_coordinate(require_field(text, "y"), "text.y");
+  std::string align = get_string(text, "align");
+  if (align != "left" && align != "center" && align != "right") {
+    fail(StatusCode::InvalidArgument, "text.align must be \"left\", \"center\" or \"right\"");
+  }
+  get_bool(text, "antialias");
+  return text;
+}
+
+Raster text_raster(OpContext &c, const Json &args) {
+  const Json &rect = require_object(args, "rect");
+  const std::int64_t lim = std::int64_t{1} << 30;
+  std::int64_t x = get_int_in(rect, "x", -lim, lim);
+  std::int64_t y = get_int_in(rect, "y", -lim, lim);
+  std::int64_t w = get_int_in(rect, "w", 0, kMaxCanvas * 4);
+  std::int64_t h = get_int_in(rect, "h", 0, kMaxCanvas * 4);
+  std::int64_t bi = get_int_or(args, "binary_index", 0);
+  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
+  }
+  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  std::size_t expected = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4;
+  if (slice.size != expected) {
+    fail(StatusCode::InvalidArgument, "binary has " + std::to_string(slice.size) + " bytes, rect needs w * h * 4 = " +
+                                          std::to_string(expected));
+  }
+  Raster raster(c.state.width, c.state.height);
+  IRect target = clip_rect64(x, y, w, h, canvas_of(c.state));
+  if (!target.empty()) {
+    const std::uint8_t *src =
+        slice.data + static_cast<std::size_t>(target.y - y) * static_cast<std::size_t>(w) * 4 +
+        static_cast<std::size_t>(target.x - x) * 4;
+    write_pixels(raster, target.x, target.y, src, target.w, target.h, static_cast<std::size_t>(w) * 4, c.pool);
+  } else if (w > 0 && h > 0) {
+    c.warnings.push_back(c.prefix + "text pixels lie outside the canvas");
+  }
+  return raster;
+}
+
+void op_text_create(OpContext &c, const Json &args) {
+  Json text = parse_text(args);
+  Layer layer;
+  layer.id = new_layer_id(c);
+  layer.name = get_string_or(args, "name", text["content"].get<std::string>());
+  std::size_t index = insert_index(c, args);
+  layer.raster = text_raster(c, args);
+  layer.text = std::move(text);
+  c.touched.insert(layer.id);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
+}
+
+std::size_t text_target(OpContext &c, const Json &op) {
+  std::size_t idx = target_index(c, op);
+  if (!c.state.layers[idx].text) {
+    fail(StatusCode::InvalidArgument, "layer " + c.state.layers[idx].id + " is not a text layer");
+  }
+  return idx;
+}
+
+void op_text_update(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = text_target(c, op);
+  Json text = parse_text(args);
+  Raster raster = text_raster(c, args);
+  Layer &layer = c.state.layers[idx];
+  IRect rect = unite(layer.raster.bounds(), raster.bounds());
+  layer.raster = std::move(raster);
+  layer.text = std::move(text);
+  ++layer.text_version;
+  if (!rect.empty()) {
+    add_rect(c, layer.id, rect);
+  }
+}
+
+void op_layer_rasterize(OpContext &c, const Json &op) {
+  std::size_t idx = text_target(c, op);
+  c.state.layers[idx].text.reset();
 }
 
 void apply_one(OpContext &c, const Json &op) {
@@ -1033,9 +1170,19 @@ void apply_one(OpContext &c, const Json &op) {
     op_mask_enable(c, op, args);
   } else if (name == "pixels.move") {
     op_pixels_move(c, op, args);
+  } else if (name == "text.create") {
+    op_text_create(c, args);
+  } else if (name == "text.update") {
+    op_text_update(c, op, args);
+  } else if (name == "layer.rasterize") {
+    op_layer_rasterize(c, op);
   } else {
     fail(StatusCode::Unsupported, "unknown op " + name);
   }
+}
+
+bool is_binary_op(const std::string &name) {
+  return name == "image.place" || name == "text.create" || name == "text.update";
 }
 
 std::uint32_t read_u32(const std::uint8_t *p) {
@@ -1111,7 +1258,7 @@ void check_policy(const Json &tx, const TxHeader &header) {
 std::vector<BinarySlice> split_binaries(const Json &operations, const std::vector<std::uint8_t> &binary) {
   std::size_t binary_ops = 0;
   for (const Json &op : operations) {
-    if (op.is_object() && op.contains("op") && op["op"].is_string() && op["op"].get<std::string>() == "image.place") {
+    if (op.is_object() && op.contains("op") && op["op"].is_string() && is_binary_op(op["op"].get<std::string>())) {
       ++binary_ops;
     }
   }
