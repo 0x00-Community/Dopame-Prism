@@ -58,18 +58,17 @@ std::string Journal::path_for(const std::string &document_id) const { return dir
 int Journal::open_fd(const std::string &document_id) {
   auto it = fds_.find(document_id);
   if (it != fds_.end()) {
-    return it->second;
+    return it->second.get();
   }
   if (!make_dirs(dir_)) {
     fail(StatusCode::InternalError, "journal: cannot create " + dir_ + ": " + std::strerror(errno));
   }
   std::string path = path_for(document_id);
-  int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
-  if (fd < 0) {
+  UniqueFd fd(::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600));
+  if (!fd) {
     fail(StatusCode::InternalError, "journal: cannot open " + path + ": " + std::strerror(errno));
   }
-  fds_[document_id] = fd;
-  return fd;
+  return fds_.emplace(document_id, std::move(fd)).first->second.get();
 }
 
 void Journal::append(const std::string &document_id, const std::string &line) {
@@ -94,16 +93,14 @@ void Journal::append(const std::string &document_id, const std::string &line) {
 void Journal::close(const std::string &document_id) {
   auto it = fds_.find(document_id);
   if (it != fds_.end()) {
-    ::fsync(it->second);
-    ::close(it->second);
+    ::fsync(it->second.get());
     fds_.erase(it);
   }
 }
 
 void Journal::close_all() {
   for (auto &entry : fds_) {
-    ::fsync(entry.second);
-    ::close(entry.second);
+    ::fsync(entry.second.get());
   }
   fds_.clear();
 }

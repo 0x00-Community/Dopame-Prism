@@ -1,6 +1,7 @@
 #include "editor/selection.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/sha256.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
@@ -44,6 +45,8 @@ MaskTilePtr shared_uniform_tile(std::uint8_t value) {
     std::memset(tile->px, value, kMaskTilePixels);
     tile->bounds = value != 0 ? IRect{0, 0, kTileSize, kTileSize} : IRect{};
     tile->uniform = value;
+    tile->digest = sha256(tile->px, kMaskTilePixels);
+    tile->digest_valid = true;
     slot = std::move(tile);
   }
   return slot;
@@ -669,6 +672,8 @@ MaskTilePtr full_mask_tile() {
     std::memset(t->px, 255, kMaskTilePixels);
     t->bounds = {0, 0, kTileSize, kTileSize};
     t->uniform = 255;
+    t->digest = sha256(t->px, kMaskTilePixels);
+    t->digest_valid = true;
     return MaskTilePtr(std::move(t));
   }();
   return tile;

@@ -316,6 +316,36 @@ TEST(asset_store_chunks_out_of_order_and_checksums) {
   std::filesystem::remove_all(dir, ec);
 }
 
+TEST(asset_store_commit_retry_after_a_rejected_sha256) {
+  std::string dir = make_temp_dir();
+  {
+    AssetStore store(dir);
+    std::vector<std::uint8_t> data(150000);
+    std::mt19937 rng(8);
+    for (auto &b : data) {
+      b = static_cast<std::uint8_t>(rng());
+    }
+    Json begun = store.begin({{"name", "r.bin"}, {"size", data.size()}});
+    std::string id = begun["asset_id"];
+    store.chunk({{"asset_id", id}, {"offset", 0}}, data.data(), data.size());
+    const std::string good = to_hex(sha256(data.data(), data.size()));
+    bool threw = false;
+    try {
+      store.commit({{"asset_id", id}, {"sha256", std::string(64, '0')}});
+    } catch (const Error &e) {
+      threw = e.code() == StatusCode::Interrupted;
+    }
+    CHECK(threw);
+    Json ref = store.commit({{"asset_id", id}, {"sha256", good}});
+    CHECK_EQ(ref["sha256"].get<std::string>(), good);
+    MappedFile mapped = store.map(id);
+    REQUIRE(mapped.size() == data.size());
+    CHECK(std::equal(data.begin(), data.end(), mapped.data()));
+  }
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+}
+
 TEST(asset_store_budgets_and_bad_requests) {
   std::string dir = make_temp_dir();
   {

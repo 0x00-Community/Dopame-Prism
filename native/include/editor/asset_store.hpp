@@ -3,6 +3,7 @@
 #include "editor/args.hpp"
 #include "editor/blob.hpp"
 #include "editor/sha256.hpp"
+#include "editor/unique_fd.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -82,7 +83,7 @@ private:
     AssetInfo info;
     bool ready = false;
     bool output = false;
-    int fd = -1;
+    UniqueFd fd;
     std::size_t chunk_bytes = 0;
     std::vector<bool> received;
     std::vector<Sha256Digest> digests;
@@ -96,6 +97,8 @@ private:
   std::string path_of(const Entry &e) const;
   void reserve(std::uint64_t size);
   void advance_hash(Entry &e);
+  void insert(Entry &&e, const std::string &path);
+  void publish(Entry &e);
   void drop(std::map<std::string, Entry>::iterator it);
   std::int64_t now() const;
 

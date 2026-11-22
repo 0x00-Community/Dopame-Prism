@@ -311,3 +311,13 @@ TEST(service_selection_ops_masking_and_resize) {
   }
   CHECK(feature);
 }
+
+TEST(selection_commit_hashes_shared_uniform_tiles_once) {
+  Env env;
+  Json snap = env.create(1024, 1024, "transparent");
+  std::string doc = snap["document_id"];
+  Json all{{"mode", "replace"}, {"shape", {{"kind", "all"}}}, {"antialias", false}, {"feather", 0}};
+  Call sel = env.commit(doc, 0, {{{"op", "selection.set"}, {"target_id", ""}, {"args", all}}});
+  REQUIRE(sel.ok());
+  CHECK_EQ(sel.result()["snapshot"]["selection"]["bounds"]["w"].get<int>(), 1024);
+}

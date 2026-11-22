@@ -7,6 +7,7 @@
 #include <chrono>
 #include <climits>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 #define STBI_ONLY_PNG
@@ -18,9 +19,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 
-#if defined(EDITOR_HAVE_ZLIB)
-#include <zlib.h>
-#endif
+#include "editor/zlib_stream.hpp"
 
 namespace editor {
 
@@ -301,11 +300,12 @@ bool decode_png_streaming(const PngInfo &info, const RowSink &sink, std::string 
   std::vector<std::uint8_t> rgba(static_cast<std::size_t>(info.width) * 4 *
                                  static_cast<std::size_t>(std::min(kStripRows, height)));
   std::vector<std::uint8_t> prev(stride, 0);
-  z_stream zs{};
-  if (inflateInit(&zs) != Z_OK) {
+  InflateStream stream;
+  if (!stream.ok()) {
     error = "zlib inflateInit failed";
     return false;
   }
+  z_stream &zs = stream.get();
   std::size_t next_idat = 0;
   bool ended = false;
   bool ok = true;
@@ -365,7 +365,6 @@ bool decode_png_streaming(const PngInfo &info, const RowSink &sink, std::string 
       stats->sink_ms += ms_since(t2);
     }
   }
-  inflateEnd(&zs);
   if (ok && stats) {
     stats->streamed = true;
   }
@@ -423,15 +422,17 @@ bool decode_image_stb(const std::uint8_t *data, std::size_t size, const RowSink 
   int w = 0;
   int h = 0;
   int comp = 0;
-  stbi_uc *pixels = stbi_load_from_memory(data, static_cast<int>(size), &w, &h, &comp, 4);
+  struct StbiFree {
+    void operator()(stbi_uc *p) const { stbi_image_free(p); }
+  };
+  std::unique_ptr<stbi_uc, StbiFree> pixels(stbi_load_from_memory(data, static_cast<int>(size), &w, &h, &comp, 4));
   if (!pixels) {
     const char *reason = stbi_failure_reason();
     error =
         std::string(image_format_name(sniff_image(data, size))) + " decode failed: " + (reason ? reason : "unknown");
     return false;
   }
-  sink(0, h, pixels, static_cast<std::size_t>(w) * 4);
-  stbi_image_free(pixels);
+  sink(0, h, pixels.get(), static_cast<std::size_t>(w) * 4);
   return true;
 }
 

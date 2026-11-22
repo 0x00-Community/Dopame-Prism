@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <type_traits>
 #include <unordered_map>
 
 namespace editor {
@@ -201,22 +202,23 @@ Json Kernel::selection_record(const DocState &from, const DocState &to) {
     return nullptr;
   }
   std::vector<MaskTileChange> changes = changed_mask_tiles(from, to);
-  std::vector<std::string> digests(changes.size());
-  pool_.parallel_for(changes.size(), [&](std::size_t i) {
-    const MaskTile *tile = changes[i].tile;
-    if (!tile) {
-      return;
+  std::vector<const MaskTile *> unique;
+  for (const MaskTileChange &c : changes) {
+    if (c.tile && !c.tile->digest_valid) {
+      unique.push_back(c.tile);
     }
-    if (!tile->digest_valid) {
-      tile->digest = sha256(tile->px, kMaskTilePixels);
-      tile->digest_valid = true;
-    }
-    digests[i] = to_hex(tile->digest);
+  }
+  std::sort(unique.begin(), unique.end());
+  unique.erase(std::unique(unique.begin(), unique.end()), unique.end());
+  pool_.parallel_for(unique.size(), [&](std::size_t i) {
+    const MaskTile *tile = unique[i];
+    tile->digest = sha256(tile->px, kMaskTilePixels);
+    tile->digest_valid = true;
   });
   Json tiles = Json::array();
-  for (std::size_t i = 0; i < changes.size(); ++i) {
-    Json entry{{"tx", changes[i].tx}, {"ty", changes[i].ty}};
-    entry["sha256"] = changes[i].tile ? Json(digests[i]) : Json(nullptr);
+  for (const MaskTileChange &c : changes) {
+    Json entry{{"tx", c.tx}, {"ty", c.ty}};
+    entry["sha256"] = c.tile ? Json(to_hex(c.tile->digest)) : Json(nullptr);
     tiles.push_back(std::move(entry));
   }
   return Json{{"generation", to.selection_generation},
@@ -719,18 +721,21 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   if (!masks.empty()) {
     record["masks"] = std::move(masks);
   }
-  journal_.append(doc.id, dump_line(record));
-
   HistoryEntry entry;
   entry.transaction_id = header.transaction_id;
   entry.label = header.label;
   entry.origin = header.origin;
   entry.revision = revision;
-  entry.before = std::move(doc.state);
   entry.after = outcome.state;
   entry.pixel_rects = std::move(outcome.rects);
   entry.mask_rects = std::move(outcome.mask_rects);
   entry.touched = std::move(outcome.touched);
+  doc.history.reserve(doc.cursor + 1);
+  journal_.append(doc.id, dump_line(record));
+
+  static_assert(std::is_nothrow_move_assignable<DocState>::value, "commit must not throw after the journal append");
+  static_assert(std::is_nothrow_move_constructible<HistoryEntry>::value, "commit must not throw after the journal append");
+  entry.before = std::move(doc.state);
   doc.history.resize(doc.cursor);
   doc.history.push_back(std::move(entry));
   doc.cursor = doc.history.size();

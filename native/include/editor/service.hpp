@@ -22,6 +22,8 @@ constexpr std::size_t kIdempotencyCapacity = 256;
 class Service {
 public:
   explicit Service(Kernel &kernel, bool verbose = false);
+  Service(const Service &) = delete;
+  Service &operator=(const Service &) = delete;
 
   OutFrame handle(const InFrame &in, ReadStatus status = ReadStatus::Ok);
   std::size_t cached_keys() const { return cache_.size(); }

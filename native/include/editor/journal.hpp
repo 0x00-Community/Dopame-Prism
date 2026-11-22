@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor/unique_fd.hpp"
+
 #include <map>
 #include <string>
 
@@ -22,7 +24,7 @@ private:
   int open_fd(const std::string &document_id);
 
   std::string dir_;
-  std::map<std::string, int> fds_;
+  std::map<std::string, UniqueFd> fds_;
 };
 
 }

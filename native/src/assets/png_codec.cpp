@@ -10,14 +10,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <new>
 
 #define STBI_WRITE_NO_STDIO
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
-#if defined(EDITOR_HAVE_ZLIB)
-#include <zlib.h>
-#endif
+#include "editor/zlib_stream.hpp"
 
 namespace editor {
 
@@ -25,10 +24,29 @@ namespace {
 
 constexpr std::uint8_t kPngSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
 
+struct StbSink {
+  ByteBuffer out;
+  bool failed = false;
+};
+
 void append_bytes(void *context, void *data, int size) {
-  auto *out = static_cast<ByteBuffer *>(context);
+  auto *sink = static_cast<StbSink *>(context);
+  if (sink->failed) {
+    return;
+  }
   const auto *p = static_cast<const std::uint8_t *>(data);
-  out->insert(out->end(), p, p + size);
+  try {
+    sink->out.insert(sink->out.end(), p, p + size);
+  } catch (const std::bad_alloc &) {
+    sink->failed = true;
+  }
+}
+
+ByteBuffer take(StbSink &sink) {
+  if (sink.failed) {
+    throw std::bad_alloc();
+  }
+  return std::move(sink.out);
 }
 
 }
@@ -64,17 +82,17 @@ bool decode_png(const std::uint8_t *data, std::size_t size, Image &out, std::str
 }
 
 ByteBuffer encode_png_stb(const std::uint8_t *rgba, int width, int height, std::size_t stride) {
-  ByteBuffer out;
-  stbi_write_png_to_func(append_bytes, &out, width, height, 4, rgba, static_cast<int>(stride));
-  return out;
+  StbSink sink;
+  stbi_write_png_to_func(append_bytes, &sink, width, height, 4, rgba, static_cast<int>(stride));
+  return take(sink);
 }
 
 ByteBuffer encode_jpeg_rgb(const std::uint8_t *rgb, int width, int height, int quality) {
-  ByteBuffer out;
-  if (!stbi_write_jpg_to_func(append_bytes, &out, width, height, 3, rgb, std::clamp(quality, 1, 100))) {
-    out.clear();
+  StbSink sink;
+  if (!stbi_write_jpg_to_func(append_bytes, &sink, width, height, 3, rgb, std::clamp(quality, 1, 100))) {
+    sink.out.clear();
   }
-  return out;
+  return take(sink);
 }
 
 ByteBuffer encode_jpeg(const std::uint8_t *rgba, int width, int height, std::size_t stride, int quality) {
@@ -195,11 +213,11 @@ struct DeflatePart {
 
 void deflate_part(const std::uint8_t *data, std::size_t start, std::size_t len, bool last, int level,
                   DeflatePart &part) {
-  z_stream zs;
-  std::memset(&zs, 0, sizeof(zs));
-  if (deflateInit2(&zs, level, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
+  DeflateStream stream(level, -15, 8);
+  if (!stream.ok()) {
     return;
   }
+  z_stream &zs = stream.get();
   if (start > 0) {
     std::size_t dict = std::min<std::size_t>(32768, start);
     deflateSetDictionary(&zs, data + start - dict, static_cast<uInt>(dict));
@@ -216,7 +234,6 @@ void deflate_part(const std::uint8_t *data, std::size_t start, std::size_t len, 
     zs.avail_out = static_cast<uInt>(part.bytes.size() - zs.total_out);
     int rc = deflate(&zs, flush);
     if (rc == Z_STREAM_ERROR) {
-      deflateEnd(&zs);
       return;
     }
     if (last ? rc == Z_STREAM_END : (zs.avail_in == 0 && zs.avail_out > 0)) {
@@ -224,7 +241,6 @@ void deflate_part(const std::uint8_t *data, std::size_t start, std::size_t len, 
     }
   }
   part.bytes.resize(zs.total_out);
-  deflateEnd(&zs);
   part.input = len;
   part.adler = static_cast<std::uint32_t>(adler32(1, data + start, static_cast<uInt>(len)));
   part.crc = static_cast<std::uint32_t>(crc32(0, part.bytes.data(), static_cast<uInt>(part.bytes.size())));

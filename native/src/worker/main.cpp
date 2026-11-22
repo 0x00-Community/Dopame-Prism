@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -38,7 +39,11 @@ constexpr std::size_t kQueueMaxBytes = std::size_t{512} << 20;
 void reader_loop(std::shared_ptr<FrameQueue> queue) {
   for (;;) {
     QueuedFrame item;
-    item.status = editor::read_frame(STDIN_FILENO, item.frame, editor::kMaxJsonBytes, editor::kMaxBinBytes);
+    try {
+      item.status = editor::read_frame(STDIN_FILENO, item.frame, editor::kMaxJsonBytes, editor::kMaxBinBytes);
+    } catch (const std::bad_alloc &) {
+      item.status = editor::ReadStatus::IoError;
+    }
     if (item.status != editor::ReadStatus::Ok && item.status != editor::ReadStatus::TooLarge) {
       std::lock_guard<std::mutex> lock(queue->mutex);
       queue->finished = true;

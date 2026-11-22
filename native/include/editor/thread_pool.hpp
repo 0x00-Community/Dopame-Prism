@@ -31,6 +31,7 @@ private:
   };
 
   void worker_loop();
+  void stop_workers();
   void run_items(Job &job);
 
   std::vector<std::thread> workers_;

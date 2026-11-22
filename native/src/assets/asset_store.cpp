@@ -83,27 +83,24 @@ void remove_stale(const fs::path &root) {
 }
 
 MappedFile::MappedFile(const std::string &path) {
-  int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  if (fd < 0) {
+  UniqueFd fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC));
+  if (!fd) {
     fail(StatusCode::InternalError, "cannot open asset file: " + errno_text());
   }
   struct stat st{};
-  if (::fstat(fd, &st) != 0) {
-    ::close(fd);
+  if (::fstat(fd.get(), &st) != 0) {
     fail(StatusCode::InternalError, "cannot stat asset file: " + errno_text());
   }
-  size_ = static_cast<std::size_t>(st.st_size);
-  if (size_ > 0) {
-    void *addr = ::mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd, 0);
+  const std::size_t size = static_cast<std::size_t>(st.st_size);
+  if (size > 0) {
+    void *addr = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd.get(), 0);
     if (addr == MAP_FAILED) {
-      ::close(fd);
-      size_ = 0;
       fail(StatusCode::OutOfBudget, "cannot map asset file: " + errno_text());
     }
     addr_ = addr;
+    size_ = size;
     ::madvise(addr_, size_, MADV_SEQUENTIAL);
   }
-  ::close(fd);
 }
 
 MappedFile::~MappedFile() { reset(); }
@@ -169,9 +166,7 @@ std::uint64_t AssetStore::live_bytes() const {
 std::string AssetStore::path_of(const Entry &e) const { return dir_ + "/" + e.info.id + (e.ready ? ".bin" : ".part"); }
 
 void AssetStore::drop(std::map<std::string, Entry>::iterator it) {
-  if (it->second.fd >= 0) {
-    ::close(it->second.fd);
-  }
+  it->second.fd.reset();
   ::unlink(path_of(it->second).c_str());
   entries_.erase(it);
 }
@@ -244,18 +239,39 @@ Json AssetStore::begin(const Json &payload) {
   e.received.assign(count, false);
   e.digests.assign(count, Sha256Digest{});
   e.expires = now() + kAssetLeaseMs;
-  e.fd = ::open(path_of(e).c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-  if (e.fd < 0) {
+  Json result{{"asset_id", e.info.id}, {"chunk_bytes", e.chunk_bytes}, {"chunks", count}, {"lease_ms", kAssetLeaseMs}};
+  const std::string path = path_of(e);
+  e.fd.reset(::open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+  if (!e.fd) {
     fail(StatusCode::InternalError, "cannot create asset file: " + errno_text());
   }
-  if (::ftruncate(e.fd, static_cast<off_t>(e.info.size)) != 0) {
-    ::close(e.fd);
-    ::unlink(path_of(e).c_str());
-    fail(StatusCode::OutOfBudget, "cannot size asset file: " + errno_text());
+  if (::ftruncate(e.fd.get(), static_cast<off_t>(e.info.size)) != 0) {
+    const std::string why = errno_text();
+    ::unlink(path.c_str());
+    fail(StatusCode::OutOfBudget, "cannot size asset file: " + why);
   }
-  Json result{{"asset_id", e.info.id}, {"chunk_bytes", e.chunk_bytes}, {"chunks", count}, {"lease_ms", kAssetLeaseMs}};
-  entries_.emplace(e.info.id, std::move(e));
+  insert(std::move(e), path);
   return result;
+}
+
+void AssetStore::insert(Entry &&e, const std::string &path) {
+  try {
+    std::string id = e.info.id;
+    entries_.emplace(std::move(id), std::move(e));
+  } catch (...) {
+    ::unlink(path.c_str());
+    throw;
+  }
+}
+
+void AssetStore::publish(Entry &e) {
+  const std::string part = path_of(e);
+  e.ready = true;
+  if (::rename(part.c_str(), path_of(e).c_str()) != 0) {
+    e.ready = false;
+    fail(StatusCode::InternalError, "cannot publish asset file: " + errno_text());
+  }
+  e.fd.reset();
 }
 
 void AssetStore::advance_hash(Entry &e) {
@@ -266,7 +282,7 @@ void AssetStore::advance_hash(Entry &e) {
     }
     std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(e.chunk_bytes, e.info.size - e.hashed));
     std::vector<std::uint8_t> buf(n);
-    if (!read_at(e.fd, buf.data(), n, e.hashed)) {
+    if (!read_at(e.fd.get(), buf.data(), n, e.hashed)) {
       fail(StatusCode::InternalError, "cannot read back asset chunk: " + errno_text());
     }
     e.running.update(buf.data(), n);
@@ -303,12 +319,12 @@ Json AssetStore::chunk(const Json &payload, const std::uint8_t *data, std::size_
     }
   } else {
     if (at == e.hashed) {
-      if (!write_at(e.fd, data, size, at)) {
+      if (!write_at(e.fd.get(), data, size, at)) {
         fail(StatusCode::InternalError, "cannot write asset chunk: " + errno_text());
       }
       e.running.update(data, size);
       e.hashed += size;
-    } else if (!write_at(e.fd, data, size, at)) {
+    } else if (!write_at(e.fd.get(), data, size, at)) {
       fail(StatusCode::InternalError, "cannot write asset chunk: " + errno_text());
     }
     e.received[index] = true;
@@ -342,21 +358,15 @@ Json AssetStore::commit(const Json &payload) {
     }
   }
   advance_hash(e);
-  std::string sha = to_hex(e.running.finish());
+  Sha256 total = e.running;
+  std::string sha = to_hex(total.finish());
   if (has_field(payload, "sha256") && get_string(payload, "sha256") != sha) {
     fail(StatusCode::Interrupted, "asset sha256 does not match; upload it again");
   }
-  if (::fsync(e.fd) != 0) {
+  if (::fsync(e.fd.get()) != 0) {
     fail(StatusCode::InternalError, "cannot flush asset file: " + errno_text());
   }
-  ::close(e.fd);
-  e.fd = -1;
-  std::string part = path_of(e);
-  e.ready = true;
-  if (::rename(part.c_str(), path_of(e).c_str()) != 0) {
-    e.ready = false;
-    fail(StatusCode::InternalError, "cannot publish asset file: " + errno_text());
-  }
+  publish(e);
   e.info.sha256 = sha;
   e.received.clear();
   e.digests.clear();
@@ -378,13 +388,11 @@ Blob AssetStore::read(const Json &payload, Json &result) {
   std::size_t n = static_cast<std::size_t>(
       std::min<std::uint64_t>(static_cast<std::uint64_t>(length), e.info.size - static_cast<std::uint64_t>(offset)));
   Blob blob = make_blob(n);
-  int fd = ::open(path_of(e).c_str(), O_RDONLY | O_CLOEXEC);
-  if (fd < 0) {
+  UniqueFd fd(::open(path_of(e).c_str(), O_RDONLY | O_CLOEXEC));
+  if (!fd) {
     fail(StatusCode::InternalError, "cannot open asset file: " + errno_text());
   }
-  bool ok = read_at(fd, blob.bytes(), n, static_cast<std::uint64_t>(offset));
-  ::close(fd);
-  if (!ok) {
+  if (!read_at(fd.get(), blob.bytes(), n, static_cast<std::uint64_t>(offset))) {
     fail(StatusCode::InternalError, "cannot read asset file: " + errno_text());
   }
   result = Json{{"asset_id", e.info.id}, {"offset", offset}, {"length", n}, {"size", e.info.size}};
@@ -411,19 +419,26 @@ AssetInfo AssetStore::put(const std::string &name, const std::string &mime, cons
   e.info.sha256 = to_hex(sha256(data, size));
   e.expires = now() + kAssetLeaseMs;
   std::string part = path_of(e);
-  int fd = ::open(part.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-  if (fd < 0) {
-    fail(StatusCode::InternalError, "cannot create asset file: " + errno_text());
+  {
+    UniqueFd fd(::open(part.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+    if (!fd) {
+      fail(StatusCode::InternalError, "cannot create asset file: " + errno_text());
+    }
+    if (!write_at(fd.get(), data, size, 0)) {
+      const std::string why = errno_text();
+      ::unlink(part.c_str());
+      fail(StatusCode::InternalError, "cannot write asset file: " + why);
+    }
   }
-  bool ok = write_at(fd, data, size, 0);
-  ::close(fd);
   e.ready = true;
-  if (!ok || ::rename(part.c_str(), path_of(e).c_str()) != 0) {
+  if (::rename(part.c_str(), path_of(e).c_str()) != 0) {
+    const std::string why = errno_text();
     ::unlink(part.c_str());
-    fail(StatusCode::InternalError, "cannot write asset file: " + errno_text());
+    fail(StatusCode::InternalError, "cannot publish asset file: " + why);
   }
   AssetInfo info = e.info;
-  entries_.emplace(e.info.id, std::move(e));
+  const std::string published = path_of(e);
+  insert(std::move(e), published);
   return info;
 }
 
@@ -436,12 +451,13 @@ std::string AssetStore::open_output(const std::string &name, const std::string &
   e.info.mime = mime;
   e.output = true;
   e.expires = now() + kAssetLeaseMs;
-  e.fd = ::open(path_of(e).c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-  if (e.fd < 0) {
+  const std::string path = path_of(e);
+  e.fd.reset(::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+  if (!e.fd) {
     fail(StatusCode::InternalError, "cannot create asset file: " + errno_text());
   }
   std::string id = e.info.id;
-  entries_.emplace(id, std::move(e));
+  insert(std::move(e), path);
   return id;
 }
 
@@ -453,7 +469,7 @@ void AssetStore::append(const std::string &id, const std::uint8_t *data, std::si
   if (e.info.size + size > kMaxAssetBytes) {
     fail(StatusCode::OutOfBudget, "output asset exceeds max_asset");
   }
-  if (!write_at(e.fd, data, size, e.info.size)) {
+  if (!write_at(e.fd.get(), data, size, e.info.size)) {
     fail(StatusCode::InternalError, "cannot write asset file: " + errno_text());
   }
   e.running.update(data, size);
@@ -465,14 +481,7 @@ AssetInfo AssetStore::close_output(const std::string &id) {
   if (!e.output || e.ready) {
     fail(StatusCode::InternalError, "asset " + id + " is not an open output");
   }
-  std::string part = path_of(e);
-  ::close(e.fd);
-  e.fd = -1;
-  e.ready = true;
-  if (::rename(part.c_str(), path_of(e).c_str()) != 0) {
-    e.ready = false;
-    fail(StatusCode::InternalError, "cannot publish asset file: " + errno_text());
-  }
+  publish(e);
   e.info.sha256 = to_hex(e.running.finish());
   return e.info;
 }
