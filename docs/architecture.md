@@ -38,8 +38,10 @@
 | `core/actions.ts` | S6 | 所有用户命令（菜单、快捷键、面板共用）：文件、图层、选区、视图、颜色 | — |
 | `core/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`） | — |
 | `core/perf.ts` | — | 滑动窗口 P50/P95、`[perf]` 日志（`?perf` 打开） | SPEC-12 M2/M5 |
-| `gpu/engine.ts` | S5-GPU | WebGPU 设备与能力；每个文档的 GPU 状态：图层纹理数组（槽位分配、按需扩容）、笔迹 mask、选区纹理（`r8unorm`，与 Worker 的字节相同）、合成纹理；每帧一次合并的 stamp 派发、脏矩形合成、落笔 bake、显示、回读 | ADR-001、SPEC-05 M6 |
-| `gpu/shaders.ts` | S4-GPU | WGSL：`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹，乘选区）、`BAKE`（把笔迹写进图层，乘选区）、`DISPLAY`（视图变换、棋盘格、从选区 mask 的 50% 边界画蚂蚁线、笔刷轮廓） | protocol §5–6 |
+| `core/assets.ts` | S1 客户端 | 分块数据通道（protocol §3.1）：`uploadFile` 把 File 按 8 MiB 切片、3 路并行、每块 `crypto.subtle` SHA-256、可重试错误重发、块摘要清单提交；`downloadAsset` 按 8 MiB 顺序取回（预取一块）写进保存流 | SPEC-07 |
+| `gpu/atlas.ts` | S5-GPU | `PageAtlas`：2048² 的“页表纸”数组，每页 256²；每个图层槽一张 `u32` 页表（0 = 没有页：图层透明、蒙版 255）；整块为 0 的瓦片不占页；按需加纸（扩容复制）、空闲页复用 | SPEC-03 M4、ARCH §6.4 |
+| `gpu/engine.ts` | S5-GPU | WebGPU 设备与能力；每个文档的 GPU 状态：图层 / 蒙版的分页图集、分页的笔迹 mask（每笔重置）、按选区边界大小的选区纹理（`r8unorm`）、**只覆盖可见区域的合成纹理**（显示级别 L 下的像素，L = ⌊log₂(1/(zoom·dpr))⌋ ≤ 4，2^L×2^L 预乘盒式平均）；每帧一次合并的 stamp 派发、脏矩形合成、落笔 bake（按操作区域临时复制）、显示、按页拼接的回读 | ADR-001、SPEC-05 M6、SPEC-03 M4 |
+| `gpu/shaders.ts` | S4-GPU | WGSL：`PAGES`（页表查找：`cellXY`、`sheetOf`、`tileIndex`）、`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹，乘选区）、`BAKE`（把笔迹写进图层，乘选区）、`DISPLAY`（视图变换、棋盘格、从选区 mask 的 50% 边界画蚂蚁线、笔刷轮廓） | protocol §5–6 |
 | `tools/dabs.ts` | S7 | 指针采样 → 笔刷印点（间距 25%，余量跨段累计） | — |
 | `ui/*.tsx` | S7 | 菜单栏、选项栏、工具栏、文档标签与画布（`Viewport`）、Color / Properties / Layers / History 面板、对话框；`SelectionOverlay` 画选区拖动中的形状（2D canvas 虚线），`TransformOverlay` 画变换框 | — |
 
@@ -67,6 +69,8 @@ receipt     ─► layer.read(受影响矩形) ─► 同步上传覆盖 GPU 结
 | 原生 Worker 放进 `public/` 后 `acdev dev` 无限重建 | G34 | 修 acdev 的监听（`../docs/os/dev-watch-clone-loop.md`） | ✅ |
 | 页面 ⇄ Backend 的瓦片通道 | PC-IPC-01、G2 | 剖析（`../docs/os/ipc-tile-path-profile.md`）：没有单点 OS 缺陷；改进在编辑器侧（视口读取、复用缓冲） | 分析完成，未改 |
 | 没有 `<input type=color>` | G27 | Color 面板用 2D canvas 自绘 HSB | ✅ |
+| 分块导入：没有 `crypto.subtle`；按需读的大 File 切片不能作请求体 | G12 / 新（里程碑 8） | 在 `../os/` 修复 O10、O11（`../docs/os/web-crypto-blob-body.md`）；编辑器按标准用 `crypto.subtle.digest`，缺失时记一次日志并不带块校验（Worker 仍算整文件哈希） | ✅ 宿主已修（libacde 合并请求 #2）：8 MiB SHA-256 3.5–4.2 ms |
+| 大文档：macOS malloc 不归还释放的瓦片与大块 | 与 O8 同一根因（在 Worker 进程里） | 编辑器 Worker 改用 `mmap` 页面块（`native.md` §6.18），不是 OS 改动 | ✅ 8K 打开并导出后关文档：1105 → 73 MB |
 | ~~模态遮罩没盖住菜单栏和面板~~ | — | **误报，已撤回**：当时凭肉眼看暗色截图下的结论；对同一张截图取样，菜单栏 31→17、选项栏 50→27、面板 43→24，全部按 ×0.55 变暗（`../docs/os/retracted/stacking-fixed-overlay.md`） | 不是缺陷 |
 
 ## 4. 里程碑 1 已验证 / 未完成
@@ -120,6 +124,18 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 - 选区：没有 Reselect、Select and Mask、变换选区、快速蒙版、存储 / 载入选区（Alpha 通道）；魔棒没有抗锯齿；改画布 / 图像大小会丢掉选区。
 - 移动图层和自由变换丢弃画布外像素（PS 会保留）；自由变换不能只作用于选区内（移动工具已能，见 §5.9）；蒙版不能与图层取消链接。
 - 没有形状、钢笔、调整图层、图层样式、图层组；文字只有点文字（无段落文字、字符 / 段落面板）。
-- 视口按需读取瓦片（目前打开文档时整层读入 GPU，4K 以上的文档会受显存限制）；Journal 恢复；插件；Agent 网关只保留入口（返回 501）。
+- 图层页面仍全部按 0 级常驻 GPU（稀疏，但没有淘汰）：很多个 16K 图层仍可能超出显存；按显存预算淘汰、从 Worker 读低分辨率级别的页面未做（里程碑 8 只做了分页与只合成可见区域）。Journal 恢复；插件；Agent 网关只保留入口（返回 501）。
 - 文档 `protocol.md` 是英文，其余是中文，后续统一。
 - Linux / Dopame OS 会话、Windows 均未运行。
+
+**里程碑 8：大文档（protocol §3.1，均截图 / 取样核实，运行时 `acdev-os-46d8860-9647c4f`，Bun 1.4.5，Apple M4）**
+
+| 方面 | 之前 | 之后 |
+|---|---|---|
+| 能打开的文件 | PNG，≤ 60 MiB（整文件一个请求） | PNG / JPEG，任意大小（分块资产，单个 ≤ 4 GiB）；File ▸ Open / Place Embedded / Export As PNG / JPEG |
+| 打开 193 MiB 8192² PNG | 被拒绝 | 约 1.2 s（上传 326 ms、解码 627 ms、GPU 载入 255 ms）；导出再读回逐像素相同 |
+| Worker 打开 8K 后 / 导出后 / 关闭后 | 833 / 1112 / 1105 MB | 275 / 309 / 73 MB（流式解码 + `mmap` 页面块） |
+| 运行时打开 8K 单层文档 | 2144–2337 MB（GPU 1957 MB） | 刚打开 647 MB，空闲 576 MB（GPU 356 MB）：分页图集 + 只合成可见区域 |
+| 校验 | — | 笔刷（1080p、8K 上 2600 万像素）、橡皮、选区内笔刷、选区内反相、蒙版绘制的 GPU/Worker golden 最大差 0–1；GPU 合成与 Worker 导出的合成一致 |
+
+细节：Worker 侧 `native.md` §6.4、§6.17、§6.18、§7.7；协议 `protocol.md` §3.1；OS 侧 `../docs/os/web-crypto-blob-body.md`。
