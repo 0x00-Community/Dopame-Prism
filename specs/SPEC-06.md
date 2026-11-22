@@ -1,6 +1,6 @@
 # SPEC-06 — Native RPC / 控制面协议
 
-> 状态：Draft for Implementation · 版本：1.2.2（2026-11-21 平台修订 v1.2；实测数据换成 libacde `666d8f0` 的结果） · 语言：C++17 + TypeScript · 责任层：S1/S2
+> 状态：Draft for Implementation · 版本：1.2.3（2026-11-22 平台修订 v1.2.6；实测数据换成 libacde `3515cfb` 的结果） · 语言：C++17 + TypeScript · 责任层：S1/S2
 
 ## 1. 目标与边界
 
@@ -55,7 +55,7 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 
 以下事实来自 [PLATFORM-BASELINE](../architecture/PLATFORM-BASELINE.md)（[S] 源码 / [M] 实测）。平台缺口编号 G1–G13 见该文件 §5。
 
-- 页面↔Backend：fetch/XHR/SSE 经运行时转发到 unix socket。**Backend 的 JS 运行时决定上限**（G18）：PATH 中有 Bun 时用 Bun（Dopame OS 上总是如此），RTT p50 0.10–0.11 ms，请求体上限 128 MiB，WebSocket 可用但消息超过 4 MiB 失败（尽管文档写单帧 16 MiB）；用 Node 时 RTT p50 0.16 ms，没有 WebSocket [M]。控制面用 HTTP；事件订阅用 SSE 或 WebSocket（只在 Bun）；握手时报告 Backend 的运行时。
-- Backend↔原生 Worker：`u8 cmd | u32 len | payload` 帧协议，实测 5.7–8.7 GB/s [M]；Worker 在 stdin EOF 时必须退出。
+- 页面↔Backend：fetch/XHR/SSE 经运行时转发到 unix socket。**Backend 的 JS 运行时决定上限**（G18）：PATH 中有 Bun 时用 Bun（Dopame OS 上总是如此），RTT p50 0.075–0.092 ms，请求体上限 128 MiB，WebSocket 可用但消息超过 4 MiB 失败（尽管文档写单帧 16 MiB）；用 Node 时 RTT p50 0.19 ms，没有 WebSocket [M]。控制面用 HTTP；事件订阅用 SSE 或 WebSocket（只在 Bun）；握手时报告 Backend 的运行时。
+- Backend↔原生 Worker：`u8 cmd | u32 len | payload` 帧协议，实测 6.0–8.3 GB/s [M]；Worker 在 stdin EOF 时必须退出。
 - Backend 崩溃后 0.5 秒重启（每分钟最多 3 次）[S]：handshake 必须在每次重启后重做，挂起的请求返回 `retryable`。
 

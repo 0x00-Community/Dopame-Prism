@@ -1,5 +1,29 @@
 # 变更记录
 
+## v1.2.6（2026-11-22）：上游更新差分（11-22）
+
+依据：内网源码 main 11-22 拉取（libacde `3515cfb`、acdes `231da8d`、acdev `7b091c1`、dopame `8296bef9`、acde-RFC `3bbf237`），与 v1.2.3–v1.2.5 所依据的 libacde `666d8f0`、acdes `4292c9b`、acdev `ba6efaa`、dopame `0559a88b` 逐提交做差分（工作区 `docs/platform/差分分析_2026-11-22.md`；488 个非合并提交）。运行时库有变化，本机重建的二进制（SHA256 `85000751…f537`）与之前的不同，四个实验工程已全部重跑：功能结论逐项相同，数值都在原波动内，旧结果已删除。基线仍只描述上游 main；工作区的修复只作备注。
+
+### 新增
+- PLATFORM-BASELINE 2.4.0：**G36**（系统总管接纳会话进程只核对 uid、logind 会话、程序路径，同一用户的原生进程可能冒充会话、自己批准系统操作；源码推断，待实机验证）；PC-IPC-08（管家通道，2.4.0 起发往每个对端的帧排队上限 256 帧 / 8 MiB）；§2 第 5 条列出 3P 可见的新行为：`apps.open` 的 `size` / `outerSize`、经管家的调用不得含中间 `undefined`、`sensitive` 只给系统包、编辑器窗口对 Agent 是 `normal` 档（直接放行、不打污点）、按键可能被即将显示的键盘面板压住最多 2 秒、电源默认不做空闲动作、`QuotaExceededError` 子类。
+
+### 更新
+- PLATFORM-BASELINE 2.4.0：
+  - G17：根因未修；`waiting.answer` 对系统总管的确认只能拒绝（“允许”须在 acdes 确认页上点），assistant 转发面扩大（`systemAgent.*`、`frontends.*`）。
+  - G29 不变（批准表 `decide: auto`）；G30 收窄（要 `dev-debug`）；G31 移到 acdes 的 `manager.node`；**G32 已消失**（编号保留）；G26 部分修复（acdes 也按区间收包，但区间仍只有 1）；G8 改写（libacde、acdes 精确钉直接依赖，`ash` 风险消除，仍不留锁文件）。
+  - PC-IPC-09 改为 acdes 只给后台窗口；PC-SEC-06 加保管进程与确认页；PC-DST-01；§1 来源提交；全部实测区间按新二进制。
+  - 工作区备注：G12、PC-FS-06、G24 注明 `ps/m8-io`（libacde `d88cdb3` 的 `crypto.subtle.digest`、`46d8860` 的按需读 Blob 请求体，PR libacde #2，未进上游）。
+- PLATFORM-ADAPTATION 1.3.0：SPEC-08 M3（不调 `systemAgent.*`、`frontends.*`、`plugins.*`、`waiting.*`）、SPEC-08 M5（`undefined` 规则；编辑器窗口对 Agent 开放，不声称平台保护）、SPEC-11 M5（原生进程不 exec 系统程序，G36）、F15（`apps.open` 开独立窗口）、F17（G26）。
+- ARCH-EDIT-001 1.2.6：ADR-002 补“绝不调 `waiting.*`、`systemAgent.*`、`frontends.*`、`plugins.*`”；[13] 版本与提交；平台约束表与 T05、T12 的实测数字；`agentrt` 已删除。
+- SPEC-08 1.2.2：§9 加 `acde:` 调用不含 `undefined`、编辑器窗口对 Agent 开放；G17 描述更新。
+- SPEC-10 1.2.1：§9 加多窗口做法（`apps.open {newWindow, size}`，宿主未验证）。
+- SPEC-11 1.1.1：§9 加“原生 Worker 与插件进程不得 exec 系统程序”（G36）。
+- SPEC-13 1.2.1：§9 加契约级别（区间收包，实际仍只收 1）。
+- SPEC-03、SPEC-05、SPEC-06、SPEC-07 1.2.3：§9 实测数字换成新二进制的结果。SPEC-07 另加工作区备注（O10/O11 未进上游）和编辑器实测（分块资产数据面：193 MiB PNG 按 25 × 8 MiB 逐块哈希上传 326 ms）；SPEC-03 另加编辑器实测（GPU 驻留跟随视口与 LOD、按页预算：8K PNG 376 MB，16K + 两个 8K 图层 442 MB）。都标明是工作区 / 编辑器的测量，不是平台事实。
+
+### 未改动
+- 条款判定的状态（✅/🛠/⛔/❓ 计数）、SPEC-01、02、04、09、12 正文；G1–G7、G9–G11、G13–G16、G18–G20、G22–G25、G27、G28、G33–G35；派生文件（Atlas、PDF、drawio、xlsx）仍是 v1.0。
+
 ## v1.2.5（2026-11-21）：输入到上屏延迟的分段实测
 
 依据：工作区 `experiments/latency-probe/`（WebGPU 画布探针，Metal `addPresentedHandler` 取真实上屏时刻，`sample` 火焰图），详细数据与方法见工作区 `docs/os/input-latency.md`。修复在 `ps/os-perf`（libacde `d0ce00b`、acdev `1240455`），**没有进上游**；本基线仍描述上游 main。

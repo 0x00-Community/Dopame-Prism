@@ -1,7 +1,7 @@
 # PLATFORM-ADAPTATION：SPEC 与 Dopame 平台的条款级适配
 
-**文档编号**：PLATFORM-ADAPTATION · **版本**：1.2.0 · **日期**：2026-11-21（上游 19:49 更新后；新增 G33–G35）
-**依据**：[PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.3.1（能力 `PC-*`、缺口 `G*`）。平台变化时先改基线，再按本表的“缺口”列复核受影响的条款。
+**文档编号**：PLATFORM-ADAPTATION · **版本**：1.3.0 · **日期**：2026-11-22（上游 11-22 更新后；`acde:` 调用不传中间 `undefined`、编辑器窗口对 Agent 开放、G36）
+**依据**：[PLATFORM-BASELINE](PLATFORM-BASELINE.md) 2.4.0（能力 `PC-*`、缺口 `G*`）。平台变化时先改基线，再按本表的“缺口”列复核受影响的条款。
 
 ## 1. 判定规则
 
@@ -62,16 +62,16 @@
 | SPEC-07 M5 不假设零拷贝 | PC-GFX-02 | ✅ | ✅ | L1 | 约束已被接受：跨进程回传不用于每帧反馈 | G3 |
 | **SPEC-08 M1** 授权经 Host Adapter，不能无验证转发给 Worker | PC-FS-04 | 🛠 | 🛠 | L3 | 平台不能把授权交给原生进程：由 Backend 签发产品自己的令牌 | G7 |
 | SPEC-08 M2 令牌绑定主体、资源、有效期 | — | ✅ | ✅ | L0 | — | — |
-| **SPEC-08 M3** Agent 提议不等于用户授权 | PC-SEC-03、PC-SEC-06 | 🛠 | 🛠 | L3 | 不借用第一方服务的审批（任何声明 `assistant` 的应用都能调用 `waiting.answer`，经会话总管还能批准系统总管的点击确认）；审批 UI 在编辑器内自建；清单不声明 `desk`、`store` | G17、G29 |
+| **SPEC-08 M3** Agent 提议不等于用户授权 | PC-SEC-03、PC-SEC-06 | 🛠 | 🛠 | L3 | 不借用第一方服务的审批（任何声明 `assistant` 的应用都能调用 `waiting.answer` 批准 dopame 本地审批；系统总管的确认 2.4.0 起只能在 acdes 确认页上允许）；审批 UI 在编辑器内自建；清单不声明 `desk`、`store`；不调 `systemAgent.*`、`frontends.*`、`plugins.*`、`waiting.*` | G17、G29 |
 | **SPEC-08 M4** 撤权传播，Worker 只访问允许的资源 | PC-SEC-01 | 🛠 | 🛠 | L3 | 平台没有沙箱：由产品代码自律和审计（Linux 可选 bwrap） | G6 |
-| **SPEC-08 M5** 区分 App/Shell/System 级别 | PC-SEC-03/05 | 🛠 | 🛠 | L3 | 平台有 3P/Sys/D 级别，但服务不校验调用方；能力探测不能依赖 `acde:capabilities` | G15、G17 |
+| **SPEC-08 M5** 区分 App/Shell/System 级别 | PC-SEC-03/05 | 🛠 | 🛠 | L3 | 平台有 3P/Sys/D 级别，但服务不校验调用方；能力探测不能依赖 `acde:capabilities`；3P 不能自标 `sensitive`，编辑器窗口是 `normal` 档，Agent 可直接操作和查看，平台不提供保护（不在规范中声称）；`acde:` 调用参数不传中间 `undefined`（会话里抛 `TypeError`，宿主不报），可选参数省略或传 `null` | G15、G17 |
 | SPEC-09 M1–M4 命名空间、操作、事务、稳定 ID | — | ✅ | ✅ | L0 | 3P 本来就拿不到 `inspect`，A0 不适用 | — |
 | **SPEC-09 M5** 限制 token、推理、GPU 时间、上传 | PC-GFX-01、PC-SYS-04 | 🛠 | 🛠 | L1 | GPU 时间用 timestamp-query（适配器支持时）；NPU 只能经非标准的 `acde:npu`，作为可选 ModelProvider | G20 |
 | SPEC-10 M1 WAL、M2 checkpoint、M4 迁移 | — | ✅ | ✅ | L0 | journal 归原生 Worker | — |
 | **SPEC-10 M3** 崩溃后只有完整旧版或新版 | PC-PRC-01/03/04 | 🛠 | 🛠 | L1 | 退出只有 3 秒；应用崩溃不重启；页面会被直接终止：journal 由 Worker 落盘，下次打开时恢复 | G11 |
 | **SPEC-10 M5** 自动保存与导出分离 | PC-PRC-05 | 🛠 | 🛠 | L1 | `suspend/resume` 不发送：按时间或操作次数自动保存 | G11 |
 | SPEC-11 M1–M4 | — | ✅ | ✅ | L0 | GPU 插件只提交 WGSL 作业 | — |
-| **SPEC-11 M5** 隔离不可信插件 | PC-SEC-01 | 🛠 | 🛠 | L3 | 平台没有隔离：插件放进独立进程，Linux 用 bwrap，macOS 用 sandbox-exec，配心跳和进程组回收 | G6 |
+| **SPEC-11 M5** 隔离不可信插件 | PC-SEC-01 | 🛠 | 🛠 | L3 | 平台没有隔离：插件放进独立进程，Linux 用 bwrap，macOS 用 sandbox-exec，配心跳和进程组回收；原生 Worker 与插件进程不得 exec 系统程序（G36 的利用前提） | G6、G36 |
 | **SPEC-12 M1** traceId 贯穿到 GPU | PC-GFX-01 | 🛠 | 🛠 | L4 | GPU 段用 timestamp-query（适配器支持时）；WebGL 没有计时 | — |
 | **SPEC-12 M2** 内存、显存、FPS 指标 | PC-PRC-04 | 🛠 | 🛠 | L1 | 没有 `performance.memory` 和显存查询：用自己的预算计数 | G11 |
 | SPEC-12 M3 错误码与脱敏 | — | ✅ | ✅ | L0 | — | — |
@@ -112,6 +112,6 @@
 | F12 | 自定义光标（画笔轮廓、十字、隐藏光标） | G22 | 在画布上自绘轮廓，但系统箭头仍然可见（工作区 `ps/os-perf` 已在 macOS 宿主修好，未进上游） |
 | F13 | 用 2D canvas 处理或导出超过 4096 像素的图像；canvas 导出 JPEG/WebP | G23 | 用 WebGPU 与 `mapAsync`；编码用 WASM/C++ |
 | F14 | 把超过 64 MiB 的文件整块交给 Worker 或 Backend；“最近文件”列表；外部修改自动重载 | G24 | 分块读取并发送；最近文件只记名字，重新选择 |
-| F15 | 全屏编辑；独立的浮动面板窗口共享文档和 GPU | G25 | 单窗口内做面板 |
+| F15 | 全屏编辑；独立的浮动面板窗口共享文档和 GPU | G25 | 单窗口内做面板；需要独立窗口时（会话）用 `apps.open(自己, null, {newWindow: true, size})`（清单 `multiple: true`），但每个窗口仍是独立进程（宿主未验证） |
 | F16 | 屏幕任意位置取色 | G27 | 只在画布内取色 |
-| F17 | 平台升级后旧包继续运行 | G26 | 跟随运行时契约级别重新发布（libacde 已有最低级别机制，但会话的 acdes 仍要求级别完全一致） |
+| F17 | 平台升级后旧包继续运行 | G26 | 跟随运行时契约级别重新发布（libacde 与 acdes 都已按 `MIN_API_LEVEL..=API_LEVEL` 收包，但两者现在都是 1，实际仍只收 1） |

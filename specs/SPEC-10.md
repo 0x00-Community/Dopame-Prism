@@ -1,6 +1,6 @@
 # SPEC-10 — Journal & Recovery / 持久化恢复
 
-> 状态：Draft for Implementation · 版本：1.2.0（2026-11-21 平台修订 v1.2） · 语言：C++17 + TypeScript · 责任层：S2/S3
+> 状态：Draft for Implementation · 版本：1.2.1（2026-11-22 平台修订 v1.2.6） · 语言：C++17 + TypeScript · 责任层：S2/S3
 
 ## 1. 目标与边界
 
@@ -59,4 +59,5 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 - **应用崩溃后不会被重启**（向桌面发 `windowcrash`）；页面 JS 堆超限会被直接终止；Backend 崩溃后 0.5 秒重启，每分钟最多 3 次 [S]。恢复流程必须在下次打开文档时完成，不依赖进程存活。
 - 渲染线程 panic 会结束整个应用进程；文件句柄不能持久化（G24、G25）[S]：恢复时要能在没有原句柄的情况下打开 journal，并提示用户重新授权原文件。
 - `suspend`/`resume` 已声明但运行时不发送 [S]：自动保存不能依赖这两个事件，要按时间或操作次数触发。
+- 多窗口（v1.2.6）[S]：会话里可用 `acde:apps.open(自己的 id, null, {newWindow: true, size: [宽, 高]})` 开第二个窗口（清单需 `multiple: true`，`open` 里列出自己；`size` 是内容区逻辑像素 1–16384，只在真起新进程时生效）。每个窗口仍是独立进程，不共享堆和 GPU 设备（G25），journal 与恢复按进程各自处理。宿主（acdev）没有管家，这条路径未验证 [U]。
 

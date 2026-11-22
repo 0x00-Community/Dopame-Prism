@@ -1,6 +1,6 @@
 # SPEC-11 — Plugin ABI / 插件边界
 
-> 状态：Draft for Implementation · 版本：1.1.0（2026-11-21 平台修订） · 语言：C++17 + TypeScript · 责任层：S1/S4
+> 状态：Draft for Implementation · 版本：1.1.1（2026-11-22 平台修订 v1.2.6） · 语言：C++17 + TypeScript · 责任层：S1/S4
 
 ## 1. 目标与边界
 
@@ -57,4 +57,5 @@ Dopame 公开 API 与本规范的自研接口严格分开。平台能力、限�
 
 - 平台没有原生插件 ABI，也没有进程隔离或沙箱 [S]。不可信插件必须由产品自建隔离：独立进程 + Linux 上的 bwrap + JSON 行协议 + 心跳与进程组回收。第一方桌面 dopame 的第三方插件宿主就是这种做法（dopame `docs/plugins.md`），可以照搬。
 - GPU 插件只能提交 WGSL 作业给页面调度器，不能直接持有 GPU 设备。
+- 原生 Worker 和插件进程**不得 exec 系统程序**（v1.2.6，产品自律）[S]：系统总管只按 uid、logind 会话和程序路径（`/usr/lib/acdes/acdes`）接纳会话进程，同一用户的原生进程 exec 该程序并注入代码后可能冒充会话、自己批准系统操作（G36，源码推断，待实机验证）。编辑器的原生代码只运行随包的二进制，不调用 shell 和系统程序；插件宿主同样限制。
 
