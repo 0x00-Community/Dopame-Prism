@@ -373,3 +373,139 @@ TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
   CHECK_EQ(after.nodes[2]["parent_id"], before.nodes[2]["parent_id"]);
   CHECK_EQ(after.nodes[3]["kind"].get<std::string>(), std::string("group"));
 }
+
+namespace {
+
+Json random_stroke(const std::string &layer, int seed) {
+  Json dabs = Json::array();
+  double x = (seed * 97) % 480 + 16;
+  double y = (seed * 53) % 480 + 16;
+  for (int k = 0; k < 20; ++k) {
+    x = std::clamp(x + ((seed * 31 + k * 17) % 21 - 10), 0.0, 511.0);
+    y = std::clamp(y + ((seed * 7 + k * 29) % 21 - 10), 0.0, 511.0);
+    dabs.push_back(x);
+    dabs.push_back(y);
+  }
+  return {
+      {"op", "stroke.apply"},
+      {"target_id", layer},
+      {"args", {{"tool", "brush"}, {"color", {seed % 256, 90, 200}}, {"size", 60}, {"hardness", 0.8}, {"dabs", dabs}}}};
+}
+
+std::uint64_t file_size(const std::string &path) {
+  std::error_code ec;
+  const auto n = std::filesystem::file_size(path, ec);
+  return ec ? 0 : static_cast<std::uint64_t>(n);
+}
+
+std::vector<Json> wal_records(const std::string &path) {
+  std::vector<Json> out;
+  std::ifstream in(path);
+  for (std::string line; std::getline(in, line);) {
+    out.push_back(Json::parse(line));
+  }
+  return out;
+}
+
+}
+
+TEST(recovery_checkpoint_compacts_the_journal_and_recovers_after_it) {
+  Env env;
+  env.kernel.set_compaction(1 << 20, 1.5);
+  Json snap = env.create(512, 512);
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  REQUIRE(commit({{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Paint"}}}}}));
+  const std::string layer = env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"][1]["id"];
+  REQUIRE(commit({{{"op", "selection.set"},
+                   {"target_id", ""},
+                   {"args",
+                    {{"mode", "replace"},
+                     {"shape", {{"kind", "ellipse"}, {"x", 10}, {"y", 10}, {"w", 300}, {"h", 200}}},
+                     {"antialias", true},
+                     {"feather", 0}}}},
+                  {{"op", "channel.save"}, {"target_id", ""}, {"args", Json::object()}}}));
+  const std::string wal = env.journal.path_for(doc);
+  const std::string pack = env.journal.pack_path(doc);
+  std::uint64_t peak = 0;
+  bool compacted = false;
+  for (int i = 0; i < 60; ++i) {
+    REQUIRE(commit({random_stroke(layer, i)}));
+    const std::uint64_t now = file_size(pack);
+    compacted = compacted || now < peak;
+    peak = std::max(peak, now);
+  }
+  CHECK(compacted);
+  CHECK(file_size(pack) < peak);
+  std::vector<Json> records = wal_records(wal);
+  REQUIRE(!records.empty());
+  bool has_checkpoint = false;
+  for (const Json &r : records) {
+    if (r.value("kind", "") == "checkpoint") {
+      has_checkpoint = true;
+      CHECK_EQ(r["schema_version"].get<std::string>(), std::string("1.0"));
+      CHECK(r["manifest"]["tiles"].get<int>() > 0);
+      CHECK_EQ(r["manifest"]["sha256"].get<std::string>().size(), static_cast<std::size_t>(64));
+    }
+  }
+  CHECK(has_checkpoint);
+  CHECK_EQ(records.front().value("kind", ""), std::string("checkpoint"));
+  CHECK(records.size() < 40);
+
+  // Undo past the checkpoint, then recover: the tiles undo brings back are re-packed.
+  for (int i = 0; i < 5; ++i) {
+    REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
+    ++rev;
+  }
+  Expected before = capture(env, doc);
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  const std::string recovered = rec.result()["document_id"];
+  Expected after = capture(second, recovered);
+  CHECK(same_state(before, after));
+  CHECK_EQ(second.call("document.snapshot", {{"document_id", recovered}}).result()["channels"].size(),
+           static_cast<std::size_t>(1));
+}
+
+TEST(recovery_checkpoint_crash_between_renames_keeps_a_complete_journal) {
+  Env env;
+  Json snap = env.create(256, 256);
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  REQUIRE(commit({{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Paint"}}}}}));
+  const std::string layer = env.call("document.snapshot", {{"document_id", doc}}).result()["nodes"][1]["id"];
+  for (int i = 0; i < 12; ++i) {
+    REQUIRE(commit({random_stroke(layer, i)}));
+  }
+  const std::string pack = env.journal.pack_path(doc);
+  const std::string saved = pack + ".old";
+  env.journal.close(doc);
+  std::filesystem::copy_file(pack, saved);
+  // A checkpoint now (thresholds that always fire), then put the old pack back: the
+  // state a crash between the WAL rename and the pack rename leaves behind.
+  env.kernel.set_compaction(1, 0.0);
+  REQUIRE(commit({random_stroke(layer, 99)}));
+  CHECK_EQ(wal_records(env.journal.path_for(doc)).size(), static_cast<std::size_t>(1));
+  Expected before = capture(env, doc);
+  env.journal.close(doc);
+  std::filesystem::rename(saved, pack);
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK(same_state(before, capture(second, rec.result()["document_id"].get<std::string>())));
+}

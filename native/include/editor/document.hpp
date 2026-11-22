@@ -108,6 +108,7 @@ struct Document {
   std::vector<HistoryEntry> history;
   std::size_t cursor = 0;
   std::unordered_set<std::string> packed;
+  std::uint64_t compact_checked = 0; // pack size at the last compaction check
 };
 
 struct Affected {

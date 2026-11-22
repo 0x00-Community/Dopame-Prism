@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace editor {
@@ -52,6 +53,12 @@ public:
   Reply recover(const Json &payload);
 
   const Document *document(const std::string &id) const;
+  // Journal compaction thresholds (SPEC-10): checkpoint once the tile pack is at least
+  // `min_bytes` and more than `ratio` times the live tiles.
+  void set_compaction(std::uint64_t min_bytes, double ratio) {
+    compact_min_ = min_bytes;
+    compact_ratio_ = ratio;
+  }
   ThreadPool &pool() { return pool_; }
   AssetStore &assets() { return assets_; }
 
@@ -62,6 +69,11 @@ private:
   Json selection_record(const DocState &from, const DocState &to);
   Json mask_records(const DocState &from, const DocState &to);
   void persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected);
+  std::vector<PackBlob> collect_blobs(const DocState &from, const DocState &to, const Affected &affected,
+                                      const std::unordered_set<std::string> *skip, std::vector<std::string> &fresh);
+  void checkpoint(Document &doc);
+  void maybe_checkpoint(Document &doc);
+  void checkpoint_quietly(Document &doc);
   Reply step_history(const Json &payload, bool forward);
   std::vector<CompositeLayer> visible_layers(const Document &doc) const;
   std::vector<BinarySlice> binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary, MappedFile &mapped);
@@ -73,6 +85,8 @@ private:
   AssetStore &assets_;
   std::map<std::string, std::unique_ptr<Document>> docs_;
   std::uint64_t next_document_id_ = 0;
+  std::uint64_t compact_min_ = 64ull << 20;
+  double compact_ratio_ = 3.0;
   std::uint64_t next_layer_id_ = 0;
 };
 

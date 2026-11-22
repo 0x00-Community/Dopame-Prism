@@ -534,6 +534,14 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
   - op：move（含移进自身被拒）、translate 组、duplicate 组（新 id，子节点的 parent 指向新组）、delete 组、ungroup 再 undo、pass-through 只允许组、插入点规则、空组、组的 bounds。
   - PSD：两层嵌套组（内层 screen）导出再打开，结构、名字、混合模式、合成逐字节相同。
 
+### 6.28 日志检查点与压缩（SPEC-10 MUST 2）
+
+- **问题**（`editor-bench --loop journal-growth-off --size 2048 --iterations 1000`，每次一笔 60 个印点的随机笔画）：瓦片包只增不减，1,000 步后 822 MiB（活着的瓦片不到 32 MiB），WAL 3.4 MiB / 1,002 条，恢复要 1,353 ms。撤销历史本来就不恢复，所以包里只需要当前状态的瓦片。
+- **检查点**（`Kernel::checkpoint`）：一条 `kind: "checkpoint"` 记录，和文档的第一条记录同样形状（`snapshot` + 全部 `tiles` / `masks`（含通道）/ `selection`），加 `schema_version`、`revision` 和 `manifest`（瓦片数、字节数、按顺序拼接的瓦片摘要的 SHA-256）。回放遇到带 `snapshot` 的记录本来就会重置，所以恢复代码不用改。
+- **压缩**（`Journal::compact`）：新 WAL（只有检查点一行）和新瓦片包（只有活着的瓦片）先写到 `.tmp` 并 `fsync`，然后**先换 WAL、再换包**，每次 rename 后 `fsync` 目录。中途崩溃时是“新 WAL + 旧包”：旧包包含新检查点引用的全部瓦片，仍能完整恢复（`recovery_checkpoint_crash_between_renames_keeps_a_complete_journal`）。压缩后 `Document::packed` 换成活着的瓦片；之后撤销回到更早的状态时，变化的瓦片照常补写进包。
+- **触发**（`maybe_checkpoint`，每次提交 / 撤销 / 重做之后）：包 ≥ 64 MiB 且 > 3 × 活着的瓦片字节；只在包又长了 64 MiB 之后才重新统计活着的瓦片。失败只记日志，不影响这一步（这一步已经写进 WAL）。测试可用 `Kernel::set_compaction` 调低阈值。
+- **结果**（同一基准，`--loop journal-growth`）：1,000 步后包 66 MiB（峰值约 80 MiB），WAL 0.23 MiB / 64 条，恢复 11 ms。
+
 ### 6.27 Alpha 通道与快速蒙版（protocol §5.15）
 
 - **存储**：`DocState::channels`（`AlphaChannel{id, name, LayerMask mask}`，和图层蒙版同样的瓦片 + 缺省值），`last_selection`（Deselect 去掉的选区，给 Reselect）。快速蒙版就是 id 为 `"Q"` 的通道，存在期间文档处于快速蒙版模式。

@@ -101,12 +101,9 @@ void Journal::append(const std::string &document_id, const std::string &line) {
   }
 }
 
-void Journal::store(const std::string &document_id, const std::vector<PackBlob> &blobs) {
-  if (blobs.empty()) {
-    return;
-  }
-  int fd = open_file(pack_path(document_id));
-  off_t start = ::lseek(fd, 0, SEEK_END);
+namespace {
+
+bool write_blobs(int fd, const std::vector<PackBlob> &blobs) {
   for (const PackBlob &b : blobs) {
     std::uint8_t header[kPackHeader];
     std::memcpy(header, kPackMagic, 4);
@@ -119,17 +116,78 @@ void Journal::store(const std::string &document_id, const std::vector<PackBlob> 
     header[40] = static_cast<std::uint8_t>(n);
     if (!write_all(fd, reinterpret_cast<const char *>(header), kPackHeader) ||
         !write_all(fd, reinterpret_cast<const char *>(b.data), b.size)) {
-      int saved = errno;
-      if (start >= 0) {
-        (void)::ftruncate(fd, start);
-      }
-      fail(StatusCode::InternalError, std::string("journal: tile pack write failed: ") + std::strerror(saved));
+      return false;
     }
   }
+  return true;
+}
+
+bool sync(int fd) {
   while (::fsync(fd) != 0) {
     if (errno != EINTR) {
-      fail(StatusCode::InternalError, std::string("journal: tile pack fsync failed: ") + std::strerror(errno));
+      return false;
     }
+  }
+  return true;
+}
+
+void sync_dir(const std::string &dir) {
+  UniqueFd fd(::open(dir.c_str(), O_RDONLY | O_CLOEXEC));
+  if (fd) {
+    (void)::fsync(fd.get());
+  }
+}
+
+}
+
+void Journal::compact(const std::string &document_id, const std::string &line, const std::vector<PackBlob> &blobs) {
+  const std::string wal = path_for(document_id);
+  const std::string pack = pack_path(document_id);
+  const std::string wal_tmp = wal + ".tmp";
+  const std::string pack_tmp = pack + ".tmp";
+  auto write_file = [&](const std::string &path, auto &&body) {
+    UniqueFd fd(::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+    if (!fd || !body(fd.get()) || !sync(fd.get())) {
+      const int saved = errno;
+      ::unlink(path.c_str());
+      fail(StatusCode::InternalError, "journal: checkpoint write failed for " + path + ": " + std::strerror(saved));
+    }
+  };
+  write_file(pack_tmp, [&](int fd) { return write_blobs(fd, blobs); });
+  write_file(wal_tmp, [&](int fd) {
+    std::string record = line;
+    record.push_back('\n');
+    return write_all(fd, record.data(), record.size());
+  });
+  close(document_id);
+  if (::rename(wal_tmp.c_str(), wal.c_str()) != 0) {
+    const int saved = errno;
+    ::unlink(wal_tmp.c_str());
+    ::unlink(pack_tmp.c_str());
+    fail(StatusCode::InternalError, std::string("journal: checkpoint rename failed: ") + std::strerror(saved));
+  }
+  sync_dir(dir_);
+  if (::rename(pack_tmp.c_str(), pack.c_str()) != 0) {
+    ::unlink(pack_tmp.c_str());
+  }
+  sync_dir(dir_);
+}
+
+void Journal::store(const std::string &document_id, const std::vector<PackBlob> &blobs) {
+  if (blobs.empty()) {
+    return;
+  }
+  int fd = open_file(pack_path(document_id));
+  off_t start = ::lseek(fd, 0, SEEK_END);
+  if (!write_blobs(fd, blobs)) {
+    int saved = errno;
+    if (start >= 0) {
+      (void)::ftruncate(fd, start);
+    }
+    fail(StatusCode::InternalError, std::string("journal: tile pack write failed: ") + std::strerror(saved));
+  }
+  if (!sync(fd)) {
+    fail(StatusCode::InternalError, std::string("journal: tile pack fsync failed: ") + std::strerror(errno));
   }
 }
 

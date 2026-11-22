@@ -557,6 +557,69 @@ Affine rotate_about(double degrees, double scale, double cx, double cy) {
   return m;
 }
 
+// Journal growth (SPEC-10): WAL and tile-pack size against the live tiles while
+// painting, then the time a fresh kernel takes to recover the document.
+int journal_bench(Bench &b, int size, int iterations) {
+  Json snap =
+      b.call("document.create", {{"name", "journal"}, {"width", size}, {"height", size}, {"background", "white"}})
+          .response["result"];
+  const std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  Json made =
+      b.call("edit.commit", {{"document_id", doc},
+                             {"transaction", b.tx(rev, {{{"op", "layer.create"}, {"args", {{"name", "Paint"}}}}})}})
+          .response["result"];
+  rev = made["revision"];
+  const std::string layer = made["snapshot"]["nodes"][1]["id"];
+  std::mt19937 rng(7);
+  std::uniform_real_distribution<double> pos(0.0, size);
+  const std::string wal = b.journal.path_for(doc);
+  const std::string pack = b.journal.pack_path(doc);
+  auto file_mb = [](const std::string &p) {
+    std::error_code ec;
+    const auto n = std::filesystem::file_size(p, ec);
+    return ec ? 0.0 : static_cast<double>(n) / (1024.0 * 1024.0);
+  };
+  for (int i = 1; i <= iterations; ++i) {
+    std::vector<double> dabs;
+    double x = pos(rng);
+    double y = pos(rng);
+    for (int k = 0; k < 60; ++k) {
+      x = std::clamp(x + pos(rng) / 40 - size / 80.0, 0.0, static_cast<double>(size));
+      y = std::clamp(y + pos(rng) / 40 - size / 80.0, 0.0, static_cast<double>(size));
+      dabs.push_back(x);
+      dabs.push_back(y);
+    }
+    Json r =
+        b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, {stroke_op(layer, dabs, i % 255)})}})
+            .response["result"];
+    rev = r["revision"];
+    if (i % 100 == 0 || i == iterations) {
+      std::printf("journal %5d edits: wal %8.2f MiB, pack %8.2f MiB\n", i, file_mb(wal), file_mb(pack));
+    }
+  }
+  b.journal.close_all();
+  Journal journal2{b.dir};
+  AssetStore assets2{b.dir};
+  Kernel kernel2{b.pool, journal2, assets2};
+  Service service2{kernel2};
+  Json req{{"protocol_version", "1.0"},
+           {"request_id", "r1"},
+           {"method", "document.recover"},
+           {"payload", {{"journal_id", doc}}}};
+  InFrame in;
+  in.json = req.dump();
+  in.received = Clock::now();
+  auto t0 = Clock::now();
+  OutFrame out = service2.handle(in);
+  const double ms = ms_since(t0);
+  Json rec = Json::parse(out.json);
+  std::printf("recover: %.1f ms, ok %d, records %s, tiles %s\n", ms, rec["ok"].get<bool>() ? 1 : 0,
+              rec["result"]["recovery"]["records"].dump().c_str(), rec["result"]["recovery"]["tiles"].dump().c_str());
+  journal2.close_all();
+  return 0;
+}
+
 int transform_bench(Bench &b, int size, int iterations, const std::string &loop, double seconds) {
   Raster photo = photo_raster(size, b.pool);
   const double c = size / 2.0;
@@ -1301,6 +1364,15 @@ int main(int argc, char **argv) {
   if (adjust_only || loop == "adjust-levels" || loop == "adjust-hsl") {
     std::printf("editor-bench adjust: %u threads\n", b.pool.threads());
     return adjust_bench(b, iterations, loop, seconds);
+  }
+  if (loop == "journal-growth-off") {
+    b.kernel.set_compaction(~0ull, 1e18);
+    std::printf("editor-bench journal (no compaction): %d x %d, %u threads\n", size, size, b.pool.threads());
+    return journal_bench(b, size, iterations);
+  }
+  if (loop == "journal-growth") {
+    std::printf("editor-bench journal: %d x %d, %u threads\n", size, size, b.pool.threads());
+    return journal_bench(b, size, iterations);
   }
   if (transform_only || loop == "transform-rotate" || loop == "transform-scale") {
     std::printf("editor-bench transform: %d x %d, %u threads\n", size, size, b.pool.threads());

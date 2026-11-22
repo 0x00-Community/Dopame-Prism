@@ -9,7 +9,11 @@
 #include "editor/psd_document.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/sha256.hpp"
+
 #include "editor/thread_pool.hpp"
+#include <cstdio>
+#include <sys/stat.h>
+#include <unordered_set>
 
 #include <algorithm>
 #include <chrono>
@@ -309,12 +313,23 @@ Json Kernel::mask_records(const DocState &from, const DocState &to) {
 }
 
 void Kernel::persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected) {
-  std::vector<PackBlob> blobs;
   std::vector<std::string> fresh;
+  std::vector<PackBlob> blobs = collect_blobs(from, to, affected, &doc.packed, fresh);
+  journal_.store(doc.id, blobs);
+  for (std::string &hex : fresh) {
+    doc.packed.insert(std::move(hex));
+  }
+}
+
+std::vector<PackBlob> Kernel::collect_blobs(const DocState &from, const DocState &to, const Affected &affected,
+                                            const std::unordered_set<std::string> *skip,
+                                            std::vector<std::string> &fresh) {
+  std::vector<PackBlob> blobs;
+  std::unordered_set<std::string> seen;
   auto add = [&](PackKind kind, const std::array<std::uint8_t, 32> &digest, const std::uint8_t *data,
                  std::size_t size) {
     std::string hex = to_hex(digest);
-    if (doc.packed.count(hex) != 0 || std::find(fresh.begin(), fresh.end(), hex) != fresh.end()) {
+    if ((skip && skip->count(hex) != 0) || !seen.insert(hex).second) {
       return;
     }
     fresh.push_back(std::move(hex));
@@ -377,9 +392,86 @@ void Kernel::persist(Document &doc, const DocState &from, const DocState &to, co
       }
     }
   }
-  journal_.store(doc.id, blobs);
-  for (std::string &hex : fresh) {
-    doc.packed.insert(std::move(hex));
+  return blobs;
+}
+
+// SPEC-10 checkpoint: one record holding the whole current state (as a document's
+// first record does) plus a manifest, and a tile pack of just the live tiles.
+void Kernel::checkpoint(Document &doc) {
+  Affected all;
+  for (const Layer &l : doc.state.layers) {
+    all.created.push_back(l.id);
+  }
+  all.selection = doc.state.selection != nullptr;
+  Json record{{"kind", "checkpoint"},
+              {"schema_version", "1.0"},
+              {"document_id", doc.id},
+              {"journal_id", journal_id(doc.revision)},
+              {"revision", doc.revision},
+              {"time_ms", now_ms()},
+              {"tile_size", kTileSize},
+              {"snapshot", snapshot_json(doc)},
+              {"tiles", hash_tiles(changed_tiles(DocState{}, doc.state, all))}};
+  Json masks = mask_records(DocState{}, doc.state);
+  if (!masks.empty()) {
+    record["masks"] = std::move(masks);
+  }
+  if (all.selection) {
+    record["selection"] = selection_record(DocState{}, doc.state);
+  }
+  std::vector<std::string> live;
+  std::vector<PackBlob> blobs = collect_blobs(DocState{}, doc.state, all, nullptr, live);
+  std::uint64_t bytes = 0;
+  std::string digests;
+  for (const PackBlob &b : blobs) {
+    bytes += b.size;
+    digests.append(reinterpret_cast<const char *>(b.digest.data()), b.digest.size());
+  }
+  record["manifest"] =
+      Json{{"tiles", blobs.size()},
+           {"bytes", bytes},
+           {"sha256", to_hex(sha256(reinterpret_cast<const std::uint8_t *>(digests.data()), digests.size()))}};
+  journal_.compact(doc.id, dump_line(record), blobs);
+  doc.packed = std::unordered_set<std::string>(live.begin(), live.end());
+  doc.compact_checked = bytes;
+}
+
+// After a step: checkpoint when the pack has grown past `compact_min_` and holds more
+// than `compact_ratio_` times the live tiles. The live size is recomputed only after
+// the pack grows by another `compact_min_`.
+void Kernel::maybe_checkpoint(Document &doc) {
+  struct stat st{};
+  if (::stat(journal_.pack_path(doc.id).c_str(), &st) != 0) {
+    return;
+  }
+  const std::uint64_t pack = static_cast<std::uint64_t>(st.st_size);
+  if (pack < compact_min_ || pack < doc.compact_checked + compact_min_) {
+    return;
+  }
+  doc.compact_checked = pack;
+  std::unordered_set<const void *> tiles;
+  std::uint64_t live = 0;
+  for (const Layer &l : doc.state.layers) {
+    for (int ty = 0; ty < l.raster.tiles_y(); ++ty) {
+      for (int tx = 0; tx < l.raster.tiles_x(); ++tx) {
+        const Tile *t = l.raster.tile(tx, ty);
+        if (t && tiles.insert(t).second) {
+          live += kTileBytes;
+        }
+      }
+    }
+  }
+  if (static_cast<double>(pack) > compact_ratio_ * static_cast<double>(std::max<std::uint64_t>(live, 1))) {
+    checkpoint(doc);
+  }
+}
+
+// A checkpoint is an optimisation: if it fails the step has still been journaled.
+void Kernel::checkpoint_quietly(Document &doc) {
+  try {
+    maybe_checkpoint(doc);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "[editor-worker] checkpoint of %s failed: %s\n", doc.id.c_str(), e.what());
   }
 }
 
@@ -970,6 +1062,7 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   doc.revision = revision;
   doc.generation_clock = clock;
 
+  checkpoint_quietly(doc);
   Json receipt{{"transaction_id", header.transaction_id},
                {"amended", amend},
                {"revision", revision},
@@ -1022,6 +1115,7 @@ Reply Kernel::step_history(const Json &payload, bool forward) {
   doc.cursor = forward ? doc.cursor + 1 : doc.cursor - 1;
   doc.revision = revision;
   doc.generation_clock = clock;
+  checkpoint_quietly(doc);
   Json receipt{{"transaction_id", entry.transaction_id},
                {"revision", revision},
                {"journal_id", journal_id(revision)},
