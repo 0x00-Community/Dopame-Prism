@@ -113,7 +113,17 @@ struct GradientOverlay {
 };
 
 // t in [0, 1] of the gradient at pixel centre (px, py) for a layer with bounds `b`
-// (protocol §5.12); the page's shader uses the same formula.
+// (protocol §5.12); the page's shader uses the same formula. GradientLine holds the
+// per-raster part so loops do not redo the trigonometry per pixel.
+struct GradientLine {
+  bool radial = false;
+  bool reverse = false;
+  double cx = 0.0, cy = 0.0;
+  double dx = 0.0, dy = 0.0; // linear: direction over twice the half-length
+  double inv_radius = 0.0;   // radial
+};
+GradientLine gradient_line(const GradientOverlay &g, const IRect &b);
+double gradient_at(const GradientLine &line, double px, double py);
 double gradient_position(const GradientOverlay &g, const IRect &b, double px, double py);
 
 struct ColorOverlay {

@@ -79,6 +79,18 @@ std::array<int, 3> box_radii(double sigma) {
 }
 
 // One horizontal box blur of radius r (zero outside), O(1) per pixel.
+// Runs fn(i) for i in [0, n) on the pool in chunks of `grain`, so per-pixel loops
+// over an effect region use every core.
+template <typename F> void each(ThreadPool &pool, std::size_t n, std::size_t grain, F fn) {
+  const std::size_t chunks = (n + grain - 1) / grain;
+  pool.parallel_for(chunks, [&](std::size_t c) {
+    const std::size_t end = std::min(n, (c + 1) * grain);
+    for (std::size_t i = c * grain; i < end; ++i) {
+      fn(i);
+    }
+  });
+}
+
 void box_rows(const float *src, float *dst, int w, int h, int r, ThreadPool &pool) {
   const float scale = 1.0f / static_cast<float>(2 * r + 1);
   pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
@@ -162,30 +174,31 @@ namespace {
 // Distances (not squared) from every pixel to the nearest pixel where `feature` is true.
 std::vector<float> distances(const std::vector<float> &alpha, int w, int h, bool to_inside, ThreadPool &pool) {
   std::vector<float> g(alpha.size());
-  for (std::size_t i = 0; i < alpha.size(); ++i) {
+  each(pool, alpha.size(), 65536, [&](std::size_t i) {
     const bool inside = alpha[i] >= 0.5f;
     g[i] = inside == to_inside ? 0.0f : kFar;
-  }
+  });
   squared_distance_transform(g, w, h, pool);
-  for (float &v : g) {
+  each(pool, g.size(), 65536, [&](std::size_t i) {
+    float &v = g[i];
     v = std::sqrt(v);
-  }
+  });
   return g;
 }
 
 Raster coverage_raster(const std::vector<float> &cov, const IRect &at, int width, int height,
                        const std::array<std::uint8_t, 3> &color, ThreadPool &pool) {
   std::vector<std::uint8_t> rgba(cov.size() * 4, 0);
-  for (std::size_t i = 0; i < cov.size(); ++i) {
+  each(pool, cov.size(), 65536, [&](std::size_t i) {
     const std::uint8_t a = quantize8(cov[i]);
     if (a == 0) {
-      continue;
+      return;
     }
     rgba[i * 4] = color[0];
     rgba[i * 4 + 1] = color[1];
     rgba[i * 4 + 2] = color[2];
     rgba[i * 4 + 3] = a;
-  }
+  });
   Raster out(width, height);
   write_pixels(out, at.x, at.y, rgba.data(), at.w, at.h, static_cast<std::size_t>(at.w) * 4, pool);
   return out;
@@ -198,6 +211,7 @@ Raster overlay_raster(const Raster &pixels, const LayerStyle &style, ThreadPool 
   const ColorOverlay &overlay = style.overlay;
   const GradientOverlay &grad = style.gradient;
   const IRect lb = pixels.bounds();
+  const GradientLine line = gradient_line(grad, lb);
   const float oc[3] = {unorm8(overlay.color[0]), unorm8(overlay.color[1]), unorm8(overlay.color[2])};
   const float k = static_cast<float>(overlay.opacity);
   const float gk = static_cast<float>(grad.opacity);
@@ -226,7 +240,7 @@ Raster overlay_raster(const Raster &pixels, const LayerStyle &style, ThreadPool 
       if (grad.enabled) {
         const int x = tx * kTileSize + static_cast<int>(p % kTileSize);
         const int y = ty * kTileSize + static_cast<int>(p / kTileSize);
-        const float t = static_cast<float>(gradient_position(grad, lb, x + 0.5, y + 0.5));
+        const float t = static_cast<float>(gradient_at(line, x + 0.5, y + 0.5));
         const float gc[3] = {g0[0] + (g1[0] - g0[0]) * t, g0[1] + (g1[1] - g0[1]) * t, g0[2] + (g1[2] - g0[2]) * t};
         composite_pixel(grad.mode, rgb, opaque, gc, gk);
         opaque = 1.0f;
@@ -246,15 +260,33 @@ Raster overlay_raster(const Raster &pixels, const LayerStyle &style, ThreadPool 
 }
 
 void squared_distance_transform(std::vector<float> &g, int w, int h, ThreadPool &pool) {
-  pool.parallel_for(static_cast<std::size_t>(w), [&](std::size_t x) {
+  // Columns in strips of kStrip, so each row read fetches whole cache lines instead
+  // of one float per row (the strided pass dominated large effect renders).
+  constexpr int kStrip = 16;
+  const int strips = (w + kStrip - 1) / kStrip;
+  pool.parallel_for(static_cast<std::size_t>(strips), [&](std::size_t sidx) {
     thread_local Scratch s;
+    thread_local std::vector<float> block;
+    const int x0 = static_cast<int>(sidx) * kStrip;
+    const int n = std::min(kStrip, w - x0);
     s.size(h);
+    block.resize(static_cast<std::size_t>(kStrip) * static_cast<std::size_t>(h));
     for (int y = 0; y < h; ++y) {
-      s.f[static_cast<std::size_t>(y)] = g[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x];
+      const float *row = g.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x0;
+      for (int k = 0; k < n; ++k) {
+        block[static_cast<std::size_t>(k) * static_cast<std::size_t>(h) + static_cast<std::size_t>(y)] = row[k];
+      }
     }
-    edt_1d(s.f.data(), s.d.data(), h, s.v.data(), s.z.data());
+    for (int k = 0; k < n; ++k) {
+      float *col = block.data() + static_cast<std::size_t>(k) * static_cast<std::size_t>(h);
+      std::copy(col, col + h, s.f.begin());
+      edt_1d(s.f.data(), col, h, s.v.data(), s.z.data());
+    }
     for (int y = 0; y < h; ++y) {
-      g[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x] = s.d[static_cast<std::size_t>(y)];
+      float *row = g.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x0;
+      for (int k = 0; k < n; ++k) {
+        row[k] = block[static_cast<std::size_t>(k) * static_cast<std::size_t>(h) + static_cast<std::size_t>(y)];
+      }
     }
   });
   pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
@@ -267,23 +299,37 @@ void squared_distance_transform(std::vector<float> &g, int w, int h, ThreadPool 
   });
 }
 
-double gradient_position(const GradientOverlay &g, const IRect &b, double px, double py) {
-  const double cx = b.x + b.w / 2.0;
-  const double cy = b.y + b.h / 2.0;
+GradientLine gradient_line(const GradientOverlay &g, const IRect &b) {
+  GradientLine l;
+  l.radial = g.style == GradientStyle::Radial;
+  l.reverse = g.reverse;
+  l.cx = b.x + b.w / 2.0;
+  l.cy = b.y + b.h / 2.0;
   const double scale = std::max(g.scale, 1) / 100.0;
-  double t = 0.0;
-  if (g.style == GradientStyle::Radial) {
+  if (l.radial) {
     const double radius = std::max(b.w, b.h) / 2.0 * scale;
-    t = radius > 0.0 ? std::hypot(px - cx, py - cy) / radius : 0.0;
+    l.inv_radius = radius > 0.0 ? 1.0 / radius : 0.0;
   } else {
     const double a = g.angle * kPi / 180.0;
     const double dx = std::cos(a);
     const double dy = -std::sin(a);
     const double half = (std::fabs(b.w * dx) + std::fabs(b.h * dy)) / 2.0 * scale;
-    t = half > 0.0 ? 0.5 + ((px - cx) * dx + (py - cy) * dy) / (2.0 * half) : 0.5;
+    if (half > 0.0) {
+      l.dx = dx / (2.0 * half);
+      l.dy = dy / (2.0 * half);
+    }
   }
+  return l;
+}
+
+double gradient_at(const GradientLine &l, double px, double py) {
+  double t = l.radial ? std::hypot(px - l.cx, py - l.cy) * l.inv_radius : 0.5 + (px - l.cx) * l.dx + (py - l.cy) * l.dy;
   t = std::clamp(t, 0.0, 1.0);
-  return g.reverse ? 1.0 - t : t;
+  return l.reverse ? 1.0 - t : t;
+}
+
+double gradient_position(const GradientOverlay &g, const IRect &b, double px, double py) {
+  return gradient_at(gradient_line(g, b), px, py);
 }
 
 std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const LayerMask *mask, const LayerStyle &style,
@@ -321,24 +367,36 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
   std::vector<std::uint8_t> rgba(n * 4);
   read_pixels(pixels, r, rgba.data(), static_cast<std::size_t>(r.w) * 4, pool);
   std::vector<float> alpha(n);
-  for (std::size_t i = 0; i < n; ++i) {
-    alpha[i] = unorm8(rgba[i * 4 + 3]);
-  }
+  each(pool, n, 65536, [&](std::size_t i) { alpha[i] = unorm8(rgba[i * 4 + 3]); });
   if (mask && mask->enabled) {
     std::vector<std::uint8_t> m(n);
     read_layer_mask(*mask, r, m.data(), static_cast<std::size_t>(r.w), pool);
-    for (std::size_t i = 0; i < n; ++i) {
-      alpha[i] *= unorm8(m[i]);
-    }
+    each(pool, n, 65536, [&](std::size_t i) { alpha[i] *= unorm8(m[i]); });
   }
   rgba.clear();
   rgba.shrink_to_fit();
 
+  // Distances from each pixel to the shape (outside pixels) and to its outside (inside
+  // pixels), computed once and shared by the stroke, the chokes and the bevel.
+  std::vector<float> to_inside;
+  std::vector<float> to_outside;
+  auto dist_in = [&]() -> const std::vector<float> & {
+    if (to_outside.empty()) {
+      to_outside = distances(alpha, r.w, r.h, false, pool);
+    }
+    return to_outside;
+  };
+  auto dist_out = [&]() -> const std::vector<float> & {
+    if (to_inside.empty()) {
+      to_inside = distances(alpha, r.w, r.h, true, pool);
+    }
+    return to_inside;
+  };
   std::vector<float> cast = alpha; // what casts the shadow: the layer, plus its stroke
   if (style.stroke.enabled) {
     const StrokeEffect &s = style.stroke;
-    const std::vector<float> out = distances(alpha, r.w, r.h, true, pool);
-    const std::vector<float> in = distances(alpha, r.w, r.h, false, pool);
+    const std::vector<float> &out = dist_out();
+    const std::vector<float> &in = dist_in();
     const float outer = s.position == StrokePosition::Inside   ? 0.0f
                         : s.position == StrokePosition::Center ? s.size / 2.0f
                                                                : static_cast<float>(s.size);
@@ -346,7 +404,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
                         : s.position == StrokePosition::Center ? s.size / 2.0f
                                                                : static_cast<float>(s.size);
     std::vector<float> cov(n, 0.0f);
-    for (std::size_t i = 0; i < n; ++i) {
+    each(pool, n, 65536, [&](std::size_t i) {
       const float a = alpha[i];
       float c = 0.0f;
       if (outer > 0.0f) {
@@ -358,13 +416,11 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
         c = std::max(c, std::clamp(inner - in[i] + 1.0f, 0.0f, 1.0f) * a);
       }
       cov[i] = c;
-    }
+    });
     fx->stroke = coverage_raster(cov, r, width, height, s.color, pool);
     fx->has_stroke = true;
     // Like Photoshop, the stroke casts the drop shadow too.
-    for (std::size_t i = 0; i < n; ++i) {
-      cast[i] = alpha[i] + cov[i] * (1.0f - alpha[i]);
-    }
+    each(pool, n, 65536, [&](std::size_t i) { cast[i] = alpha[i] + cov[i] * (1.0f - alpha[i]); });
   }
   if (style.shadow.enabled) {
     const DropShadow &s = style.shadow;
@@ -372,9 +428,9 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     const int choke = static_cast<int>(std::lround(s.size * s.spread / 100.0));
     if (choke > 0) {
       const std::vector<float> out = distances(cast, r.w, r.h, true, pool);
-      for (std::size_t i = 0; i < n; ++i) {
+      each(pool, n, 65536, [&](std::size_t i) {
         d[i] = std::max(d[i], std::clamp(static_cast<float>(choke) - out[i] + 1.0f, 0.0f, 1.0f));
-      }
+      });
     }
     if (s.size - choke >= 1) {
       gaussian_like_blur(d, r.w, r.h, (s.size - choke) / 3.0, pool);
@@ -385,7 +441,8 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     // Photoshop's default "Layer Knocks Out Drop Shadow": no shadow under the layer's
     // own shape, so it does not show through a low Fill or soft edges. Shadow pixel
     // (x, y) lands at (x + dx, y + dy), where the shape's coverage is cast[x+dx, y+dy].
-    for (int y = 0; y < r.h; ++y) {
+    each(pool, static_cast<std::size_t>(r.h), 8, [&](std::size_t yy) {
+      const int y = static_cast<int>(yy);
       const int sy = y + dy;
       for (int x = 0; x < r.w; ++x) {
         const int sx = x + dx;
@@ -394,7 +451,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
               1.0f - cast[static_cast<std::size_t>(sy) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(sx)];
         }
       }
-    }
+    });
     fx->shadow = coverage_raster(d, IRect{r.x + dx, r.y + dy, r.w, r.h}, width, height, s.color, pool);
     fx->has_shadow = true;
   }
@@ -405,9 +462,9 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     const int choke = static_cast<int>(std::lround(g.size * g.spread / 100.0));
     if (choke > 0) {
       const std::vector<float> out = distances(cast, r.w, r.h, true, pool);
-      for (std::size_t i = 0; i < n; ++i) {
+      each(pool, n, 65536, [&](std::size_t i) {
         d[i] = std::max(d[i], std::clamp(static_cast<float>(choke) - out[i] + 1.0f, 0.0f, 1.0f));
-      }
+      });
     }
     if (g.size - choke >= 1) {
       gaussian_like_blur(d, r.w, r.h, (g.size - choke) / 3.0, pool);
@@ -420,34 +477,34 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
   // the region the outside counts as 1.
   auto edge_light = [&](int size, int choke_px, int dx, int dy) {
     std::vector<float> d(n);
-    for (std::size_t i = 0; i < n; ++i) {
-      d[i] = 1.0f - alpha[i];
-    }
+    each(pool, n, 65536, [&](std::size_t i) { d[i] = 1.0f - alpha[i]; });
     if (choke_px > 0) {
-      const std::vector<float> in = distances(alpha, r.w, r.h, false, pool);
-      for (std::size_t i = 0; i < n; ++i) {
+      const std::vector<float> &in = dist_in();
+      each(pool, n, 65536, [&](std::size_t i) {
         d[i] = std::max(d[i], std::clamp(static_cast<float>(choke_px) - in[i] + 1.0f, 0.0f, 1.0f));
-      }
+      });
     }
     const int pad = size + std::max(std::abs(dx), std::abs(dy)) + 2;
     const int pw = r.w + 2 * pad;
     const int ph = r.h + 2 * pad;
     std::vector<float> p(static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph), 1.0f);
-    for (int y = 0; y < r.h; ++y) {
+    each(pool, static_cast<std::size_t>(r.h), 8, [&](std::size_t yy) {
+      const int y = static_cast<int>(yy);
       std::copy_n(d.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w), r.w,
                   p.data() + static_cast<std::size_t>(y + pad) * static_cast<std::size_t>(pw) + pad);
-    }
+    });
     if (size - choke_px >= 1) {
       gaussian_like_blur(p, pw, ph, (size - choke_px) / 3.0, pool);
     }
     std::vector<float> out(n, 0.0f);
-    for (int y = 0; y < r.h; ++y) {
+    each(pool, static_cast<std::size_t>(r.h), 8, [&](std::size_t yy) {
+      const int y = static_cast<int>(yy);
       for (int x = 0; x < r.w; ++x) {
         out[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)] =
             p[static_cast<std::size_t>(y + pad - dy) * static_cast<std::size_t>(pw) +
               static_cast<std::size_t>(x + pad - dx)];
       }
-    }
+    });
     return out;
   };
   if (style.inner.enabled) {
@@ -457,9 +514,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
     const int dy = static_cast<int>(std::lround(std::sin(a) * s.distance));
     std::vector<float> cov = edge_light(s.size, static_cast<int>(std::lround(s.size * s.choke / 100.0)), dx, dy);
-    for (std::size_t i = 0; i < n; ++i) {
-      cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f;
-    }
+    each(pool, n, 65536, [&](std::size_t i) { cov[i] = alpha[i] > 0.0f ? cov[i] * alpha[i] : 0.0f; });
     fx->inner = coverage_raster(cov, r, width, height, s.color, pool);
     fx->has_inner = true;
   }
@@ -468,10 +523,10 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     // Center: bright in the middle, fading towards the edges), times the layer's alpha.
     const InnerGlow &g = style.inner_glow;
     std::vector<float> cov = edge_light(g.size, static_cast<int>(std::lround(g.size * g.choke / 100.0)), 0, 0);
-    for (std::size_t i = 0; i < n; ++i) {
+    each(pool, n, 65536, [&](std::size_t i) {
       const float v = g.source == GlowSource::Center ? 1.0f - cov[i] : cov[i];
       cov[i] = alpha[i] > 0.0f ? v * alpha[i] : 0.0f;
-    }
+    });
     fx->inner_glow = coverage_raster(cov, r, width, height, g.color, pool);
     fx->has_inner_glow = true;
   }
@@ -479,28 +534,31 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     // Height profile from the signed distance to the edge (positive inside).
     const BevelEmboss &b = style.bevel;
     const float size = static_cast<float>(std::max(b.size, 1));
-    const std::vector<float> din = distances(alpha, r.w, r.h, false, pool);
-    const std::vector<float> dout = distances(alpha, r.w, r.h, true, pool);
+    const std::vector<float> &din = dist_in();
+    const std::vector<float> &dout = dist_out();
     std::vector<float> h(n);
-    for (std::size_t i = 0; i < n; ++i) {
-      const float s = alpha[i] >= 0.5f ? din[i] - 0.5f : 0.5f - dout[i];
-      float v = 0.0f;
-      switch (b.style) {
-      case BevelStyle::Inner:
-        v = std::clamp(s / size, 0.0f, 1.0f);
-        break;
-      case BevelStyle::Outer:
-        v = std::clamp(1.0f + s / size, 0.0f, 1.0f);
-        break;
-      case BevelStyle::Emboss:
-        v = std::clamp(0.5f + s / size, 0.0f, 1.0f);
-        break;
-      case BevelStyle::Pillow:
-        v = std::min(std::fabs(s), size / 2.0f) / (size / 2.0f) - 1.0f;
-        break;
+    pool.parallel_for(static_cast<std::size_t>(r.h), [&](std::size_t row) {
+      const std::size_t end = (row + 1) * static_cast<std::size_t>(r.w);
+      for (std::size_t i = row * static_cast<std::size_t>(r.w); i < end; ++i) {
+        const float s = alpha[i] >= 0.5f ? din[i] - 0.5f : 0.5f - dout[i];
+        float v = 0.0f;
+        switch (b.style) {
+        case BevelStyle::Inner:
+          v = std::clamp(s / size, 0.0f, 1.0f);
+          break;
+        case BevelStyle::Outer:
+          v = std::clamp(1.0f + s / size, 0.0f, 1.0f);
+          break;
+        case BevelStyle::Emboss:
+          v = std::clamp(0.5f + s / size, 0.0f, 1.0f);
+          break;
+        case BevelStyle::Pillow:
+          v = std::min(std::fabs(s), size / 2.0f) / (size / 2.0f) - 1.0f;
+          break;
+        }
+        h[i] = v * size * static_cast<float>(b.depth) / 100.0f * (b.up ? 1.0f : -1.0f);
       }
-      h[i] = v * size * static_cast<float>(b.depth) / 100.0f * (b.up ? 1.0f : -1.0f);
-    }
+    });
     // "Smooth" rounds the profile; Soften blurs it further.
     const double sigma = std::sqrt(std::pow(size / 4.0, 2.0) + std::pow(static_cast<double>(b.soften), 2.0));
     if (sigma >= 0.5) {
@@ -518,7 +576,8 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
       y = std::clamp(y, 0, r.h - 1);
       return h[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)];
     };
-    for (int y = 0; y < r.h; ++y) {
+    pool.parallel_for(static_cast<std::size_t>(r.h), [&](std::size_t row) {
+      const int y = static_cast<int>(row);
       for (int x = 0; x < r.w; ++x) {
         const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x);
         // Where the effect shows: inside for an inner bevel, outside for an outer one.
@@ -538,7 +597,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
           lo[i] = std::clamp((lz - shade) / std::max(lz, 1e-3f), 0.0f, 1.0f) * region;
         }
       }
-    }
+    });
     fx->bevel_highlight = coverage_raster(hi, r, width, height, b.highlight_color, pool);
     fx->bevel_shadow = coverage_raster(lo, r, width, height, b.shadow_color, pool);
     fx->has_bevel = true;

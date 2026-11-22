@@ -71,6 +71,7 @@ Raster render_fill_layer(const FillLayerSpec &spec, int width, int height, Threa
   // The gradient spans the canvas (Photoshop's Gradient Fill aligned with the layer,
   // which covers the canvas); same formula as Gradient Overlay.
   const IRect canvas{0, 0, width, height};
+  const GradientLine line = gradient_line(spec.gradient, canvas);
   const std::size_t count = static_cast<std::size_t>(out.tiles_x()) * static_cast<std::size_t>(out.tiles_y());
   std::vector<TilePtr> tiles(count);
   pool.parallel_for(count, [&](std::size_t i) {
@@ -81,7 +82,7 @@ Raster render_fill_layer(const FillLayerSpec &spec, int width, int height, Threa
     for (int y = r.y; y < r.bottom(); ++y) {
       std::uint8_t *row = tile->px + static_cast<std::size_t>(y - ty * kTileSize) * kTileStride;
       for (int x = r.x; x < r.right(); ++x) {
-        const double t = gradient_position(spec.gradient, canvas, x + 0.5, y + 0.5);
+        const double t = gradient_at(line, x + 0.5, y + 0.5);
         std::uint8_t *p = row + static_cast<std::size_t>(x - tx * kTileSize) * 4;
         for (int c = 0; c < 3; ++c) {
           const float a = unorm8(spec.gradient.from[static_cast<std::size_t>(c)]);

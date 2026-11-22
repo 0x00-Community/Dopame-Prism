@@ -5,12 +5,14 @@
 #include "editor/journal.hpp"
 #include "editor/kernel.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/layer_style.hpp"
 #include "editor/move_pixels.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/resize.hpp"
 #include "editor/selection.hpp"
 #include "editor/service.hpp"
+#include "editor/shape.hpp"
 #include "editor/thread_pool.hpp"
 #include "editor/transform.hpp"
 
@@ -425,6 +427,79 @@ void time_op(const char *name, int iterations, const std::function<void()> &fn) 
     wall.push_back(ms_since(t0));
   }
   print(name, wall, wall);
+}
+
+// Layer styles (protocol §5.12) on a large rounded rectangle covering most of a
+// size x size canvas: each effect alone, then all together. `--loop style-all` keeps
+// rendering all of them for a profiler.
+int style_bench(Bench &b, int size, int iterations, const std::string &loop, double seconds) {
+  ShapeSpec shape;
+  shape.kind = ShapeLayerKind::RoundedRect;
+  shape.x = size * 0.1;
+  shape.y = size * 0.1;
+  shape.w = size * 0.8;
+  shape.h = size * 0.8;
+  shape.radius = size * 0.05;
+  shape.fill = {40, 90, 200};
+  const Raster pixels = render_shape(shape, size, size, b.pool);
+  auto styled = [](auto set) {
+    LayerStyle s;
+    set(s);
+    return s;
+  };
+  const std::vector<std::pair<const char *, LayerStyle>> cases = {
+      {"drop shadow 20", styled([](LayerStyle &s) {
+         s.shadow.enabled = true;
+         s.shadow.size = 20;
+         s.shadow.distance = 10;
+       })},
+      {"stroke 6", styled([](LayerStyle &s) {
+         s.stroke.enabled = true;
+         s.stroke.size = 6;
+       })},
+      {"outer glow 20", styled([](LayerStyle &s) {
+         s.glow.enabled = true;
+         s.glow.size = 20;
+       })},
+      {"inner shadow 20", styled([](LayerStyle &s) {
+         s.inner.enabled = true;
+         s.inner.size = 20;
+       })},
+      {"inner glow 20", styled([](LayerStyle &s) {
+         s.inner_glow.enabled = true;
+         s.inner_glow.size = 20;
+       })},
+      {"bevel 20", styled([](LayerStyle &s) {
+         s.bevel.enabled = true;
+         s.bevel.size = 20;
+       })},
+      {"gradient overlay", styled([](LayerStyle &s) { s.gradient.enabled = true; })},
+      {"all of them", styled([](LayerStyle &s) {
+         s.shadow.enabled = s.stroke.enabled = s.glow.enabled = s.inner.enabled = true;
+         s.inner_glow.enabled = s.bevel.enabled = s.gradient.enabled = true;
+         s.shadow.size = s.glow.size = s.inner.size = s.inner_glow.size = s.bevel.size = 20;
+         s.stroke.size = 6;
+       })},
+  };
+  auto render = [&](const LayerStyle &style) {
+    LayerEffects::Source source;
+    source.style_version = 1;
+    return render_effects(pixels, nullptr, style, source, b.pool);
+  };
+  if (!loop.empty()) {
+    auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
+    int n = 0;
+    while (Clock::now() < end) {
+      render(cases.back().second);
+      ++n;
+    }
+    std::printf("%s: %d renders in %.1f s\n", loop.c_str(), n, seconds);
+    return 0;
+  }
+  for (const auto &c : cases) {
+    time_op(c.first, iterations, [&] { render(c.second); });
+  }
+  return 0;
 }
 
 int resize_bench(Bench &b, int size, int iterations, const std::string &loop, double seconds) {
@@ -1300,6 +1375,7 @@ int main(int argc, char **argv) {
   bool selection_only = false;
   bool adjust_only = false;
   bool mask_only = false;
+  bool styles_only = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -1326,6 +1402,8 @@ int main(int argc, char **argv) {
       adjust_only = true;
     } else if (a == "--mask") {
       mask_only = true;
+    } else if (a == "--styles") {
+      styles_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
     } else {
@@ -1356,6 +1434,10 @@ int main(int argc, char **argv) {
   if (selection_only || loop == "select-feather" || loop == "select-wand") {
     std::printf("editor-bench selection: %u threads\n", b.pool.threads());
     return selection_bench(b, iterations, loop, seconds);
+  }
+  if (styles_only || loop == "style-all") {
+    std::printf("editor-bench styles: %d x %d, %u threads\n", size, size, b.pool.threads());
+    return style_bench(b, size, iterations, loop, seconds);
   }
   if (mask_only) {
     std::printf("editor-bench mask: %u threads\n", b.pool.threads());
