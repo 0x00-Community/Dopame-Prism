@@ -1,6 +1,6 @@
 import { forward, invert, type TransformParts } from '../tools/affine.ts'
 import { fontString, render, type TextSpec } from '../tools/text.ts'
-import type { Adjustment } from '../gpu/engine.ts'
+import type { Adjustment, FilterPreview } from '../gpu/engine.ts'
 import { downloadAsset, releaseAsset, uploadFile } from './assets.ts'
 import { perf } from './perf.ts'
 import { DocumentSession } from './session.ts'
@@ -575,6 +575,37 @@ export function applyAdjust(adj: Adjustment): void {
       return doc.reloadLayers()
     })
     .finally(() => viewport.invalidate())
+}
+
+const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
+  gaussian_blur: 'Gaussian Blur',
+  unsharp_mask: 'Unsharp Mask',
+}
+
+export function previewFilter(filter: FilterPreview | null): void {
+  const doc = store.doc
+  if (!doc) return
+  doc.gpu.setFilter(filter && !doc.maskTarget ? doc.activeLayerId : null, filter)
+  viewport.invalidate()
+}
+
+export function applyFilter(filter: FilterPreview): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer) return
+  const clear = () => {
+    doc.gpu.setFilter(null, null)
+    viewport.invalidate()
+  }
+  if (!layer.visible || doc.maskTarget) {
+    clear()
+    const status = doc.maskTarget ? 'Filters on layer masks are not supported yet.' : 'Could not complete the command because the target layer is hidden.'
+    store.set({ status })
+    return
+  }
+  const args: Record<string, unknown> = { kind: filter.kind, radius: filter.radius }
+  if (filter.kind === 'unsharp_mask') Object.assign(args, { amount: filter.amount ?? 1, threshold: filter.threshold ?? 0 })
+  void guarded(() => doc.commit(FILTER_LABELS[filter.kind], [{ op: 'filter.apply', target_id: layer.id, args }], { onApply: clear })).finally(clear)
 }
 
 export async function layerHistogram(): Promise<Uint32Array | null> {

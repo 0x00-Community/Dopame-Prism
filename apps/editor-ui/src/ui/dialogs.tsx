@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { store, useDoc } from '../core/store.ts'
 import { Check } from './chrome.tsx'
-import type { Adjustment } from '../gpu/engine.ts'
+import type { Adjustment, FilterPreview } from '../gpu/engine.ts'
 import { Dropdown, Field, Icon, Slider } from './widgets.tsx'
 
 type Resample = 'bicubic' | 'bilinear' | 'nearest'
@@ -636,6 +636,112 @@ export function CanvasSizeDialog() {
         <div className="dialog-actions">
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" disabled={!valid} onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const RADIUS_MIN = 0.1
+const RADIUS_MAX = 250
+const RADIUS_TICKS = 1000
+
+function radiusOf(tick: number): number {
+  return Math.round(RADIUS_MIN * (RADIUS_MAX / RADIUS_MIN) ** (tick / RADIUS_TICKS) * 10) / 10
+}
+
+function tickOf(radius: number): number {
+  return Math.round((RADIUS_TICKS * Math.log(radius / RADIUS_MIN)) / Math.log(RADIUS_MAX / RADIUS_MIN))
+}
+
+function clampFloat(text: string, min: number, max: number, fallback: number): number {
+  const v = parseFloat(text)
+  return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback
+}
+
+function useFilterPreview(filter: FilterPreview, preview: boolean): () => void {
+  const applied = useRef(false)
+  useEffect(() => {
+    actions.previewFilter(preview ? filter : null)
+  }, [JSON.stringify(filter), preview])
+  useEffect(
+    () => () => {
+      if (!applied.current) actions.previewFilter(null)
+    },
+    [],
+  )
+  return () => {
+    applied.current = true
+    actions.applyFilter(filter)
+    close()
+  }
+}
+
+function RadiusField({ text, onText, fallback }: { text: string; onText: (v: string) => void; fallback: number }) {
+  const radius = clampFloat(text, RADIUS_MIN, RADIUS_MAX, fallback)
+  return (
+    <>
+      <Field label="Radius:">
+        <NumberBox value={text} onChange={onText} width={64} />
+        <span className="field-unit">Pixels</span>
+      </Field>
+      <Slider value={tickOf(radius)} min={0} max={RADIUS_TICKS} onChange={(t) => onText(String(radiusOf(t)))} width={260} />
+    </>
+  )
+}
+
+export function GaussianBlurDialog() {
+  const [text, setText] = useState('1.0')
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'gaussian_blur', radius: clampFloat(text, RADIUS_MIN, RADIUS_MAX, 1) }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Gaussian Blur</div>
+        <div className="dialog-body column adjust">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
+          <RadiusField text={text} onText={setText} fallback={1} />
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function UnsharpMaskDialog() {
+  const [amount, setAmount] = useState(100)
+  const [text, setText] = useState('1.0')
+  const [threshold, setThreshold] = useState(0)
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'unsharp_mask', radius: clampFloat(text, RADIUS_MIN, RADIUS_MAX, 1), amount: amount / 100, threshold }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Unsharp Mask</div>
+        <div className="dialog-body column adjust">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
+          <Field label="Amount:">
+            <Slider value={amount} min={1} max={500} format={(v) => `${v}%`} onChange={setAmount} width={220} />
+          </Field>
+          <RadiusField text={text} onText={setText} fallback={1} />
+          <Field label="Threshold:">
+            <Slider value={threshold} min={0} max={255} format={(v) => `${v} levels`} onChange={setThreshold} width={220} />
+          </Field>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
             OK
           </button>
         </div>

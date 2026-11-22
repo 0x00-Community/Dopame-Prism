@@ -4,7 +4,19 @@ import { perf } from '../core/perf.ts'
 import { store, useApp } from '../core/store.ts'
 import { GpuEngine } from '../gpu/engine.ts'
 import { AboutDialog, chooseTool, MenuBar, NewDocumentDialog, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
-import { BrightnessContrastDialog, CanvasSizeDialog, CurvesDialog, FeatherDialog, HueSaturationDialog, ImageSizeDialog, LevelsDialog, PosterizeDialog, ThresholdDialog } from './dialogs.tsx'
+import {
+  BrightnessContrastDialog,
+  CanvasSizeDialog,
+  CurvesDialog,
+  FeatherDialog,
+  GaussianBlurDialog,
+  HueSaturationDialog,
+  ImageSizeDialog,
+  LevelsDialog,
+  PosterizeDialog,
+  ThresholdDialog,
+  UnsharpMaskDialog,
+} from './dialogs.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { Viewport } from './Viewport.tsx'
 
@@ -161,6 +173,8 @@ export function App() {
       {dialog === 'curves' ? <CurvesDialog /> : null}
       {dialog === 'brightnessContrast' ? <BrightnessContrastDialog /> : null}
       {dialog === 'posterize' ? <PosterizeDialog /> : null}
+      {dialog === 'gaussianBlur' ? <GaussianBlurDialog /> : null}
+      {dialog === 'unsharpMask' ? <UnsharpMaskDialog /> : null}
     </div>
   )
 }

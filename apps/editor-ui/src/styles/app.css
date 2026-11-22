@@ -1324,6 +1324,14 @@ button.small {
   text-align: right;
 }
 
+.dialog-body.adjust > .slider {
+  margin-left: 84px;
+}
+
+.field-unit {
+  color: var(--muted);
+}
+
 .layer-thumb.target {
   outline: 2px solid #e8e8e8;
   outline-offset: 1px;

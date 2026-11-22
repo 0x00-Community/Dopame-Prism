@@ -200,6 +200,21 @@ struct Levels {
 }
 `
 
+export const LAYER_AT = `
+fn layerAt(slot: u32, l: u32, q: vec2<i32>) -> vec4<f32> {
+  for (var k = l; k < 5u; k++) {
+    let qk = q >> vec2<u32>(k - l);
+    let e = layerTable[entryIndex(slot, k, qk)];
+    if (e == MISSING) { continue; }
+    if (e == 0u) { return vec4<f32>(0.0); }
+    let page = e - 1u;
+    if (k == 0u) { return textureLoad(layers, cellXY(page, qk), sheetOf(page), 0); }
+    return textureLoad(layerLevels, cellXY(page, qk), sheetOf(page), 0);
+  }
+  return vec4<f32>(0.0);
+}
+`
+
 export const STAMP = `
 struct Stamp {
   origin: vec2<u32>,
@@ -288,13 +303,12 @@ struct Params {
   floatOn: u32,
   fillOn: u32,
   floatD: vec2<i32>,
-  fpad0: u32,
-  fpad1: u32,
+  filterO: vec2<i32>,
   fill: vec4<f32>,
   selRect: vec4<i32>,
   region: vec2<i32>,
   level: u32,
-  lpad: u32,
+  filterOn: u32,
 }
 
 ${PAGES}
@@ -313,6 +327,7 @@ ${LEVELS_STRUCT}
 @group(0) @binding(12) var layerLevels: texture_2d_array<f32>;
 @group(0) @binding(13) var maskLevels: texture_2d_array<f32>;
 @group(0) @binding(14) var<uniform> Lv: Levels;
+@group(0) @binding(15) var filtered: texture_2d<f32>;
 
 ${LEVEL_LOOKUP}
 
@@ -332,18 +347,7 @@ fn selAtL(q: vec2<i32>) -> f32 {
   return selAt(q * n + vec2<i32>(n / 2));
 }
 
-fn layerAt(slot: u32, l: u32, q: vec2<i32>) -> vec4<f32> {
-  for (var k = l; k < 5u; k++) {
-    let qk = q >> vec2<u32>(k - l);
-    let e = layerTable[entryIndex(slot, k, qk)];
-    if (e == MISSING) { continue; }
-    if (e == 0u) { return vec4<f32>(0.0); }
-    let page = e - 1u;
-    if (k == 0u) { return textureLoad(layers, cellXY(page, qk), sheetOf(page), 0); }
-    return textureLoad(layerLevels, cellXY(page, qk), sheetOf(page), 0);
-  }
-  return vec4<f32>(0.0);
-}
+${LAYER_AT}
 
 fn maskAt(slot: u32, l: u32, q: vec2<i32>) -> f32 {
   for (var k = l; k < 5u; k++) {
@@ -427,6 +431,12 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       if (src.a <= 0.0) { continue; }
       q = vec2<i32>(floor(s + vec2<f32>(0.5)));
       if (any(q < vec2<i32>(0)) || any(q >= canvas)) { q = clamp(q, vec2<i32>(0), canvas - vec2<i32>(1)); }
+    }
+    if (i == P.activeIndex && P.filterOn != 0u) {
+      let fq = q - P.filterO;
+      if (all(fq >= vec2<i32>(0)) && all(fq < vec2<i32>(textureDimensions(filtered)))) {
+        src = mixStraight(src, textureLoad(filtered, fq, 0), selAtL(q));
+      }
     }
     if (i == P.activeIndex && P.floatOn != 0u) {
       let k0 = selAtL(q);
@@ -683,6 +693,101 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
   }
   textureStore(dst, cellXY(dstPage - 1u, o), sheetOf(dstPage - 1u), v);
+}
+`
+
+export const FILTER = `
+${PAGES}
+${LEVELS_STRUCT}
+
+struct Filt {
+  src: vec4<i32>,
+  dst: vec4<i32>,
+  canvas: vec2<i32>,
+  rowStart: i32,
+  rows: i32,
+  slot: u32,
+  level: u32,
+  outLevel: u32,
+  taps: i32,
+  kind: u32,
+  scale: f32,
+  amount: f32,
+  threshold: f32,
+}
+
+@group(0) @binding(0) var layers: texture_2d_array<f32>;
+@group(0) @binding(1) var layerLevels: texture_2d_array<f32>;
+@group(0) @binding(2) var<storage, read> layerTable: array<u32>;
+@group(0) @binding(3) var<uniform> Lv: Levels;
+@group(0) @binding(4) var<uniform> F: Filt;
+@group(0) @binding(5) var<storage, read> weights: array<f32>;
+@group(0) @binding(6) var tmpIn: texture_2d<f32>;
+@group(0) @binding(7) var tmpOut: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(8) var outTex: texture_storage_2d<rgba8unorm, write>;
+
+${LEVEL_LOOKUP}
+${LAYER_AT}
+
+fn premul(v: vec4<f32>) -> vec4<f32> {
+  return vec4<f32>(v.rgb * v.a, v.a);
+}
+
+@compute @workgroup_size(8, 8)
+fn horizontal(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (i32(gid.x) >= F.src.z || i32(gid.y) >= F.rows) { return; }
+  let y = F.rowStart + i32(gid.y);
+  let x = F.src.x + i32(gid.x);
+  var acc = vec4<f32>(0.0);
+  for (var t = -F.taps; t <= F.taps; t++) {
+    let q = vec2<i32>(clamp(x + t, 0, F.canvas.x - 1), y);
+    acc += weights[abs(t)] * premul(layerAt(F.slot, F.level, q));
+  }
+  textureStore(tmpOut, vec2<i32>(gid.xy), acc);
+}
+
+@compute @workgroup_size(8, 8)
+fn vertical(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (i32(gid.x) >= F.src.z || i32(gid.y) >= F.src.w) { return; }
+  let row = F.src.y + i32(gid.y) - F.rowStart;
+  var acc = vec4<f32>(0.0);
+  for (var t = -F.taps; t <= F.taps; t++) {
+    let r = clamp(row + t, 0, F.rows - 1);
+    acc += weights[abs(t)] * textureLoad(tmpIn, vec2<i32>(i32(gid.x), r), 0);
+  }
+  textureStore(tmpOut, vec2<i32>(gid.xy), acc);
+}
+
+fn blurTexel(q: vec2<i32>) -> vec4<f32> {
+  return textureLoad(tmpIn, clamp(q, vec2<i32>(0), F.src.zw - vec2<i32>(1)), 0);
+}
+
+fn blurredAt(p: vec2<i32>) -> vec4<f32> {
+  let c = (vec2<f32>(p) + vec2<f32>(0.5)) / F.scale - vec2<f32>(0.5) - vec2<f32>(F.src.xy);
+  let f = floor(c);
+  let w = c - f;
+  let q = vec2<i32>(f);
+  let a = mix(blurTexel(q), blurTexel(q + vec2<i32>(1, 0)), w.x);
+  let b = mix(blurTexel(q + vec2<i32>(0, 1)), blurTexel(q + vec2<i32>(1, 1)), w.x);
+  return mix(a, b, w.y);
+}
+
+@compute @workgroup_size(8, 8)
+fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (i32(gid.x) >= F.dst.z || i32(gid.y) >= F.dst.w) { return; }
+  let p = F.dst.xy + vec2<i32>(gid.xy);
+  let acc = blurredAt(p);
+  var outv = vec4<f32>(0.0);
+  if (acc.a > 0.0) { outv = vec4<f32>(min(acc.rgb / acc.a, vec3<f32>(1.0)), min(acc.a, 1.0)); }
+  if (F.kind == 1u) {
+    let orig = layerAt(F.slot, F.outLevel, p);
+    let o = floor(orig.rgb * 255.0 + vec3<f32>(0.5));
+    let b = floor(outv.rgb * 255.0 + vec3<f32>(0.5));
+    let d = o - b;
+    let sharp = clamp(o + F.amount * d, vec3<f32>(0.0), vec3<f32>(255.0));
+    outv = vec4<f32>(select(o, sharp, abs(d) >= vec3<f32>(F.threshold)) / 255.0, orig.a);
+  }
+  textureStore(outTex, vec2<i32>(gid.xy), outv);
 }
 `
 

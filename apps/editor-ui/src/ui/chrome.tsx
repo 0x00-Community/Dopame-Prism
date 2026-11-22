@@ -122,7 +122,14 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Select and Mask…', keys: '⌥⌘R', disabled: true },
       ],
     ],
-    ['Filter', [{ label: 'Blur', disabled: true }, { label: 'Sharpen', disabled: true }, { label: 'Noise', disabled: true }]],
+    [
+      'Filter',
+      [
+        { label: 'Blur', disabled: !hasDoc, items: [{ label: 'Gaussian Blur…', run: () => store.set({ dialog: 'gaussianBlur' }), disabled: !hasDoc }] },
+        { label: 'Sharpen', disabled: !hasDoc, items: [{ label: 'Unsharp Mask…', run: () => store.set({ dialog: 'unsharpMask' }), disabled: !hasDoc }] },
+        { label: 'Noise', disabled: true },
+      ],
+    ],
     [
       'View',
       [
