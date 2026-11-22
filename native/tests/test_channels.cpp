@@ -1,0 +1,230 @@
+#include "harness.hpp"
+#include "service_env.hpp"
+
+#include <string>
+#include <vector>
+
+using namespace editor;
+using service_env::Call;
+using service_env::Env;
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+
+struct Doc {
+  Env &env;
+  std::string id;
+  std::uint64_t rev = 0;
+  std::string layer = "";
+
+  Call commit(Json ops) {
+    Call c = env.commit(id, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  }
+
+  Call undo() {
+    Call c = env.call("edit.undo", {{"document_id", id}, {"expected_revision", rev}});
+    if (c.ok()) {
+      ++rev;
+    }
+    return c;
+  }
+
+  Json snapshot() { return env.call("document.snapshot", {{"document_id", id}}).result(); }
+
+  // The whole canvas, one byte per pixel: the selection (0 when there is none) or a channel.
+  Bytes selection() {
+    Json snap = snapshot();
+    const int w = snap["width"];
+    const int h = snap["height"];
+    Bytes out(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+    Call c = env.call("selection.read", {{"document_id", id}, {"rect", {{"x", 0}, {"y", 0}, {"w", w}, {"h", h}}}});
+    if (c.binary.size == out.size()) {
+      out.assign(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+    }
+    return out;
+  }
+
+  Bytes channel(const std::string &channel_id) {
+    Call c = env.call("channel.read", {{"document_id", id}, {"channel_id", channel_id}});
+    return Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  }
+};
+
+Json op(const char *name, Json args = Json::object(), const std::string &target = "") {
+  return {{"op", name}, {"target_id", target}, {"args", std::move(args)}};
+}
+
+Json rect_sel(const char *mode, int x, int y, int w, int h) {
+  return op("selection.set", {{"mode", mode},
+                              {"shape", {{"kind", "rect"}, {"x", x}, {"y", y}, {"w", w}, {"h", h}}},
+                              {"antialias", false},
+                              {"feather", 0}});
+}
+
+std::size_t count(const Bytes &b, std::uint8_t v) {
+  std::size_t n = 0;
+  for (std::uint8_t x : b) {
+    n += x == v ? 1 : 0;
+  }
+  return n;
+}
+
+const std::string kInvalid = "INVALID_ARGUMENT";
+
+}
+
+TEST(channels_reselect_restores_what_deselect_removed) {
+  Env env;
+  Json snap = env.create(64, 48);
+  Doc d{env, snap["document_id"]};
+  CHECK_EQ(d.commit({op("selection.reselect")}).code(), kInvalid);
+  CHECK_EQ(d.snapshot()["can_reselect"].get<bool>(), false);
+  REQUIRE(d.commit({rect_sel("replace", 5, 6, 20, 10)}).ok());
+  const Bytes before = d.selection();
+  REQUIRE(d.commit({op("selection.clear")}).ok());
+  CHECK_EQ(count(d.selection(), 0), before.size());
+  CHECK_EQ(d.snapshot()["can_reselect"].get<bool>(), true);
+  Call re = d.commit({op("selection.reselect")});
+  REQUIRE(re.ok());
+  CHECK(re.result()["affected"]["selection"].get<bool>());
+  CHECK(d.selection() == before);
+}
+
+TEST(channels_save_load_combine_rename_delete) {
+  Env env;
+  Json snap = env.create(64, 48);
+  Doc d{env, snap["document_id"]};
+  CHECK_EQ(d.commit({op("channel.save")}).code(), kInvalid);
+  REQUIRE(d.commit({rect_sel("replace", 0, 0, 16, 16)}).ok());
+  const Bytes a = d.selection();
+  Call saved = d.commit({op("channel.save")});
+  REQUIRE(saved.ok());
+  CHECK(saved.result()["affected"]["channels"].get<bool>());
+  Json channels = d.snapshot()["channels"];
+  REQUIRE(channels.size() == 1);
+  CHECK_EQ(channels[0]["name"].get<std::string>(), std::string("Alpha 1"));
+  CHECK_EQ(channels[0]["quick_mask"].get<bool>(), false);
+  const std::string c1 = channels[0]["id"];
+  CHECK(d.channel(c1) == a);
+
+  // A second channel, then the second rect added into the first.
+  REQUIRE(d.commit({rect_sel("replace", 32, 16, 16, 16)}).ok());
+  REQUIRE(d.commit({op("channel.save", {{"name", "Box"}})}).ok());
+  CHECK_EQ(d.snapshot()["channels"][1]["name"].get<std::string>(), std::string("Box"));
+  REQUIRE(d.commit({op("channel.save", {{"channel_id", c1}, {"mode", "add"}})}).ok());
+  CHECK_EQ(count(d.channel(c1), 255), static_cast<std::size_t>(2 * 16 * 16));
+  CHECK_EQ(d.commit({op("channel.save", {{"mode", "add"}})}).code(), kInvalid);
+
+  // Load: replace, then intersect with the inverse of Box.
+  REQUIRE(d.commit({op("selection.clear")}).ok());
+  REQUIRE(d.commit({op("selection.load", {{"channel_id", c1}})}).ok());
+  CHECK_EQ(count(d.selection(), 255), static_cast<std::size_t>(2 * 16 * 16));
+  const std::string box = d.snapshot()["channels"][1]["id"];
+  REQUIRE(d.commit({op("selection.load", {{"channel_id", box}, {"invert", true}, {"mode", "intersect"}})}).ok());
+  CHECK(d.selection() == a);
+  CHECK_EQ(d.commit({op("selection.load", {{"channel_id", "C99"}})}).code(), std::string("NOT_FOUND"));
+
+  REQUIRE(d.commit({op("channel.rename", {{"channel_id", box}, {"name", "Square"}})}).ok());
+  CHECK_EQ(d.snapshot()["channels"][1]["name"].get<std::string>(), std::string("Square"));
+  CHECK_EQ(d.commit({op("channel.rename", {{"channel_id", box}, {"name", ""}})}).code(), kInvalid);
+  REQUIRE(d.commit({op("channel.delete", {{"channel_id", c1}})}).ok());
+  CHECK_EQ(d.snapshot()["channels"].size(), static_cast<std::size_t>(1));
+  REQUIRE(d.undo().ok());
+  REQUIRE(d.snapshot()["channels"].size() == 2);
+  CHECK_EQ(count(d.channel(c1), 255), static_cast<std::size_t>(2 * 16 * 16));
+  // A new channel takes the first free default name.
+  REQUIRE(d.commit({op("channel.delete", {{"channel_id", c1}})}).ok());
+  REQUIRE(d.commit({op("channel.save")}).ok());
+  CHECK_EQ(d.snapshot()["channels"][1]["name"].get<std::string>(), std::string("Alpha 1"));
+}
+
+TEST(channels_quick_mask_paints_the_selection) {
+  Env env;
+  Json snap = env.create(64, 48);
+  Doc d{env, snap["document_id"]};
+  d.layer = snap["nodes"][0]["id"];
+
+  // No selection: the quick mask starts as everything selected; black paint masks.
+  REQUIRE(d.commit({op("quickmask.enter")}).ok());
+  Json q = d.snapshot()["channels"];
+  REQUIRE(q.size() == 1);
+  CHECK(q[0]["quick_mask"].get<bool>());
+  CHECK_EQ(q[0]["name"].get<std::string>(), std::string("Quick Mask"));
+  CHECK_EQ(q[0]["default"].get<int>(), 255);
+  CHECK_EQ(d.commit({op("quickmask.enter")}).code(), kInvalid);
+  CHECK_EQ(d.commit({op("channel.save")}).code(), kInvalid);
+  Call painted = d.commit({op("fill.apply",
+                              {{"channel", "alpha"},
+                               {"channel_id", "Q"},
+                               {"color", {0, 0, 0, 255}},
+                               {"rect", {{"x", 0}, {"y", 0}, {"w", 32}, {"h", 48}}}},
+                              d.layer)});
+  REQUIRE(painted.ok());
+  CHECK_EQ(painted.result()["affected"]["channel_rects"][0]["channel_id"].get<std::string>(), std::string("Q"));
+  CHECK_EQ(painted.result()["affected"]["channel_rects"][0]["w"].get<int>(), 32);
+  // A grey brush dab: half selected where it lands.
+  REQUIRE(d.commit({op("stroke.apply",
+                       {{"channel", "alpha"},
+                        {"channel_id", "Q"},
+                        {"tool", "brush"},
+                        {"color", {128, 128, 128}},
+                        {"size", 6},
+                        {"hardness", 1},
+                        {"dabs", {48.5, 24.5}}},
+                       d.layer)})
+              .ok());
+  REQUIRE(d.commit({op("quickmask.exit")}).ok());
+  CHECK_EQ(d.snapshot()["channels"].size(), static_cast<std::size_t>(0));
+  Bytes sel = d.selection();
+  CHECK_EQ(sel[10 * 64 + 5], 0);
+  CHECK_EQ(sel[10 * 64 + 40], 255);
+  CHECK_EQ(sel[24 * 64 + 48], 128);
+  CHECK_EQ(d.commit({op("quickmask.exit")}).code(), kInvalid);
+
+  // With a selection: it carries over exactly, and comes back unchanged.
+  REQUIRE(d.commit({rect_sel("replace", 8, 8, 20, 20)}).ok());
+  const Bytes rect = d.selection();
+  REQUIRE(d.commit({op("quickmask.enter")}).ok());
+  CHECK_EQ(count(d.selection(), 0), rect.size());
+  CHECK(d.channel("Q") == rect);
+  CHECK_EQ(d.commit({op("selection.reselect")}).code(), kInvalid);
+  REQUIRE(d.commit({op("quickmask.exit")}).ok());
+  CHECK(d.selection() == rect);
+
+  // Painting everything black leaves no selection.
+  REQUIRE(d.commit({op("quickmask.enter")}).ok());
+  REQUIRE(d.commit({op("fill.apply", {{"channel", "alpha"}, {"channel_id", "Q"}, {"color", {0, 0, 0, 255}}}, d.layer)})
+              .ok());
+  Call none = d.commit({op("quickmask.exit")});
+  REQUIRE(none.ok());
+  CHECK(none.result()["snapshot"]["selection"].is_null());
+
+  // Ops without an alpha-channel form refuse it.
+  REQUIRE(d.commit({op("quickmask.enter")}).ok());
+  CHECK_EQ(d.commit({op("pixels.clear", {{"channel", "alpha"}, {"channel_id", "Q"}}, d.layer)}).code(),
+           std::string("UNSUPPORTED"));
+}
+
+TEST(channels_follow_canvas_and_image_size) {
+  Env env;
+  Json snap = env.create(64, 48);
+  Doc d{env, snap["document_id"]};
+  REQUIRE(d.commit({rect_sel("replace", 0, 0, 16, 16)}).ok());
+  REQUIRE(d.commit({op("channel.save")}).ok());
+  const std::string c1 = d.snapshot()["channels"][0]["id"];
+  REQUIRE(d.commit({op("canvas.resize", {{"width", 80}, {"height", 64}, {"anchor", {1, 1}}})}).ok());
+  Bytes ch = d.channel(c1);
+  REQUIRE(ch.size() == static_cast<std::size_t>(80 * 64));
+  CHECK_EQ(ch[16 * 80 + 16], 255);
+  CHECK_EQ(ch[15 * 80 + 15], 0);
+  CHECK_EQ(d.selection()[16 * 80 + 16], 255);
+  REQUIRE(d.commit({op("image.resize", {{"width", 160}, {"height", 128}, {"resample", "nearest"}})}).ok());
+  ch = d.channel(c1);
+  REQUIRE(ch.size() == static_cast<std::size_t>(160 * 128));
+  CHECK_EQ(count(ch, 255), static_cast<std::size_t>(32 * 32));
+}

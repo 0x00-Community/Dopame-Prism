@@ -69,6 +69,7 @@ Side-effecting methods (`document.create`, `document.open_png`, `document.open`,
 | `composite.read` | `{document_id, rect, level?: 0..4}` | same as `layer.read` (without `generation`), plus `level` | out: RGBA8 composite (§6). At `level` L > 0, `rect` is in level-L pixels and each visible layer's level-L pixels (and enabled mask, `mask.read` level L) are composited, the same way the GPU display composites level-L pages. It is not a downscale of the level-0 composite. |
 | `selection.read` | `{document_id, rect?}` | `{rect, stride, format: "r8", generation}` | out: 8-bit selection coverage rows of `rect ∩ canvas` (`stride = w`); no `rect` = the selection bounds; no selection → `rect` with `w = h = 0` and no bytes (§5.6) |
 | `mask.read` | `{document_id, layer_id, rect?, level?: 0..4}` | `{rect, stride, format: "r8", generation, level}` | out: the layer mask's 8-bit values over `rect ∩ canvas` (`stride = w`), including the default value where nothing is stored; no `rect` = the whole canvas; no mask → `NOT_FOUND` (§5.8). `level` as for `layer.read`, value `round(Σm / n)` |
+| `channel.read` | `{document_id, channel_id, rect?, level?: 0..4}` | `{rect, stride, format: "r8", generation, level}` | out: an alpha channel's 8-bit values (white = selected) over `rect ∩ canvas`, including its default where nothing is stored; read like `mask.read` (§5.15). Unknown id → `NOT_FOUND` |
 | `layer.thumbnail` | `{document_id, layer_id, max: 64, channel?: "mask"}` | `{width, height}` | out: RGBA8, aspect-fit into `max × max`, box filtered |
 | `edit.validate` | `{document_id, transaction}` | `{warnings[]}` or error | — |
 | `edit.commit` | `{document_id, transaction}` | receipt | in: op binaries (see `image.place`). A transaction with `"amend": true` replaces the previous history step when that step has the same `label` and `origin` (a dialog previewing through commits): one undo then returns to the state before the first preview. The revision still advances and the journal records it as usual; the receipt has `amended: true\|false` |
@@ -135,7 +136,7 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
   "snapshot": { } }
 ```
 
-`structure: true` when layer order, names, visibility, opacity, blend mode or the layer set changed. `selection: true` when the document selection changed (the page then re-reads it with `selection.read`). `rects` lists, per layer, the bounding rect of pixels that may have changed (so the page re-reads only those). `snapshot` is always included (it is small).
+`structure: true` when layer order, names, visibility, opacity, blend mode or the layer set changed. `selection: true` when the document selection changed (the page then re-reads it with `selection.read`). `channels: true` when the alpha-channel list, a channel name or channel values changed; `channel_rects` lists `{channel_id, x, y, w, h}` per changed channel (§5.15). `rects` lists, per layer, the bounding rect of pixels that may have changed (so the page re-reads only those). `snapshot` is always included (it is small).
 
 ### 3.2 PSD / PSB
 
@@ -200,7 +201,13 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `selection.invert` | — (document) | `{}` §5.6 | — |
 | `selection.feather` | — (document) | `{radius}` px, 0 < radius ≤ 250 §5.6 | — |
 | `selection.translate` | — (document) | `{dx, dy}` integers §5.6 | — |
-| `selection.clear` | — (document) | `{}` (Deselect) | — |
+| `selection.clear` | — (document) | `{}` (Deselect); remembers the selection for `selection.reselect` | — |
+| `selection.reselect` | — (document) | `{}` (Select > Reselect): the selection the last `selection.clear` removed; none, or in Quick Mask mode → `INVALID_ARGUMENT` | — |
+| `selection.load` | — (document) | `{channel_id, invert?: false, mode?: "replace"}` (Select > Load Selection) §5.15 | — |
+| `channel.save` | — (document) | `{name?, channel_id?, mode?: "replace"}` (Select > Save Selection): a new alpha channel from the selection, or the selection combined into `channel_id` with `mode` §5.15 | — |
+| `channel.rename` | — (document) | `{channel_id, name}` | — |
+| `channel.delete` | — (document) | `{channel_id}` | — |
+| `quickmask.enter` / `quickmask.exit` | — (document) | `{}` Quick Mask mode §5.15 | — |
 | `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
 | `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask", radius, amount?, threshold?}` §5.11 | — |
 | `mask.add` | layer | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
@@ -403,6 +410,16 @@ Every node carries `"locks": {transparent, pixels, position, all}` (Photoshop's 
 | `all` | all of the above, plus `layer.opacity.set` / `blend.set` / `fill.set` / `style.set`, `adjustment.update`, `layer.rasterize`, `layer.merge_down` of it, every `mask.*` op and the `channel: "mask"` forms | `layer.rename`, `layer.visibility.set`, `layer.locks.set`, `layer.delete`, `layer.reorder` / `move` / `group`, `layer.duplicate` (the copy keeps the locks), document ops (`canvas.*`, `image.resize`) |
 
 Locks are part of history (undoable), the journal (recovered), and PSD (`lspf`: bit 0 transparency, bit 1 pixels, bit 2 position, bit 31 all).
+
+### 5.15 Alpha channels and Quick Mask
+
+The snapshot lists `"channels": [{id, name, default, generation, quick_mask}]` (Channels panel order) and `"can_reselect"`. An alpha channel holds 8-bit coverage, white = selected, stored like a layer mask (tiles plus `default` for tiles not stored); `channel.read` reads it.
+
+- `channel.save` without `channel_id` adds a channel (id `C<n>`, default name the first free `Alpha N`) holding the selection; with `channel_id`, `mode` combines the selection into that channel as `selection.set` combines shapes. No selection → `INVALID_ARGUMENT`.
+- `selection.load` turns a channel into the selection (`invert` first, then `mode` against the current selection), exactly: loading what `channel.save` stored gives back the same bytes.
+- **Quick Mask**: `quickmask.enter` moves the selection into a channel with id `"Q"`, name `Quick Mask` (no selection → everything selected, `default` 255), and clears the selection. `stroke.apply`, `fill.apply`, `gradient.apply` and `adjust.apply` paint any alpha channel with `{channel: "alpha", channel_id}` (still needing a valid `target_id`, which is not changed; layer locks do not apply), with the same values as on a layer mask (§5.8: grey of the colour; the eraser needs `color`), clipped by the selection if one was made meanwhile. `quickmask.exit` turns `Q` back into the selection (all zero → no selection) and removes it. While `Q` exists, `channel.save`, `selection.load`, `selection.reselect` and a second `quickmask.enter` → `INVALID_ARGUMENT`; `channel.rename` / `channel.delete` of `Q` too. Other ops with `channel: "alpha"` → `UNSUPPORTED`.
+- `canvas.resize`, `canvas.crop` and `image.resize` move / scale the channels and the selection with the pixels (they forget the Reselect memory).
+- Channels are part of history and the journal (recovered); PSD export does not write them yet (reported lost).
 
 ## 6. Compositing (display and export)
 

@@ -57,13 +57,30 @@ constexpr std::uint8_t kLockAll = 8;
 
 inline bool locked(const Layer &layer, std::uint8_t bit) { return (layer.locks & (bit | kLockAll)) != 0; }
 
+// An alpha channel (Channels panel; protocol §5.15): 8-bit coverage, white = selected,
+// stored like a layer mask (tiles plus the value of tiles that are not stored).
+// Quick Mask mode is the channel with id kQuickMaskId while it lasts.
+struct AlphaChannel {
+  std::string id;
+  std::string name;
+  LayerMask mask;
+};
+
+inline const char *const kQuickMaskId = "Q";
+
 struct DocState {
   int width = 0;
   int height = 0;
   std::vector<Layer> layers;
   SelectionPtr selection;
   std::uint64_t selection_generation = 0;
+  SelectionPtr last_selection; // the selection Deselect removed, for Select > Reselect
+  std::vector<AlphaChannel> channels;
 };
+
+// Keys of alpha-channel entries in PixelRects / journal mask records ("#" + channel id),
+// so they never collide with layer ids.
+inline std::string channel_key(const std::string &id) { return "#" + id; }
 
 using PixelRects = std::map<std::string, IRect>;
 using TouchedSet = std::set<std::string>;
@@ -97,6 +114,8 @@ struct Affected {
   std::vector<std::string> deleted;
   bool structure = false;
   bool selection = false;
+  bool channels = false; // the channel list, a name or channel pixels changed
+  std::vector<std::pair<std::string, IRect>> channel_rects;
   std::vector<std::pair<std::string, IRect>> rects;
   std::vector<std::pair<std::string, IRect>> mask_rects;
   // Derived effect rasters that changed: (layer id, "shadow" | "stroke" | "fill", rect).
@@ -124,6 +143,8 @@ std::uint64_t assign_generations(DocState &to, const Affected &affected, std::ui
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
 std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to);
 Json selection_json(const DocState &state);
+Json channels_json(const DocState &state);
+int find_channel(const DocState &state, const std::string &id);
 Json nodes_json(const DocState &state);
 Json snapshot_json(const Document &doc);
 Json affected_json(const Affected &affected);

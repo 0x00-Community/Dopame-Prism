@@ -39,6 +39,7 @@ struct Replay {
   bool selection = false;
   std::uint64_t selection_generation = 0;
   TileMap selection_tiles;
+  Json channels = Json::array();
   std::size_t records = 0;
   std::uint64_t valid_bytes = 0;
 };
@@ -91,6 +92,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.width = snap.at("width").get<int>();
         r.height = snap.at("height").get<int>();
         r.nodes = snap.at("nodes");
+        r.channels = snap.value("channels", Json::array());
         r.layers.clear();
         r.masks.clear();
         r.selection = false;
@@ -132,6 +134,9 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
       if (rec.contains("nodes")) {
         r.nodes = rec.at("nodes");
       }
+      if (rec.contains("channels")) {
+        r.channels = rec.at("channels");
+      }
       std::map<std::string, TileMap> kept;
       std::map<std::string, MaskReplay> kept_masks;
       for (const Json &node : r.nodes) {
@@ -141,6 +146,12 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         }
         if (auto it = r.masks.find(id); it != r.masks.end() && node.contains("mask")) {
           kept_masks[id] = std::move(it->second);
+        }
+      }
+      for (const Json &ch : r.channels) {
+        const std::string key = channel_key(ch.at("id").get<std::string>());
+        if (auto it = r.masks.find(key); it != r.masks.end()) {
+          kept_masks[key] = std::move(it->second);
         }
       }
       r.layers = std::move(kept);
@@ -367,6 +378,35 @@ Reply Kernel::recover(const Json &payload) {
       layer.mask = std::move(mask);
     }
     state.layers.push_back(std::move(layer));
+  }
+  for (const Json &meta : r.channels) {
+    AlphaChannel ch;
+    ch.id = meta.at("id").get<std::string>();
+    ch.name = meta.at("name").get<std::string>();
+    ch.mask.value = static_cast<std::uint8_t>(meta.at("default").get<int>());
+    ch.mask.generation = meta.value("generation", std::uint64_t{0});
+    clock = std::max(clock, ch.mask.generation);
+    Mask grid(r.width, r.height);
+    if (auto it = r.masks.find(channel_key(ch.id)); it != r.masks.end()) {
+      for (const auto &kv : it->second.tiles) {
+        const auto [tx, ty] = kv.first;
+        if (tx < 0 || ty < 0 || tx >= grid.tiles_x() || ty >= grid.tiles_y()) {
+          continue;
+        }
+        const PackEntry *e = fetch(kv.second, kMaskTilePixels);
+        if (!e) {
+          continue;
+        }
+        auto tile = std::make_shared<MaskTile>();
+        std::memcpy(tile->px, pack.data() + e->offset, kMaskTilePixels);
+        tile->digest = e->digest;
+        tile->digest_valid = true;
+        grid.set_tile(tx, ty,
+                      finish_mask_tile(std::move(tile), local_of(grid.tile_rect(tx, ty), tx, ty), ch.mask.value));
+      }
+    }
+    ch.mask.grid = std::make_shared<const Mask>(std::move(grid));
+    state.channels.push_back(std::move(ch));
   }
   if (r.selection) {
     Mask grid(r.width, r.height);

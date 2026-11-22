@@ -237,8 +237,12 @@ TEST(service_selection_ops_masking_and_resize) {
       {"op", "canvas.resize"}, {"target_id", ""}, {"args", {{"width", 400}, {"height", 300}, {"anchor", {0, 0}}}}};
   Call grown = env.commit(doc, 7, {grow});
   REQUIRE(grown.ok());
-  CHECK(grown.result()["snapshot"]["selection"].is_null());
+  // The selection follows the canvas (anchored top-left: same place, larger grid).
+  CHECK(grown.result()["snapshot"]["selection"].is_object());
   CHECK_EQ(grown.result()["affected"]["selection"].get<bool>(), true);
+  Json kept_rect = r["rect"];
+  read_sel(env, doc, &r);
+  CHECK(r["rect"] == kept_rect);
   Call undo = env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 8}});
   REQUIRE(undo.ok());
   CHECK(undo.result()["snapshot"]["selection"].is_object());
@@ -253,8 +257,12 @@ TEST(service_selection_ops_masking_and_resize) {
       {"op", "image.resize"}, {"target_id", ""}, {"args", {{"width", 150}, {"height", 150}, {"resample", "bilinear"}}}};
   Call shrunk = env.commit(doc, 10, {shrink});
   REQUIRE(shrunk.ok());
-  CHECK(shrunk.result()["snapshot"]["selection"].is_null());
-  std::uint64_t rev = 11;
+  // Image Size scales the selection with the pixels.
+  CHECK(shrunk.result()["snapshot"]["selection"].is_object());
+  read_sel(env, doc, &r);
+  CHECK(r["rect"]["x"].get<int>() < kept_rect["x"].get<int>());
+  REQUIRE(env.commit(doc, 11, {sel_op("selection.clear", Json::object())}).ok());
+  std::uint64_t rev = 12;
 
   auto rejected = [&](Json ops, const std::string &code) {
     Call c = env.commit(doc, rev, std::move(ops));
@@ -298,7 +306,7 @@ TEST(service_selection_ops_masking_and_resize) {
     std::string name = op;
     ops += name.rfind("selection.", 0) == 0 ? 1 : 0;
   }
-  CHECK_EQ(ops, 7);
+  CHECK_EQ(ops, 9);
   bool method = false;
   for (const Json &m : caps.result()["methods"]) {
     method = method || m == "selection.read";

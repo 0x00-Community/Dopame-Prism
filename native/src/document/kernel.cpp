@@ -238,17 +238,12 @@ Json Kernel::mask_records(const DocState &from, const DocState &to) {
     std::vector<MaskTileChange> tiles;
   };
   std::vector<Pending> pending;
-  for (const Layer &l : to.layers) {
-    int prev = find_layer(from, l.id);
-    const LayerMask *before = prev >= 0 && from.layers[static_cast<std::size_t>(prev)].mask
-                                  ? &*from.layers[static_cast<std::size_t>(prev)].mask
-                                  : nullptr;
-    const LayerMask *after = l.mask ? &*l.mask : nullptr;
+  auto consider = [&](const std::string &key, const LayerMask *before, const LayerMask *after) {
     if (same_layer_mask(before, after)) {
-      continue;
+      return;
     }
     Pending p;
-    p.layer_id = l.id;
+    p.layer_id = key;
     p.mask = after;
     if (after) {
       const Mask &grid = *after->grid;
@@ -265,6 +260,17 @@ Json Kernel::mask_records(const DocState &from, const DocState &to) {
       }
     }
     pending.push_back(std::move(p));
+  };
+  for (const Layer &l : to.layers) {
+    int prev = find_layer(from, l.id);
+    const LayerMask *before = prev >= 0 && from.layers[static_cast<std::size_t>(prev)].mask
+                                  ? &*from.layers[static_cast<std::size_t>(prev)].mask
+                                  : nullptr;
+    consider(l.id, before, l.mask ? &*l.mask : nullptr);
+  }
+  for (const AlphaChannel &ch : to.channels) {
+    int prev = find_channel(from, ch.id);
+    consider(channel_key(ch.id), prev >= 0 ? &from.channels[static_cast<std::size_t>(prev)].mask : nullptr, &ch.mask);
   }
   std::vector<const MaskTile *> unique;
   for (const Pending &p : pending) {
@@ -338,6 +344,26 @@ void Kernel::persist(Document &doc, const DocState &from, const DocState &to, co
       continue;
     }
     const Mask &grid = *l.mask->grid;
+    const Mask *old = before ? before->grid.get() : nullptr;
+    if (old && (old->width() != grid.width() || old->height() != grid.height())) {
+      old = nullptr;
+    }
+    for (int ty = 0; ty < grid.tiles_y(); ++ty) {
+      for (int tx = 0; tx < grid.tiles_x(); ++tx) {
+        const MaskTile *t = grid.tile(tx, ty);
+        if (t && t->digest_valid && (!old || old->tile_ptr(tx, ty) != grid.tile_ptr(tx, ty))) {
+          add(PackKind::MaskTile, t->digest, t->px, kMaskTilePixels);
+        }
+      }
+    }
+  }
+  for (const AlphaChannel &ch : to.channels) {
+    const int prev = find_channel(from, ch.id);
+    const LayerMask *before = prev >= 0 ? &from.channels[static_cast<std::size_t>(prev)].mask : nullptr;
+    if (same_layer_mask(before, &ch.mask)) {
+      continue;
+    }
+    const Mask &grid = *ch.mask.grid;
     const Mask *old = before ? before->grid.get() : nullptr;
     if (old && (old->width() != grid.width() || old->height() != grid.height())) {
       old = nullptr;
@@ -775,6 +801,39 @@ Reply Kernel::mask_read(const Json &payload) {
   return {std::move(result), std::move(blob)};
 }
 
+Reply Kernel::channel_read(const Json &payload) {
+  Document &doc = document_for(payload);
+  const std::string id = get_string(payload, "channel_id");
+  const int idx = find_channel(doc.state, id);
+  if (idx < 0) {
+    fail(StatusCode::NotFound, "channel " + id + " not found");
+  }
+  const AlphaChannel &ch = doc.state.channels[static_cast<std::size_t>(idx)];
+  const int level = parse_level(payload);
+  IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
+  IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
+  std::size_t bytes = static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h);
+  if (bytes > kMaxBinBytes) {
+    fail(StatusCode::OutOfBudget, "result of " + std::to_string(bytes) + " bytes exceeds max_bin; read a smaller rect");
+  }
+  Blob blob;
+  if (!rect.empty()) {
+    blob = make_blob(bytes);
+    if (level == 0) {
+      read_layer_mask(ch.mask, rect, blob.bytes(), static_cast<std::size_t>(rect.w), pool_);
+    } else {
+      read_level_mask(ch.mask, doc.state.width, doc.state.height, rect, level, blob.bytes(),
+                      static_cast<std::size_t>(rect.w), pool_);
+    }
+  }
+  Json result{{"rect", rect_json(rect)},
+              {"stride", rect.empty() ? 0 : rect.w},
+              {"format", "r8"},
+              {"generation", ch.mask.generation},
+              {"level", level}};
+  return {std::move(result), std::move(blob)};
+}
+
 Reply Kernel::selection_read(const Json &payload) {
   Document &doc = document_for(payload);
   const Mask *mask = doc.state.selection.get();
@@ -865,6 +924,9 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   if (!masks.empty()) {
     record["masks"] = std::move(masks);
   }
+  if (affected.channels) {
+    record["channels"] = channels_json(outcome.state);
+  }
   record["nodes"] = nodes_json(outcome.state);
   HistoryEntry entry;
   entry.transaction_id = header.transaction_id;
@@ -943,6 +1005,9 @@ Reply Kernel::step_history(const Json &payload, bool forward) {
   Json masks = mask_records(doc.state, target);
   if (!masks.empty()) {
     record["masks"] = std::move(masks);
+  }
+  if (affected.channels) {
+    record["channels"] = channels_json(target);
   }
   record["nodes"] = nodes_json(target);
   persist(doc, doc.state, target, affected);

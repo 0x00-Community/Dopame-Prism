@@ -314,6 +314,22 @@ TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
   Json rounded{{"kind", "rounded_rect"}, {"x", 30}, {"y", 20}, {"w", 25}, {"h", 18}, {"radius", 6},
                {"fill", {20, 90, 200}}};
   REQUIRE(commit({{{"op", "shape.create"}, {"args", {{"shape", rounded}}}}}));
+  REQUIRE(commit({{{"op", "selection.set"},
+                   {"target_id", ""},
+                   {"args",
+                    {{"mode", "replace"},
+                     {"shape", {{"kind", "ellipse"}, {"x", 4}, {"y", 4}, {"w", 30}, {"h", 20}}},
+                     {"antialias", true},
+                     {"feather", 0}}}},
+                  {{"op", "channel.save"}, {"target_id", ""}, {"args", {{"name", "Saved"}}}},
+                  {{"op", "quickmask.enter"}, {"target_id", ""}, {"args", Json::object()}}}));
+  REQUIRE(commit({{{"op", "fill.apply"},
+                   {"target_id", bg},
+                   {"args",
+                    {{"channel", "alpha"},
+                     {"channel_id", "Q"},
+                     {"color", {0, 0, 0, 255}},
+                     {"rect", {{"x", 40}, {"y", 0}, {"w", 24}, {"h", 48}}}}}}}));
   REQUIRE(commit(
       {{{"op", "layer.locks.set"}, {"target_id", styled}, {"args", {{"transparent", true}, {"position", true}}}}}));
   Expected before = capture(env, doc);
@@ -329,6 +345,19 @@ TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
   CHECK_EQ(after.nodes[1]["fill"], before.nodes[1]["fill"]);
   CHECK_EQ(after.nodes[1]["locks"], before.nodes[1]["locks"]);
   CHECK(after.nodes[1]["locks"]["transparent"].get<bool>());
+  const Json chans_before = env.call("document.snapshot", {{"document_id", doc}}).result()["channels"];
+  const std::string recovered = rec.result()["document_id"];
+  const Json chans_after = second.call("document.snapshot", {{"document_id", recovered}}).result()["channels"];
+  REQUIRE(chans_after.size() == 2);
+  CHECK_EQ(chans_after, chans_before);
+  for (const Json &ch : chans_before) {
+    const std::string cid = ch["id"];
+    Call a = env.call("channel.read", {{"document_id", doc}, {"channel_id", cid}});
+    Call b = second.call("channel.read", {{"document_id", recovered}, {"channel_id", cid}});
+    REQUIRE(a.binary.size > 0);
+    REQUIRE(a.binary.size == b.binary.size);
+    CHECK(std::equal(a.binary.bytes(), a.binary.bytes() + a.binary.size, b.binary.bytes()));
+  }
   CHECK_EQ(after.nodes[2]["adjustment"], before.nodes[2]["adjustment"]);
   CHECK_EQ(after.nodes[2]["parent_id"], before.nodes[2]["parent_id"]);
   CHECK_EQ(after.nodes[3]["kind"].get<std::string>(), std::string("group"));

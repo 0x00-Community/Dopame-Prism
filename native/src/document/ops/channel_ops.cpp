@@ -1,0 +1,183 @@
+#include "op_context.hpp"
+
+#include "editor/args.hpp"
+#include "editor/layer_mask.hpp"
+#include "editor/selection.hpp"
+
+#include <algorithm>
+#include <string>
+
+namespace editor {
+
+namespace ops {
+
+namespace {
+
+SelectMode parse_channel_mode(const Json &args) {
+  SelectMode mode = SelectMode::Replace;
+  if (has_field(args, "mode") && !parse_select_mode(get_string(args, "mode"), mode)) {
+    fail(StatusCode::InvalidArgument, "mode must be \"replace\", \"add\", \"subtract\" or \"intersect\"");
+  }
+  return mode;
+}
+
+void refuse_in_quick_mask(const OpContext &c) {
+  if (find_channel(c.state, kQuickMaskId) >= 0) {
+    fail(StatusCode::InvalidArgument, "leave Quick Mask mode first");
+  }
+}
+
+std::size_t channel_index(OpContext &c, const Json &args) {
+  const std::string id = get_string(args, "channel_id");
+  const int idx = find_channel(c.state, id);
+  if (idx < 0) {
+    fail(StatusCode::NotFound, "channel " + id + " not found");
+  }
+  if (id == kQuickMaskId) {
+    fail(StatusCode::InvalidArgument, "the Quick Mask channel ends with quickmask.exit");
+  }
+  return static_cast<std::size_t>(idx);
+}
+
+std::string new_channel_id(const DocState &state) {
+  std::uint64_t top = 0;
+  for (const AlphaChannel &ch : state.channels) {
+    if (ch.id.size() > 1 && ch.id[0] == 'C' && ch.id.find_first_not_of("0123456789", 1) == std::string::npos) {
+      top = std::max<std::uint64_t>(top, std::stoull(ch.id.substr(1)));
+    }
+  }
+  return "C" + std::to_string(top + 1);
+}
+
+// Photoshop's default: the first "Alpha N" not already taken.
+std::string default_channel_name(const DocState &state) {
+  for (int n = 1;; ++n) {
+    const std::string name = "Alpha " + std::to_string(n);
+    bool taken = false;
+    for (const AlphaChannel &ch : state.channels) {
+      taken = taken || ch.name == name;
+    }
+    if (!taken) {
+      return name;
+    }
+  }
+}
+
+LayerMask channel_from(const SelectionPtr &selection, int width, int height) {
+  LayerMask mask;
+  mask.grid = selection ? selection : std::make_shared<const Mask>(width, height);
+  mask.value = 0;
+  return mask;
+}
+
+// Select > Save Selection: a new channel, or the selection combined into an existing one.
+void op_channel_save(OpContext &c, const Json &args) {
+  refuse_in_quick_mask(c);
+  const Mask *selection = selection_of(c.state);
+  if (!selection) {
+    fail(StatusCode::InvalidArgument, "there is no selection to save");
+  }
+  const SelectMode mode = parse_channel_mode(args);
+  if (!has_field(args, "channel_id")) {
+    if (mode != SelectMode::Replace) {
+      fail(StatusCode::InvalidArgument, "mode needs channel_id (a new channel has nothing to combine with)");
+    }
+    AlphaChannel ch;
+    ch.id = new_channel_id(c.state);
+    ch.name = has_field(args, "name") ? get_string(args, "name") : default_channel_name(c.state);
+    ch.mask = channel_from(c.state.selection, c.state.width, c.state.height);
+    add_channel_rect(c, ch.id, canvas_of(c.state));
+    c.state.channels.push_back(std::move(ch));
+    return;
+  }
+  AlphaChannel &ch = c.state.channels[channel_index(c, args)];
+  SelectionPtr combined = c.state.selection;
+  if (mode != SelectMode::Replace) {
+    const Mask existing = channel_grid(ch.mask, c.pool);
+    combined = apply_coverage(&existing, Coverage{*selection, 255}, 0.0, mode, c.pool);
+  }
+  ch.mask = channel_from(combined, c.state.width, c.state.height);
+  add_channel_rect(c, ch.id, canvas_of(c.state));
+}
+
+// Select > Load Selection (and Cmd-click on a channel thumbnail).
+void op_selection_load(OpContext &c, const Json &args) {
+  refuse_in_quick_mask(c);
+  const AlphaChannel &ch = c.state.channels[channel_index(c, args)];
+  const SelectMode mode = parse_channel_mode(args);
+  Coverage coverage{channel_grid(ch.mask, c.pool), 255};
+  if (has_field(args, "invert") && get_bool(args, "invert")) {
+    SelectionPtr inverted = invert_selection(&coverage.grid, c.state.width, c.state.height, c.pool);
+    coverage.grid = inverted ? *inverted : Mask(c.state.width, c.state.height);
+  }
+  c.state.selection = apply_coverage(selection_of(c.state), coverage, 0.0, mode, c.pool);
+  if (!c.state.selection) {
+    c.warnings.push_back(c.prefix + "no pixels are selected");
+  }
+}
+
+void op_channel_delete(OpContext &c, const Json &args) {
+  const std::size_t idx = channel_index(c, args);
+  c.state.channels.erase(c.state.channels.begin() + static_cast<std::ptrdiff_t>(idx));
+}
+
+void op_channel_rename(OpContext &c, const Json &args) {
+  const std::size_t idx = channel_index(c, args);
+  const std::string name = get_string(args, "name");
+  if (name.empty()) {
+    fail(StatusCode::InvalidArgument, "name must not be empty");
+  }
+  c.state.channels[idx].name = name;
+}
+
+// Quick Mask mode: the selection becomes a temporary channel (white = selected, no
+// selection = everything) that paint ops edit with channel "alpha"; leaving turns it back.
+void op_quickmask_enter(OpContext &c) {
+  refuse_in_quick_mask(c);
+  AlphaChannel ch;
+  ch.id = kQuickMaskId;
+  ch.name = "Quick Mask";
+  if (c.state.selection) {
+    ch.mask = channel_from(c.state.selection, c.state.width, c.state.height);
+  } else {
+    ch.mask.grid = std::make_shared<const Mask>(c.state.width, c.state.height);
+    ch.mask.value = 255;
+  }
+  c.state.selection = nullptr;
+  add_channel_rect(c, ch.id, canvas_of(c.state));
+  c.state.channels.push_back(std::move(ch));
+}
+
+void op_quickmask_exit(OpContext &c) {
+  const int idx = find_channel(c.state, kQuickMaskId);
+  if (idx < 0) {
+    fail(StatusCode::InvalidArgument, "not in Quick Mask mode");
+  }
+  Mask grid = channel_grid(c.state.channels[static_cast<std::size_t>(idx)].mask, c.pool);
+  if (grid.empty()) {
+    c.state.selection = nullptr;
+    c.warnings.push_back(c.prefix + "no pixels are selected");
+  } else {
+    c.state.selection = std::make_shared<const Mask>(std::move(grid));
+  }
+  c.state.channels.erase(c.state.channels.begin() + idx);
+}
+
+}
+
+void add_channel_ops(OpTable &table) {
+  table.insert(
+      table.end(),
+      {
+          {"channel.save", [](OpContext &c, const Json &, const Json &args) { op_channel_save(c, args); }, false},
+          {"channel.delete", [](OpContext &c, const Json &, const Json &args) { op_channel_delete(c, args); }, false},
+          {"channel.rename", [](OpContext &c, const Json &, const Json &args) { op_channel_rename(c, args); }, false},
+          {"selection.load", [](OpContext &c, const Json &, const Json &args) { op_selection_load(c, args); }, false},
+          {"quickmask.enter", [](OpContext &c, const Json &, const Json &) { op_quickmask_enter(c); }, false},
+          {"quickmask.exit", [](OpContext &c, const Json &, const Json &) { op_quickmask_exit(c); }, false},
+      });
+}
+
+}
+
+}

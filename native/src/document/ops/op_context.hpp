@@ -45,6 +45,12 @@ const Mask *selection_of(const DocState &state);
 std::size_t target_index(OpContext &c, const Json &op);
 void add_rect(OpContext &c, const std::string &id, const IRect &rect);
 void add_mask_rect(OpContext &c, const std::string &id, const IRect &rect);
+void add_channel_rect(OpContext &c, const std::string &channel_id, const IRect &rect);
+// The alpha channel a paint op targets with `channel: "alpha", channel_id` (null for
+// other channels; unknown id -> NOT_FOUND).
+AlphaChannel *alpha_target(OpContext &c, const Json &args);
+// A channel's coverage as selection tiles (tiles it does not store take its default).
+Mask channel_grid(const LayerMask &channel, ThreadPool &pool);
 bool mask_channel(const Json &args);
 void pixels_only(const Json &args);
 LayerMask &mask_for(OpContext &c, std::size_t idx);
@@ -89,6 +95,7 @@ void add_selection_ops(OpTable &table);
 void add_mask_ops(OpTable &table);
 void add_text_ops(OpTable &table);
 void add_shape_ops(OpTable &table);
+void add_channel_ops(OpTable &table);
 
 // Replaces a shape layer's geometry and renders its pixels again (shape_ops.cpp).
 void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape);

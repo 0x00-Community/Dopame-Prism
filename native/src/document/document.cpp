@@ -148,6 +148,26 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
     add_effect_rects(out, id, nullptr, layer.effects.get());
   }
   out.selection = !same_selection(from.selection.get(), to.selection.get());
+  bool list_changed = from.channels.size() != to.channels.size();
+  for (std::size_t i = 0; i < to.channels.size(); ++i) {
+    const AlphaChannel &ch = to.channels[i];
+    const int prev = find_channel(from, ch.id);
+    const AlphaChannel *before = prev >= 0 ? &from.channels[static_cast<std::size_t>(prev)] : nullptr;
+    list_changed = list_changed || !before || static_cast<std::size_t>(prev) != i || before->name != ch.name;
+    IRect rect;
+    auto it = mask_rects.find(channel_key(ch.id));
+    if (!before || resized) {
+      rect = canvas;
+    } else if (it != mask_rects.end() && !it->second.empty()) {
+      rect = intersect(it->second, canvas);
+    } else if (before->mask.value != ch.mask.value || !same_selection(before->mask.grid.get(), ch.mask.grid.get())) {
+      rect = canvas;
+    }
+    if (!rect.empty()) {
+      out.channel_rects.emplace_back(ch.id, rect);
+    }
+  }
+  out.channels = list_changed || !out.channel_rects.empty();
   return out;
 }
 
@@ -176,6 +196,14 @@ std::uint64_t assign_generations(DocState &to, const Affected &affected, std::ui
   }
   if (affected.selection) {
     to.selection_generation = ++clock;
+  }
+  for (AlphaChannel &ch : to.channels) {
+    for (const auto &r : affected.channel_rects) {
+      if (r.first == ch.id) {
+        ch.mask.generation = ++clock;
+        break;
+      }
+    }
   }
   return clock;
 }
@@ -310,7 +338,30 @@ Json snapshot_json(const Document &doc) {
                 {"pixel_format", "rgba8"},
                 {"blend_space", "srgb-nonlinear"}}},
               {"nodes", std::move(nodes)},
-              {"selection", selection_json(doc.state)}};
+              {"selection", selection_json(doc.state)},
+              {"channels", channels_json(doc.state)},
+              {"can_reselect", doc.state.last_selection != nullptr}};
+}
+
+Json channels_json(const DocState &state) {
+  Json out = Json::array();
+  for (const AlphaChannel &ch : state.channels) {
+    out.push_back(Json{{"id", ch.id},
+                       {"name", ch.name},
+                       {"default", ch.mask.value},
+                       {"generation", ch.mask.generation},
+                       {"quick_mask", ch.id == kQuickMaskId}});
+  }
+  return out;
+}
+
+int find_channel(const DocState &state, const std::string &id) {
+  for (std::size_t i = 0; i < state.channels.size(); ++i) {
+    if (state.channels[i].id == id) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
 }
 
 Json selection_json(const DocState &state) {
@@ -337,8 +388,14 @@ Json affected_json(const Affected &affected) {
   for (const auto &[id, channel, r] : affected.effect_rects) {
     rects.push_back(Json{{"layer_id", id}, {"channel", channel}, {"x", r.x}, {"y", r.y}, {"w", r.w}, {"h", r.h}});
   }
-  return Json{{"objects", affected.objects},     {"created", affected.created}, {"deleted", affected.deleted},
-              {"structure", affected.structure}, {"rects", std::move(rects)},   {"selection", affected.selection}};
+  Json channel_rects = Json::array();
+  for (const auto &[id, r] : affected.channel_rects) {
+    channel_rects.push_back(Json{{"channel_id", id}, {"x", r.x}, {"y", r.y}, {"w", r.w}, {"h", r.h}});
+  }
+  return Json{{"objects", affected.objects},   {"created", affected.created},
+              {"deleted", affected.deleted},   {"structure", affected.structure},
+              {"rects", std::move(rects)},     {"selection", affected.selection},
+              {"channels", affected.channels}, {"channel_rects", std::move(channel_rects)}};
 }
 
 }

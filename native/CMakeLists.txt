@@ -55,6 +55,7 @@ add_library(editor_core STATIC
   src/document/ops/geometry_ops.cpp
   src/document/ops/selection_ops.cpp
   src/document/ops/shape_ops.cpp
+  src/document/ops/channel_ops.cpp
   src/document/ops/mask_ops.cpp
   src/document/ops/text_ops.cpp
   src/document/kernel.cpp
@@ -109,6 +110,7 @@ add_executable(editor_tests
   tests/test_styles.cpp
   tests/test_shapes.cpp
   tests/test_locks.cpp
+  tests/test_channels.cpp
   tests/test_groups.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)

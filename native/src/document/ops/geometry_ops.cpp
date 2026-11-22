@@ -81,6 +81,20 @@ void install_rasters(OpContext &c, std::vector<Raster> rasters, std::vector<Mask
   }
 }
 
+// Alpha channels and the selection follow a canvas change; `remap` maps a grid with
+// the given default to the new canvas.
+template <typename Remap> void remap_channels(OpContext &c, const SelectionPtr &selection, Remap remap) {
+  for (AlphaChannel &ch : c.state.channels) {
+    ch.mask.grid = remap(*ch.mask.grid, ch.mask.value);
+    c.mask_rects[channel_key(ch.id)] = canvas_of(c.state);
+  }
+  if (selection) {
+    MaskPtr moved = remap(*selection, 0);
+    c.state.selection = moved->empty() ? nullptr : moved;
+  }
+  c.state.last_selection = nullptr;
+}
+
 void op_canvas_resize(OpContext &c, const Json &args) {
   int width = parse_dimension(args, "width");
   int height = parse_dimension(args, "height");
@@ -109,8 +123,12 @@ void op_canvas_resize(OpContext &c, const Json &args) {
       masks[i] = shift_mask(*m->grid, m->value, width, height, dx, dy, c.pool);
     }
   }
+  const SelectionPtr selection = c.state.selection;
   install_rasters(c, std::move(out), std::move(masks), width, height);
   shift_anchors(c, dx, dy);
+  remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
+    return shift_mask(grid, value, width, height, dx, dy, c.pool);
+  });
 }
 
 void op_canvas_crop(OpContext &c, const Json &args) {
@@ -140,16 +158,12 @@ void op_canvas_crop(OpContext &c, const Json &args) {
       masks[i] = shift_mask(*m->grid, m->value, width, height, dx, dy, c.pool);
     }
   }
-  SelectionPtr selection;
-  if (const Mask *sel = selection_of(c.state)) {
-    MaskPtr shifted = shift_mask(*sel, 0, width, height, dx, dy, c.pool);
-    if (!shifted->empty()) {
-      selection = shifted;
-    }
-  }
+  const SelectionPtr selection = c.state.selection;
   install_rasters(c, std::move(out), std::move(masks), width, height);
   shift_anchors(c, dx, dy);
-  c.state.selection = selection;
+  remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
+    return shift_mask(grid, value, width, height, dx, dy, c.pool);
+  });
 }
 
 Resample parse_resample(const Json &args) {
@@ -183,7 +197,11 @@ void op_image_resize(OpContext &c, const Json &args) {
       masks[i] = resample_mask(*m->grid, m->value, width, height, mode, c.pool);
     }
   }
+  const SelectionPtr selection = c.state.selection;
   install_rasters(c, std::move(out), std::move(masks), width, height);
+  remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
+    return resample_mask(grid, value, width, height, mode, c.pool);
+  });
   for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
     Layer &l = c.state.layers[i];
     l.text.reset();

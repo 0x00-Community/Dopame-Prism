@@ -158,8 +158,21 @@ void op_selection_translate(OpContext &c, const Json &args) {
 void op_selection_clear(OpContext &c) {
   if (!c.state.selection) {
     c.warnings.push_back(c.prefix + "no selection");
+  } else {
+    c.state.last_selection = c.state.selection;
   }
   c.state.selection = nullptr;
+}
+
+// Select > Reselect: the selection the last Deselect removed.
+void op_selection_reselect(OpContext &c) {
+  if (!c.state.last_selection) {
+    fail(StatusCode::InvalidArgument, "there is no selection to reselect");
+  }
+  if (find_channel(c.state, kQuickMaskId) >= 0) {
+    fail(StatusCode::InvalidArgument, "leave Quick Mask mode first");
+  }
+  c.state.selection = c.state.last_selection;
 }
 
 void op_selection_invert(OpContext &c, const Json &, const Json &) {
@@ -182,6 +195,7 @@ void add_selection_ops(OpTable &table) {
           {"selection.translate", [](OpContext &c, const Json &, const Json &args) { op_selection_translate(c, args); },
            false},
           {"selection.clear", [](OpContext &c, const Json &, const Json &) { op_selection_clear(c); }, false},
+          {"selection.reselect", [](OpContext &c, const Json &, const Json &) { op_selection_reselect(c); }, false},
           {"selection.invert", [](OpContext &c, const Json &op, const Json &args) { op_selection_invert(c, op, args); },
            false},
       });

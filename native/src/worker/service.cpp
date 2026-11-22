@@ -89,6 +89,7 @@ Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbo
   handlers_["layer.thumbnail"] = [this](const Json &p, const InFrame &) { return kernel_.layer_thumbnail(p); };
   handlers_["selection.read"] = [this](const Json &p, const InFrame &) { return kernel_.selection_read(p); };
   handlers_["mask.read"] = [this](const Json &p, const InFrame &) { return kernel_.mask_read(p); };
+  handlers_["channel.read"] = [this](const Json &p, const InFrame &) { return kernel_.channel_read(p); };
   handlers_["edit.validate"] = [this](const Json &p, const InFrame &in) { return kernel_.validate(p, in.binary); };
   handlers_["edit.commit"] = [this](const Json &p, const InFrame &in) { return kernel_.commit(p, in.binary); };
   handlers_["edit.undo"] = [this](const Json &p, const InFrame &) { return kernel_.undo(p); };

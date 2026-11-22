@@ -368,6 +368,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   if (state.selection) {
     report.lost("the selection (PSD alpha channels are not written)");
   }
+  for (const AlphaChannel &ch : state.channels) {
+    report.lost("channel " + quoted(ch.name) + " (PSD alpha channels are not written yet)");
+  }
   return report.json();
 }
 

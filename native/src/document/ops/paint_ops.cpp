@@ -93,9 +93,17 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
 
 void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
-  bool on_mask = mask_channel(args);
+  AlphaChannel *alpha = alpha_target(c, args);
+  bool on_mask = !alpha && mask_channel(args);
   StrokeParams params = parse_stroke(args, canvas_of(c.state));
   Layer &layer = c.state.layers[idx];
+  if (alpha) {
+    if (params.eraser && !has_field(args, "color")) {
+      fail(StatusCode::InvalidArgument, "color is required for the eraser on a channel");
+    }
+    add_channel_rect(c, alpha->id, apply_stroke_mask(alpha->mask, params, c.pool, selection_of(c.state)));
+    return;
+  }
   if (on_mask) {
     LayerMask &mask = mask_for(c, idx);
     if (params.eraser && !has_field(args, "color")) {
@@ -116,10 +124,21 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
 
 void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
-  bool on_mask = mask_channel(args);
+  AlphaChannel *alpha = alpha_target(c, args);
+  bool on_mask = !alpha && mask_channel(args);
   Rgba8 color = parse_color(require_field(args, "color"), 4, "color");
   IRect rect = has_field(args, "rect") ? parse_rect(args["rect"], canvas_of(c.state), "rect") : canvas_of(c.state);
   Layer &layer = c.state.layers[idx];
+  if (alpha) {
+    if (color[3] == 0) {
+      add_channel_rect(c, alpha->id, {});
+      return;
+    }
+    const Mask *selection = selection_of(c.state);
+    bool whole = !selection && rect == canvas_of(c.state);
+    add_channel_rect(c, alpha->id, apply_mask_lut(alpha->mask, rect, fill_mask_lut(color), selection, whole, c.pool));
+    return;
+  }
   if (on_mask) {
     LayerMask &mask = mask_for(c, idx);
     if (color[3] == 0) {
@@ -182,7 +201,8 @@ float coordinate(const Json &args, const char *key) {
 
 void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
-  bool on_mask = mask_channel(args);
+  AlphaChannel *alpha = alpha_target(c, args);
+  bool on_mask = !alpha && mask_channel(args);
   GradientParams p;
   std::string kind = get_string(args, "kind");
   if (kind == "radial") {
@@ -202,6 +222,10 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
   p.opacity = unit_float(args, "opacity", 1.0, false);
   p.has_clip = parse_clip(args, canvas_of(c.state), p.clip);
   Layer &layer = c.state.layers[idx];
+  if (alpha) {
+    add_channel_rect(c, alpha->id, apply_gradient_mask(alpha->mask, p, c.pool, selection_of(c.state)));
+    return;
+  }
   if (on_mask) {
     LayerMask &mask = mask_for(c, idx);
     add_mask_rect(c, layer.id, apply_gradient_mask(mask, p, c.pool, selection_of(c.state)));
@@ -260,9 +284,17 @@ void op_pixels_move(OpContext &c, const Json &op, const Json &args) {
 
 void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
-  bool on_mask = mask_channel(args);
+  AlphaChannel *alpha = alpha_target(c, args);
+  bool on_mask = !alpha && mask_channel(args);
   AdjustParams p = parse_adjust(args);
   Layer &layer = c.state.layers[idx];
+  if (alpha) {
+    const Mask *selection = selection_of(c.state);
+    add_channel_rect(
+        c, alpha->id,
+        apply_mask_lut(alpha->mask, canvas_of(c.state), adjust_mask_lut(p, c.pool), selection, !selection, c.pool));
+    return;
+  }
   if (on_mask) {
     LayerMask &mask = mask_for(c, idx);
     const Mask *selection = selection_of(c.state);

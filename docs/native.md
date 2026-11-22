@@ -534,6 +534,13 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
   - op：move（含移进自身被拒）、translate 组、duplicate 组（新 id，子节点的 parent 指向新组）、delete 组、ungroup 再 undo、pass-through 只允许组、插入点规则、空组、组的 bounds。
   - PSD：两层嵌套组（内层 screen）导出再打开，结构、名字、混合模式、合成逐字节相同。
 
+### 6.27 Alpha 通道与快速蒙版（protocol §5.15）
+
+- **存储**：`DocState::channels`（`AlphaChannel{id, name, LayerMask mask}`，和图层蒙版同样的瓦片 + 缺省值），`last_selection`（Deselect 去掉的选区，给 Reselect）。快速蒙版就是 id 为 `"Q"` 的通道，存在期间文档处于快速蒙版模式。
+- **变化追踪**：通道的改动区域借用 `mask_rects`，键为 `"#" + id`（`channel_key`，不会和图层 id 冲突），所以撤销 / 重做不用新增字段；`diff_states` 据此给出 `channel_rects` 和 `channels`，`assign_generations` 给变化的通道新代次。
+- **算子**：`channel_ops.cpp`。通道转选区用 `channel_grid`（没存的瓦片按缺省值补成整块，255 用共享的 `full_mask_tile`）再走 `apply_coverage`；绘画走图层蒙版的同一组函数（`apply_stroke_mask`、`apply_gradient_mask`、`apply_mask_lut`），入口在 `alpha_target`。
+- **日志与恢复**：`mask_records` / `persist` 把通道当作键为 `#id` 的蒙版写瓦片；记录在通道表变化时带 `channels`（id、名字、缺省值、代次）；恢复时按最后的通道表重建。
+
 ### 6.26 图层锁定（protocol §5.14）
 
 - **存储**：`Layer::locks`（`kLockTransparent | kLockPixels | kLockPosition | kLockAll` 四位，`document.hpp`）。`same_meta` 比较它，所以 `layer.locks.set` 是一次元数据变化、可撤销；`layer_json` 总写 `locks` 对象；恢复从节点读回；PSD 读写 `lspf`（`psd_document.cpp` 的 `locks_from_protect` / `protect_from_locks`）。

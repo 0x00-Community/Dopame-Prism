@@ -57,13 +57,50 @@ void add_mask_rect(OpContext &c, const std::string &id, const IRect &rect) {
   slot = unite(slot, rect);
 }
 
+void add_channel_rect(OpContext &c, const std::string &channel_id, const IRect &rect) {
+  add_mask_rect(c, channel_key(channel_id), rect);
+}
+
+AlphaChannel *alpha_target(OpContext &c, const Json &args) {
+  if (get_string_or(args, "channel", "pixels") != "alpha") {
+    return nullptr;
+  }
+  const std::string id = get_string(args, "channel_id");
+  const int idx = find_channel(c.state, id);
+  if (idx < 0) {
+    fail(StatusCode::NotFound, "channel " + id + " not found");
+  }
+  return &c.state.channels[static_cast<std::size_t>(idx)];
+}
+
+Mask channel_grid(const LayerMask &channel, ThreadPool &pool) {
+  Mask out = *channel.grid;
+  if (channel.value == 0) {
+    return out;
+  }
+  const std::size_t count = static_cast<std::size_t>(out.tiles_x()) * static_cast<std::size_t>(out.tiles_y());
+  pool.parallel_for(count, [&](std::size_t i) {
+    const int tx = static_cast<int>(i % static_cast<std::size_t>(out.tiles_x()));
+    const int ty = static_cast<int>(i / static_cast<std::size_t>(out.tiles_x()));
+    if (out.tile(tx, ty)) {
+      return;
+    }
+    out.set_tile(tx, ty,
+                 channel.value == 255 ? full_mask_tile() : editable_mask_tile(*channel.grid, channel.value, tx, ty));
+  });
+  return out;
+}
+
 bool mask_channel(const Json &args) {
   std::string channel = get_string_or(args, "channel", "pixels");
   if (channel == "pixels") {
     return false;
   }
+  if (channel == "alpha") {
+    fail(StatusCode::Unsupported, "this op does not work on alpha channels yet");
+  }
   if (channel != "mask") {
-    fail(StatusCode::InvalidArgument, "channel must be \"pixels\" or \"mask\"");
+    fail(StatusCode::InvalidArgument, "channel must be \"pixels\", \"mask\" or \"alpha\"");
   }
   return true;
 }
