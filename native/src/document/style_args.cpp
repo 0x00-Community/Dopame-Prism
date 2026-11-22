@@ -1,0 +1,154 @@
+#include "editor/style_args.hpp"
+
+#include "editor/thread_pool.hpp"
+
+namespace editor {
+
+namespace {
+
+std::array<std::uint8_t, 3> color_of(const Json &obj, const char *key, std::array<std::uint8_t, 3> fallback) {
+  if (!has_field(obj, key)) {
+    return fallback;
+  }
+  const Rgba8 c = parse_color(obj[key], 3, key);
+  return {c[0], c[1], c[2]};
+}
+
+BlendMode mode_of(const Json &obj, BlendMode fallback) {
+  if (!has_field(obj, "mode")) {
+    return fallback;
+  }
+  BlendMode mode = fallback;
+  const std::string name = get_string(obj, "mode");
+  if (!parse_blend_mode(name, mode)) {
+    fail(StatusCode::InvalidArgument, "mode: unknown blend mode " + name);
+  }
+  return mode;
+}
+
+int int_in(const Json &obj, const char *key, int lo, int hi, int fallback) {
+  return static_cast<int>(has_field(obj, key) ? get_int_in(obj, key, lo, hi) : fallback);
+}
+
+const Json &effect(const Json &style, const char *key) {
+  static const Json empty = Json::object();
+  if (!has_field(style, key)) {
+    return empty;
+  }
+  const Json &e = style[key];
+  if (!e.is_object()) {
+    fail(StatusCode::InvalidArgument, std::string(key) + ": must be an object");
+  }
+  return e;
+}
+
+Json color_json(const std::array<std::uint8_t, 3> &c) { return Json::array({c[0], c[1], c[2]}); }
+
+const char *position_name(StrokePosition p) {
+  return p == StrokePosition::Inside ? "inside" : p == StrokePosition::Center ? "center" : "outside";
+}
+
+LayerEffects::Source source_of(const Layer &layer, int width, int height) {
+  LayerEffects::Source s;
+  s.tiles.reserve(static_cast<std::size_t>(layer.raster.tiles_x()) * static_cast<std::size_t>(layer.raster.tiles_y()));
+  for (int ty = 0; ty < layer.raster.tiles_y(); ++ty) {
+    for (int tx = 0; tx < layer.raster.tiles_x(); ++tx) {
+      s.tiles.push_back(layer.raster.tile_ptr(tx, ty));
+    }
+  }
+  if (layer.mask) {
+    s.mask = layer.mask->grid;
+    s.mask_value = layer.mask->value;
+    s.mask_enabled = layer.mask->enabled;
+  }
+  s.style_version = layer.style_version;
+  s.width = width;
+  s.height = height;
+  return s;
+}
+
+}
+
+LayerStyle parse_style(const Json &style) {
+  if (!style.is_object()) {
+    fail(StatusCode::InvalidArgument, "style: must be an object");
+  }
+  LayerStyle out;
+  const Json &shadow = effect(style, "drop_shadow");
+  out.shadow.enabled = get_bool_or(shadow, "enabled", has_field(style, "drop_shadow"));
+  out.shadow.color = color_of(shadow, "color", out.shadow.color);
+  out.shadow.opacity = get_unit(shadow, "opacity", out.shadow.opacity, false);
+  out.shadow.mode = mode_of(shadow, out.shadow.mode);
+  out.shadow.angle = has_field(shadow, "angle") ? get_number(shadow, "angle") : out.shadow.angle;
+  if (out.shadow.angle < -180.0 || out.shadow.angle > 360.0) {
+    fail(StatusCode::InvalidArgument, "drop_shadow.angle: must be in [-180, 360]");
+  }
+  out.shadow.distance = int_in(shadow, "distance", 0, 1000, out.shadow.distance);
+  out.shadow.spread = int_in(shadow, "spread", 0, 100, out.shadow.spread);
+  out.shadow.size = int_in(shadow, "size", 0, 250, out.shadow.size);
+
+  const Json &stroke = effect(style, "stroke");
+  out.stroke.enabled = get_bool_or(stroke, "enabled", has_field(style, "stroke"));
+  out.stroke.size = int_in(stroke, "size", 1, 250, out.stroke.size);
+  const std::string position = get_string_or(stroke, "position", "outside");
+  if (position == "outside") {
+    out.stroke.position = StrokePosition::Outside;
+  } else if (position == "inside") {
+    out.stroke.position = StrokePosition::Inside;
+  } else if (position == "center") {
+    out.stroke.position = StrokePosition::Center;
+  } else {
+    fail(StatusCode::InvalidArgument, "stroke.position: must be outside, inside or center");
+  }
+  out.stroke.color = color_of(stroke, "color", out.stroke.color);
+  out.stroke.opacity = get_unit(stroke, "opacity", out.stroke.opacity, false);
+  out.stroke.mode = mode_of(stroke, out.stroke.mode);
+
+  const Json &overlay = effect(style, "color_overlay");
+  out.overlay.enabled = get_bool_or(overlay, "enabled", has_field(style, "color_overlay"));
+  out.overlay.color = color_of(overlay, "color", out.overlay.color);
+  out.overlay.opacity = get_unit(overlay, "opacity", out.overlay.opacity, false);
+  out.overlay.mode = mode_of(overlay, out.overlay.mode);
+  return out;
+}
+
+Json style_json(const LayerStyle &s) {
+  return Json{{"drop_shadow",
+               {{"enabled", s.shadow.enabled},
+                {"color", color_json(s.shadow.color)},
+                {"opacity", s.shadow.opacity},
+                {"mode", blend_mode_name(s.shadow.mode)},
+                {"angle", s.shadow.angle},
+                {"distance", s.shadow.distance},
+                {"spread", s.shadow.spread},
+                {"size", s.shadow.size}}},
+              {"stroke",
+               {{"enabled", s.stroke.enabled},
+                {"size", s.stroke.size},
+                {"position", position_name(s.stroke.position)},
+                {"color", color_json(s.stroke.color)},
+                {"opacity", s.stroke.opacity},
+                {"mode", blend_mode_name(s.stroke.mode)}}},
+              {"color_overlay",
+               {{"enabled", s.overlay.enabled},
+                {"color", color_json(s.overlay.color)},
+                {"opacity", s.overlay.opacity},
+                {"mode", blend_mode_name(s.overlay.mode)}}}};
+}
+
+void refresh_effects(DocState &state, ThreadPool &pool) {
+  for (Layer &layer : state.layers) {
+    if (!layer.style || !layer.style->any_enabled() || layer.group || layer.adjust) {
+      layer.effects.reset();
+      continue;
+    }
+    LayerEffects::Source source = source_of(layer, state.width, state.height);
+    if (layer.effects && layer.effects->source == source) {
+      continue;
+    }
+    layer.effects =
+        render_effects(layer.raster, layer.mask ? &*layer.mask : nullptr, *layer.style, std::move(source), pool);
+  }
+}
+
+}

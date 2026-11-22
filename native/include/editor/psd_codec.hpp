@@ -61,6 +61,7 @@ struct PsdOutLayer {
   IRect rect;
   bool visible = true;
   std::uint8_t opacity = 255;
+  std::uint8_t fill = 255; // written as an iOpa block when below 255
   std::string blend_key = "norm";
   PsdRows rgba;
   bool has_mask = false;

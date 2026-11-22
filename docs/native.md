@@ -32,6 +32,8 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/layer_mask.hpp`、`src/operators/layer_mask.cpp` | S4 | §5.8 图层蒙版：`LayerMask`（选区的 `Mask` 瓦片网格 + 缺省值 + 启用 + generation）、四种来源、`mask.read` / 缩略图读出、跟随图层的平移与画布大小（`shift_mask`）、图像大小（`resample_mask`）、自由变换（`transform_mask`）、`mask.apply`、填充 / 调整的 `(k, n)` 查表 |
 | `include/editor/move_pixels.hpp`、`src/operators/move_pixels.cpp` | S4 | §5.9 `pixels.move`：洞 + 浮动像素的逐像素合成，按目标瓦片并行 |
 | `include/editor/adjust.hpp`、`src/operators/adjust.cpp` | S4 | §5.7 调整 `adjust.apply`：反相 / 去色 / 阈值 / 色阶 / 色相饱和度 / 曲线 / 亮度对比度 / 色调分离；逐通道查表（反相、色阶、阈值、曲线、亮度对比度、色调分离）、SoA 浮点行（去色、色相饱和度）、选区遮罩、共享瓦片分组；`AdjustMap`：调整图层合成时用的单像素映射（逐通道的种类建一次 256 项表） |
+| `include/editor/layer_style.hpp`、`src/operators/effects.cpp` | S4 | §5.12 图层样式：`LayerStyle`（投影、描边、颜色叠加）、`LayerEffects`（派生的阴影 / 描边 / 填充栅格 + 来源键）、`render_effects`、精确欧氏距离变换 `squared_distance_transform`、单通道可分离高斯 |
+| `include/editor/style_args.hpp`、`src/document/style_args.cpp` | S3 | 样式的 JSON（`parse_style` / `style_json`）与 `refresh_effects`（按来源键决定保留或重算每层的派生栅格） |
 | `include/editor/adjust_args.hpp`、`src/document/adjust_args.cpp` | S3 | 调整参数的 JSON 形式（protocol §5.7）：`parse_adjust`（校验，`adjust.apply`、`adjustment.*`、恢复共用）与 `adjust_json`（只写这个种类的字段，`parse_adjust(adjust_json(p)) == p`） |
 | `include/editor/filter.hpp`、`src/operators/filter.cpp` | S4 | §5.11 滤镜 `filter.apply`：高斯模糊（σ < 2 精确核，σ ≥ 2 三次盒式近似）、USM 锐化；128 行条带、预乘浮点、水平滑动和 + 按 256 列分条并行的垂直滑动和、选区混合 |
 | `include/editor/document.hpp`、`src/document/document.cpp` | S3 | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分（affected，含蒙版 rect）、generation 分配（含 `mask.generation`）、变化瓦片枚举、快照 JSON |
@@ -39,7 +41,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/args.hpp`、`src/document/args.cpp` | S3 | JSON 参数校验（类型、范围、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
 | `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分；op 注册表（`Registry`：名字 → `OpSpec`，`supported_ops()`、`is_binary_op()` 与 `apply_one` 都从同一张表来，`kernel.cpp` 判断二进制 op 也用它） |
 | `src/document/ops/op_context.{hpp,cpp}` | S3 | `OpContext`、`OpSpec`（名字、函数、是否带二进制）与多个功能共用的辅助函数（`target_index`、`add_rect`、`selection_of`、`require_raster`、`translate_layer`、`composite_layers` 等） |
-| `src/document/ops/{layer,paint,geometry,selection,mask,text}_ops.cpp` | S3 | 按功能分的 42 种 op：每个文件里是参数解析 + 执行（匿名命名空间），以及 `add_*_ops(table)`；新增 op 只改对应文件的表，`capabilities.list` 自动带上 |
+| `src/document/ops/{layer,paint,geometry,selection,mask,text}_ops.cpp` | S3 | 按功能分的 44 种 op：每个文件里是参数解析 + 执行（匿名命名空间），以及 `add_*_ops(table)`；新增 op 只改对应文件的表，`capabilities.list` 自动带上 |
 | `include/editor/kernel.hpp`、`src/document/kernel.cpp` | S3 | 文档表、ID 分配、各方法的语义（commit / undo / redo / 读像素 / 导出……）、journal 记录 |
 | `include/editor/frame.hpp`、`src/host/frame.cpp` | S1 | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃 |
 | `include/editor/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法分发、`worker_ms` |
@@ -71,7 +73,9 @@ Layer    { id, name, visible, opacity(double), blend, generation, Raster raster,
            optional<LayerMask> mask,           // LayerMask { MaskPtr grid, value（缺省值）, enabled, generation }
            optional<Json> text, text_version,   // 有 text = 文字图层（§6.16）
            group, pass_through, parent,         // 图层组（§6.22）：group 节点没有像素；parent 是所在组的 id，空 = 顶层
-           optional<AdjustParams> adjust, adjust_version }  // 调整图层（§6.23）
+           optional<AdjustParams> adjust, adjust_version,   // 调整图层（§6.23）
+           fill, optional<LayerStyle> style, style_version,
+           shared_ptr<const LayerEffects> effects }        // 图层样式（§6.24），effects 是派生缓存
 HistoryEntry { transaction_id, label, origin, revision,
                DocState before, after,          // 只是瓦片指针网格的拷贝
                pixel_rects, mask_rects, touched }
@@ -526,6 +530,17 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
   - 合成：按协议公式写的逐像素参考实现（只复用 `blend.hpp` 的单像素混合，不经过 `raster_ops.cpp` 的瓦片合成和组程序）对比 pass-through / 隔离 / 隐藏 / 组不透明度 / 嵌套组，差 ≤ 1。
   - op：move（含移进自身被拒）、translate 组、duplicate 组（新 id，子节点的 parent 指向新组）、delete 组、ungroup 再 undo、pass-through 只允许组、插入点规则、空组、组的 bounds。
   - PSD：两层嵌套组（内层 screen）导出再打开，结构、名字、混合模式、合成逐字节相同。
+
+### 6.24 图层样式（protocol §5.12、§6）
+
+- **派生栅格**：`render_effects` 在图层范围外扩一个边距（阴影 `size + distance`、描边 `size`）的区域上，把 alpha × 蒙版放进一个浮点平面，然后：描边用两次精确欧氏距离变换（Felzenszwalb：按列、按行各一遍一维下包络，行列分别并行）得到到形状内 / 外的距离，按 §5.12 的覆盖率写成描边栅格；阴影的投射形状 = 图层 + 描边，按 spread 硬扩张、可分离高斯（σ = size/3），平移后乘 `1 − 投射形状`（Photoshop 默认的“图层挖空投影”）；颜色叠加按瓦片克隆并重新着色。结果是普通的 `Raster`，合成、缩略级别、`layer.read` 都直接复用。
+- **缓存**：`LayerEffects::Source` 记着生成时的瓦片指针（`TilePtr`，持有引用，避免被释放的地址被复用造成误判）、蒙版网格指针与缺省值、`style_version` 和画布尺寸。`refresh_effects` 在每个事务的 op 之后、恢复之后运行：来源相同就保留共享的结果，所以撤销 / 重做、和这层无关的编辑都不重算；合并向下前也刷新一次，保证烘焙用的是本次 op 时的像素。
+- **合成程序**：样式图层输出三条 Layer 条目：阴影（`opacity × 阴影不透明度`、阴影模式、无蒙版）、像素（有颜色叠加时用填充栅格，`opacity × fill`、蒙版）、描边。回执里派生栅格的变化以 `channel: shadow / stroke / fill` 的矩形给出（新旧范围的并集）。
+- **页面**：阴影和描边作为伪图层 `<id>::shadow` / `<id>::stroke` 显示，按 `layer.read` 的 `channel` 读页；颜色叠加在 WGSL 里对图层像素做（不用填充栅格，可以保留实时笔迹预览和蒙版）。
+- **对话框预览**：`edit.commit` 的 `amend`：同标签、同来源的上一步被替换（`before` 用最初那一步的，像素 / 蒙版矩形取并集），所以 Layer Style 对话框拖动时的多次提交只留一步，Cancel 撤销这一步即可。
+- **PSD**：Fill 不再并进 opacity，读写 `iOpa`；样式不写（报告 lost），效果在合成图里。
+- **测试**（`test_styles.cpp`）：距离变换与暴力解逐点相同；外 / 内 / 居中描边的像素位置；硬投影的位置、软投影随距离单调变淡、描边也投影、挖空；50% 颜色叠加；Fill 0 只隐藏像素；改像素后效果跟随、撤销恢复；蒙版改变描边形状；缩略级别；`layer.read` 的 channel 与回执矩形；合并向下烘焙后合成差 ≤ 1；amend 三次只多一步、撤销回到原样；参数越界 / 组 / 调整图层的拒绝；PSD 往返 Fill 与 opacity。恢复测试里加了带样式和 Fill 的图层，合成逐字节相同。
+- **代价**：派生栅格按区域分配浮点平面，覆盖整张 8K 画布的图层加描边时峰值约为 3 个画布大小的 float 平面（按 8192² × 4 B × 3 算约 0.8 GB，未实测），没有分块计算（未做）。
 
 ### 6.23 调整图层（protocol §3、§6）
 

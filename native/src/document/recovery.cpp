@@ -6,6 +6,7 @@
 #include "editor/layer_mask.hpp"
 #include "editor/selection.hpp"
 #include "editor/sha256.hpp"
+#include "editor/style_args.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
@@ -297,6 +298,11 @@ Reply Kernel::recover(const Json &payload) {
     if (node.contains("adjustment")) {
       layer.adjust = parse_adjust(node.at("adjustment"));
     }
+    layer.fill = node.value("fill", 1.0);
+    if (node.contains("style") && !node.at("style").is_null()) {
+      layer.style = parse_style(node.at("style"));
+      layer.style_version = 1;
+    }
     if (node.contains("text")) {
       layer.text = node.at("text");
     }
@@ -376,6 +382,7 @@ Reply Kernel::recover(const Json &payload) {
     fail(StatusCode::Interrupted, "journal " + old_id + " cannot be recovered: " + std::to_string(missing) +
                                       " tiles are missing from its tile pack");
   }
+  refresh_effects(state, pool_);
   const std::uint64_t discarded = wal.size() - r.valid_bytes;
   wal = MappedFile();
   pack = MappedFile();

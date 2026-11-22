@@ -4,6 +4,7 @@
 #include "editor/blend.hpp"
 #include "editor/geometry.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/layer_style.hpp"
 #include "editor/selection.hpp"
 #include "editor/tile_store.hpp"
 
@@ -14,6 +15,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_set>
 #include <vector>
 
@@ -37,6 +39,10 @@ struct Layer {
   std::string parent;
   std::optional<AdjustParams> adjust; // an adjustment layer: no pixels, adjusts what is below it
   std::uint64_t adjust_version = 0;
+  double fill = 1.0;               // fill opacity: scales the pixels but not the effects
+  std::optional<LayerStyle> style; // layer style (protocol §5.12)
+  std::uint64_t style_version = 0;
+  std::shared_ptr<const LayerEffects> effects; // derived from pixels + mask + style by refresh_effects
 };
 
 struct DocState {
@@ -81,6 +87,8 @@ struct Affected {
   bool selection = false;
   std::vector<std::pair<std::string, IRect>> rects;
   std::vector<std::pair<std::string, IRect>> mask_rects;
+  // Derived effect rasters that changed: (layer id, "shadow" | "stroke" | "fill", rect).
+  std::vector<std::tuple<std::string, std::string, IRect>> effect_rects;
 };
 
 struct MaskTileChange {

@@ -1,5 +1,7 @@
 #include "editor/transaction.hpp"
 
+#include "editor/style_args.hpp"
+
 #include "ops/op_context.hpp"
 
 #include "editor/args.hpp"
@@ -189,6 +191,7 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
       throw Error(StatusCode::InvalidArgument, c.prefix + e.what());
     }
   }
+  refresh_effects(out.state, pool);
   const std::string broken = check_tree(out.state);
   if (!broken.empty()) {
     fail(StatusCode::InternalError, "layer tree is inconsistent after the transaction: " + broken);

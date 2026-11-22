@@ -29,6 +29,7 @@ add_library(editor_core STATIC
   src/operators/adjust.cpp
   src/operators/blend.cpp
   src/operators/brush.cpp
+  src/operators/effects.cpp
   src/operators/filter.cpp
   src/operators/flood.cpp
   src/operators/gradient.cpp
@@ -40,6 +41,7 @@ add_library(editor_core STATIC
   src/operators/transform.cpp
   src/document/adjust_args.cpp
   src/document/args.cpp
+  src/document/style_args.cpp
   src/document/document.cpp
   src/document/layer_tree.cpp
   src/document/transaction.cpp
@@ -101,6 +103,7 @@ add_executable(editor_tests
   tests/test_psd.cpp
   tests/test_recovery.cpp
   tests/test_adjust_layers.cpp
+  tests/test_styles.cpp
   tests/test_groups.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)

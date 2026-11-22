@@ -193,7 +193,8 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     Layer layer = new_layer(l.name);
     layer.parent = open.empty() ? "" : open.back();
     layer.visible = l.visible;
-    layer.opacity = std::round(l.opacity * (l.fill / 255.0)) / 255.0;
+    layer.opacity = l.opacity / 255.0;
+    layer.fill = l.fill / 255.0;
     if (!blend_from_key(l.blend_key, layer.blend)) {
       report.degraded("layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
     }
@@ -301,6 +302,10 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     o.visible = layer.visible;
     o.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
     o.blend_key = key_from_blend(layer.blend);
+    o.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
+    if (layer.style && layer.style->any_enabled()) {
+      report.lost("layer style on " + quoted(layer.name) + " (its effects are in the merged image)");
+    }
     const Raster *raster = &layer.raster;
     const IRect rect = o.rect;
     o.rgba = [raster, rect, &pool](int y, int rows, std::uint8_t *dst, std::size_t stride) {

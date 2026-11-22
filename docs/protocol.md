@@ -65,13 +65,13 @@ Side-effecting methods (`document.create`, `document.open_png`, `document.open`,
 | `asset.commit` | `{asset_id, chunks_sha256?, sha256?}` | AssetRef | — |
 | `asset.read` | `{asset_id, offset, length ≤ max_chunk}` | `{asset_id, offset, length, size}` | out: `length` bytes from `offset` |
 | `asset.release` / `asset.abort` | `{asset_id}` | `{}` | — |
-| `layer.read` | `{document_id, layer_id, rect{x,y,w,h}, level?: 0..4}` | `{rect, stride, format: "rgba8", alpha: "straight", generation, level}` | out: RGBA8 rows of `rect ∩ canvas` (`rect` in the result is the clipped one; `stride = w*4`). With `level` L > 0, `rect` and the canvas are in level-L pixels (`ceil(width / 2^L)` × `ceil(height / 2^L)`) and each pixel is the box average of its 2^L × 2^L block inside the canvas: `a = round(Σa / n)`, `c = round(Σ(c·a) / Σa)` (premultiplied), `(0,0,0,0)` when `Σa = 0` |
+| `layer.read` | `{document_id, layer_id, rect{x,y,w,h}, level?: 0..4, channel?: "pixels" \| "shadow" \| "stroke" \| "fill"}` (`channel` reads a derived effect raster of §5.12 instead of the layer's pixels; one the layer does not have reads as transparent) | `{rect, stride, format: "rgba8", alpha: "straight", generation, level}` | out: RGBA8 rows of `rect ∩ canvas` (`rect` in the result is the clipped one; `stride = w*4`). With `level` L > 0, `rect` and the canvas are in level-L pixels (`ceil(width / 2^L)` × `ceil(height / 2^L)`) and each pixel is the box average of its 2^L × 2^L block inside the canvas: `a = round(Σa / n)`, `c = round(Σ(c·a) / Σa)` (premultiplied), `(0,0,0,0)` when `Σa = 0` |
 | `composite.read` | `{document_id, rect, level?: 0..4}` | same as `layer.read` (without `generation`), plus `level` | out: RGBA8 composite (§6). At `level` L > 0, `rect` is in level-L pixels and each visible layer's level-L pixels (and enabled mask, `mask.read` level L) are composited, the same way the GPU display composites level-L pages. It is not a downscale of the level-0 composite. |
 | `selection.read` | `{document_id, rect?}` | `{rect, stride, format: "r8", generation}` | out: 8-bit selection coverage rows of `rect ∩ canvas` (`stride = w`); no `rect` = the selection bounds; no selection → `rect` with `w = h = 0` and no bytes (§5.6) |
 | `mask.read` | `{document_id, layer_id, rect?, level?: 0..4}` | `{rect, stride, format: "r8", generation, level}` | out: the layer mask's 8-bit values over `rect ∩ canvas` (`stride = w`), including the default value where nothing is stored; no `rect` = the whole canvas; no mask → `NOT_FOUND` (§5.8). `level` as for `layer.read`, value `round(Σm / n)` |
 | `layer.thumbnail` | `{document_id, layer_id, max: 64, channel?: "mask"}` | `{width, height}` | out: RGBA8, aspect-fit into `max × max`, box filtered |
 | `edit.validate` | `{document_id, transaction}` | `{warnings[]}` or error | — |
-| `edit.commit` | `{document_id, transaction}` | receipt | in: op binaries (see `image.place`) |
+| `edit.commit` | `{document_id, transaction}` | receipt | in: op binaries (see `image.place`). A transaction with `"amend": true` replaces the previous history step when that step has the same `label` and `origin` (a dialog previewing through commits): one undo then returns to the state before the first preview. The revision still advances and the journal records it as usual; the receipt has `amended: true\|false` |
 | `edit.undo` / `edit.redo` | `{document_id, expected_revision}` | receipt | — |
 | `history.list` | `{document_id}` | `{entries: [{transaction_id, label, revision, origin}], cursor}` | — |
 | `job.cancel` | `{job_id}` | `{cancelled: false}` (no long jobs yet) | — |
@@ -111,6 +111,8 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 
 **Layer groups.** `kind` is `"raster"`, `"text"`, `"group"` or `"adjustment"`. `parent_id` is `null` at the top level, otherwise the id of the enclosing group. The tree is stored in the flat bottom-to-top list: a group's node comes directly **above** its contents, and the contents (children and their subtrees) are contiguous right below it. Siblings keep their relative order. The worker checks this after every transaction; a violation is `INTERNAL_ERROR` and the transaction is not applied. A group node has no pixels and no mask. Its `bounds` is the union of the bounds of all the pixel layers inside it, and its `generation` does not change when its contents change. Its `blend_mode` is `"pass-through"` (the Photoshop default for new groups) or one of the §6 modes, which isolates the group (§6).
 
+**Layer styles and fill.** Every node has `"fill"` (fill opacity 0..1, default 1): it scales the layer's own pixels but not its effects. A raster or text node may carry `"style"` (§5.12). Receipts list changed effect rasters as rects with `"channel": "shadow" | "stroke" | "fill"`.
+
 **Adjustment layers.** A node with `"kind": "adjustment"` has no pixels (`bounds` is empty) and carries `"adjustment": {kind, ...params}` in the `adjust.apply` form of §5.7 (only the fields of its kind; `curves` also keeps its `points`). It adjusts everything composited below it within its group (§6). It is created with a reveal-all mask, which is painted, filled and adjusted like any layer mask (`channel: "mask"`); its opacity, blend mode and visibility work as for other layers.
 
 **Transaction** (SPEC-02; `edit-transaction.schema.json`):
@@ -139,7 +141,7 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 
 **Open.** `document.open` sniffs `8BPS`. It reads PSD (version 1) and PSB (version 2) in RGB or Grayscale at 8 or 16 bits per channel, with raw, RLE, ZIP and ZIP-with-prediction channels. Other modes or depths are refused with `INVALID_ARGUMENT` and a message that names them, as is a damaged or truncated file. Layer records become layers in the same order (the first record is the bottom layer):
 - name (`luni` when present, otherwise the Pascal name read as MacRoman), position, pixels (cropped to the canvas), visibility;
-- opacity = `opacity · fill / 255²`;
+- opacity = `opacity / 255` and fill = `fill / 255` (the `iOpa` block; 255 without one);
 - blend mode (the 13 modes of §6; any other key becomes `normal`);
 - user layer mask (channel −2: rect, default colour, disabled flag).
 
@@ -156,7 +158,7 @@ A mask is written with the rect of its stored tiles, its default colour and the 
 - degraded: unsupported group blend modes and unterminated groups, type layers, smart objects and fill layers kept as pixels, vector masks and clipping ignored, unsupported blend modes, cropped pixels, 16-bit and Grayscale conversion;
 - lost: adjustment layers and layer effects.
 
-Export reports type layers saved as pixels and a selection that is not saved. Adjustment layers are not written (lost; Photoshop's `levl` / `curv` / `hue2` … blocks are not implemented); their effect is in the merged image.
+Export reports type layers saved as pixels and a selection that is not saved. Fill opacity is read from and written to the `iOpa` block (it was folded into opacity before); layer styles are not written (lost; Photoshop's `lfx2` descriptor is not implemented) and their effects are in the merged image. Adjustment layers are not written (lost; Photoshop's `levl` / `curv` / `hue2` … blocks are not implemented); their effect is in the merged image.
 
 ## 4. Operations
 
@@ -167,6 +169,8 @@ Export reports type layers saved as pixels and a selection that is not saved. Ad
 | `layer.duplicate` | layer | `{name?}` copy placed directly above; a group is copied with its contents (new ids) | — |
 | `layer.move` | layer or group | `{parent: id \| null, index}` moves the node and its contents into `parent` (a group; `null` = top level) at `index` among the parent's children, counted bottom to top after the node has been taken out (`index` = child count → top). Moving a group into itself or its own contents → `INVALID_ARGUMENT` | — |
 | `layer.group` | layer or group | `{name?, empty?: false}` puts a new pass-through group directly above the target and moves the target into it (Layer > Group Layers). With `empty: true` the group is created empty, beside the target | — |
+| `layer.style.set` | raster or text layer | `{style: {drop_shadow?, stroke?, color_overlay?} \| null}` replaces the layer style (§5.12; `null` removes it). Groups and adjustment layers → `UNSUPPORTED` | — |
+| `layer.fill.set` | layer | `{fill}` 0..1, the fill opacity | — |
 | `adjustment.create` | — | `{kind, ...params (§5.7), name?, index?}` new adjustment layer, placed by the `layer.create` rule, with a reveal-all mask (Layer > New Adjustment Layer). Default name = the kind | — |
 | `adjustment.update` | adjustment layer | `{kind, ...params}` replaces the settings; `kind` must stay the same (otherwise, or on another kind of layer, `INVALID_ARGUMENT`); the receipt has `structure: true` | — |
 | `layer.ungroup` | group | `{}` deletes the group node; its children move to its parent in place (not a group → `INVALID_ARGUMENT`) | — |
@@ -205,7 +209,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Ad
 | `layer.rasterize` | text layer | `{}` the layer becomes `raster`, its pixels unchanged | — |
 | `pixels.move` | layer | `{dx, dy, fill?: [r,g,b,a]}` integers; moves the selected pixels §5.9 | — |
 
-Ops that read or write a layer's pixels (`stroke.apply`, `fill.*`, `pixels.*`, `gradient.apply`, `adjust.apply`, `filter.apply`, `layer.transform`, and `selection.wand` / `selection.from_alpha` whatever their `sample`) on a group or an adjustment layer → `INVALID_ARGUMENT` (`"the target is a layer group, which has no pixels"` / `"... an adjustment layer ..."`; their `channel: "mask"` forms still work on an adjustment layer's mask), as does `mask.apply` on an adjustment layer; `mask.add` on a group → `UNSUPPORTED` (group masks are not in v1); `layer.merge_down` with an adjustment layer on either side → `UNSUPPORTED`. `image.place` and `text.create` place the new layer by the `layer.create` rule.
+Ops that read or write a layer's pixels (`stroke.apply`, `fill.*`, `pixels.*`, `gradient.apply`, `adjust.apply`, `filter.apply`, `layer.transform`, and `selection.wand` / `selection.from_alpha` whatever their `sample`) on a group or an adjustment layer → `INVALID_ARGUMENT` (`"the target is a layer group, which has no pixels"` / `"... an adjustment layer ..."`; their `channel: "mask"` forms still work on an adjustment layer's mask), as does `mask.apply` on an adjustment layer; `mask.add` on a group → `UNSUPPORTED` (group masks are not in v1); `layer.merge_down` with an adjustment layer on either side, or onto a layer that has an enabled style, → `UNSUPPORTED`. Merging a styled layer down bakes its effects into the layer below (shadow, then its pixels at `opacity · fill` with the Color Overlay, then the stroke). `image.place` and `text.create` place the new layer by the `layer.create` rule.
 
 Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` too. Rects are document pixels, `{x, y, w, h}`, clipped to the canvas. Several ops with binaries in one request: the binary is `u32 count | (u32 len | bytes) × count`; with one binary op the binary is just that PNG (`binary_index` 0).
 
@@ -363,6 +367,23 @@ The result is un-premultiplied and stored as in §5; a pixel whose stored alpha 
 
 **Page preview.** While the dialog is open the page previews on the GPU with the same passes as above (exact kernel below σ = 2, the same three boxes from σ = 2), on 32-bit float intermediates. At display level 0 with σ ≤ 8 it must match the worker within ±1 (checked by `e2e/filter-golden.sh`). At coarser display levels, or when σ / 2^level > 8, it blurs at a coarser level (at most 4) with σ scaled down and samples bilinearly. That is an approximation. On OK the page commits `filter.apply` and replaces the preview with the worker's pixels in the same frame; there is no local GPU bake.
 
+### 5.12 Layer styles (`layer.style.set`)
+
+`style` = `{drop_shadow?, stroke?, color_overlay?}`; a present effect without `enabled` is enabled, a missing one is off; missing fields take Photoshop's defaults. Colours are `[r, g, b]` 0..255, opacities 0..1, `mode` a §6 blend mode, sizes in document pixels.
+
+| effect | fields (default) |
+|---|---|
+| `drop_shadow` | `color` ([0,0,0]), `opacity` (0.75), `mode` (`multiply`), `angle` (120°, the direction the light comes from, −180..360), `distance` (5, 0..1000), `spread` (0 %, 0..100), `size` (5, 0..250) |
+| `stroke` | `size` (3, 1..250), `position` (`outside` \| `inside` \| `center`), `color` ([0,0,0]), `opacity` (1), `mode` (`normal`) |
+| `color_overlay` | `color` ([255,0,0]), `opacity` (1), `mode` (`normal`) |
+
+The worker derives the effects from the layer's alpha `A` multiplied by its enabled mask (`a = A · m / 255`), with `inside = a ≥ 0.5` and `d_out` / `d_in` the exact Euclidean distances from a pixel to the nearest inside / outside pixel:
+- **stroke** coverage: outside part (size `S`; `S/2` for center) `= inside ? 1 − a : clamp(S − d_out + 1, 0, 1) · (1 − a)`; inside part `= inside ? clamp(S − d_in + 1, 0, 1) · a : 0`; the larger of the two. The stroke raster has the stroke colour and that coverage.
+- **drop shadow**: the shape that casts it is `c = a + stroke · (1 − a)` (the stroke casts it too). A hard choke of `k = round(size · spread / 100)` px: `c' = max(c, clamp(k − d_out + 1, 0, 1))`; then a Gaussian with `σ = (size − k) / 3` (none below 1 px); then the result moves by `(round(−cos θ · distance), round(sin θ · distance))` and is multiplied by `1 − c` at its new place ("Layer Knocks Out Drop Shadow", Photoshop's default). Shadow colour, that coverage.
+- **color overlay**: the layer's pixels recoloured as over an opaque backdrop: `C' = C + (B(C, overlay) − C) · opacity`, alpha unchanged (quantised to 8 bits).
+
+These rasters are cached with the layer and rebuilt only when its pixels, mask or style change; undo/redo reuse them. Photoshop-like, not bit-identical to Photoshop (its blur, choke and anti-aliasing differ in detail).
+
 ## 6. Compositing (display and export)
 
 Layers are composited bottom to top, starting from transparent, in straight-alpha sRGB-encoded values (`blend_space: "srgb-nonlinear"`, the Photoshop default; declared in the snapshot so SPEC-04 M3's "declared space" holds). For a source pixel `(Cs, as)` with `as = A_layer * opacity` over the backdrop `(Cb, ab)`, per the W3C Compositing and Blending Level 1 formulas:
@@ -380,6 +401,8 @@ Co  = ao > 0 ? (as Cs' + ab Cb (1 - as)) / ao : 0
 - **pass-through**: the accumulator starts as a copy of the backdrop, so the children blend with the layers below the group directly. The group's opacity then mixes in premultiplied form: `ao = ab + (ag − ab) · o`, `Co = ao > 0 ? (Cb ab (1 − o) + Cg ag o) / ao : 0`. With `o = 1` this is exactly the children composited onto the backdrop.
 
 Groups nest. The worker (`composite_program` in `layer_tree.cpp`) and the page (`displayProgram` in `core/layerTree.ts`, run by the WGSL composite with a stack of 8 levels) build the same program of layer, begin and end entries, so the display matches `composite.read` within ±1.
+
+**Layer styles.** A styled layer contributes, in order: the shadow raster (opacity `opacity · shadow.opacity`, the shadow's mode, no mask), the layer's pixels (recoloured by an enabled Color Overlay) with opacity `opacity · fill`, its mode and its mask, then the stroke raster (`opacity · stroke.opacity`, the stroke's mode, no mask). Masks already shaped the effects (§5.12). The GPU does the overlay in the shader (float, no 8-bit step), so it matches within ±1.
 
 **Adjustment layers.** At an adjustment layer the colour composited so far `(Cb, ab)` is quantised to 8 bits (`v = floor(clamp(Cb) · 255 + 0.5)`), mapped by its §5.7 adjustment to `f`, and blended back with the layer's mode at coverage `k = opacity · m(x, y) / 255` (`m` = its mask, 255 without one) as if the backdrop were opaque: `Co = Cb + (B(Cb, f) − Cb) · k`, `ao = ab`. Alpha never changes and transparent pixels stay transparent. Inside an isolated group it sees only the group's contents; in a pass-through group, everything below. The GPU computes the same steps; each adjustment matches within ±1, but a later adjustment multiplies an earlier one's ±1 by its slope (a steep curve over Hue/Saturation: measured 3).
 

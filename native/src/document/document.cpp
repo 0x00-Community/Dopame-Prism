@@ -2,6 +2,7 @@
 
 #include "editor/adjust_args.hpp"
 #include "editor/layer_tree.hpp"
+#include "editor/style_args.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -24,7 +25,8 @@ bool same_meta(const Layer &a, const Layer &b) {
   bool text =
       a.text.has_value() == b.text.has_value() && a.text_version == b.text_version && (!a.text || *a.text == *b.text);
   bool adjust = a.adjust.has_value() == b.adjust.has_value() && a.adjust_version == b.adjust_version;
-  return masks && text && adjust && a.name == b.name && a.visible == b.visible && a.opacity == b.opacity &&
+  bool style = a.style.has_value() == b.style.has_value() && a.style_version == b.style_version && a.fill == b.fill;
+  return masks && text && adjust && style && a.name == b.name && a.visible == b.visible && a.opacity == b.opacity &&
          a.blend == b.blend && a.group == b.group && a.pass_through == b.pass_through && a.parent == b.parent;
 }
 
@@ -35,6 +37,29 @@ bool same_mask_values(const Layer &a, const Layer &b) {
     return !a.mask && !b.mask;
   }
   return a.mask->value == b.mask->value && same_selection(a.mask->grid.get(), b.mask->grid.get());
+}
+
+// Rects of the effect rasters that differ between two versions of a layer: the union
+// of where each channel was and is, so the page drops what moved away too.
+void add_effect_rects(Affected &out, const std::string &id, const LayerEffects *before, const LayerEffects *after) {
+  if (before == after) {
+    return;
+  }
+  auto channel = [&](const char *name, bool LayerEffects::*has, Raster LayerEffects::*raster) {
+    IRect r;
+    if (before && before->*has) {
+      r = unite(r, (before->*raster).bounds());
+    }
+    if (after && after->*has) {
+      r = unite(r, (after->*raster).bounds());
+    }
+    if (!r.empty()) {
+      out.effect_rects.emplace_back(id, name, r);
+    }
+  };
+  channel("shadow", &LayerEffects::has_shadow, &LayerEffects::shadow);
+  channel("stroke", &LayerEffects::has_stroke, &LayerEffects::stroke);
+  channel("fill", &LayerEffects::has_fill, &LayerEffects::fill);
 }
 
 bool contains(const std::vector<std::string> &v, const std::string &id) {
@@ -106,6 +131,7 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
     if (!mask_rect.empty()) {
       out.mask_rects.emplace_back(id, mask_rect);
     }
+    add_effect_rects(out, id, before.effects.get(), after.effects.get());
   }
   for (const std::string &id : out.created) {
     const Layer &layer = to.layers[to_index[id]];
@@ -116,6 +142,7 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
     if (layer.mask) {
       out.mask_rects.emplace_back(id, canvas);
     }
+    add_effect_rects(out, id, nullptr, layer.effects.get());
   }
   out.selection = !same_selection(from.selection.get(), to.selection.get());
   return out;
@@ -237,6 +264,10 @@ Json layer_json(const DocState &state, std::size_t i) {
   if (layer.adjust) {
     out["adjustment"] = adjust_json(*layer.adjust);
   }
+  out["fill"] = layer.fill;
+  if (layer.style) {
+    out["style"] = style_json(*layer.style);
+  }
   if (const LayerMask *mask = mask_of(layer)) {
     out["mask"] = Json{{"enabled", mask->enabled}, {"default", mask->value}, {"generation", mask->generation}};
   }
@@ -291,6 +322,9 @@ Json affected_json(const Affected &affected) {
                          {"y", r.second.y},
                          {"w", r.second.w},
                          {"h", r.second.h}});
+  }
+  for (const auto &[id, channel, r] : affected.effect_rects) {
+    rects.push_back(Json{{"layer_id", id}, {"channel", channel}, {"x", r.x}, {"y", r.y}, {"w", r.w}, {"h", r.h}});
   }
   return Json{{"objects", affected.objects},     {"created", affected.created}, {"deleted", affected.deleted},
               {"structure", affected.structure}, {"rects", std::move(rects)},   {"selection", affected.selection}};

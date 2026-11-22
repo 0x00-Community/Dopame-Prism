@@ -7,6 +7,7 @@
 #include "editor/layer_tree.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
+#include "editor/style_args.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -208,6 +209,12 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   if (c.state.layers[idx].adjust || c.state.layers[idx - 1].adjust) {
     fail(StatusCode::Unsupported, "merging adjustment layers is not supported yet");
   }
+  if (c.state.layers[idx - 1].style && c.state.layers[idx - 1].style->any_enabled()) {
+    fail(StatusCode::Unsupported, "merging into a layer with a layer style is not supported yet");
+  }
+  // The upper layer's effects are baked in (shadow, recoloured pixels, stroke), so
+  // they must reflect its pixels as of this op, not the start of the transaction.
+  refresh_effects(c.state, c.pool);
   Layer &upper = c.state.layers[idx];
   Layer &lower = c.state.layers[idx - 1];
   c.touched.insert(lower.id);
@@ -215,13 +222,45 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   IRect rect;
   if (upper.visible && upper.opacity > 0.0) {
     const LayerMask *mask = upper.mask && upper.mask->enabled ? &*upper.mask : nullptr;
-    rect = merge_onto(lower.raster, upper.raster, static_cast<float>(upper.opacity), upper.blend, c.pool,
-                      mask ? mask->grid.get() : nullptr, mask ? mask->value : 255);
+    const LayerEffects *fx = upper.effects.get();
+    const float o = static_cast<float>(upper.opacity);
+    if (fx && fx->has_shadow) {
+      rect = unite(rect, merge_onto(lower.raster, fx->shadow, o * static_cast<float>(upper.style->shadow.opacity),
+                                    upper.style->shadow.mode, c.pool, nullptr, 255));
+    }
+    rect = unite(rect, merge_onto(lower.raster, fx && fx->has_fill ? fx->fill : upper.raster,
+                                  o * static_cast<float>(upper.fill), upper.blend, c.pool,
+                                  mask ? mask->grid.get() : nullptr, mask ? mask->value : 255));
+    if (fx && fx->has_stroke) {
+      rect = unite(rect, merge_onto(lower.raster, fx->stroke, o * static_cast<float>(upper.style->stroke.opacity),
+                                    upper.style->stroke.mode, c.pool, nullptr, 255));
+    }
   }
   add_rect(c, lower.id, rect);
   std::string id = upper.id;
   c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
   forget(c, id);
+}
+
+// Layer > Layer Style: replaces the whole style (null removes it). Groups and
+// adjustment layers have no pixels to derive effects from.
+void op_layer_style_set(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  Layer &layer = c.state.layers[idx];
+  if (layer.group || layer.adjust) {
+    fail(StatusCode::Unsupported, "layer styles on groups and adjustment layers are not supported yet");
+  }
+  if (args.is_object() && args.contains("style") && args["style"].is_null()) {
+    layer.style.reset();
+  } else {
+    layer.style = parse_style(require_field(args, "style"));
+  }
+  ++layer.style_version;
+}
+
+void op_layer_fill_set(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  c.state.layers[idx].fill = get_unit(args, "fill", 1.0, true);
 }
 
 void op_layer_rename(OpContext &c, const Json &op, const Json &args) {
@@ -280,6 +319,10 @@ void add_layer_ops(OpTable &table) {
           {"layer.move", [](OpContext &c, const Json &op, const Json &args) { op_layer_move(c, op, args); }, false},
           {"layer.group", [](OpContext &c, const Json &op, const Json &args) { op_layer_group(c, op, args); }, false},
           {"layer.ungroup", [](OpContext &c, const Json &op, const Json &) { op_layer_ungroup(c, op); }, false},
+          {"layer.style.set", [](OpContext &c, const Json &op, const Json &args) { op_layer_style_set(c, op, args); },
+           false},
+          {"layer.fill.set", [](OpContext &c, const Json &op, const Json &args) { op_layer_fill_set(c, op, args); },
+           false},
           {"layer.rename", [](OpContext &c, const Json &op, const Json &args) { op_layer_rename(c, op, args); }, false},
           {"layer.opacity.set",
            [](OpContext &c, const Json &op, const Json &args) { op_layer_opacity_set(c, op, args); }, false},

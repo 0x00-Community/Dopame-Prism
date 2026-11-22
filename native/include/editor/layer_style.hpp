@@ -1,0 +1,92 @@
+#pragma once
+
+#include "editor/blend.hpp"
+#include "editor/geometry.hpp"
+#include "editor/tile_store.hpp"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace editor {
+
+class Mask;
+class ThreadPool;
+struct LayerMask;
+
+// Layer styles (protocol §5.12): the effects Photoshop calls Drop Shadow, Stroke and
+// Color Overlay. Colours are 8-bit sRGB; opacities 0..1; sizes in document pixels.
+struct DropShadow {
+  bool enabled = false;
+  std::array<std::uint8_t, 3> color{0, 0, 0};
+  double opacity = 0.75;
+  BlendMode mode = BlendMode::Multiply;
+  double angle = 120.0; // degrees; the light comes from this direction
+  int distance = 5;
+  int spread = 0; // percent of size that is a hard choke before the blur
+  int size = 5;
+};
+
+enum class StrokePosition : std::uint8_t { Outside, Inside, Center };
+
+struct StrokeEffect {
+  bool enabled = false;
+  int size = 3;
+  StrokePosition position = StrokePosition::Outside;
+  std::array<std::uint8_t, 3> color{0, 0, 0};
+  double opacity = 1.0;
+  BlendMode mode = BlendMode::Normal;
+};
+
+struct ColorOverlay {
+  bool enabled = false;
+  std::array<std::uint8_t, 3> color{255, 0, 0};
+  double opacity = 1.0;
+  BlendMode mode = BlendMode::Normal;
+};
+
+struct LayerStyle {
+  DropShadow shadow;
+  StrokeEffect stroke;
+  ColorOverlay overlay;
+
+  bool any_enabled() const { return shadow.enabled || stroke.enabled || overlay.enabled; }
+};
+
+// What the effects of one layer look like, derived from its pixels, mask and style.
+// Kept with the layer (shared, immutable) and rebuilt only when `source` no longer
+// matches, so undo/redo and unrelated edits reuse it.
+struct LayerEffects {
+  struct Source {
+    std::vector<TilePtr> tiles;
+    std::shared_ptr<const Mask> mask;
+    int mask_value = 255;
+    bool mask_enabled = false;
+    std::uint64_t style_version = 0;
+    int width = 0;
+    int height = 0;
+    bool operator==(const Source &o) const {
+      return tiles == o.tiles && mask == o.mask && mask_value == o.mask_value && mask_enabled == o.mask_enabled &&
+             style_version == o.style_version && width == o.width && height == o.height;
+    }
+  };
+
+  Source source;
+  Raster shadow; // drop shadow colour and coverage, already offset
+  Raster stroke; // stroke colour and coverage
+  Raster fill;   // the layer's pixels after Color Overlay (only when it is enabled)
+  bool has_shadow = false;
+  bool has_stroke = false;
+  bool has_fill = false;
+};
+
+// Renders the effects of `pixels` (alpha multiplied by an enabled `mask`).
+std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const LayerMask *mask, const LayerStyle &style,
+                                                   LayerEffects::Source source, ThreadPool &pool);
+
+// Exact squared Euclidean distance transform (Felzenszwalb & Huttenlocher) of a
+// w*h grid in place: 0 = feature, a large value elsewhere. Exposed for tests.
+void squared_distance_transform(std::vector<float> &grid, int w, int h, ThreadPool &pool);
+
+}

@@ -1,0 +1,323 @@
+#include "harness.hpp"
+#include "service_env.hpp"
+
+#include "editor/layer_style.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <cmath>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace editor;
+using service_env::Call;
+using service_env::Env;
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+
+struct Doc {
+  Env &env;
+  std::string id;
+  std::uint64_t rev = 0;
+
+  Call commit(Json ops, const Json &extra = Json::object()) {
+    Call c = env.commit(id, rev, std::move(ops), extra);
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  }
+
+  Json nodes() { return env.call("document.snapshot", {{"document_id", id}}).result()["nodes"]; }
+
+  Bytes composite(int level = 0) {
+    Call c = env.call("composite.read", {{"document_id", id}, {"level", level}});
+    return Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  }
+
+  std::array<int, 4> at(int x, int y) {
+    Call c = env.call("composite.read", {{"document_id", id}, {"rect", {{"x", x}, {"y", y}, {"w", 1}, {"h", 1}}}});
+    const std::uint8_t *p = c.binary.bytes();
+    return {p[0], p[1], p[2], p[3]};
+  }
+};
+
+bool near(const std::array<int, 4> &got, std::array<int, 4> want, int tol = 1) {
+  for (int i = 0; i < 4; ++i) {
+    if (std::abs(got[i] - want[i]) > tol) {
+      std::fprintf(stderr, "got %d %d %d %d want %d %d %d %d\n", got[0], got[1], got[2], got[3], want[0], want[1],
+                   want[2], want[3]);
+      return false;
+    }
+  }
+  return true;
+}
+
+int max_diff(const Bytes &a, const Bytes &b) {
+  if (a.size() != b.size()) {
+    return 999;
+  }
+  int worst = 0;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    worst = std::max(worst, std::abs(int(a[i]) - int(b[i])));
+  }
+  return worst;
+}
+
+// White background, a blue 20x20 square at (20, 20) on layer "Square".
+std::string square_doc(Doc &d) {
+  const bool created = d.commit({{{"op", "layer.create"}, {"args", {{"name", "Square"}}}}}).ok();
+  CHECK(created);
+  if (!created) {
+    return "";
+  }
+  const std::string sq = d.nodes()[1]["id"];
+  CHECK(d.commit({{{"op", "fill.apply"},
+                   {"target_id", sq},
+                   {"args", {{"color", {0, 0, 255, 255}}, {"rect", {{"x", 20}, {"y", 20}, {"w", 20}, {"h", 20}}}}}}})
+            .ok());
+  return sq;
+}
+
+Json style_op(const std::string &id, Json style) {
+  return {{{"op", "layer.style.set"}, {"target_id", id}, {"args", {{"style", std::move(style)}}}}};
+}
+
+}
+
+TEST(styles_distance_transform_matches_brute_force) {
+  ThreadPool pool(4);
+  std::mt19937 rng(11);
+  const int w = 37;
+  const int h = 23;
+  std::vector<float> grid(static_cast<std::size_t>(w) * h);
+  std::vector<std::pair<int, int>> features;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const bool f = rng() % 17 == 0;
+      grid[static_cast<std::size_t>(y) * w + x] = f ? 0.0f : 1e20f;
+      if (f) {
+        features.emplace_back(x, y);
+      }
+    }
+  }
+  REQUIRE(!features.empty());
+  squared_distance_transform(grid, w, h, pool);
+  int bad = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      int best = 1 << 30;
+      for (const auto &[fx, fy] : features) {
+        best = std::min(best, (x - fx) * (x - fx) + (y - fy) * (y - fy));
+      }
+      if (std::abs(grid[static_cast<std::size_t>(y) * w + x] - static_cast<float>(best)) > 1e-3f) {
+        ++bad;
+      }
+    }
+  }
+  CHECK_EQ(bad, 0);
+}
+
+TEST(styles_stroke_shadow_overlay_and_fill) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d);
+  const Bytes plain = d.composite();
+
+  // Outside stroke, 3 px red: covers 1..3 px outside the square, not 4+, not inside.
+  Call set = d.commit(
+      style_op(sq, {{"stroke", {{"enabled", true}, {"size", 3}, {"color", {255, 0, 0}}, {"position", "outside"}}}}));
+  REQUIRE(set.ok());
+  CHECK(set.result()["affected"]["structure"].get<bool>());
+  bool stroke_rect = false;
+  for (const Json &r : set.result()["affected"]["rects"]) {
+    stroke_rect = stroke_rect || r.value("channel", "") == "stroke";
+  }
+  CHECK(stroke_rect);
+  CHECK(near(d.at(17, 30), {255, 0, 0, 255}));
+  CHECK(near(d.at(19, 30), {255, 0, 0, 255}));
+  CHECK(near(d.at(16, 30), {255, 255, 255, 255}));
+  CHECK(near(d.at(20, 30), {0, 0, 255, 255}));
+  CHECK_EQ(d.nodes()[1]["style"]["stroke"]["size"].get<int>(), 3);
+  Call read = env.call("layer.read", {{"document_id", d.id},
+                                      {"layer_id", sq},
+                                      {"channel", "stroke"},
+                                      {"rect", {{"x", 18}, {"y", 30}, {"w", 1}, {"h", 1}}}});
+  REQUIRE(read.ok());
+  CHECK_EQ(int(read.binary.bytes()[3]), 255);
+  CHECK_EQ(env.call("layer.read", {{"document_id", d.id}, {"layer_id", sq}, {"channel", "bogus"}}).code(),
+           std::string("INVALID_ARGUMENT"));
+
+  // Inside and center.
+  REQUIRE(d.commit(style_op(sq, {{"stroke", {{"size", 3}, {"color", {255, 0, 0}}, {"position", "inside"}}}})).ok());
+  CHECK(near(d.at(21, 30), {255, 0, 0, 255}));
+  CHECK(near(d.at(24, 30), {0, 0, 255, 255}));
+  CHECK(near(d.at(18, 30), {255, 255, 255, 255}));
+  REQUIRE(d.commit(style_op(sq, {{"stroke", {{"size", 4}, {"color", {255, 0, 0}}, {"position", "center"}}}})).ok());
+  CHECK(near(d.at(18, 30), {255, 0, 0, 255}));
+  CHECK(near(d.at(21, 30), {255, 0, 0, 255}));
+  CHECK(near(d.at(23, 30), {0, 0, 255, 255}));
+
+  // Hard drop shadow straight down (light from above): black below the square.
+  REQUIRE(d.commit(style_op(sq, {{"drop_shadow",
+                                  {{"color", {0, 0, 0}},
+                                   {"opacity", 1.0},
+                                   {"mode", "normal"},
+                                   {"angle", 90},
+                                   {"distance", 10},
+                                   {"size", 0}}}}))
+              .ok());
+  CHECK(near(d.at(30, 45), {0, 0, 0, 255}));
+  CHECK(near(d.at(30, 52), {255, 255, 255, 255}));
+  CHECK(near(d.at(30, 30), {0, 0, 255, 255}));
+  // The stroke casts the shadow too: 4 px of stroke below the square, then 10 px down.
+  REQUIRE(d.commit(style_op(sq, {{"stroke", {{"size", 4}, {"color", {255, 0, 0}}}},
+                                 {"drop_shadow",
+                                  {{"color", {0, 0, 0}},
+                                   {"opacity", 1.0},
+                                   {"mode", "normal"},
+                                   {"angle", 90},
+                                   {"distance", 10},
+                                   {"size", 0}}}}))
+              .ok());
+  CHECK(near(d.at(30, 42), {255, 0, 0, 255}));
+  CHECK(near(d.at(30, 52), {0, 0, 0, 255}));
+  CHECK(near(d.at(30, 55), {255, 255, 255, 255}));
+  // Soft: the shadow fades with distance from the edge.
+  REQUIRE(
+      d.commit(style_op(sq, {{"drop_shadow",
+                              {{"opacity", 1.0}, {"mode", "normal"}, {"angle", 90}, {"distance", 10}, {"size", 9}}}}))
+          .ok());
+  const int a = d.at(30, 44)[0];
+  const int b = d.at(30, 49)[0];
+  const int c = d.at(30, 54)[0];
+  CHECK(a < b);
+  CHECK(b < c);
+
+  // Color overlay at 50%: the square's blue mixes halfway to green.
+  REQUIRE(d.commit(style_op(sq, {{"color_overlay", {{"color", {0, 255, 0}}, {"opacity", 0.5}}}})).ok());
+  CHECK(near(d.at(30, 30), {0, 128, 128, 255}));
+
+  // Fill 0 hides the pixels, not the effects.
+  REQUIRE(
+      d.commit(style_op(sq, {{"stroke", {{"size", 3}, {"color", {255, 0, 0}}}},
+                             {"drop_shadow",
+                              {{"opacity", 1.0}, {"mode", "normal"}, {"angle", 120}, {"distance", 4}, {"size", 2}}}}))
+          .ok());
+  REQUIRE(d.commit({{{"op", "layer.fill.set"}, {"target_id", sq}, {"args", {{"fill", 0.0}}}}}).ok());
+  CHECK(near(d.at(30, 30), {255, 255, 255, 255})); // the shadow is knocked out under the layer
+  CHECK(d.at(30, 44)[0] < 16);                     // and still there outside it
+  CHECK(near(d.at(18, 30), {255, 0, 0, 255}));
+  CHECK_EQ(d.nodes()[1]["fill"].get<double>(), 0.0);
+  REQUIRE(d.commit({{{"op", "layer.fill.set"}, {"target_id", sq}, {"args", {{"fill", 1.0}}}}}).ok());
+
+  // Effects follow pixel edits and undo.
+  const Bytes stroked = d.composite();
+  REQUIRE(d.commit({{{"op", "fill.apply"},
+                     {"target_id", sq},
+                     {"args", {{"color", {0, 0, 255, 255}}, {"rect", {{"x", 50}, {"y", 50}, {"w", 6}, {"h", 6}}}}}}})
+              .ok());
+  CHECK(near(d.at(48, 52), {255, 0, 0, 255}));
+  REQUIRE(env.call("edit.undo", {{"document_id", d.id}, {"expected_revision", d.rev}}).ok());
+  ++d.rev;
+  CHECK(d.composite() == stroked);
+
+  // A mask that hides the right half: the stroke follows the visible shape.
+  REQUIRE(d.commit({{{"op", "mask.add"}, {"target_id", sq}},
+                    {{"op", "fill.apply"},
+                     {"target_id", sq},
+                     {"args",
+                      {{"channel", "mask"},
+                       {"color", {0, 0, 0, 255}},
+                       {"rect", {{"x", 30}, {"y", 0}, {"w", 34}, {"h", 64}}}}}}})
+              .ok());
+  CHECK(near(d.at(31, 30), {255, 0, 0, 255}));
+  CHECK(near(d.at(41, 30), {255, 255, 255, 255}));
+
+  // Display levels include the effects.
+  CHECK(d.composite(1) != Bytes(d.composite(1).size(), 255));
+
+  // Removing the style restores the plain composite (mask aside).
+  REQUIRE(d.commit({{{"op", "mask.delete"}, {"target_id", sq}}}).ok());
+  REQUIRE(d.commit(style_op(sq, nullptr)).ok());
+  CHECK(max_diff(d.composite(), plain) == 0);
+  CHECK(!d.nodes()[1].contains("style"));
+}
+
+TEST(styles_merge_down_amend_and_refusals) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d);
+  REQUIRE(d.commit(style_op(sq, {{"drop_shadow", {{"angle", 135}, {"distance", 6}, {"size", 6}}},
+                                 {"stroke", {{"size", 2}, {"color", {250, 200, 0}}}},
+                                 {"color_overlay", {{"color", {20, 160, 60}}, {"opacity", 0.7}}}}))
+              .ok());
+  REQUIRE(d.commit({{{"op", "layer.opacity.set"}, {"target_id", sq}, {"args", {{"opacity", 0.8}}}},
+                    {{"op", "layer.fill.set"}, {"target_id", sq}, {"args", {{"fill", 0.6}}}}})
+              .ok());
+  const Bytes styled = d.composite();
+  REQUIRE(d.commit({{{"op", "layer.merge_down"}, {"target_id", sq}}}).ok());
+  CHECK(d.nodes().size() == std::size_t{1});
+  CHECK(max_diff(d.composite(), styled) <= 1);
+  REQUIRE(env.call("edit.undo", {{"document_id", d.id}, {"expected_revision", d.rev}}).ok());
+  ++d.rev;
+
+  // amend: a dialog's previews collapse into one history step.
+  const std::size_t cursor = env.call("history.list", {{"document_id", d.id}}).result()["cursor"];
+  const Bytes before = d.composite();
+  for (int size : {3, 5, 8}) {
+    REQUIRE(d.commit(style_op(sq, {{"stroke", {{"size", size}, {"color", {255, 0, 0}}}}}),
+                     {{"label", "Layer Style"}, {"amend", true}})
+                .ok());
+  }
+  Json listed = env.call("history.list", {{"document_id", d.id}}).result();
+  CHECK_EQ(listed["cursor"].get<std::size_t>(), cursor + 1);
+  CHECK_EQ(listed["entries"].size(), cursor + 1);
+  CHECK_EQ(d.nodes()[1]["style"]["stroke"]["size"].get<int>(), 8);
+  REQUIRE(env.call("edit.undo", {{"document_id", d.id}, {"expected_revision", d.rev}}).ok());
+  ++d.rev;
+  CHECK(d.composite() == before);
+
+  CHECK_EQ(d.commit(style_op(sq, {{"stroke", {{"size", 0}}}})).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(d.commit(style_op(sq, {{"stroke", {{"position", "around"}}}})).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(d.commit(style_op(sq, {{"drop_shadow", {{"mode", "glow"}}}})).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(d.commit({{{"op", "layer.fill.set"}, {"target_id", sq}, {"args", {{"fill", 1.5}}}}}).code(),
+           std::string("INVALID_ARGUMENT"));
+  REQUIRE(d.commit({{{"op", "layer.group"}, {"target_id", sq}}}).ok());
+  CHECK_EQ(d.commit(style_op(d.nodes()[2]["id"], {{"stroke", {{"size", 2}}}})).code(), std::string("UNSUPPORTED"));
+  REQUIRE(d.commit({{{"op", "adjustment.create"}, {"args", {{"kind", "invert"}}}}}).ok());
+  CHECK_EQ(d.commit(style_op(d.nodes().back()["id"], {{"stroke", {{"size", 2}}}})).code(), std::string("UNSUPPORTED"));
+}
+
+TEST(styles_fill_opacity_round_trips_through_psd) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d);
+  REQUIRE(d.commit({{{"op", "layer.fill.set"}, {"target_id", sq}, {"args", {{"fill", 0.6}}}},
+                    {{"op", "layer.opacity.set"}, {"target_id", sq}, {"args", {{"opacity", 0.8}}}}})
+              .ok());
+  REQUIRE(d.commit(style_op(sq, {{"stroke", {{"size", 2}}}})).ok());
+  Call exported = env.call("document.export", {{"document_id", d.id}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  CHECK(exported.result()["export_report"]["lost"].dump().find("layer style") != std::string::npos);
+  std::vector<std::uint8_t> file;
+  const std::size_t size = exported.result()["size"];
+  for (std::size_t at = 0; at < size; at += 300000) {
+    Call r = env.call("asset.read", {{"asset_id", exported.result()["asset_id"]}, {"offset", at}, {"length", 300000}});
+    file.insert(file.end(), r.binary.bytes(), r.binary.bytes() + r.binary.size);
+  }
+  Call begun = env.call("asset.begin", {{"name", "f.psd"}, {"size", file.size()}});
+  const std::string asset = begun.result()["asset_id"];
+  env.call("asset.chunk", {{"asset_id", asset}, {"offset", 0}}, file);
+  env.call("asset.commit", {{"asset_id", asset}});
+  Call opened = env.call("document.open", {{"asset_id", asset}});
+  REQUIRE(opened.ok());
+  const Json node = opened.result()["nodes"][1];
+  CHECK(std::abs(node["fill"].get<double>() - 153.0 / 255.0) < 1e-9);
+  CHECK(std::abs(node["opacity"].get<double>() - 204.0 / 255.0) < 1e-9);
+}

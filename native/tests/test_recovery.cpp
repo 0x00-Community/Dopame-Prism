@@ -274,7 +274,7 @@ TEST(recovery_refuses_a_journal_whose_tiles_are_missing) {
   CHECK(s.call("journal.list", Json::object()).result()["journals"].size() == 1);
 }
 
-TEST(recovery_keeps_groups_and_adjustment_layers) {
+TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
   Env env;
   Json snap = env.create(64, 48);
   std::string doc = snap["document_id"];
@@ -302,6 +302,15 @@ TEST(recovery_keeps_groups_and_adjustment_layers) {
   REQUIRE(commit({{{"op", "adjustment.update"},
                    {"target_id", adj},
                    {"args", {{"kind", "hue_saturation"}, {"hue", -60}, {"saturation", 30}, {"lightness", -10}}}}}));
+  REQUIRE(commit({{{"op", "layer.create"}, {"args", {{"name", "Styled"}, {"index", 1}}}}}));
+  const std::string styled = nodes()[1]["id"];
+  REQUIRE(commit({{{"op", "fill.apply"},
+                   {"target_id", styled},
+                   {"args", {{"color", {200, 30, 30, 255}}, {"rect", {{"x", 20}, {"y", 10}, {"w", 20}, {"h", 20}}}}}},
+                  {{"op", "layer.style.set"},
+                   {"target_id", styled},
+                   {"args", {{"style", {{"drop_shadow", {{"distance", 4}, {"size", 4}}}, {"stroke", {{"size", 2}}}}}}}},
+                  {{"op", "layer.fill.set"}, {"target_id", styled}, {"args", {{"fill", 0.4}}}}}));
   Expected before = capture(env, doc);
 
   Stack second(env.dir);
@@ -309,8 +318,10 @@ TEST(recovery_keeps_groups_and_adjustment_layers) {
   REQUIRE(rec.ok());
   Expected after = capture(second, rec.result()["document_id"].get<std::string>());
   CHECK(same_state(before, after));
-  REQUIRE(after.nodes.size() == 3);
-  CHECK_EQ(after.nodes[1]["adjustment"], before.nodes[1]["adjustment"]);
-  CHECK_EQ(after.nodes[1]["parent_id"], before.nodes[1]["parent_id"]);
-  CHECK_EQ(after.nodes[2]["kind"].get<std::string>(), std::string("group"));
+  REQUIRE(after.nodes.size() == 4);
+  CHECK_EQ(after.nodes[1]["style"], before.nodes[1]["style"]);
+  CHECK_EQ(after.nodes[1]["fill"], before.nodes[1]["fill"]);
+  CHECK_EQ(after.nodes[2]["adjustment"], before.nodes[2]["adjustment"]);
+  CHECK_EQ(after.nodes[2]["parent_id"], before.nodes[2]["parent_id"]);
+  CHECK_EQ(after.nodes[3]["kind"].get<std::string>(), std::string("group"));
 }

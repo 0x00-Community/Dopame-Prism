@@ -876,6 +876,11 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     for (std::uint32_t i = luni; i < padded; ++i) {
       x.push_back(0);
     }
+    if (layer.fill != 255) {
+      x.insert(x.end(), {'8', 'B', 'I', 'M', 'i', 'O', 'p', 'a'});
+      put32(4);
+      x.insert(x.end(), {layer.fill, 0, 0, 0});
+    }
     if (layer.section != PsdSection::None) {
       x.insert(x.end(), {'8', 'B', 'I', 'M', 'l', 's', 'c', 't'});
       put32(12);

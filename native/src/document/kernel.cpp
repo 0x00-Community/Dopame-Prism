@@ -639,15 +639,28 @@ Reply Kernel::layer_read(const Json &payload) {
     fail(StatusCode::NotFound, "layer " + layer_id + " not found");
   }
   const Layer &layer = doc.state.layers[static_cast<std::size_t>(idx)];
+  // channel: the layer's own pixels, or one of its derived effect rasters
+  // (protocol §5.12); an effect the layer does not have reads as transparent.
+  const std::string channel = get_string_or(payload, "channel", "pixels");
+  const LayerEffects *fx = layer.effects.get();
+  const Raster *source = &layer.raster;
+  if (channel == "shadow" || channel == "stroke" || channel == "fill") {
+    const bool has = fx && (channel == "shadow" ? fx->has_shadow : channel == "stroke" ? fx->has_stroke : fx->has_fill);
+    source = !has ? nullptr : channel == "shadow" ? &fx->shadow : channel == "stroke" ? &fx->stroke : &fx->fill;
+  } else if (channel != "pixels") {
+    fail(StatusCode::InvalidArgument, "channel must be pixels, shadow, stroke or fill");
+  }
   const int level = parse_level(payload);
   IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
   check_output_size(rect);
   Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
-  if (level == 0) {
-    read_pixels(layer.raster, rect, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
+  if (!source) {
+    std::memset(blob.bytes(), 0, blob.size);
+  } else if (level == 0) {
+    read_pixels(*source, rect, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
   } else {
-    read_level_rgba(layer.raster, rect, level, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
+    read_level_rgba(*source, rect, level, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
   }
   Json result = read_result(rect);
   result["generation"] = layer.generation;
@@ -679,7 +692,7 @@ Reply Kernel::composite_read(const Json &payload) {
       }
       const Layer &l = doc.state.layers[c.index];
       if (c.op == CompositeOp::Layer) {
-        read_level_rgba(l.raster, rect, level, rgba.data(), stride, pool_);
+        read_level_rgba(*c.raster, rect, level, rgba.data(), stride, pool_);
         rasters.emplace_back(rect.right(), rect.bottom());
         write_pixels(rasters.back(), rect.x, rect.y, rgba.data(), rect.w, rect.h, stride, pool_);
         c.raster = &rasters.back();
@@ -804,6 +817,22 @@ Reply Kernel::validate(const Json &payload, const std::vector<std::uint8_t> &bin
   return {Json{{"warnings", outcome.warnings}}, {}};
 }
 
+namespace {
+
+// Rects an amended history step must report on undo/redo: both steps' changes.
+void merge_rects(PixelRects &into, const PixelRects &from) {
+  for (const auto &[id, rect] : from) {
+    auto it = into.find(id);
+    if (it == into.end()) {
+      into.emplace(id, rect);
+    } else {
+      it->second = unite(it->second, rect);
+    }
+  }
+}
+
+}
+
 Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binary) {
   Document &doc = document_for(payload);
   const Json &tx = require_object(payload, "transaction");
@@ -853,8 +882,23 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   static_assert(std::is_nothrow_move_assignable<DocState>::value, "commit must not throw after the journal append");
   static_assert(std::is_nothrow_move_constructible<HistoryEntry>::value,
                 "commit must not throw after the journal append");
-  entry.before = std::move(doc.state);
-  doc.history.resize(doc.cursor);
+  // amend (a dialog previewing through commits): the step replaces the previous
+  // one when that has the same label and origin, so one undo returns to the state
+  // before the first preview. The revision still advances.
+  const bool amend = get_bool_or(tx, "amend", false) && doc.cursor > 0 &&
+                     doc.history[doc.cursor - 1].label == entry.label &&
+                     doc.history[doc.cursor - 1].origin == entry.origin;
+  if (amend) {
+    HistoryEntry &last = doc.history[doc.cursor - 1];
+    merge_rects(entry.pixel_rects, last.pixel_rects);
+    merge_rects(entry.mask_rects, last.mask_rects);
+    entry.touched.insert(last.touched.begin(), last.touched.end());
+    entry.before = std::move(last.before);
+    doc.history.resize(doc.cursor - 1);
+  } else {
+    entry.before = std::move(doc.state);
+    doc.history.resize(doc.cursor);
+  }
   doc.history.push_back(std::move(entry));
   doc.cursor = doc.history.size();
   doc.state = std::move(outcome.state);
@@ -862,6 +906,7 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   doc.generation_clock = clock;
 
   Json receipt{{"transaction_id", header.transaction_id},
+               {"amended", amend},
                {"revision", revision},
                {"journal_id", journal_id(revision)},
                {"affected", affected_json(affected)},
