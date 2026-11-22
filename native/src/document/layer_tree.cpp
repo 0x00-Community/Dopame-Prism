@@ -206,6 +206,16 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       s.index = i;
       out.push_back(s);
     }
+    if (fx && fx->has_bevel && l.style) {
+      CompositeLayer s{&fx->bevel_shadow, static_cast<float>(l.opacity * l.style->bevel.shadow_opacity),
+                       l.style->bevel.shadow_mode};
+      s.index = i;
+      out.push_back(s);
+      CompositeLayer hl{&fx->bevel_highlight, static_cast<float>(l.opacity * l.style->bevel.highlight_opacity),
+                        l.style->bevel.highlight_mode};
+      hl.index = i;
+      out.push_back(hl);
+    }
     if (fx && fx->has_stroke && l.style) {
       CompositeLayer s{&fx->stroke, static_cast<float>(l.opacity * l.style->stroke.opacity), l.style->stroke.mode};
       s.index = i;

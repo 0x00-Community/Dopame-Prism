@@ -139,6 +139,53 @@ LayerStyle parse_style(const Json &style) {
   out.inner_glow.choke = int_in(iglow, "choke", 0, 100, out.inner_glow.choke);
   out.inner_glow.size = int_in(iglow, "size", 0, 250, out.inner_glow.size);
 
+  const Json &bevel = effect(style, "bevel_emboss");
+  out.bevel.enabled = get_bool_or(bevel, "enabled", has_field(style, "bevel_emboss"));
+  const std::string bstyle = get_string_or(bevel, "style", "inner_bevel");
+  if (bstyle == "inner_bevel") {
+    out.bevel.style = BevelStyle::Inner;
+  } else if (bstyle == "outer_bevel") {
+    out.bevel.style = BevelStyle::Outer;
+  } else if (bstyle == "emboss") {
+    out.bevel.style = BevelStyle::Emboss;
+  } else if (bstyle == "pillow_emboss") {
+    out.bevel.style = BevelStyle::Pillow;
+  } else {
+    fail(StatusCode::InvalidArgument, "bevel_emboss.style: must be inner_bevel, outer_bevel, emboss or pillow_emboss");
+  }
+  out.bevel.depth = int_in(bevel, "depth", 1, 1000, out.bevel.depth);
+  const std::string direction = get_string_or(bevel, "direction", "up");
+  if (direction != "up" && direction != "down") {
+    fail(StatusCode::InvalidArgument, "bevel_emboss.direction: must be up or down");
+  }
+  out.bevel.up = direction == "up";
+  out.bevel.size = int_in(bevel, "size", 0, 250, out.bevel.size);
+  out.bevel.soften = int_in(bevel, "soften", 0, 16, out.bevel.soften);
+  out.bevel.angle = has_field(bevel, "angle") ? get_number(bevel, "angle") : out.bevel.angle;
+  if (out.bevel.angle < -180.0 || out.bevel.angle > 360.0) {
+    fail(StatusCode::InvalidArgument, "bevel_emboss.angle: must be in [-180, 360]");
+  }
+  out.bevel.altitude = has_field(bevel, "altitude") ? get_number(bevel, "altitude") : out.bevel.altitude;
+  if (out.bevel.altitude < 0.0 || out.bevel.altitude > 90.0) {
+    fail(StatusCode::InvalidArgument, "bevel_emboss.altitude: must be in [0, 90]");
+  }
+  out.bevel.highlight_color = color_of(bevel, "highlight_color", out.bevel.highlight_color);
+  out.bevel.highlight_opacity = get_unit(bevel, "highlight_opacity", out.bevel.highlight_opacity, false);
+  if (has_field(bevel, "highlight_mode")) {
+    const std::string name = get_string(bevel, "highlight_mode");
+    if (!parse_blend_mode(name, out.bevel.highlight_mode)) {
+      fail(StatusCode::InvalidArgument, "highlight_mode: unknown blend mode " + name);
+    }
+  }
+  out.bevel.shadow_color = color_of(bevel, "shadow_color", out.bevel.shadow_color);
+  out.bevel.shadow_opacity = get_unit(bevel, "shadow_opacity", out.bevel.shadow_opacity, false);
+  if (has_field(bevel, "shadow_mode")) {
+    const std::string name = get_string(bevel, "shadow_mode");
+    if (!parse_blend_mode(name, out.bevel.shadow_mode)) {
+      fail(StatusCode::InvalidArgument, "shadow_mode: unknown blend mode " + name);
+    }
+  }
+
   const Json &grad = effect(style, "gradient_overlay");
   out.gradient.enabled = get_bool_or(grad, "enabled", has_field(style, "gradient_overlay"));
   out.gradient.from = color_of(grad, "from", out.gradient.from);
@@ -221,7 +268,25 @@ Json style_json(const LayerStyle &s) {
                 {"style", s.gradient.style == GradientStyle::Linear ? "linear" : "radial"},
                 {"angle", s.gradient.angle},
                 {"scale", s.gradient.scale},
-                {"reverse", s.gradient.reverse}}}};
+                {"reverse", s.gradient.reverse}}},
+              {"bevel_emboss",
+               {{"enabled", s.bevel.enabled},
+                {"style", s.bevel.style == BevelStyle::Inner    ? "inner_bevel"
+                          : s.bevel.style == BevelStyle::Outer  ? "outer_bevel"
+                          : s.bevel.style == BevelStyle::Emboss ? "emboss"
+                                                                : "pillow_emboss"},
+                {"depth", s.bevel.depth},
+                {"direction", s.bevel.up ? "up" : "down"},
+                {"size", s.bevel.size},
+                {"soften", s.bevel.soften},
+                {"angle", s.bevel.angle},
+                {"altitude", s.bevel.altitude},
+                {"highlight_color", color_json(s.bevel.highlight_color)},
+                {"highlight_mode", blend_mode_name(s.bevel.highlight_mode)},
+                {"highlight_opacity", s.bevel.highlight_opacity},
+                {"shadow_color", color_json(s.bevel.shadow_color)},
+                {"shadow_mode", blend_mode_name(s.bevel.shadow_mode)},
+                {"shadow_opacity", s.bevel.shadow_opacity}}}};
 }
 
 void refresh_effects(DocState &state, ThreadPool &pool) {

@@ -74,6 +74,28 @@ struct InnerGlow {
   int size = 5;
 };
 
+// Bevel & Emboss (Smooth technique): a height profile from the distance to the shape's
+// edge, lit from `angle` / `altitude`; slopes facing the light get the highlight,
+// slopes facing away the shadow.
+enum class BevelStyle : std::uint8_t { Inner, Outer, Emboss, Pillow };
+
+struct BevelEmboss {
+  bool enabled = false;
+  BevelStyle style = BevelStyle::Inner;
+  int depth = 100; // percent, 1..1000
+  bool up = true;
+  int size = 5;
+  int soften = 0;
+  double angle = 120.0;
+  double altitude = 30.0;
+  std::array<std::uint8_t, 3> highlight_color{255, 255, 255};
+  BlendMode highlight_mode = BlendMode::Screen;
+  double highlight_opacity = 0.75;
+  std::array<std::uint8_t, 3> shadow_color{0, 0, 0};
+  BlendMode shadow_mode = BlendMode::Multiply;
+  double shadow_opacity = 0.75;
+};
+
 // Gradient Overlay: a two-colour gradient over the layer's pixels, aligned with the
 // layer's bounds (Photoshop's "Align with Layer"). Applied before Color Overlay.
 enum class GradientStyle : std::uint8_t { Linear, Radial };
@@ -109,10 +131,11 @@ struct LayerStyle {
   InnerShadow inner;
   InnerGlow inner_glow;
   GradientOverlay gradient;
+  BevelEmboss bevel;
 
   bool any_enabled() const {
     return shadow.enabled || stroke.enabled || overlay.enabled || glow.enabled || inner.enabled || inner_glow.enabled ||
-           gradient.enabled;
+           gradient.enabled || bevel.enabled;
   }
 };
 
@@ -135,18 +158,21 @@ struct LayerEffects {
   };
 
   Source source;
-  Raster shadow;     // drop shadow colour and coverage, already offset
-  Raster stroke;     // stroke colour and coverage
-  Raster fill;       // the layer's pixels after Gradient and Color Overlay (when either is on)
-  Raster glow;       // outer glow colour and coverage, behind the layer
-  Raster inner;      // inner shadow colour and coverage, already inside the shape
-  Raster inner_glow; // inner glow colour and coverage, inside the shape
+  Raster shadow;          // drop shadow colour and coverage, already offset
+  Raster stroke;          // stroke colour and coverage
+  Raster fill;            // the layer's pixels after Gradient and Color Overlay (when either is on)
+  Raster glow;            // outer glow colour and coverage, behind the layer
+  Raster inner;           // inner shadow colour and coverage, already inside the shape
+  Raster inner_glow;      // inner glow colour and coverage, inside the shape
+  Raster bevel_highlight; // bevel highlight colour and coverage
+  Raster bevel_shadow;    // bevel shadow colour and coverage
   bool has_shadow = false;
   bool has_stroke = false;
   bool has_fill = false;
   bool has_glow = false;
   bool has_inner = false;
   bool has_inner_glow = false;
+  bool has_bevel = false;
 };
 
 // Renders the effects of `pixels` (alpha multiplied by an enabled `mask`).

@@ -298,7 +298,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
   }
   const IRect bounds = pixels.bounds();
   if (bounds.empty() || (!style.shadow.enabled && !style.stroke.enabled && !style.glow.enabled &&
-                         !style.inner.enabled && !style.inner_glow.enabled)) {
+                         !style.inner.enabled && !style.inner_glow.enabled && !style.bevel.enabled)) {
     return fx;
   }
   int margin = 2;
@@ -310,6 +310,9 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
   }
   if (style.stroke.enabled) {
     margin = std::max(margin, style.stroke.size + 2);
+  }
+  if (style.bevel.enabled && style.bevel.style != BevelStyle::Inner) {
+    margin = std::max(margin, style.bevel.size + style.bevel.soften + 4);
   }
   const IRect canvas{0, 0, width, height};
   const IRect r =
@@ -471,6 +474,74 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     }
     fx->inner_glow = coverage_raster(cov, r, width, height, g.color, pool);
     fx->has_inner_glow = true;
+  }
+  if (style.bevel.enabled) {
+    // Height profile from the signed distance to the edge (positive inside).
+    const BevelEmboss &b = style.bevel;
+    const float size = static_cast<float>(std::max(b.size, 1));
+    const std::vector<float> din = distances(alpha, r.w, r.h, false, pool);
+    const std::vector<float> dout = distances(alpha, r.w, r.h, true, pool);
+    std::vector<float> h(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      const float s = alpha[i] >= 0.5f ? din[i] - 0.5f : 0.5f - dout[i];
+      float v = 0.0f;
+      switch (b.style) {
+      case BevelStyle::Inner:
+        v = std::clamp(s / size, 0.0f, 1.0f);
+        break;
+      case BevelStyle::Outer:
+        v = std::clamp(1.0f + s / size, 0.0f, 1.0f);
+        break;
+      case BevelStyle::Emboss:
+        v = std::clamp(0.5f + s / size, 0.0f, 1.0f);
+        break;
+      case BevelStyle::Pillow:
+        v = std::min(std::fabs(s), size / 2.0f) / (size / 2.0f) - 1.0f;
+        break;
+      }
+      h[i] = v * size * static_cast<float>(b.depth) / 100.0f * (b.up ? 1.0f : -1.0f);
+    }
+    // "Smooth" rounds the profile; Soften blurs it further.
+    const double sigma = std::sqrt(std::pow(size / 4.0, 2.0) + std::pow(static_cast<double>(b.soften), 2.0));
+    if (sigma >= 0.5) {
+      gaussian_like_blur(h, r.w, r.h, sigma, pool);
+    }
+    const double th = b.angle * kPi / 180.0;
+    const double ph = b.altitude * kPi / 180.0;
+    const float lx = static_cast<float>(std::cos(ph) * std::cos(th));
+    const float ly = static_cast<float>(-std::cos(ph) * std::sin(th));
+    const float lz = static_cast<float>(std::sin(ph));
+    std::vector<float> hi(n, 0.0f);
+    std::vector<float> lo(n, 0.0f);
+    auto at = [&](int x, int y) {
+      x = std::clamp(x, 0, r.w - 1);
+      y = std::clamp(y, 0, r.h - 1);
+      return h[static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x)];
+    };
+    for (int y = 0; y < r.h; ++y) {
+      for (int x = 0; x < r.w; ++x) {
+        const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x);
+        // Where the effect shows: inside for an inner bevel, outside for an outer one.
+        const float region = b.style == BevelStyle::Inner   ? alpha[i]
+                             : b.style == BevelStyle::Outer ? 1.0f - alpha[i]
+                                                            : 1.0f;
+        if (region <= 0.0f) {
+          continue;
+        }
+        const float gx = (at(x + 1, y) - at(x - 1, y)) * 0.5f;
+        const float gy = (at(x, y + 1) - at(x, y - 1)) * 0.5f;
+        const float len = std::sqrt(gx * gx + gy * gy + 1.0f);
+        const float shade = (-gx * lx - gy * ly + lz) / len;
+        if (shade > lz) {
+          hi[i] = std::clamp((shade - lz) / std::max(1.0f - lz, 1e-3f), 0.0f, 1.0f) * region;
+        } else {
+          lo[i] = std::clamp((lz - shade) / std::max(lz, 1e-3f), 0.0f, 1.0f) * region;
+        }
+      }
+    }
+    fx->bevel_highlight = coverage_raster(hi, r, width, height, b.highlight_color, pool);
+    fx->bevel_shadow = coverage_raster(lo, r, width, height, b.shadow_color, pool);
+    fx->has_bevel = true;
   }
 
   return fx;

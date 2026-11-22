@@ -473,3 +473,64 @@ TEST(styles_inner_glow_and_gradient_overlay) {
   REQUIRE(d.commit({{{"op", "layer.merge_down"}, {"target_id", sq}, {"args", Json::object()}}}).ok());
   CHECK(max_diff(before, d.composite()) <= 1);
 }
+
+TEST(styles_bevel_and_emboss) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d); // blue 20x20 at (20, 20)
+  auto alpha = [&](const char *name, int x, int y) {
+    Call c = env.call("layer.read", {{"document_id", d.id},
+                                     {"layer_id", sq},
+                                     {"channel", name},
+                                     {"rect", {{"x", x}, {"y", y}, {"w", 1}, {"h", 1}}}});
+    return static_cast<int>(c.binary.bytes()[3]);
+  };
+
+  // Inner bevel, light from 120 degrees (upper left): the left and top edges catch the
+  // highlight, the right and bottom ones the shadow; the flat middle neither.
+  REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 6}}}})).ok());
+  CHECK(alpha("bevel_highlight", 21, 30) > 60);
+  CHECK(alpha("bevel_highlight", 30, 21) > 60);
+  CHECK_EQ(alpha("bevel_shadow", 21, 30), 0);
+  CHECK(alpha("bevel_shadow", 38, 30) > 60);
+  CHECK(alpha("bevel_shadow", 30, 38) > 60);
+  CHECK_EQ(alpha("bevel_highlight", 38, 30), 0);
+  CHECK(alpha("bevel_highlight", 30, 30) <= 8); // "Smooth" rounds the profile a little
+  CHECK(alpha("bevel_shadow", 30, 30) <= 8);
+  CHECK_EQ(alpha("bevel_highlight", 17, 30), 0);                              // nothing outside an inner bevel
+  CHECK(alpha("bevel_highlight", 30, 21) > alpha("bevel_highlight", 21, 30)); // the light is mostly from above
+  CHECK(d.at(30, 21)[0] > 100);                                               // white screened over the blue
+  CHECK(d.at(38, 30)[2] < 200);                                               // black multiplied over it
+  Json st = d.nodes()[1]["style"]["bevel_emboss"];
+  CHECK_EQ(st["style"].get<std::string>(), std::string("inner_bevel"));
+  CHECK_EQ(st["altitude"].get<double>(), 30.0);
+
+  // Direction down swaps them.
+  REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 6}, {"direction", "down"}}}})).ok());
+  CHECK(alpha("bevel_shadow", 21, 30) > 60);
+  CHECK(alpha("bevel_highlight", 38, 30) > 60);
+
+  // Outer bevel: only outside the shape; emboss: on both sides of the edge.
+  REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 6}, {"style", "outer_bevel"}}}})).ok());
+  CHECK(alpha("bevel_highlight", 17, 30) > 30);
+  CHECK_EQ(alpha("bevel_highlight", 22, 30), 0);
+  CHECK_EQ(alpha("bevel_shadow", 22, 30), 0);
+  REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 8}, {"style", "emboss"}}}})).ok());
+  CHECK(alpha("bevel_highlight", 18, 30) > 20);
+  CHECK(alpha("bevel_highlight", 22, 30) > 20);
+  REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 8}, {"style", "pillow_emboss"}}}})).ok());
+  // Pillow (inner bevel up, outer bevel down): the edge sinks, so on the lit left side
+  // the inside catches the light and the outside is in shadow.
+  CHECK(alpha("bevel_highlight", 22, 30) > 20);
+  CHECK(alpha("bevel_shadow", 17, 30) > 20);
+
+  CHECK_EQ(d.commit(style_op(sq, {{"bevel_emboss", {{"style", "chisel"}}}})).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(d.commit(style_op(sq, {{"bevel_emboss", {{"altitude", 91}}}})).code(), std::string("INVALID_ARGUMENT"));
+
+  // Baked by Merge Down exactly as composited.
+  REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 5}, {"soften", 2}}}, {"stroke", {{"size", 2}}}})).ok());
+  const Bytes before = d.composite();
+  REQUIRE(d.commit({{{"op", "layer.merge_down"}, {"target_id", sq}, {"args", Json::object()}}}).ok());
+  CHECK(max_diff(before, d.composite()) <= 1);
+}

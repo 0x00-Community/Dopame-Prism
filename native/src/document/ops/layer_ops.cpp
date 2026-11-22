@@ -303,6 +303,14 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
       rect = unite(rect, merge_onto(lower.raster, fx->inner, o * static_cast<float>(upper.style->inner.opacity),
                                     upper.style->inner.mode, c.pool, nullptr, 255));
     }
+    if (fx && fx->has_bevel) {
+      rect = unite(rect,
+                   merge_onto(lower.raster, fx->bevel_shadow, o * static_cast<float>(upper.style->bevel.shadow_opacity),
+                              upper.style->bevel.shadow_mode, c.pool, nullptr, 255));
+      rect = unite(rect, merge_onto(lower.raster, fx->bevel_highlight,
+                                    o * static_cast<float>(upper.style->bevel.highlight_opacity),
+                                    upper.style->bevel.highlight_mode, c.pool, nullptr, 255));
+    }
     if (fx && fx->has_stroke) {
       rect = unite(rect, merge_onto(lower.raster, fx->stroke, o * static_cast<float>(upper.style->stroke.opacity),
                                     upper.style->stroke.mode, c.pool, nullptr, 255));
