@@ -12,6 +12,7 @@
 namespace editor {
 
 class ThreadPool;
+struct CompositeLayer;
 
 constexpr std::size_t kMaskTilePixels = static_cast<std::size_t>(kTileSize) * kTileSize;
 
@@ -95,6 +96,16 @@ std::vector<float> gaussian_weights(double radius);
 
 Coverage rasterize_shape(const SelectionShape &shape, bool antialias, int width, int height, ThreadPool &pool);
 Coverage alpha_coverage(const Raster &raster, ThreadPool &pool);
+
+// Select > Color Range (protocol §5.6.2): soft coverage of pixels near the sampled
+// colours, or in a tonal range, of `raster` (or of the composite when given).
+struct ColorRangeSpec {
+  std::vector<std::array<int, 3>> colors; // sampled colours (range == Sampled)
+  int fuzziness = 40;                     // 0..200
+  enum class Range : std::uint8_t { Sampled, Highlights, Midtones, Shadows } range = Range::Sampled;
+};
+Coverage color_range_coverage(const Raster &raster, const std::vector<CompositeLayer> *composite,
+                              const ColorRangeSpec &spec, ThreadPool &pool);
 SelectionPtr apply_coverage(const Mask *existing, const Coverage &coverage, double feather, SelectMode mode,
                             ThreadPool &pool);
 SelectionPtr feather_selection(const Mask &existing, double radius, ThreadPool &pool);

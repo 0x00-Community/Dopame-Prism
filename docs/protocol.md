@@ -204,6 +204,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `selection.feather` | — (document) | `{radius}` px, 0 < radius ≤ 250 §5.6 | — |
 | `selection.translate` | — (document) | `{dx, dy}` integers §5.6 | — |
 | `selection.clear` | — (document) | `{}` (Deselect); remembers the selection for `selection.reselect` | — |
+| `selection.color_range` | layer (with `sample: "layer"`) | `{range?: "sampled" \| "highlights" \| "midtones" \| "shadows", colors?: [[r,g,b], …] (1–32, for sampled), fuzziness?: 0..200 (40), sample?: "composite" \| "layer", mode?}` (Select > Color Range) §5.6.2 | — |
 | `selection.modify` | — (document) | `{kind: "expand" \| "contract" \| "border" \| "smooth", radius}` (Select > Modify; radius 1..500, border 1..200) §5.6.1 | — |
 | `selection.reselect` | — (document) | `{}` (Select > Reselect): the selection the last `selection.clear` removed; none, or in Quick Mask mode → `INVALID_ARGUMENT` | — |
 | `selection.load` | — (document) | `{channel_id, invert?: false, mode?: "replace"}` (Select > Load Selection) §5.15 | — |
@@ -328,6 +329,10 @@ With `a` the selection's coverage (0..1) and `d_out` / `d_in` the exact Euclidea
 An empty result leaves no selection (a warning). No selection → `INVALID_ARGUMENT`.
 
 `stroke.selection` uses the layer-style stroke coverage (§5.12) with `a` in place of the layer's alpha: `inside` (`S` = width inside), `outside` (`S` outside), `center` (`S/2` on each side), times `opacity`, and source-overs `color` through it onto the layer (layer locks as in §5.14). No selection → `INVALID_ARGUMENT`.
+
+### 5.6.2 Select > Color Range
+
+Per pixel of the composite (default) or of the target layer: **sampled** — `d` = the smallest Euclidean RGB distance (0..255 per channel) to the sampled colours, coverage `clamp((F − d) / (F / 2), 0, 1)` for fuzziness `F` (full within `F/2`, none from `F`; `F = 0` selects exact matches only); **highlights / midtones / shadows** — with `Y = (299 R + 587 G + 114 B) / 1000`: shadows `clamp((128 − Y) / 64, 0, 1)`, highlights `clamp((Y − 128) / 64, 0, 1)`, midtones `clamp(1 − (|Y − 128| − 32) / 32, 0, 1)`. The coverage is multiplied by the pixel's alpha, then combined with the selection by `mode`. Photoshop-like (its distance is perceptual, not RGB).
 
 ### 5.7 Adjustments (`adjust.apply`)
 

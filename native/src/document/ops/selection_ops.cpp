@@ -165,6 +165,48 @@ void op_selection_clear(OpContext &c) {
   c.state.selection = nullptr;
 }
 
+// Select > Color Range.
+void op_selection_color_range(OpContext &c, const Json &op, const Json &args) {
+  ColorRangeSpec spec;
+  const std::string range = get_string_or(args, "range", "sampled");
+  using Range = ColorRangeSpec::Range;
+  if (range == "sampled") {
+    const Json &colors = require_field(args, "colors");
+    if (!colors.is_array() || colors.empty() || colors.size() > 32) {
+      fail(StatusCode::InvalidArgument, "colors must be 1 to 32 [r, g, b] colours");
+    }
+    for (const Json &col : colors) {
+      const Rgba8 v = parse_color(col, 3, "colors");
+      spec.colors.push_back({v[0], v[1], v[2]});
+    }
+  } else if (range == "highlights") {
+    spec.range = Range::Highlights;
+  } else if (range == "midtones") {
+    spec.range = Range::Midtones;
+  } else if (range == "shadows") {
+    spec.range = Range::Shadows;
+  } else {
+    fail(StatusCode::InvalidArgument, "range must be \"sampled\", \"highlights\", \"midtones\" or \"shadows\"");
+  }
+  spec.fuzziness = static_cast<int>(has_field(args, "fuzziness") ? get_int_in(args, "fuzziness", 0, 200) : 40);
+  const std::string sample = get_string_or(args, "sample", "composite");
+  if (sample != "layer" && sample != "composite") {
+    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
+  }
+  const SelectMode mode = parse_mode(args);
+  Coverage coverage;
+  if (sample == "composite") {
+    std::vector<CompositeLayer> layers = composite_layers(c.state);
+    coverage = color_range_coverage(c.state.layers.front().raster, &layers, spec, c.pool);
+  } else {
+    coverage = color_range_coverage(c.state.layers[source_layer(c, op)].raster, nullptr, spec, c.pool);
+  }
+  c.state.selection = apply_coverage(selection_of(c.state), coverage, 0.0, mode, c.pool);
+  if (!c.state.selection) {
+    c.warnings.push_back(c.prefix + "no pixels are selected");
+  }
+}
+
 // Select > Modify > Expand / Contract / Border / Smooth.
 void op_selection_modify(OpContext &c, const Json &args) {
   ModifyKind kind;
@@ -216,6 +258,8 @@ void add_selection_ops(OpTable &table) {
           {"selection.reselect", [](OpContext &c, const Json &, const Json &) { op_selection_reselect(c); }, false},
           {"selection.modify", [](OpContext &c, const Json &, const Json &args) { op_selection_modify(c, args); },
            false},
+          {"selection.color_range",
+           [](OpContext &c, const Json &op, const Json &args) { op_selection_color_range(c, op, args); }, false},
           {"selection.invert", [](OpContext &c, const Json &op, const Json &args) { op_selection_invert(c, op, args); },
            false},
       });

@@ -144,3 +144,47 @@ TEST(select_modify_edit_stroke_locations) {
   CHECK_EQ(d.alpha(22, 35), 0);
   CHECK_EQ(stroke("middle").code(), std::string("INVALID_ARGUMENT"));
 }
+
+TEST(select_color_range_sampled_and_tonal) {
+  Env env;
+  Json snap = env.create(100, 80);
+  Doc d{env, snap["document_id"]};
+  REQUIRE(d.commit({{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "C"}}}}}).ok());
+  d.layer = env.call("document.snapshot", {{"document_id", d.id}}).result()["nodes"][1]["id"];
+  auto fill = [&](std::array<int, 3> c, int x, int y) {
+    return Json{{"op", "fill.apply"},
+                {"target_id", d.layer},
+                {"args", {{"color", {c[0], c[1], c[2], 255}}, {"rect", {{"x", x}, {"y", y}, {"w", 10}, {"h", 10}}}}}};
+  };
+  REQUIRE(d.commit({fill({200, 30, 30}, 0, 0), fill({210, 40, 40}, 20, 0), fill({30, 30, 200}, 40, 0),
+                    fill({0, 0, 0}, 60, 0)})
+              .ok());
+  auto range = [&](Json args) {
+    return d.commit({{{"op", "selection.color_range"}, {"target_id", d.layer}, {"args", args}}});
+  };
+  REQUIRE(range({{"colors", {{200, 30, 30}}}, {"fuzziness", 40}}).ok());
+  CHECK_EQ(d.at(5, 5), 255);
+  CHECK_EQ(d.at(25, 5), 255);
+  CHECK_EQ(d.at(45, 5), 0);
+  CHECK_EQ(d.at(90, 70), 0); // the white background is far from red
+  REQUIRE(range({{"colors", {{200, 30, 30}}}, {"fuzziness", 20}}).ok());
+  CHECK(std::abs(d.at(25, 5) - 69) <= 2);
+  // Two samples: red and blue.
+  REQUIRE(range({{"colors", {{200, 30, 30}, {30, 30, 200}}}, {"fuzziness", 10}}).ok());
+  CHECK_EQ(d.at(45, 5), 255);
+  CHECK_EQ(d.at(5, 5), 255);
+  // Tonal ranges on the composite: white is a highlight, black a shadow.
+  REQUIRE(range({{"range", "highlights"}}).ok());
+  CHECK_EQ(d.at(90, 70), 255);
+  CHECK_EQ(d.at(65, 5), 0);
+  REQUIRE(range({{"range", "shadows"}}).ok());
+  CHECK_EQ(d.at(65, 5), 255);
+  CHECK_EQ(d.at(90, 70), 0);
+  // The layer alone: transparent pixels are not selected even when white is sampled.
+  Call layer_only = range({{"colors", {{0, 0, 0}}}, {"sample", "layer"}, {"fuzziness", 0}});
+  REQUIRE(layer_only.ok());
+  CHECK_EQ(d.at(65, 5), 255);
+  CHECK_EQ(d.at(90, 70), 0);
+  CHECK_EQ(range({{"range", "reds"}}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(range({{"colors", Json::array()}}).code(), std::string("INVALID_ARGUMENT"));
+}

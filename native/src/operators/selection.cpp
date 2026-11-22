@@ -1,4 +1,5 @@
 #include "editor/selection.hpp"
+#include "editor/raster_ops.hpp"
 
 #include "editor/blend.hpp"
 #include "editor/sha256.hpp"
@@ -843,6 +844,78 @@ Coverage rasterize_shape(const SelectionShape &shape, bool antialias, int width,
     int tx = static_cast<int>(list[k] % static_cast<std::size_t>(out.grid.tiles_x()));
     int ty = static_cast<int>(list[k] / static_cast<std::size_t>(out.grid.tiles_x()));
     build_tile(out.grid, rows, box, n, tx, ty);
+  });
+  return out;
+}
+
+namespace {
+
+float color_range_value(const ColorRangeSpec &spec, int r, int g, int b) {
+  using Range = ColorRangeSpec::Range;
+  if (spec.range != Range::Sampled) {
+    const float y = static_cast<float>(299 * r + 587 * g + 114 * b) / 1000.0f;
+    switch (spec.range) {
+    case Range::Shadows:
+      return std::clamp((128.0f - y) / 64.0f, 0.0f, 1.0f);
+    case Range::Highlights:
+      return std::clamp((y - 128.0f) / 64.0f, 0.0f, 1.0f);
+    default:
+      return std::clamp(1.0f - (std::fabs(y - 128.0f) - 32.0f) / 32.0f, 0.0f, 1.0f);
+    }
+  }
+  float best = 1e9f;
+  for (const auto &c : spec.colors) {
+    const float dr = static_cast<float>(r - c[0]);
+    const float dg = static_cast<float>(g - c[1]);
+    const float db = static_cast<float>(b - c[2]);
+    best = std::min(best, std::sqrt(dr * dr + dg * dg + db * db));
+  }
+  const float f = static_cast<float>(spec.fuzziness);
+  if (f <= 0.0f) {
+    return best == 0.0f ? 1.0f : 0.0f;
+  }
+  return std::clamp((f - best) / (f / 2.0f), 0.0f, 1.0f);
+}
+
+}
+
+Coverage color_range_coverage(const Raster &raster, const std::vector<CompositeLayer> *composite,
+                              const ColorRangeSpec &spec, ThreadPool &pool) {
+  Coverage out{Mask(raster.width(), raster.height()), 255};
+  pool.parallel_for(out.grid.tile_count(), [&](std::size_t i) {
+    const int tx = static_cast<int>(i % static_cast<std::size_t>(out.grid.tiles_x()));
+    const int ty = static_cast<int>(i / static_cast<std::size_t>(out.grid.tiles_x()));
+    const IRect rect = out.grid.tile_rect(tx, ty);
+    const IRect local = local_of(rect, tx, ty);
+    const std::uint8_t *src = nullptr;
+    thread_local std::vector<std::uint8_t> composed;
+    if (composite) {
+      composed.assign(kTileBytes, 0);
+      composite_tile(*composite, tx, ty, rect,
+                     composed.data() + static_cast<std::size_t>(local.y) * kTileStride +
+                         static_cast<std::size_t>(local.x) * 4,
+                     kTileStride);
+      src = composed.data();
+    } else if (const Tile *t = raster.tile(tx, ty)) {
+      src = t->px;
+    }
+    if (!src) {
+      return;
+    }
+    auto tile = new_mask_tile();
+    for (int y = local.y; y < local.bottom(); ++y) {
+      const std::uint8_t *p = src + static_cast<std::size_t>(y) * kTileStride;
+      std::uint8_t *d = tile->px + static_cast<std::size_t>(y) * kTileSize;
+      for (int x = local.x; x < local.right(); ++x) {
+        const std::uint8_t *q = p + static_cast<std::size_t>(x) * 4;
+        if (q[3] == 0) {
+          continue;
+        }
+        const float v = color_range_value(spec, q[0], q[1], q[2]) * (q[3] / 255.0f);
+        d[x] = static_cast<std::uint8_t>(std::lround(v * 255.0f));
+      }
+    }
+    out.grid.set_tile(tx, ty, finish_mask_tile(std::move(tile), local));
   });
   return out;
 }
