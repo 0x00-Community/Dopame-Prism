@@ -7,7 +7,8 @@ import type { DocumentSession } from '../core/session.ts'
 import type { LockName } from '../core/types.ts'
 import { store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
 import { DabPath } from '../tools/dabs.ts'
-import { HANDLES, handlePoint, inside, scaleBy, centre, forward, invert } from '../tools/affine.ts'
+import { HANDLES, handlePoint, inside, scaleBy, centre, corners, forward, invert } from '../tools/affine.ts'
+import { dragQuad, insideQuad, moveQuad, quadCentre, quadHandle, rotateQuad, type Quad, type QuadMode } from '../tools/projective.ts'
 import { Rulers } from './Rulers.tsx'
 import { CropOverlay, cropHandleAt } from './CropOverlay.tsx'
 import { TextOverlay } from './TextOverlay.tsx'
@@ -164,7 +165,7 @@ export function Viewport() {
         dpr: actions.viewport.dpr,
         selectionOffset: store.state.draft?.kind === 'move' ? [store.state.draft.dx, store.state.draft.dy] : [0, 0],
         hideSelection: !!store.state.transform?.selection,
-        selectionInverse: store.state.transform?.outline ? invert(forward(store.state.transform)) : null,
+        selectionInverse: store.state.transform?.outline ? invert(actions.transformAffine(store.state.transform) ?? forward(store.state.transform)) : null,
         cursor: brushy && c && !spaceDown.current ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: settings.size / 2 } : null,
         line: guide.current,
         time: time / 1000,
@@ -241,9 +242,50 @@ export function Viewport() {
     if (transform) {
       const zoom = d.view.zoom
       const handle = HANDLES.find((h) => {
-        const [hx, hy] = handlePoint(transform, h)
+        const [hx, hy] = transform.quad ? quadHandle(transform.quad, h) : handlePoint(transform, h)
         return Math.hypot((hx - start.x) * zoom, (hy - start.y) * zoom) <= 8
       })
+      // Skew / Distort / Perspective: the mode from Edit > Transform, or ⌘ on a corner
+      // (distort) or a side (skew) as in Photoshop. A selection's pixels and Transform
+      // Selection stay affine: skew (side handles) only.
+      const corner = !!handle && handle[0] !== 0 && handle[1] !== 0
+      const affineOnly = !!transform.selection || !!transform.outline
+      let quadMode: QuadMode | null = transform.mode ?? (e.metaKey ? (corner ? 'distort' : 'skew') : transform.quad ? 'distort' : null)
+      if (quadMode && affineOnly && (quadMode !== 'skew' || corner)) quadMode = corner ? null : 'skew'
+      if (handle && quadMode) {
+        const mode = quadMode
+        const startQuad = transform.quad ?? (corners(transform) as unknown as Quad)
+        return {
+          move: (ev) => {
+            const p = toDoc(d, canvas, ev)
+            actions.updateQuad(dragQuad(startQuad, handle, p.x - start.x, p.y - start.y, mode))
+          },
+          up: () => undefined,
+        }
+      }
+      if (transform.quad) {
+        const q = transform.quad
+        if (insideQuad(q, start.x, start.y)) {
+          return {
+            move: (ev) => {
+              const p = toDoc(d, canvas, ev)
+              actions.updateQuad(moveQuad(q, p.x - start.x, p.y - start.y))
+            },
+            up: () => undefined,
+          }
+        }
+        const [qcx, qcy] = quadCentre(q)
+        const qa0 = Math.atan2(start.y - qcy, start.x - qcx)
+        return {
+          move: (ev) => {
+            const p = toDoc(d, canvas, ev)
+            let angle = Math.atan2(p.y - qcy, p.x - qcx) - qa0
+            if (ev.shiftKey) angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12)
+            actions.updateQuad(rotateQuad(q, angle))
+          },
+          up: () => undefined,
+        }
+      }
       if (handle) {
         return {
           move: (ev) => {

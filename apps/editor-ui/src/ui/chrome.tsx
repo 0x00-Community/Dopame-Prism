@@ -63,6 +63,12 @@ function menus(): Array<[string, MenuEntry[]]> {
           label: 'Transform',
           disabled: !hasDoc,
           items: [
+            { label: 'Scale', run: () => actions.transformMode(null) },
+            { label: 'Rotate', run: () => actions.transformMode(null) },
+            { label: 'Skew', run: () => actions.transformMode('skew') },
+            { label: 'Distort', run: () => actions.transformMode('distort') },
+            { label: 'Perspective', run: () => actions.transformMode('perspective') },
+            'separator',
             { label: 'Rotate 180°', run: () => actions.transformPreset('180') },
             { label: 'Rotate 90° Clockwise', run: () => actions.transformPreset('cw90') },
             { label: 'Rotate 90° Counter Clockwise', run: () => actions.transformPreset('ccw90') },

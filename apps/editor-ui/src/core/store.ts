@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { GpuEngine } from '../gpu/engine.ts'
 import type { DocumentSession } from './session.ts'
 import type { TransformParts } from '../tools/affine.ts'
+import type { Quad, QuadMode } from '../tools/projective.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
 import type { GradientKind, GradientPreset } from './gradient.ts'
@@ -137,7 +138,9 @@ export interface AppState {
   readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly index?: number } | null
   // `selection`: Free Transform of the selected pixels only (protocol §5.5);
   // `outline`: Select > Transform Selection (the selection only, no pixels).
-  readonly transform: (TransformParts & { readonly layerId: string; readonly selection?: boolean; readonly outline?: boolean }) | null
+  // Free Transform; `quad` once a corner or side was dragged as a free quadrilateral
+  // (Skew / Distort / Perspective, `mode` from Edit > Transform or ⌘-drag)
+  readonly transform: (TransformParts & { readonly layerId: string; readonly selection?: boolean; readonly outline?: boolean; readonly quad?: Quad; readonly mode?: QuadMode }) | null
   readonly typeSettings: { readonly family: string; readonly style: TextStyle; readonly size: number; readonly align: TextAlign }
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null

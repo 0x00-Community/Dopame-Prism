@@ -297,3 +297,107 @@ TEST(transform_drops_offcanvas_and_empty) {
   CHECK(p[3] > 0);
   CHECK(shrunk.bounds().w <= 4);
 }
+
+namespace {
+
+// The projective map taking the four points `s` to `d` (8x8 Gaussian elimination).
+Projective homography(const double s[8], const double d[8]) {
+  double a[8][9] = {};
+  for (int i = 0; i < 4; ++i) {
+    const double x = s[i * 2];
+    const double y = s[i * 2 + 1];
+    const double u = d[i * 2];
+    const double v = d[i * 2 + 1];
+    const double r0[9] = {x, y, 1, 0, 0, 0, -u * x, -u * y, u};
+    const double r1[9] = {0, 0, 0, x, y, 1, -v * x, -v * y, v};
+    std::copy(r0, r0 + 9, a[i * 2]);
+    std::copy(r1, r1 + 9, a[i * 2 + 1]);
+  }
+  for (int c = 0; c < 8; ++c) {
+    int p = c;
+    for (int r = c + 1; r < 8; ++r) {
+      if (std::fabs(a[r][c]) > std::fabs(a[p][c])) {
+        p = r;
+      }
+    }
+    std::swap(a[c], a[p]);
+    for (int r = 0; r < 8; ++r) {
+      if (r != c) {
+        const double f = a[r][c] / a[c][c];
+        for (int k = c; k < 9; ++k) {
+          a[r][k] -= f * a[c][k];
+        }
+      }
+    }
+  }
+  Projective h;
+  for (int i = 0; i < 8; ++i) {
+    h.m[i] = a[i][8] / a[i][i];
+  }
+  h.m[8] = 1.0;
+  return h;
+}
+
+} // namespace
+
+// An affine map written as a projective one resamples bit-identically.
+TEST(transform_projective_affine_matches) {
+  Raster src = with_block(400, 300, 50, 40, 160, 120, random_pixels(160, 120, 11));
+  for (Resample mode : {Resample::Bilinear, Resample::Bicubic, Resample::Nearest}) {
+    for (double scale : {1.3, 0.35}) {
+      const Affine m = rotation(17, scale, 130, 100, 20.25, -7.5);
+      Projective h;
+      const double v[9] = {m.a, m.c, m.e, m.b, m.d, m.f, 0.0, 0.0, 1.0};
+      std::copy(v, v + 9, h.m);
+      const std::vector<std::uint8_t> a = dump(transform_raster(src, m, mode, pool()));
+      const std::vector<std::uint8_t> b = dump(transform_raster_projective(src, h, mode, pool()));
+      int worst = 0;
+      for (std::size_t i = 0; i < a.size(); ++i) {
+        worst = std::max(worst, std::abs(a[i] - b[i]));
+      }
+      // Magnified: the same fixed taps (identical); minified: the widening is the
+      // per-block Jacobian, equal to the affine one here.
+      CHECK(worst <= 1);
+    }
+  }
+}
+
+// Perspective: a square onto a trapezoid (Photoshop's Perspective drag).
+TEST(transform_projective_trapezoid) {
+  Raster src = with_block(100, 100, 20, 20, 60, 60, std::vector<std::uint8_t>(60 * 60 * 4, 255));
+  const double s[8] = {20, 20, 80, 20, 80, 80, 20, 80};
+  const double d[8] = {35, 20, 65, 20, 90, 80, 10, 80};
+  const Projective h = homography(s, d);
+  CHECK(!projective_singular(h));
+  Raster out = transform_raster_projective(src, h, Resample::Bilinear, pool());
+  CHECK_EQ(px(out, 50, 50)[3], 255);
+  CHECK_EQ(px(out, 37, 22)[3], 255); // just inside the narrowed top-left corner
+  CHECK_EQ(px(out, 25, 25)[3], 0);   // outside it
+  CHECK_EQ(px(out, 12, 78)[3], 255); // the widened bottom-left corner
+  CHECK_EQ(px(out, 85, 30)[3], 0);
+  CHECK_EQ(px(out, 50, 85)[3], 0);
+  const IRect b = out.bounds();
+  CHECK(b.x >= 9 && b.x <= 11);
+  CHECK(b.right() >= 89 && b.right() <= 91);
+  CHECK(b.y >= 19 && b.y <= 21);
+  CHECK(b.bottom() >= 79 && b.bottom() <= 81);
+  // The inverse maps the destination corners back.
+  const Projective inv = invert_projective(h);
+  const double w = inv.m[6] * 90 + inv.m[7] * 80 + inv.m[8];
+  CHECK(std::fabs((inv.m[0] * 90 + inv.m[1] * 80 + inv.m[2]) / w - 80) < 1e-6);
+  CHECK(std::fabs((inv.m[3] * 90 + inv.m[4] * 80 + inv.m[5]) / w - 80) < 1e-6);
+}
+
+// A map whose horizon crosses the canvas draws only in front of it, without hanging.
+TEST(transform_projective_horizon) {
+  Raster src(200, 200);
+  fill_raw(src, {{0, 128, 255, 255}});
+  Projective h;
+  const double v[9] = {1, 0, 0, 0, 1, 0, -0.008, 0, 1};
+  std::copy(v, v + 9, h.m);
+  Raster out = transform_raster_projective(src, h, Resample::Bicubic, pool());
+  CHECK_EQ(px(out, 10, 100)[3], 255);
+  CHECK_EQ(px(out, 10, 100)[2], 255);
+  const IRect b = out.bounds();
+  CHECK(!b.empty());
+}

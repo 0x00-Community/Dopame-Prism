@@ -1317,7 +1317,9 @@ export class DocGpu implements DisplayBackend {
       mu[base + 2] = meta.visible && meta.id !== this.#hidden ? 1 : 0
       mu[base + 3] = this.#slots.get(meta.id) ?? 0
       mf.set([inv[0]!, inv[1]!, inv[2]!, inv[3]!, inv[4]!, inv[5]!], base + 4)
-      mu[base + 10] = transform?.smooth ? 1 : 0
+      const projective = !!transform && transform.inverse.length >= 9
+      mu[base + 10] = transform?.smooth ? (projective && transform.inverse[8]! < 0 ? 3 : 1) : 0
+      mf.set(projective ? [transform.inverse[6]!, transform.inverse[7]!] : [0, 0], base + 46)
       mu[base + 11] = meta.mask
       mf[base + 12] = meta.maskValue / 255
       mu[base + 13] = meta.op === 'begin' ? 1 : meta.op === 'end' ? 2 : meta.op === 'adjust' ? 3 : meta.op === 'quickmask' ? 4 : 0

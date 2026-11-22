@@ -554,6 +554,66 @@ MaskPtr transform_mask(const Mask &src, std::uint8_t value, const Affine &m, Res
   return std::make_shared<const Mask>(std::move(out));
 }
 
+MaskPtr transform_mask_projective(const Mask &src, std::uint8_t value, const Projective &h, Resample mode,
+                                  ThreadPool &pool) {
+  const int sw = src.width();
+  const int sh = src.height();
+  Mask out(sw, sh);
+  const Projective inv = invert_projective(h);
+  const double *m = inv.m;
+  auto at = [&](int x, int y) -> double {
+    if (x < 0 || y < 0 || x >= sw || y >= sh) {
+      return value;
+    }
+    const MaskTile *t = src.tile(x / kTileSize, y / kTileSize);
+    return t ? *mask_row(*t, x % kTileSize, y % kTileSize) : value;
+  };
+  pool.parallel_for(out.tile_count(), [&](std::size_t i) {
+    int tx = 0;
+    int ty = 0;
+    tile_xy(out, i, tx, ty);
+    const IRect dest = out.tile_rect(tx, ty);
+    const IRect local = local_of(dest, tx, ty);
+    auto tile = blank_tile(value, local);
+    for (int y = dest.y; y < dest.bottom(); ++y) {
+      std::uint8_t *d = tile->px + static_cast<std::size_t>(y - ty * kTileSize) * kTileSize;
+      const double py = static_cast<double>(y) + 0.5;
+      for (int x = dest.x; x < dest.right(); ++x) {
+        const double px = static_cast<double>(x) + 0.5;
+        const double w = m[6] * px + m[7] * py + m[8];
+        std::uint8_t &o = d[x - tx * kTileSize];
+        if (!(w > 1.0e-12)) {
+          o = value;
+          continue;
+        }
+        const double qx = (m[0] * px + m[1] * py + m[2]) / w;
+        const double qy = (m[3] * px + m[4] * py + m[5]) / w;
+        if (!(std::fabs(qx) < 1.0e9 && std::fabs(qy) < 1.0e9)) {
+          o = value;
+          continue;
+        }
+        if (mode == Resample::Nearest) {
+          o = static_cast<std::uint8_t>(at(static_cast<int>(std::floor(qx)), static_cast<int>(std::floor(qy))));
+          continue;
+        }
+        const double sx = qx - 0.5;
+        const double sy = qy - 0.5;
+        const double fx = std::floor(sx);
+        const double fy = std::floor(sy);
+        const double ax = sx - fx;
+        const double ay = sy - fy;
+        const int ix = static_cast<int>(fx);
+        const int iy = static_cast<int>(fy);
+        const double top = at(ix, iy) * (1.0 - ax) + at(ix + 1, iy) * ax;
+        const double bottom = at(ix, iy + 1) * (1.0 - ax) + at(ix + 1, iy + 1) * ax;
+        o = static_cast<std::uint8_t>(quantize_unit((top * (1.0 - ay) + bottom * ay) / 255.0));
+      }
+    }
+    out.set_tile(tx, ty, finish_mask_tile(std::move(tile), local, value));
+  });
+  return std::make_shared<const Mask>(std::move(out));
+}
+
 IRect apply_mask_to_alpha(Raster &raster, const LayerMask &mask, ThreadPool &pool) {
   const Mask &grid = *mask.grid;
   std::vector<std::pair<int, int>> list;

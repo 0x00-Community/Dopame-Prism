@@ -51,6 +51,10 @@ std::vector<std::uint8_t> mask_thumbnail(const LayerMask &mask, int max, int &ou
 MaskPtr shift_mask(const Mask &src, std::uint8_t value, int width, int height, int dx, int dy, ThreadPool &pool);
 MaskPtr resample_mask(const Mask &src, std::uint8_t value, int width, int height, Resample mode, ThreadPool &pool);
 MaskPtr transform_mask(const Mask &src, std::uint8_t value, const Affine &m, Resample mode, ThreadPool &pool);
+// The mask through a projective map: bilinear (nearest for Nearest), `value` outside the
+// source and past the horizon.
+MaskPtr transform_mask_projective(const Mask &src, std::uint8_t value, const Projective &h, Resample mode,
+                                  ThreadPool &pool);
 
 IRect apply_mask_to_alpha(Raster &raster, const LayerMask &mask, ThreadPool &pool);
 MaskPtr mask_from_bytes(int width, int height, std::uint8_t value, const IRect &rect, const std::uint8_t *bytes,

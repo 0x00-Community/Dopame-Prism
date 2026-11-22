@@ -35,6 +35,11 @@ struct Job {
   const Raster *src = nullptr;
   Affine fwd;
   InverseAffine inv;
+  // Projective transforms: per-pixel source points through `hinv`; each block takes
+  // its filter widening from the local Jacobian.
+  bool proj = false;
+  Projective hfwd;
+  Projective hinv;
   Resample mode = Resample::Bilinear;
   IRect clip;
   double rx = 1.0;
@@ -146,11 +151,25 @@ inline void store_pixel(std::uint8_t *d, const float acc[4], float norm) {
   d[3] = a8;
 }
 
-void source_point(const InverseAffine &inv, int x, int y, double &qx, double &qy) {
+// The source point of destination pixel (x, y); false past a projective map's horizon
+// (w <= 0), where nothing is drawn.
+bool source_point(const Job &job, int x, int y, double &qx, double &qy) {
   const double px = static_cast<double>(x) + 0.5;
   const double py = static_cast<double>(y) + 0.5;
+  if (job.proj) {
+    const double *h = job.hinv.m;
+    const double w = h[6] * px + h[7] * py + h[8];
+    if (!(w > 1.0e-12)) {
+      return false;
+    }
+    qx = (h[0] * px + h[1] * py + h[2]) / w;
+    qy = (h[3] * px + h[4] * py + h[5]) / w;
+    return std::isfinite(qx) && std::isfinite(qy) && std::fabs(qx) < 1.0e9 && std::fabs(qy) < 1.0e9;
+  }
+  const InverseAffine &inv = job.inv;
   qx = inv.xx * px + inv.xy * py + inv.tx;
   qy = inv.yx * px + inv.yy * py + inv.ty;
+  return true;
 }
 
 void sample_buffered(const Job &job, const IRect &region, const float *buf, double sx, double sy, Taps &tx, Taps &ty,
@@ -215,7 +234,9 @@ IRect block_footprint(const Job &job, const IRect &block) {
   const int cx[2] = {block.x, block.right() - 1};
   const int cy[2] = {block.y, block.bottom() - 1};
   for (int k = 0; k < 4; ++k) {
-    source_point(job.inv, cx[k & 1], cy[k >> 1], xs[k], ys[k]);
+    if (!source_point(job, cx[k & 1], cy[k >> 1], xs[k], ys[k])) {
+      return {0, 0, 1 << 30, 1 << 30}; // straddles the horizon: too big to buffer
+    }
   }
   const double x0 = *std::min_element(xs, xs + 4) - 0.5 - job.rx;
   const double x1 = *std::max_element(xs, xs + 4) - 0.5 + job.rx;
@@ -239,7 +260,9 @@ void fixed_block(const Job &job, const IRect &block, const IRect &region, const 
     for (int x = block.x; x < block.right(); ++x, d += 4) {
       double qx;
       double qy;
-      source_point(job.inv, x, y, qx, qy);
+      if (!source_point(job, x, y, qx, qy)) {
+        continue;
+      }
       const double sx = qx - 0.5;
       const double sy = qy - 0.5;
       if (outside_clip(job, sx, sy)) {
@@ -266,6 +289,40 @@ void fixed_block(const Job &job, const IRect &block, const IRect &region, const 
       store_pixel(d, out, sum);
     }
   }
+}
+
+void filter_block(const Job &job, const IRect &block, Tile &tile, const IRect &cell);
+
+// Projective blocks: widen the filter by the inverse map's local Jacobian at the
+// block centre (as invert_affine does for the whole layer), and sample directly when
+// the block's footprint is too big to buffer (near the horizon).
+void projective_block(const Job &job, const IRect &block, Tile &tile, const IRect &cell) {
+  Job local = job;
+  const double *h = job.hinv.m;
+  const double px = block.x + block.w * 0.5;
+  const double py = block.y + block.h * 0.5;
+  const double w = h[6] * px + h[7] * py + h[8];
+  double kx = 1.0;
+  double ky = 1.0;
+  if (w > 1.0e-12) {
+    const double X = h[0] * px + h[1] * py + h[2];
+    const double Y = h[3] * px + h[4] * py + h[5];
+    const double w2 = w * w;
+    const double j00 = (h[0] * w - X * h[6]) / w2;
+    const double j01 = (h[1] * w - X * h[7]) / w2;
+    const double j10 = (h[3] * w - Y * h[6]) / w2;
+    const double j11 = (h[4] * w - Y * h[7]) / w2;
+    kx = std::sqrt(j00 * j00 + j01 * j01);
+    ky = std::sqrt(j10 * j10 + j11 * j11);
+  }
+  local.inv.widen_x = kx > 2.0 && std::isfinite(kx) ? std::min(kx, 32.0) : 1.0;
+  local.inv.widen_y = ky > 2.0 && std::isfinite(ky) ? std::min(ky, 32.0) : 1.0;
+  const double base = job.mode == Resample::Bicubic ? 2.0 : 1.0;
+  local.rx = base * local.inv.widen_x;
+  local.ry = base * local.inv.widen_y;
+  const IRect foot = block_footprint(local, block);
+  local.direct = static_cast<double>(foot.w) * static_cast<double>(foot.h) > kMaxFootprint;
+  filter_block(local, block, tile, cell);
 }
 
 void filter_block(const Job &job, const IRect &block, Tile &tile, const IRect &cell) {
@@ -300,7 +357,9 @@ void filter_block(const Job &job, const IRect &block, Tile &tile, const IRect &c
     for (int x = block.x; x < block.right(); ++x, d += 4) {
       double qx;
       double qy;
-      source_point(job.inv, x, y, qx, qy);
+      if (!source_point(job, x, y, qx, qy)) {
+        continue;
+      }
       const double sx = qx - 0.5;
       const double sy = qy - 0.5;
       if (outside_clip(job, sx, sy)) {
@@ -323,7 +382,9 @@ void nearest_block(const Job &job, const IRect &block, Tile &tile, const IRect &
     for (int x = block.x; x < block.right(); ++x, d += 4) {
       double qx;
       double qy;
-      source_point(job.inv, x, y, qx, qy);
+      if (!source_point(job, x, y, qx, qy)) {
+        continue;
+      }
       const double fx = std::floor(qx);
       const double fy = std::floor(qy);
       if (fx < job.clip.x || fx >= job.clip.right() || fy < job.clip.y || fy >= job.clip.bottom()) {
@@ -335,6 +396,42 @@ void nearest_block(const Job &job, const IRect &block, Tile &tile, const IRect &
       }
     }
   }
+}
+
+IRect destination_region(const Job &job, const IRect &canvas);
+
+// Where a projective map can put the source's corners; the whole canvas when the
+// source crosses the horizon.
+IRect projective_region(const Job &job, const IRect &canvas) {
+  const double m = job.mode == Resample::Nearest ? 0.0 : 2.0;
+  const double qx[2] = {job.clip.x - m, job.clip.right() + m};
+  const double qy[2] = {job.clip.y - m, job.clip.bottom() + m};
+  const double *h = job.hfwd.m;
+  double x0 = 1e300;
+  double x1 = -1e300;
+  double y0 = 1e300;
+  double y1 = -1e300;
+  for (int k = 0; k < 4; ++k) {
+    const double u = qx[k & 1];
+    const double v = qy[k >> 1];
+    const double w = h[6] * u + h[7] * v + h[8];
+    if (!(w > 1.0e-12)) {
+      return canvas;
+    }
+    const double px = (h[0] * u + h[1] * v + h[2]) / w;
+    const double py = (h[3] * u + h[4] * v + h[5]) / w;
+    x0 = std::min(x0, px);
+    x1 = std::max(x1, px);
+    y0 = std::min(y0, py);
+    y1 = std::max(y1, py);
+  }
+  const double lim = 1.0e9;
+  const double rx0 = std::clamp(std::floor(x0) - 2.0, -lim, lim);
+  const double ry0 = std::clamp(std::floor(y0) - 2.0, -lim, lim);
+  const double rx1 = std::clamp(std::ceil(x1) + 2.0, -lim, lim);
+  const double ry1 = std::clamp(std::ceil(y1) + 2.0, -lim, lim);
+  return clip_rect64(static_cast<std::int64_t>(rx0), static_cast<std::int64_t>(ry0),
+                     static_cast<std::int64_t>(rx1 - rx0), static_cast<std::int64_t>(ry1 - ry0), canvas);
 }
 
 IRect destination_region(const Job &job, const IRect &canvas) {
@@ -411,8 +508,13 @@ InverseAffine invert_affine(const Affine &m) {
   return inv;
 }
 
+namespace {
+
+Raster run_transform(Job &job, ThreadPool &pool);
+
+}
+
 Raster transform_raster(const Raster &src, const Affine &m, Resample mode, ThreadPool &pool) {
-  Raster out(src.width(), src.height());
   Job job;
   job.src = &src;
   job.fwd = m;
@@ -420,13 +522,68 @@ Raster transform_raster(const Raster &src, const Affine &m, Resample mode, Threa
   job.mode = mode;
   job.clip = intersect(src.bounds(), src.canvas());
   if (job.clip.empty()) {
-    return out;
+    return Raster(src.width(), src.height());
   }
   const double base = mode == Resample::Bicubic ? 2.0 : 1.0;
   job.rx = mode == Resample::Nearest ? 0.0 : base * job.inv.widen_x;
   job.ry = mode == Resample::Nearest ? 0.0 : base * job.inv.widen_y;
   job.block = mode == Resample::Nearest ? 64 : choose_block(job, job.direct);
-  const IRect region = destination_region(job, out.canvas());
+  return run_transform(job, pool);
+}
+
+bool projective_singular(const Projective &h) {
+  const double *m = h.m;
+  const double det =
+      m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+  return !std::isfinite(det) || std::fabs(det) < kSingular;
+}
+
+Projective invert_projective(const Projective &h) {
+  const double *m = h.m;
+  Projective r;
+  double *o = r.m;
+  o[0] = m[4] * m[8] - m[5] * m[7];
+  o[1] = m[2] * m[7] - m[1] * m[8];
+  o[2] = m[1] * m[5] - m[2] * m[4];
+  o[3] = m[5] * m[6] - m[3] * m[8];
+  o[4] = m[0] * m[8] - m[2] * m[6];
+  o[5] = m[2] * m[3] - m[0] * m[5];
+  o[6] = m[3] * m[7] - m[4] * m[6];
+  o[7] = m[1] * m[6] - m[0] * m[7];
+  o[8] = m[0] * m[4] - m[1] * m[3];
+  const double det = m[0] * o[0] + m[1] * o[3] + m[2] * o[6];
+  // Keep the homogeneous scale positive where the map is drawn (w > 0 in front).
+  const double s = 1.0 / det;
+  for (double &v : r.m) {
+    v *= s;
+  }
+  return r;
+}
+
+Raster transform_raster_projective(const Raster &src, const Projective &h, Resample mode, ThreadPool &pool) {
+  Job job;
+  job.src = &src;
+  job.proj = true;
+  job.hfwd = h;
+  job.hinv = invert_projective(h);
+  job.mode = mode;
+  job.clip = intersect(src.bounds(), src.canvas());
+  if (job.clip.empty()) {
+    return Raster(src.width(), src.height());
+  }
+  const double base = mode == Resample::Bicubic ? 2.0 : 1.0;
+  job.rx = mode == Resample::Nearest ? 0.0 : base;
+  job.ry = job.rx;
+  job.block = 32;
+  return run_transform(job, pool);
+}
+
+namespace {
+
+Raster run_transform(Job &job, ThreadPool &pool) {
+  const Raster &src = *job.src;
+  Raster out(src.width(), src.height());
+  const IRect region = job.proj ? projective_region(job, out.canvas()) : destination_region(job, out.canvas());
   if (region.empty()) {
     return out;
   }
@@ -464,6 +621,8 @@ Raster transform_raster(const Raster &src, const Affine &m, Resample mode, Threa
     Tile &tile = *tiles[blk.tile];
     if (job.mode == Resample::Nearest) {
       nearest_block(job, blk.rect, tile, cell);
+    } else if (job.proj) {
+      projective_block(job, blk.rect, tile, cell);
     } else {
       filter_block(job, blk.rect, tile, cell);
     }
@@ -476,6 +635,8 @@ Raster transform_raster(const Raster &src, const Affine &m, Resample mode, Threa
     }
   });
   return out;
+}
+
 }
 
 }

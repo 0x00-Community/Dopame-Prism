@@ -405,6 +405,8 @@ struct LayerMeta {
   grLine: vec4<f32>,
   grRadial: u32,
   grReverse: u32,
+  // Distort / Perspective preview: w = pw.x X + pw.y Y + 1 (interp 3: in front when w < 0)
+  pw: vec2<f32>,
 }
 
 ${COMPOSITE_PARAMS.wgsl}
@@ -576,7 +578,9 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       src = layerAt(m.slot, P.level, q);
     } else {
       let c = (vec2<f32>(o) + vec2<f32>(0.5)) * nf;
-      let s = (vec2<f32>(m.m.x * c.x + m.m.z * c.y + m.t.x, m.m.y * c.x + m.m.w * c.y + m.t.y)) / nf - vec2<f32>(0.5);
+      let w = m.pw.x * c.x + m.pw.y * c.y + 1.0;
+      if (select(w, -w, m.interp == 3u) <= 1e-6) { continue; }
+      let s = (vec2<f32>(m.m.x * c.x + m.m.z * c.y + m.t.x, m.m.y * c.x + m.m.w * c.y + m.t.y)) / w / nf - vec2<f32>(0.5);
       src = bilinear(m.slot, s, canvas);
       if (src.a <= 0.0) { continue; }
       q = vec2<i32>(floor(s + vec2<f32>(0.5)));

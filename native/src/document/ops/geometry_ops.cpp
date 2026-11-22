@@ -331,7 +331,7 @@ bool transform_shape(OpContext &c, std::size_t idx, const Json &args) {
 Affine parse_matrix(const Json &args) {
   const Json &matrix = require_field(args, "matrix");
   if (!matrix.is_array() || matrix.size() != 6) {
-    fail(StatusCode::InvalidArgument, "matrix must be [a, b, c, d, e, f]");
+    fail(StatusCode::InvalidArgument, "matrix must be [a, b, c, d, e, f] (or 9 numbers for layer.transform)");
   }
   double v[6];
   for (std::size_t i = 0; i < 6; ++i) {
@@ -401,9 +401,60 @@ void transform_selected(OpContext &c, std::size_t idx, const Affine &m, Resample
   c.state.selection = next->empty() ? nullptr : SelectionPtr(next);
 }
 
+// `matrix` with 9 numbers: a projective map, row-major (§5.5; Distort / Perspective).
+// Only whole layers (and their masks) take it.
+Projective parse_projective(const Json &args) {
+  const Json &matrix = require_field(args, "matrix");
+  Projective h;
+  for (std::size_t i = 0; i < 9; ++i) {
+    if (!matrix[i].is_number()) {
+      fail(StatusCode::InvalidArgument, "matrix must contain numbers");
+    }
+    h.m[i] = matrix[i].get<double>();
+    if (!std::isfinite(h.m[i]) || std::fabs(h.m[i]) > 1.0e7) {
+      fail(StatusCode::InvalidArgument, "matrix entries must be finite and within +-1e7");
+    }
+  }
+  if (projective_singular(h)) {
+    fail(StatusCode::InvalidArgument, "matrix is singular (|det| < 1e-8)");
+  }
+  return h;
+}
+
+void transform_projective(OpContext &c, std::size_t idx, const Json &args) {
+  require_raster(c, idx);
+  const Projective h = parse_projective(args);
+  const Resample mode = parse_resample(args);
+  if (selection_of(c.state)) {
+    fail(StatusCode::Unsupported, "Distort and Perspective transform whole layers; deselect first");
+  }
+  Layer &layer = c.state.layers[idx];
+  bool mask_changed = false;
+  if (layer.mask) {
+    IRect old_stored = stored_bounds(*layer.mask->grid);
+    layer.mask->grid = transform_mask_projective(*layer.mask->grid, layer.mask->value, h, mode, c.pool);
+    add_mask_rect(c, layer.id, unite(old_stored, stored_bounds(*layer.mask->grid)));
+    mask_changed = true;
+  }
+  IRect before = layer.raster.bounds();
+  if (before.empty()) {
+    if (!mask_changed) {
+      add_rect(c, layer.id, {});
+    }
+    return;
+  }
+  layer.raster = transform_raster_projective(layer.raster, h, mode, c.pool);
+  add_rect(c, layer.id, unite(before, layer.raster.bounds()));
+}
+
 void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_movable(c, idx);
+  const Json &matrix = require_field(args, "matrix");
+  if (matrix.is_array() && matrix.size() == 9) {
+    transform_projective(c, idx, args);
+    return;
+  }
   if (transform_shape(c, idx, args)) {
     return;
   }

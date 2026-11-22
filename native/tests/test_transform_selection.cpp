@@ -480,6 +480,32 @@ TEST(smudge_drags_colour_along_the_stroke) {
       std::string("UNSUPPORTED"));
 }
 
+// layer.transform with 9 numbers: a projective map of the whole layer and its mask.
+TEST(layer_transform_projective) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Card"}})}).ok());
+  std::string top = env.snapshot(d.id)["nodes"][1]["id"];
+  REQUIRE(d.commit({fill(top, 255, 0, 0, 20, 20, 40, 40), op("mask.add", top, {{"from", "reveal_all"}})}).ok());
+  // x' = x / (1 + 0.004 x): the right side recedes.
+  Json m = {1, 0, 0, 0, 1, 0, 0.004, 0, 1};
+  REQUIRE(d.commit({op("layer.transform", top, {{"matrix", m}, {"resample", "bilinear"}})}).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, top);
+  CHECK_EQ(px(p, 22, 40, 3), 255);
+  CHECK_EQ(px(p, 47, 40, 3), 255); // the right edge x = 60 lands at 60 / 1.24 = 48.4
+  CHECK_EQ(px(p, 50, 40, 3), 0);
+  CHECK_EQ(px(p, 30, 40, 0), 255);
+  // A selection or a singular matrix is refused.
+  REQUIRE(d.commit({select(0, 0, 10, 10)}).ok());
+  CHECK_EQ(d.commit({op("layer.transform", top, {{"matrix", m}, {"resample", "bilinear"}})}).code(),
+           std::string("UNSUPPORTED"));
+  REQUIRE(d.commit({op("selection.clear", "", Json::object())}).ok());
+  CHECK_EQ(d.commit({op("layer.transform", top, {{"matrix", {1, 2, 3, 2, 4, 6, 0, 0, 1}}, {"resample", "bilinear"}})})
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);
