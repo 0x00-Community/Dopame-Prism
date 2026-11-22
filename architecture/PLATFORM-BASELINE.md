@@ -8,7 +8,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 源码 [S] | 内网 main：libacde `666d8f0`、acdes `4292c9b`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`（2026-11-21 19:49 拉取；相对 2.2.0 只有 acdes 改了构建政策，见工作区 `docs/platform/差分分析_2026-11-21_1949.md`）。与 2.1.0 所依据的 libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b` 的逐提交差分见工作区 `docs/platform/差分分析_2026-11-21_1817.md`（更早一轮见 `差分分析_2026-11-21.md`） |
+| 源码 [S] | 内网 main：libacde `666d8f0`、acdes `4292c9b`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`（2026-11-21 19:49 拉取；相对 2.2.0 只有 acdes 改了构建政策，见工作区 `docs/platform/差分分析.md`）。与 2.1.0 所依据的 libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b` 的逐提交差分见工作区 `docs/platform/差分分析.md`（更早一轮见 `差分分析.md`） |
 | 实测 [M] | **本机从源码构建的 main**（libacde `666d8f0` + acdev `ba6efaa`，`--profile dist`，SHA256 `196bfe78…`；acdev 落后于 libacde，构建时补了一处不改变行为的兼容处理，见 §6），CLI 也来自 main；macOS 26.5 / Apple M4 宿主窗口。二进制相对 2.1.0 有变化，全部实测已重跑；只采用最新版本的实测，旧结果已删除 |
 | 未验证 [U] | Dopame OS 会话真机（x86_64 + 真实 Vulkan GPU）、Windows 宿主 |
 | 编号规则 | 能力 `PC-<域>-<nn>`；缺口 `G<n>`（**一经发布不重排，只追加**）；域：GFX 图形、CMP 计算、INP 输入、CLR 色彩显示、FS 文件、IPC 通信、PRC 进程、SEC 安全、SYS 系统与服务、STD 标准、DST 分发 |

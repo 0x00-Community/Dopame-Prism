@@ -21,7 +21,7 @@
 
 ## v1.2.3（2026-11-21）：上游更新差分（19:49）
 
-依据：内网源码 main 19:49 拉取（libacde `666d8f0`、acdes `4292c9b`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2.2 所依据的提交逐个做差分（工作区 `docs/platform/差分分析_2026-11-21_1949.md`）。只有 acdes 的一个提交；libacde、acdev 没变，本机重建的二进制与实测所用的逐字节相同（SHA256 `196bfe78…`），实测数据不变。
+依据：内网源码 main 19:49 拉取（libacde `666d8f0`、acdes `4292c9b`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2.2 所依据的提交逐个做差分（工作区 `docs/platform/差分分析.md`）。只有 acdes 的一个提交；libacde、acdev 没变，本机重建的二进制与实测所用的逐字节相同（SHA256 `196bfe78…`），实测数据不变。
 
 ### 更新
 - PLATFORM-BASELINE 2.2.1：G8、PC-DST-01 补充 acdes 的构建政策：不留 `Cargo.lock`、依赖只写第一位、打包不带 `--locked`，同一提交的会话包随构建日期变化；`ash = "0"` 与 libacde wgpu-hal 的 `"0.38"` 在 ash 0.39 发布后会分叉。会话侧的验收结论因此要连同构建日期记录。
@@ -32,7 +32,7 @@
 
 ## v1.2.2（2026-11-21）：上游更新差分（18:17）
 
-依据：内网源码 main 18:17 拉取（libacde `666d8f0`、acdes `d017ea7`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2.1 所依据的 libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b` 逐提交做差分（工作区 `docs/platform/差分分析_2026-11-21_1817.md`）。运行时库有变化，本机重新构建的二进制（SHA256 `196bfe78…`）与 v1.2.1 实测所用的不同，四个实验工程已全部重跑，旧结果已删除。
+依据：内网源码 main 18:17 拉取（libacde `666d8f0`、acdes `d017ea7`、acdev `ba6efaa`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2.1 所依据的 libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b` 逐提交做差分（工作区 `docs/platform/差分分析.md`）。运行时库有变化，本机重新构建的二进制（SHA256 `196bfe78…`）与 v1.2.1 实测所用的不同，四个实验工程已全部重跑，旧结果已删除。
 
 ### 新增
 - PLATFORM-BASELINE 2.2.0：PC-IPC-09（启动时交给页面的端口，`linePort`）。运行时已支持，但 acdes main 不发、宿主没有管家，第三方应用拿不到；它只走 JSON（单行 ≤262144 字节），不是数据通道，不改变 G2、G3、G7。
@@ -50,7 +50,7 @@
 
 ## v1.2.1（2026-11-21）：上游更新差分
 
-依据：内网源码 main 12:10 拉取（libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2 所依据的 acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab` 逐提交做差分（工作区 `docs/platform/差分分析_2026-11-21.md`）。运行时库没有变化；acdev 只改了 `acdev vm`，重新构建的二进制与实测所用完全相同，所以实测数据和性能相关的条款都不变。
+依据：内网源码 main 12:10 拉取（libacde `1cb32a6`、acdes `f951e32`、acdev `8729c3b`、dopame `0559a88b`、acde-RFC `3bbf237`），与 v1.2 所依据的 acdes `adb92bf`、acdev `7b27e09`、dopame `c0a12ab` 逐提交做差分（工作区 `docs/platform/差分分析.md`）。运行时库没有变化；acdev 只改了 `acdev vm`，重新构建的二进制与实测所用完全相同，所以实测数据和性能相关的条款都不变。
 
 ### 新增
 - PLATFORM-BASELINE 2.1.0：PC-SEC-06（系统总管与会话总管）、PC-PRC-08（服务退避重启）；缺口 G29–G32。G29：声明 `store` 的应用能让系统总管以 root 静默安装官方包；G30–G32 是会话总管、系统总管与管家之间的连接问题。
