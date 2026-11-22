@@ -68,6 +68,8 @@ export interface LayerNode {
   readonly fill?: number
   readonly style?: LayerStyleSpec
   readonly shape?: ShapeSpecWire
+  // kind "fill": Layer > New Fill Layer (protocol §5.17)
+  readonly fill_layer?: FillLayerWire
   // kind "adjustment": the adjustment on the wire, `{kind, ...params, lut?}` (protocol §5.7)
   readonly adjustment?: { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
   readonly locks?: LayerLocks
@@ -93,6 +95,11 @@ export interface ShapeSpecWire {
   readonly radius?: number
   readonly fill: Rgb3
 }
+
+// A fill layer's spec on the wire (protocol §5.17).
+export type FillLayerWire =
+  | { readonly kind: 'solid'; readonly color: Rgb3 }
+  | { readonly kind: 'gradient'; readonly from: Rgb3; readonly to: Rgb3; readonly style: 'linear' | 'radial'; readonly angle: number; readonly scale: number; readonly reverse: boolean }
 
 // Layer style on the wire (protocol §5.12).
 export type Rgb3 = readonly [number, number, number]

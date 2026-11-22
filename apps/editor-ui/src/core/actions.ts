@@ -13,7 +13,7 @@ import { DabPath } from '../tools/dabs.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
-import type { Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, LockName, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire, Subpath } from './types.ts'
+import type { FillLayerWire, Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, LockName, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire, Subpath } from './types.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 
@@ -49,6 +49,7 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
   if (guard.mask && doc.maskTarget) return refuse(guard.mask)
   if (guard.text && layer.kind === 'text' && !doc.maskTarget) return refuse(`This type layer must be rasterized before ${guard.text} (Layer > Rasterize Type).`)
   if (guard.text && layer.kind === 'shape' && !doc.maskTarget) return refuse(`This shape layer must be rasterized before ${guard.text} (Layer > Rasterize Shape).`)
+  if (guard.text && layer.kind === 'fill' && !doc.maskTarget) return refuse(`This fill layer must be rasterized before ${guard.text} (Layer > Rasterize Fill Content).`)
   if (guard.locks && lockRefusal(doc, layer.id, guard.locks.refuse)) return refuse(`Could not ${guard.locks.verb} because the layer is locked.`)
   return layer
 }
@@ -907,8 +908,33 @@ export function commitText(): void {
 export function rasterizeType(id = store.doc?.activeLayerId): void {
   const doc = store.doc
   const kind = doc?.layers.find((n) => n.id === id)?.kind
-  if (!doc || !id || (kind !== 'text' && kind !== 'shape')) return
-  void guarded(() => doc.commit(kind === 'shape' ? 'Rasterize Shape' : 'Rasterize Type', [op('layer.rasterize', id, {})]))
+  if (!doc || !id || (kind !== 'text' && kind !== 'shape' && kind !== 'fill')) return
+  const label = kind === 'shape' ? 'Rasterize Shape' : kind === 'fill' ? 'Rasterize Fill Content' : 'Rasterize Type'
+  void guarded(() => doc.commit(label, [op('layer.rasterize', id, {})]))
+}
+
+// Layer > New Fill Layer: a Solid Color fill in the foreground colour, or a Gradient
+// fill from the foreground to the background colour (Photoshop's defaults); the
+// Properties panel edits it. With a selection the worker masks it to the selection.
+export function newFillLayer(kind: 'solid' | 'gradient'): void {
+  const doc = store.doc
+  if (!doc) return
+  const fg = store.state.fg
+  const bg = store.state.bg
+  const fill: FillLayerWire =
+    kind === 'solid'
+      ? { kind: 'solid', color: [fg[0], fg[1], fg[2]] }
+      : { kind: 'gradient', from: [fg[0], fg[1], fg[2]], to: [bg[0], bg[1], bg[2]], style: 'linear', angle: 90, scale: 100, reverse: false }
+  const base = kind === 'solid' ? 'Color Fill' : 'Gradient Fill'
+  const count = doc.layers.filter((n) => n.fill_layer?.kind === kind).length + 1
+  const index = layerIndex(doc, doc.activeLayerId) + 1
+  store.set((s) => ({ panels: { ...s.panels, properties: true }, tabs: { ...s.tabs, properties: 0 } }))
+  void guarded(() => doc.commit(`New Fill Layer`, [op('fill_layer.create', '', { fill, name: `${base} ${count}`, index })]))
+}
+
+export function updateFillLayer(id: string, fill: FillLayerWire): void {
+  const doc = store.doc
+  if (doc) void guarded(() => doc.commit('Edit Fill Layer', [op('fill_layer.update', id, { fill })]))
 }
 
 const SHAPE_LABELS: Record<ShapeKind, string> = { rect: 'Rectangle', rounded_rect: 'Rounded Rectangle', ellipse: 'Ellipse' }

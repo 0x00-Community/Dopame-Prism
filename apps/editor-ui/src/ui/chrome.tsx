@@ -100,6 +100,15 @@ function menus(): Array<[string, MenuEntry[]]> {
           items: STYLE_PAGES.map((p) => ({ label: `${p.label}…`, run: () => actions.openLayerStyle(p.id) })),
         },
         {
+          label: 'New Fill Layer',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Solid Color…', run: () => actions.newFillLayer('solid') },
+            { label: 'Gradient…', run: () => actions.newFillLayer('gradient') },
+            { label: 'Pattern…', disabled: true },
+          ],
+        },
+        {
           label: 'New Adjustment Layer',
           disabled: !hasDoc,
           items: LAYER_ADJUSTMENTS.map((kind) => ({ label: `${ADJUST_LABELS[kind]}…`, run: () => actions.newAdjustmentLayer(kind) })),
@@ -113,7 +122,11 @@ function menus(): Array<[string, MenuEntry[]]> {
         },
         { label: 'Merge Visible', keys: '⇧⌘E', run: actions.mergeVisible, disabled: !hasDoc },
         { label: 'Flatten Image', run: actions.flattenImage, disabled: !hasDoc },
-        { label: store.doc?.activeLayer?.kind === 'shape' ? 'Rasterize Shape' : 'Rasterize Type', run: () => actions.rasterizeType(), disabled: store.doc?.activeLayer?.kind !== 'text' && store.doc?.activeLayer?.kind !== 'shape' },
+        {
+          label: store.doc?.activeLayer?.kind === 'shape' ? 'Rasterize Shape' : store.doc?.activeLayer?.kind === 'fill' ? 'Rasterize Fill Content' : 'Rasterize Type',
+          run: () => actions.rasterizeType(),
+          disabled: !['text', 'shape', 'fill'].includes(store.doc?.activeLayer?.kind ?? ''),
+        },
         'separator',
         {
           label: 'Layer Mask',

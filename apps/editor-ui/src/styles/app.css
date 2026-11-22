@@ -1843,3 +1843,14 @@ button.small {
   height: 18px;
   border: 1px solid #8a8a8a;
 }
+
+.props-grid.fill-grid {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.props-grid.fill-grid > span {
+  width: auto;
+}

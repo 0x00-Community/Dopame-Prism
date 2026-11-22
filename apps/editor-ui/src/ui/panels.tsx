@@ -6,7 +6,7 @@ import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } fro
 import { effectiveLocks, NO_LOCKS, planDrop, treeRows, type DropZone, type TreeRow } from '../core/layerTree.ts'
 import { hasEffects, STYLE_PAGES } from '../core/styles.ts'
 import { AdjustControls } from './adjustControls.tsx'
-import { BLEND_MODES, type Adjustment, type BlendMode, type LayerNode, type LockName, type PathInfo, type Rgb } from '../core/types.ts'
+import { BLEND_MODES, type Adjustment, type BlendMode, type FillLayerWire, type LayerNode, type LockName, type PathInfo, type Rgb, type Rgb3 } from '../core/types.ts'
 import { flatten } from '../core/paths.ts'
 import { chooseTool } from './chrome.tsx'
 import { Dropdown, Icon, ImageCanvas, Panel, Slider } from './widgets.tsx'
@@ -221,6 +221,108 @@ function AdjustmentProperties({ layer }: { layer: LayerNode }) {
 
 // Properties of a shape layer (Photoshop's Live Shape Properties): size, position,
 // corner radius and fill, applied with shape.update on Enter or when a field is left.
+const hex6 = (c: readonly number[]): string => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('')
+
+function parseHex6(text: string): Rgb3 | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(text.trim())
+  if (!m) return null
+  const v = parseInt(m[1]!, 16)
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+}
+
+// A colour: the swatch takes the foreground colour on click, the field takes hex.
+function HexColor({ value, onCommit }: { value: Rgb3; onCommit: (c: Rgb3) => void }) {
+  const [text, setText] = useState(hex6(value))
+  const commit = () => {
+    const c = parseHex6(text)
+    if (c && hex6(c) !== hex6(value)) onCommit(c)
+    else setText(hex6(value))
+  }
+  return (
+    <span className="style-color">
+      <span
+        className="style-swatch"
+        style={{ background: hex6(value) }}
+        title="Click: use the foreground color"
+        onPointerUp={() => {
+          const fg = store.state.fg
+          onCommit([fg[0], fg[1], fg[2]])
+        }}
+      />
+      <input className="props-input" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); e.stopPropagation() }} />
+    </span>
+  )
+}
+
+// Properties of a fill layer (protocol §5.17): every change is one history step.
+function FillProperties({ layer }: { layer: LayerNode }) {
+  const fill = layer.fill_layer!
+  const set = (next: FillLayerWire) => {
+    if (JSON.stringify(next) !== JSON.stringify(fill)) actions.updateFillLayer(layer.id, next)
+  }
+  if (fill.kind === 'solid') {
+    return (
+      <div className="props">
+        <div className="props-title">
+          <Icon name="image" size={14} /> Solid Color Fill
+        </div>
+        <div className="props-grid fill-grid">
+          <span>Color</span>
+          <HexColor value={fill.color} onCommit={(color) => set({ ...fill, color })} />
+        </div>
+        <div className="props-sub">Fill layer · covers the canvas; paint its mask to shape it</div>
+      </div>
+    )
+  }
+  const number = (label: string, value: number, min: number, max: number, apply: (v: number) => FillLayerWire) => (
+    <>
+      <span>{label}</span>
+      <input
+        className="props-input"
+        defaultValue={String(value)}
+        onBlur={(e) => {
+          const v = Number(e.target.value)
+          if (Number.isFinite(v)) set(apply(Math.min(max, Math.max(min, v))))
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+          e.stopPropagation()
+        }}
+      />
+    </>
+  )
+  return (
+    <div className="props">
+      <div className="props-title">
+        <Icon name="image" size={14} /> Gradient Fill
+      </div>
+      <div className="props-grid fill-grid">
+        <span>Gradient</span>
+        <span className="style-gradient" style={{ background: `linear-gradient(to right, ${hex6(fill.from)}, ${hex6(fill.to)})` }} />
+        <span>From</span>
+        <HexColor value={fill.from} onCommit={(from) => set({ ...fill, from })} />
+        <span>To</span>
+        <HexColor value={fill.to} onCommit={(to) => set({ ...fill, to })} />
+        <span>Style</span>
+        <Dropdown<'linear' | 'radial'>
+          value={fill.style}
+          options={[
+            { id: 'linear', label: 'Linear' },
+            { id: 'radial', label: 'Radial' },
+          ]}
+          width={110}
+          onChange={(style) => set({ ...fill, style })}
+        />
+        {number('Angle', fill.angle, -180, 180, (angle) => ({ ...fill, angle }))}
+        {number('Scale', fill.scale, 10, 150, (scale) => ({ ...fill, scale }))}
+        <span>Reverse</span>
+        <input type="checkbox" checked={fill.reverse} onChange={(e) => set({ ...fill, reverse: e.target.checked })} />
+      </div>
+      <div className="props-sub">Fill layer · the gradient spans the canvas</div>
+    </div>
+  )
+}
+
 function ShapeProperties({ layer }: { layer: LayerNode }) {
   const shape = layer.shape!
   const [text, setText] = useState(() => ({
@@ -321,6 +423,10 @@ export function PropertiesPanel() {
   const adjustments = <AdjustmentsPage key="adjustments" />
   if (doc && layer?.kind === 'shape' && layer.shape) {
     const page = <ShapeProperties key={`${layer.id}:${JSON.stringify(layer.shape)}`} layer={layer} />
+    return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+  }
+  if (doc && layer?.kind === 'fill' && layer.fill_layer) {
+    const page = <FillProperties key={`${layer.id}:${JSON.stringify(layer.fill_layer)}`} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
   }
   if (doc && layer?.kind === 'adjustment') {
@@ -681,7 +787,18 @@ export function LayersPanel() {
         <PopupMenu items={STYLE_PAGES.map((p) => ({ label: `${p.label}…`, run: () => actions.openLayerStyle(p.id) }))} x={styling.x} y={styling.y} close={() => setStyling(null)} />
       ) : null}
       {adding ? (
-        <PopupMenu items={LAYER_ADJUSTMENTS.map((kind) => ({ label: `${ADJUST_LABELS[kind]}…`, run: () => actions.newAdjustmentLayer(kind) }))} x={adding.x} y={adding.y} close={() => setAdding(null)} />
+        <PopupMenu
+          items={[
+            { label: 'Solid Color…', run: () => actions.newFillLayer('solid') },
+            { label: 'Gradient…', run: () => actions.newFillLayer('gradient') },
+            { label: 'Pattern…', disabled: true },
+            'separator',
+            ...LAYER_ADJUSTMENTS.map((kind) => ({ label: `${ADJUST_LABELS[kind]}…`, run: () => actions.newAdjustmentLayer(kind) })),
+          ]}
+          x={adding.x}
+          y={adding.y}
+          close={() => setAdding(null)}
+        />
       ) : null}
       {context ? <LayerMenu id={context.id} x={context.x} y={context.y} close={() => setContext(null)} rename={setEditing} /> : null}
       <footer className="panel-footer">
@@ -1023,6 +1140,7 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
     { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || group || adjustment || layer.bounds.w <= 0 },
     ...(layer?.kind === 'text' ? [{ label: 'Rasterize Type', run: () => actions.rasterizeType(id) }] : []),
     ...(layer?.kind === 'shape' ? [{ label: 'Rasterize Shape', run: () => actions.rasterizeType(id) }] : []),
+    ...(layer?.kind === 'fill' ? [{ label: 'Rasterize Fill Content', run: () => actions.rasterizeType(id) }] : []),
     'separator',
     layer?.mask
       ? { label: layer.mask.enabled ? 'Disable Layer Mask' : 'Enable Layer Mask', run: () => actions.enableMask(id, !layer.mask!.enabled) }

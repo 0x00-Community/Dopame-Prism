@@ -1,5 +1,5 @@
 import type { TextSpec } from '../tools/text.ts'
-import type { AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire, Subpath } from './types.ts'
+import type { FillLayerWire, AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire, Subpath } from './types.ts'
 
 type Channel = { readonly channel?: 'pixels' | 'mask' | 'alpha'; readonly channel_id?: string }
 type Empty = Readonly<Record<string, never>>
@@ -29,6 +29,8 @@ export interface OpArgs {
   'layer.style.set': { readonly style: LayerStyleSpec | null }
   'shape.create': { readonly shape: ShapeSpecWire; readonly name?: string; readonly index?: number }
   'shape.update': { readonly shape: ShapeSpecWire }
+  'fill_layer.create': { readonly fill: FillLayerWire; readonly name?: string; readonly index?: number }
+  'fill_layer.update': { readonly fill: FillLayerWire }
   'layer.fill.set': { readonly fill: number }
   'layer.locks.set': Partial<LayerLocks>
   'adjustment.create': { readonly kind: AdjustKind; readonly lut?: readonly number[]; readonly name?: string; readonly index?: number } & Readonly<Record<string, unknown>>
@@ -142,6 +144,8 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.style.set': true,
   'shape.create': true,
   'shape.update': true,
+  'fill_layer.create': true,
+  'fill_layer.update': true,
   'layer.fill.set': true,
   'layer.locks.set': true,
   'adjustment.create': true,
