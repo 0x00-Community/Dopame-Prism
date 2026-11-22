@@ -67,7 +67,7 @@ receipt     ─► layer.read(受影响矩形) ─► 同步上传覆盖 GPU 结
 | 原生 Worker 放进 `public/` 后 `acdev dev` 无限重建 | G34 | 修 acdev 的监听（`../docs/os/dev-watch-clone-loop.md`） | ✅ |
 | 页面 ⇄ Backend 的瓦片通道 | PC-IPC-01、G2 | 剖析（`../docs/os/ipc-tile-path-profile.md`）：没有单点 OS 缺陷；改进在编辑器侧（视口读取、复用缓冲） | 分析完成，未改 |
 | 没有 `<input type=color>` | G27 | Color 面板用 2D canvas 自绘 HSB | ✅ |
-| ~~模态遮罩没盖住菜单栏和面板~~ | — | **误报，已撤回**：当时凭肉眼看暗色截图下的结论；对同一张截图取样，菜单栏 31→17、选项栏 50→27、面板 43→24，全部按 ×0.55 变暗（`../docs/os/stacking-fixed-overlay.md`） | 不是缺陷 |
+| ~~模态遮罩没盖住菜单栏和面板~~ | — | **误报，已撤回**：当时凭肉眼看暗色截图下的结论；对同一张截图取样，菜单栏 31→17、选项栏 50→27、面板 43→24，全部按 ×0.55 变暗（`../docs/os/retracted/stacking-fixed-overlay.md`） | 不是缺陷 |
 
 ## 4. 里程碑 1 已验证 / 未完成
 
