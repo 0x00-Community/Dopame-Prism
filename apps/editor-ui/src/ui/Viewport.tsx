@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { effectiveLocks, pixelSubtree } from '../core/layerTree.ts'
+import { pathOf } from '../core/paths.ts'
 import { perf } from '../core/perf.ts'
 import type { DocumentSession } from '../core/session.ts'
 import type { LockName } from '../core/types.ts'
@@ -12,6 +13,7 @@ import { CropOverlay, cropHandleAt } from './CropOverlay.tsx'
 import { TextOverlay } from './TextOverlay.tsx'
 import { bounds as textBounds } from '../tools/text.ts'
 import { SelectionOverlay } from './SelectionOverlay.tsx'
+import { PathOverlay } from './PathOverlay.tsx'
 import { TransformOverlay } from './TransformOverlay.tsx'
 import { Icon } from './widgets.tsx'
 
@@ -28,6 +30,7 @@ const CURSORS: Record<ToolId, string> = {
   polygon: 'crosshair',
   wand: 'crosshair',
   crop: 'crosshair',
+  pen: 'crosshair',
   type: 'text',
   rectangle: 'crosshair',
   roundedRect: 'crosshair',
@@ -285,6 +288,28 @@ export function Viewport() {
             store.set({ draft: null })
             actions.viewport.invalidate()
           })
+        },
+      }
+    }
+    if (active === 'pen') {
+      // Click: corner anchor; drag: smooth anchor whose handle follows the pointer;
+      // a click on the open subpath's first anchor closes it (Photoshop's Pen tool).
+      const pathNow = pathOf(d.snapshot.paths, store.state.activePath)
+      const open = store.state.penSubpath !== null ? pathNow?.subpaths[store.state.penSubpath] : undefined
+      const first = open && !open.closed && open.anchors.length > 1 ? open.anchors[0]! : null
+      const hitFirst = !!first && Math.hypot(first[0] - start.x, first[1] - start.y) * d.view.zoom <= 6
+      const at = hitFirst && first ? { x: first[0], y: first[1] } : { x: start.x, y: start.y }
+      let handle: { x: number; y: number } | null = null
+      return {
+        move: (ev) => {
+          const p = toDoc(d, canvas, ev)
+          if (!handle && Math.hypot(p.cssX - start.cssX, p.cssY - start.cssY) < 3) return
+          handle = { x: p.x, y: p.y }
+          store.set({ penDrag: { x: at.x, y: at.y, hx: p.x, hy: p.y } })
+        },
+        up: () => {
+          store.set({ penDrag: null })
+          actions.penAnchor(at.x, at.y, handle, hitFirst)
         },
       }
     }
@@ -655,6 +680,7 @@ export function Viewport() {
         <canvas ref={canvasRef} className="viewport-canvas" />
         <TransformOverlay />
         <SelectionOverlay />
+        <PathOverlay />
         <CropOverlay />
         <TextOverlay />
         {rulers ? <Rulers point={docPoint} /> : null}

@@ -114,6 +114,19 @@ export interface Snapshot {
   readonly selection?: { readonly bounds: Rect; readonly generation: number } | null
   readonly channels?: readonly ChannelInfo[]
   readonly can_reselect?: boolean
+  readonly paths?: readonly PathInfo[]
+}
+
+// A vector path (protocol §5.16): anchors [x, y, in_x, in_y, out_x, out_y].
+export type PathAnchor = readonly [number, number, number, number, number, number]
+export interface Subpath {
+  readonly closed: boolean
+  readonly anchors: readonly PathAnchor[]
+}
+export interface PathInfo {
+  readonly id: string
+  readonly name: string
+  readonly subpaths: readonly Subpath[]
 }
 
 // An alpha channel (protocol §5.15); the Quick Mask is the one with `quick_mask`.
@@ -139,6 +152,7 @@ export interface Receipt {
     readonly selection?: boolean
     readonly channels?: boolean
     readonly channel_rects?: readonly ({ channel_id: string } & Rect)[]
+    readonly paths?: boolean
   }
   readonly snapshot: Snapshot
 }

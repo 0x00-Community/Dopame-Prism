@@ -1785,3 +1785,26 @@ button.small {
   border: 1px solid #5a5a5a;
   border-radius: 3px;
 }
+
+/* Paths panel (M20). */
+.channel-name.work-path {
+  font-style: italic;
+}
+
+.path-thumb {
+  max-width: 30px;
+  max-height: 30px;
+}
+
+.path-fill-icon,
+.path-stroke-icon {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+
+.path-fill-icon {
+  background: currentColor;
+}

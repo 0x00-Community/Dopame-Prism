@@ -5,7 +5,7 @@ import type { TransformParts } from '../tools/affine.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb } from './types.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'type' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'wand' | 'crop' | 'pen' | 'type' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'brush' | 'eraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -65,6 +65,11 @@ export interface AppState {
   readonly select: SelectSettings
   readonly wand: WandSettings
   readonly draft: SelectionDraft | null
+  // Paths panel selection (shown on the canvas) and the Pen tool's open subpath
+  readonly activePath: string | null
+  readonly penSubpath: number | null
+  // The anchor being placed while its handle is dragged (document pixels)
+  readonly penDrag: { readonly x: number; readonly y: number; readonly hx: number; readonly hy: number } | null
   readonly flyout: string | null
   readonly groupTool: Readonly<Record<string, ToolId>>
   readonly dialog:
@@ -128,6 +133,9 @@ class Store {
     select: { mode: 'replace', feather: 0, antialias: true },
     wand: { tolerance: 32, contiguous: true, allLayers: false },
     draft: null,
+    activePath: null,
+    penSubpath: null,
+    penDrag: null,
     flyout: null,
     groupTool: {},
     dialog: null,
