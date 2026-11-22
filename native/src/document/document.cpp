@@ -63,6 +63,8 @@ void add_effect_rects(Affected &out, const std::string &id, const LayerEffects *
   channel("shadow", &LayerEffects::has_shadow, &LayerEffects::shadow);
   channel("stroke", &LayerEffects::has_stroke, &LayerEffects::stroke);
   channel("fill", &LayerEffects::has_fill, &LayerEffects::fill);
+  channel("glow", &LayerEffects::has_glow, &LayerEffects::glow);
+  channel("inner", &LayerEffects::has_inner, &LayerEffects::inner);
 }
 
 bool contains(const std::vector<std::string> &v, const std::string &id) {

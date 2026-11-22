@@ -256,10 +256,14 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->has_fill = true;
   }
   const IRect bounds = pixels.bounds();
-  if (bounds.empty() || (!style.shadow.enabled && !style.stroke.enabled)) {
+  if (bounds.empty() ||
+      (!style.shadow.enabled && !style.stroke.enabled && !style.glow.enabled && !style.inner.enabled)) {
     return fx;
   }
   int margin = 2;
+  if (style.glow.enabled) {
+    margin = std::max(margin, style.glow.size + 2);
+  }
   if (style.shadow.enabled) {
     margin = std::max(margin, style.shadow.size + style.shadow.distance + 2);
   }
@@ -349,6 +353,67 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     }
     fx->shadow = coverage_raster(d, IRect{r.x + dx, r.y + dy, r.w, r.h}, width, height, s.color, pool);
     fx->has_shadow = true;
+  }
+  if (style.glow.enabled) {
+    // Like the drop shadow without the offset or knockout: the layer covers it.
+    const OuterGlow &g = style.glow;
+    std::vector<float> d = cast;
+    const int choke = static_cast<int>(std::lround(g.size * g.spread / 100.0));
+    if (choke > 0) {
+      const std::vector<float> out = distances(cast, r.w, r.h, true, pool);
+      for (std::size_t i = 0; i < n; ++i) {
+        d[i] = std::max(d[i], std::clamp(static_cast<float>(choke) - out[i] + 1.0f, 0.0f, 1.0f));
+      }
+    }
+    if (g.size - choke >= 1) {
+      gaussian_like_blur(d, r.w, r.h, (g.size - choke) / 3.0, pool);
+    }
+    fx->glow = coverage_raster(d, r, width, height, g.color, pool);
+    fx->has_glow = true;
+  }
+  if (style.inner.enabled) {
+    // The outside of the shape (1 - alpha), choked inwards, blurred and moved like the
+    // drop shadow, kept only where the layer is (times its alpha). Beyond the region
+    // the outside counts as 1.
+    const InnerShadow &s = style.inner;
+    std::vector<float> d(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      d[i] = 1.0f - alpha[i];
+    }
+    const int choke = static_cast<int>(std::lround(s.size * s.choke / 100.0));
+    if (choke > 0) {
+      const std::vector<float> in = distances(alpha, r.w, r.h, false, pool);
+      for (std::size_t i = 0; i < n; ++i) {
+        d[i] = std::max(d[i], std::clamp(static_cast<float>(choke) - in[i] + 1.0f, 0.0f, 1.0f));
+      }
+    }
+    const int pad = s.size + s.distance + 2;
+    const int pw = r.w + 2 * pad;
+    const int ph = r.h + 2 * pad;
+    std::vector<float> p(static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph), 1.0f);
+    for (int y = 0; y < r.h; ++y) {
+      std::copy_n(d.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w), r.w,
+                  p.data() + static_cast<std::size_t>(y + pad) * static_cast<std::size_t>(pw) + pad);
+    }
+    if (s.size - choke >= 1) {
+      gaussian_like_blur(p, pw, ph, (s.size - choke) / 3.0, pool);
+    }
+    const double a = s.angle * kPi / 180.0;
+    const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
+    const int dy = static_cast<int>(std::lround(std::sin(a) * s.distance));
+    std::vector<float> cov(n, 0.0f);
+    for (int y = 0; y < r.h; ++y) {
+      for (int x = 0; x < r.w; ++x) {
+        const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x);
+        if (alpha[i] > 0.0f) {
+          cov[i] = p[static_cast<std::size_t>(y + pad - dy) * static_cast<std::size_t>(pw) +
+                     static_cast<std::size_t>(x + pad - dx)] *
+                   alpha[i];
+        }
+      }
+    }
+    fx->inner = coverage_raster(cov, r, width, height, s.color, pool);
+    fx->has_inner = true;
   }
 
   return fx;

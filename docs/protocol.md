@@ -392,17 +392,22 @@ A node with `"kind": "shape"` carries `"shape": {kind, x, y, w, h, radius?, fill
 
 ### 5.12 Layer styles (`layer.style.set`)
 
-`style` = `{drop_shadow?, stroke?, color_overlay?}`; a present effect without `enabled` is enabled, a missing one is off; missing fields take Photoshop's defaults. Colours are `[r, g, b]` 0..255, opacities 0..1, `mode` a §6 blend mode, sizes in document pixels.
+`style` = `{drop_shadow?, stroke?, color_overlay?, outer_glow?, inner_shadow?}`; a present effect without `enabled` is enabled, a missing one is off; missing fields take Photoshop's defaults. Colours are `[r, g, b]` 0..255, opacities 0..1, `mode` a §6 blend mode, sizes in document pixels.
 
 | effect | fields (default) |
 |---|---|
 | `drop_shadow` | `color` ([0,0,0]), `opacity` (0.75), `mode` (`multiply`), `angle` (120°, the direction the light comes from, −180..360), `distance` (5, 0..1000), `spread` (0 %, 0..100), `size` (5, 0..250) |
 | `stroke` | `size` (3, 1..250), `position` (`outside` \| `inside` \| `center`), `color` ([0,0,0]), `opacity` (1), `mode` (`normal`) |
 | `color_overlay` | `color` ([255,0,0]), `opacity` (1), `mode` (`normal`) |
+| `outer_glow` | `color` ([255,255,190]), `opacity` (0.75), `mode` (`screen`), `spread` (0 %, 0..100), `size` (5, 0..250) |
+| `inner_shadow` | `color` ([0,0,0]), `opacity` (0.75), `mode` (`multiply`), `angle` (120°), `distance` (5, 0..1000), `choke` (0 %, 0..100), `size` (5, 0..250) |
 
 The worker derives the effects from the layer's alpha `A` multiplied by its enabled mask (`a = A · m / 255`), with `inside = a ≥ 0.5` and `d_out` / `d_in` the exact Euclidean distances from a pixel to the nearest inside / outside pixel:
 - **stroke** coverage: outside part (size `S`; `S/2` for center) `= inside ? 1 − a : clamp(S − d_out + 1, 0, 1) · (1 − a)`; inside part `= inside ? clamp(S − d_in + 1, 0, 1) · a : 0`; the larger of the two. The stroke raster has the stroke colour and that coverage.
 - **drop shadow**: the shape that casts it is `c = a + stroke · (1 − a)` (the stroke casts it too). A hard choke of `k = round(size · spread / 100)` px: `c' = max(c, clamp(k − d_out + 1, 0, 1))`; then a blur of `σ = (size − k) / 3` (none below 1 px), done as three box blurs per direction (widths from Kutskir's “boxes for Gauss”), which stays within 3 % of a true Gaussian at any size and costs the same per pixel whatever the size; then the result moves by `(round(−cos θ · distance), round(sin θ · distance))` and is multiplied by `1 − c` at its new place ("Layer Knocks Out Drop Shadow", Photoshop's default). Shadow colour, that coverage.
+- **outer glow**: the drop shadow's shape `c` (layer + stroke), choked by `round(size · spread / 100)` px and blurred the same way, with no offset and no knockout; drawn behind the layer, after the shadow.
+- **inner shadow**: `1 − a`, choked inwards by `round(size · choke / 100)` px (distance to the outside), blurred like the drop shadow (outside the effect region counted as 1), sampled at `(x − dx, y − dy)` with the shadow's offset, times `a`; drawn above the layer's pixels and below the stroke.
+- Composite order per layer: drop shadow, outer glow, the layer (with Color Overlay and Fill), inner shadow, stroke; `layer.read` reads them with `channel: "shadow" | "glow" | "inner" | "stroke" | "fill"`, and `affected.rects` reports their changes with the same channel names.
 - **color overlay**: the layer's pixels recoloured as over an opaque backdrop: `C' = C + (B(C, overlay) − C) · opacity`, alpha unchanged (quantised to 8 bits).
 
 These rasters are cached with the layer and rebuilt only when its pixels, mask or style change; undo/redo reuse them. Photoshop-like, not bit-identical to Photoshop (its blur, choke and anti-aliasing differ in detail).

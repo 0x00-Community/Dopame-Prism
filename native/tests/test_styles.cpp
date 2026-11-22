@@ -347,3 +347,60 @@ TEST(styles_shadow_blur_approximates_a_gaussian) {
     CHECK(worst <= 0.03);
   }
 }
+
+TEST(styles_outer_glow_and_inner_shadow) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string sq = square_doc(d);
+  const std::string bg = d.nodes()[0]["id"];
+  REQUIRE(d.commit({{{"op", "fill.apply"}, {"target_id", bg}, {"args", {{"color", {0, 0, 0, 255}}}}}}).ok());
+  auto channel = [&](const char *name, int x, int y) {
+    Call c = env.call("layer.read", {{"document_id", d.id},
+                                     {"layer_id", sq},
+                                     {"channel", name},
+                                     {"rect", {{"x", x}, {"y", y}, {"w", 1}, {"h", 1}}}});
+    const std::uint8_t *p = c.binary.bytes();
+    return std::array<int, 4>{p[0], p[1], p[2], p[3]};
+  };
+
+  // Outer glow: red, fading away from the square, under it.
+  REQUIRE(d.commit(style_op(sq, {{"outer_glow",
+                                  {{"size", 10}, {"color", {255, 0, 0}}, {"opacity", 1.0}, {"mode", "normal"}}}}))
+              .ok());
+  const int a19 = channel("glow", 19, 30)[3];
+  const int a14 = channel("glow", 14, 30)[3];
+  const int a8 = channel("glow", 8, 30)[3];
+  CHECK(a19 > a14);
+  CHECK(a14 > a8);
+  CHECK(a14 > 0);
+  CHECK_EQ(channel("glow", 19, 30)[0], 255);
+  const auto glow_px = d.at(17, 30);
+  CHECK(glow_px[0] > 30);
+  CHECK_EQ(glow_px[1], 0);
+  CHECK(d.at(30, 30) == (std::array<int, 4>{0, 0, 255, 255}));
+  Json st = d.nodes()[1]["style"];
+  CHECK(st["outer_glow"]["enabled"].get<bool>());
+  CHECK_EQ(st["outer_glow"]["size"].get<int>(), 10);
+  CHECK_EQ(st["inner_shadow"]["enabled"].get<bool>(), false);
+
+  // Inner shadow: black, light from 120 degrees, so the left and top edges darken.
+  REQUIRE(
+      d.commit(style_op(sq, {{"inner_shadow", {{"size", 4}, {"distance", 4}, {"opacity", 1.0}, {"mode", "normal"}}}}))
+          .ok());
+  CHECK(channel("inner", 21, 30)[3] > 100);
+  CHECK_EQ(channel("inner", 30, 30)[3], 0);
+  CHECK_EQ(channel("inner", 45, 30)[3], 0);
+  CHECK(d.at(21, 30)[2] < 150);
+  CHECK(d.at(30, 30) == (std::array<int, 4>{0, 0, 255, 255}));
+  CHECK(d.at(21, 30)[2] < d.at(38, 30)[2]);
+  CHECK(d.at(45, 30) == (std::array<int, 4>{0, 0, 0, 255}));
+  CHECK_EQ(d.commit(style_op(sq, {{"inner_shadow", {{"choke", 101}}}})).code(), std::string("INVALID_ARGUMENT"));
+
+  // Both effects together, baked by Merge Down exactly as composited.
+  REQUIRE(
+      d.commit(style_op(sq, {{"outer_glow", {{"size", 8}}}, {"inner_shadow", {{"size", 6}, {"distance", 3}}}})).ok());
+  const Bytes before = d.composite();
+  REQUIRE(d.commit({{{"op", "layer.merge_down"}, {"target_id", sq}, {"args", Json::object()}}}).ok());
+  CHECK(max_diff(before, d.composite()) <= 1);
+}

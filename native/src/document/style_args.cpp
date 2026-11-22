@@ -104,6 +104,27 @@ LayerStyle parse_style(const Json &style) {
   out.stroke.opacity = get_unit(stroke, "opacity", out.stroke.opacity, false);
   out.stroke.mode = mode_of(stroke, out.stroke.mode);
 
+  const Json &glow = effect(style, "outer_glow");
+  out.glow.enabled = get_bool_or(glow, "enabled", has_field(style, "outer_glow"));
+  out.glow.color = color_of(glow, "color", out.glow.color);
+  out.glow.opacity = get_unit(glow, "opacity", out.glow.opacity, false);
+  out.glow.mode = mode_of(glow, out.glow.mode);
+  out.glow.spread = int_in(glow, "spread", 0, 100, out.glow.spread);
+  out.glow.size = int_in(glow, "size", 0, 250, out.glow.size);
+
+  const Json &inner = effect(style, "inner_shadow");
+  out.inner.enabled = get_bool_or(inner, "enabled", has_field(style, "inner_shadow"));
+  out.inner.color = color_of(inner, "color", out.inner.color);
+  out.inner.opacity = get_unit(inner, "opacity", out.inner.opacity, false);
+  out.inner.mode = mode_of(inner, out.inner.mode);
+  out.inner.angle = has_field(inner, "angle") ? get_number(inner, "angle") : out.inner.angle;
+  if (out.inner.angle < -180.0 || out.inner.angle > 360.0) {
+    fail(StatusCode::InvalidArgument, "inner_shadow.angle: must be in [-180, 360]");
+  }
+  out.inner.distance = int_in(inner, "distance", 0, 1000, out.inner.distance);
+  out.inner.choke = int_in(inner, "choke", 0, 100, out.inner.choke);
+  out.inner.size = int_in(inner, "size", 0, 250, out.inner.size);
+
   const Json &overlay = effect(style, "color_overlay");
   out.overlay.enabled = get_bool_or(overlay, "enabled", has_field(style, "color_overlay"));
   out.overlay.color = color_of(overlay, "color", out.overlay.color);
@@ -133,7 +154,23 @@ Json style_json(const LayerStyle &s) {
                {{"enabled", s.overlay.enabled},
                 {"color", color_json(s.overlay.color)},
                 {"opacity", s.overlay.opacity},
-                {"mode", blend_mode_name(s.overlay.mode)}}}};
+                {"mode", blend_mode_name(s.overlay.mode)}}},
+              {"outer_glow",
+               {{"enabled", s.glow.enabled},
+                {"color", color_json(s.glow.color)},
+                {"opacity", s.glow.opacity},
+                {"mode", blend_mode_name(s.glow.mode)},
+                {"spread", s.glow.spread},
+                {"size", s.glow.size}}},
+              {"inner_shadow",
+               {{"enabled", s.inner.enabled},
+                {"color", color_json(s.inner.color)},
+                {"opacity", s.inner.opacity},
+                {"mode", blend_mode_name(s.inner.mode)},
+                {"angle", s.inner.angle},
+                {"distance", s.inner.distance},
+                {"choke", s.inner.choke},
+                {"size", s.inner.size}}}};
 }
 
 void refresh_effects(DocState &state, ThreadPool &pool) {

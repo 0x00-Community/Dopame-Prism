@@ -39,6 +39,28 @@ struct StrokeEffect {
   BlendMode mode = BlendMode::Normal;
 };
 
+// Outer Glow: a blurred, spread copy of the shape (and stroke) behind the layer.
+struct OuterGlow {
+  bool enabled = false;
+  std::array<std::uint8_t, 3> color{255, 255, 190};
+  double opacity = 0.75;
+  BlendMode mode = BlendMode::Screen;
+  int spread = 0; // percent of size
+  int size = 5;
+};
+
+// Inner Shadow: the shape's outside, offset and blurred, inside the shape.
+struct InnerShadow {
+  bool enabled = false;
+  std::array<std::uint8_t, 3> color{0, 0, 0};
+  double opacity = 0.75;
+  BlendMode mode = BlendMode::Multiply;
+  double angle = 120.0;
+  int distance = 5;
+  int choke = 0; // percent of size
+  int size = 5;
+};
+
 struct ColorOverlay {
   bool enabled = false;
   std::array<std::uint8_t, 3> color{255, 0, 0};
@@ -50,8 +72,12 @@ struct LayerStyle {
   DropShadow shadow;
   StrokeEffect stroke;
   ColorOverlay overlay;
+  OuterGlow glow;
+  InnerShadow inner;
 
-  bool any_enabled() const { return shadow.enabled || stroke.enabled || overlay.enabled; }
+  bool any_enabled() const {
+    return shadow.enabled || stroke.enabled || overlay.enabled || glow.enabled || inner.enabled;
+  }
 };
 
 // What the effects of one layer look like, derived from its pixels, mask and style.
@@ -76,9 +102,13 @@ struct LayerEffects {
   Raster shadow; // drop shadow colour and coverage, already offset
   Raster stroke; // stroke colour and coverage
   Raster fill;   // the layer's pixels after Color Overlay (only when it is enabled)
+  Raster glow;   // outer glow colour and coverage, behind the layer
+  Raster inner;  // inner shadow colour and coverage, already inside the shape
   bool has_shadow = false;
   bool has_stroke = false;
   bool has_fill = false;
+  bool has_glow = false;
+  bool has_inner = false;
 };
 
 // Renders the effects of `pixels` (alpha multiplied by an enabled `mask`).

@@ -178,6 +178,11 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       s.index = i;
       out.push_back(s);
     }
+    if (fx && fx->has_glow && l.style) {
+      CompositeLayer g{&fx->glow, static_cast<float>(l.opacity * l.style->glow.opacity), l.style->glow.mode};
+      g.index = i;
+      out.push_back(g);
+    }
     CompositeLayer c{fx && fx->has_fill ? &fx->fill : &l.raster, static_cast<float>(l.opacity * l.fill), l.blend};
     c.index = i;
     if (l.adjust) {
@@ -190,6 +195,11 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       c.mask_value = l.mask->value;
     }
     out.push_back(c);
+    if (fx && fx->has_inner && l.style) {
+      CompositeLayer s{&fx->inner, static_cast<float>(l.opacity * l.style->inner.opacity), l.style->inner.mode};
+      s.index = i;
+      out.push_back(s);
+    }
     if (fx && fx->has_stroke && l.style) {
       CompositeLayer s{&fx->stroke, static_cast<float>(l.opacity * l.style->stroke.opacity), l.style->stroke.mode};
       s.index = i;
