@@ -31,6 +31,8 @@ import {
   ThresholdDialog,
   UnsharpMaskDialog,
   AddNoiseDialog,
+  BoxBlurDialog,
+  MotionBlurDialog,
 } from './dialogs.tsx'
 import { LayerStyleDialog } from './layerStyle.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
@@ -230,6 +232,8 @@ export function App() {
       {dialog === 'gaussianBlur' ? <GaussianBlurDialog /> : null}
       {dialog === 'unsharpMask' ? <UnsharpMaskDialog /> : null}
       {dialog === 'addNoise' ? <AddNoiseDialog /> : null}
+      {dialog === 'boxBlur' ? <BoxBlurDialog /> : null}
+      {dialog === 'motionBlur' ? <MotionBlurDialog /> : null}
       {dialog === 'compat' ? <CompatDialog /> : null}
       {dialog === 'recover' ? <RecoverDialog /> : null}
       {dialog === 'layerStyle' ? <LayerStyleDialog /> : null}

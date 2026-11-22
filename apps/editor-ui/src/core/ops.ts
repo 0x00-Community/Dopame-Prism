@@ -122,6 +122,8 @@ export interface OpArgs {
   'filter.apply':
     | { readonly kind: 'gaussian_blur'; readonly radius: number }
     | { readonly kind: 'unsharp_mask'; readonly radius: number; readonly amount: number; readonly threshold: number }
+    | { readonly kind: 'box_blur'; readonly radius: number }
+    | { readonly kind: 'motion_blur'; readonly angle: number; readonly distance: number }
     | { readonly kind: 'add_noise'; readonly amount: number; readonly distribution: 'uniform' | 'gaussian'; readonly monochromatic: boolean; readonly seed: number }
   'mask.add': { readonly from: 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse' }
   'mask.delete': Empty

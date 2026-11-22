@@ -962,6 +962,15 @@ fn noiseOffset(x: i32, y: i32, c: u32) -> f32 {
 fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (i32(gid.x) >= F.dst.z || i32(gid.y) >= F.dst.w) { return; }
   let p = F.dst.xy + vec2<i32>(gid.xy);
+  // Motion Blur: the loaded (premultiplied) layer averaged over the offsets in weights.
+  var motion = vec4<f32>(0.0);
+  if (F.kind == 3u) {
+    let n = arrayLength(&weights) / 2u;
+    for (var i = 0u; i < n; i++) {
+      motion += blurTexel(p - F.src.xy + vec2<i32>(i32(weights[2u * i]), i32(weights[2u * i + 1u])));
+    }
+    motion = motion * (1.0 / f32(n));
+  }
   if (F.kind == 2u) {
     let orig = layerAt(F.slot, F.outLevel, p);
     if (orig.a <= 0.0) { textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(0.0)); return; }
@@ -975,7 +984,8 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
     return;
   }
-  let acc = blurredAt(p);
+  var acc = blurredAt(p);
+  if (F.kind == 3u) { acc = motion; }
   var rgb = vec3<f32>(0.0);
   if (acc.a > 0.0) { rgb = min(acc.rgb / acc.a, vec3<f32>(1.0)); }
   var outv = vec4<f32>(quantize(rgb), floor(clamp(acc.a, 0.0, 1.0) * 255.0 + 0.5)) / 255.0;

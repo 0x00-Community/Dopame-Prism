@@ -1132,7 +1132,7 @@ export function applyAdjust(adj: Adjustment): void {
 
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   gaussian_blur: 'Gaussian Blur',
-  unsharp_mask: 'Unsharp Mask', add_noise: 'Add Noise' }
+  unsharp_mask: 'Unsharp Mask', add_noise: 'Add Noise', box_blur: 'Box Blur', motion_blur: 'Motion Blur' }
 
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
@@ -1153,6 +1153,10 @@ export function applyFilter(filter: FilterPreview): void {
   const args: OpArgs['filter.apply'] =
     filter.kind === 'unsharp_mask'
       ? { kind: 'unsharp_mask', radius: filter.radius, amount: filter.amount ?? 1, threshold: filter.threshold ?? 0 }
+      : filter.kind === 'box_blur'
+        ? { kind: 'box_blur', radius: Math.round(filter.radius) }
+      : filter.kind === 'motion_blur'
+        ? { kind: 'motion_blur', angle: filter.angle ?? 0, distance: filter.distance ?? 10 }
       : filter.kind === 'add_noise'
         ? { kind: 'add_noise', amount: filter.amount ?? 0.1, distribution: filter.distribution ?? 'uniform', monochromatic: !!filter.monochromatic, seed: filter.seed ?? 0 }
         : { kind: 'gaussian_blur', radius: filter.radius }

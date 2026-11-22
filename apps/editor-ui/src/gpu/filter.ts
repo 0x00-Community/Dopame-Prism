@@ -55,6 +55,53 @@ export function filterPlan(radius: number, level: number): FilterPlan {
   return { level: blurLevel, taps, weights, boxes: sigma >= FILTER_BOX_SIGMA ? boxPlan(sigma) : null }
 }
 
+// C++ std::lround: halves away from zero (Math.round rounds -2.5 to -2).
+const lround = (v: number): number => Math.sign(v) * Math.round(Math.abs(v))
+
+// Motion Blur's offsets, as the worker's motion_offsets: Bresenham between the rounded ends.
+export function motionOffsets(angle: number, distance: number): Array<[number, number]> {
+  const a = (angle * Math.PI) / 180
+  const ex = lround((distance / 2) * Math.cos(a))
+  const ey = lround((-distance / 2) * Math.sin(a))
+  const out: Array<[number, number]> = []
+  let x = -ex
+  let y = -ey
+  const dx = Math.abs(2 * ex)
+  const dy = -Math.abs(2 * ey)
+  const sx = ex > 0 ? 1 : -1
+  const sy = ey > 0 ? 1 : -1
+  let err = dx + dy
+  for (;;) {
+    out.push([x, y])
+    if (x === ex && y === ey) break
+    const e2 = 2 * err
+    if (e2 >= dy) {
+      err += dy
+      x += sx
+    }
+    if (e2 <= dx) {
+      err += dx
+      y += sy
+    }
+  }
+  return out
+}
+
+// Box and Motion Blur run at the display level (no blur pyramid); offsets and radius scale with it.
+function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
+  const s = 2 ** level
+  if (params.kind === 'box_blur') {
+    const r = Math.max(1, Math.round(Math.round(params.radius) / s))
+    return { level, taps: r, weights: new Float32Array([1]), boxes: [[r, r]] }
+  }
+  if (params.kind === 'motion_blur') {
+    const offs = motionOffsets(params.angle ?? 0, params.distance ?? 10).map(([x, y]) => [Math.round(x / s), Math.round(y / s)])
+    const taps = Math.max(1, ...offs.map(([x, y]) => Math.max(Math.abs(x!), Math.abs(y!))))
+    return { level, taps, weights: new Float32Array(offs.flat()), boxes: null }
+  }
+  return null
+}
+
 export function createFilterPipelines(device: GPUDevice): FilterPipelines {
   const make = (format: FilterFormat): Pipelines => {
     const module = device.createShaderModule({ label: `filter ${format}`, code: filterShader(format) })
@@ -153,7 +200,7 @@ export class FilterPass {
     if (!target) return false
     const device = this.#device
     const g = sources.layers.geometry
-    const plan = filterPlan(target.params.radius, region.level)
+    const plan = kindPlan(target.params, region.level) ?? filterPlan(target.params.radius, region.level)
     const scale = 2 ** (plan.level - region.level)
     const cw = g.width[plan.level]!
     const ch = g.height[plan.level]!
@@ -177,7 +224,7 @@ export class FilterPass {
       .set('level', plan.level)
       .set('outLevel', region.level)
       .set('taps', plan.taps)
-      .set('kind', target.params.kind === 'unsharp_mask' ? 1 : target.params.kind === 'add_noise' ? 2 : 0)
+      .set('kind', target.params.kind === 'unsharp_mask' ? 1 : target.params.kind === 'add_noise' ? 2 : target.params.kind === 'motion_blur' ? 3 : 0)
       .set('seed', target.params.seed ?? 0)
       .set('flags', (target.params.distribution === 'gaussian' ? 1 : 0) | (target.params.monochromatic ? 2 : 0))
       .set('scale', scale)
@@ -186,7 +233,7 @@ export class FilterPass {
     device.queue.writeBuffer(this.#uniform, 0, params.data)
     // Add Noise needs no blur: the finish pass reads the layer itself.
     const passes: Array<{ box: boolean; axis: number; left: number; right: number }> =
-      target.params.kind === 'add_noise'
+      target.params.kind === 'add_noise' || target.params.kind === 'motion_blur'
         ? []
         : plan.boxes
           ? [0, 1].flatMap((axis) => plan.boxes!.map(([left, right]) => ({ box: true, axis, left, right })))
@@ -229,7 +276,7 @@ export class FilterPass {
       run(p.box ? pipes.box : pipes.convolve, entries, src.w, src.h)
       ;[from, to] = [to, from]
     })
-    const finish = [...pages, uniformEntry, { binding: 6, resource: from.createView() }, { binding: 8, resource: this.#texture.createView() }]
+    const finish = [...pages, uniformEntry, { binding: 5, resource: { buffer: weights } }, { binding: 6, resource: from.createView() }, { binding: 8, resource: this.#texture.createView() }]
     run(pipes.finish, finish, region.w, region.h)
     perf.span('gpu', 'filter', 0, { level: plan.level, taps: plan.taps, boxes: plan.boxes ? 3 : 0, w: src.w, h: src.h, format })
     return true

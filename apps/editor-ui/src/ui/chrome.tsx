@@ -223,7 +223,15 @@ function menus(): Array<[string, MenuEntry[]]> {
     [
       'Filter',
       [
-        { label: 'Blur', disabled: !hasDoc, items: [{ label: 'Gaussian Blur…', run: () => store.set({ dialog: 'gaussianBlur' }), disabled: !hasDoc }] },
+        {
+          label: 'Blur',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Box Blur…', run: () => store.set({ dialog: 'boxBlur' }), disabled: !hasDoc },
+            { label: 'Gaussian Blur…', run: () => store.set({ dialog: 'gaussianBlur' }), disabled: !hasDoc },
+            { label: 'Motion Blur…', run: () => store.set({ dialog: 'motionBlur' }), disabled: !hasDoc },
+          ],
+        },
         { label: 'Sharpen', disabled: !hasDoc, items: [{ label: 'Unsharp Mask…', run: () => store.set({ dialog: 'unsharpMask' }), disabled: !hasDoc }] },
         { label: 'Noise', disabled: !hasDoc, items: [{ label: 'Add Noise…', run: () => store.set({ dialog: 'addNoise' }), disabled: !hasDoc }] },
       ],

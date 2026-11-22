@@ -654,6 +654,66 @@ export function GaussianBlurDialog() {
   )
 }
 
+// Filter > Blur > Box Blur (protocol §5.11): the mean over a (2r + 1)² square.
+export function BoxBlurDialog() {
+  const [radius, setRadius] = useState(10)
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'box_blur', radius }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Box Blur</div>
+        <div className="dialog-body column adjust">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
+          <Field label="Radius:">
+            <Slider value={radius} min={1} max={200} format={(v) => `${v} px`} onChange={setRadius} width={220} />
+          </Field>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Filter > Blur > Motion Blur (protocol §5.11): the mean along a line.
+export function MotionBlurDialog() {
+  const [angle, setAngle] = useState(0)
+  const [distance, setDistance] = useState(10)
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'motion_blur', radius: 1, angle, distance }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Motion Blur</div>
+        <div className="dialog-body column adjust">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
+          <Field label="Angle:">
+            <Slider value={angle} min={-90} max={90} format={(v) => `${v}°`} onChange={setAngle} width={220} />
+          </Field>
+          <Field label="Distance:">
+            <Slider value={distance} min={1} max={500} format={(v) => `${v} px`} onChange={setDistance} width={220} />
+          </Field>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // Filter > Noise > Add Noise (protocol §5.11): a fresh seed each time the dialog opens.
 export function AddNoiseDialog() {
   const [amount, setAmount] = useState(12.5)

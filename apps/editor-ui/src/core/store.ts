@@ -111,6 +111,8 @@ export interface AppState {
     | 'gaussianBlur'
     | 'unsharpMask'
     | 'addNoise'
+    | 'boxBlur'
+    | 'motionBlur'
     | 'compat'
     | 'recover'
     | 'layerStyle'
