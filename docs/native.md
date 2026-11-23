@@ -877,6 +877,20 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - 没有新的 Worker 算子：位移场按液化的节点约定（节点 i 在 `i · W / (gw − 1)`）算在画布网格上，提交 `filter.liquify`；GPU 预览新加的 kind 40 用同样的约定对场做双线性插值、对图层做双线性取样（画布外透明，与 Warp 相同）。
 - 预览网格 129 点、提交网格 513 点：拖动时每次重算约 1.9 万个节点，提交时 37 万个；界面上预览与提交的形状一致。
 
+### 6.56 智能锐化与减少杂色（`filter_tone.cpp`）
+
+- 两者都不新写卷积，而是在整画布副本上组合已有的滤镜（表面模糊、高斯、方框、动感），最后用 `run_pixel_filter` 逐像素合成，所以选区、alpha 与其他滤镜一致。
+
+```
+smart_sharpen:  layer ──(reduce_noise>0 ? surface_blur)──▶ B ──blur(remove)──▶ S
+                out = B + amount · (B − S)
+
+reduce_noise:   layer ──BT.601──▶ Y ──surface_blur──▶ unsharp ─┐
+                             └──▶ Cb/Cr ──gaussian──────────────┴─▶ RGB
+```
+
+- 代价：1920×1080 上 Worker 提交约 50 ms（智能锐化，半径 1–4）与约 160 ms（减少杂色，表面模糊半径 4 占大头），dev.log 的 `workerMs`。整画布中间副本最多 4 份（约 33 MB）。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。

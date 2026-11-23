@@ -58,6 +58,17 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 121：智能锐化与减少杂色**：Filter ▸ Sharpen ▸ Smart Sharpen…、Filter ▸ Noise ▸ Reduce Noise…，Worker 滤镜 `smart_sharpen`、`reduce_noise`（protocol §5.11，native §6.56）；Worker 预览的对话框改用共享的 `useWorkerPreview`（阴影/高光、Camera Raw 也换用它）。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 智能锐化在台阶边缘两侧出现下冲 / 上冲、平坦处不变；减少杂色把 ±15 的彩色噪声误差降到一半以下；全部 280 个通过 |
+| 减少杂色（`docs/measurements/2026-11-24_reduce-noise-before.png`、`…-after.png`） | 加 40 % 彩色噪声后默认参数（6 / 60 / 45 / 25）：彩色杂点基本消失，亮度颗粒变弱，底下的纹理保留 |
+| 智能锐化（`…smart-sharpen-before.png`、`…-after.png`、`…-dialog.png`） | 400 %、4 px、镜头：岩面纹理明显变清楚，无溢出色块；“动感模糊”时出现角度行，数值跨次打开保留 |
+| 回归 | 阴影/高光预览与取消照旧：取消后历史里只留一条变暗的可重做项 |
+
+未做：智能锐化的阴影 / 高光渐隐、真正的镜头模糊反卷积；减少杂色的逐通道高级模式与 JPEG 伪影去除。
+
 **里程碑 120：Camera Raw 滤镜（基本面板）**：Filter ▸ Camera Raw Filter…（⇧⌘A），白平衡、色调六项、清晰度 / 自然饱和度 / 饱和度，Worker 滤镜 `camera_raw`（protocol §5.11），对话框由 Worker 预览。
 
 | 检查 | 结果 |
