@@ -112,8 +112,12 @@ export function ColorPanel() {
       <div className="color-readout">
         <span className="swatch-small" style={{ background: rgbToHex(fg) }} />
         <span>#{rgbToHex(fg).slice(1).toUpperCase()}</span>
-        <span className="muted">
-          R {fg[0]} G {fg[1]} B {fg[2]}
+        <span className="color-channels">
+          {(['R', 'G', 'B'] as const).map((c, i) => (
+            <span key={c}>
+              <span className="muted">{c}</span> {fg[i]}
+            </span>
+          ))}
         </span>
       </div>
     </>

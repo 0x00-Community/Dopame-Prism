@@ -717,6 +717,18 @@ input {
   border: 1px solid #1a1a1a;
 }
 
+/* Block canvases: an inline canvas leaves a descender gap under the field. */
+.color-field canvas,
+.color-hue canvas {
+  display: block;
+}
+
+.color-channels {
+  display: flex;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
 .color-field-mark {
   position: absolute;
   width: 10px;
