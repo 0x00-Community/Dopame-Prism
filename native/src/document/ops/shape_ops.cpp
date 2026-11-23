@@ -1,5 +1,6 @@
 #include "op_context.hpp"
 
+#include "editor/fill_layer_args.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
 #include "editor/shape_args.hpp"

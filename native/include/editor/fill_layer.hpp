@@ -1,6 +1,5 @@
 #pragma once
 
-#include "editor/args.hpp"
 #include "editor/layer_style.hpp"
 #include "editor/tile_store.hpp"
 
@@ -21,11 +20,6 @@ struct FillLayerSpec {
   std::array<std::uint8_t, 3> color{0, 0, 0};
   GradientOverlay gradient; // `enabled`, `opacity` and `mode` unused
 };
-
-// parse_fill_layer validates (INVALID_ARGUMENT); fill_layer_json writes it back so
-// parse_fill_layer(fill_layer_json(s)) gives s.
-FillLayerSpec parse_fill_layer(const Json &spec);
-Json fill_layer_json(const FillLayerSpec &spec);
 
 Raster render_fill_layer(const FillLayerSpec &spec, int width, int height, ThreadPool &pool);
 

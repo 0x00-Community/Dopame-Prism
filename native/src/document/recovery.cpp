@@ -3,6 +3,7 @@
 #include "editor/adjust_args.hpp"
 #include "editor/args.hpp"
 #include "editor/blend.hpp"
+#include "editor/fill_layer_args.hpp"
 #include "editor/journal.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/mapped_file.hpp"

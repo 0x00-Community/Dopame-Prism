@@ -1,6 +1,7 @@
 #include "editor/document.hpp"
 
 #include "editor/adjust_args.hpp"
+#include "editor/fill_layer_args.hpp"
 #include "editor/layer_tree.hpp"
 #include "editor/shape_args.hpp"
 #include "editor/style_args.hpp"

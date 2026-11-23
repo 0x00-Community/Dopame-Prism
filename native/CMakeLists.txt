@@ -49,6 +49,7 @@ add_library(editor_core STATIC
   src/document/args.cpp
   src/document/shape_args.cpp
   src/document/fill_layer.cpp
+  src/document/fill_layer_args.cpp
   src/document/path.cpp
   src/document/style_args.cpp
   src/document/document.cpp
