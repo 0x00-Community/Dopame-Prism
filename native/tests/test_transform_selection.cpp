@@ -1360,3 +1360,56 @@ TEST(wave_and_zigzag) {
                .code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(crystallize_and_pointillize) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  Json stripes = Json::array();
+  for (int x = 0; x < kW; x += 7) {
+    stripes.push_back(fill(bg, (x * 37) % 256, (x * 11) % 256, 200, x, 0, 7, kH));
+  }
+  REQUIRE(d.commit(stripes).ok());
+  const std::vector<std::uint8_t> base = env.read_layer(d.id, bg);
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "crystallize"}, {"cell", 12}})}).ok());
+  std::vector<std::uint8_t> px = env.read_layer(d.id, bg);
+  bool seeded = true;
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      float sx = 0, sy = 0, d2 = 0;
+      crystal_seed(12, x, y, sx, sy, d2);
+      const int qx = std::clamp(static_cast<int>(std::floor(sx)), 0, kW - 1);
+      const int qy = std::clamp(static_cast<int>(std::floor(sy)), 0, kH - 1);
+      const std::size_t i = (static_cast<std::size_t>(y) * kW + x) * 4;
+      const std::size_t s = (static_cast<std::size_t>(qy) * kW + qx) * 4;
+      seeded = seeded && px[i] == base[s] && px[i + 1] == base[s + 1] && px[i + 2] == base[s + 2];
+    }
+  }
+  CHECK(seeded);
+  CHECK(px != base);
+  d.undo();
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "pointillize"}, {"cell", 12}, {"background", {255, 255, 255}}})})
+              .ok());
+  px = env.read_layer(d.id, bg);
+  int gaps = 0;
+  int dots = 0;
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      float sx = 0, sy = 0, d2 = 0;
+      crystal_seed(12, x, y, sx, sy, d2);
+      const std::size_t i = (static_cast<std::size_t>(y) * kW + x) * 4;
+      if (d2 > 5.4f * 5.4f) {
+        gaps += px[i] == 255 && px[i + 1] == 255 && px[i + 2] == 255;
+      } else {
+        dots += px[i + 2] == 200;
+      }
+    }
+  }
+  CHECK(gaps > kW * kH / 10);
+  CHECK(dots > kW * kH / 10);
+  CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "pointillize"}, {"cell", 12}})}).code(),
+           std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "crystallize"}, {"cell", 2}})}).code(),
+           std::string("INVALID_ARGUMENT"));
+}

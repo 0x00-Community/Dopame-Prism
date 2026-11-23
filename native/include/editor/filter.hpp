@@ -34,7 +34,9 @@ enum class FilterKind : std::uint8_t {
   Mosaic,
   Solarize,
   Wave,
-  ZigZag
+  ZigZag,
+  Crystallize,
+  Pointillize
 };
 
 struct FilterParams {
@@ -65,11 +67,17 @@ struct FilterParams {
   // Wave: `distance` the wavelength, `amount` the amplitude (px), `angle` the type (0
   // sine, 1 triangle, 2 square). ZigZag: `amount` (-1..1), `distance` the ridges,
   // `angle` the style (0 around centre, 1 out from centre, 2 pond ripples).
+  // Crystallize / Pointillize: `distance` the cell size; Pointillize paints the gaps
+  // with `background`.
 };
 
 // Clouds' value at the pixel centre (x + 0.5, y + 0.5), 0..1, in float as the page's
 // shader computes it (protocol §5.11).
 float clouds_value(std::uint32_t seed, int x, int y);
+
+// Crystallize / Pointillize: the seed point nearest the pixel centre (x + 0.5, y + 0.5)
+// on a jittered grid of `cell` px, and its squared distance; the page's shader matches.
+void crystal_seed(int cell, int x, int y, float &sx, float &sy, float &d2);
 
 // Where Distort's output pixel centre (px, py) samples the source (protocol §5.11),
 // in float as the page's shader computes it.

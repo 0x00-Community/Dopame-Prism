@@ -128,6 +128,8 @@ export interface AppState {
     | 'selectiveColor'
     | 'replaceColor'
     | 'mosaic'
+    | 'crystallize'
+    | 'pointillize'
     | 'wave'
     | 'zigzag'
     | 'gaussianBlur'

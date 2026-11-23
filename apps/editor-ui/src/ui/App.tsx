@@ -43,6 +43,8 @@ import {
   SelectiveColorDialog,
   ReplaceColorDialog,
   MosaicDialog,
+  CrystallizeDialog,
+  PointillizeDialog,
   WaveDialog,
   ZigZagDialog,
   ExtremeDialog,
@@ -282,6 +284,8 @@ export function App() {
       {dialog === 'selectiveColor' ? <SelectiveColorDialog /> : null}
       {dialog === 'replaceColor' ? <ReplaceColorDialog /> : null}
       {dialog === 'mosaic' ? <MosaicDialog /> : null}
+      {dialog === 'crystallize' ? <CrystallizeDialog /> : null}
+      {dialog === 'pointillize' ? <PointillizeDialog /> : null}
       {dialog === 'wave' ? <WaveDialog /> : null}
       {dialog === 'zigzag' ? <ZigZagDialog /> : null}
       {dialog === 'minimum' ? <ExtremeDialog kind="minimum" /> : null}

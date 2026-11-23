@@ -148,6 +148,10 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::Wave;
   } else if (name == "zigzag") {
     kind = FilterKind::ZigZag;
+  } else if (name == "crystallize") {
+    kind = FilterKind::Crystallize;
+  } else if (name == "pointillize") {
+    kind = FilterKind::Pointillize;
   } else {
     return false;
   }
@@ -730,6 +734,70 @@ IRect apply_mosaic_solarize(Raster &raster, const FilterParams &params, ThreadPo
   return region;
 }
 
+// Crystallize: each pixel takes the colour at its nearest seed (Voronoi cells).
+// Pointillize: within 0.45 cell of the nearest seed the seed's colour, elsewhere the
+// background colour (opaque). Over the canvas within the selection.
+IRect apply_crystallize(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  const bool dots = params.kind == FilterKind::Pointillize;
+  IRect region = dots ? canvas : intersect(expand(raster.bounds(), 2 * params.distance), canvas);
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const Raster source = raster;
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> orig(stride * static_cast<std::size_t>(region.h));
+  read_pixels(source, region, orig.data(), stride, pool);
+  std::vector<std::uint8_t> out(orig.size());
+  const float radius = 0.45f * static_cast<float>(params.distance);
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      float sx = 0.0f;
+      float sy = 0.0f;
+      float d2 = 0.0f;
+      crystal_seed(params.distance, x, y, sx, sy, d2);
+      float filtered[4];
+      if (dots && d2 > radius * radius) {
+        for (int c = 0; c < 3; ++c) {
+          filtered[c] = unorm8(params.background[static_cast<std::size_t>(c)]);
+        }
+        filtered[3] = 1.0f;
+      } else {
+        const int qx = std::clamp(static_cast<int>(std::floor(sx)), 0, canvas.w - 1);
+        const int qy = std::clamp(static_cast<int>(std::floor(sy)), 0, canvas.h - 1);
+        const std::uint8_t *p = source.pixel(qx, qy);
+        for (int c = 0; c < 4; ++c) {
+          filtered[c] = p ? unorm8(p[c]) : 0.0f;
+        }
+        if (dots && filtered[3] < 1.0f) {
+          // over the background, so the dots sit on an opaque ground
+          for (int c = 0; c < 3; ++c) {
+            filtered[c] = filtered[c] * filtered[3] +
+                          unorm8(params.background[static_cast<std::size_t>(c)]) * (1.0f - filtered[3]);
+          }
+          filtered[3] = 1.0f;
+        }
+      }
+      const std::size_t o = ry * stride + static_cast<std::size_t>(x - region.x) * 4;
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(orig.data() + o, filtered, k, out.data() + o);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
 // Clouds: the whole canvas (Difference Clouds: the layer's pixels) within the selection.
 IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const bool difference = params.kind == FilterKind::DifferenceClouds;
@@ -889,6 +957,33 @@ float clouds_value(std::uint32_t seed, int x, int y) {
   return std::clamp((total / norm - 0.5f) * 2.0f + 0.5f, 0.0f, 1.0f);
 }
 
+void crystal_seed(int cell, int x, int y, float &sx, float &sy, float &d2) {
+  const float c = static_cast<float>(cell);
+  const float px = static_cast<float>(x) + 0.5f;
+  const float py = static_cast<float>(y) + 0.5f;
+  const int gx = static_cast<int>(std::floor(px / c));
+  const int gy = static_cast<int>(std::floor(py / c));
+  d2 = 1e30f;
+  for (int j = gy - 1; j <= gy + 1; ++j) {
+    for (int i = gx - 1; i <= gx + 1; ++i) {
+      const std::uint32_t h =
+          pcg_hash(static_cast<std::uint32_t>(i) + pcg_hash(static_cast<std::uint32_t>(j) + 0x9e3779b9u));
+      const float jx = static_cast<float>(h >> 8u) / 16777216.0f;
+      const float jy = static_cast<float>(pcg_hash(h) >> 8u) / 16777216.0f;
+      const float qx = (static_cast<float>(i) + jx) * c;
+      const float qy = (static_cast<float>(j) + jy) * c;
+      const float dx = qx - px;
+      const float dy = qy - py;
+      const float dd = dx * dx + dy * dy;
+      if (dd < d2) {
+        d2 = dd;
+        sx = qx;
+        sy = qy;
+      }
+    }
+  }
+}
+
 int blur_taps(double radius) { return std::max(1, static_cast<int>(std::ceil(3.0 * radius))); }
 
 std::vector<float> blur_weights(double radius) {
@@ -930,6 +1025,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::Mosaic || params.kind == FilterKind::Solarize) {
     return apply_mosaic_solarize(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::Crystallize || params.kind == FilterKind::Pointillize) {
+    return apply_crystallize(raster, params, pool, selection);
   }
   const IRect canvas = raster.canvas();
   const bool box_kind = params.kind == FilterKind::BoxBlur;

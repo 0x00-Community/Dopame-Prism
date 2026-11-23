@@ -1357,6 +1357,38 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
     return;
   }
+  if (F.kind == 20u || F.kind == 21u) {
+    // Crystallize / Pointillize: the worker's crystal_seed for the block's centre pixel;
+    // the colour at the seed (Pointillize: background beyond 0.45 cell, dots over it).
+    let n = i32(1u << F.outLevel);
+    let cell = weights[0];
+    let d = p * n + vec2<i32>(n / 2);
+    let pt = vec2<f32>(d) + vec2<f32>(0.5);
+    let g = vec2<i32>(floor(pt / cell));
+    var best = 1e30;
+    var seed = pt;
+    for (var j = g.y - 1; j <= g.y + 1; j++) {
+      for (var i = g.x - 1; i <= g.x + 1; i++) {
+        let h = pcgHash(u32(i) + pcgHash(u32(j) + 0x9e3779b9u));
+        let jit = vec2<f32>(f32(h >> 8u), f32(pcgHash(h) >> 8u)) / 16777216.0;
+        let q = (vec2<f32>(f32(i), f32(j)) + jit) * cell;
+        let dd = dot(q - pt, q - pt);
+        if (dd < best) { best = dd; seed = q; }
+      }
+    }
+    let bg = vec3<f32>(weights[1], weights[2], weights[3]) / 255.0;
+    let r = 0.45 * cell;
+    var o = vec4<f32>(bg, 1.0);
+    if (F.kind == 20u || best <= r * r) {
+      let lim = vec2<i32>(i32(weights[4]) - 1, i32(weights[5]) - 1);
+      let q = clamp(vec2<i32>(floor(seed)), vec2<i32>(0), lim) / n;
+      o = layerAt(F.slot, F.outLevel, q);
+      if (F.kind == 21u && o.a < 1.0) { o = vec4<f32>(o.rgb * o.a + bg * (1.0 - o.a), 1.0); }
+    }
+    let a = floor(clamp(o.a, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(quantize(o.rgb) / 255.0, a), vec4<f32>(0.0), a == 0.0));
+    return;
+  }
   if (F.kind == 16u) {
     // Mosaic: the premultiplied mean of the cell (from the canvas origin) holding this
     // block's centre, over the level-F.level texels whose centres fall inside it.
