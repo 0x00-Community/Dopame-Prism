@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 140：修边**：Layer ▸ Matting ▸ Defringe… / Remove Black Matte / Remove White Matte，新操作 `layer.matting`（protocol §5）。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 透明层上 (64,64,64,α128) 去黑杂边后颜色约 128、α 不变；红色不透明块旁的半透明绿列去边（宽 2）后变红、α 不变，不透明区不变；全部 299 个通过 |
+| 界面（`docs/measurements/2026-11-24_remove-black-matte.png`） | 透明层上灰色笔画去黑杂边后边缘半透明像素变亮；一步 “Remove Black Matte” |
+
+未做：颜色净化。
+
 **里程碑 139：滤镜库（三种效果）**：Filter ▸ Filter Gallery…，分组列表 + 参数面板，三种 Worker 滤镜：木刻（Cutout）、海报边缘、照亮边缘（protocol §5.11）。
 
 | 检查 | 结果 |

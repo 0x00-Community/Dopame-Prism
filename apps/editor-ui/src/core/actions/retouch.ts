@@ -45,6 +45,13 @@ export function contentAwareMove(dx: number, dy: number): void {
   })
 }
 
+export function matting(mode: 'defringe' | 'remove_black' | 'remove_white', width = 1): void {
+  const doc = pixelTarget('Matting command')
+  if (!doc) return
+  const label = mode === 'defringe' ? 'Defringe' : mode === 'remove_black' ? 'Remove Black Matte' : 'Remove White Matte'
+  void guarded(() => doc.commit(label, [op('layer.matting', doc.activeLayerId, { mode, ...(mode === 'defringe' ? { width } : {}) })]))
+}
+
 export function fixRedEye(x: number, y: number): void {
   const doc = pixelTarget('Red Eye Tool')
   if (!doc) return

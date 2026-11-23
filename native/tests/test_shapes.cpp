@@ -287,3 +287,33 @@ TEST(pattern_stamp_paints_the_tile) {
   CHECK_EQ(at(10, 10, 0), 255);
   CHECK_EQ(at(0, 0, 1), 255);
 }
+
+TEST(layer_matting_remove_black_and_defringe) {
+  Env env;
+  Json snap = env.create(20, 10, "transparent");
+  const std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  auto fill = [&](std::vector<int> color, int x, int w) {
+    return Json{{"op", "fill.apply"},
+                {"target_id", bg},
+                {"args", {{"color", color}, {"rect", {{"x", x}, {"y", 0}, {"w", w}, {"h", 10}}}}}};
+  };
+  REQUIRE(env.commit(doc, 0, Json::array({fill({64, 64, 64, 128}, 0, 5)})).ok());
+  REQUIRE(env.commit(doc, 1,
+                     Json::array({{{"op", "layer.matting"}, {"target_id", bg}, {"args", {{"mode", "remove_black"}}}}}))
+              .ok());
+  std::vector<std::uint8_t> px = env.read_layer(doc, bg);
+  CHECK(std::abs(px[(5 * 20 + 2) * 4] - 128) <= 1);
+  CHECK(std::abs(px[(5 * 20 + 2) * 4 + 3] - 128) <= 1);
+  REQUIRE(env.commit(doc, 2, Json::array({fill({255, 0, 0, 255}, 10, 5), fill({0, 255, 0, 128}, 15, 2)})).ok());
+  REQUIRE(
+      env.commit(doc, 3,
+                 Json::array(
+                     {{{"op", "layer.matting"}, {"target_id", bg}, {"args", {{"mode", "defringe"}, {"width", 2}}}}}))
+          .ok());
+  px = env.read_layer(doc, bg);
+  CHECK_EQ(+px[(5 * 20 + 15) * 4], 255);
+  CHECK_EQ(+px[(5 * 20 + 15) * 4 + 1], 0);
+  CHECK(std::abs(px[(5 * 20 + 15) * 4 + 3] - 128) <= 1);
+  CHECK_EQ(+px[(5 * 20 + 12) * 4], 255);
+}

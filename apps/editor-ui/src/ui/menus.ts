@@ -267,6 +267,15 @@ export function menus(): Array<[string, MenuEntry[]]> {
             },
           ],
         },
+        {
+          label: 'Matting',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Defringe…', run: () => store.set({ dialog: 'defringe' }) },
+            { label: 'Remove Black Matte', run: () => actions.matting('remove_black') },
+            { label: 'Remove White Matte', run: () => actions.matting('remove_white') },
+          ],
+        },
       ],
     ],
     [

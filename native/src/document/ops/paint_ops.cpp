@@ -395,6 +395,85 @@ void op_apply_image(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, changed);
 }
 
+void op_layer_matting(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  require_paintable(c, idx);
+  const std::string mode = get_string(args, "mode");
+  if (mode != "defringe" && mode != "remove_black" && mode != "remove_white") {
+    fail(StatusCode::InvalidArgument, "mode must be \"defringe\", \"remove_black\" or \"remove_white\"");
+  }
+  const int width = static_cast<int>(has_field(args, "width") ? get_int_in(args, "width", 1, 200) : 1);
+  Layer &layer = c.state.layers[idx];
+  const int w = c.state.width;
+  const int h = c.state.height;
+  const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  std::vector<std::uint8_t> px(n * 4);
+  read_pixels(layer.raster, IRect{0, 0, w, h}, px.data(), static_cast<std::size_t>(w) * 4, c.pool);
+  if (mode == "defringe") {
+    std::vector<int> from(n, -1);
+    std::vector<int> frontier;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (px[i * 4 + 3] == 255) {
+        from[i] = static_cast<int>(i);
+        frontier.push_back(static_cast<int>(i));
+      }
+    }
+    for (int step = 0; step < width && !frontier.empty(); ++step) {
+      std::vector<int> next;
+      for (int i : frontier) {
+        const int x = i % w;
+        const int y = i / w;
+        for (int oy = -1; oy <= 1; ++oy) {
+          for (int ox = -1; ox <= 1; ++ox) {
+            const int nx = x + ox;
+            const int ny = y + oy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
+              continue;
+            }
+            const std::size_t j =
+                static_cast<std::size_t>(ny) * static_cast<std::size_t>(w) + static_cast<std::size_t>(nx);
+            if (from[j] >= 0 || px[j * 4 + 3] == 0) {
+              continue;
+            }
+            from[j] = from[static_cast<std::size_t>(i)];
+            next.push_back(static_cast<int>(j));
+          }
+        }
+      }
+      frontier.swap(next);
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+      const std::uint8_t a = px[i * 4 + 3];
+      if (a == 0 || a == 255 || from[i] < 0) {
+        continue;
+      }
+      const std::size_t s = static_cast<std::size_t>(from[i]) * 4;
+      px[i * 4] = px[s];
+      px[i * 4 + 1] = px[s + 1];
+      px[i * 4 + 2] = px[s + 2];
+    }
+  } else {
+    const bool white = mode == "remove_white";
+    for (std::size_t i = 0; i < n; ++i) {
+      const std::uint8_t a8 = px[i * 4 + 3];
+      if (a8 == 0 || a8 == 255) {
+        continue;
+      }
+      const float a = unorm8(a8);
+      for (int k = 0; k < 3; ++k) {
+        const float v = unorm8(px[i * 4 + static_cast<std::size_t>(k)]);
+        const float out = white ? (v - (1.0f - a)) / a : v / a;
+        px[i * 4 + static_cast<std::size_t>(k)] = quantize8(std::clamp(out, 0.0f, 1.0f));
+      }
+    }
+  }
+  const IRect changed = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    write_pixels(layer.raster, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, c.pool);
+    return layer.raster.bounds();
+  });
+  add_rect(c, layer.id, changed);
+}
+
 void op_red_eye_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_paintable(c, idx);
@@ -799,6 +878,7 @@ void add_paint_ops(OpTable &table) {
                                 {"red_eye.apply", op_red_eye_apply, false},
                                 {"adjust.match_color", op_match_color, false},
                                 {"image.apply", op_apply_image, false},
+                                {"layer.matting", op_layer_matting, false},
                                 {"pixels.clear", op_pixels_clear, false},
                                 {"stroke.selection", op_stroke_selection, false},
                                 {"filter.apply", op_filter_apply, false},
