@@ -278,6 +278,8 @@ Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` t
 
 The page generates the dab centres (document pixels, float) from pointer input and sends the same list it used for the live preview, so CPU and GPU results come from identical input. This is the CPU reference (golden) semantics; the WGSL path (`apps/editor-ui/src/gpu/`) must match it within ±1 per 8-bit channel.
 
+**Per-dab shape** (optional `"dab_shapes": [s0, f0, a0, k0, s1, …]`, four numbers per dab; Photoshop's Shape Dynamics and Transfer): dab `i` uses radius `r · sᵢ` (`sᵢ` in 0.01..1, so the stroke's bounds never grow), its own hardness core from that radius, flow `flow · fᵢ` (0..1), tip angle `angle + aᵢ` degrees (−360..360) and roundness `roundness · kᵢ` (0.01..1). `[1, 1, 0, 1]` is the plain dab, bit for bit. Brush, eraser, tone, blur / sharpen, clone and history use it; healing and Smudge ignore it. The page draws its live preview from the same numbers (stamp shader binding 4).
+
 **Brush tip** (optional `"angle": −360..360` degrees, `"roundness": 0.01..1`, default 0 / 1; Photoshop's Angle and Roundness): with `roundness < 1` the distance below is measured in the tip's frame, `u = dx cos a − dy sin a`, `v = (dx sin a + dy cos a) / roundness`, `d = √(u² + v²) / r` (an ellipse whose long axis lies `a` counter-clockwise from +x; `dx, dy` from the dab centre). Brush, eraser, clone, history, tone, blur / sharpen and the healing brushes use it; Smudge stays round. The page spaces dabs at Spacing × size × roundness (the tip's short axis).
 
 For each pixel with centre `p = (x + 0.5, y + 0.5)` inside `clip` (if given) and inside the canvas:

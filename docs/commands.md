@@ -145,6 +145,7 @@
 
 | 面板 / 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
+| Brush Settings ▸ Shape Dynamics / Transfer | 形状动态：大小抖动、最小直径、角度抖动、圆度抖动、最小圆度（及压力控制）；传递：不透明度 / 流量抖动 | 页面为每个笔点随机生成 [大小, 流量, 角度, 圆度]，随 `dab_shapes` 发给 Worker，GPU 预览用同一组数（protocol §5.1）。没有压力等控制源（运行时报告 Pressure: n/a）、不透明度抖动（笔画的不透明度是整笔上限）、湿度 / 混合 | `tools/dabs.ts` `DabShaper`；`BrushSettingsPanel` |
 | Window ▸ Brush Settings（F5） | 画笔设置面板：笔尖形状（大小、角度、圆度、硬度、间距）、形状动态、散布、纹理、双重画笔、颜色动态、传递……，底部描边预览 | 笔尖形状同画笔弹出框；散布：Scatter 0–1000 %（垂直于笔画方向，或 Both Axes 两个方向）、Count 1–16、Count Jitter。散布只在页面上改变笔点位置与数量（`ScatterDabs`），Worker 与 GPU 收到的仍是普通笔点，所以预览与提交一致。底部预览用同一笔点生成器画一条 S 形。没有形状动态、传递等逐笔点变化的选项（要扩展笔点协议），设置不随页面重载保存 | `ui/BrushSettingsPanel.tsx`；`tools/dabs.ts` `ScatterDabs` |
 | Window ▸ Character / Paragraph | 字符面板（字体、字形、大小、行距、字距、颜色……）与段落面板（对齐、两端对齐、缩进……），作用于正在编辑的文字、选中的文字图层，或下一次的文字设置 | 两个标签同一面板（同 PS 的组合）。字符：字体、字形、大小、行距、字距（‰ em）、颜色；段落：左 / 中 / 右对齐、两端对齐（末行左，段落文字才有）。编辑中改的是编辑中的规格；选中文字图层时整层重新排版并提交（历史 “Character” / “Paragraph”）；都没有时改文字工具的默认值（颜色改前景色）。没有字偶距、基线偏移、垂直缩放、缩进与段前段后、逐字样式 | `ui/TypePanel.tsx`；`restyleTextLayer` |
 | Window ▸ Actions | 动作面板（History 的第二个标签）：组 → 动作 → 步骤，勾选列开关步骤，展开的步骤列出参数；底栏 Stop、Record、Play、New Set、New Action、Delete | 同 Photoshop 的布局；播放时把选中行（正在播放的步骤）滚动到可见 | `ui/actionsPanel.tsx` |
