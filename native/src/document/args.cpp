@@ -1,6 +1,7 @@
 #include "editor/args.hpp"
 
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <limits>
 
@@ -98,6 +99,16 @@ double get_number(const Json &obj, const char *key) { return as_number(require_f
 
 double get_number_or(const Json &obj, const char *key, double fallback) {
   return has_field(obj, key) ? get_number(obj, key) : fallback;
+}
+
+double get_number_in(const Json &obj, const char *key, double lo, double hi) {
+  const double v = get_number(obj, key);
+  if (!(v >= lo && v <= hi)) {
+    char text[96];
+    std::snprintf(text, sizeof(text), " must be between %g and %g", lo, hi);
+    fail(StatusCode::InvalidArgument, key + std::string(text));
+  }
+  return v;
 }
 
 double get_unit(const Json &obj, const char *key, double fallback, bool required) {

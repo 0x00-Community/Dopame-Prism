@@ -393,3 +393,28 @@ TEST(service_filter_apply_undo_and_errors) {
   CHECK_EQ(code({{"kind", "unsharp_mask"}, {"radius", 3}, {"amount", 9}}), std::string("INVALID_ARGUMENT"));
   CHECK_EQ(code({{"kind", "gaussian_blur"}, {"radius", 3}, {"channel", "mask"}}), std::string("UNSUPPORTED"));
 }
+
+TEST(service_argument_messages_come_from_the_name_tables) {
+  Env env;
+  Json doc = env.create(64, 64);
+  std::string id = doc["document_id"];
+  std::string layer = doc["nodes"][0]["id"];
+  auto message = [&](Json op) {
+    Call c = env.commit(id, 0, Json::array({std::move(op)}));
+    return c.ok() ? std::string() : c.response["error"]["message"].get<std::string>();
+  };
+  const std::string kind = message({{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "nope"}}}});
+  CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
+  CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle or hsb_hsl") != std::string::npos);
+  CHECK_EQ(message({{"op", "filter.apply"},
+                    {"target_id", layer},
+                    {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
+           std::string("operations[0] (filter.apply): edge must be lower or upper"));
+  CHECK_EQ(message({{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "emboss"}, {"angle", 400}}}}),
+           std::string("operations[0] (filter.apply): angle must be between -360 and 360"));
+  Json shape{{"kind", "rect"}, {"x", 0}, {"y", 0}, {"w", 4}, {"h", 4}};
+  Json args{{"mode", "xor"}, {"shape", shape}};
+  CHECK_EQ(
+      message({{"op", "selection.set"}, {"args", args}}),
+      std::string("operations[0] (selection.set): mode must be \"replace\", \"add\", \"subtract\" or \"intersect\""));
+}

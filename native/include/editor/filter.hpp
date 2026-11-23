@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/geometry.hpp"
+#include "editor/name_table.hpp"
 #include "editor/tile_store.hpp"
 
 #include <array>
@@ -128,6 +129,8 @@ std::vector<std::pair<int, int>> motion_offsets(double angle, int distance);
 float noise_offset(const FilterParams &params, int x, int y, int c);
 
 constexpr double kMaxFilterRadius = 250.0;
+
+extern const NameEntry<FilterKind> kFilterKindNames[39];
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);

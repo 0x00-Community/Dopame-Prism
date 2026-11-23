@@ -61,20 +61,12 @@ SelectionPtr finish_selection(Mask mask) {
 
 }
 
-bool parse_select_mode(const std::string &name, SelectMode &mode) {
-  if (name == "replace") {
-    mode = SelectMode::Replace;
-  } else if (name == "add") {
-    mode = SelectMode::Add;
-  } else if (name == "subtract") {
-    mode = SelectMode::Subtract;
-  } else if (name == "intersect") {
-    mode = SelectMode::Intersect;
-  } else {
-    return false;
-  }
-  return true;
-}
+const NameEntry<SelectMode> kSelectModeNames[4] = {{"replace", SelectMode::Replace},
+                                                   {"add", SelectMode::Add},
+                                                   {"subtract", SelectMode::Subtract},
+                                                   {"intersect", SelectMode::Intersect}};
+
+bool parse_select_mode(const std::string &name, SelectMode &mode) { return find_name(kSelectModeNames, name, mode); }
 
 bool same_selection(const Mask *a, const Mask *b) {
   if (a == b) {

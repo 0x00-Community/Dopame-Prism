@@ -9,14 +9,7 @@ namespace editor {
 
 FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *selection) {
   FilterParams p;
-  if (!parse_filter_kind(get_string(args, "kind"), p.kind)) {
-    fail(StatusCode::InvalidArgument, "kind must be gaussian_blur, unsharp_mask, add_noise, box_blur, motion_blur, "
-                                      "high_pass, minimum, maximum, emboss, find_edges, twirl, pinch, spherize, "
-                                      "polar, ripple, wave, zigzag, clouds, difference_clouds, mosaic, "
-                                      "solarize, crystallize, pointillize, blur, blur_more, sharpen, "
-                                      "sharpen_more, average, median, dust_scratches, diffuse, wind, offset or "
-                                      "trace_contour, tiles, custom, fibers, despeckle or hsb_hsl");
-  }
+  p.kind = get_enum(args, "kind", kFilterKindNames);
   if (p.kind == FilterKind::Mosaic) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
   }
@@ -39,11 +32,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     p.offset = static_cast<int>(get_int_in(args, "offset", -9999, 9999));
   }
   if (p.kind == FilterKind::HsbHsl) {
-    const std::string mode = get_string_or(args, "mode", "hsb");
-    if (mode != "hsb" && mode != "hsl") {
-      fail(StatusCode::InvalidArgument, "mode must be hsb or hsl");
-    }
-    p.angle = mode == "hsl" ? 1.0 : 0.0;
+    static const NameEntry<double> kModes[] = {{"hsb", 0.0}, {"hsl", 1.0}};
+    p.angle = get_enum_or(args, "mode", kModes, 0.0);
   }
   if (p.kind == FilterKind::Tiles) {
     // Number of Tiles across the shorter side, Maximum Offset in %.
@@ -55,11 +45,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   }
   if (p.kind == FilterKind::TraceContour) {
     p.threshold = static_cast<int>(get_int_in(args, "level", 0, 255));
-    const std::string edge = get_string_or(args, "edge", "lower");
-    if (edge != "lower" && edge != "upper") {
-      fail(StatusCode::InvalidArgument, "edge must be lower or upper");
-    }
-    p.angle = edge == "upper" ? 1.0 : 0.0;
+    static const NameEntry<double> kEdges[] = {{"lower", 0.0}, {"upper", 1.0}};
+    p.angle = get_enum_or(args, "edge", kEdges, 0.0);
   }
   if (p.kind == FilterKind::DustScratches) {
     p.threshold = static_cast<int>(get_int_in(args, "threshold", 0, 255));
@@ -67,11 +54,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   if (p.kind == FilterKind::Offset) {
     p.distance = static_cast<int>(get_int_in(args, "horizontal", -30000, 30000));
     p.threshold = static_cast<int>(get_int_in(args, "vertical", -30000, 30000));
-    const std::string undefined = get_string_or(args, "undefined", "wrap");
-    if (undefined != "transparent" && undefined != "repeat" && undefined != "wrap") {
-      fail(StatusCode::InvalidArgument, "undefined must be transparent, repeat or wrap");
-    }
-    p.angle = undefined == "transparent" ? 0.0 : undefined == "repeat" ? 1.0 : 2.0;
+    static const NameEntry<double> kUndefined[] = {{"transparent", 0.0}, {"repeat", 1.0}, {"wrap", 2.0}};
+    p.angle = get_enum_or(args, "undefined", kUndefined, 2.0);
   }
   if (p.kind == FilterKind::Wind) {
     const std::string method = get_string_or(args, "method", "wind");
@@ -107,10 +91,7 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     p.foreground = {fg[0], fg[1], fg[2]};
     p.background = {bg[0], bg[1], bg[2]};
   } else if (p.kind == FilterKind::Emboss) {
-    p.angle = get_number(args, "angle");
-    if (!(p.angle >= -360.0 && p.angle <= 360.0)) {
-      fail(StatusCode::InvalidArgument, "angle must be between -360 and 360");
-    }
+    p.angle = get_number_in(args, "angle", -360.0, 360.0);
     p.distance = static_cast<int>(get_int_in(args, "height", 1, 10));
     p.amount = get_number(args, "amount");
     if (!(p.amount >= 0.01 && p.amount <= 5.0)) {
@@ -122,55 +103,32 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     // The effect's box: the selection's bounds, else the canvas (as Photoshop).
     p.box = selection ? intersect(selection->bounds(), canvas) : canvas;
     if (p.kind == FilterKind::Twirl) {
-      p.angle = get_number(args, "angle");
-      if (!(p.angle >= -999.0 && p.angle <= 999.0)) {
-        fail(StatusCode::InvalidArgument, "angle must be between -999 and 999");
-      }
+      p.angle = get_number_in(args, "angle", -999.0, 999.0);
     } else if (p.kind == FilterKind::Polar) {
-      const std::string mode = get_string_or(args, "mode", "rect_to_polar");
-      if (mode != "rect_to_polar" && mode != "polar_to_rect") {
-        fail(StatusCode::InvalidArgument, "mode must be rect_to_polar or polar_to_rect");
-      }
-      p.distance = mode == "rect_to_polar" ? 0 : 1;
+      static const NameEntry<int> kModes[] = {{"rect_to_polar", 0}, {"polar_to_rect", 1}};
+      p.distance = get_enum_or(args, "mode", kModes, 0);
     } else if (p.kind == FilterKind::Wave) {
       p.distance = static_cast<int>(get_int_in(args, "wavelength", 1, 999));
       p.amount = static_cast<double>(get_int_in(args, "amplitude", 0, 999));
-      const std::string type = get_string_or(args, "type", "sine");
-      if (type != "sine" && type != "triangle" && type != "square") {
-        fail(StatusCode::InvalidArgument, "type must be sine, triangle or square");
-      }
-      p.angle = type == "sine" ? 0.0 : type == "triangle" ? 1.0 : 2.0;
+      static const NameEntry<double> kTypes[] = {{"sine", 0.0}, {"triangle", 1.0}, {"square", 2.0}};
+      p.angle = get_enum_or(args, "type", kTypes, 0.0);
     } else if (p.kind == FilterKind::ZigZag) {
-      p.amount = get_number(args, "amount");
-      if (!(p.amount >= -1.0 && p.amount <= 1.0)) {
-        fail(StatusCode::InvalidArgument, "amount must be between -1 and 1");
-      }
+      p.amount = get_number_in(args, "amount", -1.0, 1.0);
       p.distance = static_cast<int>(get_int_in(args, "ridges", 0, 20));
-      const std::string style = get_string_or(args, "style", "pond_ripples");
-      if (style != "around_center" && style != "out_from_center" && style != "pond_ripples") {
-        fail(StatusCode::InvalidArgument, "style must be around_center, out_from_center or pond_ripples");
-      }
-      p.angle = style == "around_center" ? 0.0 : style == "out_from_center" ? 1.0 : 2.0;
+      static const NameEntry<double> kStyles[] = {
+          {"around_center", 0.0}, {"out_from_center", 1.0}, {"pond_ripples", 2.0}};
+      p.angle = get_enum_or(args, "style", kStyles, 2.0);
     } else if (p.kind == FilterKind::Ripple) {
-      p.amount = get_number(args, "amount");
-      if (!(p.amount >= -2.0 && p.amount <= 2.0)) {
-        fail(StatusCode::InvalidArgument, "amount must be between -2 and 2");
-      }
+      p.amount = get_number_in(args, "amount", -2.0, 2.0);
       p.distance = static_cast<int>(get_int_in(args, "wavelength", 2, 1000));
     } else {
-      p.amount = get_number(args, "amount");
-      if (!(p.amount >= -1.0 && p.amount <= 1.0)) {
-        fail(StatusCode::InvalidArgument, "amount must be between -1 and 1");
-      }
+      p.amount = get_number_in(args, "amount", -1.0, 1.0);
     }
   } else if (p.kind == FilterKind::FindEdges) {
   } else if (p.kind == FilterKind::Minimum || p.kind == FilterKind::Maximum) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 500));
   } else if (p.kind == FilterKind::MotionBlur) {
-    p.angle = get_number(args, "angle");
-    if (!(p.angle >= -360.0 && p.angle <= 360.0)) {
-      fail(StatusCode::InvalidArgument, "angle must be between -360 and 360");
-    }
+    p.angle = get_number_in(args, "angle", -360.0, 360.0);
     p.distance = static_cast<int>(get_int_in(args, "distance", 1, 2000));
   } else if (p.kind == FilterKind::BoxBlur) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 2000));
@@ -179,24 +137,15 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     if (!(p.amount >= 0.001 && p.amount <= 4.0)) {
       fail(StatusCode::InvalidArgument, "amount must be between 0.001 and 4 (0.1 % to 400 %)");
     }
-    const std::string distribution = get_string_or(args, "distribution", "uniform");
-    if (distribution != "uniform" && distribution != "gaussian") {
-      fail(StatusCode::InvalidArgument, "distribution must be uniform or gaussian");
-    }
-    p.gaussian = distribution == "gaussian";
+    static const NameEntry<bool> kDistributions[] = {{"uniform", false}, {"gaussian", true}};
+    p.gaussian = get_enum_or(args, "distribution", kDistributions, false);
     p.monochromatic = get_bool_or(args, "monochromatic", false);
     p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
   } else {
-    p.radius = get_number(args, "radius");
-    if (!(p.radius >= 0.1 && p.radius <= kMaxFilterRadius)) {
-      fail(StatusCode::InvalidArgument, "radius must be between 0.1 and 250");
-    }
+    p.radius = get_number_in(args, "radius", 0.1, kMaxFilterRadius);
   }
   if (p.kind == FilterKind::UnsharpMask) {
-    p.amount = get_number(args, "amount");
-    if (!(p.amount >= 0.0 && p.amount <= 5.0)) {
-      fail(StatusCode::InvalidArgument, "amount must be between 0 and 5");
-    }
+    p.amount = get_number_in(args, "amount", 0.0, 5.0);
     std::int64_t threshold = get_int_or(args, "threshold", 0);
     if (threshold < 0 || threshold > 255) {
       fail(StatusCode::InvalidArgument, "threshold must be between 0 and 255");

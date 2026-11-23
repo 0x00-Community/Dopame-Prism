@@ -27,10 +27,6 @@ namespace ops {
 
 namespace {
 
-float unit_float(const Json &args, const char *key, double fallback, bool required) {
-  return static_cast<float>(get_unit(args, key, fallback, required));
-}
-
 bool parse_clip(const Json &args, const IRect &canvas, IRect &out) {
   if (!has_field(args, "clip")) {
     return false;
@@ -117,23 +113,15 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     fail(StatusCode::InvalidArgument, "size must be in (0, 65536]");
   }
   p.size = static_cast<float>(size);
-  p.hardness = unit_float(args, "hardness", 1.0, false);
+  p.hardness = static_cast<float>(get_unit(args, "hardness", 1.0, false));
   if (has_field(args, "angle")) {
-    const double a = get_number(args, "angle");
-    if (!(a >= -360.0 && a <= 360.0)) {
-      fail(StatusCode::InvalidArgument, "angle must be between -360 and 360");
-    }
-    p.angle = static_cast<float>(a);
+    p.angle = static_cast<float>(get_number_in(args, "angle", -360.0, 360.0));
   }
   if (has_field(args, "roundness")) {
-    const double r = get_number(args, "roundness");
-    if (!(r >= 0.01 && r <= 1.0)) {
-      fail(StatusCode::InvalidArgument, "roundness must be between 0.01 and 1");
-    }
-    p.roundness = static_cast<float>(r);
+    p.roundness = static_cast<float>(get_number_in(args, "roundness", 0.01, 1.0));
   }
-  p.opacity = unit_float(args, "opacity", 1.0, false);
-  p.flow = unit_float(args, "flow", 1.0, false);
+  p.opacity = static_cast<float>(get_unit(args, "opacity", 1.0, false));
+  p.flow = static_cast<float>(get_unit(args, "flow", 1.0, false));
   p.has_clip = parse_clip(args, canvas, p.clip);
   const Json &dabs = require_field(args, "dabs");
   if (!dabs.is_array() || dabs.size() % 2 != 0) {
@@ -277,7 +265,7 @@ void op_fill_pattern(OpContext &c, const Json &op, const Json &args) {
   require_paintable(c, idx);
   const int w = static_cast<int>(get_int_in(args, "w", 1, 4096));
   const int h = static_cast<int>(get_int_in(args, "h", 1, 4096));
-  const float opacity = unit_float(args, "opacity", 1.0, false);
+  const float opacity = static_cast<float>(get_unit(args, "opacity", 1.0, false));
   const std::int64_t bi = get_int_or(args, "binary_index", 0);
   if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
     fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
@@ -321,7 +309,7 @@ void op_pixels_background_erase(OpContext &c, const Json &op, const Json &args) 
   if (!(p.size > 0.0 && p.size <= 5000.0)) {
     fail(StatusCode::InvalidArgument, "size must be in (0, 5000]");
   }
-  p.hardness = unit_float(args, "hardness", 1.0, false);
+  p.hardness = static_cast<float>(get_unit(args, "hardness", 1.0, false));
   p.tolerance = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 128);
   p.once = get_string_or(args, "sampling", "continuous") == "once";
   const std::string limits = get_string_or(args, "limits", "contiguous");
@@ -365,7 +353,7 @@ void op_pixels_magic_erase(OpContext &c, const Json &op, const Json &args) {
   p.tolerance = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 32);
   p.contiguous = get_bool_or(args, "contiguous", true);
   const bool antialias = get_bool_or(args, "antialias", true);
-  const float opacity = unit_float(args, "opacity", 1.0, false);
+  const float opacity = static_cast<float>(get_unit(args, "opacity", 1.0, false));
   std::string sample = get_string_or(args, "sample", "layer");
   if (sample != "layer" && sample != "composite") {
     fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
@@ -384,14 +372,6 @@ void op_pixels_magic_erase(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, magic_erase(layer.raster, region, m, c.pool, selection_of(c.state)));
 }
 
-float coordinate(const Json &args, const char *key) {
-  double v = get_number(args, key);
-  if (std::fabs(v) > 1.0e7) {
-    fail(StatusCode::InvalidArgument, std::string(key) + ": must be within +-1e7");
-  }
-  return static_cast<float>(v);
-}
-
 void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   AlphaChannel *alpha = alpha_target(c, args);
@@ -400,16 +380,16 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
   if (!parse_gradient_kind(get_string(args, "kind"), p.kind)) {
     fail(StatusCode::InvalidArgument, "kind must be linear, radial, angle, reflected or diamond");
   }
-  p.x0 = coordinate(args, "x0");
-  p.y0 = coordinate(args, "y0");
-  p.x1 = coordinate(args, "x1");
-  p.y1 = coordinate(args, "y1");
+  p.x0 = static_cast<float>(finite_coordinate(require_field(args, "x0"), "x0"));
+  p.y0 = static_cast<float>(finite_coordinate(require_field(args, "y0"), "y0"));
+  p.x1 = static_cast<float>(finite_coordinate(require_field(args, "x1"), "x1"));
+  p.y1 = static_cast<float>(finite_coordinate(require_field(args, "y1"), "y1"));
   if (gradient_degenerate(p)) {
     fail(StatusCode::InvalidArgument, "gradient has zero length (|b - a| = 0)");
   }
   p.from = parse_color(require_field(args, "from"), 4, "from");
   p.to = parse_color(require_field(args, "to"), 4, "to");
-  p.opacity = unit_float(args, "opacity", 1.0, false);
+  p.opacity = static_cast<float>(get_unit(args, "opacity", 1.0, false));
   p.has_clip = parse_clip(args, canvas_of(c.state), p.clip);
   Layer &layer = c.state.layers[idx];
   if (alpha) {

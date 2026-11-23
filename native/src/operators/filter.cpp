@@ -76,90 +76,49 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-bool parse_filter_kind(const std::string &name, FilterKind &kind) {
-  if (name == "gaussian_blur") {
-    kind = FilterKind::GaussianBlur;
-  } else if (name == "unsharp_mask") {
-    kind = FilterKind::UnsharpMask;
-  } else if (name == "add_noise") {
-    kind = FilterKind::AddNoise;
-  } else if (name == "box_blur") {
-    kind = FilterKind::BoxBlur;
-  } else if (name == "motion_blur") {
-    kind = FilterKind::MotionBlur;
-  } else if (name == "high_pass") {
-    kind = FilterKind::HighPass;
-  } else if (name == "minimum") {
-    kind = FilterKind::Minimum;
-  } else if (name == "maximum") {
-    kind = FilterKind::Maximum;
-  } else if (name == "emboss") {
-    kind = FilterKind::Emboss;
-  } else if (name == "find_edges") {
-    kind = FilterKind::FindEdges;
-  } else if (name == "twirl") {
-    kind = FilterKind::Twirl;
-  } else if (name == "pinch") {
-    kind = FilterKind::Pinch;
-  } else if (name == "spherize") {
-    kind = FilterKind::Spherize;
-  } else if (name == "polar") {
-    kind = FilterKind::Polar;
-  } else if (name == "ripple") {
-    kind = FilterKind::Ripple;
-  } else if (name == "clouds") {
-    kind = FilterKind::Clouds;
-  } else if (name == "difference_clouds") {
-    kind = FilterKind::DifferenceClouds;
-  } else if (name == "mosaic") {
-    kind = FilterKind::Mosaic;
-  } else if (name == "solarize") {
-    kind = FilterKind::Solarize;
-  } else if (name == "wave") {
-    kind = FilterKind::Wave;
-  } else if (name == "zigzag") {
-    kind = FilterKind::ZigZag;
-  } else if (name == "crystallize") {
-    kind = FilterKind::Crystallize;
-  } else if (name == "pointillize") {
-    kind = FilterKind::Pointillize;
-  } else if (name == "blur") {
-    kind = FilterKind::Blur;
-  } else if (name == "blur_more") {
-    kind = FilterKind::BlurMore;
-  } else if (name == "sharpen") {
-    kind = FilterKind::Sharpen;
-  } else if (name == "sharpen_more") {
-    kind = FilterKind::SharpenMore;
-  } else if (name == "average") {
-    kind = FilterKind::Average;
-  } else if (name == "median") {
-    kind = FilterKind::Median;
-  } else if (name == "diffuse") {
-    kind = FilterKind::Diffuse;
-  } else if (name == "wind") {
-    kind = FilterKind::Wind;
-  } else if (name == "offset") {
-    kind = FilterKind::Offset;
-  } else if (name == "dust_scratches") {
-    kind = FilterKind::DustScratches;
-  } else if (name == "trace_contour") {
-    kind = FilterKind::TraceContour;
-  } else if (name == "tiles") {
-    kind = FilterKind::Tiles;
-  } else if (name == "custom") {
-    kind = FilterKind::Custom;
-  } else if (name == "fibers") {
-    kind = FilterKind::Fibers;
-  } else if (name == "despeckle") {
-    kind = FilterKind::Despeckle;
-  } else if (name == "hsb_hsl") {
-    kind = FilterKind::HsbHsl;
-  } else {
-    return false;
-  }
-  return true;
-}
+const NameEntry<FilterKind> kFilterKindNames[39] = {
+    {"gaussian_blur", FilterKind::GaussianBlur},
+    {"unsharp_mask", FilterKind::UnsharpMask},
+    {"add_noise", FilterKind::AddNoise},
+    {"box_blur", FilterKind::BoxBlur},
+    {"motion_blur", FilterKind::MotionBlur},
+    {"high_pass", FilterKind::HighPass},
+    {"minimum", FilterKind::Minimum},
+    {"maximum", FilterKind::Maximum},
+    {"emboss", FilterKind::Emboss},
+    {"find_edges", FilterKind::FindEdges},
+    {"twirl", FilterKind::Twirl},
+    {"pinch", FilterKind::Pinch},
+    {"spherize", FilterKind::Spherize},
+    {"polar", FilterKind::Polar},
+    {"ripple", FilterKind::Ripple},
+    {"clouds", FilterKind::Clouds},
+    {"difference_clouds", FilterKind::DifferenceClouds},
+    {"mosaic", FilterKind::Mosaic},
+    {"solarize", FilterKind::Solarize},
+    {"wave", FilterKind::Wave},
+    {"zigzag", FilterKind::ZigZag},
+    {"crystallize", FilterKind::Crystallize},
+    {"pointillize", FilterKind::Pointillize},
+    {"blur", FilterKind::Blur},
+    {"blur_more", FilterKind::BlurMore},
+    {"sharpen", FilterKind::Sharpen},
+    {"sharpen_more", FilterKind::SharpenMore},
+    {"average", FilterKind::Average},
+    {"median", FilterKind::Median},
+    {"diffuse", FilterKind::Diffuse},
+    {"wind", FilterKind::Wind},
+    {"offset", FilterKind::Offset},
+    {"dust_scratches", FilterKind::DustScratches},
+    {"trace_contour", FilterKind::TraceContour},
+    {"tiles", FilterKind::Tiles},
+    {"custom", FilterKind::Custom},
+    {"fibers", FilterKind::Fibers},
+    {"despeckle", FilterKind::Despeckle},
+    {"hsb_hsl", FilterKind::HsbHsl},
+};
+
+bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
 
 int blur_taps(double radius) { return std::max(1, static_cast<int>(std::ceil(3.0 * radius))); }
 

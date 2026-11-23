@@ -14,10 +14,7 @@ namespace ops {
 namespace {
 
 SelectMode parse_channel_mode(const Json &args) {
-  SelectMode mode = SelectMode::Replace;
-  if (has_field(args, "mode") && !parse_select_mode(get_string(args, "mode"), mode)) {
-    fail(StatusCode::InvalidArgument, "mode must be \"replace\", \"add\", \"subtract\" or \"intersect\"");
-  }
+  const SelectMode mode = get_enum_or(args, "mode", kSelectModeNames, SelectMode::Replace, true);
   return mode;
 }
 

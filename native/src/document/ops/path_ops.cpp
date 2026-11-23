@@ -73,10 +73,7 @@ SelectionPtr area_of(OpContext &c, const Json &args) {
 
 // Paths panel "Load path as a selection" / Cmd-Enter (Make Selection).
 void op_selection_from_path(OpContext &c, const Json &args) {
-  SelectMode mode = SelectMode::Replace;
-  if (has_field(args, "mode") && !parse_select_mode(get_string(args, "mode"), mode)) {
-    fail(StatusCode::InvalidArgument, "mode must be \"replace\", \"add\", \"subtract\" or \"intersect\"");
-  }
+  const SelectMode mode = get_enum_or(args, "mode", kSelectModeNames, SelectMode::Replace, true);
   const double feather = get_number_or(args, "feather", 0.0);
   if (!(feather >= 0.0 && feather <= kMaxFeather)) {
     fail(StatusCode::InvalidArgument, "feather must be in [0, 250]");

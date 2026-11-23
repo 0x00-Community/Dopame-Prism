@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/geometry.hpp"
+#include "editor/name_table.hpp"
 #include "editor/tile_store.hpp"
 
 #include <array>
@@ -85,6 +86,8 @@ struct Coverage {
 };
 
 constexpr double kMaxFeather = 250.0;
+
+extern const NameEntry<SelectMode> kSelectModeNames[4];
 
 bool parse_select_mode(const std::string &name, SelectMode &mode);
 MaskTilePtr full_mask_tile();

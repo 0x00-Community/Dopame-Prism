@@ -232,11 +232,7 @@ void op_history_fade(OpContext &c, const Json &op, const Json &args) {
     fail(StatusCode::InvalidArgument, "Could not fade because the step did not change this layer's pixels.");
   }
   require_paintable(c, idx);
-  const double opacity_arg = get_number(args, "opacity");
-  if (!(opacity_arg >= 0.0 && opacity_arg <= 1.0)) {
-    fail(StatusCode::InvalidArgument, "opacity must be between 0 and 1");
-  }
-  const float opacity = static_cast<float>(opacity_arg);
+  const float opacity = static_cast<float>(get_number_in(args, "opacity", 0.0, 1.0));
   BlendMode mode = BlendMode::Normal;
   if (has_field(args, "mode") && !parse_blend_mode(get_string(args, "mode"), mode)) {
     fail(StatusCode::InvalidArgument, "unknown blend mode");
