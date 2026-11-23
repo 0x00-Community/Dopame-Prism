@@ -3,7 +3,7 @@ import { effectiveLocks } from '../../../core/layerTree.ts'
 import { perf } from '../../../core/perf.ts'
 import type { LockName } from '../../../core/types.ts'
 import { store } from '../../../core/store.ts'
-import { DabPath } from '../../../tools/dabs.ts'
+import { DabPath, ScatterDabs } from '../../../tools/dabs.ts'
 import { samplesOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 
@@ -69,13 +69,15 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   const tip = active === 'smudge' || base.roundness >= 1 ? {} : { angle: base.angle, roundness: base.roundness }
   const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
   const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing)
+  const scatter = active !== 'smudge' && base.scattering && (base.scatter > 0 || base.count > 1) ? new ScatterDabs(settings.size, base) : null
+  const place = (dabs: number[]) => (scatter ? scatter.apply(dabs) : dabs)
   d.display.beginStroke(style)
   const t0 = performance.now()
   meter.current.flush('idle')
   const feed = (samples: readonly PointerEvent[]) => {
     for (const s of samples) {
       const p = toDoc(d, canvas, s)
-      d.display.addDabs(path.add(p.x, p.y))
+      d.display.addDabs(place(path.add(p.x, p.y)))
     }
     actions.viewport.invalidate()
   }
@@ -101,12 +103,13 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
       const rect = await d.display.endStroke()
       meter.current.flush(active === 'eraser' ? 'eraser' : 'brush')
       actions.viewport.invalidate()
-      perf.span('stroke', 'gpu', performance.now() - t0, { dabs: path.all.length / 2 })
+      const dabs = scatter ? scatter.all : path.all
+      perf.span('stroke', 'gpu', performance.now() - t0, { dabs: dabs.length / 2 })
       if (!rect) return
       const { size, hardness, opacity, flow, clip } = style
       const source = history ? { source_step: history.step } : cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1] } } : {}
       const toneArgs = active === 'sponge' ? { mode: toneSettings.sponge } : active === 'dodge' || active === 'burn' ? { range: toneSettings.range } : {}
-      actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, ...tip, opacity: spot ? settings.opacity : opacity, flow, clip, dabs: path.all, ...source, ...toneArgs, ...(finger ? { finger } : {}) }, onMask)
+      actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, ...tip, opacity: spot ? settings.opacity : opacity, flow, clip, dabs, ...source, ...toneArgs, ...(finger ? { finger } : {}) }, onMask)
     },
   }
 }

@@ -421,6 +421,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
     [
       'Window',
       [
+        { label: 'Brush Settings', keys: 'F5', check: s.panels.brush, run: () => store.set({ panels: { ...s.panels, brush: !s.panels.brush } }) },
         { label: 'Character', check: s.panels.type && (s.tabs.type ?? 0) === 0, run: () => store.set({ panels: { ...s.panels, type: !(s.panels.type && (s.tabs.type ?? 0) === 0) }, tabs: { ...s.tabs, type: 0 } }) },
         { label: 'Color', check: s.panels.color, run: () => store.set({ panels: { ...s.panels, color: !s.panels.color } }) },
         { label: 'Properties', check: s.panels.properties, run: () => store.set({ panels: { ...s.panels, properties: !s.panels.properties } }) },

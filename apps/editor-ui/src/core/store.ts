@@ -39,7 +39,14 @@ export interface BrushSettings {
   angle: number
   roundness: number
   spacing: number
+  scattering: boolean
+  scatter: number
+  bothAxes: boolean
+  count: number
+  countJitter: number
 }
+
+const NO_SCATTER = { scattering: false, scatter: 0, bothAxes: false, count: 1, countJitter: 0 } as const
 
 export interface BucketSettings {
   tolerance: number
@@ -204,6 +211,7 @@ export interface AppState {
     readonly info: boolean
     readonly histogram: boolean
     readonly type: boolean
+    readonly brush: boolean
   }
   readonly tabs: Readonly<Record<string, number>>
   readonly macros: readonly MacroSet[]
@@ -225,8 +233,8 @@ class Store {
     tool: 'brush',
     fg: [0, 0, 0],
     bg: [255, 255, 255],
-    brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25 },
-    eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25 },
+    brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25, ...NO_SCATTER },
+    eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25, ...NO_SCATTER },
     tone: { range: 'midtones', exposure: 0.5, sponge: 'desaturate', spongeFlow: 0.5 },
     focus: { blur: 0.5, sharpen: 0.5, smudge: 0.5, finger: false },
     bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },
@@ -278,7 +286,7 @@ class Store {
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
-    panels: { color: true, properties: true, layers: true, history: true, navigator: false, info: false, histogram: false, type: false },
+    panels: { color: true, properties: true, layers: true, history: true, navigator: false, info: false, histogram: false, type: false, brush: false },
     tabs: {},
     macros: [],
     macroSelection: null,

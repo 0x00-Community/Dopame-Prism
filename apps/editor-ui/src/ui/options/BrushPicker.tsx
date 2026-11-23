@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { Field, Icon, ImageCanvas, Slider } from '../widgets.tsx'
 
-function tipPixels(n: number, b: { hardness: number; angle: number; roundness: number }): Uint8ClampedArray {
+export function tipPixels(n: number, b: { hardness: number; angle: number; roundness: number }): Uint8ClampedArray {
   const data = new Uint8ClampedArray(n * n * 4)
   const r = n / 2 - 2
   const inner = Math.min(b.hardness, Math.max(0, 1 - 1 / r))

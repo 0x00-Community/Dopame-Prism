@@ -1,11 +1,11 @@
-import { store } from '../store.ts'
+import { store, type BrushSettings } from '../store.ts'
 import { viewport } from './internal.ts'
 
 export function brushKey(): 'brush' | 'eraser' {
   return store.state.tool === 'eraser' || store.state.tool === 'backgroundEraser' ? 'eraser' : 'brush'
 }
 
-export function adjustBrush(patch: Partial<{ size: number; hardness: number; opacity: number; flow: number; angle: number; roundness: number; spacing: number }>): void {
+export function adjustBrush(patch: Partial<BrushSettings>): void {
   const key = brushKey()
   store.set((s) => {
     const current = s[key]
@@ -17,6 +17,9 @@ export function adjustBrush(patch: Partial<{ size: number; hardness: number; opa
     next.angle = Math.min(180, Math.max(-180, next.angle))
     next.roundness = Math.min(1, Math.max(0.01, next.roundness))
     next.spacing = Math.min(10, Math.max(0.01, next.spacing))
+    next.scatter = Math.min(10, Math.max(0, next.scatter))
+    next.count = Math.round(Math.min(16, Math.max(1, next.count)))
+    next.countJitter = Math.min(1, Math.max(0, next.countJitter))
     return { [key]: next } as Partial<typeof s>
   })
   viewport.invalidate()

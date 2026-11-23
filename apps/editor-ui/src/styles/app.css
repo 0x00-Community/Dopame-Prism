@@ -2555,3 +2555,49 @@ button.small {
 .type-grid .type-wide {
   grid-column: span 3;
 }
+
+.brush-settings {
+  display: grid;
+  grid-template-columns: 118px 1fr;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.brush-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-right: 1px solid var(--line);
+  padding-right: 6px;
+}
+
+.brush-section {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: default;
+}
+
+.brush-section.active {
+  background: var(--tool-active);
+  color: #ffffff;
+}
+
+.brush-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.brush-tip {
+  align-self: flex-start;
+  border: 1px solid var(--line);
+}
+
+.brush-stroke-preview {
+  grid-column: span 2;
+  border: 1px solid var(--line);
+}

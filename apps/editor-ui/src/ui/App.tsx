@@ -13,6 +13,7 @@ import { loadMacros } from '../core/macros.ts'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { NavigatorPanel } from './NavigatorPanel.tsx'
 import { TypePanel } from './TypePanel.tsx'
+import { BrushSettingsPanel } from './BrushSettingsPanel.tsx'
 import { InfoPanel } from './InfoPanel.tsx'
 import { HistogramPanel } from './HistogramPanel.tsx'
 import { Viewport } from './Viewport.tsx'
@@ -97,6 +98,7 @@ function shortcut(e: KeyboardEvent): boolean {
   }
   if (e.shiftKey && e.code === 'F6' && store.doc?.selection) return store.set({ dialog: 'feather' }), true
   if (e.shiftKey && e.code === 'F5' && store.doc) return store.set({ dialog: 'fill' }), true
+  if (e.code === 'F5') return store.set((s) => ({ panels: { ...s.panels, brush: !s.panels.brush } })), true
   if (e.code === 'F8') return store.set((s) => ({ panels: { ...s.panels, info: !s.panels.info } })), true
   if (mod && key === 't') return actions.beginTransform(), true
   if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
@@ -212,6 +214,7 @@ export function App() {
           {panels.navigator ? <NavigatorPanel /> : null}
           {panels.info ? <InfoPanel /> : null}
           {panels.histogram ? <HistogramPanel /> : null}
+          {panels.brush ? <BrushSettingsPanel /> : null}
           {panels.type ? <TypePanel /> : null}
           {panels.color ? <ColorPanel /> : null}
           {panels.properties ? <PropertiesPanel /> : null}
