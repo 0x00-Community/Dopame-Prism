@@ -22,7 +22,13 @@ function schedule(): void {
 export function beginIrisBlur(): void {
   const doc = store.doc
   if (!doc) return
-  const layer = guardLayer(doc, { group: 'use Iris Blur', hidden: 'use Iris Blur', text: 'using Iris Blur', mask: 'Blur Gallery on layer masks is not supported yet.', locks: { verb: 'use Iris Blur', refuse: ['pixels'] } })
+  const layer = guardLayer(doc, {
+    group: 'use Iris Blur',
+    hidden: 'use Iris Blur',
+    text: 'using Iris Blur',
+    mask: 'Blur Gallery on layer masks is not supported yet.',
+    locks: { verb: 'use Iris Blur', refuse: ['pixels'] },
+  })
   if (!layer) return
   const { width, height } = doc.snapshot
   const r = Math.min(width, height) * 0.3

@@ -22,7 +22,13 @@ function schedule(): void {
 export function beginTiltShift(): void {
   const doc = store.doc
   if (!doc) return
-  const layer = guardLayer(doc, { group: 'use Tilt-Shift', hidden: 'use Tilt-Shift', text: 'using Tilt-Shift', mask: 'Blur Gallery on layer masks is not supported yet.', locks: { verb: 'use Tilt-Shift', refuse: ['pixels'] } })
+  const layer = guardLayer(doc, {
+    group: 'use Tilt-Shift',
+    hidden: 'use Tilt-Shift',
+    text: 'using Tilt-Shift',
+    mask: 'Blur Gallery on layer masks is not supported yet.',
+    locks: { verb: 'use Tilt-Shift', refuse: ['pixels'] },
+  })
   if (!layer) return
   const { width, height } = doc.snapshot
   store.set({ tiltShift: { x: width / 2, y: height / 2, angle: 0, focus: height * 0.15, transition: height * 0.2, blur: 15 }, menu: null })
