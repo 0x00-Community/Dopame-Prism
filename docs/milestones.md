@@ -58,6 +58,17 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 96：内容识别填充（Edit ▸ Fill ▸ Contents: Content-Aware）**：PatchMatch 由粗到细补全（细节见 native.md §6.44、protocol §5.0）。
+
+| 检查 | 结果 |
+|---|---|
+| 竖条纹中挖洞（单元测试） | 条纹按相位接上，错像素 < 5 %（加一层金字塔前 12 %，之后 0） |
+| macOS 自带照片（`docs/measurements/2026-11-24_content-aware.png`） | 禅石螺旋、叶面水珠、草地上的斑马胡须：自然；猫头鹰：留有小块斑点；斑马颈部条纹：被天空填上（已知局限） |
+| 界面：云彩上画黑色笔迹，椭圆选区，Fill ▸ Content-Aware | 笔迹消失、云纹接上；Worker 336 ms |
+| 剖析（sample + inferno） | `exp` 24 % → 5 %；投票 505 → 389 ms；4K 照片 800×600 洞约 1.3 s |
+
+过程里排除的错误方向（都有截图对比）：只靠扩散初始化 → 平滑天空胜出；收窄采样区 → 三张图都更差；加大梯度权重 1.5 / 3 / 5 → 几乎无差别。
+
 **里程碑 93–95：PSD 里的调整图层、填充图层、图层样式，以及与 Fill 无关的叠加（protocol §3.2、§5.12、§5.17、§6）**
 
 - 93：Adobe 描述符编解码（`psd_descriptor.cpp`，ordered_json 保持条目顺序）；15 种调整图层（levl、curv、brit+CgEd、hue2、blnc、vibA、expA、mixr、selc、thrs、post、nvrt、phfl、blwh、grdm）和 SoCo / GdFl 填充图层双向读写。导入的曲线点用与页面相同的自然三次样条算查找表。

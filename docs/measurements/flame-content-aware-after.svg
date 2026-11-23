@@ -1,0 +1,491 @@
+<?xml version="1.0" standalone="no"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg version="1.1" width="1600" height="246" onload="init(evt)" viewBox="0 0 1600 246" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:fg="http://github.com/jonhoo/inferno"><!--Flame graph stack visualization. See https://github.com/brendangregg/FlameGraph for latest version, and http://www.brendangregg.com/flamegraphs.html for examples.--><!--NOTES: --><defs><linearGradient id="background" y1="0" y2="1" x1="0" x2="0"><stop stop-color="#eeeeee" offset="5%"/><stop stop-color="#eeeeb0" offset="95%"/></linearGradient></defs><style type="text/css">
+text { font-family:monospace; font-size:12px }
+#title { text-anchor:middle; font-size:17px; }
+#matched { text-anchor:end; }
+#search { text-anchor:end; opacity:0.1; cursor:pointer; }
+#search:hover, #search.show { opacity:1; }
+#subtitle { text-anchor:middle; font-color:rgb(160,160,160); }
+#unzoom { cursor:pointer; }
+#frames > *:hover { stroke:black; stroke-width:0.5; cursor:pointer; }
+.hide { display:none; }
+.parent { opacity:0.5; }
+</style><script type="text/ecmascript"><![CDATA[
+        var nametype = 'Function:';
+        var fontsize = 12;
+        var fontwidth = 0.59;
+        var xpad = 10;
+        var inverted = false;
+        var searchcolor = 'rgb(230,0,230)';
+        var fluiddrawing = false;
+        var truncate_text_right = false;
+    ]]><![CDATA["use strict";
+var details, searchbtn, unzoombtn, matchedtxt, svg, searching, frames, known_font_width;
+function init(evt) {
+    details = document.getElementById("details").firstChild;
+    searchbtn = document.getElementById("search");
+    unzoombtn = document.getElementById("unzoom");
+    matchedtxt = document.getElementById("matched");
+    svg = document.getElementsByTagName("svg")[0];
+    frames = document.getElementById("frames");
+    known_font_width = get_monospace_width(frames);
+    total_samples = parseInt(frames.attributes.total_samples.value);
+    searching = 0;
+
+    // Use GET parameters to restore a flamegraph's state.
+    var restore_state = function() {
+        var params = get_params();
+        if (params.x && params.y)
+            zoom(find_group(document.querySelector('[*|x="' + params.x + '"][y="' + params.y + '"]')));
+        if (params.s)
+            search(params.s);
+    };
+
+    if (fluiddrawing) {
+        // Make width dynamic so the SVG fits its parent's width.
+        svg.removeAttribute("width");
+        // Edge requires us to have a viewBox that gets updated with size changes.
+        var isEdge = /Edge\/\d./i.test(navigator.userAgent);
+        if (!isEdge) {
+            svg.removeAttribute("viewBox");
+        }
+        var update_for_width_change = function() {
+            if (isEdge) {
+                svg.attributes.viewBox.value = "0 0 " + svg.width.baseVal.value + " " + svg.height.baseVal.value;
+            }
+
+            // Keep consistent padding on left and right of frames container.
+            frames.attributes.width.value = svg.width.baseVal.value - xpad * 2;
+
+            // Text truncation needs to be adjusted for the current width.
+            update_text_for_elements(frames.children);
+
+            // Keep search elements at a fixed distance from right edge.
+            var svgWidth = svg.width.baseVal.value;
+            searchbtn.attributes.x.value = svgWidth - xpad;
+            matchedtxt.attributes.x.value = svgWidth - xpad;
+        };
+        window.addEventListener('resize', function() {
+            update_for_width_change();
+        });
+        // This needs to be done asynchronously for Safari to work.
+        setTimeout(function() {
+            unzoom();
+            update_for_width_change();
+            restore_state();
+        }, 0);
+    } else {
+        restore_state();
+    }
+}
+// event listeners
+window.addEventListener("click", function(e) {
+    var target = find_group(e.target);
+    if (target) {
+        if (target.nodeName == "a") {
+            if (e.ctrlKey === false) return;
+            e.preventDefault();
+        }
+        if (target.classList.contains("parent")) unzoom();
+        zoom(target);
+
+        // set parameters for zoom state
+        var el = target.querySelector("rect");
+        if (el && el.attributes && el.attributes.y && el.attributes["fg:x"]) {
+            var params = get_params()
+            params.x = el.attributes["fg:x"].value;
+            params.y = el.attributes.y.value;
+            history.replaceState(null, null, parse_params(params));
+        }
+    }
+    else if (e.target.id == "unzoom") {
+        unzoom();
+
+        // remove zoom state
+        var params = get_params();
+        if (params.x) delete params.x;
+        if (params.y) delete params.y;
+        history.replaceState(null, null, parse_params(params));
+    }
+    else if (e.target.id == "search") search_prompt();
+}, false)
+// mouse-over for info
+// show
+window.addEventListener("mouseover", function(e) {
+    var target = find_group(e.target);
+    if (target) details.nodeValue = nametype + " " + g_to_text(target);
+}, false)
+// clear
+window.addEventListener("mouseout", function(e) {
+    var target = find_group(e.target);
+    if (target) details.nodeValue = ' ';
+}, false)
+// ctrl-F for search
+window.addEventListener("keydown",function (e) {
+    if (e.keyCode === 114 || (e.ctrlKey && e.keyCode === 70)) {
+        e.preventDefault();
+        search_prompt();
+    }
+}, false)
+// functions
+function get_params() {
+    var params = {};
+    var paramsarr = window.location.search.substr(1).split('&');
+    for (var i = 0; i < paramsarr.length; ++i) {
+        var tmp = paramsarr[i].split("=");
+        if (!tmp[0] || !tmp[1]) continue;
+        params[tmp[0]]  = decodeURIComponent(tmp[1]);
+    }
+    return params;
+}
+function parse_params(params) {
+    var uri = "?";
+    for (var key in params) {
+        uri += key + '=' + encodeURIComponent(params[key]) + '&';
+    }
+    if (uri.slice(-1) == "&")
+        uri = uri.substring(0, uri.length - 1);
+    if (uri == '?')
+        uri = window.location.href.split('?')[0];
+    return uri;
+}
+function find_child(node, selector) {
+    var children = node.querySelectorAll(selector);
+    if (children.length) return children[0];
+    return;
+}
+function find_group(node) {
+    var parent = node.parentElement;
+    if (!parent) return;
+    if (parent.id == "frames") return node;
+    return find_group(parent);
+}
+function orig_save(e, attr, val) {
+    if (e.attributes["fg:orig_" + attr] != undefined) return;
+    if (e.attributes[attr] == undefined) return;
+    if (val == undefined) val = e.attributes[attr].value;
+    e.setAttribute("fg:orig_" + attr, val);
+}
+function orig_load(e, attr) {
+    if (e.attributes["fg:orig_"+attr] == undefined) return;
+    e.attributes[attr].value = e.attributes["fg:orig_" + attr].value;
+    e.removeAttribute("fg:orig_" + attr);
+}
+function g_to_text(e) {
+    var text = find_child(e, "title").firstChild.nodeValue;
+    return (text)
+}
+function g_to_func(e) {
+    var func = g_to_text(e);
+    // if there's any manipulation we want to do to the function
+    // name before it's searched, do it here before returning.
+    return (func);
+}
+function get_monospace_width(frames) {
+    // Given the id="frames" element, return the width of text characters if
+    // this is a monospace font, otherwise return 0.
+    text = find_child(frames.children[0], "text");
+    originalContent = text.textContent;
+    text.textContent = "!";
+    bangWidth = text.getComputedTextLength();
+    text.textContent = "W";
+    wWidth = text.getComputedTextLength();
+    text.textContent = originalContent;
+    if (bangWidth === wWidth) {
+        return bangWidth;
+    } else {
+        return 0;
+    }
+}
+function update_text_for_elements(elements) {
+    // In order to render quickly in the browser, you want to do one pass of
+    // reading attributes, and one pass of mutating attributes. See
+    // https://web.dev/avoid-large-complex-layouts-and-layout-thrashing/ for details.
+
+    // Fall back to inefficient calculation, if we're variable-width font.
+    // TODO This should be optimized somehow too.
+    if (known_font_width === 0) {
+        for (var i = 0; i < elements.length; i++) {
+            update_text(elements[i]);
+        }
+        return;
+    }
+
+    var textElemNewAttributes = [];
+    for (var i = 0; i < elements.length; i++) {
+        var e = elements[i];
+        var r = find_child(e, "rect");
+        var t = find_child(e, "text");
+        var w = parseFloat(r.attributes.width.value) * frames.attributes.width.value / 100 - 3;
+        var txt = find_child(e, "title").textContent.replace(/\([^(]*\)$/,"");
+        var newX = format_percent((parseFloat(r.attributes.x.value) + (100 * 3 / frames.attributes.width.value)));
+
+        // Smaller than this size won't fit anything
+        if (w < 2 * known_font_width) {
+            textElemNewAttributes.push([newX, ""]);
+            continue;
+        }
+
+        // Fit in full text width
+        if (txt.length * known_font_width < w) {
+            textElemNewAttributes.push([newX, txt]);
+            continue;
+        }
+
+        var substringLength = Math.floor(w / known_font_width) - 2;
+        if (truncate_text_right) {
+            // Truncate the right side of the text.
+            textElemNewAttributes.push([newX, txt.substring(0, substringLength) + ".."]);
+            continue;
+        } else {
+            // Truncate the left side of the text.
+            textElemNewAttributes.push([newX, ".." + txt.substring(txt.length - substringLength, txt.length)]);
+            continue;
+        }
+    }
+
+    console.assert(textElemNewAttributes.length === elements.length, "Resize failed, please file a bug at https://github.com/jonhoo/inferno/");
+
+    // Now that we know new textContent, set it all in one go so we don't refresh a bazillion times.
+    for (var i = 0; i < elements.length; i++) {
+        var e = elements[i];
+        var values = textElemNewAttributes[i];
+        var t = find_child(e, "text");
+        t.attributes.x.value = values[0];
+        t.textContent = values[1];
+    }
+}
+
+function update_text(e) {
+    var r = find_child(e, "rect");
+    var t = find_child(e, "text");
+    var w = parseFloat(r.attributes.width.value) * frames.attributes.width.value / 100 - 3;
+    var txt = find_child(e, "title").textContent.replace(/\([^(]*\)$/,"");
+    t.attributes.x.value = format_percent((parseFloat(r.attributes.x.value) + (100 * 3 / frames.attributes.width.value)));
+
+    // Smaller than this size won't fit anything
+    if (w < 2 * fontsize * fontwidth) {
+        t.textContent = "";
+        return;
+    }
+    t.textContent = txt;
+    // Fit in full text width
+    if (t.getComputedTextLength() < w)
+        return;
+    if (truncate_text_right) {
+        // Truncate the right side of the text.
+        for (var x = txt.length - 2; x > 0; x--) {
+            if (t.getSubStringLength(0, x + 2) <= w) {
+                t.textContent = txt.substring(0, x) + "..";
+                return;
+            }
+        }
+    } else {
+        // Truncate the left side of the text.
+        for (var x = 2; x < txt.length; x++) {
+            if (t.getSubStringLength(x - 2, txt.length) <= w) {
+                t.textContent = ".." + txt.substring(x, txt.length);
+                return;
+            }
+        }
+    }
+    t.textContent = "";
+}
+// zoom
+function zoom_reset(e) {
+    if (e.tagName == "rect") {
+        e.attributes.x.value = format_percent(100 * parseInt(e.attributes["fg:x"].value) / total_samples);
+        e.attributes.width.value = format_percent(100 * parseInt(e.attributes["fg:w"].value) / total_samples);
+    }
+    if (e.childNodes == undefined) return;
+    for(var i = 0, c = e.childNodes; i < c.length; i++) {
+        zoom_reset(c[i]);
+    }
+}
+function zoom_child(e, x, zoomed_width_samples) {
+    if (e.tagName == "text") {
+        var parent_x = parseFloat(find_child(e.parentNode, "rect[x]").attributes.x.value);
+        e.attributes.x.value = format_percent(parent_x + (100 * 3 / frames.attributes.width.value));
+    } else if (e.tagName == "rect") {
+        e.attributes.x.value = format_percent(100 * (parseInt(e.attributes["fg:x"].value) - x) / zoomed_width_samples);
+        e.attributes.width.value = format_percent(100 * parseInt(e.attributes["fg:w"].value) / zoomed_width_samples);
+    }
+    if (e.childNodes == undefined) return;
+    for(var i = 0, c = e.childNodes; i < c.length; i++) {
+        zoom_child(c[i], x, zoomed_width_samples);
+    }
+}
+function zoom_parent(e) {
+    if (e.attributes) {
+        if (e.attributes.x != undefined) {
+            e.attributes.x.value = "0.0%";
+        }
+        if (e.attributes.width != undefined) {
+            e.attributes.width.value = "100.0%";
+        }
+    }
+    if (e.childNodes == undefined) return;
+    for(var i = 0, c = e.childNodes; i < c.length; i++) {
+        zoom_parent(c[i]);
+    }
+}
+function zoom(node) {
+    var attr = find_child(node, "rect").attributes;
+    var width = parseInt(attr["fg:w"].value);
+    var xmin = parseInt(attr["fg:x"].value);
+    var xmax = xmin + width;
+    var ymin = parseFloat(attr.y.value);
+    unzoombtn.classList.remove("hide");
+    var el = frames.children;
+    var to_update_text = [];
+    for (var i = 0; i < el.length; i++) {
+        var e = el[i];
+        var a = find_child(e, "rect").attributes;
+        var ex = parseInt(a["fg:x"].value);
+        var ew = parseInt(a["fg:w"].value);
+        // Is it an ancestor
+        if (!inverted) {
+            var upstack = parseFloat(a.y.value) > ymin;
+        } else {
+            var upstack = parseFloat(a.y.value) < ymin;
+        }
+        if (upstack) {
+            // Direct ancestor
+            if (ex <= xmin && (ex+ew) >= xmax) {
+                e.classList.add("parent");
+                zoom_parent(e);
+                to_update_text.push(e);
+            }
+            // not in current path
+            else
+                e.classList.add("hide");
+        }
+        // Children maybe
+        else {
+            // no common path
+            if (ex < xmin || ex >= xmax) {
+                e.classList.add("hide");
+            }
+            else {
+                zoom_child(e, xmin, width);
+                to_update_text.push(e);
+            }
+        }
+    }
+    update_text_for_elements(to_update_text);
+}
+function unzoom() {
+    unzoombtn.classList.add("hide");
+    var el = frames.children;
+    for(var i = 0; i < el.length; i++) {
+        el[i].classList.remove("parent");
+        el[i].classList.remove("hide");
+        zoom_reset(el[i]);
+    }
+    update_text_for_elements(el);
+}
+// search
+function reset_search() {
+    var el = document.querySelectorAll("#frames rect");
+    for (var i = 0; i < el.length; i++) {
+        orig_load(el[i], "fill")
+    }
+    var params = get_params();
+    delete params.s;
+    history.replaceState(null, null, parse_params(params));
+}
+function search_prompt() {
+    if (!searching) {
+        var term = prompt("Enter a search term (regexp " +
+            "allowed, eg: ^ext4_)", "");
+        if (term != null) {
+            search(term)
+        }
+    } else {
+        reset_search();
+        searching = 0;
+        searchbtn.classList.remove("show");
+        searchbtn.firstChild.nodeValue = "Search"
+        matchedtxt.classList.add("hide");
+        matchedtxt.firstChild.nodeValue = ""
+    }
+}
+function search(term) {
+    var re = new RegExp(term);
+    var el = frames.children;
+    var matches = new Object();
+    var maxwidth = 0;
+    for (var i = 0; i < el.length; i++) {
+        var e = el[i];
+        // Skip over frames which are either not visible, or below the zoomed-to frame
+        if (e.classList.contains("hide") || e.classList.contains("parent")) {
+            continue;
+        }
+        var func = g_to_func(e);
+        var rect = find_child(e, "rect");
+        if (func == null || rect == null)
+            continue;
+        // Save max width. Only works as we have a root frame
+        var w = parseInt(rect.attributes["fg:w"].value);
+        if (w > maxwidth)
+            maxwidth = w;
+        if (func.match(re)) {
+            // highlight
+            var x = parseInt(rect.attributes["fg:x"].value);
+            orig_save(rect, "fill");
+            rect.attributes.fill.value = searchcolor;
+            // remember matches
+            if (matches[x] == undefined) {
+                matches[x] = w;
+            } else {
+                if (w > matches[x]) {
+                    // overwrite with parent
+                    matches[x] = w;
+                }
+            }
+            searching = 1;
+        }
+    }
+    if (!searching)
+        return;
+    var params = get_params();
+    params.s = term;
+    history.replaceState(null, null, parse_params(params));
+
+    searchbtn.classList.add("show");
+    searchbtn.firstChild.nodeValue = "Reset Search";
+    // calculate percent matched, excluding vertical overlap
+    var count = 0;
+    var lastx = -1;
+    var lastw = 0;
+    var keys = Array();
+    for (k in matches) {
+        if (matches.hasOwnProperty(k))
+            keys.push(k);
+    }
+    // sort the matched frames by their x location
+    // ascending, then width descending
+    keys.sort(function(a, b){
+        return a - b;
+    });
+    // Step through frames saving only the biggest bottom-up frames
+    // thanks to the sort order. This relies on the tree property
+    // where children are always smaller than their parents.
+    for (var k in keys) {
+        var x = parseInt(keys[k]);
+        var w = matches[keys[k]];
+        if (x >= lastx + lastw) {
+            count += w;
+            lastx = x;
+            lastw = w;
+        }
+    }
+    // display matched percent
+    matchedtxt.classList.remove("hide");
+    var pct = 100 * count / maxwidth;
+    if (pct != 100) pct = pct.toFixed(1);
+    matchedtxt.firstChild.nodeValue = "Matched: " + pct + "%";
+}
+function format_percent(n) {
+    return n.toFixed(4) + "%";
+}
+]]></script><rect x="0" y="0" width="100%" height="246" fill="url(#background)"/><text id="title" fill="rgb(0,0,0)" x="50.0000%" y="24.00">ca_flame2 pid 2985 4s </text><text id="details" fill="rgb(0,0,0)" x="10" y="229.00"> </text><text id="unzoom" class="hide" fill="rgb(0,0,0)" x="10" y="24.00">Reset Zoom</text><text id="search" fill="rgb(0,0,0)" x="1590" y="24.00">Search</text><text id="matched" fill="rgb(0,0,0)" x="1590" y="229.00"> </text><svg id="frames" x="10" width="1580" total_samples="4333"><g><title>cahp`editor:: (8 samples, 0.18%)</title><rect x="2.2848%" y="101" width="0.1846%" height="15" fill="rgb(227,0,7)" fg:x="99" fg:w="8"/><text x="2.4723%" y="111.50"></text></g><g><title>cahp`editor:: (23 samples, 0.53%)</title><rect x="2.8387%" y="53" width="0.5308%" height="15" fill="rgb(217,0,24)" fg:x="123" fg:w="23"/><text x="3.0262%" y="63.50"></text></g><g><title>cahp`editor::ThreadPool::run_items (52 samples, 1.20%)</title><rect x="2.4694%" y="85" width="1.2001%" height="15" fill="rgb(221,193,54)" fg:x="107" fg:w="52"/><text x="2.6569%" y="95.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (51 samples, 1.18%)</title><rect x="2.4925%" y="69" width="1.1770%" height="15" fill="rgb(248,212,6)" fg:x="108" fg:w="51"/><text x="2.6800%" y="79.50"></text></g><g><title>libsystem_m`exp (13 samples, 0.30%)</title><rect x="3.3695%" y="53" width="0.3000%" height="15" fill="rgb(208,68,35)" fg:x="146" fg:w="13"/><text x="3.5570%" y="63.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (2 samples, 0.05%)</title><rect x="3.6695%" y="85" width="0.0462%" height="15" fill="rgb(232,128,0)" fg:x="159" fg:w="2"/><text x="3.8570%" y="95.50"></text></g><g><title>libc++.1`std::condition_variable::notify_all (1 samples, 0.02%)</title><rect x="3.7157%" y="85" width="0.0231%" height="15" fill="rgb(207,160,47)" fg:x="161" fg:w="1"/><text x="3.9032%" y="95.50"></text></g><g><title>libsystem_pthread`pthread_cond_broadcast (1 samples, 0.02%)</title><rect x="3.7157%" y="69" width="0.0231%" height="15" fill="rgb(228,23,34)" fg:x="161" fg:w="1"/><text x="3.9032%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_cvbroad (1 samples, 0.02%)</title><rect x="3.7157%" y="53" width="0.0231%" height="15" fill="rgb(218,30,26)" fg:x="161" fg:w="1"/><text x="3.9032%" y="63.50"></text></g><g><title>libc++.1`std::mutex::lock (3 samples, 0.07%)</title><rect x="3.7387%" y="85" width="0.0692%" height="15" fill="rgb(220,122,19)" fg:x="162" fg:w="3"/><text x="3.9262%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_slow (3 samples, 0.07%)</title><rect x="3.7387%" y="69" width="0.0692%" height="15" fill="rgb(250,228,42)" fg:x="162" fg:w="3"/><text x="3.9262%" y="79.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_wait (3 samples, 0.07%)</title><rect x="3.7387%" y="53" width="0.0692%" height="15" fill="rgb(240,193,28)" fg:x="162" fg:w="3"/><text x="3.9262%" y="63.50"></text></g><g><title>libsystem_kernel`__psynch_mutexwait (3 samples, 0.07%)</title><rect x="3.7387%" y="37" width="0.0692%" height="15" fill="rgb(216,20,37)" fg:x="162" fg:w="3"/><text x="3.9262%" y="47.50"></text></g><g><title>cahp`editor::ThreadPool::parallel_for (59 samples, 1.36%)</title><rect x="2.4694%" y="101" width="1.3616%" height="15" fill="rgb(206,188,39)" fg:x="107" fg:w="59"/><text x="2.6569%" y="111.50">c..</text></g><g><title>libdyld`_tlv_get_addr (1 samples, 0.02%)</title><rect x="3.8080%" y="85" width="0.0231%" height="15" fill="rgb(217,207,13)" fg:x="165" fg:w="1"/><text x="3.9955%" y="95.50"></text></g><g><title>cahp`std::__nth_element[abi:nqe210106]&lt;std::_ClassicAlgPolicy, std::__less&lt;void, void&gt;&amp;, std::__wrap_iter&lt;float*&gt;&gt; (2 samples, 0.05%)</title><rect x="3.8311%" y="101" width="0.0462%" height="15" fill="rgb(231,73,38)" fg:x="166" fg:w="2"/><text x="4.0186%" y="111.50"></text></g><g><title>cahp`std::vector&lt;float&gt;::__append (3 samples, 0.07%)</title><rect x="3.8772%" y="101" width="0.0692%" height="15" fill="rgb(225,20,46)" fg:x="168" fg:w="3"/><text x="4.0647%" y="111.50"></text></g><g><title>libsystem_platform`__bzero (3 samples, 0.07%)</title><rect x="3.8772%" y="85" width="0.0692%" height="15" fill="rgb(210,31,41)" fg:x="168" fg:w="3"/><text x="4.0647%" y="95.50"></text></g><g><title>libsystem_malloc`_xzm_free_large_huge (1 samples, 0.02%)</title><rect x="3.9465%" y="101" width="0.0231%" height="15" fill="rgb(221,200,47)" fg:x="171" fg:w="1"/><text x="4.1340%" y="111.50"></text></g><g><title>libsystem_platform`__bzero (2 samples, 0.05%)</title><rect x="3.9695%" y="101" width="0.0462%" height="15" fill="rgb(226,26,5)" fg:x="172" fg:w="2"/><text x="4.1570%" y="111.50"></text></g><g><title>cahp`editor:: (101 samples, 2.33%)</title><rect x="1.8463%" y="117" width="2.3309%" height="15" fill="rgb(249,33,26)" fg:x="80" fg:w="101"/><text x="2.0338%" y="127.50">cah..</text></g><g><title>libsystem_platform`_platform_memmove (7 samples, 0.16%)</title><rect x="4.0157%" y="101" width="0.1616%" height="15" fill="rgb(235,183,28)" fg:x="174" fg:w="7"/><text x="4.2032%" y="111.50"></text></g><g><title>cahp`editor:: (30 samples, 0.69%)</title><rect x="5.1235%" y="69" width="0.6924%" height="15" fill="rgb(221,5,38)" fg:x="222" fg:w="30"/><text x="5.3110%" y="79.50"></text></g><g><title>cahp`editor:: (1 samples, 0.02%)</title><rect x="5.7928%" y="53" width="0.0231%" height="15" fill="rgb(247,18,42)" fg:x="251" fg:w="1"/><text x="5.9803%" y="63.50"></text></g><g><title>cahp`editor::ThreadPool::run_items (77 samples, 1.78%)</title><rect x="4.1772%" y="101" width="1.7771%" height="15" fill="rgb(241,131,45)" fg:x="181" fg:w="77"/><text x="4.3647%" y="111.50">ca..</text></g><g><title>cahp`std::__function::__func&lt;editor:: (37 samples, 0.85%)</title><rect x="5.1004%" y="85" width="0.8539%" height="15" fill="rgb(249,31,29)" fg:x="221" fg:w="37"/><text x="5.2879%" y="95.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (6 samples, 0.14%)</title><rect x="5.8158%" y="69" width="0.1385%" height="15" fill="rgb(225,111,53)" fg:x="252" fg:w="6"/><text x="6.0033%" y="79.50"></text></g><g><title>cahp`editor:: (6 samples, 0.14%)</title><rect x="5.8158%" y="53" width="0.1385%" height="15" fill="rgb(238,160,17)" fg:x="252" fg:w="6"/><text x="6.0033%" y="63.50"></text></g><g><title>cahp`editor::ThreadPool::parallel_for (78 samples, 1.80%)</title><rect x="4.1772%" y="117" width="1.8001%" height="15" fill="rgb(214,148,48)" fg:x="181" fg:w="78"/><text x="4.3647%" y="127.50">ca..</text></g><g><title>cahp`std::__function::__func&lt;editor:: (1 samples, 0.02%)</title><rect x="5.9543%" y="101" width="0.0231%" height="15" fill="rgb(232,36,49)" fg:x="258" fg:w="1"/><text x="6.1418%" y="111.50"></text></g><g><title>cahp`std::vector&lt;float&gt;::__append (2 samples, 0.05%)</title><rect x="5.9774%" y="117" width="0.0462%" height="15" fill="rgb(209,103,24)" fg:x="259" fg:w="2"/><text x="6.1649%" y="127.50"></text></g><g><title>libsystem_platform`__bzero (2 samples, 0.05%)</title><rect x="5.9774%" y="101" width="0.0462%" height="15" fill="rgb(229,88,8)" fg:x="259" fg:w="2"/><text x="6.1649%" y="111.50"></text></g><g><title>cahp`std::vector&lt;float&gt;::assign (1 samples, 0.02%)</title><rect x="6.0235%" y="117" width="0.0231%" height="15" fill="rgb(213,181,19)" fg:x="261" fg:w="1"/><text x="6.2110%" y="127.50"></text></g><g><title>cahp`std::vector&lt;int&gt;::assign (1 samples, 0.02%)</title><rect x="6.0466%" y="117" width="0.0231%" height="15" fill="rgb(254,191,54)" fg:x="262" fg:w="1"/><text x="6.2341%" y="127.50"></text></g><g><title>cahp`std::vector&lt;int&gt;::push_back[abi:nqe210106] (4 samples, 0.09%)</title><rect x="6.0697%" y="117" width="0.0923%" height="15" fill="rgb(241,83,37)" fg:x="263" fg:w="4"/><text x="6.2572%" y="127.50"></text></g><g><title>libsystem_platform`_platform_memmove (1 samples, 0.02%)</title><rect x="6.1389%" y="101" width="0.0231%" height="15" fill="rgb(233,36,39)" fg:x="266" fg:w="1"/><text x="6.3264%" y="111.50"></text></g><g><title>libsystem_platform`__bzero (1 samples, 0.02%)</title><rect x="6.1620%" y="117" width="0.0231%" height="15" fill="rgb(226,3,54)" fg:x="267" fg:w="1"/><text x="6.3495%" y="127.50"></text></g><g><title>cahp`editor::content_aware_fill (269 samples, 6.21%)</title><rect x="0.0000%" y="133" width="6.2082%" height="15" fill="rgb(245,192,40)" fg:x="0" fg:w="269"/><text x="0.1875%" y="143.50">cahp`editor:..</text></g><g><title>libsystem_platform`_platform_memmove (1 samples, 0.02%)</title><rect x="6.1851%" y="117" width="0.0231%" height="15" fill="rgb(238,167,29)" fg:x="268" fg:w="1"/><text x="6.3726%" y="127.50"></text></g><g><title>Thread_72562461   DispatchQueue_1: com.apple.main-thread  (serial`Thread_72562461   DispatchQueue_1: com.apple.main-thread (272 samples, 6.28%)</title><rect x="0.0000%" y="181" width="6.2774%" height="15" fill="rgb(232,182,51)" fg:x="0" fg:w="272"/><text x="0.1875%" y="191.50">Thread_72562..</text></g><g><title>dyld`start (272 samples, 6.28%)</title><rect x="0.0000%" y="165" width="6.2774%" height="15" fill="rgb(231,60,39)" fg:x="0" fg:w="272"/><text x="0.1875%" y="175.50">dyld`start</text></g><g><title>cahp`main (272 samples, 6.28%)</title><rect x="0.0000%" y="149" width="6.2774%" height="15" fill="rgb(208,69,12)" fg:x="0" fg:w="272"/><text x="0.1875%" y="159.50">cahp`main</text></g><g><title>cahp`std::vector&lt;int&gt;::push_back[abi:nqe210106] (3 samples, 0.07%)</title><rect x="6.2082%" y="133" width="0.0692%" height="15" fill="rgb(235,93,37)" fg:x="269" fg:w="3"/><text x="6.3957%" y="143.50"></text></g><g><title>cahp`DYLD-STUB$$exp (1 samples, 0.02%)</title><rect x="21.3478%" y="69" width="0.0231%" height="15" fill="rgb(213,116,39)" fg:x="925" fg:w="1"/><text x="21.5353%" y="79.50"></text></g><g><title>cahp`editor:: (91 samples, 2.10%)</title><rect x="21.3709%" y="69" width="2.1002%" height="15" fill="rgb(222,207,29)" fg:x="926" fg:w="91"/><text x="21.5584%" y="79.50">ca..</text></g><g><title>cahp`editor:: (62 samples, 1.43%)</title><rect x="22.0402%" y="53" width="1.4309%" height="15" fill="rgb(206,96,30)" fg:x="955" fg:w="62"/><text x="22.2277%" y="63.50">c..</text></g><g><title>cahp`std::__function::__func&lt;editor:: (6 samples, 0.14%)</title><rect x="23.4710%" y="69" width="0.1385%" height="15" fill="rgb(218,138,4)" fg:x="1017" fg:w="6"/><text x="23.6585%" y="79.50"></text></g><g><title>cahp`editor:: (6 samples, 0.14%)</title><rect x="23.4710%" y="53" width="0.1385%" height="15" fill="rgb(250,191,14)" fg:x="1017" fg:w="6"/><text x="23.6585%" y="63.50"></text></g><g><title>cahp`editor::ThreadPool::run_items (764 samples, 17.63%)</title><rect x="6.2774%" y="101" width="17.6321%" height="15" fill="rgb(239,60,40)" fg:x="272" fg:w="764"/><text x="6.4649%" y="111.50">cahp`editor::ThreadPool::run_items</text></g><g><title>cahp`std::__function::__func&lt;editor:: (112 samples, 2.58%)</title><rect x="21.3247%" y="85" width="2.5848%" height="15" fill="rgb(206,27,48)" fg:x="924" fg:w="112"/><text x="21.5122%" y="95.50">cah..</text></g><g><title>libsystem_m`exp (13 samples, 0.30%)</title><rect x="23.6095%" y="69" width="0.3000%" height="15" fill="rgb(225,35,8)" fg:x="1023" fg:w="13"/><text x="23.7970%" y="79.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (1 samples, 0.02%)</title><rect x="23.9095%" y="101" width="0.0231%" height="15" fill="rgb(250,213,24)" fg:x="1036" fg:w="1"/><text x="24.0970%" y="111.50"></text></g><g><title>libc++.1`std::mutex::lock (1 samples, 0.02%)</title><rect x="23.9326%" y="101" width="0.0231%" height="15" fill="rgb(247,123,22)" fg:x="1037" fg:w="1"/><text x="24.1201%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_slow (1 samples, 0.02%)</title><rect x="23.9326%" y="85" width="0.0231%" height="15" fill="rgb(231,138,38)" fg:x="1037" fg:w="1"/><text x="24.1201%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_wait (1 samples, 0.02%)</title><rect x="23.9326%" y="69" width="0.0231%" height="15" fill="rgb(231,145,46)" fg:x="1037" fg:w="1"/><text x="24.1201%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexwait (1 samples, 0.02%)</title><rect x="23.9326%" y="53" width="0.0231%" height="15" fill="rgb(251,118,11)" fg:x="1037" fg:w="1"/><text x="24.1201%" y="63.50"></text></g><g><title>Thread_72562464 (770 samples, 17.77%)</title><rect x="6.2774%" y="181" width="17.7706%" height="15" fill="rgb(217,147,25)" fg:x="272" fg:w="770"/><text x="6.4649%" y="191.50">Thread_72562464</text></g><g><title>libsystem_pthread`thread_start (770 samples, 17.77%)</title><rect x="6.2774%" y="165" width="17.7706%" height="15" fill="rgb(247,81,37)" fg:x="272" fg:w="770"/><text x="6.4649%" y="175.50">libsystem_pthread`thread_start</text></g><g><title>libsystem_pthread`_pthread_start (770 samples, 17.77%)</title><rect x="6.2774%" y="149" width="17.7706%" height="15" fill="rgb(209,12,38)" fg:x="272" fg:w="770"/><text x="6.4649%" y="159.50">libsystem_pthread`_pthread_start</text></g><g><title>cahp`std::__thread_proxy[abi:nqe210106]&lt;std::tuple&lt;std::unique_ptr&lt;std::__thread_struct&gt;, editor::ThreadPool::ThreadPool (770 samples, 17.77%)</title><rect x="6.2774%" y="133" width="17.7706%" height="15" fill="rgb(227,1,9)" fg:x="272" fg:w="770"/><text x="6.4649%" y="143.50">cahp`std::__thread_proxy[abi:nqe210106..</text></g><g><title>cahp`editor::ThreadPool::worker_loop (770 samples, 17.77%)</title><rect x="6.2774%" y="117" width="17.7706%" height="15" fill="rgb(248,47,43)" fg:x="272" fg:w="770"/><text x="6.4649%" y="127.50">cahp`editor::ThreadPool::worker_loop</text></g><g><title>libc++.1`std::mutex::unlock (4 samples, 0.09%)</title><rect x="23.9557%" y="101" width="0.0923%" height="15" fill="rgb(221,10,30)" fg:x="1038" fg:w="4"/><text x="24.1432%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_unlock_slow (4 samples, 0.09%)</title><rect x="23.9557%" y="85" width="0.0923%" height="15" fill="rgb(210,229,1)" fg:x="1038" fg:w="4"/><text x="24.1432%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_wake (4 samples, 0.09%)</title><rect x="23.9557%" y="69" width="0.0923%" height="15" fill="rgb(222,148,37)" fg:x="1038" fg:w="4"/><text x="24.1432%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexdrop (4 samples, 0.09%)</title><rect x="23.9557%" y="53" width="0.0923%" height="15" fill="rgb(234,67,33)" fg:x="1038" fg:w="4"/><text x="24.1432%" y="63.50"></text></g><g><title>cahp`DYLD-STUB$$exp (2 samples, 0.05%)</title><rect x="39.1415%" y="69" width="0.0462%" height="15" fill="rgb(247,98,35)" fg:x="1696" fg:w="2"/><text x="39.3290%" y="79.50"></text></g><g><title>cahp`editor:: (78 samples, 1.80%)</title><rect x="39.1876%" y="69" width="1.8001%" height="15" fill="rgb(247,138,52)" fg:x="1698" fg:w="78"/><text x="39.3751%" y="79.50">ca..</text></g><g><title>cahp`editor:: (45 samples, 1.04%)</title><rect x="39.9492%" y="53" width="1.0385%" height="15" fill="rgb(213,79,30)" fg:x="1731" fg:w="45"/><text x="40.1367%" y="63.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (6 samples, 0.14%)</title><rect x="40.9878%" y="69" width="0.1385%" height="15" fill="rgb(246,177,23)" fg:x="1776" fg:w="6"/><text x="41.1753%" y="79.50"></text></g><g><title>cahp`editor:: (6 samples, 0.14%)</title><rect x="40.9878%" y="53" width="0.1385%" height="15" fill="rgb(230,62,27)" fg:x="1776" fg:w="6"/><text x="41.1753%" y="63.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (100 samples, 2.31%)</title><rect x="39.0953%" y="85" width="2.3079%" height="15" fill="rgb(216,154,8)" fg:x="1694" fg:w="100"/><text x="39.2828%" y="95.50">cah..</text></g><g><title>libsystem_m`exp (12 samples, 0.28%)</title><rect x="41.1262%" y="69" width="0.2769%" height="15" fill="rgb(244,35,45)" fg:x="1782" fg:w="12"/><text x="41.3137%" y="79.50"></text></g><g><title>cahp`editor::ThreadPool::run_items (753 samples, 17.38%)</title><rect x="24.0711%" y="101" width="17.3783%" height="15" fill="rgb(251,115,12)" fg:x="1043" fg:w="753"/><text x="24.2586%" y="111.50">cahp`editor::ThreadPool::run_items</text></g><g><title>libsystem_m`exp (2 samples, 0.05%)</title><rect x="41.4032%" y="85" width="0.0462%" height="15" fill="rgb(240,54,50)" fg:x="1794" fg:w="2"/><text x="41.5907%" y="95.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (1 samples, 0.02%)</title><rect x="41.4493%" y="101" width="0.0231%" height="15" fill="rgb(233,84,52)" fg:x="1796" fg:w="1"/><text x="41.6368%" y="111.50"></text></g><g><title>libc++.1`std::mutex::lock (4 samples, 0.09%)</title><rect x="41.4724%" y="101" width="0.0923%" height="15" fill="rgb(207,117,47)" fg:x="1797" fg:w="4"/><text x="41.6599%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_slow (4 samples, 0.09%)</title><rect x="41.4724%" y="85" width="0.0923%" height="15" fill="rgb(249,43,39)" fg:x="1797" fg:w="4"/><text x="41.6599%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_wait (4 samples, 0.09%)</title><rect x="41.4724%" y="69" width="0.0923%" height="15" fill="rgb(209,38,44)" fg:x="1797" fg:w="4"/><text x="41.6599%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexwait (4 samples, 0.09%)</title><rect x="41.4724%" y="53" width="0.0923%" height="15" fill="rgb(236,212,23)" fg:x="1797" fg:w="4"/><text x="41.6599%" y="63.50"></text></g><g><title>Thread_72562465 (763 samples, 17.61%)</title><rect x="24.0480%" y="181" width="17.6090%" height="15" fill="rgb(242,79,21)" fg:x="1042" fg:w="763"/><text x="24.2355%" y="191.50">Thread_72562465</text></g><g><title>libsystem_pthread`thread_start (763 samples, 17.61%)</title><rect x="24.0480%" y="165" width="17.6090%" height="15" fill="rgb(211,96,35)" fg:x="1042" fg:w="763"/><text x="24.2355%" y="175.50">libsystem_pthread`thread_start</text></g><g><title>libsystem_pthread`_pthread_start (763 samples, 17.61%)</title><rect x="24.0480%" y="149" width="17.6090%" height="15" fill="rgb(253,215,40)" fg:x="1042" fg:w="763"/><text x="24.2355%" y="159.50">libsystem_pthread`_pthread_start</text></g><g><title>cahp`std::__thread_proxy[abi:nqe210106]&lt;std::tuple&lt;std::unique_ptr&lt;std::__thread_struct&gt;, editor::ThreadPool::ThreadPool (763 samples, 17.61%)</title><rect x="24.0480%" y="133" width="17.6090%" height="15" fill="rgb(211,81,21)" fg:x="1042" fg:w="763"/><text x="24.2355%" y="143.50">cahp`std::__thread_proxy[abi:nqe21010..</text></g><g><title>cahp`editor::ThreadPool::worker_loop (763 samples, 17.61%)</title><rect x="24.0480%" y="117" width="17.6090%" height="15" fill="rgb(208,190,38)" fg:x="1042" fg:w="763"/><text x="24.2355%" y="127.50">cahp`editor::ThreadPool::worker_loop</text></g><g><title>libc++.1`std::mutex::unlock (4 samples, 0.09%)</title><rect x="41.5647%" y="101" width="0.0923%" height="15" fill="rgb(235,213,38)" fg:x="1801" fg:w="4"/><text x="41.7522%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_unlock_slow (4 samples, 0.09%)</title><rect x="41.5647%" y="85" width="0.0923%" height="15" fill="rgb(237,122,38)" fg:x="1801" fg:w="4"/><text x="41.7522%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_wake (4 samples, 0.09%)</title><rect x="41.5647%" y="69" width="0.0923%" height="15" fill="rgb(244,218,35)" fg:x="1801" fg:w="4"/><text x="41.7522%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexdrop (4 samples, 0.09%)</title><rect x="41.5647%" y="53" width="0.0923%" height="15" fill="rgb(240,68,47)" fg:x="1801" fg:w="4"/><text x="41.7522%" y="63.50"></text></g><g><title>cahp`editor:: (36 samples, 0.83%)</title><rect x="53.4733%" y="69" width="0.8308%" height="15" fill="rgb(210,16,53)" fg:x="2317" fg:w="36"/><text x="53.6608%" y="79.50"></text></g><g><title>cahp`editor:: (34 samples, 0.78%)</title><rect x="53.5195%" y="53" width="0.7847%" height="15" fill="rgb(235,124,12)" fg:x="2319" fg:w="34"/><text x="53.7070%" y="63.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (5 samples, 0.12%)</title><rect x="54.3042%" y="69" width="0.1154%" height="15" fill="rgb(224,169,11)" fg:x="2353" fg:w="5"/><text x="54.4917%" y="79.50"></text></g><g><title>cahp`editor:: (5 samples, 0.12%)</title><rect x="54.3042%" y="53" width="0.1154%" height="15" fill="rgb(250,166,2)" fg:x="2353" fg:w="5"/><text x="54.4917%" y="63.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (53 samples, 1.22%)</title><rect x="53.4503%" y="85" width="1.2232%" height="15" fill="rgb(242,216,29)" fg:x="2316" fg:w="53"/><text x="53.6378%" y="95.50"></text></g><g><title>libsystem_m`exp (11 samples, 0.25%)</title><rect x="54.4196%" y="69" width="0.2539%" height="15" fill="rgb(230,116,27)" fg:x="2358" fg:w="11"/><text x="54.6071%" y="79.50"></text></g><g><title>cahp`editor::ThreadPool::run_items (565 samples, 13.04%)</title><rect x="41.6571%" y="101" width="13.0395%" height="15" fill="rgb(228,99,48)" fg:x="1805" fg:w="565"/><text x="41.8446%" y="111.50">cahp`editor::ThreadPool::ru..</text></g><g><title>libsystem_m`exp (1 samples, 0.02%)</title><rect x="54.6734%" y="85" width="0.0231%" height="15" fill="rgb(253,11,6)" fg:x="2369" fg:w="1"/><text x="54.8609%" y="95.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (1 samples, 0.02%)</title><rect x="54.6965%" y="101" width="0.0231%" height="15" fill="rgb(247,143,39)" fg:x="2370" fg:w="1"/><text x="54.8840%" y="111.50"></text></g><g><title>Thread_72562466 (572 samples, 13.20%)</title><rect x="41.6571%" y="181" width="13.2010%" height="15" fill="rgb(236,97,10)" fg:x="1805" fg:w="572"/><text x="41.8446%" y="191.50">Thread_72562466</text></g><g><title>libsystem_pthread`thread_start (572 samples, 13.20%)</title><rect x="41.6571%" y="165" width="13.2010%" height="15" fill="rgb(233,208,19)" fg:x="1805" fg:w="572"/><text x="41.8446%" y="175.50">libsystem_pthread`thread_st..</text></g><g><title>libsystem_pthread`_pthread_start (572 samples, 13.20%)</title><rect x="41.6571%" y="149" width="13.2010%" height="15" fill="rgb(216,164,2)" fg:x="1805" fg:w="572"/><text x="41.8446%" y="159.50">libsystem_pthread`_pthread_..</text></g><g><title>cahp`std::__thread_proxy[abi:nqe210106]&lt;std::tuple&lt;std::unique_ptr&lt;std::__thread_struct&gt;, editor::ThreadPool::ThreadPool (572 samples, 13.20%)</title><rect x="41.6571%" y="133" width="13.2010%" height="15" fill="rgb(220,129,5)" fg:x="1805" fg:w="572"/><text x="41.8446%" y="143.50">cahp`std::__thread_proxy[ab..</text></g><g><title>cahp`editor::ThreadPool::worker_loop (572 samples, 13.20%)</title><rect x="41.6571%" y="117" width="13.2010%" height="15" fill="rgb(242,17,10)" fg:x="1805" fg:w="572"/><text x="41.8446%" y="127.50">cahp`editor::ThreadPool::wo..</text></g><g><title>libc++.1`std::mutex::lock (6 samples, 0.14%)</title><rect x="54.7196%" y="101" width="0.1385%" height="15" fill="rgb(242,107,0)" fg:x="2371" fg:w="6"/><text x="54.9071%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_slow (6 samples, 0.14%)</title><rect x="54.7196%" y="85" width="0.1385%" height="15" fill="rgb(251,28,31)" fg:x="2371" fg:w="6"/><text x="54.9071%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_wait (6 samples, 0.14%)</title><rect x="54.7196%" y="69" width="0.1385%" height="15" fill="rgb(233,223,10)" fg:x="2371" fg:w="6"/><text x="54.9071%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexwait (6 samples, 0.14%)</title><rect x="54.7196%" y="53" width="0.1385%" height="15" fill="rgb(215,21,27)" fg:x="2371" fg:w="6"/><text x="54.9071%" y="63.50"></text></g><g><title>cahp`editor:: (39 samples, 0.90%)</title><rect x="64.4588%" y="69" width="0.9001%" height="15" fill="rgb(232,23,21)" fg:x="2793" fg:w="39"/><text x="64.6463%" y="79.50"></text></g><g><title>cahp`editor:: (38 samples, 0.88%)</title><rect x="64.4819%" y="53" width="0.8770%" height="15" fill="rgb(244,5,23)" fg:x="2794" fg:w="38"/><text x="64.6694%" y="63.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (11 samples, 0.25%)</title><rect x="65.3589%" y="69" width="0.2539%" height="15" fill="rgb(226,81,46)" fg:x="2832" fg:w="11"/><text x="65.5464%" y="79.50"></text></g><g><title>cahp`editor:: (11 samples, 0.25%)</title><rect x="65.3589%" y="53" width="0.2539%" height="15" fill="rgb(247,70,30)" fg:x="2832" fg:w="11"/><text x="65.5464%" y="63.50"></text></g><g><title>cahp`editor::ThreadPool::run_items (485 samples, 11.19%)</title><rect x="54.8581%" y="101" width="11.1932%" height="15" fill="rgb(212,68,19)" fg:x="2377" fg:w="485"/><text x="55.0456%" y="111.50">cahp`editor::ThreadPool..</text></g><g><title>cahp`std::__function::__func&lt;editor:: (72 samples, 1.66%)</title><rect x="64.3896%" y="85" width="1.6617%" height="15" fill="rgb(240,187,13)" fg:x="2790" fg:w="72"/><text x="64.5771%" y="95.50">c..</text></g><g><title>libsystem_m`exp (19 samples, 0.44%)</title><rect x="65.6127%" y="69" width="0.4385%" height="15" fill="rgb(223,113,26)" fg:x="2843" fg:w="19"/><text x="65.8002%" y="79.50"></text></g><g><title>libc++.1`std::condition_variable::wait (2 samples, 0.05%)</title><rect x="66.0512%" y="101" width="0.0462%" height="15" fill="rgb(206,192,2)" fg:x="2862" fg:w="2"/><text x="66.2387%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_cond_wait (2 samples, 0.05%)</title><rect x="66.0512%" y="85" width="0.0462%" height="15" fill="rgb(241,108,4)" fg:x="2862" fg:w="2"/><text x="66.2387%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_slow (1 samples, 0.02%)</title><rect x="66.0743%" y="69" width="0.0231%" height="15" fill="rgb(247,173,49)" fg:x="2863" fg:w="1"/><text x="66.2618%" y="79.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_wait (1 samples, 0.02%)</title><rect x="66.0743%" y="53" width="0.0231%" height="15" fill="rgb(224,114,35)" fg:x="2863" fg:w="1"/><text x="66.2618%" y="63.50"></text></g><g><title>libsystem_kernel`__psynch_mutexwait (1 samples, 0.02%)</title><rect x="66.0743%" y="37" width="0.0231%" height="15" fill="rgb(245,159,27)" fg:x="2863" fg:w="1"/><text x="66.2618%" y="47.50"></text></g><g><title>libc++.1`std::mutex::lock (5 samples, 0.12%)</title><rect x="66.0974%" y="101" width="0.1154%" height="15" fill="rgb(245,172,44)" fg:x="2864" fg:w="5"/><text x="66.2849%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_slow (5 samples, 0.12%)</title><rect x="66.0974%" y="85" width="0.1154%" height="15" fill="rgb(236,23,11)" fg:x="2864" fg:w="5"/><text x="66.2849%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_wait (5 samples, 0.12%)</title><rect x="66.0974%" y="69" width="0.1154%" height="15" fill="rgb(205,117,38)" fg:x="2864" fg:w="5"/><text x="66.2849%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexwait (5 samples, 0.12%)</title><rect x="66.0974%" y="53" width="0.1154%" height="15" fill="rgb(237,72,25)" fg:x="2864" fg:w="5"/><text x="66.2849%" y="63.50"></text></g><g><title>Thread_72562467 (494 samples, 11.40%)</title><rect x="54.8581%" y="181" width="11.4009%" height="15" fill="rgb(244,70,9)" fg:x="2377" fg:w="494"/><text x="55.0456%" y="191.50">Thread_72562467</text></g><g><title>libsystem_pthread`thread_start (494 samples, 11.40%)</title><rect x="54.8581%" y="165" width="11.4009%" height="15" fill="rgb(217,125,39)" fg:x="2377" fg:w="494"/><text x="55.0456%" y="175.50">libsystem_pthread`threa..</text></g><g><title>libsystem_pthread`_pthread_start (494 samples, 11.40%)</title><rect x="54.8581%" y="149" width="11.4009%" height="15" fill="rgb(235,36,10)" fg:x="2377" fg:w="494"/><text x="55.0456%" y="159.50">libsystem_pthread`_pthr..</text></g><g><title>cahp`std::__thread_proxy[abi:nqe210106]&lt;std::tuple&lt;std::unique_ptr&lt;std::__thread_struct&gt;, editor::ThreadPool::ThreadPool (494 samples, 11.40%)</title><rect x="54.8581%" y="133" width="11.4009%" height="15" fill="rgb(251,123,47)" fg:x="2377" fg:w="494"/><text x="55.0456%" y="143.50">cahp`std::__thread_prox..</text></g><g><title>cahp`editor::ThreadPool::worker_loop (494 samples, 11.40%)</title><rect x="54.8581%" y="117" width="11.4009%" height="15" fill="rgb(221,13,13)" fg:x="2377" fg:w="494"/><text x="55.0456%" y="127.50">cahp`editor::ThreadPool..</text></g><g><title>libc++.1`std::mutex::unlock (2 samples, 0.05%)</title><rect x="66.2128%" y="101" width="0.0462%" height="15" fill="rgb(238,131,9)" fg:x="2869" fg:w="2"/><text x="66.4003%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_unlock_slow (2 samples, 0.05%)</title><rect x="66.2128%" y="85" width="0.0462%" height="15" fill="rgb(211,50,8)" fg:x="2869" fg:w="2"/><text x="66.4003%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_wake (2 samples, 0.05%)</title><rect x="66.2128%" y="69" width="0.0462%" height="15" fill="rgb(245,182,24)" fg:x="2869" fg:w="2"/><text x="66.4003%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexdrop (2 samples, 0.05%)</title><rect x="66.2128%" y="53" width="0.0462%" height="15" fill="rgb(242,14,37)" fg:x="2869" fg:w="2"/><text x="66.4003%" y="63.50"></text></g><g><title>cahp`DYLD-STUB$$exp (2 samples, 0.05%)</title><rect x="77.8214%" y="69" width="0.0462%" height="15" fill="rgb(246,228,12)" fg:x="3372" fg:w="2"/><text x="78.0089%" y="79.50"></text></g><g><title>cahp`editor:: (105 samples, 2.42%)</title><rect x="77.8675%" y="69" width="2.4233%" height="15" fill="rgb(213,55,15)" fg:x="3374" fg:w="105"/><text x="78.0550%" y="79.50">cah..</text></g><g><title>cahp`editor:: (53 samples, 1.22%)</title><rect x="79.0676%" y="53" width="1.2232%" height="15" fill="rgb(209,9,3)" fg:x="3426" fg:w="53"/><text x="79.2551%" y="63.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (6 samples, 0.14%)</title><rect x="80.2908%" y="69" width="0.1385%" height="15" fill="rgb(230,59,30)" fg:x="3479" fg:w="6"/><text x="80.4783%" y="79.50"></text></g><g><title>cahp`editor:: (6 samples, 0.14%)</title><rect x="80.2908%" y="53" width="0.1385%" height="15" fill="rgb(209,121,21)" fg:x="3479" fg:w="6"/><text x="80.4783%" y="63.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (137 samples, 3.16%)</title><rect x="77.7752%" y="85" width="3.1618%" height="15" fill="rgb(220,109,13)" fg:x="3370" fg:w="137"/><text x="77.9627%" y="95.50">cahp`..</text></g><g><title>libsystem_m`exp (22 samples, 0.51%)</title><rect x="80.4293%" y="69" width="0.5077%" height="15" fill="rgb(232,18,1)" fg:x="3485" fg:w="22"/><text x="80.6168%" y="79.50"></text></g><g><title>cahp`editor::ThreadPool::run_items (637 samples, 14.70%)</title><rect x="66.2589%" y="101" width="14.7011%" height="15" fill="rgb(215,41,42)" fg:x="2871" fg:w="637"/><text x="66.4464%" y="111.50">cahp`editor::ThreadPool::run_it..</text></g><g><title>libsystem_m`exp (1 samples, 0.02%)</title><rect x="80.9370%" y="85" width="0.0231%" height="15" fill="rgb(224,123,36)" fg:x="3507" fg:w="1"/><text x="81.1245%" y="95.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (1 samples, 0.02%)</title><rect x="80.9601%" y="101" width="0.0231%" height="15" fill="rgb(240,125,3)" fg:x="3508" fg:w="1"/><text x="81.1476%" y="111.50"></text></g><g><title>libc++.1`std::condition_variable::wait (1 samples, 0.02%)</title><rect x="80.9832%" y="101" width="0.0231%" height="15" fill="rgb(205,98,50)" fg:x="3509" fg:w="1"/><text x="81.1707%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_cond_wait (1 samples, 0.02%)</title><rect x="80.9832%" y="85" width="0.0231%" height="15" fill="rgb(205,185,37)" fg:x="3509" fg:w="1"/><text x="81.1707%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_slow (1 samples, 0.02%)</title><rect x="80.9832%" y="69" width="0.0231%" height="15" fill="rgb(238,207,15)" fg:x="3509" fg:w="1"/><text x="81.1707%" y="79.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_wait (1 samples, 0.02%)</title><rect x="80.9832%" y="53" width="0.0231%" height="15" fill="rgb(213,199,42)" fg:x="3509" fg:w="1"/><text x="81.1707%" y="63.50"></text></g><g><title>libsystem_kernel`__psynch_mutexwait (1 samples, 0.02%)</title><rect x="80.9832%" y="37" width="0.0231%" height="15" fill="rgb(235,201,11)" fg:x="3509" fg:w="1"/><text x="81.1707%" y="47.50"></text></g><g><title>libc++.1`std::mutex::lock (5 samples, 0.12%)</title><rect x="81.0062%" y="101" width="0.1154%" height="15" fill="rgb(207,46,11)" fg:x="3510" fg:w="5"/><text x="81.1937%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_slow (5 samples, 0.12%)</title><rect x="81.0062%" y="85" width="0.1154%" height="15" fill="rgb(241,35,35)" fg:x="3510" fg:w="5"/><text x="81.1937%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_wait (5 samples, 0.12%)</title><rect x="81.0062%" y="69" width="0.1154%" height="15" fill="rgb(243,32,47)" fg:x="3510" fg:w="5"/><text x="81.1937%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexwait (5 samples, 0.12%)</title><rect x="81.0062%" y="53" width="0.1154%" height="15" fill="rgb(247,202,23)" fg:x="3510" fg:w="5"/><text x="81.1937%" y="63.50"></text></g><g><title>Thread_72562468 (646 samples, 14.91%)</title><rect x="66.2589%" y="181" width="14.9088%" height="15" fill="rgb(219,102,11)" fg:x="2871" fg:w="646"/><text x="66.4464%" y="191.50">Thread_72562468</text></g><g><title>libsystem_pthread`thread_start (646 samples, 14.91%)</title><rect x="66.2589%" y="165" width="14.9088%" height="15" fill="rgb(243,110,44)" fg:x="2871" fg:w="646"/><text x="66.4464%" y="175.50">libsystem_pthread`thread_start</text></g><g><title>libsystem_pthread`_pthread_start (646 samples, 14.91%)</title><rect x="66.2589%" y="149" width="14.9088%" height="15" fill="rgb(222,74,54)" fg:x="2871" fg:w="646"/><text x="66.4464%" y="159.50">libsystem_pthread`_pthread_start</text></g><g><title>cahp`std::__thread_proxy[abi:nqe210106]&lt;std::tuple&lt;std::unique_ptr&lt;std::__thread_struct&gt;, editor::ThreadPool::ThreadPool (646 samples, 14.91%)</title><rect x="66.2589%" y="133" width="14.9088%" height="15" fill="rgb(216,99,12)" fg:x="2871" fg:w="646"/><text x="66.4464%" y="143.50">cahp`std::__thread_proxy[abi:nq..</text></g><g><title>cahp`editor::ThreadPool::worker_loop (646 samples, 14.91%)</title><rect x="66.2589%" y="117" width="14.9088%" height="15" fill="rgb(226,22,26)" fg:x="2871" fg:w="646"/><text x="66.4464%" y="127.50">cahp`editor::ThreadPool::worker..</text></g><g><title>libc++.1`std::mutex::unlock (2 samples, 0.05%)</title><rect x="81.1216%" y="101" width="0.0462%" height="15" fill="rgb(217,163,10)" fg:x="3515" fg:w="2"/><text x="81.3091%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_unlock_slow (2 samples, 0.05%)</title><rect x="81.1216%" y="85" width="0.0462%" height="15" fill="rgb(213,25,53)" fg:x="3515" fg:w="2"/><text x="81.3091%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_wake (2 samples, 0.05%)</title><rect x="81.1216%" y="69" width="0.0462%" height="15" fill="rgb(252,105,26)" fg:x="3515" fg:w="2"/><text x="81.3091%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexdrop (2 samples, 0.05%)</title><rect x="81.1216%" y="53" width="0.0462%" height="15" fill="rgb(220,39,43)" fg:x="3515" fg:w="2"/><text x="81.3091%" y="63.50"></text></g><g><title>cahp`DYLD-STUB$$exp (1 samples, 0.02%)</title><rect x="90.1223%" y="69" width="0.0231%" height="15" fill="rgb(229,68,48)" fg:x="3905" fg:w="1"/><text x="90.3098%" y="79.50"></text></g><g><title>cahp`editor:: (41 samples, 0.95%)</title><rect x="90.1454%" y="69" width="0.9462%" height="15" fill="rgb(252,8,32)" fg:x="3906" fg:w="41"/><text x="90.3329%" y="79.50"></text></g><g><title>cahp`editor:: (39 samples, 0.90%)</title><rect x="90.1916%" y="53" width="0.9001%" height="15" fill="rgb(223,20,43)" fg:x="3908" fg:w="39"/><text x="90.3791%" y="63.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (8 samples, 0.18%)</title><rect x="91.0916%" y="69" width="0.1846%" height="15" fill="rgb(229,81,49)" fg:x="3947" fg:w="8"/><text x="91.2791%" y="79.50"></text></g><g><title>cahp`editor:: (8 samples, 0.18%)</title><rect x="91.0916%" y="53" width="0.1846%" height="15" fill="rgb(236,28,36)" fg:x="3947" fg:w="8"/><text x="91.2791%" y="63.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (91 samples, 2.10%)</title><rect x="89.7992%" y="85" width="2.1002%" height="15" fill="rgb(249,185,26)" fg:x="3891" fg:w="91"/><text x="89.9867%" y="95.50">ca..</text></g><g><title>libsystem_m`exp (27 samples, 0.62%)</title><rect x="91.2763%" y="69" width="0.6231%" height="15" fill="rgb(249,174,33)" fg:x="3955" fg:w="27"/><text x="91.4638%" y="79.50"></text></g><g><title>cahp`editor::ThreadPool::run_items (466 samples, 10.75%)</title><rect x="81.1678%" y="101" width="10.7547%" height="15" fill="rgb(233,201,37)" fg:x="3517" fg:w="466"/><text x="81.3553%" y="111.50">cahp`editor::ThreadPoo..</text></g><g><title>libsystem_m`exp (1 samples, 0.02%)</title><rect x="91.8994%" y="85" width="0.0231%" height="15" fill="rgb(221,78,26)" fg:x="3982" fg:w="1"/><text x="92.0869%" y="95.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (3 samples, 0.07%)</title><rect x="91.9225%" y="101" width="0.0692%" height="15" fill="rgb(250,127,30)" fg:x="3983" fg:w="3"/><text x="92.1100%" y="111.50"></text></g><g><title>libc++.1`std::mutex::lock (1 samples, 0.02%)</title><rect x="91.9917%" y="101" width="0.0231%" height="15" fill="rgb(230,49,44)" fg:x="3986" fg:w="1"/><text x="92.1792%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_slow (1 samples, 0.02%)</title><rect x="91.9917%" y="85" width="0.0231%" height="15" fill="rgb(229,67,23)" fg:x="3986" fg:w="1"/><text x="92.1792%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_wait (1 samples, 0.02%)</title><rect x="91.9917%" y="69" width="0.0231%" height="15" fill="rgb(249,83,47)" fg:x="3986" fg:w="1"/><text x="92.1792%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexwait (1 samples, 0.02%)</title><rect x="91.9917%" y="53" width="0.0231%" height="15" fill="rgb(215,43,3)" fg:x="3986" fg:w="1"/><text x="92.1792%" y="63.50"></text></g><g><title>Thread_72562469 (471 samples, 10.87%)</title><rect x="81.1678%" y="181" width="10.8701%" height="15" fill="rgb(238,154,13)" fg:x="3517" fg:w="471"/><text x="81.3553%" y="191.50">Thread_72562469</text></g><g><title>libsystem_pthread`thread_start (471 samples, 10.87%)</title><rect x="81.1678%" y="165" width="10.8701%" height="15" fill="rgb(219,56,2)" fg:x="3517" fg:w="471"/><text x="81.3553%" y="175.50">libsystem_pthread`thre..</text></g><g><title>libsystem_pthread`_pthread_start (471 samples, 10.87%)</title><rect x="81.1678%" y="149" width="10.8701%" height="15" fill="rgb(233,0,4)" fg:x="3517" fg:w="471"/><text x="81.3553%" y="159.50">libsystem_pthread`_pth..</text></g><g><title>cahp`std::__thread_proxy[abi:nqe210106]&lt;std::tuple&lt;std::unique_ptr&lt;std::__thread_struct&gt;, editor::ThreadPool::ThreadPool (471 samples, 10.87%)</title><rect x="81.1678%" y="133" width="10.8701%" height="15" fill="rgb(235,30,7)" fg:x="3517" fg:w="471"/><text x="81.3553%" y="143.50">cahp`std::__thread_pro..</text></g><g><title>cahp`editor::ThreadPool::worker_loop (471 samples, 10.87%)</title><rect x="81.1678%" y="117" width="10.8701%" height="15" fill="rgb(250,79,13)" fg:x="3517" fg:w="471"/><text x="81.3553%" y="127.50">cahp`editor::ThreadPoo..</text></g><g><title>libc++.1`std::mutex::unlock (1 samples, 0.02%)</title><rect x="92.0148%" y="101" width="0.0231%" height="15" fill="rgb(211,146,34)" fg:x="3987" fg:w="1"/><text x="92.2023%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_unlock_slow (1 samples, 0.02%)</title><rect x="92.0148%" y="85" width="0.0231%" height="15" fill="rgb(228,22,38)" fg:x="3987" fg:w="1"/><text x="92.2023%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_wake (1 samples, 0.02%)</title><rect x="92.0148%" y="69" width="0.0231%" height="15" fill="rgb(235,168,5)" fg:x="3987" fg:w="1"/><text x="92.2023%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexdrop (1 samples, 0.02%)</title><rect x="92.0148%" y="53" width="0.0231%" height="15" fill="rgb(221,155,16)" fg:x="3987" fg:w="1"/><text x="92.2023%" y="63.50"></text></g><g><title>cahp`DYLD-STUB$$exp (15 samples, 0.35%)</title><rect x="95.8689%" y="69" width="0.3462%" height="15" fill="rgb(215,215,53)" fg:x="4154" fg:w="15"/><text x="96.0564%" y="79.50"></text></g><g><title>cahp`editor:: (45 samples, 1.04%)</title><rect x="96.2151%" y="69" width="1.0385%" height="15" fill="rgb(223,4,10)" fg:x="4169" fg:w="45"/><text x="96.4026%" y="79.50"></text></g><g><title>cahp`editor:: (44 samples, 1.02%)</title><rect x="96.2382%" y="53" width="1.0155%" height="15" fill="rgb(234,103,6)" fg:x="4170" fg:w="44"/><text x="96.4257%" y="63.50"></text></g><g><title>cahp`std::__function::__func&lt;editor:: (12 samples, 0.28%)</title><rect x="97.2536%" y="69" width="0.2769%" height="15" fill="rgb(227,97,0)" fg:x="4214" fg:w="12"/><text x="97.4411%" y="79.50"></text></g><g><title>cahp`editor:: (12 samples, 0.28%)</title><rect x="97.2536%" y="53" width="0.2769%" height="15" fill="rgb(234,150,53)" fg:x="4214" fg:w="12"/><text x="97.4411%" y="63.50"></text></g><g><title>cahp`editor::ThreadPool::run_items (336 samples, 7.75%)</title><rect x="92.0378%" y="101" width="7.7544%" height="15" fill="rgb(228,201,54)" fg:x="3988" fg:w="336"/><text x="92.2253%" y="111.50">cahp`editor::Th..</text></g><g><title>cahp`std::__function::__func&lt;editor:: (171 samples, 3.95%)</title><rect x="95.8458%" y="85" width="3.9465%" height="15" fill="rgb(222,22,37)" fg:x="4153" fg:w="171"/><text x="96.0333%" y="95.50">cahp`s..</text></g><g><title>libsystem_m`exp (98 samples, 2.26%)</title><rect x="97.5306%" y="69" width="2.2617%" height="15" fill="rgb(237,53,32)" fg:x="4226" fg:w="98"/><text x="97.7181%" y="79.50">lib..</text></g><g><title>cahp`std::__function::__func&lt;editor:: (2 samples, 0.05%)</title><rect x="99.7923%" y="101" width="0.0462%" height="15" fill="rgb(233,25,53)" fg:x="4324" fg:w="2"/><text x="99.9798%" y="111.50"></text></g><g><title>libc++.1`std::mutex::lock (6 samples, 0.14%)</title><rect x="99.8384%" y="101" width="0.1385%" height="15" fill="rgb(210,40,34)" fg:x="4326" fg:w="6"/><text x="100.0259%" y="111.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_slow (6 samples, 0.14%)</title><rect x="99.8384%" y="85" width="0.1385%" height="15" fill="rgb(241,220,44)" fg:x="4326" fg:w="6"/><text x="100.0259%" y="95.50"></text></g><g><title>libsystem_pthread`_pthread_mutex_firstfit_lock_wait (6 samples, 0.14%)</title><rect x="99.8384%" y="69" width="0.1385%" height="15" fill="rgb(235,28,35)" fg:x="4326" fg:w="6"/><text x="100.0259%" y="79.50"></text></g><g><title>libsystem_kernel`__psynch_mutexwait (6 samples, 0.14%)</title><rect x="99.8384%" y="53" width="0.1385%" height="15" fill="rgb(210,56,17)" fg:x="4326" fg:w="6"/><text x="100.0259%" y="63.50"></text></g><g><title>all (4,333 samples, 100%)</title><rect x="0.0000%" y="197" width="100.0000%" height="15" fill="rgb(224,130,29)" fg:x="0" fg:w="4333"/><text x="0.1875%" y="207.50"></text></g><g><title>Thread_72562470 (345 samples, 7.96%)</title><rect x="92.0378%" y="181" width="7.9622%" height="15" fill="rgb(235,212,8)" fg:x="3988" fg:w="345"/><text x="92.2253%" y="191.50">Thread_72562470</text></g><g><title>libsystem_pthread`thread_start (345 samples, 7.96%)</title><rect x="92.0378%" y="165" width="7.9622%" height="15" fill="rgb(223,33,50)" fg:x="3988" fg:w="345"/><text x="92.2253%" y="175.50">libsystem_pthre..</text></g><g><title>libsystem_pthread`_pthread_start (345 samples, 7.96%)</title><rect x="92.0378%" y="149" width="7.9622%" height="15" fill="rgb(219,149,13)" fg:x="3988" fg:w="345"/><text x="92.2253%" y="159.50">libsystem_pthre..</text></g><g><title>cahp`std::__thread_proxy[abi:nqe210106]&lt;std::tuple&lt;std::unique_ptr&lt;std::__thread_struct&gt;, editor::ThreadPool::ThreadPool (345 samples, 7.96%)</title><rect x="92.0378%" y="133" width="7.9622%" height="15" fill="rgb(250,156,29)" fg:x="3988" fg:w="345"/><text x="92.2253%" y="143.50">cahp`std::__thr..</text></g><g><title>cahp`editor::ThreadPool::worker_loop (345 samples, 7.96%)</title><rect x="92.0378%" y="117" width="7.9622%" height="15" fill="rgb(216,193,19)" fg:x="3988" fg:w="345"/><text x="92.2253%" y="127.50">cahp`editor::Th..</text></g><g><title>libc++.1`std::mutex::unlock (1 samples, 0.02%)</title><rect x="99.9769%" y="101" width="0.0231%" height="15" fill="rgb(216,135,14)" fg:x="4332" fg:w="1"/><text x="100.1644%" y="111.50"></text></g><g><title>libsystem_pthread`pthread_mutex_unlock (1 samples, 0.02%)</title><rect x="99.9769%" y="85" width="0.0231%" height="15" fill="rgb(241,47,5)" fg:x="4332" fg:w="1"/><text x="100.1644%" y="95.50"></text></g></svg></svg>
