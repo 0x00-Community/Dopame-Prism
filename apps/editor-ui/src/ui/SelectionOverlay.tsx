@@ -55,7 +55,9 @@ export function SelectionOverlay() {
         if (i === 0) ctx.moveTo(x, y)
         else ctx.lineTo(x, y)
       }
-      if (draft.cursor) ctx.lineTo(sx(draft.cursor[0]), sy(draft.cursor[1]))
+      const live = 'live' in draft ? draft.live : undefined
+      if (live && live.length) for (let i = 0; i + 1 < live.length; i += 2) ctx.lineTo(sx(live[i]!), sy(live[i + 1]!))
+      else if (draft.cursor) ctx.lineTo(sx(draft.cursor[0]), sy(draft.cursor[1]))
     }
     ctx.lineWidth = dpr
     ctx.setLineDash([])

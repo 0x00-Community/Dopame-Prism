@@ -15,6 +15,7 @@ const T = {
   ellipse: { id: 'ellipse', icon: 'ellipse', label: 'Elliptical Marquee Tool', key: 'M' },
   lasso: { id: 'lasso', icon: 'lasso', label: 'Lasso Tool', key: 'L' },
   polygon: { id: 'polygon', icon: 'polygon', label: 'Polygonal Lasso Tool', key: 'L' },
+  magneticLasso: { id: 'magneticLasso', icon: 'magnet', label: 'Magnetic Lasso Tool', key: 'L' },
   quickSelection: { id: 'quickSelection', icon: 'quickSel', label: 'Quick Selection Tool', key: 'W' },
   wand: { id: 'wand', icon: 'wand', label: 'Magic Wand Tool', key: 'W' },
   crop: { id: 'crop', icon: 'crop', label: 'Crop Tool', key: 'C' },
@@ -61,7 +62,7 @@ const T = {
 export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: readonly ToolDef[] } | 'separator'> = [
   { key: 'move', tools: [T.move] },
   { key: 'marquee', tools: [T.marquee, T.ellipse] },
-  { key: 'lasso', tools: [T.lasso, T.polygon] },
+  { key: 'lasso', tools: [T.lasso, T.polygon, T.magneticLasso] },
   { key: 'wand', tools: [T.quickSelection, T.wand] },
   { key: 'crop', tools: [T.crop] },
   'separator',

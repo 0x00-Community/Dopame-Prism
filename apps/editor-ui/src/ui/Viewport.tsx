@@ -22,6 +22,7 @@ import { StartScreen } from './viewport/StartScreen.tsx'
 import { ZoomField } from './viewport/ZoomField.tsx'
 import { useRenderLoop } from './viewport/renderLoop.ts'
 import { begin } from './viewport/gestures/index.ts'
+import { trackMagnetic } from './viewport/gestures/select.ts'
 
 export function Viewport() {
   const doc = useDoc()
@@ -88,7 +89,8 @@ export function Viewport() {
         setDocPoint({ x: Math.floor(p.x), y: Math.floor(p.y) })
         setPointer({ x: Math.floor(p.x), y: Math.floor(p.y) })
         const draft = store.state.draft
-        if (draft?.kind === 'polygon' && draft.cursor) store.set({ draft: { ...draft, cursor: [p.x, p.y] } })
+        if (draft?.kind === 'polygon' && draft.magnetic) trackMagnetic(p.x, p.y)
+        else if (draft?.kind === 'polygon' && draft.cursor) store.set({ draft: { ...draft, cursor: [p.x, p.y] } })
       }
       if (gesture.current) gesture.current.move(e)
       else actions.viewport.invalidate()

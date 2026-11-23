@@ -11,7 +11,7 @@ import { paintGuard, stroke } from './paint.ts'
 import { editAnchor, pathSelect, pen } from './paths.ts'
 import { backgroundEraser, quickSelection, wand } from './region.ts'
 import { colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
-import { marquee, patchTool, polygon } from './select.ts'
+import { magneticLasso, marquee, patchTool, polygon } from './select.ts'
 import { drawShape } from './shapes.ts'
 import { typeTool } from './text.ts'
 
@@ -46,6 +46,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
   if (active === 'marquee' || active === 'ellipse' || active === 'lasso') return marquee(ctx)
   if (active === 'polygon') return polygon(ctx)
+  if (active === 'magneticLasso') return magneticLasso(ctx)
   if (active === 'patch') return patchTool(ctx)
   if (active === 'contentAwareMove') return patchTool(ctx, actions.contentAwareMove)
   if (active === 'redEye') return actions.fixRedEye(start.x, start.y), null

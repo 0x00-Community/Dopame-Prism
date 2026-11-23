@@ -3,6 +3,7 @@ import { snapValue } from '../../../core/guides.ts'
 import { store } from '../../../core/store.ts'
 import { modeOf, samplesOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
+import { edgesReady, liveWire, loadEdges, pathLength, snapToEdge } from '../../../core/magnetic.ts'
 
 function moveSelection(ctx: GestureContext, orClick: () => void): Gesture {
   const { d, canvas, start } = ctx
@@ -106,6 +107,54 @@ export function marquee(ctx: GestureContext): Gesture | null {
       void actions.selectShape(kind === 'rect' ? 'Rectangular Marquee' : 'Elliptical Marquee', { kind, ...b }, mode).finally(() => store.set({ draft: null }))
     },
   }
+}
+
+export function magneticLasso(ctx: GestureContext): Gesture | null {
+  const { e, d, start, lastDown } = ctx
+  const draft = store.state.draft
+  const now = performance.now()
+  const last = lastDown.current
+  const double = now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 5
+  lastDown.current = { x: e.clientX, y: e.clientY, t: now }
+  if (draft?.kind === 'polygon' && draft.magnetic) {
+    const near = Math.hypot((draft.points[0]! - start.x) * d.view.zoom, (draft.points[1]! - start.y) * d.view.zoom) <= 8
+    if ((near && draft.points.length >= 6) || double) return actions.finishPolygon(), null
+    store.set({ draft: { ...draft, points: [...draft.points, ...(draft.live ?? [start.x, start.y])], live: [] } })
+    return null
+  }
+  const mode = modeOf(e)
+  const begin = () => {
+    const { contrast, width } = store.state.magnetic
+    void loadEdges(d, contrast).then(() => {
+      const [x, y] = snapToEdge(start.x, start.y, width, contrast)
+      const current = store.state.draft
+      if (current?.kind === 'polygon' && current.magnetic && current.points.length === 2) store.set({ draft: { ...current, points: [x, y] } })
+    })
+    store.set({ draft: { kind: 'polygon', points: [start.x, start.y], cursor: [start.x, start.y], mode, magnetic: true, live: [] } })
+  }
+  if (mode === 'replace' && d.selected(start.x, start.y)) return moveSelection(ctx, begin)
+  begin()
+  return null
+}
+
+export function trackMagnetic(x: number, y: number): void {
+  const draft = store.state.draft
+  if (draft?.kind !== 'polygon' || !draft.magnetic || !store.doc || !edgesReady(store.doc.id)) return
+  const { width, contrast, frequency } = store.state.magnetic
+  const [tx, ty] = snapToEdge(x, y, width, contrast)
+  let points = draft.points
+  let lx = points[points.length - 2]!
+  let ly = points[points.length - 1]!
+  let live = liveWire(lx, ly, tx, ty, width * 2)
+  const spacing = 10 + (100 - frequency) * 2
+  while (pathLength(live, lx, ly) > spacing && live.length > 8) {
+    const cut = Math.max(2, Math.floor((live.length / 2) * 0.6) * 2)
+    points = [...points, ...live.slice(0, cut)]
+    lx = points[points.length - 2]!
+    ly = points[points.length - 1]!
+    live = liveWire(lx, ly, tx, ty, width * 2)
+  }
+  store.set({ draft: { ...draft, points, live, cursor: [x, y] } })
 }
 
 export function polygon(ctx: GestureContext): Gesture | null {

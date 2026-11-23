@@ -41,8 +41,10 @@ export function finishPolygon(): void {
     store.set({ draft: null })
     return
   }
-  store.set({ draft: { ...draft, cursor: null } })
-  void selectShape('Polygonal Lasso', { kind: 'polygon', points: draft.points }, draft.mode).finally(() => store.set({ draft: null }))
+  store.set({ draft: { ...draft, cursor: null, live: [] } })
+  void selectShape(draft.magnetic ? 'Magnetic Lasso' : 'Polygonal Lasso', { kind: 'polygon', points: draft.points }, draft.mode).finally(() =>
+    store.set({ draft: null }),
+  )
 }
 
 export function cancelDraft(): void {

@@ -10,7 +10,7 @@ import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from './types.ts'
 import { DEFAULT_GRADIENT, type GradientDef, type GradientKind } from './gradient.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -28,7 +28,14 @@ export interface WandSettings {
 
 export type SelectionDraft =
   | { readonly kind: 'rect' | 'ellipse'; readonly x: number; readonly y: number; readonly w: number; readonly h: number }
-  | { readonly kind: 'lasso' | 'polygon'; readonly points: readonly number[]; readonly cursor: readonly [number, number] | null; readonly mode: SelectionMode }
+  | {
+      readonly kind: 'lasso' | 'polygon'
+      readonly points: readonly number[]
+      readonly cursor: readonly [number, number] | null
+      readonly mode: SelectionMode
+      readonly magnetic?: boolean
+      readonly live?: readonly number[]
+    }
   | { readonly kind: 'move'; readonly dx: number; readonly dy: number }
   | { readonly kind: 'shape'; readonly shape: import('./types.ts').ShapeKind; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly radius: number; readonly sides?: number; readonly star?: number; readonly weight?: number; readonly fill: Rgb }
 
@@ -114,6 +121,7 @@ export interface AppState {
   readonly patch: { readonly mode: 'source' | 'destination' }
   readonly colorReplace: ColorReplaceSettings
   readonly caMove: 'move' | 'extend'
+  readonly magnetic: { readonly width: number; readonly contrast: number; readonly frequency: number }
   readonly redEye: { readonly pupil: number; readonly darken: number }
   readonly shapeRadius: number
   readonly shapeSides: number
@@ -305,6 +313,7 @@ class Store {
     magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true },
     patch: { mode: 'source' },
     caMove: 'move',
+    magnetic: { width: 10, contrast: 10, frequency: 57 },
     colorReplace: { mode: 'color', sampling: 'continuous', limits: 'contiguous', tolerance: 30 },
     redEye: { pupil: 50, darken: 50 },
     shapeRadius: 10,

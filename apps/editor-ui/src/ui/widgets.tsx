@@ -60,6 +60,7 @@ const GLYPHS = {
   ellipsis: 0xe0b6,
   crop: 0xe0ab,
   lasso: 0xe1ce,
+  magnet: 0xe2b5,
   alignLeft: 0xe185,
   alignCenter: 0xe182,
   alignRight: 0xe183,

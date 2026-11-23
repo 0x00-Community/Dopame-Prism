@@ -14,6 +14,7 @@ export const CURSORS: Record<ToolId, string> = {
   ellipse: 'crosshair',
   lasso: 'crosshair',
   polygon: 'crosshair',
+  magneticLasso: 'crosshair',
   wand: 'crosshair',
   quickSelection: 'none',
   crop: 'crosshair',

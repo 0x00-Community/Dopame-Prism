@@ -488,7 +488,7 @@ export function OptionsBar() {
           <span className="muted">Shift constrains to horizontal / vertical</span>
         </>
       ) : null}
-      {tool === 'marquee' || tool === 'ellipse' || tool === 'lasso' || tool === 'polygon' ? (
+      {tool === 'marquee' || tool === 'ellipse' || tool === 'lasso' || tool === 'polygon' || tool === 'magneticLasso' ? (
         <>
           <SelectionModes />
           <span className="options-divider" />
@@ -496,6 +496,7 @@ export function OptionsBar() {
             <NumberInput value={select.feather} min={0} max={250} unit="px" onChange={(v) => setSelect({ feather: v })} />
           </Field>
           <Check label="Anti-alias" checked={tool !== 'marquee' && select.antialias} disabled={tool === 'marquee'} onChange={(v) => setSelect({ antialias: v })} />
+          {tool === 'magneticLasso' ? <MagneticOptions /> : null}
           {tool === 'marquee' || tool === 'ellipse' ? (
             <Field label="Style:">
               <span className="field-static">Normal</span>
@@ -675,5 +676,24 @@ function ShapeNumber({ label, value, min, max, unit, onChange }: ShapeNumberProp
       />
       {unit ? <span className="field-unit">{unit}</span> : null}
     </Field>
+  )
+}
+
+function MagneticOptions() {
+  const m = useApp((s) => s.magnetic)
+  const set = (patch: Partial<typeof m>) => store.set((s) => ({ magnetic: { ...s.magnetic, ...patch } }))
+  return (
+    <>
+      <span className="options-divider" />
+      <Field label="Width:">
+        <NumberInput value={m.width} min={1} max={256} unit="px" onChange={(width) => set({ width })} />
+      </Field>
+      <Field label="Contrast:">
+        <NumberInput value={m.contrast} min={1} max={100} unit="%" onChange={(contrast) => set({ contrast })} />
+      </Field>
+      <Field label="Frequency:">
+        <NumberInput value={m.frequency} min={0} max={100} onChange={(frequency) => set({ frequency })} />
+      </Field>
+    </>
   )
 }
