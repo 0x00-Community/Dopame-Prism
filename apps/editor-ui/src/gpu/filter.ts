@@ -55,10 +55,8 @@ export function filterPlan(radius: number, level: number): FilterPlan {
   return { level: blurLevel, taps, weights, boxes: sigma >= FILTER_BOX_SIGMA ? boxPlan(sigma) : null }
 }
 
-// C++ std::lround: halves away from zero (Math.round rounds -2.5 to -2).
 const lround = (v: number): number => Math.sign(v) * Math.round(Math.abs(v))
 
-// Motion Blur's offsets, as the worker's motion_offsets: Bresenham between the rounded ends.
 export function motionOffsets(angle: number, distance: number): Array<[number, number]> {
   const a = (angle * Math.PI) / 180
   const ex = lround((distance / 2) * Math.cos(a))
@@ -87,11 +85,8 @@ export function motionOffsets(angle: number, distance: number): Array<[number, n
   return out
 }
 
-// The finish pass's kind codes (filterShader).
 const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13, clouds: 14, difference_clouds: 15, mosaic: 16, solarize: 17, wave: 18, zigzag: 19, crystallize: 20, pointillize: 21, blur: 22, blur_more: 23, sharpen: 24, sharpen_more: 25, median: 26, diffuse: 27, wind: 28, offset: 29, dust_scratches: 30, trace_contour: 31, tiles: 32, custom: 33, fibers: 34, despeckle: 35, hsb_hsl: 36 }
 
-// Box and Motion Blur run at the display level (no blur pyramid); offsets and radius scale with it.
-// The plan for a filter that does not use filterPlan's blur levels (null: it does).
 export function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
   const s = 2 ** level
   if (params.kind === 'box_blur') {
@@ -103,7 +98,6 @@ export function kindPlan(params: FilterPreview, level: number): FilterPlan | nul
     return { level, taps: r, weights: new Float32Array([1]), boxes: null }
   }
   if (params.kind === 'emboss') {
-    // Emboss's offset, as the worker's emboss_offset, at the display level.
     const a = ((params.angle ?? 135) * Math.PI) / 180
     const h = params.height ?? 3
     const ox = Math.round(lround(h * Math.cos(a)) / s)
@@ -112,8 +106,6 @@ export function kindPlan(params: FilterPreview, level: number): FilterPlan | nul
   }
   if (params.kind === 'find_edges') return { level, taps: 1, weights: new Float32Array([1]), boxes: null }
   if (params.kind === 'mosaic') {
-    // Each cell averaged from the coarsest pyramid level with at most 16 texels across
-    // it (exact at level 0, so cells up to 16 px are checked by the golden).
     const cell = Math.max(2, Math.round(params.cell ?? 8))
     let l = 0
     while (l < 4 && cell / 2 ** l > 16) l++
@@ -121,14 +113,11 @@ export function kindPlan(params: FilterPreview, level: number): FilterPlan | nul
     return { level: at, taps: Math.ceil(cell / 2 ** at) + 1, weights: new Float32Array([cell, params.canvas?.w ?? 1, params.canvas?.h ?? 1]), boxes: null }
   }
   if (params.kind === 'crystallize' || params.kind === 'pointillize') {
-    // [cell, background r, g, b, canvas w, h]; seeds can be two cells away.
     const cell = Math.max(3, Math.round(params.cell ?? 10))
     const bg = params.background ?? [255, 255, 255]
     return { level, taps: Math.ceil((2 * cell) / 2 ** level) + 1, weights: new Float32Array([cell, bg[0], bg[1], bg[2], params.canvas?.w ?? 1, params.canvas?.h ?? 1]), boxes: null }
   }
   if (params.kind === 'offset') {
-    // [dx, dy, undefined (0 transparent, 1 repeat, 2 wrap), canvas w, h]; wrapping can
-    // bring pixels from anywhere, so it asks for the whole level.
     const dx = Math.round(params.offsetX ?? 0)
     const dy = Math.round(params.offsetY ?? 0)
     const mode = ['transparent', 'repeat', 'wrap'].indexOf(params.undefinedAreas ?? 'wrap')
@@ -138,13 +127,10 @@ export function kindPlan(params: FilterPreview, level: number): FilterPlan | nul
     return { level, taps: Math.ceil(reach / 2 ** level) + 1, weights: new Float32Array([dx, dy, mode, cw, ch]), boxes: null }
   }
   if (params.kind === 'custom') {
-    // [25 kernel values, scale, offset, canvas w, h]
     const k = Array.from({ length: 25 }, (_, i) => Math.round(params.kernel?.[i] ?? (i === 12 ? 1 : 0)))
     return { level, taps: 3, weights: new Float32Array([...k, Math.round(params.scale ?? 1), Math.round(params.offset ?? 0), params.canvas?.w ?? 1, params.canvas?.h ?? 1]), boxes: null }
   }
   if (params.kind === 'tiles') {
-    // [tile size, max offset px, background r, g, b, canvas w, h], as the worker sizes
-    // tiles from the count across the shorter side.
     const cw = params.canvas?.w ?? 1
     const ch = params.canvas?.h ?? 1
     const size = Math.max(1, Math.floor(Math.min(cw, ch) / Math.round(params.tileCount ?? 10)))
@@ -157,19 +143,15 @@ export function kindPlan(params: FilterPreview, level: number): FilterPlan | nul
   }
   if (params.kind === 'diffuse') return { level, taps: 2, weights: new Float32Array([params.canvas?.w ?? 1, params.canvas?.h ?? 1]), boxes: null }
   if (params.kind === 'wind') {
-    // [longest streak, direction (+1 from the left), canvas w, h]
     const l = params.windMethod === 'blast' ? 24 : 8
     return { level, taps: Math.ceil(l / 2 ** level) + 1, weights: new Float32Array([l, params.windFrom === 'left' ? 1 : -1, params.canvas?.w ?? 1, params.canvas?.h ?? 1]), boxes: null }
   }
   if (params.kind === 'median' || params.kind === 'dust_scratches') {
-    // The window radius on the coarsest level where it is at most 5 texels (exact at
-    // level 0, so radii up to 5 are checked by the golden): [radius there, canvas w, h].
     const r = Math.max(1, Math.round(params.radius))
     let l = 0
     while (l < 4 && r / 2 ** l > 5) l++
     const at = Math.max(l, level)
     const rl = Math.max(1, Math.round(r / 2 ** at))
-    // weights[3]: Dust & Scratches' threshold (the median only where it differs more)
     return { level: at, taps: rl + 1, weights: new Float32Array([rl, params.canvas?.w ?? 1, params.canvas?.h ?? 1, params.kind === 'dust_scratches' ? Math.round(params.threshold ?? 0) : -1]), boxes: null }
   }
   if (params.kind === 'blur' || params.kind === 'blur_more' || params.kind === 'sharpen' || params.kind === 'sharpen_more' || params.kind === 'despeckle') {
@@ -178,7 +160,6 @@ export function kindPlan(params: FilterPreview, level: number): FilterPlan | nul
   if (params.kind === 'hsb_hsl') return { level, taps: 1, weights: new Float32Array([params.hsMode === 'hsl' ? 1 : 0]), boxes: null }
   if (params.kind === 'solarize') return { level, taps: 1, weights: new Float32Array([1]), boxes: null }
   if (params.kind === 'clouds' || params.kind === 'difference_clouds' || params.kind === 'fibers') {
-    // [seed (bits), fg r, g, b, bg r, g, b, variance, strength] for the finish pass.
     const w = new Float32Array(9)
     w[7] = Math.round(params.variance ?? 16)
     w[8] = Math.round(params.strength ?? 4)
@@ -189,8 +170,6 @@ export function kindPlan(params: FilterPreview, level: number): FilterPlan | nul
     return { level, taps: 1, weights: w, boxes: null }
   }
   if (params.kind === 'twirl' || params.kind === 'pinch' || params.kind === 'spherize' || params.kind === 'polar' || params.kind === 'ripple' || params.kind === 'wave' || params.kind === 'zigzag') {
-    // Distort: [box x, y, w, h, value, mode / wavelength / ridges, canvas w, h, type /
-    // style] for the finish pass.
     const b = params.box ?? { x: 0, y: 0, w: 1, h: 1 }
     const value = params.kind === 'twirl' ? (params.angle ?? 50) : params.kind === 'wave' ? Math.round(params.amplitude ?? 10) : (params.amount ?? 0)
     const second =
@@ -338,8 +317,6 @@ export class FilterPass {
       .set('amount', target.params.amount ?? 1)
       .set('threshold', target.params.threshold ?? 0)
     device.queue.writeBuffer(this.#uniform, 0, params.data)
-    // Add Noise, Motion Blur, Emboss and Find Edges need no blur passes: the finish pass
-    // reads the loaded layer; Minimum / Maximum run the extreme pass each way.
     const kind = target.params.kind
     const passes: Array<{ box: boolean; axis: number; left: number; right: number; extreme?: boolean }> =
       kind === 'add_noise' || kind === 'motion_blur' || kind === 'emboss' || kind === 'find_edges' || (KIND_CODES[kind] ?? 0) >= 9

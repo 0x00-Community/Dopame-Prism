@@ -1,9 +1,5 @@
 import { PAGES, LEVEL_LOOKUP, LEVELS_STRUCT } from './common.ts'
 
-// Smudge preview (protocol §5), one dispatch per dab in stroke order, the same steps
-// as the worker: mode 0 loads the brush buffer (Finger Painting colour, or the first
-// dab's box), mode 1 runs a dab: pick up accum = accum * S + c * (1 - S) at every box
-// pixel, then paste c + (accum - c) * coverage into the layer atlas.
 export const SMUDGE = `
 ${PAGES}
 ${LEVELS_STRUCT}

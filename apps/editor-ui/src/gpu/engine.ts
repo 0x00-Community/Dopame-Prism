@@ -12,8 +12,6 @@ import { grayOf, strokeCode, strokeColor, adjustUniform } from './uniforms.ts'
 export { GpuEngine } from './device.ts'
 
 const META_STRIDE = 192
-// The adjustment table buffer: the dialog preview's table first (Color Balance needs
-// 3 x 256), then one block per adjustment layer that uses a table.
 const PREVIEW_LUT = 3 * 256
 const STROKE_PAGE_BYTES = 256 * 256 * 4
 const STROKE_PAGES_INITIAL = 16
@@ -68,8 +66,6 @@ export class DocGpu implements DisplayBackend {
   #strokeDirty = false
   #lut: GPUBuffer
   #disposed = false
-  // Curves adjustment layers: id → first entry of the layer's 256-entry block in #lut
-  // (block 0 is the destructive preview's).
   #layerLuts = new Map<string, number>()
   #selection: GPUTexture
   #selBounds: Rect | null = null
@@ -228,7 +224,6 @@ export class DocGpu implements DisplayBackend {
     this.#layers.frame = this.#frame
     this.#masks.frame = this.#frame
     const rect = this.#visible
-    // History Brush: keep its source (not in the layer order) loaded where it shows.
     const cloneId = this.#strokeStyle?.cloneId
     if (cloneId) for (const t of this.#layers.touch(this.slotOf(cloneId), region.level, rect)) void this.#request(cloneId, 'pixels', region.level, t.tx, t.ty)
     for (const meta of this.#order) {
@@ -824,8 +819,6 @@ export class DocGpu implements DisplayBackend {
     this.#encodeStamps(flush)
     this.#submit(flush)
     if (this.#smudge) {
-      // Smudge is already in the layer (after any pages it still waits for); the
-      // worker's result replaces it on commit.
       for (let guard = 0; guard < 64 && this.#smudge.wait && this.#pending.dabs.length > 0; guard++) {
         await this.#smudge.wait
         const more = this.engine.device.createCommandEncoder({ label: 'smudge flush' })
@@ -930,12 +923,10 @@ export class DocGpu implements DisplayBackend {
       const scratch = this.#scratch(rect, 'rgba8unorm')
       scratches.push(scratch)
       this.#copyRegion(encoder, this.#layers, slot, rect, scratch)
-      // Clone Stamp: the layer at the source offset, aligned with `scratch`.
       let clone = scratch
       let color = strokeColor(stroke)
       const halo = focusHalo(stroke, rect, this.width, this.height)
       if (halo) {
-        // Blur / Sharpen read 2 px around the rect.
         this.#layers.ensure(slot, halo, this.width, this.height)
         clone = this.#scratch(halo, 'rgba8unorm')
         scratches.push(clone)
@@ -994,8 +985,6 @@ export class DocGpu implements DisplayBackend {
   #smudge: { accum: GPUBuffer; d: number; started: boolean; wait: Promise<void> | null } | null = null
   #retiredTextures: GPUTexture[] = []
 
-  // Smudge (protocol §5): the pending dabs in order, each a copy of its box and one
-  // dispatch writing the layer atlas, with the same box geometry as the worker.
   #encodeSmudge(encoder: GPUCommandEncoder, stroke: StrokeStyle, smudge: { accum: GPUBuffer; d: number; started: boolean; wait: Promise<void> | null }): void {
     const pending = this.#pending
     this.#pending = { dabs: [], rect: null }
@@ -1036,8 +1025,6 @@ export class DocGpu implements DisplayBackend {
       const empty = box.w <= 0 || box.h <= 0
       if (empty && smudge.started) continue
       if (!empty && this.#layers.ensure(slot, box, this.width, this.height).length > 0) {
-        // Full-resolution pages under the brush are not loaded (zoomed out): keep this
-        // dab and the rest in order, load them, and carry on in a later frame.
         this.#pending = { dabs: pending.dabs.slice(i * 2), rect: pending.rect }
         if (!smudge.wait && this.#activeId) {
           let need = box
@@ -1057,7 +1044,6 @@ export class DocGpu implements DisplayBackend {
       this.#retiredTextures.push(scratch)
       if (!empty) this.#copyRegion(encoder, this.#layers, slot, box, scratch)
       if (!smudge.started) {
-        // The first dab loads the brush buffer (one extra uniform slot).
         write(k, empty ? { x: 0, y: 0, w: 0, h: 0 } : box, ox, oy, 0, cx, cy)
         this.#runSmudge(encoder, uniform, k++, scratch, Math.ceil(smudge.d / 8), Math.ceil(smudge.d / 8), smudge.accum)
         smudge.started = true
@@ -1373,8 +1359,6 @@ export class DocGpu implements DisplayBackend {
 
   async readPixels(source: 'composite' | { layer: string }, rect: Rect): Promise<Uint8Array> {
     if (source !== 'composite') return this.#readAtlas(this.#layers, this.#slots.get(source.layer), rect)
-    // Full-resolution pages first: where they are missing the shader falls back to a
-    // coarser level, which a golden at level 0 would report as drift (8K zoomed out).
     const loads: Promise<void>[] = []
     for (const meta of this.#order) {
       const slot = this.#slots.get(meta.id)
@@ -1397,8 +1381,6 @@ export class DocGpu implements DisplayBackend {
   }
 }
 
-// Where a Clone Stamp stroke over `rect` reads from, on the canvas (null when nowhere).
-// Blur / Sharpen: the stroke rect grown by the 5x5 kernel's reach, clipped to the canvas.
 function focusHalo(stroke: StrokeStyle, rect: Rect, width: number, height: number): Rect | null {
   if (stroke.tool !== 'blur' && stroke.tool !== 'sharpen') return null
   return intersect({ x: rect.x - 2, y: rect.y - 2, w: rect.w + 4, h: rect.h + 4 }, { x: 0, y: 0, w: width, h: height })

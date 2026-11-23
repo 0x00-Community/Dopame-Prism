@@ -21,7 +21,6 @@ struct View {
   vpad: vec2<f32>,
   region: vec4<f32>,
   scale: f32,
-  // the brush cursor's tip: cos, sin of the angle and the roundness (0 = round)
   tipCos: f32,
   tipSin: f32,
   tipRound: f32,
@@ -39,7 +38,6 @@ struct View {
 fn selectedAt(doc: vec2<f32>) -> bool {
   var q = vec2<i32>(floor(doc - V.selOffset));
   if (V.selXf != 0u) {
-    // Transform Selection preview: back through the inverse matrix.
     q = vec2<i32>(floor(vec2<f32>(V.selM.x * doc.x + V.selM.z * doc.y + V.selT.x, V.selM.y * doc.x + V.selM.w * doc.y + V.selT.y)));
   }
   if (any(q < vec2<i32>(V.selMin)) || any(q >= vec2<i32>(V.selMax))) { return false; }
@@ -111,7 +109,6 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let r = max(V.cursorRadius * V.zoom * V.dpr, 2.0 * V.dpr);
     var dist = abs(length(screen - V.cursor) - r);
     if (V.tipRound > 0.0 && V.tipRound < 1.0) {
-      // The tip's outline: the ellipse distance divided by its gradient (an even line).
       let o = screen - V.cursor;
       let u = o.x * V.tipCos - o.y * V.tipSin;
       let w = (o.x * V.tipSin + o.y * V.tipCos) / V.tipRound;

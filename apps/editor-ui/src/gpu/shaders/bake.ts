@@ -50,8 +50,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (stroke != 0u) { m = mask[strokeIndex(stroke - 1u, p)]; }
   let s = m * B.opacity * selAt(p);
   if (B.tool >= 9u) {
-    // Blur / Sharpen: cloneSrc holds the stroke rect grown by 2 px (clipped to the
-    // canvas); B.color is the rect's offset in it and its size.
     let off = vec2<i32>(B.color.xy);
     let size = vec2<i32>(B.color.zw);
     let c0 = vec2<i32>(gid.xy) + off;
@@ -74,7 +72,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (B.tool == 4u) {
-    // Clone Stamp: cloneSrc holds the layer at the source offset, aligned with source.
     let f = textureLoad(cloneSrc, vec2<i32>(gid.xy), 0);
     textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), applyStroke(src, s * f.a, 1u, f.rgb));
     return;

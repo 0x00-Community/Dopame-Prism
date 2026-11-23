@@ -30,7 +30,6 @@ struct LayerMeta {
   grLine: vec4<f32>,
   grRadial: u32,
   grReverse: u32,
-  // Distort / Perspective preview: w = pw.x X + pw.y Y + 1 (interp 3: in front when w < 0)
   pw: vec2<f32>,
 }
 
@@ -153,7 +152,6 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       if (depth == 0u) { continue; }
       depth--;
       let back = stack[min(depth, 7u)];
-      // A group mask scales the group's opacity per pixel (end_group in the worker).
       var k = m.opacity;
       if (m.pad != 0u) {
         let qa = vec2<i32>(floor(vec2<f32>(o * n) / nf));
@@ -173,8 +171,6 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
     }
     if (m.visible == 0u || m.opacity <= 0.0) { continue; }
     if (m.op == 4u) {
-      // Quick Mask (protocol §5.15): Photoshop's overlay, red at the meta's opacity
-      // (50 %) over what is not selected; the brush preview paints the channel.
       let qa = vec2<i32>(floor(vec2<f32>(o * n) / nf));
       var nm = maskAt(m.slot, P.level, qa, m.maskValue);
       if (i == P.activeIndex && P.tool != 0u && P.editMask == 1u) {
@@ -185,9 +181,6 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       continue;
     }
     if (m.op == 3u) {
-      // Adjustment layer (protocol §6): adjust the 8-bit colour composited so far,
-      // blend it back at coverage opacity * mask as over an opaque backdrop; alpha
-      // stays. Matches adjust_span in the worker.
       if (acc.a <= 0.0) { continue; }
       var k = m.opacity;
       if (m.pad != 0u) {
@@ -234,8 +227,6 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       if (P.fillOn != 0u) { hole = mixStraight(src, P.fill, k0); }
       src = hole;
       if (P.floatOn == 2u) {
-        // Free Transform of the selection: the lifted pixels through the inverse
-        // matrix, bilinear like a layer transform (the commit is bicubic).
         let c = (vec2<f32>(q) + vec2<f32>(0.5)) * nf;
         let s = vec2<f32>(P.floatM.x * c.x + P.floatM.z * c.y + P.floatT.x, P.floatM.y * c.x + P.floatM.w * c.y + P.floatT.y) / nf - vec2<f32>(0.5);
         let f = bilinear(m.slot, s, canvas);
@@ -252,11 +243,9 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       }
     }
     if (i == P.activeIndex && P.tool == 4u && P.editMask == 0u) {
-      // Clone Stamp: the layer's own pixels from the source offset, at coverage x alpha.
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
       let qs = vec2<i32>(floor(vec2<f32>(q * n - P.cloneD) / nf));
       if (s > 0.0 && all(qs >= vec2<i32>(0)) && all(qs < canvas)) {
-        // History Brush: the source is another display layer (the layer at a History step).
         let f = layerAt(select(m.slot, P.cloneSlot, P.cloneOwn != 0u), P.level, qs);
         src = applyStroke(src, s * f.a, 1u, f.rgb);
       }
@@ -276,7 +265,6 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       src = vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a);
     }
     if (m.grOn != 0u && src.a > 0.0) {
-      // Gradient Overlay (protocol §5.12): before Color Overlay, as over an opaque backdrop.
       let p = (vec2<f32>(q) + vec2<f32>(0.5)) * nf;
       var t = dot(p, m.grLine.xy) + m.grLine.z;
       if (m.grRadial != 0u) { t = length(p - m.grLine.xy) * m.grLine.z; }
@@ -287,8 +275,6 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       src = vec4<f32>(tinted.rgb, src.a);
     }
     if (m.ovOn != 0u && src.a > 0.0) {
-      // Color Overlay (protocol §5.12): recolour like the worker's fill raster, as
-      // over an opaque backdrop so alpha stays.
       let tinted = over(vec4<f32>(src.rgb, 1.0), vec4<f32>(m.ovColor.rgb, 1.0), m.ovColor.a, m.ovMode);
       src = vec4<f32>(tinted.rgb, src.a);
     }
@@ -301,7 +287,6 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       if (m.pad == 1u) { src = vec4<f32>(src.rgb, src.a * nm); }
     }
     if (m.isolated == 2u) {
-      // Clipped (source-atop): blend as if the group so far were opaque, keep its alpha.
       if (acc.a > 0.0) { acc = vec4<f32>(over(vec4<f32>(acc.rgb, 1.0), src, m.opacity, m.mode).rgb, acc.a); }
       continue;
     }

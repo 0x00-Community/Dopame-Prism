@@ -5,10 +5,7 @@ export function grayOf(c: readonly [number, number, number]): number {
   return Math.fround((299 * c[0] + 587 * c[1] + 114 * c[2]) / 255000)
 }
 
-// `lutBase`: where a curves adjustment's table starts in the LUT buffer (b.x).
-// Stroke modes in the shaders' applyStroke: 1 paint, 2 erase, 3 paint keeping alpha.
 export function strokeCode(stroke: StrokeStyle): number {
-  // Smudge writes the layer itself as it goes (#encodeSmudge); nothing to overlay.
   if (stroke.tool === 'smudge') return 0
   if (stroke.tool === 'eraser') return 2
   if (stroke.tool === 'clone') return 4
@@ -17,7 +14,6 @@ export function strokeCode(stroke: StrokeStyle): number {
   return stroke.lockAlpha ? 3 : 1
 }
 
-// The stroke's colour uniform; the tone tools carry their range in .r instead.
 export function strokeColor(stroke: StrokeStyle): number[] {
   if (stroke.toneRange !== undefined) return [stroke.toneRange, 0, 0, 1]
   return [stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1]
@@ -54,11 +50,9 @@ export function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: 
     const c = (k: string, d: number) => (p[k] ?? d) / 255
     return { code: ADJUST_CODES.photo_filter, a: [c('filter_r', 236), c('filter_g', 138), c('filter_b', 0), (p.density ?? 25) / 100], b: [0, p.preserve ?? 1, 0, 0] }
   }
-  // Channel Mixer: its 12 weights are in the LUT buffer (adjustTable).
   if (adj.kind === 'replace_color') {
     return { code: ADJUST_CODES.replace_color, a: [p.color_r ?? 0, p.color_g ?? 0, p.color_b ?? 0, p.fuzziness ?? 40], b: [p.hue ?? 0, (p.saturation ?? 0) / 100, (p.lightness ?? 0) / 100, 0] }
   }
-  // Selective Color: its 36 changes are in the LUT buffer; a.x is Relative.
   if (adj.kind === 'selective_color') return { code: ADJUST_CODES.selective_color, a: [p.relative ?? 1, 0, 0, 0], b: [lutBase, 0, 0, 0] }
   if (adj.kind === 'channel_mixer') return { code: ADJUST_CODES.channel_mixer, a: [p.monochrome ?? 0, 0, 0, 0], b: [lutBase, 0, 0, 0] }
   return { code: ADJUST_CODES[adj.kind], a: [0, 0, 0, 0], b: [lutBase, 0, 0, 0] }

@@ -59,9 +59,6 @@ fn box(@builtin(global_invocation_id) gid: vec3<u32>) {
   textureStore(tmpOut, p, acc / f32(Q.left + Q.right + 1));
 }
 
-// Minimum / Maximum (kinds 7 / 8): the running extreme along one axis. The first pass
-// reads the loaded premultiplied layer and works on straight colour, with transparent
-// samples neutral (2 for min, -1 for max); the second reads that.
 @compute @workgroup_size(8, 8)
 fn extreme(@builtin(global_invocation_id) gid: vec3<u32>) {
   let p = vec2<i32>(gid.xy);
@@ -100,12 +97,10 @@ fn quantize(v: vec3<f32>) -> vec3<f32> {
   return floor(clamp(v, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + vec3<f32>(0.5));
 }
 
-// clouds_value in the worker (filter.cpp): the fBm stretched to both colours.
 fn cloudsValue(seed: u32, q: vec2<i32>) -> f32 {
   return clamp((fbmValue(seed, vec2<f32>(q) + vec2<f32>(0.5)) - 0.5) * 2.0 + 0.5, 0.0, 1.0);
 }
 
-// fbm_value in the worker: 8 octaves of smoothstep value noise, normalised.
 fn fbmValue(seed: u32, pt: vec2<f32>) -> f32 {
   var total = 0.0;
   var amp = 1.0;
@@ -137,8 +132,6 @@ fn premul(c: vec4<f32>) -> vec4<f32> {
   return vec4<f32>(c.rgb * c.a, c.a);
 }
 
-// Distort (kinds 9-13): the worker's distort_source; weights = [box x, y, w, h,
-// value, mode / wavelength, canvas w, h].
 fn distortSource(pt: vec2<f32>) -> vec2<f32> {
   let pi = 3.14159265358979323846;
   let hw = weights[2] * 0.5;
@@ -176,7 +169,6 @@ fn distortSource(pt: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(c.x + r * sin(a) * hw, c.y - r * cos(a) * hh);
   }
   if (F.kind == 18u) {
-    // Wave: weights[4] amplitude, [5] wavelength, [8] type (sine, triangle, square).
     let wl = max(1.0, weights[5]);
     let t = vec2<f32>(pt.y, pt.x) / wl;
     var w = sin(2.0 * pi * t);
@@ -185,7 +177,6 @@ fn distortSource(pt: vec2<f32>) -> vec2<f32> {
     return pt + weights[4] * w;
   }
   if (F.kind == 19u) {
-    // ZigZag: weights[4] amount, [5] ridges, [8] style (around, out, pond).
     if (d >= 1.0 || d <= 0.0) { return pt; }
     let w = sin(2.0 * pi * weights[5] * d) * (1.0 - d);
     var su = u;
@@ -209,7 +200,6 @@ fn distortSource(pt: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(pt.x + amp * sin(2.0 * pi * pt.y / lambda), pt.y + amp * sin(2.0 * pi * pt.x / lambda));
 }
 
-// The loaded (premultiplied) layer at q (clamped) as straight 8-bit levels.
 fn straight8(q: vec2<i32>) -> vec3<f32> {
   let v = blurTexel(q);
   if (v.a <= 0.0) { return vec3<f32>(0.0); }
@@ -227,7 +217,6 @@ fn unitHash(x: i32, y: i32, c: u32, k: u32) -> f32 {
   return f32(h >> 8u) / 16777216.0;
 }
 
-// Add Noise (protocol §5.11): the worker's noise_offset, in 8-bit levels.
 fn noiseOffset(x: i32, y: i32, c: u32) -> f32 {
   if ((F.flags & 1u) == 0u) { return (2.0 * unitHash(x, y, c, 0u) - 1.0) * F.amount * 128.0; }
   let s = unitHash(x, y, c, 0u) + unitHash(x, y, c, 1u) + unitHash(x, y, c, 2u) + unitHash(x, y, c, 3u);
@@ -238,7 +227,6 @@ fn noiseOffset(x: i32, y: i32, c: u32) -> f32 {
 fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (i32(gid.x) >= F.dst.z || i32(gid.y) >= F.dst.w) { return; }
   let p = F.dst.xy + vec2<i32>(gid.xy);
-  // Motion Blur: the loaded (premultiplied) layer averaged over the offsets in weights.
   var motion = vec4<f32>(0.0);
   if (F.kind == 3u) {
     let n = arrayLength(&weights) / 2u;
@@ -261,8 +249,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 33u) {
-    // Custom: per colour channel floor(sum(k v) / scale + offset + 0.5) over the 5x5
-    // straight bytes (the worker's apply_custom); alpha unchanged.
     let n = f32(1u << F.outLevel);
     let lim = vec2<i32>(ceil(vec2<f32>(weights[27], weights[28]) / n)) - vec2<i32>(1);
     var sum = vec3<f32>(0.0);
@@ -280,7 +266,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 32u) {
-    // Tiles: the worker's apply_tiles for the block's centre pixel (exact at level 0).
     let n = i32(1u << F.outLevel);
     let size = i32(weights[0]);
     let reach = weights[1];
@@ -309,8 +294,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 31u) {
-    // Trace Contour: per channel 0 where the level is crossed against the right or
-    // lower neighbour (weights[1]: 0 lower side, 1 upper side), else 255.
     let n = f32(1u << F.outLevel);
     let lim = vec2<i32>(ceil(vec2<f32>(weights[2], weights[3]) / n)) - vec2<i32>(1);
     let o = round(layerAt(F.slot, F.outLevel, p) * 255.0);
@@ -326,8 +309,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 29u) {
-    // Offset: the pixel (dx, dy) behind, in document pixels; outside the canvas
-    // transparent, the nearest edge pixel, or wrapped (the worker's apply_offset).
     let n = i32(1u << F.outLevel);
     let size = vec2<i32>(i32(weights[3]), i32(weights[4]));
     var s = p * n + vec2<i32>(n / 2) - vec2<i32>(i32(weights[0]), i32(weights[1]));
@@ -342,7 +323,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 27u || F.kind == 28u) {
-    // Diffuse / Wind: the worker's apply_diffuse_wind (exact at level 0).
     let n = f32(1u << F.outLevel);
     let lim = vec2<i32>(ceil(vec2<f32>(weights[select(0, 2, F.kind == 28u)], weights[select(1, 3, F.kind == 28u)]) / n)) - vec2<i32>(1);
     var o = vec4<f32>(0.0);
@@ -366,8 +346,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 26u || F.kind == 30u) {
-    // Median: per channel the middle of the (2r+1)^2 window on level F.level, found by
-    // a binary search over the 8-bit value (count of samples at or below it).
     let r = i32(weights[0]);
     let s = f32(1u << F.level);
     let lim = vec2<i32>(ceil(vec2<f32>(weights[1], weights[2]) / s)) - vec2<i32>(1);
@@ -391,7 +369,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     var med = lo;
     if (F.kind == 30u) {
-      // Dust & Scratches: keep the pixel where the median is within the threshold.
       let own = vec4<i32>(round(layerAt(F.slot, F.level, clamp(c, vec2<i32>(0), lim)) * 255.0));
       med = select(lo, own, abs(lo - own) <= vec4<i32>(i32(weights[3])));
     }
@@ -400,8 +377,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if ((F.kind >= 22u && F.kind <= 25u) || F.kind == 35u) {
-    // Blur / Blur More (binomial 3x3 / 5x5) and Sharpen / Sharpen More (p + a (p - 3x3
-    // blur)) on premultiplied pixels, edges repeated: the worker's apply_small_kernel.
     let n = f32(1u << F.outLevel);
     let lim = vec2<i32>(ceil(vec2<f32>(weights[0], weights[1]) / n)) - vec2<i32>(1);
     let more = F.kind == 23u;
@@ -417,7 +392,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
       }
     }
     if (F.kind == 35u) {
-      // Despeckle: keep the pixel where the luma Sobel magnitude / 4 is 16 or more.
       var gx = 0.0;
       var gy = 0.0;
       for (var j = -1; j <= 1; j++) {
@@ -444,8 +418,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 20u || F.kind == 21u) {
-    // Crystallize / Pointillize: the worker's crystal_seed for the block's centre pixel;
-    // the colour at the seed (Pointillize: background beyond 0.45 cell, dots over it).
     let n = i32(1u << F.outLevel);
     let cell = weights[0];
     let d = p * n + vec2<i32>(n / 2);
@@ -476,8 +448,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 16u) {
-    // Mosaic: the premultiplied mean of the cell (from the canvas origin) holding this
-    // block's centre, over the level-F.level texels whose centres fall inside it.
     let n = i32(1u << F.outLevel);
     let cell = i32(weights[0]);
     let d = p * n + vec2<i32>(n / 2);
@@ -501,7 +471,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 36u) {
-    // HSB/HSL: hue, saturation and brightness / lightness of the bytes into R, G, B.
     let s = layerAt(F.slot, F.outLevel, p);
     let c = round(s.rgb * 255.0);
     let mx = max(c.r, max(c.g, c.b));
@@ -527,7 +496,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 17u) {
-    // Solarize: channels above 127 invert.
     let s = layerAt(F.slot, F.outLevel, p);
     let v = round(s.rgb * 255.0);
     let o = select(v, vec3<f32>(255.0) - v, v > vec3<f32>(127.0));
@@ -536,8 +504,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 14u || F.kind == 15u || F.kind == 34u) {
-    // Clouds / Difference Clouds / Fibers: the worker's clouds_value / fibers_value at
-    // the block's centre pixel.
     let n = i32(1u << F.outLevel);
     let d = p * n + vec2<i32>(n / 2);
     var t = cloudsValue(bitcast<u32>(weights[0]), d);
@@ -558,7 +524,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if ((F.kind >= 9u && F.kind <= 13u) || F.kind == 18u || F.kind == 19u) {
-    // Distort: the worker's inverse map in document pixels, bilinear on the layer.
     let n = f32(1u << F.outLevel);
     let d = (vec2<f32>(p) + vec2<f32>(0.5)) * n;
     let s = distortSource(d) / n - vec2<f32>(0.5);
@@ -587,7 +552,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
   if (F.kind == 5u || F.kind == 6u) {
-    // Emboss / Find Edges: the worker's formulas on straight 8-bit colour, alpha kept.
     let orig = layerAt(F.slot, F.outLevel, p);
     if (orig.a <= 0.0) { textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(0.0)); return; }
     let q = p - F.src.xy;
@@ -620,7 +584,6 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (acc.a > 0.0) { rgb = min(acc.rgb / acc.a, vec3<f32>(1.0)); }
   var outv = vec4<f32>(quantize(rgb), floor(clamp(acc.a, 0.0, 1.0) * 255.0 + 0.5)) / 255.0;
   if (F.kind == 4u) {
-    // High Pass: mid grey plus the detail the blur removed.
     let orig = layerAt(F.slot, F.outLevel, p);
     let hp = clamp(quantize(orig.rgb) - quantize(rgb) + vec3<f32>(128.0), vec3<f32>(0.0), vec3<f32>(255.0));
     outv = vec4<f32>(hp / 255.0, orig.a);

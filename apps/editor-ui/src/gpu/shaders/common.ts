@@ -58,8 +58,6 @@ fn over(acc: vec4<f32>, src: vec4<f32>, opacity: f32, mode: u32) -> vec4<f32> {
   return vec4<f32>((as_ * csp + ab * cb * (1.0 - as_)) / ao, ao);
 }
 
-// Dodge / Burn / Sponge (protocol §5): tool 5 dodge, 6 burn, 7 saturate, 8 desaturate;
-// range 0 shadows, 1 midtones, 2 highlights; alpha unchanged. Same order as the worker.
 fn toneStroke(dst: vec4<f32>, s: f32, tool: u32, range: u32) -> vec4<f32> {
   if (s <= 0.0 || dst.a <= 0.0) { return dst; }
   let c = round(clamp(dst.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0) / 255.0;
@@ -75,10 +73,6 @@ fn toneStroke(dst: vec4<f32>, s: f32, tool: u32, range: u32) -> vec4<f32> {
   let g = select(1.0 - s, 1.0 + s, tool == 7u);
   return vec4<f32>(clamp(vec3<f32>(l) + (c - vec3<f32>(l)) * g, vec3<f32>(0.0), vec3<f32>(1.0)), dst.a);
 }
-
-// Blur / Sharpen (protocol §5): tool 9 blur, 10 sharpen. b is the 5x5 binomial blur of
-// the layer before the stroke on premultiplied colour ((1 4 6 4 1) / 16 each way, edge
-// pixels repeated); same order as the worker.
 
 fn focusStroke(dst: vec4<f32>, s: f32, tool: u32, b: vec4<f32>) -> vec4<f32> {
   if (s <= 0.0) { return dst; }
@@ -145,8 +139,6 @@ fn posterize1(c: f32, levels: u32) -> f32 {
 }
 
 ${ADJUST_CONSTS}
-// Hue/Saturation (hue in degrees, saturation and lightness as -1..1), as the worker's
-// hue_saturation.
 fn hueSat(c: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
   let hsl = hslOf(c);
   var h = hsl.x + p.x;
@@ -178,8 +170,6 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
     }
     case ADJ_HUE_SATURATION: { return hueSat(c, a.xyz); }
     case ADJ_REPLACE_COLOR: {
-      // Color Range's weight for the sampled colour a.xyz with fuzziness a.w, on the
-      // 8-bit pixel; the pixel moves toward its Hue/Saturation result b.xyz by it.
       let d = length(round(c * 255.0) - a.xyz);
       var w = select(0.0, 1.0, d == 0.0);
       if (a.w > 0.0) { w = clamp((a.w - d) / (a.w / 2.0), 0.0, 1.0); }
@@ -235,8 +225,6 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       return vec3<f32>(grey);
     }
     case ADJ_PHOTO_FILTER: {
-      // The worker's photo filter: multiply by the filter, mixed by density (a.w);
-      // b.y: Preserve Luminosity restores the HSL lightness.
       var n = c + (c * a.rgb - c) * a.w;
       if (b.y != 0.0) {
         let q = vec3<u32>(round(c * 255.0));
@@ -257,8 +245,6 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       return o;
     }
     case ADJ_SELECTIVE_COLOR: {
-      // selective_color in the worker (adjust.cpp): range weights, then each ink moves
-      // by weight * (its change + black's), scaled by the ink when Relative.
       let base = u32(b.x);
       var hi = 2u;
       if (c.r >= c.g && c.r >= c.b) { hi = 0u; } else if (c.g >= c.b) { hi = 1u; }
@@ -372,8 +358,6 @@ fn layerAt(slot: u32, l: u32, q: vec2<i32>) -> vec4<f32> {
   return vec4<f32>(0.0);
 }
 
-// Blur / Sharpen preview: the 5x5 blur of the layer at the display level (exact at
-// 100 %, display pixels when zoomed out).
 fn focusBlurAt(slot: u32, l: u32, q: vec2<i32>, canvas: vec2<i32>) -> vec4<f32> {
   var taps = array<f32, 5>(0.0625, 0.25, 0.375, 0.25, 0.0625);
   var acc = vec4<f32>(0.0);
