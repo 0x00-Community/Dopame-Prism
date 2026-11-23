@@ -2,6 +2,7 @@
 #include "service_env.hpp"
 
 #include "editor/filter.hpp"
+#include "editor/focus_area.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -1115,4 +1116,33 @@ TEST(filter_gallery_glass_ocean_ripple_diffuse_glow) {
   CHECK(at(glow, 2, 10) == 20);
   CHECK(at(glow, 48, 56) > 250 || at(glow, 48, 56) == 255);
   CHECK(at(glow, 5, 10) > 230);
+}
+
+TEST(focus_area_selects_the_sharp_half) {
+  const int w = 160;
+  const int h = 80;
+  std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = rgba.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const int v = x < w / 2 ? ((x / 2 + y / 2) % 2 ? 220 : 30) : 60 + (x - w / 2) + y / 4;
+      p[0] = p[1] = p[2] = static_cast<std::uint8_t>(v);
+      p[3] = 255;
+    }
+  }
+  for (const bool soften : {true, false}) {
+    FocusAreaSpec spec;
+    spec.soften = soften;
+    const std::vector<std::uint8_t> mask = focus_area_mask(rgba.data(), w, h, spec, fpool());
+    auto at = [&](int x, int y) { return +mask[static_cast<std::size_t>(y) * w + x]; };
+    CHECK(at(30, 40) > 200);
+    CHECK(at(130, 40) < 40);
+    if (!soften) {
+      CHECK(at(30, 40) == 255 && at(130, 40) == 0);
+    }
+  }
+  FocusAreaSpec none;
+  none.range = 0.0;
+  const std::vector<std::uint8_t> strict = focus_area_mask(rgba.data(), w, h, none, fpool());
+  CHECK(strict[static_cast<std::size_t>(40) * w + 130] == 0);
 }

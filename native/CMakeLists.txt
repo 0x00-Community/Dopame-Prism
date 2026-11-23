@@ -51,6 +51,7 @@ add_library(editor_ops STATIC
   src/operators/filter_tone.cpp
   src/operators/filter_art.cpp
   src/operators/filter_pixelate.cpp
+  src/operators/focus_area.cpp
   src/operators/filter_distort.cpp
   src/operators/filter_other.cpp
   src/operators/filter_render.cpp

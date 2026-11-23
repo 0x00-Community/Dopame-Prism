@@ -95,6 +95,7 @@
 |---|---|---|---|
 | Select ▸ Modify ▸ Border / Smooth / Expand / Contract | 一个数字框 | 同 Photoshop | `ModifySelectionDialog`；`modifySelection` |
 | Select ▸ Color Range… | 点图像取样（Shift 加样），Fuzziness，选区预览 | 实时灰度预览由页面按 protocol §5.6.2 的覆盖率公式逐像素计算（`colorRangeValue`）；点画布在合成上取样（`sampleColorRange`，样本存在 `store.colorSamples`）。对话框不挡画布 | `ColorRangeDialog` |
+| Select ▸ Focus Area… | 按清晰度自动选出对焦区域：对焦范围（自动）、图像杂色级别（自动）、柔化边缘、输出到选区 / 蒙版 / 新图层等；视图模式、加减画笔 | 对焦范围（可勾 Auto）、图像杂色级别、柔化边缘、输出到 新选区 / 添加 / 减去 / 交叉；画布上即时预览（Worker 提交再撤销）。没有视图模式、加减画笔、输出到蒙版或新图层，杂色级别没有 Auto | `FocusAreaDialog`；`selection.focus_area` |
 | Select ▸ Edit in Quick Mask Mode（Q，工具栏颜色块下面的按钮） | 快速蒙版 | 进入时建一个快速蒙版通道，退出时删除（protocol §5.15）；显示为 Photoshop 的红色覆盖层 | `toggleQuickMask`；`ui/Toolbar.tsx` `QuickMaskButton` |
 | Select ▸ Save Selection… | 目标通道，然后操作 | 新通道，或与已有通道组合 | `SaveSelectionDialog`；`saveSelection` |
 | Select ▸ Load Selection… / ⌘ 点击通道缩略图 | 源通道、反相、与当前选区的组合方式 | 同 Photoshop | `LoadSelectionDialog`；`loadSelection` |

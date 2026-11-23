@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 147：对焦区域**：Select ▸ Focus Area…，新操作 `selection.focus_area`（protocol §5），计算在 `operators/focus_area.cpp`。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `focus_area_selects_the_sharp_half`（160×80，左半 2 px 棋盘格、右半平滑渐变）：自动阈值下左半 > 200、右半 < 40，不柔化时正好 255 / 0；对焦范围 0 时右半为 0。306 个测试全过（选区操作数 16 → 17、总操作数 98 → 99） |
+| 界面（`docs/measurements/2026-11-24_focus-area-dialog.png`、`…-quickmask.png`） | 云彩 + 杂色，左半用矩形选区高斯模糊 8 px 后打开对焦区域（自动）：快速蒙版里左半全红（未选）、右半清晰处被选中，分界落在模糊边上（上下端各有一小块跨过分界）；历史 “Focus Area” 一步 |
+| 性能 | 1920×1080 提交时 Worker 28.6 ms（dev 日志 `edit.commit`） |
+
+未做：视图模式、加减画笔、输出到图层蒙版 / 新图层、杂色级别的自动估计；对话框里“Image Noise Level:”标签离滑块太近。
+
 **里程碑 146：滤镜库 ▸ 扭曲**：Diffuse Glow、Glass、Ocean Ripple（protocol §5.11），排在 Brush Strokes 与 Sketch 之间（与 Photoshop 相同）；扩散亮光用当前背景色。
 
 | 检查 | 结果 |

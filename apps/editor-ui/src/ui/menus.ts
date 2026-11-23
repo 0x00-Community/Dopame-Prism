@@ -288,6 +288,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Inverse', keys: '⇧⌘I', run: actions.invertSelection, disabled: !hasSelection },
         'separator',
         { label: 'Color Range…', run: () => store.set({ dialog: 'colorRange', colorSamples: [] }), disabled: !hasDoc },
+        { label: 'Focus Area…', run: () => store.set({ dialog: 'focusArea' }), disabled: !hasDoc },
         'separator',
         {
           label: 'Modify',

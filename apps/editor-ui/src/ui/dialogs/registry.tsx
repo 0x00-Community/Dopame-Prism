@@ -13,6 +13,7 @@ import { FilterGalleryDialog } from './filters/gallery.tsx'
 import { RadialBlurDialog, SmartBlurDialog } from './filters/blur.tsx'
 import { MezzotintDialog } from './filters/pixelate.tsx'
 import { MatchColorDialog } from './matchColor.tsx'
+import { FocusAreaDialog } from './focusArea.tsx'
 import {
   AddNoiseDialog,
   BlackWhiteDialog,
@@ -139,6 +140,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   hdrToning: HdrToningDialog,
   lensCorrection: LensCorrectionDialog,
   radialBlur: RadialBlurDialog,
+  focusArea: FocusAreaDialog,
   smartBlur: SmartBlurDialog,
   mezzotint: MezzotintDialog,
   filterGallery: FilterGalleryDialog,

@@ -6,6 +6,8 @@
 
 #include "editor/args.hpp"
 #include "editor/flood.hpp"
+#include "editor/focus_area.hpp"
+#include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
@@ -573,6 +575,25 @@ void op_selection_color_range(OpContext &c, const Json &op, const Json &args) {
   }
 }
 
+void op_selection_focus_area(OpContext &c, const Json &args) {
+  FocusAreaSpec spec;
+  spec.range = has_field(args, "range") ? get_number_in(args, "range", 0.0, 100.0) : -1.0;
+  spec.noise = has_field(args, "noise") ? get_number_in(args, "noise", 0.0, 100.0) : 0.0;
+  spec.soften = get_bool_or(args, "soften", true);
+  const SelectMode mode = parse_mode(args);
+  const IRect canvas{0, 0, c.state.width, c.state.height};
+  const std::size_t stride = static_cast<std::size_t>(canvas.w) * 4;
+  std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(canvas.h));
+  composite_region(composite_layers(c.state), canvas, rgba.data(), stride, c.pool);
+  const std::vector<std::uint8_t> mask = focus_area_mask(rgba.data(), canvas.w, canvas.h, spec, c.pool);
+  const MaskPtr grid =
+      mask_from_bytes(canvas.w, canvas.h, 0, canvas, mask.data(), static_cast<std::size_t>(canvas.w), c.pool);
+  c.state.selection = apply_coverage(selection_of(c.state), Coverage{*grid, 255}, 0.0, mode, c.pool);
+  if (!c.state.selection) {
+    c.warnings.push_back(c.prefix + "no pixels are selected");
+  }
+}
+
 void op_selection_modify(OpContext &c, const Json &args) {
   ModifyKind kind;
   if (!parse_modify_kind(get_string(args, "kind"), kind)) {
@@ -624,6 +645,8 @@ void add_selection_ops(OpTable &table) {
           {"selection.modify", [](OpContext &c, const Json &, const Json &args) { op_selection_modify(c, args); },
            false},
           {"selection.color_range", op_selection_color_range, false},
+          {"selection.focus_area",
+           [](OpContext &c, const Json &, const Json &args) { op_selection_focus_area(c, args); }, false},
           {"selection.invert", op_selection_invert, false},
       });
 }
