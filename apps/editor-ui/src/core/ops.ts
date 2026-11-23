@@ -137,6 +137,7 @@ export interface OpArgs {
   'filter.liquify': { readonly gw: number; readonly gh: number; readonly binary_index: number }
   'layer.warp': { readonly points: readonly number[]; readonly box: Rect }
   'layer.content_aware_scale': { readonly box: Rect; readonly target: Rect }
+  'history.snapshot.restore': { readonly index: number }
   'layer.smart.filter.set': { readonly index: number; readonly enabled?: boolean; readonly args?: Readonly<Record<string, unknown>> }
   'layer.smart.filter.delete': { readonly index: number }
   'history.fade': { readonly step: number; readonly opacity: number; readonly mode: BlendMode }
@@ -279,6 +280,7 @@ const OP_TABLE: Record<OpName, true> = {
   'filter.liquify': true,
   'layer.warp': true,
   'layer.content_aware_scale': true,
+  'history.snapshot.restore': true,
   'layer.smart.filter.set': true,
   'layer.smart.filter.delete': true,
   'filter.apply': true,

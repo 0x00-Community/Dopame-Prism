@@ -204,7 +204,24 @@ Reply Kernel::history(const Json &payload) {
     entries.push_back(
         Json{{"transaction_id", e.transaction_id}, {"label", e.label}, {"revision", e.revision}, {"origin", e.origin}});
   }
-  return {Json{{"entries", std::move(entries)}, {"cursor", doc.cursor}}, {}};
+  Json snapshots = Json::array();
+  for (std::size_t i = 0; i < doc.snapshots.size(); ++i) {
+    snapshots.push_back(Json{{"index", i}, {"name", doc.snapshots[i].first}});
+  }
+  return {Json{{"entries", std::move(entries)}, {"cursor", doc.cursor}, {"snapshots", std::move(snapshots)}}, {}};
+}
+
+Reply Kernel::history_snapshot(const Json &payload) {
+  Document &doc = document_for(payload);
+  if (doc.snapshots.size() >= 64) {
+    fail(StatusCode::OutOfBudget, "a document keeps at most 64 snapshots");
+  }
+  std::string name = get_string_or(payload, "name", "");
+  if (name.empty()) {
+    name = "Snapshot " + std::to_string(doc.snapshots.size() + 1);
+  }
+  doc.snapshots.emplace_back(std::move(name), doc.state);
+  return history(payload);
 }
 
 }

@@ -121,3 +121,36 @@ TEST(image_rotate_arbitrary_grows_the_canvas_and_fills_the_corners) {
   CHECK_EQ(quarter.size(), static_cast<std::size_t>(50 * 100 * 4));
   (void)h2;
 }
+
+TEST(history_snapshots_restore_an_earlier_state_as_a_step) {
+  Env env;
+  Json snap = env.create(16, 16, Json::array({0, 0, 0, 0}));
+  const std::string doc = snap["document_id"];
+  const std::string layer = snap["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  auto fill = [&](int r) {
+    return env.commit(
+        doc, rev++, Json::array({{{"op", "fill.apply"}, {"target_id", layer}, {"args", {{"color", {r, 0, 0, 255}}}}}}));
+  };
+  REQUIRE(fill(100).ok());
+  const auto first = env.read_layer(doc, layer);
+  Call taken = env.call("history.snapshot", {{"document_id", doc}});
+  REQUIRE(taken.ok());
+  CHECK_EQ(taken.result()["snapshots"][0]["name"].get<std::string>(), std::string("Snapshot 1"));
+  REQUIRE(fill(200).ok());
+  REQUIRE(
+      env.commit(doc, rev++, Json::array({{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Extra"}}}}}))
+          .ok());
+  CHECK_EQ(env.snapshot(doc)["nodes"].size(), 2u);
+  Call back = env.commit(
+      doc, rev++, Json::array({{{"op", "history.snapshot.restore"}, {"target_id", ""}, {"args", {{"index", 0}}}}}));
+  REQUIRE(back.ok());
+  CHECK_EQ(env.snapshot(doc)["nodes"].size(), 1u);
+  CHECK(env.read_layer(doc, layer) == first);
+  CHECK(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
+  CHECK_EQ(env.snapshot(doc)["nodes"].size(), 2u);
+  CHECK_EQ(env.commit(doc, env.snapshot(doc)["revision"].get<std::uint64_t>(),
+                      Json::array({{{"op", "history.snapshot.restore"}, {"target_id", ""}, {"args", {{"index", 3}}}}}))
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+}

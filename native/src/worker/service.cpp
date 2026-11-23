@@ -155,6 +155,7 @@ const MethodTable &methods() {
       {"edit.undo", {[](Kernel &k, const Json &p, const InFrame &) { return k.undo(p); }, kSideEffecting}},
       {"edit.redo", {[](Kernel &k, const Json &p, const InFrame &) { return k.redo(p); }, kSideEffecting}},
       {"history.list", {[](Kernel &k, const Json &p, const InFrame &) { return k.history(p); }, kPlain}},
+      {"history.snapshot", {[](Kernel &k, const Json &p, const InFrame &) { return k.history_snapshot(p); }, kPlain}},
   };
   return table;
 }

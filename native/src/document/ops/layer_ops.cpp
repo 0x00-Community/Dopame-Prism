@@ -204,6 +204,28 @@ void op_layer_locks_set(OpContext &c, const Json &op, const Json &args) {
   c.state.layers[idx].locks = locks;
 }
 
+void op_history_snapshot_restore(OpContext &c, const Json &, const Json &args) {
+  const std::int64_t index = get_int_in(args, "index", 0, 63);
+  if (static_cast<std::size_t>(index) >= c.doc.snapshots.size()) {
+    fail(StatusCode::InvalidArgument, "snapshot " + std::to_string(index) + " does not exist");
+  }
+  for (const Layer &l : c.state.layers) {
+    c.rects[l.id] = canvas_of(c.state);
+    if (l.mask) {
+      c.mask_rects[l.id] = canvas_of(c.state);
+    }
+    c.touched.insert(l.id);
+  }
+  c.state = c.doc.snapshots[static_cast<std::size_t>(index)].second;
+  for (const Layer &l : c.state.layers) {
+    c.rects[l.id] = canvas_of(c.state);
+    if (l.mask) {
+      c.mask_rects[l.id] = canvas_of(c.state);
+    }
+    c.touched.insert(l.id);
+  }
+}
+
 void op_history_fade(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   const std::int64_t step = get_int(args, "step");
@@ -310,6 +332,7 @@ void add_layer_ops(OpTable &table) {
           {"adjustment.update", op_adjustment_update, false},
           {"layer.style.set", op_layer_style_set, false},
           {"layer.fill.set", op_layer_fill_set, false},
+          {"history.snapshot.restore", op_history_snapshot_restore, false},
           {"layer.rename", op_layer_rename, false},
           {"layer.opacity.set", op_layer_opacity_set, false},
           {"layer.clip.set", op_layer_clip_set, false},

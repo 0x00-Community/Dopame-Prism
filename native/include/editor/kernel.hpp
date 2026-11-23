@@ -47,6 +47,7 @@ public:
   Reply undo(const Json &payload);
   Reply redo(const Json &payload);
   Reply history(const Json &payload);
+  Reply history_snapshot(const Json &payload);
   Reply journal_list(const Json &payload);
   Reply journal_discard(const Json &payload);
   Reply recover(const Json &payload);

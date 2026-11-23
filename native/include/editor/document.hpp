@@ -110,6 +110,7 @@ struct Document {
   DocState state;
   std::vector<HistoryEntry> history;
   std::size_t cursor = 0;
+  std::vector<std::pair<std::string, DocState>> snapshots;
   std::unordered_set<std::string> packed;
   std::uint64_t compact_checked = 0;
 };

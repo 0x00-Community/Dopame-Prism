@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { ActionsPage } from '../actionsPanel.tsx'
+import { guarded } from '../../core/actions/internal.ts'
+import { op } from '../../core/ops.ts'
 import { useDoc } from '../../core/store.ts'
 import { Icon, Panel } from '../widgets.tsx'
 
@@ -40,6 +42,18 @@ export function HistoryPanel() {
           <Icon name="image" size={13} />
           <span>{doc.snapshot.name}</span>
         </div>
+        {doc.snapshots.map((s) => (
+          <div
+            key={`snap${s.index}`}
+            className="history-row snapshot"
+            title="Click to return to this snapshot (a new step)"
+            onPointerUp={() => void guarded(() => doc.commit(s.name, [op('history.snapshot.restore', '', { index: s.index })]))}
+          >
+            <span className="history-source" />
+            <Icon name="image" size={13} />
+            <span>{s.name}</span>
+          </div>
+        ))}
         {doc.history.map((entry, i) => (
           <div
             key={entry.transaction_id + i}
@@ -53,5 +67,15 @@ export function HistoryPanel() {
         ))}
     </div>
   )
-  return <Panel id="history" tabs={['History', 'Actions']} pages={[page, <ActionsPage key="actions" />]} grow />
+  const withFooter = (
+    <div className="history-page">
+      {page}
+      <footer className="panel-footer">
+        <button title="Create new snapshot" aria-label="Create new snapshot" onPointerUp={() => void doc.takeSnapshot()}>
+          <Icon name="camera" size={15} />
+        </button>
+      </footer>
+    </div>
+  )
+  return <Panel id="history" tabs={['History', 'Actions']} pages={[withFooter, <ActionsPage key="actions" />]} grow />
 }

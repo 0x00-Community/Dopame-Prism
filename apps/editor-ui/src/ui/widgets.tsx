@@ -83,6 +83,7 @@ const GLYPHS = {
   rotateCcw: 0xe148,
   shrink: 0xe220,
   expand: 0xe21a,
+  camera: 0xe064,
 } as const
 
 export type IconName = keyof typeof GLYPHS

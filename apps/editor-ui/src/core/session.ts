@@ -52,6 +52,7 @@ export class DocumentSession {
   activeLayerId: string
   mask: SelectionMask | null = null
   history: HistoryEntry[] = []
+  snapshots: Array<{ readonly index: number; readonly name: string }> = []
   historyCursor = 0
   historySource = 0
   #historyPseudo: string | null = null
@@ -610,9 +611,18 @@ export class DocumentSession {
   }
 
   async refreshHistory(): Promise<void> {
-    const reply = await call<{ entries: HistoryEntry[]; cursor: number }>('history.list', { document_id: this.id })
+    const reply = await call<{ entries: HistoryEntry[]; cursor: number; snapshots?: Array<{ index: number; name: string }> }>('history.list', {
+      document_id: this.id,
+    })
     this.history = reply.result.entries
     this.historyCursor = reply.result.cursor
+    this.snapshots = reply.result.snapshots ?? []
+    this.changed()
+  }
+
+  async takeSnapshot(): Promise<void> {
+    const reply = await call<{ snapshots: Array<{ index: number; name: string }> }>('history.snapshot', { document_id: this.id })
+    this.snapshots = reply.result.snapshots
     this.changed()
   }
 
