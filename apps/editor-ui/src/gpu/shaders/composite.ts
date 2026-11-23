@@ -224,7 +224,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
     if (i == P.activeIndex && P.filterOn != 0u) {
       let fq = q - P.filterO;
       if (all(fq >= vec2<i32>(0)) && all(fq < vec2<i32>(textureDimensions(filtered)))) {
-        src = mixStraight(src, textureLoad(filtered, fq, 0), selAtL(q));
+        src = mixStraight(src, textureLoad(filtered, fq, 0), select(selAtL(q), 1.0, P.filterOn == 2u));
       }
     }
     if (i == P.activeIndex && P.floatOn != 0u) {

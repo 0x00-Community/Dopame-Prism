@@ -345,6 +345,11 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       for (std::size_t k = 0; k < 9 && k < m.size(); ++k) {
         smart->matrix.m[k] = m[k].get<double>();
       }
+      if (sm.contains("filters") && sm.at("filters").is_array()) {
+        for (const Json &f : sm.at("filters")) {
+          smart->filters.push_back({f.value("args", Json::object()), f.value("enabled", true)});
+        }
+      }
       layer.smart = std::move(smart);
       layer.smart_version = sm.value("version", std::uint64_t{1});
     }

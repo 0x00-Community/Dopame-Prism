@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as actions from '../../core/actions.ts'
 import { store, useDoc } from '../../core/store.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
@@ -77,6 +77,7 @@ export function LayersPanel() {
   const doc = useDoc()
   const [editing, setEditing] = useState<string | null>(null)
   const [context, setContext] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [filterMenu, setFilterMenu] = useState<{ id: string; index: number; enabled: boolean; x: number; y: number } | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: string; zone: DropZone } | null>(null)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [adding, setAdding] = useState<{ x: number; y: number } | null>(null)
@@ -159,164 +160,173 @@ export function LayersPanel() {
           const group = node.kind === 'group'
           const active = node.id === doc!.activeLayerId
           const drop = dragging && dragging.over === node.id && dragging.id !== node.id ? `drop-${dragging.zone}` : ''
+          const filters = node.smart?.filters ?? []
           return (
-            <div
-              key={node.id}
-              data-id={node.id}
-              className={['layer-row', group ? 'group' : '', active || doc!.selectedIds.has(node.id) ? 'active' : '', drop].join(' ')}
-              onPointerDown={(e) => {
-                if ((e.target as HTMLElement).closest('.layer-eye, .layer-disclosure')) return
-                if (e.shiftKey) {
-                  const ids = rows.map((r) => r.node.id)
-                  const a = ids.indexOf(doc!.activeLayerId)
-                  const b = ids.indexOf(node.id)
-                  doc!.selectLayers(a < 0 ? [node.id] : ids.slice(Math.min(a, b), Math.max(a, b) + 1), node.id)
-                  return
-                }
-                if (e.metaKey) {
-                  const next = new Set(doc!.selectedIds)
-                  if (next.has(node.id) && next.size > 1) {
-                    next.delete(node.id)
-                    const rest = [...next]
-                    doc!.selectLayers(rest, node.id === doc!.activeLayerId ? rest[rest.length - 1]! : doc!.activeLayerId)
-                  } else doc!.selectLayers([...next, node.id], node.id)
-                  return
-                }
-                doc!.setActive(node.id)
-                const startY = e.clientY
-                const move = (ev: PointerEvent) => {
-                  if (Math.abs(ev.clientY - startY) < 4) return
-                  const at = dropAt(ev.clientX, ev.clientY)
-                  setDragging(at ? { id: node.id, over: at.row.node.id, zone: at.zone } : null)
-                }
-                const up = (ev: PointerEvent) => {
-                  setDragging(null)
-                  if (ev.type === 'pointercancel' || Math.abs(ev.clientY - startY) < 4) return
-                  const at = dropAt(ev.clientX, ev.clientY)
-                  const plan = at && planDrop(doc!.layers, node.id, at.row, at.zone, collapsed)
-                  if (plan) actions.moveLayer(node.id, plan.parent, plan.index)
-                }
-                dragSession(move, up)
-              }}
-              onDoubleClick={() => setEditing(node.id)}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                doc!.setActive(node.id)
-                setContext({ id: node.id, x: e.clientX, y: e.clientY })
-              }}
-            >
-              <span className="layer-eye" onPointerDown={() => actions.setVisibility(node.id, !node.visible)}>
-                {node.visible ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
-              </span>
-              {row.depth > 0 ? <span className="layer-indent" style={{ width: row.depth * 18 }} /> : null}
-              {node.clipped ? (
-                <span className="clip-arrow" title="Clipped to the layer below (Layer > Release Clipping Mask)">
-                  ↳
-                </span>
-              ) : null}
-              {group ? (
-                <>
-                  <span className="layer-disclosure" title={collapsed.has(node.id) ? 'Expand group' : 'Collapse group'} onPointerDown={() => toggle(node.id)}>
-                    <Icon name={collapsed.has(node.id) ? 'chevronRight' : 'chevronDown'} size={12} />
-                  </span>
-                  <span className="layer-folder">
-                    <Icon name="folder" size={18} />
-                  </span>
-                </>
-              ) : null}
-              {group ? null : <span
+            <Fragment key={node.id}>
+              <div
+                data-id={node.id}
+                className={['layer-row', group ? 'group' : '', active || doc!.selectedIds.has(node.id) ? 'active' : '', drop].join(' ')}
                 onPointerDown={(e) => {
-                  if (!e.metaKey || node.bounds.w <= 0) return
-                  e.stopPropagation()
-                  actions.selectLayerPixels(node.id, e.shiftKey && e.altKey ? 'intersect' : e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'replace')
-                }}
-                title="Cmd-click: load the layer's pixels as a selection"
-              >
-                {node.kind === 'adjustment' ? (
-                  <div
-                    className="layer-thumb type-thumb"
-                    title="Adjustment layer. Double-click to edit its settings in the Properties panel"
-                    onDoubleClick={(e) => {
-                      e.stopPropagation()
-                      store.set((s) => ({ panels: { ...s.panels, properties: true }, tabs: { ...s.tabs, properties: 0 } }))
-                    }}
-                  >
-                    <Icon name="adjust" size={20} />
-                  </div>
-                ) : node.kind === 'text' ? (
-                  <div
-                    className={active && !!node.mask && !doc!.maskTarget ? 'layer-thumb type-thumb target' : 'layer-thumb type-thumb'}
-                    title="Type layer. Double-click to edit the text"
-                    onDoubleClick={(e) => {
-                      e.stopPropagation()
-                      chooseTool('type')
-                      actions.editTextLayer(node.id)
-                    }}
-                  >
-                    <Icon name="type" size={20} />
-                  </div>
-                ) : (
-                  <span className="smart-wrap">
-                    <LayerThumb thumb={doc!.thumbs.get(node.id)} target={active && !!node.mask && !doc!.maskTarget} />
-                    {node.kind === 'smart' ? (
-                      <span className="smart-badge" title="Smart Object">
-                        <Icon name="copy" size={10} />
-                      </span>
-                    ) : null}
-                  </span>
-                )}
-              </span>}
-              {node.mask ? (
-                <span
-                  className={node.mask.enabled ? 'mask-thumb' : 'mask-thumb disabled'}
-                  title="Layer mask. Click: edit the mask · Shift-click: disable or enable"
-                  onPointerDown={(e) => {
-                    e.stopPropagation()
-                    if (e.shiftKey) {
-                      actions.enableMask(node.id, !node.mask!.enabled)
-                      return
-                    }
-                    doc!.setActive(node.id, true)
-                  }}
-                >
-                  <LayerThumb thumb={doc!.maskThumbs.get(node.id)} target={active && doc!.maskTarget} />
-                </span>
-              ) : null}
-              {editing === node.id ? (
-                <input
-                  className="layer-name-input"
-                  defaultValue={node.name}
-                  autoFocus
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      actions.renameLayer(node.id, (e.target as HTMLInputElement).value)
-                      setEditing(null)
-                    }
-                    if (e.key === 'Escape') setEditing(null)
-                    e.stopPropagation()
-                  }}
-                  onBlur={(e) => {
-                    actions.renameLayer(node.id, e.target.value)
-                    setEditing(null)
-                  }}
-                />
-              ) : (
-                <span className={isClipBase(doc!.layers, node) ? 'layer-name clip-base' : 'layer-name'}>{node.name}</span>
-              )}
-              {hasEffects(node.style) ? (
-                <span className="layer-fx" title="Layer style. Double-click to edit it" onDoubleClick={(e) => {
-                  e.stopPropagation()
+                  if ((e.target as HTMLElement).closest('.layer-eye, .layer-disclosure')) return
+                  if (e.shiftKey) {
+                    const ids = rows.map((r) => r.node.id)
+                    const a = ids.indexOf(doc!.activeLayerId)
+                    const b = ids.indexOf(node.id)
+                    doc!.selectLayers(a < 0 ? [node.id] : ids.slice(Math.min(a, b), Math.max(a, b) + 1), node.id)
+                    return
+                  }
+                  if (e.metaKey) {
+                    const next = new Set(doc!.selectedIds)
+                    if (next.has(node.id) && next.size > 1) {
+                      next.delete(node.id)
+                      const rest = [...next]
+                      doc!.selectLayers(rest, node.id === doc!.activeLayerId ? rest[rest.length - 1]! : doc!.activeLayerId)
+                    } else doc!.selectLayers([...next, node.id], node.id)
+                    return
+                  }
                   doc!.setActive(node.id)
-                  actions.openLayerStyle()
-                }}>
-                  fx
+                  const startY = e.clientY
+                  const move = (ev: PointerEvent) => {
+                    if (Math.abs(ev.clientY - startY) < 4) return
+                    const at = dropAt(ev.clientX, ev.clientY)
+                    setDragging(at ? { id: node.id, over: at.row.node.id, zone: at.zone } : null)
+                  }
+                  const up = (ev: PointerEvent) => {
+                    setDragging(null)
+                    if (ev.type === 'pointercancel' || Math.abs(ev.clientY - startY) < 4) return
+                    const at = dropAt(ev.clientX, ev.clientY)
+                    const plan = at && planDrop(doc!.layers, node.id, at.row, at.zone, collapsed)
+                    if (plan) actions.moveLayer(node.id, plan.parent, plan.index)
+                  }
+                  dragSession(move, up)
+                }}
+                onDoubleClick={() => setEditing(node.id)}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  doc!.setActive(node.id)
+                  setContext({ id: node.id, x: e.clientX, y: e.clientY })
+                }}
+              >
+                <span className="layer-eye" onPointerDown={() => actions.setVisibility(node.id, !node.visible)}>
+                  {node.visible ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
                 </span>
+                {row.depth > 0 ? <span className="layer-indent" style={{ width: row.depth * 18 }} /> : null}
+                {node.clipped ? (
+                  <span className="clip-arrow" title="Clipped to the layer below (Layer > Release Clipping Mask)">
+                    ↳
+                  </span>
+                ) : null}
+                {group ? (
+                  <>
+                    <span className="layer-disclosure" title={collapsed.has(node.id) ? 'Expand group' : 'Collapse group'} onPointerDown={() => toggle(node.id)}>
+                      <Icon name={collapsed.has(node.id) ? 'chevronRight' : 'chevronDown'} size={12} />
+                    </span>
+                    <span className="layer-folder">
+                      <Icon name="folder" size={18} />
+                    </span>
+                  </>
+                ) : null}
+                {group ? null : <span
+                  onPointerDown={(e) => {
+                    if (!e.metaKey || node.bounds.w <= 0) return
+                    e.stopPropagation()
+                    actions.selectLayerPixels(node.id, e.shiftKey && e.altKey ? 'intersect' : e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'replace')
+                  }}
+                  title="Cmd-click: load the layer's pixels as a selection"
+                >
+                  {node.kind === 'adjustment' ? (
+                    <div
+                      className="layer-thumb type-thumb"
+                      title="Adjustment layer. Double-click to edit its settings in the Properties panel"
+                      onDoubleClick={(e) => {
+                        e.stopPropagation()
+                        store.set((s) => ({ panels: { ...s.panels, properties: true }, tabs: { ...s.tabs, properties: 0 } }))
+                      }}
+                    >
+                      <Icon name="adjust" size={20} />
+                    </div>
+                  ) : node.kind === 'text' ? (
+                    <div
+                      className={active && !!node.mask && !doc!.maskTarget ? 'layer-thumb type-thumb target' : 'layer-thumb type-thumb'}
+                      title="Type layer. Double-click to edit the text"
+                      onDoubleClick={(e) => {
+                        e.stopPropagation()
+                        chooseTool('type')
+                        actions.editTextLayer(node.id)
+                      }}
+                    >
+                      <Icon name="type" size={20} />
+                    </div>
+                  ) : (
+                    <span className="smart-wrap">
+                      <LayerThumb thumb={doc!.thumbs.get(node.id)} target={active && !!node.mask && !doc!.maskTarget} />
+                      {node.kind === 'smart' ? (
+                        <span className="smart-badge" title="Smart Object">
+                          <Icon name="copy" size={10} />
+                        </span>
+                      ) : null}
+                    </span>
+                  )}
+                </span>}
+                {node.mask ? (
+                  <span
+                    className={node.mask.enabled ? 'mask-thumb' : 'mask-thumb disabled'}
+                    title="Layer mask. Click: edit the mask · Shift-click: disable or enable"
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      if (e.shiftKey) {
+                        actions.enableMask(node.id, !node.mask!.enabled)
+                        return
+                      }
+                      doc!.setActive(node.id, true)
+                    }}
+                  >
+                    <LayerThumb thumb={doc!.maskThumbs.get(node.id)} target={active && doc!.maskTarget} />
+                  </span>
+                ) : null}
+                {editing === node.id ? (
+                  <input
+                    className="layer-name-input"
+                    defaultValue={node.name}
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        actions.renameLayer(node.id, (e.target as HTMLInputElement).value)
+                        setEditing(null)
+                      }
+                      if (e.key === 'Escape') setEditing(null)
+                      e.stopPropagation()
+                    }}
+                    onBlur={(e) => {
+                      actions.renameLayer(node.id, e.target.value)
+                      setEditing(null)
+                    }}
+                  />
+                ) : (
+                  <span className={isClipBase(doc!.layers, node) ? 'layer-name clip-base' : 'layer-name'}>{node.name}</span>
+                )}
+                {hasEffects(node.style) ? (
+                  <span className="layer-fx" title="Layer style. Double-click to edit it" onDoubleClick={(e) => {
+                    e.stopPropagation()
+                    doc!.setActive(node.id)
+                    actions.openLayerStyle()
+                  }}>
+                    fx
+                  </span>
+                ) : null}
+                <LockBadge node={node} />
+                {(node.blend_mode !== 'normal' && node.blend_mode !== 'pass-through') || node.opacity < 1 ? (
+                  <span className="layer-badge">{node.opacity < 1 ? `${Math.round(node.opacity * 100)}%` : ''}</span>
+                ) : null}
+              </div>
+              {filters.length > 0 ? (
+                <SmartFilterRows
+                  node={node}
+                  depth={row.depth}
+                  open={(index, enabled, x, y) => setFilterMenu({ id: node.id, index, enabled, x, y })}
+                />
               ) : null}
-              <LockBadge node={node} />
-              {(node.blend_mode !== 'normal' && node.blend_mode !== 'pass-through') || node.opacity < 1 ? (
-                <span className="layer-badge">{node.opacity < 1 ? `${Math.round(node.opacity * 100)}%` : ''}</span>
-              ) : null}
-            </div>
+            </Fragment>
           )
         })}
       </div>
@@ -335,6 +345,24 @@ export function LayersPanel() {
           x={adding.x}
           y={adding.y}
           close={() => setAdding(null)}
+        />
+      ) : null}
+      {filterMenu ? (
+        <PopupMenu
+          items={
+            filterMenu.index < 0
+              ? [
+                  { label: filterMenu.enabled ? 'Disable Smart Filters' : 'Enable Smart Filters', run: () => actions.setSmartFilter(filterMenu.id, -1, !filterMenu.enabled) },
+                  { label: 'Clear Smart Filters', run: () => actions.deleteSmartFilter(filterMenu.id, -1) },
+                ]
+              : [
+                  { label: filterMenu.enabled ? 'Disable Smart Filter' : 'Enable Smart Filter', run: () => actions.setSmartFilter(filterMenu.id, filterMenu.index, !filterMenu.enabled) },
+                  { label: 'Delete Smart Filter', run: () => actions.deleteSmartFilter(filterMenu.id, filterMenu.index) },
+                ]
+          }
+          x={filterMenu.x}
+          y={filterMenu.y}
+          close={() => setFilterMenu(null)}
         />
       ) : null}
       {context ? <LayerMenu id={context.id} x={context.x} y={context.y} close={() => setContext(null)} rename={setEditing} /> : null}
@@ -388,4 +416,48 @@ export function LayersPanel() {
     </>
   )
   return <Panel id="layers" tabs={['Layers', 'Channels', 'Paths']} pages={[page, <ChannelsPage key="channels" />, <PathsPage key="paths" />]} grow />
+}
+
+function SmartFilterRows({ node, depth, open }: { node: LayerNode; depth: number; open: (index: number, enabled: boolean, x: number, y: number) => void }) {
+  const filters = node.smart?.filters ?? []
+  const anyOn = filters.some((f) => f.enabled)
+  const indent = <span className="layer-indent" style={{ width: depth * 18 + 30 }} />
+  return (
+    <>
+      <div
+        className="layer-row smart-filter-row header"
+        onContextMenu={(e) => {
+          e.preventDefault()
+          open(-1, anyOn, e.clientX, e.clientY)
+        }}
+      >
+        <span className="layer-eye" title="Show or hide all smart filters" onPointerDown={() => actions.setSmartFilter(node.id, -1, !anyOn)}>
+          {anyOn ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
+        </span>
+        {indent}
+        <span className="smart-filter-mask" />
+        <span className="layer-name">Smart Filters</span>
+      </div>
+      {filters
+        .map((f, index) => ({ f, index }))
+        .reverse()
+        .map(({ f, index }) => (
+          <div
+            key={index}
+            className={f.enabled ? 'layer-row smart-filter-row' : 'layer-row smart-filter-row off'}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              open(index, f.enabled, e.clientX, e.clientY)
+            }}
+          >
+            <span className="layer-eye" title="Show or hide this smart filter" onPointerDown={() => actions.setSmartFilter(node.id, index, !f.enabled)}>
+              {f.enabled ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
+            </span>
+            {indent}
+            <span className="smart-filter-indent" />
+            <span className="layer-name">{actions.filterLabel(f.args.kind)}</span>
+          </div>
+        ))}
+    </>
+  )
 }

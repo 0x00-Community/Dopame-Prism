@@ -14,18 +14,24 @@ const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   clouds: 'Clouds', difference_clouds: 'Difference Clouds', mosaic: 'Mosaic', solarize: 'Solarize', wave: 'Wave', zigzag: 'ZigZag', crystallize: 'Crystallize', pointillize: 'Pointillize',
   blur: 'Blur', blur_more: 'Blur More', sharpen: 'Sharpen', sharpen_more: 'Sharpen More', average: 'Average', median: 'Median', diffuse: 'Diffuse', wind: 'Wind', offset: 'Offset', dust_scratches: 'Dust & Scratches', trace_contour: 'Trace Contour', tiles: 'Tiles', custom: 'Custom', fibers: 'Fibers', despeckle: 'Despeckle', hsb_hsl: 'HSB/HSL', warp: 'Warp' }
 
+export function filterLabel(kind: string): string {
+  return (FILTER_LABELS as Record<string, string>)[kind] ?? kind
+}
+
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
   if (!doc) return
-  doc.display.setFilter(filter && !doc.maskTarget ? doc.activeLayerId : null, filter ? withDistortBox(doc.snapshot, filter) : null)
+  const smart = doc.activeLayer?.kind === 'smart' && !doc.maskTarget
+  const params = filter ? withDistortBox(doc.snapshot, filter, !smart) : null
+  doc.display.setFilter(filter && !doc.maskTarget ? doc.activeLayerId : null, params && smart ? { ...params, whole: true } : params)
   viewport.invalidate()
 }
 
-function withDistortBox(snap: Snapshot, filter: FilterPreview): FilterPreview {
+function withDistortBox(snap: Snapshot, filter: FilterPreview, useSelection = true): FilterPreview {
   if (['mosaic', 'crystallize', 'pointillize', 'blur', 'blur_more', 'sharpen', 'sharpen_more', 'despeckle', 'median', 'dust_scratches', 'diffuse', 'wind', 'offset', 'trace_contour', 'tiles', 'custom'].includes(filter.kind)) return { ...filter, canvas: { w: snap.width, h: snap.height } }
   if (!['twirl', 'pinch', 'spherize', 'polar', 'ripple', 'wave', 'zigzag'].includes(filter.kind)) return filter
   const canvas = { x: 0, y: 0, w: snap.width, h: snap.height }
-  const sel = snap.selection?.bounds
+  const sel = useSelection ? snap.selection?.bounds : undefined
   let box = canvas
   if (sel) {
     const x0 = Math.max(0, sel.x)
@@ -50,7 +56,7 @@ export function applyFilter(filter: FilterPreview): void {
   const label = FILTER_LABELS[filter.kind]
   const { box: _box, canvas: _canvas, ...settings } = filter
   recordStep(label, { kind: 'filter', filter: settings })
-  const verify = store.state.hud && !doc.snapshot.selection ? doc.display.readFilterPreview() : Promise.resolve(null)
+  const verify = store.state.hud && (!doc.snapshot.selection || layer.kind === 'smart') ? doc.display.readFilterPreview() : Promise.resolve(null)
   void guarded(async () => {
     const preview = await verify
     await doc.commit(label, [op('filter.apply', layer.id, args)], { onApply: clear })

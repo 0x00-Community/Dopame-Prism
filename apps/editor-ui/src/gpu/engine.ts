@@ -1117,7 +1117,7 @@ export class DocGpu implements DisplayBackend {
       const au = adjustUniform(adjust.adj)
       p.set('adjKind', au.code).set('adjA', au.a).set('adjB', au.b)
     }
-    if (this.#filter.on && target === this.#composite) p.set('filterOn', 1).set('filterO', this.#filter.origin)
+    if (this.#filter.on && target === this.#composite) p.set('filterOn', this.#filter.target?.params.whole ? 2 : 1).set('filterO', this.#filter.origin)
     device.queue.writeBuffer(uniform, 0, p.data)
     const pass = encoder.beginComputePass({ label: 'composite' })
     pass.setPipeline(this.engine.compositePipeline)

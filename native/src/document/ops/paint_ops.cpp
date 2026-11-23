@@ -558,6 +558,11 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   if (mask_channel(args)) {
     fail(StatusCode::Unsupported, "filters on a layer mask are not supported yet");
   }
+  if (c.state.layers[idx].smart) {
+    parse_filter(args, canvas_of(c.state), nullptr);
+    add_smart_filter(c, idx, args);
+    return;
+  }
   const FilterParams p = parse_filter(args, canvas_of(c.state), selection_of(c.state));
   require_paintable(c, idx);
   Layer &layer = c.state.layers[idx];

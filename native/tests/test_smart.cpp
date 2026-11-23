@@ -109,6 +109,16 @@ TEST(smart_object_source_survives_recovery) {
   REQUIRE(
       env.commit(doc, rev++, Json::array({{{"op", "layer.transform"}, {"target_id", layer}, {"args", scale(0.25)}}}))
           .ok());
+  REQUIRE(env.commit(doc, rev++,
+                     Json::array({{{"op", "filter.apply"},
+                                   {"target_id", layer},
+                                   {"args", {{"kind", "gaussian_blur"}, {"radius", 2.0}}}}}))
+              .ok());
+  REQUIRE(env.commit(doc, rev++,
+                     Json::array({{{"op", "layer.smart.filter.set"},
+                                   {"target_id", layer},
+                                   {"args", {{"index", 0}, {"enabled", false}}}}}))
+              .ok());
   env.journal.close_all();
   ThreadPool pool{2};
   Journal journal{env.dir};
@@ -133,6 +143,10 @@ TEST(smart_object_source_survives_recovery) {
   const std::string doc2 = rec["result"]["document_id"];
   const std::string layer2 = rec["result"]["nodes"][0]["id"];
   CHECK_EQ(rec["result"]["nodes"][0]["kind"].get<std::string>(), std::string("smart"));
+  REQUIRE(rec["result"]["nodes"][0]["smart"]["filters"].size() == 1);
+  CHECK(!rec["result"]["nodes"][0]["smart"]["filters"][0]["enabled"].get<bool>());
+  CHECK_EQ(rec["result"]["nodes"][0]["smart"]["filters"][0]["args"]["kind"].get<std::string>(),
+           std::string("gaussian_blur"));
   Json tx{{"schema_version", "1.0"},
           {"transaction_id", "up"},
           {"document_id", doc2},
@@ -151,4 +165,37 @@ TEST(smart_object_source_survives_recovery) {
   const std::vector<std::uint8_t> px(bin.bytes(), bin.bytes() + bin.size);
   CHECK(mean_diff(px, original) < 1.0);
   journal.close_all();
+}
+
+TEST(smart_filters_render_after_the_transform_and_toggle_without_loss) {
+  Env env;
+  Call opened = env.call("document.open_png", {{"name", "n"}}, noise_png(80, 60));
+  REQUIRE(opened.ok());
+  const std::string doc = opened.result()["document_id"];
+  const std::string layer = opened.result()["nodes"][0]["id"];
+  std::uint64_t rev = opened.result()["revision"];
+  const std::vector<std::uint8_t> original = env.read_layer(doc, layer);
+  auto edit = [&](const char *name, const Json &args) {
+    Call out = env.commit(doc, rev, Json::array({{{"op", name}, {"target_id", layer}, {"args", args}}}));
+    rev += out.ok() ? 1 : 0;
+    return out;
+  };
+  REQUIRE(env.commit(doc, rev++, Json::array({{{"op", "layer.smart.convert"}, {"target_id", layer}}})).ok());
+  REQUIRE(edit("filter.apply", {{"kind", "gaussian_blur"}, {"radius", 3.0}}).ok());
+  const std::vector<std::uint8_t> blurred = env.read_layer(doc, layer);
+  CHECK(mean_diff(original, blurred) > 10.0);
+  Json node = env.snapshot(doc)["nodes"][0];
+  REQUIRE(node["smart"]["filters"].size() == 1);
+  CHECK(node["smart"]["filters"][0]["enabled"].get<bool>());
+  REQUIRE(edit("layer.smart.filter.set", {{"index", 0}, {"enabled", false}}).ok());
+  CHECK(env.read_layer(doc, layer) == original);
+  REQUIRE(edit("layer.smart.filter.set", {{"index", -1}, {"enabled", true}}).ok());
+  CHECK(env.read_layer(doc, layer) == blurred);
+  REQUIRE(edit("layer.transform", scale(0.5)).ok());
+  REQUIRE(edit("layer.transform", scale(2.0)).ok());
+  CHECK(env.read_layer(doc, layer) == blurred);
+  CHECK_EQ(edit("layer.smart.filter.delete", {{"index", 1}}).code(), std::string("INVALID_ARGUMENT"));
+  REQUIRE(edit("layer.smart.filter.delete", {{"index", 0}}).ok());
+  CHECK(env.read_layer(doc, layer) == original);
+  CHECK(env.snapshot(doc)["nodes"][0]["smart"]["filters"].empty());
 }

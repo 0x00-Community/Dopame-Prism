@@ -102,6 +102,8 @@ void add_smart_ops(OpTable &table);
 
 void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape);
 void set_smart(OpContext &c, std::size_t idx, const Projective &matrix);
+void render_smart_layer(OpContext &c, std::size_t idx, std::shared_ptr<SmartObject> next);
+void add_smart_filter(OpContext &c, std::size_t idx, const Json &args);
 void remap_smart(OpContext &c, const Projective &h);
 bool transform_smart(OpContext &c, std::size_t idx, const Json &args);
 

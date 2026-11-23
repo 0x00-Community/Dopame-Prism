@@ -2483,3 +2483,27 @@ button.small {
   opacity: 0.4;
   pointer-events: none;
 }
+
+.smart-filter-row {
+  min-height: 24px;
+  height: 24px;
+  font-size: 12px;
+}
+
+.smart-filter-row.off .layer-name {
+  opacity: 0.45;
+}
+
+.smart-filter-mask {
+  width: 22px;
+  height: 16px;
+  margin-right: 6px;
+  background: #ffffff;
+  border: 1px solid #6a6a6a;
+  flex: none;
+}
+
+.smart-filter-indent {
+  width: 28px;
+  flex: none;
+}

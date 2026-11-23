@@ -1,6 +1,8 @@
 #include "op_context.hpp"
 
 #include "editor/args.hpp"
+#include "editor/filter.hpp"
+#include "editor/filter_args.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/mask_transform.hpp"
 #include "editor/smart_object.hpp"
@@ -64,15 +66,60 @@ void op_smart_convert(OpContext &c, const Json &op) {
   ++layer.smart_version;
 }
 
+std::size_t smart_target(OpContext &c, const Json &op) {
+  const std::size_t idx = target_index(c, op);
+  if (!c.state.layers[idx].smart) {
+    fail(StatusCode::InvalidArgument, "the target layer is not a smart object");
+  }
+  require_unlocked(c, idx);
+  return idx;
 }
 
-void set_smart(OpContext &c, std::size_t idx, const Projective &matrix) {
+std::int64_t filter_index(const OpContext &c, std::size_t idx, const Json &args) {
+  const std::int64_t count = static_cast<std::int64_t>(c.state.layers[idx].smart->filters.size());
+  const std::int64_t index = get_int_in(args, "index", -1, 1000);
+  if (index >= count) {
+    fail(StatusCode::InvalidArgument, "index " + std::to_string(index) + " is past the last smart filter");
+  }
+  return index;
+}
+
+void op_smart_filter_set(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = smart_target(c, op);
+  const std::int64_t index = filter_index(c, idx, args);
+  auto next = std::make_shared<SmartObject>(*c.state.layers[idx].smart);
+  const bool enabled = get_bool(args, "enabled");
+  for (std::size_t k = 0; k < next->filters.size(); ++k) {
+    if (index < 0 || static_cast<std::int64_t>(k) == index) {
+      next->filters[k].enabled = enabled;
+    }
+  }
+  render_smart_layer(c, idx, std::move(next));
+}
+
+void op_smart_filter_delete(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = smart_target(c, op);
+  const std::int64_t index = filter_index(c, idx, args);
+  auto next = std::make_shared<SmartObject>(*c.state.layers[idx].smart);
+  if (index < 0) {
+    next->filters.clear();
+  } else {
+    next->filters.erase(next->filters.begin() + index);
+  }
+  render_smart_layer(c, idx, std::move(next));
+}
+
+}
+
+void render_smart_layer(OpContext &c, std::size_t idx, std::shared_ptr<SmartObject> next) {
   Layer &layer = c.state.layers[idx];
-  auto next = std::make_shared<SmartObject>();
-  next->source = layer.smart->source;
-  next->matrix = matrix;
   const IRect before = layer.raster.bounds();
   layer.raster = render_smart(*next, c.state.width, c.state.height, c.pool);
+  for (const SmartFilter &f : next->filters) {
+    if (f.enabled) {
+      apply_filter(layer.raster, parse_filter(f.args, canvas_of(c.state), nullptr), c.pool, nullptr);
+    }
+  }
   layer.smart = std::move(next);
   ++layer.smart_version;
   c.touched.insert(layer.id);
@@ -80,6 +127,21 @@ void set_smart(OpContext &c, std::size_t idx, const Projective &matrix) {
   if (!rect.empty()) {
     add_rect(c, layer.id, rect);
   }
+}
+
+void set_smart(OpContext &c, std::size_t idx, const Projective &matrix) {
+  auto next = std::make_shared<SmartObject>(*c.state.layers[idx].smart);
+  next->matrix = matrix;
+  render_smart_layer(c, idx, std::move(next));
+}
+
+void add_smart_filter(OpContext &c, std::size_t idx, const Json &args) {
+  require_unlocked(c, idx);
+  auto next = std::make_shared<SmartObject>(*c.state.layers[idx].smart);
+  Json stored = args;
+  stored.erase("channel");
+  next->filters.push_back({std::move(stored), true});
+  render_smart_layer(c, idx, std::move(next));
 }
 
 void remap_smart(OpContext &c, const Projective &h) {
@@ -120,6 +182,8 @@ void add_smart_ops(OpTable &table) {
   table.insert(table.end(), {
                                 {"layer.smart.convert",
                                  [](OpContext &c, const Json &op, const Json &) { op_smart_convert(c, op); }, false},
+                                {"layer.smart.filter.set", op_smart_filter_set, false},
+                                {"layer.smart.filter.delete", op_smart_filter_delete, false},
                             });
 }
 

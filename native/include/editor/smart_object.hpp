@@ -2,16 +2,24 @@
 
 #include "editor/tile_store.hpp"
 #include "editor/transform.hpp"
+#include "json.hpp"
 
 #include <memory>
+#include <vector>
 
 namespace editor {
 
 class ThreadPool;
 
+struct SmartFilter {
+  nlohmann::json args;
+  bool enabled = true;
+};
+
 struct SmartObject {
   Raster source;
   Projective matrix;
+  std::vector<SmartFilter> filters;
 };
 
 using SmartPtr = std::shared_ptr<const SmartObject>;

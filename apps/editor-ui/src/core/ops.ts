@@ -133,6 +133,8 @@ export interface OpArgs {
   'fill.pattern': { readonly w: number; readonly h: number; readonly opacity: number; readonly binary_index: number }
   'filter.liquify': { readonly gw: number; readonly gh: number; readonly binary_index: number }
   'layer.warp': { readonly points: readonly number[]; readonly box: Rect }
+  'layer.smart.filter.set': { readonly index: number; readonly enabled: boolean }
+  'layer.smart.filter.delete': { readonly index: number }
   'history.fade': { readonly step: number; readonly opacity: number; readonly mode: BlendMode }
   'selection.quick': { readonly size: number; readonly dabs: readonly number[]; readonly mode: 'replace' | 'add' | 'subtract' | 'intersect'; readonly sample: 'layer' | 'composite' }
   'selection.grow': { readonly tolerance: number; readonly similar: boolean; readonly sample: 'layer' | 'composite' }
@@ -261,6 +263,8 @@ const OP_TABLE: Record<OpName, true> = {
   'fill.pattern': true,
   'filter.liquify': true,
   'layer.warp': true,
+  'layer.smart.filter.set': true,
+  'layer.smart.filter.delete': true,
   'filter.apply': true,
   'mask.add': true,
   'mask.delete': true,

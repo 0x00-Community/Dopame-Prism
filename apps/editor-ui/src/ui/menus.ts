@@ -298,6 +298,8 @@ export function menus(): Array<[string, MenuEntry[]]> {
     [
       'Filter',
       [
+        { label: 'Convert for Smart Filters', run: () => actions.convertToSmartObject(), disabled: store.doc?.activeLayer?.kind !== 'raster' },
+        'separator',
         { label: 'Liquify…', keys: '⇧⌘X', run: actions.openLiquify, disabled: !hasDoc },
         'separator',
         {

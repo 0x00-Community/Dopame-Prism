@@ -436,11 +436,16 @@ Json layer_json(const DocState &state, std::size_t i) {
     out["fill_layer"] = fill_layer_json(*layer.fill_layer);
   }
   if (layer.smart) {
+    Json filters = Json::array();
+    for (const SmartFilter &f : layer.smart->filters) {
+      filters.push_back({{"args", f.args}, {"enabled", f.enabled}});
+    }
     out["smart"] =
         Json{{"w", layer.smart->source.width()},
              {"h", layer.smart->source.height()},
              {"matrix", std::vector<double>(std::begin(layer.smart->matrix.m), std::end(layer.smart->matrix.m))},
-             {"version", layer.smart_version}};
+             {"version", layer.smart_version},
+             {"filters", std::move(filters)}};
   }
   if (layer.style) {
     out["style"] = style_json(*layer.style);
