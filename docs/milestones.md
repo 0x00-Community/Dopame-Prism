@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 129：内容识别移动工具，修正内容识别填充的大洞**：修补组补上 Content-Aware Move Tool（模式 移动 / 扩展），由 `patch.apply`（目标）+ `fill.content_aware` + `selection.translate` 组成一个事务；做这个工具时发现内容识别填充在大选区里会留下一块平的深灰（细层沿用洞内原内容、投票权重下溢），已修正（native §6.63）。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 新增“洞内原内容不影响结果”：旧代码失败、新代码通过；全部 290 个通过 |
+| 修正前（`docs/measurements/2026-11-24_content-aware-fill-before-fix.png`） | 云彩上红圆 + 套索，Edit ▸ Fill ▸ Content-Aware：中间留下一块平的深灰圆 |
+| 内容识别移动（`…content-aware-move-select.png`、`…-result.png`） | 选中红圆向右下拖：红圆到了新位置、边缘融合，原处是连续的云彩纹理；一步 “Content-Aware Move Tool” |
+
+未做：结构 / 颜色滑块、放下时变换。
+
 **里程碑 128：彩色半调与油画滤镜**：Filter ▸ Pixelate ▸ Color Halftone…、Filter ▸ Stylize ▸ Oil Paint…，Worker 滤镜 `color_halftone`、`oil_paint`（protocol §5.11，native §6.62），Worker 预览对话框。
 
 | 检查 | 结果 |
