@@ -44,9 +44,31 @@ export interface BrushSettings {
   bothAxes: boolean
   count: number
   countJitter: number
+  dynamics: boolean
+  sizeJitter: number
+  minDiameter: number
+  angleJitter: number
+  roundnessJitter: number
+  minRoundness: number
+  transfer: boolean
+  flowJitter: number
 }
 
-const NO_SCATTER = { scattering: false, scatter: 0, bothAxes: false, count: 1, countJitter: 0 } as const
+const NO_SCATTER = {
+  scattering: false,
+  scatter: 0,
+  bothAxes: false,
+  count: 1,
+  countJitter: 0,
+  dynamics: false,
+  sizeJitter: 0,
+  minDiameter: 0,
+  angleJitter: 0,
+  roundnessJitter: 0,
+  minRoundness: 0.25,
+  transfer: false,
+  flowJitter: 0,
+} as const
 
 export interface BucketSettings {
   tolerance: number

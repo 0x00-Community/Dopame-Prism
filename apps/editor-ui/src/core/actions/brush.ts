@@ -20,6 +20,8 @@ export function adjustBrush(patch: Partial<BrushSettings>): void {
     next.scatter = Math.min(10, Math.max(0, next.scatter))
     next.count = Math.round(Math.min(16, Math.max(1, next.count)))
     next.countJitter = Math.min(1, Math.max(0, next.countJitter))
+    for (const k of ['sizeJitter', 'minDiameter', 'angleJitter', 'roundnessJitter', 'flowJitter'] as const) next[k] = Math.min(1, Math.max(0, next[k]))
+    next.minRoundness = Math.min(1, Math.max(0.01, next.minRoundness))
     return { [key]: next } as Partial<typeof s>
   })
   viewport.invalidate()

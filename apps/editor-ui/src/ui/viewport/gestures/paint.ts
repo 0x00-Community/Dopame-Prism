@@ -3,7 +3,7 @@ import { effectiveLocks } from '../../../core/layerTree.ts'
 import { perf } from '../../../core/perf.ts'
 import type { LockName } from '../../../core/types.ts'
 import { store } from '../../../core/store.ts'
-import { DabPath, ScatterDabs } from '../../../tools/dabs.ts'
+import { DabPath, DabShaper, ScatterDabs, hasDynamics } from '../../../tools/dabs.ts'
 import { samplesOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 
@@ -71,13 +71,15 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing)
   const scatter = active !== 'smudge' && base.scattering && (base.scatter > 0 || base.count > 1) ? new ScatterDabs(settings.size, base) : null
   const place = (dabs: number[]) => (scatter ? scatter.apply(dabs) : dabs)
+  const shaper = active !== 'smudge' && hasDynamics(base) ? new DabShaper(base) : null
   d.display.beginStroke(style)
   const t0 = performance.now()
   meter.current.flush('idle')
   const feed = (samples: readonly PointerEvent[]) => {
     for (const s of samples) {
       const p = toDoc(d, canvas, s)
-      d.display.addDabs(place(path.add(p.x, p.y)))
+      const placed = place(path.add(p.x, p.y))
+      d.display.addDabs(placed, shaper ? shaper.apply(placed) : undefined)
     }
     actions.viewport.invalidate()
   }
@@ -109,7 +111,7 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
       const { size, hardness, opacity, flow, clip } = style
       const source = history ? { source_step: history.step } : cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1] } } : {}
       const toneArgs = active === 'sponge' ? { mode: toneSettings.sponge } : active === 'dodge' || active === 'burn' ? { range: toneSettings.range } : {}
-      actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, ...tip, opacity: spot ? settings.opacity : opacity, flow, clip, dabs, ...source, ...toneArgs, ...(finger ? { finger } : {}) }, onMask)
+      actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, ...tip, opacity: spot ? settings.opacity : opacity, flow, clip, dabs, ...(shaper ? { dab_shapes: shaper.all } : {}), ...source, ...toneArgs, ...(finger ? { finger } : {}) }, onMask)
     },
   }
 }

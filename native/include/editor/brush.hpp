@@ -40,6 +40,7 @@ struct StrokeParams {
   bool has_clip = false;
   IRect clip;
   std::vector<float> dabs;
+  std::vector<float> shapes;
 };
 
 float brush_radius(float size);

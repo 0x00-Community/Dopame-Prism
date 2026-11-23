@@ -229,3 +229,38 @@ TEST(brush_tiled_parallel_matches_reference) {
     CHECK(dump(r) == expected);
   }
 }
+
+TEST(brush_dab_shapes_scale_size_flow_and_tip_per_dab) {
+  auto covered = [](const Raster &r) {
+    int n = 0;
+    for (int y = 0; y < r.height(); ++y) {
+      for (int x = 0; x < r.width(); ++x) {
+        n += px(r, x, y)[3] > 0;
+      }
+    }
+    return n;
+  };
+  Raster full(48, 48);
+  StrokeParams p = dab(24.0f, 24.0f, 32.0f, 1.0f);
+  apply_stroke(full, p, pool());
+  Raster half(48, 48);
+  p.shapes = {0.5f, 0.5f, 0.0f, 1.0f};
+  apply_stroke(half, p, pool());
+  const double ratio = static_cast<double>(covered(half)) / covered(full);
+  CHECK(ratio > 0.2 && ratio < 0.3);
+  CHECK_EQ(px(half, 24, 24)[3], 128);
+  Raster flat(48, 48);
+  StrokeParams q = dab(24.0f, 24.0f, 32.0f, 1.0f);
+  q.roundness = 0.25f;
+  q.shapes = {1.0f, 1.0f, 90.0f, 1.0f};
+  apply_stroke(flat, q, pool());
+  CHECK(px(flat, 24, 10)[3] > 0);
+  CHECK_EQ(px(flat, 10, 24)[3], 0);
+  Raster same(48, 48);
+  StrokeParams s = dab(24.0f, 24.0f, 32.0f, 0.4f);
+  Raster plain(48, 48);
+  apply_stroke(plain, s, pool());
+  s.shapes = {1.0f, 1.0f, 0.0f, 1.0f};
+  apply_stroke(same, s, pool());
+  CHECK(dump(same) == dump(plain));
+}

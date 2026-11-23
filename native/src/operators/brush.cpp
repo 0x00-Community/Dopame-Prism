@@ -243,11 +243,23 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     }
     float cx = params.dabs[static_cast<std::size_t>(i) * 2];
     float cy = params.dabs[static_cast<std::size_t>(i) * 2 + 1];
-    const TipShape tip = tip_of(params);
+    float r = job.r;
+    float inner = job.inner;
+    float den = job.den;
+    float flow = params.flow;
+    TipShape tip = tip_of(params);
+    if (!params.shapes.empty()) {
+      const float *s = params.shapes.data() + static_cast<std::size_t>(i) * 4;
+      r = std::max(job.r * s[0], 0.5f);
+      inner = brush_inner(r, params.hardness);
+      den = 1.0f - inner;
+      flow = params.flow * s[1];
+      tip = tip_with(params.angle + s[2], params.roundness * s[3]);
+    }
     for (int y = b.y; y < b.bottom(); ++y) {
       float dy = (static_cast<float>(y) + 0.5f) - cy;
       float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (b.x - ox);
-      dab_row(row, b.x, b.w, cx, dy, job.r, job.inner, job.den, params.flow, tip);
+      dab_row(row, b.x, b.w, cx, dy, r, inner, den, flow, tip);
     }
   }
   bool any = false;

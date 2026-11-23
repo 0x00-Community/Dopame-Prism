@@ -86,7 +86,7 @@ export interface DisplayBackend {
   bakeAdjust(id: string, rect: Rect, adj: Adjustment): void
 
   beginStroke(style: StrokeStyle): void
-  addDabs(dabs: readonly number[]): void
+  addDabs(dabs: readonly number[], shapes?: readonly number[]): void
   endStroke(): Promise<Rect | null>
 
   attach(canvas: HTMLCanvasElement): void

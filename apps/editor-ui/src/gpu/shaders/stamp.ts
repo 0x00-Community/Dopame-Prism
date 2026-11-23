@@ -11,6 +11,7 @@ struct Stamp {
   flow: f32,
   clipMin: vec2<i32>,
   clipMax: vec2<i32>,
+  hard: f32,
   tip: vec4<f32>,
 }
 
@@ -20,11 +21,12 @@ ${PAGES}
 @group(0) @binding(1) var<storage, read> dabs: array<vec2<f32>>;
 @group(0) @binding(2) var<uniform> S: Stamp;
 @group(0) @binding(3) var<storage, read> strokeTable: array<u32>;
+@group(0) @binding(4) var<storage, read> shapes: array<vec4<f32>>;
 
-fn dabAlpha(d: f32) -> f32 {
+fn dabAlpha(d: f32, inner: f32) -> f32 {
   if (d >= 1.0) { return 0.0; }
-  if (d <= S.inner) { return 1.0; }
-  let t = (d - S.inner) / (1.0 - S.inner);
+  if (d <= inner) { return 1.0; }
+  let t = (d - inner) / (1.0 - inner);
   return 1.0 - t * t * (3.0 - 2.0 * t);
 }
 
@@ -42,15 +44,28 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   var touched = false;
   for (var i = 0u; i < S.count; i++) {
     let delta = c - dabs[i];
-    var d = sqrt(delta.x * delta.x + delta.y * delta.y) / S.radius;
-    if (S.tip.w == 0.0) {
-      let u = delta.x * S.tip.x - delta.y * S.tip.y;
-      let v = (delta.x * S.tip.y + delta.y * S.tip.x) * S.tip.z;
-      d = sqrt(u * u + v * v) / S.radius;
+    let sh = shapes[i];
+    var radius = S.radius;
+    var inner = S.inner;
+    var flow = S.flow;
+    var tip = S.tip;
+    if (any(sh != vec4<f32>(1.0, 1.0, 0.0, 1.0))) {
+      radius = max(S.radius * sh.x, 0.5);
+      inner = min(S.hard, max(0.0, 1.0 - 1.0 / radius));
+      flow = S.flow * sh.y;
+      let roundness = sh.w / S.tip.z;
+      let angle = atan2(S.tip.y, S.tip.x) + sh.z * 3.14159265358979323846 / 180.0;
+      tip = vec4<f32>(cos(angle), sin(angle), 1.0 / roundness, select(0.0, 1.0, roundness >= 1.0));
     }
-    let a = dabAlpha(d);
+    var d = sqrt(delta.x * delta.x + delta.y * delta.y) / radius;
+    if (tip.w == 0.0) {
+      let u = delta.x * tip.x - delta.y * tip.y;
+      let v = (delta.x * tip.y + delta.y * tip.x) * tip.z;
+      d = sqrt(u * u + v * v) / radius;
+    }
+    let a = dabAlpha(d, inner);
     if (a > 0.0) {
-      keep = keep * (1.0 - S.flow * a);
+      keep = keep * (1.0 - flow * a);
       touched = true;
     }
   }

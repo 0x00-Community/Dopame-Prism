@@ -99,3 +99,47 @@ export function seeded(seed: number): () => number {
     return s / 4294967296
   }
 }
+
+export interface DynamicsSettings {
+  readonly dynamics: boolean
+  readonly sizeJitter: number
+  readonly minDiameter: number
+  readonly angleJitter: number
+  readonly roundnessJitter: number
+  readonly minRoundness: number
+  readonly transfer: boolean
+  readonly flowJitter: number
+}
+
+export function hasDynamics(d: DynamicsSettings): boolean {
+  return (d.dynamics && (d.sizeJitter > 0 || d.angleJitter > 0 || d.roundnessJitter > 0)) || (d.transfer && d.flowJitter > 0)
+}
+
+export class DabShaper {
+  readonly all: number[] = []
+
+  constructor(
+    readonly settings: DynamicsSettings,
+    readonly random: () => number = Math.random,
+  ) {}
+
+  apply(dabs: readonly number[]): number[] {
+    const out: number[] = []
+    const d = this.settings
+    for (let i = 0; i + 1 < dabs.length; i += 2) {
+      let size = 1
+      let angle = 0
+      let roundness = 1
+      let flow = 1
+      if (d.dynamics) {
+        size = Math.max(0.01, Math.max(d.minDiameter, 1 - d.sizeJitter * this.random()))
+        angle = (this.random() * 2 - 1) * d.angleJitter * 180
+        roundness = Math.max(0.01, Math.max(d.minRoundness, 1 - d.roundnessJitter * this.random()))
+      }
+      if (d.transfer) flow = 1 - d.flowJitter * this.random()
+      out.push(size, flow, angle, roundness)
+    }
+    this.all.push(...out)
+    return out
+  }
+}

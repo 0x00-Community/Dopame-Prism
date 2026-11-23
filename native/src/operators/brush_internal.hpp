@@ -64,15 +64,17 @@ inline IRect dab_box(double cx, double cy, double r, const IRect &region) {
   return intersect(box, region);
 }
 
-inline TipShape tip_of(const StrokeParams &p) {
+inline TipShape tip_with(float angle, float roundness) {
   TipShape t;
-  t.round = !(p.roundness < 1.0f);
-  const float a = p.angle * 3.14159265358979323846f / 180.0f;
+  t.round = !(roundness < 1.0f);
+  const float a = angle * 3.14159265358979323846f / 180.0f;
   t.cs = std::cos(a);
   t.sn = std::sin(a);
-  t.inv_round = 1.0f / p.roundness;
+  t.inv_round = 1.0f / roundness;
   return t;
 }
+
+inline TipShape tip_of(const StrokeParams &p) { return tip_with(p.angle, p.roundness); }
 
 inline void dab_row(float *__restrict row, int x0, int n, float cx, float dy, float r, float inner, float den,
                     float flow, const TipShape &tip) {

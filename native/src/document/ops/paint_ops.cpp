@@ -134,6 +134,24 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     }
     p.dabs[i] = static_cast<float>(d);
   }
+  if (has_field(args, "dab_shapes")) {
+    const Json &shapes = args.at("dab_shapes");
+    if (!shapes.is_array() || shapes.size() != dabs.size() * 2) {
+      fail(StatusCode::InvalidArgument, "dab_shapes must hold 4 numbers per dab [size, flow, angle, roundness, ...]");
+    }
+    static const double lo[4] = {0.01, 0.0, -360.0, 0.01};
+    static const double hi[4] = {1.0, 1.0, 360.0, 1.0};
+    p.shapes.resize(shapes.size());
+    for (std::size_t i = 0; i < shapes.size(); ++i) {
+      const Json &v = shapes[i];
+      const double d = v.is_number() ? v.get<double>() : -1.0e9;
+      if (!(d >= lo[i % 4] && d <= hi[i % 4])) {
+        fail(StatusCode::InvalidArgument,
+             "dab_shapes: size and roundness in 0.01..1, flow in 0..1, angle in -360..360");
+      }
+      p.shapes[i] = static_cast<float>(d);
+    }
+  }
   return p;
 }
 

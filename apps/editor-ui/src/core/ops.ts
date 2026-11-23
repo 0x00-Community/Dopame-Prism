@@ -60,6 +60,7 @@ export interface OpArgs {
     readonly flow: number
     readonly clip: Rect | null
     readonly dabs: readonly number[]
+    readonly dab_shapes?: readonly number[]
   } & Channel
   'fill.apply': { readonly color: Rgba; readonly rect?: Rect } & Channel
   'fill.flood': {

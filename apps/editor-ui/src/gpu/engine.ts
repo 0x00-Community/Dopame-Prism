@@ -23,6 +23,7 @@ const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0
 
 interface PendingStamp {
   dabs: number[]
+  shapes: number[]
   rect: Rect | null
 }
 
@@ -54,6 +55,7 @@ export class DocGpu implements DisplayBackend {
   #selBounds: Rect | null = null
   #metaBuffer: GPUBuffer
   #dabBuffer: GPUBuffer
+  #shapeBuffer: GPUBuffer
   readonly #stampUniform: GPUBuffer
   readonly #compositeUniform: GPUBuffer
   readonly #bakeUniform: GPUBuffer
@@ -68,7 +70,7 @@ export class DocGpu implements DisplayBackend {
   #adjust: { id: string; adj: Adjustment } | null = null
   readonly #filter: FilterPass
   #strokeRect: Rect | null = null
-  #pending: PendingStamp = { dabs: [], rect: null }
+  #pending: PendingStamp = { dabs: [], shapes: [], rect: null }
   #dirty: Rect | null = null
   #context: GPUCanvasContext | null = null
   #canvas: HTMLCanvasElement | null = null
@@ -93,6 +95,7 @@ export class DocGpu implements DisplayBackend {
     this.#strokes = new StrokeBuffer(device, width, height, this.#layers.geometry.tilesX[0]!, this.#layers.geometry.tilesY[0]!)
     this.#metaBuffer = device.createBuffer({ label: 'metas', size: META_STRIDE * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    this.#shapeBuffer = device.createBuffer({ label: 'dab shapes', size: 16 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#stampUniform = uniform('stamp', 80)
     this.#compositeUniform = uniform('composite', COMPOSITE_PARAMS.size)
@@ -353,6 +356,7 @@ export class DocGpu implements DisplayBackend {
     this.#selection.destroy()
     this.#metaBuffer.destroy()
     this.#dabBuffer.destroy()
+    this.#shapeBuffer.destroy()
   }
 
   #createSelection(width: number, height: number): GPUTexture {
@@ -641,10 +645,10 @@ export class DocGpu implements DisplayBackend {
     }
     this.#strokeStyle = style
     this.#strokeRect = null
-    this.#pending = { dabs: [], rect: null }
+    this.#pending = { dabs: [], shapes: [], rect: null }
   }
 
-  addDabs(dabs: readonly number[]): void {
+  addDabs(dabs: readonly number[], shapes?: readonly number[]): void {
     const stroke = this.#strokeStyle
     if (!stroke || dabs.length === 0) return
     const r = Math.max(stroke.size / 2, 0.5)
@@ -656,6 +660,8 @@ export class DocGpu implements DisplayBackend {
       const x = dabs[i]!
       const y = dabs[i + 1]!
       this.#pending.dabs.push(x, y)
+      if (shapes) this.#pending.shapes.push(shapes[i * 2]!, shapes[i * 2 + 1]!, shapes[i * 2 + 2]!, shapes[i * 2 + 3]!)
+      else this.#pending.shapes.push(1, 1, 0, 1)
       x0 = Math.min(x0, x - r)
       y0 = Math.min(y0, y - r)
       x1 = Math.max(x1, x + r)
@@ -859,7 +865,7 @@ export class DocGpu implements DisplayBackend {
 
   #encodeSmudge(encoder: GPUCommandEncoder, stroke: StrokeStyle, smudge: Smudge): void {
     const pending = this.#pending
-    this.#pending = { dabs: [], rect: null }
+    this.#pending = { dabs: [], shapes: [], rect: null }
     const slot = this.#activeId ? this.#slots.get(this.#activeId) : undefined
     if (slot === undefined || pending.dabs.length === 0) return
     const device = this.engine.device
@@ -897,7 +903,7 @@ export class DocGpu implements DisplayBackend {
       const empty = box.w <= 0 || box.h <= 0
       if (empty && smudge.started) continue
       if (!empty && this.#layers.ensure(slot, box, this.width, this.height).length > 0) {
-        this.#pending = { dabs: pending.dabs.slice(i * 2), rect: pending.rect }
+        this.#pending = { dabs: pending.dabs.slice(i * 2), shapes: pending.shapes.slice(i * 4), rect: pending.rect }
         if (!smudge.wait && this.#activeId) {
           let need = box
           for (let j = i + 1; j < count; j++) {
@@ -964,7 +970,7 @@ export class DocGpu implements DisplayBackend {
     }
     const pending = this.#pending
     if (!stroke || pending.dabs.length === 0 || !pending.rect) {
-      this.#pending = { dabs: [], rect: null }
+      this.#pending = { dabs: [], shapes: [], rect: null }
       return
     }
     const device = this.engine.device
@@ -977,6 +983,12 @@ export class DocGpu implements DisplayBackend {
       this.#dabBuffer = device.createBuffer({ label: 'dabs', size: Math.max(bytes, this.#dabBuffer.size * 2), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     }
     device.queue.writeBuffer(this.#dabBuffer, 0, new Float32Array(pending.dabs))
+    const shapeBytes = count * 16
+    if (this.#shapeBuffer.size < shapeBytes) {
+      this.#retired.push(this.#shapeBuffer)
+      this.#shapeBuffer = device.createBuffer({ label: 'dab shapes', size: Math.max(shapeBytes, this.#shapeBuffer.size * 2), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    }
+    device.queue.writeBuffer(this.#shapeBuffer, 0, new Float32Array(pending.shapes))
     const r = Math.max(stroke.size / 2, 0.5)
     const inner = Math.min(stroke.hardness, Math.max(0, 1 - 1 / r))
     const clip = stroke.clip ?? { x: 0, y: 0, w: this.width, h: this.height }
@@ -989,6 +1001,7 @@ export class DocGpu implements DisplayBackend {
     f[8] = inner
     f[9] = stroke.flow
     i.set([Math.floor(clip.x), Math.floor(clip.y), Math.ceil(clip.x + clip.w), Math.ceil(clip.y + clip.h)], 10)
+    f[14] = stroke.hardness
     const roundness = stroke.roundness ?? 1
     const angle = ((stroke.angle ?? 0) * Math.PI) / 180
     f.set([Math.fround(Math.cos(Math.fround(angle))), Math.fround(Math.sin(Math.fround(angle))), 1 / roundness, roundness < 1 ? 0 : 1], 16)
@@ -1004,6 +1017,7 @@ export class DocGpu implements DisplayBackend {
           { binding: 1, resource: { buffer: this.#dabBuffer, size: bytes } },
           { binding: 2, resource: { buffer: this.#stampUniform } },
           { binding: 3, resource: { buffer: this.#strokes.table } },
+          { binding: 4, resource: { buffer: this.#shapeBuffer, size: shapeBytes } },
         ],
       }),
     )
@@ -1011,7 +1025,7 @@ export class DocGpu implements DisplayBackend {
     pass.end()
     this.#strokeRect = union(this.#strokeRect, rect)
     this.markDirty(rect)
-    this.#pending = { dabs: [], rect: null }
+    this.#pending = { dabs: [], shapes: [], rect: null }
   }
 
   #encodeComposite(encoder: GPUCommandEncoder): void {

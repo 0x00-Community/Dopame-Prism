@@ -49,6 +49,7 @@ export interface StrokeCommit {
   readonly flow: number
   readonly clip: Rect | null
   readonly dabs: readonly number[]
+  readonly dab_shapes?: readonly number[]
 }
 
 export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean): void {
