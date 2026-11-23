@@ -215,6 +215,14 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       put32(4);
       put32(layer.protect);
     }
+    for (const PsdBlock &b : layer.blocks) {
+      x.insert(x.end(), {'8', 'B', 'I', 'M'});
+      x.insert(x.end(), b.key.begin(), b.key.end());
+      const std::uint32_t padded = (static_cast<std::uint32_t>(b.data.size()) + 3) & ~3u;
+      put32(padded);
+      x.insert(x.end(), b.data.begin(), b.data.end());
+      x.resize(x.size() + (padded - b.data.size()), 0);
+    }
     if (layer.section != PsdSection::None) {
       x.insert(x.end(), {'8', 'B', 'I', 'M', 'l', 's', 'c', 't'});
       put32(12);

@@ -245,5 +245,6 @@ TEST(adjustment_layer_ops_and_refusals) {
 
   Call exported = env.call("document.export", {{"document_id", d.id}, {"format", "psd"}});
   REQUIRE(exported.ok());
-  CHECK(exported.result()["export_report"]["lost"].dump().find("adjustment layer") != std::string::npos);
+  CHECK(exported.result()["export_report"]["lost"].dump().find("adjustment layer") == std::string::npos);
+  CHECK(exported.result()["export_report"]["preserved"].dump().find("adjustment layers") != std::string::npos);
 }

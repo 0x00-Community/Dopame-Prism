@@ -24,6 +24,13 @@ struct PsdMask {
   std::vector<std::uint8_t> bytes;
 };
 
+struct PsdBlock {
+  std::string key;
+  std::vector<std::uint8_t> data;
+};
+
+bool psd_kept_block(const std::string &key);
+
 struct PsdLayer {
   std::string name;
   IRect rect;
@@ -39,6 +46,7 @@ struct PsdLayer {
   bool has_mask = false;
   PsdMask mask;
   std::vector<std::string> blocks;
+  std::vector<PsdBlock> kept;
 };
 
 struct PsdResource {
@@ -83,6 +91,7 @@ struct PsdOutLayer {
   std::uint8_t mask_default = 255;
   bool mask_disabled = false;
   PsdRows mask;
+  std::vector<PsdBlock> blocks;
 };
 
 using PsdSink = std::function<void(const std::uint8_t *data, std::size_t size)>;

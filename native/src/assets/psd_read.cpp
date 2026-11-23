@@ -227,6 +227,8 @@ void parse_extra(Reader &r, std::size_t end, PsdLayer &layer, bool wide_file) {
       layer.fill = r.u8();
     } else if (key == "lspf" && len >= 4) {
       layer.protect = r.u32();
+    } else if (psd_kept_block(key)) {
+      layer.kept.push_back({key, std::vector<std::uint8_t>(r.at(start), r.at(start) + len)});
     }
     r.seek(start + len);
     if ((len & 1) != 0 && r.pos() < end && r.pos() + 4 <= r.size() && std::memcmp(r.at(r.pos()), "8B", 2) != 0) {
@@ -524,6 +526,12 @@ bool psd_dimensions(const std::uint8_t *data, std::size_t size, int &width, int 
   height = static_cast<int>(r.u32());
   width = static_cast<int>(r.u32());
   return width > 0 && height > 0 && width <= kMaxPsdSide && height <= kMaxPsdSide;
+}
+
+bool psd_kept_block(const std::string &key) {
+  static const char *const kKeys[] = {"levl", "curv", "brit", "hue2", "blnc", "vibA", "expA", "mixr", "selc", "thrs",
+                                      "post", "nvrt", "phfl", "blwh", "grdm", "CgEd", "SoCo", "GdFl", "lfx2", "lmfx"};
+  return std::any_of(std::begin(kKeys), std::end(kKeys), [&](const char *k) { return key == k; });
 }
 
 std::vector<std::uint8_t> psd_icc(const std::uint8_t *data, std::size_t size) {

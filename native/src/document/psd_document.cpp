@@ -3,6 +3,7 @@
 #include "editor/endian.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
+#include "editor/psd_layers.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -291,6 +292,8 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   }
   std::vector<std::string> open;
   int pixel_layers = 0;
+  int adjustments = 0;
+  int fills = 0;
   int masks = 0;
   int groups = 0;
   for (std::size_t k = 0; k < psd.layers.size(); ++k) {
@@ -336,9 +339,40 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       continue;
     }
     const std::string name = quoted(l.name);
-    const std::string adjustment = adjustment_kind(l);
+    const PsdAdjustImport adj = adjust_from_psd(l.kept);
+    if (adj.found && adj.ok) {
+      Layer layer = new_layer(l.name);
+      layer.parent = open.empty() ? "" : open.back();
+      layer.visible = l.visible;
+      layer.opacity = l.opacity / 255.0;
+      layer.locks = locks_from_protect(l.protect);
+      layer.clipped = l.clipping;
+      layer.adjust = adj.params;
+      if (!blend_from_key(l.blend_key, layer.blend)) {
+        report.degraded("adjustment layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
+      }
+      LayerMask mask;
+      mask.value = l.has_mask ? l.mask.default_color : 255;
+      mask.enabled = !l.has_mask || !l.mask.disabled;
+      mask.generation = ++generation_clock;
+      if (l.has_mask) {
+        mask.grid = mask_from_bytes(w, h, mask.value, l.mask.rect, l.mask.bytes.data(),
+                                    static_cast<std::size_t>(l.mask.rect.w), pool);
+        layer.mask = std::move(mask);
+      } else {
+        layer.mask = make_layer_mask(MaskSource::RevealAll, nullptr, w, h, pool);
+      }
+      for (const std::string &note : adj.notes) {
+        report.degraded("adjustment layer " + name + " (" + adj.name + "): " + note);
+      }
+      state.layers.push_back(std::move(layer));
+      ++adjustments;
+      continue;
+    }
+    const std::string adjustment = adj.found ? adj.name : adjustment_kind(l);
     if (!adjustment.empty()) {
-      report.lost("adjustment layer " + name + " (" + adjustment + ")");
+      report.lost("adjustment layer " + name + " (" + adjustment + (adj.notes.empty() ? "" : ", " + adj.notes.front()) +
+                  ")");
       continue;
     }
     Layer layer = new_layer(l.name);
@@ -373,8 +407,17 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     if (has_block(l, {"SoLd", "PlLd", "SoLE"})) {
       report.degraded("smart object " + name + " imported as pixels");
     }
-    if (has_block(l, {"SoCo", "GdFl", "PtFl"})) {
-      report.degraded("fill layer " + name + " imported as pixels");
+    const PsdFillImport fill = fill_from_psd(l.kept);
+    if (fill.found && fill.ok) {
+      layer.fill_layer = fill.spec;
+      layer.raster = render_fill_layer(fill.spec, w, h, pool);
+      for (const std::string &note : fill.notes) {
+        report.degraded("fill layer " + name + ": " + note);
+      }
+      ++fills;
+    } else if (has_block(l, {"SoCo", "GdFl", "PtFl"})) {
+      report.degraded("fill layer " + name + " imported as pixels" +
+                      (fill.notes.empty() ? std::string() : " (" + fill.notes.front() + ")"));
     }
     if (has_block(l, {"vmsk", "vsms"})) {
       report.degraded("layer " + name + ": vector mask ignored");
@@ -399,6 +442,12 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     state.layers.insert(state.layers.begin(), new_layer("Layer 1"));
   }
   report.preserved(std::to_string(pixel_layers) + " layers with names, positions, opacity, visibility and blend modes");
+  if (adjustments > 0) {
+    report.preserved(std::to_string(adjustments) + " adjustment layers");
+  }
+  if (fills > 0) {
+    report.preserved(std::to_string(fills) + " fill layers");
+  }
   if (masks > 0) {
     report.preserved(std::to_string(masks) + " layer masks");
   }
@@ -422,6 +471,8 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     }
   }
   int groups = 0;
+  int adjust_layers = 0;
+  int fill_layers = 0;
   auto attach_mask = [&](PsdOutLayer &o, const Layer &layer) {
     if (!layer.mask) {
       return;
@@ -461,7 +512,27 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       continue;
     }
     if (layer.adjust) {
-      report.lost("adjustment layer " + quoted(layer.name) + " (its effect is in the merged image)");
+      std::vector<std::string> notes;
+      std::vector<PsdBlock> blocks = adjust_to_psd(*layer.adjust, notes);
+      if (blocks.empty()) {
+        report.lost("adjustment layer " + quoted(layer.name) + " (" + (notes.empty() ? "" : notes.front()) +
+                    "; its effect is in the merged image)");
+        continue;
+      }
+      PsdOutLayer a;
+      a.name = layer.name;
+      a.visible = layer.visible;
+      a.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
+      a.blend_key = key_from_blend(layer.blend);
+      a.clipping = layer.clipped;
+      a.protect = protect_from_locks(layer.locks);
+      a.blocks = std::move(blocks);
+      attach_mask(a, layer);
+      for (const std::string &note : notes) {
+        report.degraded("adjustment layer " + quoted(layer.name) + ": " + note);
+      }
+      out.push_back(std::move(a));
+      ++adjust_layers;
       continue;
     }
     PsdOutLayer o;
@@ -489,7 +560,8 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       report.degraded("shape layer " + quoted(layer.name) + " saved as pixels");
     }
     if (layer.fill_layer) {
-      report.degraded("fill layer " + quoted(layer.name) + " saved as pixels");
+      o.blocks = fill_to_psd(*layer.fill_layer);
+      ++fill_layers;
     }
     out.push_back(std::move(o));
   }
@@ -535,6 +607,12 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   }
   if (state.profile) {
     report.preserved("the color profile " + state.profile->name);
+  }
+  if (adjust_layers > 0) {
+    report.preserved(std::to_string(adjust_layers) + " adjustment layers");
+  }
+  if (fill_layers > 0) {
+    report.preserved(std::to_string(fill_layers) + " fill layers");
   }
   if (state.paths.size() > 0) {
     report.preserved(std::to_string(std::min<std::size_t>(state.paths.size(), 998)) + " paths");

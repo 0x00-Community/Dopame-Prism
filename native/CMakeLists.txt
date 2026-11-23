@@ -72,6 +72,7 @@ add_library(editor_io STATIC
   src/assets/image_codec.cpp
   src/assets/journal.cpp
   src/assets/png_codec.cpp
+  src/assets/psd_descriptor.cpp
   src/assets/psd_read.cpp
   src/assets/psd_rle.cpp
   src/assets/psd_text.cpp
@@ -101,6 +102,7 @@ add_library(editor_document STATIC
   src/document/layer_tree.cpp
   src/document/path.cpp
   src/document/psd_document.cpp
+  src/document/psd_layers.cpp
   src/document/recovery.cpp
   src/document/shape_args.cpp
   src/document/style_args.cpp
@@ -167,6 +169,7 @@ add_executable(editor_tests
   tests/test_assets.cpp
   tests/test_filter.cpp
   tests/test_psd.cpp
+  tests/test_psd_layers.cpp
   tests/test_recovery.cpp
   tests/test_adjust_layers.cpp
   tests/test_styles.cpp

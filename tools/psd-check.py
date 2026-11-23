@@ -2,6 +2,7 @@
 # Cross-checks the worker's PSD import/export against psd-tools (an independent decoder).
 #   psd-check.py <editor-worker> import <file.psd>...     worker layers vs psd-tools layers
 #   psd-check.py <editor-worker> roundtrip <file.psd>...  also export PSD from the worker and read it back with psd-tools
+#   psd-check.py <editor-worker> layers                   adjustment and fill layers made in the worker, read by psd-tools
 import hashlib
 import json
 import struct
@@ -10,6 +11,7 @@ import sys
 import tempfile
 
 import numpy as np
+from attr import astuple
 from psd_tools import PSDImage
 
 MAGIC = 0x31465044
@@ -133,9 +135,103 @@ def compare_layers(w, psd, doc, all_nodes, label):
     return problems
 
 
+SELECTIVE = [[(-40 + 3 * (r * 4 + k)) if (-40 + 3 * (r * 4 + k)) <= 40 else 0 for k in range(4)] for r in range(9)]
+LAYER_CASES = [
+    ('levels', {'in_black': 12, 'in_white': 230, 'gamma': 1.35, 'out_black': 5, 'out_white': 250},
+     lambda l: (tuple(astuple(l.master))[:5], (12, 230, 5, 250, 135))),
+    ('curves', {'points': [[0, 10], [64, 40], [128, 160], [200, 230], [255, 250]]},
+     lambda l: ([tuple(p) for p in l.data.data[0]], [(10, 0), (40, 64), (160, 128), (230, 200), (250, 255)])),
+    ('brightness_contrast', {'brightness': -37, 'contrast': 64},
+     lambda l: ((l.brightness, l.contrast, l.use_legacy), (-37, 64, False))),
+    ('hue_saturation', {'hue': -120, 'saturation': 35, 'lightness': -20},
+     lambda l: ((tuple(l.master), l.enable_colorization), ((-120, 35, -20), 0))),
+    ('color_balance', {'shadow_r': 10, 'shadow_g': -20, 'shadow_b': 30, 'mid_r': -40, 'mid_g': 50, 'mid_b': -60,
+                       'high_r': 70, 'high_g': -80, 'high_b': 90, 'preserve': 0},
+     lambda l: ((tuple(l.shadows), tuple(l.midtones), tuple(l.highlights), l.luminosity),
+                ((10, -20, 30), (-40, 50, -60), (70, -80, 90), 0))),
+    ('vibrance', {'vibrance': 45, 'saturation': -15}, lambda l: ((l.vibrance, l.saturation), (45, -15))),
+    ('exposure', {'exposure': 1.25, 'offset': -0.05, 'gamma': 0.8},
+     lambda l: ((round(l.exposure, 4), round(l.exposure_offset, 4), round(l.gamma, 4)), (1.25, -0.05, 0.8))),
+    ('channel_mixer', {'red_r': 80, 'red_g': 20, 'red_b': 0, 'red_c': 5, 'monochrome': 0},
+     lambda l: ((l.monochrome, list(l.data)[:5]), (0, [80, 20, 0, 0, 5]))),
+    ('selective_color', dict({'relative': 0}, **{f'{r}_{k}': SELECTIVE[i][j] for i, r in enumerate(
+        ['reds', 'yellows', 'greens', 'cyans', 'blues', 'magentas', 'whites', 'neutrals', 'blacks'])
+        for j, k in enumerate('cmyk')}),
+     lambda l: ((l.method, [list(p) for p in l.data[1:]]), (1, SELECTIVE))),
+    ('threshold', {'level': 77}, lambda l: (l.threshold, 77)),
+    ('posterize', {'levels': 6}, lambda l: (l.posterize, 6)),
+    ('invert', {}, lambda l: (l.kind, 'invert')),
+    ('photo_filter', {'filter_r': 10, 'filter_g': 120, 'filter_b': 240, 'density': 60, 'preserve': 0},
+     lambda l: ((l.color_space, tuple(l.color_components)[:3], l.density, l.luminosity), (0, (2570, 30840, 61680), 60, 0))),
+    ('black_white', {'reds': 10, 'yellows': 90, 'greens': -30, 'cyans': 150, 'blues': 0, 'magentas': 250},
+     lambda l: ((l.red, l.yellow, l.green, l.cyan, l.blue, l.magenta), (10, 90, -30, 150, 0, 250))),
+    ('gradient_map', {'from_r': 20, 'from_g': 0, 'from_b': 90, 'to_r': 250, 'to_g': 220, 'to_b': 10},
+     lambda l: ([(s.location, tuple(s.color)[:3]) for s in l.color_stops], [(0, (5140, 0, 23130)), (4096, (64250, 56540, 2570))])),
+]
+
+
+def check_layers(w):
+    import math
+    d, _ = w.call('document.create', {'width': 32, 'height': 24})
+    doc = d['document_id']
+    rev = 0
+
+    def commit(ops):
+        nonlocal rev
+        tx = {'schema_version': '1.0', 'transaction_id': f't{rev}', 'document_id': doc, 'expected_revision': rev,
+              'origin': 'human', 'label': 'psd-check', 'operations': ops,
+              'policy': {'principal': 'user', 'scopes': ['document:write'], 'approved': True}}
+        w.call('edit.commit', {'document_id': doc, 'transaction': tx})
+        rev += 1
+
+    for kind, args, _ in LAYER_CASES:
+        a = dict(args, kind=kind)
+        if kind == 'curves':
+            a['lut'] = list(range(256))
+        commit([{'op': 'adjustment.create', 'args': dict(a, name=kind)}])
+    commit([{'op': 'fill_layer.create', 'args': {'name': 'solid', 'fill': {'kind': 'solid', 'color': [12, 200, 99]}}}])
+    commit([{'op': 'fill_layer.create', 'args': {'name': 'gradient', 'fill': {
+        'kind': 'gradient', 'from': [255, 0, 0], 'to': [0, 0, 255], 'style': 'radial', 'angle': 30, 'scale': 80}}}])
+    exported, _ = w.call('document.export', {'document_id': doc, 'format': 'psd'})
+    out = tempfile.NamedTemporaryFile(suffix='.psd', delete=False)
+    out.write(w.download(exported['asset_id'], exported['size']))
+    out.close()
+    psd = PSDImage.open(out.name)
+    by_name = {l.name: l for l in psd}
+    problems = []
+    for kind, _, check in LAYER_CASES:
+        layer = by_name.get(kind)
+        if layer is None or layer.kind == 'pixel':
+            problems.append(f'{kind}: psd-tools sees {layer.kind if layer else "nothing"}')
+            continue
+        got, want = check(layer)
+        status = 'OK  ' if got == want else 'FAIL'
+        if got != want:
+            problems.append(f'{kind}: {got} != {want}')
+        print(f'{status} {kind:20} psd-tools {type(layer).__name__}: {got}')
+    solid = by_name['solid']
+    color = {k.decode().strip(): v for k, v in solid.data.items()} if hasattr(solid, 'data') else {}
+    print(f'{"OK  " if solid.kind == "solidcolorfill" and color == {"Rd": 12.0, "Grn": 200.0, "Bl": 99.0} else "FAIL"} solid '
+          f'{" " * 15}psd-tools {type(solid).__name__}: {color}')
+    if solid.kind != 'solidcolorfill' or color != {'Rd': 12.0, 'Grn': 200.0, 'Bl': 99.0}:
+        problems.append(f'solid fill: {solid.kind} {color}')
+    grad = by_name['gradient']
+    got = (grad.kind, round(grad.angle, 3), grad.gradient_kind)
+    print(f'{"OK  " if got == ("gradientfill", 30.0, "Radial") else "FAIL"} gradient {" " * 12}psd-tools {type(grad).__name__}: {got}')
+    if got != ('gradientfill', 30.0, 'Radial'):
+        problems.append(f'gradient fill: {got}')
+    print(f'{len(LAYER_CASES) + 2 - len(problems)}/{len(LAYER_CASES) + 2} passed')
+    return problems
+
+
 def main():
     worker_path, mode, files = sys.argv[1], sys.argv[2], sys.argv[3:]
     w = Worker(worker_path)
+    if mode == 'layers':
+        problems = check_layers(w)
+        w.proc.stdin.close()
+        w.proc.wait()
+        sys.exit(1 if problems else 0)
     failed = 0
     for path in files:
         name = path.split('/')[-1]

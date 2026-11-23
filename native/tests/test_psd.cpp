@@ -349,7 +349,7 @@ TEST(psd_import_maps_groups_and_reports_unsupported_content) {
     CHECK(state.layers[3].blend == BlendMode::Normal);
     CHECK(check_tree(state).empty());
     CHECK(mentions(report["preserved"], "1 layer groups"));
-    CHECK(mentions(report["lost"], "adjustment layer 'Levels 1' (Levels)"));
+    CHECK(mentions(report["lost"], "adjustment layer 'Levels 1' (Levels, unreadable"));
     CHECK(mentions(report["degraded"], "type layer 'Title' imported as pixels"));
     CHECK(!mentions(report["degraded"], "clipping"));
     CHECK(state.layers.back().clipped); // "Clipped" keeps its clipping mask
