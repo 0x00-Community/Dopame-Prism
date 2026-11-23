@@ -548,6 +548,17 @@ void op_layer_locks_set(OpContext &c, const Json &op, const Json &args) {
   c.state.layers[idx].locks = locks;
 }
 
+// Layer > Create / Release Clipping Mask (protocol §6.3).
+void op_layer_clip_set(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  Layer &layer = c.state.layers[idx];
+  const bool clipped = get_bool(args, "clipped");
+  if (clipped && layer.group) {
+    fail(StatusCode::Unsupported, "a group cannot be clipped in this version");
+  }
+  layer.clipped = clipped;
+}
+
 void op_layer_visibility_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   c.state.layers[idx].visible = get_bool(args, "visible");
@@ -605,6 +616,8 @@ void add_layer_ops(OpTable &table) {
           {"layer.opacity.set",
            [](OpContext &c, const Json &op, const Json &args) { op_layer_opacity_set(c, op, args); }, false},
           {"layer.merge", [](OpContext &c, const Json &op, const Json &args) { op_layer_merge(c, op, args); }, false},
+          {"layer.clip.set", [](OpContext &c, const Json &op, const Json &args) { op_layer_clip_set(c, op, args); },
+           false},
           {"layer.locks.set", [](OpContext &c, const Json &op, const Json &args) { op_layer_locks_set(c, op, args); },
            false},
           {"layer.visibility.set",

@@ -1556,6 +1556,20 @@ export function commitTransform(): void {
   })
 }
 
+// Layer > Create / Release Clipping Mask (⌥⌘G): toggles the active layer's clipping
+// to the layer below.
+export function toggleClippingMask(): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer) return
+  if (layer.kind === 'group') {
+    store.set({ status: 'Could not create the clipping mask because the layer is a group.' })
+    return
+  }
+  const clipped = !layer.clipped
+  void guarded(() => doc.commit(clipped ? 'Create Clipping Mask' : 'Release Clipping Mask', [op('layer.clip.set', layer.id, { clipped })])).finally(() => viewport.invalidate())
+}
+
 export function nudge(dx: number, dy: number): void {
   const doc = store.doc
   if (!doc || lockBlocks(doc, ['position'], 'use the move tool')) return

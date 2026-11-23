@@ -30,6 +30,9 @@ struct CompositeLayer {
   std::uint8_t mask_value = 255;
   CompositeOp op = CompositeOp::Layer;
   bool isolated = false;
+  // A clipped layer's entries: blended as if the group so far were opaque, keeping its
+  // alpha (source-atop), so they show only where the clipping base has pixels.
+  bool atop = false;
   std::size_t index = 0;
   const AdjustParams *adjust = nullptr;
 };

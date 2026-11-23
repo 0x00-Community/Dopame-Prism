@@ -140,6 +140,7 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'New Group', run: () => actions.groupLayer(true), disabled: !hasDoc },
         { label: 'Group Layers', keys: '⌘G', run: () => actions.groupLayer(), disabled: !hasDoc },
         { label: 'Ungroup Layers', keys: '⇧⌘G', run: actions.ungroupLayer, disabled: store.doc?.activeLayer?.kind !== 'group' },
+        { label: store.doc?.activeLayer?.clipped ? 'Release Clipping Mask' : 'Create Clipping Mask', keys: '⌥⌘G', run: actions.toggleClippingMask, disabled: !hasDoc || store.doc?.activeLayer?.kind === 'group' },
         'separator',
         {
           label: 'Layer Style',

@@ -77,6 +77,7 @@ struct PsdOutLayer {
   std::uint8_t fill = 255;   // written as an iOpa block when below 255
   std::uint32_t protect = 0; // written as an lspf block when not 0
   std::string blend_key = "norm";
+  bool clipping = false;
   PsdRows rgba;
   bool has_mask = false;
   IRect mask_rect;

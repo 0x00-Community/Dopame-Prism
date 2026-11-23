@@ -309,6 +309,7 @@ Reply Kernel::recover(const Json &payload) {
         node.contains("parent_id") && node.at("parent_id").is_string() ? node.at("parent_id").get<std::string>() : "";
     const std::string blend = node.at("blend_mode").get<std::string>();
     layer.pass_through = blend == "pass-through";
+    layer.clipped = node.value("clipped", false);
     BlendMode mode = BlendMode::Normal;
     parse_blend_mode(blend, mode);
     layer.blend = mode;

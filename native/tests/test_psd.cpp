@@ -351,7 +351,9 @@ TEST(psd_import_maps_groups_and_reports_unsupported_content) {
     CHECK(mentions(report["preserved"], "1 layer groups"));
     CHECK(mentions(report["lost"], "adjustment layer 'Levels 1' (Levels)"));
     CHECK(mentions(report["degraded"], "type layer 'Title' imported as pixels"));
-    CHECK(mentions(report["degraded"], "clipping mask ignored"));
+    CHECK(!mentions(report["degraded"], "clipping"));
+    CHECK(state.layers.back().clipped); // "Clipped" keeps its clipping mask
+    CHECK_EQ(state.layers.back().name, std::string("Clipped"));
     CHECK(mentions(report["degraded"], "blend mode 'vLit' replaced by Normal"));
     CHECK(mentions(report["degraded"], "pixels outside the canvas cropped"));
     CHECK_EQ(mentions(report["degraded"], "16-bit channels converted to 8-bit"), depth == 16);

@@ -51,6 +51,9 @@ struct Layer {
   std::optional<FillLayerSpec> fill_layer; // a fill layer: pixels rendered over the canvas from this spec
   std::uint64_t fill_layer_version = 0;
   std::uint8_t locks = 0; // kLock* bits (protocol §5.14)
+  // Clipping mask: drawn only where the base below it (the nearest unclipped sibling)
+  // has pixels (protocol §6.3).
+  bool clipped = false;
 };
 
 // Layer locks, Photoshop's four: transparent pixels, image pixels, position, all.

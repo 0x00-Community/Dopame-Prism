@@ -1986,3 +1986,17 @@ button.small {
   justify-content: center;
   padding-bottom: 4px;
 }
+
+/* Layers panel: clipping masks */
+.clip-arrow {
+  width: 14px;
+  flex: none;
+  color: #c8c8c8;
+  font-size: 13px;
+  text-align: center;
+}
+
+.layer-name.clip-base {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

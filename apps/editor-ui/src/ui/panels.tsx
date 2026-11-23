@@ -63,6 +63,15 @@ function drag(el: HTMLElement | null, first: PointerEvent | React.PointerEvent, 
   window.addEventListener('pointerup', up)
 }
 
+
+// The base of a clipping group: the next sibling up is clipped (Photoshop underlines it).
+function isClipBase(nodes: readonly LayerNode[], node: LayerNode): boolean {
+  const i = nodes.indexOf(node)
+  for (let j = i + 1; j < nodes.length; j++) {
+    if (nodes[j]!.parent_id === node.parent_id) return !!nodes[j]!.clipped && nodes[j]!.kind !== 'group'
+  }
+  return false
+}
 export function ColorPanel() {
   const fg = useApp((s) => s.fg)
   const [h, s, v] = rgbToHsv(fg)
@@ -684,6 +693,11 @@ export function LayersPanel() {
                 {node.visible ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
               </span>
               {row.depth > 0 ? <span className="layer-indent" style={{ width: row.depth * 18 }} /> : null}
+              {node.clipped ? (
+                <span className="clip-arrow" title="Clipped to the layer below (Layer > Release Clipping Mask)">
+                  ↳
+                </span>
+              ) : null}
               {group ? (
                 <>
                   <span className="layer-disclosure" title={collapsed.has(node.id) ? 'Expand group' : 'Collapse group'} onPointerDown={() => toggle(node.id)}>
@@ -764,7 +778,7 @@ export function LayersPanel() {
                   }}
                 />
               ) : (
-                <span className="layer-name">{node.name}</span>
+                <span className={isClipBase(doc!.layers, node) ? 'layer-name clip-base' : 'layer-name'}>{node.name}</span>
               )}
               {hasEffects(node.style) ? (
                 <span className="layer-fx" title="Layer style. Double-click to edit it" onDoubleClick={(e) => {

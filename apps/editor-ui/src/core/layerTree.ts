@@ -222,23 +222,70 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     while (start > 0 && inside(start - 1, n.id)) start--
     begins.set(start, [...(begins.get(start) ?? []), i])
   })
+  // Clipping groups, as the worker's composite_program: an unclipped base and the
+  // clipped siblings right above it composite as an isolated group with the base's mode
+  // and opacity; the base draws at Normal, the clipped layers source-atop.
+  const baseOf = new Map<number, number>()
+  const runEnd = new Map<number, number>()
+  const siblings = new Map<string | null, number[]>()
+  nodes.forEach((n, i) => siblings.set(n.parent_id, [...(siblings.get(n.parent_id) ?? []), i]))
+  for (const s of siblings.values()) {
+    for (let p = 0; p < s.length; p++) {
+      if (nodes[s[p]!]!.clipped) continue
+      let q = p + 1
+      while (q < s.length && nodes[s[q]!]!.clipped && !isGroup(nodes[s[q]!]!)) baseOf.set(s[q++]!, s[p]!)
+      if (q > p + 1) runEnd.set(s[p]!, s[q - 1]!)
+    }
+  }
+  const clipStarts = new Map<number, number>()
+  const clipEnds = new Map<number, number>()
+  for (const [b, last] of runEnd) {
+    if (!shown(b)) continue
+    let start = b
+    if (isGroup(nodes[b]!)) while (start > 0 && inside(start - 1, nodes[b]!.id)) start--
+    clipStarts.set(start, b)
+    clipEnds.set(last, b)
+  }
   const out: LayerDisplayMeta[] = []
   nodes.forEach((n, i) => {
-    for (const g of (begins.get(i) ?? []).sort((a, b) => b - a)) {
-      const group = nodes[g]!
-      if (shown(g)) out.push({ id: `${group.id}#begin`, visible: true, opacity: group.opacity, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: group.blend_mode !== 'pass-through' })
+    const clipBase = clipStarts.get(i)
+    let clipBegun = false
+    const beginClip = () => {
+      if (clipBase === undefined || clipBegun) return
+      clipBegun = true
+      out.push({ id: `${nodes[clipBase]!.id}#clip`, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: true })
     }
-    if (!shown(i)) return
-    if (isGroup(n)) {
-      out.push({ id: `${n.id}#end`, visible: true, opacity: n.opacity, mode: mode(n), mask: 0, maskValue: 255, op: 'end', isolated: n.blend_mode !== 'pass-through' })
+    const closeClip = () => {
+      const b = clipEnds.get(i)
+      if (b === undefined) return
+      const base = nodes[b]!
+      out.push({ id: `${base.id}#clipend`, visible: true, opacity: base.opacity, mode: mode(base), mask: 0, maskValue: 255, op: 'end', isolated: true })
+    }
+    for (const g of (begins.get(i) ?? []).sort((a, b) => b - a)) {
+      if (clipBase !== undefined && g <= clipBase) beginClip()
+      const group = nodes[g]!
+      if (shown(g)) out.push({ id: `${group.id}#begin`, visible: true, opacity: group.opacity, mode: 0, mask: 0, maskValue: 255, op: 'begin', isolated: group.blend_mode !== 'pass-through' || runEnd.has(g) })
+    }
+    beginClip()
+    const from = out.length
+    const clippedTo = baseOf.get(i)
+    if (!shown(i) || (clippedTo !== undefined && !shown(clippedTo))) {
+      closeClip()
       return
     }
+    const isBase = runEnd.has(i)
+    if (isGroup(n)) {
+      out.push({ id: `${n.id}#end`, visible: true, opacity: isBase ? 1 : n.opacity, mode: isBase ? 0 : mode(n), mask: 0, maskValue: 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase })
+      return
+    }
+    // A clipping base's opacity and mode go to its clipping group instead.
+    const layerOpacity = isBase ? 1 : n.opacity
     const adjust = isAdjustment(n) ? (adjusting?.get(n.id) ?? adjustmentOf(n)) : null
     const style = activeStyle(n)
     const effect = (channel: EffectChannel, e: { opacity: number; mode: string }): LayerDisplayMeta => ({
       id: effectId(n.id, channel),
       visible: true,
-      opacity: n.opacity * e.opacity,
+      opacity: layerOpacity * e.opacity,
       mode: BLEND_INDEX[e.mode as keyof typeof BLEND_INDEX] ?? 0,
       mask: 0,
       maskValue: 255,
@@ -250,8 +297,8 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     out.push({
       id: n.id,
       visible: n.visible,
-      opacity: n.opacity * (n.fill ?? 1),
-      mode: mode(n),
+      opacity: layerOpacity * (n.fill ?? 1),
+      mode: isBase ? 0 : mode(n),
       mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0,
       maskValue: n.mask?.default ?? 255,
       ...(adjust ? { op: 'adjust' as const, adjust } : {}),
@@ -268,6 +315,8 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       out.push(effect('bevel_highlight', { opacity: b.highlight_opacity, mode: b.highlight_mode }))
     }
     if (style?.stroke.enabled) out.push(effect('stroke', style.stroke))
+    if (clippedTo !== undefined) for (let k = from; k < out.length; k++) out[k] = { ...out[k]!, atop: true }
+    closeClip()
   })
   return out
 }

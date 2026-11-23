@@ -16,6 +16,8 @@ export interface LayerDisplayMeta {
   // 'quickmask': the Quick Mask channel shown as Photoshop's red overlay (mask pages only)
   readonly op?: 'layer' | 'begin' | 'end' | 'adjust' | 'quickmask'
   readonly isolated?: boolean
+  // a clipped layer's entry: blended source-atop (keeps the clipping group's alpha)
+  readonly atop?: boolean
   readonly adjust?: Adjustment
   // Color Overlay, applied to the layer's pixels in the shader (protocol §5.12)
   readonly overlay?: { readonly color: readonly [number, number, number]; readonly opacity: number; readonly mode: number }

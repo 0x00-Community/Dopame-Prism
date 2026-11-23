@@ -375,9 +375,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     if (has_block(l, {"lfx2", "lrFX", "lmfx"})) {
       report.lost("layer " + name + ": layer effects");
     }
-    if (l.clipping) {
-      report.degraded("layer " + name + ": clipping mask ignored");
-    }
+    layer.clipped = l.clipping;
     state.layers.push_back(std::move(layer));
     ++pixel_layers;
   }
@@ -449,6 +447,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     o.visible = layer.visible;
     o.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
     o.blend_key = key_from_blend(layer.blend);
+    o.clipping = layer.clipped;
     o.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
     o.protect = protect_from_locks(layer.locks);
     if (layer.style && layer.style->any_enabled()) {

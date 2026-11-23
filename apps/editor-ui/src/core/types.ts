@@ -66,6 +66,8 @@ export interface LayerNode {
   readonly mask?: { readonly enabled: boolean; readonly default: number; readonly generation: number; readonly stored?: Rect }
   readonly text?: import('../tools/text.ts').TextSpec
   readonly fill?: number
+  // clipped to the layer below (Layer > Create Clipping Mask, protocol §6.3)
+  readonly clipped?: boolean
   readonly style?: LayerStyleSpec
   readonly shape?: ShapeSpecWire
   // kind "fill": Layer > New Fill Layer (protocol §5.17)

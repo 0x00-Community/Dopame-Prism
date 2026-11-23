@@ -399,6 +399,19 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
         mask = nullptr;
       }
     }
+    if (entry.atop) {
+      // Clipped (source-atop): blend as if the clipping group so far were opaque where
+      // it has pixels, then give it back its own alpha.
+      thread_local std::vector<float> keep;
+      keep.assign(acc.begin() + static_cast<std::ptrdiff_t>(3 * plane), acc.end());
+      float *a = acc.data() + 3 * plane;
+      for (std::size_t i = 0; i < plane; ++i) {
+        a[i] = keep[i] > 0.0f ? 1.0f : 0.0f;
+      }
+      active.fns[li](acc.data(), sub.w, plane, sub, *tile, tx, ty, part, active.layers[li].opacity, mask);
+      std::copy(keep.begin(), keep.end(), a);
+      continue;
+    }
     active.fns[li](acc.data(), sub.w, plane, sub, *tile, tx, ty, part, active.layers[li].opacity, mask);
   }
   thread_local std::vector<std::uint8_t> q;

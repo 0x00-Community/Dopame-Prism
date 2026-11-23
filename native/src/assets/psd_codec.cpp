@@ -1125,7 +1125,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     out.key("8BIM");
     out.key(pad_key(layer.blend_key));
     out.u8(layer.opacity);
-    out.u8(0);
+    out.u8(layer.clipping ? 1 : 0);
     out.u8(static_cast<std::uint8_t>(0x08 | (layer.visible ? 0 : 0x02)));
     out.u8(0);
     out.u32(static_cast<std::uint32_t>(p.extra.size()));

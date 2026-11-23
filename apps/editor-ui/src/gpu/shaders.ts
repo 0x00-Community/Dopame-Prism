@@ -694,6 +694,11 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       }
       if (m.pad == 1u) { src = vec4<f32>(src.rgb, src.a * nm); }
     }
+    if (m.isolated == 2u) {
+      // Clipped (source-atop): blend as if the group so far were opaque, keep its alpha.
+      if (acc.a > 0.0) { acc = vec4<f32>(over(vec4<f32>(acc.rgb, 1.0), src, m.opacity, m.mode).rgb, acc.a); }
+      continue;
+    }
     acc = over(acc, src, m.opacity, m.mode);
   }
   return acc;

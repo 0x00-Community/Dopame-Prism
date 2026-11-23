@@ -145,45 +145,119 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
   for (auto &kv : begins) {
     std::sort(kv.second.begin(), kv.second.end(), std::greater<std::size_t>());
   }
+  // Clipping groups (protocol §6.3): an unclipped base and the clipped siblings right
+  // above it composite as an isolated group carrying the base's mode and opacity; the
+  // base draws at Normal and 100 %, the clipped layers source-atop. Groups are not
+  // clipped; a hidden base hides its clipped layers.
+  const std::size_t none = static_cast<std::size_t>(-1);
+  std::vector<std::size_t> base_of(state.layers.size(), none);
+  std::vector<std::size_t> run_end(state.layers.size(), none);
+  {
+    std::map<std::string, std::vector<std::size_t>> siblings;
+    for (std::size_t i = 0; i < state.layers.size(); ++i) {
+      siblings[state.layers[i].parent].push_back(i);
+    }
+    for (const auto &kv : siblings) {
+      const std::vector<std::size_t> &s = kv.second;
+      for (std::size_t p = 0; p < s.size(); ++p) {
+        if (state.layers[s[p]].clipped) {
+          continue;
+        }
+        std::size_t q = p + 1;
+        while (q < s.size() && state.layers[s[q]].clipped && !state.layers[s[q]].group) {
+          base_of[s[q]] = s[p];
+          ++q;
+        }
+        if (q > p + 1) {
+          run_end[s[p]] = s[q - 1];
+        }
+      }
+    }
+  }
+  std::map<std::size_t, std::size_t> clip_starts; // subtree start -> base
+  std::map<std::size_t, std::size_t> clip_ends;   // last clipped layer -> base
+  for (std::size_t b = 0; b < state.layers.size(); ++b) {
+    if (run_end[b] != none && effectively_visible(state, index, b)) {
+      clip_starts[state.layers[b].group ? subtree_start(state, b) : b] = b;
+      clip_ends[run_end[b]] = b;
+    }
+  }
   std::vector<CompositeLayer> out;
   for (std::size_t i = 0; i < state.layers.size(); ++i) {
+    const auto clip_start = clip_starts.find(i);
+    bool clip_begun = false;
+    auto begin_clip = [&]() {
+      if (clip_start == clip_starts.end() || clip_begun) {
+        return;
+      }
+      clip_begun = true;
+      CompositeLayer b;
+      b.op = CompositeOp::Begin;
+      b.isolated = true;
+      b.index = clip_start->second;
+      out.push_back(b);
+    };
     if (auto it = begins.find(i); it != begins.end()) {
       for (std::size_t g : it->second) {
+        if (clip_start != clip_starts.end() && g <= clip_start->second) {
+          begin_clip(); // inside any groups that also start here, around the base's own group
+        }
         if (effectively_visible(state, index, g)) {
           CompositeLayer b;
           b.op = CompositeOp::Begin;
-          b.isolated = !state.layers[g].pass_through;
+          b.isolated = !state.layers[g].pass_through || run_end[g] != none;
           b.index = g;
           out.push_back(b);
         }
       }
     }
+    begin_clip();
+    const std::size_t entries_from = out.size();
+    auto close_clip = [&]() {
+      const auto end = clip_ends.find(i);
+      if (end == clip_ends.end()) {
+        return;
+      }
+      const Layer &base = state.layers[end->second];
+      CompositeLayer e;
+      e.op = CompositeOp::End;
+      e.isolated = true;
+      e.opacity = static_cast<float>(base.opacity);
+      e.mode = base.blend;
+      e.index = end->second;
+      out.push_back(e);
+    };
     const Layer &l = state.layers[i];
-    if (!effectively_visible(state, index, i)) {
+    const bool clipped = base_of[i] != none;
+    if (!effectively_visible(state, index, i) || (clipped && !effectively_visible(state, index, base_of[i]))) {
+      close_clip();
       continue;
     }
+    const bool base = run_end[i] != none;
     if (l.group) {
       CompositeLayer e;
       e.op = CompositeOp::End;
-      e.isolated = !l.pass_through;
-      e.opacity = static_cast<float>(l.opacity);
-      e.mode = l.blend;
+      e.isolated = !l.pass_through || base;
+      e.opacity = base ? 1.0f : static_cast<float>(l.opacity);
+      e.mode = base ? BlendMode::Normal : l.blend;
       e.index = i;
       out.push_back(e);
       continue;
     }
+    // A clipping base's opacity and mode go to its clipping group instead.
+    const double lo = base ? 1.0 : l.opacity;
     const LayerEffects *fx = l.effects.get();
     if (fx && fx->has_shadow && l.style) {
-      CompositeLayer s{&fx->shadow, static_cast<float>(l.opacity * l.style->shadow.opacity), l.style->shadow.mode};
+      CompositeLayer s{&fx->shadow, static_cast<float>(lo * l.style->shadow.opacity), l.style->shadow.mode};
       s.index = i;
       out.push_back(s);
     }
     if (fx && fx->has_glow && l.style) {
-      CompositeLayer g{&fx->glow, static_cast<float>(l.opacity * l.style->glow.opacity), l.style->glow.mode};
+      CompositeLayer g{&fx->glow, static_cast<float>(lo * l.style->glow.opacity), l.style->glow.mode};
       g.index = i;
       out.push_back(g);
     }
-    CompositeLayer c{fx && fx->has_fill ? &fx->fill : &l.raster, static_cast<float>(l.opacity * l.fill), l.blend};
+    CompositeLayer c{fx && fx->has_fill ? &fx->fill : &l.raster, static_cast<float>(lo * l.fill), l.blend};
     c.index = i;
     if (l.adjust) {
       c.op = CompositeOp::Adjust;
@@ -196,36 +270,41 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
     }
     out.push_back(c);
     if (fx && fx->has_satin && l.style) {
-      CompositeLayer s{&fx->satin, static_cast<float>(l.opacity * l.style->satin.opacity), l.style->satin.mode};
+      CompositeLayer s{&fx->satin, static_cast<float>(lo * l.style->satin.opacity), l.style->satin.mode};
       s.index = i;
       out.push_back(s);
     }
     if (fx && fx->has_inner_glow && l.style) {
-      CompositeLayer s{&fx->inner_glow, static_cast<float>(l.opacity * l.style->inner_glow.opacity),
-                       l.style->inner_glow.mode};
+      CompositeLayer s{&fx->inner_glow, static_cast<float>(lo * l.style->inner_glow.opacity), l.style->inner_glow.mode};
       s.index = i;
       out.push_back(s);
     }
     if (fx && fx->has_inner && l.style) {
-      CompositeLayer s{&fx->inner, static_cast<float>(l.opacity * l.style->inner.opacity), l.style->inner.mode};
+      CompositeLayer s{&fx->inner, static_cast<float>(lo * l.style->inner.opacity), l.style->inner.mode};
       s.index = i;
       out.push_back(s);
     }
     if (fx && fx->has_bevel && l.style) {
-      CompositeLayer s{&fx->bevel_shadow, static_cast<float>(l.opacity * l.style->bevel.shadow_opacity),
+      CompositeLayer s{&fx->bevel_shadow, static_cast<float>(lo * l.style->bevel.shadow_opacity),
                        l.style->bevel.shadow_mode};
       s.index = i;
       out.push_back(s);
-      CompositeLayer hl{&fx->bevel_highlight, static_cast<float>(l.opacity * l.style->bevel.highlight_opacity),
+      CompositeLayer hl{&fx->bevel_highlight, static_cast<float>(lo * l.style->bevel.highlight_opacity),
                         l.style->bevel.highlight_mode};
       hl.index = i;
       out.push_back(hl);
     }
     if (fx && fx->has_stroke && l.style) {
-      CompositeLayer s{&fx->stroke, static_cast<float>(l.opacity * l.style->stroke.opacity), l.style->stroke.mode};
+      CompositeLayer s{&fx->stroke, static_cast<float>(lo * l.style->stroke.opacity), l.style->stroke.mode};
       s.index = i;
       out.push_back(s);
     }
+    if (clipped) {
+      for (std::size_t k = entries_from; k < out.size(); ++k) {
+        out[k].atop = true;
+      }
+    }
+    close_clip();
   }
   return out;
 }

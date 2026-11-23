@@ -755,6 +755,52 @@ TEST(brush_tip_angle_and_roundness) {
            std::string("INVALID_ARGUMENT"));
 }
 
+// Clipping masks (protocol §6.3): a clipped layer shows only where its base has pixels;
+// the base's opacity and mode apply to the whole clipping group.
+TEST(clipping_masks_composite) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Base"}})}).ok());
+  std::string base = env.snapshot(d.id)["nodes"][1]["id"];
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Art"}})}).ok());
+  std::string art = env.snapshot(d.id)["nodes"][2]["id"];
+  REQUIRE(d.commit({fill(base, 200, 100, 50, 20, 20, 20, 20), fill(art, 0, 0, 255, 0, 0, kW, kH),
+                    op("layer.clip.set", art, {{"clipped", true}})})
+              .ok());
+  CHECK_EQ(env.snapshot(d.id)["nodes"][2]["clipped"].get<bool>(), true);
+  auto at = [&](int x, int y, int c) {
+    return static_cast<int>(env.read_composite(d.id)[(static_cast<std::size_t>(y) * kW + x) * 4 + c]);
+  };
+  CHECK_EQ(at(30, 30, 2), 255); // inside the base: the clipped blue
+  CHECK_EQ(at(30, 30, 0), 0);
+  CHECK_EQ(at(5, 5, 0), 255); // outside: the white background, no blue
+  CHECK_EQ(at(5, 5, 2), 255);
+  CHECK_EQ(at(5, 5, 1), 255);
+  // The base's opacity fades the whole group.
+  REQUIRE(d.commit({op("layer.opacity.set", base, {{"opacity", 0.5}})}).ok());
+  CHECK(std::abs(at(30, 30, 0) - 128) <= 1);
+  CHECK_EQ(at(30, 30, 2), 255);
+  // Multiply inside the group works on the base's colours.
+  REQUIRE(d.commit({op("layer.opacity.set", base, {{"opacity", 1.0}}), fill(art, 128, 128, 128, 0, 0, kW, kH),
+                    op("layer.blend.set", art, {{"mode", "multiply"}})})
+              .ok());
+  CHECK(std::abs(at(30, 30, 0) - 100) <= 1);
+  CHECK(std::abs(at(30, 30, 1) - 50) <= 1);
+  CHECK_EQ(at(5, 5, 0), 255);
+  // A hidden base hides its clipped layers; releasing the clip shows the layer everywhere.
+  REQUIRE(d.commit({op("layer.visibility.set", base, {{"visible", false}})}).ok());
+  CHECK_EQ(at(30, 30, 0), 255);
+  REQUIRE(
+      d.commit({op("layer.visibility.set", base, {{"visible", true}}), op("layer.clip.set", art, {{"clipped", false}})})
+          .ok());
+  CHECK(std::abs(at(5, 5, 0) - 128) <= 1);
+  REQUIRE(d.commit({op("layer.group", art, Json::object())}).ok());
+  std::string group = env.snapshot(d.id)["nodes"].back()["id"];
+  CHECK_EQ(d.commit({op("layer.clip.set", group, {{"clipped", true}})}).code(), std::string("UNSUPPORTED"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);
