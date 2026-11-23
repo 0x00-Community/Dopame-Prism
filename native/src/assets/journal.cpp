@@ -1,5 +1,6 @@
 #include "editor/journal.hpp"
 
+#include "editor/endian.hpp"
 #include "editor/status.hpp"
 #include "editor/temp_file.hpp"
 
@@ -56,11 +57,7 @@ void encode_pack_header(std::uint8_t *header, const PackBlob &blob) {
   std::memcpy(header, kPackMagic, 4);
   header[4] = static_cast<std::uint8_t>(blob.kind);
   std::memcpy(header + 5, blob.digest.data(), 32);
-  const std::uint32_t n = static_cast<std::uint32_t>(blob.size);
-  header[37] = static_cast<std::uint8_t>(n >> 24);
-  header[38] = static_cast<std::uint8_t>(n >> 16);
-  header[39] = static_cast<std::uint8_t>(n >> 8);
-  header[40] = static_cast<std::uint8_t>(n);
+  store_be32(header + 37, static_cast<std::uint32_t>(blob.size));
 }
 
 bool has_pack_magic(const std::uint8_t *header) { return std::memcmp(header, kPackMagic, 4) == 0; }
@@ -69,8 +66,7 @@ PackHeader decode_pack_header(const std::uint8_t *header) {
   PackHeader h;
   h.kind = static_cast<PackKind>(header[4]);
   std::memcpy(h.digest.data(), header + 5, 32);
-  h.size = (static_cast<std::uint32_t>(header[37]) << 24) | (static_cast<std::uint32_t>(header[38]) << 16) |
-           (static_cast<std::uint32_t>(header[39]) << 8) | header[40];
+  h.size = load_be32(header + 37);
   return h;
 }
 

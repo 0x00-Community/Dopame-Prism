@@ -40,6 +40,8 @@ inline constexpr std::array<float, 256> kUnorm8 = make_unorm8_table();
 
 inline float unorm8(std::uint8_t v) { return kUnorm8[v]; }
 
+inline float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+
 inline std::uint8_t quantize8(float v) {
   float c = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
   return static_cast<std::uint8_t>(std::floor(c * 255.0f + 0.5f));

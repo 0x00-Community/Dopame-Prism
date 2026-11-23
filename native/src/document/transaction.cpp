@@ -1,20 +1,12 @@
 #include "editor/transaction.hpp"
 
 #include "editor/args.hpp"
+#include "editor/endian.hpp"
 
 #include <string>
 #include <vector>
 
 namespace editor {
-
-namespace {
-
-std::uint32_t read_u32(const std::uint8_t *p) {
-  return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
-         (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
-}
-
-}
 
 TxHeader parse_transaction(const Json &tx, const std::string &document_id) {
   if (!tx.is_object()) {
@@ -95,13 +87,13 @@ std::vector<BinarySlice> split_binaries(const Json &operations, const std::vecto
   if (binary.size() < 4) {
     fail(StatusCode::InvalidArgument, "binary container: missing count");
   }
-  std::uint32_t count = read_u32(binary.data());
+  std::uint32_t count = load_le32(binary.data());
   std::size_t pos = 4;
   for (std::uint32_t i = 0; i < count; ++i) {
     if (binary.size() - pos < 4) {
       fail(StatusCode::InvalidArgument, "binary container: truncated length");
     }
-    std::uint32_t len = read_u32(binary.data() + pos);
+    std::uint32_t len = load_le32(binary.data() + pos);
     pos += 4;
     if (binary.size() - pos < len) {
       fail(StatusCode::InvalidArgument, "binary container: truncated entry");

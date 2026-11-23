@@ -1,5 +1,6 @@
 #include "editor/psd_codec.hpp"
 
+#include "editor/endian.hpp"
 #include "editor/memory.hpp"
 #include "editor/status.hpp"
 #include "editor/thread_pool.hpp"
@@ -30,12 +31,13 @@ public:
   }
   void u8(std::uint8_t v) { bytes(&v, 1); }
   void u16(std::uint16_t v) {
-    const std::uint8_t b[2] = {static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v)};
+    std::uint8_t b[2];
+    store_be16(b, v);
     bytes(b, 2);
   }
   void u32(std::uint32_t v) {
-    const std::uint8_t b[4] = {static_cast<std::uint8_t>(v >> 24), static_cast<std::uint8_t>(v >> 16),
-                               static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v)};
+    std::uint8_t b[4];
+    store_be32(b, v);
     bytes(b, 4);
   }
   void key(const char *k) { bytes(k, 4); }

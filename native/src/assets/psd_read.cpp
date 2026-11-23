@@ -1,5 +1,6 @@
 #include "editor/psd_codec.hpp"
 
+#include "editor/endian.hpp"
 #include "editor/memory.hpp"
 #include "editor/status.hpp"
 #include "editor/thread_pool.hpp"
@@ -46,16 +47,14 @@ public:
   }
   std::uint16_t u16() {
     need(2);
-    std::uint16_t v = static_cast<std::uint16_t>((data_[pos_] << 8) | data_[pos_ + 1]);
+    std::uint16_t v = load_be16(data_ + pos_);
     pos_ += 2;
     return v;
   }
   std::int16_t i16() { return static_cast<std::int16_t>(u16()); }
   std::uint32_t u32() {
     need(4);
-    std::uint32_t v = (static_cast<std::uint32_t>(data_[pos_]) << 24) |
-                      (static_cast<std::uint32_t>(data_[pos_ + 1]) << 16) |
-                      (static_cast<std::uint32_t>(data_[pos_ + 2]) << 8) | data_[pos_ + 3];
+    std::uint32_t v = load_be32(data_ + pos_);
     pos_ += 4;
     return v;
   }
@@ -115,9 +114,7 @@ std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t 
     std::size_t off = counts;
     for (int y = 0; y < h; ++y) {
       const std::uint8_t *c = p + static_cast<std::size_t>(y) * width;
-      const std::size_t n = wide ? (static_cast<std::size_t>(c[0]) << 24) | (static_cast<std::size_t>(c[1]) << 16) |
-                                       (static_cast<std::size_t>(c[2]) << 8) | c[3]
-                                 : (static_cast<std::size_t>(c[0]) << 8) | c[1];
+      const std::size_t n = wide ? static_cast<std::size_t>(load_be32(c)) : static_cast<std::size_t>(load_be16(c));
       if (off + n > avail) {
         throw PsdError("PSD RLE channel is truncated");
       }

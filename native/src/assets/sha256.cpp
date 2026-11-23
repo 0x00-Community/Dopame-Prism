@@ -1,5 +1,7 @@
 #include "editor/sha256.hpp"
 
+#include "editor/endian.hpp"
+
 #include <cstring>
 
 #if defined(__ARM_FEATURE_SHA2) && defined(__aarch64__)
@@ -30,8 +32,7 @@ void compress_portable(std::uint32_t state[8], const std::uint8_t *data, std::si
   for (std::size_t b = 0; b < blocks; ++b, data += 64) {
     std::uint32_t w[64];
     for (int i = 0; i < 16; ++i) {
-      w[i] = (static_cast<std::uint32_t>(data[i * 4]) << 24) | (static_cast<std::uint32_t>(data[i * 4 + 1]) << 16) |
-             (static_cast<std::uint32_t>(data[i * 4 + 2]) << 8) | static_cast<std::uint32_t>(data[i * 4 + 3]);
+      w[i] = load_be32(data + i * 4);
     }
     for (int i = 16; i < 64; ++i) {
       std::uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
@@ -155,10 +156,7 @@ Sha256Digest Sha256::finish() {
   update(pad, pad_len + 8);
   Sha256Digest out{};
   for (int i = 0; i < 8; ++i) {
-    out[static_cast<std::size_t>(i * 4)] = static_cast<std::uint8_t>(state_[i] >> 24);
-    out[static_cast<std::size_t>(i * 4 + 1)] = static_cast<std::uint8_t>(state_[i] >> 16);
-    out[static_cast<std::size_t>(i * 4 + 2)] = static_cast<std::uint8_t>(state_[i] >> 8);
-    out[static_cast<std::size_t>(i * 4 + 3)] = static_cast<std::uint8_t>(state_[i]);
+    store_be32(out.data() + i * 4, state_[i]);
   }
   return out;
 }

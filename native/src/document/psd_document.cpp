@@ -1,5 +1,6 @@
 #include "editor/psd_document.hpp"
 
+#include "editor/endian.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
 #include "editor/selection.hpp"
@@ -181,11 +182,9 @@ std::vector<std::uint8_t> path_records(const Json &subpaths, int width, int heig
 
 Json subpaths_from_records(const std::vector<std::uint8_t> &data, int width, int height) {
   Json subpaths = Json::array();
-  auto u16 = [&](std::size_t p) { return static_cast<std::uint16_t>((data[p] << 8) | data[p + 1]); };
+  auto u16 = [&](std::size_t p) { return load_be16(data.data() + p); };
   auto fixed = [&](std::size_t p) {
-    const std::uint32_t u = (static_cast<std::uint32_t>(data[p]) << 24) |
-                            (static_cast<std::uint32_t>(data[p + 1]) << 16) |
-                            (static_cast<std::uint32_t>(data[p + 2]) << 8) | data[p + 3];
+    const std::uint32_t u = load_be32(data.data() + p);
     return static_cast<double>(static_cast<std::int32_t>(u)) / 16777216.0;
   };
   auto r2 = [](double v) { return std::round(v * 100.0) / 100.0; };

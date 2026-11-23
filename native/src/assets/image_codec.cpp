@@ -1,5 +1,6 @@
 #include "editor/image_codec.hpp"
 
+#include "editor/endian.hpp"
 #include "editor/memory.hpp"
 
 #include <algorithm>
@@ -21,6 +22,8 @@
 
 #include "editor/zlib_stream.hpp"
 
+#include "codec_internal.hpp"
+
 namespace editor {
 
 namespace {
@@ -31,13 +34,6 @@ constexpr int kStripRows = 256;
 using Clock = std::chrono::steady_clock;
 
 double ms_since(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
-
-std::uint32_t be32(const std::uint8_t *p) {
-  return (static_cast<std::uint32_t>(p[0]) << 24) | (static_cast<std::uint32_t>(p[1]) << 16) |
-         (static_cast<std::uint32_t>(p[2]) << 8) | static_cast<std::uint32_t>(p[3]);
-}
-
-std::uint16_t be16(const std::uint8_t *p) { return static_cast<std::uint16_t>((p[0] << 8) | p[1]); }
 
 struct PngInfo {
   std::uint32_t width = 0;
@@ -85,13 +81,13 @@ bool valid_depth(int color, int depth) {
 }
 
 bool read_ihdr(const std::uint8_t *data, std::size_t size, PngInfo &info) {
-  if (size < 33 || std::memcmp(data, kPngSignature, 8) != 0 || be32(data + 8) != 13 ||
+  if (size < 33 || std::memcmp(data, kPngSignature, 8) != 0 || load_be32(data + 8) != 13 ||
       std::memcmp(data + 12, "IHDR", 4) != 0) {
     return false;
   }
   const std::uint8_t *h = data + 16;
-  info.width = be32(h);
-  info.height = be32(h + 4);
+  info.width = load_be32(h);
+  info.height = load_be32(h + 4);
   info.depth = h[8];
   info.color = h[9];
   info.interlace = h[12];
@@ -111,7 +107,7 @@ bool scan_png(const std::uint8_t *data, std::size_t size, PngInfo &info, std::st
   std::size_t at = 8;
   bool ended = false;
   while (at + 12 <= size) {
-    std::uint32_t length = be32(data + at);
+    std::uint32_t length = load_be32(data + at);
     const std::uint8_t *type = data + at + 4;
     if (length > size - at - 12) {
       error = "PNG chunk runs past the end of the file";
@@ -134,10 +130,10 @@ bool scan_png(const std::uint8_t *data, std::size_t size, PngInfo &info, std::st
         }
       } else if (info.color == 0 && length >= 2) {
         info.has_trns = true;
-        info.trns[0] = be16(body);
+        info.trns[0] = load_be16(body);
       } else if (info.color == 2 && length >= 6) {
         info.has_trns = true;
-        info.trns = {be16(body), be16(body + 2), be16(body + 4)};
+        info.trns = {load_be16(body), load_be16(body + 2), load_be16(body + 4)};
       }
     } else if (std::memcmp(type, "IDAT", 4) == 0) {
       if (length > 0) {
@@ -158,17 +154,6 @@ bool scan_png(const std::uint8_t *data, std::size_t size, PngInfo &info, std::st
     return false;
   }
   return true;
-}
-
-inline std::uint8_t paeth(int a, int b, int c) {
-  int p = a + b - c;
-  int pa = p > a ? p - a : a - p;
-  int pb = p > b ? p - b : b - p;
-  int pc = p > c ? p - c : c - p;
-  if (pa <= pb && pa <= pc) {
-    return static_cast<std::uint8_t>(a);
-  }
-  return static_cast<std::uint8_t>(pb <= pc ? b : c);
 }
 
 bool unfilter(std::uint8_t filter, std::uint8_t *row, const std::uint8_t *prev, std::size_t n, std::size_t bpp) {
@@ -198,7 +183,7 @@ bool unfilter(std::uint8_t filter, std::uint8_t *row, const std::uint8_t *prev, 
       row[i] = static_cast<std::uint8_t>(row[i] + prev[i]);
     }
     for (std::size_t i = bpp; i < n; ++i) {
-      row[i] = static_cast<std::uint8_t>(row[i] + paeth(row[i - bpp], prev[i], prev[i - bpp]));
+      row[i] = static_cast<std::uint8_t>(row[i] + codec_internal::paeth(row[i - bpp], prev[i], prev[i - bpp]));
     }
     return true;
   default:
@@ -208,7 +193,7 @@ bool unfilter(std::uint8_t filter, std::uint8_t *row, const std::uint8_t *prev, 
 
 std::uint16_t sample(const std::uint8_t *row, std::size_t index, int depth) {
   if (depth == 16) {
-    return be16(row + index * 2);
+    return load_be16(row + index * 2);
   }
   if (depth == 8) {
     return row[index];

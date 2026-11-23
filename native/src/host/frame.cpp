@@ -1,5 +1,7 @@
 #include "editor/frame.hpp"
 
+#include "editor/endian.hpp"
+
 #include <cerrno>
 #include <cstring>
 #include <sys/uio.h>
@@ -8,18 +10,6 @@
 namespace editor {
 
 namespace {
-
-std::uint32_t le32(const std::uint8_t *p) {
-  return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
-         (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
-}
-
-void put32(std::uint8_t *p, std::uint32_t v) {
-  p[0] = static_cast<std::uint8_t>(v);
-  p[1] = static_cast<std::uint8_t>(v >> 8);
-  p[2] = static_cast<std::uint8_t>(v >> 16);
-  p[3] = static_cast<std::uint8_t>(v >> 24);
-}
 
 bool drain(int fd, std::size_t size, bool &eof) {
   std::uint8_t scratch[65536];
@@ -74,11 +64,11 @@ ReadStatus read_frame(int fd, InFrame &out, std::size_t max_json, std::size_t ma
     }
     return got == 0 ? ReadStatus::Eof : ReadStatus::Truncated;
   }
-  if (le32(header) != kFrameMagic) {
+  if (load_le32(header) != kFrameMagic) {
     return ReadStatus::BadMagic;
   }
-  std::size_t json_len = le32(header + 4);
-  std::size_t bin_len = le32(header + 8);
+  std::size_t json_len = load_le32(header + 4);
+  std::size_t bin_len = load_le32(header + 8);
   bool too_large = json_len > max_json || bin_len > max_bin;
   if (json_len > max_json) {
     if (!drain(fd, json_len + bin_len, eof)) {
@@ -107,9 +97,9 @@ ReadStatus read_frame(int fd, InFrame &out, std::size_t max_json, std::size_t ma
 
 bool write_frame(int fd, const std::string &json, const std::uint8_t *binary, std::size_t binary_size) {
   std::uint8_t header[kFrameHeaderBytes];
-  put32(header, kFrameMagic);
-  put32(header + 4, static_cast<std::uint32_t>(json.size()));
-  put32(header + 8, static_cast<std::uint32_t>(binary_size));
+  store_le32(header, kFrameMagic);
+  store_le32(header + 4, static_cast<std::uint32_t>(json.size()));
+  store_le32(header + 8, static_cast<std::uint32_t>(binary_size));
   struct iovec parts[3];
   parts[0].iov_base = header;
   parts[0].iov_len = kFrameHeaderBytes;
@@ -142,9 +132,9 @@ bool write_frame(int fd, const std::string &json, const std::uint8_t *binary, st
 
 std::vector<std::uint8_t> encode_frame(const std::string &json, const std::uint8_t *binary, std::size_t binary_size) {
   std::vector<std::uint8_t> out(kFrameHeaderBytes + json.size() + binary_size);
-  put32(out.data(), kFrameMagic);
-  put32(out.data() + 4, static_cast<std::uint32_t>(json.size()));
-  put32(out.data() + 8, static_cast<std::uint32_t>(binary_size));
+  store_le32(out.data(), kFrameMagic);
+  store_le32(out.data() + 4, static_cast<std::uint32_t>(json.size()));
+  store_le32(out.data() + 8, static_cast<std::uint32_t>(binary_size));
   std::memcpy(out.data() + kFrameHeaderBytes, json.data(), json.size());
   if (binary_size > 0) {
     std::memcpy(out.data() + kFrameHeaderBytes + json.size(), binary, binary_size);

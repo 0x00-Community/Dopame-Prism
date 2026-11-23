@@ -1,5 +1,6 @@
 #include "editor/png_codec.hpp"
 
+#include "editor/endian.hpp"
 #include "editor/image_codec.hpp"
 #include "editor/memory.hpp"
 #include "editor/thread_pool.hpp"
@@ -17,6 +18,8 @@
 #include "stb_image_write.h"
 
 #include "editor/zlib_stream.hpp"
+
+#include "codec_internal.hpp"
 
 namespace editor {
 
@@ -100,12 +103,7 @@ ByteBuffer encode_jpeg(const std::uint8_t *rgba, int width, int height, std::siz
   for (int y = 0; y < height; ++y) {
     const std::uint8_t *src = rgba + static_cast<std::size_t>(y) * stride;
     std::uint8_t *dst = rgb.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width) * 3;
-    for (int x = 0; x < width; ++x) {
-      const unsigned a = src[x * 4 + 3];
-      for (int c = 0; c < 3; ++c) {
-        dst[x * 3 + c] = static_cast<std::uint8_t>((src[x * 4 + c] * a + 255u * (255u - a) + 127u) / 255u);
-      }
-    }
+    flatten_over_white(src, dst, width);
   }
   return encode_jpeg_rgb(rgb.data(), width, height, quality);
 }
@@ -126,28 +124,10 @@ void run_parallel(ThreadPool *pool, std::size_t n, const std::function<void(std:
   }
 }
 
-void put_be32(std::uint8_t *p, std::uint32_t v) {
-  p[0] = static_cast<std::uint8_t>(v >> 24);
-  p[1] = static_cast<std::uint8_t>(v >> 16);
-  p[2] = static_cast<std::uint8_t>(v >> 8);
-  p[3] = static_cast<std::uint8_t>(v);
-}
-
 void append_be32(ByteBuffer &out, std::uint32_t v) {
   std::uint8_t b[4];
-  put_be32(b, v);
+  store_be32(b, v);
   out.insert(out.end(), b, b + 4);
-}
-
-inline std::uint8_t paeth(int a, int b, int c) {
-  int p = a + b - c;
-  int pa = p > a ? p - a : a - p;
-  int pb = p > b ? p - b : b - p;
-  int pc = p > c ? p - c : c - p;
-  if (pa <= pb && pa <= pc) {
-    return static_cast<std::uint8_t>(a);
-  }
-  return static_cast<std::uint8_t>(pb <= pc ? b : c);
 }
 
 std::uint64_t residual_cost(const std::uint8_t *r, std::size_t n) {
@@ -187,7 +167,7 @@ void filter_row(const std::uint8_t *row, const std::uint8_t *prev, std::size_t n
     avg[i] = static_cast<std::uint8_t>(row[i] - ((row[i - 4] + prev[i]) >> 1));
   }
   for (std::size_t i = 4; i < n; ++i) {
-    pae[i] = static_cast<std::uint8_t>(row[i] - paeth(row[i - 4], prev[i], prev[i - 4]));
+    pae[i] = static_cast<std::uint8_t>(row[i] - codec_internal::paeth(row[i - 4], prev[i], prev[i - 4]));
   }
   const std::uint8_t *candidates[5] = {row, sub, up, avg, pae};
   std::uint64_t best_cost = UINT64_MAX;
@@ -301,8 +281,8 @@ ByteBuffer encode_png_level(const std::uint8_t *rgba, int width, int height, std
   static const std::uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
   out.insert(out.end(), kSignature, kSignature + 8);
   std::uint8_t ihdr[13];
-  put_be32(ihdr, static_cast<std::uint32_t>(width));
-  put_be32(ihdr + 4, static_cast<std::uint32_t>(height));
+  store_be32(ihdr, static_cast<std::uint32_t>(width));
+  store_be32(ihdr + 4, static_cast<std::uint32_t>(height));
   ihdr[8] = 8;
   ihdr[9] = 6;
   ihdr[10] = 0;
@@ -318,7 +298,7 @@ ByteBuffer encode_png_level(const std::uint8_t *rgba, int width, int height, std
     crc = crc32_combine(crc, p.crc, static_cast<z_off_t>(p.bytes.size()));
   }
   std::uint8_t trailer[4];
-  put_be32(trailer, static_cast<std::uint32_t>(adler));
+  store_be32(trailer, static_cast<std::uint32_t>(adler));
   out.insert(out.end(), trailer, trailer + 4);
   crc = crc32(crc, trailer, 4);
   append_be32(out, static_cast<std::uint32_t>(crc));
@@ -352,8 +332,8 @@ bool encode_png_bands(int width, int height, const BandSource &source, const Byt
     static const std::uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
     head.insert(head.end(), kSignature, kSignature + 8);
     std::uint8_t ihdr[13];
-    put_be32(ihdr, static_cast<std::uint32_t>(width));
-    put_be32(ihdr + 4, static_cast<std::uint32_t>(height));
+    store_be32(ihdr, static_cast<std::uint32_t>(width));
+    store_be32(ihdr + 4, static_cast<std::uint32_t>(height));
     ihdr[8] = 8;
     ihdr[9] = 6;
     ihdr[10] = 0;
@@ -402,7 +382,7 @@ bool encode_png_bands(int width, int height, const BandSource &source, const Byt
     }
     if (last) {
       std::uint8_t trailer[4];
-      put_be32(trailer, static_cast<std::uint32_t>(adler));
+      store_be32(trailer, static_cast<std::uint32_t>(adler));
       data.insert(data.end(), trailer, trailer + 4);
     }
     if (data.size() > static_cast<std::size_t>(INT32_MAX)) {

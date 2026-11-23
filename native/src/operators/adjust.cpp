@@ -115,8 +115,6 @@ Consts consts_of(const AdjustParams &p) {
   return c;
 }
 
-inline float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
-
 inline float fmin2(float a, float b) { return b < a ? b : a; }
 
 inline float fmax2(float a, float b) { return a < b ? b : a; }

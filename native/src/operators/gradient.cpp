@@ -45,8 +45,6 @@ Geometry geometry_of(const GradientParams &p) {
   return g;
 }
 
-inline float clamp01(float t) { return t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t); }
-
 inline float linear_t(const Geometry &g, float px, float py) {
   float qx = px - g.ax;
   float qy = py - g.ay;

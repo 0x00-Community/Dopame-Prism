@@ -85,12 +85,7 @@ Reply Kernel::export_asset(const Json &payload) {
       pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
         const std::uint8_t *src = band.data() + r * stride;
         std::uint8_t *dst = rgb.data() + (static_cast<std::size_t>(y) + r) * static_cast<std::size_t>(w) * 3;
-        for (int x = 0; x < w; ++x) {
-          const unsigned a = src[x * 4 + 3];
-          for (int c = 0; c < 3; ++c) {
-            dst[x * 3 + c] = static_cast<std::uint8_t>((src[x * 4 + c] * a + 255u * (255u - a) + 127u) / 255u);
-          }
-        }
+        flatten_over_white(src, dst, w);
       });
     }
     ByteBuffer encoded = encode_jpeg_rgb(rgb.data(), w, h, static_cast<int>(quality));
