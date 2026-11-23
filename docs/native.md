@@ -894,13 +894,14 @@ reduce_noise:   layer ──BT.601──▶ Y ──surface_blur──▶ unshar
 ### 6.57 多色标渐变（`gradient.cpp`）
 
 ```
-stops / opacity_stops ──gradient_lut──▶ 1024 × RGBA float 表 ──┐
+stops / opacity_stops ──gradient_lut──▶ 4096 × RGBA float 表 ──┐
                                                                ├─▶ coverage_row: s = lut_a(t)·opacity
 t = kind_t(p) ─────────────────────────────────────────────────┤
                                                                └─▶ blend_row: C = lut_rgb(t)，源上合成
 ```
 
-- 色标与不透明度色标分开采样（各自的中点），一次建表；每像素只做一次表查找和线性插值，几何（五种 t）与合成代码不变。
+- 色标与不透明度色标分开采样（各自的中点），一次建表；几何（五种 t）与合成代码不变。
+- 性能（`editor-bench --fill`，4096²，10 线程，15 次中位数）：两色 9.2 ms；5 个颜色 + 3 个不透明度色标最初 17.1 ms。`sample` 显示 `tile_coverage` 占比从两色的 0.16 升到 0.44：查表写在算 t 的循环里，整个循环不再向量化，混合时每像素还要三次插值查表。改成先用原来的向量化循环算 t、再单独一遍取最近表项（表从 1024 扩到 4096，误差约 0.03 级），颜色三通道一次取出：12.3 ms（−29 %），两色路径不变。剩下的差距是逐像素的表读取（gather）。
 - 没有 `stops` 时走原来的两色路径：颜色先按 `mix(from, to, t)` 填进行缓冲再合成，算术与以前相同，旧 journal 重放逐字节不变；单元测试比较两色色标路径与 `from` / `to` 路径，最大差 1。
 
 ### 6.41 其它算子说明

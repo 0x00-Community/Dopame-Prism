@@ -219,6 +219,17 @@ GradientParams gradient_params(int size) {
   return g;
 }
 
+GradientParams gradient_stop_params(int size) {
+  GradientParams g = gradient_params(size);
+  g.color_stops = {{0.0f, 0.5f, {{255, 120, 0, 255}}},
+                   {0.3f, 0.3f, {{20, 200, 90, 255}}},
+                   {0.55f, 0.5f, {{250, 250, 250, 255}}},
+                   {0.8f, 0.7f, {{90, 20, 160, 255}}},
+                   {1.0f, 0.5f, {{0, 60, 255, 255}}}};
+  g.alpha_stops = {{0.0f, 0.5f, 1.0f}, {0.6f, 0.5f, 0.4f}, {1.0f, 0.5f, 0.5f}};
+  return g;
+}
+
 Json flood_op(const std::string &layer, int size, int tolerance, int color) {
   return Json{{"op", "fill.flood"},
               {"target_id", layer},
@@ -283,6 +294,9 @@ int fill_bench(Bench &b, int size, int iterations, const std::string &loop, doub
       } else if (loop == "gradient") {
         Raster r = white;
         apply_gradient(r, gradient_params(size), b.pool);
+      } else if (loop == "gradient-stops") {
+        Raster r = white;
+        apply_gradient(r, gradient_stop_params(size), b.pool);
       } else {
         std::fprintf(stderr, "unknown loop %s\n", loop.c_str());
         return 2;
@@ -349,6 +363,14 @@ int fill_bench(Bench &b, int size, int iterations, const std::string &loop, doub
       wall.push_back(ms_since(t0));
     }
     print("operator apply_gradient linear (opaque layer)", wall, wall);
+    wall.clear();
+    for (int i = 0; i < iterations; ++i) {
+      Raster r = white;
+      auto t0 = Clock::now();
+      apply_gradient(r, gradient_stop_params(size), b.pool);
+      wall.push_back(ms_since(t0));
+    }
+    print("operator apply_gradient linear, 5 colour + 3 opacity stops (opaque layer)", wall, wall);
     wall.clear();
     Raster empty(size, size);
     for (int i = 0; i < iterations; ++i) {
@@ -1521,7 +1543,7 @@ int main(int argc, char **argv) {
           stderr,
           "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
           "[--selection] [--adjust] [--mask] [--filter] "
-          "[--loop stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|resize-down|"
+          "[--loop stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-stops|resize-down|"
           "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
           "adjust-levels|adjust-hsl "
           "--seconds S] [--dump export.png] "

@@ -29,7 +29,7 @@ struct GradientAlphaStop {
   float opacity = 1.0f;
 };
 
-constexpr int kGradientLut = 1024;
+constexpr int kGradientLut = 4096;
 
 struct GradientParams {
   GradientKind kind = GradientKind::Linear;

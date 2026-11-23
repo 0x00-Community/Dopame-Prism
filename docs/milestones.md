@@ -66,6 +66,8 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | 编辑器（`docs/measurements/2026-11-24_gradient-editor.png`） | 点色标行加色标、改 #00ff00、点上方加 75 % / 0 % 不透明度色标；拖中点 50 % → 24 %；把色标拖离 36 px 删除（3 → 2）；任何改动后名称变成 Custom，New 存入本地并在重新载入后仍在 |
 | 画布（`…gradient-stops-linear.png`、`…-radial-reverse.png`） | 红 → 绿（50 %，中点 24 %）→ 75 % 处透明露出白底；Reverse + 径向：中心白、透明环、绿、外圈红，中点随之镜像；历史一步 “Gradient” |
 
+| 性能（native §6.57） | 4096² 五色标渐变 17.1 → 12.3 ms（`sample` 定位到不再向量化的 t 循环与三次插值查表），两色 9.2 ms 不变 |
+
 未做：平滑度、杂色渐变、导入 / 导出；渐变叠加样式、渐变填充图层、渐变映射仍只有两色（下一步接到同一个 `gradient_lut`）。
 
 **里程碑 121：智能锐化与减少杂色**：Filter ▸ Sharpen ▸ Smart Sharpen…、Filter ▸ Noise ▸ Reduce Noise…，Worker 滤镜 `smart_sharpen`、`reduce_noise`（protocol §5.11，native §6.56）；Worker 预览的对话框改用共享的 `useWorkerPreview`（阴影/高光、Camera Raw 也换用它）。

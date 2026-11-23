@@ -95,12 +95,7 @@ template <GradientKind K> inline float kind_t(const Geometry &g, float px, float
 
 inline float mix(float a, float b, float t) { return a * (1.0f - t) + b * t; }
 
-inline float lut_at(const float *lut, float t, int c) {
-  const float f = t * static_cast<float>(kGradientLut - 1);
-  const int i = std::min(static_cast<int>(f), kGradientLut - 2);
-  const float w = f - static_cast<float>(i);
-  return lut[i * 4 + c] * (1.0f - w) + lut[(i + 1) * 4 + c] * w;
-}
+inline int lut_index(float t) { return static_cast<int>(t * static_cast<float>(kGradientLut - 1) + 0.5f); }
 
 struct GradientJob {
   Geometry geo;
@@ -122,11 +117,13 @@ bool coverage_row(const GradientJob &job, int x0, int n, float py, float *__rest
   const float opacity = job.opacity;
   int any = 0;
   if (job.lut) {
+    EDITOR_VECTORIZE_LOOP
     for (int i = 0; i < n; ++i) {
-      float px = static_cast<float>(x0 + i) + 0.5f;
-      float ti = kind_t<K>(g, px, py);
-      float si = lut_at(job.lut, ti, 3) * opacity;
-      t[i] = ti;
+      t[i] = kind_t<K>(g, static_cast<float>(x0 + i) + 0.5f, py);
+    }
+    const float *lut = job.lut;
+    for (int i = 0; i < n; ++i) {
+      float si = lut[lut_index(t[i]) * 4 + 3] * opacity;
       s[i] = si;
       any |= si != 0.0f ? 1 : 0;
     }
@@ -178,9 +175,10 @@ void blend_row(const GradientJob &job, std::uint8_t *__restrict px, const float 
   float gb[kTileSize];
   if (job.lut) {
     for (int i = 0; i < n; ++i) {
-      gr[i] = lut_at(job.lut, t[i], 0);
-      gg[i] = lut_at(job.lut, t[i], 1);
-      gb[i] = lut_at(job.lut, t[i], 2);
+      const float *e = job.lut + lut_index(t[i]) * 4;
+      gr[i] = e[0];
+      gg[i] = e[1];
+      gb[i] = e[2];
     }
   } else {
     const float fr = job.from[0];
@@ -286,7 +284,8 @@ bool process_mask_tile(const GradientJob &job, const MaskTarget &target, int tx,
       if (si == 0.0f) {
         continue;
       }
-      float g = job.lut ? lut_at(job.grey_lut.data(), t[i], 0) : mix(job.grey_from, job.grey_to, t[i]);
+      float g =
+          job.lut ? job.grey_lut[static_cast<std::size_t>(lut_index(t[i]))] : mix(job.grey_from, job.grey_to, t[i]);
       px[i] = quantize8(mask_paint(unorm8(px[i]), g, si));
     }
   }
@@ -449,10 +448,10 @@ IRect run_gradient(const GradientParams &params, const IRect &canvas, ThreadPool
   job.opacity = params.opacity;
   if (stops) {
     job.lut = lut.data();
-    job.grey_lut.resize(static_cast<std::size_t>(kGradientLut) * 4);
+    job.grey_lut.resize(static_cast<std::size_t>(kGradientLut));
     for (int i = 0; i < kGradientLut; ++i) {
       const float *o = lut.data() + static_cast<std::size_t>(i) * 4;
-      job.grey_lut[static_cast<std::size_t>(i) * 4] = (299.0f * o[0] + 587.0f * o[1] + 114.0f * o[2]) / 1000.0f;
+      job.grey_lut[static_cast<std::size_t>(i)] = (299.0f * o[0] + 587.0f * o[1] + 114.0f * o[2]) / 1000.0f;
     }
   }
   const TileRange tiles = tile_range(region);
