@@ -69,8 +69,19 @@ export class WorkerSupervisor {
     return this.#send(json, bin)
   }
 
-  stop(): void {
-    this.#child?.stdin.end()
+  stop(graceMs = 1000, killMs = 2500): Promise<void> {
+    const child = this.#child
+    if (!child || child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
+    return new Promise((resolve) => {
+      const term = setTimeout(() => child.kill('SIGTERM'), graceMs)
+      const kill = setTimeout(() => child.kill('SIGKILL'), killMs)
+      child.once('exit', () => {
+        clearTimeout(term)
+        clearTimeout(kill)
+        resolve()
+      })
+      child.stdin.end()
+    })
   }
 
   #send(json: Record<string, unknown>, bin?: Uint8Array): Promise<WorkerReply> {
@@ -107,9 +118,15 @@ export class WorkerSupervisor {
     })
     child.on('exit', (code, signal) => this.#exited(child, code, signal))
     child.on('error', (error) => this.#exited(child, null, String(error)))
-    const reply = await this.#send({ protocol_version: '1.0', method: 'session.handshake', payload: { client: 'editor-backend', protocol_versions: ['1.0'] } })
-    if (reply.json.ok !== true) throw new Error(`worker handshake failed: ${JSON.stringify(reply.json.error)}`)
-    this.handshake = reply.json.result as Record<string, unknown>
+    child.stdin.on('error', (error) => console.log(`[editor-backend] worker stdin: ${String(error)}`))
+    try {
+      const reply = await this.#send({ protocol_version: '1.0', method: 'session.handshake', payload: { client: 'editor-backend', protocol_versions: ['1.0'] } })
+      if (reply.json.ok !== true) throw new Error(`worker handshake failed: ${JSON.stringify(reply.json.error)}`)
+      this.handshake = reply.json.result as Record<string, unknown>
+    } catch (error) {
+      this.#abandon(child)
+      throw error
+    }
     this.state = 'ready'
     console.log(`[editor-backend] worker ready pid=${child.pid} ${JSON.stringify(this.handshake)}`)
   }
@@ -131,6 +148,15 @@ export class WorkerSupervisor {
       }
       pending.resolve({ json: frame.json as Record<string, unknown>, bin: frame.bin })
     }
+  }
+
+  #abandon(child: ChildProcessWithoutNullStreams): void {
+    if (this.#child === child) this.#child = null
+    this.state = 'crashed'
+    const pending = this.#pending
+    this.#pending = []
+    for (const p of pending) p.reject(new Error('worker handshake failed'))
+    child.kill('SIGKILL')
   }
 
   #exited(child: ChildProcessWithoutNullStreams, code: number | null, signal: string | null): void {

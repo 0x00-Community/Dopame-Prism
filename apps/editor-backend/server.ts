@@ -74,7 +74,10 @@ export default {
   },
 }
 
-process.on('SIGTERM', () => {
-  worker.stop()
-  setTimeout(() => process.exit(0), 1500).unref()
-})
+function shutdown(): void {
+  setTimeout(() => process.exit(0), 3000).unref()
+  void worker.stop().then(() => process.exit(0))
+}
+
+process.on('SIGTERM', shutdown)
+process.on('SIGINT', shutdown)
