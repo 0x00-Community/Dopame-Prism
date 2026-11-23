@@ -58,6 +58,13 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 148：向下盖印**：只选一层时 ⌥⌘E 把它的副本合并到下一层、自己保留（Photoshop 的 Stamp Down），`layer.merge_down` 加 `keep`；补上里程碑 142 留下的一项。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `groups_stamp_down_keeps_the_upper_layer`：红层上放正片叠底的半透明蓝层，向下盖印后层数不变、蓝层像素不变、红层像素等于盖印前两层的合成。307 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_stamp-down.png`） | 云彩 → ⌘J → ⌘I → ⌥⌘E：历史 “Stamp Down”，两层缩略图都是反相的云彩；只显示 Background 时画面与只显示副本时相同 |
+
 **里程碑 147：对焦区域**：Select ▸ Focus Area…，新操作 `selection.focus_area`（protocol §5），计算在 `operators/focus_area.cpp`。
 
 | 检查 | 结果 |
@@ -115,7 +122,7 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | 测试 | `groups_stamp_visible_and_selected_keep_the_originals`：盖印可见后只留盖印层可见，合成与之前最大差 ≤ 1；目标不是最上层时 INVALID_ARGUMENT；盖印红 + 蓝（正片叠底）得到的像素与只显示这两层时的合成相同，原红层像素不变。原有合并测试照常通过，共 301 个 |
 | 界面（`docs/measurements/2026-11-24_stamp-visible.png`、`…-stamp-visible-hidden.png`、`…-stamp-layers.png`） | 云彩 → ⌘J → ⌘I → ⌥⇧⌘E：顶部出现 “Layer 2”；隐藏反相副本后画面仍是反相的云彩，再隐藏 Layer 2 是原来的云彩（明暗正好相反）；选 Layer 2 与副本后 ⌥⌘E 得到 “Layer 2 (merged)”，四层都在；历史分别是 “Stamp Visible”、“Stamp Layers” |
 
-未做：只选一层时的向下盖印；动作面板回放已能录这两条命令但没有单独测。
+未做（向下盖印见里程碑 148）：动作面板回放已能录这两条命令但没有单独测。
 
 **里程碑 141：滤镜库补三种效果**：画笔描边 ▸ Ink Outlines、素描 ▸ Photocopy、纹理 ▸ Grain，仍是 `filter.apply`（protocol §5.11）；参数解析改成一张表，六种效果共用。
 

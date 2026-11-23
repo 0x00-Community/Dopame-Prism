@@ -39,7 +39,7 @@ export interface OpArgs {
   'layer.blend.set': { readonly mode: BlendMode | 'pass-through' }
   'layer.reorder': { readonly index: number }
   'layer.translate': { readonly dx: number; readonly dy: number }
-  'layer.merge_down': Empty
+  'layer.merge_down': { readonly keep?: boolean }
   'layer.merge': { readonly with?: readonly string[]; readonly background?: readonly [number, number, number]; readonly name?: string }
   'layer.stamp': { readonly with?: readonly string[]; readonly name?: string }
   'layer.move': { readonly parent: string | null; readonly index: number }

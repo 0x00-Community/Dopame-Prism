@@ -73,7 +73,10 @@ export function stampSelected(): void {
   if (!doc) return
   const top = doc.selectedTop
   if (top.length < 2) {
-    store.set({ status: 'Select two or more layers to stamp them into a new layer.' })
+    const layer = doc.activeLayer
+    if (!layer || layer.kind === 'group' || layer.kind === 'adjustment' || layerIndex(doc, layer.id) <= 0) return
+    recordStep('Stamp Down', { kind: 'layer', command: 'stampSelected' })
+    void guarded(() => doc.commit('Stamp Down', [op('layer.merge_down', layer.id, { keep: true })]))
     return
   }
   const name = doc.layers.find((n) => n.id === top[0])?.name ?? 'Layer'

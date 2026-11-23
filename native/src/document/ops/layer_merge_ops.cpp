@@ -90,7 +90,8 @@ std::vector<bool> chosen_subtrees(OpContext &c, const LayerIndex &index, std::si
   return in;
 }
 
-void op_layer_merge_down(OpContext &c, const Json &op) {
+void op_layer_merge_down(OpContext &c, const Json &op, const Json &args) {
+  const bool keep = get_bool_or(args, "keep", false);
   std::size_t idx = target_index(c, op);
   if (idx == 0) {
     fail(StatusCode::InvalidArgument, "the bottom layer has no layer below");
@@ -102,7 +103,9 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   if (c.state.layers[idx].adjust || c.state.layers[idx - 1].adjust) {
     fail(StatusCode::Unsupported, "merging adjustment layers is not supported yet");
   }
-  require_unlocked(c, idx);
+  if (!keep) {
+    require_unlocked(c, idx);
+  }
   if (layer_locked(c, idx - 1, kLockPixels)) {
     fail(StatusCode::InvalidArgument, "the layer below has its pixels locked");
   }
@@ -193,6 +196,9 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
     }
   }
   add_rect(c, lower.id, rect);
+  if (keep) {
+    return;
+  }
   std::string id = upper.id;
   c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
   forget(c, id);
@@ -306,8 +312,7 @@ void op_layer_stamp(OpContext &c, const Json &op, const Json &args) {
 
 void add_layer_merge_ops(OpTable &table) {
   table.insert(table.end(), {
-                                {"layer.merge_down",
-                                 [](OpContext &c, const Json &op, const Json &) { op_layer_merge_down(c, op); }, false},
+                                {"layer.merge_down", op_layer_merge_down, false},
                                 {"layer.merge", op_layer_merge, false},
                                 {"layer.stamp", op_layer_stamp, false},
                             });

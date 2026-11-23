@@ -567,3 +567,31 @@ TEST(groups_stamp_visible_and_selected_keep_the_originals) {
       "layer.read", {{"document_id", d.id}, {"layer_id", red}, {"rect", {{"x", 8}, {"y", 8}, {"w", 1}, {"h", 1}}}});
   CHECK_EQ(int(red_px.binary.bytes()[0]), 220);
 }
+
+TEST(groups_stamp_down_keeps_the_upper_layer) {
+  Env env;
+  Json snap = env.create(16, 16);
+  Doc d{env, snap["document_id"]};
+  const std::string red = d.add("Red", {220, 30, 40, 255});
+  const std::string blue = d.add("Blue", {20, 60, 230, 128});
+  REQUIRE(d.commit({{{"op", "layer.blend.set"}, {"target_id", blue}, {"args", {{"mode", "multiply"}}}}}).ok());
+  auto pixel = [&](const std::string &id) {
+    Call px = env.call("layer.read",
+                       {{"document_id", d.id}, {"layer_id", id}, {"rect", {{"x", 5}, {"y", 5}, {"w", 1}, {"h", 1}}}});
+    return std::vector<int>(px.binary.bytes(), px.binary.bytes() + 4);
+  };
+  const std::vector<int> blue_before = pixel(blue);
+  const std::size_t count = d.nodes().size();
+  for (const Json &node : d.nodes()) {
+    if (node["id"] != red && node["id"] != blue) {
+      REQUIRE(
+          d.commit({{{"op", "layer.visibility.set"}, {"target_id", node["id"]}, {"args", {{"visible", false}}}}}).ok());
+    }
+  }
+  Call c = env.call("composite.read", {{"document_id", d.id}, {"rect", {{"x", 5}, {"y", 5}, {"w", 1}, {"h", 1}}}});
+  const std::vector<int> shown(c.binary.bytes(), c.binary.bytes() + 4);
+  REQUIRE(d.commit({{{"op", "layer.merge_down"}, {"target_id", blue}, {"args", {{"keep", true}}}}}).ok());
+  CHECK_EQ(d.nodes().size(), count);
+  CHECK(pixel(blue) == blue_before);
+  CHECK(pixel(red) == shown);
+}
