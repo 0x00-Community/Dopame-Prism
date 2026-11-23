@@ -219,6 +219,7 @@ Conversion: each channel is linearised by its curve (256-entry table), multiplie
 | `stroke.selection` | layer | `{width: 1..250, color: [r,g,b], location: "inside" \| "center" \| "outside", opacity?: 1}` (Edit > Stroke) §5.6.1 | — |
 | `image.place` | — | `{name, x, y, index?, binary_index: 0}` or `{name, x, y, index?, asset_id}` (§3.1): new layer from a PNG or JPEG | PNG / JPEG, or none with `asset_id` |
 | `history.snapshot.restore` | — (document) | `{index}`: the whole document becomes the snapshot's state, as one undoable step (Photoshop jumps without a step; here it is a step so the redo branch survives) | — |
+| `document.comps.set` | — (document) | `{comps: [{name, layers: {…}, …}]}` (Window ▸ Layer Comps): replaces the document's layer comp list, at most 200 entries and 1 MiB of JSON; the worker keeps it as given (the page owns the meaning) and returns it as `comps` in the snapshot; journaled with the commit, restored by recovery, undoable | — |
 | `history.fade` | layer | `{step, opacity: 0..1, mode?}` §5.20 (Edit ▸ Fade) | — |
 | `fill.pattern` | layer | `{w, h: 1..4096, opacity?: 0..1, binary_index}` + binary `w·h·4` RGBA §5.1 (Edit ▸ Fill › Pattern) | — |
 | `filter.liquify` | layer | `{gw, gh: 2..4096, binary_index}` + binary `gw·gh·2` float32 displacements §5.1 (Filter ▸ Liquify) | — |

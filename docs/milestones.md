@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 115：图层复合**：Window ▸ Layer Comps，新建 / 应用 / 更新 / 删除 / 上一个 / 下一个；复合列表由 Worker 存进文档状态并写入日志（`document.comps.set`）。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 设置后快照里有复合；非法参数被拒；撤销后为空，重做恢复；恢复文档后仍在；全部 275 个通过 |
+| 界面（`docs/measurements/2026-11-24_layer-comps.png`） | Layer 1 可见时建 Comp 1，隐藏后建 Comp 2；应用 Comp 1 → Layer 1 可见，应用 Comp 2 → 隐藏；各一步 “Apply Layer Comp” |
+
+未做：复合改名 / 注释、只记录部分属性的选项、导出到 PSD。
+
 **里程碑 114：历史快照**：History 面板底部的相机按钮创建快照（Worker 保存当时的 `DocState`，瓦片写时复制，不复制像素），快照行点击后以一步历史回到那个状态（`history.snapshot`、`history.snapshot.restore`）。
 
 | 检查 | 结果 |
