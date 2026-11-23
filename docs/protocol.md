@@ -182,7 +182,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `layer.via_copy` | raster layer | `{cut?, fill?: [r,g,b,a], name?}` §5.18 (Layer via Copy / Cut) | — |
 | `pixels.paste` | — (document) | `{rect: {x, y, w, h}, name?, index?}` + binary `w·h·4` straight RGBA8 §5.18 (Paste) | — |
 | `fill_layer.update` | fill layer | `{fill}` §5.17: replaces the spec and renders the pixels again (another kind of layer, or pixels locked → `INVALID_ARGUMENT`) | — |
-| `layer.style.set` | raster or text layer | `{style: {drop_shadow?, stroke?, color_overlay?} \| null}` replaces the layer style (§5.12; `null` removes it). Groups and adjustment layers → `UNSUPPORTED` | — |
+| `layer.style.set` | raster or text layer | `{style: {drop_shadow?, stroke?, color_overlay?, outer_glow?, inner_shadow?, inner_glow?, satin?, gradient_overlay?, bevel_emboss?} \| null}` replaces the layer style (§5.12; `null` removes it). Groups and adjustment layers → `UNSUPPORTED` | — |
 | `layer.fill.set` | layer | `{fill}` 0..1, the fill opacity | — |
 | `adjustment.create` | — | `{kind, ...params (§5.7), name?, index?}` new adjustment layer, placed by the `layer.create` rule, with a reveal-all mask (Layer > New Adjustment Layer). Default name = the kind | — |
 | `adjustment.update` | adjustment layer | `{kind, ...params}` replaces the settings; `kind` must stay the same (otherwise, or on another kind of layer, `INVALID_ARGUMENT`); the receipt has `structure: true` | — |
@@ -201,7 +201,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `pixels.clear` | layer | `{rect?}` | — |
 | `stroke.selection` | layer | `{width: 1..250, color: [r,g,b], location: "inside" \| "center" \| "outside", opacity?: 1}` (Edit > Stroke) §5.6.1 | — |
 | `image.place` | — | `{name, x, y, index?, binary_index: 0}` or `{name, x, y, index?, asset_id}` (§3.1): new layer from a PNG or JPEG | PNG / JPEG, or none with `asset_id` |
-| `history.fade` | layer | `{step, opacity: 0..1, mode?}` §5.15 (Edit ▸ Fade) | — |
+| `history.fade` | layer | `{step, opacity: 0..1, mode?}` §5.20 (Edit ▸ Fade) | — |
 | `fill.pattern` | layer | `{w, h: 1..4096, opacity?: 0..1, binary_index}` + binary `w·h·4` RGBA §5.1 (Edit ▸ Fill › Pattern) | — |
 | `fill.flood` | layer | `{x, y, color: [r,g,b,a], tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", clip?}` §5.1 | — |
 | `pixels.magic_erase` | layer | `{x, y, tolerance?: 0..255 (32), contiguous?: true, antialias?: true, opacity?: 0..1 (1), sample?: "layer" \| "composite"}` §5.1 (Magic Eraser) | — |
@@ -241,6 +241,11 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `text.update` | text layer | `{text, rect, binary_index: 0}` §5.10 | raw RGBA8 |
 | `layer.rasterize` | text layer | `{}` the layer becomes `raster`, its pixels unchanged | — |
 | `pixels.move` | layer | `{dx, dy, fill?: [r,g,b,a]}` integers; moves the selected pixels §5.9 | — |
+| `adjust.auto` | raster layer | `{mode: "tone" \| "contrast" \| "color" \| "equalize"}` Image ▸ Auto Tone / Auto Contrast / Auto Color, Adjustments ▸ Equalize; the worker computes the levels from the layer's histogram (within the selection) | — |
+| `layer.clip.set` | layer | `{clipped}` Create / Release Clipping Mask: a clipped layer is clipped to the nearest unclipped layer below it; a group cannot be clipped (`UNSUPPORTED`) | — |
+| `pixels.background_erase` | raster layer | `{dabs: [x, y, …], size, hardness, tolerance, sampling: "continuous" \| "once", limits: "contiguous" \| "discontiguous", protect?: [r, g, b]}` Background Eraser: erases pixels close to the sampled colour under each dab | — |
+| `selection.grow` | — (document) | `{tolerance?: 0..255 (32), similar?: false, sample?: "layer" \| "composite" ("layer")}` Select ▸ Grow (`similar: false`, connected pixels) / Similar (`similar: true`, anywhere in the image) within `tolerance` of the selected colours; without a selection → `INVALID_ARGUMENT` | — |
+| `selection.quick` | — (document) | `{size, dabs: [x, y, …], mode: "replace" \| "add" \| "subtract" \| "intersect", sample: "layer" \| "composite"}` Quick Selection: grows a region of similar colour along the dabs | — |
 
 Ops that read or write a layer's pixels (`stroke.apply`, `fill.*`, `pixels.*`, `gradient.apply`, `adjust.apply`, `filter.apply`, `layer.transform`, and `selection.wand` / `selection.from_alpha` whatever their `sample`) on a group or an adjustment layer → `INVALID_ARGUMENT` (`"the target is a layer group, which has no pixels"` / `"... an adjustment layer ..."`; their `channel: "mask"` forms still work on an adjustment layer's mask), as does `mask.apply` on an adjustment layer or a group; `layer.merge_down` with an adjustment layer on either side, or onto a layer that has an enabled style, → `UNSUPPORTED`. Merging a styled layer down bakes its effects into the layer below (shadow, then its pixels at `opacity · fill` with the Color Overlay, then the stroke). `image.place` and `text.create` place the new layer by the `layer.create` rule.
 
@@ -515,13 +520,9 @@ The result is un-premultiplied and stored as in §5; a pixel whose stored alpha 
 
 **Page preview.** While the dialog is open the page previews on the GPU with the same passes as above (exact kernel below σ = 2, the same three boxes from σ = 2), on 32-bit float intermediates. At display level 0 with σ ≤ 8 it must match the worker within ±1 (checked by `e2e/filter-golden.sh`). At coarser display levels, or when σ / 2^level > 8, it blurs at a coarser level (at most 4) with σ scaled down and samples bilinearly. That is an approximation. On OK the page commits `filter.apply` and replaces the preview with the worker's pixels in the same frame; there is no local GPU bake.
 
-### 5.13 Shape layers (`shape.create`)
-
-A node with `"kind": "shape"` carries `"shape": {kind, x, y, w, h, radius?, fill}` in document pixels (coordinates within ±1e6, sizes ≥ 0; `radius` only for `rounded_rect`, clamped to half the shorter side when drawn). Its pixels are rendered by the worker from that geometry: the fill colour with the shape's coverage as alpha — rectangles on whole pixels (as the selection rectangle, §5.6), ellipses and rounded rectangles anti-aliased with 4×4 samples (rounded corners as polygons of 4–32 segments per corner). Pixel-editing ops on a shape layer → `INVALID_ARGUMENT` (`"rasterize the shape layer first"`), and `layer.rasterize` turns it into a raster layer with the same pixels. The geometry follows the layer: `layer.translate` and `canvas.resize` / `canvas.crop` move it; `image.resize` scales it and renders it again (edges stay hard); `layer.transform` with an axis-aligned matrix (`b = c = 0`) scales / flips / moves it and renders again (`radius` scales by the smaller factor); a rotation or shear, or any transform of a shape layer with a mask, needs rasterizing first. Merging down onto a shape layer makes it raster. Masks, opacity, fill, blend modes, styles (§5.12), duplicate and groups work as for raster layers. PSD export writes shape layers as pixels (reported degraded).
-
 ### 5.12 Layer styles (`layer.style.set`)
 
-`style` = `{drop_shadow?, stroke?, color_overlay?, outer_glow?, inner_shadow?, inner_glow?, gradient_overlay?, bevel_emboss?}`; a present effect without `enabled` is enabled, a missing one is off; missing fields take Photoshop's defaults. Colours are `[r, g, b]` 0..255, opacities 0..1, `mode` a §6 blend mode, sizes in document pixels.
+`style` = `{drop_shadow?, stroke?, color_overlay?, outer_glow?, inner_shadow?, inner_glow?, satin?, gradient_overlay?, bevel_emboss?}`; a present effect without `enabled` is enabled, a missing one is off; missing fields take Photoshop's defaults. Colours are `[r, g, b]` 0..255, opacities 0..1, `mode` a §6 blend mode, sizes in document pixels.
 
 | effect | fields (default) |
 |---|---|
@@ -549,6 +550,10 @@ These rasters are cached with the layer and rebuilt only when its pixels, mask o
 
 
 **Satin** (`satin: {enabled, color, opacity, mode (default multiply), angle (19), distance: 1..250 (11), size: 0..250 (14), invert (true)}`): with `o = (round(cos a · distance), round(−sin a · distance))`, `E(±o)` is the outside of the shape (`1 − alpha`, beyond the region 1) blurred like Inner Shadow's edge light with `size` and sampled moved by `±o`; the satin coverage is `|E(+o) − E(−o)|` (or `1 −` that with `invert`) times the layer's alpha, coloured with `color` and blended at `opacity` with `mode`. It composites after the overlays and before Inner Glow (Photoshop's order); `layer.read` channel `satin`.
+### 5.13 Shape layers (`shape.create`)
+
+A node with `"kind": "shape"` carries `"shape": {kind, x, y, w, h, radius?, fill}` in document pixels (coordinates within ±1e6, sizes ≥ 0; `radius` only for `rounded_rect`, clamped to half the shorter side when drawn). Its pixels are rendered by the worker from that geometry: the fill colour with the shape's coverage as alpha — rectangles on whole pixels (as the selection rectangle, §5.6), ellipses and rounded rectangles anti-aliased with 4×4 samples (rounded corners as polygons of 4–32 segments per corner). Pixel-editing ops on a shape layer → `INVALID_ARGUMENT` (`"rasterize the shape layer first"`), and `layer.rasterize` turns it into a raster layer with the same pixels. The geometry follows the layer: `layer.translate` and `canvas.resize` / `canvas.crop` move it; `image.resize` scales it and renders it again (edges stay hard); `layer.transform` with an axis-aligned matrix (`b = c = 0`) scales / flips / moves it and renders again (`radius` scales by the smaller factor); a rotation or shear, or any transform of a shape layer with a mask, needs rasterizing first. Merging down onto a shape layer makes it raster. Masks, opacity, fill, blend modes, styles (§5.12), duplicate and groups work as for raster layers. PSD export writes shape layers as pixels (reported degraded).
+
 ### 5.14 Layer locks (`layer.locks.set`)
 
 Every node carries `"locks": {transparent, pixels, position, all}` (Photoshop's four lock buttons). A group's locks apply to everything inside it. The worker refuses with `INVALID_ARGUMENT` and leaves the document unchanged (a refused op fails the whole request):
@@ -597,7 +602,7 @@ Paths are part of history and the journal (recovered). PSD export does not write
 Paths also follow `canvas.crop` / `canvas.resize` (moved with the pixels) and `image.resize` (scaled); before this they stayed where they were.
 
 
-### 5.15 Fade (`history.fade`)
+### 5.20 Fade (`history.fade`)
 
 Photoshop's Edit ▸ Fade: `step` names a History step (1 = the first entry, at most the current one) and the target layer must exist on both sides of it with the canvas unchanged (else `INVALID_ARGUMENT`). With `before` / `after` the layer's pixels before and after that step: Normal (default) sets the layer to the premultiplied mix `before + (after − before) · opacity` (so fading an erase half-erases it); another mode sets it to `after` blended over `before` with that mode at `opacity`. The pair is read from History each time, so a dialog can preview by committing with `amend` and every preview starts from the same two states.
 ## 6. Compositing (display and export)
@@ -638,7 +643,7 @@ Document ids continue after the largest existing journal id, so a restarted work
 
 `document.recover {journal_id}` replays the complete records. It discards and truncates a torn tail, verifies the SHA-256 of every pack blob, and rebuilds layers, masks and the selection from the last record. If any referenced tile is missing it answers `INTERRUPTED` and leaves the files untouched. On success the document gets a new id, the files are renamed to it, and journaling continues on them. The revision is kept; the undo history is not.
 
-The page calls `document.recover` for every open document when the backend restarts a crashed worker (it detects "worker exited" errors and `NOT_FOUND document …`). At startup it offers the documents from `journal.list` in a Recover Documents dialog. Journals written before the tile pack existed are listed with `recoverable: false`. There is no checkpointing or compaction yet: recovery replays every record, and the pack grows with every changed tile.
+The page calls `document.recover` for every open document when the backend restarts a crashed worker (it detects "worker exited" errors and `NOT_FOUND document …`). At startup it offers the documents from `journal.list` in a Recover Documents dialog. Journals written before the tile pack existed are listed with `recoverable: false`. Checkpoints and compaction (SPEC-10 MUST 2): after a commit / undo / redo, when the pack is ≥ 64 MiB and more than 3 × the live tile bytes, the worker writes a `kind: "checkpoint"` record (same shape as a document's first record: `snapshot` + all tiles / masks / channels / selection, plus `schema_version`, `revision` and a `manifest`) and compacts: a new WAL holding only the checkpoint and a new pack holding only live tiles are written to `.tmp` and fsynced, then the WAL is renamed before the pack (a crash in between leaves new WAL + old pack, which still recovers). Replay resets at any record with a `snapshot`, so recovery needs no special case. Measured: 1,000 strokes on 2048² → pack 66 MiB instead of 822 MiB, recovery 11 ms instead of 1,353 ms (`docs/native.md` §6.28).
 
 ## 8. Limits
 
