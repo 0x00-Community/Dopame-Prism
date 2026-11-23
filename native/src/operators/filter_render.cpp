@@ -67,37 +67,18 @@ IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool,
   if (region.empty()) {
     return {};
   }
-  std::vector<std::uint8_t> sel;
-  if (selection) {
-    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
-    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
-  }
-  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
-  std::vector<std::uint8_t> orig(stride * static_cast<std::size_t>(region.h));
-  read_pixels(raster, region, orig.data(), stride, pool);
-  std::vector<std::uint8_t> out(orig.size());
-  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
-    const int y = region.y + static_cast<int>(ry);
-    for (int x = region.x; x < region.right(); ++x) {
-      const float t = params.kind == FilterKind::Fibers
-                          ? fibers_value(params.seed, params.distance, params.threshold, x, y)
-                          : clouds_value(params.seed, x, y);
-      const std::size_t o = ry * stride + static_cast<std::size_t>(x - region.x) * 4;
-      float filtered[4];
-      for (int c = 0; c < 3; ++c) {
-        const float bg = static_cast<float>(params.background[c]);
-        const float v = std::floor(bg + (static_cast<float>(params.foreground[c]) - bg) * t + 0.5f);
-        filtered[c] = (difference ? std::fabs(static_cast<float>(orig[o + c]) - v) : v) / 255.0f;
-      }
-      filtered[3] = difference ? unorm8(orig[o + 3]) : 1.0f;
-      const float k =
-          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
-                    : 1.0f;
-      mix_straight(orig.data() + o, filtered, k, out.data() + o);
-    }
-  });
-  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
-  return region;
+  return run_pixel_filter(
+      raster, raster, region, pool, selection, [&](int x, int y, const std::uint8_t *orig, float *filtered) {
+        const float t = params.kind == FilterKind::Fibers
+                            ? fibers_value(params.seed, params.distance, params.threshold, x, y)
+                            : clouds_value(params.seed, x, y);
+        for (int c = 0; c < 3; ++c) {
+          const float bg = static_cast<float>(params.background[c]);
+          const float v = std::floor(bg + (static_cast<float>(params.foreground[c]) - bg) * t + 0.5f);
+          filtered[c] = (difference ? std::fabs(static_cast<float>(orig[c]) - v) : v) / 255.0f;
+        }
+        filtered[3] = difference ? unorm8(orig[3]) : 1.0f;
+      });
 }
 
 }

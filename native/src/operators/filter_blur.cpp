@@ -212,82 +212,57 @@ IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool 
   if (region.empty()) {
     return {};
   }
-  const IRect src = intersect(expand(region, reach), canvas);
-  const std::size_t sstride = static_cast<std::size_t>(src.w) * 4;
-  std::vector<std::uint8_t> in(sstride * static_cast<std::size_t>(src.h));
-  read_pixels(raster, src, in.data(), sstride, pool);
-  std::vector<std::uint8_t> sel;
-  if (selection) {
-    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
-    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
-  }
-  auto at = [&](int x, int y) {
-    const int sx = std::min(std::max(x, 0), canvas.w - 1) - src.x;
-    const int sy = std::min(std::max(y, 0), canvas.h - 1) - src.y;
-    return in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
-  };
   static constexpr float k3[3] = {1.0f, 2.0f, 1.0f};
   static constexpr float k5[5] = {1.0f, 4.0f, 6.0f, 4.0f, 1.0f};
   const float a = params.kind == FilterKind::SharpenMore ? 3.0f : 1.0f;
-  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
-  std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
-  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
-    const int y = region.y + static_cast<int>(ry);
-    for (int x = region.x; x < region.right(); ++x) {
-      const std::uint8_t *orig = at(x, y);
-      float acc[4] = {};
-      for (int j = -reach; j <= reach; ++j) {
-        for (int i = -reach; i <= reach; ++i) {
-          const float w = more ? k5[i + 2] * k5[j + 2] / 256.0f : k3[i + 1] * k3[j + 1] / 16.0f;
-          const std::uint8_t *p = at(x + i, y + j);
-          const float pa = unorm8(p[3]);
-          acc[0] += w * unorm8(p[0]) * pa;
-          acc[1] += w * unorm8(p[1]) * pa;
-          acc[2] += w * unorm8(p[2]) * pa;
-          acc[3] += w * pa;
+  return run_window_filter(
+      raster, region, reach, pool, selection,
+      [&](int x, int y, const std::uint8_t *orig, const PixelWindow &window, float *filtered) {
+        float acc[4] = {};
+        for (int j = -reach; j <= reach; ++j) {
+          for (int i = -reach; i <= reach; ++i) {
+            const float w = more ? k5[i + 2] * k5[j + 2] / 256.0f : k3[i + 1] * k3[j + 1] / 16.0f;
+            const std::uint8_t *p = window.at(x + i, y + j);
+            const float pa = unorm8(p[3]);
+            acc[0] += w * unorm8(p[0]) * pa;
+            acc[1] += w * unorm8(p[1]) * pa;
+            acc[2] += w * unorm8(p[2]) * pa;
+            acc[3] += w * pa;
+          }
         }
-      }
-      if (despeckle) {
-        auto luma = [&](int i, int j) {
-          const std::uint8_t *p = at(x + i, y + j);
-          return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
-        };
-        const float gx =
-            (luma(1, -1) + 2.0f * luma(1, 0) + luma(1, 1)) - (luma(-1, -1) + 2.0f * luma(-1, 0) + luma(-1, 1));
-        const float gy =
-            (luma(-1, 1) + 2.0f * luma(0, 1) + luma(1, 1)) - (luma(-1, -1) + 2.0f * luma(0, -1) + luma(1, -1));
-        if (std::sqrt(gx * gx + gy * gy) * 0.25f >= 16.0f) {
+        if (despeckle) {
+          auto luma = [&](int i, int j) {
+            const std::uint8_t *p = window.at(x + i, y + j);
+            return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
+          };
+          const float gx =
+              (luma(1, -1) + 2.0f * luma(1, 0) + luma(1, 1)) - (luma(-1, -1) + 2.0f * luma(-1, 0) + luma(-1, 1));
+          const float gy =
+              (luma(-1, 1) + 2.0f * luma(0, 1) + luma(1, 1)) - (luma(-1, -1) + 2.0f * luma(0, -1) + luma(1, -1));
+          if (std::sqrt(gx * gx + gy * gy) * 0.25f >= 16.0f) {
+            const float oa = unorm8(orig[3]);
+            acc[0] = unorm8(orig[0]) * oa;
+            acc[1] = unorm8(orig[1]) * oa;
+            acc[2] = unorm8(orig[2]) * oa;
+            acc[3] = oa;
+          }
+        }
+        if (sharpen) {
           const float oa = unorm8(orig[3]);
-          acc[0] = unorm8(orig[0]) * oa;
-          acc[1] = unorm8(orig[1]) * oa;
-          acc[2] = unorm8(orig[2]) * oa;
-          acc[3] = oa;
+          const float op[4] = {unorm8(orig[0]) * oa, unorm8(orig[1]) * oa, unorm8(orig[2]) * oa, oa};
+          for (int c = 0; c < 4; ++c) {
+            acc[c] = op[c] + a * (op[c] - acc[c]);
+          }
+          acc[3] = std::clamp(acc[3], 0.0f, 1.0f);
+          for (int c = 0; c < 3; ++c) {
+            acc[c] = std::clamp(acc[c], 0.0f, acc[3]);
+          }
         }
-      }
-      if (sharpen) {
-        const float oa = unorm8(orig[3]);
-        const float op[4] = {unorm8(orig[0]) * oa, unorm8(orig[1]) * oa, unorm8(orig[2]) * oa, oa};
-        for (int c = 0; c < 4; ++c) {
-          acc[c] = op[c] + a * (op[c] - acc[c]);
-        }
-        acc[3] = std::clamp(acc[3], 0.0f, 1.0f);
         for (int c = 0; c < 3; ++c) {
-          acc[c] = std::clamp(acc[c], 0.0f, acc[3]);
+          filtered[c] = acc[3] > 0.0f ? std::min(1.0f, acc[c] / acc[3]) : 0.0f;
         }
-      }
-      float filtered[4];
-      for (int c = 0; c < 3; ++c) {
-        filtered[c] = acc[3] > 0.0f ? std::min(1.0f, acc[c] / acc[3]) : 0.0f;
-      }
-      filtered[3] = acc[3];
-      const float k =
-          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
-                    : 1.0f;
-      mix_straight(orig, filtered, k, out.data() + ry * stride + static_cast<std::size_t>(x - region.x) * 4);
-    }
-  });
-  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
-  return region;
+        filtered[3] = acc[3];
+      });
 }
 
 // Median: per channel (straight colour and alpha) the median of the (2r+1)^2 square

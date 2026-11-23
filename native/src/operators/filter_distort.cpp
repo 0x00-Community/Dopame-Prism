@@ -28,48 +28,30 @@ IRect apply_offset(Raster &raster, const FilterParams &params, ThreadPool &pool,
     return {};
   }
   const Raster source = raster;
-  std::vector<std::uint8_t> sel;
-  if (selection) {
-    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
-    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
-  }
-  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
-  std::vector<std::uint8_t> orig(stride * static_cast<std::size_t>(region.h));
-  read_pixels(source, region, orig.data(), stride, pool);
-  std::vector<std::uint8_t> out(orig.size());
   const int dx = params.distance;
   const int dy = params.threshold;
   const int mode = static_cast<int>(params.angle);
   auto wrap = [](int v, int n) { return ((v % n) + n) % n; };
-  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
-    const int y = region.y + static_cast<int>(ry);
-    for (int x = region.x; x < region.right(); ++x) {
-      int sx = x - dx;
-      int sy = y - dy;
-      float filtered[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-      const bool inside = sx >= 0 && sy >= 0 && sx < canvas.w && sy < canvas.h;
-      if (!inside && mode == 1) {
-        sx = std::clamp(sx, 0, canvas.w - 1);
-        sy = std::clamp(sy, 0, canvas.h - 1);
-      } else if (!inside && mode == 2) {
-        sx = wrap(sx, canvas.w);
-        sy = wrap(sy, canvas.h);
-      }
-      if (inside || mode != 0) {
-        const std::uint8_t *p = source.pixel(sx, sy);
-        for (int c = 0; c < 4; ++c) {
-          filtered[c] = p ? unorm8(p[c]) : 0.0f;
-        }
-      }
-      const std::size_t o = ry * stride + static_cast<std::size_t>(x - region.x) * 4;
-      const float k =
-          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
-                    : 1.0f;
-      mix_straight(orig.data() + o, filtered, k, out.data() + o);
-    }
-  });
-  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
-  return region;
+  return run_pixel_filter(raster, source, region, pool, selection,
+                          [&](int x, int y, const std::uint8_t *, float *filtered) {
+                            int sx = x - dx;
+                            int sy = y - dy;
+                            filtered[0] = filtered[1] = filtered[2] = filtered[3] = 0.0f;
+                            const bool inside = sx >= 0 && sy >= 0 && sx < canvas.w && sy < canvas.h;
+                            if (!inside && mode == 1) {
+                              sx = std::clamp(sx, 0, canvas.w - 1);
+                              sy = std::clamp(sy, 0, canvas.h - 1);
+                            } else if (!inside && mode == 2) {
+                              sx = wrap(sx, canvas.w);
+                              sy = wrap(sy, canvas.h);
+                            }
+                            if (inside || mode != 0) {
+                              const std::uint8_t *p = source.pixel(sx, sy);
+                              for (int c = 0; c < 4; ++c) {
+                                filtered[c] = p ? unorm8(p[c]) : 0.0f;
+                              }
+                            }
+                          });
 }
 
 IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
@@ -94,59 +76,40 @@ IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool
     out[2] = unorm8(p[2]) * a;
     out[3] = a;
   };
-  std::vector<std::uint8_t> sel;
-  if (selection) {
-    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
-    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
-  }
-  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
-  std::vector<std::uint8_t> orig(stride * static_cast<std::size_t>(region.h));
-  read_pixels(source, region, orig.data(), stride, pool);
-  std::vector<std::uint8_t> out(orig.size());
-  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
-    const int y = region.y + static_cast<int>(ry);
-    for (int x = region.x; x < region.right(); ++x) {
-      float sx;
-      float sy;
-      distort_source(params, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, sx, sy);
-      const float fx = sx - 0.5f;
-      const float fy = sy - 0.5f;
-      const float x0 = std::floor(fx);
-      const float y0 = std::floor(fy);
-      const float ax = fx - x0;
-      const float ay = fy - y0;
-      float t00[4];
-      float t10[4];
-      float t01[4];
-      float t11[4];
-      texel(static_cast<int>(x0), static_cast<int>(y0), t00);
-      texel(static_cast<int>(x0) + 1, static_cast<int>(y0), t10);
-      texel(static_cast<int>(x0), static_cast<int>(y0) + 1, t01);
-      texel(static_cast<int>(x0) + 1, static_cast<int>(y0) + 1, t11);
-      float acc[4];
-      for (int c = 0; c < 4; ++c) {
-        const float top = t00[c] + (t10[c] - t00[c]) * ax;
-        const float bottom = t01[c] + (t11[c] - t01[c]) * ax;
-        acc[c] = top + (bottom - top) * ay;
-      }
-      float filtered[4];
-      if (acc[3] > 0.0f) {
-        filtered[0] = std::min(1.0f, acc[0] / acc[3]);
-        filtered[1] = std::min(1.0f, acc[1] / acc[3]);
-        filtered[2] = std::min(1.0f, acc[2] / acc[3]);
-      } else {
-        filtered[0] = filtered[1] = filtered[2] = 0.0f;
-      }
-      filtered[3] = acc[3];
-      const std::size_t o = ry * stride + static_cast<std::size_t>(x - region.x) * 4;
-      const float k =
-          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
-                    : 1.0f;
-      mix_straight(orig.data() + o, filtered, k, out.data() + o);
-    }
-  });
-  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
-  return region;
+  return run_pixel_filter(raster, source, region, pool, selection,
+                          [&](int x, int y, const std::uint8_t *, float *filtered) {
+                            float sx;
+                            float sy;
+                            distort_source(params, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, sx, sy);
+                            const float fx = sx - 0.5f;
+                            const float fy = sy - 0.5f;
+                            const float x0 = std::floor(fx);
+                            const float y0 = std::floor(fy);
+                            const float ax = fx - x0;
+                            const float ay = fy - y0;
+                            float t00[4];
+                            float t10[4];
+                            float t01[4];
+                            float t11[4];
+                            texel(static_cast<int>(x0), static_cast<int>(y0), t00);
+                            texel(static_cast<int>(x0) + 1, static_cast<int>(y0), t10);
+                            texel(static_cast<int>(x0), static_cast<int>(y0) + 1, t01);
+                            texel(static_cast<int>(x0) + 1, static_cast<int>(y0) + 1, t11);
+                            float acc[4];
+                            for (int c = 0; c < 4; ++c) {
+                              const float top = t00[c] + (t10[c] - t00[c]) * ax;
+                              const float bottom = t01[c] + (t11[c] - t01[c]) * ax;
+                              acc[c] = top + (bottom - top) * ay;
+                            }
+                            if (acc[3] > 0.0f) {
+                              filtered[0] = std::min(1.0f, acc[0] / acc[3]);
+                              filtered[1] = std::min(1.0f, acc[1] / acc[3]);
+                              filtered[2] = std::min(1.0f, acc[2] / acc[3]);
+                            } else {
+                              filtered[0] = filtered[1] = filtered[2] = 0.0f;
+                            }
+                            filtered[3] = acc[3];
+                          });
 }
 
 }

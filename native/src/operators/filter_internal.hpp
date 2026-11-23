@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
 namespace editor {
 namespace filter_internal {
@@ -77,6 +79,84 @@ inline float unit_hash(std::uint32_t seed, int x, int y, int c, std::uint32_t k)
       pcg_hash(static_cast<std::uint32_t>(x) +
                pcg_hash(static_cast<std::uint32_t>(y) + pcg_hash(seed * 16u + static_cast<std::uint32_t>(c) * 4u + k)));
   return static_cast<float>(h >> 8u) / 16777216.0f; // 24 bits: exact in float, as in WGSL
+}
+
+class PixelWindow {
+public:
+  PixelWindow(const Raster &source, const IRect &src, const IRect &canvas, ThreadPool &pool)
+      : src_(src), canvas_(canvas), stride_(static_cast<std::size_t>(src.w) * 4),
+        data_(stride_ * static_cast<std::size_t>(src.h)) {
+    read_pixels(source, src, data_.data(), stride_, pool);
+  }
+
+  const std::uint8_t *at(int x, int y) const {
+    const int sx = std::min(std::max(x, 0), canvas_.w - 1) - src_.x;
+    const int sy = std::min(std::max(y, 0), canvas_.h - 1) - src_.y;
+    return data_.data() + static_cast<std::size_t>(sy) * stride_ + static_cast<std::size_t>(sx) * 4;
+  }
+
+private:
+  IRect src_;
+  IRect canvas_;
+  std::size_t stride_;
+  std::vector<std::uint8_t> data_;
+};
+
+inline std::vector<std::uint8_t> selection_bytes(const Mask *selection, const IRect &region, ThreadPool &pool) {
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  return sel;
+}
+
+template <typename Pixel>
+IRect run_pixel_filter(Raster &raster, const Raster &source, const IRect &region, ThreadPool &pool,
+                       const Mask *selection, Pixel &&pixel) {
+  const std::vector<std::uint8_t> sel = selection_bytes(selection, region, pool);
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> orig(stride * static_cast<std::size_t>(region.h));
+  read_pixels(source, region, orig.data(), stride, pool);
+  std::vector<std::uint8_t> out(orig.size());
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&, pixel](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      const std::size_t o = ry * stride + static_cast<std::size_t>(x - region.x) * 4;
+      float filtered[4];
+      pixel(x, y, orig.data() + o, filtered);
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(orig.data() + o, filtered, k, out.data() + o);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
+template <typename Pixel>
+IRect run_window_filter(Raster &raster, const IRect &region, int reach, ThreadPool &pool, const Mask *selection,
+                        Pixel &&pixel) {
+  const IRect canvas = raster.canvas();
+  const PixelWindow window(raster, intersect(expand(region, reach), canvas), canvas, pool);
+  const std::vector<std::uint8_t> sel = selection_bytes(selection, region, pool);
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&, pixel](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      const std::uint8_t *orig = window.at(x, y);
+      float filtered[4];
+      pixel(x, y, orig, window, filtered);
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(orig, filtered, k, out.data() + ry * stride + static_cast<std::size_t>(x - region.x) * 4);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
 }
 
 }
