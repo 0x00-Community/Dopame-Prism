@@ -1,0 +1,75 @@
+import type { Rect } from '../core/types.ts'
+import type { PageAtlas } from './atlas.ts'
+
+export interface Probe {
+  buffer: GPUBuffer
+  frame: number
+  filter: boolean
+}
+
+export async function mapRead<T>(buffer: GPUBuffer, read: (bytes: Uint8Array) => T): Promise<T> {
+  try {
+    await buffer.mapAsync(GPUMapMode.READ)
+    const value = read(new Uint8Array(buffer.getMappedRange()))
+    buffer.unmap()
+    return value
+  } finally {
+    buffer.destroy()
+  }
+}
+
+export async function readAtlas(device: GPUDevice, atlas: PageAtlas, slot: number | undefined, rect: Rect, width: number, height: number): Promise<Uint8Array> {
+  const bpp = atlas.bpp
+  const bytesPerRow = Math.ceil((rect.w * bpp) / 256) * 256
+  const buffer = device.createBuffer({ size: bytesPerRow * rect.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+  const encoder = device.createCommandEncoder({ label: 'atlas readback' })
+  const absent = slot === undefined ? [rect] : atlas.copyOut(slot, rect, width, height, (src, at, size) =>
+    encoder.copyTextureToBuffer(src, { buffer, offset: at.y * bytesPerRow + at.x * bpp, bytesPerRow, rowsPerImage: size.height }, size))
+  device.queue.submit([encoder.finish()])
+  const out = await mapRead(buffer, (mapped) => {
+    const rows = new Uint8Array(rect.w * rect.h * bpp)
+    for (let y = 0; y < rect.h; y++) rows.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * bpp), y * rect.w * bpp)
+    return rows
+  })
+  const fill = slot === undefined ? atlas.fill : atlas.fillOf(slot)
+  if (fill !== 0) {
+    for (const r of absent) {
+      for (let y = r.y - rect.y; y < r.y - rect.y + r.h; y++) out.fill(fill, (y * rect.w + (r.x - rect.x)) * bpp, (y * rect.w + (r.x - rect.x) + r.w) * bpp)
+    }
+  }
+  return out
+}
+
+export async function readTexture(device: GPUDevice, texture: GPUTexture, rect: Rect, submit: (encoder: GPUCommandEncoder) => void): Promise<Uint8Array> {
+  const bytesPerRow = Math.ceil((rect.w * 4) / 256) * 256
+  const buffer = device.createBuffer({ size: bytesPerRow * rect.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+  const encoder = device.createCommandEncoder({ label: 'texture readback' })
+  encoder.copyTextureToBuffer({ texture, origin: { x: rect.x, y: rect.y } }, { buffer, bytesPerRow, rowsPerImage: rect.h }, { width: rect.w, height: rect.h })
+  submit(encoder)
+  return mapRead(buffer, (mapped) => {
+    const out = new Uint8Array(rect.w * rect.h * 4)
+    for (let y = 0; y < rect.h; y++) out.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * 4), y * rect.w * 4)
+    return out
+  })
+}
+
+export function encodeProbe(
+  device: GPUDevice,
+  encoder: GPUCommandEncoder,
+  composite: GPUTexture,
+  region: { level: number; x: number; y: number },
+  at: { x: number; y: number },
+): GPUBuffer | null {
+  const n = 2 ** region.level
+  const x = Math.floor(at.x / n) - region.x
+  const y = Math.floor(at.y / n) - region.y
+  if (x < 0 || y < 0 || x >= composite.width || y >= composite.height) return null
+  const buffer = device.createBuffer({ label: 'probe', size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+  encoder.copyTextureToBuffer({ texture: composite, origin: { x, y } }, { buffer, bytesPerRow: 256 }, { width: 1, height: 1 })
+  return buffer
+}
+
+export async function logProbe(probe: Probe): Promise<void> {
+  const rgba = await mapRead(probe.buffer, (mapped) => [...mapped.subarray(0, 4)])
+  console.log(`[probe] ${JSON.stringify({ frame: probe.frame, t: Math.round(performance.now()), rgba, filter: probe.filter })}`)
+}

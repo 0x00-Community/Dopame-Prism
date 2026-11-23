@@ -8,6 +8,7 @@ import { FilterPass, filterPlan, kindPlan } from './filter.ts'
 import { union, clipRect, intersect } from '../core/rect.ts'
 import type { GpuEngine } from './device.ts'
 import { grayOf, strokeCode, strokeColor, adjustUniform } from './uniforms.ts'
+import { encodeProbe, logProbe, type Probe, readAtlas, readTexture } from './readback.ts'
 
 export { GpuEngine } from './device.ts'
 
@@ -23,17 +24,6 @@ const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0
 interface PendingStamp {
   dabs: number[]
   rect: Rect | null
-}
-
-async function mapRead<T>(buffer: GPUBuffer, read: (bytes: Uint8Array) => T): Promise<T> {
-  try {
-    await buffer.mapAsync(GPUMapMode.READ)
-    const value = read(new Uint8Array(buffer.getMappedRange()))
-    buffer.unmap()
-    return value
-  } finally {
-    buffer.destroy()
-  }
 }
 
 export class DocGpu implements DisplayBackend {
@@ -455,31 +445,8 @@ export class DocGpu implements DisplayBackend {
     this.markDirty(rect)
   }
 
-  async #readAtlas(atlas: PageAtlas, slot: number | undefined, rect: Rect): Promise<Uint8Array> {
-    const device = this.engine.device
-    const bpp = atlas.bpp
-    const bytesPerRow = Math.ceil((rect.w * bpp) / 256) * 256
-    const buffer = device.createBuffer({ size: bytesPerRow * rect.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
-    const encoder = device.createCommandEncoder({ label: 'atlas readback' })
-    const absent = slot === undefined ? [rect] : atlas.copyOut(slot, rect, this.width, this.height, (src, at, size) =>
-      encoder.copyTextureToBuffer(src, { buffer, offset: at.y * bytesPerRow + at.x * bpp, bytesPerRow, rowsPerImage: size.height }, size))
-    device.queue.submit([encoder.finish()])
-    const out = await mapRead(buffer, (mapped) => {
-      const rows = new Uint8Array(rect.w * rect.h * bpp)
-      for (let y = 0; y < rect.h; y++) rows.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * bpp), y * rect.w * bpp)
-      return rows
-    })
-    const fill = slot === undefined ? atlas.fill : atlas.fillOf(slot)
-    if (fill !== 0) {
-      for (const r of absent) {
-        for (let y = r.y - rect.y; y < r.y - rect.y + r.h; y++) out.fill(fill, (y * rect.w + (r.x - rect.x)) * bpp, (y * rect.w + (r.x - rect.x) + r.w) * bpp)
-      }
-    }
-    return out
-  }
-
   readMask(id: string, rect: Rect): Promise<Uint8Array> {
-    return this.#readAtlas(this.#masks, this.#slots.get(id), rect)
+    return readAtlas(this.engine.device, this.#masks, this.#slots.get(id), rect, this.width, this.height)
   }
 
   setHidden(id: string | null): void {
@@ -646,7 +613,7 @@ export class DocGpu implements DisplayBackend {
     const [ox, oy] = filter.origin
     const rect = intersect(this.#visible, { x: ox, y: oy, w: filter.texture.width, h: filter.texture.height })
     if (rect.w <= 0 || rect.h <= 0) return null
-    const rgba = await this.#readTexture(filter.texture, { x: rect.x - ox, y: rect.y - oy, w: rect.w, h: rect.h })
+    const rgba = await readTexture(this.engine.device, filter.texture, { x: rect.x - ox, y: rect.y - oy, w: rect.w, h: rect.h }, (e) => this.#submit(e))
     return { rect, rgba }
   }
 
@@ -654,20 +621,6 @@ export class DocGpu implements DisplayBackend {
     const target = this.#filter.target
     const slot = target && target.id === this.#activeId ? this.#slots.get(target.id) : undefined
     return slot === undefined ? null : { layers: this.#layers, levels: this.#levels, slot }
-  }
-
-  async #readTexture(texture: GPUTexture, rect: Rect): Promise<Uint8Array> {
-    const device = this.engine.device
-    const bytesPerRow = Math.ceil((rect.w * 4) / 256) * 256
-    const buffer = device.createBuffer({ size: bytesPerRow * rect.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
-    const encoder = device.createCommandEncoder({ label: 'texture readback' })
-    encoder.copyTextureToBuffer({ texture, origin: { x: rect.x, y: rect.y } }, { buffer, bytesPerRow, rowsPerImage: rect.h }, { width: rect.w, height: rect.h })
-    this.#submit(encoder)
-    return mapRead(buffer, (mapped) => {
-      const out = new Uint8Array(rect.w * rect.h * 4)
-      for (let y = 0; y < rect.h; y++) out.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * 4), y * rect.w * 4)
-      return out
-    })
   }
 
   bakeAdjust(id: string, rect: Rect, adj: Adjustment): void {
@@ -1334,31 +1287,21 @@ export class DocGpu implements DisplayBackend {
     const probe = this.#encodeProbe(encoder)
     this.#submit(encoder)
     perf.sample('gpu:encode', performance.now() - t0)
-    if (probe) void this.#logProbe(probe)
+    if (probe) void logProbe(probe)
   }
 
   #probeFrame = 0
 
-  #encodeProbe(encoder: GPUCommandEncoder): { buffer: GPUBuffer; frame: number; filter: boolean } | null {
+  #encodeProbe(encoder: GPUCommandEncoder): Probe | null {
     const at = this.engine.probe
     const region = this.#region
     if (!at || !region) return null
-    const n = 2 ** region.level
-    const x = Math.floor(at.x / n) - region.x
-    const y = Math.floor(at.y / n) - region.y
-    if (x < 0 || y < 0 || x >= this.#composite.width || y >= this.#composite.height) return null
-    const buffer = this.engine.device.createBuffer({ label: 'probe', size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
-    encoder.copyTextureToBuffer({ texture: this.#composite, origin: { x, y } }, { buffer, bytesPerRow: 256 }, { width: 1, height: 1 })
-    return { buffer, frame: ++this.#probeFrame, filter: this.#filter.on }
-  }
-
-  async #logProbe(probe: { buffer: GPUBuffer; frame: number; filter: boolean }): Promise<void> {
-    const rgba = await mapRead(probe.buffer, (mapped) => [...mapped.subarray(0, 4)])
-    console.log(`[probe] ${JSON.stringify({ frame: probe.frame, t: Math.round(performance.now()), rgba, filter: probe.filter })}`)
+    const buffer = encodeProbe(this.engine.device, encoder, this.#composite, region, at)
+    return buffer ? { buffer, frame: ++this.#probeFrame, filter: this.#filter.on } : null
   }
 
   async readPixels(source: 'composite' | { layer: string }, rect: Rect): Promise<Uint8Array> {
-    if (source !== 'composite') return this.#readAtlas(this.#layers, this.#slots.get(source.layer), rect)
+    if (source !== 'composite') return readAtlas(this.engine.device, this.#layers, this.#slots.get(source.layer), rect, this.width, this.height)
     const loads: Promise<void>[] = []
     for (const meta of this.#order) {
       const slot = this.#slots.get(meta.id)
@@ -1374,7 +1317,7 @@ export class DocGpu implements DisplayBackend {
     const encoder = device.createCommandEncoder({ label: 'readback' })
     this.#compositePass(encoder, target, uniform, rect, rect, 0)
     this.#submit(encoder)
-    const out = await this.#readTexture(target, { x: 0, y: 0, w: rect.w, h: rect.h })
+    const out = await readTexture(device, target, { x: 0, y: 0, w: rect.w, h: rect.h }, (e) => this.#submit(e))
     target.destroy()
     uniform.destroy()
     return out
