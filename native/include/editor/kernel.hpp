@@ -66,6 +66,8 @@ private:
   Json hash_tiles(const std::vector<TileChange> &changes);
   Json selection_record(const DocState &from, const DocState &to);
   Json mask_records(const DocState &from, const DocState &to);
+  Json step_record(const Document &doc, const char *kind, std::uint64_t revision, const std::string &transaction_id,
+                   const DocState &target, const Affected &affected, const Json *transaction);
   void persist(Document &doc, const DocState &from, const DocState &to, const Affected &affected);
   std::vector<PackBlob> collect_blobs(const DocState &from, const DocState &to, const Affected &affected,
                                       const std::unordered_set<std::string> *skip, std::vector<std::string> &fresh);

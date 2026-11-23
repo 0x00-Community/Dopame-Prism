@@ -49,6 +49,37 @@ void merge_rects(PixelRects &into, const PixelRects &from) {
 
 }
 
+Json Kernel::step_record(const Document &doc, const char *kind, std::uint64_t revision,
+                         const std::string &transaction_id, const DocState &target, const Affected &affected,
+                         const Json *transaction) {
+  Json record{{"kind", kind},
+              {"document_id", doc.id},
+              {"journal_id", journal_id(revision)},
+              {"revision", revision},
+              {"transaction_id", transaction_id},
+              {"time_ms", now_ms()},
+              {"tiles", hash_tiles(changed_tiles(doc.state, target, affected))}};
+  if (transaction) {
+    record["transaction"] = *transaction;
+  }
+  add_canvas(record, doc.state, target);
+  if (affected.selection) {
+    record["selection"] = selection_record(doc.state, target);
+  }
+  Json masks = mask_records(doc.state, target);
+  if (!masks.empty()) {
+    record["masks"] = std::move(masks);
+  }
+  if (affected.channels) {
+    record["channels"] = channels_json(target);
+  }
+  if (affected.paths) {
+    record["paths"] = paths_json(target);
+  }
+  record["nodes"] = nodes_json(target);
+  return record;
+}
+
 Reply Kernel::validate(const Json &payload, const std::vector<std::uint8_t> &binary) {
   Document &doc = document_for(payload);
   const Json &tx = require_object(payload, "transaction");
@@ -81,29 +112,7 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   Affected affected = diff_states(doc.state, outcome.state, outcome.rects, outcome.mask_rects, outcome.touched);
   std::uint64_t clock = assign_generations(outcome.state, affected, doc.generation_clock);
   std::uint64_t revision = doc.revision + 1;
-  Json record{{"kind", "commit"},
-              {"document_id", doc.id},
-              {"journal_id", journal_id(revision)},
-              {"revision", revision},
-              {"transaction_id", header.transaction_id},
-              {"time_ms", now_ms()},
-              {"transaction", tx},
-              {"tiles", hash_tiles(changed_tiles(doc.state, outcome.state, affected))}};
-  add_canvas(record, doc.state, outcome.state);
-  if (affected.selection) {
-    record["selection"] = selection_record(doc.state, outcome.state);
-  }
-  Json masks = mask_records(doc.state, outcome.state);
-  if (!masks.empty()) {
-    record["masks"] = std::move(masks);
-  }
-  if (affected.channels) {
-    record["channels"] = channels_json(outcome.state);
-  }
-  if (affected.paths) {
-    record["paths"] = paths_json(outcome.state);
-  }
-  record["nodes"] = nodes_json(outcome.state);
+  const Json record = step_record(doc, "commit", revision, header.transaction_id, outcome.state, affected, &tx);
   HistoryEntry entry;
   entry.transaction_id = header.transaction_id;
   entry.label = header.label;
@@ -168,28 +177,8 @@ Reply Kernel::step_history(const Json &payload, bool forward) {
   Affected affected = diff_states(doc.state, target, entry.pixel_rects, entry.mask_rects, entry.touched);
   std::uint64_t clock = assign_generations(target, affected, doc.generation_clock);
   std::uint64_t revision = doc.revision + 1;
-  Json record{{"kind", forward ? "redo" : "undo"},
-              {"document_id", doc.id},
-              {"journal_id", journal_id(revision)},
-              {"revision", revision},
-              {"transaction_id", entry.transaction_id},
-              {"time_ms", now_ms()},
-              {"tiles", hash_tiles(changed_tiles(doc.state, target, affected))}};
-  add_canvas(record, doc.state, target);
-  if (affected.selection) {
-    record["selection"] = selection_record(doc.state, target);
-  }
-  Json masks = mask_records(doc.state, target);
-  if (!masks.empty()) {
-    record["masks"] = std::move(masks);
-  }
-  if (affected.channels) {
-    record["channels"] = channels_json(target);
-  }
-  if (affected.paths) {
-    record["paths"] = paths_json(target);
-  }
-  record["nodes"] = nodes_json(target);
+  const Json record =
+      step_record(doc, forward ? "redo" : "undo", revision, entry.transaction_id, target, affected, nullptr);
   persist(doc, doc.state, target, affected);
   journal_.append(doc.id, dump_line(record));
   doc.state = std::move(target);
