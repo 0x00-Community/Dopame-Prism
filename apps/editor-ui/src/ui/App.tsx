@@ -12,6 +12,7 @@ import { cancelDialog } from './dialogs.tsx'
 import { loadMacros } from '../core/macros.ts'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { NavigatorPanel } from './NavigatorPanel.tsx'
+import { TypePanel } from './TypePanel.tsx'
 import { InfoPanel } from './InfoPanel.tsx'
 import { HistogramPanel } from './HistogramPanel.tsx'
 import { Viewport } from './Viewport.tsx'
@@ -211,6 +212,7 @@ export function App() {
           {panels.navigator ? <NavigatorPanel /> : null}
           {panels.info ? <InfoPanel /> : null}
           {panels.histogram ? <HistogramPanel /> : null}
+          {panels.type ? <TypePanel /> : null}
           {panels.color ? <ColorPanel /> : null}
           {panels.properties ? <PropertiesPanel /> : null}
           {panels.layers ? <LayersPanel /> : null}

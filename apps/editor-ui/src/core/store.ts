@@ -195,7 +195,16 @@ export interface AppState {
   readonly selectionView: number
   readonly profileMismatch: { readonly file: string; readonly embedded: string; readonly resolve: (policy: ProfilePolicy | null) => void } | null
   readonly journals: readonly JournalEntry[]
-  readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean; readonly navigator: boolean; readonly info: boolean; readonly histogram: boolean }
+  readonly panels: {
+    readonly color: boolean
+    readonly properties: boolean
+    readonly layers: boolean
+    readonly history: boolean
+    readonly navigator: boolean
+    readonly info: boolean
+    readonly histogram: boolean
+    readonly type: boolean
+  }
   readonly tabs: Readonly<Record<string, number>>
   readonly macros: readonly MacroSet[]
   readonly macroSelection: MacroSelection | null
@@ -269,7 +278,7 @@ class Store {
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
-    panels: { color: true, properties: true, layers: true, history: true, navigator: false, info: false, histogram: false },
+    panels: { color: true, properties: true, layers: true, history: true, navigator: false, info: false, histogram: false, type: false },
     tabs: {},
     macros: [],
     macroSelection: null,

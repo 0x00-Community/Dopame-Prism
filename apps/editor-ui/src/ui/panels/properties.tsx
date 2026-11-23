@@ -47,7 +47,7 @@ function parseHex6(text: string): Rgb3 | null {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
 }
 
-function HexColor({ value, onCommit }: { value: Rgb3; onCommit: (c: Rgb3) => void }) {
+export function HexColor({ value, onCommit }: { value: Rgb3; onCommit: (c: Rgb3) => void }) {
   const [text, setText] = useState(hex6(value))
   const commit = () => {
     const c = parseHex6(text)

@@ -75,6 +75,16 @@ export function commitText(): void {
   })
 }
 
+export function restyleTextLayer(id: string, patch: Partial<TextSpec>, label = 'Character'): void {
+  const doc = store.doc
+  const node = doc?.layers.find((n) => n.id === id)
+  if (!doc || !node?.text) return
+  const spec = { ...node.text, ...patch }
+  if (JSON.stringify(spec) === JSON.stringify(node.text)) return
+  const { rect, rgba } = render(spec)
+  void guarded(() => doc.commit(label, [op('text.update', id, { text: spec, rect, binary_index: 0 })], { bin: rgba })).finally(() => viewport.invalidate())
+}
+
 export function rasterizeType(id = store.doc?.activeLayerId): void {
   const doc = store.doc
   const kind = doc?.layers.find((n) => n.id === id)?.kind

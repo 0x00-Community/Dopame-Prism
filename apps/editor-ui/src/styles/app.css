@@ -2522,3 +2522,36 @@ button.small {
   width: 24px;
   height: 24px;
 }
+
+.type-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.type-row {
+  display: flex;
+  gap: 6px;
+}
+
+.type-grid {
+  display: grid;
+  grid-template-columns: 34px 1fr 34px 1fr;
+  align-items: center;
+  gap: 6px 4px;
+}
+
+.type-label {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.type-grid .style-color {
+  grid-column: span 3;
+}
+
+.type-grid .type-wide {
+  grid-column: span 3;
+}
