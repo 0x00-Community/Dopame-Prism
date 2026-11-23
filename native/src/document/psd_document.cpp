@@ -5,6 +5,7 @@
 #include "editor/layer_tree.hpp"
 #include "editor/psd_layers.hpp"
 #include "editor/selection.hpp"
+#include "editor/style_args.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
@@ -294,6 +295,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   int pixel_layers = 0;
   int adjustments = 0;
   int fills = 0;
+  int styled = 0;
   int masks = 0;
   int groups = 0;
   for (std::size_t k = 0; k < psd.layers.size(); ++k) {
@@ -422,8 +424,19 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     if (has_block(l, {"vmsk", "vsms"})) {
       report.degraded("layer " + name + ": vector mask ignored");
     }
-    if (has_block(l, {"lfx2", "lrFX", "lmfx"})) {
-      report.lost("layer " + name + ": layer effects");
+    const PsdStyleImport fx = style_from_psd(l.kept);
+    if (fx.found && fx.ok) {
+      if (fx.style.any_enabled()) {
+        layer.style = fx.style;
+        ++layer.style_version;
+        ++styled;
+      }
+      for (const std::string &note : fx.notes) {
+        report.degraded("layer " + name + " effects: " + note);
+      }
+    } else if (has_block(l, {"lfx2", "lrFX", "lmfx"})) {
+      report.lost("layer " + name + ": layer effects" +
+                  (fx.notes.empty() ? std::string() : " (" + fx.notes.front() + ")"));
     }
     layer.clipped = l.clipping;
     state.layers.push_back(std::move(layer));
@@ -448,6 +461,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   if (fills > 0) {
     report.preserved(std::to_string(fills) + " fill layers");
   }
+  if (styled > 0) {
+    report.preserved(std::to_string(styled) + " layer styles");
+  }
   if (masks > 0) {
     report.preserved(std::to_string(masks) + " layer masks");
   }
@@ -455,6 +471,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     report.preserved(std::to_string(groups) + " layer groups");
   }
   import_extras(psd, state, report, pool);
+  refresh_effects(state, pool);
   return report.json();
 }
 
@@ -473,6 +490,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   int groups = 0;
   int adjust_layers = 0;
   int fill_layers = 0;
+  int styled_layers = 0;
   auto attach_mask = [&](PsdOutLayer &o, const Layer &layer) {
     if (!layer.mask) {
       return;
@@ -545,7 +563,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     o.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
     o.protect = protect_from_locks(layer.locks);
     if (layer.style && layer.style->any_enabled()) {
-      report.lost("layer style on " + quoted(layer.name) + " (its effects are in the merged image)");
+      const std::vector<PsdBlock> fx = style_to_psd(*layer.style);
+      o.blocks.insert(o.blocks.end(), fx.begin(), fx.end());
+      ++styled_layers;
     }
     const Raster *raster = &layer.raster;
     const IRect rect = o.rect;
@@ -560,7 +580,8 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       report.degraded("shape layer " + quoted(layer.name) + " saved as pixels");
     }
     if (layer.fill_layer) {
-      o.blocks = fill_to_psd(*layer.fill_layer);
+      const std::vector<PsdBlock> fill = fill_to_psd(*layer.fill_layer);
+      o.blocks.insert(o.blocks.begin(), fill.begin(), fill.end());
       ++fill_layers;
     }
     out.push_back(std::move(o));
@@ -613,6 +634,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   }
   if (fill_layers > 0) {
     report.preserved(std::to_string(fill_layers) + " fill layers");
+  }
+  if (styled_layers > 0) {
+    report.preserved(std::to_string(styled_layers) + " layer styles");
   }
   if (state.paths.size() > 0) {
     report.preserved(std::to_string(std::min<std::size_t>(state.paths.size(), 998)) + " paths");

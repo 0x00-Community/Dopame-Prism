@@ -170,6 +170,48 @@ LAYER_CASES = [
 ]
 
 
+STYLE = {
+    'drop_shadow': {'color': [10, 20, 30], 'opacity': 0.6, 'mode': 'multiply', 'angle': 135, 'distance': 7, 'spread': 10, 'size': 9},
+    'inner_shadow': {'color': [40, 0, 80], 'opacity': 0.5, 'angle': 45, 'distance': 3, 'choke': 20, 'size': 4},
+    'outer_glow': {'color': [255, 240, 0], 'opacity': 0.8, 'mode': 'screen', 'spread': 15, 'size': 6},
+    'inner_glow': {'color': [0, 255, 200], 'opacity': 0.4, 'source': 'center', 'choke': 5, 'size': 8},
+    'bevel_emboss': {'style': 'pillow_emboss', 'depth': 250, 'direction': 'down', 'size': 6, 'soften': 2, 'angle': 60, 'altitude': 40},
+    'satin': {'color': [90, 0, 0], 'opacity': 0.3, 'angle': 30, 'distance': 5, 'size': 7, 'invert': False},
+    'stroke': {'size': 3, 'position': 'center', 'color': [0, 0, 255], 'opacity': 0.9},
+    'color_overlay': {'color': [0, 128, 0], 'opacity': 0.25, 'mode': 'overlay'},
+    'gradient_overlay': {'from': [255, 0, 0], 'to': [0, 0, 255], 'opacity': 0.5, 'style': 'radial', 'angle': 20, 'scale': 70, 'reverse': True},
+}
+
+
+def rgb(d):
+    return tuple(int(d[k]) for k in (b'Rd  ', b'Grn ', b'Bl  '))
+
+
+def code(v):
+    return v.decode() if isinstance(v, bytes) else str(v).split('.')[-1]
+
+
+def mode(e):
+    return code(e.blend_mode)
+
+
+STYLE_CHECKS = [
+    ('DropShadow', lambda e: ((rgb(e.color), e.opacity, mode(e), e.angle, e.distance, e.choke, e.size),
+                              ((10, 20, 30), 60.0, 'Mltp', 135.0, 7.0, 10.0, 9.0))),
+    ('InnerShadow', lambda e: ((rgb(e.color), e.opacity, e.angle, e.distance, e.choke, e.size),
+                               ((40, 0, 80), 50.0, 45.0, 3.0, 20.0, 4.0))),
+    ('OuterGlow', lambda e: ((rgb(e.color), e.opacity, mode(e), e.choke, e.size), ((255, 240, 0), 80.0, 'Scrn', 15.0, 6.0))),
+    ('InnerGlow', lambda e: ((rgb(e.color), e.opacity, code(e.glow_source), e.choke, e.size),
+                             ((0, 255, 200), 40.0, 'SrcC', 5.0, 8.0))),
+    ('BevelEmboss', lambda e: ((code(e.bevel_style), e.depth, code(e.direction), e.size, e.angle, e.altitude),
+                               ('PlEb', 250.0, 'Out ', 6.0, 60.0, 40.0))),
+    ('Satin', lambda e: ((rgb(e.color), e.opacity), ((90, 0, 0), 30.0))),
+    ('Stroke', lambda e: ((rgb(e.color), e.opacity, e.size, code(e.position)), ((0, 0, 255), 90.0, 3.0, 'CtrF'))),
+    ('ColorOverlay', lambda e: ((rgb(e.color), e.opacity, mode(e)), ((0, 128, 0), 25.0, 'Ovrl'))),
+    ('GradientOverlay', lambda e: ((e.opacity, e.angle, code(e.type), e.reversed, e.scale), (50.0, 20.0, 'Rdl ', True, 70.0))),
+]
+
+
 def check_layers(w):
     import math
     d, _ = w.call('document.create', {'width': 32, 'height': 24})
@@ -192,6 +234,13 @@ def check_layers(w):
     commit([{'op': 'fill_layer.create', 'args': {'name': 'solid', 'fill': {'kind': 'solid', 'color': [12, 200, 99]}}}])
     commit([{'op': 'fill_layer.create', 'args': {'name': 'gradient', 'fill': {
         'kind': 'gradient', 'from': [255, 0, 0], 'to': [0, 0, 255], 'style': 'radial', 'angle': 30, 'scale': 80}}}])
+    commit([{'op': 'layer.create', 'args': {'name': 'styled'}}])
+    styled = None
+    for node in w.call('document.snapshot', {'document_id': doc})[0]['nodes']:
+        if node['name'] == 'styled':
+            styled = node['id']
+    commit([{'op': 'fill.apply', 'target_id': styled, 'args': {'color': [200, 120, 40, 255], 'rect': {'x': 8, 'y': 6, 'w': 16, 'h': 12}}}])
+    commit([{'op': 'layer.style.set', 'target_id': styled, 'args': {'style': STYLE}}])
     exported, _ = w.call('document.export', {'document_id': doc, 'format': 'psd'})
     out = tempfile.NamedTemporaryFile(suffix='.psd', delete=False)
     out.write(w.download(exported['asset_id'], exported['size']))
@@ -220,7 +269,16 @@ def check_layers(w):
     print(f'{"OK  " if got == ("gradientfill", 30.0, "Radial") else "FAIL"} gradient {" " * 12}psd-tools {type(grad).__name__}: {got}')
     if got != ('gradientfill', 30.0, 'Radial'):
         problems.append(f'gradient fill: {got}')
-    print(f'{len(LAYER_CASES) + 2 - len(problems)}/{len(LAYER_CASES) + 2} passed')
+    effects = {type(e).__name__: e for e in by_name['styled'].effects}
+    for name, check in STYLE_CHECKS:
+        e = effects.get(name)
+        got, want = check(e) if e is not None else ('missing', 'present')
+        status = 'OK  ' if got == want else 'FAIL'
+        if got != want:
+            problems.append(f'{name}: {got} != {want}')
+        print(f'{status} {name:20} psd-tools effect: {got}')
+    total = len(LAYER_CASES) + 2 + len(STYLE_CHECKS)
+    print(f'{total - len(problems)}/{total} passed')
     return problems
 
 

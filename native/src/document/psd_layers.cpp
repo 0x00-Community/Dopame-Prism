@@ -468,6 +468,87 @@ Descriptor gradient_descriptor(const std::array<std::uint8_t, 3> &from, const st
   return grad;
 }
 
+constexpr std::pair<BlendMode, const char *> kBlendEnums[] = {{BlendMode::Normal, "Nrml"},
+                                                              {BlendMode::Multiply, "Mltp"},
+                                                              {BlendMode::Screen, "Scrn"},
+                                                              {BlendMode::Overlay, "Ovrl"},
+                                                              {BlendMode::Darken, "Drkn"},
+                                                              {BlendMode::Lighten, "Lghn"},
+                                                              {BlendMode::ColorDodge, "CDdg"},
+                                                              {BlendMode::ColorBurn, "CBrn"},
+                                                              {BlendMode::HardLight, "HrdL"},
+                                                              {BlendMode::SoftLight, "SftL"},
+                                                              {BlendMode::Difference, "Dfrn"},
+                                                              {BlendMode::Exclusion, "Xclu"},
+                                                              {BlendMode::LinearDodge, "linearDodge"}};
+
+bool blend_from_enum(const std::string &v, BlendMode &out) {
+  for (const auto &[mode, name] : kBlendEnums) {
+    if (v == name) {
+      out = mode;
+      return true;
+    }
+  }
+  return false;
+}
+
+const char *blend_enum(BlendMode m) {
+  for (const auto &[mode, name] : kBlendEnums) {
+    if (mode == m) {
+      return name;
+    }
+  }
+  return "Nrml";
+}
+
+void read_gradient(const Descriptor &d, GradientOverlay &g, std::vector<std::string> &notes) {
+  g.angle = desc_number(d, "Angl", 90.0);
+  g.scale = clampi(desc_number(d, "Scl ", 100.0), 10, 150);
+  g.reverse = desc_bool(d, "Rvrs", false);
+  const std::string type = desc_enum_value(d, "Type");
+  g.style = type == "Rdl " ? GradientStyle::Radial : GradientStyle::Linear;
+  if (!type.empty() && type != "Lnr " && type != "Rdl ") {
+    notes.push_back("gradient style '" + type + "' drawn as Linear");
+  }
+  const Descriptor grd = d.contains("Grad") ? d["Grad"] : Descriptor::object();
+  if (grd.contains("Clrs") && grd["Clrs"].is_array() && grd["Clrs"].size() >= 2) {
+    std::vector<std::pair<double, std::array<std::uint8_t, 3>>> stops;
+    for (const Descriptor &s : grd["Clrs"]) {
+      stops.push_back({desc_number(s, "Lctn", 0), rgb_from(s.contains("Clr ") ? s["Clr "] : Descriptor::object())});
+    }
+    std::sort(stops.begin(), stops.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    g.from = stops.front().second;
+    g.to = stops.back().second;
+    if (stops.size() > 2) {
+      notes.push_back("gradient with " + std::to_string(stops.size()) + " colour stops kept as its two end colours");
+    }
+  } else {
+    notes.push_back("gradient colours unreadable; black to white used");
+  }
+  if (grd.contains("Trns") && grd["Trns"].is_array()) {
+    for (const Descriptor &t : grd["Trns"]) {
+      if (desc_number(t, "Opct", 100.0) < 99.5) {
+        notes.push_back("gradient transparency stops ignored");
+        break;
+      }
+    }
+  }
+}
+
+void put_gradient(Descriptor &d, const GradientOverlay &g) {
+  d["Angl"] = desc_unit("#Ang", g.angle);
+  d["Type"] = desc_enum("GrdT", g.style == GradientStyle::Radial ? "Rdl " : "Lnr ");
+  d["Grad"] = gradient_descriptor(g.from, g.to);
+  d["Rvrs"] = g.reverse;
+  d["Scl "] = desc_unit("#Prc", static_cast<double>(g.scale));
+  d["Algn"] = true;
+  d["Dthr"] = false;
+  Descriptor ofst = desc_object("Pnt ");
+  ofst["Hrzn"] = desc_unit("#Prc", 0.0);
+  ofst["Vrtc"] = desc_unit("#Prc", 0.0);
+  d["Ofst"] = ofst;
+}
+
 }
 
 std::array<std::uint8_t, 256> curve_lut(const std::vector<std::array<int, 2>> &input) {
@@ -800,31 +881,8 @@ PsdFillImport fill_from_psd(const std::vector<PsdBlock> &blocks) {
     return r;
   }
   r.spec.kind = FillLayerKind::Gradient;
-  GradientOverlay &g = r.spec.gradient;
-  g.enabled = true;
-  g.angle = desc_number(d, "Angl", 90.0);
-  g.scale = clampi(desc_number(d, "Scl ", 100.0), 10, 150);
-  g.reverse = desc_bool(d, "Rvrs", false);
-  const std::string type = desc_enum_value(d, "Type");
-  g.style = type == "Rdl " ? GradientStyle::Radial : GradientStyle::Linear;
-  if (!type.empty() && type != "Lnr " && type != "Rdl ") {
-    r.notes.push_back("gradient style '" + type + "' drawn as Linear");
-  }
-  const Descriptor grd = d.contains("Grad") ? d["Grad"] : Descriptor::object();
-  if (grd.contains("Clrs") && grd["Clrs"].is_array() && grd["Clrs"].size() >= 2) {
-    std::vector<std::pair<double, std::array<std::uint8_t, 3>>> stops;
-    for (const Descriptor &s : grd["Clrs"]) {
-      stops.push_back({desc_number(s, "Lctn", 0), rgb_from(s.contains("Clr ") ? s["Clr "] : Descriptor::object())});
-    }
-    std::sort(stops.begin(), stops.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-    g.from = stops.front().second;
-    g.to = stops.back().second;
-    if (stops.size() > 2) {
-      r.notes.push_back("gradient with " + std::to_string(stops.size()) + " colour stops kept as its two end colours");
-    }
-  } else {
-    r.notes.push_back("gradient colours unreadable; black to white used");
-  }
+  r.spec.gradient.enabled = true;
+  read_gradient(d, r.spec.gradient, r.notes);
   r.ok = true;
   return r;
 }
@@ -835,19 +893,343 @@ std::vector<PsdBlock> fill_to_psd(const FillLayerSpec &spec) {
     d["Clr "] = rgb_object(spec.color);
     return {{"SoCo", versioned_descriptor(d)}};
   }
-  const GradientOverlay &g = spec.gradient;
-  d["Angl"] = desc_unit("#Ang", g.angle);
-  d["Type"] = desc_enum("GrdT", g.style == GradientStyle::Radial ? "Rdl " : "Lnr ");
-  d["Grad"] = gradient_descriptor(g.from, g.to);
-  d["Rvrs"] = g.reverse;
-  d["Scl "] = desc_unit("#Prc", static_cast<double>(g.scale));
-  d["Algn"] = true;
-  d["Dthr"] = false;
-  Descriptor ofst = desc_object("Pnt ");
-  ofst["Hrzn"] = desc_unit("#Prc", 0.0);
-  ofst["Vrtc"] = desc_unit("#Prc", 0.0);
-  d["Ofst"] = ofst;
+  put_gradient(d, spec.gradient);
   return {{"GdFl", versioned_descriptor(d)}};
+}
+
+PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
+  PsdStyleImport r;
+  const PsdBlock *b = find(blocks, "lfx2");
+  if (!b) {
+    b = find(blocks, "lmfx");
+  }
+  if (!b) {
+    return r;
+  }
+  r.found = true;
+  Descriptor d;
+  std::string error;
+  if (!read_versioned_descriptor(b->data, 4, d, error)) {
+    r.notes.push_back("unreadable: " + error);
+    return r;
+  }
+  LayerStyle &st = r.style;
+  auto effect = [&](const char *single, const char *multi, const char *label) -> const Descriptor * {
+    const Descriptor *one = d.contains(single) && d[single].is_object() ? &d[single] : nullptr;
+    if (multi && d.contains(multi) && d[multi].is_array()) {
+      const Descriptor *first = nullptr;
+      int present = 0;
+      for (const Descriptor &e : d[multi]) {
+        if (e.is_object() && desc_bool(e, "present", true)) {
+          ++present;
+          first = first ? first : &e;
+        }
+      }
+      if (present > 1) {
+        r.notes.push_back(std::to_string(present) + " " + label + " effects kept as the first one");
+      }
+      if (first) {
+        return first;
+      }
+    }
+    return one && desc_bool(*one, "present", true) ? one : nullptr;
+  };
+  auto blend = [&](const Descriptor &e, const char *key, BlendMode fallback, const char *label) {
+    const std::string v = desc_enum_value(e, key);
+    if (v.empty()) {
+      return fallback;
+    }
+    BlendMode m = fallback;
+    if (!blend_from_enum(v, m)) {
+      r.notes.push_back(std::string(label) + " blend mode '" + v + "' replaced by its default");
+    }
+    return m;
+  };
+  auto color = [&](const Descriptor &e, const char *key, const std::array<std::uint8_t, 3> &fallback) {
+    return e.contains(key) && e[key].is_object() ? rgb_from(e[key]) : fallback;
+  };
+  auto pct = [&](const Descriptor &e, const char *key, double fallback) {
+    return std::clamp(desc_number(e, key, fallback * 100.0) / 100.0, 0.0, 1.0);
+  };
+  auto px = [&](const Descriptor &e, const char *key, int fallback, int hi) {
+    return clampi(desc_number(e, key, fallback), 0, hi);
+  };
+  if (const Descriptor *e = effect("DrSh", "dropShadowMulti", "drop shadow")) {
+    DropShadow &x = st.shadow;
+    x.enabled = desc_bool(*e, "enab", true);
+    x.mode = blend(*e, "Md  ", x.mode, "drop shadow");
+    x.color = color(*e, "Clr ", x.color);
+    x.opacity = pct(*e, "Opct", x.opacity);
+    x.angle = desc_number(*e, "lagl", x.angle);
+    x.distance = px(*e, "Dstn", x.distance, 30000);
+    x.spread = px(*e, "Ckmt", x.spread, 100);
+    x.size = px(*e, "blur", x.size, 250);
+  }
+  if (const Descriptor *e = effect("IrSh", "innerShadowMulti", "inner shadow")) {
+    InnerShadow &x = st.inner;
+    x.enabled = desc_bool(*e, "enab", true);
+    x.mode = blend(*e, "Md  ", x.mode, "inner shadow");
+    x.color = color(*e, "Clr ", x.color);
+    x.opacity = pct(*e, "Opct", x.opacity);
+    x.angle = desc_number(*e, "lagl", x.angle);
+    x.distance = px(*e, "Dstn", x.distance, 30000);
+    x.choke = px(*e, "Ckmt", x.choke, 100);
+    x.size = px(*e, "blur", x.size, 250);
+  }
+  if (const Descriptor *e = effect("OrGl", nullptr, "outer glow")) {
+    OuterGlow &x = st.glow;
+    x.enabled = desc_bool(*e, "enab", true);
+    x.mode = blend(*e, "Md  ", x.mode, "outer glow");
+    x.color = color(*e, "Clr ", x.color);
+    x.opacity = pct(*e, "Opct", x.opacity);
+    x.spread = px(*e, "Ckmt", x.spread, 100);
+    x.size = px(*e, "blur", x.size, 250);
+    if (e->contains("Grad")) {
+      r.notes.push_back("outer glow gradient drawn with its colour");
+    }
+  }
+  if (const Descriptor *e = effect("IrGl", nullptr, "inner glow")) {
+    InnerGlow &x = st.inner_glow;
+    x.enabled = desc_bool(*e, "enab", true);
+    x.mode = blend(*e, "Md  ", x.mode, "inner glow");
+    x.color = color(*e, "Clr ", x.color);
+    x.opacity = pct(*e, "Opct", x.opacity);
+    x.choke = px(*e, "Ckmt", x.choke, 100);
+    x.size = px(*e, "blur", x.size, 250);
+    x.source = desc_enum_value(*e, "glwS") == "SrcC" ? GlowSource::Center : GlowSource::Edge;
+  }
+  if (const Descriptor *e = effect("ebbl", nullptr, "bevel")) {
+    BevelEmboss &x = st.bevel;
+    x.enabled = desc_bool(*e, "enab", true);
+    const std::string style = desc_enum_value(*e, "bvlS");
+    x.style = style == "OtrB"   ? BevelStyle::Outer
+              : style == "Embs" ? BevelStyle::Emboss
+              : style == "PlEb" ? BevelStyle::Pillow
+                                : BevelStyle::Inner;
+    if (style == "strokeEmboss") {
+      r.notes.push_back("stroke emboss drawn as inner bevel");
+    }
+    x.depth = clampi(desc_number(*e, "srgR", x.depth), 1, 1000);
+    x.up = desc_enum_value(*e, "bvlD") != "Out ";
+    x.size = px(*e, "blur", x.size, 250);
+    x.soften = px(*e, "Sftn", x.soften, 16);
+    x.angle = desc_number(*e, "lagl", x.angle);
+    x.altitude = std::clamp(desc_number(*e, "Lald", x.altitude), 0.0, 90.0);
+    x.highlight_mode = blend(*e, "hglM", x.highlight_mode, "bevel highlight");
+    x.highlight_color = color(*e, "hglC", x.highlight_color);
+    x.highlight_opacity = pct(*e, "hglO", x.highlight_opacity);
+    x.shadow_mode = blend(*e, "sdwM", x.shadow_mode, "bevel shadow");
+    x.shadow_color = color(*e, "sdwC", x.shadow_color);
+    x.shadow_opacity = pct(*e, "sdwO", x.shadow_opacity);
+    const std::string technique = desc_enum_value(*e, "bvlT");
+    if (!technique.empty() && technique != "SfBL") {
+      r.notes.push_back("bevel technique '" + technique + "' drawn as Smooth");
+    }
+  }
+  if (const Descriptor *e = effect("ChFX", nullptr, "satin")) {
+    Satin &x = st.satin;
+    x.enabled = desc_bool(*e, "enab", true);
+    x.mode = blend(*e, "Md  ", x.mode, "satin");
+    x.color = color(*e, "Clr ", x.color);
+    x.opacity = pct(*e, "Opct", x.opacity);
+    x.angle = desc_number(*e, "lagl", x.angle);
+    x.distance = px(*e, "Dstn", x.distance, 250);
+    x.size = px(*e, "blur", x.size, 250);
+    x.invert = desc_bool(*e, "Invr", x.invert);
+  }
+  if (const Descriptor *e = effect("FrFX", "frameFXMulti", "stroke")) {
+    StrokeEffect &x = st.stroke;
+    x.enabled = desc_bool(*e, "enab", true);
+    x.mode = blend(*e, "Md  ", x.mode, "stroke");
+    x.color = color(*e, "Clr ", x.color);
+    x.opacity = pct(*e, "Opct", x.opacity);
+    x.size = clampi(desc_number(*e, "Sz  ", x.size), 1, 250);
+    const std::string pos = desc_enum_value(*e, "Styl");
+    x.position = pos == "InsF"   ? StrokePosition::Inside
+                 : pos == "CtrF" ? StrokePosition::Center
+                                 : StrokePosition::Outside;
+    const std::string paint = desc_enum_value(*e, "PntT");
+    if (!paint.empty() && paint != "SClr") {
+      r.notes.push_back("gradient or pattern stroke drawn with its colour");
+    }
+  }
+  if (const Descriptor *e = effect("SoFi", "solidFillMulti", "colour overlay")) {
+    ColorOverlay &x = st.overlay;
+    x.enabled = desc_bool(*e, "enab", true);
+    x.mode = blend(*e, "Md  ", x.mode, "colour overlay");
+    x.color = color(*e, "Clr ", x.color);
+    x.opacity = pct(*e, "Opct", x.opacity);
+  }
+  if (const Descriptor *e = effect("GrFl", "gradientFillMulti", "gradient overlay")) {
+    GradientOverlay &x = st.gradient;
+    x.enabled = desc_bool(*e, "enab", true);
+    x.mode = blend(*e, "Md  ", x.mode, "gradient overlay");
+    x.opacity = pct(*e, "Opct", x.opacity);
+    read_gradient(*e, x, r.notes);
+  }
+  for (const char *key : {"patternFill", "patternFillMulti"}) {
+    if (d.contains(key)) {
+      r.notes.push_back("pattern overlay not supported");
+    }
+  }
+  if (!desc_bool(d, "masterFXSwitch", true)) {
+    r.notes.push_back("effects were hidden (master switch off); imported turned off");
+    st = LayerStyle{};
+  }
+  const double scale = desc_number(d, "Scl ", 100.0);
+  if (std::fabs(scale - 100.0) > 0.01) {
+    r.notes.push_back("effects scale " + std::to_string(static_cast<int>(scale)) + "% not applied");
+  }
+  r.ok = true;
+  return r;
+}
+
+std::vector<PsdBlock> style_to_psd(const LayerStyle &st) {
+  Descriptor d = desc_object("null");
+  d["Scl "] = desc_unit("#Prc", 100.0);
+  d["masterFXSwitch"] = true;
+  auto head = [](const char *cls, bool enabled) {
+    Descriptor e = desc_object(cls);
+    e["enab"] = enabled;
+    e["present"] = enabled;
+    e["showInDialog"] = true;
+    return e;
+  };
+  auto mode = [](BlendMode m) { return desc_enum("BlnM", blend_enum(m)); };
+  auto pct = [](double v) { return desc_unit("#Prc", v * 100.0); };
+  auto pxu = [](int v) { return desc_unit("#Pxl", static_cast<double>(v)); };
+  {
+    const DropShadow &x = st.shadow;
+    Descriptor e = head("DrSh", x.enabled);
+    e["Md  "] = mode(x.mode);
+    e["Clr "] = rgb_object(x.color);
+    e["Opct"] = pct(x.opacity);
+    e["uglg"] = false;
+    e["lagl"] = desc_unit("#Ang", x.angle);
+    e["Dstn"] = pxu(x.distance);
+    e["Ckmt"] = pxu(x.spread);
+    e["blur"] = pxu(x.size);
+    e["Nose"] = desc_unit("#Prc", 0.0);
+    e["AntA"] = false;
+    e["layerConceals"] = true;
+    d["DrSh"] = e;
+  }
+  {
+    const InnerShadow &x = st.inner;
+    Descriptor e = head("IrSh", x.enabled);
+    e["Md  "] = mode(x.mode);
+    e["Clr "] = rgb_object(x.color);
+    e["Opct"] = pct(x.opacity);
+    e["uglg"] = false;
+    e["lagl"] = desc_unit("#Ang", x.angle);
+    e["Dstn"] = pxu(x.distance);
+    e["Ckmt"] = pxu(x.choke);
+    e["blur"] = pxu(x.size);
+    e["Nose"] = desc_unit("#Prc", 0.0);
+    e["AntA"] = false;
+    d["IrSh"] = e;
+  }
+  {
+    const OuterGlow &x = st.glow;
+    Descriptor e = head("OrGl", x.enabled);
+    e["Md  "] = mode(x.mode);
+    e["Clr "] = rgb_object(x.color);
+    e["Opct"] = pct(x.opacity);
+    e["GlwT"] = desc_enum("BETE", "SfBL");
+    e["Ckmt"] = pxu(x.spread);
+    e["blur"] = pxu(x.size);
+    e["Nose"] = desc_unit("#Prc", 0.0);
+    e["ShdN"] = desc_unit("#Prc", 0.0);
+    e["AntA"] = false;
+    e["Inpr"] = desc_unit("#Prc", 50.0);
+    d["OrGl"] = e;
+  }
+  {
+    const InnerGlow &x = st.inner_glow;
+    Descriptor e = head("IrGl", x.enabled);
+    e["Md  "] = mode(x.mode);
+    e["Clr "] = rgb_object(x.color);
+    e["Opct"] = pct(x.opacity);
+    e["GlwT"] = desc_enum("BETE", "SfBL");
+    e["Ckmt"] = pxu(x.choke);
+    e["blur"] = pxu(x.size);
+    e["Nose"] = desc_unit("#Prc", 0.0);
+    e["ShdN"] = desc_unit("#Prc", 0.0);
+    e["AntA"] = false;
+    e["Inpr"] = desc_unit("#Prc", 50.0);
+    e["glwS"] = desc_enum("IGSr", x.source == GlowSource::Center ? "SrcC" : "SrcE");
+    d["IrGl"] = e;
+  }
+  {
+    const BevelEmboss &x = st.bevel;
+    Descriptor e = head("ebbl", x.enabled);
+    e["hglM"] = mode(x.highlight_mode);
+    e["hglC"] = rgb_object(x.highlight_color);
+    e["hglO"] = pct(x.highlight_opacity);
+    e["sdwM"] = mode(x.shadow_mode);
+    e["sdwC"] = rgb_object(x.shadow_color);
+    e["sdwO"] = pct(x.shadow_opacity);
+    e["bvlT"] = desc_enum("bvlT", "SfBL");
+    e["bvlS"] = desc_enum("BESl", x.style == BevelStyle::Outer    ? "OtrB"
+                                  : x.style == BevelStyle::Emboss ? "Embs"
+                                  : x.style == BevelStyle::Pillow ? "PlEb"
+                                                                  : "InrB");
+    e["uglg"] = false;
+    e["lagl"] = desc_unit("#Ang", x.angle);
+    e["Lald"] = desc_unit("#Ang", x.altitude);
+    e["srgR"] = desc_unit("#Prc", static_cast<double>(x.depth));
+    e["blur"] = pxu(x.size);
+    e["bvlD"] = desc_enum("BESs", x.up ? "In  " : "Out ");
+    e["antialiasGloss"] = false;
+    e["Sftn"] = pxu(x.soften);
+    e["useShape"] = false;
+    e["useTexture"] = false;
+    d["ebbl"] = e;
+  }
+  {
+    const Satin &x = st.satin;
+    Descriptor e = head("ChFX", x.enabled);
+    e["Md  "] = mode(x.mode);
+    e["Clr "] = rgb_object(x.color);
+    e["AntA"] = true;
+    e["Invr"] = x.invert;
+    e["Opct"] = pct(x.opacity);
+    e["lagl"] = desc_unit("#Ang", x.angle);
+    e["Dstn"] = pxu(x.distance);
+    e["blur"] = pxu(x.size);
+    d["ChFX"] = e;
+  }
+  {
+    const StrokeEffect &x = st.stroke;
+    Descriptor e = head("FrFX", x.enabled);
+    e["Styl"] = desc_enum("FStl", x.position == StrokePosition::Inside   ? "InsF"
+                                  : x.position == StrokePosition::Center ? "CtrF"
+                                                                         : "OutF");
+    e["PntT"] = desc_enum("FrFl", "SClr");
+    e["Md  "] = mode(x.mode);
+    e["Opct"] = pct(x.opacity);
+    e["Sz  "] = pxu(x.size);
+    e["Clr "] = rgb_object(x.color);
+    e["overprint"] = false;
+    d["FrFX"] = e;
+  }
+  {
+    const ColorOverlay &x = st.overlay;
+    Descriptor e = head("SoFi", x.enabled);
+    e["Md  "] = mode(x.mode);
+    e["Clr "] = rgb_object(x.color);
+    e["Opct"] = pct(x.opacity);
+    d["SoFi"] = e;
+  }
+  {
+    const GradientOverlay &x = st.gradient;
+    Descriptor e = head("GrFl", x.enabled);
+    e["Md  "] = mode(x.mode);
+    e["Opct"] = pct(x.opacity);
+    put_gradient(e, x);
+    d["GrFl"] = e;
+  }
+  return {{"lfx2", versioned_descriptor(d, 4)}};
 }
 
 }

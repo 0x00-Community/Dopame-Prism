@@ -158,3 +158,64 @@ TEST(psd_adjustment_and_fill_layers_round_trip) {
   }
   CHECK(env.read_composite(back.result()["document_id"]) == composite);
 }
+
+TEST(psd_layer_styles_round_trip) {
+  Env env;
+  Json snap = env.create(64, 48, Json::array({0, 0, 0, 0}));
+  const std::string doc = snap["document_id"];
+  const std::string layer = snap["nodes"][0]["id"];
+  REQUIRE(env.commit(doc, 0,
+                     Json::array({{{"op", "fill.apply"},
+                                   {"target_id", layer},
+                                   {"args",
+                                    {{"color", {200, 120, 40, 255}},
+                                     {"rect", {{"x", 16}, {"y", 12}, {"w", 32}, {"h", 24}}}}}}}))
+              .ok());
+  Json style{
+      {"drop_shadow",
+       {{"color", {10, 20, 30}},
+        {"opacity", 0.6},
+        {"mode", "multiply"},
+        {"angle", 135},
+        {"distance", 7},
+        {"spread", 10},
+        {"size", 9}}},
+      {"inner_shadow",
+       {{"color", {40, 0, 80}}, {"opacity", 0.5}, {"angle", 45}, {"distance", 3}, {"choke", 20}, {"size", 4}}},
+      {"outer_glow", {{"color", {255, 240, 0}}, {"opacity", 0.8}, {"mode", "screen"}, {"spread", 15}, {"size", 6}}},
+      {"inner_glow", {{"color", {0, 255, 200}}, {"opacity", 0.4}, {"source", "center"}, {"choke", 5}, {"size", 8}}},
+      {"bevel_emboss",
+       {{"style", "pillow_emboss"},
+        {"depth", 250},
+        {"direction", "down"},
+        {"size", 6},
+        {"soften", 2},
+        {"angle", 60},
+        {"altitude", 40}}},
+      {"satin",
+       {{"color", {90, 0, 0}}, {"opacity", 0.3}, {"angle", 30}, {"distance", 5}, {"size", 7}, {"invert", false}}},
+      {"stroke", {{"size", 3}, {"position", "center"}, {"color", {0, 0, 255}}, {"opacity", 0.9}}},
+      {"color_overlay", {{"color", {0, 128, 0}}, {"opacity", 0.25}, {"mode", "overlay"}}},
+      {"gradient_overlay",
+       {{"from", {255, 0, 0}},
+        {"to", {0, 0, 255}},
+        {"opacity", 0.5},
+        {"style", "radial"},
+        {"angle", 20},
+        {"scale", 70},
+        {"reverse", true}}}};
+  Call styled = env.commit(
+      doc, 1, Json::array({{{"op", "layer.style.set"}, {"target_id", layer}, {"args", {{"style", style}}}}}));
+  REQUIRE(styled.ok());
+  Json before = env.snapshot(doc)["nodes"][0]["style"];
+  std::vector<std::uint8_t> composite = env.read_composite(doc);
+  Call out = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(out.ok());
+  CHECK(out.result()["export_report"]["lost"].empty());
+  Call back = env.call("document.open", {{"asset_id", out.result()["asset_id"]}});
+  REQUIRE(back.ok());
+  CHECK(back.result()["import_report"]["lost"].empty());
+  CHECK(back.result()["import_report"]["degraded"].empty());
+  CHECK_EQ(back.result()["nodes"][0]["style"].dump(), before.dump());
+  CHECK(env.read_composite(back.result()["document_id"]) == composite);
+}

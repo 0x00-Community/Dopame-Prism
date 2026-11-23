@@ -304,7 +304,8 @@ TEST(styles_fill_opacity_round_trips_through_psd) {
   REQUIRE(d.commit(style_op(sq, {{"stroke", {{"size", 2}}}})).ok());
   Call exported = env.call("document.export", {{"document_id", d.id}, {"format", "psd"}});
   REQUIRE(exported.ok());
-  CHECK(exported.result()["export_report"]["lost"].dump().find("layer style") != std::string::npos);
+  CHECK(exported.result()["export_report"]["lost"].dump().find("layer style") == std::string::npos);
+  CHECK(exported.result()["export_report"]["preserved"].dump().find("layer styles") != std::string::npos);
   std::vector<std::uint8_t> file;
   const std::size_t size = exported.result()["size"];
   for (std::size_t at = 0; at < size; at += 300000) {
