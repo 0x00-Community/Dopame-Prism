@@ -28,6 +28,7 @@ add_library(editor_core STATIC
   src/assets/journal.cpp
   src/scheduler/thread_pool.cpp
   src/operators/adjust.cpp
+  src/operators/adjust_auto.cpp
   src/operators/blend.cpp
   src/operators/brush.cpp
   src/operators/effects.cpp
