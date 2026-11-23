@@ -82,11 +82,6 @@ void remove_stale(const fs::path &root) {
 
 }
 
-Json asset_json(const AssetInfo &info) {
-  return Json{
-      {"asset_id", info.id}, {"name", info.name}, {"mime", info.mime}, {"size", info.size}, {"sha256", info.sha256}};
-}
-
 AssetStore::AssetStore(const std::string &data_dir, Clock clock) : clock_(std::move(clock)) {
   fs::path root = fs::path(data_dir) / "assets";
   std::error_code ec;
@@ -144,8 +139,8 @@ AssetStore::Entry &AssetStore::entry(const std::string &id) {
   return it->second;
 }
 
-AssetStore::Entry &AssetStore::uploading(const Json &payload) {
-  Entry &e = entry(get_string(payload, "asset_id"));
+AssetStore::Entry &AssetStore::uploading(const std::string &id) {
+  Entry &e = entry(id);
   if (e.ready || e.output) {
     fail(StatusCode::InvalidArgument, "asset " + e.info.id + " is not an upload in progress");
   }
@@ -171,28 +166,26 @@ void AssetStore::reserve(std::uint64_t size) {
   }
 }
 
-Json AssetStore::begin(const Json &payload) {
+AssetUpload AssetStore::begin(std::int64_t size, std::int64_t chunk, const std::string &name, const std::string &mime) {
   sweep();
-  std::int64_t size = get_int(payload, "size");
   if (size < 0) {
     fail(StatusCode::InvalidArgument, "size must be >= 0");
   }
-  std::int64_t chunk = get_int_or(payload, "chunk_bytes", static_cast<std::int64_t>(kDefaultChunkBytes));
   if (chunk < static_cast<std::int64_t>(kMinChunkBytes) || chunk > static_cast<std::int64_t>(kMaxChunkBytes)) {
     fail(StatusCode::InvalidArgument, "chunk_bytes must be between 64 KiB and 16 MiB");
   }
   reserve(static_cast<std::uint64_t>(size));
   Entry e;
   e.info.id = "A" + std::to_string(++next_id_);
-  e.info.name = get_string_or(payload, "name", "");
-  e.info.mime = get_string_or(payload, "mime", "application/octet-stream");
+  e.info.name = name;
+  e.info.mime = mime;
   e.info.size = static_cast<std::uint64_t>(size);
   e.chunk_bytes = static_cast<std::size_t>(chunk);
   std::size_t count = static_cast<std::size_t>((e.info.size + e.chunk_bytes - 1) / e.chunk_bytes);
   e.received.assign(count, false);
   e.digests.assign(count, Sha256Digest{});
   e.expires = now() + kAssetLeaseMs;
-  Json result{{"asset_id", e.info.id}, {"chunk_bytes", e.chunk_bytes}, {"chunks", count}, {"lease_ms", kAssetLeaseMs}};
+  AssetUpload result{e.info.id, e.chunk_bytes, count};
   TempFile file(path_of(e));
   e.fd.reset(::open(file.path().c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
   if (!e.fd) {
@@ -237,13 +230,13 @@ void AssetStore::advance_hash(Entry &e) {
   }
 }
 
-Json AssetStore::chunk(const Json &payload, const std::uint8_t *data, std::size_t size) {
+AssetChunkReceipt AssetStore::chunk(const std::string &id, std::int64_t offset, const std::string *sha256_hex,
+                                    const std::uint8_t *data, std::size_t size) {
   sweep();
-  Entry &e = uploading(payload);
+  Entry &e = uploading(id);
   if (e.info.size == 0) {
     fail(StatusCode::InvalidArgument, "an empty asset takes no chunks; commit it directly");
   }
-  std::int64_t offset = get_int(payload, "offset");
   if (offset < 0 || static_cast<std::uint64_t>(offset) >= std::max<std::uint64_t>(e.info.size, 1) ||
       static_cast<std::uint64_t>(offset) % e.chunk_bytes != 0) {
     fail(StatusCode::InvalidArgument, "offset must be a multiple of chunk_bytes inside the asset");
@@ -256,7 +249,7 @@ Json AssetStore::chunk(const Json &payload, const std::uint8_t *data, std::size_
                                           " bytes, expected " + std::to_string(expected));
   }
   Sha256Digest digest = sha256(data, size);
-  if (has_field(payload, "sha256") && get_string(payload, "sha256") != to_hex(digest)) {
+  if (sha256_hex && *sha256_hex != to_hex(digest)) {
     fail(StatusCode::Interrupted, "chunk at offset " + std::to_string(at) + " failed its checksum; send it again");
   }
   if (e.received[index]) {
@@ -284,30 +277,30 @@ Json AssetStore::chunk(const Json &payload, const std::uint8_t *data, std::size_
       got += std::min<std::uint64_t>(e.chunk_bytes, e.info.size - i * e.chunk_bytes);
     }
   }
-  return Json{{"asset_id", e.info.id}, {"received", got}, {"size", e.info.size}};
+  return AssetChunkReceipt{e.info.id, got, e.info.size};
 }
 
-Json AssetStore::commit(const Json &payload) {
+AssetInfo AssetStore::commit(const std::string &id, const std::string *sha256_hex, const std::string *chunks_sha256) {
   sweep();
-  Entry &e = uploading(payload);
+  Entry &e = uploading(id);
   for (std::size_t i = 0; i < e.received.size(); ++i) {
     if (!e.received[i]) {
       fail(StatusCode::InvalidArgument, "chunk at offset " + std::to_string(i * e.chunk_bytes) + " is missing");
     }
   }
-  if (has_field(payload, "chunks_sha256")) {
+  if (chunks_sha256) {
     Sha256 manifest;
     for (const Sha256Digest &d : e.digests) {
       manifest.update(d.data(), d.size());
     }
-    if (to_hex(manifest.finish()) != get_string(payload, "chunks_sha256")) {
+    if (to_hex(manifest.finish()) != *chunks_sha256) {
       fail(StatusCode::Interrupted, "chunk manifest does not match the received chunks; upload the asset again");
     }
   }
   advance_hash(e);
   Sha256 total = e.running;
   std::string sha = to_hex(total.finish());
-  if (has_field(payload, "sha256") && get_string(payload, "sha256") != sha) {
+  if (sha256_hex && *sha256_hex != sha) {
     fail(StatusCode::Interrupted, "asset sha256 does not match; upload it again");
   }
   if (::fsync(e.fd.get()) != 0) {
@@ -317,17 +310,15 @@ Json AssetStore::commit(const Json &payload) {
   e.info.sha256 = sha;
   e.received.clear();
   e.digests.clear();
-  return asset_json(e.info);
+  return e.info;
 }
 
-Blob AssetStore::read(const Json &payload, Json &result) {
+Blob AssetStore::read(const std::string &id, std::int64_t offset, std::int64_t length, AssetSlice &slice) {
   sweep();
-  Entry &e = entry(get_string(payload, "asset_id"));
+  Entry &e = entry(id);
   if (!e.ready) {
     fail(StatusCode::InvalidArgument, "asset " + e.info.id + " is not committed yet");
   }
-  std::int64_t offset = get_int_or(payload, "offset", 0);
-  std::int64_t length = get_int_or(payload, "length", static_cast<std::int64_t>(kMaxChunkBytes));
   if (offset < 0 || static_cast<std::uint64_t>(offset) > e.info.size || length < 0 ||
       length > static_cast<std::int64_t>(kMaxChunkBytes)) {
     fail(StatusCode::InvalidArgument, "offset must lie inside the asset and length must be at most 16 MiB");
@@ -342,7 +333,7 @@ Blob AssetStore::read(const Json &payload, Json &result) {
   if (!read_at(fd.get(), blob.bytes(), n, static_cast<std::uint64_t>(offset))) {
     fail(StatusCode::InternalError, "cannot read asset file: " + errno_text());
   }
-  result = Json{{"asset_id", e.info.id}, {"offset", offset}, {"length", n}, {"size", e.info.size}};
+  slice = AssetSlice{e.info.id, static_cast<std::uint64_t>(offset), n, e.info.size};
   return blob;
 }
 

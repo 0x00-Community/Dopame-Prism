@@ -1,6 +1,7 @@
 #include "editor/service.hpp"
 
 #include "editor/args.hpp"
+#include "editor/asset_args.hpp"
 #include "editor/blend.hpp"
 #include "editor/memory.hpp"
 #include "editor/thread_pool.hpp"
@@ -114,19 +115,20 @@ const MethodTable &methods() {
       {"document.export",
        {[](Kernel &k, const Json &p, const InFrame &) { return k.export_asset(p); }, kHeavy | kSideEffecting}},
       {"asset.begin",
-       {[](Kernel &k, const Json &p, const InFrame &) { return Reply{k.assets().begin(p), {}}; }, kSideEffecting}},
+       {[](Kernel &k, const Json &p, const InFrame &) { return Reply{asset_begin(k.assets(), p), {}}; },
+        kSideEffecting}},
       {"asset.chunk",
        {[](Kernel &k, const Json &p, const InFrame &in) {
-          return Reply{k.assets().chunk(p, in.binary.data(), in.binary.size()), {}};
+          return Reply{asset_chunk(k.assets(), p, in.binary.data(), in.binary.size()), {}};
         },
         kPlain}},
       {"asset.commit",
-       {[](Kernel &k, const Json &p, const InFrame &) { return Reply{k.assets().commit(p), {}}; },
+       {[](Kernel &k, const Json &p, const InFrame &) { return Reply{asset_commit(k.assets(), p), {}}; },
         kHeavy | kSideEffecting}},
       {"asset.read",
        {[](Kernel &k, const Json &p, const InFrame &) {
           Json result;
-          Blob blob = k.assets().read(p, result);
+          Blob blob = asset_read(k.assets(), p, result);
           return Reply{std::move(result), std::move(blob)};
         },
         kPlain}},

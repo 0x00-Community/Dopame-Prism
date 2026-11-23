@@ -1,6 +1,5 @@
 #pragma once
 
-#include "editor/args.hpp"
 #include "editor/blob.hpp"
 #include "editor/mapped_file.hpp"
 #include "editor/sha256.hpp"
@@ -32,7 +31,24 @@ struct AssetInfo {
   std::uint64_t size = 0;
 };
 
-Json asset_json(const AssetInfo &info);
+struct AssetUpload {
+  std::string id;
+  std::size_t chunk_bytes = 0;
+  std::size_t chunks = 0;
+};
+
+struct AssetChunkReceipt {
+  std::string id;
+  std::uint64_t received = 0;
+  std::uint64_t size = 0;
+};
+
+struct AssetSlice {
+  std::string id;
+  std::uint64_t offset = 0;
+  std::size_t length = 0;
+  std::uint64_t size = 0;
+};
 
 class AssetStore {
 public:
@@ -43,10 +59,11 @@ public:
   AssetStore(const AssetStore &) = delete;
   AssetStore &operator=(const AssetStore &) = delete;
 
-  Json begin(const Json &payload);
-  Json chunk(const Json &payload, const std::uint8_t *data, std::size_t size);
-  Json commit(const Json &payload);
-  Blob read(const Json &payload, Json &result);
+  AssetUpload begin(std::int64_t size, std::int64_t chunk_bytes, const std::string &name, const std::string &mime);
+  AssetChunkReceipt chunk(const std::string &id, std::int64_t offset, const std::string *sha256,
+                          const std::uint8_t *data, std::size_t size);
+  AssetInfo commit(const std::string &id, const std::string *sha256, const std::string *chunks_sha256);
+  Blob read(const std::string &id, std::int64_t offset, std::int64_t length, AssetSlice &slice);
   void release(const std::string &id);
   AssetInfo put(const std::string &name, const std::string &mime, const std::uint8_t *data, std::size_t size);
   std::string open_output(const std::string &name, const std::string &mime);
@@ -75,7 +92,7 @@ private:
   };
 
   Entry &entry(const std::string &id);
-  Entry &uploading(const Json &payload);
+  Entry &uploading(const std::string &id);
   std::string path_of(const Entry &e) const;
   void reserve(std::uint64_t size);
   void advance_hash(Entry &e);

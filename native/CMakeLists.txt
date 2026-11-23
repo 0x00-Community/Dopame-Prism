@@ -64,6 +64,7 @@ add_library(editor_core STATIC
   src/operators/transform.cpp
   src/document/adjust_args.cpp
   src/document/args.cpp
+  src/document/asset_args.cpp
   src/document/shape_args.cpp
   src/document/fill_layer_args.cpp
   src/document/filter_args.cpp

@@ -1,6 +1,7 @@
 #include "editor/kernel.hpp"
 
 #include "editor/args.hpp"
+#include "editor/asset_args.hpp"
 #include "editor/frame.hpp"
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"

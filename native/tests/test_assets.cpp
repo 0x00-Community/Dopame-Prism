@@ -1,6 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include "editor/asset_args.hpp"
 #include "editor/asset_store.hpp"
 #include "editor/image_codec.hpp"
 #include "editor/png_codec.hpp"
@@ -273,7 +274,7 @@ TEST(asset_store_chunks_out_of_order_and_checksums) {
       b = static_cast<std::uint8_t>(rng());
     }
     const std::size_t cb = kMinChunkBytes;
-    Json begun = store.begin({{"name", "x.bin"}, {"size", data.size()}, {"chunk_bytes", cb}});
+    Json begun = asset_begin(store, {{"name", "x.bin"}, {"size", data.size()}, {"chunk_bytes", cb}});
     std::string id = begun["asset_id"];
     CHECK_EQ(begun["chunks"].get<int>(), 4);
     auto send = [&](std::size_t index, bool corrupt) {
@@ -285,7 +286,7 @@ TEST(asset_store_chunks_out_of_order_and_checksums) {
       if (corrupt) {
         part[7] ^= 1;
       }
-      return store.chunk({{"asset_id", id}, {"offset", at}, {"sha256", sha}}, part.data(), part.size());
+      return asset_chunk(store, {{"asset_id", id}, {"offset", at}, {"sha256", sha}}, part.data(), part.size());
     };
     bool threw = false;
     try {
@@ -298,7 +299,7 @@ TEST(asset_store_chunks_out_of_order_and_checksums) {
     send(1, false);
     threw = false;
     try {
-      store.commit({{"asset_id", id}});
+      asset_commit(store, {{"asset_id", id}});
     } catch (const Error &e) {
       threw = e.code() == StatusCode::InvalidArgument;
     }
@@ -313,17 +314,17 @@ TEST(asset_store_chunks_out_of_order_and_checksums) {
       Sha256Digest d = sha256(data.data() + at, std::min(cb, data.size() - at));
       manifest.update(d.data(), d.size());
     }
-    Json ref = store.commit({{"asset_id", id}, {"chunks_sha256", to_hex(manifest.finish())}});
+    Json ref = asset_commit(store, {{"asset_id", id}, {"chunks_sha256", to_hex(manifest.finish())}});
     CHECK_EQ(ref["sha256"].get<std::string>(), to_hex(sha256(data.data(), data.size())));
     CHECK_EQ(ref["size"].get<std::size_t>(), data.size());
     MappedFile mapped = store.map(id);
     REQUIRE(mapped.size() == data.size());
     CHECK(std::equal(data.begin(), data.end(), mapped.data()));
     Json got;
-    Blob part = store.read({{"asset_id", id}, {"offset", 70000}, {"length", 100}}, got);
+    Blob part = asset_read(store, {{"asset_id", id}, {"offset", 70000}, {"length", 100}}, got);
     CHECK_EQ(got["length"].get<std::size_t>(), std::size_t{100});
     CHECK(std::equal(part.bytes(), part.bytes() + 100, data.begin() + 70000));
-    Blob tail = store.read({{"asset_id", id}, {"offset", 199990}, {"length", 100}}, got);
+    Blob tail = asset_read(store, {{"asset_id", id}, {"offset", 199990}, {"length", 100}}, got);
     CHECK_EQ(tail.size, std::size_t{10});
     clock.t += kAssetLeaseMs + 1;
     store.sweep();
@@ -350,18 +351,18 @@ TEST(asset_store_commit_retry_after_a_rejected_sha256) {
     for (auto &b : data) {
       b = static_cast<std::uint8_t>(rng());
     }
-    Json begun = store.begin({{"name", "r.bin"}, {"size", data.size()}});
+    Json begun = asset_begin(store, {{"name", "r.bin"}, {"size", data.size()}});
     std::string id = begun["asset_id"];
-    store.chunk({{"asset_id", id}, {"offset", 0}}, data.data(), data.size());
+    asset_chunk(store, {{"asset_id", id}, {"offset", 0}}, data.data(), data.size());
     const std::string good = to_hex(sha256(data.data(), data.size()));
     bool threw = false;
     try {
-      store.commit({{"asset_id", id}, {"sha256", std::string(64, '0')}});
+      asset_commit(store, {{"asset_id", id}, {"sha256", std::string(64, '0')}});
     } catch (const Error &e) {
       threw = e.code() == StatusCode::Interrupted;
     }
     CHECK(threw);
-    Json ref = store.commit({{"asset_id", id}, {"sha256", good}});
+    Json ref = asset_commit(store, {{"asset_id", id}, {"sha256", good}});
     CHECK_EQ(ref["sha256"].get<std::string>(), good);
     MappedFile mapped = store.map(id);
     REQUIRE(mapped.size() == data.size());
@@ -383,20 +384,23 @@ TEST(asset_store_budgets_and_bad_requests) {
       }
       return std::string("OK");
     };
-    CHECK_EQ(code_of([&] { store.begin({{"size", kMaxAssetBytes + 1}}); }), std::string("OUT_OF_BUDGET"));
-    CHECK_EQ(code_of([&] { store.begin({{"size", 10}, {"chunk_bytes", 1000}}); }), std::string("INVALID_ARGUMENT"));
-    Json a = store.begin({{"size", 100000}, {"chunk_bytes", kMinChunkBytes}});
+    CHECK_EQ(code_of([&] { asset_begin(store, {{"size", kMaxAssetBytes + 1}}); }), std::string("OUT_OF_BUDGET"));
+    CHECK_EQ(code_of([&] { asset_begin(store, {{"size", 10}, {"chunk_bytes", 1000}}); }),
+             std::string("INVALID_ARGUMENT"));
+    Json a = asset_begin(store, {{"size", 100000}, {"chunk_bytes", kMinChunkBytes}});
     std::vector<std::uint8_t> small(10);
-    CHECK_EQ(code_of([&] { store.chunk({{"asset_id", a["asset_id"]}, {"offset", 0}}, small.data(), small.size()); }),
-             std::string("INVALID_ARGUMENT"));
-    CHECK_EQ(code_of([&] { store.chunk({{"asset_id", a["asset_id"]}, {"offset", 5}}, small.data(), small.size()); }),
-             std::string("INVALID_ARGUMENT"));
+    CHECK_EQ(
+        code_of([&] { asset_chunk(store, {{"asset_id", a["asset_id"]}, {"offset", 0}}, small.data(), small.size()); }),
+        std::string("INVALID_ARGUMENT"));
+    CHECK_EQ(
+        code_of([&] { asset_chunk(store, {{"asset_id", a["asset_id"]}, {"offset", 5}}, small.data(), small.size()); }),
+        std::string("INVALID_ARGUMENT"));
     Json out;
-    CHECK_EQ(code_of([&] { store.read({{"asset_id", a["asset_id"]}}, out); }), std::string("INVALID_ARGUMENT"));
+    CHECK_EQ(code_of([&] { asset_read(store, {{"asset_id", a["asset_id"]}}, out); }), std::string("INVALID_ARGUMENT"));
     for (std::size_t i = 1; i < kMaxLiveAssets; ++i) {
-      store.begin({{"size", 1}});
+      asset_begin(store, {{"size", 1}});
     }
-    CHECK_EQ(code_of([&] { store.begin({{"size", 1}}); }), std::string("OUT_OF_BUDGET"));
+    CHECK_EQ(code_of([&] { asset_begin(store, {{"size", 1}}); }), std::string("OUT_OF_BUDGET"));
   }
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
