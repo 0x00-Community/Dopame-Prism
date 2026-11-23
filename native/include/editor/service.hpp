@@ -25,7 +25,7 @@ public:
   Service(const Service &) = delete;
   Service &operator=(const Service &) = delete;
 
-  OutFrame handle(const InFrame &in, ReadStatus status = ReadStatus::Ok);
+  OutFrame handle(const InFrame &in, ReadStatus status = ReadStatus::Ok) noexcept;
   std::size_t cached_keys() const { return cache_.size(); }
 
 private:
@@ -36,6 +36,7 @@ private:
   };
   using Handler = std::function<Reply(const Json &, const InFrame &)>;
 
+  OutFrame respond(const InFrame &in, ReadStatus status);
   Reply handshake(const Json &payload);
   Reply capabilities();
   void remember(const std::string &key, const Cached &entry);
@@ -45,7 +46,10 @@ private:
   std::map<std::string, Handler> handlers_;
   std::unordered_map<std::string, Cached> cache_;
   std::deque<std::string> cache_order_;
+  std::string spare_fallback_;
 };
+
+extern const char kFallbackFrame[];
 
 bool side_effecting_method(const std::string &method);
 

@@ -48,6 +48,10 @@ double elapsed_ms(std::chrono::steady_clock::time_point since) {
 
 }
 
+const char kFallbackFrame[] =
+    "{\"protocol_version\":\"1.0\",\"request_id\":null,\"ok\":false,\"error\":{\"code\":\"INTERNAL_ERROR\","
+    "\"message\":\"worker could not build the response\",\"retryable\":false},\"worker_ms\":0}";
+
 bool side_effecting_method(const std::string &method) {
   return method == "document.create" || method == "document.open_png" || method == "document.open" ||
          method == "document.export" || method == "asset.begin" || method == "asset.commit" ||
@@ -55,7 +59,7 @@ bool side_effecting_method(const std::string &method) {
          method == "journal.discard";
 }
 
-Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbose) {
+Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbose), spare_fallback_(kFallbackFrame) {
   handlers_["session.handshake"] = [this](const Json &p, const InFrame &) { return handshake(p); };
   handlers_["capabilities.list"] = [this](const Json &, const InFrame &) { return capabilities(); };
   handlers_["job.cancel"] = [](const Json &, const InFrame &) { return Reply{Json{{"cancelled", false}}, {}}; };
@@ -152,7 +156,21 @@ void Service::remember(const std::string &key, const Cached &entry) {
   }
 }
 
-OutFrame Service::handle(const InFrame &in, ReadStatus status) {
+OutFrame Service::handle(const InFrame &in, ReadStatus status) noexcept {
+  try {
+    return respond(in, status);
+  } catch (...) {
+  }
+  OutFrame out;
+  try {
+    out.json = kFallbackFrame;
+  } catch (...) {
+    out.json.swap(spare_fallback_);
+  }
+  return out;
+}
+
+OutFrame Service::respond(const InFrame &in, ReadStatus status) {
   auto start = std::chrono::steady_clock::now();
   Json request_id = nullptr;
   Json trace_id;

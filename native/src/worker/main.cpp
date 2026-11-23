@@ -30,13 +30,21 @@ struct FrameQueue {
   std::deque<QueuedFrame> items;
   std::size_t bytes = 0;
   bool finished = false;
+  bool stopping = false;
   editor::ReadStatus final_status = editor::ReadStatus::Eof;
 };
 
 constexpr std::size_t kQueueMaxItems = 8;
 constexpr std::size_t kQueueMaxBytes = std::size_t{512} << 20;
 
-void reader_loop(std::shared_ptr<FrameQueue> queue) {
+void finish(FrameQueue &queue, editor::ReadStatus status) {
+  std::lock_guard<std::mutex> lock(queue.mutex);
+  queue.finished = true;
+  queue.final_status = status;
+  queue.changed.notify_all();
+}
+
+void read_frames(FrameQueue &queue) {
   for (;;) {
     QueuedFrame item;
     try {
@@ -45,22 +53,77 @@ void reader_loop(std::shared_ptr<FrameQueue> queue) {
       item.status = editor::ReadStatus::IoError;
     }
     if (item.status != editor::ReadStatus::Ok && item.status != editor::ReadStatus::TooLarge) {
-      std::lock_guard<std::mutex> lock(queue->mutex);
-      queue->finished = true;
-      queue->final_status = item.status;
-      queue->changed.notify_all();
+      finish(queue, item.status);
       return;
     }
     std::size_t size = item.frame.json.size() + item.frame.binary.size();
-    std::unique_lock<std::mutex> lock(queue->mutex);
-    queue->changed.wait(lock, [&] {
-      return queue->items.empty() || (queue->items.size() < kQueueMaxItems && queue->bytes + size <= kQueueMaxBytes);
+    std::unique_lock<std::mutex> lock(queue.mutex);
+    queue.changed.wait(lock, [&] {
+      return queue.stopping || queue.items.empty() ||
+             (queue.items.size() < kQueueMaxItems && queue.bytes + size <= kQueueMaxBytes);
     });
-    queue->bytes += size;
-    queue->items.push_back(std::move(item));
-    queue->changed.notify_all();
+    if (queue.stopping) {
+      return;
+    }
+    queue.items.push_back(std::move(item));
+    queue.bytes += size;
+    queue.changed.notify_all();
   }
 }
+
+void reader_loop(std::shared_ptr<FrameQueue> queue) {
+  try {
+    read_frames(*queue);
+  } catch (...) {
+    try {
+      finish(*queue, editor::ReadStatus::IoError);
+    } catch (...) {
+    }
+  }
+}
+
+class ReaderThread {
+public:
+  ReaderThread() : queue_(std::make_shared<FrameQueue>()), thread_(reader_loop, queue_) {}
+  ~ReaderThread() {
+    if (!thread_.joinable()) {
+      return;
+    }
+    try {
+      std::lock_guard<std::mutex> lock(queue_->mutex);
+      queue_->stopping = true;
+      queue_->changed.notify_all();
+    } catch (...) {
+    }
+    thread_.join();
+  }
+  ReaderThread(const ReaderThread &) = delete;
+  ReaderThread &operator=(const ReaderThread &) = delete;
+
+  bool next(QueuedFrame &item) {
+    std::unique_lock<std::mutex> lock(queue_->mutex);
+    queue_->changed.wait(lock, [&] { return !queue_->items.empty() || queue_->finished; });
+    if (queue_->items.empty()) {
+      return false;
+    }
+    item = std::move(queue_->items.front());
+    queue_->items.pop_front();
+    queue_->bytes -= item.frame.json.size() + item.frame.binary.size();
+    queue_->changed.notify_all();
+    return true;
+  }
+
+  editor::ReadStatus join() {
+    thread_.join();
+    return queue_->final_status;
+  }
+
+  void abandon() { thread_.detach(); }
+
+private:
+  std::shared_ptr<FrameQueue> queue_;
+  std::thread thread_;
+};
 
 void usage() {
   std::fprintf(stderr, "usage: editor-worker --data-dir <dir> [--threads N] [--verbose]\n"
@@ -109,22 +172,13 @@ int main(int argc, char **argv) {
   editor::Service service(kernel, verbose);
   std::fprintf(stderr, "[editor-worker] ready: %u threads, data-dir %s\n", pool.threads(), data_dir.c_str());
 
-  auto queue = std::make_shared<FrameQueue>();
-  std::thread reader(reader_loop, queue);
+  ReaderThread reader;
   int exit_code = 0;
   bool write_failed = false;
   for (;;) {
     QueuedFrame item;
-    {
-      std::unique_lock<std::mutex> lock(queue->mutex);
-      queue->changed.wait(lock, [&] { return !queue->items.empty() || queue->finished; });
-      if (queue->items.empty()) {
-        break;
-      }
-      item = std::move(queue->items.front());
-      queue->items.pop_front();
-      queue->bytes -= item.frame.json.size() + item.frame.binary.size();
-      queue->changed.notify_all();
+    if (!reader.next(item)) {
+      break;
     }
     editor::OutFrame out = service.handle(item.frame, item.status);
     if (!editor::write_frame(STDOUT_FILENO, out.json, out.binary.bytes(), out.binary.size)) {
@@ -135,10 +189,9 @@ int main(int argc, char **argv) {
     }
   }
   if (write_failed) {
-    reader.detach();
+    reader.abandon();
   } else {
-    reader.join();
-    switch (queue->final_status) {
+    switch (reader.join()) {
     case editor::ReadStatus::BadMagic: {
       std::fprintf(stderr, "[editor-worker] bad frame magic on stdin; stopping\n");
       std::string json = "{\"protocol_version\":\"1.0\",\"request_id\":null,\"ok\":false,\"error\":{\"code\":"
