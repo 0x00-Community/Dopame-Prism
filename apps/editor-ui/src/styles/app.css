@@ -2084,3 +2084,10 @@ button.small {
 .histogram-cache {
   grid-column: 1 / span 4;
 }
+
+/* Ruler tool readout */
+.ruler-readout .mono {
+  display: inline-block;
+  min-width: 48px;
+  margin-right: 8px;
+}

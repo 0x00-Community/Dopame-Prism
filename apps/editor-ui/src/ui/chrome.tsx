@@ -430,6 +430,7 @@ const T = {
   roundedRect: { id: 'roundedRect', icon: 'roundRectShape', label: 'Rounded Rectangle Tool', key: 'U' },
   ellipseShape: { id: 'ellipseShape', icon: 'ellipseShape', label: 'Ellipse Tool', key: 'U' },
   eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
+  ruler: { id: 'ruler', icon: 'ruler', label: 'Ruler Tool', key: 'I' },
   brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
   spotHealing: { id: 'spotHealing', icon: 'sparkles', label: 'Spot Healing Brush Tool', key: 'J' },
   healing: { id: 'healing', icon: 'bandage', label: 'Healing Brush Tool', key: 'J' },
@@ -457,7 +458,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'wand', tools: [T.quickSelection, T.wand] },
   { key: 'crop', tools: [T.crop] },
   'separator',
-  { key: 'eyedropper', tools: [T.eyedropper] },
+  { key: 'eyedropper', tools: [T.eyedropper, T.ruler] },
   { key: 'heal', tools: [T.spotHealing, T.healing] },
   { key: 'brush', tools: [T.brush] },
   { key: 'clone', tools: [T.cloneStamp] },
@@ -653,6 +654,30 @@ function BrushPicker({ brush }: { brush: { size: number; hardness: number; angle
         </div>
       ) : null}
     </span>
+  )
+}
+
+// The Ruler tool's readout (Photoshop's options bar): start point, width / height,
+// angle and length; Straighten Layer levels the measured line.
+function RulerOptions() {
+  const r = useApp((s) => s.ruler)
+  const dx = r ? r.x1 - r.x0 : 0
+  const dy = r ? r.y1 - r.y0 : 0
+  const angle = r ? (Math.atan2(-dy, dx) * 180) / Math.PI : 0
+  const fmt = (v: number) => (r ? v.toFixed(1) : '')
+  return (
+    <>
+      <span className="ruler-readout">
+        X: <span className="mono">{fmt(r?.x0 ?? 0)}</span> Y: <span className="mono">{fmt(r?.y0 ?? 0)}</span> W: <span className="mono">{fmt(dx)}</span> H: <span className="mono">{fmt(dy)}</span> A: <span className="mono">{r ? `${angle.toFixed(1)}°` : ''}</span> L1: <span className="mono">{fmt(Math.hypot(dx, dy))}</span>
+      </span>
+      <span className="options-divider" />
+      <button className="small" disabled={!r} onPointerUp={() => actions.straightenLayer()}>
+        Straighten Layer
+      </button>
+      <button className="small" disabled={!r} onPointerUp={() => store.set({ ruler: null })}>
+        Clear
+      </button>
+    </>
   )
 }
 
@@ -1127,6 +1152,7 @@ export function OptionsBar() {
           </button>
         </>
       ) : null}
+      {tool === 'ruler' ? <RulerOptions /> : null}
       {tool === 'eyedropper' ? (
         <>
           <Field label="Sample Size:">

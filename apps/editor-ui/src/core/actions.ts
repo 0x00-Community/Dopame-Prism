@@ -1609,6 +1609,27 @@ export function quickSelect(dabs: readonly number[], size: number, mode: 'replac
   return guarded(() => doc.commit('Quick Selection', [op('selection.quick', doc.activeLayerId, { size, dabs, mode, sample })], { amend: !first })).then(() => viewport.invalidate())
 }
 
+// Ruler tool > Straighten Layer: rotates the active layer about the canvas centre so
+// the measured line becomes horizontal (vertical when it is steeper than 45°), as
+// Photoshop does, with a bicubic layer.transform.
+export function straightenLayer(): void {
+  const doc = store.doc
+  const r = store.state.ruler
+  if (!doc || !r) return
+  const layer = guardLayer(doc, { group: 'straighten it', locks: { verb: 'straighten it', refuse: ['position'] } })
+  if (!layer || !ownsPixels(layer)) return
+  const a = Math.atan2(r.y1 - r.y0, r.x1 - r.x0)
+  const phi = Math.round(a / (Math.PI / 2)) * (Math.PI / 2) - a
+  if (Math.abs(phi) < 1e-6) return
+  const cx = doc.snapshot.width / 2
+  const cy = doc.snapshot.height / 2
+  const c = Math.cos(phi)
+  const s = Math.sin(phi)
+  const matrix = [c, s, -s, c, cx - (c * cx - s * cy), cy - (s * cx + c * cy)]
+  store.set({ ruler: null })
+  void guarded(() => doc.commit('Straighten Layer', [op('layer.transform', layer.id, { matrix, resample: 'bicubic' })])).finally(() => viewport.invalidate())
+}
+
 // Select > Grow / Similar: adds the adjacent (or all) pixels within the Magic Wand's
 // tolerance of the selection's colours (protocol §5.6).
 export function growSelection(similar: boolean): void {

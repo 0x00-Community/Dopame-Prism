@@ -14,6 +14,7 @@ export function GuideOverlay() {
   const grid = showGrid ? { spacing, sub: subdivisions } : null
   useApp((s) => s.guides)
   const draft = useApp((s) => s.guideDrag)
+  const ruler = useApp((s) => (s.tool === 'ruler' ? s.ruler : null))
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
@@ -60,6 +61,27 @@ export function GuideOverlay() {
       }
       ctx.strokeStyle = 'rgba(128, 128, 128, 0.85)'
       lines(true)
+    }
+    if (ruler) {
+      // The Ruler tool's line with Photoshop's end crosses.
+      const ax = ruler.x0 * scale + doc.view.panX
+      const ay = ruler.y0 * scale + doc.view.panY
+      const bx = ruler.x1 * scale + doc.view.panX
+      const by = ruler.y1 * scale + doc.view.panY
+      for (const [color, width] of [['rgba(0, 0, 0, 0.6)', 3], ['#ffffff', 1]] as const) {
+        ctx.strokeStyle = color
+        ctx.lineWidth = width * dpr
+        ctx.beginPath()
+        ctx.moveTo(ax, ay)
+        ctx.lineTo(bx, by)
+        for (const [x, y] of [[ax, ay], [bx, by]] as const) {
+          ctx.moveTo(x - 5 * dpr, y)
+          ctx.lineTo(x + 5 * dpr, y)
+          ctx.moveTo(x, y - 5 * dpr)
+          ctx.lineTo(x, y + 5 * dpr)
+        }
+        ctx.stroke()
+      }
     }
     if (!show) return
     const g = guidesOf(doc)

@@ -46,6 +46,7 @@ const CURSORS: Record<ToolId, string> = {
   roundedRect: 'crosshair',
   ellipseShape: 'crosshair',
   eyedropper: 'crosshair',
+  ruler: 'crosshair',
   brush: 'none',
   cloneStamp: 'none',
   historyBrush: 'none',
@@ -325,6 +326,29 @@ export function Viewport() {
     if (active === 'zoom') {
       actions.zoomAt(e.altKey ? 0.5 : 2, start.cssX, start.cssY)
       return null
+    }
+    if (active === 'ruler') {
+      // Ruler tool: drag a measuring line (Shift: multiples of 45°).
+      const x0 = start.x
+      const y0 = start.y
+      store.set({ ruler: { x0, y0, x1: x0, y1: y0 } })
+      return {
+        move: (ev) => {
+          const p = toDoc(d, canvas, ev)
+          let x1 = p.x
+          let y1 = p.y
+          if (ev.shiftKey) {
+            const step = Math.PI / 4
+            const a = Math.round(Math.atan2(y1 - y0, x1 - x0) / step) * step
+            const len = Math.hypot(x1 - x0, y1 - y0)
+            x1 = x0 + Math.cos(a) * len
+            y1 = y0 + Math.sin(a) * len
+          }
+          store.set({ ruler: { x0, y0, x1, y1 } })
+          actions.viewport.invalidate()
+        },
+        up: () => undefined,
+      }
     }
     if (active === 'eyedropper') {
       const pick = (p: { x: number; y: number }) => {

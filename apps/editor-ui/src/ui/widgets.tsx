@@ -71,6 +71,7 @@ const GLYPHS = {
   triangle: 0xe192,
   pointer: 0xe1e8,
   quickSel: 0xe2e8,
+  ruler: 0xe14b,
   blend: 0xe59c,
 } as const
 
