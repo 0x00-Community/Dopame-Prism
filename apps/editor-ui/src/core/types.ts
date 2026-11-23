@@ -366,9 +366,18 @@ export interface ReduceNoise {
   readonly sharpen: number
 }
 
+export interface RadialBlur {
+  readonly amount: number
+  readonly method: 'spin' | 'zoom'
+  readonly quality: 'draft' | 'good' | 'best'
+  readonly x: number
+  readonly y: number
+}
+
 export interface FilterPreview {
-  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag' | 'crystallize' | 'pointillize' | 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'median' | 'diffuse' | 'wind' | 'offset' | 'dust_scratches' | 'trace_contour' | 'tiles' | 'custom' | 'fibers' | 'despeckle' | 'hsb_hsl' | 'warp' | 'surface_blur' | 'shadows_highlights' | 'lens_flare' | 'tilt_shift' | 'iris_blur' | 'field' | 'field_blur' | 'camera_raw' | 'smart_sharpen' | 'reduce_noise' | 'color_halftone' | 'oil_paint' | 'hdr_toning' | 'lens_correction' | 'cutout' | 'poster_edges' | 'glowing_edges' | 'photocopy' | 'grain' | 'ink_outlines'
+  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag' | 'crystallize' | 'pointillize' | 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'median' | 'diffuse' | 'wind' | 'offset' | 'dust_scratches' | 'trace_contour' | 'tiles' | 'custom' | 'fibers' | 'despeckle' | 'hsb_hsl' | 'warp' | 'surface_blur' | 'shadows_highlights' | 'lens_flare' | 'tilt_shift' | 'iris_blur' | 'field' | 'field_blur' | 'camera_raw' | 'smart_sharpen' | 'reduce_noise' | 'color_halftone' | 'oil_paint' | 'hdr_toning' | 'lens_correction' | 'cutout' | 'poster_edges' | 'glowing_edges' | 'photocopy' | 'grain' | 'ink_outlines' | 'radial_blur'
   readonly radius: number
+  readonly radial?: RadialBlur
   readonly raw?: Readonly<Partial<Record<RawSetting, number>>>
   readonly smart?: SmartSharpen
   readonly denoise?: ReduceNoise

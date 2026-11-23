@@ -59,6 +59,10 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   poster_edges: (f) => ({ kind: 'poster_edges', thickness: f.art?.[0] ?? 2, intensity: f.art?.[1] ?? 1, posterization: f.art?.[2] ?? 2 }),
   photocopy: (f) => ({ kind: 'photocopy', detail: f.art?.[0] ?? 7, darkness: f.art?.[1] ?? 8 }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
+  radial_blur: (f) => {
+    const r = f.radial ?? { amount: 10, method: 'spin', quality: 'good', x: 0.5, y: 0.5 }
+    return { kind: 'radial_blur', amount: r.amount, method: r.method, quality: r.quality, center_x: r.x, center_y: r.y }
+  },
   ink_outlines: (f) => ({ kind: 'ink_outlines', stroke_length: f.art?.[0] ?? 4, dark: f.art?.[1] ?? 20, light: f.art?.[2] ?? 10 }),
   glowing_edges: (f) => ({ kind: 'glowing_edges', width: f.art?.[0] ?? 2, brightness: f.art?.[1] ?? 6, smoothness: f.art?.[2] ?? 5 }),
   oil_paint: (f) => ({

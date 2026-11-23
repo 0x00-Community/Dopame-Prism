@@ -1943,6 +1943,30 @@ button.small {
   cursor: default;
 }
 
+.radial-options {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+}
+
+.radial-options > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.radial-options .dialog-section {
+  white-space: nowrap;
+}
+
+.radial-center {
+  background: var(--input);
+  border: 1px solid var(--border);
+  stroke: var(--muted);
+  stroke-width: 0.75;
+  touch-action: none;
+}
+
 .radio.disabled {
   opacity: 0.4;
 }

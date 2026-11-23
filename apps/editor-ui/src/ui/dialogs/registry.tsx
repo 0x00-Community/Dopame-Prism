@@ -10,6 +10,7 @@ import { GradientEditorDialog } from './gradientEditor.tsx'
 import { ApplyImageDialog } from './applyImage.tsx'
 import { DefringeDialog } from './defringe.tsx'
 import { FilterGalleryDialog } from './filters/gallery.tsx'
+import { RadialBlurDialog } from './filters/blur.tsx'
 import { MatchColorDialog } from './matchColor.tsx'
 import {
   AddNoiseDialog,
@@ -136,6 +137,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   applyImage: ApplyImageDialog,
   hdrToning: HdrToningDialog,
   lensCorrection: LensCorrectionDialog,
+  radialBlur: RadialBlurDialog,
   filterGallery: FilterGalleryDialog,
   defringe: DefringeDialog,
   oilPaint: OilPaintDialog,

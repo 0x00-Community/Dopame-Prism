@@ -72,7 +72,8 @@ enum class FilterKind : std::uint8_t {
   GlowingEdges,
   Photocopy,
   Grain,
-  InkOutlines
+  InkOutlines,
+  RadialBlur
 };
 
 struct FilterParams {
@@ -110,6 +111,7 @@ struct FilterParams {
   std::array<double, 7> hdr{16.0, 0.52, 1.0, 0.0, 30.0, 0.0, 0.0};
   std::array<double, 6> lens{0.0, 0.0, 0.0, 0.0, 50.0, 100.0};
   std::array<double, 3> art{4.0, 4.0, 2.0};
+  std::array<double, 5> radial{10.0, 0.0, 1.0, 0.5, 0.5};
 };
 
 void lens_flare_value(const FilterParams &params, int width, int height, float px, float py, float *rgb);
@@ -132,7 +134,7 @@ float noise_offset(const FilterParams &params, int x, int y, int c);
 
 constexpr double kMaxFilterRadius = 250.0;
 
-extern const NameEntry<FilterKind> kFilterKindNames[58];
+extern const NameEntry<FilterKind> kFilterKindNames[59];
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);

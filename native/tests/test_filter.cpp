@@ -409,7 +409,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
                   "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
                   "color_halftone, oil_paint, hdr_toning, lens_correction, cutout, poster_edges, glowing_edges, "
-                  "photocopy, grain or ink_outlines") != std::string::npos);
+                  "photocopy, grain, ink_outlines or radial_blur") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -917,4 +917,58 @@ TEST(filter_gallery_photocopy_grain_ink) {
   const Bytes inked = pixels_of(io);
   CHECK(at(inked, w / 2, 16) < 60);
   CHECK(at(inked, 58, 16) == 255);
+}
+
+TEST(filter_radial_blur_spins_and_zooms_around_the_center) {
+  const int s = 64;
+  const float pi = 3.14159265358979323846f;
+  Bytes rings(static_cast<std::size_t>(s) * s * 4);
+  Bytes sectors(rings.size());
+  for (int y = 0; y < s; ++y) {
+    for (int x = 0; x < s; ++x) {
+      const float dx = x + 0.5f - 32.0f;
+      const float dy = y + 0.5f - 32.0f;
+      const std::size_t i = (static_cast<std::size_t>(y) * s + x) * 4;
+      rings[i] = rings[i + 1] = rings[i + 2] = static_cast<int>(std::hypot(dx, dy) / 4.0f) % 2 ? 255 : 0;
+      const int sector = static_cast<int>(std::floor((std::atan2(dy, dx) + pi) / (pi / 4.0f)));
+      sectors[i] = sectors[i + 1] = sectors[i + 2] = sector % 2 ? 255 : 0;
+      rings[i + 3] = sectors[i + 3] = 255;
+    }
+  }
+  auto run = [&](const Bytes &src, const char *method, double amount) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = FilterKind::RadialBlur;
+    p.radial = {amount, std::string(method) == "zoom" ? 1.0 : 0.0, 2.0, 0.5, 0.5};
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
+  const Bytes spun_rings = run(rings, "spin", 40);
+  const Bytes zoomed_sectors = run(sectors, "zoom", 60);
+  int worst_spin = 0;
+  int worst_zoom = 0;
+  for (int y = 0; y < s; ++y) {
+    for (int x = 0; x < s; ++x) {
+      const float dx = x + 0.5f - 32.0f;
+      const float dy = y + 0.5f - 32.0f;
+      const float r = std::hypot(dx, dy);
+      const float ring = std::fmod(r, 4.0f);
+      if (r < 30.0f && ring > 1.5f && ring < 2.5f) {
+        worst_spin = std::max(worst_spin, std::abs(at(spun_rings, x, y) - at(rings, x, y)));
+      }
+      const float a = std::atan2(dy, dx) + pi;
+      const float edge = std::fmod(a, pi / 4.0f);
+      if (r > 6.0f && std::min(edge, pi / 4.0f - edge) * r * 0.5f > 1.5f) {
+        worst_zoom = std::max(worst_zoom, std::abs(at(zoomed_sectors, x, y) - at(sectors, x, y)));
+      }
+    }
+  }
+  CHECK(worst_spin <= 3);
+  CHECK(worst_zoom <= 3);
+  const int spun = at(run(sectors, "spin", 30), 59, 32);
+  CHECK(spun > 60 && spun < 200);
+  const int zoomed = at(run(rings, "zoom", 100), 42, 32);
+  CHECK(zoomed > 60 && zoomed < 200);
+  CHECK_EQ(at(run(sectors, "spin", 100), 32, 32), at(sectors, 32, 32));
 }

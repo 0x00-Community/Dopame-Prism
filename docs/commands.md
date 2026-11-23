@@ -113,6 +113,7 @@
 | Liquify…（⇧⌘X） | 独立工作区：左侧工具（向前变形、重建、顺时针旋转扭曲、褶皱、膨胀、冻结 / 解冻、脸部、手 / 缩放），中间预览，右侧画笔 / 重建 / 蒙版 / 视图选项 | 工作区布局同 PS；工具：向前变形 W、重建 R、顺时针旋转扭曲 C（按住 ⌥ 逆时针）、褶皱 S、膨胀 B（⌥ 互换）；画笔大小、密度、压力、速率；`[` `]` 改大小；⌘Z 撤销一笔（16 步）；Restore All；Show Mesh（按反向映射逐像素画，网格精确跟随内容）；Preview 关掉显示原图。预览在页面上按 mip 级别（长边 ≤ 1400）计算，OK 时把整张位移场一次发给 Worker（protocol §5.1）。没有冻结 / 解冻、平滑、左推、脸部识别、缩放 / 平移、显示背景、网格保存 / 载入；有选区时也作用于整个图层 | `ui/dialogs/liquify.tsx` `LiquifyDialog`；`core/liquify.ts` `LiquifyField`；`core/actions/liquify.ts` |
 | Blur ▸ Box Blur… | (2r+1)² 方块内的均值 | 同 | `BoxBlurDialog` |
 | Blur ▸ Motion Blur… | 沿一条线的均值 | 同 | `MotionBlurDialog` |
+| Blur ▸ Radial Blur… | 数量、模糊方法（旋转 / 缩放）、品质（草图 / 好 / 最好），在“模糊中心”框里点选中心；没有预览 | 同，另加画布预览（Worker，`filter.apply` `radial_blur`）；中心框里旋转画同心圆、缩放画射线 | `RadialBlurDialog` |
 | Distort ▸ Wave… | 多个波发生器 | 只有一个发生器，两个轴上用同一个波；边缘像素重复 | `WaveDialog` |
 | Distort ▸ ZigZag… | 从中心向外的波纹 | 以选区（或画布）中心为圆心，在内切椭圆处衰减到 0 | `ZigZagDialog` |
 | Distort ▸ Twirl… | 旋转 | 中心处转 Angle，到内切椭圆处衰减到不转 | `TwirlDialog` |

@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 143：径向模糊**：Filter ▸ Blur ▸ Radial Blur…，新滤镜 `radial_blur`（protocol §5.11），对话框照 Photoshop：数量、旋转 / 缩放、三档品质、模糊中心框。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_radial_blur_spins_and_zooms_around_the_center`（64²）：旋转对同心圆环、缩放对扇形各自几乎不变（离边界 1.5 px 以外最大差 ≤ 3）；旋转让扇形交界、缩放让圆环交界变成中间灰（60–200）；中心像素不变。302 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_radial-blur-spin.png`、`…-zoom.png`） | 马赛克云彩上，旋转 10 的预览是绕中心的弧形拖影；缩放 60、中心点在框内左上 (0.3, 0.35)：射线从该点向外，四角最明显；确定后一步 “Radial Blur” |
+| 性能（`editor-bench --filter --size 2048`，2048×1536，10 线程；对照组 Twirl 15.05 → 15.22 ms） | `sample` 看到 28 % 在 `Raster::pixel`（逐像素查瓦片）、6 % 在 `sincosf`；改成先 `read_pixels` 成一块连续 RGBA8、旋转时每个像素只算一次 sin / cos 再逐步旋转向量后：旋转 10 / 好 338 → 155 ms，缩放 60 / 最好 1063 → 588 ms（最小值） |
+
+未做：数量大时 Photoshop 的“草图”颗粒感；预览不降采样，最好品质的大图预览要等约 1 秒。
+
 **里程碑 142：盖印图层**：⌥⇧⌘E 盖印可见图层、⌥⌘E 盖印所选图层（≥ 2 层），新操作 `layer.stamp`（protocol §5）；`layer.merge` 与它共用合成部分（`flatten`、`subset`、`chosen_subtrees`）。
 
 | 检查 | 结果 |

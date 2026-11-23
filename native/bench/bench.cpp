@@ -1145,6 +1145,10 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"find_edges", make(FilterKind::FindEdges, none)});
   out.push_back({"twirl 90deg", make(FilterKind::Twirl, [](FilterParams &p) { p.angle = 90.0; })});
   out.push_back({"clouds", make(FilterKind::Clouds, [](FilterParams &p) { p.seed = 1; })});
+  out.push_back({"radial_blur spin 10 good",
+                 make(FilterKind::RadialBlur, [](FilterParams &p) { p.radial = {10.0, 0.0, 1.0, 0.5, 0.5}; })});
+  out.push_back({"radial_blur zoom 60 best",
+                 make(FilterKind::RadialBlur, [](FilterParams &p) { p.radial = {60.0, 1.0, 2.0, 0.3, 0.35}; })});
   out.push_back({"mosaic 16", make(FilterKind::Mosaic, [](FilterParams &p) { p.distance = 16; })});
   out.push_back({"crystallize 20", make(FilterKind::Crystallize, [](FilterParams &p) { p.distance = 20; })});
   out.push_back({"sharpen", make(FilterKind::Sharpen, none)});

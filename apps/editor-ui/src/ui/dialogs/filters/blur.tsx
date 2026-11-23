@@ -1,7 +1,8 @@
-import type { FilterPreview } from '../../../core/types.ts'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { FilterPreview, RadialBlur } from '../../../core/types.ts'
 import { Check, Field, Slider } from '../../widgets.tsx'
-import { useEnter, close } from '../frame.tsx'
-import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, RadiusField, FilterDialog } from './shared.tsx'
+import { useEnter, useCancel, close, Radios } from '../frame.tsx'
+import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, useWorkerPreview, RadiusField, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../../core/sticky.ts'
 
 export function GaussianBlurDialog() {
@@ -106,6 +107,87 @@ export function SurfaceBlurDialog() {
       <Field label="Threshold:">
         <Slider value={threshold} min={2} max={255} format={(v) => `${v} levels`} onChange={setThreshold} width={240} />
       </Field>
+    </FilterDialog>
+  )
+}
+
+const RADIAL_DEFAULT: RadialBlur = { amount: 10, method: 'spin', quality: 'good', x: 0.5, y: 0.5 }
+const CENTER_BOX = 112
+
+function BlurCenter({ value, onChange }: { value: RadialBlur; onChange: (x: number, y: number) => void }) {
+  const cx = value.x * CENTER_BOX
+  const cy = value.y * CENTER_BOX
+  const place = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const clamp = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100
+    onChange(clamp((e.clientX - r.left) / r.width), clamp((e.clientY - r.top) / r.height))
+  }
+  const lines =
+    value.method === 'zoom'
+      ? Array.from({ length: 24 }, (_, i) => {
+          const a = (i / 24) * Math.PI * 2
+          return <line key={i} x1={cx} y1={cy} x2={cx + Math.cos(a) * CENTER_BOX * 1.5} y2={cy + Math.sin(a) * CENTER_BOX * 1.5} />
+        })
+      : Array.from({ length: 10 }, (_, i) => <circle key={i} cx={cx} cy={cy} r={(i + 1) * 9} fill="none" />)
+  return (
+    <svg
+      className="radial-center"
+      width={CENTER_BOX}
+      height={CENTER_BOX}
+      viewBox={`0 0 ${CENTER_BOX} ${CENTER_BOX}`}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        place(e)
+      }}
+      onPointerMove={(e) => {
+        if (e.buttons & 1) place(e)
+      }}
+    >
+      {lines}
+    </svg>
+  )
+}
+
+export function RadialBlurDialog() {
+  const s = useSticky()
+  const [radial, setRadial] = s<RadialBlur>(RADIAL_DEFAULT)
+  const [preview, setPreview] = s(true)
+  const filter: FilterPreview = { kind: 'radial_blur', radius: 1, radial }
+  const ok = useWorkerPreview(filter, preview, true, 300)
+  useEnter(ok)
+  useCancel(close)
+  return (
+    <FilterDialog title="Radial Blur" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Amount:">
+        <Slider value={radial.amount} min={1} max={100} format={(v) => `${v}`} onChange={(amount) => setRadial({ ...radial, amount })} width={200} />
+      </Field>
+      <div className="radial-options">
+        <div>
+          <span className="dialog-section">Blur Method</span>
+          <Radios
+            value={radial.method}
+            options={[
+              { id: 'spin', label: 'Spin' },
+              { id: 'zoom', label: 'Zoom' },
+            ]}
+            onChange={(method) => setRadial({ ...radial, method })}
+          />
+          <span className="dialog-section">Quality</span>
+          <Radios
+            value={radial.quality}
+            options={[
+              { id: 'draft', label: 'Draft' },
+              { id: 'good', label: 'Good' },
+              { id: 'best', label: 'Best' },
+            ]}
+            onChange={(quality) => setRadial({ ...radial, quality })}
+          />
+        </div>
+        <div>
+          <span className="dialog-section">Blur Center</span>
+          <BlurCenter value={radial} onChange={(x, y) => setRadial({ ...radial, x, y })} />
+        </div>
+      </div>
     </FilterDialog>
   )
 }

@@ -132,6 +132,100 @@ IRect apply_lens_correction(Raster &raster, const FilterParams &params, ThreadPo
                           });
 }
 
+IRect apply_radial_blur(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  IRect region = canvas;
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const Raster source = raster;
+  const float amount = static_cast<float>(params.radial[0]);
+  const bool zoom = params.radial[1] > 0.5;
+  const int quality = static_cast<int>(params.radial[2]);
+  const float cx = static_cast<float>(params.radial[3]) * static_cast<float>(canvas.w);
+  const float cy = static_cast<float>(params.radial[4]) * static_cast<float>(canvas.h);
+  const float span = zoom ? amount * 0.005f : amount * 0.6f * 3.14159265358979323846f / 180.0f;
+  const float density = quality == 0 ? 0.25f : quality == 1 ? 0.5f : 1.0f;
+  const int cap = quality == 0 ? 24 : quality == 1 ? 64 : 160;
+  const std::size_t stride = static_cast<std::size_t>(canvas.w) * 4;
+  std::vector<std::uint8_t> flat(stride * static_cast<std::size_t>(canvas.h));
+  read_pixels(source, canvas, flat.data(), stride, pool);
+  auto texel = [&](int x, int y, float *out) {
+    const std::uint8_t *p = flat.data() + static_cast<std::size_t>(std::clamp(y, 0, canvas.h - 1)) * stride +
+                            static_cast<std::size_t>(std::clamp(x, 0, canvas.w - 1)) * 4;
+    const float al = static_cast<float>(p[3]) * (1.0f / 255.0f);
+    const float k = al * (1.0f / 255.0f);
+    out[0] = static_cast<float>(p[0]) * k;
+    out[1] = static_cast<float>(p[1]) * k;
+    out[2] = static_cast<float>(p[2]) * k;
+    out[3] = al;
+  };
+  auto sample = [&](float sx, float sy, float *acc) {
+    float t[4][4];
+    if (quality == 0) {
+      texel(static_cast<int>(std::floor(sx)), static_cast<int>(std::floor(sy)), t[0]);
+      for (int c = 0; c < 4; ++c) {
+        acc[c] += t[0][c];
+      }
+      return;
+    }
+    const float fx = sx - 0.5f;
+    const float fy = sy - 0.5f;
+    const float x0 = std::floor(fx);
+    const float y0 = std::floor(fy);
+    const float ax = fx - x0;
+    const float ay = fy - y0;
+    texel(static_cast<int>(x0), static_cast<int>(y0), t[0]);
+    texel(static_cast<int>(x0) + 1, static_cast<int>(y0), t[1]);
+    texel(static_cast<int>(x0), static_cast<int>(y0) + 1, t[2]);
+    texel(static_cast<int>(x0) + 1, static_cast<int>(y0) + 1, t[3]);
+    for (int c = 0; c < 4; ++c) {
+      const float top = t[0][c] + (t[1][c] - t[0][c]) * ax;
+      const float bottom = t[2][c] + (t[3][c] - t[2][c]) * ax;
+      acc[c] += top + (bottom - top) * ay;
+    }
+  };
+  return run_pixel_filter(raster, source, region, pool, selection,
+                          [&](int x, int y, const std::uint8_t *, float *filtered) {
+                            const float dx = static_cast<float>(x) + 0.5f - cx;
+                            const float dy = static_cast<float>(y) + 0.5f - cy;
+                            const float r = std::hypot(dx, dy);
+                            const int n = std::clamp(static_cast<int>(std::ceil(r * span * density)), 1, cap);
+                            float acc[4] = {0, 0, 0, 0};
+                            if (n == 1) {
+                              sample(cx + dx, cy + dy, acc);
+                            } else if (zoom) {
+                              for (int i = 0; i < n; ++i) {
+                                const float s = 1.0f - span * static_cast<float>(i) / static_cast<float>(n - 1);
+                                sample(cx + dx * s, cy + dy * s, acc);
+                              }
+                            } else {
+                              const float step = span / static_cast<float>(n - 1);
+                              const float c0 = std::cos(-span * 0.5f);
+                              const float s0 = std::sin(-span * 0.5f);
+                              const float cs = std::cos(step);
+                              const float ss = std::sin(step);
+                              float vx = dx * c0 - dy * s0;
+                              float vy = dx * s0 + dy * c0;
+                              for (int i = 0; i < n; ++i) {
+                                sample(cx + vx, cy + vy, acc);
+                                const float nx = vx * cs - vy * ss;
+                                vy = vx * ss + vy * cs;
+                                vx = nx;
+                              }
+                            }
+                            const float inv = 1.0f / static_cast<float>(n);
+                            const float alpha = acc[3] * inv;
+                            for (int c = 0; c < 3; ++c) {
+                              filtered[c] = alpha > 0.0f ? std::clamp(acc[c] / acc[3], 0.0f, 1.0f) : 0.0f;
+                            }
+                            filtered[3] = alpha;
+                          });
+}
+
 IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   IRect region = intersect(params.box, canvas);

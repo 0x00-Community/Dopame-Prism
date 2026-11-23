@@ -187,6 +187,7 @@ export interface AppState {
     | 'applyImage'
     | 'hdrToning'
     | 'lensCorrection'
+    | 'radialBlur'
     | 'filterGallery'
     | 'defringe'
     | 'oilPaint'

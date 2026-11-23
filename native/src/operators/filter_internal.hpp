@@ -36,6 +36,7 @@ IRect apply_smart_sharpen(Raster &raster, const FilterParams &params, ThreadPool
 IRect apply_color_halftone(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_lens_correction(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
+IRect apply_radial_blur(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_hdr_toning(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_oil_paint(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_reduce_noise(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
