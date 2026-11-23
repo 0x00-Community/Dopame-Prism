@@ -312,7 +312,14 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'ZigZag…', run: () => store.set({ dialog: 'zigzag' }), disabled: !hasDoc },
           ],
         },
-        { label: 'Noise', disabled: !hasDoc, items: [{ label: 'Add Noise…', run: () => store.set({ dialog: 'addNoise' }), disabled: !hasDoc }] },
+        {
+          label: 'Noise',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Add Noise…', run: () => store.set({ dialog: 'addNoise' }), disabled: !hasDoc },
+            { label: 'Median…', run: () => store.set({ dialog: 'median' }), disabled: !hasDoc },
+          ],
+        },
         {
           label: 'Pixelate',
           disabled: !hasDoc,

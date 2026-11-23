@@ -4,6 +4,7 @@
 
 #include "editor/adjust.hpp"
 
+#include <algorithm>
 #include <array>
 
 #include <cmath>
@@ -1448,4 +1449,44 @@ TEST(blur_sharpen_and_average_commands) {
   const auto avg = run("average");
   CHECK_EQ(at(avg, 3), 100);
   CHECK_EQ(at(avg, 97), 100);
+}
+
+TEST(median_removes_specks_and_matches_a_sort) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  Json ops = Json::array({fill(bg, 100, 150, 200, 0, 0, kW, kH)});
+  // Single-pixel specks and a ramp.
+  for (int i = 0; i < 30; ++i) {
+    ops.push_back(fill(bg, 255, 0, 0, (i * 37) % kW, (i * 23) % kH, 1, 1));
+  }
+  for (int x = 0; x < 20; ++x) {
+    ops.push_back(fill(bg, x * 12, 50, 50, 70 + x % 30, 60, 1, 10));
+  }
+  REQUIRE(d.commit(ops).ok());
+  const std::vector<std::uint8_t> base = env.read_layer(d.id, bg);
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "median"}, {"radius", 2}})}).ok());
+  const std::vector<std::uint8_t> px = env.read_layer(d.id, bg);
+  bool same = true;
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      for (int c = 0; c < 4; ++c) {
+        std::vector<int> v;
+        for (int j = -2; j <= 2; ++j) {
+          for (int i = -2; i <= 2; ++i) {
+            const int sx = std::clamp(x + i, 0, kW - 1);
+            const int sy = std::clamp(y + j, 0, kH - 1);
+            v.push_back(base[(static_cast<std::size_t>(sy) * kW + sx) * 4 + c]);
+          }
+        }
+        std::sort(v.begin(), v.end());
+        same = same && px[(static_cast<std::size_t>(y) * kW + x) * 4 + c] == v[12];
+      }
+    }
+  }
+  CHECK(same);
+  CHECK_EQ(int(px[((23 % kH) * kW + 37 % kW) * 4]), 100); // a speck is gone
+  CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "median"}, {"radius", 0}})}).code(),
+           std::string("INVALID_ARGUMENT"));
 }

@@ -129,6 +129,7 @@ export interface AppState {
     | 'replaceColor'
     | 'mosaic'
     | 'crystallize'
+    | 'median'
     | 'pointillize'
     | 'wave'
     | 'zigzag'

@@ -1097,6 +1097,23 @@ export function MosaicDialog() {
   )
 }
 
+// Filter > Noise > Median (protocol §5.11): each channel the median of the square of
+// Radius around the pixel.
+export function MedianDialog() {
+  const [radius, setRadius] = useState(2)
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'median', radius }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Median" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Radius:">
+        <Slider value={radius} min={1} max={100} format={(v) => `${v} px`} onChange={setRadius} width={240} />
+      </Field>
+    </FilterDialog>
+  )
+}
+
 // Filter > Pixelate > Crystallize / Pointillize (protocol §5.11): cells of Cell Size;
 // Pointillize paints the gaps between its dots with the background colour.
 function CellFilterDialog({ kind, title, initial }: { kind: 'crystallize' | 'pointillize'; title: string; initial: number }) {

@@ -146,6 +146,7 @@ export interface OpArgs {
     | { readonly kind: 'ripple'; readonly amount: number; readonly wavelength: number }
     | { readonly kind: 'mosaic'; readonly cell: number }
     | { readonly kind: 'crystallize'; readonly cell: number }
+    | { readonly kind: 'median'; readonly radius: number }
     | { readonly kind: 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' }
     | { readonly kind: 'pointillize'; readonly cell: number; readonly background: readonly [number, number, number] }
     | { readonly kind: 'wave'; readonly wavelength: number; readonly amplitude: number; readonly type: 'sine' | 'triangle' | 'square' }

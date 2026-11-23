@@ -1357,6 +1357,34 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
     return;
   }
+  if (F.kind == 26u) {
+    // Median: per channel the middle of the (2r+1)^2 window on level F.level, found by
+    // a binary search over the 8-bit value (count of samples at or below it).
+    let r = i32(weights[0]);
+    let s = f32(1u << F.level);
+    let lim = vec2<i32>(ceil(vec2<f32>(weights[1], weights[2]) / s)) - vec2<i32>(1);
+    let nOut = i32(1u << F.outLevel);
+    let c = vec2<i32>(floor(vec2<f32>(p * nOut + vec2<i32>(nOut / 2)) / s));
+    let want = ((2 * r + 1) * (2 * r + 1) - 1) / 2 + 1;
+    var lo = vec4<i32>(0);
+    var hi = vec4<i32>(255);
+    for (var step = 0; step < 8; step++) {
+      let mid = (lo + hi) / 2;
+      var count = vec4<i32>(0);
+      for (var j = -r; j <= r; j++) {
+        for (var i = -r; i <= r; i++) {
+          let v = vec4<i32>(round(layerAt(F.slot, F.level, clamp(c + vec2<i32>(i, j), vec2<i32>(0), lim)) * 255.0));
+          count = count + select(vec4<i32>(0), vec4<i32>(1), v <= mid);
+        }
+      }
+      let enough = count >= vec4<i32>(want);
+      hi = select(hi, mid, enough);
+      lo = select(mid + vec4<i32>(1), lo, enough);
+    }
+    let m = vec4<f32>(lo) / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(m, vec4<f32>(0.0), m.a == 0.0));
+    return;
+  }
   if (F.kind >= 22u && F.kind <= 25u) {
     // Blur / Blur More (binomial 3x3 / 5x5) and Sharpen / Sharpen More (p + a (p - 3x3
     // blur)) on premultiplied pixels, edges repeated: the worker's apply_small_kernel.

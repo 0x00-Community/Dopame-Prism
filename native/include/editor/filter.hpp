@@ -41,7 +41,8 @@ enum class FilterKind : std::uint8_t {
   BlurMore,
   Sharpen,
   SharpenMore,
-  Average
+  Average,
+  Median
 };
 
 struct FilterParams {

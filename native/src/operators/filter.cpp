@@ -162,6 +162,8 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::SharpenMore;
   } else if (name == "average") {
     kind = FilterKind::Average;
+  } else if (name == "median") {
+    kind = FilterKind::Median;
   } else {
     return false;
   }
@@ -883,6 +885,77 @@ IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool 
   return region;
 }
 
+// Median: per channel (straight colour and alpha) the median of the (2r+1)^2 square
+// around the pixel, edges repeated; sliding 256-bin histograms along each row.
+IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  const int r = std::max(1, static_cast<int>(std::lround(params.radius)));
+  IRect region = intersect(expand(raster.bounds(), r), canvas);
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect src = intersect(expand(region, r), canvas);
+  const std::size_t sstride = static_cast<std::size_t>(src.w) * 4;
+  std::vector<std::uint8_t> in(sstride * static_cast<std::size_t>(src.h));
+  read_pixels(raster, src, in.data(), sstride, pool);
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  auto at = [&](int x, int y) {
+    const int sx = std::min(std::max(x, 0), canvas.w - 1) - src.x;
+    const int sy = std::min(std::max(y, 0), canvas.h - 1) - src.y;
+    return in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
+  };
+  const int n = (2 * r + 1) * (2 * r + 1);
+  const int want = (n - 1) / 2 + 1; // the median is the want-th smallest
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    std::array<std::array<int, 256>, 4> hist{};
+    auto column = [&](int x, int delta) {
+      for (int j = -r; j <= r; ++j) {
+        const std::uint8_t *p = at(x, y + j);
+        for (int c = 0; c < 4; ++c) {
+          hist[static_cast<std::size_t>(c)][p[c]] += delta;
+        }
+      }
+    };
+    for (int i = -r; i <= r; ++i) {
+      column(region.x + i, 1);
+    }
+    for (int x = region.x; x < region.right(); ++x) {
+      if (x > region.x) {
+        column(x - r - 1, -1);
+        column(x + r, 1);
+      }
+      std::uint8_t med[4];
+      for (int c = 0; c < 4; ++c) {
+        int acc = 0;
+        int v = 0;
+        const auto &h = hist[static_cast<std::size_t>(c)];
+        while (v < 255 && acc + h[static_cast<std::size_t>(v)] < want) {
+          acc += h[static_cast<std::size_t>(v)];
+          ++v;
+        }
+        med[c] = static_cast<std::uint8_t>(v);
+      }
+      const float filtered[4] = {unorm8(med[0]), unorm8(med[1]), unorm8(med[2]), unorm8(med[3])};
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(at(x, y), filtered, k, out.data() + ry * stride + static_cast<std::size_t>(x - region.x) * 4);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
 // Average: the premultiplied mean over the selection (weighted by its coverage) or the
 // canvas, written over it through the selection.
 IRect apply_average(Raster &raster, ThreadPool &pool, const Mask *selection) {
@@ -1165,6 +1238,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::Average) {
     return apply_average(raster, pool, selection);
+  }
+  if (params.kind == FilterKind::Median) {
+    return apply_median(raster, params, pool, selection);
   }
   const IRect canvas = raster.canvas();
   const bool box_kind = params.kind == FilterKind::BoxBlur;

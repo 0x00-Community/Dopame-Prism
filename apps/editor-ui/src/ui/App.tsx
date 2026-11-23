@@ -44,6 +44,7 @@ import {
   ReplaceColorDialog,
   MosaicDialog,
   CrystallizeDialog,
+  MedianDialog,
   PointillizeDialog,
   WaveDialog,
   ZigZagDialog,
@@ -285,6 +286,7 @@ export function App() {
       {dialog === 'replaceColor' ? <ReplaceColorDialog /> : null}
       {dialog === 'mosaic' ? <MosaicDialog /> : null}
       {dialog === 'crystallize' ? <CrystallizeDialog /> : null}
+      {dialog === 'median' ? <MedianDialog /> : null}
       {dialog === 'pointillize' ? <PointillizeDialog /> : null}
       {dialog === 'wave' ? <WaveDialog /> : null}
       {dialog === 'zigzag' ? <ZigZagDialog /> : null}
