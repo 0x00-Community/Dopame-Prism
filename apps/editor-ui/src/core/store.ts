@@ -5,7 +5,7 @@ import type { TransformParts } from '../tools/affine.ts'
 import type { Quad, QuadMode } from '../tools/projective.ts'
 import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
-import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
+import type { CompatReport, JournalEntry, MacroSelection, MacroSet, Rgb, Subpath } from './types.ts'
 import type { GradientKind, GradientPreset } from './gradient.ts'
 
 export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
@@ -124,6 +124,7 @@ export interface AppState {
     | 'gradientMap'
     | 'photoFilter'
     | 'fade'
+    | 'newAction'
     | 'channelMixer'
     | 'selectiveColor'
     | 'replaceColor'
@@ -197,6 +198,11 @@ export interface AppState {
   readonly journals: readonly JournalEntry[]
   readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean; readonly navigator: boolean; readonly info: boolean; readonly histogram: boolean }
   readonly tabs: Readonly<Record<string, number>>
+  // Actions panel: the sets, what is selected, the action being recorded or played.
+  readonly macros: readonly MacroSet[]
+  readonly macroSelection: MacroSelection | null
+  readonly macroRecording: string | null
+  readonly macroPlaying: string | null
 }
 
 type Listener = () => void
@@ -262,6 +268,10 @@ class Store {
     textEdit: null,
     panels: { color: true, properties: true, layers: true, history: true, navigator: false, info: false, histogram: false },
     tabs: {},
+    macros: [],
+    macroSelection: null,
+    macroRecording: null,
+    macroPlaying: null,
   }
   readonly #listeners = new Set<Listener>()
 

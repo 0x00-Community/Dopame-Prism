@@ -638,6 +638,11 @@ input {
   min-height: 84px;
 }
 
+/* The Actions tab lists sets, actions and steps; it takes as much room as Layers. */
+.panel.grow[data-panel='history'][data-tab='Actions'] {
+  flex-grow: 2.5;
+}
+
 .panel[data-panel='properties'] .panel-body {
   overflow-y: auto;
 }
@@ -2278,4 +2283,90 @@ button.small {
 .dialog .dialog-form > .check {
   align-self: flex-start;
   margin-left: 126px;
+}
+
+/* Actions panel (History's second tab), laid out like Photoshop's: a check column,
+   indented sets / actions / steps, settings under an expanded step. */
+.macro-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: -8px -8px 0;
+}
+
+.macro-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding-right: 8px;
+  border-bottom: 1px solid #2c2c2c;
+  white-space: nowrap;
+}
+
+.macro-row:hover {
+  background: #3a3a3a;
+}
+
+.macro-row.active {
+  background: var(--accent-soft);
+  color: white;
+}
+
+.macro-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 100%;
+  border-right: 1px solid #2c2c2c;
+  color: #d0d0d0;
+}
+
+.macro-check.mixed {
+  color: #c0392b;
+}
+
+.macro-indent {
+  flex: none;
+}
+
+.macro-twisty {
+  display: flex;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  color: #a8a8a8;
+}
+
+.macro-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macro-extra {
+  color: var(--muted);
+}
+
+.macro-recording-dot {
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: #e5483d;
+}
+
+.macro-detail {
+  padding: 2px 8px 2px 82px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.macro-footer {
+  margin: 0 -8px -8px;
+}
+
+.macro-footer .macro-record.on {
+  color: #e5483d;
 }

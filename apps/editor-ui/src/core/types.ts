@@ -319,3 +319,50 @@ export interface JournalEntry {
   readonly bytes: number
   readonly recoverable: boolean
 }
+
+// Window > Actions (Photoshop's Actions panel). A recorded command with its settings;
+// playback calls the same command (core/macros.ts). "Macro" in code, so the names do
+// not collide with core/actions.ts.
+export type MacroCommand =
+  | { readonly kind: 'filter'; readonly filter: FilterPreview }
+  | { readonly kind: 'adjust'; readonly adj: Adjustment }
+  | { readonly kind: 'autoAdjust'; readonly mode: 'tone' | 'contrast' | 'color' | 'equalize' }
+  | { readonly kind: 'adjustmentLayer'; readonly adjKind: AdjustKind }
+  | { readonly kind: 'imageSize'; readonly width: number; readonly height: number; readonly resample: 'bicubic' | 'bilinear' | 'nearest' }
+  | { readonly kind: 'canvasSize'; readonly width: number; readonly height: number; readonly anchor: readonly [number, number] }
+  | { readonly kind: 'rotate'; readonly rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v' }
+  | { readonly kind: 'trim'; readonly basis: 'transparent' | 'topLeft' | 'bottomRight'; readonly sides: { readonly top: boolean; readonly bottom: boolean; readonly left: boolean; readonly right: boolean } }
+  | { readonly kind: 'cropToSelection' }
+  | { readonly kind: 'fill'; readonly contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern'; readonly opacity: number; readonly patternId?: string }
+  | { readonly kind: 'layer'; readonly command: 'new' | 'duplicate' | 'delete' | 'mergeDown' | 'mergeVisible' | 'flatten' }
+  | { readonly kind: 'select'; readonly command: 'all' | 'deselect' | 'inverse' }
+  | { readonly kind: 'feather'; readonly radius: number }
+
+export interface MacroStep {
+  readonly id: string
+  readonly label: string
+  readonly enabled: boolean
+  readonly expanded: boolean
+  readonly cmd: MacroCommand
+}
+
+export interface Macro {
+  readonly id: string
+  readonly name: string
+  readonly expanded: boolean
+  readonly steps: readonly MacroStep[]
+}
+
+export interface MacroSet {
+  readonly id: string
+  readonly name: string
+  readonly expanded: boolean
+  readonly macros: readonly Macro[]
+}
+
+// What the Actions panel has selected: a set, an action in it, or one of its steps.
+export interface MacroSelection {
+  readonly set: string
+  readonly macro?: string
+  readonly step?: string
+}

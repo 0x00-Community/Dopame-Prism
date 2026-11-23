@@ -14,6 +14,7 @@ import { DabPath } from '../tools/dabs.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
 import { gradientStops } from './gradient.ts'
+import { recordStep } from './macros.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
 import type { FillLayerWire, Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, LockName, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire, Snapshot, Subpath } from './types.ts'
 
@@ -336,6 +337,7 @@ export function newLayer(): void {
   const doc = store.doc
   if (!doc) return
   const count = doc.layers.filter((n) => !isGroup(n)).length
+  recordStep('New Layer', { kind: 'layer', command: 'new' })
   void guarded(() => doc.commit('New Layer', [op('layer.create', '', { name: `Layer ${count}`, index: layerIndex(doc, doc.activeLayerId) + 1 })]))
 }
 
@@ -428,6 +430,7 @@ export function duplicateLayer(): void {
   const doc = store.doc
   const layer = doc?.activeLayer
   if (!doc || !layer) return
+  recordStep('Duplicate Layer', { kind: 'layer', command: 'duplicate' })
   void guarded(() => doc.commit('Duplicate Layer', [op('layer.duplicate', layer.id, { name: `${layer.name} copy` })]))
 }
 
@@ -436,6 +439,7 @@ export function deleteLayer(id?: string): void {
   if (!doc || doc.layers.length <= 1) return
   const ids = id ? [id] : doc.selectedTop
   if (ids.length === 0) return
+  recordStep(ids.length > 1 ? 'Delete Layers' : 'Delete Layer', { kind: 'layer', command: 'delete' })
   void guarded(() => doc.commit(ids.length > 1 ? 'Delete Layers' : 'Delete Layer', ids.map((l) => op('layer.delete', l, {}))))
 }
 
@@ -445,15 +449,18 @@ export function mergeDown(): void {
   if (!doc) return
   const top = doc.selectedTop
   if (top.length > 1) {
+    recordStep('Merge Layers', { kind: 'layer', command: 'mergeDown' })
     void guarded(() => doc.commit('Merge Layers', [op('layer.merge', top[0]!, { with: top.slice(1) })]))
     return
   }
   // Merge Group: the group's contents become one layer with the group's opacity and mode.
   if (doc.activeLayer?.kind === 'group') {
+    recordStep('Merge Group', { kind: 'layer', command: 'mergeDown' })
     void guarded(() => doc.commit('Merge Group', [op('layer.merge', doc.activeLayerId, {})]))
     return
   }
   if (layerIndex(doc, doc.activeLayerId) <= 0) return
+  recordStep('Merge Down', { kind: 'layer', command: 'mergeDown' })
   void guarded(() => doc.commit('Merge Down', [op('layer.merge_down', doc.activeLayerId, {})]))
 }
 
@@ -468,6 +475,7 @@ export function mergeVisible(): void {
   if (!doc) return
   const visible = topLevel(doc).filter((n) => n.visible)
   if (visible.length < 2) return
+  recordStep('Merge Visible', { kind: 'layer', command: 'mergeVisible' })
   void guarded(() => doc.commit('Merge Visible', [op('layer.merge', visible[0]!.id, { with: visible.slice(1).map((n) => n.id) })]))
 }
 
@@ -477,6 +485,7 @@ export function flattenImage(): void {
   if (!doc) return
   const all = topLevel(doc)
   if (all.length === 0) return
+  recordStep('Flatten Image', { kind: 'layer', command: 'flatten' })
   void guarded(() =>
     doc.commit('Flatten Image', [op('layer.merge', all[0]!.id, { with: all.slice(1).map((n) => n.id), background: [255, 255, 255], name: 'Background' })]),
   )
@@ -612,6 +621,7 @@ export function newAdjustmentLayer(kind: Adjustment['kind']): void {
   const name = `${ADJUST_LABELS[kind]} ${count}`
   const index = layerIndex(doc, doc.activeLayerId) + 1
   store.set((s) => ({ panels: { ...s.panels, properties: true }, tabs: { ...s.tabs, properties: 0 } }))
+  recordStep(`New ${ADJUST_LABELS[kind]} Layer`, { kind: 'adjustmentLayer', adjKind: kind })
   void guarded(() => doc.commit(`New ${ADJUST_LABELS[kind]} Layer`, [op('adjustment.create', '', { ...adjustArgs(defaultAdjustment(kind)), name, index })]))
 }
 
@@ -690,6 +700,7 @@ export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'p
       store.set({ status: 'Pattern fills work on layer pixels only.' })
       return
     }
+    recordStep('Fill', { kind: 'fill', contents, opacity, patternId: p.id })
     void guarded(() => doc.commit('Fill', [op('fill.pattern', doc.activeLayerId, { w: p.w, h: p.h, opacity, binary_index: 0 })], { bin: p.rgba }))
     return
   }
@@ -697,6 +708,7 @@ export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'p
   const c = colors[contents]
   const alpha = Math.round(Math.min(1, Math.max(0, opacity)) * 255)
   if (alpha === 0) return
+  recordStep('Fill', { kind: 'fill', contents, opacity })
   void guarded(() => doc.commit('Fill', [op('fill.apply', doc.activeLayerId, { color: [c[0], c[1], c[2], alpha], ...channelArg(doc) })]))
 }
 
@@ -753,6 +765,7 @@ export async function trimImage(basis: 'transparent' | 'topLeft' | 'bottomRight'
     store.set({ status: 'Nothing to trim.' })
     return
   }
+  recordStep('Trim', { kind: 'trim', basis, sides })
   void guarded(() => doc.commit('Trim', [op('canvas.crop', '', { x: left, y: top, w: right - left, h: bottom - top })])).then(() => fit())
 }
 
@@ -857,11 +870,14 @@ export function cancelDraft(): void {
 }
 
 export function selectAll(): void {
+  if (store.doc) recordStep('Select All', { kind: 'select', command: 'all' })
   selectionOp('Select All', 'selection.set', { mode: 'replace', shape: { kind: 'all' }, antialias: false, feather: 0 })
 }
 
 export function deselect(): void {
-  if (store.doc?.selection) selectionOp('Deselect', 'selection.clear', {})
+  if (!store.doc?.selection) return
+  recordStep('Deselect', { kind: 'select', command: 'deselect' })
+  selectionOp('Deselect', 'selection.clear', {})
 }
 
 export type ModifyKind = 'expand' | 'contract' | 'border' | 'smooth'
@@ -1090,11 +1106,15 @@ export function renamePath(id: string, name: string): void {
 }
 
 export function invertSelection(): void {
-  if (store.doc) selectionOp('Select Inverse', 'selection.invert', {})
+  if (!store.doc) return
+  recordStep('Select Inverse', { kind: 'select', command: 'inverse' })
+  selectionOp('Select Inverse', 'selection.invert', {})
 }
 
 export function featherSelection(radius: number): void {
-  if (store.doc?.selection && radius > 0) selectionOp('Feather', 'selection.feather', { radius })
+  if (!store.doc?.selection || radius <= 0) return
+  recordStep('Feather', { kind: 'feather', radius })
+  selectionOp('Feather', 'selection.feather', { radius })
 }
 
 export function translateSelection(dx: number, dy: number): Promise<void> {
@@ -1323,6 +1343,7 @@ export function applyAdjust(adj: Adjustment): void {
     viewport.invalidate()
     return
   }
+  recordStep(ADJUST_LABELS[adj.kind], { kind: 'adjust', adj })
   if (doc.maskTarget || doc.channelTarget) {
     void guarded(() => doc.commit(ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, { ...adjustArgs(adj), ...channelArg(doc) })])).then(() =>
       viewport.invalidate(),
@@ -1342,6 +1363,7 @@ export function autoAdjust(mode: 'tone' | 'contrast' | 'color' | 'equalize'): vo
   const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', mask: 'This command works on layer pixels only.', locks: { verb: 'complete the command', refuse: ['pixels'] } })
   if (!layer) return
   const labels = { tone: 'Auto Tone', contrast: 'Auto Contrast', color: 'Auto Color', equalize: 'Equalize' } as const
+  recordStep(labels[mode], { kind: 'autoAdjust', mode })
   void guarded(() => doc.commit(labels[mode], [op('adjust.auto', layer.id, { mode })])).finally(() => viewport.invalidate())
 }
 
@@ -1450,6 +1472,9 @@ export function applyFilter(filter: FilterPreview): void {
         ? { kind: filter.kind, seed: filter.seed ?? 0, foreground: filter.foreground ?? [0, 0, 0], background: filter.background ?? [255, 255, 255] }
         : { kind: 'gaussian_blur', radius: filter.radius }
   const label = FILTER_LABELS[filter.kind]
+  // The preview box and canvas size are worked out again when the step is played.
+  const { box: _box, canvas: _canvas, ...settings } = filter
+  recordStep(label, { kind: 'filter', filter: settings })
   const verify = store.state.hud && !doc.snapshot.selection ? doc.display.readFilterPreview() : Promise.resolve(null)
   void guarded(async () => {
     const preview = await verify
@@ -1495,12 +1520,14 @@ export async function layerHistogram(): Promise<Uint32Array | null> {
 export function resizeImage(width: number, height: number, resample: 'bicubic' | 'bilinear' | 'nearest'): void {
   const doc = store.doc
   if (!doc) return
+  recordStep('Image Size', { kind: 'imageSize', width, height, resample })
   void guarded(() => doc.commit('Image Size', [op('image.resize', '', { width, height, resample })]))
 }
 
 export function resizeCanvas(width: number, height: number, anchor: readonly [number, number]): void {
   const doc = store.doc
   if (!doc) return
+  recordStep('Canvas Size', { kind: 'canvasSize', width, height, anchor: [anchor[0], anchor[1]] })
   const fill: Rgba | undefined = doc.layers[0]?.name === 'Background' ? [...store.state.bg, 255] : undefined
   void guarded(() => doc.commit('Canvas Size', [op('canvas.resize', '', { width, height, anchor: [anchor[0], anchor[1]], ...(fill ? { fill } : {}) })]))
 }
@@ -1510,6 +1537,7 @@ export function rotateImage(rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'fli
   const doc = store.doc
   if (!doc) return
   const labels = { cw90: 'Rotate 90° Clockwise', ccw90: 'Rotate 90° Counter Clockwise', '180': 'Rotate 180°', flip_h: 'Flip Canvas Horizontal', flip_v: 'Flip Canvas Vertical' }
+  recordStep(labels[rotation], { kind: 'rotate', rotation })
   void guarded(() => doc.commit(labels[rotation], [op('image.rotate', '', { rotation })])).then(() => fit())
 }
 
@@ -1518,6 +1546,7 @@ export function cropToSelection(): void {
   const doc = store.doc
   const sel = doc?.selection
   if (!doc || !sel) return
+  recordStep('Crop', { kind: 'cropToSelection' })
   void guarded(() => doc.commit('Crop', [op('canvas.crop', '', { x: sel.x, y: sel.y, w: sel.w, h: sel.h })])).then(() => fit())
 }
 

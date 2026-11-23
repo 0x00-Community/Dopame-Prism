@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ActionsPage } from './actionsPanel.tsx'
 import * as actions from '../core/actions.ts'
 import { hsvToRgb, rgbToHex, rgbToHsv, store, useApp, useDoc, type SelectionMode } from '../core/store.ts'
 import type { Thumb } from '../core/session.ts'
@@ -1107,7 +1108,7 @@ export function HistoryPanel() {
     if (inner.bottom > outer.bottom) list.scrollTop += inner.bottom - outer.bottom
     else if (inner.top < outer.top) list.scrollTop -= outer.top - inner.top
   }, [doc?.version, doc?.historyCursor])
-  if (!doc) return <Panel id="history" tabs={['History', 'Actions']} pages={[<div key="none" className="empty">No document</div>]} />
+  if (!doc) return <Panel id="history" tabs={['History', 'Actions']} pages={[<div key="none" className="empty">No document</div>, <ActionsPage key="actions" />]} grow />
   const step = async (target: number) => {
     while (doc.historyCursor > target) if (!(await doc.undo())) break
     while (doc.historyCursor < target) if (!(await doc.redo())) break
@@ -1146,7 +1147,7 @@ export function HistoryPanel() {
         ))}
     </div>
   )
-  return <Panel id="history" tabs={['History', 'Actions']} pages={[page]} grow />
+  return <Panel id="history" tabs={['History', 'Actions']} pages={[page, <ActionsPage key="actions" />]} grow />
 }
 
 type MenuEntry = { label: string; run?: () => void; disabled?: boolean } | 'separator'

@@ -423,6 +423,12 @@ export class DocumentSession {
     return next
   }
 
+  // Resolves once every queued commit, undo and redo has been applied (Actions playback
+  // waits on it between steps).
+  idle(): Promise<void> {
+    return this.#queue.then(() => undefined)
+  }
+
   undo(): Promise<Receipt | null> {
     return this.#step('edit.undo')
   }

@@ -32,6 +32,9 @@ const GLYPHS = {
   link: 0xe102,
   chevronDown: 0xe06d,
   chevronRight: 0xe06f,
+  play: 0xe13c,
+  stop: 0xe167,
+  record: 0xe076,
   swap: 0xe24a,
   x: 0xe1b2,
   copy: 0xe09e,
@@ -270,7 +273,7 @@ export function Panel({ id, tabs, pages, grow }: { id: string; tabs: readonly st
   const active = useApp((s) => Math.min(s.tabs[id] ?? 0, tabs.length - 1))
   const page = pages[active]
   return (
-    <section className={grow ? 'panel grow' : 'panel'} data-panel={id}>
+    <section className={grow ? 'panel grow' : 'panel'} data-panel={id} data-tab={tabs[active]}>
       <header className="panel-tabs">
         {tabs.map((t, i) => (
           <span key={t} className={i === active ? 'panel-tab active' : 'panel-tab'} onPointerDown={() => store.set((s) => ({ tabs: { ...s.tabs, [id]: i } }))}>

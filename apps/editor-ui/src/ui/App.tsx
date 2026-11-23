@@ -66,6 +66,8 @@ import {
   cancelDialog,
 } from './dialogs.tsx'
 import { LayerStyleDialog } from './layerStyle.tsx'
+import { NewActionDialog } from './actionsPanel.tsx'
+import { loadMacros } from '../core/macros.ts'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { NavigatorPanel } from './NavigatorPanel.tsx'
 import { InfoPanel } from './InfoPanel.tsx'
@@ -73,6 +75,7 @@ import { HistogramPanel } from './HistogramPanel.tsx'
 import { Viewport } from './Viewport.tsx'
 
 async function boot(): Promise<void> {
+  loadMacros()
   const forceCpu = new URLSearchParams(location.search).has('cpu')
   const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
   if (typeof engine === 'string') {
@@ -294,6 +297,7 @@ export function App() {
       {dialog === 'highPass' ? <HighPassDialog /> : null}
       {dialog === 'photoFilter' ? <PhotoFilterDialog /> : null}
       {dialog === 'fade' ? <FadeDialog /> : null}
+      {dialog === 'newAction' ? <NewActionDialog /> : null}
       {dialog === 'channelMixer' ? <ChannelMixerDialog /> : null}
       {dialog === 'selectiveColor' ? <SelectiveColorDialog /> : null}
       {dialog === 'replaceColor' ? <ReplaceColorDialog /> : null}
