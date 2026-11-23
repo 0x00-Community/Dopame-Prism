@@ -51,7 +51,8 @@ enum class FilterKind : std::uint8_t {
   Tiles,
   Custom,
   Fibers,
-  Despeckle
+  Despeckle,
+  HsbHsl
 };
 
 struct FilterParams {

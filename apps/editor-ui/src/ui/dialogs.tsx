@@ -1164,6 +1164,24 @@ export function DustScratchesDialog() {
   )
 }
 
+// Filter > Other > HSB/HSL (protocol §5.11): Input Mode RGB; Row Order HSB or HSL is
+// written into the red, green and blue channels.
+export function HsbHslDialog() {
+  const [mode, setMode] = useState<'hsb' | 'hsl'>('hsb')
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'hsb_hsl', radius: 1, hsMode: mode }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="HSB/HSL Parameters" preview={preview} setPreview={setPreview} ok={ok}>
+      <span className="muted">Input Mode: RGB</span>
+      <span className="muted">Row Order</span>
+      <Check label="HSB" checked={mode === 'hsb'} onChange={() => setMode('hsb')} />
+      <Check label="HSL" checked={mode === 'hsl'} onChange={() => setMode('hsl')} />
+    </FilterDialog>
+  )
+}
+
 // Filter > Render > Fibers (protocol §5.11): vertical fibres between the background
 // and foreground colours; Randomize draws a new seed.
 export function FibersDialog() {

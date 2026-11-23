@@ -1601,6 +1601,32 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(quantize(rgb3) / 255.0, a3), vec4<f32>(0.0), a3 == 0.0));
     return;
   }
+  if (F.kind == 36u) {
+    // HSB/HSL: hue, saturation and brightness / lightness of the bytes into R, G, B.
+    let s = layerAt(F.slot, F.outLevel, p);
+    let c = round(s.rgb * 255.0);
+    let mx = max(c.r, max(c.g, c.b));
+    let mn = min(c.r, min(c.g, c.b));
+    let d = mx - mn;
+    var h = 0.0;
+    if (d > 0.0) {
+      if (mx == c.r) { h = (c.g - c.b) / d; } else if (mx == c.g) { h = (c.b - c.r) / d + 2.0; } else { h = (c.r - c.g) / d + 4.0; }
+      if (h < 0.0) { h = h + 6.0; }
+    }
+    var sat = 0.0;
+    var v = mx;
+    if (weights[0] != 0.0) {
+      v = (mx + mn) * 0.5;
+      let denom = 255.0 - abs(mx + mn - 255.0);
+      if (denom > 0.0) { sat = d / denom * 255.0; }
+    } else if (mx > 0.0) {
+      sat = d / mx * 255.0;
+    }
+    let o = floor(vec3<f32>(h / 6.0 * 255.0, sat, v) + vec3<f32>(0.5)) / 255.0;
+    let a = round(s.a * 255.0) / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(o, a), vec4<f32>(0.0), a == 0.0));
+    return;
+  }
   if (F.kind == 17u) {
     // Solarize: channels above 127 invert.
     let s = layerAt(F.slot, F.outLevel, p);

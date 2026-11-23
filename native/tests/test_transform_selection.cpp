@@ -1738,3 +1738,26 @@ TEST(despeckle_blurs_flat_areas_and_keeps_edges) {
   CHECK_EQ(at(59, 30), 100); // the edge stays hard
   CHECK_EQ(at(60, 30), 220);
 }
+
+TEST(hsb_hsl_writes_hue_saturation_brightness) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 0, 255, 0, 0, 0, kW, kH), fill(bg, 128, 128, 128, 50, 0, 50, kH)}).ok());
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "hsb_hsl"}, {"mode", "hsb"}})}).ok());
+  std::vector<std::uint8_t> px = env.read_layer(d.id, bg);
+  // Pure green: hue 120 deg -> 85, saturation 255, brightness 255; grey: 0, 0, 128.
+  CHECK_EQ(int(px[0]), 85);
+  CHECK_EQ(int(px[1]), 255);
+  CHECK_EQ(int(px[2]), 255);
+  const std::size_t g = static_cast<std::size_t>(60) * 4;
+  CHECK_EQ(int(px[g]), 0);
+  CHECK_EQ(int(px[g + 1]), 0);
+  CHECK_EQ(int(px[g + 2]), 128);
+  d.undo();
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "hsb_hsl"}, {"mode", "hsl"}})}).ok());
+  px = env.read_layer(d.id, bg);
+  CHECK_EQ(int(px[2]), 128); // HSL lightness of pure green: (255 + 0) / 2
+  CHECK_EQ(int(px[1]), 255);
+}

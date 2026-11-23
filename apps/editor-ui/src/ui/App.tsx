@@ -52,6 +52,7 @@ import {
   TilesDialog,
   CustomFilterDialog,
   FibersDialog,
+  HsbHslDialog,
   PointillizeDialog,
   WaveDialog,
   ZigZagDialog,
@@ -301,6 +302,7 @@ export function App() {
       {dialog === 'tiles' ? <TilesDialog /> : null}
       {dialog === 'custom' ? <CustomFilterDialog /> : null}
       {dialog === 'fibers' ? <FibersDialog /> : null}
+      {dialog === 'hsbHsl' ? <HsbHslDialog /> : null}
       {dialog === 'pointillize' ? <PointillizeDialog /> : null}
       {dialog === 'wave' ? <WaveDialog /> : null}
       {dialog === 'zigzag' ? <ZigZagDialog /> : null}

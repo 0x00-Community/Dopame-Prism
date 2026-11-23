@@ -137,6 +137,7 @@ export interface AppState {
     | 'tiles'
     | 'custom'
     | 'fibers'
+    | 'hsbHsl'
     | 'pointillize'
     | 'wave'
     | 'zigzag'

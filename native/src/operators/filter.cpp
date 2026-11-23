@@ -182,6 +182,8 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::Fibers;
   } else if (name == "despeckle") {
     kind = FilterKind::Despeckle;
+  } else if (name == "hsb_hsl") {
+    kind = FilterKind::HsbHsl;
   } else {
     return false;
   }
@@ -1078,6 +1080,61 @@ IRect apply_diffuse_wind(Raster &raster, const FilterParams &params, ThreadPool 
   return region;
 }
 
+// HSB/HSL: each pixel's hue (0..360 -> 0..255), saturation and brightness (HSB) or
+// lightness (HSL) written into R, G and B; alpha unchanged.
+IRect apply_hsb_hsl(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> orig(stride * static_cast<std::size_t>(region.h));
+  read_pixels(raster, region, orig.data(), stride, pool);
+  std::vector<std::uint8_t> out(orig.size());
+  const bool hsl = params.angle != 0.0;
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    for (int x = 0; x < region.w; ++x) {
+      const std::size_t o = ry * stride + static_cast<std::size_t>(x) * 4;
+      const float r = static_cast<float>(orig[o]);
+      const float g = static_cast<float>(orig[o + 1]);
+      const float b = static_cast<float>(orig[o + 2]);
+      const float mx = std::max({r, g, b});
+      const float mn = std::min({r, g, b});
+      const float d = mx - mn;
+      float h = 0.0f;
+      if (d > 0.0f) {
+        h = mx == r ? (g - b) / d : mx == g ? (b - r) / d + 2.0f : (r - g) / d + 4.0f;
+        h = h < 0.0f ? h + 6.0f : h;
+      }
+      float s = 0.0f;
+      float v = 0.0f;
+      if (hsl) {
+        v = (mx + mn) * 0.5f;
+        const float denom = 255.0f - std::fabs(mx + mn - 255.0f);
+        s = denom > 0.0f ? d / denom * 255.0f : 0.0f;
+      } else {
+        v = mx;
+        s = mx > 0.0f ? d / mx * 255.0f : 0.0f;
+      }
+      const float filtered[4] = {std::floor(h / 6.0f * 255.0f + 0.5f) / 255.0f, std::floor(s + 0.5f) / 255.0f,
+                                 std::floor(v + 0.5f) / 255.0f, unorm8(orig[o + 3])};
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x)]) : 1.0f;
+      mix_straight(orig.data() + o, filtered, k, out.data() + o);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
 // Trace Contour: per channel 0 where the value crosses `level` against the right or the
 // lower neighbour (Lower: the pixel is below the level and a neighbour at or above it;
 // Upper: the reverse), 255 elsewhere; alpha unchanged, edges repeated.
@@ -1640,6 +1697,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::Custom) {
     return apply_custom(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::HsbHsl) {
+    return apply_hsb_hsl(raster, params, pool, selection);
   }
   const IRect canvas = raster.canvas();
   const bool box_kind = params.kind == FilterKind::BoxBlur;

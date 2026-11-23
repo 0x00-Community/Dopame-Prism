@@ -1351,7 +1351,7 @@ const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   high_pass: 'High Pass', minimum: 'Minimum', maximum: 'Maximum', emboss: 'Emboss', find_edges: 'Find Edges',
   twirl: 'Twirl', pinch: 'Pinch', spherize: 'Spherize', polar: 'Polar Coordinates', ripple: 'Ripple',
   clouds: 'Clouds', difference_clouds: 'Difference Clouds', mosaic: 'Mosaic', solarize: 'Solarize', wave: 'Wave', zigzag: 'ZigZag', crystallize: 'Crystallize', pointillize: 'Pointillize',
-  blur: 'Blur', blur_more: 'Blur More', sharpen: 'Sharpen', sharpen_more: 'Sharpen More', average: 'Average', median: 'Median', diffuse: 'Diffuse', wind: 'Wind', offset: 'Offset', dust_scratches: 'Dust & Scratches', trace_contour: 'Trace Contour', tiles: 'Tiles', custom: 'Custom', fibers: 'Fibers', despeckle: 'Despeckle' }
+  blur: 'Blur', blur_more: 'Blur More', sharpen: 'Sharpen', sharpen_more: 'Sharpen More', average: 'Average', median: 'Median', diffuse: 'Diffuse', wind: 'Wind', offset: 'Offset', dust_scratches: 'Dust & Scratches', trace_contour: 'Trace Contour', tiles: 'Tiles', custom: 'Custom', fibers: 'Fibers', despeckle: 'Despeckle', hsb_hsl: 'HSB/HSL' }
 
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
@@ -1420,6 +1420,8 @@ export function applyFilter(filter: FilterPreview): void {
         ? { kind: filter.kind }
       : filter.kind === 'diffuse'
         ? { kind: 'diffuse' }
+      : filter.kind === 'hsb_hsl'
+        ? { kind: 'hsb_hsl', mode: filter.hsMode ?? 'hsb' }
       : filter.kind === 'offset'
         ? { kind: 'offset', horizontal: Math.round(filter.offsetX ?? 0), vertical: Math.round(filter.offsetY ?? 0), undefined: filter.undefinedAreas ?? 'wrap' }
       : filter.kind === 'wind'

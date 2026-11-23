@@ -152,6 +152,7 @@ export interface OpArgs {
     | { readonly kind: 'tiles'; readonly count: number; readonly max_offset: number; readonly background: readonly [number, number, number] }
     | { readonly kind: 'trace_contour'; readonly level: number; readonly edge: 'lower' | 'upper' }
     | { readonly kind: 'diffuse' }
+    | { readonly kind: 'hsb_hsl'; readonly mode: 'hsb' | 'hsl' }
     | { readonly kind: 'offset'; readonly horizontal: number; readonly vertical: number; readonly undefined: 'transparent' | 'repeat' | 'wrap' }
     | { readonly kind: 'wind'; readonly method: 'wind' | 'blast'; readonly direction: 'left' | 'right' }
     | { readonly kind: 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'despeckle' }

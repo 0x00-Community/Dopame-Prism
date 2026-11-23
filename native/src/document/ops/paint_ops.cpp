@@ -697,7 +697,7 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
                                       "polar, ripple, wave, zigzag, clouds, difference_clouds, mosaic, "
                                       "solarize, crystallize, pointillize, blur, blur_more, sharpen, "
                                       "sharpen_more, average, median, dust_scratches, diffuse, wind, offset or "
-                                      "trace_contour, tiles, custom, fibers or despeckle");
+                                      "trace_contour, tiles, custom, fibers, despeckle or hsb_hsl");
   }
   if (p.kind == FilterKind::Mosaic) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
@@ -719,6 +719,13 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
     }
     p.scale = static_cast<int>(get_int_in(args, "scale", 1, 9999));
     p.offset = static_cast<int>(get_int_in(args, "offset", -9999, 9999));
+  }
+  if (p.kind == FilterKind::HsbHsl) {
+    const std::string mode = get_string_or(args, "mode", "hsb");
+    if (mode != "hsb" && mode != "hsl") {
+      fail(StatusCode::InvalidArgument, "mode must be hsb or hsl");
+    }
+    p.angle = mode == "hsl" ? 1.0 : 0.0;
   }
   if (p.kind == FilterKind::Tiles) {
     // Number of Tiles across the shorter side, Maximum Offset in %.
@@ -769,7 +776,8 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
       p.kind == FilterKind::Sharpen || p.kind == FilterKind::SharpenMore || p.kind == FilterKind::Average ||
       p.kind == FilterKind::Median || p.kind == FilterKind::Diffuse || p.kind == FilterKind::Wind ||
       p.kind == FilterKind::Offset || p.kind == FilterKind::DustScratches || p.kind == FilterKind::TraceContour ||
-      p.kind == FilterKind::Tiles || p.kind == FilterKind::Custom || p.kind == FilterKind::Despeckle) {
+      p.kind == FilterKind::Tiles || p.kind == FilterKind::Custom || p.kind == FilterKind::Despeckle ||
+      p.kind == FilterKind::HsbHsl) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));
