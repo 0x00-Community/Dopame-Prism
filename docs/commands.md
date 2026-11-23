@@ -109,6 +109,7 @@
 | Distort ▸ Pinch… / Spherize… | Amount -100..100 % | 同 | `AmountDistortDialog` |
 | Distort ▸ Polar Coordinates… | 直角 ↔ 极坐标 | 同 | `PolarDialog` |
 | Distort ▸ Ripple… | Amount -200..200 %，Size | Amount 是波高占四分之一波长的比例，负值反相；Size 选波长 | `RippleDialog` |
+| Blur ▸ Surface Blur… | 保边模糊：只平均与中心像素相近的值（Radius、Threshold） | 权重 `1 − |差| / (2.5·Threshold)`（截到 0），按邻居 alpha 加权；Worker 用滑动直方图，每像素与半径无关地扫 256 级；GPU 预览在半径大于 8 时降到 mip 级别计算（protocol §5.11） | `SurfaceBlurDialog` |
 | Noise ▸ Median… | 每通道取 Radius 方块内的中值 | 同 | `MedianDialog` |
 | Noise ▸ Dust & Scratches… | Radius 的中值，只在与原像素相差超过 Threshold 处应用 | 同 | `DustScratchesDialog` |
 | Noise ▸ Add Noise… | 加噪声 | 每次打开对话框换一个种子 | `AddNoiseDialog` |

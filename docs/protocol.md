@@ -250,7 +250,7 @@ Conversion: each channel is linearised by its curve (256-entry table), multiplie
 | `selection.from_path` | — (document) | `{path_id, mode?: "replace", feather?: 0, antialias?: true}` (Make Selection / Cmd-Enter) §5.16 | — |
 | `path.fill` | layer | `{path_id, color: [r,g,b,a]}` fills the path's area (the selection is not used) §5.16 | — |
 | `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
-| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur" \| "high_pass" \| "minimum" \| "maximum" \| "emboss" \| "find_edges" \| "twirl" \| "pinch" \| "spherize" \| "polar" \| "ripple" \| "clouds" \| "difference_clouds" \| "mosaic" \| "solarize" \| "wave" \| "zigzag" \| "crystallize" \| "pointillize" \| "blur" \| "blur_more" \| "sharpen" \| "sharpen_more" \| "average" \| "median" \| "diffuse" \| "wind" \| "offset" \| "dust_scratches" \| "trace_contour" \| "tiles" \| "custom" \| "fibers" \| "despeckle" \| "hsb_hsl", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?, height?, mode?, wavelength?, foreground?, background?, cell?, amplitude?, type?, ridges?, style?}` §5.11 | — |
+| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur" \| "high_pass" \| "minimum" \| "maximum" \| "emboss" \| "find_edges" \| "twirl" \| "pinch" \| "spherize" \| "polar" \| "ripple" \| "clouds" \| "difference_clouds" \| "mosaic" \| "solarize" \| "wave" \| "zigzag" \| "crystallize" \| "pointillize" \| "blur" \| "blur_more" \| "sharpen" \| "sharpen_more" \| "average" \| "median" \| "diffuse" \| "wind" \| "offset" \| "dust_scratches" \| "trace_contour" \| "tiles" \| "custom" \| "fibers" \| "despeckle" \| "hsb_hsl" \| "surface_blur", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?, height?, mode?, wavelength?, foreground?, background?, cell?, amplitude?, type?, ridges?, style?}` §5.11 | — |
 | `mask.add` | layer or group | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
 | `mask.delete` | layer | `{}` | — |
 | `mask.apply` | layer | `{}` multiplies the layer's alpha by the mask, then deletes the mask | — |
@@ -514,6 +514,7 @@ Destructive Filter menu commands on the target layer's pixels.
 | `tiles` | `count: 1..99` (tiles across the shorter side), `max_offset: 1..99` (%), `background: [r,g,b]` (required) |
 | `trace_contour` | `level: 0..255`, `edge: "lower" \| "upper"` (default lower) |
 | `dust_scratches` | `radius: 1..100` integer px, `threshold: 0..255` levels |
+| `surface_blur` | `radius: 1..100` integer px, `threshold: 2..255` levels. Per channel (straight values), over the `(2r+1)²` window with edge pixels repeated: `out = round(Σ w·a·v / Σ w·a)` with `w = max(0, 1 − |v − v₀| / (2.5 · threshold))`, `v₀` the pixel's own value and `a` each neighbour's alpha; alpha is kept, transparent pixels are left alone |
 | `diffuse` | — |
 | `offset` | `horizontal, vertical: −30000..30000` integer px (right / down), `undefined: "transparent" \| "repeat" \| "wrap"` (default wrap) |
 | `wind` | `method: "wind" \| "blast"` (8 / 24 px streaks), `direction: "right" \| "left"` (where the wind comes from; default right) |
