@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 103：智能滤镜**：Filter ▸ Convert for Smart Filters；对智能对象使用的滤镜不再报“先栅格化”，而是追加到图层的滤镜列表，像素 = 源图 → 变换 → 启用的滤镜。图层面板列出 Smart Filters 与各滤镜，可单独 / 整体开关、删除、清除（protocol §5.17.2、native §6.49）。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 高斯模糊作为智能滤镜后像素改变、快照里有 1 个滤镜；关掉后与原图逐字节相同；整体打开后与模糊结果相同；缩小 0.5 再放大 2 后仍与模糊结果相同（滤镜在变换后重算）；越界索引被拒；删除后回到原图；关闭状态的滤镜经恢复后仍在；全部 265 个通过 |
+| 界面（`docs/measurements/2026-11-24_smart-filters.png`） | 转换后套高斯模糊 12：画面模糊，图层下出现 “Smart Filters / Gaussian Blur”；点眼睛关闭后边缘恢复锐利、该行变暗，历史 “Disable Smart Filter”；右键 Delete Smart Filter 后两行消失 |
+
+未做：重新编辑参数（各滤镜对话框还不能带入已有参数）、滤镜蒙版、混合选项、拖动排序、液化 / 变形作为智能滤镜、PSD 中的智能滤镜（导出仍为像素）。
+
 **里程碑 102a：字距用 canvas `letterSpacing`**：运行时 O14（`acdev-os-29c2d7a-759e3ec`）给 2D canvas 加上 `letterSpacing` / `wordSpacing` 后，`tools/text.ts` 先做特性检测（属性存在、读回 "10px"、"ab" 宽度正好多 20 px），支持时整行用 `letterSpacing` 量宽和绘制，两端对齐的额外间距用 `wordSpacing`；不支持（旧运行时）仍逐字绘制。整行绘制保留了字偶距（AV、To），量宽与绘制来自同一次排版。
 
 | 检查（新运行时，界面截图 `docs/measurements/2026-11-24_letter-spacing.png`） | 结果 |

@@ -641,9 +641,21 @@ Paths are part of history and the journal (recovered). PSD export does not write
 
 - `layer.transform` (6 or 9 numbers; `resample` ignored) and `layer.translate` multiply the matrix and render again; content moved off the canvas returns when moved back; the layer mask is transformed as for raster layers;
 - `image.resize`, `canvas.resize`, `canvas.crop`, `image.rotate` remap every smart layer's matrix the same way;
-- pixel edits (paint, fill, filters, adjustments applied to the layer …) fail with `"rasterize the smart object first"`; `layer.rasterize` turns it back into a raster layer, as do Merge Down and merging into it;
+- pixel edits (paint, fill, adjustments applied to the layer …) fail with `"rasterize the smart object first"`; `layer.rasterize` turns it back into a raster layer, as do Merge Down and merging into it;
+- filters become **smart filters** (§5.17.2);
 - journal: the source tiles are recorded under the layer id `"<id>~src"`; recovery rebuilds the source from them and the node's `smart` fields;
 - PSD export writes the rendered pixels and reports `smart object '<name>' saved as pixels`.
+
+### 5.17.2 Smart filters
+
+`filter.apply` on a smart layer validates the arguments as usual, then appends them (without `channel`) to the layer's filter list instead of changing pixels. The node shows the list as `smart.filters: [{args, enabled}]`, oldest first. The layer's pixels are always: source → matrix (§5.17.1) → every enabled filter in order, each computed on the whole canvas — the selection is ignored, both for clipping and for distort filters' centre box (Photoshop would add a filter mask; not supported). Because the chain is re-run from the source, transforming the smart object re-applies the filters after the transform, and disabling or deleting a filter restores the exact pixels without it.
+
+| Op | Args | Effect |
+|---|---|---|
+| `layer.smart.filter.set` | `{index: -1..1000, enabled: bool}` | `index` −1 sets every filter; an index past the last filter → `INVALID_ARGUMENT` |
+| `layer.smart.filter.delete` | `{index: -1..1000}` | removes one filter, or all with −1 |
+
+Both need a smart target that is not fully locked (`INVALID_ARGUMENT` otherwise) and re-render the layer. The list is part of the node JSON, so the journal and recovery keep it like the matrix.
 
 ### 5.18 Layer via Copy / Cut, Paste
 
