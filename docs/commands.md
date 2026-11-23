@@ -111,6 +111,7 @@
 | Distort ▸ Pinch… / Spherize… | Amount -100..100 % | 同 | `AmountDistortDialog` |
 | Distort ▸ Polar Coordinates… | 直角 ↔ 极坐标 | 同 | `PolarDialog` |
 | Distort ▸ Ripple… | Amount -200..200 %，Size | Amount 是波高占四分之一波长的比例，负值反相；Size 选波长 | `RippleDialog` |
+| Filter ▸ Blur Gallery ▸ Tilt-Shift… | 画布上的移轴模糊：中心钉、实线（清晰范围）、虚线（过渡）、旋转点；模糊量、扭曲、对称扭曲；“模糊效果”面板（光源散景等） | 画布上画中心钉、两条实线、两条虚线（裁到画布内）和蓝色旋转点：拖钉移动、拖白点改清晰范围 / 过渡、拖蓝点旋转；选项栏 Blur 0–500 px，Enter / ✓ 确定、Esc / ✗ 取消。预览由 Worker 计算（拖完后 250 ms），确定时沿用最后一次预览，历史一步 “Tilt-Shift”；也可作为智能滤镜。没有场景模糊、光圈模糊、路径模糊、旋转模糊，没有扭曲与散景 | `core/actions/tiltShift.ts`；`ui/TiltShiftOverlay.tsx`；`tiltShiftGesture` |
 | Filter ▸ Render ▸ Lens Flare… | 镜头光晕：在预览图上点选中心，亮度 10–300 %，四种镜头 | 同 PS 的对话框布局（缩略图上点选中心、亮度、镜头类型）；画面是本编辑器自己的光晕模型（核心、光晕、光环、沿中心线的鬼影、电影镜头的横向条纹），不是 Photoshop 的像素复刻；GPU 预览与 Worker 同一公式（protocol §5.11） | `LensFlareDialog` |
 | Image ▸ Adjustments ▸ Shadows/Highlights… | 按局部明暗提亮阴影、压暗高光：数量、色调、半径（另有颜色、中间调等） | 阴影 35 %、高光 0 %、色调 50 %、半径 30 px 的默认值同 PS；没有颜色校正、中间调、黑白剪切。它是一个滤镜种类，所以对智能对象就成为智能滤镜。预览由 Worker 计算（提交后撤销再提交，200 ms 防抖），因为局部亮度需要先模糊整层。protocol §5.11 | `ui/dialogs/filters/tone.tsx`；`previewWorkerFilter` / `finishWorkerFilter` |
 | Blur ▸ Surface Blur… | 保边模糊：只平均与中心像素相近的值（Radius、Threshold） | 权重 `1 − |差| / (2.5·Threshold)`（截到 0），按邻居 alpha 加权；Worker 用滑动直方图，每像素与半径无关地扫 256 级；GPU 预览在半径大于 8 时降到 mip 级别计算（protocol §5.11） | `SurfaceBlurDialog` |
