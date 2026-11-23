@@ -35,11 +35,12 @@ bool drain(int fd, std::size_t size, bool &eof) {
 
 }
 
-bool read_exact(int fd, void *data, std::size_t size, bool &eof) {
+bool read_exact(int fd, void *data, std::size_t size, bool &eof, std::size_t &got) {
   auto *p = static_cast<std::uint8_t *>(data);
   eof = false;
-  while (size > 0) {
-    ssize_t n = ::read(fd, p, size);
+  got = 0;
+  while (got < size) {
+    ssize_t n = ::read(fd, p + got, size - got);
     if (n == 0) {
       eof = true;
       return false;
@@ -50,10 +51,14 @@ bool read_exact(int fd, void *data, std::size_t size, bool &eof) {
       }
       return false;
     }
-    p += n;
-    size -= static_cast<std::size_t>(n);
+    got += static_cast<std::size_t>(n);
   }
   return true;
+}
+
+bool read_exact(int fd, void *data, std::size_t size, bool &eof) {
+  std::size_t got = 0;
+  return read_exact(fd, data, size, eof, got);
 }
 
 ReadStatus read_frame(int fd, InFrame &out, std::size_t max_json, std::size_t max_bin) {
@@ -62,22 +67,12 @@ ReadStatus read_frame(int fd, InFrame &out, std::size_t max_json, std::size_t ma
   out.json.clear();
   out.binary.clear();
   out.oversized = false;
-  {
-    auto *p = header;
-    std::size_t got = 0;
-    while (got < kFrameHeaderBytes) {
-      ssize_t n = ::read(fd, p + got, kFrameHeaderBytes - got);
-      if (n == 0) {
-        return got == 0 ? ReadStatus::Eof : ReadStatus::Truncated;
-      }
-      if (n < 0) {
-        if (errno == EINTR) {
-          continue;
-        }
-        return ReadStatus::IoError;
-      }
-      got += static_cast<std::size_t>(n);
+  std::size_t got = 0;
+  if (!read_exact(fd, header, kFrameHeaderBytes, eof, got)) {
+    if (!eof) {
+      return ReadStatus::IoError;
     }
+    return got == 0 ? ReadStatus::Eof : ReadStatus::Truncated;
   }
   if (le32(header) != kFrameMagic) {
     return ReadStatus::BadMagic;

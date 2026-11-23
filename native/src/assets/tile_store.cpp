@@ -3,6 +3,7 @@
 #include "editor/memory.hpp"
 
 #include <cstring>
+#include <memory>
 
 namespace editor {
 
@@ -11,14 +12,14 @@ Tile::Tile() : px(static_cast<std::uint8_t *>(cached_block_alloc(kTileBytes))) {
 Tile::~Tile() { cached_block_free(px, kTileBytes); }
 
 TilePtr make_zero_tile() {
-  TilePtr tile(new Tile);
+  TilePtr tile = std::make_shared<Tile>();
   std::memset(tile->px, 0, kTileBytes);
   tile->bounds = {};
   return tile;
 }
 
 TilePtr clone_tile(const Tile &src) {
-  TilePtr tile(new Tile);
+  TilePtr tile = std::make_shared<Tile>();
   std::memcpy(tile->px, src.px, kTileBytes);
   tile->bounds = src.bounds;
   return tile;

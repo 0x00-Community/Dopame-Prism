@@ -24,8 +24,8 @@ inline Blob make_blob(std::size_t size) {
     b.data = std::shared_ptr<std::uint8_t>(static_cast<std::uint8_t *>(page_alloc(size)),
                                            [size](std::uint8_t *p) { page_free(p, size); });
   } else {
-    b.data =
-        std::shared_ptr<std::uint8_t>(new std::uint8_t[size > 0 ? size : 1], std::default_delete<std::uint8_t[]>());
+    std::shared_ptr<std::uint8_t[]> owner(std::unique_ptr<std::uint8_t[]>(new std::uint8_t[size > 0 ? size : 1]));
+    b.data = std::shared_ptr<std::uint8_t>(owner, owner.get());
   }
   return b;
 }

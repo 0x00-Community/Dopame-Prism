@@ -6,6 +6,17 @@ namespace {
 
 thread_local bool tl_inside_pool = false;
 
+class InsidePool {
+public:
+  InsidePool() : saved_(tl_inside_pool) { tl_inside_pool = true; }
+  ~InsidePool() { tl_inside_pool = saved_; }
+  InsidePool(const InsidePool &) = delete;
+  InsidePool &operator=(const InsidePool &) = delete;
+
+private:
+  bool saved_;
+};
+
 }
 
 ThreadPool::ThreadPool(unsigned threads) {
@@ -102,9 +113,10 @@ void ThreadPool::parallel_for(std::size_t count, const std::function<void(std::s
     ++epoch_;
   }
   wake_.notify_all();
-  tl_inside_pool = true;
-  run_items(job);
-  tl_inside_pool = false;
+  {
+    InsidePool inside;
+    run_items(job);
+  }
   {
     std::unique_lock<std::mutex> lock(mutex_);
     done_.wait(lock, [&] { return busy_ == 0; });

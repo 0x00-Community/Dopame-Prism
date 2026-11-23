@@ -218,69 +218,32 @@ std::uint64_t numeric_id(const std::string &id, char prefix) {
   return n;
 }
 
-}
+struct Restored {
+  DocState state;
+  std::string name;
+  std::uint64_t revision = 0;
+  std::size_t records = 0;
+  std::uint64_t valid_bytes = 0;
+  std::uint64_t discarded = 0;
+  std::uint64_t pack_valid = 0;
+  std::uint64_t clock = 0;
+  std::size_t restored = 0;
+  std::vector<std::string> packed;
+};
 
-void Kernel::reserve_journal_ids() {
-  for (const std::string &id : journal_.list()) {
-    next_document_id_ = std::max(next_document_id_, numeric_id(id, 'D'));
-  }
-}
-
-Reply Kernel::journal_list(const Json &) {
-  Json out = Json::array();
-  for (const std::string &id : journal_.list()) {
-    if (docs_.count(id) != 0) {
-      continue;
-    }
-    MappedFile wal(journal_.path_for(id));
-    const Replay r = replay(wal.data(), wal.size());
-    if (r.records == 0) {
-      continue;
-    }
-    out.push_back(Json{{"journal_id", id},
-                       {"name", r.name},
-                       {"revision", r.revision},
-                       {"width", r.width},
-                       {"height", r.height},
-                       {"time_ms", r.time_ms},
-                       {"records", r.records},
-                       {"bytes", wal.size()},
-                       {"recoverable", file_exists(journal_.pack_path(id))}});
-  }
-  return {Json{{"journals", std::move(out)}}, {}};
-}
-
-Reply Kernel::journal_discard(const Json &payload) {
-  const std::string id = get_string(payload, "journal_id");
-  if (docs_.count(id) != 0) {
-    fail(StatusCode::InvalidArgument, "journal " + id + " belongs to an open document");
-  }
-  if (!file_exists(journal_.path_for(id))) {
-    fail(StatusCode::NotFound, "journal " + id + " not found");
-  }
-  journal_.remove(id);
-  return {Json::object(), {}};
-}
-
-Reply Kernel::recover(const Json &payload) {
-  const std::string old_id = get_string(payload, "journal_id");
-  if (docs_.count(old_id) != 0) {
-    fail(StatusCode::InvalidArgument, "journal " + old_id + " belongs to an open document");
-  }
-  if (!file_exists(journal_.path_for(old_id))) {
-    fail(StatusCode::NotFound, "journal " + old_id + " not found");
-  }
-  MappedFile wal(journal_.path_for(old_id));
+Restored restore_journal(const std::string &old_id, const std::string &wal_path, const std::string &pack_path,
+                         ThreadPool &pool) {
+  MappedFile wal(wal_path);
   const Replay r = replay(wal.data(), wal.size());
   if (r.records == 0 || r.width <= 0 || r.height <= 0) {
     fail(StatusCode::Interrupted, "journal " + old_id + " has no complete record");
   }
   MappedFile pack;
-  if (file_exists(journal_.pack_path(old_id))) {
-    pack = MappedFile(journal_.pack_path(old_id));
+  if (file_exists(pack_path)) {
+    pack = MappedFile(pack_path);
   }
   std::uint64_t pack_valid = 0;
-  const std::map<std::string, PackEntry> index = index_pack(pack.data(), pack.size(), pack_valid, pool_);
+  const std::map<std::string, PackEntry> index = index_pack(pack.data(), pack.size(), pack_valid, pool);
   std::size_t missing = 0;
   std::size_t restored = 0;
   auto fetch = [&](const std::string &sha, std::size_t want) -> const PackEntry * {
@@ -449,19 +412,86 @@ Reply Kernel::recover(const Json &payload) {
     fail(StatusCode::Interrupted, "journal " + old_id + " cannot be recovered: " + std::to_string(missing) +
                                       " tiles are missing from its tile pack");
   }
-  refresh_effects(state, pool_);
-  const std::uint64_t discarded = wal.size() - r.valid_bytes;
-  wal = MappedFile();
-  pack = MappedFile();
-  journal_.truncate(old_id, r.valid_bytes, pack_valid);
+  refresh_effects(state, pool);
+  Restored out;
+  out.state = std::move(state);
+  out.name = r.name;
+  out.revision = r.revision;
+  out.records = r.records;
+  out.valid_bytes = r.valid_bytes;
+  out.discarded = wal.size() - r.valid_bytes;
+  out.pack_valid = pack_valid;
+  out.clock = clock;
+  out.restored = restored;
+  out.packed.reserve(index.size());
+  for (const auto &kv : index) {
+    out.packed.push_back(kv.first);
+  }
+  return out;
+}
+
+}
+
+void Kernel::reserve_journal_ids() {
+  for (const std::string &id : journal_.list()) {
+    next_document_id_ = std::max(next_document_id_, numeric_id(id, 'D'));
+  }
+}
+
+Reply Kernel::journal_list(const Json &) {
+  Json out = Json::array();
+  for (const std::string &id : journal_.list()) {
+    if (docs_.count(id) != 0) {
+      continue;
+    }
+    MappedFile wal(journal_.path_for(id));
+    const Replay r = replay(wal.data(), wal.size());
+    if (r.records == 0) {
+      continue;
+    }
+    out.push_back(Json{{"journal_id", id},
+                       {"name", r.name},
+                       {"revision", r.revision},
+                       {"width", r.width},
+                       {"height", r.height},
+                       {"time_ms", r.time_ms},
+                       {"records", r.records},
+                       {"bytes", wal.size()},
+                       {"recoverable", file_exists(journal_.pack_path(id))}});
+  }
+  return {Json{{"journals", std::move(out)}}, {}};
+}
+
+Reply Kernel::journal_discard(const Json &payload) {
+  const std::string id = get_string(payload, "journal_id");
+  if (docs_.count(id) != 0) {
+    fail(StatusCode::InvalidArgument, "journal " + id + " belongs to an open document");
+  }
+  if (!file_exists(journal_.path_for(id))) {
+    fail(StatusCode::NotFound, "journal " + id + " not found");
+  }
+  journal_.remove(id);
+  return {Json::object(), {}};
+}
+
+Reply Kernel::recover(const Json &payload) {
+  const std::string old_id = get_string(payload, "journal_id");
+  if (docs_.count(old_id) != 0) {
+    fail(StatusCode::InvalidArgument, "journal " + old_id + " belongs to an open document");
+  }
+  if (!file_exists(journal_.path_for(old_id))) {
+    fail(StatusCode::NotFound, "journal " + old_id + " not found");
+  }
+  Restored rs = restore_journal(old_id, journal_.path_for(old_id), journal_.pack_path(old_id), pool_);
+  journal_.truncate(old_id, rs.valid_bytes, rs.pack_valid);
   auto doc = std::make_unique<Document>();
   doc->id = "D" + std::to_string(++next_document_id_);
-  doc->name = r.name;
-  doc->revision = r.revision;
-  doc->generation_clock = clock;
-  doc->state = std::move(state);
-  for (const auto &kv : index) {
-    doc->packed.insert(kv.first);
+  doc->name = rs.name;
+  doc->revision = rs.revision;
+  doc->generation_clock = rs.clock;
+  doc->state = std::move(rs.state);
+  for (const std::string &sha : rs.packed) {
+    doc->packed.insert(sha);
   }
   for (const Layer &l : doc->state.layers) {
     next_layer_id_ = std::max(next_layer_id_, numeric_id(l.id, 'L'));
@@ -470,9 +500,9 @@ Reply Kernel::recover(const Json &payload) {
   Document &ref = *doc;
   docs_[doc->id] = std::move(doc);
   Json result = snapshot_json(ref);
-  result["recovery"] = Json{{"journal_id", old_id}, {"restored_revision", r.revision},
-                            {"records", r.records}, {"discarded_bytes", discarded},
-                            {"tiles", restored},    {"history", "not restored"}};
+  result["recovery"] = Json{{"journal_id", old_id},  {"restored_revision", rs.revision},
+                            {"records", rs.records}, {"discarded_bytes", rs.discarded},
+                            {"tiles", rs.restored},  {"history", "not restored"}};
   return {std::move(result), {}};
 }
 

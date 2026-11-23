@@ -167,8 +167,7 @@ void compute_tile(Flood &f, std::size_t index) {
   }
   t.kind = Kind::Mixed;
   t.any = f.hit == kFilled;
-  t.state.reset(new std::uint8_t[kTilePixels]);
-  std::memset(t.state.get(), 0, kTilePixels);
+  t.state = std::make_unique<std::uint8_t[]>(kTilePixels);
   for (int y = t.sub.y; y < t.sub.bottom(); ++y) {
     std::size_t off = static_cast<std::size_t>(y - oy) * kTileSize + static_cast<std::size_t>(t.sub.x - ox);
     std::memcpy(t.state.get() + off, scratch.data() + off, static_cast<std::size_t>(t.sub.w));
