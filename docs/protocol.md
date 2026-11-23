@@ -225,7 +225,7 @@ Conversion: each channel is linearised by its curve (256-entry table), multiplie
 | `filter.liquify` | layer | `{gw, gh: 2..4096, binary_index}` + binary `gw·gh·2` float32 displacements §5.1 (Filter ▸ Liquify) | — |
 | `fill.flood` | layer | `{x, y, color: [r,g,b,a], tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", clip?}` §5.1 | — |
 | `pixels.magic_erase` | layer | `{x, y, tolerance?: 0..255 (32), contiguous?: true, antialias?: true, opacity?: 0..1 (1), sample?: "layer" \| "composite"}` §5.1 (Magic Eraser) | — |
-| `gradient.apply` | layer | `{kind: "linear" \| "radial" \| "angle" \| "reflected" \| "diamond", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` §5.2 | — |
+| `gradient.apply` | layer | `{kind: "linear" \| "radial" \| "angle" \| "reflected" \| "diamond", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` or the same with `stops: [{at, color: [r,g,b], mid?}], opacity_stops?: [{at, opacity, mid?}]` in place of `from` / `to` §5.2 | — |
 | `canvas.resize` | — (document) | `{width, height, anchor: [ax, ay], fill?: [r,g,b,a]}` §5.3 | — |
 | `canvas.crop` | — (document) | `{x, y, w, h}` integers, the kept rect in current canvas pixels §5.3.1 | — |
 | `image.resize` | — (document) | `{width, height, resample: "nearest" \| "bilinear" \| "bicubic"}` §5.4 | — |
@@ -340,6 +340,8 @@ Seed pixel `(x, y)` (integer document pixels; outside the canvas → `INVALID_AR
 ### 5.2 Gradient (`gradient.apply`)
 
 For each pixel centre `p = (x+0.5, y+0.5)` inside `clip` (if given) and the canvas: `linear`: `t = clamp(dot(p - a, b - a) / |b - a|², 0, 1)`; `radial`: `t = clamp(|p - a| / |b - a|, 0, 1)`; `angle`: `t = ((atan2(-q_y, q_x) - atan2(-d_y, d_x)) mod 2π) / 2π`, a counterclockwise sweep on screen starting on the drag direction; `reflected`: `t = clamp(|dot(q, d)| / |d|², 0, 1)`; `diamond`: `t = clamp((|dot(q, d)| + |cross(q, d)|) / |d|², 0, 1)` (b is a corner) — with `a = (x0, y0)`, `b = (x1, y1)`, `q = p - a`, `d = b - a` (Photoshop's five gradient types); `|b - a| = 0` → `INVALID_ARGUMENT`. The gradient colour is `mix(from, to, t)` per channel in 8-bit sRGB-encoded straight alpha (as floats `v/255`), then composited source-over onto the layer with alpha `g_a * opacity`, using the brush formula of §5 with `S = g_a * opacity` and `C_b = g_rgb`. Store as in §5.
+
+**Stops (Photoshop's Gradient Editor).** With `stops` (1..64 colour stops; `at` 0..1, `mid` 0.05..0.95, default 0.5) and optional `opacity_stops` (1..64; `opacity` 0..1; missing = opaque) the colour and the opacity are sampled separately: stops are sorted by `at` (stable); before the first / after the last stop the end value holds; between stops `a` and `b`, `u = (t − a.at) / (b.at − a.at)` is bent through `a.mid` (`u' = u / (2 mid)` below the midpoint, `0.5 + (u − mid) / (2 (1 − mid))` above) and the value is `a + (b − a) u'`. The worker tabulates this at 1024 points of `t` and interpolates linearly (≤ 1 level off the exact value); `from` / `to` are then ignored. Without `stops` the two-colour formula above is used unchanged (byte-identical to earlier journals). On a mask or alpha channel the grey is `(299 r + 587 g + 114 b) / 1000` of the sampled colour.
 
 ### 5.3 Canvas size (`canvas.resize`)
 

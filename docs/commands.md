@@ -75,6 +75,7 @@
 | Layer ▸ New Adjustment Layer / Adjustments 面板 | 在当前层上新建调整图层，Properties 显示设置 | Photoshop 的默认值 + 全显示蒙版。菜单顺序同 Photoshop（`core/adjustments.ts` `LAYER_ADJUSTMENTS`，Desaturate 不是调整图层）；默认值（`defaultAdjustment`）除了本身必然改变图像的种类外，都让图像保持不变。Properties 面板实时编辑（`DocumentSession.previewAdjustment` 只改显示），手势结束时提交一步（`commitAdjustment`）；提交后的设置变化（撤销、别处编辑）会让面板重新挂载 | `newAdjustmentLayer`、`commitAdjustment`；`ui/panels/properties.tsx` `AdjustmentProperties`、`AdjustmentsPage` |
 | 选中调整图层 | 调整图层没有像素，总是以蒙版为目标 | 同 Photoshop（`DocumentSession.setActive`） | — |
 | Layer ▸ New Fill Layer ▸ Pattern… | 图案填充图层：选图案、缩放、与图层链接、贴紧原点 | 用第一个预设图案（Checkerboard）建层；Properties 里点图案换图（随请求发一次图块像素）、Scale 1–1000 %（只发参数）。图案从画布原点平铺；没有角度、链接、贴紧原点；PSD 导出为像素。protocol §5.17 | `newFillLayer('pattern')`；`ui/panels/properties.tsx` `PatternFillProperties` |
+| 渐变编辑器（选项栏渐变条） | 预设、名称 / 新建、渐变类型（实底 / 杂色）、平滑度；上方不透明度色标、下方颜色色标、中点菱形；点空白加色标、拖动移动、拖离删除；色标颜色可为前景 / 背景 / 用户色 | 同 Photoshop，只有“实底”，没有平滑度、杂色渐变、导入 / 导出；用户预设存在浏览器本地（Alt-点击删除）。两色、中点 50 % 的渐变照旧发 `from` / `to`，其余发 `stops`（protocol §5.2） | `ui/dialogs/gradientEditor.tsx`；`core/gradient.ts`、`core/gradientPresets.ts` |
 | Layer ▸ New Fill Layer ▸ Solid Color / Gradient | 纯色填充（前景色）或渐变填充（前景 → 背景） | 默认值同 Photoshop；Properties 编辑，每次修改一步；有选区时 Worker 把它遮罩到选区（protocol §5.17） | `core/actions/shapes.ts` `newFillLayer`；`FillProperties` |
 | Layer ▸ Layer Style ▸ … | 效果列表 + 设置 | 只有有像素的图层能加样式。打开某个效果时自动勾上它（同 Photoshop）。每次修改（防抖后）提交预览，第一次新步骤、之后 amend；OK 留一个 “Layer Style” 步骤，Cancel 撤销。各效果默认值同 Photoshop（`core/styles.ts` `DEFAULT_STYLE`），没有样式的图层从全部关闭开始 | `openLayerStyle`、`previewLayerStyle`；`ui/layerStyle.tsx` |
 | Layers 面板的锁按钮 | 四把锁：透明像素、像素、位置、全部 | 顺序同 Photoshop（`ui/panels/layers.tsx` `LOCK_BUTTONS`）；只因所在组或“全部”而生效的锁显示为开但变暗。行尾的锁标：全部锁定时实心，部分锁定时浅色（`LockBadge`）。protocol §5.14 | `toggleLock` |
@@ -199,4 +200,4 @@
 | Color Sampler | 点击加取样点（最多 4 个），⌥ 点击删最近的；画带编号的靶标 | 同 | `Viewport`；`GuideOverlay` |
 | Ruler | 拖测量线（Shift 取 45° 的倍数）；选项栏显示起点、宽高、角度、长度；Straighten Layer | 拉直：绕画布中心旋转当前层，使测量线变水平（比 45° 陡时变竖直），用双三次的 `layer.transform` | `ui/options/RulerOptions.tsx`；`core/actions/transform.ts` `straightenLayer` |
 | Move | 移动图层；参考线可拖 | 移动时把图层的边和中心吸附到参考线和画布边缘 | `Viewport` |
-| Gradient | 选项栏渐变选择器（Basics 预设），Reverse | Reverse 交换两个色标（`core/gradient.ts` `gradientStops`）；缩略图用和 Worker `gradient.apply` 相同的 t 公式（`gradientT`），所以显示的就是拖出来的结果；色板画在浅色棋盘格上，透明色标看得出透明 | `ui/options/GradientPicker.tsx`；`gradientSwatch` |
+| Gradient | 选项栏渐变选择器（Basics 预设），Reverse；点渐变条打开渐变编辑器 | 点色板打开 Gradient Editor，点右侧小箭头打开预设选择器（含“Saved”）；Reverse 翻转全部色标与中点；缩略图用和 Worker `gradient.apply` 相同的 t 公式（`gradientT`），所以显示的就是拖出来的结果；色板画在浅色棋盘格上，透明色标看得出透明 | `ui/options/GradientPicker.tsx`；`gradientSwatch` |

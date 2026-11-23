@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 122：渐变编辑器（多色标）**：选项栏渐变条打开 Gradient Editor（预设格、名称 + New、上方不透明度色标、下方颜色色标、中点菱形、Stops 区的不透明度 / 颜色 / 位置 / Delete），色标可为前景 / 背景 / 用户色；`gradient.apply` 增加 `stops` / `opacity_stops`（protocol §5.2，native §6.57），内置预设增加到 9 个，用户预设存浏览器本地。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 两色色标与 from/to 路径差 ≤ 1；三色标中间纯红、中点 25 % 处的值；不透明度色标在中间透明；`gradient_lut` 端点保持；全部 281 个通过 |
+| 编辑器（`docs/measurements/2026-11-24_gradient-editor.png`） | 点色标行加色标、改 #00ff00、点上方加 75 % / 0 % 不透明度色标；拖中点 50 % → 24 %；把色标拖离 36 px 删除（3 → 2）；任何改动后名称变成 Custom，New 存入本地并在重新载入后仍在 |
+| 画布（`…gradient-stops-linear.png`、`…-radial-reverse.png`） | 红 → 绿（50 %，中点 24 %）→ 75 % 处透明露出白底；Reverse + 径向：中心白、透明环、绿、外圈红，中点随之镜像；历史一步 “Gradient” |
+
+未做：平滑度、杂色渐变、导入 / 导出；渐变叠加样式、渐变填充图层、渐变映射仍只有两色（下一步接到同一个 `gradient_lut`）。
+
 **里程碑 121：智能锐化与减少杂色**：Filter ▸ Sharpen ▸ Smart Sharpen…、Filter ▸ Noise ▸ Reduce Noise…，Worker 滤镜 `smart_sharpen`、`reduce_noise`（protocol §5.11，native §6.56）；Worker 预览的对话框改用共享的 `useWorkerPreview`（阴影/高光、Camera Raw 也换用它）。
 
 | 检查 | 结果 |
