@@ -58,7 +58,7 @@
 | Photo Filter | Filter 下拉（预设滤镜及其颜色）或 Color，Density，Preserve Luminosity | 预设表 `PHOTO_FILTERS`（名字 + RGB）；`PhotoFilterControls` |
 | Channel Mixer | 每个输出通道的红 / 绿 / 蓝权重和常数；Monochrome 输出一个灰色通道 | Monochrome 时用红色那一行作为灰色输出（对应 Photoshop 的 Gray 通道），打开时初值 40 / 40 / 20，和 Photoshop 一样（`ChannelMixerControls`） |
 | Selective Color | Colors 选范围，Cyan / Magenta / Yellow / Black 改这一范围的油墨，Method 为 Relative / Absolute | 同 Photoshop（`SelectiveColorControls`） |
-| Gradient Map | 渐变（默认前景 → 背景）与 Reverse | 同 Photoshop（`GradientMapControls`） |
+| Gradient Map | 渐变（默认前景 → 背景）与 Reverse；点渐变条打开渐变编辑器 | 点渐变条在对话框 / 属性面板之上打开渐变编辑器（只有颜色色标，Gradient Map 不用不透明度）；Enter / Esc 只关编辑器（捕获阶段处理键盘）；Reverse 翻转色标与中点。GPU 显示用每图层 4096 项表（`adjustTable`），与 Worker 同一查表（`GradientMapControls`） |
 
 ## 3. 图层（Layer）
 

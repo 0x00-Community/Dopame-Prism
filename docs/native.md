@@ -904,6 +904,19 @@ t = kind_t(p) ──────────────────────
 - 性能（`editor-bench --fill`，4096²，10 线程，15 次中位数）：两色 9.2 ms；5 个颜色 + 3 个不透明度色标最初 17.1 ms。`sample` 显示 `tile_coverage` 占比从两色的 0.16 升到 0.44：查表写在算 t 的循环里，整个循环不再向量化，混合时每像素还要三次插值查表。改成先用原来的向量化循环算 t、再单独一遍取最近表项（表从 1024 扩到 4096，误差约 0.03 级），颜色三通道一次取出：12.3 ms（−29 %），两色路径不变。剩下的差距是逐像素的表读取（gather）。
 - 没有 `stops` 时走原来的两色路径：颜色先按 `mix(from, to, t)` 填进行缓冲再合成，算术与以前相同，旧 journal 重放逐字节不变；单元测试比较两色色标路径与 `from` / `to` 路径，最大差 1。
 
+### 6.58 渐变映射的色标（`adjust.cpp`、`psd_layers.cpp`）
+
+```
+adjustment.args.stops ──parse_color_stops──▶ AdjustParams.gradient_stops ──gradient_lut──▶ Consts.gradient_table
+                                                                        (shared_ptr，建一次)        │
+pixel → y = (299R+587G+114B)/255000 ── idx = ⌊y·4095 + 0.5⌋ ───────────────────────────────────────┘ → RGB
+页面：adjustTable(gradient_map) → 同样 4096 项 → 每图层 LUT 缓冲（a.w = 1，b.w = 基址）→ 着色器同一索引
+```
+
+- 色标解析移到 `gradient_args.cpp`（`gradient.apply` 与调整共用），排序、范围、`mid` 0.05..0.95 的规则只有一份。
+- PSD：导入保留全部颜色色标与中点（以前只留两端并写进报告），Reverse 标志在导入时翻转色标与中点；导出写出全部色标。往返测试比较节点 JSON 与合成，逐字节相同。
+- 预览 LUT 槽从 768 扩到 3 × 4096 个 float（48 KB），破坏性 Gradient Map 对话框的预览表放得下。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。

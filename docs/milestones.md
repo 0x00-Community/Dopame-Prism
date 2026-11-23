@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 123：渐变映射的多色标**：Image ▸ Adjustments ▸ Gradient Map 与渐变映射调整图层都可以点渐变条打开渐变编辑器（叠在对话框 / 属性面板之上，只有颜色色标）；`gradient_map` 增加 `stops`（protocol §5.7，native §6.58），PSD 双向保留全部色标。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 三色标映射（黑 → 红 50 %（中点 25 %）→ 白）；PSD 往返加一条三色标渐变映射，节点与合成逐字节相同；全部 282 个通过 |
+| 破坏性对话框（`docs/measurements/2026-11-24_gradient-map-editor.png`） | 在编辑器里加 70 % 红色标，Enter 只关编辑器，Gradient Map 对话框仍在、预览为黑 → 红 → 白；OK 后一步 “Gradient Map” |
+| 调整图层（`…gradient-map-layer-stops.png`、`…-reverse.png`） | 属性面板改色标后一步 “Modify Gradient Map Layer”；100 % 时 Ctrl+Alt+G 合成金标：GPU 与 Worker `maxDiff 0`（2 073 600 像素）；Recover 后色标仍在；Reverse 得到白 → 红 → 黑 |
+
+未做 / 已知：Reverse 复选框不保持勾选（翻转直接写进色标，没有单独的 reverse 字段，与以前相同）；渐变叠加样式与渐变填充图层仍只有两色。
+
 **里程碑 122：渐变编辑器（多色标）**：选项栏渐变条打开 Gradient Editor（预设格、名称 + New、上方不透明度色标、下方颜色色标、中点菱形、Stops 区的不透明度 / 颜色 / 位置 / Delete），色标可为前景 / 背景 / 用户色；`gradient.apply` 增加 `stops` / `opacity_stops`（protocol §5.2，native §6.57），内置预设增加到 9 个，用户预设存浏览器本地。
 
 | 检查 | 结果 |
