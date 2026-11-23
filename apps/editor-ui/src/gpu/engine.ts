@@ -10,13 +10,12 @@ import type { GpuEngine } from './device.ts'
 import { grayOf, strokeCode, strokeColor, adjustUniform } from './uniforms.ts'
 import { encodeProbe, logProbe, type Probe, readAtlas, readTexture } from './readback.ts'
 import { PageStreamer, toBase } from './pageStreamer.ts'
+import { type Smudge, StrokeBuffer } from './strokeBuffer.ts'
 
 export { GpuEngine } from './device.ts'
 
 const META_STRIDE = 192
 const PREVIEW_LUT = 3 * 256
-const STROKE_PAGE_BYTES = 256 * 256 * 4
-const STROKE_PAGES_INITIAL = 16
 const MAX_LEVEL = 4
 const REGION_MARGIN = 0.25
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
@@ -44,11 +43,7 @@ export class DocGpu implements DisplayBackend {
   #composite: GPUTexture
   #region: { level: number; x: number; y: number; w: number; h: number } | null = null
   #visible: Rect = { x: 0, y: 0, w: 1, h: 1 }
-  #stroke: GPUBuffer
-  readonly #strokeTable: GPUBuffer
-  readonly #strokeCpu: Uint32Array<ArrayBuffer>
-  #strokePages = 0
-  #strokeDirty = false
+  readonly #strokes: StrokeBuffer
   #lut: GPUBuffer
   #disposed = false
   #layerLuts = new Map<string, number>()
@@ -89,9 +84,7 @@ export class DocGpu implements DisplayBackend {
     this.#filter = new FilterPass(device, engine.filterPipelines)
     this.#selection = this.#createSelection(1, 1)
     this.#lut = device.createBuffer({ label: 'adjust lut', size: PREVIEW_LUT * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC })
-    this.#stroke = this.#createStroke(STROKE_PAGES_INITIAL)
-    this.#strokeCpu = new Uint32Array(this.#layers.geometry.tilesX[0]! * this.#layers.geometry.tilesY[0]!)
-    this.#strokeTable = device.createBuffer({ label: 'stroke page table', size: Math.max(4, this.#strokeCpu.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    this.#strokes = new StrokeBuffer(device, width, height, this.#layers.geometry.tilesX[0]!, this.#layers.geometry.tilesY[0]!)
     this.#metaBuffer = device.createBuffer({ label: 'metas', size: META_STRIDE * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
@@ -108,11 +101,18 @@ export class DocGpu implements DisplayBackend {
   }
 
   get memoryBytes(): number {
-    return this.#layers.bytes + this.#masks.bytes + this.#composite.width * this.#composite.height * 4 + this.#stroke.size + this.#selection.width * this.#selection.height
+    const composite = this.#composite.width * this.#composite.height * 4
+    return this.#layers.bytes + this.#masks.bytes + composite + this.#strokes.buffer.size + this.#selection.width * this.#selection.height
   }
 
   get residentPages(): { layers: number; masks: number; stroke: number; level: number; view: number } {
-    return { layers: this.#layers.pagesInUse, masks: this.#masks.pagesInUse, stroke: this.#strokePages, level: this.#region?.level ?? 0, view: this.#composite.width * this.#composite.height }
+    return {
+      layers: this.#layers.pagesInUse,
+      masks: this.#masks.pagesInUse,
+      stroke: this.#strokes.pages,
+      level: this.#region?.level ?? 0,
+      view: this.#composite.width * this.#composite.height,
+    }
   }
 
   get levelPages(): { layers: number; masks: number; inflight: number } {
@@ -329,8 +329,6 @@ export class DocGpu implements DisplayBackend {
     this.#compositeUniform.destroy()
     this.#bakeUniform.destroy()
     this.#viewUniform.destroy()
-    this.#smudge?.accum.destroy()
-    this.#smudge = null
     for (const b of this.#retired) b.destroy()
     this.#retired = []
     for (const t of this.#retiredTextures) t.destroy()
@@ -340,8 +338,7 @@ export class DocGpu implements DisplayBackend {
     this.#levels.destroy()
     this.#composite.destroy()
     this.#filter.destroy()
-    this.#stroke.destroy()
-    this.#strokeTable.destroy()
+    this.#strokes.dispose()
     this.#selection.destroy()
     this.#metaBuffer.destroy()
     this.#dabBuffer.destroy()
@@ -349,10 +346,6 @@ export class DocGpu implements DisplayBackend {
 
   #createSelection(width: number, height: number): GPUTexture {
     return this.engine.device.createTexture({ label: 'selection', size: { width, height }, format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
-  }
-
-  #createStroke(pages: number): GPUBuffer {
-    return this.engine.device.createBuffer({ label: `stroke x${pages}`, size: pages * STROKE_PAGE_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC })
   }
 
   #scratch(rect: Rect, format: 'rgba8unorm' | 'r8unorm'): GPUTexture {
@@ -609,12 +602,11 @@ export class DocGpu implements DisplayBackend {
   beginStroke(style: StrokeStyle): void {
     this.#pendingBake?.run()
     this.#pendingBake = null
-    this.#smudge?.accum.destroy()
-    this.#smudge = null
+    this.#strokes.dropSmudge()
     if (style.tool === 'smudge') {
       const r = Math.max(style.size / 2, 0.5)
       const d = 2 * (Math.ceil(r) + 1) + 1
-      this.#smudge = { accum: this.engine.device.createBuffer({ label: 'smudge accum', size: d * d * 16, usage: GPUBufferUsage.STORAGE }), d, started: false, wait: null }
+      this.#strokes.startSmudge(d)
     }
     this.#strokeStyle = style
     this.#strokeRect = null
@@ -646,38 +638,10 @@ export class DocGpu implements DisplayBackend {
 
   #retired: GPUBuffer[] = []
 
-  #ensureStroke(encoder: GPUCommandEncoder, rect: Rect): void {
-    const tilesX = this.#layers.geometry.tilesX[0]!
-    const need = tilesOf(rect, this.width, this.height).filter((t) => this.#strokeCpu[t.ty * tilesX + t.tx] === 0)
-    if (need.length === 0) return
-    const total = this.#strokePages + need.length
-    if (total * STROKE_PAGE_BYTES > this.#stroke.size) {
-      const next = this.#createStroke(Math.max(total, (this.#stroke.size / STROKE_PAGE_BYTES) * 2))
-      encoder.copyBufferToBuffer(this.#stroke, 0, next, 0, this.#strokePages * STROKE_PAGE_BYTES)
-      this.#retired.push(this.#stroke)
-      this.#stroke = next
-    }
-    for (const t of need) {
-      const page = this.#strokePages++
-      this.#strokeCpu[t.ty * tilesX + t.tx] = page + 1
-      encoder.clearBuffer(this.#stroke, page * STROKE_PAGE_BYTES, STROKE_PAGE_BYTES)
-    }
-    this.#strokeDirty = true
-  }
-
-  #resetStroke(): void {
-    this.#strokeCpu.fill(0)
-    this.#strokePages = 0
-    this.#strokeDirty = true
-  }
-
   #sync(): void {
     this.#layers.sync()
     this.#masks.sync()
-    if (this.#strokeDirty) {
-      this.engine.device.queue.writeBuffer(this.#strokeTable, 0, this.#strokeCpu)
-      this.#strokeDirty = false
-    }
+    this.#strokes.sync()
   }
 
   #submit(encoder: GPUCommandEncoder): void {
@@ -697,17 +661,16 @@ export class DocGpu implements DisplayBackend {
     const flush = this.engine.device.createCommandEncoder({ label: 'stroke flush' })
     this.#encodeStamps(flush)
     this.#submit(flush)
-    if (this.#smudge) {
-      for (let guard = 0; guard < 64 && this.#smudge.wait && this.#pending.dabs.length > 0; guard++) {
-        await this.#smudge.wait
+    if (this.#strokes.smudge) {
+      for (let guard = 0; guard < 64 && this.#strokes.smudge.wait && this.#pending.dabs.length > 0; guard++) {
+        await this.#strokes.smudge.wait
         const more = this.engine.device.createCommandEncoder({ label: 'smudge flush' })
         this.#encodeStamps(more)
         this.#submit(more)
       }
       const done = this.#strokeRect
-      this.#smudge.accum.destroy()
-      this.#smudge = null
-      this.#resetStroke()
+      this.#strokes.dropSmudge()
+      this.#strokes.reset()
       this.#strokeStyle = null
       this.#strokeRect = null
       return done
@@ -783,10 +746,10 @@ export class DocGpu implements DisplayBackend {
               layout: this.engine.maskBakePipeline.getBindGroupLayout(0),
               entries: [
                 { binding: 0, resource: scratch.createView() },
-                { binding: 1, resource: { buffer: this.#stroke } },
+                { binding: 1, resource: { buffer: this.#strokes.buffer } },
                 { binding: 2, resource: { buffer: uniform, offset: i * 256, size: 64 } },
                 { binding: 3, resource: this.#selection.createView() },
-                { binding: 4, resource: { buffer: this.#strokeTable } },
+                { binding: 4, resource: { buffer: this.#strokes.table } },
               ],
             }),
           )
@@ -836,12 +799,12 @@ export class DocGpu implements DisplayBackend {
           layout: this.engine.bakePipeline.getBindGroupLayout(0),
           entries: [
             { binding: 0, resource: scratch.createView() },
-            { binding: 1, resource: { buffer: this.#stroke } },
+            { binding: 1, resource: { buffer: this.#strokes.buffer } },
             { binding: 2, resource: this.#layers.texture.createView({ dimension: '2d-array' }) },
             { binding: 3, resource: { buffer: this.#bakeUniform } },
             { binding: 4, resource: this.#selection.createView() },
             { binding: 5, resource: { buffer: this.#layers.table } },
-            { binding: 6, resource: { buffer: this.#strokeTable } },
+            { binding: 6, resource: { buffer: this.#strokes.table } },
             { binding: 7, resource: { buffer: this.#levels } },
             { binding: 8, resource: clone.createView() },
           ],
@@ -855,16 +818,15 @@ export class DocGpu implements DisplayBackend {
     this.#submit(encoder)
     for (const t of scratches) t.destroy()
     for (const b of uniforms) b.destroy()
-    this.#resetStroke()
+    this.#strokes.reset()
     this.#strokeStyle = null
     this.#strokeRect = null
     return rect
   }
 
-  #smudge: { accum: GPUBuffer; d: number; started: boolean; wait: Promise<void> | null } | null = null
   #retiredTextures: GPUTexture[] = []
 
-  #encodeSmudge(encoder: GPUCommandEncoder, stroke: StrokeStyle, smudge: { accum: GPUBuffer; d: number; started: boolean; wait: Promise<void> | null }): void {
+  #encodeSmudge(encoder: GPUCommandEncoder, stroke: StrokeStyle, smudge: Smudge): void {
     const pending = this.#pending
     this.#pending = { dabs: [], rect: null }
     const slot = this.#activeId ? this.#slots.get(this.#activeId) : undefined
@@ -964,8 +926,9 @@ export class DocGpu implements DisplayBackend {
 
   #encodeStamps(encoder: GPUCommandEncoder): void {
     const stroke = this.#strokeStyle
-    if (stroke && this.#smudge) {
-      this.#encodeSmudge(encoder, stroke, this.#smudge)
+    const smudge = this.#strokes.smudge
+    if (stroke && smudge) {
+      this.#encodeSmudge(encoder, stroke, smudge)
       return
     }
     const pending = this.#pending
@@ -975,7 +938,7 @@ export class DocGpu implements DisplayBackend {
     }
     const device = this.engine.device
     const rect = pending.rect
-    this.#ensureStroke(encoder, rect)
+    this.#strokes.ensure(encoder, rect, (b) => this.#retired.push(b))
     const count = pending.dabs.length / 2
     const bytes = pending.dabs.length * 4
     if (this.#dabBuffer.size < bytes) {
@@ -1006,10 +969,10 @@ export class DocGpu implements DisplayBackend {
       device.createBindGroup({
         layout: this.engine.stampPipeline.getBindGroupLayout(0),
         entries: [
-          { binding: 0, resource: { buffer: this.#stroke } },
+          { binding: 0, resource: { buffer: this.#strokes.buffer } },
           { binding: 1, resource: { buffer: this.#dabBuffer, size: bytes } },
           { binding: 2, resource: { buffer: this.#stampUniform } },
-          { binding: 3, resource: { buffer: this.#strokeTable } },
+          { binding: 3, resource: { buffer: this.#strokes.table } },
         ],
       }),
     )
@@ -1134,7 +1097,7 @@ export class DocGpu implements DisplayBackend {
         entries: [
           { binding: 0, resource: this.#layers.texture.createView({ dimension: '2d-array' }) },
           { binding: 1, resource: { buffer: this.#metaBuffer } },
-          { binding: 2, resource: { buffer: this.#stroke } },
+          { binding: 2, resource: { buffer: this.#strokes.buffer } },
           { binding: 3, resource: target.createView() },
           { binding: 4, resource: { buffer: uniform } },
           { binding: 5, resource: this.#selection.createView() },
@@ -1142,7 +1105,7 @@ export class DocGpu implements DisplayBackend {
           { binding: 7, resource: { buffer: this.#lut } },
           { binding: 8, resource: { buffer: this.#layers.table } },
           { binding: 9, resource: { buffer: this.#masks.table } },
-          { binding: 10, resource: { buffer: this.#strokeTable } },
+          { binding: 10, resource: { buffer: this.#strokes.table } },
           { binding: 12, resource: this.#layers.levelTexture.createView({ dimension: '2d-array' }) },
           { binding: 13, resource: this.#masks.levelTexture.createView({ dimension: '2d-array' }) },
           { binding: 14, resource: { buffer: this.#levels } },

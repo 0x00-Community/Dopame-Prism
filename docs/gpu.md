@@ -10,6 +10,7 @@
 | `engine.ts` | `DocGpu`（实现 `core/display.ts` 的 `DisplayBackend`）：一个文档的全部 GPU 资源与每帧流程 |
 | `atlas.ts` | `PageAtlas` / `PagePool`：分级分页的纹理图集与页表 |
 | `pageStreamer.ts` | `PageStreamer`（`DocGpu` 持有一个）：按需加载缺页（经会话的加载器读 Worker，6 路并发）、按 `invalidate` 的代次丢弃过期结果、`warm` / `settle`、`resident`（取回 0 级页并钉住）；`dispose()` 后不再发起加载，已排队的仍会兑现 |
+| `strokeBuffer.ts` | `StrokeBuffer`（`DocGpu` 持有一个）：当前一笔的分页笔迹缓冲（按经过的 0 级瓦片分页，扩容时旧缓冲交给 `DocGpu` 的 `#retired`）、页表及其 CPU 副本、涂抹的 `accum`；`dispose()` 释放 |
 | `readback.ts` | 读回：`mapRead`（暂存缓冲在 `finally` 里销毁）、`readAtlas`、`readTexture`、`?probe` 的 `encodeProbe` / `logProbe` |
 | `layout.ts` | `UniformLayout`：uniform 结构的唯一定义；`ADJUST_CODES` 与 WGSL 常量 `ADJUST_CONSTS` |
 | `uniforms.ts` | 写 uniform 用的换算：`strokeCode`、`strokeColor`、`adjustUniform`、`grayOf` |

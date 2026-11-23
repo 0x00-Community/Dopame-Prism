@@ -156,7 +156,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | 资源 | 所有者 | 释放 |
 |---|---|---|
 | `GpuEngine`（设备、各程序的管线） | 启动流程（`ui/App.tsx` `boot`，唯一的组合根）：创建引擎，用 `setDisplayFactory` 注入 `DisplayFactory`，自己保留引擎引用做 `?budget` / `?probe`；store 只存适配器名字符串 `gpuAdapter`。`core/` 只依赖 `DisplayBackend` 接口，不 import `gpu/` 或 `cpu/` | 页面生命周期 |
-| 一个文档的 GPU 资源：两个 `PageAtlas`（图层、蒙版）、级别 uniform、LUT、各 uniform 缓冲、合成纹理、`FilterPass`、笔迹页与页表、选区纹理、meta 与印点缓冲、涂抹的 `accum` | `DocGpu`（`gpu/engine.ts`） | `destroy()` 全部释放。缓冲扩容时旧缓冲先进 `#retired` / `#retiredTextures`，提交后再销毁；读回用的暂存缓冲在 `mapRead`（`gpu/readback.ts`）的 `finally` 里销毁；每笔的临时纹理和 uniform 在提交后销毁 |
+| 一个文档的 GPU 资源：两个 `PageAtlas`（图层、蒙版）、级别 uniform、LUT、各 uniform 缓冲、合成纹理、`FilterPass`、笔迹页与页表、选区纹理、meta 与印点缓冲、涂抹的 `accum` | `DocGpu`（`gpu/engine.ts`）；笔迹页、页表和 `accum` 由它持有的 `StrokeBuffer`（`gpu/strokeBuffer.ts`）管 | `destroy()` 幂等，全部释放（笔迹部分经 `StrokeBuffer.dispose()`；同时 `PageStreamer.dispose()`，之后不再发起页面加载，已排队的仍会兑现）。缓冲扩容时旧缓冲先进 `#retired` / `#retiredTextures`，提交后再销毁；读回用的暂存缓冲在 `mapRead`（`gpu/readback.ts`）的 `finally` 里销毁；每笔的临时纹理和 uniform 在提交后销毁 |
 | CPU 显示的瓦片缓存与重试定时器 | `CpuDisplay`（`cpu/display.ts`） | `destroy()`；重试定时器同一时间只有一个，销毁时取消 |
 | 显示后端 | `DocumentSession`：构造时经工厂创建 | `#reshape` 换新后端时在 `finally` 里销毁旧的；`close()` 销毁 |
 | Worker 里的文档、会话的定时器 | `DocumentSession` | `close()`（见 §1.6）；工厂方法首次加载失败时也会 `close()` |
