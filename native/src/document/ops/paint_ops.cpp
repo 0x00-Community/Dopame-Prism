@@ -693,9 +693,16 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   FilterParams p;
   if (!parse_filter_kind(get_string(args, "kind"), p.kind)) {
     fail(StatusCode::InvalidArgument, "kind must be gaussian_blur, unsharp_mask, add_noise, box_blur, motion_blur, "
-                                      "high_pass, minimum, maximum, emboss or find_edges");
+                                      "high_pass, minimum, maximum, emboss, find_edges, twirl, pinch, spherize, "
+                                      "polar, ripple, clouds or difference_clouds");
   }
-  if (p.kind == FilterKind::Emboss) {
+  if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds) {
+    p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
+    const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");
+    const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
+    p.foreground = {fg[0], fg[1], fg[2]};
+    p.background = {bg[0], bg[1], bg[2]};
+  } else if (p.kind == FilterKind::Emboss) {
     p.angle = get_number(args, "angle");
     if (!(p.angle >= -360.0 && p.angle <= 360.0)) {
       fail(StatusCode::InvalidArgument, "angle must be between -360 and 360");

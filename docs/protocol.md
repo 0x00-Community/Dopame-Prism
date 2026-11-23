@@ -232,7 +232,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `selection.from_path` | — (document) | `{path_id, mode?: "replace", feather?: 0, antialias?: true}` (Make Selection / Cmd-Enter) §5.16 | — |
 | `path.fill` | layer | `{path_id, color: [r,g,b,a]}` fills the path's area (the selection is not used) §5.16 | — |
 | `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
-| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur" \| "high_pass" \| "minimum" \| "maximum" \| "emboss" \| "find_edges" \| "twirl" \| "pinch" \| "spherize" \| "polar" \| "ripple", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?, height?, mode?, wavelength?}` §5.11 | — |
+| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur" \| "high_pass" \| "minimum" \| "maximum" \| "emboss" \| "find_edges" \| "twirl" \| "pinch" \| "spherize" \| "polar" \| "ripple" \| "clouds" \| "difference_clouds", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?, height?, mode?, wavelength?, foreground?, background?}` §5.11 | — |
 | `mask.add` | layer or group | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
 | `mask.delete` | layer | `{}` | — |
 | `mask.apply` | layer | `{}` multiplies the layer's alpha by the mask, then deletes the mask | — |
@@ -452,6 +452,7 @@ Destructive Filter menu commands on the target layer's pixels.
 | `twirl` | `angle: −999..999` (degrees at the centre) |
 | `pinch`, `spherize` | `amount: −1..1` (Photoshop's Amount / 100) |
 | `polar` | `mode: "rect_to_polar" \| "polar_to_rect"` (default `rect_to_polar`) |
+| `clouds`, `difference_clouds` | `seed: 0..2³²−1`, `foreground: [r,g,b]`, `background: [r,g,b]` (required) |
 | `ripple` | `amount: −2..2` (Amount / 100), `wavelength: 2..1000` integer px (Photoshop's Size: Small 8, Medium 16, Large 32) |
 
 **Distort** (`twirl`, `pinch`, `spherize`, `polar`, `ripple`): an inverse map on the box `B` = selection bounds ∩ canvas (no selection: the canvas). For each pixel centre `p` in `B` the source point `s` is computed in float, then sampled bilinearly on premultiplied pixels at `s − 0.5` (edges clamped to the canvas), un-premultiplied, and mixed through the selection as above. With `c` the centre of `B`, `(hw, hh)` its half size, `u = (p.x − c.x)/hw`, `v = (p.y − c.y)/hh`, `d = √(u² + v²)`:
@@ -461,7 +462,9 @@ Destructive Filter menu commands on the target layer's pixels.
 - Polar, rect → polar: `t = atan2(u, −v) / 2π` (wrapped to 0..1), `s = (B.x + t · B.w, B.y + d · B.h)`; polar → rect: `t = (p.x − B.x)/B.w`, `r = (p.y − B.y)/B.h`, `s = c + (r · sin 2πt · hw, −r · cos 2πt · hh)`.
 - Ripple (`λ` = wavelength, `A = amount · λ / 4`): `s = (p.x + A · sin(2π p.y / λ), p.y + A · sin(2π p.x / λ))`.
 
-Pixels where the map leaves `p` in place are unchanged. The page's preview evaluates the same map in the filter shader (in-app goldens on a 1200 × 800 image: max diff 1, none above 1; Ripple 0).
+Pixels where the map leaves `p` in place are unchanged.
+
+**Clouds**: for each pixel `(x, y)`, `t = clamp(2 (N − 0.5) + 0.5, 0, 1)` with `N` the normalised sum of 8 octaves `o = 0..7` of value noise at `(x + 0.5, y + 0.5) / c_o`, `c_o = 256 / 2^o`, weight `2^−o`: the lattice value at integer `(i, j)` is `h(i + h(j + h(seed·8 + o))) >> 8) / 2²⁴` (`h` the PCG hash of Add Noise), interpolated with smoothstep `u² (3 − 2u)`; all in 32-bit float without fused multiply-add. The colour is `floor(bg + (fg − bg) · t + 0.5)` per channel, alpha 255, over the whole canvas (within the selection). **Difference Clouds**: `|pixel − clouds|` per channel on the layer's pixels, alpha unchanged. The page draws a new seed each time; its preview computes the same noise (in-app golden: max diff 1, none above 1). The page's preview evaluates the same map in the filter shader (in-app goldens on a 1200 × 800 image: max diff 1, none above 1; Ripple 0).
 
 **Box Blur**: the blur above with a single box of radius `r` per direction (the mean over a `(2r+1)²` square, edges clamped), region grown by `r`. **Motion Blur**: the premultiplied mean over the integer offsets of a Bresenham line from `(−e_x, −e_y)` to `(e_x, e_y)`, `e_x = lround(distance/2 · cos θ)`, `e_y = lround(−distance/2 · sin θ)` (samples clamped to the canvas), un-premultiplied and stored like the blur; region grown by the largest offset. The page computes the same offset list and its preview is bit-identical at 100 % display level (in-app check: max diff 0).
 

@@ -88,7 +88,7 @@ export function motionOffsets(angle: number, distance: number): Array<[number, n
 }
 
 // The finish pass's kind codes (filterShader).
-const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13 }
+const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13, clouds: 14, difference_clouds: 15 }
 
 // Box and Motion Blur run at the display level (no blur pyramid); offsets and radius scale with it.
 function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
@@ -110,6 +110,15 @@ function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
     return { level, taps: Math.max(1, Math.abs(ox), Math.abs(oy)), weights: new Float32Array([ox, oy]), boxes: null }
   }
   if (params.kind === 'find_edges') return { level, taps: 1, weights: new Float32Array([1]), boxes: null }
+  if (params.kind === 'clouds' || params.kind === 'difference_clouds') {
+    // [seed (bits), fg r, g, b, bg r, g, b] for the finish pass.
+    const w = new Float32Array(7)
+    new Uint32Array(w.buffer)[0] = (params.seed ?? 0) >>> 0
+    const fg = params.foreground ?? [0, 0, 0]
+    const bg = params.background ?? [255, 255, 255]
+    w.set([fg[0], fg[1], fg[2], bg[0], bg[1], bg[2]], 1)
+    return { level, taps: 1, weights: w, boxes: null }
+  }
   if (params.kind === 'twirl' || params.kind === 'pinch' || params.kind === 'spherize' || params.kind === 'polar' || params.kind === 'ripple') {
     // Distort: [box x, y, w, h, value, mode / wavelength, canvas w, h] for the finish pass.
     const b = params.box ?? { x: 0, y: 0, w: 1, h: 1 }

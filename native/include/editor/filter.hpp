@@ -3,6 +3,7 @@
 #include "editor/geometry.hpp"
 #include "editor/tile_store.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -27,7 +28,9 @@ enum class FilterKind : std::uint8_t {
   Pinch,
   Spherize,
   Polar,
-  Ripple
+  Ripple,
+  Clouds,
+  DifferenceClouds
 };
 
 struct FilterParams {
@@ -50,7 +53,15 @@ struct FilterParams {
   // (degrees); Pinch / Spherize `amount` (-1..1); Polar `distance` 0 rectangular to
   // polar, 1 polar to rectangular; Ripple `amount` (0..2) and `distance` (wavelength).
   IRect box;
+  // Clouds / Difference Clouds: fBm value noise from `seed` between `background` (0)
+  // and `foreground` (1); Difference Clouds takes |pixel - clouds| per channel.
+  std::array<std::uint8_t, 3> foreground{0, 0, 0};
+  std::array<std::uint8_t, 3> background{255, 255, 255};
 };
+
+// Clouds' value at the pixel centre (x + 0.5, y + 0.5), 0..1, in float as the page's
+// shader computes it (protocol §5.11).
+float clouds_value(std::uint32_t seed, int x, int y);
 
 // Where Distort's output pixel centre (px, py) samples the source (protocol §5.11),
 // in float as the page's shader computes it.

@@ -255,8 +255,11 @@ export interface Adjustment {
 }
 
 export interface FilterPreview {
-  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple'
+  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds'
   readonly radius: number
+  // Clouds / Difference Clouds: between the background (0) and foreground (1) colours
+  readonly foreground?: Rgb
+  readonly background?: Rgb
   // Distort: Polar Coordinates' direction; Ripple's wavelength in pixels (Size)
   readonly mode?: 'rect_to_polar' | 'polar_to_rect'
   readonly wavelength?: number

@@ -1,3 +1,4 @@
+#include "editor/filter.hpp"
 #include "harness.hpp"
 #include "service_env.hpp"
 
@@ -1225,4 +1226,59 @@ TEST(psd_keeps_alpha_channels_and_paths) {
       }
     }
   }
+}
+
+TEST(clouds_and_difference_clouds) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("pixels.clear", bg, Json::object())}).ok());
+  const Json black = Json::array({0, 0, 0});
+  const Json white = Json::array({255, 255, 255});
+  REQUIRE(d.commit({op("filter.apply", bg,
+                       {{"kind", "clouds"}, {"seed", 7}, {"foreground", black}, {"background", white}})})
+              .ok());
+  const std::vector<std::uint8_t> px = env.read_layer(d.id, bg);
+  int lo = 255;
+  int hi = 0;
+  bool exact = true;
+  bool opaque = true;
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      const std::size_t i = (static_cast<std::size_t>(y) * kW + x) * 4;
+      const int want = static_cast<int>(std::floor(255.0f - 255.0f * clouds_value(7, x, y) + 0.5f));
+      exact = exact && px[i] == want && px[i + 1] == want && px[i + 2] == want;
+      opaque = opaque && px[i + 3] == 255;
+      lo = std::min(lo, int(px[i]));
+      hi = std::max(hi, int(px[i]));
+    }
+  }
+  CHECK(exact);
+  CHECK(opaque);
+  CHECK(hi - lo > 100); // a real cloud pattern, not a flat fill
+  // A different seed gives different clouds.
+  CHECK(clouds_value(7, 30, 20) != clouds_value(8, 30, 20) || clouds_value(7, 70, 50) != clouds_value(8, 70, 50));
+  // Difference Clouds with the same seed and colours cancels them: black everywhere.
+  REQUIRE(d.commit({op("filter.apply", bg,
+                       {{"kind", "difference_clouds"}, {"seed", 7}, {"foreground", black}, {"background", white}})})
+              .ok());
+  const std::vector<std::uint8_t> diff = env.read_layer(d.id, bg);
+  bool zero = true;
+  for (std::size_t i = 0; i < diff.size(); i += 4) {
+    zero = zero && diff[i] == 0 && diff[i + 1] == 0 && diff[i + 2] == 0 && diff[i + 3] == 255;
+  }
+  CHECK(zero);
+  // Inside a selection only.
+  Json sel{{"op", "selection.set"},
+           {"target_id", ""},
+           {"args", {{"mode", "replace"}, {"shape", {{"kind", "rect"}, {"x", 10}, {"y", 10}, {"w", 20}, {"h", 20}}}}}};
+  REQUIRE(d.commit({sel, op("filter.apply", bg,
+                            {{"kind", "clouds"}, {"seed", 3}, {"foreground", black}, {"background", white}})})
+              .ok());
+  const std::vector<std::uint8_t> part = env.read_layer(d.id, bg);
+  CHECK_EQ(int(part[(5 * kW + 5) * 4]), 0);
+  CHECK(part[(20 * kW + 20) * 4] != 0 || part[(15 * kW + 25) * 4] != 0);
+  CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "clouds"}, {"seed", 3}})}).code(),
+           std::string("INVALID_ARGUMENT"));
 }

@@ -136,6 +136,10 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::Polar;
   } else if (name == "ripple") {
     kind = FilterKind::Ripple;
+  } else if (name == "clouds") {
+    kind = FilterKind::Clouds;
+  } else if (name == "difference_clouds") {
+    kind = FilterKind::DifferenceClouds;
   } else {
     return false;
   }
@@ -576,6 +580,47 @@ namespace {
 
 // Distort: each pixel of the box takes the bilinear (premultiplied) sample at its
 // distort_source point, edges repeated; the selection mixes it in.
+// Clouds: the whole canvas (Difference Clouds: the layer's pixels) within the selection.
+IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const bool difference = params.kind == FilterKind::DifferenceClouds;
+  IRect region = difference ? raster.bounds() : raster.canvas();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> orig(stride * static_cast<std::size_t>(region.h));
+  read_pixels(raster, region, orig.data(), stride, pool);
+  std::vector<std::uint8_t> out(orig.size());
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      const float t = clouds_value(params.seed, x, y);
+      const std::size_t o = ry * stride + static_cast<std::size_t>(x - region.x) * 4;
+      float filtered[4];
+      for (int c = 0; c < 3; ++c) {
+        const float bg = static_cast<float>(params.background[c]);
+        const float v = std::floor(bg + (static_cast<float>(params.foreground[c]) - bg) * t + 0.5f);
+        filtered[c] = (difference ? std::fabs(static_cast<float>(orig[o + c]) - v) : v) / 255.0f;
+      }
+      filtered[3] = difference ? unorm8(orig[o + 3]) : 1.0f;
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(orig.data() + o, filtered, k, out.data() + o);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
 IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   IRect region = intersect(params.box, canvas);
@@ -655,6 +700,45 @@ IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool
 
 }
 
+float clouds_value(std::uint32_t seed, int x, int y) {
+  // Eight octaves of value noise on a hashed lattice, cells 256 px down to 2 px, each
+  // half the weight of the last; smoothstep between lattice values.
+  const float px = static_cast<float>(x) + 0.5f;
+  const float py = static_cast<float>(y) + 0.5f;
+  float total = 0.0f;
+  float amp = 1.0f;
+  float norm = 0.0f;
+  float cell = 256.0f;
+  for (std::uint32_t o = 0; o < 8; ++o) {
+    const float fx = px / cell;
+    const float fy = py / cell;
+    const float x0 = std::floor(fx);
+    const float y0 = std::floor(fy);
+    float u = fx - x0;
+    float v = fy - y0;
+    u = u * u * (3.0f - 2.0f * u);
+    v = v * v * (3.0f - 2.0f * v);
+    const std::uint32_t ix = static_cast<std::uint32_t>(static_cast<int>(x0));
+    const std::uint32_t iy = static_cast<std::uint32_t>(static_cast<int>(y0));
+    const std::uint32_t k = pcg_hash(seed * 8u + o);
+    auto at = [&](std::uint32_t a, std::uint32_t b) {
+      return static_cast<float>(pcg_hash(a + pcg_hash(b + k)) >> 8u) / 16777216.0f;
+    };
+    const float a00 = at(ix, iy);
+    const float a10 = at(ix + 1u, iy);
+    const float a01 = at(ix, iy + 1u);
+    const float a11 = at(ix + 1u, iy + 1u);
+    const float top = a00 + (a10 - a00) * u;
+    const float bottom = a01 + (a11 - a01) * u;
+    total += (top + (bottom - top) * v) * amp;
+    norm += amp;
+    amp *= 0.5f;
+    cell *= 0.5f;
+  }
+  // fBm sits near 0.5; stretch it so the clouds reach both colours.
+  return std::clamp((total / norm - 0.5f) * 2.0f + 0.5f, 0.0f, 1.0f);
+}
+
 int blur_taps(double radius) { return std::max(1, static_cast<int>(std::ceil(3.0 * radius))); }
 
 std::vector<float> blur_weights(double radius) {
@@ -689,6 +773,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   if (params.kind == FilterKind::Twirl || params.kind == FilterKind::Pinch || params.kind == FilterKind::Spherize ||
       params.kind == FilterKind::Polar || params.kind == FilterKind::Ripple) {
     return apply_distort(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::Clouds || params.kind == FilterKind::DifferenceClouds) {
+    return apply_clouds(raster, params, pool, selection);
   }
   const IRect canvas = raster.canvas();
   const bool box_kind = params.kind == FilterKind::BoxBlur;

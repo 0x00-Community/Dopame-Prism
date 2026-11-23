@@ -1349,7 +1349,8 @@ const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   gaussian_blur: 'Gaussian Blur',
   unsharp_mask: 'Unsharp Mask', add_noise: 'Add Noise', box_blur: 'Box Blur', motion_blur: 'Motion Blur',
   high_pass: 'High Pass', minimum: 'Minimum', maximum: 'Maximum', emboss: 'Emboss', find_edges: 'Find Edges',
-  twirl: 'Twirl', pinch: 'Pinch', spherize: 'Spherize', polar: 'Polar Coordinates', ripple: 'Ripple' }
+  twirl: 'Twirl', pinch: 'Pinch', spherize: 'Spherize', polar: 'Polar Coordinates', ripple: 'Ripple',
+  clouds: 'Clouds', difference_clouds: 'Difference Clouds' }
 
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
@@ -1409,6 +1410,8 @@ export function applyFilter(filter: FilterPreview): void {
         ? { kind: 'polar', mode: filter.mode ?? 'rect_to_polar' }
       : filter.kind === 'ripple'
         ? { kind: 'ripple', amount: filter.amount ?? 1, wavelength: filter.wavelength ?? 16 }
+      : filter.kind === 'clouds' || filter.kind === 'difference_clouds'
+        ? { kind: filter.kind, seed: filter.seed ?? 0, foreground: filter.foreground ?? [0, 0, 0], background: filter.background ?? [255, 255, 255] }
         : { kind: 'gaussian_blur', radius: filter.radius }
   const label = FILTER_LABELS[filter.kind]
   const verify = store.state.hud && !doc.snapshot.selection ? doc.display.readFilterPreview() : Promise.resolve(null)
@@ -1417,6 +1420,22 @@ export function applyFilter(filter: FilterPreview): void {
     await doc.commit(label, [op('filter.apply', layer.id, args)], { onApply: clear })
     if (preview) await doc.verifyPreview(layer.id, label, preview)
   }).finally(clear)
+}
+
+// Filter > Render > Clouds / Difference Clouds: no dialog, a new seed each time, the
+// current foreground and background colours. With the HUD on, the GPU preview is shown
+// briefly first (its pass runs on a later frame) so the result can be checked against it.
+export function renderClouds(difference: boolean): void {
+  const filter: FilterPreview = {
+    kind: difference ? 'difference_clouds' : 'clouds',
+    radius: 1,
+    seed: Math.floor(Math.random() * 2 ** 31),
+    foreground: store.state.fg,
+    background: store.state.bg,
+  }
+  if (!store.state.hud) return applyFilter(filter)
+  previewFilter(filter)
+  setTimeout(() => applyFilter(filter), 300)
 }
 
 export async function layerHistogram(): Promise<Uint32Array | null> {

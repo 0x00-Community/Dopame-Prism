@@ -1157,6 +1157,35 @@ fn quantize(v: vec3<f32>) -> vec3<f32> {
   return floor(clamp(v, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + vec3<f32>(0.5));
 }
 
+// clouds_value in the worker (filter.cpp): 8 octaves of smoothstep value noise.
+fn cloudsValue(seed: u32, q: vec2<i32>) -> f32 {
+  let pt = vec2<f32>(q) + vec2<f32>(0.5);
+  var total = 0.0;
+  var amp = 1.0;
+  var norm = 0.0;
+  var cell = 256.0;
+  for (var o = 0u; o < 8u; o++) {
+    let f = pt / cell;
+    let f0 = floor(f);
+    var u = f - f0;
+    u = u * u * (vec2<f32>(3.0) - 2.0 * u);
+    let ix = u32(i32(f0.x));
+    let iy = u32(i32(f0.y));
+    let k = pcgHash(seed * 8u + o);
+    let a00 = f32(pcgHash(ix + pcgHash(iy + k)) >> 8u) / 16777216.0;
+    let a10 = f32(pcgHash(ix + 1u + pcgHash(iy + k)) >> 8u) / 16777216.0;
+    let a01 = f32(pcgHash(ix + pcgHash(iy + 1u + k)) >> 8u) / 16777216.0;
+    let a11 = f32(pcgHash(ix + 1u + pcgHash(iy + 1u + k)) >> 8u) / 16777216.0;
+    let top = a00 + (a10 - a00) * u.x;
+    let bottom = a01 + (a11 - a01) * u.x;
+    total = total + (top + (bottom - top) * u.y) * amp;
+    norm = norm + amp;
+    amp = amp * 0.5;
+    cell = cell * 0.5;
+  }
+  return clamp((total / norm - 0.5) * 2.0 + 0.5, 0.0, 1.0);
+}
+
 fn premul(c: vec4<f32>) -> vec4<f32> {
   return vec4<f32>(c.rgb * c.a, c.a);
 }
@@ -1253,6 +1282,23 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
       noisy[c] = clamp(floor(o[c] + n + 0.5), 0.0, 255.0);
     }
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
+    return;
+  }
+  if (F.kind == 14u || F.kind == 15u) {
+    // Clouds / Difference Clouds: the worker's clouds_value at the block's centre pixel.
+    let n = i32(1u << F.outLevel);
+    let d = p * n + vec2<i32>(n / 2);
+    let t = cloudsValue(bitcast<u32>(weights[0]), d);
+    let fg = vec3<f32>(weights[1], weights[2], weights[3]);
+    let bg = vec3<f32>(weights[4], weights[5], weights[6]);
+    var v = floor(bg + (fg - bg) * t + vec3<f32>(0.5));
+    var a = 1.0;
+    if (F.kind == 15u) {
+      let s = layerAt(F.slot, F.outLevel, p);
+      v = abs(round(s.rgb * 255.0) - v);
+      a = floor(clamp(s.a, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    }
+    textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(v / 255.0, a), vec4<f32>(0.0), a == 0.0));
     return;
   }
   if (F.kind >= 9u && F.kind <= 13u) {

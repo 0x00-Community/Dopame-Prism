@@ -305,6 +305,14 @@ function menus(): Array<[string, MenuEntry[]]> {
           ],
         },
         { label: 'Noise', disabled: !hasDoc, items: [{ label: 'Add Noise…', run: () => store.set({ dialog: 'addNoise' }), disabled: !hasDoc }] },
+        {
+          label: 'Render',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Clouds', run: () => actions.renderClouds(false), disabled: !hasDoc },
+            { label: 'Difference Clouds', run: () => actions.renderClouds(true), disabled: !hasDoc },
+          ],
+        },
         { label: 'Sharpen', disabled: !hasDoc, items: [{ label: 'Unsharp Mask…', run: () => store.set({ dialog: 'unsharpMask' }), disabled: !hasDoc }] },
         {
           label: 'Stylize',
