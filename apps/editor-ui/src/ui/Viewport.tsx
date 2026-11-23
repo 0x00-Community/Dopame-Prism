@@ -12,6 +12,7 @@ import { TransformOverlay } from './TransformOverlay.tsx'
 import { WarpOverlay } from './WarpOverlay.tsx'
 import { TiltShiftOverlay } from './TiltShiftOverlay.tsx'
 import { IrisOverlay } from './IrisOverlay.tsx'
+import { PuppetOverlay } from './PuppetOverlay.tsx'
 import { GuideOverlay } from './GuideOverlay.tsx'
 import { Icon } from './widgets.tsx'
 import { CURSORS, InputMeter, toDoc, type Gesture } from './viewport/input.ts'
@@ -149,6 +150,7 @@ export function Viewport() {
         <WarpOverlay />
         <TiltShiftOverlay />
         <IrisOverlay />
+        <PuppetOverlay />
         <SelectionOverlay />
         <PathOverlay />
         <GuideOverlay />

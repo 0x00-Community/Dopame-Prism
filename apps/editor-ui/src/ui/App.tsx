@@ -78,6 +78,10 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'enter') return actions.commitCrop(), true
     if (key === 'escape') return actions.cancelCrop(), true
   }
+  if (store.state.puppet) {
+    if (key === 'enter') return actions.commitPuppetWarp(), true
+    if (key === 'escape') return actions.cancelPuppetWarp(), true
+  }
   if (store.state.iris) {
     if (key === 'enter') return actions.commitIrisBlur(), true
     if (key === 'escape') return actions.cancelIrisBlur(), true

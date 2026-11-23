@@ -34,7 +34,32 @@ export function OptionsBar() {
   const warp = useApp((s) => s.warp)
   const tilt = useApp((s) => s.tiltShift)
   const iris = useApp((s) => s.iris)
+  const puppet = useApp((s) => s.puppet)
   const def = TOOLS.find((t) => t.id === tool)
+  if (puppet) {
+    return (
+      <div className="options-bar">
+        <span className="options-tool" title="Puppet Warp">
+          <Icon name="pointer" size={16} />
+        </span>
+        <span className="options-divider" />
+        <Field label="Mode:">
+          <span className="field-static">Rigid</span>
+        </Field>
+        <Field label="Pins:">
+          <span className="field-static">{puppet.pins.length}</span>
+        </Field>
+        <span className="field-static">Click to add a pin, drag a pin to bend, Option-click a pin to remove it</span>
+        <span className="grow" />
+        <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelPuppetWarp()}>
+          <Icon name="x" size={13} />
+        </button>
+        <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitPuppetWarp()}>
+          <Icon name="check" size={13} />
+        </button>
+      </div>
+    )
+  }
   if (iris) {
     return (
       <div className="options-bar">

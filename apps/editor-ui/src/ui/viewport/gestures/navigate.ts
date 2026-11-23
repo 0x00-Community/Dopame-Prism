@@ -42,6 +42,28 @@ export function tiltShiftGesture(ctx: GestureContext, t: TiltShift): Gesture | n
   }
 }
 
+export function puppetGesture(ctx: GestureContext, puppet: NonNullable<AppState['puppet']>): Gesture | null {
+  const { e, d, canvas, start } = ctx
+  const zoom = d.view.zoom
+  const hit = puppet.pins.findIndex((p) => Math.hypot((p.x - start.x) * zoom, (p.y - start.y) * zoom) <= 8)
+  if (hit >= 0 && e.altKey) {
+    actions.removePuppetPin(hit)
+    return null
+  }
+  if (hit < 0) {
+    actions.addPuppetPin(start.x, start.y)
+    return null
+  }
+  const pin = puppet.pins[hit]!
+  return {
+    move: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      actions.movePuppetPin(hit, pin.x + p.x - start.x, pin.y + p.y - start.y)
+    },
+    up: () => undefined,
+  }
+}
+
 export function irisGesture(ctx: GestureContext, i: IrisBlur): Gesture | null {
   const { d, canvas, start } = ctx
   const part = irisHit(i, start.x, start.y, d.view.zoom)

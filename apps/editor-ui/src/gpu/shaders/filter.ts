@@ -232,12 +232,32 @@ fn warpSource(pt: vec2<f32>) -> vec2<f32> {
 }
 
 fn distortTap(q: vec2<i32>, lim: vec2<i32>) -> vec4<f32> {
-  if (F.kind == 37u && (any(q < vec2<i32>(0)) || any(q > lim))) { return vec4<f32>(0.0); }
+  if ((F.kind == 37u || F.kind == 40u) && (any(q < vec2<i32>(0)) || any(q > lim))) { return vec4<f32>(0.0); }
   return premul(layerAt(F.slot, F.outLevel, clamp(q, vec2<i32>(0), lim)));
+}
+
+fn fieldNode(i: u32, j: u32, gw: u32) -> vec2<f32> {
+  let k = 8u + (j * gw + i) * 2u;
+  return vec2<f32>(weights[k], weights[k + 1u]);
+}
+
+fn fieldSource(pt: vec2<f32>) -> vec2<f32> {
+  let gw = u32(weights[4]);
+  let gh = u32(weights[5]);
+  let g = clamp(pt * vec2<f32>(f32(gw - 1u), f32(gh - 1u)) / vec2<f32>(weights[6], weights[7]), vec2<f32>(0.0), vec2<f32>(f32(gw - 1u), f32(gh - 1u)));
+  let i0 = min(u32(g.x), gw - 1u);
+  let j0 = min(u32(g.y), gh - 1u);
+  let i1 = min(i0 + 1u, gw - 1u);
+  let j1 = min(j0 + 1u, gh - 1u);
+  let t = g - vec2<f32>(f32(i0), f32(j0));
+  let top = mix(fieldNode(i0, j0, gw), fieldNode(i1, j0, gw), t.x);
+  let bottom = mix(fieldNode(i0, j1, gw), fieldNode(i1, j1, gw), t.x);
+  return pt + mix(top, bottom, t.y);
 }
 
 fn distortSource(pt: vec2<f32>) -> vec2<f32> {
   if (F.kind == 37u) { return warpSource(pt); }
+  if (F.kind == 40u) { return fieldSource(pt); }
   let pi = 3.14159265358979323846;
   let hw = weights[2] * 0.5;
   let hh = weights[3] * 0.5;
@@ -662,7 +682,7 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(v / 255.0, a), vec4<f32>(0.0), a == 0.0));
     return;
   }
-  if ((F.kind >= 9u && F.kind <= 13u) || F.kind == 18u || F.kind == 19u || F.kind == 37u) {
+  if ((F.kind >= 9u && F.kind <= 13u) || F.kind == 18u || F.kind == 19u || F.kind == 37u || F.kind == 40u) {
     let n = f32(1u << F.outLevel);
     let d = (vec2<f32>(p) + vec2<f32>(0.5)) * n;
     let src = distortSource(d);
