@@ -38,6 +38,7 @@ import {
   MotionBlurDialog,
   HighPassDialog,
   PhotoFilterDialog,
+  FadeDialog,
   ChannelMixerDialog,
   ExtremeDialog,
   EmbossDialog,
@@ -143,6 +144,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'g' && e.altKey) return actions.toggleClippingMask(), true
     if (key === 'g' && e.shiftKey) return actions.ungroupLayer(), true
     if (key === 'g') return actions.groupLayer(), true
+    if (key === 'f' && e.shiftKey && store.doc) return store.set({ dialog: 'fade' }), true
     if (key === 'w') return actions.closeDocument(), true
     if (key === 'a') return actions.selectAll(), true
     if (key === 'd' && !e.shiftKey) return actions.deselect(), true
@@ -258,6 +260,7 @@ export function App() {
       {dialog === 'motionBlur' ? <MotionBlurDialog /> : null}
       {dialog === 'highPass' ? <HighPassDialog /> : null}
       {dialog === 'photoFilter' ? <PhotoFilterDialog /> : null}
+      {dialog === 'fade' ? <FadeDialog /> : null}
       {dialog === 'channelMixer' ? <ChannelMixerDialog /> : null}
       {dialog === 'minimum' ? <ExtremeDialog kind="minimum" /> : null}
       {dialog === 'maximum' ? <ExtremeDialog kind="maximum" /> : null}

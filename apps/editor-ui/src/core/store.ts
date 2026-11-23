@@ -120,6 +120,7 @@ export interface AppState {
     | 'blackWhite'
     | 'gradientMap'
     | 'photoFilter'
+    | 'fade'
     | 'channelMixer'
     | 'gaussianBlur'
     | 'unsharpMask'

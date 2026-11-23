@@ -5,7 +5,7 @@ import { store, useApp, useDoc } from '../core/store.ts'
 import { addGuide } from '../core/guides.ts'
 import { Check } from './chrome.tsx'
 import { defaultAdjustment } from '../core/adjustments.ts'
-import type { Adjustment, AdjustKind, FilterPreview } from '../core/types.ts'
+import { BLEND_MODES, type Adjustment, type AdjustKind, type BlendMode, type FilterPreview } from '../core/types.ts'
 import type { SelectionMode } from '../core/store.ts'
 import { AdjustControls, NumberBox } from './adjustControls.tsx'
 import { Dropdown, Field, Icon, Slider } from './widgets.tsx'
@@ -158,6 +158,73 @@ export function FillDialog() {
 }
 
 // Image > Trim… (Photoshop's dialog).
+// Edit > Fade: Opacity and Mode for the last step's result; previews through commits.
+export function FadeDialog() {
+  const [target] = useState(() => actions.fadeTarget())
+  const [opacity, setOpacity] = useState(100)
+  const [mode, setMode] = useState<BlendMode>('normal')
+  const [preview, setPreview] = useState(true)
+  const committed = useRef(false)
+  const chain = useRef<Promise<void>>(Promise.resolve())
+  const push = (o: number, m: BlendMode) => {
+    if (!target) return
+    chain.current = chain.current.then(() => {
+      const first = !committed.current
+      committed.current = true
+      return actions.previewFade(target, o / 100, m, first)
+    })
+  }
+  useEffect(() => {
+    if (preview && (committed.current || opacity !== 100 || mode !== 'normal')) push(opacity, mode)
+  }, [opacity, mode, preview])
+  const cancel = () => {
+    store.set({ dialog: null })
+    if (committed.current) void chain.current.then(() => actions.undo())
+  }
+  const ok = () => {
+    store.set({ dialog: null })
+    if (!preview || !committed.current) push(opacity, mode)
+  }
+  useEnter(ok)
+  if (!target) {
+    return (
+      <div className="dialog-backdrop">
+        <div className="dialog small">
+          <div className="dialog-title">Fade</div>
+          <div className="dialog-body">There is no step to fade.</div>
+          <div className="dialog-actions">
+            <button className="primary" onPointerUp={() => store.set({ dialog: null })}>
+              OK
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">Fade</div>
+        <div className="dialog-body column adjust">
+          <Field label="Opacity:">
+            <Slider value={opacity} min={0} max={100} format={(v) => `${v}%`} onChange={setOpacity} width={220} />
+          </Field>
+          <Field label="Mode:">
+            <Dropdown<BlendMode> value={mode} options={BLEND_MODES} width={160} onChange={setMode} />
+          </Field>
+          <Check label="Preview" checked={preview} onChange={setPreview} />
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={cancel}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function TrimDialog() {
   const [basis, setBasis] = useState<'transparent' | 'topLeft' | 'bottomRight'>('topLeft')
   const [sides, setSides] = useState({ top: true, bottom: true, left: true, right: true })

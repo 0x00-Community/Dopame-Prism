@@ -8,6 +8,7 @@
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/style_args.hpp"
+#include "editor/thread_pool.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -590,6 +591,68 @@ void op_layer_locks_set(OpContext &c, const Json &op, const Json &args) {
   c.state.layers[idx].locks = locks;
 }
 
+// Edit > Fade (protocol §5.15): the layer as History step `step` left it, faded back
+// towards the state before that step. Normal: the premultiplied mix at `opacity`;
+// another mode: the step's result blended over the previous pixels at `opacity`.
+void op_history_fade(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  const std::int64_t step = get_int(args, "step");
+  if (step < 1) {
+    fail(StatusCode::InvalidArgument, "step must be a History step (1 or more)");
+  }
+  const DocState &before = history_state(c.doc, step - 1);
+  const DocState &after = history_state(c.doc, step);
+  Layer &layer = c.state.layers[idx];
+  const int b = find_layer(before, layer.id);
+  const int a = find_layer(after, layer.id);
+  if (b < 0 || a < 0 || canvas_changed(before, c.state) || canvas_changed(after, c.state)) {
+    fail(StatusCode::InvalidArgument, "Could not fade because the step did not change this layer's pixels.");
+  }
+  require_paintable(c, idx);
+  const double opacity_arg = get_number(args, "opacity");
+  if (!(opacity_arg >= 0.0 && opacity_arg <= 1.0)) {
+    fail(StatusCode::InvalidArgument, "opacity must be between 0 and 1");
+  }
+  const float opacity = static_cast<float>(opacity_arg);
+  BlendMode mode = BlendMode::Normal;
+  if (has_field(args, "mode") && !parse_blend_mode(get_string(args, "mode"), mode)) {
+    fail(StatusCode::InvalidArgument, "unknown blend mode");
+  }
+  const Raster &old_px = before.layers[static_cast<std::size_t>(b)].raster;
+  const Raster &new_px = after.layers[static_cast<std::size_t>(a)].raster;
+  const IRect rect = unite(unite(old_px.bounds(), new_px.bounds()), layer.raster.bounds());
+  if (mode != BlendMode::Normal) {
+    Raster out = old_px;
+    merge_onto(out, new_px, opacity, mode, c.pool, nullptr, 255);
+    layer.raster = std::move(out);
+  } else if (!rect.empty()) {
+    const std::size_t stride = static_cast<std::size_t>(rect.w) * 4;
+    std::vector<std::uint8_t> o(stride * static_cast<std::size_t>(rect.h));
+    std::vector<std::uint8_t> n(o.size());
+    read_pixels(old_px, rect, o.data(), stride, c.pool);
+    read_pixels(new_px, rect, n.data(), stride, c.pool);
+    c.pool.parallel_for(static_cast<std::size_t>(rect.h), [&](std::size_t r) {
+      for (int x = 0; x < rect.w; ++x) {
+        std::uint8_t *p = o.data() + r * stride + static_cast<std::size_t>(x) * 4;
+        const std::uint8_t *q = n.data() + r * stride + static_cast<std::size_t>(x) * 4;
+        const float ao = unorm8(p[3]);
+        const float an = unorm8(q[3]);
+        const float am = ao + (an - ao) * opacity;
+        for (int k = 0; k < 3; ++k) {
+          const float v = unorm8(p[k]) * ao + (unorm8(q[k]) * an - unorm8(p[k]) * ao) * opacity;
+          p[k] = am > 0.0f ? quantize8(std::min(v / am, 1.0f)) : 0;
+        }
+        p[3] = quantize8(am);
+        if (p[3] == 0) {
+          p[0] = p[1] = p[2] = 0;
+        }
+      }
+    });
+    write_pixels(layer.raster, rect.x, rect.y, o.data(), rect.w, rect.h, stride, c.pool);
+  }
+  add_rect(c, layer.id, rect);
+}
+
 // Layer > Create / Release Clipping Mask (protocol §6.3).
 void op_layer_clip_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
@@ -660,6 +723,7 @@ void add_layer_ops(OpTable &table) {
           {"layer.merge", [](OpContext &c, const Json &op, const Json &args) { op_layer_merge(c, op, args); }, false},
           {"layer.clip.set", [](OpContext &c, const Json &op, const Json &args) { op_layer_clip_set(c, op, args); },
            false},
+          {"history.fade", [](OpContext &c, const Json &op, const Json &args) { op_history_fade(c, op, args); }, false},
           {"layer.locks.set", [](OpContext &c, const Json &op, const Json &args) { op_layer_locks_set(c, op, args); },
            false},
           {"layer.visibility.set",

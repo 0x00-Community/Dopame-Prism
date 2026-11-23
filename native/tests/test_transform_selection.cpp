@@ -838,6 +838,33 @@ TEST(selection_grow_and_similar) {
   CHECK_EQ(d.commit({op("selection.grow", bg, Json::object())}).code(), std::string("INVALID_ARGUMENT"));
 }
 
+// Edit > Fade: a History step's result faded back toward the state before it.
+TEST(fade_last_step) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 200, 100, 0, 0, 0, kW, kH)}).ok());                     // step 1
+  REQUIRE(d.commit({op("adjust.apply", bg, {{"kind", "invert"}})}).ok());            // step 2: 55 155 255
+  REQUIRE(d.commit({op("history.fade", bg, {{"step", 2}, {"opacity", 0.5}})}).ok()); // halfway
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 5, 5, 0) - 128) <= 1);
+  CHECK(std::abs(px(p, 5, 5, 1) - 128) <= 1);
+  CHECK(std::abs(px(p, 5, 5, 2) - 128) <= 1);
+  // Previewing again (amend) starts from the same pair, not from the faded pixels.
+  Call amended = env.commit(d.id, d.rev, Json::array({op("history.fade", bg, {{"step", 2}, {"opacity", 0.25}})}),
+                            Json{{"amend", true}});
+  REQUIRE(amended.ok());
+  d.rev = amended.result()["revision"];
+  p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 5, 5, 0) - 164) <= 1); // 200 + (55 - 200) / 4
+  // Multiply: the inverted colours multiplied over the original.
+  REQUIRE(d.commit({op("history.fade", bg, {{"step", 2}, {"opacity", 1.0}, {"mode", "multiply"}})}).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 5, 5, 0) - 43) <= 1); // 200 * 55 / 255
+  CHECK_EQ(d.commit({op("history.fade", bg, {{"step", 0}, {"opacity", 0.5}})}).code(), std::string("INVALID_ARGUMENT"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);

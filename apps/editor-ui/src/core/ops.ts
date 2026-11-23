@@ -125,6 +125,7 @@ export interface OpArgs {
   'adjust.apply': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Channel & Readonly<Record<string, unknown>>
   'adjust.auto': { readonly mode: 'tone' | 'contrast' | 'color' | 'equalize' }
   'layer.clip.set': { readonly clipped: boolean }
+  'history.fade': { readonly step: number; readonly opacity: number; readonly mode: BlendMode }
   'selection.grow': { readonly tolerance: number; readonly similar: boolean; readonly sample: 'layer' | 'composite' }
   'pixels.magic_erase': { readonly x: number; readonly y: number; readonly tolerance: number; readonly contiguous: boolean; readonly antialias: boolean; readonly opacity: number; readonly sample: 'layer' | 'composite' }
   'filter.apply':
@@ -217,6 +218,7 @@ const OP_TABLE: Record<OpName, true> = {
   'pixels.magic_erase': true,
   'layer.clip.set': true,
   'selection.grow': true,
+  'history.fade': true,
   'filter.apply': true,
   'mask.add': true,
   'mask.delete': true,

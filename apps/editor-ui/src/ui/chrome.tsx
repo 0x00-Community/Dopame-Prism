@@ -46,6 +46,7 @@ function menus(): Array<[string, MenuEntry[]]> {
       [
         { label: 'Undo', keys: '⌘Z', run: actions.undo, disabled: !hasDoc },
         { label: 'Redo', keys: '⇧⌘Z', run: actions.redo, disabled: !hasDoc },
+        { label: actions.fadeTarget() ? `Fade ${actions.fadeTarget()!.label}…` : 'Fade…', keys: '⇧⌘F', run: () => store.set({ dialog: 'fade' }), disabled: !actions.fadeTarget() },
         'separator',
         { label: 'Cut', keys: '⌘X', run: () => void actions.cutSelection(), disabled: !hasSelection },
         { label: 'Copy', keys: '⌘C', run: () => void actions.copySelection(), disabled: !hasDoc },

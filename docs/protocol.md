@@ -200,6 +200,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `pixels.clear` | layer | `{rect?}` | — |
 | `stroke.selection` | layer | `{width: 1..250, color: [r,g,b], location: "inside" \| "center" \| "outside", opacity?: 1}` (Edit > Stroke) §5.6.1 | — |
 | `image.place` | — | `{name, x, y, index?, binary_index: 0}` or `{name, x, y, index?, asset_id}` (§3.1): new layer from a PNG or JPEG | PNG / JPEG, or none with `asset_id` |
+| `history.fade` | layer | `{step, opacity: 0..1, mode?}` §5.15 (Edit ▸ Fade) | — |
 | `fill.flood` | layer | `{x, y, color: [r,g,b,a], tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", clip?}` §5.1 | — |
 | `pixels.magic_erase` | layer | `{x, y, tolerance?: 0..255 (32), contiguous?: true, antialias?: true, opacity?: 0..1 (1), sample?: "layer" \| "composite"}` §5.1 (Magic Eraser) | — |
 | `gradient.apply` | layer | `{kind: "linear" \| "radial" \| "angle" \| "reflected" \| "diamond", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` §5.2 | — |
@@ -540,6 +541,10 @@ Paths are part of history and the journal (recovered). PSD export does not write
 
 Paths also follow `canvas.crop` / `canvas.resize` (moved with the pixels) and `image.resize` (scaled); before this they stayed where they were.
 
+
+### 5.15 Fade (`history.fade`)
+
+Photoshop's Edit ▸ Fade: `step` names a History step (1 = the first entry, at most the current one) and the target layer must exist on both sides of it with the canvas unchanged (else `INVALID_ARGUMENT`). With `before` / `after` the layer's pixels before and after that step: Normal (default) sets the layer to the premultiplied mix `before + (after − before) · opacity` (so fading an erase half-erases it); another mode sets it to `after` blended over `before` with that mode at `opacity`. The pair is read from History each time, so a dialog can preview by committing with `amend` and every preview starts from the same two states.
 ## 6. Compositing (display and export)
 
 Layers are composited bottom to top, starting from transparent, in straight-alpha sRGB-encoded values (`blend_space: "srgb-nonlinear"`, the Photoshop default; declared in the snapshot so SPEC-04 M3's "declared space" holds). For a source pixel `(Cs, as)` with `as = A_layer * opacity` over the backdrop `(Cb, ab)`, per the W3C Compositing and Blending Level 1 formulas:
