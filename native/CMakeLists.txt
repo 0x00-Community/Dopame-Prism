@@ -58,6 +58,7 @@ add_library(editor_core STATIC
   src/document/psd_document.cpp
   src/document/recovery.cpp
   src/document/ops/op_context.cpp
+  src/document/ops/registry.cpp
   src/document/ops/layer_ops.cpp
   src/document/ops/paint_ops.cpp
   src/document/ops/geometry_ops.cpp
