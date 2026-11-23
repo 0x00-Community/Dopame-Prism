@@ -293,6 +293,178 @@ void op_selection_grow(OpContext &c, const Json &op, const Json &args) {
   c.state.selection = apply_coverage(nullptr, coverage, 0.0, SelectMode::Replace, c.pool);
 }
 
+// Quick Selection (protocol §5.6): the brushed pixels are seeds; their colours, in a
+// 16^3 grid dilated by one cell, are the region's colour model; the region floods out
+// (4-connected) from the seeds through pixels whose colour cell is in the model and
+// whose edge strength (Sobel / 4, the strongest channel) stays below 48 — over the
+// whole canvas up to 4096^2, else within the stroke's box grown by max(4 x size, 2048).
+// The result is added to the selection (or subtracted, or replaces it).
+void op_selection_quick(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = source_layer(c, op);
+  const double size = get_number(args, "size");
+  if (!(size >= 1.0 && size <= 5000.0)) {
+    fail(StatusCode::InvalidArgument, "size must be in [1, 5000]");
+  }
+  const Json &dabs = require_field(args, "dabs");
+  if (!dabs.is_array() || dabs.empty() || dabs.size() % 2 != 0) {
+    fail(StatusCode::InvalidArgument, "dabs must be a flat array [x0, y0, x1, y1, ...]");
+  }
+  std::string sample = get_string_or(args, "sample", "layer");
+  if (sample != "layer" && sample != "composite") {
+    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
+  }
+  const SelectMode mode = parse_mode(args);
+  const IRect canvas = canvas_of(c.state);
+  const double r = size / 2.0;
+  std::vector<double> pts(dabs.size());
+  IRect stroke;
+  for (std::size_t i = 0; i < dabs.size(); ++i) {
+    pts[i] = dabs[i].get<double>();
+  }
+  for (std::size_t i = 0; i + 1 < pts.size(); i += 2) {
+    const int x0 = static_cast<int>(std::floor(pts[i] - r));
+    const int y0 = static_cast<int>(std::floor(pts[i + 1] - r));
+    const int d = static_cast<int>(std::ceil(2 * r)) + 1;
+    stroke = unite(stroke, IRect{x0, y0, d, d});
+  }
+  // The whole canvas up to 4096 x 4096 pixels; beyond that the stroke's box grown by
+  // max(4 x size, 2048).
+  const bool whole = static_cast<std::int64_t>(canvas.w) * canvas.h <= std::int64_t{4096} * 4096;
+  const int grow = static_cast<int>(std::max(std::ceil(4.0 * size), 2048.0));
+  const IRect roi =
+      whole ? canvas : intersect({stroke.x - grow, stroke.y - grow, stroke.w + 2 * grow, stroke.h + 2 * grow}, canvas);
+  if (roi.empty()) {
+    return;
+  }
+  const std::size_t w = static_cast<std::size_t>(roi.w);
+  const std::size_t h = static_cast<std::size_t>(roi.h);
+  std::vector<std::uint8_t> px(w * h * 4);
+  if (sample == "composite") {
+    composite_region(composite_layers(c.state), roi, px.data(), w * 4, c.pool);
+  } else {
+    read_pixels(c.state.layers[idx].raster, roi, px.data(), w * 4, c.pool);
+  }
+  // Seeds and the colour model.
+  std::vector<std::uint8_t> seed(w * h, 0);
+  std::vector<std::uint8_t> model(4096, 0);
+  auto cell = [&](std::size_t i) {
+    const std::uint8_t *p = px.data() + i * 4;
+    return (static_cast<int>(p[0] >> 4) << 8) | (static_cast<int>(p[1] >> 4) << 4) | (p[2] >> 4);
+  };
+  for (std::size_t k = 0; k + 1 < pts.size(); k += 2) {
+    const double cx = pts[k] - roi.x;
+    const double cy = pts[k + 1] - roi.y;
+    const int y0 = std::max(0, static_cast<int>(std::floor(cy - r)));
+    const int y1 = std::min(static_cast<int>(h) - 1, static_cast<int>(std::ceil(cy + r)));
+    const int x0 = std::max(0, static_cast<int>(std::floor(cx - r)));
+    const int x1 = std::min(static_cast<int>(w) - 1, static_cast<int>(std::ceil(cx + r)));
+    for (int y = y0; y <= y1; ++y) {
+      for (int x = x0; x <= x1; ++x) {
+        const double dx = x + 0.5 - cx;
+        const double dy = y + 0.5 - cy;
+        if (dx * dx + dy * dy <= r * r) {
+          const std::size_t i = static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x);
+          seed[i] = 1;
+          model[static_cast<std::size_t>(cell(i))] = 1;
+        }
+      }
+    }
+  }
+  std::vector<std::uint8_t> accept(4096, 0);
+  for (int rr = 0; rr < 16; ++rr) {
+    for (int gg = 0; gg < 16; ++gg) {
+      for (int bb = 0; bb < 16; ++bb) {
+        if (!model[static_cast<std::size_t>((rr << 8) | (gg << 4) | bb)]) {
+          continue;
+        }
+        for (int dr = -1; dr <= 1; ++dr) {
+          for (int dg = -1; dg <= 1; ++dg) {
+            for (int db = -1; db <= 1; ++db) {
+              const int a = rr + dr;
+              const int b = gg + dg;
+              const int d = bb + db;
+              if (a >= 0 && a < 16 && b >= 0 && b < 16 && d >= 0 && d < 16) {
+                accept[static_cast<std::size_t>((a << 8) | (b << 4) | d)] = 1;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  // Edge strength and the flood.
+  std::vector<std::uint8_t> ok(w * h, 0);
+  c.pool.parallel_for(h, [&](std::size_t y) {
+    for (std::size_t x = 0; x < w; ++x) {
+      const std::size_t i = y * w + x;
+      if (!accept[static_cast<std::size_t>(cell(i))]) {
+        continue;
+      }
+      auto at = [&](std::ptrdiff_t xx, std::ptrdiff_t yy) {
+        xx = std::clamp<std::ptrdiff_t>(xx, 0, static_cast<std::ptrdiff_t>(w) - 1);
+        yy = std::clamp<std::ptrdiff_t>(yy, 0, static_cast<std::ptrdiff_t>(h) - 1);
+        return px.data() + (static_cast<std::size_t>(yy) * w + static_cast<std::size_t>(xx)) * 4;
+      };
+      const std::ptrdiff_t X = static_cast<std::ptrdiff_t>(x);
+      const std::ptrdiff_t Y = static_cast<std::ptrdiff_t>(y);
+      float g = 0.0f;
+      for (int ch = 0; ch < 3; ++ch) {
+        const float gx = (at(X + 1, Y - 1)[ch] + 2.0f * at(X + 1, Y)[ch] + at(X + 1, Y + 1)[ch]) -
+                         (at(X - 1, Y - 1)[ch] + 2.0f * at(X - 1, Y)[ch] + at(X - 1, Y + 1)[ch]);
+        const float gy = (at(X - 1, Y + 1)[ch] + 2.0f * at(X, Y + 1)[ch] + at(X + 1, Y + 1)[ch]) -
+                         (at(X - 1, Y - 1)[ch] + 2.0f * at(X, Y - 1)[ch] + at(X + 1, Y - 1)[ch]);
+        g = std::max(g, std::sqrt(gx * gx + gy * gy) * 0.25f);
+      }
+      ok[i] = g < 48.0f ? 1 : 0;
+    }
+  });
+  std::vector<std::uint8_t> region(w * h, 0);
+  std::vector<std::uint32_t> queue;
+  for (std::size_t i = 0; i < w * h; ++i) {
+    if (seed[i]) {
+      region[i] = 255;
+      queue.push_back(static_cast<std::uint32_t>(i));
+    }
+  }
+  while (!queue.empty()) {
+    const std::uint32_t i = queue.back();
+    queue.pop_back();
+    const std::size_t x = i % w;
+    const std::size_t y = i / w;
+    auto visit = [&](std::size_t j) {
+      if (ok[j] && !region[j]) {
+        region[j] = 255;
+        queue.push_back(static_cast<std::uint32_t>(j));
+      }
+    };
+    if (x > 0)
+      visit(i - 1);
+    if (x + 1 < w)
+      visit(i + 1);
+    if (y > 0)
+      visit(i - w);
+    if (y + 1 < h)
+      visit(i + w);
+  }
+  Coverage coverage;
+  coverage.grid = Mask(canvas.w, canvas.h);
+  for (int ty = roi.y / kTileSize; ty <= (roi.bottom() - 1) / kTileSize; ++ty) {
+    for (int tx = roi.x / kTileSize; tx <= (roi.right() - 1) / kTileSize; ++tx) {
+      const IRect tr = coverage.grid.tile_rect(tx, ty);
+      const IRect part = intersect(tr, roi);
+      auto tile = std::make_shared<MaskTile>();
+      std::memset(tile->px, 0, kMaskTilePixels);
+      for (int y = part.y; y < part.bottom(); ++y) {
+        std::memcpy(tile->px + static_cast<std::size_t>(y - tr.y) * kTileSize + static_cast<std::size_t>(part.x - tr.x),
+                    region.data() + static_cast<std::size_t>(y - roi.y) * w + static_cast<std::size_t>(part.x - roi.x),
+                    static_cast<std::size_t>(part.w));
+      }
+      coverage.grid.set_tile(tx, ty, finish_mask_tile(std::move(tile), {0, 0, tr.w, tr.h}));
+    }
+  }
+  c.state.selection = apply_coverage(selection_of(c.state), coverage, 0.0, mode, c.pool);
+}
+
 void op_selection_from_alpha(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = source_layer(c, op);
   SelectMode mode = parse_mode(args);
@@ -416,6 +588,8 @@ void add_selection_ops(OpTable &table) {
       {
           {"selection.set", [](OpContext &c, const Json &, const Json &args) { op_selection_set(c, args); }, false},
           {"selection.grow", [](OpContext &c, const Json &op, const Json &args) { op_selection_grow(c, op, args); },
+           false},
+          {"selection.quick", [](OpContext &c, const Json &op, const Json &args) { op_selection_quick(c, op, args); },
            false},
           {"selection.wand", [](OpContext &c, const Json &op, const Json &args) { op_selection_wand(c, op, args); },
            false},

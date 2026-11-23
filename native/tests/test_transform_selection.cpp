@@ -902,6 +902,34 @@ TEST(fill_pattern_tiles_from_the_origin) {
            std::string("INVALID_ARGUMENT"));
 }
 
+// Quick Selection: grows from the brushed pixels to the region's edges.
+TEST(quick_selection_grows_to_edges) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 200, 30, 30, 0, 0, 50, kH), fill(bg, 30, 30, 200, 50, 0, kW - 50, kH)}).ok());
+  auto selected = [&](int x, int y) {
+    Call c = env.call("selection.read", {{"document_id", d.id}, {"rect", {{"x", x}, {"y", y}, {"w", 1}, {"h", 1}}}});
+    return c.binary.size ? static_cast<int>(c.binary.bytes()[0]) : -1;
+  };
+  REQUIRE(d.commit({op("selection.quick", bg, {{"size", 10}, {"dabs", {20, 40, 25, 42}}, {"mode", "add"}})}).ok());
+  CHECK_EQ(selected(45, 10), 255); // the whole red side
+  CHECK_EQ(selected(2, 78), 255);
+  CHECK_EQ(selected(55, 10), 0); // stops at the blue
+  // Brushing the blue adds it; Option (subtract) takes a brushed area back out.
+  REQUIRE(d.commit({op("selection.quick", bg, {{"size", 10}, {"dabs", {70, 40}}, {"mode", "add"}})}).ok());
+  CHECK_EQ(selected(95, 75), 255);
+  REQUIRE(d.commit({op("selection.quick", bg, {{"size", 10}, {"dabs", {70, 40}}, {"mode", "subtract"}})}).ok());
+  CHECK_EQ(selected(95, 75), 0);
+  CHECK_EQ(selected(45, 10), 255);
+  // An even area is taken whole, however far it reaches.
+  REQUIRE(d.commit({op("selection.clear", "", Json::object()), fill(bg, 128, 128, 128, 0, 0, kW, kH)}).ok());
+  REQUIRE(d.commit({op("selection.quick", bg, {{"size", 4}, {"dabs", {5, 5}}, {"mode", "add"}})}).ok());
+  CHECK_EQ(selected(15, 15), 255);
+  CHECK_EQ(selected(90, 70), 255);
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);

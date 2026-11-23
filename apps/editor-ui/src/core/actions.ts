@@ -1600,6 +1600,15 @@ export function previewFade(target: { step: number; label: string; layer: string
   return guarded(() => doc.commit(`Fade ${target.label}`, [op('history.fade', target.layer, { step: target.step, opacity: Math.round(opacity * 100) / 100, mode })], { amend: !first })).then(() => viewport.invalidate())
 }
 
+// Quick Selection (protocol §5.6): the stroke so far, re-sent while dragging; the
+// first call is a new History step and the rest amend it.
+export function quickSelect(dabs: readonly number[], size: number, mode: 'replace' | 'add' | 'subtract' | 'intersect', first: boolean): Promise<void> {
+  const doc = store.doc
+  if (!doc) return Promise.resolve()
+  const sample = store.state.wand.allLayers ? 'composite' : 'layer'
+  return guarded(() => doc.commit('Quick Selection', [op('selection.quick', doc.activeLayerId, { size, dabs, mode, sample })], { amend: !first })).then(() => viewport.invalidate())
+}
+
 // Select > Grow / Similar: adds the adjacent (or all) pixels within the Magic Wand's
 // tolerance of the selection's colours (protocol §5.6).
 export function growSelection(similar: boolean): void {

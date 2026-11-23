@@ -416,6 +416,7 @@ const T = {
   ellipse: { id: 'ellipse', icon: 'ellipse', label: 'Elliptical Marquee Tool', key: 'M' },
   lasso: { id: 'lasso', icon: 'lasso', label: 'Lasso Tool', key: 'L' },
   polygon: { id: 'polygon', icon: 'polygon', label: 'Polygonal Lasso Tool', key: 'L' },
+  quickSelection: { id: 'quickSelection', icon: 'quickSel', label: 'Quick Selection Tool', key: 'W' },
   wand: { id: 'wand', icon: 'wand', label: 'Magic Wand Tool', key: 'W' },
   crop: { id: 'crop', icon: 'crop', label: 'Crop Tool', key: 'C' },
   pen: { id: 'pen', icon: 'pen', label: 'Pen Tool', key: 'P' },
@@ -453,7 +454,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'move', tools: [T.move] },
   { key: 'marquee', tools: [T.marquee, T.ellipse] },
   { key: 'lasso', tools: [T.lasso, T.polygon] },
-  { key: 'wand', tools: [T.wand] },
+  { key: 'wand', tools: [T.quickSelection, T.wand] },
   { key: 'crop', tools: [T.crop] },
   'separator',
   { key: 'eyedropper', tools: [T.eyedropper] },
@@ -1094,6 +1095,17 @@ export function OptionsBar() {
           <button className="small primary" title="Commit the current crop (Enter)" onPointerUp={() => actions.commitCrop()}>
             <Icon name="check" size={13} />
           </button>
+        </>
+      ) : null}
+      {tool === 'quickSelection' ? (
+        <>
+          <SelectionModes />
+          <span className="options-divider" />
+          <Field label="Size:">
+            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
+          </Field>
+          <Check label="Sample All Layers" checked={wand.allLayers} onChange={(v) => setWand({ allLayers: v })} />
+          <span className="muted">Drag over the area; Option subtracts</span>
         </>
       ) : null}
       {tool === 'wand' ? (

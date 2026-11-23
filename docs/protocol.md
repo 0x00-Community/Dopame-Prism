@@ -359,6 +359,8 @@ Store `m = floor(clamp(v, 0, 1) * 255 + 0.5)`.
 `selection.read` returns the stored bytes, so the page shows and masks with exactly what the worker uses.
 
 
+**Quick Selection** (`selection.quick {size, dabs: [x0, y0, …], mode, sample?}`, target = the layer to sample): the pixels under the brush (circles of diameter `size` at the dabs) are seeds; their colours, quantised to a 16³ grid and dilated by one cell, form the colour model; the region floods 4-connected from the seeds through pixels whose cell is in the model and whose edge strength (3×3 Sobel / 4, the strongest channel) is below 48 — over the whole canvas up to 4096², else within the stroke's box grown by max(4·size, 2048). The region (coverage 255) combines with the selection by `mode`. This is this editor's approximation of Photoshop's tool (which uses a graph cut); the page re-sends the growing stroke while dragging and amends one History step.
+
 **Grow / Similar** (`selection.grow {tolerance?: 0..255 (32), similar?: false, sample?: "layer" | "composite"}`, target = the layer to sample; Photoshop's Select ▸ Grow / Similar with the Magic Wand's tolerance): the colours of the pixels selected with coverage ≥ 128 are marked in a 256³ table, which is dilated by `tolerance` along each channel (the Magic Wand's per-channel metric); a pixel qualifies when its colour is marked and its alpha lies within `tolerance` of the selected pixels' alpha range. Grow adds the qualifying pixels 4-connected to the selection, Similar adds all of them (coverage 255); no selection → `INVALID_ARGUMENT`.
 ### 5.6.1 Select > Modify and Edit > Stroke
 
