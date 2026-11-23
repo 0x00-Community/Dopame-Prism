@@ -1,0 +1,133 @@
+#pragma once
+
+#include "editor/blend.hpp"
+#include "editor/brush.hpp"
+#include "editor/layer_mask.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/selection.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace editor {
+namespace brush_internal {
+
+// The tip's frame: u along the long axis, v along the short one scaled by 1 / roundness.
+struct TipShape {
+  bool round = true;
+  float cs = 1.0f;
+  float sn = 0.0f;
+  float inv_round = 1.0f;
+};
+
+struct StrokeJob {
+  const StrokeParams *params = nullptr;
+  Raster *raster = nullptr;
+  const Raster *source = nullptr; // Clone Stamp: the layer before the stroke
+  const Mask *target_src = nullptr;
+  Mask *target_out = nullptr;
+  std::uint8_t target_value = 255;
+  float grey = 0.0f;
+  int tiles_x = 0;
+  IRect canvas;
+  const Mask *mask = nullptr;
+  IRect region;
+  float r = 0.5f;
+  float inner = 0.0f;
+  float den = 1.0f;
+  float color[3] = {0, 0, 0};
+  std::vector<IRect> boxes;
+  std::vector<std::vector<std::uint32_t>> bins;
+  std::vector<std::uint32_t> touched;
+};
+
+IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
+std::pair<int, int> spot_source(const Raster &raster, const StrokeParams &params);
+IRect apply_smudge(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
+
+namespace {
+
+inline IRect stroke_region(const StrokeParams &params, const IRect &canvas) {
+  return params.has_clip ? intersect(canvas, params.clip) : canvas;
+}
+
+inline IRect dab_box(double cx, double cy, double r, const IRect &region) {
+  double lo = -2.0;
+  double hi_x = static_cast<double>(region.right()) + 2.0;
+  double hi_y = static_cast<double>(region.bottom()) + 2.0;
+  double x0 = std::clamp(std::floor(cx - r - 0.5), lo, hi_x);
+  double y0 = std::clamp(std::floor(cy - r - 0.5), lo, hi_y);
+  double x1 = std::clamp(std::ceil(cx + r - 0.5) + 1.0, lo, hi_x);
+  double y1 = std::clamp(std::ceil(cy + r - 0.5) + 1.0, lo, hi_y);
+  IRect box{static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1 - x0), static_cast<int>(y1 - y0)};
+  return intersect(box, region);
+}
+
+inline TipShape tip_of(const StrokeParams &p) {
+  TipShape t;
+  t.round = !(p.roundness < 1.0f);
+  const float a = p.angle * 3.14159265358979323846f / 180.0f;
+  t.cs = std::cos(a);
+  t.sn = std::sin(a);
+  t.inv_round = 1.0f / p.roundness;
+  return t;
+}
+
+inline void dab_row(float *__restrict row, int x0, int n, float cx, float dy, float r, float inner, float den,
+                    float flow, const TipShape &tip) {
+  if (tip.round) {
+    const float dy2 = dy * dy;
+    for (int k = 0; k < n; ++k) {
+      float dx = (static_cast<float>(x0 + k) + 0.5f) - cx;
+      float d = std::sqrt(dx * dx + dy2) / r;
+      float t = (d - inner) / den;
+      float a = d >= 1.0f ? 0.0f : (d <= inner ? 1.0f : 1.0f - t * t * (3.0f - 2.0f * t));
+      row[k] = row[k] * (1.0f - flow * a);
+    }
+    return;
+  }
+  for (int k = 0; k < n; ++k) {
+    float dx = (static_cast<float>(x0 + k) + 0.5f) - cx;
+    float u = dx * tip.cs - dy * tip.sn;
+    float v = (dx * tip.sn + dy * tip.cs) * tip.inv_round;
+    float d = std::sqrt(u * u + v * v) / r;
+    float t = (d - inner) / den;
+    float a = d >= 1.0f ? 0.0f : (d <= inner ? 1.0f : 1.0f - t * t * (3.0f - 2.0f * t));
+    row[k] = row[k] * (1.0f - flow * a);
+  }
+}
+
+// One row of `source` from (x, y), transparent outside it.
+inline void source_row(const Raster &source, int x, int y, int n, std::uint8_t *dst) {
+  std::memset(dst, 0, static_cast<std::size_t>(n) * 4);
+  if (y < 0 || y >= source.height()) {
+    return;
+  }
+  for (int i = 0; i < n;) {
+    const int sx = x + i;
+    if (sx < 0) {
+      const int skip = std::min(n - i, -sx);
+      i += skip;
+      continue;
+    }
+    if (sx >= source.width()) {
+      break;
+    }
+    const int tx = sx / kTileSize;
+    const int run = std::min(n - i, (tx + 1) * kTileSize - sx);
+    if (const Tile *t = source.tile(tx, y / kTileSize)) {
+      std::memcpy(dst + static_cast<std::size_t>(i) * 4,
+                  t->px + static_cast<std::size_t>(y % kTileSize) * kTileStride +
+                      static_cast<std::size_t>(sx - tx * kTileSize) * 4,
+                  static_cast<std::size_t>(run) * 4);
+    }
+    i += run;
+  }
+}
+
+}
+
+}
+}

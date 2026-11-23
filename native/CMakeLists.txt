@@ -34,6 +34,8 @@ add_library(editor_core STATIC
   src/operators/adjust_auto.cpp
   src/operators/blend.cpp
   src/operators/brush.cpp
+  src/operators/brush_heal.cpp
+  src/operators/brush_smudge.cpp
   src/operators/effects.cpp
   src/operators/erase.cpp
   src/operators/filter.cpp
