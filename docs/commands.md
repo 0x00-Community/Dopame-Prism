@@ -190,6 +190,7 @@
 | History Brush | 从历史步骤画回 | 等于偏移为 0 的仿制，源是历史源步骤时的图层（`DocumentSession.historySourceId`） | `Viewport` |
 | Pencil Tool（B） | 硬边铅笔；自动抹除 | 与画笔共用笔尖设置，覆盖率只有 0 / 1（`tool: "pencil"`）；预览是硬度 100 % 的画笔，松开后换成 Worker 的结果。没有“自动抹除”（取样是异步的，预览颜色会不对） | `gestures/paint.ts` |
 | Color Replacement Tool（B） | 模式（色相 / 饱和度 / 颜色 / 明度）、取样（连续 / 一次 / 背景色板）、限制（连续 / 不连续）、容差 | 同 Photoshop（`tool: "color_replace"`，protocol §5）；预览是半透明前景色笔画，松开后换成 Worker 的结果；没有“查找边缘”限制与消除锯齿开关；不作用于蒙版 / 通道 | `ColorReplaceOptions` |
+| Magnetic Lasso Tool（L） | 沿边缘自动吸附的套索：宽度、对比度、频率；点击加锚点，Backspace 删除，双击 / 回到起点 / Enter 闭合 | 第一次点击时读一次合成（最大约 400 万像素，必要时取低一级金字塔），Sobel 梯度做代价；移动时从最后一个锚点到吸附后的指针（宽度内梯度最大处）跑 Dijkstra（两点外扩“宽度”的窗口，8 邻域，对角 √2），路径长于 `10 + 2·(100 − 频率)` px 时在 60 % 处自动加锚点；闭合后是多边形选区（`selection.set` polygon）。没有钢笔压力宽度；闭合段是直线 | `core/magnetic.ts`；`gestures/select.ts` `magneticLasso` / `trackMagnetic` |
 | Patch Tool（J） | 圈出要修的区域，拖到好的区域；“源 / 目标”；扩散、透明 | 选区外拖动画套索，选区内拖动显示移动后的选区轮廓，松开后 Worker 用修复画笔同一解算（选区作覆盖率）；“源”留选区在原处，“目标”同一事务里把选区移过去。没有“内容识别”模式、扩散与“透明”（`patch.apply`，protocol §5.0a） | `gestures/select.ts` `patchTool`；`actions/retouch.ts` |
 | Content-Aware Move Tool（J） | 选中物体拖到别处，原处内容识别填充；模式 移动 / 扩展；结构、颜色；放下时变换 | 一个事务：`patch.apply`（目标模式，边缘融合）+ `fill.content_aware`（原选区，“扩展”时跳过）+ `selection.translate`；没有结构 / 颜色滑块与放下时变换 | `actions/retouch.ts` `contentAwareMove` |
 | Red Eye Tool（J） | 点红眼；瞳孔大小、变暗量 | 点击附近找最红的像素，按瞳孔大小定阈值做 8 连通增长，3×3 羽化，向暗中性灰替换（`red_eye.apply`）；找不到红色时给出警告、不改像素 | `fixRedEye` |
