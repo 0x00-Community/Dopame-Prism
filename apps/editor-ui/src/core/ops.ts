@@ -31,7 +31,9 @@ export interface OpArgs {
   'shape.update': { readonly shape: ShapeSpecWire }
   'fill_layer.create': { readonly fill: FillLayerWire; readonly name?: string; readonly index?: number }
   'fill_layer.update': { readonly fill: FillLayerWire }
-  'image.rotate': { readonly rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v' }
+  'image.rotate':
+    | { readonly rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v' }
+    | { readonly rotation: 'arbitrary'; readonly angle: number; readonly fill?: Rgba }
   'fill.content_aware': { readonly seed: number; readonly patch?: number; readonly context?: number }
   'image.assign_profile': { readonly profile: string }
   'image.convert_profile': { readonly profile: string }

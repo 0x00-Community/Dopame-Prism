@@ -168,6 +168,7 @@ export interface AppState {
     | 'newGuide'
     | 'fill'
     | 'trim'
+    | 'rotateArbitrary'
     | 'boxBlur'
     | 'motionBlur'
     | 'highPass'

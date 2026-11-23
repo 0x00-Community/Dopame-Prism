@@ -3,6 +3,8 @@
 
 #include "editor/seam_carve.hpp"
 
+#include <tuple>
+
 using namespace editor;
 using namespace service_env;
 
@@ -79,4 +81,43 @@ TEST(content_aware_scale_op_moves_the_carved_box) {
   CHECK_EQ(alpha(33, 26), 255);
   CHECK_EQ(alpha(34, 26), 0);
   CHECK_EQ(alpha(33, 27), 0);
+}
+
+TEST(image_rotate_arbitrary_grows_the_canvas_and_fills_the_corners) {
+  auto run = [](bool fill, double angle) {
+    Env env;
+    Json snap = env.create(100, 50, Json::array({0, 0, 255, 255}));
+    const std::string doc = snap["document_id"];
+    const std::string layer = snap["nodes"][0]["id"];
+    Json args = {{"rotation", "arbitrary"}, {"angle", angle}};
+    if (fill) {
+      args["fill"] = {255, 255, 255, 255};
+    }
+    Call c = env.commit(doc, 0, Json::array({{{"op", "image.rotate"}, {"target_id", ""}, {"args", args}}}));
+    CHECK(c.ok());
+    Json s = env.snapshot(doc);
+    return std::make_tuple(s["width"].get<int>(), s["height"].get<int>(), env.read_layer(doc, layer));
+  };
+  const auto first = run(true, 30.0);
+  const int w = std::get<0>(first);
+  const int h = std::get<1>(first);
+  const std::vector<std::uint8_t> &filled = std::get<2>(first);
+  CHECK_EQ(w, 112);
+  CHECK_EQ(h, 94);
+  auto at = [&](const std::vector<std::uint8_t> &px, int x, int y, int c) {
+    return +px[(static_cast<std::size_t>(y) * w + x) * 4 + c];
+  };
+  CHECK_EQ(at(filled, 1, 1, 0), 255);
+  CHECK_EQ(at(filled, 1, 1, 3), 255);
+  CHECK_EQ(at(filled, 56, 47, 2), 255);
+  CHECK_EQ(at(filled, 56, 47, 0), 0);
+  auto [w2, h2, bare] = run(false, 30.0);
+  CHECK_EQ(w2, 112);
+  CHECK_EQ(at(bare, 1, 1, 3), 0);
+  CHECK_EQ(at(bare, 56, 47, 3), 255);
+  auto [w3, h3, quarter] = run(false, 90.0);
+  CHECK_EQ(w3, 50);
+  CHECK_EQ(h3, 100);
+  CHECK_EQ(quarter.size(), static_cast<std::size_t>(50 * 100 * 4));
+  (void)h2;
 }

@@ -96,6 +96,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: '180°', run: () => actions.rotateImage('180') },
             { label: '90° Clockwise', run: () => actions.rotateImage('cw90') },
             { label: '90° Counter Clockwise', run: () => actions.rotateImage('ccw90') },
+            { label: 'Arbitrary…', run: () => store.set({ dialog: 'rotateArbitrary' }) },
             'separator',
             { label: 'Flip Canvas Horizontal', run: () => actions.rotateImage('flip_h') },
             { label: 'Flip Canvas Vertical', run: () => actions.rotateImage('flip_v') },

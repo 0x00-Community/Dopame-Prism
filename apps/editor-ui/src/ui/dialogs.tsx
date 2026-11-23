@@ -16,7 +16,7 @@ export {
   SelectiveColorDialog,
 } from './dialogs/adjust.tsx'
 export { FillDialog, FadeDialog, NewGuideDialog } from './dialogs/edit.tsx'
-export { TrimDialog, ImageSizeDialog, CanvasSizeDialog } from './dialogs/image.tsx'
+export { TrimDialog, ImageSizeDialog, CanvasSizeDialog, RotateArbitraryDialog } from './dialogs/image.tsx'
 export {
   FeatherDialog,
   SaveSelectionDialog,

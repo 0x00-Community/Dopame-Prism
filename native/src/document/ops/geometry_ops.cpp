@@ -15,6 +15,7 @@
 #include "editor/rotate.hpp"
 #include "editor/seam_carve.hpp"
 #include "editor/selection.hpp"
+#include "editor/smart_object.hpp"
 #include "editor/transform.hpp"
 
 #include <algorithm>
@@ -266,7 +267,83 @@ void op_image_resize(OpContext &c, const Json &args) {
   }
 }
 
+void op_image_rotate_arbitrary(OpContext &c, const Json &args) {
+  const double degrees = get_number_in(args, "angle", -360.0, 360.0);
+  const double a = degrees * 3.14159265358979323846 / 180.0;
+  const double cs = std::cos(a);
+  const double sn = std::sin(a);
+  const int w = c.state.width;
+  const int h = c.state.height;
+  const int width = std::max(1, static_cast<int>(std::ceil(std::fabs(w * cs) + std::fabs(h * sn) - 1e-6)));
+  const int height = std::max(1, static_cast<int>(std::ceil(std::fabs(w * sn) + std::fabs(h * cs) - 1e-6)));
+  if (width > kMaxCanvas || height > kMaxCanvas) {
+    fail(StatusCode::OutOfBudget, "the rotated canvas would exceed " + std::to_string(kMaxCanvas) + " pixels");
+  }
+  const bool has_fill = has_field(args, "fill") && !args["fill"].is_null();
+  const Rgba8 fill = has_fill ? parse_color(args["fill"], 4, "fill") : Rgba8{};
+  Affine m;
+  m.a = cs;
+  m.b = sn;
+  m.c = -sn;
+  m.d = cs;
+  m.e = width / 2.0 - (cs * w / 2.0 - sn * h / 2.0);
+  m.f = height / 2.0 - (sn * w / 2.0 + cs * h / 2.0);
+  std::vector<Raster> out;
+  out.reserve(c.state.layers.size());
+  std::vector<MaskPtr> masks(c.state.layers.size());
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    const Layer &l = c.state.layers[i];
+    Raster r = transform_raster(l.raster, m, Resample::Bicubic, c.pool, width, height);
+    if (i == 0 && has_fill && !l.group) {
+      const IRect canvas{0, 0, width, height};
+      const std::size_t stride = static_cast<std::size_t>(width) * 4;
+      std::vector<std::uint8_t> px(stride * static_cast<std::size_t>(height));
+      read_pixels(r, canvas, px.data(), stride, c.pool);
+      const float fa = fill[3] / 255.0f;
+      for (std::size_t k = 0; k < px.size(); k += 4) {
+        const float ta = px[k + 3] / 255.0f;
+        const float oa = ta + fa * (1.0f - ta);
+        if (oa <= 0.0f) {
+          continue;
+        }
+        for (int ch = 0; ch < 3; ++ch) {
+          const float v = (px[k + ch] * ta + fill[static_cast<std::size_t>(ch)] * fa * (1.0f - ta)) / oa;
+          px[k + ch] = static_cast<std::uint8_t>(std::clamp(std::lround(v), 0L, 255L));
+        }
+        px[k + 3] = static_cast<std::uint8_t>(std::clamp(std::lround(oa * 255.0f), 0L, 255L));
+      }
+      r = Raster(width, height);
+      write_pixels(r, 0, 0, px.data(), width, height, stride, c.pool);
+    }
+    out.push_back(std::move(r));
+    if (l.mask) {
+      masks[i] = transform_mask(*l.mask->grid, l.mask->value, m, Resample::Bicubic, c.pool);
+    }
+  }
+  const SelectionPtr selection = c.state.selection;
+  install_rasters(c, std::move(out), std::move(masks), width, height);
+  remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
+    return transform_mask(grid, value, m, Resample::Bicubic, c.pool);
+  });
+  map_paths(c, [&](double x, double y, double &ox, double &oy) {
+    ox = m.a * x + m.c * y + m.e;
+    oy = m.b * x + m.d * y + m.f;
+  });
+  remap_smart(c, from_affine(m));
+  for (Layer &l : c.state.layers) {
+    l.text.reset();
+    if (l.shape) {
+      l.shape.reset();
+      ++l.shape_version;
+    }
+  }
+}
+
 void op_image_rotate(OpContext &c, const Json &args) {
+  if (get_string(args, "rotation") == "arbitrary") {
+    op_image_rotate_arbitrary(c, args);
+    return;
+  }
   Rotation r = Rotation::R180;
   if (!parse_rotation(get_string(args, "rotation"), r)) {
     fail(StatusCode::InvalidArgument, "rotation must be \"cw90\", \"ccw90\", \"180\", \"flip_h\" or \"flip_v\"");

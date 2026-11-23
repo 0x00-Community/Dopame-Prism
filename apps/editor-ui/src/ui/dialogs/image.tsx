@@ -20,6 +20,37 @@ export function digits(value: string): number {
   return Number(value.replace(/[^\d]/g, '')) || 0
 }
 
+export function RotateArbitraryDialog() {
+  const [text, setText] = useState('0')
+  const [direction, setDirection] = useState<'cw' | 'ccw'>('cw')
+  const ok = () => {
+    const v = Math.min(359.99, Math.max(-359.99, Number(text)))
+    store.set({ dialog: null })
+    if (Number.isFinite(v)) actions.rotateArbitrary(direction === 'cw' ? v : -v)
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog small">
+        <div className="dialog-title">Rotate Canvas</div>
+        <div className="dialog-body column adjust">
+          <Field label="Angle:">
+            <input className="props-input" value={text} autoFocus onChange={(e) => setText(e.target.value)} style={{ width: 72 }} />
+          </Field>
+          <Check label="°CW" checked={direction === 'cw'} onChange={() => setDirection('cw')} />
+          <Check label="°CCW" checked={direction === 'ccw'} onChange={() => setDirection('ccw')} />
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function TrimDialog() {
   const [basis, setBasis] = useState<'transparent' | 'topLeft' | 'bottomRight'>('topLeft')
   const [sides, setSides] = useState({ top: true, bottom: true, left: true, right: true })

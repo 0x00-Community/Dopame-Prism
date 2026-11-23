@@ -88,6 +88,14 @@ export function rotateImage(rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'fli
   void guarded(() => doc.commit(labels[rotation], [op('image.rotate', '', { rotation })])).then(() => fit())
 }
 
+export function rotateArbitrary(angle: number): void {
+  const doc = store.doc
+  if (!doc || !Number.isFinite(angle) || angle === 0) return
+  const fill: Rgba | undefined = doc.layers[0]?.name === 'Background' ? [...store.state.bg, 255] : undefined
+  const label = 'Rotate Canvas'
+  void guarded(() => doc.commit(label, [op('image.rotate', '', { rotation: 'arbitrary', angle, ...(fill ? { fill } : {}) })])).then(() => fit())
+}
+
 export function cropToSelection(): void {
   const doc = store.doc
   const sel = doc?.selection
