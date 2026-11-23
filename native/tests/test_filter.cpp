@@ -407,7 +407,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
                   "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
-                  "color_halftone, oil_paint or hdr_toning") != std::string::npos);
+                  "color_halftone, oil_paint, hdr_toning or lens_correction") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -795,4 +795,30 @@ TEST(filter_hdr_toning_compresses_and_keeps_detail) {
     return hi - lo;
   };
   CHECK(spread(out) >= spread(img));
+}
+
+TEST(filter_lens_correction_vignette_and_distortion) {
+  const int w = 80;
+  const int h = 60;
+  Bytes grey(static_cast<std::size_t>(w) * h * 4, 160);
+  for (std::size_t i = 3; i < grey.size(); i += 4) {
+    grey[i] = 255;
+  }
+  Raster r = raster_of(w, h, grey);
+  FilterParams v;
+  v.kind = FilterKind::LensCorrection;
+  v.lens = {0.0, 0.0, 0.0, -100.0, 0.0, 100.0};
+  apply_filter(r, v, fpool());
+  const Bytes vig = pixels_of(r);
+  auto at = [&](const Bytes &px, int x, int y, int c) { return +px[(static_cast<std::size_t>(y) * w + x) * 4 + c]; };
+  CHECK(std::abs(at(vig, 40, 30, 0) - 160) <= 2);
+  CHECK(at(vig, 1, 1, 0) < 40);
+  Raster d = raster_of(w, h, grey);
+  FilterParams dist;
+  dist.kind = FilterKind::LensCorrection;
+  dist.lens = {100.0, 0.0, 0.0, 0.0, 50.0, 100.0};
+  apply_filter(d, dist, fpool());
+  const Bytes out = pixels_of(d);
+  CHECK_EQ(at(out, 40, 30, 3), 255);
+  CHECK(at(out, 0, 0, 3) < 255);
 }

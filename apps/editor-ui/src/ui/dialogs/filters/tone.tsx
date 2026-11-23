@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import { useSticky } from '../../../core/sticky.ts'
-import type { FilterPreview, HdrSetting, RawSetting } from '../../../core/types.ts'
+import type { FilterPreview, HdrSetting, LensSetting, RawSetting } from '../../../core/types.ts'
 import { Field, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
@@ -173,6 +173,73 @@ export function HdrToningDialog() {
                 step={r.step ?? 1}
                 format={(v) => `${r.step ? v.toFixed(2) : v}${r.unit ?? ''}`}
                 onChange={(v) => setHdr({ ...hdr, [r.key]: v })}
+                width={200}
+              />
+            </Field>
+          ))}
+        </Fragment>
+      ))}
+    </FilterDialog>
+  )
+}
+
+interface LensRow {
+  readonly key: LensSetting
+  readonly label: string
+  readonly min: number
+  readonly max: number
+  readonly unit?: string
+}
+
+const LENS_GROUPS: ReadonlyArray<{ title: string; rows: readonly LensRow[] }> = [
+  { title: 'Geometric Distortion', rows: [{ key: 'distortion', label: 'Remove Distortion:', min: -100, max: 100 }] },
+  {
+    title: 'Chromatic Aberration',
+    rows: [
+      { key: 'red_cyan', label: 'Fix Red/Cyan Fringe:', min: -100, max: 100 },
+      { key: 'blue_yellow', label: 'Fix Blue/Yellow Fringe:', min: -100, max: 100 },
+    ],
+  },
+  {
+    title: 'Vignette',
+    rows: [
+      { key: 'vignette', label: 'Amount:', min: -100, max: 100 },
+      { key: 'midpoint', label: 'Midpoint:', min: 0, max: 100 },
+    ],
+  },
+  {
+    title: 'Transform',
+    rows: [
+      { key: 'angle', label: 'Angle:', min: -180, max: 180, unit: '°' },
+      { key: 'scale', label: 'Scale:', min: 50, max: 150, unit: '%' },
+    ],
+  },
+]
+
+const LENS_DEFAULTS: Record<LensSetting, number> = { distortion: 0, red_cyan: 0, blue_yellow: 0, vignette: 0, midpoint: 50, scale: 100, angle: 0 }
+
+export function LensCorrectionDialog() {
+  const s = useSticky()
+  const [lens, setLens] = s<Record<LensSetting, number>>(LENS_DEFAULTS)
+  const [preview, setPreview] = s(true)
+  const filter: FilterPreview = { kind: 'lens_correction', radius: 1, lens }
+  const changed = (Object.keys(LENS_DEFAULTS) as LensSetting[]).some((k) => lens[k] !== LENS_DEFAULTS[k])
+  const ok = useWorkerPreview(filter, preview, changed, 250)
+  useEnter(ok)
+  useCancel(close)
+  return (
+    <FilterDialog title="Lens Correction" preview={preview} setPreview={setPreview} ok={ok}>
+      {LENS_GROUPS.map((g) => (
+        <Fragment key={g.title}>
+          <span className="dialog-section">{g.title}</span>
+          {g.rows.map((r) => (
+            <Field key={r.key} label={r.label}>
+              <Slider
+                value={lens[r.key]}
+                min={r.min}
+                max={r.max}
+                format={(v) => `${v}${r.unit ?? ''}`}
+                onChange={(v) => setLens({ ...lens, [r.key]: v })}
                 width={200}
               />
             </Field>

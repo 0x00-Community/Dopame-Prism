@@ -34,6 +34,17 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       }
     }
   }
+  if (p.kind == FilterKind::LensCorrection) {
+    static const char *kKeys[6] = {"distortion", "red_cyan", "blue_yellow", "vignette", "midpoint", "scale"};
+    static const double kLo[6] = {-100, -100, -100, -100, 0, 50};
+    static const double kHi[6] = {100, 100, 100, 100, 100, 150};
+    for (std::size_t i = 0; i < 6; ++i) {
+      if (has_field(args, kKeys[i])) {
+        p.lens[i] = get_number_in(args, kKeys[i], kLo[i], kHi[i]);
+      }
+    }
+    p.angle = has_field(args, "angle") ? get_number_in(args, "angle", -360, 360) : 0.0;
+  }
   if (p.kind == FilterKind::HdrToning) {
     static const char *kKeys[7] = {"radius", "strength", "gamma", "exposure", "detail", "shadow", "highlight"};
     static const double kLo[7] = {1, 0.1, 0.1, -5, -100, -100, -100};
@@ -187,7 +198,7 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::LensFlare || p.kind == FilterKind::TiltShift || p.kind == FilterKind::IrisBlur ||
       p.kind == FilterKind::FieldBlur || p.kind == FilterKind::CameraRaw || p.kind == FilterKind::SmartSharpen ||
       p.kind == FilterKind::ReduceNoise || p.kind == FilterKind::ColorHalftone || p.kind == FilterKind::OilPaint ||
-      p.kind == FilterKind::HdrToning) {
+      p.kind == FilterKind::HdrToning || p.kind == FilterKind::LensCorrection) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

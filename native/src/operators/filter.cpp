@@ -76,7 +76,7 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-const NameEntry<FilterKind> kFilterKindNames[51] = {
+const NameEntry<FilterKind> kFilterKindNames[52] = {
     {"gaussian_blur", FilterKind::GaussianBlur},
     {"unsharp_mask", FilterKind::UnsharpMask},
     {"add_noise", FilterKind::AddNoise},
@@ -128,6 +128,7 @@ const NameEntry<FilterKind> kFilterKindNames[51] = {
     {"color_halftone", FilterKind::ColorHalftone},
     {"oil_paint", FilterKind::OilPaint},
     {"hdr_toning", FilterKind::HdrToning},
+    {"lens_correction", FilterKind::LensCorrection},
 };
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
@@ -209,6 +210,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::OilPaint) {
     return apply_oil_paint(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::LensCorrection) {
+    return apply_lens_correction(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::HdrToning) {
     return apply_hdr_toning(raster, params, pool, selection);

@@ -54,6 +54,7 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
     channel3: f.screen?.[2] ?? 90,
   }),
   hdr_toning: (f) => ({ kind: 'hdr_toning', ...(f.hdr ?? {}) }),
+  lens_correction: (f) => ({ kind: 'lens_correction', ...(f.lens ?? {}) }),
   oil_paint: (f) => ({
     kind: 'oil_paint',
     stylization: f.oil?.stylization ?? 2.5,

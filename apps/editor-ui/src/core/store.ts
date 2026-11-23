@@ -186,6 +186,7 @@ export interface AppState {
     | 'matchColor'
     | 'applyImage'
     | 'hdrToning'
+    | 'lensCorrection'
     | 'oilPaint'
     | 'wind'
     | 'offset'

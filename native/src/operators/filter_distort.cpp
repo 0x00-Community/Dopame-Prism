@@ -52,6 +52,86 @@ IRect apply_offset(Raster &raster, const FilterParams &params, ThreadPool &pool,
                           });
 }
 
+IRect apply_lens_correction(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  IRect region = canvas;
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const Raster source = raster;
+  const float cx = static_cast<float>(canvas.w) * 0.5f;
+  const float cy = static_cast<float>(canvas.h) * 0.5f;
+  const float norm = std::hypot(cx, cy);
+  const float k = static_cast<float>(params.lens[0] / 100.0) * 0.3f;
+  const float scales[3] = {1.0f + static_cast<float>(params.lens[1] / 100.0) * 0.01f, 1.0f,
+                           1.0f + static_cast<float>(params.lens[2] / 100.0) * 0.01f};
+  const float vignette = static_cast<float>(params.lens[3] / 100.0);
+  const float mid = static_cast<float>(params.lens[4] / 100.0);
+  const float zoom = static_cast<float>(params.lens[5] / 100.0);
+  const float a = static_cast<float>(params.angle) * 3.14159265358979323846f / 180.0f;
+  const float ca = std::cos(a);
+  const float sa = std::sin(a);
+  auto texel = [&](int x, int y, float *out) {
+    const std::uint8_t *p = x >= 0 && y >= 0 && x < canvas.w && y < canvas.h ? source.pixel(x, y) : nullptr;
+    if (!p) {
+      out[0] = out[1] = out[2] = out[3] = 0.0f;
+      return;
+    }
+    const float al = unorm8(p[3]);
+    out[0] = unorm8(p[0]) * al;
+    out[1] = unorm8(p[1]) * al;
+    out[2] = unorm8(p[2]) * al;
+    out[3] = al;
+  };
+  auto bilinear = [&](float sx, float sy, float *acc) {
+    const float fx = sx - 0.5f;
+    const float fy = sy - 0.5f;
+    const float x0 = std::floor(fx);
+    const float y0 = std::floor(fy);
+    const float ax = fx - x0;
+    const float ay = fy - y0;
+    float t[4][4];
+    texel(static_cast<int>(x0), static_cast<int>(y0), t[0]);
+    texel(static_cast<int>(x0) + 1, static_cast<int>(y0), t[1]);
+    texel(static_cast<int>(x0), static_cast<int>(y0) + 1, t[2]);
+    texel(static_cast<int>(x0) + 1, static_cast<int>(y0) + 1, t[3]);
+    for (int c = 0; c < 4; ++c) {
+      const float top = t[0][c] + (t[1][c] - t[0][c]) * ax;
+      const float bottom = t[2][c] + (t[3][c] - t[2][c]) * ax;
+      acc[c] = top + (bottom - top) * ay;
+    }
+  };
+  return run_pixel_filter(raster, source, region, pool, selection,
+                          [&](int x, int y, const std::uint8_t *, float *filtered) {
+                            const float qx0 = (static_cast<float>(x) + 0.5f - cx) / norm;
+                            const float qy0 = (static_cast<float>(y) + 0.5f - cy) / norm;
+                            const float qx = (qx0 * ca + qy0 * sa) / zoom;
+                            const float qy = (-qx0 * sa + qy0 * ca) / zoom;
+                            const float d = 1.0f + k * (qx * qx + qy * qy);
+                            float out[3] = {0, 0, 0};
+                            float alpha = 0.0f;
+                            for (int c = 0; c < 3; ++c) {
+                              const float s = d * scales[c];
+                              float acc[4];
+                              bilinear(cx + qx * s * norm, cy + qy * s * norm, acc);
+                              out[c] = acc[3] > 0.0f ? acc[c] / acc[3] : 0.0f;
+                              if (c == 1) {
+                                alpha = acc[3];
+                              }
+                            }
+                            const float r = std::sqrt(qx0 * qx0 + qy0 * qy0);
+                            const float t = std::clamp((r - mid) / std::max(1e-3f, 1.0f - mid), 0.0f, 1.0f);
+                            const float v = 1.0f + vignette * t * t * (3.0f - 2.0f * t);
+                            for (int c = 0; c < 3; ++c) {
+                              filtered[c] = std::clamp(out[c] * v, 0.0f, 1.0f);
+                            }
+                            filtered[3] = alpha;
+                          });
+}
+
 IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   IRect region = intersect(params.box, canvas);
