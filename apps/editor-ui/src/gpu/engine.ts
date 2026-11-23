@@ -9,6 +9,7 @@ import { union, clipRect, intersect } from '../core/rect.ts'
 import type { GpuEngine } from './device.ts'
 import { grayOf, strokeCode, strokeColor, adjustUniform } from './uniforms.ts'
 import { encodeProbe, logProbe, type Probe, readAtlas, readTexture } from './readback.ts'
+import { PageStreamer, toBase } from './pageStreamer.ts'
 
 export { GpuEngine } from './device.ts'
 
@@ -16,7 +17,6 @@ const META_STRIDE = 192
 const PREVIEW_LUT = 3 * 256
 const STROKE_PAGE_BYTES = 256 * 256 * 4
 const STROKE_PAGES_INITIAL = 16
-const LOAD_LANES = 6
 const MAX_LEVEL = 4
 const REGION_MARGIN = 0.25
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
@@ -35,12 +35,7 @@ export class DocGpu implements DisplayBackend {
   readonly #masks: PageAtlas
   readonly #levels: GPUBuffer
   #frame = 1
-  #loader: PageLoader | null = null
-  #onLoaded: () => void = () => {}
-  readonly #inflight = new Map<string, Promise<void>>()
-  readonly #generation = new Map<string, number>()
-  #queued: Array<{ key: string; run: () => Promise<void> }> = []
-  #running = 0
+  readonly #pages: PageStreamer
   #float: FloatMove | null = null
   #hidden: string | null = null
   #capacity: number
@@ -104,6 +99,12 @@ export class DocGpu implements DisplayBackend {
     this.#compositeUniform = uniform('composite', COMPOSITE_PARAMS.size)
     this.#bakeUniform = uniform('bake', 80)
     this.#viewUniform = uniform('view', 192)
+    this.#pages = new PageStreamer({
+      atlas: (kind) => this.#atlas(kind),
+      slot: (id) => this.#slots.get(id),
+      slotOf: (id) => this.slotOf(id),
+      markDirty: (rect) => this.markDirty(rect),
+    })
   }
 
   get memoryBytes(): number {
@@ -115,12 +116,11 @@ export class DocGpu implements DisplayBackend {
   }
 
   get levelPages(): { layers: number; masks: number; inflight: number } {
-    return { layers: this.#layers.levelPagesInUse, masks: this.#masks.levelPagesInUse, inflight: this.#inflight.size }
+    return { layers: this.#layers.levelPagesInUse, masks: this.#masks.levelPagesInUse, inflight: this.#pages.inflight }
   }
 
   setLoader(loader: PageLoader, onLoaded: () => void): void {
-    this.#loader = loader
-    this.#onLoaded = onLoaded
+    this.#pages.setLoader(loader, onLoaded)
   }
 
   #idOf(slot: number): string | null {
@@ -132,79 +132,12 @@ export class DocGpu implements DisplayBackend {
     return kind === 'mask' ? this.#masks : this.#layers
   }
 
-  #request(id: string, kind: PageKind, level: number, tx: number, ty: number): Promise<void> {
-    const key = `${kind}:${id}:${level}:${tx}:${ty}`
-    const existing = this.#inflight.get(key)
-    if (existing) return existing
-    const loader = this.#loader
-    if (!loader || this.#disposed) return Promise.resolve()
-    const gen = this.#generation.get(`${kind}:${id}`) ?? 0
-    let settle: () => void = () => {}
-    const done = new Promise<void>((resolve) => (settle = resolve))
-    this.#inflight.set(key, done)
-    const run = async () => {
-      try {
-        if (this.#disposed) return
-        const g = this.#atlas(kind).geometry
-        const rect = { x: tx * TILE, y: ty * TILE, w: Math.min(TILE, g.width[level]! - tx * TILE), h: Math.min(TILE, g.height[level]! - ty * TILE) }
-        const bytes = await loader(id, kind, level, rect)
-        if (this.#disposed) return
-        const slot = this.#slots.get(id)
-        if (!bytes || slot === undefined || (this.#generation.get(`${kind}:${id}`) ?? 0) !== gen) return
-        const atlas = this.#atlas(kind)
-        if (atlas.entry(slot, level, tx, ty) !== 0xffffffff) return
-        atlas.write(slot, rect, bytes, rect.w * atlas.bpp, g.width[level]!, g.height[level]!, level)
-        this.#loadedBytes += bytes.byteLength
-        this.markDirty(this.#toBase(rect, level))
-        this.#onLoaded()
-      } finally {
-        this.#inflight.delete(key)
-        settle()
-      }
-    }
-    this.#queued.push({ key, run })
-    this.#pump()
-    return done
+  warm(ids: readonly string[]): Promise<void> {
+    return this.#pages.warm(ids)
   }
 
-  #pump(): void {
-    while (this.#running < LOAD_LANES && this.#queued.length) {
-      const job = this.#queued.shift()!
-      this.#running++
-      void job
-        .run()
-        .catch((error: unknown) => console.log(`[gpu] page load: ${String(error)}`))
-        .finally(() => {
-          this.#running--
-          this.#pump()
-        })
-    }
-  }
-
-  #loadedBytes = 0
-
-  async warm(ids: readonly string[]): Promise<void> {
-    const level = LEVELS - 1
-    const g = this.#layers.geometry
-    const waits: Promise<void>[] = []
-    for (const id of ids) {
-      const slot = this.slotOf(id)
-      for (const t of this.#layers.touch(slot, level, { x: 0, y: 0, w: g.width[level]!, h: g.height[level]! })) waits.push(this.#request(id, 'pixels', level, t.tx, t.ty))
-    }
-    await Promise.all(waits)
-  }
-
-  async settle(): Promise<number> {
-    const start = this.#loadedBytes
-    this.#onLoaded()
-    await new Promise((r) => setTimeout(r, 0))
-    while (this.#inflight.size > 0 || this.#queued.length > 0) await Promise.all([...this.#inflight.values()])
-    return this.#loadedBytes - start
-  }
-
-  #toBase(rect: Rect, level: number): Rect {
-    const n = 2 ** level
-    return { x: rect.x * n, y: rect.y * n, w: rect.w * n, h: rect.h * n }
+  settle(): Promise<number> {
+    return this.#pages.settle()
   }
 
   #residency(): void {
@@ -215,7 +148,9 @@ export class DocGpu implements DisplayBackend {
     this.#masks.frame = this.#frame
     const rect = this.#visible
     const cloneId = this.#strokeStyle?.cloneId
-    if (cloneId) for (const t of this.#layers.touch(this.slotOf(cloneId), region.level, rect)) void this.#request(cloneId, 'pixels', region.level, t.tx, t.ty)
+    if (cloneId) {
+      for (const t of this.#layers.touch(this.slotOf(cloneId), region.level, rect)) void this.#pages.request(cloneId, 'pixels', region.level, t.tx, t.ty)
+    }
     for (const meta of this.#order) {
       const op = meta.op ?? 'layer'
       if (!meta.visible || (op !== 'layer' && op !== 'adjust' && op !== 'quickmask' && !(op === 'end' && meta.mask))) continue
@@ -224,36 +159,26 @@ export class DocGpu implements DisplayBackend {
       const transformed = this.#transforms.has(meta.id)
       const want = transformed ? { x: 0, y: 0, w: this.#layers.geometry.width[region.level]!, h: this.#layers.geometry.height[region.level]! } : rect
       if (op === 'layer') {
-        for (const t of this.#layers.touch(slot, region.level, want)) void this.#request(meta.id, 'pixels', region.level, t.tx, t.ty)
-        this.#layers.touch(slot, LEVELS - 1, levelRect(this.#toBase(want, region.level), LEVELS - 1))
+        for (const t of this.#layers.touch(slot, region.level, want)) void this.#pages.request(meta.id, 'pixels', region.level, t.tx, t.ty)
+        this.#layers.touch(slot, LEVELS - 1, levelRect(toBase(want, region.level), LEVELS - 1))
       }
       const filter = this.#filter.target
       if (op === 'layer' && filter?.id === meta.id) {
         const plan = kindPlan(filter.params, region.level) ?? filterPlan(filter.params.radius, region.level)
         const margin = plan.taps * 2 ** (plan.level - region.level)
         const around = { x: want.x - margin, y: want.y - margin, w: want.w + 2 * margin, h: want.h + 2 * margin }
-        const rect = levelRect(this.#toBase(around, region.level), plan.level)
-        for (const t of this.#layers.touch(slot, plan.level, rect)) void this.#request(meta.id, 'pixels', plan.level, t.tx, t.ty)
+        const rect = levelRect(toBase(around, region.level), plan.level)
+        for (const t of this.#layers.touch(slot, plan.level, rect)) void this.#pages.request(meta.id, 'pixels', plan.level, t.tx, t.ty)
       }
-      if (meta.mask) for (const t of this.#masks.touch(slot, region.level, want)) void this.#request(meta.id, 'mask', region.level, t.tx, t.ty)
+      if (meta.mask) for (const t of this.#masks.touch(slot, region.level, want)) void this.#pages.request(meta.id, 'mask', region.level, t.tx, t.ty)
     }
     this.#layers.trim()
     this.#masks.trim()
   }
 
-  #resident(kind: PageKind, id: string, rect: Rect): Promise<void> {
-    const slot = this.#slots.get(id)
-    if (slot === undefined) return Promise.resolve()
-    const atlas = this.#atlas(kind)
-    const missing = atlas.touch(slot, 0, rect)
-    atlas.pin(slot, rect)
-    return Promise.all(missing.map((t) => this.#request(id, kind, 0, t.tx, t.ty))).then(() => undefined)
-  }
-
   invalidate(id: string, rect: Rect, bounds: Rect | null, kind: PageKind = 'pixels'): void {
     const slot = this.slotOf(id)
-    const key = `${kind}:${id}`
-    this.#generation.set(key, (this.#generation.get(key) ?? 0) + 1)
+    this.#pages.invalidate(kind, id)
     this.#atlas(kind).markMissing(slot, rect, bounds)
     this.markDirty(rect)
   }
@@ -280,7 +205,7 @@ export class DocGpu implements DisplayBackend {
     const atlas = this.#atlas(kind)
     const g = atlas.geometry
     atlas.write(this.slotOf(id), rect, bytes, rect.w * atlas.bpp, g.width[level]!, g.height[level]!, level)
-    this.markDirty(this.#toBase(rect, level))
+    this.markDirty(toBase(rect, level))
   }
 
   dropLevels(id: string, rect: Rect, keep: readonly number[], kind: PageKind = 'pixels'): void {
@@ -398,6 +323,7 @@ export class DocGpu implements DisplayBackend {
   destroy(): void {
     if (this.#disposed) return
     this.#disposed = true
+    this.#pages.dispose()
     this.#lut.destroy()
     this.#stampUniform.destroy()
     this.#compositeUniform.destroy()
@@ -800,9 +726,9 @@ export class DocGpu implements DisplayBackend {
       },
     }
     this.#pendingBake = job
-    if (rect && id) await this.#resident(stroke.target === 'mask' ? 'mask' : 'pixels', id, rect)
+    if (rect && id) await this.#pages.resident(stroke.target === 'mask' ? 'mask' : 'pixels', id, rect)
     const source = rect && id ? (focusHalo(stroke, rect, this.width, this.height) ?? (stroke.cloneOffset ? cloneSourceRect(rect, stroke.cloneOffset, this.width, this.height) : null)) : null
-    if (source && id) await this.#resident('pixels', stroke.cloneId ?? id, source)
+    if (source && id) await this.#pages.resident('pixels', stroke.cloneId ?? id, source)
     const out = job.run()
     if (this.#pendingBake === job) this.#pendingBake = null
     return out
@@ -986,7 +912,7 @@ export class DocGpu implements DisplayBackend {
             const part = intersect(b, region)
             if (part.w > 0 && part.h > 0) need = union(need, part) ?? need
           }
-          smudge.wait = this.#resident('pixels', this.#activeId, need).finally(() => {
+          smudge.wait = this.#pages.resident('pixels', this.#activeId, need).finally(() => {
             smudge.wait = null
             this.markDirty(need)
           })
@@ -1306,8 +1232,8 @@ export class DocGpu implements DisplayBackend {
     for (const meta of this.#order) {
       const slot = this.#slots.get(meta.id)
       if (slot === undefined || !meta.visible) continue
-      if (meta.op !== 'end') for (const t of this.#layers.touch(slot, 0, rect)) loads.push(this.#request(meta.id, 'pixels', 0, t.tx, t.ty))
-      if (meta.mask) for (const t of this.#masks.touch(slot, 0, rect)) loads.push(this.#request(meta.id, 'mask', 0, t.tx, t.ty))
+      if (meta.op !== 'end') for (const t of this.#layers.touch(slot, 0, rect)) loads.push(this.#pages.request(meta.id, 'pixels', 0, t.tx, t.ty))
+      if (meta.mask) for (const t of this.#masks.touch(slot, 0, rect)) loads.push(this.#pages.request(meta.id, 'mask', 0, t.tx, t.ty))
     }
     await Promise.all(loads)
     this.#sync()
