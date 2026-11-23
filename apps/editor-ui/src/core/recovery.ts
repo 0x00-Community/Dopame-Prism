@@ -1,7 +1,7 @@
 import { viewport } from './actions/internal.ts'
 import { fit } from './actions/view.ts'
 import { displayFactory } from './actions/documents.ts'
-import { call, onWorkerLost } from './rpc.ts'
+import { call, onDocumentCheck, onWorkerLost } from './rpc.ts'
 import { DocumentSession } from './session.ts'
 import { store } from './store.ts'
 import type { JournalEntry, Snapshot } from './types.ts'
@@ -51,6 +51,7 @@ export function recoverOpenDocuments(): Promise<void> {
 }
 
 export function watchWorker(): void {
+  onDocumentCheck((id) => store.state.docs.some((d) => d.id === id))
   onWorkerLost(() => void recoverOpenDocuments())
 }
 

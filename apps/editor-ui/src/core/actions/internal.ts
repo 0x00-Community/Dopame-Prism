@@ -1,5 +1,5 @@
 import { effectiveLocks, positionLocked } from '../layerTree.ts'
-import type { DocumentSession } from '../session.ts'
+import { DocumentClosed, type DocumentSession } from '../session.ts'
 import { store } from '../store.ts'
 import type { EditOp } from '../ops.ts'
 import type { LayerNode, LockName } from '../types.ts'
@@ -9,6 +9,7 @@ export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 function report(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)
   console.log(`[editor] ${message}`)
+  if (error instanceof DocumentClosed) return
   store.set({ status: message })
 }
 

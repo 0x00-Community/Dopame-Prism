@@ -8,6 +8,13 @@ import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat
 import { GoldenDiff } from './golden.ts'
 import { type Thumb, unionRect, runLimited, boxThumb, firstRegion } from './sessionUtil.ts'
 
+
+export class DocumentClosed extends Error {
+  constructor(id: string) {
+    super(`document ${id} is closed`)
+  }
+}
+
 export type { Thumb } from './sessionUtil.ts'
 
 export interface CommitOptions {
@@ -59,6 +66,7 @@ export class DocumentSession {
   readonly #local = new Map<string, number>()
   #listeners = new Set<() => void>()
   #thumbTimer: ReturnType<typeof setTimeout> | null = null
+  #closed = false
   #thumbWanted = new Set<string>()
   version = 0
 
@@ -324,9 +332,10 @@ export class DocumentSession {
   // Channels panel thumbnails: the composite and each alpha channel, read at a coarse
   // level and boxed down to 64 px.
   requestChannelThumbs(): void {
-    if (this.#channelsTimer) return
+    if (this.#channelsTimer || this.#closed) return
     this.#channelsTimer = setTimeout(() => {
       this.#channelsTimer = null
+      if (this.#closed) return
       void this.#channelThumbs().then(() => this.changed())
     }, 200)
   }
@@ -367,6 +376,7 @@ export class DocumentSession {
   commit(label: string, operations: EditOp[], options: CommitOptions = {}): Promise<Receipt> {
     if (options.localLayer) this.#local.set(options.localLayer, (this.#local.get(options.localLayer) ?? 0) + 1)
     const run = async () => {
+      this.#ensureOpen()
       const t0 = performance.now()
       const transaction = {
         schema_version: '1.0',
@@ -409,6 +419,7 @@ export class DocumentSession {
 
   #step(method: 'edit.undo' | 'edit.redo'): Promise<Receipt | null> {
     const run = async () => {
+      this.#ensureOpen()
       if (method === 'edit.undo' && this.historyCursor <= 0) return null
       if (method === 'edit.redo' && this.historyCursor >= this.history.length) return null
       const reply = await call<Receipt>(method, { document_id: this.id, expected_revision: this.snapshot.revision }, { idempotencyKey: newId(method) })
@@ -421,6 +432,7 @@ export class DocumentSession {
   }
 
   async #apply(receipt: Receipt, options: CommitOptions = {}): Promise<void> {
+    if (this.#closed) return
     const t0 = performance.now()
     if (receipt.snapshot.width !== this.snapshot.width || receipt.snapshot.height !== this.snapshot.height) return this.#reshape(receipt)
     const local = options.localLayer
@@ -611,10 +623,12 @@ export class DocumentSession {
   }
 
   #requestThumbs(ids: readonly string[]): void {
+    if (this.#closed) return
     for (const id of ids) this.#thumbWanted.add(id)
     if (this.#thumbTimer) return
     this.#thumbTimer = setTimeout(() => {
       this.#thumbTimer = null
+      if (this.#closed) return
       const wanted = [...this.#thumbWanted]
       this.#thumbWanted.clear()
       void Promise.all(wanted.map((id) => this.#thumb(id))).then(() => this.changed())
@@ -676,8 +690,24 @@ export class DocumentSession {
     return reply.result
   }
 
+  get closed(): boolean {
+    return this.#closed
+  }
+
+  #ensureOpen(): void {
+    if (this.#closed) throw new DocumentClosed(this.id)
+  }
+
   close(): void {
-    void call('document.close', { document_id: this.id }).catch(() => undefined)
+    if (this.#closed) return
+    this.#closed = true
+    if (this.#thumbTimer) clearTimeout(this.#thumbTimer)
+    if (this.#channelsTimer) clearTimeout(this.#channelsTimer)
+    this.#thumbTimer = null
+    this.#channelsTimer = null
+    this.#thumbWanted.clear()
+    const id = this.id
+    void this.#queue.then(() => call('document.close', { document_id: id })).catch(() => undefined)
     this.display.destroy()
   }
 }

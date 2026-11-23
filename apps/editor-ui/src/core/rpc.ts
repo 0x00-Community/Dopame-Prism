@@ -27,9 +27,14 @@ export interface CallOptions {
 }
 
 let workerLost: () => void = () => {}
+let documentOpen: (id: string) => boolean = () => true
 
 export function onWorkerLost(handler: () => void): void {
   workerLost = handler
+}
+
+export function onDocumentCheck(check: (id: string) => boolean): void {
+  documentOpen = check
 }
 
 const encoder = new TextEncoder()
@@ -69,7 +74,8 @@ export async function call<T>(method: string, payload: Record<string, unknown>, 
   perf.span('rpc', method, totalMs, { traceId, workerMs, backendMs, bytesIn: body.byteLength, bytesOut: buffer.byteLength })
   if (!reply.ok) {
     const message = reply.error?.message ?? 'unknown error'
-    if (/worker exited/.test(message) || (reply.error?.code === 'NOT_FOUND' && /^document \S+ not found$/.test(message))) workerLost()
+    const missing = reply.error?.code === 'NOT_FOUND' ? /^document (\S+) not found$/.exec(message) : null
+    if (/worker exited/.test(message) || (missing && documentOpen(missing[1]!))) workerLost()
     throw new RpcError(reply.error?.code ?? 'INTERNAL_ERROR', message, reply.error?.retryable)
   }
   return { result: reply.result as T, bin: buffer.subarray(4 + jsonLength), totalMs, workerMs, backendMs }

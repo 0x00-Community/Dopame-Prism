@@ -27,6 +27,17 @@ interface PendingStamp {
   rect: Rect | null
 }
 
+async function mapRead<T>(buffer: GPUBuffer, read: (bytes: Uint8Array) => T): Promise<T> {
+  try {
+    await buffer.mapAsync(GPUMapMode.READ)
+    const value = read(new Uint8Array(buffer.getMappedRange()))
+    buffer.unmap()
+    return value
+  } finally {
+    buffer.destroy()
+  }
+}
+
 export class DocGpu implements DisplayBackend {
   readonly kind = 'gpu' as const
   readonly engine: GpuEngine
@@ -56,6 +67,7 @@ export class DocGpu implements DisplayBackend {
   #strokePages = 0
   #strokeDirty = false
   #lut: GPUBuffer
+  #disposed = false
   // Curves adjustment layers: id → first entry of the layer's 256-entry block in #lut
   // (block 0 is the destructive preview's).
   #layerLuts = new Map<string, number>()
@@ -139,16 +151,18 @@ export class DocGpu implements DisplayBackend {
     const existing = this.#inflight.get(key)
     if (existing) return existing
     const loader = this.#loader
-    if (!loader) return Promise.resolve()
+    if (!loader || this.#disposed) return Promise.resolve()
     const gen = this.#generation.get(`${kind}:${id}`) ?? 0
     let settle: () => void = () => {}
     const done = new Promise<void>((resolve) => (settle = resolve))
     this.#inflight.set(key, done)
     const run = async () => {
       try {
+        if (this.#disposed) return
         const g = this.#atlas(kind).geometry
         const rect = { x: tx * TILE, y: ty * TILE, w: Math.min(TILE, g.width[level]! - tx * TILE), h: Math.min(TILE, g.height[level]! - ty * TILE) }
         const bytes = await loader(id, kind, level, rect)
+        if (this.#disposed) return
         const slot = this.#slots.get(id)
         if (!bytes || slot === undefined || (this.#generation.get(`${kind}:${id}`) ?? 0) !== gen) return
         const atlas = this.#atlas(kind)
@@ -171,10 +185,13 @@ export class DocGpu implements DisplayBackend {
     while (this.#running < LOAD_LANES && this.#queued.length) {
       const job = this.#queued.shift()!
       this.#running++
-      void job.run().finally(() => {
-        this.#running--
-        this.#pump()
-      })
+      void job
+        .run()
+        .catch((error: unknown) => console.log(`[gpu] page load: ${String(error)}`))
+        .finally(() => {
+          this.#running--
+          this.#pump()
+        })
     }
   }
 
@@ -389,7 +406,24 @@ export class DocGpu implements DisplayBackend {
     this.#canvas = canvas
   }
 
+  get disposed(): boolean {
+    return this.#disposed
+  }
+
   destroy(): void {
+    if (this.#disposed) return
+    this.#disposed = true
+    this.#lut.destroy()
+    this.#stampUniform.destroy()
+    this.#compositeUniform.destroy()
+    this.#bakeUniform.destroy()
+    this.#viewUniform.destroy()
+    this.#smudge?.accum.destroy()
+    this.#smudge = null
+    for (const b of this.#retired) b.destroy()
+    this.#retired = []
+    for (const t of this.#retiredTextures) t.destroy()
+    this.#retiredTextures = []
     this.#layers.destroy()
     this.#masks.destroy()
     this.#levels.destroy()
@@ -435,12 +469,11 @@ export class DocGpu implements DisplayBackend {
     const absent = slot === undefined ? [rect] : atlas.copyOut(slot, rect, this.width, this.height, (src, at, size) =>
       encoder.copyTextureToBuffer(src, { buffer, offset: at.y * bytesPerRow + at.x * bpp, bytesPerRow, rowsPerImage: size.height }, size))
     device.queue.submit([encoder.finish()])
-    await buffer.mapAsync(GPUMapMode.READ)
-    const mapped = new Uint8Array(buffer.getMappedRange())
-    const out = new Uint8Array(rect.w * rect.h * bpp)
-    for (let y = 0; y < rect.h; y++) out.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * bpp), y * rect.w * bpp)
-    buffer.unmap()
-    buffer.destroy()
+    const out = await mapRead(buffer, (mapped) => {
+      const rows = new Uint8Array(rect.w * rect.h * bpp)
+      for (let y = 0; y < rect.h; y++) rows.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * bpp), y * rect.w * bpp)
+      return rows
+    })
     const fill = slot === undefined ? atlas.fill : atlas.fillOf(slot)
     if (fill !== 0) {
       for (const r of absent) {
@@ -635,13 +668,11 @@ export class DocGpu implements DisplayBackend {
     const encoder = device.createCommandEncoder({ label: 'texture readback' })
     encoder.copyTextureToBuffer({ texture, origin: { x: rect.x, y: rect.y } }, { buffer, bytesPerRow, rowsPerImage: rect.h }, { width: rect.w, height: rect.h })
     this.#submit(encoder)
-    await buffer.mapAsync(GPUMapMode.READ)
-    const mapped = new Uint8Array(buffer.getMappedRange())
-    const out = new Uint8Array(rect.w * rect.h * 4)
-    for (let y = 0; y < rect.h; y++) out.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * 4), y * rect.w * 4)
-    buffer.unmap()
-    buffer.destroy()
-    return out
+    return mapRead(buffer, (mapped) => {
+      const out = new Uint8Array(rect.w * rect.h * 4)
+      for (let y = 0; y < rect.h; y++) out.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + rect.w * 4), y * rect.w * 4)
+      return out
+    })
   }
 
   bakeAdjust(id: string, rect: Rect, adj: Adjustment): void {
@@ -1259,6 +1290,7 @@ export class DocGpu implements DisplayBackend {
   }
 
   frame(view: ViewState): void {
+    if (this.#disposed) return
     const context = this.#context
     const canvas = this.#canvas
     if (!context || !canvas || canvas.width === 0 || canvas.height === 0) return
@@ -1335,10 +1367,7 @@ export class DocGpu implements DisplayBackend {
   }
 
   async #logProbe(probe: { buffer: GPUBuffer; frame: number; filter: boolean }): Promise<void> {
-    await probe.buffer.mapAsync(GPUMapMode.READ)
-    const rgba = [...new Uint8Array(probe.buffer.getMappedRange(), 0, 4)]
-    probe.buffer.unmap()
-    probe.buffer.destroy()
+    const rgba = await mapRead(probe.buffer, (mapped) => [...mapped.subarray(0, 4)])
     console.log(`[probe] ${JSON.stringify({ frame: probe.frame, t: Math.round(performance.now()), rgba, filter: probe.filter })}`)
   }
 
