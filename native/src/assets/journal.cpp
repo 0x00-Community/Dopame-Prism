@@ -1,6 +1,7 @@
 #include "editor/journal.hpp"
 
 #include "editor/status.hpp"
+#include "editor/temp_file.hpp"
 
 #include <cerrno>
 #include <cstring>
@@ -143,33 +144,32 @@ void sync_dir(const std::string &dir) {
 void Journal::compact(const std::string &document_id, const std::string &line, const std::vector<PackBlob> &blobs) {
   const std::string wal = path_for(document_id);
   const std::string pack = pack_path(document_id);
-  const std::string wal_tmp = wal + ".tmp";
-  const std::string pack_tmp = pack + ".tmp";
+  TempFile wal_tmp(wal + ".tmp");
+  TempFile pack_tmp(pack + ".tmp");
   auto write_file = [&](const std::string &path, auto &&body) {
     UniqueFd fd(::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
     if (!fd || !body(fd.get()) || !sync(fd.get())) {
       const int saved = errno;
-      ::unlink(path.c_str());
       fail(StatusCode::InternalError, "journal: checkpoint write failed for " + path + ": " + std::strerror(saved));
     }
   };
-  write_file(pack_tmp, [&](int fd) { return write_blobs(fd, blobs); });
-  write_file(wal_tmp, [&](int fd) {
+  write_file(pack_tmp.path(), [&](int fd) { return write_blobs(fd, blobs); });
+  write_file(wal_tmp.path(), [&](int fd) {
     std::string record = line;
     record.push_back('\n');
     return write_all(fd, record.data(), record.size());
   });
   close(document_id);
-  if (::rename(wal_tmp.c_str(), wal.c_str()) != 0) {
+  if (::rename(wal_tmp.path().c_str(), wal.c_str()) != 0) {
     const int saved = errno;
-    ::unlink(wal_tmp.c_str());
-    ::unlink(pack_tmp.c_str());
     fail(StatusCode::InternalError, std::string("journal: checkpoint rename failed: ") + std::strerror(saved));
   }
+  wal_tmp.commit();
   sync_dir(dir_);
-  if (::rename(pack_tmp.c_str(), pack.c_str()) != 0) {
-    ::unlink(pack_tmp.c_str());
+  if (::rename(pack_tmp.path().c_str(), pack.c_str()) == 0) {
+    pack_tmp.commit();
   }
+  pack_tmp.discard();
   sync_dir(dir_);
 }
 

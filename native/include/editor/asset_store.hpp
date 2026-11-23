@@ -3,6 +3,7 @@
 #include "editor/args.hpp"
 #include "editor/blob.hpp"
 #include "editor/sha256.hpp"
+#include "editor/temp_file.hpp"
 #include "editor/unique_fd.hpp"
 
 #include <cstddef>
@@ -97,7 +98,7 @@ private:
   std::string path_of(const Entry &e) const;
   void reserve(std::uint64_t size);
   void advance_hash(Entry &e);
-  void insert(Entry &&e, const std::string &path);
+  void insert(Entry &&e, TempFile &file);
   void publish(Entry &e);
   void drop(std::map<std::string, Entry>::iterator it);
   std::int64_t now() const;

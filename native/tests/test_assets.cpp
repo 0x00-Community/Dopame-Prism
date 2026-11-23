@@ -5,9 +5,12 @@
 #include "editor/image_codec.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/sha256.hpp"
+#include "editor/temp_file.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <random>
 #include <string>
 #include <vector>
@@ -235,6 +238,28 @@ TEST(jpeg_encode_decode_roundtrip) {
   }
   CHECK(worst <= 12);
   CHECK(back[(static_cast<std::size_t>(10) * w + 2) * 4] >= 240);
+}
+
+TEST(temp_file_unlinks_unless_committed) {
+  Env env;
+  const std::string a = env.dir + "/a.tmp";
+  const std::string b = env.dir + "/b.tmp";
+  const std::string c = env.dir + "/c.tmp";
+  for (const std::string &p : {a, b, c}) {
+    std::ofstream(p) << "x";
+  }
+  {
+    TempFile drop(a);
+    TempFile keep(b);
+    keep.commit();
+    TempFile moved(c);
+    TempFile owner(std::move(moved));
+    CHECK(!moved.armed());
+    CHECK(owner.armed());
+  }
+  CHECK(!std::filesystem::exists(a));
+  CHECK(std::filesystem::exists(b));
+  CHECK(!std::filesystem::exists(c));
 }
 
 TEST(asset_store_chunks_out_of_order_and_checksums) {

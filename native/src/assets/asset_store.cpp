@@ -1,6 +1,7 @@
 #include "editor/asset_store.hpp"
 
 #include "editor/status.hpp"
+#include "editor/temp_file.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -240,28 +241,22 @@ Json AssetStore::begin(const Json &payload) {
   e.digests.assign(count, Sha256Digest{});
   e.expires = now() + kAssetLeaseMs;
   Json result{{"asset_id", e.info.id}, {"chunk_bytes", e.chunk_bytes}, {"chunks", count}, {"lease_ms", kAssetLeaseMs}};
-  const std::string path = path_of(e);
-  e.fd.reset(::open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+  TempFile file(path_of(e));
+  e.fd.reset(::open(file.path().c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
   if (!e.fd) {
     fail(StatusCode::InternalError, "cannot create asset file: " + errno_text());
   }
   if (::ftruncate(e.fd.get(), static_cast<off_t>(e.info.size)) != 0) {
-    const std::string why = errno_text();
-    ::unlink(path.c_str());
-    fail(StatusCode::OutOfBudget, "cannot size asset file: " + why);
+    fail(StatusCode::OutOfBudget, "cannot size asset file: " + errno_text());
   }
-  insert(std::move(e), path);
+  insert(std::move(e), file);
   return result;
 }
 
-void AssetStore::insert(Entry &&e, const std::string &path) {
-  try {
-    std::string id = e.info.id;
-    entries_.emplace(std::move(id), std::move(e));
-  } catch (...) {
-    ::unlink(path.c_str());
-    throw;
-  }
+void AssetStore::insert(Entry &&e, TempFile &file) {
+  std::string id = e.info.id;
+  entries_.emplace(std::move(id), std::move(e));
+  file.commit();
 }
 
 void AssetStore::publish(Entry &e) {
@@ -418,27 +413,24 @@ AssetInfo AssetStore::put(const std::string &name, const std::string &mime, cons
   e.info.size = size;
   e.info.sha256 = to_hex(sha256(data, size));
   e.expires = now() + kAssetLeaseMs;
-  std::string part = path_of(e);
+  TempFile file(path_of(e));
   {
-    UniqueFd fd(::open(part.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+    UniqueFd fd(::open(file.path().c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
     if (!fd) {
       fail(StatusCode::InternalError, "cannot create asset file: " + errno_text());
     }
     if (!write_at(fd.get(), data, size, 0)) {
-      const std::string why = errno_text();
-      ::unlink(part.c_str());
-      fail(StatusCode::InternalError, "cannot write asset file: " + why);
+      fail(StatusCode::InternalError, "cannot write asset file: " + errno_text());
     }
   }
   e.ready = true;
-  if (::rename(part.c_str(), path_of(e).c_str()) != 0) {
-    const std::string why = errno_text();
-    ::unlink(part.c_str());
-    fail(StatusCode::InternalError, "cannot publish asset file: " + why);
-  }
+  std::string published = path_of(e);
   AssetInfo info = e.info;
-  const std::string published = path_of(e);
-  insert(std::move(e), published);
+  if (::rename(file.path().c_str(), published.c_str()) != 0) {
+    fail(StatusCode::InternalError, "cannot publish asset file: " + errno_text());
+  }
+  file.moved_to(std::move(published));
+  insert(std::move(e), file);
   return info;
 }
 
@@ -451,13 +443,13 @@ std::string AssetStore::open_output(const std::string &name, const std::string &
   e.info.mime = mime;
   e.output = true;
   e.expires = now() + kAssetLeaseMs;
-  const std::string path = path_of(e);
-  e.fd.reset(::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+  TempFile file(path_of(e));
+  e.fd.reset(::open(file.path().c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
   if (!e.fd) {
     fail(StatusCode::InternalError, "cannot create asset file: " + errno_text());
   }
   std::string id = e.info.id;
-  insert(std::move(e), path);
+  insert(std::move(e), file);
   return id;
 }
 
