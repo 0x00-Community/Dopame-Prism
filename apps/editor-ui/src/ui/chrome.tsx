@@ -5,7 +5,7 @@ import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { STYLE_PAGES } from '../core/styles.ts'
 import { GRADIENT_KINDS, GRADIENT_PRESETS, gradientStops, gradientSwatch, type GradientPreset } from '../core/gradient.ts'
 import { rgbToHex, store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
-import { Dropdown, Field, Icon, ImageCanvas, Slider, type IconName } from './widgets.tsx'
+import { Check, Dropdown, Field, Icon, ImageCanvas, NumberInput, Slider, type IconName } from './widgets.tsx'
 import { FONTS, fontString, parseFont } from '../tools/text.ts'
 
 interface MenuItem {
@@ -643,15 +643,6 @@ function QuickMaskButton() {
   )
 }
 
-export function Check({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange?: (v: boolean) => void; disabled?: boolean }) {
-  return (
-    <span className={disabled ? 'check disabled' : 'check'} onPointerUp={() => !disabled && onChange?.(!checked)}>
-      <span className={checked ? 'check-box on' : 'check-box'}>{checked ? '✓' : ''}</span>
-      <span>{label}</span>
-    </span>
-  )
-}
-
 // The brush tip as the worker draws one dab (protocol §5), grey on light.
 function tipPixels(n: number, b: { hardness: number; angle: number; roundness: number }): Uint8ClampedArray {
   const data = new Uint8ClampedArray(n * n * 4)
@@ -815,30 +806,6 @@ function SelectionModes() {
         </span>
       ))}
     </span>
-  )
-}
-
-export function NumberInput({ value, min, max, unit, onChange }: { value: number; min: number; max: number; unit?: string; onChange: (v: number) => void }) {
-  const text = unit ? `${value} ${unit}` : `${value}`
-  const commit = (input: HTMLInputElement) => {
-    const v = parseFloat(input.value)
-    if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, Math.round(v))))
-    else input.value = text
-  }
-  return (
-    <input
-      key={value}
-      className="number-input"
-      defaultValue={text}
-      onKeyDown={(e) => {
-        e.stopPropagation()
-        if (e.key === 'Enter') {
-          commit(e.target as HTMLInputElement)
-          ;(e.target as HTMLInputElement).blur()
-        }
-      }}
-      onBlur={(e) => commit(e.target)}
-    />
   )
 }
 

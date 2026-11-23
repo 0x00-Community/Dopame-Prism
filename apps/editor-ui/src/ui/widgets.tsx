@@ -300,3 +300,36 @@ export function ImageCanvas({ width, height, data, className }: { width: number;
   }, [data, width, height])
   return <canvas ref={ref} width={Math.max(1, width)} height={Math.max(1, height)} className={className} />
 }
+
+export function Check({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange?: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <span className={disabled ? 'check disabled' : 'check'} onPointerUp={() => !disabled && onChange?.(!checked)}>
+      <span className={checked ? 'check-box on' : 'check-box'}>{checked ? '✓' : ''}</span>
+      <span>{label}</span>
+    </span>
+  )
+}
+
+export function NumberInput({ value, min, max, unit, onChange }: { value: number; min: number; max: number; unit?: string; onChange: (v: number) => void }) {
+  const text = unit ? `${value} ${unit}` : `${value}`
+  const commit = (input: HTMLInputElement) => {
+    const v = parseFloat(input.value)
+    if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, Math.round(v))))
+    else input.value = text
+  }
+  return (
+    <input
+      key={value}
+      className="number-input"
+      defaultValue={text}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') {
+          commit(e.target as HTMLInputElement)
+          ;(e.target as HTMLInputElement).blur()
+        }
+      }}
+      onBlur={(e) => commit(e.target)}
+    />
+  )
+}

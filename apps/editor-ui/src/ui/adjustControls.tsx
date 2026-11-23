@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Adjustment } from '../core/types.ts'
-import { Dropdown, Field, Slider } from './widgets.tsx'
-import { Check } from './chrome.tsx'
+import { Check, Dropdown, Field, Slider } from './widgets.tsx'
 
 // The controls of each adjustment kind, shared by the Image > Adjustments dialogs
 // (destructive) and the Properties panel of an adjustment layer. `onChange` fires on
