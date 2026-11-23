@@ -216,3 +216,59 @@ export function convertAnchor(subpaths: readonly Subpath[], ref: AnchorRef, hand
     subpaths[ref.subpath]!.anchors.map((a, i) => (i !== ref.index ? a : handle ? smooth(a[0], a[1], handle.x, handle.y) : corner(a[0], a[1]))),
   )
 }
+
+function simplify(points: readonly number[], tolerance: number): number[] {
+  const n = points.length / 2
+  if (n <= 2) return [...points]
+  const keep = new Uint8Array(n)
+  keep[0] = 1
+  keep[n - 1] = 1
+  const stack: Array<[number, number]> = [[0, n - 1]]
+  while (stack.length) {
+    const [a, b] = stack.pop()!
+    const ax = points[a * 2]!
+    const ay = points[a * 2 + 1]!
+    const dx = points[b * 2]! - ax
+    const dy = points[b * 2 + 1]! - ay
+    const len = Math.hypot(dx, dy) || 1
+    let worst = -1
+    let at = -1
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs((points[i * 2]! - ax) * dy - (points[i * 2 + 1]! - ay) * dx) / len
+      if (d > worst) {
+        worst = d
+        at = i
+      }
+    }
+    if (worst > tolerance && at > 0) {
+      keep[at] = 1
+      stack.push([a, at], [at, b])
+    }
+  }
+  const out: number[] = []
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(points[i * 2]!, points[i * 2 + 1]!)
+  return out
+}
+
+export function fitFreeform(points: readonly number[], tolerance: number, closed: boolean): PathAnchor[] {
+  const pts = simplify(points, tolerance)
+  const n = pts.length / 2
+  const at = (i: number): [number, number] => {
+    const k = closed ? ((i % n) + n) % n : Math.min(n - 1, Math.max(0, i))
+    return [pts[k * 2]!, pts[k * 2 + 1]!]
+  }
+  const anchors: PathAnchor[] = []
+  for (let i = 0; i < n; i++) {
+    const [x, y] = at(i)
+    if (!closed && (i === 0 || i === n - 1)) {
+      anchors.push(roundAnchor([x, y, x, y, x, y]))
+      continue
+    }
+    const [px, py] = at(i - 1)
+    const [nx, ny] = at(i + 1)
+    const tx = (nx - px) / 6
+    const ty = (ny - py) / 6
+    anchors.push(roundAnchor([x, y, x - tx, y - ty, x + tx, y + ty]))
+  }
+  return anchors
+}

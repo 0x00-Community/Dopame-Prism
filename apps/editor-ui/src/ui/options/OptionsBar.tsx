@@ -488,7 +488,7 @@ export function OptionsBar() {
           <span className="muted">Shift constrains to horizontal / vertical</span>
         </>
       ) : null}
-      {tool === 'marquee' || tool === 'ellipse' || tool === 'lasso' || tool === 'polygon' || tool === 'magneticLasso' ? (
+      {tool === 'marquee' || tool === 'ellipse' || tool === 'rowMarquee' || tool === 'columnMarquee' || tool === 'lasso' || tool === 'polygon' || tool === 'magneticLasso' ? (
         <>
           <SelectionModes />
           <span className="options-divider" />

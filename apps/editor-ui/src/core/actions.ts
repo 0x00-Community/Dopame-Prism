@@ -73,7 +73,7 @@ export {
 } from './actions/selection.ts'
 export type { ModifyKind, ColorRangeKind } from './actions/selection.ts'
 export {
-  penAnchor,
+  penAnchor, freeformPath,
   editPath,
   deletePathAnchor,
   penFinish,

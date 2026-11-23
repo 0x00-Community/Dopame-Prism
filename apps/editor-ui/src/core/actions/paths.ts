@@ -1,4 +1,4 @@
-import { corner, deleteAnchor, flatten, pathOf, roundAnchor, smooth } from '../paths.ts'
+import { corner, deleteAnchor, fitFreeform, flatten, pathOf, roundAnchor, smooth } from '../paths.ts'
 import { DabPath } from '../../tools/dabs.ts'
 import { store, type SelectionMode } from '../store.ts'
 import { op } from '../ops.ts'
@@ -35,6 +35,22 @@ export function penAnchor(x: number, y: number, handle: { x: number; y: number }
   void guarded(() => doc.commit(label, [op('path.set', '', args)])).then(() => {
     const made = path ? path.id : (doc.snapshot.paths ?? []).find((p) => !before.has(p.id))?.id
     store.set({ activePath: made ?? null, penSubpath: next })
+    viewport.invalidate()
+  })
+}
+
+export function freeformPath(points: readonly number[], closed: boolean, tolerance: number): void {
+  const doc = store.doc
+  if (!doc || points.length < 4) return
+  const anchors = fitFreeform(points, tolerance, closed)
+  if (anchors.length < 2) return
+  const path = pathOf(doc.snapshot.paths, store.state.activePath)
+  const subpaths = [...(path?.subpaths ?? []), { closed, anchors }]
+  const before = new Set((doc.snapshot.paths ?? []).map((p) => p.id))
+  const args = path ? { path_id: path.id, subpaths } : { subpaths }
+  void guarded(() => doc.commit(path ? 'Freeform Pen' : 'Work Path', [op('path.set', '', args)])).then(() => {
+    const made = path ? path.id : (doc.snapshot.paths ?? []).find((p) => !before.has(p.id))?.id
+    store.set({ activePath: made ?? null, penSubpath: null })
     viewport.invalidate()
   })
 }

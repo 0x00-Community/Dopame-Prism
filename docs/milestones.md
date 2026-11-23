@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 131：自由钢笔与单行 / 单列选框**：钢笔组补上 Freeform Pen Tool，选框组补上 Single Row / Single Column Marquee Tool；都只用已有的 `path.set` / `selection.set`。
+
+| 检查 | 结果 |
+|---|---|
+| 自由钢笔（`docs/measurements/2026-11-24_freeform-pen.png`） | 拖出两个周期的正弦：得到平滑的 Work Path，约 30 个锚点，历史一步 “Work Path” |
+| 单行选框（`…single-row-marquee.png`） | 点一下得到横跨整幅画布、1 px 高的选区，历史一步 “Single Row Marquee” |
+
+未做：自由钢笔的曲线拟合设置与磁性模式（锚点比 Photoshop 多）。
+
 **里程碑 130：磁性套索工具**：套索组补上 Magnetic Lasso Tool（L / ⇧L 循环），选项栏有宽度、对比度、频率；实时路径与自动锚点在页面上计算（`core/magnetic.ts`），结果是普通多边形选区，不需要新的 Worker 操作。
 
 | 检查 | 结果 |

@@ -109,6 +109,38 @@ export function marquee(ctx: GestureContext): Gesture | null {
   }
 }
 
+export function singleLine(ctx: GestureContext, row: boolean): Gesture | null {
+  const { e, d, start } = ctx
+  const mode = modeOf(e)
+  const { width, height } = d.snapshot
+  const shape = row ? { kind: 'rect' as const, x: 0, y: Math.floor(start.y), w: width, h: 1 } : { kind: 'rect' as const, x: Math.floor(start.x), y: 0, w: 1, h: height }
+  if (shape.x < 0 || shape.y < 0 || shape.x >= width || shape.y >= height) return null
+  void actions.selectShape(row ? 'Single Row Marquee' : 'Single Column Marquee', shape, mode)
+  return null
+}
+
+export function freeformPen(ctx: GestureContext): Gesture | null {
+  const { d, canvas, start } = ctx
+  const points = [start.x, start.y]
+  store.set({ draft: { kind: 'lasso', points, cursor: null, mode: 'replace' } })
+  return {
+    move: (ev) => {
+      for (const s of samplesOf(ev)) {
+        const p = toDoc(d, canvas, s)
+        const lx = points[points.length - 2]!
+        const ly = points[points.length - 1]!
+        if (Math.hypot(p.x - lx, p.y - ly) * d.view.zoom >= 1) points.push(p.x, p.y)
+      }
+      store.set({ draft: { kind: 'lasso', points, cursor: null, mode: 'replace' } })
+    },
+    up: () => {
+      store.set({ draft: null })
+      const closed = points.length >= 8 && Math.hypot(points[0]! - points[points.length - 2]!, points[1]! - points[points.length - 1]!) * d.view.zoom <= 8
+      actions.freeformPath(closed ? points.slice(0, -2) : points, closed, 2 / d.view.zoom)
+    },
+  }
+}
+
 export function magneticLasso(ctx: GestureContext): Gesture | null {
   const { e, d, start, lastDown } = ctx
   const draft = store.state.draft
