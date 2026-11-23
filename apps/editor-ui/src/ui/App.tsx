@@ -147,6 +147,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'g') return actions.groupLayer(), true
     if (key === 'f' && e.shiftKey && store.doc) return store.set({ dialog: 'fade' }), true
     if (key === 'w') return actions.closeDocument(), true
+    if (key === 'a' && e.shiftKey && store.doc) return store.set({ dialog: 'cameraRaw' }), true
     if (key === 'a') return actions.selectAll(), true
     if (key === 'd' && !e.shiftKey) return actions.deselect(), true
     if (key === 'd' && e.shiftKey) return actions.reselect(), true

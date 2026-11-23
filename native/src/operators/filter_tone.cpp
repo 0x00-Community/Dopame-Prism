@@ -51,6 +51,76 @@ float ramp(float t) {
 
 }
 
+IRect apply_camera_raw(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  const auto &r = params.raw;
+  if (region.empty() || std::all_of(r.begin(), r.end(), [](double v) { return v == 0.0; })) {
+    return {};
+  }
+  const int width = raster.canvas().w;
+  const double clarity_radius = std::max(8.0, std::min(raster.canvas().w, raster.canvas().h) / 40.0);
+  const std::vector<std::uint8_t> local =
+      r[8] != 0.0 ? blurred_luma(raster, clarity_radius, pool) : std::vector<std::uint8_t>{};
+  const float temp = static_cast<float>(r[0] / 100.0);
+  const float tint = static_cast<float>(r[1] / 100.0);
+  const float gain = static_cast<float>(std::pow(2.0, r[2]));
+  const float contrast = static_cast<float>(r[3] / 100.0);
+  const float highlights = static_cast<float>(r[4] / 100.0);
+  const float shadows = static_cast<float>(r[5] / 100.0);
+  const float whites = static_cast<float>(r[6] / 100.0);
+  const float blacks = static_cast<float>(r[7] / 100.0);
+  const float clarity = static_cast<float>(r[8] / 100.0);
+  const float vibrance = static_cast<float>(r[9] / 100.0);
+  const float saturation = static_cast<float>(r[10] / 100.0);
+  auto to_linear = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+  auto to_srgb = [](float v) {
+    return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(std::max(v, 0.0f), 1.0f / 2.4f) - 0.055f;
+  };
+  const Raster source = raster;
+  return run_pixel_filter(raster, source, region, pool, selection,
+                          [&](int x, int y, const std::uint8_t *orig, float *filtered) {
+                            float c[3] = {unorm8(orig[0]), unorm8(orig[1]), unorm8(orig[2])};
+                            c[0] *= 1.0f + 0.2f * temp + 0.075f * tint;
+                            c[1] *= 1.0f - 0.15f * tint;
+                            c[2] *= 1.0f - 0.2f * temp + 0.075f * tint;
+                            for (float &v : c) {
+                              v = to_srgb(to_linear(std::clamp(v, 0.0f, 1.0f)) * gain);
+                              v = std::clamp(v, 0.0f, 1.0f);
+                              v = std::clamp(0.5f + (v - 0.5f) * (1.0f + contrast), 0.0f, 1.0f);
+                            }
+                            const float l = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+                            const float ws = (1.0f - l) * (1.0f - l);
+                            const float wh = l * l;
+                            const float ww = wh * wh;
+                            const float wb = ws * ws;
+                            float m = 0.0f;
+                            if (clarity != 0.0f) {
+                              const float b = unorm8(local[static_cast<std::size_t>(y) * width + x]);
+                              m = clarity * 0.8f * (l - b) * 4.0f * l * (1.0f - l);
+                            }
+                            for (float &v : c) {
+                              v += shadows * 0.5f * ws * (shadows > 0.0f ? 1.0f - v : v);
+                              v += highlights * 0.5f * wh * (highlights > 0.0f ? 1.0f - v : v);
+                              v += whites * 0.35f * ww;
+                              v += blacks * 0.35f * wb;
+                              v += m;
+                              v = std::clamp(v, 0.0f, 1.0f);
+                            }
+                            const float g = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+                            const float mx = std::max(c[0], std::max(c[1], c[2]));
+                            const float mn = std::min(c[0], std::min(c[1], c[2]));
+                            const float sat = mx > 0.0f ? (mx - mn) / mx : 0.0f;
+                            const float k = 1.0f + saturation + vibrance * (1.0f - sat);
+                            for (int i = 0; i < 3; ++i) {
+                              filtered[i] = std::clamp(g + (c[i] - g) * k, 0.0f, 1.0f);
+                            }
+                            filtered[3] = unorm8(orig[3]);
+                          });
+}
+
 IRect apply_tilt_shift(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   IRect region = raster.bounds();
   if (selection) {

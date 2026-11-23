@@ -1,5 +1,5 @@
 import type { TextSpec } from '../tools/text.ts'
-import type { FillLayerWire, AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire, Subpath, LensType, LayerComp } from './types.ts'
+import type { FillLayerWire, AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire, Subpath, LensType, LayerComp, RawSetting } from './types.ts'
 
 type Channel = { readonly channel?: 'pixels' | 'mask' | 'alpha'; readonly channel_id?: string }
 type Empty = Readonly<Record<string, never>>
@@ -163,6 +163,7 @@ export interface OpArgs {
     | { readonly kind: 'crystallize'; readonly cell: number }
     | { readonly kind: 'median'; readonly radius: number }
     | { readonly kind: 'surface_blur'; readonly radius: number; readonly threshold: number }
+    | ({ readonly kind: 'camera_raw' } & Readonly<Partial<Record<RawSetting, number>>>)
     | { readonly kind: 'field_blur'; readonly pins: ReadonlyArray<readonly [number, number, number]> }
     | {
         readonly kind: 'iris_blur'

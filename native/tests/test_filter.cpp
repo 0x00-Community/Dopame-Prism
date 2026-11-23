@@ -406,7 +406,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   const std::string kind = message({{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "nope"}}}});
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
-                  "lens_flare, tilt_shift, iris_blur or field_blur") != std::string::npos);
+                  "lens_flare, tilt_shift, iris_blur, field_blur or camera_raw") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -620,4 +620,31 @@ TEST(filter_field_blur_follows_the_pins) {
   auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * w + x) * 4]; };
   CHECK_EQ(at(got, 4, 16), at(img, 4, 16));
   CHECK(at(got, 59, 16) > 60 && at(got, 59, 16) < 200);
+}
+
+TEST(filter_camera_raw_exposure_temperature_and_saturation) {
+  Bytes img(static_cast<std::size_t>(4) * 4 * 4);
+  for (std::size_t i = 0; i < img.size(); i += 4) {
+    img[i] = 100;
+    img[i + 1] = 120;
+    img[i + 2] = 140;
+    img[i + 3] = 255;
+  }
+  auto run = [&](std::array<double, 11> raw) {
+    Raster r = raster_of(4, 4, img);
+    FilterParams params;
+    params.kind = FilterKind::CameraRaw;
+    params.raw = raw;
+    apply_filter(r, params, fpool());
+    return pixels_of(r);
+  };
+  const Bytes same = run({});
+  CHECK(same == img);
+  const Bytes brighter = run({0, 0, 1.0, 0, 0, 0, 0, 0, 0, 0, 0});
+  CHECK(brighter[0] > 120 && brighter[1] > 140);
+  const Bytes warmer = run({50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+  CHECK(warmer[0] > img[0] && warmer[2] < img[2]);
+  const Bytes grey = run({0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -100});
+  CHECK(std::abs(grey[0] - grey[2]) <= 1);
+  CHECK_EQ(+grey[3], 255);
 }

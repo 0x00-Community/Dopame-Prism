@@ -152,6 +152,7 @@ export interface AppState {
     | 'median'
     | 'surfaceBlur'
     | 'shadowsHighlights'
+    | 'cameraRaw'
     | 'wind'
     | 'offset'
     | 'dustScratches'

@@ -37,6 +37,7 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   sharpen_more: () => ({ kind: 'sharpen_more' }),
   average: () => ({ kind: 'average' }),
   median: (f) => ({ kind: 'median', radius: round(f.radius) }),
+  camera_raw: (f) => ({ kind: 'camera_raw', ...(f.raw ?? {}) }),
   field_blur: (f) => ({
     kind: 'field_blur',
     pins: (f.blurPins ?? []).map((p) => [p.x, p.y, Math.round(p.blur)] as [number, number, number]),

@@ -17,6 +17,15 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   if (p.kind == FilterKind::Median || p.kind == FilterKind::DustScratches) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
   }
+  if (p.kind == FilterKind::CameraRaw) {
+    static const char *const kNames[11] = {"temperature", "tint",   "exposure", "contrast", "highlights", "shadows",
+                                           "whites",      "blacks", "clarity",  "vibrance", "saturation"};
+    for (int i = 0; i < 11; ++i) {
+      const double lo = i == 2 ? -5.0 : -100.0;
+      const double hi = i == 2 ? 5.0 : 100.0;
+      p.raw[static_cast<std::size_t>(i)] = has_field(args, kNames[i]) ? get_number_in(args, kNames[i], lo, hi) : 0.0;
+    }
+  }
   if (p.kind == FilterKind::FieldBlur) {
     const Json &pins = require_field(args, "pins");
     if (!pins.is_array() || pins.empty() || pins.size() > 64) {
@@ -135,7 +144,7 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Tiles || p.kind == FilterKind::Custom || p.kind == FilterKind::Despeckle ||
       p.kind == FilterKind::HsbHsl || p.kind == FilterKind::SurfaceBlur || p.kind == FilterKind::ShadowsHighlights ||
       p.kind == FilterKind::LensFlare || p.kind == FilterKind::TiltShift || p.kind == FilterKind::IrisBlur ||
-      p.kind == FilterKind::FieldBlur) {
+      p.kind == FilterKind::FieldBlur || p.kind == FilterKind::CameraRaw) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));
