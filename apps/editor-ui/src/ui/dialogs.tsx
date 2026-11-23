@@ -1080,6 +1080,23 @@ export function EmbossDialog() {
   )
 }
 
+// Filter > Pixelate > Mosaic (protocol §5.11): square cells of Cell Size from the
+// canvas origin, each the mean of its pixels.
+export function MosaicDialog() {
+  const [cell, setCell] = useState(8)
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'mosaic', radius: 1, cell }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Mosaic" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Cell Size:">
+        <Slider value={cell} min={2} max={200} format={(v) => `${v} square`} onChange={setCell} width={240} />
+      </Field>
+    </FilterDialog>
+  )
+}
+
 // Filter > Distort > Twirl (protocol §5.11): rotation that fades from Angle at the
 // centre of the selection (or canvas) to none at its inscribed ellipse.
 export function TwirlDialog() {

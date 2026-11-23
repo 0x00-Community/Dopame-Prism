@@ -694,9 +694,13 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   if (!parse_filter_kind(get_string(args, "kind"), p.kind)) {
     fail(StatusCode::InvalidArgument, "kind must be gaussian_blur, unsharp_mask, add_noise, box_blur, motion_blur, "
                                       "high_pass, minimum, maximum, emboss, find_edges, twirl, pinch, spherize, "
-                                      "polar, ripple, clouds or difference_clouds");
+                                      "polar, ripple, clouds, difference_clouds, mosaic or solarize");
   }
-  if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds) {
+  if (p.kind == FilterKind::Mosaic) {
+    p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
+  }
+  if (p.kind == FilterKind::Mosaic || p.kind == FilterKind::Solarize) {
+  } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds) {
     p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
     const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");
     const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");

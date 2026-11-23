@@ -232,7 +232,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `selection.from_path` | — (document) | `{path_id, mode?: "replace", feather?: 0, antialias?: true}` (Make Selection / Cmd-Enter) §5.16 | — |
 | `path.fill` | layer | `{path_id, color: [r,g,b,a]}` fills the path's area (the selection is not used) §5.16 | — |
 | `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
-| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur" \| "high_pass" \| "minimum" \| "maximum" \| "emboss" \| "find_edges" \| "twirl" \| "pinch" \| "spherize" \| "polar" \| "ripple" \| "clouds" \| "difference_clouds", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?, height?, mode?, wavelength?, foreground?, background?}` §5.11 | — |
+| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur" \| "high_pass" \| "minimum" \| "maximum" \| "emboss" \| "find_edges" \| "twirl" \| "pinch" \| "spherize" \| "polar" \| "ripple" \| "clouds" \| "difference_clouds" \| "mosaic" \| "solarize", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?, height?, mode?, wavelength?, foreground?, background?, cell?}` §5.11 | — |
 | `mask.add` | layer or group | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
 | `mask.delete` | layer | `{}` | — |
 | `mask.apply` | layer | `{}` multiplies the layer's alpha by the mask, then deletes the mask | — |
@@ -454,6 +454,8 @@ Destructive Filter menu commands on the target layer's pixels.
 | `twirl` | `angle: −999..999` (degrees at the centre) |
 | `pinch`, `spherize` | `amount: −1..1` (Photoshop's Amount / 100) |
 | `polar` | `mode: "rect_to_polar" \| "polar_to_rect"` (default `rect_to_polar`) |
+| `mosaic` | `cell: 2..200` integer px |
+| `solarize` | — |
 | `clouds`, `difference_clouds` | `seed: 0..2³²−1`, `foreground: [r,g,b]`, `background: [r,g,b]` (required) |
 | `ripple` | `amount: −2..2` (Amount / 100), `wavelength: 2..1000` integer px (Photoshop's Size: Small 8, Medium 16, Large 32) |
 
@@ -465,6 +467,8 @@ Destructive Filter menu commands on the target layer's pixels.
 - Ripple (`λ` = wavelength, `A = amount · λ / 4`): `s = (p.x + A · sin(2π p.y / λ), p.y + A · sin(2π p.x / λ))`.
 
 Pixels where the map leaves `p` in place are unchanged.
+
+**Mosaic**: square cells of `cell` px from the canvas origin; each becomes the premultiplied mean of all its pixels inside the canvas (alpha the mean coverage), written over the cells that touch the layer's pixels and mixed through the selection. The page's preview averages each cell from the coarsest pyramid level with at most 16 texels across it, so it is exact (in-app golden max diff 1) for cells up to 16 px and an approximation above. **Solarize**: each channel `v > 127` becomes `255 − v`, alpha unchanged (preview exact: max diff 0).
 
 **Clouds**: for each pixel `(x, y)`, `t = clamp(2 (N − 0.5) + 0.5, 0, 1)` with `N` the normalised sum of 8 octaves `o = 0..7` of value noise at `(x + 0.5, y + 0.5) / c_o`, `c_o = 256 / 2^o`, weight `2^−o`: the lattice value at integer `(i, j)` is `h(i + h(j + h(seed·8 + o))) >> 8) / 2²⁴` (`h` the PCG hash of Add Noise), interpolated with smoothstep `u² (3 − 2u)`; all in 32-bit float without fused multiply-add. The colour is `floor(bg + (fg − bg) · t + 0.5)` per channel, alpha 255, over the whole canvas (within the selection). **Difference Clouds**: `|pixel − clouds|` per channel on the layer's pixels, alpha unchanged. The page draws a new seed each time; its preview computes the same noise (in-app golden: max diff 1, none above 1). The page's preview evaluates the same map in the filter shader (in-app goldens on a 1200 × 800 image: max diff 1, none above 1; Ripple 0).
 

@@ -1328,6 +1328,40 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
     return;
   }
+  if (F.kind == 16u) {
+    // Mosaic: the premultiplied mean of the cell (from the canvas origin) holding this
+    // block's centre, over the level-F.level texels whose centres fall inside it.
+    let n = i32(1u << F.outLevel);
+    let cell = i32(weights[0]);
+    let d = p * n + vec2<i32>(n / 2);
+    let c0 = (d / cell) * cell;
+    let s = f32(1u << F.level);
+    let lim = vec2<i32>(ceil(vec2<f32>(weights[1], weights[2]) / s)) - vec2<i32>(1);
+    let q0 = max(vec2<i32>(ceil(vec2<f32>(c0) / s - vec2<f32>(0.5))), vec2<i32>(0));
+    let q1 = min(vec2<i32>(ceil(vec2<f32>(c0 + vec2<i32>(cell)) / s - vec2<f32>(0.5))) - vec2<i32>(1), lim);
+    var acc = vec4<f32>(0.0);
+    var count = 0.0;
+    for (var y = q0.y; y <= q1.y; y++) {
+      for (var x = q0.x; x <= q1.x; x++) {
+        acc = acc + premul(layerAt(F.slot, F.level, vec2<i32>(x, y)));
+        count = count + 1.0;
+      }
+    }
+    var rgb3 = vec3<f32>(0.0);
+    if (acc.a > 0.0) { rgb3 = min(acc.rgb / acc.a, vec3<f32>(1.0)); }
+    let a3 = floor(clamp(acc.a / max(count, 1.0), 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(quantize(rgb3) / 255.0, a3), vec4<f32>(0.0), a3 == 0.0));
+    return;
+  }
+  if (F.kind == 17u) {
+    // Solarize: channels above 127 invert.
+    let s = layerAt(F.slot, F.outLevel, p);
+    let v = round(s.rgb * 255.0);
+    let o = select(v, vec3<f32>(255.0) - v, v > vec3<f32>(127.0));
+    let a = floor(clamp(s.a, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(o / 255.0, a), vec4<f32>(0.0), a == 0.0));
+    return;
+  }
   if (F.kind == 14u || F.kind == 15u) {
     // Clouds / Difference Clouds: the worker's clouds_value at the block's centre pixel.
     let n = i32(1u << F.outLevel);

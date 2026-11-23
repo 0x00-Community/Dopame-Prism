@@ -140,6 +140,10 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::Clouds;
   } else if (name == "difference_clouds") {
     kind = FilterKind::DifferenceClouds;
+  } else if (name == "mosaic") {
+    kind = FilterKind::Mosaic;
+  } else if (name == "solarize") {
+    kind = FilterKind::Solarize;
   } else {
     return false;
   }
@@ -580,6 +584,108 @@ namespace {
 
 // Distort: each pixel of the box takes the bilinear (premultiplied) sample at its
 // distort_source point, edges repeated; the selection mixes it in.
+// Mosaic: each cell of the grid from the canvas origin becomes the premultiplied mean of
+// the whole cell (within the canvas); written where the layer has pixels in its cells,
+// mixed through the selection. Solarize: each channel above 127 is inverted.
+IRect apply_mosaic_solarize(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  const bool mosaic = params.kind == FilterKind::Mosaic;
+  const int cell = std::max(1, params.distance);
+  IRect region = raster.bounds();
+  if (mosaic && !region.empty()) {
+    const int x0 = region.x / cell * cell;
+    const int y0 = region.y / cell * cell;
+    const int x1 = (region.right() + cell - 1) / cell * cell;
+    const int y1 = (region.bottom() + cell - 1) / cell * cell;
+    region = intersect({x0, y0, x1 - x0, y1 - y0}, canvas);
+  }
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  // The cells' source covers whole cells around the region.
+  IRect src = region;
+  if (mosaic) {
+    const int x0 = src.x / cell * cell;
+    const int y0 = src.y / cell * cell;
+    const int x1 = (src.right() + cell - 1) / cell * cell;
+    const int y1 = (src.bottom() + cell - 1) / cell * cell;
+    src = intersect({x0, y0, x1 - x0, y1 - y0}, canvas);
+  }
+  const std::size_t sstride = static_cast<std::size_t>(src.w) * 4;
+  std::vector<std::uint8_t> source(sstride * static_cast<std::size_t>(src.h));
+  read_pixels(raster, src, source.data(), sstride, pool);
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
+  auto at = [&](int x, int y) {
+    return source.data() + static_cast<std::size_t>(y - src.y) * sstride + static_cast<std::size_t>(x - src.x) * 4;
+  };
+  // Mosaic: the mean of every cell row by row (cells cached per row of cells).
+  const int cols = mosaic ? (src.w + cell - 1) / cell : 0;
+  const int rows = mosaic ? (src.h + cell - 1) / cell : 0;
+  std::vector<std::array<float, 4>> means(static_cast<std::size_t>(cols) * static_cast<std::size_t>(rows));
+  if (mosaic) {
+    pool.parallel_for(means.size(), [&](std::size_t i) {
+      const int cx = src.x + static_cast<int>(i % static_cast<std::size_t>(cols)) * cell;
+      const int cy = src.y + static_cast<int>(i / static_cast<std::size_t>(cols)) * cell;
+      double acc[4] = {};
+      int n = 0;
+      for (int y = cy; y < std::min(cy + cell, src.bottom()); ++y) {
+        for (int x = cx; x < std::min(cx + cell, src.right()); ++x) {
+          const std::uint8_t *p = at(x, y);
+          const double a = p[3] / 255.0;
+          acc[0] += p[0] / 255.0 * a;
+          acc[1] += p[1] / 255.0 * a;
+          acc[2] += p[2] / 255.0 * a;
+          acc[3] += a;
+          ++n;
+        }
+      }
+      std::array<float, 4> m{};
+      const double a = n > 0 ? acc[3] / n : 0.0;
+      for (int c = 0; c < 3; ++c) {
+        m[static_cast<std::size_t>(c)] = a > 0.0 ? static_cast<float>(std::min(1.0, acc[c] / acc[3])) : 0.0f;
+      }
+      m[3] = static_cast<float>(a);
+      means[i] = m;
+    });
+  }
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      const std::uint8_t *orig = at(x, y);
+      float filtered[4];
+      if (mosaic) {
+        const std::size_t ci = static_cast<std::size_t>((y - src.y) / cell) * static_cast<std::size_t>(cols) +
+                               static_cast<std::size_t>((x - src.x) / cell);
+        for (int c = 0; c < 4; ++c) {
+          filtered[c] = means[ci][static_cast<std::size_t>(c)];
+        }
+      } else {
+        for (int c = 0; c < 3; ++c) {
+          const int v = orig[c];
+          filtered[c] = static_cast<float>(v > 127 ? 255 - v : v) / 255.0f;
+        }
+        filtered[3] = unorm8(orig[3]);
+      }
+      const std::size_t o = ry * stride + static_cast<std::size_t>(x - region.x) * 4;
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(orig, filtered, k, out.data() + o);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
 // Clouds: the whole canvas (Difference Clouds: the layer's pixels) within the selection.
 IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const bool difference = params.kind == FilterKind::DifferenceClouds;
@@ -776,6 +882,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::Clouds || params.kind == FilterKind::DifferenceClouds) {
     return apply_clouds(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::Mosaic || params.kind == FilterKind::Solarize) {
+    return apply_mosaic_solarize(raster, params, pool, selection);
   }
   const IRect canvas = raster.canvas();
   const bool box_kind = params.kind == FilterKind::BoxBlur;

@@ -88,10 +88,11 @@ export function motionOffsets(angle: number, distance: number): Array<[number, n
 }
 
 // The finish pass's kind codes (filterShader).
-const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13, clouds: 14, difference_clouds: 15 }
+const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13, clouds: 14, difference_clouds: 15, mosaic: 16, solarize: 17 }
 
 // Box and Motion Blur run at the display level (no blur pyramid); offsets and radius scale with it.
-function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
+// The plan for a filter that does not use filterPlan's blur levels (null: it does).
+export function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
   const s = 2 ** level
   if (params.kind === 'box_blur') {
     const r = Math.max(1, Math.round(Math.round(params.radius) / s))
@@ -110,6 +111,16 @@ function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
     return { level, taps: Math.max(1, Math.abs(ox), Math.abs(oy)), weights: new Float32Array([ox, oy]), boxes: null }
   }
   if (params.kind === 'find_edges') return { level, taps: 1, weights: new Float32Array([1]), boxes: null }
+  if (params.kind === 'mosaic') {
+    // Each cell averaged from the coarsest pyramid level with at most 16 texels across
+    // it (exact at level 0, so cells up to 16 px are checked by the golden).
+    const cell = Math.max(2, Math.round(params.cell ?? 8))
+    let l = 0
+    while (l < 4 && cell / 2 ** l > 16) l++
+    const at = Math.max(l, level)
+    return { level: at, taps: Math.ceil(cell / 2 ** at) + 1, weights: new Float32Array([cell, params.canvas?.w ?? 1, params.canvas?.h ?? 1]), boxes: null }
+  }
+  if (params.kind === 'solarize') return { level, taps: 1, weights: new Float32Array([1]), boxes: null }
   if (params.kind === 'clouds' || params.kind === 'difference_clouds') {
     // [seed (bits), fg r, g, b, bg r, g, b] for the finish pass.
     const w = new Float32Array(7)

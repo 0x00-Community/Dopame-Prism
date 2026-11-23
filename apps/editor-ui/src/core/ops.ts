@@ -144,6 +144,8 @@ export interface OpArgs {
     | { readonly kind: 'pinch' | 'spherize'; readonly amount: number }
     | { readonly kind: 'polar'; readonly mode: 'rect_to_polar' | 'polar_to_rect' }
     | { readonly kind: 'ripple'; readonly amount: number; readonly wavelength: number }
+    | { readonly kind: 'mosaic'; readonly cell: number }
+    | { readonly kind: 'solarize' }
     | { readonly kind: 'clouds' | 'difference_clouds'; readonly seed: number; readonly foreground: readonly [number, number, number]; readonly background: readonly [number, number, number] }
     | { readonly kind: 'add_noise'; readonly amount: number; readonly distribution: 'uniform' | 'gaussian'; readonly monochromatic: boolean; readonly seed: number }
   'mask.add': { readonly from: 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse' }

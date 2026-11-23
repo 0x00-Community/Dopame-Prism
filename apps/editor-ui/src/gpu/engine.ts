@@ -4,7 +4,7 @@ import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../core/types
 import { cellOf, LEVELS, levelRect, PageAtlas, TILE, tilesOf } from './atlas.ts'
 import { ADJUST_CODES, COMPOSITE_PARAMS } from './layout.ts'
 import { adjustTable } from '../core/adjustments.ts'
-import { createFilterPipelines, FilterPass, filterPlan, type FilterPipelines } from './filter.ts'
+import { createFilterPipelines, FilterPass, filterPlan, kindPlan, type FilterPipelines } from './filter.ts'
 import { ADJUST, BAKE, COMPOSITE, DISPLAY, DOWNSAMPLE, MASK_BAKE, SMUDGE, STAMP } from './shaders.ts'
 
 export interface GpuInfo {
@@ -397,7 +397,7 @@ export class DocGpu implements DisplayBackend {
       }
       const filter = this.#filter.target
       if (op === 'layer' && filter?.id === meta.id) {
-        const plan = filterPlan(filter.params.radius, region.level)
+        const plan = kindPlan(filter.params, region.level) ?? filterPlan(filter.params.radius, region.level)
         const margin = plan.taps * 2 ** (plan.level - region.level)
         const around = { x: want.x - margin, y: want.y - margin, w: want.w + 2 * margin, h: want.h + 2 * margin }
         const rect = levelRect(this.#toBase(around, region.level), plan.level)

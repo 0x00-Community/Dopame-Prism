@@ -30,7 +30,9 @@ enum class FilterKind : std::uint8_t {
   Polar,
   Ripple,
   Clouds,
-  DifferenceClouds
+  DifferenceClouds,
+  Mosaic,
+  Solarize
 };
 
 struct FilterParams {
@@ -57,6 +59,7 @@ struct FilterParams {
   // and `foreground` (1); Difference Clouds takes |pixel - clouds| per channel.
   std::array<std::uint8_t, 3> foreground{0, 0, 0};
   std::array<std::uint8_t, 3> background{255, 255, 255};
+  // Mosaic: `distance` is the cell size; cells start at the canvas origin.
 };
 
 // Clouds' value at the pixel centre (x + 0.5, y + 0.5), 0..1, in float as the page's

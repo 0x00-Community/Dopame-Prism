@@ -307,6 +307,7 @@ function menus(): Array<[string, MenuEntry[]]> {
           ],
         },
         { label: 'Noise', disabled: !hasDoc, items: [{ label: 'Add Noise…', run: () => store.set({ dialog: 'addNoise' }), disabled: !hasDoc }] },
+        { label: 'Pixelate', disabled: !hasDoc, items: [{ label: 'Mosaic…', run: () => store.set({ dialog: 'mosaic' }), disabled: !hasDoc }] },
         {
           label: 'Render',
           disabled: !hasDoc,
@@ -322,6 +323,7 @@ function menus(): Array<[string, MenuEntry[]]> {
           items: [
             { label: 'Emboss…', run: () => store.set({ dialog: 'emboss' }), disabled: !hasDoc },
             { label: 'Find Edges', run: () => actions.applyFilter({ kind: 'find_edges', radius: 1 }), disabled: !hasDoc },
+            { label: 'Solarize', run: () => actions.applyFilterNow({ kind: 'solarize', radius: 1 }), disabled: !hasDoc },
           ],
         },
         {

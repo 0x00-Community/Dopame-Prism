@@ -1282,3 +1282,41 @@ TEST(clouds_and_difference_clouds) {
   CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "clouds"}, {"seed", 3}})}).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(mosaic_and_solarize) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  Json stripes = Json::array();
+  for (int x = 0; x < kW; x += 5) {
+    stripes.push_back(fill(bg, (x / 5) % 2 ? 0 : 255, 0, 0, x, 0, 5, kH));
+  }
+  REQUIRE(d.commit(stripes).ok());
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "mosaic"}, {"cell", 10}})}).ok());
+  std::vector<std::uint8_t> px = env.read_layer(d.id, bg);
+  bool uniform = true;
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      const std::uint8_t *p = &px[(static_cast<std::size_t>(y) * kW + x) * 4];
+      uniform = uniform && std::abs(int(p[0]) - 128) <= 1 && p[1] == 0 && p[2] == 0 && p[3] == 255;
+    }
+  }
+  CHECK(uniform); // every 10 px cell is half red, half black
+  // A cell that is half transparent: the colour stays, alpha halves.
+  REQUIRE(d.commit({op("pixels.clear", bg, Json::object()), fill(bg, 0, 0, 255, 0, 0, 5, 10)}).ok());
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "mosaic"}, {"cell", 10}})}).ok());
+  px = env.read_layer(d.id, bg);
+  CHECK_EQ(int(px[(3 * kW + 7) * 4 + 2]), 255);
+  CHECK(std::abs(int(px[(3 * kW + 7) * 4 + 3]) - 128) <= 1);
+  CHECK_EQ(int(px[(3 * kW + 15) * 4 + 3]), 0); // the next cell stays empty
+  // Solarize: channels above 127 invert.
+  REQUIRE(d.commit({fill(bg, 200, 100, 128, 0, 0, kW, kH)}).ok());
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "solarize"}})}).ok());
+  px = env.read_layer(d.id, bg);
+  CHECK_EQ(int(px[0]), 55);
+  CHECK_EQ(int(px[1]), 100);
+  CHECK_EQ(int(px[2]), 127);
+  CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "mosaic"}, {"cell", 1}})}).code(),
+           std::string("INVALID_ARGUMENT"));
+}
