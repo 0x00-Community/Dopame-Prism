@@ -1,0 +1,17 @@
+filter.liquify, 5600x4200 white layer, field 1401x1051 (centre radial push, about 35 % of pixels displaced)
+worker: native/build/editor-worker (worktree-m1, Release), Apple M4, 10 threads; driven by tools/psd-check.py Worker
+edit.commit round trip: 62.0 / 57.7 / 59.2 ms (11.8 MB field binary included)
+
+sample <pid> 3 during 60 back-to-back commits, sort by top of stack:
+Sort by top of stack, same collapsed (when >= 5):
+        std::__function::__func<editor::liquify_raster(editor::Raster const&, float const*, int, int, editor::ThreadPool&)::$_0, void (unsigned long)>::operator
+        __psynch_cvwait  (in libsystem_kernel.dylib)        2784
+        editor::Raster::pixel(int, int) const  (in editor-worker)        1855
+        editor::Sha256::compress(unsigned char const*, unsigned long)  (in editor-worker)        1606
+        read  (in libsystem_kernel.dylib)        1400
+        __bzero  (in libsystem_platform.dylib)        610
+        _platform_memmove  (in libsystem_platform.dylib)        235
+        editor::Raster::finish(int, int)  (in editor-worker)        217
+        __munmap  (in libsystem_kernel.dylib)        44
+        std::__function::__func<editor::write_pixels(editor::Raster&, int, int, unsigned char const*, int, int, unsigned long, editor::ThreadPool&)::$_0, void (
+        __mmap  (in libsystem_kernel.dylib)        23
