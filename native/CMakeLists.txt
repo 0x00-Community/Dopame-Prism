@@ -35,6 +35,8 @@ add_library(editor_core STATIC
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/layer_mask.cpp
+  src/operators/mask_lut.cpp
+  src/operators/mask_transform.cpp
   src/operators/move_pixels.cpp
   src/operators/raster_ops.cpp
   src/operators/resize.cpp

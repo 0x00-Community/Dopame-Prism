@@ -1,12 +1,8 @@
 #pragma once
 
-#include "editor/adjust.hpp"
 #include "editor/geometry.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/resize.hpp"
 #include "editor/selection.hpp"
 #include "editor/tile_store.hpp"
-#include "editor/transform.hpp"
 
 #include <array>
 #include <cstdint>
@@ -27,8 +23,6 @@ struct LayerMask {
 
 enum class MaskSource : std::uint8_t { RevealAll, HideAll, Selection, SelectionInverse };
 
-using MaskLut = std::vector<std::uint8_t>;
-
 inline float mask_grey(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
   int y = 299 * r + 587 * g + 114 * b;
   return static_cast<float>(y) / 255000.0f;
@@ -48,21 +42,8 @@ void read_layer_mask(const LayerMask &mask, const IRect &rect, std::uint8_t *dst
 std::vector<std::uint8_t> mask_thumbnail(const LayerMask &mask, int max, int &out_width, int &out_height,
                                          ThreadPool &pool);
 
-MaskPtr shift_mask(const Mask &src, std::uint8_t value, int width, int height, int dx, int dy, ThreadPool &pool);
-MaskPtr resample_mask(const Mask &src, std::uint8_t value, int width, int height, Resample mode, ThreadPool &pool);
-MaskPtr transform_mask(const Mask &src, std::uint8_t value, const Affine &m, Resample mode, ThreadPool &pool);
-// The mask through a projective map: bilinear (nearest for Nearest), `value` outside the
-// source and past the horizon.
-MaskPtr transform_mask_projective(const Mask &src, std::uint8_t value, const Projective &h, Resample mode,
-                                  ThreadPool &pool);
-
 IRect apply_mask_to_alpha(Raster &raster, const LayerMask &mask, ThreadPool &pool);
 MaskPtr mask_from_bytes(int width, int height, std::uint8_t value, const IRect &rect, const std::uint8_t *bytes,
                         std::size_t stride, ThreadPool &pool);
-
-MaskLut fill_mask_lut(const Rgba8 &color);
-MaskLut adjust_mask_lut(const AdjustParams &params, ThreadPool &pool);
-IRect apply_mask_lut(LayerMask &mask, const IRect &region, const MaskLut &lut, const Mask *selection, bool whole,
-                     ThreadPool &pool);
 
 }

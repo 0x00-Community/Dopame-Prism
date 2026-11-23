@@ -2,6 +2,7 @@
 
 #include "editor/blend.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 

@@ -4,6 +4,7 @@
 
 #include "editor/args.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/mask_transform.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"

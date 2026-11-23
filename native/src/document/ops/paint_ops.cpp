@@ -8,6 +8,7 @@
 #include "editor/flood.hpp"
 #include "editor/gradient.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/mask_lut.hpp"
 #include "editor/move_pixels.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"

@@ -1,9 +1,12 @@
 #include "harness.hpp"
 
+#include "editor/adjust.hpp"
 #include "editor/blend.hpp"
 #include "editor/brush.hpp"
 #include "editor/gradient.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/mask_lut.hpp"
+#include "editor/mask_transform.hpp"
 #include "editor/move_pixels.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"

@@ -4,6 +4,7 @@
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
+#include "editor/mask_transform.hpp"
 #include "editor/move_pixels.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
