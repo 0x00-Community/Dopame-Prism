@@ -48,7 +48,8 @@ enum class FilterKind : std::uint8_t {
   Offset,
   DustScratches,
   TraceContour,
-  Tiles
+  Tiles,
+  Custom
 };
 
 struct FilterParams {
@@ -75,6 +76,10 @@ struct FilterParams {
   // and `foreground` (1); Difference Clouds takes |pixel - clouds| per channel.
   std::array<std::uint8_t, 3> foreground{0, 0, 0};
   std::array<std::uint8_t, 3> background{255, 255, 255};
+  // Custom: a 5x5 kernel (row-major, centre at 12), Scale and Offset.
+  std::array<int, 25> kernel{};
+  int scale = 1;
+  int offset = 0;
   // Mosaic: `distance` is the cell size; cells start at the canvas origin.
   // Wave: `distance` the wavelength, `amount` the amplitude (px), `angle` the type (0
   // sine, 1 triangle, 2 square). ZigZag: `amount` (-1..1), `distance` the ridges,

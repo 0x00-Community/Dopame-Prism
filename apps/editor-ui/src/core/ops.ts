@@ -148,6 +148,7 @@ export interface OpArgs {
     | { readonly kind: 'crystallize'; readonly cell: number }
     | { readonly kind: 'median'; readonly radius: number }
     | { readonly kind: 'dust_scratches'; readonly radius: number; readonly threshold: number }
+    | { readonly kind: 'custom'; readonly kernel: readonly number[]; readonly scale: number; readonly offset: number }
     | { readonly kind: 'tiles'; readonly count: number; readonly max_offset: number; readonly background: readonly [number, number, number] }
     | { readonly kind: 'trace_contour'; readonly level: number; readonly edge: 'lower' | 'upper' }
     | { readonly kind: 'diffuse' }

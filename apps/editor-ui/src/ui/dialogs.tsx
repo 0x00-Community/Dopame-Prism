@@ -1164,6 +1164,38 @@ export function DustScratchesDialog() {
   )
 }
 
+// Filter > Other > Custom (protocol §5.11): a 5x5 convolution with Scale and Offset;
+// starts as Photoshop's sharpen example (5 in the centre, -1 around it).
+export function CustomFilterDialog() {
+  const [cells, setCells] = useState<string[]>(() => Array.from({ length: 25 }, (_, i) => (i === 12 ? '5' : [7, 11, 13, 17].includes(i) ? '-1' : '')))
+  const [scale, setScale] = useState('1')
+  const [offset, setOffset] = useState('0')
+  const [preview, setPreview] = useState(true)
+  const num = (s: string, lo: number, hi: number, fallback: number) => {
+    const v = Number.parseInt(s, 10)
+    return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback
+  }
+  const kernel = cells.map((c) => num(c, -999, 999, 0))
+  const filter: FilterPreview = { kind: 'custom', radius: 1, kernel, scale: num(scale, 1, 9999, 1), offset: num(offset, -9999, 9999, 0) }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Custom" preview={preview} setPreview={setPreview} ok={ok}>
+      <div className="custom-kernel" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 48px)', gap: 4, justifyContent: 'center' }}>
+        {cells.map((c, i) => (
+          <NumberBox key={i} value={c} width={48} onChange={(v) => setCells((old) => old.map((o, k) => (k === i ? v : o)))} />
+        ))}
+      </div>
+      <Field label="Scale:">
+        <NumberBox value={scale} width={64} onChange={setScale} />
+      </Field>
+      <Field label="Offset:">
+        <NumberBox value={offset} width={64} onChange={setOffset} />
+      </Field>
+    </FilterDialog>
+  )
+}
+
 // Filter > Stylize > Tiles (protocol §5.11): square tiles shifted at random; the gaps
 // show the background colour.
 export function TilesDialog() {

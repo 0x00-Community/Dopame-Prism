@@ -50,6 +50,7 @@ import {
   DustScratchesDialog,
   TraceContourDialog,
   TilesDialog,
+  CustomFilterDialog,
   PointillizeDialog,
   WaveDialog,
   ZigZagDialog,
@@ -297,6 +298,7 @@ export function App() {
       {dialog === 'dustScratches' ? <DustScratchesDialog /> : null}
       {dialog === 'traceContour' ? <TraceContourDialog /> : null}
       {dialog === 'tiles' ? <TilesDialog /> : null}
+      {dialog === 'custom' ? <CustomFilterDialog /> : null}
       {dialog === 'pointillize' ? <PointillizeDialog /> : null}
       {dialog === 'wave' ? <WaveDialog /> : null}
       {dialog === 'zigzag' ? <ZigZagDialog /> : null}

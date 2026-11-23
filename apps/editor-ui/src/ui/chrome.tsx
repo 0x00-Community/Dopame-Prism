@@ -365,6 +365,7 @@ function menus(): Array<[string, MenuEntry[]]> {
           label: 'Other',
           disabled: !hasDoc,
           items: [
+            { label: 'Custom…', run: () => store.set({ dialog: 'custom' }), disabled: !hasDoc },
             { label: 'High Pass…', run: () => store.set({ dialog: 'highPass' }), disabled: !hasDoc },
             { label: 'Maximum…', run: () => store.set({ dialog: 'maximum' }), disabled: !hasDoc },
             { label: 'Minimum…', run: () => store.set({ dialog: 'minimum' }), disabled: !hasDoc },

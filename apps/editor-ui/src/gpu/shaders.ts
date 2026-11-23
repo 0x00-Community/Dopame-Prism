@@ -1357,6 +1357,25 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
     return;
   }
+  if (F.kind == 33u) {
+    // Custom: per colour channel floor(sum(k v) / scale + offset + 0.5) over the 5x5
+    // straight bytes (the worker's apply_custom); alpha unchanged.
+    let n = f32(1u << F.outLevel);
+    let lim = vec2<i32>(ceil(vec2<f32>(weights[27], weights[28]) / n)) - vec2<i32>(1);
+    var sum = vec3<f32>(0.0);
+    for (var j = -2; j <= 2; j++) {
+      for (var i = -2; i <= 2; i++) {
+        let k = weights[(j + 2) * 5 + i + 2];
+        if (k == 0.0) { continue; }
+        sum = sum + k * round(layerAt(F.slot, F.outLevel, clamp(p + vec2<i32>(i, j), vec2<i32>(0), lim)).rgb * 255.0);
+      }
+    }
+    let o = layerAt(F.slot, F.outLevel, p);
+    let v = clamp(floor(sum / weights[25] + vec3<f32>(weights[26]) + vec3<f32>(0.5)), vec3<f32>(0.0), vec3<f32>(255.0));
+    let a = round(o.a * 255.0) / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(v / 255.0, a), vec4<f32>(0.0), a == 0.0));
+    return;
+  }
   if (F.kind == 32u) {
     // Tiles: the worker's apply_tiles for the block's centre pixel (exact at level 0).
     let n = i32(1u << F.outLevel);

@@ -176,6 +176,8 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::TraceContour;
   } else if (name == "tiles") {
     kind = FilterKind::Tiles;
+  } else if (name == "custom") {
+    kind = FilterKind::Custom;
   } else {
     return false;
   }
@@ -1186,6 +1188,67 @@ IRect apply_tiles(Raster &raster, const FilterParams &params, ThreadPool &pool, 
   return region;
 }
 
+// Custom: per colour channel floor(sum(k * v) / scale + offset + 0.5) over the 5x5
+// neighbourhood of straight bytes (edges repeated), clamped; alpha unchanged.
+IRect apply_custom(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect src = intersect(expand(region, 2), canvas);
+  const std::size_t sstride = static_cast<std::size_t>(src.w) * 4;
+  std::vector<std::uint8_t> in(sstride * static_cast<std::size_t>(src.h));
+  read_pixels(raster, src, in.data(), sstride, pool);
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  auto at = [&](int x, int y) {
+    const int sx = std::min(std::max(x, 0), canvas.w - 1) - src.x;
+    const int sy = std::min(std::max(y, 0), canvas.h - 1) - src.y;
+    return in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
+  };
+  const float scale = static_cast<float>(params.scale);
+  const float offset = static_cast<float>(params.offset);
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      float sum[3] = {};
+      for (int j = -2; j <= 2; ++j) {
+        for (int i = -2; i <= 2; ++i) {
+          const int k = params.kernel[static_cast<std::size_t>((j + 2) * 5 + i + 2)];
+          if (k == 0) {
+            continue;
+          }
+          const std::uint8_t *p = at(x + i, y + j);
+          for (int c = 0; c < 3; ++c) {
+            sum[c] += static_cast<float>(k) * static_cast<float>(p[c]);
+          }
+        }
+      }
+      const std::uint8_t *o = at(x, y);
+      float filtered[4];
+      for (int c = 0; c < 3; ++c) {
+        filtered[c] = std::clamp(std::floor(sum[c] / scale + offset + 0.5f), 0.0f, 255.0f) / 255.0f;
+      }
+      filtered[3] = unorm8(o[3]);
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(o, filtered, k, out.data() + ry * stride + static_cast<std::size_t>(x - region.x) * 4);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
 // Offset: each pixel of the canvas (within the selection) takes the pixel (dx, dy)
 // behind it; outside the canvas it is transparent, the nearest edge pixel, or wrapped.
 IRect apply_offset(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
@@ -1539,6 +1602,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::Tiles) {
     return apply_tiles(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::Custom) {
+    return apply_custom(raster, params, pool, selection);
   }
   const IRect canvas = raster.canvas();
   const bool box_kind = params.kind == FilterKind::BoxBlur;

@@ -1642,3 +1642,43 @@ TEST(tiles_shift_tiles_over_the_background) {
   CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "tiles"}, {"count", 8}, {"max_offset", 20}})}).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(custom_kernel_filter) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 100, 100, 100, 0, 0, kW, kH), fill(bg, 200, 200, 200, 50, 0, 50, kH)}).ok());
+  const std::vector<std::uint8_t> base = env.read_layer(d.id, bg);
+  auto px = [&](const std::vector<std::uint8_t> &v, int x) {
+    return int(v[(static_cast<std::size_t>(20) * kW + x) * 4]);
+  };
+  Json identity = Json::array();
+  for (int i = 0; i < 25; ++i) {
+    identity.push_back(i == 12 ? 1 : 0);
+  }
+  auto run = [&](Json kernel, int scale, int offset) -> std::vector<std::uint8_t> {
+    CHECK(d.commit(
+               {op("filter.apply", bg, {{"kind", "custom"}, {"kernel", kernel}, {"scale", scale}, {"offset", offset}})})
+              .ok());
+    std::vector<std::uint8_t> v = env.read_layer(d.id, bg);
+    d.undo();
+    return v;
+  };
+  CHECK(run(identity, 1, 0) == base);
+  CHECK_EQ(px(run(identity, 1, 30), 10), 130); // offset
+  CHECK_EQ(px(run(identity, 2, 0), 10), 50);   // scale
+  // A 3x3 box mean (9 ones, scale 9): the edge at x = 50 becomes 133 / 167.
+  Json box = Json::array();
+  for (int j = 0; j < 5; ++j) {
+    for (int i = 0; i < 5; ++i) {
+      box.push_back(i >= 1 && i <= 3 && j >= 1 && j <= 3 ? 1 : 0);
+    }
+  }
+  const auto mean = run(box, 9, 0);
+  CHECK_EQ(px(mean, 49), 133);
+  CHECK_EQ(px(mean, 50), 167);
+  CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "custom"}, {"kernel", {1, 2, 3}}, {"scale", 1}, {"offset", 0}})})
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+}
