@@ -40,6 +40,7 @@ import {
   PhotoFilterDialog,
   FadeDialog,
   ChannelMixerDialog,
+  SelectiveColorDialog,
   ExtremeDialog,
   EmbossDialog,
   TwirlDialog,
@@ -274,6 +275,7 @@ export function App() {
       {dialog === 'photoFilter' ? <PhotoFilterDialog /> : null}
       {dialog === 'fade' ? <FadeDialog /> : null}
       {dialog === 'channelMixer' ? <ChannelMixerDialog /> : null}
+      {dialog === 'selectiveColor' ? <SelectiveColorDialog /> : null}
       {dialog === 'minimum' ? <ExtremeDialog kind="minimum" /> : null}
       {dialog === 'maximum' ? <ExtremeDialog kind="maximum" /> : null}
       {dialog === 'emboss' ? <EmbossDialog /> : null}

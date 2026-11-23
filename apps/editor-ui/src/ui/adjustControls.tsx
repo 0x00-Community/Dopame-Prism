@@ -401,6 +401,46 @@ function ChannelMixerControls(props: AdjustControlsProps) {
   )
 }
 
+const SELECTIVE_COLORS = [
+  { id: 'reds', label: 'Reds' },
+  { id: 'yellows', label: 'Yellows' },
+  { id: 'greens', label: 'Greens' },
+  { id: 'cyans', label: 'Cyans' },
+  { id: 'blues', label: 'Blues' },
+  { id: 'magentas', label: 'Magentas' },
+  { id: 'whites', label: 'Whites' },
+  { id: 'neutrals', label: 'Neutrals' },
+  { id: 'blacks', label: 'Blacks' },
+] as const
+type SelectiveRange = (typeof SELECTIVE_COLORS)[number]['id']
+
+// Selective Color: Colors picks the range; Cyan / Magenta / Yellow / Black change its
+// inks; Relative / Absolute is the Method.
+function SelectiveColorControls(props: AdjustControlsProps) {
+  const { adj, onChange, onCommit } = props
+  const [range, setRange] = useState<SelectiveRange>('reds')
+  const relative = (adj.params.relative ?? 1) !== 0
+  const method = (on: boolean) => {
+    const next = { ...adj, params: { ...adj.params, relative: on ? 1 : 0 } }
+    onChange(next)
+    onCommit?.(next)
+  }
+  return (
+    <>
+      <Field label="Colors:">
+        <Dropdown<SelectiveRange> value={range} options={SELECTIVE_COLORS} width={130} onChange={setRange} />
+      </Field>
+      <SliderField {...props} key={`${range}_c`} label="Cyan:" name={`${range}_c`} min={-100} max={100} />
+      <SliderField {...props} key={`${range}_m`} label="Magenta:" name={`${range}_m`} min={-100} max={100} />
+      <SliderField {...props} key={`${range}_y`} label="Yellow:" name={`${range}_y`} min={-100} max={100} />
+      <SliderField {...props} key={`${range}_k`} label="Black:" name={`${range}_k`} min={-100} max={100} />
+      <span className="muted">Method</span>
+      <Check label="Relative" checked={relative} onChange={() => method(true)} />
+      <Check label="Absolute" checked={!relative} onChange={() => method(false)} />
+    </>
+  )
+}
+
 const hex = (r: number, g: number, b: number) => `rgb(${r}, ${g}, ${b})`
 
 // Gradient Map: the gradient (foreground to background by default) and Reverse.
@@ -502,6 +542,8 @@ export function AdjustControls(props: AdjustControlsProps) {
       return <PhotoFilterControls {...props} />
     case 'channel_mixer':
       return <ChannelMixerControls {...props} />
+    case 'selective_color':
+      return <SelectiveColorControls {...props} />
     default:
       return <span className="muted">This adjustment has no settings.</span>
   }

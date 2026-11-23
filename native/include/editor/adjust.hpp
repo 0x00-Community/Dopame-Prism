@@ -28,7 +28,8 @@ enum class AdjustKind : std::uint8_t {
   BlackWhite,
   GradientMap,
   PhotoFilter,
-  ChannelMixer
+  ChannelMixer,
+  SelectiveColor
 };
 
 struct AdjustParams {
@@ -65,7 +66,16 @@ struct AdjustParams {
   // weights and the constant, in %; Monochrome uses the red row for all three.
   std::array<int, 12> mixer{100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 100, 0};
   bool monochrome = false;
+  // Selective Color: per range (reds, yellows, greens, cyans, blues, magentas, whites,
+  // neutrals, blacks) the cyan, magenta, yellow and black change in % (-100..100);
+  // Relative scales each change by the ink already there, Absolute adds it.
+  std::array<int, 36> selective{};
+  bool relative = true;
 };
+
+// Selective Color's result for one straight 0..1 colour (protocol §5.7); the page's
+// shader computes the same.
+void selective_color(const std::array<float, 36> &adjust, bool relative, float &r, float &g, float &b);
 
 // Color Balance's per-channel shift for a pixel of 8-bit HSL lightness `l8`
 // (round((max + min) / 2)): GIMP's shadows / midtones / highlights masks

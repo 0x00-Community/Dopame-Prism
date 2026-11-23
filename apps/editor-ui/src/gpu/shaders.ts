@@ -244,6 +244,38 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       }
       return o;
     }
+    case ADJ_SELECTIVE_COLOR: {
+      // selective_color in the worker (adjust.cpp): range weights, then each ink moves
+      // by weight * (its change + black's), scaled by the ink when Relative.
+      let base = u32(b.x);
+      var hi = 2u;
+      if (c.r >= c.g && c.r >= c.b) { hi = 0u; } else if (c.g >= c.b) { hi = 1u; }
+      var lo = 2u;
+      if (c.r <= c.g && c.r <= c.b) { lo = 0u; } else if (c.g <= c.b) { lo = 1u; }
+      let mx = c[hi];
+      let mn = c[lo];
+      let mid = c.r + c.g + c.b - mx - mn;
+      var w: array<f32, 9>;
+      w[0] = select(0.0, mx - mid, hi == 0u);
+      w[1] = select(0.0, mid - mn, lo == 2u);
+      w[2] = select(0.0, mx - mid, hi == 1u);
+      w[3] = select(0.0, mid - mn, lo == 0u);
+      w[4] = select(0.0, mx - mid, hi == 2u);
+      w[5] = select(0.0, mid - mn, lo == 1u);
+      w[6] = select(0.0, (mn - 0.5) * 2.0, mn > 0.5);
+      w[7] = max(0.0, 1.0 - (abs(mx - 0.5) + abs(mn - 0.5)));
+      w[8] = select(0.0, (0.5 - mx) * 2.0, mx < 0.5);
+      var o = vec3<f32>(0.0);
+      for (var ch = 0u; ch < 3u; ch++) {
+        let ink = 1.0 - c[ch];
+        var delta = 0.0;
+        for (var i = 0u; i < 9u; i++) {
+          if (w[i] > 0.0) { delta = delta + w[i] * (lut[base + i * 4u + ch] + lut[base + i * 4u + 3u]); }
+        }
+        o[ch] = 1.0 - clamp(ink + delta * select(1.0, ink, a.x != 0.0), 0.0, 1.0);
+      }
+      return o;
+    }
     case ADJ_GRADIENT_MAP: {
       let q = vec3<u32>(round(c * 255.0));
       let y = f32(299u * q.r + 587u * q.g + 114u * q.b) / 255000.0;

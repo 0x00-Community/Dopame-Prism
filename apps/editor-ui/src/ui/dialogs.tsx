@@ -103,6 +103,7 @@ export const BlackWhiteDialog = () => <AdjustDialog kind="black_white" title="Bl
 export const GradientMapDialog = () => <AdjustDialog kind="gradient_map" title="Gradient Map" size="medium" />
 export const PhotoFilterDialog = () => <AdjustDialog kind="photo_filter" title="Photo Filter" size="medium" />
 export const ChannelMixerDialog = () => <AdjustDialog kind="channel_mixer" title="Channel Mixer" size="medium" />
+export const SelectiveColorDialog = () => <AdjustDialog kind="selective_color" title="Selective Color" size="medium" />
 
 // Photoshop's Gradient Map starts from the foreground and background colors.
 function initialAdjustment(kind: AdjustKind): Adjustment {

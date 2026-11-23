@@ -194,7 +194,8 @@ TEST(adjust_more_layers_composite_like_the_destructive_op) {
        {Json{{"kind", "vibrance"}, {"vibrance", 60}, {"saturation", 20}},
         Json{{"kind", "black_white"}, {"greens", 120}}, Json{{"kind", "exposure"}, {"exposure", -0.5}},
         Json{{"kind", "color_balance"}, {"high_r", -40}, {"mid_g", 30}},
-        Json{{"kind", "gradient_map"}, {"from_r", 20}, {"to_g", 200}}}) {
+        Json{{"kind", "gradient_map"}, {"from_r", 20}, {"to_g", 200}},
+        Json{{"kind", "selective_color"}, {"reds_c", -40}, {"blues_y", 60}, {"neutrals_k", 30}, {"relative", 0}}}) {
     Doc a = swatches(env, colors);
     REQUIRE(a.commit(adjust(a.layer, args)).ok());
     Doc b = swatches(env, colors);
@@ -206,4 +207,44 @@ TEST(adjust_more_layers_composite_like_the_destructive_op) {
       CHECK(near(a.read("layer.read", x, 0), b.read("composite.read", x, 0)));
     }
   }
+}
+
+TEST(adjust_more_selective_color_changes_only_its_ranges) {
+  Env env;
+  // red, grey, white, blue
+  const std::vector<Px> colors = {{255, 0, 0}, {128, 128, 128}, {255, 255, 255}, {20, 40, 200}};
+  auto run = [&](Json args) -> std::vector<Px> {
+    Doc d = swatches(env, colors);
+    CHECK(d.commit(adjust(d.layer, args)).ok());
+    std::vector<Px> out;
+    for (int x = 0; x < 4; ++x) {
+      out.push_back(d.read("layer.read", x, 0));
+    }
+    return out;
+  };
+  // All zero: nothing changes.
+  std::vector<Px> same = run({{"kind", "selective_color"}});
+  for (int x = 0; x < 4; ++x) {
+    CHECK(same[static_cast<std::size_t>(x)] == colors[static_cast<std::size_t>(x)]);
+  }
+  // Reds +100 % cyan: Relative has no red ink to scale on pure red; Absolute adds it all.
+  CHECK(run({{"kind", "selective_color"}, {"reds_c", 100}})[0] == (Px{255, 0, 0}));
+  std::vector<Px> abs = run({{"kind", "selective_color"}, {"reds_c", 100}, {"relative", 0}});
+  CHECK(abs[0] == (Px{0, 0, 0}));
+  CHECK(abs[1] == colors[1]); // grey is not red
+  CHECK(abs[3] == colors[3]); // nor is blue
+  // Neutrals +50 % black, relative, on mid grey: ink 127/255 grows by w * 0.5 * ink.
+  std::vector<Px> grey = run({{"kind", "selective_color"}, {"neutrals_k", 50}});
+  const double v = 128 / 255.0;
+  const double w = 1.0 - 2.0 * std::fabs(v - 0.5);
+  const double ink = 1.0 - v;
+  const int want = static_cast<int>(std::lround((1.0 - std::min(1.0, ink + w * 0.5 * ink)) * 255.0));
+  CHECK(std::abs(grey[1][0] - want) <= 1 && grey[1][0] == grey[1][1] && grey[1][1] == grey[1][2]);
+  CHECK(grey[2] == colors[2]); // pure white is not neutral
+  // Whites -100 % black (absolute) cannot brighten white further; Blues -50 % yellow adds blue.
+  CHECK(run({{"kind", "selective_color"}, {"whites_k", -100}, {"relative", 0}})[2] == colors[2]);
+  CHECK(run({{"kind", "selective_color"}, {"blues_y", -50}, {"relative", 0}})[3][2] > 200);
+  Doc bad = swatches(env, colors);
+  CHECK_EQ(bad.commit(adjust(bad.layer, {{"kind", "selective_color"}, {"reds_c", 101}})).code(),
+           std::string("INVALID_ARGUMENT"));
 }

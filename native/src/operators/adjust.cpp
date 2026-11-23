@@ -51,6 +51,8 @@ struct Consts {
   float density = 0.0f;
   float mixer[12] = {};
   bool monochrome = false;
+  std::array<float, 36> selective{};
+  bool relative = true;
 };
 
 Consts consts_of(const AdjustParams &p) {
@@ -89,6 +91,10 @@ Consts consts_of(const AdjustParams &p) {
     c.mixer[i] = static_cast<float>(p.mixer[static_cast<std::size_t>(i)]) / 100.0f;
   }
   c.monochrome = p.monochrome;
+  for (std::size_t i = 0; i < 36; ++i) {
+    c.selective[i] = static_cast<float>(p.selective[i]) / 100.0f;
+  }
+  c.relative = p.relative;
   if (p.kind == AdjustKind::ColorBalance) {
     for (int l8 = 0; l8 < 256; ++l8) {
       float shift[3];
@@ -328,6 +334,12 @@ float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
     tb = nb;
     break;
   }
+  case AdjustKind::SelectiveColor:
+    tr = r;
+    tg = g;
+    tb = b;
+    selective_color(k.selective, k.relative, tr, tg, tb);
+    break;
   case AdjustKind::ChannelMixer: {
     float o[3];
     for (int c = 0; c < 3; ++c) {
@@ -393,6 +405,7 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
   case AdjustKind::GradientMap:
   case AdjustKind::PhotoFilter:
   case AdjustKind::ChannelMixer:
+  case AdjustKind::SelectiveColor:
     pixel_target(p.kind, k, rgb, r, g, b, out[0], out[1], out[2]);
     break;
   }
@@ -571,6 +584,9 @@ void process_row(const Job &job, std::uint8_t *px, const std::uint8_t *km, int n
   case AdjustKind::ChannelMixer:
     float_row_any<AdjustKind::ChannelMixer>(job.k, px, km, n);
     break;
+  case AdjustKind::SelectiveColor:
+    float_row_any<AdjustKind::SelectiveColor>(job.k, px, km, n);
+    break;
   }
 }
 
@@ -635,8 +651,46 @@ constexpr std::pair<AdjustKind, const char *> kKindNames[] = {
     {AdjustKind::GradientMap, "gradient_map"},
     {AdjustKind::PhotoFilter, "photo_filter"},
     {AdjustKind::ChannelMixer, "channel_mixer"},
+    {AdjustKind::SelectiveColor, "selective_color"},
 };
 
+}
+
+void selective_color(const std::array<float, 36> &adjust, bool relative, float &r, float &g, float &b) {
+  // How much the colour belongs to each range: the hue ranges by the gap between the
+  // dominant channel and the next (reds / greens / blues) or between the middle one
+  // and the weakest (cyans / magentas / yellows); whites, blacks and neutrals by
+  // brightness. Ties go to red, then green.
+  const float c[3] = {r, g, b};
+  const int hi = r >= g && r >= b ? 0 : g >= b ? 1 : 2;
+  const int lo = r <= g && r <= b ? 0 : g <= b ? 1 : 2;
+  const float mx = c[hi];
+  const float mn = c[lo];
+  const float mid = r + g + b - mx - mn;
+  float w[9] = {};
+  w[0] = hi == 0 ? mx - mid : 0.0f;                                            // reds
+  w[1] = lo == 2 ? mid - mn : 0.0f;                                            // yellows
+  w[2] = hi == 1 ? mx - mid : 0.0f;                                            // greens
+  w[3] = lo == 0 ? mid - mn : 0.0f;                                            // cyans
+  w[4] = hi == 2 ? mx - mid : 0.0f;                                            // blues
+  w[5] = lo == 1 ? mid - mn : 0.0f;                                            // magentas
+  w[6] = mn > 0.5f ? (mn - 0.5f) * 2.0f : 0.0f;                                // whites
+  w[7] = std::max(0.0f, 1.0f - (std::fabs(mx - 0.5f) + std::fabs(mn - 0.5f))); // neutrals
+  w[8] = mx < 0.5f ? (0.5f - mx) * 2.0f : 0.0f;                                // blacks
+  float out[3];
+  for (int ch = 0; ch < 3; ++ch) {
+    const float ink = 1.0f - c[ch];
+    float delta = 0.0f;
+    for (int i = 0; i < 9; ++i) {
+      if (w[i] > 0.0f) {
+        delta += w[i] * (adjust[static_cast<std::size_t>(i * 4 + ch)] + adjust[static_cast<std::size_t>(i * 4 + 3)]);
+      }
+    }
+    out[ch] = 1.0f - std::clamp(ink + delta * (relative ? ink : 1.0f), 0.0f, 1.0f);
+  }
+  r = out[0];
+  g = out[1];
+  b = out[2];
 }
 
 bool parse_adjust_kind(const std::string &name, AdjustKind &kind) {

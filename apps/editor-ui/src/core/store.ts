@@ -125,6 +125,7 @@ export interface AppState {
     | 'photoFilter'
     | 'fade'
     | 'channelMixer'
+    | 'selectiveColor'
     | 'gaussianBlur'
     | 'unsharpMask'
     | 'addNoise'

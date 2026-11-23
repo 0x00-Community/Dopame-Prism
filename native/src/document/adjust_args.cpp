@@ -22,6 +22,10 @@ float adjust_float(const Json &args, const char *key, double lo, double hi, doub
 
 constexpr const char *kBalanceKeys[9] = {"shadow_r", "shadow_g", "shadow_b", "mid_r", "mid_g",
                                          "mid_b",    "high_r",   "high_g",   "high_b"};
+// Selective Color: <range>_<ink>, ranges then c, m, y, k.
+constexpr const char *kSelectiveRanges[9] = {"reds",     "yellows", "greens",   "cyans", "blues",
+                                             "magentas", "whites",  "neutrals", "blacks"};
+constexpr const char *kInks[4] = {"c", "m", "y", "k"};
 constexpr const char *kBwKeys[6] = {"reds", "yellows", "greens", "cyans", "blues", "magentas"};
 constexpr const char *kFromKeys[3] = {"from_r", "from_g", "from_b"};
 constexpr const char *kToKeys[3] = {"to_r", "to_g", "to_b"};
@@ -122,6 +126,12 @@ AdjustParams parse_adjust(const Json &args) {
       p.mixer[i] = adjust_int(args, kMixerKeys[i], -200, 200, p.mixer[i]);
     }
     p.monochrome = adjust_int(args, "monochrome", 0, 1, 0) == 1;
+  } else if (p.kind == AdjustKind::SelectiveColor) {
+    for (std::size_t i = 0; i < 36; ++i) {
+      const std::string key = std::string(kSelectiveRanges[i / 4]) + "_" + kInks[i % 4];
+      p.selective[i] = adjust_int(args, key.c_str(), -100, 100, 0);
+    }
+    p.relative = adjust_int(args, "relative", 0, 1, 1) == 1;
   }
   return p;
 }
@@ -195,6 +205,12 @@ Json adjust_json(const AdjustParams &p) {
       out[kMixerKeys[i]] = p.mixer[i];
     }
     out["monochrome"] = p.monochrome ? 1 : 0;
+    break;
+  case AdjustKind::SelectiveColor:
+    for (std::size_t i = 0; i < 36; ++i) {
+      out[std::string(kSelectiveRanges[i / 4]) + "_" + kInks[i % 4]] = p.selective[i];
+    }
+    out["relative"] = p.relative ? 1 : 0;
     break;
   case AdjustKind::Invert:
   case AdjustKind::Desaturate:

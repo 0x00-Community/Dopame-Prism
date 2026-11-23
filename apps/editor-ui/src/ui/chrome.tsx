@@ -123,6 +123,7 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Posterize…', run: () => store.set({ dialog: 'posterize' }) },
             { label: 'Threshold…', run: () => store.set({ dialog: 'threshold' }) },
             { label: 'Gradient Map…', run: () => store.set({ dialog: 'gradientMap' }) },
+            { label: 'Selective Color…', run: () => store.set({ dialog: 'selectiveColor' }) },
             'separator',
             { label: 'Desaturate', keys: '⇧⌘U', run: () => actions.applyAdjust({ kind: 'desaturate', params: {} }) },
             { label: 'Equalize', run: () => actions.autoAdjust('equalize') },

@@ -20,6 +20,7 @@ export const ADJUST_LABELS: Record<AdjustKind, string> = {
   gradient_map: 'Gradient Map',
   photo_filter: 'Photo Filter',
   channel_mixer: 'Channel Mixer',
+  selective_color: 'Selective Color',
 }
 
 // Layer > New Adjustment Layer, in Photoshop's order (Desaturate is not one).
@@ -38,6 +39,7 @@ export const LAYER_ADJUSTMENTS: readonly AdjustKind[] = [
   'posterize',
   'threshold',
   'gradient_map',
+  'selective_color',
 ]
 
 const IDENTITY_LUT: readonly number[] = Array.from({ length: 256 }, (_, i) => i)
@@ -72,6 +74,8 @@ export function defaultAdjustment(kind: AdjustKind): Adjustment {
       return { kind, params: { filter_r: 236, filter_g: 138, filter_b: 0, density: 25, preserve: 1 } }
     case 'channel_mixer':
       return { kind, params: { ...Object.fromEntries(MIXER_KEYS.map((k, i) => [k, i % 5 === 0 ? 100 : 0])), monochrome: 0 } }
+    case 'selective_color':
+      return { kind, params: { relative: 1 } }
     default:
       return { kind, params: {} }
   }
@@ -79,6 +83,11 @@ export function defaultAdjustment(kind: AdjustKind): Adjustment {
 
 // Channel Mixer: per output channel the red, green, blue weights and the constant (%).
 export const MIXER_KEYS = ['red_r', 'red_g', 'red_b', 'red_c', 'green_r', 'green_g', 'green_b', 'green_c', 'blue_r', 'blue_g', 'blue_b', 'blue_c'] as const
+
+// Selective Color: per range the cyan, magenta, yellow and black change (%), as
+// `<range>_<ink>`; the shader reads the 36 values from the table in this order.
+export const SELECTIVE_RANGES = ['reds', 'yellows', 'greens', 'cyans', 'blues', 'magentas', 'whites', 'neutrals', 'blacks'] as const
+export const SELECTIVE_KEYS = SELECTIVE_RANGES.flatMap((r) => (['c', 'm', 'y', 'k'] as const).map((i) => `${r}_${i}`))
 
 export const BALANCE_KEYS = ['shadow_r', 'shadow_g', 'shadow_b', 'mid_r', 'mid_g', 'mid_b', 'high_r', 'high_g', 'high_b'] as const
 
@@ -108,6 +117,7 @@ export function adjustTable(adj: Adjustment): readonly number[] | null {
   if (adj.kind === 'curves') return adj.lut ?? null
   if (adj.kind === 'color_balance') return colorBalanceTable(adj.params)
   if (adj.kind === 'channel_mixer') return MIXER_KEYS.map((k, i) => (adj.params[k] ?? (i % 5 === 0 ? 100 : 0)) / 100)
+  if (adj.kind === 'selective_color') return SELECTIVE_KEYS.map((k) => (adj.params[k] ?? 0) / 100)
   return null
 }
 
