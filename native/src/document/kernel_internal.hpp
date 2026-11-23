@@ -1,0 +1,38 @@
+#pragma once
+
+#include "editor/args.hpp"
+#include "editor/frame.hpp"
+#include "editor/image_codec.hpp"
+#include "editor/kernel.hpp"
+#include "editor/layer_mask.hpp"
+#include "editor/layer_tree.hpp"
+#include "editor/png_codec.hpp"
+#include "editor/psd_codec.hpp"
+#include "editor/psd_document.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/sha256.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <sys/stat.h>
+#include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace editor {
+namespace kernel_internal {
+
+inline std::int64_t now_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+inline std::string dump_line(const Json &record) { return record.dump(-1, ' ', false, Json::error_handler_t::replace); }
+
+inline std::string journal_id(std::uint64_t revision) { return "j-" + std::to_string(revision); }
+
+}
+}

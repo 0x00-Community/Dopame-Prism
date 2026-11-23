@@ -70,6 +70,10 @@ add_library(editor_core STATIC
   src/document/ops/mask_ops.cpp
   src/document/ops/text_ops.cpp
   src/document/kernel.cpp
+  src/document/kernel_export.cpp
+  src/document/kernel_history.cpp
+  src/document/kernel_persist.cpp
+  src/document/kernel_read.cpp
   src/host/frame.cpp
 )
 target_include_directories(editor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
