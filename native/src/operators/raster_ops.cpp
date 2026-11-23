@@ -262,6 +262,26 @@ Raster translate_raster(const Raster &raster, int dx, int dy, ThreadPool &pool) 
   return out;
 }
 
+Raster tile_pattern(const std::uint8_t *tile, int w, int h, int width, int height, const IRect &region,
+                    ThreadPool &pool) {
+  Raster src(width, height);
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> row(stride * 64);
+  for (int y0 = region.y; y0 < region.bottom(); y0 += 64) {
+    const int rows = std::min(64, region.bottom() - y0);
+    for (int r = 0; r < rows; ++r) {
+      const int ty = (y0 + r) % h;
+      std::uint8_t *d = row.data() + static_cast<std::size_t>(r) * stride;
+      for (int x = 0; x < region.w; ++x) {
+        const int tx = (region.x + x) % w;
+        std::memcpy(d + static_cast<std::size_t>(x) * 4, tile + (static_cast<std::size_t>(ty) * w + tx) * 4, 4);
+      }
+    }
+    write_pixels(src, region.x, y0, row.data(), region.w, rows, stride, pool);
+  }
+  return src;
+}
+
 void thumbnail_size(int width, int height, int max, int &out_width, int &out_height) {
   if (width <= max && height <= max) {
     out_width = width;

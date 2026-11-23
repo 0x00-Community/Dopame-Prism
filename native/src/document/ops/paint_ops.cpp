@@ -4,7 +4,9 @@
 #include "editor/adjust_args.hpp"
 #include "editor/args.hpp"
 #include "editor/brush.hpp"
+#include "editor/erase.hpp"
 #include "editor/filter.hpp"
+#include "editor/filter_args.hpp"
 #include "editor/flood.hpp"
 #include "editor/gradient.hpp"
 #include "editor/layer_mask.hpp"
@@ -294,21 +296,7 @@ void op_fill_pattern(OpContext &c, const Json &op, const Json &args) {
     add_rect(c, layer.id, {});
     return;
   }
-  Raster src(c.state.width, c.state.height);
-  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
-  std::vector<std::uint8_t> row(stride * 64);
-  for (int y0 = region.y; y0 < region.bottom(); y0 += 64) {
-    const int rows = std::min(64, region.bottom() - y0);
-    for (int r = 0; r < rows; ++r) {
-      const int ty = (y0 + r) % h;
-      std::uint8_t *d = row.data() + static_cast<std::size_t>(r) * stride;
-      for (int x = 0; x < region.w; ++x) {
-        const int tx = (region.x + x) % w;
-        std::memcpy(d + static_cast<std::size_t>(x) * 4, tile.data + (static_cast<std::size_t>(ty) * w + tx) * 4, 4);
-      }
-    }
-    write_pixels(src, region.x, y0, row.data(), region.w, rows, stride, c.pool);
-  }
+  const Raster src = tile_pattern(tile.data, w, h, c.state.width, c.state.height, region, c.pool);
   const IRect painted = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
     return merge_onto(layer.raster, src, opacity, BlendMode::Normal, c.pool, selection, 0);
   });
@@ -328,122 +316,31 @@ void op_pixels_background_erase(OpContext &c, const Json &op, const Json &args) 
   if (layer_locked(c, idx, kLockTransparent)) {
     fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
   }
-  const double size = get_number(args, "size");
-  if (!(size > 0.0 && size <= 5000.0)) {
+  BackgroundEraseParams p;
+  p.size = get_number(args, "size");
+  if (!(p.size > 0.0 && p.size <= 5000.0)) {
     fail(StatusCode::InvalidArgument, "size must be in (0, 5000]");
   }
-  const float hardness = unit_float(args, "hardness", 1.0, false);
-  const int tol = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 128);
-  const bool once = get_string_or(args, "sampling", "continuous") == "once";
+  p.hardness = unit_float(args, "hardness", 1.0, false);
+  p.tolerance = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 128);
+  p.once = get_string_or(args, "sampling", "continuous") == "once";
   const std::string limits = get_string_or(args, "limits", "contiguous");
   if (limits != "contiguous" && limits != "discontiguous") {
     fail(StatusCode::InvalidArgument, "limits must be contiguous or discontiguous");
   }
-  const bool contiguous = limits == "contiguous";
-  const bool protect = has_field(args, "protect");
-  const Rgba8 keep = protect ? parse_color(args["protect"], 3, "protect") : Rgba8{};
+  p.contiguous = limits == "contiguous";
+  p.protect = has_field(args, "protect");
+  p.keep = p.protect ? parse_color(args["protect"], 3, "protect") : Rgba8{};
   const Json &dabs = require_field(args, "dabs");
   if (!dabs.is_array() || dabs.empty() || dabs.size() % 2 != 0) {
     fail(StatusCode::InvalidArgument, "dabs must be a flat array [x0, y0, x1, y1, ...]");
   }
-  Layer &layer = c.state.layers[idx];
-  const Raster before = layer.raster;
-  const IRect canvas = canvas_of(c.state);
-  const Mask *selection = selection_of(c.state);
-  const float r = brush_radius(static_cast<float>(size));
-  const float inner = brush_inner(r, hardness);
-  auto sample = [&](int x, int y) -> Rgba8 {
-    const std::uint8_t *p = before.pixel(std::clamp(x, 0, canvas.w - 1), std::clamp(y, 0, canvas.h - 1));
-    return p ? Rgba8{{p[0], p[1], p[2], p[3]}} : Rgba8{{0, 0, 0, 0}};
-  };
-  auto near = [&](const std::uint8_t *p, const Rgba8 &ref) {
-    return std::abs(p[0] - ref[0]) <= tol && std::abs(p[1] - ref[1]) <= tol && std::abs(p[2] - ref[2]) <= tol;
-  };
-  Rgba8 ref = sample(static_cast<int>(dabs[0].get<double>()), static_cast<int>(dabs[1].get<double>()));
-  IRect affected;
-  for (std::size_t k = 0; k + 1 < dabs.size(); k += 2) {
-    const float cx = static_cast<float>(dabs[k].get<double>());
-    const float cy = static_cast<float>(dabs[k + 1].get<double>());
-    if (!once) {
-      ref = sample(static_cast<int>(std::floor(cx)), static_cast<int>(std::floor(cy)));
-    }
-    const IRect box = intersect({static_cast<int>(std::floor(cx - r)), static_cast<int>(std::floor(cy - r)),
-                                 static_cast<int>(std::ceil(2 * r)) + 2, static_cast<int>(std::ceil(2 * r)) + 2},
-                                canvas);
-    if (box.empty() || ref[3] == 0) {
-      continue;
-    }
-    const std::size_t stride = static_cast<std::size_t>(box.w) * 4;
-    std::vector<std::uint8_t> src(stride * static_cast<std::size_t>(box.h));
-    std::vector<std::uint8_t> px(src.size());
-    read_pixels(before, box, src.data(), stride, c.pool);
-    read_pixels(layer.raster, box, px.data(), stride, c.pool);
-    const std::size_t n = static_cast<std::size_t>(box.w) * static_cast<std::size_t>(box.h);
-    std::vector<float> cov(n, 0.0f);
-    std::vector<std::uint8_t> match(n, 0);
-    for (int y = 0; y < box.h; ++y) {
-      for (int x = 0; x < box.w; ++x) {
-        const std::size_t i = static_cast<std::size_t>(y) * box.w + x;
-        const float dx = (box.x + x + 0.5f) - cx;
-        const float dy = (box.y + y + 0.5f) - cy;
-        cov[i] = brush_falloff(std::sqrt(dx * dx + dy * dy) / r, inner);
-        const std::uint8_t *p = src.data() + i * 4;
-        match[i] = cov[i] > 0.0f && p[3] > 0 && near(p, ref) && !(protect && near(p, keep)) ? 1 : 0;
-      }
-    }
-    if (contiguous) {
-      // Only the matching pixels joined to the centre.
-      std::vector<std::uint8_t> reach(n, 0);
-      std::vector<std::uint32_t> queue;
-      const int sx = std::clamp(static_cast<int>(std::floor(cx)) - box.x, 0, box.w - 1);
-      const int sy = std::clamp(static_cast<int>(std::floor(cy)) - box.y, 0, box.h - 1);
-      const std::size_t s0 = static_cast<std::size_t>(sy) * box.w + sx;
-      if (match[s0]) {
-        reach[s0] = 1;
-        queue.push_back(static_cast<std::uint32_t>(s0));
-      }
-      while (!queue.empty()) {
-        const std::uint32_t i = queue.back();
-        queue.pop_back();
-        const int x = static_cast<int>(i % static_cast<std::uint32_t>(box.w));
-        const int y = static_cast<int>(i / static_cast<std::uint32_t>(box.w));
-        const int nx[4] = {x - 1, x + 1, x, x};
-        const int ny[4] = {y, y, y - 1, y + 1};
-        for (int q = 0; q < 4; ++q) {
-          if (nx[q] < 0 || ny[q] < 0 || nx[q] >= box.w || ny[q] >= box.h) {
-            continue;
-          }
-          const std::size_t j = static_cast<std::size_t>(ny[q]) * box.w + nx[q];
-          if (match[j] && !reach[j]) {
-            reach[j] = 1;
-            queue.push_back(static_cast<std::uint32_t>(j));
-          }
-        }
-      }
-      match.swap(reach);
-    }
-    bool any = false;
-    for (std::size_t i = 0; i < n; ++i) {
-      if (!match[i]) {
-        continue;
-      }
-      float k = cov[i];
-      if (selection) {
-        k *= unorm8(selection->at(box.x + static_cast<int>(i % box.w), box.y + static_cast<int>(i / box.w)));
-      }
-      if (k <= 0.0f) {
-        continue;
-      }
-      std::uint8_t *p = px.data() + i * 4;
-      p[3] = quantize8(unorm8(p[3]) * (1.0f - k));
-      any = true;
-    }
-    if (any) {
-      write_pixels(layer.raster, box.x, box.y, px.data(), box.w, box.h, stride, c.pool);
-      affected = unite(affected, box);
-    }
+  p.dabs.reserve(dabs.size());
+  for (const Json &d : dabs) {
+    p.dabs.push_back(d.get<double>());
   }
-  add_rect(c, layer.id, affected);
+  Layer &layer = c.state.layers[idx];
+  add_rect(c, layer.id, background_erase(layer.raster, p, c.pool, selection_of(c.state)));
 }
 
 // Magic Eraser (protocol §5.1): the region fill.flood would fill from (x, y), erased at
@@ -481,51 +378,10 @@ void op_pixels_magic_erase(OpContext &c, const Json &op, const Json &args) {
   } else {
     region = flood_select(layer.raster, p, nullptr, c.pool);
   }
-  const Mask *selection = selection_of(c.state);
-  IRect rect = intersect(region.bounds(), layer.raster.bounds());
-  if (antialias && !rect.empty()) {
-    rect = intersect({rect.x - 1, rect.y - 1, rect.w + 2, rect.h + 2}, canvas);
-  }
-  if (selection) {
-    rect = intersect(rect, selection->bounds());
-  }
-  if (rect.empty() || opacity == 0.0f) {
-    add_rect(c, layer.id, {});
-    return;
-  }
-  const std::size_t stride = static_cast<std::size_t>(rect.w) * 4;
-  std::vector<std::uint8_t> px(stride * static_cast<std::size_t>(rect.h));
-  read_pixels(layer.raster, rect, px.data(), stride, c.pool);
-  auto cover = [&](int qx, int qy) -> float {
-    if (!antialias) {
-      return unorm8(region.at(qx, qy));
-    }
-    int sum = 0;
-    for (int j = -1; j <= 1; ++j) {
-      for (int i = -1; i <= 1; ++i) {
-        const int sx = std::min(std::max(qx + i, 0), canvas.w - 1);
-        const int sy = std::min(std::max(qy + j, 0), canvas.h - 1);
-        sum += region.at(sx, sy);
-      }
-    }
-    return static_cast<float>(sum) / (9.0f * 255.0f);
-  };
-  c.pool.parallel_for(static_cast<std::size_t>(rect.h), [&](std::size_t r) {
-    const int qy = rect.y + static_cast<int>(r);
-    std::uint8_t *row = px.data() + r * stride;
-    for (int i = 0; i < rect.w; ++i) {
-      const int qx = rect.x + i;
-      float k = cover(qx, qy) * opacity;
-      if (selection) {
-        k *= unorm8(selection->at(qx, qy));
-      }
-      if (k > 0.0f) {
-        row[i * 4 + 3] = quantize8(unorm8(row[i * 4 + 3]) * (1.0f - k));
-      }
-    }
-  });
-  write_pixels(layer.raster, rect.x, rect.y, px.data(), rect.w, rect.h, stride, c.pool);
-  add_rect(c, layer.id, rect);
+  MagicEraseParams m;
+  m.antialias = antialias;
+  m.opacity = opacity;
+  add_rect(c, layer.id, magic_erase(layer.raster, region, m, c.pool, selection_of(c.state)));
 }
 
 float coordinate(const Json &args, const char *key) {
@@ -686,202 +542,7 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   if (mask_channel(args)) {
     fail(StatusCode::Unsupported, "filters on a layer mask are not supported yet");
   }
-  FilterParams p;
-  if (!parse_filter_kind(get_string(args, "kind"), p.kind)) {
-    fail(StatusCode::InvalidArgument, "kind must be gaussian_blur, unsharp_mask, add_noise, box_blur, motion_blur, "
-                                      "high_pass, minimum, maximum, emboss, find_edges, twirl, pinch, spherize, "
-                                      "polar, ripple, wave, zigzag, clouds, difference_clouds, mosaic, "
-                                      "solarize, crystallize, pointillize, blur, blur_more, sharpen, "
-                                      "sharpen_more, average, median, dust_scratches, diffuse, wind, offset or "
-                                      "trace_contour, tiles, custom, fibers, despeckle or hsb_hsl");
-  }
-  if (p.kind == FilterKind::Mosaic) {
-    p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
-  }
-  if (p.kind == FilterKind::Median || p.kind == FilterKind::DustScratches) {
-    p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
-  }
-  if (p.kind == FilterKind::Custom) {
-    const Json &kernel = require_field(args, "kernel");
-    if (!kernel.is_array() || kernel.size() != 25) {
-      fail(StatusCode::InvalidArgument, "kernel must be 25 integers (5x5, row-major)");
-    }
-    for (std::size_t i = 0; i < 25; ++i) {
-      const std::int64_t v = as_int(kernel[i], "kernel");
-      if (v < -999 || v > 999) {
-        fail(StatusCode::InvalidArgument, "kernel values must be between -999 and 999");
-      }
-      p.kernel[i] = static_cast<int>(v);
-    }
-    p.scale = static_cast<int>(get_int_in(args, "scale", 1, 9999));
-    p.offset = static_cast<int>(get_int_in(args, "offset", -9999, 9999));
-  }
-  if (p.kind == FilterKind::HsbHsl) {
-    const std::string mode = get_string_or(args, "mode", "hsb");
-    if (mode != "hsb" && mode != "hsl") {
-      fail(StatusCode::InvalidArgument, "mode must be hsb or hsl");
-    }
-    p.angle = mode == "hsl" ? 1.0 : 0.0;
-  }
-  if (p.kind == FilterKind::Tiles) {
-    // Number of Tiles across the shorter side, Maximum Offset in %.
-    const int count = static_cast<int>(get_int_in(args, "count", 1, 99));
-    p.distance = std::max(1, std::min(c.state.width, c.state.height) / count);
-    p.amount = static_cast<double>(get_int_in(args, "max_offset", 1, 99)) / 100.0;
-    const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
-    p.background = {bg[0], bg[1], bg[2]};
-  }
-  if (p.kind == FilterKind::TraceContour) {
-    p.threshold = static_cast<int>(get_int_in(args, "level", 0, 255));
-    const std::string edge = get_string_or(args, "edge", "lower");
-    if (edge != "lower" && edge != "upper") {
-      fail(StatusCode::InvalidArgument, "edge must be lower or upper");
-    }
-    p.angle = edge == "upper" ? 1.0 : 0.0;
-  }
-  if (p.kind == FilterKind::DustScratches) {
-    p.threshold = static_cast<int>(get_int_in(args, "threshold", 0, 255));
-  }
-  if (p.kind == FilterKind::Offset) {
-    p.distance = static_cast<int>(get_int_in(args, "horizontal", -30000, 30000));
-    p.threshold = static_cast<int>(get_int_in(args, "vertical", -30000, 30000));
-    const std::string undefined = get_string_or(args, "undefined", "wrap");
-    if (undefined != "transparent" && undefined != "repeat" && undefined != "wrap") {
-      fail(StatusCode::InvalidArgument, "undefined must be transparent, repeat or wrap");
-    }
-    p.angle = undefined == "transparent" ? 0.0 : undefined == "repeat" ? 1.0 : 2.0;
-  }
-  if (p.kind == FilterKind::Wind) {
-    const std::string method = get_string_or(args, "method", "wind");
-    const std::string from = get_string_or(args, "direction", "right");
-    if ((method != "wind" && method != "blast") || (from != "left" && from != "right")) {
-      fail(StatusCode::InvalidArgument, "method must be wind or blast and direction left or right");
-    }
-    p.distance = method == "wind" ? 8 : 24;
-    p.angle = from == "left" ? 1.0 : -1.0;
-  }
-  if (p.kind == FilterKind::Crystallize || p.kind == FilterKind::Pointillize) {
-    p.distance = static_cast<int>(get_int_in(args, "cell", 3, 300));
-    if (p.kind == FilterKind::Pointillize) {
-      const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
-      p.background = {bg[0], bg[1], bg[2]};
-    }
-  }
-  if (p.kind == FilterKind::Mosaic || p.kind == FilterKind::Solarize || p.kind == FilterKind::Crystallize ||
-      p.kind == FilterKind::Pointillize || p.kind == FilterKind::Blur || p.kind == FilterKind::BlurMore ||
-      p.kind == FilterKind::Sharpen || p.kind == FilterKind::SharpenMore || p.kind == FilterKind::Average ||
-      p.kind == FilterKind::Median || p.kind == FilterKind::Diffuse || p.kind == FilterKind::Wind ||
-      p.kind == FilterKind::Offset || p.kind == FilterKind::DustScratches || p.kind == FilterKind::TraceContour ||
-      p.kind == FilterKind::Tiles || p.kind == FilterKind::Custom || p.kind == FilterKind::Despeckle ||
-      p.kind == FilterKind::HsbHsl) {
-  } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
-    if (p.kind == FilterKind::Fibers) {
-      p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));
-      p.threshold = static_cast<int>(get_int_in(args, "strength", 1, 64));
-    }
-    p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
-    const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");
-    const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
-    p.foreground = {fg[0], fg[1], fg[2]};
-    p.background = {bg[0], bg[1], bg[2]};
-  } else if (p.kind == FilterKind::Emboss) {
-    p.angle = get_number(args, "angle");
-    if (!(p.angle >= -360.0 && p.angle <= 360.0)) {
-      fail(StatusCode::InvalidArgument, "angle must be between -360 and 360");
-    }
-    p.distance = static_cast<int>(get_int_in(args, "height", 1, 10));
-    p.amount = get_number(args, "amount");
-    if (!(p.amount >= 0.01 && p.amount <= 5.0)) {
-      fail(StatusCode::InvalidArgument, "amount must be between 0.01 and 5 (1 % to 500 %)");
-    }
-  } else if (p.kind == FilterKind::Twirl || p.kind == FilterKind::Pinch || p.kind == FilterKind::Spherize ||
-             p.kind == FilterKind::Polar || p.kind == FilterKind::Ripple || p.kind == FilterKind::Wave ||
-             p.kind == FilterKind::ZigZag) {
-    // The effect's box: the selection's bounds, else the canvas (as Photoshop).
-    const Mask *selection = selection_of(c.state);
-    p.box = selection ? intersect(selection->bounds(), canvas_of(c.state)) : canvas_of(c.state);
-    if (p.kind == FilterKind::Twirl) {
-      p.angle = get_number(args, "angle");
-      if (!(p.angle >= -999.0 && p.angle <= 999.0)) {
-        fail(StatusCode::InvalidArgument, "angle must be between -999 and 999");
-      }
-    } else if (p.kind == FilterKind::Polar) {
-      const std::string mode = get_string_or(args, "mode", "rect_to_polar");
-      if (mode != "rect_to_polar" && mode != "polar_to_rect") {
-        fail(StatusCode::InvalidArgument, "mode must be rect_to_polar or polar_to_rect");
-      }
-      p.distance = mode == "rect_to_polar" ? 0 : 1;
-    } else if (p.kind == FilterKind::Wave) {
-      p.distance = static_cast<int>(get_int_in(args, "wavelength", 1, 999));
-      p.amount = static_cast<double>(get_int_in(args, "amplitude", 0, 999));
-      const std::string type = get_string_or(args, "type", "sine");
-      if (type != "sine" && type != "triangle" && type != "square") {
-        fail(StatusCode::InvalidArgument, "type must be sine, triangle or square");
-      }
-      p.angle = type == "sine" ? 0.0 : type == "triangle" ? 1.0 : 2.0;
-    } else if (p.kind == FilterKind::ZigZag) {
-      p.amount = get_number(args, "amount");
-      if (!(p.amount >= -1.0 && p.amount <= 1.0)) {
-        fail(StatusCode::InvalidArgument, "amount must be between -1 and 1");
-      }
-      p.distance = static_cast<int>(get_int_in(args, "ridges", 0, 20));
-      const std::string style = get_string_or(args, "style", "pond_ripples");
-      if (style != "around_center" && style != "out_from_center" && style != "pond_ripples") {
-        fail(StatusCode::InvalidArgument, "style must be around_center, out_from_center or pond_ripples");
-      }
-      p.angle = style == "around_center" ? 0.0 : style == "out_from_center" ? 1.0 : 2.0;
-    } else if (p.kind == FilterKind::Ripple) {
-      p.amount = get_number(args, "amount");
-      if (!(p.amount >= -2.0 && p.amount <= 2.0)) {
-        fail(StatusCode::InvalidArgument, "amount must be between -2 and 2");
-      }
-      p.distance = static_cast<int>(get_int_in(args, "wavelength", 2, 1000));
-    } else {
-      p.amount = get_number(args, "amount");
-      if (!(p.amount >= -1.0 && p.amount <= 1.0)) {
-        fail(StatusCode::InvalidArgument, "amount must be between -1 and 1");
-      }
-    }
-  } else if (p.kind == FilterKind::FindEdges) {
-  } else if (p.kind == FilterKind::Minimum || p.kind == FilterKind::Maximum) {
-    p.radius = static_cast<double>(get_int_in(args, "radius", 1, 500));
-  } else if (p.kind == FilterKind::MotionBlur) {
-    p.angle = get_number(args, "angle");
-    if (!(p.angle >= -360.0 && p.angle <= 360.0)) {
-      fail(StatusCode::InvalidArgument, "angle must be between -360 and 360");
-    }
-    p.distance = static_cast<int>(get_int_in(args, "distance", 1, 2000));
-  } else if (p.kind == FilterKind::BoxBlur) {
-    p.radius = static_cast<double>(get_int_in(args, "radius", 1, 2000));
-  } else if (p.kind == FilterKind::AddNoise) {
-    p.amount = get_number(args, "amount");
-    if (!(p.amount >= 0.001 && p.amount <= 4.0)) {
-      fail(StatusCode::InvalidArgument, "amount must be between 0.001 and 4 (0.1 % to 400 %)");
-    }
-    const std::string distribution = get_string_or(args, "distribution", "uniform");
-    if (distribution != "uniform" && distribution != "gaussian") {
-      fail(StatusCode::InvalidArgument, "distribution must be uniform or gaussian");
-    }
-    p.gaussian = distribution == "gaussian";
-    p.monochromatic = get_bool_or(args, "monochromatic", false);
-    p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
-  } else {
-    p.radius = get_number(args, "radius");
-    if (!(p.radius >= 0.1 && p.radius <= kMaxFilterRadius)) {
-      fail(StatusCode::InvalidArgument, "radius must be between 0.1 and 250");
-    }
-  }
-  if (p.kind == FilterKind::UnsharpMask) {
-    p.amount = get_number(args, "amount");
-    if (!(p.amount >= 0.0 && p.amount <= 5.0)) {
-      fail(StatusCode::InvalidArgument, "amount must be between 0 and 5");
-    }
-    std::int64_t threshold = get_int_or(args, "threshold", 0);
-    if (threshold < 0 || threshold > 255) {
-      fail(StatusCode::InvalidArgument, "threshold must be between 0 and 255");
-    }
-    p.threshold = static_cast<int>(threshold);
-  }
+  const FilterParams p = parse_filter(args, canvas_of(c.state), selection_of(c.state));
   require_paintable(c, idx);
   Layer &layer = c.state.layers[idx];
   const IRect filtered = with_alpha_lock(c, idx, AlphaLock::Mode::Restore,

@@ -32,6 +32,8 @@ void fill_raw(Raster &raster, const Rgba8 &color);
 IRect fill_over(Raster &raster, const IRect &rect, const Rgba8 &color, ThreadPool &pool, const Mask *mask = nullptr);
 IRect clear_pixels(Raster &raster, const IRect &rect, ThreadPool &pool, const Mask *mask = nullptr);
 Raster translate_raster(const Raster &raster, int dx, int dy, ThreadPool &pool);
+Raster tile_pattern(const std::uint8_t *tile, int w, int h, int width, int height, const IRect &region,
+                    ThreadPool &pool);
 void thumbnail_size(int width, int height, int max, int &out_width, int &out_height);
 std::vector<std::uint8_t> thumbnail(const Raster &raster, int max, int &out_width, int &out_height, ThreadPool &pool);
 

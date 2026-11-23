@@ -35,6 +35,7 @@ add_library(editor_core STATIC
   src/operators/blend.cpp
   src/operators/brush.cpp
   src/operators/effects.cpp
+  src/operators/erase.cpp
   src/operators/filter.cpp
   src/operators/filter_blur.cpp
   src/operators/filter_distort.cpp
@@ -63,6 +64,7 @@ add_library(editor_core STATIC
   src/document/shape_args.cpp
   src/document/fill_layer.cpp
   src/document/fill_layer_args.cpp
+  src/document/filter_args.cpp
   src/document/path.cpp
   src/document/style_args.cpp
   src/document/document.cpp
