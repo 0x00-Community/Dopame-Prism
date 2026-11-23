@@ -315,6 +315,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Box Blur…', run: () => store.set({ dialog: 'boxBlur' }), disabled: !hasDoc },
             { label: 'Gaussian Blur…', run: () => store.set({ dialog: 'gaussianBlur' }), disabled: !hasDoc },
             { label: 'Motion Blur…', run: () => store.set({ dialog: 'motionBlur' }), disabled: !hasDoc },
+            { label: 'Surface Blur…', run: () => store.set({ dialog: 'surfaceBlur' }), disabled: !hasDoc },
           ],
         },
         {

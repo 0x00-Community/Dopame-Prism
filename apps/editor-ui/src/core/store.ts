@@ -120,6 +120,7 @@ export interface AppState {
     | 'mosaic'
     | 'crystallize'
     | 'median'
+    | 'surfaceBlur'
     | 'wind'
     | 'offset'
     | 'dustScratches'

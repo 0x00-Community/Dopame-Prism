@@ -16,6 +16,10 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   if (p.kind == FilterKind::Median || p.kind == FilterKind::DustScratches) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
   }
+  if (p.kind == FilterKind::SurfaceBlur) {
+    p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
+    p.threshold = static_cast<int>(get_int_in(args, "threshold", 2, 255));
+  }
   if (p.kind == FilterKind::Custom) {
     const Json &kernel = require_field(args, "kernel");
     if (!kernel.is_array() || kernel.size() != 25) {
@@ -78,7 +82,7 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Median || p.kind == FilterKind::Diffuse || p.kind == FilterKind::Wind ||
       p.kind == FilterKind::Offset || p.kind == FilterKind::DustScratches || p.kind == FilterKind::TraceContour ||
       p.kind == FilterKind::Tiles || p.kind == FilterKind::Custom || p.kind == FilterKind::Despeckle ||
-      p.kind == FilterKind::HsbHsl) {
+      p.kind == FilterKind::HsbHsl || p.kind == FilterKind::SurfaceBlur) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

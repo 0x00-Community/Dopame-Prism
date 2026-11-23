@@ -53,7 +53,8 @@ enum class FilterKind : std::uint8_t {
   Custom,
   Fibers,
   Despeckle,
-  HsbHsl
+  HsbHsl,
+  SurfaceBlur
 };
 
 struct FilterParams {
@@ -92,7 +93,7 @@ float noise_offset(const FilterParams &params, int x, int y, int c);
 
 constexpr double kMaxFilterRadius = 250.0;
 
-extern const NameEntry<FilterKind> kFilterKindNames[39];
+extern const NameEntry<FilterKind> kFilterKindNames[40];
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);

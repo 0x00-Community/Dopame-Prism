@@ -26,7 +26,7 @@ export {
   ColorRangeDialog,
   ReplaceColorDialog,
 } from './dialogs/selection.tsx'
-export { GaussianBlurDialog, BoxBlurDialog, MotionBlurDialog } from './dialogs/filters/blur.tsx'
+export { GaussianBlurDialog, BoxBlurDialog, MotionBlurDialog, SurfaceBlurDialog } from './dialogs/filters/blur.tsx'
 export { WaveDialog, ZigZagDialog, TwirlDialog, PinchDialog, SpherizeDialog, PolarDialog, RippleDialog } from './dialogs/filters/distort.tsx'
 export { MedianDialog, DustScratchesDialog, AddNoiseDialog } from './dialogs/filters/noise.tsx'
 export { MosaicDialog, CrystallizeDialog, PointillizeDialog } from './dialogs/filters/pixelate.tsx'

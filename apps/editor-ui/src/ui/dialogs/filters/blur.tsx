@@ -1,7 +1,7 @@
 import type { FilterPreview } from '../../../core/types.ts'
 import { Check, Field, Slider } from '../../widgets.tsx'
 import { useEnter, close } from '../frame.tsx'
-import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, RadiusField } from './shared.tsx'
+import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, RadiusField, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../../core/sticky.ts'
 
 export function GaussianBlurDialog() {
@@ -87,5 +87,25 @@ export function MotionBlurDialog() {
         </div>
       </div>
     </div>
+  )
+}
+
+export function SurfaceBlurDialog() {
+  const s = useSticky()
+  const [radius, setRadius] = s(5)
+  const [threshold, setThreshold] = s(15)
+  const [preview, setPreview] = s(true)
+  const filter: FilterPreview = { kind: 'surface_blur', radius, threshold }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Surface Blur" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Radius:">
+        <Slider value={radius} min={1} max={100} format={(v) => `${v} px`} onChange={setRadius} width={240} />
+      </Field>
+      <Field label="Threshold:">
+        <Slider value={threshold} min={2} max={255} format={(v) => `${v} levels`} onChange={setThreshold} width={240} />
+      </Field>
+    </FilterDialog>
   )
 }

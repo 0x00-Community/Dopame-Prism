@@ -37,6 +37,7 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp'>]: (f:
   sharpen_more: () => ({ kind: 'sharpen_more' }),
   average: () => ({ kind: 'average' }),
   median: (f) => ({ kind: 'median', radius: round(f.radius) }),
+  surface_blur: (f) => ({ kind: 'surface_blur', radius: round(f.radius), threshold: round(f.threshold ?? 15) }),
   diffuse: () => ({ kind: 'diffuse' }),
   wind: (f) => ({ kind: 'wind', method: f.windMethod ?? 'wind', direction: f.windFrom ?? 'right' }),
   offset: (f) => ({ kind: 'offset', horizontal: round(f.offsetX ?? 0), vertical: round(f.offsetY ?? 0), undefined: f.undefinedAreas ?? 'wrap' }),

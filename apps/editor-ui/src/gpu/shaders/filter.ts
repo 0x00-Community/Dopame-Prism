@@ -405,6 +405,30 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), select(m, vec4<f32>(0.0), m.a == 0.0));
     return;
   }
+  if (F.kind == 38u) {
+    let r = i32(weights[0]);
+    let s = f32(1u << F.level);
+    let lim = vec2<i32>(ceil(vec2<f32>(weights[1], weights[2]) / s)) - vec2<i32>(1);
+    let nOut = i32(1u << F.outLevel);
+    let c = vec2<i32>(floor(vec2<f32>(p * nOut + vec2<i32>(nOut / 2)) / s));
+    let own = round(layerAt(F.slot, F.level, clamp(c, vec2<i32>(0), lim)) * 255.0);
+    let reach = 2.5 * weights[3];
+    var num = vec3<f32>(0.0);
+    var den = vec3<f32>(0.0);
+    for (var j = -r; j <= r; j++) {
+      for (var i = -r; i <= r; i++) {
+        let v = round(layerAt(F.slot, F.level, clamp(c + vec2<i32>(i, j), vec2<i32>(0), lim)) * 255.0);
+        let w = max(vec3<f32>(0.0), vec3<f32>(1.0) - abs(v.rgb - own.rgb) / reach) * v.a;
+        num += w * v.rgb;
+        den += w;
+      }
+    }
+    var rgb = own.rgb;
+    if (own.a > 0.0) { rgb = select(own.rgb, round(num / den), den > vec3<f32>(0.0)); }
+    let m = vec4<f32>(rgb, own.a) / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(m, vec4<f32>(0.0), m.a == 0.0));
+    return;
+  }
   if (F.kind == 26u || F.kind == 30u) {
     let r = i32(weights[0]);
     let s = f32(1u << F.level);

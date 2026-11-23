@@ -156,6 +156,7 @@ export interface OpArgs {
     | { readonly kind: 'mosaic'; readonly cell: number }
     | { readonly kind: 'crystallize'; readonly cell: number }
     | { readonly kind: 'median'; readonly radius: number }
+    | { readonly kind: 'surface_blur'; readonly radius: number; readonly threshold: number }
     | { readonly kind: 'dust_scratches'; readonly radius: number; readonly threshold: number }
     | { readonly kind: 'custom'; readonly kernel: readonly number[]; readonly scale: number; readonly offset: number }
     | { readonly kind: 'tiles'; readonly count: number; readonly max_offset: number; readonly background: readonly [number, number, number] }

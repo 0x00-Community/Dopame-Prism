@@ -405,7 +405,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   };
   const std::string kind = message({{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "nope"}}}});
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
-  CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle or hsb_hsl") != std::string::npos);
+  CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl or surface_blur") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -417,4 +417,64 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   CHECK_EQ(
       message({{"op", "selection.set"}, {"args", args}}),
       std::string("operations[0] (selection.set): mode must be \"replace\", \"add\", \"subtract\" or \"intersect\""));
+}
+
+TEST(filter_surface_blur_matches_a_brute_force_window_and_keeps_edges) {
+  const int w = 40;
+  const int h = 24;
+  std::mt19937 rng(11);
+  Bytes img(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const int base = x < w / 2 ? 50 : 200;
+      std::uint8_t *p = img.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      for (int c = 0; c < 3; ++c) {
+        p[c] = static_cast<std::uint8_t>(base + static_cast<int>(rng() % 11) - 5);
+      }
+      p[3] = 255;
+    }
+  }
+  Raster r = raster_of(w, h, img);
+  FilterParams params;
+  params.kind = FilterKind::SurfaceBlur;
+  params.radius = 4;
+  params.threshold = 15;
+  apply_filter(r, params, fpool());
+  const Bytes got = pixels_of(r);
+  const double reach = 2.5 * params.threshold;
+  int mismatches = 0;
+  double spread_before = 0;
+  double spread_after = 0;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      for (int c = 0; c < 3; ++c) {
+        const int v0 = img[(static_cast<std::size_t>(y) * w + x) * 4 + c];
+        double num = 0;
+        double den = 0;
+        for (int j = -4; j <= 4; ++j) {
+          for (int i = -4; i <= 4; ++i) {
+            const int sx = std::clamp(x + i, 0, w - 1);
+            const int sy = std::clamp(y + j, 0, h - 1);
+            const int v = img[(static_cast<std::size_t>(sy) * w + sx) * 4 + c];
+            const double wt = 1.0 - std::abs(v - v0) / reach;
+            if (wt > 0) {
+              num += wt * 255.0 * v;
+              den += wt * 255.0;
+            }
+          }
+        }
+        const int want = static_cast<int>(std::lround(std::round(num / den)));
+        const int have = got[(static_cast<std::size_t>(y) * w + x) * 4 + c];
+        mismatches += std::abs(want - have) > 0;
+        if (x > 4 && x < w / 2 - 5) {
+          spread_before += std::abs(v0 - 50);
+          spread_after += std::abs(have - 50);
+        }
+      }
+    }
+  }
+  CHECK_EQ(mismatches, 0);
+  CHECK(spread_after < spread_before * 0.5);
+  CHECK(got[(static_cast<std::size_t>(10) * w + w / 2 - 1) * 4] < 60);
+  CHECK(got[(static_cast<std::size_t>(10) * w + w / 2) * 4] > 190);
 }
