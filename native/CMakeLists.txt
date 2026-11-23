@@ -47,6 +47,7 @@ add_library(editor_core STATIC
   src/operators/mask_lut.cpp
   src/operators/mask_transform.cpp
   src/operators/move_pixels.cpp
+  src/operators/composite.cpp
   src/operators/raster_ops.cpp
   src/operators/resize.cpp
   src/operators/selection.cpp
