@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 124：渐变叠加与渐变填充图层的色标**：图层样式的渐变叠加和渐变填充图层的属性面板都改成一个渐变条，点开渐变编辑器；`gradient_overlay` 与 `fill.kind = "gradient"` 增加 `stops` / `opacity_stops`（protocol §5.12、§5.17，native §6.59）；PSD 双向保留全部色标、不透明度色标与中点（以前多于两个色标时只留两端并写进报告）。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 渐变叠加（三色标 + 两个不透明度色标）与渐变填充图层：中间纯红、左端纯蓝；导出 PSD 再打开，样式 JSON、填充 JSON、合成逐字节相同；全部 283 个通过 |
+| 渐变叠加（`docs/measurements/2026-11-24_gradient-overlay-stops.png`） | 编辑器里选 Spectrum，图层样式对话框里实时预览，OK 后一步 “Layer Style”；100 % 合成金标 `maxDiff 0`（2 073 600 像素） |
+| 渐变填充图层（`…gradient-fill-stops.png`） | 属性面板选 Chrome（5 个色标），一步 “Edit Fill Layer”；合成金标 `maxDiff 0`；Recover 后色标仍在 |
+
+至此渐变工具、渐变映射、渐变叠加、渐变填充四处都用同一套色标与同一张表。未做：平滑度、杂色渐变。
+
 **里程碑 123：渐变映射的多色标**：Image ▸ Adjustments ▸ Gradient Map 与渐变映射调整图层都可以点渐变条打开渐变编辑器（叠在对话框 / 属性面板之上，只有颜色色标）；`gradient_map` 增加 `stops`（protocol §5.7，native §6.58），PSD 双向保留全部色标。
 
 | 检查 | 结果 |

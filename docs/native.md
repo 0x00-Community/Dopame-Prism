@@ -917,6 +917,21 @@ pixel → y = (299R+587G+114B)/255000 ── idx = ⌊y·4095 + 0.5⌋ ───
 - PSD：导入保留全部颜色色标与中点（以前只留两端并写进报告），Reverse 标志在导入时翻转色标与中点；导出写出全部色标。往返测试比较节点 JSON 与合成，逐字节相同。
 - 预览 LUT 槽从 768 扩到 3 × 4096 个 float（48 KB），破坏性 Gradient Map 对话框的预览表放得下。
 
+### 6.59 渐变叠加与渐变填充图层的色标（`effects.cpp`、`fill_layer.cpp`）
+
+```
+GradientOverlay {from, to, …, stops, alpha_stops} ── overlay_table ──▶ 4096 × RGBA（空 = 两色路径）
+        │                                                     │
+   style_args / fill_layer_args（read/write_stop_fields，sync_gradient_ends）
+        │                                                     ▼
+   PSD Grdn.Clrs / Trns（Lctn、Mdpn 双向）          worker: t = gradient_at(line, p) → 最近表项
+                                                    GPU:    LayerMeta.grOn = 2 + LUT 基址 → 同一索引
+```
+
+- 两处共用 `GradientOverlay`；`grOn` 的含义扩成 0 关、1 两色、≥ 2 查表（表在 `lut[grOn − 2]`），图层元数据 48 个字不用加。
+- 页面：`layerTree.stopsTable` 按色标 JSON 缓存表（同一数组引用，`setLayers` 用引用比较决定是否重写 LUT 缓冲）。
+- 文档换配置文件（`image.convert_profile`）时，填充图层的色标颜色与两端一起转换。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。
