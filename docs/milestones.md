@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 108：字符 / 段落面板**：Window ▸ Character、Window ▸ Paragraph 打开同一面板的两个标签，值取自正在编辑的文字 → 选中的文字图层 → 文字工具设置；改动作用到同一对象，选中文字图层时整层重新排版提交（`restyleTextLayer`）。
+
+| 检查（界面，`docs/measurements/2026-11-24_character-panel.png`） | 结果 |
+|---|---|
+| 选中文字图层，面板读出 | Helvetica Regular、72 px、行距 86 px、字距 100 ‰、#000000 |
+| 大小改 110 | 图层重新排版换行，历史 “Character” |
+| Paragraph 标签点居中 | 各行居中，历史 “Paragraph” |
+| 没有文字图层时改大小 | 面板写着 “Settings for the next type layer”，只改文字工具默认值（110 / 132） |
+
 **里程碑 107：阴影 / 高光**：Image ▸ Adjustments ▸ Shadows/Highlights…（阴影、高光各自的数量、色调、半径），实现为滤镜种类 `shadows_highlights`，因此也可作为智能滤镜；对话框预览由 Worker 计算（protocol §5.11、native §6.52）。
 
 | 检查 | 结果 |

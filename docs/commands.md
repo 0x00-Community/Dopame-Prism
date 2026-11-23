@@ -145,6 +145,7 @@
 
 | 面板 / 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
+| Window ▸ Character / Paragraph | 字符面板（字体、字形、大小、行距、字距、颜色……）与段落面板（对齐、两端对齐、缩进……），作用于正在编辑的文字、选中的文字图层，或下一次的文字设置 | 两个标签同一面板（同 PS 的组合）。字符：字体、字形、大小、行距、字距（‰ em）、颜色；段落：左 / 中 / 右对齐、两端对齐（末行左，段落文字才有）。编辑中改的是编辑中的规格；选中文字图层时整层重新排版并提交（历史 “Character” / “Paragraph”）；都没有时改文字工具的默认值（颜色改前景色）。没有字偶距、基线偏移、垂直缩放、缩进与段前段后、逐字样式 | `ui/TypePanel.tsx`；`restyleTextLayer` |
 | Window ▸ Actions | 动作面板（History 的第二个标签）：组 → 动作 → 步骤，勾选列开关步骤，展开的步骤列出参数；底栏 Stop、Record、Play、New Set、New Action、Delete | 同 Photoshop 的布局；播放时把选中行（正在播放的步骤）滚动到可见 | `ui/actionsPanel.tsx` |
 | Actions ▸ 勾选列 | 开关一个步骤；对动作或组是其全部步骤 | 同 | `core/macros.ts` `toggleEnabled` |
 | Actions ▸ New Action… | 命名后立即开始录制 | 加到选中的组（没有组时新建一个），立即开始录制 | `newMacro`；`NewActionDialog` |
