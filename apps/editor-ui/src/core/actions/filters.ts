@@ -1,9 +1,10 @@
 import { store } from '../store.ts'
 import { recordStep } from '../macroStore.ts'
-import { op, type OpArgs } from '../ops.ts'
+import { op } from '../ops.ts'
 import type { FilterPreview, Snapshot } from '../types.ts'
 import { viewport, guarded } from './internal.ts'
 import { guardLayer } from './guard.ts'
+import { filterArgs } from '../filterArgs.ts'
 
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   gaussian_blur: 'Gaussian Blur',
@@ -45,68 +46,7 @@ export function applyFilter(filter: FilterPreview): void {
   }
   const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', mask: 'Filters on layer masks are not supported yet.', locks: { verb: 'complete the command', refuse: ['pixels'] } })
   if (!layer) return clear()
-  const args: OpArgs['filter.apply'] =
-    filter.kind === 'unsharp_mask'
-      ? { kind: 'unsharp_mask', radius: filter.radius, amount: filter.amount ?? 1, threshold: filter.threshold ?? 0 }
-      : filter.kind === 'box_blur'
-        ? { kind: 'box_blur', radius: Math.round(filter.radius) }
-      : filter.kind === 'motion_blur'
-        ? { kind: 'motion_blur', angle: filter.angle ?? 0, distance: filter.distance ?? 10 }
-      : filter.kind === 'add_noise'
-        ? { kind: 'add_noise', amount: filter.amount ?? 0.1, distribution: filter.distribution ?? 'uniform', monochromatic: !!filter.monochromatic, seed: filter.seed ?? 0 }
-      : filter.kind === 'high_pass'
-        ? { kind: 'high_pass', radius: filter.radius }
-      : filter.kind === 'minimum' || filter.kind === 'maximum'
-        ? { kind: filter.kind, radius: Math.round(filter.radius) }
-      : filter.kind === 'emboss'
-        ? { kind: 'emboss', angle: filter.angle ?? 135, height: filter.height ?? 3, amount: filter.amount ?? 1 }
-      : filter.kind === 'find_edges'
-        ? { kind: 'find_edges' }
-      : filter.kind === 'twirl'
-        ? { kind: 'twirl', angle: filter.angle ?? 50 }
-      : filter.kind === 'pinch' || filter.kind === 'spherize'
-        ? { kind: filter.kind, amount: filter.amount ?? 0.5 }
-      : filter.kind === 'polar'
-        ? { kind: 'polar', mode: filter.mode ?? 'rect_to_polar' }
-      : filter.kind === 'ripple'
-        ? { kind: 'ripple', amount: filter.amount ?? 1, wavelength: filter.wavelength ?? 16 }
-      : filter.kind === 'mosaic'
-        ? { kind: 'mosaic', cell: Math.round(filter.cell ?? 8) }
-      : filter.kind === 'solarize'
-        ? { kind: 'solarize' }
-      : filter.kind === 'blur' || filter.kind === 'blur_more' || filter.kind === 'sharpen' || filter.kind === 'sharpen_more' || filter.kind === 'average' || filter.kind === 'despeckle'
-        ? { kind: filter.kind }
-      : filter.kind === 'diffuse'
-        ? { kind: 'diffuse' }
-      : filter.kind === 'hsb_hsl'
-        ? { kind: 'hsb_hsl', mode: filter.hsMode ?? 'hsb' }
-      : filter.kind === 'offset'
-        ? { kind: 'offset', horizontal: Math.round(filter.offsetX ?? 0), vertical: Math.round(filter.offsetY ?? 0), undefined: filter.undefinedAreas ?? 'wrap' }
-      : filter.kind === 'wind'
-        ? { kind: 'wind', method: filter.windMethod ?? 'wind', direction: filter.windFrom ?? 'right' }
-      : filter.kind === 'median'
-        ? { kind: 'median', radius: Math.round(filter.radius) }
-      : filter.kind === 'custom'
-        ? { kind: 'custom', kernel: (filter.kernel ?? []).map((v) => Math.round(v)), scale: Math.round(filter.scale ?? 1), offset: Math.round(filter.offset ?? 0) }
-      : filter.kind === 'tiles'
-        ? { kind: 'tiles', count: Math.round(filter.tileCount ?? 10), max_offset: Math.round(filter.maxOffset ?? 10), background: filter.background ?? [255, 255, 255] }
-      : filter.kind === 'trace_contour'
-        ? { kind: 'trace_contour', level: Math.round(filter.threshold ?? 128), edge: filter.edge ?? 'lower' }
-      : filter.kind === 'dust_scratches'
-        ? { kind: 'dust_scratches', radius: Math.round(filter.radius), threshold: Math.round(filter.threshold ?? 0) }
-      : filter.kind === 'crystallize'
-        ? { kind: 'crystallize', cell: Math.round(filter.cell ?? 10) }
-      : filter.kind === 'pointillize'
-        ? { kind: 'pointillize', cell: Math.round(filter.cell ?? 8), background: filter.background ?? [255, 255, 255] }
-      : filter.kind === 'wave'
-        ? { kind: 'wave', wavelength: Math.round(filter.wavelength ?? 40), amplitude: Math.round(filter.amplitude ?? 10), type: filter.waveType ?? 'sine' }
-      : filter.kind === 'zigzag'
-        ? { kind: 'zigzag', amount: filter.amount ?? 0.1, ridges: Math.round(filter.ridges ?? 5), style: filter.zigStyle ?? 'pond_ripples' }
-      : filter.kind === 'fibers'
-        ? { kind: 'fibers', variance: Math.round(filter.variance ?? 16), strength: Math.round(filter.strength ?? 4), seed: filter.seed ?? 0, foreground: filter.foreground ?? [0, 0, 0], background: filter.background ?? [255, 255, 255] }
-      : filter.kind === 'clouds' || filter.kind === 'difference_clouds'
-        ? { kind: filter.kind, seed: filter.seed ?? 0, foreground: filter.foreground ?? [0, 0, 0], background: filter.background ?? [255, 255, 255] }
-        : { kind: 'gaussian_blur', radius: filter.radius }
+  const args = filterArgs(filter)
   const label = FILTER_LABELS[filter.kind]
   const { box: _box, canvas: _canvas, ...settings } = filter
   recordStep(label, { kind: 'filter', filter: settings })

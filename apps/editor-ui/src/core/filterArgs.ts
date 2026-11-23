@@ -1,0 +1,54 @@
+import type { OpArgs } from './ops.ts'
+import type { FilterPreview } from './types.ts'
+
+type FilterArgs = OpArgs['filter.apply']
+
+const WHITE: [number, number, number] = [255, 255, 255]
+const BLACK: [number, number, number] = [0, 0, 0]
+const round = Math.round
+
+const FILTER_ARGS: { readonly [K in FilterPreview['kind']]: (f: FilterPreview) => FilterArgs } = {
+  gaussian_blur: (f) => ({ kind: 'gaussian_blur', radius: f.radius }),
+  unsharp_mask: (f) => ({ kind: 'unsharp_mask', radius: f.radius, amount: f.amount ?? 1, threshold: f.threshold ?? 0 }),
+  box_blur: (f) => ({ kind: 'box_blur', radius: round(f.radius) }),
+  motion_blur: (f) => ({ kind: 'motion_blur', angle: f.angle ?? 0, distance: f.distance ?? 10 }),
+  add_noise: (f) => ({ kind: 'add_noise', amount: f.amount ?? 0.1, distribution: f.distribution ?? 'uniform', monochromatic: !!f.monochromatic, seed: f.seed ?? 0 }),
+  high_pass: (f) => ({ kind: 'high_pass', radius: f.radius }),
+  minimum: (f) => ({ kind: 'minimum', radius: round(f.radius) }),
+  maximum: (f) => ({ kind: 'maximum', radius: round(f.radius) }),
+  emboss: (f) => ({ kind: 'emboss', angle: f.angle ?? 135, height: f.height ?? 3, amount: f.amount ?? 1 }),
+  find_edges: () => ({ kind: 'find_edges' }),
+  twirl: (f) => ({ kind: 'twirl', angle: f.angle ?? 50 }),
+  pinch: (f) => ({ kind: 'pinch', amount: f.amount ?? 0.5 }),
+  spherize: (f) => ({ kind: 'spherize', amount: f.amount ?? 0.5 }),
+  polar: (f) => ({ kind: 'polar', mode: f.mode ?? 'rect_to_polar' }),
+  ripple: (f) => ({ kind: 'ripple', amount: f.amount ?? 1, wavelength: f.wavelength ?? 16 }),
+  clouds: (f) => ({ kind: 'clouds', seed: f.seed ?? 0, foreground: f.foreground ?? BLACK, background: f.background ?? WHITE }),
+  difference_clouds: (f) => ({ kind: 'difference_clouds', seed: f.seed ?? 0, foreground: f.foreground ?? BLACK, background: f.background ?? WHITE }),
+  mosaic: (f) => ({ kind: 'mosaic', cell: round(f.cell ?? 8) }),
+  solarize: () => ({ kind: 'solarize' }),
+  wave: (f) => ({ kind: 'wave', wavelength: round(f.wavelength ?? 40), amplitude: round(f.amplitude ?? 10), type: f.waveType ?? 'sine' }),
+  zigzag: (f) => ({ kind: 'zigzag', amount: f.amount ?? 0.1, ridges: round(f.ridges ?? 5), style: f.zigStyle ?? 'pond_ripples' }),
+  crystallize: (f) => ({ kind: 'crystallize', cell: round(f.cell ?? 10) }),
+  pointillize: (f) => ({ kind: 'pointillize', cell: round(f.cell ?? 8), background: f.background ?? WHITE }),
+  blur: () => ({ kind: 'blur' }),
+  blur_more: () => ({ kind: 'blur_more' }),
+  sharpen: () => ({ kind: 'sharpen' }),
+  sharpen_more: () => ({ kind: 'sharpen_more' }),
+  average: () => ({ kind: 'average' }),
+  median: (f) => ({ kind: 'median', radius: round(f.radius) }),
+  diffuse: () => ({ kind: 'diffuse' }),
+  wind: (f) => ({ kind: 'wind', method: f.windMethod ?? 'wind', direction: f.windFrom ?? 'right' }),
+  offset: (f) => ({ kind: 'offset', horizontal: round(f.offsetX ?? 0), vertical: round(f.offsetY ?? 0), undefined: f.undefinedAreas ?? 'wrap' }),
+  dust_scratches: (f) => ({ kind: 'dust_scratches', radius: round(f.radius), threshold: round(f.threshold ?? 0) }),
+  trace_contour: (f) => ({ kind: 'trace_contour', level: round(f.threshold ?? 128), edge: f.edge ?? 'lower' }),
+  tiles: (f) => ({ kind: 'tiles', count: round(f.tileCount ?? 10), max_offset: round(f.maxOffset ?? 10), background: f.background ?? WHITE }),
+  custom: (f) => ({ kind: 'custom', kernel: (f.kernel ?? []).map((v) => round(v)), scale: round(f.scale ?? 1), offset: round(f.offset ?? 0) }),
+  fibers: (f) => ({ kind: 'fibers', variance: round(f.variance ?? 16), strength: round(f.strength ?? 4), seed: f.seed ?? 0, foreground: f.foreground ?? BLACK, background: f.background ?? WHITE }),
+  despeckle: () => ({ kind: 'despeckle' }),
+  hsb_hsl: (f) => ({ kind: 'hsb_hsl', mode: f.hsMode ?? 'hsb' }),
+}
+
+export function filterArgs(filter: FilterPreview): FilterArgs {
+  return FILTER_ARGS[filter.kind](filter)
+}
