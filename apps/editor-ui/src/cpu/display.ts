@@ -55,6 +55,7 @@ export class CpuDisplay implements DisplayBackend {
   #level = 0
   #stroke: { style: StrokeStyle; dabs: number[] } | null = null
   #pending: PendingStroke[] = []
+  #retry: ReturnType<typeof setTimeout> | null = null
   #selection: { rect: Rect; canvas: HTMLCanvasElement; scale: number } | null = null
   #settle: Array<() => void> = []
   readonly #dirtyAt = new Map<string, number>()
@@ -234,6 +235,8 @@ export class CpuDisplay implements DisplayBackend {
   }
 
   destroy(): void {
+    if (this.#retry) clearTimeout(this.#retry)
+    this.#retry = null
     this.#tiles.clear()
     this.#queue = []
     this.#pending = []
@@ -385,7 +388,12 @@ export class CpuDisplay implements DisplayBackend {
       ctx.fill()
       ctx.globalAlpha = 1
     }
-    if (this.#pending.length > 0) setTimeout(() => this.#onLoaded(), 100)
+    if (this.#pending.length > 0 && !this.#retry) {
+      this.#retry = setTimeout(() => {
+        this.#retry = null
+        this.#onLoaded()
+      }, 100)
+    }
   }
 
   // The transparency checkerboard as one patterned fill (one command, not one per cell).

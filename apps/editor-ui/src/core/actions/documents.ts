@@ -40,6 +40,9 @@ export function closeDocument(id = store.state.activeDoc): void {
   doc.close()
   store.set((s) => {
     const docs = s.docs.filter((d) => d.id !== id)
-    return { docs, activeDoc: s.activeDoc === id ? (docs[docs.length - 1]?.id ?? null) : s.activeDoc }
+    const guides = Object.fromEntries(Object.entries(s.guides).filter(([key]) => key !== id))
+    const active = s.activeDoc === id
+    const owned = active ? { transform: null, crop: null, textEdit: null, draft: null, activePath: null, penSubpath: null, pathAnchor: null } : {}
+    return { docs, guides, ...owned, activeDoc: active ? (docs[docs.length - 1]?.id ?? null) : s.activeDoc }
   })
 }

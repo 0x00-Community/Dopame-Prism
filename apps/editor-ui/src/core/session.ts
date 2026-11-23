@@ -142,30 +142,33 @@ export class DocumentSession {
 
   static async create(factory: DisplayFactory, name: string, width: number, height: number, background: 'white' | 'transparent'): Promise<DocumentSession> {
     const reply = await call<Snapshot>('document.create', { name, width, height, background }, { idempotencyKey: newId('create') })
-    const session = new DocumentSession(factory, reply.result)
-    await session.#loadAll()
-    return session
+    return DocumentSession.#loaded(new DocumentSession(factory, reply.result))
+  }
+
+  static async #loaded(session: DocumentSession): Promise<DocumentSession> {
+    try {
+      await session.#loadAll()
+      return session
+    } catch (error) {
+      session.close()
+      throw error
+    }
   }
 
   // Image > Duplicate: the worker copies the document (protocol §4); this session shows it.
   static async duplicate(factory: DisplayFactory, source: DocumentSession, name: string): Promise<DocumentSession> {
     const reply = await call<Snapshot>('document.duplicate', { document_id: source.id, name }, { idempotencyKey: newId('duplicate') })
-    const session = new DocumentSession(factory, reply.result)
-    await session.#loadAll()
-    return session
+    return DocumentSession.#loaded(new DocumentSession(factory, reply.result))
   }
 
   static async fromSnapshot(factory: DisplayFactory, snapshot: Snapshot): Promise<DocumentSession> {
-    const session = new DocumentSession(factory, snapshot)
-    await session.#loadAll()
-    return session
+    return DocumentSession.#loaded(new DocumentSession(factory, snapshot))
   }
 
   static async openAsset(factory: DisplayFactory, name: string, asset: AssetRef): Promise<{ session: DocumentSession; report: CompatReport | null }> {
     const payload = { name, asset_id: asset.asset_id }
     const reply = await call<Snapshot & { import_report?: CompatReport }>('document.open', payload, { idempotencyKey: newId('open') })
-    const session = new DocumentSession(factory, reply.result)
-    await session.#loadAll()
+    const session = await DocumentSession.#loaded(new DocumentSession(factory, reply.result))
     return { session, report: reply.result.import_report ?? null }
   }
 
@@ -608,8 +611,11 @@ export class DocumentSession {
     this.display = this.#createDisplay()
     this.#attachLoader()
     if (!this.snapshot.nodes.some((n) => n.id === this.activeLayerId)) this.activeLayerId = this.snapshot.nodes[this.snapshot.nodes.length - 1]?.id ?? ''
-    await this.#loadAll()
-    old.destroy()
+    try {
+      await this.#loadAll()
+    } finally {
+      old.destroy()
+    }
     this.fitted = false
     perf.span('sync', 'reshape', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height })
     this.changed()
@@ -698,7 +704,7 @@ export class DocumentSession {
     if (this.#closed) throw new DocumentClosed(this.id)
   }
 
-  close(): void {
+  close(notifyWorker = true): void {
     if (this.#closed) return
     this.#closed = true
     if (this.#thumbTimer) clearTimeout(this.#thumbTimer)
@@ -707,7 +713,7 @@ export class DocumentSession {
     this.#channelsTimer = null
     this.#thumbWanted.clear()
     const id = this.id
-    void this.#queue.then(() => call('document.close', { document_id: id })).catch(() => undefined)
+    if (notifyWorker) void this.#queue.then(() => call('document.close', { document_id: id })).catch(() => undefined)
     this.display.destroy()
   }
 }

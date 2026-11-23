@@ -140,6 +140,8 @@ export function Viewport() {
     if (!canvas || !wrap) return
     let raf = 0
     let needs = true
+    let ants: ReturnType<typeof setTimeout> | null = null
+    let unmounted = false
     const resize = () => {
       const box = wrap.getBoundingClientRect()
       const dpr = window.devicePixelRatio || 1
@@ -159,7 +161,7 @@ export function Viewport() {
     const tick = (time: number) => {
       raf = 0
       const d = store.doc
-      if (!d) return
+      if (!d || unmounted) return
       const t0 = performance.now()
       d.display.attach(canvas)
       const settings = store.state.tool === 'eraser' || store.state.tool === 'backgroundEraser' ? store.state.eraser : store.state.brush
@@ -178,16 +180,17 @@ export function Viewport() {
         time: time / 1000,
       })
       perf.sample('frame:cpu', performance.now() - t0)
-      if (d.selection) {
-        setTimeout(() => {
-          if (!raf) raf = requestAnimationFrame(tick)
+      if (d.selection && !ants) {
+        ants = setTimeout(() => {
+          ants = null
+          if (!raf && !unmounted) raf = requestAnimationFrame(tick)
         }, 100)
       }
       if (needs) needs = false
     }
     const invalidate = () => {
       needs = true
-      if (!raf) raf = requestAnimationFrame(tick)
+      if (!raf && !unmounted) raf = requestAnimationFrame(tick)
     }
     actions.viewport.invalidate = invalidate
     resize()
@@ -195,9 +198,12 @@ export function Viewport() {
     window.addEventListener('resize', resize)
     const timer = setInterval(resize, 500)
     return () => {
+      unmounted = true
       window.removeEventListener('resize', resize)
       clearInterval(timer)
       if (raf) cancelAnimationFrame(raf)
+      if (ants) clearTimeout(ants)
+      if (actions.viewport.invalidate === invalidate) actions.viewport.invalidate = () => {}
     }
   }, [])
 

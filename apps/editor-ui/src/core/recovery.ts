@@ -30,11 +30,11 @@ export function recoverOpenDocuments(): Promise<void> {
         const { session, revision } = await recoverOne(old.id)
         session.view = { ...old.view }
         session.fitted = true
-        old.display.destroy()
         store.set((s) => ({
           docs: s.docs.map((d) => (d === old ? session : d)),
           activeDoc: s.activeDoc === old.id ? session.id : s.activeDoc,
         }))
+        old.close(false)
         lines.push(`“${session.snapshot.name}” at revision ${revision}`)
         console.log(`[recovery] ${old.id} -> ${session.id} revision ${revision}`)
       } catch (error) {
