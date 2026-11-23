@@ -7,74 +7,15 @@ import { store, useApp } from '../core/store.ts'
 import { CpuDisplay } from '../cpu/display.ts'
 import { GpuEngine } from '../gpu/device.ts'
 import { DocGpu } from '../gpu/engine.ts'
-import { AboutDialog, chooseTool, MenuBar, NewDocumentDialog, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
-import {
-  BrightnessContrastDialog,
-  CanvasSizeDialog,
-  CompatDialog,
-  CurvesDialog,
-  FeatherDialog,
-  LoadSelectionDialog,
-  SaveSelectionDialog,
-  ColorRangeDialog,
-  ModifySelectionDialog,
-  StrokeSelectionDialog,
-  GaussianBlurDialog,
-  HueSaturationDialog,
-  ImageSizeDialog,
-  LevelsDialog,
-  PosterizeDialog,
-  ExposureDialog,
-  VibranceDialog,
-  ColorBalanceDialog,
-  BlackWhiteDialog,
-  GradientMapDialog,
-  RecoverDialog,
-  ThresholdDialog,
-  UnsharpMaskDialog,
-  AddNoiseDialog,
-  NewGuideDialog,
-  FillDialog,
-  TrimDialog,
-  BoxBlurDialog,
-  MotionBlurDialog,
-  HighPassDialog,
-  PhotoFilterDialog,
-  FadeDialog,
-  ChannelMixerDialog,
-  SelectiveColorDialog,
-  ReplaceColorDialog,
-  MosaicDialog,
-  CrystallizeDialog,
-  MedianDialog,
-  WindDialog,
-  OffsetDialog,
-  DustScratchesDialog,
-  TraceContourDialog,
-  TilesDialog,
-  CustomFilterDialog,
-  FibersDialog,
-  HsbHslDialog,
-  PointillizeDialog,
-  WaveDialog,
-  ZigZagDialog,
-  ExtremeDialog,
-  EmbossDialog,
-  TwirlDialog,
-  PinchDialog,
-  SpherizeDialog,
-  PolarDialog,
-  RippleDialog,
-  cancelDialog,
-} from './dialogs.tsx'
-import { LayerStyleDialog } from './layerStyle.tsx'
-import { NewActionDialog } from './actionsPanel.tsx'
+import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
+import { cancelDialog } from './dialogs.tsx'
 import { loadMacros } from '../core/macros.ts'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { NavigatorPanel } from './NavigatorPanel.tsx'
 import { InfoPanel } from './InfoPanel.tsx'
 import { HistogramPanel } from './HistogramPanel.tsx'
 import { Viewport } from './Viewport.tsx'
+import { DIALOGS } from './dialogs/registry.tsx'
 
 async function boot(): Promise<void> {
   loadMacros()
@@ -234,6 +175,7 @@ function shortcut(e: KeyboardEvent): boolean {
 
 export function App() {
   const dialog = useApp((s) => s.dialog)
+  const Dialog = dialog ? DIALOGS[dialog] : undefined
   const panels = useApp((s) => s.panels)
   useEffect(() => {
     void boot()
@@ -269,67 +211,7 @@ export function App() {
           {panels.history ? <HistoryPanel /> : null}
         </div>
       </div>
-      {dialog === 'new' ? <NewDocumentDialog /> : null}
-      {dialog === 'about' ? <AboutDialog /> : null}
-      {dialog === 'imageSize' ? <ImageSizeDialog /> : null}
-      {dialog === 'canvasSize' ? <CanvasSizeDialog /> : null}
-      {dialog === 'feather' ? <FeatherDialog /> : null}
-      {dialog === 'saveSelection' ? <SaveSelectionDialog /> : null}
-      {dialog === 'colorRange' ? <ColorRangeDialog /> : null}
-      {dialog === 'modifySelection' ? <ModifySelectionDialog /> : null}
-      {dialog === 'strokeSelection' ? <StrokeSelectionDialog /> : null}
-      {dialog === 'loadSelection' ? <LoadSelectionDialog /> : null}
-      {dialog === 'levels' ? <LevelsDialog /> : null}
-      {dialog === 'hueSaturation' ? <HueSaturationDialog /> : null}
-      {dialog === 'threshold' ? <ThresholdDialog /> : null}
-      {dialog === 'curves' ? <CurvesDialog /> : null}
-      {dialog === 'brightnessContrast' ? <BrightnessContrastDialog /> : null}
-      {dialog === 'posterize' ? <PosterizeDialog /> : null}
-      {dialog === 'exposure' ? <ExposureDialog /> : null}
-      {dialog === 'vibrance' ? <VibranceDialog /> : null}
-      {dialog === 'colorBalance' ? <ColorBalanceDialog /> : null}
-      {dialog === 'blackWhite' ? <BlackWhiteDialog /> : null}
-      {dialog === 'gradientMap' ? <GradientMapDialog /> : null}
-      {dialog === 'gaussianBlur' ? <GaussianBlurDialog /> : null}
-      {dialog === 'unsharpMask' ? <UnsharpMaskDialog /> : null}
-      {dialog === 'addNoise' ? <AddNoiseDialog /> : null}
-      {dialog === 'newGuide' ? <NewGuideDialog /> : null}
-      {dialog === 'fill' ? <FillDialog /> : null}
-      {dialog === 'trim' ? <TrimDialog /> : null}
-      {dialog === 'boxBlur' ? <BoxBlurDialog /> : null}
-      {dialog === 'motionBlur' ? <MotionBlurDialog /> : null}
-      {dialog === 'highPass' ? <HighPassDialog /> : null}
-      {dialog === 'photoFilter' ? <PhotoFilterDialog /> : null}
-      {dialog === 'fade' ? <FadeDialog /> : null}
-      {dialog === 'newAction' ? <NewActionDialog /> : null}
-      {dialog === 'channelMixer' ? <ChannelMixerDialog /> : null}
-      {dialog === 'selectiveColor' ? <SelectiveColorDialog /> : null}
-      {dialog === 'replaceColor' ? <ReplaceColorDialog /> : null}
-      {dialog === 'mosaic' ? <MosaicDialog /> : null}
-      {dialog === 'crystallize' ? <CrystallizeDialog /> : null}
-      {dialog === 'median' ? <MedianDialog /> : null}
-      {dialog === 'wind' ? <WindDialog /> : null}
-      {dialog === 'offset' ? <OffsetDialog /> : null}
-      {dialog === 'dustScratches' ? <DustScratchesDialog /> : null}
-      {dialog === 'traceContour' ? <TraceContourDialog /> : null}
-      {dialog === 'tiles' ? <TilesDialog /> : null}
-      {dialog === 'custom' ? <CustomFilterDialog /> : null}
-      {dialog === 'fibers' ? <FibersDialog /> : null}
-      {dialog === 'hsbHsl' ? <HsbHslDialog /> : null}
-      {dialog === 'pointillize' ? <PointillizeDialog /> : null}
-      {dialog === 'wave' ? <WaveDialog /> : null}
-      {dialog === 'zigzag' ? <ZigZagDialog /> : null}
-      {dialog === 'minimum' ? <ExtremeDialog kind="minimum" /> : null}
-      {dialog === 'maximum' ? <ExtremeDialog kind="maximum" /> : null}
-      {dialog === 'emboss' ? <EmbossDialog /> : null}
-      {dialog === 'twirl' ? <TwirlDialog /> : null}
-      {dialog === 'pinch' ? <PinchDialog /> : null}
-      {dialog === 'spherize' ? <SpherizeDialog /> : null}
-      {dialog === 'polar' ? <PolarDialog /> : null}
-      {dialog === 'ripple' ? <RippleDialog /> : null}
-      {dialog === 'compat' ? <CompatDialog /> : null}
-      {dialog === 'recover' ? <RecoverDialog /> : null}
-      {dialog === 'layerStyle' ? <LayerStyleDialog /> : null}
+      {Dialog ? <Dialog /> : null}
     </div>
   )
 }
