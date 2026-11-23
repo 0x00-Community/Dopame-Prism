@@ -52,6 +52,28 @@ bool write_all(int fd, const char *data, std::size_t size) {
 
 }
 
+void encode_pack_header(std::uint8_t *header, const PackBlob &blob) {
+  std::memcpy(header, kPackMagic, 4);
+  header[4] = static_cast<std::uint8_t>(blob.kind);
+  std::memcpy(header + 5, blob.digest.data(), 32);
+  const std::uint32_t n = static_cast<std::uint32_t>(blob.size);
+  header[37] = static_cast<std::uint8_t>(n >> 24);
+  header[38] = static_cast<std::uint8_t>(n >> 16);
+  header[39] = static_cast<std::uint8_t>(n >> 8);
+  header[40] = static_cast<std::uint8_t>(n);
+}
+
+bool has_pack_magic(const std::uint8_t *header) { return std::memcmp(header, kPackMagic, 4) == 0; }
+
+PackHeader decode_pack_header(const std::uint8_t *header) {
+  PackHeader h;
+  h.kind = static_cast<PackKind>(header[4]);
+  std::memcpy(h.digest.data(), header + 5, 32);
+  h.size = (static_cast<std::uint32_t>(header[37]) << 24) | (static_cast<std::uint32_t>(header[38]) << 16) |
+           (static_cast<std::uint32_t>(header[39]) << 8) | header[40];
+  return h;
+}
+
 Journal::Journal(std::string data_dir) : dir_(std::move(data_dir) + "/journal") {}
 
 Journal::~Journal() { close_all(); }
@@ -107,14 +129,7 @@ namespace {
 bool write_blobs(int fd, const std::vector<PackBlob> &blobs) {
   for (const PackBlob &b : blobs) {
     std::uint8_t header[kPackHeader];
-    std::memcpy(header, kPackMagic, 4);
-    header[4] = static_cast<std::uint8_t>(b.kind);
-    std::memcpy(header + 5, b.digest.data(), 32);
-    const std::uint32_t n = static_cast<std::uint32_t>(b.size);
-    header[37] = static_cast<std::uint8_t>(n >> 24);
-    header[38] = static_cast<std::uint8_t>(n >> 16);
-    header[39] = static_cast<std::uint8_t>(n >> 8);
-    header[40] = static_cast<std::uint8_t>(n);
+    encode_pack_header(header, b);
     if (!write_all(fd, reinterpret_cast<const char *>(header), kPackHeader) ||
         !write_all(fd, reinterpret_cast<const char *>(b.data), b.size)) {
       return false;

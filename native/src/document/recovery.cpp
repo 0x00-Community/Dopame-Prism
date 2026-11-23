@@ -3,7 +3,9 @@
 #include "editor/adjust_args.hpp"
 #include "editor/args.hpp"
 #include "editor/blend.hpp"
+#include "editor/journal.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/mapped_file.hpp"
 #include "editor/selection.hpp"
 #include "editor/sha256.hpp"
 #include "editor/shape_args.hpp"
@@ -177,11 +179,11 @@ std::map<std::string, PackEntry> index_pack(const std::uint8_t *data, std::size_
                                             ThreadPool &pool) {
   std::vector<PackEntry> entries;
   std::size_t pos = 0;
-  while (pos + kPackHeader <= size && std::memcmp(data + pos, kPackMagic, 4) == 0) {
+  while (pos + kPackHeader <= size && has_pack_magic(data + pos)) {
+    const PackHeader header = decode_pack_header(data + pos);
     PackEntry e;
-    std::memcpy(e.digest.data(), data + pos + 5, 32);
-    e.size = (static_cast<std::uint32_t>(data[pos + 37]) << 24) | (static_cast<std::uint32_t>(data[pos + 38]) << 16) |
-             (static_cast<std::uint32_t>(data[pos + 39]) << 8) | data[pos + 40];
+    e.digest = header.digest;
+    e.size = header.size;
     e.offset = pos + kPackHeader;
     if (e.offset + e.size > size) {
       break;

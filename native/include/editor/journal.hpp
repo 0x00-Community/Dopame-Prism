@@ -23,6 +23,16 @@ struct PackBlob {
   std::size_t size = 0;
 };
 
+struct PackHeader {
+  PackKind kind = PackKind::RasterTile;
+  std::array<std::uint8_t, 32> digest{};
+  std::uint32_t size = 0;
+};
+
+void encode_pack_header(std::uint8_t *header, const PackBlob &blob);
+bool has_pack_magic(const std::uint8_t *header);
+PackHeader decode_pack_header(const std::uint8_t *header);
+
 class Journal {
 public:
   explicit Journal(std::string data_dir);

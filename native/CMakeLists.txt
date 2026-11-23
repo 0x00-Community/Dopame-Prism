@@ -22,6 +22,7 @@ add_library(editor_core STATIC
   src/assets/png_codec.cpp
   src/assets/psd_codec.cpp
   src/assets/image_codec.cpp
+  src/assets/mapped_file.cpp
   src/assets/asset_store.cpp
   src/assets/memory.cpp
   src/assets/journal.cpp

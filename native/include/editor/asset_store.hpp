@@ -2,6 +2,7 @@
 
 #include "editor/args.hpp"
 #include "editor/blob.hpp"
+#include "editor/mapped_file.hpp"
 #include "editor/sha256.hpp"
 #include "editor/temp_file.hpp"
 #include "editor/unique_fd.hpp"
@@ -22,26 +23,6 @@ constexpr std::size_t kMinChunkBytes = std::size_t{64} << 10;
 constexpr std::size_t kMaxChunkBytes = std::size_t{16} << 20;
 constexpr std::size_t kDefaultChunkBytes = std::size_t{8} << 20;
 constexpr std::int64_t kAssetLeaseMs = 120000;
-
-class MappedFile {
-public:
-  MappedFile() = default;
-  explicit MappedFile(const std::string &path);
-  ~MappedFile();
-  MappedFile(MappedFile &&other) noexcept;
-  MappedFile &operator=(MappedFile &&other) noexcept;
-  MappedFile(const MappedFile &) = delete;
-  MappedFile &operator=(const MappedFile &) = delete;
-
-  const std::uint8_t *data() const { return static_cast<const std::uint8_t *>(addr_); }
-  std::size_t size() const { return size_; }
-
-private:
-  void reset();
-
-  void *addr_ = nullptr;
-  std::size_t size_ = 0;
-};
 
 struct AssetInfo {
   std::string id;
