@@ -165,7 +165,7 @@ export async function play(): Promise<void> {
 }
 
 const RESAMPLE: Record<string, string> = { bicubic: 'Bicubic', bilinear: 'Bilinear', nearest: 'Nearest Neighbor' }
-const FILL: Record<string, string> = { fg: 'Foreground Color', bg: 'Background Color', black: 'Black', gray: '50% Gray', white: 'White', pattern: 'Pattern' }
+const FILL: Record<string, string> = { fg: 'Foreground Color', bg: 'Background Color', black: 'Black', gray: '50% Gray', white: 'White', pattern: 'Pattern', content: 'Content-Aware' }
 
 function words(key: string): string {
   const s = key.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()

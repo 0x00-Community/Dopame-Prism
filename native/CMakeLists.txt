@@ -39,6 +39,7 @@ add_library(editor_ops STATIC
   src/operators/brush_heal.cpp
   src/operators/brush_smudge.cpp
   src/operators/composite.cpp
+  src/operators/content_aware.cpp
   src/operators/effects.cpp
   src/operators/erase.cpp
   src/operators/fill_layer.cpp
@@ -150,6 +151,7 @@ add_executable(editor_tests
   tests/test_main.cpp
   tests/test_sha256.cpp
   tests/test_color.cpp
+  tests/test_content_aware.cpp
   tests/test_color_service.cpp
   tests/test_tiles.cpp
   tests/test_brush.cpp

@@ -325,7 +325,7 @@ export type MacroCommand =
   | { readonly kind: 'profile'; readonly mode: 'assign' | 'convert'; readonly profile: string }
   | { readonly kind: 'trim'; readonly basis: 'transparent' | 'topLeft' | 'bottomRight'; readonly sides: { readonly top: boolean; readonly bottom: boolean; readonly left: boolean; readonly right: boolean } }
   | { readonly kind: 'cropToSelection' }
-  | { readonly kind: 'fill'; readonly contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern'; readonly opacity: number; readonly patternId?: string }
+  | { readonly kind: 'fill'; readonly contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern' | 'content'; readonly opacity: number; readonly patternId?: string }
   | { readonly kind: 'layer'; readonly command: 'new' | 'duplicate' | 'delete' | 'mergeDown' | 'mergeVisible' | 'flatten' }
   | { readonly kind: 'select'; readonly command: 'all' | 'deselect' | 'inverse' }
   | { readonly kind: 'feather'; readonly radius: number }

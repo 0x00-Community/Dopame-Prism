@@ -32,6 +32,7 @@ export interface OpArgs {
   'fill_layer.create': { readonly fill: FillLayerWire; readonly name?: string; readonly index?: number }
   'fill_layer.update': { readonly fill: FillLayerWire }
   'image.rotate': { readonly rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v' }
+  'fill.content_aware': { readonly seed: number; readonly patch?: number; readonly context?: number }
   'image.assign_profile': { readonly profile: string }
   'image.convert_profile': { readonly profile: string }
   'layer.via_copy': { readonly cut?: boolean; readonly fill?: Rgba; readonly name?: string }
@@ -198,6 +199,7 @@ const OP_TABLE: Record<OpName, true> = {
   'fill_layer.create': true,
   'fill_layer.update': true,
   'image.rotate': true,
+  'fill.content_aware': true,
   'image.assign_profile': true,
   'image.convert_profile': true,
   'layer.via_copy': true,

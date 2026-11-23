@@ -4,6 +4,7 @@
 #include "editor/adjust_args.hpp"
 #include "editor/args.hpp"
 #include "editor/brush.hpp"
+#include "editor/content_aware.hpp"
 #include "editor/erase.hpp"
 #include "editor/filter.hpp"
 #include "editor/filter_args.hpp"
@@ -180,6 +181,31 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   const IRect rect = with_alpha_lock(c, idx, AlphaLock::Mode::Paint,
                                      [&] { return apply_stroke(layer.raster, params, c.pool, selection_of(c.state)); });
   add_rect(c, layer.id, rect);
+}
+
+void op_fill_content_aware(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  const Mask *selection = selection_of(c.state);
+  if (!selection) {
+    fail(StatusCode::InvalidArgument, "content-aware fill needs a selection");
+  }
+  require_paintable(c, idx);
+  ContentAwareParams params;
+  params.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0x7FFFFFFF));
+  params.patch = static_cast<int>(has_field(args, "patch") ? get_int_in(args, "patch", 3, 15) : 7) | 1;
+  params.context = static_cast<int>(has_field(args, "context") ? get_int_in(args, "context", 8, kMaxCanvas) : 0);
+  Layer &layer = c.state.layers[idx];
+  std::string error;
+  ContentAwareStats stats;
+  const IRect filled = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    return content_aware_fill(layer.raster, *selection, params, c.pool, &stats, error);
+  });
+  if (!error.empty()) {
+    fail(StatusCode::InvalidArgument, error);
+  }
+  c.warnings.push_back(c.prefix + "content-aware: " + std::to_string(stats.hole_pixels) + " px, " +
+                       std::to_string(stats.levels) + " levels, " + std::to_string(static_cast<int>(stats.ms)) + " ms");
+  add_rect(c, layer.id, filled);
 }
 
 void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
@@ -515,6 +541,7 @@ void add_paint_ops(OpTable &table) {
   table.insert(table.end(), {
                                 {"stroke.apply", op_stroke_apply, false},
                                 {"fill.apply", op_fill_apply, false},
+                                {"fill.content_aware", op_fill_content_aware, false},
                                 {"pixels.clear", op_pixels_clear, false},
                                 {"stroke.selection", op_stroke_selection, false},
                                 {"filter.apply", op_filter_apply, false},

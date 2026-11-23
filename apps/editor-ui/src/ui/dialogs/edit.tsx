@@ -8,7 +8,7 @@ import { patternThumb } from '../../core/patterns.ts'
 import { useEnter, useCancel, close } from './frame.tsx'
 
 export function FillDialog() {
-  const [contents, setContents] = useState<'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern'>('fg')
+  const [contents, setContents] = useState<'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern' | 'content'>('fg')
   const [opacity, setOpacity] = useState(100)
   const patterns = useApp((s) => s.patterns)
   const [pattern, setPattern] = useState(patterns[0]?.id ?? '')
@@ -23,11 +23,12 @@ export function FillDialog() {
         <div className="dialog-title">Fill</div>
         <div className="dialog-body column adjust">
           <Field label="Contents:">
-            <Dropdown<'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern'>
+            <Dropdown<'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern' | 'content'>
               value={contents}
               options={[
                 { id: 'fg', label: 'Foreground Color' },
                 { id: 'bg', label: 'Background Color' },
+                { id: 'content', label: 'Content-Aware' },
                 { id: 'pattern', label: 'Pattern' },
                 { id: 'black', label: 'Black' },
                 { id: 'gray', label: '50% Gray' },

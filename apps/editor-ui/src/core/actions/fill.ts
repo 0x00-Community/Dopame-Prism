@@ -4,10 +4,28 @@ import { recordStep } from '../macroStore.ts'
 import { op } from '../ops.ts'
 import { lockBlocks, guarded, channelArg } from './internal.ts'
 
-export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern', opacity: number, patternId?: string): void {
+export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern' | 'content', opacity: number, patternId?: string): void {
   const doc = store.doc
   if (!doc) return
   if (lockBlocks(doc, ['pixels'], 'complete the Fill command')) return
+  if (contents === 'content') {
+    if (!doc.selection) {
+      store.set({ status: 'Content-Aware fill needs a selection around what to replace.' })
+      return
+    }
+    if (doc.maskTarget || doc.channelTarget) {
+      store.set({ status: 'Content-Aware fills work on layer pixels only.' })
+      return
+    }
+    recordStep('Fill', { kind: 'fill', contents, opacity })
+    const seed = Math.floor(Math.random() * 0x7fffffff)
+    store.set({ status: 'Content-Aware Fill…' })
+    void guarded(async () => {
+      await doc.commit('Content-Aware Fill', [op('fill.content_aware', doc.activeLayerId, { seed })])
+      store.set({ status: '' })
+    })
+    return
+  }
   if (contents === 'pattern') {
     const p = store.state.patterns.find((q) => q.id === patternId) ?? store.state.patterns[0]
     if (!p) return
