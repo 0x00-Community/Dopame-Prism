@@ -509,6 +509,7 @@ Json snapshot_json(const Document &doc) {
               {"selection", selection_json(doc.state)},
               {"channels", channels_json(doc.state)},
               {"paths", paths_json(doc.state)},
+              {"comps", doc.state.comps},
               {"can_reselect", doc.state.last_selection != nullptr}};
 }
 

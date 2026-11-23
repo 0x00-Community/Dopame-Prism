@@ -78,6 +78,9 @@ Json Kernel::step_record(const Document &doc, const char *kind, std::uint64_t re
   if (affected.paths) {
     record["paths"] = paths_json(target);
   }
+  if (doc.state.comps != target.comps) {
+    record["comps"] = target.comps;
+  }
   record["nodes"] = nodes_json(target);
   return record;
 }

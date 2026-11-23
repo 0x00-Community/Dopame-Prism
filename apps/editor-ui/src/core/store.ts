@@ -217,6 +217,7 @@ export interface AppState {
         readonly contentAware?: boolean
       })
     | null
+  readonly activeComp: number | null
   readonly filterEdit: { readonly layerId: string; readonly index: number; readonly label: string } | null
   readonly lastFilter: { readonly filter: FilterPreview; readonly ui: FilterUi | null } | null
   readonly warp: { readonly layerId: string; readonly box: Rect; readonly points: readonly number[]; readonly style: WarpStyle; readonly bend: number } | null
@@ -245,6 +246,7 @@ export interface AppState {
     readonly histogram: boolean
     readonly type: boolean
     readonly brush: boolean
+    readonly comps: boolean
   }
   readonly tabs: Readonly<Record<string, number>>
   readonly macros: readonly MacroSet[]
@@ -311,6 +313,7 @@ class Store {
     transform: null,
     warp: null,
     filterEdit: null,
+    activeComp: null,
     lastFilter: null,
     crop: null,
     compat: null,
@@ -319,7 +322,7 @@ class Store {
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
-    panels: { color: true, properties: true, layers: true, history: true, navigator: false, info: false, histogram: false, type: false, brush: false },
+    panels: { color: true, properties: true, layers: true, history: true, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false },
     tabs: {},
     macros: [],
     macroSelection: null,

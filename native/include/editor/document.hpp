@@ -83,6 +83,7 @@ struct DocState {
   std::vector<AlphaChannel> channels;
   std::vector<PathItem> paths;
   ProfilePtr profile;
+  Json comps = Json::array();
 };
 
 inline std::string channel_key(const std::string &id) { return "#" + id; }

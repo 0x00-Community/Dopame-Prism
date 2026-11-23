@@ -2643,3 +2643,35 @@ button.small {
 .history-page > .panel-footer {
   margin: 0;
 }
+
+.comps-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.comps-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.comp-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.comp-row.active {
+  background: var(--tool-active);
+  color: #ffffff;
+}
+
+.comp-mark {
+  width: 14px;
+  display: inline-flex;
+}

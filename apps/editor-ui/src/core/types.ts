@@ -188,6 +188,24 @@ export interface Snapshot {
   readonly channels?: readonly ChannelInfo[]
   readonly can_reselect?: boolean
   readonly paths?: readonly PathInfo[]
+  readonly comps?: readonly LayerComp[]
+}
+
+export interface LayerCompState {
+  readonly visible: boolean
+  readonly opacity: number
+  readonly blend: BlendMode | 'pass-through'
+  readonly x: number
+  readonly y: number
+  readonly style: LayerStyleSpec | null
+}
+
+export interface LayerComp {
+  readonly name: string
+  readonly visibility: boolean
+  readonly position: boolean
+  readonly appearance: boolean
+  readonly layers: Readonly<Record<string, LayerCompState>>
 }
 
 export type PathAnchor = readonly [number, number, number, number, number, number]

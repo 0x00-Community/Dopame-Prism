@@ -428,6 +428,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Character', check: s.panels.type && (s.tabs.type ?? 0) === 0, run: () => store.set({ panels: { ...s.panels, type: !(s.panels.type && (s.tabs.type ?? 0) === 0) }, tabs: { ...s.tabs, type: 0 } }) },
         { label: 'Color', check: s.panels.color, run: () => store.set({ panels: { ...s.panels, color: !s.panels.color } }) },
         { label: 'Properties', check: s.panels.properties, run: () => store.set({ panels: { ...s.panels, properties: !s.panels.properties } }) },
+        { label: 'Layer Comps', check: s.panels.comps, run: () => store.set({ panels: { ...s.panels, comps: !s.panels.comps } }) },
         { label: 'Layers', check: s.panels.layers, run: () => store.set({ panels: { ...s.panels, layers: !s.panels.layers } }) },
         { label: 'History', check: s.panels.history, run: () => store.set({ panels: { ...s.panels, history: !s.panels.history } }) },
         { label: 'Histogram', check: s.panels.histogram, run: () => store.set({ panels: { ...s.panels, histogram: !s.panels.histogram } }) },

@@ -14,6 +14,7 @@ import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels
 import { NavigatorPanel } from './NavigatorPanel.tsx'
 import { TypePanel } from './TypePanel.tsx'
 import { BrushSettingsPanel } from './BrushSettingsPanel.tsx'
+import { LayerCompsPanel } from './LayerCompsPanel.tsx'
 import { InfoPanel } from './InfoPanel.tsx'
 import { HistogramPanel } from './HistogramPanel.tsx'
 import { Viewport } from './Viewport.tsx'
@@ -220,6 +221,7 @@ export function App() {
           {panels.color ? <ColorPanel /> : null}
           {panels.properties ? <PropertiesPanel /> : null}
           {panels.layers ? <LayersPanel /> : null}
+          {panels.comps ? <LayerCompsPanel /> : null}
           {panels.history ? <HistoryPanel /> : null}
         </div>
       </div>

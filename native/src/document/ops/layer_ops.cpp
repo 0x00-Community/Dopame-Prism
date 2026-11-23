@@ -204,6 +204,23 @@ void op_layer_locks_set(OpContext &c, const Json &op, const Json &args) {
   c.state.layers[idx].locks = locks;
 }
 
+void op_document_comps_set(OpContext &c, const Json &, const Json &args) {
+  const Json &comps = require_field(args, "comps");
+  if (!comps.is_array() || comps.size() > 200) {
+    fail(StatusCode::InvalidArgument, "comps must be an array of at most 200 layer comps");
+  }
+  for (const Json &comp : comps) {
+    if (!comp.is_object() || !comp.contains("name") || !comp.at("name").is_string() || !comp.contains("layers") ||
+        !comp.at("layers").is_object()) {
+      fail(StatusCode::InvalidArgument, "each comp needs a name and a layers object");
+    }
+  }
+  if (comps.dump().size() > 1u << 20) {
+    fail(StatusCode::OutOfBudget, "layer comps are limited to 1 MiB of JSON");
+  }
+  c.state.comps = comps;
+}
+
 void op_history_snapshot_restore(OpContext &c, const Json &, const Json &args) {
   const std::int64_t index = get_int_in(args, "index", 0, 63);
   if (static_cast<std::size_t>(index) >= c.doc.snapshots.size()) {
@@ -333,6 +350,7 @@ void add_layer_ops(OpTable &table) {
           {"layer.style.set", op_layer_style_set, false},
           {"layer.fill.set", op_layer_fill_set, false},
           {"history.snapshot.restore", op_history_snapshot_restore, false},
+          {"document.comps.set", op_document_comps_set, false},
           {"layer.rename", op_layer_rename, false},
           {"layer.opacity.set", op_layer_opacity_set, false},
           {"layer.clip.set", op_layer_clip_set, false},

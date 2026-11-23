@@ -1,5 +1,5 @@
 import type { TextSpec } from '../tools/text.ts'
-import type { FillLayerWire, AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire, Subpath, LensType } from './types.ts'
+import type { FillLayerWire, AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire, Subpath, LensType, LayerComp } from './types.ts'
 
 type Channel = { readonly channel?: 'pixels' | 'mask' | 'alpha'; readonly channel_id?: string }
 type Empty = Readonly<Record<string, never>>
@@ -138,6 +138,7 @@ export interface OpArgs {
   'layer.warp': { readonly points: readonly number[]; readonly box: Rect }
   'layer.content_aware_scale': { readonly box: Rect; readonly target: Rect }
   'history.snapshot.restore': { readonly index: number }
+  'document.comps.set': { readonly comps: readonly LayerComp[] }
   'layer.smart.filter.set': { readonly index: number; readonly enabled?: boolean; readonly args?: Readonly<Record<string, unknown>> }
   'layer.smart.filter.delete': { readonly index: number }
   'history.fade': { readonly step: number; readonly opacity: number; readonly mode: BlendMode }
@@ -281,6 +282,7 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.warp': true,
   'layer.content_aware_scale': true,
   'history.snapshot.restore': true,
+  'document.comps.set': true,
   'layer.smart.filter.set': true,
   'layer.smart.filter.delete': true,
   'filter.apply': true,

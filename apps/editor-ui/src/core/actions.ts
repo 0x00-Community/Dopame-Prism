@@ -93,6 +93,7 @@ export { previewFilter, applyFilter, applyFilterNow, renderClouds, filterLabel, 
 export { openLiquify, readLiquifySource, commitLiquify } from './actions/liquify.ts'
 export { beginWarp, updateWarp, setWarpStyle, commitWarp, cancelWarp } from './actions/warp.ts'
 export { setSmartFilter, deleteSmartFilter } from './actions/smartFilters.ts'
+export { newLayerComp, updateLayerComp, deleteLayerComp, applyLayerComp } from './actions/comps.ts'
 export type { LiquifySource } from './actions/liquify.ts'
 export {
   transformPreset,

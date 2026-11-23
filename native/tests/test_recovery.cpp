@@ -646,3 +646,27 @@ TEST(pattern_fill_layers_tile_rescale_and_survive_recovery) {
   REQUIRE(read.ok());
   CHECK(std::vector<std::uint8_t>(read.binary.bytes(), read.binary.bytes() + read.binary.size) == px);
 }
+
+TEST(layer_comps_are_stored_undone_and_recovered) {
+  Env env;
+  Json snap = env.create(8, 8);
+  std::string doc = snap["document_id"];
+  const std::string layer = snap["nodes"][0]["id"];
+  const Json comps = Json::array({{{"name", "Comp 1"}, {"layers", {{layer, {{"visible", false}}}}}}});
+  Call set = env.commit(doc, 0,
+                        Json::array({{{"op", "document.comps.set"}, {"target_id", ""}, {"args", {{"comps", comps}}}}}));
+  REQUIRE(set.ok());
+  CHECK_EQ(env.snapshot(doc)["comps"], comps);
+  CHECK_EQ(
+      env.commit(doc, 1, Json::array({{{"op", "document.comps.set"}, {"target_id", ""}, {"args", {{"comps", 3}}}}}))
+          .code(),
+      std::string("INVALID_ARGUMENT"));
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 1}}).ok());
+  CHECK(env.snapshot(doc)["comps"].empty());
+  REQUIRE(env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 2}}).ok());
+  CHECK_EQ(env.snapshot(doc)["comps"], comps);
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["comps"], comps);
+}
