@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as macros from '../core/macros.ts'
 import { store, useApp } from '../core/store.ts'
 import type { MacroSelection } from '../core/types.ts'
-import { useEnter } from './dialogs.tsx'
+import { useEnter } from './dialogs/frame.tsx'
 import { Dropdown, Field, Icon } from './widgets.tsx'
 
 function same(a: MacroSelection | null, b: MacroSelection): boolean {

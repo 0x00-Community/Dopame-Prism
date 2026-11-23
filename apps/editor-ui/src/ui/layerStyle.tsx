@@ -4,7 +4,7 @@ import { store, useApp, useDoc } from '../core/store.ts'
 import { DEFAULT_STYLE, STYLE_PAGES, styleOf, type StylePage } from '../core/styles.ts'
 import { BLEND_MODES, type BlendMode, type LayerStyleSpec, type Rgb3 } from '../core/types.ts'
 import { Check, Dropdown, Field, Slider } from './widgets.tsx'
-import { useCancel, useEnter } from './dialogs.tsx'
+import { useCancel, useEnter } from './dialogs/frame.tsx'
 
 // Layer > Layer Style (Photoshop's dialog, three effects): a list of effects with
 // enable boxes on the left, the selected one's settings on the right. Every change
