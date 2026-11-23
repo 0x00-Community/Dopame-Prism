@@ -26,7 +26,7 @@ sleep 2
 ref() { "$CLI" inspect 2>/dev/null | grep "$1" | grep -o 'w1\.[0-9]*' | head -1; }
 "$CLI" act "$(ref 'New file')" click > /dev/null
 sleep 1
-"$CLI" act "$(ref 'button "Create"')" click > /dev/null
+"$CLI" input dopame-ps '[{"type":"keydown","key":"Enter"},{"type":"keyup","key":"Enter"}]' > /dev/null
 sleep 3
 "$BUN" e2e/stroke.ts sine 250 330 600 220 90 | "$CLI" input dopame-ps - > /dev/null
 sleep "$IDLE"
