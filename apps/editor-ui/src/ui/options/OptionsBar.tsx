@@ -9,6 +9,7 @@ import { GradientPicker } from './GradientPicker.tsx'
 import { SelectionModes } from './SelectionModes.tsx'
 import { TypeOptions } from './TypeOptions.tsx'
 import { WARP_STYLES, type WarpStyle } from '../../tools/warp.ts'
+import { isBrushTool } from '../viewport/gestures/paint.ts'
 
 const KIND_ICONS = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18, twoStop([0, 0, 0, 255], [255, 255, 255, 255]), k)]))
 
@@ -277,7 +278,7 @@ export function OptionsBar() {
           )}
         </>
       ) : null}
-      {tool === 'brush' || tool === 'pencil' || tool === 'colorReplace' || tool === 'patternStamp' || tool === 'eraser' || tool === 'cloneStamp' || tool === 'historyBrush' || tool === 'healing' || tool === 'spotHealing' ? (
+      {isBrushTool(tool) ? (
         <>
           <BrushPicker brush={brush} />
           <Field label="Size:">

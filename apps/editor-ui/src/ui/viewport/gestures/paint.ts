@@ -9,7 +9,10 @@ import type { GestureContext } from './context.ts'
 
 type ToningTool = 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge'
 
-export type PaintTool = 'brush' | 'pencil' | 'colorReplace' | 'patternStamp' | 'eraser' | 'cloneStamp' | 'historyBrush' | 'healing' | 'spotHealing' | ToningTool
+export const BRUSH_TOOLS = ['brush', 'pencil', 'colorReplace', 'patternStamp', 'eraser', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing'] as const
+export type BrushTool = (typeof BRUSH_TOOLS)[number]
+export const isBrushTool = (tool: string): tool is BrushTool => (BRUSH_TOOLS as readonly string[]).includes(tool)
+export type PaintTool = BrushTool | ToningTool
 
 export function paintGuard(ctx: GestureContext, toning: boolean): boolean {
   const { e, d, active, start } = ctx
@@ -37,7 +40,7 @@ export function paintGuard(ctx: GestureContext, toning: boolean): boolean {
     store.set({ status: `The ${name} paints layer pixels only.` })
     return false
   }
-  const painting = active === 'brush' || active === 'pencil' || active === 'colorReplace' || active === 'patternStamp' || active === 'eraser' || active === 'cloneStamp' || active === 'historyBrush' || active === 'healing' || active === 'spotHealing' || toning
+  const painting = isBrushTool(active) || toning
   const movesGroup = active === 'move' && !d.selection
   const refuse: LockName[] = active === 'brush' || active === 'pencil' || active === 'colorReplace' || active === 'patternStamp' ? ['pixels'] : active === 'eraser' ? ['pixels', 'transparent'] : active === 'move' ? (d.selection ? ['pixels', 'position', 'transparent'] : ['position']) : []
   const locks = { verb: `use the ${active} tool`, refuse }
