@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 128：彩色半调与油画滤镜**：Filter ▸ Pixelate ▸ Color Halftone…、Filter ▸ Stylize ▸ Oil Paint…，Worker 滤镜 `color_halftone`、`oil_paint`（protocol §5.11，native §6.62），Worker 预览对话框。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 50 % 灰半调后均值 133.8（目标 128）、84 % 像素为纯 0 / 255；油画：噪声台阶边缘两侧保持（±12）、噪声方差降到一半以下；全部 289 个通过 |
+| 彩色半调（`docs/measurements/2026-11-24_color-halftone.png`） | 光谱渐变、最大半径 12：三个通道各自旋转的网点，点大小随通道值变化 |
+| 油画（`…oil-paint-before.png`、`…-after.png`） | 加 25 % 杂色后风格化 6、闪亮 3：颗粒变成成片的笔触，边缘有光照起伏 |
+
+未做：油画的缩放与硬毛刷细节；彩色半调的 CMYK 第四通道（文档只有 RGB）。
+
 **里程碑 127：多边形与直线工具**：形状工具组补上 Polygon Tool 与 Line Tool（U / ⇧U 循环）；`shape.create` 增加 `polygon`（边数、星形比例）与 `line`（粗细）（protocol §5.13）；图像缩放时直线粗细一起缩放，旋转 90° / 180° 时保留直线的起止点方向。
 
 | 检查 | 结果 |
