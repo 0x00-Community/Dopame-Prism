@@ -73,6 +73,8 @@ class AlphaLock {
 public:
   enum class Mode { Paint, Restore };
   AlphaLock(OpContext &c, std::size_t idx, Mode mode);
+  AlphaLock(const AlphaLock &) = delete;
+  AlphaLock &operator=(const AlphaLock &) = delete;
   void finish();
 
 private:
@@ -81,6 +83,13 @@ private:
   bool active_ = false;
   Raster original_;
 };
+
+template <typename Fn> IRect with_alpha_lock(OpContext &c, std::size_t idx, AlphaLock::Mode mode, Fn &&fn) {
+  AlphaLock lock(c, idx, mode);
+  const IRect rect = fn();
+  lock.finish();
+  return rect;
+}
 void shift_anchor(Json &text, std::int64_t dx, std::int64_t dy);
 std::string new_layer_id(OpContext &c);
 std::size_t insert_index(OpContext &c, const Json &args);

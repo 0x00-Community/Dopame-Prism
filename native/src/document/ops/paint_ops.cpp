@@ -193,9 +193,8 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   if (params.eraser && layer_locked(c, idx, kLockTransparent)) {
     fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
   }
-  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
-  IRect rect = apply_stroke(layer.raster, params, c.pool, selection_of(c.state));
-  lock.finish();
+  const IRect rect = with_alpha_lock(c, idx, AlphaLock::Mode::Paint,
+                                     [&] { return apply_stroke(layer.raster, params, c.pool, selection_of(c.state)); });
   add_rect(c, layer.id, rect);
 }
 
@@ -228,9 +227,9 @@ void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   require_paintable(c, idx);
-  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
-  const IRect filled = fill_over(layer.raster, rect, color, c.pool, selection_of(c.state));
-  lock.finish();
+  const IRect filled = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    return fill_over(layer.raster, rect, color, c.pool, selection_of(c.state));
+  });
   add_rect(c, layer.id, filled);
 }
 
@@ -256,15 +255,13 @@ void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   }
   p.has_clip = parse_clip(args, canvas, p.clip);
   Layer &layer = c.state.layers[idx];
-  IRect rect;
-  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
-  if (sample == "composite") {
-    std::vector<CompositeLayer> layers = composite_layers(c.state);
-    rect = flood_fill(layer.raster, p, &layers, c.pool, selection_of(c.state));
-  } else {
-    rect = flood_fill(layer.raster, p, nullptr, c.pool, selection_of(c.state));
-  }
-  lock.finish();
+  const IRect rect = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    if (sample == "composite") {
+      std::vector<CompositeLayer> layers = composite_layers(c.state);
+      return flood_fill(layer.raster, p, &layers, c.pool, selection_of(c.state));
+    }
+    return flood_fill(layer.raster, p, nullptr, c.pool, selection_of(c.state));
+  });
   add_rect(c, layer.id, rect);
 }
 
@@ -311,9 +308,9 @@ void op_fill_pattern(OpContext &c, const Json &op, const Json &args) {
     }
     write_pixels(src, region.x, y0, row.data(), region.w, rows, stride, c.pool);
   }
-  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
-  const IRect painted = merge_onto(layer.raster, src, opacity, BlendMode::Normal, c.pool, selection, 0);
-  lock.finish();
+  const IRect painted = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    return merge_onto(layer.raster, src, opacity, BlendMode::Normal, c.pool, selection, 0);
+  });
   add_rect(c, layer.id, painted);
 }
 
@@ -568,9 +565,8 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   require_paintable(c, idx);
-  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
-  const IRect painted = apply_gradient(layer.raster, p, c.pool, selection_of(c.state));
-  lock.finish();
+  const IRect painted = with_alpha_lock(c, idx, AlphaLock::Mode::Paint,
+                                        [&] { return apply_gradient(layer.raster, p, c.pool, selection_of(c.state)); });
   add_rect(c, layer.id, painted);
 }
 
@@ -597,10 +593,9 @@ void op_stroke_selection(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   Layer &layer = c.state.layers[idx];
-  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
-  const IRect painted =
-      fill_over(layer.raster, band->bounds(), Rgba8{color[0], color[1], color[2], 255}, c.pool, band.get());
-  lock.finish();
+  const IRect painted = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    return fill_over(layer.raster, band->bounds(), Rgba8{color[0], color[1], color[2], 255}, c.pool, band.get());
+  });
   add_rect(c, layer.id, painted);
 }
 
@@ -888,9 +883,8 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   }
   require_paintable(c, idx);
   Layer &layer = c.state.layers[idx];
-  AlphaLock lock(c, idx, AlphaLock::Mode::Restore);
-  const IRect filtered = apply_filter(layer.raster, p, c.pool, selection_of(c.state));
-  lock.finish();
+  const IRect filtered = with_alpha_lock(c, idx, AlphaLock::Mode::Restore,
+                                         [&] { return apply_filter(layer.raster, p, c.pool, selection_of(c.state)); });
   add_rect(c, layer.id, filtered);
 }
 

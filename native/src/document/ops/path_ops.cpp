@@ -121,9 +121,9 @@ void op_path_fill(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   Layer &layer = c.state.layers[idx];
-  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
-  const IRect filled = fill_over(layer.raster, area->bounds(), color, c.pool, area.get());
-  lock.finish();
+  const IRect filled = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    return fill_over(layer.raster, area->bounds(), color, c.pool, area.get());
+  });
   add_rect(c, layer.id, filled);
 }
 
