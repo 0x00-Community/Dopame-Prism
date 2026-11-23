@@ -1,0 +1,58 @@
+import * as actions from '../../core/actions.ts'
+import { store, useApp } from '../../core/store.ts'
+import { rgbToHex } from '../../core/color.ts'
+import { Dropdown, Field, Icon, NumberInput } from '../widgets.tsx'
+import { FONTS, fontString, parseFont } from '../../tools/text.ts'
+
+const STYLES = ['Regular', 'Bold', 'Italic', 'Bold Italic'] as const
+
+export function TypeOptions() {
+  const t = useApp((s) => s.typeSettings)
+  const edit = useApp((s) => s.textEdit)
+  const fg = useApp((s) => s.fg)
+  const current = edit ? parseFont(edit.spec.font) : { family: t.family, style: t.style }
+  const size = edit ? edit.spec.size : t.size
+  const align = edit ? edit.spec.align : t.align
+  const set = (patch: Partial<typeof t>) => {
+    const next = { ...t, ...patch }
+    store.set({ typeSettings: next })
+    if (store.state.textEdit) {
+      actions.updateText({
+        font: fontString(patch.family ?? current.family, patch.style ?? current.style),
+        ...(patch.size ? { size: patch.size, leading: Math.round(patch.size * 1.2) } : {}),
+        ...(patch.align ? { align: patch.align } : {}),
+      })
+    }
+  }
+  return (
+    <>
+      <Dropdown value={current.family} options={FONTS.map((f) => ({ id: f, label: f }))} width={150} onChange={(family) => set({ family })} />
+      <Dropdown value={current.style} options={STYLES.map((s) => ({ id: s, label: s }))} width={100} onChange={(style) => set({ style })} />
+      <Field label="Size:">
+        <NumberInput value={size} min={1} max={2000} unit="px" onChange={(v) => set({ size: v })} />
+      </Field>
+      <Field label="Anti-aliasing:">
+        <span className="field-static">Sharp</span>
+      </Field>
+      <span className="segmented compact">
+        {(['left', 'center', 'right'] as const).map((a) => (
+          <span key={a} className={align === a ? 'active' : ''} title={`${a[0]!.toUpperCase()}${a.slice(1)} align text`} onPointerUp={() => set({ align: a })}>
+            <Icon name={a === 'left' ? 'alignLeft' : a === 'center' ? 'alignCenter' : 'alignRight'} size={13} />
+          </span>
+        ))}
+      </span>
+      <span className="gradient-swatch text-swatch" title="Text color (foreground)" style={{ background: rgbToHex(edit ? edit.spec.color : fg) }} />
+      <span className="grow" />
+      {edit ? (
+        <>
+          <button className="small" title="Cancel current edits (Esc)" onPointerUp={() => actions.cancelText()}>
+            <Icon name="x" size={13} />
+          </button>
+          <button className="small primary" title="Commit current edits (⌘Enter)" onPointerUp={() => actions.commitText()}>
+            <Icon name="check" size={13} />
+          </button>
+        </>
+      ) : null}
+    </>
+  )
+}

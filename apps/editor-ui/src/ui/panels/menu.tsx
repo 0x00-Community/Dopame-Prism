@@ -1,0 +1,66 @@
+import * as actions from '../../core/actions.ts'
+import { useDoc } from '../../core/store.ts'
+
+type MenuEntry = { label: string; run?: () => void; disabled?: boolean } | 'separator'
+
+export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: number; close: () => void; rename: (id: string) => void }) {
+  const doc = useDoc()
+  const layer = doc?.layers.find((l) => l.id === id)
+  const index = doc?.layers.findIndex((l) => l.id === id) ?? 0
+  const group = layer?.kind === 'group'
+  const adjustment = layer?.kind === 'adjustment'
+  const noun = group ? 'Group' : 'Layer'
+  const items: MenuEntry[] = [
+    { label: 'Blending Options…', run: () => actions.openLayerStyle('blending'), disabled: group || adjustment },
+    'separator',
+    { label: `Duplicate ${noun}…`, run: () => actions.duplicateLayer() },
+    { label: `Delete ${noun}`, run: () => actions.deleteLayer(id), disabled: (doc?.layers.length ?? 0) <= 1 },
+    'separator',
+    { label: `Rename ${noun}…`, run: () => rename(id) },
+    { label: layer?.visible ? `Hide ${noun}` : `Show ${noun}`, run: () => layer && actions.setVisibility(id, !layer.visible) },
+    'separator',
+    { label: 'Group from Layers…', run: () => actions.groupLayer() },
+    ...(group ? [{ label: 'Ungroup Layers', run: () => actions.ungroupLayer() }] : []),
+    'separator',
+    group ? { label: 'Merge Group', run: () => actions.mergeDown() } : { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 || adjustment },
+    { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || group || adjustment || layer.bounds.w <= 0 },
+    ...(layer?.kind === 'text' ? [{ label: 'Rasterize Type', run: () => actions.rasterizeType(id) }] : []),
+    ...(layer?.kind === 'shape' ? [{ label: 'Rasterize Shape', run: () => actions.rasterizeType(id) }] : []),
+    ...(layer?.kind === 'fill' ? [{ label: 'Rasterize Fill Content', run: () => actions.rasterizeType(id) }] : []),
+    'separator',
+    layer?.mask
+      ? { label: layer.mask.enabled ? 'Disable Layer Mask' : 'Enable Layer Mask', run: () => actions.enableMask(id, !layer.mask!.enabled) }
+      : { label: 'Add Layer Mask', run: () => actions.addMask() },
+    { label: 'Delete Layer Mask', run: () => actions.deleteMask(id), disabled: !layer?.mask },
+    { label: 'Apply Layer Mask', run: () => actions.applyMask(id), disabled: !layer?.mask || group },
+  ]
+  return <PopupMenu items={items} x={x} y={y} close={close} />
+}
+
+export function PopupMenu({ items, x, y, close }: { items: readonly MenuEntry[]; x: number; y: number; close: () => void }) {
+  const height = items.length * 24
+  return (
+    <div className="context-backdrop" onPointerDown={close}>
+      <div className="menu-list context-menu" style={{ left: Math.min(x, window.innerWidth - 210), top: Math.max(4, Math.min(y, window.innerHeight - height - 8)) }} onPointerDown={(e) => e.stopPropagation()}>
+        {items.map((item, i) =>
+          item === 'separator' ? (
+            <div key={i} className="menu-separator" />
+          ) : (
+            <div
+              key={item.label}
+              className={item.disabled ? 'menu-item disabled' : 'menu-item'}
+              onPointerUp={() => {
+                if (item.disabled) return
+                close()
+                item.run?.()
+              }}
+            >
+              <span className="menu-check" />
+              <span className="menu-label">{item.label}</span>
+            </div>
+          ),
+        )}
+      </div>
+    </div>
+  )
+}

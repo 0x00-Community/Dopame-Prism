@@ -1,0 +1,403 @@
+import * as actions from '../../core/actions.ts'
+import { GRADIENT_KINDS, gradientSwatch } from '../../core/gradient.ts'
+import { store, useApp, useDoc } from '../../core/store.ts'
+import { Check, Dropdown, Field, Icon, ImageCanvas, NumberInput, Slider } from '../widgets.tsx'
+import { TOOLS } from '../toolDefs.ts'
+import { BrushPicker } from './BrushPicker.tsx'
+import { RulerOptions } from './RulerOptions.tsx'
+import { GradientPicker } from './GradientPicker.tsx'
+import { SelectionModes } from './SelectionModes.tsx'
+import { TypeOptions } from './TypeOptions.tsx'
+
+const KIND_ICONS = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18, [0, 0, 0, 255], [255, 255, 255, 255], k)]))
+
+export function OptionsBar() {
+  const tool = useApp((s) => s.tool)
+  const brush = useApp((s) => (s.tool === 'eraser' || s.tool === 'backgroundEraser' ? s.eraser : s.brush))
+  const bge = useApp((s) => s.bgEraser)
+  const setBge = (patch: Partial<typeof bge>) => store.set((s) => ({ bgEraser: { ...s.bgEraser, ...patch } }))
+  const bucket = useApp((s) => s.bucket)
+  const magic = useApp((s) => s.magicEraser)
+  const cloneAligned = useApp((s) => s.cloneAligned)
+  const tone = useApp((s) => s.tone)
+  const focus = useApp((s) => s.focus)
+  const cloneSource = useApp((s) => s.cloneSource)
+  const gradient = useApp((s) => s.gradient)
+  const select = useApp((s) => s.select)
+  const crop = useApp((s) => s.crop)
+  const wand = useApp((s) => s.wand)
+  const fg = useApp((s) => s.fg)
+  const bg = useApp((s) => s.bg)
+  const doc = useDoc()
+  const transform = useApp((s) => s.transform)
+  const def = TOOLS.find((t) => t.id === tool)
+  if (transform) {
+    const cx = transform.bounds.x + transform.bounds.w / 2 + transform.tx
+    const cy = transform.bounds.y + transform.bounds.h / 2 + transform.ty
+    return (
+      <div className="options-bar">
+        <span className="options-tool" title="Free Transform">
+          <Icon name="move" size={16} />
+        </span>
+        <span className="options-divider" />
+        <Field label="X:">
+          <span className="field-static">{cx.toFixed(1)} px</span>
+        </Field>
+        <Field label="Y:">
+          <span className="field-static">{cy.toFixed(1)} px</span>
+        </Field>
+        <span className="options-divider" />
+        <Field label="W:">
+          <span className="field-static">{(transform.sx * 100).toFixed(1)}%</span>
+        </Field>
+        <Field label="H:">
+          <span className="field-static">{(transform.sy * 100).toFixed(1)}%</span>
+        </Field>
+        <span className="options-divider" />
+        <Field label="∠">
+          <span className="field-static">{((transform.angle * 180) / Math.PI).toFixed(1)}°</span>
+        </Field>
+        <Field label="Interpolation:">
+          <span className="field-static">Bicubic</span>
+        </Field>
+        <span className="grow" />
+        <button className="small" title="Cancel transform (Esc)" onPointerUp={() => actions.cancelTransform()}>
+          <Icon name="x" size={13} />
+        </button>
+        <button className="small primary" title="Commit transform (Enter)" onPointerUp={() => actions.commitTransform()}>
+          <Icon name="check" size={13} />
+        </button>
+      </div>
+    )
+  }
+  const setBucket = (patch: Partial<typeof bucket>) => store.set((s) => ({ bucket: { ...s.bucket, ...patch } }))
+  const setGradient = (patch: Partial<typeof gradient>) => store.set((s) => ({ gradient: { ...s.gradient, ...patch } }))
+  const setSelect = (patch: Partial<typeof select>) => store.set((s) => ({ select: { ...s.select, ...patch } }))
+  const setWand = (patch: Partial<typeof wand>) => store.set((s) => ({ wand: { ...s.wand, ...patch } }))
+  return (
+    <div className="options-bar">
+      <span className="options-tool" title={def?.label}>
+        {def ? <Icon name={def.icon} size={16} /> : null}
+        <Icon name="chevronDown" size={10} />
+      </span>
+      <span className="options-divider" />
+      {tool === 'blur' || tool === 'sharpen' || tool === 'smudge' ? (
+        <>
+          <Field label="Size:">
+            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
+          </Field>
+          <Field label="Hardness:">
+            <Slider value={Math.round(brush.hardness * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ hardness: v / 100 })} width={90} />
+          </Field>
+          <span className="options-divider" />
+          <Field label="Mode:">
+            <span className="field-static">Normal</span>
+          </Field>
+          <Field label="Strength:">
+            <Slider value={Math.round(focus[tool] * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => store.set((s) => ({ focus: { ...s.focus, [tool]: v / 100 } }))} width={90} />
+          </Field>
+          <Check label="Sample All Layers" checked={false} disabled />
+          {tool === 'sharpen' ? <Check label="Protect Detail" checked={false} disabled /> : null}
+          {tool === 'smudge' ? <Check label="Finger Painting" checked={focus.finger} onChange={(finger) => store.set((s) => ({ focus: { ...s.focus, finger } }))} /> : null}
+        </>
+      ) : null}
+      {tool === 'dodge' || tool === 'burn' || tool === 'sponge' ? (
+        <>
+          <Field label="Size:">
+            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
+          </Field>
+          <Field label="Hardness:">
+            <Slider value={Math.round(brush.hardness * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ hardness: v / 100 })} width={90} />
+          </Field>
+          <span className="options-divider" />
+          {tool === 'sponge' ? (
+            <>
+              <Field label="Mode:">
+                <Dropdown<'saturate' | 'desaturate'>
+                  value={tone.sponge}
+                  options={[
+                    { id: 'desaturate', label: 'Desaturate' },
+                    { id: 'saturate', label: 'Saturate' },
+                  ]}
+                  width={120}
+                  onChange={(sponge) => store.set((s) => ({ tone: { ...s.tone, sponge } }))}
+                />
+              </Field>
+              <Field label="Flow:">
+                <Slider value={Math.round(tone.spongeFlow * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => store.set((s) => ({ tone: { ...s.tone, spongeFlow: v / 100 } }))} width={90} />
+              </Field>
+            </>
+          ) : (
+            <>
+              <Field label="Range:">
+                <Dropdown<'shadows' | 'midtones' | 'highlights'>
+                  value={tone.range}
+                  options={[
+                    { id: 'shadows', label: 'Shadows' },
+                    { id: 'midtones', label: 'Midtones' },
+                    { id: 'highlights', label: 'Highlights' },
+                  ]}
+                  width={120}
+                  onChange={(range) => store.set((s) => ({ tone: { ...s.tone, range } }))}
+                />
+              </Field>
+              <Field label="Exposure:">
+                <Slider value={Math.round(tone.exposure * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => store.set((s) => ({ tone: { ...s.tone, exposure: v / 100 } }))} width={90} />
+              </Field>
+            </>
+          )}
+        </>
+      ) : null}
+      {tool === 'brush' || tool === 'eraser' || tool === 'cloneStamp' || tool === 'historyBrush' || tool === 'healing' || tool === 'spotHealing' ? (
+        <>
+          <BrushPicker brush={brush} />
+          <Field label="Size:">
+            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
+          </Field>
+          <Field label="Hardness:">
+            <Slider value={Math.round(brush.hardness * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ hardness: v / 100 })} width={90} />
+          </Field>
+          <span className="options-divider" />
+          <Field label="Mode:">
+            <span className="field-static">Normal</span>
+          </Field>
+          <Field label="Opacity:">
+            <Slider value={Math.round(brush.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ opacity: v / 100 })} width={90} />
+          </Field>
+          <Field label="Flow:">
+            <Slider value={Math.round(brush.flow * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ flow: v / 100 })} width={90} />
+          </Field>
+          <span className="options-note muted" title="Platform gap G4: no tablet pressure on this runtime">
+            Pressure: n/a
+          </span>
+          {tool === 'cloneStamp' || tool === 'healing' ? (
+            <>
+              <span className="options-divider" />
+              <Check label="Aligned" checked={cloneAligned} onChange={(v) => store.set({ cloneAligned: v, cloneOffset: null })} />
+              <Field label="Sample:">
+                <span className="field-static">Current Layer</span>
+              </Field>
+              <span className="options-note muted">{cloneSource ? `Source ${Math.round(cloneSource.x)}, ${Math.round(cloneSource.y)}` : '⌥-click to define a source point'}</span>
+            </>
+          ) : null}
+        </>
+      ) : null}
+      {tool === 'backgroundEraser' ? (
+        <>
+          <Field label="Size:">
+            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
+          </Field>
+          <Field label="Sampling:">
+            <Dropdown<'continuous' | 'once'> value={bge.sampling} options={[{ id: 'continuous', label: 'Continuous' }, { id: 'once', label: 'Once' }]} width={110} onChange={(sampling) => setBge({ sampling })} />
+          </Field>
+          <Field label="Limits:">
+            <Dropdown<'contiguous' | 'discontiguous'> value={bge.limits} options={[{ id: 'contiguous', label: 'Contiguous' }, { id: 'discontiguous', label: 'Discontiguous' }]} width={130} onChange={(limits) => setBge({ limits })} />
+          </Field>
+          <Field label="Tolerance:">
+            <Slider value={Math.round((bge.tolerance / 255) * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => setBge({ tolerance: Math.round((v / 100) * 255) })} width={90} />
+          </Field>
+          <Check label="Protect Foreground Color" checked={bge.protect} onChange={(protect) => setBge({ protect })} />
+        </>
+      ) : null}
+      {tool === 'magicEraser' ? (
+        <>
+          <Field label="Tolerance:">
+            <Slider value={magic.tolerance} min={0} max={255} format={(v) => `${v}`} onChange={(v) => store.set((s) => ({ magicEraser: { ...s.magicEraser, tolerance: v } }))} width={90} />
+          </Field>
+          <Check label="Anti-alias" checked={magic.antialias} onChange={(v) => store.set((s) => ({ magicEraser: { ...s.magicEraser, antialias: v } }))} />
+          <Check label="Contiguous" checked={magic.contiguous} onChange={(v) => store.set((s) => ({ magicEraser: { ...s.magicEraser, contiguous: v } }))} />
+          <Check label="Sample All Layers" checked={magic.allLayers} onChange={(v) => store.set((s) => ({ magicEraser: { ...s.magicEraser, allLayers: v } }))} />
+          <Field label="Opacity:">
+            <Slider value={Math.round(magic.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => store.set((s) => ({ magicEraser: { ...s.magicEraser, opacity: v / 100 } }))} width={90} />
+          </Field>
+        </>
+      ) : null}
+      {tool === 'bucket' ? (
+        <>
+          <Field label="Fill:">
+            <span className="field-static">Foreground</span>
+          </Field>
+          <Field label="Mode:">
+            <span className="field-static">Normal</span>
+          </Field>
+          <Field label="Opacity:">
+            <Slider value={Math.round(bucket.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => setBucket({ opacity: v / 100 })} width={90} />
+          </Field>
+          <Field label="Tolerance:">
+            <Slider value={bucket.tolerance} min={0} max={255} format={(v) => `${v}`} onChange={(v) => setBucket({ tolerance: v })} width={90} />
+          </Field>
+          <Check label="Anti-alias" checked={false} disabled />
+          <Check label="Contiguous" checked={bucket.contiguous} onChange={(v) => setBucket({ contiguous: v })} />
+          <Check label="All Layers" checked={bucket.allLayers} onChange={(v) => setBucket({ allLayers: v })} />
+        </>
+      ) : null}
+      {tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipseShape' ? (
+        <>
+          <span className="segmented compact">
+            <span className="active" title="Shape layer">Shape</span>
+          </span>
+          <Field label="Fill:">
+            <span className="options-swatch" style={{ background: `rgb(${fg[0]},${fg[1]},${fg[2]})` }} title="New shapes use the foreground color" />
+          </Field>
+          {tool === 'roundedRect' ? (
+            <Field label="Radius:">
+              <input
+                className="field-number"
+                defaultValue={String(store.state.shapeRadius)}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  if (Number.isFinite(v) && v >= 0 && v <= 10000) store.set({ shapeRadius: v })
+                }}
+                onKeyDown={(e) => e.stopPropagation()}
+              />
+              <span className="field-unit">px</span>
+            </Field>
+          ) : null}
+          <span className="muted">Shift: square / circle · Option: from the center</span>
+        </>
+      ) : null}
+      {tool === 'gradient' ? (
+        <>
+          <GradientPicker preset={gradient.preset} reverse={gradient.reverse} onPick={(preset) => setGradient({ preset })} />
+          <span className="gradient-kinds">
+            {GRADIENT_KINDS.map(([k, label]) => (
+              <span key={k} className={gradient.kind === k ? 'active' : ''} title={label} aria-label={label} onPointerUp={() => setGradient({ kind: k })}>
+                <ImageCanvas width={18} height={18} data={KIND_ICONS.get(k) ?? null} />
+              </span>
+            ))}
+          </span>
+          <span className="options-divider" />
+          <Field label="Mode:">
+            <span className="field-static">Normal</span>
+          </Field>
+          <Field label="Opacity:">
+            <Slider value={Math.round(gradient.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => setGradient({ opacity: v / 100 })} width={90} />
+          </Field>
+          <Check label="Reverse" checked={gradient.reverse} onChange={(v) => setGradient({ reverse: v })} />
+          <Check label="Dither" checked={false} disabled />
+        </>
+      ) : null}
+      {tool === 'move' ? (
+        <>
+          <Check label="Auto-Select:" checked={false} disabled />
+          <span className="field-static disabled">Layer</span>
+          <Check label="Show Transform Controls" checked={false} disabled />
+          <span className="options-divider" />
+          <span className="muted">Shift constrains to horizontal / vertical</span>
+        </>
+      ) : null}
+      {tool === 'marquee' || tool === 'ellipse' || tool === 'lasso' || tool === 'polygon' ? (
+        <>
+          <SelectionModes />
+          <span className="options-divider" />
+          <Field label="Feather:">
+            <NumberInput value={select.feather} min={0} max={250} unit="px" onChange={(v) => setSelect({ feather: v })} />
+          </Field>
+          <Check label="Anti-alias" checked={tool !== 'marquee' && select.antialias} disabled={tool === 'marquee'} onChange={(v) => setSelect({ antialias: v })} />
+          {tool === 'marquee' || tool === 'ellipse' ? (
+            <Field label="Style:">
+              <span className="field-static">Normal</span>
+            </Field>
+          ) : null}
+          <span className="options-divider" />
+          <button className="small" disabled title="Not implemented yet">
+            Select and Mask…
+          </button>
+          {doc?.selection ? <span className="muted">{`${doc.selection.w} × ${doc.selection.h} px`}</span> : null}
+        </>
+      ) : null}
+      {tool === 'type' ? <TypeOptions /> : null}
+      {tool === 'crop' ? (
+        <>
+          <Field label="Ratio:">
+            <span className="field-static">Free</span>
+          </Field>
+          <span className="field-static">{crop ? `${crop.w} × ${crop.h} px` : ''}</span>
+          <span className="options-divider" />
+          <Check label="Delete Cropped Pixels" checked disabled />
+          <span className="grow" />
+          <button className="small" title="Cancel the current crop (Esc)" onPointerUp={() => actions.cancelCrop()}>
+            <Icon name="x" size={13} />
+          </button>
+          <button className="small primary" title="Commit the current crop (Enter)" onPointerUp={() => actions.commitCrop()}>
+            <Icon name="check" size={13} />
+          </button>
+        </>
+      ) : null}
+      {tool === 'quickSelection' ? (
+        <>
+          <SelectionModes />
+          <span className="options-divider" />
+          <Field label="Size:">
+            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
+          </Field>
+          <Check label="Sample All Layers" checked={wand.allLayers} onChange={(v) => setWand({ allLayers: v })} />
+          <span className="muted">Drag over the area; Option subtracts</span>
+        </>
+      ) : null}
+      {tool === 'wand' ? (
+        <>
+          <SelectionModes />
+          <span className="options-divider" />
+          <Field label="Sample Size:">
+            <span className="field-static">Point Sample</span>
+          </Field>
+          <Field label="Tolerance:">
+            <NumberInput value={wand.tolerance} min={0} max={255} onChange={(v) => setWand({ tolerance: v })} />
+          </Field>
+          <Check label="Anti-alias" checked={false} disabled />
+          <Check label="Contiguous" checked={wand.contiguous} onChange={(v) => setWand({ contiguous: v })} />
+          <Check label="Sample All Layers" checked={wand.allLayers} onChange={(v) => setWand({ allLayers: v })} />
+          <span className="options-divider" />
+          <button className="small" disabled title="Not implemented yet">
+            Select and Mask…
+          </button>
+        </>
+      ) : null}
+      {tool === 'ruler' ? <RulerOptions /> : null}
+      {tool === 'colorSampler' ? (
+        <>
+          <Field label="Sample Size:">
+            <span className="field-static">Point Sample</span>
+          </Field>
+          <button className="small" onPointerUp={() => store.set({ samplers: [] })}>
+            Clear All
+          </button>
+          <span className="muted">Click to add (up to 4) · Option-click to delete · values in Window › Info</span>
+        </>
+      ) : null}
+      {tool === 'eyedropper' ? (
+        <>
+          <Field label="Sample Size:">
+            <span className="field-static">Point Sample</span>
+          </Field>
+          <Field label="Sample:">
+            <span className="field-static">All Layers</span>
+          </Field>
+        </>
+      ) : null}
+      {tool === 'zoom' ? (
+        <>
+          <span className="muted">Click to zoom in · ⌥-click to zoom out</span>
+          <span className="options-divider" />
+          <button className="small" onPointerUp={() => actions.actualPixels()}>
+            100%
+          </button>
+          <button className="small" onPointerUp={() => actions.fit()}>
+            Fit Screen
+          </button>
+        </>
+      ) : null}
+      {tool === 'hand' ? (
+        <>
+          <button className="small" onPointerUp={() => actions.actualPixels()}>
+            100%
+          </button>
+          <button className="small" onPointerUp={() => actions.fit()}>
+            Fit Screen
+          </button>
+        </>
+      ) : null}
+    </div>
+  )
+}

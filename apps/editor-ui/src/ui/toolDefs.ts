@@ -1,0 +1,98 @@
+import * as actions from '../core/actions.ts'
+import { store, type ToolId } from '../core/store.ts'
+import type { IconName } from './widgets.tsx'
+
+interface ToolDef {
+  readonly id: ToolId
+  readonly icon: IconName
+  readonly label: string
+  readonly key: string
+}
+
+const T = {
+  move: { id: 'move', icon: 'move', label: 'Move Tool', key: 'V' },
+  marquee: { id: 'marquee', icon: 'marquee', label: 'Rectangular Marquee Tool', key: 'M' },
+  ellipse: { id: 'ellipse', icon: 'ellipse', label: 'Elliptical Marquee Tool', key: 'M' },
+  lasso: { id: 'lasso', icon: 'lasso', label: 'Lasso Tool', key: 'L' },
+  polygon: { id: 'polygon', icon: 'polygon', label: 'Polygonal Lasso Tool', key: 'L' },
+  quickSelection: { id: 'quickSelection', icon: 'quickSel', label: 'Quick Selection Tool', key: 'W' },
+  wand: { id: 'wand', icon: 'wand', label: 'Magic Wand Tool', key: 'W' },
+  crop: { id: 'crop', icon: 'crop', label: 'Crop Tool', key: 'C' },
+  pen: { id: 'pen', icon: 'pen', label: 'Pen Tool', key: 'P' },
+  addAnchor: { id: 'addAnchor', icon: 'plus', label: 'Add Anchor Point Tool', key: 'P' },
+  deleteAnchor: { id: 'deleteAnchor', icon: 'minus', label: 'Delete Anchor Point Tool', key: 'P' },
+  convertPoint: { id: 'convertPoint', icon: 'chevronUp', label: 'Convert Point Tool', key: 'P' },
+  type: { id: 'type', icon: 'type', label: 'Horizontal Type Tool', key: 'T' },
+  pathSelect: { id: 'pathSelect', icon: 'pathSelect', label: 'Path Selection Tool', key: 'A' },
+  directSelect: { id: 'directSelect', icon: 'directSelect', label: 'Direct Selection Tool', key: 'A' },
+  rectangle: { id: 'rectangle', icon: 'rectShape', label: 'Rectangle Tool', key: 'U' },
+  roundedRect: { id: 'roundedRect', icon: 'roundRectShape', label: 'Rounded Rectangle Tool', key: 'U' },
+  ellipseShape: { id: 'ellipseShape', icon: 'ellipseShape', label: 'Ellipse Tool', key: 'U' },
+  eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
+  colorSampler: { id: 'colorSampler', icon: 'sampler', label: 'Color Sampler Tool', key: 'I' },
+  ruler: { id: 'ruler', icon: 'ruler', label: 'Ruler Tool', key: 'I' },
+  brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
+  spotHealing: { id: 'spotHealing', icon: 'sparkles', label: 'Spot Healing Brush Tool', key: 'J' },
+  healing: { id: 'healing', icon: 'bandage', label: 'Healing Brush Tool', key: 'J' },
+  cloneStamp: { id: 'cloneStamp', icon: 'stamp', label: 'Clone Stamp Tool', key: 'S' },
+  historyBrush: { id: 'historyBrush', icon: 'history', label: 'History Brush Tool', key: 'Y' },
+  dodge: { id: 'dodge', icon: 'sunDim', label: 'Dodge Tool', key: 'O' },
+  burn: { id: 'burn', icon: 'flame', label: 'Burn Tool', key: 'O' },
+  sponge: { id: 'sponge', icon: 'blend', label: 'Sponge Tool', key: 'O' },
+  // Photoshop gives the Blur group no default shortcut.
+  blur: { id: 'blur', icon: 'droplet', label: 'Blur Tool', key: '' },
+  sharpen: { id: 'sharpen', icon: 'triangle', label: 'Sharpen Tool', key: '' },
+  smudge: { id: 'smudge', icon: 'pointer', label: 'Smudge Tool', key: '' },
+  eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
+  backgroundEraser: { id: 'backgroundEraser', icon: 'eraser', label: 'Background Eraser Tool', key: 'E' },
+  magicEraser: { id: 'magicEraser', icon: 'wand', label: 'Magic Eraser Tool', key: 'E' },
+  gradient: { id: 'gradient', icon: 'gradient', label: 'Gradient Tool', key: 'G' },
+  bucket: { id: 'bucket', icon: 'bucket', label: 'Paint Bucket Tool', key: 'G' },
+  hand: { id: 'hand', icon: 'hand', label: 'Hand Tool', key: 'H' },
+  zoom: { id: 'zoom', icon: 'zoom', label: 'Zoom Tool', key: 'Z' },
+} as const satisfies Record<string, ToolDef>
+
+export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: readonly ToolDef[] } | 'separator'> = [
+  { key: 'move', tools: [T.move] },
+  { key: 'marquee', tools: [T.marquee, T.ellipse] },
+  { key: 'lasso', tools: [T.lasso, T.polygon] },
+  { key: 'wand', tools: [T.quickSelection, T.wand] },
+  { key: 'crop', tools: [T.crop] },
+  'separator',
+  { key: 'eyedropper', tools: [T.eyedropper, T.colorSampler, T.ruler] },
+  { key: 'heal', tools: [T.spotHealing, T.healing] },
+  { key: 'brush', tools: [T.brush] },
+  { key: 'clone', tools: [T.cloneStamp] },
+  { key: 'historyBrush', tools: [T.historyBrush] },
+  { key: 'eraser', tools: [T.eraser, T.backgroundEraser, T.magicEraser] },
+  { key: 'fill', tools: [T.gradient, T.bucket] },
+  { key: 'blur', tools: [T.blur, T.sharpen, T.smudge] },
+  { key: 'dodge', tools: [T.dodge, T.burn, T.sponge] },
+  'separator',
+  { key: 'pen', tools: [T.pen, T.addAnchor, T.deleteAnchor, T.convertPoint] },
+  { key: 'type', tools: [T.type] },
+  { key: 'pathSel', tools: [T.pathSelect, T.directSelect] },
+  { key: 'shape', tools: [T.rectangle, T.roundedRect, T.ellipseShape] },
+  'separator',
+  { key: 'hand', tools: [T.hand] },
+  { key: 'zoom', tools: [T.zoom] },
+]
+
+export const TOOLS: readonly ToolDef[] = Object.values(T)
+
+export function toolForKey(letter: string, cycle: boolean): ToolId | null {
+  for (const group of GROUPS) {
+    if (group === 'separator' || !group.tools[0]!.key || group.tools[0]!.key.toLowerCase() !== letter) continue
+    const current = store.state.groupTool[group.key] ?? group.tools[0]!.id
+    if (!cycle || group.tools.length === 1) return current
+    const index = group.tools.findIndex((t) => t.id === current)
+    return group.tools[(index + 1) % group.tools.length]!.id
+  }
+  return null
+}
+
+export function chooseTool(id: ToolId): void {
+  const group = GROUPS.find((g) => g !== 'separator' && g.tools.some((t) => t.id === id))
+  if (group && group !== 'separator') store.set((s) => ({ groupTool: { ...s.groupTool, [group.key]: id }, flyout: null }))
+  actions.setTool(id)
+}

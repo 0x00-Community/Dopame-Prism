@@ -1,0 +1,394 @@
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import * as actions from '../../core/actions.ts'
+import { store, useDoc } from '../../core/store.ts'
+import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
+import { effectiveLocks, NO_LOCKS, planDrop, treeRows, type DropZone, type TreeRow } from '../../core/layerTree.ts'
+import { hasEffects, STYLE_PAGES } from '../../core/styles.ts'
+import { BLEND_MODES, type BlendMode, type LayerNode, type LockName } from '../../core/types.ts'
+import { chooseTool } from '../toolDefs.ts'
+import { Dropdown, Icon, Panel, Slider } from '../widgets.tsx'
+import { PathsPage } from './paths.tsx'
+import { ChannelsPage } from './channels.tsx'
+import { LayerMenu, PopupMenu } from './menu.tsx'
+import { LayerThumb } from './thumb.tsx'
+
+// The base of a clipping group: the next sibling up is clipped (Photoshop underlines it).
+function isClipBase(nodes: readonly LayerNode[], node: LayerNode): boolean {
+  const i = nodes.indexOf(node)
+  for (let j = i + 1; j < nodes.length; j++) {
+    if (nodes[j]!.parent_id === node.parent_id) return !!nodes[j]!.clipped && nodes[j]!.kind !== 'group'
+  }
+  return false
+}
+
+// Photoshop's lock buttons, in its order. A lock that only applies through a containing
+// group or through "lock all" shows as on but dimmed.
+const LOCK_BUTTONS: readonly { name: LockName; title: string; icon: ReactNode }[] = [
+  { name: 'transparent', title: 'Lock transparent pixels', icon: <span className="lock-checker" /> },
+  { name: 'pixels', title: 'Lock image pixels', icon: <Icon name="brush" size={13} /> },
+  { name: 'position', title: 'Lock position', icon: <Icon name="move" size={13} /> },
+  { name: 'all', title: 'Lock all', icon: <Icon name="lock" size={13} /> },
+]
+
+function LockButtons() {
+  const doc = useDoc()
+  const layer = doc?.activeLayer
+  const own = layer?.locks ?? NO_LOCKS
+  const effective = doc && layer ? effectiveLocks(doc.layers, layer.id) : NO_LOCKS
+  return (
+    <span className="lock-icons">
+      {LOCK_BUTTONS.slice(0, 3).map((b) => (
+        <LockButton key={b.name} button={b} own={own[b.name]} effective={effective[b.name]} layer={layer} />
+      ))}
+      <span className="lock-btn disabled" title="Prevent auto-nesting in artboards (not available yet)">
+        <Icon name="crop" size={13} />
+      </span>
+      <LockButton button={LOCK_BUTTONS[3]!} own={own.all} effective={effective.all} layer={layer} />
+    </span>
+  )
+}
+
+function LockButton({ button, own, effective, layer }: { button: (typeof LOCK_BUTTONS)[number]; own: boolean; effective: boolean; layer: LayerNode | undefined }) {
+  const state = own ? 'on' : effective ? 'on inherited' : ''
+  return (
+    <span
+      className={['lock-btn', state, layer ? '' : 'disabled'].join(' ')}
+      title={button.title}
+      data-lock={button.name}
+      onPointerDown={(e) => {
+        e.preventDefault()
+        if (layer) actions.toggleLock(layer.id, button.name)
+      }}
+    >
+      {button.icon}
+    </span>
+  )
+}
+
+// The row's lock: solid when everything is locked, faint when some locks are on.
+function LockBadge({ node }: { node: LayerNode }) {
+  const l = node.locks
+  if (!l || !(l.all || l.transparent || l.pixels || l.position)) return null
+  return (
+    <span className={l.all ? 'layer-lock' : 'layer-lock partial'} title={l.all ? 'Locked' : 'Partially locked'}>
+      <Icon name="lock" size={12} />
+    </span>
+  )
+}
+
+export function LayersPanel() {
+  const doc = useDoc()
+  const [editing, setEditing] = useState<string | null>(null)
+  const [context, setContext] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [dragging, setDragging] = useState<{ id: string; over: string; zone: DropZone } | null>(null)
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
+  const [adding, setAdding] = useState<{ x: number; y: number } | null>(null)
+  const [styling, setStyling] = useState<{ x: number; y: number } | null>(null)
+  const [opacityDraft, setOpacityDraft] = useState<number | null>(null)
+  const [fillDraft, setFillDraft] = useState<number | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const layer = doc?.activeLayer
+  const rows = useMemo(() => (doc ? treeRows(doc.layers, collapsed) : []), [doc, doc?.version, collapsed])
+  const toggle = (id: string) =>
+    setCollapsed((c) => {
+      const next = new Set(c)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  // The row under the pointer and which part of it: groups take a drop into their
+  // middle half, other rows split at the midline. Below the last row means below it.
+  const dropAt = (x: number, y: number): { row: TreeRow; zone: DropZone } | null => {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('.layer-row[data-id]')
+    const row = el ? rows.find((r) => r.node.id === el.dataset.id) : rows[rows.length - 1]
+    if (!row) return null
+    if (!el) return { row, zone: 'below' }
+    const box = el.getBoundingClientRect()
+    const t = (y - box.top) / box.height
+    if (row.node.kind === 'group') return { row, zone: t < 0.25 ? 'above' : t > 0.75 ? 'below' : 'into' }
+    return { row, zone: t < 0.5 ? 'above' : 'below' }
+  }
+  const page = (
+    <>
+      <div className="layers-filter" title="Filter by kind (not available yet)">
+        <span className="layers-kind">
+          <Icon name="search" size={12} /> Kind <Icon name="chevronDown" size={10} />
+        </span>
+        <Icon name="image" size={14} />
+        <Icon name="adjust" size={14} />
+        <Icon name="type" size={14} />
+        <Icon name="pen" size={14} />
+        <Icon name="copy" size={14} />
+      </div>
+      <div className="layers-controls">
+        <Dropdown<BlendMode | 'pass-through'>
+          value={layer?.blend_mode ?? 'normal'}
+          options={layer?.kind === 'group' ? [{ id: 'pass-through', label: 'Pass Through', group: 0 }, ...BLEND_MODES] : BLEND_MODES}
+          width={124}
+          onChange={(mode) => layer && actions.setBlend(layer.id, mode)}
+        />
+        <span className="muted">Opacity:</span>
+        <Slider
+          width={88}
+          value={Math.round((opacityDraft ?? layer?.opacity ?? 1) * 100)}
+          min={0}
+          max={100}
+          format={(v) => `${v}%`}
+          onChange={(v) => setOpacityDraft(v / 100)}
+          onCommit={(v) => {
+            setOpacityDraft(null)
+            if (layer) actions.setOpacity(layer.id, v / 100)
+          }}
+        />
+      </div>
+      <div className="layers-locks">
+        <span className="muted">Lock:</span>
+        <LockButtons />
+        <span className="grow" />
+        <span className="muted">Fill:</span>
+        <Slider
+          width={64}
+          value={Math.round((fillDraft ?? layer?.fill ?? 1) * 100)}
+          min={0}
+          max={100}
+          format={(v) => `${v}%`}
+          onChange={(v) => setFillDraft(v / 100)}
+          onCommit={(v) => {
+            setFillDraft(null)
+            if (layer) actions.setFill(layer.id, v / 100)
+          }}
+        />
+      </div>
+      <div className="layers-list" ref={listRef}>
+        {rows.map((row) => {
+          const node = row.node
+          const group = node.kind === 'group'
+          const active = node.id === doc!.activeLayerId
+          const drop = dragging && dragging.over === node.id && dragging.id !== node.id ? `drop-${dragging.zone}` : ''
+          return (
+            <div
+              key={node.id}
+              data-id={node.id}
+              className={['layer-row', group ? 'group' : '', active || doc!.selectedIds.has(node.id) ? 'active' : '', drop].join(' ')}
+              onPointerDown={(e) => {
+                if ((e.target as HTMLElement).closest('.layer-eye, .layer-disclosure')) return
+                if (e.shiftKey) {
+                  // Shift: everything between the active row and this one.
+                  const ids = rows.map((r) => r.node.id)
+                  const a = ids.indexOf(doc!.activeLayerId)
+                  const b = ids.indexOf(node.id)
+                  doc!.selectLayers(a < 0 ? [node.id] : ids.slice(Math.min(a, b), Math.max(a, b) + 1), node.id)
+                  return
+                }
+                if (e.metaKey) {
+                  // Cmd: add or remove this layer.
+                  const next = new Set(doc!.selectedIds)
+                  if (next.has(node.id) && next.size > 1) {
+                    next.delete(node.id)
+                    const rest = [...next]
+                    doc!.selectLayers(rest, node.id === doc!.activeLayerId ? rest[rest.length - 1]! : doc!.activeLayerId)
+                  } else doc!.selectLayers([...next, node.id], node.id)
+                  return
+                }
+                doc!.setActive(node.id)
+                const startY = e.clientY
+                const move = (ev: PointerEvent) => {
+                  if (Math.abs(ev.clientY - startY) < 4) return
+                  const at = dropAt(ev.clientX, ev.clientY)
+                  setDragging(at ? { id: node.id, over: at.row.node.id, zone: at.zone } : null)
+                }
+                const up = (ev: PointerEvent) => {
+                  window.removeEventListener('pointermove', move)
+                  window.removeEventListener('pointerup', up)
+                  setDragging(null)
+                  if (Math.abs(ev.clientY - startY) < 4) return
+                  const at = dropAt(ev.clientX, ev.clientY)
+                  const plan = at && planDrop(doc!.layers, node.id, at.row, at.zone, collapsed)
+                  if (plan) actions.moveLayer(node.id, plan.parent, plan.index)
+                }
+                window.addEventListener('pointermove', move)
+                window.addEventListener('pointerup', up)
+              }}
+              onDoubleClick={() => setEditing(node.id)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                doc!.setActive(node.id)
+                setContext({ id: node.id, x: e.clientX, y: e.clientY })
+              }}
+            >
+              <span className="layer-eye" onPointerDown={() => actions.setVisibility(node.id, !node.visible)}>
+                {node.visible ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
+              </span>
+              {row.depth > 0 ? <span className="layer-indent" style={{ width: row.depth * 18 }} /> : null}
+              {node.clipped ? (
+                <span className="clip-arrow" title="Clipped to the layer below (Layer > Release Clipping Mask)">
+                  ↳
+                </span>
+              ) : null}
+              {group ? (
+                <>
+                  <span className="layer-disclosure" title={collapsed.has(node.id) ? 'Expand group' : 'Collapse group'} onPointerDown={() => toggle(node.id)}>
+                    <Icon name={collapsed.has(node.id) ? 'chevronRight' : 'chevronDown'} size={12} />
+                  </span>
+                  <span className="layer-folder">
+                    <Icon name="folder" size={18} />
+                  </span>
+                </>
+              ) : null}
+              {group ? null : <span
+                onPointerDown={(e) => {
+                  if (!e.metaKey || node.bounds.w <= 0) return
+                  e.stopPropagation()
+                  actions.selectLayerPixels(node.id, e.shiftKey && e.altKey ? 'intersect' : e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'replace')
+                }}
+                title="Cmd-click: load the layer's pixels as a selection"
+              >
+                {node.kind === 'adjustment' ? (
+                  <div
+                    className="layer-thumb type-thumb"
+                    title="Adjustment layer. Double-click to edit its settings in the Properties panel"
+                    onDoubleClick={(e) => {
+                      e.stopPropagation()
+                      store.set((s) => ({ panels: { ...s.panels, properties: true }, tabs: { ...s.tabs, properties: 0 } }))
+                    }}
+                  >
+                    <Icon name="adjust" size={20} />
+                  </div>
+                ) : node.kind === 'text' ? (
+                  <div
+                    className={active && !!node.mask && !doc!.maskTarget ? 'layer-thumb type-thumb target' : 'layer-thumb type-thumb'}
+                    title="Type layer. Double-click to edit the text"
+                    onDoubleClick={(e) => {
+                      e.stopPropagation()
+                      chooseTool('type')
+                      actions.editTextLayer(node.id)
+                    }}
+                  >
+                    <Icon name="type" size={20} />
+                  </div>
+                ) : (
+                  <LayerThumb thumb={doc!.thumbs.get(node.id)} target={active && !!node.mask && !doc!.maskTarget} />
+                )}
+              </span>}
+              {node.mask ? (
+                <span
+                  className={node.mask.enabled ? 'mask-thumb' : 'mask-thumb disabled'}
+                  title="Layer mask. Click: edit the mask · Shift-click: disable or enable"
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    if (e.shiftKey) {
+                      actions.enableMask(node.id, !node.mask!.enabled)
+                      return
+                    }
+                    doc!.setActive(node.id, true)
+                  }}
+                >
+                  <LayerThumb thumb={doc!.maskThumbs.get(node.id)} target={active && doc!.maskTarget} />
+                </span>
+              ) : null}
+              {editing === node.id ? (
+                <input
+                  className="layer-name-input"
+                  defaultValue={node.name}
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      actions.renameLayer(node.id, (e.target as HTMLInputElement).value)
+                      setEditing(null)
+                    }
+                    if (e.key === 'Escape') setEditing(null)
+                    e.stopPropagation()
+                  }}
+                  onBlur={(e) => {
+                    actions.renameLayer(node.id, e.target.value)
+                    setEditing(null)
+                  }}
+                />
+              ) : (
+                <span className={isClipBase(doc!.layers, node) ? 'layer-name clip-base' : 'layer-name'}>{node.name}</span>
+              )}
+              {hasEffects(node.style) ? (
+                <span className="layer-fx" title="Layer style. Double-click to edit it" onDoubleClick={(e) => {
+                  e.stopPropagation()
+                  doc!.setActive(node.id)
+                  actions.openLayerStyle()
+                }}>
+                  fx
+                </span>
+              ) : null}
+              <LockBadge node={node} />
+              {(node.blend_mode !== 'normal' && node.blend_mode !== 'pass-through') || node.opacity < 1 ? (
+                <span className="layer-badge">{node.opacity < 1 ? `${Math.round(node.opacity * 100)}%` : ''}</span>
+              ) : null}
+            </div>
+          )
+        })}
+      </div>
+      {styling ? (
+        <PopupMenu items={STYLE_PAGES.map((p) => ({ label: `${p.label}…`, run: () => actions.openLayerStyle(p.id) }))} x={styling.x} y={styling.y} close={() => setStyling(null)} />
+      ) : null}
+      {adding ? (
+        <PopupMenu
+          items={[
+            { label: 'Solid Color…', run: () => actions.newFillLayer('solid') },
+            { label: 'Gradient…', run: () => actions.newFillLayer('gradient') },
+            { label: 'Pattern…', disabled: true },
+            'separator',
+            ...LAYER_ADJUSTMENTS.map((kind) => ({ label: `${ADJUST_LABELS[kind]}…`, run: () => actions.newAdjustmentLayer(kind) })),
+          ]}
+          x={adding.x}
+          y={adding.y}
+          close={() => setAdding(null)}
+        />
+      ) : null}
+      {context ? <LayerMenu id={context.id} x={context.x} y={context.y} close={() => setContext(null)} rename={setEditing} /> : null}
+      <footer className="panel-footer">
+        <button title="Link layers" aria-label="Link layers" disabled>
+          <Icon name="link" size={15} />
+        </button>
+        <button
+          title="Add a layer style"
+          aria-label="Add a layer style"
+          disabled={!layer}
+          onPointerUp={(e) => {
+            const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+            setStyling({ x: box.left, y: box.top - STYLE_PAGES.length * 24 - 8 })
+          }}
+        >
+          <Icon name="fx" size={15} />
+        </button>
+        <button
+          title="Add layer mask (Option: hide)"
+          aria-label="Add layer mask"
+          disabled={!layer || !!layer.mask}
+          onPointerUp={(e) => actions.addMask(doc?.selection ? (e.altKey ? 'selection_inverse' : 'selection') : e.altKey ? 'hide_all' : 'reveal_all')}
+        >
+          <Icon name="mask" size={15} />
+        </button>
+        <button
+          title="Create new fill or adjustment layer"
+          aria-label="Create new fill or adjustment layer"
+          disabled={!doc}
+          onPointerUp={(e) => {
+            const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+            setAdding({ x: box.left, y: box.top - LAYER_ADJUSTMENTS.length * 24 - 8 })
+          }}
+        >
+          <Icon name="adjust" size={15} />
+        </button>
+        <button title="Merge down (⌘E)" aria-label="Merge down" onPointerUp={() => actions.mergeDown()}>
+          <Icon name="merge" size={15} />
+        </button>
+        <button title="Create a new group" aria-label="Create a new group" disabled={!doc} onPointerUp={() => actions.groupLayer(true)}>
+          <Icon name="folder" size={15} />
+        </button>
+        <button title="Create a new layer (⇧⌘N)" aria-label="Create a new layer" onPointerUp={() => actions.newLayer()}>
+          <Icon name="plus" size={15} />
+        </button>
+        <button title="Delete layer" aria-label="Delete layer" onPointerUp={() => actions.deleteLayer()}>
+          <Icon name="trash" size={15} />
+        </button>
+      </footer>
+    </>
+  )
+  return <Panel id="layers" tabs={['Layers', 'Channels', 'Paths']} pages={[page, <ChannelsPage key="channels" />, <PathsPage key="paths" />]} grow />
+}

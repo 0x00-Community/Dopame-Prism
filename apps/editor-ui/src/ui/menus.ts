@@ -1,0 +1,410 @@
+import * as actions from '../core/actions.ts'
+import { clearGuides } from '../core/guides.ts'
+import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
+import { STYLE_PAGES } from '../core/styles.ts'
+import { store } from '../core/store.ts'
+
+interface MenuItem {
+  readonly label: string
+  readonly keys?: string
+  readonly run?: () => void
+  readonly disabled?: boolean
+  readonly check?: boolean
+  readonly items?: readonly MenuEntry[]
+}
+
+export type MenuEntry = MenuItem | 'separator'
+
+export function menus(): Array<[string, MenuEntry[]]> {
+  const hasDoc = store.doc !== null
+  const hasSelection = !!store.doc?.selection
+  const activeMask = store.doc?.activeLayer?.mask
+  const hasMask = !!activeMask
+  const maskEnabled = activeMask?.enabled
+  const s = store.state
+  return [
+    [
+      'File',
+      [
+        { label: 'New…', keys: '⌘N', run: () => store.set({ dialog: 'new' }) },
+        { label: 'Open…', keys: '⌘O', run: () => void actions.openImage() },
+        'separator',
+        { label: 'Close', keys: '⌘W', run: () => actions.closeDocument(), disabled: !hasDoc },
+        { label: 'Save As…', keys: '⇧⌘S', run: () => void actions.exportImage('psd'), disabled: !hasDoc },
+        'separator',
+        { label: 'Place Embedded…', run: () => void actions.placeImage(), disabled: !hasDoc },
+        { label: 'Export As PNG…', keys: '⌥⇧⌘W', run: () => void actions.exportImage('png'), disabled: !hasDoc },
+        { label: 'Export As JPEG…', run: () => void actions.exportImage('jpeg'), disabled: !hasDoc },
+      ],
+    ],
+    [
+      'Edit',
+      [
+        { label: 'Undo', keys: '⌘Z', run: actions.undo, disabled: !hasDoc },
+        { label: 'Redo', keys: '⇧⌘Z', run: actions.redo, disabled: !hasDoc },
+        { label: actions.fadeTarget() ? `Fade ${actions.fadeTarget()!.label}…` : 'Fade…', keys: '⇧⌘F', run: () => store.set({ dialog: 'fade' }), disabled: !actions.fadeTarget() },
+        'separator',
+        { label: 'Cut', keys: '⌘X', run: () => void actions.cutSelection(), disabled: !hasSelection },
+        { label: 'Copy', keys: '⌘C', run: () => void actions.copySelection(), disabled: !hasDoc },
+        { label: 'Copy Merged', keys: '⇧⌘C', run: () => void actions.copySelection(true), disabled: !hasDoc },
+        { label: 'Paste', keys: '⌘V', run: actions.paste, disabled: !hasDoc },
+        'separator',
+        { label: 'Fill…', keys: '⇧F5', run: () => store.set({ dialog: 'fill' }), disabled: !hasDoc },
+        { label: 'Define Pattern…', run: () => void actions.definePattern(), disabled: !hasDoc },
+        { label: 'Fill with Foreground', keys: '⌥⌫', run: () => actions.fillSelection('fg'), disabled: !hasDoc },
+        { label: 'Fill with Background', keys: '⌘⌫', run: () => actions.fillSelection('bg'), disabled: !hasDoc },
+        { label: 'Clear', keys: '⌫', run: actions.clearSelection, disabled: !hasDoc },
+        { label: 'Stroke…', run: () => store.set({ dialog: 'strokeSelection' }), disabled: !hasSelection },
+        'separator',
+        { label: 'Free Transform', keys: '⌘T', run: actions.beginTransform, disabled: !hasDoc },
+        {
+          label: 'Transform',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Scale', run: () => actions.transformMode(null) },
+            { label: 'Rotate', run: () => actions.transformMode(null) },
+            { label: 'Skew', run: () => actions.transformMode('skew') },
+            { label: 'Distort', run: () => actions.transformMode('distort') },
+            { label: 'Perspective', run: () => actions.transformMode('perspective') },
+            'separator',
+            { label: 'Rotate 180°', run: () => actions.transformPreset('180') },
+            { label: 'Rotate 90° Clockwise', run: () => actions.transformPreset('cw90') },
+            { label: 'Rotate 90° Counter Clockwise', run: () => actions.transformPreset('ccw90') },
+            'separator',
+            { label: 'Flip Horizontal', run: () => actions.transformPreset('flip_h') },
+            { label: 'Flip Vertical', run: () => actions.transformPreset('flip_v') },
+          ],
+        },
+      ],
+    ],
+    [
+      'Image',
+      [
+        { label: 'Duplicate…', run: () => void actions.duplicateDocument(), disabled: !hasDoc },
+        'separator',
+        { label: 'Image Size…', keys: '⌥⌘I', run: () => store.set({ dialog: 'imageSize' }), disabled: !hasDoc },
+        { label: 'Canvas Size…', keys: '⌥⌘C', run: () => store.set({ dialog: 'canvasSize' }), disabled: !hasDoc },
+        {
+          label: 'Image Rotation',
+          disabled: !hasDoc,
+          items: [
+            { label: '180°', run: () => actions.rotateImage('180') },
+            { label: '90° Clockwise', run: () => actions.rotateImage('cw90') },
+            { label: '90° Counter Clockwise', run: () => actions.rotateImage('ccw90') },
+            'separator',
+            { label: 'Flip Canvas Horizontal', run: () => actions.rotateImage('flip_h') },
+            { label: 'Flip Canvas Vertical', run: () => actions.rotateImage('flip_v') },
+          ],
+        },
+        { label: 'Crop', run: actions.cropToSelection, disabled: !hasSelection },
+        { label: 'Trim…', run: () => store.set({ dialog: 'trim' }), disabled: !hasDoc },
+        'separator',
+        {
+          label: 'Adjustments',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Brightness/Contrast…', run: () => store.set({ dialog: 'brightnessContrast' }) },
+            { label: 'Levels…', keys: '⌘L', run: () => store.set({ dialog: 'levels' }) },
+            { label: 'Curves…', keys: '⌘M', run: () => store.set({ dialog: 'curves' }) },
+            { label: 'Exposure…', run: () => store.set({ dialog: 'exposure' }) },
+            'separator',
+            { label: 'Vibrance…', run: () => store.set({ dialog: 'vibrance' }) },
+            { label: 'Hue/Saturation…', keys: '⌘U', run: () => store.set({ dialog: 'hueSaturation' }) },
+            { label: 'Color Balance…', keys: '⌘B', run: () => store.set({ dialog: 'colorBalance' }) },
+            { label: 'Black & White…', keys: '⌥⇧⌘B', run: () => store.set({ dialog: 'blackWhite' }) },
+            { label: 'Photo Filter…', run: () => store.set({ dialog: 'photoFilter' }) },
+            { label: 'Channel Mixer…', run: () => store.set({ dialog: 'channelMixer' }) },
+            'separator',
+            { label: 'Invert', keys: '⌘I', run: () => actions.applyAdjust({ kind: 'invert', params: {} }) },
+            { label: 'Posterize…', run: () => store.set({ dialog: 'posterize' }) },
+            { label: 'Threshold…', run: () => store.set({ dialog: 'threshold' }) },
+            { label: 'Gradient Map…', run: () => store.set({ dialog: 'gradientMap' }) },
+            { label: 'Selective Color…', run: () => store.set({ dialog: 'selectiveColor' }) },
+            'separator',
+            { label: 'Desaturate', keys: '⇧⌘U', run: () => actions.applyAdjust({ kind: 'desaturate', params: {} }) },
+            { label: 'Replace Color…', run: () => store.set({ dialog: 'replaceColor', colorSamples: [] }) },
+            { label: 'Equalize', run: () => actions.autoAdjust('equalize') },
+          ],
+        },
+        'separator',
+        { label: 'Auto Tone', keys: '⇧⌘L', run: () => actions.autoAdjust('tone'), disabled: !hasDoc },
+        { label: 'Auto Contrast', keys: '⌥⇧⌘L', run: () => actions.autoAdjust('contrast'), disabled: !hasDoc },
+        { label: 'Auto Color', keys: '⇧⌘B', run: () => actions.autoAdjust('color'), disabled: !hasDoc },
+      ],
+    ],
+    [
+      'Layer',
+      [
+        { label: 'New Layer', keys: '⇧⌘N', run: actions.newLayer, disabled: !hasDoc },
+        { label: 'Duplicate Layer', keys: '⌘J', run: actions.duplicateLayer, disabled: !hasDoc },
+        { label: 'Delete Layer', run: () => actions.deleteLayer(), disabled: !hasDoc },
+        'separator',
+        { label: 'New Group', run: () => actions.groupLayer(true), disabled: !hasDoc },
+        { label: 'Group Layers', keys: '⌘G', run: () => actions.groupLayer(), disabled: !hasDoc },
+        { label: 'Ungroup Layers', keys: '⇧⌘G', run: actions.ungroupLayer, disabled: store.doc?.activeLayer?.kind !== 'group' },
+        { label: store.doc?.activeLayer?.clipped ? 'Release Clipping Mask' : 'Create Clipping Mask', keys: '⌥⌘G', run: actions.toggleClippingMask, disabled: !hasDoc || store.doc?.activeLayer?.kind === 'group' },
+        'separator',
+        {
+          label: 'Layer Style',
+          disabled: !hasDoc,
+          items: STYLE_PAGES.map((p) => ({ label: `${p.label}…`, run: () => actions.openLayerStyle(p.id) })),
+        },
+        {
+          label: 'New',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Layer…', keys: '⇧⌘N', run: actions.newLayer },
+            { label: 'Layer via Copy', keys: '⌘J', run: () => actions.layerViaCopy(false) },
+            { label: 'Layer via Cut', keys: '⇧⌘J', run: () => actions.layerViaCopy(true), disabled: !hasSelection },
+          ],
+        },
+        {
+          label: 'Arrange',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Bring to Front', keys: '⇧⌘]', run: () => actions.arrangeLayer('front') },
+            { label: 'Bring Forward', keys: '⌘]', run: () => actions.arrangeLayer('forward') },
+            { label: 'Send Backward', keys: '⌘[', run: () => actions.arrangeLayer('backward') },
+            { label: 'Send to Back', keys: '⇧⌘[', run: () => actions.arrangeLayer('back') },
+          ],
+        },
+        {
+          label: hasSelection ? 'Align Layers to Selection' : 'Align',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Top Edges', run: () => actions.alignLayers('top') },
+            { label: 'Vertical Centers', run: () => actions.alignLayers('vcenter') },
+            { label: 'Bottom Edges', run: () => actions.alignLayers('bottom') },
+            'separator',
+            { label: 'Left Edges', run: () => actions.alignLayers('left') },
+            { label: 'Horizontal Centers', run: () => actions.alignLayers('hcenter') },
+            { label: 'Right Edges', run: () => actions.alignLayers('right') },
+          ],
+        },
+        {
+          label: 'Distribute',
+          disabled: (store.doc?.selectedTop.length ?? 0) < 3,
+          items: [
+            { label: 'Top Edges', run: () => actions.distributeLayers('top') },
+            { label: 'Vertical Centers', run: () => actions.distributeLayers('vcenter') },
+            { label: 'Bottom Edges', run: () => actions.distributeLayers('bottom') },
+            'separator',
+            { label: 'Left Edges', run: () => actions.distributeLayers('left') },
+            { label: 'Horizontal Centers', run: () => actions.distributeLayers('hcenter') },
+            { label: 'Right Edges', run: () => actions.distributeLayers('right') },
+          ],
+        },
+        'separator',
+        {
+          label: 'New Fill Layer',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Solid Color…', run: () => actions.newFillLayer('solid') },
+            { label: 'Gradient…', run: () => actions.newFillLayer('gradient') },
+            { label: 'Pattern…', disabled: true },
+          ],
+        },
+        {
+          label: 'New Adjustment Layer',
+          disabled: !hasDoc,
+          items: LAYER_ADJUSTMENTS.map((kind) => ({ label: `${ADJUST_LABELS[kind]}…`, run: () => actions.newAdjustmentLayer(kind) })),
+        },
+        'separator',
+        {
+          label: (store.doc?.selectedTop.length ?? 0) > 1 ? 'Merge Layers' : store.doc?.activeLayer?.kind === 'group' ? 'Merge Group' : 'Merge Down',
+          keys: '⌘E',
+          run: actions.mergeDown,
+          disabled: !hasDoc || ((store.doc?.selectedTop.length ?? 0) < 2 && store.doc?.activeLayer?.kind === 'adjustment'),
+        },
+        { label: 'Merge Visible', keys: '⇧⌘E', run: actions.mergeVisible, disabled: !hasDoc },
+        { label: 'Flatten Image', run: actions.flattenImage, disabled: !hasDoc },
+        {
+          label: store.doc?.activeLayer?.kind === 'shape' ? 'Rasterize Shape' : store.doc?.activeLayer?.kind === 'fill' ? 'Rasterize Fill Content' : 'Rasterize Type',
+          run: () => actions.rasterizeType(),
+          disabled: !['text', 'shape', 'fill'].includes(store.doc?.activeLayer?.kind ?? ''),
+        },
+        'separator',
+        {
+          label: 'Layer Mask',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Reveal All', run: () => actions.addMask('reveal_all'), disabled: hasMask },
+            { label: 'Hide All', run: () => actions.addMask('hide_all'), disabled: hasMask },
+            { label: 'Reveal Selection', run: () => actions.addMask('selection'), disabled: hasMask || !hasSelection },
+            { label: 'Hide Selection', run: () => actions.addMask('selection_inverse'), disabled: hasMask || !hasSelection },
+            'separator',
+            { label: 'Delete', run: () => actions.deleteMask(), disabled: !hasMask },
+            { label: 'Apply', run: () => actions.applyMask(), disabled: !hasMask || store.doc?.activeLayer?.kind === 'group' },
+            'separator',
+            {
+              label: maskEnabled === false ? 'Enable' : 'Disable',
+              run: () => store.doc && actions.enableMask(store.doc.activeLayerId, maskEnabled === false),
+              disabled: !hasMask,
+            },
+          ],
+        },
+      ],
+    ],
+    [
+      'Select',
+      [
+        { label: 'All', keys: '⌘A', run: actions.selectAll, disabled: !hasDoc },
+        { label: 'Deselect', keys: '⌘D', run: actions.deselect, disabled: !hasSelection },
+        { label: 'Reselect', keys: '⇧⌘D', run: actions.reselect, disabled: !store.doc?.canReselect },
+        { label: 'Inverse', keys: '⇧⌘I', run: actions.invertSelection, disabled: !hasSelection },
+        'separator',
+        { label: 'Color Range…', run: () => store.set({ dialog: 'colorRange', colorSamples: [] }), disabled: !hasDoc },
+        'separator',
+        {
+          label: 'Modify',
+          disabled: !hasSelection,
+          items: [
+            ...(['border', 'smooth', 'expand', 'contract'] as const).map((kind) => ({
+              label: `${kind[0]!.toUpperCase()}${kind.slice(1)}…`,
+              run: () => store.set({ dialog: 'modifySelection', modifyKind: kind }),
+              disabled: !hasSelection,
+            })),
+            { label: 'Feather…', keys: '⇧F6', run: () => store.set({ dialog: 'feather' }), disabled: !hasSelection },
+          ],
+        },
+        { label: 'Grow', run: () => actions.growSelection(false), disabled: !hasSelection },
+        { label: 'Similar', run: () => actions.growSelection(true), disabled: !hasSelection },
+        { label: 'Transform Selection', run: actions.beginTransformSelection, disabled: !hasSelection || !!store.doc?.quickMask },
+        'separator',
+        { label: 'Select and Mask…', keys: '⌥⌘R', disabled: true },
+        'separator',
+        { label: 'Edit in Quick Mask Mode', keys: 'Q', check: !!store.doc?.quickMask, run: actions.toggleQuickMask, disabled: !hasDoc },
+        'separator',
+        { label: 'Load Selection…', run: () => store.set({ dialog: 'loadSelection' }), disabled: !store.doc || store.doc.quickMask !== null || !store.doc.channels.some((c) => !c.quick_mask) },
+        { label: 'Save Selection…', run: () => store.set({ dialog: 'saveSelection' }), disabled: !hasSelection || !!store.doc?.quickMask },
+      ],
+    ],
+    [
+      'Filter',
+      [
+        {
+          label: 'Blur',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Average', run: () => actions.applyFilter({ kind: 'average', radius: 1 }), disabled: !hasDoc },
+            { label: 'Blur', run: () => actions.applyFilterNow({ kind: 'blur', radius: 1 }), disabled: !hasDoc },
+            { label: 'Blur More', run: () => actions.applyFilterNow({ kind: 'blur_more', radius: 1 }), disabled: !hasDoc },
+            'separator',
+            { label: 'Box Blur…', run: () => store.set({ dialog: 'boxBlur' }), disabled: !hasDoc },
+            { label: 'Gaussian Blur…', run: () => store.set({ dialog: 'gaussianBlur' }), disabled: !hasDoc },
+            { label: 'Motion Blur…', run: () => store.set({ dialog: 'motionBlur' }), disabled: !hasDoc },
+          ],
+        },
+        {
+          label: 'Distort',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Pinch…', run: () => store.set({ dialog: 'pinch' }), disabled: !hasDoc },
+            { label: 'Polar Coordinates…', run: () => store.set({ dialog: 'polar' }), disabled: !hasDoc },
+            { label: 'Ripple…', run: () => store.set({ dialog: 'ripple' }), disabled: !hasDoc },
+            { label: 'Spherize…', run: () => store.set({ dialog: 'spherize' }), disabled: !hasDoc },
+            { label: 'Twirl…', run: () => store.set({ dialog: 'twirl' }), disabled: !hasDoc },
+            { label: 'Wave…', run: () => store.set({ dialog: 'wave' }), disabled: !hasDoc },
+            { label: 'ZigZag…', run: () => store.set({ dialog: 'zigzag' }), disabled: !hasDoc },
+          ],
+        },
+        {
+          label: 'Noise',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Add Noise…', run: () => store.set({ dialog: 'addNoise' }), disabled: !hasDoc },
+            { label: 'Despeckle', run: () => actions.applyFilterNow({ kind: 'despeckle', radius: 1 }), disabled: !hasDoc },
+            { label: 'Dust & Scratches…', run: () => store.set({ dialog: 'dustScratches' }), disabled: !hasDoc },
+            { label: 'Median…', run: () => store.set({ dialog: 'median' }), disabled: !hasDoc },
+          ],
+        },
+        {
+          label: 'Pixelate',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Crystallize…', run: () => store.set({ dialog: 'crystallize' }), disabled: !hasDoc },
+            { label: 'Mosaic…', run: () => store.set({ dialog: 'mosaic' }), disabled: !hasDoc },
+            { label: 'Pointillize…', run: () => store.set({ dialog: 'pointillize' }), disabled: !hasDoc },
+          ],
+        },
+        {
+          label: 'Render',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Clouds', run: () => actions.renderClouds(false), disabled: !hasDoc },
+            { label: 'Difference Clouds', run: () => actions.renderClouds(true), disabled: !hasDoc },
+            { label: 'Fibers…', run: () => store.set({ dialog: 'fibers' }), disabled: !hasDoc },
+          ],
+        },
+        {
+          label: 'Sharpen',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Sharpen', run: () => actions.applyFilterNow({ kind: 'sharpen', radius: 1 }), disabled: !hasDoc },
+            { label: 'Sharpen More', run: () => actions.applyFilterNow({ kind: 'sharpen_more', radius: 1 }), disabled: !hasDoc },
+            'separator',
+            { label: 'Unsharp Mask…', run: () => store.set({ dialog: 'unsharpMask' }), disabled: !hasDoc },
+          ],
+        },
+        {
+          label: 'Stylize',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Diffuse', run: () => actions.applyFilterNow({ kind: 'diffuse', radius: 1 }), disabled: !hasDoc },
+            { label: 'Emboss…', run: () => store.set({ dialog: 'emboss' }), disabled: !hasDoc },
+            { label: 'Find Edges', run: () => actions.applyFilter({ kind: 'find_edges', radius: 1 }), disabled: !hasDoc },
+            { label: 'Solarize', run: () => actions.applyFilterNow({ kind: 'solarize', radius: 1 }), disabled: !hasDoc },
+            { label: 'Tiles…', run: () => store.set({ dialog: 'tiles' }), disabled: !hasDoc },
+            { label: 'Trace Contour…', run: () => store.set({ dialog: 'traceContour' }), disabled: !hasDoc },
+            { label: 'Wind…', run: () => store.set({ dialog: 'wind' }), disabled: !hasDoc },
+          ],
+        },
+        {
+          label: 'Other',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Custom…', run: () => store.set({ dialog: 'custom' }), disabled: !hasDoc },
+            { label: 'High Pass…', run: () => store.set({ dialog: 'highPass' }), disabled: !hasDoc },
+            { label: 'HSB/HSL…', run: () => store.set({ dialog: 'hsbHsl' }), disabled: !hasDoc },
+            { label: 'Maximum…', run: () => store.set({ dialog: 'maximum' }), disabled: !hasDoc },
+            { label: 'Minimum…', run: () => store.set({ dialog: 'minimum' }), disabled: !hasDoc },
+            { label: 'Offset…', run: () => store.set({ dialog: 'offset' }), disabled: !hasDoc },
+          ],
+        },
+      ],
+    ],
+    [
+      'View',
+      [
+        { label: 'Zoom In', keys: '⌘+', run: () => actions.zoomAt(2), disabled: !hasDoc },
+        { label: 'Zoom Out', keys: '⌘−', run: () => actions.zoomAt(0.5), disabled: !hasDoc },
+        { label: 'Fit on Screen', keys: '⌘0', run: () => actions.fit(), disabled: !hasDoc },
+        { label: '100%', keys: '⌘1', run: actions.actualPixels, disabled: !hasDoc },
+        { label: 'Rulers', keys: '⌘R', check: s.rulers, run: () => store.set({ rulers: !s.rulers }) },
+        'separator',
+        { label: 'Guides', keys: '⌘;', check: s.showGuides, run: () => store.set({ showGuides: !s.showGuides }) },
+        { label: 'Snap', keys: '⇧⌘;', check: s.snap, run: () => store.set({ snap: !s.snap }) },
+        { label: 'Grid', keys: "⌘'", check: s.showGrid, run: () => store.set({ showGrid: !s.showGrid }), disabled: !hasDoc },
+        { label: 'Snap to Grid', check: s.snapGrid, run: () => store.set({ snapGrid: !s.snapGrid }) },
+        { label: 'Lock Guides', keys: '⌥⌘;', check: s.lockGuides, run: () => store.set({ lockGuides: !s.lockGuides }) },
+        { label: 'Clear Guides', run: () => store.doc && clearGuides(store.doc), disabled: !hasDoc },
+        { label: 'New Guide…', run: () => store.set({ dialog: 'newGuide' }), disabled: !hasDoc },
+        'separator',
+        { label: 'Performance HUD', check: s.hud, run: () => store.set({ hud: !s.hud }) },
+      ],
+    ],
+    [
+      'Window',
+      [
+        { label: 'Color', check: s.panels.color, run: () => store.set({ panels: { ...s.panels, color: !s.panels.color } }) },
+        { label: 'Properties', check: s.panels.properties, run: () => store.set({ panels: { ...s.panels, properties: !s.panels.properties } }) },
+        { label: 'Layers', check: s.panels.layers, run: () => store.set({ panels: { ...s.panels, layers: !s.panels.layers } }) },
+        { label: 'History', check: s.panels.history, run: () => store.set({ panels: { ...s.panels, history: !s.panels.history } }) },
+        { label: 'Histogram', check: s.panels.histogram, run: () => store.set({ panels: { ...s.panels, histogram: !s.panels.histogram } }) },
+        { label: 'Info', keys: 'F8', check: s.panels.info, run: () => store.set({ panels: { ...s.panels, info: !s.panels.info } }) },
+        { label: 'Navigator', check: s.panels.navigator, run: () => store.set({ panels: { ...s.panels, navigator: !s.panels.navigator } }) },
+      ],
+    ],
+    ['Help', [{ label: 'About Dopame PS', run: () => store.set({ dialog: 'about' }) }, 'separator', { label: 'Benchmark: Reload Layers ×10', run: () => void actions.benchmarkReload(10), disabled: !hasDoc }]],
+  ]
+}

@@ -1,0 +1,285 @@
+import { useState } from 'react'
+import * as actions from '../../core/actions.ts'
+import { store, useDoc } from '../../core/store.ts'
+import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
+import { AdjustControls } from '../adjustControls.tsx'
+import type { Adjustment, FillLayerWire, LayerNode, Rgb3 } from '../../core/types.ts'
+import { Dropdown, Icon, Panel } from '../widgets.tsx'
+
+// Properties of an adjustment layer: the same controls as the Image > Adjustments
+// dialogs, applied live through the display and committed when a gesture ends.
+// Remounted when the committed settings change (undo, another edit).
+function AdjustmentProperties({ layer }: { layer: LayerNode }) {
+  const committed = adjustmentOf(layer)!
+  const [adj, setAdj] = useState<Adjustment>(committed)
+  const doc = useDoc()
+  const preview = (next: Adjustment) => {
+    setAdj(next)
+    doc?.previewAdjustment(layer.id, next)
+  }
+  return (
+    <div className="props adjust-props">
+      <div className="props-title">
+        <Icon name="adjust" size={14} /> {ADJUST_LABELS[adj.kind]}
+      </div>
+      <div className="column adjust">
+        <AdjustControls adj={adj} onChange={preview} onCommit={(next) => actions.commitAdjustment(layer.id, next)} bins={null} width={170} />
+      </div>
+      <div className="props-actions">
+        <button title="Reset to adjustment defaults" onPointerUp={() => actions.commitAdjustment(layer.id, defaultAdjustment(adj.kind))}>
+          Reset
+        </button>
+        <button title={layer.visible ? 'Hide this adjustment' : 'Show this adjustment'} onPointerUp={() => actions.setVisibility(layer.id, !layer.visible)}>
+          <Icon name="eye" size={14} />
+        </button>
+        <button title="Delete this adjustment layer" onPointerUp={() => actions.deleteLayer(layer.id)}>
+          <Icon name="trash" size={14} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// Properties of a shape layer (Photoshop's Live Shape Properties): size, position,
+// corner radius and fill, applied with shape.update on Enter or when a field is left.
+const hex6 = (c: readonly number[]): string => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('')
+
+function parseHex6(text: string): Rgb3 | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(text.trim())
+  if (!m) return null
+  const v = parseInt(m[1]!, 16)
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+}
+
+// A colour: the swatch takes the foreground colour on click, the field takes hex.
+function HexColor({ value, onCommit }: { value: Rgb3; onCommit: (c: Rgb3) => void }) {
+  const [text, setText] = useState(hex6(value))
+  const commit = () => {
+    const c = parseHex6(text)
+    if (c && hex6(c) !== hex6(value)) onCommit(c)
+    else setText(hex6(value))
+  }
+  return (
+    <span className="style-color">
+      <span
+        className="style-swatch"
+        style={{ background: hex6(value) }}
+        title="Click: use the foreground color"
+        onPointerUp={() => {
+          const fg = store.state.fg
+          onCommit([fg[0], fg[1], fg[2]])
+        }}
+      />
+      <input className="props-input" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); e.stopPropagation() }} />
+    </span>
+  )
+}
+
+// Properties of a fill layer (protocol §5.17): every change is one history step.
+function FillProperties({ layer }: { layer: LayerNode }) {
+  const fill = layer.fill_layer!
+  const set = (next: FillLayerWire) => {
+    if (JSON.stringify(next) !== JSON.stringify(fill)) actions.updateFillLayer(layer.id, next)
+  }
+  if (fill.kind === 'solid') {
+    return (
+      <div className="props">
+        <div className="props-title">
+          <Icon name="image" size={14} /> Solid Color Fill
+        </div>
+        <div className="props-grid fill-grid">
+          <span>Color</span>
+          <HexColor value={fill.color} onCommit={(color) => set({ ...fill, color })} />
+        </div>
+        <div className="props-sub">Fill layer · covers the canvas; paint its mask to shape it</div>
+      </div>
+    )
+  }
+  const number = (label: string, value: number, min: number, max: number, apply: (v: number) => FillLayerWire) => (
+    <>
+      <span>{label}</span>
+      <input
+        className="props-input"
+        defaultValue={String(value)}
+        onBlur={(e) => {
+          const v = Number(e.target.value)
+          if (Number.isFinite(v)) set(apply(Math.min(max, Math.max(min, v))))
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+          e.stopPropagation()
+        }}
+      />
+    </>
+  )
+  return (
+    <div className="props">
+      <div className="props-title">
+        <Icon name="image" size={14} /> Gradient Fill
+      </div>
+      <div className="props-grid fill-grid">
+        <span>Gradient</span>
+        <span className="style-gradient" style={{ background: `linear-gradient(to right, ${hex6(fill.from)}, ${hex6(fill.to)})` }} />
+        <span>From</span>
+        <HexColor value={fill.from} onCommit={(from) => set({ ...fill, from })} />
+        <span>To</span>
+        <HexColor value={fill.to} onCommit={(to) => set({ ...fill, to })} />
+        <span>Style</span>
+        <Dropdown<'linear' | 'radial'>
+          value={fill.style}
+          options={[
+            { id: 'linear', label: 'Linear' },
+            { id: 'radial', label: 'Radial' },
+          ]}
+          width={110}
+          onChange={(style) => set({ ...fill, style })}
+        />
+        {number('Angle', fill.angle, -180, 180, (angle) => ({ ...fill, angle }))}
+        {number('Scale', fill.scale, 10, 150, (scale) => ({ ...fill, scale }))}
+        <span>Reverse</span>
+        <input type="checkbox" checked={fill.reverse} onChange={(e) => set({ ...fill, reverse: e.target.checked })} />
+      </div>
+      <div className="props-sub">Fill layer · the gradient spans the canvas</div>
+    </div>
+  )
+}
+
+function ShapeProperties({ layer }: { layer: LayerNode }) {
+  const shape = layer.shape!
+  const [text, setText] = useState(() => ({
+    w: String(Math.round(shape.w)),
+    h: String(Math.round(shape.h)),
+    x: String(Math.round(shape.x)),
+    y: String(Math.round(shape.y)),
+    r: String(Math.round(shape.radius ?? 0)),
+    fill: '#' + shape.fill.map((v) => v.toString(16).padStart(2, '0')).join(''),
+  }))
+  const commit = (next = text) => {
+    const num = (v: string, fallback: number, min: number) => {
+      const n = Number(v)
+      return Number.isFinite(n) && n >= min ? n : fallback
+    }
+    const m = /^#?([0-9a-f]{6})$/i.exec(next.fill.trim())
+    const rgb = m ? parseInt(m[1]!, 16) : null
+    const spec = {
+      ...shape,
+      w: num(next.w, shape.w, 1),
+      h: num(next.h, shape.h, 1),
+      x: num(next.x, shape.x, -1e6),
+      y: num(next.y, shape.y, -1e6),
+      ...(shape.kind === 'rounded_rect' ? { radius: num(next.r, shape.radius ?? 0, 0) } : {}),
+      fill: rgb === null ? shape.fill : ([(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255] as const),
+    }
+    if (JSON.stringify(spec) !== JSON.stringify(shape)) actions.updateShape(layer.id, spec)
+  }
+  const field = (key: keyof typeof text, label: string) => (
+    <>
+      <span>{label}</span>
+      <input
+        className="props-input"
+        value={text[key]}
+        onChange={(e) => setText({ ...text, [key]: e.target.value })}
+        onBlur={() => commit()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit()
+          e.stopPropagation()
+        }}
+      />
+    </>
+  )
+  const label = shape.kind === 'ellipse' ? 'Ellipse' : shape.kind === 'rounded_rect' ? 'Rounded Rectangle' : 'Rectangle'
+  return (
+    <div className="props">
+      <div className="props-title">
+        <Icon name={shape.kind === 'ellipse' ? 'ellipseShape' : shape.kind === 'rounded_rect' ? 'roundRectShape' : 'rectShape'} size={14} /> {label}
+      </div>
+      <div className="props-grid shape-grid">
+        {field('w', 'W')}
+        {field('h', 'H')}
+        {field('x', 'X')}
+        {field('y', 'Y')}
+      </div>
+      {shape.kind === 'rounded_rect' ? <div className="props-grid shape-grid">{field('r', 'R')}</div> : null}
+      <div className="props-grid shape-grid">
+        <span>Fill</span>
+        <span className="style-color">
+          <span
+            className="style-swatch"
+            style={{ background: `rgb(${shape.fill[0]},${shape.fill[1]},${shape.fill[2]})` }}
+            title="Click: use the foreground color"
+            onPointerUp={() => {
+              const fg = store.state.fg
+              const next = { ...text, fill: '#' + [fg[0], fg[1], fg[2]].map((v) => v.toString(16).padStart(2, '0')).join('') }
+              setText(next)
+              commit(next)
+            }}
+          />
+          <input className="props-input" value={text.fill} onChange={(e) => setText({ ...text, fill: e.target.value })} onBlur={() => commit()} onKeyDown={(e) => { if (e.key === 'Enter') commit(); e.stopPropagation() }} />
+        </span>
+      </div>
+      <div className="props-sub">Shape layer · Layer ▸ Rasterize Shape turns it into pixels</div>
+    </div>
+  )
+}
+
+// Photoshop's Adjustments panel: add an adjustment layer above the active layer.
+function AdjustmentsPage() {
+  const doc = useDoc()
+  if (!doc) return <div className="empty">No document</div>
+  return (
+    <div className="adjustments-list">
+      <span className="muted">Add an adjustment</span>
+      {LAYER_ADJUSTMENTS.map((kind) => (
+        <button key={kind} className="adjustment-add" onPointerUp={() => actions.newAdjustmentLayer(kind)}>
+          <Icon name="adjust" size={14} /> {ADJUST_LABELS[kind]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function PropertiesPanel() {
+  const doc = useDoc()
+  const layer = doc?.activeLayer
+  const adjustments = <AdjustmentsPage key="adjustments" />
+  if (doc && layer?.kind === 'shape' && layer.shape) {
+    const page = <ShapeProperties key={`${layer.id}:${JSON.stringify(layer.shape)}`} layer={layer} />
+    return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+  }
+  if (doc && layer?.kind === 'fill' && layer.fill_layer) {
+    const page = <FillProperties key={`${layer.id}:${JSON.stringify(layer.fill_layer)}`} layer={layer} />
+    return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+  }
+  if (doc && layer?.kind === 'adjustment') {
+    const page = <AdjustmentProperties key={`${layer.id}:${JSON.stringify(layer.adjustment)}`} layer={layer} />
+    return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+  }
+  const page = (
+    <>
+      {!doc ? (
+        <div className="empty">No document</div>
+      ) : (
+        <div className="props">
+          <div className="props-title">
+            <Icon name={layer?.kind === 'text' ? 'type' : layer?.kind === 'group' ? 'folder' : 'image'} size={14} />{' '}
+            {layer ? (layer.kind === 'text' ? 'Type Layer' : layer.kind === 'group' ? 'Group' : 'Pixel Layer') : 'Document'}
+          </div>
+          <div className="props-grid">
+            <span>W</span>
+            <span>{layer && layer.bounds.w > 0 ? layer.bounds.w : doc.snapshot.width} px</span>
+            <span>H</span>
+            <span>{layer && layer.bounds.h > 0 ? layer.bounds.h : doc.snapshot.height} px</span>
+            <span>X</span>
+            <span>{layer ? layer.bounds.x : 0} px</span>
+            <span>Y</span>
+            <span>{layer ? layer.bounds.y : 0} px</span>
+          </div>
+          <div className="props-sub">
+            Canvas {doc.snapshot.width} × {doc.snapshot.height} · RGB/8 · {doc.snapshot.working_color_space}
+          </div>
+        </div>
+      )}
+    </>
+  )
+  return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+}
