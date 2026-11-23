@@ -25,6 +25,7 @@ export interface OpArgs {
   'layer.translate': { readonly dx: number; readonly dy: number }
   'layer.merge_down': Empty
   'layer.merge': { readonly with?: readonly string[]; readonly background?: readonly [number, number, number]; readonly name?: string }
+  'layer.stamp': { readonly with?: readonly string[]; readonly name?: string }
   'layer.move': { readonly parent: string | null; readonly index: number }
   'layer.group': { readonly name?: string; readonly empty?: boolean; readonly with?: readonly string[] }
   'layer.ungroup': Empty
@@ -288,6 +289,7 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.translate': true,
   'layer.merge_down': true,
   'layer.merge': true,
+  'layer.stamp': true,
   'layer.move': true,
   'layer.group': true,
   'layer.ungroup': true,

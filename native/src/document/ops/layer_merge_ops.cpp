@@ -23,6 +23,73 @@ using namespace layer_internal;
 
 namespace {
 
+Raster flatten(const DocState &doc, const IRect &canvas, const Rgba8 *background, ThreadPool &pool) {
+  IRect bounds = background ? canvas : IRect{};
+  const std::vector<CompositeLayer> program = composite_program(doc);
+  for (const CompositeLayer &cl : program) {
+    if (cl.op == CompositeOp::Layer && cl.raster) {
+      bounds = unite(bounds, cl.raster->bounds());
+    }
+  }
+  Raster out(canvas.w, canvas.h);
+  bounds = intersect(bounds, canvas);
+  if (bounds.empty()) {
+    return out;
+  }
+  const std::size_t stride = static_cast<std::size_t>(bounds.w) * 4;
+  std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(bounds.h));
+  composite_region(program, bounds, rgba.data(), stride, pool);
+  if (background) {
+    for (std::size_t i = 0; i < rgba.size(); i += 4) {
+      const float a = rgba[i + 3] / 255.0f;
+      for (int ch = 0; ch < 3; ++ch) {
+        rgba[i + ch] = static_cast<std::uint8_t>(std::lround(rgba[i + ch] * a + (*background)[ch] * (1.0f - a)));
+      }
+      rgba[i + 3] = 255;
+    }
+  }
+  write_pixels(out, bounds.x, bounds.y, rgba.data(), bounds.w, bounds.h, stride, pool);
+  return out;
+}
+
+DocState subset(const OpContext &c, const LayerIndex &index, const std::vector<bool> &in, std::size_t skip) {
+  DocState sub;
+  sub.width = c.state.width;
+  sub.height = c.state.height;
+  for (std::size_t i = 0; i < in.size(); ++i) {
+    if (!in[i] || i == skip) {
+      continue;
+    }
+    Layer l = c.state.layers[i];
+    auto p = l.parent.empty() ? index.end() : index.find(l.parent);
+    if (p != index.end() && (!in[p->second] || p->second == skip)) {
+      l.parent.clear();
+    }
+    sub.layers.push_back(std::move(l));
+  }
+  return sub;
+}
+
+std::vector<bool> chosen_subtrees(OpContext &c, const LayerIndex &index, std::size_t idx, const Json &with) {
+  if (!with.is_array()) {
+    fail(StatusCode::InvalidArgument, "with must be an array of layer ids");
+  }
+  std::vector<bool> in(c.state.layers.size(), false);
+  std::vector<std::size_t> roots{idx};
+  for (const Json &v : with) {
+    if (!v.is_string() || find_layer(c.state, v.get<std::string>()) < 0) {
+      fail(StatusCode::NotFound, "layer " + (v.is_string() ? v.get<std::string>() : v.dump()) + " not found");
+    }
+    roots.push_back(index.at(v.get<std::string>()));
+  }
+  for (const std::size_t i : roots) {
+    for (std::size_t k = subtree_start(c.state, i); k <= i; ++k) {
+      in[k] = true;
+    }
+  }
+  return in;
+}
+
 void op_layer_merge_down(OpContext &c, const Json &op) {
   std::size_t idx = target_index(c, op);
   if (idx == 0) {
@@ -133,19 +200,6 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
 
 void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
   const std::size_t idx = target_index(c, op);
-  std::vector<std::string> chosen{c.state.layers[idx].id};
-  if (has_field(args, "with")) {
-    const Json &with = args["with"];
-    if (!with.is_array()) {
-      fail(StatusCode::InvalidArgument, "with must be an array of layer ids");
-    }
-    for (const Json &v : with) {
-      if (!v.is_string() || find_layer(c.state, v.get<std::string>()) < 0) {
-        fail(StatusCode::NotFound, "layer " + (v.is_string() ? v.get<std::string>() : v.dump()) + " not found");
-      }
-      chosen.push_back(v.get<std::string>());
-    }
-  }
   const bool has_background = has_field(args, "background") && !args["background"].is_null();
   Rgba8 background{};
   if (has_background) {
@@ -154,14 +208,8 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
   }
   const bool merge_group = !has_field(args, "with") && !has_background && c.state.layers[idx].group;
   refresh_effects(c.state, c.pool);
-  LayerIndex index = index_layers(c.state);
-  std::vector<bool> in(c.state.layers.size(), false);
-  for (const std::string &id : chosen) {
-    const std::size_t i = index[id];
-    for (std::size_t k = subtree_start(c.state, i); k <= i; ++k) {
-      in[k] = true;
-    }
-  }
+  const LayerIndex index = index_layers(c.state);
+  const std::vector<bool> in = chosen_subtrees(c, index, idx, has_field(args, "with") ? args["with"] : Json::array());
   for (std::size_t i = 0; i < in.size(); ++i) {
     if (in[i] && locked(c.state.layers[i], kLockAll)) {
       fail(StatusCode::InvalidArgument, "layer " + c.state.layers[i].id + " is locked");
@@ -172,44 +220,8 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
       fail(StatusCode::InvalidArgument, "the target must be the topmost of the layers to merge");
     }
   }
-  DocState sub;
-  sub.width = c.state.width;
-  sub.height = c.state.height;
-  for (std::size_t i = 0; i < in.size(); ++i) {
-    if (!in[i] || (merge_group && i == idx)) {
-      continue;
-    }
-    Layer l = c.state.layers[i];
-    auto p = l.parent.empty() ? index.end() : index.find(l.parent);
-    if (p != index.end() && (!in[p->second] || (merge_group && p->second == idx))) {
-      l.parent.clear();
-    }
-    sub.layers.push_back(std::move(l));
-  }
-  const IRect canvas = canvas_of(c.state);
-  IRect bounds = has_background ? canvas : IRect{};
-  for (const CompositeLayer &cl : composite_program(sub)) {
-    if (cl.op == CompositeOp::Layer && cl.raster) {
-      bounds = unite(bounds, cl.raster->bounds());
-    }
-  }
-  Raster merged(c.state.width, c.state.height);
-  bounds = intersect(bounds, canvas);
-  if (!bounds.empty()) {
-    const std::size_t stride = static_cast<std::size_t>(bounds.w) * 4;
-    std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(bounds.h));
-    composite_region(composite_program(sub), bounds, rgba.data(), stride, c.pool);
-    if (has_background) {
-      for (std::size_t i = 0; i < rgba.size(); i += 4) {
-        const float a = rgba[i + 3] / 255.0f;
-        for (int ch = 0; ch < 3; ++ch) {
-          rgba[i + ch] = static_cast<std::uint8_t>(std::lround(rgba[i + ch] * a + background[ch] * (1.0f - a)));
-        }
-        rgba[i + 3] = 255;
-      }
-    }
-    write_pixels(merged, bounds.x, bounds.y, rgba.data(), bounds.w, bounds.h, stride, c.pool);
-  }
+  const DocState sub = subset(c, index, in, merge_group ? idx : in.size());
+  Raster merged = flatten(sub, canvas_of(c.state), has_background ? &background : nullptr, c.pool);
   Layer &target = c.state.layers[idx];
   const std::string target_id = target.id;
   const bool was_pass_through = target.pass_through;
@@ -245,8 +257,8 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
   if (has_field(args, "name")) {
     target.name = get_string(args, "name");
   }
-  c.rects[target_id] = canvas;
-  c.mask_rects[target_id] = canvas;
+  c.rects[target_id] = canvas_of(c.state);
+  c.mask_rects[target_id] = canvas_of(c.state);
   c.touched.insert(target_id);
   std::vector<std::string> gone;
   for (std::size_t i = 0; i < in.size(); ++i) {
@@ -263,6 +275,33 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
   }
 }
 
+void op_layer_stamp(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  refresh_effects(c.state, c.pool);
+  Layer layer;
+  if (has_field(args, "with")) {
+    const LayerIndex index = index_layers(c.state);
+    const std::vector<bool> in = chosen_subtrees(c, index, idx, args["with"]);
+    for (std::size_t i = 0; i < in.size(); ++i) {
+      if (in[i] && i > idx && !has_ancestor(c.state, index, idx, c.state.layers[i].id)) {
+        fail(StatusCode::InvalidArgument, "the target must be the topmost of the layers to stamp");
+      }
+    }
+    layer.raster = flatten(subset(c, index, in, in.size()), canvas_of(c.state), nullptr, c.pool);
+  } else {
+    layer.raster = flatten(c.state, canvas_of(c.state), nullptr, c.pool);
+  }
+  if (layer.raster.bounds().empty()) {
+    fail(StatusCode::InvalidArgument, "nothing is visible to stamp");
+  }
+  layer.id = new_layer_id(c);
+  layer.name = get_string_or(args, "name", "Layer");
+  layer.parent = c.state.layers[idx].parent;
+  c.touched.insert(layer.id);
+  c.rects[layer.id] = canvas_of(c.state);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx + 1), std::move(layer));
+}
+
 }
 
 void add_layer_merge_ops(OpTable &table) {
@@ -270,6 +309,7 @@ void add_layer_merge_ops(OpTable &table) {
                                 {"layer.merge_down",
                                  [](OpContext &c, const Json &op, const Json &) { op_layer_merge_down(c, op); }, false},
                                 {"layer.merge", op_layer_merge, false},
+                                {"layer.stamp", op_layer_stamp, false},
                             });
 }
 

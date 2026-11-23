@@ -134,6 +134,8 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'o') return void actions.openImage(), true
     if (key === 'w' && e.shiftKey && e.altKey) return void actions.exportImage('png'), true
     if (key === 's' && e.shiftKey) return void actions.exportImage('psd'), true
+    if (e.code === 'KeyE' && e.shiftKey && e.altKey) return actions.stampVisible(), true
+    if (e.code === 'KeyE' && e.altKey) return actions.stampSelected(), true
     if (key === 'e' && e.shiftKey) return actions.mergeVisible(), true
     if (key === 'e') return actions.mergeDown(), true
     if (key === 'j') return actions.layerViaCopy(e.shiftKey), true

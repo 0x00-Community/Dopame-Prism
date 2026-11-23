@@ -508,3 +508,62 @@ TEST(groups_masks_scale_the_group_result) {
   CHECK(close_to(at(2), white));
   CHECK(close_to(at(12), over(white, isolated, 0.5f, BlendMode::Screen)));
 }
+
+TEST(groups_stamp_visible_and_selected_keep_the_originals) {
+  Env env;
+  Json snap = env.create(16, 16);
+  Doc d{env, snap["document_id"]};
+  const std::string red = d.add("Red", {220, 30, 40, 255});
+  const std::string blue = d.add("Blue", {20, 60, 230, 128});
+  REQUIRE(d.commit({{{"op", "layer.blend.set"}, {"target_id", blue}, {"args", {{"mode", "multiply"}}}},
+                    {{"op", "fill.apply"},
+                     {"target_id", red},
+                     {"args", {{"color", {0, 0, 0, 0}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 4}, {"h", 16}}}}}}})
+              .ok());
+  auto composite = [&]() {
+    Call c = env.call("composite.read", {{"document_id", d.id}});
+    return std::vector<std::uint8_t>(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  };
+  auto worst = [](const std::vector<std::uint8_t> &a, const std::vector<std::uint8_t> &b) {
+    int w = a.size() == b.size() ? 0 : 999;
+    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) {
+      w = std::max(w, std::abs(int(a[i]) - int(b[i])));
+    }
+    return w;
+  };
+  const auto before = composite();
+  const std::size_t count = d.nodes().size();
+  REQUIRE(d.commit({{{"op", "layer.stamp"}, {"target_id", red}, {"args", {{"name", "Stamp"}}}}}).ok());
+  Json n = d.nodes();
+  REQUIRE(n.size() == count + 1);
+  CHECK_EQ(n[count - 1]["name"].get<std::string>(), std::string("Stamp"));
+  CHECK_EQ(n[count]["id"].get<std::string>(), blue);
+  const std::string stamp = n[count - 1]["id"];
+  for (const Json &node : n) {
+    if (node["id"] != stamp) {
+      REQUIRE(
+          d.commit({{{"op", "layer.visibility.set"}, {"target_id", node["id"]}, {"args", {{"visible", false}}}}}).ok());
+    }
+  }
+  CHECK(worst(before, composite()) <= 1);
+  REQUIRE(d.commit({{{"op", "layer.visibility.set"}, {"target_id", red}, {"args", {{"visible", true}}}},
+                    {{"op", "layer.visibility.set"}, {"target_id", blue}, {"args", {{"visible", true}}}},
+                    {{"op", "layer.visibility.set"}, {"target_id", stamp}, {"args", {{"visible", false}}}}})
+              .ok());
+  CHECK_EQ(d.commit({{{"op", "layer.stamp"}, {"target_id", red}, {"args", {{"with", {blue}}}}}}).code(),
+           std::string("INVALID_ARGUMENT"));
+  REQUIRE(d.commit({{{"op", "layer.stamp"}, {"target_id", blue}, {"args", {{"with", {red}}}}}}).ok());
+  n = d.nodes();
+  REQUIRE(n.size() == count + 2);
+  CHECK_EQ(n[count + 1]["name"].get<std::string>(), std::string("Layer"));
+  Call px = env.call(
+      "layer.read",
+      {{"document_id", d.id}, {"layer_id", n[count + 1]["id"]}, {"rect", {{"x", 1}, {"y", 1}, {"w", 1}, {"h", 1}}}});
+  const auto shown = composite();
+  const std::size_t at = (1 * 16 + 1) * 4;
+  CHECK(std::vector<int>(px.binary.bytes(), px.binary.bytes() + 4) ==
+        std::vector<int>(shown.begin() + at, shown.begin() + at + 4));
+  Call red_px = env.call(
+      "layer.read", {{"document_id", d.id}, {"layer_id", red}, {"rect", {{"x", 8}, {"y", 8}, {"w", 1}, {"h", 1}}}});
+  CHECK_EQ(int(red_px.binary.bytes()[0]), 220);
+}

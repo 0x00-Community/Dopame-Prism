@@ -229,6 +229,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
           disabled: !hasDoc || ((store.doc?.selectedTop.length ?? 0) < 2 && store.doc?.activeLayer?.kind === 'adjustment'),
         },
         { label: 'Merge Visible', keys: '⇧⌘E', run: actions.mergeVisible, disabled: !hasDoc },
+        { label: 'Stamp Visible', keys: '⌥⇧⌘E', run: actions.stampVisible, disabled: !hasDoc },
         { label: 'Flatten Image', run: actions.flattenImage, disabled: !hasDoc },
         {
           label: 'Smart Objects',

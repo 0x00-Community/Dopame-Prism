@@ -117,7 +117,16 @@ function run(cmd: MacroCommand): void | Promise<void> {
     case 'select':
       return cmd.command === 'all' ? actions.selectAll() : cmd.command === 'deselect' ? actions.deselect() : actions.invertSelection()
     case 'layer': {
-      const layer = { new: actions.newLayer, duplicate: actions.duplicateLayer, delete: () => actions.deleteLayer(), mergeDown: actions.mergeDown, mergeVisible: actions.mergeVisible, flatten: actions.flattenImage }
+      const layer = {
+        new: actions.newLayer,
+        duplicate: actions.duplicateLayer,
+        delete: () => actions.deleteLayer(),
+        mergeDown: actions.mergeDown,
+        mergeVisible: actions.mergeVisible,
+        stampVisible: actions.stampVisible,
+        stampSelected: actions.stampSelected,
+        flatten: actions.flattenImage,
+      }
       return layer[cmd.command]()
     }
   }

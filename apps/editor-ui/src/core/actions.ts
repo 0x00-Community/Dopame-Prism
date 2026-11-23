@@ -13,6 +13,8 @@ export {
   deleteLayer,
   mergeDown,
   mergeVisible,
+  stampVisible,
+  stampSelected,
   flattenImage,
   setVisibility,
   setOpacity,

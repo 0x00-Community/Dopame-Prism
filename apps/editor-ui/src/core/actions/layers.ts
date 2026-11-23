@@ -60,6 +60,27 @@ export function mergeVisible(): void {
   void guarded(() => doc.commit('Merge Visible', [op('layer.merge', visible[0]!.id, { with: visible.slice(1).map((n) => n.id) })]))
 }
 
+export function stampVisible(): void {
+  const doc = store.doc
+  if (!doc) return
+  const count = doc.layers.filter((n) => !isGroup(n)).length
+  recordStep('Stamp Visible', { kind: 'layer', command: 'stampVisible' })
+  void guarded(() => doc.commit('Stamp Visible', [op('layer.stamp', doc.activeLayerId, { name: `Layer ${count}` })]))
+}
+
+export function stampSelected(): void {
+  const doc = store.doc
+  if (!doc) return
+  const top = doc.selectedTop
+  if (top.length < 2) {
+    store.set({ status: 'Select two or more layers to stamp them into a new layer.' })
+    return
+  }
+  const name = doc.layers.find((n) => n.id === top[0])?.name ?? 'Layer'
+  recordStep('Stamp Layers', { kind: 'layer', command: 'stampSelected' })
+  void guarded(() => doc.commit('Stamp Layers', [op('layer.stamp', top[0]!, { with: top.slice(1), name: `${name} (merged)` })]))
+}
+
 export function flattenImage(): void {
   const doc = store.doc
   if (!doc) return

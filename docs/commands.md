@@ -70,6 +70,7 @@
 | Layer ▸ New ▸ Layer via Copy（⌘J）/ Layer via Cut（⇧⌘J） | 选区内容复制 / 剪切到新图层 | 没有选区时 ⌘J 复制整个图层，和 Photoshop 一样 | `layerViaCopy` |
 | Layer ▸ Merge Down / Merge Layers（⌘E） | 选了多层时合并所选，否则向下合并；对组是 Merge Group | 对组：组的内容合成一层，带组的不透明度和模式 | `core/actions/layers.ts` `mergeDown` |
 | Layer ▸ Merge Visible（⇧⌘E） | 所有可见层合到最上面的可见层 | 隐藏层保留 | `mergeVisible` |
+| 盖印可见图层（⌥⇧⌘E）/ 盖印所选图层（⌥⌘E） | 按住 ⌥ 选 Merge Visible / Merge Layers：把可见内容（或所选图层）合成到当前层上方的新图层，原图层不动；只选一层时 ⌥⌘E 把它的副本合并到下一层 | `layer.stamp`；可见盖印叫 “Layer N”，所选盖印叫 “<最上层名> (merged)”。菜单栏没有 ⌥ 换项，所以 Layer 菜单里多了一项 Stamp Visible；只选一层时 ⌥⌘E 只提示，没有向下盖印 | `stampVisible` / `stampSelected` |
 | Layer ▸ Flatten Image | 拼合 | 一个不透明的 Background，底色白；隐藏层丢弃 | `flattenImage` |
 | Layer ▸ Arrange（⇧⌘] / ⌘] / ⌘[ / ⇧⌘[） | 在兄弟层之间移动 | 只在同一父级的兄弟之间（自下而上计序）；不会移到 Background 下面，Background 自己不动（Photoshop 的规则） | `arrangeLayer` |
 | Layer ▸ Align | 对齐到选区或所选图层 | 有选区时对齐到选区边界，否则对齐到所选图层的总边界（只有一层时对齐到画布） | `alignLayers` |
