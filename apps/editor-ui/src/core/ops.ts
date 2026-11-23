@@ -164,6 +164,16 @@ export interface OpArgs {
     | { readonly kind: 'median'; readonly radius: number }
     | { readonly kind: 'surface_blur'; readonly radius: number; readonly threshold: number }
     | {
+        readonly kind: 'iris_blur'
+        readonly x: number
+        readonly y: number
+        readonly angle: number
+        readonly rx: number
+        readonly ry: number
+        readonly focus: number
+        readonly blur: number
+      }
+    | {
         readonly kind: 'tilt_shift'
         readonly x: number
         readonly y: number

@@ -75,14 +75,25 @@ IRect apply_tilt_shift(Raster &raster, const FilterParams &params, ThreadPool &p
     read_pixels(copy, canvas, levels[static_cast<std::size_t>(k)].data(), stride, pool);
   }
   const double a = params.angle * 3.14159265358979323846 / 180.0;
-  const double nx = -std::sin(a);
-  const double ny = std::cos(a);
-  const double half = params.focus / 2.0;
+  const double cs = std::cos(a);
+  const double sn = std::sin(a);
+  const bool iris = params.kind == FilterKind::IrisBlur;
+  auto amount = [&](double px, double py) {
+    const double dx = px - params.flare_x;
+    const double dy = py - params.flare_y;
+    if (iris) {
+      const double u = (dx * cs + dy * sn) / params.radius_x;
+      const double v = (-dx * sn + dy * cs) / params.radius_y;
+      const double e = std::sqrt(u * u + v * v);
+      return std::clamp((e - params.focus) / (1.0 - params.focus), 0.0, 1.0);
+    }
+    const double d = std::fabs(-dx * sn + dy * cs);
+    return std::clamp((d - params.focus / 2.0) / params.transition, 0.0, 1.0);
+  };
   const Raster source = raster;
   return run_pixel_filter(
       raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *orig, float *filtered) {
-        const double d = std::fabs((x + 0.5 - params.flare_x) * nx + (y + 0.5 - params.flare_y) * ny);
-        const double t = std::clamp((d - half) / params.transition, 0.0, 1.0);
+        const double t = amount(x + 0.5, y + 0.5);
         const double f = t * (kLevels - 1);
         const int k0 = std::min(static_cast<int>(f), kLevels - 1);
         const int k1 = std::min(k0 + 1, kLevels - 1);

@@ -95,6 +95,7 @@ export { beginWarp, updateWarp, setWarpStyle, commitWarp, cancelWarp } from './a
 export { setSmartFilter, deleteSmartFilter } from './actions/smartFilters.ts'
 export { newLayerComp, updateLayerComp, deleteLayerComp, applyLayerComp } from './actions/comps.ts'
 export { beginTiltShift, updateTiltShift, previewTiltShift, commitTiltShift, cancelTiltShift } from './actions/tiltShift.ts'
+export { beginIrisBlur, updateIrisBlur, previewIrisBlur, commitIrisBlur, cancelIrisBlur } from './actions/irisBlur.ts'
 export type { LiquifySource } from './actions/liquify.ts'
 export {
   transformPreset,

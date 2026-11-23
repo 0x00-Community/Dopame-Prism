@@ -406,7 +406,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   const std::string kind = message({{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "nope"}}}});
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
-                  "lens_flare or tilt_shift") != std::string::npos);
+                  "lens_flare, tilt_shift or iris_blur") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -565,4 +565,35 @@ TEST(filter_tilt_shift_keeps_the_focus_band_and_blurs_outside) {
   }
   CHECK(at(got, 2, 2) > 60 && at(got, 2, 2) < 200);
   CHECK(at(got, 2, 61) > 60 && at(got, 2, 61) < 200);
+}
+
+TEST(filter_iris_blur_keeps_the_centre_and_blurs_the_corners) {
+  const int w = 64;
+  const int h = 64;
+  Bytes img(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = img.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const std::uint8_t v = ((x / 2) % 2) ? 255 : 0;
+      p[0] = p[1] = p[2] = v;
+      p[3] = 255;
+    }
+  }
+  Raster r = raster_of(w, h, img);
+  FilterParams params;
+  params.kind = FilterKind::IrisBlur;
+  params.flare_x = 32;
+  params.flare_y = 32;
+  params.radius_x = 20;
+  params.radius_y = 12;
+  params.focus = 0.5;
+  params.radius = 6;
+  apply_filter(r, params, fpool());
+  const Bytes got = pixels_of(r);
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * w + x) * 4]; };
+  for (int x = 28; x < 36; ++x) {
+    CHECK_EQ(at(got, x, 32), at(img, x, 32));
+  }
+  CHECK(at(got, 2, 2) > 60 && at(got, 2, 2) < 200);
+  CHECK(at(got, 32, 2) > 60 && at(got, 32, 2) < 200);
 }

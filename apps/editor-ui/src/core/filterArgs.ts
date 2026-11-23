@@ -37,6 +37,16 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp'>]: (f:
   sharpen_more: () => ({ kind: 'sharpen_more' }),
   average: () => ({ kind: 'average' }),
   median: (f) => ({ kind: 'median', radius: round(f.radius) }),
+  iris_blur: (f) => ({
+    kind: 'iris_blur',
+    x: f.iris?.x ?? 0,
+    y: f.iris?.y ?? 0,
+    angle: f.iris?.angle ?? 0,
+    rx: Math.max(1, f.iris?.rx ?? 100),
+    ry: Math.max(1, f.iris?.ry ?? 100),
+    focus: Math.min(0.99, Math.max(0, f.iris?.focus ?? 0.5)),
+    blur: f.iris?.blur ?? 15,
+  }),
   tilt_shift: (f) => ({
     kind: 'tilt_shift',
     x: f.tilt?.x ?? 0,

@@ -33,7 +33,29 @@ export function OptionsBar() {
   const transform = useApp((s) => s.transform)
   const warp = useApp((s) => s.warp)
   const tilt = useApp((s) => s.tiltShift)
+  const iris = useApp((s) => s.iris)
   const def = TOOLS.find((t) => t.id === tool)
+  if (iris) {
+    return (
+      <div className="options-bar">
+        <span className="options-tool" title="Iris Blur">
+          <Icon name="droplet" size={16} />
+        </span>
+        <span className="options-divider" />
+        <Field label="Blur:">
+          <Slider value={Math.round(iris.blur)} min={0} max={500} format={(v) => `${v} px`} onChange={(blur) => actions.updateIrisBlur({ blur })} width={160} />
+        </Field>
+        <span className="field-static">Drag the pin to move, the white dots to resize and set the sharp area, the blue dot to rotate</span>
+        <span className="grow" />
+        <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelIrisBlur()}>
+          <Icon name="x" size={13} />
+        </button>
+        <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitIrisBlur()}>
+          <Icon name="check" size={13} />
+        </button>
+      </div>
+    )
+  }
   if (tilt) {
     return (
       <div className="options-bar">

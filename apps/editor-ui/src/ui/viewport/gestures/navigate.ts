@@ -3,8 +3,8 @@ import type { AppState } from '../../../core/store.ts'
 import { HANDLES, handlePoint, inside, scaleBy, centre, corners } from '../../../tools/affine.ts'
 import { dragQuad, insideQuad, moveQuad, quadCentre, quadHandle, rotateQuad, type Quad, type QuadMode } from '../../../tools/projective.ts'
 import { CORNERS, TANGENTS, dragPoint, dragSurface, warpInverse } from '../../../tools/warp.ts'
-import { tiltAxes, tiltHit } from '../../../tools/tiltShift.ts'
-import type { TiltShift } from '../../../core/types.ts'
+import { irisHit, irisLocal, tiltAxes, tiltHit } from '../../../tools/tiltShift.ts'
+import type { IrisBlur, TiltShift } from '../../../core/types.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 
@@ -39,6 +39,25 @@ export function tiltShiftGesture(ctx: GestureContext, t: TiltShift): Gesture | n
       }
     },
     up: () => actions.previewTiltShift(),
+  }
+}
+
+export function irisGesture(ctx: GestureContext, i: IrisBlur): Gesture | null {
+  const { d, canvas, start } = ctx
+  const part = irisHit(i, start.x, start.y, d.view.zoom)
+  if (!part) return null
+  return {
+    move: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      if (part === 'centre') return actions.updateIrisBlur({ x: i.x + p.x - start.x, y: i.y + p.y - start.y }, false)
+      if (part === 'rotate') return actions.updateIrisBlur({ angle: (Math.atan2(p.y - i.y, p.x - i.x) * 180) / Math.PI }, false)
+      const [u, v] = irisLocal(i, p.x, p.y)
+      if (part === 'rx') return actions.updateIrisBlur({ rx: Math.max(4, Math.abs(u)) }, false)
+      if (part === 'ry') return actions.updateIrisBlur({ ry: Math.max(4, Math.abs(v)) }, false)
+      const e = Math.hypot(u / i.rx, v / i.ry)
+      actions.updateIrisBlur({ focus: Math.min(0.95, Math.max(0, e)) }, false)
+    },
+    up: () => actions.previewIrisBlur(),
   }
 }
 
