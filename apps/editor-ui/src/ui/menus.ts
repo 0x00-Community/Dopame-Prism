@@ -379,6 +379,9 @@ export function menus(): Array<[string, MenuEntry[]]> {
           items: [
             { label: 'Color Halftone…', run: () => store.set({ dialog: 'colorHalftone' }), disabled: !hasDoc },
             { label: 'Crystallize…', run: () => store.set({ dialog: 'crystallize' }), disabled: !hasDoc },
+            { label: 'Facet', run: () => actions.applyFilterNow({ kind: 'facet', radius: 1 }), disabled: !hasDoc },
+            { label: 'Fragment', run: () => actions.applyFilterNow({ kind: 'fragment', radius: 1 }), disabled: !hasDoc },
+            { label: 'Mezzotint…', run: () => store.set({ dialog: 'mezzotint' }), disabled: !hasDoc },
             { label: 'Mosaic…', run: () => store.set({ dialog: 'mosaic' }), disabled: !hasDoc },
             { label: 'Pointillize…', run: () => store.set({ dialog: 'pointillize' }), disabled: !hasDoc },
           ],

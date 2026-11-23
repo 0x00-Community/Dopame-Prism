@@ -1,7 +1,23 @@
 import type { TextSpec } from '../tools/text.ts'
 import type { GradientWire } from './gradient.ts'
 import type { ReplaceMode } from './store.ts'
-import type { FillLayerWire, AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire, Subpath, LensType, LayerComp, RawSetting, HdrSetting, LensSetting } from './types.ts'
+import type {
+  FillLayerWire,
+  AdjustKind,
+  BlendMode,
+  LayerLocks,
+  LayerStyleSpec,
+  Rect,
+  Rgba,
+  ShapeSpecWire,
+  Subpath,
+  LensType,
+  LayerComp,
+  RawSetting,
+  HdrSetting,
+  LensSetting,
+  MezzotintType,
+} from './types.ts'
 
 type Channel = { readonly channel?: 'pixels' | 'mask' | 'alpha'; readonly channel_id?: string }
 type Empty = Readonly<Record<string, never>>
@@ -218,6 +234,9 @@ export interface OpArgs {
     | { readonly kind: 'photocopy'; readonly detail: number; readonly darkness: number }
     | { readonly kind: 'grain'; readonly intensity: number; readonly contrast: number }
     | { readonly kind: 'ink_outlines'; readonly stroke_length: number; readonly dark: number; readonly light: number }
+    | { readonly kind: 'facet' }
+    | { readonly kind: 'fragment' }
+    | { readonly kind: 'mezzotint'; readonly type: MezzotintType; readonly seed: number }
     | {
         readonly kind: 'radial_blur'
         readonly amount: number

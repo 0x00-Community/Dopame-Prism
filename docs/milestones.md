@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 144：像素化补齐**：Filter ▸ Pixelate 按 Photoshop 的顺序补上 Facet、Fragment、Mezzotint…（protocol §5.11），新文件 `filter_pixelate.cpp`。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_facet_fragment_mezzotint`（32²）：碎片把单个白点变成 (±4, ±4) 四个 64 的点、原位置为 0；彩块化后黑白分界一行逐像素不变；十种铜版雕刻在 128 灰上只有 0 / 255、白点占比在 50 % ± 17 % 内；长线在一行 32 px 里最多变 4 次。303 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_mezzotint-long-strokes.png`、`…-mezzotint-100pct.png`、`…-fragment-rect.png`、`…-facet-rect.png`） | 云彩上铜版雕刻 “Long Strokes”：100 % 下是纯原色的 ↘ 斜线、暗处纯黑（55 % 缩放时亮处看起来是平灰，是显示降采样把稀疏的线平均掉了）；白底黑矩形上碎片的角变成两级灰阶（两份重叠的边带中灰、一份的外角浅灰），彩块化保持硬边；每次一步历史 |
+| 性能（2048×1536，10 线程；对照 Twirl 15.1 ms） | Facet 28.0 ms、Fragment 6.3 ms、Mezzotint 长描边 11.0 ms |
+
+未做：铜版雕刻的样式与 Photoshop 的逐像素一致（随机方式不同）。
+
 **里程碑 143：径向模糊**：Filter ▸ Blur ▸ Radial Blur…，新滤镜 `radial_blur`（protocol §5.11），对话框照 Photoshop：数量、旋转 / 缩放、三档品质、模糊中心框。
 
 | 检查 | 结果 |

@@ -11,6 +11,7 @@ import { ApplyImageDialog } from './applyImage.tsx'
 import { DefringeDialog } from './defringe.tsx'
 import { FilterGalleryDialog } from './filters/gallery.tsx'
 import { RadialBlurDialog } from './filters/blur.tsx'
+import { MezzotintDialog } from './filters/pixelate.tsx'
 import { MatchColorDialog } from './matchColor.tsx'
 import {
   AddNoiseDialog,
@@ -138,6 +139,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   hdrToning: HdrToningDialog,
   lensCorrection: LensCorrectionDialog,
   radialBlur: RadialBlurDialog,
+  mezzotint: MezzotintDialog,
   filterGallery: FilterGalleryDialog,
   defringe: DefringeDialog,
   oilPaint: OilPaintDialog,

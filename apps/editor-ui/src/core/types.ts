@@ -366,6 +366,18 @@ export interface ReduceNoise {
   readonly sharpen: number
 }
 
+export type MezzotintType =
+  | 'fine_dots'
+  | 'medium_dots'
+  | 'grainy_dots'
+  | 'coarse_dots'
+  | 'short_lines'
+  | 'medium_lines'
+  | 'long_lines'
+  | 'short_strokes'
+  | 'medium_strokes'
+  | 'long_strokes'
+
 export interface RadialBlur {
   readonly amount: number
   readonly method: 'spin' | 'zoom'
@@ -375,9 +387,10 @@ export interface RadialBlur {
 }
 
 export interface FilterPreview {
-  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag' | 'crystallize' | 'pointillize' | 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'median' | 'diffuse' | 'wind' | 'offset' | 'dust_scratches' | 'trace_contour' | 'tiles' | 'custom' | 'fibers' | 'despeckle' | 'hsb_hsl' | 'warp' | 'surface_blur' | 'shadows_highlights' | 'lens_flare' | 'tilt_shift' | 'iris_blur' | 'field' | 'field_blur' | 'camera_raw' | 'smart_sharpen' | 'reduce_noise' | 'color_halftone' | 'oil_paint' | 'hdr_toning' | 'lens_correction' | 'cutout' | 'poster_edges' | 'glowing_edges' | 'photocopy' | 'grain' | 'ink_outlines' | 'radial_blur'
+  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag' | 'crystallize' | 'pointillize' | 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'median' | 'diffuse' | 'wind' | 'offset' | 'dust_scratches' | 'trace_contour' | 'tiles' | 'custom' | 'fibers' | 'despeckle' | 'hsb_hsl' | 'warp' | 'surface_blur' | 'shadows_highlights' | 'lens_flare' | 'tilt_shift' | 'iris_blur' | 'field' | 'field_blur' | 'camera_raw' | 'smart_sharpen' | 'reduce_noise' | 'color_halftone' | 'oil_paint' | 'hdr_toning' | 'lens_correction' | 'cutout' | 'poster_edges' | 'glowing_edges' | 'photocopy' | 'grain' | 'ink_outlines' | 'radial_blur' | 'facet' | 'fragment' | 'mezzotint'
   readonly radius: number
   readonly radial?: RadialBlur
+  readonly mezzotint?: MezzotintType
   readonly raw?: Readonly<Partial<Record<RawSetting, number>>>
   readonly smart?: SmartSharpen
   readonly denoise?: ReduceNoise

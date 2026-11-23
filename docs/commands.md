@@ -143,6 +143,7 @@
 | Other ▸ Custom… | 5×5 卷积，Scale、Offset | 初值是 Photoshop 的锐化示例（中心 5，上下左右 -1） | `CustomFilterDialog` |
 | Pixelate ▸ Mosaic… | 方格 | 从画布原点起的 Cell Size 方格，每格取均值 | `MosaicDialog` |
 | Pixelate ▸ Crystallize… / Pointillize… | 晶格 / 点状 | Cell Size 的晶格；Pointillize 的点之间用背景色 | `CellFilterDialog` |
+| Pixelate ▸ Facet / Fragment / Mezzotint… | 彩块化（无对话框）、碎片（四份偏移 4 px 的副本取平均，无对话框）、铜版雕刻（类型：精细点 … 长描边 十种） | 同；铜版雕刻对话框只有 Type 下拉，画布预览（Worker）；随机种子在对话框打开时取一次 | `applyFilterNow` / `MezzotintDialog` |
 | Render ▸ Clouds / Difference Clouds | 用当前前景 / 背景色 | 每次一个新种子 | `renderClouds` |
 | Render ▸ Fibers… | 竖直纤维 | 在背景色和前景色之间；Randomize 换种子 | `FibersDialog` |
 | Stylize ▸ Emboss… | 从 Angle 打光的灰色浮雕 | 同 | `EmbossDialog` |

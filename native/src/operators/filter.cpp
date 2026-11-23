@@ -76,7 +76,7 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-const NameEntry<FilterKind> kFilterKindNames[59] = {
+const NameEntry<FilterKind> kFilterKindNames[62] = {
     {"gaussian_blur", FilterKind::GaussianBlur},
     {"unsharp_mask", FilterKind::UnsharpMask},
     {"add_noise", FilterKind::AddNoise},
@@ -136,6 +136,9 @@ const NameEntry<FilterKind> kFilterKindNames[59] = {
     {"grain", FilterKind::Grain},
     {"ink_outlines", FilterKind::InkOutlines},
     {"radial_blur", FilterKind::RadialBlur},
+    {"facet", FilterKind::Facet},
+    {"fragment", FilterKind::Fragment},
+    {"mezzotint", FilterKind::Mezzotint},
 };
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
@@ -225,6 +228,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::LensCorrection) {
     return apply_lens_correction(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::Facet || params.kind == FilterKind::Fragment || params.kind == FilterKind::Mezzotint) {
+    return apply_pixelate(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::RadialBlur) {
     return apply_radial_blur(raster, params, pool, selection);

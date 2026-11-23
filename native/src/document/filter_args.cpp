@@ -61,6 +61,17 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       }
     }
   }
+  if (p.kind == FilterKind::Mezzotint) {
+    static const char *kTypes[10] = {"fine_dots",    "medium_dots", "grainy_dots",   "coarse_dots",    "short_lines",
+                                     "medium_lines", "long_lines",  "short_strokes", "medium_strokes", "long_strokes"};
+    const std::string type = get_string_or(args, "type", "fine_dots");
+    const auto *it = std::find(std::begin(kTypes), std::end(kTypes), type);
+    if (it == std::end(kTypes)) {
+      fail(StatusCode::InvalidArgument, "type must be a mezzotint type such as fine_dots or long_strokes");
+    }
+    p.mezzotint = static_cast<int>(it - std::begin(kTypes));
+    p.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL)) : 0u;
+  }
   if (p.kind == FilterKind::RadialBlur) {
     p.radial[0] = has_field(args, "amount") ? get_number_in(args, "amount", 1, 100) : 10.0;
     const std::string method = get_string_or(args, "method", "spin");
@@ -242,7 +253,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::ReduceNoise || p.kind == FilterKind::ColorHalftone || p.kind == FilterKind::OilPaint ||
       p.kind == FilterKind::HdrToning || p.kind == FilterKind::LensCorrection || p.kind == FilterKind::Cutout ||
       p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges || p.kind == FilterKind::Photocopy ||
-      p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines || p.kind == FilterKind::RadialBlur) {
+      p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines || p.kind == FilterKind::RadialBlur ||
+      p.kind == FilterKind::Facet || p.kind == FilterKind::Fragment || p.kind == FilterKind::Mezzotint) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

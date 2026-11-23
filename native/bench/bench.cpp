@@ -1150,6 +1150,9 @@ std::vector<FilterCase> filter_cases() {
   out.push_back({"radial_blur zoom 60 best",
                  make(FilterKind::RadialBlur, [](FilterParams &p) { p.radial = {60.0, 1.0, 2.0, 0.3, 0.35}; })});
   out.push_back({"mosaic 16", make(FilterKind::Mosaic, [](FilterParams &p) { p.distance = 16; })});
+  out.push_back({"facet", make(FilterKind::Facet, none)});
+  out.push_back({"fragment", make(FilterKind::Fragment, none)});
+  out.push_back({"mezzotint long strokes", make(FilterKind::Mezzotint, [](FilterParams &p) { p.mezzotint = 9; })});
   out.push_back({"crystallize 20", make(FilterKind::Crystallize, [](FilterParams &p) { p.distance = 20; })});
   out.push_back({"sharpen", make(FilterKind::Sharpen, none)});
   out.push_back({"median r3", make(FilterKind::Median, [](FilterParams &p) { p.radius = 3.0; })});

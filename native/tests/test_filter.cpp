@@ -409,7 +409,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
                   "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
                   "color_halftone, oil_paint, hdr_toning, lens_correction, cutout, poster_edges, glowing_edges, "
-                  "photocopy, grain, ink_outlines or radial_blur") != std::string::npos);
+                  "photocopy, grain, ink_outlines, radial_blur, facet, fragment or mezzotint") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -971,4 +971,53 @@ TEST(filter_radial_blur_spins_and_zooms_around_the_center) {
   const int zoomed = at(run(rings, "zoom", 100), 42, 32);
   CHECK(zoomed > 60 && zoomed < 200);
   CHECK_EQ(at(run(sectors, "spin", 100), 32, 32), at(sectors, 32, 32));
+}
+
+TEST(filter_facet_fragment_mezzotint) {
+  const int s = 32;
+  Bytes dot(static_cast<std::size_t>(s) * s * 4, 0);
+  Bytes step(dot.size());
+  Bytes grey(dot.size());
+  for (std::size_t i = 0; i < dot.size(); i += 4) {
+    const int x = static_cast<int>((i / 4) % s);
+    step[i] = step[i + 1] = step[i + 2] = x < 16 ? 30 : 220;
+    grey[i] = grey[i + 1] = grey[i + 2] = 128;
+    dot[i + 3] = step[i + 3] = grey[i + 3] = 255;
+  }
+  const std::size_t centre = (16 * s + 16) * 4;
+  dot[centre] = dot[centre + 1] = dot[centre + 2] = 255;
+  auto run = [&](const Bytes &src, FilterKind kind, int type) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = kind;
+    p.mezzotint = type;
+    p.seed = 7;
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
+  const Bytes fragment = run(dot, FilterKind::Fragment, 0);
+  CHECK_EQ(at(fragment, 12, 12), 64);
+  CHECK_EQ(at(fragment, 20, 12), 64);
+  CHECK_EQ(at(fragment, 20, 20), 64);
+  CHECK_EQ(at(fragment, 16, 16), 0);
+  const Bytes facet = run(step, FilterKind::Facet, 0);
+  for (int x = 0; x < s; ++x) {
+    CHECK_EQ(at(facet, x, 10), x < 16 ? 30 : 220);
+  }
+  for (int type = 0; type < 10; ++type) {
+    const Bytes m = run(grey, FilterKind::Mezzotint, type);
+    int white = 0;
+    for (std::size_t i = 0; i < m.size(); i += 4) {
+      CHECK(m[i] == 0 || m[i] == 255);
+      white += m[i] == 255;
+    }
+    CHECK(std::abs(white - s * s / 2) < s * s / 6);
+  }
+  const Bytes lines = run(grey, FilterKind::Mezzotint, 6);
+  int changes = 0;
+  for (int x = 1; x < s; ++x) {
+    changes += at(lines, x, 5) != at(lines, x - 1, 5);
+  }
+  CHECK(changes <= 4);
 }

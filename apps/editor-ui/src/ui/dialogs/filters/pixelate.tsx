@@ -1,8 +1,8 @@
 import { useApp } from '../../../core/store.ts'
-import type { FilterPreview } from '../../../core/types.ts'
-import { Field, Slider } from '../../widgets.tsx'
-import { useEnter } from '../frame.tsx'
-import { useFilterPreview, FilterDialog } from './shared.tsx'
+import type { FilterPreview, MezzotintType } from '../../../core/types.ts'
+import { Dropdown, Field, Slider } from '../../widgets.tsx'
+import { close, useCancel, useEnter } from '../frame.tsx'
+import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../../core/sticky.ts'
 
 export function MosaicDialog() {
@@ -44,4 +44,35 @@ export function CrystallizeDialog() {
 
 export function PointillizeDialog() {
   return <CellFilterDialog kind="pointillize" title="Pointillize" initial={8} />
+}
+
+const MEZZOTINT_TYPES: readonly { id: MezzotintType; label: string }[] = [
+  { id: 'fine_dots', label: 'Fine Dots' },
+  { id: 'medium_dots', label: 'Medium Dots' },
+  { id: 'grainy_dots', label: 'Grainy Dots' },
+  { id: 'coarse_dots', label: 'Coarse Dots' },
+  { id: 'short_lines', label: 'Short Lines' },
+  { id: 'medium_lines', label: 'Medium Lines' },
+  { id: 'long_lines', label: 'Long Lines' },
+  { id: 'short_strokes', label: 'Short Strokes' },
+  { id: 'medium_strokes', label: 'Medium Strokes' },
+  { id: 'long_strokes', label: 'Long Strokes' },
+]
+
+export function MezzotintDialog() {
+  const s = useSticky()
+  const [type, setType] = s<MezzotintType>('fine_dots')
+  const [preview, setPreview] = s(true)
+  const [seed] = s(() => Math.floor(Math.random() * 2 ** 31))
+  const filter: FilterPreview = { kind: 'mezzotint', radius: 1, mezzotint: type, seed }
+  const ok = useWorkerPreview(filter, preview, true, 150)
+  useEnter(ok)
+  useCancel(close)
+  return (
+    <FilterDialog title="Mezzotint" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Type:">
+        <Dropdown<MezzotintType> value={type} options={MEZZOTINT_TYPES} width={180} onChange={setType} />
+      </Field>
+    </FilterDialog>
+  )
 }
