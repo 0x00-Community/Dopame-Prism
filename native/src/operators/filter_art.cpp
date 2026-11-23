@@ -119,6 +119,120 @@ IRect apply_color_halftone(Raster &raster, const FilterParams &params, ThreadPoo
       });
 }
 
+IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect canvas = raster.canvas();
+  const int w = canvas.w;
+  const int h = canvas.h;
+  const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  Raster smooth = raster;
+  const double soften = params.kind == FilterKind::Cutout         ? params.art[1] * (4.0 - params.art[2]) * 0.4
+                        : params.kind == FilterKind::GlowingEdges ? params.art[2] * 0.3
+                                                                  : 0.8;
+  if (soften > 0.0) {
+    FilterParams blur;
+    blur.kind = params.kind == FilterKind::Cutout ? FilterKind::SurfaceBlur : FilterKind::GaussianBlur;
+    blur.radius = params.kind == FilterKind::Cutout ? std::max(1.0, std::round(soften)) : soften;
+    blur.threshold = 40;
+    apply_filter(smooth, blur, pool, nullptr);
+  }
+  const std::vector<std::uint8_t> px = canvas_rgba(smooth, pool);
+  const auto at = [&](const std::uint8_t *base, int x, int y, int c) {
+    return static_cast<float>(base[(static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * static_cast<std::size_t>(w) +
+                                    static_cast<std::size_t>(std::clamp(x, 0, w - 1))) *
+                                       4 +
+                                   static_cast<std::size_t>(c)]) /
+           255.0f;
+  };
+  const auto sobel = [&](int x, int y, int c) {
+    const float gx = at(px.data(), x + 1, y - 1, c) + 2 * at(px.data(), x + 1, y, c) + at(px.data(), x + 1, y + 1, c) -
+                     at(px.data(), x - 1, y - 1, c) - 2 * at(px.data(), x - 1, y, c) - at(px.data(), x - 1, y + 1, c);
+    const float gy = at(px.data(), x - 1, y + 1, c) + 2 * at(px.data(), x, y + 1, c) + at(px.data(), x + 1, y + 1, c) -
+                     at(px.data(), x - 1, y - 1, c) - 2 * at(px.data(), x, y - 1, c) - at(px.data(), x + 1, y - 1, c);
+    return std::hypot(gx, gy) * 0.25f;
+  };
+  std::vector<float> edge(n * 3, 0.0f);
+  if (params.kind != FilterKind::Cutout) {
+    pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
+      for (int x = 0; x < w; ++x) {
+        const std::size_t i = yy * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+        for (int c = 0; c < 3; ++c) {
+          edge[i * 3 + static_cast<std::size_t>(c)] = sobel(x, static_cast<int>(yy), c);
+        }
+      }
+    });
+    const int spread = params.kind == FilterKind::GlowingEdges ? static_cast<int>(params.art[0] / 2.0)
+                                                               : static_cast<int>(params.art[0] / 3.0);
+    for (int pass = 0; pass < spread; ++pass) {
+      std::vector<float> next = edge;
+      pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
+        const int y = static_cast<int>(yy);
+        for (int x = 0; x < w; ++x) {
+          const std::size_t i = yy * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+          for (int c = 0; c < 3; ++c) {
+            float m = edge[i * 3 + static_cast<std::size_t>(c)];
+            for (int oy = -1; oy <= 1; ++oy) {
+              for (int ox = -1; ox <= 1; ++ox) {
+                const int nx = std::clamp(x + ox, 0, w - 1);
+                const int ny = std::clamp(y + oy, 0, h - 1);
+                m = std::max(
+                    m,
+                    edge[(static_cast<std::size_t>(ny) * static_cast<std::size_t>(w) + static_cast<std::size_t>(nx)) *
+                             3 +
+                         static_cast<std::size_t>(c)]);
+              }
+            }
+            next[i * 3 + static_cast<std::size_t>(c)] = m;
+          }
+        }
+      });
+      edge.swap(next);
+    }
+  }
+  float scale = 1.0f;
+  if (params.kind != FilterKind::Cutout) {
+    std::vector<float> sample;
+    sample.reserve(n / 16 + 1);
+    for (std::size_t i = 0; i < n; i += 16) {
+      sample.push_back(std::max({edge[i * 3], edge[i * 3 + 1], edge[i * 3 + 2]}));
+    }
+    const std::size_t k = std::min(sample.size() - 1, sample.size() * 99 / 100);
+    std::nth_element(sample.begin(), sample.begin() + static_cast<std::ptrdiff_t>(k), sample.end());
+    scale = 1.0f / std::max(sample[k], 0.02f);
+  }
+  const float levels =
+      params.kind == FilterKind::Cutout ? static_cast<float>(params.art[0]) : static_cast<float>(2.0 + params.art[2]);
+  const auto posterize = [&](float v) { return std::round(v * (levels - 1.0f)) / (levels - 1.0f); };
+  const Raster source = raster;
+  return run_pixel_filter(
+      raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *orig, float *filtered) {
+        const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+        if (params.kind == FilterKind::GlowingEdges) {
+          const float gain = static_cast<float>(params.art[1]) / 8.0f * scale;
+          for (int c = 0; c < 3; ++c) {
+            filtered[c] = std::clamp(edge[i * 3 + static_cast<std::size_t>(c)] * gain, 0.0f, 1.0f);
+          }
+        } else if (params.kind == FilterKind::PosterEdges) {
+          const float e = (edge[i * 3] + edge[i * 3 + 1] + edge[i * 3 + 2]) / 3.0f * scale;
+          const float ink = std::clamp((e - 0.3f) * static_cast<float>(params.art[1]) * 0.4f, 0.0f, 1.0f);
+          for (int c = 0; c < 3; ++c) {
+            filtered[c] = posterize(at(px.data(), x, y, c)) * (1.0f - ink);
+          }
+        } else {
+          for (int c = 0; c < 3; ++c) {
+            filtered[c] = posterize(at(px.data(), x, y, c));
+          }
+        }
+        filtered[3] = unorm8(orig[3]);
+      });
+}
+
 IRect apply_hdr_toning(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   IRect region = raster.bounds();
   if (selection) {

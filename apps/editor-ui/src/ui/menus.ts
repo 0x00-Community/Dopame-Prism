@@ -308,6 +308,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
       [
         { label: store.state.lastFilter ? actions.filterLabel(store.state.lastFilter.filter.kind) : 'Last Filter', keys: '⌃⌘F', run: actions.applyLastFilter, disabled: !hasDoc || !store.state.lastFilter },
         'separator',
+        { label: 'Filter Gallery…', run: () => store.set({ dialog: 'filterGallery' }), disabled: !hasDoc },
         { label: 'Camera Raw Filter…', keys: '⇧⌘A', run: () => store.set({ dialog: 'cameraRaw' }), disabled: !hasDoc },
         { label: 'Lens Correction…', keys: '⇧⌘R', run: () => store.set({ dialog: 'lensCorrection' }), disabled: !hasDoc },
         { label: 'Convert for Smart Filters', run: () => actions.convertToSmartObject(), disabled: store.doc?.activeLayer?.kind !== 'raster' },

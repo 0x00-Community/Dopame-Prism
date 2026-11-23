@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <random>
+#include <set>
 #include <vector>
 
 using namespace editor;
@@ -407,7 +408,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
                   "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
-                  "color_halftone, oil_paint, hdr_toning or lens_correction") != std::string::npos);
+                  "color_halftone, oil_paint, hdr_toning, lens_correction, cutout, poster_edges or glowing_edges") !=
+        std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -821,4 +823,50 @@ TEST(filter_lens_correction_vignette_and_distortion) {
   const Bytes out = pixels_of(d);
   CHECK_EQ(at(out, 40, 30, 3), 255);
   CHECK(at(out, 0, 0, 3) < 255);
+}
+
+TEST(filter_gallery_effects) {
+  const int w = 64;
+  const int h = 32;
+  Bytes split(static_cast<std::size_t>(w) * h * 4);
+  Bytes ramp(split.size());
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = split.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      p[0] = p[1] = p[2] = x < w / 2 ? 0 : 255;
+      p[3] = 255;
+      std::uint8_t *q = ramp.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      q[0] = q[1] = q[2] = static_cast<std::uint8_t>(x * 4);
+      q[3] = 255;
+    }
+  }
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * w + x) * 4]; };
+  Raster g = raster_of(w, h, split);
+  FilterParams glow;
+  glow.kind = FilterKind::GlowingEdges;
+  glow.art = {2.0, 6.0, 1.0};
+  apply_filter(g, glow, fpool());
+  const Bytes glowing = pixels_of(g);
+  CHECK(at(glowing, 5, 16) < 10);
+  CHECK(at(glowing, 58, 16) < 10);
+  CHECK(at(glowing, w / 2, 16) > 150);
+  Raster pe = raster_of(w, h, split);
+  FilterParams poster;
+  poster.kind = FilterKind::PosterEdges;
+  poster.art = {2.0, 8.0, 2.0};
+  apply_filter(pe, poster, fpool());
+  const Bytes edged = pixels_of(pe);
+  CHECK(at(edged, w / 2, 16) < 100);
+  CHECK(at(edged, 58, 16) == 255);
+  Raster c = raster_of(w, h, ramp);
+  FilterParams cut;
+  cut.kind = FilterKind::Cutout;
+  cut.art = {4.0, 0.0, 3.0};
+  apply_filter(c, cut, fpool());
+  const Bytes cutout = pixels_of(c);
+  std::set<int> values;
+  for (int x = 0; x < w; ++x) {
+    values.insert(at(cutout, x, 16));
+  }
+  CHECK(values.size() <= 4);
 }

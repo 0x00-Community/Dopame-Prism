@@ -8,6 +8,7 @@ import { SelectAndMaskDialog } from './selection.tsx'
 import { LiquifyDialog } from './liquify.tsx'
 import { GradientEditorDialog } from './gradientEditor.tsx'
 import { ApplyImageDialog } from './applyImage.tsx'
+import { FilterGalleryDialog } from './filters/gallery.tsx'
 import { MatchColorDialog } from './matchColor.tsx'
 import {
   AddNoiseDialog,
@@ -134,6 +135,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   applyImage: ApplyImageDialog,
   hdrToning: HdrToningDialog,
   lensCorrection: LensCorrectionDialog,
+  filterGallery: FilterGalleryDialog,
   oilPaint: OilPaintDialog,
   wind: WindDialog,
   offset: OffsetDialog,

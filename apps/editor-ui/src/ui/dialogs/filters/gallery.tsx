@@ -1,0 +1,105 @@
+import { useSticky } from '../../../core/sticky.ts'
+import type { FilterPreview } from '../../../core/types.ts'
+import { Field, Slider } from '../../widgets.tsx'
+import { close, useCancel, useEnter } from '../frame.tsx'
+import { FilterDialog, useWorkerPreview } from './shared.tsx'
+
+type Effect = 'cutout' | 'poster_edges' | 'glowing_edges'
+
+interface EffectDef {
+  readonly id: Effect
+  readonly label: string
+  readonly category: string
+  readonly rows: ReadonlyArray<{ readonly label: string; readonly min: number; readonly max: number }>
+  readonly defaults: readonly [number, number, number]
+}
+
+const EFFECTS: readonly EffectDef[] = [
+  {
+    id: 'cutout',
+    label: 'Cutout',
+    category: 'Artistic',
+    rows: [
+      { label: 'Number of Levels', min: 2, max: 8 },
+      { label: 'Edge Simplicity', min: 0, max: 10 },
+      { label: 'Edge Fidelity', min: 1, max: 3 },
+    ],
+    defaults: [4, 4, 2],
+  },
+  {
+    id: 'poster_edges',
+    label: 'Poster Edges',
+    category: 'Artistic',
+    rows: [
+      { label: 'Edge Thickness', min: 0, max: 10 },
+      { label: 'Edge Intensity', min: 0, max: 10 },
+      { label: 'Posterization', min: 0, max: 6 },
+    ],
+    defaults: [2, 1, 2],
+  },
+  {
+    id: 'glowing_edges',
+    label: 'Glowing Edges',
+    category: 'Stylize',
+    rows: [
+      { label: 'Edge Width', min: 1, max: 14 },
+      { label: 'Edge Brightness', min: 0, max: 20 },
+      { label: 'Smoothness', min: 1, max: 15 },
+    ],
+    defaults: [2, 6, 5],
+  },
+]
+
+export function FilterGalleryDialog() {
+  const s = useSticky()
+  const [effect, setEffect] = s<Effect>('cutout')
+  const [values, setValues] = s<Record<Effect, readonly [number, number, number]>>({
+    cutout: [4, 4, 2],
+    poster_edges: [2, 1, 2],
+    glowing_edges: [2, 6, 5],
+  })
+  const [preview, setPreview] = s(true)
+  const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
+  const art = values[def.id]
+  const filter: FilterPreview = { kind: def.id, radius: 1, art }
+  const ok = useWorkerPreview(filter, preview, true, 300)
+  useEnter(ok)
+  useCancel(close)
+  const categories = [...new Set(EFFECTS.map((e) => e.category))]
+  return (
+    <FilterDialog title={`Filter Gallery — ${def.label}`} preview={preview} setPreview={setPreview} ok={ok}>
+      <div className="gallery-body">
+        <div className="gallery-list">
+          {categories.map((c) => (
+            <div key={c}>
+              <div className="gallery-category">{c}</div>
+              {EFFECTS.filter((e) => e.category === c).map((e) => (
+                <div key={e.id} className={e.id === effect ? 'gallery-effect selected' : 'gallery-effect'} onPointerUp={() => setEffect(e.id)}>
+                  {e.label}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="gallery-settings">
+          {def.rows.map((r, i) => (
+            <Field key={r.label} label={`${r.label}:`}>
+              <Slider
+                value={art[i]!}
+                min={r.min}
+                max={r.max}
+                format={(v) => `${v}`}
+                onChange={(v) => {
+                  const next = [...art] as [number, number, number]
+                  next[i] = v
+                  setValues({ ...values, [def.id]: next })
+                }}
+                width={180}
+              />
+            </Field>
+          ))}
+        </div>
+      </div>
+    </FilterDialog>
+  )
+}

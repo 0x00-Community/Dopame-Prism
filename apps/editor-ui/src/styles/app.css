@@ -2833,3 +2833,41 @@ button.small {
   width: 14px;
   display: inline-flex;
 }
+
+.gallery-body {
+  display: flex;
+  gap: 16px;
+}
+
+.gallery-list {
+  width: 150px;
+  flex: none;
+  border: 1px solid #1e1e1e;
+  background: #262626;
+  padding: 4px;
+}
+
+.gallery-category {
+  color: #b0b0b0;
+  padding: 4px 6px 2px;
+}
+
+.gallery-effect {
+  padding: 3px 14px;
+  border-radius: 3px;
+}
+
+.gallery-effect:hover {
+  background: #3a3a3a;
+}
+
+.gallery-effect.selected {
+  background: var(--accent);
+  color: #fff;
+}
+
+.gallery-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

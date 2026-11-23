@@ -34,6 +34,20 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       }
     }
   }
+  if (p.kind == FilterKind::Cutout || p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges) {
+    static const char *kCutout[3] = {"levels", "simplicity", "fidelity"};
+    static const char *kPoster[3] = {"thickness", "intensity", "posterization"};
+    static const char *kGlow[3] = {"width", "brightness", "smoothness"};
+    static const double kLo[3][3] = {{2, 0, 1}, {0, 0, 0}, {1, 0, 1}};
+    static const double kHi[3][3] = {{8, 10, 3}, {10, 10, 6}, {14, 20, 15}};
+    const int which = p.kind == FilterKind::Cutout ? 0 : p.kind == FilterKind::PosterEdges ? 1 : 2;
+    const char *const *keys = which == 0 ? kCutout : which == 1 ? kPoster : kGlow;
+    static const double kDefaults[3][3] = {{4, 4, 2}, {2, 1, 2}, {2, 6, 5}};
+    for (std::size_t i = 0; i < 3; ++i) {
+      p.art[i] =
+          has_field(args, keys[i]) ? get_number_in(args, keys[i], kLo[which][i], kHi[which][i]) : kDefaults[which][i];
+    }
+  }
   if (p.kind == FilterKind::LensCorrection) {
     static const char *kKeys[6] = {"distortion", "red_cyan", "blue_yellow", "vignette", "midpoint", "scale"};
     static const double kLo[6] = {-100, -100, -100, -100, 0, 50};
@@ -198,7 +212,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::LensFlare || p.kind == FilterKind::TiltShift || p.kind == FilterKind::IrisBlur ||
       p.kind == FilterKind::FieldBlur || p.kind == FilterKind::CameraRaw || p.kind == FilterKind::SmartSharpen ||
       p.kind == FilterKind::ReduceNoise || p.kind == FilterKind::ColorHalftone || p.kind == FilterKind::OilPaint ||
-      p.kind == FilterKind::HdrToning || p.kind == FilterKind::LensCorrection) {
+      p.kind == FilterKind::HdrToning || p.kind == FilterKind::LensCorrection || p.kind == FilterKind::Cutout ||
+      p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

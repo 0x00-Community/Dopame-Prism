@@ -210,6 +210,9 @@ export interface OpArgs {
     | { readonly kind: 'color_halftone'; readonly radius: number; readonly channel1: number; readonly channel2: number; readonly channel3: number }
     | ({ readonly kind: 'hdr_toning' } & Readonly<Partial<Record<HdrSetting, number>>>)
     | ({ readonly kind: 'lens_correction' } & Readonly<Partial<Record<LensSetting, number>>>)
+    | { readonly kind: 'cutout'; readonly levels: number; readonly simplicity: number; readonly fidelity: number }
+    | { readonly kind: 'poster_edges'; readonly thickness: number; readonly intensity: number; readonly posterization: number }
+    | { readonly kind: 'glowing_edges'; readonly width: number; readonly brightness: number; readonly smoothness: number }
     | { readonly kind: 'oil_paint'; readonly stylization: number; readonly cleanliness: number; readonly shine: number; readonly angle: number }
     | { readonly kind: 'field_blur'; readonly pins: ReadonlyArray<readonly [number, number, number]> }
     | {

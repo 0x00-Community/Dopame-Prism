@@ -55,6 +55,9 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   }),
   hdr_toning: (f) => ({ kind: 'hdr_toning', ...(f.hdr ?? {}) }),
   lens_correction: (f) => ({ kind: 'lens_correction', ...(f.lens ?? {}) }),
+  cutout: (f) => ({ kind: 'cutout', levels: f.art?.[0] ?? 4, simplicity: f.art?.[1] ?? 4, fidelity: f.art?.[2] ?? 2 }),
+  poster_edges: (f) => ({ kind: 'poster_edges', thickness: f.art?.[0] ?? 2, intensity: f.art?.[1] ?? 1, posterization: f.art?.[2] ?? 2 }),
+  glowing_edges: (f) => ({ kind: 'glowing_edges', width: f.art?.[0] ?? 2, brightness: f.art?.[1] ?? 6, smoothness: f.art?.[2] ?? 5 }),
   oil_paint: (f) => ({
     kind: 'oil_paint',
     stylization: f.oil?.stylization ?? 2.5,
