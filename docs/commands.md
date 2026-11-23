@@ -186,6 +186,8 @@
 | Smudge | Strength、Finger Painting | 每 5% 笔尖大小一个印点，使涂抹平滑；每个印点的拾取率取 Strength^(间距 / (size/4))，让单位距离的涂抹长度与常规 25% 间距时相同。笔尖保持圆形（和 Worker 的涂抹一样）。Finger Painting 从前景色开始 | `Viewport` |
 | Clone Stamp | ⌥ 点击设源；没有源时提示 | Aligned：源偏移由设源后的第一笔确定，直到下一次 ⌥ 点击（`store.cloneSource` / `cloneOffset`） | `Viewport` |
 | History Brush | 从历史步骤画回 | 等于偏移为 0 的仿制，源是历史源步骤时的图层（`DocumentSession.historySourceId`） | `Viewport` |
+| Pencil Tool（B） | 硬边铅笔；自动抹除 | 与画笔共用笔尖设置，覆盖率只有 0 / 1（`tool: "pencil"`）；预览是硬度 100 % 的画笔，松开后换成 Worker 的结果。没有“自动抹除”（取样是异步的，预览颜色会不对） | `gestures/paint.ts` |
+| Color Replacement Tool（B） | 模式（色相 / 饱和度 / 颜色 / 明度）、取样（连续 / 一次 / 背景色板）、限制（连续 / 不连续）、容差 | 同 Photoshop（`tool: "color_replace"`，protocol §5）；预览是半透明前景色笔画，松开后换成 Worker 的结果；没有“查找边缘”限制与消除锯齿开关；不作用于蒙版 / 通道 | `ColorReplaceOptions` |
 | Patch Tool（J） | 圈出要修的区域，拖到好的区域；“源 / 目标”；扩散、透明 | 选区外拖动画套索，选区内拖动显示移动后的选区轮廓，松开后 Worker 用修复画笔同一解算（选区作覆盖率）；“源”留选区在原处，“目标”同一事务里把选区移过去。没有“内容识别”模式、扩散与“透明”（`patch.apply`，protocol §5.0a） | `gestures/select.ts` `patchTool`；`actions/retouch.ts` |
 | Red Eye Tool（J） | 点红眼；瞳孔大小、变暗量 | 点击附近找最红的像素，按瞳孔大小定阈值做 8 连通增长，3×3 羽化，向暗中性灰替换（`red_eye.apply`）；找不到红色时给出警告、不改像素 | `fixRedEye` |
 | Healing Brush / Spot Healing Brush | 修复 | Healing 预览成仿制；Spot Healing 预览成半透明深色笔画（同 Photoshop）；提交后 Worker 的像素替换预览 | `core/actions/guard.ts` `commitStroke` |

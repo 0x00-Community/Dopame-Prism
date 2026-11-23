@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 126：铅笔与颜色替换工具**：画笔组补上 Pencil Tool 与 Color Replacement Tool（B / ⇧B 循环）；`stroke.apply` 增加 `tool: "pencil"` 与 `"color_replace"`（protocol §5，native §6.61）。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 铅笔：alpha 只有 0 与 255；颜色替换：红色区域变绿且明度不变（±2），蓝色不变；从蓝色起笔时“连续”限制不碰红色；全部 287 个通过 |
+| 颜色替换（`docs/measurements/2026-11-24_color-replacement.png`） | 光谱渐变上用蓝色、颜色模式、连续取样、容差 30 % 横涂：红 → 深蓝、黄 → 浅紫（明度保留），一步 “Color Replacement Tool” |
+| 铅笔（`…pencil-aliased.png`） | 放大后笔画边缘是纯阶梯，没有过渡像素；选项栏没有硬度与流量 |
+
+未做：铅笔的自动抹除、颜色替换的“查找边缘”与消除锯齿开关。
+
 **里程碑 125：修补工具与红眼工具**：修复画笔组补上 Patch Tool 与 Red Eye Tool（J / ⇧J 循环），选项栏同 Photoshop（修补：源 / 目标；红眼：瞳孔大小、变暗量）；新操作 `patch.apply`、`red_eye.apply`（protocol §5.0a，native §6.60），操作数 90 → 92。
 
 | 检查 | 结果 |
