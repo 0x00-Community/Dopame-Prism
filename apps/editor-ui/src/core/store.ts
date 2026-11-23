@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from 'react'
-import type { GpuEngine } from '../gpu/engine.ts'
 import type { DocumentSession } from './session.ts'
 import type { TransformParts } from '../tools/affine.ts'
 import type { Quad, QuadMode } from '../tools/projective.ts'
@@ -56,7 +55,7 @@ export interface GradientSettings {
 }
 
 export interface AppState {
-  readonly engine: GpuEngine | null
+  readonly gpuAdapter: string | null
   readonly cpu: boolean
   readonly gpuError: string | null
   readonly backend: { runtime: string; worker: string } | null
@@ -209,7 +208,7 @@ type Listener = () => void
 
 class Store {
   #state: AppState = {
-    engine: null,
+    gpuAdapter: null,
     cpu: false,
     gpuError: null,
     backend: null,

@@ -1128,13 +1128,13 @@ function PerfReadout() {
 }
 
 function StartScreen() {
-  const engine = useApp((s) => s.engine)
+  const gpuAdapter = useApp((s) => s.gpuAdapter)
   const gpuError = useApp((s) => s.gpuError)
   return (
     <div className="start-screen">
       <div className="start-card">
         <div className="start-title">Dopame PS</div>
-        <div className="start-sub">{engine ? `WebGPU · ${engine.info.adapter}` : gpuError ? `CPU display · ${gpuError}` : 'Starting…'}</div>
+        <div className="start-sub">{gpuAdapter ? `WebGPU · ${gpuAdapter}` : gpuError ? `CPU display · ${gpuError}` : 'Starting…'}</div>
         <div className="start-actions">
           <button className="primary" onPointerUp={() => store.set({ dialog: 'new' })}>
             <Icon name="filePlus" size={15} /> New file

@@ -1,5 +1,3 @@
-import { CpuDisplay } from '../../cpu/display.ts'
-import { DocGpu } from '../../gpu/engine.ts'
 import type { DisplayFactory } from '../display.ts'
 import { DocumentSession } from '../session.ts'
 import { store } from '../store.ts'
@@ -8,10 +6,15 @@ import { adopt } from './view.ts'
 
 let untitled = 0
 
+let factory: DisplayFactory | null = null
+
+export function setDisplayFactory(next: DisplayFactory): void {
+  factory = next
+}
+
 export function displayFactory(): DisplayFactory {
-  const engine = store.state.engine
-  if (engine && !store.state.cpu) return (width, height) => new DocGpu(engine, width, height)
-  return (width, height, composite) => new CpuDisplay(width, height, composite)
+  if (!factory) throw new Error('The display is not ready yet.')
+  return factory
 }
 
 export function newDocument(name: string, width: number, height: number, background: 'white' | 'transparent'): Promise<void> {

@@ -170,7 +170,7 @@ export function NewDocumentDialog() {
 }
 
 export function AboutDialog() {
-  const engine = useApp((s) => s.engine)
+  const gpuAdapter = useApp((s) => s.gpuAdapter)
   const backend = useApp((s) => s.backend)
   return (
     <div className="dialog-backdrop" onPointerUp={() => store.set({ dialog: null })}>
@@ -178,7 +178,7 @@ export function AboutDialog() {
         <div className="dialog-title">Dopame PS</div>
         <div className="dialog-body column">
           <span>Milestone 1 · ARCH-EDIT-001 v1.2.2</span>
-          <span className="muted">GPU: {engine?.info.adapter ?? 'none'}</span>
+          <span className="muted">GPU: {gpuAdapter ?? 'none'}</span>
           <span className="muted">Backend: {backend?.runtime ?? '—'}</span>
           <span className="muted">Worker: {backend?.worker ?? '—'}</span>
           <span className="muted">Agent gateway: entry kept, disabled (OS agent interface not exposed)</span>

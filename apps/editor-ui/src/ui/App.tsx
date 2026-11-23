@@ -4,7 +4,9 @@ import { perf } from '../core/perf.ts'
 import { checkProtocol } from '../core/protocol.ts'
 import { offerRecovery, watchWorker } from '../core/recovery.ts'
 import { store, useApp } from '../core/store.ts'
-import { GpuEngine } from '../gpu/engine.ts'
+import { CpuDisplay } from '../cpu/display.ts'
+import { GpuEngine } from '../gpu/device.ts'
+import { DocGpu } from '../gpu/engine.ts'
 import { AboutDialog, chooseTool, MenuBar, NewDocumentDialog, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
 import {
   BrightnessContrastDialog,
@@ -79,10 +81,12 @@ async function boot(): Promise<void> {
   const forceCpu = new URLSearchParams(location.search).has('cpu')
   const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
   if (typeof engine === 'string') {
+    actions.setDisplayFactory((width, height, composite) => new CpuDisplay(width, height, composite))
     store.set({ cpu: true, gpuError: `WebGPU unavailable: ${engine}`, status: `CPU display: ${engine}` })
     console.log(`[editor] cpu display: ${engine}`)
   } else {
-    store.set({ engine, status: `WebGPU ready: ${engine.info.adapter}` })
+    actions.setDisplayFactory((width, height) => new DocGpu(engine, width, height))
+    store.set({ gpuAdapter: engine.info.adapter, status: `WebGPU ready: ${engine.info.adapter}` })
     console.log(`[editor] webgpu ${JSON.stringify(engine.info)}`)
   }
   try {
@@ -95,9 +99,9 @@ async function boot(): Promise<void> {
   }
   const params = new URLSearchParams(location.search)
   const budget = Number(params.get('budget'))
-  if (budget > 0 && store.state.engine) store.state.engine.budget = { basePages: Math.max(16, Math.floor(budget * 3)), levelPages: Math.max(16, Math.floor(budget)) }
+  if (budget > 0 && typeof engine !== 'string') engine.budget = { basePages: Math.max(16, Math.floor(budget * 3)), levelPages: Math.max(16, Math.floor(budget)) }
   const probe = params.get('probe')?.split(',').map(Number)
-  if (probe?.length === 2 && probe.every(Number.isFinite) && store.state.engine) store.state.engine.probe = { x: probe[0]!, y: probe[1]! }
+  if (probe?.length === 2 && probe.every(Number.isFinite) && typeof engine !== 'string') engine.probe = { x: probe[0]!, y: probe[1]! }
   if (params.has('perf')) {
     perf.enableLog(true)
     store.set({ hud: true })
