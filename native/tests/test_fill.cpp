@@ -643,3 +643,39 @@ TEST(filter_minimum_maximum_match_naive) {
     }
   }
 }
+
+TEST(gradient_stops_midpoints_and_opacity) {
+  const Rgba8 black{{0, 0, 0, 255}};
+  const Rgba8 white{{255, 255, 255, 255}};
+  Raster two(300, 2);
+  apply_gradient(two, linear(10.5f, 1.0f, 210.5f, 1.0f, black, white), pool());
+  GradientParams g = linear(10.5f, 1.0f, 210.5f, 1.0f, black, white);
+  g.color_stops = {{0.0f, 0.5f, black}, {1.0f, 0.5f, white}};
+  g.alpha_stops = {{}};
+  Raster lut(300, 2);
+  apply_gradient(lut, g, pool());
+  const std::vector<std::uint8_t> a = dump(two);
+  const std::vector<std::uint8_t> b = dump(lut);
+  int worst = 0;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    worst = std::max(worst, std::abs(a[i] - b[i]));
+  }
+  CHECK(worst <= 1);
+  Raster three(300, 2);
+  g.color_stops = {{0.0f, 0.5f, black}, {0.5f, 0.25f, {{255, 0, 0, 255}}}, {1.0f, 0.5f, white}};
+  apply_gradient(three, g, pool());
+  CHECK(px(three, 110, 0) == (Px{255, 0, 0, 255}));
+  CHECK(px(three, 60, 0) == (Px{128, 0, 0, 255}));
+  const Px mid = px(three, 135, 0);
+  CHECK(mid[0] == 255 && std::abs(mid[1] - 128) <= 1 && std::abs(mid[2] - 128) <= 1);
+  Raster faded(300, 2);
+  g.color_stops = {{0.0f, 0.5f, black}, {1.0f, 0.5f, black}};
+  g.alpha_stops = {{0.0f, 0.5f, 1.0f}, {0.5f, 0.5f, 0.0f}, {1.0f, 0.5f, 1.0f}};
+  apply_gradient(faded, g, pool());
+  CHECK(px(faded, 10, 0) == (Px{0, 0, 0, 255}));
+  CHECK(px(faded, 110, 0) == (Px{0, 0, 0, 0}));
+  CHECK(px(faded, 210, 0) == (Px{0, 0, 0, 255}));
+  const std::vector<float> table = gradient_lut({{0.25f, 0.5f, white}}, {{0.0f, 0.5f, 0.5f}});
+  CHECK_EQ(table[0], 1.0f);
+  CHECK_EQ(table[3], 0.5f);
+}

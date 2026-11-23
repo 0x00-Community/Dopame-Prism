@@ -1,4 +1,5 @@
 import type { TextSpec } from '../tools/text.ts'
+import type { GradientWire } from './gradient.ts'
 import type { FillLayerWire, AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire, Subpath, LensType, LayerComp, RawSetting } from './types.ts'
 
 type Channel = { readonly channel?: 'pixels' | 'mask' | 'alpha'; readonly channel_id?: string }
@@ -79,10 +80,9 @@ export interface OpArgs {
     readonly y0: number
     readonly x1: number
     readonly y1: number
-    readonly from: Rgba
-    readonly to: Rgba
     readonly opacity: number
-  } & Channel
+  } & GradientWire &
+    Channel
   'pixels.clear': { readonly rect?: Rect }
   'pixels.move': { readonly dx: number; readonly dy: number; readonly fill?: Rgba }
   'image.place': { readonly name: string; readonly x: number; readonly y: number; readonly index?: number } & (

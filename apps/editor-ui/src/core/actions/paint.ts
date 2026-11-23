@@ -1,5 +1,5 @@
 import { store } from '../store.ts'
-import { gradientStops } from '../gradient.ts'
+import { gradientWire } from '../gradient.ts'
 import { op, type OpArgs } from '../ops.ts'
 import { viewport, lockBlocks, guarded, channelArg } from './internal.ts'
 import { guardLayer } from './guard.ts'
@@ -47,8 +47,8 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
   const doc = store.doc
   if (!doc || (x0 === x1 && y0 === y1)) return
   const { fg, bg, gradient } = store.state
-  const [from, to] = gradientStops(gradient.preset, gradient.reverse, fg, bg)
-  const args: OpArgs['gradient.apply'] = { kind: gradient.kind, x0, y0, x1, y1, from, to, opacity: gradient.opacity, ...channelArg(doc) }
+  const wire = gradientWire(gradient.def, gradient.reverse, fg, bg)
+  const args: OpArgs['gradient.apply'] = { kind: gradient.kind, x0, y0, x1, y1, ...wire, opacity: gradient.opacity, ...channelArg(doc) }
   if (lockBlocks(doc, ['pixels'], 'use the gradient tool')) return
   void guarded(() => doc.commit('Gradient', [op('gradient.apply', doc.activeLayerId, args)]))
 }

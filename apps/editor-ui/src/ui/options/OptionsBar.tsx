@@ -1,5 +1,5 @@
 import * as actions from '../../core/actions.ts'
-import { GRADIENT_KINDS, gradientSwatch } from '../../core/gradient.ts'
+import { GRADIENT_KINDS, gradientSwatch, twoStop } from '../../core/gradient.ts'
 import { store, useApp, useDoc } from '../../core/store.ts'
 import { Check, Dropdown, Field, Icon, ImageCanvas, NumberInput, Slider } from '../widgets.tsx'
 import { TOOLS } from '../toolDefs.ts'
@@ -10,7 +10,7 @@ import { SelectionModes } from './SelectionModes.tsx'
 import { TypeOptions } from './TypeOptions.tsx'
 import { WARP_STYLES, type WarpStyle } from '../../tools/warp.ts'
 
-const KIND_ICONS = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18, [0, 0, 0, 255], [255, 255, 255, 255], k)]))
+const KIND_ICONS = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18, twoStop([0, 0, 0, 255], [255, 255, 255, 255]), k)]))
 
 export function OptionsBar() {
   const tool = useApp((s) => s.tool)
@@ -384,7 +384,7 @@ export function OptionsBar() {
       ) : null}
       {tool === 'gradient' ? (
         <>
-          <GradientPicker preset={gradient.preset} reverse={gradient.reverse} onPick={(preset) => setGradient({ preset })} />
+          <GradientPicker def={gradient.def} reverse={gradient.reverse} onPick={(def) => setGradient({ def })} />
           <span className="gradient-kinds">
             {GRADIENT_KINDS.map(([k, label]) => (
               <span key={k} className={gradient.kind === k ? 'active' : ''} title={label} aria-label={label} onPointerUp={() => setGradient({ kind: k })}>

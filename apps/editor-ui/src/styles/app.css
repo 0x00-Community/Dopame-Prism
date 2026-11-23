@@ -1204,6 +1204,138 @@ input {
   position: relative;
 }
 
+.gradient-swatch > span {
+  display: flex;
+  align-items: center;
+}
+
+.gradient-chevron {
+  padding: 2px;
+}
+
+.gradient-preset-list {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.dialog.gradient-editor {
+  width: 600px;
+}
+
+.gradient-editor-presets {
+  height: 150px;
+  overflow-y: auto;
+  border: 1px solid #1e1e1e;
+  background: #262626;
+  padding: 4px;
+}
+
+.gradient-editor-presets .gradient-preset-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 36px);
+  gap: 4px;
+  max-height: none;
+}
+
+.gradient-editor-presets .gradient-preset {
+  padding: 1px;
+}
+
+.gradient-editor-presets .gradient-preset > span {
+  display: none;
+}
+
+.gradient-editor-presets .gradient-presets-title {
+  padding: 2px 2px 4px;
+}
+
+.gradient-editor-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gradient-editor-name input {
+  flex: 1;
+}
+
+.gradient-editor-type {
+  color: #b0b0b0;
+}
+
+.gradient-bar {
+  position: relative;
+  width: 456px;
+  user-select: none;
+}
+
+.gradient-bar.tearing {
+  cursor: no-drop;
+}
+
+.gradient-stops-row {
+  position: relative;
+  height: 18px;
+  cursor: copy;
+}
+
+.gradient-ramp {
+  position: relative;
+  width: 440px;
+  height: 28px;
+  border: 1px solid #1e1e1e;
+}
+
+.gradient-ramp canvas {
+  display: block;
+}
+
+.gradient-stop {
+  position: absolute;
+  top: 1px;
+  cursor: default;
+}
+
+.gradient-mid {
+  position: absolute;
+  top: 5px;
+  width: 8px;
+  height: 8px;
+  background: #d0d0d0;
+  border: 1px solid #202020;
+  transform: rotate(45deg);
+  cursor: ew-resize;
+}
+
+.gradient-editor-stops {
+  border: 1px solid #4a4a4a;
+  border-radius: 4px;
+  padding: 6px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gradient-editor-stops legend {
+  color: #b0b0b0;
+  padding: 0 4px;
+}
+
+.gradient-stop-fields {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gradient-stop-fields.disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.gradient-stop-fields > button {
+  margin-left: auto;
+}
+
 .gradient-presets {
   position: absolute;
   top: 26px;

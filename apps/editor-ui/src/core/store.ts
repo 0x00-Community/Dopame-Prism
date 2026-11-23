@@ -8,7 +8,7 @@ import type { Pin } from '../tools/puppet.ts'
 import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from './types.ts'
-import type { GradientKind, GradientPreset } from './gradient.ts'
+import { DEFAULT_GRADIENT, type GradientDef, type GradientKind } from './gradient.ts'
 
 export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
@@ -80,7 +80,7 @@ export interface BucketSettings {
 
 export interface GradientSettings {
   kind: GradientKind
-  preset: GradientPreset
+  def: GradientDef
   opacity: number
   reverse: boolean
 }
@@ -104,6 +104,7 @@ export interface AppState {
   readonly magicEraser: BucketSettings & { readonly antialias: boolean }
   readonly shapeRadius: number
   readonly gradient: GradientSettings
+  readonly gradientPresets: readonly GradientDef[]
   readonly select: SelectSettings
   readonly wand: WandSettings
   readonly draft: SelectionDraft | null
@@ -153,6 +154,7 @@ export interface AppState {
     | 'surfaceBlur'
     | 'shadowsHighlights'
     | 'cameraRaw'
+    | 'gradientEditor'
     | 'smartSharpen'
     | 'reduceNoise'
     | 'wind'
@@ -284,7 +286,8 @@ class Store {
     bgEraser: { sampling: 'continuous', limits: 'contiguous', tolerance: 128, protect: false },
     magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true },
     shapeRadius: 10,
-    gradient: { kind: 'linear', preset: 'fg-bg', opacity: 1, reverse: false },
+    gradient: { kind: 'linear', def: DEFAULT_GRADIENT, opacity: 1, reverse: false },
+    gradientPresets: [],
     select: { mode: 'replace', feather: 0, antialias: true },
     wand: { tolerance: 32, contiguous: true, allLayers: false },
     draft: null,

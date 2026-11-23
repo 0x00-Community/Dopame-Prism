@@ -95,8 +95,17 @@ template <GradientKind K> inline float kind_t(const Geometry &g, float px, float
 
 inline float mix(float a, float b, float t) { return a * (1.0f - t) + b * t; }
 
+inline float lut_at(const float *lut, float t, int c) {
+  const float f = t * static_cast<float>(kGradientLut - 1);
+  const int i = std::min(static_cast<int>(f), kGradientLut - 2);
+  const float w = f - static_cast<float>(i);
+  return lut[i * 4 + c] * (1.0f - w) + lut[(i + 1) * 4 + c] * w;
+}
+
 struct GradientJob {
   Geometry geo;
+  const float *lut = nullptr;
+  std::vector<float> grey_lut;
   GradientKind kind = GradientKind::Linear;
   float from[4] = {0, 0, 0, 0};
   float to[4] = {0, 0, 0, 0};
@@ -112,6 +121,17 @@ bool coverage_row(const GradientJob &job, int x0, int n, float py, float *__rest
   const float ta = job.to[3];
   const float opacity = job.opacity;
   int any = 0;
+  if (job.lut) {
+    for (int i = 0; i < n; ++i) {
+      float px = static_cast<float>(x0 + i) + 0.5f;
+      float ti = kind_t<K>(g, px, py);
+      float si = lut_at(job.lut, ti, 3) * opacity;
+      t[i] = ti;
+      s[i] = si;
+      any |= si != 0.0f ? 1 : 0;
+    }
+    return any != 0;
+  }
   EDITOR_VECTORIZE_LOOP
   for (int i = 0; i < n; ++i) {
     float px = static_cast<float>(x0 + i) + 0.5f;
@@ -153,22 +173,38 @@ void blend_row(const GradientJob &job, std::uint8_t *__restrict px, const float 
     pb[i] = static_cast<float>(px[i * 4 + 2]) / 255.0f;
     pa[i] = static_cast<float>(px[i * 4 + 3]) / 255.0f;
   }
-  const float fr = job.from[0];
-  const float fg = job.from[1];
-  const float fb = job.from[2];
-  const float tr = job.to[0];
-  const float tg = job.to[1];
-  const float tb = job.to[2];
+  float gr[kTileSize];
+  float gg[kTileSize];
+  float gb[kTileSize];
+  if (job.lut) {
+    for (int i = 0; i < n; ++i) {
+      gr[i] = lut_at(job.lut, t[i], 0);
+      gg[i] = lut_at(job.lut, t[i], 1);
+      gb[i] = lut_at(job.lut, t[i], 2);
+    }
+  } else {
+    const float fr = job.from[0];
+    const float fg = job.from[1];
+    const float fb = job.from[2];
+    const float tr = job.to[0];
+    const float tg = job.to[1];
+    const float tb = job.to[2];
+    EDITOR_VECTORIZE_LOOP
+    for (int i = 0; i < n; ++i) {
+      gr[i] = mix(fr, tr, t[i]);
+      gg[i] = mix(fg, tg, t[i]);
+      gb[i] = mix(fb, tb, t[i]);
+    }
+  }
   EDITOR_VECTORIZE_LOOP
   for (int i = 0; i < n; ++i) {
     float si = s[i];
-    float ti = t[i];
     float al = pa[i];
     float a = si + al * (1.0f - si);
     float keep = 1.0f - si;
-    float cr = a > 0.0f ? (mix(fr, tr, ti) * si + pr[i] * al * keep) / a : 0.0f;
-    float cg = a > 0.0f ? (mix(fg, tg, ti) * si + pg[i] * al * keep) / a : 0.0f;
-    float cb = a > 0.0f ? (mix(fb, tb, ti) * si + pb[i] * al * keep) / a : 0.0f;
+    float cr = a > 0.0f ? (gr[i] * si + pr[i] * al * keep) / a : 0.0f;
+    float cg = a > 0.0f ? (gg[i] * si + pg[i] * al * keep) / a : 0.0f;
+    float cb = a > 0.0f ? (gb[i] * si + pb[i] * al * keep) / a : 0.0f;
     bool skip = si == 0.0f;
     pr[i] = skip ? pr[i] : cr;
     pg[i] = skip ? pg[i] : cg;
@@ -250,7 +286,7 @@ bool process_mask_tile(const GradientJob &job, const MaskTarget &target, int tx,
       if (si == 0.0f) {
         continue;
       }
-      float g = mix(job.grey_from, job.grey_to, t[i]);
+      float g = job.lut ? lut_at(job.grey_lut.data(), t[i], 0) : mix(job.grey_from, job.grey_to, t[i]);
       px[i] = quantize8(mask_paint(unorm8(px[i]), g, si));
     }
   }
@@ -278,6 +314,64 @@ bool process_tile(const GradientJob &job, Raster &raster, int tx, int ty, const 
   return true;
 }
 
+}
+
+namespace {
+
+float midpoint_u(float u, float mid) {
+  const float m = std::clamp(mid, 0.05f, 0.95f);
+  return u < m ? 0.5f * u / m : 0.5f + 0.5f * (u - m) / (1.0f - m);
+}
+
+template <typename Stop, typename Value>
+void sample_stops(const std::vector<Stop> &stops, float t, Value &&value, float *out, int n) {
+  if (stops.empty()) {
+    return;
+  }
+  if (t <= stops.front().at || stops.size() == 1) {
+    value(stops.front(), out);
+    return;
+  }
+  if (t >= stops.back().at) {
+    value(stops.back(), out);
+    return;
+  }
+  std::size_t i = 0;
+  while (i + 2 < stops.size() && t >= stops[i + 1].at) {
+    ++i;
+  }
+  const Stop &a = stops[i];
+  const Stop &b = stops[i + 1];
+  const float span = b.at - a.at;
+  const float u = span > 0.0f ? midpoint_u((t - a.at) / span, a.mid) : 1.0f;
+  float va[4];
+  float vb[4];
+  value(a, va);
+  value(b, vb);
+  for (int c = 0; c < n; ++c) {
+    out[c] = va[c] + (vb[c] - va[c]) * u;
+  }
+}
+
+}
+
+std::vector<float> gradient_lut(const std::vector<GradientColorStop> &colors,
+                                const std::vector<GradientAlphaStop> &alphas) {
+  std::vector<float> lut(static_cast<std::size_t>(kGradientLut) * 4, 1.0f);
+  for (int i = 0; i < kGradientLut; ++i) {
+    const float t = static_cast<float>(i) / static_cast<float>(kGradientLut - 1);
+    float *o = lut.data() + static_cast<std::size_t>(i) * 4;
+    sample_stops(
+        colors, t,
+        [](const GradientColorStop &s, float *v) {
+          for (int c = 0; c < 3; ++c) {
+            v[c] = unorm8(s.color[static_cast<std::size_t>(c)]);
+          }
+        },
+        o, 3);
+    sample_stops(alphas, t, [](const GradientAlphaStop &s, float *v) { v[0] = s.opacity; }, o + 3, 1);
+  }
+  return lut;
 }
 
 bool gradient_degenerate(const GradientParams &params) {
@@ -321,7 +415,19 @@ namespace {
 
 IRect run_gradient(const GradientParams &params, const IRect &canvas, ThreadPool &pool, const Mask *mask,
                    Raster *raster, const MaskTarget *target) {
-  if (gradient_degenerate(params) || params.opacity == 0.0f || (params.from[3] == 0 && params.to[3] == 0)) {
+  const bool stops = !params.color_stops.empty();
+  std::vector<float> lut;
+  if (stops) {
+    lut = gradient_lut(params.color_stops, params.alpha_stops);
+  }
+  bool clear = !stops && params.from[3] == 0 && params.to[3] == 0;
+  if (stops) {
+    clear = true;
+    for (int i = 0; i < kGradientLut; ++i) {
+      clear = clear && lut[static_cast<std::size_t>(i) * 4 + 3] == 0.0f;
+    }
+  }
+  if (gradient_degenerate(params) || params.opacity == 0.0f || clear) {
     return {};
   }
   IRect region = params.has_clip ? intersect(canvas, params.clip) : canvas;
@@ -341,6 +447,14 @@ IRect run_gradient(const GradientParams &params, const IRect &canvas, ThreadPool
   job.grey_from = mask_grey(params.from[0], params.from[1], params.from[2]);
   job.grey_to = mask_grey(params.to[0], params.to[1], params.to[2]);
   job.opacity = params.opacity;
+  if (stops) {
+    job.lut = lut.data();
+    job.grey_lut.resize(static_cast<std::size_t>(kGradientLut) * 4);
+    for (int i = 0; i < kGradientLut; ++i) {
+      const float *o = lut.data() + static_cast<std::size_t>(i) * 4;
+      job.grey_lut[static_cast<std::size_t>(i) * 4] = (299.0f * o[0] + 587.0f * o[1] + 114.0f * o[2]) / 1000.0f;
+    }
+  }
   const TileRange tiles = tile_range(region);
   std::vector<IRect> boxes(tiles.count());
   parallel_tiles(pool, tiles, [&](int tx, int ty, std::size_t i) {

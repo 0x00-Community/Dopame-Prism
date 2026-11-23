@@ -6,6 +6,7 @@ import { NewActionDialog } from '../actionsPanel.tsx'
 import { AssignProfileDialog, ConvertProfileDialog, ProfileMismatchDialog } from './profiles.tsx'
 import { SelectAndMaskDialog } from './selection.tsx'
 import { LiquifyDialog } from './liquify.tsx'
+import { GradientEditorDialog } from './gradientEditor.tsx'
 import {
   AddNoiseDialog,
   BlackWhiteDialog,
@@ -119,6 +120,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   lensFlare: LensFlareDialog,
   shadowsHighlights: ShadowsHighlightsDialog,
   cameraRaw: CameraRawDialog,
+  gradientEditor: GradientEditorDialog,
   smartSharpen: SmartSharpenDialog,
   reduceNoise: ReduceNoiseDialog,
   wind: WindDialog,

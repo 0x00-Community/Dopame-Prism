@@ -9,6 +9,7 @@ import { GpuEngine } from '../gpu/device.ts'
 import { DocGpu } from '../gpu/engine.ts'
 import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
 import { cancelDialog } from './dialogs.tsx'
+import { loadGradientPresets } from '../core/gradientPresets.ts'
 import { loadMacros } from '../core/macros.ts'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { NavigatorPanel } from './NavigatorPanel.tsx'
@@ -22,6 +23,7 @@ import { DIALOGS } from './dialogs/registry.tsx'
 
 async function boot(): Promise<void> {
   loadMacros()
+  loadGradientPresets()
   const forceCpu = new URLSearchParams(location.search).has('cpu')
   const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
   if (typeof engine === 'string') {

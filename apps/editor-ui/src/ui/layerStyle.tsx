@@ -15,7 +15,7 @@ function parseHex(text: string): Rgb3 | null {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
 }
 
-function ColorField({ value, onChange }: { value: Rgb3; onChange: (c: Rgb3) => void }) {
+export function ColorField({ value, onChange }: { value: Rgb3; onChange: (c: Rgb3) => void }) {
   const [text, setText] = useState(hex(value))
   useEffect(() => setText(hex(value)), [value[0], value[1], value[2]])
   return (
