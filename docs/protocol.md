@@ -75,7 +75,8 @@ Side-effecting methods (`document.create`, `document.open_png`, `document.open`,
 | `edit.validate` | `{document_id, transaction}` | `{warnings[]}` or error | — |
 | `edit.commit` | `{document_id, transaction}` | receipt | in: op binaries (see `image.place`). A transaction with `"amend": true` replaces the previous history step when that step has the same `label` and `origin` (a dialog previewing through commits): one undo then returns to the state before the first preview. The revision still advances and the journal records it as usual; the receipt has `amended: true\|false` |
 | `edit.undo` / `edit.redo` | `{document_id, expected_revision}` | receipt | — |
-| `history.list` | `{document_id}` | `{entries: [{transaction_id, label, revision, origin}], cursor}` | — |
+| `history.list` | `{document_id}` | `{entries: [{transaction_id, label, revision, origin}], cursor, snapshots: [{index, name}]}` | — |
+| `history.snapshot` | `{document_id, name?}` | like `history.list` (Photoshop's "Create new snapshot": keeps the current state, at most 64, not journaled) | — |
 | `job.cancel` | `{job_id}` | `{cancelled: false}` (no long jobs yet) | — |
 | `capabilities.list` | `{}` | `{methods[], ops[], blend_modes[]}` | — |
 
@@ -217,6 +218,7 @@ Conversion: each channel is linearised by its curve (256-entry table), multiplie
 | `pixels.clear` | layer | `{rect?}` | — |
 | `stroke.selection` | layer | `{width: 1..250, color: [r,g,b], location: "inside" \| "center" \| "outside", opacity?: 1}` (Edit > Stroke) §5.6.1 | — |
 | `image.place` | — | `{name, x, y, index?, binary_index: 0}` or `{name, x, y, index?, asset_id}` (§3.1): new layer from a PNG or JPEG | PNG / JPEG, or none with `asset_id` |
+| `history.snapshot.restore` | — (document) | `{index}`: the whole document becomes the snapshot's state, as one undoable step (Photoshop jumps without a step; here it is a step so the redo branch survives) | — |
 | `history.fade` | layer | `{step, opacity: 0..1, mode?}` §5.20 (Edit ▸ Fade) | — |
 | `fill.pattern` | layer | `{w, h: 1..4096, opacity?: 0..1, binary_index}` + binary `w·h·4` RGBA §5.1 (Edit ▸ Fill › Pattern) | — |
 | `filter.liquify` | layer | `{gw, gh: 2..4096, binary_index}` + binary `gw·gh·2` float32 displacements §5.1 (Filter ▸ Liquify) | — |
