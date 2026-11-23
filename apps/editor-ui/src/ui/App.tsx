@@ -45,6 +45,7 @@ import {
 } from './dialogs.tsx'
 import { LayerStyleDialog } from './layerStyle.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
+import { NavigatorPanel } from './NavigatorPanel.tsx'
 import { Viewport } from './Viewport.tsx'
 
 async function boot(): Promise<void> {
@@ -223,6 +224,7 @@ export function App() {
         <Toolbar />
         <Viewport />
         <div className="dock">
+          {panels.navigator ? <NavigatorPanel /> : null}
           {panels.color ? <ColorPanel /> : null}
           {panels.properties ? <PropertiesPanel /> : null}
           {panels.layers ? <LayersPanel /> : null}

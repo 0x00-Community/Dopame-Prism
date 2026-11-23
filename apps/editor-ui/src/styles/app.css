@@ -2020,3 +2020,28 @@ button.small {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
+
+/* Navigator panel */
+.navigator {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+}
+
+.navigator-thumb {
+  cursor: pointer;
+  border: 1px solid #1a1a1a;
+}
+
+.navigator-zoom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.navigator-zoom .mono {
+  width: 52px;
+  text-align: right;
+}
