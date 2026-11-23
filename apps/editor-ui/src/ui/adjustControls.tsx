@@ -479,7 +479,7 @@ export function AdjustControls(props: AdjustControlsProps) {
       return (
         <>
           <CurveGraph points={points} onChange={(p) => onChange(next(p))} onCommit={(p) => onCommit?.(next(p))} bins={bins} />
-          <span className="muted">Click to add a point, drag to move it, drag it off the graph to delete it.</span>
+          <span className="muted curves-hint">Click to add a point, drag to move it, drag it off the graph to delete it.</span>
         </>
       )
     }

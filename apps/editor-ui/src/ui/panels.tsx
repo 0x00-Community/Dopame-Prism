@@ -12,7 +12,7 @@ import { chooseTool } from './chrome.tsx'
 import { Dropdown, Icon, ImageCanvas, Panel, Slider } from './widgets.tsx'
 
 const FIELD_W = 216
-const FIELD_H = 120
+const FIELD_H = 96
 const HUE_W = 16
 
 function fieldPixels(hue: number): Uint8ClampedArray {

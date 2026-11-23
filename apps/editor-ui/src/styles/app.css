@@ -193,7 +193,7 @@ input {
 }
 
 .levels-row input {
-  width: 56px;
+  width: 44px;
 }
 
 .menu-item:hover {
@@ -294,12 +294,33 @@ input {
   color: var(--text);
 }
 
+/* Value sliders (Photoshop-style): a thin track with a round thumb, then an editable
+   number box and the unit. The whole control is .slider-wrap. */
+.slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-width: 0;
+}
+
 .slider {
   position: relative;
-  height: 20px;
-  border: 1px solid #4a4a4a;
-  border-radius: 3px;
-  background: var(--input);
+  flex: 1;
+  min-width: 40px;
+  height: 18px;
+}
+
+.slider-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: #1b1b1b;
+  box-shadow: inset 0 0 0 1px #474747;
   overflow: hidden;
 }
 
@@ -308,26 +329,36 @@ input {
   left: 0;
   top: 0;
   bottom: 0;
-  background: #3a4f6b;
+  background: #5b8fd6;
 }
 
 .slider-thumb {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  margin-left: -1px;
-  background: #9fc2f0;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: #e8e8e8;
+  border: 1px solid #1c1c1c;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
-.slider-value {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 2px;
-  text-align: center;
-  color: var(--text-strong);
-  font-size: 11px;
+.slider:hover .slider-thumb {
+  background: #ffffff;
+}
+
+.slider-number {
+  width: 48px;
+  flex: none;
+  text-align: right;
+  padding: 2px 6px;
+}
+
+.slider-unit {
+  flex: none;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 .workspace {
@@ -591,14 +622,20 @@ input {
 /* Photoshop's default workspace gives Layers most of the column. */
 .panel.grow[data-panel='layers'] {
   flex-grow: 2.5;
-  min-height: 250px;
+  min-height: 228px;
 }
 
-/* A tall Properties page (curves, levels) scrolls instead of pushing Layers out. */
+/* A tall Properties page (curves, levels) scrolls instead of pushing Layers out.
+   It is the only panel that shrinks, so its factor must be 1: factors summing
+   below 1 take only that fraction of the overflow. */
 .panel[data-panel='properties'] {
   flex-shrink: 1;
   min-height: 96px;
-  max-height: 36vh;
+  max-height: 50vh;
+}
+
+.panel.grow[data-panel='history'] {
+  min-height: 84px;
 }
 
 .panel[data-panel='properties'] .panel-body {
@@ -1438,8 +1475,8 @@ button.small {
   text-align: right;
 }
 
-.dialog-body.adjust > .slider {
-  margin-left: 124px;
+.dialog-body.adjust > .slider-wrap {
+  margin-left: 126px;
 }
 
 .field-unit {
@@ -1558,6 +1595,13 @@ button.small {
 /* Layer Style dialog and the fx badge (M15). */
 .dialog.layer-style {
   width: 620px;
+}
+
+/* Photoshop's Reset to Default is a compact button under the controls, not a full-width bar. */
+.layer-style .dialog-form > button {
+  align-self: flex-start;
+  margin-left: 126px;
+  padding: 4px 14px;
 }
 
 .layer-style-body {
@@ -2094,4 +2138,132 @@ button.small {
 
 .info-sampler {
   grid-template-columns: 24px 1fr;
+}
+
+/* Dialogs (Photoshop layout): the controls on the left, OK / Cancel (and Preview) in a
+   column on the right; rows share one label column and one slider width. */
+.dialog:not(.layer) {
+  display: grid;
+  grid-template-columns: minmax(0, auto) auto;
+  grid-template-areas:
+    'title title'
+    'body actions';
+  width: auto;
+  min-width: 360px;
+  max-width: 880px;
+}
+
+.dialog:not(.layer) > .dialog-title {
+  grid-area: title;
+}
+
+.dialog:not(.layer) > .dialog-body {
+  grid-area: body;
+  padding: 16px 10px 18px 20px;
+}
+
+.dialog:not(.layer) > .dialog-actions {
+  grid-area: actions;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 92px;
+  padding: 16px 18px 16px 10px;
+  border-top: none;
+}
+
+.dialog:not(.layer) > .dialog-actions > button.primary {
+  order: -1;
+}
+
+.dialog-actions > .check {
+  margin-top: 6px;
+}
+
+.dialog .field-label {
+  width: 120px;
+  flex: none;
+  text-align: right;
+}
+
+.dialog .slider-wrap {
+  width: 300px !important;
+}
+
+.dialog-body.column {
+  gap: 8px;
+}
+
+
+.dialog-actions > .check {
+  order: 1;
+}
+
+/* Outside dialogs the slider sizes to its parts: a short track, the number, the unit. */
+.options-bar .slider-wrap,
+.panel .slider-wrap {
+  width: auto !important;
+}
+
+.options-bar .slider {
+  flex: none;
+  width: 64px;
+}
+
+.options-bar .slider-wrap {
+  margin-right: 10px;
+}
+
+.panel .slider {
+  flex: none;
+  width: 44px;
+}
+
+.panel .slider-number {
+  width: 36px;
+}
+
+.dialog .slider-unit {
+  min-width: 28px;
+}
+
+/* Loose checkboxes and group headings in a settings column line up with the controls. */
+.dialog-body.column.adjust > .check,
+.dialog-body.column.adjust > .muted {
+  margin-left: 126px;
+}
+
+/* Setting rows in panels (Properties): the slider fills the row after the label. */
+.panel .field {
+  width: 100%;
+}
+
+.panel .field > .slider-wrap {
+  flex: 1;
+}
+
+.panel .field > .slider-wrap .slider {
+  flex: 1;
+  width: auto;
+}
+
+/* Dialog form rows start at the control column, like the slider rows. */
+.dialog .dialog-form .field {
+  justify-content: flex-start;
+}
+
+/* The Curves hint wraps under the 256px graph instead of widening the dialog. */
+.curves-hint {
+  max-width: 256px;
+}
+
+.dialog-body.column.adjust > .curves-hint {
+  margin-left: 0;
+}
+
+/* A checkbox in a dialog form (Canvas Size's Relative) sits under the controls, not the labels. */
+.dialog .dialog-form > .check {
+  align-self: flex-start;
+  margin-left: 126px;
 }

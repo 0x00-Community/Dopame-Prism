@@ -63,6 +63,7 @@ import {
   SpherizeDialog,
   PolarDialog,
   RippleDialog,
+  cancelDialog,
 } from './dialogs.tsx'
 import { LayerStyleDialog } from './layerStyle.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
@@ -208,7 +209,11 @@ function shortcut(e: KeyboardEvent): boolean {
   if (key === 'd') return actions.resetColors(), true
   if ((key === 'backspace' || key === 'delete') && store.state.tool === 'directSelect' && store.state.pathAnchor) return actions.deletePathAnchor(), true
   if (key === 'backspace' || key === 'delete') return actions.clearSelection(), true
-  if (key === 'escape') return store.set({ menu: null, dialog: null }), true
+  if (key === 'escape') {
+    store.set({ menu: null })
+    if (store.state.dialog) cancelDialog()
+    return true
+  }
   const brush = store.state.tool === 'eraser' ? store.state.eraser : store.state.brush
   if (key === '[' && e.shiftKey) return actions.adjustBrush({ hardness: brush.hardness - 0.25 }), true
   if (key === ']' && e.shiftKey) return actions.adjustBrush({ hardness: brush.hardness + 0.25 }), true

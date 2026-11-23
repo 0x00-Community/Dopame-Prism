@@ -54,6 +54,8 @@
 | `gpu/shaders.ts` | S4-GPU | WGSL：`PAGES`（页表查找：`cellXY`、`sheetOf`、`tileIndex`）、`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹，乘选区）、`BAKE`（把笔迹写进图层，乘选区）、`DISPLAY`（视图变换、棋盘格、从选区 mask 的 50% 边界画蚂蚁线、笔刷轮廓） | protocol §5–6 |
 | `tools/dabs.ts` | S7 | 指针采样 → 笔刷印点（间距 25%，余量跨段累计） | — |
 | `ui/layerStyle.tsx` | S7 | Layer Style 对话框：效果列表 + 每种效果的设置，防抖后 `amend` 提交预览，Cancel 撤销 | — |
+| `ui/widgets.tsx` | S7 | 通用控件。`Slider`：4px 细轨道 + 圆形滑块 + 可输入的数字框 + 单位（单位从 `format` 的结果拆出）；数字框 Enter / 失焦提交、Esc 还原、↑↓ 步进（Shift ×10）。`Field`：标签 + 控件一行 | — |
+| 对话框与面板布局（`styles/app.css`、`ui/dialogs.tsx`） | S7 | 按 Photoshop 排：标题下左边是内容（120px 右对齐的标签列，滑块统一 300px，复选框和说明对齐到控件列），右边是按钮列（OK、Cancel，Preview 在按钮下）。`useCancel`：Esc 执行对话框自己的 Cancel——Layer Style、Fade 用历史步骤做预览，Esc 必须撤掉那一步。右侧面板栏只有 Properties 收缩（`flex-shrink: 1`；小于 1 时只分到那个比例的溢出），太高时内部滚动，History 至少留两行 | — |
 | `ui/adjustControls.tsx` | S7 | 每种调整的控件（色阶输入框 + 直方图、曲线图、滑块），`onChange` 预览、`onCommit` 结束一次操作；Image ▸ Adjustments 对话框（`AdjustDialog`）和调整图层的 Properties 共用 | — |
 | `ui/*.tsx` | S7 | 菜单栏、选项栏、工具栏、文档标签与画布（`Viewport`）、Color / Properties / Layers / History 面板、对话框；`SelectionOverlay` 画选区拖动中的形状（2D canvas 虚线），`TransformOverlay` 画变换框 | — |
 

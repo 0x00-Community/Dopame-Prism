@@ -41,6 +41,27 @@ export function useEnter(run: () => void): void {
   }, [])
 }
 
+// Escape runs the open dialog's Cancel when it has one, so a dialog that previews
+// through history steps (Layer Style, Fade) undoes them instead of keeping them.
+let dialogCancel: (() => void) | null = null
+
+export function useCancel(run: () => void): void {
+  const latest = useRef(run)
+  latest.current = run
+  useEffect(() => {
+    const own = () => latest.current()
+    dialogCancel = own
+    return () => {
+      if (dialogCancel === own) dialogCancel = null
+    }
+  }, [])
+}
+
+export function cancelDialog(): void {
+  if (dialogCancel) dialogCancel()
+  else store.set({ dialog: null })
+}
+
 function close(): void {
   store.set({ dialog: null })
 }
@@ -77,9 +98,9 @@ function AdjustDialog({ kind, title, size }: { kind: AdjustKind; title: string; 
         <div className="dialog-title">{title}</div>
         <div className="dialog-body column adjust">
           <AdjustControls adj={adj} onChange={setAdj} bins={bins} />
-          <Check label="Preview" checked={preview} onChange={setPreview} />
         </div>
         <div className="dialog-actions">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" onPointerUp={ok}>
             OK
@@ -173,7 +194,6 @@ export function FillDialog() {
   )
 }
 
-// Image > Trim… (Photoshop's dialog).
 // Edit > Fade: Opacity and Mode for the last step's result; previews through commits.
 export function FadeDialog() {
   const [target] = useState(() => actions.fadeTarget())
@@ -202,6 +222,7 @@ export function FadeDialog() {
     if (!preview || !committed.current) push(opacity, mode)
   }
   useEnter(ok)
+  useCancel(cancel)
   if (!target) {
     return (
       <div className="dialog-backdrop">
@@ -228,9 +249,9 @@ export function FadeDialog() {
           <Field label="Mode:">
             <Dropdown<BlendMode> value={mode} options={BLEND_MODES} width={160} onChange={setMode} />
           </Field>
-          <Check label="Preview" checked={preview} onChange={setPreview} />
         </div>
         <div className="dialog-actions">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
           <button onPointerUp={cancel}>Cancel</button>
           <button className="primary" onPointerUp={ok}>
             OK
@@ -241,6 +262,7 @@ export function FadeDialog() {
   )
 }
 
+// Image > Trim… (Photoshop's dialog).
 export function TrimDialog() {
   const [basis, setBasis] = useState<'transparent' | 'topLeft' | 'bottomRight'>('topLeft')
   const [sides, setSides] = useState({ top: true, bottom: true, left: true, right: true })
@@ -712,9 +734,9 @@ export function ReplaceColorDialog() {
           <Field label="Lightness:">
             <Slider value={lightness} min={-100} max={100} format={(v) => `${v}`} onChange={setLightness} width={170} />
           </Field>
-          <Check label="Preview" checked={preview} onChange={setPreview} />
         </div>
         <div className="dialog-actions">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" disabled={!sample} onPointerUp={ok}>
             OK
@@ -929,10 +951,10 @@ export function GaussianBlurDialog() {
       <div className="dialog medium">
         <div className="dialog-title">Gaussian Blur</div>
         <div className="dialog-body column adjust">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
           <RadiusField text={text} onText={setText} fallback={1} />
         </div>
         <div className="dialog-actions">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" onPointerUp={ok}>
             OK
@@ -955,12 +977,12 @@ export function BoxBlurDialog() {
       <div className="dialog medium">
         <div className="dialog-title">Box Blur</div>
         <div className="dialog-body column adjust">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
           <Field label="Radius:">
             <Slider value={radius} min={1} max={200} format={(v) => `${v} px`} onChange={setRadius} width={220} />
           </Field>
         </div>
         <div className="dialog-actions">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" onPointerUp={ok}>
             OK
@@ -984,7 +1006,6 @@ export function MotionBlurDialog() {
       <div className="dialog medium">
         <div className="dialog-title">Motion Blur</div>
         <div className="dialog-body column adjust">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
           <Field label="Angle:">
             <Slider value={angle} min={-90} max={90} format={(v) => `${v}°`} onChange={setAngle} width={220} />
           </Field>
@@ -993,6 +1014,7 @@ export function MotionBlurDialog() {
           </Field>
         </div>
         <div className="dialog-actions">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" onPointerUp={ok}>
             OK
@@ -1009,10 +1031,10 @@ function FilterDialog({ title, preview, setPreview, ok, children }: { title: str
       <div className="dialog medium">
         <div className="dialog-title">{title}</div>
         <div className="dialog-body column adjust">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
           {children}
         </div>
         <div className="dialog-actions">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" onPointerUp={ok}>
             OK
@@ -1485,7 +1507,6 @@ export function AddNoiseDialog() {
       <div className="dialog medium">
         <div className="dialog-title">Add Noise</div>
         <div className="dialog-body column adjust">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
           <Field label="Amount:">
             <Slider value={amount} min={0.1} max={400} step={0.1} format={(v) => `${v.toFixed(1)}%`} onChange={setAmount} width={220} />
           </Field>
@@ -1495,6 +1516,7 @@ export function AddNoiseDialog() {
           <Check label="Monochromatic" checked={mono} onChange={setMono} />
         </div>
         <div className="dialog-actions">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" onPointerUp={ok}>
             OK
@@ -1518,7 +1540,6 @@ export function UnsharpMaskDialog() {
       <div className="dialog medium">
         <div className="dialog-title">Unsharp Mask</div>
         <div className="dialog-body column adjust">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
           <Field label="Amount:">
             <Slider value={amount} min={1} max={500} format={(v) => `${v}%`} onChange={setAmount} width={220} />
           </Field>
@@ -1528,6 +1549,7 @@ export function UnsharpMaskDialog() {
           </Field>
         </div>
         <div className="dialog-actions">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" onPointerUp={ok}>
             OK

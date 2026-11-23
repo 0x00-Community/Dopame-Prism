@@ -4,7 +4,7 @@ import { store, useApp, useDoc } from '../core/store.ts'
 import { DEFAULT_STYLE, STYLE_PAGES, styleOf, type StylePage } from '../core/styles.ts'
 import { BLEND_MODES, type BlendMode, type LayerStyleSpec, type Rgb3 } from '../core/types.ts'
 import { Dropdown, Field, Slider } from './widgets.tsx'
-import { useEnter } from './dialogs.tsx'
+import { useCancel, useEnter } from './dialogs.tsx'
 import { Check } from './chrome.tsx'
 
 // Layer > Layer Style (Photoshop's dialog, three effects): a list of effects with
@@ -138,6 +138,7 @@ export function LayerStyleDialog() {
     close()
     if (committed.current > 0) actions.undo()
   }
+  useCancel(cancel)
   if (!layer) return null
   const set = <K extends keyof LayerStyleSpec>(key: K, patch: Partial<LayerStyleSpec[K]>) => update({ ...style, [key]: { ...style[key], ...patch } })
   const select = (p: StylePage) => store.set({ stylePage: p })

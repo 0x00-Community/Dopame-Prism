@@ -86,6 +86,9 @@ export function Icon({ name, size }: { name: IconName; size?: number }) {
   )
 }
 
+// A value slider as in Photoshop: a thin track with a round thumb, and (when `format`
+// gives a number) an editable number box with the unit after it. `width` is the whole
+// control's width; inside dialogs and panels CSS stretches it to the shared column.
 export function Slider({
   value,
   min,
@@ -108,37 +111,93 @@ export function Slider({
   const track = useRef<HTMLDivElement>(null)
   const latest = useRef(value)
   latest.current = value
-  const t = (value - min) / (max - min)
+  // The typed text lives in a ref too: Escape clears it and then blurs, and the
+  // blur handler must see the cleared value, not this render's draft.
+  const [draft, setDraftState] = useState<string | null>(null)
+  const draftRef = useRef<string | null>(null)
+  const setDraft = (d: string | null) => {
+    draftRef.current = d
+    setDraftState(d)
+  }
+  const t = Math.min(1, Math.max(0, (value - min) / (max - min)))
+  const snap = (raw: number) => {
+    const v = Math.round(raw / step) * step
+    return Math.min(max, Math.max(min, Number(v.toFixed(6))))
+  }
   const set = (clientX: number) => {
     const el = track.current
     if (!el) return
     const box = el.getBoundingClientRect()
     const ratio = Math.min(1, Math.max(0, (clientX - box.left) / box.width))
-    const raw = min + ratio * (max - min)
-    const v = Math.round(raw / step) * step
+    const v = snap(min + ratio * (max - min))
     latest.current = v
     onChange(v)
   }
+  // "40 px" -> number "40", unit "px"; a format without a number shows no box.
+  const shown = format?.(value) ?? ''
+  const parts = /^\s*([-+]?\d[\d.,]*)\s*(.*)$/.exec(shown)
+  const number = parts?.[1] ?? null
+  const unit = parts ? parts[2]! : shown
+  const commitDraft = () => {
+    const text = draftRef.current
+    if (text === null) return
+    const parsed = Number.parseFloat(text.replace(',', '.'))
+    setDraft(null)
+    if (!Number.isFinite(parsed)) return
+    const v = snap(parsed)
+    latest.current = v
+    onChange(v)
+    onCommit?.(v)
+  }
   return (
-    <div
-      className="slider"
-      style={{ width }}
-      ref={track}
-      onPointerDown={(e) => {
-        set(e.clientX)
-        const move = (ev: PointerEvent) => set(ev.clientX)
-        const up = () => {
-          window.removeEventListener('pointermove', move)
-          window.removeEventListener('pointerup', up)
-          onCommit?.(latest.current)
-        }
-        window.addEventListener('pointermove', move)
-        window.addEventListener('pointerup', up)
-      }}
-    >
-      <div className="slider-fill" style={{ width: `${t * 100}%` }} />
-      <div className="slider-thumb" style={{ left: `${t * 100}%` }} />
-      {format ? <span className="slider-value">{format(value)}</span> : null}
+    <div className="slider-wrap" style={{ width }}>
+      <div
+        className="slider"
+        ref={track}
+        onPointerDown={(e) => {
+          set(e.clientX)
+          const move = (ev: PointerEvent) => set(ev.clientX)
+          const up = () => {
+            window.removeEventListener('pointermove', move)
+            window.removeEventListener('pointerup', up)
+            onCommit?.(latest.current)
+          }
+          window.addEventListener('pointermove', move)
+          window.addEventListener('pointerup', up)
+        }}
+      >
+        <div className="slider-rail">
+          <div className="slider-fill" style={{ width: `${t * 100}%` }} />
+        </div>
+        <div className="slider-thumb" style={{ left: `${t * 100}%` }} />
+      </div>
+      {number !== null ? (
+        <input
+          className="slider-number"
+          value={draft ?? number}
+          onChange={(e) => setDraft(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={commitDraft}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter') {
+              commitDraft()
+              e.currentTarget.blur()
+            } else if (e.key === 'Escape') {
+              setDraft(null)
+              e.currentTarget.blur()
+            } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault()
+              const v = snap(latest.current + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))
+              latest.current = v
+              setDraft(null)
+              onChange(v)
+              onCommit?.(v)
+            }
+          }}
+        />
+      ) : null}
+      {number !== null || unit ? <span className="slider-unit">{unit}</span> : null}
     </div>
   )
 }
