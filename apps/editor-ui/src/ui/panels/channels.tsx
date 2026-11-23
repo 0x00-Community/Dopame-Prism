@@ -5,13 +5,10 @@ import type { Thumb } from '../../core/session.ts'
 import { Icon } from '../widgets.tsx'
 import { LayerThumb } from './thumb.tsx'
 
-// The Channels panel: the composite and its red, green and blue, then the alpha channels
-// and, in Quick Mask mode, the Quick Mask (protocol §5.15).
 export function ChannelsPage() {
   const doc = useDoc()
   const [picked, setPicked] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
-  // Thumbnails are read only while this page shows (each refresh reads the composite).
   const revision = doc?.snapshot.revision
   useEffect(() => {
     doc?.requestChannelThumbs()

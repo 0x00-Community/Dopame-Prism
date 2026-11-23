@@ -24,7 +24,6 @@ export interface CommitOptions {
   readonly localLayer?: string
   readonly verify?: boolean
   readonly localMask?: boolean
-  // replace the previous history step when it has the same label (dialog previews)
   readonly amend?: boolean
 }
 
@@ -53,7 +52,6 @@ export class DocumentSession {
   mask: SelectionMask | null = null
   history: HistoryEntry[] = []
   historyCursor = 0
-  // History Brush source: a History step (0 = the snapshot), Photoshop's left column
   historySource = 0
   #historyPseudo: string | null = null
   readonly thumbs = new Map<string, Thumb>()
@@ -105,23 +103,18 @@ export class DocumentSession {
     )
   }
 
-  // The History Brush's source as a display pseudo-layer `<layer>@<step>@<entry>`: the
-  // layer at that History step (the entry id keeps a later, different step apart).
   historySourceId(layerId: string): { id: string; step: number } {
     if (this.historySource > this.historyCursor) this.historySource = 0
     const step = this.historySource
     const id = `${layerId}@${step}@${step === 0 ? 'snapshot' : this.history[step - 1]!.transaction_id}`
     if (this.#historyPseudo !== id) {
       if (this.#historyPseudo) this.display.release(this.#historyPseudo)
-      // A new slot reads as empty until its pages are marked missing (then loaded on demand).
       this.display.invalidate(id, this.#fullCanvas(), this.#fullCanvas())
     }
     this.#historyPseudo = id
     return { id, step }
   }
 
-  // layer.read for a layer, an effect pseudo-layer (`<id>::shadow`, `<id>::stroke`) or
-  // a History Brush source (`<id>@<step>@…`).
   #readPixels(id: string, rect: Rect, level: number) {
     const at = id.indexOf('@')
     if (at > 0) return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: id.slice(0, at), step: Number(id.split('@')[1]), rect, level })
@@ -129,7 +122,6 @@ export class DocumentSession {
     return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: fx ? fx.layer : id, rect, level, ...(fx ? { channel: fx.channel } : {}) })
   }
 
-  // Effect pseudo-layers shown last time, so the ones that go away give back their slot.
   #effects = new Set<string>()
 
   #invalidateEffects(): void {
@@ -155,7 +147,6 @@ export class DocumentSession {
     }
   }
 
-  // Image > Duplicate: the worker copies the document (protocol §4); this session shows it.
   static async duplicate(factory: DisplayFactory, source: DocumentSession, name: string): Promise<DocumentSession> {
     const reply = await call<Snapshot>('document.duplicate', { document_id: source.id, name }, { idempotencyKey: newId('duplicate') })
     return DocumentSession.#loaded(new DocumentSession(factory, reply.result))
@@ -217,14 +208,10 @@ export class DocumentSession {
     this.display.setSelection(mask ? mask.rect : null, mask?.bytes)
   }
 
-  // Layers that own pixels; groups only shape the composite program.
-  // Layers with a display slot: pixel layers, and adjustment layers for their mask.
   get #slotNodes(): LayerNode[] {
     return this.snapshot.nodes.filter((n) => !isGroup(n))
   }
 
-  // Adjustment parameters shown while the Properties panel edits them, before the
-  // adjustment.update commit lands.
   readonly #adjusting = new Map<string, Adjustment>()
 
   previewAdjustment(id: string, adj: Adjustment | null): void {
@@ -249,7 +236,6 @@ export class DocumentSession {
 
   setActive(id: string, mask = false): void {
     const node = this.snapshot.nodes.find((n) => n.id === id)
-    // An adjustment layer has no pixels, so like Photoshop it always targets its mask.
     this.maskTarget = (mask || (!!node && isAdjustment(node))) && !!node?.mask
     this.activeLayerId = id
     this.selectedIds = new Set([id])
@@ -257,7 +243,6 @@ export class DocumentSession {
     this.changed()
   }
 
-  // Layers selected in the Layers panel (Shift / Cmd-click); always holds the active one.
   selectedIds: ReadonlySet<string> = new Set()
 
   selectLayers(ids: readonly string[], active: string): void {
@@ -266,8 +251,6 @@ export class DocumentSession {
     this.changed()
   }
 
-  // The selected layers that move as units, top of the stack first: a layer inside a
-  // selected group is left out (it goes with the group).
   get selectedTop(): string[] {
     const nodes = this.snapshot.nodes
     const chosen = nodes.filter((n) => this.selectedIds.has(n.id) || n.id === this.activeLayerId)
@@ -313,12 +296,10 @@ export class DocumentSession {
     return this.snapshot.channels ?? []
   }
 
-  // Quick Mask mode: the channel exists while it lasts (protocol §5.15).
   get quickMask(): ChannelInfo | null {
     return this.channels.find((c) => c.quick_mask) ?? null
   }
 
-  // The alpha channel paint ops target instead of the layer (only the Quick Mask for now).
   get channelTarget(): string | null {
     return this.quickMask?.id ?? null
   }
@@ -328,12 +309,9 @@ export class DocumentSession {
   }
 
   readonly channelThumbs = new Map<string, Thumb>()
-  // The composite's red, green and blue as grey thumbnails, then RGB itself.
   colorThumbs: { rgb: Thumb; r: Thumb; g: Thumb; b: Thumb } | null = null
   #channelsTimer: ReturnType<typeof setTimeout> | null = null
 
-  // Channels panel thumbnails: the composite and each alpha channel, read at a coarse
-  // level and boxed down to 64 px.
   requestChannelThumbs(): void {
     if (this.#channelsTimer || this.#closed) return
     this.#channelsTimer = setTimeout(() => {
@@ -406,8 +384,6 @@ export class DocumentSession {
     return next
   }
 
-  // Resolves once every queued commit, undo and redo has been applied (Actions playback
-  // waits on it between steps).
   idle(): Promise<void> {
     return this.#queue.then(() => undefined)
   }
@@ -528,7 +504,6 @@ export class DocumentSession {
       }
       out.push({ layer: node.id, rect: region, bytes, generation: node.mask.generation, value: node.mask.default })
     }
-    // The Quick Mask channel, shown through the same mask pages as a layer mask.
     const quick = snapshot.channels?.find((c) => c.quick_mask)
     const knownQuick = this.#layerMaskGen.get(QUICK_MASK_LAYER)
     if (!quick) {
@@ -578,9 +553,6 @@ export class DocumentSession {
     diff.report({ layer })
   }
 
-  // Whole-document golden: the display's composite (GPU shader, or the CPU tiles)
-  // against composite.read, chunk by chunk. Groups, blend modes and masks all meet
-  // here, so it catches any drift between displayProgram and composite_program.
   async verifyComposite(): Promise<number> {
     const diff = new GoldenDiff()
     const { width, height } = this.snapshot
@@ -673,13 +645,11 @@ export class DocumentSession {
     return { ms: performance.now() - t0, bytes }
   }
 
-  // A layer's own pixels over `rect` (level 0), straight RGBA rows.
   async readLayer(id: string, rect: Rect): Promise<Uint8Array> {
     const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: id, rect, level: 0 })
     return reply.bin
   }
 
-  // The composite over `rect` at display `level`, RGBA rows.
   async readComposite(rect: Rect, level: number): Promise<Uint8Array> {
     const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect, level })
     return reply.bin

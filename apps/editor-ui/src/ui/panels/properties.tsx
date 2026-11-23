@@ -6,9 +6,6 @@ import { AdjustControls } from '../adjustControls.tsx'
 import type { Adjustment, FillLayerWire, LayerNode, Rgb3 } from '../../core/types.ts'
 import { Dropdown, Icon, Panel } from '../widgets.tsx'
 
-// Properties of an adjustment layer: the same controls as the Image > Adjustments
-// dialogs, applied live through the display and committed when a gesture ends.
-// Remounted when the committed settings change (undo, another edit).
 function AdjustmentProperties({ layer }: { layer: LayerNode }) {
   const committed = adjustmentOf(layer)!
   const [adj, setAdj] = useState<Adjustment>(committed)
@@ -40,8 +37,6 @@ function AdjustmentProperties({ layer }: { layer: LayerNode }) {
   )
 }
 
-// Properties of a shape layer (Photoshop's Live Shape Properties): size, position,
-// corner radius and fill, applied with shape.update on Enter or when a field is left.
 const hex6 = (c: readonly number[]): string => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('')
 
 function parseHex6(text: string): Rgb3 | null {
@@ -51,7 +46,6 @@ function parseHex6(text: string): Rgb3 | null {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
 }
 
-// A colour: the swatch takes the foreground colour on click, the field takes hex.
 function HexColor({ value, onCommit }: { value: Rgb3; onCommit: (c: Rgb3) => void }) {
   const [text, setText] = useState(hex6(value))
   const commit = () => {
@@ -75,7 +69,6 @@ function HexColor({ value, onCommit }: { value: Rgb3; onCommit: (c: Rgb3) => voi
   )
 }
 
-// Properties of a fill layer (protocol §5.17): every change is one history step.
 function FillProperties({ layer }: { layer: LayerNode }) {
   const fill = layer.fill_layer!
   const set = (next: FillLayerWire) => {
@@ -222,7 +215,6 @@ function ShapeProperties({ layer }: { layer: LayerNode }) {
   )
 }
 
-// Photoshop's Adjustments panel: add an adjustment layer above the active layer.
 function AdjustmentsPage() {
   const doc = useDoc()
   if (!doc) return <div className="empty">No document</div>

@@ -6,11 +6,6 @@ import { BLEND_MODES, type BlendMode, type LayerStyleSpec, type Rgb3 } from '../
 import { Check, Dropdown, Field, Slider } from './widgets.tsx'
 import { useCancel, useEnter } from './dialogs/frame.tsx'
 
-// Layer > Layer Style (Photoshop's dialog, three effects): a list of effects with
-// enable boxes on the left, the selected one's settings on the right. Every change
-// previews through a commit (debounced); OK keeps the single "Layer Style" step,
-// Cancel undoes it.
-
 const hex = (c: Rgb3): string => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`
 
 function parseHex(text: string): Rgb3 | null {
@@ -72,7 +67,6 @@ function Mode({ value, onChange }: { value: BlendMode; onChange: (m: BlendMode) 
 }
 
 function EffectCheck({ id, checked, onChange }: { id: keyof LayerStyleSpec; checked: boolean; onChange: (id: keyof LayerStyleSpec, enabled: boolean) => void }) {
-  // The app's own check box (the runtime draws no native check mark).
   return (
     <span
       className={checked ? 'check-box on' : 'check-box'}
@@ -92,7 +86,6 @@ export function LayerStyleDialog() {
   const page = useApp((s) => s.stylePage)
   const [style, setStyle] = useState<LayerStyleSpec>(() => {
     const s = styleOf(layer)
-    // Opening on an effect turns it on, as in Photoshop.
     if (page !== 'blending' && !s[page].enabled) return { ...s, [page]: { ...s[page], enabled: true } }
     return s
   })

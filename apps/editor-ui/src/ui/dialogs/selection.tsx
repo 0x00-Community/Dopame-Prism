@@ -43,7 +43,6 @@ export function FeatherDialog() {
 
 const NEW_CHANNEL = '__new__'
 
-// Select > Save Selection (Photoshop's dialog: destination, then operation).
 export function SaveSelectionDialog() {
   const doc = useDoc()
   const channels = (doc?.channels ?? []).filter((c) => !c.quick_mask)
@@ -104,7 +103,6 @@ export function SaveSelectionDialog() {
   )
 }
 
-// Select > Load Selection: source channel, invert, then how it meets the current selection.
 export function LoadSelectionDialog() {
   const doc = useDoc()
   const channels = (doc?.channels ?? []).filter((c) => !c.quick_mask)
@@ -156,7 +154,6 @@ export function LoadSelectionDialog() {
   )
 }
 
-// Select > Modify > Border / Smooth / Expand / Contract (Photoshop: one number field).
 export function ModifySelectionDialog() {
   const kind = useApp((s) => s.modifyKind)
   const spec = actions.MODIFY_LABELS[kind]
@@ -192,7 +189,6 @@ export function ModifySelectionDialog() {
   )
 }
 
-// Edit > Stroke (Photoshop's dialog: Stroke, Location, Blending).
 export function StrokeSelectionDialog() {
   const fg = useApp((s) => s.fg)
   const [width, setWidth] = useState(1)
@@ -246,8 +242,6 @@ export function StrokeSelectionDialog() {
   )
 }
 
-// Select > Color Range: click the image to sample (Shift adds), fuzziness, a live
-// grey preview of what will be selected. The dialog does not block the canvas.
 export function ColorRangeDialog() {
   const doc = useDoc()
   const samples = useApp((s) => s.colorSamples)
@@ -323,9 +317,6 @@ export function ColorRangeDialog() {
   )
 }
 
-// Image > Adjustments > Replace Color: click the image to pick the colour, Fuzziness
-// widens the match (grey preview as in Color Range), Hue / Saturation / Lightness
-// change what matches. The dialog leaves the canvas clickable.
 export function ReplaceColorDialog() {
   const doc = useDoc()
   const samples = useApp((s) => s.colorSamples)

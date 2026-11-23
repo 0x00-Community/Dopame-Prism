@@ -69,7 +69,6 @@ export const MODIFY_LABELS: Record<ModifyKind, { title: string; field: string; m
   contract: { title: 'Contract Selection', field: 'Contract By:', max: 500 },
 }
 
-// Select > Modify > Border / Smooth / Expand / Contract.
 export function modifySelection(kind: ModifyKind, radius: number): void {
   if (!store.doc?.selection) return
   const label = { border: 'Border', smooth: 'Smooth', expand: 'Expand', contract: 'Contract' }[kind]
@@ -78,7 +77,6 @@ export function modifySelection(kind: ModifyKind, radius: number): void {
   })
 }
 
-// Edit > Stroke.
 export function strokeSelection(width: number, color: Rgb, location: 'inside' | 'center' | 'outside', opacity: number): void {
   const doc = store.doc
   if (!doc?.selection) return
@@ -89,7 +87,6 @@ export function strokeSelection(width: number, color: Rgb, location: 'inside' | 
 
 export type ColorRangeKind = 'sampled' | 'highlights' | 'midtones' | 'shadows'
 
-// The Color Range coverage of one pixel (protocol §5.6.2), for the dialog's preview.
 export function colorRangeValue(kind: ColorRangeKind, colors: ReadonlyArray<readonly [number, number, number]>, fuzziness: number, r: number, g: number, b: number): number {
   const clamp = (v: number) => Math.min(1, Math.max(0, v))
   if (kind !== 'sampled') {
@@ -104,7 +101,6 @@ export function colorRangeValue(kind: ColorRangeKind, colors: ReadonlyArray<read
   return clamp((fuzziness - best) / (fuzziness / 2))
 }
 
-// A click on the image while Color Range is open samples the composite (Shift adds).
 export function sampleColorRange(x: number, y: number, add: boolean): void {
   const doc = store.doc
   if (!doc || x < 0 || y < 0 || x >= doc.snapshot.width || y >= doc.snapshot.height) return
@@ -128,7 +124,6 @@ export function reselect(): void {
   if (store.doc?.canReselect) selectionOp('Reselect', 'selection.reselect', {})
 }
 
-// Q / the toolbar button / Select > Edit in Quick Mask Mode.
 export function toggleQuickMask(): void {
   const doc = store.doc
   if (!doc) return
@@ -141,7 +136,6 @@ export function toggleQuickMask(): void {
   })
 }
 
-// Select > Save Selection: a new channel, or combined into an existing one.
 export function saveSelection(target: { name: string } | { channel: string; mode: SelectionMode }): void {
   const doc = store.doc
   if (!doc || !doc.selection) return
@@ -149,7 +143,6 @@ export function saveSelection(target: { name: string } | { channel: string; mode
   void selectionOp('Save Selection', 'channel.save', args)
 }
 
-// Select > Load Selection and Cmd-click on a channel thumbnail.
 export function loadSelection(channel: string, mode: SelectionMode = 'replace', invert = false): void {
   void selectionOp('Load Selection', 'selection.load', { channel_id: channel, mode, ...(invert ? { invert } : {}) })
 }
@@ -193,8 +186,6 @@ export function selectLayerPixels(layerId: string, mode: SelectionMode = 'replac
   selectionOp('Load Selection', 'selection.from_alpha', { mode }, layerId)
 }
 
-// Quick Selection (protocol §5.6): the stroke so far, re-sent while dragging; the
-// first call is a new History step and the rest amend it.
 export function quickSelect(dabs: readonly number[], size: number, mode: 'replace' | 'add' | 'subtract' | 'intersect', first: boolean): Promise<void> {
   const doc = store.doc
   if (!doc) return Promise.resolve()
@@ -202,8 +193,6 @@ export function quickSelect(dabs: readonly number[], size: number, mode: 'replac
   return guarded(() => doc.commit('Quick Selection', [op('selection.quick', doc.activeLayerId, { size, dabs, mode, sample })], { amend: !first })).then(() => viewport.invalidate())
 }
 
-// Select > Grow / Similar: adds the adjacent (or all) pixels within the Magic Wand's
-// tolerance of the selection's colours (protocol §5.6).
 export function growSelection(similar: boolean): void {
   const doc = store.doc
   if (!doc || !doc.selection) return

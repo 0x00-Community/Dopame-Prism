@@ -3,11 +3,6 @@ import type { Adjustment } from '../core/types.ts'
 import { Check, Dropdown, Field, Slider } from './widgets.tsx'
 import { dragSession } from './drag.ts'
 
-// The controls of each adjustment kind, shared by the Image > Adjustments dialogs
-// (destructive) and the Properties panel of an adjustment layer. `onChange` fires on
-// every edit (preview); `onCommit` when a gesture ends (slider or curve released,
-// field left or Enter), which is when the Properties panel records a history step.
-
 export interface AdjustControlsProps {
   readonly adj: Adjustment
   readonly onChange: (adj: Adjustment) => void
@@ -276,7 +271,6 @@ const TONES = [
   { id: 'high', label: 'Highlights' },
 ] as const
 
-// Color Balance: Photoshop's tone radio buttons pick which three sliders show.
 function ColorBalanceControls(props: AdjustControlsProps) {
   const { adj, onChange, onCommit } = props
   const [tone, setTone] = useState<(typeof TONES)[number]['id']>('mid')
@@ -305,7 +299,6 @@ function ColorBalanceControls(props: AdjustControlsProps) {
   )
 }
 
-// Photoshop's Photo Filter presets (Filter: list) with their colours.
 const PHOTO_FILTERS: ReadonlyArray<readonly [string, number, number, number]> = [
   ['Warming Filter (85)', 236, 138, 0],
   ['Warming Filter (LBA)', 250, 150, 0],
@@ -329,7 +322,6 @@ const PHOTO_FILTERS: ReadonlyArray<readonly [string, number, number, number]> = 
   ['Underwater', 0, 194, 177],
 ]
 
-// Photo Filter: the filter (or its colour), Density and Preserve Luminosity.
 function PhotoFilterControls(props: AdjustControlsProps) {
   const { adj, onChange, onCommit } = props
   const p = adj.params
@@ -366,8 +358,6 @@ const OUTPUTS = [
   { id: 'blue', label: 'Blue' },
 ] as const
 
-// Channel Mixer: the output channel's source weights and constant; Monochrome makes
-// one grey output from the red row (Photoshop's Gray channel).
 function ChannelMixerControls(props: AdjustControlsProps) {
   const { adj, onChange, onCommit } = props
   const [output, setOutput] = useState<'red' | 'green' | 'blue'>('red')
@@ -375,7 +365,6 @@ function ChannelMixerControls(props: AdjustControlsProps) {
   const row = mono ? 'red' : output
   const total = ['r', 'g', 'b'].reduce((sum, c) => sum + (adj.params[`${row}_${c}`] ?? (row[0] === c ? 100 : 0)), 0)
   const toggle = (on: boolean) => {
-    // Photoshop starts the grey mix at 40 / 40 / 20.
     const next = { ...adj, params: { ...adj.params, monochrome: on ? 1 : 0, ...(on ? { red_r: 40, red_g: 40, red_b: 20, red_c: 0 } : {}) } }
     onChange(next)
     onCommit?.(next)
@@ -408,8 +397,6 @@ const SELECTIVE_COLORS = [
 ] as const
 type SelectiveRange = (typeof SELECTIVE_COLORS)[number]['id']
 
-// Selective Color: Colors picks the range; Cyan / Magenta / Yellow / Black change its
-// inks; Relative / Absolute is the Method.
 function SelectiveColorControls(props: AdjustControlsProps) {
   const { adj, onChange, onCommit } = props
   const [range, setRange] = useState<SelectiveRange>('reds')
@@ -437,7 +424,6 @@ function SelectiveColorControls(props: AdjustControlsProps) {
 
 const hex = (r: number, g: number, b: number) => `rgb(${r}, ${g}, ${b})`
 
-// Gradient Map: the gradient (foreground to background by default) and Reverse.
 function GradientMapControls({ adj, onChange, onCommit }: AdjustControlsProps) {
   const [reversed, setReversed] = useState(false)
   const p = adj.params

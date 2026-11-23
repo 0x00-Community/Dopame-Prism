@@ -7,7 +7,6 @@ import { Check, Dropdown, Field, ImageCanvas, Slider } from '../widgets.tsx'
 import { patternThumb } from '../../core/patterns.ts'
 import { useEnter, useCancel, close } from './frame.tsx'
 
-// Edit > Fill… (Photoshop's dialog: Contents, Opacity; other blending modes are not in v1).
 export function FillDialog() {
   const [contents, setContents] = useState<'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern'>('fg')
   const [opacity, setOpacity] = useState(100)
@@ -68,7 +67,6 @@ export function FillDialog() {
   )
 }
 
-// Edit > Fade: Opacity and Mode for the last step's result; previews through commits.
 export function FadeDialog() {
   const [target] = useState(() => actions.fadeTarget())
   const [opacity, setOpacity] = useState(100)
@@ -136,7 +134,6 @@ export function FadeDialog() {
   )
 }
 
-// View > New Guide… (orientation, position in px).
 export function NewGuideDialog() {
   const [axis, setAxis] = useState<'h' | 'v'>('h')
   const [text, setText] = useState('0')

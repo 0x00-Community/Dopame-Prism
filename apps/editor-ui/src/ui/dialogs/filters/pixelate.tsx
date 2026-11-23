@@ -5,8 +5,6 @@ import { Field, Slider } from '../../widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
 
-// Filter > Pixelate > Mosaic (protocol §5.11): square cells of Cell Size from the
-// canvas origin, each the mean of its pixels.
 export function MosaicDialog() {
   const [cell, setCell] = useState(8)
   const [preview, setPreview] = useState(true)
@@ -22,8 +20,6 @@ export function MosaicDialog() {
   )
 }
 
-// Filter > Pixelate > Crystallize / Pointillize (protocol §5.11): cells of Cell Size;
-// Pointillize paints the gaps between its dots with the background colour.
 function CellFilterDialog({ kind, title, initial }: { kind: 'crystallize' | 'pointillize'; title: string; initial: number }) {
   const [cell, setCell] = useState(initial)
   const [preview, setPreview] = useState(true)

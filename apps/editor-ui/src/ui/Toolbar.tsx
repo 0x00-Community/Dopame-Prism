@@ -75,7 +75,6 @@ export function Toolbar() {
   )
 }
 
-// Below the color chips, as in Photoshop: toggles Quick Mask mode (Q).
 function QuickMaskButton() {
   const on = !!useDoc()?.quickMask
   return (

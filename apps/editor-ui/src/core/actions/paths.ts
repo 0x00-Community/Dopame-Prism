@@ -7,8 +7,6 @@ import { viewport, guarded, channelArg } from './internal.ts'
 import { guardLayer } from './guard.ts'
 import { selectionOp } from './selection.ts'
 
-// The Pen tool places an anchor in the active path's open subpath, starting a Work
-// Path (or a new subpath) when there is none; `close` joins it to its first anchor.
 export function penAnchor(x: number, y: number, handle: { x: number; y: number } | null, close: boolean): void {
   const doc = store.doc
   if (!doc) return
@@ -41,14 +39,12 @@ export function penAnchor(x: number, y: number, handle: { x: number; y: number }
   })
 }
 
-// Path Selection / Direct Selection: commit an edited geometry.
 export function editPath(id: string, subpaths: readonly Subpath[], label: string): void {
   const doc = store.doc
   if (!doc) return
   void guarded(() => doc.commit(label, [op('path.set', '', { path_id: id, subpaths })])).then(() => viewport.invalidate())
 }
 
-// Delete with the Direct Selection tool: remove the selected anchor.
 export function deletePathAnchor(): void {
   const doc = store.doc
   const path = doc ? pathOf(doc.snapshot.paths, store.state.activePath) : null
@@ -60,7 +56,6 @@ export function deletePathAnchor(): void {
   editPath(path.id, subpaths, 'Delete Anchor Point')
 }
 
-// Enter / Escape with the Pen tool: leave the open subpath as it is.
 export function penFinish(): void {
   store.set({ penSubpath: null })
 }
@@ -69,7 +64,6 @@ export function selectPath(id: string | null): void {
   store.set({ activePath: id, penSubpath: null, pathAnchor: null })
 }
 
-// Cmd-Enter and the Paths panel's "Load path as a selection" (Shift adds, Option subtracts).
 export function selectionFromPath(id = store.state.activePath, mode: SelectionMode = 'replace'): void {
   const doc = store.doc
   if (!doc || !id) return
@@ -83,7 +77,6 @@ export function fillPath(id = store.state.activePath): void {
   void guarded(() => doc.commit('Fill Path', [op('path.fill', layer.id, { path_id: id, color: [...store.state.fg, 255] })]))
 }
 
-// Stroke Path with the brush: dabs along the flattened path at the brush's spacing.
 export function strokePath(id = store.state.activePath): void {
   const doc = store.doc
   const path = doc ? pathOf(doc.snapshot.paths, id) : null
@@ -101,7 +94,6 @@ export function strokePath(id = store.state.activePath): void {
   void guarded(() => doc.commit('Stroke Path', [op('stroke.apply', layer.id, args)]))
 }
 
-// Paths panel "Make work path from selection" (tolerance 2 px, Photoshop's default).
 export function pathFromSelection(tolerance = 2): void {
   const doc = store.doc
   if (!doc?.selection) return

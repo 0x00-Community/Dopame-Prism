@@ -85,8 +85,6 @@ export function Rulers({ point }: { point: { x: number; y: number } | null }) {
     draw(left.current, false, viewport.height, doc.view.zoom, doc.view.panY, point?.y ?? null)
   })
   if (!doc) return null
-  // Dragging out of a ruler makes a guide (top ruler: horizontal, left: vertical); it
-  // is kept if released over the view, past the ruler.
   const dragGuide = (axis: 'h' | 'v') => (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return
     const wrap = e.currentTarget.parentElement

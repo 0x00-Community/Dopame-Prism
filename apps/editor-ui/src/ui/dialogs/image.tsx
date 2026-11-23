@@ -20,7 +20,6 @@ export function digits(value: string): number {
   return Number(value.replace(/[^\d]/g, '')) || 0
 }
 
-// Image > Trim… (Photoshop's dialog).
 export function TrimDialog() {
   const [basis, setBasis] = useState<'transparent' | 'topLeft' | 'bottomRight'>('topLeft')
   const [sides, setSides] = useState({ top: true, bottom: true, left: true, right: true })

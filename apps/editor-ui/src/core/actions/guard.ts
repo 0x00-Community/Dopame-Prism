@@ -10,7 +10,6 @@ export interface LayerGuard {
   readonly hidden?: string
   readonly text?: string
   readonly mask?: string
-  // refuse when any of these locks applies (own or a containing group's); `verb` completes "Could not …"
   readonly locks?: { readonly verb: string; readonly refuse: readonly LockName[] }
 }
 
@@ -21,9 +20,7 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
     store.set({ status })
     return null
   }
-  // In Quick Mask mode paint goes to the channel, whatever the layer is.
   if (doc.channelTarget) return guard.mask ? refuse('This command does not work in Quick Mask mode yet.') : layer
-  // A group's mask paints like any mask; the group itself has no pixels.
   if (guard.group && isGroup(layer) && !doc.maskTarget) return refuse(`Could not ${guard.group} because the target layer is a group.`)
   if (guard.group && isAdjustment(layer) && !doc.maskTarget) return refuse(`Could not ${guard.group} because the target layer is an adjustment layer.`)
   if (guard.hidden && !layer.visible) return refuse(`Could not ${guard.hidden} because the target layer is hidden.`)
@@ -62,7 +59,6 @@ export function commitStroke(doc: DocumentSession, layerId: string, stroke: Stro
     return
   }
   const args = { ...stroke, color: [...stroke.color], ...(onMask ? ({ channel: 'mask' } as const) : {}) }
-  // The Healing Brush previews as a clone and Smudge on the GPU; the worker's pixels replace them.
   if (stroke.tool === 'heal' || stroke.tool === 'spot_heal' || stroke.tool === 'smudge') {
     void guarded(() => doc.commit(label, [op('stroke.apply', layerId, args)]))
     return

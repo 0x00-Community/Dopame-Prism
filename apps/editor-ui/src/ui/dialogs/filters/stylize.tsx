@@ -5,7 +5,6 @@ import { Check, Field, Slider } from '../../widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
 
-// Filter > Stylize > Emboss (protocol §5.11): grey relief lit from Angle.
 export function EmbossDialog() {
   const [angle, setAngle] = useState(135)
   const [height, setHeight] = useState(3)
@@ -29,8 +28,6 @@ export function EmbossDialog() {
   )
 }
 
-// Filter > Stylize > Tiles (protocol §5.11): square tiles shifted at random; the gaps
-// show the background colour.
 export function TilesDialog() {
   const [count, setCount] = useState(10)
   const [maxOffset, setMaxOffset] = useState(10)
@@ -52,8 +49,6 @@ export function TilesDialog() {
   )
 }
 
-// Filter > Stylize > Trace Contour (protocol §5.11): thin lines where each channel
-// crosses Level, on the Lower or Upper side.
 export function TraceContourDialog() {
   const [level, setLevel] = useState(128)
   const [edge, setEdge] = useState<'lower' | 'upper'>('lower')
@@ -73,7 +68,6 @@ export function TraceContourDialog() {
   )
 }
 
-// Filter > Stylize > Wind (protocol §5.11): bright pixels streak downwind.
 export function WindDialog() {
   const [method, setMethod] = useState<'wind' | 'blast'>('wind')
   const [from, setFrom] = useState<'left' | 'right'>('right')

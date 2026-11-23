@@ -35,8 +35,6 @@ export function applyAdjust(adj: Adjustment): void {
   void commitLocal(doc, ADJUST_LABELS[adj.kind], [op('adjust.apply', layer.id, adjustArgs(adj))], layer.id).finally(() => viewport.invalidate())
 }
 
-// Image > Auto Tone / Auto Contrast / Auto Color and Adjustments > Equalize: computed by
-// the worker from the layer's histogram (protocol §5.7), applied at once as in Photoshop.
 export function autoAdjust(mode: 'tone' | 'contrast' | 'color' | 'equalize'): void {
   const doc = store.doc
   if (!doc) return

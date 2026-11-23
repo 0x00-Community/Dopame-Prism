@@ -1,8 +1,6 @@
 import * as actions from '../../core/actions.ts'
 import { store, useApp } from '../../core/store.ts'
 
-// The Ruler tool's readout (Photoshop's options bar): start point, width / height,
-// angle and length; Straighten Layer levels the measured line.
 export function RulerOptions() {
   const r = useApp((s) => s.ruler)
   const dx = r ? r.x1 - r.x0 : 0

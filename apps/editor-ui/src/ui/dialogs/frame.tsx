@@ -15,8 +15,6 @@ export function useEnter(run: () => void): void {
   }, [])
 }
 
-// Escape runs the open dialog's Cancel when it has one, so a dialog that previews
-// through history steps (Layer Style, Fade) undoes them instead of keeping them.
 let dialogCancel: (() => void) | null = null
 
 export function useCancel(run: () => void): void {
@@ -40,7 +38,6 @@ export function close(): void {
   store.set({ dialog: null })
 }
 
-// A column of radio buttons (Photoshop's "Operation" groups).
 export function Radios<T extends string>({ value, options, onChange }: { value: T; options: readonly { id: T; label: string; disabled?: boolean }[]; onChange: (v: T) => void }) {
   return (
     <div className="radios">

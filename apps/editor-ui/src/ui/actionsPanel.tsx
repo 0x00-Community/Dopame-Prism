@@ -1,7 +1,3 @@
-// Window > Actions: Photoshop's Actions panel (the History panel's second tab). Rows are
-// sets, actions and steps with a check column that turns steps on and off; an
-// expanded step lists its settings. The footer is Stop, Record, Play, New Set, New
-// Action and Delete, as in Photoshop.
 import { useEffect, useRef, useState } from 'react'
 import * as macros from '../core/macros.ts'
 import { store, useApp } from '../core/store.ts'
@@ -21,7 +17,6 @@ export function ActionsPage() {
   const busy = recording !== null || playing !== null
   const canPlay = !busy && macros.findMacro(selection) !== null
   const listRef = useRef<HTMLDivElement>(null)
-  // Keep the selected row (the step being played) in view.
   useEffect(() => {
     const list = listRef.current
     const row = list?.querySelector('.macro-row.active')
@@ -120,7 +115,6 @@ export function ActionsPage() {
   )
 }
 
-// Actions panel > Create new action: name it, then Record starts recording at once.
 export function NewActionDialog() {
   const sets = useApp((s) => s.macros)
   const selection = useApp((s) => s.macroSelection)

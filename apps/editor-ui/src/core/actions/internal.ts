@@ -13,7 +13,6 @@ function report(error: unknown): void {
   store.set({ status: message })
 }
 
-// On the mask only "lock all" applies; on pixels, the listed locks.
 export function lockRefusal(doc: DocumentSession, id: string, refuse: readonly LockName[]): boolean {
   const locks = effectiveLocks(doc.layers, id)
   if (doc.channelTarget) return false
@@ -22,7 +21,6 @@ export function lockRefusal(doc: DocumentSession, id: string, refuse: readonly L
   return refuse.some((k) => (k === 'position' ? positionLocked(doc.layers, id) : locks[k]))
 }
 
-// For commands that bypass guardLayer: shows Photoshop's message and returns true when refused.
 export function lockBlocks(doc: DocumentSession, refuse: readonly LockName[], verb: string): boolean {
   const id = doc.activeLayerId
   if (!id || !lockRefusal(doc, id, refuse)) return false
@@ -53,7 +51,6 @@ export function layerIndex(doc: DocumentSession, id: string): number {
   return doc.layers.findIndex((l) => l.id === id)
 }
 
-// The top-level nodes, top of the stack first (a group stands for its contents).
 export function topLevel(doc: DocumentSession): LayerNode[] {
   return doc.layers.filter((n) => !n.parent_id).reverse()
 }

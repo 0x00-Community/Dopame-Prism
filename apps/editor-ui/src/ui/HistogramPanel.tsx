@@ -17,9 +17,6 @@ type Bins = { r: Uint32Array; g: Uint32Array; b: Uint32Array; l: Uint32Array; le
 
 const MAX_PIXELS = 1 << 20
 
-// Photoshop's Histogram panel (Expanded View): the image's histogram per channel with
-// its statistics, from the composite at a level of at most about a million pixels
-// (Photoshop's "cached data" when the level is above 0).
 export function HistogramPanel() {
   const doc = useDoc()
   const [channel, setChannel] = useState<Channel>('rgb')
@@ -98,7 +95,6 @@ export function HistogramPanel() {
   })
 
   if (!doc) return <Panel id="histogram" tabs={['Histogram']} pages={[<div key="none" className="empty">No document</div>]} />
-  // Statistics of the shown channel (RGB / Colors: the luminosity, as Photoshop's RGB mean is close to it).
   const stats = (() => {
     if (!bins) return null
     const data = channel === 'red' ? bins.r : channel === 'green' ? bins.g : channel === 'blue' ? bins.b : bins.l

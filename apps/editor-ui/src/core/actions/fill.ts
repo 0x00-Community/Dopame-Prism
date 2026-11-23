@@ -4,7 +4,6 @@ import { recordStep } from '../macroStore.ts'
 import { op } from '../ops.ts'
 import { lockBlocks, guarded, channelArg } from './internal.ts'
 
-// Edit > Fill… (Shift+F5): Photoshop's Contents choices at an opacity, through fill.apply.
 export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern', opacity: number, patternId?: string): void {
   const doc = store.doc
   if (!doc) return
@@ -28,8 +27,6 @@ export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'p
   void guarded(() => doc.commit('Fill', [op('fill.apply', doc.activeLayerId, { color: [c[0], c[1], c[2], alpha], ...channelArg(doc) })]))
 }
 
-// Edit > Define Pattern: the composite inside a rectangular selection (or the whole
-// canvas) becomes a pattern preset, as Photoshop does.
 export async function definePattern(): Promise<void> {
   const doc = store.doc
   if (!doc) return

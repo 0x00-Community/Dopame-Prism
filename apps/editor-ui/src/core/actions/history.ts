@@ -13,9 +13,6 @@ export function redo(): void {
   if (doc) void guarded(() => doc.redo())
 }
 
-// Edit > Fade (⇧⌘F): the last History step's result faded toward the state before it
-// (protocol §5.15). Previews commit "Fade <step>" and amend it, so the dialog leaves
-// one step, or none after Cancel (which undoes it).
 export function fadeTarget(): { step: number; label: string; layer: string } | null {
   const doc = store.doc
   if (!doc || doc.historyCursor < 1) return null

@@ -6,7 +6,6 @@ const STORAGE_KEY = 'dopame-ps.actions.v1'
 let nextId = 1
 export const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(nextId++).toString(36)}`
 
-// True while playing, so the replayed commands do not record themselves again.
 let replaying = false
 
 export function setReplaying(on: boolean): void {
@@ -21,7 +20,6 @@ function step(label: string, cmd: MacroCommand): MacroStep {
   return { id: newId('s'), label, enabled: true, expanded: false, cmd }
 }
 
-// Photoshop ships a Default Actions set; these two use only commands this editor records.
 function defaultSets(): MacroSet[] {
   return [
     {
@@ -53,8 +51,6 @@ function defaultSets(): MacroSet[] {
   ]
 }
 
-// Sets live in the page's localStorage (the first page setting that persists). A
-// storage that throws or holds something unreadable falls back to the defaults.
 export function loadMacros(): void {
   let sets: MacroSet[] | null = null
   try {
@@ -71,7 +67,6 @@ function save(sets: readonly MacroSet[]): void {
   try {
     globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(sets))
   } catch {
-    // Not persisted; the sets still work for this session.
   }
 }
 
@@ -91,7 +86,6 @@ export function findMacro(sel: MacroSelection | null): { set: MacroSet; macro: M
   return set && macro ? { set, macro } : null
 }
 
-// Called by each recordable command in core/actions.ts once it is going to commit.
 export function recordStep(label: string, cmd: MacroCommand): void {
   const id = store.state.macroRecording
   if (!id || replaying) return

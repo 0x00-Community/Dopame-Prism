@@ -39,7 +39,6 @@ const T = {
   dodge: { id: 'dodge', icon: 'sunDim', label: 'Dodge Tool', key: 'O' },
   burn: { id: 'burn', icon: 'flame', label: 'Burn Tool', key: 'O' },
   sponge: { id: 'sponge', icon: 'blend', label: 'Sponge Tool', key: 'O' },
-  // Photoshop gives the Blur group no default shortcut.
   blur: { id: 'blur', icon: 'droplet', label: 'Blur Tool', key: '' },
   sharpen: { id: 'sharpen', icon: 'triangle', label: 'Sharpen Tool', key: '' },
   smudge: { id: 'smudge', icon: 'pointer', label: 'Smudge Tool', key: '' },

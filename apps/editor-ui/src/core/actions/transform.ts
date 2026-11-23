@@ -9,9 +9,6 @@ import type { LockName } from '../types.ts'
 import { viewport, guarded, backgroundFill } from './internal.ts'
 import { guardLayer } from './guard.ts'
 
-// Edit > Transform > Rotate / Flip: exact quarter turns and flips of the layer (or of
-// the selected pixels) about the centre of its bounds, rounded so pixel centres land
-// on pixel centres; sampled nearest, so no pixel changes value.
 export function transformPreset(kind: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v'): void {
   const doc = store.doc
   if (!doc) return
@@ -48,7 +45,6 @@ export function beginTransform(): void {
     store.set({ status: 'Could not use Free Transform because the layer is empty.' })
     return
   }
-  // With a selection only the selected pixels transform (a shape layer ignores it).
   const sel = doc.selection && !layer.shape ? doc.selection : null
   const bounds = sel ? intersect(sel, layer.bounds) : { ...layer.bounds }
   if (bounds.w <= 0 || bounds.h <= 0) {
@@ -60,8 +56,6 @@ export function beginTransform(): void {
   viewport.invalidate()
 }
 
-// Select > Transform Selection: the Free Transform box on the selection; the ants
-// follow live (the display's selection matrix) and the commit moves only the selection.
 export function beginTransformSelection(): void {
   const doc = store.doc
   const sel = doc?.selection
@@ -78,15 +72,12 @@ function clearTransformPreview(doc: DocumentSession, current: { readonly layerId
 
 type TransformState = NonNullable<typeof store.state.transform>
 
-// The Free Transform's map: the quad's homography once there is one (null when the
-// quad is degenerate), else the parts' affine matrix.
 export function transformHomography(t: TransformState): Homography | null {
   if (t.quad) return homography(rectQuad(t.bounds), t.quad)
   const m = forward(t)
   return [m[0], m[2], m[4], m[1], m[3], m[5], 0, 0, 1]
 }
 
-// The affine matrix when the map is one (a parallelogram quad, or no quad).
 export function transformAffine(t: TransformState): Affine | null {
   if (!t.quad) return forward(t)
   const h = transformHomography(t)
@@ -94,7 +85,7 @@ export function transformAffine(t: TransformState): Affine | null {
 }
 
 function previewTransform(doc: DocumentSession, next: TransformState): void {
-  if (next.outline) return // the frame reads the matrix from the store
+  if (next.outline) return
   const affine = transformAffine(next)
   if (next.selection) {
     const inverse = affine ? invert(affine) : null
@@ -116,7 +107,6 @@ export function updateTransform(parts: TransformParts): void {
   viewport.invalidate()
 }
 
-// Skew / Distort / Perspective edits: the box becomes (or stays) a quadrilateral.
 export function updateQuad(quad: Quad): void {
   const doc = store.doc
   const current = store.state.transform
@@ -128,8 +118,6 @@ export function updateQuad(quad: Quad): void {
   viewport.invalidate()
 }
 
-// Edit > Transform > Scale / Rotate / Skew / Distort / Perspective: Free Transform in
-// that mode (Scale and Rotate are the plain box).
 export function transformMode(mode: QuadMode | null): void {
   if (!store.state.transform) beginTransform()
   const current = store.state.transform
@@ -170,7 +158,6 @@ export function commitTransform(): void {
     return
   }
   const fill = current.selection ? backgroundFill(doc, current.layerId) : null
-  // A non-affine quad sends the 3x3 matrix (protocol §5.5).
   const matrix = affine ? [...m] : [...h!]
   const label = current.mode === 'skew' ? 'Skew' : current.mode === 'distort' ? 'Distort' : current.mode === 'perspective' ? 'Perspective' : 'Free Transform'
   void guarded(() =>
@@ -183,9 +170,6 @@ export function commitTransform(): void {
   })
 }
 
-// Ruler tool > Straighten Layer: rotates the active layer about the canvas centre so
-// the measured line becomes horizontal (vertical when it is steeper than 45°), as
-// Photoshop does, with a bicubic layer.transform.
 export function straightenLayer(): void {
   const doc = store.doc
   const r = store.state.ruler

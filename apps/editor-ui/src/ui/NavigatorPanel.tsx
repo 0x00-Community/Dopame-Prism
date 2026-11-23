@@ -7,8 +7,6 @@ const BOX_W = 220
 const BOX_H = 150
 const MAX_LEVEL = 4
 
-// Photoshop's Navigator: the image as a thumbnail with the visible area outlined in
-// red; drag the box (or click) to scroll, the slider zooms.
 export function NavigatorPanel() {
   const doc = useDoc()
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -16,7 +14,6 @@ export function NavigatorPanel() {
   const [view, setView] = useState({ zoom: 1, panX: 0, panY: 0, vw: 1, vh: 1 })
   const version = doc?.version ?? 0
 
-  // The composite at the coarsest level that still covers the box, re-read after edits.
   useEffect(() => {
     if (!doc) return
     let cancelled = false
@@ -40,7 +37,6 @@ export function NavigatorPanel() {
     }
   }, [doc, version])
 
-  // The view moves without a document change, so follow it.
   useEffect(() => {
     if (!doc) return
     const id = setInterval(() => {
@@ -82,7 +78,6 @@ export function NavigatorPanel() {
   })
 
   if (!doc) return <Panel id="navigator" tabs={['Navigator']} pages={[<div key="none" className="empty">No document</div>]} />
-  // Centre the view on the thumbnail point under the pointer.
   const scrollTo = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!thumb) return
     const r = e.currentTarget.getBoundingClientRect()

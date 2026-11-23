@@ -1,6 +1,3 @@
-// Gradient tool types and presets (protocol §5.2). The t formulas mirror the
-// worker's gradient.apply so the options-bar thumbnails show what a drag paints.
-
 import type { Rgb3 } from './types.ts'
 
 export type GradientKind = 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond'
@@ -23,7 +20,6 @@ export const GRADIENT_PRESETS: ReadonlyArray<readonly [GradientPreset, string]> 
 
 export type Stop = readonly [number, number, number, number]
 
-// The two stops a preset resolves to for the current colors; Reverse swaps them.
 export function gradientStops(preset: GradientPreset, reverse: boolean, fg: Rgb3, bg: Rgb3): readonly [Stop, Stop] {
   const stops: readonly [Stop, Stop] =
     preset === 'fg-transparent'
@@ -34,7 +30,6 @@ export function gradientStops(preset: GradientPreset, reverse: boolean, fg: Rgb3
   return reverse ? [stops[1], stops[0]] : stops
 }
 
-// t at offset (qx, qy) from the start point for a drag vector (dx, dy).
 export function gradientT(kind: GradientKind, qx: number, qy: number, dx: number, dy: number): number {
   const len2 = dx * dx + dy * dy
   let t: number
@@ -61,9 +56,6 @@ export function gradientT(kind: GradientKind, qx: number, qy: number, dx: number
   return Math.min(Math.max(t, 0), 1)
 }
 
-// RGBA pixels of a w x h swatch, composited over a light checkerboard so a
-// transparent stop reads as transparent. With `kind` the swatch shows that
-// type dragged from the centre (Linear and Reflected from the left / centre).
 export function gradientSwatch(w: number, h: number, from: Stop, to: Stop, kind: GradientKind | null): Uint8ClampedArray {
   const data = new Uint8ClampedArray(w * h * 4)
   const centred = kind !== null && kind !== 'linear'

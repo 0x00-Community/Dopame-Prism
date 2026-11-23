@@ -24,7 +24,6 @@ export function newDocument(name: string, width: number, height: number, backgro
   }) as Promise<void>
 }
 
-// Image > Duplicate: a copy of the document with all its layers, as a new tab.
 export function duplicateDocument(): Promise<void> {
   const doc = store.doc
   if (!doc) return Promise.resolve()

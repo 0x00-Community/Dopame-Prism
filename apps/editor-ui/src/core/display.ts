@@ -13,15 +13,11 @@ export interface LayerDisplayMeta {
   readonly mode: number
   readonly mask: 0 | 1 | 2
   readonly maskValue: number
-  // 'quickmask': the Quick Mask channel shown as Photoshop's red overlay (mask pages only)
   readonly op?: 'layer' | 'begin' | 'end' | 'adjust' | 'quickmask'
   readonly isolated?: boolean
-  // a clipped layer's entry: blended source-atop (keeps the clipping group's alpha)
   readonly atop?: boolean
   readonly adjust?: Adjustment
-  // Color Overlay, applied to the layer's pixels in the shader (protocol §5.12)
   readonly overlay?: { readonly color: readonly [number, number, number]; readonly opacity: number; readonly mode: number }
-  // Gradient Overlay (applied before `overlay`): see gradientMeta in layerTree.ts.
   readonly gradient?: {
     readonly from: readonly [number, number, number]
     readonly to: readonly [number, number, number]
@@ -37,7 +33,6 @@ export interface FloatMove {
   readonly dx: number
   readonly dy: number
   readonly fill: readonly [number, number, number, number] | null
-  // Free Transform of the selection: the inverse matrix [a, b, c, d, e, f] (dx, dy unused).
   readonly inverse?: readonly number[]
 }
 
@@ -48,7 +43,6 @@ export interface ViewState {
   readonly dpr: number
   readonly selectionOffset: readonly [number, number]
   readonly hideSelection?: boolean
-  // Select > Transform Selection: the ants drawn through this inverse matrix.
   readonly selectionInverse?: readonly number[] | null
   readonly cursor: { x: number; y: number; radius: number; angle?: number; roundness?: number } | null
   readonly line: { x0: number; y0: number; x1: number; y1: number } | null

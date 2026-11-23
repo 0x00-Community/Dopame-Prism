@@ -5,8 +5,6 @@ import type { Rgba } from '../types.ts'
 import { viewport, guarded } from './internal.ts'
 import { fit } from './view.ts'
 
-// Image > Trim…: the canvas cropped to what differs from transparency or from a corner
-// pixel's colour, on the chosen sides (read from the composite).
 export async function trimImage(basis: 'transparent' | 'topLeft' | 'bottomRight', sides: { top: boolean; bottom: boolean; left: boolean; right: boolean }): Promise<void> {
   const doc = store.doc
   if (!doc) return
@@ -82,7 +80,6 @@ export function resizeCanvas(width: number, height: number, anchor: readonly [nu
   void guarded(() => doc.commit('Canvas Size', [op('canvas.resize', '', { width, height, anchor: [anchor[0], anchor[1]], ...(fill ? { fill } : {}) })]))
 }
 
-// Image > Image Rotation (protocol §5.19): the whole canvas, losslessly.
 export function rotateImage(rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v'): void {
   const doc = store.doc
   if (!doc) return
@@ -91,7 +88,6 @@ export function rotateImage(rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'fli
   void guarded(() => doc.commit(labels[rotation], [op('image.rotate', '', { rotation })])).then(() => fit())
 }
 
-// Image > Crop: the canvas cropped to the selection's bounds.
 export function cropToSelection(): void {
   const doc = store.doc
   const sel = doc?.selection

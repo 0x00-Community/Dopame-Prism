@@ -2,15 +2,8 @@ import { adjustmentOf } from './adjustments.ts'
 import type { LayerDisplayMeta } from './display.ts'
 import { BLEND_INDEX, type Adjustment, type LayerLocks, type LayerNode, type LayerStyleSpec, type LockName, type Rect } from './types.ts'
 
-// The snapshot lists layers bottom to top. A group header sits directly above its
-// contiguous subtree and every node names its parent, so the tree is implicit in
-// the flat order. These helpers derive the panel rows, drag targets and the GPU
-// composite program from that list without the session or the panel duplicating
-// tree walks.
-
 export const isGroup = (n: LayerNode): boolean => n.kind === 'group'
 export const isAdjustment = (n: LayerNode): boolean => n.kind === 'adjustment'
-// Raster and type layers; groups and adjustment layers have no pixels.
 export const ownsPixels = (n: LayerNode): boolean => !isGroup(n) && !isAdjustment(n)
 
 function lookup(nodes: readonly LayerNode[]): Map<string, number> {
@@ -27,8 +20,6 @@ export function isInside(nodes: readonly LayerNode[], id: string, ancestor: stri
   return false
 }
 
-// The pixel layers a move of `id` carries along: the layer itself, or every
-// non-group layer inside a group.
 export function pixelSubtree(nodes: readonly LayerNode[], id: string): string[] {
   const node = nodes.find((n) => n.id === id)
   if (!node) return []
@@ -36,13 +27,10 @@ export function pixelSubtree(nodes: readonly LayerNode[], id: string): string[] 
   return nodes.filter((n) => !isGroup(n) && isInside(nodes, n.id, id)).map((n) => n.id)
 }
 
-// The display pseudo-layer that shows the Quick Mask channel (protocol §5.15).
 export const QUICK_MASK_LAYER = '::quickmask'
 
 export const NO_LOCKS: LayerLocks = { transparent: false, pixels: false, position: false, all: false }
 
-// A layer's locks as the worker applies them (protocol §5.14): its own or any
-// containing group's, with `all` implying the other three.
 export function effectiveLocks(nodes: readonly LayerNode[], id: string): LayerLocks {
   const index = lookup(nodes)
   const out = { ...NO_LOCKS }
@@ -55,17 +43,11 @@ export function effectiveLocks(nodes: readonly LayerNode[], id: string): LayerLo
   return out
 }
 
-// Whether moving `id` is refused: its position is locked, or (for a group) that of
-// any layer inside it.
 export function positionLocked(nodes: readonly LayerNode[], id: string): boolean {
   if (effectiveLocks(nodes, id).position) return true
   return nodes.some((n) => isInside(nodes, n.id, id) && effectiveLocks(nodes, n.id).position)
 }
 
-// Layer styles (protocol §5.12): the worker derives a shadow and a stroke raster per
-// styled layer; the display shows them as pseudo-layers `<id>::shadow` / `<id>::stroke`
-// read with layer.read's `channel`. Color and Gradient Overlay are applied in the
-// shader instead.
 export type EffectChannel = 'shadow' | 'stroke' | 'glow' | 'inner' | 'inner_glow' | 'satin' | 'bevel_highlight' | 'bevel_shadow'
 const EFFECT_CHANNELS: readonly string[] = ['shadow', 'stroke', 'glow', 'inner', 'inner_glow', 'satin', 'bevel_highlight', 'bevel_shadow']
 
@@ -78,8 +60,6 @@ export function parseEffectId(id: string): { layer: string; channel: EffectChann
   return EFFECT_CHANNELS.includes(channel) ? { layer: id.slice(0, at), channel: channel as EffectChannel } : null
 }
 
-// Gradient Overlay for the shader (protocol §5.12, the worker's gradient_position):
-// linear t = dot(p, line.xy) + line.z; radial t = |p - line.xy| * line.z.
 export function gradientMeta(g: LayerStyleSpec['gradient_overlay'], b: Rect): NonNullable<LayerDisplayMeta['gradient']> {
   const cx = b.x + b.w / 2
   const cy = b.y + b.h / 2
@@ -104,8 +84,6 @@ export function activeStyle(n: LayerNode): LayerStyleSpec | null {
   return s.drop_shadow.enabled || s.stroke.enabled || s.color_overlay.enabled || s.outer_glow?.enabled || s.inner_shadow?.enabled || s.inner_glow?.enabled || s.gradient_overlay?.enabled || s.bevel_emboss?.enabled || s.satin?.enabled ? s : null
 }
 
-// The effect pseudo-layers of a document with where their pixels can be: the layer's
-// bounds grown by how far the effect reaches.
 export function effectLayers(nodes: readonly LayerNode[], width: number, height: number): Array<{ id: string; bounds: Rect | null }> {
   const out: Array<{ id: string; bounds: Rect | null }> = []
   const grow = (b: Rect, m: number): Rect | null => {
@@ -138,7 +116,6 @@ export interface TreeRow {
   readonly children: number
 }
 
-// Panel rows, top first, skipping the contents of collapsed groups.
 export function treeRows(nodes: readonly LayerNode[], collapsed: ReadonlySet<string>): TreeRow[] {
   const index = lookup(nodes)
   const depth = (n: LayerNode): number => {
@@ -170,10 +147,6 @@ export interface DropPlan {
   readonly index: number
 }
 
-// Where a dragged layer lands when released on `target` in `zone`, as layer.move
-// arguments: `index` counts the new parent's children bottom to top after the
-// dragged subtree has been taken out. Returns null for a drop that changes nothing
-// or would put a group inside itself.
 export function planDrop(nodes: readonly LayerNode[], dragId: string, target: TreeRow, zone: DropZone, collapsed: ReadonlySet<string>): DropPlan | null {
   const t = target.node
   if (t.id === dragId || isInside(nodes, t.id, dragId)) return null
@@ -192,10 +165,6 @@ export function planDrop(nodes: readonly LayerNode[], dragId: string, target: Tr
   return plan.parent === drag.parent_id && plan.index === was ? null : plan
 }
 
-// The display program: layers bottom to top with begin/end markers around each
-// visible group. Mirrors composite_program in the worker (layer_tree.cpp) so the
-// GPU and CPU displays composite groups exactly like composite.read. `adjusting`
-// overrides an adjustment layer's parameters while the Properties panel edits them.
 export function displayProgram(nodes: readonly LayerNode[], adjusting?: ReadonlyMap<string, Adjustment>): LayerDisplayMeta[] {
   const index = lookup(nodes)
   const inside = (i: number, group: string): boolean => {
@@ -222,9 +191,6 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     while (start > 0 && inside(start - 1, n.id)) start--
     begins.set(start, [...(begins.get(start) ?? []), i])
   })
-  // Clipping groups, as the worker's composite_program: an unclipped base and the
-  // clipped siblings right above it composite as an isolated group with the base's mode
-  // and opacity; the base draws at Normal, the clipped layers source-atop.
   const baseOf = new Map<number, number>()
   const runEnd = new Map<number, number>()
   const siblings = new Map<string | null, number[]>()
@@ -275,11 +241,9 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     }
     const isBase = runEnd.has(i)
     if (isGroup(n)) {
-      // The end carries the group's id so its mask pages (keyed by layer id) resolve.
       out.push({ id: n.id, visible: true, opacity: isBase ? 1 : n.opacity, mode: isBase ? 0 : mode(n), mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0, maskValue: n.mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase })
       return
     }
-    // A clipping base's opacity and mode go to its clipping group instead.
     const layerOpacity = isBase ? 1 : n.opacity
     const adjust = isAdjustment(n) ? (adjusting?.get(n.id) ?? adjustmentOf(n)) : null
     const style = activeStyle(n)
@@ -306,7 +270,6 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       ...(overlay ? { overlay: { color: overlay.color, opacity: overlay.opacity, mode: BLEND_INDEX[overlay.mode] ?? 0 } } : {}),
       ...(gradient ? { gradient } : {}),
     })
-    // Photoshop's order over the layer: Satin, Inner Glow, Inner Shadow, Bevel, Stroke.
     if (style?.satin?.enabled) out.push(effect('satin', style.satin))
     if (style?.inner_glow?.enabled) out.push(effect('inner_glow', style.inner_glow))
     if (style?.inner_shadow?.enabled) out.push(effect('inner', style.inner_shadow))

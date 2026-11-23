@@ -22,7 +22,6 @@ export function useAdjustPreview(adj: Adjustment, preview: boolean): void {
   useEffect(() => () => actions.previewAdjust(null), [])
 }
 
-// Image > Adjustments: the shared controls with Preview, applied destructively on OK.
 function AdjustDialog({ kind, title, size }: { kind: AdjustKind; title: string; size?: 'medium' }) {
   const bins = useHistogram()
   const [adj, setAdj] = useState<Adjustment>(() => initialAdjustment(kind))
@@ -67,7 +66,6 @@ export const PhotoFilterDialog = () => <AdjustDialog kind="photo_filter" title="
 export const ChannelMixerDialog = () => <AdjustDialog kind="channel_mixer" title="Channel Mixer" size="medium" />
 export const SelectiveColorDialog = () => <AdjustDialog kind="selective_color" title="Selective Color" size="medium" />
 
-// Photoshop's Gradient Map starts from the foreground and background colors.
 function initialAdjustment(kind: AdjustKind): Adjustment {
   if (kind !== 'gradient_map') return defaultAdjustment(kind)
   const { fg, bg } = store.state

@@ -4,8 +4,6 @@ import { op, type OpArgs } from '../ops.ts'
 import { viewport, lockBlocks, guarded, channelArg } from './internal.ts'
 import { guardLayer } from './guard.ts'
 
-// Background Eraser (protocol §5): the stroke so far, re-sent while dragging; the
-// first call is a new History step and the rest amend it.
 export function backgroundErase(dabs: readonly number[], first: boolean): Promise<void> {
   const doc = store.doc
   if (!doc) return Promise.resolve()
@@ -15,8 +13,6 @@ export function backgroundErase(dabs: readonly number[], first: boolean): Promis
   return guarded(() => doc.commit('Background Eraser', [op('pixels.background_erase', doc.activeLayerId, args)], { amend: !first })).then(() => viewport.invalidate())
 }
 
-// Magic Eraser (protocol §5.1): erases the region the Paint Bucket would fill. On the
-// Background Photoshop first makes it a normal layer, "Layer 0".
 export function magicErase(x: number, y: number): void {
   const doc = store.doc
   if (!doc) return

@@ -1,12 +1,7 @@
-// Edit > Transform > Skew / Distort / Perspective: the Free Transform box as a free
-// quadrilateral. The layer's bounds map onto the quad by a homography (protocol §5.5:
-// layer.transform with 9 numbers, row-major); a parallelogram stays an affine matrix.
-
 import type { Rect } from '../core/types.ts'
 import type { Affine, Handle } from './affine.ts'
 
 export type Pt = readonly [number, number]
-// Corners in order: top-left, top-right, bottom-right, bottom-left.
 export type Quad = readonly [Pt, Pt, Pt, Pt]
 export type Homography = readonly [number, number, number, number, number, number, number, number, number]
 export type QuadMode = 'skew' | 'distort' | 'perspective'
@@ -20,7 +15,6 @@ export function rectQuad(b: Rect): Quad {
   ]
 }
 
-// The homography taking `s` to `d` (8x8 Gaussian elimination with pivoting), m8 = 1.
 export function homography(s: Quad, d: Quad): Homography | null {
   const a: number[][] = []
   for (let i = 0; i < 4; i++) {
@@ -58,7 +52,6 @@ export function invert3(m: Homography): Homography | null {
   ]
   const det = m[0] * o[0]! + m[1] * o[3]! + m[2] * o[6]!
   if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null
-  // The exact inverse, so w > 0 still marks points in front of the horizon.
   return o.map((v) => v / det) as unknown as Homography
 }
 
@@ -71,13 +64,10 @@ export function isAffine(m: Homography): boolean {
   return Math.abs(m[6]) < 1e-12 && Math.abs(m[7]) < 1e-12
 }
 
-// The canvas-style affine [a, b, c, d, e, f] (x' = a x + c y + e) of an affine homography.
 export function toAffine(m: Homography): Affine {
   return [m[0] / m[8], m[3] / m[8], m[1] / m[8], m[4] / m[8], m[2] / m[8], m[5] / m[8]]
 }
 
-// The display's inverse: [a, b, c, d, e, f, g, h, sign] with x = (a X + c Y + e) / w,
-// w = g X + h Y + 1; a point is in front of the horizon when w * sign > 0.
 export function displayInverse(m: Homography): number[] | null {
   const inv = invert3(m)
   if (!inv || Math.abs(inv[8]) < 1e-12) return null
@@ -120,10 +110,6 @@ export function rotateQuad(q: Quad, angle: number): Quad {
   return q.map(([x, y]) => [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c] as Pt) as unknown as Quad
 }
 
-// One handle drag of (dx, dy) from the quad at the drag's start, as in Photoshop:
-// Distort moves a corner freely; Perspective moves a corner and mirrors the move on
-// the corner that shares its edge along the drag's main axis; Skew slides a side's two
-// corners along the side (a side handle in any mode moves both its corners).
 export function dragQuad(q: Quad, h: Handle, dx: number, dy: number, mode: QuadMode): Quad {
   const out = q.map((p) => [p[0], p[1]] as [number, number])
   const corner = CORNER[`${h[0]},${h[1]}`]
@@ -132,7 +118,6 @@ export function dragQuad(q: Quad, h: Handle, dx: number, dy: number, mode: QuadM
     let mx = dx
     let my = dy
     if (mode === 'skew' || mode === 'perspective') {
-      // along the side only
       const ex = q[j]![0] - q[i]![0]
       const ey = q[j]![1] - q[i]![1]
       const len2 = ex * ex + ey * ey || 1
@@ -147,7 +132,6 @@ export function dragQuad(q: Quad, h: Handle, dx: number, dy: number, mode: QuadM
     return out as unknown as Quad
   }
   if (mode === 'skew') {
-    // a corner slides along its horizontal or vertical side, whichever the drag follows
     if (Math.abs(dx) >= Math.abs(dy)) out[corner]![0] += dx
     else out[corner]![1] += dy
     return out as unknown as Quad
@@ -156,7 +140,6 @@ export function dragQuad(q: Quad, h: Handle, dx: number, dy: number, mode: QuadM
   out[corner]![1] += dy
   if (mode === 'perspective') {
     const horizontal = Math.abs(dx) >= Math.abs(dy)
-    // the corner sharing the top/bottom side (horizontal drag) or the left/right side
     const partner = horizontal ? [1, 0, 3, 2][corner]! : [3, 2, 1, 0][corner]!
     out[corner]![horizontal ? 1 : 0] = q[corner]![horizontal ? 1 : 0]
     if (horizontal) out[partner]![0] -= dx

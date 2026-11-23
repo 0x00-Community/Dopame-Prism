@@ -3,15 +3,12 @@ import { usePointer } from '../core/pointer.ts'
 import { useApp, useDoc } from '../core/store.ts'
 import { Panel } from './widgets.tsx'
 
-// Photoshop's Info panel: the colour under the pointer (8-bit RGB of the composite),
-// its position, the selection's size and the document's.
 export function InfoPanel() {
   const doc = useDoc()
   const p = usePointer()
   const [rgb, setRgb] = useState<readonly [number, number, number, number] | null>(null)
   const samplers = useApp((s) => s.samplers)
   const [samples, setSamples] = useState<ReadonlyArray<readonly [number, number, number]>>([])
-  // Color samplers: re-read after every change to the document.
   useEffect(() => {
     if (!doc) return
     let cancelled = false

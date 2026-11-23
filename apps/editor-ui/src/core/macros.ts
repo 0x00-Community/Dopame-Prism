@@ -1,9 +1,3 @@
-// Window > Actions (Photoshop's Actions panel): commands recorded with their settings,
-// grouped into actions and sets, and played back on the active document. A command
-// records itself where it commits (recordStep in core/actions.ts), after its checks
-// passed, so a refused command leaves no step. Playback calls the same commands with
-// recording off, one at a time: it waits until the step's commit has been applied and
-// stops when a step changed nothing ("not available", as in Photoshop).
 import * as actions from './actions.ts'
 import { ADJUST_LABELS } from './adjustments.ts'
 import { store } from './store.ts'
@@ -32,7 +26,6 @@ export function toggleExpanded(sel: MacroSelection): void {
   update(sets)
 }
 
-// The check column: a step on or off; for an action or a set, all its steps.
 export function toggleEnabled(sel: MacroSelection): void {
   const sets = store.state.macros.map((s) => {
     if (s.id !== sel.set) return s
@@ -55,8 +48,6 @@ export function newSet(): void {
   update([...sets, { id, name: `Set ${sets.length + 1}`, expanded: true, macros: [] }], { set: id })
 }
 
-// New Action…: the action is added to the selected set (a new set when there is
-// none) and recording starts at once, as in Photoshop.
 export function newMacro(name: string): void {
   let sets = store.state.macros
   let setId = store.state.macroSelection?.set
@@ -129,7 +120,6 @@ function run(cmd: MacroCommand): void | Promise<void> {
   }
 }
 
-// Play the selected action, or from the selected step to the end of its action.
 export async function play(): Promise<void> {
   const sel = store.state.macroSelection
   const found = findMacro(sel)
@@ -158,7 +148,6 @@ export async function play(): Promise<void> {
       store.set({ macroSelection: { set: set.id, macro: macro.id, step: st.id } })
       const before = doc.snapshot.revision
       await run(st.cmd)
-      // Commands queue their commit synchronously or after a microtask; wait for it.
       await new Promise((r) => setTimeout(r, 0))
       await doc.idle()
       if (doc.snapshot.revision === before) {
@@ -187,7 +176,6 @@ function shown(v: unknown): string {
   return String(v)
 }
 
-// The settings shown under an expanded step, one "Name: value" per line.
 export function stepDetails(cmd: MacroCommand): string[] {
   switch (cmd.kind) {
     case 'filter':

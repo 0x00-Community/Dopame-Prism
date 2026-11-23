@@ -1,7 +1,3 @@
-// Patterns (Edit > Define Pattern, Edit > Fill > Pattern): a page-side preset library,
-// as Photoshop's patterns are presets rather than document content. Fills send the
-// tile's pixels with the op (protocol §5.1, fill.pattern).
-
 export interface Pattern {
   readonly id: string
   readonly name: string
@@ -40,7 +36,6 @@ export const BUILT_IN_PATTERNS: readonly Pattern[] = [
   }),
 ]
 
-// A small preview of a pattern, tiled, as RGBA for an ImageCanvas.
 export function patternThumb(p: Pattern, size: number): Uint8ClampedArray {
   const out = new Uint8ClampedArray(size * size * 4)
   const step = Math.max(1, Math.max(p.w, p.h) / size)

@@ -3,8 +3,6 @@ import { GRADIENT_PRESETS, gradientStops, gradientSwatch, type GradientPreset } 
 import { useApp } from '../../core/store.ts'
 import { Icon, ImageCanvas } from '../widgets.tsx'
 
-// The options bar's gradient picker: the current gradient, opening the Basics
-// presets as Photoshop's Gradient picker does.
 export function GradientPicker({ preset, reverse, onPick }: { preset: GradientPreset; reverse: boolean; onPick: (p: GradientPreset) => void }) {
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)

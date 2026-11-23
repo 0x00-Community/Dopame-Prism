@@ -1,7 +1,5 @@
 import type { LayerNode, LayerStyleSpec } from './types.ts'
 
-// Photoshop's defaults for each effect (protocol §5.12); a layer without a style
-// starts from these with every effect off.
 export const DEFAULT_STYLE: LayerStyleSpec = {
   drop_shadow: { enabled: false, color: [0, 0, 0], opacity: 0.75, mode: 'multiply', angle: 120, distance: 5, spread: 0, size: 5 },
   stroke: { enabled: false, size: 3, position: 'outside', color: [0, 0, 0], opacity: 1, mode: 'normal' },

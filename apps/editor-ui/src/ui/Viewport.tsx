@@ -258,9 +258,6 @@ export function Viewport() {
         const [hx, hy] = transform.quad ? quadHandle(transform.quad, h) : handlePoint(transform, h)
         return Math.hypot((hx - start.x) * zoom, (hy - start.y) * zoom) <= 8
       })
-      // Skew / Distort / Perspective: the mode from Edit > Transform, or ⌘ on a corner
-      // (distort) or a side (skew) as in Photoshop. A selection's pixels and Transform
-      // Selection stay affine: skew (side handles) only.
       const corner = !!handle && handle[0] !== 0 && handle[1] !== 0
       const affineOnly = !!transform.selection || !!transform.outline
       let quadMode: QuadMode | null = transform.mode ?? (e.metaKey ? (corner ? 'distort' : 'skew') : transform.quad ? 'distort' : null)
@@ -336,7 +333,6 @@ export function Viewport() {
       return null
     }
     if (active === 'colorSampler') {
-      // Color Sampler: click adds a sampler (up to four), Option-click removes the nearest.
       const x = Math.floor(start.x)
       const y = Math.floor(start.y)
       const list = store.state.samplers
@@ -351,7 +347,6 @@ export function Viewport() {
       return null
     }
     if (active === 'ruler') {
-      // Ruler tool: drag a measuring line (Shift: multiples of 45°).
       const x0 = start.x
       const y0 = start.y
       store.set({ ruler: { x0, y0, x1: x0, y1: y0 } })
@@ -407,8 +402,6 @@ export function Viewport() {
       }
     }
     if (active === 'pathSelect' || active === 'directSelect') {
-      // Path Selection drags a subpath; Direct Selection drags an anchor (with its
-      // handles) or one handle of the selected anchor (Option: independently).
       const tol = 6 / d.view.zoom
       let path = pathOf(d.snapshot.paths, store.state.activePath)
       if (!path || hitSubpath(path.subpaths, start.x, start.y, tol) === null) {
@@ -457,7 +450,6 @@ export function Viewport() {
       }
     }
     if (active === 'addAnchor' || active === 'deleteAnchor' || active === 'convertPoint') {
-      // The Pen group's editing tools on the selected path (or the one under the pointer).
       const tol = 6 / d.view.zoom
       let path = pathOf(d.snapshot.paths, store.state.activePath)
       if (!path || (hitSubpath(path.subpaths, start.x, start.y, tol) === null && !hitAnchor(path.subpaths, start.x, start.y, tol))) {
@@ -484,8 +476,6 @@ export function Viewport() {
         store.set({ pathAnchor: null })
         return null
       }
-      // Convert Point: on a handle of the selected anchor, move it alone; on an anchor,
-      // drag pulls out smooth handles and a click makes it a corner.
       const handle = hitHandle(base, store.state.pathAnchor, start.x, start.y, tol)
       const ref = handle ? store.state.pathAnchor : anchor
       if (!ref) return null
@@ -505,8 +495,6 @@ export function Viewport() {
       }
     }
     if (active === 'pen') {
-      // Click: corner anchor; drag: smooth anchor whose handle follows the pointer;
-      // a click on the open subpath's first anchor closes it (Photoshop's Pen tool).
       const pathNow = pathOf(d.snapshot.paths, store.state.activePath)
       const open = store.state.penSubpath !== null ? pathNow?.subpaths[store.state.penSubpath] : undefined
       const first = open && !open.closed && open.anchors.length > 1 ? open.anchors[0]! : null
@@ -716,7 +704,6 @@ export function Viewport() {
       }
     }
     if (active === 'quickSelection') {
-      // Photoshop starts with New and switches to Add after the first stroke.
       const mode = modeOf(e)
       const size = store.state.brush.size
       const path = new DabPath(size, 0.25)
@@ -792,7 +779,6 @@ export function Viewport() {
       return null
     }
     if (active === 'cloneStamp' || active === 'healing') {
-      // Option-click sets the source; painting needs one (Photoshop's message).
       if (e.altKey) {
         store.set({ cloneSource: { x: Math.round(start.x), y: Math.round(start.y) }, cloneOffset: null, status: 'Clone source set.' })
         return null
@@ -842,7 +828,6 @@ export function Viewport() {
         },
       }
     }
-    // Move tool over a guide (unlocked, shown): drag it; dropped off the canvas, it goes.
     const guideHit = active === 'move' && !store.state.lockGuides ? guideAt(d, start.x, start.y) : null
     if (guideHit) {
       let pos = guideHit.axis === 'h' ? Math.round(start.y) : Math.round(start.x)
@@ -864,7 +849,6 @@ export function Viewport() {
       let dx = 0
       let dy = 0
       const moving = d.selectedTop
-      // Snap the moved layers' edges and centre onto guides and the canvas edges.
       const movingBounds = moving.map((id) => d.layers.find((n) => n.id === id)?.bounds).filter((b): b is NonNullable<typeof b> => !!b && b.w > 0 && b.h > 0)
       const mb = movingBounds.length
         ? (() => {
@@ -905,19 +889,13 @@ export function Viewport() {
     if (active === 'brush' || active === 'eraser' || active === 'cloneStamp' || active === 'historyBrush' || active === 'healing' || active === 'spotHealing' || toning) {
       const toneSettings = store.state.tone
       const base = active === 'eraser' ? store.state.eraser : store.state.brush
-      // Dodge / Burn use Exposure, Sponge Flow and Blur / Sharpen Strength as the stroke's strength.
       const strength = active === 'sponge' ? toneSettings.spongeFlow : active === 'blur' || active === 'sharpen' || active === 'smudge' ? store.state.focus[active] : toneSettings.exposure
-      // Smudge dabs every 5 % of the size so the smear is smooth; its per-dab pick-up
-      // rate Strength^(spacing / (size / 4)) keeps the smear as long per distance as at
-      // the usual 25 % spacing.
       const smudgeSpacing = active === 'smudge' ? Math.max(1, base.size * 0.05) : 0
       const rate = active === 'smudge' ? strength ** (smudgeSpacing / (base.size * 0.25)) : strength
       const settings = toning ? { ...base, opacity: rate, flow: 1 } : base
       const onMask = d.maskTarget || !!d.channelTarget
       const fg = onMask && active === 'eraser' ? store.state.bg : store.state.fg
-      // Clone Stamp: Aligned keeps the first stroke's offset until the next Option-click.
       let cloneOffset: readonly [number, number] | undefined
-      // History Brush: a clone with no offset from the layer at the History source step.
       const history = active === 'historyBrush' ? d.historySourceId(layerId) : null
       if (history) cloneOffset = [0, 0]
       if (active === 'cloneStamp' || active === 'healing') {
@@ -926,15 +904,12 @@ export function Viewport() {
         if (store.state.cloneAligned) store.set({ cloneOffset })
       }
       const tool = active === 'cloneStamp' ? ('clone' as const) : active === 'historyBrush' ? ('history' as const) : active === 'healing' ? ('heal' as const) : active === 'spotHealing' ? ('spot_heal' as const) : active
-      // Spot Healing previews as Photoshop does: a translucent dark stroke.
       const styleTool = tool === 'sponge' ? toneSettings.sponge : tool === 'heal' || tool === 'history' ? ('clone' as const) : tool === 'spot_heal' ? ('brush' as const) : tool
       const toneRange = active === 'dodge' || active === 'burn' ? { toneRange: ['shadows', 'midtones', 'highlights'].indexOf(toneSettings.range) } : {}
       const spot = tool === 'spot_heal'
       const finger = active === 'smudge' && store.state.focus.finger
-      // The brush tip's Angle / Roundness (Smudge keeps a round tip, as its worker pass does).
       const tip = active === 'smudge' || base.roundness >= 1 ? {} : { angle: base.angle, roundness: base.roundness }
       const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
-      // Spacing is a share of the tip's short axis, so a flat tip still draws a solid stroke.
       const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing)
       d.display.beginStroke(style)
       const t0 = performance.now()

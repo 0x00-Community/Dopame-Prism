@@ -32,7 +32,6 @@ export function deleteLayer(id?: string): void {
   void guarded(() => doc.commit(ids.length > 1 ? 'Delete Layers' : 'Delete Layer', ids.map((l) => op('layer.delete', l, {}))))
 }
 
-// Cmd-E: Merge Layers when several are selected, otherwise Merge Down.
 export function mergeDown(): void {
   const doc = store.doc
   if (!doc) return
@@ -42,7 +41,6 @@ export function mergeDown(): void {
     void guarded(() => doc.commit('Merge Layers', [op('layer.merge', top[0]!, { with: top.slice(1) })]))
     return
   }
-  // Merge Group: the group's contents become one layer with the group's opacity and mode.
   if (doc.activeLayer?.kind === 'group') {
     recordStep('Merge Group', { kind: 'layer', command: 'mergeDown' })
     void guarded(() => doc.commit('Merge Group', [op('layer.merge', doc.activeLayerId, {})]))
@@ -53,7 +51,6 @@ export function mergeDown(): void {
   void guarded(() => doc.commit('Merge Down', [op('layer.merge_down', doc.activeLayerId, {})]))
 }
 
-// Shift-Cmd-E: every visible layer into the topmost visible one; hidden layers stay.
 export function mergeVisible(): void {
   const doc = store.doc
   if (!doc) return
@@ -63,7 +60,6 @@ export function mergeVisible(): void {
   void guarded(() => doc.commit('Merge Visible', [op('layer.merge', visible[0]!.id, { with: visible.slice(1).map((n) => n.id) })]))
 }
 
-// Layer > Flatten Image: one opaque Background over white; hidden layers are discarded.
 export function flattenImage(): void {
   const doc = store.doc
   if (!doc) return
@@ -103,8 +99,6 @@ export function reorderLayer(id: string, index: number): void {
   void guarded(() => doc.commit('Layer Order', [op('layer.reorder', id, { index: clamped })]))
 }
 
-// Layer > Arrange: among the layer's siblings (bottom to top), never below the
-// Background, which itself stays put (Photoshop's rules).
 export function arrangeLayer(where: 'front' | 'forward' | 'backward' | 'back'): void {
   const doc = store.doc
   const layer = doc?.activeLayer
@@ -124,8 +118,6 @@ export function arrangeLayer(where: 'front' | 'forward' | 'backward' | 'back'): 
   void guarded(() => doc.commit(labels[where], [op('layer.move', layer.id, { parent: layer.parent_id, index })]))
 }
 
-// Layer > Align / Distribute: to the selection's bounds when there is one, else
-// across the selected layers' bounds (to the canvas for a single layer).
 export function alignLayers(edge: 'top' | 'vcenter' | 'bottom' | 'left' | 'hcenter' | 'right'): void {
   const doc = store.doc
   if (!doc) return
@@ -154,7 +146,6 @@ export function alignLayers(edge: 'top' | 'vcenter' | 'bottom' | 'left' | 'hcent
   void guarded(() => doc.commit('Align', ops))
 }
 
-// Distribute: three or more layers, their centres (or edges) evenly spaced between the outermost two.
 export function distributeLayers(edge: 'top' | 'vcenter' | 'bottom' | 'left' | 'hcenter' | 'right'): void {
   const doc = store.doc
   if (!doc) return
@@ -182,8 +173,6 @@ export function moveLayer(id: string, parent: string | null, index: number): voi
   if (doc) void guarded(() => doc.commit('Layer Order', [op('layer.move', id, { parent, index })]))
 }
 
-// Layer > Group Layers (⌘G): wraps the active layer, or with `empty` adds a new
-// group above it (the Layers panel folder button).
 export function groupLayer(empty = false): void {
   const doc = store.doc
   const layer = doc?.activeLayer
@@ -196,8 +185,6 @@ export function groupLayer(empty = false): void {
   void guarded(() => doc.commit(empty ? 'New Group' : 'Group Layers', [op('layer.group', layer.id, empty ? { empty: true } : {})]))
 }
 
-// Layer > New Adjustment Layer: a new layer above the active one with Photoshop's
-// defaults and a reveal-all mask; the Properties panel then shows its settings.
 export function newAdjustmentLayer(kind: Adjustment['kind']): void {
   const doc = store.doc
   if (!doc) return
@@ -209,8 +196,6 @@ export function newAdjustmentLayer(kind: Adjustment['kind']): void {
   void guarded(() => doc.commit(`New ${ADJUST_LABELS[kind]} Layer`, [op('adjustment.create', '', { ...adjustArgs(defaultAdjustment(kind)), name, index })]))
 }
 
-// The Properties panel edits an adjustment layer live (previewAdjustment) and
-// records a history step when a gesture ends.
 export function commitAdjustment(id: string, adj: Adjustment): void {
   const doc = store.doc
   if (!doc) return
@@ -218,7 +203,6 @@ export function commitAdjustment(id: string, adj: Adjustment): void {
   void guarded(() => doc.commit(`Modify ${ADJUST_LABELS[adj.kind]} Layer`, [op('adjustment.update', id, adjustArgs(adj))])).finally(() => doc.previewAdjustment(id, null))
 }
 
-// Layer > Layer Style: opens the dialog on `page`; only layers with pixels have styles.
 export function openLayerStyle(page: StylePage = 'blending'): void {
   const doc = store.doc
   const layer = doc?.activeLayer
@@ -230,9 +214,6 @@ export function openLayerStyle(page: StylePage = 'blending'): void {
   store.set({ dialog: 'layerStyle', stylePage: page })
 }
 
-// The Layer Style dialog previews through commits: the first one is a new history
-// step, the rest amend it, so the dialog leaves one "Layer Style" step (or none
-// after Cancel, which undoes it).
 export function previewLayerStyle(id: string, style: LayerStyleSpec, fill: number, opacity: number, first: boolean): Promise<void> {
   const doc = store.doc
   if (!doc) return Promise.resolve()
@@ -245,7 +226,6 @@ export function setFill(id: string, fill: number): void {
   if (doc) void guarded(() => doc.commit('Fill Opacity', [op('layer.fill.set', id, { fill: Math.round(fill * 100) / 100 })]))
 }
 
-// A Layers panel lock button: toggles one of the four locks (protocol §5.14).
 export function toggleLock(id: string, name: LockName): void {
   const doc = store.doc
   const node = doc?.layers.find((n) => n.id === id)
@@ -272,8 +252,6 @@ export function translateLayer(ids: string | readonly string[], dx: number, dy: 
   return guarded(() => doc.commit('Move', list.map((id) => op('layer.translate', id, { dx, dy })), { onApply: onReceipt })).then(() => undefined)
 }
 
-// Layer > Create / Release Clipping Mask (⌥⌘G): toggles the active layer's clipping
-// to the layer below.
 export function toggleClippingMask(): void {
   const doc = store.doc
   const layer = doc?.activeLayer

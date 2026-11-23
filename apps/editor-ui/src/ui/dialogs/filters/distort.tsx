@@ -4,8 +4,6 @@ import { Check, Dropdown, Field, Slider } from '../../widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
 
-// Filter > Distort > Wave (protocol §5.11): one generator, the same wave on both axes;
-// edge pixels repeat.
 export function WaveDialog() {
   const [wavelength, setWavelength] = useState(40)
   const [amplitude, setAmplitude] = useState(10)
@@ -36,8 +34,6 @@ const ZIGZAG_STYLES = [
   { id: 'pond_ripples', label: 'Pond Ripples' },
 ] as const
 
-// Filter > Distort > ZigZag (protocol §5.11): ripples from the centre of the selection
-// (or canvas), fading to its inscribed ellipse.
 export function ZigZagDialog() {
   const [amount, setAmount] = useState(10)
   const [ridges, setRidges] = useState(5)
@@ -61,8 +57,6 @@ export function ZigZagDialog() {
   )
 }
 
-// Filter > Distort > Twirl (protocol §5.11): rotation that fades from Angle at the
-// centre of the selection (or canvas) to none at its inscribed ellipse.
 export function TwirlDialog() {
   const [angle, setAngle] = useState(50)
   const [preview, setPreview] = useState(true)
@@ -78,7 +72,6 @@ export function TwirlDialog() {
   )
 }
 
-// Filter > Distort > Pinch / Spherize (protocol §5.11): Amount -100..100 %.
 function AmountDistortDialog({ kind, title, initial }: { kind: 'pinch' | 'spherize'; title: string; initial: number }) {
   const [amount, setAmount] = useState(initial)
   const [preview, setPreview] = useState(true)
@@ -102,7 +95,6 @@ export function SpherizeDialog() {
   return <AmountDistortDialog kind="spherize" title="Spherize" initial={100} />
 }
 
-// Filter > Distort > Polar Coordinates (protocol §5.11).
 export function PolarDialog() {
   const [mode, setMode] = useState<'rect_to_polar' | 'polar_to_rect'>('rect_to_polar')
   const [preview, setPreview] = useState(true)
@@ -123,8 +115,6 @@ const RIPPLE_SIZES: readonly { id: 'small' | 'medium' | 'large'; label: string; 
   { id: 'large', label: 'Large', wavelength: 32 },
 ]
 
-// Filter > Distort > Ripple (protocol §5.11): Amount -200..200 % (the wave height as
-// a share of a quarter wavelength; negative flips the phase), Size picks the wavelength.
 export function RippleDialog() {
   const [amount, setAmount] = useState(100)
   const [size, setSize] = useState<'small' | 'medium' | 'large'>('medium')

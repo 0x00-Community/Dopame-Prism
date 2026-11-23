@@ -200,8 +200,6 @@ export class CpuDisplay implements DisplayBackend {
     const n = 2 ** level
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.globalAlpha = 1
-    // A whole-canvas clearRect starts a fresh frame: the runtime's canvas keeps its
-    // commands until something covers all of them.
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.fillStyle = BACKGROUND
     ctx.fillRect(0, 0, canvas.width, canvas.height)
@@ -396,7 +394,6 @@ export class CpuDisplay implements DisplayBackend {
     }
   }
 
-  // The transparency checkerboard as one patterned fill (one command, not one per cell).
   #checker(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, dpr: number): void {
     const cell = 8 * dpr
     if (!this.#checkerTile || this.#checkerTile.cell !== cell) {
@@ -453,7 +450,6 @@ export class CpuDisplay implements DisplayBackend {
     ctx.imageSmoothingEnabled = false
     const fwd = view.selectionInverse ? invert(view.selectionInverse as Affine) : null
     if (fwd) {
-      // Transform Selection preview: the outline image through the forward matrix.
       ctx.save()
       ctx.setTransform(s, 0, 0, s, view.panX, view.panY)
       ctx.transform(fwd[0], fwd[1], fwd[2], fwd[3], fwd[4], fwd[5])

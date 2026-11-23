@@ -24,8 +24,6 @@ export async function runLimited(jobs: readonly (() => Promise<void>)[], limit: 
   await Promise.all(lanes)
 }
 
-// A thumbnail of `max` px on the long side from rows of `channels` bytes per pixel,
-// each output pixel the mean of its box (grey input becomes grey RGBA).
 export function boxThumb(src: Uint8Array, w: number, h: number, channels: 1 | 4, max: number): Thumb {
   const scale = Math.max(1, Math.max(w, h) / max)
   const tw = Math.max(1, Math.round(w / scale))
@@ -45,7 +43,6 @@ export function boxThumb(src: Uint8Array, w: number, h: number, channels: 1 | 4,
             sum[0] += src[i]!
           } else {
             const a = src[i + 3]!
-            // over white, as Photoshop's channel thumbnails show transparent areas
             for (let c = 0; c < 3; c++) sum[c as 0 | 1 | 2] += (src[i + c]! * a + 255 * (255 - a)) / 255
           }
         }
@@ -59,9 +56,6 @@ export function boxThumb(src: Uint8Array, w: number, h: number, channels: 1 | 4,
   return { width: tw, height: th, data, generation: 0 }
 }
 
-// The first read of a mask or channel needs only what the worker stores: the rest is
-// its default, which the display fills in (pages it has not loaded take the slot's fill).
-// Later full refreshes (undo, a changed default) read everything.
 export function firstRegion(known: number | undefined, stored: Rect | undefined, full: Rect): Rect {
   return known === undefined && stored ? stored : full
 }

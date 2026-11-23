@@ -90,9 +90,6 @@ export function Icon({ name, size }: { name: IconName; size?: number }) {
   )
 }
 
-// A value slider as in Photoshop: a thin track with a round thumb, and (when `format`
-// gives a number) an editable number box with the unit after it. `width` is the whole
-// control's width; inside dialogs and panels CSS stretches it to the shared column.
 export function Slider({
   value,
   min,
@@ -117,8 +114,6 @@ export function Slider({
   useEffect(() => () => drag.current?.(), [])
   const latest = useRef(value)
   latest.current = value
-  // The typed text lives in a ref too: Escape clears it and then blurs, and the
-  // blur handler must see the cleared value, not this render's draft.
   const [draft, setDraftState] = useState<string | null>(null)
   const draftRef = useRef<string | null>(null)
   const setDraft = (d: string | null) => {
@@ -139,7 +134,6 @@ export function Slider({
     latest.current = v
     onChange(v)
   }
-  // "40 px" -> number "40", unit "px"; a format without a number shows no box.
   const shown = format?.(value) ?? ''
   const parts = /^\s*([-+]?\d[\d.,]*)\s*(.*)$/.exec(shown)
   const number = parts?.[1] ?? null

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { Field, Icon, ImageCanvas, Slider } from '../widgets.tsx'
 
-// The brush tip as the worker draws one dab (protocol §5), grey on light.
 function tipPixels(n: number, b: { hardness: number; angle: number; roundness: number }): Uint8ClampedArray {
   const data = new Uint8ClampedArray(n * n * 4)
   const r = n / 2 - 2
@@ -28,8 +27,6 @@ function tipPixels(n: number, b: { hardness: number; angle: number; roundness: n
   return data
 }
 
-// Photoshop's Brush Preset picker: Size, Hardness and the tip's Angle / Roundness,
-// plus Spacing (from the Brush Settings panel).
 export function BrushPicker({ brush }: { brush: { size: number; hardness: number; angle: number; roundness: number; spacing: number } }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)

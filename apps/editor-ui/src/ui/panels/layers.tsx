@@ -13,7 +13,6 @@ import { LayerMenu, PopupMenu } from './menu.tsx'
 import { LayerThumb } from './thumb.tsx'
 import { dragSession } from '../drag.ts'
 
-// The base of a clipping group: the next sibling up is clipped (Photoshop underlines it).
 function isClipBase(nodes: readonly LayerNode[], node: LayerNode): boolean {
   const i = nodes.indexOf(node)
   for (let j = i + 1; j < nodes.length; j++) {
@@ -22,8 +21,6 @@ function isClipBase(nodes: readonly LayerNode[], node: LayerNode): boolean {
   return false
 }
 
-// Photoshop's lock buttons, in its order. A lock that only applies through a containing
-// group or through "lock all" shows as on but dimmed.
 const LOCK_BUTTONS: readonly { name: LockName; title: string; icon: ReactNode }[] = [
   { name: 'transparent', title: 'Lock transparent pixels', icon: <span className="lock-checker" /> },
   { name: 'pixels', title: 'Lock image pixels', icon: <Icon name="brush" size={13} /> },
@@ -66,7 +63,6 @@ function LockButton({ button, own, effective, layer }: { button: (typeof LOCK_BU
   )
 }
 
-// The row's lock: solid when everything is locked, faint when some locks are on.
 function LockBadge({ node }: { node: LayerNode }) {
   const l = node.locks
   if (!l || !(l.all || l.transparent || l.pixels || l.position)) return null
@@ -96,8 +92,6 @@ export function LayersPanel() {
       if (!next.delete(id)) next.add(id)
       return next
     })
-  // The row under the pointer and which part of it: groups take a drop into their
-  // middle half, other rows split at the midline. Below the last row means below it.
   const dropAt = (x: number, y: number): { row: TreeRow; zone: DropZone } | null => {
     const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('.layer-row[data-id]')
     const row = el ? rows.find((r) => r.node.id === el.dataset.id) : rows[rows.length - 1]
@@ -173,7 +167,6 @@ export function LayersPanel() {
               onPointerDown={(e) => {
                 if ((e.target as HTMLElement).closest('.layer-eye, .layer-disclosure')) return
                 if (e.shiftKey) {
-                  // Shift: everything between the active row and this one.
                   const ids = rows.map((r) => r.node.id)
                   const a = ids.indexOf(doc!.activeLayerId)
                   const b = ids.indexOf(node.id)
@@ -181,7 +174,6 @@ export function LayersPanel() {
                   return
                 }
                 if (e.metaKey) {
-                  // Cmd: add or remove this layer.
                   const next = new Set(doc!.selectedIds)
                   if (next.has(node.id) && next.size > 1) {
                     next.delete(node.id)

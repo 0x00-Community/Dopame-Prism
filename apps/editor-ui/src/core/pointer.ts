@@ -1,4 +1,3 @@
-// The document point under the pointer, for panels that follow it (Info).
 import { useSyncExternalStore } from 'react'
 
 type Point = { readonly x: number; readonly y: number } | null

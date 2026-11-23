@@ -20,8 +20,6 @@ export function previewFilter(filter: FilterPreview | null): void {
   viewport.invalidate()
 }
 
-// Distort filters work inside the selection's bounds (or the canvas), as the worker
-// does; the preview needs that box and the canvas size.
 function withDistortBox(snap: Snapshot, filter: FilterPreview): FilterPreview {
   if (['mosaic', 'crystallize', 'pointillize', 'blur', 'blur_more', 'sharpen', 'sharpen_more', 'despeckle', 'median', 'dust_scratches', 'diffuse', 'wind', 'offset', 'trace_contour', 'tiles', 'custom'].includes(filter.kind)) return { ...filter, canvas: { w: snap.width, h: snap.height } }
   if (!['twirl', 'pinch', 'spherize', 'polar', 'ripple', 'wave', 'zigzag'].includes(filter.kind)) return filter
@@ -110,7 +108,6 @@ export function applyFilter(filter: FilterPreview): void {
         ? { kind: filter.kind, seed: filter.seed ?? 0, foreground: filter.foreground ?? [0, 0, 0], background: filter.background ?? [255, 255, 255] }
         : { kind: 'gaussian_blur', radius: filter.radius }
   const label = FILTER_LABELS[filter.kind]
-  // The preview box and canvas size are worked out again when the step is played.
   const { box: _box, canvas: _canvas, ...settings } = filter
   recordStep(label, { kind: 'filter', filter: settings })
   const verify = store.state.hud && !doc.snapshot.selection ? doc.display.readFilterPreview() : Promise.resolve(null)
@@ -121,17 +118,12 @@ export function applyFilter(filter: FilterPreview): void {
   }).finally(clear)
 }
 
-// A filter without a dialog (Clouds, Solarize). With the HUD on, the GPU preview is
-// shown briefly first (its pass runs on a later frame) so the result can be checked
-// against it.
 export function applyFilterNow(filter: FilterPreview): void {
   if (!store.state.hud) return applyFilter(filter)
   previewFilter(filter)
   setTimeout(() => applyFilter(filter), 300)
 }
 
-// Filter > Render > Clouds / Difference Clouds: a new seed each time, the current
-// foreground and background colours.
 export function renderClouds(difference: boolean): void {
   applyFilterNow({
     kind: difference ? 'difference_clouds' : 'clouds',

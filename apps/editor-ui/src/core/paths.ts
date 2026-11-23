@@ -1,11 +1,7 @@
 import type { PathAnchor, PathInfo, Subpath } from './types.ts'
 
-// Vector paths on the page (protocol §5.16): the Pen tool's edits and the same
-// flattening the worker uses, for Stroke Path and the overlay.
-
 export const corner = (x: number, y: number): PathAnchor => [x, y, x, y, x, y]
 
-// A smooth anchor at (x, y) whose outgoing handle is at (hx, hy).
 export const smooth = (x: number, y: number, hx: number, hy: number): PathAnchor => [x, y, 2 * x - hx, 2 * y - hy, hx, hy]
 
 const round = (v: number) => Math.round(v * 100) / 100
@@ -31,7 +27,6 @@ function cubic(out: number[], a: PathAnchor, b: PathAnchor): void {
   }
 }
 
-// One polyline per subpath; closed ones end back at their first point.
 export function flatten(subpaths: readonly Subpath[]): number[][] {
   return subpaths.map((sp) => {
     const a = sp.anchors
@@ -66,7 +61,6 @@ export function hitAnchor(subpaths: readonly Subpath[], x: number, y: number, to
   return best
 }
 
-// Which handle of `ref` (if it is not folded onto its anchor) lies within `tol`.
 export function hitHandle(subpaths: readonly Subpath[], ref: AnchorRef | null, x: number, y: number, tol: number): 'in' | 'out' | null {
   const a = ref ? subpaths[ref.subpath]?.anchors[ref.index] : undefined
   if (!a) return null
@@ -100,7 +94,6 @@ function nearLine(line: readonly number[], x: number, y: number, tol: number): b
   return false
 }
 
-// The subpath under (x, y): on its outline, or inside it when closed.
 export function hitSubpath(subpaths: readonly Subpath[], x: number, y: number, tol: number): number | null {
   const lines = flatten(subpaths)
   for (let s = lines.length - 1; s >= 0; s--) {
@@ -123,8 +116,6 @@ export function moveAnchor(subpaths: readonly Subpath[], ref: AnchorRef, dx: num
   return replace(subpaths, ref.subpath, subpaths[ref.subpath]!.anchors.map((a, i) => (i === ref.index ? shift(a, dx, dy) : a)))
 }
 
-// Drag one handle to (x, y). Unless `independent` (Option), the other handle of a
-// smooth anchor turns to stay opposite, keeping its length.
 export function moveHandle(subpaths: readonly Subpath[], ref: AnchorRef, which: 'in' | 'out', x: number, y: number, independent: boolean): Subpath[] {
   return replace(
     subpaths,
@@ -145,15 +136,12 @@ export function moveHandle(subpaths: readonly Subpath[], ref: AnchorRef, which: 
   )
 }
 
-// Removes an anchor; a subpath left with none goes too.
 export function deleteAnchor(subpaths: readonly Subpath[], ref: AnchorRef): Subpath[] {
   const anchors = subpaths[ref.subpath]!.anchors.filter((_, i) => i !== ref.index)
   if (anchors.length === 0) return subpaths.filter((_, k) => k !== ref.subpath)
   return subpaths.map((sp, k) => (k === ref.subpath ? { closed: sp.closed && anchors.length > 2, anchors } : sp))
 }
 
-// The segment (from anchor `index` to the next) passing within `tol` of (x, y), with
-// the curve parameter of the nearest point (Add Anchor Point).
 export function hitSegment(subpaths: readonly Subpath[], x: number, y: number, tol: number): { subpath: number; index: number; t: number } | null {
   let best: { subpath: number; index: number; t: number } | null = null
   let bestD = tol
@@ -183,7 +171,6 @@ export function hitSegment(subpaths: readonly Subpath[], x: number, y: number, t
           bt = k / 64
         }
       }
-      // Refine by halving the step around the best sample.
       for (let step = 1 / 128; step > 1e-5; step /= 2) {
         for (const t of [bt - step, bt + step]) {
           if (t > 0 && t < 1 && dist(t) < bd) {
@@ -201,8 +188,6 @@ export function hitSegment(subpaths: readonly Subpath[], x: number, y: number, t
   return best
 }
 
-// Splits the segment at `t` (de Casteljau) with a smooth anchor there; the curve's
-// shape does not change.
 export function insertAnchor(subpaths: readonly Subpath[], seg: { subpath: number; index: number; t: number }): Subpath[] {
   const sp = subpaths[seg.subpath]!
   const a = sp.anchors
@@ -224,8 +209,6 @@ export function insertAnchor(subpaths: readonly Subpath[], seg: { subpath: numbe
   return replace(subpaths, seg.subpath, next)
 }
 
-// Convert Point: no handle given folds both handles onto the anchor (a corner);
-// otherwise a smooth anchor with its outgoing handle at (hx, hy).
 export function convertAnchor(subpaths: readonly Subpath[], ref: AnchorRef, handle: { x: number; y: number } | null): Subpath[] {
   return replace(
     subpaths,

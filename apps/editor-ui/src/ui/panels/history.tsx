@@ -20,7 +20,6 @@ export function HistoryPanel() {
     while (doc.historyCursor > target) if (!(await doc.undo())) break
     while (doc.historyCursor < target) if (!(await doc.redo())) break
   }
-  // The left column sets the History Brush's source, as in Photoshop.
   const source = (i: number) => (
     <span
       className={doc.historySource === i ? 'history-source on' : 'history-source'}

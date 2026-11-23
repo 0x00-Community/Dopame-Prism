@@ -6,9 +6,6 @@ import type { PathAnchor, Subpath } from '../core/types.ts'
 
 const LINE = '#2d7ff9'
 
-// The active path (Paths panel selection) as Photoshop draws it: a thin line, hollow
-// square anchors, the handles of the anchor being placed and of the open subpath's
-// last anchor, and the segment the dragged anchor would add.
 export function PathOverlay() {
   const doc = useDoc()
   const activePath = useApp((s) => s.activePath)

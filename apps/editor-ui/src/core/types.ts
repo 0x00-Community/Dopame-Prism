@@ -62,22 +62,17 @@ export interface LayerNode {
   readonly blend_mode: BlendMode | 'pass-through'
   readonly generation: number
   readonly bounds: Rect
-  // `stored`: where the worker keeps values; elsewhere the mask is `default` (protocol §3)
   readonly mask?: { readonly enabled: boolean; readonly default: number; readonly generation: number; readonly stored?: Rect }
   readonly text?: TextSpec
   readonly fill?: number
-  // clipped to the layer below (Layer > Create Clipping Mask, protocol §6.3)
   readonly clipped?: boolean
   readonly style?: LayerStyleSpec
   readonly shape?: ShapeSpecWire
-  // kind "fill": Layer > New Fill Layer (protocol §5.17)
   readonly fill_layer?: FillLayerWire
-  // kind "adjustment": the adjustment on the wire, `{kind, ...params, lut?}` (protocol §5.7)
   readonly adjustment?: { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
   readonly locks?: LayerLocks
 }
 
-// Photoshop's four lock buttons (protocol §5.14).
 export interface LayerLocks {
   readonly transparent: boolean
   readonly pixels: boolean
@@ -86,7 +81,6 @@ export interface LayerLocks {
 }
 export type LockName = keyof LayerLocks
 
-// Shape layer geometry on the wire (protocol §5.13), document pixels.
 export type ShapeKind = 'rect' | 'rounded_rect' | 'ellipse'
 export interface ShapeSpecWire {
   readonly kind: ShapeKind
@@ -98,12 +92,10 @@ export interface ShapeSpecWire {
   readonly fill: Rgb3
 }
 
-// A fill layer's spec on the wire (protocol §5.17).
 export type FillLayerWire =
   | { readonly kind: 'solid'; readonly color: Rgb3 }
   | { readonly kind: 'gradient'; readonly from: Rgb3; readonly to: Rgb3; readonly style: 'linear' | 'radial'; readonly angle: number; readonly scale: number; readonly reverse: boolean }
 
-// Layer style on the wire (protocol §5.12).
 export type Rgb3 = readonly [number, number, number]
 export interface LayerStyleSpec {
   readonly drop_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly spread: number; readonly size: number }
@@ -147,7 +139,6 @@ export interface Snapshot {
   readonly paths?: readonly PathInfo[]
 }
 
-// A vector path (protocol §5.16): anchors [x, y, in_x, in_y, out_x, out_y].
 export type PathAnchor = readonly [number, number, number, number, number, number]
 export interface Subpath {
   readonly closed: boolean
@@ -159,7 +150,6 @@ export interface PathInfo {
   readonly subpaths: readonly Subpath[]
 }
 
-// An alpha channel (protocol §5.15); the Quick Mask is the one with `quick_mask`.
 export interface ChannelInfo {
   readonly id: string
   readonly name: string
@@ -208,25 +198,19 @@ export interface CompatReport {
 
 export interface StrokeStyle {
   readonly tool: 'brush' | 'eraser' | 'clone' | 'dodge' | 'burn' | 'saturate' | 'desaturate' | 'blur' | 'sharpen' | 'smudge'
-  // Smudge: Finger Painting starts with `color`
   readonly finger?: boolean
-  // Clone / History Brush: the display layer the source pixels come from (default the layer itself)
   readonly cloneId?: string
-  // Dodge / Burn: 0 shadows, 1 midtones, 2 highlights
   readonly toneRange?: number
-  // Clone Stamp: painted pixel (x, y) copies the layer at (x - dx, y - dy)
   readonly cloneOffset?: readonly [number, number]
   readonly color: readonly [number, number, number]
   readonly size: number
   readonly hardness: number
-  // Brush tip Angle (degrees) and Roundness (0..1]
   readonly angle?: number
   readonly roundness?: number
   readonly opacity: number
   readonly flow: number
   readonly clip: Rect | null
   readonly target?: 'pixels' | 'mask'
-  // the layer's transparent pixels are locked: paint keeps each pixel's alpha (protocol §5.14)
   readonly lockAlpha?: boolean
 }
 
@@ -253,58 +237,43 @@ export interface Adjustment {
   readonly kind: AdjustKind
   readonly params: Readonly<Record<string, number>>
   readonly lut?: readonly number[]
-  readonly points?: ReadonlyArray<readonly [number, number]>  // curves: control points behind `lut`
+  readonly points?: ReadonlyArray<readonly [number, number]>
 }
 
 export interface FilterPreview {
   readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag' | 'crystallize' | 'pointillize' | 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'median' | 'diffuse' | 'wind' | 'offset' | 'dust_scratches' | 'trace_contour' | 'tiles' | 'custom' | 'fibers' | 'despeckle' | 'hsb_hsl'
   readonly radius: number
-  // HSB/HSL: the row order written into R, G, B
   readonly hsMode?: 'hsb' | 'hsl'
-  // Fibers: Variance and Strength (1..64)
   readonly variance?: number
   readonly strength?: number
-  // Custom: a 5x5 kernel (row-major), Scale and Offset
   readonly kernel?: readonly number[]
   readonly scale?: number
   readonly offset?: number
-  // Tiles: Number of Tiles (across the shorter side) and Maximum Offset (%)
   readonly tileCount?: number
   readonly maxOffset?: number
-  // Trace Contour: which side of the level is outlined (threshold is the level)
   readonly edge?: 'lower' | 'upper'
-  // Offset: the shift and what fills the uncovered area
   readonly offsetX?: number
   readonly offsetY?: number
   readonly undefinedAreas?: 'transparent' | 'repeat' | 'wrap'
-  // Wind: Wind (8 px) or Blast (24 px) streaks, blowing from the left or the right
   readonly windMethod?: 'wind' | 'blast'
   readonly windFrom?: 'left' | 'right'
-  // Wave: amplitude (px) and type; ZigZag: ridges and style (amount is its Amount)
   readonly amplitude?: number
   readonly waveType?: 'sine' | 'triangle' | 'square'
   readonly ridges?: number
   readonly zigStyle?: 'around_center' | 'out_from_center' | 'pond_ripples'
-  // Mosaic: the cell size in pixels
   readonly cell?: number
-  // Clouds / Difference Clouds: between the background (0) and foreground (1) colours
   readonly foreground?: Rgb
   readonly background?: Rgb
-  // Distort: Polar Coordinates' direction; Ripple's wavelength in pixels (Size)
   readonly mode?: 'rect_to_polar' | 'polar_to_rect'
   readonly wavelength?: number
-  // set by the page for the preview: the effect's box and the canvas size
   readonly box?: Rect
   readonly canvas?: { readonly w: number; readonly h: number }
-  // Emboss: Height (with angle and amount)
   readonly height?: number
   readonly amount?: number
   readonly threshold?: number
-  // Add Noise (protocol §5.11)
   readonly distribution?: 'uniform' | 'gaussian'
   readonly monochromatic?: boolean
   readonly seed?: number
-  // Motion Blur
   readonly angle?: number
   readonly distance?: number
 }
@@ -320,9 +289,6 @@ export interface JournalEntry {
   readonly recoverable: boolean
 }
 
-// Window > Actions (Photoshop's Actions panel). A recorded command with its settings;
-// playback calls the same command (core/macros.ts). "Macro" in code, so the names do
-// not collide with core/actions.ts.
 export type MacroCommand =
   | { readonly kind: 'filter'; readonly filter: FilterPreview }
   | { readonly kind: 'adjust'; readonly adj: Adjustment }
@@ -360,15 +326,12 @@ export interface MacroSet {
   readonly macros: readonly Macro[]
 }
 
-// What the Actions panel has selected: a set, an action in it, or one of its steps.
 export interface MacroSelection {
   readonly set: string
   readonly macro?: string
   readonly step?: string
 }
 
-// Guides (View > Show > Guides): horizontal ones at document y, vertical ones at
-// document x, kept per open document in the page (not saved or recovered in v1).
 export interface Guides {
   readonly h: readonly number[]
   readonly v: readonly number[]

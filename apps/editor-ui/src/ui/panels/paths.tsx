@@ -5,8 +5,6 @@ import type { PathInfo } from '../../core/types.ts'
 import { flatten } from '../../core/paths.ts'
 import { Icon } from '../widgets.tsx'
 
-// The Paths panel: one row per path with its outline; the selected one shows on the
-// canvas and is what the Pen tool extends and the footer buttons act on.
 export function PathsPage() {
   const doc = useDoc()
   const active = useApp((s) => s.activePath)
@@ -84,7 +82,6 @@ export function PathsPage() {
   )
 }
 
-// A path's outline scaled into a 30 px thumbnail.
 function PathThumb({ path, width, height }: { path: PathInfo; width: number; height: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {

@@ -3,8 +3,6 @@ import { viewport } from '../core/actions.ts'
 import { guidesOf } from '../core/guides.ts'
 import { useApp, useDoc } from '../core/store.ts'
 
-// Guides as Photoshop draws them: 1 px cyan lines across the view; the one being
-// dragged from a ruler as well.
 export function GuideOverlay() {
   const doc = useDoc()
   const show = useApp((s) => s.showGuides)
@@ -31,7 +29,6 @@ export function GuideOverlay() {
     ctx.clearRect(0, 0, w, h)
     const scale = doc.view.zoom * dpr
     if (grid) {
-      // Photoshop's default grid: grey lines, dotted subdivisions, over the canvas only.
       const x0 = doc.view.panX
       const y0 = doc.view.panY
       const x1 = x0 + doc.snapshot.width * scale
@@ -64,7 +61,6 @@ export function GuideOverlay() {
       lines(true)
     }
     samplers.forEach((sp, i) => {
-      // Color samplers: Photoshop's numbered target markers.
       const x = (sp.x + 0.5) * scale + doc.view.panX
       const y = (sp.y + 0.5) * scale + doc.view.panY
       for (const [color, width] of [['rgba(0, 0, 0, 0.7)', 3], ['#ffffff', 1]] as const) {
@@ -89,7 +85,6 @@ export function GuideOverlay() {
       ctx.fillText(String(i + 1), x + 7 * dpr, y + 14 * dpr)
     })
     if (ruler) {
-      // The Ruler tool's line with Photoshop's end crosses.
       const ax = ruler.x0 * scale + doc.view.panX
       const ay = ruler.y0 * scale + doc.view.panY
       const bx = ruler.x1 * scale + doc.view.panX

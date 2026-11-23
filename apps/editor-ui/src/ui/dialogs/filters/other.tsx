@@ -6,7 +6,6 @@ import { Check, Field, Slider } from '../../widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, RadiusField, FilterDialog } from './shared.tsx'
 
-// Filter > Other > High Pass (protocol §5.11): 128 plus the detail a Gaussian blur removes.
 export function HighPassDialog() {
   const [text, setText] = useState('10.0')
   const [preview, setPreview] = useState(true)
@@ -20,7 +19,6 @@ export function HighPassDialog() {
   )
 }
 
-// Filter > Other > Minimum / Maximum (protocol §5.11): the darkest / lightest value in a square.
 export function ExtremeDialog({ kind }: { kind: 'minimum' | 'maximum' }) {
   const [radius, setRadius] = useState(1)
   const [preview, setPreview] = useState(true)
@@ -39,8 +37,6 @@ export function ExtremeDialog({ kind }: { kind: 'minimum' | 'maximum' }) {
   )
 }
 
-// Filter > Other > Offset (protocol §5.11): shift the layer; Undefined Areas says what
-// fills the uncovered side (Wrap Around makes seamless tiles).
 export function OffsetDialog() {
   const doc = useDoc()
   const w = doc?.snapshot.width ?? 1
@@ -68,8 +64,6 @@ export function OffsetDialog() {
   )
 }
 
-// Filter > Other > HSB/HSL (protocol §5.11): Input Mode RGB; Row Order HSB or HSL is
-// written into the red, green and blue channels.
 export function HsbHslDialog() {
   const [mode, setMode] = useState<'hsb' | 'hsl'>('hsb')
   const [preview, setPreview] = useState(true)
@@ -86,8 +80,6 @@ export function HsbHslDialog() {
   )
 }
 
-// Filter > Other > Custom (protocol §5.11): a 5x5 convolution with Scale and Offset;
-// starts as Photoshop's sharpen example (5 in the centre, -1 around it).
 export function CustomFilterDialog() {
   const [cells, setCells] = useState<string[]>(() => Array.from({ length: 25 }, (_, i) => (i === 12 ? '5' : [7, 11, 13, 17].includes(i) ? '-1' : '')))
   const [scale, setScale] = useState('1')

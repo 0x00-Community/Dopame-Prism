@@ -3,9 +3,6 @@ import { op } from '../ops.ts'
 import type { FillLayerWire, ShapeKind, ShapeSpecWire } from '../types.ts'
 import { guarded, layerIndex } from './internal.ts'
 
-// Layer > New Fill Layer: a Solid Color fill in the foreground colour, or a Gradient
-// fill from the foreground to the background colour (Photoshop's defaults); the
-// Properties panel edits it. With a selection the worker masks it to the selection.
 export function newFillLayer(kind: 'solid' | 'gradient'): void {
   const doc = store.doc
   if (!doc) return
@@ -29,8 +26,6 @@ export function updateFillLayer(id: string, fill: FillLayerWire): void {
 
 const SHAPE_LABELS: Record<ShapeKind, string> = { rect: 'Rectangle', rounded_rect: 'Rounded Rectangle', ellipse: 'Ellipse' }
 
-// Rectangle / Rounded Rectangle / Ellipse tools: a new shape layer above the active
-// layer, filled with the foreground color (Photoshop's default fill).
 export function createShape(kind: ShapeKind, box: { x: number; y: number; w: number; h: number }): void {
   const doc = store.doc
   if (!doc) return

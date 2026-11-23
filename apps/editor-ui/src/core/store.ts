@@ -34,7 +34,6 @@ export interface BrushSettings {
   hardness: number
   opacity: number
   flow: number
-  // Brush tip: Angle (degrees), Roundness (0..1], Spacing (fraction of the size)
   angle: number
   roundness: number
   spacing: number
@@ -66,36 +65,25 @@ export interface AppState {
   readonly bg: Rgb
   readonly brush: BrushSettings
   readonly eraser: BrushSettings
-  // Dodge / Burn (range, exposure) and Sponge (mode, flow); they use the brush's size and hardness.
   readonly tone: { readonly range: 'shadows' | 'midtones' | 'highlights'; readonly exposure: number; readonly sponge: 'saturate' | 'desaturate'; readonly spongeFlow: number }
-  // Blur / Sharpen / Smudge Strength, kept per tool as Photoshop does; Smudge's Finger Painting
   readonly focus: { readonly blur: number; readonly sharpen: number; readonly smudge: number; readonly finger: boolean }
   readonly bucket: BucketSettings
-  // Background Eraser: Sampling, Limits, Tolerance (0..255), Protect Foreground Color
   readonly bgEraser: { readonly sampling: 'continuous' | 'once'; readonly limits: 'contiguous' | 'discontiguous'; readonly tolerance: number; readonly protect: boolean }
-  // Magic Eraser: the bucket's settings plus Anti-alias
   readonly magicEraser: BucketSettings & { readonly antialias: boolean }
   readonly shapeRadius: number
   readonly gradient: GradientSettings
   readonly select: SelectSettings
   readonly wand: WandSettings
   readonly draft: SelectionDraft | null
-  // Paths panel selection (shown on the canvas) and the Pen tool's open subpath
   readonly activePath: string | null
   readonly penSubpath: number | null
   readonly modifyKind: 'expand' | 'contract' | 'border' | 'smooth'
-  // Select > Color Range: colours sampled by clicking the image while the dialog is open
   readonly colorSamples: ReadonlyArray<readonly [number, number, number]>
-  // The anchor being placed while its handle is dragged (document pixels)
   readonly penDrag: { readonly x: number; readonly y: number; readonly hx: number; readonly hy: number } | null
-  // Path editing: the active path's subpaths while a drag edits them, and the anchor
-  // the Direct Selection tool has selected
   readonly pathPreview: readonly Subpath[] | null
   readonly pathAnchor: { readonly subpath: number; readonly index: number } | null
   readonly flyout: string | null
   readonly groupTool: Readonly<Record<string, ToolId>>
-  // Clone Stamp: the Option-clicked source point, and (Aligned) the offset from the
-  // painted point back to the source, fixed by the first stroke after the click.
   readonly cloneSource: { readonly x: number; readonly y: number } | null
   readonly cloneOffset: readonly [number, number] | null
   readonly cloneAligned: boolean
@@ -167,28 +155,18 @@ export interface AppState {
   readonly status: string
   readonly hud: boolean
   readonly rulers: boolean
-  // Guides: per document id; the one being dragged (`index` set when an existing one moves).
   readonly guides: Readonly<Record<string, Guides>>
   readonly showGuides: boolean
   readonly snap: boolean
-  // View > Show > Grid and View > Snap To > Grid: gridlines every gridSpacing document
-  // pixels with gridSubdivisions subdivisions (Photoshop's Preferences > Guides, Grid)
-  // Edit > Define Pattern adds to these (page-side presets, as in Photoshop)
   readonly patterns: readonly Pattern[]
   readonly showGrid: boolean
   readonly snapGrid: boolean
   readonly gridSpacing: number
   readonly gridSubdivisions: number
   readonly lockGuides: boolean
-  // Color Sampler tool: up to four sample points (document pixels), shown in Info
   readonly samplers: ReadonlyArray<{ readonly x: number; readonly y: number }>
-  // Ruler tool: the measuring line, in document pixels
   readonly ruler: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } | null
   readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly index?: number } | null
-  // `selection`: Free Transform of the selected pixels only (protocol §5.5);
-  // `outline`: Select > Transform Selection (the selection only, no pixels).
-  // Free Transform; `quad` once a corner or side was dragged as a free quadrilateral
-  // (Skew / Distort / Perspective, `mode` from Edit > Transform or ⌘-drag)
   readonly transform: (TransformParts & { readonly layerId: string; readonly selection?: boolean; readonly outline?: boolean; readonly quad?: Quad; readonly mode?: QuadMode }) | null
   readonly typeSettings: { readonly family: string; readonly style: TextStyle; readonly size: number; readonly align: TextAlign }
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec } | null
@@ -197,7 +175,6 @@ export interface AppState {
   readonly journals: readonly JournalEntry[]
   readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean; readonly navigator: boolean; readonly info: boolean; readonly histogram: boolean }
   readonly tabs: Readonly<Record<string, number>>
-  // Actions panel: the sets, what is selected, the action being recorded or played.
   readonly macros: readonly MacroSet[]
   readonly macroSelection: MacroSelection | null
   readonly macroRecording: string | null

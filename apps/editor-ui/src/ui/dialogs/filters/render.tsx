@@ -5,8 +5,6 @@ import { Field, Slider } from '../../widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
 
-// Filter > Render > Fibers (protocol §5.11): vertical fibres between the background
-// and foreground colours; Randomize draws a new seed.
 export function FibersDialog() {
   const [variance, setVariance] = useState(16)
   const [strength, setStrength] = useState(4)

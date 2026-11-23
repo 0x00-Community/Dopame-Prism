@@ -29,7 +29,6 @@ export function GaussianBlurDialog() {
   )
 }
 
-// Filter > Blur > Box Blur (protocol §5.11): the mean over a (2r + 1)² square.
 export function BoxBlurDialog() {
   const [radius, setRadius] = useState(10)
   const [preview, setPreview] = useState(true)
@@ -57,7 +56,6 @@ export function BoxBlurDialog() {
   )
 }
 
-// Filter > Blur > Motion Blur (protocol §5.11): the mean along a line.
 export function MotionBlurDialog() {
   const [angle, setAngle] = useState(0)
   const [distance, setDistance] = useState(10)

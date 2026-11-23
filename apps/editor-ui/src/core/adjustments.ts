@@ -1,9 +1,5 @@
 import type { Adjustment, AdjustKind, LayerNode } from './types.ts'
 
-// Adjustments on the wire are flat (`{kind, ...params, lut?}`, protocol §5.7); the
-// page keeps them as `{kind, params, lut}`. Destructive adjust.apply and
-// adjustment layers share these conversions.
-
 export const ADJUST_LABELS: Record<AdjustKind, string> = {
   invert: 'Invert',
   desaturate: 'Desaturate',
@@ -24,7 +20,6 @@ export const ADJUST_LABELS: Record<AdjustKind, string> = {
   replace_color: 'Replace Color',
 }
 
-// Layer > New Adjustment Layer, in Photoshop's order (Desaturate is not one).
 export const LAYER_ADJUSTMENTS: readonly AdjustKind[] = [
   'brightness_contrast',
   'levels',
@@ -45,8 +40,6 @@ export const LAYER_ADJUSTMENTS: readonly AdjustKind[] = [
 
 const IDENTITY_LUT: readonly number[] = Array.from({ length: 256 }, (_, i) => i)
 
-// What a new adjustment layer starts with: Photoshop's defaults, which leave the
-// image unchanged except for the kinds that always change it.
 export function defaultAdjustment(kind: AdjustKind): Adjustment {
   switch (kind) {
     case 'levels':
@@ -84,18 +77,13 @@ export function defaultAdjustment(kind: AdjustKind): Adjustment {
   }
 }
 
-// Channel Mixer: per output channel the red, green, blue weights and the constant (%).
 export const MIXER_KEYS = ['red_r', 'red_g', 'red_b', 'red_c', 'green_r', 'green_g', 'green_b', 'green_c', 'blue_r', 'blue_g', 'blue_b', 'blue_c'] as const
 
-// Selective Color: per range the cyan, magenta, yellow and black change (%), as
-// `<range>_<ink>`; the shader reads the 36 values from the table in this order.
 export const SELECTIVE_RANGES = ['reds', 'yellows', 'greens', 'cyans', 'blues', 'magentas', 'whites', 'neutrals', 'blacks'] as const
 export const SELECTIVE_KEYS = SELECTIVE_RANGES.flatMap((r) => (['c', 'm', 'y', 'k'] as const).map((i) => `${r}_${i}`))
 
 export const BALANCE_KEYS = ['shadow_r', 'shadow_g', 'shadow_b', 'mid_r', 'mid_g', 'mid_b', 'high_r', 'high_g', 'high_b'] as const
 
-// Color Balance's per-channel shift for each 8-bit lightness, as the worker builds it
-// (protocol §5.7): 768 entries, red then green then blue, for the shader's LUT.
 export function colorBalanceTable(params: Readonly<Record<string, number>>): number[] {
   const a = 0.25
   const b = 0.333
@@ -115,7 +103,6 @@ export function colorBalanceTable(params: Readonly<Record<string, number>>): num
   return out
 }
 
-// The table the shader reads for an adjustment, if its kind uses one.
 export function adjustTable(adj: Adjustment): readonly number[] | null {
   if (adj.kind === 'curves') return adj.lut ?? null
   if (adj.kind === 'color_balance') return colorBalanceTable(adj.params)

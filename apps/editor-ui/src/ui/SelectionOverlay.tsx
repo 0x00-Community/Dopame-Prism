@@ -22,7 +22,6 @@ export function SelectionOverlay() {
     const sx = (x: number) => x * scale + doc.view.panX
     const sy = (y: number) => y * scale + doc.view.panY
     if (draft.kind === 'shape') {
-      // The shape being drawn, filled like the layer it will become.
       const x = sx(draft.x)
       const y = sy(draft.y)
       const w = draft.w * scale

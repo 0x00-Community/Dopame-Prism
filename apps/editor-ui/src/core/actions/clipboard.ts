@@ -7,9 +7,6 @@ import type { Rect } from '../types.ts'
 import { lockBlocks, guarded, layerIndex, backgroundFill } from './internal.ts'
 import { duplicateLayer } from './layers.ts'
 
-// Edit > Copy / Copy Merged / Cut / Paste (protocol §5.18): an in-app clipboard holding
-// straight RGBA, shared by all open documents. Copy takes the selection's bounds
-// (alpha times coverage), or the whole layer / canvas without a selection.
 let clipboard: { readonly rect: Rect; readonly rgba: Uint8Array } | null = null
 
 async function selectedPixels(doc: DocumentSession, merged: boolean): Promise<{ rect: Rect; rgba: Uint8Array } | null> {
@@ -55,7 +52,6 @@ export async function cutSelection(): Promise<void> {
   void guarded(() => doc.commit('Cut', ops))
 }
 
-// Paste puts the clipboard on a new layer above the active one, where it was copied.
 export function paste(): void {
   const doc = store.doc
   if (!doc) return
@@ -70,8 +66,6 @@ export function paste(): void {
   )
 }
 
-// Layer > New > Layer via Copy (⌘J) / Layer via Cut (⇧⌘J); without a selection ⌘J
-// duplicates the layer, as in Photoshop.
 export function layerViaCopy(cut: boolean): void {
   const doc = store.doc
   const layer = doc?.activeLayer

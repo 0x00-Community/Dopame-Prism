@@ -4,8 +4,6 @@ import { Check, Field, Slider } from '../../widgets.tsx'
 import { useEnter, close } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
 
-// Filter > Noise > Median (protocol §5.11): each channel the median of the square of
-// Radius around the pixel.
 export function MedianDialog() {
   const [radius, setRadius] = useState(2)
   const [preview, setPreview] = useState(true)
@@ -21,8 +19,6 @@ export function MedianDialog() {
   )
 }
 
-// Filter > Noise > Dust & Scratches (protocol §5.11): Median of Radius, applied only
-// where it differs from the pixel by more than Threshold levels.
 export function DustScratchesDialog() {
   const [radius, setRadius] = useState(1)
   const [threshold, setThreshold] = useState(0)
@@ -42,7 +38,6 @@ export function DustScratchesDialog() {
   )
 }
 
-// Filter > Noise > Add Noise (protocol §5.11): a fresh seed each time the dialog opens.
 export function AddNoiseDialog() {
   const [amount, setAmount] = useState(12.5)
   const [gaussian, setGaussian] = useState(false)

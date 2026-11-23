@@ -5,7 +5,6 @@ import type { Guides } from './types.ts'
 export type { Guides } from './types.ts'
 
 const NONE: Guides = { h: [], v: [] }
-// Snapping reaches this many screen pixels, as in Photoshop.
 const SNAP_PX = 8
 
 export function guidesOf(doc: DocumentSession | null | undefined): Guides {
@@ -33,7 +32,6 @@ export function clearGuides(doc: DocumentSession): void {
   setGuides(doc, NONE)
 }
 
-// The guide under a document point, within 4 screen pixels.
 export function guideAt(doc: DocumentSession, x: number, y: number): { axis: 'h' | 'v'; index: number } | null {
   if (!store.state.showGuides) return null
   const g = guidesOf(doc)
@@ -45,14 +43,11 @@ export function guideAt(doc: DocumentSession, x: number, y: number): { axis: 'h'
   return null
 }
 
-// The grid's finest step (gridlines and subdivisions), when it is shown and snapped to.
 function gridStep(): number | null {
   const s = store.state
   return s.showGrid && s.snapGrid ? s.gridSpacing / Math.max(1, s.gridSubdivisions) : null
 }
 
-// Snap targets along one axis near `value`: the guides, the canvas edges and, with the
-// grid shown, the nearest gridline or subdivision.
 function targets(doc: DocumentSession, axis: 'x' | 'y', value = 0): number[] {
   const g = guidesOf(doc)
   const edge = axis === 'x' ? doc.snapshot.width : doc.snapshot.height
@@ -61,7 +56,6 @@ function targets(doc: DocumentSession, axis: 'x' | 'y', value = 0): number[] {
   return [...(store.state.showGuides ? (axis === 'x' ? g.v : g.h) : []), 0, edge, ...grid]
 }
 
-// A coordinate pulled onto the nearest target within reach (View > Snap).
 export function snapValue(doc: DocumentSession, axis: 'x' | 'y', value: number): number {
   if (!store.state.snap) return value
   const reach = SNAP_PX / doc.view.zoom
@@ -77,7 +71,6 @@ export function snapValue(doc: DocumentSession, axis: 'x' | 'y', value: number):
   return best
 }
 
-// The shift that brings the nearest of `edges` onto a target within reach (0 if none).
 export function snapShift(doc: DocumentSession, axis: 'x' | 'y', edges: readonly number[]): number {
   if (!store.state.snap) return 0
   const reach = SNAP_PX / doc.view.zoom
