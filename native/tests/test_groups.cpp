@@ -156,7 +156,7 @@ TEST(groups_ops_move_duplicate_delete_ungroup_and_refuse_pixels) {
   CHECK_EQ(d.nodes()[2]["kind"].get<std::string>(), std::string("group"));
   CHECK_EQ(d.commit({{{"op", "fill.apply"}, {"target_id", g}, {"args", {{"color", {1, 2, 3, 255}}}}}}).code(),
            std::string("INVALID_ARGUMENT"));
-  CHECK_EQ(d.commit({{{"op", "mask.add"}, {"target_id", g}}}).code(), std::string("UNSUPPORTED"));
+  CHECK_EQ(d.commit({{{"op", "mask.apply"}, {"target_id", g}}}).code(), std::string("NOT_FOUND"));
   REQUIRE(d.commit({{{"op", "layer.move"}, {"target_id", b}, {"args", {{"parent", g}, {"index", 0}}}}}).ok());
   Json n = d.nodes();
   CHECK_EQ(n[1]["id"].get<std::string>(), b);
@@ -433,4 +433,78 @@ TEST(groups_merge_group_keeps_its_look) {
   REQUIRE(n.size() == 3);
   CHECK_EQ(n[2]["blend_mode"].get<std::string>(), std::string("normal"));
   CHECK_EQ(n[2]["kind"].get<std::string>(), std::string("raster"));
+}
+
+TEST(groups_masks_scale_the_group_result) {
+  Env env;
+  Json snap = env.create(16, 8);
+  Doc d{env, snap["document_id"]};
+  const std::string red = d.add("Red", {220, 30, 40, 255});
+  const std::string blue = d.add("Blue", {20, 60, 230, 128});
+  REQUIRE(d.commit({{{"op", "layer.blend.set"}, {"target_id", blue}, {"args", {{"mode", "multiply"}}}}}).ok());
+  REQUIRE(d.commit({{{"op", "layer.group"}, {"target_id", red}, {"args", {{"name", "G"}}}}}).ok());
+  std::string g;
+  for (const Json &n : d.nodes()) {
+    if (n["kind"] == "group") {
+      g = n["id"];
+    }
+  }
+  REQUIRE(!g.empty());
+  REQUIRE(d.commit({{{"op", "layer.move"}, {"target_id", blue}, {"args", {{"parent", g}, {"index", 1}}}}}).ok());
+  auto at = [&](int x) {
+    Call c = env.call("composite.read", {{"document_id", d.id}, {"rect", {{"x", x}, {"y", 3}, {"w", 1}, {"h", 1}}}});
+    return std::vector<std::uint8_t>(c.binary.bytes(), c.binary.bytes() + 4);
+  };
+  const Px white = rgba(255, 255, 255, 255);
+  const Px r = rgba(220, 30, 40, 255);
+  const Px b = rgba(20, 60, 230, 128);
+  const Px through = over(over(white, r, 1, BlendMode::Normal), b, 1, BlendMode::Multiply);
+  // Reveal the right half only: the left shows the white Background.
+  Json sel{{"op", "selection.set"},
+           {"target_id", ""},
+           {"args", {{"mode", "replace"}, {"shape", {{"kind", "rect"}, {"x", 8}, {"y", 0}, {"w", 8}, {"h", 8}}}}}};
+  REQUIRE(d.commit({sel, {{"op", "mask.add"}, {"target_id", g}, {"args", {{"from", "selection"}}}}}).ok());
+  CHECK(d.nodes()[3].contains("mask"));
+  CHECK(close_to(at(2), white));
+  CHECK(close_to(at(12), through));
+  // Isolated Screen at 50 %: the mask multiplies the opacity.
+  REQUIRE(d.commit({{{"op", "layer.blend.set"}, {"target_id", g}, {"args", {{"mode", "screen"}}}},
+                    {{"op", "layer.opacity.set"}, {"target_id", g}, {"args", {{"opacity", 0.5}}}}})
+              .ok());
+  const Px isolated = over(over(Px{}, r, 1, BlendMode::Normal), b, 1, BlendMode::Multiply);
+  CHECK(close_to(at(2), white));
+  CHECK(close_to(at(12), over(white, isolated, 0.5f, BlendMode::Screen)));
+  // Disabled: the whole group shows again.
+  REQUIRE(d.commit({{{"op", "mask.enable"}, {"target_id", g}, {"args", {{"enabled", false}}}}}).ok());
+  CHECK(close_to(at(2), over(white, isolated, 0.5f, BlendMode::Screen)));
+  // A group has no pixels to apply the mask to.
+  CHECK_EQ(d.commit({{{"op", "mask.apply"}, {"target_id", g}}}).code(), std::string("INVALID_ARGUMENT"));
+  // Moving the group moves its mask: the revealed half shifts left by 4.
+  REQUIRE(d.commit({{{"op", "layer.translate"}, {"target_id", g}, {"args", {{"dx", -4}, {"dy", 0}}}}}).ok());
+  CHECK(close_to(at(2), over(white, isolated, 0.5f, BlendMode::Screen)));
+  REQUIRE(d.commit({{{"op", "mask.enable"}, {"target_id", g}, {"args", {{"enabled", true}}}}}).ok());
+  CHECK(close_to(at(2), white));
+  CHECK(close_to(at(5), over(white, isolated, 0.5f, BlendMode::Screen)));
+  REQUIRE(d.commit({{{"op", "layer.translate"}, {"target_id", g}, {"args", {{"dx", 4}, {"dy", 0}}}}}).ok());
+  // PSD keeps the group's mask (the folder record's mask channel).
+  Call exported = env.call("document.export", {{"document_id", d.id}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  std::vector<std::uint8_t> file;
+  const std::size_t size = exported.result()["size"];
+  for (std::size_t off = 0; off < size; off += 300000) {
+    Call r = env.call("asset.read", {{"asset_id", exported.result()["asset_id"]}, {"offset", off}, {"length", 300000}});
+    file.insert(file.end(), r.binary.bytes(), r.binary.bytes() + r.binary.size);
+  }
+  Call begun = env.call("asset.begin", {{"name", "g.psd"}, {"size", file.size()}});
+  std::string asset = begun.result()["asset_id"];
+  env.call("asset.chunk", {{"asset_id", asset}, {"offset", 0}}, file);
+  env.call("asset.commit", {{"asset_id", asset}});
+  Call opened = env.call("document.open", {{"asset_id", asset}});
+  REQUIRE(opened.ok());
+  CHECK(opened.result()["nodes"][3].contains("mask"));
+  CHECK(env.read_composite(opened.result()["document_id"]) == env.read_composite(d.id));
+  // Merge Group keeps the mask on the result.
+  REQUIRE(d.commit({{{"op", "layer.merge"}, {"target_id", g}}}).ok());
+  CHECK(close_to(at(2), white));
+  CHECK(close_to(at(12), over(white, isolated, 0.5f, BlendMode::Screen)));
 }

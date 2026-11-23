@@ -1174,9 +1174,9 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
     'separator',
     layer?.mask
       ? { label: layer.mask.enabled ? 'Disable Layer Mask' : 'Enable Layer Mask', run: () => actions.enableMask(id, !layer.mask!.enabled) }
-      : { label: 'Add Layer Mask', run: () => actions.addMask(), disabled: group },
+      : { label: 'Add Layer Mask', run: () => actions.addMask() },
     { label: 'Delete Layer Mask', run: () => actions.deleteMask(id), disabled: !layer?.mask },
-    { label: 'Apply Layer Mask', run: () => actions.applyMask(id), disabled: !layer?.mask },
+    { label: 'Apply Layer Mask', run: () => actions.applyMask(id), disabled: !layer?.mask || group },
   ]
   return <PopupMenu items={items} x={x} y={y} close={close} />
 }

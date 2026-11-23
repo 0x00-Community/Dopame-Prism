@@ -275,7 +275,8 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     }
     const isBase = runEnd.has(i)
     if (isGroup(n)) {
-      out.push({ id: `${n.id}#end`, visible: true, opacity: isBase ? 1 : n.opacity, mode: isBase ? 0 : mode(n), mask: 0, maskValue: 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase })
+      // The end carries the group's id so its mask pages (keyed by layer id) resolve.
+      out.push({ id: n.id, visible: true, opacity: isBase ? 1 : n.opacity, mode: isBase ? 0 : mode(n), mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0, maskValue: n.mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase })
       return
     }
     // A clipping base's opacity and mode go to its clipping group instead.

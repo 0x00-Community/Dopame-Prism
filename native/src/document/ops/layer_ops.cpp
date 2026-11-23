@@ -282,8 +282,9 @@ void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   const std::int64_t dx = get_int(args, "dx");
   const std::int64_t dy = get_int(args, "dy");
   require_movable(c, idx);
+  // Groups have no pixels, but a group's mask moves with its contents.
   for (std::size_t i = subtree_start(c.state, idx); i <= idx; ++i) {
-    if (!c.state.layers[i].group) {
+    if (!c.state.layers[i].group || c.state.layers[i].mask) {
       translate_layer(c, i, dx, dy);
     }
   }

@@ -316,6 +316,16 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       group.generation = ++generation_clock;
       group.raster = Raster(w, h);
       group.parent = open.empty() ? "" : open.back();
+      if (l.has_mask) {
+        LayerMask mask;
+        mask.value = l.mask.default_color;
+        mask.enabled = !l.mask.disabled;
+        mask.generation = ++generation_clock;
+        mask.grid = mask_from_bytes(w, h, mask.value, l.mask.rect, l.mask.bytes.data(),
+                                    static_cast<std::size_t>(l.mask.rect.w), pool);
+        group.mask = std::move(mask);
+        ++masks;
+      }
       if (l.blend_key == "pass") {
         group.pass_through = true;
       } else {
@@ -415,6 +425,22 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     }
   }
   int groups = 0;
+  // A layer's or group's mask as the record's mask channel.
+  auto attach_mask = [&](PsdOutLayer &o, const Layer &layer) {
+    if (!layer.mask) {
+      return;
+    }
+    const LayerMask *mask = &*layer.mask;
+    o.has_mask = true;
+    o.mask_rect = intersect(stored_bounds(*mask->grid), canvas);
+    o.mask_default = mask->value;
+    o.mask_disabled = !mask->enabled;
+    const IRect mrect = o.mask_rect;
+    o.mask = [mask, mrect, &pool](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+      read_layer_mask(*mask, IRect{mrect.x, mrect.y + y, mrect.w, rows}, dst, stride, pool);
+    };
+    ++masks;
+  };
   for (std::size_t li = 0; li < state.layers.size(); ++li) {
     const Layer &layer = state.layers[li];
     for (int n = dividers.count(li) ? dividers[li] : 0; n > 0; --n) {
@@ -433,6 +459,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       folder.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
       folder.blend_key = layer.pass_through ? "pass" : key_from_blend(layer.blend);
       folder.protect = protect_from_locks(layer.locks);
+      attach_mask(folder, layer);
       out.push_back(std::move(folder));
       ++groups;
       continue;
@@ -458,18 +485,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     o.rgba = [raster, rect, &pool](int y, int rows, std::uint8_t *dst, std::size_t stride) {
       read_pixels(*raster, IRect{rect.x, rect.y + y, rect.w, rows}, dst, stride, pool);
     };
-    if (layer.mask) {
-      const LayerMask *mask = &*layer.mask;
-      o.has_mask = true;
-      o.mask_rect = intersect(stored_bounds(*mask->grid), canvas);
-      o.mask_default = mask->value;
-      o.mask_disabled = !mask->enabled;
-      const IRect mrect = o.mask_rect;
-      o.mask = [mask, mrect, &pool](int y, int rows, std::uint8_t *dst, std::size_t stride) {
-        read_layer_mask(*mask, IRect{mrect.x, mrect.y + y, mrect.w, rows}, dst, stride, pool);
-      };
-      ++masks;
-    }
+    attach_mask(o, layer);
     if (layer.text) {
       report.degraded("type layer " + quoted(layer.name) + " saved as pixels");
     }

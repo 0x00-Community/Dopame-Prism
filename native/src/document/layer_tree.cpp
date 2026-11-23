@@ -241,6 +241,11 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       e.opacity = base ? 1.0f : static_cast<float>(l.opacity);
       e.mode = base ? BlendMode::Normal : l.blend;
       e.index = i;
+      // A group mask scales the group's result per pixel (a clipping base's too).
+      if (l.mask && l.mask->enabled) {
+        e.mask = l.mask->grid.get();
+        e.mask_value = l.mask->value;
+      }
       out.push_back(e);
       continue;
     }

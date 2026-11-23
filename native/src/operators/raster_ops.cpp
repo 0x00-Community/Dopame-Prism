@@ -319,9 +319,17 @@ void adjust_span(float *acc, std::size_t plane, const IRect &sub, int tx, int ty
   }
 }
 
-void end_group(float *acc, const float *back, std::size_t plane, const CompositeLayer &group) {
-  const float o = group.opacity;
+// Closes a group: its result goes onto the backdrop with the group's opacity times its
+// mask (isolated: blended with the group's mode; pass-through: mixed with the backdrop).
+void end_group(float *acc, const float *back, std::size_t plane, const IRect &sub, const CompositeLayer &group,
+               const MaskTile *mask) {
   for (std::size_t i = 0; i < plane; ++i) {
+    float o = group.opacity;
+    if (mask) {
+      const int x = static_cast<int>(i % static_cast<std::size_t>(sub.w));
+      const int y = static_cast<int>(i / static_cast<std::size_t>(sub.w));
+      o *= unorm8(mask_row(*mask, sub.x % kTileSize + x, sub.y % kTileSize + y)[0]);
+    }
     float rgb[3] = {back[i], back[i + plane], back[i + 2 * plane]};
     float a = back[i + 3 * plane];
     const float src[3] = {acc[i], acc[i + plane], acc[i + 2 * plane]};
@@ -369,7 +377,8 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
         continue;
       }
       --depth;
-      end_group(acc.data(), stack[depth].data(), plane, entry);
+      const MaskTile *mask = entry.mask ? layer_mask_tile(*entry.mask, entry.mask_value, tx, ty) : nullptr;
+      end_group(acc.data(), stack[depth].data(), plane, sub, entry, mask && mask->uniform == 255 ? nullptr : mask);
       continue;
     }
     if (entry.op == CompositeOp::Adjust) {

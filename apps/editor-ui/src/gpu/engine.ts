@@ -381,7 +381,7 @@ export class DocGpu implements DisplayBackend {
     if (cloneId) for (const t of this.#layers.touch(this.slotOf(cloneId), region.level, rect)) void this.#request(cloneId, 'pixels', region.level, t.tx, t.ty)
     for (const meta of this.#order) {
       const op = meta.op ?? 'layer'
-      if (!meta.visible || (op !== 'layer' && op !== 'adjust' && op !== 'quickmask')) continue
+      if (!meta.visible || (op !== 'layer' && op !== 'adjust' && op !== 'quickmask' && !(op === 'end' && meta.mask))) continue
       const slot = this.#slots.get(meta.id)
       if (slot === undefined) continue
       const transformed = this.#transforms.has(meta.id)
@@ -694,7 +694,7 @@ export class DocGpu implements DisplayBackend {
       })
     this.#order = [...order]
     this.#activeId = activeId
-    for (const meta of order) if ((meta.op ?? 'layer') === 'layer' || meta.op === 'adjust' || meta.op === 'quickmask') this.slotOf(meta.id)
+    for (const meta of order) if ((meta.op ?? 'layer') === 'layer' || meta.op === 'adjust' || meta.op === 'quickmask' || (meta.op === 'end' && meta.mask)) this.slotOf(meta.id)
     if (changed) this.#writeLayerLuts()
     if (changed) this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
@@ -1515,7 +1515,7 @@ export class DocGpu implements DisplayBackend {
     for (const meta of this.#order) {
       const slot = this.#slots.get(meta.id)
       if (slot === undefined || !meta.visible) continue
-      for (const t of this.#layers.touch(slot, 0, rect)) loads.push(this.#request(meta.id, 'pixels', 0, t.tx, t.ty))
+      if (meta.op !== 'end') for (const t of this.#layers.touch(slot, 0, rect)) loads.push(this.#request(meta.id, 'pixels', 0, t.tx, t.ty))
       if (meta.mask) for (const t of this.#masks.touch(slot, 0, rect)) loads.push(this.#request(meta.id, 'mask', 0, t.tx, t.ty))
     }
     await Promise.all(loads)

@@ -558,10 +558,21 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       if (depth == 0u) { continue; }
       depth--;
       let back = stack[min(depth, 7u)];
+      // A group mask scales the group's opacity per pixel (end_group in the worker).
+      var k = m.opacity;
+      if (m.pad != 0u) {
+        let qa = vec2<i32>(floor(vec2<f32>(o * n) / nf));
+        var nm = maskAt(m.slot, P.level, qa, m.maskValue);
+        if (i == P.activeIndex && P.tool != 0u && P.editMask == 1u) {
+          let s = strokeBlock(qa) * P.strokeOpacity * selAtL(qa);
+          nm = nm + (P.gray - nm) * s;
+        }
+        if (m.pad == 1u) { k = k * nm; }
+      }
       if (m.isolated != 0u) {
-        acc = over(back, acc, m.opacity, m.mode);
+        acc = over(back, acc, k, m.mode);
       } else {
-        acc = mixStraight(back, acc, m.opacity);
+        acc = mixStraight(back, acc, k);
       }
       continue;
     }

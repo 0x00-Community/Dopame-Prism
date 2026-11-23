@@ -19,9 +19,6 @@ void op_mask_add(OpContext &c, const Json &op, const Json &args) {
   }
   require_unlocked(c, idx);
   Layer &layer = c.state.layers[idx];
-  if (layer.group) {
-    fail(StatusCode::Unsupported, "masks on layer groups are not supported yet");
-  }
   if (layer.mask) {
     fail(StatusCode::InvalidArgument, "layer " + layer.id + " already has a mask");
   }

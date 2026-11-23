@@ -236,7 +236,7 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Hide Selection', run: () => actions.addMask('selection_inverse'), disabled: hasMask || !hasSelection },
             'separator',
             { label: 'Delete', run: () => actions.deleteMask(), disabled: !hasMask },
-            { label: 'Apply', run: () => actions.applyMask(), disabled: !hasMask },
+            { label: 'Apply', run: () => actions.applyMask(), disabled: !hasMask || store.doc?.activeLayer?.kind === 'group' },
             'separator',
             {
               label: maskEnabled === false ? 'Enable' : 'Disable',

@@ -45,7 +45,8 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
   }
   // In Quick Mask mode paint goes to the channel, whatever the layer is.
   if (doc.channelTarget) return guard.mask ? refuse('This command does not work in Quick Mask mode yet.') : layer
-  if (guard.group && isGroup(layer)) return refuse(`Could not ${guard.group} because the target layer is a group.`)
+  // A group's mask paints like any mask; the group itself has no pixels.
+  if (guard.group && isGroup(layer) && !doc.maskTarget) return refuse(`Could not ${guard.group} because the target layer is a group.`)
   if (guard.group && isAdjustment(layer) && !doc.maskTarget) return refuse(`Could not ${guard.group} because the target layer is an adjustment layer.`)
   if (guard.hidden && !layer.visible) return refuse(`Could not ${guard.hidden} because the target layer is hidden.`)
   if (guard.mask && doc.maskTarget) return refuse(guard.mask)
@@ -773,7 +774,7 @@ export type MaskSource = 'reveal_all' | 'hide_all' | 'selection' | 'selection_in
 export function addMask(from?: MaskSource): void {
   const doc = store.doc
   if (!doc) return
-  const layer = guardLayer(doc, { group: 'add a layer mask', locks: { verb: 'add a layer mask', refuse: [] } })
+  const layer = guardLayer(doc, { locks: { verb: 'add a layer mask', refuse: [] } })
   if (!layer) return
   if (layer.mask) {
     store.set({ status: 'The layer already has a layer mask.' })

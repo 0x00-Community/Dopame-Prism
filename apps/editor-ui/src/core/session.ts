@@ -311,7 +311,7 @@ export class DocumentSession {
     this.#setLayerMasks(await this.#readLayerMasks(this.snapshot, [], null))
     perf.span('doc', 'load', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height, layers: this.snapshot.nodes.length })
     await this.refreshHistory()
-    this.#requestThumbs(this.#slotNodes.map((n) => n.id))
+    this.#requestThumbs(this.snapshot.nodes.filter((n) => !isGroup(n) || n.mask).map((n) => n.id))
   }
 
   #pushLayers(): void {
@@ -647,7 +647,7 @@ export class DocumentSession {
 
   async #thumb(id: string): Promise<void> {
     const node = this.snapshot.nodes.find((n) => n.id === id)
-    if (!node || isGroup(node)) return
+    if (!node || (isGroup(node) && !node.mask)) return
     try {
       if (ownsPixels(node)) {
         const reply = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.id, layer_id: id, max: 64 })
