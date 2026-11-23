@@ -8,7 +8,8 @@ import { defaultAdjustment } from '../core/adjustments.ts'
 import { BLEND_MODES, type Adjustment, type AdjustKind, type BlendMode, type FilterPreview } from '../core/types.ts'
 import type { SelectionMode } from '../core/store.ts'
 import { AdjustControls, NumberBox } from './adjustControls.tsx'
-import { Dropdown, Field, Icon, Slider } from './widgets.tsx'
+import { Dropdown, Field, Icon, ImageCanvas, Slider } from './widgets.tsx'
+import { patternThumb } from '../core/patterns.ts'
 
 type Resample = 'bicubic' | 'bilinear' | 'nearest'
 
@@ -112,11 +113,13 @@ function initialAdjustment(kind: AdjustKind): Adjustment {
 
 // Edit > Fill… (Photoshop's dialog: Contents, Opacity; other blending modes are not in v1).
 export function FillDialog() {
-  const [contents, setContents] = useState<'fg' | 'bg' | 'black' | 'gray' | 'white'>('fg')
+  const [contents, setContents] = useState<'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern'>('fg')
   const [opacity, setOpacity] = useState(100)
+  const patterns = useApp((s) => s.patterns)
+  const [pattern, setPattern] = useState(patterns[0]?.id ?? '')
   const ok = () => {
     store.set({ dialog: null })
-    actions.fillWith(contents, opacity / 100)
+    actions.fillWith(contents, opacity / 100, pattern)
   }
   useEnter(ok)
   return (
@@ -125,11 +128,12 @@ export function FillDialog() {
         <div className="dialog-title">Fill</div>
         <div className="dialog-body column adjust">
           <Field label="Contents:">
-            <Dropdown<'fg' | 'bg' | 'black' | 'gray' | 'white'>
+            <Dropdown<'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern'>
               value={contents}
               options={[
                 { id: 'fg', label: 'Foreground Color' },
                 { id: 'bg', label: 'Background Color' },
+                { id: 'pattern', label: 'Pattern' },
                 { id: 'black', label: 'Black' },
                 { id: 'gray', label: '50% Gray' },
                 { id: 'white', label: 'White' },
@@ -138,6 +142,17 @@ export function FillDialog() {
               onChange={setContents}
             />
           </Field>
+          {contents === 'pattern' ? (
+            <Field label="Custom Pattern:">
+              <span className="pattern-picker">
+                {patterns.map((p) => (
+                  <span key={p.id} className={p.id === pattern ? 'pattern-swatch selected' : 'pattern-swatch'} title={`${p.name} (${p.w} × ${p.h})`} onPointerUp={() => setPattern(p.id)}>
+                    <ImageCanvas width={32} height={32} data={patternThumb(p, 32)} />
+                  </span>
+                ))}
+              </span>
+            </Field>
+          ) : null}
           <span className="muted">Blending</span>
           <Field label="Mode:">
             <span className="field-static">Normal</span>

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace editor {
 
@@ -265,6 +266,55 @@ void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   }
   lock.finish();
   add_rect(c, layer.id, rect);
+}
+
+// Edit > Fill, Contents: Pattern (protocol §5.1): the pattern tile (binary RGBA,
+// w x h) repeated from the canvas origin, composited Normal at `opacity` over the
+// layer, through the selection when there is one.
+void op_fill_pattern(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  pixels_only(args);
+  require_paintable(c, idx);
+  const int w = static_cast<int>(get_int_in(args, "w", 1, 4096));
+  const int h = static_cast<int>(get_int_in(args, "h", 1, 4096));
+  const float opacity = unit_float(args, "opacity", 1.0, false);
+  const std::int64_t bi = get_int_or(args, "binary_index", 0);
+  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
+  }
+  const BinarySlice &tile = c.binaries[static_cast<std::size_t>(bi)];
+  if (tile.size != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4) {
+    fail(StatusCode::InvalidArgument, "binary must hold w * h * 4 bytes");
+  }
+  const Mask *selection = selection_of(c.state);
+  IRect region = canvas_of(c.state);
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  Layer &layer = c.state.layers[idx];
+  if (region.empty() || opacity == 0.0f) {
+    add_rect(c, layer.id, {});
+    return;
+  }
+  Raster src(c.state.width, c.state.height);
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> row(stride * 64);
+  for (int y0 = region.y; y0 < region.bottom(); y0 += 64) {
+    const int rows = std::min(64, region.bottom() - y0);
+    for (int r = 0; r < rows; ++r) {
+      const int ty = (y0 + r) % h;
+      std::uint8_t *d = row.data() + static_cast<std::size_t>(r) * stride;
+      for (int x = 0; x < region.w; ++x) {
+        const int tx = (region.x + x) % w;
+        std::memcpy(d + static_cast<std::size_t>(x) * 4, tile.data + (static_cast<std::size_t>(ty) * w + tx) * 4, 4);
+      }
+    }
+    write_pixels(src, region.x, y0, row.data(), region.w, rows, stride, c.pool);
+  }
+  AlphaLock lock(c, idx, AlphaLock::Mode::Paint);
+  const IRect painted = merge_onto(layer.raster, src, opacity, BlendMode::Normal, c.pool, selection, 0);
+  lock.finish();
+  add_rect(c, layer.id, painted);
 }
 
 // Magic Eraser (protocol §5.1): the region fill.flood would fill from (x, y), erased at
@@ -585,6 +635,7 @@ void add_paint_ops(OpTable &table) {
            false},
           {"filter.apply", [](OpContext &c, const Json &op, const Json &args) { op_filter_apply(c, op, args); }, false},
           {"fill.flood", [](OpContext &c, const Json &op, const Json &args) { op_fill_flood(c, op, args); }, false},
+          {"fill.pattern", [](OpContext &c, const Json &op, const Json &args) { op_fill_pattern(c, op, args); }, true},
           {"pixels.magic_erase",
            [](OpContext &c, const Json &op, const Json &args) { op_pixels_magic_erase(c, op, args); }, false},
           {"gradient.apply", [](OpContext &c, const Json &op, const Json &args) { op_gradient_apply(c, op, args); },

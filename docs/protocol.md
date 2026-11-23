@@ -201,6 +201,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `stroke.selection` | layer | `{width: 1..250, color: [r,g,b], location: "inside" \| "center" \| "outside", opacity?: 1}` (Edit > Stroke) §5.6.1 | — |
 | `image.place` | — | `{name, x, y, index?, binary_index: 0}` or `{name, x, y, index?, asset_id}` (§3.1): new layer from a PNG or JPEG | PNG / JPEG, or none with `asset_id` |
 | `history.fade` | layer | `{step, opacity: 0..1, mode?}` §5.15 (Edit ▸ Fade) | — |
+| `fill.pattern` | layer | `{w, h: 1..4096, opacity?: 0..1, binary_index}` + binary `w·h·4` RGBA §5.1 (Edit ▸ Fill › Pattern) | — |
 | `fill.flood` | layer | `{x, y, color: [r,g,b,a], tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", clip?}` §5.1 | — |
 | `pixels.magic_erase` | layer | `{x, y, tolerance?: 0..255 (32), contiguous?: true, antialias?: true, opacity?: 0..1 (1), sample?: "layer" \| "composite"}` §5.1 (Magic Eraser) | — |
 | `gradient.apply` | layer | `{kind: "linear" \| "radial" \| "angle" \| "reflected" \| "diamond", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` §5.2 | — |
@@ -295,6 +296,8 @@ Pixels with `S == 0` are left bit-identical. Compute in 32-bit float (`float`) i
 Seed pixel `(x, y)` (integer document pixels; outside the canvas → `INVALID_ARGUMENT`). The reference colour is the seed pixel of the `sample` source (`layer`: the target layer; `composite`: the composite of all visible layers, §6). A pixel matches when `max(|R-Rs|, |G-Gs|, |B-Bs|, |A-As|) <= tolerance` (8-bit values, straight alpha) — Photoshop's per-channel tolerance. `contiguous: true` fills the 4-connected region of matching pixels containing the seed; `false` fills every matching pixel. Only pixels inside `clip` (if given) are tested and filled. Each filled pixel gets the colour composited source-over with alpha `color[3]/255` (same arithmetic as `fill.apply`). `affected.rects` is the bounding box of filled pixels.
 
 **Magic Eraser** (`pixels.magic_erase`): the region `fill.flood` would fill from the seed (same tolerance and contiguity rules, `sample` as there) becomes the coverage `m` (1 inside); with `antialias` it is the mean of `m` over the 3×3 neighbourhood (edges clamped). Each pixel's alpha becomes `A · (1 − m · opacity · k)` (`k` the selection coverage), colours unchanged. A layer with transparent pixels locked → `INVALID_ARGUMENT`. On the Background the page first renames it `Layer 0` in the same transaction, as Photoshop converts it.
+
+**Pattern fill** (`fill.pattern`): the binary is one pattern tile; pixel `(x, y)` takes tile pixel `(x mod w, y mod h)` (the pattern starts at the canvas origin, as Photoshop's default) and is composited Normal at `opacity` over the layer, through the selection when there is one (canvas otherwise). Patterns themselves are page-side presets (built-ins and Edit ▸ Define Pattern, which reads the composite inside a rectangular selection); the document stores only the filled pixels.
 
 ### 5.2 Gradient (`gradient.apply`)
 

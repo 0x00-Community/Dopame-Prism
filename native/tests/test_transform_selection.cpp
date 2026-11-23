@@ -865,6 +865,43 @@ TEST(fade_last_step) {
   CHECK_EQ(d.commit({op("history.fade", bg, {{"step", 0}, {"opacity", 0.5}})}).code(), std::string("INVALID_ARGUMENT"));
 }
 
+// Edit > Fill with a pattern: the tile repeats from the canvas origin.
+TEST(fill_pattern_tiles_from_the_origin) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  // A 2x2 checker: red, blue / blue, red.
+  const std::vector<std::uint8_t> tile = {255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255};
+  auto fill_pattern = [&](double opacity) {
+    Call c = env.commit(
+        d.id, d.rev,
+        Json::array({op("fill.pattern", bg, {{"w", 2}, {"h", 2}, {"opacity", opacity}, {"binary_index", 0}})}),
+        Json::object(), tile);
+    if (c.ok()) {
+      d.rev = c.result()["revision"];
+    }
+    return c;
+  };
+  REQUIRE(fill_pattern(1.0).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 0, 0, 0), 255);
+  CHECK_EQ(px(p, 1, 0, 2), 255);
+  CHECK_EQ(px(p, 51, 0, 2), 255);
+  CHECK_EQ(px(p, 51, 1, 0), 255);
+  // Through a selection at half opacity over white.
+  REQUIRE(d.commit({fill(bg, 255, 255, 255, 0, 0, kW, kH), select(10, 10, 10, 10)}).ok());
+  REQUIRE(fill_pattern(0.5).ok());
+  p = env.read_layer(d.id, bg);
+  CHECK(std::abs(px(p, 10, 10, 1) - 128) <= 1); // red at 50 % over white
+  CHECK_EQ(px(p, 10, 10, 0), 255);
+  CHECK_EQ(px(p, 5, 5, 1), 255); // outside the selection
+  CHECK_EQ(env.commit(d.id, d.rev, Json::array({op("fill.pattern", bg, {{"w", 3}, {"h", 2}, {"binary_index", 0}})}),
+                      Json::object(), tile)
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);

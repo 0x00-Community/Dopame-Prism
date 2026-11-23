@@ -2000,3 +2000,23 @@ button.small {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* Fill dialog: pattern picker */
+.pattern-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 260px;
+}
+
+.pattern-swatch {
+  display: flex;
+  padding: 1px;
+  border: 1px solid #4a4a4a;
+  border-radius: 3px;
+}
+
+.pattern-swatch.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}

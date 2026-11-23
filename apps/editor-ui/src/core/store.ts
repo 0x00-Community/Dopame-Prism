@@ -3,6 +3,7 @@ import type { GpuEngine } from '../gpu/engine.ts'
 import type { DocumentSession } from './session.ts'
 import type { TransformParts } from '../tools/affine.ts'
 import type { Quad, QuadMode } from '../tools/projective.ts'
+import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
 import type { GradientKind, GradientPreset } from './gradient.ts'
@@ -149,6 +150,8 @@ export interface AppState {
   readonly snap: boolean
   // View > Show > Grid and View > Snap To > Grid: gridlines every gridSpacing document
   // pixels with gridSubdivisions subdivisions (Photoshop's Preferences > Guides, Grid)
+  // Edit > Define Pattern adds to these (page-side presets, as in Photoshop)
+  readonly patterns: readonly Pattern[]
   readonly showGrid: boolean
   readonly snapGrid: boolean
   readonly gridSpacing: number
@@ -214,6 +217,7 @@ class Store {
     guides: {},
     showGuides: true,
     snap: true,
+    patterns: BUILT_IN_PATTERNS,
     showGrid: false,
     snapGrid: true,
     gridSpacing: 100,
