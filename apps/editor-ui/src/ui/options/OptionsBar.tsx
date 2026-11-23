@@ -400,7 +400,7 @@ export function OptionsBar() {
           <Check label="All Layers" checked={bucket.allLayers} onChange={(v) => setBucket({ allLayers: v })} />
         </>
       ) : null}
-      {tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipseShape' ? (
+      {tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipseShape' || tool === 'polygonShape' || tool === 'lineShape' ? (
         <>
           <span className="segmented compact">
             <span className="active" title="Shape layer">Shape</span>
@@ -422,7 +422,23 @@ export function OptionsBar() {
               <span className="field-unit">px</span>
             </Field>
           ) : null}
-          <span className="muted">Shift: square / circle · Option: from the center</span>
+          {tool === 'polygonShape' ? (
+            <>
+              <ShapeNumber label="Sides:" value={store.state.shapeSides} min={3} max={100} onChange={(shapeSides) => store.set({ shapeSides })} />
+              <ShapeNumber
+                label="Star Ratio:"
+                unit="%"
+                value={Math.round(store.state.shapeStar * 100)}
+                min={0}
+                max={99}
+                onChange={(v) => store.set({ shapeStar: v / 100 })}
+              />
+            </>
+          ) : null}
+          {tool === 'lineShape' ? (
+            <ShapeNumber label="Weight:" unit="px" value={store.state.lineWeight} min={1} max={1000} onChange={(lineWeight) => store.set({ lineWeight })} />
+          ) : null}
+          <span className="muted">{tool === 'lineShape' ? 'Shift: 45° steps' : 'Shift: square / circle · Option: from the center'}</span>
         </>
       ) : null}
       {tool === 'gradient' ? (
@@ -616,5 +632,31 @@ function ColorReplaceOptions() {
         <Slider value={cr.tolerance} min={1} max={100} format={(v) => `${v}%`} onChange={(tolerance) => set({ tolerance })} width={90} />
       </Field>
     </>
+  )
+}
+
+interface ShapeNumberProps {
+  label: string
+  value: number
+  min: number
+  max: number
+  unit?: string
+  onChange: (v: number) => void
+}
+
+function ShapeNumber({ label, value, min, max, unit, onChange }: ShapeNumberProps) {
+  return (
+    <Field label={label}>
+      <input
+        className="field-number"
+        defaultValue={String(value)}
+        onChange={(e) => {
+          const v = Math.round(Number(e.target.value))
+          if (Number.isFinite(v) && v >= min && v <= max) onChange(v)
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+      />
+      {unit ? <span className="field-unit">{unit}</span> : null}
+    </Field>
   )
 }

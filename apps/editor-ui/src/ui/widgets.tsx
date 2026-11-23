@@ -24,6 +24,8 @@ const GLYPHS = {
   bandage: 0xe61d,
   patch: 0xe509,
   pencil: 0xe1f9,
+  polygonShape: 0xe0f3,
+  lineShape: 0xe51d,
   colorReplace: 0xe3db,
   redEye: 0xe536,
   minus: 0xe11c,

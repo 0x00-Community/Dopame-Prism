@@ -262,6 +262,7 @@ void op_image_resize(OpContext &c, const Json &args) {
       s.w *= sx;
       s.h *= sy;
       s.radius *= std::min(sx, sy);
+      s.weight *= std::min(sx, sy);
       set_shape(c, i, s);
     }
   }
@@ -390,10 +391,11 @@ void op_image_rotate(OpContext &c, const Json &args) {
       double ax = 0, ay = 0, bx = 0, by = 0;
       rotate_point(r, w, h, s.x, s.y, ax, ay);
       rotate_point(r, w, h, s.x + s.w, s.y + s.h, bx, by);
-      s.x = std::min(ax, bx);
-      s.y = std::min(ay, by);
-      s.w = std::fabs(bx - ax);
-      s.h = std::fabs(by - ay);
+      const bool line = s.kind == ShapeLayerKind::Line;
+      s.x = line ? ax : std::min(ax, bx);
+      s.y = line ? ay : std::min(ay, by);
+      s.w = line ? bx - ax : std::fabs(bx - ax);
+      s.h = line ? by - ay : std::fabs(by - ay);
       set_shape(c, i, s);
     }
   }

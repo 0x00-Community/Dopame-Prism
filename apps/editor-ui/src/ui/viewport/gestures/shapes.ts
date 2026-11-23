@@ -6,7 +6,10 @@ import type { GestureContext } from './context.ts'
 
 export function drawShape(ctx: GestureContext): Gesture {
   const { d, canvas, active, start } = ctx
-  const shape = active === 'rectangle' ? 'rect' : active === 'roundedRect' ? 'rounded_rect' : 'ellipse'
+  const kinds = { rectangle: 'rect', roundedRect: 'rounded_rect', polygonShape: 'polygon', lineShape: 'line' } as const
+  const shape = active in kinds ? kinds[active as keyof typeof kinds] : 'ellipse'
+  const extra =
+    shape === 'polygon' ? { sides: store.state.shapeSides, star: store.state.shapeStar } : shape === 'line' ? { weight: store.state.lineWeight } : {}
   const sx = Math.round(snapValue(d, 'x', start.x))
   const sy = Math.round(snapValue(d, 'y', start.y))
   const fill = store.state.fg
@@ -22,15 +25,24 @@ export function drawShape(ctx: GestureContext): Gesture {
         dx = Math.sign(dx || 1) * side
         dy = Math.sign(dy || 1) * side
       }
+      if (shape === 'line') {
+        const ex = p.x - start.x
+        const ey = p.y - start.y
+        const snap = ev.shiftKey ? Math.round(Math.atan2(ey, ex) / (Math.PI / 4)) * (Math.PI / 4) : null
+        const len = Math.hypot(ex, ey)
+        box = snap === null ? { x: start.x, y: start.y, w: ex, h: ey } : { x: start.x, y: start.y, w: Math.cos(snap) * len, h: Math.sin(snap) * len }
+        store.set({ draft: { kind: 'shape', shape, ...box, radius, fill, ...extra } })
+        return
+      }
       const x0 = ev.altKey ? sx - dx : sx
       const y0 = ev.altKey ? sy - dy : sy
       box = { x: Math.min(x0, sx + dx), y: Math.min(y0, sy + dy), w: Math.abs(sx + dx - x0), h: Math.abs(sy + dy - y0) }
-      store.set({ draft: { kind: 'shape', shape, ...box, radius, fill } })
+      store.set({ draft: { kind: 'shape', shape, ...box, radius, fill, ...extra } })
     },
     up: () => {
       const b = box
       store.set({ draft: null })
-      if (b && b.w >= 1 && b.h >= 1) actions.createShape(shape, b)
+      if (b && (shape === 'line' ? Math.hypot(b.w, b.h) >= 1 : b.w >= 1 && b.h >= 1)) actions.createShape(shape, b)
     },
   }
 }

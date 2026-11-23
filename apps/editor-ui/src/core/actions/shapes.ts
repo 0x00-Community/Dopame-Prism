@@ -29,14 +29,22 @@ export function updateFillLayer(id: string, fill: FillLayerWire, bin?: Uint8Arra
   if (doc) void guarded(() => doc.commit('Edit Fill Layer', [op('fill_layer.update', id, { fill })], bin ? { bin } : {}))
 }
 
-const SHAPE_LABELS: Record<ShapeKind, string> = { rect: 'Rectangle', rounded_rect: 'Rounded Rectangle', ellipse: 'Ellipse' }
+const SHAPE_LABELS: Record<ShapeKind, string> = { rect: 'Rectangle', rounded_rect: 'Rounded Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', line: 'Line' }
 
 export function createShape(kind: ShapeKind, box: { x: number; y: number; w: number; h: number }): void {
   const doc = store.doc
   if (!doc) return
   const fg = store.state.fg
   const count = doc.layers.filter((n) => n.shape?.kind === kind).length + 1
-  const shape: ShapeSpecWire = { kind, ...box, fill: [fg[0], fg[1], fg[2]], ...(kind === 'rounded_rect' ? { radius: store.state.shapeRadius } : {}) }
+  const extra =
+    kind === 'rounded_rect'
+      ? { radius: store.state.shapeRadius }
+      : kind === 'polygon'
+        ? { sides: store.state.shapeSides, star: store.state.shapeStar }
+        : kind === 'line'
+          ? { weight: store.state.lineWeight }
+          : {}
+  const shape: ShapeSpecWire = { kind, ...box, fill: [fg[0], fg[1], fg[2]], ...extra }
   const index = layerIndex(doc, doc.activeLayerId) + 1
   void guarded(() => doc.commit(`${SHAPE_LABELS[kind]} Tool`, [op('shape.create', '', { shape, name: `${SHAPE_LABELS[kind]} ${count}`, index })]))
 }

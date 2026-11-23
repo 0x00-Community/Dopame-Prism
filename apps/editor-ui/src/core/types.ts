@@ -135,7 +135,7 @@ export interface LayerLocks {
 }
 export type LockName = keyof LayerLocks
 
-export type ShapeKind = 'rect' | 'rounded_rect' | 'ellipse'
+export type ShapeKind = 'rect' | 'rounded_rect' | 'ellipse' | 'polygon' | 'line'
 export interface ShapeSpecWire {
   readonly kind: ShapeKind
   readonly x: number
@@ -143,6 +143,9 @@ export interface ShapeSpecWire {
   readonly w: number
   readonly h: number
   readonly radius?: number
+  readonly sides?: number
+  readonly star?: number
+  readonly weight?: number
   readonly fill: Rgb3
 }
 

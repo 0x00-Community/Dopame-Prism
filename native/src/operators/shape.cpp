@@ -23,6 +23,30 @@ SelectionShape outline(const ShapeSpec &s) {
     out.kind = ShapeKind::Ellipse;
     return out;
   }
+  if (s.kind == ShapeLayerKind::Polygon) {
+    out.kind = ShapeKind::Polygon;
+    const int n = std::clamp(s.sides, 3, 100);
+    const int count = s.star > 0.0 ? n * 2 : n;
+    const double cx = s.x + s.w / 2.0;
+    const double cy = s.y + s.h / 2.0;
+    for (int i = 0; i < count; ++i) {
+      const double a = -kPi / 2.0 + 2.0 * kPi * i / count;
+      const double k = s.star > 0.0 && i % 2 == 1 ? 1.0 - s.star : 1.0;
+      out.points.push_back(cx + std::cos(a) * s.w / 2.0 * k);
+      out.points.push_back(cy + std::sin(a) * s.h / 2.0 * k);
+    }
+    return out;
+  }
+  if (s.kind == ShapeLayerKind::Line) {
+    out.kind = ShapeKind::Polygon;
+    const double len = std::hypot(s.w, s.h);
+    const double nx = len > 0.0 ? -s.h / len * s.weight / 2.0 : 0.0;
+    const double ny = len > 0.0 ? s.w / len * s.weight / 2.0 : 0.0;
+    const double ex = s.x + s.w;
+    const double ey = s.y + s.h;
+    out.points = {s.x + nx, s.y + ny, ex + nx, ey + ny, ex - nx, ey - ny, s.x - nx, s.y - ny};
+    return out;
+  }
   const double r = std::min({s.radius, s.w / 2.0, s.h / 2.0});
   if (s.kind == ShapeLayerKind::Rect || r < 0.5) {
     out.kind = ShapeKind::Rect;
@@ -47,7 +71,8 @@ SelectionShape outline(const ShapeSpec &s) {
 
 Raster render_shape(const ShapeSpec &shape, int width, int height, ThreadPool &pool) {
   Raster out(width, height);
-  if (!(shape.w > 0.0) || !(shape.h > 0.0)) {
+  const bool line = shape.kind == ShapeLayerKind::Line;
+  if (line ? !(shape.weight > 0.0) || !(std::hypot(shape.w, shape.h) > 0.0) : !(shape.w > 0.0) || !(shape.h > 0.0)) {
     return out;
   }
   const Coverage cov = rasterize_shape(outline(shape), true, width, height, pool);

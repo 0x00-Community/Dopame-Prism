@@ -43,7 +43,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'pathSelect' || active === 'directSelect') return pathSelect(ctx)
   if (active === 'addAnchor' || active === 'deleteAnchor' || active === 'convertPoint') return editAnchor(ctx)
   if (active === 'pen') return pen(ctx)
-  if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape') return drawShape(ctx)
+  if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
   if (active === 'marquee' || active === 'ellipse' || active === 'lasso') return marquee(ctx)
   if (active === 'polygon') return polygon(ctx)
   if (active === 'patch') return patchTool(ctx)

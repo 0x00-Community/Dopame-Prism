@@ -10,7 +10,7 @@ import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from './types.ts'
 import { DEFAULT_GRADIENT, type GradientDef, type GradientKind } from './gradient.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'redEye' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'redEye' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -30,7 +30,7 @@ export type SelectionDraft =
   | { readonly kind: 'rect' | 'ellipse'; readonly x: number; readonly y: number; readonly w: number; readonly h: number }
   | { readonly kind: 'lasso' | 'polygon'; readonly points: readonly number[]; readonly cursor: readonly [number, number] | null; readonly mode: SelectionMode }
   | { readonly kind: 'move'; readonly dx: number; readonly dy: number }
-  | { readonly kind: 'shape'; readonly shape: import('./types.ts').ShapeKind; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly radius: number; readonly fill: Rgb }
+  | { readonly kind: 'shape'; readonly shape: import('./types.ts').ShapeKind; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly radius: number; readonly sides?: number; readonly star?: number; readonly weight?: number; readonly fill: Rgb }
 
 export interface BrushSettings {
   size: number
@@ -115,6 +115,9 @@ export interface AppState {
   readonly colorReplace: ColorReplaceSettings
   readonly redEye: { readonly pupil: number; readonly darken: number }
   readonly shapeRadius: number
+  readonly shapeSides: number
+  readonly shapeStar: number
+  readonly lineWeight: number
   readonly gradient: GradientSettings
   readonly gradientPresets: readonly GradientDef[]
   readonly select: SelectSettings
@@ -301,6 +304,9 @@ class Store {
     colorReplace: { mode: 'color', sampling: 'continuous', limits: 'contiguous', tolerance: 30 },
     redEye: { pupil: 50, darken: 50 },
     shapeRadius: 10,
+    shapeSides: 5,
+    shapeStar: 0,
+    lineWeight: 4,
     gradient: { kind: 'linear', def: DEFAULT_GRADIENT, opacity: 1, reverse: false },
     gradientPresets: [],
     select: { mode: 'replace', feather: 0, antialias: true },

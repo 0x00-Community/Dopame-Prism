@@ -19,6 +19,8 @@ void op_shape_create(OpContext &c, const Json &args) {
   layer.name = get_string_or(args, "name",
                              k == ShapeLayerKind::Ellipse       ? "Ellipse"
                              : k == ShapeLayerKind::RoundedRect ? "Rounded Rectangle"
+                             : k == ShapeLayerKind::Polygon     ? "Polygon"
+                             : k == ShapeLayerKind::Line        ? "Line"
                                                                 : "Rectangle");
   layer.raster = render_shape(*layer.shape, c.state.width, c.state.height, c.pool);
   std::size_t index = insert_index(c, args);

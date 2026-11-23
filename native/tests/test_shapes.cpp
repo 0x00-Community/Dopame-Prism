@@ -135,3 +135,40 @@ TEST(shapes_render_edit_and_follow_geometry_ops) {
   REQUIRE(exported.ok());
   CHECK(exported.result()["export_report"]["degraded"].dump().find("shape layer") != std::string::npos);
 }
+
+TEST(shapes_polygon_star_and_line) {
+  ThreadPool pool{2};
+  ShapeSpec tri;
+  tri.kind = ShapeLayerKind::Polygon;
+  tri.sides = 3;
+  tri.x = 0;
+  tri.y = 0;
+  tri.w = 100;
+  tri.h = 100;
+  tri.fill = {255, 0, 0};
+  Raster t = render_shape(tri, 100, 100, pool);
+  CHECK(t.pixel(50, 10)[3] == 255);
+  CHECK(t.pixel(50, 70)[3] == 255);
+  CHECK(t.pixel(5, 10)[3] == 0);
+  CHECK(t.pixel(95, 10)[3] == 0);
+  ShapeSpec star = tri;
+  star.sides = 5;
+  star.star = 0.6;
+  Raster s = render_shape(star, 100, 100, pool);
+  CHECK(s.pixel(50, 50)[3] == 255);
+  CHECK(s.pixel(50, 3)[3] > 0);
+  CHECK(s.pixel(30, 15)[3] == 0);
+  ShapeSpec line;
+  line.kind = ShapeLayerKind::Line;
+  line.x = 90;
+  line.y = 10;
+  line.w = -80;
+  line.h = 80;
+  line.weight = 6;
+  line.fill = {0, 0, 255};
+  Raster l = render_shape(line, 100, 100, pool);
+  CHECK(l.pixel(50, 50)[3] == 255);
+  CHECK(l.pixel(51, 48)[3] == 255);
+  CHECK(l.pixel(60, 60)[3] == 0);
+  CHECK(l.pixel(10, 10)[3] == 0);
+}

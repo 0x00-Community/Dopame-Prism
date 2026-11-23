@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
 import { useApp, useDoc } from '../core/store.ts'
+import { shapeOutline } from '../core/shapeOutline.ts'
 
 export function SelectionOverlay() {
   const doc = useDoc()
@@ -27,7 +28,12 @@ export function SelectionOverlay() {
       const w = draft.w * scale
       const h = draft.h * scale
       ctx.beginPath()
-      if (draft.shape === 'ellipse') ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2)
+      const { sides, star, weight } = draft
+      const outline = shapeOutline({ kind: draft.shape, x: draft.x, y: draft.y, w: draft.w, h: draft.h, sides, star, weight })
+      if (outline) {
+        for (let i = 0; i < outline.length; i += 2) ctx.lineTo(sx(outline[i]!), sy(outline[i + 1]!))
+        ctx.closePath()
+      } else if (draft.shape === 'ellipse') ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2)
       else if (draft.shape === 'rounded_rect') ctx.roundRect(x, y, w, h, Math.min(draft.radius * scale, w / 2, h / 2))
       else ctx.rect(x, y, w, h)
       ctx.fillStyle = `rgba(${draft.fill[0]},${draft.fill[1]},${draft.fill[2]},0.85)`

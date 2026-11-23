@@ -8,6 +8,9 @@ import { patternThumb } from '../../core/patterns.ts'
 import { Check, Dropdown, Icon, ImageCanvas, Panel } from '../widgets.tsx'
 import { GradientField } from '../gradientField.tsx'
 
+
+const SHAPE_ICONS = { ellipse: 'ellipseShape', rounded_rect: 'roundRectShape', rect: 'rectShape', polygon: 'polygonShape', line: 'lineShape' } as const
+
 function AdjustmentProperties({ layer }: { layer: LayerNode }) {
   const committed = adjustmentOf(layer)!
   const [adj, setAdj] = useState<Adjustment>(committed)
@@ -179,11 +182,11 @@ function ShapeProperties({ layer }: { layer: LayerNode }) {
       />
     </>
   )
-  const label = shape.kind === 'ellipse' ? 'Ellipse' : shape.kind === 'rounded_rect' ? 'Rounded Rectangle' : 'Rectangle'
+  const label = { ellipse: 'Ellipse', rounded_rect: 'Rounded Rectangle', rect: 'Rectangle', polygon: 'Polygon', line: 'Line' }[shape.kind]
   return (
     <div className="props">
       <div className="props-title">
-        <Icon name={shape.kind === 'ellipse' ? 'ellipseShape' : shape.kind === 'rounded_rect' ? 'roundRectShape' : 'rectShape'} size={14} /> {label}
+        <Icon name={SHAPE_ICONS[shape.kind]} size={14} /> {label}
       </div>
       <div className="props-grid shape-grid">
         {field('w', 'W')}
