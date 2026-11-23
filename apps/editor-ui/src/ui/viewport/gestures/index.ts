@@ -47,6 +47,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'marquee' || active === 'ellipse' || active === 'lasso') return marquee(ctx)
   if (active === 'polygon') return polygon(ctx)
   if (active === 'patch') return patchTool(ctx)
+  if (active === 'contentAwareMove') return patchTool(ctx, actions.contentAwareMove)
   if (active === 'redEye') return actions.fixRedEye(start.x, start.y), null
   if (active === 'type') return typeTool(ctx)
   if (active === 'crop') return crop(ctx)

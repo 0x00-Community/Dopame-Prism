@@ -20,6 +20,7 @@ export function OptionsBar() {
   const bucket = useApp((s) => s.bucket)
   const magic = useApp((s) => s.magicEraser)
   const patch = useApp((s) => s.patch)
+  const caMove = useApp((s) => s.caMove)
   const redEye = useApp((s) => s.redEye)
   const cloneAligned = useApp((s) => s.cloneAligned)
   const tone = useApp((s) => s.tone)
@@ -342,6 +343,22 @@ export function OptionsBar() {
           </Field>
           <Check label="Source" checked={patch.mode === 'source'} onChange={() => store.set({ patch: { mode: 'source' } })} />
           <Check label="Destination" checked={patch.mode === 'destination'} onChange={() => store.set({ patch: { mode: 'destination' } })} />
+        </>
+      ) : null}
+      {tool === 'contentAwareMove' ? (
+        <>
+          <Field label="Mode:">
+            <Dropdown<'move' | 'extend'>
+              value={caMove}
+              options={[
+                { id: 'move', label: 'Move' },
+                { id: 'extend', label: 'Extend' },
+              ]}
+              width={100}
+              onChange={(v) => store.set({ caMove: v })}
+            />
+          </Field>
+          <span className="muted">Select the object, then drag it; the hole is filled content-aware</span>
         </>
       ) : null}
       {tool === 'redEye' ? (

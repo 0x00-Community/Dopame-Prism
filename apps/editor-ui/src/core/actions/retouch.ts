@@ -26,6 +26,25 @@ export function patchSelection(dx: number, dy: number): void {
   void guarded(() => doc.commit('Patch Tool', ops)).then(() => viewport.invalidate())
 }
 
+export function contentAwareMove(dx: number, dy: number): void {
+  const doc = pixelTarget('Content-Aware Move Tool')
+  if (!doc || (dx === 0 && dy === 0)) return
+  if (!doc.selection) {
+    store.set({ status: 'Select the object to move first.' })
+    return
+  }
+  const extend = store.state.caMove === 'extend'
+  const seed = Math.floor(Math.random() * 0x7fffffff)
+  const ops = [op('patch.apply', doc.activeLayerId, { dx, dy, mode: 'destination' })]
+  if (!extend) ops.push(op('fill.content_aware', doc.activeLayerId, { seed }))
+  ops.push(op('selection.translate', '', { dx, dy }))
+  store.set({ status: 'Content-Aware Move…' })
+  void guarded(() => doc.commit('Content-Aware Move Tool', ops)).then(() => {
+    store.set({ status: '' })
+    viewport.invalidate()
+  })
+}
+
 export function fixRedEye(x: number, y: number): void {
   const doc = pixelTarget('Red Eye Tool')
   if (!doc) return

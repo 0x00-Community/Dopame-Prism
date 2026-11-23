@@ -23,6 +23,7 @@ const GLYPHS = {
   plus: 0xe13d,
   bandage: 0xe61d,
   patch: 0xe509,
+  contentAwareMove: 0xe1c4,
   pencil: 0xe1f9,
   polygonShape: 0xe0f3,
   lineShape: 0xe51d,
