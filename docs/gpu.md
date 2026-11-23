@@ -47,6 +47,8 @@
 
 叠加（2026-11-24 起）：`LayerMeta` 的 `grLine.w` / `grTo.w` 放渐变的起止不透明度，`ovColor.a` / `grFrom.a` 是绝对不透明度（图层 × 效果，不含 Fill）。合成循环先 `place` 内容（`m.opacity` 含 Fill），再 `place` 渐变叠加和颜色叠加（颜色 + 内容的 alpha），剪贴组里的图层同样走 `place` 的 atop 分支；`m.opacity` 为 0 但有叠加的条目不跳过。
 
+宽色域输出（2026-11-24）：`GpuEngine.wideOutput` 启动时探测运行时是否校验 `colorSpace`（未知值抛 TypeError）。支持时，带非 sRGB 配置文件的文档用 `display-p3` 画布，`ColorXf` 的矩阵换成 sRGB→P3 × 文档→sRGB；画布上下文被多个文档共用，`DocGpu.frame` 每帧按当前文档的空间重配（`CONFIGURED` WeakMap 记已配的空间）。
+
 ## 4. 笔迹模式码
 
 `uniforms.ts` `strokeCode(stroke)` → 着色器的 `tool`：
