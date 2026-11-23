@@ -91,6 +91,7 @@ export { backgroundErase, magicErase, floodFill, applyGradient } from './actions
 export { previewAdjust, applyAdjust, autoAdjust, layerHistogram } from './actions/adjust.ts'
 export { previewFilter, applyFilter, applyFilterNow, renderClouds } from './actions/filters.ts'
 export { openLiquify, readLiquifySource, commitLiquify } from './actions/liquify.ts'
+export { beginWarp, updateWarp, setWarpStyle, commitWarp, cancelWarp } from './actions/warp.ts'
 export type { LiquifySource } from './actions/liquify.ts'
 export {
   transformPreset,

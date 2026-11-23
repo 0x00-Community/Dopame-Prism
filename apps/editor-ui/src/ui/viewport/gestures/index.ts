@@ -5,7 +5,7 @@ import type { GestureContext, GestureInput } from './context.ts'
 import { crop } from './crop.ts'
 import { bucket, gradient, magicEraser } from './fill.ts'
 import { dragGuide, moveLayers, movePixels } from './move.ts'
-import { pan, transformGesture, zoomClick } from './navigate.ts'
+import { pan, transformGesture, warpGesture, zoomClick } from './navigate.ts'
 import { paintGuard, stroke } from './paint.ts'
 import { editAnchor, pathSelect, pen } from './paths.ts'
 import { backgroundEraser, quickSelection, wand } from './region.ts'
@@ -23,6 +23,8 @@ export function begin(input: GestureInput): Gesture | null {
   const ctx: GestureContext = { ...input, active, start }
   if (store.state.dialog === 'colorRange' || store.state.dialog === 'replaceColor') return sampleColorRange(ctx)
   if (active === 'hand' || e.button === 1) return pan(ctx)
+  const warp = store.state.warp
+  if (warp) return warpGesture(ctx, warp)
   const transform = store.state.transform
   if (transform) return transformGesture(ctx, transform)
   if (active === 'zoom') return zoomClick(ctx)

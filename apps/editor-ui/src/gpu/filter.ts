@@ -85,7 +85,7 @@ export function motionOffsets(angle: number, distance: number): Array<[number, n
   return out
 }
 
-const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13, clouds: 14, difference_clouds: 15, mosaic: 16, solarize: 17, wave: 18, zigzag: 19, crystallize: 20, pointillize: 21, blur: 22, blur_more: 23, sharpen: 24, sharpen_more: 25, median: 26, diffuse: 27, wind: 28, offset: 29, dust_scratches: 30, trace_contour: 31, tiles: 32, custom: 33, fibers: 34, despeckle: 35, hsb_hsl: 36 }
+const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13, clouds: 14, difference_clouds: 15, mosaic: 16, solarize: 17, wave: 18, zigzag: 19, crystallize: 20, pointillize: 21, blur: 22, blur_more: 23, sharpen: 24, sharpen_more: 25, median: 26, diffuse: 27, wind: 28, offset: 29, dust_scratches: 30, trace_contour: 31, tiles: 32, custom: 33, fibers: 34, despeckle: 35, hsb_hsl: 36, warp: 37 }
 
 export function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
   const s = 2 ** level
@@ -179,6 +179,11 @@ export function kindPlan(params: FilterPreview, level: number): FilterPlan | nul
       : (params.wavelength ?? 16)
     const third = params.kind === 'wave' ? ['sine', 'triangle', 'square'].indexOf(params.waveType ?? 'sine') : ['around_center', 'out_from_center', 'pond_ripples'].indexOf(params.zigStyle ?? 'pond_ripples')
     return { level, taps: 1, weights: new Float32Array([b.x, b.y, b.w, b.h, value, second, params.canvas?.w ?? 1, params.canvas?.h ?? 1, third]), boxes: null }
+  }
+  if (params.kind === 'warp') {
+    const b = params.box ?? { x: 0, y: 0, w: 1, h: 1 }
+    const pts = params.points ?? []
+    return { level, taps: 1, weights: new Float32Array([b.x, b.y, b.w, b.h, 0, 0, params.canvas?.w ?? 1, params.canvas?.h ?? 1, ...pts]), boxes: null }
   }
   if (params.kind === 'motion_blur') {
     const offs = motionOffsets(params.angle ?? 0, params.distance ?? 10).map(([x, y]) => [Math.round(x / s), Math.round(y / s)])

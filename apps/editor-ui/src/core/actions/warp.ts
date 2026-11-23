@@ -1,0 +1,85 @@
+import { ownsPixels } from '../layerTree.ts'
+import type { DocumentSession } from '../session.ts'
+import { store } from '../store.ts'
+import { op } from '../ops.ts'
+import { isIdentity, warpPreset, type WarpStyle } from '../../tools/warp.ts'
+import { viewport, guarded } from './internal.ts'
+import { guardLayer } from './guard.ts'
+
+export function beginWarp(): void {
+  const doc = store.doc
+  if (!doc) return
+  if (store.state.transform) store.set({ transform: null })
+  const layer = guardLayer(doc, {
+    group: 'warp it',
+    hidden: 'warp it',
+    text: 'warping',
+    mask: 'Warp on layer masks is not supported yet.',
+    locks: { verb: 'warp it', refuse: ['pixels', 'position'] },
+  })
+  if (!layer) return
+  if (!ownsPixels(layer)) {
+    store.set({ status: 'Could not warp it because the target layer is an adjustment layer.' })
+    return
+  }
+  if (doc.selection) {
+    store.set({ status: 'Warp transforms whole layers; deselect first.' })
+    return
+  }
+  if (layer.bounds.w <= 0 || layer.bounds.h <= 0) {
+    store.set({ status: 'Could not use Warp because the layer is empty.' })
+    return
+  }
+  const box = { ...layer.bounds }
+  store.set({ warp: { layerId: layer.id, box, points: warpPreset(box, 'custom', 0), style: 'custom', bend: 50 }, menu: null })
+  preview(doc)
+}
+
+export function updateWarp(points: readonly number[]): void {
+  const doc = store.doc
+  const warp = store.state.warp
+  if (!doc || !warp) return
+  store.set({ warp: { ...warp, points, style: 'custom' } })
+  preview(doc)
+}
+
+export function setWarpStyle(style: WarpStyle, bend: number): void {
+  const doc = store.doc
+  const warp = store.state.warp
+  if (!doc || !warp) return
+  store.set({ warp: { ...warp, style, bend, points: warpPreset(warp.box, style, style === 'custom' ? 0 : bend) } })
+  preview(doc)
+}
+
+function preview(doc: DocumentSession): void {
+  const warp = store.state.warp
+  if (!warp) return
+  const filter = { kind: 'warp' as const, radius: 1, points: [...warp.points], box: warp.box, canvas: { w: doc.snapshot.width, h: doc.snapshot.height } }
+  doc.display.setFilter(isIdentity(warp.points, warp.box) ? null : warp.layerId, isIdentity(warp.points, warp.box) ? null : filter)
+  viewport.invalidate()
+}
+
+function clear(doc: DocumentSession): void {
+  doc.display.setFilter(null, null)
+  viewport.invalidate()
+}
+
+export function cancelWarp(): void {
+  const doc = store.doc
+  store.set({ warp: null })
+  if (doc) clear(doc)
+}
+
+export function commitWarp(): void {
+  const doc = store.doc
+  const warp = store.state.warp
+  if (!doc || !warp) return
+  store.set({ warp: null })
+  if (isIdentity(warp.points, warp.box)) return clear(doc)
+  const verify = store.state.hud ? doc.display.readFilterPreview() : Promise.resolve(null)
+  void guarded(async () => {
+    const shown = await verify
+    await doc.commit('Warp', [op('layer.warp', warp.layerId, { points: [...warp.points], box: warp.box })], { onApply: () => clear(doc) })
+    if (shown) await doc.verifyPreview(warp.layerId, 'Warp', shown)
+  }).finally(() => clear(doc))
+}

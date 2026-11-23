@@ -13,6 +13,8 @@ namespace editor {
 namespace {
 
 constexpr int kBand = 64;
+constexpr int kWarpIterations = 12;
+constexpr double kWarpTolerance = 1e-3;
 
 void sample(const Raster &src, double x, double y, float *out) {
   const double fx = x - 0.5;
@@ -49,6 +51,123 @@ void sample(const Raster &src, double x, double y, float *out) {
   out[3] = static_cast<float>(acc[3]);
 }
 
+void bernstein(double t, double *b, double *d) {
+  const double s = 1.0 - t;
+  b[0] = s * s * s;
+  b[1] = 3.0 * t * s * s;
+  b[2] = 3.0 * t * t * s;
+  b[3] = t * t * t;
+  d[0] = -3.0 * s * s;
+  d[1] = 3.0 * s * s - 6.0 * t * s;
+  d[2] = 6.0 * t * s - 3.0 * t * t;
+  d[3] = 3.0 * t * t;
+}
+
+bool newton(const WarpPatch &patch, double x, double y, double eu, double ev, double &u, double &v) {
+  for (int it = 0; it < kWarpIterations; ++it) {
+    double bu[4], du[4], bv[4], dv[4];
+    bernstein(u, bu, du);
+    bernstein(v, bv, dv);
+    double px = 0, py = 0, xu = 0, yu = 0, xv = 0, yv = 0;
+    for (int j = 0; j < 4; ++j) {
+      for (int i = 0; i < 4; ++i) {
+        const double cx = patch.points[(j * 4 + i) * 2];
+        const double cy = patch.points[(j * 4 + i) * 2 + 1];
+        px += bu[i] * bv[j] * cx;
+        py += bu[i] * bv[j] * cy;
+        xu += du[i] * bv[j] * cx;
+        yu += du[i] * bv[j] * cy;
+        xv += bu[i] * dv[j] * cx;
+        yv += bu[i] * dv[j] * cy;
+      }
+    }
+    const double ex = px - x;
+    const double ey = py - y;
+    if (ex * ex + ey * ey < kWarpTolerance * kWarpTolerance) {
+      return u >= -eu && u <= 1.0 + eu && v >= -ev && v <= 1.0 + ev;
+    }
+    const double det = xu * yv - xv * yu;
+    if (std::fabs(det) < 1e-12) {
+      return false;
+    }
+    u = std::clamp(u - (yv * ex - xv * ey) / det, -0.5, 1.5);
+    v = std::clamp(v - (-yu * ex + xu * ey) / det, -0.5, 1.5);
+  }
+  return false;
+}
+
+}
+
+bool warp_solve(const WarpPatch &patch, double x, double y, double eu, double ev, double &u, double &v) {
+  if (newton(patch, x, y, eu, ev, u, v)) {
+    return true;
+  }
+  for (int k = 0; k < 10; ++k) {
+    u = k == 0 ? 0.5 : (1 + 2 * ((k - 1) % 3)) / 6.0;
+    v = k == 0 ? 0.5 : (1 + 2 * ((k - 1) / 3)) / 6.0;
+    if (newton(patch, x, y, eu, ev, u, v)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+Raster warp_raster(const Raster &src, const WarpPatch &patch, const IRect &box, ThreadPool &pool) {
+  const int width = src.width();
+  const int height = src.height();
+  Raster out(width, height);
+  double x0 = patch.points[0], x1 = x0, y0 = patch.points[1], y1 = y0;
+  for (int k = 1; k < 16; ++k) {
+    x0 = std::min(x0, patch.points[k * 2]);
+    x1 = std::max(x1, patch.points[k * 2]);
+    y0 = std::min(y0, patch.points[k * 2 + 1]);
+    y1 = std::max(y1, patch.points[k * 2 + 1]);
+  }
+  const int cx0 = std::max(0, static_cast<int>(std::floor(x0)) - 2);
+  const int cx1 = std::min(width, static_cast<int>(std::ceil(x1)) + 2);
+  const int cy0 = std::max(0, static_cast<int>(std::floor(y0)) - 2);
+  const int cy1 = std::min(height, static_cast<int>(std::ceil(y1)) + 2);
+  if (cx1 <= cx0 || cy1 <= cy0) {
+    return out;
+  }
+  const int cw = cx1 - cx0;
+  const double eu = 1.0 / std::max(1, box.w);
+  const double ev = 1.0 / std::max(1, box.h);
+  const int bands = (cy1 - cy0 + kBand - 1) / kBand;
+  std::vector<std::vector<std::uint8_t>> rows(static_cast<std::size_t>(bands));
+  pool.parallel_for(static_cast<std::size_t>(bands), [&](std::size_t b) {
+    const int ya = cy0 + static_cast<int>(b) * kBand;
+    const int yb = std::min(cy1, ya + kBand);
+    std::vector<std::uint8_t> &buf = rows[b];
+    buf.assign(static_cast<std::size_t>(cw) * (yb - ya) * 4, 0);
+    for (int y = ya; y < yb; ++y) {
+      double u = 0.5;
+      double v = 0.5;
+      for (int x = cx0; x < cx1; ++x) {
+        if (!warp_solve(patch, x + 0.5, y + 0.5, eu, ev, u, v)) {
+          u = 0.5;
+          v = 0.5;
+          continue;
+        }
+        float px[4];
+        sample(src, box.x + u * box.w, box.y + v * box.h, px);
+        std::uint8_t *o = buf.data() + (static_cast<std::size_t>(y - ya) * cw + (x - cx0)) * 4;
+        for (int k = 0; k < 4; ++k) {
+          o[k] = static_cast<std::uint8_t>(std::clamp(std::lround(px[k]), 0L, 255L));
+        }
+        if (o[3] == 0) {
+          std::memset(o, 0, 4);
+        }
+      }
+    }
+  });
+  for (int b = 0; b < bands; ++b) {
+    const int ya = cy0 + b * kBand;
+    const int yb = std::min(cy1, ya + kBand);
+    write_pixels(out, cx0, ya, rows[static_cast<std::size_t>(b)].data(), cw, yb - ya, static_cast<std::size_t>(cw) * 4,
+                 pool);
+  }
+  return out;
 }
 
 Raster liquify_raster(const Raster &src, const float *field, int gw, int gh, ThreadPool &pool) {
@@ -98,6 +217,9 @@ Raster liquify_raster(const Raster &src, const float *field, int gw, int gh, Thr
         sample(src, x + 0.5 + dx, y + 0.5 + dy, px);
         for (int k = 0; k < 4; ++k) {
           o[k] = static_cast<std::uint8_t>(std::clamp(std::lround(px[k]), 0L, 255L));
+        }
+        if (o[3] == 0) {
+          std::memset(o, 0, 4);
         }
       }
     }

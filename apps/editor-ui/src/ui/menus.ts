@@ -66,6 +66,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Skew', run: () => actions.transformMode('skew') },
             { label: 'Distort', run: () => actions.transformMode('distort') },
             { label: 'Perspective', run: () => actions.transformMode('perspective') },
+            { label: 'Warp', run: actions.beginWarp },
             'separator',
             { label: 'Rotate 180°', run: () => actions.transformPreset('180') },
             { label: 'Rotate 90° Clockwise', run: () => actions.transformPreset('cw90') },

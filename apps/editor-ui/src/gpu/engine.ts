@@ -175,7 +175,8 @@ export class DocGpu implements DisplayBackend {
         const plan = kindPlan(filter.params, region.level) ?? filterPlan(filter.params.radius, region.level)
         const margin = plan.taps * 2 ** (plan.level - region.level)
         const around = { x: want.x - margin, y: want.y - margin, w: want.w + 2 * margin, h: want.h + 2 * margin }
-        const rect = levelRect(toBase(around, region.level), plan.level)
+        const source = filter.params.kind === 'warp' && filter.params.box ? filter.params.box : null
+        const rect = levelRect(union(toBase(around, region.level), source)!, plan.level)
         for (const t of this.#layers.touch(slot, plan.level, rect)) void this.#pages.request(meta.id, 'pixels', plan.level, t.tx, t.ty)
       }
       if (meta.mask) for (const t of this.#masks.touch(slot, region.level, want)) void this.#pages.request(meta.id, 'mask', region.level, t.tx, t.ty)

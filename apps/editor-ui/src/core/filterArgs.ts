@@ -7,7 +7,7 @@ const WHITE: [number, number, number] = [255, 255, 255]
 const BLACK: [number, number, number] = [0, 0, 0]
 const round = Math.round
 
-const FILTER_ARGS: { readonly [K in FilterPreview['kind']]: (f: FilterPreview) => FilterArgs } = {
+const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp'>]: (f: FilterPreview) => FilterArgs } = {
   gaussian_blur: (f) => ({ kind: 'gaussian_blur', radius: f.radius }),
   unsharp_mask: (f) => ({ kind: 'unsharp_mask', radius: f.radius, amount: f.amount ?? 1, threshold: f.threshold ?? 0 }),
   box_blur: (f) => ({ kind: 'box_blur', radius: round(f.radius) }),
@@ -50,5 +50,6 @@ const FILTER_ARGS: { readonly [K in FilterPreview['kind']]: (f: FilterPreview) =
 }
 
 export function filterArgs(filter: FilterPreview): FilterArgs {
+  if (filter.kind === 'warp') throw new Error('Warp commits with layer.warp, not filter.apply')
   return FILTER_ARGS[filter.kind](filter)
 }

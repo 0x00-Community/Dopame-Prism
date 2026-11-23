@@ -6,6 +6,7 @@
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
+#include "editor/liquify.hpp"
 #include "editor/mask_transform.hpp"
 #include "editor/move_pixels.hpp"
 #include "editor/png_codec.hpp"
@@ -464,6 +465,29 @@ void transform_projective(OpContext &c, std::size_t idx, const Json &args) {
   add_rect(c, layer.id, unite(before, layer.raster.bounds()));
 }
 
+void op_layer_warp(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  require_movable(c, idx);
+  require_paintable(c, idx);
+  const Json &points = require_field(args, "points");
+  if (!points.is_array() || points.size() != 32) {
+    fail(StatusCode::InvalidArgument, "points must hold 16 control points as 32 numbers");
+  }
+  WarpPatch patch{};
+  for (std::size_t k = 0; k < 32; ++k) {
+    if (!points[k].is_number() || !std::isfinite(points[k].get<double>()) ||
+        std::fabs(points[k].get<double>()) > 1.0e6) {
+      fail(StatusCode::InvalidArgument, "points must be finite numbers within +-1e6");
+    }
+    patch.points[k] = points[k].get<double>();
+  }
+  const IRect box = parse_rect(require_field(args, "box"), canvas_of(c.state), "box");
+  Layer &layer = c.state.layers[idx];
+  const IRect before = layer.raster.bounds();
+  layer.raster = warp_raster(layer.raster, patch, box, c.pool);
+  add_rect(c, layer.id, unite(before, layer.raster.bounds()));
+}
+
 void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_movable(c, idx);
@@ -584,6 +608,7 @@ void add_geometry_ops(OpTable &table) {
           {"image.resize", [](OpContext &c, const Json &, const Json &args) { op_image_resize(c, args); }, false},
           {"image.rotate", [](OpContext &c, const Json &, const Json &args) { op_image_rotate(c, args); }, false},
           {"layer.transform", op_layer_transform, false},
+          {"layer.warp", op_layer_warp, false},
           {"selection.transform", [](OpContext &c, const Json &, const Json &args) { op_selection_transform(c, args); },
            false},
       });

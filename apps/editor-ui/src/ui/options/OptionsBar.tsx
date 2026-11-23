@@ -8,6 +8,7 @@ import { RulerOptions } from './RulerOptions.tsx'
 import { GradientPicker } from './GradientPicker.tsx'
 import { SelectionModes } from './SelectionModes.tsx'
 import { TypeOptions } from './TypeOptions.tsx'
+import { WARP_STYLES, type WarpStyle } from '../../tools/warp.ts'
 
 const KIND_ICONS = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18, [0, 0, 0, 255], [255, 255, 255, 255], k)]))
 
@@ -30,7 +31,33 @@ export function OptionsBar() {
   const bg = useApp((s) => s.bg)
   const doc = useDoc()
   const transform = useApp((s) => s.transform)
+  const warp = useApp((s) => s.warp)
   const def = TOOLS.find((t) => t.id === tool)
+  if (warp) {
+    return (
+      <div className="options-bar">
+        <span className="options-tool" title="Warp">
+          <Icon name="move" size={16} />
+        </span>
+        <span className="options-divider" />
+        <Field label="Warp:">
+          <Dropdown<WarpStyle> value={warp.style} options={WARP_STYLES} width={110} onChange={(s) => actions.setWarpStyle(s, warp.bend)} />
+        </Field>
+        <Field label="Bend:">
+          <span className={warp.style === 'custom' ? 'disabled' : ''}>
+            <Slider value={warp.bend} min={-100} max={100} format={(v) => `${v}%`} onChange={(b) => actions.setWarpStyle(warp.style, b)} width={120} />
+          </span>
+        </Field>
+        <span className="grow" />
+        <button className="small" title="Cancel transform (Esc)" onPointerUp={() => actions.cancelWarp()}>
+          <Icon name="x" size={13} />
+        </button>
+        <button className="small primary" title="Commit transform (Enter)" onPointerUp={() => actions.commitWarp()}>
+          <Icon name="check" size={13} />
+        </button>
+      </div>
+    )
+  }
   if (transform) {
     const cx = transform.bounds.x + transform.bounds.w / 2 + transform.tx
     const cy = transform.bounds.y + transform.bounds.h / 2 + transform.ty

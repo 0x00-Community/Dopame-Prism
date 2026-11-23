@@ -132,7 +132,67 @@ fn premul(c: vec4<f32>) -> vec4<f32> {
   return vec4<f32>(c.rgb * c.a, c.a);
 }
 
+fn bern(t: f32) -> vec4<f32> {
+  let s = 1.0 - t;
+  return vec4<f32>(s * s * s, 3.0 * t * s * s, 3.0 * t * t * s, t * t * t);
+}
+
+fn dbern(t: f32) -> vec4<f32> {
+  let s = 1.0 - t;
+  return vec4<f32>(-3.0 * s * s, 3.0 * s * s - 6.0 * t * s, 6.0 * t * s - 3.0 * t * t, 3.0 * t * t);
+}
+
+fn warpNewton(pt: vec2<f32>, start: vec2<f32>) -> vec3<f32> {
+  var uv = start;
+  for (var it = 0; it < 12; it++) {
+    let bu = bern(uv.x);
+    let du = dbern(uv.x);
+    let bv = bern(uv.y);
+    let dv = dbern(uv.y);
+    var s = vec2<f32>(0.0);
+    var su = vec2<f32>(0.0);
+    var sv = vec2<f32>(0.0);
+    for (var j = 0; j < 4; j++) {
+      for (var i = 0; i < 4; i++) {
+        let k = 8u + u32(j * 4 + i) * 2u;
+        let c = vec2<f32>(weights[k], weights[k + 1u]);
+        s += bu[i] * bv[j] * c;
+        su += du[i] * bv[j] * c;
+        sv += bu[i] * dv[j] * c;
+      }
+    }
+    let e = s - pt;
+    if (dot(e, e) < 1e-4) {
+      let edge = vec2<f32>(1.0) / max(vec2<f32>(weights[2], weights[3]), vec2<f32>(1.0));
+      let ok = all(uv >= -edge) && all(uv <= vec2<f32>(1.0) + edge);
+      return vec3<f32>(uv, select(0.0, 1.0, ok));
+    }
+    let det = su.x * sv.y - sv.x * su.y;
+    if (abs(det) < 1e-12) { return vec3<f32>(uv, 0.0); }
+    uv = clamp(uv - vec2<f32>(sv.y * e.x - sv.x * e.y, -su.y * e.x + su.x * e.y) / det, vec2<f32>(-0.5), vec2<f32>(1.5));
+  }
+  return vec3<f32>(uv, 0.0);
+}
+
+fn warpSource(pt: vec2<f32>) -> vec2<f32> {
+  for (var k = 0; k < 10; k++) {
+    var start = vec2<f32>(0.5);
+    if (k > 0) { start = vec2<f32>(f32(1 + 2 * ((k - 1) % 3)), f32(1 + 2 * ((k - 1) / 3))) / 6.0; }
+    let r = warpNewton(pt, start);
+    if (r.z > 0.5) {
+      return vec2<f32>(weights[0], weights[1]) + r.xy * vec2<f32>(weights[2], weights[3]);
+    }
+  }
+  return vec2<f32>(-1e9);
+}
+
+fn distortTap(q: vec2<i32>, lim: vec2<i32>) -> vec4<f32> {
+  if (F.kind == 37u && (any(q < vec2<i32>(0)) || any(q > lim))) { return vec4<f32>(0.0); }
+  return premul(layerAt(F.slot, F.outLevel, clamp(q, vec2<i32>(0), lim)));
+}
+
 fn distortSource(pt: vec2<f32>) -> vec2<f32> {
+  if (F.kind == 37u) { return warpSource(pt); }
   let pi = 3.14159265358979323846;
   let hw = weights[2] * 0.5;
   let hh = weights[3] * 0.5;
@@ -523,18 +583,23 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(v / 255.0, a), vec4<f32>(0.0), a == 0.0));
     return;
   }
-  if ((F.kind >= 9u && F.kind <= 13u) || F.kind == 18u || F.kind == 19u) {
+  if ((F.kind >= 9u && F.kind <= 13u) || F.kind == 18u || F.kind == 19u || F.kind == 37u) {
     let n = f32(1u << F.outLevel);
     let d = (vec2<f32>(p) + vec2<f32>(0.5)) * n;
-    let s = distortSource(d) / n - vec2<f32>(0.5);
+    let src = distortSource(d);
+    if (src.x < -1e8) {
+      textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(0.0));
+      return;
+    }
+    let s = src / n - vec2<f32>(0.5);
     let lim = vec2<i32>(ceil(vec2<f32>(weights[6], weights[7]) / n)) - vec2<i32>(1);
     let f = floor(s);
     let w = s - f;
     let q = vec2<i32>(f);
-    let a00 = premul(layerAt(F.slot, F.outLevel, clamp(q, vec2<i32>(0), lim)));
-    let a10 = premul(layerAt(F.slot, F.outLevel, clamp(q + vec2<i32>(1, 0), vec2<i32>(0), lim)));
-    let a01 = premul(layerAt(F.slot, F.outLevel, clamp(q + vec2<i32>(0, 1), vec2<i32>(0), lim)));
-    let a11 = premul(layerAt(F.slot, F.outLevel, clamp(q + vec2<i32>(1, 1), vec2<i32>(0), lim)));
+    let a00 = distortTap(q, lim);
+    let a10 = distortTap(q + vec2<i32>(1, 0), lim);
+    let a01 = distortTap(q + vec2<i32>(0, 1), lim);
+    let a11 = distortTap(q + vec2<i32>(1, 1), lim);
     let top = a00 + (a10 - a00) * w.x;
     let bottom = a01 + (a11 - a01) * w.x;
     let acc2 = top + (bottom - top) * w.y;

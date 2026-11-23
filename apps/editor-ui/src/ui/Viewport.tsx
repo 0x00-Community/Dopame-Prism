@@ -9,6 +9,7 @@ import { TextOverlay } from './TextOverlay.tsx'
 import { SelectionOverlay } from './SelectionOverlay.tsx'
 import { PathOverlay } from './PathOverlay.tsx'
 import { TransformOverlay } from './TransformOverlay.tsx'
+import { WarpOverlay } from './WarpOverlay.tsx'
 import { GuideOverlay } from './GuideOverlay.tsx'
 import { Icon } from './widgets.tsx'
 import { CURSORS, InputMeter, toDoc, type Gesture } from './viewport/input.ts'
@@ -143,6 +144,7 @@ export function Viewport() {
       <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : CURSORS[tool] }}>
         <canvas ref={canvasRef} className="viewport-canvas" />
         <TransformOverlay />
+        <WarpOverlay />
         <SelectionOverlay />
         <PathOverlay />
         <GuideOverlay />

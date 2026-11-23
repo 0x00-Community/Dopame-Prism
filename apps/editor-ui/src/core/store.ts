@@ -3,9 +3,10 @@ import type { ProfilePolicy } from './colorProfile.ts'
 import type { DocumentSession } from './session.ts'
 import type { TransformParts } from '../tools/affine.ts'
 import type { Quad, QuadMode } from '../tools/projective.ts'
+import type { WarpStyle } from '../tools/warp.ts'
 import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
-import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rgb, Subpath } from './types.ts'
+import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath } from './types.ts'
 import type { GradientKind, GradientPreset } from './gradient.ts'
 
 export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
@@ -174,6 +175,7 @@ export interface AppState {
   readonly ruler: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } | null
   readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly index?: number } | null
   readonly transform: (TransformParts & { readonly layerId: string; readonly selection?: boolean; readonly outline?: boolean; readonly quad?: Quad; readonly mode?: QuadMode }) | null
+  readonly warp: { readonly layerId: string; readonly box: Rect; readonly points: readonly number[]; readonly style: WarpStyle; readonly bend: number } | null
   readonly typeSettings: {
     readonly family: string
     readonly style: TextStyle
@@ -253,6 +255,7 @@ class Store {
     ruler: null,
     samplers: [],
     transform: null,
+    warp: null,
     crop: null,
     compat: null,
     profileMismatch: null,

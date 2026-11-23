@@ -2,6 +2,7 @@ import * as actions from '../../../core/actions.ts'
 import type { AppState } from '../../../core/store.ts'
 import { HANDLES, handlePoint, inside, scaleBy, centre, corners } from '../../../tools/affine.ts'
 import { dragQuad, insideQuad, moveQuad, quadCentre, quadHandle, rotateQuad, type Quad, type QuadMode } from '../../../tools/projective.ts'
+import { CORNERS, TANGENTS, dragPoint, dragSurface, warpInverse } from '../../../tools/warp.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 
@@ -14,6 +15,31 @@ export function pan(ctx: GestureContext): Gesture {
       actions.panBy(ev.clientX - lx, ev.clientY - ly)
       lx = ev.clientX
       ly = ev.clientY
+    },
+    up: () => undefined,
+  }
+}
+
+export function warpGesture(ctx: GestureContext, warp: NonNullable<AppState['warp']>): Gesture | null {
+  const { d, canvas, start } = ctx
+  const zoom = d.view.zoom
+  const near = (k: number) => Math.hypot((warp.points[k * 2]! - start.x) * zoom, (warp.points[k * 2 + 1]! - start.y) * zoom) <= 8
+  const handle = [...CORNERS, ...TANGENTS.map(([t]) => t)].find(near)
+  if (handle !== undefined) {
+    return {
+      move: (ev) => {
+        const p = toDoc(d, canvas, ev)
+        actions.updateWarp(dragPoint(warp.points, handle, p.x - start.x, p.y - start.y))
+      },
+      up: () => undefined,
+    }
+  }
+  const hit = warpInverse(warp.points, start.x, start.y)
+  if (!hit) return null
+  return {
+    move: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      actions.updateWarp(dragSurface(warp.points, hit[0], hit[1], p.x - start.x, p.y - start.y))
     },
     up: () => undefined,
   }

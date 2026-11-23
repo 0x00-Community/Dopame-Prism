@@ -2478,3 +2478,8 @@ button.small {
 .liquify-actions > .check {
   margin-right: auto;
 }
+
+.options-bar .disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
