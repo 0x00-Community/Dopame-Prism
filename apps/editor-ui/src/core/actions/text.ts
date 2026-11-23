@@ -10,11 +10,24 @@ export function setTool(tool: ToolId): void {
   viewport.invalidate()
 }
 
-export function beginText(x: number, y: number): void {
+export function beginText(x: number, y: number, box?: { w: number; h: number }): void {
   const doc = store.doc
   if (!doc) return
   const t = store.state.typeSettings
-  const spec: TextSpec = { content: '', font: fontString(t.family, t.style), size: t.size, color: store.state.fg, x: Math.round(x), y: Math.round(y), align: t.align, leading: Math.round(t.size * 1.2), antialias: true }
+  const spec: TextSpec = {
+    content: '',
+    font: fontString(t.family, t.style),
+    size: t.size,
+    color: store.state.fg,
+    x: Math.round(x),
+    y: Math.round(y),
+    align: t.align,
+    leading: t.leading ?? Math.round(t.size * 1.2),
+    antialias: true,
+    ...(box ? { box } : {}),
+    ...(t.tracking ? { tracking: t.tracking } : {}),
+    ...(box && t.justify ? { justify: true } : {}),
+  }
   store.set({ textEdit: { layerId: null, spec } })
   viewport.invalidate()
 }

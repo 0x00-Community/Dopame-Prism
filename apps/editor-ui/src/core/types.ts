@@ -377,4 +377,7 @@ export interface TextSpec {
   readonly align: TextAlign
   readonly leading: number
   readonly antialias: boolean
+  readonly box?: { readonly w: number; readonly h: number }
+  readonly tracking?: number
+  readonly justify?: boolean
 }

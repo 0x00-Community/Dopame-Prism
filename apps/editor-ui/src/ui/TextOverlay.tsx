@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { useApp, useDoc } from '../core/store.ts'
-import { bounds, cssFont, layout, lineStart } from '../tools/text.ts'
+import { bounds, caretAt, drawText, layout } from '../tools/text.ts'
 
 export function TextOverlay() {
   const doc = useDoc()
@@ -40,26 +40,18 @@ export function TextOverlay() {
     const l = layout(spec, scale)
     const ox = doc.view.panX
     const oy = doc.view.panY
-    ctx.font = cssFont(spec, scale)
     ctx.fillStyle = `rgb(${spec.color[0]}, ${spec.color[1]}, ${spec.color[2]})`
-    ctx.textBaseline = 'alphabetic'
-    ctx.textAlign = spec.align
-    l.lines.forEach((line, i) => ctx.fillText(line, spec.x * scale + ox, (spec.y + i * spec.leading) * scale + oy))
-    const b = bounds(spec)
+    drawText(ctx, spec, l, scale, ox, oy)
+    const b = spec.box ? { x: spec.x, y: spec.y, w: spec.box.w, h: spec.box.h } : bounds(spec)
     ctx.strokeStyle = 'rgba(160, 160, 160, 0.9)'
     ctx.lineWidth = dpr
     ctx.setLineDash([2 * dpr, 2 * dpr])
     ctx.strokeRect(Math.round(b.x * scale + ox) + 0.5, Math.round(b.y * scale + oy) + 0.5, Math.round(b.w * scale), Math.round(b.h * scale))
     ctx.setLineDash([])
     if (blink) {
-      const before = spec.content.slice(0, caret).split('\n')
-      const row = before.length - 1
-      const col = before[row] ?? ''
-      ctx.textAlign = 'left'
-      const x = lineStart(spec, l.widths[row] ?? 0, scale) + ctx.measureText(col).width + ox
-      const base = (spec.y + row * spec.leading) * scale + oy
+      const at = caretAt(spec, l, caret, scale)
       ctx.fillStyle = '#000000'
-      ctx.fillRect(Math.round(x), Math.round(base - l.ascent), Math.max(1, dpr), Math.round(l.ascent + l.descent))
+      ctx.fillRect(Math.round(at.x + ox), Math.round(at.baseline + oy - l.ascent), Math.max(1, dpr), Math.round(l.ascent + l.descent))
     }
   })
   if (!doc || !edit) return null

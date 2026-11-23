@@ -23,9 +23,17 @@ export function cssFont(spec: Pick<TextSpec, 'font' | 'size'>, scale = 1): strin
   return `${STYLE_PREFIX[style]}${spec.size * scale}px "${family}"`
 }
 
+export interface TextLine {
+  readonly text: string
+  readonly start: number
+  readonly width: number
+  readonly x: number
+  readonly baseline: number
+  readonly gap: number
+}
+
 export interface TextLayout {
-  readonly lines: readonly string[]
-  readonly widths: readonly number[]
+  readonly lines: readonly TextLine[]
   readonly ascent: number
   readonly descent: number
   readonly width: number
@@ -33,14 +41,89 @@ export interface TextLayout {
 
 let measurer: CanvasRenderingContext2D | null = null
 
-export function layout(spec: TextSpec, scale = 1): TextLayout {
+function context(spec: TextSpec, scale: number): CanvasRenderingContext2D {
   measurer ??= document.createElement('canvas').getContext('2d')
   const ctx = measurer!
   ctx.font = cssFont(spec, scale)
-  const lines = spec.content.split('\n')
-  const widths = lines.map((l) => ctx.measureText(l).width)
+  return ctx
+}
+
+function trackingPx(spec: TextSpec, scale: number): number {
+  return ((spec.tracking ?? 0) / 1000) * spec.size * scale
+}
+
+function measureWith(ctx: CanvasRenderingContext2D, text: string, track: number): number {
+  return text.length === 0 ? 0 : ctx.measureText(text).width + track * text.length
+}
+
+function wrap(ctx: CanvasRenderingContext2D, paragraph: string, start: number, max: number, track: number): Array<{ text: string; start: number; last: boolean }> {
+  const out: Array<{ text: string; start: number; last: boolean }> = []
+  const fits = (text: string) => measureWith(ctx, text, track) <= max
+  let line = ''
+  let lineAt = 0
+  let at = 0
+  for (const raw of paragraph.split(' ')) {
+    let word = raw
+    let wordAt = at
+    at += raw.length + 1
+    const candidate = line === '' ? word : `${line} ${word}`
+    if (fits(candidate)) {
+      if (line === '') lineAt = wordAt
+      line = candidate
+      continue
+    }
+    if (line !== '') out.push({ text: line, start: start + lineAt, last: false })
+    while (word.length > 1 && !fits(word)) {
+      let k = 1
+      while (k < word.length && fits(word.slice(0, k + 1))) k++
+      out.push({ text: word.slice(0, k), start: start + wordAt, last: false })
+      word = word.slice(k)
+      wordAt += k
+    }
+    line = word
+    lineAt = wordAt
+  }
+  out.push({ text: line, start: start + lineAt, last: true })
+  return out
+}
+
+export function layout(spec: TextSpec, scale = 1): TextLayout {
+  const ctx = context(spec, scale)
+  const track = trackingPx(spec, scale)
   const m = ctx.measureText('Mg')
-  return { lines, widths, ascent: m.fontBoundingBoxAscent || spec.size * scale * 0.8, descent: m.fontBoundingBoxDescent || spec.size * scale * 0.2, width: Math.max(0, ...widths) }
+  const ascent = m.fontBoundingBoxAscent || spec.size * scale * 0.8
+  const descent = m.fontBoundingBoxDescent || spec.size * scale * 0.2
+  const leading = spec.leading * scale
+  const box = spec.box ? { w: spec.box.w * scale, h: spec.box.h * scale } : null
+  const raw: Array<{ text: string; start: number; last: boolean }> = []
+  let offset = 0
+  for (const paragraph of spec.content.split('\n')) {
+    if (box) raw.push(...wrap(ctx, paragraph, offset, box.w, track))
+    else raw.push({ text: paragraph, start: offset, last: true })
+    offset += paragraph.length + 1
+  }
+  const x0 = spec.x * scale
+  const y0 = spec.y * scale + (box ? ascent : 0)
+  const lines = raw.map((r, i): TextLine => {
+    const width = measureWith(ctx, r.text, track)
+    const spaces = (r.text.match(/ /g) ?? []).length
+    const justify = !!box && !!spec.justify && !r.last && spaces > 0
+    const gap = justify ? (box!.w - width) / spaces : 0
+    const span = justify ? box!.w : width
+    const x = box
+      ? spec.align === 'left' || justify
+        ? x0
+        : spec.align === 'center'
+          ? x0 + (box.w - span) / 2
+          : x0 + box.w - span
+      : spec.align === 'left'
+        ? x0
+        : spec.align === 'center'
+          ? x0 - span / 2
+          : x0 - span
+    return { text: r.text, start: r.start, width: span, x, baseline: y0 + i * leading, gap }
+  })
+  return { lines, ascent, descent, width: Math.max(0, ...lines.map((l) => l.width)) }
 }
 
 export function lineStart(spec: TextSpec, width: number, scale = 1): number {
@@ -49,13 +132,51 @@ export function lineStart(spec: TextSpec, width: number, scale = 1): number {
 }
 
 export function bounds(spec: TextSpec): Rect {
-  const l = layout(spec)
   const pad = Math.ceil(spec.size * 0.35)
-  const x0 = Math.floor(lineStart(spec, l.width) - pad)
+  if (spec.box) {
+    return { x: Math.floor(spec.x - pad), y: Math.floor(spec.y - pad), w: Math.ceil(spec.box.w + 2 * pad), h: Math.ceil(spec.box.h + 2 * pad) }
+  }
+  const l = layout(spec)
+  const x0 = Math.floor(Math.min(...l.lines.map((line) => line.x)) - pad)
   const y0 = Math.floor(spec.y - l.ascent - pad)
-  const x1 = Math.ceil(lineStart(spec, l.width) + l.width + pad)
+  const x1 = Math.ceil(Math.max(...l.lines.map((line) => line.x + line.width)) + pad)
   const y1 = Math.ceil(spec.y + (l.lines.length - 1) * spec.leading + l.descent + pad)
   return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) }
+}
+
+export function caretAt(spec: TextSpec, l: TextLayout, index: number, scale = 1): { x: number; baseline: number } {
+  const ctx = context(spec, scale)
+  const track = trackingPx(spec, scale)
+  let line = l.lines[0]!
+  for (const candidate of l.lines) if (candidate.start <= index) line = candidate
+  const before = line.text.slice(0, Math.max(0, index - line.start))
+  const spaces = (before.match(/ /g) ?? []).length
+  return { x: line.x + measureWith(ctx, before, track) + spaces * line.gap, baseline: line.baseline }
+}
+
+export function drawText(ctx: CanvasRenderingContext2D, spec: TextSpec, l: TextLayout, scale: number, ox: number, oy: number): void {
+  const track = trackingPx(spec, scale)
+  ctx.save()
+  if (spec.box) {
+    ctx.beginPath()
+    ctx.rect(spec.x * scale + ox, spec.y * scale + oy, spec.box.w * scale, spec.box.h * scale)
+    ctx.clip()
+  }
+  ctx.font = cssFont(spec, scale)
+  ctx.textBaseline = 'alphabetic'
+  ctx.textAlign = 'left'
+  for (const line of l.lines) {
+    if (track === 0 && line.gap === 0) {
+      ctx.fillText(line.text, line.x + ox, line.baseline + oy)
+      continue
+    }
+    let x = line.x + ox
+    for (const ch of line.text) {
+      ctx.fillText(ch, x, line.baseline + oy)
+      x += ctx.measureText(ch).width + track + (ch === ' ' ? line.gap : 0)
+    }
+  }
+  ctx.restore()
 }
 
 export function render(spec: TextSpec): { rect: Rect; rgba: Uint8Array } {
@@ -65,11 +186,8 @@ export function render(spec: TextSpec): { rect: Rect; rgba: Uint8Array } {
   canvas.height = rect.h
   const ctx = canvas.getContext('2d')!
   ctx.clearRect(0, 0, rect.w, rect.h)
-  ctx.font = cssFont(spec)
   ctx.fillStyle = `rgb(${spec.color[0]}, ${spec.color[1]}, ${spec.color[2]})`
-  ctx.textBaseline = 'alphabetic'
-  ctx.textAlign = spec.align
-  spec.content.split('\n').forEach((line, i) => ctx.fillText(line, spec.x - rect.x, spec.y - rect.y + i * spec.leading))
+  drawText(ctx, spec, layout(spec), 1, -rect.x, -rect.y)
   const data = ctx.getImageData(0, 0, rect.w, rect.h).data
   return { rect, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }
 }

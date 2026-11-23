@@ -359,3 +359,25 @@ TEST(text_multi_binary_framing) {
   CHECK_EQ(env.read_layer(doc, id1)[px(10, 0, 1)], b[4]);
   CHECK_EQ(env.read_layer(doc, id2)[px(10, 6, 5)], a[4]);
 }
+
+TEST(text_paragraph_fields_validate_and_round_trip) {
+  Env env;
+  Json snap = env.create(40, 30, "transparent");
+  std::string doc = snap["document_id"];
+  Json attr = text_attr("Wrapped words", 2, 2);
+  attr["box"] = {{"w", 30}, {"h", 20}};
+  attr["tracking"] = 150;
+  attr["justify"] = true;
+  Call c =
+      env.commit(doc, 0, {op("text.create", "", create_args(attr, rect(0, 0, 4, 4)))}, Json::object(), glyphs(4, 4, 3));
+  REQUIRE(c.ok());
+  std::string id = c.result()["affected"]["created"][0];
+  CHECK(node(c.result()["snapshot"], id)->at("text") == attr);
+  for (const auto &[key, value] : std::vector<std::pair<const char *, Json>>{
+           {"box", Json{{"w", 0}, {"h", 20}}}, {"box", Json::array({1, 2})}, {"tracking", 20000}, {"justify", "yes"}}) {
+    Json bad = attr;
+    bad[key] = value;
+    CHECK_EQ(env.validate(doc, 1, {op("text.create", "", create_args(bad, rect(0, 0, 4, 4)))}, glyphs(4, 4, 3)).code(),
+             std::string("INVALID_ARGUMENT"));
+  }
+}

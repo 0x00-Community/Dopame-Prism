@@ -56,6 +56,7 @@ const GLYPHS = {
   alignLeft: 0xe185,
   alignCenter: 0xe182,
   alignRight: 0xe183,
+  alignJustify: 0xe184,
   ellipse: 0xe4b0,
   rectShape: 0xe376,
   roundRectShape: 0xe648,

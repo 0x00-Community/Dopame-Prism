@@ -172,7 +172,15 @@ export interface AppState {
   readonly ruler: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } | null
   readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly index?: number } | null
   readonly transform: (TransformParts & { readonly layerId: string; readonly selection?: boolean; readonly outline?: boolean; readonly quad?: Quad; readonly mode?: QuadMode }) | null
-  readonly typeSettings: { readonly family: string; readonly style: TextStyle; readonly size: number; readonly align: TextAlign }
+  readonly typeSettings: {
+    readonly family: string
+    readonly style: TextStyle
+    readonly size: number
+    readonly align: TextAlign
+    readonly leading?: number
+    readonly tracking?: number
+    readonly justify?: boolean
+  }
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
   readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null

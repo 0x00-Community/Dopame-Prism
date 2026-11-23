@@ -31,6 +31,27 @@ Json parse_text(const Json &args) {
     fail(StatusCode::InvalidArgument, "text.align must be \"left\", \"center\" or \"right\"");
   }
   get_bool(text, "antialias");
+  if (has_field(text, "box")) {
+    const Json &box = text["box"];
+    if (!box.is_object()) {
+      fail(StatusCode::InvalidArgument, "text.box must be {w, h}");
+    }
+    for (const char *key : {"w", "h"}) {
+      const double v = get_number(box, key);
+      if (!(v >= 1.0 && v <= 1.0e6)) {
+        fail(StatusCode::InvalidArgument, std::string("text.box.") + key + " must be in [1, 1e6]");
+      }
+    }
+  }
+  if (has_field(text, "tracking")) {
+    const double v = get_number(text, "tracking");
+    if (!(v >= -1000.0 && v <= 10000.0)) {
+      fail(StatusCode::InvalidArgument, "text.tracking must be in [-1000, 10000]");
+    }
+  }
+  if (has_field(text, "justify")) {
+    get_bool(text, "justify");
+  }
   return text;
 }
 

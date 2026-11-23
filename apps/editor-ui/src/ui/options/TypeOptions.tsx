@@ -13,14 +13,21 @@ export function TypeOptions() {
   const current = edit ? parseFont(edit.spec.font) : { family: t.family, style: t.style }
   const size = edit ? edit.spec.size : t.size
   const align = edit ? edit.spec.align : t.align
+  const leading = edit ? edit.spec.leading : (t.leading ?? Math.round(t.size * 1.2))
+  const tracking = edit ? (edit.spec.tracking ?? 0) : (t.tracking ?? 0)
+  const justify = edit ? !!edit.spec.justify : !!t.justify
+  const paragraph = !edit || !!edit.spec.box
   const set = (patch: Partial<typeof t>) => {
-    const next = { ...t, ...patch }
+    const next = { ...t, ...patch, ...(patch.size && patch.leading === undefined ? { leading: undefined } : {}) }
     store.set({ typeSettings: next })
     if (store.state.textEdit) {
       actions.updateText({
         font: fontString(patch.family ?? current.family, patch.style ?? current.style),
         ...(patch.size ? { size: patch.size, leading: Math.round(patch.size * 1.2) } : {}),
         ...(patch.align ? { align: patch.align } : {}),
+        ...(patch.leading !== undefined ? { leading: patch.leading } : {}),
+        ...(patch.tracking !== undefined ? { tracking: patch.tracking } : {}),
+        ...(patch.justify !== undefined && store.state.textEdit.spec.box ? { justify: patch.justify } : {}),
       })
     }
   }
@@ -36,11 +43,24 @@ export function TypeOptions() {
       </Field>
       <span className="segmented compact">
         {(['left', 'center', 'right'] as const).map((a) => (
-          <span key={a} className={align === a ? 'active' : ''} title={`${a[0]!.toUpperCase()}${a.slice(1)} align text`} onPointerUp={() => set({ align: a })}>
+          <span key={a} className={align === a && !justify ? 'active' : ''} title={`${a[0]!.toUpperCase()}${a.slice(1)} align text`} onPointerUp={() => set({ align: a, justify: false })}>
             <Icon name={a === 'left' ? 'alignLeft' : a === 'center' ? 'alignCenter' : 'alignRight'} size={13} />
           </span>
         ))}
+        <span
+          className={[justify ? 'active' : '', paragraph ? '' : 'disabled'].join(' ')}
+          title="Justify last left (paragraph text)"
+          onPointerUp={() => paragraph && set({ align: 'left', justify: true })}
+        >
+          <Icon name="alignJustify" size={13} />
+        </span>
       </span>
+      <Field label="Leading:">
+        <NumberInput value={leading} min={1} max={5000} unit="px" onChange={(v) => set({ leading: v })} />
+      </Field>
+      <Field label="Tracking:">
+        <NumberInput value={tracking} min={-1000} max={10000} unit="‰" onChange={(v) => set({ tracking: v })} />
+      </Field>
       <span className="gradient-swatch text-swatch" title="Text color (foreground)" style={{ background: rgbToHex(edit ? edit.spec.color : fg) }} />
       <span className="grow" />
       {edit ? (
