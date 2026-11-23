@@ -5,6 +5,7 @@
 #include "editor/tile_store.hpp"
 
 #include <cstdint>
+#include <string>
 
 namespace editor {
 

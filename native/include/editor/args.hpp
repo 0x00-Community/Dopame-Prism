@@ -1,7 +1,6 @@
 #pragma once
 
 #include "editor/geometry.hpp"
-#include "editor/raster_ops.hpp"
 #include "editor/status.hpp"
 
 #include "json.hpp"

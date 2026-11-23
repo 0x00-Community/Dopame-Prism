@@ -2,6 +2,9 @@
 
 #include "editor/selection.hpp"
 
+#include <cstdint>
+#include <string>
+
 namespace editor {
 
 class ThreadPool;

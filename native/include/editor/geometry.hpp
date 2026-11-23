@@ -1,9 +1,12 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 
 namespace editor {
+
+using Rgba8 = std::array<std::uint8_t, 4>;
 
 struct IRect {
   int x = 0;

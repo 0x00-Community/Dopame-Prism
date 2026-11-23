@@ -14,8 +14,6 @@ namespace editor {
 class ThreadPool;
 class Mask;
 
-using Rgba8 = std::array<std::uint8_t, 4>;
-
 struct AdjustParams;
 
 // Layer composites a raster; Begin/End bracket a group (protocol §6); Adjust applies
