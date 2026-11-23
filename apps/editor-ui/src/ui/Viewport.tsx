@@ -8,7 +8,7 @@ import type { DocumentSession } from '../core/session.ts'
 import type { LockName } from '../core/types.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
 import { DabPath } from '../tools/dabs.ts'
-import { HANDLES, handlePoint, inside, scaleBy, centre, corners, forward, invert } from '../tools/affine.ts'
+import { HANDLES, handlePoint, inside, scaleBy, centre, corners } from '../tools/affine.ts'
 import { dragQuad, insideQuad, moveQuad, quadCentre, quadHandle, rotateQuad, type Quad, type QuadMode } from '../tools/projective.ts'
 import { Rulers } from './Rulers.tsx'
 import { CropOverlay, cropHandleAt } from './CropOverlay.tsx'
@@ -24,6 +24,7 @@ import { CURSORS, InputMeter, modeOf, samplesOf, toDoc, type Gesture } from './v
 import { PerfReadout } from './viewport/PerfReadout.tsx'
 import { StartScreen } from './viewport/StartScreen.tsx'
 import { ZoomField } from './viewport/ZoomField.tsx'
+import { useRenderLoop } from './viewport/renderLoop.ts'
 
 export function Viewport() {
   const doc = useDoc()
@@ -41,78 +42,7 @@ export function Viewport() {
   const meter = useRef(new InputMeter())
   const lastDown = useRef({ x: 0, y: 0, t: 0 })
 
-  useEffect(() => {
-    const canvas = canvasRef.current
-    const wrap = wrapRef.current
-    if (!canvas || !wrap) return
-    let raf = 0
-    let needs = true
-    let ants: ReturnType<typeof setTimeout> | null = null
-    let unmounted = false
-    const resize = () => {
-      const box = wrap.getBoundingClientRect()
-      const dpr = window.devicePixelRatio || 1
-      actions.viewport.width = Math.max(1, box.width)
-      actions.viewport.height = Math.max(1, box.height)
-      actions.viewport.dpr = dpr
-      const w = Math.max(1, Math.round(box.width * dpr))
-      const h = Math.max(1, Math.round(box.height * dpr))
-      const d = store.doc
-      if (d && !d.fitted) actions.fit(d)
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w
-        canvas.height = h
-        invalidate()
-      }
-    }
-    const tick = (time: number) => {
-      raf = 0
-      const d = store.doc
-      if (!d || unmounted) return
-      const t0 = performance.now()
-      d.display.attach(canvas)
-      const settings = store.state.tool === 'eraser' || store.state.tool === 'backgroundEraser' ? store.state.eraser : store.state.brush
-      const brushy = ['brush', 'eraser', 'backgroundEraser', 'quickSelection', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge'].includes(store.state.tool)
-      const c = cursor.current
-      d.display.frame({
-        zoom: d.view.zoom,
-        panX: d.view.panX,
-        panY: d.view.panY,
-        dpr: actions.viewport.dpr,
-        selectionOffset: store.state.draft?.kind === 'move' ? [store.state.draft.dx, store.state.draft.dy] : [0, 0],
-        hideSelection: !!store.state.transform?.selection,
-        selectionInverse: store.state.transform?.outline ? invert(actions.transformAffine(store.state.transform) ?? forward(store.state.transform)) : null,
-        cursor: brushy && c && !spaceDown.current ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: settings.size / 2, ...(store.state.tool !== 'smudge' ? { angle: settings.angle, roundness: settings.roundness } : {}) } : null,
-        line: guide.current,
-        time: time / 1000,
-      })
-      perf.sample('frame:cpu', performance.now() - t0)
-      if (d.selection && !ants) {
-        ants = setTimeout(() => {
-          ants = null
-          if (!raf && !unmounted) raf = requestAnimationFrame(tick)
-        }, 100)
-      }
-      if (needs) needs = false
-    }
-    const invalidate = () => {
-      needs = true
-      if (!raf && !unmounted) raf = requestAnimationFrame(tick)
-    }
-    actions.viewport.invalidate = invalidate
-    resize()
-    invalidate()
-    window.addEventListener('resize', resize)
-    const timer = setInterval(resize, 500)
-    return () => {
-      unmounted = true
-      window.removeEventListener('resize', resize)
-      clearInterval(timer)
-      if (raf) cancelAnimationFrame(raf)
-      if (ants) clearTimeout(ants)
-      if (actions.viewport.invalidate === invalidate) actions.viewport.invalidate = () => {}
-    }
-  }, [])
+  useRenderLoop(canvasRef, wrapRef, cursor, spaceDown, guide)
 
   useEffect(() => {
     actions.viewport.invalidate()

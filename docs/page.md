@@ -161,7 +161,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | 显示后端 | `DocumentSession`：构造时经工厂创建 | `#reshape` 换新后端时在 `finally` 里销毁旧的；`close()` 销毁 |
 | Worker 里的文档、会话的定时器 | `DocumentSession` | `close()`（见 §1.6）；工厂方法首次加载失败时也会 `close()` |
 | 已关闭文档在 store 里的状态 | `core/actions/documents.ts` `closeDocument` | 关闭会话，删掉它的参考线；若它是当前文档，再清掉 `transform`、`crop`、`textEdit`、`draft`、`activePath`、`penSubpath`、`pathAnchor` |
-| 渲染循环 | `ui/Viewport.tsx` 的渲染 effect | 同一时间最多一个 `requestAnimationFrame` 和一个 100 ms 的蚂蚁线定时器；卸载时取消两者、移除 resize 监听和 500 ms 的尺寸轮询，并在 `actions.viewport.invalidate` 仍指向自己时把它重置为空函数 |
+| 渲染循环 | `ui/viewport/renderLoop.ts` 的 `useRenderLoop`（`ui/Viewport.tsx` 调用） | 同一时间最多一个 `requestAnimationFrame` 和一个 100 ms 的蚂蚁线定时器；卸载时取消两者、移除 resize 监听和 500 ms 的尺寸轮询，并在 `actions.viewport.invalidate` 仍指向自己时把它重置为空函数 |
 | 画布上的指针手势 | `Viewport` 的指针 effect | `pointermove` / `pointerup` / `pointercancel` 挂在 `window` 上，`pointercancel` 与 `pointerup` 同样结束手势；卸载时全部移除 |
 | 面板里的拖动（滑块、曲线、色板、图层拖放、标尺拖参考线） | `ui/drag.ts` `dragSession` | 在 `window` 上监听 `pointermove` / `pointerup` / `pointercancel`，抬起或取消时结束；返回的函数供组件卸载时调用 |
 | 一组释放动作 | `core/dispose.ts` `Disposer` | `dispose()` 按登记的逆序执行，每个释放动作的异常记日志后继续；已释放后再 `defer` 的动作立即执行 |
