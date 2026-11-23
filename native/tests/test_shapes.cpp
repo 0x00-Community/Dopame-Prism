@@ -172,3 +172,33 @@ TEST(shapes_polygon_star_and_line) {
   CHECK(l.pixel(60, 60)[3] == 0);
   CHECK(l.pixel(10, 10)[3] == 0);
 }
+
+TEST(canvas_trim_based_on_corner_and_sides) {
+  Env env;
+  Json snap = env.create(64, 48);
+  const std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {255, 0, 0, 255}}, {"rect", {{"x", 10}, {"y", 8}, {"w", 20}, {"h", 12}}}}}};
+  REQUIRE(env.commit(doc, 0, Json::array({fill})).ok());
+  REQUIRE(env.commit(doc, 1, Json::array({{{"op", "canvas.trim"}, {"args", {{"based_on", "top_left"}}}}})).ok());
+  Json s = env.snapshot(doc);
+  CHECK_EQ(s["width"].get<int>(), 20);
+  CHECK_EQ(s["height"].get<int>(), 12);
+  Json snap2 = env.create(64, 48);
+  const std::string doc2 = snap2["document_id"];
+  const std::string bg2 = snap2["nodes"][0]["id"];
+  fill["target_id"] = bg2;
+  REQUIRE(env.commit(doc2, 0, Json::array({fill})).ok());
+  REQUIRE(env.commit(doc2, 1,
+                     Json::array(
+                         {{{"op", "canvas.trim"},
+                           {"args", {{"based_on", "top_left"}, {"top", false}, {"bottom", false}, {"right", false}}}}}))
+              .ok());
+  Json s2 = env.snapshot(doc2);
+  CHECK_EQ(s2["width"].get<int>(), 54);
+  CHECK_EQ(s2["height"].get<int>(), 48);
+  CHECK(!env.commit(doc2, 2, Json::array({{{"op", "canvas.trim"}, {"args", {{"based_on", "transparent"}}}}})).ok() ||
+        env.snapshot(doc2)["width"].get<int>() == 54);
+}

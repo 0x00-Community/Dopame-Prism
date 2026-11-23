@@ -98,6 +98,13 @@ export interface OpArgs {
   )
   'canvas.resize': { readonly width: number; readonly height: number; readonly anchor: readonly [number, number]; readonly fill?: Rgba }
   'canvas.crop': Rect
+  'canvas.trim': {
+    readonly based_on: 'transparent' | 'top_left' | 'bottom_right'
+    readonly top: boolean
+    readonly bottom: boolean
+    readonly left: boolean
+    readonly right: boolean
+  }
   'image.resize': { readonly width: number; readonly height: number; readonly resample: Resample }
   'selection.set': { readonly mode: SelectionMode; readonly shape: SelectionShape; readonly antialias: boolean; readonly feather: number }
   'selection.wand': {
@@ -284,6 +291,7 @@ const OP_TABLE: Record<OpName, true> = {
   'image.place': true,
   'canvas.resize': true,
   'canvas.crop': true,
+  'canvas.trim': true,
   'image.resize': true,
   'selection.set': true,
   'selection.wand': true,

@@ -228,6 +228,7 @@ Conversion: each channel is linearised by its curve (256-entry table), multiplie
 | `gradient.apply` | layer | `{kind: "linear" \| "radial" \| "angle" \| "reflected" \| "diamond", x0, y0, x1, y1, from: [r,g,b,a], to: [r,g,b,a], opacity: 0..1, clip?}` or the same with `stops: [{at, color: [r,g,b], mid?}], opacity_stops?: [{at, opacity, mid?}]` in place of `from` / `to` §5.2 | — |
 | `canvas.resize` | — (document) | `{width, height, anchor: [ax, ay], fill?: [r,g,b,a]}` §5.3 | — |
 | `canvas.crop` | — (document) | `{x, y, w, h}` integers, the kept rect in current canvas pixels §5.3.1 | — |
+| `canvas.trim` | — (document) | `{based_on: "transparent" \| "top_left" \| "bottom_right", top?, bottom?, left?, right? (booleans, default true)}`: composites the canvas, keeps the bounds of pixels with alpha > 0 (`transparent`) or whose RGBA differs from the top-left / bottom-right pixel, trims only the chosen sides, then crops as `canvas.crop`. Nothing to keep or nothing to trim → `INVALID_ARGUMENT` (no history step) | — |
 | `image.resize` | — (document) | `{width, height, resample: "nearest" \| "bilinear" \| "bicubic"}` §5.4 | — |
 | `layer.content_aware_scale` | raster layer | `{box: {x, y, w, h}, target: {x, y, w, h}}` §5.5.2 (Edit ▸ Content-Aware Scale; whole layer, no selection) | — |
 | `layer.warp` | layer | `{points: 32 numbers, box: {x, y, w, h}}` §5.5.1 (Edit ▸ Transform ▸ Warp; whole layer, no selection) | — |

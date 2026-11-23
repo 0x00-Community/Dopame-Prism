@@ -3,6 +3,7 @@
 #include "editor/color_convert.hpp"
 
 #include "editor/args.hpp"
+#include "editor/composite.hpp"
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
@@ -20,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace editor {
 
@@ -163,6 +165,50 @@ void op_canvas_resize(OpContext &c, const Json &args) {
   remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
     return shift_mask(grid, value, width, height, dx, dy, c.pool);
   });
+}
+
+void op_canvas_crop(OpContext &c, const Json &args);
+
+void op_canvas_trim(OpContext &c, const Json &args) {
+  const std::string based = get_string_or(args, "based_on", "transparent");
+  if (based != "transparent" && based != "top_left" && based != "bottom_right") {
+    fail(StatusCode::InvalidArgument, "based_on must be \"transparent\", \"top_left\" or \"bottom_right\"");
+  }
+  const int w = c.state.width;
+  const int h = c.state.height;
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+  composite_region(composite_layers(c.state), IRect{0, 0, w, h}, px.data(), static_cast<std::size_t>(w) * 4, c.pool);
+  const std::size_t corner =
+      based == "bottom_right" ? (static_cast<std::size_t>(h) * static_cast<std::size_t>(w) - 1) * 4 : 0;
+  const std::uint8_t ref[4] = {px[corner], px[corner + 1], px[corner + 2], px[corner + 3]};
+  int x0 = w;
+  int y0 = h;
+  int x1 = -1;
+  int y1 = -1;
+  for (int y = 0; y < h; ++y) {
+    const std::uint8_t *row = px.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4;
+    for (int x = 0; x < w; ++x) {
+      const std::uint8_t *p = row + static_cast<std::size_t>(x) * 4;
+      const bool keep = based == "transparent" ? p[3] != 0 : std::memcmp(p, ref, 4) != 0;
+      if (keep) {
+        x0 = std::min(x0, x);
+        x1 = std::max(x1, x);
+        y0 = std::min(y0, y);
+        y1 = std::max(y1, y);
+      }
+    }
+  }
+  if (x1 < 0) {
+    fail(StatusCode::InvalidArgument, "nothing to keep: every pixel matches the trim colour");
+  }
+  const int left = get_bool_or(args, "left", true) ? x0 : 0;
+  const int top = get_bool_or(args, "top", true) ? y0 : 0;
+  const int right = get_bool_or(args, "right", true) ? x1 + 1 : w;
+  const int bottom = get_bool_or(args, "bottom", true) ? y1 + 1 : h;
+  if (left == 0 && top == 0 && right == w && bottom == h) {
+    fail(StatusCode::InvalidArgument, "nothing to trim");
+  }
+  op_canvas_crop(c, Json{{"x", left}, {"y", top}, {"w", right - left}, {"h", bottom - top}});
 }
 
 void op_canvas_crop(OpContext &c, const Json &args) {
@@ -720,6 +766,7 @@ void add_geometry_ops(OpTable &table) {
       {
           {"image.place", [](OpContext &c, const Json &, const Json &args) { op_image_place(c, args); }, true},
           {"canvas.crop", [](OpContext &c, const Json &, const Json &args) { op_canvas_crop(c, args); }, false},
+          {"canvas.trim", [](OpContext &c, const Json &, const Json &args) { op_canvas_trim(c, args); }, false},
           {"canvas.resize", [](OpContext &c, const Json &, const Json &args) { op_canvas_resize(c, args); }, false},
           {"image.resize", [](OpContext &c, const Json &, const Json &args) { op_image_resize(c, args); }, false},
           {"image.rotate", [](OpContext &c, const Json &, const Json &args) { op_image_rotate(c, args); }, false},

@@ -8,39 +8,9 @@ import { fit } from './view.ts'
 export async function trimImage(basis: 'transparent' | 'topLeft' | 'bottomRight', sides: { top: boolean; bottom: boolean; left: boolean; right: boolean }): Promise<void> {
   const doc = store.doc
   if (!doc) return
-  const w = doc.snapshot.width
-  const h = doc.snapshot.height
-  const px = await doc.readComposite({ x: 0, y: 0, w, h }, 0)
-  const ref = basis === 'topLeft' ? 0 : (w * h - 1) * 4
-  const differs = (i: number): boolean =>
-    basis === 'transparent' ? px[i + 3]! > 0 : px[i] !== px[ref] || px[i + 1] !== px[ref + 1] || px[i + 2] !== px[ref + 2] || px[i + 3] !== px[ref + 3]
-  let x0 = w
-  let y0 = h
-  let x1 = -1
-  let y1 = -1
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (!differs((y * w + x) * 4)) continue
-      if (x < x0) x0 = x
-      if (x > x1) x1 = x
-      if (y < y0) y0 = y
-      y1 = y
-    }
-  }
-  if (x1 < 0) {
-    store.set({ status: 'Could not trim because the whole image would be removed.' })
-    return
-  }
-  const left = sides.left ? x0 : 0
-  const top = sides.top ? y0 : 0
-  const right = sides.right ? x1 + 1 : w
-  const bottom = sides.bottom ? y1 + 1 : h
-  if (left === 0 && top === 0 && right === w && bottom === h) {
-    store.set({ status: 'Nothing to trim.' })
-    return
-  }
+  const based_on = basis === 'topLeft' ? 'top_left' : basis === 'bottomRight' ? 'bottom_right' : 'transparent'
   recordStep('Trim', { kind: 'trim', basis, sides })
-  void guarded(() => doc.commit('Trim', [op('canvas.crop', '', { x: left, y: top, w: right - left, h: bottom - top })])).then(() => fit())
+  await guarded(() => doc.commit('Trim', [op('canvas.trim', '', { based_on, ...sides })])).then(() => fit())
 }
 
 export function setCrop(rect: { x: number; y: number; w: number; h: number } | null): void {
