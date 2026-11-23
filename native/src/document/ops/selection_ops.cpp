@@ -6,8 +6,10 @@
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/selection_modify.hpp"
+#include "editor/thread_pool.hpp"
 
 #include <algorithm>
+#include <cstring>
 
 namespace editor {
 
@@ -122,6 +124,173 @@ void op_selection_wand(OpContext &c, const Json &op, const Json &args) {
     coverage.grid = flood_select(raster, p, nullptr, c.pool);
   }
   c.state.selection = apply_coverage(selection_of(c.state), coverage, 0.0, mode, c.pool);
+}
+
+// Select > Grow / Similar (protocol §5.6): pixels whose colour lies within `tolerance`
+// (per channel, as the Magic Wand) of a colour in the selection (coverage >= 128), and
+// whose alpha lies within `tolerance` of the selection's alpha range, join it — the
+// adjacent ones (4-connected, Grow) or all of them (Similar). The selected colours are
+// marked in a 256^3 bitset that is dilated by the tolerance along each axis.
+void op_selection_grow(OpContext &c, const Json &op, const Json &args) {
+  const Mask *current = selection_of(c.state);
+  if (!current) {
+    fail(StatusCode::InvalidArgument, "there is no selection to grow");
+  }
+  std::size_t idx = source_layer(c, op);
+  const int tol = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 32);
+  const bool similar = get_bool_or(args, "similar", false);
+  std::string sample = get_string_or(args, "sample", "layer");
+  if (sample != "layer" && sample != "composite") {
+    fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
+  }
+  const IRect canvas = canvas_of(c.state);
+  const std::size_t w = static_cast<std::size_t>(canvas.w);
+  const std::size_t h = static_cast<std::size_t>(canvas.h);
+  std::vector<CompositeLayer> layers;
+  if (sample == "composite") {
+    layers = composite_layers(c.state);
+  }
+  const Raster &raster = c.state.layers[idx].raster;
+  constexpr int kBand = 256;
+  std::vector<std::uint8_t> px(w * kBand * 4);
+  std::vector<std::uint8_t> sel(w * h, 0);
+  read_selection(*current, canvas, sel.data(), w, c.pool);
+  auto band = [&](int y0, int rows) {
+    const IRect r{0, y0, canvas.w, rows};
+    if (sample == "composite") {
+      composite_region(layers, r, px.data(), w * 4, c.pool);
+    } else {
+      read_pixels(raster, r, px.data(), w * 4, c.pool);
+    }
+  };
+  // The selected colours, and their alpha range.
+  std::vector<std::uint64_t> bits((std::size_t{1} << 24) / 64, 0);
+  int amin = 255;
+  int amax = 0;
+  for (int y0 = 0; y0 < canvas.h; y0 += kBand) {
+    const int rows = std::min(kBand, canvas.h - y0);
+    band(y0, rows);
+    for (std::size_t i = 0; i < w * static_cast<std::size_t>(rows); ++i) {
+      if (sel[static_cast<std::size_t>(y0) * w + i] < 128) {
+        continue;
+      }
+      const std::uint8_t *p = px.data() + i * 4;
+      const std::uint32_t key = (static_cast<std::uint32_t>(p[0]) << 16) | (p[1] << 8) | p[2];
+      bits[key >> 6] |= std::uint64_t{1} << (key & 63);
+      amin = std::min<int>(amin, p[3]);
+      amax = std::max<int>(amax, p[3]);
+    }
+  }
+  if (amin > amax) {
+    return; // nothing selected strongly enough
+  }
+  // Dilate by `tol` along blue, green, red (a max filter per axis on the bitset).
+  if (tol > 0) {
+    auto get = [&](const std::vector<std::uint64_t> &b, std::uint32_t k) { return (b[k >> 6] >> (k & 63)) & 1u; };
+    for (int axis = 0; axis < 3; ++axis) {
+      const int shift = axis * 8; // 0 blue, 8 green, 16 red
+      std::vector<std::uint64_t> out(bits.size(), 0);
+      c.pool.parallel_for(256, [&](std::size_t outer) {
+        for (std::uint32_t mid = 0; mid < 256; ++mid) {
+          // The two other axes fixed; run along `axis` with a sliding count.
+          std::uint32_t base = 0;
+          const std::uint32_t a = static_cast<std::uint32_t>(outer);
+          if (axis == 0) {
+            base = (a << 16) | (mid << 8);
+          } else if (axis == 1) {
+            base = (a << 16) | mid;
+          } else {
+            base = (a << 8) | mid;
+          }
+          int count = 0;
+          auto at = [&](int v) { return base | (static_cast<std::uint32_t>(v) << shift); };
+          for (int v = 0; v <= std::min(255, tol); ++v) {
+            count += static_cast<int>(get(bits, at(v)));
+          }
+          for (int v = 0; v < 256; ++v) {
+            if (count > 0) {
+              const std::uint32_t k = at(v);
+              // Distinct `outer` values write distinct words only for axis 0; guard others.
+              __atomic_fetch_or(&out[k >> 6], std::uint64_t{1} << (k & 63), __ATOMIC_RELAXED);
+            }
+            if (v - tol >= 0) {
+              count -= static_cast<int>(get(bits, at(v - tol)));
+            }
+            if (v + tol + 1 <= 255) {
+              count += static_cast<int>(get(bits, at(v + tol + 1)));
+            }
+          }
+        }
+      });
+      bits.swap(out);
+    }
+  }
+  const int alo = amin - tol;
+  const int ahi = amax + tol;
+  std::vector<std::uint8_t> ok(w * h, 0);
+  for (int y0 = 0; y0 < canvas.h; y0 += kBand) {
+    const int rows = std::min(kBand, canvas.h - y0);
+    band(y0, rows);
+    c.pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+      for (std::size_t x = 0; x < w; ++x) {
+        const std::uint8_t *p = px.data() + (r * w + x) * 4;
+        const std::uint32_t key = (static_cast<std::uint32_t>(p[0]) << 16) | (p[1] << 8) | p[2];
+        ok[(static_cast<std::size_t>(y0) + r) * w + x] =
+            ((bits[key >> 6] >> (key & 63)) & 1u) && p[3] >= alo && p[3] <= ahi ? 1 : 0;
+      }
+    });
+  }
+  std::vector<std::uint8_t> out = sel;
+  if (similar) {
+    for (std::size_t i = 0; i < w * h; ++i) {
+      if (ok[i]) {
+        out[i] = 255;
+      }
+    }
+  } else {
+    std::vector<std::uint32_t> queue;
+    for (std::size_t i = 0; i < w * h; ++i) {
+      if (sel[i] >= 128) {
+        queue.push_back(static_cast<std::uint32_t>(i));
+      }
+    }
+    while (!queue.empty()) {
+      const std::uint32_t i = queue.back();
+      queue.pop_back();
+      const std::size_t x = i % w;
+      const std::size_t y = i / w;
+      auto visit = [&](std::size_t j) {
+        if (ok[j] && out[j] != 255) {
+          out[j] = 255;
+          queue.push_back(static_cast<std::uint32_t>(j));
+        }
+      };
+      if (x > 0)
+        visit(i - 1);
+      if (x + 1 < w)
+        visit(i + 1);
+      if (y > 0)
+        visit(i - w);
+      if (y + 1 < h)
+        visit(i + w);
+    }
+  }
+  Coverage coverage;
+  coverage.grid = Mask(canvas.w, canvas.h);
+  for (int ty = 0; ty < coverage.grid.tiles_y(); ++ty) {
+    for (int tx = 0; tx < coverage.grid.tiles_x(); ++tx) {
+      const IRect tr = coverage.grid.tile_rect(tx, ty);
+      auto tile = std::make_shared<MaskTile>();
+      std::memset(tile->px, 0, kMaskTilePixels);
+      for (int y = 0; y < tr.h; ++y) {
+        std::memcpy(tile->px + static_cast<std::size_t>(y) * kTileSize,
+                    out.data() + static_cast<std::size_t>(tr.y + y) * w + static_cast<std::size_t>(tr.x),
+                    static_cast<std::size_t>(tr.w));
+      }
+      coverage.grid.set_tile(tx, ty, finish_mask_tile(std::move(tile), {0, 0, tr.w, tr.h}));
+    }
+  }
+  c.state.selection = apply_coverage(nullptr, coverage, 0.0, SelectMode::Replace, c.pool);
 }
 
 void op_selection_from_alpha(OpContext &c, const Json &op, const Json &args) {
@@ -246,6 +415,8 @@ void add_selection_ops(OpTable &table) {
       table.end(),
       {
           {"selection.set", [](OpContext &c, const Json &, const Json &args) { op_selection_set(c, args); }, false},
+          {"selection.grow", [](OpContext &c, const Json &op, const Json &args) { op_selection_grow(c, op, args); },
+           false},
           {"selection.wand", [](OpContext &c, const Json &op, const Json &args) { op_selection_wand(c, op, args); },
            false},
           {"selection.from_alpha",

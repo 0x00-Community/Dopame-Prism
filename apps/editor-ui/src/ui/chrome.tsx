@@ -265,6 +265,8 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Feather…', keys: '⇧F6', run: () => store.set({ dialog: 'feather' }), disabled: !hasSelection },
           ],
         },
+        { label: 'Grow', run: () => actions.growSelection(false), disabled: !hasSelection },
+        { label: 'Similar', run: () => actions.growSelection(true), disabled: !hasSelection },
         { label: 'Transform Selection', run: actions.beginTransformSelection, disabled: !hasSelection || !!store.doc?.quickMask },
         'separator',
         { label: 'Select and Mask…', keys: '⌥⌘R', disabled: true },

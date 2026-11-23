@@ -354,6 +354,8 @@ Store `m = floor(clamp(v, 0, 1) * 255 + 0.5)`.
 
 `selection.read` returns the stored bytes, so the page shows and masks with exactly what the worker uses.
 
+
+**Grow / Similar** (`selection.grow {tolerance?: 0..255 (32), similar?: false, sample?: "layer" | "composite"}`, target = the layer to sample; Photoshop's Select ▸ Grow / Similar with the Magic Wand's tolerance): the colours of the pixels selected with coverage ≥ 128 are marked in a 256³ table, which is dilated by `tolerance` along each channel (the Magic Wand's per-channel metric); a pixel qualifies when its colour is marked and its alpha lies within `tolerance` of the selected pixels' alpha range. Grow adds the qualifying pixels 4-connected to the selection, Similar adds all of them (coverage 255); no selection → `INVALID_ARGUMENT`.
 ### 5.6.1 Select > Modify and Edit > Stroke
 
 With `a` the selection's coverage (0..1) and `d_out` / `d_in` the exact Euclidean distances from a pixel to the nearest pixel with `a ≥ 0.5` / `a < 0.5` (the layer-style transform, §5.12), computed over the selection bounds grown by `radius + 2` where pixels beyond the canvas copy the nearest canvas pixel (so a selection touching the canvas edge does not shrink from it: Photoshop's "Apply effect at canvas bounds" off):

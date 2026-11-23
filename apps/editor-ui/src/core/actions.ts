@@ -1556,6 +1556,16 @@ export function commitTransform(): void {
   })
 }
 
+// Select > Grow / Similar: adds the adjacent (or all) pixels within the Magic Wand's
+// tolerance of the selection's colours (protocol §5.6).
+export function growSelection(similar: boolean): void {
+  const doc = store.doc
+  if (!doc || !doc.selection) return
+  const { tolerance, allLayers } = store.state.wand
+  const args: OpArgs['selection.grow'] = { tolerance, similar, sample: allLayers ? 'composite' : 'layer' }
+  void guarded(() => doc.commit(similar ? 'Similar' : 'Grow', [op('selection.grow', doc.activeLayerId, args)])).finally(() => viewport.invalidate())
+}
+
 // Layer > Create / Release Clipping Mask (⌥⌘G): toggles the active layer's clipping
 // to the layer below.
 export function toggleClippingMask(): void {

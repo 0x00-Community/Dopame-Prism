@@ -811,6 +811,33 @@ TEST(clipping_masks_composite) {
   CHECK_EQ(d.commit({op("layer.clip.set", group, {{"clipped", true}})}).code(), std::string("UNSUPPORTED"));
 }
 
+// Select > Grow (adjacent pixels within tolerance) and Similar (anywhere).
+TEST(selection_grow_and_similar) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 200, 0, 0, 0, 0, 50, kH), fill(bg, 0, 0, 200, 50, 0, kW - 50, kH),
+                    fill(bg, 210, 10, 5, 80, 60, 10, 10)})
+              .ok());
+  auto selected = [&](int x, int y) {
+    Call c = env.call("selection.read", {{"document_id", d.id}, {"rect", {{"x", x}, {"y", y}, {"w", 1}, {"h", 1}}}});
+    return c.binary.size ? static_cast<int>(c.binary.bytes()[0]) : -1;
+  };
+  REQUIRE(d.commit({select(5, 5, 10, 10), op("selection.grow", bg, {{"tolerance", 32}})}).ok());
+  CHECK_EQ(selected(40, 70), 255); // the whole connected red half
+  CHECK_EQ(selected(55, 10), 0);   // blue
+  CHECK_EQ(selected(85, 65), 0);   // red, but not connected
+  REQUIRE(d.commit({select(5, 5, 10, 10), op("selection.grow", bg, {{"tolerance", 32}, {"similar", true}})}).ok());
+  CHECK_EQ(selected(40, 70), 255);
+  CHECK_EQ(selected(85, 65), 255); // similar colours anywhere
+  CHECK_EQ(selected(55, 10), 0);
+  REQUIRE(d.commit({select(5, 5, 10, 10), op("selection.grow", bg, {{"tolerance", 5}, {"similar", true}})}).ok());
+  CHECK_EQ(selected(85, 65), 0); // 210 / 10 / 5 is farther than 5 from 200 / 0 / 0
+  REQUIRE(d.commit({op("selection.clear", "", Json::object())}).ok());
+  CHECK_EQ(d.commit({op("selection.grow", bg, Json::object())}).code(), std::string("INVALID_ARGUMENT"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);
