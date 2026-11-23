@@ -44,6 +44,7 @@
 | Image ▸ Trim… | 按透明或左上 / 右下角像素颜色裁掉边缘 | Worker 的 `canvas.trim` 合成并找出与透明（或角点颜色）不同的范围，只裁勾选的边，一个事务；没有可裁的给出提示、不留历史步骤 | `TrimDialog`（`ui/dialogs/image.tsx`）；`core/actions/image.ts` `trimImage` |
 | Image ▸ Image Rotation | 整个画布旋转 / 翻转 | 无损（protocol §5.19） | `rotateImage` |
 | Image ▸ Crop | 裁到选区 | 画布裁到选区边界 | `cropToSelection` |
+| Image ▸ Adjustments ▸ Match Color… | 让当前图层的颜色统计接近另一图像 / 图层：明亮度、颜色强度、渐隐、中和；源可以是别的文档 | 源只能是同一文档里的图层；YCbCr 均值 / 标准差匹配（Reinhard 式），没有“使用选区计算”的两个选项；Worker 预览（提交后撤销，通用的 `previewWorkerOp` / `finishWorkerOp`） | `ui/dialogs/matchColor.tsx` |
 | Image ▸ Adjustments ▸ 各项 | 破坏性调整，带 Preview | 共用控件（见下面“调整控件”）+ Preview，OK 时破坏性应用。Gradient Map 对话框从前景色 → 背景色开始（`initialAdjustment`） | `ui/dialogs/adjust.tsx` `AdjustDialog`；`applyAdjust` |
 | Image ▸ Auto Tone（⇧⌘L）/ Auto Contrast（⌥⇧⌘L）/ Auto Color（⇧⌘B）/ Adjustments ▸ Equalize | 从直方图算参数，立即应用 | Worker 由图层直方图计算（protocol §5.7），和 Photoshop 一样不开对话框直接应用 | `core/actions/adjust.ts` `autoAdjust` |
 | Image ▸ Adjustments ▸ Replace Color… | 吸取颜色，容差内的颜色改 H/S/L | 点画布取色；Fuzziness 放宽匹配（灰度预览同 Color Range）；Hue / Saturation / Lightness 改变匹配到的颜色。对话框不挡画布 | `ReplaceColorDialog` |

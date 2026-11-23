@@ -6,6 +6,7 @@ import { loadSticky, stickySlots } from '../sticky.ts'
 import { viewport, guarded } from './internal.ts'
 import { guardLayer } from './guard.ts'
 import { filterArgs } from '../filterArgs.ts'
+import type { EditOp } from '../ops.ts'
 
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   gaussian_blur: 'Gaussian Blur',
@@ -91,6 +92,42 @@ export function previewWorkerFilter(filter: FilterPreview | null): Promise<unkno
       const args = filterArgs(filter)
       await doc.commit(FILTER_LABELS[filter.kind], [op('filter.apply', layer.id, args)])
       workerPreviewed = JSON.stringify(args)
+    })
+    .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
+  return workerChain
+}
+
+export function previewWorkerOp(label: string, edit: EditOp | null): Promise<unknown> {
+  const doc = store.doc
+  if (!doc) return workerChain
+  workerChain = workerChain
+    .then(async () => {
+      if (workerPreviewed !== null) {
+        workerPreviewed = null
+        await doc.undo()
+      }
+      if (!edit) return
+      await doc.commit(label, [edit])
+      workerPreviewed = JSON.stringify(edit)
+    })
+    .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
+  return workerChain
+}
+
+export function finishWorkerOp(label: string, edit: EditOp): Promise<unknown> {
+  const doc = store.doc
+  if (!doc) return workerChain
+  workerChain = workerChain
+    .then(async () => {
+      if (workerPreviewed !== null && workerPreviewed === JSON.stringify(edit)) {
+        workerPreviewed = null
+        return
+      }
+      if (workerPreviewed !== null) {
+        workerPreviewed = null
+        await doc.undo()
+      }
+      await doc.commit(label, [edit])
     })
     .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
   return workerChain

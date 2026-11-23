@@ -182,6 +182,7 @@ export interface AppState {
     | 'smartSharpen'
     | 'reduceNoise'
     | 'colorHalftone'
+    | 'matchColor'
     | 'oilPaint'
     | 'wind'
     | 'offset'

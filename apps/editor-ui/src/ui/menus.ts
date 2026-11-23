@@ -131,6 +131,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Shadows/Highlights…', run: () => store.set({ dialog: 'shadowsHighlights' }) },
             'separator',
             { label: 'Desaturate', keys: '⇧⌘U', run: () => actions.applyAdjust({ kind: 'desaturate', params: {} }) },
+            { label: 'Match Color…', run: () => store.set({ dialog: 'matchColor' }) },
             { label: 'Replace Color…', run: () => store.set({ dialog: 'replaceColor', colorSamples: [] }) },
             { label: 'Equalize', run: () => actions.autoAdjust('equalize') },
           ],

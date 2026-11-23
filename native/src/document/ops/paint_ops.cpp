@@ -14,6 +14,7 @@
 #include "editor/layer_mask.hpp"
 #include "editor/liquify.hpp"
 #include "editor/mask_lut.hpp"
+#include "editor/match_color.hpp"
 #include "editor/move_pixels.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/retouch.hpp"
@@ -267,6 +268,31 @@ void op_patch_apply(OpContext &c, const Json &op, const Json &args) {
     return apply_patch(layer.raster, *selection, dx, dy, mode == "destination", c.pool);
   });
   add_rect(c, layer.id, patched);
+}
+
+void op_match_color(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  require_paintable(c, idx);
+  const std::string source_id = get_string(args, "source_id");
+  const Layer *source = nullptr;
+  for (const Layer &l : c.state.layers) {
+    if (l.id == source_id) {
+      source = &l;
+    }
+  }
+  if (!source || source->group || source->adjust) {
+    fail(StatusCode::InvalidArgument, "source_id must name a layer with pixels");
+  }
+  MatchColorParams p;
+  p.luminance = get_number_in(args, "luminance", 1, 200) / 100.0;
+  p.intensity = get_number_in(args, "intensity", 1, 200) / 100.0;
+  p.fade = (has_field(args, "fade") ? get_number_in(args, "fade", 0, 100) : 0.0) / 100.0;
+  p.neutralize = get_bool_or(args, "neutralize", false);
+  const Raster src = source->raster;
+  Layer &layer = c.state.layers[idx];
+  const IRect changed = with_alpha_lock(
+      c, idx, AlphaLock::Mode::Paint, [&] { return match_color(layer.raster, src, p, c.pool, selection_of(c.state)); });
+  add_rect(c, layer.id, changed);
 }
 
 void op_red_eye_apply(OpContext &c, const Json &op, const Json &args) {
@@ -670,6 +696,7 @@ void add_paint_ops(OpTable &table) {
                                 {"fill.content_aware", op_fill_content_aware, false},
                                 {"patch.apply", op_patch_apply, false},
                                 {"red_eye.apply", op_red_eye_apply, false},
+                                {"adjust.match_color", op_match_color, false},
                                 {"pixels.clear", op_pixels_clear, false},
                                 {"stroke.selection", op_stroke_selection, false},
                                 {"filter.apply", op_filter_apply, false},

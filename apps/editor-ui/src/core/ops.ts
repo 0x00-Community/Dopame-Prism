@@ -38,6 +38,13 @@ export interface OpArgs {
     | { readonly rotation: 'arbitrary'; readonly angle: number; readonly fill?: Rgba }
   'fill.content_aware': { readonly seed: number; readonly patch?: number; readonly context?: number }
   'patch.apply': { readonly dx: number; readonly dy: number; readonly mode: 'source' | 'destination' }
+  'adjust.match_color': {
+    readonly source_id: string
+    readonly luminance: number
+    readonly intensity: number
+    readonly fade: number
+    readonly neutralize: boolean
+  }
   'red_eye.apply': { readonly x: number; readonly y: number; readonly pupil: number; readonly darken: number }
   'image.assign_profile': { readonly profile: string }
   'image.convert_profile': { readonly profile: string }
@@ -270,6 +277,7 @@ const OP_TABLE: Record<OpName, true> = {
   'image.rotate': true,
   'fill.content_aware': true,
   'patch.apply': true,
+  'adjust.match_color': true,
   'red_eye.apply': true,
   'image.assign_profile': true,
   'image.convert_profile': true,

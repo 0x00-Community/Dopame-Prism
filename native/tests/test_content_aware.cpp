@@ -2,6 +2,7 @@
 
 #include "editor/content_aware.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/match_color.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/retouch.hpp"
 #include "editor/selection.hpp"
@@ -196,4 +197,46 @@ TEST(content_aware_ignores_what_was_inside_the_hole) {
   }
   CHECK(worst < 20);
   CHECK(channel(r, 300, 250, 1) > 90);
+}
+
+TEST(match_color_moves_target_statistics_to_source) {
+  ThreadPool pool{4};
+  const int w = 64;
+  const int h = 64;
+  const auto make = [&](int r, int g, int b) {
+    std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+        const int d = (x - 32) / 2;
+        p[0] = static_cast<std::uint8_t>(r + d);
+        p[1] = static_cast<std::uint8_t>(g + d);
+        p[2] = static_cast<std::uint8_t>(b + d);
+        p[3] = 255;
+      }
+    }
+    Raster out(w, h);
+    write_pixels(out, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
+    return out;
+  };
+  Raster target = make(90, 110, 170);
+  const Raster source = make(200, 150, 100);
+  const auto mean = [&](const Raster &r, int c) {
+    double sum = 0;
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        sum += r.pixel(x, y)[c];
+      }
+    }
+    return sum / (w * h);
+  };
+  match_color(target, source, MatchColorParams{}, pool);
+  for (int c = 0; c < 3; ++c) {
+    CHECK(std::abs(mean(target, c) - mean(source, c)) <= 3.0);
+  }
+  Raster faded = make(90, 110, 170);
+  MatchColorParams none;
+  none.fade = 1.0;
+  match_color(faded, source, none, pool);
+  CHECK_EQ(+faded.pixel(10, 10)[2], 170 + (10 - 32) / 2);
 }
