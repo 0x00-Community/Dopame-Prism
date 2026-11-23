@@ -180,6 +180,8 @@ export interface OpArgs {
         readonly angle: number
       }
     | { readonly kind: 'reduce_noise'; readonly strength: number; readonly preserve: number; readonly color: number; readonly sharpen: number }
+    | { readonly kind: 'color_halftone'; readonly radius: number; readonly channel1: number; readonly channel2: number; readonly channel3: number }
+    | { readonly kind: 'oil_paint'; readonly stylization: number; readonly cleanliness: number; readonly shine: number; readonly angle: number }
     | { readonly kind: 'field_blur'; readonly pins: ReadonlyArray<readonly [number, number, number]> }
     | {
         readonly kind: 'iris_blur'

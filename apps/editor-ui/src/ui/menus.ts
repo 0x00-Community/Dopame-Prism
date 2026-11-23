@@ -361,6 +361,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
           label: 'Pixelate',
           disabled: !hasDoc,
           items: [
+            { label: 'Color Halftone…', run: () => store.set({ dialog: 'colorHalftone' }), disabled: !hasDoc },
             { label: 'Crystallize…', run: () => store.set({ dialog: 'crystallize' }), disabled: !hasDoc },
             { label: 'Mosaic…', run: () => store.set({ dialog: 'mosaic' }), disabled: !hasDoc },
             { label: 'Pointillize…', run: () => store.set({ dialog: 'pointillize' }), disabled: !hasDoc },
@@ -394,6 +395,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Diffuse', run: () => actions.applyFilterNow({ kind: 'diffuse', radius: 1 }), disabled: !hasDoc },
             { label: 'Emboss…', run: () => store.set({ dialog: 'emboss' }), disabled: !hasDoc },
             { label: 'Find Edges', run: () => actions.applyFilter({ kind: 'find_edges', radius: 1 }), disabled: !hasDoc },
+            { label: 'Oil Paint…', run: () => store.set({ dialog: 'oilPaint' }), disabled: !hasDoc },
             { label: 'Solarize', run: () => actions.applyFilterNow({ kind: 'solarize', radius: 1 }), disabled: !hasDoc },
             { label: 'Tiles…', run: () => store.set({ dialog: 'tiles' }), disabled: !hasDoc },
             { label: 'Trace Contour…', run: () => store.set({ dialog: 'traceContour' }), disabled: !hasDoc },

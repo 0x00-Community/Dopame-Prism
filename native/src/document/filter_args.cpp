@@ -25,6 +25,21 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     p.distance = get_enum_or(args, "remove", kRemove, 0);
     p.angle = has_field(args, "angle") ? get_number_in(args, "angle", -360.0, 360.0) : 0.0;
   }
+  if (p.kind == FilterKind::ColorHalftone) {
+    p.radius = static_cast<double>(get_int_in(args, "radius", 4, 127));
+    static const char *kKeys[4] = {"channel1", "channel2", "channel3", "channel4"};
+    for (std::size_t i = 0; i < 4; ++i) {
+      if (has_field(args, kKeys[i])) {
+        p.screen[i] = get_number_in(args, kKeys[i], -360.0, 360.0);
+      }
+    }
+  }
+  if (p.kind == FilterKind::OilPaint) {
+    p.oil[0] = get_number_in(args, "stylization", 0.1, 10.0);
+    p.oil[1] = get_number_in(args, "cleanliness", 0.0, 10.0);
+    p.oil[3] = get_number_in(args, "shine", 0.0, 10.0);
+    p.angle = has_field(args, "angle") ? get_number_in(args, "angle", -180.0, 180.0) : -60.0;
+  }
   if (p.kind == FilterKind::ReduceNoise) {
     p.amount = get_number_in(args, "strength", 0.0, 10.0);
     p.threshold = static_cast<int>(get_int_in(args, "preserve", 0, 100));
@@ -159,7 +174,7 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::HsbHsl || p.kind == FilterKind::SurfaceBlur || p.kind == FilterKind::ShadowsHighlights ||
       p.kind == FilterKind::LensFlare || p.kind == FilterKind::TiltShift || p.kind == FilterKind::IrisBlur ||
       p.kind == FilterKind::FieldBlur || p.kind == FilterKind::CameraRaw || p.kind == FilterKind::SmartSharpen ||
-      p.kind == FilterKind::ReduceNoise) {
+      p.kind == FilterKind::ReduceNoise || p.kind == FilterKind::ColorHalftone || p.kind == FilterKind::OilPaint) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

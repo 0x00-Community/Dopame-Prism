@@ -46,6 +46,20 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
     remove: f.smart?.remove ?? 'gaussian',
     angle: f.smart?.angle ?? 0,
   }),
+  color_halftone: (f) => ({
+    kind: 'color_halftone',
+    radius: Math.round(Math.min(127, Math.max(4, f.radius))),
+    channel1: f.screen?.[0] ?? 108,
+    channel2: f.screen?.[1] ?? 162,
+    channel3: f.screen?.[2] ?? 90,
+  }),
+  oil_paint: (f) => ({
+    kind: 'oil_paint',
+    stylization: f.oil?.stylization ?? 2.5,
+    cleanliness: f.oil?.cleanliness ?? 5,
+    shine: f.oil?.shine ?? 1,
+    angle: f.oil?.angle ?? -60,
+  }),
   reduce_noise: (f) => ({
     kind: 'reduce_noise',
     strength: f.denoise?.strength ?? 6,

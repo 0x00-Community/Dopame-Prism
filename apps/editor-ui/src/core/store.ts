@@ -172,6 +172,8 @@ export interface AppState {
     | 'gradientEditor'
     | 'smartSharpen'
     | 'reduceNoise'
+    | 'colorHalftone'
+    | 'oilPaint'
     | 'wind'
     | 'offset'
     | 'dustScratches'

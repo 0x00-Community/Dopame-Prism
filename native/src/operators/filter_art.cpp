@@ -1,0 +1,211 @@
+#include "editor/filter.hpp"
+
+#include "editor/blend.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/selection.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "filter_internal.hpp"
+
+namespace editor {
+namespace filter_internal {
+
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+
+std::vector<float> plane_box(const std::vector<float> &src, int w, int h, int r, ThreadPool &pool) {
+  std::vector<float> tmp(src.size());
+  std::vector<float> out(src.size());
+  pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
+    const float *row = src.data() + yy * static_cast<std::size_t>(w);
+    float *dst = tmp.data() + yy * static_cast<std::size_t>(w);
+    double sum = 0.0;
+    for (int x = -r; x <= r; ++x) {
+      sum += row[std::clamp(x, 0, w - 1)];
+    }
+    for (int x = 0; x < w; ++x) {
+      dst[x] = static_cast<float>(sum / (2 * r + 1));
+      sum += row[std::min(x + r + 1, w - 1)] - row[std::max(x - r, 0)];
+    }
+  });
+  pool.parallel_for(static_cast<std::size_t>(w), [&](std::size_t xx) {
+    double sum = 0.0;
+    for (int y = -r; y <= r; ++y) {
+      sum += tmp[static_cast<std::size_t>(std::clamp(y, 0, h - 1)) * static_cast<std::size_t>(w) + xx];
+    }
+    for (int y = 0; y < h; ++y) {
+      out[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + xx] = static_cast<float>(sum / (2 * r + 1));
+      sum += tmp[static_cast<std::size_t>(std::min(y + r + 1, h - 1)) * static_cast<std::size_t>(w) + xx] -
+             tmp[static_cast<std::size_t>(std::max(y - r, 0)) * static_cast<std::size_t>(w) + xx];
+    }
+  });
+  return out;
+}
+
+std::vector<std::uint8_t> canvas_rgba(const Raster &r, ThreadPool &pool) {
+  const IRect c = r.canvas();
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(c.w) * static_cast<std::size_t>(c.h) * 4);
+  read_pixels(r, c, px.data(), static_cast<std::size_t>(c.w) * 4, pool);
+  return px;
+}
+
+}
+
+IRect apply_color_halftone(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect canvas = raster.canvas();
+  const int w = canvas.w;
+  const int h = canvas.h;
+  const std::vector<std::uint8_t> px = canvas_rgba(raster, pool);
+  const float rmax = static_cast<float>(params.radius);
+  const float cell = 2.0f * rmax;
+  const int blur = std::max(1, static_cast<int>(std::lround(rmax * 0.5)));
+  std::vector<float> means[3];
+  for (int c = 0; c < 3; ++c) {
+    std::vector<float> plane(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+    for (std::size_t i = 0; i < plane.size(); ++i) {
+      plane[i] = unorm8(px[i * 4 + static_cast<std::size_t>(c)]);
+    }
+    means[c] = plane_box(plane, w, h, blur, pool);
+  }
+  float cs[3];
+  float sn[3];
+  for (int c = 0; c < 3; ++c) {
+    const float a = static_cast<float>(params.screen[static_cast<std::size_t>(c)]) * kPi / 180.0f;
+    cs[c] = std::cos(a);
+    sn[c] = std::sin(a);
+  }
+  const Raster source = raster;
+  return run_pixel_filter(
+      raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *orig, float *filtered) {
+        const float px0 = static_cast<float>(x) + 0.5f;
+        const float py0 = static_cast<float>(y) + 0.5f;
+        for (int c = 0; c < 3; ++c) {
+          const float u = px0 * cs[c] + py0 * sn[c];
+          const float v = -px0 * sn[c] + py0 * cs[c];
+          const float bu = std::floor(u / cell);
+          const float bv = std::floor(v / cell);
+          float best = 0.0f;
+          for (int oy = -1; oy <= 1; ++oy) {
+            for (int ox = -1; ox <= 1; ++ox) {
+              const float cu = (bu + static_cast<float>(ox) + 0.5f) * cell;
+              const float cv = (bv + static_cast<float>(oy) + 0.5f) * cell;
+              const float sx = cu * cs[c] - cv * sn[c];
+              const float sy = cu * sn[c] + cv * cs[c];
+              const int ix = std::clamp(static_cast<int>(std::floor(sx)), 0, w - 1);
+              const int iy = std::clamp(static_cast<int>(std::floor(sy)), 0, h - 1);
+              const float value =
+                  means[c][static_cast<std::size_t>(iy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(ix)];
+              const float v4 = value * value * value * value;
+              const float radius = cell * (std::sqrt(value / kPi) + v4 * 0.1429f);
+              const float d = std::hypot(u - cu, v - cv);
+              best = std::max(best, std::clamp(radius - d + 0.5f, 0.0f, 1.0f));
+            }
+          }
+          filtered[c] = best;
+        }
+        filtered[3] = unorm8(orig[3]);
+      });
+}
+
+IRect apply_oil_paint(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect canvas = raster.canvas();
+  const int w = canvas.w;
+  const int h = canvas.h;
+  Raster base = raster;
+  if (params.oil[1] > 0.0) {
+    FilterParams soft;
+    soft.kind = FilterKind::GaussianBlur;
+    soft.radius = params.oil[1] * 0.3;
+    apply_filter(base, soft, pool, nullptr);
+  }
+  const std::vector<std::uint8_t> px = canvas_rgba(base, pool);
+  const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  std::vector<float> planes[5];
+  for (auto &p : planes) {
+    p.resize(n);
+  }
+  for (std::size_t i = 0; i < n; ++i) {
+    const float r = unorm8(px[i * 4]);
+    const float g = unorm8(px[i * 4 + 1]);
+    const float b = unorm8(px[i * 4 + 2]);
+    const float l = 0.299f * r + 0.587f * g + 0.114f * b;
+    planes[0][i] = r;
+    planes[1][i] = g;
+    planes[2][i] = b;
+    planes[3][i] = l;
+    planes[4][i] = l * l;
+  }
+  const int k = std::max(1, static_cast<int>(std::lround(params.oil[0] * 1.5)));
+  const int half = std::max(1, k / 2);
+  std::vector<float> mean[5];
+  for (int c = 0; c < 5; ++c) {
+    mean[c] = plane_box(planes[c], w, h, half, pool);
+  }
+  std::vector<float> paint(n * 3);
+  std::vector<float> lum(n);
+  pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
+    const int y = static_cast<int>(yy);
+    for (int x = 0; x < w; ++x) {
+      float best = 1e9f;
+      std::size_t pick = 0;
+      for (int q = 0; q < 4; ++q) {
+        const int qx = std::clamp(x + (q % 2 == 0 ? -half : half), 0, w - 1);
+        const int qy = std::clamp(y + (q < 2 ? -half : half), 0, h - 1);
+        const std::size_t j = static_cast<std::size_t>(qy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(qx);
+        const float var = mean[4][j] - mean[3][j] * mean[3][j];
+        if (var < best) {
+          best = var;
+          pick = j;
+        }
+      }
+      const std::size_t i = yy * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+      for (int c = 0; c < 3; ++c) {
+        paint[i * 3 + static_cast<std::size_t>(c)] = mean[c][pick];
+      }
+      lum[i] = mean[3][pick];
+    }
+  });
+  const std::vector<float> relief = plane_box(lum, w, h, 1, pool);
+  const float a = static_cast<float>(params.angle) * kPi / 180.0f;
+  const float lx = std::cos(a);
+  const float ly = -std::sin(a);
+  const float shine = static_cast<float>(params.oil[3]) * 1.5f;
+  const Raster source = raster;
+  return run_pixel_filter(
+      raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *orig, float *filtered) {
+        const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+        const auto at = [&](int xx, int yy2) {
+          return relief[static_cast<std::size_t>(std::clamp(yy2, 0, h - 1)) * static_cast<std::size_t>(w) +
+                        static_cast<std::size_t>(std::clamp(xx, 0, w - 1))];
+        };
+        const float gx = at(x + 1, y) - at(x - 1, y);
+        const float gy = at(x, y + 1) - at(x, y - 1);
+        const float shade = (gx * lx + gy * ly) * shine;
+        for (int c = 0; c < 3; ++c) {
+          filtered[c] = std::clamp(paint[i * 3 + static_cast<std::size_t>(c)] + shade, 0.0f, 1.0f);
+        }
+        filtered[3] = unorm8(orig[3]);
+      });
+}
+
+}
+}

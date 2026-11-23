@@ -406,8 +406,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   const std::string kind = message({{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "nope"}}}});
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
-                  "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen or reduce_noise") !=
-        std::string::npos);
+                  "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
+                  "color_halftone or oil_paint") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -696,4 +696,59 @@ TEST(filter_smart_sharpen_and_reduce_noise) {
     after += std::abs(clean[i] - 128) + std::abs(clean[i + 1] - 128);
   }
   CHECK(after < before * 0.5);
+}
+
+TEST(filter_color_halftone_and_oil_paint) {
+  const int w = 96;
+  const int h = 96;
+  Bytes grey(static_cast<std::size_t>(w) * h * 4, 128);
+  for (std::size_t i = 3; i < grey.size(); i += 4) {
+    grey[i] = 255;
+  }
+  Raster r = raster_of(w, h, grey);
+  FilterParams ht;
+  ht.kind = FilterKind::ColorHalftone;
+  ht.radius = 8;
+  apply_filter(r, ht, fpool());
+  const Bytes dots = pixels_of(r);
+  double sum = 0;
+  int binary = 0;
+  for (std::size_t i = 0; i < dots.size(); i += 4) {
+    sum += dots[i];
+    binary += dots[i] == 0 || dots[i] == 255 ? 1 : 0;
+  }
+  const double mean = sum / (w * h);
+  CHECK(mean > 100 && mean < 160);
+  CHECK(binary > w * h * 7 / 10);
+  std::mt19937 rng(3);
+  Bytes step(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = step.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const int base = x < w / 2 ? 50 : 200;
+      const int v = std::clamp(base + static_cast<int>(rng() % 21) - 10, 0, 255);
+      p[0] = p[1] = p[2] = static_cast<std::uint8_t>(v);
+      p[3] = 255;
+    }
+  }
+  Raster o = raster_of(w, h, step);
+  FilterParams oil;
+  oil.kind = FilterKind::OilPaint;
+  oil.oil = {4.0, 0.0, 1.0, 0.0};
+  apply_filter(o, oil, fpool());
+  const Bytes painted = pixels_of(o);
+  auto at = [&](int x, int y) { return +painted[(static_cast<std::size_t>(y) * w + x) * 4]; };
+  CHECK(std::abs(at(w / 2 - 2, 40) - 50) <= 12);
+  CHECK(std::abs(at(w / 2 + 1, 40) - 200) <= 12);
+  double var_before = 0;
+  double var_after = 0;
+  for (int y = 10; y < 80; ++y) {
+    for (int x = 5; x < 30; ++x) {
+      const double b = step[(static_cast<std::size_t>(y) * w + x) * 4] - 50.0;
+      const double a = at(x, y) - 50.0;
+      var_before += b * b;
+      var_after += a * a;
+    }
+  }
+  CHECK(var_after < var_before * 0.5);
 }
