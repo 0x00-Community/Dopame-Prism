@@ -251,6 +251,13 @@ export interface OpArgs {
         readonly quality: 'low' | 'medium' | 'high'
         readonly mode: 'normal' | 'edge_only' | 'overlay_edge'
       }
+    | {
+        readonly kind: 'color_lookup'
+        readonly size: number
+        readonly table: readonly number[]
+        readonly domain_min?: readonly [number, number, number]
+        readonly domain_max?: readonly [number, number, number]
+      }
     | { readonly kind: 'facet' }
     | { readonly kind: 'fragment' }
     | { readonly kind: 'mezzotint'; readonly type: MezzotintType; readonly seed: number }

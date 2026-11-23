@@ -207,6 +207,39 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
     p.threshold = static_cast<int>(get_int_in(args, "threshold", 2, 255));
   }
+  if (p.kind == FilterKind::ColorLookup) {
+    p.lut_size = static_cast<int>(get_int_in(args, "size", 2, 65));
+    const Json &table = require_field(args, "table");
+    const std::size_t count = static_cast<std::size_t>(p.lut_size) * p.lut_size * p.lut_size * 3;
+    if (!table.is_array() || table.size() != count) {
+      fail(StatusCode::InvalidArgument,
+           "table must hold size^3 [r, g, b] triples (" + std::to_string(count) + " numbers)");
+    }
+    p.lut.resize(count);
+    for (std::size_t i = 0; i < count; ++i) {
+      if (!table[i].is_number()) {
+        fail(StatusCode::InvalidArgument, "table values must be numbers");
+      }
+      p.lut[i] = std::clamp(table[i].get<float>(), 0.0f, 1.0f);
+    }
+    for (const char *key : {"domain_min", "domain_max"}) {
+      if (has_field(args, key)) {
+        const Json &d = args[key];
+        if (!d.is_array() || d.size() != 3 || !d[0].is_number() || !d[1].is_number() || !d[2].is_number()) {
+          fail(StatusCode::InvalidArgument, std::string(key) + " must be [r, g, b]");
+        }
+        const std::size_t at = std::string(key) == "domain_min" ? 0 : 3;
+        for (std::size_t c = 0; c < 3; ++c) {
+          p.lut_domain[at + c] = d[c].get<float>();
+        }
+      }
+    }
+    for (std::size_t c = 0; c < 3; ++c) {
+      if (!(p.lut_domain[c + 3] > p.lut_domain[c])) {
+        fail(StatusCode::InvalidArgument, "domain_max must be greater than domain_min");
+      }
+    }
+  }
   if (p.kind == FilterKind::Custom) {
     const Json &kernel = require_field(args, "kernel");
     if (!kernel.is_array() || kernel.size() != 25) {
@@ -278,7 +311,7 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines || p.kind == FilterKind::RadialBlur ||
       p.kind == FilterKind::Facet || p.kind == FilterKind::Fragment || p.kind == FilterKind::Mezzotint ||
       p.kind == FilterKind::SmartBlur || p.kind == FilterKind::Glass || p.kind == FilterKind::OceanRipple ||
-      p.kind == FilterKind::DiffuseGlow) {
+      p.kind == FilterKind::DiffuseGlow || p.kind == FilterKind::ColorLookup) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

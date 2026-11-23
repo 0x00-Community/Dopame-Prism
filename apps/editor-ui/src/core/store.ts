@@ -190,6 +190,7 @@ export interface AppState {
     | 'radialBlur'
     | 'mezzotint'
     | 'focusArea'
+    | 'colorLookup'
     | 'smartBlur'
     | 'filterGallery'
     | 'defringe'

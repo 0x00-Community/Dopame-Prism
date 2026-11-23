@@ -88,6 +88,50 @@ IRect apply_custom(Raster &raster, const FilterParams &params, ThreadPool &pool,
                            });
 }
 
+IRect apply_color_lookup(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty() || params.lut_size < 2) {
+    return {};
+  }
+  const Raster source = raster;
+  const int n = params.lut_size;
+  const float top = static_cast<float>(n - 1);
+  const std::vector<float> &lut = params.lut;
+  auto entry = [&](int r, int g, int b) {
+    return lut.data() +
+           ((static_cast<std::size_t>(b) * n + static_cast<std::size_t>(g)) * n + static_cast<std::size_t>(r)) * 3;
+  };
+  return run_pixel_filter(
+      raster, source, region, pool, selection, [&](int, int, const std::uint8_t *orig, float *filtered) {
+        float pos[3];
+        int lo[3];
+        float t[3];
+        for (int c = 0; c < 3; ++c) {
+          const float lo_d = params.lut_domain[static_cast<std::size_t>(c)];
+          const float hi_d = params.lut_domain[static_cast<std::size_t>(c) + 3];
+          const float v = std::clamp((unorm8(orig[c]) - lo_d) / (hi_d - lo_d), 0.0f, 1.0f);
+          pos[c] = v * top;
+          lo[c] = std::min(static_cast<int>(pos[c]), n - 2);
+          t[c] = pos[c] - static_cast<float>(lo[c]);
+        }
+        for (int c = 0; c < 3; ++c) {
+          float acc = 0.0f;
+          for (int corner = 0; corner < 8; ++corner) {
+            const int dr = corner & 1;
+            const int dg = (corner >> 1) & 1;
+            const int db = (corner >> 2) & 1;
+            const float w = (dr ? t[0] : 1.0f - t[0]) * (dg ? t[1] : 1.0f - t[1]) * (db ? t[2] : 1.0f - t[2]);
+            acc += w * entry(lo[0] + dr, lo[1] + dg, lo[2] + db)[c];
+          }
+          filtered[c] = std::clamp(acc, 0.0f, 1.0f);
+        }
+        filtered[3] = unorm8(orig[3]);
+      });
+}
+
 IRect apply_average(Raster &raster, ThreadPool &pool, const Mask *selection) {
   IRect region = raster.canvas();
   if (selection) {

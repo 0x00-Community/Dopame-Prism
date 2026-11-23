@@ -411,7 +411,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
                   "color_halftone, oil_paint, hdr_toning, lens_correction, cutout, poster_edges, glowing_edges, "
                   "photocopy, grain, ink_outlines, radial_blur, facet, fragment, mezzotint, smart_blur, glass, "
-                  "ocean_ripple or diffuse_glow") != std::string::npos);
+                  "ocean_ripple, diffuse_glow or color_lookup") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1145,4 +1145,60 @@ TEST(focus_area_selects_the_sharp_half) {
   none.range = 0.0;
   const std::vector<std::uint8_t> strict = focus_area_mask(rgba.data(), w, h, none, fpool());
   CHECK(strict[static_cast<std::size_t>(40) * w + 130] == 0);
+}
+
+TEST(filter_color_lookup_interpolates_the_table) {
+  const int s = 16;
+  Bytes ramp(static_cast<std::size_t>(s) * s * 4);
+  for (std::size_t i = 0; i < ramp.size(); i += 4) {
+    const int k = static_cast<int>(i / 4);
+    ramp[i] = static_cast<std::uint8_t>(k % 256);
+    ramp[i + 1] = static_cast<std::uint8_t>((k * 7) % 256);
+    ramp[i + 2] = static_cast<std::uint8_t>((k * 13) % 256);
+    ramp[i + 3] = 255;
+  }
+  auto table = [](int n, auto fn) {
+    std::vector<float> t;
+    for (int b = 0; b < n; ++b) {
+      for (int g = 0; g < n; ++g) {
+        for (int r = 0; r < n; ++r) {
+          const float v[3] = {r / float(n - 1), g / float(n - 1), b / float(n - 1)};
+          for (int c = 0; c < 3; ++c) {
+            t.push_back(fn(v[c]));
+          }
+        }
+      }
+    }
+    return t;
+  };
+  auto run = [&](int n, std::vector<float> lut, std::array<float, 6> domain) {
+    Raster r = raster_of(s, s, ramp);
+    FilterParams p;
+    p.kind = FilterKind::ColorLookup;
+    p.lut_size = n;
+    p.lut = std::move(lut);
+    p.lut_domain = domain;
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  const std::array<float, 6> unit{0, 0, 0, 1, 1, 1};
+  for (int n : {2, 17}) {
+    const Bytes same = run(n, table(n, [](float v) { return v; }), unit);
+    int worst = 0;
+    for (std::size_t i = 0; i < same.size(); ++i) {
+      worst = std::max(worst, std::abs(int(same[i]) - int(ramp[i])));
+    }
+    CHECK(worst <= 1);
+  }
+  const Bytes inverted = run(9, table(9, [](float v) { return 1.0f - v; }), unit);
+  int worst = 0;
+  for (std::size_t i = 0; i < inverted.size(); i += 4) {
+    for (int c = 0; c < 3; ++c) {
+      worst = std::max(worst, std::abs(int(inverted[i + c]) - (255 - int(ramp[i + c]))));
+    }
+    CHECK_EQ(int(inverted[i + 3]), 255);
+  }
+  CHECK(worst <= 1);
+  const Bytes halved = run(2, table(2, [](float v) { return v; }), {0, 0, 0, 2, 2, 2});
+  CHECK(std::abs(int(halved[200 * 4]) - int(ramp[200 * 4]) / 2) <= 1);
 }

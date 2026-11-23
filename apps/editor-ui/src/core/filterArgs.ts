@@ -72,6 +72,11 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
     const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }
     return { kind: 'smart_blur', radius: f.radius, threshold: b.threshold, quality: b.quality, mode: b.mode }
   },
+  color_lookup: (f) => {
+    const lut = f.lut
+    if (!lut) return { kind: 'color_lookup', size: 2, table: [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1] }
+    return { kind: 'color_lookup', size: lut.size, table: lut.table, domain_min: lut.min, domain_max: lut.max }
+  },
   facet: () => ({ kind: 'facet' }),
   fragment: () => ({ kind: 'fragment' }),
   mezzotint: (f) => ({ kind: 'mezzotint', type: f.mezzotint ?? 'fine_dots', seed: f.seed ?? 0 }),

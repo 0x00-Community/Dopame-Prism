@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 149：颜色查找**：Image ▸ Adjustments ▸ Color Lookup…，载入 `.cube` 3D LUT（页面 `core/cube.ts` 解析），Worker 滤镜 `color_lookup` 三线性插值（protocol §5.11）。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_color_lookup_interpolates_the_table`：2³ 与 17³ 的恒等表输出与输入相差 ≤ 1；9³ 反相表得到 255 − v（≤ 1），alpha 不变；定义域 0–2 时输入先减半。308 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_color-lookup.png`） | 用生成的 9³ “Warm Test” 表（红 ×1.08 + 0.04、蓝 ×0.8、S 曲线），把页面的 `showOpenFilePicker` 换成返回该文件的桩后点“Load 3D LUT…”：灰色云彩变成暖褐色、对比加强，对话框显示 “Warm Test · 9×9×9”；确定后一步 “Color Lookup” |
+| 性能 | 1920×1080 提交时 Worker 19.5 ms（请求体 13.9 KB） |
+
+未做：内置 LUT 列表、调整图层形式、Abstract / Device Link；33³ 以上的表以 JSON 数字发送（约 1 MB），没有改走二进制。
+
 **里程碑 148：向下盖印**：只选一层时 ⌥⌘E 把它的副本合并到下一层、自己保留（Photoshop 的 Stamp Down），`layer.merge_down` 加 `keep`；补上里程碑 142 留下的一项。
 
 | 检查 | 结果 |
