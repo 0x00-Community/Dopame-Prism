@@ -102,6 +102,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if (e.code === 'F8') return store.set((s) => ({ panels: { ...s.panels, info: !s.panels.info } })), true
   if (mod && key === 't') return actions.beginTransform(), true
   if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
+  if (e.metaKey && e.altKey && e.shiftKey && e.code === 'KeyC' && store.doc) return actions.beginContentAwareScale(), true
   if (e.metaKey && e.altKey && e.code === 'KeyC' && store.doc) return store.set({ dialog: 'canvasSize' }), true
   if (e.ctrlKey && e.altKey && e.code === 'KeyB') return void actions.benchmarkReload(e.shiftKey ? 1 : 10, e.shiftKey), true
   if (e.ctrlKey && e.altKey && e.code === 'KeyG' && store.doc) return void store.doc.verifyComposite(), true

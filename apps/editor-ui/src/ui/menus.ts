@@ -56,6 +56,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Clear', keys: '⌫', run: actions.clearSelection, disabled: !hasDoc },
         { label: 'Stroke…', run: () => store.set({ dialog: 'strokeSelection' }), disabled: !hasSelection },
         'separator',
+        { label: 'Content-Aware Scale', keys: '⌥⇧⌘C', run: actions.beginContentAwareScale, disabled: !hasDoc },
         { label: 'Free Transform', keys: '⌘T', run: actions.beginTransform, disabled: !hasDoc },
         {
           label: 'Transform',

@@ -13,6 +13,7 @@
 #include "editor/raster_ops.hpp"
 #include "editor/resize.hpp"
 #include "editor/rotate.hpp"
+#include "editor/seam_carve.hpp"
 #include "editor/selection.hpp"
 #include "editor/transform.hpp"
 
@@ -465,6 +466,42 @@ void transform_projective(OpContext &c, std::size_t idx, const Json &args) {
   add_rect(c, layer.id, unite(before, layer.raster.bounds()));
 }
 
+void op_layer_content_aware_scale(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  require_movable(c, idx);
+  require_paintable(c, idx);
+  if (selection_of(c.state)) {
+    fail(StatusCode::InvalidArgument, "content-aware scale works on whole layers; deselect first");
+  }
+  const IRect canvas = canvas_of(c.state);
+  const IRect box = parse_rect(require_field(args, "box"), canvas, "box");
+  const Json &t = require_field(args, "target");
+  const int tw = static_cast<int>(get_int_in(t, "w", 1, kMaxCanvas));
+  const int th = static_cast<int>(get_int_in(t, "h", 1, kMaxCanvas));
+  const int tx = static_cast<int>(get_int_in(t, "x", -kMaxCanvas, kMaxCanvas));
+  const int ty = static_cast<int>(get_int_in(t, "y", -kMaxCanvas, kMaxCanvas));
+  if (static_cast<std::int64_t>(tw) * th > static_cast<std::int64_t>(kMaxCanvas) * 4096) {
+    fail(StatusCode::OutOfBudget, "target is too large");
+  }
+  Layer &layer = c.state.layers[idx];
+  RgbaImage src;
+  src.w = box.w;
+  src.h = box.h;
+  src.px.resize(static_cast<std::size_t>(box.w) * box.h * 4);
+  read_pixels(layer.raster, box, src.px.data(), static_cast<std::size_t>(box.w) * 4, c.pool);
+  const RgbaImage out = seam_carve(src, tw, th);
+  const IRect before = layer.raster.bounds();
+  std::vector<std::uint8_t> clear(src.px.size(), 0);
+  write_pixels(layer.raster, box.x, box.y, clear.data(), box.w, box.h, static_cast<std::size_t>(box.w) * 4, c.pool);
+  const IRect dst = intersect({tx, ty, tw, th}, canvas);
+  if (!dst.empty()) {
+    const std::uint8_t *start =
+        out.px.data() + (static_cast<std::size_t>(dst.y - ty) * out.w + static_cast<std::size_t>(dst.x - tx)) * 4;
+    write_pixels(layer.raster, dst.x, dst.y, start, dst.w, dst.h, static_cast<std::size_t>(out.w) * 4, c.pool);
+  }
+  add_rect(c, layer.id, unite(before, unite(box, dst)));
+}
+
 void op_layer_warp(OpContext &c, const Json &op, const Json &args) {
   const std::size_t idx = target_index(c, op);
   require_movable(c, idx);
@@ -609,6 +646,7 @@ void add_geometry_ops(OpTable &table) {
           {"image.rotate", [](OpContext &c, const Json &, const Json &args) { op_image_rotate(c, args); }, false},
           {"layer.transform", op_layer_transform, false},
           {"layer.warp", op_layer_warp, false},
+          {"layer.content_aware_scale", op_layer_content_aware_scale, false},
           {"selection.transform", [](OpContext &c, const Json &, const Json &args) { op_selection_transform(c, args); },
            false},
       });

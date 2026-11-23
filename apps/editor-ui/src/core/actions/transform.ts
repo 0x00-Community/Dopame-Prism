@@ -1,5 +1,5 @@
 import { intersect } from '../rect.ts'
-import { forward, invert, type Affine, type TransformParts } from '../../tools/affine.ts'
+import { corners, forward, invert, type Affine, type TransformParts } from '../../tools/affine.ts'
 import { displayInverse, homography, isAffine, rectQuad, toAffine, type Homography, type Quad, type QuadMode } from '../../tools/projective.ts'
 import { ownsPixels } from '../layerTree.ts'
 import type { DocumentSession } from '../session.ts'
@@ -54,6 +54,23 @@ export function beginTransform(): void {
   store.set({ transform: { layerId: layer.id, bounds, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0, ...(sel ? { selection: true } : {}) }, menu: null })
   if (sel) doc.display.setFloat({ dx: 0, dy: 0, fill: backgroundFill(doc, layer.id), inverse: [1, 0, 0, 1, 0, 0] })
   viewport.invalidate()
+}
+
+export function beginContentAwareScale(): void {
+  const doc = store.doc
+  if (!doc) return
+  if (doc.selection) {
+    store.set({ status: 'Content-Aware Scale works on whole layers; deselect first.' })
+    return
+  }
+  const layer = doc.activeLayer
+  if (!layer || layer.kind !== 'raster') {
+    store.set({ status: 'Content-Aware Scale needs a pixel layer.' })
+    return
+  }
+  beginTransform()
+  const current = store.state.transform
+  if (current) store.set({ transform: { ...current, contentAware: true } })
 }
 
 export function beginTransformSelection(): void {
@@ -151,6 +168,25 @@ export function commitTransform(): void {
   if (identity) {
     clearTransformPreview(doc, current)
     viewport.invalidate()
+    return
+  }
+  if (current.contentAware) {
+    const pts = corners(current)
+    const xs = pts.map((p) => p[0])
+    const ys = pts.map((p) => p[1])
+    const x = Math.round(Math.min(...xs))
+    const y = Math.round(Math.min(...ys))
+    const target = { x, y, w: Math.max(1, Math.round(Math.max(...xs)) - x), h: Math.max(1, Math.round(Math.max(...ys)) - y) }
+    store.set({ status: 'Content-Aware Scale…' })
+    void guarded(() =>
+      doc.commit('Content-Aware Scale', [op('layer.content_aware_scale', current.layerId, { box: current.bounds, target })], {
+        onApply: () => clearTransformPreview(doc, current),
+      }),
+    ).finally(() => {
+      clearTransformPreview(doc, current)
+      store.set({ status: '' })
+      viewport.invalidate()
+    })
     return
   }
   if (current.outline) {

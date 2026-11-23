@@ -106,6 +106,7 @@ export {
   cancelTransform,
   commitTransform,
   straightenLayer,
+  beginContentAwareScale,
 } from './actions/transform.ts'
 export { brushKey, adjustBrush } from './actions/brush.ts'
 export { benchmarkReload } from './actions/debug.ts'

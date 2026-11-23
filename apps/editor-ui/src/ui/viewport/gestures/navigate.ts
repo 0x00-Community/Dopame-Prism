@@ -108,6 +108,7 @@ export function transformGesture(ctx: GestureContext, transform: NonNullable<App
       up: () => undefined,
     }
   }
+  if (transform.contentAware) return { move: () => undefined, up: () => undefined }
   const [cx, cy] = centre(transform)
   const pivotX = cx + transform.tx
   const pivotY = cy + transform.ty

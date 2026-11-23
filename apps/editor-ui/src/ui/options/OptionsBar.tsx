@@ -63,7 +63,7 @@ export function OptionsBar() {
     const cy = transform.bounds.y + transform.bounds.h / 2 + transform.ty
     return (
       <div className="options-bar">
-        <span className="options-tool" title="Free Transform">
+        <span className="options-tool" title={transform.contentAware ? 'Content-Aware Scale' : 'Free Transform'}>
           <Icon name="move" size={16} />
         </span>
         <span className="options-divider" />

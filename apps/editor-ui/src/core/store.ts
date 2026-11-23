@@ -205,7 +205,16 @@ export interface AppState {
   readonly samplers: ReadonlyArray<{ readonly x: number; readonly y: number }>
   readonly ruler: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } | null
   readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly index?: number } | null
-  readonly transform: (TransformParts & { readonly layerId: string; readonly selection?: boolean; readonly outline?: boolean; readonly quad?: Quad; readonly mode?: QuadMode }) | null
+  readonly transform:
+    | (TransformParts & {
+        readonly layerId: string
+        readonly selection?: boolean
+        readonly outline?: boolean
+        readonly quad?: Quad
+        readonly mode?: QuadMode
+        readonly contentAware?: boolean
+      })
+    | null
   readonly filterEdit: { readonly layerId: string; readonly index: number; readonly label: string } | null
   readonly lastFilter: { readonly filter: FilterPreview; readonly ui: FilterUi | null } | null
   readonly warp: { readonly layerId: string; readonly box: Rect; readonly points: readonly number[]; readonly style: WarpStyle; readonly bend: number } | null

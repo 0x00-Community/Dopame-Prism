@@ -1,0 +1,82 @@
+#include "harness.hpp"
+#include "service_env.hpp"
+
+#include "editor/seam_carve.hpp"
+
+using namespace editor;
+using namespace service_env;
+
+namespace {
+
+RgbaImage squares() {
+  RgbaImage a;
+  a.w = 60;
+  a.h = 20;
+  a.px.assign(static_cast<std::size_t>(a.w) * a.h * 4, 0);
+  for (int y = 0; y < a.h; ++y) {
+    for (int x = 0; x < a.w; ++x) {
+      std::uint8_t *p = a.px.data() + (static_cast<std::size_t>(y) * a.w + x) * 4;
+      const bool red = y >= 8 && y < 13 && ((x >= 10 && x < 15) || (x >= 45 && x < 50));
+      p[0] = red ? 220 : 128;
+      p[1] = red ? 20 : 128;
+      p[2] = red ? 20 : 128;
+      p[3] = 255;
+    }
+  }
+  return a;
+}
+
+int reds(const RgbaImage &a) {
+  int n = 0;
+  for (std::size_t i = 0; i < a.px.size(); i += 4) {
+    n += a.px[i] > 200 && a.px[i + 1] < 40;
+  }
+  return n;
+}
+
+}
+
+TEST(seam_carving_keeps_objects_when_shrinking_and_growing) {
+  const RgbaImage a = squares();
+  CHECK_EQ(reds(a), 50);
+  const RgbaImage narrow = seam_carve(a, 40, 20);
+  CHECK_EQ(narrow.w, 40);
+  CHECK_EQ(narrow.h, 20);
+  CHECK_EQ(reds(narrow), 50);
+  const RgbaImage wide = seam_carve(a, 90, 20);
+  CHECK_EQ(wide.w, 90);
+  CHECK_EQ(reds(wide), 50);
+  const RgbaImage both = seam_carve(a, 50, 14);
+  CHECK_EQ(both.w, 50);
+  CHECK_EQ(both.h, 14);
+  CHECK_EQ(reds(both), 50);
+}
+
+TEST(content_aware_scale_op_moves_the_carved_box) {
+  Env env;
+  Json snap = env.create(64, 32, Json::array({0, 0, 0, 0}));
+  const std::string doc = snap["document_id"];
+  const std::string layer = snap["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  REQUIRE(env.commit(doc, rev++,
+                     Json::array(
+                         {{{"op", "fill.apply"},
+                           {"target_id", layer},
+                           {"args",
+                            {{"color", {90, 90, 90, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 40}, {"h", 20}}}}}}}))
+              .ok());
+  Call scaled = env.commit(doc, rev++,
+                           Json::array({{{"op", "layer.content_aware_scale"},
+                                         {"target_id", layer},
+                                         {"args",
+                                          {{"box", {{"x", 0}, {"y", 0}, {"w", 40}, {"h", 20}}},
+                                           {"target", {{"x", 4}, {"y", 2}, {"w", 30}, {"h", 25}}}}}}}));
+  REQUIRE(scaled.ok());
+  const auto px = env.read_layer(doc, layer);
+  auto alpha = [&](int x, int y) { return +px[(static_cast<std::size_t>(y) * 64 + x) * 4 + 3]; };
+  CHECK_EQ(alpha(0, 0), 0);
+  CHECK_EQ(alpha(4, 2), 255);
+  CHECK_EQ(alpha(33, 26), 255);
+  CHECK_EQ(alpha(34, 26), 0);
+  CHECK_EQ(alpha(33, 27), 0);
+}
