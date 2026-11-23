@@ -1,3 +1,4 @@
+import { type ColorProfileInfo, profileKey } from '../core/colorProfile.ts'
 import { perf } from '../core/perf.ts'
 import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../core/display.ts'
 import type { Rect, StrokeStyle } from '../core/types.ts'
@@ -89,6 +90,15 @@ export class CpuDisplay implements DisplayBackend {
       this.#layers = key
       this.#markStale({ x: 0, y: 0, w: this.width, h: this.height })
     }
+  }
+
+  #colorKey = ''
+
+  setColor(profile: ColorProfileInfo | null): void {
+    const key = profileKey(profile)
+    if (key === this.#colorKey) return
+    this.#colorKey = key
+    this.#markStale({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
   setSelection(rect: Rect | null, bytes?: Uint8Array): void {

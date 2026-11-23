@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
-"""Compare the worker's ICC conversion with macOS ColorSync (sips) on a colour grid.
-
-usage: tools/icc-check.py native/build/editor-worker [--keep DIR]
-
-For every RGB profile in /System/Library/ColorSync/Profiles the script embeds the profile
-into a 17x17x17 colour grid, lets ColorSync convert it to sRGB (sips --matchTo), opens the
-embedded file in the worker with profile_policy=convert and compares the RGB values.  It
-also reads the "keep" document back with composite.read to_srgb (the display path).
-With LittleCMS installed (lcms2.h + liblcms2) it compares against LittleCMS as well, which
-follows the profile data literally; ColorSync treats Apple's video profiles specially.
-"""
+# Compares the worker's ICC conversion with macOS ColorSync (sips) and, when lcms2 is installed, LittleCMS:
+#   tools/icc-check.py <editor-worker> [--keep DIR]
+# Every RGB profile in /System/Library/ColorSync/Profiles is embedded into a 17x17x17 colour grid; the worker opens
+# it with profile_policy=convert and the result is compared per pixel. The "keep" document read back with
+# composite.read to_srgb (the display path) must equal the converted one. ColorSync renders Apple's video
+# profiles (ITU-709, ITU-2020, DCI(P3)) with display EOTFs instead of the profile curve; LittleCMS follows the data.
 import argparse
 import glob
 import os

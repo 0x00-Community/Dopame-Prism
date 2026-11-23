@@ -3,6 +3,7 @@ import type { AppState } from '../../core/store.ts'
 import { AboutDialog, NewDocumentDialog } from '../chrome.tsx'
 import { LayerStyleDialog } from '../layerStyle.tsx'
 import { NewActionDialog } from '../actionsPanel.tsx'
+import { AssignProfileDialog, ConvertProfileDialog, ProfileMismatchDialog } from './profiles.tsx'
 import {
   AddNoiseDialog,
   BlackWhiteDialog,
@@ -124,6 +125,9 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   polar: PolarDialog,
   ripple: RippleDialog,
   compat: CompatDialog,
+  profileMismatch: ProfileMismatchDialog,
+  assignProfile: AssignProfileDialog,
+  convertProfile: ConvertProfileDialog,
   recover: RecoverDialog,
   layerStyle: LayerStyleDialog,
 }

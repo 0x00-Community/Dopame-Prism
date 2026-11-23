@@ -1,6 +1,7 @@
 import * as actions from './actions.ts'
 import { ADJUST_LABELS } from './adjustments.ts'
 import { store } from './store.ts'
+import { profileLabel } from './colorProfile.ts'
 import type { MacroCommand, MacroSelection, MacroSet } from './types.ts'
 import { newId, setReplaying, update, mapMacro, findMacro } from './macroStore.ts'
 
@@ -103,6 +104,8 @@ function run(cmd: MacroCommand): void | Promise<void> {
       return actions.resizeCanvas(cmd.width, cmd.height, cmd.anchor)
     case 'rotate':
       return actions.rotateImage(cmd.rotation)
+    case 'profile':
+      return cmd.mode === 'assign' ? actions.assignProfile(cmd.profile) : actions.convertProfile(cmd.profile)
     case 'trim':
       return actions.trimImage(cmd.basis, cmd.sides)
     case 'cropToSelection':
@@ -198,6 +201,8 @@ export function stepDetails(cmd: MacroCommand): string[] {
       return [`Width: ${cmd.width} px`, `Height: ${cmd.height} px`, `Anchor: ${cmd.anchor[0]}, ${cmd.anchor[1]}`]
     case 'rotate':
       return []
+    case 'profile':
+      return [`Profile: ${profileLabel(cmd.profile)}`]
     case 'trim': {
       const sides = Object.entries(cmd.sides)
         .filter(([, on]) => on)

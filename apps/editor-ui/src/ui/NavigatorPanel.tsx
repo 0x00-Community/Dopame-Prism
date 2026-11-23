@@ -23,7 +23,7 @@ export function NavigatorPanel() {
       const level = Math.min(MAX_LEVEL, Math.max(0, Math.floor(Math.log2(1 / fit))))
       const lw = Math.ceil(width / 2 ** level)
       const lh = Math.ceil(height / 2 ** level)
-      const rgba = await doc.readComposite({ x: 0, y: 0, w: lw, h: lh }, level)
+      const rgba = await doc.readComposite({ x: 0, y: 0, w: lw, h: lh }, level, true)
       if (cancelled || rgba.length < lw * lh * 4) return
       const bitmap = document.createElement('canvas')
       bitmap.width = lw

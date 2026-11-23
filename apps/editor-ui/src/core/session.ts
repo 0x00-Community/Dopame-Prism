@@ -4,6 +4,7 @@ import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
 import type { EditOp } from './ops.ts'
 import { displayProgram, effectId, effectLayers, isAdjustment, isGroup, ownsPixels, parseEffectId, QUICK_MASK_LAYER } from './layerTree.ts'
+import type { ProfilePolicy, ProfileProbe, ProfileReport } from './colorProfile.ts'
 import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
 import { GoldenDiff } from './golden.ts'
 import { type Thumb, unionRect, runLimited, boxThumb, firstRegion } from './sessionUtil.ts'
@@ -81,7 +82,7 @@ export class DocumentSession {
 
   #createDisplay(): DisplayBackend {
     return this.#factory(this.snapshot.width, this.snapshot.height, async (rect, level) => {
-      const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect, level })
+      const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect, level, to_srgb: true })
       const got = reply.result.rect
       return got.w === rect.w && got.h === rect.h ? reply.bin : null
     })
@@ -132,8 +133,8 @@ export class DocumentSession {
     return { x: 0, y: 0, w: this.snapshot.width, h: this.snapshot.height }
   }
 
-  static async create(factory: DisplayFactory, name: string, width: number, height: number, background: 'white' | 'transparent'): Promise<DocumentSession> {
-    const reply = await call<Snapshot>('document.create', { name, width, height, background }, { idempotencyKey: newId('create') })
+  static async create(factory: DisplayFactory, name: string, width: number, height: number, background: 'white' | 'transparent', profile = 'srgb'): Promise<DocumentSession> {
+    const reply = await call<Snapshot>('document.create', { name, width, height, background, profile }, { idempotencyKey: newId('create') })
     return DocumentSession.#loaded(new DocumentSession(factory, reply.result))
   }
 
@@ -156,11 +157,20 @@ export class DocumentSession {
     return DocumentSession.#loaded(new DocumentSession(factory, snapshot))
   }
 
-  static async openAsset(factory: DisplayFactory, name: string, asset: AssetRef): Promise<{ session: DocumentSession; report: CompatReport | null }> {
-    const payload = { name, asset_id: asset.asset_id }
-    const reply = await call<Snapshot & { import_report?: CompatReport }>('document.open', payload, { idempotencyKey: newId('open') })
+  static async openAsset(
+    factory: DisplayFactory,
+    name: string,
+    asset: AssetRef,
+    policy: ProfilePolicy = 'keep',
+  ): Promise<{ session: DocumentSession; report: CompatReport | null; profile: ProfileReport | null }> {
+    const payload = { name, asset_id: asset.asset_id, profile_policy: policy }
+    const reply = await call<Snapshot & { import_report?: CompatReport; profile_report?: ProfileReport }>('document.open', payload, { idempotencyKey: newId('open') })
     const session = await DocumentSession.#loaded(new DocumentSession(factory, reply.result))
-    return { session, report: reply.result.import_report ?? null }
+    return { session, report: reply.result.import_report ?? null, profile: reply.result.profile_report ?? null }
+  }
+
+  static async probeProfile(asset: AssetRef): Promise<ProfileProbe> {
+    return (await call<ProfileProbe>('asset.profile', { asset_id: asset.asset_id })).result
   }
 
   get layers(): readonly LayerNode[] {
@@ -288,6 +298,7 @@ export class DocumentSession {
     else if (this.#quickShown) this.display.release(QUICK_MASK_LAYER)
     this.#quickShown = !!quick
     this.display.setLayers(program, quick ? QUICK_MASK_LAYER : this.activeLayerId)
+    this.display.setColor(this.snapshot.color?.profile ?? null)
   }
 
   #quickShown = false
@@ -650,8 +661,8 @@ export class DocumentSession {
     return reply.bin
   }
 
-  async readComposite(rect: Rect, level: number): Promise<Uint8Array> {
-    const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect, level })
+  async readComposite(rect: Rect, level: number, display = false): Promise<Uint8Array> {
+    const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect, level, to_srgb: display })
     return reply.bin
   }
 
@@ -661,7 +672,7 @@ export class DocumentSession {
   }
 
   async exportAsset(format: ExportFormat, quality = 92): Promise<AssetRef & { export_report?: CompatReport }> {
-    const payload = { document_id: this.id, format, quality }
+    const payload = { document_id: this.id, format, quality, convert_srgb: format !== 'psd' }
     const reply = await call<AssetRef & { export_report?: CompatReport }>('document.export', payload, { idempotencyKey: newId('export') })
     return reply.result
   }

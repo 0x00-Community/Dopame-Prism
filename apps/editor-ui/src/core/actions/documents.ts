@@ -17,10 +17,10 @@ export function displayFactory(): DisplayFactory {
   return factory
 }
 
-export function newDocument(name: string, width: number, height: number, background: 'white' | 'transparent'): Promise<void> {
+export function newDocument(name: string, width: number, height: number, background: 'white' | 'transparent', profile = 'srgb'): Promise<void> {
   return guarded(async () => {
     store.set({ status: `Creating ${width} × ${height}…`, dialog: null })
-    adopt(await DocumentSession.create(displayFactory(), name || `Untitled-${++untitled}`, width, height, background))
+    adopt(await DocumentSession.create(displayFactory(), name || `Untitled-${++untitled}`, width, height, background, profile))
   }) as Promise<void>
 }
 

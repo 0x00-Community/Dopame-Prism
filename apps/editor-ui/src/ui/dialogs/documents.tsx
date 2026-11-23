@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { discardJournals, recoverJournals } from '../../core/recovery.ts'
 import { store, useApp } from '../../core/store.ts'
-import { Field } from '../widgets.tsx'
+import { BUILTIN_PROFILES } from '../../core/colorProfile.ts'
+import { Dropdown, Field } from '../widgets.tsx'
 import { useEnter } from './frame.tsx'
 
 function CompatSection({ title, items }: { title: string; items: readonly string[] }) {
@@ -101,15 +102,16 @@ export function NewDocumentDialog() {
   const [w, setW] = useState(1920)
   const [h, setH] = useState(1080)
   const [bg, setBg] = useState<'white' | 'transparent'>('white')
-  const latest = useRef({ name, w, h, bg })
-  latest.current = { name, w, h, bg }
+  const [profile, setProfile] = useState('srgb')
+  const latest = useRef({ name, w, h, bg, profile })
+  latest.current = { name, w, h, bg, profile }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Enter') return
       const v = latest.current
       if (v.w < 1 || v.h < 1 || v.w > 8192 || v.h > 8192) return
       e.preventDefault()
-      void actions.newDocument(v.name, v.w, v.h, v.bg)
+      void actions.newDocument(v.name, v.w, v.h, v.bg, v.profile)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -156,11 +158,19 @@ export function NewDocumentDialog() {
                 </span>
               </span>
             </Field>
+            <Field label="Color Profile">
+              <Dropdown<string>
+                value={profile}
+                options={[{ id: 'none', label: "Don't Color Manage" }, ...BUILTIN_PROFILES.map((p) => ({ id: p.key, label: p.name, group: 1 }))]}
+                onChange={setProfile}
+                width={210}
+              />
+            </Field>
           </div>
         </div>
         <div className="dialog-actions">
           <button onPointerUp={() => store.set({ dialog: null })}>Close</button>
-          <button className="primary" disabled={w < 1 || h < 1 || w > 8192 || h > 8192} onPointerUp={() => void actions.newDocument(name, w, h, bg)}>
+          <button className="primary" disabled={w < 1 || h < 1 || w > 8192 || h > 8192} onPointerUp={() => void actions.newDocument(name, w, h, bg, profile)}>
             Create
           </button>
         </div>

@@ -35,6 +35,35 @@ struct View {
 @group(0) @binding(2) var<uniform> V: View;
 @group(0) @binding(3) var sel: texture_2d<f32>;
 
+struct ColorXf {
+  r0: vec4<f32>,
+  r1: vec4<f32>,
+  r2: vec4<f32>,
+  on: vec4<u32>,
+  lut: array<vec4<f32>, 256>,
+}
+
+@group(0) @binding(4) var<uniform> X: ColorXf;
+
+fn docLinear(v: f32, c: u32) -> f32 {
+  let p = clamp(v, 0.0, 1.0) * 255.0;
+  let i = min(u32(floor(p)), 255u);
+  let j = min(i + 1u, 255u);
+  return mix(X.lut[i][c], X.lut[j][c], p - f32(i));
+}
+
+fn srgbEncode(l: f32) -> f32 {
+  let v = clamp(l, 0.0, 1.0);
+  if (v <= 0.0031308) { return 12.92 * v; }
+  return 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+}
+
+fn toDisplay(c: vec3<f32>) -> vec3<f32> {
+  if (X.on.x == 0u) { return c; }
+  let l = vec3<f32>(docLinear(c.r, 0u), docLinear(c.g, 1u), docLinear(c.b, 2u));
+  return vec3<f32>(srgbEncode(dot(X.r0.xyz, l)), srgbEncode(dot(X.r1.xyz, l)), srgbEncode(dot(X.r2.xyz, l)));
+}
+
 fn selectedAt(doc: vec2<f32>) -> bool {
   var q = vec2<i32>(floor(doc - V.selOffset));
   if (V.selXf != 0u) {
@@ -93,7 +122,7 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   var color = V.background.rgb;
   if (all(doc >= vec2<f32>(0.0)) && all(doc < V.canvas)) {
     let src = sampleDoc(doc);
-    color = mix(checker(screen), src.rgb, src.a);
+    color = mix(checker(screen), toDisplay(src.rgb), src.a);
   }
   if (V.hasSelection != 0u) {
     let step = 1.0 / (V.zoom * V.dpr);

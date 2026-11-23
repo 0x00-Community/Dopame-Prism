@@ -75,6 +75,9 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Flip Vertical', run: () => actions.transformPreset('flip_v') },
           ],
         },
+        'separator',
+        { label: 'Assign Profile…', run: () => store.set({ dialog: 'assignProfile' }), disabled: !hasDoc },
+        { label: 'Convert to Profile…', run: () => store.set({ dialog: 'convertProfile' }), disabled: !hasDoc },
       ],
     ],
     [

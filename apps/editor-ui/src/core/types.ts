@@ -1,3 +1,5 @@
+import type { ColorInfo } from './colorProfile.ts'
+
 export type BlendMode =
   | 'normal'
   | 'multiply'
@@ -132,6 +134,7 @@ export interface Snapshot {
   readonly width: number
   readonly height: number
   readonly working_color_space: string
+  readonly color?: ColorInfo
   readonly nodes: readonly LayerNode[]
   readonly selection?: { readonly bounds: Rect; readonly generation: number } | null
   readonly channels?: readonly ChannelInfo[]
@@ -297,6 +300,7 @@ export type MacroCommand =
   | { readonly kind: 'imageSize'; readonly width: number; readonly height: number; readonly resample: 'bicubic' | 'bilinear' | 'nearest' }
   | { readonly kind: 'canvasSize'; readonly width: number; readonly height: number; readonly anchor: readonly [number, number] }
   | { readonly kind: 'rotate'; readonly rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v' }
+  | { readonly kind: 'profile'; readonly mode: 'assign' | 'convert'; readonly profile: string }
   | { readonly kind: 'trim'; readonly basis: 'transparent' | 'topLeft' | 'bottomRight'; readonly sides: { readonly top: boolean; readonly bottom: boolean; readonly left: boolean; readonly right: boolean } }
   | { readonly kind: 'cropToSelection' }
   | { readonly kind: 'fill'; readonly contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern'; readonly opacity: number; readonly patternId?: string }

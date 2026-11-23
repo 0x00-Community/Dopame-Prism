@@ -267,7 +267,7 @@ export function PropertiesPanel() {
             <span>{layer ? layer.bounds.y : 0} px</span>
           </div>
           <div className="props-sub">
-            Canvas {doc.snapshot.width} × {doc.snapshot.height} · RGB/8 · {doc.snapshot.working_color_space}
+            Canvas {doc.snapshot.width} × {doc.snapshot.height} · RGB/8 · {doc.snapshot.color?.profile?.name ?? doc.snapshot.working_color_space}
           </div>
         </div>
       )}

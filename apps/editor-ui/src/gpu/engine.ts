@@ -1,3 +1,4 @@
+import { type ColorProfileInfo, DISPLAY_XF_BYTES, displayTransformData, profileKey } from '../core/colorProfile.ts'
 import { perf } from '../core/perf.ts'
 import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, ViewState } from '../core/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../core/types.ts'
@@ -55,6 +56,8 @@ export class DocGpu implements DisplayBackend {
   readonly #compositeUniform: GPUBuffer
   readonly #bakeUniform: GPUBuffer
   readonly #viewUniform: GPUBuffer
+  readonly #colorUniform: GPUBuffer
+  #colorKey = ''
   #order: LayerDisplayMeta[] = []
   #activeId: string | null = null
   #transforms = new Map<string, { inverse: readonly number[]; smooth: boolean }>()
@@ -92,6 +95,8 @@ export class DocGpu implements DisplayBackend {
     this.#compositeUniform = uniform('composite', COMPOSITE_PARAMS.size)
     this.#bakeUniform = uniform('bake', 80)
     this.#viewUniform = uniform('view', 192)
+    this.#colorUniform = uniform('display color', DISPLAY_XF_BYTES)
+    device.queue.writeBuffer(this.#colorUniform, 0, displayTransformData(null))
     this.#pages = new PageStreamer({
       atlas: (kind) => this.#atlas(kind),
       slot: (id) => this.#slots.get(id),
@@ -329,6 +334,7 @@ export class DocGpu implements DisplayBackend {
     this.#compositeUniform.destroy()
     this.#bakeUniform.destroy()
     this.#viewUniform.destroy()
+    this.#colorUniform.destroy()
     for (const b of this.#retired) b.destroy()
     this.#retired = []
     for (const t of this.#retiredTextures) t.destroy()
@@ -489,6 +495,14 @@ export class DocGpu implements DisplayBackend {
 
   get selectionBounds(): Rect | null {
     return this.#selBounds
+  }
+
+  setColor(profile: ColorProfileInfo | null): void {
+    const key = profileKey(profile)
+    if (key === this.#colorKey || this.#disposed) return
+    this.#colorKey = key
+    this.engine.device.queue.writeBuffer(this.#colorUniform, 0, displayTransformData(profile))
+    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 
   setSelection(rect: Rect | null, bytes?: Uint8Array): void {
@@ -1168,6 +1182,7 @@ export class DocGpu implements DisplayBackend {
           { binding: 1, resource: this.engine.sampler },
           { binding: 2, resource: { buffer: this.#viewUniform } },
           { binding: 3, resource: this.#selection.createView() },
+          { binding: 4, resource: { buffer: this.#colorUniform } },
         ],
       }),
     )

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import type { ProfilePolicy } from './colorProfile.ts'
 import type { DocumentSession } from './session.ts'
 import type { TransformParts } from '../tools/affine.ts'
 import type { Quad, QuadMode } from '../tools/projective.ts'
@@ -147,6 +148,9 @@ export interface AppState {
     | 'polar'
     | 'ripple'
     | 'compat'
+    | 'profileMismatch'
+    | 'assignProfile'
+    | 'convertProfile'
     | 'recover'
     | 'layerStyle'
     | null
@@ -172,6 +176,7 @@ export interface AppState {
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
   readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null
+  readonly profileMismatch: { readonly file: string; readonly embedded: string; readonly resolve: (policy: ProfilePolicy | null) => void } | null
   readonly journals: readonly JournalEntry[]
   readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean; readonly navigator: boolean; readonly info: boolean; readonly histogram: boolean }
   readonly tabs: Readonly<Record<string, number>>
@@ -239,6 +244,7 @@ class Store {
     transform: null,
     crop: null,
     compat: null,
+    profileMismatch: null,
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,

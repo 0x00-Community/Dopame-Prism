@@ -1,3 +1,4 @@
+import type { ColorProfileInfo } from './colorProfile.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from './types.ts'
 
 export type PageKind = 'pixels' | 'mask'
@@ -59,6 +60,7 @@ export interface DisplayBackend {
 
   setLoader(loader: PageLoader, onLoaded: () => void): void
   setLayers(order: readonly LayerDisplayMeta[], activeId: string | null): void
+  setColor(profile: ColorProfileInfo | null): void
   setSelection(rect: Rect | null, bytes?: Uint8Array): void
   invalidate(id: string, rect: Rect, bounds: Rect | null, kind?: PageKind): void
   warm(ids: readonly string[]): Promise<void>

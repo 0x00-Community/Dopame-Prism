@@ -1,3 +1,5 @@
+import type { ProfilePolicy } from '../colorProfile.ts'
+import { askProfilePolicy } from './profiles.ts'
 import { downloadAsset, releaseAsset, uploadFile } from '../assets.ts'
 import { DocumentSession } from '../session.ts'
 import { store } from '../store.ts'
@@ -52,9 +54,20 @@ export function openImage(): Promise<void> {
     store.set({ status: `Reading ${file.name}…` })
     const asset = await uploadFile(file, progress('Reading', file.name))
     try {
+      const probe = await DocumentSession.probeProfile(asset)
+      let policy: ProfilePolicy = 'keep'
+      if (probe.embedded && probe.supported && !probe.srgb) {
+        const chosen = await askProfilePolicy(file.name, probe.name ?? '')
+        if (!chosen) {
+          store.set({ status: '' })
+          return
+        }
+        policy = chosen
+      }
       store.set({ status: `Decoding ${file.name}…` })
-      const { session, report } = await DocumentSession.openAsset(displayFactory(), baseName(file.name), asset)
+      const { session, report, profile } = await DocumentSession.openAsset(displayFactory(), baseName(file.name), asset, policy)
       adopt(session)
+      if (profile?.action === 'ignored') store.set({ status: `Embedded profile ignored: ${profile.reason ?? 'unsupported'}` })
       showCompat(file.name, 'open', report)
     } finally {
       releaseAsset(asset)

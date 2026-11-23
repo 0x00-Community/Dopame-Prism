@@ -4,6 +4,7 @@ export type { LayerGuard, StrokeCommit } from './actions/guard.ts'
 export { fit, zoomAt, actualPixels, panBy, zoomTo } from './actions/view.ts'
 export { displayFactory, setDisplayFactory, newDocument, duplicateDocument, nextUntitled, closeDocument } from './actions/documents.ts'
 export { openImage, placeImage, exportImage } from './actions/files.ts'
+export { assignProfile, convertProfile, askProfilePolicy } from './actions/profiles.ts'
 export { undo, redo, fadeTarget, previewFade } from './actions/history.ts'
 export { copySelection, cutSelection, paste, layerViaCopy } from './actions/clipboard.ts'
 export {

@@ -1,3 +1,4 @@
+import { profileMark } from '../core/colorProfile.ts'
 import { setPointer } from '../core/pointer.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
@@ -125,7 +126,7 @@ export function Viewport() {
         {docs.map((d) => (
           <div key={d.id} className={d.id === doc?.id ? 'doc-tab active' : 'doc-tab'} onPointerDown={() => store.set({ activeDoc: d.id })}>
             <span>
-              {d.snapshot.name} @ {Math.round(d.view.zoom * 100)}% ({d.activeLayer?.name ?? '—'}, {d.quickMask ? 'Quick Mask/8' : d.maskTarget ? 'Layer Mask/8' : 'RGB/8'})
+              {d.snapshot.name} @ {Math.round(d.view.zoom * 100)}% ({d.activeLayer?.name ?? '—'}, {d.quickMask ? 'Quick Mask/8' : d.maskTarget ? 'Layer Mask/8' : `RGB/8${profileMark(d.snapshot.color?.profile)}`})
             </span>
             <span
               className="doc-tab-close"
