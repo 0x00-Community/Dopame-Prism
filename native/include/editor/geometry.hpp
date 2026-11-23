@@ -65,4 +65,9 @@ inline IRect clip_rect64(std::int64_t x, std::int64_t y, std::int64_t w, std::in
   return {static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1 - x0), static_cast<int>(y1 - y0)};
 }
 
+inline IRect level_canvas(int width, int height, int level) {
+  const int n = 1 << level;
+  return {0, 0, (width + n - 1) / n, (height + n - 1) / n};
+}
+
 }

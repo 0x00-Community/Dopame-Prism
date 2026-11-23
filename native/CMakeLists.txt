@@ -38,6 +38,7 @@ add_library(editor_core STATIC
   src/operators/brush_smudge.cpp
   src/operators/effects.cpp
   src/operators/erase.cpp
+  src/operators/fill_layer.cpp
   src/operators/filter.cpp
   src/operators/filter_blur.cpp
   src/operators/filter_distort.cpp
@@ -64,7 +65,6 @@ add_library(editor_core STATIC
   src/document/adjust_args.cpp
   src/document/args.cpp
   src/document/shape_args.cpp
-  src/document/fill_layer.cpp
   src/document/fill_layer_args.cpp
   src/document/filter_args.cpp
   src/document/path.cpp

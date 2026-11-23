@@ -255,4 +255,37 @@ IRect apply_mask_to_alpha(Raster &raster, const LayerMask &mask, ThreadPool &poo
   return out;
 }
 
+void read_level_mask(const LayerMask &mask, int width, int height, const IRect &rect, int level, std::uint8_t *dst,
+                     std::size_t stride, ThreadPool &pool) {
+  const int n = 1 << level;
+  constexpr int kBandRows = 64;
+  for (int band = rect.y; band < rect.bottom(); band += kBandRows) {
+    const int rows = std::min(kBandRows, rect.bottom() - band);
+    const IRect src = clip_rect64(static_cast<std::int64_t>(rect.x) * n, static_cast<std::int64_t>(band) * n,
+                                  static_cast<std::int64_t>(rect.w) * n, static_cast<std::int64_t>(rows) * n,
+                                  IRect{0, 0, width, height});
+    std::vector<std::uint8_t> full(static_cast<std::size_t>(src.w) * static_cast<std::size_t>(src.h));
+    read_layer_mask(mask, src, full.data(), static_cast<std::size_t>(src.w), pool);
+    pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t i) {
+      const int oy = band + static_cast<int>(i);
+      std::uint8_t *row = dst + static_cast<std::size_t>(oy - rect.y) * stride;
+      const int y0 = oy * n - src.y;
+      const int y1 = std::min(src.h, y0 + n);
+      for (int ox = rect.x; ox < rect.right(); ++ox) {
+        const int x0 = ox * n - src.x;
+        const int x1 = std::min(src.w, x0 + n);
+        std::uint64_t sum = 0;
+        for (int y = y0; y < y1; ++y) {
+          const std::uint8_t *p = full.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(src.w);
+          for (int x = x0; x < x1; ++x) {
+            sum += p[x];
+          }
+        }
+        const std::uint64_t count = static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0);
+        row[ox - rect.x] = static_cast<std::uint8_t>(count ? (2 * sum + count) / (2 * count) : mask.value);
+      }
+    });
+  }
+}
+
 }

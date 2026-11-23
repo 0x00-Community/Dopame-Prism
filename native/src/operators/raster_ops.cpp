@@ -282,6 +282,54 @@ Raster tile_pattern(const std::uint8_t *tile, int w, int h, int width, int heigh
   return src;
 }
 
+void read_level_rgba(const Raster &raster, const IRect &rect, int level, std::uint8_t *dst, std::size_t stride,
+                     ThreadPool &pool) {
+  const int n = 1 << level;
+  pool.parallel_for(static_cast<std::size_t>(rect.h), [&](std::size_t i) {
+    const int oy = rect.y + static_cast<int>(i);
+    const int y0 = oy * n;
+    const int y1 = std::min(raster.height(), y0 + n);
+    const int ty = y0 / kTileSize;
+    std::uint8_t *row = dst + i * stride;
+    for (int ox = rect.x; ox < rect.right(); ++ox) {
+      const int x0 = ox * n;
+      const int x1 = std::min(raster.width(), x0 + n);
+      const int tx = x0 / kTileSize;
+      std::uint8_t *o = row + static_cast<std::size_t>(ox - rect.x) * 4;
+      const Tile *tile = raster.tile(tx, ty);
+      if (!tile) {
+        std::memset(o, 0, 4);
+        continue;
+      }
+      std::uint64_t sr = 0;
+      std::uint64_t sg = 0;
+      std::uint64_t sb = 0;
+      std::uint64_t sa = 0;
+      for (int y = y0; y < y1; ++y) {
+        const std::uint8_t *p = tile->px + (static_cast<std::size_t>(y - ty * kTileSize) * kTileSize +
+                                            static_cast<std::size_t>(x0 - tx * kTileSize)) *
+                                               4;
+        for (int x = x0; x < x1; ++x, p += 4) {
+          const std::uint64_t a = p[3];
+          sr += p[0] * a;
+          sg += p[1] * a;
+          sb += p[2] * a;
+          sa += a;
+        }
+      }
+      const std::uint64_t count = static_cast<std::uint64_t>(x1 - x0) * static_cast<std::uint64_t>(y1 - y0);
+      if (sa == 0) {
+        std::memset(o, 0, 4);
+        continue;
+      }
+      o[0] = static_cast<std::uint8_t>((2 * sr + sa) / (2 * sa));
+      o[1] = static_cast<std::uint8_t>((2 * sg + sa) / (2 * sa));
+      o[2] = static_cast<std::uint8_t>((2 * sb + sa) / (2 * sa));
+      o[3] = static_cast<std::uint8_t>((2 * sa + count) / (2 * count));
+    }
+  });
+}
+
 void thumbnail_size(int width, int height, int max, int &out_width, int &out_height) {
   if (width <= max && height <= max) {
     out_width = width;
