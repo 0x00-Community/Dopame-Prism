@@ -12,6 +12,7 @@
 #include "editor/png_codec.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/resize.hpp"
+#include "editor/retouch.hpp"
 #include "editor/selection.hpp"
 #include "editor/service.hpp"
 #include "editor/sha256.hpp"
@@ -380,6 +381,21 @@ int fill_bench(Bench &b, int size, int iterations, const std::string &loop, doub
       wall.push_back(ms_since(t0));
     }
     print("operator apply_gradient linear (empty layer)", wall, wall);
+  }
+  for (int side : {64, 256, 512}) {
+    const std::vector<std::uint8_t> ones(static_cast<std::size_t>(side) * side, 255);
+    MaskPtr sel = mask_from_bytes(size, size, 0, IRect{size / 4, size / 4, side, side}, ones.data(),
+                                  static_cast<std::size_t>(side), b.pool);
+    std::vector<double> wall;
+    for (int i = 0; i < std::min(iterations, 5); ++i) {
+      Raster r = grain;
+      auto t0 = Clock::now();
+      apply_patch(r, *sel, side + 16, 0, false, b.pool);
+      wall.push_back(ms_since(t0));
+    }
+    print(
+        ("operator apply_patch source " + std::to_string(side) + "x" + std::to_string(side) + " (noisy layer)").c_str(),
+        wall, wall);
   }
   Json made = b.call("document.create", {{"name", "fill"}, {"width", size}, {"height", size}, {"background", "white"}})
                   .response["result"];
@@ -1539,15 +1555,16 @@ int main(int argc, char **argv) {
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
     } else {
-      std::fprintf(
-          stderr,
-          "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-          "[--selection] [--adjust] [--mask] [--filter] "
-          "[--loop stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-stops|resize-down|"
-          "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
-          "adjust-levels|adjust-hsl "
-          "--seconds S] [--dump export.png] "
-          "[--worker path]\n");
+      std::fprintf(stderr,
+                   "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
+                   "[--selection] [--adjust] [--mask] [--filter] "
+                   "[--loop "
+                   "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
+                   "stops|resize-down|"
+                   "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
+                   "adjust-levels|adjust-hsl "
+                   "--seconds S] [--dump export.png] "
+                   "[--worker path]\n");
       return 2;
     }
   }

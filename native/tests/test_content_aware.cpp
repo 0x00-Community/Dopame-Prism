@@ -126,3 +126,32 @@ TEST(red_eye_darkens_a_red_pupil) {
   write_pixels(none, 0, 0, grey.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
   CHECK(apply_red_eye(none, 48, 48, 0.5, 0.5, pool).empty());
 }
+
+TEST(patch_reproduces_a_linear_ramp_from_flat_source) {
+  ThreadPool pool{4};
+  const int w = 640;
+  const int h = 320;
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const bool flat = x >= 360;
+      const auto v = static_cast<std::uint8_t>(flat ? 128 : 40 + (x * 160) / 320);
+      p[0] = p[1] = p[2] = v;
+      p[3] = 255;
+    }
+  }
+  Raster r(w, h);
+  write_pixels(r, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
+  const int side = 256;
+  const std::vector<std::uint8_t> ones(static_cast<std::size_t>(side) * side, 255);
+  MaskPtr sel = mask_from_bytes(w, h, 0, IRect{32, 32, side, side}, ones.data(), side, pool);
+  apply_patch(r, *sel, 340, 0, false, pool);
+  int worst = 0;
+  for (int y = 40; y < 32 + side - 8; y += 7) {
+    for (int x = 40; x < 32 + side - 8; x += 7) {
+      worst = std::max(worst, std::abs(channel(r, x, y, 0) - (40 + (x * 160) / 320)));
+    }
+  }
+  CHECK(worst <= 3);
+}

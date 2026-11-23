@@ -18,6 +18,107 @@ using namespace brush_internal;
 
 namespace brush_internal {
 
+namespace {
+
+void relax(std::vector<float> &d, const std::vector<std::uint8_t> &free, int w, int h, ThreadPool &pool) {
+  const float omega = 1.9f;
+  for (int iter = 0; iter < 4000; ++iter) {
+    std::vector<float> worst(static_cast<std::size_t>(h), 0.0f);
+    for (int colour = 0; colour < 2; ++colour) {
+      pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
+        const int y = static_cast<int>(yy);
+        for (int x = (y + colour) % 2; x < w; x += 2) {
+          const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+          if (!free[i]) {
+            continue;
+          }
+          for (int c = 0; c < 3; ++c) {
+            const float avg =
+                0.25f * (d[(i - 1) * 3 + c] + d[(i + 1) * 3 + c] + d[(i - static_cast<std::size_t>(w)) * 3 + c] +
+                         d[(i + static_cast<std::size_t>(w)) * 3 + c]);
+            const float delta = omega * (avg - d[i * 3 + c]);
+            d[i * 3 + c] += delta;
+            worst[yy] = std::max(worst[yy], std::fabs(delta));
+          }
+        }
+      });
+    }
+    if (*std::max_element(worst.begin(), worst.end()) < 0.2f / 255.0f) {
+      break;
+    }
+  }
+}
+
+void harmonic(std::vector<float> &d, const std::vector<std::uint8_t> &free, int w, int h, ThreadPool &pool) {
+  if (w > 24 && h > 24) {
+    const int cw = (w + 1) / 2;
+    const int ch = (h + 1) / 2;
+    std::vector<float> cd(static_cast<std::size_t>(cw) * static_cast<std::size_t>(ch) * 3, 0.0f);
+    std::vector<std::uint8_t> cf(static_cast<std::size_t>(cw) * static_cast<std::size_t>(ch), 0);
+    for (int cy = 0; cy < ch; ++cy) {
+      for (int cx = 0; cx < cw; ++cx) {
+        float fixed_sum[3] = {0, 0, 0};
+        float all_sum[3] = {0, 0, 0};
+        int fixed = 0;
+        int all = 0;
+        for (int oy = 0; oy < 2; ++oy) {
+          for (int ox = 0; ox < 2; ++ox) {
+            const int x = cx * 2 + ox;
+            const int y = cy * 2 + oy;
+            if (x >= w || y >= h) {
+              continue;
+            }
+            const std::size_t i =
+                static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+            for (int c = 0; c < 3; ++c) {
+              all_sum[c] += d[i * 3 + c];
+              fixed_sum[c] += free[i] ? 0.0f : d[i * 3 + c];
+            }
+            fixed += free[i] ? 0 : 1;
+            ++all;
+          }
+        }
+        const std::size_t k =
+            static_cast<std::size_t>(cy) * static_cast<std::size_t>(cw) + static_cast<std::size_t>(cx);
+        const bool edge = cx == 0 || cy == 0 || cx == cw - 1 || cy == ch - 1;
+        cf[k] = fixed == 0 && !edge ? 1 : 0;
+        for (int c = 0; c < 3; ++c) {
+          cd[k * 3 + c] = fixed > 0 ? fixed_sum[c] / static_cast<float>(fixed) : all_sum[c] / static_cast<float>(all);
+        }
+      }
+    }
+    harmonic(cd, cf, cw, ch, pool);
+    for (int y = 0; y < h; ++y) {
+      const float fy = std::clamp((static_cast<float>(y) + 0.5f) * 0.5f - 0.5f, 0.0f, static_cast<float>(ch - 1));
+      const int y0 = std::min(static_cast<int>(fy), ch - 1);
+      const int y1 = std::min(y0 + 1, ch - 1);
+      const float ty = fy - static_cast<float>(y0);
+      for (int x = 0; x < w; ++x) {
+        const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+        if (!free[i]) {
+          continue;
+        }
+        const float fx = std::clamp((static_cast<float>(x) + 0.5f) * 0.5f - 0.5f, 0.0f, static_cast<float>(cw - 1));
+        const int x0 = std::min(static_cast<int>(fx), cw - 1);
+        const int x1 = std::min(x0 + 1, cw - 1);
+        const float tx = fx - static_cast<float>(x0);
+        const auto at = [&](int xx, int yy, int c) {
+          return cd[(static_cast<std::size_t>(yy) * static_cast<std::size_t>(cw) + static_cast<std::size_t>(xx)) * 3 +
+                    static_cast<std::size_t>(c)];
+        };
+        for (int c = 0; c < 3; ++c) {
+          const float top = at(x0, y0, c) + (at(x1, y0, c) - at(x0, y0, c)) * tx;
+          const float bottom = at(x0, y1, c) + (at(x1, y1, c) - at(x0, y1, c)) * tx;
+          d[i * 3 + c] = top + (bottom - top) * ty;
+        }
+      }
+    }
+  }
+  relax(d, free, w, h, pool);
+}
+
+}
+
 IRect heal_region(Raster &raster, const IRect &box, const IRect &work, const std::vector<float> &s, int clone_dx,
                   int clone_dy, ThreadPool &pool) {
   const int w = work.w;
@@ -57,32 +158,14 @@ IRect heal_region(Raster &raster, const IRect &box, const IRect &work, const std
       }
     }
   }
-  const float omega = 1.9f;
-  for (int iter = 0; iter < 4000; ++iter) {
-    std::vector<float> worst(static_cast<std::size_t>(h), 0.0f);
-    for (int colour = 0; colour < 2; ++colour) {
-      pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
-        const int y = static_cast<int>(yy);
-        for (int x = (y + colour) % 2; x < w; x += 2) {
-          const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
-          if (s[i] <= 0.0f || x == 0 || y == 0 || x == w - 1 || y == h - 1) {
-            continue;
-          }
-          for (int c = 0; c < 3; ++c) {
-            const float avg =
-                0.25f * (d[(i - 1) * 3 + c] + d[(i + 1) * 3 + c] + d[(i - static_cast<std::size_t>(w)) * 3 + c] +
-                         d[(i + static_cast<std::size_t>(w)) * 3 + c]);
-            const float delta = omega * (avg - d[i * 3 + c]);
-            d[i * 3 + c] += delta;
-            worst[yy] = std::max(worst[yy], std::fabs(delta));
-          }
-        }
-      });
-    }
-    if (*std::max_element(worst.begin(), worst.end()) < 0.2f / 255.0f) {
-      break;
+  std::vector<std::uint8_t> free(n, 0);
+  for (int y = 1; y + 1 < h; ++y) {
+    for (int x = 1; x + 1 < w; ++x) {
+      const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+      free[i] = s[i] > 0.0f ? 1 : 0;
     }
   }
+  harmonic(d, free, w, h, pool);
   std::vector<std::uint8_t> out(static_cast<std::size_t>(box.w) * static_cast<std::size_t>(box.h) * 4);
   for (int y = box.y; y < box.bottom(); ++y) {
     for (int x = box.x; x < box.right(); ++x) {
