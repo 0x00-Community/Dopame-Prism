@@ -112,6 +112,7 @@
 | Distort ▸ Pinch… / Spherize… | Amount -100..100 % | 同 | `AmountDistortDialog` |
 | Distort ▸ Polar Coordinates… | 直角 ↔ 极坐标 | 同 | `PolarDialog` |
 | Distort ▸ Ripple… | Amount -200..200 %，Size | Amount 是波高占四分之一波长的比例，负值反相；Size 选波长 | `RippleDialog` |
+| Filter ▸ Blur Gallery ▸ Field Blur… | 画布上的场景模糊：多个图钉，各自的模糊量，之间平滑过渡 | 打开时中心一个 15 px 的图钉；点空白处加图钉（0 px）、拖动移动、⌥ 点删除；选中的图钉（黄色）由选项栏 Blur 设定，图钉外圈的弧长表示模糊量；其余同 Tilt-Shift | `core/actions/fieldBlur.ts`；`ui/FieldBlurOverlay.tsx`；`fieldBlurGesture` |
 | Filter ▸ Blur Gallery ▸ Iris Blur… | 画布上的光圈模糊：中心钉、椭圆（拖动改大小、圆角）、内部四个点（清晰范围）、旋转点 | 椭圆、虚线的清晰范围、中心钉、两个半径点、一个清晰范围点和蓝色旋转点；选项栏 Blur；其余同 Tilt-Shift。没有圆角（方形）控制 | `core/actions/irisBlur.ts`；`ui/IrisOverlay.tsx`；`irisGesture` |
 | Filter ▸ Blur Gallery ▸ Tilt-Shift… | 画布上的移轴模糊：中心钉、实线（清晰范围）、虚线（过渡）、旋转点；模糊量、扭曲、对称扭曲；“模糊效果”面板（光源散景等） | 画布上画中心钉、两条实线、两条虚线（裁到画布内）和蓝色旋转点：拖钉移动、拖白点改清晰范围 / 过渡、拖蓝点旋转；选项栏 Blur 0–500 px，Enter / ✓ 确定、Esc / ✗ 取消。预览由 Worker 计算（拖完后 250 ms），确定时沿用最后一次预览，历史一步 “Tilt-Shift”；也可作为智能滤镜。没有场景模糊、光圈模糊、路径模糊、旋转模糊，没有扭曲与散景 | `core/actions/tiltShift.ts`；`ui/TiltShiftOverlay.tsx`；`tiltShiftGesture` |
 | Filter ▸ Render ▸ Lens Flare… | 镜头光晕：在预览图上点选中心，亮度 10–300 %，四种镜头 | 同 PS 的对话框布局（缩略图上点选中心、亮度、镜头类型）；画面是本编辑器自己的光晕模型（核心、光晕、光环、沿中心线的鬼影、电影镜头的横向条纹），不是 Photoshop 的像素复刻；GPU 预览与 Worker 同一公式（protocol §5.11） | `LensFlareDialog` |
