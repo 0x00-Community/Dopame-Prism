@@ -105,36 +105,40 @@ export function liveWire(ax: number, ay: number, bx: number, by: number, pad: nu
   const prev = new Int32Array(n).fill(-1)
   const heap = new Int32Array(n * 4)
   const key = new Float32Array(n * 4)
+  const done = new Uint8Array(n)
   let size = 0
+  let popped = 0
   const push = (i: number, d: number) => {
     let k = size++
-    heap[k] = i
-    key[k] = d
     while (k > 0) {
       const p = (k - 1) >> 1
-      if (key[p]! <= key[k]!) break
-      ;[heap[p], heap[k]] = [heap[k]!, heap[p]!]
-      ;[key[p], key[k]] = [key[k]!, key[p]!]
+      if (key[p]! <= d) break
+      heap[k] = heap[p]!
+      key[k] = key[p]!
       k = p
     }
+    heap[k] = i
+    key[k] = d
   }
   const pop = (): number => {
     const top = heap[0]!
+    popped = key[0]!
     size--
-    heap[0] = heap[size]!
-    key[0] = key[size]!
+    const item = heap[size]!
+    const d = key[size]!
     let k = 0
     for (;;) {
       const l = 2 * k + 1
+      if (l >= size) break
       const r = l + 1
-      let m2 = k
-      if (l < size && key[l]! < key[m2]!) m2 = l
-      if (r < size && key[r]! < key[m2]!) m2 = r
-      if (m2 === k) break
-      ;[heap[m2], heap[k]] = [heap[k]!, heap[m2]!]
-      ;[key[m2], key[k]] = [key[k]!, key[m2]!]
-      k = m2
+      const c = r < size && key[r]! < key[l]! ? r : l
+      if (key[c]! >= d) break
+      heap[k] = heap[c]!
+      key[k] = key[c]!
+      k = c
     }
+    heap[k] = item
+    key[k] = d
     return top
   }
   const start = (p0y - y0) * ww + (p0x - x0)
@@ -143,6 +147,8 @@ export function liveWire(ax: number, ay: number, bx: number, by: number, pad: nu
   push(start, 0)
   while (size > 0 && size < heap.length - 8) {
     const i = pop()
+    if (done[i] || popped > dist[i]!) continue
+    done[i] = 1
     if (i === goal) break
     const ix = i % ww
     const iy = (i / ww) | 0
@@ -154,6 +160,7 @@ export function liveWire(ax: number, ay: number, bx: number, by: number, pad: nu
         const ny = iy + oy
         if (nx < 0 || ny < 0 || nx >= ww || ny >= hh) continue
         const j = ny * ww + nx
+        if (done[j]) continue
         const step = (ox && oy ? Math.SQRT2 : 1) * m.cost[(ny + y0) * m.w + nx + x0]!
         if (di + step < dist[j]!) {
           dist[j] = di + step
