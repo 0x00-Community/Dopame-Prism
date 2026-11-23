@@ -58,6 +58,15 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   cutout: (f) => ({ kind: 'cutout', levels: f.art?.[0] ?? 4, simplicity: f.art?.[1] ?? 4, fidelity: f.art?.[2] ?? 2 }),
   poster_edges: (f) => ({ kind: 'poster_edges', thickness: f.art?.[0] ?? 2, intensity: f.art?.[1] ?? 1, posterization: f.art?.[2] ?? 2 }),
   photocopy: (f) => ({ kind: 'photocopy', detail: f.art?.[0] ?? 7, darkness: f.art?.[1] ?? 8 }),
+  glass: (f) => ({ kind: 'glass', distortion: f.art?.[0] ?? 5, smoothness: f.art?.[1] ?? 3, scaling: f.art?.[2] ?? 100 }),
+  ocean_ripple: (f) => ({ kind: 'ocean_ripple', ripple_size: f.art?.[0] ?? 9, ripple_magnitude: f.art?.[1] ?? 9 }),
+  diffuse_glow: (f) => ({
+    kind: 'diffuse_glow',
+    graininess: f.art?.[0] ?? 6,
+    glow_amount: f.art?.[1] ?? 10,
+    clear_amount: f.art?.[2] ?? 15,
+    background: f.background ?? WHITE,
+  }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
   smart_blur: (f) => {
     const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }

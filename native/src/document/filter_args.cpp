@@ -35,7 +35,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     }
   }
   if (p.kind == FilterKind::Cutout || p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges ||
-      p.kind == FilterKind::Photocopy || p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines) {
+      p.kind == FilterKind::Photocopy || p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines ||
+      p.kind == FilterKind::Glass || p.kind == FilterKind::OceanRipple || p.kind == FilterKind::DiffuseGlow) {
     struct Spec {
       FilterKind kind;
       const char *keys[3];
@@ -50,6 +51,9 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
         {FilterKind::Photocopy, {"detail", "darkness", "unused"}, {1, 1, 0}, {24, 50, 0}, {7, 8, 0}},
         {FilterKind::Grain, {"intensity", "contrast", "unused"}, {0, 0, 0}, {100, 100, 0}, {40, 50, 0}},
         {FilterKind::InkOutlines, {"stroke_length", "dark", "light"}, {1, 0, 0}, {50, 50, 50}, {4, 20, 10}},
+        {FilterKind::Glass, {"distortion", "smoothness", "scaling"}, {0, 1, 50}, {20, 15, 200}, {5, 3, 100}},
+        {FilterKind::OceanRipple, {"ripple_size", "ripple_magnitude", "unused"}, {1, 0, 0}, {15, 20, 0}, {9, 9, 0}},
+        {FilterKind::DiffuseGlow, {"graininess", "glow_amount", "clear_amount"}, {0, 0, 0}, {10, 20, 20}, {6, 10, 15}},
     };
     for (const Spec &spec : kSpecs) {
       if (spec.kind != p.kind) {
@@ -59,6 +63,10 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
         p.art[i] =
             has_field(args, spec.keys[i]) ? get_number_in(args, spec.keys[i], spec.lo[i], spec.hi[i]) : spec.def[i];
       }
+    }
+    if (p.kind == FilterKind::DiffuseGlow && has_field(args, "background")) {
+      const Rgba8 bg = parse_color(args["background"], 3, "background");
+      p.background = {bg[0], bg[1], bg[2]};
     }
   }
   if (p.kind == FilterKind::Mezzotint) {
@@ -269,7 +277,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges || p.kind == FilterKind::Photocopy ||
       p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines || p.kind == FilterKind::RadialBlur ||
       p.kind == FilterKind::Facet || p.kind == FilterKind::Fragment || p.kind == FilterKind::Mezzotint ||
-      p.kind == FilterKind::SmartBlur) {
+      p.kind == FilterKind::SmartBlur || p.kind == FilterKind::Glass || p.kind == FilterKind::OceanRipple ||
+      p.kind == FilterKind::DiffuseGlow) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

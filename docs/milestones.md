@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 146：滤镜库 ▸ 扭曲**：Diffuse Glow、Glass、Ocean Ripple（protocol §5.11），排在 Brush Strokes 与 Sketch 之间（与 Photoshop 相同）；扩散亮光用当前背景色。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_gallery_glass_ocean_ripple_diffuse_glow`（64²，左半竖条纹、右半上下两块平色）：扭曲量 0 / 波纹幅度 0 / 亮光 0 时输出与输入逐字节相同；玻璃、海洋波纹让条纹区 200 个以上像素改变且仍在原值范围内，离条纹 16 px 外的平色块不变；扩散亮光让暗像素不变、亮像素推向白。305 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_gallery-glass.png`、`…-ocean-ripple.png`、`…-diffuse-glow.png`） | 马赛克云彩上：玻璃把方块边缘变成磨砂的波浪边；海洋波纹是水面状的网纹；扩散亮光让亮处泛白并带颗粒、暗处不变；一步 “Diffuse Glow” |
+| 性能（2048×1536，10 线程；对照 Twirl 15.3 ms） | Glass 20.6 ms、Ocean Ripple 26.0 ms、Diffuse Glow 7.5 ms |
+
+未做：玻璃的块状 / 画布 / 小镜头纹理与反相、载入纹理；扩散亮光的颗粒形状与 Photoshop 逐像素一致。
+
 **里程碑 145：特殊模糊**：Filter ▸ Blur ▸ Smart Blur…（protocol §5.11），与表面模糊共用滑动直方图；顺带把表面模糊的逐级权重换成查表。
 
 | 检查 | 结果 |

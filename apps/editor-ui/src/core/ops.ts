@@ -233,6 +233,15 @@ export interface OpArgs {
     | { readonly kind: 'glowing_edges'; readonly width: number; readonly brightness: number; readonly smoothness: number }
     | { readonly kind: 'photocopy'; readonly detail: number; readonly darkness: number }
     | { readonly kind: 'grain'; readonly intensity: number; readonly contrast: number }
+    | { readonly kind: 'glass'; readonly distortion: number; readonly smoothness: number; readonly scaling: number }
+    | { readonly kind: 'ocean_ripple'; readonly ripple_size: number; readonly ripple_magnitude: number }
+    | {
+        readonly kind: 'diffuse_glow'
+        readonly graininess: number
+        readonly glow_amount: number
+        readonly clear_amount: number
+        readonly background: readonly [number, number, number]
+      }
     | { readonly kind: 'ink_outlines'; readonly stroke_length: number; readonly dark: number; readonly light: number }
     | {
         readonly kind: 'smart_blur'

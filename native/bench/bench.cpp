@@ -1151,6 +1151,10 @@ std::vector<FilterCase> filter_cases() {
                  make(FilterKind::RadialBlur, [](FilterParams &p) { p.radial = {60.0, 1.0, 2.0, 0.3, 0.35}; })});
   out.push_back({"mosaic 16", make(FilterKind::Mosaic, [](FilterParams &p) { p.distance = 16; })});
   out.push_back({"facet", make(FilterKind::Facet, none)});
+  out.push_back({"glass 5 3 100", make(FilterKind::Glass, [](FilterParams &p) { p.art = {5.0, 3.0, 100.0}; })});
+  out.push_back({"ocean_ripple 9 9", make(FilterKind::OceanRipple, [](FilterParams &p) { p.art = {9.0, 9.0, 0.0}; })});
+  out.push_back(
+      {"diffuse_glow 6 10 15", make(FilterKind::DiffuseGlow, [](FilterParams &p) { p.art = {6.0, 10.0, 15.0}; })});
   out.push_back({"smart_blur r10 t25 high", make(FilterKind::SmartBlur, [](FilterParams &p) {
                    p.radius = 10.0;
                    p.smart_blur = {25.0, 2.0, 0.0};

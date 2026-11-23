@@ -409,8 +409,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
                   "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
                   "color_halftone, oil_paint, hdr_toning, lens_correction, cutout, poster_edges, glowing_edges, "
-                  "photocopy, grain, ink_outlines, radial_blur, facet, fragment, mezzotint or smart_blur") !=
-        std::string::npos);
+                  "photocopy, grain, ink_outlines, radial_blur, facet, fragment, mezzotint, smart_blur, glass, "
+                  "ocean_ripple or diffuse_glow") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1069,4 +1069,50 @@ TEST(filter_smart_blur_smooths_inside_and_keeps_edges) {
   const Bytes overlay = run(2.0, 2.0);
   CHECK_EQ(at(overlay, 15, 16), 255);
   CHECK_EQ(at(overlay, 8, 16), at(run(2.0, 0.0), 8, 16));
+}
+
+TEST(filter_gallery_glass_ocean_ripple_diffuse_glow) {
+  const int s = 64;
+  Bytes stripes(static_cast<std::size_t>(s) * s * 4);
+  for (int y = 0; y < s; ++y) {
+    for (int x = 0; x < s; ++x) {
+      const std::size_t i = (static_cast<std::size_t>(y) * s + x) * 4;
+      const std::uint8_t v = x < 32 ? (x / 4 % 2 ? 230 : 20) : (y < 32 ? 40 : 250);
+      stripes[i] = stripes[i + 1] = stripes[i + 2] = v;
+      stripes[i + 3] = 255;
+    }
+  }
+  auto run = [&](FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, stripes);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
+  CHECK(run(FilterKind::Glass, {0, 3, 100}) == stripes);
+  CHECK(run(FilterKind::OceanRipple, {9, 0, 0}) == stripes);
+  for (const auto &[kind, art] : {std::pair{FilterKind::Glass, std::array<double, 3>{10, 3, 100}},
+                                  std::pair{FilterKind::OceanRipple, std::array<double, 3>{9, 12, 0}}}) {
+    const Bytes moved = run(kind, art);
+    int changed = 0;
+    for (int y = 0; y < s; ++y) {
+      for (int x = 0; x < 32; ++x) {
+        changed += at(moved, x, y) != at(stripes, x, y);
+        if (x < 20) {
+          CHECK(at(moved, x, y) >= 20 && at(moved, x, y) <= 230);
+        }
+      }
+    }
+    CHECK(changed > 200);
+    CHECK_EQ(at(moved, 48, 8), 40);
+    CHECK_EQ(at(moved, 48, 56), 250);
+  }
+  CHECK(run(FilterKind::DiffuseGlow, {6, 0, 15}) == stripes);
+  const Bytes glow = run(FilterKind::DiffuseGlow, {0, 20, 10});
+  CHECK_EQ(at(glow, 48, 8), 40);
+  CHECK(at(glow, 2, 10) == 20);
+  CHECK(at(glow, 48, 56) > 250 || at(glow, 48, 56) == 255);
+  CHECK(at(glow, 5, 10) > 230);
 }

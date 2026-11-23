@@ -136,8 +136,10 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                            params.kind == FilterKind::InkOutlines;
   const double soften = params.kind == FilterKind::Cutout         ? params.art[1] * (4.0 - params.art[2]) * 0.4
                         : params.kind == FilterKind::GlowingEdges ? params.art[2] * 0.3
-                        : params.kind == FilterKind::Grain        ? 0.0
-                                                                  : 0.8;
+                        : params.kind == FilterKind::Grain || params.kind == FilterKind::Glass ||
+                                params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow
+                            ? 0.0
+                            : 0.8;
   if (soften > 0.0) {
     FilterParams blur;
     blur.kind = params.kind == FilterKind::Cutout ? FilterKind::SurfaceBlur : FilterKind::GaussianBlur;
@@ -234,6 +236,37 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
   const float levels =
       params.kind == FilterKind::Cutout ? static_cast<float>(params.art[0]) : static_cast<float>(2.0 + params.art[2]);
   const auto posterize = [&](float v) { return std::round(v * (levels - 1.0f)) / (levels - 1.0f); };
+  const auto value_noise = [](std::uint32_t seed, float fx, float fy) {
+    const float x0 = std::floor(fx);
+    const float y0 = std::floor(fy);
+    float u = fx - x0;
+    float v = fy - y0;
+    u = u * u * (3.0f - 2.0f * u);
+    v = v * v * (3.0f - 2.0f * v);
+    const int ix = static_cast<int>(x0);
+    const int iy = static_cast<int>(y0);
+    const float a = unit_hash(seed, ix, iy, 0, 0u);
+    const float b = unit_hash(seed, ix + 1, iy, 0, 0u);
+    const float c = unit_hash(seed, ix, iy + 1, 0, 0u);
+    const float d = unit_hash(seed, ix + 1, iy + 1, 0, 0u);
+    const float top = a + (b - a) * u;
+    return top + (c + (d - c) * u - top) * v;
+  };
+  const auto noise2 = [&](std::uint32_t seed, float fx, float fy) {
+    return (value_noise(seed, fx, fy) * 2.0f + value_noise(seed + 101u, fx * 2.0f, fy * 2.0f)) / 3.0f;
+  };
+  const auto bilinear = [&](float sx, float sy, int c) {
+    const float fx = sx - 0.5f;
+    const float fy = sy - 0.5f;
+    const int x0 = static_cast<int>(std::floor(fx));
+    const int y0 = static_cast<int>(std::floor(fy));
+    const float ax = fx - static_cast<float>(x0);
+    const float ay = fy - static_cast<float>(y0);
+    const float top = at(px.data(), x0, y0, c) + (at(px.data(), x0 + 1, y0, c) - at(px.data(), x0, y0, c)) * ax;
+    const float bottom =
+        at(px.data(), x0, y0 + 1, c) + (at(px.data(), x0 + 1, y0 + 1, c) - at(px.data(), x0, y0 + 1, c)) * ax;
+    return top + (bottom - top) * ay;
+  };
   const Raster source = raster;
   return run_pixel_filter(
       raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *orig, float *filtered) {
@@ -265,6 +298,39 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           const float light = static_cast<float>(params.art[2]) / 50.0f * 0.3f;
           for (int c = 0; c < 3; ++c) {
             filtered[c] = std::clamp((at(px.data(), x, y, c) + light) * (1.0f - ink), 0.0f, 1.0f);
+          }
+        } else if (params.kind == FilterKind::Glass || params.kind == FilterKind::OceanRipple) {
+          const bool glass = params.kind == FilterKind::Glass;
+          const float cell =
+              glass ? (2.0f + static_cast<float>(params.art[1]) * 1.5f) * static_cast<float>(params.art[2]) / 100.0f
+                    : 1.0f + static_cast<float>(params.art[0]) * 1.2f;
+          const float reach =
+              glass ? static_cast<float>(params.art[0]) * 0.6f : static_cast<float>(params.art[1]) * 0.8f;
+          const float fx = (static_cast<float>(x) + 0.5f) / cell;
+          const float fy = (static_cast<float>(y) + 0.5f) / cell;
+          float nx = noise2(11u, fx, fy) - 0.5f;
+          float ny = noise2(29u, fx, fy) - 0.5f;
+          if (!glass) {
+            nx = std::sin(nx * 6.2831853f * 3.0f) * 0.5f;
+            ny = std::sin(ny * 6.2831853f * 3.0f) * 0.5f;
+          }
+          const float sx = static_cast<float>(x) + 0.5f + nx * 2.0f * reach;
+          const float sy = static_cast<float>(y) + 0.5f + ny * 2.0f * reach;
+          for (int c = 0; c < 3; ++c) {
+            filtered[c] = std::clamp(bilinear(sx, sy, c), 0.0f, 1.0f);
+          }
+        } else if (params.kind == FilterKind::DiffuseGlow) {
+          const float lum =
+              0.299f * at(px.data(), x, y, 0) + 0.587f * at(px.data(), x, y, 1) + 0.114f * at(px.data(), x, y, 2);
+          const float clear = static_cast<float>(params.art[2]) / 20.0f;
+          const float t = std::clamp((lum - clear * 0.9f) / std::max(0.05f, 1.0f - clear * 0.9f), 0.0f, 1.0f);
+          const float glow =
+              std::clamp(static_cast<float>(params.art[1]) / 20.0f * t * t * (3.0f - 2.0f * t) * 1.5f, 0.0f, 1.0f);
+          const bool grain = unit_hash(17u, x, y, 0, 0u) < static_cast<float>(params.art[0]) / 10.0f * glow * 0.5f;
+          for (int c = 0; c < 3; ++c) {
+            const float bg = static_cast<float>(params.background[static_cast<std::size_t>(c)]) / 255.0f;
+            const float v = at(px.data(), x, y, c) + (bg - at(px.data(), x, y, c)) * glow;
+            filtered[c] = grain ? std::clamp(v * 0.55f, 0.0f, 1.0f) : v;
           }
         } else {
           for (int c = 0; c < 3; ++c) {

@@ -1,10 +1,11 @@
 import { useSticky } from '../../../core/sticky.ts'
+import { useApp } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
 import { Field, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 
-type Effect = 'cutout' | 'poster_edges' | 'glowing_edges' | 'photocopy' | 'grain' | 'ink_outlines'
+type Effect = 'cutout' | 'poster_edges' | 'glowing_edges' | 'photocopy' | 'grain' | 'ink_outlines' | 'glass' | 'ocean_ripple' | 'diffuse_glow'
 
 interface EffectDef {
   readonly id: Effect
@@ -49,6 +50,38 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [4, 20, 10],
   },
   {
+    id: 'diffuse_glow',
+    label: 'Diffuse Glow',
+    category: 'Distort',
+    rows: [
+      { label: 'Graininess', min: 0, max: 10 },
+      { label: 'Glow Amount', min: 0, max: 20 },
+      { label: 'Clear Amount', min: 0, max: 20 },
+    ],
+    defaults: [6, 10, 15],
+  },
+  {
+    id: 'glass',
+    label: 'Glass',
+    category: 'Distort',
+    rows: [
+      { label: 'Distortion', min: 0, max: 20 },
+      { label: 'Smoothness', min: 1, max: 15 },
+      { label: 'Scaling', min: 50, max: 200 },
+    ],
+    defaults: [5, 3, 100],
+  },
+  {
+    id: 'ocean_ripple',
+    label: 'Ocean Ripple',
+    category: 'Distort',
+    rows: [
+      { label: 'Ripple Size', min: 1, max: 15 },
+      { label: 'Ripple Magnitude', min: 0, max: 20 },
+    ],
+    defaults: [9, 9, 0],
+  },
+  {
     id: 'photocopy',
     label: 'Photocopy',
     category: 'Sketch',
@@ -91,11 +124,15 @@ export function FilterGalleryDialog() {
     photocopy: [7, 8, 0],
     grain: [40, 50, 0],
     ink_outlines: [4, 20, 10],
+    glass: [5, 3, 100],
+    ocean_ripple: [9, 9, 0],
+    diffuse_glow: [6, 10, 15],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
   const art = values[def.id] ?? def.defaults
-  const filter: FilterPreview = { kind: def.id, radius: 1, art }
+  const bg = useApp((st) => st.bg)
+  const filter: FilterPreview = { kind: def.id, radius: 1, art, ...(def.id === 'diffuse_glow' ? { background: bg } : {}) }
   const ok = useWorkerPreview(filter, preview, true, 300)
   useEnter(ok)
   useCancel(close)
