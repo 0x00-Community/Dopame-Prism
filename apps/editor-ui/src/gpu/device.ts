@@ -1,0 +1,97 @@
+import { createFilterPipelines, type FilterPipelines } from './filter.ts'
+import { ADJUST, BAKE, COMPOSITE, DISPLAY, DOWNSAMPLE, MASK_BAKE, SMUDGE, STAMP } from './shaders.ts'
+
+export interface GpuInfo {
+  readonly adapter: string
+  readonly features: readonly string[]
+  readonly maxTexture: number
+  readonly maxStorageBinding: number
+  readonly maxBuffer: number
+}
+
+export class GpuEngine {
+  readonly device: GPUDevice
+  readonly format: GPUTextureFormat
+  readonly info: GpuInfo
+  readonly stampPipeline: GPUComputePipeline
+  readonly compositePipeline: GPUComputePipeline
+  readonly bakePipeline: GPUComputePipeline
+  readonly smudgePipeline: GPUComputePipeline
+  readonly adjustPipeline: GPUComputePipeline
+  readonly downsamplePipeline: GPUComputePipeline
+  readonly filterPipelines: FilterPipelines
+  readonly maskBakePipeline: GPURenderPipeline
+  readonly displayPipeline: GPURenderPipeline
+  readonly sampler: GPUSampler
+  budget: GpuBudget = { basePages: 3072, levelPages: 1024 }
+  probe: { x: number; y: number } | null = null
+  lost: string | null = null
+
+  private constructor(device: GPUDevice, info: GpuInfo) {
+    this.device = device
+    this.info = info
+    this.format = navigator.gpu.getPreferredCanvasFormat()
+    const compute = (code: string, label: string) =>
+      device.createComputePipeline({ label, layout: 'auto', compute: { module: device.createShaderModule({ label, code }), entryPoint: 'main' } })
+    this.stampPipeline = compute(STAMP, 'stamp')
+    this.compositePipeline = compute(COMPOSITE, 'composite')
+    this.bakePipeline = compute(BAKE, 'bake')
+    this.smudgePipeline = compute(SMUDGE, 'smudge')
+    this.adjustPipeline = compute(ADJUST, 'adjust')
+    this.downsamplePipeline = compute(DOWNSAMPLE, 'downsample')
+    this.filterPipelines = createFilterPipelines(device)
+    const display = device.createShaderModule({ label: 'display', code: DISPLAY })
+    this.displayPipeline = device.createRenderPipeline({
+      label: 'display',
+      layout: 'auto',
+      vertex: { module: display, entryPoint: 'vs' },
+      fragment: { module: display, entryPoint: 'fs', targets: [{ format: this.format }] },
+      primitive: { topology: 'triangle-list' },
+    })
+    const maskBake = device.createShaderModule({ label: 'mask bake', code: MASK_BAKE })
+    this.maskBakePipeline = device.createRenderPipeline({
+      label: 'mask bake',
+      layout: 'auto',
+      vertex: { module: maskBake, entryPoint: 'vs' },
+      fragment: { module: maskBake, entryPoint: 'fs', targets: [{ format: 'r8unorm' }] },
+      primitive: { topology: 'triangle-list' },
+    })
+    this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
+    device.lost.then((info) => {
+      this.lost = `${info.reason}: ${info.message}`
+      console.log(`[gpu] device lost ${this.lost}`)
+    })
+    device.addEventListener('uncapturederror', (event) => console.log(`[gpu] error ${(event as GPUUncapturedErrorEvent).error.message}`))
+  }
+
+  static async create(): Promise<GpuEngine | string> {
+    if (!('gpu' in navigator) || !navigator.gpu) return 'navigator.gpu is not available'
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+    if (!adapter) return 'no WebGPU adapter'
+    const limits = adapter.limits
+    const device = await adapter.requestDevice({
+      requiredLimits: {
+        maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
+        maxBufferSize: limits.maxBufferSize,
+        maxTextureDimension2D: limits.maxTextureDimension2D,
+        maxTextureArrayLayers: limits.maxTextureArrayLayers,
+      },
+    })
+    const adapterInfo = (adapter as GPUAdapter & { info?: GPUAdapterInfo }).info
+    const info: GpuInfo = {
+      adapter: [adapterInfo?.vendor, adapterInfo?.architecture, adapterInfo?.description].map((v) => v?.replace(/\(\s*\)/g, '').trim()).filter(Boolean).join(' ') || 'unknown',
+      features: [...adapter.features].sort(),
+      maxTexture: device.limits.maxTextureDimension2D,
+      maxStorageBinding: device.limits.maxStorageBufferBindingSize,
+      maxBuffer: device.limits.maxBufferSize,
+    }
+    return new GpuEngine(device, info)
+  }
+}
+
+export interface GpuBudget {
+  readonly basePages: number
+  readonly levelPages: number
+}
+
+export const DEFAULT_BUDGET: GpuBudget = { basePages: 3072, levelPages: 1024 }

@@ -2,82 +2,14 @@ import { perf } from '../core/perf.ts'
 import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, ViewState } from '../core/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../core/types.ts'
 import { cellOf, LEVELS, levelRect, PageAtlas, TILE, tilesOf } from './atlas.ts'
-import { ADJUST_CODES, COMPOSITE_PARAMS } from './layout.ts'
+import { COMPOSITE_PARAMS } from './layout.ts'
 import { adjustTable } from '../core/adjustments.ts'
-import { createFilterPipelines, FilterPass, filterPlan, kindPlan, type FilterPipelines } from './filter.ts'
-import { ADJUST, BAKE, COMPOSITE, DISPLAY, DOWNSAMPLE, MASK_BAKE, SMUDGE, STAMP } from './shaders.ts'
+import { FilterPass, filterPlan, kindPlan } from './filter.ts'
 import { union, clipRect, intersect } from '../core/rect.ts'
+import type { GpuEngine } from './device.ts'
+import { grayOf, strokeCode, strokeColor, adjustUniform } from './uniforms.ts'
 
-export interface GpuInfo {
-  readonly adapter: string
-  readonly features: readonly string[]
-  readonly maxTexture: number
-  readonly maxStorageBinding: number
-  readonly maxBuffer: number
-}
-
-export function grayOf(c: readonly [number, number, number]): number {
-  return Math.fround((299 * c[0] + 587 * c[1] + 114 * c[2]) / 255000)
-}
-
-// `lutBase`: where a curves adjustment's table starts in the LUT buffer (b.x).
-// Stroke modes in the shaders' applyStroke: 1 paint, 2 erase, 3 paint keeping alpha.
-function strokeCode(stroke: StrokeStyle): number {
-  // Smudge writes the layer itself as it goes (#encodeSmudge); nothing to overlay.
-  if (stroke.tool === 'smudge') return 0
-  if (stroke.tool === 'eraser') return 2
-  if (stroke.tool === 'clone') return 4
-  const tone = { dodge: 5, burn: 6, saturate: 7, desaturate: 8, blur: 9, sharpen: 10 } as const
-  if (stroke.tool in tone) return tone[stroke.tool as keyof typeof tone]
-  return stroke.lockAlpha ? 3 : 1
-}
-
-// The stroke's colour uniform; the tone tools carry their range in .r instead.
-function strokeColor(stroke: StrokeStyle): number[] {
-  if (stroke.toneRange !== undefined) return [stroke.toneRange, 0, 0, 1]
-  return [stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1]
-}
-
-function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: number[]; b: number[] } {
-  const p = adj.params
-  if (adj.kind === 'threshold') return { code: ADJUST_CODES.threshold, a: [p.level ?? 128, 0, 0, 0], b: [0, 0, 0, 0] }
-  if (adj.kind === 'levels') {
-    const a = [(p.in_black ?? 0) / 255, (p.in_white ?? 255) / 255, p.gamma ?? 1, (p.out_black ?? 0) / 255]
-    return { code: ADJUST_CODES.levels, a, b: [(p.out_white ?? 255) / 255, 0, 0, 0] }
-  }
-  if (adj.kind === 'brightness_contrast') {
-    const contrast = p.contrast ?? 0
-    const k = contrast >= 0 ? 1 / (1 - contrast / 101) : 1 + contrast / 100
-    return { code: ADJUST_CODES.brightness_contrast, a: [(p.brightness ?? 0) / 255, k, 0, 0], b: [0, 0, 0, 0] }
-  }
-  if (adj.kind === 'posterize') return { code: ADJUST_CODES.posterize, a: [p.levels ?? 4, 0, 0, 0], b: [0, 0, 0, 0] }
-  if (adj.kind === 'hue_saturation') {
-    return { code: ADJUST_CODES.hue_saturation, a: [p.hue ?? 0, (p.saturation ?? 0) / 100, (p.lightness ?? 0) / 100, 0], b: [0, 0, 0, 0] }
-  }
-  if (adj.kind === 'exposure') return { code: ADJUST_CODES.exposure, a: [p.exposure ?? 0, p.offset ?? 0, p.gamma ?? 1, 0], b: [0, 0, 0, 0] }
-  if (adj.kind === 'vibrance') return { code: ADJUST_CODES.vibrance, a: [(p.vibrance ?? 0) / 100, (p.saturation ?? 0) / 100, 0, 0], b: [0, 0, 0, 0] }
-  if (adj.kind === 'color_balance') return { code: ADJUST_CODES.color_balance, a: [p.preserve ?? 1, 0, 0, 0], b: [lutBase, 0, 0, 0] }
-  if (adj.kind === 'black_white') {
-    const w = (k: string, d: number) => (p[k] ?? d) / 100
-    return { code: ADJUST_CODES.black_white, a: [w('reds', 40), w('yellows', 60), w('greens', 40), w('cyans', 60)], b: [w('blues', 20), w('magentas', 80), 0, 0] }
-  }
-  if (adj.kind === 'gradient_map') {
-    const c = (k: string, d: number) => (p[k] ?? d) / 255
-    return { code: ADJUST_CODES.gradient_map, a: [c('from_r', 0), c('from_g', 0), c('from_b', 0), 0], b: [c('to_r', 255), c('to_g', 255), c('to_b', 255), 0] }
-  }
-  if (adj.kind === 'photo_filter') {
-    const c = (k: string, d: number) => (p[k] ?? d) / 255
-    return { code: ADJUST_CODES.photo_filter, a: [c('filter_r', 236), c('filter_g', 138), c('filter_b', 0), (p.density ?? 25) / 100], b: [0, p.preserve ?? 1, 0, 0] }
-  }
-  // Channel Mixer: its 12 weights are in the LUT buffer (adjustTable).
-  if (adj.kind === 'replace_color') {
-    return { code: ADJUST_CODES.replace_color, a: [p.color_r ?? 0, p.color_g ?? 0, p.color_b ?? 0, p.fuzziness ?? 40], b: [p.hue ?? 0, (p.saturation ?? 0) / 100, (p.lightness ?? 0) / 100, 0] }
-  }
-  // Selective Color: its 36 changes are in the LUT buffer; a.x is Relative.
-  if (adj.kind === 'selective_color') return { code: ADJUST_CODES.selective_color, a: [p.relative ?? 1, 0, 0, 0], b: [lutBase, 0, 0, 0] }
-  if (adj.kind === 'channel_mixer') return { code: ADJUST_CODES.channel_mixer, a: [p.monochrome ?? 0, 0, 0, 0], b: [lutBase, 0, 0, 0] }
-  return { code: ADJUST_CODES[adj.kind], a: [0, 0, 0, 0], b: [lutBase, 0, 0, 0] }
-}
+export { GpuEngine } from './device.ts'
 
 const META_STRIDE = 192
 // The adjustment table buffer: the dialog preview's table first (Color Balance needs
@@ -89,93 +21,6 @@ const LOAD_LANES = 6
 const MAX_LEVEL = 4
 const REGION_MARGIN = 0.25
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]
-
-export class GpuEngine {
-  readonly device: GPUDevice
-  readonly format: GPUTextureFormat
-  readonly info: GpuInfo
-  readonly stampPipeline: GPUComputePipeline
-  readonly compositePipeline: GPUComputePipeline
-  readonly bakePipeline: GPUComputePipeline
-  readonly smudgePipeline: GPUComputePipeline
-  readonly adjustPipeline: GPUComputePipeline
-  readonly downsamplePipeline: GPUComputePipeline
-  readonly filterPipelines: FilterPipelines
-  readonly maskBakePipeline: GPURenderPipeline
-  readonly displayPipeline: GPURenderPipeline
-  readonly sampler: GPUSampler
-  budget: GpuBudget = { basePages: 3072, levelPages: 1024 }
-  probe: { x: number; y: number } | null = null
-  lost: string | null = null
-
-  private constructor(device: GPUDevice, info: GpuInfo) {
-    this.device = device
-    this.info = info
-    this.format = navigator.gpu.getPreferredCanvasFormat()
-    const compute = (code: string, label: string) =>
-      device.createComputePipeline({ label, layout: 'auto', compute: { module: device.createShaderModule({ label, code }), entryPoint: 'main' } })
-    this.stampPipeline = compute(STAMP, 'stamp')
-    this.compositePipeline = compute(COMPOSITE, 'composite')
-    this.bakePipeline = compute(BAKE, 'bake')
-    this.smudgePipeline = compute(SMUDGE, 'smudge')
-    this.adjustPipeline = compute(ADJUST, 'adjust')
-    this.downsamplePipeline = compute(DOWNSAMPLE, 'downsample')
-    this.filterPipelines = createFilterPipelines(device)
-    const display = device.createShaderModule({ label: 'display', code: DISPLAY })
-    this.displayPipeline = device.createRenderPipeline({
-      label: 'display',
-      layout: 'auto',
-      vertex: { module: display, entryPoint: 'vs' },
-      fragment: { module: display, entryPoint: 'fs', targets: [{ format: this.format }] },
-      primitive: { topology: 'triangle-list' },
-    })
-    const maskBake = device.createShaderModule({ label: 'mask bake', code: MASK_BAKE })
-    this.maskBakePipeline = device.createRenderPipeline({
-      label: 'mask bake',
-      layout: 'auto',
-      vertex: { module: maskBake, entryPoint: 'vs' },
-      fragment: { module: maskBake, entryPoint: 'fs', targets: [{ format: 'r8unorm' }] },
-      primitive: { topology: 'triangle-list' },
-    })
-    this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
-    device.lost.then((info) => {
-      this.lost = `${info.reason}: ${info.message}`
-      console.log(`[gpu] device lost ${this.lost}`)
-    })
-    device.addEventListener('uncapturederror', (event) => console.log(`[gpu] error ${(event as GPUUncapturedErrorEvent).error.message}`))
-  }
-
-  static async create(): Promise<GpuEngine | string> {
-    if (!('gpu' in navigator) || !navigator.gpu) return 'navigator.gpu is not available'
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
-    if (!adapter) return 'no WebGPU adapter'
-    const limits = adapter.limits
-    const device = await adapter.requestDevice({
-      requiredLimits: {
-        maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
-        maxBufferSize: limits.maxBufferSize,
-        maxTextureDimension2D: limits.maxTextureDimension2D,
-        maxTextureArrayLayers: limits.maxTextureArrayLayers,
-      },
-    })
-    const adapterInfo = (adapter as GPUAdapter & { info?: GPUAdapterInfo }).info
-    const info: GpuInfo = {
-      adapter: [adapterInfo?.vendor, adapterInfo?.architecture, adapterInfo?.description].map((v) => v?.replace(/\(\s*\)/g, '').trim()).filter(Boolean).join(' ') || 'unknown',
-      features: [...adapter.features].sort(),
-      maxTexture: device.limits.maxTextureDimension2D,
-      maxStorageBinding: device.limits.maxStorageBufferBindingSize,
-      maxBuffer: device.limits.maxBufferSize,
-    }
-    return new GpuEngine(device, info)
-  }
-}
-
-export interface GpuBudget {
-  readonly basePages: number
-  readonly levelPages: number
-}
-
-export const DEFAULT_BUDGET: GpuBudget = { basePages: 3072, levelPages: 1024 }
 
 interface PendingStamp {
   dabs: number[]
