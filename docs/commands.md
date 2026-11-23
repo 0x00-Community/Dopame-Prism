@@ -41,7 +41,7 @@
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
 | Image ▸ Duplicate… | 复制文档 | Worker 复制整个文档（`document.duplicate`，protocol §4），页面为它开新会话、新标签，名字是 “<原名> copy” | `core/actions/documents.ts` `duplicateDocument`；`DocumentSession.duplicate` |
-| Image ▸ Trim… | 按透明或左上 / 右下角像素颜色裁掉边缘 | 读合成，找出与透明（或角点颜色）不同的范围，只裁勾选的边 | `TrimDialog`（`ui/dialogs/image.tsx`）；`core/actions/image.ts` `trimImage` |
+| Image ▸ Trim… | 按透明或左上 / 右下角像素颜色裁掉边缘 | Worker 的 `canvas.trim` 合成并找出与透明（或角点颜色）不同的范围，只裁勾选的边，一个事务；没有可裁的给出提示、不留历史步骤 | `TrimDialog`（`ui/dialogs/image.tsx`）；`core/actions/image.ts` `trimImage` |
 | Image ▸ Image Rotation | 整个画布旋转 / 翻转 | 无损（protocol §5.19） | `rotateImage` |
 | Image ▸ Crop | 裁到选区 | 画布裁到选区边界 | `cropToSelection` |
 | Image ▸ Adjustments ▸ 各项 | 破坏性调整，带 Preview | 共用控件（见下面“调整控件”）+ Preview，OK 时破坏性应用。Gradient Map 对话框从前景色 → 背景色开始（`initialAdjustment`） | `ui/dialogs/adjust.tsx` `AdjustDialog`；`applyAdjust` |
