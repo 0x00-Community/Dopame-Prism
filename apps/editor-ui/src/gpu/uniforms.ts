@@ -44,7 +44,12 @@ export function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: 
   }
   if (adj.kind === 'gradient_map') {
     const c = (k: string, d: number) => (p[k] ?? d) / 255
-    return { code: ADJUST_CODES.gradient_map, a: [c('from_r', 0), c('from_g', 0), c('from_b', 0), 0], b: [c('to_r', 255), c('to_g', 255), c('to_b', 255), 0] }
+    const table = adj.stops ? 1 : 0
+    return {
+      code: ADJUST_CODES.gradient_map,
+      a: [c('from_r', 0), c('from_g', 0), c('from_b', 0), table],
+      b: [c('to_r', 255), c('to_g', 255), c('to_b', 255), lutBase],
+    }
   }
   if (adj.kind === 'photo_filter') {
     const c = (k: string, d: number) => (p[k] ?? d) / 255

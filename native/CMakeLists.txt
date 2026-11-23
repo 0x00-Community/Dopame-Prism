@@ -100,6 +100,7 @@ add_library(editor_document STATIC
   src/document/document.cpp
   src/document/fill_layer_args.cpp
   src/document/filter_args.cpp
+  src/document/gradient_args.cpp
   src/document/kernel.cpp
   src/document/kernel_export.cpp
   src/document/kernel_history.cpp

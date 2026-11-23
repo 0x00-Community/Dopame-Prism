@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <tuple>
 #include <vector>
 
@@ -47,6 +48,7 @@ struct Consts {
   float bw[6] = {};
   float gradient_from[3] = {};
   float gradient_to[3] = {};
+  std::shared_ptr<const std::vector<float>> gradient_table;
   bool preserve = true;
   std::array<std::array<float, 256>, 3> balance{};
   float photo[3] = {};
@@ -85,6 +87,9 @@ Consts consts_of(const AdjustParams &p) {
   for (int i = 0; i < 3; ++i) {
     c.gradient_from[i] = unorm8(static_cast<std::uint8_t>(p.gradient_from[static_cast<std::size_t>(i)]));
     c.gradient_to[i] = unorm8(static_cast<std::uint8_t>(p.gradient_to[static_cast<std::size_t>(i)]));
+  }
+  if (!p.gradient_stops.empty()) {
+    c.gradient_table = std::make_shared<const std::vector<float>>(gradient_lut(p.gradient_stops, {}));
   }
   c.preserve = p.preserve_luminosity;
   for (int i = 0; i < 3; ++i) {
@@ -363,6 +368,14 @@ float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
   }
   case AdjustKind::GradientMap: {
     const float y = static_cast<float>(299 * q[0] + 587 * q[1] + 114 * q[2]) / 255000.0f;
+    if (k.gradient_table) {
+      const int i = static_cast<int>(y * static_cast<float>(kGradientLut - 1) + 0.5f);
+      const float *e = k.gradient_table->data() + static_cast<std::size_t>(i) * 4;
+      tr = e[0];
+      tg = e[1];
+      tb = e[2];
+      break;
+    }
     tr = k.gradient_from[0] + (k.gradient_to[0] - k.gradient_from[0]) * y;
     tg = k.gradient_from[1] + (k.gradient_to[1] - k.gradient_from[1]) * y;
     tb = k.gradient_from[2] + (k.gradient_to[2] - k.gradient_from[2]) * y;

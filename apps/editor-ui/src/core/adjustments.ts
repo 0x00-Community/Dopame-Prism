@@ -1,4 +1,5 @@
-import type { Adjustment, AdjustKind, LayerNode } from './types.ts'
+import { GRADIENT_TABLE, sampleGradient } from './gradient.ts'
+import type { Adjustment, AdjustKind, LayerNode, WireColorStop } from './types.ts'
 
 export const ADJUST_LABELS: Record<AdjustKind, string> = {
   invert: 'Invert',
@@ -108,11 +109,28 @@ export function adjustTable(adj: Adjustment): readonly number[] | null {
   if (adj.kind === 'color_balance') return colorBalanceTable(adj.params)
   if (adj.kind === 'channel_mixer') return MIXER_KEYS.map((k, i) => (adj.params[k] ?? (i % 5 === 0 ? 100 : 0)) / 100)
   if (adj.kind === 'selective_color') return SELECTIVE_KEYS.map((k) => (adj.params[k] ?? 0) / 100)
+  if (adj.kind === 'gradient_map' && adj.stops) return gradientMapTable(adj.stops)
   return null
 }
 
+function gradientMapTable(stops: readonly WireColorStop[]): number[] {
+  const g = { colors: stops, opacities: [] }
+  const out: number[] = []
+  for (let i = 0; i < GRADIENT_TABLE; i++) {
+    const c = sampleGradient(g, i / (GRADIENT_TABLE - 1))
+    out.push(c[0] / 255, c[1] / 255, c[2] / 255)
+  }
+  return out
+}
+
 export function adjustArgs(adj: Adjustment): { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>> {
-  return { kind: adj.kind, ...adj.params, ...(adj.lut ? { lut: adj.lut } : {}), ...(adj.points ? { points: adj.points } : {}) }
+  return {
+    kind: adj.kind,
+    ...adj.params,
+    ...(adj.lut ? { lut: adj.lut } : {}),
+    ...(adj.points ? { points: adj.points } : {}),
+    ...(adj.stops ? { stops: adj.stops } : {}),
+  }
 }
 
 export function adjustmentOf(node: LayerNode): Adjustment | null {
@@ -121,5 +139,6 @@ export function adjustmentOf(node: LayerNode): Adjustment | null {
   const params: Record<string, number> = {}
   for (const [key, value] of Object.entries(wire)) if (typeof value === 'number') params[key] = value
   const points = Array.isArray(wire.points) ? (wire.points as Array<[number, number]>) : undefined
-  return { kind: wire.kind, params, ...(wire.lut ? { lut: wire.lut } : {}), ...(points ? { points } : {}) }
+  const stops = Array.isArray(wire.stops) ? (wire.stops as WireColorStop[]) : undefined
+  return { kind: wire.kind, params, ...(wire.lut ? { lut: wire.lut } : {}), ...(points ? { points } : {}), ...(stops ? { stops } : {}) }
 }

@@ -167,6 +167,21 @@ TEST(adjust_more_gradient_map_follows_luminance) {
   CHECK(near(d.read("layer.read", 3, 0), q(1 - y, 0, y)));
 }
 
+TEST(adjust_more_gradient_map_stops) {
+  Env env;
+  Doc d = swatches(env, {{0, 0, 0}, {128, 128, 128}, {255, 255, 255}, {64, 64, 64}});
+  Json gm{{"kind", "gradient_map"},
+          {"stops",
+           {{{"at", 0.0}, {"color", {0, 0, 0}}},
+            {{"at", 0.5}, {"mid", 0.25}, {"color", {255, 0, 0}}},
+            {{"at", 1.0}, {"color", {255, 255, 255}}}}}};
+  REQUIRE(d.commit(adjust(d.layer, gm)).ok());
+  CHECK(d.read("layer.read", 0, 0) == (Px{0, 0, 0}));
+  CHECK(near(d.read("layer.read", 1, 0), Px{255, 1, 1}));
+  CHECK(d.read("layer.read", 2, 0) == (Px{255, 255, 255}));
+  CHECK(near(d.read("layer.read", 3, 0), Px{128, 0, 0}));
+}
+
 TEST(adjust_more_color_balance_ranges_and_luminosity) {
   Env env;
   const std::vector<Px> colors = {{30, 30, 30}, {128, 128, 128}, {230, 230, 230}};

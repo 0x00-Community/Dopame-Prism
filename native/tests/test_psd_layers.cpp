@@ -82,6 +82,17 @@ std::vector<Json> adjustment_cases() {
        {"to_r", 250},
        {"to_g", 220},
        {"to_b", 10}},
+      {{"kind", "gradient_map"},
+       {"from_r", 0},
+       {"from_g", 0},
+       {"from_b", 0},
+       {"to_r", 255},
+       {"to_g", 255},
+       {"to_b", 255},
+       {"stops",
+        {{{"at", 0.0}, {"mid", 0.25}, {"color", {0, 0, 0}}},
+         {{"at", 0.5}, {"mid", 0.5}, {"color", {255, 0, 0}}},
+         {{"at", 1.0}, {"mid", 0.75}, {"color", {255, 255, 255}}}}}},
   };
 }
 

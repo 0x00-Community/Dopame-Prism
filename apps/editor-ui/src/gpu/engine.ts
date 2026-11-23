@@ -16,7 +16,7 @@ import { type Smudge, StrokeBuffer } from './strokeBuffer.ts'
 export { GpuEngine } from './device.ts'
 
 const META_STRIDE = 192
-const PREVIEW_LUT = 3 * 256
+const PREVIEW_LUT = 3 * 4096
 const MAX_LEVEL = 4
 const REGION_MARGIN = 0.25
 const BACKGROUND: readonly [number, number, number] = [0x28 / 255, 0x28 / 255, 0x28 / 255]

@@ -329,11 +329,18 @@ export type AdjustKind =
   | 'selective_color'
   | 'replace_color'
 
+export interface WireColorStop {
+  readonly at: number
+  readonly mid: number
+  readonly color: Rgb3
+}
+
 export interface Adjustment {
   readonly kind: AdjustKind
   readonly params: Readonly<Record<string, number>>
   readonly lut?: readonly number[]
   readonly points?: ReadonlyArray<readonly [number, number]>
+  readonly stops?: readonly WireColorStop[]
 }
 
 export interface SmartSharpen {

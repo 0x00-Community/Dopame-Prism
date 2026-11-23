@@ -373,17 +373,17 @@ void read_gradient_map(const PsdBlock &b, PsdAdjustImport &r) {
   }
   read_unicode(in);
   const int stops = in.u16();
-  std::vector<std::array<int, 4>> colors;
+  std::vector<std::array<int, 5>> colors;
   for (int i = 0; i < stops; ++i) {
     const int location = static_cast<int>(in.u32());
-    in.u32();
+    const int midpoint = static_cast<int>(in.u32());
     in.u16();
     const int cr = in.u16();
     const int cg = in.u16();
     const int cb = in.u16();
     in.u16();
     in.skip(2);
-    colors.push_back({location, (cr + 128) / 257, (cg + 128) / 257, (cb + 128) / 257});
+    colors.push_back({location, (cr + 128) / 257, (cg + 128) / 257, (cb + 128) / 257, midpoint});
   }
   if (colors.size() < 2) {
     throw std::runtime_error("Gradient Map has fewer than 2 colour stops");
@@ -395,9 +395,21 @@ void read_gradient_map(const PsdBlock &b, PsdAdjustImport &r) {
   const auto &last = reversed ? colors.front() : colors.back();
   p.gradient_from = {first[1], first[2], first[3]};
   p.gradient_to = {last[1], last[2], last[3]};
-  if (colors.size() > 2) {
-    r.notes.push_back("Gradient Map with " + std::to_string(colors.size()) +
-                      " colour stops kept as its two end colours");
+  const bool plain =
+      colors.size() == 2 && colors.front()[0] == 0 && colors.back()[0] == 4096 && colors.front()[4] == 50;
+  if (!plain) {
+    const auto mid_of = [](int m) { return std::clamp(static_cast<float>(m) / 100.0f, 0.05f, 0.95f); };
+    const std::size_t n = colors.size();
+    for (std::size_t i = 0; i < n; ++i) {
+      const auto &c = colors[reversed ? n - 1 - i : i];
+      GradientColorStop stop;
+      const float at = std::clamp(static_cast<float>(c[0]) / 4096.0f, 0.0f, 1.0f);
+      stop.at = reversed ? 1.0f - at : at;
+      stop.mid = reversed ? (i + 1 < n ? 1.0f - mid_of(colors[n - 2 - i][4]) : 0.5f) : mid_of(c[4]);
+      stop.color = {
+          {static_cast<std::uint8_t>(c[1]), static_cast<std::uint8_t>(c[2]), static_cast<std::uint8_t>(c[3]), 255}};
+      p.gradient_stops.push_back(stop);
+    }
   }
 }
 
@@ -812,14 +824,21 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
     o.u8(0);
     o.u8(0);
     o.unicode("Custom");
-    o.u16(2);
-    const std::array<int, 3> ends[2] = {p.gradient_from, p.gradient_to};
-    for (int i = 0; i < 2; ++i) {
-      o.u32(static_cast<std::uint32_t>(i * 4096));
-      o.u32(50);
+    std::vector<GradientColorStop> stops = p.gradient_stops;
+    if (stops.empty()) {
+      const auto rgba = [](const std::array<int, 3> &c) {
+        return Rgba8{
+            {static_cast<std::uint8_t>(c[0]), static_cast<std::uint8_t>(c[1]), static_cast<std::uint8_t>(c[2]), 255}};
+      };
+      stops = {{0.0f, 0.5f, rgba(p.gradient_from)}, {1.0f, 0.5f, rgba(p.gradient_to)}};
+    }
+    o.u16(static_cast<std::uint16_t>(stops.size()));
+    for (const GradientColorStop &s : stops) {
+      o.u32(static_cast<std::uint32_t>(std::lround(s.at * 4096.0f)));
+      o.u32(static_cast<std::uint32_t>(std::lround(s.mid * 100.0f)));
       o.u16(0);
-      for (int v : ends[i]) {
-        o.u16(v * 257);
+      for (int c = 0; c < 3; ++c) {
+        o.u16(static_cast<std::uint16_t>(s.color[static_cast<std::size_t>(c)] * 257));
       }
       o.u16(0);
       o.u16(0);

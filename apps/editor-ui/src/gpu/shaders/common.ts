@@ -277,6 +277,10 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
     case ADJ_GRADIENT_MAP: {
       let q = vec3<u32>(round(c * 255.0));
       let y = f32(299u * q.r + 587u * q.g + 114u * q.b) / 255000.0;
+      if (a.w > 0.5) {
+        let at = u32(b.w) + min(u32(y * 4095.0 + 0.5), 4095u) * 3u;
+        return vec3<f32>(lut[at], lut[at + 1u], lut[at + 2u]);
+      }
       return a.xyz + (b.xyz - a.xyz) * y;
     }
     default: { return c; }

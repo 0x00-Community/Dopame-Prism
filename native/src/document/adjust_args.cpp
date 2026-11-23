@@ -1,5 +1,7 @@
 #include "editor/adjust_args.hpp"
 
+#include "editor/gradient_args.hpp"
+
 #include <cmath>
 #include <vector>
 
@@ -114,6 +116,9 @@ AdjustParams parse_adjust(const Json &args) {
       p.gradient_from[i] = adjust_int(args, kFromKeys[i], 0, 255, p.gradient_from[i]);
       p.gradient_to[i] = adjust_int(args, kToKeys[i], 0, 255, p.gradient_to[i]);
     }
+    if (has_field(args, "stops")) {
+      p.gradient_stops = parse_color_stops(args["stops"], "stops");
+    }
   } else if (p.kind == AdjustKind::PhotoFilter) {
     for (std::size_t i = 0; i < 3; ++i) {
       p.photo[i] = adjust_int(args, kPhotoKeys[i], 0, 255, p.photo[i]);
@@ -197,6 +202,9 @@ Json adjust_json(const AdjustParams &p) {
     for (std::size_t i = 0; i < 3; ++i) {
       out[kFromKeys[i]] = p.gradient_from[i];
       out[kToKeys[i]] = p.gradient_to[i];
+    }
+    if (!p.gradient_stops.empty()) {
+      out["stops"] = color_stops_json(p.gradient_stops);
     }
     break;
   case AdjustKind::PhotoFilter:

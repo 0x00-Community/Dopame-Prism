@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/geometry.hpp"
+#include "editor/gradient.hpp"
 #include "editor/tile_store.hpp"
 
 #include <array>
@@ -58,6 +59,7 @@ struct AdjustParams {
   std::array<int, 6> bw{40, 60, 40, 60, 20, 80};
   std::array<int, 3> gradient_from{0, 0, 0};
   std::array<int, 3> gradient_to{255, 255, 255};
+  std::vector<GradientColorStop> gradient_stops;
   std::array<int, 3> photo{236, 138, 0};
   int density = 25;
   std::array<int, 12> mixer{100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 100, 0};

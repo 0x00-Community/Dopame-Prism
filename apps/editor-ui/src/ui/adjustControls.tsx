@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Adjustment } from '../core/types.ts'
-import { Check, Dropdown, Field, Slider } from './widgets.tsx'
+import { flip, gradientSwatch, resolveGradient } from '../core/gradient.ts'
+import { useApp } from '../core/store.ts'
+import type { Adjustment, WireColorStop } from '../core/types.ts'
+import { GradientEditor } from './dialogs/gradientEditor.tsx'
+import { Check, Dropdown, Field, ImageCanvas, Slider } from './widgets.tsx'
 import { dragSession } from './drag.ts'
 
 export interface AdjustControlsProps {
@@ -424,23 +427,56 @@ function SelectiveColorControls(props: AdjustControlsProps) {
 
 const hex = (r: number, g: number, b: number) => `rgb(${r}, ${g}, ${b})`
 
+const OPAQUE_STOPS = [
+  { at: 0, mid: 0.5, opacity: 1 },
+  { at: 1, mid: 0.5, opacity: 1 },
+]
+
 function GradientMapControls({ adj, onChange, onCommit }: AdjustControlsProps) {
   const [reversed, setReversed] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const fg = useApp((s) => s.fg)
+  const bg = useApp((s) => s.bg)
   const p = adj.params
-  const from = hex(p.from_r ?? 0, p.from_g ?? 0, p.from_b ?? 0)
-  const to = hex(p.to_r ?? 255, p.to_g ?? 255, p.to_b ?? 255)
-  const reverse = () => {
-    const next = { ...adj, params: { ...p, from_r: p.to_r ?? 255, from_g: p.to_g ?? 255, from_b: p.to_b ?? 255, to_r: p.from_r ?? 0, to_g: p.from_g ?? 0, to_b: p.from_b ?? 0 } }
-    setReversed(!reversed)
-    onChange(next)
-    onCommit?.(next)
+  const stops: readonly WireColorStop[] = adj.stops ?? [
+    { at: 0, mid: 0.5, color: [p.from_r ?? 0, p.from_g ?? 0, p.from_b ?? 0] },
+    { at: 1, mid: 0.5, color: [p.to_r ?? 255, p.to_g ?? 255, p.to_b ?? 255] },
+  ]
+  const apply = (next: readonly WireColorStop[]) => {
+    const first = next[0]!.color
+    const last = next[next.length - 1]!.color
+    const plain = next.length === 2 && next[0]!.at === 0 && next[1]!.at === 1 && next[0]!.mid === 0.5
+    const params = { ...p, from_r: first[0], from_g: first[1], from_b: first[2], to_r: last[0], to_g: last[1], to_b: last[2] }
+    const out: Adjustment = plain ? { kind: adj.kind, params } : { kind: adj.kind, params, stops: next }
+    onChange(out)
+    onCommit?.(out)
   }
   return (
     <>
       <span className="muted">Gradient Used for Grayscale Mapping</span>
-      <div className="gradient-map-bar" style={{ background: `linear-gradient(to right, ${from}, ${to})` }} />
+      <span className="gradient-map-bar" title="Click to edit the gradient" onPointerUp={() => setEditing(true)}>
+        <ImageCanvas width={300} height={22} data={gradientSwatch(300, 22, { colors: stops, opacities: [] }, null)} />
+      </span>
       <Check label="Dither" checked={false} disabled />
-      <Check label="Reverse" checked={reversed} onChange={reverse} />
+      <Check
+        label="Reverse"
+        checked={reversed}
+        onChange={() => {
+          setReversed(!reversed)
+          apply(flip(stops))
+        }}
+      />
+      {editing ? (
+        <GradientEditor
+          initial={{ name: 'Custom', colors: stops, opacities: OPAQUE_STOPS }}
+          opacity={false}
+          onCancel={() => setEditing(false)}
+          onOk={(def) => {
+            setEditing(false)
+            apply(resolveGradient(def, false, fg, bg).colors)
+          }}
+        />
+      ) : null}
     </>
   )
 }

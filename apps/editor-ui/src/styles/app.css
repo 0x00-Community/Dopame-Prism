@@ -2043,9 +2043,27 @@ button.small {
 }
 
 .gradient-map-bar {
-  height: 22px;
+  display: block;
+  width: 300px;
+  max-width: calc(100% - 2px);
   border: 1px solid #5a5a5a;
   border-radius: 3px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.gradient-map-bar canvas {
+  display: block;
+  width: 100%;
+  height: 22px;
+}
+
+.gradient-stops-row.hidden {
+  visibility: hidden;
+}
+
+.gradient-stop-fields.hidden {
+  display: none;
 }
 
 /* Paths panel (M20). */

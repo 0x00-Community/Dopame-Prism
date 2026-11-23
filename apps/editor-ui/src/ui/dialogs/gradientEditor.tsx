@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { gradientSwatch, resolveGradient, sampleGradient, type ColorStop, type GradientDef, type OpacityStop, type StopColor } from '../../core/gradient.ts'
 import { addGradientPreset, removeGradientPreset } from '../../core/gradientPresets.ts'
 import { store, useApp } from '../../core/store.ts'
@@ -7,7 +7,7 @@ import { NumberBox } from '../adjustControls.tsx'
 import { ColorField } from '../layerStyle.tsx'
 import { GradientPresetGrid } from '../options/GradientPicker.tsx'
 import { Dropdown, ImageCanvas } from '../widgets.tsx'
-import { close, useCancel, useEnter } from './frame.tsx'
+import { close, useCancel } from './frame.tsx'
 
 const BAR = 440
 const PAD = 8
@@ -50,9 +50,33 @@ function Marker({ kind, fill, selected, left }: { kind: Kind; fill: string; sele
 }
 
 export function GradientEditorDialog() {
+  const initial = useApp((s) => s.gradient.def)
+  useCancel(close)
+  return (
+    <GradientEditor
+      initial={initial}
+      onOk={(def) => {
+        store.set((s) => ({ gradient: { ...s.gradient, def } }))
+        close()
+      }}
+      onCancel={close}
+    />
+  )
+}
+
+export function GradientEditor({
+  initial,
+  onOk,
+  onCancel,
+  opacity = true,
+}: {
+  initial: GradientDef
+  onOk: (def: GradientDef) => void
+  onCancel: () => void
+  opacity?: boolean
+}) {
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)
-  const initial = useApp((s) => s.gradient.def)
   const [def, setDef] = useState<GradientDef>(initial)
   const [name, setName] = useState(initial.name)
   const [sel, setSel] = useState<Selection | null>({ kind: 'color', index: 0 })
@@ -167,12 +191,20 @@ export function GradientEditorDialog() {
     })
   }
 
-  const ok = () => {
-    store.set((s) => ({ gradient: { ...s.gradient, def: { ...def, name } } }))
-    close()
-  }
-  useEnter(ok)
-  useCancel(close)
+  const ok = () => onOk({ ...def, name })
+  const latest = useRef({ ok, onCancel })
+  latest.current = { ok, onCancel }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (e.key === 'Enter') latest.current.ok()
+      else latest.current.onCancel()
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [])
 
   const selColor = sel?.kind === 'color' ? def.colors[sel.index] : undefined
   const selOpacity = sel?.kind === 'opacity' ? def.opacities[sel.index] : undefined
@@ -201,7 +233,11 @@ export function GradientEditorDialog() {
           </div>
           <div className="gradient-editor-type">Gradient Type: Solid</div>
           <div className={tearing ? 'gradient-bar tearing' : 'gradient-bar'} ref={bar}>
-            <div className="gradient-stops-row opacity" title="Click to add an opacity stop" onPointerDown={(e) => addStop(e, 'opacity')}>
+            <div
+              className={opacity ? 'gradient-stops-row opacity' : 'gradient-stops-row opacity hidden'}
+              title="Click to add an opacity stop"
+              onPointerDown={(e) => opacity && addStop(e, 'opacity')}
+            >
               {def.opacities.map((s, i) => {
                 const g = Math.round(255 * (1 - s.opacity))
                 return (
@@ -226,7 +262,7 @@ export function GradientEditorDialog() {
           </div>
           <fieldset className="gradient-editor-stops">
             <legend>Stops</legend>
-            <div className={selOpacity ? 'gradient-stop-fields' : 'gradient-stop-fields disabled'}>
+            <div className={selOpacity ? 'gradient-stop-fields' : opacity ? 'gradient-stop-fields disabled' : 'gradient-stop-fields hidden'}>
               <span>Opacity:</span>
               <NumberBox
                 value={selOpacity ? pct(selOpacity.opacity) : ''}
@@ -276,7 +312,7 @@ export function GradientEditorDialog() {
           </fieldset>
         </div>
         <div className="dialog-actions">
-          <button onPointerUp={close}>Cancel</button>
+          <button onPointerUp={onCancel}>Cancel</button>
           <button className="primary" onPointerUp={ok}>
             OK
           </button>

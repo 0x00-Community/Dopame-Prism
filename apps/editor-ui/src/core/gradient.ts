@@ -113,6 +113,8 @@ export const GRADIENT_PRESETS: readonly GradientDef[] = [
 
 export const DEFAULT_GRADIENT = GRADIENT_PRESETS[0]!
 
+export const GRADIENT_TABLE = 4096
+
 export interface ResolvedGradient {
   readonly colors: ReadonlyArray<{ readonly at: number; readonly mid: number; readonly color: Rgb3 }>
   readonly opacities: readonly OpacityStop[]
@@ -120,7 +122,7 @@ export interface ResolvedGradient {
 
 const byAt = <T extends { at: number }>(a: T, b: T): number => a.at - b.at
 
-function flip<T extends { at: number; mid: number }>(stops: readonly T[]): T[] {
+export function flip<T extends { at: number; mid: number }>(stops: readonly T[]): T[] {
   const sorted = [...stops].sort(byAt).reverse()
   return sorted.map((s, i) => ({ ...s, at: 1 - s.at, mid: i + 1 < sorted.length ? 1 - sorted[i + 1]!.mid : 0.5 }))
 }
@@ -160,7 +162,7 @@ export function sampleGradient(g: ResolvedGradient, t: number): Stop {
   return [r ?? 0, gr ?? 0, b ?? 0, (a ?? 1) * 255]
 }
 
-function isSimple(g: ResolvedGradient): boolean {
+export function isSimple(g: ResolvedGradient): boolean {
   const two = <T extends { at: number; mid: number }>(s: readonly T[]) => s.length === 2 && s[0]!.at === 0 && s[1]!.at === 1 && s[0]!.mid === 0.5
   return two(g.colors) && two(g.opacities)
 }

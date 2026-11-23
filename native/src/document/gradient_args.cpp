@@ -1,0 +1,66 @@
+#include "editor/gradient_args.hpp"
+
+#include <algorithm>
+#include <string>
+
+namespace editor {
+
+namespace {
+
+void require_list(const Json &value, const char *key, const char *shape) {
+  if (!value.is_array() || value.empty() || value.size() > 64) {
+    fail(StatusCode::InvalidArgument, std::string(key) + " must be an array of 1..64 " + shape);
+  }
+}
+
+float stop_mid(const Json &s) {
+  return has_field(s, "mid") ? static_cast<float>(get_number_in(s, "mid", 0.05, 0.95)) : 0.5f;
+}
+
+}
+
+std::vector<GradientColorStop> parse_color_stops(const Json &value, const char *key) {
+  require_list(value, key, "{at, color, mid?}");
+  std::vector<GradientColorStop> out;
+  for (const Json &s : value) {
+    GradientColorStop stop;
+    stop.at = static_cast<float>(get_number_in(s, "at", 0.0, 1.0));
+    stop.mid = stop_mid(s);
+    stop.color = parse_color(require_field(s, "color"), 3, "color");
+    out.push_back(stop);
+  }
+  std::stable_sort(out.begin(), out.end(), [](const auto &a, const auto &b) { return a.at < b.at; });
+  return out;
+}
+
+std::vector<GradientAlphaStop> parse_alpha_stops(const Json &value, const char *key) {
+  require_list(value, key, "{at, opacity, mid?}");
+  std::vector<GradientAlphaStop> out;
+  for (const Json &s : value) {
+    GradientAlphaStop stop;
+    stop.at = static_cast<float>(get_number_in(s, "at", 0.0, 1.0));
+    stop.mid = stop_mid(s);
+    stop.opacity = static_cast<float>(get_unit(s, "opacity", 1.0, true));
+    out.push_back(stop);
+  }
+  std::stable_sort(out.begin(), out.end(), [](const auto &a, const auto &b) { return a.at < b.at; });
+  return out;
+}
+
+Json color_stops_json(const std::vector<GradientColorStop> &stops) {
+  Json out = Json::array();
+  for (const GradientColorStop &s : stops) {
+    out.push_back(Json{{"at", s.at}, {"mid", s.mid}, {"color", {s.color[0], s.color[1], s.color[2]}}});
+  }
+  return out;
+}
+
+Json alpha_stops_json(const std::vector<GradientAlphaStop> &stops) {
+  Json out = Json::array();
+  for (const GradientAlphaStop &s : stops) {
+    out.push_back(Json{{"at", s.at}, {"mid", s.mid}, {"opacity", s.opacity}});
+  }
+  return out;
+}
+
+}

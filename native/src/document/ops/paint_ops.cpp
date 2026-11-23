@@ -10,6 +10,7 @@
 #include "editor/filter_args.hpp"
 #include "editor/flood.hpp"
 #include "editor/gradient.hpp"
+#include "editor/gradient_args.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/liquify.hpp"
 #include "editor/mask_lut.hpp"
@@ -428,42 +429,13 @@ void op_pixels_magic_erase(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, magic_erase(layer.raster, region, m, c.pool, selection_of(c.state)));
 }
 
-float stop_position(const Json &stop, const char *key) {
-  const double v = get_number_in(stop, key, 0.0, 1.0);
-  return static_cast<float>(v);
-}
-
 void parse_gradient_stops(const Json &args, GradientParams &p) {
-  const Json &colors = require_field(args, "stops");
-  if (!colors.is_array() || colors.empty() || colors.size() > 64) {
-    fail(StatusCode::InvalidArgument, "stops must be an array of 1..64 {at, color, mid?}");
-  }
-  for (const Json &s : colors) {
-    GradientColorStop stop;
-    stop.at = stop_position(s, "at");
-    stop.mid = has_field(s, "mid") ? static_cast<float>(get_number_in(s, "mid", 0.05, 0.95)) : 0.5f;
-    stop.color = parse_color(require_field(s, "color"), 3, "color");
-    p.color_stops.push_back(stop);
-  }
+  p.color_stops = parse_color_stops(args["stops"], "stops");
   if (has_field(args, "opacity_stops")) {
-    const Json &alphas = args["opacity_stops"];
-    if (!alphas.is_array() || alphas.empty() || alphas.size() > 64) {
-      fail(StatusCode::InvalidArgument, "opacity_stops must be an array of 1..64 {at, opacity, mid?}");
-    }
-    for (const Json &s : alphas) {
-      GradientAlphaStop stop;
-      stop.at = stop_position(s, "at");
-      stop.mid = has_field(s, "mid") ? static_cast<float>(get_number_in(s, "mid", 0.05, 0.95)) : 0.5f;
-      stop.opacity = static_cast<float>(get_unit(s, "opacity", 1.0, true));
-      p.alpha_stops.push_back(stop);
-    }
+    p.alpha_stops = parse_alpha_stops(args["opacity_stops"], "opacity_stops");
   } else {
     p.alpha_stops.push_back({});
   }
-  std::stable_sort(p.color_stops.begin(), p.color_stops.end(),
-                   [](const GradientColorStop &a, const GradientColorStop &b) { return a.at < b.at; });
-  std::stable_sort(p.alpha_stops.begin(), p.alpha_stops.end(),
-                   [](const GradientAlphaStop &a, const GradientAlphaStop &b) { return a.at < b.at; });
 }
 
 void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
