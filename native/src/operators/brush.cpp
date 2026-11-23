@@ -5,6 +5,7 @@
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -345,20 +346,14 @@ IRect run_stroke(StrokeJob &job, const StrokeParams &params, std::size_t tile_co
       continue;
     }
     affected = unite(affected, box);
-    int tx0 = box.x / kTileSize;
-    int ty0 = box.y / kTileSize;
-    int tx1 = (box.right() - 1) / kTileSize;
-    int ty1 = (box.bottom() - 1) / kTileSize;
-    for (int ty = ty0; ty <= ty1; ++ty) {
-      for (int tx = tx0; tx <= tx1; ++tx) {
-        std::size_t t =
-            static_cast<std::size_t>(ty) * static_cast<std::size_t>(job.tiles_x) + static_cast<std::size_t>(tx);
-        if (job.bins[t].empty()) {
-          job.touched.push_back(static_cast<std::uint32_t>(t));
-        }
-        job.bins[t].push_back(static_cast<std::uint32_t>(i));
+    for_each_tile(tile_range(box), [&](int tx, int ty) {
+      std::size_t t =
+          static_cast<std::size_t>(ty) * static_cast<std::size_t>(job.tiles_x) + static_cast<std::size_t>(tx);
+      if (job.bins[t].empty()) {
+        job.touched.push_back(static_cast<std::uint32_t>(t));
       }
-    }
+      job.bins[t].push_back(static_cast<std::uint32_t>(i));
+    });
   }
   std::vector<std::pair<std::int64_t, std::uint32_t>> order;
   for (std::uint32_t t : job.touched) {

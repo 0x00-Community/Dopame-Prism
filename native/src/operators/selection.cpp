@@ -201,7 +201,7 @@ SelectionPtr translate_selection(const Mask &existing, int dx, int dy, ThreadPoo
     if (source.empty()) {
       return;
     }
-    if (complete(local) && source.w == kTileSize && source.h == kTileSize && source.x % kTileSize == 0 &&
+    if (complete_tile(local) && source.w == kTileSize && source.h == kTileSize && source.x % kTileSize == 0 &&
         source.y % kTileSize == 0) {
       out.set_tile(tx, ty, existing.tile_ptr(source.x / kTileSize, source.y / kTileSize));
       return;

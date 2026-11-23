@@ -2,6 +2,7 @@
 
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
+#include "editor/tile_grid.hpp"
 
 #include "editor/blend.hpp"
 #include "editor/sha256.hpp"
@@ -37,12 +38,6 @@ inline std::shared_ptr<MaskTile> new_mask_tile() {
   tile->bounds = {};
   return tile;
 }
-
-inline IRect local_of(const IRect &tile_rect, int tx, int ty) {
-  return {tile_rect.x - tx * kTileSize, tile_rect.y - ty * kTileSize, tile_rect.w, tile_rect.h};
-}
-
-inline bool complete(const IRect &local) { return local.w == kTileSize && local.h == kTileSize; }
 
 }
 

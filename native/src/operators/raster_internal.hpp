@@ -5,6 +5,7 @@
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -33,16 +34,9 @@ inline std::vector<TileSpan> spans_of(const Raster &raster, const IRect &rect) {
   if (r.empty()) {
     return out;
   }
-  int tx0 = r.x / kTileSize;
-  int ty0 = r.y / kTileSize;
-  int tx1 = (r.right() - 1) / kTileSize;
-  int ty1 = (r.bottom() - 1) / kTileSize;
-  out.reserve(static_cast<std::size_t>(tx1 - tx0 + 1) * static_cast<std::size_t>(ty1 - ty0 + 1));
-  for (int ty = ty0; ty <= ty1; ++ty) {
-    for (int tx = tx0; tx <= tx1; ++tx) {
-      out.push_back({tx, ty, intersect(raster.tile_rect(tx, ty), r)});
-    }
-  }
+  const TileRange tiles = tile_range(r);
+  out.reserve(tiles.count());
+  for_each_tile(tiles, [&](int tx, int ty) { out.push_back({tx, ty, intersect(raster.tile_rect(tx, ty), r)}); });
   return out;
 }
 

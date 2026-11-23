@@ -4,6 +4,7 @@
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -641,10 +642,6 @@ int first_eligible_row(const Tile &tile, const IRect &local, const MaskTile &m) 
   return -1;
 }
 
-IRect local_of(const IRect &abs, int tx, int ty) {
-  return {abs.x - tx * kTileSize, abs.y - ty * kTileSize, abs.w, abs.h};
-}
-
 struct Group {
   IRect local;
   std::vector<std::pair<int, int>> slots;
@@ -792,12 +789,9 @@ IRect apply_adjustment(Raster &raster, const AdjustParams &params, ThreadPool &p
   std::vector<Group> groups;
   std::vector<Partial> partials;
   bool any_partial_mask = false;
-  int tx0 = region.x / kTileSize;
-  int ty0 = region.y / kTileSize;
-  int tx1 = (region.right() - 1) / kTileSize;
-  int ty1 = (region.bottom() - 1) / kTileSize;
-  for (int ty = ty0; ty <= ty1; ++ty) {
-    for (int tx = tx0; tx <= tx1; ++tx) {
+  const TileRange tiles = tile_range(region);
+  for (int ty = tiles.ty0; ty <= tiles.ty1; ++ty) {
+    for (int tx = tiles.tx0; tx <= tiles.tx1; ++tx) {
       const Tile *t = raster.tile(tx, ty);
       if (!t || t->bounds.empty()) {
         continue;

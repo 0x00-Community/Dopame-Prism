@@ -7,6 +7,7 @@
 #include "editor/selection.hpp"
 #include "editor/selection_modify.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -448,20 +449,18 @@ void op_selection_quick(OpContext &c, const Json &op, const Json &args) {
   }
   Coverage coverage;
   coverage.grid = Mask(canvas.w, canvas.h);
-  for (int ty = roi.y / kTileSize; ty <= (roi.bottom() - 1) / kTileSize; ++ty) {
-    for (int tx = roi.x / kTileSize; tx <= (roi.right() - 1) / kTileSize; ++tx) {
-      const IRect tr = coverage.grid.tile_rect(tx, ty);
-      const IRect part = intersect(tr, roi);
-      auto tile = std::make_shared<MaskTile>();
-      std::memset(tile->px, 0, kMaskTilePixels);
-      for (int y = part.y; y < part.bottom(); ++y) {
-        std::memcpy(tile->px + static_cast<std::size_t>(y - tr.y) * kTileSize + static_cast<std::size_t>(part.x - tr.x),
-                    region.data() + static_cast<std::size_t>(y - roi.y) * w + static_cast<std::size_t>(part.x - roi.x),
-                    static_cast<std::size_t>(part.w));
-      }
-      coverage.grid.set_tile(tx, ty, finish_mask_tile(std::move(tile), {0, 0, tr.w, tr.h}));
+  for_each_tile(tile_range(roi), [&](int tx, int ty) {
+    const IRect tr = coverage.grid.tile_rect(tx, ty);
+    const IRect part = intersect(tr, roi);
+    auto tile = std::make_shared<MaskTile>();
+    std::memset(tile->px, 0, kMaskTilePixels);
+    for (int y = part.y; y < part.bottom(); ++y) {
+      std::memcpy(tile->px + static_cast<std::size_t>(y - tr.y) * kTileSize + static_cast<std::size_t>(part.x - tr.x),
+                  region.data() + static_cast<std::size_t>(y - roi.y) * w + static_cast<std::size_t>(part.x - roi.x),
+                  static_cast<std::size_t>(part.w));
     }
-  }
+    coverage.grid.set_tile(tx, ty, finish_mask_tile(std::move(tile), {0, 0, tr.w, tr.h}));
+  });
   c.state.selection = apply_coverage(selection_of(c.state), coverage, 0.0, mode, c.pool);
 }
 

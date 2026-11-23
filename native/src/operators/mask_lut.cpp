@@ -3,6 +3,7 @@
 #include "editor/adjust.hpp"
 #include "editor/blend.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include "layer_mask_internal.hpp"
 
@@ -89,16 +90,9 @@ IRect apply_mask_lut(LayerMask &mask, const IRect &region, const MaskLut &lut, c
   if (r.empty()) {
     return {};
   }
-  std::vector<std::pair<int, int>> list;
-  for (int ty = r.y / kTileSize; ty <= (r.bottom() - 1) / kTileSize; ++ty) {
-    for (int tx = r.x / kTileSize; tx <= (r.right() - 1) / kTileSize; ++tx) {
-      list.emplace_back(tx, ty);
-    }
-  }
-  std::vector<IRect> boxes(list.size());
-  pool.parallel_for(list.size(), [&](std::size_t i) {
-    const int tx = list[i].first;
-    const int ty = list[i].second;
+  const TileRange tiles = tile_range(r);
+  std::vector<IRect> boxes(tiles.count());
+  parallel_tiles(pool, tiles, [&](int tx, int ty, std::size_t i) {
     IRect sub = intersect(src.tile_rect(tx, ty), r);
     const MaskTile *k = nullptr;
     if (selection) {

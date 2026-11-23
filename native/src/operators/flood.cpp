@@ -2,6 +2,7 @@
 
 #include "editor/blend.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -174,10 +175,6 @@ void compute_tile(Flood &f, std::size_t index) {
   }
 }
 
-IRect local_rect(const IRect &sub, int tx, int ty) {
-  return {sub.x - tx * kTileSize, sub.y - ty * kTileSize, sub.w, sub.h};
-}
-
 bool seed_hits(const Seed &s, const IRect &l) {
   if (s.vertical) {
     return s.pos >= l.x && s.pos < l.right() && std::max(s.lo, l.y) <= std::min(s.hi, l.bottom() - 1);
@@ -287,7 +284,7 @@ void process_tile(Flood &f, std::size_t index, std::vector<Outgoing> &out) {
   int tx = static_cast<int>(index % static_cast<std::size_t>(f.tiles_x()));
   int ty = static_cast<int>(index / static_cast<std::size_t>(f.tiles_x()));
   if (t.kind == Kind::AllMatch) {
-    IRect l = local_rect(t.sub, tx, ty);
+    IRect l = local_of(t.sub, tx, ty);
     for (const Seed &sd : seeds) {
       if (seed_hits(sd, l)) {
         t.kind = Kind::AllFilled;
@@ -338,17 +335,7 @@ void run_contiguous(Flood &f, int x, int y, ThreadPool &pool) {
 }
 
 void run_global(Flood &f, ThreadPool &pool) {
-  int tx0 = f.region.x / kTileSize;
-  int ty0 = f.region.y / kTileSize;
-  int tx1 = (f.region.right() - 1) / kTileSize;
-  int ty1 = (f.region.bottom() - 1) / kTileSize;
-  std::vector<std::size_t> list;
-  for (int ty = ty0; ty <= ty1; ++ty) {
-    for (int tx = tx0; tx <= tx1; ++tx) {
-      list.push_back(f.index(tx, ty));
-    }
-  }
-  pool.parallel_for(list.size(), [&](std::size_t i) { compute_tile(f, list[i]); });
+  parallel_tiles(pool, tile_range(f.region), [&](int tx, int ty, std::size_t) { compute_tile(f, f.index(tx, ty)); });
 }
 
 struct Group {

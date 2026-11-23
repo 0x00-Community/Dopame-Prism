@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/layer_mask.hpp"
+#include "editor/tile_grid.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -8,10 +9,6 @@
 
 namespace editor {
 namespace mask_internal {
-
-inline IRect local_of(const IRect &r, int tx, int ty) { return {r.x - tx * kTileSize, r.y - ty * kTileSize, r.w, r.h}; }
-
-inline bool complete(const IRect &local) { return local.w == kTileSize && local.h == kTileSize; }
 
 inline std::shared_ptr<MaskTile> blank_tile(std::uint8_t value, const IRect &local) {
   auto tile = std::make_shared<MaskTile>();
@@ -34,8 +31,9 @@ inline bool any_stored(const Mask &grid, const IRect &rect) {
   if (r.empty()) {
     return false;
   }
-  for (int ty = r.y / kTileSize; ty <= (r.bottom() - 1) / kTileSize; ++ty) {
-    for (int tx = r.x / kTileSize; tx <= (r.right() - 1) / kTileSize; ++tx) {
+  const TileRange tiles = tile_range(r);
+  for (int ty = tiles.ty0; ty <= tiles.ty1; ++ty) {
+    for (int tx = tiles.tx0; tx <= tiles.tx1; ++tx) {
       if (grid.tile(tx, ty)) {
         return true;
       }

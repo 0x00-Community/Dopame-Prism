@@ -1,6 +1,7 @@
 #include "editor/mask_transform.hpp"
 
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include "layer_mask_internal.hpp"
 
@@ -16,8 +17,9 @@ namespace {
 
 int uniform_value(const Mask &grid, std::uint8_t value, const IRect &rect, bool with_default) {
   int same = with_default ? value : -2;
-  for (int ty = rect.y / kTileSize; ty <= (rect.bottom() - 1) / kTileSize; ++ty) {
-    for (int tx = rect.x / kTileSize; tx <= (rect.right() - 1) / kTileSize; ++tx) {
+  const TileRange tiles = tile_range(rect);
+  for (int ty = tiles.ty0; ty <= tiles.ty1; ++ty) {
+    for (int tx = tiles.tx0; tx <= tiles.tx1; ++tx) {
       const MaskTile *t = grid.tile(tx, ty);
       int v = t ? t->uniform : value;
       if (v < 0 || (same != -2 && v != same)) {
@@ -72,7 +74,7 @@ MaskPtr shift_mask(const Mask &src, std::uint8_t value, int width, int height, i
     if (source.empty()) {
       return;
     }
-    if (complete(local) && source.w == kTileSize && source.h == kTileSize && source.x % kTileSize == 0 &&
+    if (complete_tile(local) && source.w == kTileSize && source.h == kTileSize && source.x % kTileSize == 0 &&
         source.y % kTileSize == 0) {
       out.set_tile(tx, ty, src.tile_ptr(source.x / kTileSize, source.y / kTileSize));
       return;

@@ -2,6 +2,7 @@
 
 #include "editor/blend.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -587,12 +588,11 @@ Raster run_transform(Job &job, ThreadPool &pool) {
   if (region.empty()) {
     return out;
   }
-  const int tx0 = region.x / kTileSize;
-  const int ty0 = region.y / kTileSize;
-  const int tx1 = (region.right() - 1) / kTileSize;
-  const int ty1 = (region.bottom() - 1) / kTileSize;
-  const int ntx = tx1 - tx0 + 1;
-  std::vector<TilePtr> tiles(static_cast<std::size_t>(ntx) * static_cast<std::size_t>(ty1 - ty0 + 1));
+  const TileRange range = tile_range(region);
+  const int tx0 = range.tx0;
+  const int ty0 = range.ty0;
+  const int ntx = range.width();
+  std::vector<TilePtr> tiles(range.count());
   for (TilePtr &t : tiles) {
     t = make_zero_tile();
   }

@@ -2,6 +2,7 @@
 
 #include "editor/layer_mask.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -110,15 +111,8 @@ Raster rotate_raster(const Raster &src, Rotation r, ThreadPool &pool) {
   if (bounds.empty()) {
     return out;
   }
-  std::vector<std::pair<int, int>> list;
-  for (int ty = bounds.y / kTileSize; ty <= (bounds.bottom() - 1) / kTileSize; ++ty) {
-    for (int tx = bounds.x / kTileSize; tx <= (bounds.right() - 1) / kTileSize; ++tx) {
-      list.emplace_back(tx, ty);
-    }
-  }
-  pool.parallel_for(list.size(), [&](std::size_t i) {
-    const int tx = list[i].first;
-    const int ty = list[i].second;
+  const TileRange tiles = tile_range(bounds);
+  parallel_tiles(pool, tiles, [&](int tx, int ty, std::size_t) {
     const IRect part = intersect(out.tile_rect(tx, ty), bounds);
     if (part.empty()) {
       return;

@@ -4,6 +4,7 @@
 #include "editor/layer_mask.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -343,20 +344,9 @@ IRect run_gradient(const GradientParams &params, const IRect &canvas, ThreadPool
   job.grey_from = mask_grey(params.from[0], params.from[1], params.from[2]);
   job.grey_to = mask_grey(params.to[0], params.to[1], params.to[2]);
   job.opacity = params.opacity;
-  int tx0 = region.x / kTileSize;
-  int ty0 = region.y / kTileSize;
-  int tx1 = (region.right() - 1) / kTileSize;
-  int ty1 = (region.bottom() - 1) / kTileSize;
-  std::vector<std::pair<int, int>> list;
-  for (int ty = ty0; ty <= ty1; ++ty) {
-    for (int tx = tx0; tx <= tx1; ++tx) {
-      list.emplace_back(tx, ty);
-    }
-  }
-  std::vector<IRect> boxes(list.size());
-  pool.parallel_for(list.size(), [&](std::size_t i) {
-    int tx = list[i].first;
-    int ty = list[i].second;
+  const TileRange tiles = tile_range(region);
+  std::vector<IRect> boxes(tiles.count());
+  parallel_tiles(pool, tiles, [&](int tx, int ty, std::size_t i) {
     IRect sub = intersect(intersect({tx * kTileSize, ty * kTileSize, kTileSize, kTileSize}, canvas), region);
     const MaskTile *m = nullptr;
     if (mask) {

@@ -3,6 +3,7 @@
 #include "editor/blend.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include <cstring>
 #include <vector>
@@ -18,21 +19,19 @@ void gather_pixels(const Raster &raster, const IRect &rect, std::uint8_t *dst) {
   if (r.empty()) {
     return;
   }
-  for (int ty = r.y / kTileSize; ty <= (r.bottom() - 1) / kTileSize; ++ty) {
-    for (int tx = r.x / kTileSize; tx <= (r.right() - 1) / kTileSize; ++tx) {
-      const Tile *t = raster.tile(tx, ty);
-      if (!t) {
-        continue;
-      }
-      IRect part = intersect(r, raster.tile_rect(tx, ty));
-      for (int y = part.y; y < part.bottom(); ++y) {
-        std::memcpy(dst + static_cast<std::size_t>(y - rect.y) * stride + static_cast<std::size_t>(part.x - rect.x) * 4,
-                    t->px + static_cast<std::size_t>(y - ty * kTileSize) * kTileStride +
-                        static_cast<std::size_t>(part.x - tx * kTileSize) * 4,
-                    static_cast<std::size_t>(part.w) * 4);
-      }
+  for_each_tile(tile_range(r), [&](int tx, int ty) {
+    const Tile *t = raster.tile(tx, ty);
+    if (!t) {
+      return;
     }
-  }
+    IRect part = intersect(r, raster.tile_rect(tx, ty));
+    for (int y = part.y; y < part.bottom(); ++y) {
+      std::memcpy(dst + static_cast<std::size_t>(y - rect.y) * stride + static_cast<std::size_t>(part.x - rect.x) * 4,
+                  t->px + static_cast<std::size_t>(y - ty * kTileSize) * kTileStride +
+                      static_cast<std::size_t>(part.x - tx * kTileSize) * 4,
+                  static_cast<std::size_t>(part.w) * 4);
+    }
+  });
 }
 
 bool gather_coverage(const Mask &mask, const IRect &rect, std::uint8_t *dst) {
@@ -43,20 +42,18 @@ bool gather_coverage(const Mask &mask, const IRect &rect, std::uint8_t *dst) {
     return false;
   }
   bool any = false;
-  for (int ty = r.y / kTileSize; ty <= (r.bottom() - 1) / kTileSize; ++ty) {
-    for (int tx = r.x / kTileSize; tx <= (r.right() - 1) / kTileSize; ++tx) {
-      const MaskTile *t = mask.tile(tx, ty);
-      if (!t) {
-        continue;
-      }
-      any = true;
-      IRect part = intersect(r, mask.tile_rect(tx, ty));
-      for (int y = part.y; y < part.bottom(); ++y) {
-        std::memcpy(dst + static_cast<std::size_t>(y - rect.y) * stride + static_cast<std::size_t>(part.x - rect.x),
-                    mask_row(*t, part.x - tx * kTileSize, y - ty * kTileSize), static_cast<std::size_t>(part.w));
-      }
+  for_each_tile(tile_range(r), [&](int tx, int ty) {
+    const MaskTile *t = mask.tile(tx, ty);
+    if (!t) {
+      return;
     }
-  }
+    any = true;
+    IRect part = intersect(r, mask.tile_rect(tx, ty));
+    for (int y = part.y; y < part.bottom(); ++y) {
+      std::memcpy(dst + static_cast<std::size_t>(y - rect.y) * stride + static_cast<std::size_t>(part.x - rect.x),
+                  mask_row(*t, part.x - tx * kTileSize, y - ty * kTileSize), static_cast<std::size_t>(part.w));
+    }
+  });
   return any;
 }
 
@@ -173,16 +170,9 @@ IRect move_pixels(Raster &raster, const Mask &selection, int dx, int dy, const R
       job.fill[c] = unorm8((*fill)[static_cast<std::size_t>(c)]);
     }
   }
-  std::vector<std::pair<int, int>> list;
-  for (int ty = region.y / kTileSize; ty <= (region.bottom() - 1) / kTileSize; ++ty) {
-    for (int tx = region.x / kTileSize; tx <= (region.right() - 1) / kTileSize; ++tx) {
-      list.emplace_back(tx, ty);
-    }
-  }
-  std::vector<std::uint8_t> touched(list.size(), 0);
-  pool.parallel_for(list.size(), [&](std::size_t i) {
-    const int tx = list[i].first;
-    const int ty = list[i].second;
+  const TileRange tiles = tile_range(region);
+  std::vector<std::uint8_t> touched(tiles.count(), 0);
+  parallel_tiles(pool, tiles, [&](int tx, int ty, std::size_t i) {
     IRect sub = intersect(raster.tile_rect(tx, ty), region);
     if (!sub.empty() && move_tile(job, raster, tx, ty, sub)) {
       touched[i] = 1;

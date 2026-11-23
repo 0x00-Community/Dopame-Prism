@@ -12,6 +12,7 @@
 #include "editor/shape_args.hpp"
 #include "editor/style_args.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/tile_grid.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -204,8 +205,6 @@ std::map<std::string, PackEntry> index_pack(const std::uint8_t *data, std::size_
   }
   return index;
 }
-
-IRect local_of(const IRect &r, int tx, int ty) { return {r.x - tx * kTileSize, r.y - ty * kTileSize, r.w, r.h}; }
 
 std::uint64_t numeric_id(const std::string &id, char prefix) {
   if (id.size() < 2 || id[0] != prefix) {
