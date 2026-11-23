@@ -202,3 +202,22 @@ TEST(canvas_trim_based_on_corner_and_sides) {
   CHECK(!env.commit(doc2, 2, Json::array({{{"op", "canvas.trim"}, {"args", {{"based_on", "transparent"}}}}})).ok() ||
         env.snapshot(doc2)["width"].get<int>() == 54);
 }
+
+TEST(composite_histogram_counts_visible_pixels) {
+  Env env;
+  Json snap = env.create(40, 30);
+  const std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {255, 0, 0, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 10}, {"h", 30}}}}}};
+  REQUIRE(env.commit(doc, 0, Json::array({fill})).ok());
+  Call h = env.call("composite.histogram", {{"document_id", doc}});
+  REQUIRE(h.ok());
+  const Json &r = h.result();
+  CHECK_EQ(r["r"][255].get<int>(), 40 * 30);
+  CHECK_EQ(r["g"][0].get<int>(), 300);
+  CHECK_EQ(r["g"][255].get<int>(), 900);
+  CHECK_EQ(r["l"][255].get<int>(), 900);
+  CHECK_EQ(r["l"][76].get<int>(), 300);
+}

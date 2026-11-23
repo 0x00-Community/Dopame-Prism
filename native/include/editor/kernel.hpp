@@ -38,6 +38,7 @@ public:
   Reply export_asset(const Json &payload);
   Reply layer_read(const Json &payload);
   Reply composite_read(const Json &payload);
+  Reply composite_histogram(const Json &payload);
   Reply layer_thumbnail(const Json &payload);
   Reply selection_read(const Json &payload);
   Reply mask_read(const Json &payload);

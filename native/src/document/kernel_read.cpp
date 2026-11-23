@@ -15,7 +15,9 @@
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <sys/stat.h>
@@ -107,6 +109,54 @@ Reply Kernel::layer_read(const Json &payload) {
   result["generation"] = layer.generation;
   result["level"] = level;
   return {std::move(result), std::move(blob)};
+}
+
+Reply Kernel::composite_histogram(const Json &payload) {
+  Document &doc = document_for(payload);
+  const int w = doc.state.width;
+  const int h = doc.state.height;
+  constexpr int kBand = 512;
+  constexpr int kChunkRows = 16;
+  const int bands = (h + kBand - 1) / kBand;
+  const std::vector<CompositeLayer> layers = visible_layers(doc);
+  std::vector<std::array<std::uint32_t, 1024>> bins;
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * kBand * 4);
+  for (int b = 0; b < bands; ++b) {
+    const IRect band{0, b * kBand, w, std::min(kBand, h - b * kBand)};
+    composite_region(layers, band, px.data(), static_cast<std::size_t>(band.w) * 4, pool_);
+    const int chunks = (band.h + kChunkRows - 1) / kChunkRows;
+    const std::size_t base = bins.size();
+    bins.resize(base + static_cast<std::size_t>(chunks));
+    pool_.parallel_for(static_cast<std::size_t>(chunks), [&](std::size_t c) {
+      std::array<std::uint32_t, 1024> &bin = bins[base + c];
+      bin.fill(0);
+      const std::size_t from = c * kChunkRows * static_cast<std::size_t>(band.w) * 4;
+      const std::size_t to =
+          std::min<std::size_t>(static_cast<std::size_t>(band.h) * static_cast<std::size_t>(band.w) * 4,
+                                (c + 1) * kChunkRows * static_cast<std::size_t>(band.w) * 4);
+      for (std::size_t i = from; i < to; i += 4) {
+        if (px[i + 3] == 0) {
+          continue;
+        }
+        ++bin[px[i]];
+        ++bin[256 + px[i + 1]];
+        ++bin[512 + px[i + 2]];
+        const int l = (299 * px[i] + 587 * px[i + 1] + 114 * px[i + 2] + 500) / 1000;
+        ++bin[768 + static_cast<std::size_t>(l)];
+      }
+    });
+  }
+  std::array<std::uint32_t, 1024> total{};
+  for (const auto &bin : bins) {
+    for (std::size_t i = 0; i < total.size(); ++i) {
+      total[i] += bin[i];
+    }
+  }
+  const auto slice = [&](std::size_t from) {
+    return Json(std::vector<std::uint32_t>(total.begin() + static_cast<std::ptrdiff_t>(from),
+                                           total.begin() + static_cast<std::ptrdiff_t>(from + 256)));
+  };
+  return {Json{{"r", slice(0)}, {"g", slice(256)}, {"b", slice(512)}, {"l", slice(768)}}, {}};
 }
 
 Reply Kernel::composite_read(const Json &payload) {

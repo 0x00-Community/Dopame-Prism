@@ -15,7 +15,6 @@ const CHANNELS: readonly { id: Channel; label: string }[] = [
 
 type Bins = { r: Uint32Array; g: Uint32Array; b: Uint32Array; l: Uint32Array; level: number }
 
-const MAX_PIXELS = 1 << 20
 
 export function HistogramPanel() {
   const doc = useDoc()
@@ -28,25 +27,9 @@ export function HistogramPanel() {
     if (!doc) return
     let cancelled = false
     const timer = setTimeout(async () => {
-      const { width, height } = doc.snapshot
-      let level = 0
-      while ((width * height) / 4 ** level > MAX_PIXELS && level < 4) level++
-      const lw = Math.ceil(width / 2 ** level)
-      const lh = Math.ceil(height / 2 ** level)
-      const px = await doc.readComposite({ x: 0, y: 0, w: lw, h: lh }, level)
+      const h = await doc.histogram()
       if (cancelled) return
-      const r = new Uint32Array(256)
-      const g = new Uint32Array(256)
-      const b = new Uint32Array(256)
-      const l = new Uint32Array(256)
-      for (let i = 0; i + 3 < px.length; i += 4) {
-        if (px[i + 3] === 0) continue
-        r[px[i]!]!++
-        g[px[i + 1]!]!++
-        b[px[i + 2]!]!++
-        l[Math.round(0.299 * px[i]! + 0.587 * px[i + 1]! + 0.114 * px[i + 2]!)]!++
-      }
-      setBins({ r, g, b, l, level })
+      setBins({ r: Uint32Array.from(h.r), g: Uint32Array.from(h.g), b: Uint32Array.from(h.b), l: Uint32Array.from(h.l), level: 0 })
     }, 400)
     return () => {
       cancelled = true

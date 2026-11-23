@@ -681,6 +681,11 @@ export class DocumentSession {
     return reply.bin
   }
 
+  async histogram(): Promise<{ r: number[]; g: number[]; b: number[]; l: number[] }> {
+    const reply = await call<{ r: number[]; g: number[]; b: number[]; l: number[] }>('composite.histogram', { document_id: this.id })
+    return reply.result
+  }
+
   async sampleComposite(x: number, y: number): Promise<Uint8Array> {
     const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect: { x, y, w: 1, h: 1 } })
     return reply.bin
