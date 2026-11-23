@@ -1114,6 +1114,26 @@ export function MedianDialog() {
   )
 }
 
+// Filter > Stylize > Wind (protocol §5.11): bright pixels streak downwind.
+export function WindDialog() {
+  const [method, setMethod] = useState<'wind' | 'blast'>('wind')
+  const [from, setFrom] = useState<'left' | 'right'>('right')
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'wind', radius: 1, windMethod: method, windFrom: from }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Wind" preview={preview} setPreview={setPreview} ok={ok}>
+      <span className="muted">Method</span>
+      <Check label="Wind" checked={method === 'wind'} onChange={() => setMethod('wind')} />
+      <Check label="Blast" checked={method === 'blast'} onChange={() => setMethod('blast')} />
+      <span className="muted">Direction</span>
+      <Check label="From the Right" checked={from === 'right'} onChange={() => setFrom('right')} />
+      <Check label="From the Left" checked={from === 'left'} onChange={() => setFrom('left')} />
+    </FilterDialog>
+  )
+}
+
 // Filter > Pixelate > Crystallize / Pointillize (protocol §5.11): cells of Cell Size;
 // Pointillize paints the gaps between its dots with the background colour.
 function CellFilterDialog({ kind, title, initial }: { kind: 'crystallize' | 'pointillize'; title: string; initial: number }) {

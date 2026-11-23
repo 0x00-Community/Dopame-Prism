@@ -1357,6 +1357,30 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
     return;
   }
+  if (F.kind == 27u || F.kind == 28u) {
+    // Diffuse / Wind: the worker's apply_diffuse_wind (exact at level 0).
+    let n = f32(1u << F.outLevel);
+    let lim = vec2<i32>(ceil(vec2<f32>(weights[select(0, 2, F.kind == 28u)], weights[select(1, 3, F.kind == 28u)]) / n)) - vec2<i32>(1);
+    var o = vec4<f32>(0.0);
+    if (F.kind == 27u) {
+      let h = pcgHash(u32(p.x) + pcgHash(u32(p.y) + 0x2545f491u));
+      let off = vec2<i32>(i32(h % 3u) - 1, i32((h / 3u) % 3u) - 1);
+      o = round(layerAt(F.slot, F.outLevel, clamp(p + off, vec2<i32>(0), lim)) * 255.0);
+    } else {
+      let dir = i32(weights[1]);
+      let u = f32(pcgHash(u32(p.y) + 0x51ed270bu) >> 8u) / 16777216.0;
+      let len = i32(round(weights[0] * (0.5 + u * 0.5)));
+      o = round(layerAt(F.slot, F.outLevel, p) * 255.0);
+      for (var k = 1; k <= len; k++) {
+        let s = round(layerAt(F.slot, F.outLevel, clamp(p - vec2<i32>(dir * k, 0), vec2<i32>(0), lim)) * 255.0);
+        o = max(o, s - vec4<f32>(f32(k) * 255.0 / f32(len + 1)));
+      }
+      o = floor(o + vec4<f32>(0.5));
+    }
+    let m = o / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(m, vec4<f32>(0.0), m.a == 0.0));
+    return;
+  }
   if (F.kind == 26u) {
     // Median: per channel the middle of the (2r+1)^2 window on level F.level, found by
     // a binary search over the 8-bit value (count of samples at or below it).

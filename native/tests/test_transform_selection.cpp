@@ -1490,3 +1490,48 @@ TEST(median_removes_specks_and_matches_a_sort) {
   CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "median"}, {"radius", 0}})}).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(diffuse_and_wind) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 0, 0, 0, 0, 0, kW, kH), fill(bg, 255, 255, 255, 40, 0, 4, kH)}).ok());
+  const std::vector<std::uint8_t> base = env.read_layer(d.id, bg);
+  auto px = [](const std::vector<std::uint8_t> &v, int x, int y) {
+    return int(v[(static_cast<std::size_t>(y) * kW + x) * 4]);
+  };
+  // Wind from the left: the white bar streaks to the right only, fading.
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "wind"}, {"method", "wind"}, {"direction", "left"}})}).ok());
+  std::vector<std::uint8_t> w = env.read_layer(d.id, bg);
+  CHECK_EQ(px(w, 38, 10), 0);
+  CHECK(px(w, 44, 10) > 100);
+  CHECK(px(w, 44, 10) > px(w, 46, 10));
+  CHECK_EQ(px(w, 60, 10), 0);
+  d.undo();
+  // Blast from the right: longer streaks to the left.
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "wind"}, {"method", "blast"}, {"direction", "right"}})}).ok());
+  w = env.read_layer(d.id, bg);
+  CHECK(px(w, 34, 10) > 0 || px(w, 34, 11) > 0);
+  CHECK_EQ(px(w, 45, 10), 0);
+  d.undo();
+  // Diffuse: every pixel is one of its 3x3 neighbours; the bar's edges become ragged.
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "diffuse"}})}).ok());
+  w = env.read_layer(d.id, bg);
+  bool neighbour = true;
+  int changed = 0;
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      bool found = false;
+      for (int j = -1; j <= 1 && !found; ++j) {
+        for (int i = -1; i <= 1 && !found; ++i) {
+          found = px(w, x, y) == px(base, std::clamp(x + i, 0, kW - 1), std::clamp(y + j, 0, kH - 1));
+        }
+      }
+      neighbour = neighbour && found;
+      changed += px(w, x, y) != px(base, x, y);
+    }
+  }
+  CHECK(neighbour);
+  CHECK(changed > kH); // both edges of the bar move in places
+}

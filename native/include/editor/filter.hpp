@@ -42,7 +42,9 @@ enum class FilterKind : std::uint8_t {
   Sharpen,
   SharpenMore,
   Average,
-  Median
+  Median,
+  Diffuse,
+  Wind
 };
 
 struct FilterParams {
@@ -74,7 +76,8 @@ struct FilterParams {
   // sine, 1 triangle, 2 square). ZigZag: `amount` (-1..1), `distance` the ridges,
   // `angle` the style (0 around centre, 1 out from centre, 2 pond ripples).
   // Crystallize / Pointillize: `distance` the cell size; Pointillize paints the gaps
-  // with `background`.
+  // with `background`. Wind: `distance` the longest streak (8 Wind, 24 Blast), `angle`
+  // +1 from the left (streaks run right) or -1 from the right.
 };
 
 // Clouds' value at the pixel centre (x + 0.5, y + 0.5), 0..1, in float as the page's

@@ -696,13 +696,22 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
                                       "high_pass, minimum, maximum, emboss, find_edges, twirl, pinch, spherize, "
                                       "polar, ripple, wave, zigzag, clouds, difference_clouds, mosaic, "
                                       "solarize, crystallize, pointillize, blur, blur_more, sharpen, "
-                                      "sharpen_more, average or median");
+                                      "sharpen_more, average, median, diffuse or wind");
   }
   if (p.kind == FilterKind::Mosaic) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
   }
   if (p.kind == FilterKind::Median) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
+  }
+  if (p.kind == FilterKind::Wind) {
+    const std::string method = get_string_or(args, "method", "wind");
+    const std::string from = get_string_or(args, "direction", "right");
+    if ((method != "wind" && method != "blast") || (from != "left" && from != "right")) {
+      fail(StatusCode::InvalidArgument, "method must be wind or blast and direction left or right");
+    }
+    p.distance = method == "wind" ? 8 : 24;
+    p.angle = from == "left" ? 1.0 : -1.0;
   }
   if (p.kind == FilterKind::Crystallize || p.kind == FilterKind::Pointillize) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 3, 300));
@@ -714,7 +723,7 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   if (p.kind == FilterKind::Mosaic || p.kind == FilterKind::Solarize || p.kind == FilterKind::Crystallize ||
       p.kind == FilterKind::Pointillize || p.kind == FilterKind::Blur || p.kind == FilterKind::BlurMore ||
       p.kind == FilterKind::Sharpen || p.kind == FilterKind::SharpenMore || p.kind == FilterKind::Average ||
-      p.kind == FilterKind::Median) {
+      p.kind == FilterKind::Median || p.kind == FilterKind::Diffuse || p.kind == FilterKind::Wind) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds) {
     p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
     const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");

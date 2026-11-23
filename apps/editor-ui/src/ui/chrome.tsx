@@ -351,9 +351,11 @@ function menus(): Array<[string, MenuEntry[]]> {
           label: 'Stylize',
           disabled: !hasDoc,
           items: [
+            { label: 'Diffuse', run: () => actions.applyFilterNow({ kind: 'diffuse', radius: 1 }), disabled: !hasDoc },
             { label: 'Emboss…', run: () => store.set({ dialog: 'emboss' }), disabled: !hasDoc },
             { label: 'Find Edges', run: () => actions.applyFilter({ kind: 'find_edges', radius: 1 }), disabled: !hasDoc },
             { label: 'Solarize', run: () => actions.applyFilterNow({ kind: 'solarize', radius: 1 }), disabled: !hasDoc },
+            { label: 'Wind…', run: () => store.set({ dialog: 'wind' }), disabled: !hasDoc },
           ],
         },
         {
