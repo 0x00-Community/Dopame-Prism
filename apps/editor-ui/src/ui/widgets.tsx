@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { store, useApp } from '../core/store.ts'
+import { dragSession } from './drag.ts'
 
 const GLYPHS = {
   move: 0xe121,
@@ -112,6 +113,8 @@ export function Slider({
   width?: number
 }) {
   const track = useRef<HTMLDivElement>(null)
+  const drag = useRef<(() => void) | null>(null)
+  useEffect(() => () => drag.current?.(), [])
   const latest = useRef(value)
   latest.current = value
   // The typed text lives in a ref too: Escape clears it and then blurs, and the
@@ -159,14 +162,14 @@ export function Slider({
         ref={track}
         onPointerDown={(e) => {
           set(e.clientX)
-          const move = (ev: PointerEvent) => set(ev.clientX)
-          const up = () => {
-            window.removeEventListener('pointermove', move)
-            window.removeEventListener('pointerup', up)
-            onCommit?.(latest.current)
-          }
-          window.addEventListener('pointermove', move)
-          window.addEventListener('pointerup', up)
+          drag.current?.()
+          drag.current = dragSession(
+            (ev) => set(ev.clientX),
+            () => {
+              drag.current = null
+              onCommit?.(latest.current)
+            },
+          )
         }}
       >
         <div className="slider-rail">

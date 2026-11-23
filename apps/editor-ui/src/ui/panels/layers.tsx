@@ -11,6 +11,7 @@ import { PathsPage } from './paths.tsx'
 import { ChannelsPage } from './channels.tsx'
 import { LayerMenu, PopupMenu } from './menu.tsx'
 import { LayerThumb } from './thumb.tsx'
+import { dragSession } from '../drag.ts'
 
 // The base of a clipping group: the next sibling up is clipped (Photoshop underlines it).
 function isClipBase(nodes: readonly LayerNode[], node: LayerNode): boolean {
@@ -197,16 +198,13 @@ export function LayersPanel() {
                   setDragging(at ? { id: node.id, over: at.row.node.id, zone: at.zone } : null)
                 }
                 const up = (ev: PointerEvent) => {
-                  window.removeEventListener('pointermove', move)
-                  window.removeEventListener('pointerup', up)
                   setDragging(null)
-                  if (Math.abs(ev.clientY - startY) < 4) return
+                  if (ev.type === 'pointercancel' || Math.abs(ev.clientY - startY) < 4) return
                   const at = dropAt(ev.clientX, ev.clientY)
                   const plan = at && planDrop(doc!.layers, node.id, at.row, at.zone, collapsed)
                   if (plan) actions.moveLayer(node.id, plan.parent, plan.index)
                 }
-                window.addEventListener('pointermove', move)
-                window.addEventListener('pointerup', up)
+                dragSession(move, up)
               }}
               onDoubleClick={() => setEditing(node.id)}
               onContextMenu={(e) => {

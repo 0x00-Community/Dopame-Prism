@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
 import { addGuide } from '../core/guides.ts'
 import { store, useDoc } from '../core/store.ts'
+import { dragSession } from './drag.ts'
 
 export const RULER = 16
 const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]
@@ -98,17 +99,15 @@ export function Rulers({ point }: { point: { x: number; y: number } | null }) {
         : Math.round(((ev.clientX - box.left) * dpr - doc.view.panX) / (doc.view.zoom * dpr))
     const move = (ev: PointerEvent) => store.set({ guideDrag: { axis, pos: at(ev) } })
     const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
       store.set({ guideDrag: null })
+      if (ev.type === 'pointercancel' || doc.closed) return
       const past = axis === 'h' ? ev.clientY - box.top > RULER : ev.clientX - box.left > RULER
       if (past) {
         addGuide(doc, axis, at(ev))
         store.set({ showGuides: true })
       }
     }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
+    dragSession(move, up)
     move(e.nativeEvent)
   }
   return (

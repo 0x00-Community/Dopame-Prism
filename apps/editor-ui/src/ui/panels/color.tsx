@@ -3,6 +3,7 @@ import { store, useApp } from '../../core/store.ts'
 import { hsvToRgb, rgbToHex, rgbToHsv } from '../../core/color.ts'
 import type { Rgb } from '../../core/types.ts'
 import { Icon, ImageCanvas, Panel } from '../widgets.tsx'
+import { dragSession } from '../drag.ts'
 
 const FIELD_W = 216
 const FIELD_H = 96
@@ -47,13 +48,7 @@ function drag(el: HTMLElement | null, first: PointerEvent | React.PointerEvent, 
   const at = (e: { clientX: number; clientY: number }) =>
     apply(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)), Math.min(1, Math.max(0, (e.clientY - box.top) / box.height)))
   at(first)
-  const move = (e: PointerEvent) => at(e)
-  const up = () => {
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', up)
-  }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', up)
+  dragSession(at, () => undefined)
 }
 
 export function ColorPanel() {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Adjustment } from '../core/types.ts'
 import { Check, Dropdown, Field, Slider } from './widgets.tsx'
+import { dragSession } from './drag.ts'
 
 // The controls of each adjustment kind, shared by the Image > Adjustments dialogs
 // (destructive) and the Properties panel of an adjustment layer. `onChange` fires on
@@ -191,13 +192,7 @@ function CurveGraph({
           list = list.map((p, i) => (i === index ? [cx, Math.max(0, Math.min(255, my))] : p))
           onChange(list)
         }
-        const up = () => {
-          window.removeEventListener('pointermove', move)
-          window.removeEventListener('pointerup', up)
-          onCommit?.(list)
-        }
-        window.addEventListener('pointermove', move)
-        window.addEventListener('pointerup', up)
+        dragSession(move, () => onCommit?.(list))
       }}
     />
   )
