@@ -52,8 +52,29 @@ function trackingPx(spec: TextSpec, scale: number): number {
   return ((spec.tracking ?? 0) / 1000) * spec.size * scale
 }
 
+let spacing: boolean | null = null
+
+export function canvasSpacing(): boolean {
+  if (spacing !== null) return spacing
+  const c = document.createElement('canvas').getContext('2d')
+  let ok = !!c && 'letterSpacing' in c && 'wordSpacing' in c
+  if (ok && c) {
+    c.font = '20px sans-serif'
+    const plain = c.measureText('ab').width
+    c.letterSpacing = '10px'
+    ok = c.letterSpacing === '10px' && Math.abs(c.measureText('ab').width - plain - 20) < 0.5
+  }
+  spacing = ok
+  return ok
+}
+
 function measureWith(ctx: CanvasRenderingContext2D, text: string, track: number): number {
-  return text.length === 0 ? 0 : ctx.measureText(text).width + track * text.length
+  if (text.length === 0) return 0
+  if (track === 0 || !canvasSpacing()) return ctx.measureText(text).width + track * text.length
+  ctx.letterSpacing = `${track}px`
+  const width = ctx.measureText(text).width
+  ctx.letterSpacing = '0px'
+  return width
 }
 
 function wrap(ctx: CanvasRenderingContext2D, paragraph: string, start: number, max: number, track: number): Array<{ text: string; start: number; last: boolean }> {
@@ -167,6 +188,12 @@ export function drawText(ctx: CanvasRenderingContext2D, spec: TextSpec, l: TextL
   ctx.textAlign = 'left'
   for (const line of l.lines) {
     if (track === 0 && line.gap === 0) {
+      ctx.fillText(line.text, line.x + ox, line.baseline + oy)
+      continue
+    }
+    if (canvasSpacing()) {
+      ctx.letterSpacing = `${track}px`
+      ctx.wordSpacing = `${line.gap}px`
       ctx.fillText(line.text, line.x + ox, line.baseline + oy)
       continue
     }

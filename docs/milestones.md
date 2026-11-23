@@ -58,6 +58,13 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 102a：字距用 canvas `letterSpacing`**：运行时 O14（`acdev-os-29c2d7a-759e3ec`）给 2D canvas 加上 `letterSpacing` / `wordSpacing` 后，`tools/text.ts` 先做特性检测（属性存在、读回 "10px"、"ab" 宽度正好多 20 px），支持时整行用 `letterSpacing` 量宽和绘制，两端对齐的额外间距用 `wordSpacing`；不支持（旧运行时）仍逐字绘制。整行绘制保留了字偶距（AV、To），量宽与绘制来自同一次排版。
+
+| 检查（新运行时，界面截图 `docs/measurements/2026-11-24_letter-spacing.png`） | 结果 |
+|---|---|
+| 特性检测 | 新运行时 true；`5940404-72c1cf0` 上 false（O14 报告） |
+| 段落文字，字距 100，两端对齐 | 行宽撑满文本框，提交后的图层与编辑时的覆盖层换行、字位一致；历史 “Type Layer” |
+
 **里程碑 102：变形（Warp）**：Edit ▸ Transform ▸ Warp。PS 式网格：角点、方向线手柄、网格内拖动；选项栏 Warp 样式 Custom / Arc / Bulge / Flag 与 Bend。GPU 预览逐像素对双三次曲面求逆，提交 `layer.warp`（16 个控制点）由 Worker 用同样的求逆在全分辨率上重采样（protocol §5.5.1、native §6.48）。
 
 | 检查 | 结果 |
