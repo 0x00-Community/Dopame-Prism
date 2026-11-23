@@ -20,7 +20,10 @@ add_library(editor_core STATIC
   src/assets/tile_store.cpp
   src/assets/sha256.cpp
   src/assets/png_codec.cpp
-  src/assets/psd_codec.cpp
+  src/assets/psd_read.cpp
+  src/assets/psd_rle.cpp
+  src/assets/psd_text.cpp
+  src/assets/psd_write.cpp
   src/assets/image_codec.cpp
   src/assets/mapped_file.cpp
   src/assets/asset_store.cpp
