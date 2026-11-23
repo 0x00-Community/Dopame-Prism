@@ -144,6 +144,10 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::Mosaic;
   } else if (name == "solarize") {
     kind = FilterKind::Solarize;
+  } else if (name == "wave") {
+    kind = FilterKind::Wave;
+  } else if (name == "zigzag") {
+    kind = FilterKind::ZigZag;
   } else {
     return false;
   }
@@ -575,6 +579,46 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
     sy = py + amp * std::sin(2.0f * kPi * px / lambda);
     break;
   }
+  case FilterKind::Wave: {
+    const float lambda = static_cast<float>(std::max(1, params.distance));
+    const float amp = static_cast<float>(params.amount);
+    const int type = static_cast<int>(params.angle);
+    auto wave = [&](float t) {
+      if (type == 1) {
+        const float f = t + 0.25f - std::floor(t + 0.25f);
+        return 1.0f - 4.0f * std::fabs(f - 0.5f);
+      }
+      const float s = std::sin(2.0f * kPi * t);
+      return type == 2 ? (s >= 0.0f ? 1.0f : -1.0f) : s;
+    };
+    sx = px + amp * wave(py / lambda);
+    sy = py + amp * wave(px / lambda);
+    break;
+  }
+  case FilterKind::ZigZag: {
+    if (d < 1.0f && d > 0.0f) {
+      const float a = static_cast<float>(params.amount);
+      const float w = std::sin(2.0f * kPi * static_cast<float>(params.distance) * d) * (1.0f - d);
+      const int style = static_cast<int>(params.angle);
+      float su = u;
+      float sv = v;
+      if (style != 0) {
+        const float f = (d + a * 0.1f * w) / d;
+        su *= f;
+        sv *= f;
+      }
+      if (style != 1) {
+        const float t = a * kPi * 0.25f * w;
+        const float ru = su * std::cos(t) - sv * std::sin(t);
+        const float rv = su * std::sin(t) + sv * std::cos(t);
+        su = ru;
+        sv = rv;
+      }
+      sx = cx + su * hw;
+      sy = cy + sv * hh;
+    }
+    break;
+  }
   default:
     break;
   }
@@ -877,7 +921,8 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
     return apply_extreme(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::Twirl || params.kind == FilterKind::Pinch || params.kind == FilterKind::Spherize ||
-      params.kind == FilterKind::Polar || params.kind == FilterKind::Ripple) {
+      params.kind == FilterKind::Polar || params.kind == FilterKind::Ripple || params.kind == FilterKind::Wave ||
+      params.kind == FilterKind::ZigZag) {
     return apply_distort(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::Clouds || params.kind == FilterKind::DifferenceClouds) {

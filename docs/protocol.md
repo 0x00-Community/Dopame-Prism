@@ -232,7 +232,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `selection.from_path` | — (document) | `{path_id, mode?: "replace", feather?: 0, antialias?: true}` (Make Selection / Cmd-Enter) §5.16 | — |
 | `path.fill` | layer | `{path_id, color: [r,g,b,a]}` fills the path's area (the selection is not used) §5.16 | — |
 | `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
-| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur" \| "high_pass" \| "minimum" \| "maximum" \| "emboss" \| "find_edges" \| "twirl" \| "pinch" \| "spherize" \| "polar" \| "ripple" \| "clouds" \| "difference_clouds" \| "mosaic" \| "solarize", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?, height?, mode?, wavelength?, foreground?, background?, cell?}` §5.11 | — |
+| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur" \| "high_pass" \| "minimum" \| "maximum" \| "emboss" \| "find_edges" \| "twirl" \| "pinch" \| "spherize" \| "polar" \| "ripple" \| "clouds" \| "difference_clouds" \| "mosaic" \| "solarize" \| "wave" \| "zigzag", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?, height?, mode?, wavelength?, foreground?, background?, cell?, amplitude?, type?, ridges?, style?}` §5.11 | — |
 | `mask.add` | layer or group | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
 | `mask.delete` | layer | `{}` | — |
 | `mask.apply` | layer | `{}` multiplies the layer's alpha by the mask, then deletes the mask | — |
@@ -455,6 +455,8 @@ Destructive Filter menu commands on the target layer's pixels.
 | `pinch`, `spherize` | `amount: −1..1` (Photoshop's Amount / 100) |
 | `polar` | `mode: "rect_to_polar" \| "polar_to_rect"` (default `rect_to_polar`) |
 | `mosaic` | `cell: 2..200` integer px |
+| `wave` | `wavelength: 1..999`, `amplitude: 0..999` integer px, `type: "sine" \| "triangle" \| "square"` (default sine) |
+| `zigzag` | `amount: −1..1` (Amount / 100), `ridges: 0..20` integer, `style: "around_center" \| "out_from_center" \| "pond_ripples"` (default pond_ripples) |
 | `solarize` | — |
 | `clouds`, `difference_clouds` | `seed: 0..2³²−1`, `foreground: [r,g,b]`, `background: [r,g,b]` (required) |
 | `ripple` | `amount: −2..2` (Amount / 100), `wavelength: 2..1000` integer px (Photoshop's Size: Small 8, Medium 16, Large 32) |
@@ -465,6 +467,8 @@ Destructive Filter menu commands on the target layer's pixels.
 - Spherize (`0 < d < 1`): scale by `d^e / d`, `e = 1 + amount` (amount ≥ 0) or `1 / (1 − amount)`.
 - Polar, rect → polar: `t = atan2(u, −v) / 2π` (wrapped to 0..1), `s = (B.x + t · B.w, B.y + d · B.h)`; polar → rect: `t = (p.x − B.x)/B.w`, `r = (p.y − B.y)/B.h`, `s = c + (r · sin 2πt · hw, −r · cos 2πt · hh)`.
 - Ripple (`λ` = wavelength, `A = amount · λ / 4`): `s = (p.x + A · sin(2π p.y / λ), p.y + A · sin(2π p.x / λ))`.
+- Wave (`λ`, amplitude `A`): `s = (p.x + A · w(p.y / λ), p.y + A · w(p.x / λ))`, `w(t)` = `sin 2πt` (sine), `1 − 4 |fract(t + 1/4) − 1/2|` (triangle), `sign(sin 2πt)` with `sign(0) = 1` (square).
+- ZigZag (`0 < d < 1`, `w = sin(2π · ridges · d) · (1 − d)`): out from centre scales `(u, v)` by `(d + 0.1 · amount · w) / d`; around centre rotates it by `amount · π/4 · w`; pond ripples does both, scaling first.
 
 Pixels where the map leaves `p` in place are unchanged.
 

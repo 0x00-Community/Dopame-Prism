@@ -32,7 +32,9 @@ enum class FilterKind : std::uint8_t {
   Clouds,
   DifferenceClouds,
   Mosaic,
-  Solarize
+  Solarize,
+  Wave,
+  ZigZag
 };
 
 struct FilterParams {
@@ -60,6 +62,9 @@ struct FilterParams {
   std::array<std::uint8_t, 3> foreground{0, 0, 0};
   std::array<std::uint8_t, 3> background{255, 255, 255};
   // Mosaic: `distance` is the cell size; cells start at the canvas origin.
+  // Wave: `distance` the wavelength, `amount` the amplitude (px), `angle` the type (0
+  // sine, 1 triangle, 2 square). ZigZag: `amount` (-1..1), `distance` the ridges,
+  // `angle` the style (0 around centre, 1 out from centre, 2 pond ripples).
 };
 
 // Clouds' value at the pixel centre (x + 0.5, y + 0.5), 0..1, in float as the page's

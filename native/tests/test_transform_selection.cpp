@@ -1320,3 +1320,43 @@ TEST(mosaic_and_solarize) {
   CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "mosaic"}, {"cell", 1}})}).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(wave_and_zigzag) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  Json stripes = Json::array();
+  for (int x = 0; x < kW; x += 10) {
+    stripes.push_back(fill(bg, (x / 10) % 2 ? 255 : 0, 0, 0, x, 0, 10, kH));
+  }
+  REQUIRE(d.commit(stripes).ok());
+  const std::vector<std::uint8_t> base = env.read_layer(d.id, bg);
+  auto run = [&](Json args) -> std::vector<std::uint8_t> {
+    CHECK(d.commit({op("filter.apply", bg, args)}).ok());
+    std::vector<std::uint8_t> out = env.read_layer(d.id, bg);
+    d.undo();
+    return out;
+  };
+  // Amplitude 0 / amount 0 change nothing.
+  CHECK(run({{"kind", "wave"}, {"wavelength", 20}, {"amplitude", 0}}) == base);
+  CHECK(run({{"kind", "zigzag"}, {"amount", 0}, {"ridges", 5}}) == base);
+  // A wave bends the vertical stripes; each type differs.
+  const auto sine = run({{"kind", "wave"}, {"wavelength", 24}, {"amplitude", 4}, {"type", "sine"}});
+  const auto tri = run({{"kind", "wave"}, {"wavelength", 24}, {"amplitude", 4}, {"type", "triangle"}});
+  const auto sq = run({{"kind", "wave"}, {"wavelength", 24}, {"amplitude", 4}, {"type", "square"}});
+  CHECK(sine != base);
+  CHECK(sine != tri);
+  CHECK(tri != sq);
+  // ZigZag: the three styles differ and leave the corners alone.
+  const auto around = run({{"kind", "zigzag"}, {"amount", 0.6}, {"ridges", 5}, {"style", "around_center"}});
+  const auto out = run({{"kind", "zigzag"}, {"amount", 0.6}, {"ridges", 5}, {"style", "out_from_center"}});
+  const auto pond = run({{"kind", "zigzag"}, {"amount", 0.6}, {"ridges", 5}, {"style", "pond_ripples"}});
+  CHECK(around != base);
+  CHECK(around != out);
+  CHECK(out != pond);
+  CHECK(std::equal(around.begin(), around.begin() + 4, base.begin()));
+  CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "wave"}, {"wavelength", 24}, {"amplitude", 4}, {"type", "saw"}})})
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+}

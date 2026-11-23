@@ -304,6 +304,8 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Ripple…', run: () => store.set({ dialog: 'ripple' }), disabled: !hasDoc },
             { label: 'Spherize…', run: () => store.set({ dialog: 'spherize' }), disabled: !hasDoc },
             { label: 'Twirl…', run: () => store.set({ dialog: 'twirl' }), disabled: !hasDoc },
+            { label: 'Wave…', run: () => store.set({ dialog: 'wave' }), disabled: !hasDoc },
+            { label: 'ZigZag…', run: () => store.set({ dialog: 'zigzag' }), disabled: !hasDoc },
           ],
         },
         { label: 'Noise', disabled: !hasDoc, items: [{ label: 'Add Noise…', run: () => store.set({ dialog: 'addNoise' }), disabled: !hasDoc }] },

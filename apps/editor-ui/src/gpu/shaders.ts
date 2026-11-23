@@ -1272,6 +1272,35 @@ fn distortSource(pt: vec2<f32>) -> vec2<f32> {
     let a = t * 2.0 * pi;
     return vec2<f32>(c.x + r * sin(a) * hw, c.y - r * cos(a) * hh);
   }
+  if (F.kind == 18u) {
+    // Wave: weights[4] amplitude, [5] wavelength, [8] type (sine, triangle, square).
+    let wl = max(1.0, weights[5]);
+    let t = vec2<f32>(pt.y, pt.x) / wl;
+    var w = sin(2.0 * pi * t);
+    if (weights[8] == 1.0) { w = vec2<f32>(1.0) - 4.0 * abs(fract(t + vec2<f32>(0.25)) - vec2<f32>(0.5)); }
+    if (weights[8] == 2.0) { w = select(vec2<f32>(-1.0), vec2<f32>(1.0), w >= vec2<f32>(0.0)); }
+    return pt + weights[4] * w;
+  }
+  if (F.kind == 19u) {
+    // ZigZag: weights[4] amount, [5] ridges, [8] style (around, out, pond).
+    if (d >= 1.0 || d <= 0.0) { return pt; }
+    let w = sin(2.0 * pi * weights[5] * d) * (1.0 - d);
+    var su = u;
+    var sv = v;
+    if (weights[8] != 0.0) {
+      let f = (d + weights[4] * 0.1 * w) / d;
+      su = su * f;
+      sv = sv * f;
+    }
+    if (weights[8] != 1.0) {
+      let t = weights[4] * pi * 0.25 * w;
+      let ru = su * cos(t) - sv * sin(t);
+      let rv = su * sin(t) + sv * cos(t);
+      su = ru;
+      sv = rv;
+    }
+    return c + vec2<f32>(su * hw, sv * hh);
+  }
   let lambda = max(1.0, weights[5]);
   let amp = weights[4] * lambda * 0.25;
   return vec2<f32>(pt.x + amp * sin(2.0 * pi * pt.y / lambda), pt.y + amp * sin(2.0 * pi * pt.x / lambda));
@@ -1379,7 +1408,7 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(v / 255.0, a), vec4<f32>(0.0), a == 0.0));
     return;
   }
-  if (F.kind >= 9u && F.kind <= 13u) {
+  if ((F.kind >= 9u && F.kind <= 13u) || F.kind == 18u || F.kind == 19u) {
     // Distort: the worker's inverse map in document pixels, bilinear on the layer.
     let n = f32(1u << F.outLevel);
     let d = (vec2<f32>(p) + vec2<f32>(0.5)) * n;

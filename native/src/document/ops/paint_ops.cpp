@@ -717,7 +717,8 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
       fail(StatusCode::InvalidArgument, "amount must be between 0.01 and 5 (1 % to 500 %)");
     }
   } else if (p.kind == FilterKind::Twirl || p.kind == FilterKind::Pinch || p.kind == FilterKind::Spherize ||
-             p.kind == FilterKind::Polar || p.kind == FilterKind::Ripple) {
+             p.kind == FilterKind::Polar || p.kind == FilterKind::Ripple || p.kind == FilterKind::Wave ||
+             p.kind == FilterKind::ZigZag) {
     // The effect's box: the selection's bounds, else the canvas (as Photoshop).
     const Mask *selection = selection_of(c.state);
     p.box = selection ? intersect(selection->bounds(), canvas_of(c.state)) : canvas_of(c.state);
@@ -732,6 +733,25 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
         fail(StatusCode::InvalidArgument, "mode must be rect_to_polar or polar_to_rect");
       }
       p.distance = mode == "rect_to_polar" ? 0 : 1;
+    } else if (p.kind == FilterKind::Wave) {
+      p.distance = static_cast<int>(get_int_in(args, "wavelength", 1, 999));
+      p.amount = static_cast<double>(get_int_in(args, "amplitude", 0, 999));
+      const std::string type = get_string_or(args, "type", "sine");
+      if (type != "sine" && type != "triangle" && type != "square") {
+        fail(StatusCode::InvalidArgument, "type must be sine, triangle or square");
+      }
+      p.angle = type == "sine" ? 0.0 : type == "triangle" ? 1.0 : 2.0;
+    } else if (p.kind == FilterKind::ZigZag) {
+      p.amount = get_number(args, "amount");
+      if (!(p.amount >= -1.0 && p.amount <= 1.0)) {
+        fail(StatusCode::InvalidArgument, "amount must be between -1 and 1");
+      }
+      p.distance = static_cast<int>(get_int_in(args, "ridges", 0, 20));
+      const std::string style = get_string_or(args, "style", "pond_ripples");
+      if (style != "around_center" && style != "out_from_center" && style != "pond_ripples") {
+        fail(StatusCode::InvalidArgument, "style must be around_center, out_from_center or pond_ripples");
+      }
+      p.angle = style == "around_center" ? 0.0 : style == "out_from_center" ? 1.0 : 2.0;
     } else if (p.kind == FilterKind::Ripple) {
       p.amount = get_number(args, "amount");
       if (!(p.amount >= -2.0 && p.amount <= 2.0)) {

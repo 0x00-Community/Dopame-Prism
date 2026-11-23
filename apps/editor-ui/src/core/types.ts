@@ -257,8 +257,13 @@ export interface Adjustment {
 }
 
 export interface FilterPreview {
-  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize'
+  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag'
   readonly radius: number
+  // Wave: amplitude (px) and type; ZigZag: ridges and style (amount is its Amount)
+  readonly amplitude?: number
+  readonly waveType?: 'sine' | 'triangle' | 'square'
+  readonly ridges?: number
+  readonly zigStyle?: 'around_center' | 'out_from_center' | 'pond_ripples'
   // Mosaic: the cell size in pixels
   readonly cell?: number
   // Clouds / Difference Clouds: between the background (0) and foreground (1) colours

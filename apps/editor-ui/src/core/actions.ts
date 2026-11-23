@@ -1350,7 +1350,7 @@ const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   unsharp_mask: 'Unsharp Mask', add_noise: 'Add Noise', box_blur: 'Box Blur', motion_blur: 'Motion Blur',
   high_pass: 'High Pass', minimum: 'Minimum', maximum: 'Maximum', emboss: 'Emboss', find_edges: 'Find Edges',
   twirl: 'Twirl', pinch: 'Pinch', spherize: 'Spherize', polar: 'Polar Coordinates', ripple: 'Ripple',
-  clouds: 'Clouds', difference_clouds: 'Difference Clouds', mosaic: 'Mosaic', solarize: 'Solarize' }
+  clouds: 'Clouds', difference_clouds: 'Difference Clouds', mosaic: 'Mosaic', solarize: 'Solarize', wave: 'Wave', zigzag: 'ZigZag' }
 
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
@@ -1363,7 +1363,7 @@ export function previewFilter(filter: FilterPreview | null): void {
 // does; the preview needs that box and the canvas size.
 function withDistortBox(snap: Snapshot, filter: FilterPreview): FilterPreview {
   if (filter.kind === 'mosaic') return { ...filter, canvas: { w: snap.width, h: snap.height } }
-  if (!['twirl', 'pinch', 'spherize', 'polar', 'ripple'].includes(filter.kind)) return filter
+  if (!['twirl', 'pinch', 'spherize', 'polar', 'ripple', 'wave', 'zigzag'].includes(filter.kind)) return filter
   const canvas = { x: 0, y: 0, w: snap.width, h: snap.height }
   const sel = snap.selection?.bounds
   let box = canvas
@@ -1415,6 +1415,10 @@ export function applyFilter(filter: FilterPreview): void {
         ? { kind: 'mosaic', cell: Math.round(filter.cell ?? 8) }
       : filter.kind === 'solarize'
         ? { kind: 'solarize' }
+      : filter.kind === 'wave'
+        ? { kind: 'wave', wavelength: Math.round(filter.wavelength ?? 40), amplitude: Math.round(filter.amplitude ?? 10), type: filter.waveType ?? 'sine' }
+      : filter.kind === 'zigzag'
+        ? { kind: 'zigzag', amount: filter.amount ?? 0.1, ridges: Math.round(filter.ridges ?? 5), style: filter.zigStyle ?? 'pond_ripples' }
       : filter.kind === 'clouds' || filter.kind === 'difference_clouds'
         ? { kind: filter.kind, seed: filter.seed ?? 0, foreground: filter.foreground ?? [0, 0, 0], background: filter.background ?? [255, 255, 255] }
         : { kind: 'gaussian_blur', radius: filter.radius }
