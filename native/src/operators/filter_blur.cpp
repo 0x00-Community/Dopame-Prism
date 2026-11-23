@@ -1,0 +1,400 @@
+#include "editor/filter.hpp"
+
+#include "editor/blend.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/selection.hpp"
+#include "editor/thread_pool.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "filter_internal.hpp"
+
+namespace editor {
+
+using namespace filter_internal;
+
+namespace {
+
+// The running minimum or maximum over a window of 2r + 1 (van Herk / Gil-Werman: per
+// block prefix and suffix extremes), edges replicated. `in` and `out` hold n floats at
+// `step`; `scratch` has room for 3 (n + 2r) floats.
+void extreme_line(const float *in, float *out, int n, int step, int r, bool maximum, float *scratch) {
+  const int m = n + 2 * r;
+  const int k = 2 * r + 1;
+  float *pad = scratch;
+  float *g = scratch + m;
+  float *h = scratch + 2 * m;
+  for (int i = 0; i < m; ++i) {
+    pad[i] = in[static_cast<std::ptrdiff_t>(std::min(std::max(i - r, 0), n - 1)) * step];
+  }
+  auto pick = [maximum](float a, float b) { return maximum ? std::max(a, b) : std::min(a, b); };
+  for (int i = 0; i < m; ++i) {
+    g[i] = i % k == 0 ? pad[i] : pick(g[i - 1], pad[i]);
+  }
+  for (int i = m - 1; i >= 0; --i) {
+    h[i] = (i % k == k - 1 || i == m - 1) ? pad[i] : pick(h[i + 1], pad[i]);
+  }
+  for (int i = 0; i < n; ++i) {
+    out[static_cast<std::ptrdiff_t>(i) * step] = pick(h[i], g[i + 2 * r]);
+  }
+}
+
+}
+
+namespace filter_internal {
+
+// Motion Blur: the premultiplied mean of the samples along the line (edges clamp),
+// un-premultiplied and stored like the Gaussian blur.
+IRect apply_motion(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const std::vector<std::pair<int, int>> offs = motion_offsets(params.angle, params.distance);
+  int reach = 0;
+  for (const auto &o : offs) {
+    reach = std::max({reach, std::abs(o.first), std::abs(o.second)});
+  }
+  const IRect canvas = raster.canvas();
+  IRect region = intersect(expand(raster.bounds(), reach), canvas);
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect src = intersect(expand(region, reach), canvas);
+  const std::size_t sstride = static_cast<std::size_t>(src.w) * 4;
+  std::vector<std::uint8_t> in(sstride * static_cast<std::size_t>(src.h));
+  read_pixels(raster, src, in.data(), sstride, pool);
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
+  const float inv = 1.0f / static_cast<float>(offs.size());
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      float acc[4] = {0, 0, 0, 0};
+      for (const auto &o : offs) {
+        const int sx = std::min(std::max(x + o.first, 0), canvas.w - 1) - src.x;
+        const int sy = std::min(std::max(y + o.second, 0), canvas.h - 1) - src.y;
+        const std::uint8_t *p = in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
+        const float a = unorm8(p[3]);
+        acc[0] += unorm8(p[0]) * a;
+        acc[1] += unorm8(p[1]) * a;
+        acc[2] += unorm8(p[2]) * a;
+        acc[3] += a;
+      }
+      float filtered[4];
+      for (float &v : acc) {
+        v *= inv;
+      }
+      if (acc[3] > 0.0f) {
+        filtered[0] = std::min(1.0f, acc[0] / acc[3]);
+        filtered[1] = std::min(1.0f, acc[1] / acc[3]);
+        filtered[2] = std::min(1.0f, acc[2] / acc[3]);
+      } else {
+        filtered[0] = filtered[1] = filtered[2] = 0.0f;
+      }
+      filtered[3] = acc[3];
+      const std::uint8_t *orig =
+          in.data() + static_cast<std::size_t>(y - src.y) * sstride + static_cast<std::size_t>(x - src.x) * 4;
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(orig, filtered, k, out.data() + ry * stride + static_cast<std::size_t>(x - region.x) * 4);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
+// Minimum / Maximum (Other menu; square): each channel's extreme over the
+// (2r + 1)^2 window, colours over the samples with alpha > 0 only (straight), alpha
+// over all of them.
+IRect apply_extreme(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const int r = std::max(1, static_cast<int>(std::lround(params.radius)));
+  const bool maximum = params.kind == FilterKind::Maximum;
+  const float neutral = maximum ? -1.0f : 2.0f;
+  const IRect canvas = raster.canvas();
+  IRect region = intersect(maximum ? expand(raster.bounds(), r) : raster.bounds(), canvas);
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const Raster source = raster;
+  const IRect cols = intersect({region.x - r, region.y, region.w + 2 * r, region.h}, canvas);
+  const std::size_t out_stride = static_cast<std::size_t>(region.w) * 4;
+  for (int y0 = region.y; y0 < region.bottom(); y0 += kBandRows) {
+    const int rows = std::min(kBandRows, region.bottom() - y0);
+    const IRect src = intersect({cols.x, y0 - r, cols.w, rows + 2 * r}, canvas);
+    std::vector<std::uint8_t> in(static_cast<std::size_t>(src.w) * static_cast<std::size_t>(src.h) * 4);
+    read_pixels(source, src, in.data(), static_cast<std::size_t>(src.w) * 4, pool);
+    // Rows first (over the canvas-clamped source, as the edges replicate), then columns.
+    std::vector<float> hpass(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(src.h) * 4);
+    pool.parallel_for(static_cast<std::size_t>(src.h), [&](std::size_t sy) {
+      const int span = region.w + 2 * r;
+      std::vector<float> line(static_cast<std::size_t>(span) * 4);
+      std::vector<float> res(line.size());
+      std::vector<float> scratch(static_cast<std::size_t>(span + 2 * r) * 3);
+      for (int i = 0; i < span; ++i) {
+        const int cx = std::min(std::max(region.x - r + i, 0), canvas.w - 1) - src.x;
+        const std::uint8_t *p = in.data() + (sy * static_cast<std::size_t>(src.w) + static_cast<std::size_t>(cx)) * 4;
+        float *d = line.data() + static_cast<std::size_t>(i) * 4;
+        for (int c = 0; c < 3; ++c) {
+          d[c] = p[3] > 0 ? unorm8(p[c]) : neutral;
+        }
+        d[3] = unorm8(p[3]);
+      }
+      for (int c = 0; c < 4; ++c) {
+        extreme_line(line.data() + c, res.data() + c, span, 4, r, maximum, scratch.data());
+      }
+      std::copy(res.begin() + static_cast<std::ptrdiff_t>(r) * 4,
+                res.begin() + static_cast<std::ptrdiff_t>(r + region.w) * 4,
+                hpass.begin() + static_cast<std::ptrdiff_t>(sy * static_cast<std::size_t>(region.w) * 4));
+    });
+    std::vector<std::uint8_t> sel;
+    if (selection) {
+      sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(rows), 0);
+      read_selection(*selection, {region.x, y0, region.w, rows}, sel.data(), static_cast<std::size_t>(region.w), pool);
+    }
+    std::vector<std::uint8_t> out(out_stride * static_cast<std::size_t>(rows));
+    pool.parallel_for(static_cast<std::size_t>(region.w), [&](std::size_t x) {
+      // Column x over the band's rows y0 - r .. y0 + rows + r (replicated at the canvas).
+      const int span = rows + 2 * r;
+      std::vector<float> line(static_cast<std::size_t>(span) * 4);
+      std::vector<float> res(line.size());
+      std::vector<float> scratch(static_cast<std::size_t>(span + 2 * r) * 3);
+      for (int i = 0; i < span; ++i) {
+        const int sy = std::min(std::max(y0 - r + i, 0), canvas.h - 1) - src.y;
+        const float *p = hpass.data() + (static_cast<std::size_t>(sy) * region.w + x) * 4;
+        std::copy(p, p + 4, line.data() + static_cast<std::size_t>(i) * 4);
+      }
+      for (int c = 0; c < 4; ++c) {
+        extreme_line(line.data() + c, res.data() + c, span, 4, r, maximum, scratch.data());
+      }
+      for (int ry = 0; ry < rows; ++ry) {
+        const float *e = res.data() + static_cast<std::size_t>(ry + r) * 4;
+        float filtered[4];
+        for (int c = 0; c < 3; ++c) {
+          filtered[c] = e[c] < 0.0f || e[c] > 1.0f ? 0.0f : e[c];
+        }
+        filtered[3] = e[3];
+        const int y = y0 + ry;
+        const std::uint8_t *orig =
+            in.data() +
+            (static_cast<std::size_t>(y - src.y) * src.w + static_cast<std::size_t>(region.x - src.x) + x) * 4;
+        const float k = selection ? unorm8(sel[static_cast<std::size_t>(ry) * region.w + x]) : 1.0f;
+        mix_straight(orig, filtered, k, out.data() + static_cast<std::size_t>(ry) * out_stride + x * 4);
+      }
+    });
+    write_pixels(raster, region.x, y0, out.data(), region.w, rows, out_stride, pool);
+  }
+  return region;
+}
+
+// Blur / Blur More: binomial 3x3 / 5x5 on premultiplied pixels, edges repeated, region
+// grown by the reach. Sharpen / Sharpen More: p + a (p - blur3x3), a = 1 / 3, clamped.
+IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  const bool more = params.kind == FilterKind::BlurMore;
+  const bool sharpen = params.kind == FilterKind::Sharpen || params.kind == FilterKind::SharpenMore;
+  // Despeckle: the 3x3 blur except on edges (luma Sobel magnitude / 4 of 16 or more).
+  const bool despeckle = params.kind == FilterKind::Despeckle;
+  const int reach = more ? 2 : 1;
+  IRect region = sharpen ? raster.bounds() : intersect(expand(raster.bounds(), reach), canvas);
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect src = intersect(expand(region, reach), canvas);
+  const std::size_t sstride = static_cast<std::size_t>(src.w) * 4;
+  std::vector<std::uint8_t> in(sstride * static_cast<std::size_t>(src.h));
+  read_pixels(raster, src, in.data(), sstride, pool);
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  auto at = [&](int x, int y) {
+    const int sx = std::min(std::max(x, 0), canvas.w - 1) - src.x;
+    const int sy = std::min(std::max(y, 0), canvas.h - 1) - src.y;
+    return in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
+  };
+  static constexpr float k3[3] = {1.0f, 2.0f, 1.0f};
+  static constexpr float k5[5] = {1.0f, 4.0f, 6.0f, 4.0f, 1.0f};
+  const float a = params.kind == FilterKind::SharpenMore ? 3.0f : 1.0f;
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      const std::uint8_t *orig = at(x, y);
+      float acc[4] = {};
+      for (int j = -reach; j <= reach; ++j) {
+        for (int i = -reach; i <= reach; ++i) {
+          const float w = more ? k5[i + 2] * k5[j + 2] / 256.0f : k3[i + 1] * k3[j + 1] / 16.0f;
+          const std::uint8_t *p = at(x + i, y + j);
+          const float pa = unorm8(p[3]);
+          acc[0] += w * unorm8(p[0]) * pa;
+          acc[1] += w * unorm8(p[1]) * pa;
+          acc[2] += w * unorm8(p[2]) * pa;
+          acc[3] += w * pa;
+        }
+      }
+      if (despeckle) {
+        auto luma = [&](int i, int j) {
+          const std::uint8_t *p = at(x + i, y + j);
+          return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
+        };
+        const float gx =
+            (luma(1, -1) + 2.0f * luma(1, 0) + luma(1, 1)) - (luma(-1, -1) + 2.0f * luma(-1, 0) + luma(-1, 1));
+        const float gy =
+            (luma(-1, 1) + 2.0f * luma(0, 1) + luma(1, 1)) - (luma(-1, -1) + 2.0f * luma(0, -1) + luma(1, -1));
+        if (std::sqrt(gx * gx + gy * gy) * 0.25f >= 16.0f) {
+          const float oa = unorm8(orig[3]);
+          acc[0] = unorm8(orig[0]) * oa;
+          acc[1] = unorm8(orig[1]) * oa;
+          acc[2] = unorm8(orig[2]) * oa;
+          acc[3] = oa;
+        }
+      }
+      if (sharpen) {
+        const float oa = unorm8(orig[3]);
+        const float op[4] = {unorm8(orig[0]) * oa, unorm8(orig[1]) * oa, unorm8(orig[2]) * oa, oa};
+        for (int c = 0; c < 4; ++c) {
+          acc[c] = op[c] + a * (op[c] - acc[c]);
+        }
+        acc[3] = std::clamp(acc[3], 0.0f, 1.0f);
+        for (int c = 0; c < 3; ++c) {
+          acc[c] = std::clamp(acc[c], 0.0f, acc[3]);
+        }
+      }
+      float filtered[4];
+      for (int c = 0; c < 3; ++c) {
+        filtered[c] = acc[3] > 0.0f ? std::min(1.0f, acc[c] / acc[3]) : 0.0f;
+      }
+      filtered[3] = acc[3];
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(orig, filtered, k, out.data() + ry * stride + static_cast<std::size_t>(x - region.x) * 4);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
+// Median: per channel (straight colour and alpha) the median of the (2r+1)^2 square
+// around the pixel, edges repeated; sliding 256-bin histograms along each row. Dust &
+// Scratches: the median only where it differs from the pixel by more than `threshold`.
+IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  const int r = std::max(1, static_cast<int>(std::lround(params.radius)));
+  IRect region = intersect(expand(raster.bounds(), r), canvas);
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect src = intersect(expand(region, r), canvas);
+  const std::size_t sstride = static_cast<std::size_t>(src.w) * 4;
+  std::vector<std::uint8_t> in(sstride * static_cast<std::size_t>(src.h));
+  read_pixels(raster, src, in.data(), sstride, pool);
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  auto at = [&](int x, int y) {
+    const int sx = std::min(std::max(x, 0), canvas.w - 1) - src.x;
+    const int sy = std::min(std::max(y, 0), canvas.h - 1) - src.y;
+    return in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
+  };
+  const int n = (2 * r + 1) * (2 * r + 1);
+  const int want = (n - 1) / 2 + 1; // the median is the want-th smallest
+  const bool dust = params.kind == FilterKind::DustScratches;
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    std::array<std::array<int, 256>, 4> hist{};
+    auto column = [&](int x, int delta) {
+      for (int j = -r; j <= r; ++j) {
+        const std::uint8_t *p = at(x, y + j);
+        for (int c = 0; c < 4; ++c) {
+          hist[static_cast<std::size_t>(c)][p[c]] += delta;
+        }
+      }
+    };
+    for (int i = -r; i <= r; ++i) {
+      column(region.x + i, 1);
+    }
+    for (int x = region.x; x < region.right(); ++x) {
+      if (x > region.x) {
+        column(x - r - 1, -1);
+        column(x + r, 1);
+      }
+      std::uint8_t med[4];
+      const std::uint8_t *self = at(x, y);
+      for (int c = 0; c < 4; ++c) {
+        int acc = 0;
+        int v = 0;
+        const auto &h = hist[static_cast<std::size_t>(c)];
+        while (v < 255 && acc + h[static_cast<std::size_t>(v)] < want) {
+          acc += h[static_cast<std::size_t>(v)];
+          ++v;
+        }
+        med[c] = dust && std::abs(v - static_cast<int>(self[c])) <= params.threshold ? self[c]
+                                                                                     : static_cast<std::uint8_t>(v);
+      }
+      const float filtered[4] = {unorm8(med[0]), unorm8(med[1]), unorm8(med[2]), unorm8(med[3])};
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(at(x, y), filtered, k, out.data() + ry * stride + static_cast<std::size_t>(x - region.x) * 4);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
+}
+
+std::vector<std::pair<int, int>> motion_offsets(double angle, int distance) {
+  const double a = angle * 3.14159265358979323846 / 180.0;
+  const int ex = static_cast<int>(std::lround(distance / 2.0 * std::cos(a)));
+  const int ey = static_cast<int>(std::lround(-distance / 2.0 * std::sin(a)));
+  std::vector<std::pair<int, int>> out;
+  int x = -ex;
+  int y = -ey;
+  const int dx = std::abs(2 * ex);
+  const int dy = -std::abs(2 * ey);
+  const int sx = ex > 0 ? 1 : -1;
+  const int sy = ey > 0 ? 1 : -1;
+  int err = dx + dy;
+  while (true) {
+    out.emplace_back(x, y);
+    if (x == ex && y == ey) {
+      break;
+    }
+    const int e2 = 2 * err;
+    if (e2 >= dy) {
+      err += dy;
+      x += sx;
+    }
+    if (e2 <= dx) {
+      err += dx;
+      y += sy;
+    }
+  }
+  return out;
+}
+
+}

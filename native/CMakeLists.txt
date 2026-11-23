@@ -36,6 +36,11 @@ add_library(editor_core STATIC
   src/operators/brush.cpp
   src/operators/effects.cpp
   src/operators/filter.cpp
+  src/operators/filter_blur.cpp
+  src/operators/filter_distort.cpp
+  src/operators/filter_other.cpp
+  src/operators/filter_render.cpp
+  src/operators/filter_stylize.cpp
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/layer_mask.cpp
