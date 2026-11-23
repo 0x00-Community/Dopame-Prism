@@ -781,6 +781,15 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - **Alpha 通道**：名字来自资源 1045（Unicode）或 1006（Pascal），平面（w × h 字节）来自图像数据最后的几个通道。Photoshop 给颜色通道之后的每个通道命名，合并透明度排第一（“Transparency”），其余是 alpha 通道。导出时 alpha 通道跟在合成图的四个通道之后，由 1006 / 1045 命名（名字以 NUL 结尾），资源 1053（alpha 标识）里 0 标记合并透明度，和 Photoshop 写的一样。
 - **蒙版**：图层或组的蒙版写成记录的蒙版通道；读入后路径和 alpha 通道一起导入文档（不能解析的路径记为 degraded）。
 
+### 6.42 色彩配置文件（`color_profile.cpp`、`color_convert.cpp`、`color_ops.cpp`）
+
+- `parse_icc`：读头（`acsp`、色彩空间、PCS）与标签表；只接受 RGB + PCS XYZ 且有三条 colorant 与三条 TRC 的配置文件。`curv` 0 项 = 恒等，1 项 = u8Fixed8 伽马（转成 `para` 函数 0），多项 = 16 位表（线性插值）；`para` 函数 0–4 按 ICC.1 公式。名字取 `desc`（v2 ASCII）或 `mluc` 第一条（UTF-16BE）。哈希是整个配置文件字节的 SHA-256。
+- `write_icc`：由原色 xy、白点 xy、曲线写 v4 显示器配置文件：`desc`、`cprt`（mluc）、`wtpt` = D50、`chad`（白点到 D50 的 Bradford 矩阵）、colorant = `chad · M_rgb→xyz`、三条 TRC 共用一个 `para` 标签。内置的四个配置文件写出后再解析，所以内存里的值与文件逐位一致。
+- `same_color`：哈希相同，或 colorant 差 ≤ 2e-4 且 65 个采样点的线性值差 ≤ 5e-4（Apple / HP 的 sRGB 与内置的判为相同）。`is_srgb(nullptr)` 为真（未标记按 sRGB 显示）。
+- `ColorTransform`：输入每通道 256 项线性值（float），矩阵 `inv(dst.to_pcs) · src.to_pcs`，输出用 255 个阈值 `dst.linear((k + 0.5) / 255)` 二分查找，等于在编码域四舍五入、对任何单调曲线都精确；NaN → 0；alpha 为 0 的像素不变。8 位往返误差是物理的：sRGB (0,240,0) → P3 → sRGB 最多差 8（近 0 处 sRGB 斜率 12.92 放大 P3 一级的量化），所以测试对双精度参考比较而不是比往返。
+- `convert_raster`：按瓦片指针去重，每个不同的瓦片只转换一次，原来共享的位置仍共享同一个新瓦片（8K 白底不会变成 1024 份）；瓦片 alpha 不变，所以 bounds 不变。
+- 日志：`profile_record` 把 ICC 字节写成十六进制（install、checkpoint 记录总写，step 记录在配置文件改变时写）；恢复时最后一个 `profile` 键生效，带快照的记录先清空它。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。

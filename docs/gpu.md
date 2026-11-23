@@ -29,6 +29,9 @@
 
 ## 3. Uniform 布局
 
+显示管线 binding 4 是 `ColorXf`（4160 字节，`core/colorProfile.ts` `displayTransformData`）：三行 `vec4` 为文档线性 RGB → 线性 sRGB 的矩阵，`on: vec4<u32>`（x = 1 时启用），`lut: array<vec4<f32>, 256>` 为每个编码值的三通道线性值。`toDisplay()` 在片元着色器里先插值查表、乘矩阵、再做 sRGB 编码，然后才与棋盘格混合；sRGB 文档 `on = 0`，结果与之前逐位相同。`DisplayBackend.setColor` 只在配置文件哈希变化时重写它。合成纹理与 golden 都还是文档值，显示转换由截图取样对比 Worker 的 `composite.read to_srgb` 核对（milestones 里程碑 92）。
+
+
 `layout.ts` 的 `UniformLayout(name, fields)` 是 uniform 结构的唯一定义：按 WGSL 的对齐规则算偏移（标量 4 字节对齐，`vec2` 8，`vec4` 16，结构大小向上取到 16 的倍数），生成 WGSL `struct` 文本（`.wgsl`，拼进着色器），并给 JS 一个按字段名写的 `UniformWriter`（值的个数不对会抛错）。用它定义的结构：
 
 - `COMPOSITE_PARAMS`（WGSL `Params`，合成程序）：`origin` / `size` 是这次合成的脏矩形，`canvas`，`count` 与 `activeIndex`（当前图层在 `metas` 里的下标），笔迹的 `tool`（第 4 节的模式码；画蒙版时为 1）、`strokeOpacity`、`color`，选区 `selOn` / `selRect`，调整预览 `adjKind` / `adjA` / `adjB`，移动像素的 `floatOn` / `floatD`，选中像素自由变换的 `floatM`（2×2）/ `floatT`（平移，逆矩阵），滤镜覆盖 `filterOn` / `filterO`，`region` / `level`（合成纹理的原点与显示级别），仿制的 `cloneD`（偏移）/ `cloneSlot` / `cloneOwn`。

@@ -58,6 +58,21 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 92：色彩配置文件（SPEC-04 MUST 1、2、5）**：文档带 ICC 配置文件（`DocState.profile`，空 = 未标记，等同 PS 的“不做色彩管理”）。打开 PNG / JPEG / PSD 时读嵌入的配置文件，与工作空间（sRGB）不同就弹出 Embedded Profile Mismatch（使用嵌入的 / 转换到工作空间 / 丢弃）；Edit ▸ Assign Profile… / Convert to Profile…；新建文档可选配置文件；导出嵌入配置文件（PNG iCCP、JPEG APP2、PSD 1039），Export As 默认转换到 sRGB；置入的图像从它的配置文件转换到文档的。显示：着色器把文档值经 256 项线性表 + 3×3 矩阵 + sRGB 编码转到屏幕（CPU 显示与导航器走 Worker 的 `to_srgb`）。标签标题与 PS 一样显示 RGB/8*（非工作空间）、RGB/8#（未标记）。转换核心是 Worker 的 C++（`color_profile.cpp`）：矩阵 / TRC 配置文件，按编码域的 255 个中点阈值取整；内置 sRGB、Display P3、Adobe RGB (1998)、ProPhoto RGB 由原色写成 ICC v4。
+
+| 检查 | 结果 |
+|---|---|
+| `tools/icc-check.py`：系统的 8 个 RGB 配置文件嵌入 17³ 色格，Worker 转 sRGB，对比 LittleCMS 2 | 全部最大差 1，p99 0–1，平均 ≤ 0.011 |
+| 同上，对比 ColorSync（`sips --matchTo`） | 5 个最大差 1；ITU-709 / ITU-2020 / DCI(P3) 差 28 / 89 / 13：ColorSync 对这三个视频配置文件用显示 EOTF（BT.1886 等），不按配置文件里的曲线（灰 128：ColorSync 121，配置文件曲线 140；LittleCMS 与本实现一致） |
+| 显示路径（keep + `to_srgb`）与转换路径 | 8 个配置文件逐像素相同 |
+| 界面：sRGB 文档填 #00A651，截图 | (0,166,81) |
+| Convert to Profile ▸ Display P3 | 文档值变为 (74,163,90)，屏幕 (5,165,81) = Worker 对该值的 `to_srgb`（8 位往返，近 0 处 sRGB 斜率大）；标题 RGB/8*；撤销回到 (0,166,81) |
+| Assign Profile ▸ Display P3 | 文档值不变，屏幕 (0,169,70) = Worker 参考值 |
+| `?cpu` 重载后 Recover | CPU 显示 (0,169,70)、RGB/8*：配置文件随 journal 恢复 |
+| 单元测试 | 252 个通过（新增 12 个：解析 / 写出 / 变换对双精度参考 / 系统配置文件 / 服务层打开、导出、置入、恢复） |
+
+未做 / 未验证：16 / 32 位（SPEC-04 MUST 4）；LUT 型（A2B0）、灰度、CMYK、Lab 配置文件只报告“不支持”并按未标记打开；渲染意图只有相对比色（矩阵型配置文件的感知意图与之相同）、没有黑场补偿；Convert 不转换图层样式与调整图层参数里的颜色；拾色器与信息面板显示文档值（与 PS 相同），色板不做色彩管理；广色域显示（P3 屏）受运行时限制只输出 sRGB（G10，平台缺口）；Embedded Profile Mismatch 对话框与 Export As 要经过原生文件面板，夜间显示器休眠无法驱动，只有 Worker 服务层测试覆盖。
+
 **里程碑 91：滤镜 ▸ 其它 ▸ HSB/HSL**：对话框（输入模式 RGB，行序 HSB / HSL）：把每个像素的色相、饱和度、亮度（或明度）写进红、绿、蓝通道，与 Photoshop 的同名滤镜一样，常用来在通道里单独处理色相或饱和度。
 
 | 检查 | 结果 |

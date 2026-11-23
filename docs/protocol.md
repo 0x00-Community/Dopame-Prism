@@ -166,6 +166,21 @@ A mask is written with the rect of its stored tiles, its default colour and the 
 
 Export reports type layers saved as pixels and a selection that is not saved. Fill opacity is read from and written to the `iOpa` block (it was folded into opacity before); layer styles are not written (lost; Photoshop's `lfx2` descriptor is not implemented) and their effects are in the merged image. Adjustment layers are not written (lost; Photoshop's `levl` / `curv` / `hue2` … blocks are not implemented); their effect is in the merged image.
 
+### 3.3 Color profiles (SPEC-04)
+
+A document carries an ICC profile or none (untagged). The snapshot's `color.profile` is `{name, hash, tagged, srgb, to_srgb: [9], curves: [3]}`: `to_srgb` maps the document's linear RGB to linear sRGB (row-major), each curve is `{function, params}` (ICC `para`; a `curv` gamma becomes function 0) or `{table}` (ICC `curv`, 16-bit). `working_color_space` is `"srgb"` for sRGB documents and `"profile"` otherwise; `color.transfer` / `color.blend_space` become `"icc"` / `"document-nonlinear"` for non-sRGB documents (layers blend in the document's encoded values, as Photoshop does).
+
+- Supported: RGB matrix/TRC profiles, v2 or v4 (`rXYZ` `gXYZ` `bXYZ` + `rTRC` `gTRC` `bTRC`, PCS XYZ). Gray, CMYK, Lab and lookup-table-only profiles are reported unsupported.
+- `document.create {profile}`: a built-in key (`srgb` default, `display-p3`, `adobe-rgb`, `prophoto-rgb`) or `"none"`.
+- `asset.profile {asset_id}` → `{embedded, supported?, reason?, name?, hash?, srgb?}` reads PNG `iCCP`, JPEG APP2 `ICC_PROFILE` or PSD resource 1039 without decoding the image.
+- `document.open` / `document.open_png` take `profile_policy`: `keep` (default; the document uses the embedded profile), `convert` (pixels converted to sRGB, document tagged sRGB) or `discard` (untagged). The reply adds `profile_report {embedded, action: none|ignored|kept|converted|discarded, reason?}`. A file without a profile opens untagged.
+- ops `image.assign_profile {profile: key | "none"}` (numbers unchanged) and `image.convert_profile {profile: key}` (pixel layers, fill / shape / text colours converted; adjustment parameters and style colours unchanged). Both are undoable and journaled (the record's `profile` carries the ICC bytes as hex).
+- `image.place` converts the placed image from its embedded profile to the document's (untagged = sRGB).
+- `document.export` embeds the document's profile (PNG `iCCP`, JPEG APP2, PSD 1039) unless `embed_profile: false`; `convert_srgb: true` (PNG/JPEG) converts the composite to sRGB and embeds sRGB. The reply's `profile` names what was embedded.
+- `composite.read {to_srgb: true}` returns display values (document → sRGB); used by the CPU display and the Navigator.
+
+Conversion: each channel is linearised by its curve (256-entry table), multiplied by `inverse(dst) · src` (D50 PCS colorants), and encoded by counting the 255 destination thresholds `dst.linear((k + 0.5) / 255)` at or below the value, i.e. rounding in the encoded domain. Relative colorimetric, clipped, no black point compensation.
+
 ## 4. Operations
 
 | op | target | args | binary |
@@ -607,7 +622,7 @@ Paths also follow `canvas.crop` / `canvas.resize` (moved with the pixels) and `i
 Photoshop's Edit ▸ Fade: `step` names a History step (1 = the first entry, at most the current one) and the target layer must exist on both sides of it with the canvas unchanged (else `INVALID_ARGUMENT`). With `before` / `after` the layer's pixels before and after that step: Normal (default) sets the layer to the premultiplied mix `before + (after − before) · opacity` (so fading an erase half-erases it); another mode sets it to `after` blended over `before` with that mode at `opacity`. The pair is read from History each time, so a dialog can preview by committing with `amend` and every preview starts from the same two states.
 ## 6. Compositing (display and export)
 
-Layers are composited bottom to top, starting from transparent, in straight-alpha sRGB-encoded values (`blend_space: "srgb-nonlinear"`, the Photoshop default; declared in the snapshot so SPEC-04 M3's "declared space" holds). For a source pixel `(Cs, as)` with `as = A_layer * opacity` over the backdrop `(Cb, ab)`, per the W3C Compositing and Blending Level 1 formulas:
+Layers are composited bottom to top, starting from transparent, in straight-alpha values encoded in the document's profile (sRGB for most documents: `blend_space: "srgb-nonlinear"`, the Photoshop default; §3.3; declared in the snapshot so SPEC-04 M3's "declared space" holds). For a source pixel `(Cs, as)` with `as = A_layer * opacity` over the backdrop `(Cb, ab)`, per the W3C Compositing and Blending Level 1 formulas:
 
 ```
 Cs' = (1 - ab) Cs + ab B(Cb, Cs)

@@ -19,6 +19,9 @@
 | Edit ▸ Define Pattern… | 矩形选区内（或整个画布）的图像成为图案预设 | 取合成；图案是页面上的预设库（`core/patterns.ts`，`store.patterns`），和 Photoshop 一样不属于文档内容；填充时把图案块的像素随 op 一起发（protocol §5.1 `fill.pattern`）。缩略图由 `patternThumb` 平铺生成 | `definePattern` |
 | Edit ▸ Fade…（⇧⌘F） | 把上一历史步骤的结果按不透明度 / 模式淡回它之前的状态 | 走 `history.fade`（protocol 的 Fade 一节）。预览提交 “Fade <步骤名>” 并 amend；OK 留一步，Cancel 撤销 | `core/actions/history.ts` `fadeTarget`；`FadeDialog` |
 | Edit ▸ Stroke… | Stroke（宽度、颜色）、Location（内 / 居中 / 外）、Blending | 同 Photoshop 的三组设置，Blending 只有不透明度 | `StrokeSelectionDialog`（`ui/dialogs/selection.tsx`）；`core/actions/selection.ts` `strokeSelection` |
+| Edit ▸ Assign Profile… | 改变颜色数值的含义（不改数值）：不做色彩管理 / 工作 RGB / 指定配置文件 | 同 PS 三个选项；配置文件只有内置的 sRGB、Display P3、Adobe RGB (1998)、ProPhoto RGB。`image.assign_profile`（protocol §3.3），可录为动作 | `ui/dialogs/profiles.tsx` `AssignProfileDialog`；`core/actions/profiles.ts` `assignProfile` |
+| Edit ▸ Convert to Profile… | 把颜色数值转换到目标配置文件，外观不变 | 意图固定为相对比色（显示但不可改），没有黑场补偿 / 仿色选项。`image.convert_profile` | `ConvertProfileDialog`；`convertProfile` |
+| File ▸ Open 时的 Embedded Profile Mismatch | 使用嵌入的 / 转换到工作空间 / 丢弃 | 同 PS 三个选项，默认“使用嵌入的”；取消则不打开。只在嵌入了受支持的非 sRGB 配置文件时出现（先用 `asset.profile` 探测） | `ProfileMismatchDialog`；`core/actions/files.ts` `openImage` |
 | Edit ▸ Free Transform（⌘T） | 变换框 | 有选区时只变换选中的像素（形状图层忽略选区，整层变换） | `core/actions/transform.ts` `beginTransform` |
 | Edit ▸ Transform ▸ Scale / Rotate / Skew / Distort / Perspective | 进入对应模式的自由变换 | Scale、Rotate 就是普通变换框；Skew / Distort / Perspective 把框变成（或保持）任意四边形（`updateQuad`）。提交时，映射是仿射的（平行四边形或没有四边形）发 6 个数，否则发 3×3 矩阵（protocol §5.5），步骤名按模式取 Skew / Distort / Perspective / Free Transform | `transformMode`、`transformHomography`、`transformAffine`、`commitTransform` |
 | Edit ▸ Transform ▸ Rotate 180° / 90° / Flip | 精确的旋转和翻转 | 绕图层（或选中像素）边界的中心做精确的四分之一转和翻转；中心取整到使像素中心落在像素中心上，最近邻采样，所以没有任何像素值改变 | `transformPreset` |
