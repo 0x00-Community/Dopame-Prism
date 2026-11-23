@@ -178,6 +178,8 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::Tiles;
   } else if (name == "custom") {
     kind = FilterKind::Custom;
+  } else if (name == "fibers") {
+    kind = FilterKind::Fibers;
   } else {
     return false;
   }
@@ -1372,7 +1374,9 @@ IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool,
   pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
     const int y = region.y + static_cast<int>(ry);
     for (int x = region.x; x < region.right(); ++x) {
-      const float t = clouds_value(params.seed, x, y);
+      const float t = params.kind == FilterKind::Fibers
+                          ? fibers_value(params.seed, params.distance, params.threshold, x, y)
+                          : clouds_value(params.seed, x, y);
       const std::size_t o = ry * stride + static_cast<std::size_t>(x - region.x) * 4;
       float filtered[4];
       for (int c = 0; c < 3; ++c) {
@@ -1471,10 +1475,20 @@ IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool
 }
 
 float clouds_value(std::uint32_t seed, int x, int y) {
+  const float v = fbm_value(seed, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f);
+  // fBm sits near 0.5; stretch it so the clouds reach both colours.
+  return std::clamp((v - 0.5f) * 2.0f + 0.5f, 0.0f, 1.0f);
+}
+
+float fibers_value(std::uint32_t seed, int variance, int strength, int x, int y) {
+  const float v = fbm_value(seed, (static_cast<float>(x) + 0.5f) * 8.0f,
+                            (static_cast<float>(y) + 0.5f) * 2.0f / static_cast<float>(strength));
+  return std::clamp((v - 0.5f) * static_cast<float>(variance) / 6.0f + 0.5f, 0.0f, 1.0f);
+}
+
+float fbm_value(std::uint32_t seed, float px, float py) {
   // Eight octaves of value noise on a hashed lattice, cells 256 px down to 2 px, each
   // half the weight of the last; smoothstep between lattice values.
-  const float px = static_cast<float>(x) + 0.5f;
-  const float py = static_cast<float>(y) + 0.5f;
   float total = 0.0f;
   float amp = 1.0f;
   float norm = 0.0f;
@@ -1505,8 +1519,7 @@ float clouds_value(std::uint32_t seed, int x, int y) {
     amp *= 0.5f;
     cell *= 0.5f;
   }
-  // fBm sits near 0.5; stretch it so the clouds reach both colours.
-  return std::clamp((total / norm - 0.5f) * 2.0f + 0.5f, 0.0f, 1.0f);
+  return total / norm;
 }
 
 void crystal_seed(int cell, int x, int y, float &sx, float &sy, float &d2) {
@@ -1572,7 +1585,8 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
       params.kind == FilterKind::ZigZag) {
     return apply_distort(raster, params, pool, selection);
   }
-  if (params.kind == FilterKind::Clouds || params.kind == FilterKind::DifferenceClouds) {
+  if (params.kind == FilterKind::Clouds || params.kind == FilterKind::DifferenceClouds ||
+      params.kind == FilterKind::Fibers) {
     return apply_clouds(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::Mosaic || params.kind == FilterKind::Solarize) {

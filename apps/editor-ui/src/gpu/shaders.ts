@@ -1201,9 +1201,13 @@ fn quantize(v: vec3<f32>) -> vec3<f32> {
   return floor(clamp(v, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + vec3<f32>(0.5));
 }
 
-// clouds_value in the worker (filter.cpp): 8 octaves of smoothstep value noise.
+// clouds_value in the worker (filter.cpp): the fBm stretched to both colours.
 fn cloudsValue(seed: u32, q: vec2<i32>) -> f32 {
-  let pt = vec2<f32>(q) + vec2<f32>(0.5);
+  return clamp((fbmValue(seed, vec2<f32>(q) + vec2<f32>(0.5)) - 0.5) * 2.0 + 0.5, 0.0, 1.0);
+}
+
+// fbm_value in the worker: 8 octaves of smoothstep value noise, normalised.
+fn fbmValue(seed: u32, pt: vec2<f32>) -> f32 {
   var total = 0.0;
   var amp = 1.0;
   var norm = 0.0;
@@ -1227,7 +1231,7 @@ fn cloudsValue(seed: u32, q: vec2<i32>) -> f32 {
     amp = amp * 0.5;
     cell = cell * 0.5;
   }
-  return clamp((total / norm - 0.5) * 2.0 + 0.5, 0.0, 1.0);
+  return total / norm;
 }
 
 fn premul(c: vec4<f32>) -> vec4<f32> {
@@ -1592,11 +1596,16 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(o / 255.0, a), vec4<f32>(0.0), a == 0.0));
     return;
   }
-  if (F.kind == 14u || F.kind == 15u) {
-    // Clouds / Difference Clouds: the worker's clouds_value at the block's centre pixel.
+  if (F.kind == 14u || F.kind == 15u || F.kind == 34u) {
+    // Clouds / Difference Clouds / Fibers: the worker's clouds_value / fibers_value at
+    // the block's centre pixel.
     let n = i32(1u << F.outLevel);
     let d = p * n + vec2<i32>(n / 2);
-    let t = cloudsValue(bitcast<u32>(weights[0]), d);
+    var t = cloudsValue(bitcast<u32>(weights[0]), d);
+    if (F.kind == 34u) {
+      let fp = vec2<f32>((f32(d.x) + 0.5) * 8.0, (f32(d.y) + 0.5) * 2.0 / weights[8]);
+      t = clamp((fbmValue(bitcast<u32>(weights[0]), fp) - 0.5) * weights[7] / 6.0 + 0.5, 0.0, 1.0);
+    }
     let fg = vec3<f32>(weights[1], weights[2], weights[3]);
     let bg = vec3<f32>(weights[4], weights[5], weights[6]);
     var v = floor(bg + (fg - bg) * t + vec3<f32>(0.5));

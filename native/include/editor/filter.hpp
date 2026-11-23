@@ -49,7 +49,8 @@ enum class FilterKind : std::uint8_t {
   DustScratches,
   TraceContour,
   Tiles,
-  Custom
+  Custom,
+  Fibers
 };
 
 struct FilterParams {
@@ -97,6 +98,13 @@ struct FilterParams {
 // Clouds' value at the pixel centre (x + 0.5, y + 0.5), 0..1, in float as the page's
 // shader computes it (protocol §5.11).
 float clouds_value(std::uint32_t seed, int x, int y);
+
+// The 8-octave value-noise sum behind Clouds and Fibers at (px, py), normalised to 0..1.
+float fbm_value(std::uint32_t seed, float px, float py);
+
+// Fibers' value at the pixel (x, y): the noise stretched vertically by `strength`, its
+// contrast set by `variance` (both 1..64).
+float fibers_value(std::uint32_t seed, int variance, int strength, int x, int y);
 
 // Crystallize / Pointillize: the seed point nearest the pixel centre (x + 0.5, y + 0.5)
 // on a jittered grid of `cell` px, and its squared distance; the page's shader matches.

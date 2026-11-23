@@ -159,6 +159,7 @@ export interface OpArgs {
     | { readonly kind: 'wave'; readonly wavelength: number; readonly amplitude: number; readonly type: 'sine' | 'triangle' | 'square' }
     | { readonly kind: 'zigzag'; readonly amount: number; readonly ridges: number; readonly style: 'around_center' | 'out_from_center' | 'pond_ripples' }
     | { readonly kind: 'solarize' }
+    | { readonly kind: 'fibers'; readonly variance: number; readonly strength: number; readonly seed: number; readonly foreground: readonly [number, number, number]; readonly background: readonly [number, number, number] }
     | { readonly kind: 'clouds' | 'difference_clouds'; readonly seed: number; readonly foreground: readonly [number, number, number]; readonly background: readonly [number, number, number] }
     | { readonly kind: 'add_noise'; readonly amount: number; readonly distribution: 'uniform' | 'gaussian'; readonly monochromatic: boolean; readonly seed: number }
   'mask.add': { readonly from: 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse' }

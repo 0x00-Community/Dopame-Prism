@@ -1682,3 +1682,42 @@ TEST(custom_kernel_filter) {
                .code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(fibers_are_vertical_streaks) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("filter.apply", bg,
+                       {{"kind", "fibers"},
+                        {"variance", 16},
+                        {"strength", 8},
+                        {"seed", 5},
+                        {"foreground", {0, 0, 0}},
+                        {"background", {255, 255, 255}}})})
+              .ok());
+  const std::vector<std::uint8_t> px = env.read_layer(d.id, bg);
+  bool exact = true;
+  double dx = 0.0;
+  double dy = 0.0;
+  for (int y = 0; y + 1 < kH; ++y) {
+    for (int x = 0; x + 1 < kW; ++x) {
+      const std::size_t i = (static_cast<std::size_t>(y) * kW + x) * 4;
+      const int want = static_cast<int>(std::floor(255.0f - 255.0f * fibers_value(5, 16, 8, x, y) + 0.5f));
+      exact = exact && px[i] == want;
+      dx += std::abs(int(px[i]) - int(px[i + 4]));
+      dy += std::abs(int(px[i]) - int(px[i + static_cast<std::size_t>(kW) * 4]));
+    }
+  }
+  CHECK(exact);
+  CHECK(dx > 2.0 * dy); // much more change across than along the fibres
+  CHECK_EQ(d.commit({op("filter.apply", bg,
+                        {{"kind", "fibers"},
+                         {"variance", 0},
+                         {"strength", 4},
+                         {"seed", 1},
+                         {"foreground", {0, 0, 0}},
+                         {"background", {255, 255, 255}}})})
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+}

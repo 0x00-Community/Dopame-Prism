@@ -336,6 +336,7 @@ function menus(): Array<[string, MenuEntry[]]> {
           items: [
             { label: 'Clouds', run: () => actions.renderClouds(false), disabled: !hasDoc },
             { label: 'Difference Clouds', run: () => actions.renderClouds(true), disabled: !hasDoc },
+            { label: 'Fibers…', run: () => store.set({ dialog: 'fibers' }), disabled: !hasDoc },
           ],
         },
         {

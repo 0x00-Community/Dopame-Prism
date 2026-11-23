@@ -232,7 +232,7 @@ Export reports type layers saved as pixels and a selection that is not saved. Fi
 | `selection.from_path` | — (document) | `{path_id, mode?: "replace", feather?: 0, antialias?: true}` (Make Selection / Cmd-Enter) §5.16 | — |
 | `path.fill` | layer | `{path_id, color: [r,g,b,a]}` fills the path's area (the selection is not used) §5.16 | — |
 | `adjust.apply` | layer | `{kind, …params, channel?}` §5.7 | — |
-| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur" \| "high_pass" \| "minimum" \| "maximum" \| "emboss" \| "find_edges" \| "twirl" \| "pinch" \| "spherize" \| "polar" \| "ripple" \| "clouds" \| "difference_clouds" \| "mosaic" \| "solarize" \| "wave" \| "zigzag" \| "crystallize" \| "pointillize" \| "blur" \| "blur_more" \| "sharpen" \| "sharpen_more" \| "average" \| "median" \| "diffuse" \| "wind" \| "offset" \| "dust_scratches" \| "trace_contour" \| "tiles" \| "custom", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?, height?, mode?, wavelength?, foreground?, background?, cell?, amplitude?, type?, ridges?, style?}` §5.11 | — |
+| `filter.apply` | layer | `{kind: "gaussian_blur" \| "unsharp_mask" \| "add_noise" \| "box_blur" \| "motion_blur" \| "high_pass" \| "minimum" \| "maximum" \| "emboss" \| "find_edges" \| "twirl" \| "pinch" \| "spherize" \| "polar" \| "ripple" \| "clouds" \| "difference_clouds" \| "mosaic" \| "solarize" \| "wave" \| "zigzag" \| "crystallize" \| "pointillize" \| "blur" \| "blur_more" \| "sharpen" \| "sharpen_more" \| "average" \| "median" \| "diffuse" \| "wind" \| "offset" \| "dust_scratches" \| "trace_contour" \| "tiles" \| "custom" \| "fibers", radius?, amount?, threshold?, distribution?, monochromatic?, seed?, angle?, distance?, height?, mode?, wavelength?, foreground?, background?, cell?, amplitude?, type?, ridges?, style?}` §5.11 | — |
 | `mask.add` | layer or group | `{from: "reveal_all" \| "hide_all" \| "selection" \| "selection_inverse"}` §5.8 | — |
 | `mask.delete` | layer | `{}` | — |
 | `mask.apply` | layer | `{}` multiplies the layer's alpha by the mask, then deletes the mask | — |
@@ -469,6 +469,7 @@ Destructive Filter menu commands on the target layer's pixels.
 | `wave` | `wavelength: 1..999`, `amplitude: 0..999` integer px, `type: "sine" \| "triangle" \| "square"` (default sine) |
 | `zigzag` | `amount: −1..1` (Amount / 100), `ridges: 0..20` integer, `style: "around_center" \| "out_from_center" \| "pond_ripples"` (default pond_ripples) |
 | `solarize` | — |
+| `fibers` | `variance, strength: 1..64`, plus `seed`, `foreground`, `background` as Clouds |
 | `clouds`, `difference_clouds` | `seed: 0..2³²−1`, `foreground: [r,g,b]`, `background: [r,g,b]` (required) |
 | `ripple` | `amount: −2..2` (Amount / 100), `wavelength: 2..1000` integer px (Photoshop's Size: Small 8, Medium 16, Large 32) |
 
@@ -483,7 +484,7 @@ Destructive Filter menu commands on the target layer's pixels.
 
 Pixels where the map leaves `p` in place are unchanged.
 
-**Mosaic**: square cells of `cell` px from the canvas origin; each becomes the premultiplied mean of all its pixels inside the canvas (alpha the mean coverage), written over the cells that touch the layer's pixels and mixed through the selection. The page's preview averages each cell from the coarsest pyramid level with at most 16 texels across it, so it is exact (in-app golden max diff 1) for cells up to 16 px and an approximation above. **Solarize**: each channel `v > 127` becomes `255 − v`, alpha unchanged (preview exact: max diff 0).
+**Fibers**: Clouds' noise sum `N` (before its stretch) sampled at `((x + 0.5) · 8, (y + 0.5) · 2 / strength)`, `t = clamp((N − 0.5) · variance / 6 + 0.5, 0, 1)`, coloured like Clouds; preview within 1 level (golden max diff 1). **Mosaic**: square cells of `cell` px from the canvas origin; each becomes the premultiplied mean of all its pixels inside the canvas (alpha the mean coverage), written over the cells that touch the layer's pixels and mixed through the selection. The page's preview averages each cell from the coarsest pyramid level with at most 16 texels across it, so it is exact (in-app golden max diff 1) for cells up to 16 px and an approximation above. **Solarize**: each channel `v > 127` becomes `255 − v`, alpha unchanged (preview exact: max diff 0).
 
 **Blur / Blur More**: binomial `[1 2 1]²/16` / `[1 4 6 4 1]²/256` on premultiplied pixels, edges repeated, over the layer's bounds grown by 1 / 2 px. **Sharpen / Sharpen More**: `p + a (p − B₃(p))` premultiplied with `a = 1 / 3`, alpha clamped to 0..1 and colour to 0..alpha, over the layer's bounds. **Average**: the selection's coverage-weighted premultiplied mean (no selection: the canvas), written over the selection (or canvas). The page previews the four kernels exactly (in-app goldens max diff 0–1); Average has no preview.
 

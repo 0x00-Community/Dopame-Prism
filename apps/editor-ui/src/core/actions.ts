@@ -1351,7 +1351,7 @@ const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   high_pass: 'High Pass', minimum: 'Minimum', maximum: 'Maximum', emboss: 'Emboss', find_edges: 'Find Edges',
   twirl: 'Twirl', pinch: 'Pinch', spherize: 'Spherize', polar: 'Polar Coordinates', ripple: 'Ripple',
   clouds: 'Clouds', difference_clouds: 'Difference Clouds', mosaic: 'Mosaic', solarize: 'Solarize', wave: 'Wave', zigzag: 'ZigZag', crystallize: 'Crystallize', pointillize: 'Pointillize',
-  blur: 'Blur', blur_more: 'Blur More', sharpen: 'Sharpen', sharpen_more: 'Sharpen More', average: 'Average', median: 'Median', diffuse: 'Diffuse', wind: 'Wind', offset: 'Offset', dust_scratches: 'Dust & Scratches', trace_contour: 'Trace Contour', tiles: 'Tiles', custom: 'Custom' }
+  blur: 'Blur', blur_more: 'Blur More', sharpen: 'Sharpen', sharpen_more: 'Sharpen More', average: 'Average', median: 'Median', diffuse: 'Diffuse', wind: 'Wind', offset: 'Offset', dust_scratches: 'Dust & Scratches', trace_contour: 'Trace Contour', tiles: 'Tiles', custom: 'Custom', fibers: 'Fibers' }
 
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
@@ -1442,6 +1442,8 @@ export function applyFilter(filter: FilterPreview): void {
         ? { kind: 'wave', wavelength: Math.round(filter.wavelength ?? 40), amplitude: Math.round(filter.amplitude ?? 10), type: filter.waveType ?? 'sine' }
       : filter.kind === 'zigzag'
         ? { kind: 'zigzag', amount: filter.amount ?? 0.1, ridges: Math.round(filter.ridges ?? 5), style: filter.zigStyle ?? 'pond_ripples' }
+      : filter.kind === 'fibers'
+        ? { kind: 'fibers', variance: Math.round(filter.variance ?? 16), strength: Math.round(filter.strength ?? 4), seed: filter.seed ?? 0, foreground: filter.foreground ?? [0, 0, 0], background: filter.background ?? [255, 255, 255] }
       : filter.kind === 'clouds' || filter.kind === 'difference_clouds'
         ? { kind: filter.kind, seed: filter.seed ?? 0, foreground: filter.foreground ?? [0, 0, 0], background: filter.background ?? [255, 255, 255] }
         : { kind: 'gaussian_blur', radius: filter.radius }

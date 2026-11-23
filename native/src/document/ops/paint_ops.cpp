@@ -697,7 +697,7 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
                                       "polar, ripple, wave, zigzag, clouds, difference_clouds, mosaic, "
                                       "solarize, crystallize, pointillize, blur, blur_more, sharpen, "
                                       "sharpen_more, average, median, dust_scratches, diffuse, wind, offset or "
-                                      "trace_contour, tiles or custom");
+                                      "trace_contour, tiles, custom or fibers");
   }
   if (p.kind == FilterKind::Mosaic) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
@@ -770,7 +770,11 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
       p.kind == FilterKind::Median || p.kind == FilterKind::Diffuse || p.kind == FilterKind::Wind ||
       p.kind == FilterKind::Offset || p.kind == FilterKind::DustScratches || p.kind == FilterKind::TraceContour ||
       p.kind == FilterKind::Tiles || p.kind == FilterKind::Custom) {
-  } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds) {
+  } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
+    if (p.kind == FilterKind::Fibers) {
+      p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));
+      p.threshold = static_cast<int>(get_int_in(args, "strength", 1, 64));
+    }
     p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
     const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");
     const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");

@@ -88,7 +88,7 @@ export function motionOffsets(angle: number, distance: number): Array<[number, n
 }
 
 // The finish pass's kind codes (filterShader).
-const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13, clouds: 14, difference_clouds: 15, mosaic: 16, solarize: 17, wave: 18, zigzag: 19, crystallize: 20, pointillize: 21, blur: 22, blur_more: 23, sharpen: 24, sharpen_more: 25, median: 26, diffuse: 27, wind: 28, offset: 29, dust_scratches: 30, trace_contour: 31, tiles: 32, custom: 33 }
+const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13, clouds: 14, difference_clouds: 15, mosaic: 16, solarize: 17, wave: 18, zigzag: 19, crystallize: 20, pointillize: 21, blur: 22, blur_more: 23, sharpen: 24, sharpen_more: 25, median: 26, diffuse: 27, wind: 28, offset: 29, dust_scratches: 30, trace_contour: 31, tiles: 32, custom: 33, fibers: 34 }
 
 // Box and Motion Blur run at the display level (no blur pyramid); offsets and radius scale with it.
 // The plan for a filter that does not use filterPlan's blur levels (null: it does).
@@ -176,9 +176,11 @@ export function kindPlan(params: FilterPreview, level: number): FilterPlan | nul
     return { level, taps: 3, weights: new Float32Array([params.canvas?.w ?? 1, params.canvas?.h ?? 1]), boxes: null }
   }
   if (params.kind === 'solarize') return { level, taps: 1, weights: new Float32Array([1]), boxes: null }
-  if (params.kind === 'clouds' || params.kind === 'difference_clouds') {
-    // [seed (bits), fg r, g, b, bg r, g, b] for the finish pass.
-    const w = new Float32Array(7)
+  if (params.kind === 'clouds' || params.kind === 'difference_clouds' || params.kind === 'fibers') {
+    // [seed (bits), fg r, g, b, bg r, g, b, variance, strength] for the finish pass.
+    const w = new Float32Array(9)
+    w[7] = Math.round(params.variance ?? 16)
+    w[8] = Math.round(params.strength ?? 4)
     new Uint32Array(w.buffer)[0] = (params.seed ?? 0) >>> 0
     const fg = params.foreground ?? [0, 0, 0]
     const bg = params.background ?? [255, 255, 255]

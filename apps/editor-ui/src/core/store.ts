@@ -136,6 +136,7 @@ export interface AppState {
     | 'traceContour'
     | 'tiles'
     | 'custom'
+    | 'fibers'
     | 'pointillize'
     | 'wave'
     | 'zigzag'
