@@ -7,6 +7,7 @@ export function GuideOverlay() {
   const doc = useDoc()
   const show = useApp((s) => s.showGuides)
   const showGrid = useApp((s) => s.showGrid)
+  const pixelGrid = useApp((s) => s.pixelGrid)
   const spacing = useApp((s) => s.gridSpacing)
   const subdivisions = useApp((s) => s.gridSubdivisions)
   const grid = showGrid ? { spacing, sub: subdivisions } : null
@@ -28,6 +29,30 @@ export function GuideOverlay() {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
     const scale = doc.view.zoom * dpr
+    if (pixelGrid && doc.view.zoom >= 5) {
+      const px0 = Math.max(0, Math.floor(-doc.view.panX / scale))
+      const px1 = Math.min(doc.snapshot.width, Math.ceil((w - doc.view.panX) / scale))
+      const py0 = Math.max(0, Math.floor(-doc.view.panY / scale))
+      const py1 = Math.min(doc.snapshot.height, Math.ceil((h - doc.view.panY) / scale))
+      const top = py0 * scale + doc.view.panY
+      const bottom = py1 * scale + doc.view.panY
+      const left = px0 * scale + doc.view.panX
+      const right = px1 * scale + doc.view.panX
+      ctx.beginPath()
+      for (let x = px0; x <= px1; x++) {
+        const sx = Math.round(x * scale + doc.view.panX) + 0.5
+        ctx.moveTo(sx, top)
+        ctx.lineTo(sx, bottom)
+      }
+      for (let y = py0; y <= py1; y++) {
+        const sy = Math.round(y * scale + doc.view.panY) + 0.5
+        ctx.moveTo(left, sy)
+        ctx.lineTo(right, sy)
+      }
+      ctx.lineWidth = 1
+      ctx.strokeStyle = 'rgba(140, 140, 140, 0.4)'
+      ctx.stroke()
+    }
     if (grid) {
       const x0 = doc.view.panX
       const y0 = doc.view.panY

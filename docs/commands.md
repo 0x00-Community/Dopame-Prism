@@ -169,6 +169,7 @@
 | 移动工具拖参考线 | 未锁定、显示时可拖；拖出画布删除 | 同；命中范围 4 个屏幕像素（`core/guides.ts` `guideAt`） | `ui/viewport/gestures/move.ts`（`dragGuide`） |
 | View ▸ Snap / Snap To ▸ Guides、Grid | 吸附 | 吸附距离 8 个屏幕像素（`SNAP_PX`）。目标：参考线、画布边缘，显示网格时加上最近的网格线或细分线（`targets`、`gridStep`）。移动图层时吸附它们的边和中心（`snapShift`） | `snapValue`、`snapShift` |
 | View ▸ Show ▸ Grid | Preferences ▸ Guides, Grid | 每 `gridSpacing` 个文档像素一条网格线，`gridSubdivisions` 个细分；灰色实线 + 点状细分，只画在画布上 | `ui/GuideOverlay.tsx` |
+| View ▸ Show ▸ Pixel Grid | 放大到 500 % 以上时在每个像素之间画细线（默认开） | 同（默认开，`store.pixelGrid`）；只画视口里看得见的那部分像素，1 个设备像素宽、半透明灰；菜单里是 View ▸ Pixel Grid | `GuideOverlay` |
 | 参考线显示 | 1 px 青色线横贯视图 | 正在从标尺拖出的那条也画 | `GuideOverlay` |
 
 参考线按文档保存在页面上，v1 不存进文件、也不参与恢复（`core/types.ts` `Guides`）。

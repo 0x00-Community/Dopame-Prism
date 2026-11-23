@@ -244,6 +244,7 @@ export interface AppState {
   readonly snap: boolean
   readonly patterns: readonly Pattern[]
   readonly showGrid: boolean
+  readonly pixelGrid: boolean
   readonly snapGrid: boolean
   readonly gridSpacing: number
   readonly gridSubdivisions: number
@@ -361,6 +362,7 @@ class Store {
     snap: true,
     patterns: BUILT_IN_PATTERNS,
     showGrid: false,
+    pixelGrid: true,
     snapGrid: true,
     gridSpacing: 100,
     gridSubdivisions: 4,

@@ -466,6 +466,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Guides', keys: '⌘;', check: s.showGuides, run: () => store.set({ showGuides: !s.showGuides }) },
         { label: 'Snap', keys: '⇧⌘;', check: s.snap, run: () => store.set({ snap: !s.snap }) },
         { label: 'Grid', keys: "⌘'", check: s.showGrid, run: () => store.set({ showGrid: !s.showGrid }), disabled: !hasDoc },
+        { label: 'Pixel Grid', check: s.pixelGrid, run: () => store.set({ pixelGrid: !s.pixelGrid }) },
         { label: 'Snap to Grid', check: s.snapGrid, run: () => store.set({ snapGrid: !s.snapGrid }) },
         { label: 'Lock Guides', keys: '⌥⌘;', check: s.lockGuides, run: () => store.set({ lockGuides: !s.lockGuides }) },
         { label: 'Clear Guides', run: () => store.doc && clearGuides(store.doc), disabled: !hasDoc },
