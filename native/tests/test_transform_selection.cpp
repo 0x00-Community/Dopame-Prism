@@ -796,6 +796,16 @@ TEST(clipping_masks_composite) {
       d.commit({op("layer.visibility.set", base, {{"visible", true}}), op("layer.clip.set", art, {{"clipped", false}})})
           .ok());
   CHECK(std::abs(at(5, 5, 0) - 128) <= 1);
+  // Merge Down of a clipped layer applies the clip: the result is the base's shape.
+  REQUIRE(d.commit({op("layer.clip.set", art, {{"clipped", true}})}).ok());
+  std::vector<std::uint8_t> shown = env.read_composite(d.id);
+  REQUIRE(d.commit({op("layer.merge_down", art, Json::object())}).ok());
+  CHECK(env.read_composite(d.id) == shown);
+  std::vector<std::uint8_t> merged = env.read_layer(d.id, base);
+  CHECK_EQ(px(merged, 5, 5, 3), 0);
+  CHECK(std::abs(px(merged, 30, 30, 0) - 100) <= 1);
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Art 2"}})}).ok());
+  art = env.snapshot(d.id)["nodes"][2]["id"];
   REQUIRE(d.commit({op("layer.group", art, Json::object())}).ok());
   std::string group = env.snapshot(d.id)["nodes"].back()["id"];
   CHECK_EQ(d.commit({op("layer.clip.set", group, {{"clipped", true}})}).code(), std::string("UNSUPPORTED"));

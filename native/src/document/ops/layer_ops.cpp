@@ -323,7 +323,23 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
     ++lower.shape_version;
   }
   IRect rect;
-  if (upper.visible && upper.opacity > 0.0) {
+  // Merging a clipped layer into its base applies the clip (protocol §6.3): the merge
+  // runs as over an opaque base and the base keeps its alpha (source-atop).
+  const bool atop = upper.clipped && !lower.clipped;
+  const IRect base_rect = lower.raster.bounds();
+  std::vector<std::uint8_t> base_alpha;
+  if (atop && !base_rect.empty()) {
+    const std::size_t stride = static_cast<std::size_t>(base_rect.w) * 4;
+    std::vector<std::uint8_t> px(stride * static_cast<std::size_t>(base_rect.h));
+    read_pixels(lower.raster, base_rect, px.data(), stride, c.pool);
+    base_alpha.resize(px.size() / 4);
+    for (std::size_t i = 0; i < base_alpha.size(); ++i) {
+      base_alpha[i] = px[i * 4 + 3];
+      px[i * 4 + 3] = px[i * 4 + 3] > 0 ? 255 : 0;
+    }
+    write_pixels(lower.raster, base_rect.x, base_rect.y, px.data(), base_rect.w, base_rect.h, stride, c.pool);
+  }
+  if (upper.visible && upper.opacity > 0.0 && (!atop || !base_rect.empty())) {
     const LayerMask *mask = upper.mask && upper.mask->enabled ? &*upper.mask : nullptr;
     const LayerEffects *fx = upper.effects.get();
     const float o = static_cast<float>(upper.opacity);
@@ -362,6 +378,32 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
     if (fx && fx->has_stroke) {
       rect = unite(rect, merge_onto(lower.raster, fx->stroke, o * static_cast<float>(upper.style->stroke.opacity),
                                     upper.style->stroke.mode, c.pool, nullptr, 255));
+    }
+  }
+  if (atop) {
+    // Back to the base's own alpha: nothing outside it, its coverage at its edges.
+    const IRect all = unite(rect, base_rect);
+    if (!all.empty()) {
+      const std::size_t stride = static_cast<std::size_t>(all.w) * 4;
+      std::vector<std::uint8_t> px(stride * static_cast<std::size_t>(all.h));
+      read_pixels(lower.raster, all, px.data(), stride, c.pool);
+      for (int y = 0; y < all.h; ++y) {
+        for (int x = 0; x < all.w; ++x) {
+          const int bx = all.x + x - base_rect.x;
+          const int by = all.y + y - base_rect.y;
+          const bool in = bx >= 0 && by >= 0 && bx < base_rect.w && by < base_rect.h;
+          const std::uint8_t a =
+              in ? base_alpha[static_cast<std::size_t>(by) * static_cast<std::size_t>(base_rect.w) + bx] : 0;
+          std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * all.w + x) * 4;
+          if (a == 0) {
+            p[0] = p[1] = p[2] = p[3] = 0;
+          } else {
+            p[3] = a;
+          }
+        }
+      }
+      write_pixels(lower.raster, all.x, all.y, px.data(), all.w, all.h, stride, c.pool);
+      rect = all;
     }
   }
   add_rect(c, lower.id, rect);
