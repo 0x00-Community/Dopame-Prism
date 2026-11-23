@@ -16,6 +16,13 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   if (p.kind == FilterKind::Median || p.kind == FilterKind::DustScratches) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
   }
+  if (p.kind == FilterKind::LensFlare) {
+    p.amount = get_number_in(args, "brightness", 10.0, 300.0) / 100.0;
+    static const NameEntry<int> kLenses[] = {{"zoom", 0}, {"prime35", 1}, {"prime105", 2}, {"movie", 3}};
+    p.distance = get_enum_or(args, "lens", kLenses, 0);
+    p.flare_x = get_number_in(args, "x", -1.0e5, 1.0e5);
+    p.flare_y = get_number_in(args, "y", -1.0e5, 1.0e5);
+  }
   if (p.kind == FilterKind::ShadowsHighlights) {
     p.shadow_amount = get_number_in(args, "shadows_amount", 0.0, 100.0) / 100.0;
     p.shadow_tone = get_number_in(args, "shadows_tone", 0.0, 100.0) / 100.0;
@@ -90,7 +97,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Median || p.kind == FilterKind::Diffuse || p.kind == FilterKind::Wind ||
       p.kind == FilterKind::Offset || p.kind == FilterKind::DustScratches || p.kind == FilterKind::TraceContour ||
       p.kind == FilterKind::Tiles || p.kind == FilterKind::Custom || p.kind == FilterKind::Despeckle ||
-      p.kind == FilterKind::HsbHsl || p.kind == FilterKind::SurfaceBlur || p.kind == FilterKind::ShadowsHighlights) {
+      p.kind == FilterKind::HsbHsl || p.kind == FilterKind::SurfaceBlur || p.kind == FilterKind::ShadowsHighlights ||
+      p.kind == FilterKind::LensFlare) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

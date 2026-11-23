@@ -82,6 +82,101 @@ IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool,
 
 }
 
+void lens_flare_value(const FilterParams &params, int width, int height, float px, float py, float *rgb) {
+  struct Ghost {
+    float t, r, cr, cg, cb, k;
+  };
+  static const Ghost kGhosts[4][5] = {{{0.35f, 0.06f, 0.6f, 1.0f, 0.6f, 0.25f},
+                                       {0.7f, 0.12f, 0.5f, 0.7f, 1.0f, 0.18f},
+                                       {1.2f, 0.05f, 1.0f, 0.6f, 0.4f, 0.3f},
+                                       {1.6f, 0.2f, 0.6f, 0.6f, 1.0f, 0.12f},
+                                       {2.0f, 0.09f, 1.0f, 0.9f, 0.5f, 0.2f}},
+                                      {{0.5f, 0.08f, 1.0f, 0.7f, 0.5f, 0.2f},
+                                       {1.1f, 0.15f, 0.6f, 0.8f, 1.0f, 0.15f},
+                                       {1.8f, 0.06f, 0.8f, 1.0f, 0.6f, 0.25f},
+                                       {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+                                       {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+                                      {{0.6f, 0.04f, 1.0f, 1.0f, 0.8f, 0.35f},
+                                       {1.3f, 0.1f, 0.7f, 0.7f, 1.0f, 0.2f},
+                                       {1.7f, 0.18f, 1.0f, 0.6f, 0.6f, 0.12f},
+                                       {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+                                       {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}},
+                                      {{0.8f, 0.07f, 0.5f, 0.7f, 1.0f, 0.2f},
+                                       {1.5f, 0.12f, 0.5f, 0.7f, 1.0f, 0.15f},
+                                       {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+                                       {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+                                       {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}}};
+  const float s = std::sqrt(static_cast<float>(width) * width + static_cast<float>(height) * height) * 0.25f;
+  const float cx = static_cast<float>(params.flare_x);
+  const float cy = static_cast<float>(params.flare_y);
+  const float b = static_cast<float>(params.amount);
+  const float dx = px - cx;
+  const float dy = py - cy;
+  const float d = std::sqrt(dx * dx + dy * dy);
+  const float kc = d / (0.06f * s);
+  const float kg = d / (0.35f * s);
+  const float core = std::exp(-kc * kc);
+  const float glow = 0.45f * std::exp(-kg * kg);
+  const float hd = (d - 0.75f * s) / (0.035f * s);
+  const float halo = 0.22f * std::exp(-hd * hd);
+  float r = core + glow + 0.55f * halo;
+  float g = core + 0.78f * glow + 0.8f * halo;
+  float bl = core + 0.55f * glow + halo;
+  const int lens = std::clamp(params.distance, 0, 3);
+  if (lens == 3) {
+    const float ks = dy / (0.01f * s);
+    const float streak = 0.5f * std::exp(-ks * ks) * std::exp(-std::fabs(dx) / (1.5f * s));
+    r += 0.5f * streak;
+    g += 0.7f * streak;
+    bl += streak;
+  }
+  const float vx = width * 0.5f - cx;
+  const float vy = height * 0.5f - cy;
+  for (const Ghost &gh : kGhosts[lens]) {
+    if (gh.k <= 0.0f) {
+      continue;
+    }
+    const float gx = px - (cx + vx * gh.t);
+    const float gy = py - (cy + vy * gh.t);
+    const float q = std::sqrt(gx * gx + gy * gy) / (gh.r * s);
+    const float e = std::clamp((q - 0.75f) / 0.25f, 0.0f, 1.0f);
+    const float v = gh.k * (1.0f - e * e * (3.0f - 2.0f * e));
+    r += v * gh.cr;
+    g += v * gh.cg;
+    bl += v * gh.cb;
+  }
+  rgb[0] = b * r;
+  rgb[1] = b * g;
+  rgb[2] = b * bl;
+}
+
+namespace filter_internal {
+
+IRect apply_lens_flare(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const int width = raster.canvas().w;
+  const int height = raster.canvas().h;
+  const Raster source = raster;
+  return run_pixel_filter(raster, source, region, pool, selection,
+                          [&](int x, int y, const std::uint8_t *orig, float *filtered) {
+                            float f[3];
+                            lens_flare_value(params, width, height, x + 0.5f, y + 0.5f, f);
+                            for (int c = 0; c < 3; ++c) {
+                              const float v = unorm8(orig[c]);
+                              filtered[c] = 1.0f - (1.0f - v) * (1.0f - std::clamp(f[c], 0.0f, 1.0f));
+                            }
+                            filtered[3] = unorm8(orig[3]);
+                          });
+}
+
+}
+
 float noise_offset(const FilterParams &params, int x, int y, int c) {
   const float a = static_cast<float>(params.amount);
   if (!params.gaussian) {

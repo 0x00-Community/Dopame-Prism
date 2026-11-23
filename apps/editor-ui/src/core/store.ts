@@ -158,6 +158,7 @@ export interface AppState {
     | 'tiles'
     | 'custom'
     | 'fibers'
+    | 'lensFlare'
     | 'hsbHsl'
     | 'pointillize'
     | 'wave'

@@ -55,7 +55,8 @@ enum class FilterKind : std::uint8_t {
   Despeckle,
   HsbHsl,
   SurfaceBlur,
-  ShadowsHighlights
+  ShadowsHighlights,
+  LensFlare
 };
 
 struct FilterParams {
@@ -80,7 +81,11 @@ struct FilterParams {
   double highlight_amount = 0.0;
   double highlight_tone = 0.5;
   double highlight_radius = 30.0;
+  double flare_x = 0.0;
+  double flare_y = 0.0;
 };
+
+void lens_flare_value(const FilterParams &params, int width, int height, float px, float py, float *rgb);
 
 float clouds_value(std::uint32_t seed, int x, int y);
 
@@ -100,7 +105,7 @@ float noise_offset(const FilterParams &params, int x, int y, int c);
 
 constexpr double kMaxFilterRadius = 250.0;
 
-extern const NameEntry<FilterKind> kFilterKindNames[41];
+extern const NameEntry<FilterKind> kFilterKindNames[42];
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);

@@ -37,6 +37,13 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp'>]: (f:
   sharpen_more: () => ({ kind: 'sharpen_more' }),
   average: () => ({ kind: 'average' }),
   median: (f) => ({ kind: 'median', radius: round(f.radius) }),
+  lens_flare: (f) => ({
+    kind: 'lens_flare',
+    x: f.flare?.x ?? 0,
+    y: f.flare?.y ?? 0,
+    brightness: round(f.flare?.brightness ?? 100),
+    lens: f.flare?.lens ?? 'zoom',
+  }),
   shadows_highlights: (f) => ({
     kind: 'shadows_highlights',
     shadows_amount: f.shadows?.amount ?? 35,

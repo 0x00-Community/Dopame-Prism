@@ -132,6 +132,51 @@ fn premul(c: vec4<f32>) -> vec4<f32> {
   return vec4<f32>(c.rgb * c.a, c.a);
 }
 
+var<private> GHOSTS: array<vec4<f32>, 20> = array<vec4<f32>, 20>(
+  vec4<f32>(0.35, 0.06, 0.25, 0.0), vec4<f32>(0.7, 0.12, 0.18, 0.0), vec4<f32>(1.2, 0.05, 0.3, 0.0), vec4<f32>(1.6, 0.2, 0.12, 0.0), vec4<f32>(2.0, 0.09, 0.2, 0.0),
+  vec4<f32>(0.5, 0.08, 0.2, 0.0), vec4<f32>(1.1, 0.15, 0.15, 0.0), vec4<f32>(1.8, 0.06, 0.25, 0.0), vec4<f32>(0.0), vec4<f32>(0.0),
+  vec4<f32>(0.6, 0.04, 0.35, 0.0), vec4<f32>(1.3, 0.1, 0.2, 0.0), vec4<f32>(1.7, 0.18, 0.12, 0.0), vec4<f32>(0.0), vec4<f32>(0.0),
+  vec4<f32>(0.8, 0.07, 0.2, 0.0), vec4<f32>(1.5, 0.12, 0.15, 0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0),
+);
+
+var<private> GHOST_RGB: array<vec3<f32>, 20> = array<vec3<f32>, 20>(
+  vec3<f32>(0.6, 1.0, 0.6), vec3<f32>(0.5, 0.7, 1.0), vec3<f32>(1.0, 0.6, 0.4), vec3<f32>(0.6, 0.6, 1.0), vec3<f32>(1.0, 0.9, 0.5),
+  vec3<f32>(1.0, 0.7, 0.5), vec3<f32>(0.6, 0.8, 1.0), vec3<f32>(0.8, 1.0, 0.6), vec3<f32>(0.0), vec3<f32>(0.0),
+  vec3<f32>(1.0, 1.0, 0.8), vec3<f32>(0.7, 0.7, 1.0), vec3<f32>(1.0, 0.6, 0.6), vec3<f32>(0.0), vec3<f32>(0.0),
+  vec3<f32>(0.5, 0.7, 1.0), vec3<f32>(0.5, 0.7, 1.0), vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0),
+);
+
+fn lensFlare(pt: vec2<f32>) -> vec3<f32> {
+  let size = vec2<f32>(weights[4], weights[5]);
+  let s = sqrt(size.x * size.x + size.y * size.y) * 0.25;
+  let c = vec2<f32>(weights[0], weights[1]);
+  let lens = u32(weights[3]);
+  let dv = pt - c;
+  let d = sqrt(dv.x * dv.x + dv.y * dv.y);
+  let kc = d / (0.06 * s);
+  let kg = d / (0.35 * s);
+  let core = exp(-kc * kc);
+  let glow = 0.45 * exp(-kg * kg);
+  let hd = (d - 0.75 * s) / (0.035 * s);
+  let halo = 0.22 * exp(-hd * hd);
+  var rgb = vec3<f32>(core + glow + 0.55 * halo, core + 0.78 * glow + 0.8 * halo, core + 0.55 * glow + halo);
+  if (lens == 3u) {
+    let ks = dv.y / (0.01 * s);
+    let streak = 0.5 * exp(-ks * ks) * exp(-abs(dv.x) / (1.5 * s));
+    rgb += streak * vec3<f32>(0.5, 0.7, 1.0);
+  }
+  let v = size * 0.5 - c;
+  for (var k = 0u; k < 5u; k++) {
+    let gh = GHOSTS[lens * 5u + k];
+    if (gh.z <= 0.0) { continue; }
+    let g = pt - (c + v * gh.x);
+    let q = sqrt(g.x * g.x + g.y * g.y) / (gh.y * s);
+    let e = clamp((q - 0.75) / 0.25, 0.0, 1.0);
+    rgb += gh.z * (1.0 - e * e * (3.0 - 2.0 * e)) * GHOST_RGB[lens * 5u + k];
+  }
+  return weights[2] * rgb;
+}
+
 fn bern(t: f32) -> vec4<f32> {
   let s = 1.0 - t;
   return vec4<f32>(s * s * s, 3.0 * t * s * s, 3.0 * t * t * s, t * t * t);
@@ -552,6 +597,16 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (acc.a > 0.0) { rgb3 = min(acc.rgb / acc.a, vec3<f32>(1.0)); }
     let a3 = floor(clamp(acc.a / max(count, 1.0), 0.0, 1.0) * 255.0 + 0.5) / 255.0;
     textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(quantize(rgb3) / 255.0, a3), vec4<f32>(0.0), a3 == 0.0));
+    return;
+  }
+  if (F.kind == 39u) {
+    let n = f32(1u << F.outLevel);
+    let s = layerAt(F.slot, F.outLevel, p);
+    let f = clamp(lensFlare((vec2<f32>(p) + vec2<f32>(0.5)) * n), vec3<f32>(0.0), vec3<f32>(1.0));
+    let v = round(s.rgb * 255.0) / 255.0;
+    let o = floor((vec3<f32>(1.0) - (vec3<f32>(1.0) - v) * (vec3<f32>(1.0) - f)) * 255.0 + vec3<f32>(0.5)) / 255.0;
+    let a = round(s.a * 255.0) / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(o, a), vec4<f32>(0.0), a == 0.0));
     return;
   }
   if (F.kind == 36u) {

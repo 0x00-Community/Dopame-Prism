@@ -405,8 +405,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   };
   const std::string kind = message({{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "nope"}}}});
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
-  CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur or shadows_highlights") !=
-        std::string::npos);
+  CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights or "
+                  "lens_flare") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -511,4 +511,27 @@ TEST(filter_shadows_highlights_lifts_darks_and_pulls_down_brights) {
   CHECK_EQ(at(pulled, 4), 30);
   CHECK(at(pulled, w - 4) < 210);
   CHECK(run(0.0, 0.0) == img);
+}
+
+TEST(filter_lens_flare_brightens_the_centre_and_keeps_alpha) {
+  const int w = 80;
+  const int h = 60;
+  Bytes img(static_cast<std::size_t>(w) * h * 4, 0);
+  for (std::size_t i = 3; i < img.size(); i += 4) {
+    img[i] = 200;
+  }
+  Raster r = raster_of(w, h, img);
+  FilterParams params;
+  params.kind = FilterKind::LensFlare;
+  params.amount = 1.0;
+  params.distance = 0;
+  params.flare_x = 20.0;
+  params.flare_y = 15.0;
+  apply_filter(r, params, fpool());
+  const Bytes got = pixels_of(r);
+  auto at = [&](int x, int y, int c) { return +got[(static_cast<std::size_t>(y) * w + x) * 4 + c]; };
+  CHECK(at(20, 15, 0) > 240);
+  CHECK(at(79, 59, 0) < at(20, 15, 0));
+  CHECK_EQ(at(79, 59, 3), 200);
+  CHECK_EQ(at(20, 15, 3), 200);
 }
