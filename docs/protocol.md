@@ -652,10 +652,10 @@ Paths are part of history and the journal (recovered). PSD export does not write
 
 | Op | Args | Effect |
 |---|---|---|
-| `layer.smart.filter.set` | `{index: -1..1000, enabled: bool}` | `index` −1 sets every filter; an index past the last filter → `INVALID_ARGUMENT` |
+| `layer.smart.filter.set` | `{index: -1..1000, enabled?: bool, args?: object}` | `enabled`: `index` −1 sets every filter. `args` (one filter only) replaces that filter's arguments after the same validation as `filter.apply`. An index past the last filter → `INVALID_ARGUMENT` |
 | `layer.smart.filter.delete` | `{index: -1..1000}` | removes one filter, or all with −1 |
 
-Both need a smart target that is not fully locked (`INVALID_ARGUMENT` otherwise) and re-render the layer. The list is part of the node JSON, so the journal and recovery keep it like the matrix.
+Unknown keys in filter arguments are ignored by the worker but kept in the list; the page stores its dialog state there as `ui: {dialog, slots}` so a smart filter can be reopened with its settings. Both need a smart target that is not fully locked (`INVALID_ARGUMENT` otherwise) and re-render the layer. The list is part of the node JSON, so the journal and recovery keep it like the matrix.
 
 ### 5.18 Layer via Copy / Cut, Paste
 
