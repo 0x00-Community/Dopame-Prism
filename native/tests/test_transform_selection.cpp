@@ -237,6 +237,27 @@ TEST(layer_via_copy_cut_and_paste) {
                       Json::object(), rgba)
                .code(),
            std::string("INVALID_ARGUMENT"));
+
+  // Paste Into / Paste Outside: the selection becomes the new layer's mask and is dropped.
+  const Json into =
+      op("pixels.paste", "", {{"rect", {{"x", 40}, {"y", 50}, {"w", 4}, {"h", 3}}}, {"mask", "selection"}});
+  CHECK_EQ(env.commit(d.id, d.rev, {into}, Json::object(), rgba).code(), std::string("INVALID_ARGUMENT"));
+  REQUIRE(d.commit({select(41, 50, 2, 3)}).ok());
+  Call masked = env.commit(d.id, d.rev, {into}, Json::object(), rgba);
+  REQUIRE(masked.ok());
+  d.rev = masked.result()["revision"];
+  CHECK(masked.result()["snapshot"]["selection"].is_null());
+  n = nodes();
+  REQUIRE(n.size() == 4);
+  CHECK(n[3].contains("mask"));
+  REQUIRE(d.commit({select(41, 50, 2, 3)}).ok());
+  Call outside = env.commit(
+      d.id, d.rev,
+      {op("pixels.paste", "", {{"rect", {{"x", 40}, {"y", 50}, {"w", 4}, {"h", 3}}}, {"mask", "selection_inverse"}})},
+      Json::object(), rgba);
+  REQUIRE(outside.ok());
+  d.rev = outside.result()["revision"];
+  CHECK(nodes()[4].contains("mask"));
 }
 
 TEST(image_rotation_is_lossless_and_moves_everything) {

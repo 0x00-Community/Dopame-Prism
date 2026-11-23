@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 150：选择性粘贴**：Edit ▸ Paste Special ▸ Paste in Place / Paste Into / Paste Outside，`pixels.paste` 加 `mask`（protocol §5）。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `test_transform_selection.cpp` 的粘贴测试加了：没有选区时贴入 → INVALID_ARGUMENT；有选区时贴入后新图层带蒙版、快照里选区为 null；外部粘贴同样带蒙版。308 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_paste-into.png`） | 云彩上框选一块 ⌘C、取消选区，另框一个较小的方形后 ⌥⇧⌘V：新 “Layer 1” 带黑底白方块的蒙版，贴进来的云彩只在方形里可见、图层外接矩形 546×491 居中在方形上，蚂蚁线消失；历史 “Paste Into” |
+
+未做：⌘V 贴到视图中心（仍是原位）；贴入后蒙版与图层的链接状态没有单独显示。
+
 **里程碑 149：颜色查找**：Image ▸ Adjustments ▸ Color Lookup…，载入 `.cube` 3D LUT（页面 `core/cube.ts` 解析），Worker 滤镜 `color_lookup` 三线性插值（protocol §5.11）。
 
 | 检查 | 结果 |

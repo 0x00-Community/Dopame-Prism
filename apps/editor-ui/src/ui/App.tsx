@@ -145,6 +145,8 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'c' && !e.altKey) return void actions.copySelection(), true
     if (key === 'x' && e.shiftKey) return actions.openLiquify(), true
     if (key === 'x') return void actions.cutSelection(), true
+    if (e.code === 'KeyV' && e.shiftKey && e.altKey) return actions.paste('into'), true
+    if (e.code === 'KeyV' && e.shiftKey) return actions.paste('in_place'), true
     if (key === 'v') return actions.paste(), true
     if (key === 'g' && e.altKey) return actions.toggleClippingMask(), true
     if (key === 'g' && e.shiftKey) return actions.ungroupLayer(), true

@@ -198,7 +198,7 @@ Conversion: each channel is linearised by its curve (256-entry table), multiplie
 | `fill_layer.create` | — (document) | `{fill, name?, index?}` §5.17: a new fill layer (`kind: "fill"`); with a selection it gets a mask from it | — |
 | `image.rotate` | — (document) | `{rotation: "cw90" \| "ccw90" \| "180" \| "flip_h" \| "flip_v"}` or `{rotation: "arbitrary", angle: −360..360, fill?: [r,g,b,a]}` §5.19 (Image > Image Rotation) | — |
 | `layer.via_copy` | raster layer | `{cut?, fill?: [r,g,b,a], name?}` §5.18 (Layer via Copy / Cut) | — |
-| `pixels.paste` | — (document) | `{rect: {x, y, w, h}, name?, index?}` + binary `w·h·4` straight RGBA8 §5.18 (Paste) | — |
+| `pixels.paste` | — (document) | `{rect: {x, y, w, h}, name?, index?, mask? "selection" \| "selection_inverse"}` + binary `w·h·4` straight RGBA8 §5.18 (Paste). With `mask` (Paste Into / Paste Outside) the new layer gets a layer mask from the selection (or its inverse) and the selection is dropped (kept for Reselect); without a selection → `INVALID_ARGUMENT` | — |
 | `fill_layer.update` | fill layer | `{fill}` §5.17: replaces the spec and renders the pixels again (another kind of layer, or pixels locked → `INVALID_ARGUMENT`) | — |
 | `layer.style.set` | raster or text layer | `{style: {drop_shadow?, stroke?, color_overlay?, outer_glow?, inner_shadow?, inner_glow?, satin?, gradient_overlay?, bevel_emboss?} \| null}` replaces the layer style (§5.12; `null` removes it). Groups and adjustment layers → `UNSUPPORTED` | — |
 | `layer.fill.set` | layer | `{fill}` 0..1, the fill opacity | — |

@@ -15,6 +15,7 @@
 |---|---|---|---|
 | Edit ▸ Copy（⌘C）/ Copy Merged（⇧⌘C）/ Cut（⌘X） | 复制选区内容（Copy Merged 取合成） | 页面内的剪贴板，所有打开的文档共用，存直通 RGBA。有选区时取选区边界内的像素，alpha 乘以选区覆盖率；没有选区时取整个图层（Copy Merged 取整个画布的合成）。protocol §5.18 | `core/actions/clipboard.ts`：`copySelection`、`cutSelection`、`selectedPixels` |
 | Edit ▸ Paste（⌘V） | 贴到新图层 | 在当前图层上面新建图层，放回复制时的位置 | `paste` |
+| Edit ▸ Paste Special ▸ Paste in Place（⇧⌘V）/ Paste Into（⌥⇧⌘V）/ Paste Outside | 原位粘贴；贴入：以选区为图层蒙版、内容居中在选区里；外部粘贴：以反选为蒙版 | 同；贴入 / 外部粘贴把剪贴板矩形移到选区外接矩形的中心，`pixels.paste` 的 `mask`，选区随后取消（可 Reselect）。⌘V 本身仍是原位粘贴（Photoshop 是贴到视图中心） | `paste(kind)` |
 | Edit ▸ Fill…（⇧F5） | Contents（前景 / 背景 / 黑 / 50% 灰 / 白 / 图案 / 内容识别）、Blending | Contents 全部支持，Opacity 可调（内容识别忽略 Opacity）；其他混合模式 v1 不做。走 `fill.apply`；内容识别走 `fill.content_aware`（protocol §5.0），需要选区，每次随机种子 | `ui/dialogs/edit.tsx` `FillDialog`；`core/actions/fill.ts` `fillWith` |
 | Edit ▸ Define Pattern… | 矩形选区内（或整个画布）的图像成为图案预设 | 取合成；图案是页面上的预设库（`core/patterns.ts`，`store.patterns`），和 Photoshop 一样不属于文档内容；填充时把图案块的像素随 op 一起发（protocol §5.1 `fill.pattern`）。缩略图由 `patternThumb` 平铺生成 | `definePattern` |
 | Edit ▸ Fade…（⇧⌘F） | 把上一历史步骤的结果按不透明度 / 模式淡回它之前的状态 | 走 `history.fade`（protocol 的 Fade 一节）。预览提交 “Fade <步骤名>” 并 amend；OK 留一步，Cancel 撤销 | `core/actions/history.ts` `fadeTarget`；`FadeDialog` |

@@ -52,18 +52,40 @@ export async function cutSelection(): Promise<void> {
   void guarded(() => doc.commit('Cut', ops))
 }
 
-export function paste(): void {
+export type PasteKind = 'paste' | 'in_place' | 'into' | 'outside'
+
+const PASTE_LABELS: Record<PasteKind, string> = { paste: 'Paste', in_place: 'Paste in Place', into: 'Paste Into', outside: 'Paste Outside' }
+
+export function paste(kind: PasteKind = 'paste'): void {
   const doc = store.doc
   if (!doc) return
   if (!clipboard) {
     store.set({ status: 'Nothing to paste: copy pixels first (⌘C).' })
     return
   }
+  const masked = kind === 'into' || kind === 'outside'
+  const target = doc.mask?.rect
+  if (masked && !target) {
+    store.set({ status: `Could not complete the ${PASTE_LABELS[kind]} command because there is no selection.` })
+    return
+  }
   const count = doc.layers.filter((n) => !isGroup(n)).length
-  const { rect, rgba } = clipboard
-  void guarded(() =>
-    doc.commit('Paste', [op('pixels.paste', '', { rect, name: `Layer ${count}`, index: layerIndex(doc, doc.activeLayerId) + 1 })], { bin: rgba }),
-  )
+  const { rgba } = clipboard
+  const rect =
+    masked && target
+      ? {
+          ...clipboard.rect,
+          x: Math.round(target.x + (target.w - clipboard.rect.w) / 2),
+          y: Math.round(target.y + (target.h - clipboard.rect.h) / 2),
+        }
+      : clipboard.rect
+  const args = {
+    rect,
+    name: `Layer ${count}`,
+    index: layerIndex(doc, doc.activeLayerId) + 1,
+    ...(masked ? { mask: kind === 'into' ? ('selection' as const) : ('selection_inverse' as const) } : {}),
+  }
+  void guarded(() => doc.commit(PASTE_LABELS[kind], [op('pixels.paste', '', args)], { bin: rgba }))
 }
 
 export function layerViaCopy(cut: boolean): void {

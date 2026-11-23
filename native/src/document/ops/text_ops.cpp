@@ -1,6 +1,7 @@
 #include "op_context.hpp"
 
 #include "editor/args.hpp"
+#include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
@@ -104,6 +105,20 @@ void op_pixels_paste(OpContext &c, const Json &args) {
   std::size_t index = insert_index(c, args);
   layer.parent = parent_for_insert(c.state, index);
   layer.raster = text_raster(c, args, "pasted");
+  if (has_field(args, "mask")) {
+    MaskSource source = MaskSource::Selection;
+    const std::string from = get_string(args, "mask");
+    if ((from != "selection" && from != "selection_inverse") || !parse_mask_source(from, source)) {
+      fail(StatusCode::InvalidArgument, "mask must be \"selection\" or \"selection_inverse\"");
+    }
+    if (!selection_of(c.state)) {
+      fail(StatusCode::InvalidArgument, "Paste Into and Paste Outside need a selection");
+    }
+    layer.mask = make_layer_mask(source, c.state.selection, c.state.width, c.state.height, c.pool);
+    c.mask_rects[layer.id] = canvas_of(c.state);
+    c.state.last_selection = c.state.selection;
+    c.state.selection = nullptr;
+  }
   c.touched.insert(layer.id);
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
 }

@@ -74,7 +74,7 @@ export interface OpArgs {
   'image.assign_profile': { readonly profile: string }
   'image.convert_profile': { readonly profile: string }
   'layer.via_copy': { readonly cut?: boolean; readonly fill?: Rgba; readonly name?: string }
-  'pixels.paste': { readonly rect: Rect; readonly name?: string; readonly index?: number }
+  'pixels.paste': { readonly rect: Rect; readonly name?: string; readonly index?: number; readonly mask?: 'selection' | 'selection_inverse' }
   'layer.fill.set': { readonly fill: number }
   'layer.locks.set': Partial<LayerLocks>
   'adjustment.create': { readonly kind: AdjustKind; readonly lut?: readonly number[]; readonly name?: string; readonly index?: number } & Readonly<Record<string, unknown>>

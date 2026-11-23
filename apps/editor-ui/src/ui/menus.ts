@@ -47,7 +47,16 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Cut', keys: '⌘X', run: () => void actions.cutSelection(), disabled: !hasSelection },
         { label: 'Copy', keys: '⌘C', run: () => void actions.copySelection(), disabled: !hasDoc },
         { label: 'Copy Merged', keys: '⇧⌘C', run: () => void actions.copySelection(true), disabled: !hasDoc },
-        { label: 'Paste', keys: '⌘V', run: actions.paste, disabled: !hasDoc },
+        { label: 'Paste', keys: '⌘V', run: () => actions.paste(), disabled: !hasDoc },
+        {
+          label: 'Paste Special',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Paste in Place', keys: '⇧⌘V', run: () => actions.paste('in_place'), disabled: !hasDoc },
+            { label: 'Paste Into', keys: '⌥⇧⌘V', run: () => actions.paste('into'), disabled: !hasDoc || !store.doc?.selection },
+            { label: 'Paste Outside', run: () => actions.paste('outside'), disabled: !hasDoc || !store.doc?.selection },
+          ],
+        },
         'separator',
         { label: 'Fill…', keys: '⇧F5', run: () => store.set({ dialog: 'fill' }), disabled: !hasDoc },
         { label: 'Define Pattern…', run: () => void actions.definePattern(), disabled: !hasDoc },
