@@ -113,7 +113,9 @@ export function singleLine(ctx: GestureContext, row: boolean): Gesture | null {
   const { e, d, start } = ctx
   const mode = modeOf(e)
   const { width, height } = d.snapshot
-  const shape = row ? { kind: 'rect' as const, x: 0, y: Math.floor(start.y), w: width, h: 1 } : { kind: 'rect' as const, x: Math.floor(start.x), y: 0, w: 1, h: height }
+  const shape = row
+    ? { kind: 'rect' as const, x: 0, y: Math.floor(start.y), w: width, h: 1 }
+    : { kind: 'rect' as const, x: Math.floor(start.x), y: 0, w: 1, h: height }
   if (shape.x < 0 || shape.y < 0 || shape.x >= width || shape.y >= height) return null
   void actions.selectShape(row ? 'Single Row Marquee' : 'Single Column Marquee', shape, mode)
   return null
