@@ -1357,6 +1357,23 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
     return;
   }
+  if (F.kind == 31u) {
+    // Trace Contour: per channel 0 where the level is crossed against the right or
+    // lower neighbour (weights[1]: 0 lower side, 1 upper side), else 255.
+    let n = f32(1u << F.outLevel);
+    let lim = vec2<i32>(ceil(vec2<f32>(weights[2], weights[3]) / n)) - vec2<i32>(1);
+    let o = round(layerAt(F.slot, F.outLevel, p) * 255.0);
+    let r = round(layerAt(F.slot, F.outLevel, clamp(p + vec2<i32>(1, 0), vec2<i32>(0), lim)) * 255.0);
+    let b = round(layerAt(F.slot, F.outLevel, clamp(p + vec2<i32>(0, 1), vec2<i32>(0), lim)) * 255.0);
+    let lv = vec3<f32>(weights[0]);
+    let above = o.rgb >= lv;
+    var edge = (!above) & ((r.rgb >= lv) | (b.rgb >= lv));
+    if (weights[1] != 0.0) { edge = above & ((r.rgb < lv) | (b.rgb < lv)); }
+    let a = o.a / 255.0;
+    let rgb = select(vec3<f32>(1.0), vec3<f32>(0.0), edge);
+    textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(rgb, a), vec4<f32>(0.0), a == 0.0));
+    return;
+  }
   if (F.kind == 29u) {
     // Offset: the pixel (dx, dy) behind, in document pixels; outside the canvas
     // transparent, the nearest edge pixel, or wrapped (the worker's apply_offset).

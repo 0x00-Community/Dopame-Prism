@@ -1590,3 +1590,26 @@ TEST(dust_and_scratches_keeps_detail_under_the_threshold) {
   REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "dust_scratches"}, {"radius", 1}, {"threshold", 0}})}).ok());
   CHECK_EQ(int(env.read_layer(d.id, bg)[(60 * kW + 60) * 4]), 100); // threshold 0: a plain median
 }
+
+TEST(trace_contour_outlines_a_level) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 50, 50, 50, 0, 0, kW, kH), fill(bg, 200, 200, 200, 40, 0, 20, kH)}).ok());
+  auto px = [&](const std::vector<std::uint8_t> &v, int x) {
+    return int(v[(static_cast<std::size_t>(30) * kW + x) * 4]);
+  };
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "trace_contour"}, {"level", 128}, {"edge", "lower"}})}).ok());
+  std::vector<std::uint8_t> v = env.read_layer(d.id, bg);
+  CHECK_EQ(px(v, 39), 0);   // dark pixel just left of the bright bar
+  CHECK_EQ(px(v, 59), 255); // bright pixel at the bar's right edge: Lower marks the dark side only
+  CHECK_EQ(px(v, 20), 255);
+  d.undo();
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "trace_contour"}, {"level", 128}, {"edge", "upper"}})}).ok());
+  v = env.read_layer(d.id, bg);
+  CHECK_EQ(px(v, 59), 0); // the bright side of the right edge
+  CHECK_EQ(px(v, 39), 255);
+  CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "trace_contour"}, {"level", 300}})}).code(),
+           std::string("INVALID_ARGUMENT"));
+}

@@ -46,7 +46,8 @@ enum class FilterKind : std::uint8_t {
   Diffuse,
   Wind,
   Offset,
-  DustScratches
+  DustScratches,
+  TraceContour
 };
 
 struct FilterParams {
@@ -80,6 +81,7 @@ struct FilterParams {
   // Crystallize / Pointillize: `distance` the cell size; Pointillize paints the gaps
   // with `background`. Wind: `distance` the longest streak (8 Wind, 24 Blast), `angle`
   // +1 from the left (streaks run right) or -1 from the right.
+  // Trace Contour: `threshold` the level, `angle` the edge (0 lower, 1 upper).
   // Offset: shift by (`distance`, `threshold`) px; `angle` the undefined areas (0
   // transparent, 1 repeat edge pixels, 2 wrap around).
 };

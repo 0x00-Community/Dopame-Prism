@@ -172,6 +172,8 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::Offset;
   } else if (name == "dust_scratches") {
     kind = FilterKind::DustScratches;
+  } else if (name == "trace_contour") {
+    kind = FilterKind::TraceContour;
   } else {
     return false;
   }
@@ -1049,6 +1051,60 @@ IRect apply_diffuse_wind(Raster &raster, const FilterParams &params, ThreadPool 
   return region;
 }
 
+// Trace Contour: per channel 0 where the value crosses `level` against the right or the
+// lower neighbour (Lower: the pixel is below the level and a neighbour at or above it;
+// Upper: the reverse), 255 elsewhere; alpha unchanged, edges repeated.
+IRect apply_trace_contour(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect src = intersect(expand(region, 1), canvas);
+  const std::size_t sstride = static_cast<std::size_t>(src.w) * 4;
+  std::vector<std::uint8_t> in(sstride * static_cast<std::size_t>(src.h));
+  read_pixels(raster, src, in.data(), sstride, pool);
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  auto at = [&](int x, int y) {
+    const int sx = std::min(std::max(x, 0), canvas.w - 1) - src.x;
+    const int sy = std::min(std::max(y, 0), canvas.h - 1) - src.y;
+    return in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
+  };
+  const int level = params.threshold;
+  const bool upper = params.angle != 0.0;
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      const std::uint8_t *o = at(x, y);
+      const std::uint8_t *r = at(x + 1, y);
+      const std::uint8_t *b = at(x, y + 1);
+      float filtered[4];
+      for (int c = 0; c < 3; ++c) {
+        const bool self_above = o[c] >= level;
+        const bool edge =
+            upper ? (self_above && (r[c] < level || b[c] < level)) : (!self_above && (r[c] >= level || b[c] >= level));
+        filtered[c] = edge ? 0.0f : 1.0f;
+      }
+      filtered[3] = unorm8(o[3]);
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(o, filtered, k, out.data() + ry * stride + static_cast<std::size_t>(x - region.x) * 4);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
 // Offset: each pixel of the canvas (within the selection) takes the pixel (dx, dy)
 // behind it; outside the canvas it is transparent, the nearest edge pixel, or wrapped.
 IRect apply_offset(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
@@ -1396,6 +1452,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::Offset) {
     return apply_offset(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::TraceContour) {
+    return apply_trace_contour(raster, params, pool, selection);
   }
   const IRect canvas = raster.canvas();
   const bool box_kind = params.kind == FilterKind::BoxBlur;

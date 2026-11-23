@@ -133,6 +133,7 @@ export interface AppState {
     | 'wind'
     | 'offset'
     | 'dustScratches'
+    | 'traceContour'
     | 'pointillize'
     | 'wave'
     | 'zigzag'

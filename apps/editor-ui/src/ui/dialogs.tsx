@@ -1164,6 +1164,27 @@ export function DustScratchesDialog() {
   )
 }
 
+// Filter > Stylize > Trace Contour (protocol §5.11): thin lines where each channel
+// crosses Level, on the Lower or Upper side.
+export function TraceContourDialog() {
+  const [level, setLevel] = useState(128)
+  const [edge, setEdge] = useState<'lower' | 'upper'>('lower')
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'trace_contour', radius: 1, threshold: level, edge }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Trace Contour" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Level:">
+        <Slider value={level} min={0} max={255} format={(v) => `${v}`} onChange={setLevel} width={240} />
+      </Field>
+      <span className="muted">Edge</span>
+      <Check label="Lower" checked={edge === 'lower'} onChange={() => setEdge('lower')} />
+      <Check label="Upper" checked={edge === 'upper'} onChange={() => setEdge('upper')} />
+    </FilterDialog>
+  )
+}
+
 // Filter > Stylize > Wind (protocol §5.11): bright pixels streak downwind.
 export function WindDialog() {
   const [method, setMethod] = useState<'wind' | 'blast'>('wind')
