@@ -246,7 +246,10 @@ void import_extras(const PsdDocument &psd, DocState &state, Report &report, Thre
     item.name = res.name.empty() ? "Path " + std::to_string(state.paths.size() + 1) : res.name;
     try {
       item.subpaths = parse_subpaths(subpaths);
-    } catch (...) {
+    } catch (const Error &) {
+      report.degraded("path '" + item.name + "' could not be read");
+      continue;
+    } catch (const Json::exception &) {
       report.degraded("path '" + item.name + "' could not be read");
       continue;
     }

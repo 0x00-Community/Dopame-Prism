@@ -1,6 +1,7 @@
 #include "editor/psd_codec.hpp"
 
 #include "editor/memory.hpp"
+#include "editor/status.hpp"
 #include "editor/thread_pool.hpp"
 #include "editor/zlib_stream.hpp"
 
@@ -893,7 +894,7 @@ void emit(const Plane &plane, int lanes, const PlaneRows &read, Writer &out, Thr
     });
     for (int r = 0; r < rows; ++r) {
       if (packed[static_cast<std::size_t>(r)].size() != plane.rows[static_cast<std::size_t>(y + r)]) {
-        throw std::runtime_error("PSD layer pixels changed while exporting");
+        fail(StatusCode::InternalError, "PSD layer pixels changed while exporting");
       }
       out.bytes(packed[static_cast<std::size_t>(r)].data(), packed[static_cast<std::size_t>(r)].size());
     }
@@ -1079,7 +1080,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     resource_len += 4 + 2 + name + 1 + ((name + 1) % 2) + 4 + b.data.size() + (b.data.size() % 2);
   }
   if (info + 4 + 4 > 0xffffffffull) {
-    throw std::runtime_error("PSD layer data exceeds 4 GiB; PSB export is not supported");
+    fail(StatusCode::Unsupported, "PSD layer data exceeds 4 GiB; PSB export is not supported");
   }
   Writer out(sink);
   out.key("8BPS");
