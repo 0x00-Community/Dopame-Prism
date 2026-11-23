@@ -5,8 +5,6 @@
 #include "editor/kernel.hpp"
 
 #include <deque>
-#include <functional>
-#include <map>
 #include <string>
 #include <unordered_map>
 
@@ -34,16 +32,11 @@ private:
     Json body;
     Blob binary;
   };
-  using Handler = std::function<Reply(const Json &, const InFrame &)>;
-
   OutFrame respond(const InFrame &in, ReadStatus status);
-  Reply handshake(const Json &payload);
-  Reply capabilities();
   void remember(const std::string &key, const Cached &entry);
 
   Kernel &kernel_;
   bool verbose_ = false;
-  std::map<std::string, Handler> handlers_;
   std::unordered_map<std::string, Cached> cache_;
   std::deque<std::string> cache_order_;
   std::string spare_fallback_;

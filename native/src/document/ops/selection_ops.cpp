@@ -587,14 +587,10 @@ void add_selection_ops(OpTable &table) {
       table.end(),
       {
           {"selection.set", [](OpContext &c, const Json &, const Json &args) { op_selection_set(c, args); }, false},
-          {"selection.grow", [](OpContext &c, const Json &op, const Json &args) { op_selection_grow(c, op, args); },
-           false},
-          {"selection.quick", [](OpContext &c, const Json &op, const Json &args) { op_selection_quick(c, op, args); },
-           false},
-          {"selection.wand", [](OpContext &c, const Json &op, const Json &args) { op_selection_wand(c, op, args); },
-           false},
-          {"selection.from_alpha",
-           [](OpContext &c, const Json &op, const Json &args) { op_selection_from_alpha(c, op, args); }, false},
+          {"selection.grow", op_selection_grow, false},
+          {"selection.quick", op_selection_quick, false},
+          {"selection.wand", op_selection_wand, false},
+          {"selection.from_alpha", op_selection_from_alpha, false},
           {"selection.feather", [](OpContext &c, const Json &, const Json &args) { op_selection_feather(c, args); },
            false},
           {"selection.translate", [](OpContext &c, const Json &, const Json &args) { op_selection_translate(c, args); },
@@ -603,10 +599,8 @@ void add_selection_ops(OpTable &table) {
           {"selection.reselect", [](OpContext &c, const Json &, const Json &) { op_selection_reselect(c); }, false},
           {"selection.modify", [](OpContext &c, const Json &, const Json &args) { op_selection_modify(c, args); },
            false},
-          {"selection.color_range",
-           [](OpContext &c, const Json &op, const Json &args) { op_selection_color_range(c, op, args); }, false},
-          {"selection.invert", [](OpContext &c, const Json &op, const Json &args) { op_selection_invert(c, op, args); },
-           false},
+          {"selection.color_range", op_selection_color_range, false},
+          {"selection.invert", op_selection_invert, false},
       });
 }
 

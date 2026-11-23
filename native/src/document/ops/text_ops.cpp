@@ -139,7 +139,7 @@ void add_text_ops(OpTable &table) {
       table.end(),
       {
           {"text.create", [](OpContext &c, const Json &, const Json &args) { op_text_create(c, args); }, true},
-          {"text.update", [](OpContext &c, const Json &op, const Json &args) { op_text_update(c, op, args); }, true},
+          {"text.update", op_text_update, true},
           {"layer.rasterize", [](OpContext &c, const Json &op, const Json &) { op_layer_rasterize(c, op); }, false},
           {"pixels.paste", [](OpContext &c, const Json &, const Json &args) { op_pixels_paste(c, args); }, true},
       });

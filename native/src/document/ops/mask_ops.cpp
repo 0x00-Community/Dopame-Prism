@@ -60,14 +60,13 @@ void op_mask_enable(OpContext &c, const Json &op, const Json &args) {
 }
 
 void add_mask_ops(OpTable &table) {
-  table.insert(
-      table.end(),
-      {
-          {"mask.add", [](OpContext &c, const Json &op, const Json &args) { op_mask_add(c, op, args); }, false},
-          {"mask.delete", [](OpContext &c, const Json &op, const Json &) { op_mask_delete(c, op); }, false},
-          {"mask.apply", [](OpContext &c, const Json &op, const Json &) { op_mask_apply(c, op); }, false},
-          {"mask.enable", [](OpContext &c, const Json &op, const Json &args) { op_mask_enable(c, op, args); }, false},
-      });
+  table.insert(table.end(),
+               {
+                   {"mask.add", op_mask_add, false},
+                   {"mask.delete", [](OpContext &c, const Json &op, const Json &) { op_mask_delete(c, op); }, false},
+                   {"mask.apply", [](OpContext &c, const Json &op, const Json &) { op_mask_apply(c, op); }, false},
+                   {"mask.enable", op_mask_enable, false},
+               });
 }
 
 }

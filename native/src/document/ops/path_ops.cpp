@@ -136,7 +136,7 @@ void add_path_ops(OpTable &table) {
           {"path.set", [](OpContext &c, const Json &, const Json &args) { op_path_set(c, args); }, false},
           {"path.rename", [](OpContext &c, const Json &, const Json &args) { op_path_rename(c, args); }, false},
           {"path.delete", [](OpContext &c, const Json &, const Json &args) { op_path_delete(c, args); }, false},
-          {"path.fill", [](OpContext &c, const Json &op, const Json &args) { op_path_fill(c, op, args); }, false},
+          {"path.fill", op_path_fill, false},
           {"path.from_selection", [](OpContext &c, const Json &, const Json &args) { op_path_from_selection(c, args); },
            false},
           {"selection.from_path", [](OpContext &c, const Json &, const Json &args) { op_selection_from_path(c, args); },

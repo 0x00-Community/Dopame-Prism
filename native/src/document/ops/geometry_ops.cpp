@@ -553,8 +553,7 @@ void add_geometry_ops(OpTable &table) {
           {"canvas.resize", [](OpContext &c, const Json &, const Json &args) { op_canvas_resize(c, args); }, false},
           {"image.resize", [](OpContext &c, const Json &, const Json &args) { op_image_resize(c, args); }, false},
           {"image.rotate", [](OpContext &c, const Json &, const Json &args) { op_image_rotate(c, args); }, false},
-          {"layer.transform", [](OpContext &c, const Json &op, const Json &args) { op_layer_transform(c, op, args); },
-           false},
+          {"layer.transform", op_layer_transform, false},
           {"selection.transform", [](OpContext &c, const Json &, const Json &args) { op_selection_transform(c, args); },
            false},
       });

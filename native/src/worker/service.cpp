@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <new>
 
 #ifndef EDITOR_WORKER_VERSION
@@ -36,73 +37,20 @@ Json error_body(StatusCode code, const std::string &message) {
 constexpr std::size_t kSlackBeforeRelief = std::size_t{32} << 20;
 constexpr double kHeavyRequestMs = 50.0;
 
-bool heavy_method(const std::string &method) {
-  return method == "document.open" || method == "document.open_png" || method == "document.close" ||
-         method == "document.export" || method == "document.export_png" || method == "asset.commit" ||
-         method == "asset.release" || method == "document.recover";
-}
+enum MethodFlag : unsigned { kPlain = 0, kHeavy = 1, kSideEffecting = 2 };
 
-double elapsed_ms(std::chrono::steady_clock::time_point since) {
-  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
-}
+using MethodFn = Reply (*)(Kernel &kernel, const Json &payload, const InFrame &in);
 
-}
+struct MethodSpec {
+  MethodFn fn;
+  unsigned flags;
+};
 
-const char kFallbackFrame[] =
-    "{\"protocol_version\":\"1.0\",\"request_id\":null,\"ok\":false,\"error\":{\"code\":\"INTERNAL_ERROR\","
-    "\"message\":\"worker could not build the response\",\"retryable\":false},\"worker_ms\":0}";
+using MethodTable = std::map<std::string, MethodSpec>;
 
-bool side_effecting_method(const std::string &method) {
-  return method == "document.create" || method == "document.open_png" || method == "document.open" ||
-         method == "document.export" || method == "asset.begin" || method == "asset.commit" ||
-         method == "edit.commit" || method == "edit.undo" || method == "edit.redo" || method == "document.recover" ||
-         method == "journal.discard";
-}
+const MethodTable &methods();
 
-Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbose), spare_fallback_(kFallbackFrame) {
-  handlers_["session.handshake"] = [this](const Json &p, const InFrame &) { return handshake(p); };
-  handlers_["capabilities.list"] = [this](const Json &, const InFrame &) { return capabilities(); };
-  handlers_["job.cancel"] = [](const Json &, const InFrame &) { return Reply{Json{{"cancelled", false}}, {}}; };
-  handlers_["document.create"] = [this](const Json &p, const InFrame &) { return kernel_.create_document(p); };
-  handlers_["document.duplicate"] = [this](const Json &p, const InFrame &) { return kernel_.duplicate_document(p); };
-  handlers_["document.open_png"] = [this](const Json &p, const InFrame &in) { return kernel_.open_png(p, in.binary); };
-  handlers_["document.open"] = [this](const Json &p, const InFrame &) { return kernel_.open_asset(p); };
-  handlers_["document.export"] = [this](const Json &p, const InFrame &) { return kernel_.export_asset(p); };
-  handlers_["asset.begin"] = [this](const Json &p, const InFrame &) { return Reply{kernel_.assets().begin(p), {}}; };
-  handlers_["asset.chunk"] = [this](const Json &p, const InFrame &in) {
-    return Reply{kernel_.assets().chunk(p, in.binary.data(), in.binary.size()), {}};
-  };
-  handlers_["asset.commit"] = [this](const Json &p, const InFrame &) { return Reply{kernel_.assets().commit(p), {}}; };
-  handlers_["asset.read"] = [this](const Json &p, const InFrame &) {
-    Json result;
-    Blob blob = kernel_.assets().read(p, result);
-    return Reply{std::move(result), std::move(blob)};
-  };
-  handlers_["asset.release"] = [this](const Json &p, const InFrame &) {
-    kernel_.assets().release(get_string(p, "asset_id"));
-    return Reply{Json::object(), {}};
-  };
-  handlers_["asset.abort"] = handlers_["asset.release"];
-  handlers_["document.snapshot"] = [this](const Json &p, const InFrame &) { return kernel_.snapshot(p); };
-  handlers_["document.close"] = [this](const Json &p, const InFrame &) { return kernel_.close_document(p); };
-  handlers_["journal.list"] = [this](const Json &p, const InFrame &) { return kernel_.journal_list(p); };
-  handlers_["journal.discard"] = [this](const Json &p, const InFrame &) { return kernel_.journal_discard(p); };
-  handlers_["document.recover"] = [this](const Json &p, const InFrame &) { return kernel_.recover(p); };
-  handlers_["document.export_png"] = [this](const Json &p, const InFrame &) { return kernel_.export_png(p); };
-  handlers_["layer.read"] = [this](const Json &p, const InFrame &) { return kernel_.layer_read(p); };
-  handlers_["composite.read"] = [this](const Json &p, const InFrame &) { return kernel_.composite_read(p); };
-  handlers_["layer.thumbnail"] = [this](const Json &p, const InFrame &) { return kernel_.layer_thumbnail(p); };
-  handlers_["selection.read"] = [this](const Json &p, const InFrame &) { return kernel_.selection_read(p); };
-  handlers_["mask.read"] = [this](const Json &p, const InFrame &) { return kernel_.mask_read(p); };
-  handlers_["channel.read"] = [this](const Json &p, const InFrame &) { return kernel_.channel_read(p); };
-  handlers_["edit.validate"] = [this](const Json &p, const InFrame &in) { return kernel_.validate(p, in.binary); };
-  handlers_["edit.commit"] = [this](const Json &p, const InFrame &in) { return kernel_.commit(p, in.binary); };
-  handlers_["edit.undo"] = [this](const Json &p, const InFrame &) { return kernel_.undo(p); };
-  handlers_["edit.redo"] = [this](const Json &p, const InFrame &) { return kernel_.redo(p); };
-  handlers_["history.list"] = [this](const Json &p, const InFrame &) { return kernel_.history(p); };
-}
-
-Reply Service::handshake(const Json &payload) {
+Reply handshake(Kernel &kernel, const Json &payload, const InFrame &) {
   if (has_field(payload, "protocol_versions")) {
     const Json &versions = payload["protocol_versions"];
     bool supported = false;
@@ -132,17 +80,100 @@ Reply Service::handshake(const Json &payload) {
                 {"max_asset", kMaxAssetBytes}}},
               {"endianness", "little"},
               {"simd", simd_name()},
-              {"threads", kernel_.pool().threads()}};
+              {"threads", kernel.pool().threads()}};
   return {std::move(result), {}};
 }
 
-Reply Service::capabilities() {
-  Json methods = Json::array();
-  for (const auto &h : handlers_) {
-    methods.push_back(h.first);
+Reply capabilities(Kernel &, const Json &, const InFrame &) {
+  Json names = Json::array();
+  for (const auto &m : methods()) {
+    names.push_back(m.first);
   }
-  return {Json{{"methods", std::move(methods)}, {"ops", supported_ops()}, {"blend_modes", blend_mode_names()}}, {}};
+  return {Json{{"methods", std::move(names)}, {"ops", supported_ops()}, {"blend_modes", blend_mode_names()}}, {}};
 }
+
+Reply release_asset(Kernel &k, const Json &p, const InFrame &) {
+  k.assets().release(get_string(p, "asset_id"));
+  return Reply{Json::object(), {}};
+}
+
+const MethodTable &methods() {
+  static const MethodTable table{
+      {"session.handshake", {handshake, kPlain}},
+      {"capabilities.list", {capabilities, kPlain}},
+      {"job.cancel",
+       {[](Kernel &, const Json &, const InFrame &) { return Reply{Json{{"cancelled", false}}, {}}; }, kPlain}},
+      {"document.create",
+       {[](Kernel &k, const Json &p, const InFrame &) { return k.create_document(p); }, kSideEffecting}},
+      {"document.duplicate",
+       {[](Kernel &k, const Json &p, const InFrame &) { return k.duplicate_document(p); }, kPlain}},
+      {"document.open_png",
+       {[](Kernel &k, const Json &p, const InFrame &in) { return k.open_png(p, in.binary); }, kHeavy | kSideEffecting}},
+      {"document.open",
+       {[](Kernel &k, const Json &p, const InFrame &) { return k.open_asset(p); }, kHeavy | kSideEffecting}},
+      {"document.export",
+       {[](Kernel &k, const Json &p, const InFrame &) { return k.export_asset(p); }, kHeavy | kSideEffecting}},
+      {"asset.begin",
+       {[](Kernel &k, const Json &p, const InFrame &) { return Reply{k.assets().begin(p), {}}; }, kSideEffecting}},
+      {"asset.chunk",
+       {[](Kernel &k, const Json &p, const InFrame &in) {
+          return Reply{k.assets().chunk(p, in.binary.data(), in.binary.size()), {}};
+        },
+        kPlain}},
+      {"asset.commit",
+       {[](Kernel &k, const Json &p, const InFrame &) { return Reply{k.assets().commit(p), {}}; },
+        kHeavy | kSideEffecting}},
+      {"asset.read",
+       {[](Kernel &k, const Json &p, const InFrame &) {
+          Json result;
+          Blob blob = k.assets().read(p, result);
+          return Reply{std::move(result), std::move(blob)};
+        },
+        kPlain}},
+      {"asset.release", {release_asset, kHeavy}},
+      {"asset.abort", {release_asset, kPlain}},
+      {"document.snapshot", {[](Kernel &k, const Json &p, const InFrame &) { return k.snapshot(p); }, kPlain}},
+      {"document.close", {[](Kernel &k, const Json &p, const InFrame &) { return k.close_document(p); }, kHeavy}},
+      {"journal.list", {[](Kernel &k, const Json &p, const InFrame &) { return k.journal_list(p); }, kPlain}},
+      {"journal.discard",
+       {[](Kernel &k, const Json &p, const InFrame &) { return k.journal_discard(p); }, kSideEffecting}},
+      {"document.recover",
+       {[](Kernel &k, const Json &p, const InFrame &) { return k.recover(p); }, kHeavy | kSideEffecting}},
+      {"document.export_png", {[](Kernel &k, const Json &p, const InFrame &) { return k.export_png(p); }, kHeavy}},
+      {"layer.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.layer_read(p); }, kPlain}},
+      {"composite.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.composite_read(p); }, kPlain}},
+      {"layer.thumbnail", {[](Kernel &k, const Json &p, const InFrame &) { return k.layer_thumbnail(p); }, kPlain}},
+      {"selection.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.selection_read(p); }, kPlain}},
+      {"mask.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.mask_read(p); }, kPlain}},
+      {"channel.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.channel_read(p); }, kPlain}},
+      {"edit.validate", {[](Kernel &k, const Json &p, const InFrame &in) { return k.validate(p, in.binary); }, kPlain}},
+      {"edit.commit",
+       {[](Kernel &k, const Json &p, const InFrame &in) { return k.commit(p, in.binary); }, kSideEffecting}},
+      {"edit.undo", {[](Kernel &k, const Json &p, const InFrame &) { return k.undo(p); }, kSideEffecting}},
+      {"edit.redo", {[](Kernel &k, const Json &p, const InFrame &) { return k.redo(p); }, kSideEffecting}},
+      {"history.list", {[](Kernel &k, const Json &p, const InFrame &) { return k.history(p); }, kPlain}},
+  };
+  return table;
+}
+
+unsigned method_flags(const std::string &method) {
+  auto it = methods().find(method);
+  return it == methods().end() ? kPlain : it->second.flags;
+}
+
+double elapsed_ms(std::chrono::steady_clock::time_point since) {
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
+}
+
+}
+
+const char kFallbackFrame[] =
+    "{\"protocol_version\":\"1.0\",\"request_id\":null,\"ok\":false,\"error\":{\"code\":\"INTERNAL_ERROR\","
+    "\"message\":\"worker could not build the response\",\"retryable\":false},\"worker_ms\":0}";
+
+bool side_effecting_method(const std::string &method) { return (method_flags(method) & kSideEffecting) != 0; }
+
+Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbose), spare_fallback_(kFallbackFrame) {}
 
 void Service::remember(const std::string &key, const Cached &entry) {
   if (cache_.count(key)) {
@@ -232,8 +263,8 @@ OutFrame Service::respond(const InFrame &in, ReadStatus status) {
       }
     }
     if (!replayed) {
-      auto handler = handlers_.find(method);
-      if (handler == handlers_.end()) {
+      auto handler = methods().find(method);
+      if (handler == methods().end()) {
         fail(StatusCode::Unsupported, "unknown method " + method);
       }
       static const Json kEmpty = Json::object();
@@ -242,7 +273,7 @@ OutFrame Service::respond(const InFrame &in, ReadStatus status) {
         fail(StatusCode::InvalidArgument, "payload must be an object");
       }
       try {
-        Reply reply = handler->second(payload, in);
+        Reply reply = handler->second.fn(kernel_, payload, in);
         ok = true;
         body = std::move(reply.result);
         binary = std::move(reply.binary);
@@ -292,7 +323,7 @@ OutFrame Service::respond(const InFrame &in, ReadStatus status) {
   }
   double ms = elapsed_ms(start);
   response["worker_ms"] = std::round(ms * 1000.0) / 1000.0;
-  if (heavy_method(method) || ms >= kHeavyRequestMs) {
+  if ((method_flags(method) & kHeavy) != 0 || ms >= kHeavyRequestMs) {
     HeapState heap = heap_state();
     if (heap.reserved > heap.in_use + kSlackBeforeRelief) {
       std::size_t released = release_free_heap();

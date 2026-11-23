@@ -91,11 +91,10 @@ void add_shape_ops(OpTable &table) {
       table.end(),
       {
           {"shape.create", [](OpContext &c, const Json &, const Json &args) { op_shape_create(c, args); }, false},
-          {"shape.update", [](OpContext &c, const Json &op, const Json &args) { op_shape_update(c, op, args); }, false},
+          {"shape.update", op_shape_update, false},
           {"fill_layer.create", [](OpContext &c, const Json &, const Json &args) { op_fill_layer_create(c, args); },
            false},
-          {"fill_layer.update",
-           [](OpContext &c, const Json &op, const Json &args) { op_fill_layer_update(c, op, args); }, false},
+          {"fill_layer.update", op_fill_layer_update, false},
       });
 }
 

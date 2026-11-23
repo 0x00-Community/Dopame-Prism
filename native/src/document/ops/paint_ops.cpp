@@ -892,27 +892,21 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
 }
 
 void add_paint_ops(OpTable &table) {
-  table.insert(
-      table.end(),
-      {
-          {"stroke.apply", [](OpContext &c, const Json &op, const Json &args) { op_stroke_apply(c, op, args); }, false},
-          {"fill.apply", [](OpContext &c, const Json &op, const Json &args) { op_fill_apply(c, op, args); }, false},
-          {"pixels.clear", [](OpContext &c, const Json &op, const Json &args) { op_pixels_clear(c, op, args); }, false},
-          {"stroke.selection", [](OpContext &c, const Json &op, const Json &args) { op_stroke_selection(c, op, args); },
-           false},
-          {"filter.apply", [](OpContext &c, const Json &op, const Json &args) { op_filter_apply(c, op, args); }, false},
-          {"fill.flood", [](OpContext &c, const Json &op, const Json &args) { op_fill_flood(c, op, args); }, false},
-          {"fill.pattern", [](OpContext &c, const Json &op, const Json &args) { op_fill_pattern(c, op, args); }, true},
-          {"pixels.background_erase",
-           [](OpContext &c, const Json &op, const Json &args) { op_pixels_background_erase(c, op, args); }, false},
-          {"pixels.magic_erase",
-           [](OpContext &c, const Json &op, const Json &args) { op_pixels_magic_erase(c, op, args); }, false},
-          {"gradient.apply", [](OpContext &c, const Json &op, const Json &args) { op_gradient_apply(c, op, args); },
-           false},
-          {"adjust.apply", [](OpContext &c, const Json &op, const Json &args) { op_adjust_apply(c, op, args); }, false},
-          {"adjust.auto", [](OpContext &c, const Json &op, const Json &args) { op_adjust_auto(c, op, args); }, false},
-          {"pixels.move", [](OpContext &c, const Json &op, const Json &args) { op_pixels_move(c, op, args); }, false},
-      });
+  table.insert(table.end(), {
+                                {"stroke.apply", op_stroke_apply, false},
+                                {"fill.apply", op_fill_apply, false},
+                                {"pixels.clear", op_pixels_clear, false},
+                                {"stroke.selection", op_stroke_selection, false},
+                                {"filter.apply", op_filter_apply, false},
+                                {"fill.flood", op_fill_flood, false},
+                                {"fill.pattern", op_fill_pattern, true},
+                                {"pixels.background_erase", op_pixels_background_erase, false},
+                                {"pixels.magic_erase", op_pixels_magic_erase, false},
+                                {"gradient.apply", op_gradient_apply, false},
+                                {"adjust.apply", op_adjust_apply, false},
+                                {"adjust.auto", op_adjust_auto, false},
+                                {"pixels.move", op_pixels_move, false},
+                            });
 }
 
 }
