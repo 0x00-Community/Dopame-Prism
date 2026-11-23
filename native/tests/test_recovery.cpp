@@ -274,6 +274,32 @@ TEST(recovery_refuses_a_journal_whose_tiles_are_missing) {
   CHECK(s.call("journal.list", Json::object()).result()["journals"].size() == 1);
 }
 
+TEST(recovery_rolls_back_when_the_tile_pack_cannot_be_renamed) {
+  Env env;
+  Json snap = env.create(300, 300);
+  std::string doc = snap["document_id"];
+  REQUIRE(
+      env.commit(
+             doc, 0,
+             {{{"op", "fill.apply"}, {"target_id", snap["nodes"][0]["id"]}, {"args", {{"color", {9, 99, 199, 255}}}}}})
+          .ok());
+  env.journal.close(doc);
+  Stack s(env.dir);
+  const std::string blocker = env.dir + "/journal/D2.pack";
+  std::filesystem::create_directories(blocker + "/keep");
+  Call rec = s.call("document.recover", {{"journal_id", doc}});
+  CHECK_EQ(rec.code(), std::string("INTERNAL_ERROR"));
+  CHECK(std::filesystem::exists(env.dir + "/journal/" + doc + ".wal"));
+  CHECK(std::filesystem::exists(env.dir + "/journal/" + doc + ".pack"));
+  CHECK(!std::filesystem::exists(env.dir + "/journal/D2.wal"));
+  std::filesystem::remove_all(blocker);
+  Call again = s.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(again.ok());
+  const std::string id = again.result()["document_id"];
+  CHECK(std::filesystem::exists(env.dir + "/journal/" + id + ".pack"));
+  CHECK(!std::filesystem::exists(env.dir + "/journal/" + doc + ".pack"));
+}
+
 TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
   Env env;
   Json snap = env.create(64, 48);

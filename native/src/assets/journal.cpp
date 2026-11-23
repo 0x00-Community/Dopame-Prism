@@ -214,7 +214,11 @@ void Journal::rename(const std::string &from, const std::string &to) {
   if (::rename(path_for(from).c_str(), path_for(to).c_str()) != 0) {
     fail(StatusCode::InternalError, "journal: cannot rename " + from + ": " + std::strerror(errno));
   }
-  ::rename(pack_path(from).c_str(), pack_path(to).c_str());
+  if (::rename(pack_path(from).c_str(), pack_path(to).c_str()) != 0 && errno != ENOENT) {
+    const int saved = errno;
+    (void)::rename(path_for(to).c_str(), path_for(from).c_str());
+    fail(StatusCode::InternalError, "journal: cannot rename the tile pack of " + from + ": " + std::strerror(saved));
+  }
 }
 
 void Journal::truncate(const std::string &document_id, std::uint64_t wal_bytes, std::uint64_t pack_bytes) {
