@@ -1,14 +1,15 @@
-import { useState } from 'react'
 import { useDoc } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
 import { NumberBox } from '../../adjustControls.tsx'
 import { Check, Field, Slider } from '../../widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, RadiusField, FilterDialog } from './shared.tsx'
+import { useSticky } from '../../../core/sticky.ts'
 
 export function HighPassDialog() {
-  const [text, setText] = useState('10.0')
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [text, setText] = s('10.0')
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'high_pass', radius: clampFloat(text, RADIUS_MIN, RADIUS_MAX, 10) }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -20,8 +21,9 @@ export function HighPassDialog() {
 }
 
 export function ExtremeDialog({ kind }: { kind: 'minimum' | 'maximum' }) {
-  const [radius, setRadius] = useState(1)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [radius, setRadius] = s(1)
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind, radius }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -38,13 +40,14 @@ export function ExtremeDialog({ kind }: { kind: 'minimum' | 'maximum' }) {
 }
 
 export function OffsetDialog() {
+  const s = useSticky()
   const doc = useDoc()
   const w = doc?.snapshot.width ?? 1
   const h = doc?.snapshot.height ?? 1
-  const [dx, setDx] = useState(Math.round(w / 2))
-  const [dy, setDy] = useState(Math.round(h / 2))
-  const [undefinedAreas, setUndefined] = useState<'transparent' | 'repeat' | 'wrap'>('wrap')
-  const [preview, setPreview] = useState(true)
+  const [dx, setDx] = s(Math.round(w / 2))
+  const [dy, setDy] = s(Math.round(h / 2))
+  const [undefinedAreas, setUndefined] = s<'transparent' | 'repeat' | 'wrap'>('wrap')
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'offset', radius: 1, offsetX: dx, offsetY: dy, undefinedAreas }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -65,8 +68,9 @@ export function OffsetDialog() {
 }
 
 export function HsbHslDialog() {
-  const [mode, setMode] = useState<'hsb' | 'hsl'>('hsb')
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [mode, setMode] = s<'hsb' | 'hsl'>('hsb')
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'hsb_hsl', radius: 1, hsMode: mode }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -81,10 +85,11 @@ export function HsbHslDialog() {
 }
 
 export function CustomFilterDialog() {
-  const [cells, setCells] = useState<string[]>(() => Array.from({ length: 25 }, (_, i) => (i === 12 ? '5' : [7, 11, 13, 17].includes(i) ? '-1' : '')))
-  const [scale, setScale] = useState('1')
-  const [offset, setOffset] = useState('0')
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [cells, setCells] = s<string[]>(() => Array.from({ length: 25 }, (_, i) => (i === 12 ? '5' : [7, 11, 13, 17].includes(i) ? '-1' : '')))
+  const [scale, setScale] = s('1')
+  const [offset, setOffset] = s('0')
+  const [preview, setPreview] = s(true)
   const num = (s: string, lo: number, hi: number, fallback: number) => {
     const v = Number.parseInt(s, 10)
     return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback

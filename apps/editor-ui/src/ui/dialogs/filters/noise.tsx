@@ -1,12 +1,13 @@
-import { useState } from 'react'
 import type { FilterPreview } from '../../../core/types.ts'
 import { Check, Field, Slider } from '../../widgets.tsx'
 import { useEnter, close } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
+import { useSticky } from '../../../core/sticky.ts'
 
 export function MedianDialog() {
-  const [radius, setRadius] = useState(2)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [radius, setRadius] = s(2)
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'median', radius }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -20,9 +21,10 @@ export function MedianDialog() {
 }
 
 export function DustScratchesDialog() {
-  const [radius, setRadius] = useState(1)
-  const [threshold, setThreshold] = useState(0)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [radius, setRadius] = s(1)
+  const [threshold, setThreshold] = s(0)
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'dust_scratches', radius, threshold }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -39,11 +41,12 @@ export function DustScratchesDialog() {
 }
 
 export function AddNoiseDialog() {
-  const [amount, setAmount] = useState(12.5)
-  const [gaussian, setGaussian] = useState(false)
-  const [mono, setMono] = useState(false)
-  const [seed] = useState(() => Math.floor(Math.random() * 2 ** 31))
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [amount, setAmount] = s(12.5)
+  const [gaussian, setGaussian] = s(false)
+  const [mono, setMono] = s(false)
+  const [seed] = s(() => Math.floor(Math.random() * 2 ** 31))
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'add_noise', radius: 1, amount: amount / 100, distribution: gaussian ? 'gaussian' : 'uniform', monochromatic: mono, seed }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)

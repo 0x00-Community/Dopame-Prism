@@ -1,14 +1,15 @@
-import { useState } from 'react'
 import type { FilterPreview } from '../../../core/types.ts'
 import { Check, Field, Slider } from '../../widgets.tsx'
 import { useEnter, close } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, RadiusField } from './shared.tsx'
+import { useSticky } from '../../../core/sticky.ts'
 
 export function UnsharpMaskDialog() {
-  const [amount, setAmount] = useState(100)
-  const [text, setText] = useState('1.0')
-  const [threshold, setThreshold] = useState(0)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [amount, setAmount] = s(100)
+  const [text, setText] = s('1.0')
+  const [threshold, setThreshold] = s(0)
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'unsharp_mask', radius: clampFloat(text, RADIUS_MIN, RADIUS_MAX, 1), amount: amount / 100, threshold }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)

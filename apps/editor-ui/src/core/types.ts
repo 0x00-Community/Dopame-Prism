@@ -82,6 +82,11 @@ export interface LayerNode {
   readonly locks?: LayerLocks
 }
 
+export interface FilterUi {
+  readonly dialog: string
+  readonly slots: readonly unknown[]
+}
+
 export interface SmartFilterWire {
   readonly args: { readonly kind: string } & Readonly<Record<string, unknown>>
   readonly enabled: boolean

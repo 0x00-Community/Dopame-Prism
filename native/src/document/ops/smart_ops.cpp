@@ -88,10 +88,25 @@ void op_smart_filter_set(OpContext &c, const Json &op, const Json &args) {
   const std::size_t idx = smart_target(c, op);
   const std::int64_t index = filter_index(c, idx, args);
   auto next = std::make_shared<SmartObject>(*c.state.layers[idx].smart);
-  const bool enabled = get_bool(args, "enabled");
-  for (std::size_t k = 0; k < next->filters.size(); ++k) {
-    if (index < 0 || static_cast<std::int64_t>(k) == index) {
-      next->filters[k].enabled = enabled;
+  if (has_field(args, "args")) {
+    if (index < 0) {
+      fail(StatusCode::InvalidArgument, "args needs the index of one smart filter");
+    }
+    const Json &replace = args.at("args");
+    if (!replace.is_object()) {
+      fail(StatusCode::InvalidArgument, "args must be an object");
+    }
+    parse_filter(replace, canvas_of(c.state), nullptr);
+    Json stored = replace;
+    stored.erase("channel");
+    next->filters[static_cast<std::size_t>(index)].args = std::move(stored);
+  }
+  if (has_field(args, "enabled")) {
+    const bool enabled = get_bool(args, "enabled");
+    for (std::size_t k = 0; k < next->filters.size(); ++k) {
+      if (index < 0 || static_cast<std::int64_t>(k) == index) {
+        next->filters[k].enabled = enabled;
+      }
     }
   }
   render_smart_layer(c, idx, std::move(next));

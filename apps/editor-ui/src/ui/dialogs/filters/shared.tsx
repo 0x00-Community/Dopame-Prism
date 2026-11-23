@@ -29,7 +29,9 @@ export function useFilterPreview(filter: FilterPreview, preview: boolean): () =>
   }, [JSON.stringify(filter), preview])
   useEffect(
     () => () => {
-      if (!applied.current) actions.previewFilter(null)
+      if (applied.current) return
+      actions.previewFilter(null)
+      actions.cancelFilterEdit()
     },
     [],
   )

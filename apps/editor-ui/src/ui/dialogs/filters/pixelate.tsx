@@ -1,13 +1,14 @@
-import { useState } from 'react'
 import { useApp } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
 import { Field, Slider } from '../../widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
+import { useSticky } from '../../../core/sticky.ts'
 
 export function MosaicDialog() {
-  const [cell, setCell] = useState(8)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [cell, setCell] = s(8)
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'mosaic', radius: 1, cell }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -21,8 +22,9 @@ export function MosaicDialog() {
 }
 
 function CellFilterDialog({ kind, title, initial }: { kind: 'crystallize' | 'pointillize'; title: string; initial: number }) {
-  const [cell, setCell] = useState(initial)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [cell, setCell] = s(initial)
+  const [preview, setPreview] = s(true)
   const background = useApp((s) => s.bg)
   const filter: FilterPreview = { kind, radius: 1, cell, ...(kind === 'pointillize' ? { background } : {}) }
   const ok = useFilterPreview(filter, preview)

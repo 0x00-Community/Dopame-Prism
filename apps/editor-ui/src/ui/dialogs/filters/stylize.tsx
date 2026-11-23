@@ -1,15 +1,16 @@
-import { useState } from 'react'
 import { useApp } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
 import { Check, Field, Slider } from '../../widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
+import { useSticky } from '../../../core/sticky.ts'
 
 export function EmbossDialog() {
-  const [angle, setAngle] = useState(135)
-  const [height, setHeight] = useState(3)
-  const [amount, setAmount] = useState(100)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [angle, setAngle] = s(135)
+  const [height, setHeight] = s(3)
+  const [amount, setAmount] = s(100)
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'emboss', radius: 1, angle, height, amount: amount / 100 }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -29,9 +30,10 @@ export function EmbossDialog() {
 }
 
 export function TilesDialog() {
-  const [count, setCount] = useState(10)
-  const [maxOffset, setMaxOffset] = useState(10)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [count, setCount] = s(10)
+  const [maxOffset, setMaxOffset] = s(10)
+  const [preview, setPreview] = s(true)
   const background = useApp((s) => s.bg)
   const filter: FilterPreview = { kind: 'tiles', radius: 1, tileCount: count, maxOffset, background }
   const ok = useFilterPreview(filter, preview)
@@ -50,9 +52,10 @@ export function TilesDialog() {
 }
 
 export function TraceContourDialog() {
-  const [level, setLevel] = useState(128)
-  const [edge, setEdge] = useState<'lower' | 'upper'>('lower')
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [level, setLevel] = s(128)
+  const [edge, setEdge] = s<'lower' | 'upper'>('lower')
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'trace_contour', radius: 1, threshold: level, edge }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -69,9 +72,10 @@ export function TraceContourDialog() {
 }
 
 export function WindDialog() {
-  const [method, setMethod] = useState<'wind' | 'blast'>('wind')
-  const [from, setFrom] = useState<'left' | 'right'>('right')
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [method, setMethod] = s<'wind' | 'blast'>('wind')
+  const [from, setFrom] = s<'left' | 'right'>('right')
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'wind', radius: 1, windMethod: method, windFrom: from }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)

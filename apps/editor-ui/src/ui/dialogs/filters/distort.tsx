@@ -1,14 +1,15 @@
-import { useState } from 'react'
 import type { FilterPreview } from '../../../core/types.ts'
 import { Check, Dropdown, Field, Slider } from '../../widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
+import { useSticky } from '../../../core/sticky.ts'
 
 export function WaveDialog() {
-  const [wavelength, setWavelength] = useState(40)
-  const [amplitude, setAmplitude] = useState(10)
-  const [type, setType] = useState<'sine' | 'triangle' | 'square'>('sine')
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [wavelength, setWavelength] = s(40)
+  const [amplitude, setAmplitude] = s(10)
+  const [type, setType] = s<'sine' | 'triangle' | 'square'>('sine')
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'wave', radius: 1, wavelength, amplitude, waveType: type }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -35,10 +36,11 @@ const ZIGZAG_STYLES = [
 ] as const
 
 export function ZigZagDialog() {
-  const [amount, setAmount] = useState(10)
-  const [ridges, setRidges] = useState(5)
-  const [style, setStyle] = useState<'around_center' | 'out_from_center' | 'pond_ripples'>('pond_ripples')
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [amount, setAmount] = s(10)
+  const [ridges, setRidges] = s(5)
+  const [style, setStyle] = s<'around_center' | 'out_from_center' | 'pond_ripples'>('pond_ripples')
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'zigzag', radius: 1, amount: amount / 100, ridges, zigStyle: style }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -58,8 +60,9 @@ export function ZigZagDialog() {
 }
 
 export function TwirlDialog() {
-  const [angle, setAngle] = useState(50)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [angle, setAngle] = s(50)
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'twirl', radius: 1, angle }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -73,8 +76,9 @@ export function TwirlDialog() {
 }
 
 function AmountDistortDialog({ kind, title, initial }: { kind: 'pinch' | 'spherize'; title: string; initial: number }) {
-  const [amount, setAmount] = useState(initial)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [amount, setAmount] = s(initial)
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind, radius: 1, amount: amount / 100 }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -96,8 +100,9 @@ export function SpherizeDialog() {
 }
 
 export function PolarDialog() {
-  const [mode, setMode] = useState<'rect_to_polar' | 'polar_to_rect'>('rect_to_polar')
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [mode, setMode] = s<'rect_to_polar' | 'polar_to_rect'>('rect_to_polar')
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'polar', radius: 1, mode }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -116,9 +121,10 @@ const RIPPLE_SIZES: readonly { id: 'small' | 'medium' | 'large'; label: string; 
 ]
 
 export function RippleDialog() {
-  const [amount, setAmount] = useState(100)
-  const [size, setSize] = useState<'small' | 'medium' | 'large'>('medium')
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [amount, setAmount] = s(100)
+  const [size, setSize] = s<'small' | 'medium' | 'large'>('medium')
+  const [preview, setPreview] = s(true)
   const wavelength = RIPPLE_SIZES.find((s) => s.id === size)!.wavelength
   const filter: FilterPreview = { kind: 'ripple', radius: 1, amount: amount / 100, wavelength }
   const ok = useFilterPreview(filter, preview)

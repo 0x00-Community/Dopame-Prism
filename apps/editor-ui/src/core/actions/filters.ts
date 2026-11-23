@@ -1,7 +1,8 @@
 import { store } from '../store.ts'
 import { recordStep } from '../macroStore.ts'
 import { op } from '../ops.ts'
-import type { FilterPreview, Snapshot } from '../types.ts'
+import type { FilterPreview, FilterUi, Snapshot } from '../types.ts'
+import { loadSticky, stickySlots } from '../sticky.ts'
 import { viewport, guarded } from './internal.ts'
 import { guardLayer } from './guard.ts'
 import { filterArgs } from '../filterArgs.ts'
@@ -43,9 +44,13 @@ function withDistortBox(snap: Snapshot, filter: FilterPreview, useSelection = tr
   return { ...filter, box, canvas: { w: snap.width, h: snap.height } }
 }
 
-export function applyFilter(filter: FilterPreview): void {
+export function applyFilter(filter: FilterPreview, given?: FilterUi | null): void {
   const doc = store.doc
   if (!doc) return
+  const dialog = store.state.dialog
+  const ui = given !== undefined ? given : dialog ? { dialog, slots: stickySlots(dialog) } : null
+  store.set({ lastFilter: { filter, ui } })
+  if (store.state.filterEdit) return finishFilterEdit(filter, ui)
   const clear = () => {
     doc.display.setFilter(null, null)
     viewport.invalidate()
@@ -59,9 +64,58 @@ export function applyFilter(filter: FilterPreview): void {
   const verify = store.state.hud && (!doc.snapshot.selection || layer.kind === 'smart') ? doc.display.readFilterPreview() : Promise.resolve(null)
   void guarded(async () => {
     const preview = await verify
-    await doc.commit(label, [op('filter.apply', layer.id, args)], { onApply: clear })
+    const stored = layer.kind === 'smart' && ui ? ({ ...args, ui } as unknown as typeof args) : args
+    await doc.commit(label, [op('filter.apply', layer.id, stored)], { onApply: clear })
     if (preview) await doc.verifyPreview(layer.id, label, preview)
   }).finally(clear)
+}
+
+let editChain: Promise<unknown> = Promise.resolve()
+
+export function editSmartFilter(layerId: string, index: number): void {
+  const doc = store.doc
+  const node = doc?.layers.find((n) => n.id === layerId)
+  const f = node?.smart?.filters?.[index]
+  if (!doc || !f) return
+  const ui = f.args.ui as FilterUi | undefined
+  if (!ui) {
+    store.set({ status: `${filterLabel(f.args.kind)} has no settings to edit.` })
+    return
+  }
+  loadSticky(ui.dialog, ui.slots)
+  doc.setActive(layerId)
+  store.set({ filterEdit: { layerId, index, label: filterLabel(f.args.kind) }, dialog: ui.dialog as NonNullable<typeof store.state.dialog> })
+  editChain = editChain.then(() => guarded(() => doc.commit('Edit Smart Filter', [op('layer.smart.filter.set', layerId, { index, enabled: false })])))
+}
+
+function finishFilterEdit(filter: FilterPreview, ui: FilterUi | null): void {
+  const doc = store.doc
+  const edit = store.state.filterEdit
+  store.set({ filterEdit: null })
+  if (!doc || !edit) return
+  const args = { ...filterArgs(filter), ...(ui ? { ui } : {}) }
+  editChain = editChain.then(() =>
+    guarded(async () => {
+      await doc.undo()
+      await doc.commit(`Edit ${edit.label}`, [op('layer.smart.filter.set', edit.layerId, { index: edit.index, enabled: true, args })])
+    }).finally(() => {
+      doc.display.setFilter(null, null)
+      viewport.invalidate()
+    }),
+  )
+}
+
+export function cancelFilterEdit(): void {
+  const doc = store.doc
+  if (!doc || !store.state.filterEdit) return
+  store.set({ filterEdit: null })
+  editChain = editChain.then(() => guarded(() => doc.undo()))
+}
+
+export function applyLastFilter(): void {
+  const last = store.state.lastFilter
+  if (!last || !store.doc) return
+  applyFilter(last.filter, last.ui)
 }
 
 export function applyFilterNow(filter: FilterPreview): void {

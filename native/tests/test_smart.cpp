@@ -194,6 +194,17 @@ TEST(smart_filters_render_after_the_transform_and_toggle_without_loss) {
   REQUIRE(edit("layer.transform", scale(0.5)).ok());
   REQUIRE(edit("layer.transform", scale(2.0)).ok());
   CHECK(env.read_layer(doc, layer) == blurred);
+  REQUIRE(
+      edit("layer.smart.filter.set",
+           {{"index", 0}, {"args", {{"kind", "gaussian_blur"}, {"radius", 1.0}, {"ui", {{"dialog", "gaussianBlur"}}}}}})
+          .ok());
+  const std::vector<std::uint8_t> lighter = env.read_layer(doc, layer);
+  CHECK(mean_diff(original, lighter) > 0.5);
+  CHECK(mean_diff(original, lighter) < mean_diff(original, blurred));
+  CHECK_EQ(env.snapshot(doc)["nodes"][0]["smart"]["filters"][0]["args"]["ui"]["dialog"].get<std::string>(),
+           std::string("gaussianBlur"));
+  CHECK_EQ(edit("layer.smart.filter.set", {{"index", 0}, {"args", {{"kind", "nope"}}}}).code(),
+           std::string("INVALID_ARGUMENT"));
   CHECK_EQ(edit("layer.smart.filter.delete", {{"index", 1}}).code(), std::string("INVALID_ARGUMENT"));
   REQUIRE(edit("layer.smart.filter.delete", {{"index", 0}}).ok());
   CHECK(env.read_layer(doc, layer) == original);

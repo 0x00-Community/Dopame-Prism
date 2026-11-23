@@ -1,15 +1,16 @@
-import { useState } from 'react'
 import { useApp } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
 import { Field, Slider } from '../../widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
+import { useSticky } from '../../../core/sticky.ts'
 
 export function FibersDialog() {
-  const [variance, setVariance] = useState(16)
-  const [strength, setStrength] = useState(4)
-  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 2 ** 31))
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [variance, setVariance] = s(16)
+  const [strength, setStrength] = s(4)
+  const [seed, setSeed] = s(() => Math.floor(Math.random() * 2 ** 31))
+  const [preview, setPreview] = s(true)
   const foreground = useApp((s) => s.fg)
   const background = useApp((s) => s.bg)
   const filter: FilterPreview = { kind: 'fibers', radius: 1, variance, strength, seed, foreground, background }

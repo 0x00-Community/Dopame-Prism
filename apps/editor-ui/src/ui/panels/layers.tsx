@@ -445,6 +445,7 @@ function SmartFilterRows({ node, depth, open }: { node: LayerNode; depth: number
           <div
             key={index}
             className={f.enabled ? 'layer-row smart-filter-row' : 'layer-row smart-filter-row off'}
+            onDoubleClick={() => actions.editSmartFilter(node.id, index)}
             onContextMenu={(e) => {
               e.preventDefault()
               open(index, f.enabled, e.clientX, e.clientY)

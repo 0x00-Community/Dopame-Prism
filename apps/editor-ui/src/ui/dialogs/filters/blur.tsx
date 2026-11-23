@@ -1,12 +1,13 @@
-import { useState } from 'react'
 import type { FilterPreview } from '../../../core/types.ts'
 import { Check, Field, Slider } from '../../widgets.tsx'
 import { useEnter, close } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, RadiusField } from './shared.tsx'
+import { useSticky } from '../../../core/sticky.ts'
 
 export function GaussianBlurDialog() {
-  const [text, setText] = useState('1.0')
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [text, setText] = s('1.0')
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'gaussian_blur', radius: clampFloat(text, RADIUS_MIN, RADIUS_MAX, 1) }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -30,8 +31,9 @@ export function GaussianBlurDialog() {
 }
 
 export function BoxBlurDialog() {
-  const [radius, setRadius] = useState(10)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [radius, setRadius] = s(10)
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'box_blur', radius }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -57,9 +59,10 @@ export function BoxBlurDialog() {
 }
 
 export function MotionBlurDialog() {
-  const [angle, setAngle] = useState(0)
-  const [distance, setDistance] = useState(10)
-  const [preview, setPreview] = useState(true)
+  const s = useSticky()
+  const [angle, setAngle] = s(0)
+  const [distance, setDistance] = s(10)
+  const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'motion_blur', radius: 1, angle, distance }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
