@@ -158,6 +158,11 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         if (auto it = r.layers.find(id); it != r.layers.end()) {
           kept[id] = std::move(it->second);
         }
+        if (node.contains("smart")) {
+          if (auto it = r.layers.find(smart_source_key(id)); it != r.layers.end()) {
+            kept[smart_source_key(id)] = std::move(it->second);
+          }
+        }
         if (auto it = r.masks.find(id); it != r.masks.end() && node.contains("mask")) {
           kept_masks[id] = std::move(it->second);
         }
@@ -266,6 +271,27 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   state.width = r.width;
   state.height = r.height;
   state.profile = profile_from_record(r.profile);
+  auto load_tiles = [&](const std::string &key, Raster &raster) {
+    if (auto it = r.layers.find(key); it != r.layers.end()) {
+      for (const auto &kv : it->second) {
+        const auto [tx, ty] = kv.first;
+        if (tx < 0 || ty < 0 || tx >= raster.tiles_x() || ty >= raster.tiles_y()) {
+          continue;
+        }
+        const PackEntry *e = fetch(kv.second, kTileBytes);
+        if (!e) {
+          continue;
+        }
+        TilePtr tile = make_zero_tile();
+        std::memcpy(tile->px, pack.data() + e->offset, kTileBytes);
+        tile->digest = e->digest;
+        tile->digest_valid = true;
+        if (!update_tile_bounds(*tile)) {
+          raster.set_tile(tx, ty, std::move(tile));
+        }
+      }
+    }
+  };
   std::uint64_t clock = 0;
   for (const Json &node : r.nodes) {
     Layer layer;
@@ -309,24 +335,18 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       layer.text = node.at("text");
     }
     layer.raster = Raster(r.width, r.height);
-    if (auto it = r.layers.find(layer.id); it != r.layers.end()) {
-      for (const auto &kv : it->second) {
-        const auto [tx, ty] = kv.first;
-        if (tx < 0 || ty < 0 || tx >= layer.raster.tiles_x() || ty >= layer.raster.tiles_y()) {
-          continue;
-        }
-        const PackEntry *e = fetch(kv.second, kTileBytes);
-        if (!e) {
-          continue;
-        }
-        TilePtr tile = make_zero_tile();
-        std::memcpy(tile->px, pack.data() + e->offset, kTileBytes);
-        tile->digest = e->digest;
-        tile->digest_valid = true;
-        if (!update_tile_bounds(*tile)) {
-          layer.raster.set_tile(tx, ty, std::move(tile));
-        }
+    load_tiles(layer.id, layer.raster);
+    if (node.contains("smart") && node.at("smart").is_object()) {
+      const Json &sm = node.at("smart");
+      auto smart = std::make_shared<SmartObject>();
+      smart->source = Raster(sm.at("w").get<int>(), sm.at("h").get<int>());
+      load_tiles(smart_source_key(layer.id), smart->source);
+      const Json &m = sm.at("matrix");
+      for (std::size_t k = 0; k < 9 && k < m.size(); ++k) {
+        smart->matrix.m[k] = m[k].get<double>();
       }
+      layer.smart = std::move(smart);
+      layer.smart_version = sm.value("version", std::uint64_t{1});
     }
     if (node.contains("mask")) {
       const Json &meta = node.at("mask");

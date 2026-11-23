@@ -222,9 +222,21 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Merge Visible', keys: '⇧⌘E', run: actions.mergeVisible, disabled: !hasDoc },
         { label: 'Flatten Image', run: actions.flattenImage, disabled: !hasDoc },
         {
-          label: store.doc?.activeLayer?.kind === 'shape' ? 'Rasterize Shape' : store.doc?.activeLayer?.kind === 'fill' ? 'Rasterize Fill Content' : 'Rasterize Type',
+          label: 'Smart Objects',
+          disabled: !hasDoc,
+          items: [{ label: 'Convert to Smart Object', run: () => actions.convertToSmartObject(), disabled: store.doc?.activeLayer?.kind !== 'raster' }],
+        },
+        {
+          label:
+            store.doc?.activeLayer?.kind === 'shape'
+              ? 'Rasterize Shape'
+              : store.doc?.activeLayer?.kind === 'fill'
+                ? 'Rasterize Fill Content'
+                : store.doc?.activeLayer?.kind === 'smart'
+                  ? 'Rasterize Smart Object'
+                  : 'Rasterize Type',
           run: () => actions.rasterizeType(),
-          disabled: !['text', 'shape', 'fill'].includes(store.doc?.activeLayer?.kind ?? ''),
+          disabled: !['text', 'shape', 'fill', 'smart'].includes(store.doc?.activeLayer?.kind ?? ''),
         },
         'separator',
         {

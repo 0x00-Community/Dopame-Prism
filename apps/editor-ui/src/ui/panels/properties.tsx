@@ -245,6 +245,33 @@ export function PropertiesPanel() {
     const page = <ShapeProperties key={`${layer.id}:${JSON.stringify(layer.shape)}`} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
   }
+  if (doc && layer?.kind === 'smart' && layer.smart) {
+    const s = layer.smart
+    const sx = Math.hypot(s.matrix[0]!, s.matrix[3]!)
+    const sy = Math.hypot(s.matrix[1]!, s.matrix[4]!)
+    const angle = (Math.atan2(s.matrix[3]!, s.matrix[0]!) * 180) / Math.PI
+    const page = (
+      <div className="props" key={`${layer.id}:${s.version}`}>
+        <div className="props-title">
+          <Icon name="copy" size={14} /> Embedded Smart Object
+        </div>
+        <div className="props-grid fill-grid">
+          <span>Contents</span>
+          <span>
+            {s.w} × {s.h} px
+          </span>
+          <span>Scale</span>
+          <span>
+            {(sx * 100).toFixed(1)}% × {(sy * 100).toFixed(1)}%
+          </span>
+          <span>Angle</span>
+          <span>{angle.toFixed(1)}°</span>
+        </div>
+        <div className="props-sub">Transforms resample the embedded contents, so scaling down and back up loses nothing. Rasterize to paint on it.</div>
+      </div>
+    )
+    return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+  }
   if (doc && layer?.kind === 'fill' && layer.fill_layer) {
     const page = <FillProperties key={`${layer.id}:${JSON.stringify(layer.fill_layer)}`} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />

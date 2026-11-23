@@ -27,6 +27,8 @@ export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; 
     ...(layer?.kind === 'text' ? [{ label: 'Rasterize Type', run: () => actions.rasterizeType(id) }] : []),
     ...(layer?.kind === 'shape' ? [{ label: 'Rasterize Shape', run: () => actions.rasterizeType(id) }] : []),
     ...(layer?.kind === 'fill' ? [{ label: 'Rasterize Fill Content', run: () => actions.rasterizeType(id) }] : []),
+    ...(layer?.kind === 'raster' ? [{ label: 'Convert to Smart Object', run: () => actions.convertToSmartObject(id) }] : []),
+    ...(layer?.kind === 'smart' ? [{ label: 'Rasterize Smart Object', run: () => actions.rasterizeType(id) }] : []),
     'separator',
     layer?.mask
       ? { label: layer.mask.enabled ? 'Disable Layer Mask' : 'Enable Layer Mask', run: () => actions.enableMask(id, !layer.mask!.enabled) }

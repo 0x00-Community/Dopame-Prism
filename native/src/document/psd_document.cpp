@@ -579,6 +579,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     if (layer.shape) {
       report.degraded("shape layer " + quoted(layer.name) + " saved as pixels");
     }
+    if (layer.smart) {
+      report.degraded("smart object " + quoted(layer.name) + " saved as pixels");
+    }
     if (layer.fill_layer) {
       const std::vector<PsdBlock> fill = fill_to_psd(*layer.fill_layer);
       o.blocks.insert(o.blocks.begin(), fill.begin(), fill.end());

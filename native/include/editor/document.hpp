@@ -10,6 +10,7 @@
 #include "editor/path.hpp"
 #include "editor/selection.hpp"
 #include "editor/shape.hpp"
+#include "editor/smart_object.hpp"
 #include "editor/tile_store.hpp"
 
 #include "json.hpp"
@@ -53,6 +54,8 @@ struct Layer {
   std::uint64_t fill_layer_version = 0;
   std::uint8_t locks = 0;
   bool clipped = false;
+  SmartPtr smart;
+  std::uint64_t smart_version = 0;
 };
 
 constexpr std::uint8_t kLockTransparent = 1;
@@ -150,6 +153,7 @@ const DocState &history_state(const Document &doc, std::int64_t step);
 Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
                      const PixelRects &mask_rects, const TouchedSet &touched);
 std::uint64_t assign_generations(DocState &to, const Affected &affected, std::uint64_t clock);
+std::string smart_source_key(const std::string &id);
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
 std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to);
 Json selection_json(const DocState &state);

@@ -116,6 +116,11 @@ void op_layer_rasterize(OpContext &c, const Json &op) {
   std::size_t idx = target_index(c, op);
   require_unlocked(c, idx);
   Layer &layer = c.state.layers[idx];
+  if (layer.smart) {
+    layer.smart.reset();
+    ++layer.smart_version;
+    return;
+  }
   if (layer.shape) {
     layer.shape.reset();
     ++layer.shape_version;

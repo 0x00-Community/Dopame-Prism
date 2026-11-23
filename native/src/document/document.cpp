@@ -31,9 +31,10 @@ bool same_meta(const Layer &a, const Layer &b) {
   bool shape = a.shape.has_value() == b.shape.has_value() && a.shape_version == b.shape_version;
   bool fill_layer =
       a.fill_layer.has_value() == b.fill_layer.has_value() && a.fill_layer_version == b.fill_layer_version;
-  return masks && text && adjust && style && shape && fill_layer && a.name == b.name && a.visible == b.visible &&
-         a.opacity == b.opacity && a.blend == b.blend && a.group == b.group && a.pass_through == b.pass_through &&
-         a.clipped == b.clipped && a.parent == b.parent && a.locks == b.locks;
+  const bool smart = a.smart == b.smart && a.smart_version == b.smart_version;
+  return masks && text && adjust && style && shape && fill_layer && smart && a.name == b.name &&
+         a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend && a.group == b.group &&
+         a.pass_through == b.pass_through && a.clipped == b.clipped && a.parent == b.parent && a.locks == b.locks;
 }
 
 const LayerMask *mask_of(const Layer &layer) { return layer.mask ? &*layer.mask : nullptr; }
@@ -303,8 +304,36 @@ std::uint64_t assign_generations(DocState &to, const Affected &affected, std::ui
   return clock;
 }
 
+std::string smart_source_key(const std::string &id) { return id + "~src"; }
+
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected) {
   std::vector<TileChange> out;
+  for (const Layer &l : to.layers) {
+    if (!l.smart) {
+      continue;
+    }
+    const int prev = find_layer(from, l.id);
+    const SmartObject *old = prev >= 0 ? from.layers[static_cast<std::size_t>(prev)].smart.get() : nullptr;
+    if (old && old->source.width() == l.smart->source.width() && old->source.height() == l.smart->source.height()) {
+      bool same = true;
+      for (int ty = 0; ty < l.smart->source.tiles_y() && same; ++ty) {
+        for (int tx = 0; tx < l.smart->source.tiles_x() && same; ++tx) {
+          same = l.smart->source.shares_tile(old->source, tx, ty);
+        }
+      }
+      if (same) {
+        continue;
+      }
+    }
+    const std::string key = smart_source_key(l.id);
+    for (int ty = 0; ty < l.smart->source.tiles_y(); ++ty) {
+      for (int tx = 0; tx < l.smart->source.tiles_x(); ++tx) {
+        if (l.smart->source.tile(tx, ty)) {
+          out.push_back({key, tx, ty, l.smart->source.tile(tx, ty)});
+        }
+      }
+    }
+  }
   for (const Layer &l : to.layers) {
     bool created = contains(affected.created, l.id);
     int prev = created ? -1 : find_layer(from, l.id);
@@ -377,6 +406,7 @@ Json layer_json(const DocState &state, std::size_t i) {
                     : layer.adjust     ? "adjustment"
                     : layer.shape      ? "shape"
                     : layer.fill_layer ? "fill"
+                    : layer.smart      ? "smart"
                                        : "raster"},
            {"parent_id", layer.parent.empty() ? Json(nullptr) : Json(layer.parent)},
            {"name", layer.name},
@@ -404,6 +434,13 @@ Json layer_json(const DocState &state, std::size_t i) {
   }
   if (layer.fill_layer) {
     out["fill_layer"] = fill_layer_json(*layer.fill_layer);
+  }
+  if (layer.smart) {
+    out["smart"] =
+        Json{{"w", layer.smart->source.width()},
+             {"h", layer.smart->source.height()},
+             {"matrix", std::vector<double>(std::begin(layer.smart->matrix.m), std::end(layer.smart->matrix.m))},
+             {"version", layer.smart_version}};
   }
   if (layer.style) {
     out["style"] = style_json(*layer.style);

@@ -134,6 +134,9 @@ void require_raster(OpContext &c, std::size_t idx) {
   if (c.state.layers[idx].shape) {
     fail(StatusCode::InvalidArgument, "rasterize the shape layer first");
   }
+  if (c.state.layers[idx].smart) {
+    fail(StatusCode::InvalidArgument, "rasterize the smart object first");
+  }
   if (c.state.layers[idx].fill_layer) {
     fail(StatusCode::InvalidArgument, "rasterize the fill layer first");
   }
@@ -281,6 +284,24 @@ void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_
   }
   if (layer.text) {
     shift_anchor(*layer.text, dx, dy);
+  }
+  if (layer.smart) {
+    Projective t;
+    t.m[2] = static_cast<double>(dx);
+    t.m[5] = static_cast<double>(dy);
+    if (layer.mask) {
+      const IRect stored = stored_bounds(*layer.mask->grid);
+      if (!stored.empty()) {
+        layer.mask->grid = shift_mask(*layer.mask->grid, layer.mask->value, c.state.width, c.state.height,
+                                      static_cast<int>(dx), static_cast<int>(dy), c.pool);
+        add_mask_rect(c, layer.id,
+                      unite(stored, intersect({stored.x + static_cast<int>(dx), stored.y + static_cast<int>(dy),
+                                               stored.w, stored.h},
+                                              canvas_of(c.state))));
+      }
+    }
+    set_smart(c, idx, compose(t, layer.smart->matrix));
+    return;
   }
   if (layer.shape) {
     layer.shape->x += static_cast<double>(dx);

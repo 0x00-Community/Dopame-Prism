@@ -64,6 +64,7 @@ add_library(editor_ops STATIC
   src/operators/selection_modify.cpp
   src/operators/selection_shape.cpp
   src/operators/shape.cpp
+  src/operators/smart_object.cpp
   src/operators/transform.cpp
 )
 target_link_libraries(editor_ops PUBLIC editor_base)
@@ -121,6 +122,7 @@ add_library(editor_document STATIC
   src/document/ops/registry.cpp
   src/document/ops/selection_ops.cpp
   src/document/ops/shape_ops.cpp
+  src/document/ops/smart_ops.cpp
   src/document/ops/text_ops.cpp
 )
 target_link_libraries(editor_document PUBLIC editor_ops editor_io)
@@ -176,6 +178,7 @@ add_executable(editor_tests
   tests/test_adjust_layers.cpp
   tests/test_styles.cpp
   tests/test_shapes.cpp
+  tests/test_smart.cpp
   tests/test_locks.cpp
   tests/test_channels.cpp
   tests/test_adjust_more.cpp

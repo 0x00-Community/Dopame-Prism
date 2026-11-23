@@ -65,7 +65,18 @@ export function commitText(): void {
 export function rasterizeType(id = store.doc?.activeLayerId): void {
   const doc = store.doc
   const kind = doc?.layers.find((n) => n.id === id)?.kind
-  if (!doc || !id || (kind !== 'text' && kind !== 'shape' && kind !== 'fill')) return
-  const label = kind === 'shape' ? 'Rasterize Shape' : kind === 'fill' ? 'Rasterize Fill Content' : 'Rasterize Type'
+  if (!doc || !id || (kind !== 'text' && kind !== 'shape' && kind !== 'fill' && kind !== 'smart')) return
+  const label = kind === 'shape' ? 'Rasterize Shape' : kind === 'fill' ? 'Rasterize Fill Content' : kind === 'smart' ? 'Rasterize Smart Object' : 'Rasterize Type'
   void guarded(() => doc.commit(label, [op('layer.rasterize', id, {})]))
+}
+
+export function convertToSmartObject(id = store.doc?.activeLayerId): void {
+  const doc = store.doc
+  const layer = doc?.layers.find((n) => n.id === id)
+  if (!doc || !id || !layer) return
+  if (layer.kind !== 'raster') {
+    store.set({ status: layer.kind === 'smart' ? 'The layer is already a smart object.' : 'Convert to Smart Object works on pixel layers; rasterize this layer first.' })
+    return
+  }
+  void guarded(() => doc.commit('Convert to Smart Object', [op('layer.smart.convert', id, {})]))
 }

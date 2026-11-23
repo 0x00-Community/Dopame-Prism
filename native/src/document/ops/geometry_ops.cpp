@@ -151,6 +151,12 @@ void op_canvas_resize(OpContext &c, const Json &args) {
   const SelectionPtr selection = c.state.selection;
   install_rasters(c, std::move(out), std::move(masks), width, height);
   shift_anchors(c, dx, dy);
+  {
+    Projective t;
+    t.m[2] = dx;
+    t.m[5] = dy;
+    remap_smart(c, t);
+  }
   remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
     return shift_mask(grid, value, width, height, dx, dy, c.pool);
   });
@@ -186,6 +192,12 @@ void op_canvas_crop(OpContext &c, const Json &args) {
   const SelectionPtr selection = c.state.selection;
   install_rasters(c, std::move(out), std::move(masks), width, height);
   shift_anchors(c, dx, dy);
+  {
+    Projective t;
+    t.m[2] = dx;
+    t.m[5] = dy;
+    remap_smart(c, t);
+  }
   remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
     return shift_mask(grid, value, width, height, dx, dy, c.pool);
   });
@@ -231,6 +243,12 @@ void op_image_resize(OpContext &c, const Json &args) {
     ox = x * sx;
     oy = y * sy;
   });
+  {
+    Projective s;
+    s.m[0] = sx;
+    s.m[4] = sy;
+    remap_smart(c, s);
+  }
   for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
     Layer &l = c.state.layers[i];
     l.text.reset();
@@ -271,6 +289,20 @@ void op_image_rotate(OpContext &c, const Json &args) {
   remap_channels(c, selection,
                  [&](const Mask &grid, std::uint8_t value) { return rotate_mask(grid, value, r, c.pool); });
   map_paths(c, [&](double x, double y, double &ox, double &oy) { rotate_point(r, w, h, x, y, ox, oy); });
+  {
+    double x0 = 0, y0 = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+    rotate_point(r, w, h, 0, 0, x0, y0);
+    rotate_point(r, w, h, 1, 0, x1, y1);
+    rotate_point(r, w, h, 0, 1, x2, y2);
+    Projective m;
+    m.m[0] = x1 - x0;
+    m.m[1] = x2 - x0;
+    m.m[2] = x0;
+    m.m[3] = y1 - y0;
+    m.m[4] = y2 - y0;
+    m.m[5] = y0;
+    remap_smart(c, m);
+  }
   for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
     Layer &l = c.state.layers[i];
     l.text.reset();
@@ -435,6 +467,9 @@ void transform_projective(OpContext &c, std::size_t idx, const Json &args) {
 void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_movable(c, idx);
+  if (transform_smart(c, idx, args)) {
+    return;
+  }
   const Json &matrix = require_field(args, "matrix");
   if (matrix.is_array() && matrix.size() == 9) {
     transform_projective(c, idx, args);

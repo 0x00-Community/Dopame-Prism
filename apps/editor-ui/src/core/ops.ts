@@ -43,6 +43,7 @@ export interface OpArgs {
   'adjustment.update': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
   'layer.transform': { readonly matrix: readonly number[]; readonly resample: Resample; readonly fill?: Rgba }
   'layer.rasterize': Empty
+  'layer.smart.convert': Empty
   'stroke.apply': {
     readonly tool: 'brush' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'history'
     readonly source?: { readonly dx: number; readonly dy: number }
@@ -210,6 +211,7 @@ const OP_TABLE: Record<OpName, true> = {
   'adjustment.update': true,
   'layer.transform': true,
   'layer.rasterize': true,
+  'layer.smart.convert': true,
   'stroke.apply': true,
   'fill.apply': true,
   'fill.flood': true,

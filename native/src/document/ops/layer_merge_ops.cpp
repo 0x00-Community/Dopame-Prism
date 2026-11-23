@@ -50,6 +50,8 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   if (lower.fill_layer) {
     lower.fill_layer.reset();
     ++lower.fill_layer_version;
+    lower.smart.reset();
+    ++lower.smart_version;
   }
   if (lower.shape) {
     lower.shape.reset();
@@ -233,6 +235,8 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
   if (target.fill_layer) {
     target.fill_layer.reset();
     ++target.fill_layer_version;
+    target.smart.reset();
+    ++target.smart_version;
   }
   if (target.shape) {
     target.shape.reset();

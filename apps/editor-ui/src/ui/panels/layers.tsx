@@ -256,7 +256,14 @@ export function LayersPanel() {
                     <Icon name="type" size={20} />
                   </div>
                 ) : (
-                  <LayerThumb thumb={doc!.thumbs.get(node.id)} target={active && !!node.mask && !doc!.maskTarget} />
+                  <span className="smart-wrap">
+                    <LayerThumb thumb={doc!.thumbs.get(node.id)} target={active && !!node.mask && !doc!.maskTarget} />
+                    {node.kind === 'smart' ? (
+                      <span className="smart-badge" title="Smart Object">
+                        <Icon name="copy" size={10} />
+                      </span>
+                    ) : null}
+                  </span>
                 )}
               </span>}
               {node.mask ? (

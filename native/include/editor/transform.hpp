@@ -35,7 +35,9 @@ bool affine_singular(const Affine &m);
 bool projective_singular(const Projective &h);
 Projective invert_projective(const Projective &h);
 InverseAffine invert_affine(const Affine &m);
-Raster transform_raster(const Raster &src, const Affine &m, Resample mode, ThreadPool &pool);
-Raster transform_raster_projective(const Raster &src, const Projective &h, Resample mode, ThreadPool &pool);
+Raster transform_raster(const Raster &src, const Affine &m, Resample mode, ThreadPool &pool, int width = 0,
+                        int height = 0);
+Raster transform_raster_projective(const Raster &src, const Projective &h, Resample mode, ThreadPool &pool,
+                                   int width = 0, int height = 0);
 
 }

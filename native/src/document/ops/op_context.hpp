@@ -2,6 +2,7 @@
 
 #include "editor/document.hpp"
 #include "editor/raster_ops.hpp"
+#include "editor/smart_object.hpp"
 #include "editor/transaction.hpp"
 
 #include <cstddef>
@@ -97,8 +98,12 @@ void add_shape_ops(OpTable &table);
 void add_channel_ops(OpTable &table);
 void add_path_ops(OpTable &table);
 void add_color_ops(OpTable &table);
+void add_smart_ops(OpTable &table);
 
 void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape);
+void set_smart(OpContext &c, std::size_t idx, const Projective &matrix);
+void remap_smart(OpContext &c, const Projective &h);
+bool transform_smart(OpContext &c, std::size_t idx, const Json &args);
 
 }
 

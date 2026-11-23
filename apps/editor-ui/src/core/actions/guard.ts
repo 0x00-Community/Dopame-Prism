@@ -27,6 +27,7 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
   if (guard.mask && doc.maskTarget) return refuse(guard.mask)
   if (guard.text && layer.kind === 'text' && !doc.maskTarget) return refuse(`This type layer must be rasterized before ${guard.text} (Layer > Rasterize Type).`)
   if (guard.text && layer.kind === 'shape' && !doc.maskTarget) return refuse(`This shape layer must be rasterized before ${guard.text} (Layer > Rasterize Shape).`)
+  if (guard.text && layer.kind === 'smart' && !doc.maskTarget) return refuse(`This smart object must be rasterized before ${guard.text} (Layer > Rasterize Smart Object).`)
   if (guard.text && layer.kind === 'fill' && !doc.maskTarget) return refuse(`This fill layer must be rasterized before ${guard.text} (Layer > Rasterize Fill Content).`)
   if (guard.locks && lockRefusal(doc, layer.id, guard.locks.refuse)) return refuse(`Could not ${guard.locks.verb} because the layer is locked.`)
   return layer

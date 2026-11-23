@@ -1,0 +1,154 @@
+#include "service_env.hpp"
+
+#include "editor/png_codec.hpp"
+
+#include <random>
+
+using namespace service_env;
+
+namespace {
+
+std::vector<std::uint8_t> noise_png(int w, int h) {
+  std::mt19937 rng(7);
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    px[i] = static_cast<std::uint8_t>(rng());
+    px[i + 1] = static_cast<std::uint8_t>(rng());
+    px[i + 2] = static_cast<std::uint8_t>(rng());
+    px[i + 3] = 255;
+  }
+  ThreadPool pool{2};
+  ByteBuffer png = encode_png(px.data(), w, h, static_cast<std::size_t>(w) * 4, &pool);
+  return std::vector<std::uint8_t>(png.begin(), png.end());
+}
+
+double mean_diff(const std::vector<std::uint8_t> &a, const std::vector<std::uint8_t> &b) {
+  double sum = 0;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    sum += std::abs(a[i] - b[i]);
+  }
+  return sum / static_cast<double>(a.size());
+}
+
+Json scale(double k) { return Json{{"matrix", {k, 0, 0, k, 0, 0}}, {"resample", "bicubic"}}; }
+
+}
+
+TEST(smart_object_transforms_render_from_the_source) {
+  Env env;
+  Call opened = env.call("document.open_png", {{"name", "n"}}, noise_png(128, 96));
+  REQUIRE(opened.ok());
+  const std::string doc = opened.result()["document_id"];
+  const std::string layer = opened.result()["nodes"][0]["id"];
+  std::uint64_t rev = opened.result()["revision"];
+  const std::vector<std::uint8_t> original = env.read_layer(doc, layer);
+
+  Call dup = env.commit(doc, rev++, Json::array({{{"op", "layer.duplicate"}, {"target_id", layer}}}));
+  REQUIRE(dup.ok());
+  const std::string plain = dup.result()["affected"]["created"][0];
+  REQUIRE(env.commit(doc, rev++, Json::array({{{"op", "layer.smart.convert"}, {"target_id", layer}}})).ok());
+  Json snap = env.snapshot(doc);
+  CHECK_EQ(snap["nodes"][0]["kind"].get<std::string>(), std::string("smart"));
+  CHECK_EQ(snap["nodes"][0]["smart"]["w"].get<int>(), 128);
+  CHECK(env.read_layer(doc, layer) == original);
+
+  for (const std::string &id : {layer, plain}) {
+    Call down =
+        env.commit(doc, rev++, Json::array({{{"op", "layer.transform"}, {"target_id", id}, {"args", scale(0.25)}}}));
+    REQUIRE(down.ok());
+    REQUIRE(env.commit(doc, rev++, Json::array({{{"op", "layer.transform"}, {"target_id", id}, {"args", scale(4.0)}}}))
+                .ok());
+  }
+  const double smart_err = mean_diff(env.read_layer(doc, layer), original);
+  const double plain_err = mean_diff(env.read_layer(doc, plain), original);
+  CHECK(smart_err < 1.0);
+  CHECK(plain_err > 20.0);
+
+  Call paint = env.commit(
+      doc, rev, Json::array({{{"op", "fill.apply"}, {"target_id", layer}, {"args", {{"color", {0, 0, 0, 255}}}}}}));
+  CHECK_EQ(paint.code(), std::string("INVALID_ARGUMENT"));
+  CHECK(paint.response["error"]["message"].get<std::string>().find("smart object") != std::string::npos);
+
+  REQUIRE(
+      env.commit(doc, rev++,
+                 Json::array({{{"op", "layer.translate"}, {"target_id", layer}, {"args", {{"dx", 200}, {"dy", 0}}}}}))
+          .ok());
+  REQUIRE(
+      env.commit(doc, rev++,
+                 Json::array({{{"op", "layer.translate"}, {"target_id", layer}, {"args", {{"dx", -200}, {"dy", 0}}}}}))
+          .ok());
+  CHECK(mean_diff(env.read_layer(doc, layer), original) < 1.0);
+
+  REQUIRE(env.commit(doc, rev++,
+                     Json::array({{{"op", "image.resize"},
+                                   {"args", {{"width", 64}, {"height", 48}, {"resample", "bicubic"}}}}}))
+              .ok());
+  REQUIRE(env.commit(doc, rev++,
+                     Json::array({{{"op", "image.resize"},
+                                   {"args", {{"width", 128}, {"height", 96}, {"resample", "bicubic"}}}}}))
+              .ok());
+  CHECK(mean_diff(env.read_layer(doc, layer), original) < 1.0);
+
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
+  ++rev;
+  CHECK_EQ(env.snapshot(doc)["width"].get<int>(), 64);
+
+  REQUIRE(env.commit(doc, rev++, Json::array({{{"op", "layer.rasterize"}, {"target_id", layer}}})).ok());
+  CHECK_EQ(env.snapshot(doc)["nodes"][0]["kind"].get<std::string>(), std::string("raster"));
+}
+
+TEST(smart_object_source_survives_recovery) {
+  Env env;
+  Call opened = env.call("document.open_png", {{"name", "n"}}, noise_png(96, 64));
+  REQUIRE(opened.ok());
+  const std::string doc = opened.result()["document_id"];
+  const std::string layer = opened.result()["nodes"][0]["id"];
+  std::uint64_t rev = opened.result()["revision"];
+  const std::vector<std::uint8_t> original = env.read_layer(doc, layer);
+  REQUIRE(env.commit(doc, rev++, Json::array({{{"op", "layer.smart.convert"}, {"target_id", layer}}})).ok());
+  REQUIRE(
+      env.commit(doc, rev++, Json::array({{{"op", "layer.transform"}, {"target_id", layer}, {"args", scale(0.25)}}}))
+          .ok());
+  env.journal.close_all();
+  ThreadPool pool{2};
+  Journal journal{env.dir};
+  AssetStore assets{env.dir};
+  Kernel kernel{pool, journal, assets};
+  Service service{kernel};
+  int counter = 0;
+  auto call = [&](const std::string &method, const Json &payload) {
+    Json req{{"protocol_version", "1.0"},
+             {"request_id", "q" + std::to_string(++counter)},
+             {"method", method},
+             {"payload", payload}};
+    InFrame in;
+    in.json = req.dump();
+    in.received = std::chrono::steady_clock::now();
+    OutFrame out = service.handle(in);
+    return std::make_pair(Json::parse(out.json), out.binary);
+  };
+  auto [rec, unused] = call("document.recover", {{"journal_id", doc}});
+  (void)unused;
+  REQUIRE(rec.value("ok", false));
+  const std::string doc2 = rec["result"]["document_id"];
+  const std::string layer2 = rec["result"]["nodes"][0]["id"];
+  CHECK_EQ(rec["result"]["nodes"][0]["kind"].get<std::string>(), std::string("smart"));
+  Json tx{{"schema_version", "1.0"},
+          {"transaction_id", "up"},
+          {"document_id", doc2},
+          {"expected_revision", rec["result"]["revision"]},
+          {"origin", "human"},
+          {"label", "test"},
+          {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+          {"operations", Json::array({{{"op", "layer.transform"}, {"target_id", layer2}, {"args", scale(4.0)}}})}};
+  auto [up, unused2] = call("edit.commit", {{"document_id", doc2}, {"transaction", tx}});
+  (void)unused2;
+  REQUIRE(up.value("ok", false));
+  auto [read, bin] =
+      call("layer.read",
+           {{"document_id", doc2}, {"layer_id", layer2}, {"rect", {{"x", 0}, {"y", 0}, {"w", 96}, {"h", 64}}}});
+  REQUIRE(read.value("ok", false));
+  const std::vector<std::uint8_t> px(bin.bytes(), bin.bytes() + bin.size);
+  CHECK(mean_diff(px, original) < 1.0);
+  journal.close_all();
+}

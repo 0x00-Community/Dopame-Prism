@@ -1,0 +1,128 @@
+#include "op_context.hpp"
+
+#include "editor/args.hpp"
+#include "editor/layer_mask.hpp"
+#include "editor/mask_transform.hpp"
+#include "editor/smart_object.hpp"
+
+#include <cmath>
+
+namespace editor {
+
+namespace ops {
+
+namespace {
+
+Projective parse_any_matrix(const Json &args) {
+  const Json &matrix = require_field(args, "matrix");
+  if (!matrix.is_array() || (matrix.size() != 6 && matrix.size() != 9)) {
+    fail(StatusCode::InvalidArgument, "matrix must be [a, b, c, d, e, f] or 9 numbers");
+  }
+  Projective h;
+  double v[9];
+  for (std::size_t i = 0; i < matrix.size(); ++i) {
+    if (!matrix[i].is_number()) {
+      fail(StatusCode::InvalidArgument, "matrix must contain numbers");
+    }
+    v[i] = matrix[i].get<double>();
+    if (!std::isfinite(v[i]) || std::fabs(v[i]) > 1.0e7) {
+      fail(StatusCode::InvalidArgument, "matrix entries must be finite and within +-1e7");
+    }
+  }
+  if (matrix.size() == 6) {
+    Affine a;
+    a.a = v[0];
+    a.b = v[1];
+    a.c = v[2];
+    a.d = v[3];
+    a.e = v[4];
+    a.f = v[5];
+    h = from_affine(a);
+  } else {
+    for (int i = 0; i < 9; ++i) {
+      h.m[i] = v[i];
+    }
+  }
+  if (projective_singular(h)) {
+    fail(StatusCode::InvalidArgument, "matrix is singular (|det| < 1e-8)");
+  }
+  return h;
+}
+
+void op_smart_convert(OpContext &c, const Json &op) {
+  const std::size_t idx = target_index(c, op);
+  Layer &layer = c.state.layers[idx];
+  if (layer.smart) {
+    c.warnings.push_back(c.prefix + "the layer is already a smart object");
+    return;
+  }
+  require_raster(c, idx);
+  require_unlocked(c, idx);
+  auto smart = std::make_shared<SmartObject>();
+  smart->source = layer.raster;
+  layer.smart = std::move(smart);
+  ++layer.smart_version;
+}
+
+}
+
+void set_smart(OpContext &c, std::size_t idx, const Projective &matrix) {
+  Layer &layer = c.state.layers[idx];
+  auto next = std::make_shared<SmartObject>();
+  next->source = layer.smart->source;
+  next->matrix = matrix;
+  const IRect before = layer.raster.bounds();
+  layer.raster = render_smart(*next, c.state.width, c.state.height, c.pool);
+  layer.smart = std::move(next);
+  ++layer.smart_version;
+  c.touched.insert(layer.id);
+  const IRect rect = unite(before, layer.raster.bounds());
+  if (!rect.empty()) {
+    add_rect(c, layer.id, rect);
+  }
+}
+
+void remap_smart(OpContext &c, const Projective &h) {
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    if (c.state.layers[i].smart) {
+      set_smart(c, i, compose(h, c.state.layers[i].smart->matrix));
+    }
+  }
+}
+
+bool transform_smart(OpContext &c, std::size_t idx, const Json &args) {
+  Layer &layer = c.state.layers[idx];
+  if (!layer.smart) {
+    return false;
+  }
+  const Projective h = parse_any_matrix(args);
+  if (layer.mask) {
+    const IRect old_stored = stored_bounds(*layer.mask->grid);
+    if (is_affine(h)) {
+      Affine a;
+      a.a = h.m[0];
+      a.c = h.m[1];
+      a.e = h.m[2];
+      a.b = h.m[3];
+      a.d = h.m[4];
+      a.f = h.m[5];
+      layer.mask->grid = transform_mask(*layer.mask->grid, layer.mask->value, a, Resample::Bicubic, c.pool);
+    } else {
+      layer.mask->grid = transform_mask_projective(*layer.mask->grid, layer.mask->value, h, Resample::Bicubic, c.pool);
+    }
+    add_mask_rect(c, layer.id, unite(old_stored, stored_bounds(*layer.mask->grid)));
+  }
+  set_smart(c, idx, compose(h, layer.smart->matrix));
+  return true;
+}
+
+void add_smart_ops(OpTable &table) {
+  table.insert(table.end(), {
+                                {"layer.smart.convert",
+                                 [](OpContext &c, const Json &op, const Json &) { op_smart_convert(c, op); }, false},
+                            });
+}
+
+}
+
+}

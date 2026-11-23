@@ -71,6 +71,7 @@ export interface LayerNode {
   readonly style?: LayerStyleSpec
   readonly shape?: ShapeSpecWire
   readonly fill_layer?: FillLayerWire
+  readonly smart?: { readonly w: number; readonly h: number; readonly matrix: readonly number[]; readonly version: number }
   readonly adjustment?: { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
   readonly locks?: LayerLocks
 }

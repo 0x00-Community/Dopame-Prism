@@ -45,6 +45,8 @@ struct Job {
   double ry = 1.0;
   int block = 64;
   bool direct = false;
+  int out_w = 0;
+  int out_h = 0;
 };
 
 struct Taps {
@@ -506,15 +508,17 @@ Raster run_transform(Job &job, ThreadPool &pool);
 
 }
 
-Raster transform_raster(const Raster &src, const Affine &m, Resample mode, ThreadPool &pool) {
+Raster transform_raster(const Raster &src, const Affine &m, Resample mode, ThreadPool &pool, int width, int height) {
   Job job;
   job.src = &src;
+  job.out_w = width;
+  job.out_h = height;
   job.fwd = m;
   job.inv = invert_affine(m);
   job.mode = mode;
   job.clip = intersect(src.bounds(), src.canvas());
   if (job.clip.empty()) {
-    return Raster(src.width(), src.height());
+    return Raster(width > 0 ? width : src.width(), height > 0 ? height : src.height());
   }
   const double base = mode == Resample::Bicubic ? 2.0 : 1.0;
   job.rx = mode == Resample::Nearest ? 0.0 : base * job.inv.widen_x;
@@ -551,16 +555,19 @@ Projective invert_projective(const Projective &h) {
   return r;
 }
 
-Raster transform_raster_projective(const Raster &src, const Projective &h, Resample mode, ThreadPool &pool) {
+Raster transform_raster_projective(const Raster &src, const Projective &h, Resample mode, ThreadPool &pool, int width,
+                                   int height) {
   Job job;
   job.src = &src;
+  job.out_w = width;
+  job.out_h = height;
   job.proj = true;
   job.hfwd = h;
   job.hinv = invert_projective(h);
   job.mode = mode;
   job.clip = intersect(src.bounds(), src.canvas());
   if (job.clip.empty()) {
-    return Raster(src.width(), src.height());
+    return Raster(width > 0 ? width : src.width(), height > 0 ? height : src.height());
   }
   const double base = mode == Resample::Bicubic ? 2.0 : 1.0;
   job.rx = mode == Resample::Nearest ? 0.0 : base;
@@ -573,7 +580,7 @@ namespace {
 
 Raster run_transform(Job &job, ThreadPool &pool) {
   const Raster &src = *job.src;
-  Raster out(src.width(), src.height());
+  Raster out(job.out_w > 0 ? job.out_w : src.width(), job.out_h > 0 ? job.out_h : src.height());
   const IRect region = job.proj ? projective_region(job, out.canvas()) : destination_region(job, out.canvas());
   if (region.empty()) {
     return out;
