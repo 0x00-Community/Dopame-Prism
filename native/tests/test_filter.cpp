@@ -405,7 +405,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   };
   const std::string kind = message({{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "nope"}}}});
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
-  CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur or shadows_highlights") != std::string::npos);
+  CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur or shadows_highlights") !=
+        std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
