@@ -533,6 +533,20 @@ Reply Kernel::create_document(const Json &payload) {
   return {snapshot_json(ref), {}};
 }
 
+// Image > Duplicate (protocol §4): a new document with the source's current state
+// (layers, masks, styles, channels, paths and selection; tiles shared copy-on-write)
+// and a history of its own.
+Reply Kernel::duplicate_document(const Json &payload) {
+  Document &src = document_for(payload);
+  auto doc = std::make_unique<Document>();
+  doc->id = "D" + std::to_string(++next_document_id_);
+  doc->name = get_string_or(payload, "name", src.name + " copy");
+  doc->state = src.state;
+  doc->generation_clock = src.generation_clock;
+  Document &ref = install_document(std::move(doc), "duplicate");
+  return {snapshot_json(ref), {}};
+}
+
 Reply Kernel::open_png(const Json &payload, const std::vector<std::uint8_t> &binary) {
   int w = 0;
   int h = 0;

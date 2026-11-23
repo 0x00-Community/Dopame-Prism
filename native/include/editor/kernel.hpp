@@ -31,6 +31,7 @@ public:
   Kernel(ThreadPool &pool, Journal &journal, AssetStore &assets);
 
   Reply create_document(const Json &payload);
+  Reply duplicate_document(const Json &payload);
   Reply open_png(const Json &payload, const std::vector<std::uint8_t> &binary);
   Reply open_asset(const Json &payload);
   Reply snapshot(const Json &payload);

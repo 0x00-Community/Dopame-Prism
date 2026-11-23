@@ -190,6 +190,15 @@ export function newDocument(name: string, width: number, height: number, backgro
   }) as Promise<void>
 }
 
+// Image > Duplicate: a copy of the document with all its layers, as a new tab.
+export function duplicateDocument(): Promise<void> {
+  const doc = store.doc
+  if (!doc) return Promise.resolve()
+  return guarded(async () => {
+    adopt(await DocumentSession.duplicate(displayFactory(), doc, `${doc.snapshot.name} copy`))
+  }) as Promise<void>
+}
+
 export function nextUntitled(): string {
   return `Untitled-${untitled + 1}`
 }

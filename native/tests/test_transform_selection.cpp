@@ -967,6 +967,29 @@ TEST(background_eraser_keeps_other_colours) {
   CHECK_EQ(px(p, 33, 30, 3), 0);
 }
 
+// Image > Duplicate: a new document with the same layers and pixels, its own history.
+TEST(duplicate_document) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 10, 20, 30, 0, 0, kW, kH), op("layer.create", "", {{"name", "Top"}})}).ok());
+  Call dup = env.call("document.duplicate", {{"document_id", d.id}, {"name", "Copy"}});
+  REQUIRE(dup.ok());
+  const std::string id2 = dup.result()["document_id"];
+  CHECK(id2 != d.id);
+  CHECK_EQ(dup.result()["name"].get<std::string>(), std::string("Copy"));
+  CHECK_EQ(dup.result()["nodes"].size(), static_cast<std::size_t>(2));
+  CHECK(env.read_composite(id2) == env.read_composite(d.id));
+  // Independent: editing the copy leaves the source alone, and the copy has no undo.
+  Doc d2{env, id2, dup.result()["revision"].get<std::uint64_t>()};
+  REQUIRE(d2.commit({fill(bg, 200, 0, 0, 0, 0, kW, kH)}).ok());
+  CHECK_EQ(env.read_layer(d.id, bg)[0], 10);
+  CHECK_EQ(env.read_layer(id2, bg)[0], 200);
+  Call h = env.call("history.list", {{"document_id", id2}});
+  CHECK_EQ(h.result()["entries"].size(), static_cast<std::size_t>(1));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);

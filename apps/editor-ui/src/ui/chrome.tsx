@@ -84,6 +84,8 @@ function menus(): Array<[string, MenuEntry[]]> {
     [
       'Image',
       [
+        { label: 'Duplicate…', run: () => void actions.duplicateDocument(), disabled: !hasDoc },
+        'separator',
         { label: 'Image Size…', keys: '⌥⌘I', run: () => store.set({ dialog: 'imageSize' }), disabled: !hasDoc },
         { label: 'Canvas Size…', keys: '⌥⌘C', run: () => store.set({ dialog: 'canvasSize' }), disabled: !hasDoc },
         {

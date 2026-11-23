@@ -60,6 +60,7 @@ Service::Service(Kernel &kernel, bool verbose) : kernel_(kernel), verbose_(verbo
   handlers_["capabilities.list"] = [this](const Json &, const InFrame &) { return capabilities(); };
   handlers_["job.cancel"] = [](const Json &, const InFrame &) { return Reply{Json{{"cancelled", false}}, {}}; };
   handlers_["document.create"] = [this](const Json &p, const InFrame &) { return kernel_.create_document(p); };
+  handlers_["document.duplicate"] = [this](const Json &p, const InFrame &) { return kernel_.duplicate_document(p); };
   handlers_["document.open_png"] = [this](const Json &p, const InFrame &in) { return kernel_.open_png(p, in.binary); };
   handlers_["document.open"] = [this](const Json &p, const InFrame &) { return kernel_.open_asset(p); };
   handlers_["document.export"] = [this](const Json &p, const InFrame &) { return kernel_.export_asset(p); };

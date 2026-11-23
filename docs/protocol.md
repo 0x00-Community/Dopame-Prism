@@ -51,6 +51,7 @@ Side-effecting methods (`document.create`, `document.open_png`, `document.open`,
 |---|---|---|---|
 | `session.handshake` | `{client, protocol_versions: ["1.0"]}` | `{protocol_version, worker_version, capabilities[], limits{max_json, max_bin, tile_size, max_canvas, chunk_bytes, max_chunk, max_asset}, endianness: "little", simd, threads}` | — |
 | `document.create` | `{name, width, height, background: "white" \| "transparent" \| [r,g,b,a]}` | snapshot | — |
+| `document.duplicate` | `{document_id, name?}` (Image ▸ Duplicate; default name `<name> copy`) | snapshot of a new document with the source's current state (tiles shared copy-on-write) and a fresh history, journaled like a new document | — |
 | `document.open_png` | `{name}` | snapshot | in: PNG bytes (small files only; the page uses `document.open` for every file) |
 | `document.open` | `{name, asset_id}` | snapshot, plus `import_report` for PSD (§3.2) | — (the pixels come from a committed asset, PNG, JPEG or PSD/PSB, §3.1) |
 | `document.snapshot` | `{document_id}` | snapshot | — |

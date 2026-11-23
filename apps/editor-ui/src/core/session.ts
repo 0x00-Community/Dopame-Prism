@@ -169,6 +169,14 @@ export class DocumentSession {
     return session
   }
 
+  // Image > Duplicate: the worker copies the document (protocol §4); this session shows it.
+  static async duplicate(factory: DisplayFactory, source: DocumentSession, name: string): Promise<DocumentSession> {
+    const reply = await call<Snapshot>('document.duplicate', { document_id: source.id, name }, { idempotencyKey: newId('duplicate') })
+    const session = new DocumentSession(factory, reply.result)
+    await session.#loadAll()
+    return session
+  }
+
   static async fromSnapshot(factory: DisplayFactory, snapshot: Snapshot): Promise<DocumentSession> {
     const session = new DocumentSession(factory, snapshot)
     await session.#loadAll()
