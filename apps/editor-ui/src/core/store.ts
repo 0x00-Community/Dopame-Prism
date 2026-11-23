@@ -183,6 +183,7 @@ export interface AppState {
     | 'reduceNoise'
     | 'colorHalftone'
     | 'matchColor'
+    | 'applyImage'
     | 'oilPaint'
     | 'wind'
     | 'offset'

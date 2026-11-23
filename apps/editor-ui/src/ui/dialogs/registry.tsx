@@ -7,6 +7,7 @@ import { AssignProfileDialog, ConvertProfileDialog, ProfileMismatchDialog } from
 import { SelectAndMaskDialog } from './selection.tsx'
 import { LiquifyDialog } from './liquify.tsx'
 import { GradientEditorDialog } from './gradientEditor.tsx'
+import { ApplyImageDialog } from './applyImage.tsx'
 import { MatchColorDialog } from './matchColor.tsx'
 import {
   AddNoiseDialog,
@@ -128,6 +129,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   reduceNoise: ReduceNoiseDialog,
   colorHalftone: ColorHalftoneDialog,
   matchColor: MatchColorDialog,
+  applyImage: ApplyImageDialog,
   oilPaint: OilPaintDialog,
   wind: WindDialog,
   offset: OffsetDialog,

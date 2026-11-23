@@ -4,6 +4,7 @@
 #include "editor/adjust_args.hpp"
 #include "editor/args.hpp"
 #include "editor/brush.hpp"
+#include "editor/composite.hpp"
 #include "editor/content_aware.hpp"
 #include "editor/erase.hpp"
 #include "editor/filter.hpp"
@@ -292,6 +293,60 @@ void op_match_color(OpContext &c, const Json &op, const Json &args) {
   Layer &layer = c.state.layers[idx];
   const IRect changed = with_alpha_lock(
       c, idx, AlphaLock::Mode::Paint, [&] { return match_color(layer.raster, src, p, c.pool, selection_of(c.state)); });
+  add_rect(c, layer.id, changed);
+}
+
+void op_apply_image(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  require_paintable(c, idx);
+  const std::string source_id = get_string(args, "source_id");
+  const int w = c.state.width;
+  const int h = c.state.height;
+  const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  std::vector<std::uint8_t> px(n * 4);
+  if (source_id == "merged") {
+    composite_region(composite_layers(c.state), IRect{0, 0, w, h}, px.data(), static_cast<std::size_t>(w) * 4, c.pool);
+  } else {
+    const Layer *source = nullptr;
+    for (const Layer &l : c.state.layers) {
+      if (l.id == source_id) {
+        source = &l;
+      }
+    }
+    if (!source || source->group || source->adjust) {
+      fail(StatusCode::InvalidArgument, "source_id must be \"merged\" or name a layer with pixels");
+    }
+    read_pixels(source->raster, IRect{0, 0, w, h}, px.data(), static_cast<std::size_t>(w) * 4, c.pool);
+  }
+  const std::string channel = get_string_or(args, "channel", "rgb");
+  const int pick = channel == "red" ? 0 : channel == "green" ? 1 : channel == "blue" ? 2 : channel == "rgb" ? -1 : -2;
+  if (pick == -2) {
+    fail(StatusCode::InvalidArgument, "channel must be \"rgb\", \"red\", \"green\" or \"blue\"");
+  }
+  const bool invert = get_bool_or(args, "invert", false);
+  for (std::size_t i = 0; i < n; ++i) {
+    std::uint8_t *p = px.data() + i * 4;
+    if (pick >= 0) {
+      p[0] = p[1] = p[2] = p[pick];
+    }
+    if (invert) {
+      p[0] = static_cast<std::uint8_t>(255 - p[0]);
+      p[1] = static_cast<std::uint8_t>(255 - p[1]);
+      p[2] = static_cast<std::uint8_t>(255 - p[2]);
+    }
+  }
+  Raster src(w, h);
+  write_pixels(src, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, c.pool);
+  BlendMode mode = BlendMode::Multiply;
+  if (has_field(args, "mode") && !parse_blend_mode(get_string(args, "mode"), mode)) {
+    fail(StatusCode::InvalidArgument, "mode is not a blend mode");
+  }
+  const float opacity = static_cast<float>(get_unit(args, "opacity", 1.0, false));
+  const Mask *selection = selection_of(c.state);
+  Layer &layer = c.state.layers[idx];
+  const IRect changed = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    return merge_onto(layer.raster, src, opacity, mode, c.pool, selection, selection ? 0 : 255);
+  });
   add_rect(c, layer.id, changed);
 }
 
@@ -697,6 +752,7 @@ void add_paint_ops(OpTable &table) {
                                 {"patch.apply", op_patch_apply, false},
                                 {"red_eye.apply", op_red_eye_apply, false},
                                 {"adjust.match_color", op_match_color, false},
+                                {"image.apply", op_apply_image, false},
                                 {"pixels.clear", op_pixels_clear, false},
                                 {"stroke.selection", op_stroke_selection, false},
                                 {"filter.apply", op_filter_apply, false},

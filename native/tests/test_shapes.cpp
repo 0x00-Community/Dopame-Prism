@@ -221,3 +221,35 @@ TEST(composite_histogram_counts_visible_pixels) {
   CHECK_EQ(r["l"][255].get<int>(), 900);
   CHECK_EQ(r["l"][76].get<int>(), 300);
 }
+
+TEST(image_apply_channel_with_multiply) {
+  Env env;
+  Json snap = env.create(32, 16);
+  const std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(env.commit(doc, 0, Json::array({{{"op", "layer.create"}, {"args", {{"name", "src"}}}}})).ok());
+  Json nodes = env.snapshot(doc)["nodes"];
+  std::string src;
+  for (const Json &n : nodes) {
+    if (n["name"] == "src") {
+      src = n["id"];
+    }
+  }
+  REQUIRE(!src.empty());
+  Json fill{{"op", "fill.apply"},
+            {"target_id", src},
+            {"args", {{"color", {255, 0, 0, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 8}, {"h", 16}}}}}};
+  REQUIRE(env.commit(doc, 1, Json::array({fill})).ok());
+  Json apply{{"op", "image.apply"},
+             {"target_id", bg},
+             {"args", {{"source_id", src}, {"channel", "green"}, {"mode", "multiply"}, {"opacity", 1.0}}}};
+  REQUIRE(env.commit(doc, 2, Json::array({apply})).ok());
+  const std::vector<std::uint8_t> px = env.read_layer(doc, bg);
+  CHECK_EQ(+px[4 * 2 + 0], 0);
+  CHECK_EQ(+px[4 * 20 + 0], 255);
+  CHECK_EQ(+px[(32 * 10 + 2) * 4 + 1], 0);
+  Json merged{{"op", "image.apply"},
+              {"target_id", bg},
+              {"args", {{"source_id", "merged"}, {"invert", true}, {"mode", "screen"}}}};
+  CHECK(env.commit(doc, 3, Json::array({merged})).ok());
+}
