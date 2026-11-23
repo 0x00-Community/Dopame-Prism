@@ -790,6 +790,14 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - `convert_raster`：按瓦片指针去重，每个不同的瓦片只转换一次，原来共享的位置仍共享同一个新瓦片（8K 白底不会变成 1024 份）；瓦片 alpha 不变，所以 bounds 不变。
 - 日志：`profile_record` 把 ICC 字节写成十六进制（install、checkpoint 记录总写，step 记录在配置文件改变时写）；恢复时最后一个 `profile` 键生效，带快照的记录先清空它。
 
+### 6.43 PSD 描述符、调整 / 填充图层与样式（`psd_descriptor.cpp`、`psd_layers.cpp`）
+
+- `psd_read` 把调整、填充、效果块的原始字节留在 `PsdLayer::kept`（`psd_kept_block` 列表），`psd_write` 写 `PsdOutLayer::blocks`（4 字节对齐）。解释都在 `psd_layers.cpp`（editor_document，因为要用 `AdjustParams` / `LayerStyle`）。
+- 描述符：ID 为 `u32 长度 + 字符串`，长度 0 表示 4 字符代码；名字是带 NUL 的 UTF-16 计数。JSON 表示：浮点 = `doub`，整数 = `long`，`{_enum,_value}`、`{_unit,_value}`、带 `_class` 的对象、数组 = `VlLs`、`{_raw,_hex}` = `tdta` / `alis`。写时 4 字符的键都按代码写。
+- 格式要点（与 psd-tools 1.11 的解析对过）：levl 版本 2、29 条记录（每条输入下限 / 上限、输出下限 / 上限、伽马 ×100）；curv `B is_map · u16 版本 1 · u32 通道位图`，点是（输出, 输入）；hue2 版本 2；blnc 三组 int16 加保持明度；phfl 版本 2 = 颜色空间 + 4 个 u16（版本 3 才是 XYZ，最初写反了，psd-tools 读出 None 后改正）；selc 第一条记录保留；mixr 每个输出通道 5 个 int16（R G B 黑 常数）。
+- 效果：`present` 写成与 `enab` 相同（psd-tools 只认 present 为真的效果）；外发光的扩展写在 `Ckmt`（psd-tools 的 `spread` 属性读的是 `ShdN`，所以校验用 `choke`）。
+- 叠加：`overlay_rasters` 每个瓦片一次生成渐变叠加和颜色叠加两个光栅（alpha = 内容 alpha × 蒙版 × 色标不透明度）；`kEffectsOverlay` 在内容之后、`kEffectsAbove` 之前；内容本身不再用重新着色的副本。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。

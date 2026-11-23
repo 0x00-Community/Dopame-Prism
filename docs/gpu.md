@@ -45,6 +45,8 @@
 - `Bake`（`shaders/bake.ts`）：Blur / Sharpen 时 `color.xy` 是笔迹矩形在 `cloneSrc` 里的偏移，`color.zw` 是它的尺寸。
 - `Smudge`、`Down`（降采样）、`adjust.ts` 的 `Params`：字段即用途。
 
+叠加（2026-11-24 起）：`LayerMeta` 的 `grLine.w` / `grTo.w` 放渐变的起止不透明度，`ovColor.a` / `grFrom.a` 是绝对不透明度（图层 × 效果，不含 Fill）。合成循环先 `place` 内容（`m.opacity` 含 Fill），再 `place` 渐变叠加和颜色叠加（颜色 + 内容的 alpha），剪贴组里的图层同样走 `place` 的 atop 分支；`m.opacity` 为 0 但有叠加的条目不跳过。
+
 ## 4. 笔迹模式码
 
 `uniforms.ts` `strokeCode(stroke)` → 着色器的 `tool`：

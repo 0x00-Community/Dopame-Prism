@@ -58,6 +58,24 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 93–95：PSD 里的调整图层、填充图层、图层样式，以及与 Fill 无关的叠加（protocol §3.2、§5.12、§5.17、§6）**
+
+- 93：Adobe 描述符编解码（`psd_descriptor.cpp`，ordered_json 保持条目顺序）；15 种调整图层（levl、curv、brit+CgEd、hue2、blnc、vibA、expA、mixr、selc、thrs、post、nvrt、phfl、blwh、grdm）和 SoCo / GdFl 填充图层双向读写。导入的曲线点用与页面相同的自然三次样条算查找表。
+- 94：图层样式 `lfx2` / `lmfx` 双向读写（九种效果，`*Multi` 列表取第一个）；导入后调用 `refresh_effects`（之前导入的样式不画，直到下次编辑——新的合成往返测试发现）；带样式的填充图层不再被覆盖掉 lfx2 块。
+- 95：渐变的两端不透明度（`from_opacity` / `to_opacity`，填充图层与渐变叠加；PSD 的 Trns 色标）；颜色叠加与渐变叠加改为独立的效果光栅，在内容之后按自己的模式与不透明度绘制，不受 Fill 影响（PS 默认），GPU 合成着色器同样处理，Fill 为 0 但有叠加的图层不再被跳过。图层样式的渐变叠加页、渐变填充的属性面板加了起止不透明度。
+
+| 检查 | 结果 |
+|---|---|
+| 15 种调整 + 2 种填充：导出 PSD 再打开 | 节点 JSON 逐字节相同，合成逐像素相同，报告无丢失 / 降级 |
+| 九种效果全开（非默认参数）：导出再打开 | 样式 JSON 相同，合成相同 |
+| `tools/psd-check.py layers`（psd-tools 1.11 读我们的文件） | 26/26：调整参数、曲线点（输出, 输入）、Exposure 浮点、可选颜色各色版、照片滤镜分量、渐变映射色标、填充颜色 / 角度 / 类型、九种效果的颜色 / 不透明度 / 模式代码 / 角度 / 距离 / 大小 |
+| `tools/psd-check.py roundtrip`，本机 23 个 Photoshop 文件 | 23/23 |
+| PageGradient.psd（Photoshop 文件，渐变填充 Fill 0 % + 渐变叠加，靠不透明度色标成形）与文件里 Photoshop 自己的合成图 | 最大差 28、平均 13.8（M10 起就如此）→ 最大 2、平均 0.8 |
+| 界面：蓝色图层 + 黑→白渐变叠加（终点不透明度 0），HUD 合成 golden | Fill 0 %：最大差 1（2,073,600 像素，大于 1 的 0 个），屏幕为白底上的灰色渐变；修正着色器跳过之前 Fill 0 时屏幕什么都没有而 Worker 画了叠加（golden 255）。Fill 100 %：最大差 1 |
+| 单元测试 | 257 个通过 |
+
+未做 / 未验证：用 Photoshop 本身打开我们写的文件；本机没有带调整图层的真实 PS 文件（导入只用我们写的文件和 psd-tools 校验）；超过两个色标的渐变取两端；Color Lookup、图案叠加、渐变 / 图案描边、斜面的雕刻技法；“将内部效果混合成组”不建模（按 PS 默认的关）。图层样式对话框里“反向”的原生复选框没有勾选标记（运行时不画原生复选框，之前就存在）。
+
 **里程碑 92：色彩配置文件（SPEC-04 MUST 1、2、5）**：文档带 ICC 配置文件（`DocState.profile`，空 = 未标记，等同 PS 的“不做色彩管理”）。打开 PNG / JPEG / PSD 时读嵌入的配置文件，与工作空间（sRGB）不同就弹出 Embedded Profile Mismatch（使用嵌入的 / 转换到工作空间 / 丢弃）；Edit ▸ Assign Profile… / Convert to Profile…；新建文档可选配置文件；导出嵌入配置文件（PNG iCCP、JPEG APP2、PSD 1039），Export As 默认转换到 sRGB；置入的图像从它的配置文件转换到文档的。显示：着色器把文档值经 256 项线性表 + 3×3 矩阵 + sRGB 编码转到屏幕（CPU 显示与导航器走 Worker 的 `to_srgb`）。标签标题与 PS 一样显示 RGB/8*（非工作空间）、RGB/8#（未标记）。转换核心是 Worker 的 C++（`color_profile.cpp`）：矩阵 / TRC 配置文件，按编码域的 255 个中点阈值取整；内置 sRGB、Display P3、Adobe RGB (1998)、ProPhoto RGB 由原色写成 ICC v4。
 
 | 检查 | 结果 |
