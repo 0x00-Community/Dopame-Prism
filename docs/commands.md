@@ -201,6 +201,7 @@
 | ⌘Enter / Paths 面板 “Load path as a selection” | 路径转选区（Shift 加，⌥ 减） | 同 | `selectionFromPath` |
 | Paths 面板 “Stroke path with brush” | 沿路径用画笔描边 | 沿展平的路径按画笔间距放印点 | `strokePath` |
 | Paths 面板 “Make work path from selection” | 容差默认 2 px | 同 | `pathFromSelection` |
+| Polygon Tool / Line Tool（U） | 多边形（边数、星形比例）；直线（粗细）、箭头 | 多边形按拖出的框内切；直线从起点拉到终点，Shift 以 45° 为步长；选项栏有边数、星形比例 %、粗细 px；没有箭头、平滑拐角，旋转整张图后多边形的顶点仍朝上 | `core/shapeOutline.ts`（预览与 Worker 同一顶点公式） |
 | Rectangle / Rounded Rectangle / Ellipse | 新形状图层，前景色填充 | 放在当前层上面；拖动中的草稿按将来图层的样子画出 | `core/actions/shapes.ts` `createShape`；`ui/SelectionOverlay.tsx` |
 | Color Sampler | 点击加取样点（最多 4 个），⌥ 点击删最近的；画带编号的靶标 | 同 | `Viewport`；`GuideOverlay` |
 | Ruler | 拖测量线（Shift 取 45° 的倍数）；选项栏显示起点、宽高、角度、长度；Straighten Layer | 拉直：绕画布中心旋转当前层，使测量线变水平（比 45° 陡时变竖直），用双三次的 `layer.transform` | `ui/options/RulerOptions.tsx`；`core/actions/transform.ts` `straightenLayer` |

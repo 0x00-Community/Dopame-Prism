@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 127：多边形与直线工具**：形状工具组补上 Polygon Tool 与 Line Tool（U / ⇧U 循环）；`shape.create` 增加 `polygon`（边数、星形比例）与 `line`（粗细）（protocol §5.13）；图像缩放时直线粗细一起缩放，旋转 90° / 180° 时保留直线的起止点方向。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 三角形顶点朝上、底角外为空；五角星中心实、尖端有覆盖、凹处为空；负方向直线覆盖反对角线、离线 3.5 px 处为空；全部 288 个通过 |
+| 界面（`docs/measurements/2026-11-24_polygon-line-shapes.png`） | 星形比例 50 % 的五角星、按住 Shift 拉出的 12 px 直线（W = H = 502，正好 45°）；图层名 “Polygon 1” / “Line 1”，历史 “Polygon Tool” / “Line Tool” |
+
+未做：箭头、平滑拐角 / 缩进、自定形状。
+
 **里程碑 126：铅笔与颜色替换工具**：画笔组补上 Pencil Tool 与 Color Replacement Tool（B / ⇧B 循环）；`stroke.apply` 增加 `tool: "pencil"` 与 `"color_replace"`（protocol §5，native §6.61）。
 
 | 检查 | 结果 |
