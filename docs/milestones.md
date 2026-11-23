@@ -58,6 +58,13 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 113：镜头光晕**：Filter ▸ Render ▸ Lens Flare…，Worker（`lens_flare`）与 WGSL 预览（kind 39）同一公式（protocol §5.11）。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 黑色图层上中心变成接近白色（> 240），远角较暗，alpha 不变；全部 273 个通过 |
+| 界面（`docs/measurements/2026-11-24_lens-flare.png`） | 缩略图上点选中心，左上出现亮核与暖色光晕、淡光环和沿中心线的彩色鬼影；HUD 对照 3 290 035 个像素最大差 1；历史 “Lens Flare” |
+
 **里程碑 112：任意角度旋转画布**：Image ▸ Image Rotation ▸ Arbitrary…（角度、°CW / °CCW），`image.rotate` 新增 `arbitrary`（protocol §5.19）。
 
 | 检查 | 结果 |
