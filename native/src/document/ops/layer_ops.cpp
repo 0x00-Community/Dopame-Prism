@@ -437,6 +437,9 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
     background = parse_color(args["background"], 3, "background");
     background[3] = 255;
   }
+  // Layer > Merge Group (a group alone): the children are composited by themselves and
+  // the group's opacity, blend mode and mask stay on the result, so it looks the same.
+  const bool merge_group = !has_field(args, "with") && !has_background && c.state.layers[idx].group;
   refresh_effects(c.state, c.pool);
   // Everything chosen, with the contents of chosen groups.
   LayerIndex index = index_layers(c.state);
@@ -461,12 +464,12 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
   sub.width = c.state.width;
   sub.height = c.state.height;
   for (std::size_t i = 0; i < in.size(); ++i) {
-    if (!in[i]) {
+    if (!in[i] || (merge_group && i == idx)) {
       continue;
     }
     Layer l = c.state.layers[i];
     auto p = l.parent.empty() ? index.end() : index.find(l.parent);
-    if (p != index.end() && !in[p->second]) {
+    if (p != index.end() && (!in[p->second] || (merge_group && p->second == idx))) {
       l.parent.clear();
     }
     sub.layers.push_back(std::move(l));
@@ -498,14 +501,21 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
   // The target becomes a plain raster layer; the rest of the chosen layers go.
   Layer &target = c.state.layers[idx];
   const std::string target_id = target.id;
+  const bool was_pass_through = target.pass_through;
   target.raster = std::move(merged);
   target.group = false;
   target.pass_through = true;
-  target.visible = true;
-  target.opacity = 1.0;
-  target.blend = BlendMode::Normal;
   target.fill = 1.0;
-  target.mask.reset();
+  if (merge_group) {
+    if (was_pass_through) {
+      target.blend = BlendMode::Normal;
+    }
+  } else {
+    target.visible = true;
+    target.opacity = 1.0;
+    target.blend = BlendMode::Normal;
+    target.mask.reset();
+  }
   target.text.reset();
   target.adjust.reset();
   target.style.reset();

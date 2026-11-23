@@ -370,3 +370,67 @@ TEST(groups_merge_layers_visible_and_flatten) {
                      {{"document_id", doc}, {"layer_id", top}, {"rect", {{"x", 47}, {"y", 31}, {"w", 1}, {"h", 1}}}});
   CHECK(std::vector<int>(px.binary.bytes(), px.binary.bytes() + 4) == (std::vector<int>{255, 255, 255, 255}));
 }
+
+TEST(groups_merge_group_keeps_its_look) {
+  Env env;
+  Json snap = env.create(16, 16);
+  Doc d{env, snap["document_id"]};
+  const std::string red = d.add("Red", {220, 30, 40, 255});
+  const std::string blue = d.add("Blue", {20, 60, 230, 128});
+  REQUIRE(d.commit({{{"op", "layer.blend.set"}, {"target_id", blue}, {"args", {{"mode", "multiply"}}}},
+                    {{"op", "fill.apply"},
+                     {"target_id", red},
+                     {"args", {{"color", {0, 0, 0, 0}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 4}, {"h", 16}}}}}}})
+              .ok());
+  REQUIRE(d.commit({{{"op", "layer.group"}, {"target_id", red}, {"args", {{"name", "G"}}}}}).ok());
+  std::string g;
+  for (const Json &n : d.nodes()) {
+    if (n["kind"] == "group") {
+      g = n["id"];
+    }
+  }
+  REQUIRE(!g.empty());
+  REQUIRE(d.commit({{{"op", "layer.move"}, {"target_id", blue}, {"args", {{"parent", g}, {"index", 1}}}}}).ok());
+  auto composite = [&]() {
+    Call c = env.call("composite.read", {{"document_id", d.id}});
+    return std::vector<std::uint8_t>(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  };
+  auto worst = [](const std::vector<std::uint8_t> &a, const std::vector<std::uint8_t> &b) {
+    int w = a.size() == b.size() ? 0 : 999;
+    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) {
+      w = std::max(w, std::abs(int(a[i]) - int(b[i])));
+    }
+    return w;
+  };
+  // An isolated Screen group at 40 %.
+  REQUIRE(d.commit({{{"op", "layer.blend.set"}, {"target_id", g}, {"args", {{"mode", "screen"}}}},
+                    {{"op", "layer.opacity.set"}, {"target_id", g}, {"args", {{"opacity", 0.4}}}}})
+              .ok());
+  const auto before = composite();
+  REQUIRE(d.commit({{{"op", "layer.merge"}, {"target_id", g}}}).ok());
+  CHECK(worst(before, composite()) <= 1);
+  Json n = d.nodes();
+  REQUIRE(n.size() == 2);
+  CHECK_EQ(n[1]["id"].get<std::string>(), g);
+  CHECK_EQ(n[1]["name"].get<std::string>(), std::string("G"));
+  CHECK_EQ(n[1]["kind"].get<std::string>(), std::string("raster"));
+  CHECK_EQ(n[1]["blend_mode"].get<std::string>(), std::string("screen"));
+  CHECK_EQ(n[1]["opacity"].get<double>(), 0.4);
+
+  // A pass-through group of Normal layers becomes a Normal layer that looks the same.
+  REQUIRE(d.commit({{{"op", "layer.create"}, {"args", {{"name", "A"}, {"index", 2}}}}}).ok());
+  const std::string a = d.top();
+  REQUIRE(d.commit({{{"op", "fill.apply"},
+                     {"target_id", a},
+                     {"args", {{"color", {40, 200, 90, 160}}, {"rect", {{"x", 2}, {"y", 2}, {"w", 9}, {"h", 9}}}}}},
+                    {{"op", "layer.group"}, {"target_id", a}, {"args", {{"name", "P"}}}}})
+              .ok());
+  const std::string p = d.top();
+  const auto before2 = composite();
+  REQUIRE(d.commit({{{"op", "layer.merge"}, {"target_id", p}}}).ok());
+  CHECK(worst(before2, composite()) <= 1);
+  n = d.nodes();
+  REQUIRE(n.size() == 3);
+  CHECK_EQ(n[2]["blend_mode"].get<std::string>(), std::string("normal"));
+  CHECK_EQ(n[2]["kind"].get<std::string>(), std::string("raster"));
+}

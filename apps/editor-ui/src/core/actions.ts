@@ -447,6 +447,11 @@ export function mergeDown(): void {
     void guarded(() => doc.commit('Merge Layers', [op('layer.merge', top[0]!, { with: top.slice(1) })]))
     return
   }
+  // Merge Group: the group's contents become one layer with the group's opacity and mode.
+  if (doc.activeLayer?.kind === 'group') {
+    void guarded(() => doc.commit('Merge Group', [op('layer.merge', doc.activeLayerId, {})]))
+    return
+  }
   if (layerIndex(doc, doc.activeLayerId) <= 0) return
   void guarded(() => doc.commit('Merge Down', [op('layer.merge_down', doc.activeLayerId, {})]))
 }

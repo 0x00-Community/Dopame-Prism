@@ -213,10 +213,10 @@ function menus(): Array<[string, MenuEntry[]]> {
         },
         'separator',
         {
-          label: (store.doc?.selectedTop.length ?? 0) > 1 ? 'Merge Layers' : 'Merge Down',
+          label: (store.doc?.selectedTop.length ?? 0) > 1 ? 'Merge Layers' : store.doc?.activeLayer?.kind === 'group' ? 'Merge Group' : 'Merge Down',
           keys: '⌘E',
           run: actions.mergeDown,
-          disabled: !hasDoc || ((store.doc?.selectedTop.length ?? 0) < 2 && (store.doc?.activeLayer?.kind === 'group' || store.doc?.activeLayer?.kind === 'adjustment')),
+          disabled: !hasDoc || ((store.doc?.selectedTop.length ?? 0) < 2 && store.doc?.activeLayer?.kind === 'adjustment'),
         },
         { label: 'Merge Visible', keys: '⇧⌘E', run: actions.mergeVisible, disabled: !hasDoc },
         { label: 'Flatten Image', run: actions.flattenImage, disabled: !hasDoc },

@@ -1166,7 +1166,7 @@ function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: numb
     { label: 'Group from Layers…', run: () => actions.groupLayer() },
     ...(group ? [{ label: 'Ungroup Layers', run: () => actions.ungroupLayer() }] : []),
     'separator',
-    { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 || group || adjustment },
+    group ? { label: 'Merge Group', run: () => actions.mergeDown() } : { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 || adjustment },
     { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || group || adjustment || layer.bounds.w <= 0 },
     ...(layer?.kind === 'text' ? [{ label: 'Rasterize Type', run: () => actions.rasterizeType(id) }] : []),
     ...(layer?.kind === 'shape' ? [{ label: 'Rasterize Shape', run: () => actions.rasterizeType(id) }] : []),
