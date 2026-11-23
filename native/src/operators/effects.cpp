@@ -624,4 +624,48 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
   return fx;
 }
 
+const EffectPass kEffectsBelow[2] = {
+    {&LayerEffects::has_shadow, &LayerEffects::shadow, [](const LayerStyle &s) { return s.shadow.opacity; },
+     [](const LayerStyle &s) { return s.shadow.mode; }},
+    {&LayerEffects::has_glow, &LayerEffects::glow, [](const LayerStyle &s) { return s.glow.opacity; },
+     [](const LayerStyle &s) { return s.glow.mode; }},
+};
+
+const EffectPass kEffectsAbove[6] = {
+    {&LayerEffects::has_satin, &LayerEffects::satin, [](const LayerStyle &s) { return s.satin.opacity; },
+     [](const LayerStyle &s) { return s.satin.mode; }},
+    {&LayerEffects::has_inner_glow, &LayerEffects::inner_glow, [](const LayerStyle &s) { return s.inner_glow.opacity; },
+     [](const LayerStyle &s) { return s.inner_glow.mode; }},
+    {&LayerEffects::has_inner, &LayerEffects::inner, [](const LayerStyle &s) { return s.inner.opacity; },
+     [](const LayerStyle &s) { return s.inner.mode; }},
+    {&LayerEffects::has_bevel, &LayerEffects::bevel_shadow, [](const LayerStyle &s) { return s.bevel.shadow_opacity; },
+     [](const LayerStyle &s) { return s.bevel.shadow_mode; }},
+    {&LayerEffects::has_bevel, &LayerEffects::bevel_highlight,
+     [](const LayerStyle &s) { return s.bevel.highlight_opacity; },
+     [](const LayerStyle &s) { return s.bevel.highlight_mode; }},
+    {&LayerEffects::has_stroke, &LayerEffects::stroke, [](const LayerStyle &s) { return s.stroke.opacity; },
+     [](const LayerStyle &s) { return s.stroke.mode; }},
+};
+
+const EffectChannel kEffectChannels[9] = {
+    {"shadow", &LayerEffects::has_shadow, &LayerEffects::shadow},
+    {"stroke", &LayerEffects::has_stroke, &LayerEffects::stroke},
+    {"fill", &LayerEffects::has_fill, &LayerEffects::fill},
+    {"glow", &LayerEffects::has_glow, &LayerEffects::glow},
+    {"inner", &LayerEffects::has_inner, &LayerEffects::inner},
+    {"inner_glow", &LayerEffects::has_inner_glow, &LayerEffects::inner_glow},
+    {"satin", &LayerEffects::has_satin, &LayerEffects::satin},
+    {"bevel_highlight", &LayerEffects::has_bevel, &LayerEffects::bevel_highlight},
+    {"bevel_shadow", &LayerEffects::has_bevel, &LayerEffects::bevel_shadow},
+};
+
+const EffectChannel *find_effect_channel(const std::string &name) {
+  for (const EffectChannel &c : kEffectChannels) {
+    if (name == c.name) {
+      return &c;
+    }
+  }
+  return nullptr;
+}
+
 }

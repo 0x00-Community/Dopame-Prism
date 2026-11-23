@@ -252,15 +252,12 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
     // A clipping base's opacity and mode go to its clipping group instead.
     const double lo = base ? 1.0 : l.opacity;
     const LayerEffects *fx = l.effects.get();
-    if (fx && fx->has_shadow && l.style) {
-      CompositeLayer s{&fx->shadow, static_cast<float>(lo * l.style->shadow.opacity), l.style->shadow.mode};
-      s.index = i;
-      out.push_back(s);
-    }
-    if (fx && fx->has_glow && l.style) {
-      CompositeLayer g{&fx->glow, static_cast<float>(lo * l.style->glow.opacity), l.style->glow.mode};
-      g.index = i;
-      out.push_back(g);
+    for (const EffectPass &pass : kEffectsBelow) {
+      if (fx && fx->*pass.has && l.style) {
+        CompositeLayer s{&(fx->*pass.raster), static_cast<float>(lo * pass.opacity(*l.style)), pass.mode(*l.style)};
+        s.index = i;
+        out.push_back(s);
+      }
     }
     CompositeLayer c{fx && fx->has_fill ? &fx->fill : &l.raster, static_cast<float>(lo * l.fill), l.blend};
     c.index = i;
@@ -274,35 +271,12 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       c.mask_value = l.mask->value;
     }
     out.push_back(c);
-    if (fx && fx->has_satin && l.style) {
-      CompositeLayer s{&fx->satin, static_cast<float>(lo * l.style->satin.opacity), l.style->satin.mode};
-      s.index = i;
-      out.push_back(s);
-    }
-    if (fx && fx->has_inner_glow && l.style) {
-      CompositeLayer s{&fx->inner_glow, static_cast<float>(lo * l.style->inner_glow.opacity), l.style->inner_glow.mode};
-      s.index = i;
-      out.push_back(s);
-    }
-    if (fx && fx->has_inner && l.style) {
-      CompositeLayer s{&fx->inner, static_cast<float>(lo * l.style->inner.opacity), l.style->inner.mode};
-      s.index = i;
-      out.push_back(s);
-    }
-    if (fx && fx->has_bevel && l.style) {
-      CompositeLayer s{&fx->bevel_shadow, static_cast<float>(lo * l.style->bevel.shadow_opacity),
-                       l.style->bevel.shadow_mode};
-      s.index = i;
-      out.push_back(s);
-      CompositeLayer hl{&fx->bevel_highlight, static_cast<float>(lo * l.style->bevel.highlight_opacity),
-                        l.style->bevel.highlight_mode};
-      hl.index = i;
-      out.push_back(hl);
-    }
-    if (fx && fx->has_stroke && l.style) {
-      CompositeLayer s{&fx->stroke, static_cast<float>(lo * l.style->stroke.opacity), l.style->stroke.mode};
-      s.index = i;
-      out.push_back(s);
+    for (const EffectPass &pass : kEffectsAbove) {
+      if (fx && fx->*pass.has && l.style) {
+        CompositeLayer s{&(fx->*pass.raster), static_cast<float>(lo * pass.opacity(*l.style)), pass.mode(*l.style)};
+        s.index = i;
+        out.push_back(s);
+      }
     }
     if (clipped) {
       for (std::size_t k = entries_from; k < out.size(); ++k) {

@@ -63,15 +63,9 @@ void add_effect_rects(Affected &out, const std::string &id, const LayerEffects *
       out.effect_rects.emplace_back(id, name, r);
     }
   };
-  channel("shadow", &LayerEffects::has_shadow, &LayerEffects::shadow);
-  channel("stroke", &LayerEffects::has_stroke, &LayerEffects::stroke);
-  channel("fill", &LayerEffects::has_fill, &LayerEffects::fill);
-  channel("glow", &LayerEffects::has_glow, &LayerEffects::glow);
-  channel("inner", &LayerEffects::has_inner, &LayerEffects::inner);
-  channel("inner_glow", &LayerEffects::has_inner_glow, &LayerEffects::inner_glow);
-  channel("satin", &LayerEffects::has_satin, &LayerEffects::satin);
-  channel("bevel_highlight", &LayerEffects::has_bevel, &LayerEffects::bevel_highlight);
-  channel("bevel_shadow", &LayerEffects::has_bevel, &LayerEffects::bevel_shadow);
+  for (const EffectChannel &c : kEffectChannels) {
+    channel(c.name, c.has, c.raster);
+  }
 }
 
 bool contains(const std::vector<std::string> &v, const std::string &id) {

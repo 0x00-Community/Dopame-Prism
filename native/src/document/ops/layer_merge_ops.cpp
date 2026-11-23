@@ -78,41 +78,22 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
     const LayerMask *mask = upper.mask && upper.mask->enabled ? &*upper.mask : nullptr;
     const LayerEffects *fx = upper.effects.get();
     const float o = static_cast<float>(upper.opacity);
-    if (fx && fx->has_shadow) {
-      rect = unite(rect, merge_onto(lower.raster, fx->shadow, o * static_cast<float>(upper.style->shadow.opacity),
-                                    upper.style->shadow.mode, c.pool, nullptr, 255));
-    }
-    if (fx && fx->has_glow) {
-      rect = unite(rect, merge_onto(lower.raster, fx->glow, o * static_cast<float>(upper.style->glow.opacity),
-                                    upper.style->glow.mode, c.pool, nullptr, 255));
+    for (const EffectPass &pass : kEffectsBelow) {
+      if (fx && fx->*pass.has) {
+        rect =
+            unite(rect, merge_onto(lower.raster, fx->*pass.raster, o * static_cast<float>(pass.opacity(*upper.style)),
+                                   pass.mode(*upper.style), c.pool, nullptr, 255));
+      }
     }
     rect = unite(rect, merge_onto(lower.raster, fx && fx->has_fill ? fx->fill : upper.raster,
                                   o * static_cast<float>(upper.fill), upper.blend, c.pool,
                                   mask ? mask->grid.get() : nullptr, mask ? mask->value : 255));
-    if (fx && fx->has_satin) {
-      rect = unite(rect, merge_onto(lower.raster, fx->satin, o * static_cast<float>(upper.style->satin.opacity),
-                                    upper.style->satin.mode, c.pool, nullptr, 255));
-    }
-    if (fx && fx->has_inner_glow) {
-      rect =
-          unite(rect, merge_onto(lower.raster, fx->inner_glow, o * static_cast<float>(upper.style->inner_glow.opacity),
-                                 upper.style->inner_glow.mode, c.pool, nullptr, 255));
-    }
-    if (fx && fx->has_inner) {
-      rect = unite(rect, merge_onto(lower.raster, fx->inner, o * static_cast<float>(upper.style->inner.opacity),
-                                    upper.style->inner.mode, c.pool, nullptr, 255));
-    }
-    if (fx && fx->has_bevel) {
-      rect = unite(rect,
-                   merge_onto(lower.raster, fx->bevel_shadow, o * static_cast<float>(upper.style->bevel.shadow_opacity),
-                              upper.style->bevel.shadow_mode, c.pool, nullptr, 255));
-      rect = unite(rect, merge_onto(lower.raster, fx->bevel_highlight,
-                                    o * static_cast<float>(upper.style->bevel.highlight_opacity),
-                                    upper.style->bevel.highlight_mode, c.pool, nullptr, 255));
-    }
-    if (fx && fx->has_stroke) {
-      rect = unite(rect, merge_onto(lower.raster, fx->stroke, o * static_cast<float>(upper.style->stroke.opacity),
-                                    upper.style->stroke.mode, c.pool, nullptr, 255));
+    for (const EffectPass &pass : kEffectsAbove) {
+      if (fx && fx->*pass.has) {
+        rect =
+            unite(rect, merge_onto(lower.raster, fx->*pass.raster, o * static_cast<float>(pass.opacity(*upper.style)),
+                                   pass.mode(*upper.style), c.pool, nullptr, 255));
+      }
     }
   }
   if (atop) {

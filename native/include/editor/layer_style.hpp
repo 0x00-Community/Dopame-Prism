@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace editor {
@@ -200,6 +201,26 @@ struct LayerEffects {
   bool has_satin = false;
   bool has_bevel = false;
 };
+
+struct EffectPass {
+  bool LayerEffects::*has;
+  Raster LayerEffects::*raster;
+  double (*opacity)(const LayerStyle &style);
+  BlendMode (*mode)(const LayerStyle &style);
+};
+
+extern const EffectPass kEffectsBelow[2];
+extern const EffectPass kEffectsAbove[6];
+
+struct EffectChannel {
+  const char *name;
+  bool LayerEffects::*has;
+  Raster LayerEffects::*raster;
+};
+
+extern const EffectChannel kEffectChannels[9];
+
+const EffectChannel *find_effect_channel(const std::string &name);
 
 // Renders the effects of `pixels` (alpha multiplied by an enabled `mask`).
 std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const LayerMask *mask, const LayerStyle &style,
