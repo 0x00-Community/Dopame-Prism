@@ -50,6 +50,9 @@ add_library(editor_core STATIC
   src/operators/raster_ops.cpp
   src/operators/resize.cpp
   src/operators/selection.cpp
+  src/operators/selection_shape.cpp
+  src/operators/selection_feather.cpp
+  src/operators/mask.cpp
   src/operators/selection_modify.cpp
   src/operators/shape.cpp
   src/operators/rotate.cpp
