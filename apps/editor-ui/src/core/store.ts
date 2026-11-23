@@ -10,7 +10,7 @@ import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from './types.ts'
 import { DEFAULT_GRADIENT, type GradientDef, type GradientKind } from './gradient.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'patch' | 'redEye' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -102,6 +102,8 @@ export interface AppState {
   readonly bucket: BucketSettings
   readonly bgEraser: { readonly sampling: 'continuous' | 'once'; readonly limits: 'contiguous' | 'discontiguous'; readonly tolerance: number; readonly protect: boolean }
   readonly magicEraser: BucketSettings & { readonly antialias: boolean }
+  readonly patch: { readonly mode: 'source' | 'destination' }
+  readonly redEye: { readonly pupil: number; readonly darken: number }
   readonly shapeRadius: number
   readonly gradient: GradientSettings
   readonly gradientPresets: readonly GradientDef[]
@@ -285,6 +287,8 @@ class Store {
     bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },
     bgEraser: { sampling: 'continuous', limits: 'contiguous', tolerance: 128, protect: false },
     magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true },
+    patch: { mode: 'source' },
+    redEye: { pupil: 50, darken: 50 },
     shapeRadius: 10,
     gradient: { kind: 'linear', def: DEFAULT_GRADIENT, opacity: 1, reverse: false },
     gradientPresets: [],

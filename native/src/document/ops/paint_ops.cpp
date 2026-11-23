@@ -16,6 +16,7 @@
 #include "editor/mask_lut.hpp"
 #include "editor/move_pixels.hpp"
 #include "editor/raster_ops.hpp"
+#include "editor/retouch.hpp"
 #include "editor/selection.hpp"
 #include "editor/selection_modify.hpp"
 #include "editor/thread_pool.hpp"
@@ -226,6 +227,43 @@ void op_fill_content_aware(OpContext &c, const Json &op, const Json &args) {
   c.warnings.push_back(c.prefix + "content-aware: " + std::to_string(stats.hole_pixels) + " px, " +
                        std::to_string(stats.levels) + " levels, " + std::to_string(static_cast<int>(stats.ms)) + " ms");
   add_rect(c, layer.id, filled);
+}
+
+void op_patch_apply(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  const Mask *selection = selection_of(c.state);
+  if (!selection) {
+    fail(StatusCode::InvalidArgument, "the patch tool needs a selection");
+  }
+  require_paintable(c, idx);
+  const int dx = static_cast<int>(get_int_in(args, "dx", -kMaxCanvas, kMaxCanvas));
+  const int dy = static_cast<int>(get_int_in(args, "dy", -kMaxCanvas, kMaxCanvas));
+  const std::string mode = get_string_or(args, "mode", "source");
+  if (mode != "source" && mode != "destination") {
+    fail(StatusCode::InvalidArgument, "mode must be \"source\" or \"destination\"");
+  }
+  Layer &layer = c.state.layers[idx];
+  const IRect patched = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    return apply_patch(layer.raster, *selection, dx, dy, mode == "destination", c.pool);
+  });
+  add_rect(c, layer.id, patched);
+}
+
+void op_red_eye_apply(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  require_paintable(c, idx);
+  const int x = static_cast<int>(get_int_in(args, "x", 0, kMaxCanvas));
+  const int y = static_cast<int>(get_int_in(args, "y", 0, kMaxCanvas));
+  const double pupil = (has_field(args, "pupil") ? get_number_in(args, "pupil", 1, 100) : 50.0) / 100.0;
+  const double darken = (has_field(args, "darken") ? get_number_in(args, "darken", 1, 100) : 50.0) / 100.0;
+  Layer &layer = c.state.layers[idx];
+  const IRect fixed = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    return apply_red_eye(layer.raster, x, y, pupil, darken, c.pool, selection_of(c.state));
+  });
+  if (fixed.empty()) {
+    c.warnings.push_back(c.prefix + "red eye: no red pupil found near the click");
+  }
+  add_rect(c, layer.id, fixed);
 }
 
 void op_fill_apply(OpContext &c, const Json &op, const Json &args) {
@@ -610,6 +648,8 @@ void add_paint_ops(OpTable &table) {
                                 {"stroke.apply", op_stroke_apply, false},
                                 {"fill.apply", op_fill_apply, false},
                                 {"fill.content_aware", op_fill_content_aware, false},
+                                {"patch.apply", op_patch_apply, false},
+                                {"red_eye.apply", op_red_eye_apply, false},
                                 {"pixels.clear", op_pixels_clear, false},
                                 {"stroke.selection", op_stroke_selection, false},
                                 {"filter.apply", op_filter_apply, false},

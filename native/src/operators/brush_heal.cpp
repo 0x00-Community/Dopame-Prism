@@ -18,49 +18,18 @@ using namespace brush_internal;
 
 namespace brush_internal {
 
-IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
-  const IRect canvas = raster.canvas();
-  const IRect box = stroke_bounds(params, canvas);
-  if (box.empty()) {
-    return {};
-  }
-  const IRect work = intersect({box.x - 1, box.y - 1, box.w + 2, box.h + 2}, canvas);
+IRect heal_region(Raster &raster, const IRect &box, const IRect &work, const std::vector<float> &s, int clone_dx,
+                  int clone_dy, ThreadPool &pool) {
   const int w = work.w;
   const int h = work.h;
   const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-  std::vector<float> keep(n, 1.0f);
-  const float r = brush_radius(params.size);
-  const float inner = brush_inner(r, params.hardness);
-  const float den = 1.0f - inner;
-  const IRect region = stroke_region(params, canvas);
-  for (std::size_t i = 0; i + 1 < params.dabs.size(); i += 2) {
-    const float cx = params.dabs[i];
-    const float cy = params.dabs[i + 1];
-    const IRect b = intersect(dab_box(cx, cy, r, region), work);
-    for (int y = b.y; y < b.bottom(); ++y) {
-      const float dy = (static_cast<float>(y) + 0.5f) - cy;
-      dab_row(keep.data() + static_cast<std::size_t>(y - work.y) * static_cast<std::size_t>(w) + (b.x - work.x), b.x,
-              b.w, cx, dy, r, inner, den, params.flow, tip_of(params));
-    }
-  }
-  std::vector<float> s(n, 0.0f);
-  for (int y = 0; y < h; ++y) {
-    for (int x = 0; x < w; ++x) {
-      const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
-      float v = (1.0f - keep[i]) * params.opacity;
-      if (mask && v > 0.0f) {
-        v *= unorm8(mask->at(work.x + x, work.y + y));
-      }
-      s[i] = v;
-    }
-  }
   const Raster before = raster;
   std::vector<std::uint8_t> tgt(n * 4);
   std::vector<std::uint8_t> src(n * 4);
   for (int y = 0; y < h; ++y) {
     source_row(before, work.x, work.y + y, w,
                tgt.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4);
-    source_row(before, work.x - params.clone_dx, work.y + y - params.clone_dy, w,
+    source_row(before, work.x - clone_dx, work.y + y - clone_dy, w,
                src.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4);
   }
   std::vector<float> d(n * 3);
@@ -134,6 +103,45 @@ IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, c
   }
   write_pixels(raster, box.x, box.y, out.data(), box.w, box.h, static_cast<std::size_t>(box.w) * 4, pool);
   return box;
+}
+
+IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
+  const IRect canvas = raster.canvas();
+  const IRect box = stroke_bounds(params, canvas);
+  if (box.empty()) {
+    return {};
+  }
+  const IRect work = intersect({box.x - 1, box.y - 1, box.w + 2, box.h + 2}, canvas);
+  const int w = work.w;
+  const int h = work.h;
+  const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  std::vector<float> keep(n, 1.0f);
+  const float r = brush_radius(params.size);
+  const float inner = brush_inner(r, params.hardness);
+  const float den = 1.0f - inner;
+  const IRect region = stroke_region(params, canvas);
+  for (std::size_t i = 0; i + 1 < params.dabs.size(); i += 2) {
+    const float cx = params.dabs[i];
+    const float cy = params.dabs[i + 1];
+    const IRect b = intersect(dab_box(cx, cy, r, region), work);
+    for (int y = b.y; y < b.bottom(); ++y) {
+      const float dy = (static_cast<float>(y) + 0.5f) - cy;
+      dab_row(keep.data() + static_cast<std::size_t>(y - work.y) * static_cast<std::size_t>(w) + (b.x - work.x), b.x,
+              b.w, cx, dy, r, inner, den, params.flow, tip_of(params));
+    }
+  }
+  std::vector<float> s(n, 0.0f);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+      float v = (1.0f - keep[i]) * params.opacity;
+      if (mask && v > 0.0f) {
+        v *= unorm8(mask->at(work.x + x, work.y + y));
+      }
+      s[i] = v;
+    }
+  }
+  return heal_region(raster, box, work, s, params.clone_dx, params.clone_dy, pool);
 }
 
 std::pair<int, int> spot_source(const Raster &raster, const StrokeParams &params) {

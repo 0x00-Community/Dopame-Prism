@@ -29,6 +29,27 @@ function moveSelection(ctx: GestureContext, orClick: () => void): Gesture {
   }
 }
 
+export function patchTool(ctx: GestureContext): Gesture | null {
+  const { e, d, canvas, start } = ctx
+  if (modeOf(e) !== 'replace' || !d.selected(start.x, start.y)) return marquee({ ...ctx, active: 'lasso' })
+  let dx = 0
+  let dy = 0
+  return {
+    move: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      dx = Math.round(p.x - start.x)
+      dy = Math.round(p.y - start.y)
+      store.set({ draft: { kind: 'move', dx, dy } })
+      actions.viewport.invalidate()
+    },
+    up: () => {
+      store.set({ draft: null })
+      actions.viewport.invalidate()
+      actions.patchSelection(dx, dy)
+    },
+  }
+}
+
 export function marquee(ctx: GestureContext): Gesture | null {
   const { e, d, canvas, active, start } = ctx
   const mode = modeOf(e)

@@ -1,0 +1,34 @@
+import { store } from '../store.ts'
+import { op } from '../ops.ts'
+import { guarded, lockBlocks, viewport } from './internal.ts'
+
+function pixelTarget(what: string): NonNullable<typeof store.doc> | null {
+  const doc = store.doc
+  if (!doc) return null
+  if (doc.maskTarget || doc.channelTarget) {
+    store.set({ status: `The ${what} works on layer pixels only.` })
+    return null
+  }
+  if (lockBlocks(doc, ['pixels'], `use the ${what}`)) return null
+  return doc
+}
+
+export function patchSelection(dx: number, dy: number): void {
+  const doc = pixelTarget('Patch Tool')
+  if (!doc || (dx === 0 && dy === 0)) return
+  if (!doc.selection) {
+    store.set({ status: 'Draw a selection around the area to patch first.' })
+    return
+  }
+  const mode = store.state.patch.mode
+  const ops = [op('patch.apply', doc.activeLayerId, { dx, dy, mode })]
+  if (mode === 'destination') ops.push(op('selection.translate', '', { dx, dy }))
+  void guarded(() => doc.commit('Patch Tool', ops)).then(() => viewport.invalidate())
+}
+
+export function fixRedEye(x: number, y: number): void {
+  const doc = pixelTarget('Red Eye Tool')
+  if (!doc) return
+  const { pupil, darken } = store.state.redEye
+  void guarded(() => doc.commit('Red Eye Tool', [op('red_eye.apply', doc.activeLayerId, { x: Math.floor(x), y: Math.floor(y), pupil, darken })]))
+}

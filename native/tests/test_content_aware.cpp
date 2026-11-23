@@ -3,6 +3,7 @@
 #include "editor/content_aware.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/raster_ops.hpp"
+#include "editor/retouch.hpp"
 #include "editor/selection.hpp"
 
 using namespace service_env;
@@ -53,4 +54,75 @@ TEST(content_aware_continues_stripes_into_the_hole) {
   }
   CHECK(wrong < 40 * 30 / 20);
   CHECK(stats.levels >= 1);
+}
+
+namespace {
+
+Raster grey_with_square(int w, int h, IRect dark, std::uint8_t r, std::uint8_t g, std::uint8_t b, ThreadPool &pool) {
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const bool in = x >= dark.x && x < dark.right() && y >= dark.y && y < dark.bottom();
+      p[0] = in ? r : static_cast<std::uint8_t>(120 + x / 4);
+      p[1] = in ? g : 120;
+      p[2] = in ? b : 120;
+      p[3] = 255;
+    }
+  }
+  Raster out(w, h);
+  write_pixels(out, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
+  return out;
+}
+
+int channel(const Raster &r, int x, int y, int c) { return r.pixel(x, y)[c]; }
+
+}
+
+TEST(patch_source_and_destination) {
+  ThreadPool pool{4};
+  const int w = 120;
+  const int h = 80;
+  Raster r = grey_with_square(w, h, {20, 20, 16, 16}, 10, 10, 10, pool);
+  const std::vector<std::uint8_t> ones(24 * 24, 255);
+  MaskPtr sel = mask_from_bytes(w, h, 0, IRect{16, 16, 24, 24}, ones.data(), 24, pool);
+  const IRect fixed = apply_patch(r, *sel, 50, 10, false, pool);
+  CHECK(fixed == (IRect{16, 16, 24, 24}));
+  CHECK(std::abs(channel(r, 28, 28, 1) - 120) <= 2);
+  CHECK(std::abs(channel(r, 28, 28, 0) - (120 + 28 / 4)) <= 3);
+  Raster d = grey_with_square(w, h, {20, 20, 16, 16}, 10, 10, 10, pool);
+  apply_patch(d, *sel, 60, 0, true, pool);
+  CHECK(channel(d, 88, 28, 1) < 60);
+  CHECK(channel(d, 28, 28, 1) == 10);
+}
+
+TEST(red_eye_darkens_a_red_pupil) {
+  ThreadPool pool{4};
+  const int w = 96;
+  const int h = 96;
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const double d = std::hypot(x - 48.0, y - 48.0);
+      const bool pupil = d < 10.0;
+      const bool iris = d < 20.0;
+      p[0] = pupil ? 200 : iris ? 90 : 210;
+      p[1] = pupil ? 40 : iris ? 110 : 190;
+      p[2] = pupil ? 35 : iris ? 70 : 180;
+      p[3] = 255;
+    }
+  }
+  Raster r(w, h);
+  write_pixels(r, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
+  const IRect fixed = apply_red_eye(r, 50, 47, 0.5, 0.5, pool);
+  CHECK(!fixed.empty());
+  CHECK(channel(r, 48, 48, 0) < 60);
+  CHECK(std::abs(channel(r, 48, 48, 0) - channel(r, 48, 48, 1)) <= 2);
+  CHECK(channel(r, 48, 33, 1) == 110);
+  CHECK(channel(r, 5, 5, 0) == 210);
+  Raster none(w, h);
+  std::vector<std::uint8_t> grey(static_cast<std::size_t>(w) * h * 4, 128);
+  write_pixels(none, 0, 0, grey.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
+  CHECK(apply_red_eye(none, 48, 48, 0.5, 0.5, pool).empty());
 }

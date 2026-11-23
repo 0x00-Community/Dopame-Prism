@@ -19,6 +19,8 @@ export function OptionsBar() {
   const setBge = (patch: Partial<typeof bge>) => store.set((s) => ({ bgEraser: { ...s.bgEraser, ...patch } }))
   const bucket = useApp((s) => s.bucket)
   const magic = useApp((s) => s.magicEraser)
+  const patch = useApp((s) => s.patch)
+  const redEye = useApp((s) => s.redEye)
   const cloneAligned = useApp((s) => s.cloneAligned)
   const tone = useApp((s) => s.tone)
   const focus = useApp((s) => s.focus)
@@ -323,6 +325,39 @@ export function OptionsBar() {
             <Slider value={Math.round((bge.tolerance / 255) * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => setBge({ tolerance: Math.round((v / 100) * 255) })} width={90} />
           </Field>
           <Check label="Protect Foreground Color" checked={bge.protect} onChange={(protect) => setBge({ protect })} />
+        </>
+      ) : null}
+      {tool === 'patch' ? (
+        <>
+          <Field label="Patch:">
+            <span className="field-static">Normal</span>
+          </Field>
+          <Check label="Source" checked={patch.mode === 'source'} onChange={() => store.set({ patch: { mode: 'source' } })} />
+          <Check label="Destination" checked={patch.mode === 'destination'} onChange={() => store.set({ patch: { mode: 'destination' } })} />
+        </>
+      ) : null}
+      {tool === 'redEye' ? (
+        <>
+          <Field label="Pupil Size:">
+            <Slider
+              value={redEye.pupil}
+              min={1}
+              max={100}
+              format={(v) => `${v}%`}
+              onChange={(pupil) => store.set((s) => ({ redEye: { ...s.redEye, pupil } }))}
+              width={90}
+            />
+          </Field>
+          <Field label="Darken Amount:">
+            <Slider
+              value={redEye.darken}
+              min={1}
+              max={100}
+              format={(v) => `${v}%`}
+              onChange={(darken) => store.set((s) => ({ redEye: { ...s.redEye, darken } }))}
+              width={90}
+            />
+          </Field>
         </>
       ) : null}
       {tool === 'magicEraser' ? (

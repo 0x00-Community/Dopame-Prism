@@ -1,3 +1,4 @@
+import * as actions from '../../../core/actions.ts'
 import { guideAt } from '../../../core/guides.ts'
 import { store } from '../../../core/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
@@ -10,7 +11,7 @@ import { paintGuard, stroke } from './paint.ts'
 import { editAnchor, pathSelect, pen } from './paths.ts'
 import { backgroundEraser, quickSelection, wand } from './region.ts'
 import { colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
-import { marquee, polygon } from './select.ts'
+import { marquee, patchTool, polygon } from './select.ts'
 import { drawShape } from './shapes.ts'
 import { typeTool } from './text.ts'
 
@@ -45,6 +46,8 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape') return drawShape(ctx)
   if (active === 'marquee' || active === 'ellipse' || active === 'lasso') return marquee(ctx)
   if (active === 'polygon') return polygon(ctx)
+  if (active === 'patch') return patchTool(ctx)
+  if (active === 'redEye') return actions.fixRedEye(start.x, start.y), null
   if (active === 'type') return typeTool(ctx)
   if (active === 'crop') return crop(ctx)
   if (active === 'wand') return wand(ctx)

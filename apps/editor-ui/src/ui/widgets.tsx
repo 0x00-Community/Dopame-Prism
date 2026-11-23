@@ -22,6 +22,8 @@ const GLYPHS = {
   eyeOff: 0xe0bb,
   plus: 0xe13d,
   bandage: 0xe61d,
+  patch: 0xe509,
+  redEye: 0xe536,
   minus: 0xe11c,
   chevronUp: 0xe070,
   trash: 0xe18e,
