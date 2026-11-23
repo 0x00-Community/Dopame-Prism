@@ -1,5 +1,6 @@
 #include "editor/adjust.hpp"
 #include "editor/brush.hpp"
+#include "editor/filter.hpp"
 #include "editor/flood.hpp"
 #include "editor/gradient.hpp"
 #include "editor/journal.hpp"
@@ -1067,6 +1068,100 @@ std::vector<AdjustCase> adjust_cases() {
   return out;
 }
 
+struct FilterCase {
+  const char *name;
+  FilterParams params;
+};
+
+std::vector<FilterCase> filter_cases() {
+  auto make = [](FilterKind kind, auto &&tweak) {
+    FilterParams p;
+    p.kind = kind;
+    tweak(p);
+    return p;
+  };
+  auto none = [](FilterParams &) {};
+  std::vector<FilterCase> out;
+  out.push_back({"gaussian_blur r8", make(FilterKind::GaussianBlur, [](FilterParams &p) { p.radius = 8.0; })});
+  out.push_back({"unsharp_mask r3", make(FilterKind::UnsharpMask, [](FilterParams &p) {
+                   p.radius = 3.0;
+                   p.amount = 1.0;
+                 })});
+  out.push_back({"add_noise", make(FilterKind::AddNoise, [](FilterParams &p) {
+                   p.amount = 0.25;
+                   p.seed = 7;
+                 })});
+  out.push_back({"box_blur r10", make(FilterKind::BoxBlur, [](FilterParams &p) { p.radius = 10.0; })});
+  out.push_back({"motion_blur 30deg d20", make(FilterKind::MotionBlur, [](FilterParams &p) {
+                   p.angle = 30.0;
+                   p.distance = 20;
+                 })});
+  out.push_back({"high_pass r10", make(FilterKind::HighPass, [](FilterParams &p) { p.radius = 10.0; })});
+  out.push_back({"minimum r3", make(FilterKind::Minimum, [](FilterParams &p) { p.radius = 3.0; })});
+  out.push_back({"emboss", make(FilterKind::Emboss, [](FilterParams &p) {
+                   p.angle = 135.0;
+                   p.distance = 3;
+                   p.amount = 1.0;
+                 })});
+  out.push_back({"find_edges", make(FilterKind::FindEdges, none)});
+  out.push_back({"twirl 90deg", make(FilterKind::Twirl, [](FilterParams &p) { p.angle = 90.0; })});
+  out.push_back({"clouds", make(FilterKind::Clouds, [](FilterParams &p) { p.seed = 1; })});
+  out.push_back({"mosaic 16", make(FilterKind::Mosaic, [](FilterParams &p) { p.distance = 16; })});
+  out.push_back({"crystallize 20", make(FilterKind::Crystallize, [](FilterParams &p) { p.distance = 20; })});
+  out.push_back({"sharpen", make(FilterKind::Sharpen, none)});
+  out.push_back({"median r3", make(FilterKind::Median, [](FilterParams &p) { p.radius = 3.0; })});
+  out.push_back({"diffuse", make(FilterKind::Diffuse, none)});
+  out.push_back({"offset wrap", make(FilterKind::Offset, [](FilterParams &p) {
+                   p.distance = 100;
+                   p.threshold = 50;
+                   p.angle = 2.0;
+                 })});
+  out.push_back({"trace_contour 128", make(FilterKind::TraceContour, [](FilterParams &p) { p.threshold = 128; })});
+  out.push_back({"tiles", make(FilterKind::Tiles, [](FilterParams &p) {
+                   p.distance = 100;
+                   p.amount = 0.1;
+                 })});
+  out.push_back({"custom identity", make(FilterKind::Custom, [](FilterParams &p) { p.kernel[12] = 1; })});
+  out.push_back({"fibers", make(FilterKind::Fibers, [](FilterParams &p) {
+                   p.distance = 16;
+                   p.threshold = 4;
+                 })});
+  out.push_back({"average", make(FilterKind::Average, none)});
+  out.push_back({"hsb_hsl", make(FilterKind::HsbHsl, none)});
+  return out;
+}
+
+int filter_bench(Bench &b, int iterations) {
+  const int w = 2048;
+  const int h = 1536;
+  std::vector<std::uint8_t> px = photo_like(w, h);
+  Raster photo(w, h);
+  write_pixels(photo, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, b.pool);
+  SelectionPtr soft = select_ellipse(40.0, b.pool);
+  char name[160];
+  std::vector<FilterCase> cases = filter_cases();
+  for (FilterCase &c : cases) {
+    if (c.params.kind == FilterKind::Twirl) {
+      c.params.box = {0, 0, w, h};
+    }
+  }
+  for (const FilterCase &c : cases) {
+    std::snprintf(name, sizeof(name), "filter %s 2048x1536", c.name);
+    time_op(name, iterations, [&] {
+      Raster r = photo;
+      apply_filter(r, c.params, b.pool);
+    });
+  }
+  for (const FilterCase &c : cases) {
+    std::snprintf(name, sizeof(name), "filter %s, feathered ellipse selection", c.name);
+    time_op(name, iterations, [&] {
+      Raster r = photo;
+      apply_filter(r, c.params, b.pool, soft.get());
+    });
+  }
+  return 0;
+}
+
 int adjust_bench(Bench &b, int iterations, const std::string &loop, double seconds) {
   const int w = 4000;
   const int h = 3000;
@@ -1377,6 +1472,7 @@ int main(int argc, char **argv) {
   bool adjust_only = false;
   bool mask_only = false;
   bool styles_only = false;
+  bool filter_only = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -1403,6 +1499,8 @@ int main(int argc, char **argv) {
       adjust_only = true;
     } else if (a == "--mask") {
       mask_only = true;
+    } else if (a == "--filter") {
+      filter_only = true;
     } else if (a == "--styles") {
       styles_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
@@ -1411,7 +1509,7 @@ int main(int argc, char **argv) {
       std::fprintf(
           stderr,
           "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-          "[--selection] [--adjust] [--mask] "
+          "[--selection] [--adjust] [--mask] [--filter] "
           "[--loop stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|resize-down|"
           "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
           "adjust-levels|adjust-hsl "
@@ -1440,6 +1538,10 @@ int main(int argc, char **argv) {
   if (styles_only || loop == "style-all") {
     std::printf("editor-bench styles: %d x %d, %u threads\n", size, size, b.pool.threads());
     return style_bench(b, size, iterations, loop, seconds);
+  }
+  if (filter_only) {
+    std::printf("editor-bench filter: %u threads\n", b.pool.threads());
+    return filter_bench(b, iterations);
   }
   if (mask_only) {
     std::printf("editor-bench mask: %u threads\n", b.pool.threads());
