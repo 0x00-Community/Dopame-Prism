@@ -14,7 +14,7 @@ struct View {
   hasSelection: u32,
   showCursor: u32,
   showLine: u32,
-  pad: u32,
+  selView: u32,
   lineA: vec2<f32>,
   lineB: vec2<f32>,
   selOffset: vec2<f32>,
@@ -123,8 +123,22 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   if (all(doc >= vec2<f32>(0.0)) && all(doc < V.canvas)) {
     let src = sampleDoc(doc);
     color = mix(checker(screen), toDisplay(src.rgb), src.a);
+    if (V.selView != 0u) {
+      var s = 0.0;
+      let q = vec2<i32>(floor(doc - V.selOffset));
+      if (V.hasSelection != 0u && all(q >= vec2<i32>(V.selMin)) && all(q < vec2<i32>(V.selMax))) {
+        s = textureLoad(sel, q - vec2<i32>(V.selMin), 0).r;
+      }
+      if (V.selView == 1u) {
+        color = mix(color, color * 0.5 + vec3<f32>(0.5, 0.0, 0.0), 1.0 - s);
+      } else if (V.selView == 2u) {
+        color = color * s;
+      } else {
+        color = mix(vec3<f32>(1.0), color, s);
+      }
+    }
   }
-  if (V.hasSelection != 0u) {
+  if (V.hasSelection != 0u && V.selView == 0u) {
     let step = 1.0 / (V.zoom * V.dpr);
     let lo = (V.selMin + V.selOffset - vec2<f32>(1.0)) * V.zoom * V.dpr + V.pan;
     let hi = (V.selMax + V.selOffset + vec2<f32>(1.0)) * V.zoom * V.dpr + V.pan;

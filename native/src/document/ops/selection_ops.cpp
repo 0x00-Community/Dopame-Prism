@@ -1,5 +1,9 @@
 #include "op_context.hpp"
 
+#include "editor/composite.hpp"
+
+#include "editor/selection_refine.hpp"
+
 #include "editor/args.hpp"
 #include "editor/flood.hpp"
 #include "editor/layer_tree.hpp"
@@ -458,6 +462,51 @@ void op_selection_feather(OpContext &c, const Json &args) {
   c.state.selection = feather_selection(*current, radius, c.pool);
 }
 
+void op_selection_refine(OpContext &c, const Json &op, const Json &args) {
+  const Mask *current = selection_of(c.state);
+  if (!current) {
+    fail(StatusCode::InvalidArgument, "Select and Mask needs a selection");
+  }
+  RefineParams p;
+  p.radius = static_cast<int>(has_field(args, "radius") ? get_int_in(args, "radius", 0, 250) : 0);
+  auto number = [&](const char *key, double lo, double hi) {
+    if (!has_field(args, key)) {
+      return 0.0;
+    }
+    const double v = get_number(args, key);
+    if (!(v >= lo && v <= hi)) {
+      fail(StatusCode::InvalidArgument,
+           std::string(key) + " must be in [" + Json(lo).dump() + ", " + Json(hi).dump() + "]");
+    }
+    return v;
+  };
+  p.smooth = number("smooth", 0, 100);
+  p.feather = number("feather", 0, 250);
+  p.contrast = number("contrast", 0, 100);
+  p.shift = number("shift", -100, 100);
+  const std::string output = get_string_or(args, "output", "selection");
+  if (output != "selection" && output != "layer_mask") {
+    fail(StatusCode::InvalidArgument, "output must be \"selection\" or \"layer_mask\"");
+  }
+  const std::vector<CompositeLayer> program = composite_program(c.state);
+  const GuideReader guide = [&](const IRect &rect, std::uint8_t *dst, std::size_t stride) {
+    composite_region(program, rect, dst, stride, c.pool);
+  };
+  MaskPtr refined = refine_selection(*current, p, guide, c.state.width, c.state.height, c.pool);
+  if (output == "selection") {
+    c.state.selection = std::move(refined);
+    return;
+  }
+  const std::size_t idx = target_index(c, op);
+  Layer &layer = c.state.layers[idx];
+  if (layer.mask) {
+    fail(StatusCode::InvalidArgument, "the layer already has a mask; delete it or output to a selection");
+  }
+  layer.mask = make_layer_mask(MaskSource::Selection, refined, c.state.width, c.state.height, c.pool);
+  add_mask_rect(c, layer.id, canvas_of(c.state));
+  c.state.selection = nullptr;
+}
+
 void op_selection_translate(OpContext &c, const Json &args) {
   std::int64_t dx = get_int(args, "dx");
   std::int64_t dy = get_int(args, "dy");
@@ -565,6 +614,7 @@ void add_selection_ops(OpTable &table) {
           {"selection.quick", op_selection_quick, false},
           {"selection.wand", op_selection_wand, false},
           {"selection.from_alpha", op_selection_from_alpha, false},
+          {"selection.refine", op_selection_refine, false},
           {"selection.feather", [](OpContext &c, const Json &, const Json &args) { op_selection_feather(c, args); },
            false},
           {"selection.translate", [](OpContext &c, const Json &, const Json &args) { op_selection_translate(c, args); },

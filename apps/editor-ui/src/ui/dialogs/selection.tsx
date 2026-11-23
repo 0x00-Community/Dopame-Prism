@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../core/actions.ts'
-import { useApp, useDoc } from '../../core/store.ts'
+import { store, useApp, useDoc } from '../../core/store.ts'
 import type { Adjustment } from '../../core/types.ts'
 import type { SelectionMode } from '../../core/store.ts'
 import { Check, Dropdown, Field, Slider } from '../widgets.tsx'
-import { useEnter, close, Radios } from './frame.tsx'
+import { useEnter, useCancel, close, Radios } from './frame.tsx'
 import { useAdjustPreview } from './adjust.tsx'
 import { digits } from './image.tsx'
 
@@ -389,6 +389,87 @@ export function ReplaceColorDialog() {
           <Check label="Preview" checked={preview} onChange={setPreview} />
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" disabled={!sample} onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const REFINE_VIEWS = [
+  { id: '1', label: 'Overlay' },
+  { id: '2', label: 'On Black' },
+  { id: '3', label: 'On White' },
+] as const
+
+export function SelectAndMaskDialog() {
+  const [view, setView] = useState<'1' | '2' | '3'>('1')
+  const [radius, setRadius] = useState(0)
+  const [smooth, setSmooth] = useState(0)
+  const [feather, setFeather] = useState(0)
+  const [contrast, setContrast] = useState(0)
+  const [shift, setShift] = useState(0)
+  const [output, setOutput] = useState<'selection' | 'layer_mask'>('selection')
+  const settings = { radius, smooth, feather, contrast, shift }
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    store.set({ selectionView: Number(view) })
+  }, [view])
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => void actions.previewRefine(settings), 150)
+    return () => {
+      if (timer.current) clearTimeout(timer.current)
+    }
+  }, [radius, smooth, feather, contrast, shift])
+  const ok = () => {
+    if (timer.current) clearTimeout(timer.current)
+    close()
+    void actions.finishRefine(settings, output)
+  }
+  const cancel = () => {
+    if (timer.current) clearTimeout(timer.current)
+    close()
+    void actions.cancelRefine()
+  }
+  useEnter(ok)
+  useCancel(cancel)
+  const slider = (label: string, value: number, min: number, max: number, unit: string, set: (v: number) => void) => (
+    <Field label={label}>
+      <Slider value={value} min={min} max={max} format={(v) => `${v}${unit}`} onChange={set} width={180} />
+    </Field>
+  )
+  return (
+    <div className="dialog-backdrop passthrough">
+      <div className="dialog">
+        <div className="dialog-title">Select and Mask</div>
+        <div className="dialog-body column adjust">
+          <span className="muted">View Mode</span>
+          <Radios<'1' | '2' | '3'> value={view} options={REFINE_VIEWS} onChange={setView} />
+          <span className="muted">Edge Detection</span>
+          {slider('Radius:', radius, 0, 250, ' px', setRadius)}
+          <span className="muted">Global Refinements</span>
+          {slider('Smooth:', smooth, 0, 100, '', setSmooth)}
+          {slider('Feather:', feather, 0, 250, ' px', setFeather)}
+          {slider('Contrast:', contrast, 0, 100, '%', setContrast)}
+          {slider('Shift Edge:', shift, -100, 100, '%', setShift)}
+          <span className="muted">Output Settings</span>
+          <Field label="Output To:">
+            <Dropdown<'selection' | 'layer_mask'>
+              value={output}
+              options={[
+                { id: 'selection', label: 'Selection' },
+                { id: 'layer_mask', label: 'Layer Mask' },
+              ]}
+              onChange={setOutput}
+              width={180}
+            />
+          </Field>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={cancel}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
             OK
           </button>
         </div>

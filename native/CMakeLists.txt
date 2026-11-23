@@ -62,6 +62,7 @@ add_library(editor_ops STATIC
   src/operators/selection.cpp
   src/operators/selection_feather.cpp
   src/operators/selection_modify.cpp
+  src/operators/selection_refine.cpp
   src/operators/selection_shape.cpp
   src/operators/shape.cpp
   src/operators/smart_object.cpp
@@ -184,6 +185,7 @@ add_executable(editor_tests
   tests/test_adjust_more.cpp
   tests/test_paths.cpp
   tests/test_select_modify.cpp
+  tests/test_select_mask.cpp
   tests/test_transform_selection.cpp
   tests/test_fill_layers.cpp
   tests/test_groups.cpp

@@ -286,7 +286,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Similar', run: () => actions.growSelection(true), disabled: !hasSelection },
         { label: 'Transform Selection', run: actions.beginTransformSelection, disabled: !hasSelection || !!store.doc?.quickMask },
         'separator',
-        { label: 'Select and Mask…', keys: '⌥⌘R', disabled: true },
+        { label: 'Select and Mask…', keys: '⌥⌘R', run: () => store.set({ dialog: 'selectAndMask' }), disabled: !hasSelection },
         'separator',
         { label: 'Edit in Quick Mask Mode', keys: 'Q', check: !!store.doc?.quickMask, run: actions.toggleQuickMask, disabled: !hasDoc },
         'separator',

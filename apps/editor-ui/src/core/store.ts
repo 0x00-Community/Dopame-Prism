@@ -151,6 +151,7 @@ export interface AppState {
     | 'profileMismatch'
     | 'assignProfile'
     | 'convertProfile'
+    | 'selectAndMask'
     | 'recover'
     | 'layerStyle'
     | null
@@ -184,6 +185,7 @@ export interface AppState {
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
   readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null
+  readonly selectionView: number
   readonly profileMismatch: { readonly file: string; readonly embedded: string; readonly resolve: (policy: ProfilePolicy | null) => void } | null
   readonly journals: readonly JournalEntry[]
   readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean; readonly navigator: boolean; readonly info: boolean; readonly histogram: boolean }
@@ -253,6 +255,7 @@ class Store {
     crop: null,
     compat: null,
     profileMismatch: null,
+    selectionView: 0,
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,

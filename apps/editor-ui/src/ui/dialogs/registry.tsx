@@ -4,6 +4,7 @@ import { AboutDialog, NewDocumentDialog } from '../chrome.tsx'
 import { LayerStyleDialog } from '../layerStyle.tsx'
 import { NewActionDialog } from '../actionsPanel.tsx'
 import { AssignProfileDialog, ConvertProfileDialog, ProfileMismatchDialog } from './profiles.tsx'
+import { SelectAndMaskDialog } from './selection.tsx'
 import {
   AddNoiseDialog,
   BlackWhiteDialog,
@@ -128,6 +129,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   profileMismatch: ProfileMismatchDialog,
   assignProfile: AssignProfileDialog,
   convertProfile: ConvertProfileDialog,
+  selectAndMask: SelectAndMaskDialog,
   recover: RecoverDialog,
   layerStyle: LayerStyleDialog,
 }

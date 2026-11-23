@@ -101,6 +101,7 @@ export interface OpArgs {
   'selection.from_alpha': { readonly mode: SelectionMode }
   'selection.invert': Empty
   'selection.feather': { readonly radius: number }
+  'selection.refine': { readonly radius: number; readonly smooth: number; readonly feather: number; readonly contrast: number; readonly shift: number; readonly output: 'selection' | 'layer_mask' }
   'selection.translate': { readonly dx: number; readonly dy: number }
   'selection.clear': Empty
   'selection.reselect': Empty
@@ -227,6 +228,7 @@ const OP_TABLE: Record<OpName, true> = {
   'selection.from_alpha': true,
   'selection.invert': true,
   'selection.feather': true,
+  'selection.refine': true,
   'selection.translate': true,
   'selection.clear': true,
   'selection.reselect': true,

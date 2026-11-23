@@ -46,6 +46,7 @@ export interface ViewState {
   readonly dpr: number
   readonly selectionOffset: readonly [number, number]
   readonly hideSelection?: boolean
+  readonly selectionView?: number
   readonly selectionInverse?: readonly number[] | null
   readonly cursor: { x: number; y: number; radius: number; angle?: number; roundness?: number } | null
   readonly line: { x0: number; y0: number; x1: number; y1: number } | null

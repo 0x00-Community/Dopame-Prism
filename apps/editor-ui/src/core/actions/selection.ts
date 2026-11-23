@@ -200,3 +200,58 @@ export function growSelection(similar: boolean): void {
   const args: OpArgs['selection.grow'] = { tolerance, similar, sample: allLayers ? 'composite' : 'layer' }
   void guarded(() => doc.commit(similar ? 'Similar' : 'Grow', [op('selection.grow', doc.activeLayerId, args)])).finally(() => viewport.invalidate())
 }
+
+export interface RefineSettings {
+  readonly radius: number
+  readonly smooth: number
+  readonly feather: number
+  readonly contrast: number
+  readonly shift: number
+}
+
+let refineChain: Promise<unknown> = Promise.resolve()
+let refinePreviewed = false
+
+export function previewRefine(settings: RefineSettings): Promise<unknown> {
+  const doc = store.doc
+  if (!doc) return Promise.resolve()
+  refineChain = refineChain
+    .then(async () => {
+      if (refinePreviewed) await doc.undo()
+      refinePreviewed = false
+      if (!Object.values(settings).some((v) => v !== 0)) return
+      await doc.commit('Select and Mask', [op('selection.refine', '', { ...settings, output: 'selection' })])
+      refinePreviewed = true
+    })
+    .catch((error: unknown) => store.set({ status: `Select and Mask: ${error instanceof Error ? error.message : String(error)}` }))
+  return refineChain
+}
+
+export function finishRefine(settings: RefineSettings, output: 'selection' | 'layer_mask'): Promise<unknown> {
+  const doc = store.doc
+  store.set({ selectionView: 0 })
+  if (!doc) return Promise.resolve()
+  refineChain = refineChain
+    .then(async () => {
+      if (output === 'selection' && refinePreviewed) {
+        refinePreviewed = false
+        return
+      }
+      if (refinePreviewed) await doc.undo()
+      refinePreviewed = false
+      await doc.commit('Select and Mask', [op('selection.refine', doc.activeLayerId, { ...settings, output })])
+    })
+    .catch((error: unknown) => store.set({ status: `Select and Mask: ${error instanceof Error ? error.message : String(error)}` }))
+  return refineChain
+}
+
+export function cancelRefine(): Promise<unknown> {
+  const doc = store.doc
+  store.set({ selectionView: 0 })
+  if (!doc) return Promise.resolve()
+  refineChain = refineChain.then(async () => {
+    if (refinePreviewed) await doc.undo()
+    refinePreviewed = false
+  })
+  return refineChain
+}

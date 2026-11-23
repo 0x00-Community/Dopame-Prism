@@ -1176,6 +1176,7 @@ export class DocGpu implements DisplayBackend {
     u[20] = sel && !view.hideSelection ? 1 : 0
     u[21] = view.cursor ? 1 : 0
     u[22] = view.line ? 1 : 0
+    u[23] = view.selectionView ?? 0
     if (view.line) f.set([view.line.x0, view.line.y0, view.line.x1, view.line.y1], 24)
     f.set(view.selectionOffset, 28)
     if (view.selectionInverse) {

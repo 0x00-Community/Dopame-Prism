@@ -66,6 +66,9 @@ export {
   selectLayerPixels,
   quickSelect,
   growSelection,
+  previewRefine,
+  finishRefine,
+  cancelRefine,
 } from './actions/selection.ts'
 export type { ModifyKind, ColorRangeKind } from './actions/selection.ts'
 export {
