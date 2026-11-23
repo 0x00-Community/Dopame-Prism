@@ -79,6 +79,10 @@ const GLYPHS = {
   ruler: 0xe14b,
   sampler: 0xe0ac,
   blend: 0xe59c,
+  rotateCw: 0xe149,
+  rotateCcw: 0xe148,
+  shrink: 0xe220,
+  expand: 0xe21a,
 } as const
 
 export type IconName = keyof typeof GLYPHS

@@ -152,6 +152,7 @@ export interface AppState {
     | 'assignProfile'
     | 'convertProfile'
     | 'selectAndMask'
+    | 'liquify'
     | 'recover'
     | 'layerStyle'
     | null

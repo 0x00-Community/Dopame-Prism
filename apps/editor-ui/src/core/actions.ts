@@ -90,6 +90,8 @@ export { swapColors, resetColors } from './actions/color.ts'
 export { backgroundErase, magicErase, floodFill, applyGradient } from './actions/paint.ts'
 export { previewAdjust, applyAdjust, autoAdjust, layerHistogram } from './actions/adjust.ts'
 export { previewFilter, applyFilter, applyFilterNow, renderClouds } from './actions/filters.ts'
+export { openLiquify, readLiquifySource, commitLiquify } from './actions/liquify.ts'
+export type { LiquifySource } from './actions/liquify.ts'
 export {
   transformPreset,
   beginTransform,

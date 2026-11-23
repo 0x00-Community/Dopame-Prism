@@ -52,6 +52,7 @@ add_library(editor_ops STATIC
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/layer_mask.cpp
+  src/operators/liquify.cpp
   src/operators/mask.cpp
   src/operators/mask_lut.cpp
   src/operators/mask_transform.cpp
@@ -180,6 +181,7 @@ add_executable(editor_tests
   tests/test_styles.cpp
   tests/test_shapes.cpp
   tests/test_smart.cpp
+  tests/test_liquify.cpp
   tests/test_locks.cpp
   tests/test_channels.cpp
   tests/test_adjust_more.cpp

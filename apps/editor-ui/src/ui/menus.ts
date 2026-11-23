@@ -297,6 +297,8 @@ export function menus(): Array<[string, MenuEntry[]]> {
     [
       'Filter',
       [
+        { label: 'Liquify…', keys: '⇧⌘X', run: actions.openLiquify, disabled: !hasDoc },
+        'separator',
         {
           label: 'Blur',
           disabled: !hasDoc,

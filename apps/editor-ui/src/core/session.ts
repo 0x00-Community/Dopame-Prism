@@ -123,6 +123,11 @@ export class DocumentSession {
     return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: fx ? fx.layer : id, rect, level, ...(fx ? { channel: fx.channel } : {}) })
   }
 
+  async readLayerLevel(layerId: string, level: number): Promise<{ rect: Rect; rgba: Uint8Array }> {
+    const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layerId, level })
+    return { rect: reply.result.rect, rgba: reply.bin }
+  }
+
   #effects = new Set<string>()
 
   #invalidateEffects(): void {

@@ -5,6 +5,7 @@ import { LayerStyleDialog } from '../layerStyle.tsx'
 import { NewActionDialog } from '../actionsPanel.tsx'
 import { AssignProfileDialog, ConvertProfileDialog, ProfileMismatchDialog } from './profiles.tsx'
 import { SelectAndMaskDialog } from './selection.tsx'
+import { LiquifyDialog } from './liquify.tsx'
 import {
   AddNoiseDialog,
   BlackWhiteDialog,
@@ -121,6 +122,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   maximum: () => <ExtremeDialog kind="maximum" />,
   emboss: EmbossDialog,
   twirl: TwirlDialog,
+  liquify: LiquifyDialog,
   pinch: PinchDialog,
   spherize: SpherizeDialog,
   polar: PolarDialog,

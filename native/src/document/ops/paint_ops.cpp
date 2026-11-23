@@ -11,6 +11,7 @@
 #include "editor/flood.hpp"
 #include "editor/gradient.hpp"
 #include "editor/layer_mask.hpp"
+#include "editor/liquify.hpp"
 #include "editor/mask_lut.hpp"
 #include "editor/move_pixels.hpp"
 #include "editor/raster_ops.hpp"
@@ -273,6 +274,36 @@ void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
     return flood_fill(layer.raster, p, nullptr, c.pool, selection_of(c.state));
   });
   add_rect(c, layer.id, rect);
+}
+
+void op_filter_liquify(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  require_paintable(c, idx);
+  const int gw = static_cast<int>(get_int_in(args, "gw", 2, 4096));
+  const int gh = static_cast<int>(get_int_in(args, "gh", 2, 4096));
+  const std::int64_t bi = get_int_or(args, "binary_index", 0);
+  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
+  }
+  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  const std::size_t need = static_cast<std::size_t>(gw) * static_cast<std::size_t>(gh) * 2 * sizeof(float);
+  if (slice.size != need) {
+    fail(StatusCode::InvalidArgument, "binary must hold gw * gh * 2 float32 values");
+  }
+  std::vector<float> field(static_cast<std::size_t>(gw) * gh * 2);
+  std::memcpy(field.data(), slice.data, need);
+  for (float v : field) {
+    if (!std::isfinite(v) || std::fabs(v) > 1.0e5f) {
+      fail(StatusCode::InvalidArgument, "displacements must be finite and within +-1e5");
+    }
+  }
+  Layer &layer = c.state.layers[idx];
+  const IRect before = layer.raster.bounds();
+  const IRect changed = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    layer.raster = liquify_raster(layer.raster, field.data(), gw, gh, c.pool);
+    return unite(before, layer.raster.bounds());
+  });
+  add_rect(c, layer.id, changed);
 }
 
 void op_fill_pattern(OpContext &c, const Json &op, const Json &args) {
@@ -547,6 +578,7 @@ void add_paint_ops(OpTable &table) {
                                 {"filter.apply", op_filter_apply, false},
                                 {"fill.flood", op_fill_flood, false},
                                 {"fill.pattern", op_fill_pattern, true},
+                                {"filter.liquify", op_filter_liquify, true},
                                 {"pixels.background_erase", op_pixels_background_erase, false},
                                 {"pixels.magic_erase", op_pixels_magic_erase, false},
                                 {"gradient.apply", op_gradient_apply, false},

@@ -131,6 +131,7 @@ export interface OpArgs {
   'adjust.auto': { readonly mode: 'tone' | 'contrast' | 'color' | 'equalize' }
   'layer.clip.set': { readonly clipped: boolean }
   'fill.pattern': { readonly w: number; readonly h: number; readonly opacity: number; readonly binary_index: number }
+  'filter.liquify': { readonly gw: number; readonly gh: number; readonly binary_index: number }
   'history.fade': { readonly step: number; readonly opacity: number; readonly mode: BlendMode }
   'selection.quick': { readonly size: number; readonly dabs: readonly number[]; readonly mode: 'replace' | 'add' | 'subtract' | 'intersect'; readonly sample: 'layer' | 'composite' }
   'selection.grow': { readonly tolerance: number; readonly similar: boolean; readonly sample: 'layer' | 'composite' }
@@ -257,6 +258,7 @@ const OP_TABLE: Record<OpName, true> = {
   'selection.quick': true,
   'history.fade': true,
   'fill.pattern': true,
+  'filter.liquify': true,
   'filter.apply': true,
   'mask.add': true,
   'mask.delete': true,
