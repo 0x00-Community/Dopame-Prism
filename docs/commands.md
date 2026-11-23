@@ -186,6 +186,8 @@
 | Smudge | Strength、Finger Painting | 每 5% 笔尖大小一个印点，使涂抹平滑；每个印点的拾取率取 Strength^(间距 / (size/4))，让单位距离的涂抹长度与常规 25% 间距时相同。笔尖保持圆形（和 Worker 的涂抹一样）。Finger Painting 从前景色开始 | `Viewport` |
 | Clone Stamp | ⌥ 点击设源；没有源时提示 | Aligned：源偏移由设源后的第一笔确定，直到下一次 ⌥ 点击（`store.cloneSource` / `cloneOffset`） | `Viewport` |
 | History Brush | 从历史步骤画回 | 等于偏移为 0 的仿制，源是历史源步骤时的图层（`DocumentSession.historySourceId`） | `Viewport` |
+| Patch Tool（J） | 圈出要修的区域，拖到好的区域；“源 / 目标”；扩散、透明 | 选区外拖动画套索，选区内拖动显示移动后的选区轮廓，松开后 Worker 用修复画笔同一解算（选区作覆盖率）；“源”留选区在原处，“目标”同一事务里把选区移过去。没有“内容识别”模式、扩散与“透明”（`patch.apply`，protocol §5.0a） | `gestures/select.ts` `patchTool`；`actions/retouch.ts` |
+| Red Eye Tool（J） | 点红眼；瞳孔大小、变暗量 | 点击附近找最红的像素，按瞳孔大小定阈值做 8 连通增长，3×3 羽化，向暗中性灰替换（`red_eye.apply`）；找不到红色时给出警告、不改像素 | `fixRedEye` |
 | Healing Brush / Spot Healing Brush | 修复 | Healing 预览成仿制；Spot Healing 预览成半透明深色笔画（同 Photoshop）；提交后 Worker 的像素替换预览 | `core/actions/guard.ts` `commitStroke` |
 | Background Eraser | Sampling、Limits、Tolerance、Protect Foreground Color | 拖动时反复发送到目前为止的整条笔画；第一次是新步骤，之后 amend | `core/actions/paint.ts` `backgroundErase` |
 | Magic Eraser | 擦掉油漆桶会填充的区域；在 Background 上先把它变成普通图层 “Layer 0” | 同；选项是油漆桶的设置加 Anti-alias（protocol §5.1） | `magicErase` |

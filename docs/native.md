@@ -932,6 +932,17 @@ GradientOverlay {from, to, …, stops, alpha_stops} ── overlay_table ──�
 - 页面：`layerTree.stopsTable` 按色标 JSON 缓存表（同一数组引用，`setLayers` 用引用比较决定是否重写 LUT 缓冲）。
 - 文档换配置文件（`image.convert_profile`）时，填充图层的色标颜色与两端一起转换。
 
+### 6.60 修补工具与红眼工具（`retouch.cpp`）
+
+```
+selection m/255 ──▶ coverage S ─┐                    apply_heal（画笔覆盖率）─┐
+(dx, dy, mode) ──▶ clone 偏移 ──┴─▶ heal_region（SOR 调和求解，§5 修复画笔）◀──┘
+click (x, y) ──▶ 最红种子 ──▶ 8 连通增长（阈值随瞳孔大小）──▶ 3×3 羽化 ──▶ 向暗灰混合
+```
+
+- `heal_region` 从 `apply_heal` 里抽出来（覆盖率数组 + 偏移），修复画笔与修补工具共用一份求解；修复相关的旧测试不变。
+- 修补的代价与修复画笔相同：SOR 每次扫描 O(选区面积)，大选区会慢（未做多重网格）。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。
