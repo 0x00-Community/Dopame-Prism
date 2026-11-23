@@ -1,0 +1,391 @@
+import { ADJUST_CONSTS } from '../layout.ts'
+
+export const BLEND = `
+fn softD(cb: f32) -> f32 {
+  if (cb <= 0.25) { return ((16.0 * cb - 12.0) * cb + 4.0) * cb; }
+  return sqrt(cb);
+}
+
+fn blend1(mode: u32, cb: f32, cs: f32) -> f32 {
+  switch mode {
+    case 1u: { return cb * cs; }
+    case 2u: { return cb + cs - cb * cs; }
+    case 3u: {
+      if (cb <= 0.5) { return cs * 2.0 * cb; }
+      let t = 2.0 * cb - 1.0;
+      return cs + t - cs * t;
+    }
+    case 4u: { return min(cb, cs); }
+    case 5u: { return max(cb, cs); }
+    case 6u: {
+      if (cb == 0.0) { return 0.0; }
+      if (cs >= 1.0) { return 1.0; }
+      return min(1.0, cb / (1.0 - cs));
+    }
+    case 7u: {
+      if (cb >= 1.0) { return 1.0; }
+      if (cs <= 0.0) { return 0.0; }
+      return 1.0 - min(1.0, (1.0 - cb) / cs);
+    }
+    case 8u: {
+      if (cs <= 0.5) { return cb * 2.0 * cs; }
+      let t = 2.0 * cs - 1.0;
+      return cb + t - cb * t;
+    }
+    case 9u: {
+      if (cs <= 0.5) { return cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb); }
+      return cb + (2.0 * cs - 1.0) * (softD(cb) - cb);
+    }
+    case 10u: { return abs(cb - cs); }
+    case 11u: { return cb + cs - 2.0 * cb * cs; }
+    case 12u: { return min(1.0, cb + cs); }
+    default: { return cs; }
+  }
+}
+
+fn blend3(mode: u32, cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(blend1(mode, cb.r, cs.r), blend1(mode, cb.g, cs.g), blend1(mode, cb.b, cs.b));
+}
+
+fn over(acc: vec4<f32>, src: vec4<f32>, opacity: f32, mode: u32) -> vec4<f32> {
+  let as_ = src.a * opacity;
+  if (as_ <= 0.0) { return acc; }
+  let ab = acc.a;
+  let cb = acc.rgb;
+  let csp = (1.0 - ab) * src.rgb + ab * blend3(mode, cb, src.rgb);
+  let ao = as_ + ab * (1.0 - as_);
+  if (ao <= 0.0) { return vec4<f32>(0.0); }
+  return vec4<f32>((as_ * csp + ab * cb * (1.0 - as_)) / ao, ao);
+}
+
+// Dodge / Burn / Sponge (protocol §5): tool 5 dodge, 6 burn, 7 saturate, 8 desaturate;
+// range 0 shadows, 1 midtones, 2 highlights; alpha unchanged. Same order as the worker.
+fn toneStroke(dst: vec4<f32>, s: f32, tool: u32, range: u32) -> vec4<f32> {
+  if (s <= 0.0 || dst.a <= 0.0) { return dst; }
+  let c = round(clamp(dst.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0) / 255.0;
+  let l = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+  if (tool == 5u || tool == 6u) {
+    var w = 4.0 * l * (1.0 - l);
+    if (range == 0u) { w = (1.0 - l) * (1.0 - l); }
+    if (range == 2u) { w = l * l; }
+    let t = s * w;
+    if (tool == 5u) { return vec4<f32>(c + (vec3<f32>(1.0) - c) * t, dst.a); }
+    return vec4<f32>(c - c * t, dst.a);
+  }
+  let g = select(1.0 - s, 1.0 + s, tool == 7u);
+  return vec4<f32>(clamp(vec3<f32>(l) + (c - vec3<f32>(l)) * g, vec3<f32>(0.0), vec3<f32>(1.0)), dst.a);
+}
+
+// Blur / Sharpen (protocol §5): tool 9 blur, 10 sharpen. b is the 5x5 binomial blur of
+// the layer before the stroke on premultiplied colour ((1 4 6 4 1) / 16 each way, edge
+// pixels repeated); same order as the worker.
+
+fn focusStroke(dst: vec4<f32>, s: f32, tool: u32, b: vec4<f32>) -> vec4<f32> {
+  if (s <= 0.0) { return dst; }
+  let o = vec4<f32>(dst.rgb * dst.a, dst.a);
+  var t = b;
+  if (tool == 10u) {
+    let ta = clamp(2.0 * o.a - b.a, 0.0, 1.0);
+    t = vec4<f32>(clamp(2.0 * o.rgb - b.rgb, vec3<f32>(0.0), vec3<f32>(ta)), ta);
+  }
+  let r = o + (t - o) * s;
+  if (r.a <= 0.0) { return vec4<f32>(0.0); }
+  return vec4<f32>(min(r.rgb / r.a, vec3<f32>(1.0)), r.a);
+}
+
+fn applyStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>) -> vec4<f32> {
+  if (s <= 0.0) { return dst; }
+  if (tool == 2u) { return vec4<f32>(dst.rgb, dst.a * (1.0 - s)); }
+  if (tool == 3u) { return vec4<f32>(mix(dst.rgb, color, s), dst.a); }
+  let a = s + dst.a * (1.0 - s);
+  if (a <= 0.0) { return vec4<f32>(0.0); }
+  return vec4<f32>((color * s + dst.rgb * dst.a * (1.0 - s)) / a, a);
+}
+`
+
+export const ADJUST_FN = `
+fn hslOf(c: vec3<f32>) -> vec3<f32> {
+  let mx = max(c.r, max(c.g, c.b));
+  let mn = min(c.r, min(c.g, c.b));
+  let l = (mx + mn) * 0.5;
+  let d = mx - mn;
+  if (d == 0.0) { return vec3<f32>(0.0, 0.0, l); }
+  let s = d / (1.0 - abs(2.0 * l - 1.0));
+  var h = 0.0;
+  if (mx == c.r) {
+    h = 60.0 * ((c.g - c.b) / d);
+    if (h < 0.0) { h = h + 360.0; }
+  } else if (mx == c.g) {
+    h = 60.0 * ((c.b - c.r) / d + 2.0);
+  } else {
+    h = 60.0 * ((c.r - c.g) / d + 4.0);
+  }
+  return vec3<f32>(h, s, l);
+}
+
+fn hslChannel(n: f32, q: f32, l: f32, a: f32) -> f32 {
+  var k = n + q;
+  if (k >= 12.0) { k = k - 12.0; }
+  return l - a * max(min(min(k - 3.0, 9.0 - k), 1.0), -1.0);
+}
+
+fn rgbOf(h: f32, s: f32, l: f32) -> vec3<f32> {
+  let a = s * min(l, 1.0 - l);
+  let q = h / 30.0;
+  return vec3<f32>(hslChannel(0.0, q, l, a), hslChannel(8.0, q, l, a), hslChannel(4.0, q, l, a));
+}
+
+@group(0) @binding(7) var<storage, read> lut: array<f32>;
+
+fn posterize1(c: f32, levels: u32) -> f32 {
+  let v = u32(round(c * 255.0));
+  let n = levels - 1u;
+  let t = (2u * v * n + 255u) / 510u;
+  return f32((2u * t * 255u + n) / (2u * n)) / 255.0;
+}
+
+${ADJUST_CONSTS}
+// Hue/Saturation (hue in degrees, saturation and lightness as -1..1), as the worker's
+// hue_saturation.
+fn hueSat(c: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+  let hsl = hslOf(c);
+  var h = hsl.x + p.x;
+  if (h < 0.0) { h = h + 360.0; }
+  if (h >= 360.0) { h = h - 360.0; }
+  let s = clamp(hsl.y * (1.0 + p.y), 0.0, 1.0);
+  let rgb = rgbOf(h, s, hsl.z);
+  if (p.z >= 0.0) { return rgb * (1.0 - p.z) + vec3<f32>(p.z); }
+  return rgb * (1.0 + p.z);
+}
+
+fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
+  switch kind {
+    case ADJ_INVERT: { return vec3<f32>(1.0) - c; }
+    case ADJ_DESATURATE: {
+      let l = (max(c.r, max(c.g, c.b)) + min(c.r, min(c.g, c.b))) * 0.5;
+      return vec3<f32>(l);
+    }
+    case ADJ_THRESHOLD: {
+      let q = vec3<u32>(round(c * 255.0));
+      let y = 299u * q.r + 587u * q.g + 114u * q.b;
+      return vec3<f32>(select(0.0, 1.0, y >= 1000u * u32(a.x)));
+    }
+    case ADJ_LEVELS: {
+      let t = clamp((c - vec3<f32>(a.x)) / (a.y - a.x), vec3<f32>(0.0), vec3<f32>(1.0));
+      let g = 1.0 / a.z;
+      let p = select(pow(t, vec3<f32>(g)), vec3<f32>(0.0), t <= vec3<f32>(0.0));
+      return vec3<f32>(a.w) + (b.x - a.w) * p;
+    }
+    case ADJ_HUE_SATURATION: { return hueSat(c, a.xyz); }
+    case ADJ_REPLACE_COLOR: {
+      // Color Range's weight for the sampled colour a.xyz with fuzziness a.w, on the
+      // 8-bit pixel; the pixel moves toward its Hue/Saturation result b.xyz by it.
+      let d = length(round(c * 255.0) - a.xyz);
+      var w = select(0.0, 1.0, d == 0.0);
+      if (a.w > 0.0) { w = clamp((a.w - d) / (a.w / 2.0), 0.0, 1.0); }
+      return c + (hueSat(c, b.xyz) - c) * w;
+    }
+    case ADJ_CURVES: {
+      let q = vec3<u32>(round(c * 255.0)) + vec3<u32>(u32(b.x));
+      return vec3<f32>(lut[q.r], lut[q.g], lut[q.b]) / 255.0;
+    }
+    case ADJ_BRIGHTNESS_CONTRAST: { return clamp((c - vec3<f32>(0.5)) * a.y + vec3<f32>(0.5) + vec3<f32>(a.x), vec3<f32>(0.0), vec3<f32>(1.0)); }
+    case ADJ_POSTERIZE: {
+      let l = u32(a.x);
+      return vec3<f32>(posterize1(c.r, l), posterize1(c.g, l), posterize1(c.b, l));
+    }
+    case ADJ_EXPOSURE: {
+      let x = linearOf(c) * exp2(a.x) + vec3<f32>(a.y);
+      let g = select(pow(max(x, vec3<f32>(1e-30)), vec3<f32>(1.0 / a.z)), vec3<f32>(0.0), x <= vec3<f32>(0.0));
+      return srgbOf(clamp(g, vec3<f32>(0.0), vec3<f32>(1.0)));
+    }
+    case ADJ_VIBRANCE: {
+      let hsl = hslOf(c);
+      let s1 = clamp(hsl.y * (1.0 + a.y), 0.0, 1.0);
+      let s2 = clamp(s1 * (1.0 + a.x * (1.0 - s1)), 0.0, 1.0);
+      return rgbOf(hsl.x, s2, hsl.z);
+    }
+    case ADJ_COLOR_BALANCE: {
+      let q = vec3<u32>(round(c * 255.0));
+      let mx = max(q.r, max(q.g, q.b));
+      let mn = min(q.r, min(q.g, q.b));
+      let l8 = (mx + mn + 1u) / 2u;
+      let base = u32(b.x);
+      var n = clamp(c + vec3<f32>(lut[base + l8], lut[base + 256u + l8], lut[base + 512u + l8]), vec3<f32>(0.0), vec3<f32>(1.0));
+      if (a.x != 0.0) {
+        let hsl = hslOf(n);
+        n = rgbOf(hsl.x, hsl.y, f32(mx + mn) / 510.0);
+      }
+      return n;
+    }
+    case ADJ_BLACK_WHITE: {
+      var top = 0u;
+      var second = 1u;
+      if (c.r >= c.g && c.r >= c.b) { top = 0u; second = select(2u, 1u, c.g >= c.b); }
+      else if (c.g >= c.b) { top = 1u; second = select(2u, 0u, c.r >= c.b); }
+      else { top = 2u; second = select(1u, 0u, c.r >= c.g); }
+      let mx = c[top];
+      let mid = c[second];
+      let mn = c[3u - top - second];
+      let w = array<f32, 6>(a.x, a.y, a.z, a.w, b.x, b.y);
+      let primary = array<u32, 3>(0u, 2u, 4u);
+      var sec = 5u;
+      if (top + second == 1u) { sec = 1u; } else if (top + second == 3u) { sec = 3u; }
+      let grey = clamp(mn + (mid - mn) * w[sec] + (mx - mid) * w[primary[top]], 0.0, 1.0);
+      return vec3<f32>(grey);
+    }
+    case ADJ_PHOTO_FILTER: {
+      // The worker's photo filter: multiply by the filter, mixed by density (a.w);
+      // b.y: Preserve Luminosity restores the HSL lightness.
+      var n = c + (c * a.rgb - c) * a.w;
+      if (b.y != 0.0) {
+        let q = vec3<u32>(round(c * 255.0));
+        let mx = max(q.r, max(q.g, q.b));
+        let mn = min(q.r, min(q.g, q.b));
+        let hsl = hslOf(n);
+        n = rgbOf(hsl.x, hsl.y, f32(mx + mn) / 510.0);
+      }
+      return n;
+    }
+    case ADJ_CHANNEL_MIXER: {
+      let base = u32(b.x);
+      var o = vec3<f32>(0.0);
+      for (var ch = 0u; ch < 3u; ch++) {
+        let row = base + select(ch * 4u, 0u, a.x != 0.0);
+        o[ch] = clamp(c.r * lut[row] + c.g * lut[row + 1u] + c.b * lut[row + 2u] + lut[row + 3u], 0.0, 1.0);
+      }
+      return o;
+    }
+    case ADJ_SELECTIVE_COLOR: {
+      // selective_color in the worker (adjust.cpp): range weights, then each ink moves
+      // by weight * (its change + black's), scaled by the ink when Relative.
+      let base = u32(b.x);
+      var hi = 2u;
+      if (c.r >= c.g && c.r >= c.b) { hi = 0u; } else if (c.g >= c.b) { hi = 1u; }
+      var lo = 2u;
+      if (c.r <= c.g && c.r <= c.b) { lo = 0u; } else if (c.g <= c.b) { lo = 1u; }
+      let mx = c[hi];
+      let mn = c[lo];
+      let mid = c.r + c.g + c.b - mx - mn;
+      var w: array<f32, 9>;
+      w[0] = select(0.0, mx - mid, hi == 0u);
+      w[1] = select(0.0, mid - mn, lo == 2u);
+      w[2] = select(0.0, mx - mid, hi == 1u);
+      w[3] = select(0.0, mid - mn, lo == 0u);
+      w[4] = select(0.0, mx - mid, hi == 2u);
+      w[5] = select(0.0, mid - mn, lo == 1u);
+      w[6] = select(0.0, (mn - 0.5) * 2.0, mn > 0.5);
+      w[7] = max(0.0, 1.0 - (abs(mx - 0.5) + abs(mn - 0.5)));
+      w[8] = select(0.0, (0.5 - mx) * 2.0, mx < 0.5);
+      var o = vec3<f32>(0.0);
+      for (var ch = 0u; ch < 3u; ch++) {
+        let ink = 1.0 - c[ch];
+        var delta = 0.0;
+        for (var i = 0u; i < 9u; i++) {
+          if (w[i] > 0.0) { delta = delta + w[i] * (lut[base + i * 4u + ch] + lut[base + i * 4u + 3u]); }
+        }
+        o[ch] = 1.0 - clamp(ink + delta * select(1.0, ink, a.x != 0.0), 0.0, 1.0);
+      }
+      return o;
+    }
+    case ADJ_GRADIENT_MAP: {
+      let q = vec3<u32>(round(c * 255.0));
+      let y = f32(299u * q.r + 587u * q.g + 114u * q.b) / 255000.0;
+      return a.xyz + (b.xyz - a.xyz) * y;
+    }
+    default: { return c; }
+  }
+}
+
+fn linearOf(c: vec3<f32>) -> vec3<f32> {
+  return select(pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+fn srgbOf(c: vec3<f32>) -> vec3<f32> {
+  return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), c * 12.92, c <= vec3<f32>(0.0031308));
+}
+`
+
+export const PAGES = `
+fn cellXY(page: u32, q: vec2<i32>) -> vec2<i32> {
+  let c = page % 64u;
+  return vec2<i32>(i32(c % 8u) * 256, i32(c / 8u) * 256) + (q & vec2<i32>(255));
+}
+
+fn sheetOf(page: u32) -> i32 {
+  return i32(page / 64u);
+}
+
+fn tileIndex(q: vec2<i32>, canvasW: u32) -> u32 {
+  return u32(q.y >> 8u) * ((canvasW + 255u) / 256u) + u32(q.x >> 8u);
+}
+
+fn tilesPer(canvas: vec2<u32>) -> u32 {
+  return ((canvas.x + 255u) / 256u) * ((canvas.y + 255u) / 256u);
+}
+
+fn strokeIndex(page: u32, q: vec2<i32>) -> u32 {
+  return page * 65536u + u32(q.y & 255) * 256u + u32(q.x & 255);
+}
+`
+
+export const LEVEL_LOOKUP = `
+const MISSING: u32 = 0xffffffffu;
+
+fn lvOffset(l: u32) -> u32 {
+  if (l < 4u) { return Lv.offset[l]; }
+  return Lv.offset4;
+}
+
+fn lvTx(l: u32) -> u32 {
+  if (l < 4u) { return Lv.tx[l]; }
+  return Lv.tx4;
+}
+
+fn entryIndex(slot: u32, l: u32, q: vec2<i32>) -> u32 {
+  return slot * Lv.stride + lvOffset(l) + u32(q.y >> 8u) * lvTx(l) + u32(q.x >> 8u);
+}
+`
+
+export const LEVELS_STRUCT = `
+struct Levels {
+  offset: vec4<u32>,
+  tx: vec4<u32>,
+  offset4: u32,
+  tx4: u32,
+  stride: u32,
+  pad: u32,
+}
+`
+
+export const LAYER_AT = `
+fn layerAt(slot: u32, l: u32, q: vec2<i32>) -> vec4<f32> {
+  for (var k = l; k < 5u; k++) {
+    let qk = q >> vec2<u32>(k - l);
+    let e = layerTable[entryIndex(slot, k, qk)];
+    if (e == MISSING) { continue; }
+    if (e == 0u) { return vec4<f32>(0.0); }
+    let page = e - 1u;
+    if (k == 0u) { return textureLoad(layers, cellXY(page, qk), sheetOf(page), 0); }
+    return textureLoad(layerLevels, cellXY(page, qk), sheetOf(page), 0);
+  }
+  return vec4<f32>(0.0);
+}
+
+// Blur / Sharpen preview: the 5x5 blur of the layer at the display level (exact at
+// 100 %, display pixels when zoomed out).
+fn focusBlurAt(slot: u32, l: u32, q: vec2<i32>, canvas: vec2<i32>) -> vec4<f32> {
+  var taps = array<f32, 5>(0.0625, 0.25, 0.375, 0.25, 0.0625);
+  var acc = vec4<f32>(0.0);
+  for (var k = 0; k < 5; k++) {
+    let y = clamp(q.y + k - 2, 0, canvas.y - 1);
+    var row = vec4<f32>(0.0);
+    for (var i = 0; i < 5; i++) {
+      let c = layerAt(slot, l, vec2<i32>(clamp(q.x + i - 2, 0, canvas.x - 1), y));
+      row += vec4<f32>(c.rgb * c.a, c.a) * taps[i];
+    }
+    acc += row * taps[k];
+  }
+  return acc;
+}
+`

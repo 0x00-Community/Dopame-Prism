@@ -1,0 +1,136 @@
+export const DISPLAY = `
+struct View {
+  viewport: vec2<f32>,
+  canvas: vec2<f32>,
+  pan: vec2<f32>,
+  zoom: f32,
+  dpr: f32,
+  selMin: vec2<f32>,
+  selMax: vec2<f32>,
+  cursor: vec2<f32>,
+  cursorRadius: f32,
+  time: f32,
+  background: vec4<f32>,
+  hasSelection: u32,
+  showCursor: u32,
+  showLine: u32,
+  pad: u32,
+  lineA: vec2<f32>,
+  lineB: vec2<f32>,
+  selOffset: vec2<f32>,
+  vpad: vec2<f32>,
+  region: vec4<f32>,
+  scale: f32,
+  // the brush cursor's tip: cos, sin of the angle and the roundness (0 = round)
+  tipCos: f32,
+  tipSin: f32,
+  tipRound: f32,
+  selM: vec4<f32>,
+  selT: vec2<f32>,
+  selXf: u32,
+  vp3: u32,
+}
+
+@group(0) @binding(0) var image: texture_2d<f32>;
+@group(0) @binding(1) var smp: sampler;
+@group(0) @binding(2) var<uniform> V: View;
+@group(0) @binding(3) var sel: texture_2d<f32>;
+
+fn selectedAt(doc: vec2<f32>) -> bool {
+  var q = vec2<i32>(floor(doc - V.selOffset));
+  if (V.selXf != 0u) {
+    // Transform Selection preview: back through the inverse matrix.
+    q = vec2<i32>(floor(vec2<f32>(V.selM.x * doc.x + V.selM.z * doc.y + V.selT.x, V.selM.y * doc.x + V.selM.w * doc.y + V.selT.y)));
+  }
+  if (any(q < vec2<i32>(V.selMin)) || any(q >= vec2<i32>(V.selMax))) { return false; }
+  return textureLoad(sel, q - vec2<i32>(V.selMin), 0).r >= 0.5;
+}
+
+struct Out {
+  @builtin(position) position: vec4<f32>,
+}
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> Out {
+  var xy = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  var o: Out;
+  o.position = vec4<f32>(xy[i], 0.0, 1.0);
+  return o;
+}
+
+fn checker(screen: vec2<f32>) -> vec3<f32> {
+  let cell = floor(screen / (8.0 * V.dpr));
+  let odd = (i32(cell.x) + i32(cell.y)) & 1;
+  return select(vec3<f32>(1.0), vec3<f32>(0.8), odd == 1);
+}
+
+fn sampleDoc(doc: vec2<f32>) -> vec4<f32> {
+  let at = doc / V.scale - V.region.xy;
+  if (V.zoom * V.dpr >= 1.0) {
+    let texel = vec2<i32>(floor(at));
+    return textureLoad(image, clamp(texel, vec2<i32>(0), vec2<i32>(V.region.zw) - vec2<i32>(1)), 0);
+  }
+  let footprint = 1.0 / (V.zoom * V.dpr * V.scale);
+  let size = vec2<f32>(textureDimensions(image));
+  let uv = at / size;
+  let d = vec2<f32>(footprint * 0.25) / size;
+  var sum = vec4<f32>(0.0);
+  sum += textureSampleLevel(image, smp, uv + vec2<f32>(-d.x, -d.y), 0.0);
+  sum += textureSampleLevel(image, smp, uv + vec2<f32>(d.x, -d.y), 0.0);
+  sum += textureSampleLevel(image, smp, uv + vec2<f32>(-d.x, d.y), 0.0);
+  sum += textureSampleLevel(image, smp, uv + vec2<f32>(d.x, d.y), 0.0);
+  return sum * 0.25;
+}
+
+fn ants(screen: vec2<f32>) -> f32 {
+  let shift = V.time * 8.0;
+  let cell = floor(screen / (4.0 * V.dpr) + vec2<f32>(shift, -shift));
+  return select(0.0, 1.0, ((i32(cell.x) + i32(cell.y)) & 1) == 0);
+}
+
+@fragment
+fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  let screen = position.xy;
+  let doc = (screen - V.pan) / (V.zoom * V.dpr);
+  var color = V.background.rgb;
+  if (all(doc >= vec2<f32>(0.0)) && all(doc < V.canvas)) {
+    let src = sampleDoc(doc);
+    color = mix(checker(screen), src.rgb, src.a);
+  }
+  if (V.hasSelection != 0u) {
+    let step = 1.0 / (V.zoom * V.dpr);
+    let lo = (V.selMin + V.selOffset - vec2<f32>(1.0)) * V.zoom * V.dpr + V.pan;
+    let hi = (V.selMax + V.selOffset + vec2<f32>(1.0)) * V.zoom * V.dpr + V.pan;
+    if (V.selXf != 0u || (all(screen >= lo) && all(screen <= hi))) {
+      let here = selectedAt(doc);
+      let onEdge = here != selectedAt(doc + vec2<f32>(step, 0.0)) || here != selectedAt(doc + vec2<f32>(0.0, step)) || here != selectedAt(doc + vec2<f32>(step, step));
+      if (onEdge) { color = vec3<f32>(ants(screen)); }
+    }
+  }
+  if (V.showCursor != 0u) {
+    let r = max(V.cursorRadius * V.zoom * V.dpr, 2.0 * V.dpr);
+    var dist = abs(length(screen - V.cursor) - r);
+    if (V.tipRound > 0.0 && V.tipRound < 1.0) {
+      // The tip's outline: the ellipse distance divided by its gradient (an even line).
+      let o = screen - V.cursor;
+      let u = o.x * V.tipCos - o.y * V.tipSin;
+      let w = (o.x * V.tipSin + o.y * V.tipCos) / V.tipRound;
+      let g = max(length(vec2<f32>(u, w)), 1e-3);
+      let grad = length(vec2<f32>(u, w / V.tipRound)) / g;
+      dist = abs(g - r) / max(grad, 1e-3);
+    }
+    if (dist < 0.75 * V.dpr) { color = vec3<f32>(1.0) - color; }
+    if (dist >= 0.75 * V.dpr && dist < 1.5 * V.dpr) { color = mix(color, vec3<f32>(0.0), 0.35); }
+  }
+  if (V.showLine != 0u) {
+    let ab = V.lineB - V.lineA;
+    let len2 = max(dot(ab, ab), 1e-6);
+    let t = clamp(dot(screen - V.lineA, ab) / len2, 0.0, 1.0);
+    let dist = length(screen - (V.lineA + ab * t));
+    if (dist < 0.8 * V.dpr) { color = vec3<f32>(1.0) - color; }
+    let ends = min(length(screen - V.lineA), length(screen - V.lineB));
+    if (abs(ends - 3.0 * V.dpr) < 0.8 * V.dpr) { color = vec3<f32>(1.0) - color; }
+  }
+  return vec4<f32>(color, 1.0);
+}
+`
