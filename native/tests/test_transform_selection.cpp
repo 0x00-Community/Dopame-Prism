@@ -990,6 +990,56 @@ TEST(duplicate_document) {
   CHECK_EQ(h.result()["entries"].size(), static_cast<std::size_t>(1));
 }
 
+// Filter > Distort: inverse maps over the selection's bounds (or the canvas).
+TEST(distort_filters) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  Json stripes = Json::array();
+  for (int x = 0; x < kW; x += 10) {
+    stripes.push_back(fill(bg, (x / 10) % 2 ? 255 : 0, 0, 0, x, 0, 10, kH));
+  }
+  REQUIRE(d.commit(stripes).ok());
+  const std::vector<std::uint8_t> base = env.read_layer(d.id, bg);
+  auto filter = [&](Json args) { return d.commit({op("filter.apply", bg, args)}); };
+  // Zero settings change nothing.
+  REQUIRE(filter({{"kind", "twirl"}, {"angle", 0}}).ok());
+  CHECK(env.read_layer(d.id, bg) == base);
+  REQUIRE(filter({{"kind", "pinch"}, {"amount", 0}}).ok());
+  CHECK(env.read_layer(d.id, bg) == base);
+  REQUIRE(filter({{"kind", "ripple"}, {"amount", 0}, {"wavelength", 16}}).ok());
+  CHECK(env.read_layer(d.id, bg) == base);
+  // Twirl: the centre and the box's edge stay, the middle turns.
+  REQUIRE(filter({{"kind", "twirl"}, {"angle", 90}}).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 55, 40, 0), px(base, 55, 40, 0)); // near the centre: turned within its stripe
+  CHECK_EQ(px(p, 2, 40, 0), px(base, 2, 40, 0));
+  int changed = 0;
+  for (int x = 20; x < 80; ++x) {
+    changed += px(p, x, 25, 0) != px(base, x, 25, 0) ? 1 : 0;
+  }
+  CHECK(changed > 10);
+  d.undo();
+  // Spherize and Ripple move pixels; Polar's two directions differ.
+  REQUIRE(filter({{"kind", "spherize"}, {"amount", 0.8}}).ok());
+  CHECK(env.read_layer(d.id, bg) != base);
+  d.undo();
+  REQUIRE(filter({{"kind", "polar"}, {"mode", "rect_to_polar"}}).ok());
+  const std::vector<std::uint8_t> polar = env.read_layer(d.id, bg);
+  d.undo();
+  REQUIRE(filter({{"kind", "polar"}, {"mode", "polar_to_rect"}}).ok());
+  CHECK(env.read_layer(d.id, bg) != polar);
+  d.undo();
+  // A selection is the box: outside it nothing moves.
+  REQUIRE(d.commit({select(10, 10, 40, 40),
+                    op("filter.apply", bg, {{"kind", "ripple"}, {"amount", 1.0}, {"wavelength", 8}})})
+              .ok());
+  p = env.read_layer(d.id, bg);
+  CHECK_EQ(px(p, 70, 60, 0), px(base, 70, 60, 0));
+  CHECK_EQ(filter({{"kind", "pinch"}, {"amount", 2}}).code(), std::string("INVALID_ARGUMENT"));
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);

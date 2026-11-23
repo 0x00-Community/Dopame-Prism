@@ -255,8 +255,14 @@ export interface Adjustment {
 }
 
 export interface FilterPreview {
-  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges'
+  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple'
   readonly radius: number
+  // Distort: Polar Coordinates' direction; Ripple's wavelength in pixels (Size)
+  readonly mode?: 'rect_to_polar' | 'polar_to_rect'
+  readonly wavelength?: number
+  // set by the page for the preview: the effect's box and the canvas size
+  readonly box?: Rect
+  readonly canvas?: { readonly w: number; readonly h: number }
   // Emboss: Height (with angle and amount)
   readonly height?: number
   readonly amount?: number

@@ -15,7 +15,7 @@ import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
 import { gradientStops } from './gradient.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
-import type { FillLayerWire, Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, LockName, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire, Subpath } from './types.ts'
+import type { FillLayerWire, Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, LockName, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire, Snapshot, Subpath } from './types.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 
@@ -1342,13 +1342,31 @@ export function autoAdjust(mode: 'tone' | 'contrast' | 'color' | 'equalize'): vo
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   gaussian_blur: 'Gaussian Blur',
   unsharp_mask: 'Unsharp Mask', add_noise: 'Add Noise', box_blur: 'Box Blur', motion_blur: 'Motion Blur',
-  high_pass: 'High Pass', minimum: 'Minimum', maximum: 'Maximum', emboss: 'Emboss', find_edges: 'Find Edges' }
+  high_pass: 'High Pass', minimum: 'Minimum', maximum: 'Maximum', emboss: 'Emboss', find_edges: 'Find Edges',
+  twirl: 'Twirl', pinch: 'Pinch', spherize: 'Spherize', polar: 'Polar Coordinates', ripple: 'Ripple' }
 
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
   if (!doc) return
-  doc.display.setFilter(filter && !doc.maskTarget ? doc.activeLayerId : null, filter)
+  doc.display.setFilter(filter && !doc.maskTarget ? doc.activeLayerId : null, filter ? withDistortBox(doc.snapshot, filter) : null)
   viewport.invalidate()
+}
+
+// Distort filters work inside the selection's bounds (or the canvas), as the worker
+// does; the preview needs that box and the canvas size.
+function withDistortBox(snap: Snapshot, filter: FilterPreview): FilterPreview {
+  if (!['twirl', 'pinch', 'spherize', 'polar', 'ripple'].includes(filter.kind)) return filter
+  const canvas = { x: 0, y: 0, w: snap.width, h: snap.height }
+  const sel = snap.selection?.bounds
+  let box = canvas
+  if (sel) {
+    const x0 = Math.max(0, sel.x)
+    const y0 = Math.max(0, sel.y)
+    const x1 = Math.min(snap.width, sel.x + sel.w)
+    const y1 = Math.min(snap.height, sel.y + sel.h)
+    if (x1 > x0 && y1 > y0) box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+  }
+  return { ...filter, box, canvas: { w: snap.width, h: snap.height } }
 }
 
 export function applyFilter(filter: FilterPreview): void {
@@ -1377,6 +1395,14 @@ export function applyFilter(filter: FilterPreview): void {
         ? { kind: 'emboss', angle: filter.angle ?? 135, height: filter.height ?? 3, amount: filter.amount ?? 1 }
       : filter.kind === 'find_edges'
         ? { kind: 'find_edges' }
+      : filter.kind === 'twirl'
+        ? { kind: 'twirl', angle: filter.angle ?? 50 }
+      : filter.kind === 'pinch' || filter.kind === 'spherize'
+        ? { kind: filter.kind, amount: filter.amount ?? 0.5 }
+      : filter.kind === 'polar'
+        ? { kind: 'polar', mode: filter.mode ?? 'rect_to_polar' }
+      : filter.kind === 'ripple'
+        ? { kind: 'ripple', amount: filter.amount ?? 1, wavelength: filter.wavelength ?? 16 }
         : { kind: 'gaussian_blur', radius: filter.radius }
   const label = FILTER_LABELS[filter.kind]
   const verify = store.state.hud && !doc.snapshot.selection ? doc.display.readFilterPreview() : Promise.resolve(null)

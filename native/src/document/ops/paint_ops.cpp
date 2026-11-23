@@ -705,6 +705,34 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
     if (!(p.amount >= 0.01 && p.amount <= 5.0)) {
       fail(StatusCode::InvalidArgument, "amount must be between 0.01 and 5 (1 % to 500 %)");
     }
+  } else if (p.kind == FilterKind::Twirl || p.kind == FilterKind::Pinch || p.kind == FilterKind::Spherize ||
+             p.kind == FilterKind::Polar || p.kind == FilterKind::Ripple) {
+    // The effect's box: the selection's bounds, else the canvas (as Photoshop).
+    const Mask *selection = selection_of(c.state);
+    p.box = selection ? intersect(selection->bounds(), canvas_of(c.state)) : canvas_of(c.state);
+    if (p.kind == FilterKind::Twirl) {
+      p.angle = get_number(args, "angle");
+      if (!(p.angle >= -999.0 && p.angle <= 999.0)) {
+        fail(StatusCode::InvalidArgument, "angle must be between -999 and 999");
+      }
+    } else if (p.kind == FilterKind::Polar) {
+      const std::string mode = get_string_or(args, "mode", "rect_to_polar");
+      if (mode != "rect_to_polar" && mode != "polar_to_rect") {
+        fail(StatusCode::InvalidArgument, "mode must be rect_to_polar or polar_to_rect");
+      }
+      p.distance = mode == "rect_to_polar" ? 0 : 1;
+    } else if (p.kind == FilterKind::Ripple) {
+      p.amount = get_number(args, "amount");
+      if (!(p.amount >= -2.0 && p.amount <= 2.0)) {
+        fail(StatusCode::InvalidArgument, "amount must be between -2 and 2");
+      }
+      p.distance = static_cast<int>(get_int_in(args, "wavelength", 2, 1000));
+    } else {
+      p.amount = get_number(args, "amount");
+      if (!(p.amount >= -1.0 && p.amount <= 1.0)) {
+        fail(StatusCode::InvalidArgument, "amount must be between -1 and 1");
+      }
+    }
   } else if (p.kind == FilterKind::FindEdges) {
   } else if (p.kind == FilterKind::Minimum || p.kind == FilterKind::Maximum) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 500));

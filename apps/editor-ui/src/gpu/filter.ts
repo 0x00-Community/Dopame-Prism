@@ -88,7 +88,7 @@ export function motionOffsets(angle: number, distance: number): Array<[number, n
 }
 
 // The finish pass's kind codes (filterShader).
-const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8 }
+const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13 }
 
 // Box and Motion Blur run at the display level (no blur pyramid); offsets and radius scale with it.
 function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
@@ -110,6 +110,13 @@ function kindPlan(params: FilterPreview, level: number): FilterPlan | null {
     return { level, taps: Math.max(1, Math.abs(ox), Math.abs(oy)), weights: new Float32Array([ox, oy]), boxes: null }
   }
   if (params.kind === 'find_edges') return { level, taps: 1, weights: new Float32Array([1]), boxes: null }
+  if (params.kind === 'twirl' || params.kind === 'pinch' || params.kind === 'spherize' || params.kind === 'polar' || params.kind === 'ripple') {
+    // Distort: [box x, y, w, h, value, mode / wavelength, canvas w, h] for the finish pass.
+    const b = params.box ?? { x: 0, y: 0, w: 1, h: 1 }
+    const value = params.kind === 'twirl' ? (params.angle ?? 50) : (params.amount ?? 0)
+    const second = params.kind === 'polar' ? (params.mode === 'polar_to_rect' ? 1 : 0) : (params.wavelength ?? 16)
+    return { level, taps: 1, weights: new Float32Array([b.x, b.y, b.w, b.h, value, second, params.canvas?.w ?? 1, params.canvas?.h ?? 1]), boxes: null }
+  }
   if (params.kind === 'motion_blur') {
     const offs = motionOffsets(params.angle ?? 0, params.distance ?? 10).map(([x, y]) => [Math.round(x / s), Math.round(y / s)])
     const taps = Math.max(1, ...offs.map(([x, y]) => Math.max(Math.abs(x!), Math.abs(y!))))
@@ -251,7 +258,7 @@ export class FilterPass {
     // reads the loaded layer; Minimum / Maximum run the extreme pass each way.
     const kind = target.params.kind
     const passes: Array<{ box: boolean; axis: number; left: number; right: number; extreme?: boolean }> =
-      kind === 'add_noise' || kind === 'motion_blur' || kind === 'emboss' || kind === 'find_edges'
+      kind === 'add_noise' || kind === 'motion_blur' || kind === 'emboss' || kind === 'find_edges' || (KIND_CODES[kind] ?? 0) >= 9
         ? []
         : kind === 'minimum' || kind === 'maximum'
           ? [0, 1].map((axis) => ({ box: false, axis, left: plan.taps, right: plan.taps, extreme: true }))

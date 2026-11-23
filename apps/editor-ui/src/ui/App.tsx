@@ -42,6 +42,11 @@ import {
   ChannelMixerDialog,
   ExtremeDialog,
   EmbossDialog,
+  TwirlDialog,
+  PinchDialog,
+  SpherizeDialog,
+  PolarDialog,
+  RippleDialog,
 } from './dialogs.tsx'
 import { LayerStyleDialog } from './layerStyle.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
@@ -272,6 +277,11 @@ export function App() {
       {dialog === 'minimum' ? <ExtremeDialog kind="minimum" /> : null}
       {dialog === 'maximum' ? <ExtremeDialog kind="maximum" /> : null}
       {dialog === 'emboss' ? <EmbossDialog /> : null}
+      {dialog === 'twirl' ? <TwirlDialog /> : null}
+      {dialog === 'pinch' ? <PinchDialog /> : null}
+      {dialog === 'spherize' ? <SpherizeDialog /> : null}
+      {dialog === 'polar' ? <PolarDialog /> : null}
+      {dialog === 'ripple' ? <RippleDialog /> : null}
       {dialog === 'compat' ? <CompatDialog /> : null}
       {dialog === 'recover' ? <RecoverDialog /> : null}
       {dialog === 'layerStyle' ? <LayerStyleDialog /> : null}

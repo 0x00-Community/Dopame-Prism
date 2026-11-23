@@ -996,6 +996,90 @@ export function EmbossDialog() {
   )
 }
 
+// Filter > Distort > Twirl (protocol §5.11): rotation that fades from Angle at the
+// centre of the selection (or canvas) to none at its inscribed ellipse.
+export function TwirlDialog() {
+  const [angle, setAngle] = useState(50)
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'twirl', radius: 1, angle }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Twirl" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Angle:">
+        <Slider value={angle} min={-999} max={999} format={(v) => `${v}°`} onChange={setAngle} width={260} />
+      </Field>
+    </FilterDialog>
+  )
+}
+
+// Filter > Distort > Pinch / Spherize (protocol §5.11): Amount -100..100 %.
+function AmountDistortDialog({ kind, title, initial }: { kind: 'pinch' | 'spherize'; title: string; initial: number }) {
+  const [amount, setAmount] = useState(initial)
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind, radius: 1, amount: amount / 100 }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title={title} preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Amount:">
+        <Slider value={amount} min={-100} max={100} format={(v) => `${v}%`} onChange={setAmount} width={260} />
+      </Field>
+    </FilterDialog>
+  )
+}
+
+export function PinchDialog() {
+  return <AmountDistortDialog kind="pinch" title="Pinch" initial={50} />
+}
+
+export function SpherizeDialog() {
+  return <AmountDistortDialog kind="spherize" title="Spherize" initial={100} />
+}
+
+// Filter > Distort > Polar Coordinates (protocol §5.11).
+export function PolarDialog() {
+  const [mode, setMode] = useState<'rect_to_polar' | 'polar_to_rect'>('rect_to_polar')
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'polar', radius: 1, mode }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Polar Coordinates" preview={preview} setPreview={setPreview} ok={ok}>
+      <Check label="Rectangular to Polar" checked={mode === 'rect_to_polar'} onChange={() => setMode('rect_to_polar')} />
+      <Check label="Polar to Rectangular" checked={mode === 'polar_to_rect'} onChange={() => setMode('polar_to_rect')} />
+    </FilterDialog>
+  )
+}
+
+const RIPPLE_SIZES: readonly { id: 'small' | 'medium' | 'large'; label: string; wavelength: number }[] = [
+  { id: 'small', label: 'Small', wavelength: 8 },
+  { id: 'medium', label: 'Medium', wavelength: 16 },
+  { id: 'large', label: 'Large', wavelength: 32 },
+]
+
+// Filter > Distort > Ripple (protocol §5.11): Amount -200..200 % (the wave height as
+// a share of a quarter wavelength; negative flips the phase), Size picks the wavelength.
+export function RippleDialog() {
+  const [amount, setAmount] = useState(100)
+  const [size, setSize] = useState<'small' | 'medium' | 'large'>('medium')
+  const [preview, setPreview] = useState(true)
+  const wavelength = RIPPLE_SIZES.find((s) => s.id === size)!.wavelength
+  const filter: FilterPreview = { kind: 'ripple', radius: 1, amount: amount / 100, wavelength }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Ripple" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Amount:">
+        <Slider value={amount} min={-200} max={200} format={(v) => `${v}%`} onChange={setAmount} width={260} />
+      </Field>
+      <Field label="Size:">
+        <Dropdown<'small' | 'medium' | 'large'> value={size} options={RIPPLE_SIZES} width={120} onChange={setSize} />
+      </Field>
+    </FilterDialog>
+  )
+}
+
 // Filter > Noise > Add Noise (protocol §5.11): a fresh seed each time the dialog opens.
 export function AddNoiseDialog() {
   const [amount, setAmount] = useState(12.5)

@@ -1146,6 +1146,53 @@ fn quantize(v: vec3<f32>) -> vec3<f32> {
   return floor(clamp(v, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + vec3<f32>(0.5));
 }
 
+fn premul(c: vec4<f32>) -> vec4<f32> {
+  return vec4<f32>(c.rgb * c.a, c.a);
+}
+
+// Distort (kinds 9-13): the worker's distort_source; weights = [box x, y, w, h,
+// value, mode / wavelength, canvas w, h].
+fn distortSource(pt: vec2<f32>) -> vec2<f32> {
+  let pi = 3.14159265358979323846;
+  let hw = weights[2] * 0.5;
+  let hh = weights[3] * 0.5;
+  let c = vec2<f32>(weights[0] + hw, weights[1] + hh);
+  let u = (pt.x - c.x) / hw;
+  let v = (pt.y - c.y) / hh;
+  let d = sqrt(u * u + v * v);
+  if (F.kind == 9u) {
+    if (d >= 1.0) { return pt; }
+    let t = weights[4] * pi / 180.0 * (1.0 - d) * (1.0 - d);
+    return c + vec2<f32>((u * cos(t) - v * sin(t)) * hw, (u * sin(t) + v * cos(t)) * hh);
+  }
+  if (F.kind == 10u) {
+    if (d >= 1.0 || d <= 0.0) { return pt; }
+    let f = pow(sin(pi * 0.5 * d), -weights[4]);
+    return c + vec2<f32>(u * f * hw, v * f * hh);
+  }
+  if (F.kind == 11u) {
+    if (d >= 1.0 || d <= 0.0) { return pt; }
+    let a = weights[4];
+    let e = select(1.0 / (1.0 - a), 1.0 + a, a >= 0.0);
+    let f = pow(d, e) / d;
+    return c + vec2<f32>(u * f * hw, v * f * hh);
+  }
+  if (F.kind == 12u) {
+    if (weights[5] == 0.0) {
+      var t = atan2(u, -v) / (2.0 * pi);
+      if (t < 0.0) { t = t + 1.0; }
+      return vec2<f32>(weights[0] + t * weights[2], weights[1] + d * weights[3]);
+    }
+    let t = (pt.x - weights[0]) / weights[2];
+    let r = (pt.y - weights[1]) / weights[3];
+    let a = t * 2.0 * pi;
+    return vec2<f32>(c.x + r * sin(a) * hw, c.y - r * cos(a) * hh);
+  }
+  let lambda = max(1.0, weights[5]);
+  let amp = weights[4] * lambda * 0.25;
+  return vec2<f32>(pt.x + amp * sin(2.0 * pi * pt.y / lambda), pt.y + amp * sin(2.0 * pi * pt.x / lambda));
+}
+
 // The loaded (premultiplied) layer at q (clamped) as straight 8-bit levels.
 fn straight8(q: vec2<i32>) -> vec3<f32> {
   let v = blurTexel(q);
@@ -1195,6 +1242,28 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
       noisy[c] = clamp(floor(o[c] + n + 0.5), 0.0, 255.0);
     }
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
+    return;
+  }
+  if (F.kind >= 9u && F.kind <= 13u) {
+    // Distort: the worker's inverse map in document pixels, bilinear on the layer.
+    let n = f32(1u << F.outLevel);
+    let d = (vec2<f32>(p) + vec2<f32>(0.5)) * n;
+    let s = distortSource(d) / n - vec2<f32>(0.5);
+    let lim = vec2<i32>(ceil(vec2<f32>(weights[6], weights[7]) / n)) - vec2<i32>(1);
+    let f = floor(s);
+    let w = s - f;
+    let q = vec2<i32>(f);
+    let a00 = premul(layerAt(F.slot, F.outLevel, clamp(q, vec2<i32>(0), lim)));
+    let a10 = premul(layerAt(F.slot, F.outLevel, clamp(q + vec2<i32>(1, 0), vec2<i32>(0), lim)));
+    let a01 = premul(layerAt(F.slot, F.outLevel, clamp(q + vec2<i32>(0, 1), vec2<i32>(0), lim)));
+    let a11 = premul(layerAt(F.slot, F.outLevel, clamp(q + vec2<i32>(1, 1), vec2<i32>(0), lim)));
+    let top = a00 + (a10 - a00) * w.x;
+    let bottom = a01 + (a11 - a01) * w.x;
+    let acc2 = top + (bottom - top) * w.y;
+    var rgb2 = vec3<f32>(0.0);
+    if (acc2.a > 0.0) { rgb2 = min(acc2.rgb / acc2.a, vec3<f32>(1.0)); }
+    let a2 = floor(clamp(acc2.a, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(quantize(rgb2) / 255.0, a2), vec4<f32>(0.0), a2 == 0.0));
     return;
   }
   if (F.kind == 7u || F.kind == 8u) {

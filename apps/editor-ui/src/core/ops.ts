@@ -140,6 +140,10 @@ export interface OpArgs {
     | { readonly kind: 'minimum' | 'maximum'; readonly radius: number }
     | { readonly kind: 'emboss'; readonly angle: number; readonly height: number; readonly amount: number }
     | { readonly kind: 'find_edges' }
+    | { readonly kind: 'twirl'; readonly angle: number }
+    | { readonly kind: 'pinch' | 'spherize'; readonly amount: number }
+    | { readonly kind: 'polar'; readonly mode: 'rect_to_polar' | 'polar_to_rect' }
+    | { readonly kind: 'ripple'; readonly amount: number; readonly wavelength: number }
     | { readonly kind: 'add_noise'; readonly amount: number; readonly distribution: 'uniform' | 'gaussian'; readonly monochromatic: boolean; readonly seed: number }
   'mask.add': { readonly from: 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse' }
   'mask.delete': Empty

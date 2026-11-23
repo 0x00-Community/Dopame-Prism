@@ -293,6 +293,17 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Motion Blur…', run: () => store.set({ dialog: 'motionBlur' }), disabled: !hasDoc },
           ],
         },
+        {
+          label: 'Distort',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Pinch…', run: () => store.set({ dialog: 'pinch' }), disabled: !hasDoc },
+            { label: 'Polar Coordinates…', run: () => store.set({ dialog: 'polar' }), disabled: !hasDoc },
+            { label: 'Ripple…', run: () => store.set({ dialog: 'ripple' }), disabled: !hasDoc },
+            { label: 'Spherize…', run: () => store.set({ dialog: 'spherize' }), disabled: !hasDoc },
+            { label: 'Twirl…', run: () => store.set({ dialog: 'twirl' }), disabled: !hasDoc },
+          ],
+        },
         { label: 'Noise', disabled: !hasDoc, items: [{ label: 'Add Noise…', run: () => store.set({ dialog: 'addNoise' }), disabled: !hasDoc }] },
         { label: 'Sharpen', disabled: !hasDoc, items: [{ label: 'Unsharp Mask…', run: () => store.set({ dialog: 'unsharpMask' }), disabled: !hasDoc }] },
         {

@@ -22,7 +22,12 @@ enum class FilterKind : std::uint8_t {
   Minimum,
   Maximum,
   Emboss,
-  FindEdges
+  FindEdges,
+  Twirl,
+  Pinch,
+  Spherize,
+  Polar,
+  Ripple
 };
 
 struct FilterParams {
@@ -41,7 +46,15 @@ struct FilterParams {
   int distance = 10;
   // Emboss: the light's `angle`, `distance` is the Height and `amount` the Amount
   // (1 = 100 %); Minimum / Maximum use round(radius).
+  // Distort (over `box`, the selection's bounds or the canvas): Twirl `angle`
+  // (degrees); Pinch / Spherize `amount` (-1..1); Polar `distance` 0 rectangular to
+  // polar, 1 polar to rectangular; Ripple `amount` (0..2) and `distance` (wavelength).
+  IRect box;
 };
+
+// Where Distort's output pixel centre (px, py) samples the source (protocol §5.11),
+// in float as the page's shader computes it.
+void distort_source(const FilterParams &params, float px, float py, float &sx, float &sy);
 
 // Emboss's sample offset: (round(h cos a), round(-h sin a)) with h the Height.
 std::pair<int, int> emboss_offset(double angle, int height);
