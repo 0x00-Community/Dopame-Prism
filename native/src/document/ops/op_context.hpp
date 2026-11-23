@@ -98,6 +98,8 @@ std::vector<CompositeLayer> composite_layers(const DocState &state);
 double finite_coordinate(const Json &value, const char *key);
 
 void add_layer_ops(OpTable &table);
+void add_layer_tree_ops(OpTable &table);
+void add_layer_merge_ops(OpTable &table);
 void add_paint_ops(OpTable &table);
 void add_geometry_ops(OpTable &table);
 void add_selection_ops(OpTable &table);

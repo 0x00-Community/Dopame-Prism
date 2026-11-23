@@ -13,9 +13,13 @@
 #include <algorithm>
 #include <unordered_map>
 
+#include "layer_ops_internal.hpp"
+
 namespace editor {
 
 namespace ops {
+
+using namespace layer_internal;
 
 namespace {
 
@@ -63,12 +67,6 @@ void op_adjustment_update(OpContext &c, const Json &op, const Json &args) {
   }
   layer.adjust = params;
   ++layer.adjust_version;
-}
-
-void forget(OpContext &c, const std::string &id) {
-  c.rects.erase(id);
-  c.mask_rects.erase(id);
-  c.touched.erase(id);
 }
 
 void op_layer_delete(OpContext &c, const Json &op) {
@@ -152,131 +150,6 @@ void op_layer_via_copy(OpContext &c, const Json &op, const Json &args) {
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx + 1), std::move(layer));
 }
 
-void op_layer_reorder(OpContext &c, const Json &op, const Json &args) {
-  std::size_t idx = target_index(c, op);
-  std::size_t to =
-      static_cast<std::size_t>(get_int_in(args, "index", 0, static_cast<std::int64_t>(c.state.layers.size()) - 1));
-  if (to == idx) {
-    return;
-  }
-  const std::size_t start = subtree_start(c.state, idx);
-  if (to >= start && to <= idx) {
-    return;
-  }
-  std::vector<Layer> moving(std::make_move_iterator(c.state.layers.begin() + static_cast<std::ptrdiff_t>(start)),
-                            std::make_move_iterator(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx) + 1));
-  c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(start),
-                       c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx) + 1);
-  std::size_t at = to > idx ? to - moving.size() + 1 : to;
-  at = std::min(at, c.state.layers.size());
-  moving.back().parent = parent_for_insert(c.state, at);
-  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(at),
-                        std::make_move_iterator(moving.begin()), std::make_move_iterator(moving.end()));
-}
-
-void op_layer_move(OpContext &c, const Json &op, const Json &args) {
-  std::size_t idx = target_index(c, op);
-  std::string parent;
-  if (has_field(args, "parent") && !args["parent"].is_null()) {
-    parent = get_string(args, "parent");
-    int p = find_layer(c.state, parent);
-    if (p < 0 || !c.state.layers[static_cast<std::size_t>(p)].group) {
-      fail(StatusCode::InvalidArgument, "parent " + parent + " is not a layer group");
-    }
-    const LayerIndex index = index_layers(c.state);
-    if (parent == c.state.layers[idx].id ||
-        has_ancestor(c.state, index, static_cast<std::size_t>(p), c.state.layers[idx].id)) {
-      fail(StatusCode::InvalidArgument, "a group cannot be moved into itself");
-    }
-  }
-  const std::int64_t index = get_int_in(args, "index", 0, static_cast<std::int64_t>(c.state.layers.size()));
-  move_subtree(c.state, idx, parent, static_cast<std::size_t>(index));
-}
-
-void op_layer_group(OpContext &c, const Json &op, const Json &args) {
-  std::size_t idx = target_index(c, op);
-  Layer group;
-  group.id = new_layer_id(c);
-  group.group = true;
-  group.name = get_string_or(args, "name",
-                             "Group " + std::to_string(std::count_if(c.state.layers.begin(), c.state.layers.end(),
-                                                                     [](const Layer &l) { return l.group; }) +
-                                                       1));
-  group.raster = Raster(c.state.width, c.state.height);
-  group.parent = c.state.layers[idx].parent;
-  if (!get_bool_or(args, "empty", false)) {
-    c.state.layers[idx].parent = group.id;
-  }
-  const std::string group_id = group.id;
-  const std::string target_id = c.state.layers[idx].id;
-  c.touched.insert(group.id);
-  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx + 1), std::move(group));
-  if (!has_field(args, "with")) {
-    return;
-  }
-  // Group Layers with several layers selected: the others join the new group below
-  // the target, keeping their stacking order; one inside another selected layer moves
-  // with it.
-  const Json &with = args["with"];
-  if (!with.is_array()) {
-    fail(StatusCode::InvalidArgument, "with must be an array of layer ids");
-  }
-  std::vector<std::string> ids;
-  for (const Json &v : with) {
-    if (!v.is_string()) {
-      fail(StatusCode::InvalidArgument, "with must be an array of layer ids");
-    }
-    const std::string id = v.get<std::string>();
-    if (find_layer(c.state, id) < 0) {
-      fail(StatusCode::NotFound, "layer " + id + " not found");
-    }
-    if (id == target_id || id == group_id) {
-      continue;
-    }
-    ids.push_back(id);
-  }
-  LayerIndex index = index_layers(c.state);
-  for (const std::string &id : ids) {
-    if (has_ancestor(c.state, index, index[target_id], id)) {
-      fail(StatusCode::InvalidArgument, "a group cannot be grouped with a layer inside it");
-    }
-  }
-  std::vector<std::string> moving;
-  for (const std::string &id : ids) {
-    bool nested = has_ancestor(c.state, index, index[id], target_id);
-    for (const std::string &other : ids) {
-      nested = nested || (other != id && has_ancestor(c.state, index, index[id], other));
-    }
-    if (!nested && std::find(moving.begin(), moving.end(), id) == moving.end()) {
-      moving.push_back(id);
-    }
-  }
-  std::sort(moving.begin(), moving.end(),
-            [&](const std::string &a, const std::string &b) { return index[a] > index[b]; });
-  for (const std::string &id : moving) {
-    const int at = find_layer(c.state, id);
-    c.touched.insert(id);
-    move_subtree(c.state, static_cast<std::size_t>(at), group_id, 0);
-  }
-}
-
-void op_layer_ungroup(OpContext &c, const Json &op) {
-  std::size_t idx = target_index(c, op);
-  Layer &group = c.state.layers[idx];
-  if (!group.group) {
-    fail(StatusCode::InvalidArgument, "layer " + group.id + " is not a layer group");
-  }
-  const std::string id = group.id;
-  const std::string parent = group.parent;
-  for (Layer &l : c.state.layers) {
-    if (l.parent == id) {
-      l.parent = parent;
-    }
-  }
-  forget(c, id);
-  c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
-}
-
 void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   const std::int64_t dx = get_int(args, "dx");
@@ -286,267 +159,6 @@ void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   for (std::size_t i = subtree_start(c.state, idx); i <= idx; ++i) {
     if (!c.state.layers[i].group || c.state.layers[i].mask) {
       translate_layer(c, i, dx, dy);
-    }
-  }
-}
-
-void op_layer_merge_down(OpContext &c, const Json &op) {
-  std::size_t idx = target_index(c, op);
-  if (idx == 0) {
-    fail(StatusCode::InvalidArgument, "the bottom layer has no layer below");
-  }
-  if (c.state.layers[idx].group || c.state.layers[idx - 1].group ||
-      c.state.layers[idx - 1].parent != c.state.layers[idx].parent) {
-    fail(StatusCode::Unsupported, "merging layer groups is not supported yet");
-  }
-  if (c.state.layers[idx].adjust || c.state.layers[idx - 1].adjust) {
-    fail(StatusCode::Unsupported, "merging adjustment layers is not supported yet");
-  }
-  require_unlocked(c, idx);
-  if (layer_locked(c, idx - 1, kLockPixels)) {
-    fail(StatusCode::InvalidArgument, "the layer below has its pixels locked");
-  }
-  if (c.state.layers[idx - 1].style && c.state.layers[idx - 1].style->any_enabled()) {
-    fail(StatusCode::Unsupported, "merging into a layer with a layer style is not supported yet");
-  }
-  // The upper layer's effects are baked in (shadow, recoloured pixels, stroke), so
-  // they must reflect its pixels as of this op, not the start of the transaction.
-  refresh_effects(c.state, c.pool);
-  Layer &upper = c.state.layers[idx];
-  Layer &lower = c.state.layers[idx - 1];
-  c.touched.insert(lower.id);
-  lower.text.reset();
-  if (lower.fill_layer) {
-    lower.fill_layer.reset();
-    ++lower.fill_layer_version;
-  }
-  if (lower.shape) {
-    lower.shape.reset();
-    ++lower.shape_version;
-  }
-  IRect rect;
-  // Merging a clipped layer into its base applies the clip (protocol §6.3): the merge
-  // runs as over an opaque base and the base keeps its alpha (source-atop).
-  const bool atop = upper.clipped && !lower.clipped;
-  const IRect base_rect = lower.raster.bounds();
-  std::vector<std::uint8_t> base_alpha;
-  if (atop && !base_rect.empty()) {
-    const std::size_t stride = static_cast<std::size_t>(base_rect.w) * 4;
-    std::vector<std::uint8_t> px(stride * static_cast<std::size_t>(base_rect.h));
-    read_pixels(lower.raster, base_rect, px.data(), stride, c.pool);
-    base_alpha.resize(px.size() / 4);
-    for (std::size_t i = 0; i < base_alpha.size(); ++i) {
-      base_alpha[i] = px[i * 4 + 3];
-      px[i * 4 + 3] = px[i * 4 + 3] > 0 ? 255 : 0;
-    }
-    write_pixels(lower.raster, base_rect.x, base_rect.y, px.data(), base_rect.w, base_rect.h, stride, c.pool);
-  }
-  if (upper.visible && upper.opacity > 0.0 && (!atop || !base_rect.empty())) {
-    const LayerMask *mask = upper.mask && upper.mask->enabled ? &*upper.mask : nullptr;
-    const LayerEffects *fx = upper.effects.get();
-    const float o = static_cast<float>(upper.opacity);
-    if (fx && fx->has_shadow) {
-      rect = unite(rect, merge_onto(lower.raster, fx->shadow, o * static_cast<float>(upper.style->shadow.opacity),
-                                    upper.style->shadow.mode, c.pool, nullptr, 255));
-    }
-    if (fx && fx->has_glow) {
-      rect = unite(rect, merge_onto(lower.raster, fx->glow, o * static_cast<float>(upper.style->glow.opacity),
-                                    upper.style->glow.mode, c.pool, nullptr, 255));
-    }
-    rect = unite(rect, merge_onto(lower.raster, fx && fx->has_fill ? fx->fill : upper.raster,
-                                  o * static_cast<float>(upper.fill), upper.blend, c.pool,
-                                  mask ? mask->grid.get() : nullptr, mask ? mask->value : 255));
-    if (fx && fx->has_satin) {
-      rect = unite(rect, merge_onto(lower.raster, fx->satin, o * static_cast<float>(upper.style->satin.opacity),
-                                    upper.style->satin.mode, c.pool, nullptr, 255));
-    }
-    if (fx && fx->has_inner_glow) {
-      rect =
-          unite(rect, merge_onto(lower.raster, fx->inner_glow, o * static_cast<float>(upper.style->inner_glow.opacity),
-                                 upper.style->inner_glow.mode, c.pool, nullptr, 255));
-    }
-    if (fx && fx->has_inner) {
-      rect = unite(rect, merge_onto(lower.raster, fx->inner, o * static_cast<float>(upper.style->inner.opacity),
-                                    upper.style->inner.mode, c.pool, nullptr, 255));
-    }
-    if (fx && fx->has_bevel) {
-      rect = unite(rect,
-                   merge_onto(lower.raster, fx->bevel_shadow, o * static_cast<float>(upper.style->bevel.shadow_opacity),
-                              upper.style->bevel.shadow_mode, c.pool, nullptr, 255));
-      rect = unite(rect, merge_onto(lower.raster, fx->bevel_highlight,
-                                    o * static_cast<float>(upper.style->bevel.highlight_opacity),
-                                    upper.style->bevel.highlight_mode, c.pool, nullptr, 255));
-    }
-    if (fx && fx->has_stroke) {
-      rect = unite(rect, merge_onto(lower.raster, fx->stroke, o * static_cast<float>(upper.style->stroke.opacity),
-                                    upper.style->stroke.mode, c.pool, nullptr, 255));
-    }
-  }
-  if (atop) {
-    // Back to the base's own alpha: nothing outside it, its coverage at its edges.
-    const IRect all = unite(rect, base_rect);
-    if (!all.empty()) {
-      const std::size_t stride = static_cast<std::size_t>(all.w) * 4;
-      std::vector<std::uint8_t> px(stride * static_cast<std::size_t>(all.h));
-      read_pixels(lower.raster, all, px.data(), stride, c.pool);
-      for (int y = 0; y < all.h; ++y) {
-        for (int x = 0; x < all.w; ++x) {
-          const int bx = all.x + x - base_rect.x;
-          const int by = all.y + y - base_rect.y;
-          const bool in = bx >= 0 && by >= 0 && bx < base_rect.w && by < base_rect.h;
-          const std::uint8_t a =
-              in ? base_alpha[static_cast<std::size_t>(by) * static_cast<std::size_t>(base_rect.w) + bx] : 0;
-          std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * all.w + x) * 4;
-          if (a == 0) {
-            p[0] = p[1] = p[2] = p[3] = 0;
-          } else {
-            p[3] = a;
-          }
-        }
-      }
-      write_pixels(lower.raster, all.x, all.y, px.data(), all.w, all.h, stride, c.pool);
-      rect = all;
-    }
-  }
-  add_rect(c, lower.id, rect);
-  std::string id = upper.id;
-  c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx));
-  forget(c, id);
-}
-
-// Layer > Merge Layers (several selected) / Merge Visible / Flatten Image: the target
-// (the topmost) and the `with` layers, composited by themselves over transparent (or
-// over `background`), become one raster layer in the target's place; the others go.
-void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
-  const std::size_t idx = target_index(c, op);
-  std::vector<std::string> chosen{c.state.layers[idx].id};
-  if (has_field(args, "with")) {
-    const Json &with = args["with"];
-    if (!with.is_array()) {
-      fail(StatusCode::InvalidArgument, "with must be an array of layer ids");
-    }
-    for (const Json &v : with) {
-      if (!v.is_string() || find_layer(c.state, v.get<std::string>()) < 0) {
-        fail(StatusCode::NotFound, "layer " + (v.is_string() ? v.get<std::string>() : v.dump()) + " not found");
-      }
-      chosen.push_back(v.get<std::string>());
-    }
-  }
-  const bool has_background = has_field(args, "background") && !args["background"].is_null();
-  Rgba8 background{};
-  if (has_background) {
-    background = parse_color(args["background"], 3, "background");
-    background[3] = 255;
-  }
-  // Layer > Merge Group (a group alone): the children are composited by themselves and
-  // the group's opacity, blend mode and mask stay on the result, so it looks the same.
-  const bool merge_group = !has_field(args, "with") && !has_background && c.state.layers[idx].group;
-  refresh_effects(c.state, c.pool);
-  // Everything chosen, with the contents of chosen groups.
-  LayerIndex index = index_layers(c.state);
-  std::vector<bool> in(c.state.layers.size(), false);
-  for (const std::string &id : chosen) {
-    const std::size_t i = index[id];
-    for (std::size_t k = subtree_start(c.state, i); k <= i; ++k) {
-      in[k] = true;
-    }
-  }
-  for (std::size_t i = 0; i < in.size(); ++i) {
-    if (in[i] && locked(c.state.layers[i], kLockAll)) {
-      fail(StatusCode::InvalidArgument, "layer " + c.state.layers[i].id + " is locked");
-    }
-  }
-  for (std::size_t i = 0; i < in.size(); ++i) {
-    if (in[i] && i > idx && !has_ancestor(c.state, index, idx, c.state.layers[i].id)) {
-      fail(StatusCode::InvalidArgument, "the target must be the topmost of the layers to merge");
-    }
-  }
-  DocState sub;
-  sub.width = c.state.width;
-  sub.height = c.state.height;
-  for (std::size_t i = 0; i < in.size(); ++i) {
-    if (!in[i] || (merge_group && i == idx)) {
-      continue;
-    }
-    Layer l = c.state.layers[i];
-    auto p = l.parent.empty() ? index.end() : index.find(l.parent);
-    if (p != index.end() && (!in[p->second] || (merge_group && p->second == idx))) {
-      l.parent.clear();
-    }
-    sub.layers.push_back(std::move(l));
-  }
-  const IRect canvas = canvas_of(c.state);
-  IRect bounds = has_background ? canvas : IRect{};
-  for (const CompositeLayer &cl : composite_program(sub)) {
-    if (cl.op == CompositeOp::Layer && cl.raster) {
-      bounds = unite(bounds, cl.raster->bounds());
-    }
-  }
-  Raster merged(c.state.width, c.state.height);
-  bounds = intersect(bounds, canvas);
-  if (!bounds.empty()) {
-    const std::size_t stride = static_cast<std::size_t>(bounds.w) * 4;
-    std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(bounds.h));
-    composite_region(composite_program(sub), bounds, rgba.data(), stride, c.pool);
-    if (has_background) {
-      for (std::size_t i = 0; i < rgba.size(); i += 4) {
-        const float a = rgba[i + 3] / 255.0f;
-        for (int ch = 0; ch < 3; ++ch) {
-          rgba[i + ch] = static_cast<std::uint8_t>(std::lround(rgba[i + ch] * a + background[ch] * (1.0f - a)));
-        }
-        rgba[i + 3] = 255;
-      }
-    }
-    write_pixels(merged, bounds.x, bounds.y, rgba.data(), bounds.w, bounds.h, stride, c.pool);
-  }
-  // The target becomes a plain raster layer; the rest of the chosen layers go.
-  Layer &target = c.state.layers[idx];
-  const std::string target_id = target.id;
-  const bool was_pass_through = target.pass_through;
-  target.raster = std::move(merged);
-  target.group = false;
-  target.pass_through = true;
-  target.fill = 1.0;
-  if (merge_group) {
-    if (was_pass_through) {
-      target.blend = BlendMode::Normal;
-    }
-  } else {
-    target.visible = true;
-    target.opacity = 1.0;
-    target.blend = BlendMode::Normal;
-    target.mask.reset();
-  }
-  target.text.reset();
-  target.adjust.reset();
-  target.style.reset();
-  ++target.style_version;
-  target.effects.reset();
-  if (target.fill_layer) {
-    target.fill_layer.reset();
-    ++target.fill_layer_version;
-  }
-  if (target.shape) {
-    target.shape.reset();
-    ++target.shape_version;
-  }
-  if (has_field(args, "name")) {
-    target.name = get_string(args, "name");
-  }
-  c.rects[target_id] = canvas;
-  c.mask_rects[target_id] = canvas;
-  c.touched.insert(target_id);
-  std::vector<std::string> gone;
-  for (std::size_t i = 0; i < in.size(); ++i) {
-    if (in[i] && i != idx) {
-      gone.push_back(c.state.layers[i].id);
-    }
-  }
-  for (const std::string &id : gone) {
-    const int at = find_layer(c.state, id);
-    if (at >= 0) {
-      c.state.layers.erase(c.state.layers.begin() + at);
-      forget(c, id);
     }
   }
 }
@@ -710,20 +322,14 @@ void add_layer_ops(OpTable &table) {
           {"layer.via_copy", op_layer_via_copy, false},
           {"layer.delete", [](OpContext &c, const Json &op, const Json &) { op_layer_delete(c, op); }, false},
           {"layer.duplicate", op_layer_duplicate, false},
-          {"layer.reorder", op_layer_reorder, false},
           {"layer.translate", op_layer_translate, false},
-          {"layer.merge_down", [](OpContext &c, const Json &op, const Json &) { op_layer_merge_down(c, op); }, false},
           {"adjustment.create", [](OpContext &c, const Json &, const Json &args) { op_adjustment_create(c, args); },
            false},
           {"adjustment.update", op_adjustment_update, false},
-          {"layer.move", op_layer_move, false},
-          {"layer.group", op_layer_group, false},
-          {"layer.ungroup", [](OpContext &c, const Json &op, const Json &) { op_layer_ungroup(c, op); }, false},
           {"layer.style.set", op_layer_style_set, false},
           {"layer.fill.set", op_layer_fill_set, false},
           {"layer.rename", op_layer_rename, false},
           {"layer.opacity.set", op_layer_opacity_set, false},
-          {"layer.merge", op_layer_merge, false},
           {"layer.clip.set", op_layer_clip_set, false},
           {"history.fade", op_history_fade, false},
           {"layer.locks.set", op_layer_locks_set, false},

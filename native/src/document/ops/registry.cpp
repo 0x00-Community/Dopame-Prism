@@ -23,6 +23,8 @@ struct Registry {
 
   Registry() {
     ops::add_layer_ops(table);
+    ops::add_layer_tree_ops(table);
+    ops::add_layer_merge_ops(table);
     ops::add_paint_ops(table);
     ops::add_geometry_ops(table);
     ops::add_selection_ops(table);
