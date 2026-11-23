@@ -6,11 +6,13 @@
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <new>
 
 #define STBI_WRITE_NO_STDIO
@@ -52,6 +54,124 @@ ByteBuffer take(StbSink &sink) {
   return std::move(sink.out);
 }
 
+}
+
+namespace {
+
+std::uint32_t chunk_crc(const std::uint8_t *data, std::size_t len) {
+  static const auto table = [] {
+    std::array<std::uint32_t, 256> t{};
+    for (std::uint32_t n = 0; n < 256; ++n) {
+      std::uint32_t c = n;
+      for (int k = 0; k < 8; ++k) {
+        c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+      }
+      t[n] = c;
+    }
+    return t;
+  }();
+  std::uint32_t c = 0xFFFFFFFFu;
+  for (std::size_t i = 0; i < len; ++i) {
+    c = table[(c ^ data[i]) & 0xFF] ^ (c >> 8);
+  }
+  return c ^ 0xFFFFFFFFu;
+}
+
+ByteBuffer iccp_chunk(const std::vector<std::uint8_t> &icc, const std::string &name) {
+  std::string label = name.substr(0, 79);
+  for (char &ch : label) {
+    if (static_cast<unsigned char>(ch) < 32 || static_cast<unsigned char>(ch) > 126) {
+      ch = '_';
+    }
+  }
+  if (label.empty()) {
+    label = "ICC profile";
+  }
+  int zlen = 0;
+  std::vector<std::uint8_t> copy = icc;
+  unsigned char *z = stbi_zlib_compress(copy.data(), static_cast<int>(copy.size()), &zlen, 8);
+  ByteBuffer chunk;
+  if (!z) {
+    return chunk;
+  }
+  const std::size_t len = label.size() + 2 + static_cast<std::size_t>(zlen);
+  chunk.resize(12 + len);
+  store_be32(chunk.data(), static_cast<std::uint32_t>(len));
+  std::memcpy(chunk.data() + 4, "iCCP", 4);
+  std::memcpy(chunk.data() + 8, label.data(), label.size());
+  chunk[8 + label.size()] = 0;
+  chunk[9 + label.size()] = 0;
+  std::memcpy(chunk.data() + 10 + label.size(), z, static_cast<std::size_t>(zlen));
+  STBIW_FREE(z);
+  store_be32(chunk.data() + 8 + len, chunk_crc(chunk.data() + 4, len + 4));
+  return chunk;
+}
+
+}
+
+ByteSink with_png_icc(const ByteSink &sink, const std::vector<std::uint8_t> &icc, const std::string &name) {
+  if (icc.empty()) {
+    return sink;
+  }
+  constexpr std::size_t kHead = 8 + 25;
+  struct State {
+    ByteBuffer head;
+    ByteBuffer chunk;
+    bool done = false;
+  };
+  auto state = std::make_shared<State>();
+  state->chunk = iccp_chunk(icc, name);
+  return [sink, state](const std::uint8_t *data, std::size_t size) {
+    if (state->done) {
+      sink(data, size);
+      return;
+    }
+    const std::size_t need = kHead - state->head.size();
+    const std::size_t take = std::min(need, size);
+    state->head.insert(state->head.end(), data, data + take);
+    if (state->head.size() < kHead) {
+      return;
+    }
+    state->done = true;
+    sink(state->head.data(), state->head.size());
+    sink(state->chunk.data(), state->chunk.size());
+    if (size > take) {
+      sink(data + take, size - take);
+    }
+  };
+}
+
+ByteBuffer jpeg_with_icc(const ByteBuffer &jpeg, const std::vector<std::uint8_t> &icc) {
+  if (icc.empty() || jpeg.size() < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8) {
+    return jpeg;
+  }
+  std::size_t at = 2;
+  if (jpeg.size() > 6 && jpeg[2] == 0xFF && jpeg[3] == 0xE0) {
+    at = 4 + load_be16(jpeg.data() + 4);
+  }
+  constexpr std::size_t kMaxPart = 65519;
+  const std::size_t count = (icc.size() + kMaxPart - 1) / kMaxPart;
+  if (count > 255) {
+    return jpeg;
+  }
+  ByteBuffer out(jpeg.begin(), jpeg.begin() + static_cast<std::ptrdiff_t>(at));
+  static const char kTag[12] = {'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0};
+  for (std::size_t i = 0; i < count; ++i) {
+    const std::size_t from = i * kMaxPart;
+    const std::size_t n = std::min(kMaxPart, icc.size() - from);
+    const std::size_t len = 2 + 12 + 2 + n;
+    const std::size_t base = out.size();
+    out.resize(base + 2 + len);
+    out[base] = 0xFF;
+    out[base + 1] = 0xE2;
+    store_be16(out.data() + base + 2, static_cast<std::uint16_t>(len));
+    std::memcpy(out.data() + base + 4, kTag, 12);
+    out[base + 16] = static_cast<std::uint8_t>(i + 1);
+    out[base + 17] = static_cast<std::uint8_t>(count);
+    std::memcpy(out.data() + base + 18, icc.data() + from, n);
+  }
+  out.insert(out.end(), jpeg.begin() + static_cast<std::ptrdiff_t>(at), jpeg.end());
+  return out;
 }
 
 bool png_signature(const std::uint8_t *data, std::size_t size) {

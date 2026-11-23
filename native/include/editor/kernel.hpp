@@ -31,6 +31,7 @@ public:
   Reply duplicate_document(const Json &payload);
   Reply open_png(const Json &payload, const std::vector<std::uint8_t> &binary);
   Reply open_asset(const Json &payload);
+  Reply asset_profile(const Json &payload);
   Reply snapshot(const Json &payload);
   Reply close_document(const Json &payload);
   Reply export_png(const Json &payload);

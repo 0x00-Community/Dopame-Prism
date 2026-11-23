@@ -48,5 +48,7 @@ using ByteSink = std::function<void(const std::uint8_t *data, std::size_t size)>
 
 bool encode_png_bands(int width, int height, const BandSource &source, const ByteSink &sink, ThreadPool *pool,
                       int level = kPngDefaultLevel, std::size_t band_bytes = std::size_t{16} << 20);
+ByteSink with_png_icc(const ByteSink &sink, const std::vector<std::uint8_t> &icc, const std::string &name);
+ByteBuffer jpeg_with_icc(const ByteBuffer &jpeg, const std::vector<std::uint8_t> &icc);
 ByteBuffer encode_png_stb(const std::uint8_t *rgba, int width, int height, std::size_t stride);
 }

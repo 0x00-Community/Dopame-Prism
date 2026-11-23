@@ -2,6 +2,7 @@
 
 #include "editor/adjust.hpp"
 #include "editor/blend.hpp"
+#include "editor/color_profile.hpp"
 #include "editor/fill_layer.hpp"
 #include "editor/geometry.hpp"
 #include "editor/layer_mask.hpp"
@@ -78,6 +79,7 @@ struct DocState {
   SelectionPtr last_selection;
   std::vector<AlphaChannel> channels;
   std::vector<PathItem> paths;
+  ProfilePtr profile;
 };
 
 inline std::string channel_key(const std::string &id) { return "#" + id; }
@@ -138,6 +140,12 @@ struct TileChange {
 
 int find_layer(const DocState &state, const std::string &id);
 bool canvas_changed(const DocState &from, const DocState &to);
+bool profile_changed(const DocState &from, const DocState &to);
+Json profile_json(const ColorProfile *profile);
+Json profile_record(const DocState &state);
+ProfilePtr profile_from_record(const Json &record);
+std::string hex_encode(const std::vector<std::uint8_t> &bytes);
+std::vector<std::uint8_t> hex_decode(const std::string &hex);
 const DocState &history_state(const Document &doc, std::int64_t step);
 Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
                      const PixelRects &mask_rects, const TouchedSet &touched);

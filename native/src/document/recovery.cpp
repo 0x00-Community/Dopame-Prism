@@ -45,6 +45,7 @@ struct Replay {
   TileMap selection_tiles;
   Json channels = Json::array();
   Json paths = Json::array();
+  Json profile;
   std::size_t records = 0;
   std::uint64_t valid_bytes = 0;
 };
@@ -99,10 +100,14 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.nodes = snap.at("nodes");
         r.channels = snap.value("channels", Json::array());
         r.paths = snap.value("paths", Json::array());
+        r.profile = nullptr;
         r.layers.clear();
         r.masks.clear();
         r.selection = false;
         r.selection_tiles.clear();
+      }
+      if (rec.contains("profile")) {
+        r.profile = rec.at("profile");
       }
       if (rec.contains("canvas")) {
         r.width = rec.at("canvas").at("width").get<int>();
@@ -260,6 +265,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   DocState state;
   state.width = r.width;
   state.height = r.height;
+  state.profile = profile_from_record(r.profile);
   std::uint64_t clock = 0;
   for (const Json &node : r.nodes) {
     Layer layer;

@@ -1,5 +1,7 @@
 #include "editor/kernel.hpp"
 
+#include "editor/color_profile.hpp"
+
 #include "editor/args.hpp"
 #include "editor/frame.hpp"
 #include "editor/image_codec.hpp"
@@ -145,6 +147,10 @@ Reply Kernel::composite_read(const Json &payload) {
       }
     }
     composite_region(layers, rect, blob.bytes(), stride, pool_);
+  }
+  if (get_bool_or(payload, "to_srgb", false) && doc.state.profile) {
+    transform_rgba(ColorTransform(*doc.state.profile, *srgb_profile()), blob.bytes(),
+                   static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h), &pool_);
   }
   Json result = read_result(rect);
   result["level"] = level;

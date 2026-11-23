@@ -16,6 +16,7 @@ find_package(ZLIB)
 add_compile_options(-Wall -Wextra -Werror -ffp-contract=off)
 
 add_library(editor_base STATIC
+  src/base/color_profile.cpp
   src/base/mapped_file.cpp
   src/base/memory.cpp
   src/base/sha256.cpp
@@ -33,6 +34,7 @@ add_library(editor_ops STATIC
   src/operators/adjust.cpp
   src/operators/adjust_auto.cpp
   src/operators/blend.cpp
+  src/operators/color_convert.cpp
   src/operators/brush.cpp
   src/operators/brush_heal.cpp
   src/operators/brush_smudge.cpp
@@ -104,6 +106,7 @@ add_library(editor_document STATIC
   src/document/style_args.cpp
   src/document/transaction.cpp
   src/document/ops/channel_ops.cpp
+  src/document/ops/color_ops.cpp
   src/document/ops/geometry_ops.cpp
   src/document/ops/layer_merge_ops.cpp
   src/document/ops/layer_ops.cpp
@@ -144,6 +147,8 @@ enable_testing()
 add_executable(editor_tests
   tests/test_main.cpp
   tests/test_sha256.cpp
+  tests/test_color.cpp
+  tests/test_color_service.cpp
   tests/test_tiles.cpp
   tests/test_brush.cpp
   tests/test_blend.cpp

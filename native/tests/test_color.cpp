@@ -1,0 +1,167 @@
+#include "harness.hpp"
+
+#include "editor/color_profile.hpp"
+
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+
+using namespace editor;
+
+namespace {
+
+std::vector<std::uint8_t> read_file(const char *path) {
+  std::ifstream in(path, std::ios::binary);
+  return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(in), {});
+}
+
+int max_diff(const std::array<std::uint8_t, 3> &a, const std::array<std::uint8_t, 3> &b) {
+  int d = 0;
+  for (int i = 0; i < 3; ++i) {
+    d = std::max(d, std::abs(a[static_cast<std::size_t>(i)] - b[static_cast<std::size_t>(i)]));
+  }
+  return d;
+}
+
+}
+
+TEST(icc_builtin_profiles_round_trip_through_the_parser) {
+  for (const std::string &key : builtin_profile_keys()) {
+    ProfilePtr p = builtin_profile(key);
+    CHECK(p != nullptr);
+    if (!p) {
+      continue;
+    }
+    std::string reason;
+    ColorProfile again;
+    CHECK(parse_icc(p->icc.data(), p->icc.size(), again, reason) == IccResult::Ok);
+    CHECK_EQ(again.name, p->name);
+    CHECK(same_color(again, *p));
+    CHECK_EQ(p->hash.size(), std::size_t{64});
+  }
+  CHECK_EQ(builtin_profile("display-p3")->name, std::string("Display P3"));
+  CHECK(builtin_profile("nope") == nullptr);
+}
+
+TEST(icc_srgb_colorants_match_the_published_d50_values) {
+  const ColorProfile &s = *srgb_profile();
+  CHECK_NEAR(s.to_pcs[0], 0.4361, 2e-4);
+  CHECK_NEAR(s.to_pcs[3], 0.2225, 2e-4);
+  CHECK_NEAR(s.to_pcs[1], 0.3851, 2e-4);
+  CHECK_NEAR(s.to_pcs[4], 0.7169, 2e-4);
+  CHECK_NEAR(s.to_pcs[2], 0.1431, 2e-4);
+  CHECK_NEAR(s.to_pcs[8], 0.7141, 2e-4);
+  CHECK(is_srgb(&s));
+  CHECK(is_srgb(nullptr));
+  CHECK(!is_srgb(builtin_profile("adobe-rgb").get()));
+}
+
+TEST(icc_transform_srgb_to_display_p3_and_back) {
+  const ColorTransform to_p3(*srgb_profile(), *builtin_profile("display-p3"));
+  const ColorTransform back(*builtin_profile("display-p3"), *srgb_profile());
+  CHECK(!to_p3.identity());
+  const auto red = to_p3.apply(255, 0, 0);
+  CHECK_EQ(+red[0], 234);
+  CHECK_EQ(+red[1], 51);
+  CHECK_EQ(+red[2], 35);
+  CHECK_EQ(max_diff(to_p3.apply(255, 255, 255), {{255, 255, 255}}), 0);
+  CHECK_EQ(max_diff(to_p3.apply(0, 0, 0), {{0, 0, 0}}), 0);
+  const ColorProfile &src = *srgb_profile();
+  const ColorProfile &dst = *builtin_profile("display-p3");
+  Matrix3 inv{};
+  CHECK(invert(dst.to_pcs, inv));
+  const Matrix3 m = multiply(inv, src.to_pcs);
+  int worst = 0;
+  for (int r = 0; r < 256; r += 5) {
+    for (int g = 0; g < 256; g += 5) {
+      for (int b = 0; b < 256; b += 5) {
+        const double lin[3] = {src.trc[0].linear(r / 255.0), src.trc[1].linear(g / 255.0),
+                               src.trc[2].linear(b / 255.0)};
+        std::array<std::uint8_t, 3> want{};
+        for (int c = 0; c < 3; ++c) {
+          const double y = m[static_cast<std::size_t>(c * 3)] * lin[0] +
+                           m[static_cast<std::size_t>(c * 3 + 1)] * lin[1] +
+                           m[static_cast<std::size_t>(c * 3 + 2)] * lin[2];
+          int code = 0;
+          while (code < 255 && dst.trc[static_cast<std::size_t>(c)].linear((code + 0.5) / 255.0) <= y) {
+            ++code;
+          }
+          want[static_cast<std::size_t>(c)] = static_cast<std::uint8_t>(code);
+        }
+        worst = std::max(worst, max_diff(to_p3.apply(static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g),
+                                                     static_cast<std::uint8_t>(b)),
+                                         want));
+      }
+    }
+  }
+  CHECK(worst <= 1);
+  for (int v = 0; v < 256; ++v) {
+    const auto u = static_cast<std::uint8_t>(v);
+    const auto p = to_p3.apply(u, u, u);
+    CHECK(max_diff(back.apply(p[0], p[1], p[2]), {{u, u, u}}) <= 1);
+  }
+  const auto clipped = back.apply(255, 0, 0);
+  CHECK_EQ(max_diff(clipped, {{255, 0, 0}}), 0);
+}
+
+TEST(icc_identity_transform_keeps_pixels) {
+  const ColorTransform t(*srgb_profile(), *srgb_profile());
+  CHECK(t.identity());
+  std::vector<std::uint8_t> px{10, 20, 30, 255, 200, 100, 50, 0};
+  const auto copy = px;
+  transform_rgba(t, px.data(), 2, nullptr);
+  CHECK(px == copy);
+}
+
+TEST(icc_rejects_unsupported_and_malformed_profiles) {
+  std::string reason;
+  ColorProfile out;
+  const std::uint8_t junk[200] = {};
+  CHECK(parse_icc(junk, sizeof junk, out, reason) == IccResult::Malformed);
+  std::vector<std::uint8_t> p = builtin_profile("srgb")->icc;
+  p[16] = 'C';
+  p[17] = 'M';
+  p[18] = 'Y';
+  p[19] = 'K';
+  CHECK(parse_icc(p.data(), p.size(), out, reason) == IccResult::Unsupported);
+  CHECK(reason.find("CMYK") != std::string::npos);
+  std::vector<std::uint8_t> cut = builtin_profile("srgb")->icc;
+  cut.resize(cut.size() - 8);
+  CHECK(parse_icc(cut.data(), cut.size(), out, reason) == IccResult::Malformed);
+}
+
+TEST(icc_system_profiles_match_builtins_when_present) {
+  struct Pair {
+    const char *path;
+    const char *key;
+  };
+  const Pair pairs[] = {{"/System/Library/ColorSync/Profiles/sRGB Profile.icc", "srgb"},
+                        {"/System/Library/ColorSync/Profiles/Display P3.icc", "display-p3"},
+                        {"/System/Library/ColorSync/Profiles/AdobeRGB1998.icc", "adobe-rgb"}};
+  for (const Pair &pair : pairs) {
+    const auto bytes = read_file(pair.path);
+    if (bytes.empty()) {
+      continue;
+    }
+    std::string reason;
+    ProfilePtr sys = profile_from_icc(bytes.data(), bytes.size(), reason);
+    CHECK(sys != nullptr);
+    if (!sys) {
+      continue;
+    }
+    const ColorTransform t(*sys, *builtin_profile(pair.key));
+    int worst = 0;
+    for (int v = 0; v < 256; v += 5) {
+      const auto u = static_cast<std::uint8_t>(v);
+      worst = std::max(worst, max_diff(t.apply(u, static_cast<std::uint8_t>(255 - v), u),
+                                       {{u, static_cast<std::uint8_t>(255 - v), u}}));
+    }
+    CHECK(worst <= 1);
+  }
+  const auto gray = read_file("/System/Library/ColorSync/Profiles/Generic Gray Profile.icc");
+  if (!gray.empty()) {
+    std::string reason;
+    ColorProfile out;
+    CHECK(parse_icc(gray.data(), gray.size(), out, reason) == IccResult::Unsupported);
+  }
+}

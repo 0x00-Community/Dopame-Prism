@@ -96,6 +96,7 @@ void add_text_ops(OpTable &table);
 void add_shape_ops(OpTable &table);
 void add_channel_ops(OpTable &table);
 void add_path_ops(OpTable &table);
+void add_color_ops(OpTable &table);
 
 void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape);
 

@@ -2,6 +2,7 @@
 
 #include "editor/args.hpp"
 #include "editor/asset_args.hpp"
+#include "editor/color_profile.hpp"
 #include "editor/frame.hpp"
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
@@ -56,6 +57,19 @@ Reply Kernel::export_asset(const Json &payload) {
   const std::vector<CompositeLayer> layers = visible_layers(doc);
   const std::string ext = format == "png" ? ".png" : format == "psd" ? ".psd" : ".jpg";
   const std::string name = get_string_or(payload, "name", doc.name + ext);
+  const bool to_srgb = get_bool_or(payload, "convert_srgb", false) && format != "psd";
+  const ColorProfile *profile = to_srgb ? srgb_profile().get() : doc.state.profile.get();
+  const bool convert = to_srgb && !is_srgb(doc.state.profile.get());
+  const ColorTransform transform(doc.state.profile ? *doc.state.profile : *srgb_profile(), *srgb_profile());
+  const std::vector<std::uint8_t> icc =
+      get_bool_or(payload, "embed_profile", true) && profile ? profile->icc : std::vector<std::uint8_t>{};
+  auto composite_rows = [&](int y, int rows, std::uint8_t *rgba, std::size_t stride) {
+    composite_region(layers, IRect{0, y, w, rows}, rgba, stride, pool_);
+    if (convert) {
+      pool_.parallel_for(static_cast<std::size_t>(rows),
+                         [&](std::size_t r) { transform.apply_rgba(rgba + r * stride, static_cast<std::size_t>(w)); });
+    }
+  };
   AssetInfo info;
   Json report;
   if (format == "psd") {
@@ -65,12 +79,10 @@ Reply Kernel::export_asset(const Json &payload) {
     info = out.close();
   } else if (format == "png") {
     OutputAsset out(assets_, name, "image/png");
-    bool ok = encode_png_bands(
-        w, h,
-        [&](int y, int rows, std::uint8_t *rgba, std::size_t stride) {
-          composite_region(layers, IRect{0, y, w, rows}, rgba, stride, pool_);
-        },
-        [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, &pool_);
+    bool ok = encode_png_bands(w, h, composite_rows,
+                               with_png_icc([&](const std::uint8_t *data, std::size_t size) { out.append(data, size); },
+                                            icc, profile ? profile->name : std::string()),
+                               &pool_);
     if (!ok) {
       fail(StatusCode::InternalError, "png encoding failed");
     }
@@ -82,14 +94,14 @@ Reply Kernel::export_asset(const Json &payload) {
     ByteBuffer band(stride * kBand);
     for (int y = 0; y < h; y += kBand) {
       const int rows = std::min(kBand, h - y);
-      composite_region(layers, IRect{0, y, w, rows}, band.data(), stride, pool_);
+      composite_rows(y, rows, band.data(), stride);
       pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
         const std::uint8_t *src = band.data() + r * stride;
         std::uint8_t *dst = rgb.data() + (static_cast<std::size_t>(y) + r) * static_cast<std::size_t>(w) * 3;
         flatten_over_white(src, dst, w);
       });
     }
-    ByteBuffer encoded = encode_jpeg_rgb(rgb.data(), w, h, static_cast<int>(quality));
+    ByteBuffer encoded = jpeg_with_icc(encode_jpeg_rgb(rgb.data(), w, h, static_cast<int>(quality)), icc);
     if (encoded.empty()) {
       fail(StatusCode::InternalError, "jpeg encoding failed");
     }
@@ -99,6 +111,7 @@ Reply Kernel::export_asset(const Json &payload) {
   result["width"] = w;
   result["height"] = h;
   result["format"] = format;
+  result["profile"] = icc.empty() ? Json(nullptr) : Json(profile->name);
   if (!report.is_null()) {
     result["export_report"] = std::move(report);
   }

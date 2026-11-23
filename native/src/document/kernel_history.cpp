@@ -62,6 +62,9 @@ Json Kernel::step_record(const Document &doc, const char *kind, std::uint64_t re
     record["transaction"] = *transaction;
   }
   add_canvas(record, doc.state, target);
+  if (profile_changed(doc.state, target)) {
+    record["profile"] = profile_record(target);
+  }
   if (affected.selection) {
     record["selection"] = selection_record(doc.state, target);
   }

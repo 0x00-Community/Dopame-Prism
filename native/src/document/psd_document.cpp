@@ -505,6 +505,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
                         }});
   }
   std::vector<PsdResource> resources;
+  if (state.profile) {
+    resources.push_back({1039, "", state.profile->icc});
+  }
   for (std::size_t i = 0; i < state.paths.size() && i < 998; ++i) {
     const PathItem &p = state.paths[i];
     resources.push_back(
@@ -530,8 +533,11 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   if (!channels.empty()) {
     report.preserved(std::to_string(channels.size()) + " alpha channels");
   }
-  if (!resources.empty()) {
-    report.preserved(std::to_string(resources.size()) + " paths");
+  if (state.profile) {
+    report.preserved("the color profile " + state.profile->name);
+  }
+  if (state.paths.size() > 0) {
+    report.preserved(std::to_string(std::min<std::size_t>(state.paths.size(), 998)) + " paths");
   }
   return report.json();
 }

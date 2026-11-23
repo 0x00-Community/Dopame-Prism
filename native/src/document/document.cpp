@@ -86,6 +86,84 @@ bool canvas_changed(const DocState &from, const DocState &to) {
   return from.width != to.width || from.height != to.height;
 }
 
+bool profile_changed(const DocState &from, const DocState &to) {
+  if (!from.profile || !to.profile) {
+    return from.profile != to.profile;
+  }
+  return from.profile->hash != to.profile->hash;
+}
+
+std::string hex_encode(const std::vector<std::uint8_t> &bytes) {
+  static const char kDigits[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(bytes.size() * 2);
+  for (std::uint8_t b : bytes) {
+    out.push_back(kDigits[b >> 4]);
+    out.push_back(kDigits[b & 15]);
+  }
+  return out;
+}
+
+std::vector<std::uint8_t> hex_decode(const std::string &hex) {
+  auto nibble = [](char c) -> int {
+    if (c >= '0' && c <= '9') {
+      return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+      return c - 'a' + 10;
+    }
+    return -1;
+  };
+  std::vector<std::uint8_t> out;
+  out.reserve(hex.size() / 2);
+  for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
+    const int hi = nibble(hex[i]);
+    const int lo = nibble(hex[i + 1]);
+    if (hi < 0 || lo < 0) {
+      return {};
+    }
+    out.push_back(static_cast<std::uint8_t>(hi * 16 + lo));
+  }
+  return out;
+}
+
+Json profile_json(const ColorProfile *profile) {
+  const ColorProfile &p = profile ? *profile : *srgb_profile();
+  Matrix3 inv{};
+  invert(srgb_profile()->to_pcs, inv);
+  const Matrix3 to_srgb = multiply(inv, p.to_pcs);
+  Json curves = Json::array();
+  for (const ToneCurve &c : p.trc) {
+    if (c.kind == ToneCurve::Kind::Table) {
+      curves.push_back(Json{{"table", c.table}});
+    } else {
+      curves.push_back(Json{{"function", c.function}, {"params", c.params}});
+    }
+  }
+  return Json{{"name", profile ? p.name : std::string("Untagged RGB")},
+              {"hash", profile ? p.hash : std::string()},
+              {"tagged", profile != nullptr},
+              {"srgb", is_srgb(profile)},
+              {"to_srgb", to_srgb},
+              {"curves", std::move(curves)}};
+}
+
+Json profile_record(const DocState &state) {
+  if (!state.profile) {
+    return nullptr;
+  }
+  return Json{{"name", state.profile->name}, {"icc", hex_encode(state.profile->icc)}};
+}
+
+ProfilePtr profile_from_record(const Json &record) {
+  if (!record.is_object() || !record.contains("icc") || !record.at("icc").is_string()) {
+    return nullptr;
+  }
+  const std::vector<std::uint8_t> bytes = hex_decode(record.at("icc").get<std::string>());
+  std::string reason;
+  return profile_from_icc(bytes.data(), bytes.size(), reason);
+}
+
 Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
                      const PixelRects &mask_rects, const TouchedSet &touched) {
   Affected out;
@@ -351,18 +429,20 @@ Json nodes_json(const DocState &state) {
 
 Json snapshot_json(const Document &doc) {
   Json nodes = nodes_json(doc.state);
+  const bool srgb = is_srgb(doc.state.profile.get());
   return Json{{"schema_version", "1.0"},
               {"document_id", doc.id},
               {"name", doc.name},
               {"revision", doc.revision},
               {"width", doc.state.width},
               {"height", doc.state.height},
-              {"working_color_space", "srgb"},
+              {"working_color_space", srgb ? "srgb" : "profile"},
               {"color",
-               {{"transfer", "srgb"},
+               {{"transfer", srgb ? "srgb" : "icc"},
                 {"alpha_mode", "straight"},
                 {"pixel_format", "rgba8"},
-                {"blend_space", "srgb-nonlinear"}}},
+                {"blend_space", srgb ? "srgb-nonlinear" : "document-nonlinear"},
+                {"profile", profile_json(doc.state.profile.get())}}},
               {"nodes", std::move(nodes)},
               {"selection", selection_json(doc.state)},
               {"channels", channels_json(doc.state)},

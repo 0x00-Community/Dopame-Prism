@@ -401,6 +401,8 @@ void parse_resources(Reader &r, PsdDocument &doc) {
         }
         unicode.push_back(std::move(s));
       }
+    } else if (id == 1039) {
+      doc.icc.assign(r.at(start), r.at(start) + size);
     } else if (id >= 2000 && id <= 2997) {
       doc.paths.push_back({id, mac_roman_to_utf8(name), std::vector<std::uint8_t>(r.at(start), r.at(start) + size)});
     }
@@ -522,6 +524,37 @@ bool psd_dimensions(const std::uint8_t *data, std::size_t size, int &width, int 
   height = static_cast<int>(r.u32());
   width = static_cast<int>(r.u32());
   return width > 0 && height > 0 && width <= kMaxPsdSide && height <= kMaxPsdSide;
+}
+
+std::vector<std::uint8_t> psd_icc(const std::uint8_t *data, std::size_t size) {
+  if (size < 30 || std::memcmp(data, "8BPS", 4) != 0) {
+    return {};
+  }
+  std::size_t pos = 26;
+  pos += 4 + std::size_t{load_be32(data + pos)};
+  if (pos + 4 > size) {
+    return {};
+  }
+  const std::size_t end = std::min(size, pos + 4 + std::size_t{load_be32(data + pos)});
+  pos += 4;
+  while (pos + 12 <= end && std::memcmp(data + pos, "8BIM", 4) == 0) {
+    const std::uint16_t id = load_be16(data + pos + 4);
+    const std::size_t nlen = data[pos + 6];
+    std::size_t at = pos + 7 + nlen + ((nlen + 1) % 2);
+    if (at + 4 > end) {
+      break;
+    }
+    const std::size_t len = load_be32(data + at);
+    at += 4;
+    if (at + len > end) {
+      break;
+    }
+    if (id == 1039) {
+      return std::vector<std::uint8_t>(data + at, data + at + len);
+    }
+    pos = at + len + (len % 2);
+  }
+  return {};
 }
 
 bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std::string &error, ThreadPool &pool) {

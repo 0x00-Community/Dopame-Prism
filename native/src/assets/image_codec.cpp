@@ -399,6 +399,78 @@ bool image_dimensions(const std::uint8_t *data, std::size_t size, int &width, in
   return false;
 }
 
+std::vector<std::uint8_t> embedded_icc(const std::uint8_t *data, std::size_t size) {
+  std::vector<std::uint8_t> out;
+  if (sniff_image(data, size) == ImageFormat::Png) {
+    std::size_t pos = 8;
+    while (pos + 12 <= size) {
+      const std::uint32_t len = load_be32(data + pos);
+      const std::uint8_t *type = data + pos + 4;
+      if (len > size - pos - 12 || std::memcmp(type, "IDAT", 4) == 0 || std::memcmp(type, "IEND", 4) == 0) {
+        break;
+      }
+      if (std::memcmp(type, "iCCP", 4) == 0) {
+        const std::uint8_t *body = data + pos + 8;
+        const std::uint8_t *nul =
+            static_cast<const std::uint8_t *>(std::memchr(body, 0, std::min<std::size_t>(len, 80)));
+        if (!nul || static_cast<std::size_t>(nul - body) + 2 > len || nul[1] != 0) {
+          break;
+        }
+        const std::size_t skip = static_cast<std::size_t>(nul - body) + 2;
+        int got = 0;
+        char *raw =
+            stbi_zlib_decode_malloc(reinterpret_cast<const char *>(body + skip), static_cast<int>(len - skip), &got);
+        if (raw && got > 0) {
+          out.assign(raw, raw + got);
+        }
+        stbi_image_free(raw);
+        break;
+      }
+      pos += 12 + len;
+    }
+    return out;
+  }
+  if (sniff_image(data, size) != ImageFormat::Jpeg) {
+    return out;
+  }
+  std::vector<std::vector<std::uint8_t>> parts;
+  std::size_t pos = 2;
+  while (pos + 4 <= size && data[pos] == 0xFF) {
+    const std::uint8_t marker = data[pos + 1];
+    if (marker == 0xDA || marker == 0xD9) {
+      break;
+    }
+    if (marker == 0xFF || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) {
+      pos += marker == 0xFF ? 1 : 2;
+      continue;
+    }
+    const std::size_t len = load_be16(data + pos + 2);
+    if (len < 2 || pos + 2 + len > size) {
+      break;
+    }
+    const std::uint8_t *seg = data + pos + 4;
+    const std::size_t seg_len = len - 2;
+    static const char kTag[12] = {'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0};
+    if (marker == 0xE2 && seg_len > 14 && std::memcmp(seg, kTag, 12) == 0) {
+      const std::size_t seq = seg[12];
+      if (seq >= 1) {
+        if (parts.size() < seq) {
+          parts.resize(seq);
+        }
+        parts[seq - 1].assign(seg + 14, seg + seg_len);
+      }
+    }
+    pos += 2 + len;
+  }
+  for (const auto &p : parts) {
+    if (p.empty()) {
+      return {};
+    }
+    out.insert(out.end(), p.begin(), p.end());
+  }
+  return out;
+}
+
 bool decode_image_stb(const std::uint8_t *data, std::size_t size, const RowSink &sink, std::string &error) {
   if (size > static_cast<std::size_t>(INT_MAX)) {
     error = "image file is larger than 2 GiB";

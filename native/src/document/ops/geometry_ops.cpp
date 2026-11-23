@@ -1,5 +1,7 @@
 #include "op_context.hpp"
 
+#include "editor/color_convert.hpp"
+
 #include "editor/args.hpp"
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
@@ -519,6 +521,17 @@ void op_image_place(OpContext &c, const Json &args) {
   }
   if (target.empty()) {
     c.warnings.push_back(c.prefix + "image lies outside the canvas");
+  }
+  const std::vector<std::uint8_t> icc = embedded_icc(slice.data, slice.size);
+  if (!icc.empty()) {
+    std::string reason;
+    ProfilePtr source = profile_from_icc(icc.data(), icc.size(), reason);
+    if (!source) {
+      c.warnings.push_back(c.prefix + "embedded profile ignored: " + reason);
+    } else {
+      const ColorProfile &doc_profile = c.state.profile ? *c.state.profile : *srgb_profile();
+      convert_raster(layer.raster, ColorTransform(*source, doc_profile), c.pool);
+    }
   }
   c.touched.insert(layer.id);
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));

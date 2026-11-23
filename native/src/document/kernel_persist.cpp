@@ -261,6 +261,7 @@ void Kernel::checkpoint(Document &doc) {
   if (!masks.empty()) {
     record["masks"] = std::move(masks);
   }
+  record["profile"] = profile_record(doc.state);
   if (all.selection) {
     record["selection"] = selection_record(DocState{}, doc.state);
   }

@@ -1,6 +1,7 @@
 #include "editor/kernel.hpp"
 
 #include "editor/args.hpp"
+#include "editor/color_convert.hpp"
 #include "editor/frame.hpp"
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
@@ -36,6 +37,52 @@ void check_canvas(std::int64_t width, std::int64_t height) {
   if (width > kMaxCanvas || height > kMaxCanvas) {
     fail(StatusCode::OutOfBudget, "canvas larger than max_canvas " + std::to_string(kMaxCanvas));
   }
+}
+
+std::string profile_policy(const Json &payload) {
+  const std::string policy = get_string_or(payload, "profile_policy", "keep");
+  if (policy != "keep" && policy != "convert" && policy != "discard") {
+    fail(StatusCode::InvalidArgument, "profile_policy must be \"keep\", \"convert\" or \"discard\"");
+  }
+  return policy;
+}
+
+std::vector<std::uint8_t> asset_icc(const std::uint8_t *data, std::size_t size) {
+  return psd_signature(data, size) ? psd_icc(data, size) : embedded_icc(data, size);
+}
+
+Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, const std::string &policy, ThreadPool &pool) {
+  Json report{{"embedded", nullptr}, {"action", "none"}, {"policy", policy}};
+  if (icc.empty()) {
+    return report;
+  }
+  std::string reason;
+  ProfilePtr embedded = profile_from_icc(icc.data(), icc.size(), reason);
+  if (!embedded) {
+    report["action"] = "ignored";
+    report["reason"] = reason;
+    return report;
+  }
+  report["embedded"] = embedded->name;
+  if (policy == "discard") {
+    report["action"] = "discarded";
+    return report;
+  }
+  if (policy == "convert" && !is_srgb(embedded.get())) {
+    const ColorTransform t(*embedded, *srgb_profile());
+    for (Layer &layer : state.layers) {
+      if (!layer.group && !layer.adjust) {
+        convert_raster(layer.raster, t, pool);
+      }
+    }
+    state.profile = srgb_profile();
+    report["action"] = "converted";
+    report["to"] = srgb_profile()->name;
+    return report;
+  }
+  state.profile = embedded;
+  report["action"] = "kept";
+  return report;
 }
 
 }
@@ -76,6 +123,7 @@ Document &Kernel::install_document(std::unique_ptr<Document> doc, const std::str
   if (!masks.empty()) {
     record["masks"] = std::move(masks);
   }
+  record["profile"] = profile_record(doc->state);
   persist(*doc, DocState{}, doc->state, all);
   journal_.append(doc->id, dump_line(record));
   Document &ref = *doc;
@@ -106,6 +154,13 @@ Reply Kernel::create_document(const Json &payload) {
   doc->name = get_string_or(payload, "name", "Untitled-" + std::to_string(next_document_id_));
   doc->state.width = static_cast<int>(width);
   doc->state.height = static_cast<int>(height);
+  const std::string profile = get_string_or(payload, "profile", "srgb");
+  if (profile != "none") {
+    doc->state.profile = builtin_profile(profile);
+    if (!doc->state.profile) {
+      fail(StatusCode::InvalidArgument, "unknown profile " + profile);
+    }
+  }
   Layer layer;
   layer.id = "L" + std::to_string(++next_layer_id_);
   layer.name = "Background";
@@ -152,8 +207,11 @@ Reply Kernel::open_png(const Json &payload, const std::vector<std::uint8_t> &bin
     fail(StatusCode::InvalidArgument, error);
   }
   doc->state.layers.push_back(std::move(layer));
+  Json report = adopt_profile(doc->state, embedded_icc(binary.data(), binary.size()), profile_policy(payload), pool_);
   Document &ref = install_document(std::move(doc), "open_png");
-  return {snapshot_json(ref), {}};
+  Json result = snapshot_json(ref);
+  result["profile_report"] = std::move(report);
+  return {std::move(result), {}};
 }
 
 Reply Kernel::snapshot(const Json &payload) { return {snapshot_json(document_for(payload)), {}}; }
@@ -178,10 +236,13 @@ Reply Kernel::open_asset(const Json &payload) {
     }
     check_canvas(psd.width, psd.height);
     auto doc = new_document(get_string_or(payload, "name", ""), psd.width, psd.height);
+    const std::string policy = profile_policy(payload);
     Json report = import_psd(psd, doc->state, next_layer_id_, doc->generation_clock, pool_);
+    Json profile_report = adopt_profile(doc->state, psd.icc, policy, pool_);
     Document &ref = install_document(std::move(doc), "open_asset");
     Json result = snapshot_json(ref);
     result["import_report"] = std::move(report);
+    result["profile_report"] = std::move(profile_report);
     return {std::move(result), {}};
   }
   int w = 0;
@@ -207,8 +268,31 @@ Reply Kernel::open_asset(const Json &payload) {
     fail(StatusCode::InvalidArgument, error);
   }
   doc->state.layers.push_back(std::move(layer));
+  Json report = adopt_profile(doc->state, embedded_icc(file.data(), file.size()), profile_policy(payload), pool_);
   Document &ref = install_document(std::move(doc), "open_asset");
-  return {snapshot_json(ref), {}};
+  Json result = snapshot_json(ref);
+  result["profile_report"] = std::move(report);
+  return {std::move(result), {}};
+}
+
+Reply Kernel::asset_profile(const Json &payload) {
+  MappedFile file = assets_.map(get_string(payload, "asset_id"));
+  const std::vector<std::uint8_t> icc = asset_icc(file.data(), file.size());
+  Json out{{"embedded", !icc.empty()}};
+  if (icc.empty()) {
+    return {std::move(out), {}};
+  }
+  std::string reason;
+  ProfilePtr p = profile_from_icc(icc.data(), icc.size(), reason);
+  out["supported"] = p != nullptr;
+  if (!p) {
+    out["reason"] = reason;
+    return {std::move(out), {}};
+  }
+  out["name"] = p->name;
+  out["hash"] = p->hash;
+  out["srgb"] = is_srgb(p.get());
+  return {std::move(out), {}};
 }
 
 std::vector<BinarySlice> Kernel::binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary,

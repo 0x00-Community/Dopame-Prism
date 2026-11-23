@@ -133,6 +133,7 @@ const MethodTable &methods() {
         },
         kPlain}},
       {"asset.release", {release_asset, kHeavy}},
+      {"asset.profile", {[](Kernel &k, const Json &p, const InFrame &) { return k.asset_profile(p); }, kPlain}},
       {"asset.abort", {release_asset, kPlain}},
       {"document.snapshot", {[](Kernel &k, const Json &p, const InFrame &) { return k.snapshot(p); }, kPlain}},
       {"document.close", {[](Kernel &k, const Json &p, const InFrame &) { return k.close_document(p); }, kHeavy}},
