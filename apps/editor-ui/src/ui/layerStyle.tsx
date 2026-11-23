@@ -3,6 +3,7 @@ import * as actions from '../core/actions.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
 import { DEFAULT_STYLE, STYLE_PAGES, styleOf, type StylePage } from '../core/styles.ts'
 import { BLEND_MODES, type BlendMode, type LayerStyleSpec, type Rgb3 } from '../core/types.ts'
+import { GradientField } from './gradientField.tsx'
 import { Check, Dropdown, Field, Slider } from './widgets.tsx'
 import { useCancel, useEnter } from './dialogs/frame.tsx'
 
@@ -40,10 +41,6 @@ export function ColorField({ value, onChange }: { value: Rgb3; onChange: (c: Rgb
       />
     </span>
   )
-}
-
-function rgba(c: readonly [number, number, number], a: number): string {
-  return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`
 }
 
 function Percent({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
@@ -314,21 +311,8 @@ export function LayerStyleDialog() {
                 <Mode value={s.gradient_overlay.mode} onChange={(mode) => set('gradient_overlay', { mode })} />
                 <Percent label="Opacity:" value={s.gradient_overlay.opacity} onChange={(opacity) => set('gradient_overlay', { opacity })} />
                 <Field label="Gradient:">
-                  <span
-                    className="style-gradient"
-                    style={{
-                      background: `linear-gradient(to right, ${rgba(s.gradient_overlay.from, s.gradient_overlay.from_opacity ?? 1)}, ${rgba(s.gradient_overlay.to, s.gradient_overlay.to_opacity ?? 1)})`,
-                    }}
-                  />
+                  <GradientField value={s.gradient_overlay} onChange={(g) => set('gradient_overlay', g)} />
                 </Field>
-                <Field label="From:">
-                  <ColorField value={s.gradient_overlay.from} onChange={(from) => set('gradient_overlay', { from })} />
-                </Field>
-                <Field label="To:">
-                  <ColorField value={s.gradient_overlay.to} onChange={(to) => set('gradient_overlay', { to })} />
-                </Field>
-                <Percent label="Start Opacity:" value={s.gradient_overlay.from_opacity ?? 1} onChange={(from_opacity) => set('gradient_overlay', { from_opacity })} />
-                <Percent label="End Opacity:" value={s.gradient_overlay.to_opacity ?? 1} onChange={(to_opacity) => set('gradient_overlay', { to_opacity })} />
                 <Field label="Reverse:">
                   <Check label="" checked={s.gradient_overlay.reverse} onChange={(reverse) => set('gradient_overlay', { reverse })} />
                 </Field>

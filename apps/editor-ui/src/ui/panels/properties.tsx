@@ -6,6 +6,7 @@ import { AdjustControls } from '../adjustControls.tsx'
 import type { Adjustment, FillLayerWire, LayerNode, Rgb3 } from '../../core/types.ts'
 import { patternThumb } from '../../core/patterns.ts'
 import { Check, Dropdown, Icon, ImageCanvas, Panel } from '../widgets.tsx'
+import { GradientField } from '../gradientField.tsx'
 
 function AdjustmentProperties({ layer }: { layer: LayerNode }) {
   const committed = adjustmentOf(layer)!
@@ -114,18 +115,7 @@ function FillProperties({ layer }: { layer: LayerNode }) {
       </div>
       <div className="props-grid fill-grid">
         <span>Gradient</span>
-        <span
-          className="style-gradient"
-          style={{
-            background: `linear-gradient(to right, rgba(${fill.from.join(', ')}, ${fill.from_opacity ?? 1}), rgba(${fill.to.join(', ')}, ${fill.to_opacity ?? 1}))`,
-          }}
-        />
-        <span>From</span>
-        <HexColor value={fill.from} onCommit={(from) => set({ ...fill, from })} />
-        <span>To</span>
-        <HexColor value={fill.to} onCommit={(to) => set({ ...fill, to })} />
-        {number('Start Opacity', Math.round((fill.from_opacity ?? 1) * 100), 0, 100, (v) => ({ ...fill, from_opacity: v / 100 }))}
-        {number('End Opacity', Math.round((fill.to_opacity ?? 1) * 100), 0, 100, (v) => ({ ...fill, to_opacity: v / 100 }))}
+        <GradientField value={fill} width={140} onChange={(g) => set({ ...fill, ...g })} />
         <span>Style</span>
         <Dropdown<'linear' | 'radial'>
           value={fill.style}

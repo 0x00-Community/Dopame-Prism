@@ -1,5 +1,7 @@
 #include "editor/fill_layer_args.hpp"
 
+#include "editor/gradient_args.hpp"
+
 namespace editor {
 
 namespace {
@@ -62,6 +64,8 @@ FillLayerSpec parse_fill_layer(const Json &spec) {
   }
   g.scale = static_cast<int>(has_field(spec, "scale") ? get_int_in(spec, "scale", 10, 150) : g.scale);
   g.reverse = get_bool_or(spec, "reverse", false);
+  read_stop_fields(spec, g.stops, g.alpha_stops);
+  sync_gradient_ends(g);
   return out;
 }
 
@@ -73,11 +77,13 @@ Json fill_layer_json(const FillLayerSpec &spec) {
     return Json{{"kind", "pattern"}, {"w", spec.pattern_w}, {"h", spec.pattern_h}, {"scale", spec.pattern_scale}};
   }
   const GradientOverlay &g = spec.gradient;
-  return Json{{"kind", "gradient"},       {"from", rgb_json(g.from)},
-              {"to", rgb_json(g.to)},     {"from_opacity", g.from_alpha},
-              {"to_opacity", g.to_alpha}, {"style", g.style == GradientStyle::Linear ? "linear" : "radial"},
-              {"angle", g.angle},         {"scale", g.scale},
-              {"reverse", g.reverse}};
+  Json out{{"kind", "gradient"},       {"from", rgb_json(g.from)},
+           {"to", rgb_json(g.to)},     {"from_opacity", g.from_alpha},
+           {"to_opacity", g.to_alpha}, {"style", g.style == GradientStyle::Linear ? "linear" : "radial"},
+           {"angle", g.angle},         {"scale", g.scale},
+           {"reverse", g.reverse}};
+  write_stop_fields(out, g.stops, g.alpha_stops);
+  return out;
 }
 
 }

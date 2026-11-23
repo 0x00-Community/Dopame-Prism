@@ -2042,6 +2042,21 @@ button.small {
   gap: 14px;
 }
 
+.gradient-field {
+  display: inline-block;
+  justify-self: start;
+  width: fit-content;
+  line-height: 0;
+  border: 1px solid #5a5a5a;
+  border-radius: 3px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.gradient-field:hover {
+  border-color: #8a8a8a;
+}
+
 .gradient-map-bar {
   display: block;
   width: 300px;
@@ -2115,13 +2130,6 @@ button.small {
   max-height: 200px;
   border: 1px solid #555;
   align-self: center;
-}
-
-.style-gradient {
-  display: inline-block;
-  width: 150px;
-  height: 18px;
-  border: 1px solid #8a8a8a;
 }
 
 .props-grid.fill-grid {

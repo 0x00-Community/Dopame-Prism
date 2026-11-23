@@ -196,6 +196,7 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
   const GradientOverlay &grad = style.gradient;
   const ColorOverlay &overlay = style.overlay;
   const GradientLine line = gradient_line(grad, pixels.bounds());
+  const std::vector<float> table = overlay_table(grad);
   const float ga0 = static_cast<float>(grad.from_alpha);
   const float ga1 = static_cast<float>(grad.to_alpha);
   float g0[3];
@@ -238,10 +239,18 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
         const int y = ty * kTileSize + static_cast<int>(p / kTileSize);
         const float t = static_cast<float>(gradient_at(line, x + 0.5, y + 0.5));
         std::uint8_t *o = gt->px + p * 4;
-        for (int c = 0; c < 3; ++c) {
-          o[c] = quantize8(g0[c] + (g1[c] - g0[c]) * t);
+        if (!table.empty()) {
+          const float *e = table.data() + static_cast<std::size_t>(t * (kGradientLut - 1) + 0.5f) * 4;
+          for (int c = 0; c < 3; ++c) {
+            o[c] = quantize8(e[c]);
+          }
+          o[3] = quantize8(a * e[3]);
+        } else {
+          for (int c = 0; c < 3; ++c) {
+            o[c] = quantize8(g0[c] + (g1[c] - g0[c]) * t);
+          }
+          o[3] = quantize8(a * (ga0 + (ga1 - ga0) * t));
         }
-        o[3] = quantize8(a * (ga0 + (ga1 - ga0) * t));
       }
       if (ct) {
         std::uint8_t *o = ct->px + p * 4;
@@ -347,6 +356,22 @@ double gradient_at(const GradientLine &l, double px, double py) {
   double t = l.radial ? std::hypot(px - l.cx, py - l.cy) * l.inv_radius : 0.5 + (px - l.cx) * l.dx + (py - l.cy) * l.dy;
   t = std::clamp(t, 0.0, 1.0);
   return l.reverse ? 1.0 - t : t;
+}
+
+void sync_gradient_ends(GradientOverlay &g) {
+  if (g.stops.empty()) {
+    return;
+  }
+  g.from = {g.stops.front().color[0], g.stops.front().color[1], g.stops.front().color[2]};
+  g.to = {g.stops.back().color[0], g.stops.back().color[1], g.stops.back().color[2]};
+  if (!g.alpha_stops.empty()) {
+    g.from_alpha = g.alpha_stops.front().opacity;
+    g.to_alpha = g.alpha_stops.back().opacity;
+  }
+}
+
+std::vector<float> overlay_table(const GradientOverlay &g) {
+  return g.stops.empty() ? std::vector<float>{} : gradient_lut(g.stops, g.alpha_stops);
 }
 
 double gradient_position(const GradientOverlay &g, const IRect &b, double px, double py) {

@@ -55,6 +55,29 @@ Json color_stops_json(const std::vector<GradientColorStop> &stops) {
   return out;
 }
 
+void read_stop_fields(const Json &obj, std::vector<GradientColorStop> &colors, std::vector<GradientAlphaStop> &alphas) {
+  colors.clear();
+  alphas.clear();
+  if (!has_field(obj, "stops")) {
+    return;
+  }
+  colors = parse_color_stops(obj["stops"], "stops");
+  if (has_field(obj, "opacity_stops")) {
+    alphas = parse_alpha_stops(obj["opacity_stops"], "opacity_stops");
+  } else {
+    alphas.push_back({});
+  }
+}
+
+void write_stop_fields(Json &obj, const std::vector<GradientColorStop> &colors,
+                       const std::vector<GradientAlphaStop> &alphas) {
+  if (colors.empty()) {
+    return;
+  }
+  obj["stops"] = color_stops_json(colors);
+  obj["opacity_stops"] = alpha_stops_json(alphas);
+}
+
 Json alpha_stops_json(const std::vector<GradientAlphaStop> &stops) {
   Json out = Json::array();
   for (const GradientAlphaStop &s : stops) {

@@ -278,3 +278,37 @@ TEST(gradient_opacity_stops_and_fill_independent_overlays) {
   CHECK_EQ(back.result()["nodes"][0]["style"]["gradient_overlay"].dump(), before.dump());
   CHECK(env.read_composite(back.result()["document_id"]) == env.read_composite(doc));
 }
+
+TEST(psd_gradient_stops_round_trip_for_fill_and_overlay) {
+  Env env;
+  Json snap = env.create(64, 8);
+  const std::string doc = snap["document_id"];
+  const std::string base = snap["nodes"][0]["id"];
+  Json stops = Json::array({{{"at", 0.0}, {"mid", 0.5}, {"color", {0, 0, 255}}},
+                            {{"at", 0.5}, {"mid", 0.3}, {"color", {255, 0, 0}}},
+                            {{"at", 1.0}, {"mid", 0.5}, {"color", {0, 255, 0}}}});
+  Json fades =
+      Json::array({{{"at", 0.0}, {"mid", 0.5}, {"opacity", 1.0}}, {{"at", 1.0}, {"mid", 0.5}, {"opacity", 0.5}}});
+  Json style{{"gradient_overlay", {{"style", "linear"}, {"angle", 0}, {"stops", stops}, {"opacity_stops", fades}}}};
+  REQUIRE(
+      env.commit(doc, 0, Json::array({{{"op", "layer.style.set"}, {"target_id", base}, {"args", {{"style", style}}}}}))
+          .ok());
+  Json fill{{"kind", "gradient"}, {"style", "linear"}, {"angle", 0}, {"stops", stops}};
+  REQUIRE(env.commit(doc, 1, Json::array({{{"op", "fill_layer.create"}, {"args", {{"fill", fill}}}}})).ok());
+  Json before = env.snapshot(doc)["nodes"];
+  const std::vector<std::uint8_t> composite = env.read_composite(doc);
+  const std::size_t mid = (static_cast<std::size_t>(4) * 64 + 31) * 4;
+  CHECK(composite[mid] >= 250 && composite[mid + 1] <= 8 && composite[mid + 2] <= 8);
+  const std::size_t left = (static_cast<std::size_t>(4) * 64) * 4;
+  CHECK(composite[left + 2] >= 250);
+  Call out = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(out.ok());
+  Call back = env.call("document.open", {{"asset_id", out.result()["asset_id"]}});
+  REQUIRE(back.ok());
+  CHECK(back.result()["import_report"]["degraded"].empty());
+  Json after = back.result()["nodes"];
+  REQUIRE(after.size() == before.size());
+  CHECK_EQ(after[0]["style"]["gradient_overlay"].dump(), before[0]["style"]["gradient_overlay"].dump());
+  CHECK_EQ(after[1]["fill_layer"].dump(), before[1]["fill_layer"].dump());
+  CHECK(env.read_composite(back.result()["document_id"]) == composite);
+}

@@ -2,6 +2,7 @@
 
 #include "editor/blend.hpp"
 #include "editor/geometry.hpp"
+#include "editor/gradient.hpp"
 #include "editor/tile_store.hpp"
 
 #include <array>
@@ -114,6 +115,8 @@ struct GradientOverlay {
   double angle = 90.0;
   int scale = 100;
   bool reverse = false;
+  std::vector<GradientColorStop> stops;
+  std::vector<GradientAlphaStop> alpha_stops;
 };
 
 struct GradientLine {
@@ -126,6 +129,8 @@ struct GradientLine {
 GradientLine gradient_line(const GradientOverlay &g, const IRect &b);
 double gradient_at(const GradientLine &line, double px, double py);
 double gradient_position(const GradientOverlay &g, const IRect &b, double px, double py);
+std::vector<float> overlay_table(const GradientOverlay &g);
+void sync_gradient_ends(GradientOverlay &g);
 
 struct ColorOverlay {
   bool enabled = false;

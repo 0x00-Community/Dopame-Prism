@@ -64,6 +64,10 @@ void op_convert_profile(OpContext &c, const Json &args) {
       spec.color = convert_rgb(t, spec.color);
       spec.gradient.from = convert_rgb(t, spec.gradient.from);
       spec.gradient.to = convert_rgb(t, spec.gradient.to);
+      for (GradientColorStop &s : spec.gradient.stops) {
+        const auto rgb = convert_rgb(t, std::array<std::uint8_t, 3>{s.color[0], s.color[1], s.color[2]});
+        s.color = {{rgb[0], rgb[1], rgb[2], 255}};
+      }
       if (spec.pattern) {
         auto pattern = std::make_shared<Raster>(*spec.pattern);
         convert_raster(*pattern, t, c.pool);

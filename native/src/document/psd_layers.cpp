@@ -461,19 +461,25 @@ Descriptor gradient_descriptor(const GradientOverlay &g) {
   grad["Intr"] = 4096.0;
   Descriptor colors = Descriptor::array();
   Descriptor trans = Descriptor::array();
-  const std::array<std::uint8_t, 3> ends[2] = {g.from, g.to};
-  const double alphas[2] = {g.from_alpha, g.to_alpha};
-  for (int i = 0; i < 2; ++i) {
+  std::vector<GradientColorStop> cs = g.stops;
+  std::vector<GradientAlphaStop> as = g.alpha_stops;
+  if (cs.empty()) {
+    cs = {{0.0f, 0.5f, {{g.from[0], g.from[1], g.from[2], 255}}}, {1.0f, 0.5f, {{g.to[0], g.to[1], g.to[2], 255}}}};
+    as = {{0.0f, 0.5f, static_cast<float>(g.from_alpha)}, {1.0f, 0.5f, static_cast<float>(g.to_alpha)}};
+  }
+  for (const GradientColorStop &s : cs) {
     Descriptor stop = desc_object("Clrt");
-    stop["Clr "] = rgb_object(ends[i]);
+    stop["Clr "] = rgb_object({s.color[0], s.color[1], s.color[2]});
     stop["Type"] = desc_enum("Clry", "UsrS");
-    stop["Lctn"] = i * 4096;
-    stop["Mdpn"] = 50;
+    stop["Lctn"] = static_cast<int>(std::lround(s.at * 4096.0f));
+    stop["Mdpn"] = static_cast<int>(std::lround(s.mid * 100.0f));
     colors.push_back(stop);
+  }
+  for (const GradientAlphaStop &s : as) {
     Descriptor t = desc_object("TrnS");
-    t["Opct"] = desc_unit("#Prc", alphas[i] * 100.0);
-    t["Lctn"] = i * 4096;
-    t["Mdpn"] = 50;
+    t["Opct"] = desc_unit("#Prc", static_cast<double>(s.opacity) * 100.0);
+    t["Lctn"] = static_cast<int>(std::lround(s.at * 4096.0f));
+    t["Mdpn"] = static_cast<int>(std::lround(s.mid * 100.0f));
     trans.push_back(t);
   }
   grad["Clrs"] = colors;
@@ -524,31 +530,45 @@ void read_gradient(const Descriptor &d, GradientOverlay &g, std::vector<std::str
     notes.push_back("gradient style '" + type + "' drawn as Linear");
   }
   const Descriptor grd = d.contains("Grad") ? d["Grad"] : Descriptor::object();
+  const auto at_of = [](const Descriptor &s) {
+    return std::clamp(static_cast<float>(desc_number(s, "Lctn", 0)) / 4096.0f, 0.0f, 1.0f);
+  };
+  const auto mid_of = [](const Descriptor &s) {
+    return std::clamp(static_cast<float>(desc_number(s, "Mdpn", 50)) / 100.0f, 0.05f, 0.95f);
+  };
+  bool plain = true;
   if (grd.contains("Clrs") && grd["Clrs"].is_array() && grd["Clrs"].size() >= 2) {
-    std::vector<std::pair<double, std::array<std::uint8_t, 3>>> stops;
+    std::vector<GradientColorStop> stops;
     for (const Descriptor &s : grd["Clrs"]) {
-      stops.push_back({desc_number(s, "Lctn", 0), rgb_from(s.contains("Clr ") ? s["Clr "] : Descriptor::object())});
+      const auto rgb = rgb_from(s.contains("Clr ") ? s["Clr "] : Descriptor::object());
+      stops.push_back({at_of(s), mid_of(s), {{rgb[0], rgb[1], rgb[2], 255}}});
     }
-    std::sort(stops.begin(), stops.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-    g.from = stops.front().second;
-    g.to = stops.back().second;
-    if (stops.size() > 2) {
-      notes.push_back("gradient with " + std::to_string(stops.size()) + " colour stops kept as its two end colours");
-    }
+    std::stable_sort(stops.begin(), stops.end(), [](const auto &a, const auto &b) { return a.at < b.at; });
+    g.from = {stops.front().color[0], stops.front().color[1], stops.front().color[2]};
+    g.to = {stops.back().color[0], stops.back().color[1], stops.back().color[2]};
+    plain = stops.size() == 2 && stops.front().at == 0.0f && stops.back().at == 1.0f && stops.front().mid == 0.5f;
+    g.stops = std::move(stops);
   } else {
     notes.push_back("gradient colours unreadable; black to white used");
   }
   if (grd.contains("Trns") && grd["Trns"].is_array() && !grd["Trns"].empty()) {
-    std::vector<std::pair<double, double>> stops;
+    std::vector<GradientAlphaStop> stops;
     for (const Descriptor &t : grd["Trns"]) {
-      stops.push_back({desc_number(t, "Lctn", 0), std::clamp(desc_number(t, "Opct", 100.0) / 100.0, 0.0, 1.0)});
+      stops.push_back(
+          {at_of(t), mid_of(t), static_cast<float>(std::clamp(desc_number(t, "Opct", 100.0) / 100.0, 0.0, 1.0))});
     }
-    std::sort(stops.begin(), stops.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-    g.from_alpha = stops.front().second;
-    g.to_alpha = stops.back().second;
-    if (stops.size() > 2) {
-      notes.push_back("gradient with " + std::to_string(stops.size()) + " opacity stops kept as its two end opacities");
-    }
+    std::stable_sort(stops.begin(), stops.end(), [](const auto &a, const auto &b) { return a.at < b.at; });
+    g.from_alpha = stops.front().opacity;
+    g.to_alpha = stops.back().opacity;
+    plain =
+        plain && stops.size() == 2 && stops.front().at == 0.0f && stops.back().at == 1.0f && stops.front().mid == 0.5f;
+    g.alpha_stops = std::move(stops);
+  } else {
+    g.alpha_stops = {{}};
+  }
+  if (plain) {
+    g.stops.clear();
+    g.alpha_stops.clear();
   }
 }
 

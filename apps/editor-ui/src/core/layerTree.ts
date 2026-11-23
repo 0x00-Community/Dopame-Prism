@@ -1,6 +1,7 @@
 import { adjustmentOf } from './adjustments.ts'
 import type { LayerDisplayMeta } from './display.ts'
-import { BLEND_INDEX, type Adjustment, type LayerLocks, type LayerNode, type LayerStyleSpec, type LockName, type Rect } from './types.ts'
+import { GRADIENT_TABLE, sampleGradient } from './gradient.ts'
+import { BLEND_INDEX, type Adjustment, type GradientStops, type LayerLocks, type LayerNode, type LayerStyleSpec, type LockName, type Rect } from './types.ts'
 
 export const isGroup = (n: LayerNode): boolean => n.kind === 'group'
 export const isAdjustment = (n: LayerNode): boolean => n.kind === 'adjustment'
@@ -85,7 +86,25 @@ export function gradientMeta(g: LayerStyleSpec['gradient_overlay'], b: Rect): No
     radial: g.style === 'radial',
     reverse: g.reverse,
     line,
+    ...(g.stops ? { table: stopsTable(g) } : {}),
   }
+}
+
+const TABLES = new Map<string, readonly number[]>()
+
+export function stopsTable(g: GradientStops): readonly number[] {
+  const key = JSON.stringify([g.stops, g.opacity_stops])
+  const hit = TABLES.get(key)
+  if (hit) return hit
+  const resolved = { colors: g.stops ?? [], opacities: g.opacity_stops ?? [] }
+  const out: number[] = []
+  for (let i = 0; i < GRADIENT_TABLE; i++) {
+    const c = sampleGradient(resolved, i / (GRADIENT_TABLE - 1))
+    out.push(c[0] / 255, c[1] / 255, c[2] / 255, c[3] / 255)
+  }
+  if (TABLES.size > 64) TABLES.clear()
+  TABLES.set(key, out)
+  return out
 }
 
 export function activeStyle(n: LayerNode): LayerStyleSpec | null {

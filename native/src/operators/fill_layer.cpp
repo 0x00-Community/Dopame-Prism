@@ -94,6 +94,7 @@ Raster render_fill_layer(const FillLayerSpec &spec, int width, int height, Threa
   }
   const IRect canvas{0, 0, width, height};
   const GradientLine line = gradient_line(spec.gradient, canvas);
+  const std::vector<float> table = overlay_table(spec.gradient);
   const std::size_t count = static_cast<std::size_t>(out.tiles_x()) * static_cast<std::size_t>(out.tiles_y());
   std::vector<TilePtr> tiles(count);
   pool.parallel_for(count, [&](std::size_t i) {
@@ -106,6 +107,14 @@ Raster render_fill_layer(const FillLayerSpec &spec, int width, int height, Threa
       for (int x = r.x; x < r.right(); ++x) {
         const double t = gradient_at(line, x + 0.5, y + 0.5);
         std::uint8_t *p = row + static_cast<std::size_t>(x - tx * kTileSize) * 4;
+        if (!table.empty()) {
+          const float *e =
+              table.data() + static_cast<std::size_t>(static_cast<float>(t) * (kGradientLut - 1) + 0.5f) * 4;
+          for (int c = 0; c < 4; ++c) {
+            p[c] = quantize8(e[c]);
+          }
+          continue;
+        }
         for (int c = 0; c < 3; ++c) {
           const float a = unorm8(spec.gradient.from[static_cast<std::size_t>(c)]);
           const float b = unorm8(spec.gradient.to[static_cast<std::size_t>(c)]);

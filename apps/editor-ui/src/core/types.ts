@@ -151,15 +151,11 @@ export type FillLayerWire =
   | { readonly kind: 'pattern'; readonly w: number; readonly h: number; readonly scale?: number; readonly binary_index?: number }
   | {
       readonly kind: 'gradient'
-      readonly from: Rgb3
-      readonly to: Rgb3
-      readonly from_opacity?: number
-      readonly to_opacity?: number
       readonly style: 'linear' | 'radial'
       readonly angle: number
       readonly scale: number
       readonly reverse: boolean
-    }
+    } & GradientStops
 
 export type Rgb3 = readonly [number, number, number]
 export interface LayerStyleSpec {
@@ -186,12 +182,8 @@ export interface LayerStyleSpec {
     readonly shadow_mode: BlendMode
     readonly shadow_opacity: number
   }
-  readonly gradient_overlay: {
+  readonly gradient_overlay: GradientStops & {
     readonly enabled: boolean
-    readonly from: Rgb3
-    readonly to: Rgb3
-    readonly from_opacity?: number
-    readonly to_opacity?: number
     readonly opacity: number
     readonly mode: BlendMode
     readonly style: 'linear' | 'radial'
@@ -328,6 +320,15 @@ export type AdjustKind =
   | 'channel_mixer'
   | 'selective_color'
   | 'replace_color'
+
+export interface GradientStops {
+  readonly from: Rgb3
+  readonly to: Rgb3
+  readonly from_opacity?: number
+  readonly to_opacity?: number
+  readonly stops?: readonly WireColorStop[]
+  readonly opacity_stops?: ReadonlyArray<{ readonly at: number; readonly mid: number; readonly opacity: number }>
+}
 
 export interface WireColorStop {
   readonly at: number

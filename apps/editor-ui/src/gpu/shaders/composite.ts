@@ -278,8 +278,14 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       if (m.grRadial != 0u) { t = length(p - m.grLine.xy) * m.grLine.z; }
       t = clamp(t, 0.0, 1.0);
       if (m.grReverse != 0u) { t = 1.0 - t; }
-      gc = mix(m.grFrom.rgb, m.grTo.rgb, t);
-      ga = mix(m.grLine.w, m.grTo.w, t);
+      if (m.grOn >= 2u) {
+        let at = m.grOn - 2u + min(u32(t * 4095.0 + 0.5), 4095u) * 4u;
+        gc = vec3<f32>(lut[at], lut[at + 1u], lut[at + 2u]);
+        ga = lut[at + 3u];
+      } else {
+        gc = mix(m.grFrom.rgb, m.grTo.rgb, t);
+        ga = mix(m.grLine.w, m.grTo.w, t);
+      }
     }
     if (m.pad != 0u) {
       var nm = maskAt(m.slot, P.level, q, m.maskValue);

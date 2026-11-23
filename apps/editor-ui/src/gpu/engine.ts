@@ -453,7 +453,8 @@ export class DocGpu implements DisplayBackend {
           o.op !== m.op ||
           o.isolated !== m.isolated ||
           JSON.stringify(o.adjust) !== JSON.stringify(m.adjust) ||
-          JSON.stringify(o.overlay) !== JSON.stringify(m.overlay)
+          JSON.stringify(o.overlay) !== JSON.stringify(m.overlay) ||
+          o.gradient?.table !== m.gradient?.table
         )
       })
     this.#order = [...order]
@@ -468,6 +469,7 @@ export class DocGpu implements DisplayBackend {
     for (const m of this.#order) {
       const table = m.op === 'adjust' && m.adjust ? adjustTable(m.adjust) : null
       if (table) tables.push({ id: m.id, table })
+      if (m.gradient?.table) tables.push({ id: `${m.id}#gradient`, table: m.gradient.table })
     }
     this.#layerLuts.clear()
     if (tables.length === 0) return
@@ -1091,7 +1093,8 @@ export class DocGpu implements DisplayBackend {
       }
       if (meta.gradient) {
         const g = meta.gradient
-        mu[base + 30] = 1
+        const lut = g.table ? this.#layerLuts.get(`${meta.id}#gradient`) : undefined
+        mu[base + 30] = lut === undefined ? 1 : 2 + lut
         mu[base + 31] = g.mode
         mf.set([g.from[0] / 255, g.from[1] / 255, g.from[2] / 255, g.opacity], base + 32)
         mf.set([g.to[0] / 255, g.to[1] / 255, g.to[2] / 255, g.toAlpha], base + 36)
