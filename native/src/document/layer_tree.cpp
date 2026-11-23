@@ -253,7 +253,7 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
         out.push_back(s);
       }
     }
-    CompositeLayer c{fx && fx->has_fill ? &fx->fill : &l.raster, static_cast<float>(lo * l.fill), l.blend};
+    CompositeLayer c{&l.raster, static_cast<float>(lo * l.fill), l.blend};
     c.index = i;
     if (l.adjust) {
       c.op = CompositeOp::Adjust;
@@ -265,6 +265,13 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       c.mask_value = l.mask->value;
     }
     out.push_back(c);
+    for (const EffectPass &pass : kEffectsOverlay) {
+      if (fx && fx->*pass.has && l.style && !l.adjust) {
+        CompositeLayer s{&(fx->*pass.raster), static_cast<float>(lo * pass.opacity(*l.style)), pass.mode(*l.style)};
+        s.index = i;
+        out.push_back(s);
+      }
+    }
     for (const EffectPass &pass : kEffectsAbove) {
       if (fx && fx->*pass.has && l.style) {
         CompositeLayer s{&(fx->*pass.raster), static_cast<float>(lo * pass.opacity(*l.style)), pass.mode(*l.style)};

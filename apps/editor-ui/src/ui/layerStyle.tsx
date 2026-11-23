@@ -42,6 +42,10 @@ function ColorField({ value, onChange }: { value: Rgb3; onChange: (c: Rgb3) => v
   )
 }
 
+function rgba(c: readonly [number, number, number], a: number): string {
+  return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`
+}
+
 function Percent({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   return (
     <Field label={label}>
@@ -310,7 +314,12 @@ export function LayerStyleDialog() {
                 <Mode value={s.gradient_overlay.mode} onChange={(mode) => set('gradient_overlay', { mode })} />
                 <Percent label="Opacity:" value={s.gradient_overlay.opacity} onChange={(opacity) => set('gradient_overlay', { opacity })} />
                 <Field label="Gradient:">
-                  <span className="style-gradient" style={{ background: `linear-gradient(to right, ${hex(s.gradient_overlay.from)}, ${hex(s.gradient_overlay.to)})` }} />
+                  <span
+                    className="style-gradient"
+                    style={{
+                      background: `linear-gradient(to right, ${rgba(s.gradient_overlay.from, s.gradient_overlay.from_opacity ?? 1)}, ${rgba(s.gradient_overlay.to, s.gradient_overlay.to_opacity ?? 1)})`,
+                    }}
+                  />
                 </Field>
                 <Field label="From:">
                   <ColorField value={s.gradient_overlay.from} onChange={(from) => set('gradient_overlay', { from })} />
@@ -318,6 +327,8 @@ export function LayerStyleDialog() {
                 <Field label="To:">
                   <ColorField value={s.gradient_overlay.to} onChange={(to) => set('gradient_overlay', { to })} />
                 </Field>
+                <Percent label="Start Opacity:" value={s.gradient_overlay.from_opacity ?? 1} onChange={(from_opacity) => set('gradient_overlay', { from_opacity })} />
+                <Percent label="End Opacity:" value={s.gradient_overlay.to_opacity ?? 1} onChange={(to_opacity) => set('gradient_overlay', { to_opacity })} />
                 <Field label="Reverse:">
                   <input type="checkbox" checked={s.gradient_overlay.reverse} onChange={(e) => set('gradient_overlay', { reverse: e.target.checked })} />
                 </Field>

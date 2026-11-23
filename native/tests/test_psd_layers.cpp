@@ -219,3 +219,51 @@ TEST(psd_layer_styles_round_trip) {
   CHECK_EQ(back.result()["nodes"][0]["style"].dump(), before.dump());
   CHECK(env.read_composite(back.result()["document_id"]) == composite);
 }
+
+TEST(gradient_opacity_stops_and_fill_independent_overlays) {
+  Env env;
+  Json snap = env.create(100, 10, Json::array({0, 0, 0, 0}));
+  const std::string doc = snap["document_id"];
+  const std::string base = snap["nodes"][0]["id"];
+  Json grad{{"kind", "gradient"},  {"from", {255, 0, 0}}, {"to", {255, 0, 0}},
+            {"from_opacity", 1.0}, {"to_opacity", 0.0},   {"angle", 0}};
+  REQUIRE(env.commit(doc, 0, Json::array({{{"op", "fill_layer.create"}, {"args", {{"fill", grad}}}}})).ok());
+  const std::string fill = env.snapshot(doc)["nodes"][1]["id"];
+  std::vector<std::uint8_t> px = env.read_layer(doc, fill);
+  CHECK(px[3] >= 252);
+  CHECK(px[99 * 4 + 3] <= 3);
+  CHECK(std::abs(px[50 * 4 + 3] - 128) <= 3);
+
+  REQUIRE(env.commit(doc, 1, Json::array({{{"op", "layer.delete"}, {"target_id", fill}}})).ok());
+  REQUIRE(env.commit(doc, 2,
+                     Json::array(
+                         {{{"op", "fill.apply"},
+                           {"target_id", base},
+                           {"args",
+                            {{"color", {0, 0, 255, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 100}, {"h", 10}}}}}}}))
+              .ok());
+  REQUIRE(env.commit(doc, 3, Json::array({{{"op", "layer.fill.set"}, {"target_id", base}, {"args", {{"fill", 0.0}}}}}))
+              .ok());
+  CHECK(env.read_composite(doc)[3] == 0);
+  Json style{{"color_overlay", {{"color", {0, 255, 0}}, {"opacity", 0.5}}}};
+  REQUIRE(
+      env.commit(doc, 4, Json::array({{{"op", "layer.style.set"}, {"target_id", base}, {"args", {{"style", style}}}}}))
+          .ok());
+  std::vector<std::uint8_t> out = env.read_composite(doc);
+  CHECK(out[1] >= 254);
+  CHECK(std::abs(out[3] - 128) <= 1);
+
+  Json both{{"gradient_overlay",
+             {{"from", {255, 255, 0}}, {"to", {255, 255, 0}}, {"from_opacity", 0.25}, {"to_opacity", 0.75}}}};
+  REQUIRE(
+      env.commit(doc, 5, Json::array({{{"op", "layer.style.set"}, {"target_id", base}, {"args", {{"style", both}}}}}))
+          .ok());
+  Json before = env.snapshot(doc)["nodes"][0]["style"]["gradient_overlay"];
+  CHECK(std::abs(before["from_opacity"].get<double>() - 0.25) < 1e-9);
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  Call back = env.call("document.open", {{"asset_id", exported.result()["asset_id"]}});
+  REQUIRE(back.ok());
+  CHECK_EQ(back.result()["nodes"][0]["style"]["gradient_overlay"].dump(), before.dump());
+  CHECK(env.read_composite(back.result()["document_id"]) == env.read_composite(doc));
+}

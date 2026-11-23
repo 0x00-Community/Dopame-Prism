@@ -1062,8 +1062,8 @@ export class DocGpu implements DisplayBackend {
         mu[base + 30] = 1
         mu[base + 31] = g.mode
         mf.set([g.from[0] / 255, g.from[1] / 255, g.from[2] / 255, g.opacity], base + 32)
-        mf.set([g.to[0] / 255, g.to[1] / 255, g.to[2] / 255, 0], base + 36)
-        mf.set([g.line[0], g.line[1], g.line[2], 0], base + 40)
+        mf.set([g.to[0] / 255, g.to[1] / 255, g.to[2] / 255, g.toAlpha], base + 36)
+        mf.set([g.line[0], g.line[1], g.line[2], g.fromAlpha], base + 40)
         mu[base + 44] = g.radial ? 1 : 0
         mu[base + 45] = g.reverse ? 1 : 0
       }

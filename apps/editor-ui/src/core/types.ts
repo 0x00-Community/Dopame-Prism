@@ -96,7 +96,17 @@ export interface ShapeSpecWire {
 
 export type FillLayerWire =
   | { readonly kind: 'solid'; readonly color: Rgb3 }
-  | { readonly kind: 'gradient'; readonly from: Rgb3; readonly to: Rgb3; readonly style: 'linear' | 'radial'; readonly angle: number; readonly scale: number; readonly reverse: boolean }
+  | {
+      readonly kind: 'gradient'
+      readonly from: Rgb3
+      readonly to: Rgb3
+      readonly from_opacity?: number
+      readonly to_opacity?: number
+      readonly style: 'linear' | 'radial'
+      readonly angle: number
+      readonly scale: number
+      readonly reverse: boolean
+    }
 
 export type Rgb3 = readonly [number, number, number]
 export interface LayerStyleSpec {
@@ -123,7 +133,19 @@ export interface LayerStyleSpec {
     readonly shadow_mode: BlendMode
     readonly shadow_opacity: number
   }
-  readonly gradient_overlay: { readonly enabled: boolean; readonly from: Rgb3; readonly to: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly style: 'linear' | 'radial'; readonly angle: number; readonly scale: number; readonly reverse: boolean }
+  readonly gradient_overlay: {
+    readonly enabled: boolean
+    readonly from: Rgb3
+    readonly to: Rgb3
+    readonly from_opacity?: number
+    readonly to_opacity?: number
+    readonly opacity: number
+    readonly mode: BlendMode
+    readonly style: 'linear' | 'radial'
+    readonly angle: number
+    readonly scale: number
+    readonly reverse: boolean
+  }
 }
 
 export interface Snapshot {

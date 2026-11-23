@@ -24,7 +24,7 @@ export const DEFAULT_STYLE: LayerStyleSpec = {
     shadow_mode: 'multiply',
     shadow_opacity: 0.75,
   },
-  gradient_overlay: { enabled: false, from: [0, 0, 0], to: [255, 255, 255], opacity: 1, mode: 'normal', style: 'linear', angle: 90, scale: 100, reverse: false },
+  gradient_overlay: { enabled: false, from: [0, 0, 0], to: [255, 255, 255], from_opacity: 1, to_opacity: 1, opacity: 1, mode: 'normal', style: 'linear', angle: 90, scale: 100, reverse: false },
 }
 
 export type StylePage = 'blending' | 'bevel_emboss' | 'drop_shadow' | 'stroke' | 'color_overlay' | 'outer_glow' | 'inner_shadow' | 'inner_glow' | 'satin' | 'gradient_overlay'

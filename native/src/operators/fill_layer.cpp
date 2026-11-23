@@ -30,7 +30,9 @@ Raster render_fill_layer(const FillLayerSpec &spec, int width, int height, Threa
           const float b = unorm8(spec.gradient.to[static_cast<std::size_t>(c)]);
           p[c] = quantize8(a + (b - a) * static_cast<float>(t));
         }
-        p[3] = 255;
+        const float fa = static_cast<float>(spec.gradient.from_alpha);
+        const float ta = static_cast<float>(spec.gradient.to_alpha);
+        p[3] = quantize8(fa + (ta - fa) * static_cast<float>(t));
       }
     }
     update_tile_bounds(*tile);

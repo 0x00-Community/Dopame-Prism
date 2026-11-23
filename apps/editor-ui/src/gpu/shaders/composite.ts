@@ -133,6 +133,12 @@ fn bilinear(slot: u32, s: vec2<f32>, canvas: vec2<i32>) -> vec4<f32> {
   return vec4<f32>(v.rgb / v.a, v.a);
 }
 
+fn place(acc: vec4<f32>, src: vec4<f32>, k: f32, mode: u32, atop: bool) -> vec4<f32> {
+  if (!atop) { return over(acc, src, k, mode); }
+  if (acc.a <= 0.0) { return acc; }
+  return vec4<f32>(over(vec4<f32>(acc.rgb, 1.0), src, k, mode).rgb, acc.a);
+}
+
 fn compositeAt(o: vec2<i32>) -> vec4<f32> {
   let n = scaleN();
   let nf = f32(n);
@@ -169,7 +175,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       }
       continue;
     }
-    if (m.visible == 0u || m.opacity <= 0.0) { continue; }
+    if (m.visible == 0u || (m.opacity <= 0.0 && m.grOn == 0u && m.ovOn == 0u)) { continue; }
     if (m.op == 4u) {
       let qa = vec2<i32>(floor(vec2<f32>(o * n) / nf));
       var nm = maskAt(m.slot, P.level, qa, m.maskValue);
@@ -264,19 +270,16 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       let rgb = adjustRgb(src.rgb, P.adjKind, P.adjA, P.adjB);
       src = vec4<f32>(src.rgb + (rgb - src.rgb) * k, src.a);
     }
-    if (m.grOn != 0u && src.a > 0.0) {
+    var gc = vec3<f32>(0.0);
+    var ga = 0.0;
+    if (m.grOn != 0u) {
       let p = (vec2<f32>(q) + vec2<f32>(0.5)) * nf;
       var t = dot(p, m.grLine.xy) + m.grLine.z;
       if (m.grRadial != 0u) { t = length(p - m.grLine.xy) * m.grLine.z; }
       t = clamp(t, 0.0, 1.0);
       if (m.grReverse != 0u) { t = 1.0 - t; }
-      let gc = mix(m.grFrom.rgb, m.grTo.rgb, t);
-      let tinted = over(vec4<f32>(src.rgb, 1.0), vec4<f32>(gc, 1.0), m.grFrom.a, m.grMode);
-      src = vec4<f32>(tinted.rgb, src.a);
-    }
-    if (m.ovOn != 0u && src.a > 0.0) {
-      let tinted = over(vec4<f32>(src.rgb, 1.0), vec4<f32>(m.ovColor.rgb, 1.0), m.ovColor.a, m.ovMode);
-      src = vec4<f32>(tinted.rgb, src.a);
+      gc = mix(m.grFrom.rgb, m.grTo.rgb, t);
+      ga = mix(m.grLine.w, m.grTo.w, t);
     }
     if (m.pad != 0u) {
       var nm = maskAt(m.slot, P.level, q, m.maskValue);
@@ -286,11 +289,10 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       }
       if (m.pad == 1u) { src = vec4<f32>(src.rgb, src.a * nm); }
     }
-    if (m.isolated == 2u) {
-      if (acc.a > 0.0) { acc = vec4<f32>(over(vec4<f32>(acc.rgb, 1.0), src, m.opacity, m.mode).rgb, acc.a); }
-      continue;
-    }
-    acc = over(acc, src, m.opacity, m.mode);
+    let atop = m.isolated == 2u;
+    acc = place(acc, src, m.opacity, m.mode, atop);
+    if (m.grOn != 0u && src.a > 0.0) { acc = place(acc, vec4<f32>(gc, src.a), m.grFrom.a * ga, m.grMode, atop); }
+    if (m.ovOn != 0u && src.a > 0.0) { acc = place(acc, vec4<f32>(m.ovColor.rgb, src.a), m.ovColor.a, m.ovMode, atop); }
   }
   return acc;
 }

@@ -75,7 +75,17 @@ export function gradientMeta(g: LayerStyleSpec['gradient_overlay'], b: Rect): No
     const half = ((Math.abs(b.w * dx) + Math.abs(b.h * dy)) / 2) * scale
     line = half > 0 ? [dx / (2 * half), dy / (2 * half), 0.5 - (cx * dx + cy * dy) / (2 * half)] : [0, 0, 0.5]
   }
-  return { from: g.from, to: g.to, opacity: g.opacity, mode: BLEND_INDEX[g.mode] ?? 0, radial: g.style === 'radial', reverse: g.reverse, line }
+  return {
+    from: g.from,
+    to: g.to,
+    opacity: g.opacity,
+    fromAlpha: g.from_opacity ?? 1,
+    toAlpha: g.to_opacity ?? 1,
+    mode: BLEND_INDEX[g.mode] ?? 0,
+    radial: g.style === 'radial',
+    reverse: g.reverse,
+    line,
+  }
 }
 
 export function activeStyle(n: LayerNode): LayerStyleSpec | null {
@@ -258,7 +268,8 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     if (style?.drop_shadow.enabled) out.push(effect('shadow', style.drop_shadow))
     if (style?.outer_glow?.enabled) out.push(effect('glow', style.outer_glow))
     const overlay = style?.color_overlay.enabled ? style.color_overlay : null
-    const gradient = style?.gradient_overlay?.enabled ? gradientMeta(style.gradient_overlay, n.bounds) : null
+    const grad = style?.gradient_overlay?.enabled ? gradientMeta(style.gradient_overlay, n.bounds) : null
+    const gradient = grad ? { ...grad, opacity: layerOpacity * grad.opacity } : null
     out.push({
       id: n.id,
       visible: n.visible,
@@ -267,7 +278,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0,
       maskValue: n.mask?.default ?? 255,
       ...(adjust ? { op: 'adjust' as const, adjust } : {}),
-      ...(overlay ? { overlay: { color: overlay.color, opacity: overlay.opacity, mode: BLEND_INDEX[overlay.mode] ?? 0 } } : {}),
+      ...(overlay ? { overlay: { color: overlay.color, opacity: layerOpacity * overlay.opacity, mode: BLEND_INDEX[overlay.mode] ?? 0 } } : {}),
       ...(gradient ? { gradient } : {}),
     })
     if (style?.satin?.enabled) out.push(effect('satin', style.satin))

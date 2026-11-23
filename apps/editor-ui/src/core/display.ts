@@ -23,6 +23,8 @@ export interface LayerDisplayMeta {
     readonly from: readonly [number, number, number]
     readonly to: readonly [number, number, number]
     readonly opacity: number
+    readonly fromAlpha: number
+    readonly toAlpha: number
     readonly mode: number
     readonly radial: boolean
     readonly reverse: boolean

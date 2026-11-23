@@ -203,6 +203,8 @@ LayerStyle parse_style(const Json &style) {
   out.gradient.enabled = get_bool_or(grad, "enabled", has_field(style, "gradient_overlay"));
   out.gradient.from = color_of(grad, "from", out.gradient.from);
   out.gradient.to = color_of(grad, "to", out.gradient.to);
+  out.gradient.from_alpha = get_unit(grad, "from_opacity", out.gradient.from_alpha, false);
+  out.gradient.to_alpha = get_unit(grad, "to_opacity", out.gradient.to_alpha, false);
   out.gradient.opacity = get_unit(grad, "opacity", out.gradient.opacity, false);
   out.gradient.mode = mode_of(grad, out.gradient.mode);
   const std::string gstyle = get_string_or(grad, "style", "linear");
@@ -285,6 +287,8 @@ Json style_json(const LayerStyle &s) {
                {{"enabled", s.gradient.enabled},
                 {"from", color_json(s.gradient.from)},
                 {"to", color_json(s.gradient.to)},
+                {"from_opacity", s.gradient.from_alpha},
+                {"to_opacity", s.gradient.to_alpha},
                 {"opacity", s.gradient.opacity},
                 {"mode", blend_mode_name(s.gradient.mode)},
                 {"style", s.gradient.style == GradientStyle::Linear ? "linear" : "radial"},

@@ -106,6 +106,8 @@ struct GradientOverlay {
   bool enabled = false;
   std::array<std::uint8_t, 3> from{0, 0, 0};
   std::array<std::uint8_t, 3> to{255, 255, 255};
+  double from_alpha = 1.0;
+  double to_alpha = 1.0;
   double opacity = 1.0;
   BlendMode mode = BlendMode::Normal;
   GradientStyle style = GradientStyle::Linear;
@@ -167,7 +169,8 @@ struct LayerEffects {
   Source source;
   Raster shadow;
   Raster stroke;
-  Raster fill;
+  Raster gradient_fill;
+  Raster color_fill;
   Raster glow;
   Raster inner;
   Raster inner_glow;
@@ -176,7 +179,8 @@ struct LayerEffects {
   Raster bevel_shadow;
   bool has_shadow = false;
   bool has_stroke = false;
-  bool has_fill = false;
+  bool has_gradient_fill = false;
+  bool has_color_fill = false;
   bool has_glow = false;
   bool has_inner = false;
   bool has_inner_glow = false;
@@ -192,6 +196,7 @@ struct EffectPass {
 };
 
 extern const EffectPass kEffectsBelow[2];
+extern const EffectPass kEffectsOverlay[2];
 extern const EffectPass kEffectsAbove[6];
 
 struct EffectChannel {
@@ -200,7 +205,7 @@ struct EffectChannel {
   Raster LayerEffects::*raster;
 };
 
-extern const EffectChannel kEffectChannels[9];
+extern const EffectChannel kEffectChannels[10];
 
 const EffectChannel *find_effect_channel(const std::string &name);
 

@@ -34,6 +34,16 @@ FillLayerSpec parse_fill_layer(const Json &spec) {
   GradientOverlay &g = out.gradient;
   g.from = rgb_of(spec, "from", g.from);
   g.to = rgb_of(spec, "to", g.to);
+  for (const auto &[key, slot] :
+       {std::pair<const char *, double *>{"from_opacity", &g.from_alpha}, {"to_opacity", &g.to_alpha}}) {
+    if (has_field(spec, key)) {
+      const double v = get_number(spec, key);
+      if (!(v >= 0.0 && v <= 1.0)) {
+        fail(StatusCode::InvalidArgument, std::string("fill.") + key + ": must be in [0, 1]");
+      }
+      *slot = v;
+    }
+  }
   const std::string style = get_string_or(spec, "style", "linear");
   if (style != "linear" && style != "radial") {
     fail(StatusCode::InvalidArgument, "fill.style: must be linear or radial");
@@ -53,9 +63,10 @@ Json fill_layer_json(const FillLayerSpec &spec) {
     return Json{{"kind", "solid"}, {"color", rgb_json(spec.color)}};
   }
   const GradientOverlay &g = spec.gradient;
-  return Json{{"kind", "gradient"},   {"from", rgb_json(g.from)},
-              {"to", rgb_json(g.to)}, {"style", g.style == GradientStyle::Linear ? "linear" : "radial"},
-              {"angle", g.angle},     {"scale", g.scale},
+  return Json{{"kind", "gradient"},       {"from", rgb_json(g.from)},
+              {"to", rgb_json(g.to)},     {"from_opacity", g.from_alpha},
+              {"to_opacity", g.to_alpha}, {"style", g.style == GradientStyle::Linear ? "linear" : "radial"},
+              {"angle", g.angle},         {"scale", g.scale},
               {"reverse", g.reverse}};
 }
 

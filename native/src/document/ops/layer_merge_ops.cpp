@@ -81,9 +81,15 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
                                    pass.mode(*upper.style), c.pool, nullptr, 255));
       }
     }
-    rect = unite(rect, merge_onto(lower.raster, fx && fx->has_fill ? fx->fill : upper.raster,
-                                  o * static_cast<float>(upper.fill), upper.blend, c.pool,
+    rect = unite(rect, merge_onto(lower.raster, upper.raster, o * static_cast<float>(upper.fill), upper.blend, c.pool,
                                   mask ? mask->grid.get() : nullptr, mask ? mask->value : 255));
+    for (const EffectPass &pass : kEffectsOverlay) {
+      if (fx && fx->*pass.has) {
+        rect =
+            unite(rect, merge_onto(lower.raster, fx->*pass.raster, o * static_cast<float>(pass.opacity(*upper.style)),
+                                   pass.mode(*upper.style), c.pool, nullptr, 255));
+      }
+    }
     for (const EffectPass &pass : kEffectsAbove) {
       if (fx && fx->*pass.has) {
         rect =

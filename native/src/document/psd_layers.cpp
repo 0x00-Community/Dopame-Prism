@@ -442,14 +442,15 @@ std::vector<std::array<int, 2>> points_for_lut(const AdjustParams &p) {
   return out;
 }
 
-Descriptor gradient_descriptor(const std::array<std::uint8_t, 3> &from, const std::array<std::uint8_t, 3> &to) {
+Descriptor gradient_descriptor(const GradientOverlay &g) {
   Descriptor grad = desc_object("Grdn");
   grad["Nm  "] = "Custom";
   grad["GrdF"] = desc_enum("GrdF", "CstS");
   grad["Intr"] = 4096.0;
   Descriptor colors = Descriptor::array();
   Descriptor trans = Descriptor::array();
-  const std::array<std::uint8_t, 3> ends[2] = {from, to};
+  const std::array<std::uint8_t, 3> ends[2] = {g.from, g.to};
+  const double alphas[2] = {g.from_alpha, g.to_alpha};
   for (int i = 0; i < 2; ++i) {
     Descriptor stop = desc_object("Clrt");
     stop["Clr "] = rgb_object(ends[i]);
@@ -458,7 +459,7 @@ Descriptor gradient_descriptor(const std::array<std::uint8_t, 3> &from, const st
     stop["Mdpn"] = 50;
     colors.push_back(stop);
     Descriptor t = desc_object("TrnS");
-    t["Opct"] = desc_unit("#Prc", 100.0);
+    t["Opct"] = desc_unit("#Prc", alphas[i] * 100.0);
     t["Lctn"] = i * 4096;
     t["Mdpn"] = 50;
     trans.push_back(t);
@@ -525,12 +526,16 @@ void read_gradient(const Descriptor &d, GradientOverlay &g, std::vector<std::str
   } else {
     notes.push_back("gradient colours unreadable; black to white used");
   }
-  if (grd.contains("Trns") && grd["Trns"].is_array()) {
+  if (grd.contains("Trns") && grd["Trns"].is_array() && !grd["Trns"].empty()) {
+    std::vector<std::pair<double, double>> stops;
     for (const Descriptor &t : grd["Trns"]) {
-      if (desc_number(t, "Opct", 100.0) < 99.5) {
-        notes.push_back("gradient transparency stops ignored");
-        break;
-      }
+      stops.push_back({desc_number(t, "Lctn", 0), std::clamp(desc_number(t, "Opct", 100.0) / 100.0, 0.0, 1.0)});
+    }
+    std::sort(stops.begin(), stops.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    g.from_alpha = stops.front().second;
+    g.to_alpha = stops.back().second;
+    if (stops.size() > 2) {
+      notes.push_back("gradient with " + std::to_string(stops.size()) + " opacity stops kept as its two end opacities");
     }
   }
 }
@@ -538,7 +543,7 @@ void read_gradient(const Descriptor &d, GradientOverlay &g, std::vector<std::str
 void put_gradient(Descriptor &d, const GradientOverlay &g) {
   d["Angl"] = desc_unit("#Ang", g.angle);
   d["Type"] = desc_enum("GrdT", g.style == GradientStyle::Radial ? "Rdl " : "Lnr ");
-  d["Grad"] = gradient_descriptor(g.from, g.to);
+  d["Grad"] = gradient_descriptor(g);
   d["Rvrs"] = g.reverse;
   d["Scl "] = desc_unit("#Prc", static_cast<double>(g.scale));
   d["Algn"] = true;
