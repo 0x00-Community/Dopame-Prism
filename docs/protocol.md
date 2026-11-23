@@ -401,6 +401,18 @@ An empty result leaves no selection (a warning). No selection → `INVALID_ARGUM
 
 `stroke.selection` uses the layer-style stroke coverage (§5.12) with `a` in place of the layer's alpha: `inside` (`S` = width inside), `outside` (`S` outside), `center` (`S/2` on each side), times `opacity`, and source-overs `color` through it onto the layer (layer locks as in §5.14). No selection → `INVALID_ARGUMENT`.
 
+### 5.6.1.1 Select and Mask (`selection.refine`)
+
+`selection.refine {radius (0..250 px), smooth (0..100), feather (0..250 px), contrast (0..100 %), shift (−100..100 %), output: "selection" | "layer_mask"}` replaces the selection (or, with `layer_mask`, gives the target layer a mask from the result and deselects; a layer that already has a mask → `INVALID_ARGUMENT`). Steps, in order, over the selection's bounds plus a margin:
+
+1. **Edge detection** (`radius > 0`): a pixel whose `radius` window is entirely selected (≥ 128) is foreground, entirely unselected is background, otherwise unknown. For an unknown pixel, `F` and `B` are the mean colours of the foreground / background pixels within `2 · radius` of it in the visible composite, and alpha = `clamp((I − B)·(F − B) / |F − B|²)` (no foreground nearby → 0, no background → 1, `|F − B|²` < 1e-4 → unchanged).
+2. **Smooth**: Gaussian blur σ = `smooth / 100 · 4`, then contrast `1 + 2 · smooth / 100` around 0.5.
+3. **Feather**: Gaussian blur σ = `feather`.
+4. **Contrast**: `(a − 0.5) / (1 − contrast / 100) + 0.5`, clamped.
+5. **Shift edge**: `a^g` with `g = 1 / (1 + shift / 50)` for positive shift (grow), `1 − shift / 50` for negative (shrink); only partially selected pixels move.
+
+No selection → `INVALID_ARGUMENT`. The page previews by undoing its previous preview and applying again, so each preview starts from the original selection.
+
 ### 5.6.2 Select > Color Range
 
 Per pixel of the composite (default) or of the target layer: **sampled** — `d` = the smallest Euclidean RGB distance (0..255 per channel) to the sampled colours, coverage `clamp((F − d) / (F / 2), 0, 1)` for fuzziness `F` (full within `F/2`, none from `F`; `F = 0` selects exact matches only); **highlights / midtones / shadows** — with `Y = (299 R + 587 G + 114 B) / 1000`: shadows `clamp((128 − Y) / 64, 0, 1)`, highlights `clamp((Y − 128) / 64, 0, 1)`, midtones `clamp(1 − (|Y − 128| − 32) / 32, 0, 1)`. The coverage is multiplied by the pixel's alpha, then combined with the selection by `mode`. Photoshop-like (its distance is perceptual, not RGB).
