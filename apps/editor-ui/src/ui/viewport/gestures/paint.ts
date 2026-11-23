@@ -111,7 +111,10 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
       const { size, hardness, opacity, flow, clip } = style
       const source = history ? { source_step: history.step } : cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1] } } : {}
       const toneArgs = active === 'sponge' ? { mode: toneSettings.sponge } : active === 'dodge' || active === 'burn' ? { range: toneSettings.range } : {}
-      actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, ...tip, opacity: spot ? settings.opacity : opacity, flow, clip, dabs, ...(shaper ? { dab_shapes: shaper.all } : {}), ...source, ...toneArgs, ...(finger ? { finger } : {}) }, onMask)
+      const shapes = shaper ? { dab_shapes: shaper.all } : {}
+      const opacityArg = spot ? settings.opacity : opacity
+      const stroke = { tool, color: fg, size, hardness, ...tip, opacity: opacityArg, flow, clip, dabs, ...shapes, ...source, ...toneArgs }
+      actions.commitStroke(d, layerId, { ...stroke, ...(finger ? { finger } : {}) }, onMask)
     },
   }
 }

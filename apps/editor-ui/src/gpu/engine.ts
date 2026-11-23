@@ -986,7 +986,8 @@ export class DocGpu implements DisplayBackend {
     const shapeBytes = count * 16
     if (this.#shapeBuffer.size < shapeBytes) {
       this.#retired.push(this.#shapeBuffer)
-      this.#shapeBuffer = device.createBuffer({ label: 'dab shapes', size: Math.max(shapeBytes, this.#shapeBuffer.size * 2), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+      const size = Math.max(shapeBytes, this.#shapeBuffer.size * 2)
+      this.#shapeBuffer = device.createBuffer({ label: 'dab shapes', size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     }
     device.queue.writeBuffer(this.#shapeBuffer, 0, new Float32Array(pending.shapes))
     const r = Math.max(stroke.size / 2, 0.5)

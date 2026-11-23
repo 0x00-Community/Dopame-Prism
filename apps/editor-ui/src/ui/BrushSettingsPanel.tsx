@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
-import { useApp } from '../core/store.ts'
+import { useApp, type BrushSettings } from '../core/store.ts'
 import { DabPath, DabShaper, ScatterDabs, hasDynamics, seeded } from '../tools/dabs.ts'
 import { tipPixels } from './options/BrushPicker.tsx'
 import { Check, Field, ImageCanvas, Panel, Slider } from './widgets.tsx'
@@ -62,6 +62,8 @@ function BrushSettingsPage() {
   const key = useApp((s) => (s.tool === 'eraser' ? 'eraser' : 'brush'))
   const b = useApp((s) => s[key])
   const [section, setSection] = useState<'tip' | 'dynamics' | 'scatter' | 'transfer'>('tip')
+  const pct = (label: string, value: number, apply: (v: number) => Partial<BrushSettings>, min = 0) =>
+    row(label, Math.round(value * 100), min, 100, '%', (v) => actions.adjustBrush(apply(v / 100)))
   const row = (label: string, value: number, min: number, max: number, unit: string, set: (v: number) => void) => (
     <Field label={label}>
       <Slider value={value} min={min} max={max} format={(v) => `${v}${unit}`} onChange={set} width={104} />
@@ -100,14 +102,14 @@ function BrushSettingsPage() {
           </>
         ) : section === 'dynamics' ? (
           <>
-            {row('Size Jitter:', Math.round(b.sizeJitter * 100), 0, 100, '%', (v) => actions.adjustBrush({ sizeJitter: v / 100, dynamics: true }))}
-            {row('Minimum Diameter:', Math.round(b.minDiameter * 100), 0, 100, '%', (v) => actions.adjustBrush({ minDiameter: v / 100, dynamics: true }))}
-            {row('Angle Jitter:', Math.round(b.angleJitter * 100), 0, 100, '%', (v) => actions.adjustBrush({ angleJitter: v / 100, dynamics: true }))}
-            {row('Roundness Jitter:', Math.round(b.roundnessJitter * 100), 0, 100, '%', (v) => actions.adjustBrush({ roundnessJitter: v / 100, dynamics: true }))}
-            {row('Minimum Roundness:', Math.round(b.minRoundness * 100), 1, 100, '%', (v) => actions.adjustBrush({ minRoundness: v / 100, dynamics: true }))}
+            {pct('Size Jitter:', b.sizeJitter, (v) => ({ sizeJitter: v, dynamics: true }))}
+            {pct('Minimum Diameter:', b.minDiameter, (v) => ({ minDiameter: v, dynamics: true }))}
+            {pct('Angle Jitter:', b.angleJitter, (v) => ({ angleJitter: v, dynamics: true }))}
+            {pct('Roundness Jitter:', b.roundnessJitter, (v) => ({ roundnessJitter: v, dynamics: true }))}
+            {pct('Minimum Roundness:', b.minRoundness, (v) => ({ minRoundness: v, dynamics: true }), 1)}
           </>
         ) : section === 'transfer' ? (
-          <>{row('Flow Jitter:', Math.round(b.flowJitter * 100), 0, 100, '%', (v) => actions.adjustBrush({ flowJitter: v / 100, transfer: true }))}</>
+          <>{pct('Flow Jitter:', b.flowJitter, (v) => ({ flowJitter: v, transfer: true }))}</>
         ) : (
           <>
             {row('Scatter:', Math.round(b.scatter * 100), 0, 1000, '%', (v) => actions.adjustBrush({ scatter: v / 100, scattering: true }))}
