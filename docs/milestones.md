@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 107：阴影 / 高光**：Image ▸ Adjustments ▸ Shadows/Highlights…（阴影、高光各自的数量、色调、半径），实现为滤镜种类 `shadows_highlights`，因此也可作为智能滤镜；对话框预览由 Worker 计算（protocol §5.11、native §6.52）。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 只开阴影：暗半边从 30 提到 60 以上，亮半边 230 不变；只开高光：亮半边低于 210，暗半边不变；数量都为 0 时逐字节不变 |
+| 界面（`docs/measurements/2026-11-24_shadows-highlights.png`，左前右后） | 默认 35 %：最暗处 16 → 75，中间阴影 87 → 121，亮部不变；历史一步 “Shadows/Highlights” |
+
+未做：颜色校正、中间调、黑白剪切、GPU 预览。
+
 **里程碑 106：表面模糊**：Filter ▸ Blur ▸ Surface Blur…（Radius 1–100、Threshold 2–255），Worker 与 GPU 预览同一公式（protocol §5.11、native §6.51）。
 
 | 检查 | 结果 |

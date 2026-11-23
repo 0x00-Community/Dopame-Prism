@@ -109,6 +109,7 @@
 | Distort ▸ Pinch… / Spherize… | Amount -100..100 % | 同 | `AmountDistortDialog` |
 | Distort ▸ Polar Coordinates… | 直角 ↔ 极坐标 | 同 | `PolarDialog` |
 | Distort ▸ Ripple… | Amount -200..200 %，Size | Amount 是波高占四分之一波长的比例，负值反相；Size 选波长 | `RippleDialog` |
+| Image ▸ Adjustments ▸ Shadows/Highlights… | 按局部明暗提亮阴影、压暗高光：数量、色调、半径（另有颜色、中间调等） | 阴影 35 %、高光 0 %、色调 50 %、半径 30 px 的默认值同 PS；没有颜色校正、中间调、黑白剪切。它是一个滤镜种类，所以对智能对象就成为智能滤镜。预览由 Worker 计算（提交后撤销再提交，200 ms 防抖），因为局部亮度需要先模糊整层。protocol §5.11 | `ui/dialogs/filters/tone.tsx`；`previewWorkerFilter` / `finishWorkerFilter` |
 | Blur ▸ Surface Blur… | 保边模糊：只平均与中心像素相近的值（Radius、Threshold） | 权重 `1 − |差| / (2.5·Threshold)`（截到 0），按邻居 alpha 加权；Worker 用滑动直方图，每像素与半径无关地扫 256 级；GPU 预览在半径大于 8 时降到 mip 级别计算（protocol §5.11） | `SurfaceBlurDialog` |
 | Noise ▸ Median… | 每通道取 Radius 方块内的中值 | 同 | `MedianDialog` |
 | Noise ▸ Dust & Scratches… | Radius 的中值，只在与原像素相差超过 Threshold 处应用 | 同 | `DustScratchesDialog` |
