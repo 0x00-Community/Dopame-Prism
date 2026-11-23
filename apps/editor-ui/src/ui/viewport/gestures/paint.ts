@@ -9,7 +9,7 @@ import type { GestureContext } from './context.ts'
 
 type ToningTool = 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge'
 
-export type PaintTool = 'brush' | 'pencil' | 'colorReplace' | 'eraser' | 'cloneStamp' | 'historyBrush' | 'healing' | 'spotHealing' | ToningTool
+export type PaintTool = 'brush' | 'pencil' | 'colorReplace' | 'patternStamp' | 'eraser' | 'cloneStamp' | 'historyBrush' | 'healing' | 'spotHealing' | ToningTool
 
 export function paintGuard(ctx: GestureContext, toning: boolean): boolean {
   const { e, d, active, start } = ctx
@@ -31,14 +31,15 @@ export function paintGuard(ctx: GestureContext, toning: boolean): boolean {
       return false
     }
   }
-  if ((active === 'spotHealing' || active === 'historyBrush' || active === 'colorReplace') && (d.maskTarget || d.channelTarget)) {
-    const name = active === 'historyBrush' ? 'history brush' : active === 'colorReplace' ? 'color replacement tool' : 'spot healing brush'
+  if ((active === 'spotHealing' || active === 'historyBrush' || active === 'colorReplace' || active === 'patternStamp') && (d.maskTarget || d.channelTarget)) {
+    const names = { historyBrush: 'history brush', colorReplace: 'color replacement tool', patternStamp: 'pattern stamp tool' } as const
+    const name = active in names ? names[active as keyof typeof names] : 'spot healing brush'
     store.set({ status: `The ${name} paints layer pixels only.` })
     return false
   }
-  const painting = active === 'brush' || active === 'pencil' || active === 'colorReplace' || active === 'eraser' || active === 'cloneStamp' || active === 'historyBrush' || active === 'healing' || active === 'spotHealing' || toning
+  const painting = active === 'brush' || active === 'pencil' || active === 'colorReplace' || active === 'patternStamp' || active === 'eraser' || active === 'cloneStamp' || active === 'historyBrush' || active === 'healing' || active === 'spotHealing' || toning
   const movesGroup = active === 'move' && !d.selection
-  const refuse: LockName[] = active === 'brush' || active === 'pencil' || active === 'colorReplace' ? ['pixels'] : active === 'eraser' ? ['pixels', 'transparent'] : active === 'move' ? (d.selection ? ['pixels', 'position', 'transparent'] : ['position']) : []
+  const refuse: LockName[] = active === 'brush' || active === 'pencil' || active === 'colorReplace' || active === 'patternStamp' ? ['pixels'] : active === 'eraser' ? ['pixels', 'transparent'] : active === 'move' ? (d.selection ? ['pixels', 'position', 'transparent'] : ['position']) : []
   const locks = { verb: `use the ${active} tool`, refuse }
   if (!actions.guardLayer(d, { hidden: 'use the tool', locks, ...(movesGroup ? {} : { group: 'use the tool' }), ...(painting ? { text: 'painting on it' } : {}) })) return false
   return true
@@ -62,13 +63,13 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
     cloneOffset = store.state.cloneAligned && store.state.cloneOffset ? store.state.cloneOffset : [Math.round(start.x - src.x), Math.round(start.y - src.y)]
     if (store.state.cloneAligned) store.set({ cloneOffset })
   }
-  const tool = active === 'colorReplace' ? ('color_replace' as const) : active === 'cloneStamp' ? ('clone' as const) : active === 'historyBrush' ? ('history' as const) : active === 'healing' ? ('heal' as const) : active === 'spotHealing' ? ('spot_heal' as const) : active
-  const styleTool = tool === 'sponge' ? toneSettings.sponge : tool === 'heal' || tool === 'history' ? ('clone' as const) : tool === 'spot_heal' || tool === 'pencil' || tool === 'color_replace' ? ('brush' as const) : tool
+  const tool = active === 'patternStamp' ? ('pattern' as const) : active === 'colorReplace' ? ('color_replace' as const) : active === 'cloneStamp' ? ('clone' as const) : active === 'historyBrush' ? ('history' as const) : active === 'healing' ? ('heal' as const) : active === 'spotHealing' ? ('spot_heal' as const) : active
+  const styleTool = tool === 'sponge' ? toneSettings.sponge : tool === 'heal' || tool === 'history' ? ('clone' as const) : tool === 'spot_heal' || tool === 'pencil' || tool === 'color_replace' || tool === 'pattern' ? ('brush' as const) : tool
   const toneRange = active === 'dodge' || active === 'burn' ? { toneRange: ['shadows', 'midtones', 'highlights'].indexOf(toneSettings.range) } : {}
   const spot = tool === 'spot_heal'
   const finger = active === 'smudge' && store.state.focus.finger
   const tip = active === 'smudge' || base.roundness >= 1 ? {} : { angle: base.angle, roundness: base.roundness }
-  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
+  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
   const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing)
   const scatter = active !== 'smudge' && base.scattering && (base.scatter > 0 || base.count > 1) ? new ScatterDabs(settings.size, base) : null
   const place = (dabs: number[]) => (scatter ? scatter.apply(dabs) : dabs)
@@ -124,7 +125,11 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
           : {}
       const toneArgs = active === 'sponge' ? { mode: toneSettings.sponge } : active === 'dodge' || active === 'burn' ? { range: toneSettings.range } : replaceArgs
       const shapes = shaper ? { dab_shapes: shaper.all } : {}
-      const opacityArg = spot || tool === 'color_replace' ? settings.opacity : opacity
+      const opacityArg = spot || tool === 'color_replace' || tool === 'pattern' ? settings.opacity : opacity
+      if (tool === 'pattern') {
+        actions.commitPatternStroke(d, layerId, { color: fg, size, hardness, ...tip, opacity: opacityArg, flow, clip, dabs, ...shapes })
+        return
+      }
       const stroke = { tool, color: fg, size, hardness, ...tip, opacity: opacityArg, flow, clip, dabs, ...shapes, ...source, ...toneArgs }
       actions.commitStroke(d, layerId, { ...stroke, ...(finger ? { finger } : {}) }, onMask)
     },

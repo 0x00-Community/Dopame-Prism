@@ -277,7 +277,7 @@ export function OptionsBar() {
           )}
         </>
       ) : null}
-      {tool === 'brush' || tool === 'pencil' || tool === 'colorReplace' || tool === 'eraser' || tool === 'cloneStamp' || tool === 'historyBrush' || tool === 'healing' || tool === 'spotHealing' ? (
+      {tool === 'brush' || tool === 'pencil' || tool === 'colorReplace' || tool === 'patternStamp' || tool === 'eraser' || tool === 'cloneStamp' || tool === 'historyBrush' || tool === 'healing' || tool === 'spotHealing' ? (
         <>
           <BrushPicker brush={brush} />
           <Field label="Size:">
@@ -307,6 +307,7 @@ export function OptionsBar() {
           <span className="options-note muted" title="Platform gap G4: no tablet pressure on this runtime">
             Pressure: n/a
           </span>
+          {tool === 'patternStamp' ? <PatternStampOptions /> : null}
           {tool === 'cloneStamp' || tool === 'healing' ? (
             <>
               <span className="options-divider" />
@@ -694,6 +695,26 @@ function MagneticOptions() {
       <Field label="Frequency:">
         <NumberInput value={m.frequency} min={0} max={100} onChange={(frequency) => set({ frequency })} />
       </Field>
+    </>
+  )
+}
+
+function PatternStampOptions() {
+  const patterns = useApp((s) => s.patterns)
+  const ps = useApp((s) => s.patternStamp)
+  const current = patterns.find((p) => p.id === ps.patternId) ?? patterns[0]
+  return (
+    <>
+      <span className="options-divider" />
+      <Field label="Pattern:">
+        <Dropdown<string>
+          value={current?.id ?? ''}
+          options={patterns.map((p) => ({ id: p.id, label: p.name }))}
+          width={150}
+          onChange={(patternId) => store.set((s) => ({ patternStamp: { ...s.patternStamp, patternId } }))}
+        />
+      </Field>
+      <Check label="Aligned" checked={ps.aligned} onChange={(aligned) => store.set((s) => ({ patternStamp: { ...s.patternStamp, aligned } }))} />
     </>
   )
 }

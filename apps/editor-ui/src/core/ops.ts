@@ -86,6 +86,12 @@ export interface OpArgs {
     readonly dabs: readonly number[]
     readonly dab_shapes?: readonly number[]
   } & Channel
+  'stroke.pattern': Omit<OpArgs['stroke.apply'], 'tool' | 'channel'> & {
+    readonly w: number
+    readonly h: number
+    readonly binary_index: number
+    readonly aligned: boolean
+  }
   'fill.apply': { readonly color: Rgba; readonly rect?: Rect } & Channel
   'fill.flood': {
     readonly x: number
@@ -300,6 +306,7 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.rasterize': true,
   'layer.smart.convert': true,
   'stroke.apply': true,
+  'stroke.pattern': true,
   'fill.apply': true,
   'fill.flood': true,
   'gradient.apply': true,

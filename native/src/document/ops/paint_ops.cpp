@@ -97,6 +97,8 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     p.finger = get_bool_or(args, "finger", false);
   } else if (tool == "blur" || tool == "sharpen") {
     p.focus = tool == "blur" ? FocusTool::Blur : FocusTool::Sharpen;
+  } else if (tool == "pattern") {
+    p.clone = true;
   } else if (tool == "pencil") {
     p.aliased = true;
   } else if (tool == "color_replace") {
@@ -120,7 +122,8 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
   } else if (tool != "brush") {
     fail(StatusCode::InvalidArgument,
          "tool must be \"brush\", \"pencil\", \"eraser\", \"clone\", \"heal\", \"spot_heal\", "
-         "\"dodge\", \"burn\", \"sponge\", \"blur\", \"sharpen\", \"smudge\", \"color_replace\" or \"history\"");
+         "\"dodge\", \"burn\", \"sponge\", \"blur\", \"sharpen\", \"smudge\", \"color_replace\", \"pattern\" or "
+         "\"history\"");
   }
   if ((!p.eraser && !p.clone && p.tone == ToneTool::None && p.focus == FocusTool::None && !p.smudge) || p.finger ||
       has_field(args, "color")) {
@@ -185,6 +188,42 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   bool on_mask = !alpha && mask_channel(args);
   StrokeParams params = parse_stroke(args, canvas_of(c.state));
   Layer &layer = c.state.layers[idx];
+  Raster pattern;
+  if (get_string(args, "tool") == "pattern") {
+    const int w = static_cast<int>(get_int_in(args, "w", 1, 4096));
+    const int h = static_cast<int>(get_int_in(args, "h", 1, 4096));
+    const std::int64_t bi = get_int_or(args, "binary_index", 0);
+    if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+      fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
+    }
+    const BinarySlice &tile = c.binaries[static_cast<std::size_t>(bi)];
+    if (tile.size != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4) {
+      fail(StatusCode::InvalidArgument, "binary must hold w * h * 4 bytes");
+    }
+    int ox = 0;
+    int oy = 0;
+    if (!get_bool_or(args, "aligned", true) && params.dabs.size() >= 2) {
+      ox = static_cast<int>(std::floor(params.dabs[0]));
+      oy = static_cast<int>(std::floor(params.dabs[1]));
+    }
+    const int sx = ((ox % w) + w) % w;
+    const int sy = ((oy % h) + h) % h;
+    std::vector<std::uint8_t> rolled(tile.size);
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const int fx = ((x - sx) % w + w) % w;
+        const int fy = ((y - sy) % h + h) % h;
+        std::memcpy(rolled.data() +
+                        (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4,
+                    tile.data +
+                        (static_cast<std::size_t>(fy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(fx)) * 4,
+                    4);
+      }
+    }
+    pattern = tile_pattern(rolled.data(), w, h, c.state.width, c.state.height,
+                           stroke_bounds(params, canvas_of(c.state)), c.pool);
+    params.source = &pattern;
+  }
   if (get_string(args, "tool") == "history") {
     const DocState &then = history_state(c.doc, get_int(args, "source_step"));
     const int at = find_layer(then, layer.id);
@@ -224,6 +263,12 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   const IRect rect = with_alpha_lock(c, idx, AlphaLock::Mode::Paint,
                                      [&] { return apply_stroke(layer.raster, params, c.pool, selection_of(c.state)); });
   add_rect(c, layer.id, rect);
+}
+
+void op_stroke_pattern(OpContext &c, const Json &op, const Json &args) {
+  Json with = args;
+  with["tool"] = "pattern";
+  op_stroke_apply(c, op, with);
 }
 
 void op_fill_content_aware(OpContext &c, const Json &op, const Json &args) {
@@ -747,6 +792,7 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
 void add_paint_ops(OpTable &table) {
   table.insert(table.end(), {
                                 {"stroke.apply", op_stroke_apply, false},
+                                {"stroke.pattern", op_stroke_pattern, true},
                                 {"fill.apply", op_fill_apply, false},
                                 {"fill.content_aware", op_fill_content_aware, false},
                                 {"patch.apply", op_patch_apply, false},

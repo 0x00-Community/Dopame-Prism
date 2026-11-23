@@ -25,6 +25,7 @@ const GLYPHS = {
   patch: 0xe509,
   contentAwareMove: 0xe1c4,
   pencil: 0xe1f9,
+  patternStamp: 0xe4ff,
   polygonShape: 0xe0f3,
   lineShape: 0xe51d,
   colorReplace: 0xe3db,

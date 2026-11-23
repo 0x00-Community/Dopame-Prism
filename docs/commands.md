@@ -191,6 +191,7 @@
 | Smudge | Strength、Finger Painting | 每 5% 笔尖大小一个印点，使涂抹平滑；每个印点的拾取率取 Strength^(间距 / (size/4))，让单位距离的涂抹长度与常规 25% 间距时相同。笔尖保持圆形（和 Worker 的涂抹一样）。Finger Painting 从前景色开始 | `Viewport` |
 | Clone Stamp | ⌥ 点击设源；没有源时提示 | Aligned：源偏移由设源后的第一笔确定，直到下一次 ⌥ 点击（`store.cloneSource` / `cloneOffset`） | `Viewport` |
 | History Brush | 从历史步骤画回 | 等于偏移为 0 的仿制，源是历史源步骤时的图层（`DocumentSession.historySourceId`） | `Viewport` |
+| Pattern Stamp Tool（S） | 用图案绘画；对齐、印象派效果 | 选项栏选图案（内置与自定义）和“对齐”；预览是半透明前景色笔画，松开后换成 Worker 的结果（`stroke.pattern`，图案随请求作为二进制发送）；没有印象派效果 | `commitPatternStroke` |
 | Pencil Tool（B） | 硬边铅笔；自动抹除 | 与画笔共用笔尖设置，覆盖率只有 0 / 1（`tool: "pencil"`）；预览是硬度 100 % 的画笔，松开后换成 Worker 的结果。没有“自动抹除”（取样是异步的，预览颜色会不对） | `gestures/paint.ts` |
 | Color Replacement Tool（B） | 模式（色相 / 饱和度 / 颜色 / 明度）、取样（连续 / 一次 / 背景色板）、限制（连续 / 不连续）、容差 | 同 Photoshop（`tool: "color_replace"`，protocol §5）；预览是半透明前景色笔画，松开后换成 Worker 的结果；没有“查找边缘”限制与消除锯齿开关；不作用于蒙版 / 通道 | `ColorReplaceOptions` |
 | Freeform Pen Tool（P） | 手绘路径，曲线拟合（像素）、磁性 | 拖动画出路径：RDP 简化（屏幕上 2 px），每个锚点用 Catmull-Rom 切线（`(p[i+1] − p[i−1]) / 6`）给出两侧手柄，终点回到起点 8 px 内时闭合；加到当前路径或新建 Work Path（`path.set`）。没有曲线拟合选项与磁性模式，锚点比 Photoshop 多 | `core/paths.ts` `fitFreeform`；`gestures/select.ts` `freeformPen` |

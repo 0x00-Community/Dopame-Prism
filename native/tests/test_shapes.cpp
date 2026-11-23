@@ -253,3 +253,37 @@ TEST(image_apply_channel_with_multiply) {
               {"args", {{"source_id", "merged"}, {"invert", true}, {"mode", "screen"}}}};
   CHECK(env.commit(doc, 3, Json::array({merged})).ok());
 }
+
+TEST(pattern_stamp_paints_the_tile) {
+  Env env;
+  Json snap = env.create(40, 20);
+  const std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  std::vector<std::uint8_t> tile(2 * 2 * 4, 255);
+  for (int i = 0; i < 4; ++i) {
+    tile[static_cast<std::size_t>(i) * 4 + 1] = (i == 0 || i == 3) ? 0 : 255;
+    tile[static_cast<std::size_t>(i) * 4 + 2] = (i == 0 || i == 3) ? 0 : 255;
+  }
+  Json stroke{{"op", "stroke.pattern"},
+              {"target_id", bg},
+              {"args",
+               {{"w", 2},
+                {"h", 2},
+                {"binary_index", 0},
+                {"aligned", true},
+                {"size", 12},
+                {"hardness", 1.0},
+                {"opacity", 1.0},
+                {"flow", 1.0},
+                {"clip", nullptr},
+                {"dabs", {10.5, 10.5, 30.5, 10.5}}}}};
+  Call made = env.commit(doc, 0, Json::array({stroke}), Json::object(), tile);
+  REQUIRE(made.ok());
+  const std::vector<std::uint8_t> px = env.read_layer(doc, bg);
+  auto at = [&](int x, int y, int c) { return +px[(static_cast<std::size_t>(y) * 40 + x) * 4 + c]; };
+  CHECK_EQ(at(10, 10, 1), 0);
+  CHECK_EQ(at(11, 10, 1), 255);
+  CHECK_EQ(at(11, 11, 1), 0);
+  CHECK_EQ(at(10, 10, 0), 255);
+  CHECK_EQ(at(0, 0, 1), 255);
+}

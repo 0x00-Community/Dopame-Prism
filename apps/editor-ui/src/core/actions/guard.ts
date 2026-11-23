@@ -57,6 +57,16 @@ export interface StrokeCommit {
   readonly dab_shapes?: readonly number[]
 }
 
+export function commitPatternStroke(doc: DocumentSession, layerId: string, stroke: Omit<StrokeCommit, 'tool'>): void {
+  const pattern = store.state.patterns.find((p) => p.id === store.state.patternStamp.patternId) ?? store.state.patterns[0]
+  if (!pattern) {
+    store.set({ status: 'Define a pattern first (Edit > Define Pattern).' })
+    return
+  }
+  const args = { ...stroke, color: [...stroke.color], w: pattern.w, h: pattern.h, binary_index: 0, aligned: store.state.patternStamp.aligned }
+  void guarded(() => doc.commit('Pattern Stamp', [op('stroke.pattern', layerId, args)], { bin: pattern.rgba }))
+}
+
 export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean): void {
   const labels = { eraser: 'Eraser', clone: 'Clone Stamp', heal: 'Healing Brush', spot_heal: 'Spot Healing Brush', dodge: 'Dodge Tool', burn: 'Burn Tool', sponge: 'Sponge Tool', blur: 'Blur Tool', sharpen: 'Sharpen Tool', smudge: 'Smudge Tool', history: 'History Brush', brush: 'Brush Tool', pencil: 'Pencil Tool', color_replace: 'Color Replacement Tool' } as const
   const label = labels[stroke.tool]

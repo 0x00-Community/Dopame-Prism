@@ -1,5 +1,5 @@
 export { viewport, backgroundFill } from './actions/internal.ts'
-export { guardLayer, commitStroke } from './actions/guard.ts'
+export { guardLayer, commitStroke, commitPatternStroke } from './actions/guard.ts'
 export type { LayerGuard, StrokeCommit } from './actions/guard.ts'
 export { fit, zoomAt, actualPixels, panBy, zoomTo } from './actions/view.ts'
 export { displayFactory, setDisplayFactory, newDocument, duplicateDocument, nextUntitled, closeDocument } from './actions/documents.ts'
