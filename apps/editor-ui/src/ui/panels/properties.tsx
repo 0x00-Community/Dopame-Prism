@@ -4,7 +4,7 @@ import { store, useDoc } from '../../core/store.ts'
 import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
 import { AdjustControls } from '../adjustControls.tsx'
 import type { Adjustment, FillLayerWire, LayerNode, Rgb3 } from '../../core/types.ts'
-import { Dropdown, Icon, Panel } from '../widgets.tsx'
+import { Check, Dropdown, Icon, Panel } from '../widgets.tsx'
 
 function AdjustmentProperties({ layer }: { layer: LayerNode }) {
   const committed = adjustmentOf(layer)!
@@ -137,7 +137,7 @@ function FillProperties({ layer }: { layer: LayerNode }) {
         {number('Angle', fill.angle, -180, 180, (angle) => ({ ...fill, angle }))}
         {number('Scale', fill.scale, 10, 150, (scale) => ({ ...fill, scale }))}
         <span>Reverse</span>
-        <input type="checkbox" checked={fill.reverse} onChange={(e) => set({ ...fill, reverse: e.target.checked })} />
+        <Check label="" checked={fill.reverse} onChange={(reverse) => set({ ...fill, reverse })} />
       </div>
       <div className="props-sub">Fill layer · the gradient spans the canvas</div>
     </div>

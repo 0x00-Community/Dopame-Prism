@@ -330,7 +330,7 @@ export function LayerStyleDialog() {
                 <Percent label="Start Opacity:" value={s.gradient_overlay.from_opacity ?? 1} onChange={(from_opacity) => set('gradient_overlay', { from_opacity })} />
                 <Percent label="End Opacity:" value={s.gradient_overlay.to_opacity ?? 1} onChange={(to_opacity) => set('gradient_overlay', { to_opacity })} />
                 <Field label="Reverse:">
-                  <input type="checkbox" checked={s.gradient_overlay.reverse} onChange={(e) => set('gradient_overlay', { reverse: e.target.checked })} />
+                  <Check label="" checked={s.gradient_overlay.reverse} onChange={(reverse) => set('gradient_overlay', { reverse })} />
                 </Field>
                 <Field label="Style:">
                   <Dropdown<'linear' | 'radial'>
