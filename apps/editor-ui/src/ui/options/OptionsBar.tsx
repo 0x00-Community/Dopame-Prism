@@ -112,7 +112,14 @@ export function OptionsBar() {
         </span>
         <span className="options-divider" />
         <Field label="Blur:">
-          <Slider value={Math.round(tilt.blur)} min={0} max={500} format={(v) => `${v} px`} onChange={(blur) => actions.updateTiltShift({ blur })} width={160} />
+          <Slider
+            value={Math.round(tilt.blur)}
+            min={0}
+            max={500}
+            format={(v) => `${v} px`}
+            onChange={(blur) => actions.updateTiltShift({ blur })}
+            width={160}
+          />
         </Field>
         <span className="field-static">Drag the pin to move, the white dots to set focus and transition, the blue dot to rotate</span>
         <span className="grow" />
