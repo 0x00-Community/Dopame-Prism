@@ -1,0 +1,57 @@
+import { guideAt } from '../../../core/guides.ts'
+import { store } from '../../../core/store.ts'
+import { toDoc, type Gesture } from '../input.ts'
+import type { GestureContext, GestureInput } from './context.ts'
+import { crop } from './crop.ts'
+import { bucket, gradient, magicEraser } from './fill.ts'
+import { dragGuide, moveLayers, movePixels } from './move.ts'
+import { pan, transformGesture, zoomClick } from './navigate.ts'
+import { paintGuard, stroke } from './paint.ts'
+import { editAnchor, pathSelect, pen } from './paths.ts'
+import { backgroundEraser, quickSelection, wand } from './region.ts'
+import { colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
+import { marquee, polygon } from './select.ts'
+import { drawShape } from './shapes.ts'
+import { typeTool } from './text.ts'
+
+export type { GestureInput } from './context.ts'
+
+export function begin(input: GestureInput): Gesture | null {
+  const { e, d, canvas } = input
+  const active = input.spaceDown.current ? 'hand' : store.state.tool
+  const start = toDoc(d, canvas, e)
+  const ctx: GestureContext = { ...input, active, start }
+  if (store.state.dialog === 'colorRange' || store.state.dialog === 'replaceColor') return sampleColorRange(ctx)
+  if (active === 'hand' || e.button === 1) return pan(ctx)
+  const transform = store.state.transform
+  if (transform) return transformGesture(ctx, transform)
+  if (active === 'zoom') return zoomClick(ctx)
+  if (active === 'colorSampler') return colorSampler(ctx)
+  if (active === 'ruler') return ruler(ctx)
+  if (active === 'eyedropper') return eyedropper(ctx)
+  if (active === 'pathSelect' || active === 'directSelect') return pathSelect(ctx)
+  if (active === 'addAnchor' || active === 'deleteAnchor' || active === 'convertPoint') return editAnchor(ctx)
+  if (active === 'pen') return pen(ctx)
+  if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape') return drawShape(ctx)
+  if (active === 'marquee' || active === 'ellipse' || active === 'lasso') return marquee(ctx)
+  if (active === 'polygon') return polygon(ctx)
+  if (active === 'type') return typeTool(ctx)
+  if (active === 'crop') return crop(ctx)
+  if (active === 'wand') return wand(ctx)
+  if (active === 'backgroundEraser') return backgroundEraser(ctx)
+  if (active === 'quickSelection') return quickSelection(ctx)
+  if (active === 'bucket') return bucket(ctx)
+  if (active === 'magicEraser') return magicEraser(ctx)
+  if (active === 'gradient') return gradient(ctx)
+  const layerId = d.activeLayerId
+  const toning = active === 'dodge' || active === 'burn' || active === 'sponge' || active === 'blur' || active === 'sharpen' || active === 'smudge'
+  if (!paintGuard(ctx, toning)) return null
+  if (active === 'move' && d.selection) return movePixels(ctx, layerId)
+  const guideHit = active === 'move' && !store.state.lockGuides ? guideAt(d, start.x, start.y) : null
+  if (guideHit) return dragGuide(ctx, guideHit)
+  if (active === 'move') return moveLayers(ctx)
+  if (active === 'brush' || active === 'eraser' || active === 'cloneStamp' || active === 'historyBrush' || active === 'healing' || active === 'spotHealing' || toning) {
+    return stroke(ctx, active, layerId, toning)
+  }
+  return null
+}

@@ -50,7 +50,11 @@ export const CURSORS: Record<ToolId, string> = {
   zoom: 'zoom-in',
 }
 
-export function toDoc(doc: DocumentSession, canvas: HTMLCanvasElement, e: { clientX: number; clientY: number }): { x: number; y: number; cssX: number; cssY: number } {
+export function toDoc(
+  doc: DocumentSession,
+  canvas: HTMLCanvasElement,
+  e: { clientX: number; clientY: number },
+): { x: number; y: number; cssX: number; cssY: number } {
   const box = canvas.getBoundingClientRect()
   const cssX = e.clientX - box.left
   const cssY = e.clientY - box.top

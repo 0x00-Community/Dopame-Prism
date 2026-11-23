@@ -1,0 +1,108 @@
+import * as actions from '../../../core/actions.ts'
+import { snapValue } from '../../../core/guides.ts'
+import { store } from '../../../core/store.ts'
+import { modeOf, samplesOf, toDoc, type Gesture } from '../input.ts'
+import type { GestureContext } from './context.ts'
+
+function moveSelection(ctx: GestureContext, orClick: () => void): Gesture {
+  const { d, canvas, start } = ctx
+  let dx = 0
+  let dy = 0
+  return {
+    move: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      dx = Math.round(p.x - start.x)
+      dy = Math.round(p.y - start.y)
+      store.set({ draft: { kind: 'move', dx, dy } })
+      actions.viewport.invalidate()
+    },
+    up: () => {
+      if (dx === 0 && dy === 0) {
+        store.set({ draft: null })
+        return orClick()
+      }
+      void actions.translateSelection(dx, dy).finally(() => {
+        store.set({ draft: null })
+        actions.viewport.invalidate()
+      })
+    },
+  }
+}
+
+export function marquee(ctx: GestureContext): Gesture | null {
+  const { e, d, canvas, active, start } = ctx
+  const mode = modeOf(e)
+  if (mode === 'replace' && d.selected(start.x, start.y)) return moveSelection(ctx, () => actions.deselect())
+  const abandon = () => {
+    store.set({ draft: null })
+    if (mode === 'replace') actions.deselect()
+  }
+  if (active === 'lasso') {
+    const points = [start.x, start.y]
+    store.set({ draft: { kind: 'lasso', points, cursor: null, mode } })
+    return {
+      move: (ev) => {
+        for (const s of samplesOf(ev)) {
+          const p = toDoc(d, canvas, s)
+          const lx = points[points.length - 2]!
+          const ly = points[points.length - 1]!
+          if (Math.hypot(p.x - lx, p.y - ly) * d.view.zoom >= 1) points.push(p.x, p.y)
+        }
+        store.set({ draft: { kind: 'lasso', points, cursor: null, mode } })
+      },
+      up: () => {
+        if (points.length < 6) return abandon()
+        void actions.selectShape('Lasso', { kind: 'polygon', points }, mode).finally(() => store.set({ draft: null }))
+      },
+    }
+  }
+  const kind = active === 'marquee' ? 'rect' : 'ellipse'
+  const round = (v: number) => (kind === 'rect' ? Math.round(v) : v)
+  const snapX = (v: number) => round(snapValue(d, 'x', v))
+  const snapY = (v: number) => round(snapValue(d, 'y', v))
+  const sx = snapX(start.x)
+  const sy = snapY(start.y)
+  let box: { x: number; y: number; w: number; h: number } | null = null
+  return {
+    move: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      let dx = snapX(p.x) - sx
+      let dy = snapY(p.y) - sy
+      if (ev.shiftKey && !e.shiftKey) {
+        const side = Math.max(Math.abs(dx), Math.abs(dy))
+        dx = Math.sign(dx || 1) * side
+        dy = Math.sign(dy || 1) * side
+      }
+      const fromCentre = ev.altKey && !e.altKey
+      const x0 = fromCentre ? sx - dx : sx
+      const y0 = fromCentre ? sy - dy : sy
+      box = { x: Math.min(x0, sx + dx), y: Math.min(y0, sy + dy), w: Math.abs(sx + dx - x0), h: Math.abs(sy + dy - y0) }
+      store.set({ draft: { kind, ...box } })
+    },
+    up: () => {
+      const b = box
+      if (!b || b.w < 1 || b.h < 1) return abandon()
+      void actions.selectShape(kind === 'rect' ? 'Rectangular Marquee' : 'Elliptical Marquee', { kind, ...b }, mode).finally(() => store.set({ draft: null }))
+    },
+  }
+}
+
+export function polygon(ctx: GestureContext): Gesture | null {
+  const { e, d, start, lastDown } = ctx
+  const draft = store.state.draft
+  const now = performance.now()
+  const last = lastDown.current
+  const double = now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 5
+  lastDown.current = { x: e.clientX, y: e.clientY, t: now }
+  if (draft?.kind === 'polygon') {
+    const near = Math.hypot((draft.points[0]! - start.x) * d.view.zoom, (draft.points[1]! - start.y) * d.view.zoom) <= 8
+    if ((near && draft.points.length >= 6) || double) actions.finishPolygon()
+    else store.set({ draft: { ...draft, points: [...draft.points, start.x, start.y] } })
+  } else {
+    const mode = modeOf(e)
+    const begin = () => store.set({ draft: { kind: 'polygon', points: [start.x, start.y], cursor: [start.x, start.y], mode } })
+    if (mode === 'replace' && d.selected(start.x, start.y)) return moveSelection(ctx, begin)
+    begin()
+  }
+  return null
+}

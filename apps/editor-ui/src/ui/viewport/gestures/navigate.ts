@@ -1,0 +1,104 @@
+import * as actions from '../../../core/actions.ts'
+import type { AppState } from '../../../core/store.ts'
+import { HANDLES, handlePoint, inside, scaleBy, centre, corners } from '../../../tools/affine.ts'
+import { dragQuad, insideQuad, moveQuad, quadCentre, quadHandle, rotateQuad, type Quad, type QuadMode } from '../../../tools/projective.ts'
+import { toDoc, type Gesture } from '../input.ts'
+import type { GestureContext } from './context.ts'
+
+export function pan(ctx: GestureContext): Gesture {
+  const { e } = ctx
+  let lx = e.clientX
+  let ly = e.clientY
+  return {
+    move: (ev) => {
+      actions.panBy(ev.clientX - lx, ev.clientY - ly)
+      lx = ev.clientX
+      ly = ev.clientY
+    },
+    up: () => undefined,
+  }
+}
+
+export function transformGesture(ctx: GestureContext, transform: NonNullable<AppState['transform']>): Gesture {
+  const { e, d, canvas, start } = ctx
+  const zoom = d.view.zoom
+  const handle = HANDLES.find((h) => {
+    const [hx, hy] = transform.quad ? quadHandle(transform.quad, h) : handlePoint(transform, h)
+    return Math.hypot((hx - start.x) * zoom, (hy - start.y) * zoom) <= 8
+  })
+  const corner = !!handle && handle[0] !== 0 && handle[1] !== 0
+  const affineOnly = !!transform.selection || !!transform.outline
+  let quadMode: QuadMode | null = transform.mode ?? (e.metaKey ? (corner ? 'distort' : 'skew') : transform.quad ? 'distort' : null)
+  if (quadMode && affineOnly && (quadMode !== 'skew' || corner)) quadMode = corner ? null : 'skew'
+  if (handle && quadMode) {
+    const mode = quadMode
+    const startQuad = transform.quad ?? (corners(transform) as unknown as Quad)
+    return {
+      move: (ev) => {
+        const p = toDoc(d, canvas, ev)
+        actions.updateQuad(dragQuad(startQuad, handle, p.x - start.x, p.y - start.y, mode))
+      },
+      up: () => undefined,
+    }
+  }
+  if (transform.quad) {
+    const q = transform.quad
+    if (insideQuad(q, start.x, start.y)) {
+      return {
+        move: (ev) => {
+          const p = toDoc(d, canvas, ev)
+          actions.updateQuad(moveQuad(q, p.x - start.x, p.y - start.y))
+        },
+        up: () => undefined,
+      }
+    }
+    const [qcx, qcy] = quadCentre(q)
+    const qa0 = Math.atan2(start.y - qcy, start.x - qcx)
+    return {
+      move: (ev) => {
+        const p = toDoc(d, canvas, ev)
+        let angle = Math.atan2(p.y - qcy, p.x - qcx) - qa0
+        if (ev.shiftKey) angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12)
+        actions.updateQuad(rotateQuad(q, angle))
+      },
+      up: () => undefined,
+    }
+  }
+  if (handle) {
+    return {
+      move: (ev) => {
+        const p = toDoc(d, canvas, ev)
+        actions.updateTransform(scaleBy(transform, handle, p.x, p.y, ev.shiftKey))
+      },
+      up: () => undefined,
+    }
+  }
+  if (inside(transform, start.x, start.y)) {
+    return {
+      move: (ev) => {
+        const p = toDoc(d, canvas, ev)
+        actions.updateTransform({ ...transform, tx: transform.tx + p.x - start.x, ty: transform.ty + p.y - start.y })
+      },
+      up: () => undefined,
+    }
+  }
+  const [cx, cy] = centre(transform)
+  const pivotX = cx + transform.tx
+  const pivotY = cy + transform.ty
+  const a0 = Math.atan2(start.y - pivotY, start.x - pivotX)
+  return {
+    move: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      let angle = transform.angle + Math.atan2(p.y - pivotY, p.x - pivotX) - a0
+      if (ev.shiftKey) angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12)
+      actions.updateTransform({ ...transform, angle })
+    },
+    up: () => undefined,
+  }
+}
+
+export function zoomClick(ctx: GestureContext): null {
+  const { e, start } = ctx
+  actions.zoomAt(e.altKey ? 0.5 : 2, start.cssX, start.cssY)
+  return null
+}

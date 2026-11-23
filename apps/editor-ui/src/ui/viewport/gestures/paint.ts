@@ -1,0 +1,112 @@
+import * as actions from '../../../core/actions.ts'
+import { effectiveLocks } from '../../../core/layerTree.ts'
+import { perf } from '../../../core/perf.ts'
+import type { LockName } from '../../../core/types.ts'
+import { store } from '../../../core/store.ts'
+import { DabPath } from '../../../tools/dabs.ts'
+import { samplesOf, toDoc, type Gesture } from '../input.ts'
+import type { GestureContext } from './context.ts'
+
+type ToningTool = 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge'
+
+export type PaintTool = 'brush' | 'eraser' | 'cloneStamp' | 'historyBrush' | 'healing' | 'spotHealing' | ToningTool
+
+export function paintGuard(ctx: GestureContext, toning: boolean): boolean {
+  const { e, d, active, start } = ctx
+  if ((active === 'dodge' || active === 'burn' || active === 'sponge' || active === 'blur' || active === 'sharpen' || active === 'smudge') && (d.maskTarget || d.channelTarget)) {
+    store.set({ status: 'This tool paints layer pixels only.' })
+    return false
+  }
+  if (active === 'cloneStamp' || active === 'healing') {
+    if (e.altKey) {
+      store.set({ cloneSource: { x: Math.round(start.x), y: Math.round(start.y) }, cloneOffset: null, status: 'Clone source set.' })
+      return false
+    }
+    if (!store.state.cloneSource) {
+      store.set({ status: 'Could not use the clone stamp because the area to clone has not been defined (Option-click to define a source point).' })
+      return false
+    }
+    if (d.maskTarget || d.channelTarget) {
+      store.set({ status: 'The clone stamp paints layer pixels only.' })
+      return false
+    }
+  }
+  if ((active === 'spotHealing' || active === 'historyBrush') && (d.maskTarget || d.channelTarget)) {
+    store.set({ status: active === 'historyBrush' ? 'The history brush paints layer pixels only.' : 'The spot healing brush paints layer pixels only.' })
+    return false
+  }
+  const painting = active === 'brush' || active === 'eraser' || active === 'cloneStamp' || active === 'historyBrush' || active === 'healing' || active === 'spotHealing' || toning
+  const movesGroup = active === 'move' && !d.selection
+  const refuse: LockName[] = active === 'brush' ? ['pixels'] : active === 'eraser' ? ['pixels', 'transparent'] : active === 'move' ? (d.selection ? ['pixels', 'position', 'transparent'] : ['position']) : []
+  const locks = { verb: `use the ${active} tool`, refuse }
+  if (!actions.guardLayer(d, { hidden: 'use the tool', locks, ...(movesGroup ? {} : { group: 'use the tool' }), ...(painting ? { text: 'painting on it' } : {}) })) return false
+  return true
+}
+
+export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, toning: boolean): Gesture {
+  const { e, d, canvas, start, meter } = ctx
+  const toneSettings = store.state.tone
+  const base = active === 'eraser' ? store.state.eraser : store.state.brush
+  const strength = active === 'sponge' ? toneSettings.spongeFlow : active === 'blur' || active === 'sharpen' || active === 'smudge' ? store.state.focus[active] : toneSettings.exposure
+  const smudgeSpacing = active === 'smudge' ? Math.max(1, base.size * 0.05) : 0
+  const rate = active === 'smudge' ? strength ** (smudgeSpacing / (base.size * 0.25)) : strength
+  const settings = toning ? { ...base, opacity: rate, flow: 1 } : base
+  const onMask = d.maskTarget || !!d.channelTarget
+  const fg = onMask && active === 'eraser' ? store.state.bg : store.state.fg
+  let cloneOffset: readonly [number, number] | undefined
+  const history = active === 'historyBrush' ? d.historySourceId(layerId) : null
+  if (history) cloneOffset = [0, 0]
+  if (active === 'cloneStamp' || active === 'healing') {
+    const src = store.state.cloneSource!
+    cloneOffset = store.state.cloneAligned && store.state.cloneOffset ? store.state.cloneOffset : [Math.round(start.x - src.x), Math.round(start.y - src.y)]
+    if (store.state.cloneAligned) store.set({ cloneOffset })
+  }
+  const tool = active === 'cloneStamp' ? ('clone' as const) : active === 'historyBrush' ? ('history' as const) : active === 'healing' ? ('heal' as const) : active === 'spotHealing' ? ('spot_heal' as const) : active
+  const styleTool = tool === 'sponge' ? toneSettings.sponge : tool === 'heal' || tool === 'history' ? ('clone' as const) : tool === 'spot_heal' ? ('brush' as const) : tool
+  const toneRange = active === 'dodge' || active === 'burn' ? { toneRange: ['shadows', 'midtones', 'highlights'].indexOf(toneSettings.range) } : {}
+  const spot = tool === 'spot_heal'
+  const finger = active === 'smudge' && store.state.focus.finger
+  const tip = active === 'smudge' || base.roundness >= 1 ? {} : { angle: base.angle, roundness: base.roundness }
+  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
+  const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing)
+  d.display.beginStroke(style)
+  const t0 = performance.now()
+  meter.current.flush('idle')
+  const feed = (samples: readonly PointerEvent[]) => {
+    for (const s of samples) {
+      const p = toDoc(d, canvas, s)
+      d.display.addDabs(path.add(p.x, p.y))
+    }
+    actions.viewport.invalidate()
+  }
+  feed([e])
+  let lastSample: { x: number; y: number; t: number } | null = { x: e.clientX, y: e.clientY, t: e.timeStamp }
+  return {
+    move: (ev) => {
+      const samples = samplesOf(ev)
+      meter.current.record(samples)
+      let previous = lastSample
+      for (const s of samples) {
+        if (previous && Math.hypot(s.clientX - previous.x, s.clientY - previous.y) > 150) {
+          console.log(
+            `[input-jump] ${JSON.stringify({ from: previous, to: { x: s.clientX, y: s.clientY, t: s.timeStamp }, event: { x: ev.clientX, y: ev.clientY, t: ev.timeStamp }, samples: samples.length, downAt: { x: e.clientX, y: e.clientY, t: e.timeStamp } })}`,
+          )
+        }
+        previous = { x: s.clientX, y: s.clientY, t: s.timeStamp }
+      }
+      lastSample = previous
+      feed(samples)
+    },
+    up: async () => {
+      const rect = await d.display.endStroke()
+      meter.current.flush(active === 'eraser' ? 'eraser' : 'brush')
+      actions.viewport.invalidate()
+      perf.span('stroke', 'gpu', performance.now() - t0, { dabs: path.all.length / 2 })
+      if (!rect) return
+      const { size, hardness, opacity, flow, clip } = style
+      const source = history ? { source_step: history.step } : cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1] } } : {}
+      const toneArgs = active === 'sponge' ? { mode: toneSettings.sponge } : active === 'dodge' || active === 'burn' ? { range: toneSettings.range } : {}
+      actions.commitStroke(d, layerId, { tool, color: fg, size, hardness, ...tip, opacity: spot ? settings.opacity : opacity, flow, clip, dabs: path.all, ...source, ...toneArgs, ...(finger ? { finger } : {}) }, onMask)
+    },
+  }
+}
