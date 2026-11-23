@@ -5,7 +5,9 @@ export interface Pin {
   readonly y: number
 }
 
-export function mlsRigid(from: ReadonlyArray<readonly [number, number]>, to: ReadonlyArray<readonly [number, number]>, vx: number, vy: number): [number, number] {
+type Points = ReadonlyArray<readonly [number, number]>
+
+export function mlsRigid(from: Points, to: Points, vx: number, vy: number): [number, number] {
   const n = from.length
   if (n === 0) return [vx, vy]
   if (n === 1) return [vx + to[0]![0] - from[0]![0], vy + to[0]![1] - from[0]![1]]
