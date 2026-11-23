@@ -15,7 +15,7 @@ import { DabPath } from '../tools/dabs.ts'
 import { DocumentSession } from './session.ts'
 import { store, type SelectionMode, type ToolId } from './store.ts'
 import { gradientStops } from './gradient.ts'
-import { recordStep } from './macros.ts'
+import { recordStep } from './macroStore.ts'
 import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from './ops.ts'
 import type { FillLayerWire, Adjustment, BlendMode, CompatReport, ExportFormat, FilterPreview, LayerNode, LayerStyleSpec, LockName, Rect, Rgb, Rgba, ShapeKind, ShapeSpecWire, Snapshot, Subpath } from './types.ts'
 
