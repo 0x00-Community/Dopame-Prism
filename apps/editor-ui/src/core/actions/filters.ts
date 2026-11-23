@@ -13,7 +13,7 @@ const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   high_pass: 'High Pass', minimum: 'Minimum', maximum: 'Maximum', emboss: 'Emboss', find_edges: 'Find Edges',
   twirl: 'Twirl', pinch: 'Pinch', spherize: 'Spherize', polar: 'Polar Coordinates', ripple: 'Ripple',
   clouds: 'Clouds', difference_clouds: 'Difference Clouds', mosaic: 'Mosaic', solarize: 'Solarize', wave: 'Wave', zigzag: 'ZigZag', crystallize: 'Crystallize', pointillize: 'Pointillize',
-  blur: 'Blur', blur_more: 'Blur More', sharpen: 'Sharpen', sharpen_more: 'Sharpen More', average: 'Average', median: 'Median', diffuse: 'Diffuse', wind: 'Wind', offset: 'Offset', dust_scratches: 'Dust & Scratches', trace_contour: 'Trace Contour', tiles: 'Tiles', custom: 'Custom', fibers: 'Fibers', despeckle: 'Despeckle', hsb_hsl: 'HSB/HSL', warp: 'Warp', surface_blur: 'Surface Blur' }
+  blur: 'Blur', blur_more: 'Blur More', sharpen: 'Sharpen', sharpen_more: 'Sharpen More', average: 'Average', median: 'Median', diffuse: 'Diffuse', wind: 'Wind', offset: 'Offset', dust_scratches: 'Dust & Scratches', trace_contour: 'Trace Contour', tiles: 'Tiles', custom: 'Custom', fibers: 'Fibers', despeckle: 'Despeckle', hsb_hsl: 'HSB/HSL', warp: 'Warp', surface_blur: 'Surface Blur', shadows_highlights: 'Shadows/Highlights' }
 
 export function filterLabel(kind: string): string {
   return (FILTER_LABELS as Record<string, string>)[kind] ?? kind
@@ -68,6 +68,54 @@ export function applyFilter(filter: FilterPreview, given?: FilterUi | null): voi
     await doc.commit(label, [op('filter.apply', layer.id, stored)], { onApply: clear })
     if (preview) await doc.verifyPreview(layer.id, label, preview)
   }).finally(clear)
+}
+
+let workerChain: Promise<unknown> = Promise.resolve()
+let workerPreviewed: string | null = null
+
+function filterLayer(doc: NonNullable<typeof store.doc>) {
+  return guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', mask: 'Filters on layer masks are not supported yet.', locks: { verb: 'complete the command', refuse: ['pixels'] } })
+}
+
+export function previewWorkerFilter(filter: FilterPreview | null): Promise<unknown> {
+  const doc = store.doc
+  if (!doc || store.state.filterEdit) return workerChain
+  workerChain = workerChain
+    .then(async () => {
+      if (workerPreviewed !== null) {
+        workerPreviewed = null
+        await doc.undo()
+      }
+      const layer = filter ? filterLayer(doc) : null
+      if (!filter || !layer) return
+      const args = filterArgs(filter)
+      await doc.commit(FILTER_LABELS[filter.kind], [op('filter.apply', layer.id, args)])
+      workerPreviewed = JSON.stringify(args)
+    })
+    .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
+  return workerChain
+}
+
+export function finishWorkerFilter(filter: FilterPreview): Promise<unknown> {
+  const doc = store.doc
+  if (!doc) return workerChain
+  const dialog = store.state.dialog
+  const ui = dialog ? { dialog, slots: stickySlots(dialog) } : null
+  workerChain = workerChain.then(async () => {
+    const smart = doc.activeLayer?.kind === 'smart'
+    if (workerPreviewed !== null && workerPreviewed === JSON.stringify(filterArgs(filter)) && !smart) {
+      workerPreviewed = null
+      store.set({ lastFilter: { filter, ui } })
+      recordStep(FILTER_LABELS[filter.kind], { kind: 'filter', filter })
+      return
+    }
+    if (workerPreviewed !== null) {
+      workerPreviewed = null
+      await doc.undo()
+    }
+    applyFilter(filter, ui)
+  })
+  return workerChain
 }
 
 let editChain: Promise<unknown> = Promise.resolve()

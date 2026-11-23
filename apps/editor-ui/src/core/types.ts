@@ -82,6 +82,12 @@ export interface LayerNode {
   readonly locks?: LayerLocks
 }
 
+export interface ToneRange {
+  readonly amount: number
+  readonly tone: number
+  readonly radius: number
+}
+
 export interface FilterUi {
   readonly dialog: string
   readonly slots: readonly unknown[]
@@ -284,8 +290,10 @@ export interface Adjustment {
 }
 
 export interface FilterPreview {
-  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag' | 'crystallize' | 'pointillize' | 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'median' | 'diffuse' | 'wind' | 'offset' | 'dust_scratches' | 'trace_contour' | 'tiles' | 'custom' | 'fibers' | 'despeckle' | 'hsb_hsl' | 'warp' | 'surface_blur'
+  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag' | 'crystallize' | 'pointillize' | 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'median' | 'diffuse' | 'wind' | 'offset' | 'dust_scratches' | 'trace_contour' | 'tiles' | 'custom' | 'fibers' | 'despeckle' | 'hsb_hsl' | 'warp' | 'surface_blur' | 'shadows_highlights'
   readonly radius: number
+  readonly shadows?: ToneRange
+  readonly highlights?: ToneRange
   readonly points?: readonly number[]
   readonly whole?: boolean
   readonly hsMode?: 'hsb' | 'hsl'

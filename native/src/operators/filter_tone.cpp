@@ -1,0 +1,93 @@
+#include "editor/filter.hpp"
+
+#include "editor/blend.hpp"
+#include "editor/raster_ops.hpp"
+#include "editor/selection.hpp"
+#include "editor/thread_pool.hpp"
+
+#include "filter_internal.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace editor {
+
+namespace filter_internal {
+
+namespace {
+
+std::vector<std::uint8_t> blurred_luma(const Raster &raster, double radius, ThreadPool &pool) {
+  const IRect canvas = raster.canvas();
+  const std::size_t stride = static_cast<std::size_t>(canvas.w) * 4;
+  std::vector<std::uint8_t> px(stride * static_cast<std::size_t>(canvas.h));
+  read_pixels(raster, canvas, px.data(), stride, pool);
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    const std::uint8_t l =
+        static_cast<std::uint8_t>(std::lround(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]));
+    px[i] = px[i + 1] = px[i + 2] = l;
+    px[i + 3] = 255;
+  }
+  if (radius > 0.0) {
+    Raster gray(canvas.w, canvas.h);
+    write_pixels(gray, 0, 0, px.data(), canvas.w, canvas.h, stride, pool);
+    FilterParams blur;
+    blur.kind = FilterKind::GaussianBlur;
+    blur.radius = std::min(radius, kMaxFilterRadius);
+    apply_filter(gray, blur, pool, nullptr);
+    read_pixels(gray, canvas, px.data(), stride, pool);
+  }
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(canvas.w) * static_cast<std::size_t>(canvas.h));
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    out[i] = px[i * 4];
+  }
+  return out;
+}
+
+float ramp(float t) {
+  const float c = std::clamp(t, 0.0f, 1.0f);
+  return c * (2.0f - c);
+}
+
+}
+
+IRect apply_shadows_highlights(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty() || (params.shadow_amount <= 0.0 && params.highlight_amount <= 0.0)) {
+    return {};
+  }
+  const int width = raster.canvas().w;
+  const std::vector<std::uint8_t> shadow_base = blurred_luma(raster, params.shadow_radius, pool);
+  const std::vector<std::uint8_t> highlight_base = params.highlight_radius == params.shadow_radius
+                                                       ? shadow_base
+                                                       : blurred_luma(raster, params.highlight_radius, pool);
+  const float sa = static_cast<float>(params.shadow_amount);
+  const float st = static_cast<float>(params.shadow_tone);
+  const float ha = static_cast<float>(params.highlight_amount);
+  const float ht = static_cast<float>(params.highlight_tone);
+  const Raster source = raster;
+  return run_pixel_filter(raster, source, region, pool, selection,
+                          [&](int x, int y, const std::uint8_t *orig, float *filtered) {
+                            const std::size_t at = static_cast<std::size_t>(y) * width + x;
+                            const float bs = unorm8(shadow_base[at]);
+                            const float bh = unorm8(highlight_base[at]);
+                            const float ws = st > 0.0f ? ramp(1.0f - bs / st) : 0.0f;
+                            const float wh = ht > 0.0f ? ramp((bh - (1.0f - ht)) / ht) : 0.0f;
+                            const float gs = 1.0f + 4.0f * sa * ws;
+                            const float gh = 1.0f + 4.0f * ha * wh;
+                            for (int c = 0; c < 3; ++c) {
+                              float v = unorm8(orig[c]);
+                              v = std::pow(v, 1.0f / gs);
+                              v = 1.0f - std::pow(1.0f - v, 1.0f / gh);
+                              filtered[c] = std::clamp(v, 0.0f, 1.0f);
+                            }
+                            filtered[3] = unorm8(orig[3]);
+                          });
+}
+
+}
+
+}

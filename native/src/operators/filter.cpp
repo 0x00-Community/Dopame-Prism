@@ -76,7 +76,7 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-const NameEntry<FilterKind> kFilterKindNames[40] = {
+const NameEntry<FilterKind> kFilterKindNames[41] = {
     {"gaussian_blur", FilterKind::GaussianBlur},
     {"unsharp_mask", FilterKind::UnsharpMask},
     {"add_noise", FilterKind::AddNoise},
@@ -117,6 +117,7 @@ const NameEntry<FilterKind> kFilterKindNames[40] = {
     {"despeckle", FilterKind::Despeckle},
     {"hsb_hsl", FilterKind::HsbHsl},
     {"surface_blur", FilterKind::SurfaceBlur},
+    {"shadows_highlights", FilterKind::ShadowsHighlights},
 };
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
@@ -179,6 +180,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::SurfaceBlur) {
     return apply_surface_blur(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::ShadowsHighlights) {
+    return apply_shadows_highlights(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::Diffuse || params.kind == FilterKind::Wind) {
     return apply_diffuse_wind(raster, params, pool, selection);

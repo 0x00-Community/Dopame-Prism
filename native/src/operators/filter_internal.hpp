@@ -30,6 +30,7 @@ IRect apply_crystallize(Raster &raster, const FilterParams &params, ThreadPool &
 IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_surface_blur(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
+IRect apply_shadows_highlights(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_diffuse_wind(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_hsb_hsl(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_trace_contour(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);

@@ -121,6 +121,7 @@ export interface AppState {
     | 'crystallize'
     | 'median'
     | 'surfaceBlur'
+    | 'shadowsHighlights'
     | 'wind'
     | 'offset'
     | 'dustScratches'

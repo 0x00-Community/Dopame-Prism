@@ -125,6 +125,8 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Gradient Map…', run: () => store.set({ dialog: 'gradientMap' }) },
             { label: 'Selective Color…', run: () => store.set({ dialog: 'selectiveColor' }) },
             'separator',
+            { label: 'Shadows/Highlights…', run: () => store.set({ dialog: 'shadowsHighlights' }) },
+            'separator',
             { label: 'Desaturate', keys: '⇧⌘U', run: () => actions.applyAdjust({ kind: 'desaturate', params: {} }) },
             { label: 'Replace Color…', run: () => store.set({ dialog: 'replaceColor', colorSamples: [] }) },
             { label: 'Equalize', run: () => actions.autoAdjust('equalize') },

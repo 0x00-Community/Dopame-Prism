@@ -405,7 +405,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   };
   const std::string kind = message({{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "nope"}}}});
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
-  CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl or surface_blur") != std::string::npos);
+  CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur or shadows_highlights") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -477,4 +477,37 @@ TEST(filter_surface_blur_matches_a_brute_force_window_and_keeps_edges) {
   CHECK(spread_after < spread_before * 0.5);
   CHECK(got[(static_cast<std::size_t>(10) * w + w / 2 - 1) * 4] < 60);
   CHECK(got[(static_cast<std::size_t>(10) * w + w / 2) * 4] > 190);
+}
+
+TEST(filter_shadows_highlights_lifts_darks_and_pulls_down_brights) {
+  const int w = 64;
+  const int h = 16;
+  Bytes img(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = img.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const std::uint8_t v = x < w / 2 ? 30 : 230;
+      p[0] = p[1] = p[2] = v;
+      p[3] = 255;
+    }
+  }
+  auto run = [&](double sa, double ha) {
+    Raster r = raster_of(w, h, img);
+    FilterParams params;
+    params.kind = FilterKind::ShadowsHighlights;
+    params.shadow_amount = sa;
+    params.highlight_amount = ha;
+    params.shadow_radius = 4;
+    params.highlight_radius = 4;
+    apply_filter(r, params, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x) { return +px[(static_cast<std::size_t>(8) * w + x) * 4]; };
+  const Bytes lifted = run(0.5, 0.0);
+  CHECK(at(lifted, 4) > 60);
+  CHECK_EQ(at(lifted, w - 4), 230);
+  const Bytes pulled = run(0.0, 0.5);
+  CHECK_EQ(at(pulled, 4), 30);
+  CHECK(at(pulled, w - 4) < 210);
+  CHECK(run(0.0, 0.0) == img);
 }
