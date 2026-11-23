@@ -20,6 +20,7 @@
 | Edit ▸ Fade…（⇧⌘F） | 把上一历史步骤的结果按不透明度 / 模式淡回它之前的状态 | 走 `history.fade`（protocol 的 Fade 一节）。预览提交 “Fade <步骤名>” 并 amend；OK 留一步，Cancel 撤销 | `core/actions/history.ts` `fadeTarget`；`FadeDialog` |
 | Edit ▸ Stroke… | Stroke（宽度、颜色）、Location（内 / 居中 / 外）、Blending | 同 Photoshop 的三组设置，Blending 只有不透明度 | `StrokeSelectionDialog`（`ui/dialogs/selection.tsx`）；`core/actions/selection.ts` `strokeSelection` |
 | File ▸ Open / Save As（PSD 的调整、填充图层与样式） | — | 15 种调整图层、纯色 / 渐变填充图层、九种图层效果双向保留（protocol §3.2）；部分映射的写进 PSD Compatibility 报告 | `native/src/document/psd_layers.cpp` |
+| Layer ▸ Smart Objects ▸ Convert to Smart Object；Layer ▸ Rasterize ▸ Smart Object | 内嵌智能对象：变换不损失原像素 | 只有内嵌（无链接、无“编辑内容”、无智能滤镜）；Free Transform 的拖动预览仍是当前像素，提交后由 Worker 从源图重画。图层缩略图右下角有标记，属性面板显示内容尺寸、缩放、角度。protocol §5.17.1 | `core/actions/text.ts` `convertToSmartObject`、`rasterizeType`；`ui/panels/properties.tsx` |
 | Edit ▸ Assign Profile… | 改变颜色数值的含义（不改数值）：不做色彩管理 / 工作 RGB / 指定配置文件 | 同 PS 三个选项；配置文件只有内置的 sRGB、Display P3、Adobe RGB (1998)、ProPhoto RGB。`image.assign_profile`（protocol §3.3），可录为动作 | `ui/dialogs/profiles.tsx` `AssignProfileDialog`；`core/actions/profiles.ts` `assignProfile` |
 | Edit ▸ Convert to Profile… | 把颜色数值转换到目标配置文件，外观不变 | 意图固定为相对比色（显示但不可改），没有黑场补偿 / 仿色选项。`image.convert_profile` | `ConvertProfileDialog`；`convertProfile` |
 | File ▸ Open 时的 Embedded Profile Mismatch | 使用嵌入的 / 转换到工作空间 / 丢弃 | 同 PS 三个选项，默认“使用嵌入的”；取消则不打开。只在嵌入了受支持的非 sRGB 配置文件时出现（先用 `asset.profile` 探测） | `ProfileMismatchDialog`；`core/actions/files.ts` `openImage` |

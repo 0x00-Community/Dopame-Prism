@@ -808,6 +808,13 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - 4K 照片 800×600 椭圆洞：约 1.3 s（搜索 760 ms，投票 389 ms，10 线程）。火焰图：`docs/measurements/flame-content-aware-before.svg` / `-after.svg`（inferno 把模板名截断在 `<`，阶段耗时改用 `ContentAwareStats::search_ms / vote_ms`）。
 - 失败情形：弯曲的强结构纹理（斑马颈部条纹）会被平滑区域（天空）填上——只做平移匹配，SSD 偏向平滑补丁；PS 有旋转 / 缩放适配。
 
+### 6.45 智能对象（`smart_object.cpp`、`smart_ops.cpp`）
+
+- `Layer::smart` 是 `shared_ptr<const SmartObject>`（源图 + 投影矩阵），历史快照共享；每次改矩阵新建对象，源图的瓦片仍共享，所以 `changed_tiles` 比较源图瓦片指针，相同就不再记 `~src` 瓦片。
+- `render_smart`：恒等且尺寸相同时直接返回源图（不重采样），仿射走 `transform_raster`（缩小时有加宽的滤波核），否则 `transform_raster_projective`；两者都新增了输出尺寸参数，画布尺寸变化后仍按新画布输出。
+- 几何 op 的接入点：`op_layer_transform` 开头的 `transform_smart`、`translate_layer`、画布类 op 的 `remap_smart`（Crop / Canvas Size 平移、Image Size 缩放、Image Rotation 用 `rotate_point` 求出的仿射）。
+- 恢复：回放时按节点列表保留瓦片时也保留 `<id>~src`（最初漏了，恢复后的源图是空的——测试发现）。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。

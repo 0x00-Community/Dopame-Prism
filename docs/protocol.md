@@ -609,6 +609,16 @@ Paths are part of history and the journal (recovered). PSD export does not write
 
 `fill` = `{kind: "solid", color: [r, g, b]}` or `{kind: "gradient", from, to, from_opacity, to_opacity, style: "linear" | "radial", angle (90°), scale (100 %, 10..150), reverse}` (the §5.12 Gradient Overlay fields and formula, with the canvas as the bounds `b`). The layer's pixels are the fill over the whole canvas (alpha = the interpolated stop opacity, 255 for solid fills); its snapshot node has `kind: "fill"` and `fill_layer` (the spec), and the default names are "Color Fill" / "Gradient Fill". Canvas Size, Crop and Image Size render it again over the new canvas; `layer.translate` moves only its mask (the fill covers the canvas wherever it is). Pixel-editing ops refuse it with `"rasterize the fill layer first"`; `layer.rasterize` and merging into it turn it into a raster layer. Masks, opacity, Fill, blend modes, styles, groups, duplicate and recovery behave as for raster layers. PSD saves its pixels plus `SoCo` / `GdFl` (§3.2). Pattern fills are not in v1.
 
+### 5.17.1 Smart objects (`layer.smart.convert`)
+
+`layer.smart.convert` on a raster layer keeps its current pixels as the embedded *source* and gives the layer a source → canvas matrix (identity). The node then has `kind: "smart"` and `smart: {w, h, matrix: [9] (row-major projective), version}`. The layer's pixels are always the source rendered through the matrix (bicubic, at the canvas size), so transforms do not accumulate resampling:
+
+- `layer.transform` (6 or 9 numbers; `resample` ignored) and `layer.translate` multiply the matrix and render again; content moved off the canvas returns when moved back; the layer mask is transformed as for raster layers;
+- `image.resize`, `canvas.resize`, `canvas.crop`, `image.rotate` remap every smart layer's matrix the same way;
+- pixel edits (paint, fill, filters, adjustments applied to the layer …) fail with `"rasterize the smart object first"`; `layer.rasterize` turns it back into a raster layer, as do Merge Down and merging into it;
+- journal: the source tiles are recorded under the layer id `"<id>~src"`; recovery rebuilds the source from them and the node's `smart` fields;
+- PSD export writes the rendered pixels and reports `smart object '<name>' saved as pixels`.
+
 ### 5.18 Layer via Copy / Cut, Paste
 
 `layer.via_copy` puts the target's pixels under the selection (`L` composited onto transparent through the selection, i.e. alpha · `m/255`) on a new raster layer just above the target, in the same group, with Normal blending, full opacity, no mask or style. Without a selection it copies all the pixels. With `cut: true` (needs a selection) the target loses them as `pixels.clear` does under the selection, or, with `fill`, gets `fill` composited at the coverage (the page sends the background colour for the Background layer). Nothing under the selection → `INVALID_ARGUMENT` (`"the selected area is empty"`); text / shape / fill layers → the §5 "rasterize first" errors; Cut also needs paintable, unlocked pixels.
