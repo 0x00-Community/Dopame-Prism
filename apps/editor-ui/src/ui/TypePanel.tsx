@@ -7,6 +7,15 @@ import { Dropdown, Icon, NumberInput, Panel } from './widgets.tsx'
 
 const STYLES: readonly TextStyle[] = ['Regular', 'Bold', 'Italic', 'Bold Italic']
 
+const TARGET_NOTES = {
+  layer: 'Applies to the selected type layer',
+  edit: 'Applies to the text being edited',
+  defaults: 'Settings for the next type layer',
+} as const
+
+const JUSTIFY_NOTE = 'Justify spreads every line but the last to the text box.'
+const POINT_NOTE = 'Point text: drag a box with the Type tool to justify.'
+
 interface TypeState {
   readonly family: string
   readonly style: TextStyle
@@ -81,8 +90,18 @@ function CharacterPage() {
   return (
     <div className="type-panel">
       <div className="type-row">
-        <Dropdown value={s.family} options={FONTS.map((f) => ({ id: f, label: f }))} width={150} onChange={(family) => set({ font: fontString(family, s.style) })} />
-        <Dropdown value={s.style} options={STYLES.map((v) => ({ id: v, label: v }))} width={96} onChange={(style) => set({ font: fontString(s.family, style) })} />
+        <Dropdown
+          value={s.family}
+          options={FONTS.map((f) => ({ id: f, label: f }))}
+          width={150}
+          onChange={(family) => set({ font: fontString(family, s.style) })}
+        />
+        <Dropdown
+          value={s.style}
+          options={STYLES.map((v) => ({ id: v, label: v }))}
+          width={96}
+          onChange={(style) => set({ font: fontString(s.family, style) })}
+        />
       </div>
       <div className="type-grid">
         <span className="type-label" title="Font size">
@@ -102,7 +121,7 @@ function CharacterPage() {
         <span className="type-label">Color</span>
         <HexColor key={s.color.join()} value={s.color} onCommit={(color) => set({ color: [color[0], color[1], color[2]] })} />
       </div>
-      <div className="props-sub">{s.target === 'layer' ? 'Applies to the selected type layer' : s.target === 'edit' ? 'Applies to the text being edited' : 'Settings for the next type layer'}</div>
+      <div className="props-sub">{TARGET_NOTES[s.target]}</div>
     </div>
   )
 }
@@ -131,11 +150,12 @@ function ParagraphPage() {
           <Icon name="alignJustify" size={14} />
         </span>
       </span>
-      <div className="props-sub">{s.paragraph ? 'Justify spreads every line but the last to the text box.' : 'Point text: drag a box with the Type tool to justify.'}</div>
+      <div className="props-sub">{s.paragraph ? JUSTIFY_NOTE : POINT_NOTE}</div>
     </div>
   )
 }
 
 export function TypePanel() {
-  return <Panel id="type" tabs={['Character', 'Paragraph']} pages={[<CharacterPage key="c" />, <ParagraphPage key="p" />]} />
+  const pages = [<CharacterPage key="c" />, <ParagraphPage key="p" />]
+  return <Panel id="type" tabs={['Character', 'Paragraph']} pages={pages} />
 }
