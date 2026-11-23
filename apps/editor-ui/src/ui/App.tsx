@@ -46,6 +46,7 @@ import {
 import { LayerStyleDialog } from './layerStyle.tsx'
 import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { NavigatorPanel } from './NavigatorPanel.tsx'
+import { InfoPanel } from './InfoPanel.tsx'
 import { Viewport } from './Viewport.tsx'
 
 async function boot(): Promise<void> {
@@ -120,6 +121,7 @@ function shortcut(e: KeyboardEvent): boolean {
   }
   if (e.shiftKey && e.code === 'F6' && store.doc?.selection) return store.set({ dialog: 'feather' }), true
   if (e.shiftKey && e.code === 'F5' && store.doc) return store.set({ dialog: 'fill' }), true
+  if (e.code === 'F8') return store.set((s) => ({ panels: { ...s.panels, info: !s.panels.info } })), true
   if (mod && key === 't') return actions.beginTransform(), true
   if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
   if (e.metaKey && e.altKey && e.code === 'KeyC' && store.doc) return store.set({ dialog: 'canvasSize' }), true
@@ -225,6 +227,7 @@ export function App() {
         <Viewport />
         <div className="dock">
           {panels.navigator ? <NavigatorPanel /> : null}
+          {panels.info ? <InfoPanel /> : null}
           {panels.color ? <ColorPanel /> : null}
           {panels.properties ? <PropertiesPanel /> : null}
           {panels.layers ? <LayersPanel /> : null}

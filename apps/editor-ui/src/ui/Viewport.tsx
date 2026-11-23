@@ -1,3 +1,4 @@
+import { setPointer } from '../core/pointer.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { effectiveLocks, pixelSubtree } from '../core/layerTree.ts'
@@ -876,6 +877,7 @@ export function Viewport() {
       if (d) {
         const p = toDoc(d, canvas, e)
         setDocPoint({ x: Math.floor(p.x), y: Math.floor(p.y) })
+        setPointer({ x: Math.floor(p.x), y: Math.floor(p.y) })
         const draft = store.state.draft
         if (draft?.kind === 'polygon' && draft.cursor) store.set({ draft: { ...draft, cursor: [p.x, p.y] } })
       }
