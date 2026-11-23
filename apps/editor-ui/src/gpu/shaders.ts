@@ -1357,6 +1357,36 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
     return;
   }
+  if (F.kind >= 22u && F.kind <= 25u) {
+    // Blur / Blur More (binomial 3x3 / 5x5) and Sharpen / Sharpen More (p + a (p - 3x3
+    // blur)) on premultiplied pixels, edges repeated: the worker's apply_small_kernel.
+    let n = f32(1u << F.outLevel);
+    let lim = vec2<i32>(ceil(vec2<f32>(weights[0], weights[1]) / n)) - vec2<i32>(1);
+    let more = F.kind == 23u;
+    let reach = select(1, 2, more);
+    var k3 = array<f32, 3>(1.0, 2.0, 1.0);
+    var k5 = array<f32, 5>(1.0, 4.0, 6.0, 4.0, 1.0);
+    var acc = vec4<f32>(0.0);
+    for (var j = -reach; j <= reach; j++) {
+      for (var i = -reach; i <= reach; i++) {
+        var w = k3[i + 1] * k3[j + 1] / 16.0;
+        if (more) { w = k5[i + 2] * k5[j + 2] / 256.0; }
+        acc = acc + w * premul(layerAt(F.slot, F.outLevel, clamp(p + vec2<i32>(i, j), vec2<i32>(0), lim)));
+      }
+    }
+    if (F.kind >= 24u) {
+      let a = select(1.0, 3.0, F.kind == 25u);
+      let o = premul(layerAt(F.slot, F.outLevel, p));
+      acc = o + a * (o - acc);
+      acc.a = clamp(acc.a, 0.0, 1.0);
+      acc = vec4<f32>(clamp(acc.rgb, vec3<f32>(0.0), vec3<f32>(acc.a)), acc.a);
+    }
+    var rgb4 = vec3<f32>(0.0);
+    if (acc.a > 0.0) { rgb4 = min(acc.rgb / acc.a, vec3<f32>(1.0)); }
+    let a4 = floor(clamp(acc.a, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    textureStore(outTex, vec2<i32>(gid.xy), select(vec4<f32>(quantize(rgb4) / 255.0, a4), vec4<f32>(0.0), a4 == 0.0));
+    return;
+  }
   if (F.kind == 20u || F.kind == 21u) {
     // Crystallize / Pointillize: the worker's crystal_seed for the block's centre pixel;
     // the colour at the seed (Pointillize: background beyond 0.45 cell, dots over it).

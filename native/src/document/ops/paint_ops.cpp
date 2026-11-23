@@ -695,7 +695,8 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
     fail(StatusCode::InvalidArgument, "kind must be gaussian_blur, unsharp_mask, add_noise, box_blur, motion_blur, "
                                       "high_pass, minimum, maximum, emboss, find_edges, twirl, pinch, spherize, "
                                       "polar, ripple, wave, zigzag, clouds, difference_clouds, mosaic, "
-                                      "solarize, crystallize or pointillize");
+                                      "solarize, crystallize, pointillize, blur, blur_more, sharpen, "
+                                      "sharpen_more or average");
   }
   if (p.kind == FilterKind::Mosaic) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
@@ -708,7 +709,8 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
     }
   }
   if (p.kind == FilterKind::Mosaic || p.kind == FilterKind::Solarize || p.kind == FilterKind::Crystallize ||
-      p.kind == FilterKind::Pointillize) {
+      p.kind == FilterKind::Pointillize || p.kind == FilterKind::Blur || p.kind == FilterKind::BlurMore ||
+      p.kind == FilterKind::Sharpen || p.kind == FilterKind::SharpenMore || p.kind == FilterKind::Average) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds) {
     p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
     const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");

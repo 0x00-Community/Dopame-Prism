@@ -36,7 +36,12 @@ enum class FilterKind : std::uint8_t {
   Wave,
   ZigZag,
   Crystallize,
-  Pointillize
+  Pointillize,
+  Blur,
+  BlurMore,
+  Sharpen,
+  SharpenMore,
+  Average
 };
 
 struct FilterParams {

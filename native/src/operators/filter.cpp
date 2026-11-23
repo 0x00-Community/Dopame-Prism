@@ -152,6 +152,16 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::Crystallize;
   } else if (name == "pointillize") {
     kind = FilterKind::Pointillize;
+  } else if (name == "blur") {
+    kind = FilterKind::Blur;
+  } else if (name == "blur_more") {
+    kind = FilterKind::BlurMore;
+  } else if (name == "sharpen") {
+    kind = FilterKind::Sharpen;
+  } else if (name == "sharpen_more") {
+    kind = FilterKind::SharpenMore;
+  } else if (name == "average") {
+    kind = FilterKind::Average;
   } else {
     return false;
   }
@@ -798,6 +808,126 @@ IRect apply_crystallize(Raster &raster, const FilterParams &params, ThreadPool &
   return region;
 }
 
+// Blur / Blur More: binomial 3x3 / 5x5 on premultiplied pixels, edges repeated, region
+// grown by the reach. Sharpen / Sharpen More: p + a (p - blur3x3), a = 1 / 3, clamped.
+IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  const bool more = params.kind == FilterKind::BlurMore;
+  const bool sharpen = params.kind == FilterKind::Sharpen || params.kind == FilterKind::SharpenMore;
+  const int reach = more ? 2 : 1;
+  IRect region = sharpen ? raster.bounds() : intersect(expand(raster.bounds(), reach), canvas);
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect src = intersect(expand(region, reach), canvas);
+  const std::size_t sstride = static_cast<std::size_t>(src.w) * 4;
+  std::vector<std::uint8_t> in(sstride * static_cast<std::size_t>(src.h));
+  read_pixels(raster, src, in.data(), sstride, pool);
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  auto at = [&](int x, int y) {
+    const int sx = std::min(std::max(x, 0), canvas.w - 1) - src.x;
+    const int sy = std::min(std::max(y, 0), canvas.h - 1) - src.y;
+    return in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
+  };
+  static constexpr float k3[3] = {1.0f, 2.0f, 1.0f};
+  static constexpr float k5[5] = {1.0f, 4.0f, 6.0f, 4.0f, 1.0f};
+  const float a = params.kind == FilterKind::SharpenMore ? 3.0f : 1.0f;
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      const std::uint8_t *orig = at(x, y);
+      float acc[4] = {};
+      for (int j = -reach; j <= reach; ++j) {
+        for (int i = -reach; i <= reach; ++i) {
+          const float w = more ? k5[i + 2] * k5[j + 2] / 256.0f : k3[i + 1] * k3[j + 1] / 16.0f;
+          const std::uint8_t *p = at(x + i, y + j);
+          const float pa = unorm8(p[3]);
+          acc[0] += w * unorm8(p[0]) * pa;
+          acc[1] += w * unorm8(p[1]) * pa;
+          acc[2] += w * unorm8(p[2]) * pa;
+          acc[3] += w * pa;
+        }
+      }
+      if (sharpen) {
+        const float oa = unorm8(orig[3]);
+        const float op[4] = {unorm8(orig[0]) * oa, unorm8(orig[1]) * oa, unorm8(orig[2]) * oa, oa};
+        for (int c = 0; c < 4; ++c) {
+          acc[c] = op[c] + a * (op[c] - acc[c]);
+        }
+        acc[3] = std::clamp(acc[3], 0.0f, 1.0f);
+        for (int c = 0; c < 3; ++c) {
+          acc[c] = std::clamp(acc[c], 0.0f, acc[3]);
+        }
+      }
+      float filtered[4];
+      for (int c = 0; c < 3; ++c) {
+        filtered[c] = acc[3] > 0.0f ? std::min(1.0f, acc[c] / acc[3]) : 0.0f;
+      }
+      filtered[3] = acc[3];
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(orig, filtered, k, out.data() + ry * stride + static_cast<std::size_t>(x - region.x) * 4);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
+// Average: the premultiplied mean over the selection (weighted by its coverage) or the
+// canvas, written over it through the selection.
+IRect apply_average(Raster &raster, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.canvas();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> orig(stride * static_cast<std::size_t>(region.h));
+  read_pixels(raster, region, orig.data(), stride, pool);
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  double acc[4] = {};
+  double total = 0.0;
+  for (std::size_t i = 0; i < static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h); ++i) {
+    const double w = selection ? sel[i] / 255.0 : 1.0;
+    const double pa = orig[i * 4 + 3] / 255.0;
+    for (int c = 0; c < 3; ++c) {
+      acc[c] += w * orig[i * 4 + c] / 255.0 * pa;
+    }
+    acc[3] += w * pa;
+    total += w;
+  }
+  float mean[4] = {};
+  for (int c = 0; c < 3; ++c) {
+    mean[c] = acc[3] > 0.0 ? static_cast<float>(std::min(1.0, acc[c] / acc[3])) : 0.0f;
+  }
+  mean[3] = total > 0.0 ? static_cast<float>(acc[3] / total) : 0.0f;
+  std::vector<std::uint8_t> out(orig.size());
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    for (int x = 0; x < region.w; ++x) {
+      const std::size_t i = ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x);
+      mix_straight(orig.data() + i * 4, mean, selection ? unorm8(sel[i]) : 1.0f, out.data() + i * 4);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
 // Clouds: the whole canvas (Difference Clouds: the layer's pixels) within the selection.
 IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const bool difference = params.kind == FilterKind::DifferenceClouds;
@@ -1028,6 +1158,13 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::Crystallize || params.kind == FilterKind::Pointillize) {
     return apply_crystallize(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::Blur || params.kind == FilterKind::BlurMore || params.kind == FilterKind::Sharpen ||
+      params.kind == FilterKind::SharpenMore) {
+    return apply_small_kernel(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::Average) {
+    return apply_average(raster, pool, selection);
   }
   const IRect canvas = raster.canvas();
   const bool box_kind = params.kind == FilterKind::BoxBlur;

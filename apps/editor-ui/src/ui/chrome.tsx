@@ -290,6 +290,10 @@ function menus(): Array<[string, MenuEntry[]]> {
           label: 'Blur',
           disabled: !hasDoc,
           items: [
+            { label: 'Average', run: () => actions.applyFilter({ kind: 'average', radius: 1 }), disabled: !hasDoc },
+            { label: 'Blur', run: () => actions.applyFilterNow({ kind: 'blur', radius: 1 }), disabled: !hasDoc },
+            { label: 'Blur More', run: () => actions.applyFilterNow({ kind: 'blur_more', radius: 1 }), disabled: !hasDoc },
+            'separator',
             { label: 'Box Blur…', run: () => store.set({ dialog: 'boxBlur' }), disabled: !hasDoc },
             { label: 'Gaussian Blur…', run: () => store.set({ dialog: 'gaussianBlur' }), disabled: !hasDoc },
             { label: 'Motion Blur…', run: () => store.set({ dialog: 'motionBlur' }), disabled: !hasDoc },
@@ -326,7 +330,16 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Difference Clouds', run: () => actions.renderClouds(true), disabled: !hasDoc },
           ],
         },
-        { label: 'Sharpen', disabled: !hasDoc, items: [{ label: 'Unsharp Mask…', run: () => store.set({ dialog: 'unsharpMask' }), disabled: !hasDoc }] },
+        {
+          label: 'Sharpen',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Sharpen', run: () => actions.applyFilterNow({ kind: 'sharpen', radius: 1 }), disabled: !hasDoc },
+            { label: 'Sharpen More', run: () => actions.applyFilterNow({ kind: 'sharpen_more', radius: 1 }), disabled: !hasDoc },
+            'separator',
+            { label: 'Unsharp Mask…', run: () => store.set({ dialog: 'unsharpMask' }), disabled: !hasDoc },
+          ],
+        },
         {
           label: 'Stylize',
           disabled: !hasDoc,

@@ -1413,3 +1413,39 @@ TEST(crystallize_and_pointillize) {
   CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "crystallize"}, {"cell", 2}})}).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(blur_sharpen_and_average_commands) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 0, 0, 0, 0, 0, kW, kH), fill(bg, 200, 200, 200, 50, 0, 50, kH)}).ok());
+  auto at = [&](const std::vector<std::uint8_t> &px, int x) {
+    return int(px[(static_cast<std::size_t>(20) * kW + x) * 4]);
+  };
+  auto run = [&](const char *kind) -> std::vector<std::uint8_t> {
+    CHECK(d.commit({op("filter.apply", bg, {{"kind", kind}})}).ok());
+    std::vector<std::uint8_t> px = env.read_layer(d.id, bg);
+    d.undo();
+    return px;
+  };
+  // Blur: the edge at x = 50 spreads over one pixel each side (1:2:1).
+  const auto blur = run("blur");
+  CHECK_EQ(at(blur, 48), 0);
+  CHECK_EQ(at(blur, 49), 50); // 200 / 4
+  CHECK_EQ(at(blur, 50), 150);
+  CHECK_EQ(at(blur, 51), 200);
+  // Blur More reaches two pixels (1:4:6:4:1).
+  const auto more = run("blur_more");
+  CHECK_EQ(at(more, 48), 13); // 200 / 16
+  CHECK_EQ(at(more, 51), 188);
+  // Sharpen overshoots the edge; Sharpen More more so, clamped.
+  const auto sharp = run("sharpen");
+  CHECK_EQ(at(sharp, 49), 0);
+  CHECK_EQ(at(sharp, 50), 250); // 200 + (200 - 150)
+  CHECK_EQ(at(run("sharpen_more"), 50), 255);
+  // Average: half black, half 200 grey -> 100 everywhere.
+  const auto avg = run("average");
+  CHECK_EQ(at(avg, 3), 100);
+  CHECK_EQ(at(avg, 97), 100);
+}
