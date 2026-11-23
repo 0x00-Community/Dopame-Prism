@@ -667,3 +667,34 @@ Where the text above is ambiguous, this is the rule (the worker implements it; `
 | 10 | §5.7 levels | `t <= 0` gives `0` without calling `pow` (native §9 #58). |
 | 11 | §5.8 | For `image.resize` the mask clamps to the edge like pixels; "outside → default" applies to `layer.transform` only (native §9 #74). |
 | 12 | §5.7 posterize | `levels: 255` maps 127 to 128 by design of the integer formula (native §9 #80). |
+
+## 10. How the page uses the protocol
+
+Conventions the page relies on (moved here from code comments, 2026-11-23). They describe current behaviour; where they constrain the worker, the worker implements them.
+
+**Reads**
+- `layer.read` takes `step` (History Brush source: the layer as it was after that history step) and `channel` for effect rasters: `shadow`, `stroke`, `glow`, `inner`, `inner_glow`, `satin`, `bevel_highlight`, `bevel_shadow`. Color Overlay and Gradient Overlay have no raster; the display computes them.
+- The Quick Mask is the channel flagged `quick_mask`, id `"Q"`, read with `channel.read {channel_id: "Q"}`; it exists only while Quick Mask mode is on.
+- `mask.stored` (and a channel's `stored`) is the rectangle where the worker keeps values; outside it the value is `default`.
+
+**Receipts**
+- `affected.rects[].channel` is absent (pixels) or `mask`, `fill`, or one of the effect channels above; alpha-channel changes come in `affected.channel_rects`.
+
+**Edits**
+- `layer.transform` sends 9 numbers (row-major 3 × 3) for a non-affine map and 6 for an affine one.
+- Background Eraser and Quick Selection resend the whole stroke so far while dragging: the first call is a new step, later ones use `amend`.
+- `stroke.apply`: with `cloneOffset: [dx, dy]` the painted pixel (x, y) copies the layer at (x − dx, y − dy); Smudge with `finger` starts from `color`; Dodge / Burn take `range`, Sponge takes `mode`; `lockAlpha` keeps each pixel's alpha.
+- Magic Eraser on the Background layer first turns it into "Layer 0".
+- A fill layer created with a selection is masked to the selection by the worker; `fill.pattern` sends the pattern tile's pixels with the op.
+- `document.duplicate` copies the whole document.
+- Auto Tone / Auto Contrast / Auto Color / Equalize (`adjust.auto`) are computed by the worker from the layer's histogram.
+- Distort filters and the other filters with a bounded effect work inside the selection's bounds, or the whole canvas without a selection.
+
+**Compositing (§6 additions)**
+- A clipping group is the base layer plus the clipped siblings directly above it, composited as an isolated group with the base's blend mode and opacity; inside it the base draws at Normal and clipped layers draw source-atop.
+- A group mask scales the group result's opacity per pixel.
+- An adjustment layer adjusts the 8-bit composite so far, then blends it back at opacity × mask over an opaque backdrop; alpha is unchanged.
+
+**Locks**
+- The effective lock of a layer is its own or any containing group's; `all` implies the other three; a group's position lock covers every layer inside it.
+

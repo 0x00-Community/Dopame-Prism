@@ -182,21 +182,6 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 - **运行时的 2D canvas 保留绘制命令**，直到有一次覆盖全部命令的绘制：`cpu/display.ts` 每帧以整张 `clearRect` 开始，透明棋盘格用一次图案填充（而不是每格一次）。见 architecture.md 的 `cpu/display.ts` 一行。
 - **运行时不画原生复选框的勾**：`ui/layerStyle.tsx` 用应用自己画的复选框。
 
-## 9. 协议说明（待移入 protocol.md）
+## 9. 协议说明
 
-下面这些是代码注释里描述线协议行为的内容，暂放这里：
-
-- `layer.read` 的 `step`：读图层在某个历史步骤时的像素（历史记录画笔的源）。`layer.read` 的 `channel`：读图层样式的效果栅格，取值 `shadow`、`stroke`、`glow`、`inner`、`inner_glow`、`satin`、`bevel_highlight`、`bevel_shadow`；颜色叠加和渐变叠加没有栅格，由显示端自己算。
-- 快速蒙版通道的 id 是 `Q`（页面直接用 `channel.read` 读 `channel_id: 'Q'`），快照里带 `quick_mask` 的通道就是它；通道只在快速蒙版模式期间存在（§5.15）。
-- 回执的 `affected.rects[].channel` 取值 `mask`、`fill` 和上面的效果通道；Alpha 通道的变化在 `affected.channel_rects`。
-- `mask.stored`（以及通道的 `stored`）：Worker 实际存了值的区域，区域外取 `default`（§3）。
-- `layer.transform`：非仿射映射发 9 个数的 3×3 矩阵，行优先（§5.5）；仿射发 6 个数。
-- Background Eraser 与 Quick Selection：拖动中反复发送到目前为止的整条笔画，第一次是新步骤，之后 `amend`。
-- 仿制：`stroke.apply` 的 `cloneOffset` 表示绘制点 (x, y) 复制图层在 (x − dx, y − dy) 处的像素；Smudge 的 `finger` 从 `color` 开始；Dodge / Burn 的 `range`、Sponge 的 `mode`；`lockAlpha` 保留每个像素的 alpha（§5.14）。
-- Magic Eraser 作用在 Background 上时 Worker 先把它变成普通图层 “Layer 0”（§5.1）。
-- 填充图层有选区时由 Worker 遮罩到选区（§5.17）。`fill.apply` 的图案填充随 op 发送图案块的像素（§5.1 `fill.pattern`）。
-- `document.duplicate`：Worker 复制整个文档（§4）。
-- 自动调整（Auto Tone / Contrast / Color、Equalize）由 Worker 从图层直方图计算（§5.7）。
-- 扭曲类等滤镜在选区边界内（没有选区时整个画布）计算（§5.11）。
-- 合成规则（§6）：剪贴组 = 基底层 + 紧挨其上的剪贴兄弟层，作为隔离组以基底层的模式和不透明度合成，基底层以 Normal 画，剪贴层 source-atop；组蒙版逐像素缩放组的不透明度；调整图层把到此为止的合成取 8 位后调整，再按 不透明度 × 蒙版 当作不透明背景混回，alpha 不变。
-- 锁（§5.14）：生效的锁 = 自己的或任一上级组的，`all` 蕴含其他三把；组的位置锁包括组内任一图层的位置锁。
+页面依赖的协议约定（读取的 `step` / `channel`、快速蒙版通道 `"Q"`、回执的 channel 字段、`layer.transform` 的 6 / 9 个数、拖动中用 `amend` 重发、剪贴组与调整图层的合成规则、锁定的继承等）已移入 [protocol.md](protocol.md) §10。
