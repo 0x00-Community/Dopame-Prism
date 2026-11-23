@@ -696,13 +696,16 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
                                       "high_pass, minimum, maximum, emboss, find_edges, twirl, pinch, spherize, "
                                       "polar, ripple, wave, zigzag, clouds, difference_clouds, mosaic, "
                                       "solarize, crystallize, pointillize, blur, blur_more, sharpen, "
-                                      "sharpen_more, average, median, diffuse, wind or offset");
+                                      "sharpen_more, average, median, dust_scratches, diffuse, wind or offset");
   }
   if (p.kind == FilterKind::Mosaic) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
   }
-  if (p.kind == FilterKind::Median) {
+  if (p.kind == FilterKind::Median || p.kind == FilterKind::DustScratches) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
+  }
+  if (p.kind == FilterKind::DustScratches) {
+    p.threshold = static_cast<int>(get_int_in(args, "threshold", 0, 255));
   }
   if (p.kind == FilterKind::Offset) {
     p.distance = static_cast<int>(get_int_in(args, "horizontal", -30000, 30000));
@@ -733,7 +736,7 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
       p.kind == FilterKind::Pointillize || p.kind == FilterKind::Blur || p.kind == FilterKind::BlurMore ||
       p.kind == FilterKind::Sharpen || p.kind == FilterKind::SharpenMore || p.kind == FilterKind::Average ||
       p.kind == FilterKind::Median || p.kind == FilterKind::Diffuse || p.kind == FilterKind::Wind ||
-      p.kind == FilterKind::Offset) {
+      p.kind == FilterKind::Offset || p.kind == FilterKind::DustScratches) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds) {
     p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
     const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");

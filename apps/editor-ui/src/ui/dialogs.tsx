@@ -1143,6 +1143,27 @@ export function OffsetDialog() {
   )
 }
 
+// Filter > Noise > Dust & Scratches (protocol §5.11): Median of Radius, applied only
+// where it differs from the pixel by more than Threshold levels.
+export function DustScratchesDialog() {
+  const [radius, setRadius] = useState(1)
+  const [threshold, setThreshold] = useState(0)
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'dust_scratches', radius, threshold }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Dust & Scratches" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Radius:">
+        <Slider value={radius} min={1} max={100} format={(v) => `${v} px`} onChange={setRadius} width={240} />
+      </Field>
+      <Field label="Threshold:">
+        <Slider value={threshold} min={0} max={255} format={(v) => `${v} levels`} onChange={setThreshold} width={240} />
+      </Field>
+    </FilterDialog>
+  )
+}
+
 // Filter > Stylize > Wind (protocol §5.11): bright pixels streak downwind.
 export function WindDialog() {
   const [method, setMethod] = useState<'wind' | 'blast'>('wind')

@@ -317,6 +317,7 @@ function menus(): Array<[string, MenuEntry[]]> {
           disabled: !hasDoc,
           items: [
             { label: 'Add Noise…', run: () => store.set({ dialog: 'addNoise' }), disabled: !hasDoc },
+            { label: 'Dust & Scratches…', run: () => store.set({ dialog: 'dustScratches' }), disabled: !hasDoc },
             { label: 'Median…', run: () => store.set({ dialog: 'median' }), disabled: !hasDoc },
           ],
         },

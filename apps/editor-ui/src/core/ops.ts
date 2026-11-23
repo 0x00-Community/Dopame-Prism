@@ -147,6 +147,7 @@ export interface OpArgs {
     | { readonly kind: 'mosaic'; readonly cell: number }
     | { readonly kind: 'crystallize'; readonly cell: number }
     | { readonly kind: 'median'; readonly radius: number }
+    | { readonly kind: 'dust_scratches'; readonly radius: number; readonly threshold: number }
     | { readonly kind: 'diffuse' }
     | { readonly kind: 'offset'; readonly horizontal: number; readonly vertical: number; readonly undefined: 'transparent' | 'repeat' | 'wrap' }
     | { readonly kind: 'wind'; readonly method: 'wind' | 'blast'; readonly direction: 'left' | 'right' }

@@ -1572,3 +1572,21 @@ TEST(offset_wraps_repeats_or_clears) {
           .code(),
       std::string("INVALID_ARGUMENT"));
 }
+
+TEST(dust_and_scratches_keeps_detail_under_the_threshold) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  // Grey 100 with a speck of 255 and a faint dot of 110.
+  REQUIRE(d.commit({fill(bg, 100, 100, 100, 0, 0, kW, kH), fill(bg, 255, 255, 255, 30, 30, 1, 1),
+                    fill(bg, 110, 110, 110, 60, 60, 1, 1)})
+              .ok());
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "dust_scratches"}, {"radius", 1}, {"threshold", 20}})}).ok());
+  const std::vector<std::uint8_t> px = env.read_layer(d.id, bg);
+  CHECK_EQ(int(px[(30 * kW + 30) * 4]), 100); // the speck differs by 155: replaced
+  CHECK_EQ(int(px[(60 * kW + 60) * 4]), 110); // the faint dot differs by 10: kept
+  d.undo();
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "dust_scratches"}, {"radius", 1}, {"threshold", 0}})}).ok());
+  CHECK_EQ(int(env.read_layer(d.id, bg)[(60 * kW + 60) * 4]), 100); // threshold 0: a plain median
+}

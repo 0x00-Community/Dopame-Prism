@@ -170,6 +170,8 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::Wind;
   } else if (name == "offset") {
     kind = FilterKind::Offset;
+  } else if (name == "dust_scratches") {
+    kind = FilterKind::DustScratches;
   } else {
     return false;
   }
@@ -892,7 +894,8 @@ IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool 
 }
 
 // Median: per channel (straight colour and alpha) the median of the (2r+1)^2 square
-// around the pixel, edges repeated; sliding 256-bin histograms along each row.
+// around the pixel, edges repeated; sliding 256-bin histograms along each row. Dust &
+// Scratches: the median only where it differs from the pixel by more than `threshold`.
 IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   const int r = std::max(1, static_cast<int>(std::lround(params.radius)));
@@ -919,6 +922,7 @@ IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool,
   };
   const int n = (2 * r + 1) * (2 * r + 1);
   const int want = (n - 1) / 2 + 1; // the median is the want-th smallest
+  const bool dust = params.kind == FilterKind::DustScratches;
   const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
   std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
   pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
@@ -941,6 +945,7 @@ IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool,
         column(x + r, 1);
       }
       std::uint8_t med[4];
+      const std::uint8_t *self = at(x, y);
       for (int c = 0; c < 4; ++c) {
         int acc = 0;
         int v = 0;
@@ -949,7 +954,8 @@ IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool,
           acc += h[static_cast<std::size_t>(v)];
           ++v;
         }
-        med[c] = static_cast<std::uint8_t>(v);
+        med[c] = dust && std::abs(v - static_cast<int>(self[c])) <= params.threshold ? self[c]
+                                                                                     : static_cast<std::uint8_t>(v);
       }
       const float filtered[4] = {unorm8(med[0]), unorm8(med[1]), unorm8(med[2]), unorm8(med[3])};
       const float k =
@@ -1382,7 +1388,7 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   if (params.kind == FilterKind::Average) {
     return apply_average(raster, pool, selection);
   }
-  if (params.kind == FilterKind::Median) {
+  if (params.kind == FilterKind::Median || params.kind == FilterKind::DustScratches) {
     return apply_median(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::Diffuse || params.kind == FilterKind::Wind) {

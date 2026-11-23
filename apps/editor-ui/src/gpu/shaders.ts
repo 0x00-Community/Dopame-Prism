@@ -1397,7 +1397,7 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), select(m, vec4<f32>(0.0), m.a == 0.0));
     return;
   }
-  if (F.kind == 26u) {
+  if (F.kind == 26u || F.kind == 30u) {
     // Median: per channel the middle of the (2r+1)^2 window on level F.level, found by
     // a binary search over the 8-bit value (count of samples at or below it).
     let r = i32(weights[0]);
@@ -1421,7 +1421,13 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
       hi = select(hi, mid, enough);
       lo = select(mid + vec4<i32>(1), lo, enough);
     }
-    let m = vec4<f32>(lo) / 255.0;
+    var med = lo;
+    if (F.kind == 30u) {
+      // Dust & Scratches: keep the pixel where the median is within the threshold.
+      let own = vec4<i32>(round(layerAt(F.slot, F.level, clamp(c, vec2<i32>(0), lim)) * 255.0));
+      med = select(lo, own, abs(lo - own) <= vec4<i32>(i32(weights[3])));
+    }
+    let m = vec4<f32>(med) / 255.0;
     textureStore(outTex, vec2<i32>(gid.xy), select(m, vec4<f32>(0.0), m.a == 0.0));
     return;
   }

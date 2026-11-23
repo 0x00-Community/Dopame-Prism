@@ -45,7 +45,8 @@ enum class FilterKind : std::uint8_t {
   Median,
   Diffuse,
   Wind,
-  Offset
+  Offset,
+  DustScratches
 };
 
 struct FilterParams {
