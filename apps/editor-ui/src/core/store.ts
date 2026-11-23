@@ -7,7 +7,7 @@ import type { WarpStyle } from '../tools/warp.ts'
 import type { Pin } from '../tools/puppet.ts'
 import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
-import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur } from './types.ts'
+import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from './types.ts'
 import type { GradientKind, GradientPreset } from './gradient.ts'
 
 export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
@@ -221,6 +221,7 @@ export interface AppState {
   readonly activeComp: number | null
   readonly tiltShift: TiltShift | null
   readonly iris: IrisBlur | null
+  readonly fieldBlur: { readonly pins: readonly BlurPin[]; readonly selected: number } | null
   readonly puppet: { readonly layerId: string; readonly pins: readonly Pin[]; readonly selected: number | null } | null
   readonly filterEdit: { readonly layerId: string; readonly index: number; readonly label: string } | null
   readonly lastFilter: { readonly filter: FilterPreview; readonly ui: FilterUi | null } | null
@@ -320,6 +321,7 @@ class Store {
     activeComp: null,
     tiltShift: null,
     iris: null,
+    fieldBlur: null,
     puppet: null,
     lastFilter: null,
     crop: null,

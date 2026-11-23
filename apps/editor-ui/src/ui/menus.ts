@@ -313,6 +313,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
           label: 'Blur Gallery',
           disabled: !hasDoc,
           items: [
+            { label: 'Field Blur…', run: actions.beginFieldBlur, disabled: !hasDoc },
             { label: 'Iris Blur…', run: actions.beginIrisBlur, disabled: !hasDoc },
             { label: 'Tilt-Shift…', run: actions.beginTiltShift, disabled: !hasDoc },
           ],

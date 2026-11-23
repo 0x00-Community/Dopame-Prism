@@ -3,6 +3,7 @@
 #include "editor/selection.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace editor {
@@ -15,6 +16,24 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   }
   if (p.kind == FilterKind::Median || p.kind == FilterKind::DustScratches) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
+  }
+  if (p.kind == FilterKind::FieldBlur) {
+    const Json &pins = require_field(args, "pins");
+    if (!pins.is_array() || pins.empty() || pins.size() > 64) {
+      fail(StatusCode::InvalidArgument, "pins must be 1..64 entries [x, y, blur]");
+    }
+    p.radius = 0.0;
+    for (const Json &pin : pins) {
+      if (!pin.is_array() || pin.size() != 3 || !pin[0].is_number() || !pin[1].is_number() || !pin[2].is_number()) {
+        fail(StatusCode::InvalidArgument, "each pin is [x, y, blur]");
+      }
+      const double b = pin[2].get<double>();
+      if (!(b >= 0.0 && b <= 500.0) || !std::isfinite(pin[0].get<double>()) || !std::isfinite(pin[1].get<double>())) {
+        fail(StatusCode::InvalidArgument, "pin blur must be 0..500 and positions finite");
+      }
+      p.pins.push_back({pin[0].get<double>(), pin[1].get<double>(), b});
+      p.radius = std::max(p.radius, b);
+    }
   }
   if (p.kind == FilterKind::IrisBlur) {
     p.flare_x = get_number_in(args, "x", -1.0e5, 1.0e5);
@@ -115,7 +134,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Offset || p.kind == FilterKind::DustScratches || p.kind == FilterKind::TraceContour ||
       p.kind == FilterKind::Tiles || p.kind == FilterKind::Custom || p.kind == FilterKind::Despeckle ||
       p.kind == FilterKind::HsbHsl || p.kind == FilterKind::SurfaceBlur || p.kind == FilterKind::ShadowsHighlights ||
-      p.kind == FilterKind::LensFlare || p.kind == FilterKind::TiltShift || p.kind == FilterKind::IrisBlur) {
+      p.kind == FilterKind::LensFlare || p.kind == FilterKind::TiltShift || p.kind == FilterKind::IrisBlur ||
+      p.kind == FilterKind::FieldBlur) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

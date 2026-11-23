@@ -35,7 +35,30 @@ export function OptionsBar() {
   const tilt = useApp((s) => s.tiltShift)
   const iris = useApp((s) => s.iris)
   const puppet = useApp((s) => s.puppet)
+  const field = useApp((s) => s.fieldBlur)
   const def = TOOLS.find((t) => t.id === tool)
+  if (field) {
+    const pin = field.pins[field.selected]
+    return (
+      <div className="options-bar">
+        <span className="options-tool" title="Field Blur">
+          <Icon name="droplet" size={16} />
+        </span>
+        <span className="options-divider" />
+        <Field label="Blur:">
+          <Slider value={Math.round(pin?.blur ?? 0)} min={0} max={500} format={(v) => `${v} px`} onChange={(b) => actions.setFieldPinBlur(b)} width={160} />
+        </Field>
+        <span className="field-static">Click to add a pin, drag to move, Option-click to remove; Blur sets the selected pin</span>
+        <span className="grow" />
+        <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelFieldBlur()}>
+          <Icon name="x" size={13} />
+        </button>
+        <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitFieldBlur()}>
+          <Icon name="check" size={13} />
+        </button>
+      </div>
+    )
+  }
   if (puppet) {
     return (
       <div className="options-bar">

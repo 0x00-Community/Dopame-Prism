@@ -163,6 +163,7 @@ export interface OpArgs {
     | { readonly kind: 'crystallize'; readonly cell: number }
     | { readonly kind: 'median'; readonly radius: number }
     | { readonly kind: 'surface_blur'; readonly radius: number; readonly threshold: number }
+    | { readonly kind: 'field_blur'; readonly pins: ReadonlyArray<readonly [number, number, number]> }
     | {
         readonly kind: 'iris_blur'
         readonly x: number

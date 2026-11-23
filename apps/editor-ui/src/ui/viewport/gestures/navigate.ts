@@ -42,6 +42,32 @@ export function tiltShiftGesture(ctx: GestureContext, t: TiltShift): Gesture | n
   }
 }
 
+export function fieldBlurGesture(ctx: GestureContext, f: NonNullable<AppState['fieldBlur']>): Gesture | null {
+  const { e, d, canvas, start } = ctx
+  const zoom = d.view.zoom
+  const hit = f.pins.findIndex((p) => Math.hypot((p.x - start.x) * zoom, (p.y - start.y) * zoom) <= 10)
+  if (hit >= 0 && e.altKey) {
+    actions.removeFieldPin(hit)
+    return null
+  }
+  if (hit < 0) {
+    actions.addFieldPin(start.x, start.y)
+    return null
+  }
+  actions.selectFieldPin(hit)
+  const pin = f.pins[hit]!
+  return {
+    move: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      actions.moveFieldPin(hit, pin.x + p.x - start.x, pin.y + p.y - start.y, false)
+    },
+    up: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      actions.moveFieldPin(hit, pin.x + p.x - start.x, pin.y + p.y - start.y, true)
+    },
+  }
+}
+
 export function puppetGesture(ctx: GestureContext, puppet: NonNullable<AppState['puppet']>): Gesture | null {
   const { e, d, canvas, start } = ctx
   const zoom = d.view.zoom

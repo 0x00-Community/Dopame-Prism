@@ -78,7 +78,18 @@ IRect apply_tilt_shift(Raster &raster, const FilterParams &params, ThreadPool &p
   const double cs = std::cos(a);
   const double sn = std::sin(a);
   const bool iris = params.kind == FilterKind::IrisBlur;
+  const bool field = params.kind == FilterKind::FieldBlur;
   auto amount = [&](double px, double py) {
+    if (field) {
+      double num = 0.0;
+      double den = 0.0;
+      for (const auto &pin : params.pins) {
+        const double w = 1.0 / ((px - pin[0]) * (px - pin[0]) + (py - pin[1]) * (py - pin[1]) + 1.0);
+        num += w * pin[2];
+        den += w;
+      }
+      return std::clamp(num / den / params.radius, 0.0, 1.0);
+    }
     const double dx = px - params.flare_x;
     const double dy = py - params.flare_y;
     if (iris) {
