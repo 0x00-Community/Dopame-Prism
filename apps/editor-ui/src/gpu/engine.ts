@@ -69,6 +69,9 @@ function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: number[
     return { code: ADJUST_CODES.photo_filter, a: [c('filter_r', 236), c('filter_g', 138), c('filter_b', 0), (p.density ?? 25) / 100], b: [0, p.preserve ?? 1, 0, 0] }
   }
   // Channel Mixer: its 12 weights are in the LUT buffer (adjustTable).
+  if (adj.kind === 'replace_color') {
+    return { code: ADJUST_CODES.replace_color, a: [p.color_r ?? 0, p.color_g ?? 0, p.color_b ?? 0, p.fuzziness ?? 40], b: [p.hue ?? 0, (p.saturation ?? 0) / 100, (p.lightness ?? 0) / 100, 0] }
+  }
   // Selective Color: its 36 changes are in the LUT buffer; a.x is Relative.
   if (adj.kind === 'selective_color') return { code: ADJUST_CODES.selective_color, a: [p.relative ?? 1, 0, 0, 0], b: [lutBase, 0, 0, 0] }
   if (adj.kind === 'channel_mixer') return { code: ADJUST_CODES.channel_mixer, a: [p.monochrome ?? 0, 0, 0, 0], b: [lutBase, 0, 0, 0] }

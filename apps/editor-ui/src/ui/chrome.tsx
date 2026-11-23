@@ -126,6 +126,7 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Selective Color…', run: () => store.set({ dialog: 'selectiveColor' }) },
             'separator',
             { label: 'Desaturate', keys: '⇧⌘U', run: () => actions.applyAdjust({ kind: 'desaturate', params: {} }) },
+            { label: 'Replace Color…', run: () => store.set({ dialog: 'replaceColor', colorSamples: [] }) },
             { label: 'Equalize', run: () => actions.autoAdjust('equalize') },
           ],
         },

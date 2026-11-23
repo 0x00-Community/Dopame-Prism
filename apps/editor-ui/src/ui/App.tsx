@@ -41,6 +41,7 @@ import {
   FadeDialog,
   ChannelMixerDialog,
   SelectiveColorDialog,
+  ReplaceColorDialog,
   ExtremeDialog,
   EmbossDialog,
   TwirlDialog,
@@ -276,6 +277,7 @@ export function App() {
       {dialog === 'fade' ? <FadeDialog /> : null}
       {dialog === 'channelMixer' ? <ChannelMixerDialog /> : null}
       {dialog === 'selectiveColor' ? <SelectiveColorDialog /> : null}
+      {dialog === 'replaceColor' ? <ReplaceColorDialog /> : null}
       {dialog === 'minimum' ? <ExtremeDialog kind="minimum" /> : null}
       {dialog === 'maximum' ? <ExtremeDialog kind="maximum" /> : null}
       {dialog === 'emboss' ? <EmbossDialog /> : null}

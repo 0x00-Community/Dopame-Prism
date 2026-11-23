@@ -248,3 +248,37 @@ TEST(adjust_more_selective_color_changes_only_its_ranges) {
   CHECK_EQ(bad.commit(adjust(bad.layer, {{"kind", "selective_color"}, {"reds_c", 101}})).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(adjust_more_replace_color_moves_only_the_sampled_colour) {
+  Env env;
+  // red, a slightly different red, a far blue, an in-between red
+  const std::vector<Px> colors = {{255, 0, 0}, {245, 10, 5}, {20, 40, 200}, {225, 20, 20}};
+  Doc d = swatches(env, colors);
+  REQUIRE(d.commit(adjust(d.layer, {{"kind", "replace_color"},
+                                    {"color_r", 255},
+                                    {"color_g", 0},
+                                    {"color_b", 0},
+                                    {"fuzziness", 80},
+                                    {"hue", 120}}))
+              .ok());
+  CHECK(near(d.read("layer.read", 0, 0), Px{0, 255, 0})); // the sampled red turns green
+  const Px close = d.read("layer.read", 1, 0);            // distance ~15: weight 1
+  CHECK(close[1] > 200 && close[0] < 40);
+  CHECK(d.read("layer.read", 2, 0) == colors[2]); // far from red: unchanged
+  // Distance ~45 with fuzziness 80: weight (80 - 45) / 40 ~ 0.87, partly moved.
+  const Px partial = d.read("layer.read", 3, 0);
+  CHECK(partial[0] > 20 && partial[0] < 225 && partial[1] > 20);
+  // Fuzziness 0 only moves the exact colour.
+  Doc e = swatches(env, colors);
+  REQUIRE(e.commit(adjust(e.layer, {{"kind", "replace_color"},
+                                    {"color_r", 255},
+                                    {"color_g", 0},
+                                    {"color_b", 0},
+                                    {"fuzziness", 0},
+                                    {"lightness", -100}}))
+              .ok());
+  CHECK(e.read("layer.read", 0, 0) == (Px{0, 0, 0}));
+  CHECK(e.read("layer.read", 1, 0) == colors[1]);
+  CHECK_EQ(e.commit(adjust(e.layer, {{"kind", "replace_color"}, {"fuzziness", 201}})).code(),
+           std::string("INVALID_ARGUMENT"));
+}

@@ -642,6 +642,89 @@ export function ColorRangeDialog() {
   )
 }
 
+// Image > Adjustments > Replace Color: click the image to pick the colour, Fuzziness
+// widens the match (grey preview as in Color Range), Hue / Saturation / Lightness
+// change what matches. The dialog leaves the canvas clickable.
+export function ReplaceColorDialog() {
+  const doc = useDoc()
+  const samples = useApp((s) => s.colorSamples)
+  const [fuzziness, setFuzziness] = useState(40)
+  const [hue, setHue] = useState(0)
+  const [saturation, setSaturation] = useState(0)
+  const [lightness, setLightness] = useState(0)
+  const [preview, setPreview] = useState(true)
+  const [image, setImage] = useState<{ w: number; h: number; rgba: Uint8Array } | null>(null)
+  const ref = useRef<HTMLCanvasElement>(null)
+  const sample = samples[samples.length - 1] ?? null
+  const adj: Adjustment = {
+    kind: 'replace_color',
+    params: { color_r: sample?.[0] ?? 0, color_g: sample?.[1] ?? 0, color_b: sample?.[2] ?? 0, fuzziness, hue, saturation, lightness },
+  }
+  useAdjustPreview(adj, preview && !!sample)
+  useEffect(() => {
+    if (!doc) return
+    let level = 0
+    while (level < 4 && Math.max(doc.snapshot.width, doc.snapshot.height) >> level > 200) level++
+    const w = Math.ceil(doc.snapshot.width / 2 ** level)
+    const h = Math.ceil(doc.snapshot.height / 2 ** level)
+    void doc.readComposite({ x: 0, y: 0, w, h }, level).then((rgba) => setImage({ w, h, rgba }))
+  }, [doc])
+  useEffect(() => {
+    const canvas = ref.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx || !image) return
+    canvas.width = image.w
+    canvas.height = image.h
+    const out = ctx.createImageData(image.w, image.h)
+    for (let i = 0; i < image.w * image.h; i++) {
+      const p = i * 4
+      const v = sample ? actions.colorRangeValue('sampled', [sample], fuzziness, image.rgba[p]!, image.rgba[p + 1]!, image.rgba[p + 2]!) * (image.rgba[p + 3]! / 255) : 0
+      out.data.set([v * 255, v * 255, v * 255, 255], p)
+    }
+    ctx.putImageData(out, 0, 0)
+  })
+  const ok = () => {
+    if (!sample) return
+    close()
+    actions.applyAdjust(adj)
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop passthrough">
+      <div className="dialog small floating">
+        <div className="dialog-title">Replace Color</div>
+        <div className="dialog-body column">
+          <span className="muted">Selection</span>
+          <div className="color-range-samples">
+            {sample ? <span className="options-swatch" title="Color" style={{ background: `rgb(${sample[0]},${sample[1]},${sample[2]})` }} /> : <span className="muted">Click the image to pick a color</span>}
+          </div>
+          <Field label="Fuzziness:">
+            <Slider value={fuzziness} min={0} max={200} format={(v) => `${v}`} onChange={setFuzziness} width={170} />
+          </Field>
+          <canvas ref={ref} className="color-range-preview" />
+          <span className="muted">Replacement</span>
+          <Field label="Hue:">
+            <Slider value={hue} min={-180} max={180} format={(v) => `${v}`} onChange={setHue} width={170} />
+          </Field>
+          <Field label="Saturation:">
+            <Slider value={saturation} min={-100} max={100} format={(v) => `${v}`} onChange={setSaturation} width={170} />
+          </Field>
+          <Field label="Lightness:">
+            <Slider value={lightness} min={-100} max={100} format={(v) => `${v}`} onChange={setLightness} width={170} />
+          </Field>
+          <Check label="Preview" checked={preview} onChange={setPreview} />
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" disabled={!sample} onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function ImageSizeDialog() {
   const doc = useDoc()
   const W = doc?.snapshot.width ?? 1

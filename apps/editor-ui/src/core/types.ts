@@ -247,6 +247,7 @@ export type AdjustKind =
   | 'photo_filter'
   | 'channel_mixer'
   | 'selective_color'
+  | 'replace_color'
 
 export interface Adjustment {
   readonly kind: AdjustKind

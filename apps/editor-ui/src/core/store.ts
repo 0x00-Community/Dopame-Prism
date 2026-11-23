@@ -126,6 +126,7 @@ export interface AppState {
     | 'fade'
     | 'channelMixer'
     | 'selectiveColor'
+    | 'replaceColor'
     | 'gaussianBlur'
     | 'unsharpMask'
     | 'addNoise'

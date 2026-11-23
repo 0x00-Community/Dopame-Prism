@@ -145,6 +145,19 @@ fn posterize1(c: f32, levels: u32) -> f32 {
 }
 
 ${ADJUST_CONSTS}
+// Hue/Saturation (hue in degrees, saturation and lightness as -1..1), as the worker's
+// hue_saturation.
+fn hueSat(c: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+  let hsl = hslOf(c);
+  var h = hsl.x + p.x;
+  if (h < 0.0) { h = h + 360.0; }
+  if (h >= 360.0) { h = h - 360.0; }
+  let s = clamp(hsl.y * (1.0 + p.y), 0.0, 1.0);
+  let rgb = rgbOf(h, s, hsl.z);
+  if (p.z >= 0.0) { return rgb * (1.0 - p.z) + vec3<f32>(p.z); }
+  return rgb * (1.0 + p.z);
+}
+
 fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
   switch kind {
     case ADJ_INVERT: { return vec3<f32>(1.0) - c; }
@@ -163,15 +176,14 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       let p = select(pow(t, vec3<f32>(g)), vec3<f32>(0.0), t <= vec3<f32>(0.0));
       return vec3<f32>(a.w) + (b.x - a.w) * p;
     }
-    case ADJ_HUE_SATURATION: {
-      let hsl = hslOf(c);
-      var h = hsl.x + a.x;
-      if (h < 0.0) { h = h + 360.0; }
-      if (h >= 360.0) { h = h - 360.0; }
-      let s = clamp(hsl.y * (1.0 + a.y), 0.0, 1.0);
-      let rgb = rgbOf(h, s, hsl.z);
-      if (a.z >= 0.0) { return rgb * (1.0 - a.z) + vec3<f32>(a.z); }
-      return rgb * (1.0 + a.z);
+    case ADJ_HUE_SATURATION: { return hueSat(c, a.xyz); }
+    case ADJ_REPLACE_COLOR: {
+      // Color Range's weight for the sampled colour a.xyz with fuzziness a.w, on the
+      // 8-bit pixel; the pixel moves toward its Hue/Saturation result b.xyz by it.
+      let d = length(round(c * 255.0) - a.xyz);
+      var w = select(0.0, 1.0, d == 0.0);
+      if (a.w > 0.0) { w = clamp((a.w - d) / (a.w / 2.0), 0.0, 1.0); }
+      return c + (hueSat(c, b.xyz) - c) * w;
     }
     case ADJ_CURVES: {
       let q = vec3<u32>(round(c * 255.0)) + vec3<u32>(u32(b.x));

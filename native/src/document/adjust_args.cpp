@@ -132,6 +132,13 @@ AdjustParams parse_adjust(const Json &args) {
       p.selective[i] = adjust_int(args, key.c_str(), -100, 100, 0);
     }
     p.relative = adjust_int(args, "relative", 0, 1, 1) == 1;
+  } else if (p.kind == AdjustKind::ReplaceColor) {
+    p.replace = {adjust_int(args, "color_r", 0, 255, 0), adjust_int(args, "color_g", 0, 255, 0),
+                 adjust_int(args, "color_b", 0, 255, 0)};
+    p.fuzziness = adjust_int(args, "fuzziness", 0, 200, 40);
+    p.hue = adjust_int(args, "hue", -180, 180, 0);
+    p.saturation = adjust_int(args, "saturation", -100, 100, 0);
+    p.lightness = adjust_int(args, "lightness", -100, 100, 0);
   }
   return p;
 }
@@ -211,6 +218,15 @@ Json adjust_json(const AdjustParams &p) {
       out[std::string(kSelectiveRanges[i / 4]) + "_" + kInks[i % 4]] = p.selective[i];
     }
     out["relative"] = p.relative ? 1 : 0;
+    break;
+  case AdjustKind::ReplaceColor:
+    out["color_r"] = p.replace[0];
+    out["color_g"] = p.replace[1];
+    out["color_b"] = p.replace[2];
+    out["fuzziness"] = p.fuzziness;
+    out["hue"] = p.hue;
+    out["saturation"] = p.saturation;
+    out["lightness"] = p.lightness;
     break;
   case AdjustKind::Invert:
   case AdjustKind::Desaturate:

@@ -53,6 +53,8 @@ struct Consts {
   bool monochrome = false;
   std::array<float, 36> selective{};
   bool relative = true;
+  float replace[3] = {};
+  float fuzziness = 40.0f;
 };
 
 Consts consts_of(const AdjustParams &p) {
@@ -95,6 +97,10 @@ Consts consts_of(const AdjustParams &p) {
     c.selective[i] = static_cast<float>(p.selective[i]) / 100.0f;
   }
   c.relative = p.relative;
+  for (std::size_t i = 0; i < 3; ++i) {
+    c.replace[i] = static_cast<float>(p.replace[i]);
+  }
+  c.fuzziness = static_cast<float>(p.fuzziness);
   if (p.kind == AdjustKind::ColorBalance) {
     for (int l8 = 0; l8 < 256; ++l8) {
       float shift[3];
@@ -340,6 +346,21 @@ float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
     tb = b;
     selective_color(k.selective, k.relative, tr, tg, tb);
     break;
+  case AdjustKind::ReplaceColor: {
+    // Color Range's weight for one sampled colour, on the 8-bit pixel q.
+    const float dr = static_cast<float>(q[0]) - k.replace[0];
+    const float dg = static_cast<float>(q[1]) - k.replace[1];
+    const float db = static_cast<float>(q[2]) - k.replace[2];
+    const float d = std::sqrt(dr * dr + dg * dg + db * db);
+    const float w = k.fuzziness <= 0.0f ? (d == 0.0f ? 1.0f : 0.0f)
+                                        : std::clamp((k.fuzziness - d) / (k.fuzziness / 2.0f), 0.0f, 1.0f);
+    float t[3];
+    hue_saturation(k, r, g, b, t[0], t[1], t[2]);
+    tr = r + (t[0] - r) * w;
+    tg = g + (t[1] - g) * w;
+    tb = b + (t[2] - b) * w;
+    break;
+  }
   case AdjustKind::ChannelMixer: {
     float o[3];
     for (int c = 0; c < 3; ++c) {
@@ -406,6 +427,7 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
   case AdjustKind::PhotoFilter:
   case AdjustKind::ChannelMixer:
   case AdjustKind::SelectiveColor:
+  case AdjustKind::ReplaceColor:
     pixel_target(p.kind, k, rgb, r, g, b, out[0], out[1], out[2]);
     break;
   }
@@ -587,6 +609,9 @@ void process_row(const Job &job, std::uint8_t *px, const std::uint8_t *km, int n
   case AdjustKind::SelectiveColor:
     float_row_any<AdjustKind::SelectiveColor>(job.k, px, km, n);
     break;
+  case AdjustKind::ReplaceColor:
+    float_row_any<AdjustKind::ReplaceColor>(job.k, px, km, n);
+    break;
   }
 }
 
@@ -652,6 +677,7 @@ constexpr std::pair<AdjustKind, const char *> kKindNames[] = {
     {AdjustKind::PhotoFilter, "photo_filter"},
     {AdjustKind::ChannelMixer, "channel_mixer"},
     {AdjustKind::SelectiveColor, "selective_color"},
+    {AdjustKind::ReplaceColor, "replace_color"},
 };
 
 }

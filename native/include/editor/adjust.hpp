@@ -29,7 +29,8 @@ enum class AdjustKind : std::uint8_t {
   GradientMap,
   PhotoFilter,
   ChannelMixer,
-  SelectiveColor
+  SelectiveColor,
+  ReplaceColor
 };
 
 struct AdjustParams {
@@ -71,6 +72,11 @@ struct AdjustParams {
   // Relative scales each change by the ink already there, Absolute adds it.
   std::array<int, 36> selective{};
   bool relative = true;
+  // Replace Color: pixels near `replace` (Color Range's sampled-colour weight with
+  // `fuzziness`, 0..200) move toward their Hue/Saturation result (hue, saturation,
+  // lightness above) by that weight.
+  std::array<int, 3> replace{0, 0, 0};
+  int fuzziness = 40;
 };
 
 // Selective Color's result for one straight 0..1 colour (protocol §5.7); the page's

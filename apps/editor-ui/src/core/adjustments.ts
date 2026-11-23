@@ -21,6 +21,7 @@ export const ADJUST_LABELS: Record<AdjustKind, string> = {
   photo_filter: 'Photo Filter',
   channel_mixer: 'Channel Mixer',
   selective_color: 'Selective Color',
+  replace_color: 'Replace Color',
 }
 
 // Layer > New Adjustment Layer, in Photoshop's order (Desaturate is not one).
@@ -76,6 +77,8 @@ export function defaultAdjustment(kind: AdjustKind): Adjustment {
       return { kind, params: { ...Object.fromEntries(MIXER_KEYS.map((k, i) => [k, i % 5 === 0 ? 100 : 0])), monochrome: 0 } }
     case 'selective_color':
       return { kind, params: { relative: 1 } }
+    case 'replace_color':
+      return { kind, params: { color_r: 0, color_g: 0, color_b: 0, fuzziness: 40, hue: 0, saturation: 0, lightness: 0 } }
     default:
       return { kind, params: {} }
   }
