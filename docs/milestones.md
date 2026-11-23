@@ -58,6 +58,14 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 151：几个常用快捷命令**：Edit ▸ Toggle Last State（⌥⌘Z）、File ▸ Revert（F12）/ Close All（⌥⌘W）、Select ▸ All Layers（⌥⌘A）/ Similar Layers、Layer ▸ Hide Layers（⌘,）。只有页面改动；带 ⌥ 的快捷键按 `e.code` 判断（macOS 上 ⌥ 会改 `e.key`）。
+
+| 检查 | 结果 |
+|---|---|
+| 界面（`docs/measurements/2026-11-24_select-all-layers.png`） | 云彩 + 两个新图层：⌥⌘A 选中 Layer 1、Layer 2，Background 不选；⌘, 得到历史 “Hide Layers”；⌥⌘Z 第一次当前步骤回到 “New Layer”、第二次回到 “Hide Layers”；File ▸ Revert 后只剩 Background；⌥⌘W 后没有文档 |
+| F12 | 测试工具发不出 F12；在页面里派发 F12 keydown 后同样回到只有 Background |
+| 类型检查 | `tsc` 通过；没有 Worker 改动 |
+
 **里程碑 150：选择性粘贴**：Edit ▸ Paste Special ▸ Paste in Place / Paste Into / Paste Outside，`pixels.paste` 加 `mask`（protocol §5）。
 
 | 检查 | 结果 |

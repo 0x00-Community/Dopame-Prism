@@ -36,6 +36,10 @@ export function nextUntitled(): string {
   return `Untitled-${untitled + 1}`
 }
 
+export function closeAll(): void {
+  for (const doc of [...store.state.docs]) closeDocument(doc.id)
+}
+
 export function closeDocument(id = store.state.activeDoc): void {
   const doc = store.state.docs.find((d) => d.id === id)
   if (!doc) return

@@ -2,10 +2,10 @@ export { viewport, backgroundFill } from './actions/internal.ts'
 export { guardLayer, commitStroke, commitPatternStroke } from './actions/guard.ts'
 export type { LayerGuard, StrokeCommit } from './actions/guard.ts'
 export { fit, zoomAt, actualPixels, panBy, zoomTo } from './actions/view.ts'
-export { displayFactory, setDisplayFactory, newDocument, duplicateDocument, nextUntitled, closeDocument } from './actions/documents.ts'
+export { displayFactory, setDisplayFactory, newDocument, duplicateDocument, nextUntitled, closeDocument, closeAll } from './actions/documents.ts'
 export { openImage, placeImage, exportImage } from './actions/files.ts'
 export { assignProfile, convertProfile, askProfilePolicy } from './actions/profiles.ts'
-export { undo, redo, fadeTarget, previewFade } from './actions/history.ts'
+export { undo, redo, toggleLastState, revert, fadeTarget, previewFade } from './actions/history.ts'
 export { copySelection, cutSelection, paste, layerViaCopy } from './actions/clipboard.ts'
 export {
   newLayer,
@@ -13,6 +13,9 @@ export {
   deleteLayer,
   mergeDown,
   mergeVisible,
+  selectAllLayers,
+  selectSimilarLayers,
+  hideLayers,
   stampVisible,
   stampSelected,
   flattenImage,

@@ -95,6 +95,33 @@ export function flattenImage(): void {
   )
 }
 
+export function selectAllLayers(): void {
+  const doc = store.doc
+  if (!doc) return
+  const nodes = doc.layers.filter((n, i) => !(i === 0 && n.name === 'Background'))
+  const top = nodes[nodes.length - 1]
+  if (top) doc.selectLayers(nodes.map((n) => n.id), top.id)
+}
+
+export function selectSimilarLayers(): void {
+  const doc = store.doc
+  const kind = doc?.activeLayer?.kind
+  if (!doc || !kind) return
+  doc.selectLayers(
+    doc.layers.filter((n) => n.kind === kind).map((n) => n.id),
+    doc.activeLayerId,
+  )
+}
+
+export function hideLayers(): void {
+  const doc = store.doc
+  if (!doc) return
+  const ids = doc.selectedTop
+  if (ids.length === 0) return
+  const visible = ids.some((id) => doc.layers.find((n) => n.id === id)?.visible === false)
+  void guarded(() => doc.commit(visible ? 'Show Layers' : 'Hide Layers', ids.map((id) => op('layer.visibility.set', id, { visible }))))
+}
+
 export function setVisibility(id: string, visible: boolean): void {
   const doc = store.doc
   if (doc) void guarded(() => doc.commit(visible ? 'Show Layer' : 'Hide Layer', [op('layer.visibility.set', id, { visible })]))

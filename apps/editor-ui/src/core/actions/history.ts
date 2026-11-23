@@ -13,6 +13,27 @@ export function redo(): void {
   if (doc) void guarded(() => doc.redo())
 }
 
+let toggled: { readonly doc: string; readonly cursor: number } | null = null
+
+export function toggleLastState(): void {
+  const doc = store.doc
+  if (!doc) return
+  const back = toggled?.doc === doc.id && toggled.cursor === doc.historyCursor
+  void guarded(async () => {
+    if (back) await doc.redo()
+    else await doc.undo()
+    toggled = back ? null : { doc: doc.id, cursor: doc.historyCursor }
+  })
+}
+
+export function revert(): void {
+  const doc = store.doc
+  if (!doc || doc.historyCursor === 0) return
+  void guarded(async () => {
+    while (doc.historyCursor > 0) if (!(await doc.undo())) break
+  })
+}
+
 export function fadeTarget(): { step: number; label: string; layer: string } | null {
   const doc = store.doc
   if (!doc || doc.historyCursor < 1) return null

@@ -118,6 +118,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if (e.shiftKey && e.code === 'F6' && store.doc?.selection) return store.set({ dialog: 'feather' }), true
   if (e.shiftKey && e.code === 'F5' && store.doc) return store.set({ dialog: 'fill' }), true
   if (e.code === 'F5') return store.set((s) => ({ panels: { ...s.panels, brush: !s.panels.brush } })), true
+  if (e.code === 'F12') return actions.revert(), true
   if (e.code === 'F8') return store.set((s) => ({ panels: { ...s.panels, info: !s.panels.info } })), true
   if (mod && key === 't') return actions.beginTransform(), true
   if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
@@ -127,6 +128,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if (e.ctrlKey && e.altKey && e.code === 'KeyG' && store.doc) return void store.doc.verifyComposite(), true
   if (e.ctrlKey && e.metaKey && key === 'f') return actions.applyLastFilter(), true
   if (mod) {
+    if (e.code === 'KeyZ' && e.altKey && !e.shiftKey) return actions.toggleLastState(), true
     if (key === 'z' && e.shiftKey) return actions.redo(), true
     if (key === 'z') return actions.undo(), true
     if (key === 'n' && e.shiftKey) return actions.newLayer(), true
@@ -152,7 +154,10 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'g' && e.shiftKey) return actions.ungroupLayer(), true
     if (key === 'g') return actions.groupLayer(), true
     if (key === 'f' && e.shiftKey && store.doc) return store.set({ dialog: 'fade' }), true
+    if (e.code === 'KeyW' && e.altKey && !e.shiftKey) return actions.closeAll(), true
     if (key === 'w') return actions.closeDocument(), true
+    if (e.code === 'Comma') return actions.hideLayers(), true
+    if (e.code === 'KeyA' && e.altKey && !e.shiftKey) return actions.selectAllLayers(), true
     if (key === 'a' && e.shiftKey && store.doc) return store.set({ dialog: 'cameraRaw' }), true
     if (key === 'r' && e.shiftKey && store.doc) return store.set({ dialog: 'lensCorrection' }), true
     if (key === 'a') return actions.selectAll(), true
