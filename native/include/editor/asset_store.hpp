@@ -109,4 +109,20 @@ private:
   std::uint64_t next_id_ = 0;
 };
 
+class OutputAsset {
+public:
+  OutputAsset(AssetStore &store, const std::string &name, const std::string &mime);
+  ~OutputAsset();
+  OutputAsset(const OutputAsset &) = delete;
+  OutputAsset &operator=(const OutputAsset &) = delete;
+
+  void append(const std::uint8_t *data, std::size_t size) { store_.append(id_, data, size); }
+  AssetInfo close();
+
+private:
+  AssetStore &store_;
+  std::string id_;
+  bool open_ = true;
+};
+
 }

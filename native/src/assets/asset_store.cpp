@@ -489,4 +489,22 @@ MappedFile AssetStore::map(const std::string &id) {
 
 const AssetInfo &AssetStore::info(const std::string &id) { return entry(id).info; }
 
+OutputAsset::OutputAsset(AssetStore &store, const std::string &name, const std::string &mime)
+    : store_(store), id_(store.open_output(name, mime)) {}
+
+OutputAsset::~OutputAsset() {
+  if (open_) {
+    try {
+      store_.release(id_);
+    } catch (...) {
+    }
+  }
+}
+
+AssetInfo OutputAsset::close() {
+  AssetInfo info = store_.close_output(id_);
+  open_ = false;
+  return info;
+}
+
 }

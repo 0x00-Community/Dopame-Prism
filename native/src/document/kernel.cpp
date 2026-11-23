@@ -701,33 +701,22 @@ Reply Kernel::export_asset(const Json &payload) {
   AssetInfo info;
   Json report;
   if (format == "psd") {
-    const std::string id = assets_.open_output(name, "image/vnd.adobe.photoshop");
-    try {
-      report = export_psd(
-          doc.state, layers, [&](const std::uint8_t *data, std::size_t size) { assets_.append(id, data, size); },
-          pool_);
-      info = assets_.close_output(id);
-    } catch (...) {
-      assets_.release(id);
-      throw;
-    }
+    OutputAsset out(assets_, name, "image/vnd.adobe.photoshop");
+    report = export_psd(
+        doc.state, layers, [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, pool_);
+    info = out.close();
   } else if (format == "png") {
-    const std::string id = assets_.open_output(name, "image/png");
-    try {
-      bool ok = encode_png_bands(
-          w, h,
-          [&](int y, int rows, std::uint8_t *rgba, std::size_t stride) {
-            composite_region(layers, IRect{0, y, w, rows}, rgba, stride, pool_);
-          },
-          [&](const std::uint8_t *data, std::size_t size) { assets_.append(id, data, size); }, &pool_);
-      if (!ok) {
-        fail(StatusCode::InternalError, "png encoding failed");
-      }
-      info = assets_.close_output(id);
-    } catch (...) {
-      assets_.release(id);
-      throw;
+    OutputAsset out(assets_, name, "image/png");
+    bool ok = encode_png_bands(
+        w, h,
+        [&](int y, int rows, std::uint8_t *rgba, std::size_t stride) {
+          composite_region(layers, IRect{0, y, w, rows}, rgba, stride, pool_);
+        },
+        [&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, &pool_);
+    if (!ok) {
+      fail(StatusCode::InternalError, "png encoding failed");
     }
+    info = out.close();
   } else {
     const std::size_t stride = static_cast<std::size_t>(w) * 4;
     constexpr int kBand = 256;
