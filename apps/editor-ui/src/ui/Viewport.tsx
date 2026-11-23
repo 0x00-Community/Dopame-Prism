@@ -6,7 +6,7 @@ import { deleteAnchor, hitAnchor, hitHandle, hitSubpath, moveAnchor, moveHandle,
 import { perf } from '../core/perf.ts'
 import type { DocumentSession } from '../core/session.ts'
 import type { LockName } from '../core/types.ts'
-import { store, useApp, useDoc, type SelectionMode, type ToolId } from '../core/store.ts'
+import { store, useApp, useDoc } from '../core/store.ts'
 import { DabPath } from '../tools/dabs.ts'
 import { HANDLES, handlePoint, inside, scaleBy, centre, corners, forward, invert } from '../tools/affine.ts'
 import { dragQuad, insideQuad, moveQuad, quadCentre, quadHandle, rotateQuad, type Quad, type QuadMode } from '../tools/projective.ts'
@@ -20,103 +20,10 @@ import { TransformOverlay } from './TransformOverlay.tsx'
 import { GuideOverlay } from './GuideOverlay.tsx'
 import { guideAt, moveGuide, snapShift, snapValue } from '../core/guides.ts'
 import { Icon } from './widgets.tsx'
-
-interface Gesture {
-  move(e: PointerEvent): void
-  up(e: PointerEvent): void
-}
-
-const CURSORS: Record<ToolId, string> = {
-  move: 'move',
-  marquee: 'crosshair',
-  ellipse: 'crosshair',
-  lasso: 'crosshair',
-  polygon: 'crosshair',
-  wand: 'crosshair',
-  quickSelection: 'none',
-  crop: 'crosshair',
-  pen: 'crosshair',
-  addAnchor: 'crosshair',
-  deleteAnchor: 'crosshair',
-  convertPoint: 'crosshair',
-  pathSelect: 'default',
-  directSelect: 'default',
-  type: 'text',
-  rectangle: 'crosshair',
-  roundedRect: 'crosshair',
-  ellipseShape: 'crosshair',
-  eyedropper: 'crosshair',
-  ruler: 'crosshair',
-  colorSampler: 'crosshair',
-  brush: 'none',
-  cloneStamp: 'none',
-  historyBrush: 'none',
-  healing: 'none',
-  spotHealing: 'none',
-  dodge: 'none',
-  burn: 'none',
-  sponge: 'none',
-  blur: 'none',
-  sharpen: 'none',
-  smudge: 'none',
-  eraser: 'none',
-  bucket: 'crosshair',
-  magicEraser: 'crosshair',
-  backgroundEraser: 'none',
-  gradient: 'crosshair',
-  hand: 'grab',
-  zoom: 'zoom-in',
-}
-
-function toDoc(doc: DocumentSession, canvas: HTMLCanvasElement, e: { clientX: number; clientY: number }): { x: number; y: number; cssX: number; cssY: number } {
-  const box = canvas.getBoundingClientRect()
-  const cssX = e.clientX - box.left
-  const cssY = e.clientY - box.top
-  const dpr = actions.viewport.dpr
-  return { x: (cssX * dpr - doc.view.panX) / (doc.view.zoom * dpr), y: (cssY * dpr - doc.view.panY) / (doc.view.zoom * dpr), cssX, cssY }
-}
-
-function modeOf(e: { shiftKey: boolean; altKey: boolean }): SelectionMode {
-  if (e.shiftKey && e.altKey) return 'intersect'
-  if (e.shiftKey) return 'add'
-  if (e.altKey) return 'subtract'
-  return store.state.select.mode
-}
-
-function samplesOf(e: PointerEvent): PointerEvent[] {
-  const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : []
-  return coalesced.length > 0 ? coalesced : [e]
-}
-
-class InputMeter {
-  #events = 0
-  #samples = 0
-  #since = performance.now()
-  #lastSample = 0
-
-  record(samples: readonly PointerEvent[]): void {
-    this.#events++
-    this.#samples += samples.length
-    for (const s of samples) {
-      if (this.#lastSample > 0 && s.timeStamp > this.#lastSample) perf.sample('input:gap', s.timeStamp - this.#lastSample)
-      this.#lastSample = s.timeStamp
-    }
-  }
-
-  flush(label: string): void {
-    const seconds = (performance.now() - this.#since) / 1000
-    if (this.#events > 0) {
-      const gap = perf.summary('input:gap')
-      console.log(
-        `[input] ${JSON.stringify({ label, events: this.#events, samples: this.#samples, seconds: +seconds.toFixed(3), eventsPerSec: +(this.#events / seconds).toFixed(1), samplesPerEvent: +(this.#samples / this.#events).toFixed(2), gapP50: gap?.p50, gapMax: gap?.max })}`,
-      )
-    }
-    this.#events = 0
-    this.#samples = 0
-    this.#since = performance.now()
-    this.#lastSample = 0
-  }
-}
+import { CURSORS, InputMeter, modeOf, samplesOf, toDoc, type Gesture } from './viewport/input.ts'
+import { PerfReadout } from './viewport/PerfReadout.tsx'
+import { StartScreen } from './viewport/StartScreen.tsx'
+import { ZoomField } from './viewport/ZoomField.tsx'
 
 export function Viewport() {
   const doc = useDoc()
@@ -1061,65 +968,6 @@ export function Viewport() {
         ) : (
           <span>{status}</span>
         )}
-      </div>
-    </div>
-  )
-}
-
-function ZoomField({ zoom }: { zoom: number }) {
-  return (
-    <input
-      className="zoom-field"
-      defaultValue={`${+(zoom * 100).toFixed(2)}%`}
-      onKeyDown={(e) => {
-        e.stopPropagation()
-        if (e.key === 'Enter') {
-          actions.zoomTo(parseFloat((e.target as HTMLInputElement).value))
-          ;(e.target as HTMLInputElement).blur()
-        }
-      }}
-    />
-  )
-}
-
-function PerfReadout() {
-  const hud = useApp((s) => s.hud)
-  const [, tick] = useState(0)
-  useEffect(() => {
-    if (!hud) return
-    const t = setInterval(() => tick((n) => n + 1), 500)
-    return () => clearInterval(t)
-  }, [hud])
-  const status = useApp((s) => s.status)
-  if (!hud) return <span className="muted">{status}</span>
-  const fmt = (name: string) => {
-    const s = perf.summary(name)
-    return s ? `${s.p50.toFixed(1)}/${s.p95.toFixed(1)}` : '–'
-  }
-  return (
-    <span className="mono muted">
-      frame {fmt('frame:cpu')} · stroke→sync {fmt('sync:receipt')} · commit {fmt('edit:Brush Tool')} · input gap {fmt('input:gap')} ms · golden Δ{' '}
-      {perf.summary('golden:maxdiff')?.max ?? '–'}
-    </span>
-  )
-}
-
-function StartScreen() {
-  const gpuAdapter = useApp((s) => s.gpuAdapter)
-  const gpuError = useApp((s) => s.gpuError)
-  return (
-    <div className="start-screen">
-      <div className="start-card">
-        <div className="start-title">Dopame PS</div>
-        <div className="start-sub">{gpuAdapter ? `WebGPU · ${gpuAdapter}` : gpuError ? `CPU display · ${gpuError}` : 'Starting…'}</div>
-        <div className="start-actions">
-          <button className="primary" onPointerUp={() => store.set({ dialog: 'new' })}>
-            <Icon name="filePlus" size={15} /> New file
-          </button>
-          <button onPointerUp={() => void actions.openImage()}>
-            <Icon name="folder" size={15} /> Open…
-          </button>
-        </div>
       </div>
     </div>
   )
