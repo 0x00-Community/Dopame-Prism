@@ -339,6 +339,7 @@ function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Properties', check: s.panels.properties, run: () => store.set({ panels: { ...s.panels, properties: !s.panels.properties } }) },
         { label: 'Layers', check: s.panels.layers, run: () => store.set({ panels: { ...s.panels, layers: !s.panels.layers } }) },
         { label: 'History', check: s.panels.history, run: () => store.set({ panels: { ...s.panels, history: !s.panels.history } }) },
+        { label: 'Histogram', check: s.panels.histogram, run: () => store.set({ panels: { ...s.panels, histogram: !s.panels.histogram } }) },
         { label: 'Info', keys: 'F8', check: s.panels.info, run: () => store.set({ panels: { ...s.panels, info: !s.panels.info } }) },
         { label: 'Navigator', check: s.panels.navigator, run: () => store.set({ panels: { ...s.panels, navigator: !s.panels.navigator } }) },
       ],

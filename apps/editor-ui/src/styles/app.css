@@ -2066,3 +2066,21 @@ button.small {
   grid-column: 1 / span 2;
   padding-top: 4px;
 }
+
+/* Histogram panel */
+.histogram-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+.histogram-stats {
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr;
+  gap: 2px 8px;
+}
+
+.histogram-cache {
+  grid-column: 1 / span 4;
+}

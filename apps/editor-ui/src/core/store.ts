@@ -168,7 +168,7 @@ export interface AppState {
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
   readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null
   readonly journals: readonly JournalEntry[]
-  readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean; readonly navigator: boolean; readonly info: boolean }
+  readonly panels: { readonly color: boolean; readonly properties: boolean; readonly layers: boolean; readonly history: boolean; readonly navigator: boolean; readonly info: boolean; readonly histogram: boolean }
   readonly tabs: Readonly<Record<string, number>>
 }
 
@@ -230,7 +230,7 @@ class Store {
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
-    panels: { color: true, properties: true, layers: true, history: true, navigator: false, info: false },
+    panels: { color: true, properties: true, layers: true, history: true, navigator: false, info: false, histogram: false },
     tabs: {},
   }
   readonly #listeners = new Set<Listener>()
