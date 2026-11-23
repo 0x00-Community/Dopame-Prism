@@ -37,8 +37,6 @@ void op_layer_create(OpContext &c, const Json &args) {
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
 }
 
-// Layer > New Adjustment Layer: like Photoshop, the new layer comes with a
-// reveal-all mask so the adjustment can be painted out.
 void op_adjustment_create(OpContext &c, const Json &args) {
   Layer layer;
   layer.id = new_layer_id(c);
@@ -110,10 +108,6 @@ void op_layer_duplicate(OpContext &c, const Json &op, const Json &args) {
                         std::make_move_iterator(copies.begin()), std::make_move_iterator(copies.end()));
 }
 
-// Layer > New > Layer via Copy / Layer via Cut: the target's pixels under the selection
-// (alpha times coverage) on a new layer just above it; Cut also removes them from the
-// target (cleared, or `fill` composited at the coverage, as pixels.move does on the
-// Background). Without a selection Layer via Copy copies all the pixels.
 void op_layer_via_copy(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_raster(c, idx);
@@ -155,7 +149,6 @@ void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   const std::int64_t dx = get_int(args, "dx");
   const std::int64_t dy = get_int(args, "dy");
   require_movable(c, idx);
-  // Groups have no pixels, but a group's mask moves with its contents.
   for (std::size_t i = subtree_start(c.state, idx); i <= idx; ++i) {
     if (!c.state.layers[i].group || c.state.layers[i].mask) {
       translate_layer(c, i, dx, dy);
@@ -163,8 +156,6 @@ void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   }
 }
 
-// Layer > Layer Style: replaces the whole style (null removes it). Groups and
-// adjustment layers have no pixels to derive effects from.
 void op_layer_style_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_unlocked(c, idx);
@@ -197,7 +188,6 @@ void op_layer_opacity_set(OpContext &c, const Json &op, const Json &args) {
   c.state.layers[idx].opacity = get_unit(args, "opacity", 1.0, true);
 }
 
-// Layers panel lock buttons: replaces all four locks (a missing field is unlocked).
 void op_layer_locks_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   if (!args.is_object()) {
@@ -214,9 +204,6 @@ void op_layer_locks_set(OpContext &c, const Json &op, const Json &args) {
   c.state.layers[idx].locks = locks;
 }
 
-// Edit > Fade (protocol §5.15): the layer as History step `step` left it, faded back
-// towards the state before that step. Normal: the premultiplied mix at `opacity`;
-// another mode: the step's result blended over the previous pixels at `opacity`.
 void op_history_fade(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   const std::int64_t step = get_int(args, "step");
@@ -272,7 +259,6 @@ void op_history_fade(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, rect);
 }
 
-// Layer > Create / Release Clipping Mask (protocol §6.3).
 void op_layer_clip_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   Layer &layer = c.state.layers[idx];

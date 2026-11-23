@@ -16,16 +16,14 @@ class Mask;
 class ThreadPool;
 struct LayerMask;
 
-// Layer styles (protocol §5.12): the effects Photoshop calls Drop Shadow, Stroke and
-// Color Overlay. Colours are 8-bit sRGB; opacities 0..1; sizes in document pixels.
 struct DropShadow {
   bool enabled = false;
   std::array<std::uint8_t, 3> color{0, 0, 0};
   double opacity = 0.75;
   BlendMode mode = BlendMode::Multiply;
-  double angle = 120.0; // degrees; the light comes from this direction
+  double angle = 120.0;
   int distance = 5;
-  int spread = 0; // percent of size that is a hard choke before the blur
+  int spread = 0;
   int size = 5;
 };
 
@@ -40,17 +38,15 @@ struct StrokeEffect {
   BlendMode mode = BlendMode::Normal;
 };
 
-// Outer Glow: a blurred, spread copy of the shape (and stroke) behind the layer.
 struct OuterGlow {
   bool enabled = false;
   std::array<std::uint8_t, 3> color{255, 255, 190};
   double opacity = 0.75;
   BlendMode mode = BlendMode::Screen;
-  int spread = 0; // percent of size
+  int spread = 0;
   int size = 5;
 };
 
-// Inner Shadow: the shape's outside, offset and blurred, inside the shape.
 struct InnerShadow {
   bool enabled = false;
   std::array<std::uint8_t, 3> color{0, 0, 0};
@@ -58,11 +54,10 @@ struct InnerShadow {
   BlendMode mode = BlendMode::Multiply;
   double angle = 120.0;
   int distance = 5;
-  int choke = 0; // percent of size
+  int choke = 0;
   int size = 5;
 };
 
-// Inner Glow: light from the shape's edges inwards (or from its centre outwards).
 enum class GlowSource : std::uint8_t { Edge, Center };
 
 struct InnerGlow {
@@ -71,12 +66,10 @@ struct InnerGlow {
   double opacity = 0.75;
   BlendMode mode = BlendMode::Screen;
   GlowSource source = GlowSource::Edge;
-  int choke = 0; // percent of size
+  int choke = 0;
   int size = 5;
 };
 
-// Satin: two blurred copies of the shape moved apart along `angle` by `distance`,
-// their difference (inverted by default) inside the shape (protocol §5.12).
 struct Satin {
   bool enabled = false;
   std::array<std::uint8_t, 3> color{0, 0, 0};
@@ -88,15 +81,12 @@ struct Satin {
   bool invert = true;
 };
 
-// Bevel & Emboss (Smooth technique): a height profile from the distance to the shape's
-// edge, lit from `angle` / `altitude`; slopes facing the light get the highlight,
-// slopes facing away the shadow.
 enum class BevelStyle : std::uint8_t { Inner, Outer, Emboss, Pillow };
 
 struct BevelEmboss {
   bool enabled = false;
   BevelStyle style = BevelStyle::Inner;
-  int depth = 100; // percent, 1..1000
+  int depth = 100;
   bool up = true;
   int size = 5;
   int soften = 0;
@@ -110,8 +100,6 @@ struct BevelEmboss {
   double shadow_opacity = 0.75;
 };
 
-// Gradient Overlay: a two-colour gradient over the layer's pixels, aligned with the
-// layer's bounds (Photoshop's "Align with Layer"). Applied before Color Overlay.
 enum class GradientStyle : std::uint8_t { Linear, Radial };
 
 struct GradientOverlay {
@@ -121,20 +109,17 @@ struct GradientOverlay {
   double opacity = 1.0;
   BlendMode mode = BlendMode::Normal;
   GradientStyle style = GradientStyle::Linear;
-  double angle = 90.0; // degrees; the gradient runs from `from` towards this direction
-  int scale = 100;     // percent
+  double angle = 90.0;
+  int scale = 100;
   bool reverse = false;
 };
 
-// t in [0, 1] of the gradient at pixel centre (px, py) for a layer with bounds `b`
-// (protocol §5.12); the page's shader uses the same formula. GradientLine holds the
-// per-raster part so loops do not redo the trigonometry per pixel.
 struct GradientLine {
   bool radial = false;
   bool reverse = false;
   double cx = 0.0, cy = 0.0;
-  double dx = 0.0, dy = 0.0; // linear: direction over twice the half-length
-  double inv_radius = 0.0;   // radial
+  double dx = 0.0, dy = 0.0;
+  double inv_radius = 0.0;
 };
 GradientLine gradient_line(const GradientOverlay &g, const IRect &b);
 double gradient_at(const GradientLine &line, double px, double py);
@@ -164,9 +149,6 @@ struct LayerStyle {
   }
 };
 
-// What the effects of one layer look like, derived from its pixels, mask and style.
-// Kept with the layer (shared, immutable) and rebuilt only when `source` no longer
-// matches, so undo/redo and unrelated edits reuse it.
 struct LayerEffects {
   struct Source {
     std::vector<TilePtr> tiles;
@@ -183,15 +165,15 @@ struct LayerEffects {
   };
 
   Source source;
-  Raster shadow;          // drop shadow colour and coverage, already offset
-  Raster stroke;          // stroke colour and coverage
-  Raster fill;            // the layer's pixels after Gradient and Color Overlay (when either is on)
-  Raster glow;            // outer glow colour and coverage, behind the layer
-  Raster inner;           // inner shadow colour and coverage, already inside the shape
-  Raster inner_glow;      // inner glow colour and coverage, inside the shape
-  Raster satin;           // satin colour and coverage, inside the shape
-  Raster bevel_highlight; // bevel highlight colour and coverage
-  Raster bevel_shadow;    // bevel shadow colour and coverage
+  Raster shadow;
+  Raster stroke;
+  Raster fill;
+  Raster glow;
+  Raster inner;
+  Raster inner_glow;
+  Raster satin;
+  Raster bevel_highlight;
+  Raster bevel_shadow;
   bool has_shadow = false;
   bool has_stroke = false;
   bool has_fill = false;
@@ -222,16 +204,11 @@ extern const EffectChannel kEffectChannels[9];
 
 const EffectChannel *find_effect_channel(const std::string &name);
 
-// Renders the effects of `pixels` (alpha multiplied by an enabled `mask`).
 std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const LayerMask *mask, const LayerStyle &style,
                                                    LayerEffects::Source source, ThreadPool &pool);
 
-// Exact squared Euclidean distance transform (Felzenszwalb & Huttenlocher) of a
-// w*h grid in place: 0 = feature, a large value elsewhere. Exposed for tests.
 void squared_distance_transform(std::vector<float> &grid, int w, int h, ThreadPool &pool);
 
-// The drop shadow's blur: three box blurs per direction approximating a Gaussian of
-// `sigma` (zero outside the plane), constant cost per pixel. Exposed for tests.
 void gaussian_like_blur(std::vector<float> &plane, int w, int h, double sigma, ThreadPool &pool);
 
 }

@@ -39,8 +39,6 @@ void op_shape_update(OpContext &c, const Json &op, const Json &args) {
   set_shape(c, idx, parse_shape(require_field(args, "shape")));
 }
 
-// Layer > New Fill Layer: a fill layer over the canvas; with a selection it gets a
-// mask from it, as in Photoshop.
 void op_fill_layer_create(OpContext &c, const Json &args) {
   Layer layer;
   layer.id = new_layer_id(c);

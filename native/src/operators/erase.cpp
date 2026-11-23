@@ -65,7 +65,6 @@ IRect background_erase(Raster &raster, const BackgroundEraseParams &params, Thre
       }
     }
     if (contiguous) {
-      // Only the matching pixels joined to the centre.
       std::vector<std::uint8_t> reach(n, 0);
       std::vector<std::uint32_t> queue;
       const int sx = std::clamp(static_cast<int>(std::floor(cx)) - box.x, 0, box.w - 1);

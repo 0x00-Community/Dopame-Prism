@@ -16,8 +16,6 @@ using namespace filter_internal;
 
 namespace filter_internal {
 
-// Emboss / Find Edges (protocol §5.11): small neighbourhoods of the straight 8-bit
-// colours (edges clamp); alpha is kept.
 IRect apply_local(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const std::pair<int, int> off = emboss_offset(params.angle, params.distance);
   const int reach = params.kind == FilterKind::Emboss ? std::max(std::abs(off.first), std::abs(off.second)) : 1;
@@ -33,7 +31,6 @@ IRect apply_local(Raster &raster, const FilterParams &params, ThreadPool &pool, 
   return run_window_filter(raster, region, reach, pool, selection,
                            [&](int x, int y, const std::uint8_t *orig, const PixelWindow &window, float *filtered) {
                              if (params.kind == FilterKind::Emboss) {
-                               // Lit from `angle`: brighter where the image rises toward the light.
                                const float d = luma(window.at(x - off.first, y - off.second)) -
                                                luma(window.at(x + off.first, y + off.second));
                                const float v =
@@ -59,11 +56,6 @@ IRect apply_local(Raster &raster, const FilterParams &params, ThreadPool &pool, 
                            });
 }
 
-// Distort: each pixel of the box takes the bilinear (premultiplied) sample at its
-// distort_source point, edges repeated; the selection mixes it in.
-// Mosaic: each cell of the grid from the canvas origin becomes the premultiplied mean of
-// the whole cell (within the canvas); written where the layer has pixels in its cells,
-// mixed through the selection. Solarize: each channel above 127 is inverted.
 IRect apply_mosaic_solarize(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   const bool mosaic = params.kind == FilterKind::Mosaic;
@@ -82,7 +74,6 @@ IRect apply_mosaic_solarize(Raster &raster, const FilterParams &params, ThreadPo
   if (region.empty()) {
     return {};
   }
-  // The cells' source covers whole cells around the region.
   IRect src = region;
   if (mosaic) {
     const int x0 = src.x / cell * cell;
@@ -104,7 +95,6 @@ IRect apply_mosaic_solarize(Raster &raster, const FilterParams &params, ThreadPo
   auto at = [&](int x, int y) {
     return source.data() + static_cast<std::size_t>(y - src.y) * sstride + static_cast<std::size_t>(x - src.x) * 4;
   };
-  // Mosaic: the mean of every cell row by row (cells cached per row of cells).
   const int cols = mosaic ? (src.w + cell - 1) / cell : 0;
   const int rows = mosaic ? (src.h + cell - 1) / cell : 0;
   std::vector<std::array<float, 4>> means(static_cast<std::size_t>(cols) * static_cast<std::size_t>(rows));
@@ -163,9 +153,6 @@ IRect apply_mosaic_solarize(Raster &raster, const FilterParams &params, ThreadPo
   return region;
 }
 
-// Crystallize: each pixel takes the colour at its nearest seed (Voronoi cells).
-// Pointillize: within 0.45 cell of the nearest seed the seed's colour, elsewhere the
-// background colour (opaque). Over the canvas within the selection.
 IRect apply_crystallize(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   const bool dots = params.kind == FilterKind::Pointillize;
@@ -197,7 +184,6 @@ IRect apply_crystallize(Raster &raster, const FilterParams &params, ThreadPool &
             filtered[c] = p ? unorm8(p[c]) : 0.0f;
           }
           if (dots && filtered[3] < 1.0f) {
-            // over the background, so the dots sit on an opaque ground
             for (int c = 0; c < 3; ++c) {
               filtered[c] = filtered[c] * filtered[3] +
                             unorm8(params.background[static_cast<std::size_t>(c)]) * (1.0f - filtered[3]);
@@ -208,10 +194,6 @@ IRect apply_crystallize(Raster &raster, const FilterParams &params, ThreadPool &
       });
 }
 
-// Diffuse (Normal): each pixel takes the pixel at a hashed offset in -1..1 on each axis
-// (edges repeated). Wind: per channel the brightest of the pixel and the pixels up to
-// L upwind, each dimmed by k * 255 / (L + 1), with L = round(distance * (0.5 + u / 2))
-// per row (u a row hash); alpha follows the same rule.
 IRect apply_diffuse_wind(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   const bool wind = params.kind == FilterKind::Wind;
@@ -289,9 +271,6 @@ IRect apply_diffuse_wind(Raster &raster, const FilterParams &params, ThreadPool 
   return region;
 }
 
-// Trace Contour: per channel 0 where the value crosses `level` against the right or the
-// lower neighbour (Lower: the pixel is below the level and a neighbour at or above it;
-// Upper: the reverse), 255 elsewhere; alpha unchanged, edges repeated.
 IRect apply_trace_contour(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   IRect region = raster.bounds();
   if (selection) {
@@ -316,9 +295,6 @@ IRect apply_trace_contour(Raster &raster, const FilterParams &params, ThreadPool
                            });
 }
 
-// Tiles: square tiles of `distance` px from the canvas origin, tile (i, j) moved by a
-// hashed offset of up to `amount` of a tile on each axis; later tiles (by row, then
-// column) cover earlier ones; where no tile lands, the opaque background colour.
 IRect apply_tiles(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   IRect region = canvas;
@@ -355,7 +331,7 @@ IRect apply_tiles(Raster &raster, const FilterParams &params, ThreadPool &pool, 
               const int qx = i * size + lx;
               const int qy = j * size + ly;
               if (qx < canvas.w && qy < canvas.h) {
-                hit = true; // the last covering tile in this order wins
+                hit = true;
                 sx = qx;
                 sy = qy;
               }

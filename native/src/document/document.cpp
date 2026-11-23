@@ -45,8 +45,6 @@ bool same_mask_values(const Layer &a, const Layer &b) {
   return a.mask->value == b.mask->value && same_selection(a.mask->grid.get(), b.mask->grid.get());
 }
 
-// Rects of the effect rasters that differ between two versions of a layer: the union
-// of where each channel was and is, so the page drops what moved away too.
 void add_effect_rects(Affected &out, const std::string &id, const LayerEffects *before, const LayerEffects *after) {
   if (before == after) {
     return;
@@ -293,7 +291,6 @@ Json rect_json(const IRect &rect) {
 
 namespace {
 
-// A group's own raster stays empty; its bounds are those of its contents.
 Json layer_json(const DocState &state, std::size_t i) {
   const Layer &layer = state.layers[i];
   Json out{{"id", layer.id},

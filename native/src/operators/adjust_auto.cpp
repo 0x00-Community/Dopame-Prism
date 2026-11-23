@@ -21,7 +21,6 @@ namespace editor {
 
 namespace {
 
-// The values below / above which `clip` of the count lies (Photoshop's 0.1 % default).
 std::pair<int, int> clip_points(const std::array<std::uint64_t, 256> &h, double clip) {
   std::uint64_t total = 0;
   for (std::uint64_t v : h) {
@@ -89,13 +88,11 @@ std::array<std::array<std::uint8_t, 256>, 3> auto_tables(AutoMode mode,
     }
   }
   if (mode == AutoMode::Contrast) {
-    // One black and white point for all channels (keeps the colours' balance).
     const auto [lo, hi] = clip_points(all, kClip);
     out[0] = out[1] = out[2] = stretch(lo, hi);
     return out;
   }
   if (mode == AutoMode::Equalize) {
-    // Brightness spread evenly: the cumulative histogram of all channels as the table.
     std::uint64_t total = 0;
     std::uint64_t first = 0;
     for (std::uint64_t v : all) {
@@ -113,9 +110,6 @@ std::array<std::array<std::uint8_t, 256>, 3> auto_tables(AutoMode mode,
     out[1] = out[2] = out[0];
     return out;
   }
-  // Auto Tone: each channel stretched on its own. Auto Color also neutralises the
-  // midtones: a gamma per channel takes its stretched mean to the three channels'
-  // average mean.
   double means[3] = {};
   for (int c = 0; c < 3; ++c) {
     const auto [lo, hi] = clip_points(hist[static_cast<std::size_t>(c)], kClip);
@@ -166,7 +160,6 @@ IRect apply_auto(Raster &raster, AutoMode mode, ThreadPool &pool, const Mask *se
   for (int y0 = region.y; y0 < region.bottom(); y0 += kBand) {
     const int rows = std::min(kBand, region.bottom() - y0);
     band(y0, rows);
-    // One histogram per 16-row chunk, summed after.
     const std::size_t chunks = static_cast<std::size_t>((rows + 15) / 16);
     std::vector<std::array<std::array<std::uint32_t, 256>, 3>> part(chunks);
     pool.parallel_for(chunks, [&](std::size_t k) {

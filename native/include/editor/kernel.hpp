@@ -51,8 +51,6 @@ public:
   Reply recover(const Json &payload);
 
   const Document *document(const std::string &id) const;
-  // Journal compaction thresholds (SPEC-10): checkpoint once the tile pack is at least
-  // `min_bytes` and more than `ratio` times the live tiles.
   void set_compaction(std::uint64_t min_bytes, double ratio) {
     compact_min_ = min_bytes;
     compact_ratio_ = ratio;

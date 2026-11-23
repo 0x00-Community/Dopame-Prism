@@ -16,8 +16,6 @@ using namespace filter_internal;
 
 namespace filter_internal {
 
-// Offset: each pixel of the canvas (within the selection) takes the pixel (dx, dy)
-// behind it; outside the canvas it is transparent, the nearest edge pixel, or wrapped.
 IRect apply_offset(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   IRect region = canvas;
@@ -157,7 +155,6 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
   }
   case FilterKind::Polar: {
     if (params.distance == 0) {
-      // Rectangular to Polar: the source's top row becomes the centre, its width the circle.
       float t = std::atan2(u, -v) / (2.0f * kPi);
       t = t < 0.0f ? t + 1.0f : t;
       sx = static_cast<float>(b.x) + t * static_cast<float>(b.w);

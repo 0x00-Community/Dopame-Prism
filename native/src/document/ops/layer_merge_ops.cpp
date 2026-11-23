@@ -42,8 +42,6 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   if (c.state.layers[idx - 1].style && c.state.layers[idx - 1].style->any_enabled()) {
     fail(StatusCode::Unsupported, "merging into a layer with a layer style is not supported yet");
   }
-  // The upper layer's effects are baked in (shadow, recoloured pixels, stroke), so
-  // they must reflect its pixels as of this op, not the start of the transaction.
   refresh_effects(c.state, c.pool);
   Layer &upper = c.state.layers[idx];
   Layer &lower = c.state.layers[idx - 1];
@@ -58,8 +56,6 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
     ++lower.shape_version;
   }
   IRect rect;
-  // Merging a clipped layer into its base applies the clip (protocol §6.3): the merge
-  // runs as over an opaque base and the base keeps its alpha (source-atop).
   const bool atop = upper.clipped && !lower.clipped;
   const IRect base_rect = lower.raster.bounds();
   std::vector<std::uint8_t> base_alpha;
@@ -97,7 +93,6 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
     }
   }
   if (atop) {
-    // Back to the base's own alpha: nothing outside it, its coverage at its edges.
     const IRect all = unite(rect, base_rect);
     if (!all.empty()) {
       const std::size_t stride = static_cast<std::size_t>(all.w) * 4;
@@ -128,9 +123,6 @@ void op_layer_merge_down(OpContext &c, const Json &op) {
   forget(c, id);
 }
 
-// Layer > Merge Layers (several selected) / Merge Visible / Flatten Image: the target
-// (the topmost) and the `with` layers, composited by themselves over transparent (or
-// over `background`), become one raster layer in the target's place; the others go.
 void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
   const std::size_t idx = target_index(c, op);
   std::vector<std::string> chosen{c.state.layers[idx].id};
@@ -152,11 +144,8 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
     background = parse_color(args["background"], 3, "background");
     background[3] = 255;
   }
-  // Layer > Merge Group (a group alone): the children are composited by themselves and
-  // the group's opacity, blend mode and mask stay on the result, so it looks the same.
   const bool merge_group = !has_field(args, "with") && !has_background && c.state.layers[idx].group;
   refresh_effects(c.state, c.pool);
-  // Everything chosen, with the contents of chosen groups.
   LayerIndex index = index_layers(c.state);
   std::vector<bool> in(c.state.layers.size(), false);
   for (const std::string &id : chosen) {
@@ -213,7 +202,6 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
     }
     write_pixels(merged, bounds.x, bounds.y, rgba.data(), bounds.w, bounds.h, stride, c.pool);
   }
-  // The target becomes a plain raster layer; the rest of the chosen layers go.
   Layer &target = c.state.layers[idx];
   const std::string target_id = target.id;
   const bool was_pass_through = target.pass_through;

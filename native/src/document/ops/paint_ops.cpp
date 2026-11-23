@@ -59,20 +59,16 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
   if (tool == "eraser") {
     p.eraser = true;
   } else if (tool == "clone" || tool == "heal") {
-    // Clone Stamp (protocol §5.2): `source` is the offset from the painted pixel back
-    // to the pixel it copies.
     const Json &source = require_object(args, "source");
     p.clone = true;
     p.heal = tool == "heal";
     p.clone_dx = static_cast<int>(get_int_in(source, "dx", -kMaxCanvas, kMaxCanvas));
     p.clone_dy = static_cast<int>(get_int_in(source, "dy", -kMaxCanvas, kMaxCanvas));
   } else if (tool == "spot_heal") {
-    // Spot Healing Brush: the worker picks the source (protocol §5).
     p.clone = true;
     p.heal = true;
     p.spot = true;
   } else if (tool == "dodge" || tool == "burn") {
-    // Dodge / Burn (protocol §5): `opacity` is the exposure, `range` the tones it hits.
     p.tone = tool == "dodge" ? ToneTool::Dodge : ToneTool::Burn;
     const std::string range = get_string_or(args, "range", "midtones");
     if (range == "shadows") {
@@ -89,14 +85,11 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     }
     p.tone = mode == "saturate" ? ToneTool::Saturate : ToneTool::Desaturate;
   } else if (tool == "history") {
-    // History Brush (protocol §5): the source is resolved by the op.
     p.clone = true;
   } else if (tool == "smudge") {
-    // Smudge (protocol §5): `opacity` is the strength; `finger` paints `color` first.
     p.smudge = true;
     p.finger = get_bool_or(args, "finger", false);
   } else if (tool == "blur" || tool == "sharpen") {
-    // Blur / Sharpen (protocol §5): `opacity` is the strength.
     p.focus = tool == "blur" ? FocusTool::Blur : FocusTool::Sharpen;
   } else if (tool != "brush") {
     fail(StatusCode::InvalidArgument,
@@ -256,9 +249,6 @@ void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, rect);
 }
 
-// Edit > Fill, Contents: Pattern (protocol §5.1): the pattern tile (binary RGBA,
-// w x h) repeated from the canvas origin, composited Normal at `opacity` over the
-// layer, through the selection when there is one.
 void op_fill_pattern(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);
@@ -291,12 +281,6 @@ void op_fill_pattern(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, painted);
 }
 
-// Background Eraser (protocol §5): dabs in order; each samples the colour under its
-// centre from the layer as it was before the stroke (every dab, or the first one with
-// `sampling: "once"`), and erases the pixels in the brush whose colour lies within
-// `tolerance` (per channel) of it — those connected to the centre through matching
-// pixels (`limits: "contiguous"`) or any (`"discontiguous"`) — by the brush coverage:
-// alpha *= 1 - coverage. `protect` (a colour) keeps pixels within tolerance of it.
 void op_pixels_background_erase(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);
@@ -331,9 +315,6 @@ void op_pixels_background_erase(OpContext &c, const Json &op, const Json &args) 
   add_rect(c, layer.id, background_erase(layer.raster, p, c.pool, selection_of(c.state)));
 }
 
-// Magic Eraser (protocol §5.1): the region fill.flood would fill from (x, y), erased at
-// `opacity` (alpha * (1 - k), colours kept); anti-alias softens its edge with a 3x3
-// mean of the region's coverage. The selection limits it.
 void op_pixels_magic_erase(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);
@@ -407,7 +388,6 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, painted);
 }
 
-// Edit > Stroke: a band along the selection edge in the colour, on the layer.
 void op_stroke_selection(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);
@@ -480,7 +460,6 @@ void op_pixels_move(OpContext &c, const Json &op, const Json &args) {
   c.state.selection = translate_selection(*selection, static_cast<int>(dx), static_cast<int>(dy), c.pool);
 }
 
-// Image > Auto Tone / Auto Contrast / Auto Color, Adjustments > Equalize (protocol §5.7).
 void op_adjust_auto(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   pixels_only(args);

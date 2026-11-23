@@ -41,7 +41,6 @@ void blend_brush_row(std::uint8_t *px, const float *p, const std::uint8_t *k, in
   }
 }
 
-// Clone Stamp: the source pixel composited over at the brush coverage times its alpha.
 void blend_clone_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity,
                      const std::uint8_t *src) {
   for (int i = 0; i < n; ++i, px += 4, src += 4) {
@@ -65,7 +64,6 @@ void blend_clone_row(std::uint8_t *px, const float *p, const std::uint8_t *k, in
   }
 }
 
-// Dodge / Burn / Sponge on straight colour, alpha unchanged (the WGSL toneStroke).
 void blend_tone_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity, ToneTool tool,
                     ToneRange range) {
   for (int i = 0; i < n; ++i, px += 4) {
@@ -102,9 +100,6 @@ void blend_tone_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int
   }
 }
 
-// Blur / Sharpen source: the 5x5 binomial blur ((1 4 6 4 1) / 16 each way) of the
-// layer before the stroke on premultiplied colour, edge pixels repeated, for the n
-// pixels from (x, y); `out` gets n premultiplied RGBA floats in 0..1.
 void focus_row(const Raster &source, int x, int y, int n, float *out) {
   static constexpr float kTaps[5] = {1.0f / 16.0f, 4.0f / 16.0f, 6.0f / 16.0f, 4.0f / 16.0f, 1.0f / 16.0f};
   const int w = source.width();
@@ -142,8 +137,6 @@ void focus_row(const Raster &source, int x, int y, int n, float *out) {
   }
 }
 
-// Blur mixes the blurred colour in by the coverage; Sharpen mixes in o + (o - blur),
-// clamped to a valid premultiplied colour.
 void blend_focus_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity, FocusTool tool,
                      const float *blurred) {
   for (int i = 0; i < n; ++i, px += 4) {

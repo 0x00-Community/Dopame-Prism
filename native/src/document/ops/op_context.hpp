@@ -46,29 +46,17 @@ std::size_t target_index(OpContext &c, const Json &op);
 void add_rect(OpContext &c, const std::string &id, const IRect &rect);
 void add_mask_rect(OpContext &c, const std::string &id, const IRect &rect);
 void add_channel_rect(OpContext &c, const std::string &channel_id, const IRect &rect);
-// The alpha channel a paint op targets with `channel: "alpha", channel_id` (null for
-// other channels; unknown id -> NOT_FOUND).
 AlphaChannel *alpha_target(OpContext &c, const Json &args);
-// A channel's coverage as selection tiles (tiles it does not store take its default).
 Mask channel_grid(const LayerMask &channel, ThreadPool &pool);
 bool mask_channel(const Json &args);
 void pixels_only(const Json &args);
 LayerMask &mask_for(OpContext &c, std::size_t idx);
 void require_raster(OpContext &c, std::size_t idx);
-// require_raster plus the image-pixels lock: for ops that paint or change pixels.
 void require_paintable(OpContext &c, std::size_t idx);
-// The layer's own lock bits or a containing group's (a locked group locks its contents).
 bool layer_locked(const OpContext &c, std::size_t idx, std::uint8_t bit);
-// The position lock (of the layer, or of any layer inside a group): translate, transform.
 void require_movable(OpContext &c, std::size_t idx);
-// The all lock: opacity, blend mode, fill, style and mask edits.
 void require_unlocked(OpContext &c, std::size_t idx);
 
-// Lock transparent pixels while a paint op runs (protocol §5.14). Paint mode: the
-// layer's partly transparent tiles are made opaque first, so the op's source-over
-// gives exactly the source-atop colour; finish() puts the original alpha back (and
-// whole original pixels where alpha was 0). Restore mode (filters): the op runs on
-// the real pixels and finish() only puts the alpha back. No-op without the lock.
 class AlphaLock {
 public:
   enum class Mode { Paint, Restore };
@@ -109,7 +97,6 @@ void add_shape_ops(OpTable &table);
 void add_channel_ops(OpTable &table);
 void add_path_ops(OpTable &table);
 
-// Replaces a shape layer's geometry and renders its pixels again (shape_ops.cpp).
 void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape);
 
 }

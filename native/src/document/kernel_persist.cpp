@@ -242,8 +242,6 @@ std::vector<PackBlob> Kernel::collect_blobs(const DocState &from, const DocState
   return blobs;
 }
 
-// SPEC-10 checkpoint: one record holding the whole current state (as a document's
-// first record does) plus a manifest, and a tile pack of just the live tiles.
 void Kernel::checkpoint(Document &doc) {
   Affected all;
   for (const Layer &l : doc.state.layers) {
@@ -283,9 +281,6 @@ void Kernel::checkpoint(Document &doc) {
   doc.compact_checked = bytes;
 }
 
-// After a step: checkpoint when the pack has grown past `compact_min_` and holds more
-// than `compact_ratio_` times the live tiles. The live size is recomputed only after
-// the pack grows by another `compact_min_`.
 void Kernel::maybe_checkpoint(Document &doc) {
   struct stat st{};
   if (::stat(journal_.pack_path(doc.id).c_str(), &st) != 0) {
@@ -313,7 +308,6 @@ void Kernel::maybe_checkpoint(Document &doc) {
   }
 }
 
-// A checkpoint is an optimisation: if it fails the step has still been journaled.
 void Kernel::checkpoint_quietly(Document &doc) {
   try {
     maybe_checkpoint(doc);

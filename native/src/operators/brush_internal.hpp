@@ -14,7 +14,6 @@
 namespace editor {
 namespace brush_internal {
 
-// The tip's frame: u along the long axis, v along the short one scaled by 1 / roundness.
 struct TipShape {
   bool round = true;
   float cs = 1.0f;
@@ -25,7 +24,7 @@ struct TipShape {
 struct StrokeJob {
   const StrokeParams *params = nullptr;
   Raster *raster = nullptr;
-  const Raster *source = nullptr; // Clone Stamp: the layer before the stroke
+  const Raster *source = nullptr;
   const Mask *target_src = nullptr;
   Mask *target_out = nullptr;
   std::uint8_t target_value = 255;
@@ -99,7 +98,6 @@ inline void dab_row(float *__restrict row, int x0, int n, float cx, float dy, fl
   }
 }
 
-// One row of `source` from (x, y), transparent outside it.
 inline void source_row(const Raster &source, int x, int y, int n, std::uint8_t *dst) {
   std::memset(dst, 0, static_cast<std::size_t>(n) * 4);
   if (y < 0 || y >= source.height()) {

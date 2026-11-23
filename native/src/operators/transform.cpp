@@ -36,8 +36,6 @@ struct Job {
   const Raster *src = nullptr;
   Affine fwd;
   InverseAffine inv;
-  // Projective transforms: per-pixel source points through `hinv`; each block takes
-  // its filter widening from the local Jacobian.
   bool proj = false;
   Projective hfwd;
   Projective hinv;
@@ -152,8 +150,6 @@ inline void store_pixel(std::uint8_t *d, const float acc[4], float norm) {
   d[3] = a8;
 }
 
-// The source point of destination pixel (x, y); false past a projective map's horizon
-// (w <= 0), where nothing is drawn.
 bool source_point(const Job &job, int x, int y, double &qx, double &qy) {
   const double px = static_cast<double>(x) + 0.5;
   const double py = static_cast<double>(y) + 0.5;
@@ -236,7 +232,7 @@ IRect block_footprint(const Job &job, const IRect &block) {
   const int cy[2] = {block.y, block.bottom() - 1};
   for (int k = 0; k < 4; ++k) {
     if (!source_point(job, cx[k & 1], cy[k >> 1], xs[k], ys[k])) {
-      return {0, 0, 1 << 30, 1 << 30}; // straddles the horizon: too big to buffer
+      return {0, 0, 1 << 30, 1 << 30};
     }
   }
   const double x0 = *std::min_element(xs, xs + 4) - 0.5 - job.rx;
@@ -294,9 +290,6 @@ void fixed_block(const Job &job, const IRect &block, const IRect &region, const 
 
 void filter_block(const Job &job, const IRect &block, Tile &tile, const IRect &cell);
 
-// Projective blocks: widen the filter by the inverse map's local Jacobian at the
-// block centre (as invert_affine does for the whole layer), and sample directly when
-// the block's footprint is too big to buffer (near the horizon).
 void projective_block(const Job &job, const IRect &block, Tile &tile, const IRect &cell) {
   Job local = job;
   const double *h = job.hinv.m;
@@ -401,8 +394,6 @@ void nearest_block(const Job &job, const IRect &block, Tile &tile, const IRect &
 
 IRect destination_region(const Job &job, const IRect &canvas);
 
-// Where a projective map can put the source's corners; the whole canvas when the
-// source crosses the horizon.
 IRect projective_region(const Job &job, const IRect &canvas) {
   const double m = job.mode == Resample::Nearest ? 0.0 : 2.0;
   const double qx[2] = {job.clip.x - m, job.clip.right() + m};
@@ -553,7 +544,6 @@ Projective invert_projective(const Projective &h) {
   o[7] = m[1] * m[6] - m[0] * m[7];
   o[8] = m[0] * m[4] - m[1] * m[3];
   const double det = m[0] * o[0] + m[1] * o[3] + m[2] * o[6];
-  // Keep the homogeneous scale positive where the map is drawn (w > 0 in front).
   const double s = 1.0 / det;
   for (double &v : r.m) {
     v *= s;

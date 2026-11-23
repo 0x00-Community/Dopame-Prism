@@ -132,9 +132,6 @@ std::string adjustment_kind(const PsdLayer &layer) {
 
 std::string quoted(const std::string &name) { return "'" + name + "'"; }
 
-// Paths as PSD path resources (Adobe's path record format): 26-byte records, a fill rule
-// record, then per subpath a length record and its knots, each point (y, x) as 8.24
-// fixed point relative to the canvas height / width.
 void put_u16(std::vector<std::uint8_t> &out, std::uint16_t v) {
   out.push_back(static_cast<std::uint8_t>(v >> 8));
   out.push_back(static_cast<std::uint8_t>(v & 0xFF));
@@ -154,8 +151,8 @@ std::vector<std::uint8_t> path_records(const Json &subpaths, int width, int heig
     put_u16(out, selector);
     out.insert(out.end(), 24, 0);
   };
-  blank(6); // path fill rule record
-  blank(8); // initial fill rule: 0
+  blank(6);
+  blank(8);
   for (const Json &sp : subpaths) {
     const bool closed = sp.value("closed", false);
     const Json &anchors = sp["anchors"];
@@ -164,7 +161,6 @@ std::vector<std::uint8_t> path_records(const Json &subpaths, int width, int heig
     out.insert(out.end(), 22, 0);
     for (const Json &a : anchors) {
       const double x = a[0], y = a[1], ix = a[2], iy = a[3], ox = a[4], oy = a[5];
-      // Linked (smooth) when the handles are opposite each other.
       const double cross = (ix - x) * (oy - y) - (iy - y) * (ox - x);
       const double dot = (ix - x) * (ox - x) + (iy - y) * (oy - y);
       const bool linked = std::fabs(cross) < 1e-3 && dot <= 0.0;
@@ -215,7 +211,6 @@ Json subpaths_from_records(const std::vector<std::uint8_t> &data, int width, int
   return subpaths;
 }
 
-// Alpha channels and paths read from a PSD into the document.
 void import_extras(const PsdDocument &psd, DocState &state, Report &report, ThreadPool &pool) {
   const int w = state.width;
   const int h = state.height;
@@ -427,7 +422,6 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     }
   }
   int groups = 0;
-  // A layer's or group's mask as the record's mask channel.
   auto attach_mask = [&](PsdOutLayer &o, const Layer &layer) {
     if (!layer.mask) {
       return;

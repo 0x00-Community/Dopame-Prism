@@ -16,9 +16,6 @@ using namespace filter_internal;
 
 namespace {
 
-// The running minimum or maximum over a window of 2r + 1 (van Herk / Gil-Werman: per
-// block prefix and suffix extremes), edges replicated. `in` and `out` hold n floats at
-// `step`; `scratch` has room for 3 (n + 2r) floats.
 void extreme_line(const float *in, float *out, int n, int step, int r, bool maximum, float *scratch) {
   const int m = n + 2 * r;
   const int k = 2 * r + 1;
@@ -44,8 +41,6 @@ void extreme_line(const float *in, float *out, int n, int step, int r, bool maxi
 
 namespace filter_internal {
 
-// Motion Blur: the premultiplied mean of the samples along the line (edges clamp),
-// un-premultiplied and stored like the Gaussian blur.
 IRect apply_motion(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const std::vector<std::pair<int, int>> offs = motion_offsets(params.angle, params.distance);
   int reach = 0;
@@ -110,9 +105,6 @@ IRect apply_motion(Raster &raster, const FilterParams &params, ThreadPool &pool,
   return region;
 }
 
-// Minimum / Maximum (Other menu; square): each channel's extreme over the
-// (2r + 1)^2 window, colours over the samples with alpha > 0 only (straight), alpha
-// over all of them.
 IRect apply_extreme(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const int r = std::max(1, static_cast<int>(std::lround(params.radius)));
   const bool maximum = params.kind == FilterKind::Maximum;
@@ -133,7 +125,6 @@ IRect apply_extreme(Raster &raster, const FilterParams &params, ThreadPool &pool
     const IRect src = intersect({cols.x, y0 - r, cols.w, rows + 2 * r}, canvas);
     std::vector<std::uint8_t> in(static_cast<std::size_t>(src.w) * static_cast<std::size_t>(src.h) * 4);
     read_pixels(source, src, in.data(), static_cast<std::size_t>(src.w) * 4, pool);
-    // Rows first (over the canvas-clamped source, as the edges replicate), then columns.
     std::vector<float> hpass(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(src.h) * 4);
     pool.parallel_for(static_cast<std::size_t>(src.h), [&](std::size_t sy) {
       const int span = region.w + 2 * r;
@@ -163,7 +154,6 @@ IRect apply_extreme(Raster &raster, const FilterParams &params, ThreadPool &pool
     }
     std::vector<std::uint8_t> out(out_stride * static_cast<std::size_t>(rows));
     pool.parallel_for(static_cast<std::size_t>(region.w), [&](std::size_t x) {
-      // Column x over the band's rows y0 - r .. y0 + rows + r (replicated at the canvas).
       const int span = rows + 2 * r;
       std::vector<float> line(static_cast<std::size_t>(span) * 4);
       std::vector<float> res(line.size());
@@ -196,13 +186,10 @@ IRect apply_extreme(Raster &raster, const FilterParams &params, ThreadPool &pool
   return region;
 }
 
-// Blur / Blur More: binomial 3x3 / 5x5 on premultiplied pixels, edges repeated, region
-// grown by the reach. Sharpen / Sharpen More: p + a (p - blur3x3), a = 1 / 3, clamped.
 IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   const bool more = params.kind == FilterKind::BlurMore;
   const bool sharpen = params.kind == FilterKind::Sharpen || params.kind == FilterKind::SharpenMore;
-  // Despeckle: the 3x3 blur except on edges (luma Sobel magnitude / 4 of 16 or more).
   const bool despeckle = params.kind == FilterKind::Despeckle;
   const int reach = more ? 2 : 1;
   IRect region = sharpen ? raster.bounds() : intersect(expand(raster.bounds(), reach), canvas);
@@ -265,9 +252,6 @@ IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool 
       });
 }
 
-// Median: per channel (straight colour and alpha) the median of the (2r+1)^2 square
-// around the pixel, edges repeated; sliding 256-bin histograms along each row. Dust &
-// Scratches: the median only where it differs from the pixel by more than `threshold`.
 IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const IRect canvas = raster.canvas();
   const int r = std::max(1, static_cast<int>(std::lround(params.radius)));
@@ -293,7 +277,7 @@ IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool,
     return in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
   };
   const int n = (2 * r + 1) * (2 * r + 1);
-  const int want = (n - 1) / 2 + 1; // the median is the want-th smallest
+  const int want = (n - 1) / 2 + 1;
   const bool dust = params.kind == FilterKind::DustScratches;
   const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
   std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));

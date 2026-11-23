@@ -36,7 +36,6 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     p.angle = get_enum_or(args, "mode", kModes, 0.0);
   }
   if (p.kind == FilterKind::Tiles) {
-    // Number of Tiles across the shorter side, Maximum Offset in %.
     const int count = static_cast<int>(get_int_in(args, "count", 1, 99));
     p.distance = std::max(1, std::min(canvas.w, canvas.h) / count);
     p.amount = static_cast<double>(get_int_in(args, "max_offset", 1, 99)) / 100.0;
@@ -100,7 +99,6 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   } else if (p.kind == FilterKind::Twirl || p.kind == FilterKind::Pinch || p.kind == FilterKind::Spherize ||
              p.kind == FilterKind::Polar || p.kind == FilterKind::Ripple || p.kind == FilterKind::Wave ||
              p.kind == FilterKind::ZigZag) {
-    // The effect's box: the selection's bounds, else the canvas (as Photoshop).
     p.box = selection ? intersect(selection->bounds(), canvas) : canvas;
     if (p.kind == FilterKind::Twirl) {
       p.angle = get_number_in(args, "angle", -999.0, 999.0);

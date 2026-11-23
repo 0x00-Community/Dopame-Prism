@@ -14,8 +14,6 @@ class ThreadPool;
 class Mask;
 struct AdjustParams;
 
-// Layer composites a raster; Begin/End bracket a group (protocol §6); Adjust applies
-// an adjustment layer to everything composited so far.
 enum class CompositeOp : std::uint8_t { Layer, Begin, End, Adjust };
 
 struct CompositeLayer {
@@ -26,8 +24,6 @@ struct CompositeLayer {
   std::uint8_t mask_value = 255;
   CompositeOp op = CompositeOp::Layer;
   bool isolated = false;
-  // A clipped layer's entries: blended as if the group so far were opaque, keeping its
-  // alpha (source-atop), so they show only where the clipping base has pixels.
   bool atop = false;
   std::size_t index = 0;
   const AdjustParams *adjust = nullptr;

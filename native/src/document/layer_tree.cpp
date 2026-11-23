@@ -145,10 +145,6 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
   for (auto &kv : begins) {
     std::sort(kv.second.begin(), kv.second.end(), std::greater<std::size_t>());
   }
-  // Clipping groups (protocol §6.3): an unclipped base and the clipped siblings right
-  // above it composite as an isolated group carrying the base's mode and opacity; the
-  // base draws at Normal and 100 %, the clipped layers source-atop. Groups are not
-  // clipped; a hidden base hides its clipped layers.
   const std::size_t none = static_cast<std::size_t>(-1);
   std::vector<std::size_t> base_of(state.layers.size(), none);
   std::vector<std::size_t> run_end(state.layers.size(), none);
@@ -174,8 +170,8 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       }
     }
   }
-  std::map<std::size_t, std::size_t> clip_starts; // subtree start -> base
-  std::map<std::size_t, std::size_t> clip_ends;   // last clipped layer -> base
+  std::map<std::size_t, std::size_t> clip_starts;
+  std::map<std::size_t, std::size_t> clip_ends;
   for (std::size_t b = 0; b < state.layers.size(); ++b) {
     if (run_end[b] != none && effectively_visible(state, index, b)) {
       clip_starts[state.layers[b].group ? subtree_start(state, b) : b] = b;
@@ -200,7 +196,7 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
     if (auto it = begins.find(i); it != begins.end()) {
       for (std::size_t g : it->second) {
         if (clip_start != clip_starts.end() && g <= clip_start->second) {
-          begin_clip(); // inside any groups that also start here, around the base's own group
+          begin_clip();
         }
         if (effectively_visible(state, index, g)) {
           CompositeLayer b;
@@ -241,7 +237,6 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       e.opacity = base ? 1.0f : static_cast<float>(l.opacity);
       e.mode = base ? BlendMode::Normal : l.blend;
       e.index = i;
-      // A group mask scales the group's result per pixel (a clipping base's too).
       if (l.mask && l.mask->enabled) {
         e.mask = l.mask->grid.get();
         e.mask_value = l.mask->value;
@@ -249,7 +244,6 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       out.push_back(e);
       continue;
     }
-    // A clipping base's opacity and mode go to its clipping group instead.
     const double lo = base ? 1.0 : l.opacity;
     const LayerEffects *fx = l.effects.get();
     for (const EffectPass &pass : kEffectsBelow) {

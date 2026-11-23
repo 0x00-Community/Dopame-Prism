@@ -251,7 +251,6 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     merged_planes[static_cast<std::size_t>(c)].lane = c;
   }
   measure({&merged_planes[0], &merged_planes[1], &merged_planes[2], &merged_planes[3]}, 4, matted, pool);
-  // Alpha channels follow the composite's four channels, named by resources 1006 / 1045.
   std::vector<Plane> alpha_planes(channels.size());
   for (std::size_t i = 0; i < channels.size(); ++i) {
     alpha_planes[i].rect = canvas;
@@ -281,7 +280,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
         i += static_cast<std::size_t>(extra) + 1;
         units.push_back(static_cast<std::uint16_t>(cp > 0xFFFF ? 0xFFFD : cp));
       }
-      units.push_back(0); // Photoshop ends each name with NUL
+      units.push_back(0);
       const std::uint32_t count = static_cast<std::uint32_t>(units.size());
       for (int b = 3; b >= 0; --b) {
         unicode.data.push_back(static_cast<std::uint8_t>(count >> (8 * b)));
@@ -291,7 +290,6 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
         unicode.data.push_back(static_cast<std::uint8_t>(u & 0xFF));
       }
     }
-    // Alpha identifiers (1053): 0 marks the merged transparency, as Photoshop writes it.
     PsdResource ids{1053, "", {}};
     for (std::uint32_t i = 0; i < names.size(); ++i) {
       for (int b = 3; b >= 0; --b) {

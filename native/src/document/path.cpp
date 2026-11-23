@@ -27,7 +27,6 @@ double coord(const Json &v) {
   return d;
 }
 
-// Segments for one cubic: about one per 4 px of control polygon, 1..64.
 int segments(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3) {
   const double len = std::hypot(x1 - x0, y1 - y0) + std::hypot(x2 - x1, y2 - y1) + std::hypot(x3 - x2, y3 - y2);
   return std::clamp(static_cast<int>(std::ceil(len / 4.0)), 1, 64);
@@ -150,15 +149,10 @@ Pt bezier(const Cubic &b, double t) {
   return b.p0 * (u * u * u) + b.c1 * (3 * u * u * t) + b.c2 * (3 * u * t * t) + b.p3 * (t * t * t);
 }
 
-// Curve fitting after Schneider ("An Algorithm for Automatically Fitting Digitized
-// Curves", Graphics Gems 1990): least-squares handle lengths along fixed end tangents,
-// Newton reparameterization, split at the worst point with a centred tangent.
 class Fitter {
 public:
   Fitter(const std::vector<Pt> &pts, double tolerance) : pts_(pts), tol_(tolerance) {}
 
-  // pts_[first..last] (indices may exceed size: they wrap) with unit tangents `t1`
-  // (leaving first) and `t2` (pointing back from last).
   void fit(std::size_t first, std::size_t last, Pt t1, Pt t2, std::vector<Cubic> &out) const {
     const std::size_t n = last - first + 1;
     if (n <= 2) {
@@ -190,7 +184,6 @@ public:
     fit(split, last, tc, t2, out);
   }
 
-  // The tangent through point i, from neighbours a few pixels away (the staircase is noisy).
   Pt centre_tangent(std::size_t i) const {
     const std::size_t k = std::min<std::size_t>(3, pts_.size() / 4 + 1);
     return unit(at(i + k) - at(i + pts_.size() * 4 - k));
@@ -273,8 +266,6 @@ private:
   double tol_;
 };
 
-// One closed pixel-edge loop as Bezier segments: corners (turns over 60 degrees between
-// 4 px chords) stay exact; the staircase between them is smoothed and fitted.
 std::vector<Cubic> fit_loop(const std::vector<Pt> &loop, double tolerance) {
   const std::size_t n = loop.size();
   const std::size_t k = std::min<std::size_t>(4, n / 4);
@@ -301,7 +292,6 @@ std::vector<Cubic> fit_loop(const std::vector<Pt> &loop, double tolerance) {
       corners.push_back(i);
     }
   }
-  // Two passes of a [1 2 1] filter, corners held.
   std::vector<bool> fixed(n, false);
   for (std::size_t c : corners) {
     fixed[c] = true;
@@ -319,8 +309,6 @@ std::vector<Cubic> fit_loop(const std::vector<Pt> &loop, double tolerance) {
   Fitter fitter(pts, tolerance);
   std::vector<Cubic> out;
   if (corners.empty()) {
-    // A smooth closed shape starts as quarters from the middle of its top edge, so an
-    // ellipse gets Photoshop's 4 anchors at its extremes.
     double top = pts[0].y;
     for (const Pt &q : pts) {
       top = std::min(top, q.y);
@@ -353,7 +341,6 @@ std::vector<Cubic> fit_loop(const std::vector<Pt> &loop, double tolerance) {
       fitter.fit(first, last, t1, t2, out);
     }
   }
-  // Nearly straight segments become lines (handles on their anchors).
   for (Cubic &b : out) {
     const Pt d = b.p3 - b.p0;
     const double len = length(d);
@@ -376,7 +363,6 @@ Json trace_selection(const Mask &selection, double tolerance, ThreadPool &pool) 
   if (b.empty()) {
     return subpaths;
   }
-  // Inside = coverage >= 50 %, read with a one-pixel empty border.
   const int w = b.w + 2;
   const int h = b.h + 2;
   std::vector<std::uint8_t> bytes(static_cast<std::size_t>(b.w) * static_cast<std::size_t>(b.h));
@@ -392,10 +378,8 @@ Json trace_selection(const Mask &selection, double tolerance, ThreadPool &pool) 
     return x >= 0 && y >= 0 && x < w && y < h &&
            in[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)];
   };
-  // Directed boundary edges between pixel corners, inside on the right (clockwise in
-  // screen coordinates), keyed by their start corner.
   const auto key = [w](int x, int y) { return static_cast<std::int64_t>(y) * (w + 1) + x; };
-  std::unordered_multimap<std::int64_t, std::pair<int, int>> edges; // start -> end corner
+  std::unordered_multimap<std::int64_t, std::pair<int, int>> edges;
   for (int y = 0; y < h; ++y) {
     for (int x = 0; x < w; ++x) {
       if (!inside(x, y)) {
@@ -430,13 +414,12 @@ Json trace_selection(const Mask &selection, double tolerance, ThreadPool &pool) 
       if (range.first == range.second) {
         break;
       }
-      // At a corner shared by two diagonal pixels, turn right (keep regions apart).
       auto pick = range.first;
       if (std::distance(range.first, range.second) > 1 && !first) {
         for (auto e = range.first; e != range.second; ++e) {
           const int dx = e->second.first - cx;
           const int dy = e->second.second - cy;
-          if (dx == -py && dy == px) { // a right turn of (px, py)
+          if (dx == -py && dy == px) {
             pick = e;
           }
         }
@@ -458,7 +441,6 @@ Json trace_selection(const Mask &selection, double tolerance, ThreadPool &pool) 
       continue;
     }
     const std::vector<Cubic> segs = fit_loop(loop, tolerance);
-    // Anchor i is where segment i starts; its handles are the neighbouring controls.
     Json anchors = Json::array();
     auto r = [](double v) { return std::round(v * 100.0) / 100.0; };
     for (std::size_t i = 0; i < segs.size(); ++i) {

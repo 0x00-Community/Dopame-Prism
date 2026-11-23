@@ -172,7 +172,6 @@ inline float lighten(float c, float lightness) {
   out_b = lighten(hsl_channel(4.0f, q, l, a), k.light);
 }
 
-// HSL of straight 8-bit-derived colour, as in hue_saturation (h in degrees).
 [[gnu::always_inline]] inline void hsl_of(float r, float g, float b, float &h, float &s, float &l) {
   float mx = fmax2(fmax2(r, g), b);
   float mn = fmin2(fmin2(r, g), b);
@@ -205,15 +204,12 @@ inline float linear_to_srgb(float c) {
   return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
 }
 
-// Exposure: in linear light, scale by 2^exposure, add the offset, then the gamma.
 inline float exposure(const Consts &k, float c) {
   float v = srgb_to_linear(c) * k.exposure_scale + k.offset;
   v = v <= 0.0f ? 0.0f : std::pow(v, k.exposure_inv_gamma);
   return linear_to_srgb(clamp01(v));
 }
 
-// Vibrance: saturation first (as Hue/Saturation), then vibrance, which moves dull
-// colours most (s * (1 + v * (1 - s))) and leaves greys alone.
 inline void vibrance(const Consts &k, float r, float g, float b, float &out_r, float &out_g, float &out_b) {
   float h;
   float s;
@@ -224,9 +220,6 @@ inline void vibrance(const Consts &k, float r, float g, float b, float &out_r, f
   rgb_of(h, s2, l, out_r, out_g, out_b);
 }
 
-// Black & White: grey = min + (mid - min) * weight of the secondary hue (the max and
-// mid channels: yellow, cyan or magenta) + (max - mid) * weight of the primary (the
-// max channel). Ties pick red over green over blue.
 inline float black_white(const Consts &k, float r, float g, float b) {
   int top;
   int second;
@@ -244,8 +237,8 @@ inline float black_white(const Consts &k, float r, float g, float b) {
   const float mx = c[top];
   const float mid = c[second];
   const float mn = c[3 - top - second];
-  static constexpr int kPrimary[3] = {0, 2, 4};                                 // reds, greens, blues
-  static constexpr int kSecondary[3][3] = {{-1, 1, 5}, {1, -1, 3}, {5, 3, -1}}; // yellows, cyans, magentas
+  static constexpr int kPrimary[3] = {0, 2, 4};
+  static constexpr int kSecondary[3][3] = {{-1, 1, 5}, {1, -1, 3}, {5, 3, -1}};
   const float wp = k.bw[kPrimary[top]];
   const float ws = k.bw[kSecondary[top][second]];
   return clamp01(mn + (mid - mn) * ws + (mx - mid) * wp);
@@ -303,7 +296,6 @@ float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
   }
 }
 
-// The cross-channel kinds computed per pixel (besides Desaturate and Hue/Saturation).
 [[gnu::always_inline]] inline void pixel_target(AdjustKind kind, const Consts &k, const std::uint8_t *q, float r,
                                                 float g, float b, float &tr, float &tg, float &tb) {
   switch (kind) {
@@ -321,8 +313,6 @@ float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
     break;
   }
   case AdjustKind::PhotoFilter: {
-    // A coloured filter: the colour multiplied by the filter, mixed in by Density;
-    // Preserve Luminosity restores the HSL lightness (as Color Balance does).
     float nr = r + (r * k.photo[0] - r) * k.density;
     float ng = g + (g * k.photo[1] - g) * k.density;
     float nb = b + (b * k.photo[2] - b) * k.density;
@@ -347,7 +337,6 @@ float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
     selective_color(k.selective, k.relative, tr, tg, tb);
     break;
   case AdjustKind::ReplaceColor: {
-    // Color Range's weight for one sampled colour, on the 8-bit pixel q.
     const float dr = static_cast<float>(q[0]) - k.replace[0];
     const float dg = static_cast<float>(q[1]) - k.replace[1];
     const float db = static_cast<float>(q[2]) - k.replace[2];
@@ -675,10 +664,6 @@ constexpr std::pair<AdjustKind, const char *> kKindNames[] = {
 }
 
 void selective_color(const std::array<float, 36> &adjust, bool relative, float &r, float &g, float &b) {
-  // How much the colour belongs to each range: the hue ranges by the gap between the
-  // dominant channel and the next (reds / greens / blues) or between the middle one
-  // and the weakest (cyans / magentas / yellows); whites, blacks and neutrals by
-  // brightness. Ties go to red, then green.
   const float c[3] = {r, g, b};
   const int hi = r >= g && r >= b ? 0 : g >= b ? 1 : 2;
   const int lo = r <= g && r <= b ? 0 : g <= b ? 1 : 2;
@@ -686,15 +671,15 @@ void selective_color(const std::array<float, 36> &adjust, bool relative, float &
   const float mn = c[lo];
   const float mid = r + g + b - mx - mn;
   float w[9] = {};
-  w[0] = hi == 0 ? mx - mid : 0.0f;                                            // reds
-  w[1] = lo == 2 ? mid - mn : 0.0f;                                            // yellows
-  w[2] = hi == 1 ? mx - mid : 0.0f;                                            // greens
-  w[3] = lo == 0 ? mid - mn : 0.0f;                                            // cyans
-  w[4] = hi == 2 ? mx - mid : 0.0f;                                            // blues
-  w[5] = lo == 1 ? mid - mn : 0.0f;                                            // magentas
-  w[6] = mn > 0.5f ? (mn - 0.5f) * 2.0f : 0.0f;                                // whites
-  w[7] = std::max(0.0f, 1.0f - (std::fabs(mx - 0.5f) + std::fabs(mn - 0.5f))); // neutrals
-  w[8] = mx < 0.5f ? (0.5f - mx) * 2.0f : 0.0f;                                // blacks
+  w[0] = hi == 0 ? mx - mid : 0.0f;
+  w[1] = lo == 2 ? mid - mn : 0.0f;
+  w[2] = hi == 1 ? mx - mid : 0.0f;
+  w[3] = lo == 0 ? mid - mn : 0.0f;
+  w[4] = hi == 2 ? mx - mid : 0.0f;
+  w[5] = lo == 1 ? mid - mn : 0.0f;
+  w[6] = mn > 0.5f ? (mn - 0.5f) * 2.0f : 0.0f;
+  w[7] = std::max(0.0f, 1.0f - (std::fabs(mx - 0.5f) + std::fabs(mn - 0.5f)));
+  w[8] = mx < 0.5f ? (0.5f - mx) * 2.0f : 0.0f;
   float out[3];
   for (int ch = 0; ch < 3; ++ch) {
     const float ink = 1.0f - c[ch];

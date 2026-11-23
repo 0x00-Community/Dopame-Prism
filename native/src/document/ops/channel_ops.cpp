@@ -46,7 +46,6 @@ std::string new_channel_id(const DocState &state) {
   return "C" + std::to_string(top + 1);
 }
 
-// Photoshop's default: the first "Alpha N" not already taken.
 std::string default_channel_name(const DocState &state) {
   for (int n = 1;; ++n) {
     const std::string name = "Alpha " + std::to_string(n);
@@ -67,7 +66,6 @@ LayerMask channel_from(const SelectionPtr &selection, int width, int height) {
   return mask;
 }
 
-// Select > Save Selection: a new channel, or the selection combined into an existing one.
 void op_channel_save(OpContext &c, const Json &args) {
   refuse_in_quick_mask(c);
   const Mask *selection = selection_of(c.state);
@@ -97,7 +95,6 @@ void op_channel_save(OpContext &c, const Json &args) {
   add_channel_rect(c, ch.id, canvas_of(c.state));
 }
 
-// Select > Load Selection (and Cmd-click on a channel thumbnail).
 void op_selection_load(OpContext &c, const Json &args) {
   refuse_in_quick_mask(c);
   const AlphaChannel &ch = c.state.channels[channel_index(c, args)];
@@ -127,8 +124,6 @@ void op_channel_rename(OpContext &c, const Json &args) {
   c.state.channels[idx].name = name;
 }
 
-// Quick Mask mode: the selection becomes a temporary channel (white = selected, no
-// selection = everything) that paint ops edit with channel "alpha"; leaving turns it back.
 void op_quickmask_enter(OpContext &c) {
   refuse_in_quick_mask(c);
   AlphaChannel ch;

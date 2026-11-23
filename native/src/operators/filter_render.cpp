@@ -57,7 +57,6 @@ IRect apply_noise(Raster &raster, const FilterParams &params, ThreadPool &pool, 
   return region;
 }
 
-// Clouds: the whole canvas (Difference Clouds: the layer's pixels) within the selection.
 IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   const bool difference = params.kind == FilterKind::DifferenceClouds;
   IRect region = difference ? raster.bounds() : raster.canvas();
@@ -88,8 +87,6 @@ float noise_offset(const FilterParams &params, int x, int y, int c) {
   if (!params.gaussian) {
     return (2.0f * unit_hash(params.seed, x, y, c, 0) - 1.0f) * a * 128.0f;
   }
-  // Irwin-Hall: four uniforms make a near-Gaussian with only adds and multiplies, so
-  // the WGSL preview computes the same value.
   const float s = unit_hash(params.seed, x, y, c, 0) + unit_hash(params.seed, x, y, c, 1) +
                   unit_hash(params.seed, x, y, c, 2) + unit_hash(params.seed, x, y, c, 3);
   return (s - 2.0f) * 1.7320508f * a * 64.0f;
@@ -97,7 +94,6 @@ float noise_offset(const FilterParams &params, int x, int y, int c) {
 
 float clouds_value(std::uint32_t seed, int x, int y) {
   const float v = fbm_value(seed, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f);
-  // fBm sits near 0.5; stretch it so the clouds reach both colours.
   return std::clamp((v - 0.5f) * 2.0f + 0.5f, 0.0f, 1.0f);
 }
 
@@ -108,8 +104,6 @@ float fibers_value(std::uint32_t seed, int variance, int strength, int x, int y)
 }
 
 float fbm_value(std::uint32_t seed, float px, float py) {
-  // Eight octaves of value noise on a hashed lattice, cells 256 px down to 2 px, each
-  // half the weight of the last; smoothstep between lattice values.
   float total = 0.0f;
   float amp = 1.0f;
   float norm = 0.0f;

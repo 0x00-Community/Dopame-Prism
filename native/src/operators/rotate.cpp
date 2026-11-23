@@ -12,7 +12,6 @@ namespace editor {
 
 namespace {
 
-// The source pixel of output pixel (ox, oy) for a w x h source.
 inline void source_of(Rotation r, int w, int h, int ox, int oy, int &sx, int &sy) {
   switch (r) {
   case Rotation::Cw90:

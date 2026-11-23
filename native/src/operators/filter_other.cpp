@@ -16,8 +16,6 @@ using namespace filter_internal;
 
 namespace filter_internal {
 
-// HSB/HSL: each pixel's hue (0..360 -> 0..255), saturation and brightness (HSB) or
-// lightness (HSL) written into R, G and B; alpha unchanged.
 IRect apply_hsb_hsl(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   IRect region = raster.bounds();
   if (selection) {
@@ -57,8 +55,6 @@ IRect apply_hsb_hsl(Raster &raster, const FilterParams &params, ThreadPool &pool
                           });
 }
 
-// Custom: per colour channel floor(sum(k * v) / scale + offset + 0.5) over the 5x5
-// neighbourhood of straight bytes (edges repeated), clamped; alpha unchanged.
 IRect apply_custom(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   IRect region = raster.bounds();
   if (selection) {
@@ -92,8 +88,6 @@ IRect apply_custom(Raster &raster, const FilterParams &params, ThreadPool &pool,
                            });
 }
 
-// Average: the premultiplied mean over the selection (weighted by its coverage) or the
-// canvas, written over it through the selection.
 IRect apply_average(Raster &raster, ThreadPool &pool, const Mask *selection) {
   IRect region = raster.canvas();
   if (selection) {

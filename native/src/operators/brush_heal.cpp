@@ -18,10 +18,6 @@ using namespace brush_internal;
 
 namespace brush_internal {
 
-// Healing Brush (protocol §5): over the stroke's box plus a one-pixel ring, d = target -
-// source is kept outside the stroke and made harmonic inside it (red-black SOR), so the
-// source's texture takes the target's colours at the stroke's edge; f = source + d is
-// mixed in by the brush coverage.
 IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
   const IRect canvas = raster.canvas();
   const IRect box = stroke_bounds(params, canvas);
@@ -32,7 +28,6 @@ IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, c
   const int w = work.w;
   const int h = work.h;
   const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-  // Coverage, as the brush computes it.
   std::vector<float> keep(n, 1.0f);
   const float r = brush_radius(params.size);
   const float inner = brush_inner(r, params.hardness);
@@ -59,7 +54,6 @@ IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, c
       s[i] = v;
     }
   }
-  // Target and source (the layer before the stroke, at the offset; transparent outside).
   const Raster before = raster;
   std::vector<std::uint8_t> tgt(n * 4);
   std::vector<std::uint8_t> src(n * 4);
@@ -75,7 +69,6 @@ IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, c
       d[i * 3 + c] = s[i] > 0.0f ? 0.0f : unorm8(tgt[i * 4 + c]) - unorm8(src[i * 4 + c]);
     }
   }
-  // Inside pixels start from the mean of the boundary differences, then relax.
   {
     double sum[3] = {0, 0, 0};
     std::size_t count = 0;
@@ -121,7 +114,6 @@ IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, c
       break;
     }
   }
-  // Mix the healed colours in by coverage; alpha follows the source like the clone.
   std::vector<std::uint8_t> out(static_cast<std::size_t>(box.w) * static_cast<std::size_t>(box.h) * 4);
   for (int y = box.y; y < box.bottom(); ++y) {
     for (int x = box.x; x < box.right(); ++x) {
@@ -144,9 +136,6 @@ IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, c
   return box;
 }
 
-// Spot Healing (Photoshop's Proximity Match): of the 8 directions at 1.5 x the brush
-// size from the stroke, the offset whose shifted ring (the box's one-pixel border)
-// best matches the target's ring, with the shifted box inside the canvas.
 std::pair<int, int> spot_source(const Raster &raster, const StrokeParams &params) {
   const IRect canvas = raster.canvas();
   const IRect box = stroke_bounds(params, canvas);

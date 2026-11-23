@@ -18,13 +18,6 @@ using namespace brush_internal;
 
 namespace brush_internal {
 
-// Smudge (protocol §5). Each dab owns the pixels of its box from (floor(cx) - R,
-// floor(cy) - R), R = ceil(r) + 1; a buffer of the same size (premultiplied floats)
-// is indexed by the offset in the box. Per dab and pixel inside the canvas and the
-// stroke's clip: accum = accum * S + c * (1 - S) with c the current pixel, then the
-// pixel becomes c + (accum - c) * coverage, quantized to 8-bit straight alpha. The
-// buffer starts as the first dab's pixels inside that region (zero elsewhere), or as
-// `color` with Finger Painting.
 IRect apply_smudge(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
   const std::size_t count = params.dabs.size() / 2;
   if (count == 0 || params.flow == 0.0f) {
@@ -91,8 +84,6 @@ IRect apply_smudge(Raster &raster, const StrokeParams &params, ThreadPool &pool,
       continue;
     }
     affected = unite(affected, box);
-    // Claim the box's tiles first; rows then run in parallel (each pixel owns its own
-    // buffer entry), and tiles are finished once at the end.
     const int tx0 = box.x / kTileSize;
     const int ty0 = box.y / kTileSize;
     const int tw = (box.right() - 1) / kTileSize - tx0 + 1;

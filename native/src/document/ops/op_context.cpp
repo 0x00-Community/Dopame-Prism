@@ -301,7 +301,6 @@ void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_
     }
   }
   IRect before = layer.raster.bounds();
-  // A fill layer covers the canvas wherever it is: only its mask moves.
   if (before.empty() || layer.fill_layer) {
     if (!moved_mask) {
       add_rect(c, layer.id, {});

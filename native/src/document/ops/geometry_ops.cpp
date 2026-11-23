@@ -24,8 +24,6 @@ namespace {
 
 constexpr std::int64_t kMaxCropCoord = 1 << 20;
 
-// Every path anchor and handle through `map(x, y, ox, oy)`: paths follow canvas
-// changes like the pixels do.
 template <typename Map> void map_paths(OpContext &c, Map map) {
   for (PathItem &p : c.state.paths) {
     for (Json &sub : p.subpaths) {
@@ -108,8 +106,6 @@ void install_rasters(OpContext &c, std::vector<Raster> rasters, std::vector<Mask
   }
 }
 
-// Alpha channels and the selection follow a canvas change; `remap` maps a grid with
-// the given default to the new canvas.
 template <typename Remap> void remap_channels(OpContext &c, const SelectionPtr &selection, Remap remap) {
   for (AlphaChannel &ch : c.state.channels) {
     ch.mask.grid = remap(*ch.mask.grid, ch.mask.value);
@@ -248,9 +244,6 @@ void op_image_resize(OpContext &c, const Json &args) {
   }
 }
 
-// Image > Image Rotation: every layer, mask, channel, the selection and the paths
-// turn or flip losslessly; shapes keep their (still axis-aligned) geometry; type
-// layers become pixels, as with Image Size.
 void op_image_rotate(OpContext &c, const Json &args) {
   Rotation r = Rotation::R180;
   if (!parse_rotation(get_string(args, "rotation"), r)) {
@@ -293,8 +286,6 @@ void op_image_rotate(OpContext &c, const Json &args) {
   }
 }
 
-// A shape layer moved or scaled along the axes keeps its geometry and renders again;
-// anything else (rotation, shear, or a mask to transform too) needs rasterizing first.
 bool transform_shape(OpContext &c, std::size_t idx, const Json &args) {
   Layer &layer = c.state.layers[idx];
   if (!layer.shape || layer.mask) {
@@ -328,7 +319,6 @@ bool transform_shape(OpContext &c, std::size_t idx, const Json &args) {
   return true;
 }
 
-// `matrix: [a, b, c, d, e, f]` of layer.transform and selection.transform (§5.5).
 Affine parse_matrix(const Json &args) {
   const Json &matrix = require_field(args, "matrix");
   if (!matrix.is_array() || matrix.size() != 6) {
@@ -351,8 +341,6 @@ Affine parse_matrix(const Json &args) {
   return m;
 }
 
-// Select > Transform Selection: the selection resampled with the matrix (outside -> 0);
-// pixels are untouched.
 void op_selection_transform(OpContext &c, const Json &args) {
   const Affine m = parse_matrix(args);
   const Resample mode = has_field(args, "resample") ? parse_resample(args) : Resample::Bilinear;
@@ -364,9 +352,6 @@ void op_selection_transform(OpContext &c, const Json &args) {
   c.state.selection = next->empty() ? nullptr : next;
 }
 
-// Free Transform with a selection (protocol §5.5): only the selected pixels move. They
-// are lifted (alpha times coverage), the hole is cleared or filled like pixels.move,
-// the lifted pixels are resampled and composited back, and the selection follows.
 void transform_selected(OpContext &c, std::size_t idx, const Affine &m, Resample mode, const Json &args) {
   if (layer_locked(c, idx, kLockTransparent)) {
     fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
@@ -382,7 +367,6 @@ void transform_selected(OpContext &c, std::size_t idx, const Affine &m, Resample
     fail(StatusCode::InvalidArgument, "the selected area is empty");
   }
   if (m.a == 1.0 && m.b == 0.0 && m.c == 0.0 && m.d == 1.0 && m.e == std::floor(m.e) && m.f == std::floor(m.f)) {
-    // A whole-pixel move is pixels.move, bit for bit.
     const int dx = static_cast<int>(std::clamp<double>(m.e, -c.state.width, c.state.width));
     const int dy = static_cast<int>(std::clamp<double>(m.f, -c.state.height, c.state.height));
     add_rect(c, layer.id, move_pixels(layer.raster, *selection, dx, dy, has_fill ? &fill : nullptr, c.pool));
@@ -402,8 +386,6 @@ void transform_selected(OpContext &c, std::size_t idx, const Affine &m, Resample
   c.state.selection = next->empty() ? nullptr : SelectionPtr(next);
 }
 
-// `matrix` with 9 numbers: a projective map, row-major (§5.5; Distort / Perspective).
-// Only whole layers (and their masks) take it.
 Projective parse_projective(const Json &args) {
   const Json &matrix = require_field(args, "matrix");
   Projective h;

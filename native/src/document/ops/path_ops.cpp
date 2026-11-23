@@ -33,7 +33,6 @@ std::string new_path_id(const DocState &state) {
   return "P" + std::to_string(top + 1);
 }
 
-// Pen tool: creates a path (default name "Work Path") or replaces one's geometry.
 void op_path_set(OpContext &c, const Json &args) {
   Json subpaths = parse_subpaths(require_field(args, "subpaths"));
   if (!has_field(args, "path_id")) {
@@ -71,7 +70,6 @@ SelectionPtr area_of(OpContext &c, const Json &args) {
   return path_area(p.subpaths, antialias, c.state.width, c.state.height, c.pool);
 }
 
-// Paths panel "Load path as a selection" / Cmd-Enter (Make Selection).
 void op_selection_from_path(OpContext &c, const Json &args) {
   const SelectMode mode = get_enum_or(args, "mode", kSelectModeNames, SelectMode::Replace, true);
   const double feather = get_number_or(args, "feather", 0.0);
@@ -86,7 +84,6 @@ void op_selection_from_path(OpContext &c, const Json &args) {
   }
 }
 
-// Paths panel "Make work path from selection".
 void op_path_from_selection(OpContext &c, const Json &args) {
   const Mask *selection = selection_of(c.state);
   if (!selection) {
@@ -106,7 +103,6 @@ void op_path_from_selection(OpContext &c, const Json &args) {
   c.state.paths.push_back(std::move(p));
 }
 
-// Paths panel "Fill path with foreground color": the path's area, not the selection.
 void op_path_fill(OpContext &c, const Json &op, const Json &args) {
   const std::size_t idx = target_index(c, op);
   pixels_only(args);

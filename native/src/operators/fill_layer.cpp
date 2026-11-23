@@ -11,8 +11,6 @@ Raster render_fill_layer(const FillLayerSpec &spec, int width, int height, Threa
     fill_raw(out, Rgba8{spec.color[0], spec.color[1], spec.color[2], 255});
     return out;
   }
-  // The gradient spans the canvas (Photoshop's Gradient Fill aligned with the layer,
-  // which covers the canvas); same formula as Gradient Overlay.
   const IRect canvas{0, 0, width, height};
   const GradientLine line = gradient_line(spec.gradient, canvas);
   const std::size_t count = static_cast<std::size_t>(out.tiles_x()) * static_cast<std::size_t>(out.tiles_y());

@@ -16,12 +16,10 @@ namespace {
 constexpr float kFar = 1e20f;
 
 struct Grid {
-  IRect r; // the region in canvas pixels (may extend past the canvas)
+  IRect r;
   std::vector<float> a;
 };
 
-// The selection over `bounds` grown by `pad`, values beyond the canvas copied from the
-// nearest canvas pixel.
 Grid read_grid(const Mask &sel, int pad, ThreadPool &pool) {
   const IRect canvas = sel.canvas();
   const IRect b = sel.bounds();
@@ -57,7 +55,6 @@ std::vector<float> distance_to(const Grid &g, bool to_selected, ThreadPool &pool
   return d;
 }
 
-// Coverage of the grid's canvas part as a selection (null when empty).
 MaskPtr to_mask(const Grid &g, const std::vector<float> &cov, const IRect &canvas, ThreadPool &pool) {
   const IRect inside = intersect(g.r, canvas);
   std::vector<std::uint8_t> bytes(static_cast<std::size_t>(inside.w) * static_cast<std::size_t>(inside.h));
@@ -115,7 +112,6 @@ SelectionPtr modify_selection(const Mask &selection, ModifyKind kind, int radius
     }
   }
   if (kind == ModifyKind::Smooth) {
-    // Selected where more than half the (2r+1)^2 neighbourhood is (Photoshop's Smooth).
     const int w = g.r.w;
     const int h = g.r.h;
     std::vector<int> sum(static_cast<std::size_t>(w + 1) * static_cast<std::size_t>(h + 1), 0);

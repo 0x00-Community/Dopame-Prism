@@ -50,10 +50,6 @@ public:
   void remove(const std::string &document_id);
   void rename(const std::string &from, const std::string &to);
   void truncate(const std::string &document_id, std::uint64_t wal_bytes, std::uint64_t pack_bytes);
-  // Checkpoint (SPEC-10): replace the WAL with `line` and the tile pack with `blobs`.
-  // Both are written to temporary files and fsynced, then renamed WAL first: a crash
-  // in between leaves the new WAL with the old pack, which still holds every tile it
-  // names, so recovery sees either the old or the new journal, never a mix.
   void compact(const std::string &document_id, const std::string &line, const std::vector<PackBlob> &blobs);
   std::vector<std::string> list() const;
 

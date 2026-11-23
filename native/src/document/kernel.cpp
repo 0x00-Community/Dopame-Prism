@@ -117,9 +117,6 @@ Reply Kernel::create_document(const Json &payload) {
   return {snapshot_json(ref), {}};
 }
 
-// Image > Duplicate (protocol §4): a new document with the source's current state
-// (layers, masks, styles, channels, paths and selection; tiles shared copy-on-write)
-// and a history of its own.
 Reply Kernel::duplicate_document(const Json &payload) {
   Document &src = document_for(payload);
   auto doc = std::make_unique<Document>();

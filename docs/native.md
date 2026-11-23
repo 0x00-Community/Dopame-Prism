@@ -8,51 +8,83 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 
 ## 1. 模块地图
 
+源码按层分目录，每层编成一个静态库，只能依赖它下面的层（§1.1）。公共头文件都在 `include/editor/`；只给同一目录几个文件共用的辅助函数放在该目录私有的 `*_internal.hpp` 里。
+
+### 1.1 层与库
+
+| 目录 | 库 | 可依赖 | 内容 |
+|---|---|---|---|
+| `src/base/`、`src/scheduler/`、`src/host/` | `editor_base` | 系统库（Threads） | 错误码、瓦片与 `Raster`、内存、SHA-256、`MappedFile`、线程池、DPF1 帧；仅头文件的 `blob`、`unique_fd`、`temp_file`、`zlib_stream`、`endian`、`geometry`、`name_table`、`tile_grid` |
+| `src/operators/` | `editor_ops` | `editor_base` | CPU 算子（golden 参考实现）：合成、笔刷、滤镜、调整、选区、蒙版、变换、样式效果…… |
+| `src/assets/` | `editor_io` | `editor_base`、zlib | PNG / JPEG / PSD 编解码、资产库、journal 文件 |
+| `src/document/`、`src/document/ops/` | `editor_document` | `editor_ops`、`editor_io` | 文档模型、JSON 参数解析（`*_args`）、op 表与各 op、事务、`Kernel`（方法语义、journal 记录、恢复、导出、读像素） |
+| `src/worker/service.cpp` | `editor_service` | `editor_document` | 信封、幂等缓存、方法表 |
+| `src/worker/main.cpp` | `editor-worker`（可执行） | `editor_service` | 读帧线程、请求循环 |
+
+静态库在 macOS 的 ld64 上不按顺序解析（任何一个归档里的符号都能被找到），所以光靠链接顺序挡不住“下层调用上层”。每个库另有一个 `editor_layer_check_<层>` 可执行目标：用 `WHOLE_ARCHIVE` 强制装入这个库的全部目标文件，只链接它下面的层；有向上的引用就会在链接时报 `Undefined symbols`。这些目标属于 `ALL`，普通构建就会检查。
+
+### 1.2 文件
+
 | 文件 | 层 | 职责 |
 |---|---|---|
-| `include/editor/geometry.hpp` | — | `IRect` 与求交、合并、64 位裁剪 |
-| `include/editor/status.hpp`、`src/assets/status.cpp` | — | `StatusCode`（协议错误码）、`Error` 异常、`retryable` 规则 |
-| `include/editor/tile_store.hpp`、`src/assets/tile_store.cpp` | S2 | 256² RGBA8 瓦片、`Raster`（稀疏瓦片网格 + 写时复制）、瓦片内非透明包围盒 |
-| `include/editor/png_codec.hpp`、`src/assets/png_codec.cpp` | S2 | PNG 解码（stb_image，只编进 PNG 解码器）、并行 PNG 编码（行滤波 + 分块 zlib）、stb 编码参考 |
-| `include/editor/psd_codec.hpp`、`src/assets/psd_codec.cpp` | S2 | PSD / PSB 读（RGB / 灰度，8 / 16 位，raw / RLE / ZIP / ZIP 预测；`lsct` 分组、`luni` 名字、用户蒙版、16 位文档尾部的 `Lr16` 图层块；合成图按白底反合成）与写（PSD v1、RGB 8 位、RLE 两遍：先算每行长度，再输出；合成图按白底合成）；只处理字节，不认识文档 |
-| `include/editor/psd_document.hpp`、`src/document/psd_document.cpp` | S3 | PSD ↔ `DocState`：混合模式键、分组展平（可见性与不透明度下传）、蒙版（`mask_from_bytes`）、不支持内容的识别；生成 `preserved / degraded / lost` 报告 |
-| `include/editor/unique_fd.hpp`、`include/editor/zlib_stream.hpp` | S2 | RAII：只能移动的文件描述符；不可复制的 `InflateStream` / `DeflateStream`（zlib 在 `z_stream` 里存了回指，不能移动） |
-| `include/editor/sha256.hpp`、`src/assets/sha256.cpp` | S2 | 自写 SHA-256：ARMv8 SHA2 指令路径 + 可移植路径 |
-| `include/editor/journal.hpp`、`src/assets/journal.cpp` | S2 | `<data-dir>/journal/<document_id>.wal` 追加写 + `fsync` |
-| `include/editor/blob.hpp` | S2 | 响应二进制的共享所有权（幂等缓存重放时不复制） |
-| `include/editor/thread_pool.hpp`、`src/scheduler/thread_pool.cpp` | S5 | 固定线程池，`parallel_for`（原子计数领取任务，调用线程也干活） |
-| `include/editor/blend.hpp`、`src/operators/blend.cpp` | S4 | 13 种混合模式、§6 合成公式、`v/255` 查表、8 位量化 |
-| `include/editor/brush.hpp`、`src/operators/brush.cpp` | S4 | §5 笔刷 / 橡皮（按瓦片分箱、按瓦片并行）；同一套覆盖率写到图层蒙版（`apply_stroke_mask`，§6.13） |
-| `include/editor/raster_ops.hpp`、`src/operators/raster_ops.cpp` | S4 | 读写像素、填充（直写 / source-over）、清除、平移、向下合并、区域合成（含单瓦片 `composite_tile`；启用的图层蒙版乘进源 alpha，向下合并同样）、缩略图；`over_pixel`（`fill.apply` 与油漆桶共用的 source-over） |
-| `include/editor/flood.hpp`、`src/operators/flood.cpp` | S4 | §5.1 油漆桶（按瓦片分层的扫描线填充、按轮次并行、整块瓦片快速路径） |
-| `include/editor/gradient.hpp`、`src/operators/gradient.cpp` | S4 | §5.2 线性 / 径向渐变（按瓦片并行、SoA 向量化）；写到图层蒙版（`apply_gradient_mask`） |
-| `include/editor/resize.hpp`、`src/operators/resize.cpp` | S4 | §5.3 画布大小（按目标瓦片搬移，256 对齐时只搬指针）、§5.4 图像大小（nearest / bilinear / bicubic，预乘、可分离、按目标瓦片并行） |
-| `include/editor/transform.hpp`、`src/operators/transform.cpp` | S4 | §5.5 自由变换（逆映射、预乘采样、按 64×64 目标块并行，复用 §5.4 的核） |
-| `include/editor/selection.hpp`、`src/operators/selection.cpp` | S4 | §5.6 选区：`Mask`（不可变的 256² 8 位瓦片网格）、形状光栅化（矩形 / 椭圆 / 多边形 / 全选，4×4 超采样）、组合模式、可分离高斯羽化、反选、平移、来自 alpha、`selection.read` 的读出；魔棒的区域查找在 `flood.cpp`（`flood_select`） |
-| `include/editor/layer_mask.hpp`、`src/operators/layer_mask.cpp` | S4 | §5.8 图层蒙版：`LayerMask`（选区的 `Mask` 瓦片网格 + 缺省值 + 启用 + generation）、四种来源、`mask.read` / 缩略图读出、跟随图层的平移与画布大小（`shift_mask`）、图像大小（`resample_mask`）、自由变换（`transform_mask`）、`mask.apply`、填充 / 调整的 `(k, n)` 查表 |
-| `include/editor/move_pixels.hpp`、`src/operators/move_pixels.cpp` | S4 | §5.9 `pixels.move`：洞 + 浮动像素的逐像素合成，按目标瓦片并行 |
-| `include/editor/adjust.hpp`、`src/operators/adjust.cpp` | S4 | §5.7 调整 `adjust.apply`：反相 / 去色 / 阈值 / 色阶 / 色相饱和度 / 曲线 / 亮度对比度 / 色调分离；逐通道查表（反相、色阶、阈值、曲线、亮度对比度、色调分离）、SoA 浮点行（去色、色相饱和度）、选区遮罩、共享瓦片分组；`AdjustMap`：调整图层合成时用的单像素映射（逐通道的种类建一次 256 项表） |
-| `include/editor/layer_style.hpp`、`src/operators/effects.cpp` | S4 | §5.12 图层样式：`LayerStyle`（投影、描边、颜色叠加）、`LayerEffects`（派生的阴影 / 描边 / 填充栅格 + 来源键）、`render_effects`、精确欧氏距离变换 `squared_distance_transform`、单通道可分离高斯 |
-| `include/editor/shape.hpp`、`src/operators/shape.cpp` | S4 | §5.13 形状图层的光栅化：`ShapeSpec`，`render_shape`（复用选区的 `rasterize_shape`：矩形整像素，椭圆 / 圆角矩形 4×4 抗锯齿，圆角转多边形；覆盖率按 `scale` 换算成 alpha，整块覆盖的瓦片共用一块） |
-| `src/document/ops/op_context.{hpp,cpp}`（锁） | S3 | §5.14 图层锁定：`layer_locked`、`require_paintable` / `require_movable` / `require_unlocked`，锁定透明像素的 `AlphaLock` |
-| `include/editor/shape_args.hpp`、`src/document/shape_args.cpp`、`src/document/ops/shape_ops.cpp` | S3 | 形状的 JSON（`parse_shape` / `shape_json`）、`shape.create` / `shape.update`、`set_shape`（换几何、重画像素、报告新旧范围的并集） |
-| `include/editor/style_args.hpp`、`src/document/style_args.cpp` | S3 | 样式的 JSON（`parse_style` / `style_json`）与 `refresh_effects`（按来源键决定保留或重算每层的派生栅格） |
-| `include/editor/adjust_args.hpp`、`src/document/adjust_args.cpp` | S3 | 调整参数的 JSON 形式（protocol §5.7）：`parse_adjust`（校验，`adjust.apply`、`adjustment.*`、恢复共用）与 `adjust_json`（只写这个种类的字段，`parse_adjust(adjust_json(p)) == p`） |
-| `include/editor/filter.hpp`、`src/operators/filter.cpp` | S4 | §5.11 滤镜 `filter.apply`：高斯模糊（σ < 2 精确核，σ ≥ 2 三次盒式近似）、USM 锐化；128 行条带、预乘浮点、水平滑动和 + 按 256 列分条并行的垂直滑动和、选区混合 |
-| `include/editor/document.hpp`、`src/document/document.cpp` | S3 | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分（affected，含蒙版 rect）、generation 分配（含 `mask.generation`）、变化瓦片枚举、快照 JSON |
-| `include/editor/layer_tree.hpp`、`src/document/layer_tree.cpp` | S3 | 图层组：扁平列表上的树（`index_layers`、`has_ancestor`、`subtree_start`、插入点的父组 `parent_for_insert`、`sibling_position`、`move_subtree`、`effectively_visible`、`subtree_bounds`、结构检查 `check_tree`）与合成程序 `composite_program`（§6.22） |
-| `include/editor/args.hpp`、`src/document/args.cpp` | S3 | JSON 参数校验（类型、范围、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
-| `include/editor/transaction.hpp`、`src/document/transaction.cpp` | S3 | 事务头解析、策略检查、多二进制拆分；op 注册表（`Registry`：名字 → `OpSpec`，`supported_ops()`、`is_binary_op()` 与 `apply_one` 都从同一张表来，`kernel.cpp` 判断二进制 op 也用它） |
-| `src/document/ops/op_context.{hpp,cpp}` | S3 | `OpContext`、`OpSpec`（名字、函数、是否带二进制）与多个功能共用的辅助函数（`target_index`、`add_rect`、`selection_of`、`require_raster`、`translate_layer`、`composite_layers` 等） |
-| `src/document/ops/{layer,paint,geometry,selection,mask,text}_ops.cpp` | S3 | 按功能分的 46 种 op：每个文件里是参数解析 + 执行（匿名命名空间），以及 `add_*_ops(table)`；新增 op 只改对应文件的表，`capabilities.list` 自动带上 |
-| `include/editor/kernel.hpp`、`src/document/kernel.cpp` | S3 | 文档表、ID 分配、各方法的语义（commit / undo / redo / 读像素 / 导出……）、journal 记录 |
-| `include/editor/frame.hpp`、`src/host/frame.cpp` | S1 | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃 |
-| `include/editor/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法分发、`worker_ms` |
-| `src/worker/main.cpp` | worker | 参数（`--data-dir`、`--threads`、`--verbose`）、读帧线程 + 有界队列、请求循环、退出码 |
-| `tests/*.cpp`、`tests/harness.hpp`、`tests/service_env.hpp` | — | 单元测试（自写断言框架；`service_env.hpp` 是服务层测试共用的 `Env` / `Call`）+ 端到端测试（拉起真实进程） |
-| `bench/bench.cpp` | — | `editor-bench` 基准与 profile 循环（不进 ctest） |
+| `include/editor/geometry.hpp` | base | `IRect` 与求交、合并、64 位裁剪；`Rgba8`；`level_canvas`（按级别读取的画布尺寸） |
+| `include/editor/tile_grid.hpp` | base | 瓦片坐标工具：`TileRange` / `tile_range(rect)`、`local_of`（矩形换到瓦片内坐标）、`complete_tile`、`for_each_tile`、`parallel_tiles`（按行优先给出 `(tx, ty, i)`） |
+| `include/editor/endian.hpp`、`include/editor/name_table.hpp` | base | 大 / 小端读写；`NameEntry<E>` 名字表、`find_name`、`name_list`（“a、b 或 c”的报错文本由表生成） |
+| `include/editor/status.hpp`、`src/base/status.cpp` | base | `StatusCode`（协议错误码）、`Error` 异常、`retryable` 规则 |
+| `include/editor/tile_store.hpp`、`src/base/tile_store.cpp` | base | 256² RGBA8 瓦片、`Raster`（稀疏瓦片网格 + 写时复制）、瓦片内非透明包围盒 |
+| `include/editor/memory.hpp`、`src/base/memory.cpp` | base | 页分配与瓦片块缓存、堆归还（§6.18） |
+| `include/editor/sha256.hpp`、`src/base/sha256.cpp` | base | 自写 SHA-256：ARMv8 SHA2 指令路径 + 可移植路径 |
+| `include/editor/mapped_file.hpp`、`src/base/mapped_file.cpp` | base | 只读 `mmap` 的 RAII 封装（资产、WAL、瓦片包） |
+| `include/editor/blob.hpp`、`unique_fd.hpp`、`temp_file.hpp`、`zlib_stream.hpp` | base | RAII：响应二进制的共享所有权；只能移动的文件描述符；`TempFile`（析构时删除，`commit()` 后保留，`moved_to()` 跟随 rename）；不可复制的 `InflateStream` / `DeflateStream`（zlib 在 `z_stream` 里存了回指，不能移动） |
+| `include/editor/thread_pool.hpp`、`src/scheduler/thread_pool.cpp` | base | 固定线程池，`parallel_for`（原子计数领取任务，调用线程也干活；嵌套调用在当前线程串行） |
+| `include/editor/frame.hpp`、`src/host/frame.cpp` | base | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃、`kMaxJsonBytes` / `kMaxBinBytes` |
+| `include/editor/blend.hpp`、`src/operators/blend.cpp` | ops | 13 种混合模式、§6 合成公式、`v/255` 查表、8 位量化、`clamp01` |
+| `include/editor/composite.hpp`、`src/operators/composite.cpp` | ops | 区域合成（`composite_region`、单瓦片 `composite_tile`）、组的背景栈、调整图层、剪贴（source-atop）、`merge_onto`（向下合并） |
+| `include/editor/raster_ops.hpp`、`src/operators/raster_ops.cpp`、`raster_internal.hpp` | ops | 读写像素、填充（直写 / source-over）、清除、平移、图案平铺 `tile_pattern`、按级别读取 `read_level_rgba`、缩略图；`over_pixel` |
+| `include/editor/brush.hpp`、`src/operators/brush.cpp`、`brush_heal.cpp`、`brush_smudge.cpp`、`brush_internal.hpp` | ops | §5 笔刷流水线（按瓦片分箱、按瓦片并行；画笔 / 橡皮 / 仿制 / 历史记录 / 减淡加深海绵 / 模糊锐化）；修复画笔与污点修复（`brush_heal.cpp`）；涂抹（`brush_smudge.cpp`）；同一套覆盖率写到蒙版（`apply_stroke_mask`） |
+| `include/editor/erase.hpp`、`src/operators/erase.cpp` | ops | 背景橡皮擦、魔术橡皮擦的像素算法（参数结构 `BackgroundEraseParams` / `MagicEraseParams`） |
+| `include/editor/flood.hpp`、`src/operators/flood.cpp` | ops | §5.1 油漆桶与魔棒的区域查找（按瓦片分层的扫描线填充、按轮次并行、整块瓦片快速路径） |
+| `include/editor/gradient.hpp`、`src/operators/gradient.cpp` | ops | §5.2 五种渐变（按瓦片并行、SoA 向量化）；写到蒙版（`apply_gradient_mask`） |
+| `include/editor/resize.hpp`、`src/operators/resize.cpp` | ops | §5.3 画布大小、§5.4 图像大小 |
+| `include/editor/transform.hpp`、`src/operators/transform.cpp` | ops | §5.5 自由变换（仿射与透视，逆映射、预乘采样、按 64×64 目标块并行） |
+| `include/editor/rotate.hpp`、`src/operators/rotate.cpp` | ops | §5.19 图像旋转 / 翻转（无损） |
+| `include/editor/selection.hpp`、`src/operators/mask.cpp` | ops | `Mask`（不可变的 256² 8 位瓦片网格）与瓦片工具（共享的全 255 / 均匀瓦片、`finish_mask_tile`） |
+| `src/operators/selection_shape.cpp` | ops | 形状光栅化（矩形 / 椭圆 / 多边形 / 全选，4×4 超采样）、`rasterize_shape` |
+| `src/operators/selection_feather.cpp` | ops | 可分离高斯羽化（`blur_tile`、`gaussian_weights`）、组合模式（`apply_grid`、`apply_coverage`）、`feather_selection` |
+| `src/operators/selection.cpp`、`selection_internal.hpp` | ops | 组合模式名、色彩范围、来自 alpha、反选、平移、`selection.read` 的读出 |
+| `include/editor/selection_modify.hpp`、`src/operators/selection_modify.cpp` | ops | §5.6.1 选择 > 修改、编辑 > 描边的带 |
+| `include/editor/layer_mask.hpp`、`src/operators/layer_mask.cpp`、`layer_mask_internal.hpp` | ops | §5.8 `LayerMask` 模型、四种来源、瓦片访问、读出 / 缩略图 / 按级别读取、`mask_from_bytes`、`mask.apply` |
+| `include/editor/mask_transform.hpp`、`src/operators/mask_transform.cpp` | ops | 蒙版跟随图层：平移 / 画布（`shift_mask`）、图像大小（`resample_mask`）、仿射与透视变换 |
+| `include/editor/mask_lut.hpp`、`src/operators/mask_lut.cpp` | ops | 蒙版上的填充 / 调整：`(k, n)` 查表 `apply_mask_lut` |
+| `include/editor/move_pixels.hpp`、`src/operators/move_pixels.cpp` | ops | §5.9 `pixels.move` |
+| `include/editor/adjust.hpp`、`src/operators/adjust.cpp`、`adjust_auto.cpp` | ops | §5.7 调整（逐通道查表、SoA 浮点行、选区遮罩、共享瓦片分组）、`AdjustMap`（调整图层）；自动色调 / 对比度 / 颜色与色调均化（`adjust_auto.cpp`） |
+| `include/editor/filter.hpp`、`src/operators/filter*.cpp`、`filter_internal.hpp` | ops | §5.11 滤镜：`filter.cpp`（名字表、分发、高斯 / USM / 高反差 / 方框核心）、`filter_blur.cpp`（动感、3×3 / 5×5、中间值、最小 / 最大值）、`filter_stylize.cpp`（浮雕 / 查找边缘、扩散 / 风、等高线、拼贴、马赛克 / 曝光过度、晶格化 / 点状化）、`filter_distort.cpp`（扭曲、位移）、`filter_render.cpp`（添加杂色、云彩、纤维）、`filter_other.cpp`（自定、平均、HSB/HSL）；共用的 `run_pixel_filter` / `run_window_filter` 骨架（§6.30.1） |
+| `include/editor/layer_style.hpp`、`src/operators/effects.cpp` | ops | §5.12 图层样式与派生栅格 `render_effects`、距离变换、类高斯模糊；效果通道表 `kEffectsBelow` / `kEffectsAbove` / `kEffectChannels`（§6.31） |
+| `include/editor/shape.hpp`、`src/operators/shape.cpp` | ops | §5.13 形状图层的光栅化 |
+| `include/editor/fill_layer.hpp`、`src/operators/fill_layer.cpp` | ops | §5.17 填充图层模型与 `render_fill_layer` |
+| `include/editor/png_codec.hpp`、`src/assets/png_codec.cpp` | io | PNG 编解码（并行编码：行滤波 + 分块 zlib）、JPEG 编码、`flatten_over_white` |
+| `include/editor/image_codec.hpp`、`src/assets/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测；Paeth 预测器共用 |
+| `include/editor/psd_codec.hpp`、`src/assets/psd_read.cpp`、`psd_write.cpp`、`psd_text.cpp`、`psd_rle.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写、UTF-16 与 Mac Roman 文字、PackBits 与 ZIP；只处理字节，不认识文档 |
+| `include/editor/asset_store.hpp`、`src/assets/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
+| `include/editor/journal.hpp`、`src/assets/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |
+| `include/editor/args.hpp`、`src/document/args.cpp` | document | JSON 参数校验（类型、范围 `get_int_in` / `get_number_in`、名字表 `get_enum`、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
+| `include/editor/*_args.hpp`、`src/document/*_args.cpp` | document | 各结构的 JSON 形式：调整、形状、样式（含 `refresh_effects`）、填充图层、滤镜（`parse_filter`）、资产请求（`asset_begin` / `asset_chunk` / `asset_commit` / `asset_read`、`asset_json`） |
+| `include/editor/document.hpp`、`src/document/document.cpp` | document | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分、generation 分配、变化瓦片枚举、快照 JSON |
+| `include/editor/layer_tree.hpp`、`src/document/layer_tree.cpp` | document | 图层组的树操作与合成程序 `composite_program`（§6.22） |
+| `include/editor/path.hpp`、`src/document/path.cpp` | document | §5.16 路径：校验、展平、围出的区域、选区描边成路径（§6.34） |
+| `include/editor/psd_document.hpp`、`src/document/psd_document.cpp` | document | PSD ↔ `DocState`、报告 |
+| `include/editor/transaction.hpp`、`src/document/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
+| `src/document/ops/registry.cpp` | document | op 注册表（名字 → `OpSpec`）、`supported_ops()`、`is_binary_op()`、`apply_operations` |
+| `src/document/ops/op_context.{hpp,cpp}` | document | `OpContext`、`OpSpec`，共用辅助函数，图层锁与 `AlphaLock` / `with_alpha_lock`（§6.26） |
+| `src/document/ops/*_ops.cpp` | document | 按功能分的 78 种 op（`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`path`），每个文件一个 `add_*_ops(table)`；函数签名就是 `OpFn` 的直接登记函数指针 |
+| `include/editor/kernel.hpp`、`src/document/kernel.cpp` | document | 文档表、ID 分配、建 / 开 / 复制 / 关文档 |
+| `src/document/kernel_persist.cpp`、`kernel_history.cpp`、`kernel_read.cpp`、`kernel_export.cpp`、`recovery.cpp`、`kernel_internal.hpp` | document | journal 记录与检查点；commit / undo / redo / 历史（`step_record` 生成两者共用的记录）；读像素与缩略图；导出；恢复 |
+| `include/editor/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法表（每个方法带 heavy / side-effecting 标志）、`worker_ms`；`handle` 不抛异常（§6.36） |
+| `src/worker/main.cpp` | worker | 参数、`ReaderThread`（读帧线程 + 有界队列，析构时 join）、请求循环、退出码 |
+| `tests/*.cpp`、`tests/harness.hpp`、`tests/service_env.hpp` | — | 单元测试 + 端到端测试 |
+| `bench/bench.cpp` | — | `editor-bench` 基准与 profile 循环（`--filter` 还打印每个结果的摘要，用来确认重构逐字节不变） |
 
-CMake 目标：`editor_core`（S1–S5 全部，静态库）、`editor_service`（`service.cpp`，依赖 core）、`editor-worker`、`editor_tests`、`editor_e2e`、`editor-bench`。
+CMake 目标：`editor_base`、`editor_ops`、`editor_io`、`editor_document`、`editor_service`（静态库）、`editor_layer_check_*`（层检查）、`editor-worker`、`editor_tests`、`editor_e2e`、`editor-bench`。
 
 ## 2. 数据结构
 
@@ -155,7 +187,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 | `edit.undo` / `edit.redo` | `Kernel::step_history` | 没有可撤销 / 可重做的 → `INVALID_ARGUMENT` |
 | `history.list` | `Kernel::history` | 全部条目（含可 redo 的）+ `cursor` |
 
-op（`transaction.cpp::apply_one` 查注册表，实现在 `src/document/ops/*_ops.cpp`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`canvas.crop`（`resize_canvas` + `shift_mask`，§6.15）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.move` / `layer.group` / `layer.ungroup`（`move_subtree`，§6.22）、`adjustment.create` / `adjustment.update`（§6.23）、`layer.translate`（`translate_raster`，组 = 组内每个像素图层）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）、`selection.set`（`rasterize_shape` + `apply_coverage`）、`selection.wand`（`flood_select` + `apply_coverage`）、`selection.from_alpha`（`alpha_coverage` + `apply_coverage`）、`selection.invert`（`invert_selection`）、`selection.feather`（`feather_selection`）、`selection.translate`（`translate_selection`）、`selection.clear`、`adjust.apply`（`apply_adjustment`）、`mask.add`（`make_layer_mask`）、`mask.delete`、`mask.apply`（`apply_mask_to_alpha`）、`mask.enable`、`pixels.move`（`move_pixels` + `translate_selection`）、`filter.apply`（`apply_filter`）。`stroke.apply` / `gradient.apply` / `fill.apply` / `adjust.apply` 带 `channel: "mask"` 时分别走 `apply_stroke_mask` / `apply_gradient_mask` / `apply_mask_lut(fill_mask_lut)` / `apply_mask_lut(adjust_mask_lut)`；`layer.translate`、`layer.transform`、`canvas.resize`、`image.resize` 另外对蒙版调用 `shift_mask` / `transform_mask` / `resample_mask`；合成（`visible_layers`、事务里的 `composite_layers`）与 `layer.merge_down` 把启用的蒙版交给 `CompositeLayer` / `merge_onto`。`stroke.apply`、`gradient.apply`、`fill.apply`、`fill.flood`、`pixels.clear`、`adjust.apply` 额外收到当前工作状态的选区（`selection_of(state)`，没有选区时为空指针，算子走原来的代码路径）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`、`selection.set`、`selection.invert`、`selection.feather`、`selection.translate`、`selection.clear`）忽略 `target_id`（页面发空串）；`selection.wand` 与 `selection.from_alpha` 的 `target_id` 是读取的源图层；错误消息带 `operations[i] (op): ` 前缀。
+op（`ops/registry.cpp` 的 `apply_one` 查注册表，实现在 `src/document/ops/*_ops.cpp`）：`fill.flood`（`flood_fill`）、`gradient.apply`（`apply_gradient`）、`canvas.resize`（`resize_canvas`）、`canvas.crop`（`resize_canvas` + `shift_mask`，§6.15）、`image.resize`（`resample_layers`）、`layer.transform`（`transform_raster`；纯整数平移走 `translate_raster`）、`layer.create`、`layer.delete`、`layer.duplicate`、`layer.rename`、`layer.opacity.set`、`layer.visibility.set`、`layer.blend.set`、`layer.reorder`、`layer.move` / `layer.group` / `layer.ungroup`（`move_subtree`，§6.22）、`adjustment.create` / `adjustment.update`（§6.23）、`layer.translate`（`translate_raster`，组 = 组内每个像素图层）、`layer.merge_down`（`merge_onto`）、`stroke.apply`（`apply_stroke`）、`fill.apply`（`fill_over`）、`pixels.clear`（`clear_pixels`）、`image.place`（`decode_png` + `write_pixels`）、`selection.set`（`rasterize_shape` + `apply_coverage`）、`selection.wand`（`flood_select` + `apply_coverage`）、`selection.from_alpha`（`alpha_coverage` + `apply_coverage`）、`selection.invert`（`invert_selection`）、`selection.feather`（`feather_selection`）、`selection.translate`（`translate_selection`）、`selection.clear`、`adjust.apply`（`apply_adjustment`）、`mask.add`（`make_layer_mask`）、`mask.delete`、`mask.apply`（`apply_mask_to_alpha`）、`mask.enable`、`pixels.move`（`move_pixels` + `translate_selection`）、`filter.apply`（`apply_filter`）。`stroke.apply` / `gradient.apply` / `fill.apply` / `adjust.apply` 带 `channel: "mask"` 时分别走 `apply_stroke_mask` / `apply_gradient_mask` / `apply_mask_lut(fill_mask_lut)` / `apply_mask_lut(adjust_mask_lut)`；`layer.translate`、`layer.transform`、`canvas.resize`、`image.resize` 另外对蒙版调用 `shift_mask` / `transform_mask` / `resample_mask`；合成（`visible_layers`、事务里的 `composite_layers`）与 `layer.merge_down` 把启用的蒙版交给 `CompositeLayer` / `merge_onto`。`stroke.apply`、`gradient.apply`、`fill.apply`、`fill.flood`、`pixels.clear`、`adjust.apply` 额外收到当前工作状态的选区（`selection_of(state)`，没有选区时为空指针，算子走原来的代码路径）。未知 op → `UNSUPPORTED`；target 不存在 → `NOT_FOUND`；文档级 op（`canvas.resize`、`image.resize`、`selection.set`、`selection.invert`、`selection.feather`、`selection.translate`、`selection.clear`）忽略 `target_id`（页面发空串）；`selection.wand` 与 `selection.from_alpha` 的 `target_id` 是读取的源图层；错误消息带 `operations[i] (op): ` 前缀。
 
 信封（`Service::handle`）：JSON 解析失败 / 不是对象 → `INVALID_ARGUMENT`（`request_id: null`）；`protocol_version` 不是 `"1.0"` → `UNSUPPORTED`，不做任何事；超出 `max_json`/`max_bin` 的帧被读掉丢弃并回 `OUT_OF_BUDGET`；帧魔数错误无法再同步，回一帧 `INVALID_ARGUMENT` 后以退出码 2 结束。任何异常都在 `handle` 内变成错误码（`bad_alloc` → `OUT_OF_BUDGET`，其他 → `INTERNAL_ERROR`），不会穿出帧循环。
 
@@ -511,7 +543,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 ### 6.21 Journal 恢复（protocol §7，SPEC-10）
 
-- **写入顺序**：`persist`（kernel.cpp）找出这一步引用、而本文档的 pack 里还没有的瓦片（图层瓦片、选区和蒙版瓦片），一次追加并 `fsync`；然后 `journal_.append` 写记录并 `fsync`；最后回执。崩溃只会落在三个位置：pack 写到一半（对应的记录不存在）、pack 已落盘但记录没写（多出孤立的 blob）、记录写到一半（没有换行，或 JSON 解析失败）。三种情况重放结果都是完整的旧版本。
+- **写入顺序**：`persist`（`kernel_persist.cpp`）找出这一步引用、而本文档的 pack 里还没有的瓦片（图层瓦片、选区和蒙版瓦片），一次追加并 `fsync`；然后 `journal_.append` 写记录并 `fsync`；最后回执。崩溃只会落在三个位置：pack 写到一半（对应的记录不存在）、pack 已落盘但记录没写（多出孤立的 blob）、记录写到一半（没有换行，或 JSON 解析失败）。三种情况重放结果都是完整的旧版本。
 - **记录**：在原有的瓦片摘要之外，新增 `nodes`（这一步之后的图层列表：`nodes_json`，含组节点与 `parent_id`），安装记录（create / open）新增 `masks`（PSD 打开时带的蒙版）。
 - **恢复**（recovery.cpp）：`replay` 逐行解析，维护每个图层、蒙版、选区的“位置 → sha”表，遇到第一条不完整的记录就停。`index_pack` 顺序扫描 pack，并行校验每个 blob 的 SHA-256，遇到第一个坏的就停。重建时瓦片从 pack 里复制，图层瓦片经 `update_tile_bounds` 去掉空瓦片，蒙版瓦片经 `finish_mask_tile` 按缺省值处理。缺瓦片时报错，不改动文件；成功则把两个文件截到有效长度，再改名为新的文档 id。
 - **id**：`Kernel` 构造时 `reserve_journal_ids` 让 `next_document_id_` 从现有最大的 journal id 往后数，重启后的 Worker 不会覆盖崩溃前的文件。
@@ -534,6 +566,53 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
   - op：move（含移进自身被拒）、translate 组、duplicate 组（新 id，子节点的 parent 指向新组）、delete 组、ungroup 再 undo、pass-through 只允许组、插入点规则、空组、组的 bounds。
   - PSD：两层嵌套组（内层 screen）导出再打开，结构、名字、混合模式、合成逐字节相同。
 
+### 6.23 调整图层（protocol §3、§6）
+
+- **存储**：`Layer::adjust`（`optional<AdjustParams>`）和 `adjust_version`。像素网格是空的；新建时带一个 reveal-all 蒙版（与 Photoshop 一样）。`same_meta` 比较有无和 `adjust_version`（每次 `adjustment.update` 加 1），所以改设置、撤销都是 `structure: true`，页面据此重建显示程序。快照与 journal 的 `nodes` 带 `adjustment`（`adjust_json`），恢复时用 `parse_adjust` 读回。
+- **合成**：`composite_program` 给调整图层输出 `CompositeOp::Adjust`（带 `AdjustParams*`、不透明度、模式、蒙版）。`active_layers` 为每个这样的条目建一个 `AdjustMap`；`adjust_span` 对每块瓦片里 alpha > 0 的像素：累加器颜色量化到 8 位 → `AdjustMap::apply` → 以 `k = opacity × 蒙版` 按混合模式合回，目标 alpha 当作 1，所以 alpha 不变。蒙版瓦片均匀为 0 时整块跳过，均匀为 255 时不逐行读蒙版。缩略级别（`composite.read` 的 `level`）把降采样后的蒙版也接到 Adjust 条目上。
+- **为什么先量化**：`adjust.apply` 的映射定义在 8 位输入上（曲线、阈值、色调分离本来就是整数运算），先量化再映射，worker 与 WGSL 的输入一致，单个调整的差 ≤ 1。叠加时后面的调整把前面的 ±1 乘以自己的斜率：在色相饱和度上面叠一条陡的曲线（暗部斜率约 2.2），实测 960,000 像素中最大差 3（2,335 个大于 1），单独每一层都 ≤ 1。
+- **拒绝**：`require_raster` / `source_layer` 拒绝调整图层（所以 `mask.apply`、`layer.transform`、画像素的 op 都不行），蒙版通道上的 op 照常；`layer.merge_down` 遇到调整图层返回 `UNSUPPORTED`；PSD 导出不写调整图层，报告列为 lost。
+- **测试**（`test_adjust_layers.cpp`、`test_recovery.cpp`）：按协议公式直接用 `adjust_target` 逐像素算的参考（不经过 `AdjustMap` 和 `raster_ops.cpp`）对比：色阶（normal、蒙版遮住左半 + 60% + 正片叠底）、其余六种（含曲线表）、隐藏、隔离组里无效 / 穿透组里有效、缩略级别，差 ≤ 1；op：默认名字、蒙版、update 与撤销、换种类 / 对普通图层 update 被拒、参数越界、画像素 / `mask.apply` / 合并 / 载入选区被拒、复制、曲线控制点、PSD 报告；恢复：组里带蒙版的色相饱和度图层改过设置后“重启”，快照、蒙版、合成逐字节相同。
+
+### 6.24 图层样式（protocol §5.12、§6）
+
+- **派生栅格**：`render_effects` 在图层范围外扩一个边距（阴影 `size + distance`、描边 `size`）的区域上，把 alpha × 蒙版放进一个浮点平面，然后：描边用两次精确欧氏距离变换（Felzenszwalb：按列、按行各一遍一维下包络，行列分别并行）得到到形状内 / 外的距离，按 §5.12 的覆盖率写成描边栅格；阴影的投射形状 = 图层 + 描边，按 spread 硬扩张、模糊（σ = size/3，每个方向三次盒式模糊近似高斯：滑动和，每像素常数代价；竖直方向一次处理 64 列，按行连续读），平移后乘 `1 − 投射形状`（Photoshop 默认的“图层挖空投影”）；颜色叠加按瓦片克隆并重新着色。结果是普通的 `Raster`，合成、缩略级别、`layer.read` 都直接复用。
+- **缓存**：`LayerEffects::Source` 记着生成时的瓦片指针（`TilePtr`，持有引用，避免被释放的地址被复用造成误判）、蒙版网格指针与缺省值、`style_version` 和画布尺寸。`refresh_effects` 在每个事务的 op 之后、恢复之后运行：来源相同就保留共享的结果，所以撤销 / 重做、和这层无关的编辑都不重算；合并向下前也刷新一次，保证烘焙用的是本次 op 时的像素。
+- **合成程序**：样式图层输出三条 Layer 条目：阴影（`opacity × 阴影不透明度`、阴影模式、无蒙版）、像素（有颜色叠加时用填充栅格，`opacity × fill`、蒙版）、描边。回执里派生栅格的变化以 `channel: shadow / stroke / fill` 的矩形给出（新旧范围的并集）。
+- **页面**：阴影和描边作为伪图层 `<id>::shadow` / `<id>::stroke` 显示，按 `layer.read` 的 `channel` 读页；颜色叠加在 WGSL 里对图层像素做（不用填充栅格，可以保留实时笔迹预览和蒙版）。
+- **对话框预览**：`edit.commit` 的 `amend`：同标签、同来源的上一步被替换（`before` 用最初那一步的，像素 / 蒙版矩形取并集），所以 Layer Style 对话框拖动时的多次提交只留一步，Cancel 撤销这一步即可。
+- **PSD**：Fill 不再并进 opacity，读写 `iOpa`；样式不写（报告 lost），效果在合成图里。
+- **测试**（`test_styles.cpp`）：距离变换与暴力解逐点相同；外 / 内 / 居中描边的像素位置；硬投影的位置、软投影随距离单调变淡、描边也投影、挖空；50% 颜色叠加；Fill 0 只隐藏像素；改像素后效果跟随、撤销恢复；蒙版改变描边形状；缩略级别；`layer.read` 的 channel 与回执矩形；合并向下烘焙后合成差 ≤ 1；amend 三次只多一步、撤销回到原样；参数越界 / 组 / 调整图层的拒绝；PSD 往返 Fill 与 opacity。恢复测试里加了带样式和 Fill 的图层，合成逐字节相同。
+- **模糊的剖析**（4K 文档、2545×1454 的矩形图层，Layer Style 里拖投影大小；`sample` 采 worker 生成火焰图）：最初用直接卷积（`blur_weights`，抽头数 = ⌈3σ⌉，竖直方向按列跨步读），火焰图里 worker 的活跃时间几乎全在 `blur_plane` 两遍（水平 10%、竖直 13% 的总采样，其余是空闲线程），每次提交 worker 446–656 ms，十步拖动只落下 4 次提交。换成三次盒式模糊后每次提交 worker 11–33 ms（中位约 20 ms）、端到端 24–47 ms，同样的拖动落下 14 次；剩下的时间分散在模糊、缩略图和拷贝上。精度：σ = 2 / 7 / 25 时与 erf 理论曲线最大差 ≤ 3 %（`styles_shadow_blur_approximates_a_gaussian`）；整张 4K 合成 GPU 与 `composite.read` 差 1。运行时进程同期的火焰图基本是等待，没有 OS 层瓶颈。
+- **代价**：派生栅格按区域分配浮点平面，覆盖整张 8K 画布的图层加描边时峰值约为 3 个画布大小的 float 平面（按 8192² × 4 B × 3 算约 0.8 GB，未实测），没有分块计算（未做）。
+
+### 6.25 形状图层（protocol §5.13）
+
+- **存储**：`Layer::shape`（`optional<ShapeSpec>`）和 `shape_version`；像素仍在 `raster` 里，由几何渲染。`same_meta` 比较有无与版本，几何每次变化（更新、平移、画布偏移、图像大小、变换）都加版本，所以页面的属性面板拿到新的 X / Y / W / H。
+- **跟随几何的地方**：`translate_layer`（整数平移像素，几何同步加 dx / dy）、`shift_anchors`（画布大小 / 裁剪，和文字锚点一起）、`image.resize`（先按原来的方法重采样，再对形状图层按比例缩放几何、`set_shape` 重画，所以边缘保持锐利）、`layer.transform`（`transform_shape`：轴对齐矩阵改几何；旋转 / 斜切或带蒙版时落到 `require_raster` 的“rasterize the shape layer first”）。`layer.merge_down` 合到形状图层上时它变成 raster；`layer.rasterize` 对形状图层去掉几何。
+- **测试**（`test_shapes.cpp`，恢复见 `test_recovery.cpp`）：矩形的 bounds 与像素、椭圆的实心中心和抗锯齿边、圆角被切掉的角；更新（结构变化、可撤销）；平移后几何与像素；×2 轴对齐变换后边界像素；旋转被拒并给出提示；像素操作被拒、栅格化后可以；图像大小 ×2 后几何与半径加倍、边缘仍是硬边；参数错误、对非形状图层 update 被拒；PSD 报告。
+
+### 6.26 图层锁定（protocol §5.14）
+
+- **存储**：`Layer::locks`（`kLockTransparent | kLockPixels | kLockPosition | kLockAll` 四位，`document.hpp`）。`same_meta` 比较它，所以 `layer.locks.set` 是一次元数据变化、可撤销；`layer_json` 总写 `locks` 对象；恢复从节点读回；PSD 读写 `lspf`（`psd_document.cpp` 的 `locks_from_protect` / `protect_from_locks`）。
+- **检查**（`op_context.cpp`）：`layer_locked(c, idx, bit)` 看自己和所有上层组（`kLockAll` 覆盖其余三位）。`require_paintable` = `require_raster` + 像素锁；`require_movable` 查目标及组内每一层的位置锁；`require_unlocked` 查全部锁定。各 op 在改任何东西之前调用，失败抛 `INVALID_ARGUMENT`，事务整体回滚。
+- **锁定透明像素**（`AlphaLock`）：`Paint` 模式在 op 之前把含半透明像素的瓦片复制一份、alpha 全设 255（全不透明的瓦片和空瓶块不动），让画笔 / 填充 / 渐变按“不透明”画；`finish()` 逐块对比 op 前的瓦片指针：没变的跳过，原来空的恢复为空，其余逐像素恢复 alpha 字节，原 alpha 为 0 的像素恢复全部 4 个字节。`Restore` 模式（滤镜）不预处理，只做 `finish()`。代价只落在被锁的图层上：多一次瓦片克隆和一次逐像素扫描，都按瓦片并行。
+
+### 6.27 Alpha 通道与快速蒙版（protocol §5.15）
+
+- **存储**：`DocState::channels`（`AlphaChannel{id, name, LayerMask mask}`，和图层蒙版同样的瓦片 + 缺省值），`last_selection`（Deselect 去掉的选区，给 Reselect）。快速蒙版就是 id 为 `"Q"` 的通道，存在期间文档处于快速蒙版模式。
+- **变化追踪**：通道的改动区域借用 `mask_rects`，键为 `"#" + id`（`channel_key`，不会和图层 id 冲突），所以撤销 / 重做不用新增字段；`diff_states` 据此给出 `channel_rects` 和 `channels`，`assign_generations` 给变化的通道新代次。
+- **算子**：`channel_ops.cpp`。通道转选区用 `channel_grid`（没存的瓦片按缺省值补成整块，255 用共享的 `full_mask_tile`）再走 `apply_coverage`；绘画走图层蒙版的同一组函数（`apply_stroke_mask`、`apply_gradient_mask`、`apply_mask_lut`），入口在 `alpha_target`。
+- **日志与恢复**：`mask_records` / `persist` 把通道当作键为 `#id` 的蒙版写瓦片；记录在通道表变化时带 `channels`（id、名字、缺省值、代次）；恢复时按最后的通道表重建。
+
+### 6.28 日志检查点与压缩（SPEC-10 MUST 2）
+
+- **问题**（`editor-bench --loop journal-growth-off --size 2048 --iterations 1000`，每次一笔 60 个印点的随机笔画）：瓦片包只增不减，1,000 步后 822 MiB（活着的瓦片不到 32 MiB），WAL 3.4 MiB / 1,002 条，恢复要 1,353 ms。撤销历史本来就不恢复，所以包里只需要当前状态的瓦片。
+- **检查点**（`Kernel::checkpoint`）：一条 `kind: "checkpoint"` 记录，和文档的第一条记录同样形状（`snapshot` + 全部 `tiles` / `masks`（含通道）/ `selection`），加 `schema_version`、`revision` 和 `manifest`（瓦片数、字节数、按顺序拼接的瓦片摘要的 SHA-256）。回放遇到带 `snapshot` 的记录本来就会重置，所以恢复代码不用改。
+- **压缩**（`Journal::compact`）：新 WAL（只有检查点一行）和新瓦片包（只有活着的瓦片）先写到 `.tmp` 并 `fsync`，然后**先换 WAL、再换包**，每次 rename 后 `fsync` 目录。中途崩溃时是“新 WAL + 旧包”：旧包包含新检查点引用的全部瓦片，仍能完整恢复（`recovery_checkpoint_crash_between_renames_keeps_a_complete_journal`）。压缩后 `Document::packed` 换成活着的瓦片；之后撤销回到更早的状态时，变化的瓦片照常补写进包。
+- **触发**（`maybe_checkpoint`，每次提交 / 撤销 / 重做之后）：包 ≥ 64 MiB 且 > 3 × 活着的瓦片字节；只在包又长了 64 MiB 之后才重新统计活着的瓦片。失败只记日志，不影响这一步（这一步已经写进 WAL）。测试可用 `Kernel::set_compaction` 调低阈值。
+- **结果**（同一基准，`--loop journal-growth`）：1,000 步后包 66 MiB（峰值约 80 MiB），WAL 0.23 MiB / 64 条，恢复 11 ms。
+
 ### 6.29 图层样式渲染的性能（`editor-bench --styles`）
 
 样式效果（§6.24）在图层像素、蒙版或样式改变后整块重算。M31–M32 加了内发光、渐变叠加、斜面浮雕后，用 `editor-bench --styles`（4096² 画布上 3277² 的圆角矩形，10 线程，每项 5 次中位数）测每个效果单独和全部一起的重算时间，再用 `tools/flame-native.sh`（`sample` + inferno）对 `--loop style-all` 取火焰图找热点：
@@ -555,59 +634,165 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 正确性：186 个 Worker 测试全过（含距离变换与暴力解的逐像素比对）；页面里对带渐变叠加、内发光、斜面的图层再做整幅金样，最大差 1、差大于 1 的 0 个。
 
-### 6.28 日志检查点与压缩（SPEC-10 MUST 2）
+### 6.30 滤镜逐项（§5.11，`filter_*.cpp`）
 
-- **问题**（`editor-bench --loop journal-growth-off --size 2048 --iterations 1000`，每次一笔 60 个印点的随机笔画）：瓦片包只增不减，1,000 步后 822 MiB（活着的瓦片不到 32 MiB），WAL 3.4 MiB / 1,002 条，恢复要 1,353 ms。撤销历史本来就不恢复，所以包里只需要当前状态的瓦片。
-- **检查点**（`Kernel::checkpoint`）：一条 `kind: "checkpoint"` 记录，和文档的第一条记录同样形状（`snapshot` + 全部 `tiles` / `masks`（含通道）/ `selection`），加 `schema_version`、`revision` 和 `manifest`（瓦片数、字节数、按顺序拼接的瓦片摘要的 SHA-256）。回放遇到带 `snapshot` 的记录本来就会重置，所以恢复代码不用改。
-- **压缩**（`Journal::compact`）：新 WAL（只有检查点一行）和新瓦片包（只有活着的瓦片）先写到 `.tmp` 并 `fsync`，然后**先换 WAL、再换包**，每次 rename 后 `fsync` 目录。中途崩溃时是“新 WAL + 旧包”：旧包包含新检查点引用的全部瓦片，仍能完整恢复（`recovery_checkpoint_crash_between_renames_keeps_a_complete_journal`）。压缩后 `Document::packed` 换成活着的瓦片；之后撤销回到更早的状态时，变化的瓦片照常补写进包。
-- **触发**（`maybe_checkpoint`，每次提交 / 撤销 / 重做之后）：包 ≥ 64 MiB 且 > 3 × 活着的瓦片字节；只在包又长了 64 MiB 之后才重新统计活着的瓦片。失败只记日志，不影响这一步（这一步已经写进 WAL）。测试可用 `Kernel::set_compaction` 调低阈值。
-- **结果**（同一基准，`--loop journal-growth`）：1,000 步后包 66 MiB（峰值约 80 MiB），WAL 0.23 MiB / 64 条，恢复 11 ms。
+`FilterParams` 的字段按种类复用，含义如下（角度一律是度，从 +x 逆时针）：
 
-### 6.27 Alpha 通道与快速蒙版（protocol §5.15）
+| 种类 | 参数 | 算法 |
+|---|---|---|
+| 高斯模糊 / USM / 高反差保留 | `radius`；USM 另有 `amount`（0..5）、`threshold` | σ < 2 用精确核，σ ≥ 2 用三次方框近似（`box_plan`）；高反差保留 = 中灰 128 + 模糊去掉的细节 |
+| 方框模糊 | `radius` 取整 | 每个方向一个半径 r 的方框 |
+| 添加杂色 | `amount` 为比例（1 = 100 %），`gaussian`、`monochromatic`、`seed` | 每像素按 (x, y, 通道, seed) 做 PCG 哈希（`unit_hash` 取 24 位，正好能用 float 精确表示，和 WGSL 一致）；高斯分布用 Irwin-Hall（四个均匀数相加，只要加乘，页面预览算出同一个值）；`noise_offset` 是加到 8 位值上、钳制前的量；单色时三个通道都用通道 0；完全透明的像素原样复制 |
+| 动感模糊 | `angle`、`distance`（长度；`radius` 不用） | 两端点 (±round(d/2·cos), ∓round(d/2·sin)) 之间的 Bresenham 直线（`motion_offsets`，页面用同一张表），沿线取样的预乘平均（边缘钳制），反预乘后按高斯模糊的方式存 |
+| 最小值 / 最大值 | `radius` 取整 | 正方形 (2r+1)² 窗口；颜色只在 alpha > 0 的样本上取极值（直通色），alpha 在全部样本上取；先行后列，van Herk / Gil-Werman 滑动极值（每块的前缀与后缀极值），边缘复制 |
+| 浮雕 / 查找边缘 | 浮雕：光源 `angle`、`distance` 为高度、`amount`（1 = 100 %） | 直通 8 位色的小邻域（边缘钳制），alpha 保持；浮雕的采样偏移 `emboss_offset` = (round(h·cos a), round(−h·sin a))，朝光源方向变亮；查找边缘用 Sobel |
+| 扭曲（旋转扭曲、挤压、球面化、极坐标、波纹、波浪、锯齿波） | 作用在 `box` 上（选区包围盒，否则画布，同 Photoshop）。旋转扭曲 `angle`；挤压 / 球面化 `amount`（−1..1）；极坐标 `distance` 0 = 平面到极坐标、1 = 反向；波纹 `amount`（−2..2）与 `distance`（波长）；波浪 `distance` 波长、`amount` 振幅（px）、`angle` 类型（0 正弦、1 三角、2 方波）；锯齿波 `amount`（−1..1）、`distance` 起伏数、`angle` 样式（0 围绕中心、1 从中心向外、2 水池波纹） | 输出像素中心经 `distort_source`（与页面着色器同样的 float 公式）找到源点，双线性预乘采样、边缘重复，选区混合；平面到极坐标时源的顶行变成圆心、宽度绕成一圈 |
+| 云彩 / 分层云彩 | `seed`、`background`（0）→ `foreground`（1） | 8 个倍频的值噪声（格子 256 px 到 2 px，每层权重减半，格点间 smoothstep），`fbm_value` 归一到 0..1；fBm 集中在 0.5 附近，所以拉伸 ×2 后钳制，云才能到两种颜色；云彩覆盖整个画布（选区内），分层云彩逐通道取 \|像素 − 云\|，作用在图层像素上 |
+| 纤维 | `distance` 为差异、`threshold` 为强度（都是 1..64） | 噪声沿竖直方向按强度拉长，差异决定对比度（`fibers_value`） |
+| 马赛克 | `distance` 为格子大小，格子从画布原点开始 | 每个格子（画布内）的预乘平均；只写图层在格子里有像素的地方，经选区混合；按格子行缓存 |
+| 曝光过度 | — | 每个通道大于 127 的值取反 |
+| 晶格化 / 点状化 | `distance` 为格子大小；点状化用 `background` 填空隙 | 在抖动网格上找离像素中心最近的种子（`crystal_seed`，页面着色器一致）：晶格化取种子处的颜色（Voronoi）；点状化在 0.45 格以内取种子颜色（先合成到背景色上，使点落在不透明底上），其余是不透明背景色；作用于画布、限于选区 |
+| 模糊 / 进一步模糊 / 锐化 / 进一步锐化 / 去斑 | — | 预乘的二项式 3×3 / 5×5，边缘重复，模糊类的区域按半径外扩；锐化 = p + a(p − blur3×3)，a = 1/3（进一步锐化 a = 1），钳制；去斑 = 3×3 模糊，但亮度 Sobel 幅值 / 4 ≥ 16 的边缘处不动 |
+| 中间值 / 蒙尘与划痕 | `radius` 取整；蒙尘与划痕另有 `threshold` | 每个通道（直通色与 alpha）取 (2r+1)² 正方形的中位数（第 (n−1)/2+1 小），边缘重复，沿行滑动 256 档直方图；蒙尘与划痕只在中位数与原值相差超过阈值处替换 |
+| 扩散 / 风 | 风：`distance` 为最长条纹（风 8、大风 24），`angle` +1 从左吹（条纹向右）/ −1 从右 | 扩散（正常）：取每轴 −1..1 哈希偏移处的像素（边缘重复）；风：逐通道取本像素与上风方向 L 个像素中最亮的，每个按 k·255/(L+1) 变暗，L = round(distance·(0.5 + u/2))，u 是逐行的哈希；alpha 同样处理 |
+| 位移 | (`distance`, `threshold`) px；`angle` 为未定义区（0 透明、1 重复边缘像素、2 折回） | 画布内（选区内）每个像素取它后面 (dx, dy) 处的像素 |
+| 等高线 | `threshold` 为色阶，`angle` 为边缘（0 较低、1 较高） | 逐通道：与右边或下边的邻居跨过色阶（较低：本像素低于色阶而邻居不低于；较高相反）处为 0，其余 255；alpha 不变，边缘重复 |
+| 拼贴 | `distance` 拼贴边长 px（由参数“块数”按画布短边换算），`amount` 最大位移（拼贴的比例，参数是 %），空隙填 `background` | 从画布原点起的正方形拼贴，(i, j) 块按哈希偏移最多 `amount` 块；按行再按列，后面的块盖住前面的；没有块落到的地方是不透明背景色 |
+| 自定 | 5×5 `kernel`（行优先，中心下标 12）、`scale`、`offset` | 每个颜色通道 floor(Σ k·v / scale + offset + 0.5)，邻域是直通字节（边缘重复），钳制；alpha 不变 |
+| 平均 | — | 选区内（按覆盖率加权）或整画布的预乘平均，经选区写回 |
+| HSB/HSL | `angle` 0 = HSB、1 = HSL | 色相（0..360 → 0..255）、饱和度、亮度（HSB）或明度（HSL）分别写进 R、G、B；alpha 不变 |
 
-- **存储**：`DocState::channels`（`AlphaChannel{id, name, LayerMask mask}`，和图层蒙版同样的瓦片 + 缺省值），`last_selection`（Deselect 去掉的选区，给 Reselect）。快速蒙版就是 id 为 `"Q"` 的通道，存在期间文档处于快速蒙版模式。
-- **变化追踪**：通道的改动区域借用 `mask_rects`，键为 `"#" + id`（`channel_key`，不会和图层 id 冲突），所以撤销 / 重做不用新增字段；`diff_states` 据此给出 `channel_rects` 和 `channels`，`assign_generations` 给变化的通道新代次。
-- **算子**：`channel_ops.cpp`。通道转选区用 `channel_grid`（没存的瓦片按缺省值补成整块，255 用共享的 `full_mask_tile`）再走 `apply_coverage`；绘画走图层蒙版的同一组函数（`apply_stroke_mask`、`apply_gradient_mask`、`apply_mask_lut`），入口在 `alpha_target`。
-- **日志与恢复**：`mask_records` / `persist` 把通道当作键为 `#id` 的蒙版写瓦片；记录在通道表变化时带 `channels`（id、名字、缺省值、代次）；恢复时按最后的通道表重建。
+#### 6.30.1 逐像素骨架
 
-### 6.26 图层锁定（protocol §5.14）
+大部分滤镜的外围相同：读选区覆盖率 → 读源像素 → 按行并行 → 每个结果按覆盖率与原像素混合（`mix_straight`）→ 写回区域。`filter_internal.hpp` 把这段写成两个模板：`run_pixel_filter(raster, source, region, pool, selection, pixel)`（`pixel(x, y, orig, filtered)` 算一个像素的直通 RGBA；HSB/HSL、云彩 / 分层云彩 / 纤维、晶格化 / 点状化、拼贴、位移、扭曲在用）与 `run_window_filter(raster, region, reach, ...)`（同上，但源是外扩 `reach` 像素、边缘重复的 `PixelWindow`；浮雕 / 查找边缘、等高线、3×3 / 5×5 核、自定在用）。添加杂色（透明像素原样复制）、动感模糊与平均（另一种源窗口）、中间值与扩散 / 风（逐行状态）、最小 / 最大值与高斯一族（分带的列方向遍历）、马赛克（先算格子均值）的循环形状不同，没有套用。像素运算、顺序与混合都没变；`editor-bench --filter` 打印 46 个结果的摘要，重构前后逐字节相同。
 
-- **存储**：`Layer::locks`（`kLockTransparent | kLockPixels | kLockPosition | kLockAll` 四位，`document.hpp`）。`same_meta` 比较它，所以 `layer.locks.set` 是一次元数据变化、可撤销；`layer_json` 总写 `locks` 对象；恢复从节点读回；PSD 读写 `lspf`（`psd_document.cpp` 的 `locks_from_protect` / `protect_from_locks`）。
-- **检查**（`op_context.cpp`）：`layer_locked(c, idx, bit)` 看自己和所有上层组（`kLockAll` 覆盖其余三位）。`require_paintable` = `require_raster` + 像素锁；`require_movable` 查目标及组内每一层的位置锁；`require_unlocked` 查全部锁定。各 op 在改任何东西之前调用，失败抛 `INVALID_ARGUMENT`，事务整体回滚。
-- **锁定透明像素**（`AlphaLock`）：`Paint` 模式在 op 之前把含半透明像素的瓦片复制一份、alpha 全设 255（全不透明的瓦片和空瓶块不动），让画笔 / 填充 / 渐变按“不透明”画；`finish()` 逐块对比 op 前的瓦片指针：没变的跳过，原来空的恢复为空，其余逐像素恢复 alpha 字节，原 alpha 为 0 的像素恢复全部 4 个字节。`Restore` 模式（滤镜）不预处理，只做 `finish()`。代价只落在被锁的图层上：多一次瓦片克隆和一次逐像素扫描，都按瓦片并行。
+### 6.31 图层样式字段与效果渲染（§5.12，`layer_style.hpp`、`effects.cpp`）
 
-### 6.25 形状图层（protocol §5.13）
+字段约定：颜色是 8 位 sRGB，不透明度 0..1，尺寸是文档像素。`angle` 是光源方向（度）；`spread` / `choke` 是尺寸的百分比，在模糊之前做硬收缩；斜面的 `depth` 是百分比（1..1000）；渐变叠加的 `angle` 是从 `from` 指向的方向、`scale` 是百分比。缺省值取 Photoshop 的缺省值（`parse_style` 补齐，`style_json` 写全部效果，`parse_style(style_json(s)) == s`）。
 
-- **存储**：`Layer::shape`（`optional<ShapeSpec>`）和 `shape_version`；像素仍在 `raster` 里，由几何渲染。`same_meta` 比较有无与版本，几何每次变化（更新、平移、画布偏移、图像大小、变换）都加版本，所以页面的属性面板拿到新的 X / Y / W / H。
-- **跟随几何的地方**：`translate_layer`（整数平移像素，几何同步加 dx / dy）、`shift_anchors`（画布大小 / 裁剪，和文字锚点一起）、`image.resize`（先按原来的方法重采样，再对形状图层按比例缩放几何、`set_shape` 重画，所以边缘保持锐利）、`layer.transform`（`transform_shape`：轴对齐矩阵改几何；旋转 / 斜切或带蒙版时落到 `require_raster` 的“rasterize the shape layer first”）。`layer.merge_down` 合到形状图层上时它变成 raster；`layer.rasterize` 对形状图层去掉几何。
-- **测试**（`test_shapes.cpp`，恢复见 `test_recovery.cpp`）：矩形的 bounds 与像素、椭圆的实心中心和抗锯齿边、圆角被切掉的角；更新（结构变化、可撤销）；平移后几何与像素；×2 轴对齐变换后边界像素；旋转被拒并给出提示；像素操作被拒、栅格化后可以；图像大小 ×2 后几何与半径加倍、边缘仍是硬边；参数错误、对非形状图层 update 被拒；PSD 报告。
+各效果：
 
-### 6.24 图层样式（protocol §5.12、§6）
+- **投影**：投射形状 = 图层 + 描边（和 Photoshop 一样，描边也投影）。模糊是 `gaussian_like_blur`：每个方向三次方框（Kutskir 的 “boxes for Gauss”，宽度 w 与 w + 2 使方差相加），平面外为 0，每像素代价与尺寸无关；水平一遍 O(1)/像素，竖直一遍按 64 列一组读，使每步读一行的连续段而不是沿列跨步。按 Photoshop 的缺省“图层挖空投影”：图层自身形状下没有阴影，所以低填充或软边处不会透出。阴影像素 (x, y) 落到 (x + dx, y + dy)。
+- **描边**：外 / 内 / 居中；用到形状内、外的精确距离。形状外的环在最后一个像素上淡出；在形状的软边上，它填满图层没盖住的部分。
+- **外发光**：形状（与描边）模糊、扩展后的副本，在图层后面；相当于没有偏移、没有挖空的投影，被图层盖住。
+- **内阴影**：形状外部（1 − alpha）按 `choke` 向内收缩、模糊、按投影的方式偏移，在图层所在处取样（边上是 1、深处是 0，区域外当作 1），乘图层 alpha。
+- **内发光**：同样的“边光”不偏移（源为边缘），或取补（源为居中：中间亮、向边缘变暗），乘图层 alpha。
+- **光泽**：形状外部模糊后分别沿 `angle` 移动 +o 与 −o，两者之差（缺省取反）形成光带，限于形状内。
+- **斜面和浮雕**（平滑方法）：高度剖面来自到边缘的有向距离（内部为正），“平滑”使剖面变圆，“软化”再模糊；从 `angle` / `altitude` 打光，朝光的坡面加高光、背光的加阴影。内斜面显示在形状内，外斜面在形状外。
+- **渐变叠加 / 颜色叠加**：图层像素先经渐变叠加、再经颜色叠加着色（Photoshop 的顺序），各自按“背景不透明”处理，所以 alpha 不变。渐变与图层包围盒对齐（“与图层对齐”）；`GradientLine` 存每块栅格只算一次的部分（方向 / 半长、径向的倒半径），逐像素只算 t，页面着色器用同一公式。
+- **距离变换**：Felzenszwalb & Huttenlocher 的精确平方欧氏距离（一维下包络，双精度，避免“很远”的 1e20 相互抵消）；到形状与到外部的两张距离图一次渲染只算一次，描边、收缩、斜面共用。列方向按 16 列一条带，使每次读取整条缓存行。效果区域上的逐像素循环按块交给线程池（`each`）。
+- **缓存**：`LayerEffects` 与图层一起保存（共享、不可变），只在 `source`（瓦片指针、蒙版、样式版本、画布尺寸）不再匹配时重建，所以撤销 / 重做和无关编辑都复用它。派生栅格：投影（已偏移）、描边、填充（有渐变 / 颜色叠加时的着色像素）、外发光（图层后）、内阴影、内发光、光泽、斜面高光、斜面阴影（都在形状内）。
 
-- **派生栅格**：`render_effects` 在图层范围外扩一个边距（阴影 `size + distance`、描边 `size`）的区域上，把 alpha × 蒙版放进一个浮点平面，然后：描边用两次精确欧氏距离变换（Felzenszwalb：按列、按行各一遍一维下包络，行列分别并行）得到到形状内 / 外的距离，按 §5.12 的覆盖率写成描边栅格；阴影的投射形状 = 图层 + 描边，按 spread 硬扩张、模糊（σ = size/3，每个方向三次盒式模糊近似高斯：滑动和，每像素常数代价；竖直方向一次处理 64 列，按行连续读），平移后乘 `1 − 投射形状`（Photoshop 默认的“图层挖空投影”）；颜色叠加按瓦片克隆并重新着色。结果是普通的 `Raster`，合成、缩略级别、`layer.read` 都直接复用。
-- **缓存**：`LayerEffects::Source` 记着生成时的瓦片指针（`TilePtr`，持有引用，避免被释放的地址被复用造成误判）、蒙版网格指针与缺省值、`style_version` 和画布尺寸。`refresh_effects` 在每个事务的 op 之后、恢复之后运行：来源相同就保留共享的结果，所以撤销 / 重做、和这层无关的编辑都不重算；合并向下前也刷新一次，保证烘焙用的是本次 op 时的像素。
-- **合成程序**：样式图层输出三条 Layer 条目：阴影（`opacity × 阴影不透明度`、阴影模式、无蒙版）、像素（有颜色叠加时用填充栅格，`opacity × fill`、蒙版）、描边。回执里派生栅格的变化以 `channel: shadow / stroke / fill` 的矩形给出（新旧范围的并集）。
-- **页面**：阴影和描边作为伪图层 `<id>::shadow` / `<id>::stroke` 显示，按 `layer.read` 的 `channel` 读页；颜色叠加在 WGSL 里对图层像素做（不用填充栅格，可以保留实时笔迹预览和蒙版）。
-- **对话框预览**：`edit.commit` 的 `amend`：同标签、同来源的上一步被替换（`before` 用最初那一步的，像素 / 蒙版矩形取并集），所以 Layer Style 对话框拖动时的多次提交只留一步，Cancel 撤销这一步即可。
-- **PSD**：Fill 不再并进 opacity，读写 `iOpa`；样式不写（报告 lost），效果在合成图里。
-- **测试**（`test_styles.cpp`）：距离变换与暴力解逐点相同；外 / 内 / 居中描边的像素位置；硬投影的位置、软投影随距离单调变淡、描边也投影、挖空；50% 颜色叠加；Fill 0 只隐藏像素；改像素后效果跟随、撤销恢复；蒙版改变描边形状；缩略级别；`layer.read` 的 channel 与回执矩形；合并向下烘焙后合成差 ≤ 1；amend 三次只多一步、撤销回到原样；参数越界 / 组 / 调整图层的拒绝；PSD 往返 Fill 与 opacity。恢复测试里加了带样式和 Fill 的图层，合成逐字节相同。
-- **模糊的剖析**（4K 文档、2545×1454 的矩形图层，Layer Style 里拖投影大小；`sample` 采 worker 生成火焰图）：最初用直接卷积（`blur_weights`，抽头数 = ⌈3σ⌉，竖直方向按列跨步读），火焰图里 worker 的活跃时间几乎全在 `blur_plane` 两遍（水平 10%、竖直 13% 的总采样，其余是空闲线程），每次提交 worker 446–656 ms，十步拖动只落下 4 次提交。换成三次盒式模糊后每次提交 worker 11–33 ms（中位约 20 ms）、端到端 24–47 ms，同样的拖动落下 14 次；剩下的时间分散在模糊、缩略图和拷贝上。精度：σ = 2 / 7 / 25 时与 erf 理论曲线最大差 ≤ 3 %（`styles_shadow_blur_approximates_a_gaussian`）；整张 4K 合成 GPU 与 `composite.read` 差 1。运行时进程同期的火焰图基本是等待，没有 OS 层瓶颈。
-- **代价**：派生栅格按区域分配浮点平面，覆盖整张 8K 画布的图层加描边时峰值约为 3 个画布大小的 float 平面（按 8192² × 4 B × 3 算约 0.8 GB，未实测），没有分块计算（未做）。
+合成顺序由 `layer_style.hpp` 的 `kEffectsBelow`（投影、外发光）与 `kEffectsAbove`（光泽、内发光、内阴影、斜面阴影、斜面高光、描边）两张表给出，`composite_program` 与向下合并都按表迭代（不透明度算法各自保留：前者先 double 相乘再转 float，后者 float 相乘）；回执里派生栅格的 `channel` 名与 `layer.read` 的 `channel` 用 `kEffectChannels`（shadow、stroke、fill、glow、inner、inner_glow、satin、bevel_highlight、bevel_shadow）。
 
-### 6.23 调整图层（protocol §3、§6）
+### 6.32 调整的参数与公式（§5.7，`adjust.hpp`、`adjust.cpp`、`adjust_auto.cpp`）
 
-- **存储**：`Layer::adjust`（`optional<AdjustParams>`）和 `adjust_version`。像素网格是空的；新建时带一个 reveal-all 蒙版（与 Photoshop 一样）。`same_meta` 比较有无和 `adjust_version`（每次 `adjustment.update` 加 1），所以改设置、撤销都是 `structure: true`，页面据此重建显示程序。快照与 journal 的 `nodes` 带 `adjustment`（`adjust_json`），恢复时用 `parse_adjust` 读回。
-- **合成**：`composite_program` 给调整图层输出 `CompositeOp::Adjust`（带 `AdjustParams*`、不透明度、模式、蒙版）。`active_layers` 为每个这样的条目建一个 `AdjustMap`；`adjust_span` 对每块瓦片里 alpha > 0 的像素：累加器颜色量化到 8 位 → `AdjustMap::apply` → 以 `k = opacity × 蒙版` 按混合模式合回，目标 alpha 当作 1，所以 alpha 不变。蒙版瓦片均匀为 0 时整块跳过，均匀为 255 时不逐行读蒙版。缩略级别（`composite.read` 的 `level`）把降采样后的蒙版也接到 Adjust 条目上。
-- **为什么先量化**：`adjust.apply` 的映射定义在 8 位输入上（曲线、阈值、色调分离本来就是整数运算），先量化再映射，worker 与 WGSL 的输入一致，单个调整的差 ≤ 1。叠加时后面的调整把前面的 ±1 乘以自己的斜率：在色相饱和度上面叠一条陡的曲线（暗部斜率约 2.2），实测 960,000 像素中最大差 3（2,335 个大于 1），单独每一层都 ≤ 1。
-- **拒绝**：`require_raster` / `source_layer` 拒绝调整图层（所以 `mask.apply`、`layer.transform`、画像素的 op 都不行），蒙版通道上的 op 照常；`layer.merge_down` 遇到调整图层返回 `UNSUPPORTED`；PSD 导出不写调整图层，报告列为 lost。
-- **测试**（`test_adjust_layers.cpp`、`test_recovery.cpp`）：按协议公式直接用 `adjust_target` 逐像素算的参考（不经过 `AdjustMap` 和 `raster_ops.cpp`）对比：色阶（normal、蒙版遮住左半 + 60% + 正片叠底）、其余六种（含曲线表）、隐藏、隔离组里无效 / 穿透组里有效、缩略级别，差 ≤ 1；op：默认名字、蒙版、update 与撤销、换种类 / 对普通图层 update 被拒、参数越界、画像素 / `mask.apply` / 合并 / 载入选区被拒、复制、曲线控制点、PSD 报告；恢复：组里带蒙版的色相饱和度图层改过设置后“重启”，快照、蒙版、合成逐字节相同。
+- **字段**：曲线的 `points` 是编辑器的控制点，随图层保存但不参与计算；曝光 `exposure` 单位是档，`offset` 在线性光里相加；自然饱和度同时用 `saturation`；色彩平衡 `balance` 是阴影、中间调、高光 × （青-红、洋红-绿、黄-蓝）；黑白 `bw` 是红、黄、绿、青、蓝、洋红的百分比；照片滤镜 `photo` 是滤镜颜色与浓度（%），缺省是 Photoshop 的加温滤镜（85）25 %，“保留明度”是 `preserve_luminosity`；通道混合器 `mixer` 是每个输出通道（红、绿、蓝）的源红、绿、蓝权重与常数（%），单色时三个都用红行；可选颜色 `selective` 是每个范围（红、黄、绿、青、蓝、洋红、白、中性、黑）的青、洋红、黄、黑变化（−100..100 %），相对模式按已有油墨缩放，绝对模式直接加（线上字段名 `<范围>_<油墨>`）；替换颜色：靠近 `replace` 的像素（色彩范围的取样颜色权重，`fuzziness` 0..200）按该权重移向它的色相 / 饱和度结果（上面的色相、饱和度、明度）。
+- **曝光**：在线性光里乘 2^exposure、加 offset，再做灰度系数。
+- **自然饱和度**：先做饱和度（同色相 / 饱和度），再做自然饱和度 s·(1 + v·(1 − s))：暗淡的颜色动得最多，灰色不动。
+- **黑白**：灰 = min + (mid − min)·次色权重（最大与中间通道：黄、青或洋红）+ (max − mid)·主色权重（最大通道）；并列时红优先于绿优先于蓝。
+- **照片滤镜**：颜色乘以滤镜色，按浓度混入；保留明度时恢复 HSL 明度（和色彩平衡一样）。
+- **色彩平衡**：每通道的偏移按像素的 8 位 HSL 明度 `l8` = round((max + min)/2)，用 GIMP 的阴影 / 中间调 / 高光蒙版（`color_balance_shift`）。
+- **可选颜色**：颜色属于各范围的程度：色相范围按主通道与次大通道之差（红 / 绿 / 蓝）或中间通道与最弱通道之差（青 / 洋红 / 黄），白、黑、中性按亮度（白 = (min − 0.5)·2，黑 = (0.5 − max)·2，中性 = 1 − (\|max − 0.5\| + \|min − 0.5\|)）；并列时先红后绿。页面着色器算同样的值。
+- **`AdjustMap`**（调整图层）：在 8 位颜色上求值；逐通道的种类（反相、色阶、曲线、亮度对比度、色调分离）建一次 256 项表，其余逐像素算。
+- **自动色调 / 自动对比度 / 自动颜色 / 色调均化**：从选中的、不透明的像素的直方图（每 16 行一块，最后相加）建每通道表。裁剪点是低于 / 高于它的像素占 `clip` 的位置（Photoshop 缺省 0.1 %）。自动对比度三个通道共用一个黑白点（保持色彩平衡）；自动色调每个通道单独拉伸；自动颜色另外中和中间调：每个通道一个灰度系数，把拉伸后的均值移到三个通道均值的平均；色调均化用所有通道的累积直方图作表，使亮度均匀分布。
+
+### 6.33 笔刷工具（§5，`brush*.cpp`、`paint_ops.cpp`）
+
+- **笔尖形状**：Photoshop 的角度与圆度：椭圆的长轴在 `angle` 度（从 +x 逆时针），短轴是长轴的 `roundness` 倍；`TipShape` 是笔尖坐标系（u 沿长轴，v 沿短轴并乘 1/roundness）。
+- **仿制图章**：`source` 是从被画像素回到它所复制像素的偏移；从图层在这一笔之前的样子取 (x − clone_dx, y − clone_dy)，源像素按笔刷覆盖率 × 它的 alpha 合成。
+- **历史记录画笔**：把 `source`（某一历史步时的图层，由 op 解析，不来自参数）当作无偏移的仿制来画。
+- **修复画笔**：先像仿制一样，再把复制来的纹理融进目标的颜色：在笔画的包围盒外加一圈像素上，d = 目标 − 源 在笔画外保持，在笔画内求调和（红黑 SOR；内部从边界差的均值开始迭代），于是源的纹理在笔画边缘取到目标的颜色；f = 源 + d 按覆盖率混入，alpha 跟随源（同仿制）。
+- **污点修复画笔**：worker 自己选源（Photoshop 的“近似匹配”）：在离笔画 1.5 倍笔刷大小的 8 个方向里，选平移后的环（包围盒外一像素的边）与目标的环最接近、且平移后的盒仍在画布内的偏移。
+- **减淡 / 加深 / 海绵**：改变色调而不是上色；`opacity` 是曝光度，`range` 是作用的色调；作用于直通色，alpha 不变（对应 WGSL 的 toneStroke）。
+- **模糊 / 锐化**：把笔画前图层的模糊或锐化副本混入；源是预乘色上的 5×5 二项式模糊（每个方向 (1 4 6 4 1)/16，边缘重复）；模糊按覆盖率混入模糊色，锐化混入 o + (o − blur) 并钳制到合法的预乘色；`opacity` 是强度。
+- **涂抹**：印点按顺序进行，沿笔画拖动颜色；`opacity` 是强度，`finger`（手指绘画）时先装上 `color`。每个印点拥有从 (floor(cx) − R, floor(cy) − R) 起的包围盒，R = ceil(r) + 1；同样大小的预乘浮点缓冲按盒内偏移索引。对每个印点、画布与笔画 clip 内的每个像素：accum = accum·S + c·(1 − S)（c 是当前像素），然后像素变成 c + (accum − c)·覆盖率，量化成 8 位直通 alpha。缓冲开始时是第一个印点区域里的像素（其余为 0），手指绘画时是 `color`。实现上先占有盒内的瓦片，各行再并行（每个像素有自己的缓冲项），最后统一收尾瓦片。
+- **背景橡皮擦**：印点按顺序；每个印点从笔画前的图层取中心下的颜色（每个印点，或 `sampling: "once"` 时只取第一个），擦除笔刷内颜色在 `tolerance`（逐通道）以内的像素——与中心经匹配像素连通的（`limits: "contiguous"`），或全部（`"discontiguous"`）——按笔刷覆盖率：alpha *= 1 − 覆盖率；`protect`（一个颜色）保护与它相差在容差内的像素。
+- **魔术橡皮擦**：`fill.flood` 从 (x, y) 会填的区域，按 `opacity` 擦除（alpha·(1 − k)，颜色保留）；消除锯齿时用区域覆盖率的 3×3 平均柔化边缘；受选区限制。
+- **填充 > 图案**：图案瓦片（二进制 RGBA，w × h）从画布原点平铺（`tile_pattern`），按 `opacity` 以正常模式合成到图层上，有选区时经过选区。
+- **编辑 > 描边**：沿选区边缘的一条带（`selection_stroke`：内部、居中或外部，位置 0、1、2，覆盖率乘 `opacity`），以颜色画到图层上。
+
+### 6.34 路径（§5.16，`path.hpp`、`path.cpp`、`path_ops.cpp`）
+
+- **表示**：子路径是三次贝塞尔锚点 `[x, y, in_x, in_y, out_x, out_y]`（文档像素），以校验过的 JSON 保存（`parse_subpaths` 校验并规范化）。
+- **展平**：每段三次曲线约每 4 px 控制多边形一段，1..64 段；闭合子路径不重复首点。
+- **围出的区域**（`path_area`）：每个有三个以上点的子路径按多边形填充（开放的当作闭合）再合并，即 Photoshop 的“合并形状”。“用前景色填充路径”填的是路径区域，不是选区；“将路径作为选区载入”（Cmd-Enter）把这个区域按模式组合进选区。
+- **选区生成工作路径**（`trace_selection`）：覆盖率 ≥ 50 % 为内部（读的时候外加一圈空像素）；沿像素边的有向边界边（内部在右侧，屏幕坐标下顺时针）按起点角索引成环，两个对角像素共享的角上向右转（使区域分开）。每个环：转角大于 60°（以 4 px 弦测量）的点保持为精确角点；角点之间的阶梯用两遍 [1 2 1] 滤波平滑（角点不动）再拟合；没有角点的平滑闭合形状从顶边中点开始分四段，所以椭圆在四个极值处得到 Photoshop 的 4 个锚点。拟合按 Schneider（“An Algorithm for Automatically Fitting Digitized Curves”，Graphics Gems 1990）：两端切线固定、最小二乘求手柄长度、牛顿法重参数化，在误差最大的点用中心切线（取几个像素外的邻点，阶梯有噪声）分割，误差限 `tolerance` px；几乎是直线的段变成直线（手柄落在锚点上）。锚点 i 是第 i 段的起点，手柄是相邻的控制点。
+- **钢笔工具**：`path.set` 新建路径（缺省名 “Work Path”）或替换几何。
+- **PSD**：路径写成 Adobe 路径资源（26 字节记录：填充规则记录、初始填充规则 0，然后每个子路径一条长度记录和它的结点，每点 (y, x) 是相对画布高 / 宽的 8.24 定点数）；两个手柄方向相反时记为“链接”（平滑）。
+
+### 6.35 选区算子补充（§5.6，`selection_ops.cpp`、`selection_modify.cpp`）
+
+- **扩大选取 / 选取相似**：颜色与选区里某个颜色（覆盖率 ≥ 128）逐通道相差在 `tolerance` 内（同魔棒）、且 alpha 在选区 alpha 范围的容差内的像素加入选区——相邻的（4 连通，扩大选取）或全部（选取相似）。选中的颜色记在 256³ 的位图里，再沿蓝、绿、红三轴各做一次按容差的最大值滤波（另两轴固定，沿该轴用滑动计数）；只有沿第 0 轴时不同的外层值写不同的字，其余轴用原子或。
+- **快速选择**：刷过的像素是种子；种子颜色在 16³ 网格里外扩一格作为颜色模型；区域从种子 4 连通向外漫，经过颜色格在模型里、且边缘强度（Sobel / 4，取最强通道）低于 48 的像素。4096² 以内在整个画布上做，更大时在笔画包围盒外扩 max(4 × 笔刷大小, 2048) 的范围内。结果加到选区（或减去、或替换）。
+- **色彩范围**（`ColorRangeSpec`）：靠近取样颜色（`range == Sampled` 时的 `colors`，`fuzziness` 0..200）或位于某个色调范围的像素的软覆盖率，取自图层（给了合成时取自合成）。
+- **修改 > 扩展 / 收缩 / 边界 / 平滑**：距离是从选区 50 % 边缘起的精确欧氏距离（与图层样式同一变换）；画布外视为选区按边缘延续（“应用画布边界的效果”关闭）。平滑：(2r+1)² 邻域中过半选中则选中（Photoshop 的平滑）。结果为空时返回没有选区。
+- **重新选择**：恢复上一次“取消选择”去掉的选区（`last_selection`）。
+- **存储 / 载入选区、快速蒙版**：存储选区新建通道，或把选区组合进已有通道；缺省名是第一个未被占用的 “Alpha N”。载入选区（以及 Cmd-单击通道缩略图）。快速蒙版：选区变成临时通道（白 = 选中，没有选区 = 全部），绘画 op 用 `channel: "alpha"` 编辑它，退出时变回选区。
+
+### 6.36 文档模型字段、锁与错误处理
+
+- **`Layer`**：`adjust` 是调整图层（没有像素，调整下面的内容）；`fill` 是填充不透明度（缩放像素但不缩放效果）；`style` / `effects`（由像素 + 蒙版 + 样式经 `refresh_effects` 派生）；`shape` 是形状图层（像素由几何渲染）；`fill_layer` 是填充图层（像素覆盖画布，由规格渲染；平移时只有蒙版移动）；`locks` 是 `kLock*` 位；`clipped` 是剪贴蒙版（只画在下面的基底——最近的未剪贴同级图层——有像素的地方）。组自身的栅格是空的，包围盒取内容的包围盒。
+- **Alpha 通道**：8 位覆盖率，白 = 选中，和图层蒙版一样存（瓦片 + 未存瓦片的值）。快速蒙版期间就是 id 为 `kQuickMaskId` 的通道。通道在 `PixelRects` 与 journal 蒙版记录里的键是 `"#" + id`（`channel_key`），不会与图层 id 冲突。`DocState::paths` 按路径面板的顺序。
+- **回执**：`Affected::channels` 表示通道列表、名字或通道像素变化；`paths` 表示路径的增删、改名或改形；`effect_rects` 是变化的派生栅格（图层 id、通道名、矩形），取新旧两个版本里每个通道所在范围的并集，使页面也丢掉移走的部分。
+- **历史步**：`history_state(doc, step)`：第 0 步是打开时的快照，第 n 步是第 n 条历史之后；超过游标 → `INVALID_ARGUMENT`。`layer.read` 带 `step` 时读那一步的图层（历史记录画笔的源）；那时不存在的图层或画布不同时读成透明。
+- **锁**（protocol §5.14）：`layer_locked` 看自己的锁位和所在组的锁位（锁住的组锁住内容）；`require_paintable` = `require_raster` + 像素锁；`require_movable` 查位置锁（自身，或组内任一图层），用于平移与变换；`require_unlocked` 查全部锁定，用于不透明度、混合模式、填充、样式和蒙版编辑。`AlphaLock`（锁定透明像素）：Paint 模式先把图层半透明的瓦片变成不透明，使 op 的 source-over 恰好得到 source-atop 的颜色，`finish()` 恢复原 alpha（alpha 为 0 处恢复整个原像素）；Restore 模式（滤镜）在真实像素上运行，`finish()` 只恢复 alpha；没有锁时什么都不做。`finish()` 做可能抛异常的线程池工作，所以保持显式调用：`with_alpha_lock(c, idx, mode, fn)` 在加锁与 `finish()` 之间运行 `fn` 并返回它的矩形；`AlphaLock` 不可复制。
+- **worker 的错误处理**：`Service::handle` 是 `noexcept`：真正的处理在 `respond()` 里，任何漏出来的异常（包括在 catch 里构造错误体时的 `bad_alloc`）都换成预先构造的 `kFallbackFrame`（`INTERNAL_ERROR`，`request_id` 为 null）；连复制这个字符串都失败时用构造时备好的副本。`main.cpp` 的 `ReaderThread` 拥有帧队列和读线程，析构时请读线程停止并 join，只有 stdout 断开时才 `abandon()`（分离）；读线程的循环整体包在 catch-all 里，出错时以 `IoError` 结束队列。
+
+### 6.37 几何 op 补充（`geometry_ops.cpp`、`rotate.cpp`、`transform.cpp`）
+
+- **路径与通道跟随画布**：每个路径锚点和手柄都经过同一映射（像素怎么动，路径就怎么动）；alpha 通道和选区按各自的缺省值映射到新画布。
+- **图像旋转**（§5.19）：每个图层、蒙版、通道、选区和路径无损地旋转或翻转；形状保留（仍轴对齐的）几何；文字图层像图像大小一样栅格化。`rotated_size` / `rotate_point`（像素边在整数上）/ `rotate_rect` 给出新尺寸与位置；`rotate_mask` 的缺失瓦片读作缺省值。
+- **形状图层的变换**：沿轴平移或缩放保留几何并重画；其余（旋转、切变，或还有蒙版要变换）需要先栅格化。
+- **矩阵**：`layer.transform` 与 `selection.transform` 的 `matrix: [a, b, c, d, e, f]`；9 个数时是行优先的透视映射 x' = (m0 x + m1 y + m2)/(m6 x + m7 y + m8)，y' = (m3 x + m4 y + m5)/(同)，只能用于整个图层（及其蒙版）。
+- **变换选区**：选区按矩阵重采样（外面为 0），像素不动。
+- **带选区的自由变换**：只有选中的像素移动：先提起（alpha × 覆盖率），洞按 `pixels.move` 的方式清除或填充，提起的像素重采样后合成回去，选区跟着变；整像素平移就是 `pixels.move`，逐位相同。
+- **透视变换**：每个像素的源点经 `hinv` 计算；源点在地平线之后（w ≤ 0）时不画；保持齐次比例在被画的一侧为正。每个 64×64 块按块中心处逆映射的局部雅可比放宽滤波器（和 `invert_affine` 对整层做的一样），块的足迹太大无法缓冲时（靠近地平线）直接采样；源跨过地平线时目标区域取整个画布。蒙版的透视变换用双线性（Nearest 时最近邻），源外与地平线之后取缺省值。
+
+### 6.38 剪贴组、合并与图层 op 补充（`layer_tree.cpp`、`composite.cpp`、`layer_*_ops.cpp`）
+
+- **剪贴组**（§6.3）：一个未剪贴的基底和紧挨在它上面的剪贴同级图层，作为一个隔离组合成，组带基底的模式与不透明度；基底在组内按正常、100 % 画，剪贴图层按 source-atop 画（像组到此为止是不透明的那样混合，再还给它自己的 alpha）。组不能被剪贴；隐藏的基底隐藏它的剪贴图层。程序生成时剪贴组的开始放在同处开始的所有组之内、包住基底自己的组。组蒙版按像素缩放组的结果（剪贴基底的也一样）。
+- **调整图层的合成**（§6）：到此为止合成的颜色量化到 8 位，经过调整，再按图层模式、覆盖率 k = 不透明度 × 蒙版、背景视为不透明地混回去，所以 alpha 不变、透明像素保持透明。组结束时：结果按组的不透明度 × 蒙版放到背景上（隔离：用组的模式混合；穿透：与背景按比例混合）。
+- **向下合并**：上层的效果被烘焙进去（阴影、着色后的像素、描边），所以合并前在本 op 里刷新效果，使它们反映此刻的像素而不是事务开始时的。剪贴图层合并进它的基底时应用剪贴：按不透明的基底合并，再恢复基底自己的 alpha（基底之外没有内容，边缘保持它的覆盖率）。
+- **合并图层 / 合并可见 / 拼合图像**：目标（最上面的）与 `with` 里的图层单独合成在透明（或 `background`）上，变成目标位置上的一个栅格图层，其余图层删除；选中的组连同内容一起。**合并组**（只有一个组）：子图层单独合成，组的不透明度、混合模式、蒙版留在结果上，外观不变。
+- **新建调整图层**：和 Photoshop 一样带一个显示全部的蒙版，以便把调整画掉。
+- **通过拷贝 / 剪切的图层**：选区下目标的像素（alpha × 覆盖率）放到紧挨其上的新图层；剪切同时从目标去掉它们（清除，或像背景上的 `pixels.move` 那样按覆盖率合成 `fill`）；没有选区时拷贝全部像素。
+- **平移**：组没有像素，但组的蒙版随内容移动。
+- **图层样式**：替换整个样式（null 去掉）；组与调整图层没有像素，不能派生效果。**锁按钮**：替换全部四个锁（缺的字段为不锁）。
+- **编辑 > 渐隐**（§5.15）：第 `step` 步留下的图层，向那一步之前的状态渐隐：正常模式是按 `opacity` 的预乘混合；其他模式是这一步的结果按 `opacity` 混合在之前的像素上。
+- **编组**（选中多个图层）：其余图层按原堆叠顺序加入目标下面的新组；在另一个选中图层里面的随它移动。
+- **新建填充图层**：覆盖画布的填充图层；有选区时从选区得到蒙版（同 Photoshop）。渐变跨整个画布（Photoshop 的渐变填充与覆盖画布的图层对齐），公式同渐变叠加；`FillLayerSpec::gradient` 的 `enabled`、`opacity`、`mode` 不用。
+- **编辑 > 粘贴**：新栅格图层，在 `rect` 处放二进制像素（页面剪贴板，直通 RGBA8），放置规则同 `layer.create`。
+- **复制文档**（图像 > 复制，§4）：新文档带源文档当前的状态（图层、蒙版、样式、通道、路径和选区；瓦片写时复制共享），历史独立。
+
+### 6.39 持久化顺序与历史（`journal.cpp`、`kernel_persist.cpp`、`kernel_history.cpp`、`recovery.cpp`）
+
+- **检查点的写入顺序**：新 WAL 与新瓦片包都先写成临时文件并 `fsync`，再**先**改名 WAL：中途崩溃留下的是“新 WAL + 旧包”，旧包含有新 WAL 引用的每块瓦片，所以恢复看到的是旧的或新的 journal，不会混合。临时文件由 `TempFile` 持有：任何一步失败都会删除没有提交的临时文件；包的改名失败时删除新包，保留旧包（仍完整）。
+- **检查点的内容**：一条记录装下整个当前状态（和文档的第一条记录一样）加清单，瓦片包只含活着的瓦片。**触发**：一步之后，包超过 `compact_min_` 且大于活瓦片的 `compact_ratio_` 倍；活瓦片大小只在包又长了 `compact_min_` 之后重算（`compact_checked`）。检查点只是优化：失败时这一步已经写进 journal。
+- **记录**：`Kernel::step_record` 生成 commit 与 undo / redo 共用的 WAL 记录（ids、revision、时间、瓦片摘要、画布、选区、蒙版、通道、路径、节点），commit 另带 `transaction`；`Json` 的键按字典序保存，所以记录逐字节不变。
+- **amend**（对话框通过多次提交预览）：上一步标签与来源相同时这一步替换它，一次撤销就回到第一次预览之前的状态；revision 仍然前进。被替换的步要在撤销 / 重做时报告两步的变化（矩形取并集）。
+- **恢复与改名**：恢复出的文档先放进文档表，再把 journal 改名为新 id；改名失败时从文档表中去掉。`Journal::rename` 检查瓦片包的改名：包不存在没关系，其他失败把 WAL 改回旧名并报 `INTERNAL_ERROR`，使旧 journal 仍可恢复（以前忽略这个错误时，新 id 的 WAL 引用的瓦片留在旧包里，下一次检查点跳过它们，下一次恢复报告瓦片缺失）。回放、建索引和还原在 `restore_journal` 里完成，WAL 与包的映射在它返回时释放，然后才截断。
+- **导出**：PSD / PNG 导出通过 `OutputAsset`：构造时打开输出资产，`close()` 提交，没提交就析构时释放并吞掉释放的错误，所以页面看到的总是使导出停止的那个错误。
+
+### 6.40 PSD 细节（`psd_codec.hpp`、`psd_read.cpp`、`psd_write.cpp`、`psd_document.cpp`）
+
+- **`lspf`**：位 0 透明、1 像素、2 位置、31 全部（对应四种图层锁）；导出时 `protect` 不为 0 才写 `lspf` 块，填充不透明度低于 255 才写 `iOpa` 块。
+- **图像资源块**：`'8BIM'`、id、Pascal 名、数据；路径是 id 2000..2997。
+- **Alpha 通道**：名字来自资源 1045（Unicode）或 1006（Pascal），平面（w × h 字节）来自图像数据最后的几个通道。Photoshop 给颜色通道之后的每个通道命名，合并透明度排第一（“Transparency”），其余是 alpha 通道。导出时 alpha 通道跟在合成图的四个通道之后，由 1006 / 1045 命名（名字以 NUL 结尾），资源 1053（alpha 标识）里 0 标记合并透明度，和 Photoshop 写的一样。
+- **蒙版**：图层或组的蒙版写成记录的蒙版通道；读入后路径和 alpha 通道一起导入文档（不能解析的路径记为 degraded）。
+
+### 6.41 其它算子说明
+
+- **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。
+- **形状图层**（§5.13）：矩形、圆角矩形或椭圆（文档像素），单色填充；圆角半径钳制到短边的一半；像素是填充色、抗锯齿覆盖率作为 alpha（矩形对齐整像素，同 Photoshop 的缺省）。
+- **合成条目**（`composite.hpp`）：`Layer` 合成一个栅格；`Begin` / `End` 括起一个组；`Adjust` 对到此为止合成的全部内容应用调整图层；`atop` 标记剪贴图层的条目。
 
 ## 7. 测量
 
 **共同条件**（下面各小节只写与此不同的部分）：
 
 - 机器：Apple M4（4 性能核 + 6 能效核，共 10 核），Apple clang 21.0.0，Release `-O2`；macOS 26.5（§7–§7.3）/ 26.5.2（§7.4–§7.6）。同机始终有其他会话（编译等），负载按小节注明。
-- 被测对象：`editor-bench` 进程内调用（`editor_core` 算子与 `editor_service` 的 `Service::handle`，含 JSON 解析 / 序列化、journal 哈希与 `fsync`），**不经过管道，也不是 `acdev` 运行时里的 Worker**，没有运行时二进制、也没有 Backend 的 Bun/Node 参与（唯一例外是 §7 的“经真实进程与管道”表）。`worker_ms` 与外部墙钟只差 JSON 序列化后的几微秒，表中不重复列。
+- 被测对象：`editor-bench` 进程内调用（`editor_ops` 等库里的算子与 `editor_service` 的 `Service::handle`，含 JSON 解析 / 序列化、journal 哈希与 `fsync`），**不经过管道，也不是 `acdev` 运行时里的 Worker**，没有运行时二进制、也没有 Backend 的 Bun/Node 参与（唯一例外是 §7 的“经真实进程与管道”表）。`worker_ms` 与外部墙钟只差 JSON 序列化后的几微秒，表中不重复列。
 - 统计：除另注外，10 线程 3 轮 × 15 次，表中是 3 轮中位数的中位数与 3 轮里的最小单次；`edit.commit` 含 journal（新瓦片 SHA-256 + `fsync`）、回执与快照。
 - 共用场景：“照片类”图像 = 程序生成（渐变 + 正弦纹理 + ±4 噪声）；“照片层”= 它用 `write_pixels` 写入（每块瓦片单独一份，全不透明）；“羽化椭圆”= §7.4 的椭圆 `200,150 3600×2700` 羽化 40（192 块里 40 块空、85 块全 255、67 块边缘逐像素 k）。
 
@@ -1058,16 +1243,16 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 - 自由变换的“直接模式”（bicubic 缩小到约 1/180、bilinear 约 1/360 以下，单个目标像素的源足迹超过 2¹⁹ 像素）逐抽头读瓦片，没有优化：最坏每个目标像素要读整个图层。
 - 图像大小与非对齐的画布大小会给每个非均匀图层分配一整套新瓦片（无法与旧状态共享），它们和旧网格一起留在历史里：4096² 照片层每做一次约多 64–100 MiB；没有按内存预算检查或裁剪。
 - 历史条数不设上限，内存随“改过的瓦片”增长（COW 只存变化的瓦片；4096² 上一笔 2000 印点约 48 块 = 12 MiB）。没有按内存预算裁剪历史。
-- PSD：未知的附加信息块不回写（STD-021 的“未知块往返”）；不导出 PSB（超过 4 GiB 的图层数据会被拒绝，画布上限 16384² 时实际碰不到）；读入时一个图层整块解码在内存里（8192² 图层约 256 MiB 临时内存）；CMYK、Lab、索引色、32 位不支持。
-- journal 没有检查点和压缩：恢复时从头重放所有记录，pack 里每个改过的瓦片版本都会留下（protocol §7）。撤销历史不恢复。`fsync` 在 macOS 上不等于落到盘片（需要 `F_FULLFSYNC`，慢一个数量级），这里按协议用 `fsync`。
+- PSD：未知的附加信息块不回写（STD-021 的“未知块往返”）；不导出 PSB（超过 4 GiB 的图层数据以 `UNSUPPORTED` 拒绝，画布上限 16384² 时实际碰不到）；读入时一个图层整块解码在内存里（8192² 图层约 256 MiB 临时内存）；CMYK、Lab、索引色、32 位不支持。
+- journal：检查点与压缩已有（§6.28），但撤销历史不恢复。`fsync` 在 macOS 上不等于落到盘片（需要 `F_FULLFSYNC`，慢一个数量级），这里按协议用 `fsync`。
 - `deadline_ms` 只在开始执行前检查；执行中的操作不可中断，`job.cancel` 恒返回 `false`。
-- 只有 `raster` 与 `text` 图层；没有组、调整层。文字图层的像素全部由页面渲染，Worker 不排版、不检查像素与 `text` 是否一致。`parent_id` 恒为 `null`。蒙版只有图层蒙版：没有矢量蒙版、剪贴蒙版、蒙版的“链接”开关（`layer.translate` / `layer.transform` 总是带着蒙版，`pixels.move` 总是不动蒙版）、蒙版属性面板的浓度 / 羽化。
+- 图层种类：栅格、文字、组（§6.22）、调整图层（§6.23）、形状（§6.25）、填充图层（§6.38）；剪贴蒙版（§6.38）。没有智能对象、矢量蒙版、蒙版的“链接”开关（`layer.translate` / `layer.transform` 总是带着蒙版，`pixels.move` 总是不动蒙版）、蒙版属性面板的浓度 / 羽化。文字图层的像素全部由页面渲染，Worker 不排版、不检查像素与 `text` 是否一致。
 - 色彩：只有 sRGB 编码值上的合成（`blend_space: srgb-nonlinear`），不做色彩管理；打开 PNG 时忽略嵌入的 ICC / gAMA。
 - 单进程单会话：`session_id` 只回显，不区分会话；文档只存在内存里。
 - 资产：只有 POSIX 实现（`pwrite` / `mmap` / `statvfs`），Windows 未写。导出先在内存里生成整份编码结果再写成资产（峰值见 §7.7）；JPEG 解码 / 编码都是 stb 单线程，没有 EXIF 方向、CMYK、色彩配置；PNG 解码单线程（标准 PNG 只有一条 deflate 流）。
 - 没有 SIMD 手写内核：向量化依赖 clang 自动向量化（已用编译器报告核对过笔刷内层与合成内层确实是 4 路 NEON）。
 - `-ffp-contract=off` 依赖 clang/gcc 语义；换编译器需要重新核对 golden 测试。
-- 调整：色相饱和度与去色逐像素做浮点运算，没有“相同输入像素 → 输出”的记忆化（大片纯色区域也逐像素算）；其余 kind 是查表（§6.12）。没有 Photoshop 的调整图层（非破坏）、按色彩范围的色相饱和度（“编辑：红色”等）、Levels 的分通道（R/G/B 各自）设置，也没有色彩平衡等其他调整。
+- 调整：色相饱和度、去色以及跨通道的种类（§6.32）逐像素做浮点运算，没有“相同输入像素 → 输出”的记忆化（大片纯色区域也逐像素算）；逐通道的种类是查表（§6.12）。没有按色彩范围的色相饱和度（“编辑：红色”等）与 Levels 的分通道（R/G/B 各自）设置。
 - 图层蒙版：最坏情况（16384² 全部逐像素不同）一个蒙版约 256 MiB，每条改过它的历史各存改过的瓦片；没有按内存预算检查。蒙版跟随 `layer.transform` 是 double 逐像素、未向量化（4000×3000 全部存储的蒙版 bicubic 约 56 ms）；`image.resize` 的蒙版用收集式横向缓冲，极端缩小（16384 → 256）时每个任务约 16 MB 临时内存。蒙版只在合成时生效，`selection.from_alpha`、魔棒的 `sample: "layer"`、缩略图（`channel: "pixels"`）都只看图层像素。
 - `pixels.move`：逐像素标量计算，没有“完全选中且不带 fill”的整块拷贝捷径；也没有 Photoshop 的“浮动选区”状态（每次 `pixels.move` 都立即合成进图层，连续拖动由页面只在松手时提交一次）。
 - 选区：最坏情况（16384² 全画布都是非均匀的羽化边缘）一个选区约 256 MiB，每条改变选区的历史各一份（没变的瓦片共享）；没有按内存预算检查。魔棒与油漆桶一样，`Mixed` 瓦片各占 64 KiB 临时状态。`canvas.resize` / `image.resize` 直接丢掉选区（协议 v1 如此，Photoshop 会保留并变换）。羽化半径上限 250（核 751 抽头），大半径时每块瓦片的横向结果要重算约 4 次。多边形每 32 行一段都要扫一遍全部边，点数极多（10⁵ 以上）的套索没有优化。
@@ -1076,7 +1261,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 
 `ctest --test-dir native/build`：
 
-- `unit`（`editor_tests`，122 个用例；里程碑 8 新增 `test_assets.cpp`：流式 PNG 与 stb 逐字节一致（18 种格式组合）、截断 / 损坏输入、JPEG 往返、资产乱序分块 / 校验失败 / 重复块 / 缺块 / 摘要清单 / 租约过期 / 预算、经服务层的上传 → 打开 → 置入 → 导出 → 分段读回）
+- `unit`（`editor_tests`，240 个用例；里程碑 8 新增 `test_assets.cpp`：流式 PNG 与 stb 逐字节一致（18 种格式组合）、截断 / 损坏输入、JPEG 往返、资产乱序分块 / 校验失败 / 重复块 / 缺块 / 摘要清单 / 租约过期 / 预算、经服务层的上传 → 打开 → 置入 → 导出 → 分段读回）
   - 笔刷 golden：单印点 `(10.5, 10.5)`、size 20（r = 10）、红色画在透明层上，`A = S`、颜色保持 255：
     - hardness 0（inner 0）：d = 0 → 255；d = 0.2 → `1-0.2²(3-0.4) = 0.896` → 228；d = 0.5 → 0.5 → 128；d = 0.8 → 0.104 → 27；d = 1 → 不动。
     - hardness 0.5（inner 0.5，印点 `(11, 10.5)`）：d = 0.25 → 255；d = 0.55 → t = 0.1 → 0.972 → 248；d = 0.75 → t = 0.5 → 128。
@@ -1101,7 +1286,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
     - 5 种锚点（四角 + 居中）300×200 → 400×261：快照尺寸、`structure: true`、两层都是整画布 rect、generation 增加、上层 bounds 恰好平移 `(dx, dy)`、底层暴露区是 `fill`、上层暴露区透明、原内容位置正确。
     - 300² → 812² 居中（偏移 256，对齐）：瓦片指针与提交前相同；再缩到 101×51（偏移 -355/-380，裁剪）；连续两次 undo 依次恢复 812² 与 300²（尺寸、`layer.read`、`composite.read` 逐字节、bounds 相同、generation 增大，回执 rects 是被恢复状态的画布），两次 redo 逐字节重现；journal 9 行，尺寸变化的 commit / undo / redo 带 `canvas`，对齐扩展里上层只记 1 块非空瓦片。
     - 原子性：`image.resize` + 不存在的图层 → `NOT_FOUND`；`canvas.resize` + 非法颜色 → `INVALID_ARGUMENT`；尺寸 0、16385（`OUT_OF_BUDGET`）、未知 resample、锚点 0.25、缺锚点；以上都不改尺寸、像素、revision、journal。一个事务里 `image.resize`（bicubic 缩一半）→ `canvas.resize`（左上、带 fill）→ 在新画布坐标里 `fill.apply`：bounds（含 bicubic 对角的 alpha 1 像素）、像素、rects 正确；undo 逐字节恢复 600×400，redo 逐字节重现；尺寸不变的两个 op 经 `edit.validate` 各给一条 warning。
-    - `capabilities.list` 共 36 个 op（含 `canvas.crop`、`text.create`、`text.update`、`layer.rasterize`）。
+    - `capabilities.list` 共 78 个 op（op 表见 `src/document/ops/*_ops.cpp`）。
     - `layer.transform`：单位矩阵 → rect 为空、像素与 generation 不变；`[1,0,0,1,37,-12]` 与 `layer.translate` 37/-12 逐字节相同、rect 相同；奇异矩阵、5 个元素、未知 resample、目标不存在 → 错误，且第二个 op 奇异时第一个 op 也不生效；旋转 15° bicubic：`structure: false`、rect = 旧 bounds ∪ 新 bounds、generation 增加；undo 逐字节恢复图层与合成、redo 逐字节重现；journal 行数。
   - 文字图层（`test_text.cpp`）：`text.create` 的像素逐字节等于二进制放在 rect 处、其余透明，快照 `kind: "text"` 与 `text` 原样；部分在画布外时裁剪、完全在外 → warning；二进制长度不对、负宽、每个字段缺失或类型 / 取值错误、非文字图层上的 `text.update` / `layer.rasterize` → `INVALID_ARGUMENT`，不存在的图层 → `NOT_FOUND`，且都不改 revision；`text.update` 的 rect = 旧 ∪ 新、相同内容的更新仍 `structure: true`、undo/redo 逐字节恢复像素与 `text`、journal 行数；7 种像素 op（含整数平移的 `layer.transform`）、`pixels.move`、`mask.apply` 被拒绝且消息含 `rasterize the type layer first`，蒙版通道的 stroke / fill / adjust、`mask.add` / `mask.enable`、不透明度、`selection.from_alpha` 照常；`layer.rasterize` 像素不变、rects 为空、之后可清除、undo 回到文字；复制仍是文字、平移移动锚点与 bounds、合并下来结果是 raster、undo 恢复；浮点锚点平移；`canvas.resize`（右 / 中锚点）与 `canvas.crop` 移动锚点、undo 恢复；`image.resize` 栅格化、undo 恢复；两个 `text.create` 用多二进制容器（`binary_index` 交叉）。
   - 自由变换（`test_transform.cpp`）：

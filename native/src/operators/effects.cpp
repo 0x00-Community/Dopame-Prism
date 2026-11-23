@@ -14,9 +14,6 @@ namespace {
 constexpr float kFar = 1e20f;
 constexpr double kPi = 3.14159265358979323846;
 
-// One row or column of the squared distance transform (Felzenszwalb & Huttenlocher):
-// d[q] = min_p (q - p)^2 + f[p], via the lower envelope of parabolas. Double
-// precision so "far" values (1e20) do not cancel.
 void edt_1d(const float *f, float *d, int n, int *v, double *z) {
   constexpr double inf = 1e300;
   int k = 0;
@@ -61,8 +58,6 @@ struct Scratch {
   }
 };
 
-// Radii of three box blurs whose succession approximates a Gaussian of `sigma`
-// (Kutskir's "boxes for Gauss": widths w and w + 2 so the variances add up).
 std::array<int, 3> box_radii(double sigma) {
   const double ideal = std::sqrt(12.0 * sigma * sigma / 3.0 + 1.0);
   int wl = static_cast<int>(std::floor(ideal));
@@ -78,9 +73,6 @@ std::array<int, 3> box_radii(double sigma) {
   return r;
 }
 
-// One horizontal box blur of radius r (zero outside), O(1) per pixel.
-// Runs fn(i) for i in [0, n) on the pool in chunks of `grain`, so per-pixel loops
-// over an effect region use every core.
 template <typename F> void each(ThreadPool &pool, std::size_t n, std::size_t grain, F fn) {
   const std::size_t chunks = (n + grain - 1) / grain;
   pool.parallel_for(chunks, [&](std::size_t c) {
@@ -114,8 +106,6 @@ void box_rows(const float *src, float *dst, int w, int h, int r, ThreadPool &poo
   });
 }
 
-// One vertical box blur of radius r, 64 columns at a time so every step reads a
-// contiguous run of a row instead of striding down a column.
 void box_cols(const float *src, float *dst, int w, int h, int r, ThreadPool &pool) {
   constexpr int kBlock = 64;
   const float scale = 1.0f / static_cast<float>(2 * r + 1);
@@ -154,8 +144,6 @@ void box_cols(const float *src, float *dst, int w, int h, int r, ThreadPool &poo
   });
 }
 
-// Gaussian-like blur (sigma) of a w*h plane, zero outside: three box blurs per
-// direction, so the cost does not grow with the shadow size.
 }
 
 void gaussian_like_blur(std::vector<float> &p, int w, int h, double sigma, ThreadPool &pool) {
@@ -171,7 +159,6 @@ void gaussian_like_blur(std::vector<float> &p, int w, int h, double sigma, Threa
 
 namespace {
 
-// Distances (not squared) from every pixel to the nearest pixel where `feature` is true.
 std::vector<float> distances(const std::vector<float> &alpha, int w, int h, bool to_inside, ThreadPool &pool) {
   std::vector<float> g(alpha.size());
   each(pool, alpha.size(), 65536, [&](std::size_t i) {
@@ -204,8 +191,6 @@ Raster coverage_raster(const std::vector<float> &cov, const IRect &at, int width
   return out;
 }
 
-// The layer's pixels recoloured by Gradient Overlay, then Color Overlay (Photoshop's
-// order), each as over an opaque backdrop so alpha stays.
 Raster overlay_raster(const Raster &pixels, const LayerStyle &style, ThreadPool &pool) {
   Raster out(pixels.width(), pixels.height());
   const ColorOverlay &overlay = style.overlay;
@@ -260,8 +245,6 @@ Raster overlay_raster(const Raster &pixels, const LayerStyle &style, ThreadPool 
 }
 
 void squared_distance_transform(std::vector<float> &g, int w, int h, ThreadPool &pool) {
-  // Columns in strips of kStrip, so each row read fetches whole cache lines instead
-  // of one float per row (the strided pass dominated large effect renders).
   constexpr int kStrip = 16;
   const int strips = (w + kStrip - 1) / kStrip;
   pool.parallel_for(static_cast<std::size_t>(strips), [&](std::size_t sidx) {
@@ -377,8 +360,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
   rgba.clear();
   rgba.shrink_to_fit();
 
-  // Distances from each pixel to the shape (outside pixels) and to its outside (inside
-  // pixels), computed once and shared by the stroke, the chokes and the bevel.
   std::vector<float> to_inside;
   std::vector<float> to_outside;
   auto dist_in = [&]() -> const std::vector<float> & {
@@ -393,7 +374,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     }
     return to_inside;
   };
-  std::vector<float> cast = alpha; // what casts the shadow: the layer, plus its stroke
+  std::vector<float> cast = alpha;
   if (style.stroke.enabled) {
     const StrokeEffect &s = style.stroke;
     const std::vector<float> &out = dist_out();
@@ -409,8 +390,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
       const float a = alpha[i];
       float c = 0.0f;
       if (outer > 0.0f) {
-        // Outside the shape the ring fades over its last pixel; at the shape's soft
-        // edge it fills what the layer leaves uncovered.
         c = a >= 0.5f ? 1.0f - a : std::clamp(outer - out[i] + 1.0f, 0.0f, 1.0f) * (1.0f - a);
       }
       if (inner > 0.0f && a >= 0.5f) {
@@ -420,7 +399,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     });
     fx->stroke = coverage_raster(cov, r, width, height, s.color, pool);
     fx->has_stroke = true;
-    // Like Photoshop, the stroke casts the drop shadow too.
     each(pool, n, 65536, [&](std::size_t i) { cast[i] = alpha[i] + cov[i] * (1.0f - alpha[i]); });
   }
   if (style.shadow.enabled) {
@@ -439,9 +417,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     const double a = s.angle * kPi / 180.0;
     const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
     const int dy = static_cast<int>(std::lround(std::sin(a) * s.distance));
-    // Photoshop's default "Layer Knocks Out Drop Shadow": no shadow under the layer's
-    // own shape, so it does not show through a low Fill or soft edges. Shadow pixel
-    // (x, y) lands at (x + dx, y + dy), where the shape's coverage is cast[x+dx, y+dy].
     each(pool, static_cast<std::size_t>(r.h), 8, [&](std::size_t yy) {
       const int y = static_cast<int>(yy);
       const int sy = y + dy;
@@ -457,7 +432,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->has_shadow = true;
   }
   if (style.glow.enabled) {
-    // Like the drop shadow without the offset or knockout: the layer covers it.
     const OuterGlow &g = style.glow;
     std::vector<float> d = cast;
     const int choke = static_cast<int>(std::lround(g.size * g.spread / 100.0));
@@ -473,9 +447,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->glow = coverage_raster(d, r, width, height, g.color, pool);
     fx->has_glow = true;
   }
-  // The outside of the shape (1 - alpha), choked inwards by `choke_px`, blurred and
-  // moved by (dx, dy), sampled where the layer is: 1 at the edge, 0 deep inside. Beyond
-  // the region the outside counts as 1.
   auto edge_light = [&](int size, int choke_px, int dx, int dy) {
     std::vector<float> d(n);
     each(pool, n, 65536, [&](std::size_t i) { d[i] = 1.0f - alpha[i]; });
@@ -509,7 +480,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     return out;
   };
   if (style.inner.enabled) {
-    // Inner Shadow: the edge light moved like the drop shadow, times the layer's alpha.
     const InnerShadow &s = style.inner;
     const double a = s.angle * kPi / 180.0;
     const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
@@ -520,8 +490,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->has_inner = true;
   }
   if (style.satin.enabled) {
-    // Satin: the blurred outside moved by +o and by -o; where they differ the light
-    // bands of the satin run (inverted by default), kept inside the shape.
     const Satin &s = style.satin;
     const double a = s.angle * kPi / 180.0;
     const int dx = static_cast<int>(std::lround(std::cos(a) * s.distance));
@@ -537,8 +505,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->has_satin = true;
   }
   if (style.inner_glow.enabled) {
-    // Inner Glow: the edge light in place (source Edge), or its complement (source
-    // Center: bright in the middle, fading towards the edges), times the layer's alpha.
     const InnerGlow &g = style.inner_glow;
     std::vector<float> cov = edge_light(g.size, static_cast<int>(std::lround(g.size * g.choke / 100.0)), 0, 0);
     each(pool, n, 65536, [&](std::size_t i) {
@@ -549,7 +515,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->has_inner_glow = true;
   }
   if (style.bevel.enabled) {
-    // Height profile from the signed distance to the edge (positive inside).
     const BevelEmboss &b = style.bevel;
     const float size = static_cast<float>(std::max(b.size, 1));
     const std::vector<float> &din = dist_in();
@@ -577,7 +542,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
         h[i] = v * size * static_cast<float>(b.depth) / 100.0f * (b.up ? 1.0f : -1.0f);
       }
     });
-    // "Smooth" rounds the profile; Soften blurs it further.
     const double sigma = std::sqrt(std::pow(size / 4.0, 2.0) + std::pow(static_cast<double>(b.soften), 2.0));
     if (sigma >= 0.5) {
       gaussian_like_blur(h, r.w, r.h, sigma, pool);
@@ -598,7 +562,6 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
       const int y = static_cast<int>(row);
       for (int x = 0; x < r.w; ++x) {
         const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x);
-        // Where the effect shows: inside for an inner bevel, outside for an outer one.
         const float region = b.style == BevelStyle::Inner   ? alpha[i]
                              : b.style == BevelStyle::Outer ? 1.0f - alpha[i]
                                                             : 1.0f;

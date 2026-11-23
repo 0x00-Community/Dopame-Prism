@@ -85,9 +85,6 @@ void op_layer_group(OpContext &c, const Json &op, const Json &args) {
   if (!has_field(args, "with")) {
     return;
   }
-  // Group Layers with several layers selected: the others join the new group below
-  // the target, keeping their stacking order; one inside another selected layer moves
-  // with it.
   const Json &with = args["with"];
   if (!with.is_array()) {
     fail(StatusCode::InvalidArgument, "with must be an array of layer ids");

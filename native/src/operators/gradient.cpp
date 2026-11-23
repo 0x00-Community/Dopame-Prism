@@ -63,7 +63,6 @@ inline float reflected_t(const Geometry &g, float px, float py) {
   return clamp01(std::fabs(qx * g.dx + qy * g.dy) / g.len2);
 }
 
-// The angle is measured with y up, so the sweep runs counterclockwise on screen.
 inline float angle_t(const Geometry &g, float px, float py) {
   constexpr float kTwoPi = 6.28318530717958647692f;
   float a = std::atan2(-(py - g.ay), px - g.ax) - g.base;

@@ -22,7 +22,6 @@ float adjust_float(const Json &args, const char *key, double lo, double hi, doub
 
 constexpr const char *kBalanceKeys[9] = {"shadow_r", "shadow_g", "shadow_b", "mid_r", "mid_g",
                                          "mid_b",    "high_r",   "high_g",   "high_b"};
-// Selective Color: <range>_<ink>, ranges then c, m, y, k.
 constexpr const char *kSelectiveRanges[9] = {"reds",     "yellows", "greens",   "cyans", "blues",
                                              "magentas", "whites",  "neutrals", "blacks"};
 constexpr const char *kInks[4] = {"c", "m", "y", "k"};

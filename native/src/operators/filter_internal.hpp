@@ -78,7 +78,7 @@ inline float unit_hash(std::uint32_t seed, int x, int y, int c, std::uint32_t k)
   const std::uint32_t h =
       pcg_hash(static_cast<std::uint32_t>(x) +
                pcg_hash(static_cast<std::uint32_t>(y) + pcg_hash(seed * 16u + static_cast<std::uint32_t>(c) * 4u + k)));
-  return static_cast<float>(h >> 8u) / 16777216.0f; // 24 bits: exact in float, as in WGSL
+  return static_cast<float>(h >> 8u) / 16777216.0f;
 }
 
 class PixelWindow {

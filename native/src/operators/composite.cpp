@@ -236,10 +236,6 @@ ActiveLayers active_layers(const std::vector<CompositeLayer> &layers) {
   return out;
 }
 
-// An adjustment layer (protocol §6): the colour composited so far, quantised to
-// 8 bits, goes through the adjustment; the result is blended back with the layer's
-// mode at coverage k = opacity * mask as if the backdrop were opaque, so alpha
-// never changes and transparent pixels stay transparent.
 void adjust_span(float *acc, std::size_t plane, const IRect &sub, int tx, int ty, const AdjustMap &map,
                  const CompositeLayer &entry, const MaskTile *mask) {
   for (int y = sub.y; y < sub.bottom(); ++y) {
@@ -267,8 +263,6 @@ void adjust_span(float *acc, std::size_t plane, const IRect &sub, int tx, int ty
   }
 }
 
-// Closes a group: its result goes onto the backdrop with the group's opacity times its
-// mask (isolated: blended with the group's mode; pass-through: mixed with the backdrop).
 void end_group(float *acc, const float *back, std::size_t plane, const IRect &sub, const CompositeLayer &group,
                const MaskTile *mask) {
   for (std::size_t i = 0; i < plane; ++i) {
@@ -357,8 +351,6 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
       }
     }
     if (entry.atop) {
-      // Clipped (source-atop): blend as if the clipping group so far were opaque where
-      // it has pixels, then give it back its own alpha.
       thread_local std::vector<float> keep;
       keep.assign(acc.begin() + static_cast<std::ptrdiff_t>(3 * plane), acc.end());
       float *a = acc.data() + 3 * plane;

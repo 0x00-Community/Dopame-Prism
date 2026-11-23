@@ -76,8 +76,6 @@ void op_text_create(OpContext &c, const Json &args) {
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(index), std::move(layer));
 }
 
-// Edit > Paste: a new raster layer holding the binary's pixels at `rect` (the page's
-// clipboard, straight RGBA8), placed like layer.create.
 void op_pixels_paste(OpContext &c, const Json &args) {
   Layer layer;
   layer.id = new_layer_id(c);

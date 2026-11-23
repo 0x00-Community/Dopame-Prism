@@ -55,8 +55,6 @@ Reply Kernel::layer_read(const Json &payload) {
   Document &doc = document_for(payload);
   std::string layer_id = get_string(payload, "layer_id");
   if (has_field(payload, "step")) {
-    // The layer's pixels at a History step (the History Brush's source); a layer that
-    // did not exist then, or a different canvas, reads as transparent.
     const DocState &then = history_state(doc, get_int(payload, "step"));
     const int level = parse_level(payload);
     IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
@@ -82,8 +80,6 @@ Reply Kernel::layer_read(const Json &payload) {
     fail(StatusCode::NotFound, "layer " + layer_id + " not found");
   }
   const Layer &layer = doc.state.layers[static_cast<std::size_t>(idx)];
-  // channel: the layer's own pixels, or one of its derived effect rasters
-  // (protocol §5.12); an effect the layer does not have reads as transparent.
   const std::string channel = get_string_or(payload, "channel", "pixels");
   const LayerEffects *fx = layer.effects.get();
   const Raster *source = &layer.raster;

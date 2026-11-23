@@ -342,7 +342,6 @@ void parse_layers(Reader &r, std::size_t end, PsdDocument &doc, ThreadPool &pool
   r.seek(end);
 }
 
-// Image resources: alpha channel names (1006 Pascal, 1045 Unicode) and paths (2000..2997).
 void parse_resources(Reader &r, PsdDocument &doc) {
   const std::uint32_t len = r.u32();
   const std::size_t end = r.pos() + len;
@@ -420,8 +419,6 @@ void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool, b
   const std::size_t plane = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * bpc;
   const int lanes = doc.color_mode == 1 ? 1 : 3;
   const int used = std::min(channels, lanes + (doc.has_layer_section ? 1 : 0));
-  // Photoshop names every channel after the colour ones (resources 1006 / 1045), the
-  // merged transparency first as "Transparency"; the rest are alpha channels.
   int named = std::min(static_cast<int>(doc.alpha_names.size()), std::max(0, channels - lanes));
   int first = channels - named;
   if (named > 0 && doc.alpha_names.front() == "Transparency") {

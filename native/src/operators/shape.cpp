@@ -99,7 +99,7 @@ Raster render_shape(const ShapeSpec &shape, int width, int height, ThreadPool &p
         px[3] = static_cast<std::uint8_t>((std::min(v, scale) * 255 + scale / 2) / scale);
       }
     }
-    if (!update_tile_bounds(*tile)) { // true means the tile is empty
+    if (!update_tile_bounds(*tile)) {
       tiles[i] = std::move(tile);
     }
   });

@@ -35,7 +35,6 @@ void add_canvas(Json &record, const DocState &from, const DocState &to) {
   }
 }
 
-// Rects an amended history step must report on undo/redo: both steps' changes.
 void merge_rects(PixelRects &into, const PixelRects &from) {
   for (const auto &[id, rect] : from) {
     auto it = into.find(id);
@@ -129,9 +128,6 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   static_assert(std::is_nothrow_move_assignable<DocState>::value, "commit must not throw after the journal append");
   static_assert(std::is_nothrow_move_constructible<HistoryEntry>::value,
                 "commit must not throw after the journal append");
-  // amend (a dialog previewing through commits): the step replaces the previous
-  // one when that has the same label and origin, so one undo returns to the state
-  // before the first preview. The revision still advances.
   const bool amend = get_bool_or(tx, "amend", false) && doc.cursor > 0 &&
                      doc.history[doc.cursor - 1].label == entry.label &&
                      doc.history[doc.cursor - 1].origin == entry.origin;

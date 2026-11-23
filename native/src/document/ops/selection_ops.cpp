@@ -124,11 +124,6 @@ void op_selection_wand(OpContext &c, const Json &op, const Json &args) {
   c.state.selection = apply_coverage(selection_of(c.state), coverage, 0.0, mode, c.pool);
 }
 
-// Select > Grow / Similar (protocol §5.6): pixels whose colour lies within `tolerance`
-// (per channel, as the Magic Wand) of a colour in the selection (coverage >= 128), and
-// whose alpha lies within `tolerance` of the selection's alpha range, join it — the
-// adjacent ones (4-connected, Grow) or all of them (Similar). The selected colours are
-// marked in a 256^3 bitset that is dilated by the tolerance along each axis.
 void op_selection_grow(OpContext &c, const Json &op, const Json &args) {
   const Mask *current = selection_of(c.state);
   if (!current) {
@@ -161,7 +156,6 @@ void op_selection_grow(OpContext &c, const Json &op, const Json &args) {
       read_pixels(raster, r, px.data(), w * 4, c.pool);
     }
   };
-  // The selected colours, and their alpha range.
   std::vector<std::uint64_t> bits((std::size_t{1} << 24) / 64, 0);
   int amin = 255;
   int amax = 0;
@@ -180,17 +174,15 @@ void op_selection_grow(OpContext &c, const Json &op, const Json &args) {
     }
   }
   if (amin > amax) {
-    return; // nothing selected strongly enough
+    return;
   }
-  // Dilate by `tol` along blue, green, red (a max filter per axis on the bitset).
   if (tol > 0) {
     auto get = [&](const std::vector<std::uint64_t> &b, std::uint32_t k) { return (b[k >> 6] >> (k & 63)) & 1u; };
     for (int axis = 0; axis < 3; ++axis) {
-      const int shift = axis * 8; // 0 blue, 8 green, 16 red
+      const int shift = axis * 8;
       std::vector<std::uint64_t> out(bits.size(), 0);
       c.pool.parallel_for(256, [&](std::size_t outer) {
         for (std::uint32_t mid = 0; mid < 256; ++mid) {
-          // The two other axes fixed; run along `axis` with a sliding count.
           std::uint32_t base = 0;
           const std::uint32_t a = static_cast<std::uint32_t>(outer);
           if (axis == 0) {
@@ -208,7 +200,6 @@ void op_selection_grow(OpContext &c, const Json &op, const Json &args) {
           for (int v = 0; v < 256; ++v) {
             if (count > 0) {
               const std::uint32_t k = at(v);
-              // Distinct `outer` values write distinct words only for axis 0; guard others.
               __atomic_fetch_or(&out[k >> 6], std::uint64_t{1} << (k & 63), __ATOMIC_RELAXED);
             }
             if (v - tol >= 0) {
@@ -291,12 +282,6 @@ void op_selection_grow(OpContext &c, const Json &op, const Json &args) {
   c.state.selection = apply_coverage(nullptr, coverage, 0.0, SelectMode::Replace, c.pool);
 }
 
-// Quick Selection (protocol §5.6): the brushed pixels are seeds; their colours, in a
-// 16^3 grid dilated by one cell, are the region's colour model; the region floods out
-// (4-connected) from the seeds through pixels whose colour cell is in the model and
-// whose edge strength (Sobel / 4, the strongest channel) stays below 48 — over the
-// whole canvas up to 4096^2, else within the stroke's box grown by max(4 x size, 2048).
-// The result is added to the selection (or subtracted, or replaces it).
 void op_selection_quick(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = source_layer(c, op);
   const double size = get_number(args, "size");
@@ -325,8 +310,6 @@ void op_selection_quick(OpContext &c, const Json &op, const Json &args) {
     const int d = static_cast<int>(std::ceil(2 * r)) + 1;
     stroke = unite(stroke, IRect{x0, y0, d, d});
   }
-  // The whole canvas up to 4096 x 4096 pixels; beyond that the stroke's box grown by
-  // max(4 x size, 2048).
   const bool whole = static_cast<std::int64_t>(canvas.w) * canvas.h <= std::int64_t{4096} * 4096;
   const int grow = static_cast<int>(std::max(std::ceil(4.0 * size), 2048.0));
   const IRect roi =
@@ -342,7 +325,6 @@ void op_selection_quick(OpContext &c, const Json &op, const Json &args) {
   } else {
     read_pixels(c.state.layers[idx].raster, roi, px.data(), w * 4, c.pool);
   }
-  // Seeds and the colour model.
   std::vector<std::uint8_t> seed(w * h, 0);
   std::vector<std::uint8_t> model(4096, 0);
   auto cell = [&](std::size_t i) {
@@ -390,7 +372,6 @@ void op_selection_quick(OpContext &c, const Json &op, const Json &args) {
       }
     }
   }
-  // Edge strength and the flood.
   std::vector<std::uint8_t> ok(w * h, 0);
   c.pool.parallel_for(h, [&](std::size_t y) {
     for (std::size_t x = 0; x < w; ++x) {
@@ -502,7 +483,6 @@ void op_selection_clear(OpContext &c) {
   c.state.selection = nullptr;
 }
 
-// Select > Color Range.
 void op_selection_color_range(OpContext &c, const Json &op, const Json &args) {
   ColorRangeSpec spec;
   const std::string range = get_string_or(args, "range", "sampled");
@@ -544,7 +524,6 @@ void op_selection_color_range(OpContext &c, const Json &op, const Json &args) {
   }
 }
 
-// Select > Modify > Expand / Contract / Border / Smooth.
 void op_selection_modify(OpContext &c, const Json &args) {
   ModifyKind kind;
   if (!parse_modify_kind(get_string(args, "kind"), kind)) {
@@ -561,7 +540,6 @@ void op_selection_modify(OpContext &c, const Json &args) {
   }
 }
 
-// Select > Reselect: the selection the last Deselect removed.
 void op_selection_reselect(OpContext &c) {
   if (!c.state.last_selection) {
     fail(StatusCode::InvalidArgument, "there is no selection to reselect");

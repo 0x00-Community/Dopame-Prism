@@ -27,8 +27,6 @@ struct InverseAffine {
   double widen_y = 1.0;
 };
 
-// A projective map (Edit > Transform > Distort / Perspective), row-major:
-// x' = (m0 x + m1 y + m2) / (m6 x + m7 y + m8), y' = (m3 x + m4 y + m5) / (same).
 struct Projective {
   double m[9] = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
 };

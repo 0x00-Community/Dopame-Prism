@@ -217,7 +217,6 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
     std::vector<std::uint8_t> in(static_cast<std::size_t>(src.w) * static_cast<std::size_t>(src.h) * 4);
     read_pixels(source, src, in.data(), static_cast<std::size_t>(src.w) * 4, pool);
     std::vector<float> h(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(src.h) * 4);
-    // Box Blur: one box of radius r per direction; Gaussian from sigma 2: three boxes.
     const bool boxes = box_kind || params.radius >= kBoxSigma;
     const std::vector<Box> plan = box_kind ? std::vector<Box>{Box{box_r, box_r}}
                                   : boxes  ? box_plan(params.radius)
@@ -308,7 +307,6 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
             const float o = unorm8(orig[c]) * 255.0f;
             const float b = std::floor(filtered[c] * 255.0f + 0.5f);
             const float d = o - b;
-            // High Pass: mid grey plus the detail the blur removed.
             const float v = params.kind == FilterKind::HighPass ? 128.0f + d
                             : std::fabs(d) >= static_cast<float>(params.threshold)
                                 ? o + static_cast<float>(params.amount) * d
