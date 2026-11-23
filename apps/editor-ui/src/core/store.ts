@@ -146,6 +146,12 @@ export interface AppState {
   readonly guides: Readonly<Record<string, import('./guides.ts').Guides>>
   readonly showGuides: boolean
   readonly snap: boolean
+  // View > Show > Grid and View > Snap To > Grid: gridlines every gridSpacing document
+  // pixels with gridSubdivisions subdivisions (Photoshop's Preferences > Guides, Grid)
+  readonly showGrid: boolean
+  readonly snapGrid: boolean
+  readonly gridSpacing: number
+  readonly gridSubdivisions: number
   readonly lockGuides: boolean
   readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly index?: number } | null
   // `selection`: Free Transform of the selected pixels only (protocol §5.5);
@@ -207,6 +213,10 @@ class Store {
     guides: {},
     showGuides: true,
     snap: true,
+    showGrid: false,
+    snapGrid: true,
+    gridSpacing: 100,
+    gridSubdivisions: 4,
     lockGuides: false,
     guideDrag: null,
     transform: null,

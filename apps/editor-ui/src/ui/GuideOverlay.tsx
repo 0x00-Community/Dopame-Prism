@@ -8,6 +8,10 @@ import { useApp, useDoc } from '../core/store.ts'
 export function GuideOverlay() {
   const doc = useDoc()
   const show = useApp((s) => s.showGuides)
+  const showGrid = useApp((s) => s.showGrid)
+  const spacing = useApp((s) => s.gridSpacing)
+  const subdivisions = useApp((s) => s.gridSubdivisions)
+  const grid = showGrid ? { spacing, sub: subdivisions } : null
   useApp((s) => s.guides)
   const draft = useApp((s) => s.guideDrag)
   const ref = useRef<HTMLCanvasElement>(null)
@@ -23,8 +27,41 @@ export function GuideOverlay() {
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    if (!show) return
     const scale = doc.view.zoom * dpr
+    if (grid) {
+      // Photoshop's default grid: grey lines, dotted subdivisions, over the canvas only.
+      const x0 = doc.view.panX
+      const y0 = doc.view.panY
+      const x1 = x0 + doc.snapshot.width * scale
+      const y1 = y0 + doc.snapshot.height * scale
+      const step = grid.spacing / Math.max(1, grid.sub)
+      const lines = (major: boolean) => {
+        ctx.beginPath()
+        for (let k = 0, v = 0; v <= doc.snapshot.width; k++, v = k * step) {
+          if ((k % grid.sub === 0) !== major) continue
+          const x = Math.round(v * scale + x0) + 0.5
+          ctx.moveTo(x, y0)
+          ctx.lineTo(x, y1)
+        }
+        for (let k = 0, v = 0; v <= doc.snapshot.height; k++, v = k * step) {
+          if ((k % grid.sub === 0) !== major) continue
+          const y = Math.round(v * scale + y0) + 0.5
+          ctx.moveTo(x0, y)
+          ctx.lineTo(x1, y)
+        }
+        ctx.stroke()
+      }
+      ctx.lineWidth = Math.max(1, Math.round(dpr))
+      if (step * scale >= 4 * dpr) {
+        ctx.strokeStyle = 'rgba(128, 128, 128, 0.45)'
+        ctx.setLineDash([2 * dpr, 2 * dpr])
+        lines(false)
+        ctx.setLineDash([])
+      }
+      ctx.strokeStyle = 'rgba(128, 128, 128, 0.85)'
+      lines(true)
+    }
+    if (!show) return
     const g = guidesOf(doc)
     ctx.lineWidth = Math.max(1, Math.round(dpr))
     ctx.strokeStyle = '#00ffff'

@@ -49,11 +49,20 @@ export function guideAt(doc: DocumentSession, x: number, y: number): { axis: 'h'
   return null
 }
 
-// Snap targets along one axis: the guides and the canvas edges.
-function targets(doc: DocumentSession, axis: 'x' | 'y'): number[] {
+// The grid's finest step (gridlines and subdivisions), when it is shown and snapped to.
+function gridStep(): number | null {
+  const s = store.state
+  return s.showGrid && s.snapGrid ? s.gridSpacing / Math.max(1, s.gridSubdivisions) : null
+}
+
+// Snap targets along one axis near `value`: the guides, the canvas edges and, with the
+// grid shown, the nearest gridline or subdivision.
+function targets(doc: DocumentSession, axis: 'x' | 'y', value = 0): number[] {
   const g = guidesOf(doc)
   const edge = axis === 'x' ? doc.snapshot.width : doc.snapshot.height
-  return [...(store.state.showGuides ? (axis === 'x' ? g.v : g.h) : []), 0, edge]
+  const step = gridStep()
+  const grid = step ? [Math.floor(value / step) * step, Math.ceil(value / step) * step] : []
+  return [...(store.state.showGuides ? (axis === 'x' ? g.v : g.h) : []), 0, edge, ...grid]
 }
 
 // A coordinate pulled onto the nearest target within reach (View > Snap).
@@ -62,7 +71,7 @@ export function snapValue(doc: DocumentSession, axis: 'x' | 'y', value: number):
   const reach = SNAP_PX / doc.view.zoom
   let best = value
   let dist = reach
-  for (const t of targets(doc, axis)) {
+  for (const t of targets(doc, axis, value)) {
     const d = Math.abs(t - value)
     if (d <= dist) {
       dist = d
@@ -79,7 +88,7 @@ export function snapShift(doc: DocumentSession, axis: 'x' | 'y', edges: readonly
   let shift = 0
   let dist = reach
   for (const e of edges) {
-    for (const t of targets(doc, axis)) {
+    for (const t of targets(doc, axis, e)) {
       const d = Math.abs(t - e)
       if (d <= dist) {
         dist = d

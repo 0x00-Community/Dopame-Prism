@@ -162,6 +162,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (e.code === 'Semicolon' && e.shiftKey) return store.set({ snap: !store.state.snap }), true
     if (e.code === 'Semicolon' && e.altKey) return store.set({ lockGuides: !store.state.lockGuides }), true
     if (e.code === 'Semicolon') return store.set({ showGuides: !store.state.showGuides }), true
+    if (e.code === 'Quote') return store.set({ showGrid: !store.state.showGrid }), true
     if (key === '0') return actions.fit(), true
     if (key === '1') return actions.actualPixels(), true
     if (key === '=' || key === '+') return actions.zoomAt(2), true
