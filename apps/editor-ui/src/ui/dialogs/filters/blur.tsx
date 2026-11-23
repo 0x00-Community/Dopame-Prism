@@ -1,6 +1,6 @@
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import type { FilterPreview, RadialBlur } from '../../../core/types.ts'
-import { Check, Field, Slider } from '../../widgets.tsx'
+import type { FilterPreview, RadialBlur, SmartBlur } from '../../../core/types.ts'
+import { Check, Dropdown, Field, Slider } from '../../widgets.tsx'
 import { useEnter, useCancel, close, Radios } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, useWorkerPreview, RadiusField, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../../core/sticky.ts'
@@ -188,6 +188,62 @@ export function RadialBlurDialog() {
           <BlurCenter value={radial} onChange={(x, y) => setRadial({ ...radial, x, y })} />
         </div>
       </div>
+    </FilterDialog>
+  )
+}
+
+const SMART_DEFAULT: SmartBlur = { threshold: 25, quality: 'high', mode: 'normal' }
+
+export function SmartBlurDialog() {
+  const s = useSticky()
+  const [radius, setRadius] = s(3)
+  const [blur, setBlur] = s<SmartBlur>(SMART_DEFAULT)
+  const [preview, setPreview] = s(true)
+  const filter: FilterPreview = { kind: 'smart_blur', radius, smartBlur: blur }
+  const ok = useWorkerPreview(filter, preview, true, 250)
+  useEnter(ok)
+  useCancel(close)
+  return (
+    <FilterDialog title="Smart Blur" preview={preview} setPreview={setPreview} ok={ok}>
+      <span className="dialog-section">Options</span>
+      <Field label="Radius:">
+        <Slider value={radius} min={0.1} max={100} step={0.1} format={(v) => v.toFixed(1)} onChange={setRadius} width={200} />
+      </Field>
+      <Field label="Threshold:">
+        <Slider
+          value={blur.threshold}
+          min={0.1}
+          max={100}
+          step={0.1}
+          format={(v) => v.toFixed(1)}
+          onChange={(threshold) => setBlur({ ...blur, threshold })}
+          width={200}
+        />
+      </Field>
+      <Field label="Quality:">
+        <Dropdown<SmartBlur['quality']>
+          value={blur.quality}
+          options={[
+            { id: 'low', label: 'Low' },
+            { id: 'medium', label: 'Medium' },
+            { id: 'high', label: 'High' },
+          ]}
+          width={140}
+          onChange={(quality) => setBlur({ ...blur, quality })}
+        />
+      </Field>
+      <Field label="Mode:">
+        <Dropdown<SmartBlur['mode']>
+          value={blur.mode}
+          options={[
+            { id: 'normal', label: 'Normal' },
+            { id: 'edge_only', label: 'Edge Only' },
+            { id: 'overlay_edge', label: 'Overlay Edge' },
+          ]}
+          width={140}
+          onChange={(mode) => setBlur({ ...blur, mode })}
+        />
+      </Field>
     </FilterDialog>
   )
 }

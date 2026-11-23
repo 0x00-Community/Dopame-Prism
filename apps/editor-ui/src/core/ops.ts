@@ -234,6 +234,13 @@ export interface OpArgs {
     | { readonly kind: 'photocopy'; readonly detail: number; readonly darkness: number }
     | { readonly kind: 'grain'; readonly intensity: number; readonly contrast: number }
     | { readonly kind: 'ink_outlines'; readonly stroke_length: number; readonly dark: number; readonly light: number }
+    | {
+        readonly kind: 'smart_blur'
+        readonly radius: number
+        readonly threshold: number
+        readonly quality: 'low' | 'medium' | 'high'
+        readonly mode: 'normal' | 'edge_only' | 'overlay_edge'
+      }
     | { readonly kind: 'facet' }
     | { readonly kind: 'fragment' }
     | { readonly kind: 'mezzotint'; readonly type: MezzotintType; readonly seed: number }

@@ -1151,6 +1151,18 @@ std::vector<FilterCase> filter_cases() {
                  make(FilterKind::RadialBlur, [](FilterParams &p) { p.radial = {60.0, 1.0, 2.0, 0.3, 0.35}; })});
   out.push_back({"mosaic 16", make(FilterKind::Mosaic, [](FilterParams &p) { p.distance = 16; })});
   out.push_back({"facet", make(FilterKind::Facet, none)});
+  out.push_back({"smart_blur r10 t25 high", make(FilterKind::SmartBlur, [](FilterParams &p) {
+                   p.radius = 10.0;
+                   p.smart_blur = {25.0, 2.0, 0.0};
+                 })});
+  out.push_back({"smart_blur r10 t25 low", make(FilterKind::SmartBlur, [](FilterParams &p) {
+                   p.radius = 10.0;
+                   p.smart_blur = {25.0, 0.0, 0.0};
+                 })});
+  out.push_back({"surface_blur r10 t25", make(FilterKind::SurfaceBlur, [](FilterParams &p) {
+                   p.radius = 10.0;
+                   p.threshold = 25;
+                 })});
   out.push_back({"fragment", make(FilterKind::Fragment, none)});
   out.push_back({"mezzotint long strokes", make(FilterKind::Mezzotint, [](FilterParams &p) { p.mezzotint = 9; })});
   out.push_back({"crystallize 20", make(FilterKind::Crystallize, [](FilterParams &p) { p.distance = 20; })});

@@ -181,6 +181,20 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     p.highlight_tone = get_number_in(args, "highlights_tone", 0.0, 100.0) / 100.0;
     p.highlight_radius = get_number_in(args, "highlights_radius", 0.0, 250.0);
   }
+  if (p.kind == FilterKind::SmartBlur) {
+    p.radius = has_field(args, "radius") ? get_number_in(args, "radius", 0.1, 100.0) : 3.0;
+    p.smart_blur[0] = has_field(args, "threshold") ? get_number_in(args, "threshold", 0.1, 100.0) : 25.0;
+    const std::string quality = get_string_or(args, "quality", "high");
+    const std::string mode = get_string_or(args, "mode", "normal");
+    if (quality != "low" && quality != "medium" && quality != "high") {
+      fail(StatusCode::InvalidArgument, "quality must be low, medium or high");
+    }
+    if (mode != "normal" && mode != "edge_only" && mode != "overlay_edge") {
+      fail(StatusCode::InvalidArgument, "mode must be normal, edge_only or overlay_edge");
+    }
+    p.smart_blur[1] = quality == "low" ? 0.0 : quality == "medium" ? 1.0 : 2.0;
+    p.smart_blur[2] = mode == "normal" ? 0.0 : mode == "edge_only" ? 1.0 : 2.0;
+  }
   if (p.kind == FilterKind::SurfaceBlur) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
     p.threshold = static_cast<int>(get_int_in(args, "threshold", 2, 255));
@@ -254,7 +268,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::HdrToning || p.kind == FilterKind::LensCorrection || p.kind == FilterKind::Cutout ||
       p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges || p.kind == FilterKind::Photocopy ||
       p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines || p.kind == FilterKind::RadialBlur ||
-      p.kind == FilterKind::Facet || p.kind == FilterKind::Fragment || p.kind == FilterKind::Mezzotint) {
+      p.kind == FilterKind::Facet || p.kind == FilterKind::Fragment || p.kind == FilterKind::Mezzotint ||
+      p.kind == FilterKind::SmartBlur) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

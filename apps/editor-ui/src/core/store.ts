@@ -189,6 +189,7 @@ export interface AppState {
     | 'lensCorrection'
     | 'radialBlur'
     | 'mezzotint'
+    | 'smartBlur'
     | 'filterGallery'
     | 'defringe'
     | 'oilPaint'

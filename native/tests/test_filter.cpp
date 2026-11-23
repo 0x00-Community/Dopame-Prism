@@ -409,7 +409,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
                   "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
                   "color_halftone, oil_paint, hdr_toning, lens_correction, cutout, poster_edges, glowing_edges, "
-                  "photocopy, grain, ink_outlines, radial_blur, facet, fragment or mezzotint") != std::string::npos);
+                  "photocopy, grain, ink_outlines, radial_blur, facet, fragment, mezzotint or smart_blur") !=
+        std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1020,4 +1021,52 @@ TEST(filter_facet_fragment_mezzotint) {
     changes += at(lines, x, 5) != at(lines, x - 1, 5);
   }
   CHECK(changes <= 4);
+}
+
+TEST(filter_smart_blur_smooths_inside_and_keeps_edges) {
+  const int s = 32;
+  Bytes step(static_cast<std::size_t>(s) * s * 4);
+  for (int y = 0; y < s; ++y) {
+    for (int x = 0; x < s; ++x) {
+      const std::size_t i = (static_cast<std::size_t>(y) * s + x) * 4;
+      const int noise = ((x * 7 + y * 13) % 5 - 2) * 5;
+      step[i] = step[i + 1] = step[i + 2] = static_cast<std::uint8_t>((x < 16 ? 40 : 200) + noise);
+      step[i + 3] = 255;
+    }
+  }
+  auto run = [&](double quality, double mode) {
+    Raster r = raster_of(s, s, step);
+    FilterParams p;
+    p.kind = FilterKind::SmartBlur;
+    p.radius = 3.0;
+    p.smart_blur = {25.0, quality, mode};
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
+  auto spread = [&](const Bytes &px, int x0, int x1) {
+    int lo = 255;
+    int hi = 0;
+    for (int y = 4; y < 28; ++y) {
+      for (int x = x0; x < x1; ++x) {
+        lo = std::min(lo, at(px, x, y));
+        hi = std::max(hi, at(px, x, y));
+      }
+    }
+    return hi - lo;
+  };
+  for (double quality : {0.0, 1.0, 2.0}) {
+    const Bytes normal = run(quality, 0.0);
+    CHECK(spread(normal, 2, 15) < spread(step, 2, 15));
+    CHECK(spread(normal, 17, 30) < spread(step, 17, 30));
+    CHECK(at(normal, 15, 16) < 60);
+    CHECK(at(normal, 16, 16) > 180);
+  }
+  const Bytes edges = run(2.0, 1.0);
+  for (int x = 0; x < s; ++x) {
+    CHECK_EQ(at(edges, x, 16), x == 15 || x == 16 ? 255 : 0);
+  }
+  const Bytes overlay = run(2.0, 2.0);
+  CHECK_EQ(at(overlay, 15, 16), 255);
+  CHECK_EQ(at(overlay, 8, 16), at(run(2.0, 0.0), 8, 16));
 }

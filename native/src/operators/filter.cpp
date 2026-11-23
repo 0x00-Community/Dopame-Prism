@@ -76,7 +76,7 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-const NameEntry<FilterKind> kFilterKindNames[62] = {
+const NameEntry<FilterKind> kFilterKindNames[63] = {
     {"gaussian_blur", FilterKind::GaussianBlur},
     {"unsharp_mask", FilterKind::UnsharpMask},
     {"add_noise", FilterKind::AddNoise},
@@ -139,6 +139,7 @@ const NameEntry<FilterKind> kFilterKindNames[62] = {
     {"facet", FilterKind::Facet},
     {"fragment", FilterKind::Fragment},
     {"mezzotint", FilterKind::Mezzotint},
+    {"smart_blur", FilterKind::SmartBlur},
 };
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
@@ -199,7 +200,7 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   if (params.kind == FilterKind::Median || params.kind == FilterKind::DustScratches) {
     return apply_median(raster, params, pool, selection);
   }
-  if (params.kind == FilterKind::SurfaceBlur) {
+  if (params.kind == FilterKind::SurfaceBlur || params.kind == FilterKind::SmartBlur) {
     return apply_surface_blur(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::TiltShift || params.kind == FilterKind::IrisBlur ||

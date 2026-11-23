@@ -59,6 +59,10 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   poster_edges: (f) => ({ kind: 'poster_edges', thickness: f.art?.[0] ?? 2, intensity: f.art?.[1] ?? 1, posterization: f.art?.[2] ?? 2 }),
   photocopy: (f) => ({ kind: 'photocopy', detail: f.art?.[0] ?? 7, darkness: f.art?.[1] ?? 8 }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
+  smart_blur: (f) => {
+    const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }
+    return { kind: 'smart_blur', radius: f.radius, threshold: b.threshold, quality: b.quality, mode: b.mode }
+  },
   facet: () => ({ kind: 'facet' }),
   fragment: () => ({ kind: 'fragment' }),
   mezzotint: (f) => ({ kind: 'mezzotint', type: f.mezzotint ?? 'fine_dots', seed: f.seed ?? 0 }),

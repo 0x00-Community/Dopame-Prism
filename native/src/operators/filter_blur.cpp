@@ -348,15 +348,33 @@ IRect apply_surface_blur(Raster &raster, const FilterParams &params, ThreadPool 
     const int sy = std::min(std::max(y, 0), canvas.h - 1) - src.y;
     return in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
   };
-  const double reach = 2.5 * params.threshold;
-  const int span = std::min(255, static_cast<int>(std::ceil(reach)));
+  const bool smart = params.kind == FilterKind::SmartBlur;
+  const double limit = params.smart_blur[0];
+  const int quality = static_cast<int>(params.smart_blur[1]);
+  const int mode = smart ? static_cast<int>(params.smart_blur[2]) : 0;
+  const int row_step = smart ? 3 - quality : 1;
+  const double reach = smart ? limit : 2.5 * params.threshold;
+  const int span = std::min(255, static_cast<int>(smart ? std::floor(reach) : std::ceil(reach)));
+  std::array<double, 256> weight{};
+  for (int d = 0; d <= span; ++d) {
+    weight[static_cast<std::size_t>(d)] = smart ? 1.0 : 1.0 - d / reach;
+  }
+  auto luma = [](const std::uint8_t *p) { return 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]; };
+  auto edge_at = [&](int x, int y) {
+    const double l = luma(at(x, y));
+    return std::abs(l - luma(at(x - 1, y))) > limit || std::abs(l - luma(at(x + 1, y))) > limit ||
+           std::abs(l - luma(at(x, y - 1))) > limit || std::abs(l - luma(at(x, y + 1))) > limit;
+  };
   const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
   std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
   pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
     const int y = region.y + static_cast<int>(ry);
     std::array<std::array<std::int64_t, 256>, 3> hist{};
     auto column = [&](int x, int delta) {
-      for (int j = -r; j <= r; ++j) {
+      if (mode == 1) {
+        return;
+      }
+      for (int j = -r; j <= r; j += row_step) {
         const std::uint8_t *p = at(x, y + j);
         const std::int64_t a = static_cast<std::int64_t>(p[3]) * delta;
         for (int c = 0; c < 3; ++c) {
@@ -374,14 +392,14 @@ IRect apply_surface_blur(Raster &raster, const FilterParams &params, ThreadPool 
       }
       const std::uint8_t *self = at(x, y);
       float filtered[4] = {unorm8(self[0]), unorm8(self[1]), unorm8(self[2]), unorm8(self[3])};
-      if (self[3] > 0) {
+      if (self[3] > 0 && mode != 1) {
         for (int c = 0; c < 3; ++c) {
           const auto &h = hist[static_cast<std::size_t>(c)];
           const int v0 = self[c];
           double num = 0.0;
           double den = 0.0;
           for (int v = std::max(0, v0 - span); v <= std::min(255, v0 + span); ++v) {
-            const double w = 1.0 - std::abs(v - v0) / reach;
+            const double w = weight[static_cast<std::size_t>(std::abs(v - v0))];
             if (w <= 0.0 || h[static_cast<std::size_t>(v)] == 0) {
               continue;
             }
@@ -389,6 +407,12 @@ IRect apply_surface_blur(Raster &raster, const FilterParams &params, ThreadPool 
             den += w * static_cast<double>(h[static_cast<std::size_t>(v)]);
           }
           filtered[c] = den > 0.0 ? static_cast<float>(std::round(num / den) / 255.0) : filtered[c];
+        }
+      }
+      if (mode != 0) {
+        const bool edge = edge_at(x, y);
+        if (mode == 1 || edge) {
+          filtered[0] = filtered[1] = filtered[2] = edge ? 1.0f : 0.0f;
         }
       }
       const float k =
