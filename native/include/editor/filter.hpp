@@ -60,7 +60,9 @@ enum class FilterKind : std::uint8_t {
   TiltShift,
   IrisBlur,
   FieldBlur,
-  CameraRaw
+  CameraRaw,
+  SmartSharpen,
+  ReduceNoise
 };
 
 struct FilterParams {
@@ -115,7 +117,7 @@ float noise_offset(const FilterParams &params, int x, int y, int c);
 
 constexpr double kMaxFilterRadius = 250.0;
 
-extern const NameEntry<FilterKind> kFilterKindNames[46];
+extern const NameEntry<FilterKind> kFilterKindNames[48];
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);

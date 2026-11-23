@@ -153,6 +153,8 @@ export interface AppState {
     | 'surfaceBlur'
     | 'shadowsHighlights'
     | 'cameraRaw'
+    | 'smartSharpen'
+    | 'reduceNoise'
     | 'wind'
     | 'offset'
     | 'dustScratches'

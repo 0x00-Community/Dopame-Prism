@@ -36,3 +36,4 @@ export { EmbossDialog, TilesDialog, TraceContourDialog, WindDialog } from './dia
 export { HighPassDialog, ExtremeDialog, OffsetDialog, HsbHslDialog, CustomFilterDialog } from './dialogs/filters/other.tsx'
 export { CompatDialog, RecoverDialog } from './dialogs/documents.tsx'
 export { ShadowsHighlightsDialog, CameraRawDialog } from './dialogs/filters/tone.tsx'
+export { SmartSharpenDialog, ReduceNoiseDialog } from './dialogs/filters/detail.tsx'

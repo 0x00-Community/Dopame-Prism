@@ -38,6 +38,21 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   average: () => ({ kind: 'average' }),
   median: (f) => ({ kind: 'median', radius: round(f.radius) }),
   camera_raw: (f) => ({ kind: 'camera_raw', ...(f.raw ?? {}) }),
+  smart_sharpen: (f) => ({
+    kind: 'smart_sharpen',
+    amount: f.smart?.amount ?? 100,
+    radius: Math.max(0.1, f.smart?.radius ?? 1),
+    reduce_noise: round(f.smart?.reduceNoise ?? 0),
+    remove: f.smart?.remove ?? 'gaussian',
+    angle: f.smart?.angle ?? 0,
+  }),
+  reduce_noise: (f) => ({
+    kind: 'reduce_noise',
+    strength: f.denoise?.strength ?? 6,
+    preserve: round(f.denoise?.preserve ?? 60),
+    color: round(f.denoise?.color ?? 45),
+    sharpen: round(f.denoise?.sharpen ?? 25),
+  }),
   field_blur: (f) => ({
     kind: 'field_blur',
     pins: (f.blurPins ?? []).map((p) => [p.x, p.y, Math.round(p.blur)] as [number, number, number]),

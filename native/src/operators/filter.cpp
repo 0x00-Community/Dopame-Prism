@@ -76,7 +76,7 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-const NameEntry<FilterKind> kFilterKindNames[46] = {
+const NameEntry<FilterKind> kFilterKindNames[48] = {
     {"gaussian_blur", FilterKind::GaussianBlur},
     {"unsharp_mask", FilterKind::UnsharpMask},
     {"add_noise", FilterKind::AddNoise},
@@ -123,6 +123,8 @@ const NameEntry<FilterKind> kFilterKindNames[46] = {
     {"iris_blur", FilterKind::IrisBlur},
     {"field_blur", FilterKind::FieldBlur},
     {"camera_raw", FilterKind::CameraRaw},
+    {"smart_sharpen", FilterKind::SmartSharpen},
+    {"reduce_noise", FilterKind::ReduceNoise},
 };
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
@@ -192,6 +194,12 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::LensFlare) {
     return apply_lens_flare(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::SmartSharpen) {
+    return apply_smart_sharpen(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::ReduceNoise) {
+    return apply_reduce_noise(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::CameraRaw) {
     return apply_camera_raw(raster, params, pool, selection);

@@ -354,6 +354,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Despeckle', run: () => actions.applyFilterNow({ kind: 'despeckle', radius: 1 }), disabled: !hasDoc },
             { label: 'Dust & Scratches…', run: () => store.set({ dialog: 'dustScratches' }), disabled: !hasDoc },
             { label: 'Median…', run: () => store.set({ dialog: 'median' }), disabled: !hasDoc },
+            { label: 'Reduce Noise…', run: () => store.set({ dialog: 'reduceNoise' }), disabled: !hasDoc },
           ],
         },
         {
@@ -382,6 +383,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Sharpen', run: () => actions.applyFilterNow({ kind: 'sharpen', radius: 1 }), disabled: !hasDoc },
             { label: 'Sharpen More', run: () => actions.applyFilterNow({ kind: 'sharpen_more', radius: 1 }), disabled: !hasDoc },
             'separator',
+            { label: 'Smart Sharpen…', run: () => store.set({ dialog: 'smartSharpen' }), disabled: !hasDoc },
             { label: 'Unsharp Mask…', run: () => store.set({ dialog: 'unsharpMask' }), disabled: !hasDoc },
           ],
         },

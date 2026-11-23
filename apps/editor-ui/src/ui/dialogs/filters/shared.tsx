@@ -42,6 +42,31 @@ export function useFilterPreview(filter: FilterPreview, preview: boolean): () =>
   }
 }
 
+export function useWorkerPreview(filter: FilterPreview, preview: boolean, active = true, delay = 200): () => void {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const done = useRef(false)
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => void actions.previewWorkerFilter(preview && active ? filter : null), delay)
+    return () => {
+      if (timer.current) clearTimeout(timer.current)
+    }
+  }, [JSON.stringify(filter), preview, active])
+  useEffect(
+    () => () => {
+      if (!done.current) void actions.previewWorkerFilter(null)
+    },
+    [],
+  )
+  return () => {
+    if (timer.current) clearTimeout(timer.current)
+    done.current = true
+    if (active) void actions.finishWorkerFilter(filter)
+    else void actions.previewWorkerFilter(null)
+    close()
+  }
+}
+
 export function RadiusField({ text, onText, fallback }: { text: string; onText: (v: string) => void; fallback: number }) {
   const radius = clampFloat(text, RADIUS_MIN, RADIUS_MAX, fallback)
   return (

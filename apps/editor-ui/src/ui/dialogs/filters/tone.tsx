@@ -1,10 +1,9 @@
-import { Fragment, useEffect, useRef } from 'react'
-import * as actions from '../../../core/actions.ts'
+import { Fragment } from 'react'
 import { useSticky } from '../../../core/sticky.ts'
 import type { FilterPreview, RawSetting } from '../../../core/types.ts'
 import { Field, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
-import { FilterDialog } from './shared.tsx'
+import { FilterDialog, useWorkerPreview } from './shared.tsx'
 
 export function ShadowsHighlightsDialog() {
   const s = useSticky()
@@ -21,27 +20,7 @@ export function ShadowsHighlightsDialog() {
     shadows: { amount: shadowAmount, tone: shadowTone, radius: shadowRadius },
     highlights: { amount: highlightAmount, tone: highlightTone, radius: highlightRadius },
   }
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const done = useRef(false)
-  useEffect(() => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => void actions.previewWorkerFilter(preview ? filter : null), 200)
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [JSON.stringify(filter), preview])
-  useEffect(
-    () => () => {
-      if (!done.current) void actions.previewWorkerFilter(null)
-    },
-    [],
-  )
-  const ok = () => {
-    if (timer.current) clearTimeout(timer.current)
-    done.current = true
-    void actions.finishWorkerFilter(filter)
-    close()
-  }
+  const ok = useWorkerPreview(filter, preview)
   useEnter(ok)
   useCancel(close)
   const row = (label: string, value: number, max: number, unit: string, set: (v: number) => void) => (
@@ -97,29 +76,7 @@ export function CameraRawDialog() {
   const [raw, setRaw] = s<Partial<Record<RawSetting, number>>>({})
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'camera_raw', radius: 1, raw }
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const done = useRef(false)
-  useEffect(() => {
-    if (timer.current) clearTimeout(timer.current)
-    const any = Object.values(raw).some((v) => v !== 0)
-    timer.current = setTimeout(() => void actions.previewWorkerFilter(preview && any ? filter : null), 250)
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [JSON.stringify(raw), preview])
-  useEffect(
-    () => () => {
-      if (!done.current) void actions.previewWorkerFilter(null)
-    },
-    [],
-  )
-  const ok = () => {
-    if (timer.current) clearTimeout(timer.current)
-    done.current = true
-    if (Object.values(raw).some((v) => v !== 0)) void actions.finishWorkerFilter(filter)
-    else void actions.previewWorkerFilter(null)
-    close()
-  }
+  const ok = useWorkerPreview(filter, preview, Object.values(raw).some((v) => v !== 0), 250)
   useEnter(ok)
   useCancel(close)
   return (

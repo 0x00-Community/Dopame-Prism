@@ -164,6 +164,15 @@ export interface OpArgs {
     | { readonly kind: 'median'; readonly radius: number }
     | { readonly kind: 'surface_blur'; readonly radius: number; readonly threshold: number }
     | ({ readonly kind: 'camera_raw' } & Readonly<Partial<Record<RawSetting, number>>>)
+    | {
+        readonly kind: 'smart_sharpen'
+        readonly amount: number
+        readonly radius: number
+        readonly reduce_noise: number
+        readonly remove: 'gaussian' | 'lens' | 'motion'
+        readonly angle: number
+      }
+    | { readonly kind: 'reduce_noise'; readonly strength: number; readonly preserve: number; readonly color: number; readonly sharpen: number }
     | { readonly kind: 'field_blur'; readonly pins: ReadonlyArray<readonly [number, number, number]> }
     | {
         readonly kind: 'iris_blur'

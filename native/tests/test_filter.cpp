@@ -406,7 +406,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   const std::string kind = message({{"op", "filter.apply"}, {"target_id", layer}, {"args", {{"kind", "nope"}}}});
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
-                  "lens_flare, tilt_shift, iris_blur, field_blur or camera_raw") != std::string::npos);
+                  "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen or reduce_noise") !=
+        std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -647,4 +648,52 @@ TEST(filter_camera_raw_exposure_temperature_and_saturation) {
   const Bytes grey = run({0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -100});
   CHECK(std::abs(grey[0] - grey[2]) <= 1);
   CHECK_EQ(+grey[3], 255);
+}
+
+TEST(filter_smart_sharpen_and_reduce_noise) {
+  const int w = 48;
+  const int h = 16;
+  Bytes edge(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = edge.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      p[0] = p[1] = p[2] = x < w / 2 ? 80 : 170;
+      p[3] = 255;
+    }
+  }
+  Raster r = raster_of(w, h, edge);
+  FilterParams sharpen;
+  sharpen.kind = FilterKind::SmartSharpen;
+  sharpen.amount = 1.5;
+  sharpen.radius = 2.0;
+  apply_filter(r, sharpen, fpool());
+  const Bytes sharp = pixels_of(r);
+  auto at = [&](const Bytes &px, int x) { return +px[(static_cast<std::size_t>(8) * w + x) * 4]; };
+  CHECK(at(sharp, w / 2 - 1) < 80);
+  CHECK(at(sharp, w / 2) > 170);
+  CHECK_EQ(at(sharp, 2), 80);
+  std::mt19937 rng(5);
+  Bytes noisy(static_cast<std::size_t>(w) * h * 4);
+  double before = 0;
+  for (std::size_t i = 0; i < noisy.size(); i += 4) {
+    const int n = static_cast<int>(rng() % 31) - 15;
+    noisy[i] = static_cast<std::uint8_t>(128 + n);
+    noisy[i + 1] = static_cast<std::uint8_t>(128 - n);
+    noisy[i + 2] = 128;
+    noisy[i + 3] = 255;
+    before += std::abs(n) * 2;
+  }
+  Raster rn = raster_of(w, h, noisy);
+  FilterParams denoise;
+  denoise.kind = FilterKind::ReduceNoise;
+  denoise.amount = 8.0;
+  denoise.threshold = 0;
+  denoise.scale = 100;
+  apply_filter(rn, denoise, fpool());
+  const Bytes clean = pixels_of(rn);
+  double after = 0;
+  for (std::size_t i = 0; i < clean.size(); i += 4) {
+    after += std::abs(clean[i] - 128) + std::abs(clean[i + 1] - 128);
+  }
+  CHECK(after < before * 0.5);
 }

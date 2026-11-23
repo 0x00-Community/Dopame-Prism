@@ -51,6 +51,145 @@ float ramp(float t) {
 
 }
 
+namespace {
+
+std::vector<std::uint8_t> canvas_pixels(const Raster &r, ThreadPool &pool) {
+  const IRect canvas = r.canvas();
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(canvas.w) * canvas.h * 4);
+  read_pixels(r, canvas, px.data(), static_cast<std::size_t>(canvas.w) * 4, pool);
+  return px;
+}
+
+Raster raster_from(const std::vector<std::uint8_t> &px, int w, int h, ThreadPool &pool) {
+  Raster r(w, h);
+  write_pixels(r, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
+  return r;
+}
+
+}
+
+IRect apply_smart_sharpen(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty() || params.amount <= 0.0) {
+    return {};
+  }
+  const int width = raster.canvas().w;
+  Raster base = raster;
+  if (params.threshold > 0) {
+    FilterParams denoise;
+    denoise.kind = FilterKind::SurfaceBlur;
+    denoise.radius = 2.0;
+    denoise.threshold = 2 + static_cast<int>(params.threshold * 0.3);
+    apply_filter(base, denoise, pool, nullptr);
+  }
+  Raster blurred = base;
+  FilterParams blur;
+  if (params.distance == 1) {
+    blur.kind = FilterKind::BoxBlur;
+    blur.radius = std::max(1.0, std::round(params.radius));
+  } else if (params.distance == 2) {
+    blur.kind = FilterKind::MotionBlur;
+    blur.angle = params.angle;
+    blur.distance = std::max(1, static_cast<int>(std::lround(params.radius * 2.0)));
+  } else {
+    blur.kind = FilterKind::GaussianBlur;
+    blur.radius = params.radius;
+  }
+  apply_filter(blurred, blur, pool, nullptr);
+  const std::vector<std::uint8_t> b = canvas_pixels(base, pool);
+  const std::vector<std::uint8_t> bl = canvas_pixels(blurred, pool);
+  const float k = static_cast<float>(params.amount);
+  const Raster source = raster;
+  return run_pixel_filter(raster, source, region, pool, selection,
+                          [&](int x, int y, const std::uint8_t *orig, float *filtered) {
+                            const std::size_t at = (static_cast<std::size_t>(y) * width + x) * 4;
+                            for (int c = 0; c < 3; ++c) {
+                              const float v = unorm8(b[at + c]);
+                              filtered[c] = std::clamp(v + k * (v - unorm8(bl[at + c])), 0.0f, 1.0f);
+                            }
+                            filtered[3] = unorm8(orig[3]);
+                          });
+}
+
+IRect apply_reduce_noise(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty() || (params.amount <= 0.0 && params.scale <= 0 && params.offset <= 0)) {
+    return {};
+  }
+  const IRect canvas = raster.canvas();
+  const std::vector<std::uint8_t> px = canvas_pixels(raster, pool);
+  std::vector<std::uint8_t> luma(px.size());
+  std::vector<std::uint8_t> chroma(px.size());
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    const float r = px[i];
+    const float g = px[i + 1];
+    const float b = px[i + 2];
+    const float yv = 0.299f * r + 0.587f * g + 0.114f * b;
+    const auto q = [](float v) { return static_cast<std::uint8_t>(std::clamp(std::lround(v), 0L, 255L)); };
+    luma[i] = luma[i + 1] = luma[i + 2] = q(yv);
+    luma[i + 3] = 255;
+    chroma[i] = q(128.0f + 0.5f * (b - yv) / (1.0f - 0.114f));
+    chroma[i + 1] = q(128.0f + 0.5f * (r - yv) / (1.0f - 0.299f));
+    chroma[i + 2] = 0;
+    chroma[i + 3] = 255;
+  }
+  Raster ly = raster_from(luma, canvas.w, canvas.h, pool);
+  if (params.amount > 0.0) {
+    FilterParams denoise;
+    denoise.kind = FilterKind::SurfaceBlur;
+    denoise.radius = std::max(1.0, std::round(1.0 + params.amount / 2.0));
+    denoise.threshold =
+        std::max(2, static_cast<int>(std::lround(params.amount * (1.0 - params.threshold / 100.0) * 6.0)));
+    apply_filter(ly, denoise, pool, nullptr);
+  }
+  if (params.offset > 0) {
+    Raster soft = ly;
+    FilterParams blur;
+    blur.kind = FilterKind::GaussianBlur;
+    blur.radius = 1.0;
+    apply_filter(soft, blur, pool, nullptr);
+    std::vector<std::uint8_t> a = canvas_pixels(ly, pool);
+    const std::vector<std::uint8_t> s = canvas_pixels(soft, pool);
+    const float k = params.offset / 100.0f;
+    for (std::size_t i = 0; i < a.size(); i += 4) {
+      const float v = a[i] + k * (static_cast<float>(a[i]) - s[i]);
+      a[i] = a[i + 1] = a[i + 2] = static_cast<std::uint8_t>(std::clamp(std::lround(v), 0L, 255L));
+    }
+    ly = raster_from(a, canvas.w, canvas.h, pool);
+  }
+  Raster lc = raster_from(chroma, canvas.w, canvas.h, pool);
+  if (params.scale > 0) {
+    FilterParams blur;
+    blur.kind = FilterKind::GaussianBlur;
+    blur.radius = params.scale / 100.0 * 8.0;
+    apply_filter(lc, blur, pool, nullptr);
+  }
+  const std::vector<std::uint8_t> y2 = canvas_pixels(ly, pool);
+  const std::vector<std::uint8_t> c2 = canvas_pixels(lc, pool);
+  const int width = canvas.w;
+  const Raster source = raster;
+  return run_pixel_filter(raster, source, region, pool, selection,
+                          [&](int x, int y, const std::uint8_t *orig, float *filtered) {
+                            const std::size_t at = (static_cast<std::size_t>(y) * width + x) * 4;
+                            const float yv = y2[at];
+                            const float cb = (c2[at] - 128.0f) * 2.0f * (1.0f - 0.114f);
+                            const float cr = (c2[at + 1] - 128.0f) * 2.0f * (1.0f - 0.299f);
+                            const float r = yv + cr;
+                            const float b = yv + cb;
+                            const float g = (yv - 0.299f * r - 0.114f * b) / 0.587f;
+                            filtered[0] = std::clamp(r / 255.0f, 0.0f, 1.0f);
+                            filtered[1] = std::clamp(g / 255.0f, 0.0f, 1.0f);
+                            filtered[2] = std::clamp(b / 255.0f, 0.0f, 1.0f);
+                            filtered[3] = unorm8(orig[3]);
+                          });
+}
+
 IRect apply_camera_raw(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   IRect region = raster.bounds();
   if (selection) {
