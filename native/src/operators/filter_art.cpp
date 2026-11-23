@@ -119,6 +119,77 @@ IRect apply_color_halftone(Raster &raster, const FilterParams &params, ThreadPoo
       });
 }
 
+IRect apply_hdr_toning(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const IRect canvas = raster.canvas();
+  const int w = canvas.w;
+  const int h = canvas.h;
+  const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  const std::vector<std::uint8_t> px = canvas_rgba(raster, pool);
+  auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+  std::vector<float> table(256);
+  for (int i = 0; i < 256; ++i) {
+    table[static_cast<std::size_t>(i)] = lin(static_cast<float>(i) / 255.0f);
+  }
+  std::vector<float> logl(n);
+  double key = 0.0;
+  std::size_t counted = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    const float y = 0.2126f * table[px[i * 4]] + 0.7152f * table[px[i * 4 + 1]] + 0.0722f * table[px[i * 4 + 2]];
+    logl[i] = std::log2(y + 1e-4f);
+    if (px[i * 4 + 3] > 0) {
+      key += logl[i];
+      ++counted;
+    }
+  }
+  const float mid = counted ? static_cast<float>(key / static_cast<double>(counted)) : -2.0f;
+  const int r = std::max(1, static_cast<int>(std::lround(params.hdr[0] * 0.58)));
+  std::vector<float> base = plane_box(plane_box(plane_box(logl, w, h, r, pool), w, h, r, pool), w, h, r, pool);
+  const float sigma = static_cast<float>(params.hdr[1]);
+  const float inv_gamma = 1.0f / static_cast<float>(params.hdr[2]);
+  const float exposure = static_cast<float>(params.hdr[3]);
+  const float detail = 1.0f + static_cast<float>(params.hdr[4]) / 100.0f;
+  const float shadow = static_cast<float>(params.hdr[5]) / 100.0f;
+  const float highlight = static_cast<float>(params.hdr[6]) / 100.0f;
+  auto srgb = [](float v) {
+    return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(std::max(v, 0.0f), 1.0f / 2.4f) - 0.055f;
+  };
+  const Raster source = raster;
+  run_pixel_filter(
+      raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *orig, float *filtered) {
+        const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+        const float d0 = logl[i] - base[i];
+        const float edge = std::exp(-(d0 * d0) / (2.0f * sigma * sigma));
+        const float b = base[i] + d0 * (1.0f - edge);
+        const float dt = logl[i] - b;
+        const float out_log = (b - mid) * inv_gamma + mid + dt * detail + exposure;
+        float l = std::clamp(std::exp2(out_log), 0.0f, 1.0f);
+        l += shadow * 0.5f * (1.0f - l) * (1.0f - l) * (1.0f - l) * 4.0f * l;
+        l += highlight * 0.5f * l * l * (1.0f - l) * 4.0f;
+        l = std::clamp(l, 0.0f, 1.0f);
+        const float y0 = std::exp2(logl[i]) - 1e-4f;
+        const float ratio = y0 > 1e-5f ? l / y0 : 1.0f;
+        for (int c = 0; c < 3; ++c) {
+          filtered[c] = std::clamp(srgb(table[orig[c]] * ratio), 0.0f, 1.0f);
+        }
+        filtered[3] = unorm8(orig[3]);
+      });
+  if (params.raw[9] != 0.0 || params.raw[10] != 0.0) {
+    FilterParams color;
+    color.kind = FilterKind::CameraRaw;
+    color.raw[9] = params.raw[9];
+    color.raw[10] = params.raw[10];
+    apply_filter(raster, color, pool, selection);
+  }
+  return region;
+}
+
 IRect apply_oil_paint(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   IRect region = raster.bounds();
   if (selection) {

@@ -133,6 +133,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
             'separator',
             { label: 'Desaturate', keys: '⇧⌘U', run: () => actions.applyAdjust({ kind: 'desaturate', params: {} }) },
             { label: 'Match Color…', run: () => store.set({ dialog: 'matchColor' }) },
+            { label: 'HDR Toning…', run: () => store.set({ dialog: 'hdrToning' }) },
             { label: 'Replace Color…', run: () => store.set({ dialog: 'replaceColor', colorSamples: [] }) },
             { label: 'Equalize', run: () => actions.autoAdjust('equalize') },
           ],

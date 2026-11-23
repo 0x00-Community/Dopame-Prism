@@ -184,6 +184,7 @@ export interface AppState {
     | 'colorHalftone'
     | 'matchColor'
     | 'applyImage'
+    | 'hdrToning'
     | 'oilPaint'
     | 'wind'
     | 'offset'

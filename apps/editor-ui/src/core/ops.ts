@@ -1,7 +1,7 @@
 import type { TextSpec } from '../tools/text.ts'
 import type { GradientWire } from './gradient.ts'
 import type { ReplaceMode } from './store.ts'
-import type { FillLayerWire, AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire, Subpath, LensType, LayerComp, RawSetting } from './types.ts'
+import type { FillLayerWire, AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire, Subpath, LensType, LayerComp, RawSetting, HdrSetting } from './types.ts'
 
 type Channel = { readonly channel?: 'pixels' | 'mask' | 'alpha'; readonly channel_id?: string }
 type Empty = Readonly<Record<string, never>>
@@ -202,6 +202,7 @@ export interface OpArgs {
       }
     | { readonly kind: 'reduce_noise'; readonly strength: number; readonly preserve: number; readonly color: number; readonly sharpen: number }
     | { readonly kind: 'color_halftone'; readonly radius: number; readonly channel1: number; readonly channel2: number; readonly channel3: number }
+    | ({ readonly kind: 'hdr_toning' } & Readonly<Partial<Record<HdrSetting, number>>>)
     | { readonly kind: 'oil_paint'; readonly stylization: number; readonly cleanliness: number; readonly shine: number; readonly angle: number }
     | { readonly kind: 'field_blur'; readonly pins: ReadonlyArray<readonly [number, number, number]> }
     | {

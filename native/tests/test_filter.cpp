@@ -407,7 +407,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
                   "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
-                  "color_halftone or oil_paint") != std::string::npos);
+                  "color_halftone, oil_paint or hdr_toning") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -751,4 +751,48 @@ TEST(filter_color_halftone_and_oil_paint) {
     }
   }
   CHECK(var_after < var_before * 0.5);
+}
+
+TEST(filter_hdr_toning_compresses_and_keeps_detail) {
+  const int w = 128;
+  const int h = 64;
+  Bytes img(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = img.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const int base = x < w / 2 ? 20 : 235;
+      const int t = ((x / 2 + y / 2) % 2) * 8 - 4;
+      p[0] = p[1] = p[2] = static_cast<std::uint8_t>(std::clamp(base + t, 0, 255));
+      p[3] = 255;
+    }
+  }
+  Raster r = raster_of(w, h, img);
+  FilterParams hdr;
+  hdr.kind = FilterKind::HdrToning;
+  hdr.hdr = {16.0, 0.52, 2.0, 0.0, 50.0, 0.0, 0.0};
+  apply_filter(r, hdr, fpool());
+  const Bytes out = pixels_of(r);
+  auto mean = [&](const Bytes &px, int x0, int x1) {
+    double s = 0;
+    int n = 0;
+    for (int y = 8; y < h - 8; ++y) {
+      for (int x = x0; x < x1; ++x) {
+        s += px[(static_cast<std::size_t>(y) * w + x) * 4];
+        ++n;
+      }
+    }
+    return s / n;
+  };
+  CHECK(mean(out, 8, 40) > mean(img, 8, 40) + 15);
+  CHECK(mean(out, 88, 120) < mean(img, 88, 120));
+  auto spread = [&](const Bytes &px) {
+    int lo = 255;
+    int hi = 0;
+    for (int x = 10; x < 30; ++x) {
+      lo = std::min(lo, +px[(static_cast<std::size_t>(30) * w + x) * 4]);
+      hi = std::max(hi, +px[(static_cast<std::size_t>(30) * w + x) * 4]);
+    }
+    return hi - lo;
+  };
+  CHECK(spread(out) >= spread(img));
 }

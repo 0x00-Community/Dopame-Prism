@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import { useSticky } from '../../../core/sticky.ts'
-import type { FilterPreview, RawSetting } from '../../../core/types.ts'
+import type { FilterPreview, HdrSetting, RawSetting } from '../../../core/types.ts'
 import { Field, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
@@ -93,6 +93,86 @@ export function CameraRawDialog() {
                 step={r.step ?? 1}
                 format={(v) => (r.key === 'exposure' ? `${v > 0 ? '+' : ''}${v.toFixed(2)}` : `${v > 0 ? '+' : ''}${v}`)}
                 onChange={(v) => setRaw({ ...raw, [r.key]: v })}
+                width={200}
+              />
+            </Field>
+          ))}
+        </Fragment>
+      ))}
+    </FilterDialog>
+  )
+}
+
+interface HdrRow {
+  readonly key: HdrSetting
+  readonly label: string
+  readonly min: number
+  readonly max: number
+  readonly step?: number
+  readonly unit?: string
+}
+
+const HDR_GROUPS: ReadonlyArray<{ title: string; rows: readonly HdrRow[] }> = [
+  {
+    title: 'Edge Glow',
+    rows: [
+      { key: 'radius', label: 'Radius:', min: 1, max: 500, unit: ' px' },
+      { key: 'strength', label: 'Strength:', min: 0.1, max: 4, step: 0.01 },
+    ],
+  },
+  {
+    title: 'Tone and Detail',
+    rows: [
+      { key: 'gamma', label: 'Gamma:', min: 0.1, max: 2, step: 0.01 },
+      { key: 'exposure', label: 'Exposure:', min: -5, max: 5, step: 0.01 },
+      { key: 'detail', label: 'Detail:', min: -100, max: 300, unit: '%' },
+    ],
+  },
+  {
+    title: 'Advanced',
+    rows: [
+      { key: 'shadow', label: 'Shadow:', min: -100, max: 100, unit: '%' },
+      { key: 'highlight', label: 'Highlight:', min: -100, max: 100, unit: '%' },
+      { key: 'vibrance', label: 'Vibrance:', min: -100, max: 100, unit: '%' },
+      { key: 'saturation', label: 'Saturation:', min: -100, max: 100, unit: '%' },
+    ],
+  },
+]
+
+const HDR_DEFAULTS: Record<HdrSetting, number> = {
+  radius: 16,
+  strength: 0.52,
+  gamma: 1,
+  exposure: 0,
+  detail: 30,
+  shadow: 0,
+  highlight: 0,
+  vibrance: 0,
+  saturation: 20,
+}
+
+export function HdrToningDialog() {
+  const s = useSticky()
+  const [hdr, setHdr] = s<Record<HdrSetting, number>>(HDR_DEFAULTS)
+  const [preview, setPreview] = s(true)
+  const filter: FilterPreview = { kind: 'hdr_toning', radius: 1, hdr }
+  const ok = useWorkerPreview(filter, preview, true, 300)
+  useEnter(ok)
+  useCancel(close)
+  return (
+    <FilterDialog title="HDR Toning" preview={preview} setPreview={setPreview} ok={ok}>
+      {HDR_GROUPS.map((g) => (
+        <Fragment key={g.title}>
+          <span className="dialog-section">{g.title}</span>
+          {g.rows.map((r) => (
+            <Field key={r.key} label={r.label}>
+              <Slider
+                value={hdr[r.key]}
+                min={r.min}
+                max={r.max}
+                step={r.step ?? 1}
+                format={(v) => `${r.step ? v.toFixed(2) : v}${r.unit ?? ''}`}
+                onChange={(v) => setHdr({ ...hdr, [r.key]: v })}
                 width={200}
               />
             </Field>
