@@ -1,5 +1,6 @@
 import { CpuDisplay } from '../cpu/display.ts'
-import { DocGpu, intersect } from '../gpu/engine.ts'
+import { DocGpu } from '../gpu/engine.ts'
+import { intersect } from './rect.ts'
 import { forward, invert, type Affine, type TransformParts } from '../tools/affine.ts'
 import { displayInverse, homography, isAffine, rectQuad, toAffine, type Homography, type Quad, type QuadMode } from '../tools/projective.ts'
 import { fontString, render, type TextSpec } from '../tools/text.ts'
