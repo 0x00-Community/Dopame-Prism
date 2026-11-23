@@ -95,10 +95,30 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     p.finger = get_bool_or(args, "finger", false);
   } else if (tool == "blur" || tool == "sharpen") {
     p.focus = tool == "blur" ? FocusTool::Blur : FocusTool::Sharpen;
+  } else if (tool == "pencil") {
+    p.aliased = true;
+  } else if (tool == "color_replace") {
+    p.replace = true;
+    static const NameEntry<ReplaceMode> kModes[] = {{"hue", ReplaceMode::Hue},
+                                                    {"saturation", ReplaceMode::Saturation},
+                                                    {"color", ReplaceMode::Color},
+                                                    {"luminosity", ReplaceMode::Luminosity}};
+    p.replace_mode = get_enum_or(args, "mode", kModes, ReplaceMode::Color);
+    static const NameEntry<ReplaceSampling> kSampling[] = {{"continuous", ReplaceSampling::Continuous},
+                                                           {"once", ReplaceSampling::Once},
+                                                           {"swatch", ReplaceSampling::Swatch}};
+    p.sampling = get_enum_or(args, "sampling", kSampling, ReplaceSampling::Continuous);
+    if (p.sampling == ReplaceSampling::Swatch) {
+      Rgba8 s = parse_color(require_field(args, "sample"), 3, "sample");
+      p.sample = {{s[0], s[1], s[2]}};
+    }
+    p.contiguous = get_string_or(args, "limits", "contiguous") != "discontiguous";
+    p.tolerance =
+        static_cast<float>(has_field(args, "tolerance") ? get_number_in(args, "tolerance", 0, 100) : 30) / 100.0f;
   } else if (tool != "brush") {
     fail(StatusCode::InvalidArgument,
-         "tool must be \"brush\", \"eraser\", \"clone\", \"heal\", \"spot_heal\", "
-         "\"dodge\", \"burn\", \"sponge\", \"blur\", \"sharpen\", \"smudge\" or \"history\"");
+         "tool must be \"brush\", \"pencil\", \"eraser\", \"clone\", \"heal\", \"spot_heal\", "
+         "\"dodge\", \"burn\", \"sponge\", \"blur\", \"sharpen\", \"smudge\", \"color_replace\" or \"history\"");
   }
   if ((!p.eraser && !p.clone && p.tone == ToneTool::None && p.focus == FocusTool::None && !p.smudge) || p.finger ||
       has_field(args, "color")) {

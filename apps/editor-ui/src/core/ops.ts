@@ -1,5 +1,6 @@
 import type { TextSpec } from '../tools/text.ts'
 import type { GradientWire } from './gradient.ts'
+import type { ReplaceMode } from './store.ts'
 import type { FillLayerWire, AdjustKind, BlendMode, LayerLocks, LayerStyleSpec, Rect, Rgba, ShapeSpecWire, Subpath, LensType, LayerComp, RawSetting } from './types.ts'
 
 type Channel = { readonly channel?: 'pixels' | 'mask' | 'alpha'; readonly channel_id?: string }
@@ -50,12 +51,16 @@ export interface OpArgs {
   'layer.rasterize': Empty
   'layer.smart.convert': Empty
   'stroke.apply': {
-    readonly tool: 'brush' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'history'
+    readonly tool: 'brush' | 'pencil' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'history' | 'color_replace'
     readonly source?: { readonly dx: number; readonly dy: number }
     readonly finger?: boolean
     readonly source_step?: number
     readonly range?: 'shadows' | 'midtones' | 'highlights'
-    readonly mode?: 'saturate' | 'desaturate'
+    readonly mode?: 'saturate' | 'desaturate' | ReplaceMode
+    readonly sampling?: 'continuous' | 'once' | 'swatch'
+    readonly sample?: readonly number[]
+    readonly limits?: 'contiguous' | 'discontiguous'
+    readonly tolerance?: number
     readonly color: readonly number[]
     readonly size: number
     readonly hardness: number

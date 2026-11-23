@@ -264,3 +264,58 @@ TEST(brush_dab_shapes_scale_size_flow_and_tip_per_dab) {
   apply_stroke(same, s, pool());
   CHECK(dump(same) == dump(plain));
 }
+
+TEST(pencil_is_aliased_and_color_replace_keeps_luminance) {
+  Raster r(40, 40);
+  StrokeParams pencil;
+  pencil.aliased = true;
+  pencil.color = {{0, 0, 0}};
+  pencil.size = 11.0f;
+  pencil.hardness = 0.0f;
+  pencil.dabs = {20.3f, 20.7f};
+  apply_stroke(r, pencil, pool());
+  int partial = 0;
+  int full = 0;
+  for (int y = 0; y < 40; ++y) {
+    for (int x = 0; x < 40; ++x) {
+      const int a = px(r, x, y)[3];
+      partial += a != 0 && a != 255 ? 1 : 0;
+      full += a == 255 ? 1 : 0;
+    }
+  }
+  CHECK_EQ(partial, 0);
+  CHECK(full > 80 && full < 110);
+
+  const int w = 60;
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(w) * w * 4);
+  for (int y = 0; y < w; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = bytes.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const bool red = x < 30;
+      p[0] = red ? 200 : 20;
+      p[1] = red ? 30 : 40;
+      p[2] = red ? 30 : 210;
+      p[3] = 255;
+    }
+  }
+  Raster img(w, w);
+  write_pixels(img, 0, 0, bytes.data(), w, w, static_cast<std::size_t>(w) * 4, pool());
+  StrokeParams rep;
+  rep.replace = true;
+  rep.color = {{0, 200, 0}};
+  rep.size = 30.0f;
+  rep.hardness = 1.0f;
+  rep.dabs = {28.0f, 30.0f};
+  apply_stroke(img, rep, pool());
+  const auto g = px(img, 25, 30);
+  CHECK(g[1] > g[0] && g[1] > g[2]);
+  const double before = 0.3 * 200 + 0.59 * 30 + 0.11 * 30;
+  CHECK(std::abs(0.3 * g[0] + 0.59 * g[1] + 0.11 * g[2] - before) <= 2.0);
+  CHECK(px(img, 35, 30) == (std::array<int, 4>{20, 40, 210, 255}));
+  StrokeParams blue = rep;
+  blue.dabs = {33.0f, 30.0f};
+  Raster img2(w, w);
+  write_pixels(img2, 0, 0, bytes.data(), w, w, static_cast<std::size_t>(w) * 4, pool());
+  apply_stroke(img2, blue, pool());
+  CHECK(px(img2, 25, 30) == (std::array<int, 4>{200, 30, 30, 255}));
+}

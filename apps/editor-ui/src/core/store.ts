@@ -10,7 +10,7 @@ import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from './types.ts'
 import { DEFAULT_GRADIENT, type GradientDef, type GradientKind } from './gradient.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'patch' | 'redEye' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'redEye' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -78,6 +78,15 @@ export interface BucketSettings {
   opacity: number
 }
 
+export type ReplaceMode = 'hue' | 'saturation' | 'color' | 'luminosity'
+
+export interface ColorReplaceSettings {
+  readonly mode: ReplaceMode
+  readonly sampling: 'continuous' | 'once' | 'swatch'
+  readonly limits: 'contiguous' | 'discontiguous'
+  readonly tolerance: number
+}
+
 export interface GradientSettings {
   kind: GradientKind
   def: GradientDef
@@ -103,6 +112,7 @@ export interface AppState {
   readonly bgEraser: { readonly sampling: 'continuous' | 'once'; readonly limits: 'contiguous' | 'discontiguous'; readonly tolerance: number; readonly protect: boolean }
   readonly magicEraser: BucketSettings & { readonly antialias: boolean }
   readonly patch: { readonly mode: 'source' | 'destination' }
+  readonly colorReplace: ColorReplaceSettings
   readonly redEye: { readonly pupil: number; readonly darken: number }
   readonly shapeRadius: number
   readonly gradient: GradientSettings
@@ -288,6 +298,7 @@ class Store {
     bgEraser: { sampling: 'continuous', limits: 'contiguous', tolerance: 128, protect: false },
     magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true },
     patch: { mode: 'source' },
+    colorReplace: { mode: 'color', sampling: 'continuous', limits: 'contiguous', tolerance: 30 },
     redEye: { pupil: 50, darken: 50 },
     shapeRadius: 10,
     gradient: { kind: 'linear', def: DEFAULT_GRADIENT, opacity: 1, reverse: false },

@@ -16,6 +16,8 @@ struct LayerMask;
 enum class ToneTool : std::uint8_t { None, Dodge, Burn, Saturate, Desaturate };
 enum class ToneRange : std::uint8_t { Shadows, Midtones, Highlights };
 enum class FocusTool : std::uint8_t { None, Blur, Sharpen };
+enum class ReplaceMode : std::uint8_t { Hue, Saturation, Color, Luminosity };
+enum class ReplaceSampling : std::uint8_t { Continuous, Once, Swatch };
 
 struct StrokeParams {
   bool eraser = false;
@@ -28,6 +30,13 @@ struct StrokeParams {
   bool clone = false;
   bool heal = false;
   bool spot = false;
+  bool aliased = false;
+  bool replace = false;
+  ReplaceMode replace_mode = ReplaceMode::Color;
+  ReplaceSampling sampling = ReplaceSampling::Continuous;
+  bool contiguous = true;
+  float tolerance = 0.3f;
+  std::array<std::uint8_t, 3> sample{{0, 0, 0}};
   int clone_dx = 0;
   int clone_dy = 0;
   std::array<std::uint8_t, 3> color{{0, 0, 0}};

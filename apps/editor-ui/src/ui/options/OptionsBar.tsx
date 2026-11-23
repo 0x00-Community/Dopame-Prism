@@ -1,6 +1,6 @@
 import * as actions from '../../core/actions.ts'
 import { GRADIENT_KINDS, gradientSwatch, twoStop } from '../../core/gradient.ts'
-import { store, useApp, useDoc } from '../../core/store.ts'
+import { store, useApp, useDoc, type ColorReplaceSettings, type ReplaceMode } from '../../core/store.ts'
 import { Check, Dropdown, Field, Icon, ImageCanvas, NumberInput, Slider } from '../widgets.tsx'
 import { TOOLS } from '../toolDefs.ts'
 import { BrushPicker } from './BrushPicker.tsx'
@@ -276,25 +276,33 @@ export function OptionsBar() {
           )}
         </>
       ) : null}
-      {tool === 'brush' || tool === 'eraser' || tool === 'cloneStamp' || tool === 'historyBrush' || tool === 'healing' || tool === 'spotHealing' ? (
+      {tool === 'brush' || tool === 'pencil' || tool === 'colorReplace' || tool === 'eraser' || tool === 'cloneStamp' || tool === 'historyBrush' || tool === 'healing' || tool === 'spotHealing' ? (
         <>
           <BrushPicker brush={brush} />
           <Field label="Size:">
             <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
           </Field>
-          <Field label="Hardness:">
-            <Slider value={Math.round(brush.hardness * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ hardness: v / 100 })} width={90} />
-          </Field>
+          {tool !== 'pencil' ? (
+            <Field label="Hardness:">
+              <Slider value={Math.round(brush.hardness * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ hardness: v / 100 })} width={90} />
+            </Field>
+          ) : null}
           <span className="options-divider" />
-          <Field label="Mode:">
-            <span className="field-static">Normal</span>
-          </Field>
+          {tool === 'colorReplace' ? (
+            <ColorReplaceOptions />
+          ) : (
+            <Field label="Mode:">
+              <span className="field-static">Normal</span>
+            </Field>
+          )}
           <Field label="Opacity:">
             <Slider value={Math.round(brush.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ opacity: v / 100 })} width={90} />
           </Field>
-          <Field label="Flow:">
-            <Slider value={Math.round(brush.flow * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ flow: v / 100 })} width={90} />
-          </Field>
+          {tool !== 'pencil' && tool !== 'colorReplace' ? (
+            <Field label="Flow:">
+              <Slider value={Math.round(brush.flow * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ flow: v / 100 })} width={90} />
+            </Field>
+          ) : null}
           <span className="options-note muted" title="Platform gap G4: no tablet pressure on this runtime">
             Pressure: n/a
           </span>
@@ -560,5 +568,53 @@ export function OptionsBar() {
         </>
       ) : null}
     </div>
+  )
+}
+
+function ColorReplaceOptions() {
+  const cr = useApp((s) => s.colorReplace)
+  const set = (patch: Partial<ColorReplaceSettings>) => store.set((s) => ({ colorReplace: { ...s.colorReplace, ...patch } }))
+  return (
+    <>
+      <Field label="Mode:">
+        <Dropdown<ReplaceMode>
+          value={cr.mode}
+          options={[
+            { id: 'hue', label: 'Hue' },
+            { id: 'saturation', label: 'Saturation' },
+            { id: 'color', label: 'Color' },
+            { id: 'luminosity', label: 'Luminosity' },
+          ]}
+          width={110}
+          onChange={(mode) => set({ mode })}
+        />
+      </Field>
+      <Field label="Sampling:">
+        <Dropdown<ColorReplaceSettings['sampling']>
+          value={cr.sampling}
+          options={[
+            { id: 'continuous', label: 'Continuous' },
+            { id: 'once', label: 'Once' },
+            { id: 'swatch', label: 'Background Swatch' },
+          ]}
+          width={150}
+          onChange={(sampling) => set({ sampling })}
+        />
+      </Field>
+      <Field label="Limits:">
+        <Dropdown<ColorReplaceSettings['limits']>
+          value={cr.limits}
+          options={[
+            { id: 'contiguous', label: 'Contiguous' },
+            { id: 'discontiguous', label: 'Discontiguous' },
+          ]}
+          width={130}
+          onChange={(limits) => set({ limits })}
+        />
+      </Field>
+      <Field label="Tolerance:">
+        <Slider value={cr.tolerance} min={1} max={100} format={(v) => `${v}%`} onChange={(tolerance) => set({ tolerance })} width={90} />
+      </Field>
+    </>
   )
 }

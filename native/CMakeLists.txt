@@ -37,6 +37,7 @@ add_library(editor_ops STATIC
   src/operators/color_convert.cpp
   src/operators/brush.cpp
   src/operators/brush_heal.cpp
+  src/operators/brush_replace.cpp
   src/operators/retouch.cpp
   src/operators/brush_smudge.cpp
   src/operators/composite.cpp

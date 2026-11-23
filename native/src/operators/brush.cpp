@@ -251,8 +251,8 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     if (!params.shapes.empty()) {
       const float *s = params.shapes.data() + static_cast<std::size_t>(i) * 4;
       r = std::max(job.r * s[0], 0.5f);
-      inner = brush_inner(r, params.hardness);
-      den = 1.0f - inner;
+      inner = params.aliased ? 1.0f : brush_inner(r, params.hardness);
+      den = params.aliased ? 1.0f : 1.0f - inner;
       flow = params.flow * s[1];
       tip = tip_with(params.angle + s[2], params.roundness * s[3]);
     }
@@ -335,8 +335,8 @@ IRect run_stroke(StrokeJob &job, const StrokeParams &params, std::size_t tile_co
     return {};
   }
   job.r = brush_radius(params.size);
-  job.inner = brush_inner(job.r, params.hardness);
-  job.den = 1.0f - job.inner;
+  job.inner = params.aliased ? 1.0f : brush_inner(job.r, params.hardness);
+  job.den = params.aliased ? 1.0f : 1.0f - job.inner;
   for (int c = 0; c < 3; ++c) {
     job.color[c] = unorm8(params.color[static_cast<std::size_t>(c)]);
   }
@@ -427,6 +427,9 @@ IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool,
   }
   if (params.heal) {
     return apply_heal(raster, params, pool, mask);
+  }
+  if (params.replace) {
+    return apply_color_replace(raster, params, pool, mask);
   }
   StrokeJob job;
   job.raster = &raster;

@@ -31,6 +31,8 @@ export const CURSORS: Record<ToolId, string> = {
   ruler: 'crosshair',
   colorSampler: 'crosshair',
   brush: 'none',
+  pencil: 'none',
+  colorReplace: 'none',
   cloneStamp: 'none',
   historyBrush: 'none',
   healing: 'none',

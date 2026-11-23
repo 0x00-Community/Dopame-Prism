@@ -23,6 +23,8 @@ const GLYPHS = {
   plus: 0xe13d,
   bandage: 0xe61d,
   patch: 0xe509,
+  pencil: 0xe1f9,
+  colorReplace: 0xe3db,
   redEye: 0xe536,
   minus: 0xe11c,
   chevronUp: 0xe070,

@@ -63,7 +63,7 @@ export function begin(input: GestureInput): Gesture | null {
   const guideHit = active === 'move' && !store.state.lockGuides ? guideAt(d, start.x, start.y) : null
   if (guideHit) return dragGuide(ctx, guideHit)
   if (active === 'move') return moveLayers(ctx)
-  if (active === 'brush' || active === 'eraser' || active === 'cloneStamp' || active === 'historyBrush' || active === 'healing' || active === 'spotHealing' || toning) {
+  if (active === 'brush' || active === 'pencil' || active === 'colorReplace' || active === 'eraser' || active === 'cloneStamp' || active === 'historyBrush' || active === 'healing' || active === 'spotHealing' || toning) {
     return stroke(ctx, active, layerId, toning)
   }
   return null
