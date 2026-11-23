@@ -155,3 +155,45 @@ TEST(patch_reproduces_a_linear_ramp_from_flat_source) {
   }
   CHECK(worst <= 3);
 }
+
+TEST(content_aware_ignores_what_was_inside_the_hole) {
+  ThreadPool pool{4};
+  const int w = 600;
+  const int h = 500;
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const bool disc = std::hypot(x - 300.0, y - 250.0) < 60.0;
+      const double v = 150.0 + 40.0 * std::sin(x / 37.0) * std::cos(y / 29.0) + 20.0 * std::sin((x + y) / 71.0);
+      const auto g = static_cast<std::uint8_t>(std::clamp(v, 0.0, 255.0));
+      p[0] = disc ? 245 : g;
+      p[1] = disc ? 10 : g;
+      p[2] = disc ? 10 : g;
+      p[3] = 255;
+    }
+  }
+  Raster r(w, h);
+  write_pixels(r, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
+  const int side = 260;
+  std::vector<std::uint8_t> hole(static_cast<std::size_t>(side) * side, 0);
+  for (int y = 0; y < side; ++y) {
+    for (int x = 0; x < side; ++x) {
+      hole[static_cast<std::size_t>(y) * side + x] = std::hypot(x - 129.5, y - 129.5) < 130.0 ? 255 : 0;
+    }
+  }
+  MaskPtr sel = mask_from_bytes(w, h, 0, IRect{170, 120, side, side}, hole.data(), side, pool);
+  std::string error;
+  ContentAwareParams params;
+  params.seed = 7;
+  content_aware_fill(r, *sel, params, pool, nullptr, error);
+  CHECK(error.empty());
+  int worst = 0;
+  for (int y = 200; y < 300; y += 3) {
+    for (int x = 250; x < 350; x += 3) {
+      worst = std::max(worst, std::abs(channel(r, x, y, 0) - channel(r, x, y, 1)));
+    }
+  }
+  CHECK(worst < 20);
+  CHECK(channel(r, 300, 250, 1) > 90);
+}

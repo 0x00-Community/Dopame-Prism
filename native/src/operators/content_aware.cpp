@@ -303,7 +303,9 @@ public:
         const int x = q % l_.w;
         const int y = q / l_.w;
         double acc[4] = {0, 0, 0, 0};
+        double plain[4] = {0, 0, 0, 0};
         double wsum = 0;
+        int count = 0;
         double best = -1;
         for (int dy = -r_; dy <= r_; ++dy) {
           for (int dx = -r_; dx <= r_; ++dx) {
@@ -331,13 +333,20 @@ public:
             }
             for (int k = 0; k < 4; ++k) {
               acc[k] += w * l_.img[si * 4 + k];
+              plain[k] += l_.img[si * 4 + k];
             }
             wsum += w;
+            ++count;
           }
         }
         if (wsum > 0) {
           for (int k = 0; k < 4; ++k) {
             fresh[h * 4 + k] = static_cast<float>(acc[k] / wsum);
+          }
+          got[h] = 1;
+        } else if (count > 0) {
+          for (int k = 0; k < 4; ++k) {
+            fresh[h * 4 + k] = static_cast<float>(plain[k] / count);
           }
           got[h] = 1;
         }
@@ -536,6 +545,19 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
     Level &l = levels[li];
     if (l.centers.empty()) {
       continue;
+    }
+    if (!carried.empty()) {
+      const Level &c = levels[li + 1];
+      for (int q : l.holes) {
+        const int cx = std::min((q % l.w) / 2, c.w - 1);
+        const int cy = std::min((q / l.w) / 2, c.h - 1);
+        const std::size_t ci = c.at(cx, cy);
+        for (int k = 0; k < 4; ++k) {
+          l.img[static_cast<std::size_t>(q) * 4 + static_cast<std::size_t>(k)] =
+              c.img[ci * 4 + static_cast<std::size_t>(k)];
+        }
+      }
+      features(l, false);
     }
     Matcher m(l, r, params.seed + static_cast<std::uint32_t>(li) * 7919u, pool);
     if (!carried.empty()) {
