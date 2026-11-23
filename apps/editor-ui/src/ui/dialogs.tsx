@@ -1114,6 +1114,35 @@ export function MedianDialog() {
   )
 }
 
+// Filter > Other > Offset (protocol §5.11): shift the layer; Undefined Areas says what
+// fills the uncovered side (Wrap Around makes seamless tiles).
+export function OffsetDialog() {
+  const doc = useDoc()
+  const w = doc?.snapshot.width ?? 1
+  const h = doc?.snapshot.height ?? 1
+  const [dx, setDx] = useState(Math.round(w / 2))
+  const [dy, setDy] = useState(Math.round(h / 2))
+  const [undefinedAreas, setUndefined] = useState<'transparent' | 'repeat' | 'wrap'>('wrap')
+  const [preview, setPreview] = useState(true)
+  const filter: FilterPreview = { kind: 'offset', radius: 1, offsetX: dx, offsetY: dy, undefinedAreas }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Offset" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Horizontal:">
+        <Slider value={dx} min={-w} max={w} format={(v) => `${v} px right`} onChange={setDx} width={240} />
+      </Field>
+      <Field label="Vertical:">
+        <Slider value={dy} min={-h} max={h} format={(v) => `${v} px down`} onChange={setDy} width={240} />
+      </Field>
+      <span className="muted">Undefined Areas</span>
+      <Check label="Set to Transparent" checked={undefinedAreas === 'transparent'} onChange={() => setUndefined('transparent')} />
+      <Check label="Repeat Edge Pixels" checked={undefinedAreas === 'repeat'} onChange={() => setUndefined('repeat')} />
+      <Check label="Wrap Around" checked={undefinedAreas === 'wrap'} onChange={() => setUndefined('wrap')} />
+    </FilterDialog>
+  )
+}
+
 // Filter > Stylize > Wind (protocol §5.11): bright pixels streak downwind.
 export function WindDialog() {
   const [method, setMethod] = useState<'wind' | 'blast'>('wind')

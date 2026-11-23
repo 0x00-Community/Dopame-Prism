@@ -131,6 +131,7 @@ export interface AppState {
     | 'crystallize'
     | 'median'
     | 'wind'
+    | 'offset'
     | 'pointillize'
     | 'wave'
     | 'zigzag'

@@ -44,7 +44,8 @@ enum class FilterKind : std::uint8_t {
   Average,
   Median,
   Diffuse,
-  Wind
+  Wind,
+  Offset
 };
 
 struct FilterParams {
@@ -78,6 +79,8 @@ struct FilterParams {
   // Crystallize / Pointillize: `distance` the cell size; Pointillize paints the gaps
   // with `background`. Wind: `distance` the longest streak (8 Wind, 24 Blast), `angle`
   // +1 from the left (streaks run right) or -1 from the right.
+  // Offset: shift by (`distance`, `threshold`) px; `angle` the undefined areas (0
+  // transparent, 1 repeat edge pixels, 2 wrap around).
 };
 
 // Clouds' value at the pixel centre (x + 0.5, y + 0.5), 0..1, in float as the page's

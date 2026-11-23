@@ -148,6 +148,7 @@ export interface OpArgs {
     | { readonly kind: 'crystallize'; readonly cell: number }
     | { readonly kind: 'median'; readonly radius: number }
     | { readonly kind: 'diffuse' }
+    | { readonly kind: 'offset'; readonly horizontal: number; readonly vertical: number; readonly undefined: 'transparent' | 'repeat' | 'wrap' }
     | { readonly kind: 'wind'; readonly method: 'wind' | 'blast'; readonly direction: 'left' | 'right' }
     | { readonly kind: 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' }
     | { readonly kind: 'pointillize'; readonly cell: number; readonly background: readonly [number, number, number] }

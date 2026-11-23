@@ -46,6 +46,7 @@ import {
   CrystallizeDialog,
   MedianDialog,
   WindDialog,
+  OffsetDialog,
   PointillizeDialog,
   WaveDialog,
   ZigZagDialog,
@@ -289,6 +290,7 @@ export function App() {
       {dialog === 'crystallize' ? <CrystallizeDialog /> : null}
       {dialog === 'median' ? <MedianDialog /> : null}
       {dialog === 'wind' ? <WindDialog /> : null}
+      {dialog === 'offset' ? <OffsetDialog /> : null}
       {dialog === 'pointillize' ? <PointillizeDialog /> : null}
       {dialog === 'wave' ? <WaveDialog /> : null}
       {dialog === 'zigzag' ? <ZigZagDialog /> : null}

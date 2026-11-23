@@ -168,6 +168,8 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::Diffuse;
   } else if (name == "wind") {
     kind = FilterKind::Wind;
+  } else if (name == "offset") {
+    kind = FilterKind::Offset;
   } else {
     return false;
   }
@@ -1041,6 +1043,62 @@ IRect apply_diffuse_wind(Raster &raster, const FilterParams &params, ThreadPool 
   return region;
 }
 
+// Offset: each pixel of the canvas (within the selection) takes the pixel (dx, dy)
+// behind it; outside the canvas it is transparent, the nearest edge pixel, or wrapped.
+IRect apply_offset(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  IRect region = canvas;
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const Raster source = raster;
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> orig(stride * static_cast<std::size_t>(region.h));
+  read_pixels(source, region, orig.data(), stride, pool);
+  std::vector<std::uint8_t> out(orig.size());
+  const int dx = params.distance;
+  const int dy = params.threshold;
+  const int mode = static_cast<int>(params.angle);
+  auto wrap = [](int v, int n) { return ((v % n) + n) % n; };
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      int sx = x - dx;
+      int sy = y - dy;
+      float filtered[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+      const bool inside = sx >= 0 && sy >= 0 && sx < canvas.w && sy < canvas.h;
+      if (!inside && mode == 1) {
+        sx = std::clamp(sx, 0, canvas.w - 1);
+        sy = std::clamp(sy, 0, canvas.h - 1);
+      } else if (!inside && mode == 2) {
+        sx = wrap(sx, canvas.w);
+        sy = wrap(sy, canvas.h);
+      }
+      if (inside || mode != 0) {
+        const std::uint8_t *p = source.pixel(sx, sy);
+        for (int c = 0; c < 4; ++c) {
+          filtered[c] = p ? unorm8(p[c]) : 0.0f;
+        }
+      }
+      const std::size_t o = ry * stride + static_cast<std::size_t>(x - region.x) * 4;
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(orig.data() + o, filtered, k, out.data() + o);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
 // Average: the premultiplied mean over the selection (weighted by its coverage) or the
 // canvas, written over it through the selection.
 IRect apply_average(Raster &raster, ThreadPool &pool, const Mask *selection) {
@@ -1329,6 +1387,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::Diffuse || params.kind == FilterKind::Wind) {
     return apply_diffuse_wind(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::Offset) {
+    return apply_offset(raster, params, pool, selection);
   }
   const IRect canvas = raster.canvas();
   const bool box_kind = params.kind == FilterKind::BoxBlur;

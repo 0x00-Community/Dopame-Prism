@@ -1535,3 +1535,40 @@ TEST(diffuse_and_wind) {
   CHECK(neighbour);
   CHECK(changed > kH); // both edges of the bar move in places
 }
+
+TEST(offset_wraps_repeats_or_clears) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 0, 0, 0, 0, 0, kW, kH), fill(bg, 255, 0, 0, kW - 10, 0, 10, kH),
+                    fill(bg, 0, 255, 0, 0, 0, 10, kH)})
+              .ok());
+  auto px = [&](const std::vector<std::uint8_t> &v, int x, int y, int c) {
+    return int(v[(static_cast<std::size_t>(y) * kW + x) * 4 + c]);
+  };
+  auto run = [&](const char *undefined) -> std::vector<std::uint8_t> {
+    CHECK(d.commit({op("filter.apply", bg,
+                       {{"kind", "offset"}, {"horizontal", 20}, {"vertical", 0}, {"undefined", undefined}})})
+              .ok());
+    std::vector<std::uint8_t> v = env.read_layer(d.id, bg);
+    d.undo();
+    return v;
+  };
+  // Wrap: the red right edge comes round to x 10..19, green moves to 20..29.
+  auto w = run("wrap");
+  CHECK_EQ(px(w, 15, 5, 0), 255);
+  CHECK_EQ(px(w, 25, 5, 1), 255);
+  // Repeat: the left 20 columns repeat the green edge.
+  auto r = run("repeat");
+  CHECK_EQ(px(r, 5, 5, 1), 255);
+  CHECK_EQ(px(r, 15, 5, 1), 255);
+  // Transparent: the uncovered columns are empty.
+  auto t = run("transparent");
+  CHECK_EQ(px(t, 5, 5, 3), 0);
+  CHECK_EQ(px(t, 25, 5, 1), 255);
+  CHECK_EQ(
+      d.commit({op("filter.apply", bg, {{"kind", "offset"}, {"horizontal", 1}, {"vertical", 0}, {"undefined", "x"}})})
+          .code(),
+      std::string("INVALID_ARGUMENT"));
+}

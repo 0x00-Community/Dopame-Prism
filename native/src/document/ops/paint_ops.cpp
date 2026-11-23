@@ -696,13 +696,22 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
                                       "high_pass, minimum, maximum, emboss, find_edges, twirl, pinch, spherize, "
                                       "polar, ripple, wave, zigzag, clouds, difference_clouds, mosaic, "
                                       "solarize, crystallize, pointillize, blur, blur_more, sharpen, "
-                                      "sharpen_more, average, median, diffuse or wind");
+                                      "sharpen_more, average, median, diffuse, wind or offset");
   }
   if (p.kind == FilterKind::Mosaic) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
   }
   if (p.kind == FilterKind::Median) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
+  }
+  if (p.kind == FilterKind::Offset) {
+    p.distance = static_cast<int>(get_int_in(args, "horizontal", -30000, 30000));
+    p.threshold = static_cast<int>(get_int_in(args, "vertical", -30000, 30000));
+    const std::string undefined = get_string_or(args, "undefined", "wrap");
+    if (undefined != "transparent" && undefined != "repeat" && undefined != "wrap") {
+      fail(StatusCode::InvalidArgument, "undefined must be transparent, repeat or wrap");
+    }
+    p.angle = undefined == "transparent" ? 0.0 : undefined == "repeat" ? 1.0 : 2.0;
   }
   if (p.kind == FilterKind::Wind) {
     const std::string method = get_string_or(args, "method", "wind");
@@ -723,7 +732,8 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   if (p.kind == FilterKind::Mosaic || p.kind == FilterKind::Solarize || p.kind == FilterKind::Crystallize ||
       p.kind == FilterKind::Pointillize || p.kind == FilterKind::Blur || p.kind == FilterKind::BlurMore ||
       p.kind == FilterKind::Sharpen || p.kind == FilterKind::SharpenMore || p.kind == FilterKind::Average ||
-      p.kind == FilterKind::Median || p.kind == FilterKind::Diffuse || p.kind == FilterKind::Wind) {
+      p.kind == FilterKind::Median || p.kind == FilterKind::Diffuse || p.kind == FilterKind::Wind ||
+      p.kind == FilterKind::Offset) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds) {
     p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
     const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");

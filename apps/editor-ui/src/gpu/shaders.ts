@@ -1357,6 +1357,22 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
     return;
   }
+  if (F.kind == 29u) {
+    // Offset: the pixel (dx, dy) behind, in document pixels; outside the canvas
+    // transparent, the nearest edge pixel, or wrapped (the worker's apply_offset).
+    let n = i32(1u << F.outLevel);
+    let size = vec2<i32>(i32(weights[3]), i32(weights[4]));
+    var s = p * n + vec2<i32>(n / 2) - vec2<i32>(i32(weights[0]), i32(weights[1]));
+    let inside = all(s >= vec2<i32>(0)) && all(s < size);
+    var o = vec4<f32>(0.0);
+    if (inside || weights[2] != 0.0) {
+      if (weights[2] == 1.0) { s = clamp(s, vec2<i32>(0), size - vec2<i32>(1)); }
+      if (weights[2] == 2.0) { s = ((s % size) + size) % size; }
+      o = layerAt(F.slot, F.outLevel, s / n);
+    }
+    textureStore(outTex, vec2<i32>(gid.xy), select(o, vec4<f32>(0.0), o.a == 0.0));
+    return;
+  }
   if (F.kind == 27u || F.kind == 28u) {
     // Diffuse / Wind: the worker's apply_diffuse_wind (exact at level 0).
     let n = f32(1u << F.outLevel);
