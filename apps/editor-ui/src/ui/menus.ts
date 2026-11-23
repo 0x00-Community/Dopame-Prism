@@ -309,6 +309,11 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Liquify…', keys: '⇧⌘X', run: actions.openLiquify, disabled: !hasDoc },
         'separator',
         {
+          label: 'Blur Gallery',
+          disabled: !hasDoc,
+          items: [{ label: 'Tilt-Shift…', run: actions.beginTiltShift, disabled: !hasDoc }],
+        },
+        {
           label: 'Blur',
           disabled: !hasDoc,
           items: [

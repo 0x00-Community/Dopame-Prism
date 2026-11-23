@@ -163,6 +163,15 @@ export interface OpArgs {
     | { readonly kind: 'crystallize'; readonly cell: number }
     | { readonly kind: 'median'; readonly radius: number }
     | { readonly kind: 'surface_blur'; readonly radius: number; readonly threshold: number }
+    | {
+        readonly kind: 'tilt_shift'
+        readonly x: number
+        readonly y: number
+        readonly angle: number
+        readonly focus: number
+        readonly transition: number
+        readonly blur: number
+      }
     | { readonly kind: 'lens_flare'; readonly x: number; readonly y: number; readonly brightness: number; readonly lens: LensType }
     | {
         readonly kind: 'shadows_highlights'

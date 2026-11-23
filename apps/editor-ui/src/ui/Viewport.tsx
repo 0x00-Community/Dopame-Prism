@@ -10,6 +10,7 @@ import { SelectionOverlay } from './SelectionOverlay.tsx'
 import { PathOverlay } from './PathOverlay.tsx'
 import { TransformOverlay } from './TransformOverlay.tsx'
 import { WarpOverlay } from './WarpOverlay.tsx'
+import { TiltShiftOverlay } from './TiltShiftOverlay.tsx'
 import { GuideOverlay } from './GuideOverlay.tsx'
 import { Icon } from './widgets.tsx'
 import { CURSORS, InputMeter, toDoc, type Gesture } from './viewport/input.ts'
@@ -145,6 +146,7 @@ export function Viewport() {
         <canvas ref={canvasRef} className="viewport-canvas" />
         <TransformOverlay />
         <WarpOverlay />
+        <TiltShiftOverlay />
         <SelectionOverlay />
         <PathOverlay />
         <GuideOverlay />

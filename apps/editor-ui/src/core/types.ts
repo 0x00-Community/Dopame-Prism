@@ -82,6 +82,15 @@ export interface LayerNode {
   readonly locks?: LayerLocks
 }
 
+export interface TiltShift {
+  readonly x: number
+  readonly y: number
+  readonly angle: number
+  readonly focus: number
+  readonly transition: number
+  readonly blur: number
+}
+
 export type LensType = 'zoom' | 'prime35' | 'prime105' | 'movie'
 
 export interface ToneRange {
@@ -310,8 +319,9 @@ export interface Adjustment {
 }
 
 export interface FilterPreview {
-  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag' | 'crystallize' | 'pointillize' | 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'median' | 'diffuse' | 'wind' | 'offset' | 'dust_scratches' | 'trace_contour' | 'tiles' | 'custom' | 'fibers' | 'despeckle' | 'hsb_hsl' | 'warp' | 'surface_blur' | 'shadows_highlights' | 'lens_flare'
+  readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag' | 'crystallize' | 'pointillize' | 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'median' | 'diffuse' | 'wind' | 'offset' | 'dust_scratches' | 'trace_contour' | 'tiles' | 'custom' | 'fibers' | 'despeckle' | 'hsb_hsl' | 'warp' | 'surface_blur' | 'shadows_highlights' | 'lens_flare' | 'tilt_shift'
   readonly radius: number
+  readonly tilt?: TiltShift
   readonly flare?: { readonly x: number; readonly y: number; readonly brightness: number; readonly lens: LensType }
   readonly shadows?: ToneRange
   readonly highlights?: ToneRange

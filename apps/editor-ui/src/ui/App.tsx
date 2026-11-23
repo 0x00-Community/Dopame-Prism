@@ -78,6 +78,10 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'enter') return actions.commitCrop(), true
     if (key === 'escape') return actions.cancelCrop(), true
   }
+  if (store.state.tiltShift) {
+    if (key === 'enter') return actions.commitTiltShift(), true
+    if (key === 'escape') return actions.cancelTiltShift(), true
+  }
   if (store.state.warp) {
     if (key === 'enter') return actions.commitWarp(), true
     if (key === 'escape') return actions.cancelWarp(), true

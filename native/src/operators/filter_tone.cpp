@@ -51,6 +51,62 @@ float ramp(float t) {
 
 }
 
+IRect apply_tilt_shift(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  IRect region = raster.bounds();
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty() || params.radius <= 0.0) {
+    return {};
+  }
+  constexpr int kLevels = 6;
+  const IRect canvas = raster.canvas();
+  const std::size_t stride = static_cast<std::size_t>(canvas.w) * 4;
+  std::vector<std::vector<std::uint8_t>> levels(kLevels);
+  for (int k = 0; k < kLevels; ++k) {
+    Raster copy = raster;
+    if (k > 0) {
+      FilterParams blur;
+      blur.kind = FilterKind::GaussianBlur;
+      blur.radius = std::min(params.radius * k / (kLevels - 1), kMaxFilterRadius);
+      apply_filter(copy, blur, pool, nullptr);
+    }
+    levels[static_cast<std::size_t>(k)].resize(stride * static_cast<std::size_t>(canvas.h));
+    read_pixels(copy, canvas, levels[static_cast<std::size_t>(k)].data(), stride, pool);
+  }
+  const double a = params.angle * 3.14159265358979323846 / 180.0;
+  const double nx = -std::sin(a);
+  const double ny = std::cos(a);
+  const double half = params.focus / 2.0;
+  const Raster source = raster;
+  return run_pixel_filter(
+      raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *orig, float *filtered) {
+        const double d = std::fabs((x + 0.5 - params.flare_x) * nx + (y + 0.5 - params.flare_y) * ny);
+        const double t = std::clamp((d - half) / params.transition, 0.0, 1.0);
+        const double f = t * (kLevels - 1);
+        const int k0 = std::min(static_cast<int>(f), kLevels - 1);
+        const int k1 = std::min(k0 + 1, kLevels - 1);
+        const float w = static_cast<float>(f - k0);
+        if (t <= 0.0) {
+          for (int c = 0; c < 4; ++c) {
+            filtered[c] = unorm8(orig[c]);
+          }
+          return;
+        }
+        const std::size_t at = static_cast<std::size_t>(y) * stride + static_cast<std::size_t>(x) * 4;
+        const std::uint8_t *p0 = levels[static_cast<std::size_t>(k0)].data() + at;
+        const std::uint8_t *p1 = levels[static_cast<std::size_t>(k1)].data() + at;
+        const float a0 = unorm8(p0[3]);
+        const float a1 = unorm8(p1[3]);
+        const float alpha = a0 + (a1 - a0) * w;
+        for (int c = 0; c < 3; ++c) {
+          const float v = unorm8(p0[c]) * a0 + (unorm8(p1[c]) * a1 - unorm8(p0[c]) * a0) * w;
+          filtered[c] = alpha > 0.0f ? std::min(1.0f, v / alpha) : 0.0f;
+        }
+        filtered[3] = alpha;
+      });
+}
+
 IRect apply_shadows_highlights(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   IRect region = raster.bounds();
   if (selection) {

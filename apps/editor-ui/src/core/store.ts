@@ -6,7 +6,7 @@ import type { Quad, QuadMode } from '../tools/projective.ts'
 import type { WarpStyle } from '../tools/warp.ts'
 import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
-import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi } from './types.ts'
+import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift } from './types.ts'
 import type { GradientKind, GradientPreset } from './gradient.ts'
 
 export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
@@ -218,6 +218,7 @@ export interface AppState {
       })
     | null
   readonly activeComp: number | null
+  readonly tiltShift: TiltShift | null
   readonly filterEdit: { readonly layerId: string; readonly index: number; readonly label: string } | null
   readonly lastFilter: { readonly filter: FilterPreview; readonly ui: FilterUi | null } | null
   readonly warp: { readonly layerId: string; readonly box: Rect; readonly points: readonly number[]; readonly style: WarpStyle; readonly bend: number } | null
@@ -314,6 +315,7 @@ class Store {
     warp: null,
     filterEdit: null,
     activeComp: null,
+    tiltShift: null,
     lastFilter: null,
     crop: null,
     compat: null,

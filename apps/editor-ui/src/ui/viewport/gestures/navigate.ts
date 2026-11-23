@@ -3,6 +3,8 @@ import type { AppState } from '../../../core/store.ts'
 import { HANDLES, handlePoint, inside, scaleBy, centre, corners } from '../../../tools/affine.ts'
 import { dragQuad, insideQuad, moveQuad, quadCentre, quadHandle, rotateQuad, type Quad, type QuadMode } from '../../../tools/projective.ts'
 import { CORNERS, TANGENTS, dragPoint, dragSurface, warpInverse } from '../../../tools/warp.ts'
+import { tiltAxes, tiltHit } from '../../../tools/tiltShift.ts'
+import type { TiltShift } from '../../../core/types.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 
@@ -17,6 +19,26 @@ export function pan(ctx: GestureContext): Gesture {
       ly = ev.clientY
     },
     up: () => undefined,
+  }
+}
+
+export function tiltShiftGesture(ctx: GestureContext, t: TiltShift): Gesture | null {
+  const { d, canvas, start } = ctx
+  const part = tiltHit(t, start.x, start.y, d.view.zoom)
+  if (!part) return null
+  const { n } = tiltAxes(t)
+  return {
+    move: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      if (part === 'centre') actions.updateTiltShift({ x: t.x + p.x - start.x, y: t.y + p.y - start.y }, false)
+      else if (part === 'rotate') actions.updateTiltShift({ angle: (Math.atan2(p.y - t.y, p.x - t.x) * 180) / Math.PI }, false)
+      else {
+        const dist = Math.abs((p.x - t.x) * n[0] + (p.y - t.y) * n[1])
+        if (part === 'focus') actions.updateTiltShift({ focus: Math.max(0, dist * 2) }, false)
+        else actions.updateTiltShift({ transition: Math.max(1, dist - t.focus / 2) }, false)
+      }
+    },
+    up: () => actions.previewTiltShift(),
   }
 }
 
