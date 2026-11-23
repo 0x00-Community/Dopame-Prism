@@ -10,6 +10,8 @@ namespace editor {
 
 constexpr std::uint32_t kFrameMagic = 0x31465044;
 constexpr std::size_t kFrameHeaderBytes = 12;
+constexpr std::size_t kMaxJsonBytes = std::size_t{16} << 20;
+constexpr std::size_t kMaxBinBytes = std::size_t{256} << 20;
 
 enum class ReadStatus { Ok, Eof, Truncated, BadMagic, TooLarge, IoError };
 
