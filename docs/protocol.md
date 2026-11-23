@@ -194,7 +194,7 @@ Conversion: each channel is linearised by its curve (256-entry table), multiplie
 | `shape.create` | — | `{shape: {kind: "rect" \| "rounded_rect" \| "ellipse", x, y, w, h, radius?, fill: [r,g,b]}, name?, index?}` new shape layer (§5.13), placed by the `layer.create` rule; default name Rectangle / Rounded Rectangle / Ellipse | — |
 | `shape.update` | shape layer | `{shape}` replaces the geometry and fill and renders the pixels again (another kind of layer → `INVALID_ARGUMENT`) | — |
 | `fill_layer.create` | — (document) | `{fill, name?, index?}` §5.17: a new fill layer (`kind: "fill"`); with a selection it gets a mask from it | — |
-| `image.rotate` | — (document) | `{rotation: "cw90" \| "ccw90" \| "180" \| "flip_h" \| "flip_v"}` §5.19 (Image > Image Rotation) | — |
+| `image.rotate` | — (document) | `{rotation: "cw90" \| "ccw90" \| "180" \| "flip_h" \| "flip_v"}` or `{rotation: "arbitrary", angle: −360..360, fill?: [r,g,b,a]}` §5.19 (Image > Image Rotation) | — |
 | `layer.via_copy` | raster layer | `{cut?, fill?: [r,g,b,a], name?}` §5.18 (Layer via Copy / Cut) | — |
 | `pixels.paste` | — (document) | `{rect: {x, y, w, h}, name?, index?}` + binary `w·h·4` straight RGBA8 §5.18 (Paste) | — |
 | `fill_layer.update` | fill layer | `{fill}` §5.17: replaces the spec and renders the pixels again (another kind of layer, or pixels locked → `INVALID_ARGUMENT`) | — |
@@ -675,6 +675,8 @@ Unknown keys in filter arguments are ignored by the worker but kept in the list;
 `pixels.paste` makes a new raster layer (placed by the `layer.create` rule) holding the binary at `rect` (outside the canvas dropped, with a warning when nothing is left); a binary of the wrong size → `INVALID_ARGUMENT`. The clipboard itself lives in the page (Edit > Copy reads `layer.read` or `composite.read` over the selection bounds and multiplies alpha by the selection), so it works across documents; there is no system clipboard exchange in v1.
 
 ### 5.19 Image rotation
+
+**Arbitrary** (`rotation: "arbitrary"`, `angle` in degrees, positive = clockwise on screen): the canvas becomes the rotated bounding box, `W' = ceil(|W cos a| + |H sin a|)`, `H' = ceil(|W sin a| + |H cos a|)`, and every layer, layer mask, alpha channel and the selection go through the same affine map (rotation about the old centre, moved to the new centre), bicubic. With `fill` the bottom layer is composited over that colour, so its exposed corners take it (the page sends the background colour when the bottom layer is the Background, as for Canvas Size). Paths and smart-object matrices follow the map; type and shape layers become raster layers. A result over 16384 → `OUT_OF_BUDGET`.
 
 `image.rotate` turns or flips the whole canvas losslessly: every pixel moves, none is resampled (a quarter turn swaps width and height; output pixel `(x', y')` takes source pixel `(y', H−1−x')` for `cw90`, `(W−1−y', x')` for `ccw90`, `(W−1−x', H−1−y')` for `180`, `(W−1−x', y')` / `(x', H−1−y')` for the flips). Layer pixels, layer masks, alpha channels and the selection move the same way; path anchors and handles map with the continuous form (`cw90`: `(x, y) → (H − y, x)`, …); shape layers keep their geometry (still axis-aligned) and render again; fill layers render again over the new canvas (a gradient fill keeps its angle); type layers become raster layers, as with `image.resize`. Undoable; receipt as in §5.3.
 

@@ -58,6 +58,13 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 112：任意角度旋转画布**：Image ▸ Image Rotation ▸ Arbitrary…（角度、°CW / °CCW），`image.rotate` 新增 `arbitrary`（protocol §5.19）。
+
+| 检查 | 结果 |
+|---|---|
+| 单元测试 | 100 × 50 的蓝色图层转 30°：画布 112 × 94；带 fill 时四角为白色、中心仍是蓝色；不带 fill 时四角透明；90° 时正好 50 × 100；全部 272 个通过 |
+| 界面（`docs/measurements/2026-11-24_rotate-arbitrary.png`） | 1920 × 1080 转 15° CW：画布 2135 × 1541，背景图层四角为背景色，历史 “Rotate Canvas”，Worker 24 ms |
+
 **里程碑 111：内容识别缩放**：Edit ▸ Content-Aware Scale（⌥⇧⌘C）。变换框拖到新尺寸后，Worker 用接缝裁剪把图层内容缩放到目标框（protocol §5.5.2、native §6.54）。
 
 | 检查 | 结果 |
