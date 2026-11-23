@@ -118,7 +118,7 @@
 | Distort ▸ Pinch… / Spherize… | Amount -100..100 % | 同 | `AmountDistortDialog` |
 | Distort ▸ Polar Coordinates… | 直角 ↔ 极坐标 | 同 | `PolarDialog` |
 | Distort ▸ Ripple… | Amount -200..200 %，Size | Amount 是波高占四分之一波长的比例，负值反相；Size 选波长 | `RippleDialog` |
-| Filter ▸ Filter Gallery… | 艺术效果、画笔描边、扭曲、素描、纹理、风格化六组约 47 种效果，缩略图、效果图层叠加 | 只有三种：艺术效果 ▸ 木刻（Cutout）、海报边缘，风格化 ▸ 照亮边缘；左侧分组列表、右侧参数；没有缩略图与效果叠加；预览在画布上（Worker） | `ui/dialogs/filters/gallery.tsx` |
+| Filter ▸ Filter Gallery… | 艺术效果、画笔描边、扭曲、素描、纹理、风格化六组约 47 种效果，缩略图、效果图层叠加 | 六种：艺术效果 ▸ 木刻（Cutout）、海报边缘，画笔描边 ▸ 阴影线（Ink Outlines），素描 ▸ 影印（Photocopy），纹理 ▸ 颗粒（Grain，只有一种颗粒类型），风格化 ▸ 照亮边缘；左侧分组列表、右侧参数；没有缩略图与效果叠加；预览在画布上（Worker） | `ui/dialogs/filters/gallery.tsx` |
 | Filter ▸ Lens Correction…（⇧⌘R） | 自动校正（镜头配置文件）与自定：几何扭曲、色差、晕影、变换（垂直 / 水平透视、角度、比例） | 只有“自定”：移去扭曲、红 / 青与蓝 / 黄色差、晕影数量与中点、角度、比例；没有自动校正、透视与网格；Worker 预览 | `LensCorrectionDialog`（`tone.tsx`） |
 | Filter ▸ Camera Raw Filter…（⇧⌘A） | Camera Raw：基本面板（白平衡、色调、存在感）、曲线、细节、HSL、分离色调、镜头、效果、校准…… | 只有“基本”面板：色温、色调、曝光、对比度、高光、阴影、白色、黑色、清晰度、自然饱和度、饱和度；一个对话框，预览由 Worker 计算；也可作为智能滤镜。公式见 protocol §5.11，是近似，不是 ACR 的处理管线 | `CameraRawDialog` |
 | Filter ▸ Blur Gallery ▸ Field Blur… | 画布上的场景模糊：多个图钉，各自的模糊量，之间平滑过渡 | 打开时中心一个 15 px 的图钉；点空白处加图钉（0 px）、拖动移动、⌥ 点删除；选中的图钉（黄色）由选项栏 Blur 设定，图钉外圈的弧长表示模糊量；其余同 Tilt-Shift | `core/actions/fieldBlur.ts`；`ui/FieldBlurOverlay.tsx`；`fieldBlurGesture` |

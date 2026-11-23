@@ -408,8 +408,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
   CHECK(kind.find("operations[0] (filter.apply): kind must be gaussian_blur, unsharp_mask, add_noise, ") == 0);
   CHECK(kind.find(", trace_contour, tiles, custom, fibers, despeckle, hsb_hsl, surface_blur, shadows_highlights, "
                   "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
-                  "color_halftone, oil_paint, hdr_toning, lens_correction, cutout, poster_edges or glowing_edges") !=
-        std::string::npos);
+                  "color_halftone, oil_paint, hdr_toning, lens_correction, cutout, poster_edges, glowing_edges, "
+                  "photocopy, grain or ink_outlines") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -869,4 +869,52 @@ TEST(filter_gallery_effects) {
     values.insert(at(cutout, x, 16));
   }
   CHECK(values.size() <= 4);
+}
+
+TEST(filter_gallery_photocopy_grain_ink) {
+  const int w = 64;
+  const int h = 32;
+  Bytes split(static_cast<std::size_t>(w) * h * 4);
+  Bytes grey(split.size());
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = split.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      p[0] = p[1] = p[2] = x < w / 2 ? 0 : 255;
+      p[3] = 255;
+      std::uint8_t *q = grey.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      q[0] = q[1] = q[2] = 128;
+      q[3] = 255;
+    }
+  }
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * w + x) * 4]; };
+  Raster pc = raster_of(w, h, split);
+  FilterParams photo;
+  photo.kind = FilterKind::Photocopy;
+  photo.art = {7.0, 8.0, 0.0};
+  apply_filter(pc, photo, fpool());
+  const Bytes copy = pixels_of(pc);
+  CHECK(at(copy, 3, 16) > 240);
+  CHECK(at(copy, w / 2 - 2, 16) < 120);
+  Raster gr = raster_of(w, h, grey);
+  FilterParams grain;
+  grain.kind = FilterKind::Grain;
+  grain.art = {60.0, 0.0, 0.0};
+  apply_filter(gr, grain, fpool());
+  const Bytes grained = pixels_of(gr);
+  std::set<int> values;
+  double sum = 0;
+  for (int x = 0; x < w; ++x) {
+    values.insert(at(grained, x, 10));
+    sum += at(grained, x, 10);
+  }
+  CHECK(values.size() > 10);
+  CHECK(std::abs(sum / w - 128) < 6);
+  Raster io = raster_of(w, h, split);
+  FilterParams ink;
+  ink.kind = FilterKind::InkOutlines;
+  ink.art = {4.0, 40.0, 0.0};
+  apply_filter(io, ink, fpool());
+  const Bytes inked = pixels_of(io);
+  CHECK(at(inked, w / 2, 16) < 60);
+  CHECK(at(inked, 58, 16) == 255);
 }

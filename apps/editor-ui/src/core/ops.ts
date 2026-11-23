@@ -214,6 +214,9 @@ export interface OpArgs {
     | { readonly kind: 'cutout'; readonly levels: number; readonly simplicity: number; readonly fidelity: number }
     | { readonly kind: 'poster_edges'; readonly thickness: number; readonly intensity: number; readonly posterization: number }
     | { readonly kind: 'glowing_edges'; readonly width: number; readonly brightness: number; readonly smoothness: number }
+    | { readonly kind: 'photocopy'; readonly detail: number; readonly darkness: number }
+    | { readonly kind: 'grain'; readonly intensity: number; readonly contrast: number }
+    | { readonly kind: 'ink_outlines'; readonly stroke_length: number; readonly dark: number; readonly light: number }
     | { readonly kind: 'oil_paint'; readonly stylization: number; readonly cleanliness: number; readonly shine: number; readonly angle: number }
     | { readonly kind: 'field_blur'; readonly pins: ReadonlyArray<readonly [number, number, number]> }
     | {

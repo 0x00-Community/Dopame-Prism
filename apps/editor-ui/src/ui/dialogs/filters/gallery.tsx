@@ -4,7 +4,7 @@ import { Field, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 
-type Effect = 'cutout' | 'poster_edges' | 'glowing_edges'
+type Effect = 'cutout' | 'poster_edges' | 'glowing_edges' | 'photocopy' | 'grain' | 'ink_outlines'
 
 interface EffectDef {
   readonly id: Effect
@@ -38,6 +38,37 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [2, 1, 2],
   },
   {
+    id: 'ink_outlines',
+    label: 'Ink Outlines',
+    category: 'Brush Strokes',
+    rows: [
+      { label: 'Stroke Length', min: 1, max: 50 },
+      { label: 'Dark Intensity', min: 0, max: 50 },
+      { label: 'Light Intensity', min: 0, max: 50 },
+    ],
+    defaults: [4, 20, 10],
+  },
+  {
+    id: 'photocopy',
+    label: 'Photocopy',
+    category: 'Sketch',
+    rows: [
+      { label: 'Detail', min: 1, max: 24 },
+      { label: 'Darkness', min: 1, max: 50 },
+    ],
+    defaults: [7, 8, 0],
+  },
+  {
+    id: 'grain',
+    label: 'Grain',
+    category: 'Texture',
+    rows: [
+      { label: 'Intensity', min: 0, max: 100 },
+      { label: 'Contrast', min: 0, max: 100 },
+    ],
+    defaults: [40, 50, 0],
+  },
+  {
     id: 'glowing_edges',
     label: 'Glowing Edges',
     category: 'Stylize',
@@ -57,10 +88,13 @@ export function FilterGalleryDialog() {
     cutout: [4, 4, 2],
     poster_edges: [2, 1, 2],
     glowing_edges: [2, 6, 5],
+    photocopy: [7, 8, 0],
+    grain: [40, 50, 0],
+    ink_outlines: [4, 20, 10],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
-  const art = values[def.id]
+  const art = values[def.id] ?? def.defaults
   const filter: FilterPreview = { kind: def.id, radius: 1, art }
   const ok = useWorkerPreview(filter, preview, true, 300)
   useEnter(ok)

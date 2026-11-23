@@ -132,8 +132,11 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
   const int h = canvas.h;
   const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
   Raster smooth = raster;
+  const bool wants_edges = params.kind == FilterKind::PosterEdges || params.kind == FilterKind::GlowingEdges ||
+                           params.kind == FilterKind::InkOutlines;
   const double soften = params.kind == FilterKind::Cutout         ? params.art[1] * (4.0 - params.art[2]) * 0.4
                         : params.kind == FilterKind::GlowingEdges ? params.art[2] * 0.3
+                        : params.kind == FilterKind::Grain        ? 0.0
                                                                   : 0.8;
   if (soften > 0.0) {
     FilterParams blur;
@@ -157,8 +160,8 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                      at(px.data(), x - 1, y - 1, c) - 2 * at(px.data(), x, y - 1, c) - at(px.data(), x + 1, y - 1, c);
     return std::hypot(gx, gy) * 0.25f;
   };
-  std::vector<float> edge(n * 3, 0.0f);
-  if (params.kind != FilterKind::Cutout) {
+  std::vector<float> edge(wants_edges ? n * 3 : 0, 0.0f);
+  if (wants_edges) {
     pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
       for (int x = 0; x < w; ++x) {
         const std::size_t i = yy * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
@@ -167,8 +170,9 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
         }
       }
     });
-    const int spread = params.kind == FilterKind::GlowingEdges ? static_cast<int>(params.art[0] / 2.0)
-                                                               : static_cast<int>(params.art[0] / 3.0);
+    const int spread = params.kind == FilterKind::GlowingEdges  ? static_cast<int>(params.art[0] / 2.0)
+                       : params.kind == FilterKind::InkOutlines ? static_cast<int>(params.art[0] / 10.0)
+                                                                : static_cast<int>(params.art[0] / 3.0);
     for (int pass = 0; pass < spread; ++pass) {
       std::vector<float> next = edge;
       pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
@@ -195,8 +199,29 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
       edge.swap(next);
     }
   }
+  std::vector<float> dark;
+  float dark_scale = 1.0f;
+  if (params.kind == FilterKind::Photocopy) {
+    std::vector<float> lum(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      lum[i] = (0.299f * px[i * 4] + 0.587f * px[i * 4 + 1] + 0.114f * px[i * 4 + 2]) / 255.0f;
+    }
+    const int r = std::max(1, static_cast<int>(params.art[0]));
+    const std::vector<float> mean = plane_box(plane_box(lum, w, h, r, pool), w, h, r, pool);
+    dark.resize(n);
+    std::vector<float> sample;
+    for (std::size_t i = 0; i < n; ++i) {
+      dark[i] = std::max(0.0f, mean[i] - lum[i]);
+      if (i % 16 == 0) {
+        sample.push_back(dark[i]);
+      }
+    }
+    const std::size_t k = std::min(sample.size() - 1, sample.size() * 99 / 100);
+    std::nth_element(sample.begin(), sample.begin() + static_cast<std::ptrdiff_t>(k), sample.end());
+    dark_scale = 1.0f / std::max(sample[k], 0.02f);
+  }
   float scale = 1.0f;
-  if (params.kind != FilterKind::Cutout) {
+  if (wants_edges) {
     std::vector<float> sample;
     sample.reserve(n / 16 + 1);
     for (std::size_t i = 0; i < n; i += 16) {
@@ -223,6 +248,23 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           const float ink = std::clamp((e - 0.3f) * static_cast<float>(params.art[1]) * 0.4f, 0.0f, 1.0f);
           for (int c = 0; c < 3; ++c) {
             filtered[c] = posterize(at(px.data(), x, y, c)) * (1.0f - ink);
+          }
+        } else if (params.kind == FilterKind::Photocopy) {
+          const float v =
+              1.0f - std::clamp(dark[i] * dark_scale * static_cast<float>(params.art[1]) / 12.0f, 0.0f, 1.0f);
+          filtered[0] = filtered[1] = filtered[2] = v;
+        } else if (params.kind == FilterKind::Grain) {
+          const float noise = (unit_hash(7u, x, y, 0, 0u) - 0.5f) * static_cast<float>(params.art[0]) / 100.0f * 0.6f;
+          const float k = 1.0f + static_cast<float>(params.art[1]) / 100.0f * 0.5f;
+          for (int c = 0; c < 3; ++c) {
+            filtered[c] = std::clamp((at(px.data(), x, y, c) + noise - 0.5f) * k + 0.5f, 0.0f, 1.0f);
+          }
+        } else if (params.kind == FilterKind::InkOutlines) {
+          const float e = (edge[i * 3] + edge[i * 3 + 1] + edge[i * 3 + 2]) / 3.0f * scale;
+          const float ink = std::clamp((e - 0.25f) * static_cast<float>(params.art[1]) / 25.0f, 0.0f, 1.0f);
+          const float light = static_cast<float>(params.art[2]) / 50.0f * 0.3f;
+          for (int c = 0; c < 3; ++c) {
+            filtered[c] = std::clamp((at(px.data(), x, y, c) + light) * (1.0f - ink), 0.0f, 1.0f);
           }
         } else {
           for (int c = 0; c < 3; ++c) {

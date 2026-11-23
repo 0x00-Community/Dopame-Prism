@@ -76,7 +76,7 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-const NameEntry<FilterKind> kFilterKindNames[55] = {
+const NameEntry<FilterKind> kFilterKindNames[58] = {
     {"gaussian_blur", FilterKind::GaussianBlur},
     {"unsharp_mask", FilterKind::UnsharpMask},
     {"add_noise", FilterKind::AddNoise},
@@ -132,6 +132,9 @@ const NameEntry<FilterKind> kFilterKindNames[55] = {
     {"cutout", FilterKind::Cutout},
     {"poster_edges", FilterKind::PosterEdges},
     {"glowing_edges", FilterKind::GlowingEdges},
+    {"photocopy", FilterKind::Photocopy},
+    {"grain", FilterKind::Grain},
+    {"ink_outlines", FilterKind::InkOutlines},
 };
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
@@ -215,7 +218,8 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
     return apply_oil_paint(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::Cutout || params.kind == FilterKind::PosterEdges ||
-      params.kind == FilterKind::GlowingEdges) {
+      params.kind == FilterKind::GlowingEdges || params.kind == FilterKind::Photocopy ||
+      params.kind == FilterKind::Grain || params.kind == FilterKind::InkOutlines) {
     return apply_gallery(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::LensCorrection) {

@@ -34,18 +34,31 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       }
     }
   }
-  if (p.kind == FilterKind::Cutout || p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges) {
-    static const char *kCutout[3] = {"levels", "simplicity", "fidelity"};
-    static const char *kPoster[3] = {"thickness", "intensity", "posterization"};
-    static const char *kGlow[3] = {"width", "brightness", "smoothness"};
-    static const double kLo[3][3] = {{2, 0, 1}, {0, 0, 0}, {1, 0, 1}};
-    static const double kHi[3][3] = {{8, 10, 3}, {10, 10, 6}, {14, 20, 15}};
-    const int which = p.kind == FilterKind::Cutout ? 0 : p.kind == FilterKind::PosterEdges ? 1 : 2;
-    const char *const *keys = which == 0 ? kCutout : which == 1 ? kPoster : kGlow;
-    static const double kDefaults[3][3] = {{4, 4, 2}, {2, 1, 2}, {2, 6, 5}};
-    for (std::size_t i = 0; i < 3; ++i) {
-      p.art[i] =
-          has_field(args, keys[i]) ? get_number_in(args, keys[i], kLo[which][i], kHi[which][i]) : kDefaults[which][i];
+  if (p.kind == FilterKind::Cutout || p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges ||
+      p.kind == FilterKind::Photocopy || p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines) {
+    struct Spec {
+      FilterKind kind;
+      const char *keys[3];
+      double lo[3];
+      double hi[3];
+      double def[3];
+    };
+    static const Spec kSpecs[] = {
+        {FilterKind::Cutout, {"levels", "simplicity", "fidelity"}, {2, 0, 1}, {8, 10, 3}, {4, 4, 2}},
+        {FilterKind::PosterEdges, {"thickness", "intensity", "posterization"}, {0, 0, 0}, {10, 10, 6}, {2, 1, 2}},
+        {FilterKind::GlowingEdges, {"width", "brightness", "smoothness"}, {1, 0, 1}, {14, 20, 15}, {2, 6, 5}},
+        {FilterKind::Photocopy, {"detail", "darkness", "unused"}, {1, 1, 0}, {24, 50, 0}, {7, 8, 0}},
+        {FilterKind::Grain, {"intensity", "contrast", "unused"}, {0, 0, 0}, {100, 100, 0}, {40, 50, 0}},
+        {FilterKind::InkOutlines, {"stroke_length", "dark", "light"}, {1, 0, 0}, {50, 50, 50}, {4, 20, 10}},
+    };
+    for (const Spec &spec : kSpecs) {
+      if (spec.kind != p.kind) {
+        continue;
+      }
+      for (std::size_t i = 0; i < 3; ++i) {
+        p.art[i] =
+            has_field(args, spec.keys[i]) ? get_number_in(args, spec.keys[i], spec.lo[i], spec.hi[i]) : spec.def[i];
+      }
     }
   }
   if (p.kind == FilterKind::LensCorrection) {
@@ -213,7 +226,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::FieldBlur || p.kind == FilterKind::CameraRaw || p.kind == FilterKind::SmartSharpen ||
       p.kind == FilterKind::ReduceNoise || p.kind == FilterKind::ColorHalftone || p.kind == FilterKind::OilPaint ||
       p.kind == FilterKind::HdrToning || p.kind == FilterKind::LensCorrection || p.kind == FilterKind::Cutout ||
-      p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges) {
+      p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges || p.kind == FilterKind::Photocopy ||
+      p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));
