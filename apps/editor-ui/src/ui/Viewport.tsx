@@ -47,6 +47,7 @@ const CURSORS: Record<ToolId, string> = {
   ellipseShape: 'crosshair',
   eyedropper: 'crosshair',
   ruler: 'crosshair',
+  colorSampler: 'crosshair',
   brush: 'none',
   cloneStamp: 'none',
   historyBrush: 'none',
@@ -325,6 +326,21 @@ export function Viewport() {
     }
     if (active === 'zoom') {
       actions.zoomAt(e.altKey ? 0.5 : 2, start.cssX, start.cssY)
+      return null
+    }
+    if (active === 'colorSampler') {
+      // Color Sampler: click adds a sampler (up to four), Option-click removes the nearest.
+      const x = Math.floor(start.x)
+      const y = Math.floor(start.y)
+      const list = store.state.samplers
+      if (e.altKey) {
+        const reach = 8 / d.view.zoom
+        const i = list.findIndex((s) => Math.hypot(s.x - x, s.y - y) <= reach)
+        if (i >= 0) store.set({ samplers: list.filter((_, k) => k !== i) })
+      } else if (list.length < 4 && x >= 0 && y >= 0 && x < d.snapshot.width && y < d.snapshot.height) {
+        store.set((s) => ({ samplers: [...s.samplers, { x, y }], panels: { ...s.panels, info: true } }))
+      }
+      actions.viewport.invalidate()
       return null
     }
     if (active === 'ruler') {

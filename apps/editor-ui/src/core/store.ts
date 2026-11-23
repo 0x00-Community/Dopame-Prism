@@ -8,7 +8,7 @@ import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
 import type { GradientKind, GradientPreset } from './gradient.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -157,6 +157,8 @@ export interface AppState {
   readonly gridSpacing: number
   readonly gridSubdivisions: number
   readonly lockGuides: boolean
+  // Color Sampler tool: up to four sample points (document pixels), shown in Info
+  readonly samplers: ReadonlyArray<{ readonly x: number; readonly y: number }>
   // Ruler tool: the measuring line, in document pixels
   readonly ruler: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } | null
   readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly index?: number } | null
@@ -227,6 +229,7 @@ class Store {
     lockGuides: false,
     guideDrag: null,
     ruler: null,
+    samplers: [],
     transform: null,
     crop: null,
     compat: null,

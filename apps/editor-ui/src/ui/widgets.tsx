@@ -72,6 +72,7 @@ const GLYPHS = {
   pointer: 0xe1e8,
   quickSel: 0xe2e8,
   ruler: 0xe14b,
+  sampler: 0xe0ac,
   blend: 0xe59c,
 } as const
 

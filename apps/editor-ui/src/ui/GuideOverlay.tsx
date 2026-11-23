@@ -15,6 +15,7 @@ export function GuideOverlay() {
   useApp((s) => s.guides)
   const draft = useApp((s) => s.guideDrag)
   const ruler = useApp((s) => (s.tool === 'ruler' ? s.ruler : null))
+  const samplers = useApp((s) => s.samplers)
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
@@ -62,6 +63,31 @@ export function GuideOverlay() {
       ctx.strokeStyle = 'rgba(128, 128, 128, 0.85)'
       lines(true)
     }
+    samplers.forEach((sp, i) => {
+      // Color samplers: Photoshop's numbered target markers.
+      const x = (sp.x + 0.5) * scale + doc.view.panX
+      const y = (sp.y + 0.5) * scale + doc.view.panY
+      for (const [color, width] of [['rgba(0, 0, 0, 0.7)', 3], ['#ffffff', 1]] as const) {
+        ctx.strokeStyle = color
+        ctx.lineWidth = width * dpr
+        ctx.beginPath()
+        ctx.arc(x, y, 5 * dpr, 0, Math.PI * 2)
+        ctx.moveTo(x - 9 * dpr, y)
+        ctx.lineTo(x - 2 * dpr, y)
+        ctx.moveTo(x + 2 * dpr, y)
+        ctx.lineTo(x + 9 * dpr, y)
+        ctx.moveTo(x, y - 9 * dpr)
+        ctx.lineTo(x, y - 2 * dpr)
+        ctx.moveTo(x, y + 2 * dpr)
+        ctx.lineTo(x, y + 9 * dpr)
+        ctx.stroke()
+      }
+      ctx.font = `${11 * dpr}px sans-serif`
+      ctx.fillStyle = '#000000'
+      ctx.fillText(String(i + 1), x + 7 * dpr + 1, y + 14 * dpr + 1)
+      ctx.fillStyle = '#ffffff'
+      ctx.fillText(String(i + 1), x + 7 * dpr, y + 14 * dpr)
+    })
     if (ruler) {
       // The Ruler tool's line with Photoshop's end crosses.
       const ax = ruler.x0 * scale + doc.view.panX

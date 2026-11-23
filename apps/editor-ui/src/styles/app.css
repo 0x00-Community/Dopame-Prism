@@ -2091,3 +2091,7 @@ button.small {
   min-width: 48px;
   margin-right: 8px;
 }
+
+.info-sampler {
+  grid-template-columns: 24px 1fr;
+}

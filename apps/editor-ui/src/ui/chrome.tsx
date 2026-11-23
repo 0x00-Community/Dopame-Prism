@@ -430,6 +430,7 @@ const T = {
   roundedRect: { id: 'roundedRect', icon: 'roundRectShape', label: 'Rounded Rectangle Tool', key: 'U' },
   ellipseShape: { id: 'ellipseShape', icon: 'ellipseShape', label: 'Ellipse Tool', key: 'U' },
   eyedropper: { id: 'eyedropper', icon: 'eyedropper', label: 'Eyedropper Tool', key: 'I' },
+  colorSampler: { id: 'colorSampler', icon: 'sampler', label: 'Color Sampler Tool', key: 'I' },
   ruler: { id: 'ruler', icon: 'ruler', label: 'Ruler Tool', key: 'I' },
   brush: { id: 'brush', icon: 'brush', label: 'Brush Tool', key: 'B' },
   spotHealing: { id: 'spotHealing', icon: 'sparkles', label: 'Spot Healing Brush Tool', key: 'J' },
@@ -458,7 +459,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'wand', tools: [T.quickSelection, T.wand] },
   { key: 'crop', tools: [T.crop] },
   'separator',
-  { key: 'eyedropper', tools: [T.eyedropper, T.ruler] },
+  { key: 'eyedropper', tools: [T.eyedropper, T.colorSampler, T.ruler] },
   { key: 'heal', tools: [T.spotHealing, T.healing] },
   { key: 'brush', tools: [T.brush] },
   { key: 'clone', tools: [T.cloneStamp] },
@@ -1153,6 +1154,17 @@ export function OptionsBar() {
         </>
       ) : null}
       {tool === 'ruler' ? <RulerOptions /> : null}
+      {tool === 'colorSampler' ? (
+        <>
+          <Field label="Sample Size:">
+            <span className="field-static">Point Sample</span>
+          </Field>
+          <button className="small" onPointerUp={() => store.set({ samplers: [] })}>
+            Clear All
+          </button>
+          <span className="muted">Click to add (up to 4) · Option-click to delete · values in Window › Info</span>
+        </>
+      ) : null}
       {tool === 'eyedropper' ? (
         <>
           <Field label="Sample Size:">
