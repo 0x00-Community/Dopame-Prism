@@ -1,19 +1,6 @@
-import type { Rect, Rgb } from '../core/types.ts'
+import type { Rect, TextStyle, TextSpec } from '../core/types.ts'
 
-export type TextAlign = 'left' | 'center' | 'right'
-export type TextStyle = 'Regular' | 'Bold' | 'Italic' | 'Bold Italic'
-
-export interface TextSpec {
-  readonly content: string
-  readonly font: string
-  readonly size: number
-  readonly color: Rgb
-  readonly x: number
-  readonly y: number
-  readonly align: TextAlign
-  readonly leading: number
-  readonly antialias: boolean
-}
+export type { TextAlign, TextStyle, TextSpec } from '../core/types.ts'
 
 export const FONTS: readonly string[] = ['Helvetica', 'Arial', 'Times New Roman', 'Georgia', 'Courier New', 'Menlo', 'PingFang SC', 'Hiragino Sans GB', 'Songti SC']
 

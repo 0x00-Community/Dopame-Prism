@@ -64,7 +64,7 @@ export interface LayerNode {
   readonly bounds: Rect
   // `stored`: where the worker keeps values; elsewhere the mask is `default` (protocol §3)
   readonly mask?: { readonly enabled: boolean; readonly default: number; readonly generation: number; readonly stored?: Rect }
-  readonly text?: import('../tools/text.ts').TextSpec
+  readonly text?: TextSpec
   readonly fill?: number
   // clipped to the layer below (Layer > Create Clipping Mask, protocol §6.3)
   readonly clipped?: boolean
@@ -365,4 +365,26 @@ export interface MacroSelection {
   readonly set: string
   readonly macro?: string
   readonly step?: string
+}
+
+// Guides (View > Show > Guides): horizontal ones at document y, vertical ones at
+// document x, kept per open document in the page (not saved or recovered in v1).
+export interface Guides {
+  readonly h: readonly number[]
+  readonly v: readonly number[]
+}
+
+export type TextAlign = 'left' | 'center' | 'right'
+export type TextStyle = 'Regular' | 'Bold' | 'Italic' | 'Bold Italic'
+
+export interface TextSpec {
+  readonly content: string
+  readonly font: string
+  readonly size: number
+  readonly color: Rgb
+  readonly x: number
+  readonly y: number
+  readonly align: TextAlign
+  readonly leading: number
+  readonly antialias: boolean
 }

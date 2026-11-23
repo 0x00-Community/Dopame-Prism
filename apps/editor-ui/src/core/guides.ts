@@ -1,12 +1,8 @@
 import { store } from './store.ts'
 import type { DocumentSession } from './session.ts'
+import type { Guides } from './types.ts'
 
-// Guides (View > Show > Guides): horizontal ones at document y, vertical ones at
-// document x, kept per open document in the page (not saved or recovered in v1).
-export interface Guides {
-  readonly h: readonly number[]
-  readonly v: readonly number[]
-}
+export type { Guides } from './types.ts'
 
 const NONE: Guides = { h: [], v: [] }
 // Snapping reaches this many screen pixels, as in Photoshop.

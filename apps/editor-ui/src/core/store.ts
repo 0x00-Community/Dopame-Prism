@@ -5,7 +5,7 @@ import type { TransformParts } from '../tools/affine.ts'
 import type { Quad, QuadMode } from '../tools/projective.ts'
 import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
-import type { CompatReport, JournalEntry, MacroSelection, MacroSet, Rgb, Subpath } from './types.ts'
+import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rgb, Subpath } from './types.ts'
 import type { GradientKind, GradientPreset } from './gradient.ts'
 
 export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
@@ -169,7 +169,7 @@ export interface AppState {
   readonly hud: boolean
   readonly rulers: boolean
   // Guides: per document id; the one being dragged (`index` set when an existing one moves).
-  readonly guides: Readonly<Record<string, import('./guides.ts').Guides>>
+  readonly guides: Readonly<Record<string, Guides>>
   readonly showGuides: boolean
   readonly snap: boolean
   // View > Show > Grid and View > Snap To > Grid: gridlines every gridSpacing document
