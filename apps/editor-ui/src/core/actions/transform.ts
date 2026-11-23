@@ -1,0 +1,205 @@
+import { intersect } from '../rect.ts'
+import { forward, invert, type Affine, type TransformParts } from '../../tools/affine.ts'
+import { displayInverse, homography, isAffine, rectQuad, toAffine, type Homography, type Quad, type QuadMode } from '../../tools/projective.ts'
+import { ownsPixels } from '../layerTree.ts'
+import type { DocumentSession } from '../session.ts'
+import { store } from '../store.ts'
+import { op } from '../ops.ts'
+import type { LockName } from '../types.ts'
+import { viewport, guarded, backgroundFill } from './internal.ts'
+import { guardLayer } from './guard.ts'
+
+// Edit > Transform > Rotate / Flip: exact quarter turns and flips of the layer (or of
+// the selected pixels) about the centre of its bounds, rounded so pixel centres land
+// on pixel centres; sampled nearest, so no pixel changes value.
+export function transformPreset(kind: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v'): void {
+  const doc = store.doc
+  if (!doc) return
+  const refuse: LockName[] = doc.selection ? ['pixels', 'position', 'transparent'] : ['position']
+  const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse } })
+  if (!layer || !ownsPixels(layer)) return
+  const b = doc.selection && !layer.shape ? intersect(doc.selection, layer.bounds) : layer.bounds
+  if (b.w <= 0 || b.h <= 0) return
+  const sx = 2 * b.x + b.w
+  const sy = 2 * b.y + b.h
+  const matrices = {
+    flip_h: [-1, 0, 0, 1, sx, 0],
+    flip_v: [1, 0, 0, -1, 0, sy],
+    '180': [-1, 0, 0, -1, sx, sy],
+    cw90: [0, 1, -1, 0, Math.round((sx + sy) / 2), Math.round((sy - sx) / 2)],
+    ccw90: [0, -1, 1, 0, Math.round((sx - sy) / 2), Math.round((sx + sy) / 2)],
+  } as const
+  const labels = { flip_h: 'Flip Horizontal', flip_v: 'Flip Vertical', '180': 'Rotate 180°', cw90: 'Rotate 90° Clockwise', ccw90: 'Rotate 90° Counter Clockwise' }
+  const fill = doc.selection ? backgroundFill(doc, layer.id) : null
+  void guarded(() => doc.commit(labels[kind], [op('layer.transform', layer.id, { matrix: [...matrices[kind]], resample: 'nearest', ...(fill ? { fill } : {}) })]))
+}
+
+export function beginTransform(): void {
+  const doc = store.doc
+  if (!doc) return
+  const refuse: LockName[] = doc.selection ? ['pixels', 'position', 'transparent'] : ['position']
+  const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse } })
+  if (!layer) return
+  if (!ownsPixels(layer)) {
+    store.set({ status: 'Could not transform it because the target layer is an adjustment layer.' })
+    return
+  }
+  if (layer.bounds.w <= 0 || layer.bounds.h <= 0) {
+    store.set({ status: 'Could not use Free Transform because the layer is empty.' })
+    return
+  }
+  // With a selection only the selected pixels transform (a shape layer ignores it).
+  const sel = doc.selection && !layer.shape ? doc.selection : null
+  const bounds = sel ? intersect(sel, layer.bounds) : { ...layer.bounds }
+  if (bounds.w <= 0 || bounds.h <= 0) {
+    store.set({ status: 'Could not complete the Free Transform command because the selected area is empty.' })
+    return
+  }
+  store.set({ transform: { layerId: layer.id, bounds, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0, ...(sel ? { selection: true } : {}) }, menu: null })
+  if (sel) doc.display.setFloat({ dx: 0, dy: 0, fill: backgroundFill(doc, layer.id), inverse: [1, 0, 0, 1, 0, 0] })
+  viewport.invalidate()
+}
+
+// Select > Transform Selection: the Free Transform box on the selection; the ants
+// follow live (the display's selection matrix) and the commit moves only the selection.
+export function beginTransformSelection(): void {
+  const doc = store.doc
+  const sel = doc?.selection
+  if (!doc || !sel || doc.quickMask) return
+  store.set({ transform: { layerId: '', bounds: { ...sel }, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0, outline: true }, menu: null })
+  viewport.invalidate()
+}
+
+function clearTransformPreview(doc: DocumentSession, current: { readonly layerId: string; readonly selection?: boolean; readonly outline?: boolean }): void {
+  if (current.outline) return
+  if (current.selection) doc.display.setFloat(null)
+  else doc.display.setTransform(current.layerId, null)
+}
+
+type TransformState = NonNullable<typeof store.state.transform>
+
+// The Free Transform's map: the quad's homography once there is one (null when the
+// quad is degenerate), else the parts' affine matrix.
+export function transformHomography(t: TransformState): Homography | null {
+  if (t.quad) return homography(rectQuad(t.bounds), t.quad)
+  const m = forward(t)
+  return [m[0], m[2], m[4], m[1], m[3], m[5], 0, 0, 1]
+}
+
+// The affine matrix when the map is one (a parallelogram quad, or no quad).
+export function transformAffine(t: TransformState): Affine | null {
+  if (!t.quad) return forward(t)
+  const h = transformHomography(t)
+  return h && isAffine(h) ? toAffine(h) : null
+}
+
+function previewTransform(doc: DocumentSession, next: TransformState): void {
+  if (next.outline) return // the frame reads the matrix from the store
+  const affine = transformAffine(next)
+  if (next.selection) {
+    const inverse = affine ? invert(affine) : null
+    if (inverse) doc.display.setFloat({ dx: 0, dy: 0, fill: backgroundFill(doc, next.layerId), inverse })
+    return
+  }
+  const h = transformHomography(next)
+  const inverse = h ? displayInverse(h) : null
+  if (inverse) doc.display.setTransform(next.layerId, isAffine(h!) ? inverse.slice(0, 6) : inverse, true)
+}
+
+export function updateTransform(parts: TransformParts): void {
+  const doc = store.doc
+  const current = store.state.transform
+  if (!doc || !current) return
+  const next = { ...current, ...parts, layerId: current.layerId }
+  store.set({ transform: next })
+  previewTransform(doc, next)
+  viewport.invalidate()
+}
+
+// Skew / Distort / Perspective edits: the box becomes (or stays) a quadrilateral.
+export function updateQuad(quad: Quad): void {
+  const doc = store.doc
+  const current = store.state.transform
+  if (!doc || !current) return
+  const next = { ...current, quad }
+  if (!transformHomography(next)) return
+  store.set({ transform: next })
+  previewTransform(doc, next)
+  viewport.invalidate()
+}
+
+// Edit > Transform > Scale / Rotate / Skew / Distort / Perspective: Free Transform in
+// that mode (Scale and Rotate are the plain box).
+export function transformMode(mode: QuadMode | null): void {
+  if (!store.state.transform) beginTransform()
+  const current = store.state.transform
+  if (!current) return
+  if (mode && mode !== 'skew' && (current.selection || current.outline)) {
+    store.set({ status: 'Distort and Perspective transform whole layers; deselect first.' })
+    return
+  }
+  const { mode: _old, ...rest } = current
+  store.set({ transform: mode ? { ...rest, mode } : rest })
+  viewport.invalidate()
+}
+
+export function cancelTransform(): void {
+  const doc = store.doc
+  const current = store.state.transform
+  store.set({ transform: null })
+  if (doc && current) clearTransformPreview(doc, current)
+  viewport.invalidate()
+}
+
+export function commitTransform(): void {
+  const doc = store.doc
+  const current = store.state.transform
+  if (!doc || !current) return
+  store.set({ transform: null })
+  const h = transformHomography(current)
+  const affine = transformAffine(current)
+  const m = affine ?? [1, 0, 0, 1, 0, 0]
+  const identity = !h || (!!affine && m.every((v, i) => Math.abs(v - [1, 0, 0, 1, 0, 0][i]!) < 1e-9))
+  if (identity) {
+    clearTransformPreview(doc, current)
+    viewport.invalidate()
+    return
+  }
+  if (current.outline) {
+    void guarded(() => doc.commit('Transform Selection', [op('selection.transform', '', { matrix: [...m], resample: 'bilinear' })])).finally(() => viewport.invalidate())
+    return
+  }
+  const fill = current.selection ? backgroundFill(doc, current.layerId) : null
+  // A non-affine quad sends the 3x3 matrix (protocol §5.5).
+  const matrix = affine ? [...m] : [...h!]
+  const label = current.mode === 'skew' ? 'Skew' : current.mode === 'distort' ? 'Distort' : current.mode === 'perspective' ? 'Perspective' : 'Free Transform'
+  void guarded(() =>
+    doc.commit(label, [op('layer.transform', current.layerId, { matrix, resample: 'bicubic', ...(fill ? { fill } : {}) })], {
+      onApply: () => clearTransformPreview(doc, current),
+    }),
+  ).finally(() => {
+    clearTransformPreview(doc, current)
+    viewport.invalidate()
+  })
+}
+
+// Ruler tool > Straighten Layer: rotates the active layer about the canvas centre so
+// the measured line becomes horizontal (vertical when it is steeper than 45°), as
+// Photoshop does, with a bicubic layer.transform.
+export function straightenLayer(): void {
+  const doc = store.doc
+  const r = store.state.ruler
+  if (!doc || !r) return
+  const layer = guardLayer(doc, { group: 'straighten it', locks: { verb: 'straighten it', refuse: ['position'] } })
+  if (!layer || !ownsPixels(layer)) return
+  const a = Math.atan2(r.y1 - r.y0, r.x1 - r.x0)
+  const phi = Math.round(a / (Math.PI / 2)) * (Math.PI / 2) - a
+  if (Math.abs(phi) < 1e-6) return
+  const cx = doc.snapshot.width / 2
+  const cy = doc.snapshot.height / 2
+  const c = Math.cos(phi)
+  const s = Math.sin(phi)
+  const matrix = [c, s, -s, c, cx - (c * cx - s * cy), cy - (s * cx + c * cy)]
+  store.set({ ruler: null })
+  void guarded(() => doc.commit('Straighten Layer', [op('layer.transform', layer.id, { matrix, resample: 'bicubic' })])).finally(() => viewport.invalidate())
+}

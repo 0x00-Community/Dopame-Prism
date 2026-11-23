@@ -1,4 +1,6 @@
-import { displayFactory, fit, viewport } from './actions.ts'
+import { viewport } from './actions/internal.ts'
+import { fit } from './actions/view.ts'
+import { displayFactory } from './actions/documents.ts'
 import { call, onWorkerLost } from './rpc.ts'
 import { DocumentSession } from './session.ts'
 import { store } from './store.ts'

@@ -1,0 +1,112 @@
+import { downloadAsset, releaseAsset, uploadFile } from '../assets.ts'
+import { DocumentSession } from '../session.ts'
+import { store } from '../store.ts'
+import { op } from '../ops.ts'
+import type { CompatReport, ExportFormat } from '../types.ts'
+import { guarded } from './internal.ts'
+import { adopt } from './view.ts'
+import { displayFactory } from './documents.ts'
+
+const IMAGE_TYPES = [
+  { description: 'Images (PSD, PNG, JPEG)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'] } },
+]
+const EXPORT_TYPES = {
+  png: { description: 'PNG image', accept: { 'image/png': ['.png'] } },
+  jpeg: { description: 'JPEG image', accept: { 'image/jpeg': ['.jpg'] } },
+  psd: { description: 'Photoshop document', accept: { 'image/vnd.adobe.photoshop': ['.psd'] } },
+}
+const EXTENSIONS: Record<ExportFormat, string> = { png: 'png', jpeg: 'jpg', psd: 'psd' }
+
+function showCompat(file: string, action: 'open' | 'save', report: CompatReport | null | undefined): void {
+  if (report && (report.degraded.length > 0 || report.lost.length > 0)) store.set({ dialog: 'compat', compat: { file, action, report } })
+}
+
+async function pickImage(): Promise<File | null> {
+  const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker
+  if (!picker) throw new Error('showOpenFilePicker is not available')
+  try {
+    const [handle] = await picker({ types: IMAGE_TYPES, multiple: false })
+    return handle ? await handle.getFile() : null
+  } catch (error) {
+    if ((error as DOMException).name === 'AbortError') return null
+    throw error
+  }
+}
+
+function baseName(name: string): string {
+  return name.replace(/\.(png|jpe?g|psd|psb)$/i, '')
+}
+
+function mib(bytes: number): string {
+  return `${(bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0)} MiB`
+}
+
+function progress(verb: string, name: string): (done: number, total: number) => void {
+  return (done, total) => store.set({ status: `${verb} ${name}… ${Math.floor((done / Math.max(1, total)) * 100)}% of ${mib(total)}` })
+}
+
+export function openImage(): Promise<void> {
+  return guarded(async () => {
+    const file = await pickImage()
+    if (!file) return
+    store.set({ status: `Reading ${file.name}…` })
+    const asset = await uploadFile(file, progress('Reading', file.name))
+    try {
+      store.set({ status: `Decoding ${file.name}…` })
+      const { session, report } = await DocumentSession.openAsset(displayFactory(), baseName(file.name), asset)
+      adopt(session)
+      showCompat(file.name, 'open', report)
+    } finally {
+      releaseAsset(asset)
+    }
+  }) as Promise<void>
+}
+
+export function placeImage(): Promise<void> {
+  return guarded(async () => {
+    const doc = store.doc
+    if (!doc) return
+    const file = await pickImage()
+    if (!file) return
+    const asset = await uploadFile(file, progress('Reading', file.name))
+    try {
+      const index = doc.layers.findIndex((l) => l.id === doc.activeLayerId) + 1
+      await doc.commit('Place Embedded', [op('image.place', '', { name: baseName(file.name), x: 0, y: 0, index, asset_id: asset.asset_id })])
+      store.set({ status: '' })
+    } finally {
+      releaseAsset(asset)
+    }
+  }) as Promise<void>
+}
+
+export function exportImage(format: ExportFormat): Promise<void> {
+  return guarded(async () => {
+    const doc = store.doc
+    if (!doc) return
+    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+    if (!picker) throw new Error('showSaveFilePicker is not available')
+    let handle: FileSystemFileHandle
+    try {
+      handle = await picker({ suggestedName: `${doc.snapshot.name}.${EXTENSIONS[format]}`, types: [EXPORT_TYPES[format]] })
+    } catch (error) {
+      if ((error as DOMException).name === 'AbortError') return
+      throw error
+    }
+    store.set({ status: `Encoding ${handle.name}…` })
+    const asset = await doc.exportAsset(format)
+    try {
+      const writable = await handle.createWritable()
+      try {
+        await downloadAsset(asset, (bytes) => writable.write(bytes as Uint8Array<ArrayBuffer>), progress('Writing', handle.name))
+      } catch (error) {
+        await writable.abort().catch(() => undefined)
+        throw error
+      }
+      await writable.close()
+      store.set({ status: `${format === 'psd' ? 'Saved' : 'Exported'} ${handle.name} (${mib(asset.size)})` })
+      showCompat(handle.name, 'save', asset.export_report)
+    } finally {
+      releaseAsset(asset)
+    }
+  }) as Promise<void>
+}

@@ -1,0 +1,71 @@
+import { fontString, render, type TextSpec } from '../../tools/text.ts'
+import { store, type ToolId } from '../store.ts'
+import { op } from '../ops.ts'
+import { viewport, guarded } from './internal.ts'
+
+export function setTool(tool: ToolId): void {
+  const doc = store.doc
+  if (store.state.textEdit && tool !== 'type') commitText()
+  store.set({ tool, menu: null, draft: null, crop: tool === 'crop' && doc ? { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height } : null })
+  viewport.invalidate()
+}
+
+export function beginText(x: number, y: number): void {
+  const doc = store.doc
+  if (!doc) return
+  const t = store.state.typeSettings
+  const spec: TextSpec = { content: '', font: fontString(t.family, t.style), size: t.size, color: store.state.fg, x: Math.round(x), y: Math.round(y), align: t.align, leading: Math.round(t.size * 1.2), antialias: true }
+  store.set({ textEdit: { layerId: null, spec } })
+  viewport.invalidate()
+}
+
+export function editTextLayer(id: string): void {
+  const doc = store.doc
+  const node = doc?.layers.find((n) => n.id === id)
+  if (!doc || !node || node.kind !== 'text' || !node.text) return
+  doc.setActive(id)
+  doc.display.setHidden(id)
+  store.set({ textEdit: { layerId: id, spec: node.text } })
+  viewport.invalidate()
+}
+
+export function updateText(patch: Partial<TextSpec>): void {
+  const edit = store.state.textEdit
+  if (!edit) return
+  store.set({ textEdit: { ...edit, spec: { ...edit.spec, ...patch } } })
+}
+
+export function cancelText(): void {
+  store.doc?.display.setHidden(null)
+  store.set({ textEdit: null })
+  viewport.invalidate()
+}
+
+export function commitText(): void {
+  const doc = store.doc
+  const edit = store.state.textEdit
+  if (!doc || !edit) return
+  if (edit.spec.content.trim() === '') return cancelText()
+  const { rect, rgba } = render(edit.spec)
+  const name = edit.spec.content.split('\n')[0]!.slice(0, 40)
+  const textOp = edit.layerId
+    ? op('text.update', edit.layerId, { text: edit.spec, rect, binary_index: 0 })
+    : op('text.create', '', { name, text: edit.spec, rect, binary_index: 0 })
+  const node = edit.layerId ? doc.layers.find((n) => n.id === edit.layerId) : undefined
+  const autoNamed = node?.text && node.name === node.text.content.split('\n')[0]!.slice(0, 40)
+  const ops = autoNamed && node.name !== name ? [textOp, op('layer.rename', edit.layerId!, { name })] : [textOp]
+  store.set({ textEdit: null })
+  const label = edit.layerId ? 'Edit Type Layer' : 'Type Layer'
+  void guarded(() => doc.commit(label, ops, { bin: rgba, onApply: () => doc.display.setHidden(null) })).finally(() => {
+    doc.display.setHidden(null)
+    viewport.invalidate()
+  })
+}
+
+export function rasterizeType(id = store.doc?.activeLayerId): void {
+  const doc = store.doc
+  const kind = doc?.layers.find((n) => n.id === id)?.kind
+  if (!doc || !id || (kind !== 'text' && kind !== 'shape' && kind !== 'fill')) return
+  const label = kind === 'shape' ? 'Rasterize Shape' : kind === 'fill' ? 'Rasterize Fill Content' : 'Rasterize Type'
+  void guarded(() => doc.commit(label, [op('layer.rasterize', id, {})]))
+}
