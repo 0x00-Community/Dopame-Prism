@@ -180,6 +180,8 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::Custom;
   } else if (name == "fibers") {
     kind = FilterKind::Fibers;
+  } else if (name == "despeckle") {
+    kind = FilterKind::Despeckle;
   } else {
     return false;
   }
@@ -832,6 +834,8 @@ IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool 
   const IRect canvas = raster.canvas();
   const bool more = params.kind == FilterKind::BlurMore;
   const bool sharpen = params.kind == FilterKind::Sharpen || params.kind == FilterKind::SharpenMore;
+  // Despeckle: the 3x3 blur except on edges (luma Sobel magnitude / 4 of 16 or more).
+  const bool despeckle = params.kind == FilterKind::Despeckle;
   const int reach = more ? 2 : 1;
   IRect region = sharpen ? raster.bounds() : intersect(expand(raster.bounds(), reach), canvas);
   if (selection) {
@@ -873,6 +877,23 @@ IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool 
           acc[1] += w * unorm8(p[1]) * pa;
           acc[2] += w * unorm8(p[2]) * pa;
           acc[3] += w * pa;
+        }
+      }
+      if (despeckle) {
+        auto luma = [&](int i, int j) {
+          const std::uint8_t *p = at(x + i, y + j);
+          return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
+        };
+        const float gx =
+            (luma(1, -1) + 2.0f * luma(1, 0) + luma(1, 1)) - (luma(-1, -1) + 2.0f * luma(-1, 0) + luma(-1, 1));
+        const float gy =
+            (luma(-1, 1) + 2.0f * luma(0, 1) + luma(1, 1)) - (luma(-1, -1) + 2.0f * luma(0, -1) + luma(1, -1));
+        if (std::sqrt(gx * gx + gy * gy) * 0.25f >= 16.0f) {
+          const float oa = unorm8(orig[3]);
+          acc[0] = unorm8(orig[0]) * oa;
+          acc[1] = unorm8(orig[1]) * oa;
+          acc[2] = unorm8(orig[2]) * oa;
+          acc[3] = oa;
         }
       }
       if (sharpen) {
@@ -1596,7 +1617,7 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
     return apply_crystallize(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::Blur || params.kind == FilterKind::BlurMore || params.kind == FilterKind::Sharpen ||
-      params.kind == FilterKind::SharpenMore) {
+      params.kind == FilterKind::SharpenMore || params.kind == FilterKind::Despeckle) {
     return apply_small_kernel(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::Average) {

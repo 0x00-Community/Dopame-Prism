@@ -154,7 +154,7 @@ export interface OpArgs {
     | { readonly kind: 'diffuse' }
     | { readonly kind: 'offset'; readonly horizontal: number; readonly vertical: number; readonly undefined: 'transparent' | 'repeat' | 'wrap' }
     | { readonly kind: 'wind'; readonly method: 'wind' | 'blast'; readonly direction: 'left' | 'right' }
-    | { readonly kind: 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' }
+    | { readonly kind: 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'despeckle' }
     | { readonly kind: 'pointillize'; readonly cell: number; readonly background: readonly [number, number, number] }
     | { readonly kind: 'wave'; readonly wavelength: number; readonly amplitude: number; readonly type: 'sine' | 'triangle' | 'square' }
     | { readonly kind: 'zigzag'; readonly amount: number; readonly ridges: number; readonly style: 'around_center' | 'out_from_center' | 'pond_ripples' }

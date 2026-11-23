@@ -1351,7 +1351,7 @@ const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   high_pass: 'High Pass', minimum: 'Minimum', maximum: 'Maximum', emboss: 'Emboss', find_edges: 'Find Edges',
   twirl: 'Twirl', pinch: 'Pinch', spherize: 'Spherize', polar: 'Polar Coordinates', ripple: 'Ripple',
   clouds: 'Clouds', difference_clouds: 'Difference Clouds', mosaic: 'Mosaic', solarize: 'Solarize', wave: 'Wave', zigzag: 'ZigZag', crystallize: 'Crystallize', pointillize: 'Pointillize',
-  blur: 'Blur', blur_more: 'Blur More', sharpen: 'Sharpen', sharpen_more: 'Sharpen More', average: 'Average', median: 'Median', diffuse: 'Diffuse', wind: 'Wind', offset: 'Offset', dust_scratches: 'Dust & Scratches', trace_contour: 'Trace Contour', tiles: 'Tiles', custom: 'Custom', fibers: 'Fibers' }
+  blur: 'Blur', blur_more: 'Blur More', sharpen: 'Sharpen', sharpen_more: 'Sharpen More', average: 'Average', median: 'Median', diffuse: 'Diffuse', wind: 'Wind', offset: 'Offset', dust_scratches: 'Dust & Scratches', trace_contour: 'Trace Contour', tiles: 'Tiles', custom: 'Custom', fibers: 'Fibers', despeckle: 'Despeckle' }
 
 export function previewFilter(filter: FilterPreview | null): void {
   const doc = store.doc
@@ -1363,7 +1363,7 @@ export function previewFilter(filter: FilterPreview | null): void {
 // Distort filters work inside the selection's bounds (or the canvas), as the worker
 // does; the preview needs that box and the canvas size.
 function withDistortBox(snap: Snapshot, filter: FilterPreview): FilterPreview {
-  if (['mosaic', 'crystallize', 'pointillize', 'blur', 'blur_more', 'sharpen', 'sharpen_more', 'median', 'dust_scratches', 'diffuse', 'wind', 'offset', 'trace_contour', 'tiles', 'custom'].includes(filter.kind)) return { ...filter, canvas: { w: snap.width, h: snap.height } }
+  if (['mosaic', 'crystallize', 'pointillize', 'blur', 'blur_more', 'sharpen', 'sharpen_more', 'despeckle', 'median', 'dust_scratches', 'diffuse', 'wind', 'offset', 'trace_contour', 'tiles', 'custom'].includes(filter.kind)) return { ...filter, canvas: { w: snap.width, h: snap.height } }
   if (!['twirl', 'pinch', 'spherize', 'polar', 'ripple', 'wave', 'zigzag'].includes(filter.kind)) return filter
   const canvas = { x: 0, y: 0, w: snap.width, h: snap.height }
   const sel = snap.selection?.bounds
@@ -1416,7 +1416,7 @@ export function applyFilter(filter: FilterPreview): void {
         ? { kind: 'mosaic', cell: Math.round(filter.cell ?? 8) }
       : filter.kind === 'solarize'
         ? { kind: 'solarize' }
-      : filter.kind === 'blur' || filter.kind === 'blur_more' || filter.kind === 'sharpen' || filter.kind === 'sharpen_more' || filter.kind === 'average'
+      : filter.kind === 'blur' || filter.kind === 'blur_more' || filter.kind === 'sharpen' || filter.kind === 'sharpen_more' || filter.kind === 'average' || filter.kind === 'despeckle'
         ? { kind: filter.kind }
       : filter.kind === 'diffuse'
         ? { kind: 'diffuse' }

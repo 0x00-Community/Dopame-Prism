@@ -1500,7 +1500,7 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), select(m, vec4<f32>(0.0), m.a == 0.0));
     return;
   }
-  if (F.kind >= 22u && F.kind <= 25u) {
+  if ((F.kind >= 22u && F.kind <= 25u) || F.kind == 35u) {
     // Blur / Blur More (binomial 3x3 / 5x5) and Sharpen / Sharpen More (p + a (p - 3x3
     // blur)) on premultiplied pixels, edges repeated: the worker's apply_small_kernel.
     let n = f32(1u << F.outLevel);
@@ -1517,7 +1517,21 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
         acc = acc + w * premul(layerAt(F.slot, F.outLevel, clamp(p + vec2<i32>(i, j), vec2<i32>(0), lim)));
       }
     }
-    if (F.kind >= 24u) {
+    if (F.kind == 35u) {
+      // Despeckle: keep the pixel where the luma Sobel magnitude / 4 is 16 or more.
+      var gx = 0.0;
+      var gy = 0.0;
+      for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+          let c = round(layerAt(F.slot, F.outLevel, clamp(p + vec2<i32>(i, j), vec2<i32>(0), lim)).rgb * 255.0);
+          let l = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+          let w = select(1.0, 2.0, i == 0 || j == 0);
+          gx = gx + f32(i) * select(w, 0.0, i == 0) * l;
+          gy = gy + f32(j) * select(w, 0.0, j == 0) * l;
+        }
+      }
+      if (sqrt(gx * gx + gy * gy) * 0.25 >= 16.0) { acc = premul(layerAt(F.slot, F.outLevel, p)); }
+    } else if (F.kind >= 24u) {
       let a = select(1.0, 3.0, F.kind == 25u);
       let o = premul(layerAt(F.slot, F.outLevel, p));
       acc = o + a * (o - acc);

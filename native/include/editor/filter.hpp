@@ -50,7 +50,8 @@ enum class FilterKind : std::uint8_t {
   TraceContour,
   Tiles,
   Custom,
-  Fibers
+  Fibers,
+  Despeckle
 };
 
 struct FilterParams {

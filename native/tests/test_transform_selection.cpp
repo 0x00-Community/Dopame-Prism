@@ -1721,3 +1721,20 @@ TEST(fibers_are_vertical_streaks) {
                .code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(despeckle_blurs_flat_areas_and_keeps_edges) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  // A faint speck (110 on 100) and a hard edge (100 | 220).
+  REQUIRE(d.commit({fill(bg, 100, 100, 100, 0, 0, kW, kH), fill(bg, 110, 110, 110, 20, 20, 1, 1),
+                    fill(bg, 220, 220, 220, 60, 0, 40, kH)})
+              .ok());
+  REQUIRE(d.commit({op("filter.apply", bg, {{"kind", "despeckle"}})}).ok());
+  const std::vector<std::uint8_t> px = env.read_layer(d.id, bg);
+  auto at = [&](int x, int y) { return int(px[(static_cast<std::size_t>(y) * kW + x) * 4]); };
+  CHECK_EQ(at(20, 20), 103); // the speck is blurred: (4 * 110 + 12 * 100) / 16 = 102.5
+  CHECK_EQ(at(59, 30), 100); // the edge stays hard
+  CHECK_EQ(at(60, 30), 220);
+}
