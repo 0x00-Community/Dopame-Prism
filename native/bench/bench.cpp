@@ -14,6 +14,7 @@
 #include "editor/resize.hpp"
 #include "editor/selection.hpp"
 #include "editor/service.hpp"
+#include "editor/sha256.hpp"
 #include "editor/shape.hpp"
 #include "editor/thread_pool.hpp"
 #include "editor/transform.hpp"
@@ -1158,6 +1159,16 @@ int filter_bench(Bench &b, int iterations) {
       Raster r = photo;
       apply_filter(r, c.params, b.pool, soft.get());
     });
+  }
+  std::vector<std::uint8_t> pixels(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+  for (const FilterCase &c : cases) {
+    for (const Mask *sel : {static_cast<const Mask *>(nullptr), static_cast<const Mask *>(soft.get())}) {
+      Raster r = photo;
+      apply_filter(r, c.params, b.pool, sel);
+      read_pixels(r, {0, 0, w, h}, pixels.data(), static_cast<std::size_t>(w) * 4, b.pool);
+      std::printf("digest %-24s %-9s %s\n", c.name, sel ? "selection" : "whole",
+                  to_hex(sha256(pixels.data(), pixels.size())).substr(0, 16).c_str());
+    }
   }
   return 0;
 }
