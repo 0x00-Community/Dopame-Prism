@@ -15,27 +15,28 @@ find_package(ZLIB)
 
 add_compile_options(-Wall -Wextra -Werror -ffp-contract=off)
 
-add_library(editor_core STATIC
-  src/assets/status.cpp
-  src/assets/tile_store.cpp
-  src/assets/sha256.cpp
-  src/assets/png_codec.cpp
-  src/assets/psd_read.cpp
-  src/assets/psd_rle.cpp
-  src/assets/psd_text.cpp
-  src/assets/psd_write.cpp
-  src/assets/image_codec.cpp
-  src/assets/mapped_file.cpp
-  src/assets/asset_store.cpp
-  src/assets/memory.cpp
-  src/assets/journal.cpp
+add_library(editor_base STATIC
+  src/base/mapped_file.cpp
+  src/base/memory.cpp
+  src/base/sha256.cpp
+  src/base/status.cpp
+  src/base/tile_store.cpp
   src/scheduler/thread_pool.cpp
+  src/host/frame.cpp
+)
+target_include_directories(editor_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(editor_base SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+target_compile_definitions(editor_base PUBLIC EDITOR_WORKER_VERSION="${PROJECT_VERSION}")
+target_link_libraries(editor_base PUBLIC Threads::Threads)
+
+add_library(editor_ops STATIC
   src/operators/adjust.cpp
   src/operators/adjust_auto.cpp
   src/operators/blend.cpp
   src/operators/brush.cpp
   src/operators/brush_heal.cpp
   src/operators/brush_smudge.cpp
+  src/operators/composite.cpp
   src/operators/effects.cpp
   src/operators/erase.cpp
   src/operators/fill_layer.cpp
@@ -48,67 +49,89 @@ add_library(editor_core STATIC
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/layer_mask.cpp
+  src/operators/mask.cpp
   src/operators/mask_lut.cpp
   src/operators/mask_transform.cpp
   src/operators/move_pixels.cpp
-  src/operators/composite.cpp
   src/operators/raster_ops.cpp
   src/operators/resize.cpp
-  src/operators/selection.cpp
-  src/operators/selection_shape.cpp
-  src/operators/selection_feather.cpp
-  src/operators/mask.cpp
-  src/operators/selection_modify.cpp
-  src/operators/shape.cpp
   src/operators/rotate.cpp
+  src/operators/selection.cpp
+  src/operators/selection_feather.cpp
+  src/operators/selection_modify.cpp
+  src/operators/selection_shape.cpp
+  src/operators/shape.cpp
   src/operators/transform.cpp
+)
+target_link_libraries(editor_ops PUBLIC editor_base)
+
+add_library(editor_io STATIC
+  src/assets/asset_store.cpp
+  src/assets/image_codec.cpp
+  src/assets/journal.cpp
+  src/assets/png_codec.cpp
+  src/assets/psd_read.cpp
+  src/assets/psd_rle.cpp
+  src/assets/psd_text.cpp
+  src/assets/psd_write.cpp
+)
+target_link_libraries(editor_io PUBLIC editor_base)
+if(ZLIB_FOUND)
+  target_link_libraries(editor_io PUBLIC ZLIB::ZLIB)
+  target_compile_definitions(editor_io PRIVATE EDITOR_HAVE_ZLIB=1)
+  message(STATUS "editor_io: parallel PNG encoder with zlib ${ZLIB_VERSION_STRING}")
+else()
+  message(STATUS "editor_io: zlib not found, PNG export falls back to stb_image_write")
+endif()
+
+add_library(editor_document STATIC
   src/document/adjust_args.cpp
   src/document/args.cpp
   src/document/asset_args.cpp
-  src/document/shape_args.cpp
+  src/document/document.cpp
   src/document/fill_layer_args.cpp
   src/document/filter_args.cpp
-  src/document/path.cpp
-  src/document/style_args.cpp
-  src/document/document.cpp
-  src/document/layer_tree.cpp
-  src/document/transaction.cpp
-  src/document/psd_document.cpp
-  src/document/recovery.cpp
-  src/document/ops/op_context.cpp
-  src/document/ops/registry.cpp
-  src/document/ops/layer_ops.cpp
-  src/document/ops/layer_merge_ops.cpp
-  src/document/ops/layer_tree_ops.cpp
-  src/document/ops/paint_ops.cpp
-  src/document/ops/geometry_ops.cpp
-  src/document/ops/selection_ops.cpp
-  src/document/ops/shape_ops.cpp
-  src/document/ops/channel_ops.cpp
-  src/document/ops/path_ops.cpp
-  src/document/ops/mask_ops.cpp
-  src/document/ops/text_ops.cpp
   src/document/kernel.cpp
   src/document/kernel_export.cpp
   src/document/kernel_history.cpp
   src/document/kernel_persist.cpp
   src/document/kernel_read.cpp
-  src/host/frame.cpp
+  src/document/layer_tree.cpp
+  src/document/path.cpp
+  src/document/psd_document.cpp
+  src/document/recovery.cpp
+  src/document/shape_args.cpp
+  src/document/style_args.cpp
+  src/document/transaction.cpp
+  src/document/ops/channel_ops.cpp
+  src/document/ops/geometry_ops.cpp
+  src/document/ops/layer_merge_ops.cpp
+  src/document/ops/layer_ops.cpp
+  src/document/ops/layer_tree_ops.cpp
+  src/document/ops/mask_ops.cpp
+  src/document/ops/op_context.cpp
+  src/document/ops/paint_ops.cpp
+  src/document/ops/path_ops.cpp
+  src/document/ops/registry.cpp
+  src/document/ops/selection_ops.cpp
+  src/document/ops/shape_ops.cpp
+  src/document/ops/text_ops.cpp
 )
-target_include_directories(editor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_include_directories(editor_core SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
-target_compile_definitions(editor_core PUBLIC EDITOR_WORKER_VERSION="${PROJECT_VERSION}")
-target_link_libraries(editor_core PUBLIC Threads::Threads)
-if(ZLIB_FOUND)
-  target_link_libraries(editor_core PUBLIC ZLIB::ZLIB)
-  target_compile_definitions(editor_core PRIVATE EDITOR_HAVE_ZLIB=1)
-  message(STATUS "editor_core: parallel PNG encoder with zlib ${ZLIB_VERSION_STRING}")
-else()
-  message(STATUS "editor_core: zlib not found, PNG export falls back to stb_image_write")
-endif()
+target_link_libraries(editor_document PUBLIC editor_ops editor_io)
 
 add_library(editor_service STATIC src/worker/service.cpp)
-target_link_libraries(editor_service PUBLIC editor_core)
+target_link_libraries(editor_service PUBLIC editor_document)
+
+set(EDITOR_LAYER_STUB ${CMAKE_CURRENT_BINARY_DIR}/layer_check_main.cpp)
+file(WRITE ${EDITOR_LAYER_STUB} "int main() { return 0; }\n")
+foreach(layer base ops io document service)
+  add_executable(editor_layer_check_${layer} ${EDITOR_LAYER_STUB})
+  target_link_libraries(editor_layer_check_${layer} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,editor_${layer}>")
+endforeach()
+target_link_libraries(editor_layer_check_ops PRIVATE editor_base)
+target_link_libraries(editor_layer_check_io PRIVATE editor_base)
+target_link_libraries(editor_layer_check_document PRIVATE editor_ops editor_io)
+target_link_libraries(editor_layer_check_service PRIVATE editor_document)
 
 add_executable(editor-worker src/worker/main.cpp)
 target_link_libraries(editor-worker PRIVATE editor_service)
@@ -156,5 +179,5 @@ target_link_libraries(editor_tests PRIVATE editor_service)
 add_test(NAME unit COMMAND editor_tests)
 
 add_executable(editor_e2e tests/e2e_worker.cpp)
-target_link_libraries(editor_e2e PRIVATE editor_core)
+target_link_libraries(editor_e2e PRIVATE editor_document)
 add_test(NAME e2e_worker COMMAND editor_e2e $<TARGET_FILE:editor-worker>)
