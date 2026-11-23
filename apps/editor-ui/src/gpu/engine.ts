@@ -1,4 +1,4 @@
-import { type ColorProfileInfo, DISPLAY_XF_BYTES, displayTransformData, profileKey } from '../core/colorProfile.ts'
+import { type ColorProfileInfo, DISPLAY_XF_BYTES, type DisplaySpace, displaySpaceFor, displayTransformData, profileKey } from '../core/colorProfile.ts'
 import { perf } from '../core/perf.ts'
 import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, ViewState } from '../core/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../core/types.ts'
@@ -25,6 +25,8 @@ interface PendingStamp {
   dabs: number[]
   rect: Rect | null
 }
+
+const CONFIGURED = new WeakMap<GPUCanvasContext, DisplaySpace>()
 
 export class DocGpu implements DisplayBackend {
   readonly kind = 'gpu' as const
@@ -58,6 +60,7 @@ export class DocGpu implements DisplayBackend {
   readonly #viewUniform: GPUBuffer
   readonly #colorUniform: GPUBuffer
   #colorKey = ''
+  #space: DisplaySpace = 'srgb'
   #order: LayerDisplayMeta[] = []
   #activeId: string | null = null
   #transforms = new Map<string, { inverse: readonly number[]; smooth: boolean }>()
@@ -316,7 +319,8 @@ export class DocGpu implements DisplayBackend {
     if (this.#canvas === canvas) return
     const context = canvas.getContext('webgpu')
     if (!context) throw new Error('canvas.getContext("webgpu") returned null')
-    context.configure({ device: this.engine.device, format: this.engine.format, alphaMode: 'opaque' })
+    CONFIGURED.delete(context)
+    this.#configure(context)
     this.#context = context
     this.#canvas = canvas
   }
@@ -498,11 +502,23 @@ export class DocGpu implements DisplayBackend {
   }
 
   setColor(profile: ColorProfileInfo | null): void {
-    const key = profileKey(profile)
+    const space = displaySpaceFor(profile, this.engine.wideOutput)
+    const key = profileKey(profile, space)
     if (key === this.#colorKey || this.#disposed) return
     this.#colorKey = key
-    this.engine.device.queue.writeBuffer(this.#colorUniform, 0, displayTransformData(profile))
+    this.#space = space
+    this.engine.device.queue.writeBuffer(this.#colorUniform, 0, displayTransformData(profile, space))
     this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+  }
+
+  get displaySpace(): DisplaySpace {
+    return this.#space
+  }
+
+  #configure(context: GPUCanvasContext): void {
+    if (CONFIGURED.get(context) === this.#space) return
+    context.configure({ device: this.engine.device, format: this.engine.format, alphaMode: 'opaque', colorSpace: this.#space })
+    CONFIGURED.set(context, this.#space)
   }
 
   setSelection(rect: Rect | null, bytes?: Uint8Array): void {
@@ -1136,6 +1152,7 @@ export class DocGpu implements DisplayBackend {
     const context = this.#context
     const canvas = this.#canvas
     if (!context || !canvas || canvas.width === 0 || canvas.height === 0) return
+    this.#configure(context)
     const t0 = performance.now()
     const device = this.engine.device
     const encoder = device.createCommandEncoder({ label: 'frame' })

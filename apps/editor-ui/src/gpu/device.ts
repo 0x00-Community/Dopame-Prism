@@ -9,9 +9,23 @@ export interface GpuInfo {
   readonly maxBuffer: number
 }
 
+function probeColorSpace(device: GPUDevice, format: GPUTextureFormat): boolean {
+  const context = document.createElement('canvas').getContext('webgpu')
+  if (!context) return false
+  try {
+    context.configure({ device, format, colorSpace: 'x-unknown' as PredefinedColorSpace })
+  } catch (error) {
+    return error instanceof TypeError
+  } finally {
+    context.unconfigure()
+  }
+  return false
+}
+
 export class GpuEngine {
   readonly device: GPUDevice
   readonly format: GPUTextureFormat
+  readonly wideOutput: boolean
   readonly info: GpuInfo
   readonly stampPipeline: GPUComputePipeline
   readonly compositePipeline: GPUComputePipeline
@@ -31,6 +45,7 @@ export class GpuEngine {
     this.device = device
     this.info = info
     this.format = navigator.gpu.getPreferredCanvasFormat()
+    this.wideOutput = probeColorSpace(device, this.format)
     const compute = (code: string, label: string) =>
       device.createComputePipeline({ label, layout: 'auto', compute: { module: device.createShaderModule({ label, code }), entryPoint: 'main' } })
     this.stampPipeline = compute(STAMP, 'stamp')

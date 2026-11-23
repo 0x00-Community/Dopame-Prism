@@ -77,10 +77,24 @@ export function curveLinear(c: ColorCurve, encoded: number): number {
 
 export const DISPLAY_XF_BYTES = 4160
 
-export function displayTransformData(profile: ColorProfileInfo | null | undefined): Float32Array<ArrayBuffer> {
+export type DisplaySpace = 'srgb' | 'display-p3'
+
+const SRGB_TO_P3 = [0.8224621, 0.177538, 0.0, 0.0331941, 0.9668058, 0.0, 0.0170827, 0.0723974, 0.9105199]
+
+export function displaySpaceFor(profile: ColorProfileInfo | null | undefined, wideOutput: boolean): DisplaySpace {
+  return wideOutput && profile && profile.tagged && !profile.srgb ? 'display-p3' : 'srgb'
+}
+
+function multiply3(a: readonly number[], b: readonly number[]): number[] {
+  const out: number[] = []
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) out.push(a[i * 3]! * b[j]! + a[i * 3 + 1]! * b[3 + j]! + a[i * 3 + 2]! * b[6 + j]!)
+  return out
+}
+
+export function displayTransformData(profile: ColorProfileInfo | null | undefined, space: DisplaySpace = 'srgb'): Float32Array<ArrayBuffer> {
   const data = new Float32Array(DISPLAY_XF_BYTES / 4)
-  if (!profile || profile.srgb || profile.curves.length !== 3 || profile.to_srgb.length !== 9) return data
-  const m = profile.to_srgb
+  if (!profile || (profile.srgb && space === 'srgb') || profile.curves.length !== 3 || profile.to_srgb.length !== 9) return data
+  const m = space === 'display-p3' ? multiply3(SRGB_TO_P3, profile.to_srgb) : profile.to_srgb
   data.set([m[0]!, m[1]!, m[2]!, 0, m[3]!, m[4]!, m[5]!, 0, m[6]!, m[7]!, m[8]!, 0], 0)
   new Uint32Array(data.buffer)[12] = 1
   for (let v = 0; v < 256; v++) {
@@ -94,6 +108,6 @@ export function profileMark(profile: ColorProfileInfo | null | undefined): strin
   return profile.srgb ? '' : '*'
 }
 
-export function profileKey(profile: ColorProfileInfo | null | undefined): string {
-  return profile && !profile.srgb ? profile.hash : ''
+export function profileKey(profile: ColorProfileInfo | null | undefined, space: DisplaySpace = 'srgb'): string {
+  return profile && !profile.srgb ? `${profile.hash}:${space}` : ''
 }
