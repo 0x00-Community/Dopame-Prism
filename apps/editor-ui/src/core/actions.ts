@@ -1238,6 +1238,17 @@ export function resetColors(): void {
   store.set({ fg: [0, 0, 0], bg: [255, 255, 255] })
 }
 
+// Background Eraser (protocol §5): the stroke so far, re-sent while dragging; the
+// first call is a new History step and the rest amend it.
+export function backgroundErase(dabs: readonly number[], first: boolean): Promise<void> {
+  const doc = store.doc
+  if (!doc) return Promise.resolve()
+  const { size, hardness } = store.state.eraser
+  const { sampling, limits, tolerance, protect } = store.state.bgEraser
+  const args: OpArgs['pixels.background_erase'] = { dabs, size, hardness, tolerance, sampling, limits, ...(protect ? { protect: [...store.state.fg] } : {}) }
+  return guarded(() => doc.commit('Background Eraser', [op('pixels.background_erase', doc.activeLayerId, args)], { amend: !first })).then(() => viewport.invalidate())
+}
+
 // Magic Eraser (protocol §5.1): erases the region the Paint Bucket would fill. On the
 // Background Photoshop first makes it a normal layer, "Layer 0".
 export function magicErase(x: number, y: number): void {
@@ -1667,7 +1678,7 @@ export function zoomTo(percent: number): void {
 }
 
 export function brushKey(): 'brush' | 'eraser' {
-  return store.state.tool === 'eraser' ? 'eraser' : 'brush'
+  return store.state.tool === 'eraser' || store.state.tool === 'backgroundEraser' ? 'eraser' : 'brush'
 }
 
 export function adjustBrush(patch: Partial<{ size: number; hardness: number; opacity: number; flow: number; angle: number; roundness: number; spacing: number }>): void {

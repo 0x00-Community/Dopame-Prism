@@ -8,7 +8,7 @@ import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, JournalEntry, Rgb, Subpath } from './types.ts'
 import type { GradientKind, GradientPreset } from './gradient.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'spotHealing' | 'healing' | 'cloneStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -72,6 +72,8 @@ export interface AppState {
   // Blur / Sharpen / Smudge Strength, kept per tool as Photoshop does; Smudge's Finger Painting
   readonly focus: { readonly blur: number; readonly sharpen: number; readonly smudge: number; readonly finger: boolean }
   readonly bucket: BucketSettings
+  // Background Eraser: Sampling, Limits, Tolerance (0..255), Protect Foreground Color
+  readonly bgEraser: { readonly sampling: 'continuous' | 'once'; readonly limits: 'contiguous' | 'discontiguous'; readonly tolerance: number; readonly protect: boolean }
   // Magic Eraser: the bucket's settings plus Anti-alias
   readonly magicEraser: BucketSettings & { readonly antialias: boolean }
   readonly shapeRadius: number
@@ -194,6 +196,7 @@ class Store {
     tone: { range: 'midtones', exposure: 0.5, sponge: 'desaturate', spongeFlow: 0.5 },
     focus: { blur: 0.5, sharpen: 0.5, smudge: 0.5, finger: false },
     bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },
+    bgEraser: { sampling: 'continuous', limits: 'contiguous', tolerance: 128, protect: false },
     magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true },
     shapeRadius: 10,
     gradient: { kind: 'linear', preset: 'fg-bg', opacity: 1, reverse: false },

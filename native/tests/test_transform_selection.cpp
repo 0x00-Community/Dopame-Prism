@@ -930,6 +930,43 @@ TEST(quick_selection_grows_to_edges) {
   CHECK_EQ(selected(90, 70), 255);
 }
 
+// Background Eraser: erases what matches the sampled colour, keeps the rest.
+TEST(background_eraser_keeps_other_colours) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Art"}})}).ok());
+  std::string top = env.snapshot(d.id)["nodes"][1]["id"];
+  auto paint = [&]() {
+    return d.commit({fill(top, 250, 250, 250, 0, 0, kW, kH), fill(top, 200, 20, 20, 40, 20, 20, 20)});
+  };
+  auto erase = [&](Json extra) {
+    Json args{{"size", 24}, {"hardness", 1.0}, {"tolerance", 50}, {"dabs", {30, 30, 40, 30, 50, 30, 60, 30, 70, 30}}};
+    for (auto it = extra.begin(); it != extra.end(); ++it) {
+      args[it.key()] = it.value();
+    }
+    return d.commit({op("pixels.background_erase", top, args)});
+  };
+  // Sampling once (on the white): the white goes, the red square stays.
+  REQUIRE(paint().ok());
+  REQUIRE(erase({{"sampling", "once"}, {"limits", "discontiguous"}}).ok());
+  std::vector<std::uint8_t> p = env.read_layer(d.id, top);
+  CHECK_EQ(px(p, 33, 30, 3), 0);
+  CHECK_EQ(px(p, 50, 30, 3), 255);
+  CHECK_EQ(px(p, 30, 60, 3), 255); // outside the brush
+  // Sampling continuously: the dabs on the square sample red and erase it too.
+  REQUIRE(paint().ok());
+  REQUIRE(erase({{"sampling", "continuous"}, {"limits", "discontiguous"}}).ok());
+  p = env.read_layer(d.id, top);
+  CHECK_EQ(px(p, 50, 30, 3), 0);
+  // Protect the foreground colour (the red): kept even when sampled.
+  REQUIRE(paint().ok());
+  REQUIRE(erase({{"sampling", "continuous"}, {"protect", {200, 20, 20}}}).ok());
+  p = env.read_layer(d.id, top);
+  CHECK_EQ(px(p, 50, 30, 3), 255);
+  CHECK_EQ(px(p, 33, 30, 3), 0);
+}
+
 TEST(add_noise_is_deterministic_and_bounded) {
   Env env;
   Json snap = env.create(kW, kH);

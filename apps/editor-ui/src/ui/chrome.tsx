@@ -445,6 +445,7 @@ const T = {
   sharpen: { id: 'sharpen', icon: 'triangle', label: 'Sharpen Tool', key: '' },
   smudge: { id: 'smudge', icon: 'pointer', label: 'Smudge Tool', key: '' },
   eraser: { id: 'eraser', icon: 'eraser', label: 'Eraser Tool', key: 'E' },
+  backgroundEraser: { id: 'backgroundEraser', icon: 'eraser', label: 'Background Eraser Tool', key: 'E' },
   magicEraser: { id: 'magicEraser', icon: 'wand', label: 'Magic Eraser Tool', key: 'E' },
   gradient: { id: 'gradient', icon: 'gradient', label: 'Gradient Tool', key: 'G' },
   bucket: { id: 'bucket', icon: 'bucket', label: 'Paint Bucket Tool', key: 'G' },
@@ -464,7 +465,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'brush', tools: [T.brush] },
   { key: 'clone', tools: [T.cloneStamp] },
   { key: 'historyBrush', tools: [T.historyBrush] },
-  { key: 'eraser', tools: [T.eraser, T.magicEraser] },
+  { key: 'eraser', tools: [T.eraser, T.backgroundEraser, T.magicEraser] },
   { key: 'fill', tools: [T.gradient, T.bucket] },
   { key: 'blur', tools: [T.blur, T.sharpen, T.smudge] },
   { key: 'dodge', tools: [T.dodge, T.burn, T.sponge] },
@@ -831,7 +832,9 @@ function TypeOptions() {
 
 export function OptionsBar() {
   const tool = useApp((s) => s.tool)
-  const brush = useApp((s) => (s.tool === 'eraser' ? s.eraser : s.brush))
+  const brush = useApp((s) => (s.tool === 'eraser' || s.tool === 'backgroundEraser' ? s.eraser : s.brush))
+  const bge = useApp((s) => s.bgEraser)
+  const setBge = (patch: Partial<typeof bge>) => store.set((s) => ({ bgEraser: { ...s.bgEraser, ...patch } }))
   const bucket = useApp((s) => s.bucket)
   const magic = useApp((s) => s.magicEraser)
   const cloneAligned = useApp((s) => s.cloneAligned)
@@ -996,6 +999,23 @@ export function OptionsBar() {
               <span className="options-note muted">{cloneSource ? `Source ${Math.round(cloneSource.x)}, ${Math.round(cloneSource.y)}` : '⌥-click to define a source point'}</span>
             </>
           ) : null}
+        </>
+      ) : null}
+      {tool === 'backgroundEraser' ? (
+        <>
+          <Field label="Size:">
+            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
+          </Field>
+          <Field label="Sampling:">
+            <Dropdown<'continuous' | 'once'> value={bge.sampling} options={[{ id: 'continuous', label: 'Continuous' }, { id: 'once', label: 'Once' }]} width={110} onChange={(sampling) => setBge({ sampling })} />
+          </Field>
+          <Field label="Limits:">
+            <Dropdown<'contiguous' | 'discontiguous'> value={bge.limits} options={[{ id: 'contiguous', label: 'Contiguous' }, { id: 'discontiguous', label: 'Discontiguous' }]} width={130} onChange={(limits) => setBge({ limits })} />
+          </Field>
+          <Field label="Tolerance:">
+            <Slider value={Math.round((bge.tolerance / 255) * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => setBge({ tolerance: Math.round((v / 100) * 255) })} width={90} />
+          </Field>
+          <Check label="Protect Foreground Color" checked={bge.protect} onChange={(protect) => setBge({ protect })} />
         </>
       ) : null}
       {tool === 'magicEraser' ? (

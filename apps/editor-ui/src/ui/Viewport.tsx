@@ -62,6 +62,7 @@ const CURSORS: Record<ToolId, string> = {
   eraser: 'none',
   bucket: 'crosshair',
   magicEraser: 'crosshair',
+  backgroundEraser: 'none',
   gradient: 'crosshair',
   hand: 'grab',
   zoom: 'zoom-in',
@@ -161,8 +162,8 @@ export function Viewport() {
       if (!d) return
       const t0 = performance.now()
       d.display.attach(canvas)
-      const settings = store.state.tool === 'eraser' ? store.state.eraser : store.state.brush
-      const brushy = ['brush', 'eraser', 'quickSelection', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge'].includes(store.state.tool)
+      const settings = store.state.tool === 'eraser' || store.state.tool === 'backgroundEraser' ? store.state.eraser : store.state.brush
+      const brushy = ['brush', 'eraser', 'backgroundEraser', 'quickSelection', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge'].includes(store.state.tool)
       const c = cursor.current
       d.display.frame({
         zoom: d.view.zoom,
@@ -669,6 +670,44 @@ export function Viewport() {
     if (active === 'wand') {
       actions.magicWand(Math.floor(start.x), Math.floor(start.y), modeOf(e))
       return null
+    }
+    if (active === 'backgroundEraser') {
+      if (d.maskTarget || d.channelTarget) {
+        store.set({ status: 'The background eraser works on layer pixels only.' })
+        return null
+      }
+      if (!actions.guardLayer(d, { group: 'use the tool', hidden: 'use the tool', text: 'erasing it', locks: { verb: 'use the background eraser', refuse: ['pixels', 'transparent'] } })) return null
+      const path = new DabPath(store.state.eraser.size, 0.25)
+      path.add(start.x, start.y)
+      let first = true
+      let sent = 0
+      let chain = Promise.resolve()
+      let timer: ReturnType<typeof setTimeout> | null = null
+      const send = () => {
+        if (path.all.length === sent) return
+        sent = path.all.length
+        const dabs = [...path.all]
+        const isFirst = first
+        first = false
+        chain = chain.then(() => actions.backgroundErase(dabs, isFirst))
+      }
+      send()
+      return {
+        move: (ev) => {
+          const p = toDoc(d, canvas, ev)
+          path.add(p.x, p.y)
+          if (!timer) {
+            timer = setTimeout(() => {
+              timer = null
+              send()
+            }, 120)
+          }
+        },
+        up: () => {
+          if (timer) clearTimeout(timer)
+          send()
+        },
+      }
     }
     if (active === 'quickSelection') {
       // Photoshop starts with New and switches to Add after the first stroke.

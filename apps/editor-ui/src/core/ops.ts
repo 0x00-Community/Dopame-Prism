@@ -129,6 +129,7 @@ export interface OpArgs {
   'history.fade': { readonly step: number; readonly opacity: number; readonly mode: BlendMode }
   'selection.quick': { readonly size: number; readonly dabs: readonly number[]; readonly mode: 'replace' | 'add' | 'subtract' | 'intersect'; readonly sample: 'layer' | 'composite' }
   'selection.grow': { readonly tolerance: number; readonly similar: boolean; readonly sample: 'layer' | 'composite' }
+  'pixels.background_erase': { readonly dabs: readonly number[]; readonly size: number; readonly hardness: number; readonly tolerance: number; readonly sampling: 'continuous' | 'once'; readonly limits: 'contiguous' | 'discontiguous'; readonly protect?: readonly number[] }
   'pixels.magic_erase': { readonly x: number; readonly y: number; readonly tolerance: number; readonly contiguous: boolean; readonly antialias: boolean; readonly opacity: number; readonly sample: 'layer' | 'composite' }
   'filter.apply':
     | { readonly kind: 'gaussian_blur'; readonly radius: number }
@@ -218,6 +219,7 @@ const OP_TABLE: Record<OpName, true> = {
   'adjust.apply': true,
   'adjust.auto': true,
   'pixels.magic_erase': true,
+  'pixels.background_erase': true,
   'layer.clip.set': true,
   'selection.grow': true,
   'selection.quick': true,
