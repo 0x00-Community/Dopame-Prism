@@ -4,7 +4,8 @@ import { store, useDoc } from '../../core/store.ts'
 import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
 import { AdjustControls } from '../adjustControls.tsx'
 import type { Adjustment, FillLayerWire, LayerNode, Rgb3 } from '../../core/types.ts'
-import { Check, Dropdown, Icon, Panel } from '../widgets.tsx'
+import { patternThumb } from '../../core/patterns.ts'
+import { Check, Dropdown, Icon, ImageCanvas, Panel } from '../widgets.tsx'
 
 function AdjustmentProperties({ layer }: { layer: LayerNode }) {
   const committed = adjustmentOf(layer)!
@@ -88,6 +89,7 @@ function FillProperties({ layer }: { layer: LayerNode }) {
       </div>
     )
   }
+  if (fill.kind === 'pattern') return <PatternFillProperties layer={layer} fill={fill} />
   const number = (label: string, value: number, min: number, max: number, apply: (v: number) => FillLayerWire) => (
     <>
       <span>{label}</span>
@@ -308,4 +310,49 @@ export function PropertiesPanel() {
     </>
   )
   return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+}
+
+function PatternFillProperties({ layer, fill }: { layer: LayerNode; fill: Extract<FillLayerWire, { kind: 'pattern' }> }) {
+  const patterns = store.state.patterns
+  const scale = fill.scale ?? 100
+  return (
+    <div className="props">
+      <div className="props-title">
+        <Icon name="image" size={14} /> Pattern Fill
+      </div>
+      <div className="props-grid fill-grid">
+        <span>Pattern</span>
+        <span className="pattern-picker">
+          {patterns.map((p) => (
+            <span
+              key={p.id}
+              className="pattern-swatch"
+              title={`${p.name} (${p.w} × ${p.h})`}
+              onPointerUp={() => actions.updateFillLayer(layer.id, { kind: 'pattern', w: p.w, h: p.h, scale, binary_index: 0 }, p.rgba)}
+            >
+              <ImageCanvas width={24} height={24} data={patternThumb(p, 24)} />
+            </span>
+          ))}
+        </span>
+        <span>Scale</span>
+        <input
+          className="props-input"
+          defaultValue={String(scale)}
+          onBlur={(e) => {
+            const v = Math.round(Number(e.target.value))
+            if (Number.isFinite(v) && v !== scale) actions.updateFillLayer(layer.id, { kind: 'pattern', w: fill.w, h: fill.h, scale: Math.min(1000, Math.max(1, v)) })
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+            e.stopPropagation()
+          }}
+        />
+        <span>Tile</span>
+        <span>
+          {fill.w} × {fill.h} px
+        </span>
+      </div>
+      <div className="props-sub">Pattern fill layer · tiles from the canvas origin; scale resamples the tile</div>
+    </div>
+  )
 }

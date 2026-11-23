@@ -39,12 +39,43 @@ void op_shape_update(OpContext &c, const Json &op, const Json &args) {
   set_shape(c, idx, parse_shape(require_field(args, "shape")));
 }
 
+FillLayerSpec parse_fill_with_pattern(OpContext &c, const Json &fill, const FillLayerSpec *old) {
+  FillLayerSpec spec = parse_fill_layer(fill);
+  if (spec.kind != FillLayerKind::Pattern) {
+    return spec;
+  }
+  if (!has_field(fill, "binary_index")) {
+    if (old && old->kind == FillLayerKind::Pattern && old->pattern && old->pattern_w == spec.pattern_w &&
+        old->pattern_h == spec.pattern_h) {
+      spec.pattern = old->pattern;
+      return spec;
+    }
+    fail(StatusCode::InvalidArgument, "fill.binary_index: a new pattern needs its pixels");
+  }
+  const std::int64_t bi = get_int(fill, "binary_index");
+  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
+  }
+  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  const std::size_t stride = static_cast<std::size_t>(spec.pattern_w) * 4;
+  if (slice.size != stride * static_cast<std::size_t>(spec.pattern_h)) {
+    fail(StatusCode::InvalidArgument, "the pattern binary must hold w * h * 4 bytes");
+  }
+  auto pattern = std::make_shared<Raster>(spec.pattern_w, spec.pattern_h);
+  write_pixels(*pattern, 0, 0, slice.data, spec.pattern_w, spec.pattern_h, stride, c.pool);
+  spec.pattern = std::move(pattern);
+  return spec;
+}
+
 void op_fill_layer_create(OpContext &c, const Json &args) {
   Layer layer;
   layer.id = new_layer_id(c);
-  layer.fill_layer = parse_fill_layer(require_field(args, "fill"));
-  const bool solid = layer.fill_layer->kind == FillLayerKind::Solid;
-  layer.name = get_string_or(args, "name", solid ? "Color Fill" : "Gradient Fill");
+  layer.fill_layer = parse_fill_with_pattern(c, require_field(args, "fill"), nullptr);
+  const FillLayerKind kind = layer.fill_layer->kind;
+  layer.name = get_string_or(args, "name",
+                             kind == FillLayerKind::Solid      ? "Color Fill"
+                             : kind == FillLayerKind::Gradient ? "Gradient Fill"
+                                                               : "Pattern Fill");
   layer.raster = render_fill_layer(*layer.fill_layer, c.state.width, c.state.height, c.pool);
   if (selection_of(c.state)) {
     layer.mask = make_layer_mask(MaskSource::Selection, c.state.selection, c.state.width, c.state.height, c.pool);
@@ -64,7 +95,8 @@ void op_fill_layer_update(OpContext &c, const Json &op, const Json &args) {
   if (layer_locked(c, idx, kLockPixels)) {
     fail(StatusCode::InvalidArgument, "the layer's pixels are locked");
   }
-  layer.fill_layer = parse_fill_layer(require_field(args, "fill"));
+  const FillLayerSpec old = *layer.fill_layer;
+  layer.fill_layer = parse_fill_with_pattern(c, require_field(args, "fill"), &old);
   layer.raster = render_fill_layer(*layer.fill_layer, c.state.width, c.state.height, c.pool);
   ++layer.fill_layer_version;
   add_rect(c, layer.id, canvas_of(c.state));
@@ -91,8 +123,8 @@ void add_shape_ops(OpTable &table) {
           {"shape.create", [](OpContext &c, const Json &, const Json &args) { op_shape_create(c, args); }, false},
           {"shape.update", op_shape_update, false},
           {"fill_layer.create", [](OpContext &c, const Json &, const Json &args) { op_fill_layer_create(c, args); },
-           false},
-          {"fill_layer.update", op_fill_layer_update, false},
+           true},
+          {"fill_layer.update", op_fill_layer_update, true},
       });
 }
 

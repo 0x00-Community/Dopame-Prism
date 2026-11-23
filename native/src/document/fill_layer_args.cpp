@@ -27,8 +27,15 @@ FillLayerSpec parse_fill_layer(const Json &spec) {
     out.color = rgb_of(spec, "color", out.color);
     return out;
   }
+  if (kind == "pattern") {
+    out.kind = FillLayerKind::Pattern;
+    out.pattern_w = static_cast<int>(get_int_in(spec, "w", 1, 4096));
+    out.pattern_h = static_cast<int>(get_int_in(spec, "h", 1, 4096));
+    out.pattern_scale = static_cast<int>(has_field(spec, "scale") ? get_int_in(spec, "scale", 1, 1000) : 100);
+    return out;
+  }
   if (kind != "gradient") {
-    fail(StatusCode::InvalidArgument, "fill.kind: must be solid or gradient");
+    fail(StatusCode::InvalidArgument, "fill.kind: must be solid, gradient or pattern");
   }
   out.kind = FillLayerKind::Gradient;
   GradientOverlay &g = out.gradient;
@@ -61,6 +68,9 @@ FillLayerSpec parse_fill_layer(const Json &spec) {
 Json fill_layer_json(const FillLayerSpec &spec) {
   if (spec.kind == FillLayerKind::Solid) {
     return Json{{"kind", "solid"}, {"color", rgb_json(spec.color)}};
+  }
+  if (spec.kind == FillLayerKind::Pattern) {
+    return Json{{"kind", "pattern"}, {"w", spec.pattern_w}, {"h", spec.pattern_h}, {"scale", spec.pattern_scale}};
   }
   const GradientOverlay &g = spec.gradient;
   return Json{{"kind", "gradient"},       {"from", rgb_json(g.from)},

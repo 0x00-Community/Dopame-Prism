@@ -205,7 +205,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
           items: [
             { label: 'Solid Color…', run: () => actions.newFillLayer('solid') },
             { label: 'Gradient…', run: () => actions.newFillLayer('gradient') },
-            { label: 'Pattern…', disabled: true },
+            { label: 'Pattern…', run: () => actions.newFillLayer('pattern'), disabled: !hasDoc },
           ],
         },
         {

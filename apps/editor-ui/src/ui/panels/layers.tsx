@@ -338,7 +338,7 @@ export function LayersPanel() {
           items={[
             { label: 'Solid Color…', run: () => actions.newFillLayer('solid') },
             { label: 'Gradient…', run: () => actions.newFillLayer('gradient') },
-            { label: 'Pattern…', disabled: true },
+            { label: 'Pattern…', run: () => actions.newFillLayer('pattern') },
             'separator',
             ...LAYER_ADJUSTMENTS.map((kind) => ({ label: `${ADJUST_LABELS[kind]}…`, run: () => actions.newAdjustmentLayer(kind) })),
           ]}

@@ -584,3 +584,65 @@ TEST(recovery_keeps_fill_layers) {
   Call edit = second.call("edit.commit", {{"document_id", recovered}, {"transaction", tx}});
   CHECK(edit.ok());
 }
+
+TEST(pattern_fill_layers_tile_rescale_and_survive_recovery) {
+  Env env;
+  Json snap = env.create(16, 8, Json::array({0, 0, 0, 0}));
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  const std::vector<std::uint8_t> tile = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+  auto create = [&](int w, const std::vector<std::uint8_t> &bin) {
+    Call c = env.commit(
+        doc, rev,
+        Json::array({{{"op", "fill_layer.create"},
+                      {"args", {{"fill", {{"kind", "pattern"}, {"w", w}, {"h", 1}, {"binary_index", 0}}}}}}}),
+        Json::object(), bin);
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  CHECK_EQ(create(3, tile).code(), std::string("INVALID_ARGUMENT"));
+  Call made = create(4, tile);
+  REQUIRE(made.ok());
+  const Json node = env.snapshot(doc)["nodes"][1];
+  CHECK_EQ(node["fill_layer"]["kind"].get<std::string>(), std::string("pattern"));
+  const std::string layer = node["id"];
+  const auto px = env.read_layer(doc, layer);
+  for (int x = 0; x < 16; ++x) {
+    for (int c = 0; c < 4; ++c) {
+      CHECK_EQ(+px[(static_cast<std::size_t>(5) * 16 + x) * 4 + c], +tile[static_cast<std::size_t>(x % 4) * 4 + c]);
+    }
+  }
+  Call scaled =
+      env.commit(doc, rev,
+                 Json::array({{{"op", "fill_layer.update"},
+                               {"target_id", layer},
+                               {"args", {{"fill", {{"kind", "pattern"}, {"w", 4}, {"h", 1}, {"scale", 200}}}}}}}));
+  REQUIRE(scaled.ok());
+  rev = scaled.result()["revision"];
+  const auto wide = env.read_layer(doc, layer);
+  CHECK_EQ(+wide[(static_cast<std::size_t>(2) * 16 + 2) * 4 + 1], 191);
+  CHECK_EQ(+wide[(static_cast<std::size_t>(2) * 16 + 2) * 4 + 0], 64);
+  CHECK(wide != px);
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["nodes"][1]["fill_layer"]["scale"].get<int>(), 200);
+  const std::string recovered = rec.result()["document_id"];
+  Json tx{{"schema_version", "1.0"},
+          {"transaction_id", "rescale"},
+          {"document_id", recovered},
+          {"expected_revision", rec.result()["revision"]},
+          {"origin", "human"},
+          {"label", "Fill"},
+          {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+          {"operations",
+           {{{"op", "fill_layer.update"},
+             {"target_id", layer},
+             {"args", {{"fill", {{"kind", "pattern"}, {"w", 4}, {"h", 1}, {"scale", 100}}}}}}}}};
+  REQUIRE(second.call("edit.commit", {{"document_id", recovered}, {"transaction", tx}}).ok());
+  Call read = second.call("layer.read", {{"document_id", recovered}, {"layer_id", layer}});
+  REQUIRE(read.ok());
+  CHECK(std::vector<std::uint8_t>(read.binary.bytes(), read.binary.bytes() + read.binary.size) == px);
+}

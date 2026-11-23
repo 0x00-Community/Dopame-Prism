@@ -64,6 +64,11 @@ void op_convert_profile(OpContext &c, const Json &args) {
       spec.color = convert_rgb(t, spec.color);
       spec.gradient.from = convert_rgb(t, spec.gradient.from);
       spec.gradient.to = convert_rgb(t, spec.gradient.to);
+      if (spec.pattern) {
+        auto pattern = std::make_shared<Raster>(*spec.pattern);
+        convert_raster(*pattern, t, c.pool);
+        spec.pattern = std::move(pattern);
+      }
       layer.fill_layer = spec;
       layer.raster = render_fill_layer(spec, c.state.width, c.state.height, c.pool);
       ++layer.fill_layer_version;

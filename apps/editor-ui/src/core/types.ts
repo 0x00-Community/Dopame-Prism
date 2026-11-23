@@ -113,6 +113,7 @@ export interface ShapeSpecWire {
 
 export type FillLayerWire =
   | { readonly kind: 'solid'; readonly color: Rgb3 }
+  | { readonly kind: 'pattern'; readonly w: number; readonly h: number; readonly scale?: number; readonly binary_index?: number }
   | {
       readonly kind: 'gradient'
       readonly from: Rgb3

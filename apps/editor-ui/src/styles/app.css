@@ -2507,3 +2507,18 @@ button.small {
   width: 28px;
   flex: none;
 }
+
+.props-grid span.pattern-picker {
+  width: 70%;
+  max-width: none;
+}
+
+.props-grid .pattern-picker .pattern-swatch {
+  width: auto;
+  flex: none;
+}
+
+.props .pattern-swatch canvas {
+  width: 24px;
+  height: 24px;
+}

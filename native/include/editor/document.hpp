@@ -154,6 +154,7 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
                      const PixelRects &mask_rects, const TouchedSet &touched);
 std::uint64_t assign_generations(DocState &to, const Affected &affected, std::uint64_t clock);
 std::string smart_source_key(const std::string &id);
+std::string fill_pattern_key(const std::string &id);
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
 std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to);
 Json selection_json(const DocState &state);
