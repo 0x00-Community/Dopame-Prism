@@ -1,0 +1,165 @@
+# WebGPU 显示与预览（`apps/editor-ui/src/gpu`）
+
+页面的 GPU 一侧：图层分页驻留在显存里，每帧合成可见区域，笔迹、调整、滤镜在 GPU 上即时预览，提交后由 Worker 的像素替换。Worker 是唯一的真值（CPU 参考实现，见 [native.md](native.md)）；这里的每个 WGSL 算子都要和它对得上（见第 8 节）。模块分工的总表在 [architecture.md](architecture.md) §2，这里写各模块内部的约定。
+
+## 1. 模块
+
+| 文件 | 内容 |
+|---|---|
+| `device.ts` | `GpuEngine`：适配器、设备、各 WGSL 程序的管线（全局一份，所有文档共用） |
+| `engine.ts` | `DocGpu`（实现 `core/display.ts` 的 `DisplayBackend`）：一个文档的全部 GPU 资源与每帧流程 |
+| `atlas.ts` | `PageAtlas` / `PagePool`：分级分页的纹理图集与页表 |
+| `layout.ts` | `UniformLayout`：uniform 结构的唯一定义；`ADJUST_CODES` 与 WGSL 常量 `ADJUST_CONSTS` |
+| `uniforms.ts` | 写 uniform 用的换算：`strokeCode`、`strokeColor`、`adjustUniform`、`grayOf` |
+| `filter.ts` | 滤镜预览：`filterPlan`、`kindPlan`、`motionOffsets`、`FilterPass` |
+| `shaders/*.ts`、`shaders.ts` | WGSL 程序，一个模块一个程序；`shaders.ts` 只做汇出 |
+
+## 2. 页图集与页表
+
+常量在 `atlas.ts`：瓦片 `TILE` = 256，一张纸 `SHEET` = 2048²，每张纸 `PAGES_PER_SHEET` = 64 页，级别 `LEVELS` = 5（0–4 级，第 L 级是 1/2^L）。
+
+- **两个页池。** 每个 `PageAtlas` 有 0 级池（图层为 `rgba8unorm`，蒙版为 `r8unorm`）和 1–4 级池（一律 `rgba8unorm`，带 `STORAGE_BINDING`，由 GPU 降采样写入）。池按纸增长（`PagePool.#grow` 整体拷贝到更大的纹理数组），超过预算时淘汰；可见的页和钉住的页不淘汰，实在腾不出就打印一次 “exceed the budget”。
+- **页表。** 一个 `u32` 数组，按“槽 × 级别 × 瓦片”排：`entryIndex(slot, l, q) = slot * Lv.stride + lvOffset(l) + ty * lvTx(l) + tx`（`shaders/common.ts` 的 `LEVEL_LOOKUP`；偏移和每行瓦片数来自 `levelGeometry`，经 `LEVELS_STRUCT` 的 `Levels` uniform 传入，4 级单独放在 `offset4` / `tx4`）。条目取值：`0` = 空（图层透明，蒙版取槽的填充值），`MISSING`（`0xffffffff`）= 在 Worker 里但不在显存，其他 = 页号 + 1。
+- **页内寻址。** `cellXY(page, q)`：页在纸上的格子（8×8 格）加上 `q & 255`；`sheetOf(page)` = `page / 64`。`tileIndex` / `tilesPer` 是 0 级的瓦片编号；`strokeIndex(page, q)` 是笔迹 mask 缓冲（每页 65536 个 `f32`）里的下标。
+- **缺页回退。** `LAYER_AT` 的 `layerAt(slot, l, q)` 从第 l 级往粗的级别找，遇到 `MISSING` 就去下一级，遇到 `0` 返回透明。缩小显示时因此可能读到更粗的级别；这也是第 8 节里 golden 前要先把 0 级页取齐的原因。
+- **槽。** 图层、蒙版、效果伪图层（`<id>::shadow` 等）、快速蒙版（`::quickmask`）、历史记录画笔的源（`<id>@<step>@<entry>`）各占一个槽（`DocGpu.slotOf`）；`release(id)` 归还槽和它的页。新槽在页被标为 `MISSING`（`invalidate`）之前读作空，之后按需加载。
+
+## 3. Uniform 布局
+
+`layout.ts` 的 `UniformLayout(name, fields)` 是 uniform 结构的唯一定义：按 WGSL 的对齐规则算偏移（标量 4 字节对齐，`vec2` 8，`vec4` 16，结构大小向上取到 16 的倍数），生成 WGSL `struct` 文本（`.wgsl`，拼进着色器），并给 JS 一个按字段名写的 `UniformWriter`（值的个数不对会抛错）。用它定义的结构：
+
+- `COMPOSITE_PARAMS`（WGSL `Params`，合成程序）：`origin` / `size` 是这次合成的脏矩形，`canvas`，`count` 与 `activeIndex`（当前图层在 `metas` 里的下标），笔迹的 `tool`（第 4 节的模式码；画蒙版时为 1）、`strokeOpacity`、`color`，选区 `selOn` / `selRect`，调整预览 `adjKind` / `adjA` / `adjB`，移动像素的 `floatOn` / `floatD`，选中像素自由变换的 `floatM`（2×2）/ `floatT`（平移，逆矩阵），滤镜覆盖 `filterOn` / `filterO`，`region` / `level`（合成纹理的原点与显示级别），仿制的 `cloneD`（偏移）/ `cloneSlot` / `cloneOwn`。
+- `FILTER_PARAMS`（`Filt`）与 `FILTER_PASS`（`Pass`，每个模糊 pass 一份，256 字节一格）：见第 6 节。
+
+手写在 WGSL 里的结构：
+
+- `LayerMeta`（`shaders/composite.ts`，每项 `META_STRIDE` = 192 字节，由 `DocGpu.#compositePass` 逐字段写）：`opacity`、`mode`（`BLEND_INDEX` 的混合模式序号）、`visible`、`slot`；`m` / `t` 是图层变换的逆矩阵（自由变换预览）；`interp` 0 = 最近邻，1 = 双线性，3 = 透视且 `w < 0` 一侧在前；`pw` 是透视预览的分母 `w = pw.x·X + pw.y·Y + 1`；`pad` 是蒙版状态（0 无，1 启用，2 停用）；`maskValue` 是蒙版缺省值；`op` 0 图层，1 组开始，2 组结束，3 调整图层，4 快速蒙版；`isolated` 1 隔离组，2 剪贴（source-atop）；`adjKind` / `adjA` / `adjB` 调整参数；`ovColor` / `ovMode` / `ovOn` 颜色叠加；`gr*` 渐变叠加（`grLine` 见第 5 节）。
+- `Stamp`（`shaders/stamp.ts`）：`tip` = (cos 角度, sin 角度, 1 / 圆度, 圆形时为 1)。
+- `View`（`shaders/display.ts`）：`tipCos` / `tipSin` / `tipRound` 是光标轮廓的笔尖（圆度 0 表示圆）；`selM` / `selT` / `selXf` 是 Transform Selection 预览时蚂蚁线用的逆矩阵。
+- `Bake`（`shaders/bake.ts`）：Blur / Sharpen 时 `color.xy` 是笔迹矩形在 `cloneSrc` 里的偏移，`color.zw` 是它的尺寸。
+- `Smudge`、`Down`（降采样）、`adjust.ts` 的 `Params`：字段即用途。
+
+## 4. 笔迹模式码
+
+`uniforms.ts` `strokeCode(stroke)` → 着色器的 `tool`：
+
+| 码 | 工具 | 着色器里的处理（`shaders/common.ts`） |
+|---|---|---|
+| 0 | Smudge | 不叠加笔迹：涂抹在 `DocGpu.#encodeSmudge` 里边画边直接写图层页 |
+| 1 | 画笔（以及画蒙版） | `applyStroke`：颜色按覆盖率 over 到图层上 |
+| 2 | 橡皮 | `applyStroke`：alpha 乘 (1 − 覆盖率) |
+| 3 | 锁定透明像素时的画笔 | `applyStroke`：只改颜色，alpha 不变（protocol §5.14） |
+| 4 | 仿制（Clone Stamp、History Brush，Healing 的预览） | 颜色取自源（见第 7 节 `BAKE` / `COMPOSITE`），按源的 alpha 叠加 |
+| 5 / 6 | Dodge / Burn | `toneStroke` |
+| 7 / 8 | Sponge 加饱和 / 去饱和 | `toneStroke` |
+| 9 / 10 | Blur / Sharpen | `focusStroke` |
+
+`strokeColor`：笔迹颜色 uniform；色调工具（5–8）在 `.r` 里放 Range（0 阴影，1 中间调，2 高光），不放颜色。
+
+- `toneStroke`：先把颜色量化到 8 位；亮度 `l = 0.299 r + 0.587 g + 0.114 b`；Dodge / Burn 的权重按 Range 取 `(1−l)²`、`4l(1−l)`、`l²`；Sponge 以亮度为中心按 `1 ± s` 缩放色度；alpha 不变。运算顺序与 Worker 相同。
+- `focusStroke`：`b` 是笔画开始前图层的 5×5 二项式模糊（每个方向 (1 4 6 4 1)/16，边缘像素重复），在预乘颜色上算；Sharpen 的目标是 `2·o − b`。运算顺序与 Worker 相同。
+
+## 5. 调整码与 LUT 布局
+
+`layout.ts` `ADJUST_CODES`：invert 1、desaturate 2、threshold 3、levels 4、hue_saturation 5、curves 6、brightness_contrast 7、posterize 8、exposure 9、vibrance 10、color_balance 11、black_white 12、gradient_map 13、photo_filter 14、channel_mixer 15、selective_color 16、replace_color 17；`ADJUST_CONSTS` 生成同名的 WGSL 常量 `ADJ_*`，`satisfies Record<AdjustKind, number>` 保证不漏种类。`uniforms.ts` `adjustUniform` 把参数换成两个 `vec4`（`a`、`b`）；用表的种类把表的起点放在 `b.x`（`lutBase`）。
+
+LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
+
+- 前 `PREVIEW_LUT` = 768 项给对话框的破坏性预览（Color Balance 要 3 × 256）；
+- 之后每个用表的调整图层一块，`#layerLuts` 记 “图层 id → 块的起点”，缓冲不够时加倍重建，并拷回预览那一块。
+
+各种类的表（`core/adjustments.ts` `adjustTable`）：
+
+| 种类 | 表 |
+|---|---|
+| curves | 256 项，来自曲线的 `lut` |
+| color_balance | 768 项：每个 8 位亮度的偏移，红、绿、蓝依次各 256（`colorBalanceTable`，按 Worker 的构造方法，protocol §5.7） |
+| channel_mixer | 12 项：每个输出通道的红、绿、蓝权重和常数（%/100），顺序 `MIXER_KEYS` |
+| selective_color | 36 项：9 个范围 × (c, m, y, k)，键名 `<range>_<ink>`，顺序 `SELECTIVE_KEYS`（着色器按这个顺序读）；`a.x` 是 Relative |
+
+另外几个约定：Photo Filter 的 `a.w` 是 Density，`b.y` 是 Preserve Luminosity（恢复 HSL 亮度）；Hue/Saturation 的色相以度为单位，饱和度、明度是 −1..1；Replace Color 的 `a.xyz` 是取样色、`a.w` 是 Fuzziness，`b.xyz` 是 H/S/L 的改变量。
+
+渐变叠加（`core/layerTree.ts` `gradientMeta`，对应 Worker 的 `gradient_position`）：线性 `t = dot(p, line.xy) + line.z`，径向 `t = |p − line.xy| · line.z`。
+
+## 6. 滤镜预览
+
+`FilterPass`（`filter.ts`）每帧在显示级别上算可见区域，结果写进一张覆盖纹理，合成时替换目标图层（`filterOn` / `filterO`）。流程：`load`（从页图集读进中间纹理）→ 若干模糊 pass → `finish`（按 `Filt.kind` 收尾，写覆盖纹理）。中间纹理精确时用 `rgba32float`，否则 `rgba16float`。
+
+**计划。** `filterPlan(radius, level)`（高斯类：Gaussian Blur、Unsharp Mask、High Pass）：模糊在 `max(显示级别, ⌈log₂(radius / 8)⌉)` 级上做（≤ 4），σ = radius / 2^级别，taps = ⌈3σ⌉；σ ≥ 2 时用三次盒式模糊近似（`boxPlan`），否则精确核。其他种类走 `kindPlan(params, level)`，返回 `null` 表示用 `filterPlan`。Box Blur 和 Motion Blur 在显示级别上直接算（没有模糊金字塔），偏移和半径按级别缩放。
+
+**passes。** Add Noise、Motion Blur、Emboss、Find Edges 和所有 kind ≥ 9 的滤镜不跑模糊 pass，`finish` 直接读已加载的图层；Minimum / Maximum 两个方向各跑一次 `extreme`；有 `boxes` 时每个方向三次 `box`；否则每个方向一次 `convolve`。
+
+**kind 码**（`KIND_CODES`，`finish` 按它分支）：unsharp_mask 1、add_noise 2、motion_blur 3、high_pass 4、emboss 5、find_edges 6、minimum 7、maximum 8、twirl 9、pinch 10、spherize 11、polar 12、ripple 13、clouds 14、difference_clouds 15、mosaic 16、solarize 17、wave 18、zigzag 19、crystallize 20、pointillize 21、blur 22、blur_more 23、sharpen 24、sharpen_more 25、median 26、diffuse 27、wind 28、offset 29、dust_scratches 30、trace_contour 31、tiles 32、custom 33、fibers 34、despeckle 35、hsb_hsl 36。
+
+**weights 布局**（`kindPlan` 写，`finish` 读）：
+
+| 滤镜 | 计算级别 | weights |
+|---|---|---|
+| Emboss | 显示级别 | `[ox, oy]`：Worker `emboss_offset` 的偏移按级别缩放 |
+| Mosaic | 使格子最多 16 texel 宽的最粗级别（不细于显示级别） | `[cell, canvas w, h]` |
+| Crystallize / Pointillize | 显示级别 | `[cell, 背景 r, g, b, canvas w, h]`；种子可能在两个格子之外，taps 按 2·cell 算 |
+| Offset | 显示级别 | `[dx, dy, 空出区域 (0 透明, 1 重复, 2 环绕), canvas w, h]`；环绕可能从任何地方取像素，所以要整个级别 |
+| Custom | 显示级别 | `[25 个核值, scale, offset, canvas w, h]` |
+| Tiles | 显示级别 | `[块大小, 最大偏移 px, 背景 r, g, b, canvas w, h]`；块大小按 Worker 的方法由短边上的块数算出 |
+| Trace Contour | 显示级别 | `[level, 0 下侧 / 1 上侧, canvas w, h]` |
+| Wind | 显示级别 | `[最长条纹, 方向 (+1 从左), canvas w, h]` |
+| Median / Dust & Scratches | 使半径最多 5 texel 的最粗级别 | `[该级别的半径, canvas w, h, 阈值]`（阈值 −1 表示 Median） |
+| Clouds / Difference Clouds / Fibers | 显示级别 | `[种子 (按位), 前景 r, g, b, 背景 r, g, b, variance, strength]` |
+| 扭曲类（Twirl、Pinch、Spherize、Polar、Ripple、Wave、ZigZag） | 显示级别 | `[框 x, y, w, h, 值, mode / 波长 / ridges, canvas w, h, type / style]` |
+| Motion Blur | 显示级别 | 偏移对的展平数组 |
+
+## 7. WGSL 程序
+
+| 导出（模块） | 入口 | 作用 |
+|---|---|---|
+| `PAGES`、`LEVEL_LOOKUP`、`LEVELS_STRUCT`、`LAYER_AT`（`shaders/common.ts`） | — | 页表查找片段，拼进各程序（第 2 节）；`LAYER_AT` 另有 `focusBlurAt`：Blur / Sharpen 预览用的、显示级别上的 5×5 模糊（100% 时精确，缩小时是显示像素上的模糊） |
+| `BLEND`（`common.ts`） | — | W3C 混合模式 `blend1` / `blend3`、`over`，以及笔迹函数 `applyStroke`、`toneStroke`、`focusStroke` |
+| `ADJUST_FN`（`common.ts`） | — | `adjustRgb` 与 HSL 辅助函数：Hue/Saturation 对应 Worker 的 `hue_saturation`；Color Range 的权重（取样色 `a.xyz`、Fuzziness `a.w`，按 8 位像素算），像素按权重移向它的 Hue/Saturation 结果 `b.xyz`；Photo Filter（乘滤色，按 Density 混合）；Selective Color 对应 Worker `adjust.cpp` 的 `selective_color`（先算各范围的权重，每种油墨按 权重 ×（自身改变量 + 黑色改变量）移动，Relative 时再乘油墨量） |
+| `STAMP`（`stamp.ts`） | `main` | 把一批印点画进分页的笔迹 mask；乘积形式，与印点顺序无关；椭圆笔尖：u 沿长轴，v 垂直于长轴再除以圆度（Worker 的椭圆笔尖） |
+| `COMPOSITE`（`composite.ts`） | `main` | 按 `metas` 合成可见区域到合成纹理：组的 begin / end（组蒙版逐像素缩放组的不透明度，对应 Worker 的 `end_group`）；调整图层（把到此为止合成的 8 位颜色调整后，按 不透明度 × 蒙版 当作不透明背景混回，alpha 不变，对应 Worker 的 `adjust_span`）；剪贴层 source-atop（当作组目前不透明来混合，保留组的 alpha）；快速蒙版（未选中处画 Photoshop 的红色，`meta` 的不透明度 50%；画笔预览画到通道上）；渐变叠加在颜色叠加之前，两者都当作不透明背景，alpha 不变（颜色叠加像 Worker 的 fill raster 那样重新着色）；选中像素的自由变换（经逆矩阵双线性取样，提交时是双三次）；当前图层上的实时笔迹（Clone Stamp：源偏移处图层自己的像素，按 覆盖率 × alpha；History Brush：源是另一个显示槽） |
+| `BAKE`（`bake.ts`） | `main` | 笔画结束时把笔迹写进图层页（乘选区）。Blur / Sharpen：`cloneSrc` 存笔迹矩形外扩 2 px（裁到画布）的图层；Clone Stamp：`cloneSrc` 存源偏移处的图层，与 `source` 对齐 |
+| `SMUDGE`（`smudge.ts`） | `main` | 涂抹预览，每个印点一次 dispatch，按笔画顺序，与 Worker 步骤相同：mode 0 装载画笔缓冲（Finger Painting 的颜色，或第一个印点的框）；mode 1 跑一个印点：在框内每个像素拾取 `accum = accum·S + c·(1−S)`，再把 `c + (accum − c)·覆盖率` 写进图层页 |
+| `ADJUST`（`adjust.ts`） | `main` | 破坏性调整的本地 bake（`DocGpu.bakeAdjust`：先在 GPU 上写进图层页，再由 `commitLocal` 提交） |
+| `MASK_BAKE`（`maskBake.ts`） | `vs` / `fs` | 笔画结束时把笔迹写进蒙版页（渲染管线，目标 `r8unorm`，乘选区） |
+| `DOWNSAMPLE`（`downsample.ts`） | `main` | 从 0 级降采样到 1–4 级（上传或 bake 之后） |
+| `filterShader(format)`（`filter.ts`） | `load`、`convolve`、`box`、`extreme`、`finish` | 滤镜预览（第 6 节）。`extreme`：Minimum / Maximum 沿一个轴的滑动极值；第一遍读已加载的预乘图层、在直通颜色上算，透明样本取中性值（min 为 2，max 为 −1），第二遍读第一遍的结果 |
+| `DISPLAY`（`display.ts`） | `vs` / `fs` | 视图变换、棋盘格、蚂蚁线（Transform Selection 时经逆矩阵）、笔刷光标轮廓（椭圆距离除以梯度，线宽均匀） |
+
+`finish` 的各分支与 Worker 函数的对应：
+
+| 滤镜 | 对应 Worker（`filter.cpp` 等） | 说明 |
+|---|---|---|
+| Clouds / Difference Clouds / Fibers | `clouds_value`、`fbm_value`、`fibers_value` | fBm：8 个八度的 smoothstep 值噪声，归一化，再拉伸到两种颜色；在块中心像素处求值 |
+| 扭曲类（kind 9–13、18、19） | `distort_source` | Worker 的逆映射，文档像素坐标，在图层上双线性取样。Wave：`[4]` 振幅、`[5]` 波长、`[8]` 类型（正弦、三角、方波）；ZigZag：`[4]` amount、`[5]` ridges、`[8]` 样式（around、out、pond） |
+| Add Noise | `noise_offset` | 8 位色阶上的偏移（protocol §5.11） |
+| Motion Blur | `motion_offsets` | 已加载的预乘图层按 weights 中的偏移取平均 |
+| Custom | `apply_custom` | 每通道 `floor(Σ k·v / scale + offset + 0.5)`，在 5×5 直通字节上；alpha 不变 |
+| Tiles | `apply_tiles` | 对块中心像素求值（0 级精确） |
+| Trace Contour | — | 每通道与右邻或下邻跨越 level 时为 0，否则 255 |
+| Offset | `apply_offset` | 落后 (dx, dy) 的像素；画布外取透明、最近边缘像素或环绕 |
+| Diffuse / Wind | `apply_diffuse_wind` | 0 级精确 |
+| Median / Dust & Scratches | — | 每通道在 F.level 上 (2r+1)² 窗口的中值，用对 8 位值的二分查找（数 ≤ 它的样本个数）；Dust & Scratches 在中值与原值相差不超过阈值处保留原像素 |
+| Blur / Blur More / Sharpen / Sharpen More | `apply_small_kernel` | 二项式 3×3 / 5×5，Sharpen 为 `p + a(p − 3×3 模糊)`，预乘像素，边缘重复 |
+| Despeckle | — | 亮度 Sobel 幅值 / 4 ≥ 16 处保留原像素 |
+| Crystallize / Pointillize | `crystal_seed` | 块中心像素的种子，取种子处颜色；Pointillize 在 0.45 格以外是背景，点画在背景上 |
+| Mosaic | — | 包含块中心的格子（从画布原点起）的预乘均值，取 F.level 上中心落在格内的 texel |
+| HSB/HSL | — | 字节的色相、饱和度、亮度 / 明度写入 R、G、B |
+| Solarize | — | 大于 127 的通道反相 |
+| Emboss / Find Edges | — | Worker 的公式，在直通 8 位颜色上，alpha 保留 |
+| High Pass | — | 中灰加上模糊去掉的细节 |
+
+## 8. 与 Worker 的一致性（golden）
+
+每个 WGSL 算子都有 C++ 参考实现，页面在提交后对照（`core/golden.ts` `GoldenDiff`）：逐字节比较 Worker 的结果与 GPU 的结果，记最大差（`maxDiff`）和差大于 1 的字节数（`over1`），日志 `[golden]`。**合格标准是最大差 ≤ 1**（8 位量化和浮点运算顺序带来的一个色阶）。对照的入口：
+
+- 笔画 / 本地 bake：`DocumentSession.#verify`、`#verifyMask`（HUD 打开时，`commitLocal` 带 `verify`，只对没有更新的本地提交排队时做）；
+- 滤镜预览：`DocumentSession.verifyPreview`；
+- 整个文档：`DocumentSession.verifyComposite`，把显示的合成（GPU 着色器或 CPU 瓦片）按 1024² 分块和 `composite.read` 比较。组、混合模式、蒙版都在这里汇合，所以 `displayProgram` 与 Worker `composite_program` 之间的任何偏差都会被它发现。`DocGpu.readPixels('composite')` 先把可见图层的 0 级页全部取齐：缺页时着色器会退到更粗的级别，0 级的 golden 会把它当成偏差（8K 文档缩小显示时会出现）。
+
+必须与 Worker 逐位一致的地方：
+
+- **取整。** C++ `std::lround` 是“半数远离零”，JS 的 `Math.round` 把 −2.5 取成 −2；凡是要和 Worker 取整一致的地方用 `filter.ts` 的 `lround`（Motion Blur 的端点、Emboss 的偏移）。Tiles 的偏移用 `Math.fround` 复现 Worker 的单精度运算。
+- **迭代顺序。** Motion Blur 的偏移序列是两个取整端点之间的 Bresenham（`motionOffsets`，对应 `motion_offsets`）；涂抹逐印点按笔画顺序 dispatch；`toneStroke`、`focusStroke` 的运算顺序与 Worker 相同；合成顺序由 `displayProgram` 按 `composite_program` 的规则生成（见 [page.md](page.md)）。
+- **相同的公式与常量。** 上面第 5、7 节列出的对应函数（`hue_saturation`、`selective_color`、`adjust_span`、`end_group`、`gradient_position`、`emboss_offset`、`clouds_value` 等）；Color Balance 的表由 `colorBalanceTable` 按 Worker 的方法构造；画笔光标与选项栏的笔尖预览按 Worker 画一个印点的方式生成。
+- **哪些可以被 golden 检查到。** 多数滤镜预览只在 0 级（100% 显示）精确：Mosaic 在格子 ≤ 16 px、Median / Dust & Scratches 在半径 ≤ 5 时于 0 级计算，因此这个范围内的预览受 golden 检查；更大时在更粗的级别上近似。Box / Motion Blur、Blur / Sharpen 工具的预览在缩小显示时是显示像素上的近似。选中像素的自由变换预览是双线性，提交是双三次，两者本来就不同。
+- **以 Worker 为准。** Healing、Spot Healing、Smudge 的预览只是示意（仿制 / 深色笔画 / GPU 涂抹），提交时总是由 Worker 的像素替换（`commitStroke` 不走本地 bake）。
