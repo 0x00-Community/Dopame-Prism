@@ -1357,6 +1357,35 @@ fn finish(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(outTex, vec2<i32>(gid.xy), vec4<f32>(noisy / 255.0, orig.a));
     return;
   }
+  if (F.kind == 32u) {
+    // Tiles: the worker's apply_tiles for the block's centre pixel (exact at level 0).
+    let n = i32(1u << F.outLevel);
+    let size = i32(weights[0]);
+    let reach = weights[1];
+    let canvasSize = vec2<i32>(i32(weights[5]), i32(weights[6]));
+    let d = p * n + vec2<i32>(n / 2);
+    let t = d / size;
+    var hit = false;
+    var src = vec2<i32>(0);
+    for (var j = t.y - 1; j <= t.y + 1; j++) {
+      for (var i = t.x - 1; i <= t.x + 1; i++) {
+        if (i < 0 || j < 0) { continue; }
+        let h = pcgHash(u32(i) + pcgHash(u32(j) + 0x7f4a7c15u));
+        let u = vec2<f32>(f32(h >> 8u), f32(pcgHash(h) >> 8u)) / 16777216.0;
+        let v = (u * 2.0 - vec2<f32>(1.0)) * reach;
+        let off = vec2<i32>(sign(v) * floor(abs(v) + vec2<f32>(0.5)));
+        let l = d - (vec2<i32>(i, j) * size + off);
+        if (all(l >= vec2<i32>(0)) && all(l < vec2<i32>(size))) {
+          let q = vec2<i32>(i, j) * size + l;
+          if (all(q < canvasSize)) { hit = true; src = q; }
+        }
+      }
+    }
+    var o = vec4<f32>(vec3<f32>(weights[2], weights[3], weights[4]) / 255.0, 1.0);
+    if (hit) { o = layerAt(F.slot, F.outLevel, src / n); }
+    textureStore(outTex, vec2<i32>(gid.xy), select(o, vec4<f32>(0.0), o.a == 0.0));
+    return;
+  }
   if (F.kind == 31u) {
     // Trace Contour: per channel 0 where the level is crossed against the right or
     // lower neighbour (weights[1]: 0 lower side, 1 upper side), else 255.

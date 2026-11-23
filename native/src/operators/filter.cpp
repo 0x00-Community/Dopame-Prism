@@ -174,6 +174,8 @@ bool parse_filter_kind(const std::string &name, FilterKind &kind) {
     kind = FilterKind::DustScratches;
   } else if (name == "trace_contour") {
     kind = FilterKind::TraceContour;
+  } else if (name == "tiles") {
+    kind = FilterKind::Tiles;
   } else {
     return false;
   }
@@ -1105,6 +1107,85 @@ IRect apply_trace_contour(Raster &raster, const FilterParams &params, ThreadPool
   return region;
 }
 
+// Tiles: square tiles of `distance` px from the canvas origin, tile (i, j) moved by a
+// hashed offset of up to `amount` of a tile on each axis; later tiles (by row, then
+// column) cover earlier ones; where no tile lands, the opaque background colour.
+IRect apply_tiles(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect canvas = raster.canvas();
+  IRect region = canvas;
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const Raster source = raster;
+  std::vector<std::uint8_t> sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  std::vector<std::uint8_t> orig(stride * static_cast<std::size_t>(region.h));
+  read_pixels(source, region, orig.data(), stride, pool);
+  std::vector<std::uint8_t> out(orig.size());
+  const int size = std::max(1, params.distance);
+  const float reach = static_cast<float>(params.amount) * static_cast<float>(size);
+  pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
+    const int y = region.y + static_cast<int>(ry);
+    for (int x = region.x; x < region.right(); ++x) {
+      const int ti = x / size;
+      const int tj = y / size;
+      bool hit = false;
+      int sx = 0;
+      int sy = 0;
+      for (int j = tj - 1; j <= tj + 1; ++j) {
+        for (int i = ti - 1; i <= ti + 1; ++i) {
+          if (i < 0 || j < 0) {
+            continue;
+          }
+          const std::uint32_t h =
+              pcg_hash(static_cast<std::uint32_t>(i) + pcg_hash(static_cast<std::uint32_t>(j) + 0x7f4a7c15u));
+          const float ux = static_cast<float>(h >> 8u) / 16777216.0f;
+          const float uy = static_cast<float>(pcg_hash(h) >> 8u) / 16777216.0f;
+          const int ox = static_cast<int>(std::lround((ux * 2.0f - 1.0f) * reach));
+          const int oy = static_cast<int>(std::lround((uy * 2.0f - 1.0f) * reach));
+          const int lx = x - (i * size + ox);
+          const int ly = y - (j * size + oy);
+          if (lx >= 0 && ly >= 0 && lx < size && ly < size) {
+            const int qx = i * size + lx;
+            const int qy = j * size + ly;
+            if (qx < canvas.w && qy < canvas.h) {
+              hit = true; // the last covering tile in this order wins
+              sx = qx;
+              sy = qy;
+            }
+          }
+        }
+      }
+      float filtered[4];
+      if (hit) {
+        const std::uint8_t *p = source.pixel(sx, sy);
+        for (int c = 0; c < 4; ++c) {
+          filtered[c] = p ? unorm8(p[c]) : 0.0f;
+        }
+      } else {
+        for (int c = 0; c < 3; ++c) {
+          filtered[c] = unorm8(params.background[static_cast<std::size_t>(c)]);
+        }
+        filtered[3] = 1.0f;
+      }
+      const std::size_t o = ry * stride + static_cast<std::size_t>(x - region.x) * 4;
+      const float k =
+          selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
+                    : 1.0f;
+      mix_straight(orig.data() + o, filtered, k, out.data() + o);
+    }
+  });
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+  return region;
+}
+
 // Offset: each pixel of the canvas (within the selection) takes the pixel (dx, dy)
 // behind it; outside the canvas it is transparent, the nearest edge pixel, or wrapped.
 IRect apply_offset(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
@@ -1455,6 +1536,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::TraceContour) {
     return apply_trace_contour(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::Tiles) {
+    return apply_tiles(raster, params, pool, selection);
   }
   const IRect canvas = raster.canvas();
   const bool box_kind = params.kind == FilterKind::BoxBlur;

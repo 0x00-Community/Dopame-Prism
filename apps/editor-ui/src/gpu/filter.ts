@@ -88,7 +88,7 @@ export function motionOffsets(angle: number, distance: number): Array<[number, n
 }
 
 // The finish pass's kind codes (filterShader).
-const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13, clouds: 14, difference_clouds: 15, mosaic: 16, solarize: 17, wave: 18, zigzag: 19, crystallize: 20, pointillize: 21, blur: 22, blur_more: 23, sharpen: 24, sharpen_more: 25, median: 26, diffuse: 27, wind: 28, offset: 29, dust_scratches: 30, trace_contour: 31 }
+const KIND_CODES: Partial<Record<FilterPreview['kind'], number>> = { unsharp_mask: 1, add_noise: 2, motion_blur: 3, high_pass: 4, emboss: 5, find_edges: 6, minimum: 7, maximum: 8, twirl: 9, pinch: 10, spherize: 11, polar: 12, ripple: 13, clouds: 14, difference_clouds: 15, mosaic: 16, solarize: 17, wave: 18, zigzag: 19, crystallize: 20, pointillize: 21, blur: 22, blur_more: 23, sharpen: 24, sharpen_more: 25, median: 26, diffuse: 27, wind: 28, offset: 29, dust_scratches: 30, trace_contour: 31, tiles: 32 }
 
 // Box and Motion Blur run at the display level (no blur pyramid); offsets and radius scale with it.
 // The plan for a filter that does not use filterPlan's blur levels (null: it does).
@@ -136,6 +136,16 @@ export function kindPlan(params: FilterPreview, level: number): FilterPlan | nul
     const ch = params.canvas?.h ?? 1
     const reach = mode === 2 ? Math.max(cw, ch) : Math.max(Math.abs(dx), Math.abs(dy))
     return { level, taps: Math.ceil(reach / 2 ** level) + 1, weights: new Float32Array([dx, dy, mode, cw, ch]), boxes: null }
+  }
+  if (params.kind === 'tiles') {
+    // [tile size, max offset px, background r, g, b, canvas w, h], as the worker sizes
+    // tiles from the count across the shorter side.
+    const cw = params.canvas?.w ?? 1
+    const ch = params.canvas?.h ?? 1
+    const size = Math.max(1, Math.floor(Math.min(cw, ch) / Math.round(params.tileCount ?? 10)))
+    const reach = Math.fround(Math.fround(Math.round(params.maxOffset ?? 10) / 100) * size)
+    const bg = params.background ?? [255, 255, 255]
+    return { level, taps: Math.ceil((reach + 1) / 2 ** level) + 1, weights: new Float32Array([size, reach, bg[0], bg[1], bg[2], cw, ch]), boxes: null }
   }
   if (params.kind === 'trace_contour') {
     return { level, taps: 2, weights: new Float32Array([Math.round(params.threshold ?? 128), params.edge === 'upper' ? 1 : 0, params.canvas?.w ?? 1, params.canvas?.h ?? 1]), boxes: null }

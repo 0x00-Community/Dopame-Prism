@@ -49,6 +49,7 @@ import {
   OffsetDialog,
   DustScratchesDialog,
   TraceContourDialog,
+  TilesDialog,
   PointillizeDialog,
   WaveDialog,
   ZigZagDialog,
@@ -295,6 +296,7 @@ export function App() {
       {dialog === 'offset' ? <OffsetDialog /> : null}
       {dialog === 'dustScratches' ? <DustScratchesDialog /> : null}
       {dialog === 'traceContour' ? <TraceContourDialog /> : null}
+      {dialog === 'tiles' ? <TilesDialog /> : null}
       {dialog === 'pointillize' ? <PointillizeDialog /> : null}
       {dialog === 'wave' ? <WaveDialog /> : null}
       {dialog === 'zigzag' ? <ZigZagDialog /> : null}

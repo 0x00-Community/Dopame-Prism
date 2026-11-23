@@ -1164,6 +1164,29 @@ export function DustScratchesDialog() {
   )
 }
 
+// Filter > Stylize > Tiles (protocol §5.11): square tiles shifted at random; the gaps
+// show the background colour.
+export function TilesDialog() {
+  const [count, setCount] = useState(10)
+  const [maxOffset, setMaxOffset] = useState(10)
+  const [preview, setPreview] = useState(true)
+  const background = useApp((s) => s.bg)
+  const filter: FilterPreview = { kind: 'tiles', radius: 1, tileCount: count, maxOffset, background }
+  const ok = useFilterPreview(filter, preview)
+  useEnter(ok)
+  return (
+    <FilterDialog title="Tiles" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Number of Tiles:">
+        <Slider value={count} min={1} max={99} format={(v) => `${v}`} onChange={setCount} width={220} />
+      </Field>
+      <Field label="Maximum Offset:">
+        <Slider value={maxOffset} min={1} max={99} format={(v) => `${v}%`} onChange={setMaxOffset} width={220} />
+      </Field>
+      <span className="muted">Fill Empty Area With: Background Color</span>
+    </FilterDialog>
+  )
+}
+
 // Filter > Stylize > Trace Contour (protocol §5.11): thin lines where each channel
 // crosses Level, on the Lower or Upper side.
 export function TraceContourDialog() {

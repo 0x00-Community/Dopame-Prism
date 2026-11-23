@@ -356,6 +356,7 @@ function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Emboss…', run: () => store.set({ dialog: 'emboss' }), disabled: !hasDoc },
             { label: 'Find Edges', run: () => actions.applyFilter({ kind: 'find_edges', radius: 1 }), disabled: !hasDoc },
             { label: 'Solarize', run: () => actions.applyFilterNow({ kind: 'solarize', radius: 1 }), disabled: !hasDoc },
+            { label: 'Tiles…', run: () => store.set({ dialog: 'tiles' }), disabled: !hasDoc },
             { label: 'Trace Contour…', run: () => store.set({ dialog: 'traceContour' }), disabled: !hasDoc },
             { label: 'Wind…', run: () => store.set({ dialog: 'wind' }), disabled: !hasDoc },
           ],

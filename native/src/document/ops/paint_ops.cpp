@@ -697,13 +697,21 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
                                       "polar, ripple, wave, zigzag, clouds, difference_clouds, mosaic, "
                                       "solarize, crystallize, pointillize, blur, blur_more, sharpen, "
                                       "sharpen_more, average, median, dust_scratches, diffuse, wind, offset or "
-                                      "trace_contour");
+                                      "trace_contour or tiles");
   }
   if (p.kind == FilterKind::Mosaic) {
     p.distance = static_cast<int>(get_int_in(args, "cell", 2, 200));
   }
   if (p.kind == FilterKind::Median || p.kind == FilterKind::DustScratches) {
     p.radius = static_cast<double>(get_int_in(args, "radius", 1, 100));
+  }
+  if (p.kind == FilterKind::Tiles) {
+    // Number of Tiles across the shorter side, Maximum Offset in %.
+    const int count = static_cast<int>(get_int_in(args, "count", 1, 99));
+    p.distance = std::max(1, std::min(c.state.width, c.state.height) / count);
+    p.amount = static_cast<double>(get_int_in(args, "max_offset", 1, 99)) / 100.0;
+    const Rgba8 bg = parse_color(require_field(args, "background"), 3, "background");
+    p.background = {bg[0], bg[1], bg[2]};
   }
   if (p.kind == FilterKind::TraceContour) {
     p.threshold = static_cast<int>(get_int_in(args, "level", 0, 255));
@@ -745,7 +753,8 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
       p.kind == FilterKind::Pointillize || p.kind == FilterKind::Blur || p.kind == FilterKind::BlurMore ||
       p.kind == FilterKind::Sharpen || p.kind == FilterKind::SharpenMore || p.kind == FilterKind::Average ||
       p.kind == FilterKind::Median || p.kind == FilterKind::Diffuse || p.kind == FilterKind::Wind ||
-      p.kind == FilterKind::Offset || p.kind == FilterKind::DustScratches || p.kind == FilterKind::TraceContour) {
+      p.kind == FilterKind::Offset || p.kind == FilterKind::DustScratches || p.kind == FilterKind::TraceContour ||
+      p.kind == FilterKind::Tiles) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds) {
     p.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
     const Rgba8 fg = parse_color(require_field(args, "foreground"), 3, "foreground");

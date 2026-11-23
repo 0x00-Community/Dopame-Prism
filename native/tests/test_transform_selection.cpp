@@ -1613,3 +1613,32 @@ TEST(trace_contour_outlines_a_level) {
   CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "trace_contour"}, {"level", 300}})}).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(tiles_shift_tiles_over_the_background) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 10, 20, 30, 0, 0, kW, kH)}).ok());
+  REQUIRE(d.commit({op("filter.apply", bg,
+                       {{"kind", "tiles"}, {"count", 8}, {"max_offset", 20}, {"background", {255, 255, 255}}})})
+              .ok());
+  const std::vector<std::uint8_t> px = env.read_layer(d.id, bg);
+  int gaps = 0;
+  int image = 0;
+  bool only = true;
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    if (px[i] == 255 && px[i + 1] == 255 && px[i + 2] == 255) {
+      ++gaps;
+    } else if (px[i] == 10 && px[i + 1] == 20 && px[i + 2] == 30) {
+      ++image;
+    } else {
+      only = false;
+    }
+  }
+  CHECK(only); // every pixel is either the image or the background colour
+  CHECK(gaps > 0);
+  CHECK(image > static_cast<int>(px.size() / 4) / 2);
+  CHECK_EQ(d.commit({op("filter.apply", bg, {{"kind", "tiles"}, {"count", 8}, {"max_offset", 20}})}).code(),
+           std::string("INVALID_ARGUMENT"));
+}
