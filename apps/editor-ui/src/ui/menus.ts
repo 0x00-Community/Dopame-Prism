@@ -26,6 +26,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
   const hasMask = !!activeMask
   const maskEnabled = activeMask?.enabled
   const s = store.state
+  const typeLayer = store.doc?.activeLayer?.kind === 'text' ? store.doc.activeLayer : undefined
   return [
     [
       'File',
@@ -317,6 +318,54 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Remove White Matte', run: () => actions.matting('remove_white') },
           ],
         },
+      ],
+    ],
+    [
+      'Type',
+      [
+        {
+          label: 'Panels',
+          items: [
+            {
+              label: 'Character Panel',
+              check: s.panels.type && (s.tabs.type ?? 0) === 0,
+              run: () => store.set({ panels: floatingPanels(s, 'type', !(s.panels.type && (s.tabs.type ?? 0) === 0)), tabs: { ...s.tabs, type: 0 } }),
+            },
+            {
+              label: 'Paragraph Panel',
+              check: s.panels.type && s.tabs.type === 1,
+              run: () => store.set({ panels: floatingPanels(s, 'type', !(s.panels.type && s.tabs.type === 1)), tabs: { ...s.tabs, type: 1 } }),
+            },
+          ],
+        },
+        {
+          label: 'Anti-Alias',
+          disabled: !typeLayer,
+          items: [
+            { label: 'None', check: typeLayer?.text?.antialias === false, run: () => typeLayer && actions.restyleTextLayer(typeLayer.id, { antialias: false }, 'Anti-Alias None') },
+            { label: 'Sharp', run: () => undefined, disabled: true },
+            { label: 'Crisp', run: () => undefined, disabled: true },
+            { label: 'Strong', run: () => undefined, disabled: true },
+            { label: 'Smooth', check: typeLayer?.text?.antialias !== false, run: () => typeLayer && actions.restyleTextLayer(typeLayer.id, { antialias: true }, 'Anti-Alias Smooth') },
+          ],
+        },
+        {
+          label: 'Orientation',
+          disabled: !typeLayer,
+          items: [
+            { label: 'Horizontal', check: true, run: () => undefined },
+            { label: 'Vertical', run: () => undefined, disabled: true },
+          ],
+        },
+        'separator',
+        { label: 'Warp Text…', run: () => store.set({ dialog: 'warpText' }), disabled: !typeLayer },
+        'separator',
+        { label: 'Convert to Shape', run: () => undefined, disabled: true },
+        { label: 'Create Work Path', run: () => undefined, disabled: true },
+        { label: 'Rasterize Type Layer', run: () => typeLayer && actions.rasterizeType(typeLayer.id), disabled: !typeLayer },
+        'separator',
+        { label: 'Update All Text Layers', run: actions.updateAllTextLayers, disabled: !hasDoc || !store.doc?.layers.some((n) => n.kind === 'text') },
+        { label: 'Paste Lorem Ipsum', run: actions.pasteLoremIpsum, disabled: !s.textEdit },
       ],
     ],
     [

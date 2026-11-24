@@ -1,4 +1,5 @@
 import type { Rect, TextStyle, TextSpec } from '../core/types.ts'
+import { isWarped, warpMapper, warpPixels } from './warpStyles.ts'
 
 export type { TextAlign, TextStyle, TextSpec } from '../core/types.ts'
 
@@ -206,15 +207,36 @@ export function drawText(ctx: CanvasRenderingContext2D, spec: TextSpec, l: TextL
   ctx.restore()
 }
 
+const CANVAS_TILE = 4096
+
 export function render(spec: TextSpec): { rect: Rect; rgba: Uint8Array } {
   const rect = bounds(spec)
+  const data = new Uint8ClampedArray(Math.max(0, rect.w) * Math.max(0, rect.h) * 4)
+  const lines = layout(spec)
   const canvas = document.createElement('canvas')
-  canvas.width = rect.w
-  canvas.height = rect.h
-  const ctx = canvas.getContext('2d')!
-  ctx.clearRect(0, 0, rect.w, rect.h)
-  ctx.fillStyle = `rgb(${spec.color[0]}, ${spec.color[1]}, ${spec.color[2]})`
-  drawText(ctx, spec, layout(spec), 1, -rect.x, -rect.y)
-  const data = ctx.getImageData(0, 0, rect.w, rect.h).data
+  for (let ty = 0; ty < rect.h; ty += CANVAS_TILE) {
+    for (let tx = 0; tx < rect.w; tx += CANVAS_TILE) {
+      const tw = Math.min(CANVAS_TILE, rect.w - tx)
+      const th = Math.min(CANVAS_TILE, rect.h - ty)
+      canvas.width = tw
+      canvas.height = th
+      const ctx = canvas.getContext('2d')!
+      ctx.clearRect(0, 0, tw, th)
+      ctx.fillStyle = `rgb(${spec.color[0]}, ${spec.color[1]}, ${spec.color[2]})`
+      drawText(ctx, spec, lines, 1, -rect.x - tx, -rect.y - ty)
+      const tile = ctx.getImageData(0, 0, tw, th).data
+      for (let y = 0; y < th; y++) data.set(tile.subarray(y * tw * 4, (y + 1) * tw * 4), ((ty + y) * rect.w + tx) * 4)
+    }
+  }
+  if (spec.antialias === false) {
+    for (let i = 3; i < data.length; i += 4) data[i] = data[i]! >= 128 ? 255 : 0
+  }
+  if (isWarped(spec.warp) && rect.w > 0 && rect.h > 0) {
+    const warped = warpPixels(data, rect.w, rect.h, warpMapper(spec.warp, rect.w, rect.h), 64)
+    if (spec.antialias === false) {
+      for (let i = 3; i < warped.data.length; i += 4) warped.data[i] = warped.data[i]! >= 128 ? 255 : 0
+    }
+    return { rect: { x: rect.x + warped.ox, y: rect.y + warped.oy, w: warped.w, h: warped.h }, rgba: new Uint8Array(warped.data.buffer) }
+  }
   return { rect, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }
 }

@@ -200,6 +200,7 @@ export interface AppState {
     | 'editToolbar'
     | 'newBrushPreset'
     | 'defineBrush'
+    | 'warpText'
     | 'strokePath'
     | 'new'
     | 'about'

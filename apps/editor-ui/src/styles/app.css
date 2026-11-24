@@ -466,7 +466,7 @@ input {
 
 .popover {
   position: fixed;
-  z-index: 90;
+  z-index: 120;
   overflow-y: auto;
   background: #2e2e2e;
   border: 1px solid #4a4a4a;

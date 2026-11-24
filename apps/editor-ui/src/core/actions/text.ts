@@ -1,6 +1,8 @@
 import { fontString, render, type TextSpec } from '../../tools/text.ts'
+import type { TextWarp } from '../../tools/warpStyles.ts'
+
 import { store, type ToolId } from '../store.ts'
-import { op } from '../ops.ts'
+import { op, type EditOp } from '../ops.ts'
 import { viewport, guarded } from './internal.ts'
 
 export function setTool(tool: ToolId): void {
@@ -104,4 +106,51 @@ export function convertToSmartObject(id = store.doc?.activeLayerId): void {
     return
   }
   void guarded(() => doc.commit('Convert to Smart Object', [op('layer.smart.convert', id, {})]))
+}
+
+export function warpTextEdit(id: string, warp: TextWarp): { edit: EditOp; bin: Uint8Array } | null {
+  const node = store.doc?.layers.find((n) => n.id === id)
+  if (!node?.text) return null
+  const spec: TextSpec = { ...node.text, warp }
+  const { rect, rgba } = render(spec)
+  return { edit: op('text.update', id, { text: spec, rect, binary_index: 0 }), bin: rgba }
+}
+
+export function updateAllTextLayers(): void {
+  const doc = store.doc
+  if (!doc) return
+  const ops: EditOp[] = []
+  const bins: Uint8Array[] = []
+  for (const node of doc.layers) {
+    if (!node.text) continue
+    const { rect, rgba } = render(node.text)
+    ops.push(op('text.update', node.id, { text: node.text, rect, binary_index: bins.length }))
+    bins.push(rgba)
+  }
+  if (ops.length === 0) return
+  const bin = bins.length === 1 ? bins[0]! : container(bins)
+  void guarded(() => doc.commit('Update All Text Layers', ops, { bin })).finally(() => viewport.invalidate())
+}
+
+function container(parts: readonly Uint8Array[]): Uint8Array {
+  const size = 4 + parts.reduce((n, p) => n + 4 + p.byteLength, 0)
+  const out = new Uint8Array(size)
+  const view = new DataView(out.buffer)
+  view.setUint32(0, parts.length, true)
+  let pos = 4
+  for (const p of parts) {
+    view.setUint32(pos, p.byteLength, true)
+    out.set(p, pos + 4)
+    pos += 4 + p.byteLength
+  }
+  return out
+}
+
+const LOREM =
+  'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.'
+
+export function pasteLoremIpsum(): void {
+  const edit = store.state.textEdit
+  if (!edit) return
+  updateText({ content: edit.spec.content + LOREM })
 }

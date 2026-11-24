@@ -58,6 +58,31 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 187：Type 菜单与变形文字**：编辑器的菜单栏没有 Photoshop 的 Type 菜单，文字图层也不能变形（Warp Text）。
+
+| 部位 | 现在 |
+|---|---|
+| Type 菜单 | Panels（Character / Paragraph）、Anti-Alias（None / Smooth 可用；Sharp / Crisp / Strong 置灰）、Orientation（只有横排，竖排置灰）、Warp Text…、Convert to Shape / Create Work Path（置灰：运行时的 canvas 不给字形轮廓）、Rasterize Type Layer、Update All Text Layers、Paste Lorem Ipsum（正在输入文字时） |
+| 变形文字 | 15 种样式（Arc、Arc Lower / Upper、Arch、Bulge、Shell Lower / Upper、Flag、Wave、Fish、Rise、Fisheye、Inflate、Squeeze、Twist），水平 / 垂直方向，弯曲、水平扭曲、垂直扭曲（−100..100 %）；对话框里实时预览（Worker 预览事务，确定后只留一步 “Warp Text”，取消丢弃） |
+| 保存方式 | 文字规格多一个 `warp` 字段（protocol §5.10），Worker 只校验并保存；页面渲染文字后用 64×64 三角网格做变形（`tools/warpStyles.ts`，自己的软件三角形光栅化 + 双线性取样，不依赖 canvas 裁剪），所以图层仍可编辑、改文字后按同样的变形重新渲染 |
+| 样式公式 | 弯曲量按文字宽度算（Photoshop 的 Arc 50 % 是明显的弧）；Arc 用极坐标映射（字随弧旋转）；Fisheye 的径向放大保持单调（不折叠）；Twist 在像素空间按到中心的距离旋转。都是近似，不是 Photoshop 的原公式 |
+| 消除锯齿 None | 文字规格里原有的 `antialias` 渲染时没用上；现在 None 把文字 alpha 二值化（变形后再二值化一次） |
+| 大于 4096 px 的文字 | 平台缺口 G23（PLATFORM-BASELINE PC-GFX-04）：2D canvas 边长超过 4096 时画了也读不回，长的一行文字（如 Paste Lorem Ipsum 后）整层是空的；现在按 4096 的块分别绘制再拼起来（SPEC 的 F13 要求不在 2D canvas 上处理超过 4096 的图像） |
+| 对话框里的下拉框 | 弹出层的 z-index（90）低于对话框遮罩（100），对话框里的下拉列表在遮罩下面、点不到（点击落到下面的滑块上）；改为 120 |
+
+验证（截图 `measurements/2026-11-25_warp-text-styles.png`、`…text-wider-than-4096.png`）：
+
+| 操作 | 结果 |
+|---|---|
+| 文字 “WARP TEXT DEMO”（72 px）→ Type ▸ Warp Text 依次选 15 种样式 | 每种都实时预览，形状互不相同（合成一张图核对） |
+| 选 Flag → OK | 历史一步 “Warp Text”；再打开对话框显示 Flag |
+| Anti-Alias ▸ None | 边缘成锯齿 |
+| 输入 “Body: ” → Paste Lorem Ipsum → 提交 | 修改前整层空白（约 9000 px 宽）；修改后正常显示 |
+| 运行时探测 | 2D canvas 4096×4096 填充后读回 alpha 255；4097 或更大（任一边）读回 0 |
+| 原生测试 | `text_warp_is_validated_and_kept`：非法样式 / 超范围 / 方向 / 缺字段都拒绝，合法的 `warp` 原样保存在快照里。348 个测试全过 |
+
+未做：竖排文字、文字转形状 / 工作路径（需要字形轮廓）、Sharp / Crisp / Strong 三种消除锯齿、Photoshop 原样的变形公式、编辑文字时光标仍按未变形的排版显示。
+
 **里程碑 186：定义画笔预设（采样笔尖）**：Photoshop 最常用的自定义画笔是 Edit ▸ Define Brush Preset…：把画布上一块图像变成笔尖。编辑器原来只有计算出来的圆 / 椭圆笔尖。
 
 | 部位 | 现在 |

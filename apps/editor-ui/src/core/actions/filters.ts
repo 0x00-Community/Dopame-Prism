@@ -93,26 +93,26 @@ export function previewWorkerFilter(filter: FilterPreview | null): Promise<unkno
   return workerChain
 }
 
-export function previewWorkerOp(label: string, edit: EditOp | null): Promise<unknown> {
+export function previewWorkerOp(label: string, edit: EditOp | null, bin?: Uint8Array): Promise<unknown> {
   const doc = store.doc
   if (!doc) return workerChain
   workerChain = workerChain
     .then(async () => {
       if (!edit) return doc.dropPreview()
-      await doc.commitPreview(label, [edit], JSON.stringify(edit))
+      await doc.commitPreview(label, [edit], JSON.stringify(edit), bin ? { bin } : {})
     })
     .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
   return workerChain
 }
 
-export function finishWorkerOp(label: string, edit: EditOp): Promise<unknown> {
+export function finishWorkerOp(label: string, edit: EditOp, bin?: Uint8Array): Promise<unknown> {
   const doc = store.doc
   if (!doc) return workerChain
   workerChain = workerChain
     .then(async () => {
       if (doc.keepPreview(JSON.stringify(edit))) return
       await doc.dropPreview()
-      await doc.commit(label, [edit])
+      await doc.commit(label, [edit], bin ? { bin } : {})
     })
     .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
   return workerChain

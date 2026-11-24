@@ -1,5 +1,8 @@
 #include "op_context.hpp"
 
+#include <algorithm>
+#include <iterator>
+
 #include "editor/args.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
@@ -52,6 +55,29 @@ Json parse_text(const Json &args) {
   }
   if (has_field(text, "justify")) {
     get_bool(text, "justify");
+  }
+  if (has_field(text, "warp")) {
+    const Json &warp = text["warp"];
+    if (!warp.is_object()) {
+      fail(StatusCode::InvalidArgument, "text.warp must be {style, bend, horizontal, vertical, orientation}");
+    }
+    static const char *const styles[] = {"none",      "arc",        "arcLower", "arcUpper", "arch",    "bulge",
+                                         "shellLower", "shellUpper", "flag",     "wave",     "fish",    "rise",
+                                         "fisheye",    "inflate",    "squeeze",  "twist"};
+    const std::string style = get_string(warp, "style");
+    if (std::find(std::begin(styles), std::end(styles), style) == std::end(styles)) {
+      fail(StatusCode::InvalidArgument, "text.warp.style \"" + style + "\" is not a warp style");
+    }
+    for (const char *key : {"bend", "horizontal", "vertical"}) {
+      const double v = get_number(warp, key);
+      if (!(v >= -1.0 && v <= 1.0)) {
+        fail(StatusCode::InvalidArgument, std::string("text.warp.") + key + " must be in [-1, 1]");
+      }
+    }
+    const std::string orientation = get_string(warp, "orientation");
+    if (orientation != "horizontal" && orientation != "vertical") {
+      fail(StatusCode::InvalidArgument, "text.warp.orientation must be \"horizontal\" or \"vertical\"");
+    }
   }
   return text;
 }

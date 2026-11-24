@@ -152,6 +152,36 @@ TEST(text_create_and_update_validate) {
   CHECK_EQ(f.env.snapshot(f.doc)["revision"].get<int>(), 1);
 }
 
+TEST(text_warp_is_validated_and_kept) {
+  Fixture f;
+  REQUIRE(f.created.ok());
+  Bytes bin = glyphs(2, 2, 1);
+  auto with_warp = [](Json warp) {
+    Json t = text_attr("x", 0, 0);
+    t["warp"] = std::move(warp);
+    return t;
+  };
+  const Json good{{"style", "flag"}, {"bend", 0.5}, {"horizontal", -0.2}, {"vertical", 0}, {"orientation", "vertical"}};
+  const std::string inv = "INVALID_ARGUMENT";
+  std::vector<Json> wrong = {Json(5),
+                             Json{{"style", "spiral"}, {"bend", 0.5}, {"horizontal", 0}, {"vertical", 0}, {"orientation", "horizontal"}},
+                             Json{{"style", "arc"}, {"bend", 2}, {"horizontal", 0}, {"vertical", 0}, {"orientation", "horizontal"}},
+                             Json{{"style", "arc"}, {"bend", 0.5}, {"horizontal", 0}, {"vertical", 0}, {"orientation", "diagonal"}},
+                             Json{{"style", "arc"}, {"bend", 0.5}, {"vertical", 0}, {"orientation", "horizontal"}}};
+  for (const Json &w : wrong) {
+    CHECK_EQ(f.env.commit(f.doc, 1, {op("text.create", "", create_args(with_warp(w), rect(0, 0, 2, 2)))}, Json::object(), bin).code(), inv);
+  }
+  Call made = f.env.commit(f.doc, 1, {op("text.create", "", create_args(with_warp(good), rect(0, 0, 2, 2)))}, Json::object(), bin);
+  REQUIRE(made.ok());
+  bool kept = false;
+  for (const Json &n : made.result()["snapshot"]["nodes"]) {
+    if (n.contains("text") && n["text"].contains("warp")) {
+      kept = n["text"]["warp"] == good;
+    }
+  }
+  CHECK(kept);
+}
+
 TEST(text_update_replaces_pixels_and_undoes) {
   Fixture f;
   REQUIRE(f.created.ok());
