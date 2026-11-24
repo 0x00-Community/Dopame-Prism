@@ -96,19 +96,33 @@ export async function uploadFile(file: Blob & { readonly name?: string }, onProg
 
 export async function downloadAsset(ref: AssetRef, sink: (bytes: Uint8Array) => Promise<void>, onProgress?: Progress): Promise<void> {
   const t0 = performance.now()
-  const read = (offset: number) => call<{ length: number }>('asset.read', { asset_id: ref.asset_id, offset, length: READ })
+  const read = (offset: number) => ({ offset, reply: call<{ length: number }>('asset.read', { asset_id: ref.asset_id, offset, length: READ }) })
+  const queue: Array<ReturnType<typeof read>> = []
   let offset = 0
-  let pending = ref.size > 0 ? read(0) : null
-  while (pending) {
-    const reply = await pending
+  let next = 0
+  const fill = () => {
+    while (queue.length < IN_FLIGHT && next < ref.size) {
+      queue.push(read(next))
+      next += READ
+    }
+  }
+  fill()
+  while (queue.length) {
+    const head = queue.shift()!
+    const reply = await head.reply
     const got = reply.bin.byteLength
     if (got === 0) throw new Error(`asset ${ref.asset_id} ended at ${offset} of ${ref.size} bytes`)
     offset += got
-    pending = offset < ref.size ? read(offset) : null
+    if (got !== Math.min(READ, ref.size - head.offset)) {
+      await Promise.allSettled(queue.map((q) => q.reply))
+      queue.length = 0
+      next = offset
+    }
+    fill()
     await sink(reply.bin)
     onProgress?.(offset, ref.size)
   }
-  perf.span('asset', 'download', performance.now() - t0, { bytes: ref.size })
+  perf.span('asset', 'download', performance.now() - t0, { bytes: ref.size, inFlight: IN_FLIGHT })
 }
 
 export function releaseAsset(ref: AssetRef): void {
