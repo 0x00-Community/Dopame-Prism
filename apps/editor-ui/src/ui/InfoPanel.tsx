@@ -46,8 +46,10 @@ export function InfoPanel() {
         <span className="mono">{rgb ? rgb[1] : ''}</span>
         <span>B:</span>
         <span className="mono">{rgb ? rgb[2] : ''}</span>
-        <span className="muted">8-bit</span>
-        <span className="mono muted">{hex}</span>
+        <span className="info-depth">
+          <span className="muted">8-bit</span>
+          <span className="mono muted">{hex}</span>
+        </span>
       </div>
       <div className="info-cell">
         <span>X:</span>

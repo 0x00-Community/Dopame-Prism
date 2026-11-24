@@ -88,7 +88,7 @@ function BrushSettingsPage() {
           Transfer
         </span>
       </div>
-      <div className="brush-controls">
+      <div className="brush-controls rows">
         {section === 'tip' ? (
           <>
             <div className="brush-tip">

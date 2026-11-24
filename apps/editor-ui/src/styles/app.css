@@ -1742,7 +1742,8 @@ button.small {
   text-align: right;
 }
 
-.dialog-body.adjust {
+.dialog-body.adjust,
+.rows {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   column-gap: 8px;
@@ -1751,22 +1752,30 @@ button.small {
   align-content: start;
 }
 
-.dialog-body.adjust > * {
+.rows {
+  row-gap: 6px;
+}
+
+.dialog-body.adjust > *,
+.rows > * {
   grid-column: 2;
 }
 
-.dialog-body.adjust > .field {
+.dialog-body.adjust > .field,
+.rows > .field {
   display: contents;
 }
 
-.dialog .dialog-body.adjust > .field > .field-label {
+.dialog .dialog-body.adjust > .field > .field-label,
+.rows > .field > .field-label {
   grid-column: 1;
   width: auto;
   min-width: 0;
   justify-self: end;
 }
 
-.dialog-body.adjust > .field > .field-control {
+.dialog-body.adjust > .field > .field-control,
+.rows > .field > .field-control {
   grid-column: 2;
   display: flex;
   align-items: center;
@@ -2450,6 +2459,13 @@ button.small {
   padding-left: 8px;
 }
 
+.info-depth {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+  white-space: nowrap;
+}
+
 .info-doc {
   grid-column: 1 / span 2;
   padding-top: 4px;
@@ -2892,7 +2908,7 @@ button.small {
 
 .brush-settings {
   display: grid;
-  grid-template-columns: 118px 1fr;
+  grid-template-columns: max-content 1fr;
   gap: 8px;
   padding: 8px 10px;
 }
@@ -2920,19 +2936,15 @@ button.small {
   color: #ffffff;
 }
 
-.brush-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .brush-tip {
-  align-self: flex-start;
+  grid-column: 1 / -1;
+  justify-self: start;
   border: 1px solid var(--line);
 }
 
 .brush-stroke-preview {
   grid-column: span 2;
+  justify-self: center;
   border: 1px solid var(--line);
 }
 
@@ -3263,7 +3275,9 @@ button.small {
 }
 
 .dock-flyout {
-  width: 280px;
+  width: max-content;
+  min-width: 280px;
+  max-width: 420px;
   padding: 0;
   display: flex;
   flex-direction: column;
