@@ -1,5 +1,5 @@
 import * as actions from '../../../core/actions.ts'
-import { pixelSubtree } from '../../../core/layerTree.ts'
+import { carriedIds } from '../../../core/layerTree.ts'
 import { moveGuide, snapShift, type guideAt } from '../../../core/guides.ts'
 import { store } from '../../../core/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
@@ -64,7 +64,7 @@ export function moveLayers(ctx: GestureContext): Gesture {
         return { x, y, w: Math.max(...movingBounds.map((b) => b.x + b.w)) - x, h: Math.max(...movingBounds.map((b) => b.y + b.h)) - y }
       })()
     : null
-  const carried = [...new Set(moving.flatMap((id) => pixelSubtree(d.layers, id)))]
+  const carried = carriedIds(d.layers, moving)
   const offset = (x: number, y: number) => {
     for (const id of carried) d.display.setOffset(id, x, y)
   }

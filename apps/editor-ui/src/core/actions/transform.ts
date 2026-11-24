@@ -1,7 +1,7 @@
 import { intersect } from '../rect.ts'
 import { corners, forward, invert, type Affine, type TransformParts } from '../../tools/affine.ts'
 import { displayInverse, homography, isAffine, rectQuad, toAffine, type Homography, type Quad, type QuadMode } from '../../tools/projective.ts'
-import { ownsPixels } from '../layerTree.ts'
+import { carriedIds, ownsPixels } from '../layerTree.ts'
 import type { DocumentSession } from '../session.ts'
 import { store } from '../store.ts'
 import { op } from '../ops.ts'
@@ -84,7 +84,7 @@ export function beginTransformSelection(): void {
 function clearTransformPreview(doc: DocumentSession, current: { readonly layerId: string; readonly selection?: boolean; readonly outline?: boolean }): void {
   if (current.outline) return
   if (current.selection) doc.display.setFloat(null)
-  else doc.display.setTransform(current.layerId, null)
+  else for (const id of carriedIds(doc.layers, [current.layerId])) doc.display.setTransform(id, null)
 }
 
 type TransformState = NonNullable<typeof store.state.transform>
@@ -111,7 +111,8 @@ function previewTransform(doc: DocumentSession, next: TransformState): void {
   }
   const h = transformHomography(next)
   const inverse = h ? displayInverse(h) : null
-  if (inverse) doc.display.setTransform(next.layerId, isAffine(h!) ? inverse.slice(0, 6) : inverse, true)
+  if (!inverse) return
+  for (const id of carriedIds(doc.layers, [next.layerId])) doc.display.setTransform(id, isAffine(h!) ? inverse.slice(0, 6) : inverse, true)
 }
 
 export function updateTransform(parts: TransformParts): void {

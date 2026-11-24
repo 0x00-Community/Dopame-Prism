@@ -115,6 +115,12 @@ export function activeStyle(n: LayerNode): LayerStyleSpec | null {
   return Object.values(s).some((e: { enabled?: boolean } | undefined) => !!e?.enabled) ? s : null
 }
 
+export function carriedIds(nodes: readonly LayerNode[], ids: readonly string[]): string[] {
+  const pixels = new Set(ids.flatMap((id) => pixelSubtree(nodes, id)))
+  const effects = effectLayers(nodes, 0, 0).map((e) => e.id)
+  return [...pixels, ...effects.filter((e) => pixels.has(parseEffectId(e)?.layer ?? ''))]
+}
+
 export function effectLayers(nodes: readonly LayerNode[], width: number, height: number): Array<{ id: string; bounds: Rect | null }> {
   const out: Array<{ id: string; bounds: Rect | null }> = []
   const grow = (b: Rect, m: number): Rect | null => {
