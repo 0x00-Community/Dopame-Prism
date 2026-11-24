@@ -391,7 +391,7 @@ class Store {
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
-    panels: { color: true, properties: true, layers: true, history: true, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false },
+    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false },
     tabs: {},
     macros: [],
     macroSelection: null,

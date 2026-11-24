@@ -11,16 +11,11 @@ import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.t
 import { cancelDialog } from './dialogs.tsx'
 import { loadGradientPresets } from '../core/gradientPresets.ts'
 import { loadMacros } from '../core/macros.ts'
-import { ColorPanel, HistoryPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
-import { NavigatorPanel } from './NavigatorPanel.tsx'
-import { TypePanel } from './TypePanel.tsx'
-import { BrushSettingsPanel } from './BrushSettingsPanel.tsx'
-import { LayerCompsPanel } from './LayerCompsPanel.tsx'
-import { InfoPanel } from './InfoPanel.tsx'
-import { HistogramPanel } from './HistogramPanel.tsx'
+import { ColorPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { Viewport } from './Viewport.tsx'
 import { DIALOGS } from './dialogs/registry.tsx'
 import { CanvasMenu } from './CanvasMenu.tsx'
+import { DockStrip, STRIP, stripPanels } from './DockStrip.tsx'
 
 async function boot(): Promise<void> {
   loadMacros()
@@ -124,9 +119,9 @@ function shortcut(e: KeyboardEvent): boolean {
   }
   if (e.shiftKey && e.code === 'F6' && store.doc?.selection) return store.set({ dialog: 'feather' }), true
   if (e.shiftKey && e.code === 'F5' && store.doc) return store.set({ dialog: 'fill' }), true
-  if (e.code === 'F5') return store.set((s) => ({ panels: { ...s.panels, brush: !s.panels.brush } })), true
+  if (e.code === 'F5') return store.set((s) => ({ panels: stripPanels(s, 'brush', !s.panels.brush) })), true
   if (e.code === 'F12') return actions.revert(), true
-  if (e.code === 'F8') return store.set((s) => ({ panels: { ...s.panels, info: !s.panels.info } })), true
+  if (e.code === 'F8') return store.set((s) => ({ panels: stripPanels(s, 'info', !s.panels.info) })), true
   if (mod && key === 't') return actions.beginTransform(), true
   if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
   if (e.metaKey && e.altKey && e.shiftKey && e.code === 'KeyC' && store.doc) return actions.beginContentAwareScale(), true
@@ -243,6 +238,9 @@ export function App() {
         const target = e.target as HTMLElement
         if (store.state.menu && !target.closest('.menu-root')) store.set({ menu: null })
         if (store.state.flyout && !target.closest('.tool-slot')) store.set({ flyout: null })
+        if (!target.closest('.dock-strip-wrap, .context-backdrop, .dialog-backdrop, .dropdown-list') && STRIP.some((p) => store.state.panels[p.key])) {
+          store.set((s) => ({ panels: stripPanels(s, 'history', false) }))
+        }
       }}
     >
       <MenuBar />
@@ -250,17 +248,11 @@ export function App() {
       <div className="workspace">
         <Toolbar />
         <Viewport />
+        <DockStrip />
         <div className="dock">
-          {panels.navigator ? <NavigatorPanel /> : null}
-          {panels.info ? <InfoPanel /> : null}
-          {panels.histogram ? <HistogramPanel /> : null}
-          {panels.brush ? <BrushSettingsPanel /> : null}
-          {panels.type ? <TypePanel /> : null}
           {panels.color ? <ColorPanel /> : null}
           {panels.properties ? <PropertiesPanel /> : null}
           {panels.layers ? <LayersPanel /> : null}
-          {panels.comps ? <LayerCompsPanel /> : null}
-          {panels.history ? <HistoryPanel /> : null}
         </div>
       </div>
       {Dialog ? <Dialog /> : null}
