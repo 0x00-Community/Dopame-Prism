@@ -64,6 +64,7 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 |---|---|
 | 一个平面，变形模式把上边两角往里拉 | 预览即时呈透视收缩，Enter 后与预览一致 |
 | 两个平面共用中间一条边（第二个平面从远角拖出，近边吸附），把共用边上下两角往里收 | 画面沿共用边折成“内角”，两侧各自透视；Enter 后与预览一致 |
+| Worker 计时（3840×2160 随机图，10 线程，静态库直接调用） | 两个平面 30.7 ms（首次 38 ms）；同批量测：形状模糊 r=50 方形核 195 ms，凸出块 30 54 ms |
 | 原生测试 | `quad_homography_maps_corners`、`perspective_warp_identity_and_shift`、`layer_perspective_warp_op_validates_planes`；共 384 个通过 |
 
 未做：Photoshop 的“自动拉直 / 水平垂直”按钮、Shift 点边锁定、作为智能滤镜。
