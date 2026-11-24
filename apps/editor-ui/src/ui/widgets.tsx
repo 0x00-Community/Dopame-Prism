@@ -6,6 +6,7 @@ import { store, useApp } from '../core/store.ts'
 import { dragSession } from './drag.ts'
 import { PopupMenu, type MenuEntry } from './panels/menu.tsx'
 import { Popover } from './popover.tsx'
+import { openColorPicker } from './pickerRequest.ts'
 
 const GLYPHS = {
   move: 0xe121,
@@ -303,11 +304,10 @@ export function ColorField({ value, onChange, live = true }: { value: Rgb; onCha
       <span
         className="style-swatch"
         style={{ background: shown }}
-        title="Click: use the foreground color"
-        onPointerUp={() => {
-          const fg = store.state.fg
-          onChange([fg[0], fg[1], fg[2]])
-        }}
+        role="button"
+        aria-label="Pick color"
+        title="Click to pick a color"
+        onPointerUp={() => openColorPicker('Color', value, onChange, live)}
       />
       <input
         value={draft ?? shown}

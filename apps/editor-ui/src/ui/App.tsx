@@ -14,6 +14,7 @@ import { loadMacros } from '../core/macros.ts'
 import { ColorPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { Viewport } from './Viewport.tsx'
 import { DIALOGS } from './dialogs/registry.tsx'
+import { ColorPickerDialog } from './dialogs/colorPicker.tsx'
 import { CanvasMenu } from './CanvasMenu.tsx'
 import { FloatingPanel, floatingPanels } from './FloatingPanel.tsx'
 
@@ -237,9 +238,11 @@ export function App() {
   const dialog = useApp((s) => s.dialog)
   const Dialog = dialog ? DIALOGS[dialog] : undefined
   const panels = useApp((s) => s.panels)
+  const picker = useApp((s) => s.picker !== null)
   useEffect(() => {
     void boot()
     const key = (e: KeyboardEvent) => {
+      if (store.state.picker) return
       if (inField(e) && e.key !== 'Escape') return
       if (e.repeat && !REPEATS.has(e.key)) return
       if (store.state.dialog && e.key !== 'Escape') return
@@ -269,6 +272,7 @@ export function App() {
         </div>
       </div>
       {Dialog ? <DialogHost dialog={Dialog} /> : null}
+      {picker ? <ColorPickerDialog /> : null}
       <CanvasMenu />
     </div>
   )

@@ -151,6 +151,7 @@ export interface AppState {
   readonly tool: ToolId
   readonly fg: Rgb
   readonly penSeen: boolean
+  readonly picker: { readonly title: string; readonly color: Rgb; readonly pick: (c: Rgb) => void; readonly live: boolean } | null
   readonly bg: Rgb
   readonly brush: BrushSettings
   readonly eraser: BrushSettings
@@ -371,6 +372,7 @@ class Store {
     tool: 'brush',
     fg: [0, 0, 0],
     penSeen: false,
+    picker: null,
     bg: [255, 255, 255],
     brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25, ...NO_SCATTER },
     eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25, ...NO_SCATTER },

@@ -6,7 +6,7 @@ export function useEnter(run: () => void): void {
   latest.current = run
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || e.isComposing) return
+      if (e.key !== 'Enter' || e.isComposing || store.state.picker) return
       e.preventDefault()
       setTimeout(() => latest.current(), 0)
     }

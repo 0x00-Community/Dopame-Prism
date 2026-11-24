@@ -3,7 +3,8 @@ import { store, useApp } from '../../core/store.ts'
 import { hsvToRgb, rgbToHex, rgbToHsv } from '../../core/color.ts'
 import type { Rgb } from '../../core/types.ts'
 import { Icon, ImageCanvas, Panel } from '../widgets.tsx'
-import { dragSession } from '../drag.ts'
+import { dragWithin as drag } from '../drag.ts'
+import { openColorPicker } from '../pickerRequest.ts'
 
 const FIELD_W = 216
 const FIELD_H = 96
@@ -41,15 +42,6 @@ function huePixels(): Uint8ClampedArray {
 }
 
 const HUE = huePixels()
-
-function drag(el: HTMLElement | null, first: PointerEvent | React.PointerEvent, apply: (fx: number, fy: number) => void): void {
-  if (!el) return
-  const box = el.getBoundingClientRect()
-  const at = (e: { clientX: number; clientY: number }) =>
-    apply(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)), Math.min(1, Math.max(0, (e.clientY - box.top) / box.height)))
-  at(first)
-  dragSession(at, () => undefined)
-}
 
 export function ColorPanel() {
   const fg = useApp((s) => s.fg)
@@ -89,7 +81,7 @@ export function ColorPanel() {
         </div>
       </div>
       <div className="color-readout">
-        <span className="swatch-small" style={{ background: rgbToHex(fg) }} />
+        <span className="swatch-small" role="button" aria-label="Set foreground color" style={{ background: rgbToHex(fg) }} onPointerUp={() => openColorPicker('Foreground Color', fg, setFg)} />
         <span>#{rgbToHex(fg).slice(1).toUpperCase()}</span>
         <span className="color-channels">
           {(['R', 'G', 'B'] as const).map((c, i) => (

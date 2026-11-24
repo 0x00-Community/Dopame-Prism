@@ -3,6 +3,7 @@ import * as actions from '../core/actions.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
 import { rgbToHex } from '../core/color.ts'
 import { Popover } from './popover.tsx'
+import { openColorPicker } from './pickerRequest.ts'
 import { Icon } from './widgets.tsx'
 import { GROUPS, arrange, chooseTool, type ToolGroup } from './toolDefs.ts'
 
@@ -213,8 +214,20 @@ export function Toolbar() {
       ) : null}
       <div className="tool-separator" />
       <div className="color-chips">
-        <span className="chip bg" style={{ background: rgbToHex(onMask ? grey(bg) : bg) }} onPointerUp={() => actions.swapColors()} />
-        <span className="chip fg" style={{ background: rgbToHex(onMask ? grey(fg) : fg) }} />
+        <span
+          className="chip bg"
+          role="button"
+          aria-label="Set background color"
+          style={{ background: rgbToHex(onMask ? grey(bg) : bg) }}
+          onPointerUp={() => openColorPicker('Background Color', bg, (c) => store.set({ bg: c }))}
+        />
+        <span
+          className="chip fg"
+          role="button"
+          aria-label="Set foreground color"
+          style={{ background: rgbToHex(onMask ? grey(fg) : fg) }}
+          onPointerUp={() => openColorPicker('Foreground Color', fg, (c) => store.set({ fg: c }))}
+        />
         <span className="chip-swap" title="Switch Foreground and Background Colors (X)" onPointerUp={() => actions.swapColors()}>
           <Icon name="swap" size={10} />
         </span>

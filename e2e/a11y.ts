@@ -36,6 +36,9 @@ function keys(key: string, ...mods: string[]): void {
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 const glyph = /[-⌘⌥⇧⌃▸✓]/
 
+keys('Escape')
+keys('Escape')
+sleep(200)
 const menubar = query('[role=menubar] > .menu-root > [role=menuitem]')
 check('menu bar lists File … Help as menu items', ['File', 'Edit', 'Image', 'Layer', 'Select', 'Filter', 'View', 'Window', 'Help'].every((n) => menubar.some((x) => x.name === n)), menubar.map((x) => x.name).join(','))
 const fileMenu = menubar.find((x) => x.name === 'File')
