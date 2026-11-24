@@ -68,7 +68,7 @@ export function FocusAreaDialog() {
           </Field>
           <Check label="Auto" checked={autoRange} onChange={setAutoRange} />
           <span className="dialog-section">Advanced</span>
-          <Field label="Image Noise Level:">
+          <Field label="Noise Level:">
             <Slider value={noise} min={0} max={100} format={(v) => `${v}`} onChange={setNoise} width={200} />
           </Field>
           <span className="dialog-section">Output</span>

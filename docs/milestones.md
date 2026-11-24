@@ -58,6 +58,14 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 162：霓虹灯光的发光颜色、滑块端点不压标签**：滤镜库选中 Neon Glow 时多一行 “Glow Color”（与图层样式相同的色块 + 十六进制输入，默认 #2574ff，记在对话框的粘滞设置里），发给 Worker 的 `color`；所有滑块左右各留 7 px，值为 0 / 最大时 12 px 的滑块不再盖住左边的标签（对焦区域的 “Noise Level:” 就是这样被压住的；标签也改成 Photoshop 的写法）。
+
+| 检查 | 结果 |
+|---|---|
+| 界面（`docs/measurements/2026-11-24_gallery-neon-glow-color.png`、`…-slider-thumb-inset.png`） | 云彩上霓虹灯光，颜色输入 ff3300 后预览变成橙红色辉光，确定后一步 “Neon Glow”；对焦区域对话框里 0 位置的滑块与 “Noise Level:” 之间有空隙 |
+| 滑块映射 | 改边距后点轨道右端（内缩 1 px）得 99、左端得 0 |
+| 类型检查 | `tsc` 通过 |
+
 **里程碑 161：滤镜库补全 47 种**：Colored Pencil、Fresco、Rough Pastels、Smudge Stick、Underpainting、Texturizer（protocol §5.11），各组与 Photoshop 的列表一致（艺术效果 15、画笔描边 8、扭曲 3、素描 14、纹理 6、风格化 1）；需要纹理文件的地方用同一个程序化画布纹理。
 
 | 检查 | 结果 |

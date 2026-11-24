@@ -1,4 +1,5 @@
 import { useSticky } from '../../../core/sticky.ts'
+import { ColorField } from '../../layerStyle.tsx'
 import { useApp } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
 import { Field, Slider } from '../../widgets.tsx'
@@ -636,6 +637,7 @@ export function FilterGalleryDialog() {
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
   const art = values[def.id] ?? def.defaults
   const bg = useApp((st) => st.bg)
+  const [glow, setGlow] = s<readonly [number, number, number]>([37, 116, 255])
   const fg = useApp((st) => st.fg)
   const sketch = SKETCH_COLORED.includes(def.id)
   const colors = sketch
@@ -644,6 +646,8 @@ export function FilterGalleryDialog() {
       ? { background: bg }
       : def.id === 'stained_glass'
         ? { foreground: fg }
+        : def.id === 'neon_glow'
+          ? { foreground: [glow[0], glow[1], glow[2]] as [number, number, number] }
         : {}
   const filter: FilterPreview = { kind: def.id, radius: 1, art, ...colors }
   const ok = useWorkerPreview(filter, preview, true, 300)
@@ -682,6 +686,11 @@ export function FilterGalleryDialog() {
               />
             </Field>
           ))}
+          {def.id === 'neon_glow' ? (
+            <Field label="Glow Color:">
+              <ColorField value={[glow[0], glow[1], glow[2]]} onChange={(c) => setGlow([c[0], c[1], c[2]])} />
+            </Field>
+          ) : null}
         </div>
       </div>
     </FilterDialog>
