@@ -26,6 +26,8 @@ type Empty = Readonly<Record<string, never>>
 type SketchColors = { readonly foreground: readonly [number, number, number]; readonly background: readonly [number, number, number] }
 type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 type Resample = 'nearest' | 'bilinear' | 'bicubic'
+export type CalcBlend = BlendMode | 'add' | 'subtract'
+export type ChannelSourceWire = { readonly source_id: string; readonly channel: string; readonly invert: boolean }
 
 export type SelectionShape =
   | { readonly kind: 'rect' | 'ellipse'; readonly x: number; readonly y: number; readonly w: number; readonly h: number }
@@ -62,10 +64,24 @@ export interface OpArgs {
   'layer.matting': { readonly mode: 'defringe' | 'remove_black' | 'remove_white'; readonly width?: number }
   'image.apply': {
     readonly source_id: string
-    readonly channel: 'rgb' | 'red' | 'green' | 'blue'
+    readonly channel: string
     readonly invert: boolean
-    readonly mode: BlendMode
+    readonly mode: CalcBlend
     readonly opacity: number
+    readonly scale?: number
+    readonly offset?: number
+    readonly mask?: ChannelSourceWire
+  }
+  'image.calculations': {
+    readonly source1: ChannelSourceWire
+    readonly source2: ChannelSourceWire
+    readonly mode: CalcBlend
+    readonly opacity: number
+    readonly scale?: number
+    readonly offset?: number
+    readonly mask?: ChannelSourceWire
+    readonly result: 'channel' | 'selection'
+    readonly name?: string
   }
   'adjust.match_color': {
     readonly source_id: string
@@ -442,6 +458,7 @@ const OP_TABLE: Record<OpName, true> = {
   'patch.apply': true,
   'adjust.match_color': true,
   'image.apply': true,
+  'image.calculations': true,
   'layer.matting': true,
   'red_eye.apply': true,
   'image.assign_profile': true,

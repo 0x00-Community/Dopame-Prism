@@ -32,6 +32,7 @@ struct Registry {
     ops::add_text_ops(table);
     ops::add_shape_ops(table);
     ops::add_channel_ops(table);
+    ops::add_calc_ops(table);
     ops::add_path_ops(table);
     ops::add_color_ops(table);
     ops::add_smart_ops(table);

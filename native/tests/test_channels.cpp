@@ -259,3 +259,86 @@ TEST(channels_create_duplicate_and_paint_an_alpha_channel) {
   REQUIRE(d.undo().ok());
   CHECK_EQ(d.snapshot()["channels"].size(), static_cast<std::size_t>(2));
 }
+
+TEST(calculations_blend_two_channels_into_a_channel_or_selection) {
+  Env env;
+  Json snap = env.create(64, 48);
+  Doc d{env, snap["document_id"]};
+  d.layer = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("channel.create", {{"name", "A"}})}).ok());
+  const std::string a = d.snapshot()["channels"][0]["id"];
+  REQUIRE(d.commit({op("fill.apply",
+                       {{"channel", "alpha"},
+                        {"channel_id", a},
+                        {"color", {255, 255, 255, 255}},
+                        {"rect", {{"x", 0}, {"y", 0}, {"w", 32}, {"h", 48}}}},
+                       d.layer)})
+              .ok());
+  REQUIRE(d.commit({rect_sel("replace", 0, 0, 64, 24)}).ok());
+  const Json alpha{{"channel", "#" + a}};
+  const Json sel{{"channel", "selection"}};
+  REQUIRE(d.commit({op("image.calculations", {{"source1", alpha}, {"source2", sel}, {"mode", "multiply"}})}).ok());
+  Json chs = d.snapshot()["channels"];
+  REQUIRE(chs.size() == 2);
+  CHECK_EQ(chs[1]["name"].get<std::string>(), std::string("Alpha 1"));
+  CHECK_EQ(count(d.channel(chs[1]["id"]), 255), static_cast<std::size_t>(32 * 24));
+  REQUIRE(d.commit({op("image.calculations", {{"source1", alpha}, {"source2", sel}, {"mode", "add"}, {"name", "Union"}})})
+              .ok());
+  chs = d.snapshot()["channels"];
+  CHECK_EQ(chs[2]["name"].get<std::string>(), std::string("Union"));
+  CHECK_EQ(count(d.channel(chs[2]["id"]), 255), static_cast<std::size_t>(64 * 48 - 32 * 24));
+  const Json gray{{"source_id", "merged"}, {"channel", "gray"}};
+  REQUIRE(d.commit({op("image.calculations",
+                       {{"source1", gray}, {"source2", alpha}, {"mode", "normal"}, {"mask", sel}})})
+              .ok());
+  CHECK_EQ(count(d.channel(d.snapshot()["channels"][3]["id"]), 255), static_cast<std::size_t>(64 * 24 + 32 * 24));
+  REQUIRE(d.commit({op("image.calculations",
+                       {{"source1", alpha}, {"source2", sel}, {"mode", "subtract"}, {"result", "selection"}})})
+              .ok());
+  CHECK_EQ(d.snapshot()["channels"].size(), static_cast<std::size_t>(4));
+  const Bytes cut = d.selection();
+  CHECK_EQ(count(cut, 255), static_cast<std::size_t>(32 * 24));
+  CHECK_EQ(+cut[10 * 64 + 40], 255);
+  CHECK_EQ(+cut[10 * 64 + 10], 0);
+  const Json masked{{"source_id", "merged"}, {"channel", "mask"}};
+  CHECK_EQ(d.commit({op("image.calculations", {{"source1", masked}, {"source2", sel}})}).code(), kInvalid);
+  CHECK_EQ(d.commit({op("image.calculations", {{"source1", alpha}, {"source2", sel}, {"result", "document"}})}).code(),
+           kInvalid);
+}
+
+TEST(apply_image_reads_alpha_channels_and_honours_its_mask) {
+  Env env;
+  Json snap = env.create(64, 48);
+  Doc d{env, snap["document_id"]};
+  d.layer = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("channel.create", {{"name", "A"}})}).ok());
+  const std::string a = d.snapshot()["channels"][0]["id"];
+  REQUIRE(d.commit({op("fill.apply",
+                       {{"channel", "alpha"},
+                        {"channel_id", a},
+                        {"color", {255, 255, 255, 255}},
+                        {"rect", {{"x", 0}, {"y", 0}, {"w", 32}, {"h", 48}}}},
+                       d.layer)})
+              .ok());
+  REQUIRE(d.commit({rect_sel("replace", 0, 0, 64, 24)}).ok());
+  REQUIRE(d.commit({op("image.apply", {{"source_id", "merged"}, {"channel", "#" + a}, {"mode", "multiply"}}, d.layer)})
+              .ok());
+  Bytes px = env.read_layer(d.id, d.layer);
+  auto at = [&](int x, int y) { return +px[(static_cast<std::size_t>(y) * 64 + x) * 4]; };
+  CHECK_EQ(at(40, 10), 0);
+  CHECK_EQ(at(10, 10), 255);
+  CHECK_EQ(at(40, 40), 255);
+  REQUIRE(d.commit({op("selection.clear")}).ok());
+  REQUIRE(d.commit({op("image.apply",
+                       {{"source_id", "merged"},
+                        {"channel", "rgb"},
+                        {"invert", true},
+                        {"mode", "normal"},
+                        {"mask", {{"channel", "#" + a}, {"invert", true}}}},
+                       d.layer)})
+              .ok());
+  px = env.read_layer(d.id, d.layer);
+  CHECK_EQ(at(10, 40), 255);
+  CHECK_EQ(at(40, 40), 0);
+  CHECK_EQ(at(40, 10), 255);
+}

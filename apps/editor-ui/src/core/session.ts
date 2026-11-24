@@ -399,7 +399,7 @@ export class DocumentSession {
     this.#effects = effects
     if (this.snapshot.color_mode === 'gray') program.push({ id: GRAY_MODE_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: GRAYSCALE_MIXER })
     const quick = this.overlayChannel
-    if (quick) program.push({ id: QUICK_MASK_LAYER, visible: true, opacity: 0.5, mode: 0, mask: 1, maskValue: quick.default, op: 'quickmask' })
+    if (quick) program.push({ id: QUICK_MASK_LAYER, visible: true, opacity: 0.5, mode: 0, mask: 1, maskValue: quick.default, op: 'quickmask', solo: this.channelSolo })
     else if (this.#quickShown) this.display.release(QUICK_MASK_LAYER)
     this.#quickShown = !!quick
     this.display.setLayers(program, quick ? QUICK_MASK_LAYER : this.activeLayerId)
@@ -422,6 +422,19 @@ export class DocumentSession {
     return this.quickMask ?? this.channels.find((c) => c.id === this.#activeChannel) ?? null
   }
 
+  #channelSolo = true
+
+  get channelSolo(): boolean {
+    return !this.quickMask && !!this.overlayChannel && this.#channelSolo
+  }
+
+  setChannelSolo(solo: boolean): void {
+    if (this.#channelSolo === solo) return
+    this.#channelSolo = solo
+    this.#pushLayers()
+    this.changed()
+  }
+
   get channelTarget(): string | null {
     return this.overlayChannel?.id ?? null
   }
@@ -429,6 +442,7 @@ export class DocumentSession {
   setChannelTarget(id: string | null): void {
     if (this.quickMask || this.#activeChannel === id) return
     this.#activeChannel = id
+    this.#channelSolo = true
     this.maskTarget = false
     this.#layerMaskGen.delete(QUICK_MASK_LAYER)
     this.display.release(QUICK_MASK_LAYER)

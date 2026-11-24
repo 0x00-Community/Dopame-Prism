@@ -36,29 +36,6 @@ std::size_t channel_index(OpContext &c, const Json &args) {
   return static_cast<std::size_t>(idx);
 }
 
-std::string new_channel_id(const DocState &state) {
-  std::uint64_t top = 0;
-  for (const AlphaChannel &ch : state.channels) {
-    if (ch.id.size() > 1 && ch.id[0] == 'C' && ch.id.find_first_not_of("0123456789", 1) == std::string::npos) {
-      top = std::max<std::uint64_t>(top, std::stoull(ch.id.substr(1)));
-    }
-  }
-  return "C" + std::to_string(top + 1);
-}
-
-std::string default_channel_name(const DocState &state) {
-  for (int n = 1;; ++n) {
-    const std::string name = "Alpha " + std::to_string(n);
-    bool taken = false;
-    for (const AlphaChannel &ch : state.channels) {
-      taken = taken || ch.name == name;
-    }
-    if (!taken) {
-      return name;
-    }
-  }
-}
-
 LayerMask channel_from(const SelectionPtr &selection, int width, int height) {
   LayerMask mask;
   mask.grid = selection ? selection : std::make_shared<const Mask>(width, height);
@@ -177,6 +154,29 @@ void op_quickmask_exit(OpContext &c) {
   c.state.channels.erase(c.state.channels.begin() + idx);
 }
 
+}
+
+std::string new_channel_id(const DocState &state) {
+  std::uint64_t top = 0;
+  for (const AlphaChannel &ch : state.channels) {
+    if (ch.id.size() > 1 && ch.id[0] == 'C' && ch.id.find_first_not_of("0123456789", 1) == std::string::npos) {
+      top = std::max<std::uint64_t>(top, std::stoull(ch.id.substr(1)));
+    }
+  }
+  return "C" + std::to_string(top + 1);
+}
+
+std::string default_channel_name(const DocState &state) {
+  for (int n = 1;; ++n) {
+    const std::string name = "Alpha " + std::to_string(n);
+    bool taken = false;
+    for (const AlphaChannel &ch : state.channels) {
+      taken = taken || ch.name == name;
+    }
+    if (!taken) {
+      return name;
+    }
+  }
 }
 
 void add_channel_ops(OpTable &table) {

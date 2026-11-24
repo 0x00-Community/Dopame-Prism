@@ -9,6 +9,7 @@ import { SelectAndMaskDialog } from './selection.tsx'
 import { LiquifyDialog } from './liquify.tsx'
 import { GradientEditorDialog } from './gradientEditor.tsx'
 import { ApplyImageDialog } from './applyImage.tsx'
+import { CalculationsDialog } from './calculations.tsx'
 import { DefringeDialog } from './defringe.tsx'
 import { FilterGalleryDialog } from './filters/gallery.tsx'
 import { LensBlurDialog, RadialBlurDialog, SmartBlurDialog } from './filters/blur.tsx'
@@ -162,6 +163,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   colorHalftone: ColorHalftoneDialog,
   matchColor: MatchColorDialog,
   applyImage: ApplyImageDialog,
+  calculations: CalculationsDialog,
   hdrToning: HdrToningDialog,
   lensCorrection: LensCorrectionDialog,
   radialBlur: RadialBlurDialog,

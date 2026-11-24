@@ -475,6 +475,7 @@ export class DocGpu implements DisplayBackend {
           o.mask !== m.mask ||
           o.op !== m.op ||
           o.isolated !== m.isolated ||
+          o.solo !== m.solo ||
           JSON.stringify(o.adjust) !== JSON.stringify(m.adjust) ||
           JSON.stringify(o.overlay) !== JSON.stringify(m.overlay) ||
           o.gradient?.table !== m.gradient?.table
@@ -1130,6 +1131,7 @@ export class DocGpu implements DisplayBackend {
       mf[base + 12] = meta.maskValue / 255
       mu[base + 13] = meta.op === 'begin' ? 1 : meta.op === 'end' ? 2 : meta.op === 'adjust' ? 3 : meta.op === 'quickmask' ? 4 : 0
       mu[base + 14] = meta.isolated ? 1 : meta.atop ? 2 : 0
+      if (meta.op === 'quickmask') mu[base + 15] = meta.solo ? 1 : 0
       if (meta.op === 'adjust' && meta.adjust) {
         const au = adjustUniform(meta.adjust, this.#layerLuts.get(meta.id) ?? 0)
         mu[base + 15] = au.code

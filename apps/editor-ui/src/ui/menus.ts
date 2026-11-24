@@ -190,6 +190,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Duplicate…', run: () => void actions.duplicateDocument(), disabled: !hasDoc },
         'separator',
         { label: 'Apply Image…', run: () => store.set({ dialog: 'applyImage' }), disabled: !hasDoc },
+        { label: 'Calculations…', run: () => store.set({ dialog: 'calculations' }), disabled: !hasDoc || !!store.doc?.quickMask },
         { label: 'Image Size…', keys: '⌥⌘I', run: () => store.set({ dialog: 'imageSize' }), disabled: !hasDoc },
         { label: 'Canvas Size…', keys: '⌥⌘C', run: () => store.set({ dialog: 'canvasSize' }), disabled: !hasDoc },
         {

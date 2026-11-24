@@ -282,6 +282,7 @@ export interface AppState {
     | 'colorHalftone'
     | 'matchColor'
     | 'applyImage'
+    | 'calculations'
     | 'hdrToning'
     | 'lensCorrection'
     | 'radialBlur'

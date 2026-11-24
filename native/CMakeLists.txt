@@ -125,6 +125,7 @@ add_library(editor_document STATIC
   src/document/style_args.cpp
   src/document/transaction.cpp
   src/document/vector_mask.cpp
+  src/document/ops/calc_ops.cpp
   src/document/ops/channel_ops.cpp
   src/document/ops/color_ops.cpp
   src/document/ops/deep_ops.cpp

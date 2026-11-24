@@ -4305,3 +4305,9 @@ input:disabled {
   margin: 4px 0 2px;
 }
 
+
+.calc-channel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}

@@ -17,9 +17,20 @@ export function ChannelsPage() {
   const quick = doc.quickMask
   const chosen = alphas.find((c) => c.id === doc.channelTarget) ?? null
   const colors = doc.colorThumbs
+  const solo = doc.channelSolo
   const color = (key: string, name: string, keys: string, thumb: Thumb | undefined) => (
     <div key={key} className={['channel-row', !chosen && !quick ? 'active' : ''].join(' ')} onPointerDown={() => doc.setChannelTarget(null)}>
-      <span className="layer-eye">
+      <span
+        className={solo ? 'layer-eye off' : 'layer-eye'}
+        role="checkbox"
+        aria-checked={!solo}
+        aria-label={`Show ${name}`}
+        onPointerDown={(e) => {
+          if (!chosen) return
+          e.stopPropagation()
+          doc.setChannelSolo(!solo)
+        }}
+      >
         <Icon name="eye" size={14} />
       </span>
       <span className="channel-thumb">

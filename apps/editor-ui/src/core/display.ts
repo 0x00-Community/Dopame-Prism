@@ -19,6 +19,7 @@ export interface LayerDisplayMeta {
   readonly isolated?: boolean
   readonly atop?: boolean
   readonly adjust?: Adjustment
+  readonly solo?: boolean
   readonly overlay?: { readonly color: readonly [number, number, number]; readonly opacity: number; readonly mode: number }
   readonly gradient?: {
     readonly from: readonly [number, number, number]
