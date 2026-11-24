@@ -14,7 +14,7 @@ struct Bake {
   color: vec4<f32>,
   hasSel: u32,
   slot: u32,
-  pad0: u32,
+  tipColors: u32,
   pad1: u32,
   selRect: vec4<i32>,
 }
@@ -28,6 +28,7 @@ struct Bake {
 @group(0) @binding(6) var<storage, read> strokeTable: array<u32>;
 @group(0) @binding(7) var<uniform> Lv: Levels;
 @group(0) @binding(8) var cloneSrc: texture_2d<f32>;
+@group(0) @binding(9) var<storage, read> tipColor: array<f32>;
 
 ${LEVEL_LOOKUP}
 
@@ -76,6 +77,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), applyStroke(src, s * f.a, 1u, f.rgb));
     return;
   }
-  textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), applyStroke(src, s, B.tool, B.color.rgb));
+  var color = B.color.rgb;
+  if (B.tipColors != 0u && stroke != 0u) {
+    let i = strokeIndex(stroke - 1u, p) * 3u;
+    color = vec3<f32>(tipColor[i], tipColor[i + 1u], tipColor[i + 2u]);
+  }
+  textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), applyStroke(src, s, B.tool, color));
 }
 `

@@ -41,6 +41,28 @@ void blend_brush_row(std::uint8_t *px, const float *p, const std::uint8_t *k, in
   }
 }
 
+void blend_tip_color_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity,
+                         const float *colors) {
+  for (int i = 0; i < n; ++i, px += 4) {
+    float s = (1.0f - p[i]) * opacity;
+    if (k) {
+      s = s * unorm8(k[i]);
+    }
+    if (s == 0.0f) {
+      continue;
+    }
+    const float *color = colors + static_cast<std::size_t>(i) * 3;
+    float al = unorm8(px[3]);
+    float a = s + al * (1.0f - s);
+    for (int c = 0; c < 3; ++c) {
+      float cl = unorm8(px[c]);
+      float v = a > 0.0f ? (color[c] * s + cl * al * (1.0f - s)) / a : 0.0f;
+      px[c] = quantize8(v);
+    }
+    px[3] = quantize8(a);
+  }
+}
+
 void blend_clone_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity,
                      const std::uint8_t *src) {
   for (int i = 0; i < n; ++i, px += 4, src += 4) {
@@ -236,6 +258,9 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
     std::fill(row, row + cover.w, 1.0f);
   }
+  const bool tinted = !params.dab_colors.empty();
+  thread_local std::vector<float> colors(static_cast<std::size_t>(kTileSize) * kTileSize * 3);
+  thread_local std::vector<float> before(static_cast<std::size_t>(kTileSize));
   for (std::uint32_t i : list) {
     IRect b = intersect(job.boxes[i], trect);
     if (b.empty()) {
@@ -260,11 +285,32 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     for (int y = b.y; y < b.bottom(); ++y) {
       float dy = (static_cast<float>(y) + 0.5f) - cy;
       float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (b.x - ox);
+      if (tinted) {
+        std::copy(row, row + b.w, before.begin());
+      }
       if (params.tip.empty()) {
         const bool shaped = !params.texture.empty() || params.noise;
         dab_row(row, b.x, b.w, cx, dy, r, inner, den, flow, tip, lo, shaped ? &params : nullptr, y);
       } else {
         dab_row_tip(row, b.x, b.w, cx, dy, r, flow, tip, params, lo, y);
+      }
+      if (tinted) {
+        const float *col = params.dab_colors.data() + static_cast<std::size_t>(i) * 3;
+        float *crow = colors.data() + (static_cast<std::size_t>(y - oy) * kTileSize + (b.x - ox)) * 3;
+        for (int x = 0; x < b.w; ++x) {
+          const float k0 = before[static_cast<std::size_t>(x)];
+          const float k1 = row[x];
+          if (!(k1 < k0)) {
+            continue;
+          }
+          const float te = (k0 - k1) / k0;
+          const float co = 1.0f - k0;
+          const float cn = 1.0f - k1;
+          float *c = crow + static_cast<std::size_t>(x) * 3;
+          for (int ch = 0; ch < 3; ++ch) {
+            c[ch] = (col[ch] * te + c[ch] * co * (1.0f - te)) / cn;
+          }
+        }
       }
     }
   }
@@ -352,6 +398,9 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
       thread_local std::vector<std::uint8_t> src(static_cast<std::size_t>(kTileSize) * 4);
       clone_row(*job.source, params, cover.x, y, cover.w, src.data());
       blend_clone_row(px, row, k, cover.w, params.opacity, src.data());
+    } else if (tinted) {
+      blend_tip_color_row(px, row, k, cover.w, params.opacity,
+                          colors.data() + (static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox)) * 3);
     } else {
       blend_brush_row(px, row, k, cover.w, params.opacity, job.color);
     }

@@ -135,6 +135,7 @@ export interface BrushSettings {
   saturationJitter: number
   brightnessJitter: number
   purity: number
+  colorPerTip: boolean
   tip: string | null
   texture: boolean
   texturePattern: string | null
@@ -192,6 +193,7 @@ export const NO_SCATTER = {
   saturationJitter: 0,
   brightnessJitter: 0,
   purity: 0,
+  colorPerTip: true,
   tip: null,
   texture: false,
   texturePattern: 'noise',

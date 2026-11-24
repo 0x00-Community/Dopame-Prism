@@ -77,6 +77,7 @@ struct StrokeParams {
   bool noise = false;
   bool has_dual = false;
   DualBrush dual;
+  std::vector<float> dab_colors;
 };
 
 float brush_radius(float size);

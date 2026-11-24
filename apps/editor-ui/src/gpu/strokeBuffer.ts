@@ -24,6 +24,7 @@ export class StrokeBuffer {
   #smudge: Smudge | null = null
   #acc: GPUBuffer | null = null
   #dual: GPUBuffer | null = null
+  #color: GPUBuffer | null = null
 
   constructor(device: GPUDevice, width: number, height: number, tilesX: number, tilesY: number) {
     this.#device = device
@@ -49,6 +50,15 @@ export class StrokeBuffer {
 
   get dual(): GPUBuffer | null {
     return this.#dual
+  }
+
+  get color(): GPUBuffer | null {
+    return this.#color
+  }
+
+  useColors(): void {
+    if (this.#color) return
+    this.#color = this.#create((this.#stroke.size / STROKE_PAGE_BYTES) * 3)
   }
 
   useDual(): void {
@@ -93,6 +103,12 @@ export class StrokeBuffer {
       this.#stroke = grow(this.#stroke)
       if (this.#acc) this.#acc = grow(this.#acc)
       if (this.#dual) this.#dual = grow(this.#dual)
+      if (this.#color) {
+        const next = this.#create(pages * 3)
+        encoder.copyBufferToBuffer(this.#color, 0, next, 0, this.#pages * STROKE_PAGE_BYTES * 3)
+        retire(this.#color)
+        this.#color = next
+      }
     }
     for (const t of need) {
       const page = this.#pages++
@@ -100,6 +116,7 @@ export class StrokeBuffer {
       encoder.clearBuffer(this.#stroke, page * STROKE_PAGE_BYTES, STROKE_PAGE_BYTES)
       if (this.#acc) encoder.clearBuffer(this.#acc, page * STROKE_PAGE_BYTES, STROKE_PAGE_BYTES)
       if (this.#dual) encoder.clearBuffer(this.#dual, page * STROKE_PAGE_BYTES, STROKE_PAGE_BYTES)
+      if (this.#color) encoder.clearBuffer(this.#color, page * STROKE_PAGE_BYTES * 3, STROKE_PAGE_BYTES * 3)
     }
     this.#dirty = true
   }
@@ -133,6 +150,7 @@ export class StrokeBuffer {
     this.#stroke.destroy()
     this.#acc?.destroy()
     this.#dual?.destroy()
+    this.#color?.destroy()
     this.#table.destroy()
   }
 }

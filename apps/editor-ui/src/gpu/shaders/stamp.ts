@@ -32,6 +32,7 @@ ${PAGES}
 @group(0) @binding(6) var<storage, read> texData: array<f32>;
 @group(0) @binding(7) var<storage, read_write> acc: array<f32>;
 @group(0) @binding(8) var<storage, read_write> dualMask: array<f32>;
+@group(0) @binding(9) var<storage, read_write> tipColor: array<f32>;
 
 fn dualCombine(a: f32, b: f32) -> f32 {
   let mode = (S.flags >> 8u) & 15u;
@@ -120,6 +121,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     keep = 1.0 - acc[index];
   }
   var touched = false;
+  let tinted = (S.flags & 32u) != 0u && !dualPass;
+  var tint = vec3<f32>(0.0);
+  if (tinted && keep < 1.0) { tint = vec3<f32>(tipColor[index * 3u], tipColor[index * 3u + 1u], tipColor[index * 3u + 2u]); }
   for (var i = 0u; i < S.count; i++) {
     let delta = c - dabs[i];
     let sh = shapes[i * 2u];
@@ -154,15 +158,25 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       a = textured(a, p);
     }
     if (a > 0.0) {
+      let k0 = keep;
       if (lo == 0.0) {
         keep = keep * (1.0 - flow * a);
       } else if (keep > lo) {
         keep = keep - (keep - lo) * flow * a;
       }
+      if (tinted && keep < k0) {
+        let te = (k0 - keep) / k0;
+        tint = (shapes[i * 2u + 1u].yzw * te + tint * (1.0 - k0) * (1.0 - te)) / (1.0 - keep);
+      }
       touched = true;
     }
   }
   if (!touched) { return; }
+  if (tinted) {
+    tipColor[index * 3u] = tint.x;
+    tipColor[index * 3u + 1u] = tint.y;
+    tipColor[index * 3u + 2u] = tint.z;
+  }
   if (dualPass) {
     dualMask[index] = 1.0 - keep;
     mask[index] = dualCombine(acc[index], 1.0 - keep);

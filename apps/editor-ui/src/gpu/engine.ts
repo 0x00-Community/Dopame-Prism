@@ -66,6 +66,7 @@ export class DocGpu implements DisplayBackend {
   #dualUniform: GPUBuffer
   #placeholderPlane: GPUBuffer
   #placeholderDual: GPUBuffer
+  #placeholderColor: GPUBuffer
   #pendingDual: { dabs: number[]; rect: Rect | null } = { dabs: [], rect: null }
   #tipDim: readonly [number, number] = [0, 0]
   #texBuffer: GPUBuffer
@@ -117,6 +118,7 @@ export class DocGpu implements DisplayBackend {
     this.#dualUniform = device.createBuffer({ label: 'dual stamp', size: 112, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#placeholderPlane = device.createBuffer({ label: 'stroke plane placeholder', size: 16, usage: GPUBufferUsage.STORAGE })
     this.#placeholderDual = device.createBuffer({ label: 'dual plane placeholder', size: 16, usage: GPUBufferUsage.STORAGE })
+    this.#placeholderColor = device.createBuffer({ label: 'tip colour placeholder', size: 16, usage: GPUBufferUsage.STORAGE })
     this.#texBuffer = device.createBuffer({ label: 'brush texture', size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#stampUniform = uniform('stamp', 112)
@@ -400,6 +402,7 @@ export class DocGpu implements DisplayBackend {
     this.#dualUniform.destroy()
     this.#placeholderPlane.destroy()
     this.#placeholderDual.destroy()
+    this.#placeholderColor.destroy()
   }
 
   #createSelection(width: number, height: number): GPUTexture {
@@ -738,6 +741,7 @@ export class DocGpu implements DisplayBackend {
     const dual = style.dual
     this.#dualTipDim = dual?.tip ? [dual.tip.w, dual.tip.h] : [0, 0]
     if (dual) this.#strokes.useDual()
+    if (style.tipColors) this.#strokes.useColors()
     if (dual?.tip) {
       const values = Float32Array.from(dual.tip.data, (v) => v / 255)
       if (this.#dualTipBuffer.size < values.byteLength) {
@@ -849,6 +853,7 @@ export class DocGpu implements DisplayBackend {
           { binding: 6, resource: { buffer: this.#texBuffer } },
           { binding: 7, resource: { buffer: acc } },
           { binding: 8, resource: { buffer: plane } },
+          { binding: 9, resource: { buffer: this.#strokes.color ?? this.#placeholderColor } },
         ],
       }),
     )
@@ -858,7 +863,7 @@ export class DocGpu implements DisplayBackend {
     this.markDirty(rect)
   }
 
-  addDabs(dabs: readonly number[], shapes?: readonly number[]): void {
+  addDabs(dabs: readonly number[], shapes?: readonly number[], colors?: readonly number[]): void {
     const stroke = this.#strokeStyle
     if (!stroke || dabs.length === 0) return
     const r = Math.max(stroke.size / 2, 0.5) * (stroke.tip ? 1.4143 : 1)
@@ -871,8 +876,12 @@ export class DocGpu implements DisplayBackend {
       const y = dabs[i + 1]!
       this.#pending.dabs.push(x, y)
       const k = (i / 2) * SHAPE_STRIDE
-      if (shapes) this.#pending.shapes.push(shapes[k]!, shapes[k + 1]!, shapes[k + 2]!, shapes[k + 3]!, 1 - shapes[k + 4]!, 0, 0, 0)
-      else this.#pending.shapes.push(1, 1, 0, 1, 0, 0, 0, 0)
+      const c = (i / 2) * 3
+      const tr = colors ? colors[c]! : 0
+      const tg = colors ? colors[c + 1]! : 0
+      const tb = colors ? colors[c + 2]! : 0
+      if (shapes) this.#pending.shapes.push(shapes[k]!, shapes[k + 1]!, shapes[k + 2]!, shapes[k + 3]!, 1 - shapes[k + 4]!, tr, tg, tb)
+      else this.#pending.shapes.push(1, 1, 0, 1, 0, tr, tg, tb)
       x0 = Math.min(x0, x - r)
       y0 = Math.min(y0, y - r)
       x1 = Math.max(x1, x + r)
@@ -1043,7 +1052,7 @@ export class DocGpu implements DisplayBackend {
       u.set([rect.x, rect.y, rect.w, rect.h, this.width, this.height, strokeCode(stroke)], 0)
       f[7] = stroke.opacity
       f.set(color, 8)
-      u.set([this.#selBounds ? 1 : 0, slot], 12)
+      u.set([this.#selBounds ? 1 : 0, slot, stroke.tipColors ? 1 : 0], 12)
       i32.set(this.#selRect(), 16)
       device.queue.writeBuffer(this.#bakeUniform, 0, data)
       const pass = encoder.beginComputePass({ label: 'bake' })
@@ -1062,6 +1071,7 @@ export class DocGpu implements DisplayBackend {
             { binding: 6, resource: { buffer: this.#strokes.table } },
             { binding: 7, resource: { buffer: this.#levels } },
             { binding: 8, resource: clone.createView() },
+            { binding: 9, resource: { buffer: this.#strokes.color ?? this.#placeholderColor } },
           ],
         }),
       )
@@ -1230,7 +1240,7 @@ export class DocGpu implements DisplayBackend {
     f[24] = this.#tex[2]
     f[25] = this.#tex[3]
     u[26] = this.#tex[4]
-    u[27] = (stroke.noise ? 2 : 0) | (stroke.dual ? 4 | (stroke.dual.mode << 8) : 0)
+    u[27] = (stroke.noise ? 2 : 0) | (stroke.dual ? 4 | (stroke.dual.mode << 8) : 0) | (stroke.tipColors ? 32 : 0)
     device.queue.writeBuffer(this.#stampUniform, 0, data)
     const pass = encoder.beginComputePass({ label: 'stamp' })
     pass.setPipeline(this.engine.stampPipeline)
@@ -1248,6 +1258,7 @@ export class DocGpu implements DisplayBackend {
           { binding: 6, resource: { buffer: this.#texBuffer } },
           { binding: 7, resource: { buffer: this.#strokes.acc ?? this.#placeholderPlane } },
           { binding: 8, resource: { buffer: this.#strokes.dual ?? this.#placeholderDual } },
+          { binding: 9, resource: { buffer: this.#strokes.color ?? this.#placeholderColor } },
         ],
       }),
     )
@@ -1349,6 +1360,7 @@ export class DocGpu implements DisplayBackend {
       .set('region', [origin.x, origin.y])
       .set('level', level)
     if (stroke) p.set('color', strokeColor(stroke))
+    if (stroke?.tipColors && this.#strokes.color) p.set('tipColors', 1)
     if (stroke && onMask) p.set('gray', grayOf(stroke.color))
     if (stroke?.cloneOffset) p.set('cloneD', [stroke.cloneOffset[0], stroke.cloneOffset[1]])
     if (stroke?.cloneId) p.set('cloneSlot', this.slotOf(stroke.cloneId)).set('cloneOwn', 1)
@@ -1388,6 +1400,7 @@ export class DocGpu implements DisplayBackend {
           { binding: 13, resource: this.#masks.levelTexture.createView({ dimension: '2d-array' }) },
           { binding: 14, resource: { buffer: this.#levels } },
           { binding: 15, resource: this.#filter.texture.createView() },
+          { binding: 16, resource: { buffer: this.#strokes.color ?? this.#placeholderColor } },
         ],
       }),
     )

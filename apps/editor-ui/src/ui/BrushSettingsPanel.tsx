@@ -263,8 +263,8 @@ function BrushSettingsPage() {
           </>
         ) : section === 'color' ? (
           <>
-            <div className="brush-caption" title="Per-tip color needs a color stroke buffer; this build varies the color once per stroke.">
-              <Check label="Apply Per Tip" checked={false} disabled />
+            <div className="brush-caption">
+              <Check label="Apply Per Tip" checked={b.colorPerTip} onChange={(colorPerTip) => actions.adjustBrush({ colorPerTip, colorDynamics: true })} />
             </div>
             <div className="brush-caption" aria-hidden="true">
               Foreground/Background Jitter

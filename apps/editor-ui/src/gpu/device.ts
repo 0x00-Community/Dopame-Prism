@@ -22,6 +22,8 @@ function probeColorSpace(device: GPUDevice, format: GPUTextureFormat): boolean {
   return false
 }
 
+const STAMP_STORAGE_BUFFERS = 9
+
 export class GpuEngine {
   readonly device: GPUDevice
   readonly format: GPUTextureFormat
@@ -86,8 +88,10 @@ export class GpuEngine {
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
     if (!adapter) return 'no WebGPU adapter'
     const limits = adapter.limits
+    if (limits.maxStorageBuffersPerShaderStage < STAMP_STORAGE_BUFFERS) return `the adapter allows ${limits.maxStorageBuffersPerShaderStage} storage buffers per stage; the brush stamp needs ${STAMP_STORAGE_BUFFERS}`
     const device = await adapter.requestDevice({
       requiredLimits: {
+        maxStorageBuffersPerShaderStage: Math.min(limits.maxStorageBuffersPerShaderStage, 12),
         maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
         maxBufferSize: limits.maxBufferSize,
         maxTextureDimension2D: limits.maxTextureDimension2D,

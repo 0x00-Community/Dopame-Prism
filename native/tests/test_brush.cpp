@@ -495,6 +495,29 @@ TEST(brush_dual_tip_limits_the_stroke_to_where_both_tips_paint) {
   CHECK_EQ(px(burn, 20, 32)[3], 0);
 }
 
+TEST(brush_dab_colors_paint_each_tip_in_its_own_colour) {
+  Raster r(96, 32);
+  StrokeParams p = dab(16.0f, 16.0f, 24.0f, 1.0f);
+  p.dabs = {16.0f, 16.0f, 48.0f, 16.0f, 80.0f, 16.0f};
+  p.dab_colors = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+  apply_stroke(r, p, pool());
+  CHECK_EQ(px(r, 16, 16)[0], 255);
+  CHECK_EQ(px(r, 16, 16)[1], 0);
+  CHECK_EQ(px(r, 48, 16)[1], 255);
+  CHECK_EQ(px(r, 48, 16)[0], 0);
+  CHECK_EQ(px(r, 80, 16)[2], 255);
+  Raster overlap(64, 32);
+  StrokeParams q = dab(24.0f, 16.0f, 24.0f, 1.0f);
+  q.dabs = {24.0f, 16.0f, 36.0f, 16.0f};
+  q.dab_colors = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+  q.flow = 0.5f;
+  apply_stroke(overlap, q, pool());
+  const auto mid = px(overlap, 30, 16);
+  CHECK(mid[2] > mid[0]);
+  CHECK(mid[0] > 0);
+  CHECK_EQ(px(overlap, 14, 16)[2], 0);
+}
+
 TEST(brush_noise_roughens_soft_edges_only) {
   auto soft = [](bool noise) {
     Raster r(64, 64);

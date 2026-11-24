@@ -95,11 +95,15 @@ function draw(ctx: CanvasRenderingContext2D, b: BrushSettings, w: number, h: num
     dabs.push(...placed)
     if (shaper) shapes.push(...shaper.apply(placed, scatter ? scatter.recent : path.recent))
   }
-  const [cr, cg, cb] = b.colorDynamics ? jitterColor(fg, bg, b, seeded(3)) : fg
+  const strokeColor = b.colorDynamics ? jitterColor(fg, bg, b, seeded(3)) : fg
+  const perTip = b.colorDynamics && b.colorPerTip
+  const tipRandom = seeded(3)
   const r = size / 2
   const sampled = b.tip ? tipOf(b.tip) : undefined
-  const stamp = sampled ? tintedTip(sampled, cr, cg, cb) : null
+  const strokeStamp = sampled ? tintedTip(sampled, strokeColor[0], strokeColor[1], strokeColor[2]) : null
   for (let i = 0; i + 1 < dabs.length; i += 2) {
+    const [cr, cg, cb] = perTip ? jitterColor(fg, bg, b, tipRandom) : strokeColor
+    const stamp = sampled ? (perTip ? tintedTip(sampled, cr, cg, cb) : strokeStamp) : null
     const k = (i / 2) * SHAPE_STRIDE
     const sh = shaper ? shapes.slice(k, k + SHAPE_STRIDE) : [1, 1, 0, 1, 1]
     const rr = Math.max(0.3, r * sh[0]!)

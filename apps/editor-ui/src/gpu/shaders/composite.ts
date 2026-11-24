@@ -51,8 +51,18 @@ ${LEVELS_STRUCT}
 @group(0) @binding(13) var maskLevels: texture_2d_array<f32>;
 @group(0) @binding(14) var<uniform> Lv: Levels;
 @group(0) @binding(15) var filtered: texture_2d<f32>;
+@group(0) @binding(16) var<storage, read> tipColor: array<f32>;
 
 ${LEVEL_LOOKUP}
+
+fn strokeColorAt(q: vec2<i32>) -> vec3<f32> {
+  if (P.tipColors == 0u) { return P.color.rgb; }
+  let base = q * i32(1u << P.level);
+  let page = strokeTable[tileIndex(base, P.canvas.x)];
+  if (page == 0u) { return P.color.rgb; }
+  let i = strokeIndex(page - 1u, base) * 3u;
+  return vec3<f32>(tipColor[i], tipColor[i + 1u], tipColor[i + 2u]);
+}
 
 fn scaleN() -> i32 {
   return i32(1u << P.level);
@@ -276,7 +286,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       src = toneStroke(src, s, P.tool, u32(P.color.r));
     } else if (i == P.activeIndex && P.tool != 0u && P.editMask == 0u) {
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
-      src = applyStroke(src, s, P.tool, P.color.rgb);
+      src = applyStroke(src, s, P.tool, strokeColorAt(q));
     }
     if (i == P.activeIndex && P.adjKind != 0u && src.a > 0.0) {
       let k = selAtL(q);

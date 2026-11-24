@@ -96,11 +96,13 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
   const texture = tipTools ? brushTexture(store.state.patterns, base) : undefined
   const tip = active === 'smudge' || (base.roundness >= 1 && !sampled) ? {} : { angle: base.angle, roundness: base.roundness }
   const dualOn = tipTools && base.dualBrush
+  const perTip = jitter && base.colorPerTip && (active === 'brush' || active === 'pencil')
+  const tipColors: number[] = []
   const dualTip = dualOn && base.dualTip ? tipOf(base.dualTip) : undefined
   const dualStyle = dualOn
     ? { dual: { size: base.dualSize, hardness: 1, mode: dualModeIndex(base.dualMode), ...(dualTip ? { tip: { w: dualTip.w, h: dualTip.h, data: dualTip.data } } : {}) } }
     : {}
-  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(sampled ? { tip: { w: sampled.w, h: sampled.h, data: sampled.data } } : {}), ...(texture ? { texture } : {}), ...(tipTools && base.noise ? { noise: true } : {}), ...(cloneOffset ? { cloneOffset } : {}), ...(cloneTransform ? { cloneTransform } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}), ...dualStyle } as const
+  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(sampled ? { tip: { w: sampled.w, h: sampled.h, data: sampled.data } } : {}), ...(texture ? { texture } : {}), ...(tipTools && base.noise ? { noise: true } : {}), ...(cloneOffset ? { cloneOffset } : {}), ...(cloneTransform ? { cloneTransform } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}), ...dualStyle, ...(perTip ? { tipColors: true } : {}) } as const
   const shaper = active !== 'smudge' && hasDynamics(base) ? new DabShaper(base, Math.random, settings.size) : null
   const sizeAt = shaper && !base.scattering ? shaper.sizeScale.bind(shaper) : null
   const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing, sizeAt)
@@ -156,12 +158,22 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
     if (added.length) lastDab = performance.now()
     const placed = scatter ? scatter.apply(added, path.recent) : added
     const shapes = shaper ? shaper.apply(placed, scatter ? scatter.recent : path.recent) : undefined
+    const repeat = mirror ? mirror.copies.length : 1
+    const colors: number[] = []
+    if (perTip) {
+      for (let i = 0; i + 1 < placed.length; i += 2) {
+        const c = inMode(jitterColor(store.state.fg, store.state.bg, base))
+        for (let k = 0; k < repeat; k++) colors.push(c[0], c[1], c[2])
+      }
+      tipColors.push(...colors)
+    }
+    const unit = perTip ? colors.map((v) => v / 255) : undefined
     if (!mirror) {
-      d.display.addDabs(placed, shapes)
+      d.display.addDabs(placed, shapes, unit)
       return
     }
     const copies = mirror.apply(placed, shapes)
-    d.display.addDabs(copies.dabs, copies.shapes)
+    d.display.addDabs(copies.dabs, copies.shapes, unit)
   }
   const feed = (samples: readonly PointerEvent[]) => {
     for (const s of samples) {
@@ -242,7 +254,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
         actions.commitPatternStroke(d, layerId, { color: fg, size, hardness, ...tip, opacity: opacityArg, flow, clip, dabs, ...shapes })
         return
       }
-      const stroke = { tool, color: fg, size, hardness, ...tip, opacity: opacityArg, flow, clip, dabs, ...shapes, ...source, ...toneArgs }
+      const stroke = { tool, color: fg, size, hardness, ...tip, opacity: opacityArg, flow, clip, dabs, ...shapes, ...source, ...toneArgs, ...(perTip ? { dab_colors: tipColors } : {}) }
       const tipBytes = sampled?.data.length ?? 0
       const tipArg = sampled ? { tip: { w: sampled.w, h: sampled.h, binary_index: 0, offset: 0 } } : {}
       const texArg = texture

@@ -93,7 +93,7 @@ export interface DisplayBackend {
 
   beginStroke(style: StrokeStyle): void
   recolorStroke(color: readonly [number, number, number]): void
-  addDabs(dabs: readonly number[], shapes?: readonly number[]): void
+  addDabs(dabs: readonly number[], shapes?: readonly number[], colors?: readonly number[]): void
   addDualDabs(dabs: readonly number[]): void
   endStroke(): Promise<Rect | null>
 

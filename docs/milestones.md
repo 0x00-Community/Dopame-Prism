@@ -88,6 +88,8 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 
 未做：瓦片 TIFF、平面分离、CMYK / Lab TIFF、多页（只读第一页）、Photoshop 图层（TIFF 里的 Photoshop 块）。
 
+**里程碑 252：颜色动态“应用每笔尖”**：画笔设置 ▸ 颜色动态的“应用每笔尖”原来是灰的（颜色每一笔只抖动一次）。现在可用并默认打开（同 Photoshop）：画笔与铅笔的每个笔点各自按前景 / 背景、色相、饱和度、亮度抖动取色，笔点之间按“后盖前”混色，对称副本与源笔点同色。Worker：`stroke.apply` 的 `dab_colors`（`protocol.md`），瓦片内多一个颜色行缓冲（`native.md` §6.67），新测试 `brush_dab_colors_paint_each_tip_in_its_own_colour`；GPU：形状条目带颜色、笔迹颜色平面、合成与烘焙按像素取色；设备按适配器申请每阶段存储缓冲上限。截图核对：红色前景、色相抖动 100 %，开启时一笔里每个圆点颜色不同，关闭时整笔同一颜色；预览与提交 golden 差 0–1；画笔设置底部预览同样逐点变色。
+
 **里程碑 259：文件 ▸ 存储副本（TIFF / BMP 写出，BMP 打开）**：Photoshop 的“存储副本…”（⌥⌘S）：格式 Photoshop / BMP / GIF / JPEG / PNG / TIFF，JPEG 有品质，PNG / JPEG / TIFF 可选嵌入颜色配置文件；存副本不改当前文档的“已存储”状态，默认文件名加 “copy”。Worker `document.export` 新格式：`tiff`（基线 TIFF，小端、单条带、不压缩 RGBA，ExtraSamples = 非预乘 alpha，72 ppi，可带 ICC 标签 34675）与 `bmp`（24 位 BGR、行按 4 字节对齐、自下而上，铺白底）。图像编解码器识别 BMP（`BM` 文件头，stb_image 解码），文件 ▸ 打开 可以打开 BMP。
 
 | 验证 | 结果 |
