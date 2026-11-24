@@ -496,6 +496,26 @@ function useFolded(id: string): boolean {
   return !!folded[id]
 }
 
+const SIZE_KEY = 'dopame.panels.size'
+
+function loadSizes(): Record<string, number> {
+  try {
+    return JSON.parse(globalThis.localStorage?.getItem(SIZE_KEY) ?? '{}') as Record<string, number>
+  } catch {
+    return {}
+  }
+}
+
+const sizes = loadSizes()
+
+function saveSizes(): void {
+  try {
+    globalThis.localStorage?.setItem(SIZE_KEY, JSON.stringify(sizes))
+  } catch {
+    return
+  }
+}
+
 const PANEL_KEYS: Readonly<Record<string, string>> = { brushSettings: 'brush' }
 
 export function Panel({
@@ -514,7 +534,29 @@ export function Panel({
   const active = useApp((s) => Math.min(s.tabs[id] ?? 0, tabs.length - 1))
   const collapsed = useFolded(id)
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
+  const [height, setHeight] = useState<number | undefined>(sizes[id])
+  const section = useRef<HTMLElement>(null)
   const page = pages[active]
+  const resize = (e: React.PointerEvent) => {
+    if (e.button !== 0 || !section.current) return
+    e.preventDefault()
+    const y0 = e.clientY
+    const h0 = section.current.getBoundingClientRect().height
+    dragSession(
+      (ev) => setHeight(Math.round(Math.min(window.innerHeight * 0.8, Math.max(60, h0 + ev.clientY - y0)))),
+      () =>
+        setHeight((h) => {
+          if (h !== undefined) sizes[id] = h
+          saveSizes()
+          return h
+        }),
+    )
+  }
+  const resetSize = () => {
+    delete sizes[id]
+    saveSizes()
+    setHeight(undefined)
+  }
   const toggle = () => setFolded(id, !collapsed)
   const close = () => store.set((s) => ({ panels: { ...s.panels, [PANEL_KEYS[id] ?? id]: false } }))
   const items: MenuEntry[] = [
@@ -523,7 +565,13 @@ export function Panel({
     { label: 'Close', run: close },
   ]
   return (
-    <section className={(grow ? 'panel grow' : 'panel') + (collapsed ? ' collapsed' : '')} data-panel={id} data-tab={tabs[active]}>
+    <section
+      ref={section}
+      className={(grow ? 'panel grow' : 'panel') + (collapsed ? ' collapsed' : '') + (height && !collapsed ? ' sized' : '')}
+      style={height && !collapsed ? { height } : undefined}
+      data-panel={id}
+      data-tab={tabs[active]}
+    >
       <header className="panel-tabs" onDoubleClick={(e) => e.target === e.currentTarget && toggle()}>
         {tabs.map((t, i) => (
           <span
@@ -554,6 +602,7 @@ export function Panel({
         </span>
       </header>
       {collapsed ? null : <div className="panel-body">{page ?? <div className="empty">{tabs[active]}: not available yet</div>}</div>}
+      {collapsed ? null : <div className="panel-resize" title="Drag to resize; double-click to reset" onPointerDown={resize} onDoubleClick={resetSize} />}
       {menuAt ? <PopupMenu items={items} x={menuAt.x} y={menuAt.y} close={() => setMenuAt(null)} /> : null}
     </section>
   )
