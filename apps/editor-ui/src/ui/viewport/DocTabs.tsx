@@ -12,7 +12,7 @@ type Doc = AppState['docs'][number]
 
 function title(d: Doc): string {
   const depth = bitDepth(d.snapshot.color)
-  const mode = d.quickMask ? `Quick Mask/${depth}` : d.maskTarget ? `Layer Mask/${depth}` : `${d.snapshot.color_mode === 'gray' ? 'Gray' : 'RGB'}/${depth}${profileMark(d.snapshot.color?.profile)}`
+  const mode = d.quickMask ? `Quick Mask/${depth}` : d.overlayChannel ? `${d.overlayChannel.name}/${depth}` : d.maskTarget ? `Layer Mask/${depth}` : `${d.snapshot.color_mode === 'gray' ? 'Gray' : 'RGB'}/${depth}${profileMark(d.snapshot.color?.profile)}`
   return `${d.snapshot.name} @ ${Math.round(d.view.zoom * 100)}% (${d.activeLayer?.name ?? '—'}, ${mode})`
 }
 

@@ -21,7 +21,7 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
     store.set({ status })
     return null
   }
-  if (doc.channelTarget) return guard.mask ? refuse('This command does not work in Quick Mask mode yet.') : layer
+  if (doc.channelTarget) return guard.mask ? refuse(doc.quickMask ? 'This command does not work in Quick Mask mode yet.' : 'This command does not work on an alpha channel yet.') : layer
   if (guard.group && isGroup(layer) && !doc.maskTarget) return refuse(`Could not ${guard.group} because the target layer is a group.`)
   if (guard.group && isAdjustment(layer) && !doc.maskTarget) return refuse(`Could not ${guard.group} because the target layer is an adjustment layer.`)
   if (guard.hidden && !layer.visible) return refuse(`Could not ${guard.hidden} because the target layer is hidden.`)

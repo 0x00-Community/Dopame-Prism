@@ -105,6 +105,8 @@ export {
   loadSelection,
   renameChannel,
   deleteChannel,
+  newChannel,
+  duplicateChannel,
   invertSelection,
   featherSelection,
   translateSelection,

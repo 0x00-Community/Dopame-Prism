@@ -1,6 +1,6 @@
 import { store, type SelectionMode } from '../store.ts'
 import { recordStep } from '../macroStore.ts'
-import { op, type OpArgs, type OpName, type SelectionShape } from '../ops.ts'
+import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from '../ops.ts'
 import type { Rgb } from '../types.ts'
 import { viewport, lockBlocks, guarded, channelArg, backgroundFill } from './internal.ts'
 import { guardLayer } from './guard.ts'
@@ -154,6 +154,25 @@ export function renameChannel(channel: string, name: string): void {
   const old = doc?.channels.find((c) => c.id === channel)
   if (!doc || !old || !name || old.name === name) return
   void selectionOp('Channel Properties', 'channel.rename', { channel_id: channel, name })
+}
+
+function addChannel(label: string, operation: EditOp): void {
+  const doc = store.doc
+  if (!doc) return
+  const before = new Set(doc.channels.map((c) => c.id))
+  void guarded(() => doc.commit(label, [operation])).then(() => {
+    const made = doc.channels.find((c) => !before.has(c.id) && !c.quick_mask)
+    if (made) doc.setChannelTarget(made.id)
+    viewport.invalidate()
+  })
+}
+
+export function newChannel(): void {
+  addChannel('New Channel', op('channel.create', '', {}))
+}
+
+export function duplicateChannel(channel: string): void {
+  addChannel('Duplicate Channel', op('channel.duplicate', '', { channel_id: channel }))
 }
 
 export function deleteChannel(channel: string): void {

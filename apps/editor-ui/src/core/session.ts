@@ -105,7 +105,7 @@ export class DocumentSession {
           kind !== 'mask'
             ? await this.#readPixels(layerId, rect, level)
             : layerId === QUICK_MASK_LAYER
-              ? await call<{ rect: Rect }>('channel.read', { document_id: this.id, channel_id: 'Q', rect, level })
+              ? await call<{ rect: Rect }>('channel.read', { document_id: this.id, channel_id: this.channelTarget ?? 'Q', rect, level })
               : await call<{ rect: Rect }>('mask.read', { document_id: this.id, layer_id: layerId, rect, level })
         const got = reply.result.rect
         return got.w === rect.w && got.h === rect.h ? reply.bin : null
@@ -342,6 +342,7 @@ export class DocumentSession {
   setActive(id: string, mask = false): void {
     const node = this.snapshot.nodes.find((n) => n.id === id)
     if (!node) return
+    if (this.#activeChannel) this.setChannelTarget(null)
     this.maskTarget = (mask || (!!node && isAdjustment(node))) && !!node?.mask
     this.activeLayerId = id
     this.selectedIds = new Set([id])
@@ -397,7 +398,7 @@ export class DocumentSession {
     for (const id of this.#effects) if (!effects.has(id)) this.display.release(id)
     this.#effects = effects
     if (this.snapshot.color_mode === 'gray') program.push({ id: GRAY_MODE_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: GRAYSCALE_MIXER })
-    const quick = this.quickMask
+    const quick = this.overlayChannel
     if (quick) program.push({ id: QUICK_MASK_LAYER, visible: true, opacity: 0.5, mode: 0, mask: 1, maskValue: quick.default, op: 'quickmask' })
     else if (this.#quickShown) this.display.release(QUICK_MASK_LAYER)
     this.#quickShown = !!quick
@@ -415,8 +416,30 @@ export class DocumentSession {
     return this.channels.find((c) => c.quick_mask) ?? null
   }
 
+  #activeChannel: string | null = null
+
+  get overlayChannel(): ChannelInfo | null {
+    return this.quickMask ?? this.channels.find((c) => c.id === this.#activeChannel) ?? null
+  }
+
   get channelTarget(): string | null {
-    return this.quickMask?.id ?? null
+    return this.overlayChannel?.id ?? null
+  }
+
+  setChannelTarget(id: string | null): void {
+    if (this.quickMask || this.#activeChannel === id) return
+    this.#activeChannel = id
+    this.maskTarget = false
+    this.#layerMaskGen.delete(QUICK_MASK_LAYER)
+    this.display.release(QUICK_MASK_LAYER)
+    this.#quickShown = false
+    this.#pushLayers()
+    this.changed()
+    void this.#readLayerMasks(this.snapshot, [], null).then((masks) => {
+      this.#setLayerMasks(masks)
+      this.#pushLayers()
+      this.changed()
+    })
   }
 
   get canReselect(): boolean {
@@ -664,7 +687,7 @@ export class DocumentSession {
       }
       out.push({ layer: node.id, rect: region, bytes, generation: shown.generation, value: shown.default })
     }
-    const quick = snapshot.channels?.find((c) => c.quick_mask)
+    const quick = snapshot.channels?.find((c) => c.quick_mask) ?? snapshot.channels?.find((c) => c.id === this.#activeChannel)
     const knownQuick = this.#layerMaskGen.get(QUICK_MASK_LAYER)
     if (!quick) {
       if (knownQuick !== undefined) out.push({ layer: QUICK_MASK_LAYER, rect: full, bytes: null, generation: -1, value: 255 })

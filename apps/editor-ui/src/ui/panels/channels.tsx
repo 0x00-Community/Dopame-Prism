@@ -7,7 +7,6 @@ import { LayerThumb } from './thumb.tsx'
 
 export function ChannelsPage() {
   const doc = useDoc()
-  const [picked, setPicked] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const revision = doc?.snapshot.revision
   useEffect(() => {
@@ -16,10 +15,10 @@ export function ChannelsPage() {
   if (!doc) return <div className="empty">No document</div>
   const alphas = doc.channels.filter((c) => !c.quick_mask)
   const quick = doc.quickMask
-  const chosen = alphas.find((c) => c.id === picked) ?? null
+  const chosen = alphas.find((c) => c.id === doc.channelTarget) ?? null
   const colors = doc.colorThumbs
   const color = (key: string, name: string, keys: string, thumb: Thumb | undefined) => (
-    <div key={key} className={['channel-row', !chosen && !quick ? 'active' : ''].join(' ')} onPointerDown={() => setPicked(null)}>
+    <div key={key} className={['channel-row', !chosen && !quick ? 'active' : ''].join(' ')} onPointerDown={() => doc.setChannelTarget(null)}>
       <span className="layer-eye">
         <Icon name="eye" size={14} />
       </span>
@@ -54,11 +53,11 @@ export function ChannelsPage() {
                 actions.loadSelection(ch.id, mode(e))
                 return
               }
-              setPicked(ch.id)
+              doc.setChannelTarget(ch.id)
             }}
             onDoubleClick={() => setEditing(ch.id)}
           >
-            <span className="layer-eye off">
+            <span className={chosen?.id === ch.id ? 'layer-eye' : 'layer-eye off'}>
               <Icon name="eye" size={14} />
             </span>
             <span className="channel-thumb" title="Cmd-click: load the channel as a selection">
@@ -107,7 +106,17 @@ export function ChannelsPage() {
         <span className={doc.selection && !quick ? '' : 'disabled'} title="Save selection as channel" onClick={() => doc.selection && !quick && actions.saveSelection({ name: '' })}>
           <Icon name="mask" size={15} />
         </span>
-        <span className="disabled" title="Create new channel (not available yet)">
+        <span
+          className={quick ? 'disabled' : ''}
+          role="button"
+          aria-label="Create new channel"
+          title="Create new channel (⌥-click: duplicate the current channel)"
+          onClick={(e) => {
+            if (quick) return
+            if (e.altKey && chosen) actions.duplicateChannel(chosen.id)
+            else actions.newChannel()
+          }}
+        >
           <Icon name="plus" size={15} />
         </span>
         <span
@@ -116,7 +125,7 @@ export function ChannelsPage() {
           onClick={() => {
             if (!chosen) return
             actions.deleteChannel(chosen.id)
-            setPicked(null)
+            doc.setChannelTarget(null)
           }}
         >
           <Icon name="trash" size={15} />

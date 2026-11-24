@@ -95,6 +95,28 @@ void op_channel_save(OpContext &c, const Json &args) {
   add_channel_rect(c, ch.id, canvas_of(c.state));
 }
 
+void op_channel_create(OpContext &c, const Json &args) {
+  const std::string fill = get_string_or(args, "fill", "black");
+  if (fill != "black" && fill != "white") {
+    fail(StatusCode::InvalidArgument, "fill must be black or white");
+  }
+  AlphaChannel ch;
+  ch.id = new_channel_id(c.state);
+  ch.name = has_field(args, "name") ? get_string(args, "name") : default_channel_name(c.state);
+  ch.mask = LayerMask(std::make_shared<const Mask>(c.state.width, c.state.height), fill == "white" ? 255 : 0, true, 0);
+  add_channel_rect(c, ch.id, canvas_of(c.state));
+  c.state.channels.push_back(std::move(ch));
+}
+
+void op_channel_duplicate(OpContext &c, const Json &args) {
+  const std::size_t idx = channel_index(c, args);
+  AlphaChannel ch = c.state.channels[idx];
+  ch.id = new_channel_id(c.state);
+  ch.name = has_field(args, "name") ? get_string(args, "name") : c.state.channels[idx].name + " copy";
+  add_channel_rect(c, ch.id, canvas_of(c.state));
+  c.state.channels.insert(c.state.channels.begin() + static_cast<std::ptrdiff_t>(idx) + 1, std::move(ch));
+}
+
 void op_selection_load(OpContext &c, const Json &args) {
   refuse_in_quick_mask(c);
   const AlphaChannel &ch = c.state.channels[channel_index(c, args)];
@@ -162,6 +184,9 @@ void add_channel_ops(OpTable &table) {
       table.end(),
       {
           {"channel.save", [](OpContext &c, const Json &, const Json &args) { op_channel_save(c, args); }, false},
+          {"channel.create", [](OpContext &c, const Json &, const Json &args) { op_channel_create(c, args); }, false},
+          {"channel.duplicate", [](OpContext &c, const Json &, const Json &args) { op_channel_duplicate(c, args); },
+           false},
           {"channel.delete", [](OpContext &c, const Json &, const Json &args) { op_channel_delete(c, args); }, false},
           {"channel.rename", [](OpContext &c, const Json &, const Json &args) { op_channel_rename(c, args); }, false},
           {"selection.load", [](OpContext &c, const Json &, const Json &args) { op_selection_load(c, args); }, false},

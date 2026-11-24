@@ -194,6 +194,8 @@ export interface OpArgs {
   'channel.save': { readonly name?: string; readonly channel_id?: string; readonly mode?: SelectionMode }
   'channel.rename': { readonly channel_id: string; readonly name: string }
   'channel.delete': { readonly channel_id: string }
+  'channel.create': { readonly name?: string; readonly fill?: 'black' | 'white' }
+  'channel.duplicate': { readonly channel_id: string; readonly name?: string }
   'quickmask.enter': Empty
   'quickmask.exit': Empty
   'path.set': { readonly path_id?: string; readonly name?: string; readonly subpaths: readonly Subpath[] }
@@ -484,6 +486,8 @@ const OP_TABLE: Record<OpName, true> = {
   'channel.save': true,
   'channel.rename': true,
   'channel.delete': true,
+  'channel.create': true,
+  'channel.duplicate': true,
   'quickmask.enter': true,
   'quickmask.exit': true,
   'path.set': true,

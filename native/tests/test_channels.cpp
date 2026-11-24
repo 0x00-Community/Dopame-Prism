@@ -228,3 +228,34 @@ TEST(channels_follow_canvas_and_image_size) {
   REQUIRE(ch.size() == static_cast<std::size_t>(160 * 128));
   CHECK_EQ(count(ch, 255), static_cast<std::size_t>(32 * 32));
 }
+
+TEST(channels_create_duplicate_and_paint_an_alpha_channel) {
+  Env env;
+  Json snap = env.create(64, 48);
+  Doc d{env, snap["document_id"]};
+  d.layer = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("channel.create", {{"name", "Spot"}})}).ok());
+  Json chs = d.snapshot()["channels"];
+  REQUIRE(chs.size() == 1);
+  const std::string id = chs[0]["id"];
+  CHECK_EQ(chs[0]["name"].get<std::string>(), std::string("Spot"));
+  CHECK_EQ(count(d.channel(id), 0), static_cast<std::size_t>(64 * 48));
+  REQUIRE(d.commit({op("fill.apply",
+                       {{"channel", "alpha"},
+                        {"channel_id", id},
+                        {"color", {255, 255, 255, 255}},
+                        {"rect", {{"x", 0}, {"y", 0}, {"w", 16}, {"h", 48}}}},
+                       d.layer)})
+              .ok());
+  CHECK_EQ(count(d.channel(id), 255), static_cast<std::size_t>(16 * 48));
+  REQUIRE(d.commit({op("channel.duplicate", {{"channel_id", id}})}).ok());
+  chs = d.snapshot()["channels"];
+  REQUIRE(chs.size() == 2);
+  CHECK_EQ(chs[1]["name"].get<std::string>(), std::string("Spot copy"));
+  CHECK(d.channel(chs[1]["id"]) == d.channel(id));
+  REQUIRE(d.commit({op("channel.create", {{"fill", "white"}})}).ok());
+  CHECK_EQ(count(d.channel(d.snapshot()["channels"][2]["id"]), 255), static_cast<std::size_t>(64 * 48));
+  CHECK_EQ(d.commit({op("channel.create", {{"fill", "grey"}})}).code(), kInvalid);
+  REQUIRE(d.undo().ok());
+  CHECK_EQ(d.snapshot()["channels"].size(), static_cast<std::size_t>(2));
+}
