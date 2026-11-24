@@ -5,7 +5,7 @@ import type { LockName } from '../../../core/types.ts'
 import { store } from '../../../core/store.ts'
 import { tipOf } from '../../../core/brushTips.ts'
 import { brushTexture } from '../../../tools/brushTexture.ts'
-import { grayOf } from '../../../core/color.ts'
+import { grayOf, nearestPaletteColor } from '../../../core/color.ts'
 import { jitterColor } from '../../../tools/colorDynamics.ts'
 import { DabPath, DabShaper, ScatterDabs, hasDynamics, penOf } from '../../../tools/dabs.ts'
 import { samplesOf, toDoc, type Gesture } from '../input.ts'
@@ -65,7 +65,8 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   const jitter = base.colorDynamics && !onMask && !toning && active !== 'eraser' && active !== 'historyBrush' && active !== 'cloneStamp' && active !== 'healing' && active !== 'spotHealing'
   const paintsBg = active === 'eraser' && !onMask && (actions.backgroundFill(d, layerId) !== null || effectiveLocks(d.layers, layerId).transparent)
   const picked = (onMask && active === 'eraser') || paintsBg ? store.state.bg : jitter ? jitterColor(store.state.fg, store.state.bg, base) : store.state.fg
-  const fg: readonly [number, number, number] = d.snapshot.color_mode === 'gray' && !onMask ? grayOf(picked) : picked
+  const fg: readonly [number, number, number] =
+    d.snapshot.color_mode === 'gray' && !onMask ? grayOf(picked) : d.snapshot.color_mode === 'indexed' && !onMask && d.snapshot.palette?.length ? nearestPaletteColor(picked, d.snapshot.palette) : picked
   let cloneOffset: readonly [number, number] | undefined
   const history = active === 'historyBrush' ? d.historySourceId(layerId) : null
   if (history) cloneOffset = [0, 0]

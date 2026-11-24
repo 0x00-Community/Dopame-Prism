@@ -102,6 +102,23 @@ export function webSafe(c: Rgb): Rgb {
   return [Math.round(c[0] / 51) * 51, Math.round(c[1] / 51) * 51, Math.round(c[2] / 51) * 51]
 }
 
+export function nearestPaletteColor(c: readonly [number, number, number], palette: readonly (readonly [number, number, number])[]): [number, number, number] {
+  let best = palette[0] ?? c
+  let dist = Infinity
+  for (const p of palette) {
+    const d = 2 * (c[0] - p[0]) ** 2 + 4 * (c[1] - p[1]) ** 2 + 3 * (c[2] - p[2]) ** 2
+    if (d < dist) {
+      dist = d
+      best = p
+    }
+  }
+  return [best[0], best[1], best[2]]
+}
+
+export function modeLabel(mode: 'rgb' | 'gray' | 'indexed' | undefined): string {
+  return mode === 'gray' ? 'Gray' : mode === 'indexed' ? 'Index' : 'RGB'
+}
+
 export function grayOf(c: readonly [number, number, number]): [number, number, number] {
   const v = Math.floor((30 * c[0] + 59 * c[1] + 11 * c[2] + 50) / 100)
   return [v, v, v]

@@ -8,6 +8,7 @@
 #include "editor/layer_mask.hpp"
 #include "editor/layer_style.hpp"
 #include "editor/overflow.hpp"
+#include "editor/palette.hpp"
 #include "editor/path.hpp"
 #include "editor/selection.hpp"
 #include "editor/shape.hpp"
@@ -114,6 +115,8 @@ struct DocState {
   Guides guides;
   int depth = 8;
   bool gray = false;
+  std::vector<PaletteColor> palette;
+  PaletteLut palette_lut;
 };
 
 inline std::string channel_key(const std::string &id) { return "#" + id; }
@@ -182,6 +185,7 @@ struct TileChange {
 };
 
 int find_layer(const DocState &state, const std::string &id);
+Json palette_json(const DocState &state);
 bool canvas_changed(const DocState &from, const DocState &to);
 bool profile_changed(const DocState &from, const DocState &to);
 Json profile_json(const ColorProfile *profile);

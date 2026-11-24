@@ -282,7 +282,8 @@ export interface Snapshot {
   readonly global_light?: { readonly angle: number; readonly altitude: number }
   readonly annotations?: { readonly notes?: readonly DocNote[]; readonly counts?: readonly CountGroup[] }
   readonly guides?: Guides
-  readonly color_mode?: 'rgb' | 'gray'
+  readonly color_mode?: 'rgb' | 'gray' | 'indexed'
+  readonly palette?: readonly (readonly [number, number, number])[]
 }
 
 export interface LayerCompState {

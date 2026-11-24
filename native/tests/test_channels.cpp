@@ -614,3 +614,31 @@ TEST(history_keeps_only_the_configured_number_of_states) {
   CHECK_EQ(env.call("history.configure", {{"limit", 0}}).ok(), false);
   REQUIRE(env.call("history.configure", {{"limit", 50}}).ok());
 }
+
+TEST(indexed_color_quantizes_layers_and_keeps_later_edits_on_the_palette) {
+  Env env;
+  Json snap = env.create(16, 16);
+  Doc d{env, snap["document_id"]};
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("fill.apply", {{"color", {90, 170, 30, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 8}, {"h", 16}}}}, bg)}).ok());
+  CHECK_EQ(d.commit({op("image.mode", {{"color", "indexed"}, {"palette", "exact"}, {"colors", 1}})}).code(), kInvalid);
+  REQUIRE(d.commit({op("image.mode", {{"color", "indexed"}, {"palette", "uniform"}, {"colors", 8}, {"dither", "none"}})}).ok());
+  Json s = d.snapshot();
+  CHECK_EQ(s["color_mode"].get<std::string>(), std::string("indexed"));
+  CHECK_EQ(s["palette"].size(), static_cast<std::size_t>(8));
+  Bytes px = env.read_layer(d.id, bg);
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    CHECK(px[i] == 0 || px[i] == 255);
+  }
+  REQUIRE(d.commit({op("fill.apply", {{"color", {100, 150, 200, 255}}, {"rect", {{"x", 8}, {"y", 0}, {"w", 8}, {"h", 8}}}}, bg)}).ok());
+  px = env.read_layer(d.id, bg);
+  const std::size_t o = (2 * 16 + 10) * 4;
+  CHECK_EQ(+px[o], 0);
+  CHECK_EQ(+px[o + 1], 255);
+  CHECK_EQ(+px[o + 2], 255);
+  CHECK_EQ(d.commit({op("image.mode", {{"depth", 16}})}).code(), kInvalid);
+  REQUIRE(d.commit({op("image.mode", {{"color", "rgb"}})}).ok());
+  CHECK_EQ(d.snapshot()["color_mode"].get<std::string>(), std::string("rgb"));
+  REQUIRE(d.undo().ok());
+  CHECK_EQ(d.snapshot()["palette"].size(), static_cast<std::size_t>(8));
+}

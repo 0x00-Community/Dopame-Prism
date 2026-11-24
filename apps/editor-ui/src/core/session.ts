@@ -475,7 +475,7 @@ export class DocumentSession {
   }
 
   get colorChannel(): ColorChannel | null {
-    if (this.quickMask || this.snapshot.color_mode === 'gray') return null
+    if (this.quickMask || this.snapshot.color_mode === 'gray' || this.snapshot.color_mode === 'indexed') return null
     return COLOR_CHANNELS.find((c) => c === this.#activeChannel) ?? null
   }
 

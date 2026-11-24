@@ -49,8 +49,8 @@ export function ChannelsPage() {
   return (
     <>
       <div className="channels-list">
-        {doc.snapshot.color_mode === 'gray' ? (
-          color(null, 'Gray', '⌘2', colors?.rgb)
+        {doc.snapshot.color_mode === 'gray' || doc.snapshot.color_mode === 'indexed' ? (
+          color(null, doc.snapshot.color_mode === 'gray' ? 'Gray' : 'Index', '⌘2', colors?.rgb)
         ) : (
           <>
             {color(null, 'RGB', '⌘2', colors?.rgb)}

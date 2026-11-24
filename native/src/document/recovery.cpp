@@ -48,6 +48,7 @@ struct Replay {
   Json comps = Json::array();
   Json annotations = Json::object();
   Json light = Json::object();
+  Json palette = Json::array();
   Json guides = Json::object();
   int depth = 8;
   bool gray = false;
@@ -112,6 +113,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.guides = snap.value("guides", Json::object());
         r.depth = snap.value("bit_depth", 8);
         r.gray = snap.value("color_mode", std::string("rgb")) == "gray";
+        r.palette = snap.value("palette", Json::array());
         r.profile = nullptr;
         r.layers.clear();
         r.masks.clear();
@@ -180,6 +182,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
       }
       if (rec.contains("color_mode")) {
         r.gray = rec.at("color_mode").get<std::string>() == "gray";
+        r.palette = rec.value("palette", Json::array());
       }
       std::map<std::string, TileMap> kept;
       std::map<std::string, MaskReplay> kept_masks;
@@ -328,6 +331,15 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   state.guides = parse_guides(r.guides);
   state.depth = r.depth == 16 ? 16 : 8;
   state.gray = r.gray;
+  for (const Json &p : r.palette) {
+    if (p.is_array() && p.size() == 3) {
+      state.palette.push_back({p[0].get<std::uint8_t>(), p[1].get<std::uint8_t>(), p[2].get<std::uint8_t>()});
+    }
+  }
+  if (!state.palette.empty()) {
+    ThreadPool pool(2);
+    state.palette_lut = palette_lut(state.palette, pool);
+  }
   auto load_tiles = [&](const std::string &key, Raster &raster) {
     if (auto it = r.layers.find(key); it != r.layers.end()) {
       for (const auto &kv : it->second) {

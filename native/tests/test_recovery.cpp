@@ -1020,3 +1020,30 @@ TEST(recovery_restores_vector_masks) {
   }
   CHECK_EQ(real_paths, 0);
 }
+
+TEST(recovery_keeps_an_indexed_palette) {
+  Env env;
+  Json snap = env.create(32, 32);
+  std::string doc = snap["document_id"];
+  REQUIRE(env.commit(doc, 0, {{{"op", "image.mode"}, {"args", {{"color", "indexed"}, {"palette", "web"}, {"dither", "none"}}}}}).ok());
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["color_mode"].get<std::string>(), std::string("indexed"));
+  CHECK_EQ(rec.result()["palette"].size(), static_cast<std::size_t>(216));
+  const std::string doc2 = rec.result()["document_id"];
+  const std::string bg = rec.result()["nodes"][0]["id"];
+  const Json tx{{"schema_version", "1.0"},
+                {"transaction_id", "tx-indexed-after-recover"},
+                {"document_id", doc2},
+                {"expected_revision", rec.result()["revision"]},
+                {"origin", "human"},
+                {"label", "fill"},
+                {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+                {"operations", {{{"op", "fill.apply"}, {"target_id", bg}, {"args", {{"color", {10, 20, 30, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 4}, {"h", 4}}}}}}}}};
+  REQUIRE(second.call("edit.commit", {{"document_id", doc2}, {"transaction", tx}}).ok());
+  Call read = second.call("layer.read", {{"document_id", doc2}, {"layer_id", bg}, {"rect", {{"x", 0}, {"y", 0}, {"w", 1}, {"h", 1}}}});
+  REQUIRE(read.ok());
+  CHECK_EQ(+read.binary.bytes()[0] % 51, 0);
+  CHECK_EQ(+read.binary.bytes()[2] % 51, 0);
+}

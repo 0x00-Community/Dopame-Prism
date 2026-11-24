@@ -596,8 +596,17 @@ Json snapshot_json(const Document &doc) {
               {"global_light", {{"angle", doc.state.light_angle}, {"altitude", doc.state.light_altitude}}},
               {"guides", guides_json(doc.state.guides)},
               {"bit_depth", doc.state.depth},
-              {"color_mode", doc.state.gray ? "gray" : "rgb"},
+              {"color_mode", doc.state.gray ? "gray" : doc.state.palette.empty() ? "rgb" : "indexed"},
+              {"palette", palette_json(doc.state)},
               {"can_reselect", doc.state.last_selection != nullptr}};
+}
+
+Json palette_json(const DocState &state) {
+  Json out = Json::array();
+  for (const PaletteColor &p : state.palette) {
+    out.push_back(Json::array({p[0], p[1], p[2]}));
+  }
+  return out;
 }
 
 Json channels_json(const DocState &state) {

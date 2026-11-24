@@ -108,8 +108,9 @@ Json Kernel::step_record(const Document &doc, const char *kind, std::uint64_t re
   if (doc.state.depth != target.depth) {
     record["bit_depth"] = target.depth;
   }
-  if (doc.state.gray != target.gray) {
-    record["color_mode"] = target.gray ? "gray" : "rgb";
+  if (doc.state.gray != target.gray || doc.state.palette != target.palette) {
+    record["color_mode"] = target.gray ? "gray" : target.palette.empty() ? "rgb" : "indexed";
+    record["palette"] = palette_json(target);
   }
   if (doc.state.guides != target.guides) {
     record["guides"] = guides_json(target.guides);

@@ -63,6 +63,7 @@ export {
   rotateImage,
   setBitDepth,
   setColorMode,
+  setIndexedColor,
   cropToSelection,
   rotateArbitrary,
   revealAll,

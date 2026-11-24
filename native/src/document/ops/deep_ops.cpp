@@ -2,6 +2,7 @@
 
 #include "editor/adjust.hpp"
 #include "editor/args.hpp"
+#include "editor/composite.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
@@ -80,14 +81,62 @@ void convert_to_gray(OpContext &c) {
   }
 }
 
+void convert_to_indexed(OpContext &c, const Json &args) {
+  const int colors = static_cast<int>(has_field(args, "colors") ? get_int_in(args, "colors", 2, 256) : 256);
+  const std::string kind = get_string_or(args, "palette", "adaptive");
+  const bool dither = get_string_or(args, "dither", "diffusion") == "diffusion";
+  const IRect canvas = canvas_of(c.state);
+  std::vector<std::uint8_t> comp(static_cast<std::size_t>(canvas.w) * static_cast<std::size_t>(canvas.h) * 4);
+  composite_region(composite_layers(c.state), canvas, comp.data(), static_cast<std::size_t>(canvas.w) * 4, c.pool);
+  std::vector<PaletteColor> palette;
+  std::string error;
+  if (!build_palette(comp.data(), comp.size() / 4, kind, colors, palette, error)) {
+    fail(StatusCode::InvalidArgument, error);
+  }
+  PaletteLut lut = palette_lut(palette, c.pool);
+  for (Layer &l : c.state.layers) {
+    if (l.group || l.adjust) {
+      continue;
+    }
+    const IRect changed = quantize_raster(l.raster, l.raster.canvas(), palette, lut, dither, c.pool);
+    if (!changed.empty()) {
+      add_rect(c, l.id, changed);
+    }
+    if (l.outside) {
+      auto out = std::make_shared<Overflow>(*l.outside);
+      quantize_raster(out->pixels, out->pixels.canvas(), palette, lut, dither, c.pool);
+      l.outside = std::move(out);
+    }
+  }
+  c.state.palette = std::move(palette);
+  c.state.palette_lut = std::move(lut);
+}
+
 void op_image_mode(OpContext &c, const Json &, const Json &args) {
   if (!has_field(args, "color") && !has_field(args, "depth")) {
     fail(StatusCode::InvalidArgument, "image.mode needs depth and/or color");
   }
   if (has_field(args, "color")) {
     const std::string color = get_string(args, "color");
-    if (color != "rgb" && color != "gray") {
-      fail(StatusCode::InvalidArgument, "color must be \"rgb\" or \"gray\"");
+    if (color != "rgb" && color != "gray" && color != "indexed") {
+      fail(StatusCode::InvalidArgument, "color must be \"rgb\", \"gray\" or \"indexed\"");
+    }
+    if (color == "indexed") {
+      if (c.state.depth != 8 || (has_field(args, "depth") && get_int(args, "depth") != 8)) {
+        fail(StatusCode::InvalidArgument, "Indexed Color needs 8 bits per channel; convert to 8 bits first");
+      }
+      if (c.state.gray) {
+        fail(StatusCode::InvalidArgument, "convert to RGB Color before Indexed Color");
+      }
+      convert_to_indexed(c, args);
+      return;
+    }
+    if (!c.state.palette.empty()) {
+      c.state.palette.clear();
+      c.state.palette_lut = nullptr;
+      if (color == "rgb") {
+        return;
+      }
     }
     const bool gray = color == "gray";
     if (gray == c.state.gray) {
@@ -103,6 +152,9 @@ void op_image_mode(OpContext &c, const Json &, const Json &args) {
     return;
   }
   const std::int64_t depth = get_int(args, "depth");
+  if (depth == 16 && !c.state.palette.empty()) {
+    fail(StatusCode::InvalidArgument, "an Indexed Color document is 8 bits per channel; convert to RGB Color first");
+  }
   if (depth != 8 && depth != 16) {
     fail(StatusCode::Unsupported, "depth must be 8 or 16 bits per channel");
   }
@@ -175,6 +227,16 @@ void install_low_twin(DocState &state, LowTwin &twin) {
     }
     l.low = std::move(it->second.first);
     l.low_outside = std::move(it->second.second);
+  }
+}
+
+void keep_indexed_layers(DocState &state, const PixelRects &rects, ThreadPool &pool) {
+  for (const auto &kv : rects) {
+    for (Layer &l : state.layers) {
+      if (l.id == kv.first && !l.group && !l.adjust) {
+        quantize_raster(l.raster, kv.second, state.palette, state.palette_lut, false, pool);
+      }
+    }
   }
 }
 

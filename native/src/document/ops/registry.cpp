@@ -125,6 +125,9 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
   if (out.state.gray) {
     ops::keep_gray(out.state, out.rects, pool);
   }
+  if (!out.state.palette.empty() && !doc.state.palette.empty()) {
+    ops::keep_indexed_layers(out.state, out.rects, pool);
+  }
   refresh_effects(out.state, pool);
   const std::string broken = check_tree(out.state);
   if (!broken.empty()) {

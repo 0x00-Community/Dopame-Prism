@@ -254,6 +254,8 @@ export interface AppState {
     | 'measureScale'
     | 'purge'
     | 'statistics'
+    | 'indexedColor'
+    | 'colorTable'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

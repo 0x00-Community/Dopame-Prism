@@ -51,6 +51,12 @@ export function resizeCanvas(width: number, height: number, anchor: readonly [nu
   void guarded(() => doc.commit('Canvas Size', [op('canvas.resize', '', { width, height, anchor: [anchor[0], anchor[1]], ...(fill ? { fill } : {}) })]))
 }
 
+export function setIndexedColor(palette: string, colors: number, dither: 'none' | 'diffusion'): void {
+  const doc = store.doc
+  if (!doc) return
+  void guarded(() => doc.commit('Indexed Color', [op('image.mode', '', { color: 'indexed', palette, colors, dither })]))
+}
+
 export function setColorMode(mode: 'rgb' | 'gray'): void {
   const doc = store.doc
   if (!doc) return

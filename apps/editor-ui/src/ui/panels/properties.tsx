@@ -1,3 +1,4 @@
+import { modeLabel } from '../../core/color.ts'
 import { useEffect, useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { bitDepth } from '../../core/colorProfile.ts'
@@ -270,7 +271,7 @@ export function PropertiesPanel() {
             </div>
           )}
           <div className="props-sub">
-            Canvas {doc.snapshot.width} × {doc.snapshot.height} · {doc.snapshot.color_mode === 'gray' ? 'Gray' : 'RGB'}/{bitDepth(doc.snapshot.color)} · {doc.snapshot.color?.profile?.name ?? doc.snapshot.working_color_space}
+            Canvas {doc.snapshot.width} × {doc.snapshot.height} · {modeLabel(doc.snapshot.color_mode)}/{bitDepth(doc.snapshot.color)} · {doc.snapshot.color?.profile?.name ?? doc.snapshot.working_color_space}
           </div>
         </div>
       )}

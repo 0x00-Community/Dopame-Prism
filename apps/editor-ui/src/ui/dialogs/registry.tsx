@@ -17,6 +17,7 @@ import { GlobalLightDialog } from './globalLight.tsx'
 import { MeasureScaleDialog } from './measureScale.tsx'
 import { PurgeDialog } from './purge.tsx'
 import { StatisticsDialog } from './statistics.tsx'
+import { ColorTableDialog, IndexedColorDialog } from './indexedColor.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
 import { ChannelOptionsDialog } from './channelOptions.tsx'
 import { DefringeDialog } from './defringe.tsx'
@@ -186,6 +187,8 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   measureScale: MeasureScaleDialog,
   purge: PurgeDialog,
   statistics: StatisticsDialog,
+  indexedColor: IndexedColorDialog,
+  colorTable: ColorTableDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,
