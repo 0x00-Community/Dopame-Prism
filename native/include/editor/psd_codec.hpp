@@ -36,6 +36,7 @@ struct PsdLayer {
   IRect rect;
   IRect pixels;
   std::vector<std::uint8_t> rgba;
+  std::vector<std::uint8_t> rgba_low;
   bool visible = true;
   std::uint8_t opacity = 255;
   std::uint8_t fill = 255;
@@ -64,6 +65,7 @@ struct PsdDocument {
   bool has_layer_section = false;
   std::vector<PsdLayer> layers;
   std::vector<std::uint8_t> merged;
+  std::vector<std::uint8_t> merged_low;
   std::vector<std::string> alpha_names;
   std::vector<std::vector<std::uint8_t>> alpha_planes;
   std::vector<PsdResource> paths;
@@ -104,6 +106,6 @@ struct PsdOutChannel {
 
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
                const PsdSink &sink, ThreadPool &pool, const std::vector<PsdOutChannel> &channels = {},
-               const std::vector<PsdResource> &resources = {});
+               const std::vector<PsdResource> &resources = {}, int depth = 8);
 
 }

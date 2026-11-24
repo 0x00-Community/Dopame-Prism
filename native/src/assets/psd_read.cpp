@@ -85,7 +85,7 @@ bool wide_block(const std::string &key) {
 }
 
 std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t len, int w, int h, int depth,
-                                         bool wide) {
+                                         bool wide, std::vector<std::uint8_t> *low = nullptr) {
   const std::size_t bpc = depth == 16 ? 2 : 1;
   const std::size_t row = static_cast<std::size_t>(w) * bpc;
   const std::size_t total = row * static_cast<std::size_t>(h);
@@ -147,6 +147,14 @@ std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t 
   }
   if (bpc == 1) {
     return raw;
+  }
+  if (low) {
+    low->resize(out.size());
+    for (std::size_t i = 0; i < out.size(); ++i) {
+      out[i] = raw[i * 2];
+      (*low)[i] = raw[i * 2 + 1];
+    }
+    return out;
   }
   for (std::size_t i = 0; i < out.size(); ++i) {
     const unsigned v = (raw[i * 2] << 8) | raw[i * 2 + 1];
@@ -291,6 +299,7 @@ void parse_layers(Reader &r, std::size_t end, PsdDocument &doc, ThreadPool &pool
     }
   }
   std::vector<std::vector<std::uint8_t>> planes(jobs.size());
+  std::vector<std::vector<std::uint8_t>> lows(jobs.size());
   pool.parallel_for(jobs.size(), [&](std::size_t j) {
     const Record &rec = records[jobs[j].record];
     const ChannelRef &ref = rec.channels[jobs[j].channel];
@@ -298,7 +307,8 @@ void parse_layers(Reader &r, std::size_t end, PsdDocument &doc, ThreadPool &pool
       return;
     }
     const IRect area = ref.id == -2 ? rec.layer.mask.rect : rec.layer.rect;
-    planes[j] = decode_channel(r.at(ref.offset), ref.length, area.w, area.h, doc.depth, wide);
+    planes[j] = decode_channel(r.at(ref.offset), ref.length, area.w, area.h, doc.depth, wide,
+                               doc.depth == 16 && ref.id >= -1 ? &lows[j] : nullptr);
   });
   const IRect reach{-kMaxOffCanvas, -kMaxOffCanvas, doc.width + 2 * kMaxOffCanvas, doc.height + 2 * kMaxOffCanvas};
   std::size_t j = 0;
@@ -307,6 +317,9 @@ void parse_layers(Reader &r, std::size_t end, PsdDocument &doc, ThreadPool &pool
     layer.pixels = intersect(layer.rect, reach);
     const std::size_t pixels = static_cast<std::size_t>(layer.pixels.w) * static_cast<std::size_t>(layer.pixels.h);
     layer.rgba.assign(pixels * 4, 0);
+    if (doc.depth == 16) {
+      layer.rgba_low.assign(pixels * 4, 0);
+    }
     bool has_alpha = false;
     for (std::size_t c = 0; c < rec.channels.size(); ++c, ++j) {
       const int id = rec.channels[c].id;
@@ -333,11 +346,27 @@ void parse_layers(Reader &r, std::size_t end, PsdDocument &doc, ThreadPool &pool
             dst[x * 4 + 2] = src[x];
           }
         }
+        if (!layer.rgba_low.empty() && !lows[j].empty()) {
+          const std::uint8_t *lsrc = lows[j].data() +
+                                     static_cast<std::size_t>(layer.pixels.y - layer.rect.y + y) * layer.rect.w +
+                                     static_cast<std::size_t>(layer.pixels.x - layer.rect.x);
+          std::uint8_t *ldst = layer.rgba_low.data() + static_cast<std::size_t>(y) * layer.pixels.w * 4;
+          for (int x = 0; x < layer.pixels.w; ++x) {
+            ldst[x * 4 + lane] = lsrc[x];
+            if (doc.color_mode == 1 && lane == 0) {
+              ldst[x * 4 + 1] = lsrc[x];
+              ldst[x * 4 + 2] = lsrc[x];
+            }
+          }
+        }
       }
     }
     if (!has_alpha) {
       for (std::size_t i = 0; i < pixels; ++i) {
         layer.rgba[i * 4 + 3] = 255;
+        if (!layer.rgba_low.empty()) {
+          layer.rgba_low[i * 4 + 3] = 255;
+        }
       }
     }
     doc.layers.push_back(std::move(layer));
@@ -444,6 +473,7 @@ void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool, b
     }
   }
   std::vector<std::vector<std::uint8_t>> planes(static_cast<std::size_t>(channels));
+  std::vector<std::vector<std::uint8_t>> merged_lows(static_cast<std::size_t>(channels));
   if (compression == 0 || compression == 1) {
     std::vector<std::size_t> starts(static_cast<std::size_t>(channels) + 1, r.pos());
     std::vector<std::size_t> lengths(static_cast<std::size_t>(channels));
@@ -481,7 +511,8 @@ void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool, b
                     static_cast<std::size_t>(h) * (wide ? 4 : 2));
       }
       packed.insert(packed.end(), r.at(start), r.at(start) + lengths[c]);
-      planes[c] = decode_channel(packed.data(), packed.size(), w, h, doc.depth, wide);
+      planes[c] = decode_channel(packed.data(), packed.size(), w, h, doc.depth, wide,
+                                 doc.depth == 16 && static_cast<int>(c) < lanes ? &merged_lows[c] : nullptr);
     });
   } else {
     throw PsdError("PSD composite image uses ZIP compression, which is not supported");
@@ -509,6 +540,14 @@ void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool, b
                                  : ((static_cast<int>(v) - static_cast<int>(255 - a)) * 255 + static_cast<int>(a / 2)) /
                                        static_cast<int>(a);
         v = static_cast<std::uint8_t>(std::clamp(unmatted, 0, 255));
+      }
+    }
+  }
+  if (doc.depth == 16 && used <= lanes && !merged_lows[0].empty()) {
+    doc.merged_low.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4, 255);
+    for (std::size_t i = 0; i < static_cast<std::size_t>(w) * static_cast<std::size_t>(h); ++i) {
+      for (int c = 0; c < 3; ++c) {
+        doc.merged_low[i * 4 + static_cast<std::size_t>(c)] = merged_lows[lanes == 1 ? 0 : static_cast<std::size_t>(c)][i];
       }
     }
   }

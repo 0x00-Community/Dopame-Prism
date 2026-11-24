@@ -238,6 +238,9 @@ Reply Kernel::open_asset(const Json &payload) {
     auto doc = new_document(get_string_or(payload, "name", ""), psd.width, psd.height);
     const std::string policy = profile_policy(payload);
     Json report = import_psd(psd, doc->state, next_layer_id_, doc->generation_clock, pool_);
+    if (psd.depth == 16) {
+      complete_low_planes(doc->state);
+    }
     Json profile_report = adopt_profile(doc->state, psd.icc, policy, pool_);
     Document &ref = install_document(std::move(doc), "open_asset");
     Json result = snapshot_json(ref);

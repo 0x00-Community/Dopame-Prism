@@ -95,6 +95,7 @@ struct TestLayer {
   int section = -1;
   std::vector<std::string> blocks;
   Bytes rgba;
+  Bytes low;
 };
 
 Bytes build_psd(int w, int h, int depth, const std::vector<TestLayer> &layers) {
@@ -117,7 +118,7 @@ Bytes build_psd(int w, int h, int depth, const std::vector<TestLayer> &layers) {
         const std::uint8_t v = l.rgba.empty() ? 0 : l.rgba[static_cast<std::size_t>(i) * 4 + lanes[c]];
         ch.u8(v);
         if (bpc == 2) {
-          ch.u8(v);
+          ch.u8(l.low.empty() ? v : l.low[static_cast<std::size_t>(i) * 4 + lanes[c]]);
         }
       }
       info.u16(static_cast<std::uint16_t>(ids[c]));
@@ -359,7 +360,7 @@ TEST(psd_import_maps_groups_and_reports_unsupported_content) {
     REQUIRE(state.layers.back().outside != nullptr);
     const IRect kept = content_bounds(state.layers.back().raster, state.layers.back().outside);
     CHECK(kept.x == -2 && kept.y == -1 && kept.w == 4 && kept.h == 3);
-    CHECK_EQ(mentions(report["degraded"], "16-bit channels converted to 8-bit"), depth == 16);
+    CHECK_EQ(mentions(report["preserved"], "16 bits per channel"), depth == 16);
   }
 }
 
@@ -489,4 +490,45 @@ TEST(psd_round_trips_guides) {
   REQUIRE(opened.ok());
   CHECK_EQ(opened.result()["guides"], Json({{"h", {7.5, 20}}, {"v", {-3, 12.25}}}));
   CHECK(mentions(opened.result()["import_report"]["preserved"], "4 guides"));
+}
+
+// 16-bit PSD: the low byte of every sample survives open -> document (low-byte plane) -> export -> open.
+TEST(psd_16_bit_round_trips_the_low_bytes) {
+  const int w = 6;
+  const int h = 4;
+  TestLayer layer;
+  layer.name = "Deep";
+  layer.rect = {0, 0, w, h};
+  layer.rgba = solid(w, h, 10, 20, 30, 255);
+  layer.low = solid(w, h, 200, 7, 128, 255);
+  layer.low[(1 * w + 2) * 4 + 0] = 99;
+  Env env;
+  Bytes file = build_psd(w, h, 16, {layer});
+  Call opened = env.call("document.open", {{"asset_id", upload(env, file)}});
+  REQUIRE(opened.ok());
+  CHECK_EQ(opened.result()["bit_depth"].get<int>(), 16);
+  CHECK(mentions(opened.result()["import_report"]["preserved"], "16 bits per channel"));
+  const std::string doc = opened.result()["document_id"];
+  auto low_at = [&](const std::string &id, int x, int y, int ch) {
+    const Layer &l = env.kernel.document(id)->state.layers[0];
+    return std::make_pair(static_cast<int>(l.raster.pixel(x, y)[ch]), static_cast<int>(l.low.pixel(x, y)[ch]));
+  };
+  CHECK(low_at(doc, 0, 0, 0) == std::make_pair(10, 200));
+  CHECK(low_at(doc, 2, 1, 0) == std::make_pair(10, 99));
+  CHECK(low_at(doc, 3, 3, 1) == std::make_pair(20, 7));
+  CHECK(low_at(doc, 3, 3, 2) == std::make_pair(30, 128));
+
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  REQUIRE(out.size() > 26);
+  CHECK_EQ((out[22] << 8) | out[23], 16);
+  Call again = env.call("document.open", {{"asset_id", upload(env, out)}});
+  REQUIRE(again.ok());
+  const std::string doc2 = again.result()["document_id"];
+  CHECK_EQ(again.result()["bit_depth"].get<int>(), 16);
+  CHECK(low_at(doc2, 0, 0, 0) == std::make_pair(10, 200));
+  CHECK(low_at(doc2, 2, 1, 0) == std::make_pair(10, 99));
+  CHECK(low_at(doc2, 5, 3, 2) == std::make_pair(30, 128));
+  CHECK(low_at(doc2, 5, 3, 3) == std::make_pair(255, 255));
 }

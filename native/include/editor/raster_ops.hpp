@@ -26,6 +26,8 @@ inline void over_pixel(std::uint8_t *d, const float *src, float as) {
 }
 
 void read_pixels(const Raster &raster, const IRect &rect, std::uint8_t *dst, std::size_t stride, ThreadPool &pool);
+IRect write_plane(Raster &raster, int x, int y, const std::uint8_t *src, int width, int height, std::size_t stride,
+                  ThreadPool &pool);
 IRect write_pixels(Raster &raster, int x, int y, const std::uint8_t *src, int width, int height, std::size_t stride,
                    ThreadPool &pool);
 void fill_raw(Raster &raster, const Rgba8 &color);

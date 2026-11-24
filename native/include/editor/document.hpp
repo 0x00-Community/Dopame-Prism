@@ -184,6 +184,7 @@ std::string outside_key(const std::string &id);
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
 std::string mask_outside_key(const std::string &id);
 std::string low_key(const std::string &id);
+void complete_low_planes(DocState &state);
 std::string low_outside_key(const std::string &id);
 std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to);
 std::vector<MaskPlaneChange> changed_mask_planes(const DocState &from, const DocState &to);

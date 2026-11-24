@@ -316,6 +316,18 @@ std::string mask_outside_key(const std::string &id) { return id + "~mout"; }
 
 std::string low_key(const std::string &id) { return id + "~lo"; }
 
+void complete_low_planes(DocState &state) {
+  state.depth = 16;
+  for (Layer &l : state.layers) {
+    if (l.low.width() != l.raster.width() || l.low.height() != l.raster.height()) {
+      l.low = l.raster;
+    }
+    if (!l.low_outside) {
+      l.low_outside = l.outside;
+    }
+  }
+}
+
 std::string low_outside_key(const std::string &id) { return id + "~loout"; }
 
 namespace {

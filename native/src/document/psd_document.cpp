@@ -9,6 +9,7 @@
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <map>
 #include <set>
@@ -307,7 +308,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     report.preserved("large document format (PSB)");
   }
   if (psd.depth == 16) {
-    report.degraded("16-bit channels converted to 8-bit");
+    report.preserved("16 bits per channel");
   }
   if (psd.color_mode == 1) {
     report.degraded("Grayscale converted to RGB");
@@ -324,6 +325,10 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     Layer layer = new_layer("Background");
     if (!psd.merged.empty()) {
       write_pixels(layer.raster, 0, 0, psd.merged.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
+    }
+    if (!psd.merged_low.empty()) {
+      layer.low = Raster(w, h);
+      write_plane(layer.low, 0, 0, psd.merged_low.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
     }
     state.layers.push_back(std::move(layer));
     report.preserved("flattened image");
@@ -425,13 +430,27 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     if (!blend_from_key(l.blend_key, layer.blend)) {
       report.degraded("layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
     }
+    const bool deep = !l.rgba_low.empty();
+    if (deep) {
+      layer.low = Raster(w, h);
+    }
     if (!l.pixels.empty() && intersect(l.pixels, IRect{0, 0, w, h}) == l.pixels) {
       write_pixels(layer.raster, l.pixels.x, l.pixels.y, l.rgba.data(), l.pixels.w, l.pixels.h,
                    static_cast<std::size_t>(l.pixels.w) * 4, pool);
+      if (deep) {
+        write_plane(layer.low, l.pixels.x, l.pixels.y, l.rgba_low.data(), l.pixels.w, l.pixels.h,
+                    static_cast<std::size_t>(l.pixels.w) * 4, pool);
+      }
     } else if (!l.pixels.empty()) {
       Raster full(l.pixels.w, l.pixels.h);
       write_pixels(full, 0, 0, l.rgba.data(), l.pixels.w, l.pixels.h, static_cast<std::size_t>(l.pixels.w) * 4, pool);
       layer.outside = scatter_content(full, l.pixels, layer.raster, pool);
+      if (deep) {
+        Raster low(l.pixels.w, l.pixels.h);
+        write_plane(low, 0, 0, l.rgba_low.data(), l.pixels.w, l.pixels.h, static_cast<std::size_t>(l.pixels.w) * 4,
+                    pool);
+        layer.low_outside = scatter_content(low, l.pixels, layer.low, pool);
+      }
     }
     if (l.pixels.w * static_cast<std::int64_t>(l.pixels.h) != l.rect.w * static_cast<std::int64_t>(l.rect.h)) {
       report.degraded("layer " + name + ": pixels outside the canvas cropped");
@@ -611,7 +630,26 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       ++styled_layers;
     }
     const IRect rect = o.rect;
-    if (layer.outside) {
+    if (state.depth == 16 && layer.low.width() == layer.raster.width()) {
+      auto hi = std::make_shared<Raster>(gather_content(layer.raster, layer.outside, rect, pool));
+      auto lo = std::make_shared<Raster>(gather_content(layer.low, layer.low_outside, rect, pool));
+      o.rgba = [hi, lo, rect, &pool](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+        const std::size_t line = static_cast<std::size_t>(rect.w) * 4;
+        std::vector<std::uint8_t> a(line * static_cast<std::size_t>(rows));
+        std::vector<std::uint8_t> b(a.size());
+        read_pixels(*hi, IRect{0, y, rect.w, rows}, a.data(), line, pool);
+        read_pixels(*lo, IRect{0, y, rect.w, rows}, b.data(), line, pool);
+        for (int r = 0; r < rows; ++r) {
+          std::uint8_t *out = dst + static_cast<std::size_t>(r) * stride;
+          const std::uint8_t *ha = a.data() + static_cast<std::size_t>(r) * line;
+          const std::uint8_t *la = b.data() + static_cast<std::size_t>(r) * line;
+          for (int x = 0; x < rect.w; ++x) {
+            std::memcpy(out + static_cast<std::size_t>(x) * 8, ha + static_cast<std::size_t>(x) * 4, 4);
+            std::memcpy(out + static_cast<std::size_t>(x) * 8 + 4, la + static_cast<std::size_t>(x) * 4, 4);
+          }
+        }
+      };
+    } else if (layer.outside) {
       auto full = std::make_shared<Raster>(gather_content(layer.raster, layer.outside, rect, pool));
       o.rgba = [full, rect, &pool](int y, int rows, std::uint8_t *dst, std::size_t stride) {
         read_pixels(*full, IRect{0, y, rect.w, rows}, dst, stride, pool);
@@ -669,7 +707,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
         composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
       },
-      sink, pool, channels, resources);
+      sink, pool, channels, resources, state.depth == 16 ? 16 : 8);
   report.preserved(std::to_string(out.size() - static_cast<std::size_t>(groups) * 2) +
                    " layers with names, positions, opacity, visibility and blend modes");
   if (masks > 0) {

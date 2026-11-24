@@ -57,6 +57,24 @@ struct Plane {
 
 using PlaneRows = std::function<void(int y, int rows, std::uint8_t *dst, std::size_t stride)>;
 
+void build_line(const std::uint8_t *src, int width, int lanes, int lane, int depth, std::vector<std::uint8_t> &line) {
+  const std::size_t w = static_cast<std::size_t>(width);
+  const std::size_t n = static_cast<std::size_t>(lanes);
+  const std::size_t at = static_cast<std::size_t>(lane);
+  if (depth != 16) {
+    line.resize(w);
+    for (std::size_t x = 0; x < w; ++x) {
+      line[x] = src[x * n + at];
+    }
+    return;
+  }
+  line.resize(w * 2);
+  for (std::size_t x = 0; x < w; ++x) {
+    line[x * 2] = src[x * n + at];
+    line[x * 2 + 1] = lanes == 8 ? src[x * n + 4 + at] : src[x * n + at];
+  }
+}
+
 void scan_rows(const IRect &rect, int lanes, const PlaneRows &read, ThreadPool &pool,
                const std::function<void(int y, int rows, const std::uint8_t *band, std::size_t stride)> &use) {
   if (rect.empty()) {
@@ -72,20 +90,18 @@ void scan_rows(const IRect &rect, int lanes, const PlaneRows &read, ThreadPool &
   (void)pool;
 }
 
-void measure(const std::vector<Plane *> &planes, int lanes, const PlaneRows &read, ThreadPool &pool) {
+void measure(const std::vector<Plane *> &planes, int lanes, const PlaneRows &read, ThreadPool &pool, int depth) {
   const IRect rect = planes.front()->rect;
   for (Plane *plane : planes) {
     plane->rows.assign(static_cast<std::size_t>(rect.h), 0);
   }
   scan_rows(rect, lanes, read, pool, [&](int y, int rows, const std::uint8_t *band, std::size_t stride) {
     pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
-      std::vector<std::uint8_t> line(static_cast<std::size_t>(rect.w));
+      std::vector<std::uint8_t> line;
       ByteBuffer packed;
       const std::uint8_t *src = band + r * stride;
       for (Plane *plane : planes) {
-        for (int x = 0; x < rect.w; ++x) {
-          line[static_cast<std::size_t>(x)] = src[static_cast<std::size_t>(x) * lanes + plane->lane];
-        }
+        build_line(src, rect.w, lanes, plane->lane, depth, line);
         packed.clear();
         pack_bits(line.data(), line.size(), packed);
         plane->rows[static_cast<std::size_t>(y) + r] = static_cast<std::uint16_t>(packed.size());
@@ -101,7 +117,7 @@ void measure(const std::vector<Plane *> &planes, int lanes, const PlaneRows &rea
   }
 }
 
-void emit(const Plane &plane, int lanes, const PlaneRows &read, Writer &out, ThreadPool &pool) {
+void emit(const Plane &plane, int lanes, const PlaneRows &read, Writer &out, ThreadPool &pool, int depth) {
   if (plane.rect.empty()) {
     out.u16(0);
     return;
@@ -113,11 +129,8 @@ void emit(const Plane &plane, int lanes, const PlaneRows &read, Writer &out, Thr
   scan_rows(plane.rect, lanes, read, pool, [&](int y, int rows, const std::uint8_t *band, std::size_t stride) {
     std::vector<ByteBuffer> packed(static_cast<std::size_t>(rows));
     pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
-      std::vector<std::uint8_t> line(static_cast<std::size_t>(plane.rect.w));
-      const std::uint8_t *src = band + r * stride;
-      for (int x = 0; x < plane.rect.w; ++x) {
-        line[static_cast<std::size_t>(x)] = src[static_cast<std::size_t>(x) * lanes + plane.lane];
-      }
+      std::vector<std::uint8_t> line;
+      build_line(band + r * stride, plane.rect.w, lanes, plane.lane, depth, line);
       pack_bits(line.data(), line.size(), packed[r]);
     });
     for (int r = 0; r < rows; ++r) {
@@ -135,7 +148,8 @@ const char *pad_key(const std::string &key) { return key.size() == 4 ? key.c_str
 
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
                const PsdSink &sink, ThreadPool &pool, const std::vector<PsdOutChannel> &channels,
-               const std::vector<PsdResource> &resources) {
+               const std::vector<PsdResource> &resources, int depth) {
+  const int layer_lanes = depth == 16 ? 8 : 4;
   struct Prepared {
     const PsdOutLayer *layer;
     std::vector<Plane> planes;
@@ -161,9 +175,9 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       plane.mask = true;
       p.planes.push_back(std::move(plane));
     }
-    measure({&p.planes[0], &p.planes[1], &p.planes[2], &p.planes[3]}, 4, layer.rgba, pool);
+    measure({&p.planes[0], &p.planes[1], &p.planes[2], &p.planes[3]}, layer_lanes, layer.rgba, pool, depth);
     if (layer.has_mask) {
-      measure({&p.planes[4]}, 1, layer.mask, pool);
+      measure({&p.planes[4]}, 1, layer.mask, pool, depth);
     }
     ByteBuffer &x = p.extra;
     auto put32 = [&](std::uint32_t v) {
@@ -258,11 +272,11 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     merged_planes[static_cast<std::size_t>(c)].rect = canvas;
     merged_planes[static_cast<std::size_t>(c)].lane = c;
   }
-  measure({&merged_planes[0], &merged_planes[1], &merged_planes[2], &merged_planes[3]}, 4, matted, pool);
+  measure({&merged_planes[0], &merged_planes[1], &merged_planes[2], &merged_planes[3]}, 4, matted, pool, depth);
   std::vector<Plane> alpha_planes(channels.size());
   for (std::size_t i = 0; i < channels.size(); ++i) {
     alpha_planes[i].rect = canvas;
-    measure({&alpha_planes[i]}, 1, channels[i].rows, pool);
+    measure({&alpha_planes[i]}, 1, channels[i].rows, pool, depth);
   }
   std::vector<PsdResource> blocks = resources;
   if (!channels.empty()) {
@@ -324,7 +338,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
   out.u16(static_cast<std::uint16_t>(4 + channels.size()));
   out.u32(static_cast<std::uint32_t>(height));
   out.u32(static_cast<std::uint32_t>(width));
-  out.u16(8);
+  out.u16(static_cast<std::uint16_t>(depth));
   out.u16(3);
   out.u32(0);
   out.u32(static_cast<std::uint32_t>(resource_len));
@@ -370,7 +384,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
   for (const Prepared &p : prepared) {
     written += 16 + 2 + static_cast<std::uint64_t>(p.planes.size()) * 6 + 12 + 4 + p.extra.size();
     for (const Plane &plane : p.planes) {
-      emit(plane, plane.mask ? 1 : 4, plane.mask ? p.layer->mask : p.layer->rgba, out, pool);
+      emit(plane, plane.mask ? 1 : layer_lanes, plane.mask ? p.layer->mask : p.layer->rgba, out, pool, depth);
       written += plane.length;
     }
   }
@@ -393,11 +407,8 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     scan_rows(plane.rect, 4, matted, pool, [&](int y, int rows, const std::uint8_t *band, std::size_t stride) {
       std::vector<ByteBuffer> packed(static_cast<std::size_t>(rows));
       pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
-        std::vector<std::uint8_t> line(static_cast<std::size_t>(width));
-        const std::uint8_t *src = band + r * stride;
-        for (int x = 0; x < width; ++x) {
-          line[static_cast<std::size_t>(x)] = src[static_cast<std::size_t>(x) * 4 + plane.lane];
-        }
+        std::vector<std::uint8_t> line;
+        build_line(band + r * stride, width, 4, plane.lane, depth, line);
         pack_bits(line.data(), line.size(), packed[r]);
       });
       for (int r = 0; r < rows; ++r) {
@@ -410,7 +421,9 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     scan_rows(canvas, 1, channels[i].rows, pool, [&](int, int rows, const std::uint8_t *band, std::size_t stride) {
       std::vector<ByteBuffer> packed(static_cast<std::size_t>(rows));
       pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
-        pack_bits(band + r * stride, static_cast<std::size_t>(width), packed[r]);
+        std::vector<std::uint8_t> line;
+        build_line(band + r * stride, width, 1, 0, depth, line);
+        pack_bits(line.data(), line.size(), packed[r]);
       });
       for (int r = 0; r < rows; ++r) {
         out.bytes(packed[static_cast<std::size_t>(r)].data(), packed[static_cast<std::size_t>(r)].size());

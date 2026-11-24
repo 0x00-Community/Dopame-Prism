@@ -75,6 +75,23 @@ IRect write_pixels(Raster &raster, int x, int y, const std::uint8_t *src, int wi
   return target;
 }
 
+IRect write_plane(Raster &raster, int x, int y, const std::uint8_t *src, int width, int height, std::size_t stride,
+                  ThreadPool &pool) {
+  IRect target = clip_rect64(x, y, width, height, raster.canvas());
+  std::vector<TileSpan> spans = spans_of(raster, target);
+  pool.parallel_for(spans.size(), [&](std::size_t i) {
+    const TileSpan &s = spans[i];
+    Tile &tile = raster.writable(s.tx, s.ty);
+    for (int row = s.sub.y; row < s.sub.bottom(); ++row) {
+      const std::uint8_t *in =
+          src + static_cast<std::size_t>(row - y) * stride + static_cast<std::size_t>(s.sub.x - x) * 4;
+      std::memcpy(tile_at(tile, s.tx, s.ty, s.sub.x, row), in, static_cast<std::size_t>(s.sub.w) * 4);
+    }
+    update_tile_bounds(tile);
+  });
+  return target;
+}
+
 void fill_raw(Raster &raster, const Rgba8 &color) {
   bool zero = color[0] == 0 && color[1] == 0 && color[2] == 0 && color[3] == 0;
   TilePtr full;
