@@ -48,12 +48,26 @@ export function beginTransform(): void {
     return
   }
   const sel = doc.selection && !layer.shape ? doc.selection : null
-  const bounds = sel ? intersect(sel, layer.bounds) : { ...whole }
+  const also = sel
+    ? []
+    : doc.withLinked(doc.selectedTop).filter((id) => {
+        const n = doc.layers.find((l) => l.id === id)
+        if (!n || id === layer.id || !ownsPixels(n) || n.locks?.position || n.locks?.all) return false
+        const b = contentBounds(n)
+        return b.w > 0 && b.h > 0
+      })
+  let bounds = sel ? intersect(sel, layer.bounds) : { ...whole }
+  for (const id of also) {
+    const b = contentBounds(doc.layers.find((l) => l.id === id)!)
+    const x = Math.min(bounds.x, b.x)
+    const y = Math.min(bounds.y, b.y)
+    bounds = { x, y, w: Math.max(bounds.x + bounds.w, b.x + b.w) - x, h: Math.max(bounds.y + bounds.h, b.y + b.h) - y }
+  }
   if (bounds.w <= 0 || bounds.h <= 0) {
     store.set({ status: 'Could not complete the Free Transform command because the selected area is empty.' })
     return
   }
-  store.set({ transform: { layerId: layer.id, bounds, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0, ...(sel ? { selection: true } : {}) }, menu: null })
+  store.set({ transform: { layerId: layer.id, ...(also.length ? { also } : {}), bounds, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0, ...(sel ? { selection: true } : {}) }, menu: null })
   if (sel) doc.display.setFloat({ dx: 0, dy: 0, fill: backgroundFill(doc, layer.id), inverse: [1, 0, 0, 1, 0, 0] })
   viewport.invalidate()
 }
@@ -83,10 +97,14 @@ export function beginTransformSelection(): void {
   viewport.invalidate()
 }
 
-function clearTransformPreview(doc: DocumentSession, current: { readonly layerId: string; readonly selection?: boolean; readonly outline?: boolean }): void {
+function targets(t: { readonly layerId: string; readonly also?: readonly string[] }): string[] {
+  return [t.layerId, ...(t.also ?? [])]
+}
+
+function clearTransformPreview(doc: DocumentSession, current: { readonly layerId: string; readonly also?: readonly string[]; readonly selection?: boolean; readonly outline?: boolean }): void {
   if (current.outline) return
   if (current.selection) doc.display.setFloat(null)
-  else for (const id of carriedIds(doc.layers, [current.layerId])) doc.display.setTransform(id, null)
+  else for (const id of carriedIds(doc.layers, targets(current))) doc.display.setTransform(id, null)
 }
 
 type TransformState = NonNullable<typeof store.state.transform>
@@ -114,7 +132,7 @@ function previewTransform(doc: DocumentSession, next: TransformState): void {
   const h = transformHomography(next)
   const inverse = h ? displayInverse(h) : null
   if (!inverse) return
-  for (const id of carriedIds(doc.layers, [next.layerId])) doc.display.setTransform(id, isAffine(h!) ? inverse.slice(0, 6) : inverse, true)
+  for (const id of carriedIds(doc.layers, targets(next))) doc.display.setTransform(id, isAffine(h!) ? inverse.slice(0, 6) : inverse, true)
 }
 
 export function updateTransform(parts: TransformParts): void {
@@ -204,7 +222,7 @@ export function commitTransform(): void {
     recordStep(label, { kind: 'transform', label, matrix: aboutPoint(matrix, c, -1) })
   }
   void guarded(() =>
-    doc.commit(label, [op('layer.transform', current.layerId, { matrix, resample: 'bicubic', ...(fill ? { fill } : {}) })], {
+    doc.commit(label, targets(current).map((id) => op('layer.transform', id, { matrix, resample: 'bicubic', ...(fill ? { fill } : {}) })), {
       onApply: () => clearTransformPreview(doc, current),
     }),
   ).finally(() => {

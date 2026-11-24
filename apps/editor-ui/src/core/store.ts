@@ -378,6 +378,7 @@ export interface AppState {
   readonly transform:
     | (TransformParts & {
         readonly layerId: string
+        readonly also?: readonly string[]
         readonly selection?: boolean
         readonly outline?: boolean
         readonly quad?: Quad
