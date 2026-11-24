@@ -265,6 +265,19 @@ std::vector<std::uint8_t> tiff_icc(const std::uint8_t *data, std::size_t size) {
   return std::vector<std::uint8_t>(data + it->second.at, data + it->second.at + it->second.count);
 }
 
+std::string tiff_xmp(const std::uint8_t *data, std::size_t size) {
+  Reader r{};
+  Ifd ifd;
+  if (!open(data, size, r) || !read_ifd(r, ifd)) {
+    return {};
+  }
+  auto it = ifd.find(700);
+  if (it == ifd.end() || it->second.count <= 4) {
+    return {};
+  }
+  return std::string(reinterpret_cast<const char *>(data + it->second.at), it->second.count);
+}
+
 bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink, std::string &error) {
   Reader r{};
   Ifd ifd;

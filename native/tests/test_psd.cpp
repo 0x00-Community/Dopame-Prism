@@ -848,13 +848,13 @@ TEST(export_layer_alone_trims_to_its_pixels_and_skips_empty_layers) {
   CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"layer", "nope"}}).code(), std::string("NOT_FOUND"));
 }
 
-TEST(jpeg_and_tiff_exports_carry_file_info_as_xmp) {
+TEST(jpeg_tiff_and_png_carry_file_info_as_xmp_both_ways) {
   Env env;
   Json made = env.create(10, 6);
   const std::string doc = made["document_id"];
   Json info{{"title", "Pier & <gulls>"}, {"copyright_status", "copyrighted"}, {"copyright_notice", "(c) Studio"}};
   REQUIRE(env.commit(doc, 0, {{{"op", "document.info.set"}, {"args", {{"info", info}}}}}).ok());
-  for (const char *format : {"jpeg", "tiff"}) {
+  for (const char *format : {"jpeg", "tiff", "png"}) {
     Call c = env.call("document.export", {{"document_id", doc}, {"format", format}});
     REQUIRE(c.ok());
     Bytes b = download(env, c.result()["asset_id"], c.result()["size"]);
@@ -870,5 +870,10 @@ TEST(jpeg_and_tiff_exports_carry_file_info_as_xmp) {
     Call opened = env.call("document.open", {{"asset_id", upload(env, b)}});
     REQUIRE(opened.ok());
     CHECK_EQ(opened.result()["width"].get<int>(), 10);
+    CHECK(env.snapshot(opened.result()["document_id"].get<std::string>())["info"] == info);
   }
+  Call plain = env.call("document.export", {{"document_id", made["document_id"]}, {"format", "png"}, {"embed_profile", false}});
+  REQUIRE(plain.ok());
+  Bytes p = download(env, plain.result()["asset_id"], plain.result()["size"]);
+  CHECK(std::string(p.begin() + 37, p.begin() + 41) == "iTXt");
 }

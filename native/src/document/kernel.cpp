@@ -47,6 +47,12 @@ std::string profile_policy(const Json &payload) {
   return policy;
 }
 
+void import_xmp(DocState &state, const std::string &xmp) {
+  if (!xmp.empty()) {
+    state.info = info_from_xmp(xmp);
+  }
+}
+
 std::vector<std::uint8_t> asset_icc(const std::uint8_t *data, std::size_t size) {
   return psd_signature(data, size) ? psd_icc(data, size) : embedded_icc(data, size);
 }
@@ -223,6 +229,7 @@ Reply Kernel::open_png(const Json &payload, const std::vector<std::uint8_t> &bin
   decode_background(binary.data(), binary.size(), layer, doc->state, pool_);
   doc->state.layers.push_back(std::move(layer));
   Json report = adopt_profile(doc->state, embedded_icc(binary.data(), binary.size()), profile_policy(payload), pool_);
+  import_xmp(doc->state, embedded_xmp(binary.data(), binary.size()));
   Document &ref = install_document(std::move(doc), "open_png");
   Json result = snapshot_json(ref);
   result["profile_report"] = std::move(report);
@@ -300,6 +307,7 @@ Reply Kernel::open_asset(const Json &payload) {
   }
   doc->state.layers.push_back(std::move(layer));
   Json report = adopt_profile(doc->state, embedded_icc(file.data(), file.size()), profile_policy(payload), pool_);
+  import_xmp(doc->state, embedded_xmp(file.data(), file.size()));
   Document &ref = install_document(std::move(doc), "open_asset");
   Json result = snapshot_json(ref);
   result["profile_report"] = std::move(report);

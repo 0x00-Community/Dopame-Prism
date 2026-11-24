@@ -109,10 +109,20 @@ ByteBuffer iccp_chunk(const std::vector<std::uint8_t> &icc, const std::string &n
 
 }
 
-ByteSink with_png_icc(const ByteSink &sink, const std::vector<std::uint8_t> &icc, const std::string &name) {
-  if (icc.empty()) {
-    return sink;
-  }
+static ByteBuffer itxt_xmp_chunk(const std::string &xmp) {
+  static const char kKey[] = "XML:com.adobe.xmp";
+  const std::size_t head = sizeof(kKey) + 4;
+  const std::size_t len = head + xmp.size();
+  ByteBuffer chunk(12 + len, 0);
+  store_be32(chunk.data(), static_cast<std::uint32_t>(len));
+  std::memcpy(chunk.data() + 4, "iTXt", 4);
+  std::memcpy(chunk.data() + 8, kKey, sizeof(kKey));
+  std::memcpy(chunk.data() + 8 + head, xmp.data(), xmp.size());
+  store_be32(chunk.data() + 8 + len, chunk_crc(chunk.data() + 4, len + 4));
+  return chunk;
+}
+
+static ByteSink after_ihdr(const ByteSink &sink, ByteBuffer chunk) {
   constexpr std::size_t kHead = 8 + 25;
   struct State {
     ByteBuffer head;
@@ -120,7 +130,7 @@ ByteSink with_png_icc(const ByteSink &sink, const std::vector<std::uint8_t> &icc
     bool done = false;
   };
   auto state = std::make_shared<State>();
-  state->chunk = iccp_chunk(icc, name);
+  state->chunk = std::move(chunk);
   return [sink, state](const std::uint8_t *data, std::size_t size) {
     if (state->done) {
       sink(data, size);
@@ -139,6 +149,14 @@ ByteSink with_png_icc(const ByteSink &sink, const std::vector<std::uint8_t> &icc
       sink(data + take, size - take);
     }
   };
+}
+
+ByteSink with_png_icc(const ByteSink &sink, const std::vector<std::uint8_t> &icc, const std::string &name) {
+  return icc.empty() ? sink : after_ihdr(sink, iccp_chunk(icc, name));
+}
+
+ByteSink with_png_xmp(const ByteSink &sink, const std::string &xmp) {
+  return xmp.empty() || xmp.size() > (std::size_t{1} << 24) ? sink : after_ihdr(sink, itxt_xmp_chunk(xmp));
 }
 
 ByteBuffer jpeg_with_icc(const ByteBuffer &jpeg, const std::vector<std::uint8_t> &icc) {

@@ -62,6 +62,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 
 **里程碑 254：画笔姿态（Brush Pose）**：画笔设置左栏“画笔姿态”（在传递之后，Photoshop 的位置）：倾斜 X / Y（−100 % … 100 %，对应 ±90°）、压力（1–100 %），以及“覆盖倾斜”“覆盖压力”。开启后鼠标输入一律用这里的倾斜和压力（鼠标本来没有），笔输入只在勾了覆盖时才用，所以用笔压 / 笔倾斜控制大小、角度、圆度、不透明度、流量的笔刷在鼠标下也能按设定的姿态工作；画笔设置底部预览同样经过姿态。只在页面里（`tools/dabs.ts` 的 `posed`），Worker 不变。没做：旋转（笔的转动角还没有进笔输入）。截图核对：60 px、圆度 30 % 的笔，大小控制 = 笔压、角度控制 = 笔倾斜；姿态关时鼠标笔迹全尺寸、扁椭圆水平；姿态开（压力 30 %、倾斜 Y 100 %）时笔迹变细、椭圆转向；预览与提交 golden 差 0。
 
+**里程碑 273：JPEG / TIFF / PNG 的 XMP 读写闭环**：打开 JPEG（APP1 “http://ns.adobe.com/xap/1.0/” 段）、TIFF（标签 700）、PNG（iTXt “XML:com.adobe.xmp”，含压缩的 iTXt）时读出 XMP，按 M267 的规则填进文件简介（标题、作者、说明、关键字、版权状态 / 公告 / URL）；PNG 导出新增 iTXt XMP（放在 IHDR 之后，与 iCCP 共用同一个“IHDR 后插块”的写出包装）。至此 PSD / JPEG / TIFF / PNG 四种格式的文件简介都能写出并读回。
+
+| 验证 | 结果 |
+|---|---|
+| 原生测试 `jpeg_tiff_and_png_carry_file_info_as_xmp_both_ways` | 三种格式导出的 XMP 解析回原信息，再打开后快照里的 `info` 与原文档相同；PNG 第二个块是 iTXt（424 项全部通过） |
+| 应用内：灰度云彩，文件简介填标题 “Quay in fog”、作者、关键字，快速导出 PNG（存储框替换为脚本） | macOS ImageIO 读到 dc:title、dc:creator、dc:subject [fog, quay]；再打开这个 PNG，文件简介三项还原 |
+| 第三方写的 XMP：用 ImageIO（CGImageDestination）写一张带 dc:title（rdf:Alt）、dc:creator、xmpRights:Marked 的 JPEG，在应用里打开 | 文件简介：标题 “Sunset from ImageIO”、作者 “Apple Writer”、状态 “Copyrighted” |
+
+未做：GIF / BMP 元数据、扩展 XMP（JPEG 超过 64 KB 的 XMP 分段）、EXIF 字段（相机数据）。
+
 **里程碑 271：文件 ▸ 脚本 ▸ 图像处理器**：Photoshop 的 Image Processor 四步：① 处理哪些图像：使用打开的图像 / 选择文件…（可多选 PSD、PNG、JPEG、GIF、BMP、TIFF）；② 运行后选择文件夹，每种格式写进自己的 JPEG / PSD / TIFF 子文件夹；③ 文件类型：存储为 JPEG（品质、转换为 sRGB）、PSD、TIFF，每种各自可“调整大小以适合”W × H（按比例放进框内）；④ 首选项：版权信息、包含 ICC 配置文件。每张图在 Worker 里用临时文档处理：打开的图像用 `document.duplicate`（共享图块，原文档和历史不变），选择的文件直接 `document.open`，处理完 `document.close`，不出现新标签。版权信息写成文件简介（M267）的版权公告并标记为受版权保护；同名输出自动加 “-2”。顺带：JPEG 导出写 APP1 XMP、TIFF 导出写标签 700 XMP，所以文件简介现在也随 JPEG / TIFF 带出。`fitSize` 从“适合图像”对话框移到 `core/actions/imageProcessor.ts` 共用。
 
 | 验证 | 结果 |

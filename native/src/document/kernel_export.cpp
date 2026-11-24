@@ -224,7 +224,7 @@ Reply Kernel::export_asset(const Json &payload) {
     };
     const BandSource source = deep ? BandSource(deep_rows) : BandSource(composite_rows);
     bool ok = encode_png_bands(w, h, source,
-                               with_png_icc([&](const std::uint8_t *data, std::size_t size) { out.append(data, size); },
+                               with_png_icc(with_png_xmp([&](const std::uint8_t *data, std::size_t size) { out.append(data, size); }, xmp),
                                             icc, profile ? profile->name : std::string()),
                                &pool_, kPngDefaultLevel, std::size_t{16} << 20, deep ? 16 : 8);
     if (deep) {

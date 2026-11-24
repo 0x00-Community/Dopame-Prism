@@ -460,6 +460,71 @@ bool image_dimensions(const std::uint8_t *data, std::size_t size, int &width, in
   return false;
 }
 
+std::string embedded_xmp(const std::uint8_t *data, std::size_t size) {
+  const ImageFormat format = sniff_image(data, size);
+  if (format == ImageFormat::Tiff) {
+    return tiff_xmp(data, size);
+  }
+  if (format == ImageFormat::Jpeg) {
+    static const char kTag[29] = "http://ns.adobe.com/xap/1.0/";
+    std::size_t pos = 2;
+    while (pos + 4 <= size && data[pos] == 0xFF) {
+      const std::uint8_t marker = data[pos + 1];
+      if (marker == 0xDA || marker == 0xD9) {
+        break;
+      }
+      const std::size_t len = static_cast<std::size_t>(data[pos + 2]) << 8 | data[pos + 3];
+      if (len < 2 || pos + 2 + len > size) {
+        break;
+      }
+      if (marker == 0xE1 && len >= 2 + sizeof(kTag) && std::memcmp(data + pos + 4, kTag, sizeof(kTag)) == 0) {
+        return std::string(reinterpret_cast<const char *>(data + pos + 4 + sizeof(kTag)), len - 2 - sizeof(kTag));
+      }
+      pos += 2 + len;
+    }
+    return {};
+  }
+  if (format == ImageFormat::Png) {
+    static const char kKey[] = "XML:com.adobe.xmp";
+    std::size_t pos = 8;
+    while (pos + 12 <= size) {
+      const std::uint32_t len = load_be32(data + pos);
+      const std::uint8_t *type = data + pos + 4;
+      if (len > size - pos - 12 || std::memcmp(type, "IEND", 4) == 0) {
+        break;
+      }
+      const std::uint8_t *body = data + pos + 8;
+      if (std::memcmp(type, "iTXt", 4) == 0 && len > sizeof(kKey) + 2 && std::memcmp(body, kKey, sizeof(kKey)) == 0) {
+        const bool compressed = body[sizeof(kKey)] != 0;
+        std::size_t at = sizeof(kKey) + 2;
+        for (int field = 0; field < 2 && at < len; ++field) {
+          const void *nul = std::memchr(body + at, 0, len - at);
+          if (!nul) {
+            return {};
+          }
+          at = static_cast<std::size_t>(static_cast<const std::uint8_t *>(nul) - body) + 1;
+        }
+        if (at > len) {
+          return {};
+        }
+        if (!compressed) {
+          return std::string(reinterpret_cast<const char *>(body + at), len - at);
+        }
+        int got = 0;
+        char *text = stbi_zlib_decode_malloc(reinterpret_cast<const char *>(body + at), static_cast<int>(len - at), &got);
+        if (!text) {
+          return {};
+        }
+        std::string out(text, static_cast<std::size_t>(got));
+        STBI_FREE(text);
+        return out;
+      }
+      pos += 12 + len;
+    }
+  }
+  return {};
+}
+
 std::vector<std::uint8_t> embedded_icc(const std::uint8_t *data, std::size_t size) {
   if (sniff_image(data, size) == ImageFormat::Tiff) {
     return tiff_icc(data, size);
