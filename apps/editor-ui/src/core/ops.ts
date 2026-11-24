@@ -169,6 +169,7 @@ export interface OpArgs {
     readonly tolerance: number
     readonly contiguous: boolean
     readonly sample: 'layer' | 'composite'
+    readonly blend?: BlendMode
   }
   'gradient.apply': {
     readonly kind: 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond'
@@ -177,6 +178,8 @@ export interface OpArgs {
     readonly x1: number
     readonly y1: number
     readonly opacity: number
+    readonly blend?: BlendMode
+    readonly dither?: boolean
   } & GradientWire &
     Channel
   'pixels.clear': { readonly rect?: Rect }

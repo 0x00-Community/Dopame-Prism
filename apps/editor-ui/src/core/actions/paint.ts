@@ -39,6 +39,7 @@ export function floodFill(x: number, y: number): void {
     tolerance: bucket.tolerance,
     contiguous: bucket.contiguous,
     sample: bucket.allLayers ? 'composite' : 'layer',
+    ...(bucket.mode !== 'normal' ? { blend: bucket.mode } : {}),
   }
   void guarded(() => doc.commit('Paint Bucket', [op('fill.flood', doc.activeLayerId, args)]))
 }
@@ -48,7 +49,7 @@ export function applyGradient(x0: number, y0: number, x1: number, y1: number): v
   if (!doc || (x0 === x1 && y0 === y1)) return
   const { fg, bg, gradient } = store.state
   const wire = gradientWire(gradient.def, gradient.reverse, fg, bg)
-  const args: OpArgs['gradient.apply'] = { kind: gradient.kind, x0, y0, x1, y1, ...wire, opacity: gradient.opacity, ...channelArg(doc) }
+  const args: OpArgs['gradient.apply'] = { kind: gradient.kind, x0, y0, x1, y1, ...wire, opacity: gradient.opacity, ...(gradient.mode !== 'normal' && !doc.maskTarget && !doc.channelTarget ? { blend: gradient.mode } : {}), ...(gradient.dither ? { dither: true } : {}), ...channelArg(doc) }
   if (lockBlocks(doc, ['pixels'], 'use the gradient tool')) return
   void guarded(() => doc.commit('Gradient', [op('gradient.apply', doc.activeLayerId, args)]))
 }

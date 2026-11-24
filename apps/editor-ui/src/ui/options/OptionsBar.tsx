@@ -9,7 +9,7 @@ import { Popover } from '../popover.tsx'
 import { SYMMETRY_TOOLS } from '../../tools/symmetry.ts'
 import { SymmetryMenu } from './SymmetryMenu.tsx'
 import { SmoothingMenu } from './SmoothingMenu.tsx'
-import { BLEND_MODES } from '../../core/types.ts'
+import { BLEND_MODES, type BlendMode } from '../../core/types.ts'
 import type { PaintMode } from '../../core/store.ts'
 
 const PAINT_MODES: readonly { id: PaintMode; label: string; group?: number }[] = [
@@ -601,7 +601,7 @@ export function OptionsBar() {
             <span className="field-static">Foreground</span>
           </Field>
           <Field label="Mode:">
-            <span className="field-static">Normal</span>
+            <Dropdown<BlendMode> value={bucket.mode} options={BLEND_MODES} width={120} onChange={(mode) => setBucket({ mode })} />
           </Field>
           <Field label="Opacity:">
             <Slider value={Math.round(bucket.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => setBucket({ opacity: v / 100 })} width={90} />
@@ -628,13 +628,13 @@ export function OptionsBar() {
           </span>
           <span className="options-divider" />
           <Field label="Mode:">
-            <span className="field-static">Normal</span>
+            <Dropdown<BlendMode> value={gradient.mode} options={BLEND_MODES} width={120} onChange={(mode) => setGradient({ mode })} />
           </Field>
           <Field label="Opacity:">
             <Slider value={Math.round(gradient.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => setGradient({ opacity: v / 100 })} width={90} />
           </Field>
           <Check label="Reverse" checked={gradient.reverse} onChange={(v) => setGradient({ reverse: v })} />
-          <Check label="Dither" checked={false} disabled />
+          <Check label="Dither" checked={gradient.dither} onChange={(dither) => setGradient({ dither })} />
         </>
       ) : null}
       {tool === 'move' ? (

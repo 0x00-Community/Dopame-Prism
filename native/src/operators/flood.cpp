@@ -60,8 +60,9 @@ struct Flood {
 
 class OverMemo {
 public:
-  explicit OverMemo(const Rgba8 &color)
-      : src_{unorm8(color[0]), unorm8(color[1]), unorm8(color[2])}, as_(unorm8(color[3])), opaque_(color[3] == 255) {
+  explicit OverMemo(const Rgba8 &color, BlendMode blend = BlendMode::Normal)
+      : src_{unorm8(color[0]), unorm8(color[1]), unorm8(color[2])}, as_(unorm8(color[3])),
+        opaque_(color[3] == 255 && blend == BlendMode::Normal), blend_(blend) {
     std::memcpy(&color_, color.data(), 4);
   }
 
@@ -70,7 +71,7 @@ public:
       apply(d);
       return;
     }
-    over_pixel(d, src_, as_ * unorm8(m));
+    put(d, as_ * unorm8(m));
   }
 
   void apply(std::uint8_t *d) {
@@ -84,10 +85,24 @@ public:
       std::memcpy(d, &last_out_, 4);
       return;
     }
-    over_pixel(d, src_, as_);
+    put(d, as_);
     std::memcpy(&last_out_, d, 4);
     last_in_ = in;
     valid_ = true;
+  }
+
+  void put(std::uint8_t *d, float as) {
+    if (blend_ == BlendMode::Normal) {
+      over_pixel(d, src_, as);
+      return;
+    }
+    float rgb[3] = {unorm8(d[0]), unorm8(d[1]), unorm8(d[2])};
+    float a = unorm8(d[3]);
+    composite_pixel(blend_, rgb, a, src_, as);
+    d[0] = quantize8(rgb[0]);
+    d[1] = quantize8(rgb[1]);
+    d[2] = quantize8(rgb[2]);
+    d[3] = quantize8(a);
   }
 
 private:
@@ -98,6 +113,7 @@ private:
   std::uint32_t last_in_ = 0;
   std::uint32_t last_out_ = 0;
   bool valid_ = false;
+  BlendMode blend_ = BlendMode::Normal;
 };
 
 inline std::uint8_t absdiff(std::uint8_t a, std::uint8_t b) { return static_cast<std::uint8_t>(a > b ? a - b : b - a); }
@@ -365,10 +381,11 @@ void select_row(std::uint8_t *__restrict px, const std::uint8_t *__restrict mask
   }
 }
 
-IRect masked_fill(const FloodTile &t, Tile &tile, const MaskTile &mask, int tx, int ty, const Rgba8 &color) {
+IRect masked_fill(const FloodTile &t, Tile &tile, const MaskTile &mask, int tx, int ty, const Rgba8 &color,
+                  BlendMode blend) {
   const int ox = tx * kTileSize;
   const int oy = ty * kTileSize;
-  OverMemo over(color);
+  OverMemo over(color, blend);
   const IRect local = {t.sub.x - ox, t.sub.y - oy, t.sub.w, t.sub.h};
   const std::uint8_t *state = t.kind == Kind::Mixed ? t.state.get() : nullptr;
   int x0 = kTileSize;
@@ -416,7 +433,7 @@ bool masked_hits(const FloodTile &t, const MaskTile &mask, int tx, int ty) {
   return false;
 }
 
-IRect apply_fill(Flood &f, Raster &raster, const Rgba8 &color, const Mask *mask, ThreadPool &pool) {
+IRect apply_fill(Flood &f, Raster &raster, const Rgba8 &color, const Mask *mask, ThreadPool &pool, BlendMode blend) {
   const bool opaque = color[3] == 255;
   std::vector<FillJob> jobs;
   std::vector<Group> groups;
@@ -460,7 +477,7 @@ IRect apply_fill(Flood &f, Raster &raster, const Rgba8 &color, const Mask *mask,
   pool.parallel_for(groups.size(), [&](std::size_t g) {
     Group &group = groups[g];
     TilePtr tile = group.source ? clone_tile(*group.source) : make_zero_tile();
-    OverMemo over(color);
+    OverMemo over(color, blend);
     for (int y = group.local.y; y < group.local.bottom(); ++y) {
       std::uint8_t *d =
           tile->px + static_cast<std::size_t>(y) * kTileStride + static_cast<std::size_t>(group.local.x) * 4;
@@ -488,14 +505,14 @@ IRect apply_fill(Flood &f, Raster &raster, const Rgba8 &color, const Mask *mask,
         return;
       }
       Tile &tile = raster.writable(tx, ty);
-      boxes[k] = masked_fill(t, tile, *job.mask, tx, ty, color);
+      boxes[k] = masked_fill(t, tile, *job.mask, tx, ty, color, blend);
       raster.finish(tx, ty);
       return;
     }
     const int ox = tx * kTileSize;
     const int oy = ty * kTileSize;
     Tile &tile = raster.writable(tx, ty);
-    OverMemo over(color);
+    OverMemo over(color, blend);
     if (t.kind == Kind::AllFilled) {
       for (int y = t.sub.y; y < t.sub.bottom(); ++y) {
         std::uint8_t *d =
@@ -603,7 +620,7 @@ IRect flood_fill(Raster &raster, const FloodParams &params, const std::vector<Co
   if (!run_flood(f, raster, params, composite, pool)) {
     return {};
   }
-  return apply_fill(f, raster, params.color, mask, pool);
+  return apply_fill(f, raster, params.color, mask, pool, params.blend);
 }
 
 Mask flood_select(const Raster &raster, const FloodParams &params, const std::vector<CompositeLayer> *composite,

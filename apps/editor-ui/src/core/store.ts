@@ -264,6 +264,7 @@ export interface BucketSettings {
   contiguous: boolean
   allLayers: boolean
   opacity: number
+  mode: BlendMode
 }
 
 export type ReplaceMode = 'hue' | 'saturation' | 'color' | 'luminosity'
@@ -280,6 +281,8 @@ export interface GradientSettings {
   def: GradientDef
   opacity: number
   reverse: boolean
+  mode: BlendMode
+  dither: boolean
 }
 
 export interface AppState {
@@ -632,9 +635,9 @@ class Store {
     eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25, ...NO_SCATTER },
     tone: { range: 'midtones', exposure: 0.5, sponge: 'desaturate', spongeFlow: 0.5 },
     focus: { blur: 0.5, sharpen: 0.5, smudge: 0.5, finger: false },
-    bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1 },
+    bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, mode: 'normal' },
     bgEraser: { sampling: 'continuous', limits: 'contiguous', tolerance: 128, protect: false },
-    magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true },
+    magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true, mode: 'normal' },
     patch: { mode: 'source' },
     caMove: 'move',
     patternStamp: { patternId: null, aligned: true },
@@ -647,7 +650,7 @@ class Store {
     lineWeight: 4,
     shapeFill: 'foreground',
     shapeStroke: null,
-    gradient: { kind: 'linear', def: DEFAULT_GRADIENT, opacity: 1, reverse: false },
+    gradient: { kind: 'linear', def: DEFAULT_GRADIENT, opacity: 1, reverse: false, mode: 'normal', dither: true },
     gradientPresets: [],
     select: { mode: 'replace', feather: 0, antialias: true, style: 'normal', styleW: 1, styleH: 1 },
     wand: { tolerance: 32, contiguous: true, allLayers: false },

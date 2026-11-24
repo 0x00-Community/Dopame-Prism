@@ -679,3 +679,36 @@ TEST(gradient_stops_midpoints_and_opacity) {
   CHECK_EQ(table[0], 1.0f);
   CHECK_EQ(table[3], 0.5f);
 }
+
+TEST(gradient_and_bucket_blend_modes_and_gradient_dither) {
+  Raster g(200, 4);
+  fill_raw(g, {{200, 100, 50, 255}});
+  GradientParams p = linear(0.5f, 1.0f, 199.5f, 1.0f, {{255, 255, 255, 255}}, {{0, 0, 0, 255}});
+  p.blend = BlendMode::Multiply;
+  apply_gradient(g, p, pool());
+  CHECK(std::abs(px(g, 0, 1)[0] - 200) <= 2);
+  CHECK(px(g, 100, 1)[0] < 120);
+  CHECK(px(g, 199, 1)[0] <= 2);
+  Raster plain(200, 4);
+  Raster dithered(200, 4);
+  GradientParams q = linear(0.5f, 1.0f, 199.5f, 1.0f, {{0, 0, 0, 255}}, {{40, 40, 40, 255}});
+  apply_gradient(plain, q, pool());
+  q.dither = true;
+  apply_gradient(dithered, q, pool());
+  int changed = 0;
+  int worst = 0;
+  for (int x = 0; x < 200; ++x) {
+    const int d = std::abs(px(dithered, x, 2)[0] - px(plain, x, 2)[0]);
+    changed += d != 0;
+    worst = std::max(worst, d);
+  }
+  CHECK(changed > 20);
+  CHECK(worst <= 1);
+  Raster b(20, 20);
+  fill_raw(b, {{200, 100, 50, 255}});
+  FloodParams f = flood(5, 5, {{128, 128, 128, 255}}, 0, true);
+  f.blend = BlendMode::Multiply;
+  flood_fill(b, f, nullptr, pool());
+  CHECK(std::abs(px(b, 5, 5)[0] - 100) <= 1);
+  CHECK(std::abs(px(b, 5, 5)[1] - 50) <= 1);
+}

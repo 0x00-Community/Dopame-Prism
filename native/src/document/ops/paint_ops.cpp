@@ -692,6 +692,9 @@ void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
   p.color = parse_color(require_field(args, "color"), 4, "color");
   p.tolerance = static_cast<int>(has_field(args, "tolerance") ? get_int_in(args, "tolerance", 0, 255) : 0);
   p.contiguous = get_bool_or(args, "contiguous", true);
+  if (has_field(args, "blend") && !parse_blend_mode(get_string(args, "blend"), p.blend)) {
+    fail(StatusCode::InvalidArgument, "blend must be a layer blend mode");
+  }
   std::string sample = get_string_or(args, "sample", "layer");
   if (sample != "layer" && sample != "composite") {
     fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
@@ -873,6 +876,10 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
     p.to = parse_color(require_field(args, "to"), 4, "to");
   }
   p.opacity = static_cast<float>(get_unit(args, "opacity", 1.0, false));
+  if (has_field(args, "blend") && !parse_blend_mode(get_string(args, "blend"), p.blend)) {
+    fail(StatusCode::InvalidArgument, "blend must be a layer blend mode");
+  }
+  p.dither = get_bool_or(args, "dither", false);
   p.has_clip = parse_clip(args, canvas_of(c.state), p.clip);
   Layer &layer = c.state.layers[idx];
   if (alpha) {

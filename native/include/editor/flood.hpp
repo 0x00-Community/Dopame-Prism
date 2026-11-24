@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/blend.hpp"
 #include "editor/geometry.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
@@ -19,6 +20,7 @@ struct FloodParams {
   bool contiguous = true;
   bool has_clip = false;
   IRect clip;
+  BlendMode blend = BlendMode::Normal;
 };
 
 Rgba8 flood_reference(const Raster &raster, const std::vector<CompositeLayer> *composite, int x, int y,

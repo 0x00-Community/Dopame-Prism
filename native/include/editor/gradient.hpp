@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/blend.hpp"
 #include "editor/geometry.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/tile_store.hpp"
@@ -44,6 +45,8 @@ struct GradientParams {
   float opacity = 1.0f;
   bool has_clip = false;
   IRect clip;
+  BlendMode blend = BlendMode::Normal;
+  bool dither = false;
 };
 
 std::vector<float> gradient_lut(const std::vector<GradientColorStop> &colors,

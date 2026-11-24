@@ -107,6 +107,8 @@ struct GradientJob {
   float grey_from = 0.0f;
   float grey_to = 0.0f;
   float opacity = 1.0f;
+  BlendMode blend = BlendMode::Normal;
+  bool dither = false;
 };
 
 template <GradientKind K>
@@ -158,7 +160,7 @@ bool coverage(const GradientJob &job, int x0, int n, float py, float *t, float *
 }
 
 void blend_row(const GradientJob &job, std::uint8_t *__restrict px, std::uint8_t *__restrict lo,
-               const float *__restrict t, const float *__restrict s, int n) {
+               const float *__restrict t, const float *__restrict s, int n, int x0, int y) {
   float pr[kTileSize];
   float pg[kTileSize];
   float pb[kTileSize];
@@ -203,6 +205,21 @@ void blend_row(const GradientJob &job, std::uint8_t *__restrict px, std::uint8_t
       gb[i] = mix(fb, tb, t[i]);
     }
   }
+  if (job.blend != BlendMode::Normal) {
+    for (int i = 0; i < n; ++i) {
+      if (s[i] == 0.0f) {
+        continue;
+      }
+      float rgb[3] = {pr[i], pg[i], pb[i]};
+      const float src[3] = {gr[i], gg[i], gb[i]};
+      float a = pa[i];
+      composite_pixel(job.blend, rgb, a, src, s[i]);
+      pr[i] = rgb[0];
+      pg[i] = rgb[1];
+      pb[i] = rgb[2];
+      pa[i] = a;
+    }
+  } else
   EDITOR_VECTORIZE_LOOP
   for (int i = 0; i < n; ++i) {
     float si = s[i];
@@ -228,6 +245,22 @@ void blend_row(const GradientJob &job, std::uint8_t *__restrict px, std::uint8_t
       }
     }
     return;
+  }
+  if (job.dither) {
+    for (int i = 0; i < n; ++i) {
+      if (s[i] == 0.0f) {
+        continue;
+      }
+      std::uint32_t h = static_cast<std::uint32_t>(x0 + i) * 0x8da6b343u ^ static_cast<std::uint32_t>(y) * 0xd8163841u;
+      h ^= h >> 13;
+      h *= 0x5bd1e995u;
+      h ^= h >> 15;
+      float *planes[3] = {pr, pg, pb};
+      for (int c = 0; c < 3; ++c) {
+        const float d = (static_cast<float>((h >> (c * 8)) & 255u) / 255.0f - 0.5f) / 255.0f;
+        planes[c][i] = std::clamp(planes[c][i] + d, 0.0f, 1.0f);
+      }
+    }
   }
   std::uint8_t q[4][kTileSize];
   for (int i = 0; i < n; ++i) {
@@ -331,7 +364,7 @@ bool process_tile(const GradientJob &job, Raster &raster, Raster *low, int tx, i
   for (int y = sub.y; y < sub.bottom(); ++y) {
     std::size_t off = static_cast<std::size_t>(y - sub.y) * kTileSize;
     const std::size_t at = static_cast<std::size_t>(y - oy) * kTileStride + static_cast<std::size_t>(sub.x - ox) * 4;
-    blend_row(job, tile.px + at, lo ? lo->px + at : nullptr, tbuf.data() + off, sbuf.data() + off, sub.w);
+    blend_row(job, tile.px + at, lo ? lo->px + at : nullptr, tbuf.data() + off, sbuf.data() + off, sub.w, sub.x, y);
   }
   if (lo) {
     update_tile_bounds(*lo);
@@ -473,6 +506,8 @@ IRect run_gradient(const GradientParams &params, const IRect &canvas, ThreadPool
   job.grey_from = mask_grey(params.from[0], params.from[1], params.from[2]);
   job.grey_to = mask_grey(params.to[0], params.to[1], params.to[2]);
   job.opacity = params.opacity;
+  job.blend = params.blend;
+  job.dither = params.dither;
   if (stops) {
     job.lut = lut.data();
     job.grey_lut.resize(static_cast<std::size_t>(kGradientLut));
