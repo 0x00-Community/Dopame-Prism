@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 195：光照效果（Filter ▸ Render ▸ Lighting Effects）**：单光源的 Photoshop 光照效果：聚光灯 / 点光 / 无限光，颜色、强度、聚光（热点）、着色、曝光度、光泽、金属质感、环境，以及纹理通道（红 / 绿 / 蓝 / 透明度）与高度做凹凸。Worker `operators/filter_lighting.cpp`（Phong 模型，公式见 protocol §5.11 表）；对话框上方是文档缩略图上的光源板：拖中心移光源，拖方向手柄改角度与范围，聚光灯画出范围椭圆与热点椭圆；画布上是 Worker 预览。镜头光晕与光照效果共用同一个取文档缩略图的钩子（原来写在镜头光晕里）。
+
+| 验证 | 结果 |
+|---|---|
+| Worker 单元测试 | 367 个全过（新增 3 个：聚光灯中心亮四周暗、无限光均匀且纹理产生起伏、光泽带来高光） |
+| 应用里：云彩 → 光照效果，把光源拖到左下 | 预览里左下被照亮、其余变暗；纹理选红、高度 80 后亮区出现与云彩对应的浮雕起伏 |
+
+未做：多个光源、在画布上直接拖光源（Photoshop 是独立的工作区）、光源预设、无限光的高度角（固定 45°）；与 Photoshop 的逐像素对比（Photoshop 的光照公式未公开，这里是常见的 Phong 近似）。
+
 **里程碑 193：Sharpen Edges、De-Interlace、NTSC Colors、Shear**：Photoshop 滤镜菜单里还缺的四个，按 Photoshop 的位置放（Sharpen ▸ Sharpen Edges；Video ▸ De-Interlace… / NTSC Colors，新增 Video 子菜单；Distort ▸ Shear…）。Worker 新文件 `operators/filter_video.cpp`，参数见 protocol §5.11 表；对话框用 Worker 预览（`useWorkerPreview`），不写 WGSL。Shear 的曲线编辑器：点击加点、拖动移点（首尾两点只能左右动）、Default 复位；页面画曲线用与 Worker 同一个样条公式（Worker 为准）。
 
 | 验证 | 结果 |

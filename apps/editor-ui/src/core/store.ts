@@ -306,6 +306,7 @@ export interface AppState {
     | 'newGuideLayout'
     | 'deInterlace'
     | 'shear'
+    | 'lightingEffects'
     | 'fill'
     | 'trim'
     | 'rotateArbitrary'

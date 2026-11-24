@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useApp, useDoc } from '../../../core/store.ts'
-import type { FilterPreview, LensType } from '../../../core/types.ts'
-import { Check, Field, ImageCanvas, Slider } from '../../widgets.tsx'
-import { useEnter } from '../frame.tsx'
-import { useFilterPreview, FilterDialog } from './shared.tsx'
+import type { FilterPreview, LensType, LightingSpec } from '../../../core/types.ts'
+import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../../widgets.tsx'
+import { close, useCancel, useEnter } from '../frame.tsx'
+import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../../core/sticky.ts'
 
 export function FibersDialog() {
@@ -39,6 +39,24 @@ const LENSES: readonly { id: LensType; label: string }[] = [
 
 const THUMB = 240
 
+type CompositeThumb = { readonly data: Uint8ClampedArray; readonly w: number; readonly h: number }
+
+function useCompositeThumb(): CompositeThumb | null {
+  const doc = useDoc()
+  const w = doc?.snapshot.width ?? 1
+  const h = doc?.snapshot.height ?? 1
+  const [thumb, setThumb] = useState<CompositeThumb | null>(null)
+  useEffect(() => {
+    if (!doc) return
+    let level = 0
+    while (level < 4 && Math.max(w, h) / 2 ** level > THUMB) level++
+    const lw = Math.ceil(w / 2 ** level)
+    const lh = Math.ceil(h / 2 ** level)
+    void doc.readComposite({ x: 0, y: 0, w: lw, h: lh }, level, true).then((rgba) => setThumb({ data: new Uint8ClampedArray(rgba), w: lw, h: lh }))
+  }, [doc])
+  return thumb
+}
+
 export function LensFlareDialog() {
   const s = useSticky()
   const doc = useDoc()
@@ -49,15 +67,7 @@ export function LensFlareDialog() {
   const [brightness, setBrightness] = s(100)
   const [lens, setLens] = s<LensType>('zoom')
   const [preview, setPreview] = s(true)
-  const [thumb, setThumb] = useState<{ data: Uint8ClampedArray; w: number; h: number } | null>(null)
-  useEffect(() => {
-    if (!doc) return
-    let level = 0
-    while (level < 4 && Math.max(w, h) / 2 ** level > THUMB) level++
-    const lw = Math.ceil(w / 2 ** level)
-    const lh = Math.ceil(h / 2 ** level)
-    void doc.readComposite({ x: 0, y: 0, w: lw, h: lh }, level, true).then((rgba) => setThumb({ data: new Uint8ClampedArray(rgba), w: lw, h: lh }))
-  }, [doc])
+  const thumb = useCompositeThumb()
   const filter: FilterPreview = { kind: 'lens_flare', radius: 1, flare: { x, y, brightness, lens } }
   const ok = useFilterPreview(filter, preview)
   useEnter(ok)
@@ -86,6 +96,144 @@ export function LensFlareDialog() {
       {LENSES.map((l) => (
         <Check key={l.id} label={l.label} checked={lens === l.id} onChange={() => setLens(l.id)} />
       ))}
+    </FilterDialog>
+  )
+}
+
+const LIGHTS: readonly { id: LightingSpec['light']; label: string }[] = [
+  { id: 'spot', label: 'Spot' },
+  { id: 'point', label: 'Point' },
+  { id: 'infinite', label: 'Infinite' },
+]
+
+const TEXTURES: readonly { id: LightingSpec['texture']; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'red', label: 'Red' },
+  { id: 'green', label: 'Green' },
+  { id: 'blue', label: 'Blue' },
+  { id: 'transparency', label: 'Transparency' },
+]
+
+export const DEFAULT_LIGHTING: LightingSpec = {
+  light: 'spot',
+  x: 0.5,
+  y: 0.5,
+  angle: -45,
+  radius: 0.35,
+  intensity: 35,
+  hotspot: 50,
+  color: [255, 255, 255],
+  colorize: [255, 255, 255],
+  exposure: 0,
+  gloss: 0,
+  metallic: 0,
+  ambience: 8,
+  texture: 'none',
+  height: 1,
+}
+
+function LightPad({ spec, thumb, onChange }: { spec: LightingSpec; thumb: CompositeThumb; onChange: (s: LightingSpec) => void }) {
+  const k = Math.min(THUMB / thumb.w, THUMB / thumb.h)
+  const pw = thumb.w * k
+  const ph = thumb.h * k
+  const scale = Math.max(pw, ph)
+  const cx = spec.x * pw
+  const cy = spec.y * ph
+  const a = (spec.angle * Math.PI) / 180
+  const reach = spec.radius * scale
+  const hx = cx + Math.cos(a) * reach
+  const hy = cy - Math.sin(a) * reach
+  return (
+    <span
+      className="flare-thumb light-pad"
+      style={{ width: pw, height: ph }}
+      role="group"
+      aria-label="Light position"
+      onPointerDown={(e) => {
+        const box = e.currentTarget.getBoundingClientRect()
+        const local = (ev: { clientX: number; clientY: number }) => [((ev.clientX - box.left) / box.width) * pw, ((ev.clientY - box.top) / box.height) * ph] as const
+        const [px, py] = local(e)
+        const onHandle = spec.light !== 'point' && Math.hypot(px - hx, py - hy) <= 8
+        const target = e.currentTarget
+        target.setPointerCapture(e.pointerId)
+        const apply = (ev: { clientX: number; clientY: number }) => {
+          const [qx, qy] = local(ev)
+          if (onHandle) {
+            const angle = Math.round((Math.atan2(cy - qy, qx - cx) * 180) / Math.PI)
+            const radius = Math.min(2, Math.max(0.02, Math.hypot(qx - cx, qy - cy) / scale))
+            onChange({ ...spec, angle, radius: spec.light === 'infinite' ? spec.radius : Math.round(radius * 1000) / 1000 })
+          } else {
+            onChange({ ...spec, x: Math.round((qx / pw) * 1000) / 1000, y: Math.round((qy / ph) * 1000) / 1000 })
+          }
+        }
+        apply(e)
+        const move = (ev: PointerEvent) => apply(ev)
+        const up = () => {
+          target.removeEventListener('pointermove', move)
+          target.removeEventListener('pointerup', up)
+        }
+        target.addEventListener('pointermove', move)
+        target.addEventListener('pointerup', up)
+      }}
+    >
+      <ImageCanvas width={thumb.w} height={thumb.h} data={thumb.data} />
+      <svg className="light-overlay" width={pw} height={ph} viewBox={`0 0 ${pw} ${ph}`}>
+        {spec.light === 'spot' ? (
+          <>
+            <ellipse cx={cx} cy={cy} rx={reach} ry={reach * 0.6} transform={`rotate(${-spec.angle} ${cx} ${cy})`} className="light-ring" />
+            <ellipse cx={cx} cy={cy} rx={reach * (spec.hotspot / 100)} ry={reach * 0.6 * (spec.hotspot / 100)} transform={`rotate(${-spec.angle} ${cx} ${cy})`} className="light-hot" />
+          </>
+        ) : spec.light === 'point' ? (
+          <circle cx={cx} cy={cy} r={reach} className="light-ring" />
+        ) : null}
+        {spec.light !== 'point' ? <line x1={cx} y1={cy} x2={hx} y2={hy} className="light-ring" /> : null}
+        {spec.light !== 'point' ? <rect x={hx - 3} y={hy - 3} width={6} height={6} className="light-handle" /> : null}
+        <circle cx={cx} cy={cy} r={4} className="light-handle" />
+      </svg>
+    </span>
+  )
+}
+
+export function LightingEffectsDialog() {
+  const s = useSticky()
+  const [spec, setSpec] = s<LightingSpec>(DEFAULT_LIGHTING)
+  const [preview, setPreview] = s(true)
+  const thumb = useCompositeThumb()
+  const filter: FilterPreview = { kind: 'lighting_effects', radius: 1, lighting: spec }
+  const ok = useWorkerPreview(filter, preview, true, 150)
+  useEnter(ok)
+  useCancel(close)
+  const set = (patch: Partial<LightingSpec>) => setSpec({ ...spec, ...patch })
+  const slider = (label: string, key: 'intensity' | 'hotspot' | 'exposure' | 'gloss' | 'metallic' | 'ambience' | 'height', min: number) => (
+    <Field label={label}>
+      <Slider value={spec[key]} min={min} max={100} format={(v) => `${v}`} onChange={(v) => set({ [key]: v })} width={180} />
+    </Field>
+  )
+  return (
+    <FilterDialog title="Lighting Effects" preview={preview} setPreview={setPreview} ok={ok}>
+      {thumb ? <LightPad spec={spec} thumb={thumb} onChange={setSpec} /> : null}
+      <Field label="Light:">
+        <Dropdown<LightingSpec['light']> value={spec.light} options={LIGHTS} width={120} onChange={(light) => set({ light })} />
+      </Field>
+      <Field label="Color:">
+        <ColorField value={spec.color} onChange={(color) => set({ color })} />
+      </Field>
+      {slider('Intensity:', 'intensity', -100)}
+      {spec.light === 'spot' ? slider('Hotspot:', 'hotspot', 0) : null}
+      <Field label="Colorize:">
+        <ColorField value={spec.colorize} onChange={(colorize) => set({ colorize })} />
+      </Field>
+      {slider('Exposure:', 'exposure', -100)}
+      {slider('Gloss:', 'gloss', -100)}
+      {slider('Metallic:', 'metallic', -100)}
+      {slider('Ambience:', 'ambience', -100)}
+      <Field label="Texture:">
+        <Dropdown<LightingSpec['texture']> value={spec.texture} options={TEXTURES} width={120} onChange={(texture) => set({ texture })} />
+      </Field>
+      {spec.texture !== 'none' ? slider('Height:', 'height', 0) : null}
+      <button className="small light-reset" onClick={() => setSpec(DEFAULT_LIGHTING)}>
+        Reset
+      </button>
     </FilterDialog>
   )
 }

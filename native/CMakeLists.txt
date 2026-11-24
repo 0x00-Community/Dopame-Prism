@@ -58,6 +58,7 @@ add_library(editor_ops STATIC
   src/operators/filter_render.cpp
   src/operators/filter_stylize.cpp
   src/operators/filter_video.cpp
+  src/operators/filter_lighting.cpp
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/layer_mask.cpp

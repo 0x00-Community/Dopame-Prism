@@ -399,6 +399,39 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   if (p.kind == FilterKind::DustScratches) {
     p.threshold = static_cast<int>(get_int_in(args, "threshold", 0, 255));
   }
+  if (p.kind == FilterKind::LightingEffects) {
+    LightingParams &l = p.lighting;
+    static const NameEntry<LightType> kLights[] = {
+        {"spot", LightType::Spot}, {"point", LightType::Point}, {"infinite", LightType::Infinite}};
+    l.type = get_enum_or(args, "light", kLights, LightType::Spot, true);
+    static const NameEntry<int> kTextures[] = {
+        {"none", -1}, {"red", 0}, {"green", 1}, {"blue", 2}, {"transparency", 3}};
+    l.texture = get_enum_or(args, "texture", kTextures, -1, true);
+    auto num = [&](const char *key, double lo, double hi, double &into) {
+      if (has_field(args, key)) {
+        into = get_number_in(args, key, lo, hi);
+      }
+    };
+    num("x", -1.0, 2.0, l.x);
+    num("y", -1.0, 2.0, l.y);
+    num("angle", -360.0, 360.0, l.angle);
+    num("radius", 0.01, 2.0, l.radius);
+    num("intensity", -100.0, 100.0, l.intensity);
+    num("hotspot", 0.0, 100.0, l.hotspot);
+    num("exposure", -100.0, 100.0, l.exposure);
+    num("gloss", -100.0, 100.0, l.gloss);
+    num("metallic", -100.0, 100.0, l.metallic);
+    num("ambience", -100.0, 100.0, l.ambience);
+    num("height", 0.0, 100.0, l.height);
+    if (has_field(args, "color")) {
+      const Rgba8 c = parse_color(args.at("color"), 3, "color");
+      l.color = {c[0], c[1], c[2]};
+    }
+    if (has_field(args, "colorize")) {
+      const Rgba8 c = parse_color(args.at("colorize"), 3, "colorize");
+      l.colorize = {c[0], c[1], c[2]};
+    }
+  }
   if (p.kind == FilterKind::DeInterlace) {
     const std::string eliminate = get_string_or(args, "eliminate", "odd");
     const std::string create = get_string_or(args, "create", "interpolation");
@@ -482,7 +515,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::SprayedStrokes || p.kind == FilterKind::SumiE || p.kind == FilterKind::ColoredPencil ||
       p.kind == FilterKind::Fresco || p.kind == FilterKind::RoughPastels || p.kind == FilterKind::SmudgeStick ||
       p.kind == FilterKind::Underpainting || p.kind == FilterKind::Texturizer || p.kind == FilterKind::SharpenEdges ||
-      p.kind == FilterKind::DeInterlace || p.kind == FilterKind::NtscColors || p.kind == FilterKind::Shear) {
+      p.kind == FilterKind::DeInterlace || p.kind == FilterKind::NtscColors || p.kind == FilterKind::Shear ||
+      p.kind == FilterKind::LightingEffects) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

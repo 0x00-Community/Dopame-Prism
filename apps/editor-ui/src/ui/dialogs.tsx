@@ -30,7 +30,7 @@ export { GaussianBlurDialog, BoxBlurDialog, MotionBlurDialog, SurfaceBlurDialog 
 export { WaveDialog, ZigZagDialog, TwirlDialog, PinchDialog, SpherizeDialog, PolarDialog, RippleDialog } from './dialogs/filters/distort.tsx'
 export { MedianDialog, DustScratchesDialog, AddNoiseDialog } from './dialogs/filters/noise.tsx'
 export { MosaicDialog, CrystallizeDialog, PointillizeDialog } from './dialogs/filters/pixelate.tsx'
-export { FibersDialog, LensFlareDialog } from './dialogs/filters/render.tsx'
+export { FibersDialog, LensFlareDialog, LightingEffectsDialog } from './dialogs/filters/render.tsx'
 export { UnsharpMaskDialog } from './dialogs/filters/sharpen.tsx'
 export { EmbossDialog, TilesDialog, TraceContourDialog, WindDialog } from './dialogs/filters/stylize.tsx'
 export { HighPassDialog, ExtremeDialog, OffsetDialog, HsbHslDialog, CustomFilterDialog } from './dialogs/filters/other.tsx'

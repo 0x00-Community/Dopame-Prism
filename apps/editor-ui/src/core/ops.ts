@@ -12,6 +12,7 @@ import type {
   ShapeSpecWire,
   Subpath,
   LensType,
+  LightingSpec,
   LayerComp,
   RawSetting,
   HdrSetting,
@@ -234,6 +235,7 @@ export interface OpArgs {
     | { readonly kind: 'crystallize'; readonly cell: number }
     | { readonly kind: 'median'; readonly radius: number }
     | { readonly kind: 'sharpen_edges' }
+    | ({ readonly kind: 'lighting_effects' } & Omit<LightingSpec, 'color' | 'colorize'> & { readonly color: readonly number[]; readonly colorize: readonly number[] })
     | { readonly kind: 'ntsc_colors' }
     | { readonly kind: 'de_interlace'; readonly eliminate: 'odd' | 'even'; readonly create: 'duplication' | 'interpolation' }
     | { readonly kind: 'shear'; readonly points: readonly (readonly [number, number])[]; readonly undefined: 'wrap' | 'repeat' }

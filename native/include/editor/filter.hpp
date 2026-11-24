@@ -125,7 +125,28 @@ enum class FilterKind : std::uint8_t {
   SharpenEdges,
   DeInterlace,
   NtscColors,
-  Shear
+  Shear,
+  LightingEffects
+};
+
+enum class LightType : std::uint8_t { Spot, Point, Infinite };
+
+struct LightingParams {
+  LightType type = LightType::Spot;
+  double x = 0.5;
+  double y = 0.5;
+  double angle = -45.0;
+  double radius = 0.35;
+  double intensity = 35.0;
+  double hotspot = 50.0;
+  double exposure = 0.0;
+  double gloss = 0.0;
+  double metallic = 0.0;
+  double ambience = 8.0;
+  double height = 1.0;
+  int texture = -1;
+  std::array<std::uint8_t, 3> color{255, 255, 255};
+  std::array<std::uint8_t, 3> colorize{255, 255, 255};
 };
 
 struct FilterParams {
@@ -176,6 +197,7 @@ struct FilterParams {
   bool odd_field = true;
   bool interpolate = true;
   bool wrap = true;
+  LightingParams lighting;
 };
 
 void lens_flare_value(const FilterParams &params, int width, int height, float px, float py, float *rgb);
@@ -198,9 +220,12 @@ float noise_offset(const FilterParams &params, int x, int y, int c);
 
 double shear_offset(const std::vector<std::array<double, 2>> &curve, double t);
 
+void lighting_value(const LightingParams &light, int width, int height, double px, double py, const float *surface,
+                    float nx, float ny, float *out);
+
 constexpr double kMaxFilterRadius = 250.0;
 
-extern const NameEntry<FilterKind> kFilterKindNames[110];
+extern const NameEntry<FilterKind> kFilterKindNames[111];
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);

@@ -420,7 +420,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "graphic_pen, halftone_pattern, plaster, water_paper, "
                   "conte_crayon, angled_strokes, sprayed_strokes, sumi_e, "
                   "colored_pencil, fresco, rough_pastels, smudge_stick, underpainting, texturizer, lens_blur, "
-                         "sharpen_edges, de_interlace, ntsc_colors or shear") !=
+                         "sharpen_edges, de_interlace, ntsc_colors, shear or lighting_effects") !=
         std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},

@@ -3213,6 +3213,38 @@ input:disabled {
   display: block;
 }
 
+.light-pad {
+  touch-action: none;
+}
+
+.light-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.light-ring {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 1;
+}
+
+.light-hot {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.6);
+  stroke-dasharray: 3 3;
+}
+
+.light-handle {
+  fill: #ffffff;
+  stroke: rgba(0, 0, 0, 0.6);
+}
+
+.light-reset {
+  justify-self: start;
+}
+
 .flare-cross {
   position: absolute;
   width: 14px;

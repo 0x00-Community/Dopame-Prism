@@ -113,3 +113,61 @@ TEST(filter_sharpen_edges_keeps_flat_areas) {
   CHECK(at(r, 7, 8)[0] < 60);
   CHECK(at(r, 8, 8)[0] > 190);
 }
+
+TEST(filter_lighting_spot_lights_the_centre_and_darkens_outside) {
+  Bytes px(64 * 64 * 4, 0);
+  for (std::size_t i = 0; i < px.size(); i += 4) {
+    px[i] = px[i + 1] = px[i + 2] = 200;
+    px[i + 3] = 255;
+  }
+  Raster r(64, 64);
+  write_pixels(r, 0, 0, px.data(), 64, 64, 256, vpool());
+  FilterParams p;
+  p.kind = FilterKind::LightingEffects;
+  p.lighting.type = LightType::Spot;
+  p.lighting.radius = 0.4;
+  apply_filter(r, p, vpool());
+  const int centre = at(r, 32, 32)[0];
+  const int corner = at(r, 1, 1)[0];
+  CHECK(centre > corner + 40);
+  CHECK(corner < 60);
+  CHECK_EQ(static_cast<int>(at(r, 1, 1)[3]), 255);
+}
+
+TEST(filter_lighting_infinite_light_is_uniform_and_texture_adds_relief) {
+  Bytes px(32 * 32 * 4, 0);
+  for (int y = 0; y < 32; ++y) {
+    for (int x = 0; x < 32; ++x) {
+      std::uint8_t *q = px.data() + (static_cast<std::size_t>(y) * 32 + x) * 4;
+      q[0] = x < 16 ? 0 : 255;
+      q[1] = q[2] = 160;
+      q[3] = 255;
+    }
+  }
+  Raster flat(32, 32);
+  write_pixels(flat, 0, 0, px.data(), 32, 32, 128, vpool());
+  Raster bumped = flat;
+  FilterParams p;
+  p.kind = FilterKind::LightingEffects;
+  p.lighting.type = LightType::Infinite;
+  p.lighting.angle = 0.0;
+  apply_filter(flat, p, vpool());
+  CHECK_EQ(static_cast<int>(at(flat, 4, 10)[1]), static_cast<int>(at(flat, 28, 20)[1]));
+  p.lighting.texture = 0;
+  p.lighting.height = 100.0;
+  apply_filter(bumped, p, vpool());
+  CHECK(at(bumped, 15, 10)[1] != at(bumped, 4, 10)[1] || at(bumped, 16, 10)[1] != at(bumped, 28, 10)[1]);
+  CHECK_EQ(static_cast<int>(at(bumped, 4, 10)[1]), static_cast<int>(at(flat, 4, 10)[1]));
+}
+
+TEST(filter_lighting_gloss_adds_a_highlight) {
+  const float surface[3] = {0.4f, 0.4f, 0.4f};
+  LightingParams light;
+  light.type = LightType::Point;
+  float matte[3];
+  float shiny[3];
+  lighting_value(light, 100, 100, 50.0, 50.0, surface, 0.0f, 0.0f, matte);
+  light.gloss = 100.0;
+  lighting_value(light, 100, 100, 50.0, 50.0, surface, 0.0f, 0.0f, shiny);
+  CHECK(shiny[0] > matte[0] + 0.05f);
+}

@@ -42,6 +42,10 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   average: () => ({ kind: 'average' }),
   median: (f) => ({ kind: 'median', radius: round(f.radius) }),
   sharpen_edges: () => ({ kind: 'sharpen_edges' }),
+  lighting_effects: (f) => {
+    const l = f.lighting!
+    return { kind: 'lighting_effects', ...l, color: [...l.color], colorize: [...l.colorize] }
+  },
   ntsc_colors: () => ({ kind: 'ntsc_colors' }),
   de_interlace: (f) => ({ kind: 'de_interlace', eliminate: f.deinterlace?.eliminate ?? 'odd', create: f.deinterlace?.create ?? 'interpolation' }),
   shear: (f) => ({ kind: 'shear', points: f.shear?.points ?? [[0, 0], [1, 0]], undefined: f.shear?.undefined ?? 'wrap' }),
