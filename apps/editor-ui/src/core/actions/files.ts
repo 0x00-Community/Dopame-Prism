@@ -15,9 +15,10 @@ const IMAGE_TYPES = [
 const EXPORT_TYPES = {
   png: { description: 'PNG image', accept: { 'image/png': ['.png'] } },
   jpeg: { description: 'JPEG image', accept: { 'image/jpeg': ['.jpg'] } },
+  gif: { description: 'GIF image', accept: { 'image/gif': ['.gif'] } },
   psd: { description: 'Photoshop document', accept: { 'image/vnd.adobe.photoshop': ['.psd'] } },
 }
-const EXTENSIONS: Record<ExportFormat, string> = { png: 'png', jpeg: 'jpg', psd: 'psd' }
+const EXTENSIONS: Record<ExportFormat, string> = { png: 'png', jpeg: 'jpg', gif: 'gif', psd: 'psd' }
 
 function showCompat(file: string, action: 'open' | 'save', report: CompatReport | null | undefined): void {
   if (report && (report.degraded.length > 0 || report.lost.length > 0)) store.set({ dialog: 'compat', compat: { file, action, report } })
@@ -126,7 +127,7 @@ export function exportImage(format: ExportFormat): Promise<void> {
 }
 
 export interface ExportOptions {
-  readonly format: 'png' | 'jpeg'
+  readonly format: 'png' | 'jpeg' | 'gif'
   readonly quality: number
   readonly width: number
   readonly height: number
@@ -154,7 +155,7 @@ export function exportWithOptions(o: ExportOptions): Promise<void> {
       height: o.height,
       convert_srgb: o.convertSrgb,
       embed_profile: o.embedProfile,
-      ...(o.format === 'png' && !o.transparency ? { matte: [255, 255, 255] as const } : {}),
+      ...((o.format === 'png' || o.format === 'gif') && !o.transparency ? { matte: [255, 255, 255] as const } : {}),
     })
     try {
       const writable = await handle.createWritable()

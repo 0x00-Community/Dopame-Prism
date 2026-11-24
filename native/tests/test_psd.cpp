@@ -671,3 +671,26 @@ TEST(export_png_scales_and_mattes_on_request) {
   CHECK(right[0] < 10 && right[2] > 245 && right[3] == 255);
   CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"width", 0}}).code(), std::string("INVALID_ARGUMENT"));
 }
+
+TEST(export_gif_writes_a_palette_image_with_transparency) {
+  Env env;
+  Json made = env.create(30, 10, "transparent");
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {20, 200, 60, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 15}, {"h", 10}}}}}};
+  REQUIRE(env.commit(doc, 0, {fill}).ok());
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "gif"}});
+  REQUIRE(exported.ok());
+  Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  REQUIRE(out.size() > 13 + 768);
+  CHECK(std::memcmp(out.data(), "GIF89a", 6) == 0);
+  CHECK_EQ(out[6] | (out[7] << 8), 30);
+  CHECK_EQ(out[8] | (out[9] << 8), 10);
+  CHECK_EQ(+out[13], 20);
+  CHECK_EQ(+out[14], 200);
+  CHECK_EQ(+out[15], 60);
+  CHECK(out[13 + 768] == 0x21 && out[14 + 768] == 0xF9 && (out[16 + 768] & 1) == 1);
+  CHECK_EQ(+out.back(), 0x3B);
+}

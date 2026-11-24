@@ -12,7 +12,7 @@ export function ExportAsDialog() {
   const thumb = useCompositeThumb()
   const dw = doc?.snapshot.width ?? 1
   const dh = doc?.snapshot.height ?? 1
-  const [format, setFormat] = useState<'png' | 'jpeg'>('png')
+  const [format, setFormat] = useState<'png' | 'jpeg' | 'gif'>('png')
   const [quality, setQuality] = useState(90)
   const [transparency, setTransparency] = useState(true)
   const [width, setWidth] = useState(dw)
@@ -34,23 +34,24 @@ export function ExportAsDialog() {
           <div className="export-as-preview">
             {thumb ? <ImageCanvas width={thumb.w} height={thumb.h} data={thumb.data} className={format === 'jpeg' || !transparency ? 'export-flat' : 'export-alpha'} /> : null}
             <span className="muted">
-              {width} × {height} px · {format === 'png' ? 'PNG' : `JPG ${quality}%`}
+              {width} × {height} px · {format === 'png' ? 'PNG' : format === 'gif' ? 'GIF (256 colors)' : `JPG ${quality}%`}
             </span>
           </div>
           <div className="dialog-body column adjust export-as-settings">
             <span className="dialog-section">File Settings</span>
             <Field label="Format:">
-              <Dropdown<'png' | 'jpeg'>
+              <Dropdown<'png' | 'jpeg' | 'gif'>
                 value={format}
                 options={[
                   { id: 'png', label: 'PNG' },
                   { id: 'jpeg', label: 'JPG' },
+                  { id: 'gif', label: 'GIF' },
                 ]}
                 width={110}
                 onChange={setFormat}
               />
             </Field>
-            {format === 'png' ? <Check label="Transparency" checked={transparency} onChange={setTransparency} /> : null}
+            {format !== 'jpeg' ? <Check label="Transparency" checked={transparency} onChange={setTransparency} /> : null}
             {format === 'jpeg' ? (
               <Field label="Quality:">
                 <Slider value={quality} min={1} max={100} format={(v) => `${v}%`} onChange={setQuality} width={150} />

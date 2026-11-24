@@ -4,6 +4,8 @@
 #include "editor/asset_args.hpp"
 #include "editor/color_profile.hpp"
 #include "editor/frame.hpp"
+#include "editor/gif_codec.hpp"
+#include "editor/palette.hpp"
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
@@ -47,8 +49,8 @@ Reply Kernel::export_png(const Json &payload) {
 Reply Kernel::export_asset(const Json &payload) {
   Document &doc = document_for(payload);
   const std::string format = get_string_or(payload, "format", "png");
-  if (format != "png" && format != "jpeg" && format != "psd") {
-    fail(StatusCode::Unsupported, "export format must be png, jpeg or psd");
+  if (format != "png" && format != "jpeg" && format != "psd" && format != "gif") {
+    fail(StatusCode::Unsupported, "export format must be png, jpeg, gif or psd");
   }
   std::int64_t quality = get_int_or(payload, "quality", 90);
   if (quality < 1 || quality > 100) {
@@ -79,7 +81,7 @@ Reply Kernel::export_asset(const Json &payload) {
     }
     resized = std::move(resample_layers({&full}, w, h, Resample::Bicubic, pool_).front());
   }
-  const std::string ext = format == "png" ? ".png" : format == "psd" ? ".psd" : ".jpg";
+  const std::string ext = format == "png" ? ".png" : format == "psd" ? ".psd" : format == "gif" ? ".gif" : ".jpg";
   const std::string name = get_string_or(payload, "name", doc.name + ext);
   const bool to_srgb = get_bool_or(payload, "convert_srgb", false) && format != "psd";
   const ColorProfile *profile = to_srgb ? srgb_profile().get() : doc.state.profile.get();
@@ -148,6 +150,51 @@ Reply Kernel::export_asset(const Json &payload) {
       fail(StatusCode::InternalError, "png encoding failed");
     }
     info = out.close();
+  } else if (format == "gif") {
+    const std::size_t stride = static_cast<std::size_t>(w) * 4;
+    std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(h));
+    constexpr int kBand = 256;
+    for (int y = 0; y < h; y += kBand) {
+      composite_rows(y, std::min(kBand, h - y), rgba.data() + static_cast<std::size_t>(y) * stride, stride);
+    }
+    const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    bool clear = false;
+    for (std::size_t i = 0; i < n && !clear; ++i) {
+      clear = rgba[i * 4 + 3] < 128;
+    }
+    std::vector<PaletteColor> palette;
+    PaletteLut lut;
+    bool dither = get_bool_or(payload, "dither", true);
+    if (!doc.state.palette.empty() && !scaled && !clear && doc.state.palette.size() <= 256) {
+      palette = doc.state.palette;
+      lut = doc.state.palette_lut ? doc.state.palette_lut : palette_lut(palette, pool_);
+      dither = false;
+    } else {
+      std::vector<std::uint8_t> opaque;
+      opaque.reserve(n * 4);
+      for (std::size_t i = 0; i < n; ++i) {
+        if (rgba[i * 4 + 3] >= 128) {
+          opaque.insert(opaque.end(), rgba.begin() + static_cast<std::ptrdiff_t>(i * 4), rgba.begin() + static_cast<std::ptrdiff_t>(i * 4 + 4));
+        }
+      }
+      if (opaque.empty()) {
+        palette.push_back({0, 0, 0});
+      } else {
+        std::string error;
+        if (!build_palette(opaque.data(), opaque.size() / 4, "selective", clear ? 255 : 256, palette, error)) {
+          fail(StatusCode::InternalError, "gif palette failed: " + error);
+        }
+      }
+      lut = palette_lut(palette, pool_);
+    }
+    const int transparent = clear ? static_cast<int>(palette.size()) : -1;
+    std::vector<std::array<std::uint8_t, 3>> table(palette.begin(), palette.end());
+    const std::vector<std::uint8_t> indices = index_pixels(rgba.data(), w, h, palette, lut, dither, transparent);
+    const std::vector<std::uint8_t> encoded = encode_gif(w, h, table, indices.data(), transparent);
+    info = assets_.put(name, "image/gif", encoded.data(), encoded.size());
+    report = Json{{"preserved", Json::array({std::to_string(palette.size()) + " colors" + (clear ? " plus transparency" : "")})},
+                  {"degraded", Json::array()},
+                  {"lost", Json::array()}};
   } else {
     const std::size_t stride = static_cast<std::size_t>(w) * 4;
     constexpr int kBand = 256;

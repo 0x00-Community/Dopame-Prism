@@ -246,4 +246,52 @@ IRect quantize_raster(Raster &raster, const IRect &rect, const std::vector<Palet
   return area;
 }
 
+
+std::vector<std::uint8_t> index_pixels(const std::uint8_t *rgba, int width, int height, const std::vector<PaletteColor> &palette,
+                                       const PaletteLut &lut, bool dither, int transparent) {
+  const std::vector<std::uint8_t> &table = *lut;
+  auto index = [&](int r, int g, int b) {
+    const int q = 8 - kBits;
+    const int ri = std::clamp((r + (1 << (q - 1))) >> q, 0, kSide - 1);
+    const int gi = std::clamp((g + (1 << (q - 1))) >> q, 0, kSide - 1);
+    const int bi = std::clamp((b + (1 << (q - 1))) >> q, 0, kSide - 1);
+    return table[(static_cast<std::size_t>(ri) * kSide + static_cast<std::size_t>(gi)) * kSide + static_cast<std::size_t>(bi)];
+  };
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+  std::vector<float> cur(static_cast<std::size_t>(width + 2) * 3, 0.0f);
+  std::vector<float> next(cur.size(), 0.0f);
+  for (int y = 0; y < height; ++y) {
+    std::fill(next.begin(), next.end(), 0.0f);
+    for (int x = 0; x < width; ++x) {
+      const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
+      const std::uint8_t *p = rgba + i * 4;
+      if (transparent >= 0 && p[3] < 128) {
+        out[i] = static_cast<std::uint8_t>(transparent);
+        continue;
+      }
+      if (!dither) {
+        out[i] = index(p[0], p[1], p[2]);
+        continue;
+      }
+      float v[3];
+      for (int k = 0; k < 3; ++k) {
+        v[k] = std::clamp(p[k] + cur[static_cast<std::size_t>(x + 1) * 3 + static_cast<std::size_t>(k)], 0.0f, 255.0f);
+      }
+      const std::uint8_t idx =
+          index(static_cast<int>(std::lround(v[0])), static_cast<int>(std::lround(v[1])), static_cast<int>(std::lround(v[2])));
+      out[i] = idx;
+      const PaletteColor &c = palette[idx];
+      for (int k = 0; k < 3; ++k) {
+        const float e = v[k] - c[static_cast<std::size_t>(k)];
+        cur[static_cast<std::size_t>(x + 2) * 3 + static_cast<std::size_t>(k)] += e * 7.0f / 16.0f;
+        next[static_cast<std::size_t>(x) * 3 + static_cast<std::size_t>(k)] += e * 3.0f / 16.0f;
+        next[static_cast<std::size_t>(x + 1) * 3 + static_cast<std::size_t>(k)] += e * 5.0f / 16.0f;
+        next[static_cast<std::size_t>(x + 2) * 3 + static_cast<std::size_t>(k)] += e * 1.0f / 16.0f;
+      }
+    }
+    std::swap(cur, next);
+  }
+  return out;
+}
+
 }
