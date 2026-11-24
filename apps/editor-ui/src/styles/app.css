@@ -2960,6 +2960,41 @@ input:disabled {
   margin-top: 6px;
 }
 
+/* Alerts (Save changes): message on top, the buttons in one row underneath, the
+   destructive choice on the left as in Photoshop. */
+.dialog.alert:not(.layer) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  grid-template-areas:
+    'title'
+    'body'
+    'actions';
+  width: 460px;
+}
+
+.dialog.alert:not(.layer) > .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 20px 8px;
+}
+
+.dialog.alert:not(.layer) > .dialog-body > p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.dialog.alert:not(.layer) > .dialog-actions {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 12px 16px 14px;
+}
+
+.dialog.alert:not(.layer) > .dialog-actions > button.primary {
+  order: 0;
+}
+
 .dialog .field-label {
   width: 120px;
   flex: none;

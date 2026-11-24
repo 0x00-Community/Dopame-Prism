@@ -116,6 +116,7 @@ export function exportImage(format: ExportFormat): Promise<void> {
         throw error
       }
       await writable.close()
+      if (format === 'psd') doc.markSaved()
       store.set({ status: `${format === 'psd' ? 'Saved' : 'Exported'} ${handle.name} (${mib(asset.size)})` })
       showCompat(handle.name, 'save', asset.export_report)
     } finally {

@@ -245,6 +245,7 @@ export interface AppState {
     | 'strokePath'
     | 'new'
     | 'about'
+    | 'saveChanges'
     | 'imageSize'
     | 'canvasSize'
     | 'feather'

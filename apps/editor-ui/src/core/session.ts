@@ -144,6 +144,21 @@ export class DocumentSession {
 
   smartLink: { readonly parent: string; readonly layer: string } | null = null
 
+  #savedAt: string | null = null
+
+  #stepKey(): string {
+    return this.history[this.historyCursor - 1]?.transaction_id ?? ''
+  }
+
+  get modified(): boolean {
+    return this.#savedAt !== null && this.#savedAt !== this.#stepKey()
+  }
+
+  markSaved(): void {
+    this.#savedAt = this.#stepKey()
+    this.changed()
+  }
+
   async readSmartSource(layer: string): Promise<{ rect: Rect; bin: Uint8Array }> {
     const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layer, channel: 'smart_source' })
     return { rect: reply.result.rect, bin: reply.bin }
@@ -246,6 +261,7 @@ export class DocumentSession {
   static async #loaded(session: DocumentSession): Promise<DocumentSession> {
     try {
       await session.#loadAll()
+      session.markSaved()
       return session
     } catch (error) {
       session.close()

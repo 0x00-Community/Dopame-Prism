@@ -10,6 +10,7 @@ import { LiquifyDialog } from './liquify.tsx'
 import { GradientEditorDialog } from './gradientEditor.tsx'
 import { ApplyImageDialog } from './applyImage.tsx'
 import { CalculationsDialog } from './calculations.tsx'
+import { SaveChangesDialog } from './saveChanges.tsx'
 import { ChannelOptionsDialog } from './channelOptions.tsx'
 import { DefringeDialog } from './defringe.tsx'
 import { FilterGalleryDialog } from './filters/gallery.tsx'
@@ -170,6 +171,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   matchColor: MatchColorDialog,
   applyImage: ApplyImageDialog,
   calculations: CalculationsDialog,
+  saveChanges: SaveChangesDialog,
   channelOptions: ChannelOptionsDialog,
   hdrToning: HdrToningDialog,
   lensCorrection: LensCorrectionDialog,

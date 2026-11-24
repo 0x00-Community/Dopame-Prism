@@ -38,13 +38,38 @@ export function nextUntitled(): string {
   return `Untitled-${untitled + 1}`
 }
 
-export function closeAll(): void {
-  for (const doc of [...store.state.docs]) closeDocument(doc.id)
+let pendingClose: ((choice: 'save' | 'discard' | 'cancel') => void) | null = null
+
+export function answerSaveChanges(choice: 'save' | 'discard' | 'cancel'): void {
+  const resolve = pendingClose
+  pendingClose = null
+  store.set({ dialog: null })
+  resolve?.(choice)
 }
 
-export function closeDocument(id = store.state.activeDoc): void {
+function askSaveChanges(id: string): Promise<'save' | 'discard' | 'cancel'> {
+  pendingClose?.('cancel')
+  return new Promise((resolve) => {
+    pendingClose = resolve
+    store.set({ activeDoc: id, dialog: 'saveChanges' })
+  })
+}
+
+export async function closeAll(): Promise<void> {
+  for (const doc of [...store.state.docs]) if (!(await closeDocument(doc.id))) return
+}
+
+export async function closeDocument(id = store.state.activeDoc): Promise<boolean> {
   const doc = store.state.docs.find((d) => d.id === id)
-  if (!doc) return
+  if (!doc) return true
+  if (doc.modified) {
+    const choice = await askSaveChanges(doc.id)
+    if (choice === 'cancel') return false
+    if (choice === 'save') {
+      await saveDocument()
+      if (doc.modified) return false
+    }
+  }
   doc.close()
   store.set((s) => {
     const docs = s.docs.filter((d) => d.id !== id)
@@ -52,6 +77,7 @@ export function closeDocument(id = store.state.activeDoc): void {
     const owned = active ? { transform: null, crop: null, textEdit: null, draft: null, activePath: null, penSubpath: null, pathAnchor: null } : {}
     return { docs, ...owned, activeDoc: active ? (docs[docs.length - 1]?.id ?? null) : s.activeDoc }
   })
+  return true
 }
 
 export function editSmartContents(): Promise<void> {
@@ -83,6 +109,7 @@ export function saveDocument(): Promise<void> {
     const { width, height } = child.snapshot
     const bin = await child.readComposite({ x: 0, y: 0, w: width, h: height }, 0)
     await parent.commit('Edit Contents', [op('layer.smart.replace', link.layer, { w: width, h: height, binary_index: 0 })], { bin })
+    child.markSaved()
     store.set({ status: `Updated ${parent.snapshot.name}` })
   }) as Promise<void>
 }
