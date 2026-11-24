@@ -399,6 +399,38 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   if (p.kind == FilterKind::DustScratches) {
     p.threshold = static_cast<int>(get_int_in(args, "threshold", 0, 255));
   }
+  if (p.kind == FilterKind::DeInterlace) {
+    const std::string eliminate = get_string_or(args, "eliminate", "odd");
+    const std::string create = get_string_or(args, "create", "interpolation");
+    if ((eliminate != "odd" && eliminate != "even") || (create != "duplication" && create != "interpolation")) {
+      fail(StatusCode::InvalidArgument, "eliminate must be odd or even and create duplication or interpolation");
+    }
+    p.odd_field = eliminate == "odd";
+    p.interpolate = create == "interpolation";
+  }
+  if (p.kind == FilterKind::Shear) {
+    const Json &points = require_field(args, "points");
+    if (!points.is_array() || points.size() < 2 || points.size() > 32) {
+      fail(StatusCode::InvalidArgument, "points must be 2 to 32 [y, offset] pairs");
+    }
+    for (const Json &pt : points) {
+      if (!pt.is_array() || pt.size() != 2 || !pt[0].is_number() || !pt[1].is_number()) {
+        fail(StatusCode::InvalidArgument, "points must be [y, offset] number pairs");
+      }
+      const double y = pt[0].get<double>();
+      const double dx = pt[1].get<double>();
+      if (!(y >= 0.0 && y <= 1.0) || !(dx >= -0.5 && dx <= 0.5)) {
+        fail(StatusCode::InvalidArgument, "point y must be in [0, 1] and offset in [-0.5, 0.5]");
+      }
+      p.curve.push_back({y, dx});
+    }
+    std::sort(p.curve.begin(), p.curve.end(), [](const auto &a, const auto &b) { return a[0] < b[0]; });
+    const std::string undefined = get_string_or(args, "undefined", "wrap");
+    if (undefined != "wrap" && undefined != "repeat") {
+      fail(StatusCode::InvalidArgument, "undefined must be wrap or repeat");
+    }
+    p.wrap = undefined == "wrap";
+  }
   if (p.kind == FilterKind::Offset) {
     p.distance = static_cast<int>(get_int_in(args, "horizontal", -30000, 30000));
     p.threshold = static_cast<int>(get_int_in(args, "vertical", -30000, 30000));
@@ -449,7 +481,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::WaterPaper || p.kind == FilterKind::ConteCrayon || p.kind == FilterKind::AngledStrokes ||
       p.kind == FilterKind::SprayedStrokes || p.kind == FilterKind::SumiE || p.kind == FilterKind::ColoredPencil ||
       p.kind == FilterKind::Fresco || p.kind == FilterKind::RoughPastels || p.kind == FilterKind::SmudgeStick ||
-      p.kind == FilterKind::Underpainting || p.kind == FilterKind::Texturizer) {
+      p.kind == FilterKind::Underpainting || p.kind == FilterKind::Texturizer || p.kind == FilterKind::SharpenEdges ||
+      p.kind == FilterKind::DeInterlace || p.kind == FilterKind::NtscColors || p.kind == FilterKind::Shear) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

@@ -54,6 +54,7 @@ IRect apply_offset(Raster &raster, const FilterParams &params, ThreadPool &pool,
 IRect apply_average(Raster &raster, ThreadPool &pool, const Mask *selection);
 IRect apply_clouds(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
+IRect apply_video(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 
 namespace {
 

@@ -37,4 +37,5 @@ export { HighPassDialog, ExtremeDialog, OffsetDialog, HsbHslDialog, CustomFilter
 export { CompatDialog, RecoverDialog } from './dialogs/documents.tsx'
 export { ShadowsHighlightsDialog, CameraRawDialog, HdrToningDialog, LensCorrectionDialog } from './dialogs/filters/tone.tsx'
 export { SmartSharpenDialog, ReduceNoiseDialog } from './dialogs/filters/detail.tsx'
+export { DeInterlaceDialog, ShearDialog } from './dialogs/filters/video.tsx'
 export { ColorHalftoneDialog, OilPaintDialog } from './dialogs/filters/artistic.tsx'

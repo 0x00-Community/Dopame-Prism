@@ -76,7 +76,7 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-const NameEntry<FilterKind> kFilterKindNames[106] = {
+const NameEntry<FilterKind> kFilterKindNames[110] = {
     {"gaussian_blur", FilterKind::GaussianBlur},
     {"unsharp_mask", FilterKind::UnsharpMask},
     {"add_noise", FilterKind::AddNoise},
@@ -183,6 +183,10 @@ const NameEntry<FilterKind> kFilterKindNames[106] = {
     {"underpainting", FilterKind::Underpainting},
     {"texturizer", FilterKind::Texturizer},
     {"lens_blur", FilterKind::LensBlur},
+    {"sharpen_edges", FilterKind::SharpenEdges},
+    {"de_interlace", FilterKind::DeInterlace},
+    {"ntsc_colors", FilterKind::NtscColors},
+    {"shear", FilterKind::Shear},
 };
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
@@ -295,6 +299,10 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::LensCorrection) {
     return apply_lens_correction(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::SharpenEdges || params.kind == FilterKind::DeInterlace ||
+      params.kind == FilterKind::NtscColors || params.kind == FilterKind::Shear) {
+    return apply_video(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::Facet || params.kind == FilterKind::Fragment || params.kind == FilterKind::Mezzotint) {
     return apply_pixelate(raster, params, pool, selection);

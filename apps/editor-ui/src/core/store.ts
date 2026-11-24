@@ -304,6 +304,8 @@ export interface AppState {
     | 'addNoise'
     | 'newGuide'
     | 'newGuideLayout'
+    | 'deInterlace'
+    | 'shear'
     | 'fill'
     | 'trim'
     | 'rotateArbitrary'

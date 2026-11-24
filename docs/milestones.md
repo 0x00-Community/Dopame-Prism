@@ -58,6 +58,17 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 193：Sharpen Edges、De-Interlace、NTSC Colors、Shear**：Photoshop 滤镜菜单里还缺的四个，按 Photoshop 的位置放（Sharpen ▸ Sharpen Edges；Video ▸ De-Interlace… / NTSC Colors，新增 Video 子菜单；Distort ▸ Shear…）。Worker 新文件 `operators/filter_video.cpp`，参数见 protocol §5.11 表；对话框用 Worker 预览（`useWorkerPreview`），不写 WGSL。Shear 的曲线编辑器：点击加点、拖动移点（首尾两点只能左右动）、Default 复位；页面画曲线用与 Worker 同一个样条公式（Worker 为准）。
+
+| 验证 | 结果 |
+|---|---|
+| Worker 单元测试 | 363 个全过（新增 4 个：去隔行的插值 / 复制与边行、NTSC 只压超限色度且亮度不变、Shear 样条 / 环绕 / 重复边缘、Sharpen Edges 平坦区不变边缘变陡） |
+| 应用里：云彩 → Shear 拖曲线中点 | 曲线弯曲，Worker 预览按曲线错切、左侧环绕；确定后结果与预览一致 |
+| 应用里：红色 (229,15,15) → NTSC Colors | (223,18,18)，亮度 79 → 79 |
+| De-Interlace 对话框 | 两组单选与 Photoshop 一致 |
+
+未做：Displace（需要置换图文件）、Lighting Effects、Shape Blur（需要自定形状库）；Shear 不能把点拖出框外删除（Photoshop 可以）；这几个滤镜没有 GPU 预览，也不进智能滤镜的重新编辑参数之外的特殊处理。
+
 **里程碑 192：旋转视图、屏幕模式、对齐到、新建参考线版面**：View 菜单与 Photoshop 对齐的四项。
 
 - 旋转视图工具（R，与抓手同组）：拖动绕视口中心旋转，Shift 吸附 15°，选项栏有角度输入与 Reset View，Esc 复位；只改视图（`doc.view.rotation`），不改像素。实现成一条规则：旋转作用在原有“缩放 + 平移”映射之后、绕视口中心（`core/viewXf.ts`：`screen = C + R·(u − C)`）。GPU 显示着色器先把屏幕点转回未旋转坐标再取样；可见区域按四角反算；CPU 显示在画布上下文里乘同一个矩阵；11 个叠加层在清空后调用同一个 `applyViewRotation`；输入（`toDoc`）、以光标为中心的缩放、平移增量、渐变引导线都经同一组函数。画笔光标按视图角度修正笔尖方向。

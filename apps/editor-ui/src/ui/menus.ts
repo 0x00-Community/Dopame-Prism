@@ -487,6 +487,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Pinch…', run: () => store.set({ dialog: 'pinch' }), disabled: !hasDoc },
             { label: 'Polar Coordinates…', run: () => store.set({ dialog: 'polar' }), disabled: !hasDoc },
             { label: 'Ripple…', run: () => store.set({ dialog: 'ripple' }), disabled: !hasDoc },
+            { label: 'Shear…', run: () => store.set({ dialog: 'shear' }), disabled: !hasDoc },
             { label: 'Spherize…', run: () => store.set({ dialog: 'spherize' }), disabled: !hasDoc },
             { label: 'Twirl…', run: () => store.set({ dialog: 'twirl' }), disabled: !hasDoc },
             { label: 'Wave…', run: () => store.set({ dialog: 'wave' }), disabled: !hasDoc },
@@ -532,6 +533,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
           disabled: !hasDoc,
           items: [
             { label: 'Sharpen', run: () => actions.applyFilterNow({ kind: 'sharpen', radius: 1 }), disabled: !hasDoc },
+            { label: 'Sharpen Edges', run: () => actions.applyFilter({ kind: 'sharpen_edges', radius: 1 }), disabled: !hasDoc },
             { label: 'Sharpen More', run: () => actions.applyFilterNow({ kind: 'sharpen_more', radius: 1 }), disabled: !hasDoc },
             'separator',
             { label: 'Smart Sharpen…', run: () => store.set({ dialog: 'smartSharpen' }), disabled: !hasDoc },
@@ -550,6 +552,14 @@ export function menus(): Array<[string, MenuEntry[]]> {
             { label: 'Tiles…', run: () => store.set({ dialog: 'tiles' }), disabled: !hasDoc },
             { label: 'Trace Contour…', run: () => store.set({ dialog: 'traceContour' }), disabled: !hasDoc },
             { label: 'Wind…', run: () => store.set({ dialog: 'wind' }), disabled: !hasDoc },
+          ],
+        },
+        {
+          label: 'Video',
+          disabled: !hasDoc,
+          items: [
+            { label: 'De-Interlace…', run: () => store.set({ dialog: 'deInterlace' }), disabled: !hasDoc },
+            { label: 'NTSC Colors', run: () => actions.applyFilter({ kind: 'ntsc_colors', radius: 1 }), disabled: !hasDoc },
           ],
         },
         {

@@ -2221,6 +2221,40 @@ button.small {
   background: var(--panel, #323232);
 }
 
+.shear-graph {
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.shear-bg {
+  fill: var(--input, #1f1f1f);
+  stroke: var(--border, #4a4a4a);
+}
+
+.shear-grid {
+  stroke: #3a3a3a;
+}
+
+.shear-axis {
+  stroke: #5a5a5a;
+}
+
+.shear-curve {
+  fill: none;
+  stroke: #e8e8e8;
+  stroke-width: 1.5;
+}
+
+.shear-point {
+  fill: #1f1f1f;
+  stroke: #e8e8e8;
+}
+
+.shear-default {
+  justify-self: start;
+}
+
 .guide-layout {
   display: grid;
   grid-template-columns: 1fr 1fr;

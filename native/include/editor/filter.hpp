@@ -121,7 +121,11 @@ enum class FilterKind : std::uint8_t {
   SmudgeStick,
   Underpainting,
   Texturizer,
-  LensBlur
+  LensBlur,
+  SharpenEdges,
+  DeInterlace,
+  NtscColors,
+  Shear
 };
 
 struct FilterParams {
@@ -168,6 +172,10 @@ struct FilterParams {
   int lut_size = 0;
   std::vector<float> lut;
   std::array<float, 6> lut_domain{0, 0, 0, 1, 1, 1};
+  std::vector<std::array<double, 2>> curve;
+  bool odd_field = true;
+  bool interpolate = true;
+  bool wrap = true;
 };
 
 void lens_flare_value(const FilterParams &params, int width, int height, float px, float py, float *rgb);
@@ -188,9 +196,11 @@ std::vector<std::pair<int, int>> motion_offsets(double angle, int distance);
 
 float noise_offset(const FilterParams &params, int x, int y, int c);
 
+double shear_offset(const std::vector<std::array<double, 2>> &curve, double t);
+
 constexpr double kMaxFilterRadius = 250.0;
 
-extern const NameEntry<FilterKind> kFilterKindNames[106];
+extern const NameEntry<FilterKind> kFilterKindNames[110];
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);
