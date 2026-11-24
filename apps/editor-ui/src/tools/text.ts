@@ -1,4 +1,4 @@
-import type { Rect, TextStyle, TextSpec } from '../core/types.ts'
+import type { Rect, TextAntialias, TextStyle, TextSpec } from '../core/types.ts'
 import { isWarped, warpMapper, warpPixels } from './warpStyles.ts'
 
 export type { TextAlign, TextStyle, TextSpec } from '../core/types.ts'
@@ -6,6 +6,40 @@ export type { TextAlign, TextStyle, TextSpec } from '../core/types.ts'
 export const FONTS: readonly string[] = ['Helvetica', 'Arial', 'Times New Roman', 'Georgia', 'Courier New', 'Menlo', 'PingFang SC', 'Hiragino Sans GB', 'Songti SC']
 
 const STYLE_PREFIX: Record<TextStyle, string> = { Regular: '', Bold: 'bold ', Italic: 'italic ', 'Bold Italic': 'bold italic ' }
+
+export type AntialiasMode = 'none' | TextAntialias
+
+export const ANTIALIAS_MODES: readonly { readonly id: AntialiasMode; readonly label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'sharp', label: 'Sharp' },
+  { id: 'crisp', label: 'Crisp' },
+  { id: 'strong', label: 'Strong' },
+  { id: 'smooth', label: 'Smooth' },
+]
+
+export function antialiasOf(spec: { readonly antialias: boolean; readonly aa?: TextAntialias }): AntialiasMode {
+  return spec.antialias === false ? 'none' : (spec.aa ?? 'smooth')
+}
+
+export function antialiasPatch(mode: AntialiasMode): { antialias: boolean; aa?: TextAntialias } {
+  return mode === 'none' ? { antialias: false } : { antialias: true, aa: mode }
+}
+
+const curves = new Map<TextAntialias, Uint8Array>()
+
+export function aaCurve(mode: TextAntialias): Uint8Array {
+  const known = curves.get(mode)
+  if (known) return known
+  const lut = new Uint8Array(256)
+  for (let i = 0; i < 256; i++) {
+    const a = i / 255
+    const v = mode === 'sharp' ? (a - 0.5) * 1.7 + 0.5 : mode === 'crisp' ? (a - 0.5) * 1.3 + 0.5 : mode === 'strong' ? 1 - (1 - a) ** 2.2 : a
+    lut[i] = Math.round(Math.min(1, Math.max(0, v)) * 255)
+  }
+  lut[0] = 0
+  curves.set(mode, lut)
+  return lut
+}
 
 export function fontString(family: string, style: TextStyle): string {
   return `${STYLE_PREFIX[style]}"${family}"`
@@ -268,6 +302,9 @@ export function render(spec: TextSpec): { rect: Rect; rgba: Uint8Array } {
   }
   if (spec.antialias === false) {
     for (let i = 3; i < data.length; i += 4) data[i] = data[i]! >= 128 ? 255 : 0
+  } else if (spec.aa && spec.aa !== 'smooth') {
+    const lut = aaCurve(spec.aa)
+    for (let i = 3; i < data.length; i += 4) data[i] = lut[data[i]!]!
   }
   if (isWarped(spec.warp) && rect.w > 0 && rect.h > 0) {
     const warped = warpPixels(data, rect.w, rect.h, warpMapper(spec.warp, rect.w, rect.h), 64)

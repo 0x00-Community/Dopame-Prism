@@ -2,7 +2,7 @@ import * as actions from '../../core/actions.ts'
 import { store, useApp } from '../../core/store.ts'
 import { rgbToHex } from '../../core/color.ts'
 import { Dropdown, Field, Icon, NumberField } from '../widgets.tsx'
-import { FONTS, fontString, parseFont } from '../../tools/text.ts'
+import { ANTIALIAS_MODES, FONTS, antialiasOf, antialiasPatch, fontString, parseFont, type AntialiasMode } from '../../tools/text.ts'
 
 const STYLES = ['Regular', 'Bold', 'Italic', 'Bold Italic'] as const
 
@@ -17,6 +17,11 @@ export function TypeOptions() {
   const tracking = edit ? (edit.spec.tracking ?? 0) : (t.tracking ?? 0)
   const justify = edit ? !!edit.spec.justify : !!t.justify
   const paragraph = !edit || !!edit.spec.box
+  const aa: AntialiasMode = edit ? antialiasOf(edit.spec) : (t.aa ?? 'sharp')
+  const setAa = (mode: AntialiasMode) => {
+    store.set({ typeSettings: { ...store.state.typeSettings, aa: mode } })
+    if (store.state.textEdit) actions.updateText(antialiasPatch(mode))
+  }
   const set = (patch: Partial<typeof t>) => {
     const next = { ...t, ...patch, ...(patch.size && patch.leading === undefined ? { leading: undefined } : {}) }
     store.set({ typeSettings: next })
@@ -39,7 +44,7 @@ export function TypeOptions() {
         <NumberField value={size} min={1} max={2000} unit="px" onChange={(v) => set({ size: v })} />
       </Field>
       <Field label="Anti-aliasing:">
-        <span className="field-static">Sharp</span>
+        <Dropdown<AntialiasMode> value={aa} options={ANTIALIAS_MODES} width={90} onChange={setAa} />
       </Field>
       <span className="segmented compact">
         {(['left', 'center', 'right'] as const).map((a) => (

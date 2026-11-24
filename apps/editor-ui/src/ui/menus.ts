@@ -1,3 +1,4 @@
+import { ANTIALIAS_MODES, antialiasOf, antialiasPatch } from '../tools/text.ts'
 import { comboMatches, needsModifier, parseKeys } from './shortcuts.ts'
 import { pathOf } from '../core/paths.ts'
 import * as actions from '../core/actions.ts'
@@ -508,13 +509,11 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         {
           label: 'Anti-Alias',
           disabled: !typeLayer,
-          items: [
-            { label: 'None', check: typeLayer?.text?.antialias === false, run: () => typeLayer && actions.restyleTextLayer(typeLayer.id, { antialias: false }, 'Anti-Alias None') },
-            { label: 'Sharp', run: () => undefined, disabled: true },
-            { label: 'Crisp', run: () => undefined, disabled: true },
-            { label: 'Strong', run: () => undefined, disabled: true },
-            { label: 'Smooth', check: typeLayer?.text?.antialias !== false, run: () => typeLayer && actions.restyleTextLayer(typeLayer.id, { antialias: true }, 'Anti-Alias Smooth') },
-          ],
+          items: ANTIALIAS_MODES.map((m) => ({
+            label: m.label,
+            check: !!typeLayer?.text && antialiasOf(typeLayer.text) === m.id,
+            run: () => typeLayer && actions.restyleTextLayer(typeLayer.id, antialiasPatch(m.id), `Anti-Alias ${m.label}`),
+          })),
         },
         {
           label: 'Orientation',

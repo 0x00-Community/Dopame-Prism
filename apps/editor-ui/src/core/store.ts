@@ -455,6 +455,7 @@ export interface AppState {
     readonly tracking?: number
     readonly justify?: boolean
     readonly vertical?: boolean
+    readonly aa?: import('../tools/text.ts').AntialiasMode
   }
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec; readonly mask?: boolean } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null

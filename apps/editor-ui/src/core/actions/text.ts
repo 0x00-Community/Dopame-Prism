@@ -1,4 +1,4 @@
-import { fontString, render, type TextSpec } from '../../tools/text.ts'
+import { antialiasPatch, fontString, render, type TextSpec } from '../../tools/text.ts'
 import type { TextWarp } from '../../tools/warpStyles.ts'
 
 import { store, type ToolId } from '../store.ts'
@@ -28,7 +28,7 @@ export function beginText(x: number, y: number, box?: { w: number; h: number }, 
     y: Math.round(y),
     align: t.align,
     leading: t.leading ?? Math.round(t.size * 1.2),
-    antialias: true,
+    ...antialiasPatch(t.aa ?? 'sharp'),
     ...(box ? { box } : {}),
     ...(t.tracking ? { tracking: t.tracking } : {}),
     ...(box && t.justify ? { justify: true } : {}),

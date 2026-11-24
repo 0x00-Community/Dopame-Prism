@@ -35,6 +35,12 @@ Json parse_text(const Json &args) {
     fail(StatusCode::InvalidArgument, "text.align must be \"left\", \"center\" or \"right\"");
   }
   get_bool(text, "antialias");
+  if (has_field(text, "aa")) {
+    const std::string aa = get_string(text, "aa");
+    if (aa != "sharp" && aa != "crisp" && aa != "strong" && aa != "smooth") {
+      fail(StatusCode::InvalidArgument, "text.aa must be \"sharp\", \"crisp\", \"strong\" or \"smooth\"");
+    }
+  }
   if (has_field(text, "box")) {
     const Json &box = text["box"];
     if (!box.is_object()) {

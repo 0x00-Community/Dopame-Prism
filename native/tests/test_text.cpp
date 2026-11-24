@@ -135,7 +135,8 @@ TEST(text_create_and_update_validate) {
   }
   std::vector<std::pair<const char *, Json>> wrong = {
       {"content", 5},         {"font", nullptr}, {"size", 0},          {"size", -3},   {"color", {1, 2}},
-      {"color", {1, 2, 256}}, {"x", "1"},        {"align", "justify"}, {"leading", 0}, {"antialias", 1}};
+      {"color", {1, 2, 256}}, {"x", "1"},        {"align", "justify"}, {"leading", 0}, {"antialias", 1},
+      {"aa", "blurry"},       {"aa", 2}};
   for (const auto &w : wrong) {
     Json t = text_attr("x", 0, 0);
     t[w.first] = w.second;
@@ -150,6 +151,9 @@ TEST(text_create_and_update_validate) {
   CHECK_EQ(f.env.commit(f.doc, 1, {op("layer.rasterize", f.bg)}).code(), inv);
   CHECK_EQ(f.env.commit(f.doc, 1, {op("layer.rasterize", "nope")}).code(), std::string("NOT_FOUND"));
   CHECK_EQ(f.env.snapshot(f.doc)["revision"].get<int>(), 1);
+  Json strong = text_attr("x", 0, 0);
+  strong["aa"] = "strong";
+  CHECK(f.env.commit(f.doc, 1, {op("text.create", "", create_args(strong, rect(0, 0, 2, 2)))}, Json::object(), ok_bin).ok());
 }
 
 TEST(text_warp_is_validated_and_kept) {

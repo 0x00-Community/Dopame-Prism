@@ -663,6 +663,8 @@ export interface Guides {
 export type TextAlign = 'left' | 'center' | 'right'
 export type TextStyle = 'Regular' | 'Bold' | 'Italic' | 'Bold Italic'
 
+export type TextAntialias = 'sharp' | 'crisp' | 'strong' | 'smooth'
+
 export interface TextSpec {
   readonly content: string
   readonly font: string
@@ -673,6 +675,7 @@ export interface TextSpec {
   readonly align: TextAlign
   readonly leading: number
   readonly antialias: boolean
+  readonly aa?: TextAntialias
   readonly box?: { readonly w: number; readonly h: number }
   readonly tracking?: number
   readonly justify?: boolean
