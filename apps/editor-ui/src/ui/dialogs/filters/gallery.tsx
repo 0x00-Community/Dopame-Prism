@@ -31,6 +31,10 @@ type Effect =
   | 'craquelure'
   | 'mosaic_tiles'
   | 'patchwork'
+  | 'charcoal'
+  | 'chalk_charcoal'
+  | 'bas_relief'
+  | 'chrome'
 
 interface EffectDef {
   readonly id: Effect
@@ -194,6 +198,48 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [9, 9, 0],
   },
   {
+    id: 'bas_relief',
+    label: 'Bas Relief',
+    category: 'Sketch',
+    rows: [
+      { label: 'Detail', min: 1, max: 15 },
+      { label: 'Smoothness', min: 1, max: 15 },
+    ],
+    defaults: [13, 3, 0],
+  },
+  {
+    id: 'chalk_charcoal',
+    label: 'Chalk & Charcoal',
+    category: 'Sketch',
+    rows: [
+      { label: 'Charcoal Area', min: 0, max: 20 },
+      { label: 'Chalk Area', min: 0, max: 20 },
+      { label: 'Stroke Pressure', min: 0, max: 5 },
+    ],
+    defaults: [6, 6, 1],
+  },
+  {
+    id: 'charcoal',
+    label: 'Charcoal',
+    category: 'Sketch',
+    rows: [
+      { label: 'Charcoal Thickness', min: 1, max: 7 },
+      { label: 'Detail', min: 0, max: 5 },
+      { label: 'Light/Dark Balance', min: 0, max: 100 },
+    ],
+    defaults: [1, 5, 50],
+  },
+  {
+    id: 'chrome',
+    label: 'Chrome',
+    category: 'Sketch',
+    rows: [
+      { label: 'Detail', min: 0, max: 10 },
+      { label: 'Smoothness', min: 0, max: 10 },
+    ],
+    defaults: [4, 7, 0],
+  },
+  {
     id: 'note_paper',
     label: 'Note Paper',
     category: 'Sketch',
@@ -341,13 +387,17 @@ export function FilterGalleryDialog() {
     craquelure: [15, 6, 9],
     mosaic_tiles: [12, 3, 9],
     patchwork: [4, 8, 0],
+    charcoal: [1, 5, 50],
+    chalk_charcoal: [6, 6, 1],
+    bas_relief: [13, 3, 0],
+    chrome: [4, 7, 0],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
   const art = values[def.id] ?? def.defaults
   const bg = useApp((st) => st.bg)
   const fg = useApp((st) => st.fg)
-  const sketch = def.id === 'stamp' || def.id === 'torn_edges' || def.id === 'reticulation' || def.id === 'note_paper'
+  const sketch = ['stamp', 'torn_edges', 'reticulation', 'note_paper', 'charcoal', 'chalk_charcoal', 'bas_relief'].includes(def.id)
   const colors = sketch
     ? { foreground: fg, background: bg }
     : def.id === 'diffuse_glow'

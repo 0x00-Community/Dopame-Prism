@@ -147,6 +147,10 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                         : params.kind == FilterKind::PlasticWrap   ? params.art[2] * 0.8
                         : params.kind == FilterKind::AccentedEdges ? params.art[2] * 0.3
                         : params.kind == FilterKind::Spatter       ? params.art[1] * 0.2
+                        : params.kind == FilterKind::Charcoal      ? 1.0
+                        : params.kind == FilterKind::ChalkCharcoal ? 1.0
+                        : params.kind == FilterKind::BasRelief     ? params.art[1] * 0.5
+                        : params.kind == FilterKind::Chrome        ? 1.0 + params.art[1] * 0.8
                         : params.kind == FilterKind::Grain || params.kind == FilterKind::Glass ||
                                 params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow ||
                                 params.kind == FilterKind::Reticulation || params.kind == FilterKind::FilmGrain ||
@@ -526,6 +530,55 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
             const float bevel = lx == 0 || ly == 0 ? relief : lx == size - 1 || ly == size - 1 ? -relief : 0.0f;
             for (int c = 0; c < 3; ++c) {
               filtered[c] = std::clamp(at(px.data(), cx, cy, c) + bevel, 0.0f, 1.0f);
+            }
+          }
+        } else if (params.kind == FilterKind::Charcoal || params.kind == FilterKind::ChalkCharcoal ||
+                   params.kind == FilterKind::BasRelief || params.kind == FilterKind::Chrome) {
+          const auto luma = [&](int ax, int ay) {
+            return 0.299f * at(px.data(), ax, ay, 0) + 0.587f * at(px.data(), ax, ay, 1) +
+                   0.114f * at(px.data(), ax, ay, 2);
+          };
+          const float lum = luma(x, y);
+          const auto streaks = [&](std::uint32_t seed, int dir, int length) {
+            float sum = 0.0f;
+            for (int k = -length; k <= length; ++k) {
+              sum += unit_hash(seed, x + dir * y, (x - dir * y + 2 * k) / 3, 0, 0u);
+            }
+            return sum / static_cast<float>(2 * length + 1);
+          };
+          float paper = 0.0f;
+          if (params.kind == FilterKind::Charcoal) {
+            const int length = 2 + static_cast<int>(params.art[0]);
+            const float edge = std::abs(luma(x + 1, y) - luma(x - 1, y)) + std::abs(luma(x, y + 1) - luma(x, y - 1));
+            const float shade =
+                lum - static_cast<float>(params.art[2]) / 100.0f + 0.5f - edge * static_cast<float>(params.art[1]);
+            paper = std::clamp((shade - 0.5f + (streaks(113u, -1, length) - 0.5f) * 0.6f) * 4.0f + 0.5f, 0.0f, 1.0f);
+          } else if (params.kind == FilterKind::ChalkCharcoal) {
+            const float pressure = 0.3f + static_cast<float>(params.art[2]) * 0.1f;
+            const float dark = 0.5f - static_cast<float>(params.art[0]) / 40.0f;
+            const float light = 0.5f + static_cast<float>(params.art[1]) / 40.0f;
+            paper = 0.5f;
+            if (lum < dark + 0.1f) {
+              paper = std::clamp(
+                  0.5f - (dark + 0.1f - lum) * 4.0f * pressure - (streaks(127u, -1, 4) - 0.5f) * pressure, 0.0f, 0.5f);
+            } else if (lum > light - 0.1f) {
+              paper = std::clamp(
+                  0.5f + (lum - light + 0.1f) * 4.0f * pressure + (streaks(131u, 1, 4) - 0.5f) * pressure, 0.5f, 1.0f);
+            }
+          } else if (params.kind == FilterKind::BasRelief) {
+            const float gx = luma(x + 1, y) - luma(x - 1, y);
+            const float gy = luma(x, y + 1) - luma(x, y - 1);
+            paper = std::clamp(0.5f - (gx + gy) * static_cast<float>(params.art[0]) * 0.6f, 0.0f, 1.0f);
+          } else {
+            const float bands = 1.5f + static_cast<float>(params.art[0]) * 0.35f;
+            const float v = 0.5f + 0.5f * std::sin(lum * 3.14159265f * 2.0f * bands);
+            filtered[0] = filtered[1] = filtered[2] = v;
+          }
+          if (params.kind != FilterKind::Chrome) {
+            for (int c = 0; c < 3; ++c) {
+              const float fg = static_cast<float>(params.foreground[static_cast<std::size_t>(c)]) / 255.0f;
+              const float bg = static_cast<float>(params.background[static_cast<std::size_t>(c)]) / 255.0f;
+              filtered[c] = fg + (bg - fg) * paper;
             }
           }
         } else if (params.kind == FilterKind::DiffuseGlow) {

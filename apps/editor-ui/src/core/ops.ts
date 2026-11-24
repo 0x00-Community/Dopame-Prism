@@ -250,6 +250,10 @@ export interface OpArgs {
     | { readonly kind: 'craquelure'; readonly crack_spacing: number; readonly crack_depth: number; readonly crack_brightness: number }
     | { readonly kind: 'mosaic_tiles'; readonly tile_size: number; readonly grout_width: number; readonly lighten_grout: number }
     | { readonly kind: 'patchwork'; readonly square_size: number; readonly relief: number }
+    | ({ readonly kind: 'charcoal'; readonly thickness: number; readonly detail: number; readonly balance: number } & SketchColors)
+    | ({ readonly kind: 'chalk_charcoal'; readonly charcoal_area: number; readonly chalk_area: number; readonly pressure: number } & SketchColors)
+    | ({ readonly kind: 'bas_relief'; readonly detail: number; readonly smoothness: number } & SketchColors)
+    | { readonly kind: 'chrome'; readonly detail: number; readonly smoothness: number }
     | { readonly kind: 'crosshatch'; readonly stroke_length: number; readonly sharpness: number; readonly strength: number }
     | { readonly kind: 'dry_brush'; readonly brush_size: number; readonly brush_detail: number; readonly texture: number }
     | { readonly kind: 'plastic_wrap'; readonly highlight_strength: number; readonly detail: number; readonly smoothness: number }

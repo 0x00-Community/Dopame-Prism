@@ -99,6 +99,16 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   craquelure: (f) => ({ kind: 'craquelure', crack_spacing: f.art?.[0] ?? 15, crack_depth: f.art?.[1] ?? 6, crack_brightness: f.art?.[2] ?? 9 }),
   mosaic_tiles: (f) => ({ kind: 'mosaic_tiles', tile_size: f.art?.[0] ?? 12, grout_width: f.art?.[1] ?? 3, lighten_grout: f.art?.[2] ?? 9 }),
   patchwork: (f) => ({ kind: 'patchwork', square_size: f.art?.[0] ?? 4, relief: f.art?.[1] ?? 8 }),
+  charcoal: (f) => ({ kind: 'charcoal', thickness: f.art?.[0] ?? 1, detail: f.art?.[1] ?? 5, balance: f.art?.[2] ?? 50, ...sketchColors(f) }),
+  chalk_charcoal: (f) => ({
+    kind: 'chalk_charcoal',
+    charcoal_area: f.art?.[0] ?? 6,
+    chalk_area: f.art?.[1] ?? 6,
+    pressure: f.art?.[2] ?? 1,
+    ...sketchColors(f),
+  }),
+  bas_relief: (f) => ({ kind: 'bas_relief', detail: f.art?.[0] ?? 13, smoothness: f.art?.[1] ?? 3, ...sketchColors(f) }),
+  chrome: (f) => ({ kind: 'chrome', detail: f.art?.[0] ?? 4, smoothness: f.art?.[1] ?? 7 }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
   smart_blur: (f) => {
     const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }

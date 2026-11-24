@@ -414,7 +414,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "ocean_ripple, diffuse_glow, color_lookup, stamp, torn_edges, reticulation, note_paper, "
                   "film_grain, dry_brush, plastic_wrap, watercolor, "
                   "accented_edges, dark_strokes, spatter, crosshatch, "
-                  "stained_glass, craquelure, mosaic_tiles or patchwork") != std::string::npos);
+                  "stained_glass, craquelure, mosaic_tiles, patchwork, "
+                  "charcoal, chalk_charcoal, bas_relief or chrome") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1382,4 +1383,45 @@ TEST(filter_gallery_texture_stained_glass_craquelure_tiles_patchwork) {
   const Bytes patch = run(ramp, FilterKind::Patchwork, {4, 8, 0});
   CHECK_EQ(at(patch, 2, 3), at(patch, 5, 3));
   CHECK_EQ(at(patch, 2, 3), at(patch, 2, 5));
+}
+
+TEST(filter_gallery_sketch_charcoal_chalk_bas_relief_chrome) {
+  const int s = 50;
+  Bytes split(static_cast<std::size_t>(s) * s * 4);
+  Bytes flat(split.size());
+  for (std::size_t i = 0; i < split.size(); i += 4) {
+    const int x = static_cast<int>((i / 4) % s);
+    split[i] = split[i + 1] = split[i + 2] = x < s / 2 ? 30 : 225;
+    flat[i] = flat[i + 1] = flat[i + 2] = 128;
+    split[i + 3] = flat[i + 3] = 255;
+  }
+  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    p.foreground = {200, 0, 0};
+    p.background = {0, 0, 200};
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto rgb = [&](const Bytes &px, int x, int y) {
+    const std::size_t i = (static_cast<std::size_t>(y) * s + x) * 4;
+    return std::array<int, 3>{px[i], px[i + 1], px[i + 2]};
+  };
+  const Bytes charcoal = run(split, FilterKind::Charcoal, {1, 5, 50});
+  CHECK((rgb(charcoal, 5, 20) == std::array<int, 3>{200, 0, 0}));
+  CHECK((rgb(charcoal, 44, 20) == std::array<int, 3>{0, 0, 200}));
+  const auto mid = rgb(run(flat, FilterKind::ChalkCharcoal, {6, 6, 1}), 20, 20);
+  CHECK(std::abs(mid[0] - 100) <= 1 && std::abs(mid[2] - 100) <= 1);
+  const Bytes chalk = run(split, FilterKind::ChalkCharcoal, {6, 6, 1});
+  CHECK(rgb(chalk, 5, 20)[0] > 100);
+  CHECK(rgb(chalk, 44, 20)[2] > 100);
+  const Bytes relief = run(split, FilterKind::BasRelief, {13, 3, 0});
+  CHECK(std::abs(rgb(relief, 5, 20)[0] - 100) <= 1);
+  CHECK(std::abs(rgb(relief, s / 2, 20)[0] - 100) > 30);
+  const Bytes chrome = run(flat, FilterKind::Chrome, {4, 7, 0});
+  CHECK(rgb(chrome, 3, 3) == rgb(chrome, 40, 30));
+  const auto c = rgb(run(split, FilterKind::Chrome, {4, 7, 0}), 10, 10);
+  CHECK(c[0] == c[1] && c[1] == c[2]);
 }

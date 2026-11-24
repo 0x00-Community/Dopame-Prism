@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 157：滤镜库 ▸ 素描再补四种**：Bas Relief、Chalk & Charcoal、Charcoal、Chrome（protocol §5.11），排在素描组前面（字母顺序）。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_gallery_sketch_charcoal_chalk_bas_relief_chrome`（50²，前景红、背景蓝）：炭笔暗侧正好前景色、亮侧正好背景色；粉笔和炭笔在 128 灰上是前景与背景的半混合，暗侧偏前景、亮侧偏背景；浅浮雕平坦处是半混合、分界处偏离 30 以上；铬黄是灰色、平灰图上处处相同。313 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_gallery-bas-relief.png`、`…-chalk-charcoal.png`、`…-charcoal.png`、`…-chrome.png`） | 云彩上：浅浮雕是灰色浮雕；粉笔和炭笔是暗处黑色斜线、亮处浅色斜线、中间灰；炭笔是黑色斜向笔触；铬黄是平滑的金属色带；提交 “Chrome” 1920×1080 Worker 21.7 ms |
+
+未做：浅浮雕的光照方向菜单；绘图笔、半调图案、塑料效果、水彩画纸、粉笔（Conte Crayon）。
+
 **里程碑 156：滤镜库 ▸ 纹理补四种**：Craquelure、Mosaic Tiles、Patchwork、Stained Glass（protocol §5.11），按字母顺序排进纹理组；染色玻璃的铅条用前景色。
 
 | 检查 | 结果 |

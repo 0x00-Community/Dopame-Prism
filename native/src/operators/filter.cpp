@@ -76,7 +76,7 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-const NameEntry<FilterKind> kFilterKindNames[83] = {
+const NameEntry<FilterKind> kFilterKindNames[87] = {
     {"gaussian_blur", FilterKind::GaussianBlur},
     {"unsharp_mask", FilterKind::UnsharpMask},
     {"add_noise", FilterKind::AddNoise},
@@ -160,6 +160,10 @@ const NameEntry<FilterKind> kFilterKindNames[83] = {
     {"craquelure", FilterKind::Craquelure},
     {"mosaic_tiles", FilterKind::MosaicTiles},
     {"patchwork", FilterKind::Patchwork},
+    {"charcoal", FilterKind::Charcoal},
+    {"chalk_charcoal", FilterKind::ChalkCharcoal},
+    {"bas_relief", FilterKind::BasRelief},
+    {"chrome", FilterKind::Chrome},
 };
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
@@ -256,7 +260,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
       params.kind == FilterKind::AccentedEdges || params.kind == FilterKind::DarkStrokes ||
       params.kind == FilterKind::Spatter || params.kind == FilterKind::Crosshatch ||
       params.kind == FilterKind::StainedGlass || params.kind == FilterKind::Craquelure ||
-      params.kind == FilterKind::MosaicTiles || params.kind == FilterKind::Patchwork) {
+      params.kind == FilterKind::MosaicTiles || params.kind == FilterKind::Patchwork ||
+      params.kind == FilterKind::Charcoal || params.kind == FilterKind::ChalkCharcoal ||
+      params.kind == FilterKind::BasRelief || params.kind == FilterKind::Chrome) {
     return apply_gallery(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::LensCorrection) {

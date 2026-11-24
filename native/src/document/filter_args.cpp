@@ -42,7 +42,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::PlasticWrap || p.kind == FilterKind::Watercolor || p.kind == FilterKind::AccentedEdges ||
       p.kind == FilterKind::DarkStrokes || p.kind == FilterKind::Spatter || p.kind == FilterKind::Crosshatch ||
       p.kind == FilterKind::StainedGlass || p.kind == FilterKind::Craquelure || p.kind == FilterKind::MosaicTiles ||
-      p.kind == FilterKind::Patchwork) {
+      p.kind == FilterKind::Patchwork || p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal ||
+      p.kind == FilterKind::BasRelief || p.kind == FilterKind::Chrome) {
     struct Spec {
       FilterKind kind;
       const char *keys[3];
@@ -96,6 +97,10 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
          {15, 6, 9}},
         {FilterKind::MosaicTiles, {"tile_size", "grout_width", "lighten_grout"}, {2, 1, 0}, {100, 15, 10}, {12, 3, 9}},
         {FilterKind::Patchwork, {"square_size", "relief", "unused"}, {0, 0, 0}, {10, 25, 0}, {4, 8, 0}},
+        {FilterKind::Charcoal, {"thickness", "detail", "balance"}, {1, 0, 0}, {7, 5, 100}, {1, 5, 50}},
+        {FilterKind::ChalkCharcoal, {"charcoal_area", "chalk_area", "pressure"}, {0, 0, 0}, {20, 20, 5}, {6, 6, 1}},
+        {FilterKind::BasRelief, {"detail", "smoothness", "unused"}, {1, 1, 0}, {15, 15, 0}, {13, 3, 0}},
+        {FilterKind::Chrome, {"detail", "smoothness", "unused"}, {0, 0, 0}, {10, 10, 0}, {4, 7, 0}},
     };
     for (const Spec &spec : kSpecs) {
       if (spec.kind != p.kind) {
@@ -107,7 +112,9 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       }
     }
     const bool sketch = p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges ||
-                        p.kind == FilterKind::Reticulation || p.kind == FilterKind::NotePaper;
+                        p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal ||
+                        p.kind == FilterKind::BasRelief || p.kind == FilterKind::Reticulation ||
+                        p.kind == FilterKind::NotePaper;
     if ((p.kind == FilterKind::DiffuseGlow || sketch) && has_field(args, "background")) {
       const Rgba8 bg = parse_color(args["background"], 3, "background");
       p.background = {bg[0], bg[1], bg[2]};
@@ -364,7 +371,9 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::FilmGrain || p.kind == FilterKind::DryBrush || p.kind == FilterKind::PlasticWrap ||
       p.kind == FilterKind::Watercolor || p.kind == FilterKind::AccentedEdges || p.kind == FilterKind::DarkStrokes ||
       p.kind == FilterKind::Spatter || p.kind == FilterKind::Crosshatch || p.kind == FilterKind::StainedGlass ||
-      p.kind == FilterKind::Craquelure || p.kind == FilterKind::MosaicTiles || p.kind == FilterKind::Patchwork) {
+      p.kind == FilterKind::Craquelure || p.kind == FilterKind::MosaicTiles || p.kind == FilterKind::Patchwork ||
+      p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal || p.kind == FilterKind::BasRelief ||
+      p.kind == FilterKind::Chrome) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));
