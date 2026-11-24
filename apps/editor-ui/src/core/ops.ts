@@ -179,6 +179,7 @@ export interface OpArgs {
     readonly right: boolean
   }
   'image.resize': { readonly width: number; readonly height: number; readonly resample: Resample }
+  'layers.auto_align': { readonly ids: readonly string[]; readonly reference_id?: string }
   'annotations.set': { readonly notes?: readonly import('./types.ts').DocNote[]; readonly counts?: readonly import('./types.ts').CountGroup[] }
   'layer.link': { readonly ids: readonly string[] }
   'layer.unlink': { readonly ids: readonly string[] }
@@ -512,6 +513,7 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.smart.replace': true,
   'layer.link': true,
   'annotations.set': true,
+  'layers.auto_align': true,
   'layer.unlink': true,
   'selection.wand': true,
   'selection.from_alpha': true,

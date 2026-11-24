@@ -1,6 +1,7 @@
 #include "op_context.hpp"
 
 #include "editor/adjust_args.hpp"
+#include "editor/align.hpp"
 #include "editor/args.hpp"
 #include "editor/blend.hpp"
 #include "editor/layer_mask.hpp"
@@ -296,6 +297,38 @@ void op_layer_unlink(OpContext &c, const Json &, const Json &args) {
   drop_lonely_links(c.state);
 }
 
+void op_layers_auto_align(OpContext &c, const Json &, const Json &args) {
+  std::vector<std::size_t> targets = link_targets(c, args);
+  if (targets.size() < 2) {
+    fail(StatusCode::InvalidArgument, "Auto-Align needs at least two layers");
+  }
+  std::size_t reference = *std::min_element(targets.begin(), targets.end());
+  if (has_field(args, "reference_id")) {
+    const int at = find_layer(c.state, get_string(args, "reference_id"));
+    if (at < 0 || std::find(targets.begin(), targets.end(), static_cast<std::size_t>(at)) == targets.end()) {
+      fail(StatusCode::InvalidArgument, "reference_id must be one of ids");
+    }
+    reference = static_cast<std::size_t>(at);
+  }
+  for (std::size_t idx : targets) {
+    const Layer &l = c.state.layers[idx];
+    if (l.group || l.adjust) {
+      fail(StatusCode::InvalidArgument, "Auto-Align works on layers with pixels");
+    }
+  }
+  const Raster ref = c.state.layers[reference].raster;
+  for (std::size_t idx : targets) {
+    if (idx == reference) {
+      continue;
+    }
+    require_movable(c, idx);
+    const std::pair<int, int> d = estimate_shift(ref, c.state.layers[idx].raster, c.pool);
+    if (d.first != 0 || d.second != 0) {
+      translate_layer(c, idx, -d.first, -d.second);
+    }
+  }
+}
+
 void op_layer_rename(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   c.state.layers[idx].name = get_string(args, "name");
@@ -518,6 +551,7 @@ void add_layer_ops(OpTable &table) {
           {"layer.rename", op_layer_rename, false},
           {"layer.link", op_layer_link, false},
           {"layer.unlink", op_layer_unlink, false},
+          {"layers.auto_align", op_layers_auto_align, false},
           {"layer.opacity.set", op_layer_opacity_set, false},
           {"layer.clip.set", op_layer_clip_set, false},
           {"history.fade", op_history_fade, false},

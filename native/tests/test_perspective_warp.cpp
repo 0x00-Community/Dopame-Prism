@@ -5,6 +5,7 @@
 #include "editor/raster_ops.hpp"
 #include "editor/thread_pool.hpp"
 
+#include <algorithm>
 #include <vector>
 
 using namespace editor;
@@ -73,4 +74,50 @@ TEST(layer_perspective_warp_op_validates_planes) {
   CHECK_EQ(env.commit(doc, 1, Json::array({{{"op", "layer.perspective_warp"}, {"target_id", bg}, {"args", {{"planes", {flat}}}}}}))
                .code(),
            std::string("INVALID_ARGUMENT"));
+}
+
+TEST(auto_align_moves_a_shifted_copy_back_onto_the_reference) {
+  Env env;
+  const int w = 300;
+  const int h = 200;
+  Json snap = env.create(w, h);
+  const std::string doc = snap["document_id"];
+  std::vector<std::uint8_t> a(static_cast<std::size_t>(w) * h * 4);
+  std::uint32_t seed = 12345;
+  for (std::size_t i = 0; i < a.size(); i += 4) {
+    seed = seed * 1664525u + 1013904223u;
+    a[i] = a[i + 1] = a[i + 2] = static_cast<std::uint8_t>(seed >> 24);
+    a[i + 3] = 255;
+  }
+  std::vector<std::uint8_t> b(a.size(), 0);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const int sx = x - 13;
+      const int sy = y + 7;
+      if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+      std::copy_n(a.begin() + (static_cast<std::ptrdiff_t>(sy) * w + sx) * 4, 4, b.begin() + (static_cast<std::ptrdiff_t>(y) * w + x) * 4);
+    }
+  }
+  const Json rect{{"x", 0}, {"y", 0}, {"w", w}, {"h", h}};
+  REQUIRE(env.commit(doc, 0, Json::array({{{"op", "pixels.paste"}, {"target_id", ""}, {"args", {{"rect", rect}, {"name", "A"}}}}}), Json::object(), a).ok());
+  REQUIRE(env.commit(doc, 1, Json::array({{{"op", "pixels.paste"}, {"target_id", ""}, {"args", {{"rect", rect}, {"name", "B"}}}}}), Json::object(), b).ok());
+  std::string ia, ib;
+  const Json snap2 = env.call("document.snapshot", {{"document_id", doc}}).result();
+  for (const Json &n : snap2["nodes"]) {
+    if (n["name"] == "A") ia = n["id"];
+    if (n["name"] == "B") ib = n["id"];
+  }
+  REQUIRE(!ia.empty() && !ib.empty());
+  const Json align{{"op", "layers.auto_align"}, {"target_id", ""}, {"args", {{"ids", Json::array({ia, ib})}}}};
+  REQUIRE(env.commit(doc, 2, Json::array({align})).ok());
+  const std::vector<std::uint8_t> pa = env.read_layer(doc, ia);
+  const std::vector<std::uint8_t> pb = env.read_layer(doc, ib);
+  int same = 0;
+  for (int y = 40; y < 160; y += 7) {
+    for (int x = 40; x < 260; x += 11) {
+      const std::size_t o = (static_cast<std::size_t>(y) * w + x) * 4;
+      same += pa[o] == pb[o] && pb[o + 3] == 255 ? 1 : 0;
+    }
+  }
+  CHECK(same > 300);
 }

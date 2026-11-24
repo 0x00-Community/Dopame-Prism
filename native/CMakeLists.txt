@@ -61,6 +61,7 @@ add_library(editor_ops STATIC
   src/operators/filter_lighting.cpp
   src/operators/filter_extra.cpp
   src/operators/perspective_warp.cpp
+  src/operators/align.cpp
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/layer_mask.cpp
