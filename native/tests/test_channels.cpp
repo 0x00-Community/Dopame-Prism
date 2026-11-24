@@ -1,6 +1,8 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include <algorithm>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -524,4 +526,45 @@ TEST(hiding_a_layers_effects_drops_them_from_the_composite) {
   CHECK(flagged);
   REQUIRE(d.undo().ok());
   CHECK(pixel(20, 34) < 60);
+}
+
+TEST(create_layers_from_effects_keeps_the_composite) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("layer.create", {{"name", "A"}})}).ok());
+  std::string a;
+  const Json created = d.snapshot();
+  for (const Json &n : created["nodes"]) {
+    if (n["id"] != bg) a = n["id"];
+  }
+  const Json style{{"drop_shadow", {{"enabled", true}, {"distance", 6}, {"size", 4}}},
+                   {"stroke", {{"enabled", true}, {"size", 3}, {"color", {0, 0, 255}}}},
+                   {"color_overlay", {{"enabled", true}, {"color", {0, 200, 0}}, {"opacity", 0.5}}}};
+  REQUIRE(d.commit({op("fill.apply", {{"color", {255, 0, 0, 255}}, {"rect", {{"x", 16}, {"y", 16}, {"w", 24}, {"h", 24}}}}, a),
+                    op("layer.style.set", {{"style", style}}, a)})
+              .ok());
+  auto composite = [&]() {
+    Call c = env.call("composite.read", {{"document_id", d.id}, {"rect", {{"x", 0}, {"y", 0}, {"w", 64}, {"h", 64}}}});
+    return Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  };
+  const Bytes before = composite();
+  REQUIRE(d.commit({op("layer.effects.create_layers", Json::object(), a)}).ok());
+  const Bytes after = composite();
+  REQUIRE(before.size() == after.size());
+  int worst = 0;
+  for (std::size_t i = 0; i < before.size(); ++i) {
+    worst = std::max(worst, std::abs(static_cast<int>(before[i]) - static_cast<int>(after[i])));
+  }
+  CHECK(worst <= 1);
+  const Json now = d.snapshot();
+  CHECK_EQ(now["nodes"].size(), static_cast<std::size_t>(5));
+  bool shadow = false;
+  for (const Json &n : now["nodes"]) {
+    shadow = shadow || n["name"].get<std::string>().find("Drop Shadow") != std::string::npos;
+    if (n["id"] == a) CHECK(!n.contains("style") || n["style"].is_null());
+  }
+  CHECK(shadow);
+  CHECK_EQ(d.commit({op("layer.effects.create_layers", Json::object(), a)}).code(), kInvalid);
 }

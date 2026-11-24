@@ -368,6 +368,69 @@ void op_layer_effects_visible(OpContext &c, const Json &op, const Json &args) {
   c.touched.insert(layer.id);
 }
 
+const char *effect_layer_name(Raster LayerEffects::*raster) {
+  if (raster == &LayerEffects::shadow) return "Drop Shadow";
+  if (raster == &LayerEffects::glow) return "Outer Glow";
+  if (raster == &LayerEffects::gradient_fill) return "Gradient Fill";
+  if (raster == &LayerEffects::color_fill) return "Color Fill";
+  if (raster == &LayerEffects::pattern_fill) return "Pattern Fill";
+  if (raster == &LayerEffects::satin) return "Satin";
+  if (raster == &LayerEffects::inner_glow) return "Inner Glow";
+  if (raster == &LayerEffects::inner) return "Inner Shadow";
+  if (raster == &LayerEffects::bevel_shadow) return "Inner Bevel Shadows";
+  if (raster == &LayerEffects::bevel_highlight) return "Inner Bevel Highlights";
+  return "Outer Stroke";
+}
+
+void op_layer_effects_create_layers(OpContext &c, const Json &op, const Json &) {
+  const std::size_t idx = target_index(c, op);
+  require_unlocked(c, idx);
+  const Layer &src = c.state.layers[idx];
+  const LayerEffects *fx = src.effects.get();
+  if (!src.style || !fx || src.fx_hidden) {
+    fail(StatusCode::InvalidArgument, "the layer has no visible layer effects to turn into layers");
+  }
+  auto make = [&](const EffectPass &pass) {
+    Layer l;
+    l.id = new_layer_id(c);
+    l.name = src.name + "'s " + effect_layer_name(pass.raster);
+    l.parent = src.parent;
+    l.raster = fx->*pass.raster;
+    l.opacity = std::clamp(src.opacity * pass.opacity(*src.style), 0.0, 1.0);
+    l.blend = pass.mode(*src.style);
+    l.clipped = src.clipped;
+    c.touched.insert(l.id);
+    return l;
+  };
+  std::vector<Layer> below;
+  std::vector<Layer> above;
+  for (const EffectPass &pass : kEffectsBelow) {
+    if (fx->*pass.has) {
+      below.push_back(make(pass));
+    }
+  }
+  for (const EffectPass &pass : kEffectsOverlay) {
+    if (fx->*pass.has) {
+      above.push_back(make(pass));
+    }
+  }
+  for (const EffectPass &pass : kEffectsAbove) {
+    if (fx->*pass.has) {
+      above.push_back(make(pass));
+    }
+  }
+  if (below.empty() && above.empty()) {
+    fail(StatusCode::InvalidArgument, "the layer has no layer effects to turn into layers");
+  }
+  Layer &layer = c.state.layers[idx];
+  layer.style.reset();
+  layer.effects.reset();
+  ++layer.style_version;
+  c.touched.insert(layer.id);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx) + 1, above.begin(), above.end());
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx), below.begin(), below.end());
+}
+
 void op_layer_rename(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   c.state.layers[idx].name = get_string(args, "name");
@@ -626,6 +689,7 @@ void add_layer_ops(OpTable &table) {
           {"layers.auto_align", op_layers_auto_align, false},
           {"layers.auto_blend", op_layers_auto_blend, false},
           {"layer.effects.visible", op_layer_effects_visible, false},
+          {"layer.effects.create_layers", op_layer_effects_create_layers, false},
           {"layer.opacity.set", op_layer_opacity_set, false},
           {"layer.clip.set", op_layer_clip_set, false},
           {"history.fade", op_history_fade, false},

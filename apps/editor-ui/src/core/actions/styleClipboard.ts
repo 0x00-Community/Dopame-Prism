@@ -45,6 +45,13 @@ export function setAllEffectsVisible(visible: boolean): void {
   void guarded(() => doc.commit(visible ? 'Show All Effects' : 'Hide All Effects', ids.map((id) => op('layer.effects.visible', id, { visible })))).finally(() => viewport.invalidate())
 }
 
+export function createEffectLayers(): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer || !hasEffects(layer.style) || layer.effects_hidden) return
+  void guarded(() => doc.commit('Create Layers', [op('layer.effects.create_layers', layer.id, {})])).finally(() => viewport.invalidate())
+}
+
 export function setGlobalLight(angle: number, altitude: number): void {
   const doc = store.doc
   if (!doc) return
