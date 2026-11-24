@@ -288,12 +288,13 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       }
     }
     if (m.pad != 0u) {
-      var nm = maskAt(m.slot, P.level, q, m.maskValue);
+      let mq = select(q, vec2<i32>(floor(vec2<f32>(o * n) / nf)), m.pad == 3u);
+      var nm = maskAt(m.slot, P.level, mq, m.maskValue);
       if (i == P.activeIndex && P.tool != 0u && P.editMask == 1u) {
-        let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
+        let s = strokeBlock(mq) * P.strokeOpacity * selAtL(mq);
         nm = nm + (P.gray - nm) * s;
       }
-      if (m.pad == 1u) { src = vec4<f32>(src.rgb, src.a * nm); }
+      if (m.pad == 1u || m.pad == 3u) { src = vec4<f32>(src.rgb, src.a * nm); }
     }
     let atop = m.isolated == 2u;
     acc = place(acc, src, m.opacity, m.mode, atop);

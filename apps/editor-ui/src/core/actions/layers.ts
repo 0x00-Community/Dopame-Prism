@@ -335,11 +335,12 @@ export function ungroupLayer(): void {
   void guarded(() => doc.commit('Ungroup Layers', [op('layer.ungroup', layer.id, {})]))
 }
 
-export function translateLayer(ids: string | readonly string[], dx: number, dy: number, onReceipt: () => void): Promise<void> {
+export function translateLayer(ids: string | readonly string[], dx: number, dy: number, onReceipt: () => void, part: 'layer' | 'mask' | 'vector_mask' = 'layer'): Promise<void> {
   const doc = store.doc
   if (!doc) return Promise.resolve()
   const list = typeof ids === 'string' ? [ids] : ids
-  return guarded(() => doc.commit('Move', list.map((id) => op('layer.translate', id, { dx, dy })), { onApply: onReceipt })).then(() => undefined)
+  const args = part === 'layer' ? { dx, dy } : { dx, dy, part }
+  return guarded(() => doc.commit('Move', list.map((id) => op('layer.translate', id, args)), { onApply: onReceipt })).then(() => undefined)
 }
 
 export function toggleClippingMask(): void {

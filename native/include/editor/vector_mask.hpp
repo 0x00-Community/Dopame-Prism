@@ -18,6 +18,7 @@ struct VectorMask {
   nlohmann::json subpaths = nlohmann::json::array();
   bool invert = false;
   bool enabled = true;
+  bool linked = true;
   double density = 1.0;
   double feather = 0.0;
   std::uint64_t generation = 0;

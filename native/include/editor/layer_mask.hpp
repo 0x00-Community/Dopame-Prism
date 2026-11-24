@@ -25,6 +25,7 @@ struct LayerMask {
   OffCanvasPtr<Mask> outside;
   std::uint8_t value = 255;
   bool enabled = true;
+  bool linked = true;
   std::uint64_t generation = 0;
   double density = 1.0;
   double feather = 0.0;

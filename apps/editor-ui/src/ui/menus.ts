@@ -375,6 +375,11 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
               run: () => store.doc && actions.enableMask(store.doc.activeLayerId, maskEnabled === false),
               disabled: !hasMask,
             },
+            {
+              label: activeMask?.linked === false ? 'Link' : 'Unlink',
+              run: () => store.doc && actions.linkMask(store.doc.activeLayerId, 'mask', activeMask?.linked === false),
+              disabled: !hasMask,
+            },
           ],
         },
         {
@@ -391,6 +396,11 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
             {
               label: vectorEnabled === false ? 'Enable' : 'Disable',
               run: () => store.doc && actions.enableVectorMask(store.doc.activeLayerId, vectorEnabled === false),
+              disabled: !hasVectorMask,
+            },
+            {
+              label: activeVector?.linked === false ? 'Link' : 'Unlink',
+              run: () => store.doc && actions.linkMask(store.doc.activeLayerId, 'vector_mask', activeVector?.linked === false),
               disabled: !hasVectorMask,
             },
           ],

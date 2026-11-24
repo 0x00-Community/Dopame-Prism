@@ -23,7 +23,8 @@ int find_layer(const DocState &state, const std::string &id) {
 namespace {
 
 bool same_meta(const Layer &a, const Layer &b) {
-  bool masks = a.mask.has_value() == b.mask.has_value() && (!a.mask || a.mask->enabled == b.mask->enabled) &&
+  bool masks = a.mask.has_value() == b.mask.has_value() &&
+               (!a.mask || (a.mask->enabled == b.mask->enabled && a.mask->linked == b.mask->linked)) &&
                same_vector_mask(a.vmask ? &*a.vmask : nullptr, b.vmask ? &*b.vmask : nullptr);
   bool text =
       a.text.has_value() == b.text.has_value() && a.text_version == b.text_version && (!a.text || *a.text == *b.text);
@@ -544,7 +545,8 @@ Json layer_json(const DocState &state, std::size_t i) {
   if (const LayerMask *mask = mask_of(layer)) {
     out["mask"] = Json{{"enabled", mask->enabled},       {"default", mask->value},
                        {"generation", mask->generation}, {"stored", rect_json(stored_bounds(*mask->grid))},
-                       {"density", mask->density},       {"feather", mask->feather}};
+                       {"density", mask->density},       {"feather", mask->feather},
+                       {"linked", mask->linked}};
     if (mask->outside) {
       out["mask"]["outside"] = rect_json(mask->outside->frame);
     }

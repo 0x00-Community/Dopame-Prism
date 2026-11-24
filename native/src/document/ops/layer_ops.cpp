@@ -149,6 +149,21 @@ void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   const std::int64_t dx = get_int(args, "dx");
   const std::int64_t dy = get_int(args, "dy");
   require_movable(c, idx);
+  const std::string part = get_string_or(args, "part", "layer");
+  if (part == "mask" || part == "vector_mask") {
+    Layer &layer = c.state.layers[idx];
+    if (part == "mask" ? !layer.mask : !layer.vmask) {
+      fail(StatusCode::NotFound, "layer " + layer.id + " has no " + (part == "mask" ? "layer mask" : "vector mask"));
+    }
+    const std::int64_t lim = 2LL * kMaxCanvas;
+    shift_mask_plane(c, layer, static_cast<int>(std::clamp<std::int64_t>(dx, -lim, lim)),
+                     static_cast<int>(std::clamp<std::int64_t>(dy, -lim, lim)),
+                     part == "mask" ? MaskPart::Pixel : MaskPart::Vector);
+    return;
+  }
+  if (part != "layer") {
+    fail(StatusCode::InvalidArgument, "part must be layer, mask or vector_mask");
+  }
   for (std::size_t i = subtree_start(c.state, idx); i <= idx; ++i) {
     if (!c.state.layers[i].group || c.state.layers[i].mask || c.state.layers[i].vmask) {
       translate_layer(c, i, dx, dy);

@@ -125,8 +125,8 @@ bool same_vector_mask(const VectorMask *a, const VectorMask *b) {
   if (!a || !b) {
     return a == b;
   }
-  return a->subpaths == b->subpaths && a->invert == b->invert && a->enabled == b->enabled && a->density == b->density &&
-         a->feather == b->feather;
+  return a->subpaths == b->subpaths && a->invert == b->invert && a->enabled == b->enabled && a->linked == b->linked &&
+         a->density == b->density && a->feather == b->feather;
 }
 
 void refresh_vector_mask(Layer &layer, int width, int height, ThreadPool &pool) {
@@ -186,7 +186,8 @@ std::uint64_t display_mask_generation(const Layer &layer) {
 
 nlohmann::json vector_mask_json(const VectorMask &m) {
   return nlohmann::json{{"enabled", m.enabled}, {"invert", m.invert},         {"density", m.density},
-                        {"feather", m.feather}, {"generation", m.generation}, {"subpaths", m.subpaths}};
+                        {"feather", m.feather}, {"generation", m.generation}, {"subpaths", m.subpaths},
+                        {"linked", m.linked}};
 }
 
 VectorMask parse_vector_mask(const nlohmann::json &value) {
@@ -197,6 +198,7 @@ VectorMask parse_vector_mask(const nlohmann::json &value) {
   m.subpaths = has_field(value, "subpaths") ? parse_subpaths(value.at("subpaths")) : nlohmann::json::array();
   m.invert = get_bool_or(value, "invert", false);
   m.enabled = get_bool_or(value, "enabled", true);
+  m.linked = get_bool_or(value, "linked", true);
   m.density = has_field(value, "density") ? get_number_in(value, "density", 0.0, 1.0) : 1.0;
   m.feather = has_field(value, "feather") ? get_number_in(value, "feather", 0.0, 1000.0) : 0.0;
   m.generation = value.value("generation", std::uint64_t{0});

@@ -155,3 +155,11 @@ export function selectVectorMask(id: string): void {
   doc.setActive(id, false)
   store.set({ activePath: vectorMaskPathId(id), penSubpath: null, pathAnchor: null })
 }
+
+export function linkMask(id: string, part: 'mask' | 'vector_mask', linked: boolean): void {
+  const doc = store.doc
+  const layer = doc?.layers.find((n) => n.id === id)
+  if (!doc || !layer || (part === 'mask' ? !layer.mask : !layer.vector_mask)) return
+  const label = `${linked ? 'Link' : 'Unlink'} ${part === 'mask' ? 'Layer Mask' : 'Vector Mask'}`
+  void guarded(() => doc.commit(label, [op(part === 'mask' ? 'mask.link' : 'vector_mask.link', id, { linked })])).then(() => viewport.invalidate())
+}

@@ -41,7 +41,7 @@ export interface OpArgs {
   'layer.visibility.set': { readonly visible: boolean }
   'layer.blend.set': { readonly mode: BlendMode | 'pass-through' }
   'layer.reorder': { readonly index: number }
-  'layer.translate': { readonly dx: number; readonly dy: number }
+  'layer.translate': { readonly dx: number; readonly dy: number; readonly part?: 'layer' | 'mask' | 'vector_mask' }
   'layer.merge_down': { readonly keep?: boolean }
   'layer.merge': { readonly with?: readonly string[]; readonly background?: readonly [number, number, number]; readonly name?: string }
   'layer.stamp': { readonly with?: readonly string[]; readonly name?: string }
@@ -400,6 +400,8 @@ export interface OpArgs {
   'mask.apply': Empty
   'mask.enable': { readonly enabled: boolean }
   'mask.properties': { readonly density?: number; readonly feather?: number }
+  'mask.link': { readonly linked: boolean }
+  'vector_mask.link': { readonly linked: boolean }
   'vector_mask.add': { readonly from: 'reveal_all' | 'hide_all' | 'path'; readonly path_id?: string; readonly subpaths?: readonly Subpath[] }
   'vector_mask.delete': Empty
   'vector_mask.enable': { readonly enabled: boolean }
@@ -519,6 +521,8 @@ const OP_TABLE: Record<OpName, true> = {
   'mask.apply': true,
   'mask.enable': true,
   'mask.properties': true,
+  'mask.link': true,
+  'vector_mask.link': true,
   'vector_mask.add': true,
   'vector_mask.delete': true,
   'vector_mask.enable': true,

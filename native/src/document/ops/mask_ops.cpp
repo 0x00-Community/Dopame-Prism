@@ -82,6 +82,13 @@ VectorMask &vector_mask_for(OpContext &c, std::size_t idx) {
   return *layer.vmask;
 }
 
+void op_mask_link(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  mask_for(c, idx).linked = get_bool(args, "linked");
+}
+
+void op_vector_mask_link(OpContext &c, const Json &op, const Json &args);
+
 void vector_mask_changed(OpContext &c, std::size_t idx) {
   c.mask_rects[c.state.layers[idx].id] = canvas_of(c.state);
 }
@@ -146,6 +153,11 @@ void op_vector_mask_properties(OpContext &c, const Json &op, const Json &args) {
   vector_mask_changed(c, idx);
 }
 
+void op_vector_mask_link(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  vector_mask_for(c, idx).linked = get_bool(args, "linked");
+}
+
 void op_vector_mask_rasterize(OpContext &c, const Json &op) {
   const std::size_t idx = target_index(c, op);
   vector_mask_for(c, idx);
@@ -176,6 +188,8 @@ void add_mask_ops(OpTable &table) {
                    {"mask.apply", [](OpContext &c, const Json &op, const Json &) { op_mask_apply(c, op); }, false},
                    {"mask.enable", op_mask_enable, false},
                    {"mask.properties", op_mask_properties, false},
+                   {"mask.link", op_mask_link, false},
+                   {"vector_mask.link", op_vector_mask_link, false},
                    {"vector_mask.add", op_vector_mask_add, false},
                    {"vector_mask.delete", [](OpContext &c, const Json &op, const Json &) { op_vector_mask_delete(c, op); },
                     false},

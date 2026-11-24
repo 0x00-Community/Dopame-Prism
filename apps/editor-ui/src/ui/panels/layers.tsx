@@ -332,6 +332,21 @@ export function LayersPanel() {
                 </span>}
                 {node.mask ? (
                   <span
+                    className={node.mask.linked === false ? 'mask-link off' : 'mask-link'}
+                    role="button"
+                    aria-label="Link layer mask"
+                    aria-pressed={node.mask.linked !== false}
+                    title={node.mask.linked === false ? 'Link the layer mask to the layer' : 'Unlink the layer mask from the layer'}
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      actions.linkMask(node.id, 'mask', node.mask!.linked === false)
+                    }}
+                  >
+                    <Icon name="link" size={10} />
+                  </span>
+                ) : null}
+                {node.mask ? (
+                  <span
                     className={node.mask.enabled ? 'mask-thumb' : 'mask-thumb disabled'}
                     title="Layer mask. Click: edit · Shift-click: disable · Option-click: view · Cmd-click: load as selection"
                     onPointerDown={(e) => {
@@ -358,6 +373,21 @@ export function LayersPanel() {
                     }}
                   >
                     <LayerThumb thumb={doc!.maskThumbs.get(node.id)} target={active && doc!.maskTarget} />
+                  </span>
+                ) : null}
+                {node.vector_mask ? (
+                  <span
+                    className={node.vector_mask.linked === false ? 'mask-link off' : 'mask-link'}
+                    role="button"
+                    aria-label="Link vector mask"
+                    aria-pressed={node.vector_mask.linked !== false}
+                    title={node.vector_mask.linked === false ? 'Link the vector mask to the layer' : 'Unlink the vector mask from the layer'}
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      actions.linkMask(node.id, 'vector_mask', node.vector_mask!.linked === false)
+                    }}
+                  >
+                    <Icon name="link" size={10} />
                   </span>
                 ) : null}
                 {node.vector_mask ? (

@@ -83,6 +83,7 @@ export {
   selectVectorMask,
   vectorMaskPathId,
   vectorMaskTargeted,
+  linkMask,
 } from './actions/masks.ts'
 export type { MaskSource, VectorMaskSource } from './actions/masks.ts'
 export {

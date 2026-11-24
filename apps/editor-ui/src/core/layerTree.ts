@@ -52,7 +52,13 @@ export function positionLocked(nodes: readonly LayerNode[], id: string): boolean
 }
 
 export type EffectChannel = 'shadow' | 'stroke' | 'glow' | 'inner' | 'inner_glow' | 'satin' | 'pattern_overlay' | 'bevel_highlight' | 'bevel_shadow'
-const maskFlag = (n: LayerNode): 0 | 1 | 2 => (n.display_mask ? (n.display_mask.enabled ? 1 : 2) : 0)
+const maskFlag = (n: LayerNode): 0 | 1 | 2 | 3 => {
+  if (!n.display_mask) return 0
+  if (!n.display_mask.enabled) return 2
+  const pixel = n.mask?.enabled ? n.mask.linked !== false : null
+  const vector = n.vector_mask?.enabled ? n.vector_mask.linked !== false : null
+  return pixel !== true && vector !== true ? 3 : 1
+}
 
 const EFFECT_CHANNELS: readonly string[] = ['shadow', 'stroke', 'glow', 'inner', 'inner_glow', 'satin', 'pattern_overlay', 'bevel_highlight', 'bevel_shadow']
 

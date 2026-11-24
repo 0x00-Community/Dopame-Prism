@@ -75,6 +75,7 @@ export interface LayerNode {
     readonly stored?: Rect
     readonly density?: number
     readonly feather?: number
+    readonly linked?: boolean
   }
   readonly vector_mask?: VectorMaskWire
   readonly display_mask?: {
@@ -102,6 +103,7 @@ export interface LayerNode {
 
 export interface VectorMaskWire {
   readonly enabled: boolean
+  readonly linked?: boolean
   readonly invert: boolean
   readonly density: number
   readonly feather: number

@@ -74,7 +74,18 @@ export function moveLayers(ctx: GestureContext): Gesture {
     hidden = carried.filter((id) => d.layers.find((n) => n.id === id)?.outside)
     for (const id of hidden) d.prepareGhost(id)
   }
+  const node = d.activeLayer
+  const part: 'layer' | 'mask' | 'vector_mask' =
+    d.maskTarget && node?.mask && node.mask.linked === false
+      ? 'mask'
+      : node?.vector_mask && node.vector_mask.linked === false && actions.vectorMaskTargeted(d, store.state.activePath)
+        ? 'vector_mask'
+        : 'layer'
   const offset = (x: number, y: number) => {
+    if (part !== 'layer') {
+      store.set({ layerOffset: x === 0 && y === 0 || part === 'mask' ? null : { ids: [node!.id], dx: x, dy: y } })
+      return
+    }
     for (const id of carried) d.display.setOffset(id, x, y)
     store.set({ layerOffset: x === 0 && y === 0 ? null : { ids: carried, dx: x, dy: y } })
     if (x === 0 && y === 0) d.clearGhosts()
@@ -117,7 +128,7 @@ export function moveLayers(ctx: GestureContext): Gesture {
     up: () => {
       void ready.then(() => {
         if (dx === 0 && dy === 0) return
-        void actions.translateLayer(moving, dx, dy, () => offset(0, 0)).finally(() => {
+        void actions.translateLayer(part === 'layer' ? moving : [node!.id], dx, dy, () => offset(0, 0), part).finally(() => {
           offset(0, 0)
           actions.viewport.invalidate()
         })

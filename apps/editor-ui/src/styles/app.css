@@ -1891,6 +1891,19 @@ button.small {
   display: flex;
 }
 
+.mask-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  margin: 0 -3px;
+  color: var(--muted, #9a9a9a);
+}
+
+.mask-link.off {
+  opacity: 0.25;
+}
+
 .vector-thumb {
   box-shadow: 0 0 0 1px #5a5a5a;
 }

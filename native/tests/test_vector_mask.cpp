@@ -287,3 +287,29 @@ TEST(vector_mask_path_edit_reports_only_the_changed_area) {
   }
   CHECK(full);
 }
+
+TEST(unlinked_masks_stay_when_the_layer_moves) {
+  Doc d;
+  REQUIRE(d.commit({op("selection.set", "",
+                       {{"mode", "replace"}, {"shape", {{"kind", "rect"}, {"x", 0}, {"y", 0}, {"w", 40}, {"h", kH}}}}),
+                    op("mask.add", d.layer, {{"from", "selection"}}), op("selection.clear", "")}));
+  REQUIRE(d.commit({op("fill.apply", d.layer,
+                       {{"color", {0, 0, 255, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 20}, {"h", kH}}}})}));
+  REQUIRE(d.commit({op("mask.link", d.layer, {{"linked", false}})}));
+  CHECK_EQ(node(d.env.snapshot(d.id), d.layer)["mask"]["linked"].get<bool>(), false);
+  REQUIRE(d.commit({op("layer.translate", d.layer, {{"dx", 20}, {"dy", 0}})}));
+  const std::array<int, 4> moved = d.px(30, 10);
+  CHECK(moved[2] == 255 && moved[0] == 0);
+  CHECK(white(d.px(45, 10)));
+  REQUIRE(d.commit({op("layer.translate", d.layer, {{"dx", 30}, {"dy", 0}, {"part", "mask"}})}));
+  CHECK(white(d.px(25, 10)));
+  CHECK(red(d.px(60, 10)));
+  CHECK(!d.commit({op("layer.translate", d.layer, {{"dx", 1}, {"dy", 0}, {"part", "vector_mask"}})}));
+  REQUIRE(d.commit({op("vector_mask.add", d.layer, {{"from", "path"}, {"subpaths", rect_path(0, 0, kW, 40)}}),
+                    op("vector_mask.link", d.layer, {{"linked", false}}), op("mask.link", d.layer, {{"linked", true}})}));
+  REQUIRE(d.commit({op("layer.translate", d.layer, {{"dx", 0}, {"dy", 20}})}));
+  const Json n = node(d.env.snapshot(d.id), d.layer);
+  CHECK_EQ(n["vector_mask"]["linked"].get<bool>(), false);
+  CHECK_EQ(n["vector_mask"]["subpaths"][0]["anchors"][2][1].get<double>(), 40.0);
+  CHECK(white(d.px(60, 50)));
+}

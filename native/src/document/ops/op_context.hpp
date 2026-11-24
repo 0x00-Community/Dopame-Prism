@@ -95,8 +95,9 @@ struct LayerPlanes {
 };
 
 bool pixels_are_source(const Layer &layer);
-bool shift_mask_plane(OpContext &c, Layer &layer, int dx, int dy);
-void map_vector_mask(OpContext &c, Layer &layer, const Projective &h);
+enum class MaskPart : std::uint8_t { Linked, Pixel, Vector };
+bool shift_mask_plane(OpContext &c, Layer &layer, int dx, int dy, MaskPart part = MaskPart::Linked);
+void map_vector_mask(OpContext &c, Layer &layer, const Projective &h, bool force = false);
 bool shift_pixel_plane(OpContext &c, Layer &layer, int dx, int dy);
 void transform_mask_plane(OpContext &c, Layer &layer, const Projective &h, bool affine, Resample mode);
 void transform_pixel_plane(OpContext &c, Layer &layer, const Projective &h, bool affine, Resample mode);

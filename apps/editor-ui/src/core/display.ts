@@ -12,7 +12,7 @@ export interface LayerDisplayMeta {
   readonly visible: boolean
   readonly opacity: number
   readonly mode: number
-  readonly mask: 0 | 1 | 2
+  readonly mask: 0 | 1 | 2 | 3
   readonly maskValue: number
   readonly op?: 'layer' | 'begin' | 'end' | 'adjust' | 'quickmask'
   readonly isolated?: boolean

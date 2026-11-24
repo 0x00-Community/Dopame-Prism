@@ -478,6 +478,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       LayerMask mask;
       mask.value = static_cast<std::uint8_t>(meta.at("default").get<int>());
       mask.enabled = meta.at("enabled").get<bool>();
+      mask.linked = meta.value("linked", true);
       mask.generation = meta.value("generation", std::uint64_t{0});
       mask.density = meta.value("density", 1.0);
       mask.feather = meta.value("feather", 0.0);

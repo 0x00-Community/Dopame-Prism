@@ -13,8 +13,8 @@ bool pixels_are_source(const Layer &layer) {
   return !layer.group && !layer.adjust && !layer.fill_layer && !layer.smart && !layer.shape;
 }
 
-void map_vector_mask(OpContext &c, Layer &layer, const Projective &h) {
-  if (!layer.vmask) {
+void map_vector_mask(OpContext &c, Layer &layer, const Projective &h, bool force) {
+  if (!layer.vmask || (!force && !layer.vmask->linked)) {
     return;
   }
   auto snap = [](double v) { return std::round(v * 100.0) / 100.0; };
@@ -33,15 +33,16 @@ void map_vector_mask(OpContext &c, Layer &layer, const Projective &h) {
   add_mask_rect(c, layer.id, canvas_of(c.state));
 }
 
-bool shift_mask_plane(OpContext &c, Layer &layer, int dx, int dy) {
-  if (layer.vmask && (dx != 0 || dy != 0)) {
+bool shift_mask_plane(OpContext &c, Layer &layer, int dx, int dy, MaskPart part) {
+  const bool vector = layer.vmask && (part == MaskPart::Vector || (part == MaskPart::Linked && layer.vmask->linked));
+  if (vector && (dx != 0 || dy != 0)) {
     Projective t;
     t.m[2] = dx;
     t.m[5] = dy;
-    map_vector_mask(c, layer, t);
+    map_vector_mask(c, layer, t, true);
   }
-  if (!layer.mask) {
-    return layer.vmask.has_value();
+  if (!layer.mask || part == MaskPart::Vector || (part == MaskPart::Linked && !layer.mask->linked)) {
+    return vector;
   }
   LayerMask &m = *layer.mask;
   const MaskPlane plane{m.value};
@@ -72,7 +73,7 @@ bool shift_pixel_plane(OpContext &c, Layer &layer, int dx, int dy) {
 
 void transform_mask_plane(OpContext &c, Layer &layer, const Projective &h, bool affine, Resample mode) {
   map_vector_mask(c, layer, h);
-  if (!layer.mask) {
+  if (!layer.mask || !layer.mask->linked) {
     return;
   }
   LayerMask &m = *layer.mask;
