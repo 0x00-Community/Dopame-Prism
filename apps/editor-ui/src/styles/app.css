@@ -447,6 +447,29 @@ input {
   border-right: 1px solid var(--border);
 }
 
+.toolbar.two {
+  width: 76px;
+  min-width: 76px;
+  display: grid;
+  grid-template-columns: 34px 34px;
+  grid-auto-rows: min-content;
+  justify-content: center;
+  align-content: start;
+  column-gap: 2px;
+}
+
+.toolbar.two > .toolbar-grip,
+.toolbar.two > .tool-separator,
+.toolbar.two > .color-chips,
+.toolbar.two > .quick-mask {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+
+.toolbar.two > .tool-separator {
+  width: 60px;
+}
+
 .toolbar-grip {
   width: 20px;
   height: 3px;

@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
 import { rgbToHex } from '../core/color.ts'
@@ -18,8 +18,23 @@ export function Toolbar() {
   const groupTool = useApp((s) => s.groupTool)
   const flyout = useApp((s) => s.flyout)
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const ref = useRef<HTMLElement>(null)
+  const single = useRef(0)
+  const [two, setTwo] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const fit = () => {
+      if (!el.classList.contains('two')) single.current = el.scrollHeight
+      setTwo(el.clientHeight < single.current)
+    }
+    const watch = new ResizeObserver(fit)
+    watch.observe(el)
+    fit()
+    return () => watch.disconnect()
+  }, [])
   return (
-    <aside className="toolbar">
+    <aside ref={ref} className={two ? 'toolbar two' : 'toolbar'}>
       <div className="toolbar-grip" />
       {GROUPS.map((group, i) => {
         if (group === 'separator') return <div key={i} className="tool-separator" />
