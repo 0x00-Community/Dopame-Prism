@@ -179,6 +179,21 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
       p.shapes[i] = static_cast<float>(d);
     }
   }
+  if (has_field(args, "dab_opacity")) {
+    const Json &opacity = args.at("dab_opacity");
+    if (!opacity.is_array() || opacity.size() * 2 != dabs.size()) {
+      fail(StatusCode::InvalidArgument, "dab_opacity must hold 1 number per dab");
+    }
+    p.opacities.resize(opacity.size());
+    for (std::size_t i = 0; i < opacity.size(); ++i) {
+      const Json &v = opacity[i];
+      const double d = v.is_number() ? v.get<double>() : -1.0;
+      if (!(d >= 0.0 && d <= 1.0)) {
+        fail(StatusCode::InvalidArgument, "dab_opacity values must be in 0..1");
+      }
+      p.opacities[i] = static_cast<float>(d);
+    }
+  }
   return p;
 }
 

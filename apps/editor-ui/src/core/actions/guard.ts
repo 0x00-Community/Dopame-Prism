@@ -55,6 +55,7 @@ export interface StrokeCommit {
   readonly clip: Rect | null
   readonly dabs: readonly number[]
   readonly dab_shapes?: readonly number[]
+  readonly dab_opacity?: readonly number[]
 }
 
 export function commitPatternStroke(doc: DocumentSession, layerId: string, stroke: Omit<StrokeCommit, 'tool'>): void {

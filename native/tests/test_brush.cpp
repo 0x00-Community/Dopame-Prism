@@ -265,6 +265,33 @@ TEST(brush_dab_shapes_scale_size_flow_and_tip_per_dab) {
   CHECK(dump(same) == dump(plain));
 }
 
+TEST(brush_dab_opacity_is_a_per_dab_ceiling) {
+  auto alpha = [](std::vector<float> dabs, std::vector<float> opacity, float flow) {
+    Raster r(48, 48);
+    StrokeParams p = dab(24.0f, 24.0f, 32.0f, 1.0f);
+    p.dabs = std::move(dabs);
+    p.flow = flow;
+    p.opacities = std::move(opacity);
+    apply_stroke(r, p, pool());
+    return px(r, 24, 24)[3];
+  };
+  CHECK_EQ(alpha({24, 24}, {0.5f}, 1.0f), 128);
+  CHECK_EQ(alpha({24, 24, 24, 24, 24, 24}, {0.5f, 0.5f, 0.5f}, 1.0f), 128);
+  CHECK_EQ(alpha({24, 24, 24, 24}, {1.0f, 0.5f}, 1.0f), 255);
+  CHECK_EQ(alpha({24, 24, 24, 24}, {0.5f, 1.0f}, 1.0f), 255);
+  CHECK_EQ(alpha({24, 24, 24, 24}, {0.5f, 0.5f}, 0.5f), 96);
+  CHECK_EQ(alpha({24, 24, 24, 24}, {0.25f, 0.75f}, 1.0f), 191);
+  Raster plain(64, 48);
+  StrokeParams s = dab(20.0f, 24.0f, 30.0f, 0.3f);
+  s.dabs = {20, 24, 27, 24, 34, 25, 41, 23};
+  s.flow = 0.6f;
+  apply_stroke(plain, s, pool());
+  Raster same(64, 48);
+  s.opacities = {1.0f, 1.0f, 1.0f, 1.0f};
+  apply_stroke(same, s, pool());
+  CHECK(dump(same) == dump(plain));
+}
+
 TEST(pencil_is_aliased_and_color_replace_keeps_luminance) {
   Raster r(40, 40);
   StrokeParams pencil;

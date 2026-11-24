@@ -106,6 +106,7 @@ export interface OpArgs {
     readonly clip: Rect | null
     readonly dabs: readonly number[]
     readonly dab_shapes?: readonly number[]
+    readonly dab_opacity?: readonly number[]
   } & Channel
   'stroke.pattern': Omit<OpArgs['stroke.apply'], 'tool' | 'channel'> & {
     readonly w: number

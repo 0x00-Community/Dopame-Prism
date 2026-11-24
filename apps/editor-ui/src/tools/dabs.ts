@@ -1,47 +1,90 @@
+export interface PenInput {
+  readonly pressure: number
+  readonly tiltX: number
+  readonly tiltY: number
+}
+
+export const FULL_PEN: PenInput = { pressure: 1, tiltX: 0, tiltY: 0 }
+
+export const INPUT_STRIDE = 4
+
+export function penOf(e: { readonly pointerType: string; readonly pressure: number; readonly tiltX?: number; readonly tiltY?: number }): PenInput {
+  if (e.pointerType !== 'pen' && e.pointerType !== 'touch') return FULL_PEN
+  return { pressure: Math.min(1, Math.max(0, e.pressure)), tiltX: e.tiltX ?? 0, tiltY: e.tiltY ?? 0 }
+}
+
 export class DabPath {
   readonly spacing: number
+  readonly size: number
   readonly all: number[] = []
+  readonly inputs: number[] = []
+  recent: number[] = []
   #lastX = 0
   #lastY = 0
+  #lastPen: PenInput = FULL_PEN
+  #direction = 0
   #started = false
-  #carry = 0
+  #remaining = 0
 
-  constructor(size: number, spacingRatio = 0.25) {
+  constructor(
+    size: number,
+    spacingRatio = 0.25,
+    readonly sizeAt: ((pressure: number, tiltX: number, tiltY: number, index: number) => number) | null = null,
+  ) {
     this.spacing = Math.max(1, size * spacingRatio)
+    this.size = size
+  }
+
+  #step(pressure: number, tiltX: number, tiltY: number): number {
+    if (!this.sizeAt) return this.spacing
+    const scale = this.sizeAt(pressure, tiltX, tiltY, this.all.length / 2)
+    return this.size * scale < 1 ? this.spacing : Math.max(1, this.spacing * scale)
   }
 
   get last(): { x: number; y: number } | null {
     return this.#started ? { x: this.#lastX, y: this.#lastY } : null
   }
 
-  add(x: number, y: number): number[] {
+  add(x: number, y: number, pen: PenInput = FULL_PEN): number[] {
     const out: number[] = []
+    this.recent = []
     if (!this.#started) {
       this.#started = true
       this.#lastX = x
       this.#lastY = y
-      this.#carry = 0
-      out.push(x, y)
-      this.all.push(x, y)
+      this.#lastPen = pen
+      this.#emit(out, x, y, pen.pressure, pen.tiltX, pen.tiltY)
+      this.#remaining = this.#step(pen.pressure, pen.tiltX, pen.tiltY)
       return out
     }
     const dx = x - this.#lastX
     const dy = y - this.#lastY
     const length = Math.hypot(dx, dy)
     if (length === 0) return out
-    let travelled = this.spacing - this.#carry
+    this.#direction = (Math.atan2(-dy, dx) * 180) / Math.PI
+    const p0 = this.#lastPen
+    let travelled = this.#remaining
     while (travelled <= length) {
       const t = travelled / length
-      const px = this.#lastX + dx * t
-      const py = this.#lastY + dy * t
-      out.push(px, py)
-      this.all.push(px, py)
-      travelled += this.spacing
+      const mix = (a: number, b: number) => a + (b - a) * t
+      const pressure = mix(p0.pressure, pen.pressure)
+      const tiltX = mix(p0.tiltX, pen.tiltX)
+      const tiltY = mix(p0.tiltY, pen.tiltY)
+      this.#emit(out, this.#lastX + dx * t, this.#lastY + dy * t, pressure, tiltX, tiltY)
+      travelled += this.#step(pressure, tiltX, tiltY)
     }
-    this.#carry = length - (travelled - this.spacing)
+    this.#remaining = travelled - length
     this.#lastX = x
     this.#lastY = y
+    this.#lastPen = pen
     return out
+  }
+
+  #emit(out: number[], x: number, y: number, pressure: number, tiltX: number, tiltY: number): void {
+    out.push(x, y)
+    this.all.push(x, y)
+    this.recent.push(pressure, tiltX, tiltY, this.#direction)
+    this.inputs.push(pressure, tiltX, tiltY, this.#direction)
   }
 }
 
@@ -54,6 +97,8 @@ export interface ScatterSettings {
 
 export class ScatterDabs {
   readonly all: number[] = []
+  readonly inputs: number[] = []
+  recent: number[] = []
   #prev: { x: number; y: number } | null = null
   #dir: [number, number] = [1, 0]
 
@@ -63,8 +108,9 @@ export class ScatterDabs {
     readonly random: () => number = Math.random,
   ) {}
 
-  apply(dabs: readonly number[]): number[] {
+  apply(dabs: readonly number[], inputs: readonly number[] = []): number[] {
     const out: number[] = []
+    this.recent = []
     const { scatter, bothAxes, count, countJitter } = this.settings
     const reach = scatter * this.size
     for (let i = 0; i + 1 < dabs.length; i += 2) {
@@ -77,6 +123,7 @@ export class ScatterDabs {
         if (len > 0) this.#dir = [dx / len, dy / len]
       }
       this.#prev = { x, y }
+      const input = inputs.length > 0 ? inputs.slice(i * 2, i * 2 + INPUT_STRIDE) : [1, 0, 0, 0]
       const n = Math.max(1, Math.round(count * (1 - countJitter * this.random())))
       for (let k = 0; k < n; k++) {
         if (bothAxes) {
@@ -85,9 +132,11 @@ export class ScatterDabs {
           const off = (this.random() * 2 - 1) * reach
           out.push(x - this.#dir[1] * off, y + this.#dir[0] * off)
         }
+        this.recent.push(...input)
       }
     }
     this.all.push(...out)
+    this.inputs.push(...this.recent)
     return out
   }
 }
@@ -100,6 +149,10 @@ export function seeded(seed: number): () => number {
   }
 }
 
+export type DynControl = 'off' | 'fade' | 'pressure' | 'tilt'
+export type AngleControl = DynControl | 'direction' | 'initial'
+export type DynTarget = 'size' | 'angle' | 'roundness' | 'opacity' | 'flow'
+
 export interface DynamicsSettings {
   readonly dynamics: boolean
   readonly sizeJitter: number
@@ -109,37 +162,129 @@ export interface DynamicsSettings {
   readonly minRoundness: number
   readonly transfer: boolean
   readonly flowJitter: number
+  readonly minFlow: number
+  readonly opacityJitter: number
+  readonly minOpacity: number
+  readonly sizeControl: DynControl
+  readonly angleControl: AngleControl
+  readonly roundnessControl: DynControl
+  readonly opacityControl: DynControl
+  readonly flowControl: DynControl
+  readonly fadeSteps: Readonly<Record<DynTarget, number>>
+  readonly pressureSize: boolean
+  readonly pressureOpacity: boolean
 }
 
-export function hasDynamics(d: DynamicsSettings): boolean {
-  return (d.dynamics && (d.sizeJitter > 0 || d.angleJitter > 0 || d.roundnessJitter > 0)) || (d.transfer && d.flowJitter > 0)
+export const SHAPE_STRIDE = 5
+
+export function effectiveDynamics<T extends DynamicsSettings>(d: T): T {
+  if (!d.pressureSize && !d.pressureOpacity) return d
+  return {
+    ...d,
+    ...(d.pressureSize ? { dynamics: true, sizeControl: 'pressure' as const, ...(d.dynamics ? {} : { sizeJitter: 0, angleJitter: 0, roundnessJitter: 0, angleControl: 'off' as const, roundnessControl: 'off' as const }) } : {}),
+    ...(d.pressureOpacity ? { transfer: true, opacityControl: 'pressure' as const, ...(d.transfer ? {} : { flowJitter: 0, opacityJitter: 0, flowControl: 'off' as const }) } : {}),
+  }
+}
+
+export function hasDynamics(settings: DynamicsSettings): boolean {
+  const d = effectiveDynamics(settings)
+  const shape = d.dynamics && (d.sizeJitter > 0 || d.angleJitter > 0 || d.roundnessJitter > 0 || d.sizeControl !== 'off' || d.angleControl !== 'off' || d.roundnessControl !== 'off')
+  const transfer = d.transfer && (d.flowJitter > 0 || d.opacityJitter > 0 || d.flowControl !== 'off' || d.opacityControl !== 'off')
+  return shape || transfer
+}
+
+export function usesPen(settings: DynamicsSettings): boolean {
+  const d = effectiveDynamics(settings)
+  const pen = (c: AngleControl) => c === 'pressure' || c === 'tilt'
+  return (d.dynamics && (pen(d.sizeControl) || pen(d.angleControl) || pen(d.roundnessControl))) || (d.transfer && (pen(d.opacityControl) || pen(d.flowControl)))
+}
+
+function tiltAmount(tiltX: number, tiltY: number): number {
+  return Math.max(0, 1 - Math.min(90, Math.hypot(tiltX, tiltY)) / 90)
 }
 
 export class DabShaper {
   readonly all: number[] = []
+  readonly settings: DynamicsSettings
+  #index = 0
+  #initial: number | null = null
 
   constructor(
-    readonly settings: DynamicsSettings,
+    settings: DynamicsSettings,
     readonly random: () => number = Math.random,
-  ) {}
+    readonly diameter = Infinity,
+  ) {
+    this.settings = effectiveDynamics(settings)
+  }
 
-  apply(dabs: readonly number[]): number[] {
+  sizeScale(pressure: number, tiltX: number, tiltY: number, index: number): number {
+    const d = this.settings
+    if (!d.dynamics || d.sizeControl === 'off') return 1
+    const c = d.sizeControl === 'pressure' ? pressure : d.sizeControl === 'tilt' ? tiltAmount(tiltX, tiltY) : Math.max(0, 1 - index / Math.max(1, d.fadeSteps.size))
+    return Math.max(0.01, d.minDiameter + (1 - d.minDiameter) * c)
+  }
+
+  apply(dabs: readonly number[], inputs: readonly number[] = []): number[] {
     const out: number[] = []
     const d = this.settings
     for (let i = 0; i + 1 < dabs.length; i += 2) {
+      const k = (i / 2) * INPUT_STRIDE
+      const pressure = inputs[k] ?? 1
+      const tiltX = inputs[k + 1] ?? 0
+      const tiltY = inputs[k + 2] ?? 0
+      const direction = inputs[k + 3] ?? 0
+      if (this.#initial === null && this.#index > 0 && direction !== 0) this.#initial = direction
+      const control = (c: DynControl, target: DynTarget) =>
+        c === 'pressure' ? pressure : c === 'tilt' ? tiltAmount(tiltX, tiltY) : c === 'fade' ? Math.max(0, 1 - this.#index / Math.max(1, d.fadeSteps[target])) : 1
       let size = 1
       let angle = 0
       let roundness = 1
       let flow = 1
+      let opacity = 1
       if (d.dynamics) {
-        size = Math.max(0.01, Math.max(d.minDiameter, 1 - d.sizeJitter * this.random()))
-        angle = (this.random() * 2 - 1) * d.angleJitter * 180
-        roundness = Math.max(0.01, Math.max(d.minRoundness, 1 - d.roundnessJitter * this.random()))
+        const floor = d.minDiameter
+        const sized = d.sizeControl === 'off' ? 1 : floor + (1 - floor) * control(d.sizeControl, 'size')
+        size = Math.max(0.01, Math.max(floor, sized * (1 - d.sizeJitter * this.random())))
+        const ac = d.angleControl
+        const base =
+          ac === 'direction'
+            ? direction
+            : ac === 'initial'
+              ? (this.#initial ?? direction)
+              : ac === 'tilt'
+                ? (Math.atan2(-tiltY, tiltX) * 180) / Math.PI
+                : ac === 'off'
+                  ? 0
+                  : (1 - control(ac, 'angle')) * 360
+        angle = base + (this.random() * 2 - 1) * d.angleJitter * 180
+        angle = ((((angle + 180) % 360) + 360) % 360) - 180
+        const rfloor = d.minRoundness
+        const rounded = d.roundnessControl === 'off' ? 1 : rfloor + (1 - rfloor) * control(d.roundnessControl, 'roundness')
+        roundness = Math.max(0.01, Math.max(rfloor, rounded * (1 - d.roundnessJitter * this.random())))
       }
-      if (d.transfer) flow = 1 - d.flowJitter * this.random()
-      out.push(size, flow, angle, roundness)
+      if (d.transfer) {
+        const fc = d.flowControl === 'off' ? 1 : control(d.flowControl, 'flow')
+        flow = Math.max(d.minFlow, fc * (1 - d.flowJitter * this.random()))
+        const oc = d.opacityControl === 'off' ? 1 : control(d.opacityControl, 'opacity')
+        opacity = Math.max(d.minOpacity, oc * (1 - d.opacityJitter * this.random()))
+      }
+      out.push(size, size * this.diameter < 1 ? 0 : flow, angle, roundness, opacity)
+      this.#index++
     }
     this.all.push(...out)
     return out
+  }
+
+  wire(): { dab_shapes: number[]; dab_opacity?: number[] } {
+    const shapes: number[] = []
+    const opacity: number[] = []
+    let varies = false
+    for (let i = 0; i < this.all.length; i += SHAPE_STRIDE) {
+      shapes.push(this.all[i]!, this.all[i + 1]!, this.all[i + 2]!, this.all[i + 3]!)
+      const o = this.all[i + 4]!
+      opacity.push(o)
+      if (o < 1) varies = true
+    }
+    return varies ? { dab_shapes: shapes, dab_opacity: opacity } : { dab_shapes: shapes }
   }
 }

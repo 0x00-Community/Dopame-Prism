@@ -4,6 +4,7 @@ import type { DocumentSession } from './session.ts'
 import type { TransformParts } from '../tools/affine.ts'
 import type { Quad, QuadMode } from '../tools/projective.ts'
 import type { WarpStyle } from '../tools/warp.ts'
+import type { AngleControl, DynControl, DynTarget } from '../tools/dabs.ts'
 import type { Pin } from '../tools/puppet.ts'
 import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
 import { loadExtras } from './toolbarPrefs.ts'
@@ -65,6 +66,23 @@ export interface BrushSettings {
   minRoundness: number
   transfer: boolean
   flowJitter: number
+  minFlow: number
+  opacityJitter: number
+  minOpacity: number
+  sizeControl: DynControl
+  angleControl: AngleControl
+  roundnessControl: DynControl
+  opacityControl: DynControl
+  flowControl: DynControl
+  fadeSteps: Readonly<Record<DynTarget, number>>
+  pressureSize: boolean
+  pressureOpacity: boolean
+  colorDynamics: boolean
+  fgBgJitter: number
+  hueJitter: number
+  saturationJitter: number
+  brightnessJitter: number
+  purity: number
 }
 
 const NO_SCATTER = {
@@ -81,6 +99,23 @@ const NO_SCATTER = {
   minRoundness: 0.25,
   transfer: false,
   flowJitter: 0,
+  minFlow: 0,
+  opacityJitter: 0,
+  minOpacity: 0,
+  sizeControl: 'off',
+  angleControl: 'off',
+  roundnessControl: 'off',
+  opacityControl: 'off',
+  flowControl: 'off',
+  fadeSteps: { size: 25, angle: 25, roundness: 25, opacity: 25, flow: 25 },
+  pressureSize: false,
+  pressureOpacity: false,
+  colorDynamics: false,
+  fgBgJitter: 0,
+  hueJitter: 0,
+  saturationJitter: 0,
+  brightnessJitter: 0,
+  purity: 0,
 } as const
 
 export interface BucketSettings {
@@ -115,6 +150,7 @@ export interface AppState {
   readonly activeDoc: string | null
   readonly tool: ToolId
   readonly fg: Rgb
+  readonly penSeen: boolean
   readonly bg: Rgb
   readonly brush: BrushSettings
   readonly eraser: BrushSettings
@@ -334,6 +370,7 @@ class Store {
     toolbarExtras: loadExtras(),
     tool: 'brush',
     fg: [0, 0, 0],
+    penSeen: false,
     bg: [255, 255, 255],
     brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25, ...NO_SCATTER },
     eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25, ...NO_SCATTER },

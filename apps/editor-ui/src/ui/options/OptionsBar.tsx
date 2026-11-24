@@ -31,6 +31,14 @@ const PATH_HINTS: Readonly<Record<string, string>> = {
 
 const KIND_ICONS = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18, twoStop([0, 0, 0, 255], [255, 255, 255, 255]), k)]))
 
+function PressureToggle({ icon, on, label, onChange }: { icon: 'pressureOpacity' | 'pressureSize'; on: boolean; label: string; onChange: (v: boolean) => void }) {
+  return (
+    <button className={on ? 'icon-button on' : 'icon-button'} title={`${label} (when off, Brush Settings controls pressure)`} aria-label={label} aria-pressed={on} onClick={() => onChange(!on)}>
+      <Icon name={icon} size={15} />
+    </button>
+  )
+}
+
 export function OptionsBar() {
   const tool = useApp((s) => s.tool)
   const brush = useApp((s) => (s.tool === 'eraser' || s.tool === 'backgroundEraser' ? s.eraser : s.brush))
@@ -355,6 +363,14 @@ export function OptionsBar() {
           <Field label="Opacity:">
             <Slider value={Math.round(brush.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ opacity: v / 100 })} width={90} />
           </Field>
+          {tool !== 'colorReplace' ? (
+            <PressureToggle
+              icon="pressureOpacity"
+              on={brush.pressureOpacity}
+              label="Always use pressure for opacity"
+              onChange={(pressureOpacity) => actions.adjustBrush({ pressureOpacity })}
+            />
+          ) : null}
           {tool !== 'pencil' && tool !== 'colorReplace' ? (
             <Field label="Flow:">
               <Slider value={Math.round(brush.flow * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ flow: v / 100 })} width={90} />
@@ -365,9 +381,7 @@ export function OptionsBar() {
               <NumberField value={Math.round(brush.angle)} min={-180} max={180} unit="°" onChange={(angle) => actions.adjustBrush({ angle })} />
             </Field>
           ) : null}
-          <span className="options-note muted" title="Platform gap G4: no tablet pressure on this runtime">
-            Pressure: n/a
-          </span>
+          <PressureToggle icon="pressureSize" on={brush.pressureSize} label="Always use pressure for size" onChange={(pressureSize) => actions.adjustBrush({ pressureSize })} />
           {tool === 'patternStamp' ? <PatternStampOptions /> : null}
           {tool === 'cloneStamp' || tool === 'healing' ? (
             <>

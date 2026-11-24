@@ -44,7 +44,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   var touched = false;
   for (var i = 0u; i < S.count; i++) {
     let delta = c - dabs[i];
-    let sh = shapes[i];
+    let sh = shapes[i * 2u];
+    let lo = shapes[i * 2u + 1u].x;
     var radius = S.radius;
     var inner = S.inner;
     var flow = S.flow;
@@ -65,7 +66,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let a = dabAlpha(d, inner);
     if (a > 0.0) {
-      keep = keep * (1.0 - flow * a);
+      if (lo == 0.0) {
+        keep = keep * (1.0 - flow * a);
+      } else if (keep > lo) {
+        keep = keep - (keep - lo) * flow * a;
+      }
       touched = true;
     }
   }

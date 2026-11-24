@@ -19,7 +19,9 @@ export type { GestureInput } from './context.ts'
 
 export function begin(input: GestureInput): Gesture | null {
   const { e, d, canvas } = input
-  const active = input.spaceDown.current ? 'hand' : store.state.tool
+  const tool = store.state.tool
+  const eraserEnd = e.pointerType === 'pen' && (e.buttons & 32) !== 0 && (isBrushTool(tool) || tool === 'smudge' || tool === 'dodge' || tool === 'burn' || tool === 'sponge' || tool === 'blur' || tool === 'sharpen')
+  const active = input.spaceDown.current ? 'hand' : eraserEnd ? 'eraser' : tool
   const start = toDoc(d, canvas, e)
   const ctx: GestureContext = { ...input, active, start }
   if (store.state.dialog === 'colorRange' || store.state.dialog === 'replaceColor') return sampleColorRange(ctx)

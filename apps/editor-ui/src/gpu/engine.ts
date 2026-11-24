@@ -12,6 +12,7 @@ import { grayOf, strokeCode, strokeColor, adjustUniform } from './uniforms.ts'
 import { encodeProbe, logProbe, type Probe, readAtlas, readTexture } from './readback.ts'
 import { PageStreamer, toBase } from './pageStreamer.ts'
 import { type Smudge, StrokeBuffer } from './strokeBuffer.ts'
+import { SHAPE_STRIDE } from '../tools/dabs.ts'
 
 export { GpuEngine } from './device.ts'
 
@@ -674,8 +675,9 @@ export class DocGpu implements DisplayBackend {
       const x = dabs[i]!
       const y = dabs[i + 1]!
       this.#pending.dabs.push(x, y)
-      if (shapes) this.#pending.shapes.push(shapes[i * 2]!, shapes[i * 2 + 1]!, shapes[i * 2 + 2]!, shapes[i * 2 + 3]!)
-      else this.#pending.shapes.push(1, 1, 0, 1)
+      const k = (i / 2) * SHAPE_STRIDE
+      if (shapes) this.#pending.shapes.push(shapes[k]!, shapes[k + 1]!, shapes[k + 2]!, shapes[k + 3]!, 1 - shapes[k + 4]!, 0, 0, 0)
+      else this.#pending.shapes.push(1, 1, 0, 1, 0, 0, 0, 0)
       x0 = Math.min(x0, x - r)
       y0 = Math.min(y0, y - r)
       x1 = Math.max(x1, x + r)
@@ -917,7 +919,7 @@ export class DocGpu implements DisplayBackend {
       const empty = box.w <= 0 || box.h <= 0
       if (empty && smudge.started) continue
       if (!empty && this.#layers.ensure(slot, box, this.width, this.height).length > 0) {
-        this.#pending = { dabs: pending.dabs.slice(i * 2), shapes: pending.shapes.slice(i * 4), rect: pending.rect }
+        this.#pending = { dabs: pending.dabs.slice(i * 2), shapes: pending.shapes.slice(i * 8), rect: pending.rect }
         if (!smudge.wait && this.#activeId) {
           let need = box
           for (let j = i + 1; j < count; j++) {
@@ -997,7 +999,7 @@ export class DocGpu implements DisplayBackend {
       this.#dabBuffer = device.createBuffer({ label: 'dabs', size: Math.max(bytes, this.#dabBuffer.size * 2), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     }
     device.queue.writeBuffer(this.#dabBuffer, 0, new Float32Array(pending.dabs))
-    const shapeBytes = count * 16
+    const shapeBytes = count * 32
     if (this.#shapeBuffer.size < shapeBytes) {
       this.#retired.push(this.#shapeBuffer)
       const size = Math.max(shapeBytes, this.#shapeBuffer.size * 2)

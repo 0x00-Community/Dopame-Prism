@@ -12,6 +12,8 @@ const GLYPHS = {
   marquee: 0xe1cb,
   eyedropper: 0xe13b,
   brush: 0xe1d3,
+  pressureOpacity: 0xe4e1,
+  pressureSize: 0xe130,
   sunDim: 0xe299,
   flame: 0xe0d2,
   droplet: 0xe0b4,
@@ -488,7 +490,7 @@ export function PopSlider({
   )
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({ label, name, children }: { label: string; name?: string; children: ReactNode }) {
   const scrub = useRef<Scrub | null>(null)
   const moved = useRef(false)
   const [scrubbable, setScrubbable] = useState(false)
@@ -505,7 +507,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   })
   return (
     <ScrubContext.Provider value={register}>
-      <FieldLabel.Provider value={label.replace(/:\s*$/, '')}>
+      <FieldLabel.Provider value={name ?? label.replace(/:\s*$/, '')}>
       <div className="field">
         <span
           id={labelId}

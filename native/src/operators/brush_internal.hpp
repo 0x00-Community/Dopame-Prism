@@ -79,8 +79,15 @@ inline TipShape tip_with(float angle, float roundness) {
 
 inline TipShape tip_of(const StrokeParams &p) { return tip_with(p.angle, p.roundness); }
 
+inline float dab_keep(float keep, float flow_a, float lo) {
+  if (lo == 0.0f) {
+    return keep * (1.0f - flow_a);
+  }
+  return keep > lo ? keep - (keep - lo) * flow_a : keep;
+}
+
 inline void dab_row(float *__restrict row, int x0, int n, float cx, float dy, float r, float inner, float den,
-                    float flow, const TipShape &tip) {
+                    float flow, const TipShape &tip, float lo = 0.0f) {
   if (tip.round) {
     const float dy2 = dy * dy;
     for (int k = 0; k < n; ++k) {
@@ -88,7 +95,7 @@ inline void dab_row(float *__restrict row, int x0, int n, float cx, float dy, fl
       float d = std::sqrt(dx * dx + dy2) / r;
       float t = (d - inner) / den;
       float a = d >= 1.0f ? 0.0f : (d <= inner ? 1.0f : 1.0f - t * t * (3.0f - 2.0f * t));
-      row[k] = row[k] * (1.0f - flow * a);
+      row[k] = dab_keep(row[k], flow * a, lo);
     }
     return;
   }
@@ -99,7 +106,7 @@ inline void dab_row(float *__restrict row, int x0, int n, float cx, float dy, fl
     float d = std::sqrt(u * u + v * v) / r;
     float t = (d - inner) / den;
     float a = d >= 1.0f ? 0.0f : (d <= inner ? 1.0f : 1.0f - t * t * (3.0f - 2.0f * t));
-    row[k] = row[k] * (1.0f - flow * a);
+    row[k] = dab_keep(row[k], flow * a, lo);
   }
 }
 
