@@ -4,7 +4,7 @@ import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { STYLE_PAGES } from '../core/styles.ts'
 import { store } from '../core/store.ts'
 import { CONVERTIBLE } from '../core/actions/text.ts'
-import { stripPanels } from './DockStrip.tsx'
+import { floatingPanels } from './FloatingPanel.tsx'
 
 interface MenuItem {
   readonly label: string
@@ -488,25 +488,25 @@ export function menus(): Array<[string, MenuEntry[]]> {
     [
       'Window',
       [
-        { label: 'Brush Settings', keys: 'F5', check: s.panels.brush, run: () => store.set({ panels: stripPanels(s, 'brush', !s.panels.brush) }) },
+        { label: 'Brush Settings', keys: 'F5', check: s.panels.brush, run: () => store.set({ panels: floatingPanels(s, 'brush', !s.panels.brush) }) },
         {
           label: 'Character',
           check: s.panels.type && (s.tabs.type ?? 0) === 0,
-          run: () => store.set({ panels: stripPanels(s, 'type', !(s.panels.type && (s.tabs.type ?? 0) === 0)), tabs: { ...s.tabs, type: 0 } }),
+          run: () => store.set({ panels: floatingPanels(s, 'type', !(s.panels.type && (s.tabs.type ?? 0) === 0)), tabs: { ...s.tabs, type: 0 } }),
         },
         { label: 'Color', check: s.panels.color, run: () => store.set({ panels: { ...s.panels, color: !s.panels.color } }) },
         { label: 'Properties', check: s.panels.properties, run: () => store.set({ panels: { ...s.panels, properties: !s.panels.properties } }) },
-        { label: 'Layer Comps', check: s.panels.comps, run: () => store.set({ panels: stripPanels(s, 'comps', !s.panels.comps) }) },
+        { label: 'Layer Comps', check: s.panels.comps, run: () => store.set({ panels: floatingPanels(s, 'comps', !s.panels.comps) }) },
         { label: 'Layers', check: s.panels.layers, run: () => store.set({ panels: { ...s.panels, layers: !s.panels.layers } }) },
-        { label: 'History', check: s.panels.history, run: () => store.set({ panels: stripPanels(s, 'history', !s.panels.history) }) },
-        { label: 'Histogram', check: s.panels.histogram, run: () => store.set({ panels: stripPanels(s, 'histogram', !s.panels.histogram) }) },
-        { label: 'Info', keys: 'F8', check: s.panels.info, run: () => store.set({ panels: stripPanels(s, 'info', !s.panels.info) }) },
+        { label: 'History', check: s.panels.history, run: () => store.set({ panels: floatingPanels(s, 'history', !s.panels.history) }) },
+        { label: 'Histogram', check: s.panels.histogram, run: () => store.set({ panels: floatingPanels(s, 'histogram', !s.panels.histogram) }) },
+        { label: 'Info', keys: 'F8', check: s.panels.info, run: () => store.set({ panels: floatingPanels(s, 'info', !s.panels.info) }) },
         {
           label: 'Paragraph',
           check: s.panels.type && s.tabs.type === 1,
-          run: () => store.set({ panels: stripPanels(s, 'type', !(s.panels.type && s.tabs.type === 1)), tabs: { ...s.tabs, type: 1 } }),
+          run: () => store.set({ panels: floatingPanels(s, 'type', !(s.panels.type && s.tabs.type === 1)), tabs: { ...s.tabs, type: 1 } }),
         },
-        { label: 'Navigator', check: s.panels.navigator, run: () => store.set({ panels: stripPanels(s, 'navigator', !s.panels.navigator) }) },
+        { label: 'Navigator', check: s.panels.navigator, run: () => store.set({ panels: floatingPanels(s, 'navigator', !s.panels.navigator) }) },
       ],
     ],
     ['Help', [{ label: 'About Dopame PS', run: () => store.set({ dialog: 'about' }) }, 'separator', { label: 'Benchmark: Reload Layers ×10', run: () => void actions.benchmarkReload(10), disabled: !hasDoc }]],

@@ -15,7 +15,7 @@ import { ColorPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { Viewport } from './Viewport.tsx'
 import { DIALOGS } from './dialogs/registry.tsx'
 import { CanvasMenu } from './CanvasMenu.tsx'
-import { DockStrip, stripPanels } from './DockStrip.tsx'
+import { FloatingPanel, floatingPanels } from './FloatingPanel.tsx'
 
 async function boot(): Promise<void> {
   loadMacros()
@@ -119,9 +119,9 @@ function shortcut(e: KeyboardEvent): boolean {
   }
   if (e.shiftKey && e.code === 'F6' && store.doc?.selection) return store.set({ dialog: 'feather' }), true
   if (e.shiftKey && e.code === 'F5' && store.doc) return store.set({ dialog: 'fill' }), true
-  if (e.code === 'F5') return store.set((s) => ({ panels: stripPanels(s, 'brush', !s.panels.brush) })), true
+  if (e.code === 'F5') return store.set((s) => ({ panels: floatingPanels(s, 'brush', !s.panels.brush) })), true
   if (e.code === 'F12') return actions.revert(), true
-  if (e.code === 'F8') return store.set((s) => ({ panels: stripPanels(s, 'info', !s.panels.info) })), true
+  if (e.code === 'F8') return store.set((s) => ({ panels: floatingPanels(s, 'info', !s.panels.info) })), true
   if (mod && key === 't') return actions.beginTransform(), true
   if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
   if (e.metaKey && e.altKey && e.shiftKey && e.code === 'KeyC' && store.doc) return actions.beginContentAwareScale(), true
@@ -242,9 +242,9 @@ export function App() {
       <MenuBar />
       <OptionsBar />
       <div className="workspace">
+        <FloatingPanel />
         <Toolbar />
         <Viewport />
-        <DockStrip />
         <div className="dock">
           {panels.color ? <ColorPanel /> : null}
           {panels.properties ? <PropertiesPanel /> : null}

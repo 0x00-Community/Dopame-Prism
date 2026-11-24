@@ -2,7 +2,7 @@ import * as actions from '../../../core/actions.ts'
 import { store } from '../../../core/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
-import { stripPanels } from '../../DockStrip.tsx'
+import { floatingPanels } from '../../FloatingPanel.tsx'
 
 export function sampleColorRange(ctx: GestureContext): null {
   const { e, start } = ctx
@@ -20,7 +20,7 @@ export function colorSampler(ctx: GestureContext): null {
     const i = list.findIndex((s) => Math.hypot(s.x - x, s.y - y) <= reach)
     if (i >= 0) store.set({ samplers: list.filter((_, k) => k !== i) })
   } else if (list.length < 4 && x >= 0 && y >= 0 && x < d.snapshot.width && y < d.snapshot.height) {
-    store.set((s) => ({ samplers: [...s.samplers, { x, y }], panels: stripPanels(s, 'info', true) }))
+    store.set((s) => ({ samplers: [...s.samplers, { x, y }], panels: floatingPanels(s, 'info', true) }))
   }
   actions.viewport.invalidate()
   return null

@@ -12,7 +12,7 @@ import { SelectionModes } from './SelectionModes.tsx'
 import { TypeOptions } from './TypeOptions.tsx'
 import { WARP_STYLES, type WarpStyle } from '../../tools/warp.ts'
 import { isBrushTool } from '../viewport/gestures/paint.ts'
-import { stripPanels } from '../DockStrip.tsx'
+import { floatingPanels } from '../FloatingPanel.tsx'
 
 const STYLE_SIZES = { normal: {}, ratio: { styleW: 1, styleH: 1 }, size: { styleW: 64, styleH: 64 } } as const
 
@@ -633,7 +633,7 @@ export function OptionsBar() {
           <button
             className="icon-button"
             title="Toggle the Character and Paragraph panels"
-            onClick={() => store.set((s) => ({ panels: stripPanels(s, 'type', !s.panels.type) }))}
+            onClick={() => store.set((s) => ({ panels: floatingPanels(s, 'type', !s.panels.type) }))}
           >
             <Icon name="type" size={14} />
           </button>
