@@ -22,6 +22,7 @@ export const PANEL_ITEMS: readonly PanelItem[] = [
   { label: 'Character', panel: 'type', tab: 'type', index: 0 },
   { label: 'Clone Source', panel: 'cloneSource', tab: 'cloneSource', index: 0 },
   { label: 'Color', panel: 'color', tab: 'color', index: 0, keys: 'F6' },
+  { label: 'Gradients', panel: 'gradients', tab: 'gradients', index: 0 },
   { label: 'Histogram', panel: 'histogram', tab: 'histogram', index: 0 },
   { label: 'History', panel: 'history', tab: 'history', index: 0 },
   { label: 'Info', panel: 'info', tab: 'info', index: 0, keys: 'F8' },
@@ -32,7 +33,9 @@ export const PANEL_ITEMS: readonly PanelItem[] = [
   { label: 'Notes', panel: 'notes', tab: 'notes', index: 0 },
   { label: 'Paragraph', panel: 'type', tab: 'type', index: 1 },
   { label: 'Paths', panel: 'layers', tab: 'layers', index: 2 },
+  { label: 'Patterns', panel: 'patterns', tab: 'patterns', index: 0 },
   { label: 'Properties', panel: 'properties', tab: 'properties', index: 0 },
+  { label: 'Shapes', panel: 'shapes', tab: 'shapes', index: 0 },
   { label: 'Swatches', panel: 'color', tab: 'color', index: 1 },
   { label: 'Tool Presets', panel: 'toolPresets', tab: 'toolPresets', index: 0 },
 ]

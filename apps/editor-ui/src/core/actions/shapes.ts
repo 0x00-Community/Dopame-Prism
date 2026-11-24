@@ -3,6 +3,8 @@ import { op } from '../ops.ts'
 import type { FillLayerWire, ShapeKind, ShapeSpecWire, Subpath } from '../types.ts'
 import { allShapes, fitShape, saveUserShapes, shapeFromSubpaths, type CustomShape } from '../customShapes.ts'
 import { pathOf } from '../paths.ts'
+import { isSimple, resolveGradient, type GradientDef } from '../gradient.ts'
+import type { Pattern } from '../patterns.ts'
 import { guarded, layerIndex } from './internal.ts'
 
 export function newFillLayer(kind: 'solid' | 'gradient' | 'pattern'): void {
@@ -24,6 +26,44 @@ export function newFillLayer(kind: 'solid' | 'gradient' | 'pattern'): void {
   store.set((s) => ({ panels: { ...s.panels, properties: true }, tabs: { ...s.tabs, properties: 0 } }))
   const bin = kind === 'pattern' ? { bin: pattern!.rgba } : {}
   void guarded(() => doc.commit(`New Fill Layer`, [op('fill_layer.create', '', { fill, name: `${base} ${count}`, index })], bin))
+}
+
+export function gradientFill(def: GradientDef, reverse = false): FillLayerWire {
+  const fg = store.state.fg
+  const bg = store.state.bg
+  const g = resolveGradient(def, reverse, fg, bg)
+  const first = g.colors[0]!.color
+  const last = g.colors[g.colors.length - 1]!.color
+  const base = { kind: 'gradient' as const, style: 'linear' as const, angle: 90, scale: 100, reverse: false, from: [first[0], first[1], first[2]] as const, to: [last[0], last[1], last[2]] as const }
+  if (isSimple(g)) return { ...base, from_opacity: g.opacities[0]!.opacity, to_opacity: g.opacities[1]!.opacity }
+  return {
+    ...base,
+    stops: g.colors.map((s) => ({ at: s.at, mid: s.mid, color: [s.color[0], s.color[1], s.color[2]] as const })),
+    opacity_stops: g.opacities.map((s) => ({ at: s.at, mid: s.mid, opacity: s.opacity })),
+  }
+}
+
+export function patternFill(pattern: Pattern): FillLayerWire {
+  return { kind: 'pattern', w: pattern.w, h: pattern.h, scale: 100, binary_index: 0 }
+}
+
+export function newPresetFillLayer(name: string, fill: FillLayerWire, bin?: Uint8Array): void {
+  const doc = store.doc
+  if (!doc) return
+  const index = layerIndex(doc, doc.activeLayerId) + 1
+  void guarded(() => doc.commit('New Fill Layer', [op('fill_layer.create', '', { fill, name, index })], bin ? { bin } : {}))
+}
+
+export function placeCustomShape(id: string): void {
+  const doc = store.doc
+  if (!doc) return
+  store.set({ customShape: id })
+  const shape = currentCustomShape()
+  const w0 = doc.snapshot.width * 0.5
+  const h0 = doc.snapshot.height * 0.5
+  const w = shape.aspect >= w0 / h0 ? w0 : h0 * shape.aspect
+  const h = shape.aspect >= w0 / h0 ? w0 / shape.aspect : h0
+  createCustomShape({ x: Math.round((doc.snapshot.width - w) / 2), y: Math.round((doc.snapshot.height - h) / 2), w: Math.round(w), h: Math.round(h) })
 }
 
 export function updateFillLayer(id: string, fill: FillLayerWire, bin?: Uint8Array): void {

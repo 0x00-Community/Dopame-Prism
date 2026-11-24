@@ -4765,3 +4765,50 @@ input:disabled {
   align-items: center;
   gap: 10px;
 }
+
+.preset-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 200px;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 46px);
+  gap: 6px;
+  padding: 8px 10px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.preset-cell {
+  width: 46px;
+  height: 46px;
+  padding: 2px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+.preset-cell canvas {
+  width: 40px;
+  height: 40px;
+  border: 1px solid #5a5a5a;
+}
+
+.preset-cell:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.preset-cell.active {
+  border-color: var(--accent, #2f6fd6);
+  box-shadow: inset 0 0 0 1px var(--accent, #2f6fd6);
+}
+
+.preset-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
