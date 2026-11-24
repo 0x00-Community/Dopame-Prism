@@ -169,7 +169,7 @@ export {
 export { openLiquify, readLiquifySource, commitLiquify } from './actions/liquify.ts'
 export { beginWarp, updateWarp, setWarpStyle, commitWarp, cancelWarp } from './actions/warp.ts'
 export { setSmartFilter, deleteSmartFilter } from './actions/smartFilters.ts'
-export { newLayerComp, updateLayerComp, deleteLayerComp, applyLayerComp } from './actions/comps.ts'
+export { newLayerComp, updateLayerComp, deleteLayerComp, applyLayerComp, layerCompsToFiles, type CompsToFilesOptions } from './actions/comps.ts'
 export { beginTiltShift, updateTiltShift, previewTiltShift, commitTiltShift, cancelTiltShift } from './actions/tiltShift.ts'
 export { beginIrisBlur, updateIrisBlur, previewIrisBlur, commitIrisBlur, cancelIrisBlur } from './actions/irisBlur.ts'
 export {

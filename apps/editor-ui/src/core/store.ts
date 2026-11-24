@@ -359,6 +359,7 @@ export interface AppState {
     | 'fileInfo'
     | 'exportLayers'
     | 'imageProcessor'
+    | 'compsToFiles'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

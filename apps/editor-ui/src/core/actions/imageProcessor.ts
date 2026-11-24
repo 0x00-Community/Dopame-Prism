@@ -1,10 +1,11 @@
-import { downloadAsset, releaseAsset, uploadFile, type AssetRef } from '../assets.ts'
-import { op, type EditOp } from '../ops.ts'
+import { releaseAsset, uploadFile } from '../assets.ts'
+import { op } from '../ops.ts'
 import { call, newId } from '../rpc.ts'
 import type { DocumentSession } from '../session.ts'
 import { store } from '../store.ts'
-import type { Receipt, Snapshot } from '../types.ts'
+import type { Snapshot } from '../types.ts'
 import { guarded } from './internal.ts'
+import { pickFolder, TempDoc, writeAsset } from './tempDoc.ts'
 
 export function fitSize(w: number, h: number, maxW: number, maxH: number, enlarge: boolean): { width: number; height: number } {
   let k = Math.min(maxW / w, maxH / h)
@@ -78,59 +79,6 @@ async function pickFiles(): Promise<File[] | null> {
   }
 }
 
-async function pickFolder(): Promise<FileSystemDirectoryHandle | null> {
-  const picker = (window as unknown as { showDirectoryPicker?: (o: unknown) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker
-  if (!picker) throw new Error('showDirectoryPicker is not available')
-  try {
-    return await picker({ mode: 'readwrite' })
-  } catch (error) {
-    if ((error as DOMException).name === 'AbortError') return null
-    throw error
-  }
-}
-
-class TempDoc {
-  constructor(
-    readonly id: string,
-    public revision: number,
-  ) {}
-
-  async commit(label: string, operations: readonly EditOp[]): Promise<void> {
-    const transaction = {
-      schema_version: '1.0',
-      transaction_id: newId('tx'),
-      document_id: this.id,
-      expected_revision: this.revision,
-      origin: 'human',
-      label,
-      policy: { principal: 'user', scopes: ['document:write'], approved: true },
-      operations,
-    }
-    const reply = await call<Receipt>('edit.commit', { document_id: this.id, transaction }, { idempotencyKey: transaction.transaction_id })
-    this.revision = reply.result.revision
-  }
-
-  async export(format: string, options: Record<string, unknown>): Promise<AssetRef> {
-    return (await call<AssetRef>('document.export', { document_id: this.id, format, ...options }, { idempotencyKey: newId('export') })).result
-  }
-
-  close(): Promise<unknown> {
-    return call('document.close', { document_id: this.id }).catch(() => undefined)
-  }
-}
-
-async function write(dir: FileSystemDirectoryHandle, name: string, asset: AssetRef): Promise<void> {
-  const handle = await dir.getFileHandle(name, { create: true })
-  const writable = await handle.createWritable()
-  try {
-    await downloadAsset(asset, (bytes) => writable.write(bytes as Uint8Array<ArrayBuffer>))
-  } catch (error) {
-    await writable.abort().catch(() => undefined)
-    throw error
-  }
-  await writable.close()
-}
-
 export function runImageProcessor(o: ProcessorOptions): Promise<void> {
   return guarded(async () => {
     let sources: Source[]
@@ -192,7 +140,7 @@ export function runImageProcessor(o: ProcessorOptions): Promise<void> {
           }
           const asset = await doc.export(f.format, options)
           try {
-            await write(await folder(f.folder), `${stem}.${f.ext}`, asset)
+            await writeAsset(await folder(f.folder), `${stem}.${f.ext}`, asset)
             written += 1
           } finally {
             releaseAsset(asset)
