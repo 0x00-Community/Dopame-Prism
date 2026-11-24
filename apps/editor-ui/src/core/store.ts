@@ -148,6 +148,10 @@ export interface BrushSettings {
   textureEachTip: boolean
   noise: boolean
   smoothing: number
+  smoothPulled: boolean
+  smoothCatchUp: boolean
+  smoothCatchUpEnd: boolean
+  smoothZoom: boolean
   airbrush: boolean
   flipX: boolean
   flipY: boolean
@@ -215,6 +219,10 @@ export const NO_SCATTER = {
   textureEachTip: true,
   noise: false,
   smoothing: 0,
+  smoothPulled: false,
+  smoothCatchUp: true,
+  smoothCatchUpEnd: false,
+  smoothZoom: true,
   airbrush: false,
   flipX: false,
   flipY: false,

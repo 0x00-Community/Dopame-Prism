@@ -324,6 +324,10 @@ textarea {
   white-space: nowrap;
 }
 
+.smoothing-option {
+  padding: 5px 14px;
+}
+
 .symmetry-fields {
   display: grid;
   gap: 4px;

@@ -8,6 +8,7 @@ import { TOOLS } from '../toolDefs.ts'
 import { Popover } from '../popover.tsx'
 import { SYMMETRY_TOOLS } from '../../tools/symmetry.ts'
 import { SymmetryMenu } from './SymmetryMenu.tsx'
+import { SmoothingMenu } from './SmoothingMenu.tsx'
 import { allShapes } from '../../core/customShapes.ts'
 import { ShapeGrid, ShapeIcon } from '../shapeGrid.tsx'
 import { BrushPicker } from './BrushPicker.tsx'
@@ -475,6 +476,7 @@ export function OptionsBar() {
           <Field label="Smoothing:">
             <Slider value={Math.round(brush.smoothing * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ smoothing: v / 100 })} width={70} />
           </Field>
+          <SmoothingMenu brush={brush} />
           {tool !== 'pencil' ? (
             <Field label="∠">
               <NumberField value={Math.round(brush.angle)} min={-180} max={180} unit="°" onChange={(angle) => actions.adjustBrush({ angle })} />

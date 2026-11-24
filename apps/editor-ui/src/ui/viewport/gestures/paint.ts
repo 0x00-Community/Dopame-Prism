@@ -142,8 +142,13 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
       : null
   const t0 = performance.now()
   meter.current.flush('idle')
-  const rope = active === 'smudge' ? 0 : (base.smoothing * 90) / Math.max(0.01, d.view.zoom)
+  const smooth = active === 'smudge' ? 0 : base.smoothing
+  const zoom = Math.max(0.01, d.view.zoom)
+  const rope = smooth > 0 && base.smoothPulled ? (smooth * 90) / (base.smoothZoom ? zoom : 1) : 0
+  const weight = smooth > 0 && !base.smoothPulled ? Math.min(0.95, base.smoothZoom ? smooth / Math.max(1, zoom) : smooth) : 0
+  const follow = 1 - 0.92 * weight
   let held: { x: number; y: number } | null = null
+  let lastMove = performance.now()
   let lastPen = posed(penOf(e), isPenEvent(e), base)
   let lastRaw = toDoc(d, canvas, e)
   const builds =
@@ -181,6 +186,12 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
       const pen = posed(penOf(s), isPenEvent(s), base)
       lastPen = pen
       lastRaw = raw
+      lastMove = performance.now()
+      if (weight > 0) {
+        held = held ? { x: held.x + (raw.x - held.x) * follow, y: held.y + (raw.y - held.y) * follow } : { x: raw.x, y: raw.y }
+        place(held.x, held.y, pen)
+        continue
+      }
       if (rope > 0) {
         held ??= { x: raw.x, y: raw.y }
         const dx = raw.x - held.x
@@ -204,6 +215,19 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
         actions.viewport.invalidate()
       }, AIRBRUSH_MS)
     : null
+  const catchUp =
+    (rope > 0 || weight > 0) && base.smoothCatchUp
+      ? setInterval(() => {
+          if (!held || performance.now() - lastMove < CATCH_UP_IDLE_MS) return
+          const dx = lastRaw.x - held.x
+          const dy = lastRaw.y - held.y
+          if (Math.hypot(dx, dy) < 0.5) return
+          const k = weight > 0 ? follow : 0.25
+          held = { x: held.x + dx * k, y: held.y + dy * k }
+          place(held.x, held.y, lastPen)
+          actions.viewport.invalidate()
+        }, CATCH_UP_MS)
+      : null
   let lastSample: { x: number; y: number; t: number } | null = { x: e.clientX, y: e.clientY, t: e.timeStamp }
   return {
     move: (ev) => {
@@ -223,8 +247,9 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
     },
     up: async () => {
       if (airbrush) clearInterval(airbrush)
+      if (catchUp) clearInterval(catchUp)
       await autoErase
-      if (rope > 0 && held && Math.hypot(lastRaw.x - held.x, lastRaw.y - held.y) > 0.5) {
+      if ((rope > 0 || weight > 0) && base.smoothCatchUpEnd && held && Math.hypot(lastRaw.x - held.x, lastRaw.y - held.y) > 0.5) {
         place(lastRaw.x, lastRaw.y, lastPen)
         actions.viewport.invalidate()
       }
@@ -280,6 +305,8 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
 }
 
 const AIRBRUSH_MS = 40
+const CATCH_UP_MS = 16
+const CATCH_UP_IDLE_MS = 30
 
 function concatBytes(...parts: (Uint8Array | undefined)[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + (p?.length ?? 0), 0))
