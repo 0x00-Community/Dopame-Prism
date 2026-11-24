@@ -259,9 +259,9 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       e.opacity = base ? 1.0f : static_cast<float>(l.opacity);
       e.mode = base ? BlendMode::Normal : l.blend;
       e.index = i;
-      if (l.mask && l.mask->enabled) {
-        e.mask = display_grid(*l.mask);
-        e.mask_value = display_value(*l.mask);
+      if (const std::optional<LayerMask> m = effective_mask(l)) {
+        e.mask = m->grid.get();
+        e.mask_value = m->value;
       }
       out.push_back(e);
       continue;
@@ -283,9 +283,9 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       c.raster = nullptr;
       c.adjust = &*l.adjust;
     }
-    if (l.mask && l.mask->enabled) {
-      c.mask = display_grid(*l.mask);
-      c.mask_value = display_value(*l.mask);
+    if (const std::optional<LayerMask> m = effective_mask(l)) {
+      c.mask = m->grid.get();
+      c.mask_value = m->value;
     }
     out.push_back(c);
     for (const EffectPass &pass : kEffectsOverlay) {

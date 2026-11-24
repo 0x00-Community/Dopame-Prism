@@ -148,20 +148,24 @@ void put_fixed(std::vector<std::uint8_t> &out, double v) {
   }
 }
 
-std::vector<std::uint8_t> path_records(const Json &subpaths, int width, int height) {
+std::vector<std::uint8_t> path_records(const Json &subpaths, int width, int height, bool fill_all = false,
+                                       std::int16_t operation = 0) {
   std::vector<std::uint8_t> out;
   auto blank = [&](std::uint16_t selector) {
     put_u16(out, selector);
     out.insert(out.end(), 24, 0);
   };
   blank(6);
-  blank(8);
+  put_u16(out, 8);
+  put_u16(out, fill_all ? 1 : 0);
+  out.insert(out.end(), 22, 0);
   for (const Json &sp : subpaths) {
     const bool closed = sp.value("closed", false);
     const Json &anchors = sp["anchors"];
     put_u16(out, closed ? 0 : 3);
     put_u16(out, static_cast<std::uint16_t>(anchors.size()));
-    out.insert(out.end(), 22, 0);
+    put_u16(out, static_cast<std::uint16_t>(operation));
+    out.insert(out.end(), 20, 0);
     for (const Json &a : anchors) {
       const double x = a[0], y = a[1], ix = a[2], iy = a[3], ox = a[4], oy = a[5];
       const double cross = (ix - x) * (oy - y) - (iy - y) * (ox - x);
@@ -247,6 +251,49 @@ Json subpaths_from_records(const std::vector<std::uint8_t> &data, int width, int
     subpaths.push_back(current);
   }
   return subpaths;
+}
+
+std::vector<std::uint8_t> vector_mask_block(const VectorMask &m, int width, int height) {
+  std::vector<std::uint8_t> out;
+  put_u16(out, 0);
+  put_u16(out, 3);
+  put_u16(out, 0);
+  put_u16(out, m.enabled ? 0 : 4);
+  const std::vector<std::uint8_t> records = path_records(m.subpaths, width, height, m.invert, m.invert ? 2 : 1);
+  out.insert(out.end(), records.begin(), records.end());
+  return out;
+}
+
+std::optional<VectorMask> vector_mask_from_psd(const PsdLayer &l, int width, int height, bool &approximated) {
+  for (const PsdBlock &b : l.kept) {
+    if ((b.key != "vmsk" && b.key != "vsms") || b.data.size() < 8) {
+      continue;
+    }
+    const std::uint32_t flags = load_be32(b.data.data() + 4);
+    const std::vector<std::uint8_t> records(b.data.begin() + 8, b.data.end());
+    bool fill_all = false;
+    std::vector<std::int16_t> ops;
+    for (std::size_t p = 0; p + 26 <= records.size(); p += 26) {
+      const std::uint16_t selector = load_be16(records.data() + p);
+      if (selector == 8) {
+        fill_all = load_be16(records.data() + p + 2) == 1;
+      } else if (selector == 0 || selector == 3) {
+        ops.push_back(static_cast<std::int16_t>(load_be16(records.data() + p + 4)));
+      }
+    }
+    VectorMask m;
+    m.subpaths = subpaths_from_records(records, width, height);
+    const bool subtract = !ops.empty() && ops.front() == 2;
+    m.invert = ((flags & 1u) != 0) != (ops.empty() ? fill_all : subtract);
+    for (std::size_t i = 1; i < ops.size(); ++i) {
+      const bool same = subtract ? ops[i] == 2 || ops[i] == -1 : ops[i] == 1 || ops[i] == -1;
+      approximated = approximated || !same;
+    }
+    approximated = approximated || (ops.size() > 1 && !subtract && ops.front() != 1);
+    m.enabled = (flags & 4u) == 0;
+    return m;
+  }
+  return std::nullopt;
 }
 
 void import_extras(const PsdDocument &psd, DocState &state, Report &report, ThreadPool &pool) {
@@ -340,6 +387,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   int adjustments = 0;
   int fills = 0;
   int styled = 0;
+  int vector_masks = 0;
   int masks = 0;
   int groups = 0;
   for (std::size_t k = 0; k < psd.layers.size(); ++k) {
@@ -483,7 +531,14 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       report.degraded("fill layer " + name + " imported as pixels" +
                       (fill.notes.empty() ? std::string() : " (" + fill.notes.front() + ")"));
     }
-    if (has_block(l, {"vmsk", "vsms"})) {
+    bool approximated = false;
+    if (std::optional<VectorMask> vm = vector_mask_from_psd(l, w, h, approximated)) {
+      layer.vmask = std::move(*vm);
+      ++vector_masks;
+      if (approximated) {
+        report.degraded("layer " + name + ": vector mask shape operations combined as one area");
+      }
+    } else if (has_block(l, {"vmsk", "vsms"})) {
       report.degraded("layer " + name + ": vector mask ignored");
     }
     const PsdStyleImport fx = style_from_psd(l.kept);
@@ -529,6 +584,9 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   if (masks > 0) {
     report.preserved(std::to_string(masks) + " layer masks");
   }
+  if (vector_masks > 0) {
+    report.preserved(std::to_string(vector_masks) + " vector masks");
+  }
   if (groups > 0) {
     report.preserved(std::to_string(groups) + " layer groups");
   }
@@ -553,7 +611,15 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   int adjust_layers = 0;
   int fill_layers = 0;
   int styled_layers = 0;
+  int vector_masks = 0;
   auto attach_mask = [&](PsdOutLayer &o, const Layer &layer) {
+    if (layer.vmask) {
+      o.blocks.push_back({"vmsk", vector_mask_block(*layer.vmask, state.width, state.height)});
+      ++vector_masks;
+      if (layer.vmask->density < 1.0 || layer.vmask->feather > 0.0) {
+        report.degraded("layer " + quoted(layer.name) + ": vector mask density and feather not saved");
+      }
+    }
     if (!layer.mask) {
       return;
     }
@@ -736,6 +802,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
                    " layers with names, positions, opacity, visibility and blend modes");
   if (masks > 0) {
     report.preserved(std::to_string(masks) + " layer masks");
+  }
+  if (vector_masks > 0) {
+    report.preserved(std::to_string(vector_masks) + " vector masks");
   }
   if (groups > 0) {
     report.preserved(std::to_string(groups) + " layer groups");

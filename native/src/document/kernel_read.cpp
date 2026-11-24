@@ -313,7 +313,8 @@ Reply Kernel::mask_read(const Json &payload) {
   const int level = parse_level(payload);
   IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
-  if (!layer.mask) {
+  const std::optional<LayerMask> shown = display_mask(layer);
+  if (!shown) {
     fail(StatusCode::NotFound, "layer " + layer_id + " has no mask");
   }
   std::size_t bytes = static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h);
@@ -323,7 +324,7 @@ Reply Kernel::mask_read(const Json &payload) {
   Blob blob;
   if (!rect.empty()) {
     blob = make_blob(bytes);
-    const LayerMask view = display_view(*layer.mask);
+    const LayerMask &view = *shown;
     if (level == 0) {
       read_layer_mask(view, rect, blob.bytes(), static_cast<std::size_t>(rect.w), pool_);
     } else {
@@ -334,7 +335,7 @@ Reply Kernel::mask_read(const Json &payload) {
   Json result{{"rect", rect_json(rect)},
               {"stride", rect.empty() ? 0 : rect.w},
               {"format", "r8"},
-              {"generation", layer.mask->generation},
+              {"generation", display_mask_generation(layer)},
               {"level", level}};
   return {std::move(result), std::move(blob)};
 }

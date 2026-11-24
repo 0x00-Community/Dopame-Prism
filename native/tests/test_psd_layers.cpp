@@ -312,3 +312,56 @@ TEST(psd_gradient_stops_round_trip_for_fill_and_overlay) {
   CHECK_EQ(after[1]["fill_layer"].dump(), before[1]["fill_layer"].dump());
   CHECK(env.read_composite(back.result()["document_id"]) == composite);
 }
+
+TEST(psd_vector_masks_round_trip) {
+  Env env;
+  Json snap = env.create(96, 64);
+  const std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto a = [](double x, double y, double ix, double iy, double ox, double oy) {
+    return Json::array({x, y, ix, iy, ox, oy});
+  };
+  Json path = Json::array({Json{{"closed", true},
+                                {"anchors", Json::array({a(10, 10, 10, 10, 30, 4), a(60, 12, 50, 6, 60, 12),
+                                                         a(70, 50, 70, 50, 70, 50), a(14, 54, 14, 54, 14, 54)})}}});
+  REQUIRE(env.commit(doc, rev++, {{{"op", "layer.create"}, {"args", {{"name", "Shaped"}, {"fill", {200, 40, 10, 255}}}}}})
+              .ok());
+  const std::string shaped = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(env.commit(doc, rev++,
+                     {{{"op", "vector_mask.add"}, {"target_id", shaped}, {"args", {{"from", "path"}, {"subpaths", path}}}}})
+              .ok());
+  REQUIRE(env.commit(doc, rev++, {{{"op", "layer.create"}, {"args", {{"name", "Shown"}, {"fill", {0, 90, 200, 128}}}}}})
+              .ok());
+  const std::string shown = env.snapshot(doc)["nodes"][2]["id"];
+  REQUIRE(env.commit(doc, rev++,
+                     {{{"op", "vector_mask.add"}, {"target_id", shown}, {"args", {{"from", "reveal_all"}}}},
+                      {{"op", "vector_mask.enable"}, {"target_id", shown}, {"args", {{"enabled", false}}}}})
+              .ok());
+  const Json before = env.snapshot(doc)["nodes"];
+  const std::vector<std::uint8_t> composite = env.read_composite(doc);
+  Call out = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(out.ok());
+  CHECK(out.result()["export_report"]["degraded"].empty());
+  Call back = env.call("document.open", {{"asset_id", out.result()["asset_id"]}});
+  REQUIRE(back.ok());
+  CHECK(back.result()["import_report"]["degraded"].empty());
+  const Json after = back.result()["nodes"];
+  REQUIRE(after.size() == before.size());
+  for (std::size_t i = 1; i < after.size(); ++i) {
+    REQUIRE(after[i].contains("vector_mask"));
+    const Json &x = after[i]["vector_mask"];
+    const Json &y = before[i]["vector_mask"];
+    CHECK_EQ(x["invert"], y["invert"]);
+    CHECK_EQ(x["enabled"], y["enabled"]);
+    CHECK_EQ(x["subpaths"].size(), y["subpaths"].size());
+    for (std::size_t s = 0; s < x["subpaths"].size(); ++s) {
+      for (std::size_t k = 0; k < y["subpaths"][s]["anchors"].size(); ++k) {
+        for (std::size_t c = 0; c < 6; ++c) {
+          const double d = x["subpaths"][s]["anchors"][k][c].get<double>() - y["subpaths"][s]["anchors"][k][c].get<double>();
+          CHECK(d > -0.02 && d < 0.02);
+        }
+      }
+    }
+  }
+  CHECK(env.read_composite(back.result()["document_id"]) == composite);
+}

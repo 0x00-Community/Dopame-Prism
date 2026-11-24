@@ -3,6 +3,8 @@
 #include "editor/layer_mask.hpp"
 #include "editor/overflow.hpp"
 
+#include <cmath>
+
 namespace editor {
 
 namespace ops {
@@ -11,9 +13,35 @@ bool pixels_are_source(const Layer &layer) {
   return !layer.group && !layer.adjust && !layer.fill_layer && !layer.smart && !layer.shape;
 }
 
+void map_vector_mask(OpContext &c, Layer &layer, const Projective &h) {
+  if (!layer.vmask) {
+    return;
+  }
+  auto snap = [](double v) { return std::round(v * 100.0) / 100.0; };
+  for (Json &sub : layer.vmask->subpaths) {
+    for (Json &a : sub["anchors"]) {
+      for (std::size_t k = 0; k < 6; k += 2) {
+        const double x = a[k].get<double>();
+        const double y = a[k + 1].get<double>();
+        const double w = h.m[6] * x + h.m[7] * y + h.m[8];
+        const double s = std::abs(w) > 1e-12 ? 1.0 / w : 0.0;
+        a[k] = snap((h.m[0] * x + h.m[1] * y + h.m[2]) * s);
+        a[k + 1] = snap((h.m[3] * x + h.m[4] * y + h.m[5]) * s);
+      }
+    }
+  }
+  add_mask_rect(c, layer.id, canvas_of(c.state));
+}
+
 bool shift_mask_plane(OpContext &c, Layer &layer, int dx, int dy) {
+  if (layer.vmask && (dx != 0 || dy != 0)) {
+    Projective t;
+    t.m[2] = dx;
+    t.m[5] = dy;
+    map_vector_mask(c, layer, t);
+  }
   if (!layer.mask) {
-    return false;
+    return layer.vmask.has_value();
   }
   LayerMask &m = *layer.mask;
   const MaskPlane plane{m.value};
@@ -43,6 +71,7 @@ bool shift_pixel_plane(OpContext &c, Layer &layer, int dx, int dy) {
 }
 
 void transform_mask_plane(OpContext &c, Layer &layer, const Projective &h, bool affine, Resample mode) {
+  map_vector_mask(c, layer, h);
   if (!layer.mask) {
     return;
   }

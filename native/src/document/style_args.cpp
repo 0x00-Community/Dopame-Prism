@@ -57,7 +57,13 @@ LayerEffects::Source source_of(const Layer &layer, int width, int height) {
       s.tiles.push_back(layer.raster.tile_ptr(tx, ty));
     }
   }
-  if (layer.mask) {
+  if (layer.vmask) {
+    if (const std::optional<LayerMask> m = effective_mask(layer)) {
+      s.mask = m->grid;
+      s.mask_value = m->value;
+      s.mask_enabled = true;
+    }
+  } else if (layer.mask) {
     s.mask = layer.mask->grid;
     s.mask_value = layer.mask->value;
     s.mask_enabled = layer.mask->enabled;
@@ -346,6 +352,7 @@ void refresh_effects(DocState &state, ThreadPool &pool) {
     if (layer.mask) {
       refresh_mask_display(*layer.mask, state.width, state.height, pool);
     }
+    refresh_vector_mask(layer, state.width, state.height, pool);
   }
   for (Layer &layer : state.layers) {
     if (!layer.style || !layer.style->any_enabled() || layer.group || layer.adjust) {
@@ -356,8 +363,9 @@ void refresh_effects(DocState &state, ThreadPool &pool) {
     if (layer.effects && layer.effects->source == source) {
       continue;
     }
-    layer.effects =
-        render_effects(layer.raster, layer.mask ? &*layer.mask : nullptr, *layer.style, std::move(source), pool);
+    const std::optional<LayerMask> vector_view = layer.vmask ? effective_mask(layer) : std::nullopt;
+    const LayerMask *effect_mask = vector_view ? &*vector_view : layer.mask ? &*layer.mask : nullptr;
+    layer.effects = render_effects(layer.raster, effect_mask, *layer.style, std::move(source), pool);
   }
 }
 

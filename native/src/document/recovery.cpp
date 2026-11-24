@@ -393,6 +393,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     if (node.contains("shape") && node.at("shape").is_object()) {
       layer.shape = parse_shape(node.at("shape"));
     }
+    if (node.contains("vector_mask") && node.at("vector_mask").is_object()) {
+      layer.vmask = parse_vector_mask(node.at("vector_mask"));
+    }
     if (node.contains("fill_layer") && node.at("fill_layer").is_object()) {
       layer.fill_layer = parse_fill_layer(node.at("fill_layer"));
       if (layer.fill_layer->kind == FillLayerKind::Pattern) {
@@ -496,6 +499,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     state.layers.push_back(std::move(layer));
   }
   for (const Json &meta : r.paths) {
+    if (meta.contains("vector_mask")) {
+      continue;
+    }
     PathItem path;
     path.id = meta.at("id").get<std::string>();
     path.name = meta.at("name").get<std::string>();

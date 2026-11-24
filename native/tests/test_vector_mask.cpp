@@ -1,0 +1,209 @@
+#include "harness.hpp"
+#include "service_env.hpp"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+using namespace editor;
+using namespace service_env;
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+
+constexpr int kW = 120;
+constexpr int kH = 80;
+
+Json op(const std::string &name, const std::string &target, Json args = Json::object()) {
+  return Json{{"op", name}, {"target_id", target}, {"args", std::move(args)}};
+}
+
+Json rect_path(double x, double y, double w, double h) {
+  auto a = [](double px, double py) { return Json::array({px, py, px, py, px, py}); };
+  return Json::array(
+      {Json{{"closed", true}, {"anchors", Json::array({a(x, y), a(x + w, y), a(x + w, y + h), a(x, y + h)})}}});
+}
+
+Json node(const Json &snapshot, const std::string &id) {
+  for (const Json &n : snapshot["nodes"]) {
+    if (n["id"] == id) {
+      return n;
+    }
+  }
+  return nullptr;
+}
+
+struct Doc {
+  Env env;
+  std::string id;
+  std::string layer;
+  std::uint64_t rev = 0;
+
+  Doc() {
+    Json snap = env.create(kW, kH);
+    id = snap["document_id"];
+    REQUIRE(commit({op("layer.create", "", {{"name", "Red"}, {"fill", Json::array({255, 0, 0, 255})}})}));
+    layer = env.snapshot(id)["nodes"][1]["id"];
+  }
+
+  bool commit(Json ops) {
+    Call c = env.commit(id, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  }
+
+  Call commit_call(Json ops) {
+    Call c = env.commit(id, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  }
+
+  std::array<int, 4> px(int x, int y) {
+    Bytes all = env.read_composite(id);
+    const std::size_t at = (static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)) * 4;
+    return {all[at], all[at + 1], all[at + 2], all[at + 3]};
+  }
+
+  Bytes mask() {
+    Call c = env.call("mask.read", {{"document_id", id}, {"layer_id", layer}});
+    return Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  }
+};
+
+bool red(const std::array<int, 4> &p) { return p[0] == 255 && p[1] == 0 && p[2] == 0; }
+bool white(const std::array<int, 4> &p) { return p[0] == 255 && p[1] == 255 && p[2] == 255; }
+
+}
+
+TEST(vector_mask_hides_the_layer_outside_its_path) {
+  Doc d;
+  Call add =
+      d.commit_call({op("vector_mask.add", d.layer, {{"from", "path"}, {"subpaths", rect_path(20, 10, 40, 40)}})});
+  REQUIRE(add.ok());
+  const Json snap = add.result()["snapshot"];
+  const Json n = node(snap, d.layer);
+  REQUIRE(n.contains("vector_mask"));
+  CHECK(!n.contains("mask"));
+  CHECK_EQ(n["display_mask"]["enabled"].get<bool>(), true);
+  CHECK_EQ(n["display_mask"]["default"].get<int>(), 0);
+  bool listed = false;
+  for (const Json &p : snap["paths"]) {
+    listed = listed || (p["id"] == "vm:" + d.layer && p["vector_mask"] == d.layer);
+  }
+  CHECK(listed);
+  bool mask_rect = false;
+  for (const Json &r : add.result()["affected"]["rects"]) {
+    mask_rect = mask_rect || (r.value("channel", "") == "mask" && r["layer_id"] == d.layer);
+  }
+  CHECK(mask_rect);
+  CHECK(red(d.px(30, 30)));
+  CHECK(white(d.px(5, 5)));
+  CHECK(white(d.px(70, 30)));
+  const Bytes m = d.mask();
+  REQUIRE(m.size() == static_cast<std::size_t>(kW * kH));
+  CHECK_EQ(static_cast<int>(m[30 * kW + 30]), 255);
+  CHECK_EQ(static_cast<int>(m[5 * kW + 5]), 0);
+}
+
+TEST(vector_mask_reveal_all_and_hide_all) {
+  Doc d;
+  REQUIRE(d.commit({op("vector_mask.add", d.layer, {{"from", "reveal_all"}})}));
+  CHECK(red(d.px(1, 1)));
+  CHECK(red(d.px(100, 70)));
+  REQUIRE(d.commit({op("vector_mask.delete", d.layer)}));
+  REQUIRE(d.commit({op("vector_mask.add", d.layer, {{"from", "hide_all"}})}));
+  CHECK(white(d.px(1, 1)));
+  CHECK(white(d.px(100, 70)));
+  CHECK(!d.commit({op("vector_mask.add", d.layer, {{"from", "hide_all"}})}));
+}
+
+TEST(vector_mask_combines_with_the_pixel_mask) {
+  Doc d;
+  REQUIRE(d.commit({op("selection.set", "",
+                       {{"mode", "replace"}, {"shape", {{"kind", "rect"}, {"x", 0}, {"y", 0}, {"w", 40}, {"h", kH}}}}),
+                    op("mask.add", d.layer, {{"from", "selection"}}), op("selection.clear", "")}));
+  REQUIRE(d.commit({op("vector_mask.add", d.layer, {{"from", "path"}, {"subpaths", rect_path(20, 10, 40, 40)}})}));
+  CHECK(red(d.px(30, 30)));
+  CHECK(white(d.px(50, 30)));
+  CHECK(white(d.px(10, 5)));
+  const std::uint64_t g1 = node(d.env.snapshot(d.id), d.layer)["display_mask"]["generation"];
+  REQUIRE(d.commit({op("vector_mask.enable", d.layer, {{"enabled", false}})}));
+  CHECK(red(d.px(10, 5)));
+  CHECK(white(d.px(50, 30)));
+  const std::uint64_t g2 = node(d.env.snapshot(d.id), d.layer)["display_mask"]["generation"];
+  CHECK(g2 != g1);
+  REQUIRE(d.commit(
+      {op("vector_mask.enable", d.layer, {{"enabled", true}}), op("mask.enable", d.layer, {{"enabled", false}})}));
+  CHECK(red(d.px(50, 30)));
+  CHECK(white(d.px(10, 5)));
+  const Bytes m = d.mask();
+  CHECK_EQ(static_cast<int>(m[30 * kW + 50]), 255);
+  CHECK_EQ(static_cast<int>(m[5 * kW + 10]), 0);
+}
+
+TEST(vector_mask_path_edits_moves_and_undo) {
+  Doc d;
+  REQUIRE(d.commit({op("vector_mask.add", d.layer, {{"from", "path"}, {"subpaths", rect_path(20, 10, 40, 40)}})}));
+  REQUIRE(d.commit({op("path.set", "", {{"path_id", "vm:" + d.layer}, {"subpaths", rect_path(60, 10, 40, 40)}})}));
+  CHECK(white(d.px(30, 30)));
+  CHECK(red(d.px(70, 30)));
+  REQUIRE(d.commit({op("layer.translate", d.layer, {{"dx", -50}, {"dy", 0}})}));
+  CHECK(red(d.px(30, 30)));
+  CHECK(white(d.px(70, 30)));
+  Json path;
+  const Json moved = d.env.snapshot(d.id);
+  for (const Json &p : moved["paths"]) {
+    if (p["id"] == "vm:" + d.layer) {
+      path = p;
+    }
+  }
+  REQUIRE(path.is_object());
+  CHECK_EQ(path["subpaths"][0]["anchors"][0][0].get<double>(), 10.0);
+  REQUIRE(d.env.call("edit.undo", {{"document_id", d.id}, {"expected_revision", d.rev}}).ok());
+  ++d.rev;
+  CHECK(white(d.px(30, 30)));
+  CHECK(red(d.px(70, 30)));
+  CHECK(!d.commit({op("path.rename", "", {{"path_id", "vm:" + d.layer}, {"name", "X"}})}));
+  REQUIRE(d.commit({op("selection.from_path", "", {{"path_id", "vm:" + d.layer}})}));
+  CHECK(!d.env.snapshot(d.id)["selection"].is_null());
+  REQUIRE(d.commit({op("path.delete", "", {{"path_id", "vm:" + d.layer}})}));
+  CHECK(!node(d.env.snapshot(d.id), d.layer).contains("vector_mask"));
+  CHECK(red(d.px(5, 5)));
+}
+
+TEST(vector_mask_density_feather_and_rasterize) {
+  Doc d;
+  REQUIRE(d.commit({op("vector_mask.add", d.layer, {{"from", "path"}, {"subpaths", rect_path(20, 10, 40, 40)}})}));
+  REQUIRE(d.commit({op("vector_mask.properties", d.layer, {{"density", 0.5}})}));
+  const std::array<int, 4> half = d.px(5, 5);
+  CHECK(half[0] == 255 && half[1] >= 126 && half[1] <= 128);
+  CHECK(red(d.px(30, 30)));
+  REQUIRE(d.commit({op("vector_mask.properties", d.layer, {{"density", 1.0}, {"feather", 4.0}})}));
+  const Bytes soft = d.mask();
+  const int edge = soft[30 * kW + 20];
+  CHECK(edge > 60 && edge < 200);
+  CHECK_EQ(static_cast<int>(soft[30 * kW + 40]), 255);
+  REQUIRE(d.commit({op("vector_mask.rasterize", d.layer)}));
+  const Json n = node(d.env.snapshot(d.id), d.layer);
+  CHECK(!n.contains("vector_mask"));
+  REQUIRE(n.contains("mask"));
+  CHECK(d.mask() == soft);
+}
+
+TEST(vector_mask_follows_canvas_rotation) {
+  Doc d;
+  REQUIRE(d.commit({op("vector_mask.add", d.layer, {{"from", "path"}, {"subpaths", rect_path(0, 0, 30, 20)}})}));
+  REQUIRE(d.commit({op("image.rotate", "", {{"rotation", "180"}})}));
+  Bytes all = d.env.read_composite(d.id);
+  const auto at = [&](int x, int y) {
+    const std::size_t i = (static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)) * 4;
+    return std::array<int, 4>{all[i], all[i + 1], all[i + 2], all[i + 3]};
+  };
+  CHECK(red(at(kW - 5, kH - 5)));
+  CHECK(white(at(5, 5)));
+}

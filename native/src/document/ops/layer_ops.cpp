@@ -150,7 +150,7 @@ void op_layer_translate(OpContext &c, const Json &op, const Json &args) {
   const std::int64_t dy = get_int(args, "dy");
   require_movable(c, idx);
   for (std::size_t i = subtree_start(c.state, idx); i <= idx; ++i) {
-    if (!c.state.layers[i].group || c.state.layers[i].mask) {
+    if (!c.state.layers[i].group || c.state.layers[i].mask || c.state.layers[i].vmask) {
       translate_layer(c, i, dx, dy);
     }
   }

@@ -122,6 +122,7 @@ add_library(editor_document STATIC
   src/document/shape_args.cpp
   src/document/style_args.cpp
   src/document/transaction.cpp
+  src/document/vector_mask.cpp
   src/document/ops/channel_ops.cpp
   src/document/ops/color_ops.cpp
   src/document/ops/deep_ops.cpp
@@ -206,6 +207,7 @@ add_executable(editor_tests
   tests/test_transform_selection.cpp
   tests/test_fill_layers.cpp
   tests/test_groups.cpp
+  tests/test_vector_mask.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 add_test(NAME unit COMMAND editor_tests)

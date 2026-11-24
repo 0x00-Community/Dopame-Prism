@@ -1,8 +1,10 @@
 #include "op_context.hpp"
 
 #include "editor/args.hpp"
+#include "editor/path.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_tree.hpp"
+#include "editor/vector_mask.hpp"
 
 namespace editor {
 
@@ -67,6 +69,101 @@ void op_mask_enable(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   bool enabled = get_bool(args, "enabled");
   mask_for(c, idx).enabled = enabled;
+  if (c.state.layers[idx].vmask) {
+    c.mask_rects[c.state.layers[idx].id] = canvas_of(c.state);
+  }
+}
+
+VectorMask &vector_mask_for(OpContext &c, std::size_t idx) {
+  Layer &layer = c.state.layers[idx];
+  if (!layer.vmask) {
+    fail(StatusCode::NotFound, "layer " + layer.id + " has no vector mask");
+  }
+  return *layer.vmask;
+}
+
+void vector_mask_changed(OpContext &c, std::size_t idx) {
+  c.mask_rects[c.state.layers[idx].id] = canvas_of(c.state);
+}
+
+void op_vector_mask_add(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  require_unlocked(c, idx);
+  Layer &layer = c.state.layers[idx];
+  if (layer.vmask) {
+    fail(StatusCode::InvalidArgument, "layer " + layer.id + " already has a vector mask");
+  }
+  const std::string from = get_string_or(args, "from", "reveal_all");
+  VectorMask m;
+  if (from == "reveal_all") {
+    m.invert = true;
+  } else if (from == "hide_all") {
+    m.invert = false;
+  } else if (from == "path") {
+    if (has_field(args, "subpaths")) {
+      m.subpaths = parse_subpaths(args.at("subpaths"));
+    } else {
+      const std::string id = get_string(args, "path_id");
+      const int p = find_path(c.state, id);
+      if (p < 0) {
+        fail(StatusCode::NotFound, "path " + id + " not found");
+      }
+      m.subpaths = c.state.paths[static_cast<std::size_t>(p)].subpaths;
+    }
+  } else {
+    fail(StatusCode::InvalidArgument, "from must be \"reveal_all\", \"hide_all\" or \"path\"");
+  }
+  layer.vmask = std::move(m);
+  vector_mask_changed(c, idx);
+}
+
+void op_vector_mask_delete(OpContext &c, const Json &op) {
+  const std::size_t idx = target_index(c, op);
+  vector_mask_for(c, idx);
+  require_unlocked(c, idx);
+  c.state.layers[idx].vmask.reset();
+  vector_mask_changed(c, idx);
+}
+
+void op_vector_mask_enable(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  vector_mask_for(c, idx).enabled = get_bool(args, "enabled");
+  vector_mask_changed(c, idx);
+}
+
+void op_vector_mask_properties(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  VectorMask &m = vector_mask_for(c, idx);
+  if (has_field(args, "density")) {
+    m.density = get_number_in(args, "density", 0.0, 1.0);
+  }
+  if (has_field(args, "feather")) {
+    m.feather = get_number_in(args, "feather", 0.0, 1000.0);
+  }
+  if (has_field(args, "invert")) {
+    m.invert = get_bool(args, "invert");
+  }
+  vector_mask_changed(c, idx);
+}
+
+void op_vector_mask_rasterize(OpContext &c, const Json &op) {
+  const std::size_t idx = target_index(c, op);
+  vector_mask_for(c, idx);
+  require_unlocked(c, idx);
+  Layer &layer = c.state.layers[idx];
+  refresh_vector_mask(layer, c.state.width, c.state.height, c.pool);
+  const VectorMask &v = *layer.vmask;
+  if (layer.mask) {
+    LayerMask &pixel = *layer.mask;
+    std::uint8_t value = 0;
+    pixel.grid = multiply_masks(*pixel.grid, pixel.value, *v.coverage, v.coverage_value, value, c.pool);
+    pixel.value = value;
+    pixel.outside = nullptr;
+  } else {
+    layer.mask = LayerMask(v.coverage, v.coverage_value, v.enabled, 0);
+  }
+  layer.vmask.reset();
+  vector_mask_changed(c, idx);
 }
 
 }
@@ -79,6 +176,13 @@ void add_mask_ops(OpTable &table) {
                    {"mask.apply", [](OpContext &c, const Json &op, const Json &) { op_mask_apply(c, op); }, false},
                    {"mask.enable", op_mask_enable, false},
                    {"mask.properties", op_mask_properties, false},
+                   {"vector_mask.add", op_vector_mask_add, false},
+                   {"vector_mask.delete", [](OpContext &c, const Json &op, const Json &) { op_vector_mask_delete(c, op); },
+                    false},
+                   {"vector_mask.enable", op_vector_mask_enable, false},
+                   {"vector_mask.properties", op_vector_mask_properties, false},
+                   {"vector_mask.rasterize",
+                    [](OpContext &c, const Json &op, const Json &) { op_vector_mask_rasterize(c, op); }, false},
                });
 }
 

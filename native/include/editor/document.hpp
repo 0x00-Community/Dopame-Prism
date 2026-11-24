@@ -13,6 +13,7 @@
 #include "editor/shape.hpp"
 #include "editor/smart_object.hpp"
 #include "editor/tile_store.hpp"
+#include "editor/vector_mask.hpp"
 
 #include "json.hpp"
 
@@ -41,6 +42,7 @@ struct Layer {
   Raster low;
   OverflowPtr low_outside;
   std::optional<LayerMask> mask;
+  std::optional<VectorMask> vmask;
   std::optional<Json> text;
   std::uint64_t text_version = 0;
   bool group = false;
@@ -195,6 +197,7 @@ Json paths_json(const DocState &state);
 Json guides_json(const Guides &guides);
 Guides parse_guides(const Json &value);
 int find_path(const DocState &state, const std::string &id);
+Json snapshot_paths_json(const DocState &state);
 int find_channel(const DocState &state, const std::string &id);
 Json nodes_json(const DocState &state);
 Json snapshot_json(const Document &doc);

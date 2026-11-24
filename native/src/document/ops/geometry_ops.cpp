@@ -33,8 +33,18 @@ constexpr std::int64_t kMaxCropCoord = 1 << 20;
 
 template <typename Map> void map_vector_data(OpContext &c, Map map) {
   auto snap = [](double v) { return std::round(v * 100.0) / 100.0; };
+  std::vector<Json *> lists;
   for (PathItem &p : c.state.paths) {
-    for (Json &sub : p.subpaths) {
+    lists.push_back(&p.subpaths);
+  }
+  for (Layer &l : c.state.layers) {
+    if (l.vmask) {
+      lists.push_back(&l.vmask->subpaths);
+      c.mask_rects[l.id] = IRect{0, 0, c.state.width, c.state.height};
+    }
+  }
+  for (Json *list : lists) {
+    for (Json &sub : *list) {
       for (Json &a : sub["anchors"]) {
         for (std::size_t k = 0; k < 6; k += 2) {
           double ox = 0.0;

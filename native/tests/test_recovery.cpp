@@ -983,3 +983,40 @@ TEST(recovery_keeps_the_low_bytes_of_16_bit_documents) {
   CHECK_EQ(differing, 0);
   CHECK(distinct > 200);
 }
+
+TEST(recovery_restores_vector_masks) {
+  Env env;
+  Json snap = env.create(160, 120);
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  auto a = [](double x, double y) { return Json::array({x, y, x, y, x, y}); };
+  Json path = Json::array({Json{{"closed", true}, {"anchors", Json::array({a(20, 20), a(120, 30), a(70, 100)})}}});
+  REQUIRE(commit({{{"op", "layer.create"}, {"args", {{"name", "Masked"}, {"fill", {20, 160, 90, 255}}}}}}));
+  std::string layer = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(commit({{{"op", "vector_mask.add"}, {"target_id", layer}, {"args", {{"from", "path"}, {"subpaths", path}}}},
+                  {{"op", "vector_mask.properties"}, {"target_id", layer}, {"args", {{"feather", 3.0}}}}}));
+  REQUIRE(commit({{{"op", "layer.translate"}, {"target_id", layer}, {"args", {{"dx", 7}, {"dy", -4}}}}}));
+  Expected before = capture(env, doc);
+  const Json vm = env.snapshot(doc)["nodes"][1]["vector_mask"];
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  const std::string doc2 = rec.result()["document_id"];
+  Expected after = capture(second, doc2);
+  CHECK(before.composite == after.composite);
+  const Json back = second.call("document.snapshot", {{"document_id", doc2}}).result();
+  CHECK(back["nodes"][1]["vector_mask"]["subpaths"] == vm["subpaths"]);
+  CHECK_EQ(back["nodes"][1]["vector_mask"]["feather"].get<double>(), 3.0);
+  int real_paths = 0;
+  for (const Json &p : back["paths"]) {
+    real_paths += p.contains("vector_mask") ? 0 : 1;
+  }
+  CHECK_EQ(real_paths, 0);
+}

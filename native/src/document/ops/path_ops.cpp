@@ -4,6 +4,7 @@
 #include "editor/path.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
+#include "editor/vector_mask.hpp"
 
 #include <algorithm>
 #include <string>
@@ -21,6 +22,23 @@ std::size_t path_index(OpContext &c, const Json &args) {
     fail(StatusCode::NotFound, "path " + id + " not found");
   }
   return static_cast<std::size_t>(idx);
+}
+
+std::size_t vector_mask_layer(OpContext &c, const std::string &path_id) {
+  const std::string layer_id = path_id.substr(std::string(kVectorMaskPathPrefix).size());
+  const int idx = find_layer(c.state, layer_id);
+  if (idx < 0 || !c.state.layers[static_cast<std::size_t>(idx)].vmask) {
+    fail(StatusCode::NotFound, "path " + path_id + " not found");
+  }
+  return static_cast<std::size_t>(idx);
+}
+
+const Json &subpaths_of(OpContext &c, const Json &args) {
+  const std::string id = get_string(args, "path_id");
+  if (is_vector_mask_path(id)) {
+    return c.state.layers[vector_mask_layer(c, id)].vmask->subpaths;
+  }
+  return c.state.paths[path_index(c, args)].subpaths;
 }
 
 std::string new_path_id(const DocState &state) {
@@ -43,6 +61,14 @@ void op_path_set(OpContext &c, const Json &args) {
     c.state.paths.push_back(std::move(p));
     return;
   }
+  const std::string id = get_string(args, "path_id");
+  if (is_vector_mask_path(id)) {
+    const std::size_t idx = vector_mask_layer(c, id);
+    require_unlocked(c, idx);
+    c.state.layers[idx].vmask->subpaths = std::move(subpaths);
+    c.mask_rects[c.state.layers[idx].id] = canvas_of(c.state);
+    return;
+  }
   PathItem &p = c.state.paths[path_index(c, args)];
   p.subpaths = std::move(subpaths);
   if (has_field(args, "name")) {
@@ -51,6 +77,9 @@ void op_path_set(OpContext &c, const Json &args) {
 }
 
 void op_path_rename(OpContext &c, const Json &args) {
+  if (is_vector_mask_path(get_string(args, "path_id"))) {
+    fail(StatusCode::InvalidArgument, "a vector mask path cannot be renamed");
+  }
   const std::size_t idx = path_index(c, args);
   const std::string name = get_string(args, "name");
   if (name.empty()) {
@@ -60,14 +89,22 @@ void op_path_rename(OpContext &c, const Json &args) {
 }
 
 void op_path_delete(OpContext &c, const Json &args) {
+  const std::string id = get_string(args, "path_id");
+  if (is_vector_mask_path(id)) {
+    const std::size_t idx = vector_mask_layer(c, id);
+    require_unlocked(c, idx);
+    c.state.layers[idx].vmask.reset();
+    c.mask_rects[c.state.layers[idx].id] = canvas_of(c.state);
+    return;
+  }
   const std::size_t idx = path_index(c, args);
   c.state.paths.erase(c.state.paths.begin() + static_cast<std::ptrdiff_t>(idx));
 }
 
 SelectionPtr area_of(OpContext &c, const Json &args) {
-  const PathItem &p = c.state.paths[path_index(c, args)];
+  const Json &subpaths = subpaths_of(c, args);
   const bool antialias = !has_field(args, "antialias") || get_bool(args, "antialias");
-  return path_area(p.subpaths, antialias, c.state.width, c.state.height, c.pool);
+  return path_area(subpaths, antialias, c.state.width, c.state.height, c.pool);
 }
 
 void op_selection_from_path(OpContext &c, const Json &args) {

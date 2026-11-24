@@ -23,7 +23,8 @@ int find_layer(const DocState &state, const std::string &id) {
 namespace {
 
 bool same_meta(const Layer &a, const Layer &b) {
-  bool masks = a.mask.has_value() == b.mask.has_value() && (!a.mask || a.mask->enabled == b.mask->enabled);
+  bool masks = a.mask.has_value() == b.mask.has_value() && (!a.mask || a.mask->enabled == b.mask->enabled) &&
+               same_vector_mask(a.vmask ? &*a.vmask : nullptr, b.vmask ? &*b.vmask : nullptr);
   bool text =
       a.text.has_value() == b.text.has_value() && a.text_version == b.text_version && (!a.text || *a.text == *b.text);
   bool adjust = a.adjust.has_value() == b.adjust.has_value() && a.adjust_version == b.adjust_version;
@@ -205,9 +206,12 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
     auto rect_it = pixel_rects.find(id);
     bool pixels = resized || (rect_it != pixel_rects.end() && !rect_it->second.empty());
     IRect mask_rect;
-    if (after.mask) {
+    if (after.mask || after.vmask || before.vmask) {
       auto mask_it = mask_rects.find(id);
-      if (resized) {
+      const bool vector_changed =
+          !same_vector_mask(before.vmask ? &*before.vmask : nullptr, after.vmask ? &*after.vmask : nullptr) ||
+          (after.vmask && after.mask && before.mask && before.mask->enabled != after.mask->enabled);
+      if (resized || vector_changed) {
         mask_rect = canvas;
       } else if (mask_it != mask_rects.end() && !mask_it->second.empty()) {
         mask_rect = intersect(mask_it->second, canvas);
@@ -232,7 +236,7 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
     if (!b.empty()) {
       out.rects.emplace_back(id, b);
     }
-    if (layer.mask) {
+    if (layer.mask || layer.vmask) {
       out.mask_rects.emplace_back(id, canvas);
     }
     add_effect_rects(out, id, nullptr, layer.effects.get());
@@ -264,6 +268,17 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
     const PathItem &b = to.paths[i];
     out.paths = a.id != b.id || a.name != b.name || a.subpaths != b.subpaths;
   }
+  for (const auto &[id, i] : to_index) {
+    auto it = from_index.find(id);
+    const Layer &after = to.layers[i];
+    const Layer *before = it == from_index.end() ? nullptr : &from.layers[it->second];
+    const VectorMask *was = before && before->vmask ? &*before->vmask : nullptr;
+    out.paths = out.paths || (was == nullptr) != !after.vmask ||
+                (was && after.vmask && (was->subpaths != after.vmask->subpaths || before->name != after.name));
+  }
+  for (const auto &[id, i] : from_index) {
+    out.paths = out.paths || (!to_index.count(id) && from.layers[i].vmask);
+  }
   return out;
 }
 
@@ -281,13 +296,17 @@ std::uint64_t assign_generations(DocState &to, const Affected &affected, std::ui
     if (changed) {
       l.generation = ++clock;
     }
-    if (l.mask) {
-      for (const auto &r : affected.mask_rects) {
-        if (r.first == l.id) {
-          l.mask->generation = ++clock;
-          break;
-        }
+    for (const auto &r : affected.mask_rects) {
+      if (r.first != l.id) {
+        continue;
       }
+      if (l.mask) {
+        l.mask->generation = ++clock;
+      }
+      if (l.vmask) {
+        l.vmask->generation = ++clock;
+      }
+      break;
     }
   }
   if (affected.selection) {
@@ -507,6 +526,15 @@ Json layer_json(const DocState &state, std::size_t i) {
   if (layer.style) {
     out["style"] = style_json(*layer.style);
   }
+  if (layer.vmask) {
+    out["vector_mask"] = vector_mask_json(*layer.vmask);
+  }
+  if (const std::optional<LayerMask> shown = display_mask(layer)) {
+    out["display_mask"] = Json{{"enabled", shown->enabled},
+                               {"default", shown->value},
+                               {"generation", display_mask_generation(layer)},
+                               {"stored", rect_json(stored_bounds(*shown->grid))}};
+  }
   if (const LayerMask *mask = mask_of(layer)) {
     out["mask"] = Json{{"enabled", mask->enabled},       {"default", mask->value},
                        {"generation", mask->generation}, {"stored", rect_json(stored_bounds(*mask->grid))},
@@ -547,7 +575,7 @@ Json snapshot_json(const Document &doc) {
               {"nodes", std::move(nodes)},
               {"selection", selection_json(doc.state)},
               {"channels", channels_json(doc.state)},
-              {"paths", paths_json(doc.state)},
+              {"paths", snapshot_paths_json(doc.state)},
               {"comps", doc.state.comps},
               {"guides", guides_json(doc.state.guides)},
               {"bit_depth", doc.state.depth},
@@ -596,6 +624,19 @@ Json paths_json(const DocState &state) {
   Json out = Json::array();
   for (const PathItem &p : state.paths) {
     out.push_back(Json{{"id", p.id}, {"name", p.name}, {"subpaths", p.subpaths}});
+  }
+  return out;
+}
+
+Json snapshot_paths_json(const DocState &state) {
+  Json out = paths_json(state);
+  for (const Layer &l : state.layers) {
+    if (l.vmask) {
+      out.push_back(Json{{"id", vector_mask_path_id(l.id)},
+                         {"name", l.name + " Vector Mask"},
+                         {"subpaths", l.vmask->subpaths},
+                         {"vector_mask", l.id}});
+    }
   }
   return out;
 }
