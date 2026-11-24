@@ -2,7 +2,8 @@ import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as actions from '../../core/actions.ts'
 import { store, useApp, useDoc } from '../../core/store.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
-import { effectiveLocks, NO_LOCKS, planDrop, treeRows, type DropZone, type TreeRow } from '../../core/layerTree.ts'
+import { effectiveLocks, filterActive, filterRows, NO_LOCKS, planDrop, treeRows, type DropZone, type TreeRow } from '../../core/layerTree.ts'
+import { LayerFilterBar } from './layerFilter.tsx'
 import { hasEffects, STYLE_PAGES } from '../../core/styles.ts'
 import { BLEND_MODES, type BlendMode, type LayerNode, type LayerStyleSpec, type LockName } from '../../core/types.ts'
 import { chooseTool } from '../toolDefs.ts'
@@ -95,7 +96,12 @@ export function LayersPanel() {
   const [fillDraft, setFillDraft] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const layer = doc?.activeLayer
-  const rows = useMemo(() => (doc ? treeRows(doc.layers, collapsed) : []), [doc, doc?.version, collapsed])
+  const filter = useApp((s) => s.layerFilter)
+  const filtering = filterActive(filter)
+  const rows = useMemo(
+    () => (doc ? (filtering ? filterRows(doc.layers, filter, doc.selectedIds) : treeRows(doc.layers, collapsed)) : []),
+    [doc, doc?.version, collapsed, filtering, filter],
+  )
   const toggle = (id: string) =>
     setCollapsed((c) => {
       const next = new Set(c)
@@ -103,6 +109,7 @@ export function LayersPanel() {
       return next
     })
   const dropAt = (x: number, y: number): { row: TreeRow; zone: DropZone } | null => {
+    if (filtering) return null
     const hit = document.elementFromPoint(x, y)
     if (!hit || !listRef.current?.contains(hit)) return null
     let el = hit.closest<HTMLElement>('.layer-row')
@@ -123,16 +130,7 @@ export function LayersPanel() {
   }
   const page = (
     <>
-      <div className="layers-filter" title="Filter by kind (not available yet)">
-        <span className="layers-kind">
-          <Icon name="search" size={12} /> Kind <Icon name="chevronDown" size={10} />
-        </span>
-        <Icon name="image" size={14} />
-        <Icon name="adjust" size={14} />
-        <Icon name="type" size={14} />
-        <Icon name="pen" size={14} />
-        <Icon name="copy" size={14} />
-      </div>
+      <LayerFilterBar />
       <div className="layers-controls">
         <Dropdown<BlendMode | 'pass-through'>
           value={layer?.blend_mode ?? 'normal'}

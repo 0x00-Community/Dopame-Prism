@@ -164,6 +164,33 @@ export interface TreeRow {
   readonly children: number
 }
 
+const FILTER_KINDS: Readonly<Record<string, string>> = { raster: 'pixel', adjustment: 'adjustment', fill: 'adjustment', text: 'type', shape: 'shape', smart: 'smart' }
+
+export function filterActive(f: { readonly mode: string; readonly kinds: readonly string[]; readonly name: string; readonly on: boolean }): boolean {
+  if (!f.on) return false
+  return f.mode === 'selected' || (f.mode === 'kind' && f.kinds.length > 0) || (f.mode === 'name' && f.name.trim() !== '')
+}
+
+export function filterRows(
+  nodes: readonly LayerNode[],
+  f: { readonly mode: string; readonly kinds: readonly string[]; readonly name: string },
+  selected: ReadonlySet<string>,
+): TreeRow[] {
+  const needle = f.name.trim().toLowerCase()
+  const rows: TreeRow[] = []
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const n = nodes[i]!
+    const match =
+      f.mode === 'selected'
+        ? selected.has(n.id)
+        : f.mode === 'name'
+          ? n.name.toLowerCase().includes(needle)
+          : !isGroup(n) && f.kinds.includes(FILTER_KINDS[n.kind] ?? '')
+    if (match) rows.push({ node: n, depth: 0, children: 0 })
+  }
+  return rows
+}
+
 export function treeRows(nodes: readonly LayerNode[], collapsed: ReadonlySet<string>): TreeRow[] {
   const index = lookup(nodes)
   const depth = (n: LayerNode): number => {

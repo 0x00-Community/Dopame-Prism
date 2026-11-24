@@ -37,6 +37,15 @@ export interface CloneXf {
   readonly link: boolean
 }
 
+export type LayerFilterKind = 'pixel' | 'adjustment' | 'type' | 'shape' | 'smart'
+
+export interface LayerFilter {
+  readonly mode: 'kind' | 'name' | 'selected'
+  readonly kinds: readonly LayerFilterKind[]
+  readonly name: string
+  readonly on: boolean
+}
+
 export interface CloneOverlay {
   readonly show: boolean
   readonly opacity: number
@@ -272,6 +281,8 @@ export interface AppState {
   readonly cloneSource: { readonly x: number; readonly y: number } | null
   readonly cloneOffset: readonly [number, number] | null
   readonly cloneXf: CloneXf
+  readonly layerFilter: LayerFilter
+  readonly layerFilterFocus: boolean
   readonly cloneOverlay: CloneOverlay
   readonly cloneSlot: number
   readonly cloneSlots: readonly (CloneSlotState | null)[]
@@ -577,6 +588,8 @@ class Store {
     cloneSource: null,
     cloneOffset: null,
     cloneXf: IDENTITY_CLONE_XF,
+    layerFilter: { mode: 'kind', kinds: [], name: '', on: true },
+    layerFilterFocus: false,
     cloneOverlay: { show: true, opacity: 100, clipped: true, autoHide: true, invert: false },
     cloneSlot: 0,
     cloneSlots: [null, null, null, null, null],

@@ -3,7 +3,7 @@ import { comboMatches, needsModifier, parseKeys } from './shortcuts.ts'
 import { pathOf } from '../core/paths.ts'
 import * as actions from '../core/actions.ts'
 import { bitDepth } from '../core/colorProfile.ts'
-import { clearGuides } from '../core/guides.ts'
+import { guidesFromShape, clearGuides } from '../core/guides.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { STYLE_PAGES } from '../core/styles.ts'
 import { store, type SnapTargets } from '../core/store.ts'
@@ -325,6 +325,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'New Layer', keys: '⇧⌘N', run: actions.newLayer, disabled: !hasDoc },
         { label: 'Duplicate Layer', keys: '⌘J', run: actions.duplicateLayer, disabled: !hasDoc },
         { label: 'Delete Layer', run: () => actions.deleteLayer(), disabled: !hasDoc },
+        { label: 'Delete Hidden Layers', run: actions.deleteHiddenLayers, disabled: !store.doc?.layers.some((n) => !n.visible) },
         'separator',
         { label: 'New Group', run: () => actions.groupLayer(true), disabled: !hasDoc },
         { label: 'Group Layers', keys: '⌘G', run: () => actions.groupLayer(), disabled: !hasDoc },
@@ -559,6 +560,8 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         'separator',
         { label: 'All Layers', keys: '⌥⌘A', run: actions.selectAllLayers, disabled: !hasDoc },
         { label: 'Similar Layers', run: actions.selectSimilarLayers, disabled: !hasDoc },
+        { label: 'Find Layers', keys: '⌥⇧⌘F', run: actions.findLayers, disabled: !hasDoc },
+        { label: 'Isolate Layers', check: s.layerFilter.on && s.layerFilter.mode === 'selected', run: actions.isolateLayers, disabled: !hasDoc },
         'separator',
         { label: 'Color Range…', run: () => store.set({ dialog: 'colorRange', colorSamples: [] }), disabled: !hasDoc },
         { label: 'Focus Area…', run: () => store.set({ dialog: 'focusArea' }), disabled: !hasDoc },
@@ -773,6 +776,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Clear Guides', run: () => store.doc && clearGuides(store.doc), disabled: !hasDoc },
         { label: 'New Guide…', run: () => store.set({ dialog: 'newGuide' }), disabled: !hasDoc },
         { label: 'New Guide Layout…', run: () => store.set({ dialog: 'newGuideLayout' }), disabled: !hasDoc },
+        { label: 'New Guides From Shape', run: () => store.doc && guidesFromShape(store.doc), disabled: !store.doc?.activeLayer },
         'separator',
         { label: 'Performance HUD', check: s.hud, run: () => store.set({ hud: !s.hud }) },
       ],

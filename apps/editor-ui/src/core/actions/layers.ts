@@ -461,3 +461,36 @@ export function reverseLayers(): void {
   if (ops.length) void guarded(() => doc.commit('Reverse', ops))
 }
 
+
+export function deleteHiddenLayers(): void {
+  const doc = store.doc
+  if (!doc) return
+  const byId = new Map(doc.layers.map((n) => [n.id, n]))
+  const hiddenAbove = (n: { parent_id: string | null }): boolean => {
+    for (let p = n.parent_id, guard = 0; p && guard <= doc.layers.length; guard++) {
+      const parent = byId.get(p)
+      if (!parent) return false
+      if (!parent.visible) return true
+      p = parent.parent_id
+    }
+    return false
+  }
+  const doomed = doc.layers.filter((n) => !n.visible && !hiddenAbove(n))
+  if (doomed.length === 0) return
+  if (doomed.length === doc.layers.length) {
+    store.set({ status: 'Every layer is hidden; a document needs at least one layer.' })
+    return
+  }
+  void guarded(() => doc.commit('Delete Hidden Layers', doomed.map((n) => op('layer.delete', n.id, {}))))
+}
+
+export function findLayers(): void {
+  store.set((s) => ({ layerFilter: { ...s.layerFilter, mode: 'name', on: true }, layerFilterFocus: true, panels: { ...s.panels, layers: true }, tabs: { ...s.tabs, layers: 0 } }))
+}
+
+export function isolateLayers(): void {
+  store.set((s) => {
+    const on = !(s.layerFilter.on && s.layerFilter.mode === 'selected')
+    return { layerFilter: { ...s.layerFilter, mode: on ? 'selected' : 'kind', on }, panels: { ...s.panels, layers: true }, tabs: { ...s.tabs, layers: 0 } }
+  })
+}

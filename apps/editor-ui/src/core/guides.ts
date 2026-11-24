@@ -33,6 +33,18 @@ export function moveGuide(doc: DocumentSession, axis: 'h' | 'v', index: number, 
   setGuides(doc, pos === null ? 'Delete Guide' : 'Move Guide', { ...g, [axis]: list })
 }
 
+export function guidesFromShape(doc: DocumentSession): void {
+  const node = doc.activeLayer
+  const b = node ? (node.content_bounds ?? node.bounds) : null
+  if (!b || b.w <= 0 || b.h <= 0) {
+    store.set({ status: 'The active layer has no content to make guides from.' })
+    return
+  }
+  const g = guidesOf(doc)
+  const add = (list: readonly number[], values: readonly number[]) => [...list, ...values.filter((v) => !list.includes(v))]
+  setGuides(doc, 'New Guides From Shape', { h: add(g.h, [b.y, b.y + b.h / 2, b.y + b.h]), v: add(g.v, [b.x, b.x + b.w / 2, b.x + b.w]) })
+}
+
 export function clearGuides(doc: DocumentSession): void {
   const g = guidesOf(doc)
   if (g.h.length || g.v.length) setGuides(doc, 'Clear Guides', NONE)
