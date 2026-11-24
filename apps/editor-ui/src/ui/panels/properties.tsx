@@ -7,6 +7,7 @@ import type { Adjustment, FillLayerWire, LayerNode, Rect, Rgb3 } from '../../cor
 import { patternThumb } from '../../core/patterns.ts'
 import { Check, Dropdown, Field, Icon, ImageCanvas, NumberInput, Panel, Section, Slider } from '../widgets.tsx'
 import { GradientField } from '../gradientField.tsx'
+import { CharacterPage, ParagraphPage } from '../TypePanel.tsx'
 import { ShapeStyleControls, useShapeTarget } from '../shapeStyle.tsx'
 import { contentBounds, effectiveLocks, ownsPixels } from '../../core/layerTree.ts'
 
@@ -302,9 +303,21 @@ export function PropertiesPanel() {
             {layer ? (layer.kind === 'text' ? 'Type Layer' : layer.kind === 'group' ? 'Group' : 'Pixel Layer') : 'Document'}
           </div>
           {layer && editable ? (
-            <Section id="props.transform" title="Transform">
-              <TransformFields id={layer.id} box={box} />
-            </Section>
+            <>
+              <Section id="props.transform" title="Transform">
+                <TransformFields id={layer.id} box={box} />
+              </Section>
+              {layer.kind === 'text' ? (
+                <>
+                  <Section id="props.character" title="Character">
+                    <CharacterPage embedded />
+                  </Section>
+                  <Section id="props.paragraph" title="Paragraph">
+                    <ParagraphPage embedded />
+                  </Section>
+                </>
+              ) : null}
+            </>
           ) : (
             <div className="props-grid">
               <span>W</span>

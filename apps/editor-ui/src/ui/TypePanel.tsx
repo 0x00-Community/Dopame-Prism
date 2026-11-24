@@ -84,7 +84,7 @@ function apply(state: TypeState, patch: Partial<TextSpec>, label: string): void 
   if (patch.color) store.set({ fg: [patch.color[0], patch.color[1], patch.color[2]] })
 }
 
-function CharacterPage() {
+export function CharacterPage({ embedded = false }: { embedded?: boolean }) {
   const s = useTypeState()
   const set = (patch: Partial<TextSpec>) => apply(s, patch, 'Character')
   return (
@@ -121,12 +121,12 @@ function CharacterPage() {
         <span className="type-label">Color</span>
         <HexColor key={s.color.join()} value={s.color} onCommit={(color) => set({ color: [color[0], color[1], color[2]] })} />
       </div>
-      <div className="props-sub">{TARGET_NOTES[s.target]}</div>
+      {embedded ? null : <div className="props-sub">{TARGET_NOTES[s.target]}</div>}
     </div>
   )
 }
 
-function ParagraphPage() {
+export function ParagraphPage({ embedded = false }: { embedded?: boolean }) {
   const s = useTypeState()
   const set = (patch: Partial<TextSpec>) => apply(s, patch, 'Paragraph')
   const aligns: ReadonlyArray<[TextAlign, 'alignLeft' | 'alignCenter' | 'alignRight', string]> = [
@@ -150,7 +150,7 @@ function ParagraphPage() {
           <Icon name="alignJustify" size={14} />
         </span>
       </span>
-      <div className="props-sub">{s.paragraph ? JUSTIFY_NOTE : POINT_NOTE}</div>
+      {embedded ? null : <div className="props-sub">{s.paragraph ? JUSTIFY_NOTE : POINT_NOTE}</div>}
     </div>
   )
 }
