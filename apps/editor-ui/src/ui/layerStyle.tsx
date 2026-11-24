@@ -4,7 +4,8 @@ import { store, useApp, useDoc } from '../core/store.ts'
 import { DEFAULT_STYLE, STYLE_PAGES, styleOf, type StylePage } from '../core/styles.ts'
 import { BLEND_MODES, type BlendMode, type LayerStyleSpec, type Rgb3 } from '../core/types.ts'
 import { GradientField } from './gradientField.tsx'
-import { Check, Dropdown, Field, Slider } from './widgets.tsx'
+import { patternThumb } from '../core/patterns.ts'
+import { Check, Dropdown, Field, ImageCanvas, Slider } from './widgets.tsx'
 import { useCancel, useEnter } from './dialogs/frame.tsx'
 
 const hex = (c: Rgb3): string => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`
@@ -85,6 +86,7 @@ export function LayerStyleDialog() {
   const doc = useDoc()
   const layer = doc?.activeLayer
   const page = useApp((s) => s.stylePage)
+  const patterns = useApp((s) => s.patterns)
   const [style, setStyle] = useState<LayerStyleSpec>(() => {
     const s = styleOf(layer)
     if (page !== 'blending' && !s[page].enabled) return { ...s, [page]: { ...s[page], enabled: true } }
@@ -329,6 +331,27 @@ export function LayerStyleDialog() {
                 </Field>
                 <Pixels label="Angle:" value={s.gradient_overlay.angle} min={-180} max={180} unit="°" onChange={(angle) => set('gradient_overlay', { angle })} />
                 <Pixels label="Scale:" value={s.gradient_overlay.scale} min={10} max={150} unit="%" onChange={(scale) => set('gradient_overlay', { scale })} />
+              </>
+            ) : null}
+            {page === 'pattern_overlay' ? (
+              <>
+                <Mode value={s.pattern_overlay.mode} onChange={(mode) => set('pattern_overlay', { mode })} />
+                <Percent label="Opacity:" value={s.pattern_overlay.opacity} onChange={(opacity) => set('pattern_overlay', { opacity })} />
+                <Field label="Pattern:">
+                  <span className="pattern-picker">
+                    {patterns.map((p) => (
+                      <span
+                        key={p.id}
+                        className={p.id === s.pattern_overlay.pattern_id ? 'pattern-swatch selected' : 'pattern-swatch'}
+                        title={`${p.name} (${p.w} × ${p.h})`}
+                        onPointerUp={() => set('pattern_overlay', { pattern_id: p.id, w: p.w, h: p.h })}
+                      >
+                        <ImageCanvas width={32} height={32} data={patternThumb(p, 32)} />
+                      </span>
+                    ))}
+                  </span>
+                </Field>
+                <Pixels label="Scale:" value={s.pattern_overlay.scale} min={1} max={1000} unit="%" onChange={(scale) => set('pattern_overlay', { scale })} />
               </>
             ) : null}
             {page === 'color_overlay' ? (

@@ -173,6 +173,9 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
             kept[fill_pattern_key(id)] = std::move(it->second);
           }
         }
+        if (auto it = r.layers.find(style_pattern_key(id)); it != r.layers.end() && node.contains("style")) {
+          kept[style_pattern_key(id)] = std::move(it->second);
+        }
         if (auto it = r.masks.find(id); it != r.masks.end() && node.contains("mask")) {
           kept_masks[id] = std::move(it->second);
         }
@@ -345,6 +348,12 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     }
     if (node.contains("style") && !node.at("style").is_null()) {
       layer.style = parse_style(node.at("style"));
+      PatternOverlay &po = layer.style->pattern_overlay;
+      if (po.w > 0 && po.h > 0 && r.layers.count(style_pattern_key(layer.id))) {
+        auto pattern = std::make_shared<Raster>(po.w, po.h);
+        load_tiles(style_pattern_key(layer.id), *pattern);
+        po.pattern = std::move(pattern);
+      }
       layer.style_version = 1;
     }
     if (node.contains("text")) {

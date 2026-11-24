@@ -23,6 +23,7 @@ struct FillLayerSpec {
   int pattern_scale = 100;
 };
 
+Raster render_pattern(const Raster &pattern, int scale, int width, int height, ThreadPool &pool);
 Raster render_fill_layer(const FillLayerSpec &spec, int width, int height, ThreadPool &pool);
 
 }

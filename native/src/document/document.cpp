@@ -308,6 +308,8 @@ std::string smart_source_key(const std::string &id) { return id + "~src"; }
 
 std::string fill_pattern_key(const std::string &id) { return id + "~pat"; }
 
+std::string style_pattern_key(const std::string &id) { return id + "~spat"; }
+
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected) {
   std::vector<TileChange> out;
   for (const Layer &l : to.layers) {
@@ -324,6 +326,24 @@ std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, 
       for (int tx = 0; tx < p.tiles_x(); ++tx) {
         if (p.tile(tx, ty)) {
           out.push_back({fill_pattern_key(l.id), tx, ty, p.tile(tx, ty)});
+        }
+      }
+    }
+  }
+  for (const Layer &l : to.layers) {
+    if (!l.style || !l.style->pattern_overlay.pattern) {
+      continue;
+    }
+    const int prev = find_layer(from, l.id);
+    const Layer *old = prev >= 0 ? &from.layers[static_cast<std::size_t>(prev)] : nullptr;
+    if (old && old->style && old->style->pattern_overlay.pattern == l.style->pattern_overlay.pattern) {
+      continue;
+    }
+    const Raster &p = *l.style->pattern_overlay.pattern;
+    for (int ty = 0; ty < p.tiles_y(); ++ty) {
+      for (int tx = 0; tx < p.tiles_x(); ++tx) {
+        if (p.tile(tx, ty)) {
+          out.push_back({style_pattern_key(l.id), tx, ty, p.tile(tx, ty)});
         }
       }
     }

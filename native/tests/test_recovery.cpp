@@ -670,3 +670,66 @@ TEST(layer_comps_are_stored_undone_and_recovered) {
   REQUIRE(rec.ok());
   CHECK_EQ(rec.result()["comps"], comps);
 }
+
+TEST(pattern_overlay_style_tiles_reuses_and_survives_recovery) {
+  Env env;
+  Json snap = env.create(16, 8, Json::array({0, 0, 0, 0}));
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops, const std::vector<std::uint8_t> &bin = {}) {
+    Call c = env.commit(doc, rev, std::move(ops), Json::object(), bin);
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  REQUIRE(commit(Json::array({{{"op", "layer.create"}, {"args", {{"name", "Shape"}}}}})).ok());
+  const std::string layer = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(
+      commit(Json::array(
+                 {{{"op", "fill.apply"},
+                   {"target_id", layer},
+                   {"args", {{"color", {128, 128, 128, 255}}, {"rect", {{"x", 4}, {"y", 0}, {"w", 8}, {"h", 8}}}}}}}))
+          .ok());
+  const std::vector<std::uint8_t> tile = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 128};
+  auto style = [&](const std::string &id, double opacity, bool pixels) {
+    Json po{{"enabled", true}, {"pattern_id", id}, {"w", 4}, {"h", 1}, {"opacity", opacity}};
+    if (pixels) {
+      po["binary_index"] = 0;
+    }
+    return Json::array(
+        {{{"op", "layer.style.set"}, {"target_id", layer}, {"args", {{"style", {{"pattern_overlay", po}}}}}}});
+  };
+  CHECK_EQ(commit(style("p1", 1.0, false)).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(commit(style("p1", 1.0, true), std::vector<std::uint8_t>(tile.begin(), tile.end() - 4)).code(),
+           std::string("INVALID_ARGUMENT"));
+  REQUIRE(commit(style("p1", 1.0, true), tile).ok());
+  auto channel = [&](auto &s, const std::string &d) {
+    Call c = s.call("layer.read", {{"document_id", d}, {"layer_id", layer}, {"channel", "pattern_overlay"}});
+    CHECK(c.ok());
+    return std::vector<std::uint8_t>(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  };
+  const auto px = channel(env, doc);
+  for (int x = 0; x < 16; ++x) {
+    const std::uint8_t *p = px.data() + (static_cast<std::size_t>(3) * 16 + x) * 4;
+    const std::uint8_t *want = tile.data() + static_cast<std::size_t>(x % 4) * 4;
+    if (x < 4 || x >= 12) {
+      CHECK_EQ(+p[3], 0);
+    } else {
+      CHECK_EQ(+p[0], +want[0]);
+      CHECK_EQ(+p[1], +want[1]);
+      CHECK_EQ(+p[3], +want[3]);
+    }
+  }
+  Call green = env.call("composite.read", {{"document_id", doc}, {"rect", {{"x", 5}, {"y", 3}, {"w", 1}, {"h", 1}}}});
+  CHECK_EQ(+green.binary.bytes()[1], 255);
+  CHECK_EQ(+green.binary.bytes()[0], 0);
+  REQUIRE(commit(style("p1", 0.5, false)).ok());
+  CHECK_EQ(env.snapshot(doc)["nodes"][1]["style"]["pattern_overlay"]["opacity"].get<double>(), 0.5);
+  CHECK(channel(env, doc) == px);
+  CHECK_EQ(commit(style("p2", 0.5, false)).code(), std::string("INVALID_ARGUMENT"));
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK(channel(second, rec.result()["document_id"]) == px);
+}

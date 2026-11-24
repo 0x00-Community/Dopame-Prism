@@ -1,5 +1,6 @@
 #include "editor/layer_style.hpp"
 
+#include "editor/fill_layer.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/thread_pool.hpp"
@@ -195,6 +196,10 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
                      ThreadPool &pool) {
   const GradientOverlay &grad = style.gradient;
   const ColorOverlay &overlay = style.overlay;
+  const bool patterned = style.pattern_overlay.enabled && style.pattern_overlay.pattern;
+  const Raster pattern = patterned ? render_pattern(*style.pattern_overlay.pattern, style.pattern_overlay.scale,
+                                                    pixels.width(), pixels.height(), pool)
+                                   : Raster(0, 0);
   const GradientLine line = gradient_line(grad, pixels.bounds());
   const std::vector<float> table = overlay_table(grad);
   const float ga0 = static_cast<float>(grad.from_alpha);
@@ -209,6 +214,7 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
   const std::size_t count = static_cast<std::size_t>(tiles_x) * static_cast<std::size_t>(pixels.tiles_y());
   std::vector<TilePtr> gtiles(count);
   std::vector<TilePtr> ctiles(count);
+  std::vector<TilePtr> ptiles(count);
   const bool masked = mask && mask->enabled;
   pool.parallel_for(count, [&](std::size_t i) {
     const int tx = static_cast<int>(i % static_cast<std::size_t>(tiles_x));
@@ -225,6 +231,8 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
     }
     TilePtr gt = grad.enabled ? make_zero_tile() : nullptr;
     TilePtr ct = overlay.enabled ? make_zero_tile() : nullptr;
+    const Tile *pat = patterned ? pattern.tile(tx, ty) : nullptr;
+    TilePtr pt = pat ? make_zero_tile() : nullptr;
     for (std::size_t p = 0; p < static_cast<std::size_t>(kTileSize) * kTileSize; ++p) {
       const std::uint8_t *px = src->px + p * 4;
       if (px[3] == 0) {
@@ -259,6 +267,14 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
         o[2] = overlay.color[2];
         o[3] = quantize8(a);
       }
+      if (pt) {
+        const std::uint8_t *q = pat->px + p * 4;
+        std::uint8_t *o = pt->px + p * 4;
+        o[0] = q[0];
+        o[1] = q[1];
+        o[2] = q[2];
+        o[3] = quantize8(a * unorm8(q[3]));
+      }
     }
     if (gt) {
       update_tile_bounds(*gt);
@@ -267,6 +283,10 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
     if (ct) {
       update_tile_bounds(*ct);
       ctiles[i] = std::move(ct);
+    }
+    if (pt) {
+      update_tile_bounds(*pt);
+      ptiles[i] = std::move(pt);
     }
   });
   if (grad.enabled) {
@@ -277,6 +297,10 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
     fx.color_fill = Raster(pixels.width(), pixels.height());
     fx.has_color_fill = true;
   }
+  if (patterned) {
+    fx.pattern_fill = Raster(pixels.width(), pixels.height());
+    fx.has_pattern_fill = true;
+  }
   for (std::size_t i = 0; i < count; ++i) {
     const int tx = static_cast<int>(i % static_cast<std::size_t>(tiles_x));
     const int ty = static_cast<int>(i / static_cast<std::size_t>(tiles_x));
@@ -285,6 +309,9 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
     }
     if (ctiles[i]) {
       fx.color_fill.set_tile(tx, ty, std::move(ctiles[i]));
+    }
+    if (ptiles[i]) {
+      fx.pattern_fill.set_tile(tx, ty, std::move(ptiles[i]));
     }
   }
 }
@@ -384,7 +411,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
   fx->source = std::move(source);
   const int width = pixels.width();
   const int height = pixels.height();
-  if (style.overlay.enabled || style.gradient.enabled) {
+  if (style.overlay.enabled || style.gradient.enabled || style.pattern_overlay.enabled) {
     overlay_rasters(pixels, mask, style, *fx, pool);
   }
   const IRect bounds = pixels.bounds();
@@ -656,11 +683,14 @@ const EffectPass kEffectsBelow[2] = {
      [](const LayerStyle &s) { return s.glow.mode; }},
 };
 
-const EffectPass kEffectsOverlay[2] = {
+const EffectPass kEffectsOverlay[3] = {
     {&LayerEffects::has_gradient_fill, &LayerEffects::gradient_fill,
      [](const LayerStyle &s) { return s.gradient.opacity; }, [](const LayerStyle &s) { return s.gradient.mode; }},
     {&LayerEffects::has_color_fill, &LayerEffects::color_fill, [](const LayerStyle &s) { return s.overlay.opacity; },
      [](const LayerStyle &s) { return s.overlay.mode; }},
+    {&LayerEffects::has_pattern_fill, &LayerEffects::pattern_fill,
+     [](const LayerStyle &s) { return s.pattern_overlay.opacity; },
+     [](const LayerStyle &s) { return s.pattern_overlay.mode; }},
 };
 
 const EffectPass kEffectsAbove[6] = {
@@ -679,11 +709,12 @@ const EffectPass kEffectsAbove[6] = {
      [](const LayerStyle &s) { return s.stroke.mode; }},
 };
 
-const EffectChannel kEffectChannels[10] = {
+const EffectChannel kEffectChannels[11] = {
     {"shadow", &LayerEffects::has_shadow, &LayerEffects::shadow},
     {"stroke", &LayerEffects::has_stroke, &LayerEffects::stroke},
     {"gradient_overlay", &LayerEffects::has_gradient_fill, &LayerEffects::gradient_fill},
     {"color_overlay", &LayerEffects::has_color_fill, &LayerEffects::color_fill},
+    {"pattern_overlay", &LayerEffects::has_pattern_fill, &LayerEffects::pattern_fill},
     {"glow", &LayerEffects::has_glow, &LayerEffects::glow},
     {"inner", &LayerEffects::has_inner, &LayerEffects::inner},
     {"inner_glow", &LayerEffects::has_inner_glow, &LayerEffects::inner_glow},

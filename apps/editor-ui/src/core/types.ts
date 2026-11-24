@@ -1,5 +1,6 @@
 import type { ColorInfo } from './colorProfile.ts'
 import type { CubeLut } from './cube.ts'
+import type { EffectChannel } from './layerTree.ts'
 
 export type BlendMode =
   | 'normal'
@@ -186,6 +187,16 @@ export interface LayerStyleSpec {
     readonly shadow_mode: BlendMode
     readonly shadow_opacity: number
   }
+  readonly pattern_overlay: {
+    readonly enabled: boolean
+    readonly pattern_id: string
+    readonly w: number
+    readonly h: number
+    readonly scale: number
+    readonly opacity: number
+    readonly mode: BlendMode
+    readonly binary_index?: number
+  }
   readonly gradient_overlay: GradientStops & {
     readonly enabled: boolean
     readonly opacity: number
@@ -260,7 +271,7 @@ export interface Receipt {
     readonly created: readonly string[]
     readonly deleted: readonly string[]
     readonly structure: boolean
-    readonly rects: readonly ({ layer_id: string; channel?: 'pixels' | 'mask' | 'shadow' | 'stroke' | 'fill' | 'glow' | 'inner' | 'inner_glow' | 'satin' | 'bevel_highlight' | 'bevel_shadow' } & Rect)[]
+    readonly rects: readonly ({ layer_id: string; channel?: 'pixels' | 'mask' | 'fill' | EffectChannel } & Rect)[]
     readonly selection?: boolean
     readonly channels?: boolean
     readonly channel_rects?: readonly ({ channel_id: string } & Rect)[]

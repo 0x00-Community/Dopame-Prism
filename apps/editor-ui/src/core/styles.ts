@@ -24,10 +24,11 @@ export const DEFAULT_STYLE: LayerStyleSpec = {
     shadow_mode: 'multiply',
     shadow_opacity: 0.75,
   },
+  pattern_overlay: { enabled: false, pattern_id: 'checker', w: 16, h: 16, scale: 100, opacity: 1, mode: 'normal' },
   gradient_overlay: { enabled: false, from: [0, 0, 0], to: [255, 255, 255], from_opacity: 1, to_opacity: 1, opacity: 1, mode: 'normal', style: 'linear', angle: 90, scale: 100, reverse: false },
 }
 
-export type StylePage = 'blending' | 'bevel_emboss' | 'drop_shadow' | 'stroke' | 'color_overlay' | 'outer_glow' | 'inner_shadow' | 'inner_glow' | 'satin' | 'gradient_overlay'
+export type StylePage = 'blending' | keyof LayerStyleSpec
 
 export const STYLE_PAGES: ReadonlyArray<{ readonly id: StylePage; readonly label: string }> = [
   { id: 'blending', label: 'Blending Options' },
@@ -38,6 +39,7 @@ export const STYLE_PAGES: ReadonlyArray<{ readonly id: StylePage; readonly label
   { id: 'satin', label: 'Satin' },
   { id: 'color_overlay', label: 'Color Overlay' },
   { id: 'gradient_overlay', label: 'Gradient Overlay' },
+  { id: 'pattern_overlay', label: 'Pattern Overlay' },
   { id: 'outer_glow', label: 'Outer Glow' },
   { id: 'drop_shadow', label: 'Drop Shadow' },
 ]
@@ -54,9 +56,10 @@ export function styleOf(node: LayerNode | undefined): LayerStyleSpec {
     inner_glow: { ...DEFAULT_STYLE.inner_glow, ...s.inner_glow },
     satin: { ...DEFAULT_STYLE.satin, ...s.satin },
     gradient_overlay: { ...DEFAULT_STYLE.gradient_overlay, ...s.gradient_overlay },
+    pattern_overlay: { ...DEFAULT_STYLE.pattern_overlay, ...s.pattern_overlay },
     bevel_emboss: { ...DEFAULT_STYLE.bevel_emboss, ...s.bevel_emboss },
   }
 }
 
 export const hasEffects = (s: LayerStyleSpec | undefined): boolean =>
-  !!s && (s.drop_shadow.enabled || s.stroke.enabled || s.color_overlay.enabled || !!s.outer_glow?.enabled || !!s.inner_shadow?.enabled || !!s.inner_glow?.enabled || !!s.gradient_overlay?.enabled || !!s.bevel_emboss?.enabled || !!s.satin?.enabled)
+  !!s && Object.values(s).some((e: { enabled?: boolean } | undefined) => !!e?.enabled)

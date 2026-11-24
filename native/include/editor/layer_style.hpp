@@ -139,6 +139,17 @@ struct ColorOverlay {
   BlendMode mode = BlendMode::Normal;
 };
 
+struct PatternOverlay {
+  bool enabled = false;
+  std::string pattern_id;
+  int w = 0;
+  int h = 0;
+  int scale = 100;
+  double opacity = 1.0;
+  BlendMode mode = BlendMode::Normal;
+  std::shared_ptr<const Raster> pattern;
+};
+
 struct LayerStyle {
   DropShadow shadow;
   StrokeEffect stroke;
@@ -149,10 +160,11 @@ struct LayerStyle {
   GradientOverlay gradient;
   BevelEmboss bevel;
   Satin satin;
+  PatternOverlay pattern_overlay;
 
   bool any_enabled() const {
     return shadow.enabled || stroke.enabled || overlay.enabled || glow.enabled || inner.enabled || inner_glow.enabled ||
-           gradient.enabled || bevel.enabled || satin.enabled;
+           gradient.enabled || bevel.enabled || satin.enabled || pattern_overlay.enabled;
   }
 };
 
@@ -176,6 +188,7 @@ struct LayerEffects {
   Raster stroke;
   Raster gradient_fill;
   Raster color_fill;
+  Raster pattern_fill;
   Raster glow;
   Raster inner;
   Raster inner_glow;
@@ -186,6 +199,7 @@ struct LayerEffects {
   bool has_stroke = false;
   bool has_gradient_fill = false;
   bool has_color_fill = false;
+  bool has_pattern_fill = false;
   bool has_glow = false;
   bool has_inner = false;
   bool has_inner_glow = false;
@@ -201,7 +215,7 @@ struct EffectPass {
 };
 
 extern const EffectPass kEffectsBelow[2];
-extern const EffectPass kEffectsOverlay[2];
+extern const EffectPass kEffectsOverlay[3];
 extern const EffectPass kEffectsAbove[6];
 
 struct EffectChannel {
@@ -210,7 +224,7 @@ struct EffectChannel {
   Raster LayerEffects::*raster;
 };
 
-extern const EffectChannel kEffectChannels[10];
+extern const EffectChannel kEffectChannels[11];
 
 const EffectChannel *find_effect_channel(const std::string &name);
 

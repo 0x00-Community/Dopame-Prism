@@ -153,6 +153,19 @@ LayerStyle parse_style(const Json &style) {
   out.satin.size = int_in(satin, "size", 0, 250, out.satin.size);
   out.satin.invert = get_bool_or(satin, "invert", out.satin.invert);
 
+  const Json &pat = effect(style, "pattern_overlay");
+  PatternOverlay &po = out.pattern_overlay;
+  po.enabled = get_bool_or(pat, "enabled", has_field(style, "pattern_overlay"));
+  po.pattern_id = get_string_or(pat, "pattern_id", "");
+  po.w = int_in(pat, "w", 0, 4096, 0);
+  po.h = int_in(pat, "h", 0, 4096, 0);
+  po.scale = int_in(pat, "scale", 1, 1000, po.scale);
+  po.opacity = get_unit(pat, "opacity", po.opacity, false);
+  po.mode = mode_of(pat, po.mode);
+  if (po.enabled && (po.w <= 0 || po.h <= 0)) {
+    fail(StatusCode::InvalidArgument, "pattern_overlay: w and h are required when enabled");
+  }
+
   const Json &bevel = effect(style, "bevel_emboss");
   out.bevel.enabled = get_bool_or(bevel, "enabled", has_field(style, "bevel_emboss"));
   const std::string bstyle = get_string_or(bevel, "style", "inner_bevel");
@@ -278,6 +291,14 @@ Json style_json(const LayerStyle &s) {
              {"distance", s.satin.distance},
              {"size", s.satin.size},
              {"invert", s.satin.invert}}},
+           {"pattern_overlay",
+            {{"enabled", s.pattern_overlay.enabled},
+             {"pattern_id", s.pattern_overlay.pattern_id},
+             {"w", s.pattern_overlay.w},
+             {"h", s.pattern_overlay.h},
+             {"scale", s.pattern_overlay.scale},
+             {"opacity", s.pattern_overlay.opacity},
+             {"mode", blend_mode_name(s.pattern_overlay.mode)}}},
            {"inner_glow",
             {{"enabled", s.inner_glow.enabled},
              {"color", color_json(s.inner_glow.color)},

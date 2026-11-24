@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 169：图案叠加**：Layer ▸ Layer Style ▸ Pattern Overlay…（protocol §5.12），排在渐变叠加之后，同 Photoshop 的列表顺序。Worker：`PatternOverlay` 样式、新效果栅格 `pattern_overlay`（与图案填充图层共用 `render_pattern` 的平铺 + 双线性缩放），alpha 为图案 alpha × 图层 alpha × 蒙版；`layer.style.set` 现在接收二进制（图案像素），没有像素时沿用图层原有的同一图案；日志里图案存为 `<id>~spat` 瓦片，恢复时读回。页面：效果通道表加 `pattern_overlay`，显示程序把它画在图层之后、光泽之前；回执里的效果通道改用同一张通道表判断（原来是手写的一串比较，新通道会被漏掉），`activeStyle` 原来也是手写的效果列表——第一次截图里图案没出现就是因为这两处；现在 `activeStyle` / `hasEffects` 遍历样式里的全部效果，`StylePage` 由 `LayerStyleSpec` 的键得出。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `pattern_overlay_style_tiles_reuses_and_survives_recovery`（16×8，4×1 图案）：没有像素、像素字节数不对都被拒绝；效果通道逐像素等于图案、形状外 alpha 0、半透明图案 alpha 128 保留；合成里取样是绿；只改不透明度时沿用原图案（通道不变）；换 `pattern_id` 而不带像素被拒绝；恢复后通道逐字节相同。顺带修掉一个回归：已有样式写出的 `pattern_overlay.w = 0` 让恢复失败（`recovery_keeps_groups_adjustment_layers_and_styles`），尺寸改为允许 0。323 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_pattern-overlay-dialog.png`、`…-bricks-recovered.png`、`…-diagonal.png`、`…-flattened.png`） | 对话框：混合模式、不透明度、四个图案、缩放；黑色矩形上砖块 200 %：砖块约 64×32 文档像素，只在矩形内；页面重载后“恢复”，砖块还在（图案从日志读回）；改成斜线 50 % 正常：黑 / 灰相间斜纹，历史一步 “Layer Style”；拼合图像（Worker 合成）后画面与预览相同；页面的“有没有效果”改为遍历样式里的全部效果后，新文档上投影 + 圆点图案（`…-dots-shadow.png`）两者都显示 |
+
+未做：“与图层链接”“贴紧原点”、图案预设管理；同时开颜色 / 渐变叠加时的上下顺序与 PS 相反；PSD 不读写图案叠加。
+
 **里程碑 168：镜头模糊**：Filter ▸ Blur ▸ Lens Blur…，新滤镜 `lens_blur`（protocol §5.11）、新文件 `operators/filter_lens.cpp`；按半径预先算好每行的光圈跨度，用每行前缀和求平均，耗时与半径成正比；景深图可取图层透明度或图层蒙版（蒙版在 `filter.apply` 里读出来交给滤镜）。
 
 | 检查 | 结果 |

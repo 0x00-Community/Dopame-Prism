@@ -268,8 +268,15 @@ export function openLayerStyle(page: StylePage = 'blending'): void {
 export function previewLayerStyle(id: string, style: LayerStyleSpec, fill: number, opacity: number, first: boolean): Promise<void> {
   const doc = store.doc
   if (!doc) return Promise.resolve()
-  const ops = [op('layer.style.set', id, { style: hasEffects(style) ? style : null }), op('layer.fill.set', id, { fill: Math.round(fill * 100) / 100 }), op('layer.opacity.set', id, { opacity: Math.round(opacity * 100) / 100 })]
-  return guarded(() => doc.commit('Layer Style', ops, { amend: !first })).then(() => undefined)
+  const po = style.pattern_overlay
+  const pattern = po.enabled ? store.state.patterns.find((p) => p.id === po.pattern_id) : undefined
+  const spec = pattern ? { ...style, pattern_overlay: { ...po, w: pattern.w, h: pattern.h, binary_index: 0 } } : style
+  const ops = [
+    op('layer.style.set', id, { style: hasEffects(style) ? spec : null }),
+    op('layer.fill.set', id, { fill: Math.round(fill * 100) / 100 }),
+    op('layer.opacity.set', id, { opacity: Math.round(opacity * 100) / 100 }),
+  ]
+  return guarded(() => doc.commit('Layer Style', ops, { amend: !first, ...(pattern ? { bin: pattern.rgba } : {}) })).then(() => undefined)
 }
 
 export function setFill(id: string, fill: number): void {

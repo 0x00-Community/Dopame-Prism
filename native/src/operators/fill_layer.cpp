@@ -8,8 +8,6 @@
 
 namespace editor {
 
-namespace {
-
 Raster render_pattern(const Raster &pattern, int scale, int width, int height, ThreadPool &pool) {
   Raster out(width, height);
   const int pw = pattern.width();
@@ -79,8 +77,6 @@ Raster render_pattern(const Raster &pattern, int scale, int width, int height, T
                  static_cast<int>(i / static_cast<std::size_t>(out.tiles_x())), std::move(tiles[i]));
   }
   return out;
-}
-
 }
 
 Raster render_fill_layer(const FillLayerSpec &spec, int width, int height, ThreadPool &pool) {

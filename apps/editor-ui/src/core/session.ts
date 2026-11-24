@@ -3,7 +3,7 @@ import type { AssetRef } from './assets.ts'
 import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
 import type { EditOp } from './ops.ts'
-import { displayProgram, effectId, effectLayers, isAdjustment, isGroup, ownsPixels, parseEffectId, QUICK_MASK_LAYER } from './layerTree.ts'
+import { displayProgram, effectId, effectLayers, isAdjustment, isEffectChannel, isGroup, ownsPixels, parseEffectId, QUICK_MASK_LAYER } from './layerTree.ts'
 import type { ProfilePolicy, ProfileProbe, ProfileReport } from './colorProfile.ts'
 import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
 import { GoldenDiff } from './golden.ts'
@@ -440,7 +440,7 @@ export class DocumentSession {
     const bounds = new Map(receipt.snapshot.nodes.map((n) => [n.id, n.bounds] as const))
     for (const r of receipt.affected.rects) {
       if (!now.has(r.layer_id) || r.w <= 0 || r.h <= 0 || r.channel === 'mask' || r.channel === 'fill') continue
-      const effect = r.channel === 'shadow' || r.channel === 'stroke' || r.channel === 'glow' || r.channel === 'inner' || r.channel === 'inner_glow' || r.channel === 'satin' || r.channel === 'bevel_highlight' || r.channel === 'bevel_shadow' ? effectId(r.layer_id, r.channel) : null
+      const effect = isEffectChannel(r.channel) ? effectId(r.layer_id, r.channel) : null
       if (!effect && newer && r.layer_id === local) continue
       const id = effect ?? r.layer_id
       const rect = { x: r.x, y: r.y, w: r.w, h: r.h }

@@ -165,9 +165,35 @@ void op_layer_style_set(OpContext &c, const Json &op, const Json &args) {
   }
   if (args.is_object() && args.contains("style") && args["style"].is_null()) {
     layer.style.reset();
-  } else {
-    layer.style = parse_style(require_field(args, "style"));
+    ++layer.style_version;
+    return;
   }
+  const Json &spec = require_field(args, "style");
+  LayerStyle style = parse_style(spec);
+  PatternOverlay &po = style.pattern_overlay;
+  const Json *pat = spec.is_object() && has_field(spec, "pattern_overlay") ? &spec["pattern_overlay"] : nullptr;
+  if (pat && has_field(*pat, "binary_index")) {
+    const std::int64_t bi = get_int(*pat, "binary_index");
+    if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+      fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
+    }
+    const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+    const std::size_t stride = static_cast<std::size_t>(po.w) * 4;
+    if (po.w <= 0 || po.h <= 0 || slice.size != stride * static_cast<std::size_t>(po.h)) {
+      fail(StatusCode::InvalidArgument, "the pattern binary must hold w * h * 4 bytes");
+    }
+    auto pattern = std::make_shared<Raster>(po.w, po.h);
+    write_pixels(*pattern, 0, 0, slice.data, po.w, po.h, stride, c.pool);
+    po.pattern = std::move(pattern);
+  } else if (po.w > 0 && po.h > 0) {
+    const PatternOverlay *old = layer.style ? &layer.style->pattern_overlay : nullptr;
+    if (old && old->pattern && old->pattern_id == po.pattern_id && old->w == po.w && old->h == po.h) {
+      po.pattern = old->pattern;
+    } else if (po.enabled) {
+      fail(StatusCode::InvalidArgument, "pattern_overlay.binary_index: a new pattern needs its pixels");
+    }
+  }
+  layer.style = std::move(style);
   ++layer.style_version;
 }
 
@@ -347,7 +373,7 @@ void add_layer_ops(OpTable &table) {
           {"adjustment.create", [](OpContext &c, const Json &, const Json &args) { op_adjustment_create(c, args); },
            false},
           {"adjustment.update", op_adjustment_update, false},
-          {"layer.style.set", op_layer_style_set, false},
+          {"layer.style.set", op_layer_style_set, true},
           {"layer.fill.set", op_layer_fill_set, false},
           {"history.snapshot.restore", op_history_snapshot_restore, false},
           {"document.comps.set", op_document_comps_set, false},
