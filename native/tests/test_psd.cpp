@@ -694,3 +694,27 @@ TEST(export_gif_writes_a_palette_image_with_transparency) {
   CHECK(out[13 + 768] == 0x21 && out[14 + 768] == 0xF9 && (out[16 + 768] & 1) == 1);
   CHECK_EQ(+out.back(), 0x3B);
 }
+
+TEST(open_gif_as_an_indexed_document) {
+  Env env;
+  Json made = env.create(30, 10, "transparent");
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {20, 200, 60, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 15}, {"h", 10}}}}}};
+  REQUIRE(env.commit(doc, 0, {fill}).ok());
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "gif"}});
+  REQUIRE(exported.ok());
+  Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  Call opened = env.call("document.open", {{"asset_id", upload(env, out)}});
+  REQUIRE(opened.ok());
+  CHECK_EQ(opened.result()["width"].get<int>(), 30);
+  CHECK_EQ(opened.result()["color_mode"].get<std::string>(), std::string("indexed"));
+  CHECK_EQ(opened.result()["palette"].size(), static_cast<std::size_t>(1));
+  const std::string doc2 = opened.result()["document_id"];
+  const Layer &l = env.kernel.document(doc2)->state.layers[0];
+  CHECK_EQ(+l.raster.pixel(3, 3)[1], 200);
+  CHECK_EQ(+l.raster.pixel(3, 3)[3], 255);
+  CHECK(l.raster.pixel(25, 3) == nullptr || l.raster.pixel(25, 3)[3] == 0);
+}

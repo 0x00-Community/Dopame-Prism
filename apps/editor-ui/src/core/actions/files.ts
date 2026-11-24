@@ -10,7 +10,7 @@ import { adopt } from './view.ts'
 import { displayFactory } from './documents.ts'
 
 const IMAGE_TYPES = [
-  { description: 'Images (PSD, PNG, JPEG)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'] } },
+  { description: 'Images (PSD, PNG, JPEG, GIF)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'] } },
 ]
 const EXPORT_TYPES = {
   png: { description: 'PNG image', accept: { 'image/png': ['.png'] } },
@@ -37,7 +37,7 @@ async function pickImage(): Promise<File | null> {
 }
 
 function baseName(name: string): string {
-  return name.replace(/\.(png|jpe?g|psd|psb)$/i, '')
+  return name.replace(/\.(png|jpe?g|gif|psd|psb)$/i, '')
 }
 
 function mib(bytes: number): string {

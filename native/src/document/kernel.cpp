@@ -272,7 +272,7 @@ Reply Kernel::open_asset(const Json &payload) {
   int w = 0;
   int h = 0;
   if (!image_dimensions(file.data(), file.size(), w, h)) {
-    fail(StatusCode::InvalidArgument, "asset " + asset_id + " is not a readable PNG or JPEG");
+    fail(StatusCode::InvalidArgument, "asset " + asset_id + " is not a readable PNG, JPEG or GIF");
   }
   check_canvas(w, h);
   auto doc = new_document(get_string_or(payload, "name", ""), w, h);
@@ -282,6 +282,22 @@ Reply Kernel::open_asset(const Json &payload) {
   layer.generation = ++doc->generation_clock;
   layer.raster = Raster(w, h);
   decode_background(file.data(), file.size(), layer, doc->state, pool_);
+  if (sniff_image(file.data(), file.size()) == ImageFormat::Gif) {
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+    read_pixels(layer.raster, IRect{0, 0, w, h}, rgba.data(), static_cast<std::size_t>(w) * 4, pool_);
+    std::vector<std::uint8_t> opaque;
+    for (std::size_t i = 0; i < rgba.size(); i += 4) {
+      if (rgba[i + 3] != 0) {
+        opaque.insert(opaque.end(), rgba.begin() + static_cast<std::ptrdiff_t>(i), rgba.begin() + static_cast<std::ptrdiff_t>(i + 4));
+      }
+    }
+    std::vector<PaletteColor> palette;
+    std::string error;
+    if (!opaque.empty() && build_palette(opaque.data(), opaque.size() / 4, "exact", 256, palette, error)) {
+      doc->state.palette = std::move(palette);
+      doc->state.palette_lut = palette_lut(doc->state.palette, pool_);
+    }
+  }
   doc->state.layers.push_back(std::move(layer));
   Json report = adopt_profile(doc->state, embedded_icc(file.data(), file.size()), profile_policy(payload), pool_);
   Document &ref = install_document(std::move(doc), "open_asset");
