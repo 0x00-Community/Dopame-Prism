@@ -1,6 +1,6 @@
 import { applyViewRotation } from '../core/viewXf.ts'
 import { useEffect, useRef } from 'react'
-import { sampleMask, viewport } from '../core/actions.ts'
+import { sampleMask, takeSampleDirty, viewport } from '../core/actions.ts'
 import { useApp, useDoc } from '../core/store.ts'
 
 export function ContentAwareFillOverlay() {
@@ -13,6 +13,22 @@ export function ContentAwareFillOverlay() {
     if (!canvas || !doc || !ca) return
     const { width, height } = doc.snapshot
     let t = tint.current
+    const patch = takeSampleDirty()
+    if (t && patch && ca.sampling === 'custom' && t.sampling === 'custom' && t.canvas.width === width && t.canvas.height === height && patch.w > 0 && patch.h > 0) {
+      const octx = t.canvas.getContext('2d')!
+      const img = octx.createImageData(patch.w, patch.h)
+      const mask = sampleMask(doc, ca)
+      for (let y = 0; y < patch.h; y++) {
+        for (let x = 0; x < patch.w; x++) {
+          if (!mask[(patch.y + y) * width + patch.x + x]) continue
+          const o = (y * patch.w + x) * 4
+          img.data[o + 1] = 200
+          img.data[o + 3] = 110
+        }
+      }
+      octx.putImageData(img, patch.x, patch.y)
+      t.version = ca.version
+    }
     if (!t || t.version !== ca.version || t.sampling !== ca.sampling || t.canvas.width !== width || t.canvas.height !== height) {
       const off = t?.canvas ?? document.createElement('canvas')
       off.width = width

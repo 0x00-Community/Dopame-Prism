@@ -16,6 +16,13 @@ export interface CaFill {
 }
 
 let custom: Uint8Array | null = null
+let dirty: { x0: number; y0: number; x1: number; y1: number } | null = null
+
+export function takeSampleDirty(): { x: number; y: number; w: number; h: number } | null {
+  const d = dirty
+  dirty = null
+  return d ? { x: d.x0, y: d.y0, w: d.x1 - d.x0, h: d.y1 - d.y0 } : null
+}
 let previewed = false
 
 function hole(doc: DocumentSession, x: number, y: number): boolean {
@@ -65,13 +72,20 @@ export function paintSample(x: number, y: number, add: boolean): void {
   const s = store.state.caFill
   const doc = store.doc
   if (!s || !doc) return
-  if (s.sampling !== 'custom' || !custom) custom = new Uint8Array(sampleMask(doc, s))
+  const fresh = s.sampling !== 'custom' || !custom
+  if (fresh) custom = new Uint8Array(sampleMask(doc, s))
+  const mask = custom!
   const { width, height } = doc.snapshot
   const r = s.brush / 2
-  for (let yy = Math.max(0, Math.floor(y - r)); yy <= Math.min(height - 1, Math.ceil(y + r)); yy++) {
-    for (let xx = Math.max(0, Math.floor(x - r)); xx <= Math.min(width - 1, Math.ceil(x + r)); xx++) {
+  const bx0 = Math.max(0, Math.floor(x - r))
+  const by0 = Math.max(0, Math.floor(y - r))
+  const bx1 = Math.min(width - 1, Math.ceil(x + r))
+  const by1 = Math.min(height - 1, Math.ceil(y + r))
+  if (!fresh) dirty = dirty ? { x0: Math.min(dirty.x0, bx0), y0: Math.min(dirty.y0, by0), x1: Math.max(dirty.x1, bx1 + 1), y1: Math.max(dirty.y1, by1 + 1) } : { x0: bx0, y0: by0, x1: bx1 + 1, y1: by1 + 1 }
+  for (let yy = by0; yy <= by1; yy++) {
+    for (let xx = bx0; xx <= bx1; xx++) {
       if ((xx + 0.5 - x) ** 2 + (yy + 0.5 - y) ** 2 > r * r) continue
-      custom[yy * width + xx] = add && !hole(doc, xx + 0.5, yy + 0.5) ? 255 : 0
+      mask[yy * width + xx] = add && !hole(doc, xx + 0.5, yy + 0.5) ? 255 : 0
     }
   }
   store.set({ caFill: { ...s, sampling: 'custom', version: s.version + 1 } })
