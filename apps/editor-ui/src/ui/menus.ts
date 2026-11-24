@@ -1,3 +1,4 @@
+import { comboMatches, needsModifier, parseKeys } from './shortcuts.ts'
 import { pathOf } from '../core/paths.ts'
 import * as actions from '../core/actions.ts'
 import { bitDepth } from '../core/colorProfile.ts'
@@ -26,7 +27,56 @@ const SNAP_ITEMS: ReadonlyArray<readonly [keyof SnapTargets, string]> = [
   ['bounds', 'Document Bounds'],
 ]
 
+export interface Command {
+  readonly path: string
+  readonly title: string
+  readonly label: string
+  readonly keys?: string
+  readonly defaultKeys?: string
+  readonly item: MenuItem
+}
+
+function overrideKeys(entries: readonly MenuEntry[], prefix: string, overrides: Readonly<Record<string, string>>): MenuEntry[] {
+  return entries.map((e) => {
+    if (e === 'separator') return e
+    const path = `${prefix}>${e.label}`
+    if (e.items) return { ...e, items: overrideKeys(e.items, path, overrides) }
+    return path in overrides ? { ...e, keys: overrides[path] || undefined } : e
+  })
+}
+
 export function menus(): Array<[string, MenuEntry[]]> {
+  const overrides = store.state.shortcuts
+  return baseMenus().map(([title, items]) => [title, overrideKeys(items, title, overrides)])
+}
+
+export function commands(): Command[] {
+  const out: Command[] = []
+  const walk = (entries: readonly MenuEntry[], defaults: readonly MenuEntry[], title: string, prefix: string, trail: string) => {
+    entries.forEach((e, i) => {
+      const d = defaults[i]
+      if (e === 'separator' || d === 'separator' || !d) return
+      const path = `${prefix}>${e.label}`
+      const label = trail ? `${trail} > ${e.label}` : e.label
+      if (e.items && d.items) walk(e.items, d.items, title, path, label)
+      else if (e.run) out.push({ path, title, label, keys: e.keys, defaultKeys: d.keys, item: e })
+    })
+  }
+  const base = baseMenus()
+  menus().forEach(([title, items], i) => walk(items, base[i]![1], title, title, ''))
+  return out
+}
+
+export function menuShortcut(e: KeyboardEvent): MenuItem | null {
+  for (const c of commands()) {
+    if (!c.keys) continue
+    const combo = parseKeys(c.keys)
+    if (combo && !needsModifier(combo) && comboMatches(combo, e)) return c.item
+  }
+  return null
+}
+
+function baseMenus(): Array<[string, MenuEntry[]]> {
   const hasDoc = store.doc !== null
   const depth = bitDepth(store.doc?.snapshot.color)
   const hasSelection = !!store.doc?.selection
@@ -84,6 +134,8 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Define Brush Preset…', run: () => store.set({ dialog: 'defineBrush' }), disabled: !hasDoc },
         { label: 'Define Pattern…', run: () => void actions.definePattern(), disabled: !hasDoc },
         { label: 'Define Custom Shape…', run: () => store.set({ dialog: 'defineShape' }), disabled: !hasDoc || !activePathShape },
+        'separator',
+        { label: 'Keyboard Shortcuts…', keys: '⌥⇧⌘K', run: () => store.set({ dialog: 'keyboardShortcuts' }) },
         { label: 'Fill with Foreground', keys: '⌥⌫', run: () => actions.fillSelection('fg'), disabled: !hasDoc },
         { label: 'Fill with Background', keys: '⌘⌫', run: () => actions.fillSelection('bg'), disabled: !hasDoc },
         { label: 'Clear', keys: '⌫', run: actions.clearSelection, disabled: !hasDoc },

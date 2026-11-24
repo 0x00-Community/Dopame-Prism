@@ -2291,6 +2291,67 @@ button.small {
   border-color: #2f80ed;
 }
 
+.shortcuts-dialog {
+  width: 620px;
+}
+
+.shortcuts-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shortcuts-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shortcuts-table {
+  height: 360px;
+  overflow-y: auto;
+  border: 1px solid var(--border, #4a4a4a);
+}
+
+.shortcuts-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 8px;
+  border-bottom: 1px solid #2c2c2c;
+}
+
+.shortcuts-row.header {
+  position: sticky;
+  top: 0;
+  background: var(--panel, #323232);
+  color: var(--muted);
+}
+
+.shortcuts-row.editing {
+  background: #2f4f7a;
+}
+
+.shortcuts-keys {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shortcut-key {
+  min-width: 96px;
+  text-align: left;
+}
+
+.shortcut-key.changed {
+  color: #8ab4ff;
+}
+
+.shortcuts-note {
+  min-height: 18px;
+}
+
 .guide-layout {
   display: grid;
   grid-template-columns: 1fr 1fr;

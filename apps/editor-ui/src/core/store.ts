@@ -191,6 +191,7 @@ export interface AppState {
   readonly penSeen: boolean
   readonly userBrushes: readonly BrushPreset[]
   readonly userShapes: readonly CustomShape[]
+  readonly shortcuts: Readonly<Record<string, string>>
   readonly customShape: string
   readonly brushTips: readonly BrushTip[]
   readonly picker: { readonly title: string; readonly color: Rgb; readonly pick: (c: Rgb) => void; readonly live: boolean } | null
@@ -312,6 +313,7 @@ export interface AppState {
     | 'shear'
     | 'lightingEffects'
     | 'defineShape'
+    | 'keyboardShortcuts'
     | 'fill'
     | 'trim'
     | 'rotateArbitrary'
@@ -433,6 +435,7 @@ class Store {
     penSeen: false,
     userBrushes: [],
     userShapes: [],
+    shortcuts: {},
     customShape: 'heart',
     brushTips: [],
     picker: null,

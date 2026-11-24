@@ -9,6 +9,8 @@ import { CpuDisplay } from '../cpu/display.ts'
 import { GpuEngine } from '../gpu/device.ts'
 import { DocGpu } from '../gpu/engine.ts'
 import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
+import { menuShortcut } from './menus.ts'
+import { loadShortcutOverrides } from './shortcuts.ts'
 import { cancelDialog } from './dialogs.tsx'
 import { loadGradientPresets } from '../core/gradientPresets.ts'
 import { loadBrushPresets } from '../core/brushPresets.ts'
@@ -26,7 +28,7 @@ async function boot(): Promise<void> {
   loadGradientPresets()
   loadBrushTips()
   loadBrushPresets()
-  store.set({ userShapes: loadUserShapes() })
+  store.set({ userShapes: loadUserShapes(), shortcuts: loadShortcutOverrides() })
   const forceCpu = new URLSearchParams(location.search).has('cpu')
   const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
   if (typeof engine === 'string') {
@@ -134,79 +136,15 @@ function shortcut(e: KeyboardEvent): boolean {
       return store.set({ draft: { ...draft, points: draft.points.slice(0, -2) } }), true
     }
   }
-  if (e.shiftKey && e.code === 'F6' && store.doc?.selection) return store.set({ dialog: 'feather' }), true
-  if (e.shiftKey && e.code === 'F5' && store.doc) return store.set({ dialog: 'fill' }), true
-  if (e.code === 'F5') return store.set((s) => ({ panels: floatingPanels(s, 'brush', !s.panels.brush) })), true
-  if (e.code === 'F12') return actions.revert(), true
-  if (e.code === 'F8') return store.set((s) => ({ panels: floatingPanels(s, 'info', !s.panels.info) })), true
-  if (mod && key === 't') return actions.beginTransform(), true
-  if (e.metaKey && e.altKey && e.code === 'KeyI' && store.doc) return store.set({ dialog: 'imageSize' }), true
-  if (e.metaKey && e.altKey && e.shiftKey && e.code === 'KeyC' && store.doc) return actions.beginContentAwareScale(), true
-  if (e.metaKey && e.altKey && e.code === 'KeyC' && store.doc) return store.set({ dialog: 'canvasSize' }), true
   if (e.ctrlKey && e.altKey && e.code === 'KeyB') return void actions.benchmarkReload(e.shiftKey ? 1 : 10, e.shiftKey), true
   if (e.ctrlKey && e.altKey && e.code === 'KeyG' && store.doc) return void store.doc.verifyComposite(), true
-  if (e.ctrlKey && e.metaKey && key === 'f') return actions.applyLastFilter(), true
-  if (mod) {
-    if (e.code === 'KeyZ' && e.altKey && !e.shiftKey) return actions.toggleLastState(), true
-    if (key === 'z' && e.shiftKey) return actions.redo(), true
-    if (key === 'z') return actions.undo(), true
-    if (key === 'n' && e.shiftKey) return actions.newLayer(), true
-    if (key === 'n') return store.set({ dialog: 'new' }), true
-    if (key === 'o') return void actions.openImage(), true
-    if (e.code === 'KeyW' && e.shiftKey && e.altKey) return void actions.exportImage('png'), true
-    if (key === 's' && e.shiftKey) return void actions.exportImage('psd'), true
-    if (e.code === 'KeyE' && e.shiftKey && e.altKey) return actions.stampVisible(), true
-    if (e.code === 'KeyE' && e.altKey) return actions.stampSelected(), true
-    if (key === 'e' && e.shiftKey) return actions.mergeVisible(), true
-    if (key === 'e') return actions.mergeDown(), true
-    if (key === 'j') return actions.layerViaCopy(e.shiftKey), true
-    if (e.code === 'BracketRight') return actions.arrangeLayer(e.shiftKey ? 'front' : 'forward'), true
-    if (e.code === 'BracketLeft') return actions.arrangeLayer(e.shiftKey ? 'back' : 'backward'), true
-    if (key === 'c' && e.shiftKey && !e.altKey) return void actions.copySelection(true), true
-    if (key === 'c' && !e.altKey) return void actions.copySelection(), true
-    if (key === 'x' && e.shiftKey) return actions.openLiquify(), true
-    if (key === 'x') return void actions.cutSelection(), true
-    if (e.code === 'KeyV' && e.shiftKey && e.altKey) return actions.paste('into'), true
-    if (e.code === 'KeyV' && e.shiftKey) return actions.paste('in_place'), true
-    if (key === 'v') return actions.paste(), true
-    if (e.code === 'KeyG' && e.altKey) return actions.toggleClippingMask(), true
-    if (key === 'g' && e.shiftKey) return actions.ungroupLayer(), true
-    if (key === 'g') return actions.groupLayer(), true
-    if (key === 'f' && e.shiftKey && store.doc) return store.set({ dialog: 'fade' }), true
-    if (e.code === 'KeyW' && e.altKey && !e.shiftKey) return actions.closeAll(), true
-    if (key === 'w') return actions.closeDocument(), true
-    if (e.code === 'Comma') return actions.hideLayers(), true
-    if (e.code === 'KeyA' && e.altKey && !e.shiftKey) return actions.selectAllLayers(), true
-    if (key === 'a' && e.shiftKey && store.doc) return store.set({ dialog: 'cameraRaw' }), true
-    if (e.code === 'KeyR' && e.altKey && !e.shiftKey && store.doc?.selection) return store.set({ dialog: 'selectAndMask' }), true
-    if (key === 'r' && e.shiftKey && store.doc) return store.set({ dialog: 'lensCorrection' }), true
-    if (key === 'a') return actions.selectAll(), true
-    if (key === 'd' && !e.shiftKey) return actions.deselect(), true
-    if (key === 'd' && e.shiftKey) return actions.reselect(), true
-    if (key === 'i' && e.shiftKey) return actions.invertSelection(), true
-    if (key === 'i' && store.doc) return actions.applyAdjust({ kind: 'invert', params: {} }), true
-    if (key === 'u' && e.shiftKey && store.doc) return actions.applyAdjust({ kind: 'desaturate', params: {} }), true
-    if (key === 'u' && store.doc) return store.set({ dialog: 'hueSaturation' }), true
-    if (e.code === 'KeyB' && e.shiftKey && e.altKey && store.doc) return store.set({ dialog: 'blackWhite' }), true
-    if (key === 'b' && e.shiftKey && store.doc) return actions.autoAdjust('color'), true
-    if (key === 'b' && !e.shiftKey && !e.altKey && store.doc) return store.set({ dialog: 'colorBalance' }), true
-    if (e.code === 'KeyL' && e.shiftKey && e.altKey && store.doc) return actions.autoAdjust('contrast'), true
-    if (key === 'l' && e.shiftKey && store.doc) return actions.autoAdjust('tone'), true
-    if (key === 'l' && store.doc) return store.set({ dialog: 'levels' }), true
-    if (key === 'm' && store.doc) return store.set({ dialog: 'curves' }), true
-    if (key === 'r') return store.set({ rulers: !store.state.rulers }), true
-    if (e.code === 'Semicolon' && e.shiftKey) return store.set({ snap: !store.state.snap }), true
-    if (e.code === 'Semicolon' && e.altKey) return store.set({ lockGuides: !store.state.lockGuides }), true
-    if (e.code === 'Semicolon') return store.set({ showGuides: !store.state.showGuides }), true
-    if (e.code === 'Quote') return store.set({ showGrid: !store.state.showGrid }), true
-    if (key === '0') return actions.fit(), true
-    if (key === '1') return actions.actualPixels(), true
-    if (key === '=' || key === '+') return actions.zoomAt(2), true
-    if (key === '-') return actions.zoomAt(0.5), true
-    if (key === 'backspace') return actions.fillSelection('bg'), true
-    return false
+  if (e.metaKey && e.altKey && !e.shiftKey && e.code === 'KeyE') return actions.stampSelected(), true
+  const command = menuShortcut(e)
+  if (command) {
+    if (!command.disabled) command.run?.()
+    return true
   }
-  if (e.altKey && key === 'backspace') return actions.fillSelection('fg'), true
+  if (mod) return false
   const arrows: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
   const arrow = arrows[key]
   if (arrow && store.state.tool === 'move') return actions.nudge(arrow[0] * (e.shiftKey ? 10 : 1), arrow[1] * (e.shiftKey ? 10 : 1)), true
