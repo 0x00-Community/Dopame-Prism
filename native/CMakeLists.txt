@@ -114,6 +114,7 @@ add_library(editor_document STATIC
   src/document/kernel_persist.cpp
   src/document/kernel_read.cpp
   src/document/layer_tree.cpp
+  src/document/overflow.cpp
   src/document/path.cpp
   src/document/psd_document.cpp
   src/document/psd_layers.cpp

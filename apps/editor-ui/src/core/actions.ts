@@ -42,7 +42,18 @@ export {
 } from './actions/layers.ts'
 export { fillWith, definePattern, fillSelection } from './actions/fill.ts'
 export { patchSelection, contentAwareMove, fixRedEye, matting } from './actions/retouch.ts'
-export { trimImage, setCrop, cancelCrop, commitCrop, resizeImage, resizeCanvas, rotateImage, cropToSelection, rotateArbitrary } from './actions/image.ts'
+export {
+  trimImage,
+  setCrop,
+  cancelCrop,
+  commitCrop,
+  resizeImage,
+  resizeCanvas,
+  rotateImage,
+  cropToSelection,
+  rotateArbitrary,
+  revealAll,
+} from './actions/image.ts'
 export { addMask, deleteMask, applyMask, enableMask } from './actions/masks.ts'
 export type { MaskSource } from './actions/masks.ts'
 export {

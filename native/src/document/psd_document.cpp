@@ -386,9 +386,13 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     if (!blend_from_key(l.blend_key, layer.blend)) {
       report.degraded("layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
     }
-    if (!l.pixels.empty()) {
+    if (!l.pixels.empty() && intersect(l.pixels, IRect{0, 0, w, h}) == l.pixels) {
       write_pixels(layer.raster, l.pixels.x, l.pixels.y, l.rgba.data(), l.pixels.w, l.pixels.h,
                    static_cast<std::size_t>(l.pixels.w) * 4, pool);
+    } else if (!l.pixels.empty()) {
+      Raster full(l.pixels.w, l.pixels.h);
+      write_pixels(full, 0, 0, l.rgba.data(), l.pixels.w, l.pixels.h, static_cast<std::size_t>(l.pixels.w) * 4, pool);
+      layer.outside = scatter_content(full, l.pixels, layer.raster, pool);
     }
     if (l.pixels.w * static_cast<std::int64_t>(l.pixels.h) != l.rect.w * static_cast<std::int64_t>(l.rect.h)) {
       report.degraded("layer " + name + ": pixels outside the canvas cropped");
@@ -555,7 +559,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     }
     PsdOutLayer o;
     o.name = layer.name;
-    o.rect = intersect(layer.raster.bounds(), canvas);
+    o.rect = layer.outside ? content_bounds(layer.raster, layer.outside) : intersect(layer.raster.bounds(), canvas);
     o.visible = layer.visible;
     o.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
     o.blend_key = key_from_blend(layer.blend);
@@ -567,11 +571,18 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       o.blocks.insert(o.blocks.end(), fx.begin(), fx.end());
       ++styled_layers;
     }
-    const Raster *raster = &layer.raster;
     const IRect rect = o.rect;
-    o.rgba = [raster, rect, &pool](int y, int rows, std::uint8_t *dst, std::size_t stride) {
-      read_pixels(*raster, IRect{rect.x, rect.y + y, rect.w, rows}, dst, stride, pool);
-    };
+    if (layer.outside) {
+      auto full = std::make_shared<Raster>(gather_content(layer.raster, layer.outside, rect, pool));
+      o.rgba = [full, rect, &pool](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+        read_pixels(*full, IRect{0, y, rect.w, rows}, dst, stride, pool);
+      };
+    } else {
+      const Raster *raster = &layer.raster;
+      o.rgba = [raster, rect, &pool](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+        read_pixels(*raster, IRect{rect.x, rect.y + y, rect.w, rows}, dst, stride, pool);
+      };
+    }
     attach_mask(o, layer);
     if (layer.text) {
       report.degraded("type layer " + quoted(layer.name) + " saved as pixels");

@@ -9,6 +9,8 @@ import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat
 import { GoldenDiff } from './golden.ts'
 import { type Thumb, unionRect, runLimited, boxThumb, firstRegion } from './sessionUtil.ts'
 
+const GHOST = '::outside'
+
 
 export class DocumentClosed extends Error {
   constructor(id: string) {
@@ -117,7 +119,30 @@ export class DocumentSession {
     return { id, step }
   }
 
+  #ghosts = new Map<string, { dx: number; dy: number }>()
+
+  setGhost(layerId: string, dx: number, dy: number): void {
+    const node = this.snapshot.nodes.find((n) => n.id === layerId)
+    if (!node?.outside) return
+    const added = !this.#ghosts.has(layerId)
+    this.#ghosts.set(layerId, { dx, dy })
+    if (added) this.#pushLayers()
+    this.display.invalidate(`${layerId}${GHOST}`, this.#fullCanvas(), this.#fullCanvas())
+  }
+
+  clearGhosts(): void {
+    if (this.#ghosts.size === 0) return
+    for (const id of this.#ghosts.keys()) this.display.release(`${id}${GHOST}`)
+    this.#ghosts.clear()
+    this.#pushLayers()
+  }
+
   #readPixels(id: string, rect: Rect, level: number) {
+    if (id.endsWith(GHOST)) {
+      const layer = id.slice(0, -GHOST.length)
+      const g = this.#ghosts.get(layer) ?? { dx: 0, dy: 0 }
+      return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layer, rect, level, channel: 'outside', dx: g.dx, dy: g.dy })
+    }
     const at = id.indexOf('@')
     if (at > 0) return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: id.slice(0, at), step: Number(id.split('@')[1]), rect, level })
     const fx = parseEffectId(id)
@@ -296,6 +321,10 @@ export class DocumentSession {
 
   #pushLayers(): void {
     const program = displayProgram(this.snapshot.nodes, this.#adjusting)
+    for (const layer of this.#ghosts.keys()) {
+      const at = program.findIndex((m) => m.id === layer)
+      if (at >= 0) program.splice(at + 1, 0, { ...program[at]!, id: `${layer}${GHOST}`, mask: 0, overlay: undefined, gradient: undefined })
+    }
     const effects = new Set(program.filter((m) => parseEffectId(m.id)).map((m) => m.id))
     for (const id of this.#effects) if (!effects.has(id)) this.display.release(id)
     this.#effects = effects

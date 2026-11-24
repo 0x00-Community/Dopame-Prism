@@ -87,16 +87,34 @@ Reply Kernel::layer_read(const Json &payload) {
   const std::string channel = get_string_or(payload, "channel", "pixels");
   const LayerEffects *fx = layer.effects.get();
   const Raster *source = &layer.raster;
-  if (const EffectChannel *effect = find_effect_channel(channel)) {
-    source = fx && fx->*effect->has ? &(fx->*effect->raster) : nullptr;
-  } else if (channel != "pixels") {
-    fail(StatusCode::InvalidArgument, "channel must be pixels, shadow, stroke, fill, glow, inner, inner_glow, satin, "
-                                      "bevel_highlight or bevel_shadow");
-  }
   const int level = parse_level(payload);
   IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
   IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
   check_output_size(rect);
+  Raster ghost;
+  if (const EffectChannel *effect = find_effect_channel(channel)) {
+    source = fx && fx->*effect->has ? &(fx->*effect->raster) : nullptr;
+  } else if (channel == "outside") {
+    source = nullptr;
+    if (layer.outside) {
+      const int dx =
+          static_cast<int>(get_int_in(payload, "dx", -kMaxCanvas - kMaxOffCanvas, kMaxCanvas + kMaxOffCanvas));
+      const int dy =
+          static_cast<int>(get_int_in(payload, "dy", -kMaxCanvas - kMaxOffCanvas, kMaxCanvas + kMaxOffCanvas));
+      const IRect whole{0, 0, doc.state.width, doc.state.height};
+      const IRect want = intersect({rect.x << level, rect.y << level, rect.w << level, rect.h << level}, whole);
+      ghost = Raster(doc.state.width, doc.state.height);
+      const Overflow &o = *layer.outside;
+      for (const IRect &s : subtract_rect(overflow_bounds(o), whole)) {
+        const IRect moved = intersect({s.x + dx, s.y + dy, s.w, s.h}, want);
+        copy_pixels(o.pixels, o.frame.x + dx, o.frame.y + dy, ghost, 0, 0, moved, pool_);
+      }
+      source = &ghost;
+    }
+  } else if (channel != "pixels") {
+    fail(StatusCode::InvalidArgument, "channel must be pixels, outside, shadow, stroke, fill, glow, inner, inner_glow, "
+                                      "satin, pattern_overlay, bevel_highlight or bevel_shadow");
+  }
   Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
   if (!source) {
     std::memset(blob.bytes(), 0, blob.size);

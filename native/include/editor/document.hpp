@@ -7,6 +7,7 @@
 #include "editor/geometry.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/layer_style.hpp"
+#include "editor/overflow.hpp"
 #include "editor/path.hpp"
 #include "editor/selection.hpp"
 #include "editor/shape.hpp"
@@ -36,6 +37,7 @@ struct Layer {
   BlendMode blend = BlendMode::Normal;
   std::uint64_t generation = 0;
   Raster raster;
+  OverflowPtr outside;
   std::optional<LayerMask> mask;
   std::optional<Json> text;
   std::uint64_t text_version = 0;
@@ -158,6 +160,7 @@ std::uint64_t assign_generations(DocState &to, const Affected &affected, std::ui
 std::string smart_source_key(const std::string &id);
 std::string fill_pattern_key(const std::string &id);
 std::string style_pattern_key(const std::string &id);
+std::string outside_key(const std::string &id);
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
 std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to);
 Json selection_json(const DocState &state);

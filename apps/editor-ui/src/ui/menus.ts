@@ -118,6 +118,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
         },
         { label: 'Crop', run: actions.cropToSelection, disabled: !hasSelection },
         { label: 'Trim…', run: () => store.set({ dialog: 'trim' }), disabled: !hasDoc },
+        { label: 'Reveal All', run: actions.revealAll, disabled: !hasDoc },
         'separator',
         {
           label: 'Adjustments',

@@ -173,6 +173,9 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
             kept[fill_pattern_key(id)] = std::move(it->second);
           }
         }
+        if (auto it = r.layers.find(outside_key(id)); it != r.layers.end() && node.contains("outside")) {
+          kept[outside_key(id)] = std::move(it->second);
+        }
         if (auto it = r.layers.find(style_pattern_key(id)); it != r.layers.end() && node.contains("style")) {
           kept[style_pattern_key(id)] = std::move(it->second);
         }
@@ -344,6 +347,18 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
         auto pattern = std::make_shared<Raster>(layer.fill_layer->pattern_w, layer.fill_layer->pattern_h);
         load_tiles(fill_pattern_key(layer.id), *pattern);
         layer.fill_layer->pattern = std::move(pattern);
+      }
+    }
+    if (node.contains("outside") && node.at("outside").is_object()) {
+      const Json &f = node.at("outside");
+      auto outside = std::make_shared<Overflow>();
+      outside->frame = {f.value("x", 0), f.value("y", 0), f.value("w", 0), f.value("h", 0)};
+      if (outside->frame.w > 0 && outside->frame.h > 0) {
+        outside->pixels = Raster(outside->frame.w, outside->frame.h);
+        load_tiles(outside_key(layer.id), outside->pixels);
+        if (!outside->pixels.bounds().empty()) {
+          layer.outside = std::move(outside);
+        }
       }
     }
     if (node.contains("style") && !node.at("style").is_null()) {

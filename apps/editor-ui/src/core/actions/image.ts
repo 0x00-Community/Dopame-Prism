@@ -30,7 +30,7 @@ export function commitCrop(): void {
   const full = crop.x === 0 && crop.y === 0 && crop.w === doc.snapshot.width && crop.h === doc.snapshot.height
   if (full || crop.w < 1 || crop.h < 1) return
   store.set({ crop: null })
-  void guarded(() => doc.commit('Crop', [op('canvas.crop', '', { ...crop })])).then(() => {
+  void guarded(() => doc.commit('Crop', [op('canvas.crop', '', { ...crop, delete_cropped: store.state.cropDelete })])).then(() => {
     if (store.state.tool === 'crop' && store.doc) setCrop({ x: 0, y: 0, w: store.doc.snapshot.width, h: store.doc.snapshot.height })
   })
 }
@@ -64,6 +64,13 @@ export function rotateArbitrary(angle: number): void {
   const fill: Rgba | undefined = doc.layers[0]?.name === 'Background' ? [...store.state.bg, 255] : undefined
   const label = 'Rotate Canvas'
   void guarded(() => doc.commit(label, [op('image.rotate', '', { rotation: 'arbitrary', angle, ...(fill ? { fill } : {}) })])).then(() => fit())
+}
+
+export function revealAll(): void {
+  const doc = store.doc
+  if (!doc) return
+  const fill: Rgba | undefined = doc.layers[0]?.name === 'Background' ? [...store.state.bg, 255] : undefined
+  void guarded(() => doc.commit('Reveal All', [op('canvas.reveal_all', '', fill ? { fill } : {})])).then(() => fit())
 }
 
 export function cropToSelection(): void {

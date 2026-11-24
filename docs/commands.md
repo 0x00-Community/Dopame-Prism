@@ -49,6 +49,8 @@
 | Image ▸ Duplicate… | 复制文档 | Worker 复制整个文档（`document.duplicate`，protocol §4），页面为它开新会话、新标签，名字是 “<原名> copy” | `core/actions/documents.ts` `duplicateDocument`；`DocumentSession.duplicate` |
 | Image ▸ Apply Image… | 把源（文档 / 图层 / 通道，可反相）按混合模式与不透明度混合到当前图层；保留透明区域、蒙版 | 源是“合并”或本文档的一个图层，通道 RGB / 红 / 绿 / 蓝，反相、混合模式（图层混合模式列表）、不透明度；没有别的文档、蒙版与“保留透明区域”；Worker 预览 | `ui/dialogs/applyImage.tsx`（`image.apply`） |
 | Image ▸ Trim… | 按透明或左上 / 右下角像素颜色裁掉边缘 | Worker 的 `canvas.trim` 合成并找出与透明（或角点颜色）不同的范围，只裁勾选的边，一个事务；没有可裁的给出提示、不留历史步骤 | `TrimDialog`（`ui/dialogs/image.tsx`）；`core/actions/image.ts` `trimImage` |
+| Image ▸ Reveal All | 把画布扩大到能装下所有图层（含画布外的隐藏像素） | 同（Worker `canvas.reveal_all`），背景图层新增部分填背景色；一个历史步骤 “Reveal All” | `core/actions/image.ts` `revealAll` |
+| 裁剪工具 ▸ 删除裁剪的像素 | 勾选时删掉画布外的像素；不勾选时保留为隐藏像素 | 同（`canvas.crop` 的 `delete_cropped`，默认勾选）；Image ▸ Crop 与裁切总是删除 | 选项栏 `OptionsBar.tsx`；`store.cropDelete` |
 | Image ▸ Image Rotation | 整个画布旋转 / 翻转 | 无损（protocol §5.19） | `rotateImage` |
 | Image ▸ Crop | 裁到选区 | 画布裁到选区边界 | `cropToSelection` |
 | Image ▸ Adjustments ▸ HDR Toning… | 局部适应：边缘光（半径、强度）、色调和细节（灰度系数、曝光、细节）、高级（阴影、高光、自然饱和度、饱和度）、色调曲线；其他方法 | 只有“局部适应”，没有色调曲线与其他三种方法；对数亮度的基础 / 细节分解（protocol §5.11）；它是滤镜种类，所以对智能对象会成为智能滤镜；Worker 预览 | `HdrToningDialog`（`tone.tsx`） |

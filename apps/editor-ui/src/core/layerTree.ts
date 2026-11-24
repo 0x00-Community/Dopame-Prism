@@ -21,6 +21,8 @@ export function isInside(nodes: readonly LayerNode[], id: string, ancestor: stri
   return false
 }
 
+export const contentBounds = (n: LayerNode): Rect => n.content_bounds ?? n.bounds
+
 export function pixelSubtree(nodes: readonly LayerNode[], id: string): string[] {
   const node = nodes.find((n) => n.id === id)
   if (!node) return []

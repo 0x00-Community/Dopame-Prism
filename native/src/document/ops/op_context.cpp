@@ -276,8 +276,10 @@ std::size_t insert_index(OpContext &c, const Json &args) {
 
 void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_t dy) {
   Layer &layer = c.state.layers[idx];
-  dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.state.width), c.state.width);
-  dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.state.height), c.state.height);
+  dx = std::clamp<std::int64_t>(dx, -static_cast<std::int64_t>(c.state.width) - kMaxOffCanvas,
+                                c.state.width + kMaxOffCanvas);
+  dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.state.height) - kMaxOffCanvas,
+                                c.state.height + kMaxOffCanvas);
   if (dx == 0 && dy == 0) {
     add_rect(c, layer.id, {});
     return;
@@ -322,16 +324,18 @@ void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_
     }
   }
   IRect before = layer.raster.bounds();
-  if (before.empty() || layer.fill_layer) {
+  if (content_bounds(layer.raster, layer.outside).empty() || layer.fill_layer) {
     if (!moved_mask) {
       add_rect(c, layer.id, {});
     }
     return;
   }
-  layer.raster = translate_raster(layer.raster, static_cast<int>(dx), static_cast<int>(dy), c.pool);
-  IRect moved = intersect({before.x + static_cast<int>(dx), before.y + static_cast<int>(dy), before.w, before.h},
-                          canvas_of(c.state));
-  add_rect(c, layer.id, unite(before, moved));
+  const Raster old = layer.raster;
+  const bool far = std::llabs(dx) >= c.state.width || std::llabs(dy) >= c.state.height;
+  layer.raster = far ? Raster(c.state.width, c.state.height)
+                     : translate_raster(old, static_cast<int>(dx), static_cast<int>(dy), c.pool);
+  layer.outside = relayout(old, layer.outside, layer.raster, static_cast<int>(dx), static_cast<int>(dy), c.pool);
+  add_rect(c, layer.id, unite(before, layer.raster.bounds()));
 }
 
 std::vector<CompositeLayer> composite_layers(const DocState &state) { return composite_program(state); }

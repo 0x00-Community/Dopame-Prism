@@ -66,6 +66,8 @@ export interface LayerNode {
   readonly blend_mode: BlendMode | 'pass-through'
   readonly generation: number
   readonly bounds: Rect
+  readonly content_bounds?: Rect
+  readonly outside?: Rect
   readonly mask?: { readonly enabled: boolean; readonly default: number; readonly generation: number; readonly stored?: Rect }
   readonly text?: TextSpec
   readonly fill?: number

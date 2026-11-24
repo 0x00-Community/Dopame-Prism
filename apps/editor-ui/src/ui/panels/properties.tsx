@@ -7,6 +7,7 @@ import type { Adjustment, FillLayerWire, LayerNode, Rgb3 } from '../../core/type
 import { patternThumb } from '../../core/patterns.ts'
 import { Check, Dropdown, Icon, ImageCanvas, Panel } from '../widgets.tsx'
 import { GradientField } from '../gradientField.tsx'
+import { contentBounds } from '../../core/layerTree.ts'
 
 
 const SHAPE_ICONS = { ellipse: 'ellipseShape', rounded_rect: 'roundRectShape', rect: 'rectShape', polygon: 'polygonShape', line: 'lineShape' } as const
@@ -275,6 +276,7 @@ export function PropertiesPanel() {
     const page = <AdjustmentProperties key={`${layer.id}:${JSON.stringify(layer.adjustment)}`} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
   }
+  const box = layer ? contentBounds(layer) : { x: 0, y: 0, w: 0, h: 0 }
   const page = (
     <>
       {!doc ? (
@@ -287,13 +289,13 @@ export function PropertiesPanel() {
           </div>
           <div className="props-grid">
             <span>W</span>
-            <span>{layer && layer.bounds.w > 0 ? layer.bounds.w : doc.snapshot.width} px</span>
+            <span>{layer && box.w > 0 ? box.w : doc.snapshot.width} px</span>
             <span>H</span>
-            <span>{layer && layer.bounds.h > 0 ? layer.bounds.h : doc.snapshot.height} px</span>
+            <span>{layer && box.h > 0 ? box.h : doc.snapshot.height} px</span>
             <span>X</span>
-            <span>{layer ? layer.bounds.x : 0} px</span>
+            <span>{layer ? box.x : 0} px</span>
             <span>Y</span>
-            <span>{layer ? layer.bounds.y : 0} px</span>
+            <span>{layer ? box.y : 0} px</span>
           </div>
           <div className="props-sub">
             Canvas {doc.snapshot.width} × {doc.snapshot.height} · RGB/8 · {doc.snapshot.color?.profile?.name ?? doc.snapshot.working_color_space}

@@ -2,6 +2,7 @@
 
 #include "editor/endian.hpp"
 #include "editor/memory.hpp"
+#include "editor/overflow.hpp"
 #include "editor/status.hpp"
 #include "editor/thread_pool.hpp"
 #include "editor/zlib_stream.hpp"
@@ -299,11 +300,11 @@ void parse_layers(Reader &r, std::size_t end, PsdDocument &doc, ThreadPool &pool
     const IRect area = ref.id == -2 ? rec.layer.mask.rect : rec.layer.rect;
     planes[j] = decode_channel(r.at(ref.offset), ref.length, area.w, area.h, doc.depth, wide);
   });
-  const IRect canvas{0, 0, doc.width, doc.height};
+  const IRect reach{-kMaxOffCanvas, -kMaxOffCanvas, doc.width + 2 * kMaxOffCanvas, doc.height + 2 * kMaxOffCanvas};
   std::size_t j = 0;
   for (Record &rec : records) {
     PsdLayer &layer = rec.layer;
-    layer.pixels = intersect(layer.rect, canvas);
+    layer.pixels = intersect(layer.rect, reach);
     const std::size_t pixels = static_cast<std::size_t>(layer.pixels.w) * static_cast<std::size_t>(layer.pixels.h);
     layer.rgba.assign(pixels * 4, 0);
     bool has_alpha = false;

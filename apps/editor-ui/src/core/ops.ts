@@ -137,7 +137,8 @@ export interface OpArgs {
     | { readonly asset_id: string }
   )
   'canvas.resize': { readonly width: number; readonly height: number; readonly anchor: readonly [number, number]; readonly fill?: Rgba }
-  'canvas.crop': Rect
+  'canvas.crop': Rect & { readonly delete_cropped?: boolean }
+  'canvas.reveal_all': { readonly fill?: Rgba }
   'canvas.trim': {
     readonly based_on: 'transparent' | 'top_left' | 'bottom_right'
     readonly top: boolean
@@ -430,6 +431,7 @@ const OP_TABLE: Record<OpName, true> = {
   'image.place': true,
   'canvas.resize': true,
   'canvas.crop': true,
+  'canvas.reveal_all': true,
   'canvas.trim': true,
   'image.resize': true,
   'selection.set': true,

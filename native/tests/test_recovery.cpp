@@ -733,3 +733,106 @@ TEST(pattern_overlay_style_tiles_reuses_and_survives_recovery) {
   REQUIRE(rec.ok());
   CHECK(channel(second, rec.result()["document_id"]) == px);
 }
+
+TEST(layers_keep_pixels_outside_the_canvas) {
+  Env env;
+  Json snap = env.create(64, 32, Json::array({0, 0, 0, 0}));
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  REQUIRE(commit(Json::array({{{"op", "layer.create"}, {"args", {{"name", "Block"}}}}})).ok());
+  const std::string layer = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(
+      commit(Json::array(
+                 {{{"op", "fill.apply"},
+                   {"target_id", layer},
+                   {"args", {{"color", {255, 0, 0, 255}}, {"rect", {{"x", 40}, {"y", 8}, {"w", 16}, {"h", 16}}}}}}}))
+          .ok());
+  const auto original = env.read_layer(doc, layer);
+  auto move = [&](int dx, int dy) {
+    return commit(Json::array({{{"op", "layer.translate"}, {"target_id", layer}, {"args", {{"dx", dx}, {"dy", dy}}}}}));
+  };
+  auto node = [&]() { return env.snapshot(doc)["nodes"][1]; };
+  auto red_at = [&](int x, int y) {
+    const auto px = env.read_layer(doc, layer);
+    const int w = env.snapshot(doc)["width"];
+    return px[(static_cast<std::size_t>(y) * w + x) * 4] == 255 &&
+           px[(static_cast<std::size_t>(y) * w + x) * 4 + 3] == 255;
+  };
+  REQUIRE(move(40, 0).ok());
+  CHECK(node()["bounds"]["w"].get<int>() == 0);
+  CHECK_EQ(node()["content_bounds"]["x"].get<int>(), 80);
+  CHECK_EQ(node()["content_bounds"]["w"].get<int>(), 16);
+  Call ghost = env.call("layer.read",
+                        {{"document_id", doc}, {"layer_id", layer}, {"channel", "outside"}, {"dx", -40}, {"dy", 0}});
+  REQUIRE(ghost.ok());
+  CHECK(std::vector<std::uint8_t>(ghost.binary.bytes(), ghost.binary.bytes() + ghost.binary.size) == original);
+  REQUIRE(move(-40, 0).ok());
+  CHECK(env.read_layer(doc, layer) == original);
+  CHECK(!node().contains("outside"));
+  REQUIRE(move(16, 0).ok());
+  CHECK(red_at(63, 10));
+  CHECK_EQ(node()["content_bounds"]["w"].get<int>(), 16);
+  REQUIRE(move(-16, 0).ok());
+  CHECK(env.read_layer(doc, layer) == original);
+  REQUIRE(move(40, 0).ok());
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
+  ++rev;
+  CHECK(env.read_layer(doc, layer) == original);
+  REQUIRE(move(40, 0).ok());
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["nodes"][1]["content_bounds"]["x"].get<int>(), 80);
+  REQUIRE(commit(Json::array({{{"op", "canvas.resize"},
+                               {"target_id", ""},
+                               {"args", {{"width", 128}, {"height", 32}, {"anchor", {0, 0}}}}}}))
+              .ok());
+  CHECK(red_at(88, 16));
+  CHECK(!node().contains("outside"));
+  REQUIRE(commit(Json::array({{{"op", "canvas.crop"},
+                               {"target_id", ""},
+                               {"args", {{"x", 0}, {"y", 0}, {"w", 64}, {"h", 32}, {"delete_cropped", false}}}}}))
+              .ok());
+  CHECK_EQ(node()["content_bounds"]["x"].get<int>(), 80);
+  REQUIRE(commit(Json::array({{{"op", "image.rotate"}, {"target_id", ""}, {"args", {{"rotation", "180"}}}}})).ok());
+  CHECK_EQ(node()["content_bounds"]["x"].get<int>(), -32);
+  CHECK_EQ(node()["content_bounds"]["y"].get<int>(), 8);
+  REQUIRE(move(48, 0).ok());
+  CHECK(red_at(16, 8));
+  CHECK(red_at(31, 23));
+  Call grown = commit(Json::array({{{"op", "layer.transform"},
+                                    {"target_id", layer},
+                                    {"args", {{"matrix", {4, 0, 0, 4, 0, 0}}, {"resample", "nearest"}}}}}));
+  REQUIRE(grown.ok());
+  CHECK_EQ(node()["content_bounds"]["x"].get<int>(), 64);
+  REQUIRE(commit(Json::array({{{"op", "layer.transform"},
+                               {"target_id", layer},
+                               {"args", {{"matrix", {0.25, 0, 0, 0.25, 0, 0}}, {"resample", "nearest"}}}}}))
+              .ok());
+  CHECK(red_at(20, 12));
+  CHECK(red_at(27, 19));
+  REQUIRE(move(48, 0).ok());
+  REQUIRE(
+      commit(Json::array(
+                 {{{"op", "canvas.crop"}, {"target_id", ""}, {"args", {{"x", 0}, {"y", 0}, {"w", 32}, {"h", 32}}}}}))
+          .ok());
+  CHECK(!node().contains("outside"));
+  REQUIRE(commit(Json::array(
+                     {{{"op", "fill.apply"},
+                       {"target_id", layer},
+                       {"args", {{"color", {255, 0, 0, 255}}, {"rect", {{"x", 8}, {"y", 8}, {"w", 16}, {"h", 16}}}}}}}))
+              .ok());
+  REQUIRE(move(-16, 20).ok());
+  REQUIRE(commit(Json::array({{{"op", "canvas.reveal_all"}, {"target_id", ""}, {"args", Json::object()}}})).ok());
+  const Json revealed = env.snapshot(doc);
+  CHECK_EQ(revealed["width"].get<int>(), 40);
+  CHECK(revealed["height"].get<int>() > 32);
+  CHECK(!node().contains("outside"));
+}

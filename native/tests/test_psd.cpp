@@ -355,7 +355,10 @@ TEST(psd_import_maps_groups_and_reports_unsupported_content) {
     CHECK(state.layers.back().clipped); // "Clipped" keeps its clipping mask
     CHECK_EQ(state.layers.back().name, std::string("Clipped"));
     CHECK(mentions(report["degraded"], "blend mode 'vLit' replaced by Normal"));
-    CHECK(mentions(report["degraded"], "pixels outside the canvas cropped"));
+    CHECK(!mentions(report["degraded"], "pixels outside the canvas cropped"));
+    REQUIRE(state.layers.back().outside != nullptr);
+    const IRect kept = content_bounds(state.layers.back().raster, state.layers.back().outside);
+    CHECK(kept.x == -2 && kept.y == -1 && kept.w == 4 && kept.h == 3);
     CHECK_EQ(mentions(report["degraded"], "16-bit channels converted to 8-bit"), depth == 16);
   }
 }
@@ -425,4 +428,45 @@ TEST(psd_flat_file_uses_the_rle_composite) {
   const std::uint8_t *px = state.layers[0].raster.pixel(4, 2);
   REQUIRE(px != nullptr);
   CHECK(px[0] == 12 && px[1] == 22 && px[2] == 32 && px[3] == 255);
+}
+
+TEST(psd_keeps_layer_pixels_outside_the_canvas) {
+  Env env;
+  Json snap = env.create(32, 32, Json::array({0, 0, 0, 0}));
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](const std::string &id, Json ops) {
+    Call c = env.commit(id, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  REQUIRE(commit(doc, Json::array({{{"op", "layer.create"}, {"args", {{"name", "Block"}}}}})).ok());
+  const std::string layer = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(
+      commit(doc, Json::array(
+                      {{{"op", "fill.apply"},
+                        {"target_id", layer},
+                        {"args", {{"color", {0, 0, 255, 255}}, {"rect", {{"x", 20}, {"y", 4}, {"w", 8}, {"h", 8}}}}}}}))
+          .ok());
+  const Bytes original = env.read_layer(doc, layer);
+  REQUIRE(
+      commit(doc, Json::array({{{"op", "layer.translate"}, {"target_id", layer}, {"args", {{"dx", 20}, {"dy", 0}}}}}))
+          .ok());
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  Bytes file = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  Call opened = env.call("document.open", {{"asset_id", upload(env, file)}});
+  REQUIRE(opened.ok());
+  const Json node = opened.result()["nodes"][1];
+  CHECK_EQ(node["content_bounds"]["x"].get<int>(), 40);
+  CHECK(!mentions(opened.result()["import_report"]["degraded"], "cropped"));
+  const std::string doc2 = opened.result()["document_id"];
+  rev = opened.result()["revision"];
+  REQUIRE(
+      commit(doc2,
+             Json::array({{{"op", "layer.translate"}, {"target_id", node["id"]}, {"args", {{"dx", -20}, {"dy", 0}}}}}))
+          .ok());
+  CHECK(env.read_layer(doc2, node["id"]) == original);
 }

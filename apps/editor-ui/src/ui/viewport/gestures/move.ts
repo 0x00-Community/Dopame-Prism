@@ -1,5 +1,5 @@
 import * as actions from '../../../core/actions.ts'
-import { carriedIds } from '../../../core/layerTree.ts'
+import { carriedIds, contentBounds } from '../../../core/layerTree.ts'
 import { moveGuide, snapShift, type guideAt } from '../../../core/guides.ts'
 import { store } from '../../../core/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
@@ -56,7 +56,10 @@ export function moveLayers(ctx: GestureContext): Gesture {
   let dx = 0
   let dy = 0
   const moving = d.selectedTop
-  const movingBounds = moving.map((id) => d.layers.find((n) => n.id === id)?.bounds).filter((b): b is NonNullable<typeof b> => !!b && b.w > 0 && b.h > 0)
+  const movingBounds = moving
+    .map((id) => d.layers.find((l) => l.id === id))
+    .map((n) => (n ? contentBounds(n) : undefined))
+    .filter((b): b is NonNullable<typeof b> => !!b && b.w > 0 && b.h > 0)
   const mb = movingBounds.length
     ? (() => {
         const x = Math.min(...movingBounds.map((b) => b.x))
@@ -65,8 +68,11 @@ export function moveLayers(ctx: GestureContext): Gesture {
       })()
     : null
   const carried = carriedIds(d.layers, moving)
+  const hidden = carried.filter((id) => d.layers.find((n) => n.id === id)?.outside)
   const offset = (x: number, y: number) => {
     for (const id of carried) d.display.setOffset(id, x, y)
+    if (x === 0 && y === 0) d.clearGhosts()
+    else for (const id of hidden) d.setGhost(id, x, y)
   }
   return {
     move: (ev) => {

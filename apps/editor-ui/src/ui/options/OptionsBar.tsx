@@ -30,6 +30,7 @@ export function OptionsBar() {
   const gradient = useApp((s) => s.gradient)
   const select = useApp((s) => s.select)
   const crop = useApp((s) => s.crop)
+  const cropDelete = useApp((s) => s.cropDelete)
   const wand = useApp((s) => s.wand)
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)
@@ -519,7 +520,7 @@ export function OptionsBar() {
           </Field>
           <span className="field-static">{crop ? `${crop.w} × ${crop.h} px` : ''}</span>
           <span className="options-divider" />
-          <Check label="Delete Cropped Pixels" checked disabled />
+          <Check label="Delete Cropped Pixels" checked={cropDelete} onChange={(v) => store.set({ cropDelete: v })} />
           <span className="grow" />
           <button className="small" title="Cancel the current crop (Esc)" onPointerUp={() => actions.cancelCrop()}>
             <Icon name="x" size={13} />

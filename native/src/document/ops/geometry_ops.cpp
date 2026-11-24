@@ -113,6 +113,26 @@ void install_rasters(OpContext &c, std::vector<Raster> rasters, std::vector<Mask
   }
 }
 
+std::vector<Raster> snapshot_rasters(const DocState &state) {
+  std::vector<Raster> out;
+  out.reserve(state.layers.size());
+  for (const Layer &l : state.layers) {
+    out.push_back(l.raster);
+  }
+  return out;
+}
+
+void relayout_all(OpContext &c, const std::vector<Raster> &old, int dx, int dy, bool keep) {
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    Layer &l = c.state.layers[i];
+    if (!keep || l.fill_layer) {
+      l.outside = nullptr;
+      continue;
+    }
+    l.outside = relayout(old[i], l.outside, l.raster, dx, dy, c.pool);
+  }
+}
+
 template <typename Remap> void remap_channels(OpContext &c, const SelectionPtr &selection, Remap remap) {
   for (AlphaChannel &ch : c.state.channels) {
     ch.mask.grid = remap(*ch.mask.grid, ch.mask.value);
@@ -123,6 +143,30 @@ template <typename Remap> void remap_channels(OpContext &c, const SelectionPtr &
     c.state.selection = moved->empty() ? nullptr : moved;
   }
   c.state.last_selection = nullptr;
+}
+
+void resize_canvas_to(OpContext &c, int width, int height, int dx, int dy, const Rgba8 *fill) {
+  std::vector<Raster> out = resize_canvas(layer_rasters(c.state), width, height, dx, dy, fill, c.pool);
+  std::vector<MaskPtr> masks(c.state.layers.size());
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    if (const auto &m = c.state.layers[i].mask) {
+      masks[i] = shift_mask(*m->grid, m->value, width, height, dx, dy, c.pool);
+    }
+  }
+  const SelectionPtr selection = c.state.selection;
+  const std::vector<Raster> old = snapshot_rasters(c.state);
+  install_rasters(c, std::move(out), std::move(masks), width, height);
+  relayout_all(c, old, dx, dy, true);
+  shift_anchors(c, dx, dy);
+  {
+    Projective t;
+    t.m[2] = dx;
+    t.m[5] = dy;
+    remap_smart(c, t);
+  }
+  remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
+    return shift_mask(grid, value, width, height, dx, dy, c.pool);
+  });
 }
 
 void op_canvas_resize(OpContext &c, const Json &args) {
@@ -145,26 +189,26 @@ void op_canvas_resize(OpContext &c, const Json &args) {
   }
   int dx = anchor_offset(width, c.state.width, ax);
   int dy = anchor_offset(height, c.state.height, ay);
-  std::vector<Raster> out =
-      resize_canvas(layer_rasters(c.state), width, height, dx, dy, has_fill ? &fill : nullptr, c.pool);
-  std::vector<MaskPtr> masks(c.state.layers.size());
-  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
-    if (const auto &m = c.state.layers[i].mask) {
-      masks[i] = shift_mask(*m->grid, m->value, width, height, dx, dy, c.pool);
+  resize_canvas_to(c, width, height, dx, dy, has_fill ? &fill : nullptr);
+}
+
+void op_canvas_reveal_all(OpContext &c, const Json &args) {
+  IRect all{0, 0, c.state.width, c.state.height};
+  for (const Layer &l : c.state.layers) {
+    if (!l.fill_layer) {
+      all = unite(all, content_bounds(l.raster, l.outside));
     }
   }
-  const SelectionPtr selection = c.state.selection;
-  install_rasters(c, std::move(out), std::move(masks), width, height);
-  shift_anchors(c, dx, dy);
-  {
-    Projective t;
-    t.m[2] = dx;
-    t.m[5] = dy;
-    remap_smart(c, t);
+  if (all == IRect{0, 0, c.state.width, c.state.height}) {
+    c.warnings.push_back(c.prefix + "nothing is outside the canvas");
+    return;
   }
-  remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
-    return shift_mask(grid, value, width, height, dx, dy, c.pool);
-  });
+  if (all.w > kMaxCanvas || all.h > kMaxCanvas) {
+    fail(StatusCode::OutOfBudget, "revealing everything would exceed " + std::to_string(kMaxCanvas) + " pixels");
+  }
+  const bool has_fill = has_field(args, "fill") && !args["fill"].is_null();
+  const Rgba8 fill = has_fill ? parse_color(args["fill"], 4, "fill") : Rgba8{};
+  resize_canvas_to(c, all.w, all.h, -all.x, -all.y, has_fill ? &fill : nullptr);
 }
 
 void op_canvas_crop(OpContext &c, const Json &args);
@@ -239,7 +283,9 @@ void op_canvas_crop(OpContext &c, const Json &args) {
     }
   }
   const SelectionPtr selection = c.state.selection;
+  const std::vector<Raster> old = snapshot_rasters(c.state);
   install_rasters(c, std::move(out), std::move(masks), width, height);
+  relayout_all(c, old, dx, dy, !get_bool_or(args, "delete_cropped", true));
   shift_anchors(c, dx, dy);
   {
     Projective t;
@@ -285,6 +331,11 @@ void op_image_resize(OpContext &c, const Json &args) {
   }
   const SelectionPtr selection = c.state.selection;
   install_rasters(c, std::move(out), std::move(masks), width, height);
+  for (Layer &l : c.state.layers) {
+    if (l.outside) {
+      l.outside = l.fill_layer ? nullptr : resample_overflow(*l.outside, sx, sy, mode, c.pool);
+    }
+  }
   remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
     return resample_mask(grid, value, width, height, mode, c.pool);
   });
@@ -338,9 +389,15 @@ void op_image_rotate_arbitrary(OpContext &c, const Json &args) {
   std::vector<Raster> out;
   out.reserve(c.state.layers.size());
   std::vector<MaskPtr> masks(c.state.layers.size());
+  std::vector<OverflowPtr> outside(c.state.layers.size());
   for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
     const Layer &l = c.state.layers[i];
-    Raster r = transform_raster(l.raster, m, Resample::Bicubic, c.pool, width, height);
+    Raster r = l.raster;
+    outside[i] = l.outside;
+    if (!l.outside ||
+        !transform_with_overflow(r, outside[i], from_affine(m), true, Resample::Bicubic, c.pool, width, height)) {
+      r = transform_raster(l.raster, m, Resample::Bicubic, c.pool, width, height);
+    }
     if (i == 0 && has_fill && !l.group) {
       const IRect canvas{0, 0, width, height};
       const std::size_t stride = static_cast<std::size_t>(width) * 4;
@@ -369,6 +426,9 @@ void op_image_rotate_arbitrary(OpContext &c, const Json &args) {
   }
   const SelectionPtr selection = c.state.selection;
   install_rasters(c, std::move(out), std::move(masks), width, height);
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    c.state.layers[i].outside = c.state.layers[i].fill_layer ? nullptr : outside[i];
+  }
   remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
     return transform_mask(grid, value, m, Resample::Bicubic, c.pool);
   });
@@ -412,6 +472,24 @@ void op_image_rotate(OpContext &c, const Json &args) {
   }
   const SelectionPtr selection = c.state.selection;
   install_rasters(c, std::move(out), std::move(masks), width, height);
+  for (Layer &l : c.state.layers) {
+    if (!l.outside) {
+      continue;
+    }
+    if (l.fill_layer) {
+      l.outside = nullptr;
+      continue;
+    }
+    double ax = 0, ay = 0, bx = 0, by = 0;
+    rotate_point(r, w, h, l.outside->frame.x, l.outside->frame.y, ax, ay);
+    rotate_point(r, w, h, l.outside->frame.right(), l.outside->frame.bottom(), bx, by);
+    auto turned = std::make_shared<Overflow>();
+    turned->frame = {static_cast<int>(std::lround(std::min(ax, bx))), static_cast<int>(std::lround(std::min(ay, by))),
+                     static_cast<int>(std::lround(std::fabs(bx - ax))),
+                     static_cast<int>(std::lround(std::fabs(by - ay)))};
+    turned->pixels = rotate_raster(l.outside->pixels, r, c.pool);
+    l.outside = std::move(turned);
+  }
   remap_channels(c, selection,
                  [&](const Mask &grid, std::uint8_t value) { return rotate_mask(grid, value, r, c.pool); });
   map_paths(c, [&](double x, double y, double &ox, double &oy) { rotate_point(r, w, h, x, y, ox, oy); });
@@ -581,13 +659,15 @@ void transform_projective(OpContext &c, std::size_t idx, const Json &args) {
     mask_changed = true;
   }
   IRect before = layer.raster.bounds();
-  if (before.empty()) {
+  if (content_bounds(layer.raster, layer.outside).empty()) {
     if (!mask_changed) {
       add_rect(c, layer.id, {});
     }
     return;
   }
-  layer.raster = transform_raster_projective(layer.raster, h, mode, c.pool);
+  if (!transform_with_overflow(layer.raster, layer.outside, h, false, mode, c.pool)) {
+    layer.raster = transform_raster_projective(layer.raster, h, mode, c.pool);
+  }
   add_rect(c, layer.id, unite(before, layer.raster.bounds()));
 }
 
@@ -686,13 +766,15 @@ void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
     }
   }
   IRect before = layer.raster.bounds();
-  if (before.empty()) {
+  if (content_bounds(layer.raster, layer.outside).empty()) {
     if (!mask_changed) {
       add_rect(c, layer.id, {});
     }
     return;
   }
-  layer.raster = transform_raster(layer.raster, m, mode, c.pool);
+  if (!transform_with_overflow(layer.raster, layer.outside, from_affine(m), true, mode, c.pool)) {
+    layer.raster = transform_raster(layer.raster, m, mode, c.pool);
+  }
   add_rect(c, layer.id, unite(before, layer.raster.bounds()));
 }
 
@@ -768,6 +850,8 @@ void add_geometry_ops(OpTable &table) {
           {"canvas.crop", [](OpContext &c, const Json &, const Json &args) { op_canvas_crop(c, args); }, false},
           {"canvas.trim", [](OpContext &c, const Json &, const Json &args) { op_canvas_trim(c, args); }, false},
           {"canvas.resize", [](OpContext &c, const Json &, const Json &args) { op_canvas_resize(c, args); }, false},
+          {"canvas.reveal_all", [](OpContext &c, const Json &, const Json &args) { op_canvas_reveal_all(c, args); },
+           false},
           {"image.resize", [](OpContext &c, const Json &, const Json &args) { op_image_resize(c, args); }, false},
           {"image.rotate", [](OpContext &c, const Json &, const Json &args) { op_image_rotate(c, args); }, false},
           {"layer.transform", op_layer_transform, false},

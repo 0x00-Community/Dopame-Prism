@@ -1,7 +1,7 @@
 import { intersect } from '../rect.ts'
 import { corners, forward, invert, type Affine, type TransformParts } from '../../tools/affine.ts'
 import { displayInverse, homography, isAffine, rectQuad, toAffine, type Homography, type Quad, type QuadMode } from '../../tools/projective.ts'
-import { carriedIds, ownsPixels } from '../layerTree.ts'
+import { carriedIds, contentBounds, ownsPixels } from '../layerTree.ts'
 import type { DocumentSession } from '../session.ts'
 import { store } from '../store.ts'
 import { op } from '../ops.ts'
@@ -15,7 +15,7 @@ export function transformPreset(kind: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'fli
   const refuse: LockName[] = doc.selection ? ['pixels', 'position', 'transparent'] : ['position']
   const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse } })
   if (!layer || !ownsPixels(layer)) return
-  const b = doc.selection && !layer.shape ? intersect(doc.selection, layer.bounds) : layer.bounds
+  const b = doc.selection && !layer.shape ? intersect(doc.selection, layer.bounds) : contentBounds(layer)
   if (b.w <= 0 || b.h <= 0) return
   const sx = 2 * b.x + b.w
   const sy = 2 * b.y + b.h
@@ -41,12 +41,13 @@ export function beginTransform(): void {
     store.set({ status: 'Could not transform it because the target layer is an adjustment layer.' })
     return
   }
-  if (layer.bounds.w <= 0 || layer.bounds.h <= 0) {
+  const whole = contentBounds(layer)
+  if (whole.w <= 0 || whole.h <= 0) {
     store.set({ status: 'Could not use Free Transform because the layer is empty.' })
     return
   }
   const sel = doc.selection && !layer.shape ? doc.selection : null
-  const bounds = sel ? intersect(sel, layer.bounds) : { ...layer.bounds }
+  const bounds = sel ? intersect(sel, layer.bounds) : { ...whole }
   if (bounds.w <= 0 || bounds.h <= 0) {
     store.set({ status: 'Could not complete the Free Transform command because the selected area is empty.' })
     return

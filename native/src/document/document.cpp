@@ -310,6 +310,8 @@ std::string fill_pattern_key(const std::string &id) { return id + "~pat"; }
 
 std::string style_pattern_key(const std::string &id) { return id + "~spat"; }
 
+std::string outside_key(const std::string &id) { return id + "~out"; }
+
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected) {
   std::vector<TileChange> out;
   for (const Layer &l : to.layers) {
@@ -344,6 +346,21 @@ std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, 
       for (int tx = 0; tx < p.tiles_x(); ++tx) {
         if (p.tile(tx, ty)) {
           out.push_back({style_pattern_key(l.id), tx, ty, p.tile(tx, ty)});
+        }
+      }
+    }
+  }
+  for (const Layer &l : to.layers) {
+    const int prev = find_layer(from, l.id);
+    const Overflow *was = prev >= 0 ? from.layers[static_cast<std::size_t>(prev)].outside.get() : nullptr;
+    if (!l.outside || l.outside.get() == was) {
+      continue;
+    }
+    const Raster &p = l.outside->pixels;
+    for (int ty = 0; ty < p.tiles_y(); ++ty) {
+      for (int tx = 0; tx < p.tiles_x(); ++tx) {
+        if (p.tile(tx, ty) || was) {
+          out.push_back({outside_key(l.id), tx, ty, p.tile(tx, ty)});
         }
       }
     }
@@ -474,6 +491,10 @@ Json layer_json(const DocState &state, std::size_t i) {
   }
   if (layer.fill_layer) {
     out["fill_layer"] = fill_layer_json(*layer.fill_layer);
+  }
+  if (layer.outside) {
+    out["outside"] = rect_json(layer.outside->frame);
+    out["content_bounds"] = rect_json(content_bounds(layer.raster, layer.outside));
   }
   if (layer.smart) {
     Json filters = Json::array();
