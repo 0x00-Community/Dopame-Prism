@@ -57,7 +57,16 @@ export {
   rotateArbitrary,
   revealAll,
 } from './actions/image.ts'
-export { addMask, deleteMask, applyMask, enableMask } from './actions/masks.ts'
+export {
+  addMask,
+  deleteMask,
+  applyMask,
+  enableMask,
+  selectionFromMask,
+  invertMask,
+  previewMaskProperties,
+  commitMaskProperties,
+} from './actions/masks.ts'
 export type { MaskSource } from './actions/masks.ts'
 export {
   moveSelectedPixels,

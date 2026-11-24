@@ -28,6 +28,10 @@ export function deleteLayer(id?: string): void {
   if (!doc || doc.layers.length <= 1) return
   const ids = id ? [id] : doc.selectedTop
   if (ids.length === 0) return
+  if (!id && doc.maskTarget && doc.activeLayer?.mask) {
+    store.set({ dialog: 'maskRemove' })
+    return
+  }
   recordStep(ids.length > 1 ? 'Delete Layers' : 'Delete Layer', { kind: 'layer', command: 'delete' })
   void guarded(() => doc.commit(ids.length > 1 ? 'Delete Layers' : 'Delete Layer', ids.map((l) => op('layer.delete', l, {}))))
 }

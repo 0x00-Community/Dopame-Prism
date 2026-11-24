@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace editor {
@@ -15,11 +16,33 @@ namespace editor {
 class ThreadPool;
 
 struct LayerMask {
+  LayerMask() = default;
+  LayerMask(MaskPtr g, std::uint8_t v, bool e, std::uint64_t gen)
+      : grid(std::move(g)), value(v), enabled(e), generation(gen) {}
+
   MaskPtr grid;
   std::uint8_t value = 255;
   bool enabled = true;
   std::uint64_t generation = 0;
+  double density = 1.0;
+  double feather = 0.0;
+  MaskPtr shown;
+  std::uint8_t shown_value = 255;
+  MaskPtr shown_from;
+  double shown_density = 1.0;
+  double shown_feather = 0.0;
 };
+
+inline const Mask *display_grid(const LayerMask &m) { return m.shown ? m.shown.get() : m.grid.get(); }
+inline std::uint8_t display_value(const LayerMask &m) { return m.shown ? m.shown_value : m.value; }
+inline LayerMask display_view(const LayerMask &m) {
+  LayerMask view;
+  view.grid = m.shown ? m.shown : m.grid;
+  view.value = display_value(m);
+  view.enabled = m.enabled;
+  return view;
+}
+void refresh_mask_display(LayerMask &mask, int width, int height, ThreadPool &pool);
 
 enum class MaskSource : std::uint8_t { RevealAll, HideAll, Selection, SelectionInverse };
 

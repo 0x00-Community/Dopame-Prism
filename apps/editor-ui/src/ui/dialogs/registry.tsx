@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import type { AppState } from '../../core/store.ts'
 import { AboutDialog, NewDocumentDialog } from '../chrome.tsx'
 import { LayerStyleDialog } from '../layerStyle.tsx'
+import { MaskRemoveDialog } from './maskRemove.tsx'
 import { NewActionDialog } from '../actionsPanel.tsx'
 import { AssignProfileDialog, ConvertProfileDialog, ProfileMismatchDialog } from './profiles.tsx'
 import { SelectAndMaskDialog } from './selection.tsx'
@@ -142,6 +143,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   lensCorrection: LensCorrectionDialog,
   radialBlur: RadialBlurDialog,
   lensBlur: LensBlurDialog,
+  maskRemove: MaskRemoveDialog,
   focusArea: FocusAreaDialog,
   colorLookup: ColorLookupDialog,
   smartBlur: SmartBlurDialog,

@@ -9,7 +9,7 @@ import { chooseTool } from '../toolDefs.ts'
 import { Dropdown, Icon, Panel, PopSlider } from '../widgets.tsx'
 import { PathsPage } from './paths.tsx'
 import { ChannelsPage } from './channels.tsx'
-import { LayerMenu, PopupMenu } from './menu.tsx'
+import { LayerMenu, MaskMenu, PopupMenu } from './menu.tsx'
 import { LayerThumb } from './thumb.tsx'
 import { dragSession } from '../drag.ts'
 
@@ -77,6 +77,7 @@ export function LayersPanel() {
   const doc = useDoc()
   const [editing, setEditing] = useState<string | null>(null)
   const [context, setContext] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [maskMenu, setMaskMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [filterMenu, setFilterMenu] = useState<{ id: string; index: number; enabled: boolean; x: number; y: number } | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: string; zone: DropZone } | null>(null)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
@@ -186,6 +187,7 @@ export function LayersPanel() {
                     return
                   }
                   if (e.button !== 0) return
+                  if (doc!.maskView) doc!.toggleMaskView(null)
                   if (e.shiftKey) {
                     const ids = rows.map((r) => r.node.id)
                     const a = ids.indexOf(doc!.activeLayerId)
@@ -202,7 +204,8 @@ export function LayersPanel() {
                     } else doc!.selectLayers([...next, node.id], node.id)
                     return
                   }
-                  doc!.setActive(node.id)
+                  const onThumb = !!(e.target as HTMLElement).closest('.layer-thumb-slot')
+                  if (node.id !== doc!.activeLayerId || onThumb || doc!.selectedIds.size > 1 || !doc!.maskTarget) doc!.setActive(node.id)
                   const startX = e.clientX
                   const startY = e.clientY
                   let started = false
@@ -249,6 +252,7 @@ export function LayersPanel() {
                   </>
                 ) : null}
                 {group ? null : <span
+                  className="layer-thumb-slot"
                   onPointerDown={(e) => {
                     if (!e.metaKey || node.bounds.w <= 0) return
                     e.stopPropagation()
@@ -293,14 +297,27 @@ export function LayersPanel() {
                 {node.mask ? (
                   <span
                     className={node.mask.enabled ? 'mask-thumb' : 'mask-thumb disabled'}
-                    title="Layer mask. Click: edit the mask · Shift-click: disable or enable"
+                    title="Layer mask. Click: edit · Shift-click: disable · Option-click: view · Cmd-click: load as selection"
                     onPointerDown={(e) => {
                       e.stopPropagation()
+                      if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey)) {
+                        e.preventDefault()
+                        doc!.setActive(node.id, true)
+                        setMaskMenu({ id: node.id, x: e.clientX, y: e.clientY })
+                        return
+                      }
+                      if (e.button !== 0) return
+                      if (e.metaKey) {
+                        actions.selectionFromMask(node.id, e.shiftKey && e.altKey ? 'intersect' : e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'replace')
+                        return
+                      }
                       if (e.shiftKey) {
                         actions.enableMask(node.id, !node.mask!.enabled)
                         return
                       }
                       doc!.setActive(node.id, true)
+                      if (e.altKey) doc!.toggleMaskView(node.id)
+                      else if (doc!.maskView) doc!.toggleMaskView(null)
                     }}
                   >
                     <LayerThumb thumb={doc!.maskThumbs.get(node.id)} target={active && doc!.maskTarget} />
@@ -388,6 +405,7 @@ export function LayersPanel() {
         />
       ) : null}
       {context ? <LayerMenu id={context.id} x={context.x} y={context.y} close={() => setContext(null)} rename={setEditing} /> : null}
+      {maskMenu ? <MaskMenu id={maskMenu.id} x={maskMenu.x} y={maskMenu.y} close={() => setMaskMenu(null)} /> : null}
       <footer className="panel-footer">
         <button title="Link layers" aria-label="Link layers" disabled>
           <Icon name="link" size={15} />

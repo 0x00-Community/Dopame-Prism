@@ -5,10 +5,16 @@ import { rgbToHex } from '../core/color.ts'
 import { Icon } from './widgets.tsx'
 import { GROUPS, chooseTool } from './toolDefs.ts'
 
+const grey = (c: readonly number[]): [number, number, number] => {
+  const v = Math.round((299 * c[0]! + 587 * c[1]! + 114 * c[2]!) / 1000)
+  return [v, v, v]
+}
+
 export function Toolbar() {
   const tool = useApp((s) => s.tool)
   const fg = useApp((s) => s.fg)
   const bg = useApp((s) => s.bg)
+  const onMask = !!useDoc()?.maskTarget
   const groupTool = useApp((s) => s.groupTool)
   const flyout = useApp((s) => s.flyout)
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -60,8 +66,8 @@ export function Toolbar() {
       })}
       <div className="tool-separator" />
       <div className="color-chips">
-        <span className="chip bg" style={{ background: rgbToHex(bg) }} onPointerUp={() => actions.swapColors()} />
-        <span className="chip fg" style={{ background: rgbToHex(fg) }} />
+        <span className="chip bg" style={{ background: rgbToHex(onMask ? grey(bg) : bg) }} onPointerUp={() => actions.swapColors()} />
+        <span className="chip fg" style={{ background: rgbToHex(onMask ? grey(fg) : fg) }} />
         <span className="chip-swap" title="Switch Foreground and Background Colors (X)" onPointerUp={() => actions.swapColors()}>
           <Icon name="swap" size={10} />
         </span>

@@ -192,6 +192,7 @@ export interface AppState {
     | 'lensCorrection'
     | 'radialBlur'
     | 'lensBlur'
+    | 'maskRemove'
     | 'mezzotint'
     | 'focusArea'
     | 'colorLookup'

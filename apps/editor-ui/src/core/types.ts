@@ -68,7 +68,14 @@ export interface LayerNode {
   readonly bounds: Rect
   readonly content_bounds?: Rect
   readonly outside?: Rect
-  readonly mask?: { readonly enabled: boolean; readonly default: number; readonly generation: number; readonly stored?: Rect }
+  readonly mask?: {
+    readonly enabled: boolean
+    readonly default: number
+    readonly generation: number
+    readonly stored?: Rect
+    readonly density?: number
+    readonly feather?: number
+  }
   readonly text?: TextSpec
   readonly fill?: number
   readonly clipped?: boolean

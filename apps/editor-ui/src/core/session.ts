@@ -10,6 +10,7 @@ import { GoldenDiff } from './golden.ts'
 import { type Thumb, unionRect, runLimited, boxThumb, firstRegion } from './sessionUtil.ts'
 
 const GHOST = '::outside'
+const MASK_VIEW = '::maskview'
 
 
 export class DocumentClosed extends Error {
@@ -121,6 +122,17 @@ export class DocumentSession {
 
   #ghosts = new Map<string, { dx: number; dy: number }>()
 
+  maskView: string | null = null
+
+  toggleMaskView(id: string | null): void {
+    const next = id && this.maskView !== id ? id : null
+    if (this.maskView) this.display.release(`${this.maskView}${MASK_VIEW}`)
+    this.maskView = next
+    this.#pushLayers()
+    if (next) this.display.invalidate(`${next}${MASK_VIEW}`, this.#fullCanvas(), this.#fullCanvas())
+    this.changed()
+  }
+
   async layersAt(x: number, y: number): Promise<string[]> {
     if (x < 0 || y < 0 || x >= this.snapshot.width || y >= this.snapshot.height) return []
     const ids = this.snapshot.nodes.filter((n) => n.visible && ownsPixels(n)).map((n) => n.id)
@@ -158,6 +170,9 @@ export class DocumentSession {
   }
 
   #readPixels(id: string, rect: Rect, level: number) {
+    if (id.endsWith(MASK_VIEW)) {
+      return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: id.slice(0, -MASK_VIEW.length), rect, level, channel: 'mask_gray' })
+    }
     if (id.endsWith(GHOST)) {
       const layer = id.slice(0, -GHOST.length)
       return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layer, rect, level, channel: 'outside', fit: true })
@@ -340,6 +355,9 @@ export class DocumentSession {
 
   #pushLayers(): void {
     const program = displayProgram(this.snapshot.nodes, this.#adjusting)
+    if (this.maskView && this.snapshot.nodes.some((n) => n.id === this.maskView && n.mask)) {
+      program.push({ id: `${this.maskView}${MASK_VIEW}`, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255 })
+    } else this.maskView = null
     for (const layer of this.#ghosts.keys()) {
       const at = program.findIndex((m) => m.id === layer)
       if (at >= 0) program.splice(at + 1, 0, { ...program[at]!, id: `${layer}${GHOST}`, mask: 0, overlay: undefined, gradient: undefined })
@@ -486,6 +504,7 @@ export class DocumentSession {
     const refreshed: Array<{ layer: string; rect: Rect }> = []
     const jobs: Array<() => Promise<void>> = []
     const bounds = new Map(receipt.snapshot.nodes.map((n) => [n.id, n.bounds] as const))
+    if (this.maskView) this.display.invalidate(`${this.maskView}${MASK_VIEW}`, this.#fullCanvas(), this.#fullCanvas())
     for (const r of receipt.affected.rects) {
       if (!now.has(r.layer_id) || r.w <= 0 || r.h <= 0 || r.channel === 'mask' || r.channel === 'fill') continue
       const effect = isEffectChannel(r.channel) ? effectId(r.layer_id, r.channel) : null

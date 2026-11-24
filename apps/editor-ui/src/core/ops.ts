@@ -157,6 +157,7 @@ export interface OpArgs {
     readonly mode: SelectionMode
   }
   'selection.from_alpha': { readonly mode: SelectionMode }
+  'selection.from_mask': { readonly mode: SelectionMode }
   'selection.invert': Empty
   'selection.feather': { readonly radius: number }
   'selection.refine': { readonly radius: number; readonly smooth: number; readonly feather: number; readonly contrast: number; readonly shift: number; readonly output: 'selection' | 'layer_mask' }
@@ -202,7 +203,7 @@ export interface OpArgs {
   'selection.grow': { readonly tolerance: number; readonly similar: boolean; readonly sample: 'layer' | 'composite' }
   'pixels.background_erase': { readonly dabs: readonly number[]; readonly size: number; readonly hardness: number; readonly tolerance: number; readonly sampling: 'continuous' | 'once'; readonly limits: 'contiguous' | 'discontiguous'; readonly protect?: readonly number[] }
   'pixels.magic_erase': { readonly x: number; readonly y: number; readonly tolerance: number; readonly contiguous: boolean; readonly antialias: boolean; readonly opacity: number; readonly sample: 'layer' | 'composite' }
-  'filter.apply':
+  'filter.apply': { readonly channel?: 'mask' } & (
     | { readonly kind: 'gaussian_blur'; readonly radius: number }
     | { readonly kind: 'unsharp_mask'; readonly radius: number; readonly amount: number; readonly threshold: number }
     | { readonly kind: 'box_blur'; readonly radius: number }
@@ -370,10 +371,12 @@ export interface OpArgs {
     | { readonly kind: 'fibers'; readonly variance: number; readonly strength: number; readonly seed: number; readonly foreground: readonly [number, number, number]; readonly background: readonly [number, number, number] }
     | { readonly kind: 'clouds' | 'difference_clouds'; readonly seed: number; readonly foreground: readonly [number, number, number]; readonly background: readonly [number, number, number] }
     | { readonly kind: 'add_noise'; readonly amount: number; readonly distribution: 'uniform' | 'gaussian'; readonly monochromatic: boolean; readonly seed: number }
+  )
   'mask.add': { readonly from: 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse' }
   'mask.delete': Empty
   'mask.apply': Empty
   'mask.enable': { readonly enabled: boolean }
+  'mask.properties': { readonly density?: number; readonly feather?: number }
   'text.create': { readonly name: string; readonly text: TextSpec; readonly rect: Rect; readonly index?: number; readonly binary_index: number }
   'text.update': { readonly text: TextSpec; readonly rect: Rect; readonly binary_index: number }
 }
@@ -437,6 +440,7 @@ const OP_TABLE: Record<OpName, true> = {
   'selection.set': true,
   'selection.wand': true,
   'selection.from_alpha': true,
+  'selection.from_mask': true,
   'selection.invert': true,
   'selection.feather': true,
   'selection.refine': true,
@@ -481,6 +485,7 @@ const OP_TABLE: Record<OpName, true> = {
   'mask.delete': true,
   'mask.apply': true,
   'mask.enable': true,
+  'mask.properties': true,
   'text.create': true,
   'text.update': true,
 }

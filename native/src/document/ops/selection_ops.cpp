@@ -455,6 +455,22 @@ void op_selection_from_alpha(OpContext &c, const Json &op, const Json &args) {
   c.state.selection = apply_coverage(selection_of(c.state), coverage, 0.0, mode, c.pool);
 }
 
+void op_selection_from_mask(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = source_layer(c, op);
+  const Layer &layer = c.state.layers[idx];
+  if (!layer.mask) {
+    fail(StatusCode::NotFound, "layer " + layer.id + " has no mask");
+  }
+  SelectMode mode = parse_mode(args);
+  const IRect canvas = canvas_of(c.state);
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(canvas.w) * static_cast<std::size_t>(canvas.h));
+  read_layer_mask(*layer.mask, canvas, bytes.data(), static_cast<std::size_t>(canvas.w), c.pool);
+  MaskPtr grid =
+      mask_from_bytes(canvas.w, canvas.h, 0, canvas, bytes.data(), static_cast<std::size_t>(canvas.w), c.pool);
+  Coverage coverage{*grid, 255};
+  c.state.selection = apply_coverage(selection_of(c.state), coverage, 0.0, mode, c.pool);
+}
+
 void op_selection_feather(OpContext &c, const Json &args) {
   double radius = parse_feather(args, "radius", true);
   const Mask *current = selection_of(c.state);
@@ -635,6 +651,7 @@ void add_selection_ops(OpTable &table) {
           {"selection.quick", op_selection_quick, false},
           {"selection.wand", op_selection_wand, false},
           {"selection.from_alpha", op_selection_from_alpha, false},
+          {"selection.from_mask", op_selection_from_mask, false},
           {"selection.refine", op_selection_refine, false},
           {"selection.feather", [](OpContext &c, const Json &, const Json &args) { op_selection_feather(c, args); },
            false},

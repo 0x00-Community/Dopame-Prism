@@ -56,9 +56,9 @@ export function applyFilter(filter: FilterPreview, given?: FilterUi | null): voi
     doc.display.setFilter(null, null)
     viewport.invalidate()
   }
-  const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', mask: 'Filters on layer masks are not supported yet.', locks: { verb: 'complete the command', refuse: ['pixels'] } })
+  const layer = guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', locks: { verb: 'complete the command', refuse: ['pixels'] } })
   if (!layer) return clear()
-  const args = filterArgs(filter)
+  const args = argsFor(doc, filter)
   const label = FILTER_LABELS[filter.kind]
   const { box: _box, canvas: _canvas, ...settings } = filter
   recordStep(label, { kind: 'filter', filter: settings })
@@ -71,11 +71,13 @@ export function applyFilter(filter: FilterPreview, given?: FilterUi | null): voi
   }).finally(clear)
 }
 
+const argsFor = (doc: NonNullable<typeof store.doc>, f: FilterPreview) => ({ ...filterArgs(f), ...(doc.maskTarget ? { channel: 'mask' as const } : {}) })
+
 let workerChain: Promise<unknown> = Promise.resolve()
 let workerPreviewed: string | null = null
 
 function filterLayer(doc: NonNullable<typeof store.doc>) {
-  return guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', mask: 'Filters on layer masks are not supported yet.', locks: { verb: 'complete the command', refuse: ['pixels'] } })
+  return guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', locks: { verb: 'complete the command', refuse: ['pixels'] } })
 }
 
 export function previewWorkerFilter(filter: FilterPreview | null): Promise<unknown> {
@@ -89,7 +91,7 @@ export function previewWorkerFilter(filter: FilterPreview | null): Promise<unkno
       }
       const layer = filter ? filterLayer(doc) : null
       if (!filter || !layer) return
-      const args = filterArgs(filter)
+      const args = argsFor(doc, filter)
       await doc.commit(FILTER_LABELS[filter.kind], [op('filter.apply', layer.id, args)])
       workerPreviewed = JSON.stringify(args)
     })
@@ -137,7 +139,7 @@ function stackOps(doc: NonNullable<typeof store.doc>, filters: readonly FilterPr
   const layer = filterLayer(doc)
   if (!layer) return null
   const ops = filters.map((f) => {
-    const args = filterArgs(f)
+    const args = argsFor(doc, f)
     return op('filter.apply', layer.id, layer.kind === 'smart' && ui ? ({ ...args, ui } as unknown as typeof args) : args)
   })
   return { layer, ops, label: filters.length === 1 ? FILTER_LABELS[filters[0]!.kind] : 'Filter Gallery' }
@@ -201,7 +203,7 @@ export function finishWorkerFilter(filter: FilterPreview): Promise<unknown> {
   const ui = dialog ? { dialog, slots: stickySlots(dialog) } : null
   workerChain = workerChain.then(async () => {
     const smart = doc.activeLayer?.kind === 'smart'
-    if (workerPreviewed !== null && workerPreviewed === JSON.stringify(filterArgs(filter)) && !smart) {
+    if (workerPreviewed !== null && workerPreviewed === JSON.stringify(argsFor(doc, filter)) && !smart) {
       workerPreviewed = null
       store.set({ lastFilter: { filter, ui } })
       recordStep(FILTER_LABELS[filter.kind], { kind: 'filter', filter })

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import * as actions from '../../core/actions.ts'
-import { useDoc } from '../../core/store.ts'
+import { store, useDoc } from '../../core/store.ts'
 import { CONVERTIBLE } from '../../core/actions/text.ts'
 
 export function useEscape(close: () => void, active = true): void {
@@ -50,6 +50,32 @@ export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; 
       : { label: 'Add Layer Mask', run: () => actions.addMask() },
     { label: 'Delete Layer Mask', run: () => actions.deleteMask(id), disabled: !layer?.mask },
     { label: 'Apply Layer Mask', run: () => actions.applyMask(id), disabled: !layer?.mask || group },
+  ]
+  return <PopupMenu items={items} x={x} y={y} close={close} />
+}
+
+export function MaskMenu({ id, x, y, close }: { id: string; x: number; y: number; close: () => void }) {
+  const doc = useDoc()
+  const layer = doc?.layers.find((l) => l.id === id)
+  if (!layer?.mask) return null
+  const hasSelection = !!doc?.selection
+  const items: MenuEntry[] = [
+    { label: layer.mask.enabled ? 'Disable Layer Mask' : 'Enable Layer Mask', run: () => actions.enableMask(id, !layer.mask!.enabled) },
+    { label: 'Delete Layer Mask', run: () => actions.deleteMask(id) },
+    { label: 'Apply Layer Mask', run: () => actions.applyMask(id), disabled: layer.kind === 'group' },
+    'separator',
+    { label: 'Add Mask To Selection', run: () => actions.selectionFromMask(id, 'add') },
+    { label: 'Subtract Mask From Selection', run: () => actions.selectionFromMask(id, 'subtract'), disabled: !hasSelection },
+    { label: 'Intersect Mask With Selection', run: () => actions.selectionFromMask(id, 'intersect'), disabled: !hasSelection },
+    'separator',
+    { label: 'Invert Mask', run: () => actions.invertMask(id) },
+    {
+      label: 'Select and Mask…',
+      run: () => {
+        actions.selectionFromMask(id, 'replace')
+        store.set({ dialog: 'selectAndMask' })
+      },
+    },
   ]
   return <PopupMenu items={items} x={x} y={y} close={close} />
 }

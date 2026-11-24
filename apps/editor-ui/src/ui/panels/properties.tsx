@@ -5,7 +5,7 @@ import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } fro
 import { AdjustControls } from '../adjustControls.tsx'
 import type { Adjustment, FillLayerWire, LayerNode, Rect, Rgb3 } from '../../core/types.ts'
 import { patternThumb } from '../../core/patterns.ts'
-import { Check, Dropdown, Icon, ImageCanvas, NumberInput, Panel, Section } from '../widgets.tsx'
+import { Check, Dropdown, Field, Icon, ImageCanvas, NumberInput, Panel, Section, Slider } from '../widgets.tsx'
 import { GradientField } from '../gradientField.tsx'
 import { contentBounds, effectiveLocks, ownsPixels } from '../../core/layerTree.ts'
 
@@ -283,6 +283,10 @@ export function PropertiesPanel() {
     const page = <FillProperties key={`${layer.id}:${JSON.stringify(layer.fill_layer)}`} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
   }
+  if (doc && layer?.mask && doc.maskTarget && layer.kind !== 'adjustment') {
+    const page = <MaskProperties key={layer.id} layer={layer} />
+    return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+  }
   if (doc && layer?.kind === 'adjustment') {
     const page = <AdjustmentProperties key={layer.id} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
@@ -323,6 +327,76 @@ export function PropertiesPanel() {
     </>
   )
   return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+}
+
+function MaskProperties({ layer }: { layer: LayerNode }) {
+  const mask = layer.mask!
+  const [density, setDensity] = useState(Math.round((mask.density ?? 1) * 100))
+  const [feather, setFeather] = useState(Math.round((mask.feather ?? 0) * 10) / 10)
+  useEffect(() => setDensity(Math.round((mask.density ?? 1) * 100)), [mask.density])
+  useEffect(() => setFeather(Math.round((mask.feather ?? 0) * 10) / 10), [mask.feather])
+  return (
+    <div className="props mask-props">
+      <div className="props-title">
+        <Icon name="mask" size={14} /> Masks
+      </div>
+      <div className="props-sub">Pixel Mask{mask.enabled ? '' : ' (disabled)'}</div>
+      <Field label="Density:">
+        <Slider
+          value={density}
+          min={0}
+          max={100}
+          format={(v) => `${v}%`}
+          onChange={(v) => {
+            setDensity(v)
+            actions.previewMaskProperties(layer.id, { density: v / 100 })
+          }}
+          onCommit={(v) => actions.commitMaskProperties(layer.id, { density: v / 100 })}
+        />
+      </Field>
+      <Field label="Feather:">
+        <Slider
+          value={feather}
+          min={0}
+          max={250}
+          step={0.1}
+          format={(v) => `${v.toFixed(1)} px`}
+          onChange={(v) => {
+            setFeather(v)
+            actions.previewMaskProperties(layer.id, { feather: v })
+          }}
+          onCommit={(v) => actions.commitMaskProperties(layer.id, { feather: v })}
+        />
+      </Field>
+      <div className="props-sub">Refine:</div>
+      <div className="props-buttons">
+        <button
+          onClick={() => {
+            actions.selectionFromMask(layer.id, 'replace')
+            store.set({ dialog: 'selectAndMask' })
+          }}
+        >
+          Select and Mask…
+        </button>
+        <button onClick={() => store.set({ dialog: 'colorRange' })}>Color Range…</button>
+        <button onClick={() => actions.invertMask(layer.id)}>Invert</button>
+      </div>
+      <div className="props-actions">
+        <button title="Load selection from mask" onClick={() => actions.selectionFromMask(layer.id, 'replace')}>
+          <Icon name="marquee" size={14} />
+        </button>
+        <button title="Apply mask" onClick={() => actions.applyMask(layer.id)}>
+          <Icon name="merge" size={14} />
+        </button>
+        <button title={mask.enabled ? 'Disable mask' : 'Enable mask'} onClick={() => actions.enableMask(layer.id, !mask.enabled)}>
+          <Icon name={mask.enabled ? 'eye' : 'eyeOff'} size={14} />
+        </button>
+        <button title="Delete mask" onClick={() => actions.deleteMask(layer.id)}>
+          <Icon name="trash" size={14} />
+        </button>
+      </div>
+    </div>
+  )
 }
 
 function TransformFields({ id, box }: { id: string; box: Rect }) {

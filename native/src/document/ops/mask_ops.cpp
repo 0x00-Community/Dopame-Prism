@@ -35,6 +35,18 @@ void op_mask_delete(OpContext &c, const Json &op) {
   c.mask_rects[layer.id] = canvas_of(c.state);
 }
 
+void op_mask_properties(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  LayerMask &mask = mask_for(c, idx);
+  if (has_field(args, "density")) {
+    mask.density = get_number_in(args, "density", 0.0, 1.0);
+  }
+  if (has_field(args, "feather")) {
+    mask.feather = get_number_in(args, "feather", 0.0, 1000.0);
+  }
+  c.mask_rects[c.state.layers[idx].id] = canvas_of(c.state);
+}
+
 void op_mask_apply(OpContext &c, const Json &op) {
   std::size_t idx = target_index(c, op);
   LayerMask &mask = mask_for(c, idx);
@@ -43,7 +55,7 @@ void op_mask_apply(OpContext &c, const Json &op) {
     fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
   }
   Layer &layer = c.state.layers[idx];
-  IRect rect = apply_mask_to_alpha(layer.raster, mask, c.pool);
+  IRect rect = apply_mask_to_alpha(layer.raster, display_view(mask), c.pool);
   if (!rect.empty()) {
     add_rect(c, layer.id, rect);
   }
@@ -66,6 +78,7 @@ void add_mask_ops(OpTable &table) {
                    {"mask.delete", [](OpContext &c, const Json &op, const Json &) { op_mask_delete(c, op); }, false},
                    {"mask.apply", [](OpContext &c, const Json &op, const Json &) { op_mask_apply(c, op); }, false},
                    {"mask.enable", op_mask_enable, false},
+                   {"mask.properties", op_mask_properties, false},
                });
 }
 

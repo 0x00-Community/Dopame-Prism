@@ -306,7 +306,7 @@ TEST(service_selection_ops_masking_and_resize) {
     std::string name = op;
     ops += name.rfind("selection.", 0) == 0 ? 1 : 0;
   }
-  CHECK_EQ(ops, 17);
+  CHECK_EQ(ops, 18);
   bool method = false;
   for (const Json &m : caps.result()["methods"]) {
     method = method || m == "selection.read";

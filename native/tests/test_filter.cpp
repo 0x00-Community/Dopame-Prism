@@ -393,7 +393,7 @@ TEST(service_filter_apply_undo_and_errors) {
   CHECK_EQ(code({{"kind", "gaussian_blur"}, {"radius", 300}}), std::string("INVALID_ARGUMENT"));
   CHECK_EQ(code({{"kind", "emboss"}, {"radius", 3}}), std::string("INVALID_ARGUMENT"));
   CHECK_EQ(code({{"kind", "unsharp_mask"}, {"radius", 3}, {"amount", 9}}), std::string("INVALID_ARGUMENT"));
-  CHECK_EQ(code({{"kind", "gaussian_blur"}, {"radius", 3}, {"channel", "mask"}}), std::string("UNSUPPORTED"));
+  CHECK_EQ(code({{"kind", "gaussian_blur"}, {"radius", 3}, {"channel", "mask"}}), std::string("NOT_FOUND"));
 }
 
 TEST(service_argument_messages_come_from_the_name_tables) {

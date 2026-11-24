@@ -2,6 +2,7 @@
 
 #include "editor/blend.hpp"
 #include "editor/raster_ops.hpp"
+#include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 
 #include "layer_mask_internal.hpp"
@@ -286,6 +287,54 @@ void read_level_mask(const LayerMask &mask, int width, int height, const IRect &
       }
     });
   }
+}
+
+void refresh_mask_display(LayerMask &mask, int width, int height, ThreadPool &pool) {
+  if (mask.density >= 1.0 && mask.feather <= 0.0) {
+    mask.shown.reset();
+    mask.shown_from.reset();
+    return;
+  }
+  if (mask.shown && mask.shown_from == mask.grid && mask.shown_density == mask.density &&
+      mask.shown_feather == mask.feather) {
+    return;
+  }
+  const IRect canvas{0, 0, width, height};
+  const std::size_t n = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+  std::vector<std::uint8_t> bytes(n);
+  read_layer_mask(mask, canvas, bytes.data(), static_cast<std::size_t>(width), pool);
+  if (mask.feather > 0.0) {
+    const int pad = static_cast<int>(std::ceil(mask.feather * 3.0)) + 1;
+    const int pw = width + 2 * pad;
+    const int ph = height + 2 * pad;
+    std::vector<std::uint8_t> padded(static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph));
+    for (int y = 0; y < ph; ++y) {
+      const int sy = std::clamp(y - pad, 0, height - 1);
+      for (int x = 0; x < pw; ++x) {
+        const int sx = std::clamp(x - pad, 0, width - 1);
+        padded[static_cast<std::size_t>(y) * pw + x] = bytes[static_cast<std::size_t>(sy) * width + sx];
+      }
+    }
+    const IRect whole{0, 0, pw, ph};
+    MaskPtr raw = mask_from_bytes(pw, ph, 0, whole, padded.data(), static_cast<std::size_t>(pw), pool);
+    LayerMask soft;
+    soft.grid = feather_selection(*raw, mask.feather, pool);
+    soft.value = 0;
+    read_layer_mask(soft, {pad, pad, width, height}, bytes.data(), static_cast<std::size_t>(width), pool);
+  }
+  const double d = std::clamp(mask.density, 0.0, 1.0);
+  auto dense = [d](std::uint8_t v) { return static_cast<std::uint8_t>(std::lround(255.0 - d * (255.0 - v))); };
+  if (d < 1.0) {
+    for (std::uint8_t &v : bytes) {
+      v = dense(v);
+    }
+  }
+  mask.shown_value = dense(mask.value);
+  mask.shown =
+      mask_from_bytes(width, height, mask.shown_value, canvas, bytes.data(), static_cast<std::size_t>(width), pool);
+  mask.shown_from = mask.grid;
+  mask.shown_density = mask.density;
+  mask.shown_feather = mask.feather;
 }
 
 }

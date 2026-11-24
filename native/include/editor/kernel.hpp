@@ -91,6 +91,9 @@ private:
   std::uint64_t next_layer_id_ = 0;
   OverflowPtr ghost_source_;
   Raster ghost_;
+  MaskPtr mask_view_source_;
+  int mask_view_value_ = -1;
+  Raster mask_view_;
 };
 
 }

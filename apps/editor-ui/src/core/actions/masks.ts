@@ -40,3 +40,34 @@ export function enableMask(id: string, enabled: boolean): void {
     viewport.invalidate(),
   )
 }
+
+export function selectionFromMask(id: string, mode: 'replace' | 'add' | 'subtract' | 'intersect' = 'replace'): void {
+  const doc = store.doc
+  if (!doc || !doc.layers.find((n) => n.id === id)?.mask) return
+  const labels = { replace: 'Load Selection', add: 'Add to Selection', subtract: 'Subtract from Selection', intersect: 'Intersect Selection' }
+  void guarded(() => doc.commit(labels[mode], [op('selection.from_mask', id, { mode })])).then(() => viewport.invalidate())
+}
+
+export function invertMask(id = store.doc?.activeLayerId): void {
+  const doc = store.doc
+  if (!doc || !id || !doc.layers.find((n) => n.id === id)?.mask) return
+  void guarded(() => doc.commit('Invert', [op('adjust.apply', id, { kind: 'invert', channel: 'mask' })])).then(() => viewport.invalidate())
+}
+
+let maskPreview: string | null = null
+
+export function previewMaskProperties(id: string, props: { density?: number; feather?: number }): void {
+  const doc = store.doc
+  if (!doc) return
+  const first = maskPreview !== id
+  maskPreview = id
+  void guarded(() => doc.commit('Mask Properties', [op('mask.properties', id, props)], { amend: !first })).then(() => viewport.invalidate())
+}
+
+export function commitMaskProperties(id: string, props: { density?: number; feather?: number }): void {
+  const doc = store.doc
+  if (!doc) return
+  const amend = maskPreview === id
+  maskPreview = null
+  void guarded(() => doc.commit('Mask Properties', [op('mask.properties', id, props)], { amend })).then(() => viewport.invalidate())
+}

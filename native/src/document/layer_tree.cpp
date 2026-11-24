@@ -238,8 +238,8 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       e.mode = base ? BlendMode::Normal : l.blend;
       e.index = i;
       if (l.mask && l.mask->enabled) {
-        e.mask = l.mask->grid.get();
-        e.mask_value = l.mask->value;
+        e.mask = display_grid(*l.mask);
+        e.mask_value = display_value(*l.mask);
       }
       out.push_back(e);
       continue;
@@ -261,8 +261,8 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
       c.adjust = &*l.adjust;
     }
     if (l.mask && l.mask->enabled) {
-      c.mask = l.mask->grid.get();
-      c.mask_value = l.mask->value;
+      c.mask = display_grid(*l.mask);
+      c.mask_value = display_value(*l.mask);
     }
     out.push_back(c);
     for (const EffectPass &pass : kEffectsOverlay) {

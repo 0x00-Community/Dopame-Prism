@@ -851,7 +851,31 @@ void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
 void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   if (mask_channel(args)) {
-    fail(StatusCode::Unsupported, "filters on a layer mask are not supported yet");
+    LayerMask &mask = mask_for(c, idx);
+    FilterParams p = parse_filter(args, canvas_of(c.state), selection_of(c.state));
+    const IRect canvas = canvas_of(c.state);
+    const std::size_t n = static_cast<std::size_t>(canvas.w) * static_cast<std::size_t>(canvas.h);
+    std::vector<std::uint8_t> grey(n);
+    read_layer_mask(mask, canvas, grey.data(), static_cast<std::size_t>(canvas.w), c.pool);
+    std::vector<std::uint8_t> rgba(n * 4);
+    for (std::size_t i = 0; i < n; ++i) {
+      rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = grey[i];
+      rgba[i * 4 + 3] = 255;
+    }
+    Raster image(canvas.w, canvas.h);
+    write_pixels(image, 0, 0, rgba.data(), canvas.w, canvas.h, static_cast<std::size_t>(canvas.w) * 4, c.pool);
+    const IRect changed = apply_filter(image, p, c.pool, selection_of(c.state));
+    read_pixels(image, canvas, rgba.data(), static_cast<std::size_t>(canvas.w) * 4, c.pool);
+    for (std::size_t i = 0; i < n; ++i) {
+      const std::uint8_t *px = rgba.data() + i * 4;
+      const float a = px[3] / 255.0f;
+      grey[i] =
+          static_cast<std::uint8_t>(std::lround(mask_grey(px[0], px[1], px[2]) * a * 255.0f + grey[i] * (1.0f - a)));
+    }
+    mask.grid = mask_from_bytes(canvas.w, canvas.h, mask.value, canvas, grey.data(), static_cast<std::size_t>(canvas.w),
+                                c.pool);
+    add_mask_rect(c, c.state.layers[idx].id, changed.empty() ? canvas : changed);
+    return;
   }
   if (c.state.layers[idx].smart) {
     parse_filter(args, canvas_of(c.state), nullptr);

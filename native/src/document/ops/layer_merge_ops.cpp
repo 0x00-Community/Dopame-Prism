@@ -154,7 +154,7 @@ void op_layer_merge_down(OpContext &c, const Json &op, const Json &args) {
       }
     }
     rect = unite(rect, merge_onto(lower.raster, upper.raster, o * static_cast<float>(upper.fill), upper.blend, c.pool,
-                                  mask ? mask->grid.get() : nullptr, mask ? mask->value : 255));
+                                  mask ? display_grid(*mask) : nullptr, mask ? display_value(*mask) : 255));
     for (const EffectPass &pass : kEffectsOverlay) {
       if (fx && fx->*pass.has) {
         rect =

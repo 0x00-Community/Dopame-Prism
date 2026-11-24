@@ -5,5 +5,6 @@ export function swapColors(): void {
 }
 
 export function resetColors(): void {
-  store.set({ fg: [0, 0, 0], bg: [255, 255, 255] })
+  if (store.doc?.maskTarget) store.set({ fg: [255, 255, 255], bg: [0, 0, 0] })
+  else store.set({ fg: [0, 0, 0], bg: [255, 255, 255] })
 }

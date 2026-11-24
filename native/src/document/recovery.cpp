@@ -399,6 +399,8 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       mask.value = static_cast<std::uint8_t>(meta.at("default").get<int>());
       mask.enabled = meta.at("enabled").get<bool>();
       mask.generation = meta.value("generation", std::uint64_t{0});
+      mask.density = meta.value("density", 1.0);
+      mask.feather = meta.value("feather", 0.0);
       clock = std::max(clock, mask.generation);
       Mask grid(r.width, r.height);
       if (auto it = r.masks.find(layer.id); it != r.masks.end()) {

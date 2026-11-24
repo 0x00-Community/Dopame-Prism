@@ -617,3 +617,56 @@ TEST(service_canvas_crop_drops_selection_outside) {
   REQUIRE(crop.ok());
   CHECK(!crop.result()["snapshot"].contains("selection") || crop.result()["snapshot"]["selection"].is_null());
 }
+
+TEST(service_mask_selection_filters_and_grey_view) {
+  Env env;
+  Json snap = env.create(64, 32, Json::array({0, 0, 0, 0}));
+  const std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  REQUIRE(commit(Json::array({op("layer.create", "", {{"name", "A"}})})).ok());
+  const std::string layer = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(commit(Json::array({op("fill.apply", layer, {{"color", {255, 0, 0, 255}}})})).ok());
+  REQUIRE(commit(Json::array({op("mask.add", layer, {{"from", "reveal_all"}})})).ok());
+  REQUIRE(commit(Json::array({op("fill.apply", layer,
+                                 {{"color", {0, 0, 0, 255}},
+                                  {"channel", "mask"},
+                                  {"rect", {{"x", 32}, {"y", 0}, {"w", 32}, {"h", 32}}}})}))
+              .ok());
+  REQUIRE(commit(Json::array({op("selection.from_mask", layer, {{"mode", "replace"}})})).ok());
+  const Json sel = env.snapshot(doc)["selection"];
+  CHECK_EQ(sel["bounds"]["x"].get<int>(), 0);
+  CHECK_EQ(sel["bounds"]["w"].get<int>(), 32);
+  const Bytes before = read_mask(env, doc, layer);
+  REQUIRE(commit(Json::array({op("selection.clear", "")})).ok());
+  REQUIRE(
+      commit(Json::array({op("filter.apply", layer, {{"kind", "gaussian_blur"}, {"radius", 4}, {"channel", "mask"}})}))
+          .ok());
+  const Bytes after = read_mask(env, doc, layer);
+  CHECK_EQ(+after[16 * 64 + 5], 255);
+  CHECK(after[16 * 64 + 31] < 250 && after[16 * 64 + 31] > 5);
+  CHECK(after[16 * 64 + 32] > 5);
+  CHECK(before[16 * 64 + 32] == 0);
+  Call grey = env.call("layer.read", {{"document_id", doc}, {"layer_id", layer}, {"channel", "mask_gray"}});
+  REQUIRE(grey.ok());
+  CHECK_EQ(+grey.binary.bytes()[(16 * 64 + 5) * 4], 255);
+  CHECK_EQ(+grey.binary.bytes()[(16 * 64 + 60) * 4], 0);
+  CHECK_EQ(+grey.binary.bytes()[(16 * 64 + 60) * 4 + 3], 255);
+  REQUIRE(commit(Json::array({op("mask.properties", layer, {{"density", 0.5}})})).ok());
+  const Bytes dense = read_mask(env, doc, layer);
+  CHECK(dense[16 * 64 + 60] >= 126 && dense[16 * 64 + 60] <= 129);
+  CHECK_EQ(env.snapshot(doc)["nodes"][1]["mask"]["density"].get<double>(), 0.5);
+  REQUIRE(commit(Json::array({op("mask.properties", layer, {{"density", 1.0}, {"feather", 6}})})).ok());
+  const Bytes soft = read_mask(env, doc, layer);
+  CHECK(soft[16 * 64 + 50] < 10);
+  CHECK(soft[16 * 64 + 40] > after[16 * 64 + 40]);
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
+  ++rev;
+  CHECK(read_mask(env, doc, layer) == dense);
+}

@@ -3255,3 +3255,18 @@ button.small {
 .dock-flyout[data-flyout='history'] > .panel {
   height: min(420px, calc(100vh - 160px));
 }
+
+.props-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 8px;
+}
+
+.props-buttons button {
+  padding: 3px 10px;
+}
+
+.mask-props .field {
+  margin: 2px 0;
+}
