@@ -56,6 +56,9 @@ Json parse_text(const Json &args) {
   if (has_field(text, "justify")) {
     get_bool(text, "justify");
   }
+  if (has_field(text, "vertical")) {
+    get_bool(text, "vertical");
+  }
   if (has_field(text, "warp")) {
     const Json &warp = text["warp"];
     if (!warp.is_object()) {

@@ -355,8 +355,13 @@ export function menus(): Array<[string, MenuEntry[]]> {
           label: 'Orientation',
           disabled: !typeLayer,
           items: [
-            { label: 'Horizontal', check: true, run: () => undefined },
-            { label: 'Vertical', run: () => undefined, disabled: true },
+            { label: 'Horizontal', check: !typeLayer?.text?.vertical, run: () => typeLayer && actions.restyleTextLayer(typeLayer.id, { vertical: false }, 'Horizontal Orientation') },
+            {
+              label: 'Vertical',
+              check: !!typeLayer?.text?.vertical,
+              run: () => typeLayer && actions.restyleTextLayer(typeLayer.id, { vertical: true, box: undefined }, 'Vertical Orientation'),
+              disabled: !!typeLayer?.text?.box,
+            },
           ],
         },
         'separator',

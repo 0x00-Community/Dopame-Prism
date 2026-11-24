@@ -38,6 +38,7 @@ export interface TextLayout {
   readonly ascent: number
   readonly descent: number
   readonly width: number
+  readonly step?: number
 }
 
 let measurer: CanvasRenderingContext2D | null = null
@@ -109,7 +110,21 @@ function wrap(ctx: CanvasRenderingContext2D, paragraph: string, start: number, m
   return out
 }
 
+function verticalLayout(spec: TextSpec, scale: number): TextLayout {
+  const em = spec.size * scale
+  const step = em + trackingPx(spec, scale)
+  const leading = spec.leading * scale
+  let offset = 0
+  const lines = spec.content.split('\n').map((column, i): TextLine => {
+    const line = { text: column, start: offset, width: column.length * step, x: spec.x * scale - i * leading, baseline: spec.y * scale, gap: 0 }
+    offset += column.length + 1
+    return line
+  })
+  return { lines, ascent: em / 2, descent: em / 2, width: Math.max(0, ...lines.map((l) => l.width)), step }
+}
+
 export function layout(spec: TextSpec, scale = 1): TextLayout {
+  if (spec.vertical) return verticalLayout(spec, scale)
   const ctx = context(spec, scale)
   const track = trackingPx(spec, scale)
   const m = ctx.measureText('Mg')
@@ -155,6 +170,13 @@ export function lineStart(spec: TextSpec, width: number, scale = 1): number {
 
 export function bounds(spec: TextSpec): Rect {
   const pad = Math.ceil(spec.size * 0.35)
+  if (spec.vertical) {
+    const l = layout(spec)
+    const x0 = Math.floor(Math.min(...l.lines.map((line) => line.x)) - spec.size / 2 - pad)
+    const x1 = Math.ceil(spec.x + spec.size / 2 + pad)
+    const y1 = Math.ceil(spec.y + Math.max(spec.size, l.width) + pad)
+    return { x: x0, y: Math.floor(spec.y - pad), w: Math.max(1, x1 - x0), h: Math.max(1, y1 - Math.floor(spec.y - pad)) }
+  }
   if (spec.box) {
     return { x: Math.floor(spec.x - pad), y: Math.floor(spec.y - pad), w: Math.ceil(spec.box.w + 2 * pad), h: Math.ceil(spec.box.h + 2 * pad) }
   }
@@ -166,7 +188,13 @@ export function bounds(spec: TextSpec): Rect {
   return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) }
 }
 
-export function caretAt(spec: TextSpec, l: TextLayout, index: number, scale = 1): { x: number; baseline: number } {
+export function caretAt(spec: TextSpec, l: TextLayout, index: number, scale = 1): { x: number; baseline: number; across?: number } {
+  if (spec.vertical) {
+    let line = l.lines[0]!
+    for (const candidate of l.lines) if (candidate.start <= index) line = candidate
+    const em = spec.size * scale
+    return { x: line.x - em / 2, baseline: line.baseline + Math.max(0, index - line.start) * (l.step ?? em), across: em }
+  }
   const ctx = context(spec, scale)
   const track = trackingPx(spec, scale)
   let line = l.lines[0]!
@@ -185,6 +213,16 @@ export function drawText(ctx: CanvasRenderingContext2D, spec: TextSpec, l: TextL
     ctx.clip()
   }
   ctx.font = cssFont(spec, scale)
+  if (spec.vertical) {
+    const em = spec.size * scale
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'center'
+    for (const line of l.lines) {
+      for (let k = 0; k < line.text.length; k++) ctx.fillText(line.text[k]!, line.x + ox, line.baseline + oy + k * (l.step ?? em) + em / 2)
+    }
+    ctx.restore()
+    return
+  }
   ctx.textBaseline = 'alphabetic'
   ctx.textAlign = 'left'
   for (const line of l.lines) {

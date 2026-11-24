@@ -583,4 +583,5 @@ export interface TextSpec {
   readonly tracking?: number
   readonly justify?: boolean
   readonly warp?: import('../tools/warpStyles.ts').TextWarp
+  readonly vertical?: boolean
 }

@@ -29,6 +29,7 @@ export function beginText(x: number, y: number, box?: { w: number; h: number }):
     ...(box ? { box } : {}),
     ...(t.tracking ? { tracking: t.tracking } : {}),
     ...(box && t.justify ? { justify: true } : {}),
+    ...(!box && t.vertical ? { vertical: true } : {}),
   }
   store.set({ textEdit: { layerId: null, spec } })
   viewport.invalidate()
@@ -154,3 +155,16 @@ export function pasteLoremIpsum(): void {
   if (!edit) return
   updateText({ content: edit.spec.content + LOREM })
 }
+
+export function toggleTextOrientation(): void {
+  const vertical = !store.state.typeSettings.vertical
+  store.set((s) => ({ typeSettings: { ...s.typeSettings, vertical } }))
+  const edit = store.state.textEdit
+  if (edit && !edit.spec.box) {
+    updateText({ vertical })
+    return
+  }
+  const layer = store.doc?.activeLayer
+  if (layer?.kind === 'text' && layer.text && !layer.text.box) restyleTextLayer(layer.id, { vertical }, vertical ? 'Vertical Orientation' : 'Horizontal Orientation')
+}
+

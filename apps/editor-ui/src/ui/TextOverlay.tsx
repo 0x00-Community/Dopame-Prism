@@ -51,7 +51,8 @@ export function TextOverlay() {
     if (blink) {
       const at = caretAt(spec, l, caret, scale)
       ctx.fillStyle = '#000000'
-      ctx.fillRect(Math.round(at.x + ox), Math.round(at.baseline + oy - l.ascent), Math.max(1, dpr), Math.round(l.ascent + l.descent))
+      if (at.across !== undefined) ctx.fillRect(Math.round(at.x + ox), Math.round(at.baseline + oy), Math.round(at.across), Math.max(1, dpr))
+      else ctx.fillRect(Math.round(at.x + ox), Math.round(at.baseline + oy - l.ascent), Math.max(1, dpr), Math.round(l.ascent + l.descent))
     }
   })
   if (!doc || !edit) return null

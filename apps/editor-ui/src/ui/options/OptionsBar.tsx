@@ -31,6 +31,24 @@ const PATH_HINTS: Readonly<Record<string, string>> = {
 
 const KIND_ICONS = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18, twoStop([0, 0, 0, 255], [255, 255, 255, 255]), k)]))
 
+function TextOrientationToggle() {
+  const vertical = useApp((s) => {
+    const layer = s.textEdit ? null : store.doc?.activeLayer
+    return s.textEdit ? !!s.textEdit.spec.vertical : layer?.kind === 'text' ? !!layer.text?.vertical : !!s.typeSettings.vertical
+  })
+  return (
+    <button
+      className={vertical ? 'icon-button on rot90' : 'icon-button rot90'}
+      title="Toggle text orientation"
+      aria-label="Toggle text orientation"
+      aria-pressed={vertical}
+      onClick={() => actions.toggleTextOrientation()}
+    >
+      <Icon name="type" size={14} />
+    </button>
+  )
+}
+
 function PressureToggle({ icon, on, label, onChange }: { icon: 'pressureOpacity' | 'pressureSize'; on: boolean; label: string; onChange: (v: boolean) => void }) {
   return (
     <button className={on ? 'icon-button on' : 'icon-button'} title={`${label} (when off, Brush Settings controls pressure)`} aria-label={label} aria-pressed={on} onClick={() => onChange(!on)}>
@@ -604,6 +622,7 @@ export function OptionsBar() {
       ) : null}
       {tool === 'type' ? (
         <>
+          <TextOrientationToggle />
           <TypeOptions />
           <button
             className="icon-button"

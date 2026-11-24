@@ -352,6 +352,7 @@ export interface AppState {
     readonly leading?: number
     readonly tracking?: number
     readonly justify?: boolean
+    readonly vertical?: boolean
   }
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
