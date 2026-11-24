@@ -164,6 +164,10 @@ export class CpuDisplay implements DisplayBackend {
     this.#stroke = { style, dabs: [] }
   }
 
+  recolorStroke(color: readonly [number, number, number]): void {
+    if (this.#stroke) this.#stroke = { ...this.#stroke, style: { ...this.#stroke.style, color } }
+  }
+
   addDabs(dabs: readonly number[]): void {
     this.#stroke?.dabs.push(...dabs)
   }

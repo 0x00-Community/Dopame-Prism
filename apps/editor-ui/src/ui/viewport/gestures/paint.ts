@@ -54,11 +54,13 @@ export function paintGuard(ctx: GestureContext, toning: boolean): boolean {
   return true
 }
 
-export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, toning: boolean): Gesture {
+export function stroke(ctx: GestureContext, requested: PaintTool, layerId: string, toning: boolean): Gesture {
   const { e, d, canvas, start, meter } = ctx
+  const toHistory = requested === 'eraser' && !d.maskTarget && !d.channelTarget && (store.state.eraseToHistory || e.altKey)
+  const active: PaintTool = toHistory ? 'historyBrush' : requested
   const toneSettings = store.state.tone
   const eraser = store.state.eraserMode === 'pencil' ? { ...store.state.eraser, hardness: 1 } : store.state.eraser
-  const base = active === 'eraser' ? eraser : active === 'pencil' ? { ...store.state.brush, hardness: 1 } : store.state.brush
+  const base = requested === 'eraser' ? eraser : active === 'pencil' ? { ...store.state.brush, hardness: 1 } : store.state.brush
   const strength = active === 'sponge' ? toneSettings.spongeFlow : active === 'blur' || active === 'sharpen' || active === 'smudge' ? store.state.focus[active] : toneSettings.exposure
   const smudgeSpacing = active === 'smudge' ? Math.max(1, base.size * 0.05) : 0
   const rate = active === 'smudge' ? strength ** (smudgeSpacing / (base.size * 0.25)) : strength
@@ -67,11 +69,12 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   const jitter = base.colorDynamics && !onMask && !toning && active !== 'eraser' && active !== 'historyBrush' && active !== 'cloneStamp' && active !== 'healing' && active !== 'spotHealing'
   const paintsBg = active === 'eraser' && !onMask && (actions.backgroundFill(d, layerId) !== null || effectiveLocks(d.layers, layerId).transparent)
   const picked = (onMask && active === 'eraser') || paintsBg ? store.state.bg : jitter ? jitterColor(store.state.fg, store.state.bg, base) : store.state.fg
-  const fg: readonly [number, number, number] =
+  const inMode = (c: readonly [number, number, number]): readonly [number, number, number] =>
     d.snapshot.color_mode === 'bitmap' && !onMask
-      ? bitOf(picked)
+      ? bitOf(c)
       : (d.snapshot.color_mode === 'gray' || d.snapshot.color_mode === 'duotone') && !onMask
-        ? grayOf(picked) : d.snapshot.color_mode === 'indexed' && !onMask && d.snapshot.palette?.length ? nearestPaletteColor(picked, d.snapshot.palette) : picked
+        ? grayOf(c) : d.snapshot.color_mode === 'indexed' && !onMask && d.snapshot.palette?.length ? nearestPaletteColor(c, d.snapshot.palette) : c
+  let fg = inMode(picked)
   let cloneOffset: readonly [number, number] | undefined
   let cloneTransform: CloneMatrix | undefined
   const history = active === 'historyBrush' ? d.historySourceId(layerId) : null
@@ -101,6 +104,20 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   const mirror = symmetric ? new SymmetryDabs(symmetry, d.snapshot.width, d.snapshot.height, 'angle' in tip ? base.angle : 0, 'angle' in tip) : null
   if (e.pointerType === 'pen' && !store.state.penSeen) store.set({ penSeen: true })
   d.display.beginStroke(style)
+  const sx = Math.floor(start.x)
+  const sy = Math.floor(start.y)
+  const autoErase =
+    active === 'pencil' && store.state.pencilAutoErase && !onMask && sx >= 0 && sy >= 0 && sx < d.snapshot.width && sy < d.snapshot.height
+      ? d.display
+          .readPixels({ layer: layerId }, { x: sx, y: sy, w: 1, h: 1 })
+          .then((px) => {
+            if (!(px[3]! > 0 && px[0] === fg[0] && px[1] === fg[1] && px[2] === fg[2])) return
+            fg = inMode(store.state.bg)
+            d.display.recolorStroke(fg)
+            actions.viewport.invalidate()
+          })
+          .catch(() => undefined)
+      : null
   const t0 = performance.now()
   meter.current.flush('idle')
   const rope = active === 'smudge' ? 0 : (base.smoothing * 90) / Math.max(0.01, d.view.zoom)
@@ -170,6 +187,7 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
     },
     up: async () => {
       if (airbrush) clearInterval(airbrush)
+      await autoErase
       if (rope > 0 && held && Math.hypot(lastRaw.x - held.x, lastRaw.y - held.y) > 0.5) {
         place(lastRaw.x, lastRaw.y, lastPen)
         actions.viewport.invalidate()
@@ -208,7 +226,7 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
         : {}
       const bin = sampled || texture ? concatBytes(sampled?.data, texture?.data) : undefined
       const extras = { ...(tipTools && base.noise ? { noise: true } : {}) }
-      actions.commitStroke(d, layerId, { ...stroke, ...tipArg, ...texArg, ...extras, ...(finger ? { finger } : {}) }, onMask, bin)
+      actions.commitStroke(d, layerId, { ...stroke, ...tipArg, ...texArg, ...extras, ...(finger ? { finger } : {}) }, onMask, bin, toHistory ? 'Eraser' : undefined)
     },
   }
 }

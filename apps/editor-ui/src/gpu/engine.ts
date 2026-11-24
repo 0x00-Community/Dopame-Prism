@@ -726,6 +726,10 @@ export class DocGpu implements DisplayBackend {
     }
   }
 
+  recolorStroke(color: readonly [number, number, number]): void {
+    if (this.#strokeStyle) this.#strokeStyle = { ...this.#strokeStyle, color }
+  }
+
   addDabs(dabs: readonly number[], shapes?: readonly number[]): void {
     const stroke = this.#strokeStyle
     if (!stroke || dabs.length === 0) return

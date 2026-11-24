@@ -79,9 +79,9 @@ export function commitPatternStroke(doc: DocumentSession, layerId: string, strok
   void guarded(() => doc.commit('Pattern Stamp', [op('stroke.pattern', layerId, args)], { bin: pattern.rgba }))
 }
 
-export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean, bin?: Uint8Array): void {
+export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean, bin?: Uint8Array, title?: string): void {
   const labels = { eraser: 'Eraser', clone: 'Clone Stamp', heal: 'Healing Brush', spot_heal: 'Spot Healing Brush', dodge: 'Dodge Tool', burn: 'Burn Tool', sponge: 'Sponge Tool', blur: 'Blur Tool', sharpen: 'Sharpen Tool', smudge: 'Smudge Tool', history: 'History Brush', brush: 'Brush Tool', pencil: 'Pencil Tool', color_replace: 'Color Replacement Tool' } as const
-  const label = labels[stroke.tool]
+  const label = title ?? labels[stroke.tool]
   if (doc.channelTarget) {
     const args = { ...stroke, color: [...stroke.color], ...channelArg(doc) }
     void commitLocal(doc, label, [op('stroke.apply', layerId, args)], QUICK_MASK_LAYER, true, bin)

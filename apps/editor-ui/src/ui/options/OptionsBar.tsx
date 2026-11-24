@@ -97,6 +97,8 @@ export function OptionsBar() {
   const moveOptions = useApp((s) => s.moveOptions)
   const zoomOut = useApp((s) => s.zoomOut)
   const eraserMode = useApp((s) => s.eraserMode)
+  const pencilAutoErase = useApp((s) => s.pencilAutoErase)
+  const eraseToHistory = useApp((s) => s.eraseToHistory)
   const cropRatio = useApp((s) => s.cropRatio)
   const activePath = useApp((s) => s.activePath)
   const [chip, setChip] = useState<{ x: number; y: number } | null>(null)
@@ -478,6 +480,8 @@ export function OptionsBar() {
               <NumberField value={Math.round(brush.angle)} min={-180} max={180} unit="°" onChange={(angle) => actions.adjustBrush({ angle })} />
             </Field>
           ) : null}
+          {tool === 'pencil' ? <Check label="Auto Erase" checked={pencilAutoErase} onChange={(v) => store.set({ pencilAutoErase: v })} /> : null}
+          {tool === 'eraser' ? <Check label="Erase to History" checked={eraseToHistory} onChange={(v) => store.set({ eraseToHistory: v })} /> : null}
           <PressureToggle icon="pressureSize" on={brush.pressureSize} label="Always use pressure for size" onChange={(pressureSize) => actions.adjustBrush({ pressureSize })} />
           {SYMMETRY_TOOLS.includes(tool) ? <SymmetryMenu /> : null}
           {tool === 'patternStamp' ? <PatternStampOptions /> : null}

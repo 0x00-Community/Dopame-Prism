@@ -493,6 +493,8 @@ export interface AppState {
   readonly zoomOut: boolean
   readonly eraserMode: 'brush' | 'pencil'
   readonly symmetry: SymmetrySettings
+  readonly pencilAutoErase: boolean
+  readonly eraseToHistory: boolean
   readonly cropRatio: string
   readonly canvasMenu: { readonly x: number; readonly y: number; readonly layers: readonly string[] | null } | null
   readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null
@@ -650,6 +652,8 @@ class Store {
     zoomOut: false,
     eraserMode: 'brush',
     symmetry: NO_SYMMETRY,
+    pencilAutoErase: false,
+    eraseToHistory: false,
     cropRatio: 'free',
     canvasMenu: null,
     compat: null,
@@ -705,6 +709,8 @@ const TOOL_KEYS = [
   'eraserMode',
   'cropRatio',
   'cropDelete',
+  'pencilAutoErase',
+  'eraseToHistory',
 ] as const
 
 export type ToolKey = (typeof TOOL_KEYS)[number]
@@ -712,7 +718,8 @@ export type ToolKey = (typeof TOOL_KEYS)[number]
 export const TOOL_DEFAULTS: Readonly<Pick<AppState, ToolKey>> = Object.fromEntries(TOOL_KEYS.map((k) => [k, store.state[k]])) as Pick<AppState, ToolKey>
 
 const TOOL_GROUPS: Readonly<Record<string, readonly ToolKey[]>> = {
-  eraser: ['eraser', 'eraserMode'],
+  eraser: ['eraser', 'eraserMode', 'eraseToHistory'],
+  pencil: ['brush', 'pencilAutoErase'],
   backgroundEraser: ['eraser'],
   dodge: ['tone'],
   burn: ['tone'],

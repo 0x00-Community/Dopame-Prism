@@ -92,6 +92,7 @@ export interface DisplayBackend {
   bakeAdjust(id: string, rect: Rect, adj: Adjustment): void
 
   beginStroke(style: StrokeStyle): void
+  recolorStroke(color: readonly [number, number, number]): void
   addDabs(dabs: readonly number[], shapes?: readonly number[]): void
   endStroke(): Promise<Rect | null>
 
