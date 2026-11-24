@@ -163,6 +163,10 @@ export type DynTarget = 'size' | 'angle' | 'roundness' | 'opacity' | 'flow'
 
 export interface DynamicsSettings {
   readonly dynamics: boolean
+  readonly flipX: boolean
+  readonly flipY: boolean
+  readonly flipXJitter: boolean
+  readonly flipYJitter: boolean
   readonly sizeJitter: number
   readonly minDiameter: number
   readonly angleJitter: number
@@ -198,7 +202,8 @@ export function hasDynamics(settings: DynamicsSettings): boolean {
   const d = effectiveDynamics(settings)
   const shape = d.dynamics && (d.sizeJitter > 0 || d.angleJitter > 0 || d.roundnessJitter > 0 || d.sizeControl !== 'off' || d.angleControl !== 'off' || d.roundnessControl !== 'off')
   const transfer = d.transfer && (d.flowJitter > 0 || d.opacityJitter > 0 || d.flowControl !== 'off' || d.opacityControl !== 'off')
-  return shape || transfer
+  const flips = d.flipX || d.flipY || (d.dynamics && (d.flipXJitter || d.flipYJitter))
+  return shape || transfer || flips
 }
 
 export function usesPen(settings: DynamicsSettings): boolean {
@@ -276,6 +281,10 @@ export class DabShaper {
         const oc = d.opacityControl === 'off' ? 1 : control(d.opacityControl, 'opacity')
         opacity = Math.max(d.minOpacity, oc * (1 - d.opacityJitter * this.random()))
       }
+      const fx = d.flipX !== (d.dynamics && d.flipXJitter && this.random() < 0.5)
+      const fy = d.flipY !== (d.dynamics && d.flipYJitter && this.random() < 0.5)
+      if (fx) angle = angle > 0 ? angle - 180 : angle + 180
+      if (fx !== fy) roundness = -roundness
       out.push(size, size * this.diameter < 1 ? 0 : flow, angle, roundness, opacity)
       this.#index++
     }

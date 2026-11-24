@@ -206,6 +206,10 @@ function BrushSettingsPage() {
           <>
             <TipChooser current={b.tip} />
             {row('Size:', b.size, 1, 500, ' px', (size) => actions.adjustBrush({ size }))}
+            <div className="brush-flips">
+              <Check label="Flip X" checked={b.flipX} onChange={(flipX) => actions.adjustBrush({ flipX })} />
+              <Check label="Flip Y" checked={b.flipY} onChange={(flipY) => actions.adjustBrush({ flipY })} />
+            </div>
             {row('Angle:', b.angle, -180, 180, '°', (angle) => actions.adjustBrush({ angle }))}
             {row('Roundness:', Math.round(b.roundness * 100), 1, 100, '%', (v) => actions.adjustBrush({ roundness: v / 100 }))}
             {b.tip ? null : row('Hardness:', Math.round(b.hardness * 100), 0, 100, '%', (v) => actions.adjustBrush({ hardness: v / 100 }))}
@@ -223,6 +227,10 @@ function BrushSettingsPage() {
             {pct('Roundness Jitter:', b.roundnessJitter, (v) => ({ roundnessJitter: v, dynamics: true }))}
             {control('roundness', b.roundnessControl, CONTROLS, (roundnessControl) => ({ roundnessControl, dynamics: true }))}
             {pct('Minimum Roundness:', b.minRoundness, (v) => ({ minRoundness: v, dynamics: true }), 1)}
+            <div className="brush-flips">
+              <Check label="Flip X Jitter" checked={b.flipXJitter} onChange={(flipXJitter) => actions.adjustBrush({ flipXJitter, dynamics: true })} />
+              <Check label="Flip Y Jitter" checked={b.flipYJitter} onChange={(flipYJitter) => actions.adjustBrush({ flipYJitter, dynamics: true })} />
+            </div>
           </>
         ) : section === 'color' ? (
           <>

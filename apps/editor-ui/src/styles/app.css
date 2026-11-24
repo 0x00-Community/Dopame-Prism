@@ -311,6 +311,17 @@ input {
   padding: 0 3px 0 5px;
 }
 
+.brush-flips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 2px 0;
+}
+
+.brush-flips > .check {
+  white-space: nowrap;
+}
+
 .symmetry-fields {
   display: grid;
   gap: 4px;

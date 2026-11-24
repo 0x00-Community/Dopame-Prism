@@ -136,6 +136,10 @@ export interface BrushSettings {
   noise: boolean
   smoothing: number
   airbrush: boolean
+  flipX: boolean
+  flipY: boolean
+  flipXJitter: boolean
+  flipYJitter: boolean
 }
 
 export const NO_SCATTER = {
@@ -181,6 +185,10 @@ export const NO_SCATTER = {
   noise: false,
   smoothing: 0,
   airbrush: false,
+  flipX: false,
+  flipY: false,
+  flipXJitter: false,
+  flipYJitter: false,
 } as const
 
 export interface BucketSettings {
