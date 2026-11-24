@@ -20,7 +20,7 @@ export function NewWorkspaceDialog() {
         <div className="dialog-title">New Workspace</div>
         <div className="dialog-body column adjust">
           <Field label="Name:">
-            <input className="text-input" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+            <input aria-label="Name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <span className="muted">{reserved ? 'That name belongs to a built-in workspace.' : 'Saves which panels are open and which tab each shows.'}</span>
         </div>

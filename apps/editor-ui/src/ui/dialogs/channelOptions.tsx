@@ -34,7 +34,7 @@ export function ChannelOptionsDialog() {
         <div className="dialog-body column adjust">
           {quick ? null : (
             <Field label="Name:">
-              <input className="text-input" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
+              <input aria-label="Name" value={name} autoFocus onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} />
             </Field>
           )}
           <span className="dialog-section">Color Indicates:</span>
