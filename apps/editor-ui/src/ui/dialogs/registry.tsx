@@ -15,6 +15,7 @@ import { AutoAlignDialog, AutoBlendDialog } from './autoAlign.tsx'
 import { ScaleEffectsDialog } from './scaleEffects.tsx'
 import { GlobalLightDialog } from './globalLight.tsx'
 import { MeasureScaleDialog } from './measureScale.tsx'
+import { PurgeDialog } from './purge.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
 import { ChannelOptionsDialog } from './channelOptions.tsx'
 import { DefringeDialog } from './defringe.tsx'
@@ -182,6 +183,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   scaleEffects: ScaleEffectsDialog,
   globalLight: GlobalLightDialog,
   measureScale: MeasureScaleDialog,
+  purge: PurgeDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,

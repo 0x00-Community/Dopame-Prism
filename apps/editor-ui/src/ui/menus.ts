@@ -155,6 +155,15 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Fill…', keys: '⇧F5', run: () => store.set({ dialog: 'fill' }), disabled: !hasDoc },
         { label: 'Define Brush Preset…', run: () => store.set({ dialog: 'defineBrush' }), disabled: !hasDoc },
         { label: 'Define Pattern…', run: () => void actions.definePattern(), disabled: !hasDoc },
+        'separator',
+        {
+          label: 'Purge',
+          items: [
+            { label: 'Clipboard', run: () => actions.askPurge('clipboard'), disabled: !actions.clipboardFull() },
+            { label: 'Histories', run: () => actions.askPurge('histories'), disabled: !hasDoc },
+            { label: 'All', run: () => actions.askPurge('all'), disabled: !hasDoc && !actions.clipboardFull() },
+          ],
+        },
         { label: 'Define Custom Shape…', run: () => store.set({ dialog: 'defineShape' }), disabled: !hasDoc || !activePathShape },
         'separator',
         { label: 'Keyboard Shortcuts…', keys: '⌥⇧⌘K', run: () => store.set({ dialog: 'keyboardShortcuts' }) },

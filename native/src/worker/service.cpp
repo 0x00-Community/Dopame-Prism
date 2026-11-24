@@ -162,6 +162,8 @@ const MethodTable &methods() {
       {"edit.preview.keep",
        {[](Kernel &k, const Json &p, const InFrame &) { return k.keep_preview(p); }, kSideEffecting}},
       {"history.list", {[](Kernel &k, const Json &p, const InFrame &) { return k.history(p); }, kPlain}},
+      {"history.purge",
+       {[](Kernel &k, const Json &p, const InFrame &) { return k.history_purge(p); }, kSideEffecting}},
       {"history.snapshot", {[](Kernel &k, const Json &p, const InFrame &) { return k.history_snapshot(p); }, kPlain}},
   };
   return table;

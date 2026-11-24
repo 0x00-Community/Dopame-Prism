@@ -568,3 +568,24 @@ TEST(create_layers_from_effects_keeps_the_composite) {
   CHECK(shadow);
   CHECK_EQ(d.commit({op("layer.effects.create_layers", Json::object(), a)}).code(), kInvalid);
 }
+
+TEST(purging_history_drops_undo_but_keeps_the_image) {
+  Env env;
+  Json snap = env.create(32, 32);
+  Doc d{env, snap["document_id"]};
+  const std::string bg = snap["nodes"][0]["id"];
+  for (int i = 0; i < 3; ++i) {
+    REQUIRE(d.commit({op("fill.apply", {{"color", {i * 80, 0, 0, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 32}, {"h", 32}}}}, bg)}).ok());
+  }
+  Call purged = env.call("history.purge", {{"document_id", d.id}});
+  REQUIRE(purged.ok());
+  CHECK_EQ(purged.result()["purged"].get<int>(), 3);
+  const Json listed = env.call("history.list", {{"document_id", d.id}}).result();
+  CHECK_EQ(listed["entries"].size(), static_cast<std::size_t>(0));
+  CHECK_EQ(listed["cursor"].get<int>(), 0);
+  CHECK(!d.undo().ok());
+  CHECK_EQ(+env.read_layer(d.id, bg)[0], 160);
+  REQUIRE(d.commit({op("fill.apply", {{"color", {0, 0, 255, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 4}, {"h", 4}}}}, bg)}).ok());
+  REQUIRE(d.undo().ok());
+  CHECK_EQ(+env.read_layer(d.id, bg)[2], 0);
+}

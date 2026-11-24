@@ -52,6 +52,7 @@ public:
   Reply keep_preview(const Json &payload);
   Reply history(const Json &payload);
   Reply history_snapshot(const Json &payload);
+  Reply history_purge(const Json &payload);
   Reply journal_list(const Json &payload);
   Reply journal_discard(const Json &payload);
   Reply recover(const Json &payload);

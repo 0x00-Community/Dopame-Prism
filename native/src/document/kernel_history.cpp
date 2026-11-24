@@ -306,6 +306,19 @@ Reply Kernel::history(const Json &payload) {
   return {std::move(out), {}};
 }
 
+Reply Kernel::history_purge(const Json &payload) {
+  Document &doc = document_for(payload);
+  if (!doc.preview_tx.empty()) {
+    fail(StatusCode::InvalidArgument, "finish or cancel the open preview before purging the history");
+  }
+  const std::size_t purged = doc.history.size();
+  std::vector<HistoryEntry>().swap(doc.history);
+  doc.cursor = 0;
+  std::vector<HistoryEntry>().swap(doc.preview_redo);
+  checkpoint(doc);
+  return {Json{{"purged", purged}}, {}};
+}
+
 Reply Kernel::history_snapshot(const Json &payload) {
   Document &doc = document_for(payload);
   if (doc.snapshots.size() >= 64) {

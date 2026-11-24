@@ -107,3 +107,12 @@ export function layerViaCopy(cut: boolean): void {
     doc.commit(cut ? 'Layer via Cut' : 'Layer via Copy', [op('layer.via_copy', layer.id, { name: `Layer ${count}`, ...(cut ? { cut: true } : {}), ...(fill ? { fill } : {}) })]),
   )
 }
+
+export function clipboardFull(): boolean {
+  return clipboard !== null
+}
+
+export function purgeClipboard(): void {
+  clipboard = null
+}
+

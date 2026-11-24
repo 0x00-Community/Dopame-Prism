@@ -159,6 +159,11 @@ export class DocumentSession {
     this.changed()
   }
 
+  keepModified(modified: boolean): void {
+    this.#savedAt = modified ? '\u0000purged' : this.#stepKey()
+    this.changed()
+  }
+
   async readSmartSource(layer: string): Promise<{ rect: Rect; bin: Uint8Array }> {
     const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layer, channel: 'smart_source' })
     return { rect: reply.result.rect, bin: reply.bin }

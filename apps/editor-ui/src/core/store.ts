@@ -252,6 +252,7 @@ export interface AppState {
     | 'scaleEffects'
     | 'globalLight'
     | 'measureScale'
+    | 'purge'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'
@@ -361,6 +362,7 @@ export interface AppState {
   readonly showGuides: boolean
   readonly showNotes: boolean
   readonly measurements: readonly import('./actions/measure.ts').Measurement[]
+  readonly purgeKind: import('./actions/purge.ts').PurgeKind
   readonly measureScale: import('./actions/measure.ts').MeasureScale
   readonly showCount: boolean
   readonly noteSelected: number | null
@@ -522,6 +524,7 @@ class Store {
     showGuides: true,
     showNotes: true,
     measurements: [],
+    purgeKind: 'all',
     measureScale: { pixels: 1, length: 1, units: 'pixels' },
     showCount: true,
     noteSelected: null,
