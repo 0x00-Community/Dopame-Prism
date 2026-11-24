@@ -29,6 +29,7 @@ export const CURSORS: Record<ToolId, string> = {
   pathSelect: 'default',
   directSelect: 'default',
   type: 'text',
+  typeMask: 'text',
   rectangle: 'crosshair',
   roundedRect: 'crosshair',
   ellipseShape: 'crosshair',

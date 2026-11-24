@@ -42,8 +42,17 @@ export function TextOverlay() {
     const l = layout(spec, scale)
     const ox = doc.view.panX
     const oy = doc.view.panY
-    ctx.fillStyle = `rgb(${spec.color[0]}, ${spec.color[1]}, ${spec.color[2]})`
-    drawText(ctx, spec, l, scale, ox, oy)
+    if (edit.mask) {
+      ctx.fillStyle = 'rgba(255, 0, 0, 0.5)'
+      ctx.fillRect(ox, oy, doc.snapshot.width * scale, doc.snapshot.height * scale)
+      ctx.globalCompositeOperation = 'destination-out'
+      ctx.fillStyle = '#000000'
+      drawText(ctx, spec, l, scale, ox, oy)
+      ctx.globalCompositeOperation = 'source-over'
+    } else {
+      ctx.fillStyle = `rgb(${spec.color[0]}, ${spec.color[1]}, ${spec.color[2]})`
+      drawText(ctx, spec, l, scale, ox, oy)
+    }
     const b = spec.box ? { x: spec.x, y: spec.y, w: spec.box.w, h: spec.box.h } : bounds(spec)
     ctx.strokeStyle = 'rgba(160, 160, 160, 0.9)'
     ctx.lineWidth = dpr

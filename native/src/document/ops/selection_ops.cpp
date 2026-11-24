@@ -471,6 +471,39 @@ void op_selection_from_mask(OpContext &c, const Json &op, const Json &args) {
   c.state.selection = apply_coverage(selection_of(c.state), coverage, 0.0, mode, c.pool);
 }
 
+void op_selection_from_bitmap(OpContext &c, const Json &, const Json &args) {
+  SelectMode mode = parse_mode(args);
+  const Json &rect = require_object(args, "rect");
+  const std::int64_t lim = std::int64_t{1} << 30;
+  const std::int64_t x = get_int_in(rect, "x", -lim, lim);
+  const std::int64_t y = get_int_in(rect, "y", -lim, lim);
+  const std::int64_t w = get_int_in(rect, "w", 0, kMaxCanvas * 4);
+  const std::int64_t h = get_int_in(rect, "h", 0, kMaxCanvas * 4);
+  const std::int64_t bi = get_int_or(args, "binary_index", 0);
+  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
+  }
+  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  if (slice.size != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4) {
+    fail(StatusCode::InvalidArgument, "binary must hold w * h RGBA pixels; the alpha becomes the selection");
+  }
+  const IRect canvas = canvas_of(c.state);
+  const IRect target = clip_rect64(x, y, w, h, canvas);
+  std::vector<std::uint8_t> alpha(static_cast<std::size_t>(std::max(0, target.w)) * static_cast<std::size_t>(std::max(0, target.h)));
+  for (int row = 0; row < target.h; ++row) {
+    const std::uint8_t *src = slice.data + (static_cast<std::size_t>(target.y + row - y) * static_cast<std::size_t>(w) +
+                                            static_cast<std::size_t>(target.x - x)) * 4;
+    for (int col = 0; col < target.w; ++col) {
+      alpha[static_cast<std::size_t>(row) * static_cast<std::size_t>(target.w) + static_cast<std::size_t>(col)] = src[col * 4 + 3];
+    }
+  }
+  MaskPtr grid = mask_from_bytes(canvas.w, canvas.h, 0, target, alpha.data(), static_cast<std::size_t>(target.w), c.pool);
+  c.state.selection = apply_coverage(selection_of(c.state), Coverage{*grid, 255}, 0.0, mode, c.pool);
+  if (!c.state.selection) {
+    c.warnings.push_back(c.prefix + "no pixels are selected");
+  }
+}
+
 void op_selection_feather(OpContext &c, const Json &args) {
   double radius = parse_feather(args, "radius", true);
   const Mask *current = selection_of(c.state);
@@ -652,6 +685,7 @@ void add_selection_ops(OpTable &table) {
           {"selection.wand", op_selection_wand, false},
           {"selection.from_alpha", op_selection_from_alpha, false},
           {"selection.from_mask", op_selection_from_mask, false},
+          {"selection.from_bitmap", op_selection_from_bitmap, true},
           {"selection.refine", op_selection_refine, false},
           {"selection.feather", [](OpContext &c, const Json &, const Json &args) { op_selection_feather(c, args); },
            false},

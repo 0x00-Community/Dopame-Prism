@@ -4,7 +4,7 @@ import { bounds as textBounds } from '../../../tools/text.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 
-export function typeTool(ctx: GestureContext): Gesture | null {
+export function typeTool(ctx: GestureContext, mask = false): Gesture | null {
   const { d, start, canvas } = ctx
   const edit = store.state.textEdit
   if (edit) {
@@ -13,7 +13,7 @@ export function typeTool(ctx: GestureContext): Gesture | null {
     actions.commitText()
     return null
   }
-  const hit = [...d.layers].reverse().find((n) => n.kind === 'text' && n.visible && start.x >= n.bounds.x && start.x <= n.bounds.x + n.bounds.w && start.y >= n.bounds.y && start.y <= n.bounds.y + n.bounds.h)
+  const hit = mask ? undefined : [...d.layers].reverse().find((n) => n.kind === 'text' && n.visible && start.x >= n.bounds.x && start.x <= n.bounds.x + n.bounds.w && start.y >= n.bounds.y && start.y <= n.bounds.y + n.bounds.h)
   if (hit) {
     actions.editTextLayer(hit.id)
     return null
@@ -31,8 +31,8 @@ export function typeTool(ctx: GestureContext): Gesture | null {
     },
     up: () => {
       store.set({ draft: null })
-      if (box && box.w >= 2 && box.h >= 2) actions.beginText(box.x, box.y, { w: box.w, h: box.h })
-      else actions.beginText(start.x, start.y)
+      if (box && box.w >= 2 && box.h >= 2) actions.beginText(box.x, box.y, { w: box.w, h: box.h }, mask)
+      else actions.beginText(start.x, start.y, undefined, mask)
     },
   }
 }

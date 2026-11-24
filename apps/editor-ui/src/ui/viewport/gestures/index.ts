@@ -56,7 +56,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'patch') return patchTool(ctx)
   if (active === 'contentAwareMove') return patchTool(ctx, actions.contentAwareMove)
   if (active === 'redEye') return actions.fixRedEye(start.x, start.y), null
-  if (active === 'type') return typeTool(ctx)
+  if (active === 'type' || active === 'typeMask') return typeTool(ctx, active === 'typeMask')
   if (active === 'crop') return crop(ctx)
   if (active === 'perspectiveCrop') return perspectiveCrop(ctx)
   if (active === 'wand') return wand(ctx)

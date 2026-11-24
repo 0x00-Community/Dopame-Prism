@@ -392,3 +392,22 @@ TEST(channel_options_set_overlay_colour_and_quick_mask_selected_areas) {
   REQUIRE(d.commit({op("quickmask.exit")}).ok());
   CHECK_EQ(count(d.selection(), 255), static_cast<std::size_t>(16 * 48));
 }
+
+TEST(selection_from_bitmap_takes_the_alpha_of_rgba_pixels) {
+  Env env;
+  Json snap = env.create(16, 8);
+  Doc d{env, snap["document_id"]};
+  Bytes rgba(4 * 2 * 4, 0);
+  for (std::size_t i = 3; i < rgba.size(); i += 4) {
+    rgba[i] = 255;
+  }
+  rgba[3] = 0;
+  const Json pick = op("selection.from_bitmap", {{"mode", "replace"}, {"rect", {{"x", -2}, {"y", 1}, {"w", 4}, {"h", 2}}}, {"binary_index", 0}});
+  REQUIRE(env.commit(d.id, 0, Json::array({pick}), Json::object(), rgba).ok());
+  const Bytes sel = d.selection();
+  CHECK_EQ(count(sel, 255), static_cast<std::size_t>(4));
+  CHECK_EQ(+sel[1 * 16 + 0], 255);
+  CHECK_EQ(+sel[2 * 16 + 1], 255);
+  CHECK_EQ(+sel[0 * 16 + 0], 0);
+  CHECK_EQ(env.commit(d.id, 1, Json::array({pick}), Json::object(), Bytes(3, 0)).code(), kInvalid);
+}

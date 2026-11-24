@@ -627,7 +627,7 @@ export function OptionsBar() {
           {doc?.selection ? <span className="muted">{`${doc.selection.w} × ${doc.selection.h} px`}</span> : null}
         </>
       ) : null}
-      {tool === 'type' ? (
+      {tool === 'type' || tool === 'typeMask' ? (
         <>
           <TextOrientationToggle />
           <TypeOptions />

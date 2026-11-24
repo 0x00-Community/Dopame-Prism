@@ -7,12 +7,13 @@ import { viewport, guarded } from './internal.ts'
 
 export function setTool(tool: ToolId): void {
   const doc = store.doc
-  if (store.state.textEdit && tool !== 'type') commitText()
+  const edit = store.state.textEdit
+  if (edit && tool !== (edit.mask ? 'typeMask' : 'type')) commitText()
   store.set({ tool, menu: null, draft: null, crop: tool === 'crop' && doc ? { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height } : null })
   viewport.invalidate()
 }
 
-export function beginText(x: number, y: number, box?: { w: number; h: number }): void {
+export function beginText(x: number, y: number, box?: { w: number; h: number }, mask = false): void {
   const doc = store.doc
   if (!doc) return
   const t = store.state.typeSettings
@@ -31,7 +32,7 @@ export function beginText(x: number, y: number, box?: { w: number; h: number }):
     ...(box && t.justify ? { justify: true } : {}),
     ...(!box && t.vertical ? { vertical: true } : {}),
   }
-  store.set({ textEdit: { layerId: null, spec } })
+  store.set({ textEdit: { layerId: null, spec, ...(mask ? { mask: true } : {}) } })
   viewport.invalidate()
 }
 
@@ -62,6 +63,12 @@ export function commitText(): void {
   const edit = store.state.textEdit
   if (!doc || !edit) return
   if (edit.spec.content.trim() === '') return cancelText()
+  if (edit.mask) {
+    const { rect, rgba } = render(edit.spec)
+    store.set({ textEdit: null })
+    void guarded(() => doc.commit('Type Mask', [op('selection.from_bitmap', '', { mode: 'replace', rect, binary_index: 0 })], { bin: rgba })).finally(() => viewport.invalidate())
+    return
+  }
   const { rect, rgba } = render(edit.spec)
   const name = edit.spec.content.split('\n')[0]!.slice(0, 40)
   const textOp = edit.layerId
