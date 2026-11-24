@@ -15,7 +15,7 @@ export {
   ChannelMixerDialog,
   SelectiveColorDialog,
 } from './dialogs/adjust.tsx'
-export { FillDialog, FadeDialog, NewGuideDialog, NewGuideLayoutDialog } from './dialogs/edit.tsx'
+export { FillDialog, FadeDialog, NewGuideDialog, NewGuideLayoutDialog, DefineShapeDialog } from './dialogs/edit.tsx'
 export { TrimDialog, ImageSizeDialog, CanvasSizeDialog, RotateArbitraryDialog } from './dialogs/image.tsx'
 export {
   FeatherDialog,

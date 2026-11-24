@@ -79,6 +79,10 @@ void op_fill_layer_create(OpContext &c, const Json &args) {
                              : kind == FillLayerKind::Gradient ? "Gradient Fill"
                                                                : "Pattern Fill");
   layer.raster = render_fill_layer(*layer.fill_layer, c.state.width, c.state.height, c.pool);
+  if (has_field(args, "vector_mask")) {
+    layer.vmask = parse_vector_mask(args.at("vector_mask"));
+    c.mask_rects[layer.id] = canvas_of(c.state);
+  }
   if (selection_of(c.state)) {
     layer.mask = make_layer_mask(MaskSource::Selection, c.state.selection, c.state.width, c.state.height, c.pool);
   }

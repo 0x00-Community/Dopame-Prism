@@ -1,6 +1,8 @@
 import { store } from '../store.ts'
 import { op } from '../ops.ts'
-import type { FillLayerWire, ShapeKind, ShapeSpecWire } from '../types.ts'
+import type { FillLayerWire, ShapeKind, ShapeSpecWire, Subpath } from '../types.ts'
+import { allShapes, fitShape, saveUserShapes, shapeFromSubpaths, type CustomShape } from '../customShapes.ts'
+import { pathOf } from '../paths.ts'
 import { guarded, layerIndex } from './internal.ts'
 
 export function newFillLayer(kind: 'solid' | 'gradient' | 'pattern'): void {
@@ -61,4 +63,48 @@ export function createShape(kind: ShapeKind, box: { x: number; y: number; w: num
 export function updateShape(id: string, shape: ShapeSpecWire): void {
   const doc = store.doc
   if (doc) void guarded(() => doc.commit('Edit Shape', [op('shape.update', id, { shape })]))
+}
+
+export function currentCustomShape(): CustomShape {
+  const shapes = allShapes(store.state.userShapes)
+  return shapes.find((s) => s.id === store.state.customShape) ?? shapes[0]!
+}
+
+export function createCustomShape(box: { x: number; y: number; w: number; h: number }): void {
+  const doc = store.doc
+  if (!doc) return
+  const shape = currentCustomShape()
+  const fg = store.state.fg
+  const subpaths: Subpath[] = fitShape(shape, box)
+  const count = doc.layers.filter((n) => n.name.startsWith(`${shape.name} `)).length + 1
+  const index = layerIndex(doc, doc.activeLayerId) + 1
+  const fill: FillLayerWire = { kind: 'solid', color: [fg[0], fg[1], fg[2]] }
+  void guarded(() => doc.commit('Custom Shape Tool', [op('fill_layer.create', '', { fill, name: `${shape.name} ${count}`, index, vector_mask: { subpaths } })])).then((receipt) => {
+    const made = receipt?.affected.created[0]
+    if (made) store.set({ activePath: `vm:${made}`, penSubpath: null, pathAnchor: null })
+  })
+}
+
+export function defineCustomShape(name: string): void {
+  const doc = store.doc
+  if (!doc) return
+  const path = pathOf(doc.snapshot.paths, store.state.activePath, doc.activeLayerId)
+  if (!path) {
+    store.set({ status: 'Select a path or a vector mask first.' })
+    return
+  }
+  const shape = shapeFromSubpaths(`user-${Date.now().toString(36)}`, name, path.subpaths)
+  if (!shape) {
+    store.set({ status: 'The path has no area to make a shape from.' })
+    return
+  }
+  const next = [...store.state.userShapes, shape]
+  saveUserShapes(next)
+  store.set({ userShapes: next, customShape: shape.id, status: `Defined custom shape "${name}".` })
+}
+
+export function deleteCustomShape(id: string): void {
+  const next = store.state.userShapes.filter((s) => s.id !== id)
+  saveUserShapes(next)
+  store.set({ userShapes: next, ...(store.state.customShape === id ? { customShape: 'heart' } : {}) })
 }

@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { GRADIENT_KINDS, gradientSwatch, twoStop } from '../../core/gradient.ts'
 import { resetToolSettings, store, useApp, useDoc, type ColorReplaceSettings, type ReplaceMode } from '../../core/store.ts'
 import { PopupMenu } from '../panels/menu.tsx'
 import { Check, Dropdown, Field, Icon, ImageCanvas, NumberField, Slider } from '../widgets.tsx'
 import { TOOLS } from '../toolDefs.ts'
+import { Popover } from '../popover.tsx'
+import { allShapes, type CustomShape } from '../../core/customShapes.ts'
+import { SubpathShapes } from '../panels/thumb.tsx'
 import { BrushPicker } from './BrushPicker.tsx'
 import { RulerOptions } from './RulerOptions.tsx'
 import { GradientPicker } from './GradientPicker.tsx'
@@ -512,6 +515,7 @@ export function OptionsBar() {
         </>
       ) : null}
       {tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipseShape' || tool === 'polygonShape' || tool === 'lineShape' ? <ShapeOptions /> : null}
+      {tool === 'customShape' ? <CustomShapeOptions /> : null}
       {tool === 'gradient' ? (
         <>
           <GradientPicker def={gradient.def} reverse={gradient.reverse} onPick={(def) => setGradient({ def })} />
@@ -793,6 +797,64 @@ export function OptionsBar() {
         </>
       ) : null}
     </div>
+  )
+}
+
+function ShapeIcon({ shape, size }: { shape: CustomShape; size: number }) {
+  const w = shape.aspect >= 1 ? size : size * shape.aspect
+  const h = shape.aspect >= 1 ? size / shape.aspect : size
+  return (
+    <svg width={size} height={size} viewBox={`${-(size - w) / 2} ${-(size - h) / 2} ${size} ${size}`} className="shape-icon">
+      <g transform={`scale(${w} ${h})`}>
+        <SubpathShapes subpaths={shape.subpaths} fill="currentColor" hole="var(--panel, #323232)" />
+      </g>
+    </svg>
+  )
+}
+
+function CustomShapeOptions() {
+  const user = useApp((s) => s.userShapes)
+  useApp((s) => s.customShape)
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  const current = actions.currentCustomShape()
+  const shapes = allShapes(user)
+  return (
+    <>
+      <Field label="Shape:">
+        <span className="shape-picker-anchor">
+          <button ref={anchor} className="small shape-picker-button" aria-label="Custom shape" aria-haspopup="true" onClick={() => setOpen(!open)}>
+            <ShapeIcon shape={current} size={18} />
+            <span>{current.name}</span>
+            <Icon name="chevronDown" size={12} />
+          </button>
+          {open ? (
+            <Popover anchor={anchor} onClose={() => setOpen(false)} className="shape-picker">
+              <div className="shape-grid" role="listbox" aria-label="Custom shapes">
+              {shapes.map((shape) => (
+                <span
+                  key={shape.id}
+                  role="option"
+                  aria-selected={shape.id === current.id}
+                  aria-label={shape.name}
+                  title={shape.user ? `${shape.name} (⌥-click to delete)` : shape.name}
+                  className={shape.id === current.id ? 'shape-cell active' : 'shape-cell'}
+                  onPointerDown={(e) => {
+                    if (e.altKey && shape.user) actions.deleteCustomShape(shape.id)
+                    else store.set({ customShape: shape.id })
+                    if (!e.altKey) setOpen(false)
+                  }}
+                >
+                  <ShapeIcon shape={shape} size={30} />
+                </span>
+              ))}
+              </div>
+            </Popover>
+          ) : null}
+        </span>
+      </Field>
+      <span className="options-note muted">Fill: foreground color · Shift keeps proportions · ⌥ draws from the centre</span>
+    </>
   )
 }
 

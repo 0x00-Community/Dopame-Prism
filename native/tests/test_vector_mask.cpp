@@ -207,3 +207,58 @@ TEST(vector_mask_follows_canvas_rotation) {
   CHECK(red(at(kW - 5, kH - 5)));
   CHECK(white(at(5, 5)));
 }
+
+TEST(vector_mask_subpath_operations) {
+  Doc d;
+  Json outer = rect_path(10, 10, 60, 60)[0];
+  Json inner = rect_path(30, 30, 20, 20)[0];
+  inner["op"] = "subtract";
+  REQUIRE(d.commit({op("vector_mask.add", d.layer, {{"from", "path"}, {"subpaths", Json::array({outer, inner})}})}));
+  CHECK(red(d.px(15, 15)));
+  CHECK(white(d.px(40, 40)));
+  CHECK(white(d.px(80, 40)));
+  Json cross = rect_path(50, 20, 40, 20)[0];
+  cross["op"] = "intersect";
+  REQUIRE(d.commit({op("path.set", "", {{"path_id", "vm:" + d.layer}, {"subpaths", Json::array({outer, cross})}})}));
+  CHECK(red(d.px(60, 30)));
+  CHECK(white(d.px(15, 15)));
+  CHECK(white(d.px(80, 30)));
+  Json other = rect_path(50, 20, 40, 20)[0];
+  other["op"] = "exclude";
+  REQUIRE(d.commit({op("path.set", "", {{"path_id", "vm:" + d.layer}, {"subpaths", Json::array({outer, other})}})}));
+  CHECK(red(d.px(15, 15)));
+  CHECK(white(d.px(60, 30)));
+  CHECK(red(d.px(80, 30)));
+  Json lone = rect_path(10, 10, 60, 60)[0];
+  lone["op"] = "subtract";
+  REQUIRE(d.commit({op("path.set", "", {{"path_id", "vm:" + d.layer}, {"subpaths", Json::array({lone})}})}));
+  CHECK(red(d.px(90, 70)));
+  CHECK(white(d.px(40, 40)));
+  Json bad = rect_path(10, 10, 60, 60)[0];
+  bad["op"] = "multiply";
+  CHECK(!d.commit({op("path.set", "", {{"path_id", "vm:" + d.layer}, {"subpaths", Json::array({bad})}})}));
+}
+
+TEST(fill_layer_created_with_a_vector_mask_is_a_custom_shape) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  const std::string doc = snap["document_id"];
+  Json ring = Json::array({rect_path(10, 10, 60, 60)[0], rect_path(30, 30, 20, 20)[0]});
+  ring[1]["op"] = "subtract";
+  Call c = env.commit(doc, 0,
+                      {op("fill_layer.create", "",
+                          {{"name", "Shape 1"},
+                           {"fill", {{"kind", "solid"}, {"color", {0, 0, 255}}}},
+                           {"vector_mask", {{"subpaths", ring}}}})});
+  REQUIRE(c.ok());
+  const Json n = c.result()["snapshot"]["nodes"][1];
+  CHECK_EQ(n["kind"].get<std::string>(), std::string("fill"));
+  REQUIRE(n.contains("vector_mask"));
+  CHECK_EQ(n["vector_mask"]["subpaths"][1]["op"].get<std::string>(), std::string("subtract"));
+  Bytes all = env.read_composite(doc);
+  auto at = [&](int x, int y) { return static_cast<int>(all[(static_cast<std::size_t>(y) * kW + x) * 4 + 2]); };
+  auto rch = [&](int x, int y) { return static_cast<int>(all[(static_cast<std::size_t>(y) * kW + x) * 4]); };
+  CHECK(at(15, 15) == 255 && rch(15, 15) == 0);
+  CHECK(rch(40, 40) == 255);
+  CHECK(rch(5, 5) == 255);
+}

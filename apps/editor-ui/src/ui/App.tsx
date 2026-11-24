@@ -1,3 +1,4 @@
+import { loadUserShapes } from '../core/customShapes.ts'
 import { useEffect, useLayoutEffect, useRef, type ComponentType } from 'react'
 import * as actions from '../core/actions.ts'
 import { perf } from '../core/perf.ts'
@@ -25,6 +26,7 @@ async function boot(): Promise<void> {
   loadGradientPresets()
   loadBrushTips()
   loadBrushPresets()
+  store.set({ userShapes: loadUserShapes() })
   const forceCpu = new URLSearchParams(location.search).has('cpu')
   const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
   if (typeof engine === 'string') {

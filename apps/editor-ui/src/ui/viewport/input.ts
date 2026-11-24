@@ -34,6 +34,7 @@ export const CURSORS: Record<ToolId, string> = {
   ellipseShape: 'crosshair',
   polygonShape: 'crosshair',
   lineShape: 'crosshair',
+  customShape: 'crosshair',
   eyedropper: 'crosshair',
   ruler: 'crosshair',
   colorSampler: 'crosshair',

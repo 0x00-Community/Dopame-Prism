@@ -82,7 +82,20 @@ Json parse_subpaths(const Json &value) {
       list.push_back(std::move(pt));
     }
     const bool closed = sp.contains("closed") && sp["closed"].is_boolean() && sp["closed"].get<bool>();
-    out.push_back(Json{{"closed", closed}, {"anchors", std::move(list)}});
+    Json item{{"closed", closed}, {"anchors", std::move(list)}};
+    if (sp.contains("op")) {
+      if (!sp["op"].is_string()) {
+        fail(StatusCode::InvalidArgument, "subpaths: op must be add, subtract, intersect or exclude");
+      }
+      const std::string op = sp["op"].get<std::string>();
+      if (op != "add" && op != "subtract" && op != "intersect" && op != "exclude") {
+        fail(StatusCode::InvalidArgument, "subpaths: op must be add, subtract, intersect or exclude");
+      }
+      if (op != "add") {
+        item["op"] = op;
+      }
+    }
+    out.push_back(std::move(item));
   }
   return out;
 }
@@ -106,15 +119,37 @@ std::vector<std::vector<double>> flatten_path(const Json &subpaths) {
 
 SelectionPtr path_area(const Json &subpaths, bool antialias, int width, int height, ThreadPool &pool) {
   SelectionPtr area;
-  for (const std::vector<double> &poly : flatten_path(subpaths)) {
+  const std::vector<std::vector<double>> polys = flatten_path(subpaths);
+  bool first = true;
+  for (std::size_t i = 0; i < polys.size(); ++i) {
+    const std::vector<double> &poly = polys[i];
     if (poly.size() < 6) {
       continue;
     }
+    const std::string op = subpaths[i].value("op", std::string("add"));
     SelectionShape shape;
     shape.kind = ShapeKind::Polygon;
     shape.points = poly;
     const Coverage cov = rasterize_shape(shape, antialias, width, height, pool);
-    area = apply_coverage(area.get(), cov, 0.0, area ? SelectMode::Add : SelectMode::Replace, pool);
+    if (first && (op == "subtract" || op == "intersect")) {
+      SelectionShape all;
+      all.kind = ShapeKind::All;
+      area = apply_coverage(nullptr, rasterize_shape(all, false, width, height, pool), 0.0, SelectMode::Replace, pool);
+    }
+    first = false;
+    if (op == "exclude" && area) {
+      SelectionPtr both = apply_coverage(area.get(), cov, 0.0, SelectMode::Intersect, pool);
+      area = apply_coverage(area.get(), cov, 0.0, SelectMode::Add, pool);
+      if (both && area) {
+        area = apply_coverage(area.get(), Coverage{*both, 255}, 0.0, SelectMode::Subtract, pool);
+      }
+      continue;
+    }
+    const SelectMode mode = op == "subtract"    ? SelectMode::Subtract
+                            : op == "intersect" ? SelectMode::Intersect
+                            : area              ? SelectMode::Add
+                                                : SelectMode::Replace;
+    area = apply_coverage(area.get(), cov, 0.0, mode, pool);
   }
   return area;
 }

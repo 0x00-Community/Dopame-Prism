@@ -248,3 +248,34 @@ export function NewGuideLayoutDialog() {
     </div>
   )
 }
+
+export function DefineShapeDialog() {
+  const count = useApp((s) => s.userShapes.length)
+  const [name, setName] = useState(`Shape ${count + 1}`)
+  const valid = name.trim().length > 0
+  const ok = () => {
+    if (!valid) return
+    close()
+    actions.defineCustomShape(name.trim())
+  }
+  useEnter(ok)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog small">
+        <div className="dialog-title">Shape Name</div>
+        <div className="dialog-body">
+          <label className="dialog-form">
+            <span>Name:</span>
+            <input autoFocus aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} />
+          </label>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" disabled={!valid} onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

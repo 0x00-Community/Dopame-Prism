@@ -1,3 +1,4 @@
+import type { CustomShape } from './customShapes.ts'
 import type { Guides } from './types.ts'
 import { useSyncExternalStore } from 'react'
 import type { ProfilePolicy } from './colorProfile.ts'
@@ -27,7 +28,7 @@ export type ScreenMode = 'standard' | 'menuBar' | 'full'
 
 export const SCREEN_MODES: readonly ScreenMode[] = ['standard', 'menuBar', 'full']
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -57,6 +58,7 @@ export type SelectionDraft =
       readonly live?: readonly number[]
     }
   | { readonly kind: 'move'; readonly dx: number; readonly dy: number }
+  | { readonly kind: 'customShape'; readonly subpaths: readonly import('./types.ts').Subpath[]; readonly fill: Rgb }
   | { readonly kind: 'shape'; readonly shape: import('./types.ts').ShapeKind; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly radius: number; readonly sides?: number; readonly star?: number; readonly weight?: number; readonly fill: Rgb }
 
 export interface BrushSettings {
@@ -188,6 +190,8 @@ export interface AppState {
   readonly fg: Rgb
   readonly penSeen: boolean
   readonly userBrushes: readonly BrushPreset[]
+  readonly userShapes: readonly CustomShape[]
+  readonly customShape: string
   readonly brushTips: readonly BrushTip[]
   readonly picker: { readonly title: string; readonly color: Rgb; readonly pick: (c: Rgb) => void; readonly live: boolean } | null
   readonly bg: Rgb
@@ -307,6 +311,7 @@ export interface AppState {
     | 'deInterlace'
     | 'shear'
     | 'lightingEffects'
+    | 'defineShape'
     | 'fill'
     | 'trim'
     | 'rotateArbitrary'
@@ -425,6 +430,8 @@ class Store {
     fg: [0, 0, 0],
     penSeen: false,
     userBrushes: [],
+    userShapes: [],
+    customShape: 'heart',
     brushTips: [],
     picker: null,
     bg: [255, 255, 255],

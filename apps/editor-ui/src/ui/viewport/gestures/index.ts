@@ -12,7 +12,7 @@ import { editAnchor, pathSelect, pen } from './paths.ts'
 import { backgroundEraser, quickSelection, wand } from './region.ts'
 import { colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
 import { freeformPen, magneticLasso, marquee, patchTool, polygon, singleLine } from './select.ts'
-import { drawShape } from './shapes.ts'
+import { drawCustomShape, drawShape } from './shapes.ts'
 import { typeTool } from './text.ts'
 
 export type { GestureInput } from './context.ts'
@@ -49,6 +49,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'freeformPen') return freeformPen(ctx)
   if (active === 'rowMarquee' || active === 'columnMarquee') return singleLine(ctx, active === 'rowMarquee')
   if (active === 'rectangle' || active === 'roundedRect' || active === 'ellipseShape' || active === 'polygonShape' || active === 'lineShape') return drawShape(ctx)
+  if (active === 'customShape') return drawCustomShape(ctx)
   if (active === 'marquee' || active === 'ellipse' || active === 'lasso') return marquee(ctx)
   if (active === 'polygon') return polygon(ctx)
   if (active === 'magneticLasso') return magneticLasso(ctx)

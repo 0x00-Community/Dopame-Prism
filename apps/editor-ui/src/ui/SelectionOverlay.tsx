@@ -1,3 +1,4 @@
+import { flatten } from '../core/paths.ts'
 import { applyViewRotation } from '../core/viewXf.ts'
 import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
@@ -24,6 +25,22 @@ export function SelectionOverlay() {
     const scale = doc.view.zoom * dpr
     const sx = (x: number) => x * scale + doc.view.panX
     const sy = (y: number) => y * scale + doc.view.panY
+    if (draft.kind === 'customShape') {
+      ctx.beginPath()
+      for (const line of flatten(draft.subpaths)) {
+        for (let i = 0; i + 1 < line.length; i += 2) {
+          if (i === 0) ctx.moveTo(sx(line[i]!), sy(line[i + 1]!))
+          else ctx.lineTo(sx(line[i]!), sy(line[i + 1]!))
+        }
+        ctx.closePath()
+      }
+      ctx.fillStyle = `rgba(${draft.fill[0]},${draft.fill[1]},${draft.fill[2]},0.85)`
+      ctx.fill('evenodd')
+      ctx.lineWidth = dpr
+      ctx.strokeStyle = '#2f80ed'
+      ctx.stroke()
+      return
+    }
     if (draft.kind === 'shape') {
       const x = sx(draft.x)
       const y = sy(draft.y)

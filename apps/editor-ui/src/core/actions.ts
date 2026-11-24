@@ -129,7 +129,7 @@ export {
   renamePath,
 } from './actions/paths.ts'
 export { setTool, beginText, editTextLayer, updateText, cancelText, commitText, rasterizeType, convertToSmartObject, restyleTextLayer, warpTextEdit, updateAllTextLayers, pasteLoremIpsum, toggleTextOrientation } from './actions/text.ts'
-export { newFillLayer, updateFillLayer, createShape, updateShape } from './actions/shapes.ts'
+export { newFillLayer, updateFillLayer, createShape, updateShape, createCustomShape, defineCustomShape, deleteCustomShape, currentCustomShape } from './actions/shapes.ts'
 export { swapColors, resetColors } from './actions/color.ts'
 export { backgroundErase, magicErase, floodFill, applyGradient } from './actions/paint.ts'
 export { previewAdjust, applyAdjust, autoAdjust, layerHistogram } from './actions/adjust.ts'

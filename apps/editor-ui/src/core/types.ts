@@ -284,6 +284,7 @@ export type PathAnchor = readonly [number, number, number, number, number, numbe
 export interface Subpath {
   readonly closed: boolean
   readonly anchors: readonly PathAnchor[]
+  readonly op?: 'add' | 'subtract' | 'intersect' | 'exclude'
 }
 export interface PathInfo {
   readonly id: string

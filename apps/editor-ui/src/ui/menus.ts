@@ -1,3 +1,4 @@
+import { pathOf } from '../core/paths.ts'
 import * as actions from '../core/actions.ts'
 import { bitDepth } from '../core/colorProfile.ts'
 import { clearGuides } from '../core/guides.ts'
@@ -37,6 +38,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
   const vectorEnabled = activeVector?.enabled
   const s = store.state
   const hasRealPath = !!store.doc?.snapshot.paths?.some((p) => p.id === s.activePath && !p.vector_mask)
+  const activePathShape = !!store.doc && !!pathOf(store.doc.snapshot.paths, s.activePath, store.doc.activeLayerId)
   const gray = store.doc?.snapshot.color_mode === 'gray'
   const typeLayer = store.doc?.activeLayer?.kind === 'text' ? store.doc.activeLayer : undefined
   return [
@@ -81,6 +83,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Fill…', keys: '⇧F5', run: () => store.set({ dialog: 'fill' }), disabled: !hasDoc },
         { label: 'Define Brush Preset…', run: () => store.set({ dialog: 'defineBrush' }), disabled: !hasDoc },
         { label: 'Define Pattern…', run: () => void actions.definePattern(), disabled: !hasDoc },
+        { label: 'Define Custom Shape…', run: () => store.set({ dialog: 'defineShape' }), disabled: !hasDoc || !activePathShape },
         { label: 'Fill with Foreground', keys: '⌥⌫', run: () => actions.fillSelection('fg'), disabled: !hasDoc },
         { label: 'Fill with Background', keys: '⌘⌫', run: () => actions.fillSelection('bg'), disabled: !hasDoc },
         { label: 'Clear', keys: '⌫', run: actions.clearSelection, disabled: !hasDoc },

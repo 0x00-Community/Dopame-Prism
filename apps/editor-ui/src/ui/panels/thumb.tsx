@@ -26,7 +26,7 @@ export function LayerThumb({ thumb, target }: { thumb: Thumb | undefined; target
   return <div className={target ? 'layer-thumb target' : 'layer-thumb'}>{px ? <ImageCanvas width={px.w} height={px.h} data={px.data} /> : null}</div>
 }
 
-const pathData = (subpaths: readonly Subpath[]): string =>
+export const pathData = (subpaths: readonly Subpath[]): string =>
   subpaths
     .map((sp) => {
       const a = sp.anchors
@@ -49,8 +49,18 @@ export function VectorMaskThumb({ mask, width, height, target }: { mask: VectorM
     <div className={target ? 'layer-thumb target' : 'layer-thumb'}>
       <svg className="vector-thumb" width={w} height={h} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
         <rect x={0} y={0} width={width} height={height} fill={mask.invert ? shown : hidden} />
-        {d ? <path d={d} fill={mask.invert ? hidden : shown} fillRule="nonzero" /> : null}
+        {d ? <SubpathShapes subpaths={mask.subpaths} fill={mask.invert ? hidden : shown} hole={mask.invert ? shown : hidden} /> : null}
       </svg>
     </div>
+  )
+}
+
+export function SubpathShapes({ subpaths, fill, hole }: { subpaths: readonly Subpath[]; fill: string; hole: string }) {
+  return (
+    <>
+      {subpaths.map((sp, i) => (
+        <path key={i} d={pathData([sp])} fill={sp.op === 'subtract' ? hole : fill} />
+      ))}
+    </>
   )
 }

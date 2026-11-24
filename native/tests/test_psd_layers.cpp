@@ -330,6 +330,15 @@ TEST(psd_vector_masks_round_trip) {
   REQUIRE(env.commit(doc, rev++,
                      {{{"op", "vector_mask.add"}, {"target_id", shaped}, {"args", {{"from", "path"}, {"subpaths", path}}}}})
               .ok());
+  path[0]["anchors"].push_back(a(40, 40, 40, 40, 40, 40));
+  Json hole = Json{{"closed", true},
+                   {"anchors", Json::array({a(25, 25, 25, 25, 25, 25), a(45, 25, 45, 25, 45, 25), a(45, 40, 45, 40, 45, 40)})},
+                   {"op", "subtract"}};
+  REQUIRE(env.commit(doc, rev++,
+                     {{{"op", "path.set"},
+                       {"target_id", ""},
+                       {"args", {{"path_id", "vm:" + shaped}, {"subpaths", Json::array({path[0], hole})}}}}})
+              .ok());
   REQUIRE(env.commit(doc, rev++, {{{"op", "layer.create"}, {"args", {{"name", "Shown"}, {"fill", {0, 90, 200, 128}}}}}})
               .ok());
   const std::string shown = env.snapshot(doc)["nodes"][2]["id"];
@@ -354,6 +363,9 @@ TEST(psd_vector_masks_round_trip) {
     CHECK_EQ(x["invert"], y["invert"]);
     CHECK_EQ(x["enabled"], y["enabled"]);
     CHECK_EQ(x["subpaths"].size(), y["subpaths"].size());
+    for (std::size_t s = 0; s < x["subpaths"].size(); ++s) {
+      CHECK_EQ(x["subpaths"][s].value("op", std::string("add")), y["subpaths"][s].value("op", std::string("add")));
+    }
     for (std::size_t s = 0; s < x["subpaths"].size(); ++s) {
       for (std::size_t k = 0; k < y["subpaths"][s]["anchors"].size(); ++k) {
         for (std::size_t c = 0; c < 6; ++c) {

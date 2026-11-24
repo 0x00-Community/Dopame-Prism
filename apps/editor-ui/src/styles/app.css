@@ -2255,6 +2255,42 @@ button.small {
   justify-self: start;
 }
 
+.shape-picker-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shape-icon {
+  display: block;
+  color: var(--text-strong, #e8e8e8);
+}
+
+.shape-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 40px);
+  gap: 4px;
+  padding: 6px;
+}
+
+.shape-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+}
+
+.shape-cell:hover {
+  background: var(--hover, #3a3a3a);
+}
+
+.shape-cell.active {
+  border-color: #2f80ed;
+}
+
 .guide-layout {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -148,8 +148,22 @@ void put_fixed(std::vector<std::uint8_t> &out, double v) {
   }
 }
 
+std::int16_t subpath_operation(const Json &sp, bool invert) {
+  const std::string op = sp.value("op", std::string("add"));
+  if (op == "subtract") {
+    return invert ? 1 : 2;
+  }
+  if (op == "intersect") {
+    return 3;
+  }
+  if (op == "exclude") {
+    return 0;
+  }
+  return invert ? 2 : 1;
+}
+
 std::vector<std::uint8_t> path_records(const Json &subpaths, int width, int height, bool fill_all = false,
-                                       std::int16_t operation = 0) {
+                                       bool operations = false) {
   std::vector<std::uint8_t> out;
   auto blank = [&](std::uint16_t selector) {
     put_u16(out, selector);
@@ -164,7 +178,7 @@ std::vector<std::uint8_t> path_records(const Json &subpaths, int width, int heig
     const Json &anchors = sp["anchors"];
     put_u16(out, closed ? 0 : 3);
     put_u16(out, static_cast<std::uint16_t>(anchors.size()));
-    put_u16(out, static_cast<std::uint16_t>(operation));
+    put_u16(out, static_cast<std::uint16_t>(operations ? subpath_operation(sp, fill_all) : 0));
     out.insert(out.end(), 20, 0);
     for (const Json &a : anchors) {
       const double x = a[0], y = a[1], ix = a[2], iy = a[3], ox = a[4], oy = a[5];
@@ -259,7 +273,7 @@ std::vector<std::uint8_t> vector_mask_block(const VectorMask &m, int width, int 
   put_u16(out, 3);
   put_u16(out, 0);
   put_u16(out, m.enabled ? 0 : 4);
-  const std::vector<std::uint8_t> records = path_records(m.subpaths, width, height, m.invert, m.invert ? 2 : 1);
+  const std::vector<std::uint8_t> records = path_records(m.subpaths, width, height, m.invert, true);
   out.insert(out.end(), records.begin(), records.end());
   return out;
 }
@@ -283,13 +297,23 @@ std::optional<VectorMask> vector_mask_from_psd(const PsdLayer &l, int width, int
     }
     VectorMask m;
     m.subpaths = subpaths_from_records(records, width, height);
-    const bool subtract = !ops.empty() && ops.front() == 2;
-    m.invert = ((flags & 1u) != 0) != (ops.empty() ? fill_all : subtract);
-    for (std::size_t i = 1; i < ops.size(); ++i) {
-      const bool same = subtract ? ops[i] == 2 || ops[i] == -1 : ops[i] == 1 || ops[i] == -1;
-      approximated = approximated || !same;
+    const bool all_subtract =
+        !ops.empty() && std::all_of(ops.begin(), ops.end(), [](std::int16_t o) { return o == 2 || o == -1; });
+    m.invert = ((flags & 1u) != 0) != (ops.empty() ? fill_all : all_subtract);
+    if (!all_subtract) {
+      for (std::size_t i = 0; i < ops.size() && i < m.subpaths.size(); ++i) {
+        const std::int16_t o = ops[i] == -1 && i > 0 ? ops[i - 1] : ops[i];
+        if (o == 2) {
+          m.subpaths[i]["op"] = "subtract";
+        } else if (o == 3) {
+          m.subpaths[i]["op"] = "intersect";
+        } else if (o == 0 && i > 0) {
+          m.subpaths[i]["op"] = "exclude";
+        } else if (o != 1 && o != 0 && o != -1) {
+          approximated = true;
+        }
+      }
     }
-    approximated = approximated || (ops.size() > 1 && !subtract && ops.front() != 1);
     m.enabled = (flags & 4u) == 0;
     return m;
   }

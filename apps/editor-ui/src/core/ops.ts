@@ -51,7 +51,7 @@ export interface OpArgs {
   'layer.style.set': { readonly style: LayerStyleSpec | null }
   'shape.create': { readonly shape: ShapeSpecWire; readonly name?: string; readonly index?: number }
   'shape.update': { readonly shape: ShapeSpecWire }
-  'fill_layer.create': { readonly fill: FillLayerWire; readonly name?: string; readonly index?: number }
+  'fill_layer.create': { readonly fill: FillLayerWire; readonly name?: string; readonly index?: number; readonly vector_mask?: { readonly subpaths: readonly Subpath[] } }
   'fill_layer.update': { readonly fill: FillLayerWire }
   'image.mode': { readonly depth?: 8 | 16; readonly color?: 'rgb' | 'gray' }
   'image.rotate':
