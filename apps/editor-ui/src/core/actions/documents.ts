@@ -2,6 +2,8 @@ import type { DisplayFactory } from '../display.ts'
 import { DocumentSession } from '../session.ts'
 import { store } from '../store.ts'
 import { guarded } from './internal.ts'
+import { op } from '../ops.ts'
+import { exportImage } from './files.ts'
 import { adopt } from './view.ts'
 
 let untitled = 0
@@ -51,3 +53,37 @@ export function closeDocument(id = store.state.activeDoc): void {
     return { docs, ...owned, activeDoc: active ? (docs[docs.length - 1]?.id ?? null) : s.activeDoc }
   })
 }
+
+export function editSmartContents(): Promise<void> {
+  const parent = store.doc
+  const layer = parent?.activeLayer
+  if (!parent || layer?.kind !== 'smart') return Promise.resolve()
+  return guarded(async () => {
+    const { rect, bin } = await parent.readSmartSource(layer.id)
+    const child = await DocumentSession.create(displayFactory(), `${layer.name}.psb`, rect.w, rect.h, 'transparent')
+    const base = child.layers[0]?.id
+    const ops = [op('pixels.paste', '', { rect: { x: 0, y: 0, w: rect.w, h: rect.h }, name: layer.name }), ...(base ? [op('layer.delete', base, {})] : [])]
+    await child.commit('Open Smart Object', ops, { bin })
+    child.smartLink = { parent: parent.id, layer: layer.id }
+    adopt(child)
+  }) as Promise<void>
+}
+
+export function saveDocument(): Promise<void> {
+  const child = store.doc
+  if (!child) return Promise.resolve()
+  const link = child.smartLink
+  if (!link) return Promise.resolve(void exportImage('psd'))
+  const parent = store.state.docs.find((d) => d.id === link.parent)
+  if (!parent || !parent.layers.some((n) => n.id === link.layer && n.kind === 'smart')) {
+    store.set({ status: 'The smart object this document came from is no longer open.' })
+    return Promise.resolve()
+  }
+  return guarded(async () => {
+    const { width, height } = child.snapshot
+    const bin = await child.readComposite({ x: 0, y: 0, w: width, h: height }, 0)
+    await parent.commit('Edit Contents', [op('layer.smart.replace', link.layer, { w: width, h: height, binary_index: 0 })], { bin })
+    store.set({ status: `Updated ${parent.snapshot.name}` })
+  }) as Promise<void>
+}
+

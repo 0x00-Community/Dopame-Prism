@@ -103,6 +103,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         'separator',
         { label: 'Close', keys: '⌘W', run: () => actions.closeDocument(), disabled: !hasDoc },
         { label: 'Close All', keys: '⌥⌘W', run: actions.closeAll, disabled: !hasDoc },
+        { label: 'Save', keys: '⌘S', run: () => void actions.saveDocument(), disabled: !hasDoc },
         { label: 'Save As…', keys: '⇧⌘S', run: () => void actions.exportImage('psd'), disabled: !hasDoc },
         { label: 'Revert', keys: 'F12', run: actions.revert, disabled: !hasDoc || !store.doc?.historyCursor },
         'separator',
@@ -349,6 +350,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
               run: () => actions.convertToSmartObject(),
               disabled: !CONVERTIBLE.has(store.doc?.activeLayer?.kind ?? ''),
             },
+            { label: 'Edit Contents', run: () => void actions.editSmartContents(), disabled: store.doc?.activeLayer?.kind !== 'smart' },
           ],
         },
         {

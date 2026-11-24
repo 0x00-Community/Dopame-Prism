@@ -101,6 +101,17 @@ Reply Kernel::layer_read(const Json &payload) {
   }
   const Layer &layer = doc.state.layers[static_cast<std::size_t>(idx)];
   const std::string channel = get_string_or(payload, "channel", "pixels");
+  if (channel == "smart_source") {
+    if (!layer.smart) {
+      fail(StatusCode::InvalidArgument, "layer " + layer_id + " is not a smart object");
+    }
+    const Raster &src = layer.smart->source;
+    const IRect whole{0, 0, src.width(), src.height()};
+    check_output_size(whole);
+    Blob blob = make_blob(static_cast<std::size_t>(whole.w) * static_cast<std::size_t>(whole.h) * 4);
+    read_pixels(src, whole, blob.bytes(), static_cast<std::size_t>(whole.w) * 4, pool_);
+    return {read_result(whole), std::move(blob)};
+  }
   const LayerEffects *fx = layer.effects.get();
   const Raster *source = &layer.raster;
   const int level = parse_level(payload);

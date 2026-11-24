@@ -142,6 +142,13 @@ export class DocumentSession {
     this.changed()
   }
 
+  smartLink: { readonly parent: string; readonly layer: string } | null = null
+
+  async readSmartSource(layer: string): Promise<{ rect: Rect; bin: Uint8Array }> {
+    const reply = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layer, channel: 'smart_source' })
+    return { rect: reply.result.rect, bin: reply.bin }
+  }
+
   async layersAt(x: number, y: number): Promise<string[]> {
     if (x < 0 || y < 0 || x >= this.snapshot.width || y >= this.snapshot.height) return []
     const ids = this.snapshot.nodes.filter((n) => n.visible && ownsPixels(n)).map((n) => n.id)

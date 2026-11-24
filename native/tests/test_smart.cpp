@@ -247,3 +247,29 @@ TEST(smart_convert_keeps_hidden_pixels_and_takes_shapes) {
   REQUIRE(commit(Json::array({{{"op", "layer.smart.convert"}, {"target_id", shape["id"]}}})).ok());
   CHECK_EQ(env.snapshot(doc)["nodes"][2]["kind"].get<std::string>(), std::string("smart"));
 }
+
+TEST(smart_object_contents_read_back_and_replace) {
+  Env env;
+  Json snap = env.create(32, 16);
+  const std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(env.commit(doc, 0, Json::array({{{"op", "layer.smart.convert"}, {"target_id", bg}, {"args", Json::object()}}})).ok());
+  Call src = env.call("layer.read", {{"document_id", doc}, {"layer_id", bg}, {"channel", "smart_source"}});
+  REQUIRE(src.ok());
+  CHECK_EQ(src.result()["rect"]["w"].get<int>(), 32);
+  CHECK_EQ(src.binary.size, static_cast<std::size_t>(32 * 16 * 4));
+  std::vector<std::uint8_t> red(4 * 4 * 4, 0);
+  for (std::size_t i = 0; i < red.size(); i += 4) {
+    red[i] = 255;
+    red[i + 3] = 255;
+  }
+  const Json replace{{"op", "layer.smart.replace"}, {"target_id", bg}, {"args", {{"w", 4}, {"h", 4}, {"binary_index", 0}}}};
+  REQUIRE(env.commit(doc, 1, Json::array({replace}), Json::object(), red).ok());
+  const std::vector<std::uint8_t> px = env.read_layer(doc, bg);
+  CHECK_EQ(+px[(1 * 32 + 1) * 4 + 0], 255);
+  CHECK_EQ(+px[(1 * 32 + 1) * 4 + 1], 0);
+  CHECK_EQ(+px[(10 * 32 + 20) * 4 + 3], 0);
+  CHECK_EQ(env.commit(doc, 2, Json::array({replace}), Json::object(), std::vector<std::uint8_t>(7, 0)).code(), std::string("INVALID_ARGUMENT"));
+  Call raster = env.call("layer.read", {{"document_id", doc}, {"layer_id", "nope"}, {"channel", "smart_source"}});
+  CHECK(!raster.ok());
+}

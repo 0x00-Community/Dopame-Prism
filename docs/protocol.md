@@ -240,6 +240,7 @@ Conversion: each channel is linearised by its curve (256-entry table), multiplie
 | `layer.content_aware_scale` | raster layer | `{box: {x, y, w, h}, target: {x, y, w, h}}` §5.5.2 (Edit ▸ Content-Aware Scale; whole layer, no selection) | — |
 | `layer.warp` | layer | `{points: 32 numbers, box: {x, y, w, h}}` §5.5.1 (Edit ▸ Transform ▸ Warp; whole layer, no selection) | — |
 | `layer.perspective_warp` | raster layer | `{planes: [{src: [x0, y0, …, x3, y3], dst: [8 numbers]}, …]}` 1–16 planes, corners clockwise from top-left. Each output pixel uses the inverse homography of the `dst` quad that contains it, or of the nearest one when it lies outside all of them; the source is sampled bilinearly with premultiplied alpha. Degenerate quads are refused | — |
+| `layer.smart.replace` | smart object | `{w, h, binary_index}` + `w·h` RGBA: replaces the embedded source and re-renders through the existing matrix and smart filters (Edit Contents → Save). The source can be read with `layer.read {channel: "smart_source"}`, which returns the whole source at its own size | binary |
 | `layer.transform` | layer | `{matrix: [a, b, c, d, e, f] \| [m0, …, m8], resample: "nearest" \| "bilinear" \| "bicubic", fill?: [r, g, b, a]}` §5.5 (with a selection: only the selected pixels, `fill` for the hole) | — |
 | `selection.set` | — (document) | `{mode, shape, antialias: true, feather: 0}` §5.6 | — |
 | `selection.wand` | layer | `{x, y, tolerance: 0..255, contiguous: true, sample: "layer" \| "composite", mode}` §5.6 | — |
