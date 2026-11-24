@@ -388,3 +388,35 @@ TEST(pencil_is_aliased_and_color_replace_keeps_luminance) {
   apply_stroke(img2, blue, pool());
   CHECK(px(img2, 25, 30) == (std::array<int, 4>{200, 30, 30, 255}));
 }
+
+TEST(brush_texture_modulates_each_dab_by_canvas_position) {
+  auto paint = [](float depth, bool subtract, float scale) {
+    Raster r(32, 32);
+    StrokeParams p = dab(16.0f, 16.0f, 24.0f, 1.0f);
+    p.texture = {255, 0};
+    p.tex_w = 2;
+    p.tex_h = 1;
+    p.tex_scale = scale;
+    p.tex_depth = depth;
+    p.tex_subtract = subtract;
+    apply_stroke(r, p, pool());
+    return r;
+  };
+  const Raster full = paint(1.0f, false, 1.0f);
+  CHECK_EQ(px(full, 16, 16)[3], 255);
+  CHECK_EQ(px(full, 17, 16)[3], 0);
+  CHECK_EQ(px(full, 18, 16)[3], 255);
+  const Raster half = paint(0.5f, false, 1.0f);
+  CHECK_EQ(px(half, 17, 16)[3], 128);
+  const Raster sub = paint(0.75f, true, 1.0f);
+  CHECK_EQ(px(sub, 16, 16)[3], 255);
+  CHECK_EQ(px(sub, 17, 16)[3], 64);
+  const Raster wide = paint(1.0f, false, 4.0f);
+  CHECK_EQ(px(wide, 16, 16)[3], 255);
+  CHECK_EQ(px(wide, 19, 16)[3], 255);
+  CHECK_EQ(px(wide, 20, 16)[3], 0);
+  Raster plain(32, 32);
+  apply_stroke(plain, dab(16.0f, 16.0f, 24.0f, 1.0f), pool());
+  const Raster none = paint(0.0f, false, 1.0f);
+  CHECK(dump(none) == dump(plain));
+}

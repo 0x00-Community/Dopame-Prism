@@ -56,7 +56,16 @@ export interface StrokeCommit {
   readonly dabs: readonly number[]
   readonly dab_shapes?: readonly number[]
   readonly dab_opacity?: readonly number[]
-  readonly tip?: { readonly w: number; readonly h: number; readonly binary_index: number }
+  readonly tip?: { readonly w: number; readonly h: number; readonly binary_index: number; readonly offset?: number }
+  readonly texture?: {
+    readonly w: number
+    readonly h: number
+    readonly binary_index: number
+    readonly offset: number
+    readonly scale: number
+    readonly depth: number
+    readonly mode: 'multiply' | 'subtract'
+  }
 }
 
 export function commitPatternStroke(doc: DocumentSession, layerId: string, stroke: Omit<StrokeCommit, 'tool'>): void {

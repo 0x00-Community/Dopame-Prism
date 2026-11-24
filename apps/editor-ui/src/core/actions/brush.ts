@@ -26,6 +26,10 @@ export function adjustBrush(patch: Partial<BrushSettings>): void {
     for (const k of ['sizeJitter', 'minDiameter', 'angleJitter', 'roundnessJitter', 'flowJitter', 'minFlow', 'opacityJitter', 'minOpacity', 'fgBgJitter', 'hueJitter', 'saturationJitter', 'brightnessJitter'] as const) next[k] = Math.min(1, Math.max(0, next[k]))
     next.minRoundness = Math.min(1, Math.max(0.01, next.minRoundness))
     next.purity = Math.min(1, Math.max(-1, next.purity))
+    next.textureScale = Math.min(10, Math.max(0.01, next.textureScale))
+    next.textureDepth = Math.min(1, Math.max(0, next.textureDepth))
+    next.textureBrightness = Math.round(Math.min(150, Math.max(-150, next.textureBrightness)))
+    next.textureContrast = Math.round(Math.min(100, Math.max(-50, next.textureContrast)))
     next.fadeSteps = Object.fromEntries(Object.entries(next.fadeSteps).map(([k, v]) => [k, Math.round(Math.min(9999, Math.max(1, v)))])) as BrushSettings['fadeSteps']
     return { [key]: next } as Partial<typeof s>
   })

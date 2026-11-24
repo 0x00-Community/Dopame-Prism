@@ -58,6 +58,24 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 190：画笔纹理（Brush Settings ▸ Texture）**（里程碑 189 由另一个会话做矢量蒙版）：Photoshop 的画笔“纹理”让笔画带上画布 / 纸张的颗粒，编辑器原来没有。
+
+| 部位 | 现在 |
+|---|---|
+| 设置 | 画笔设置多一个 Texture 页：图案（内置图案里新增 Noise、Canvas Weave 两个纹理图案，也可以用 Define Pattern 定义的）、反相、缩放 1–1000 %、亮度、对比度、模式（Multiply / Subtract）、深度；“Texture Each Tip” 勾上且置灰（只做了逐笔点，整笔纹理未做） |
+| 绘制 | 页面把图案按亮度 / 对比度 / 反相换成 0..255 的字节，Worker 与印章着色器按画布坐标最近邻取样（`floor((x + 0.5) / scale)` 取模），每个笔点的衰减乘以 `1 − depth · (1 − t)`（Multiply）或减去 `depth · (1 − t)`（Subtract）；与采样笔尖、动态、散布一起用 |
+| 协议 | `stroke.apply` 的可选 `texture: {w, h, binary_index, offset, scale, depth, mode}`；与采样笔尖共用一个请求二进制（`offset` 区分），带 `texture` 的笔画也算二进制操作 |
+| 预览 | 画笔设置的笔画预览按深度把纹理从笔画里挖掉 |
+
+验证：
+
+| 操作 | 结果 |
+|---|---|
+| Texture 打勾、Noise、深度 100 %、60 px 柔边圆画正弦 | 笔画带颗粒（`measurements/2026-11-25_brush-texture-stroke.png`）；GPU / Worker golden 1,179,648 像素最大差 1 |
+| 原生测试 | `brush_texture_modulates_each_dab_by_canvas_position`：2×1 纹理（255, 0）深度 1 时偶数列满、奇数列 0；深度 0.5 时奇数列 128；Subtract 深度 0.75 奇数列 64；缩放 4 时 4 列一组；深度 0 与不带纹理逐字节相同。351 个测试全过 |
+
+未做：整笔纹理（Texture Each Tip 关）、Linear Burn / Height 等其余模式、深度抖动与控制、纹理的双线性取样、双重画笔、逐笔点颜色（Apply Per Tip）。
+
 **里程碑 188：灰度模式（Image ▸ Mode ▸ Grayscale）**：Image ▸ Mode 原来只有 RGB Color（固定打勾）和位深度。
 
 | 部位 | 现在 |

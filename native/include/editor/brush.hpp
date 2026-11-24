@@ -54,6 +54,12 @@ struct StrokeParams {
   std::vector<std::uint8_t> tip;
   int tip_w = 0;
   int tip_h = 0;
+  std::vector<std::uint8_t> texture;
+  int tex_w = 0;
+  int tex_h = 0;
+  float tex_scale = 1.0f;
+  float tex_depth = 1.0f;
+  bool tex_subtract = false;
 };
 
 float brush_radius(float size);

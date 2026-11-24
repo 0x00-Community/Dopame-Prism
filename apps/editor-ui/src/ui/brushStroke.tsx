@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { tipOf, type BrushTip } from '../core/brushTips.ts'
+import { store } from '../core/store.ts'
+import { brushTexture } from '../tools/brushTexture.ts'
 import type { BrushSettings } from '../core/store.ts'
 import type { Rgb } from '../core/types.ts'
 import { jitterColor } from '../tools/colorDynamics.ts'
@@ -125,6 +127,32 @@ function draw(ctx: CanvasRenderingContext2D, b: BrushSettings, w: number, h: num
     ctx.arc(0, 0, rr, 0, Math.PI * 2)
     ctx.fill()
     ctx.restore()
+  }
+  const tex = brushTexture(store.state.patterns, b)
+  if (tex) {
+    const t = document.createElement('canvas')
+    t.width = tex.w
+    t.height = tex.h
+    const tc = t.getContext('2d')
+    if (tc) {
+      const img = tc.createImageData(tex.w, tex.h)
+      for (let i = 0; i < tex.data.length; i++) img.data[i * 4 + 3] = Math.round((255 - tex.data[i]!) * tex.depth)
+      tc.putImageData(img, 0, 0)
+      const pat = ctx.createPattern(t, 'repeat')
+      if (pat) {
+        ctx.save()
+        ctx.globalCompositeOperation = 'destination-out'
+        ctx.globalAlpha = 1
+        ctx.fillStyle = pat
+        ctx.fillRect(0, 0, w, h)
+        ctx.restore()
+        ctx.save()
+        ctx.globalCompositeOperation = 'destination-over'
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, w, h)
+        ctx.restore()
+      }
+    }
   }
 }
 

@@ -86,6 +86,14 @@ export interface BrushSettings {
   brightnessJitter: number
   purity: number
   tip: string | null
+  texture: boolean
+  texturePattern: string | null
+  textureScale: number
+  textureDepth: number
+  textureInvert: boolean
+  textureBrightness: number
+  textureContrast: number
+  textureMode: 'multiply' | 'subtract'
 }
 
 export const NO_SCATTER = {
@@ -120,6 +128,14 @@ export const NO_SCATTER = {
   brightnessJitter: 0,
   purity: 0,
   tip: null,
+  texture: false,
+  texturePattern: 'noise',
+  textureScale: 1,
+  textureDepth: 1,
+  textureInvert: false,
+  textureBrightness: 0,
+  textureContrast: 0,
+  textureMode: 'multiply',
 } as const
 
 export interface BucketSettings {

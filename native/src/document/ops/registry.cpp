@@ -82,7 +82,8 @@ bool op_takes_binary(const Json &op) {
   if (is_binary_op(name)) {
     return true;
   }
-  return name == "stroke.apply" && op.contains("args") && op["args"].is_object() && op["args"].contains("tip");
+  return name == "stroke.apply" && op.contains("args") && op["args"].is_object() &&
+         (op["args"].contains("tip") || op["args"].contains("texture"));
 }
 
 const std::vector<std::string> &supported_ops() { return registry().names; }

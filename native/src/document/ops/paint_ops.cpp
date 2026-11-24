@@ -214,10 +214,43 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
       fail(StatusCode::InvalidArgument, "tip binary_index " + std::to_string(bi) + " has no binary in the request");
     }
     const BinarySlice &bytes = c.binaries[static_cast<std::size_t>(bi)];
-    if (bytes.size != static_cast<std::size_t>(params.tip_w) * static_cast<std::size_t>(params.tip_h)) {
-      fail(StatusCode::InvalidArgument, "tip binary must hold w * h coverage bytes");
+    const std::size_t offset = static_cast<std::size_t>(get_int_or(tip, "offset", 0));
+    const std::size_t need = static_cast<std::size_t>(params.tip_w) * static_cast<std::size_t>(params.tip_h);
+    if (offset > bytes.size || bytes.size - offset < need) {
+      fail(StatusCode::InvalidArgument, "tip binary must hold w * h coverage bytes after offset");
     }
-    params.tip.assign(bytes.data, bytes.data + bytes.size);
+    params.tip.assign(bytes.data + offset, bytes.data + offset + need);
+  }
+  if (has_field(args, "texture")) {
+    const Json &tex = args.at("texture");
+    if (!tex.is_object()) {
+      fail(StatusCode::InvalidArgument, "texture must be {w, h, binary_index, offset, scale, depth, mode}");
+    }
+    params.tex_w = static_cast<int>(get_int_in(tex, "w", 1, 4096));
+    params.tex_h = static_cast<int>(get_int_in(tex, "h", 1, 4096));
+    const std::int64_t bi = get_int_or(tex, "binary_index", 0);
+    if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+      fail(StatusCode::InvalidArgument, "texture binary_index " + std::to_string(bi) + " has no binary in the request");
+    }
+    const BinarySlice &bytes = c.binaries[static_cast<std::size_t>(bi)];
+    const std::size_t offset = static_cast<std::size_t>(get_int_or(tex, "offset", 0));
+    const std::size_t need = static_cast<std::size_t>(params.tex_w) * static_cast<std::size_t>(params.tex_h);
+    if (offset > bytes.size || bytes.size - offset < need) {
+      fail(StatusCode::InvalidArgument, "texture binary must hold w * h bytes after offset");
+    }
+    params.texture.assign(bytes.data + offset, bytes.data + offset + need);
+    const double scale = get_number(tex, "scale");
+    const double depth = get_number(tex, "depth");
+    if (!(scale >= 0.01 && scale <= 10.0) || !(depth >= 0.0 && depth <= 1.0)) {
+      fail(StatusCode::InvalidArgument, "texture scale must be in [0.01, 10] and depth in [0, 1]");
+    }
+    params.tex_scale = static_cast<float>(scale);
+    params.tex_depth = static_cast<float>(depth);
+    const std::string mode = get_string_or(tex, "mode", "multiply");
+    if (mode != "multiply" && mode != "subtract") {
+      fail(StatusCode::InvalidArgument, "texture mode must be \"multiply\" or \"subtract\"");
+    }
+    params.tex_subtract = mode == "subtract";
   }
   Layer &layer = c.state.layers[idx];
   Raster pattern;

@@ -14,6 +14,10 @@ struct Stamp {
   hard: f32,
   tip: vec4<f32>,
   tipDim: vec2<u32>,
+  texDim: vec2<u32>,
+  texScale: f32,
+  texDepth: f32,
+  texMode: u32,
 }
 
 ${PAGES}
@@ -24,6 +28,20 @@ ${PAGES}
 @group(0) @binding(3) var<storage, read> strokeTable: array<u32>;
 @group(0) @binding(4) var<storage, read> shapes: array<vec4<f32>>;
 @group(0) @binding(5) var<storage, read> tipData: array<f32>;
+@group(0) @binding(6) var<storage, read> texData: array<f32>;
+
+fn textured(a: f32, p: vec2<u32>) -> f32 {
+  if (S.texDim.x == 0u) { return a; }
+  let sx = i32(floor((f32(p.x) + 0.5) / S.texScale));
+  let sy = i32(floor((f32(p.y) + 0.5) / S.texScale));
+  let w = i32(S.texDim.x);
+  let h = i32(S.texDim.y);
+  let tx = ((sx % w) + w) % w;
+  let ty = ((sy % h) + h) % h;
+  let t = texData[u32(ty) * S.texDim.x + u32(tx)];
+  if (S.texMode == 1u) { return max(0.0, a - S.texDepth * (1.0 - t)); }
+  return a * (1.0 - S.texDepth * (1.0 - t));
+}
 
 fn tipTexel(x: i32, y: i32) -> f32 {
   if (x < 0 || y < 0 || x >= i32(S.tipDim.x) || y >= i32(S.tipDim.y)) { return 0.0; }
@@ -95,6 +113,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       let v = (delta.x * tip.y + delta.y * tip.x) * tip.z;
       let k = f32(max(S.tipDim.x, S.tipDim.y)) / (2.0 * radius);
       a = tipSample(u * k + 0.5 * f32(S.tipDim.x), v * k + 0.5 * f32(S.tipDim.y));
+    }
+    if (a > 0.0) {
+      a = textured(a, p);
     }
     if (a > 0.0) {
       if (lo == 0.0) {

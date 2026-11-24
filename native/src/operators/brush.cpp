@@ -261,9 +261,9 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
       float dy = (static_cast<float>(y) + 0.5f) - cy;
       float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (b.x - ox);
       if (params.tip.empty()) {
-        dab_row(row, b.x, b.w, cx, dy, r, inner, den, flow, tip, lo);
+        dab_row(row, b.x, b.w, cx, dy, r, inner, den, flow, tip, lo, params.texture.empty() ? nullptr : &params, y);
       } else {
-        dab_row_tip(row, b.x, b.w, cx, dy, r, flow, tip, params, lo);
+        dab_row_tip(row, b.x, b.w, cx, dy, r, flow, tip, params, lo, y);
       }
     }
   }

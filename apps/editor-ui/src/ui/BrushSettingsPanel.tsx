@@ -4,12 +4,13 @@ import { useApp, type BrushSettings } from '../core/store.ts'
 import type { AngleControl, DynControl, DynTarget } from '../tools/dabs.ts'
 import { BrushesPage } from './BrushesPanel.tsx'
 import { BrushStroke, tipPixels } from './brushStroke.tsx'
+import { patternThumb } from '../core/patterns.ts'
 import { Check, Dropdown, Field, ImageCanvas, NumberField, Panel, Slider } from './widgets.tsx'
 
 const PREVIEW_W = 260
 const PREVIEW_H = 70
 
-type Section = 'tip' | 'dynamics' | 'scatter' | 'color' | 'transfer'
+type Section = 'tip' | 'dynamics' | 'scatter' | 'texture' | 'color' | 'transfer'
 
 const CONTROLS: readonly { id: DynControl; label: string; group?: number }[] = [
   { id: 'off', label: 'Off', group: 0 },
@@ -57,6 +58,59 @@ function TipChooser({ current }: { current: string | null }) {
       {choice(null, 'Round', tipPixels(40, round))}
       {tips.map((t) => choice(t.id, t.name, tipPixels(40, { ...round, tip: t.id })))}
     </div>
+  )
+}
+
+function TextureControls() {
+  const key = useApp((s) => (s.tool === 'eraser' ? 'eraser' : 'brush'))
+  const b = useApp((s) => s[key])
+  const patterns = useApp((s) => s.patterns)
+  const set = (patch: Partial<BrushSettings>) => actions.adjustBrush({ ...patch, texture: true })
+  const row = (label: string, value: number, min: number, max: number, unit: string, apply: (v: number) => void) => (
+    <Field label={label}>
+      <Slider value={value} min={min} max={max} format={(v) => `${v}${unit}`} onChange={apply} width={104} />
+    </Field>
+  )
+  return (
+    <>
+      <div className="brush-tip-grid" role="listbox" aria-label="Texture patterns">
+        {patterns.map((p) => (
+          <span
+            key={p.id}
+            className={b.texturePattern === p.id ? 'brush-tip-choice active' : 'brush-tip-choice'}
+            role="option"
+            aria-selected={b.texturePattern === p.id}
+            aria-label={p.name}
+            title={p.name}
+            onPointerUp={() => set({ texturePattern: p.id })}
+          >
+            <ImageCanvas width={32} height={32} data={patternThumb(p, 32)} />
+          </span>
+        ))}
+      </div>
+      <div className="brush-caption">
+        <Check label="Invert" checked={b.textureInvert} onChange={(textureInvert) => set({ textureInvert })} />
+      </div>
+      {row('Scale:', Math.round(b.textureScale * 100), 1, 1000, '%', (v) => set({ textureScale: v / 100 }))}
+      {row('Brightness:', b.textureBrightness, -150, 150, '', (textureBrightness) => set({ textureBrightness }))}
+      {row('Contrast:', b.textureContrast, -50, 100, '', (textureContrast) => set({ textureContrast }))}
+      <div className="brush-rule" />
+      <div className="brush-caption" title="The texture is applied to each dab; whole-stroke texturing is not built yet.">
+        <Check label="Texture Each Tip" checked disabled />
+      </div>
+      <Field label="Mode:">
+        <Dropdown
+          value={b.textureMode}
+          options={[
+            { id: 'multiply', label: 'Multiply' },
+            { id: 'subtract', label: 'Subtract' },
+          ]}
+          onChange={(textureMode) => set({ textureMode })}
+          width={118}
+        />
+      </Field>
+      {row('Depth:', Math.round(b.textureDepth * 100), 0, 100, '%', (v) => set({ textureDepth: v / 100 }))}
+    </>
   )
 }
 
@@ -135,6 +189,7 @@ function BrushSettingsPage() {
         <SectionTab id="tip" label="Brush Tip Shape" current={section} onPick={setSection} />
         <SectionTab id="dynamics" label="Shape Dynamics" enabled="dynamics" current={section} onPick={setSection} />
         <SectionTab id="scatter" label="Scattering" enabled="scattering" current={section} onPick={setSection} />
+        <SectionTab id="texture" label="Texture" enabled="texture" current={section} onPick={setSection} />
         <SectionTab id="color" label="Color Dynamics" enabled="colorDynamics" current={section} onPick={setSection} />
         <SectionTab id="transfer" label="Transfer" enabled="transfer" current={section} onPick={setSection} />
       </div>
@@ -176,6 +231,8 @@ function BrushSettingsPage() {
             {pct('Brightness Jitter:', b.brightnessJitter, (v) => ({ brightnessJitter: v, colorDynamics: true }))}
             {row('Purity:', Math.round(b.purity * 100), -100, 100, '%', (v) => actions.adjustBrush({ purity: v / 100, colorDynamics: true }))}
           </>
+        ) : section === 'texture' ? (
+          <TextureControls />
         ) : section === 'transfer' ? (
           <>
             {pct('Opacity Jitter:', b.opacityJitter, (v) => ({ opacityJitter: v, transfer: true }))}
