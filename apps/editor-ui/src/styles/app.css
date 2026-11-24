@@ -294,6 +294,11 @@ input {
   color: var(--text);
 }
 
+.field-label.scrub {
+  cursor: ew-resize;
+  user-select: none;
+}
+
 /* Value sliders (Photoshop-style): a thin track with a round thumb, then an editable
    number box and the unit. The whole control is .slider-wrap. */
 .slider-wrap {
@@ -671,10 +676,35 @@ input {
   padding-bottom: 6px;
 }
 
-.panel-menu {
+.panel-fold {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  padding: 3px 4px;
+  border-radius: 3px;
   color: var(--muted);
-  padding-right: 4px;
+}
+
+.panel-fold:hover,
+.panel-menu:hover {
+  color: var(--text-strong);
+  background: var(--hover);
+}
+
+.panel-menu {
+  display: flex;
+  align-items: center;
+  padding: 3px 4px;
+  border-radius: 3px;
+  color: var(--muted);
+}
+
+.panel.collapsed,
+.panel.grow.collapsed,
+.panel.grow.collapsed[data-panel],
+.panel.collapsed[data-panel='properties'] {
+  flex: none;
+  min-height: 0;
 }
 
 .panel-body {
@@ -2937,4 +2967,121 @@ button.small {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.pop-slider {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pop-slider .field-label {
+  color: var(--muted);
+}
+
+.pop-slider-box {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--input);
+}
+
+.pop-slider-box input {
+  width: 38px;
+  border: none;
+  background: transparent;
+  color: var(--text-strong);
+  text-align: right;
+  padding: 0 2px 0 4px;
+  outline: none;
+}
+
+.pop-slider-toggle {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 4px;
+  color: var(--muted);
+  border-left: 1px solid var(--border);
+}
+
+.pop-slider-toggle:hover,
+.pop-slider-toggle.open {
+  color: var(--text-strong);
+  background: var(--hover);
+}
+
+.pop-slider-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 50;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.pop-slider-pop .slider-wrap {
+  width: 150px !important;
+}
+
+.pop-slider-pop .slider {
+  width: 150px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  margin: 6px -8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  color: var(--text-strong);
+  font-weight: 500;
+  user-select: none;
+}
+
+.section-head:hover {
+  background: var(--hover);
+}
+
+.section-body {
+  padding: 2px 8px 6px;
+}
+
+.props-transform {
+  display: grid;
+  grid-template-columns: 14px 1fr 18px 14px 1fr;
+  align-items: center;
+  column-gap: 4px;
+  row-gap: 4px;
+}
+
+.props-transform .number-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.props-link {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 20px;
+  border-radius: 3px;
+  color: var(--muted);
+}
+
+.props-link.on {
+  color: var(--text-strong);
+  background: var(--hover);
 }

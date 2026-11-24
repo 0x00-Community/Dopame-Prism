@@ -39,6 +39,7 @@ export {
   translateLayer,
   toggleClippingMask,
   nudge,
+  placeLayer,
 } from './actions/layers.ts'
 export { fillWith, definePattern, fillSelection } from './actions/fill.ts'
 export { patchSelection, contentAwareMove, fixRedEye, matting } from './actions/retouch.ts'

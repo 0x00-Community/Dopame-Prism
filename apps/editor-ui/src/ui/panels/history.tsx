@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { ActionsPage } from '../actionsPanel.tsx'
+import * as actions from '../../core/actions.ts'
 import { guarded } from '../../core/actions/internal.ts'
 import { op } from '../../core/ops.ts'
 import { useDoc } from '../../core/store.ts'
@@ -77,5 +78,12 @@ export function HistoryPanel() {
       </footer>
     </div>
   )
-  return <Panel id="history" tabs={['History', 'Actions']} pages={[withFooter, <ActionsPage key="actions" />]} grow />
+  const menu = [
+    { label: 'Step Forward', run: actions.redo },
+    { label: 'Step Backward', run: actions.undo },
+    { label: 'Toggle Last State', run: actions.toggleLastState },
+    'separator' as const,
+    { label: 'New Snapshot', run: () => void doc.takeSnapshot() },
+  ]
+  return <Panel id="history" tabs={['History', 'Actions']} pages={[withFooter, <ActionsPage key="actions" />]} grow menu={menu} />
 }

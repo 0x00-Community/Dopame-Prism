@@ -322,6 +322,21 @@ export function toggleClippingMask(): void {
   void guarded(() => doc.commit(clipped ? 'Create Clipping Mask' : 'Release Clipping Mask', [op('layer.clip.set', layer.id, { clipped })])).finally(() => viewport.invalidate())
 }
 
+export function placeLayer(id: string, from: Rect, to: Rect): void {
+  const doc = store.doc
+  if (!doc || lockBlocks(doc, ['position'], 'transform it')) return
+  if (from.w <= 0 || from.h <= 0 || to.w <= 0 || to.h <= 0) return
+  if (to.w === from.w && to.h === from.h) {
+    if (to.x === from.x && to.y === from.y) return
+    void guarded(() => doc.commit('Move', [op('layer.translate', id, { dx: to.x - from.x, dy: to.y - from.y })]))
+    return
+  }
+  const sx = to.w / from.w
+  const sy = to.h / from.h
+  const matrix = [sx, 0, 0, sy, to.x - from.x * sx, to.y - from.y * sy]
+  void guarded(() => doc.commit('Free Transform', [op('layer.transform', id, { matrix, resample: 'bicubic' })]))
+}
+
 export function nudge(dx: number, dy: number): void {
   const doc = store.doc
   if (!doc || lockBlocks(doc, ['position'], 'use the move tool')) return

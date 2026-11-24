@@ -1,7 +1,7 @@
 import * as actions from '../../core/actions.ts'
 import { useDoc } from '../../core/store.ts'
 
-type MenuEntry = { label: string; run?: () => void; disabled?: boolean } | 'separator'
+export type MenuEntry = { label: string; run?: () => void; disabled?: boolean } | 'separator'
 
 export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: number; close: () => void; rename: (id: string) => void }) {
   const doc = useDoc()

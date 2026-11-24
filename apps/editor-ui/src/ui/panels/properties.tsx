@@ -3,11 +3,11 @@ import * as actions from '../../core/actions.ts'
 import { store, useDoc } from '../../core/store.ts'
 import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
 import { AdjustControls } from '../adjustControls.tsx'
-import type { Adjustment, FillLayerWire, LayerNode, Rgb3 } from '../../core/types.ts'
+import type { Adjustment, FillLayerWire, LayerNode, Rect, Rgb3 } from '../../core/types.ts'
 import { patternThumb } from '../../core/patterns.ts'
-import { Check, Dropdown, Icon, ImageCanvas, Panel } from '../widgets.tsx'
+import { Check, Dropdown, Icon, ImageCanvas, NumberInput, Panel, Section } from '../widgets.tsx'
 import { GradientField } from '../gradientField.tsx'
-import { contentBounds } from '../../core/layerTree.ts'
+import { contentBounds, effectiveLocks, ownsPixels } from '../../core/layerTree.ts'
 
 
 const SHAPE_ICONS = { ellipse: 'ellipseShape', rounded_rect: 'roundRectShape', rect: 'rectShape', polygon: 'polygonShape', line: 'lineShape' } as const
@@ -277,6 +277,7 @@ export function PropertiesPanel() {
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
   }
   const box = layer ? contentBounds(layer) : { x: 0, y: 0, w: 0, h: 0 }
+  const editable = !!layer && doc ? ownsPixels(layer) && box.w > 0 && box.h > 0 && !effectiveLocks(doc.layers, layer.id).position : false
   const page = (
     <>
       {!doc ? (
@@ -287,16 +288,22 @@ export function PropertiesPanel() {
             <Icon name={layer?.kind === 'text' ? 'type' : layer?.kind === 'group' ? 'folder' : 'image'} size={14} />{' '}
             {layer ? (layer.kind === 'text' ? 'Type Layer' : layer.kind === 'group' ? 'Group' : 'Pixel Layer') : 'Document'}
           </div>
-          <div className="props-grid">
-            <span>W</span>
-            <span>{layer && box.w > 0 ? box.w : doc.snapshot.width} px</span>
-            <span>H</span>
-            <span>{layer && box.h > 0 ? box.h : doc.snapshot.height} px</span>
-            <span>X</span>
-            <span>{layer ? box.x : 0} px</span>
-            <span>Y</span>
-            <span>{layer ? box.y : 0} px</span>
-          </div>
+          {layer && editable ? (
+            <Section id="props.transform" title="Transform">
+              <TransformFields id={layer.id} box={box} />
+            </Section>
+          ) : (
+            <div className="props-grid">
+              <span>W</span>
+              <span>{layer && box.w > 0 ? box.w : doc.snapshot.width} px</span>
+              <span>H</span>
+              <span>{layer && box.h > 0 ? box.h : doc.snapshot.height} px</span>
+              <span>X</span>
+              <span>{layer ? box.x : 0} px</span>
+              <span>Y</span>
+              <span>{layer ? box.y : 0} px</span>
+            </div>
+          )}
           <div className="props-sub">
             Canvas {doc.snapshot.width} × {doc.snapshot.height} · RGB/8 · {doc.snapshot.color?.profile?.name ?? doc.snapshot.working_color_space}
           </div>
@@ -305,6 +312,29 @@ export function PropertiesPanel() {
     </>
   )
   return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+}
+
+function TransformFields({ id, box }: { id: string; box: Rect }) {
+  const [linked, setLinked] = useState(false)
+  const place = (next: Partial<Rect>) => actions.placeLayer(id, box, { ...box, ...next })
+  const setW = (w: number) => place(linked ? { w, h: Math.max(1, Math.round((box.h * w) / box.w)) } : { w })
+  const setH = (h: number) => place(linked ? { h, w: Math.max(1, Math.round((box.w * h) / box.h)) } : { h })
+  return (
+    <div className="props-transform">
+      <span className="muted">W</span>
+      <NumberInput value={box.w} min={1} max={65536} unit="px" onChange={setW} />
+      <span className={linked ? 'props-link on' : 'props-link'} title="Link width and height" onPointerDown={() => setLinked(!linked)}>
+        <Icon name="link" size={12} />
+      </span>
+      <span className="muted">H</span>
+      <NumberInput value={box.h} min={1} max={65536} unit="px" onChange={setH} />
+      <span className="muted">X</span>
+      <NumberInput value={box.x} min={-65536} max={65536} unit="px" onChange={(x) => place({ x })} />
+      <span />
+      <span className="muted">Y</span>
+      <NumberInput value={box.y} min={-65536} max={65536} unit="px" onChange={(y) => place({ y })} />
+    </div>
+  )
 }
 
 function PatternFillProperties({ layer, fill }: { layer: LayerNode; fill: Extract<FillLayerWire, { kind: 'pattern' }> }) {

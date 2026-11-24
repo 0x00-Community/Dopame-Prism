@@ -6,7 +6,7 @@ import { effectiveLocks, NO_LOCKS, planDrop, treeRows, type DropZone, type TreeR
 import { hasEffects, STYLE_PAGES } from '../../core/styles.ts'
 import { BLEND_MODES, type BlendMode, type LayerNode, type LockName } from '../../core/types.ts'
 import { chooseTool } from '../toolDefs.ts'
-import { Dropdown, Icon, Panel, Slider } from '../widgets.tsx'
+import { Dropdown, Icon, Panel, PopSlider } from '../widgets.tsx'
 import { PathsPage } from './paths.tsx'
 import { ChannelsPage } from './channels.tsx'
 import { LayerMenu, PopupMenu } from './menu.tsx'
@@ -122,13 +122,11 @@ export function LayersPanel() {
           width={124}
           onChange={(mode) => layer && actions.setBlend(layer.id, mode)}
         />
-        <span className="muted">Opacity:</span>
-        <Slider
-          width={88}
+        <PopSlider
+          label="Opacity:"
           value={Math.round((opacityDraft ?? layer?.opacity ?? 1) * 100)}
           min={0}
           max={100}
-          format={(v) => `${v}%`}
           onChange={(v) => setOpacityDraft(v / 100)}
           onCommit={(v) => {
             setOpacityDraft(null)
@@ -140,13 +138,11 @@ export function LayersPanel() {
         <span className="muted">Lock:</span>
         <LockButtons />
         <span className="grow" />
-        <span className="muted">Fill:</span>
-        <Slider
-          width={64}
+        <PopSlider
+          label="Fill:"
           value={Math.round((fillDraft ?? layer?.fill ?? 1) * 100)}
           min={0}
           max={100}
-          format={(v) => `${v}%`}
           onChange={(v) => setFillDraft(v / 100)}
           onCommit={(v) => {
             setFillDraft(null)
@@ -415,7 +411,20 @@ export function LayersPanel() {
       </footer>
     </>
   )
-  return <Panel id="layers" tabs={['Layers', 'Channels', 'Paths']} pages={[page, <ChannelsPage key="channels" />, <PathsPage key="paths" />]} grow />
+  const menu = [
+    { label: 'New Layer…', run: actions.newLayer },
+    { label: 'Duplicate Layer…', run: actions.duplicateLayer },
+    { label: 'Delete Layer', run: () => actions.deleteLayer() },
+    'separator' as const,
+    { label: 'New Group…', run: () => actions.groupLayer(true) },
+    { label: 'Group Layers', run: () => actions.groupLayer() },
+    'separator' as const,
+    { label: 'Merge Down', run: actions.mergeDown },
+    { label: 'Merge Visible', run: actions.mergeVisible },
+    { label: 'Flatten Image', run: actions.flattenImage },
+  ]
+  const pages = [page, <ChannelsPage key="channels" />, <PathsPage key="paths" />]
+  return <Panel id="layers" tabs={['Layers', 'Channels', 'Paths']} pages={pages} grow menu={menu} />
 }
 
 function SmartFilterRows({ node, depth, open }: { node: LayerNode; depth: number; open: (index: number, enabled: boolean, x: number, y: number) => void }) {

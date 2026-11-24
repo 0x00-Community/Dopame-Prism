@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { store, useApp } from '../core/store.ts'
 import { dragSession } from './drag.ts'
+import { PopupMenu, type MenuEntry } from './panels/menu.tsx'
 
 const GLYPHS = {
   move: 0xe121,
@@ -108,6 +109,41 @@ export function Icon({ name, size }: { name: IconName; size?: number }) {
   )
 }
 
+type Scrub = {
+  readonly value: number
+  readonly min: number
+  readonly max: number
+  readonly step: number
+  readonly onChange: (v: number) => void
+  readonly onCommit?: ((v: number) => void) | undefined
+}
+
+const ScrubContext = createContext<((s: Scrub | null) => void) | null>(null)
+
+function scrubDrag(e: React.PointerEvent, s: Scrub, moved: { current: boolean }): void {
+  const x0 = e.clientX
+  const range = s.max - s.min
+  const unit = Math.max(s.step, Math.round(range / 400 / s.step) * s.step)
+  let last = s.value
+  moved.current = false
+  dragSession(
+    (ev) => {
+      const dx = ev.clientX - x0
+      if (!moved.current && Math.abs(dx) < 3) return
+      moved.current = true
+      const k = ev.shiftKey ? 10 : ev.altKey ? 0.1 : 1
+      const raw = s.value + dx * unit * k
+      const v = Math.min(s.max, Math.max(s.min, Number((Math.round(raw / s.step) * s.step).toFixed(6))))
+      if (v === last) return
+      last = v
+      s.onChange(v)
+    },
+    () => {
+      if (moved.current) s.onCommit?.(last)
+    },
+  )
+}
+
 export function Slider({
   value,
   min,
@@ -130,6 +166,11 @@ export function Slider({
   const track = useRef<HTMLDivElement>(null)
   const drag = useRef<(() => void) | null>(null)
   useEffect(() => () => drag.current?.(), [])
+  const register = useContext(ScrubContext)
+  useEffect(() => {
+    register?.({ value, min, max, step, onChange, onCommit })
+  })
+  useEffect(() => () => register?.(null), [register])
   const latest = useRef(value)
   latest.current = value
   const [draft, setDraftState] = useState<string | null>(null)
@@ -220,12 +261,133 @@ export function Slider({
   )
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function PopSlider({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  unit = '%',
+  onChange,
+  onCommit,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step?: number
+  unit?: string
+  onChange: (v: number) => void
+  onCommit: (v: number) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<string | null>(null)
+  const ref = useRef<HTMLSpanElement>(null)
+  const moved = useRef(false)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [open])
+  const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step))
+  const commitText = (text: string) => {
+    setDraft(null)
+    const parsed = Number.parseFloat(text.replace(',', '.'))
+    if (!Number.isFinite(parsed)) return
+    const v = clamp(parsed)
+    onChange(v)
+    onCommit(v)
+  }
   return (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      {children}
-    </label>
+    <span className="pop-slider" ref={ref}>
+      <span
+        className="field-label scrub"
+        title="Drag left or right to change the value (Shift: faster, Option: finer)"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          e.preventDefault()
+          scrubDrag(e, { value, min, max, step, onChange, onCommit }, moved)
+        }}
+      >
+        {label}
+      </span>
+      <span className="pop-slider-box">
+        <input
+          value={draft ?? `${value}${unit}`}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={(e) => draft !== null && commitText(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter') {
+              commitText(e.currentTarget.value)
+              e.currentTarget.blur()
+            } else if (e.key === 'Escape') {
+              setDraft(null)
+              e.currentTarget.blur()
+            } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault()
+              const v = clamp(value + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))
+              setDraft(null)
+              onChange(v)
+              onCommit(v)
+            }
+          }}
+        />
+        <span
+          className={open ? 'pop-slider-toggle open' : 'pop-slider-toggle'}
+          onPointerDown={(e) => {
+            e.preventDefault()
+            setOpen(!open)
+          }}
+        >
+          <Icon name="chevronDown" size={10} />
+        </span>
+      </span>
+      {open ? (
+        <span className="pop-slider-pop">
+          <Slider value={value} min={min} max={max} step={step} onChange={onChange} onCommit={onCommit} width={150} />
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  const scrub = useRef<Scrub | null>(null)
+  const moved = useRef(false)
+  const [scrubbable, setScrubbable] = useState(false)
+  const register = useCallback((s: Scrub | null) => {
+    scrub.current = s
+    setScrubbable(s !== null)
+  }, [])
+  return (
+    <ScrubContext.Provider value={register}>
+      <label
+        className="field"
+        onClick={(e) => {
+          if (!moved.current) return
+          moved.current = false
+          e.preventDefault()
+        }}
+      >
+        <span
+          className={scrubbable ? 'field-label scrub' : 'field-label'}
+          title={scrubbable ? 'Drag left or right to change the value (Shift: faster, Option: finer)' : undefined}
+          onPointerDown={(e) => {
+            if (!scrub.current || e.button !== 0) return
+            e.preventDefault()
+            scrubDrag(e, scrub.current, moved)
+          }}
+        >
+          {label}
+        </span>
+        {children}
+      </label>
+    </ScrubContext.Provider>
   )
 }
 
@@ -284,22 +446,100 @@ export function Dropdown<T extends string>({
   )
 }
 
-export function Panel({ id, tabs, pages, grow }: { id: string; tabs: readonly string[]; pages: readonly ReactNode[]; grow?: boolean }) {
+const FOLD_KEY = 'dopame.panels.folded'
+
+function loadFolded(): Record<string, boolean> {
+  try {
+    return JSON.parse(globalThis.localStorage?.getItem(FOLD_KEY) ?? '{}') as Record<string, boolean>
+  } catch {
+    return {}
+  }
+}
+
+const folded = loadFolded()
+const foldListeners = new Set<() => void>()
+
+function setFolded(id: string, value: boolean): void {
+  folded[id] = value
+  for (const f of foldListeners) f()
+  try {
+    globalThis.localStorage?.setItem(FOLD_KEY, JSON.stringify(folded))
+  } catch {
+    return
+  }
+}
+
+function useFolded(id: string): boolean {
+  const [, bump] = useState(0)
+  useEffect(() => {
+    const f = () => bump((n) => n + 1)
+    foldListeners.add(f)
+    return () => {
+      foldListeners.delete(f)
+    }
+  }, [])
+  return !!folded[id]
+}
+
+const PANEL_KEYS: Readonly<Record<string, string>> = { brushSettings: 'brush' }
+
+export function Panel({
+  id,
+  tabs,
+  pages,
+  grow,
+  menu,
+}: {
+  id: string
+  tabs: readonly string[]
+  pages: readonly ReactNode[]
+  grow?: boolean
+  menu?: readonly MenuEntry[]
+}) {
   const active = useApp((s) => Math.min(s.tabs[id] ?? 0, tabs.length - 1))
+  const collapsed = useFolded(id)
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
   const page = pages[active]
+  const toggle = () => setFolded(id, !collapsed)
+  const close = () => store.set((s) => ({ panels: { ...s.panels, [PANEL_KEYS[id] ?? id]: false } }))
+  const items: MenuEntry[] = [
+    ...(menu && menu.length > 0 ? [...menu, 'separator' as const] : []),
+    { label: collapsed ? 'Expand Panel' : 'Collapse Panel', run: toggle },
+    { label: 'Close', run: close },
+  ]
   return (
-    <section className={grow ? 'panel grow' : 'panel'} data-panel={id} data-tab={tabs[active]}>
-      <header className="panel-tabs">
+    <section className={(grow ? 'panel grow' : 'panel') + (collapsed ? ' collapsed' : '')} data-panel={id} data-tab={tabs[active]}>
+      <header className="panel-tabs" onDoubleClick={(e) => e.target === e.currentTarget && toggle()}>
         {tabs.map((t, i) => (
-          <span key={t} className={i === active ? 'panel-tab active' : 'panel-tab'} onPointerDown={() => store.set((s) => ({ tabs: { ...s.tabs, [id]: i } }))}>
+          <span
+            key={t}
+            className={i === active ? 'panel-tab active' : 'panel-tab'}
+            onPointerDown={() => {
+              store.set((s) => ({ tabs: { ...s.tabs, [id]: i } }))
+              if (collapsed) setFolded(id, false)
+            }}
+            onDoubleClick={toggle}
+          >
             {t}
           </span>
         ))}
-        <span className="panel-menu">
+        <span className="panel-fold" title={collapsed ? 'Expand panel' : 'Collapse panel'} onPointerDown={(e) => e.stopPropagation()} onClick={toggle}>
+          <Icon name={collapsed ? 'chevronDown' : 'chevronUp'} size={12} />
+        </span>
+        <span
+          className="panel-menu"
+          title="Panel menu"
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            const r = e.currentTarget.getBoundingClientRect()
+            setMenuAt({ x: r.right - 200, y: r.bottom + 2 })
+          }}
+        >
           <Icon name="ellipsis" size={14} />
         </span>
       </header>
-      <div className="panel-body">{page ?? <div className="empty">{tabs[active]}: not available yet</div>}</div>
+      {collapsed ? null : <div className="panel-body">{page ?? <div className="empty">{tabs[active]}: not available yet</div>}</div>}
+      {menuAt ? <PopupMenu items={items} x={menuAt.x} y={menuAt.y} close={() => setMenuAt(null)} /> : null}
     </section>
   )
 }
@@ -325,26 +565,58 @@ export function Check({ label, checked, onChange, disabled }: { label: string; c
   )
 }
 
+export function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  const collapsed = useFolded(id)
+  return (
+    <div className={collapsed ? 'section collapsed' : 'section'}>
+      <div className="section-head" onPointerDown={() => setFolded(id, !collapsed)}>
+        <Icon name={collapsed ? 'chevronRight' : 'chevronDown'} size={11} />
+        <span>{title}</span>
+      </div>
+      {collapsed ? null : <div className="section-body">{children}</div>}
+    </div>
+  )
+}
+
 export function NumberInput({ value, min, max, unit, onChange }: { value: number; min: number; max: number; unit?: string; onChange: (v: number) => void }) {
   const text = unit ? `${value} ${unit}` : `${value}`
+  const handled = useRef(false)
   const commit = (input: HTMLInputElement) => {
     const v = parseFloat(input.value)
-    if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, Math.round(v))))
-    else input.value = text
+    if (!Number.isFinite(v)) {
+      input.value = text
+      return
+    }
+    const next = Math.min(max, Math.max(min, Math.round(v)))
+    input.value = unit ? `${next} ${unit}` : `${next}`
+    if (next !== value) onChange(next)
   }
   return (
     <input
       key={value}
       className="number-input"
       defaultValue={text}
+      onFocus={(e) => e.currentTarget.select()}
       onKeyDown={(e) => {
         e.stopPropagation()
+        const input = e.currentTarget
         if (e.key === 'Enter') {
-          commit(e.target as HTMLInputElement)
-          ;(e.target as HTMLInputElement).blur()
+          handled.current = true
+          commit(input)
+          input.blur()
+        } else if (e.key === 'Escape') {
+          handled.current = true
+          input.value = text
+          input.blur()
         }
       }}
-      onBlur={(e) => commit(e.target)}
+      onBlur={(e) => {
+        if (handled.current) {
+          handled.current = false
+          return
+        }
+        commit(e.currentTarget)
+      }}
     />
   )
 }
