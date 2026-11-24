@@ -356,6 +356,7 @@ export interface StrokeStyle {
   readonly lockAlpha?: boolean
   readonly tip?: { readonly w: number; readonly h: number; readonly data: Uint8Array }
   readonly texture?: import('../tools/brushTexture.ts').BrushTextureData
+  readonly noise?: boolean
 }
 
 export type AdjustKind =

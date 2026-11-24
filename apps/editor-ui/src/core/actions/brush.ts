@@ -27,6 +27,7 @@ export function adjustBrush(patch: Partial<BrushSettings>): void {
     next.minRoundness = Math.min(1, Math.max(0.01, next.minRoundness))
     next.purity = Math.min(1, Math.max(-1, next.purity))
     next.textureScale = Math.min(10, Math.max(0.01, next.textureScale))
+    next.smoothing = Math.min(1, Math.max(0, next.smoothing))
     next.textureDepth = Math.min(1, Math.max(0, next.textureDepth))
     next.textureBrightness = Math.round(Math.min(150, Math.max(-150, next.textureBrightness)))
     next.textureContrast = Math.round(Math.min(100, Math.max(-50, next.textureContrast)))

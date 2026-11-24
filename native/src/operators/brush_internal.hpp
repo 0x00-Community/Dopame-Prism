@@ -79,6 +79,15 @@ inline TipShape tip_with(float angle, float roundness) {
 
 inline TipShape tip_of(const StrokeParams &p) { return tip_with(p.angle, p.roundness); }
 
+inline float noised(float a, int x, int y) {
+  std::uint32_t h = static_cast<std::uint32_t>(x) * 0x8da6b343u ^ static_cast<std::uint32_t>(y) * 0xd8163841u;
+  h ^= h >> 13;
+  h *= 0x5bd1e995u;
+  h ^= h >> 15;
+  const float t = static_cast<float>(h & 0xffffu) / 65535.0f;
+  return std::min(1.0f, std::max(0.0f, a + (t - 0.5f) * 3.6f * a * (1.0f - a)));
+}
+
 inline float textured(const StrokeParams &p, float a, int x, int y) {
   if (p.texture.empty()) {
     return a;
@@ -113,6 +122,9 @@ inline void dab_row(float *__restrict row, int x0, int n, float cx, float dy, fl
       float t = (d - inner) / den;
       float a = d >= 1.0f ? 0.0f : (d <= inner ? 1.0f : 1.0f - t * t * (3.0f - 2.0f * t));
       if (tex && a > 0.0f) {
+        if (tex->noise) {
+          a = noised(a, x0 + k, py);
+        }
         a = textured(*tex, a, x0 + k, py);
       }
       row[k] = dab_keep(row[k], flow * a, lo);
@@ -127,6 +139,9 @@ inline void dab_row(float *__restrict row, int x0, int n, float cx, float dy, fl
     float t = (d - inner) / den;
     float a = d >= 1.0f ? 0.0f : (d <= inner ? 1.0f : 1.0f - t * t * (3.0f - 2.0f * t));
     if (tex && a > 0.0f) {
+      if (tex->noise) {
+        a = noised(a, x0 + k, py);
+      }
       a = textured(*tex, a, x0 + k, py);
     }
     row[k] = dab_keep(row[k], flow * a, lo);
@@ -173,6 +188,9 @@ inline void dab_row_tip(float *__restrict row, int x0, int n, float cx, float dy
     const float v = (dx * tip.sn + dy * tip.cs) * tip.inv_round;
     float a = tip_sample(p, u * k + hw, v * k + hh);
     if (a > 0.0f) {
+      if (p.noise) {
+        a = noised(a, x0 + i, py);
+      }
       a = textured(p, a, x0 + i, py);
       row[i] = dab_keep(row[i], flow * a, lo);
     }

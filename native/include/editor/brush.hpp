@@ -60,6 +60,7 @@ struct StrokeParams {
   float tex_scale = 1.0f;
   float tex_depth = 1.0f;
   bool tex_subtract = false;
+  bool noise = false;
 };
 
 float brush_radius(float size);

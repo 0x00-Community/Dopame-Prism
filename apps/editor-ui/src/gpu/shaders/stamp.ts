@@ -18,6 +18,7 @@ struct Stamp {
   texScale: f32,
   texDepth: f32,
   texMode: u32,
+  flags: u32,
 }
 
 ${PAGES}
@@ -29,6 +30,15 @@ ${PAGES}
 @group(0) @binding(4) var<storage, read> shapes: array<vec4<f32>>;
 @group(0) @binding(5) var<storage, read> tipData: array<f32>;
 @group(0) @binding(6) var<storage, read> texData: array<f32>;
+
+fn noised(a: f32, p: vec2<u32>) -> f32 {
+  var h = (p.x * 0x8da6b343u) ^ (p.y * 0xd8163841u);
+  h = h ^ (h >> 13u);
+  h = h * 0x5bd1e995u;
+  h = h ^ (h >> 15u);
+  let t = f32(h & 0xffffu) / 65535.0;
+  return min(1.0, max(0.0, a + (t - 0.5) * 3.6 * a * (1.0 - a)));
+}
 
 fn textured(a: f32, p: vec2<u32>) -> f32 {
   if (S.texDim.x == 0u) { return a; }
@@ -115,6 +125,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       a = tipSample(u * k + 0.5 * f32(S.tipDim.x), v * k + 0.5 * f32(S.tipDim.y));
     }
     if (a > 0.0) {
+      if ((S.flags & 2u) != 0u) { a = noised(a, p); }
       a = textured(a, p);
     }
     if (a > 0.0) {

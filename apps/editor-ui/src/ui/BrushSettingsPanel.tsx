@@ -192,6 +192,11 @@ function BrushSettingsPage() {
         <SectionTab id="texture" label="Texture" enabled="texture" current={section} onPick={setSection} />
         <SectionTab id="color" label="Color Dynamics" enabled="colorDynamics" current={section} onPick={setSection} />
         <SectionTab id="transfer" label="Transfer" enabled="transfer" current={section} onPick={setSection} />
+        <div className="brush-option-rule" />
+        <span className="brush-section brush-option">
+          <Check label="Noise" checked={b.noise} onChange={(noise) => actions.adjustBrush({ noise })} />
+        </span>
+
       </div>
       <div className="brush-controls rows" role="tabpanel">
         {section === 'tip' ? (

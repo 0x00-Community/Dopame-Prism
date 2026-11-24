@@ -106,6 +106,8 @@ export interface BrushSettings {
   textureBrightness: number
   textureContrast: number
   textureMode: 'multiply' | 'subtract'
+  noise: boolean
+  smoothing: number
 }
 
 export const NO_SCATTER = {
@@ -148,6 +150,8 @@ export const NO_SCATTER = {
   textureBrightness: 0,
   textureContrast: 0,
   textureMode: 'multiply',
+  noise: false,
+  smoothing: 0,
 } as const
 
 export interface BucketSettings {

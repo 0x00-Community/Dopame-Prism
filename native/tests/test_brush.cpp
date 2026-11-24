@@ -420,3 +420,28 @@ TEST(brush_texture_modulates_each_dab_by_canvas_position) {
   const Raster none = paint(0.0f, false, 1.0f);
   CHECK(dump(none) == dump(plain));
 }
+
+TEST(brush_noise_roughens_soft_edges_only) {
+  auto soft = [](bool noise) {
+    Raster r(64, 64);
+    StrokeParams p = dab(32.0f, 32.0f, 40.0f, 0.0f);
+    p.noise = noise;
+    apply_stroke(r, p, pool());
+    return r;
+  };
+  const Raster plain = soft(false);
+  const Raster rough = soft(true);
+  int changed = 0;
+  for (int y = 0; y < 64; ++y) {
+    for (int x = 0; x < 64; ++x) {
+      const int a = px(plain, x, y)[3];
+      const int b = px(rough, x, y)[3];
+      changed += a != b;
+    }
+  }
+  CHECK(changed > 200);
+  CHECK_EQ(px(rough, 55, 32)[3], 0);
+  CHECK_EQ(px(rough, 0, 0)[3], 0);
+  CHECK_EQ(px(rough, 32, 32)[3], px(plain, 32, 32)[3]);
+  CHECK(dump(rough) == dump(soft(true)));
+}

@@ -4057,3 +4057,8 @@ input:disabled {
   line-height: 1.45;
 }
 
+.brush-option-rule {
+  border-top: 1px solid var(--line);
+  margin: 4px 0 2px;
+}
+

@@ -394,6 +394,9 @@ export function OptionsBar() {
               <Slider value={Math.round(brush.flow * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ flow: v / 100 })} width={90} />
             </Field>
           ) : null}
+          <Field label="Smoothing:">
+            <Slider value={Math.round(brush.smoothing * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ smoothing: v / 100 })} width={70} />
+          </Field>
           {tool !== 'pencil' ? (
             <Field label="∠">
               <NumberField value={Math.round(brush.angle)} min={-180} max={180} unit="°" onChange={(angle) => actions.adjustBrush({ angle })} />

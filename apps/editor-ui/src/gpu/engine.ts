@@ -1056,6 +1056,7 @@ export class DocGpu implements DisplayBackend {
     f[24] = this.#tex[2]
     f[25] = this.#tex[3]
     u[26] = this.#tex[4]
+    u[27] = stroke.noise ? 2 : 0
     device.queue.writeBuffer(this.#stampUniform, 0, data)
     const pass = encoder.beginComputePass({ label: 'stamp' })
     pass.setPipeline(this.engine.stampPipeline)

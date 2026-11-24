@@ -108,6 +108,7 @@ export interface OpArgs {
     readonly dab_shapes?: readonly number[]
     readonly dab_opacity?: readonly number[]
     readonly tip?: { readonly w: number; readonly h: number; readonly binary_index: number; readonly offset?: number }
+    readonly noise?: boolean
     readonly texture?: {
       readonly w: number
       readonly h: number

@@ -83,7 +83,7 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   const sampled = tipTools ? tipOf(base.tip) : undefined
   const texture = tipTools ? brushTexture(store.state.patterns, base) : undefined
   const tip = active === 'smudge' || (base.roundness >= 1 && !sampled) ? {} : { angle: base.angle, roundness: base.roundness }
-  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(sampled ? { tip: { w: sampled.w, h: sampled.h, data: sampled.data } } : {}), ...(texture ? { texture } : {}), ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
+  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(sampled ? { tip: { w: sampled.w, h: sampled.h, data: sampled.data } } : {}), ...(texture ? { texture } : {}), ...(tipTools && base.noise ? { noise: true } : {}), ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
   const shaper = active !== 'smudge' && hasDynamics(base) ? new DabShaper(base, Math.random, settings.size) : null
   const sizeAt = shaper && !base.scattering ? shaper.sizeScale.bind(shaper) : null
   const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing, sizeAt)
@@ -92,12 +92,32 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   d.display.beginStroke(style)
   const t0 = performance.now()
   meter.current.flush('idle')
+  const rope = active === 'smudge' ? 0 : (base.smoothing * 90) / Math.max(0.01, d.view.zoom)
+  let held: { x: number; y: number } | null = null
+  let lastPen = penOf(e)
+  let lastRaw = toDoc(d, canvas, e)
+  const place = (x: number, y: number, pen: ReturnType<typeof penOf>) => {
+    const added = path.add(x, y, pen)
+    const placed = scatter ? scatter.apply(added, path.recent) : added
+    d.display.addDabs(placed, shaper ? shaper.apply(placed, scatter ? scatter.recent : path.recent) : undefined)
+  }
   const feed = (samples: readonly PointerEvent[]) => {
     for (const s of samples) {
-      const p = toDoc(d, canvas, s)
-      const added = path.add(p.x, p.y, penOf(s))
-      const placed = scatter ? scatter.apply(added, path.recent) : added
-      d.display.addDabs(placed, shaper ? shaper.apply(placed, scatter ? scatter.recent : path.recent) : undefined)
+      const raw = toDoc(d, canvas, s)
+      const pen = penOf(s)
+      lastPen = pen
+      lastRaw = raw
+      if (rope > 0) {
+        held ??= { x: raw.x, y: raw.y }
+        const dx = raw.x - held.x
+        const dy = raw.y - held.y
+        const dist = Math.hypot(dx, dy)
+        if (dist > rope) held = { x: held.x + (dx * (dist - rope)) / dist, y: held.y + (dy * (dist - rope)) / dist }
+        else if (path.last) continue
+        place(held.x, held.y, pen)
+        continue
+      }
+      place(raw.x, raw.y, pen)
     }
     actions.viewport.invalidate()
   }
@@ -120,6 +140,10 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
       feed(samples)
     },
     up: async () => {
+      if (rope > 0 && held && Math.hypot(lastRaw.x - held.x, lastRaw.y - held.y) > 0.5) {
+        place(lastRaw.x, lastRaw.y, lastPen)
+        actions.viewport.invalidate()
+      }
       const rect = await d.display.endStroke()
       meter.current.flush(active === 'eraser' ? 'eraser' : 'brush')
       actions.viewport.invalidate()
@@ -153,7 +177,8 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
         ? { texture: { w: texture.w, h: texture.h, binary_index: 0, offset: tipBytes, scale: texture.scale, depth: texture.depth, mode: texture.subtract ? ('subtract' as const) : ('multiply' as const) } }
         : {}
       const bin = sampled || texture ? concatBytes(sampled?.data, texture?.data) : undefined
-      actions.commitStroke(d, layerId, { ...stroke, ...tipArg, ...texArg, ...(finger ? { finger } : {}) }, onMask, bin)
+      const extras = { ...(tipTools && base.noise ? { noise: true } : {}) }
+      actions.commitStroke(d, layerId, { ...stroke, ...tipArg, ...texArg, ...extras, ...(finger ? { finger } : {}) }, onMask, bin)
     },
   }
 }

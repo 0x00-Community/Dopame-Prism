@@ -221,6 +221,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
     }
     params.tip.assign(bytes.data + offset, bytes.data + offset + need);
   }
+  params.noise = get_bool_or(args, "noise", false);
   if (has_field(args, "texture")) {
     const Json &tex = args.at("texture");
     if (!tex.is_object()) {
