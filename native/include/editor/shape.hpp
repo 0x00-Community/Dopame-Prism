@@ -11,6 +11,7 @@ namespace editor {
 class ThreadPool;
 
 enum class ShapeLayerKind : std::uint8_t { Rect, RoundedRect, Ellipse, Polygon, Line };
+enum class StrokeAlign : std::uint8_t { Inside, Center, Outside };
 
 struct ShapeSpec {
   ShapeLayerKind kind = ShapeLayerKind::Rect;
@@ -23,9 +24,15 @@ struct ShapeSpec {
   double star = 0.0;
   double weight = 1.0;
   std::array<std::uint8_t, 3> fill{0, 0, 0};
+  bool fill_on = true;
+  double stroke = 0.0;
+  std::array<std::uint8_t, 3> stroke_rgb{0, 0, 0};
+  StrokeAlign align = StrokeAlign::Inside;
+  double angle = 0.0;
 };
 
 Raster render_shape(const ShapeSpec &shape, int width, int height, ThreadPool &pool);
 IRect shape_bounds(const ShapeSpec &shape);
+bool transform_spec(ShapeSpec &shape, const double m[6]);
 
 }

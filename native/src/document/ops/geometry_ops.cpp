@@ -332,12 +332,15 @@ void op_image_resize(OpContext &c, const Json &args) {
     l.text.reset();
     if (l.shape) {
       ShapeSpec s = *l.shape;
-      s.x *= sx;
-      s.y *= sy;
-      s.w *= sx;
-      s.h *= sy;
-      s.radius *= std::min(sx, sy);
-      s.weight *= std::min(sx, sy);
+      const double v[6] = {sx, 0.0, 0.0, sy, 0.0, 0.0};
+      if (!transform_spec(s, v)) {
+        s.x *= sx;
+        s.y *= sy;
+        s.w *= sx;
+        s.h *= sy;
+        s.radius *= std::min(sx, sy);
+      }
+      s.stroke *= std::sqrt(sx * sy);
       set_shape(c, i, s);
     }
   }
@@ -480,14 +483,12 @@ void op_image_rotate(OpContext &c, const Json &args) {
     l.text.reset();
     if (l.shape) {
       ShapeSpec s = *l.shape;
-      double ax = 0, ay = 0, bx = 0, by = 0;
-      rotate_point(r, w, h, s.x, s.y, ax, ay);
-      rotate_point(r, w, h, s.x + s.w, s.y + s.h, bx, by);
-      const bool line = s.kind == ShapeLayerKind::Line;
-      s.x = line ? ax : std::min(ax, bx);
-      s.y = line ? ay : std::min(ay, by);
-      s.w = line ? bx - ax : std::fabs(bx - ax);
-      s.h = line ? by - ay : std::fabs(by - ay);
+      double x0 = 0, y0 = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+      rotate_point(r, w, h, 0, 0, x0, y0);
+      rotate_point(r, w, h, 1, 0, x1, y1);
+      rotate_point(r, w, h, 0, 1, x2, y2);
+      const double v[6] = {x1 - x0, y1 - y0, x2 - x0, y2 - y0, x0, y0};
+      transform_spec(s, v);
       set_shape(c, i, s);
     }
   }
@@ -509,19 +510,10 @@ bool transform_shape(OpContext &c, std::size_t idx, const Json &args) {
     }
     v[i] = m[i].get<double>();
   }
-  if (v[1] != 0.0 || v[2] != 0.0 || v[0] == 0.0 || v[3] == 0.0) {
+  ShapeSpec s = *layer.shape;
+  if (!transform_spec(s, v)) {
     return false;
   }
-  ShapeSpec s = *layer.shape;
-  const double x0 = v[0] * s.x + v[4];
-  const double x1 = v[0] * (s.x + s.w) + v[4];
-  const double y0 = v[3] * s.y + v[5];
-  const double y1 = v[3] * (s.y + s.h) + v[5];
-  s.x = std::min(x0, x1);
-  s.y = std::min(y0, y1);
-  s.w = std::fabs(x1 - x0);
-  s.h = std::fabs(y1 - y0);
-  s.radius *= std::min(std::fabs(v[0]), std::fabs(v[3]));
   set_shape(c, idx, s);
   return true;
 }

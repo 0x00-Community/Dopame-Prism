@@ -65,8 +65,42 @@ ShapeSpec parse_shape(const Json &shape) {
   if (s.kind == ShapeLayerKind::Line) {
     s.weight = has_field(shape, "weight") ? coordinate(shape, "weight", 0.1, 10000.0) : 1.0;
   }
-  const Rgba8 c = parse_color(require_field(shape, "fill"), 3, "shape.fill");
-  s.fill = {c[0], c[1], c[2]};
+  const auto found = shape.find("fill");
+  if (found == shape.end()) {
+    fail(StatusCode::InvalidArgument, "shape.fill is required (a color, or null for no fill)");
+  }
+  const Json &fill = *found;
+  if (fill.is_null()) {
+    s.fill_on = false;
+  } else {
+    const Rgba8 c = parse_color(fill, 3, "shape.fill");
+    s.fill = {c[0], c[1], c[2]};
+  }
+  if (has_field(shape, "stroke") && !shape["stroke"].is_null()) {
+    const Json &st = shape["stroke"];
+    if (!st.is_object()) {
+      fail(StatusCode::InvalidArgument, "shape.stroke must be an object or null");
+    }
+    s.stroke = coordinate(st, "width", 0.0, 1000.0);
+    const Rgba8 sc = parse_color(require_field(st, "color"), 3, "shape.stroke.color");
+    s.stroke_rgb = {sc[0], sc[1], sc[2]};
+    const std::string align = get_string_or(st, "align", "inside");
+    if (align == "inside") {
+      s.align = StrokeAlign::Inside;
+    } else if (align == "center") {
+      s.align = StrokeAlign::Center;
+    } else if (align == "outside") {
+      s.align = StrokeAlign::Outside;
+    } else {
+      fail(StatusCode::InvalidArgument, "shape.stroke.align must be inside, center or outside");
+    }
+  }
+  if (has_field(shape, "angle") && s.kind != ShapeLayerKind::Line) {
+    s.angle = std::fmod(coordinate(shape, "angle", -360.0, 360.0) + 360.0, 360.0);
+  }
+  if (!s.fill_on && !(s.stroke > 0.0)) {
+    fail(StatusCode::InvalidArgument, "a shape needs a fill or a stroke");
+  }
   return s;
 }
 
@@ -76,7 +110,17 @@ Json shape_json(const ShapeSpec &s) {
            {"y", s.y},
            {"w", s.w},
            {"h", s.h},
-           {"fill", Json::array({s.fill[0], s.fill[1], s.fill[2]})}};
+           {"fill", s.fill_on ? Json::array({s.fill[0], s.fill[1], s.fill[2]}) : Json(nullptr)}};
+  if (s.stroke > 0.0) {
+    out["stroke"] = Json{{"width", s.stroke},
+                         {"color", Json::array({s.stroke_rgb[0], s.stroke_rgb[1], s.stroke_rgb[2]})},
+                         {"align", s.align == StrokeAlign::Inside   ? "inside"
+                                   : s.align == StrokeAlign::Center ? "center"
+                                                                    : "outside"}};
+  }
+  if (s.angle != 0.0) {
+    out["angle"] = s.angle;
+  }
   if (s.kind == ShapeLayerKind::RoundedRect) {
     out["radius"] = s.radius;
   }

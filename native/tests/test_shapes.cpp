@@ -107,8 +107,13 @@ TEST(shapes_render_edit_and_follow_geometry_ops) {
   Call rot = d.commit({{{"op", "layer.transform"},
                         {"target_id", rect},
                         {"args", {{"matrix", {0.7071, 0.7071, -0.7071, 0.7071, 0, 0}}, {"resample", "bilinear"}}}}});
-  CHECK_EQ(rot.code(), std::string("INVALID_ARGUMENT"));
-  CHECK(rot.response.dump().find("rasterize the shape layer first") != std::string::npos);
+  REQUIRE(rot.ok());
+  CHECK(std::fabs(d.nodes()[1]["shape"]["angle"].get<double>() - 45.0) < 0.01);
+  CHECK_EQ(d.nodes()[1]["kind"].get<std::string>(), std::string("shape"));
+  Call skew = d.commit({{{"op", "layer.transform"},
+                         {"target_id", rect},
+                         {"args", {{"matrix", {1, 0, 0.5, 1, 0, 0}}, {"resample", "bilinear"}}}}});
+  CHECK_EQ(skew.code(), std::string("INVALID_ARGUMENT"));
 
   // Pixel ops need rasterizing; afterwards they work and the layer is raster.
   CHECK_EQ(d.commit({{{"op", "fill.apply"}, {"target_id", ell}, {"args", {{"color", {1, 2, 3, 255}}}}}}).code(),
@@ -348,4 +353,35 @@ TEST(shapes_keep_their_off_canvas_part_for_moves_and_the_drag_preview) {
                      {"args", {{"width", 120}, {"height", 80}, {"anchor", {0, 0}}}}}})
               .ok());
   CHECK(d.layer_px(rect, 49, 20) == (std::array<int, 4>{200, 40, 10, 255}));
+}
+
+TEST(shapes_stroke_fill_none_and_rotation) {
+  Env env;
+  Json snap = env.create(120, 80);
+  Doc d{env, snap["document_id"]};
+  Json spec = shape("rect", 20, 20, 40, 30);
+  spec["fill"] = Json::array({0, 0, 255});
+  spec["stroke"] = {{"width", 4}, {"color", {255, 0, 0}}, {"align", "inside"}};
+  REQUIRE(d.commit({{{"op", "shape.create"}, {"args", {{"shape", spec}}}}}).ok());
+  const std::string id = d.nodes().back()["id"];
+  CHECK(d.layer_px(id, 21, 35) == (std::array<int, 4>{255, 0, 0, 255}));
+  CHECK(d.layer_px(id, 40, 35) == (std::array<int, 4>{0, 0, 255, 255}));
+  CHECK_EQ(d.layer_px(id, 18, 35)[3], 0);
+  spec["stroke"]["align"] = "outside";
+  REQUIRE(d.commit({{{"op", "shape.update"}, {"target_id", id}, {"args", {{"shape", spec}}}}}).ok());
+  CHECK(d.layer_px(id, 17, 35) == (std::array<int, 4>{255, 0, 0, 255}));
+  CHECK(d.layer_px(id, 21, 35) == (std::array<int, 4>{0, 0, 255, 255}));
+  spec["fill"] = nullptr;
+  REQUIRE(d.commit({{{"op", "shape.update"}, {"target_id", id}, {"args", {{"shape", spec}}}}}).ok());
+  CHECK_EQ(d.layer_px(id, 40, 35)[3], 0);
+  CHECK(d.nodes().back()["shape"]["fill"].is_null());
+  spec["stroke"] = nullptr;
+  CHECK_EQ(d.commit({{{"op", "shape.update"}, {"target_id", id}, {"args", {{"shape", spec}}}}}).code(),
+           std::string("INVALID_ARGUMENT"));
+  Json square = shape("rect", 40, 20, 40, 40);
+  square["angle"] = 45;
+  REQUIRE(d.commit({{{"op", "shape.create"}, {"args", {{"shape", square}}}}}).ok());
+  const std::string rot = d.nodes().back()["id"];
+  CHECK_EQ(d.layer_px(rot, 60, 13)[3], 255);
+  CHECK_EQ(d.layer_px(rot, 42, 22)[3], 0);
 }

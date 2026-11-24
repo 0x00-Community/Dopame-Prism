@@ -13,70 +13,182 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
-SelectionShape outline(const ShapeSpec &s) {
-  SelectionShape out;
-  out.x = s.x;
-  out.y = s.y;
-  out.w = s.w;
-  out.h = s.h;
-  if (s.kind == ShapeLayerKind::Ellipse) {
-    out.kind = ShapeKind::Ellipse;
-    return out;
+void rounded(std::vector<double> &pts, double x, double y, double w, double h, double r) {
+  if (r < 0.5) {
+    pts.insert(pts.end(), {x, y, x + w, y, x + w, y + h, x, y + h});
+    return;
   }
-  if (s.kind == ShapeLayerKind::Polygon) {
-    out.kind = ShapeKind::Polygon;
-    const int n = std::clamp(s.sides, 3, 100);
-    const int count = s.star > 0.0 ? n * 2 : n;
-    const double cx = s.x + s.w / 2.0;
-    const double cy = s.y + s.h / 2.0;
-    for (int i = 0; i < count; ++i) {
-      const double a = -kPi / 2.0 + 2.0 * kPi * i / count;
-      const double k = s.star > 0.0 && i % 2 == 1 ? 1.0 - s.star : 1.0;
-      out.points.push_back(cx + std::cos(a) * s.w / 2.0 * k);
-      out.points.push_back(cy + std::sin(a) * s.h / 2.0 * k);
-    }
-    return out;
-  }
-  if (s.kind == ShapeLayerKind::Line) {
-    out.kind = ShapeKind::Polygon;
-    const double len = std::hypot(s.w, s.h);
-    const double nx = len > 0.0 ? -s.h / len * s.weight / 2.0 : 0.0;
-    const double ny = len > 0.0 ? s.w / len * s.weight / 2.0 : 0.0;
-    const double ex = s.x + s.w;
-    const double ey = s.y + s.h;
-    out.points = {s.x + nx, s.y + ny, ex + nx, ey + ny, ex - nx, ey - ny, s.x - nx, s.y - ny};
-    return out;
-  }
-  const double r = std::min({s.radius, s.w / 2.0, s.h / 2.0});
-  if (s.kind == ShapeLayerKind::Rect || r < 0.5) {
-    out.kind = ShapeKind::Rect;
-    return out;
-  }
-  out.kind = ShapeKind::Polygon;
   const int steps = std::clamp(static_cast<int>(std::ceil(r / 2.0)), 4, 32);
-  const double cx[4] = {s.x + s.w - r, s.x + s.w - r, s.x + r, s.x + r};
-  const double cy[4] = {s.y + r, s.y + s.h - r, s.y + s.h - r, s.y + r};
+  const double cx[4] = {x + w - r, x + w - r, x + r, x + r};
+  const double cy[4] = {y + r, y + h - r, y + h - r, y + r};
   for (int corner = 0; corner < 4; ++corner) {
     const double start = -kPi / 2.0 + corner * kPi / 2.0;
     for (int i = 0; i <= steps; ++i) {
       const double a = start + (kPi / 2.0) * i / steps;
-      out.points.push_back(cx[corner] + r * std::cos(a));
-      out.points.push_back(cy[corner] + r * std::sin(a));
+      pts.push_back(cx[corner] + r * std::cos(a));
+      pts.push_back(cy[corner] + r * std::sin(a));
     }
   }
-  return out;
 }
 
+std::vector<double> outline_points(const ShapeSpec &s, double d) {
+  std::vector<double> pts;
+  if (s.kind == ShapeLayerKind::Line) {
+    const double len = std::hypot(s.w, s.h);
+    const double weight = s.weight + 2.0 * d;
+    if (!(len > 0.0) || !(weight > 0.0)) {
+      return pts;
+    }
+    const double ux = s.w / len;
+    const double uy = s.h / len;
+    const double nx = -uy * weight / 2.0;
+    const double ny = ux * weight / 2.0;
+    const double ax = s.x - ux * std::max(0.0, d);
+    const double ay = s.y - uy * std::max(0.0, d);
+    const double bx = s.x + s.w + ux * std::max(0.0, d);
+    const double by = s.y + s.h + uy * std::max(0.0, d);
+    pts = {ax + nx, ay + ny, bx + nx, by + ny, bx - nx, by - ny, ax - nx, ay - ny};
+    return pts;
+  }
+  const double x = s.x - d;
+  const double y = s.y - d;
+  const double w = s.w + 2.0 * d;
+  const double h = s.h + 2.0 * d;
+  if (!(w > 0.0) || !(h > 0.0)) {
+    return pts;
+  }
+  if (s.kind == ShapeLayerKind::Ellipse) {
+    const int n = std::clamp(static_cast<int>(std::ceil((w + h) * kPi / 4.0)), 32, 1440);
+    for (int i = 0; i < n; ++i) {
+      const double a = 2.0 * kPi * i / n;
+      pts.push_back(x + w / 2.0 + std::cos(a) * w / 2.0);
+      pts.push_back(y + h / 2.0 + std::sin(a) * h / 2.0);
+    }
+  } else if (s.kind == ShapeLayerKind::Polygon) {
+    const int n = std::clamp(s.sides, 3, 100);
+    const int count = s.star > 0.0 ? n * 2 : n;
+    for (int i = 0; i < count; ++i) {
+      const double a = -kPi / 2.0 + 2.0 * kPi * i / count;
+      const double k = s.star > 0.0 && i % 2 == 1 ? 1.0 - s.star : 1.0;
+      pts.push_back(x + w / 2.0 + std::cos(a) * w / 2.0 * k);
+      pts.push_back(y + h / 2.0 + std::sin(a) * h / 2.0 * k);
+    }
+  } else {
+    const double base = s.kind == ShapeLayerKind::RoundedRect ? s.radius : 0.0;
+    const double r = base > 0.0 ? std::min({std::max(0.0, base + d), w / 2.0, h / 2.0}) : 0.0;
+    rounded(pts, x, y, w, h, r);
+  }
+  if (s.angle != 0.0) {
+    const double cx = s.x + s.w / 2.0;
+    const double cy = s.y + s.h / 2.0;
+    const double c = std::cos(s.angle * kPi / 180.0);
+    const double sn = std::sin(s.angle * kPi / 180.0);
+    for (std::size_t i = 0; i + 1 < pts.size(); i += 2) {
+      const double px = pts[i] - cx;
+      const double py = pts[i + 1] - cy;
+      pts[i] = cx + px * c - py * sn;
+      pts[i + 1] = cy + px * sn + py * c;
+    }
+  }
+  return pts;
+}
+
+void stroke_offsets(const ShapeSpec &s, double &outer, double &inner) {
+  const double w = s.stroke;
+  outer = s.align == StrokeAlign::Outside ? w : s.align == StrokeAlign::Center ? w / 2.0 : 0.0;
+  inner = outer - w;
+}
+
+Coverage cover(const std::vector<double> &pts, int width, int height, ThreadPool &pool) {
+  SelectionShape shape;
+  shape.kind = ShapeKind::Polygon;
+  shape.points = pts;
+  return rasterize_shape(shape, true, width, height, pool);
+}
+
+double fraction(const Coverage &c, int x, int y) {
+  const MaskTile *t = c.grid.tile(x / kTileSize, y / kTileSize);
+  if (!t) {
+    return 0.0;
+  }
+  const int v =
+      t->uniform >= 0
+          ? t->uniform
+          : t->px[static_cast<std::size_t>(y % kTileSize) * kTileSize + static_cast<std::size_t>(x % kTileSize)];
+  return std::min(v, c.scale) / static_cast<double>(c.scale);
+}
+
+}
+
+bool transform_spec(ShapeSpec &s, const double m[6]) {
+  auto map = [&](double x, double y, double &ox, double &oy) {
+    ox = m[0] * x + m[2] * y + m[4];
+    oy = m[1] * x + m[3] * y + m[5];
+  };
+  if (s.kind == ShapeLayerKind::Line) {
+    double ax = 0, ay = 0, bx = 0, by = 0;
+    map(s.x, s.y, ax, ay);
+    map(s.x + s.w, s.y + s.h, bx, by);
+    s.weight *= std::sqrt(std::fabs(m[0] * m[3] - m[1] * m[2]));
+    s.x = ax;
+    s.y = ay;
+    s.w = bx - ax;
+    s.h = by - ay;
+    return true;
+  }
+  const double t = s.angle * kPi / 180.0;
+  const double ux = std::cos(t) * s.w, uy = std::sin(t) * s.w;
+  const double vx = -std::sin(t) * s.h, vy = std::cos(t) * s.h;
+  const double ux2 = m[0] * ux + m[2] * uy, uy2 = m[1] * ux + m[3] * uy;
+  const double vx2 = m[0] * vx + m[2] * vy, vy2 = m[1] * vx + m[3] * vy;
+  const double w = std::hypot(ux2, uy2);
+  const double h = std::hypot(vx2, vy2);
+  if (!(w > 0.0) || !(h > 0.0) || std::fabs(ux2 * vx2 + uy2 * vy2) > 1e-6 * w * h) {
+    return false;
+  }
+  double cx = 0, cy = 0;
+  map(s.x + s.w / 2.0, s.y + s.h / 2.0, cx, cy);
+  double angle = std::atan2(uy2, ux2) * 180.0 / kPi;
+  angle = std::fmod(angle + 360.0, 360.0);
+  if (std::fabs(angle) < 1e-9 || std::fabs(angle - 360.0) < 1e-9) {
+    angle = 0.0;
+  }
+  const double k = std::min(s.w > 0.0 ? w / s.w : 1.0, s.h > 0.0 ? h / s.h : 1.0);
+  s.radius *= k;
+  s.w = w;
+  s.h = h;
+  s.angle = angle;
+  if (s.kind != ShapeLayerKind::Polygon) {
+    const double q = std::fmod(angle, 180.0);
+    if (std::fabs(q) < 1e-6 || std::fabs(q - 180.0) < 1e-6) {
+      s.angle = 0.0;
+    } else if (std::fabs(q - 90.0) < 1e-6) {
+      std::swap(s.w, s.h);
+      s.angle = 0.0;
+    }
+  }
+  s.x = cx - s.w / 2.0;
+  s.y = cy - s.h / 2.0;
+  return true;
 }
 
 IRect shape_bounds(const ShapeSpec &shape) {
-  const double pad = shape.kind == ShapeLayerKind::Line ? shape.weight / 2.0 + 1.0 : 1.0;
-  const double x0 = std::min(shape.x, shape.x + shape.w) - pad;
-  const double y0 = std::min(shape.y, shape.y + shape.h) - pad;
-  const double x1 = std::max(shape.x, shape.x + shape.w) + pad;
-  const double y1 = std::max(shape.y, shape.y + shape.h) + pad;
-  return {static_cast<int>(std::floor(x0)), static_cast<int>(std::floor(y0)),
-          static_cast<int>(std::ceil(x1) - std::floor(x0)), static_cast<int>(std::ceil(y1) - std::floor(y0))};
+  double outer = 0.0;
+  double inner = 0.0;
+  stroke_offsets(shape, outer, inner);
+  const std::vector<double> pts = outline_points(shape, shape.stroke > 0.0 ? std::max(0.0, outer) : 0.0);
+  if (pts.empty()) {
+    return {};
+  }
+  double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+  for (std::size_t i = 0; i + 1 < pts.size(); i += 2) {
+    x0 = std::min(x0, pts[i]);
+    x1 = std::max(x1, pts[i]);
+    y0 = std::min(y0, pts[i + 1]);
+    y1 = std::max(y1, pts[i + 1]);
+  }
+  return {static_cast<int>(std::floor(x0)) - 1, static_cast<int>(std::floor(y0)) - 1,
+          static_cast<int>(std::ceil(x1) - std::floor(x0)) + 2, static_cast<int>(std::ceil(y1) - std::floor(y0)) + 2};
 }
 
 Raster render_shape(const ShapeSpec &shape, int width, int height, ThreadPool &pool) {
@@ -85,62 +197,67 @@ Raster render_shape(const ShapeSpec &shape, int width, int height, ThreadPool &p
   if (line ? !(shape.weight > 0.0) || !(std::hypot(shape.w, shape.h) > 0.0) : !(shape.w > 0.0) || !(shape.h > 0.0)) {
     return out;
   }
-  const Coverage cov = rasterize_shape(outline(shape), true, width, height, pool);
-  const int scale = cov.scale;
-  TilePtr full;
-  std::vector<std::pair<int, int>> partial;
-  for (int ty = 0; ty < cov.grid.tiles_y(); ++ty) {
-    for (int tx = 0; tx < cov.grid.tiles_x(); ++tx) {
-      const MaskTile *t = cov.grid.tile(tx, ty);
-      if (!t || t->uniform == 0) {
-        continue;
-      }
-      const IRect r = out.tile_rect(tx, ty);
-      if (t->uniform == scale && r.w == kTileSize && r.h == kTileSize) {
-        if (!full) {
-          full = make_zero_tile();
-          for (std::size_t p = 0; p < static_cast<std::size_t>(kTileSize) * kTileSize; ++p) {
-            std::uint8_t *px = full->px + p * 4;
-            px[0] = shape.fill[0];
-            px[1] = shape.fill[1];
-            px[2] = shape.fill[2];
-            px[3] = 255;
-          }
-          update_tile_bounds(*full);
-        }
-        out.set_tile(tx, ty, full);
-        continue;
-      }
-      partial.emplace_back(tx, ty);
+  const bool filled = shape.fill_on;
+  const bool stroked = shape.stroke > 0.0;
+  if (!filled && !stroked) {
+    return out;
+  }
+  Coverage fill;
+  Coverage outer;
+  Coverage inner;
+  bool has_inner = false;
+  if (filled) {
+    fill = cover(outline_points(shape, 0.0), width, height, pool);
+  }
+  if (stroked) {
+    double o = 0.0;
+    double i = 0.0;
+    stroke_offsets(shape, o, i);
+    outer = cover(outline_points(shape, o), width, height, pool);
+    const std::vector<double> in = outline_points(shape, i);
+    has_inner = !in.empty();
+    if (has_inner) {
+      inner = cover(in, width, height, pool);
     }
   }
-  std::vector<TilePtr> tiles(partial.size());
-  pool.parallel_for(partial.size(), [&](std::size_t i) {
-    const auto [tx, ty] = partial[i];
-    const MaskTile *t = cov.grid.tile(tx, ty);
+  const std::size_t count = static_cast<std::size_t>(out.tiles_x()) * static_cast<std::size_t>(out.tiles_y());
+  std::vector<TilePtr> tiles(count);
+  pool.parallel_for(count, [&](std::size_t idx) {
+    const int tx = static_cast<int>(idx % static_cast<std::size_t>(out.tiles_x()));
+    const int ty = static_cast<int>(idx / static_cast<std::size_t>(out.tiles_x()));
+    const bool any = (filled && fill.grid.tile(tx, ty)) || (stroked && outer.grid.tile(tx, ty));
+    if (!any) {
+      return;
+    }
     const IRect r = out.tile_rect(tx, ty);
     TilePtr tile = make_zero_tile();
     for (int y = 0; y < r.h; ++y) {
       for (int x = 0; x < r.w; ++x) {
-        const std::size_t p = static_cast<std::size_t>(y) * kTileSize + static_cast<std::size_t>(x);
-        const int v = t->uniform >= 0 ? t->uniform : t->px[p];
-        if (v <= 0) {
+        const int gx = r.x + x;
+        const int gy = r.y + y;
+        const double fa = filled ? fraction(fill, gx, gy) : 0.0;
+        const double sa =
+            stroked ? std::max(0.0, fraction(outer, gx, gy) - (has_inner ? fraction(inner, gx, gy) : 0.0)) : 0.0;
+        const double a = sa + fa * (1.0 - sa);
+        if (a <= 0.0) {
           continue;
         }
-        std::uint8_t *px = tile->px + p * 4;
-        px[0] = shape.fill[0];
-        px[1] = shape.fill[1];
-        px[2] = shape.fill[2];
-        px[3] = static_cast<std::uint8_t>((std::min(v, scale) * 255 + scale / 2) / scale);
+        std::uint8_t *px = tile->px + (static_cast<std::size_t>(y) * kTileSize + static_cast<std::size_t>(x)) * 4;
+        for (int ch = 0; ch < 3; ++ch) {
+          const double v = (shape.stroke_rgb[ch] * sa + shape.fill[ch] * fa * (1.0 - sa)) / a;
+          px[ch] = static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0, 255.0)));
+        }
+        px[3] = static_cast<std::uint8_t>(std::lround(std::clamp(a, 0.0, 1.0) * 255.0));
       }
     }
     if (!update_tile_bounds(*tile)) {
-      tiles[i] = std::move(tile);
+      tiles[idx] = std::move(tile);
     }
   });
-  for (std::size_t i = 0; i < partial.size(); ++i) {
-    if (tiles[i]) {
-      out.set_tile(partial[i].first, partial[i].second, std::move(tiles[i]));
+  for (std::size_t idx = 0; idx < count; ++idx) {
+    if (tiles[idx]) {
+      out.set_tile(static_cast<int>(idx % static_cast<std::size_t>(out.tiles_x())),
+                   static_cast<int>(idx / static_cast<std::size_t>(out.tiles_x())), std::move(tiles[idx]));
     }
   }
   return out;
