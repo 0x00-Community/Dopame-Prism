@@ -74,7 +74,10 @@ export function Viewport() {
       const d = store.doc
       if (!d || e.button === 2) return
       if ((e.target as HTMLElement | null)?.className?.toString().startsWith('ruler')) return
-      store.set({ menu: null })
+      if (store.state.menu || store.state.flyout || document.querySelector('.dropdown-list, .pop-slider-pop')) {
+        store.set({ menu: null, flyout: null })
+        return
+      }
       try {
         canvas.setPointerCapture(e.pointerId)
       } catch {}

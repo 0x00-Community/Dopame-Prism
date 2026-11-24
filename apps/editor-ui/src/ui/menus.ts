@@ -3,6 +3,7 @@ import { clearGuides } from '../core/guides.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { STYLE_PAGES } from '../core/styles.ts'
 import { store } from '../core/store.ts'
+import { CONVERTIBLE } from '../core/actions/text.ts'
 
 interface MenuItem {
   readonly label: string
@@ -249,7 +250,13 @@ export function menus(): Array<[string, MenuEntry[]]> {
         {
           label: 'Smart Objects',
           disabled: !hasDoc,
-          items: [{ label: 'Convert to Smart Object', run: () => actions.convertToSmartObject(), disabled: store.doc?.activeLayer?.kind !== 'raster' }],
+          items: [
+            {
+              label: 'Convert to Smart Object',
+              run: () => actions.convertToSmartObject(),
+              disabled: !CONVERTIBLE.has(store.doc?.activeLayer?.kind ?? ''),
+            },
+          ],
         },
         {
           label:
@@ -340,7 +347,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Filter Gallery…', run: () => store.set({ dialog: 'filterGallery' }), disabled: !hasDoc },
         { label: 'Camera Raw Filter…', keys: '⇧⌘A', run: () => store.set({ dialog: 'cameraRaw' }), disabled: !hasDoc },
         { label: 'Lens Correction…', keys: '⇧⌘R', run: () => store.set({ dialog: 'lensCorrection' }), disabled: !hasDoc },
-        { label: 'Convert for Smart Filters', run: () => actions.convertToSmartObject(), disabled: store.doc?.activeLayer?.kind !== 'raster' },
+        { label: 'Convert for Smart Filters', run: () => actions.convertToSmartObject(), disabled: !CONVERTIBLE.has(store.doc?.activeLayer?.kind ?? '') },
         'separator',
         { label: 'Liquify…', keys: '⇧⌘X', run: actions.openLiquify, disabled: !hasDoc },
         'separator',

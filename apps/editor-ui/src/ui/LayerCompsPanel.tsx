@@ -21,35 +21,35 @@ function CompsPage() {
           <span>Last Document State</span>
         </div>
         {comps.map((c, i) => (
-          <div key={i} className={current === i ? 'comp-row active' : 'comp-row'} onPointerUp={() => actions.applyLayerComp(i)}>
+          <div key={i} className={current === i ? 'comp-row active' : 'comp-row'} onClick={() => actions.applyLayerComp(i)}>
             <span className="comp-mark">{current === i ? <Icon name="check" size={12} /> : null}</span>
             <span>{c.name}</span>
           </div>
         ))}
       </div>
       <footer className="panel-footer">
-        <button title="Apply previous selected layer comp" aria-label="Previous layer comp" disabled={comps.length === 0} onPointerUp={() => step(-1)}>
+        <button title="Apply previous selected layer comp" aria-label="Previous layer comp" disabled={comps.length === 0} onClick={() => step(-1)}>
           <Icon name="chevronUp" size={15} />
         </button>
-        <button title="Apply next selected layer comp" aria-label="Next layer comp" disabled={comps.length === 0} onPointerUp={() => step(1)}>
+        <button title="Apply next selected layer comp" aria-label="Next layer comp" disabled={comps.length === 0} onClick={() => step(1)}>
           <Icon name="chevronDown" size={15} />
         </button>
         <button
           title="Update layer comp"
           aria-label="Update layer comp"
           disabled={current === null}
-          onPointerUp={() => current !== null && actions.updateLayerComp(current)}
+          onClick={() => current !== null && actions.updateLayerComp(current)}
         >
           <Icon name="redo" size={15} />
         </button>
-        <button title="Create new layer comp" aria-label="Create new layer comp" onPointerUp={() => actions.newLayerComp()}>
+        <button title="Create new layer comp" aria-label="Create new layer comp" onClick={() => actions.newLayerComp()}>
           <Icon name="plus" size={15} />
         </button>
         <button
           title="Delete layer comp"
           aria-label="Delete layer comp"
           disabled={current === null}
-          onPointerUp={() => current !== null && actions.deleteLayerComp(current)}
+          onClick={() => current !== null && actions.deleteLayerComp(current)}
         >
           <Icon name="trash" size={15} />
         </button>

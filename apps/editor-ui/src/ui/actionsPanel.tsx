@@ -3,7 +3,7 @@ import * as macros from '../core/macros.ts'
 import { store, useApp } from '../core/store.ts'
 import type { MacroSelection } from '../core/types.ts'
 import { useEnter } from './dialogs/frame.tsx'
-import { Dropdown, Field, Icon } from './widgets.tsx'
+import { Dropdown, Field, fieldKeys, Icon } from './widgets.tsx'
 
 function same(a: MacroSelection | null, b: MacroSelection): boolean {
   return !!a && a.set === b.set && a.macro === b.macro && a.step === b.step
@@ -31,13 +31,13 @@ export function ActionsPage() {
     <div
       key={`${sel.set}/${sel.macro ?? ''}/${sel.step ?? ''}`}
       className={['macro-row', same(selection, sel) ? 'active' : '', sel.macro && sel.macro === playing && !sel.step ? 'playing' : ''].join(' ')}
-      onPointerUp={() => macros.select(sel)}
+      onClick={() => macros.select(sel)}
       onDoubleClick={() => sel.macro && !sel.step && !busy && void macros.play()}
     >
       <span
         className={['macro-check', enabled].join(' ')}
         title="Toggle item on/off"
-        onPointerUp={(e) => {
+        onClick={(e) => {
           e.stopPropagation()
           macros.toggleEnabled(sel)
         }}
@@ -47,7 +47,7 @@ export function ActionsPage() {
       <span className="macro-indent" style={{ width: depth * 14 }} />
       <span
         className="macro-twisty"
-        onPointerUp={(e) => {
+        onClick={(e) => {
           if (!expandable) return
           e.stopPropagation()
           macros.toggleExpanded(sel)
@@ -92,22 +92,26 @@ export function ActionsPage() {
     <>
       <div className="macro-list" ref={listRef}>{rows.length > 0 ? rows : <div className="empty">No actions. Click New Action to record one.</div>}</div>
       <footer className="channels-footer macro-footer">
-        <span className={busy ? '' : 'disabled'} title="Stop playing/recording" onPointerUp={() => busy && macros.stop()}>
+        <span className={busy ? '' : 'disabled'} title="Stop playing/recording" onClick={() => busy && macros.stop()}>
           <Icon name="stop" size={13} />
         </span>
-        <span className={recording ? 'macro-record on' : busy ? 'macro-record disabled' : 'macro-record'} title="Begin recording" onPointerUp={() => !busy && macros.startRecording()}>
+        <span
+          className={recording ? 'macro-record on' : busy ? 'macro-record disabled' : 'macro-record'}
+          title="Begin recording"
+          onClick={() => !busy && macros.startRecording()}
+        >
           <Icon name="record" size={13} />
         </span>
-        <span className={canPlay ? '' : 'disabled'} title="Play selection" onPointerUp={() => canPlay && void macros.play()}>
+        <span className={canPlay ? '' : 'disabled'} title="Play selection" onClick={() => canPlay && void macros.play()}>
           <Icon name="play" size={13} />
         </span>
-        <span className={busy ? 'disabled' : ''} title="Create new set" onPointerUp={() => !busy && macros.newSet()}>
+        <span className={busy ? 'disabled' : ''} title="Create new set" onClick={() => !busy && macros.newSet()}>
           <Icon name="folder" size={14} />
         </span>
-        <span className={busy ? 'disabled' : ''} title="Create new action" onPointerUp={() => !busy && store.set({ dialog: 'newAction' })}>
+        <span className={busy ? 'disabled' : ''} title="Create new action" onClick={() => !busy && store.set({ dialog: 'newAction' })}>
           <Icon name="plus" size={14} />
         </span>
-        <span className={selection && !playing ? '' : 'disabled'} title="Delete" onPointerUp={() => macros.deleteSelected()}>
+        <span className={selection && !playing ? '' : 'disabled'} title="Delete" onClick={() => macros.deleteSelected()}>
           <Icon name="trash" size={14} />
         </span>
       </footer>
@@ -135,7 +139,7 @@ export function NewActionDialog() {
         <div className="dialog-body column">
           <div className="dialog-form">
             <Field label="Name:">
-              <input value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+              <input value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={fieldKeys} />
             </Field>
             {sets.length > 0 ? (
               <Field label="Set:">
@@ -145,10 +149,10 @@ export function NewActionDialog() {
           </div>
         </div>
         <div className="dialog-actions">
-          <button className="primary" disabled={!name.trim()} onPointerUp={record}>
+          <button className="primary" disabled={!name.trim()} onClick={record}>
             Record
           </button>
-          <button onPointerUp={close}>Cancel</button>
+          <button onClick={close}>Cancel</button>
         </div>
       </div>
     </div>

@@ -21,6 +21,8 @@ export {
   flattenImage,
   setVisibility,
   setOpacity,
+  previewLayerValue,
+  commitLayerValue,
   setBlend,
   renameLayer,
   reorderLayer,

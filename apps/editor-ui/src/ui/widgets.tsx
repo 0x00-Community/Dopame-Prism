@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { store, useApp } from '../core/store.ts'
 import { dragSession } from './drag.ts'
-import { PopupMenu, type MenuEntry } from './panels/menu.tsx'
+import { PopupMenu, useEscape, type MenuEntry } from './panels/menu.tsx'
 
 const GLYPHS = {
   move: 0xe121,
@@ -144,6 +144,10 @@ function scrubDrag(e: React.PointerEvent, s: Scrub, moved: { current: boolean })
   )
 }
 
+export function fieldKeys(e: React.KeyboardEvent): void {
+  if (e.key !== 'Enter' && e.key !== 'Escape') e.stopPropagation()
+}
+
 export function Slider({
   value,
   min,
@@ -238,14 +242,20 @@ export function Slider({
           onFocus={(e) => e.currentTarget.select()}
           onBlur={commitDraft}
           onKeyDown={(e) => {
-            e.stopPropagation()
             if (e.key === 'Enter') {
               commitDraft()
               e.currentTarget.blur()
-            } else if (e.key === 'Escape') {
+              return
+            }
+            if (e.key === 'Escape') {
+              const editing = draftRef.current !== null
               setDraft(null)
               e.currentTarget.blur()
-            } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              if (editing) e.stopPropagation()
+              return
+            }
+            e.stopPropagation()
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
               e.preventDefault()
               const v = snap(latest.current + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))
               latest.current = v
@@ -282,8 +292,10 @@ export function PopSlider({
 }) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
+  const [focused, setFocused] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
   const moved = useRef(false)
+  useEffect(() => setDraft(null), [value])
   useEffect(() => {
     if (!open) return
     const close = (e: PointerEvent) => {
@@ -292,6 +304,7 @@ export function PopSlider({
     window.addEventListener('pointerdown', close)
     return () => window.removeEventListener('pointerdown', close)
   }, [open])
+  useEscape(() => setOpen(false), open)
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step))
   const commitText = (text: string) => {
     setDraft(null)
@@ -316,10 +329,16 @@ export function PopSlider({
       </span>
       <span className="pop-slider-box">
         <input
-          value={draft ?? `${value}${unit}`}
-          onFocus={(e) => e.currentTarget.select()}
+          value={focused && draft !== null ? draft : `${value}${unit}`}
+          onFocus={(e) => {
+            setFocused(true)
+            e.currentTarget.select()
+          }}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={(e) => draft !== null && commitText(e.currentTarget.value)}
+          onBlur={(e) => {
+            setFocused(false)
+            if (draft !== null) commitText(e.currentTarget.value)
+          }}
           onKeyDown={(e) => {
             e.stopPropagation()
             if (e.key === 'Enter') {
@@ -333,8 +352,10 @@ export function PopSlider({
               const v = clamp(value + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))
               setDraft(null)
               onChange(v)
-              onCommit(v)
             }
+          }}
+          onKeyUp={(e) => {
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') onCommit(value)
           }}
         />
         <span
@@ -366,14 +387,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   }, [])
   return (
     <ScrubContext.Provider value={register}>
-      <label
-        className="field"
-        onClick={(e) => {
-          if (!moved.current) return
-          moved.current = false
-          e.preventDefault()
-        }}
-      >
+      <div className="field">
         <span
           className={scrubbable ? 'field-label scrub' : 'field-label'}
           title={scrubbable ? 'Drag left or right to change the value (Shift: faster, Option: finer)' : undefined}
@@ -386,7 +400,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
           {label}
         </span>
         {children}
-      </label>
+      </div>
     </ScrubContext.Provider>
   )
 }
@@ -412,6 +426,7 @@ export function Dropdown<T extends string>({
     window.addEventListener('pointerdown', close)
     return () => window.removeEventListener('pointerdown', close)
   }, [open])
+  useEscape(() => setOpen(false), open)
   const current = options.find((o) => o.id === value)
   let lastGroup = options[0]?.group
   return (
@@ -598,16 +613,19 @@ export function NumberInput({ value, min, max, unit, onChange }: { value: number
       defaultValue={text}
       onFocus={(e) => e.currentTarget.select()}
       onKeyDown={(e) => {
-        e.stopPropagation()
         const input = e.currentTarget
         if (e.key === 'Enter') {
           handled.current = true
           commit(input)
           input.blur()
         } else if (e.key === 'Escape') {
+          const edited = input.value !== text
           handled.current = true
           input.value = text
           input.blur()
+          if (edited) e.stopPropagation()
+        } else {
+          e.stopPropagation()
         }
       }}
       onBlur={(e) => {

@@ -3,7 +3,7 @@ import * as actions from '../../core/actions.ts'
 import { store, useApp } from '../../core/store.ts'
 import { addGuide } from '../../core/guides.ts'
 import { BLEND_MODES, type BlendMode } from '../../core/types.ts'
-import { Check, Dropdown, Field, ImageCanvas, Slider } from '../widgets.tsx'
+import { Check, Dropdown, Field, fieldKeys, ImageCanvas, Slider } from '../widgets.tsx'
 import { patternThumb } from '../../core/patterns.ts'
 import { useEnter, useCancel, close } from './frame.tsx'
 
@@ -157,7 +157,7 @@ export function NewGuideDialog() {
           <Check label="Horizontal" checked={axis === 'h'} onChange={() => setAxis('h')} />
           <Check label="Vertical" checked={axis === 'v'} onChange={() => setAxis('v')} />
           <Field label="Position:">
-            <input className="props-input" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} /> px
+            <input className="props-input" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={fieldKeys} /> px
           </Field>
         </div>
         <div className="dialog-actions">

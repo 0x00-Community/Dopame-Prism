@@ -5,7 +5,7 @@ import { DEFAULT_STYLE, STYLE_PAGES, styleOf, type StylePage } from '../core/sty
 import { BLEND_MODES, type BlendMode, type LayerStyleSpec, type Rgb3 } from '../core/types.ts'
 import { GradientField } from './gradientField.tsx'
 import { patternThumb } from '../core/patterns.ts'
-import { Check, Dropdown, Field, ImageCanvas, Slider } from './widgets.tsx'
+import { Check, Dropdown, Field, fieldKeys, ImageCanvas, Slider } from './widgets.tsx'
 import { useCancel, useEnter } from './dialogs/frame.tsx'
 
 const hex = (c: Rgb3): string => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`
@@ -38,7 +38,7 @@ export function ColorField({ value, onChange }: { value: Rgb3; onChange: (c: Rgb
           const c = parseHex(e.target.value)
           if (c) onChange(c)
         }}
-        onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()}
+        onKeyDown={fieldKeys}
       />
     </span>
   )

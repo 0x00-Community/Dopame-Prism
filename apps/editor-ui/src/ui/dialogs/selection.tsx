@@ -3,7 +3,7 @@ import * as actions from '../../core/actions.ts'
 import { store, useApp, useDoc } from '../../core/store.ts'
 import type { Adjustment } from '../../core/types.ts'
 import type { SelectionMode } from '../../core/store.ts'
-import { Check, Dropdown, Field, Slider } from '../widgets.tsx'
+import { Check, Dropdown, Field, fieldKeys, Slider } from '../widgets.tsx'
 import { useEnter, useCancel, close, Radios } from './frame.tsx'
 import { useAdjustPreview } from './adjust.tsx'
 import { digits } from './image.tsx'
@@ -24,7 +24,7 @@ export function FeatherDialog() {
         <div className="dialog-body column">
           <div className="dialog-form">
             <Field label="Feather Radius:">
-              <input value={String(radius)} onChange={(e) => setRadius(digits(e.target.value))} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+              <input value={String(radius)} onChange={(e) => setRadius(digits(e.target.value))} onKeyDown={fieldKeys} />
             </Field>
             <span className="muted">pixels</span>
           </div>
@@ -77,7 +77,7 @@ export function SaveSelectionDialog() {
               />
             </Field>
             <Field label="Name:">
-              <input value={isNew ? name : ''} disabled={!isNew} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+              <input value={isNew ? name : ''} disabled={!isNew} onChange={(e) => setName(e.target.value)} onKeyDown={fieldKeys} />
             </Field>
           </div>
           <div className="dialog-section">Operation</div>
@@ -172,7 +172,7 @@ export function ModifySelectionDialog() {
         <div className="dialog-body column">
           <div className="dialog-form">
             <Field label={spec.field}>
-              <input value={String(radius)} onChange={(e) => setRadius(digits(e.target.value))} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+              <input value={String(radius)} onChange={(e) => setRadius(digits(e.target.value))} onKeyDown={fieldKeys} />
             </Field>
             <span className="muted">pixels</span>
           </div>
@@ -209,7 +209,7 @@ export function StrokeSelectionDialog() {
           <div className="dialog-section">Stroke</div>
           <div className="dialog-form">
             <Field label="Width:">
-              <input value={String(width)} onChange={(e) => setWidth(digits(e.target.value))} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+              <input value={String(width)} onChange={(e) => setWidth(digits(e.target.value))} onKeyDown={fieldKeys} />
             </Field>
             <span className="muted">px</span>
             <Field label="Color:">

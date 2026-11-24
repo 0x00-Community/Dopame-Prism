@@ -1,5 +1,20 @@
+import { useEffect, useRef } from 'react'
 import * as actions from '../../core/actions.ts'
 import { useDoc } from '../../core/store.ts'
+import { CONVERTIBLE } from '../../core/actions/text.ts'
+
+export function useEscape(close: () => void, active = true): void {
+  const latest = useRef(close)
+  latest.current = close
+  useEffect(() => {
+    if (!active) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') latest.current()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [active])
+}
 
 export type MenuEntry = { label: string; run?: () => void; disabled?: boolean } | 'separator'
 
@@ -27,7 +42,7 @@ export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; 
     ...(layer?.kind === 'text' ? [{ label: 'Rasterize Type', run: () => actions.rasterizeType(id) }] : []),
     ...(layer?.kind === 'shape' ? [{ label: 'Rasterize Shape', run: () => actions.rasterizeType(id) }] : []),
     ...(layer?.kind === 'fill' ? [{ label: 'Rasterize Fill Content', run: () => actions.rasterizeType(id) }] : []),
-    ...(layer?.kind === 'raster' ? [{ label: 'Convert to Smart Object', run: () => actions.convertToSmartObject(id) }] : []),
+    ...(layer && CONVERTIBLE.has(layer.kind) ? [{ label: 'Convert to Smart Object', run: () => actions.convertToSmartObject(id) }] : []),
     ...(layer?.kind === 'smart' ? [{ label: 'Rasterize Smart Object', run: () => actions.rasterizeType(id) }] : []),
     'separator',
     layer?.mask
@@ -41,6 +56,7 @@ export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; 
 
 export function PopupMenu({ items, x, y, close }: { items: readonly MenuEntry[]; x: number; y: number; close: () => void }) {
   const height = items.length * 24
+  useEscape(close)
   return (
     <div className="context-backdrop" onPointerDown={close}>
       <div className="menu-list context-menu" style={{ left: Math.min(x, window.innerWidth - 210), top: Math.max(4, Math.min(y, window.innerHeight - height - 8)) }} onPointerDown={(e) => e.stopPropagation()}>

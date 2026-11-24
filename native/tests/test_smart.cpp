@@ -210,3 +210,40 @@ TEST(smart_filters_render_after_the_transform_and_toggle_without_loss) {
   CHECK(env.read_layer(doc, layer) == original);
   CHECK(env.snapshot(doc)["nodes"][0]["smart"]["filters"].empty());
 }
+
+TEST(smart_convert_keeps_hidden_pixels_and_takes_shapes) {
+  Env env;
+  Json snap = env.create(64, 32, Json::array({0, 0, 0, 0}));
+  const std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  REQUIRE(commit(Json::array({{{"op", "layer.create"}, {"args", {{"name", "Block"}}}}})).ok());
+  const std::string layer = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(
+      commit(Json::array(
+                 {{{"op", "fill.apply"},
+                   {"target_id", layer},
+                   {"args", {{"color", {255, 0, 0, 255}}, {"rect", {{"x", 40}, {"y", 8}, {"w", 16}, {"h", 16}}}}}}}))
+          .ok());
+  const auto original = env.read_layer(doc, layer);
+  auto move = [&](int dx) {
+    return commit(Json::array({{{"op", "layer.translate"}, {"target_id", layer}, {"args", {{"dx", dx}, {"dy", 0}}}}}));
+  };
+  REQUIRE(move(16).ok());
+  REQUIRE(commit(Json::array({{{"op", "layer.smart.convert"}, {"target_id", layer}}})).ok());
+  CHECK_EQ(env.snapshot(doc)["nodes"][1]["kind"].get<std::string>(), std::string("smart"));
+  REQUIRE(move(-16).ok());
+  CHECK(env.read_layer(doc, layer) == original);
+  Json rect{{"kind", "rect"}, {"x", 4}, {"y", 4}, {"w", 10}, {"h", 10}, {"fill", {0, 0, 255}}};
+  REQUIRE(commit(Json::array({{{"op", "shape.create"}, {"args", {{"shape", rect}}}}})).ok());
+  const Json shape = env.snapshot(doc)["nodes"][2];
+  CHECK_EQ(shape["kind"].get<std::string>(), std::string("shape"));
+  REQUIRE(commit(Json::array({{{"op", "layer.smart.convert"}, {"target_id", shape["id"]}}})).ok());
+  CHECK_EQ(env.snapshot(doc)["nodes"][2]["kind"].get<std::string>(), std::string("smart"));
+}

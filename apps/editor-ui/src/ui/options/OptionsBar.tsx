@@ -668,16 +668,7 @@ interface ShapeNumberProps {
 function ShapeNumber({ label, value, min, max, unit, onChange }: ShapeNumberProps) {
   return (
     <Field label={label}>
-      <input
-        className="field-number"
-        defaultValue={String(value)}
-        onChange={(e) => {
-          const v = Math.round(Number(e.target.value))
-          if (Number.isFinite(v) && v >= min && v <= max) onChange(v)
-        }}
-        onKeyDown={(e) => e.stopPropagation()}
-      />
-      {unit ? <span className="field-unit">{unit}</span> : null}
+      <NumberInput value={value} min={min} max={max} {...(unit ? { unit } : {})} onChange={onChange} />
     </Field>
   )
 }

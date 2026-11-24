@@ -94,8 +94,17 @@ export function LayersPanel() {
       return next
     })
   const dropAt = (x: number, y: number): { row: TreeRow; zone: DropZone } | null => {
-    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('.layer-row[data-id]')
-    const row = el ? rows.find((r) => r.node.id === el.dataset.id) : rows[rows.length - 1]
+    const hit = document.elementFromPoint(x, y)
+    if (!hit || !listRef.current?.contains(hit)) return null
+    let el = hit.closest<HTMLElement>('.layer-row')
+    if (el && !el.dataset.id) {
+      let prev = el.previousElementSibling as HTMLElement | null
+      while (prev && !prev.dataset.id) prev = prev.previousElementSibling as HTMLElement | null
+      if (!prev) return null
+      const owner = rows.find((r) => r.node.id === prev!.dataset.id)
+      return owner ? { row: owner, zone: 'below' } : null
+    }
+    const row = el ? rows.find((r) => r.node.id === el!.dataset.id) : rows[rows.length - 1]
     if (!row) return null
     if (!el) return { row, zone: 'below' }
     const box = el.getBoundingClientRect()
@@ -127,10 +136,13 @@ export function LayersPanel() {
           value={Math.round((opacityDraft ?? layer?.opacity ?? 1) * 100)}
           min={0}
           max={100}
-          onChange={(v) => setOpacityDraft(v / 100)}
+          onChange={(v) => {
+            setOpacityDraft(v / 100)
+            if (layer) actions.previewLayerValue(layer.id, 'opacity', v / 100)
+          }}
           onCommit={(v) => {
             setOpacityDraft(null)
-            if (layer) actions.setOpacity(layer.id, v / 100)
+            if (layer) actions.commitLayerValue(layer.id, 'opacity', v / 100)
           }}
         />
       </div>
@@ -143,10 +155,13 @@ export function LayersPanel() {
           value={Math.round((fillDraft ?? layer?.fill ?? 1) * 100)}
           min={0}
           max={100}
-          onChange={(v) => setFillDraft(v / 100)}
+          onChange={(v) => {
+            setFillDraft(v / 100)
+            if (layer) actions.previewLayerValue(layer.id, 'fill', v / 100)
+          }}
           onCommit={(v) => {
             setFillDraft(null)
-            if (layer) actions.setFill(layer.id, v / 100)
+            if (layer) actions.commitLayerValue(layer.id, 'fill', v / 100)
           }}
         />
       </div>
@@ -164,6 +179,7 @@ export function LayersPanel() {
                 className={['layer-row', group ? 'group' : '', active || doc!.selectedIds.has(node.id) ? 'active' : '', drop].join(' ')}
                 onPointerDown={(e) => {
                   if ((e.target as HTMLElement).closest('.layer-eye, .layer-disclosure')) return
+                  if (e.button !== 0) return
                   if (e.shiftKey) {
                     const ids = rows.map((r) => r.node.id)
                     const a = ids.indexOf(doc!.activeLayerId)
@@ -181,22 +197,30 @@ export function LayersPanel() {
                     return
                   }
                   doc!.setActive(node.id)
+                  const startX = e.clientX
                   const startY = e.clientY
+                  let started = false
                   const move = (ev: PointerEvent) => {
-                    if (Math.abs(ev.clientY - startY) < 4) return
+                    if (!started && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return
+                    started = true
                     const at = dropAt(ev.clientX, ev.clientY)
                     setDragging(at ? { id: node.id, over: at.row.node.id, zone: at.zone } : null)
                   }
                   const up = (ev: PointerEvent) => {
                     setDragging(null)
-                    if (ev.type === 'pointercancel' || Math.abs(ev.clientY - startY) < 4) return
+                    if (ev.type === 'pointercancel' || !started) return
                     const at = dropAt(ev.clientX, ev.clientY)
                     const plan = at && planDrop(doc!.layers, node.id, at.row, at.zone, collapsed)
                     if (plan) actions.moveLayer(node.id, plan.parent, plan.index)
                   }
                   dragSession(move, up)
                 }}
-                onDoubleClick={() => setEditing(node.id)}
+                onDoubleClick={(e) => {
+                  const target = e.target as HTMLElement
+                  if (target.closest('.layer-eye, .layer-disclosure, .mask-thumb')) return
+                  if (target.closest('.layer-name') || group || node.kind === 'adjustment') setEditing(node.id)
+                  else actions.openLayerStyle('blending')
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault()
                   doc!.setActive(node.id)
@@ -370,7 +394,7 @@ export function LayersPanel() {
           title="Add a layer style"
           aria-label="Add a layer style"
           disabled={!layer}
-          onPointerUp={(e) => {
+          onClick={(e) => {
             const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
             setStyling({ x: box.left, y: box.top - STYLE_PAGES.length * 24 - 8 })
           }}
@@ -381,7 +405,7 @@ export function LayersPanel() {
           title="Add layer mask (Option: hide)"
           aria-label="Add layer mask"
           disabled={!layer || !!layer.mask}
-          onPointerUp={(e) => actions.addMask(doc?.selection ? (e.altKey ? 'selection_inverse' : 'selection') : e.altKey ? 'hide_all' : 'reveal_all')}
+          onClick={(e) => actions.addMask(doc?.selection ? (e.altKey ? 'selection_inverse' : 'selection') : e.altKey ? 'hide_all' : 'reveal_all')}
         >
           <Icon name="mask" size={15} />
         </button>
@@ -389,23 +413,23 @@ export function LayersPanel() {
           title="Create new fill or adjustment layer"
           aria-label="Create new fill or adjustment layer"
           disabled={!doc}
-          onPointerUp={(e) => {
+          onClick={(e) => {
             const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
             setAdding({ x: box.left, y: box.top - LAYER_ADJUSTMENTS.length * 24 - 8 })
           }}
         >
           <Icon name="adjust" size={15} />
         </button>
-        <button title="Merge down (⌘E)" aria-label="Merge down" onPointerUp={() => actions.mergeDown()}>
+        <button title="Merge down (⌘E)" aria-label="Merge down" onClick={() => actions.mergeDown()}>
           <Icon name="merge" size={15} />
         </button>
-        <button title="Create a new group" aria-label="Create a new group" disabled={!doc} onPointerUp={() => actions.groupLayer(true)}>
+        <button title="Create a new group" aria-label="Create a new group" disabled={!doc} onClick={() => actions.groupLayer(true)}>
           <Icon name="folder" size={15} />
         </button>
-        <button title="Create a new layer (⇧⌘N)" aria-label="Create a new layer" onPointerUp={() => actions.newLayer()}>
+        <button title="Create a new layer (⇧⌘N)" aria-label="Create a new layer" onClick={() => actions.newLayer()}>
           <Icon name="plus" size={15} />
         </button>
-        <button title="Delete layer" aria-label="Delete layer" onPointerUp={() => actions.deleteLayer()}>
+        <button title="Delete layer" aria-label="Delete layer" onClick={() => actions.deleteLayer()}>
           <Icon name="trash" size={15} />
         </button>
       </footer>

@@ -6,9 +6,9 @@ export function useEnter(run: () => void): void {
   latest.current = run
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter') return
+      if (e.key !== 'Enter' || e.isComposing) return
       e.preventDefault()
-      latest.current()
+      setTimeout(() => latest.current(), 0)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { store, useDoc } from '../../core/store.ts'
-import { Check, Dropdown, Field, Icon } from '../widgets.tsx'
+import { Check, Dropdown, Field, fieldKeys, Icon } from '../widgets.tsx'
 import { useEnter, close } from './frame.tsx'
 
 type Resample = 'bicubic' | 'bilinear' | 'nearest'
@@ -122,7 +122,7 @@ export function ImageSizeDialog() {
                     setW(v)
                     if (linked) setH(Math.max(1, Math.round((v * H) / W)))
                   }}
-                  onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()}
+                  onKeyDown={fieldKeys}
                 />
               </Field>
               <Field label="Height">
@@ -133,7 +133,7 @@ export function ImageSizeDialog() {
                     setH(v)
                     if (linked) setW(Math.max(1, Math.round((v * W) / H)))
                   }}
-                  onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()}
+                  onKeyDown={fieldKeys}
                 />
               </Field>
               <Field label="Resample">
@@ -194,10 +194,10 @@ export function CanvasSizeDialog() {
           <div className="size-grid">
             <div className="dialog-form">
               <Field label="Width">
-                <input value={String(w)} onChange={(e) => setW((e.target.value.trim().startsWith('-') ? -1 : 1) * digits(e.target.value))} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+                <input value={String(w)} onChange={(e) => setW((e.target.value.trim().startsWith('-') ? -1 : 1) * digits(e.target.value))} onKeyDown={fieldKeys} />
               </Field>
               <Field label="Height">
-                <input value={String(h)} onChange={(e) => setH((e.target.value.trim().startsWith('-') ? -1 : 1) * digits(e.target.value))} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+                <input value={String(h)} onChange={(e) => setH((e.target.value.trim().startsWith('-') ? -1 : 1) * digits(e.target.value))} onKeyDown={fieldKeys} />
               </Field>
               <Check
                 label="Relative"

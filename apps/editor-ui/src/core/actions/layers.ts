@@ -127,6 +127,33 @@ export function setVisibility(id: string, visible: boolean): void {
   if (doc) void guarded(() => doc.commit(visible ? 'Show Layer' : 'Hide Layer', [op('layer.visibility.set', id, { visible })]))
 }
 
+let livePreview: string | null = null
+
+function layerValueOp(id: string, kind: 'opacity' | 'fill', value: number) {
+  const v = Math.round(value * 100) / 100
+  return kind === 'opacity' ? op('layer.opacity.set', id, { opacity: v }) : op('layer.fill.set', id, { fill: v })
+}
+
+export function previewLayerValue(id: string, kind: 'opacity' | 'fill', value: number): void {
+  const doc = store.doc
+  if (!doc) return
+  const key = `${id}:${kind}`
+  const first = livePreview !== key
+  livePreview = key
+  void guarded(() => doc.commit(kind === 'opacity' ? 'Layer Opacity' : 'Fill Opacity', [layerValueOp(id, kind, value)], { amend: !first }))
+}
+
+export function commitLayerValue(id: string, kind: 'opacity' | 'fill', value: number): void {
+  const doc = store.doc
+  if (!doc) return
+  const amend = livePreview === `${id}:${kind}`
+  livePreview = null
+  const node = doc.layers.find((n) => n.id === id)
+  const current = kind === 'opacity' ? node?.opacity : node?.fill
+  if (!amend && current !== undefined && Math.abs(current - value) < 0.005) return
+  void guarded(() => doc.commit(kind === 'opacity' ? 'Layer Opacity' : 'Fill Opacity', [layerValueOp(id, kind, value)], { amend }))
+}
+
 export function setOpacity(id: string, opacity: number): void {
   const doc = store.doc
   if (doc) void guarded(() => doc.commit('Layer Opacity', [op('layer.opacity.set', id, { opacity: Math.round(opacity * 100) / 100 })]))
@@ -139,7 +166,8 @@ export function setBlend(id: string, mode: BlendMode | 'pass-through'): void {
 
 export function renameLayer(id: string, name: string): void {
   const doc = store.doc
-  if (doc && name.trim()) void guarded(() => doc.commit('Rename Layer', [op('layer.rename', id, { name: name.trim() })]))
+  const current = doc?.layers.find((n) => n.id === id)?.name
+  if (doc && name.trim() && name.trim() !== current) void guarded(() => doc.commit('Rename Layer', [op('layer.rename', id, { name: name.trim() })]))
 }
 
 export function reorderLayer(id: string, index: number): void {

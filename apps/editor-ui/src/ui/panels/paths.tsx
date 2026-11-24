@@ -59,22 +59,22 @@ export function PathsPage() {
         ))}
       </div>
       <footer className="channels-footer">
-        <span className={chosen ? '' : 'disabled'} title="Fill path with foreground color" onPointerUp={() => chosen && actions.fillPath(chosen.id)}>
+        <span className={chosen ? '' : 'disabled'} title="Fill path with foreground color" onClick={() => chosen && actions.fillPath(chosen.id)}>
           <span className="path-fill-icon" />
         </span>
-        <span className={chosen ? '' : 'disabled'} title="Stroke path with brush" onPointerUp={() => chosen && actions.strokePath(chosen.id)}>
+        <span className={chosen ? '' : 'disabled'} title="Stroke path with brush" onClick={() => chosen && actions.strokePath(chosen.id)}>
           <span className="path-stroke-icon" />
         </span>
-        <span className={chosen ? '' : 'disabled'} title="Load path as a selection" onPointerUp={(e) => chosen && actions.selectionFromPath(chosen.id, mode(e))}>
+        <span className={chosen ? '' : 'disabled'} title="Load path as a selection" onClick={(e) => chosen && actions.selectionFromPath(chosen.id, mode(e))}>
           <span className="load-channel-icon" />
         </span>
-        <span className={doc.selection ? '' : 'disabled'} title="Make work path from selection" onPointerUp={() => doc.selection && actions.pathFromSelection()}>
+        <span className={doc.selection ? '' : 'disabled'} title="Make work path from selection" onClick={() => doc.selection && actions.pathFromSelection()}>
           <Icon name="pen" size={14} />
         </span>
         <span className="disabled" title="Create new path (not available yet)">
           <Icon name="plus" size={15} />
         </span>
-        <span className={chosen ? '' : 'disabled'} title="Delete current path" onPointerUp={() => chosen && actions.deletePath(chosen.id)}>
+        <span className={chosen ? '' : 'disabled'} title="Delete current path" onClick={() => chosen && actions.deletePath(chosen.id)}>
           <Icon name="trash" size={15} />
         </span>
       </footer>

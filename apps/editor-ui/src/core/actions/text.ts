@@ -93,12 +93,14 @@ export function rasterizeType(id = store.doc?.activeLayerId): void {
   void guarded(() => doc.commit(label, [op('layer.rasterize', id, {})]))
 }
 
+export const CONVERTIBLE: ReadonlySet<string> = new Set(['raster', 'text', 'shape', 'fill'])
+
 export function convertToSmartObject(id = store.doc?.activeLayerId): void {
   const doc = store.doc
   const layer = doc?.layers.find((n) => n.id === id)
   if (!doc || !id || !layer) return
-  if (layer.kind !== 'raster') {
-    store.set({ status: layer.kind === 'smart' ? 'The layer is already a smart object.' : 'Convert to Smart Object works on pixel layers; rasterize this layer first.' })
+  if (!CONVERTIBLE.has(layer.kind)) {
+    store.set({ status: layer.kind === 'smart' ? 'The layer is already a smart object.' : 'Groups and adjustment layers cannot become smart objects yet.' })
     return
   }
   void guarded(() => doc.commit('Convert to Smart Object', [op('layer.smart.convert', id, {})]))

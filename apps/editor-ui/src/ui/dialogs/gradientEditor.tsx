@@ -6,7 +6,7 @@ import type { Rgb3 } from '../../core/types.ts'
 import { NumberBox } from '../adjustControls.tsx'
 import { ColorField } from '../layerStyle.tsx'
 import { GradientPresetGrid } from '../options/GradientPicker.tsx'
-import { Dropdown, ImageCanvas } from '../widgets.tsx'
+import { Dropdown, fieldKeys, ImageCanvas } from '../widgets.tsx'
 import { close, useCancel } from './frame.tsx'
 
 const BAR = 440
@@ -228,7 +228,7 @@ export function GradientEditor({
           </div>
           <div className="gradient-editor-name">
             <span>Name:</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key !== 'Enter' && e.stopPropagation()} />
+            <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={fieldKeys} />
             <button onPointerUp={() => addGradientPreset({ ...def, name: name.trim() || 'Custom' })}>New</button>
           </div>
           <div className="gradient-editor-type">Gradient Type: Solid</div>

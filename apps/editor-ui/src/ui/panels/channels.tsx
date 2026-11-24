@@ -95,10 +95,10 @@ export function ChannelsPage() {
         ) : null}
       </div>
       <footer className="channels-footer">
-        <span className={chosen ? '' : 'disabled'} title="Load channel as selection" onPointerUp={(e) => chosen && actions.loadSelection(chosen.id, mode(e))}>
+        <span className={chosen ? '' : 'disabled'} title="Load channel as selection" onClick={(e) => chosen && actions.loadSelection(chosen.id, mode(e))}>
           <span className="load-channel-icon" />
         </span>
-        <span className={doc.selection && !quick ? '' : 'disabled'} title="Save selection as channel" onPointerUp={() => doc.selection && !quick && actions.saveSelection({ name: '' })}>
+        <span className={doc.selection && !quick ? '' : 'disabled'} title="Save selection as channel" onClick={() => doc.selection && !quick && actions.saveSelection({ name: '' })}>
           <Icon name="mask" size={15} />
         </span>
         <span className="disabled" title="Create new channel (not available yet)">
@@ -107,7 +107,7 @@ export function ChannelsPage() {
         <span
           className={chosen ? '' : 'disabled'}
           title="Delete current channel"
-          onPointerUp={() => {
+          onClick={() => {
             if (!chosen) return
             actions.deleteChannel(chosen.id)
             setPicked(null)

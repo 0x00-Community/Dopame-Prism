@@ -68,6 +68,8 @@ async function boot(): Promise<void> {
   }
 }
 
+const REPEATS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '[', ']', '{', '}'])
+
 function inField(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null
   return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')
@@ -76,6 +78,10 @@ function inField(e: KeyboardEvent): boolean {
 function shortcut(e: KeyboardEvent): boolean {
   const mod = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
+  if (key === 'escape' && (store.state.menu || store.state.flyout || document.querySelector('.context-backdrop, .dropdown-list, .pop-slider-pop'))) {
+    store.set({ menu: null, flyout: null })
+    return true
+  }
   if (store.state.crop && store.state.tool === 'crop') {
     if (key === 'enter') return actions.commitCrop(), true
     if (key === 'escape') return actions.cancelCrop(), true
@@ -134,7 +140,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'n' && e.shiftKey) return actions.newLayer(), true
     if (key === 'n') return store.set({ dialog: 'new' }), true
     if (key === 'o') return void actions.openImage(), true
-    if (key === 'w' && e.shiftKey && e.altKey) return void actions.exportImage('png'), true
+    if (e.code === 'KeyW' && e.shiftKey && e.altKey) return void actions.exportImage('png'), true
     if (key === 's' && e.shiftKey) return void actions.exportImage('psd'), true
     if (e.code === 'KeyE' && e.shiftKey && e.altKey) return actions.stampVisible(), true
     if (e.code === 'KeyE' && e.altKey) return actions.stampSelected(), true
@@ -150,7 +156,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (e.code === 'KeyV' && e.shiftKey && e.altKey) return actions.paste('into'), true
     if (e.code === 'KeyV' && e.shiftKey) return actions.paste('in_place'), true
     if (key === 'v') return actions.paste(), true
-    if (key === 'g' && e.altKey) return actions.toggleClippingMask(), true
+    if (e.code === 'KeyG' && e.altKey) return actions.toggleClippingMask(), true
     if (key === 'g' && e.shiftKey) return actions.ungroupLayer(), true
     if (key === 'g') return actions.groupLayer(), true
     if (key === 'f' && e.shiftKey && store.doc) return store.set({ dialog: 'fade' }), true
@@ -159,6 +165,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (e.code === 'Comma') return actions.hideLayers(), true
     if (e.code === 'KeyA' && e.altKey && !e.shiftKey) return actions.selectAllLayers(), true
     if (key === 'a' && e.shiftKey && store.doc) return store.set({ dialog: 'cameraRaw' }), true
+    if (e.code === 'KeyR' && e.altKey && !e.shiftKey && store.doc?.selection) return store.set({ dialog: 'selectAndMask' }), true
     if (key === 'r' && e.shiftKey && store.doc) return store.set({ dialog: 'lensCorrection' }), true
     if (key === 'a') return actions.selectAll(), true
     if (key === 'd' && !e.shiftKey) return actions.deselect(), true
@@ -167,10 +174,10 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'i' && store.doc) return actions.applyAdjust({ kind: 'invert', params: {} }), true
     if (key === 'u' && e.shiftKey && store.doc) return actions.applyAdjust({ kind: 'desaturate', params: {} }), true
     if (key === 'u' && store.doc) return store.set({ dialog: 'hueSaturation' }), true
-    if (key === 'b' && e.shiftKey && e.altKey && store.doc) return store.set({ dialog: 'blackWhite' }), true
+    if (e.code === 'KeyB' && e.shiftKey && e.altKey && store.doc) return store.set({ dialog: 'blackWhite' }), true
     if (key === 'b' && e.shiftKey && store.doc) return actions.autoAdjust('color'), true
     if (key === 'b' && !e.shiftKey && !e.altKey && store.doc) return store.set({ dialog: 'colorBalance' }), true
-    if (key === 'l' && e.shiftKey && e.altKey && store.doc) return actions.autoAdjust('contrast'), true
+    if (e.code === 'KeyL' && e.shiftKey && e.altKey && store.doc) return actions.autoAdjust('contrast'), true
     if (key === 'l' && e.shiftKey && store.doc) return actions.autoAdjust('tone'), true
     if (key === 'l' && store.doc) return store.set({ dialog: 'levels' }), true
     if (key === 'm' && store.doc) return store.set({ dialog: 'curves' }), true
@@ -220,7 +227,8 @@ export function App() {
   useEffect(() => {
     void boot()
     const key = (e: KeyboardEvent) => {
-      if (inField(e) || e.repeat) return
+      if (inField(e) && e.key !== 'Escape') return
+      if (e.repeat && !REPEATS.has(e.key)) return
       if (store.state.dialog && e.key !== 'Escape') return
       if (shortcut(e)) e.preventDefault()
     }
@@ -232,7 +240,7 @@ export function App() {
       className="app"
       onPointerDown={(e) => {
         const target = e.target as HTMLElement
-        if (store.state.menu && !target.closest('.menubar')) store.set({ menu: null })
+        if (store.state.menu && !target.closest('.menu-root')) store.set({ menu: null })
         if (store.state.flyout && !target.closest('.tool-slot')) store.set({ flyout: null })
       }}
     >

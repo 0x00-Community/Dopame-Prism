@@ -58,10 +58,32 @@ void op_smart_convert(OpContext &c, const Json &op) {
     c.warnings.push_back(c.prefix + "the layer is already a smart object");
     return;
   }
-  require_raster(c, idx);
+  if (layer.group || layer.adjust) {
+    fail(StatusCode::InvalidArgument, "groups and adjustment layers cannot become smart objects");
+  }
   require_unlocked(c, idx);
   auto smart = std::make_shared<SmartObject>();
-  smart->source = layer.raster;
+  if (layer.outside) {
+    const IRect frame = content_bounds(layer.raster, layer.outside);
+    smart->source = gather_content(layer.raster, layer.outside, frame, c.pool);
+    smart->matrix.m[2] = frame.x;
+    smart->matrix.m[5] = frame.y;
+    layer.outside = nullptr;
+  } else {
+    smart->source = layer.raster;
+  }
+  if (layer.shape) {
+    layer.shape.reset();
+    ++layer.shape_version;
+  }
+  if (layer.text) {
+    layer.text.reset();
+    ++layer.text_version;
+  }
+  if (layer.fill_layer) {
+    layer.fill_layer.reset();
+    ++layer.fill_layer_version;
+  }
   layer.smart = std::move(smart);
   ++layer.smart_version;
 }

@@ -1,9 +1,21 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { store, useApp } from '../core/store.ts'
 import { menus, type MenuEntry } from './menus.ts'
 
 function MenuList({ items, sub }: { items: readonly MenuEntry[]; sub?: boolean }) {
   const [hover, setHover] = useState<string | null>(null)
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (pending.current) clearTimeout(pending.current)
+  }, [])
+  const enter = (label: string) => {
+    if (pending.current) clearTimeout(pending.current)
+    pending.current = null
+    if (label === hover) return
+    const openSub = items.some((it) => it !== 'separator' && it.label === hover && it.items)
+    if (!openSub) return setHover(label)
+    pending.current = setTimeout(() => setHover(label), 250)
+  }
   return (
     <div className={sub ? 'menu-list submenu' : 'menu-list'}>
       {items.map((item, i) =>
@@ -13,7 +25,7 @@ function MenuList({ items, sub }: { items: readonly MenuEntry[]; sub?: boolean }
           <div
             key={item.label}
             className={[item.disabled ? 'menu-item disabled' : 'menu-item', item.items && hover === item.label ? 'open' : ''].join(' ')}
-            onPointerEnter={() => setHover(item.label)}
+            onPointerEnter={() => enter(item.label)}
             onPointerUp={() => {
               if (item.disabled || item.items) return
               store.set({ menu: null })
