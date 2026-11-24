@@ -13,6 +13,7 @@ import { WarpOverlay } from './WarpOverlay.tsx'
 import { TiltShiftOverlay } from './TiltShiftOverlay.tsx'
 import { IrisOverlay } from './IrisOverlay.tsx'
 import { PuppetOverlay } from './PuppetOverlay.tsx'
+import { PerspectiveWarpOverlay } from './PerspectiveWarpOverlay.tsx'
 import { FieldBlurOverlay } from './FieldBlurOverlay.tsx'
 import { GuideOverlay } from './GuideOverlay.tsx'
 import { dismissedPopover } from './popover.tsx'
@@ -159,6 +160,7 @@ export function Viewport() {
         <TiltShiftOverlay />
         <IrisOverlay />
         <PuppetOverlay />
+        <PerspectiveWarpOverlay />
         <FieldBlurOverlay />
         <SelectionOverlay />
         <PathOverlay />

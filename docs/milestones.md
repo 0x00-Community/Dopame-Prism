@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 209：编辑 ▸ 透视变形（Perspective Warp）**：按 Photoshop 分两步：版面模式里拖出平面（四边形，可拖角调整；新平面的角在 12 屏幕像素内吸附到已有平面的角，所以相邻平面共用一条边），变形模式里拖角改透视，共用的角一起动。拖动时的预览全在页面：由各平面的单应矩阵算出一张位移场，交给与操控变形相同的 GPU `field` 滤镜（ADR-004，不过进程）；确定时 Worker 新 op `layer.perspective_warp {planes: [{src, dst}]}` 精确重采样：每个输出像素落在哪个目标四边形里就用它的反向单应矩阵，在所有四边形之外就用最近的那个（外推），双线性、预乘 alpha（`operators/perspective_warp.cpp`）。Enter 确定、Esc 取消，选项栏有“版面 / 变形”切换与平面数；撤销等会话收尾规则同其它变形。
+
+| 验证（应用内，云彩 + 拼贴滤镜作网格） | 结果 |
+|---|---|
+| 一个平面，变形模式把上边两角往里拉 | 预览即时呈透视收缩，Enter 后与预览一致 |
+| 两个平面共用中间一条边（第二个平面从远角拖出，近边吸附），把共用边上下两角往里收 | 画面沿共用边折成“内角”，两侧各自透视；Enter 后与预览一致 |
+| 原生测试 | `quad_homography_maps_corners`、`perspective_warp_identity_and_shift`、`layer_perspective_warp_op_validates_planes`；共 384 个通过 |
+
+未做：Photoshop 的“自动拉直 / 水平垂直”按钮、Shift 点边锁定、作为智能滤镜。
+
 **里程碑 208：文字蒙版工具（Horizontal Type Mask Tool）**：文字工具组新增文字蒙版工具（T / ⇧T 轮换）。编辑时整张画布盖上 50 % 红色蒙版、文字处镂空（与 Photoshop 一样）；提交后不建图层，而是把同一份文字栅格（页面 `render()`，含 M191 的竖排和超 4096 px 分块）的 alpha 变成选区：新二进制 op `selection.from_bitmap {mode, rect, binary_index}`（RGBA 的 alpha 作为覆盖度，越出画布的部分裁掉）。横 / 竖排沿用选项栏的“切换文本方向”，与文字工具一致；段落文字仍只有横排。
 
 | 验证（应用内） | 结果 |

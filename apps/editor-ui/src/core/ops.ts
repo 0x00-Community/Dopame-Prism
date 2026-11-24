@@ -179,6 +179,7 @@ export interface OpArgs {
     readonly right: boolean
   }
   'image.resize': { readonly width: number; readonly height: number; readonly resample: Resample }
+  'layer.perspective_warp': { readonly planes: readonly { readonly src: readonly number[]; readonly dst: readonly number[] }[] }
   'selection.from_bitmap': { readonly mode: SelectionMode; readonly rect: Rect; readonly binary_index: number }
   'selection.set': { readonly mode: SelectionMode; readonly shape: SelectionShape; readonly antialias: boolean; readonly feather: number }
   'selection.wand': {
@@ -503,6 +504,7 @@ const OP_TABLE: Record<OpName, true> = {
   'image.resize': true,
   'selection.set': true,
   'selection.from_bitmap': true,
+  'layer.perspective_warp': true,
   'selection.wand': true,
   'selection.from_alpha': true,
   'selection.from_mask': true,

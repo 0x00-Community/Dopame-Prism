@@ -87,6 +87,7 @@ export function OptionsBar() {
   const tilt = useApp((s) => s.tiltShift)
   const iris = useApp((s) => s.iris)
   const puppet = useApp((s) => s.puppet)
+  const persp = useApp((s) => s.perspWarp)
   const field = useApp((s) => s.fieldBlur)
   const eyedrop = useApp((s) => s.eyedropper)
   const moveOptions = useApp((s) => s.moveOptions)
@@ -113,6 +114,34 @@ export function OptionsBar() {
           <Icon name="x" size={13} />
         </button>
         <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitFieldBlur()}>
+          <Icon name="check" size={13} />
+        </button>
+      </div>
+    )
+  }
+  if (persp) {
+    return (
+      <div className="options-bar">
+        <span className="options-tool" title="Perspective Warp">
+          <Icon name="perspectiveCrop" size={16} />
+        </span>
+        <span className="options-divider" />
+        <span className="segmented" role="radiogroup" aria-label="Perspective Warp mode">
+          {(['layout', 'warp'] as const).map((m) => (
+            <button key={m} className={persp.mode === m ? 'small on' : 'small'} role="radio" aria-checked={persp.mode === m} onClick={() => actions.setPerspectiveWarpMode(m)}>
+              {m === 'layout' ? 'Layout' : 'Warp'}
+            </button>
+          ))}
+        </span>
+        <Field label="Planes:">
+          <span className="field-static">{persp.planes.length}</span>
+        </Field>
+        <span className="field-static">{persp.mode === 'layout' ? 'Drag to draw a plane; drag corners to fit it; new planes snap to existing corners' : 'Drag corners to change the perspective'}</span>
+        <span className="grow" />
+        <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelPerspectiveWarp()}>
+          <Icon name="x" size={13} />
+        </button>
+        <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitPerspectiveWarp()}>
           <Icon name="check" size={13} />
         </button>
       </div>

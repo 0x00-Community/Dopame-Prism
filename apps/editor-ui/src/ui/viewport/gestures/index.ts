@@ -14,6 +14,7 @@ import { colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
 import { freeformPen, magneticLasso, marquee, patchTool, polygon, singleLine } from './select.ts'
 import { drawCustomShape, drawShape } from './shapes.ts'
 import { typeTool } from './text.ts'
+import { perspectiveWarpGesture } from './perspectiveWarp.ts'
 
 export type { GestureInput } from './context.ts'
 
@@ -29,6 +30,8 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'rotateView') return rotateViewGesture(ctx)
   const field = store.state.fieldBlur
   if (field) return fieldBlurGesture(ctx, field)
+  const persp = store.state.perspWarp
+  if (persp) return perspectiveWarpGesture(ctx, persp.mode)
   const puppet = store.state.puppet
   if (puppet) return puppetGesture(ctx, puppet)
   const iris = store.state.iris

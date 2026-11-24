@@ -147,6 +147,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         'separator',
         { label: 'Content-Aware Scale', keys: '⌥⇧⌘C', run: actions.beginContentAwareScale, disabled: !hasDoc },
         { label: 'Puppet Warp', run: actions.beginPuppetWarp, disabled: !hasDoc },
+        { label: 'Perspective Warp', run: actions.beginPerspectiveWarp, disabled: !hasDoc },
         { label: 'Free Transform', keys: '⌘T', run: actions.beginTransform, disabled: !hasDoc },
         {
           label: 'Transform',

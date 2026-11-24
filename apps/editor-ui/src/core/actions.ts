@@ -194,3 +194,4 @@ export {
 } from './actions/transform.ts'
 export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPreset, sampleBrushTip, defineBrushPreset } from './actions/brush.ts'
 export { benchmarkReload } from './actions/debug.ts'
+export { addPerspectivePlane, beginPerspectiveWarp, cancelPerspectiveWarp, commitPerspectiveWarp, movePerspectiveVertex, perspectiveVertexAt, setPerspectiveWarpMode } from './actions/perspectiveWarp.ts'

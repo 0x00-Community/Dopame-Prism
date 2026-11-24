@@ -1,5 +1,7 @@
 #include "op_context.hpp"
 
+#include "editor/perspective_warp.hpp"
+
 #include "editor/color_convert.hpp"
 
 #include "editor/args.hpp"
@@ -777,6 +779,51 @@ void op_layer_warp(OpContext &c, const Json &op, const Json &args) {
   });
 }
 
+std::array<double, 8> parse_quad(const Json &plane, const char *key) {
+  const Json &q = require_field(plane, key);
+  if (!q.is_array() || q.size() != 8) {
+    fail(StatusCode::InvalidArgument, std::string("planes[].") + key + " must hold 4 corners as 8 numbers");
+  }
+  std::array<double, 8> out{};
+  for (std::size_t k = 0; k < 8; ++k) {
+    if (!q[k].is_number() || !std::isfinite(q[k].get<double>()) || std::fabs(q[k].get<double>()) > 1.0e6) {
+      fail(StatusCode::InvalidArgument, "quad corners must be finite numbers within +-1e6");
+    }
+    out[k] = q[k].get<double>();
+  }
+  return out;
+}
+
+void op_layer_perspective_warp(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  require_movable(c, idx);
+  require_paintable(c, idx);
+  const Json &planes = require_field(args, "planes");
+  if (!planes.is_array() || planes.empty() || planes.size() > 16) {
+    fail(StatusCode::InvalidArgument, "planes must hold 1 to 16 {src, dst} quads");
+  }
+  std::vector<WarpPlane> list;
+  double x0 = 0, y0 = 0, x1 = c.state.width, y1 = c.state.height;
+  for (const Json &p : planes) {
+    WarpPlane plane{parse_quad(p, "src"), parse_quad(p, "dst")};
+    if (!quad_homography(plane.dst, plane.src)) {
+      fail(StatusCode::InvalidArgument, "a plane's corners are degenerate (three in a line or two equal)");
+    }
+    for (std::size_t k = 0; k < 8; k += 2) {
+      x0 = std::min(x0, plane.dst[k]);
+      x1 = std::max(x1, plane.dst[k]);
+      y0 = std::min(y0, plane.dst[k + 1]);
+      y1 = std::max(y1, plane.dst[k + 1]);
+    }
+    list.push_back(plane);
+  }
+  const IRect reach{static_cast<int>(std::floor(x0)) - 1, static_cast<int>(std::floor(y0)) - 1,
+                    static_cast<int>(std::ceil(x1) - std::floor(x0)) + 2, static_cast<int>(std::ceil(y1) - std::floor(y0)) + 2};
+  edit_layer_planes(c, c.state.layers[idx], reach, [&](Raster &full, const IRect &frame) {
+    full = perspective_warp_raster(full, list, frame.x, frame.y, c.pool);
+  });
+}
+
 void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_movable(c, idx);
@@ -888,6 +935,7 @@ void add_geometry_ops(OpTable &table) {
            [](OpContext &c, const Json &, const Json &args) { op_canvas_perspective_crop(c, args); }, false},
           {"layer.transform", op_layer_transform, false},
           {"layer.warp", op_layer_warp, false},
+          {"layer.perspective_warp", op_layer_perspective_warp, false},
           {"layer.content_aware_scale", op_layer_content_aware_scale, false},
           {"selection.transform", [](OpContext &c, const Json &, const Json &args) { op_selection_transform(c, args); },
            false},
