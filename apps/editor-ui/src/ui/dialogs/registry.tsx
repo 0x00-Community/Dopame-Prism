@@ -29,6 +29,7 @@ import { ExportLayersDialog } from './exportLayers.tsx'
 import { ImageProcessorDialog } from './imageProcessor.tsx'
 import { CompsToFilesDialog } from './compsToFiles.tsx'
 import { BatchDialog } from './batch.tsx'
+import { ContactSheetDialog } from './contactSheet.tsx'
 import { NewToolPresetDialog } from '../ToolPresets.tsx'
 import { DuotoneDialog } from './duotone.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
@@ -221,6 +222,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   imageProcessor: ImageProcessorDialog,
   compsToFiles: CompsToFilesDialog,
   batch: BatchDialog,
+  contactSheet: ContactSheetDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,

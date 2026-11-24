@@ -141,6 +141,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
           label: 'Automate',
           items: [
             { label: 'Batch…', run: () => store.set({ dialog: 'batch' }) },
+            { label: 'Contact Sheet II…', run: () => store.set({ dialog: 'contactSheet' }) },
             { label: 'Fit Image…', run: () => store.set({ dialog: 'fitImage' }), disabled: !hasDoc },
           ],
         },
