@@ -845,6 +845,10 @@ void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   require_paintable(c, idx);
+  if (c.state.depth == 16 && layer.low.width() == layer.raster.width()) {
+    add_rect(c, layer.id, apply_adjustment_deep(layer.raster, layer.low, p, c.pool, selection_of(c.state)));
+    return;
+  }
   add_rect(c, layer.id, apply_adjustment(layer.raster, p, c.pool, selection_of(c.state)));
 }
 

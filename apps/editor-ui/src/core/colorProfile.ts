@@ -21,6 +21,10 @@ export interface ColorInfo {
   readonly profile?: ColorProfileInfo
 }
 
+export function bitDepth(color: ColorInfo | undefined): 8 | 16 {
+  return color?.pixel_format === 'rgba16' ? 16 : 8
+}
+
 export const BUILTIN_PROFILES: ReadonlyArray<{ key: string; name: string }> = [
   { key: 'srgb', name: 'sRGB IEC61966-2.1' },
   { key: 'display-p3', name: 'Display P3' },

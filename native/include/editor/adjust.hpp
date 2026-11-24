@@ -90,6 +90,8 @@ private:
 void adjust_target(const AdjustParams &params, const std::uint8_t *rgb, float *out);
 std::uint8_t adjust_store(std::uint8_t c, float target, std::uint8_t k);
 IRect apply_adjustment(Raster &raster, const AdjustParams &params, ThreadPool &pool, const Mask *mask = nullptr);
+IRect apply_adjustment_deep(Raster &raster, Raster &low, const AdjustParams &params, ThreadPool &pool,
+                            const Mask *mask = nullptr);
 
 enum class AutoMode : std::uint8_t { Tone, Contrast, Color, Equalize };
 bool parse_auto_mode(const std::string &name, AutoMode &mode);

@@ -435,6 +435,60 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
   }
 }
 
+void target_of_deep(const AdjustParams &p, const Consts &k, const float *c, float *out) {
+  std::uint8_t q[3];
+  for (int i = 0; i < 3; ++i) {
+    q[i] = quantize8(c[i]);
+  }
+  switch (p.kind) {
+  case AdjustKind::Invert:
+  case AdjustKind::Levels:
+  case AdjustKind::BrightnessContrast:
+  case AdjustKind::Exposure:
+  case AdjustKind::Curves:
+    for (int i = 0; i < 3; ++i) {
+      const float v = c[i];
+      if (p.kind == AdjustKind::Invert) {
+        out[i] = 1.0f - v;
+      } else if (p.kind == AdjustKind::Levels) {
+        out[i] = levels_channel(k, v);
+      } else if (p.kind == AdjustKind::BrightnessContrast) {
+        out[i] = brightness_contrast(k, v);
+      } else if (p.kind == AdjustKind::Exposure) {
+        out[i] = exposure(k, v);
+      } else {
+        const float at = std::clamp(v, 0.0f, 1.0f) * 255.0f;
+        const int i0 = std::min(254, static_cast<int>(at));
+        const float f = at - static_cast<float>(i0);
+        out[i] = unorm8(k.lut[i0]) + (unorm8(k.lut[i0 + 1]) - unorm8(k.lut[i0])) * f;
+      }
+    }
+    break;
+  case AdjustKind::Threshold: {
+    const float y = (0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2]) * 255000.0f;
+    const float t = y >= static_cast<float>(k.threshold) ? 1.0f : 0.0f;
+    out[0] = out[1] = out[2] = t;
+    break;
+  }
+  case AdjustKind::Posterize:
+    for (int i = 0; i < 3; ++i) {
+      out[i] = posterize(k, q[i]);
+    }
+    break;
+  case AdjustKind::Desaturate: {
+    const float l = desaturate_l(c[0], c[1], c[2]);
+    out[0] = out[1] = out[2] = l;
+    break;
+  }
+  case AdjustKind::HueSaturation:
+    hue_saturation(k, c[0], c[1], c[2], out[0], out[1], out[2]);
+    break;
+  default:
+    pixel_target(p.kind, k, q, c[0], c[1], c[2], out[0], out[1], out[2]);
+    break;
+  }
+}
+
 struct Job {
   AdjustParams params;
   Consts k;
@@ -771,6 +825,71 @@ void color_balance_shift(const AdjustParams &params, int l8, float *out) {
 
 std::uint8_t adjust_store(std::uint8_t c, float target, std::uint8_t k) {
   return quantize8(store_value(unorm8(c), target, unorm8(k)));
+}
+
+IRect apply_adjustment_deep(Raster &raster, Raster &low, const AdjustParams &params, ThreadPool &pool,
+                            const Mask *mask) {
+  IRect region = intersect(raster.bounds(), raster.canvas());
+  if (mask) {
+    region = intersect(region, mask->bounds());
+  }
+  if (region.empty()) {
+    return {};
+  }
+  const Consts k = consts_of(params);
+  std::vector<std::pair<int, int>> slots;
+  const TileRange tiles = tile_range(region);
+  for (int ty = tiles.ty0; ty <= tiles.ty1; ++ty) {
+    for (int tx = tiles.tx0; tx <= tiles.tx1; ++tx) {
+      if (raster.tile(tx, ty) && (!mask || mask->tile(tx, ty))) {
+        slots.emplace_back(tx, ty);
+      }
+    }
+  }
+  std::vector<TilePtr> hi_out(slots.size());
+  std::vector<TilePtr> lo_out(slots.size());
+  pool.parallel_for(slots.size(), [&](std::size_t n) {
+    const int tx = slots[n].first;
+    const int ty = slots[n].second;
+    const Tile &hi = *raster.tile(tx, ty);
+    const Tile &lo = low.tile(tx, ty) ? *low.tile(tx, ty) : hi;
+    const MaskTile *m = mask ? mask->tile(tx, ty) : nullptr;
+    const IRect local = local_of(intersect(raster.tile_rect(tx, ty), region), tx, ty);
+    TilePtr h = clone_tile(hi);
+    TilePtr l = clone_tile(lo);
+    for (int y = local.y; y < local.y + local.h; ++y) {
+      for (int x = local.x; x < local.x + local.w; ++x) {
+        const std::size_t at = static_cast<std::size_t>(y) * kTileSize + static_cast<std::size_t>(x);
+        const float cover = !m ? 1.0f : m->uniform >= 0 ? unorm8(static_cast<std::uint8_t>(m->uniform)) : unorm8(m->px[at]);
+        if (cover <= 0.0f) {
+          continue;
+        }
+        const std::uint8_t *hp = hi.px + at * 4;
+        const std::uint8_t *lp = lo.px + at * 4;
+        float c[3];
+        for (int i = 0; i < 3; ++i) {
+          c[i] = static_cast<float>((hp[i] << 8) | lp[i]) / 65535.0f;
+        }
+        float t[3];
+        target_of_deep(params, k, c, t);
+        for (int i = 0; i < 3; ++i) {
+          const float v = std::clamp(store_value(c[i], t[i], cover), 0.0f, 1.0f);
+          const unsigned w = static_cast<unsigned>(std::lround(v * 65535.0f));
+          h->px[at * 4 + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(w >> 8);
+          l->px[at * 4 + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(w & 255u);
+        }
+      }
+    }
+    update_tile_bounds(*h);
+    update_tile_bounds(*l);
+    hi_out[n] = std::move(h);
+    lo_out[n] = std::move(l);
+  });
+  for (std::size_t n = 0; n < slots.size(); ++n) {
+    raster.set_tile(slots[n].first, slots[n].second, std::move(hi_out[n]));
+    low.set_tile(slots[n].first, slots[n].second, std::move(lo_out[n]));
+  }
+  return slots.empty() ? IRect{} : region;
 }
 
 IRect apply_adjustment(Raster &raster, const AdjustParams &params, ThreadPool &pool, const Mask *mask) {

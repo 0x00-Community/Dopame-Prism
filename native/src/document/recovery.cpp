@@ -47,6 +47,7 @@ struct Replay {
   Json paths = Json::array();
   Json comps = Json::array();
   Json guides = Json::object();
+  int depth = 8;
   Json profile;
   std::size_t records = 0;
   std::uint64_t valid_bytes = 0;
@@ -104,6 +105,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.paths = snap.value("paths", Json::array());
         r.comps = snap.value("comps", Json::array());
         r.guides = snap.value("guides", Json::object());
+        r.depth = snap.value("bit_depth", 8);
         r.profile = nullptr;
         r.layers.clear();
         r.masks.clear();
@@ -161,6 +163,9 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
       if (rec.contains("guides")) {
         r.guides = rec.at("guides");
       }
+      if (rec.contains("bit_depth")) {
+        r.depth = rec.at("bit_depth").get<int>();
+      }
       std::map<std::string, TileMap> kept;
       std::map<std::string, MaskReplay> kept_masks;
       for (const Json &node : r.nodes) {
@@ -180,6 +185,11 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         }
         if (auto it = r.layers.find(outside_key(id)); it != r.layers.end() && node.contains("outside")) {
           kept[outside_key(id)] = std::move(it->second);
+        }
+        for (const std::string &key : {low_key(id), low_outside_key(id)}) {
+          if (auto it = r.layers.find(key); it != r.layers.end() && r.depth == 16) {
+            kept[key] = std::move(it->second);
+          }
         }
         if (auto it = r.layers.find(style_pattern_key(id)); it != r.layers.end() && node.contains("style")) {
           kept[style_pattern_key(id)] = std::move(it->second);
@@ -298,6 +308,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   state.profile = profile_from_record(r.profile);
   state.comps = r.comps;
   state.guides = parse_guides(r.guides);
+  state.depth = r.depth == 16 ? 16 : 8;
   auto load_tiles = [&](const std::string &key, Raster &raster) {
     if (auto it = r.layers.find(key); it != r.layers.end()) {
       for (const auto &kv : it->second) {
@@ -411,6 +422,31 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     }
     layer.raster = Raster(r.width, r.height);
     load_tiles(layer.id, layer.raster);
+    if (r.depth == 16) {
+      layer.low = Raster(r.width, r.height);
+      load_tiles(low_key(layer.id), layer.low);
+      for (int ty = 0; ty < layer.low.tiles_y(); ++ty) {
+        for (int tx = 0; tx < layer.low.tiles_x(); ++tx) {
+          if (!layer.low.tile(tx, ty)) {
+            layer.low.set_tile(tx, ty, layer.raster.tile_ptr(tx, ty));
+          }
+        }
+      }
+    }
+    if (r.depth == 16 && layer.outside) {
+      auto low = std::make_shared<Overflow>();
+      low->frame = layer.outside->frame;
+      low->pixels = Raster(low->frame.w, low->frame.h);
+      load_tiles(low_outside_key(layer.id), low->pixels);
+      for (int ty = 0; ty < low->pixels.tiles_y(); ++ty) {
+        for (int tx = 0; tx < low->pixels.tiles_x(); ++tx) {
+          if (!low->pixels.tile(tx, ty)) {
+            low->pixels.set_tile(tx, ty, layer.outside->pixels.tile_ptr(tx, ty));
+          }
+        }
+      }
+      layer.low_outside = std::move(low);
+    }
     if (node.contains("smart") && node.at("smart").is_object()) {
       const Json &sm = node.at("smart");
       auto smart = std::make_shared<SmartObject>();

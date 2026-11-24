@@ -314,6 +314,10 @@ std::string outside_key(const std::string &id) { return id + "~out"; }
 
 std::string mask_outside_key(const std::string &id) { return id + "~mout"; }
 
+std::string low_key(const std::string &id) { return id + "~lo"; }
+
+std::string low_outside_key(const std::string &id) { return id + "~loout"; }
+
 namespace {
 
 template <class Grid, class Emit> void grid_delta(const Grid *before, const Grid &after, Emit &&emit) {
@@ -363,6 +367,10 @@ std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, 
     side(style_pattern_key(l.id), field_of<Raster>(old, style), style(l));
     side(outside_key(l.id), field_of<Raster>(old, outside), outside(l));
     side(smart_source_key(l.id), field_of<Raster>(old, smart), smart(l));
+    auto low = [](const Layer &x) { return x.low.width() > 0 ? &x.low : nullptr; };
+    auto low_outside = [](const Layer &x) { return x.low_outside ? &x.low_outside->pixels : nullptr; };
+    side(low_key(l.id), field_of<Raster>(old, low), low(l));
+    side(low_outside_key(l.id), field_of<Raster>(old, low_outside), low_outside(l));
     const bool created = contains(affected.created, l.id);
     const bool pixels =
         std::any_of(affected.rects.begin(), affected.rects.end(), [&](const auto &r) { return r.first == l.id; });
@@ -521,7 +529,7 @@ Json snapshot_json(const Document &doc) {
               {"color",
                {{"transfer", srgb ? "srgb" : "icc"},
                 {"alpha_mode", "straight"},
-                {"pixel_format", "rgba8"},
+                {"pixel_format", doc.state.depth == 16 ? "rgba16" : "rgba8"},
                 {"blend_space", srgb ? "srgb-nonlinear" : "document-nonlinear"},
                 {"profile", profile_json(doc.state.profile.get())}}},
               {"nodes", std::move(nodes)},
@@ -530,6 +538,7 @@ Json snapshot_json(const Document &doc) {
               {"paths", paths_json(doc.state)},
               {"comps", doc.state.comps},
               {"guides", guides_json(doc.state.guides)},
+              {"bit_depth", doc.state.depth},
               {"can_reselect", doc.state.last_selection != nullptr}};
 }
 

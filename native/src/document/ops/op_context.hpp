@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace editor {
@@ -121,6 +123,13 @@ void add_channel_ops(OpTable &table);
 void add_path_ops(OpTable &table);
 void add_color_ops(OpTable &table);
 void add_smart_ops(OpTable &table);
+void add_deep_ops(OpTable &table);
+
+using LowTwin = std::unordered_map<std::string, std::pair<Raster, OverflowPtr>>;
+bool low_twin_op(const Json &op);
+LowTwin run_low_twin(OpContext &c, const Json &op, void (*apply)(OpContext &, const Json &));
+void install_low_twin(DocState &state, LowTwin &twin);
+std::size_t reconcile_low(const DocState &before, DocState &after);
 
 void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape);
 void set_smart(OpContext &c, std::size_t idx, const Projective &matrix);

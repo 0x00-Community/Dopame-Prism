@@ -1,0 +1,137 @@
+#include "harness.hpp"
+#include "service_env.hpp"
+
+#include <cstdint>
+#include <set>
+#include <string>
+
+using namespace editor;
+using service_env::Call;
+using service_env::Env;
+
+namespace {
+
+Json op(const char *name, const std::string &target, Json args) {
+  return {{"op", name}, {"target_id", target}, {"args", std::move(args)}};
+}
+
+struct Deep {
+  Env &env;
+  std::string id;
+  std::uint64_t rev = 0;
+
+  Call commit(Json ops) {
+    Call c = env.commit(id, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  }
+  Call step(const char *method) {
+    Call c = env.call(method, {{"document_id", id}, {"expected_revision", rev}});
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  }
+  Layer &layer(std::size_t i) { return const_cast<Document *>(env.kernel.document(id))->state.layers[i]; }
+  static int at(const Raster &r, int x, int y, int ch) {
+    const std::uint8_t *p = r.width() > 0 ? r.pixel(x, y) : nullptr;
+    return p ? p[ch] : -1;
+  }
+  int hi(std::size_t i, int x, int y, int ch) { return at(layer(i).raster, x, y, ch); }
+  int lo(std::size_t i, int x, int y, int ch) { return at(layer(i).low, x, y, ch); }
+  void set_lo(std::size_t i, int x, int y, int ch, std::uint8_t v) {
+    Layer &l = layer(i);
+    Tile &t = l.low.writable(x / kTileSize, y / kTileSize);
+    t.px[(static_cast<std::size_t>(y % kTileSize) * kTileSize + static_cast<std::size_t>(x % kTileSize)) * 4 +
+         static_cast<std::size_t>(ch)] = v;
+  }
+};
+
+}
+
+// A 16-bit document keeps a low-byte plane next to each layer's 8-bit raster (value = hi * 256 + lo). Geometry that
+// only moves pixels runs on both planes, an 8-bit-only op re-derives the low bytes of the tiles it touched
+// (lo = hi, i.e. hi * 257), undo restores both, and converting back to 8 bits rounds instead of truncating.
+TEST(deep_document_keeps_low_bytes) {
+  Env env;
+  Json snap = env.create(300, 40);
+  Deep d{env, snap["document_id"]};
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("fill.apply", bg, {{"color", {100, 100, 100, 255}}})}).ok());
+  CHECK_EQ(env.call("document.snapshot", {{"document_id", d.id}}).result()["color"]["pixel_format"],
+           std::string("rgba8"));
+  CHECK_EQ(d.layer(0).low.width(), 0);
+  REQUIRE(d.commit({op("image.mode", "", {{"depth", 16}})}).ok());
+  Json s16 = env.call("document.snapshot", {{"document_id", d.id}}).result();
+  CHECK_EQ(s16["color"]["pixel_format"], std::string("rgba16"));
+  CHECK_EQ(s16["bit_depth"].get<int>(), 16);
+  CHECK(d.layer(0).low.shares_tile(d.layer(0).raster, 0, 0));
+  CHECK_EQ(d.commit({op("image.mode", "", {{"depth", 32}})}).code(), std::string("UNSUPPORTED"));
+
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Top"}})}).ok());
+  const std::string top = env.call("document.snapshot", {{"document_id", d.id}}).result()["nodes"][1]["id"];
+  REQUIRE(d.commit({op("fill.apply", top, {{"color", {50, 60, 70, 255}}, {"rect", {{"x", 10}, {"y", 5}, {"w", 8}, {"h", 8}}}})})
+              .ok());
+  CHECK_EQ(d.lo(1, 12, 6, 0), 50);
+  d.set_lo(1, 12, 6, 0, 200);
+  REQUIRE(d.commit({op("layer.translate", top, {{"dx", 260}, {"dy", 3}})}).ok());
+  CHECK_EQ(d.hi(1, 272, 9, 0), 50);
+  CHECK_EQ(d.lo(1, 272, 9, 0), 200);
+  CHECK_EQ(d.lo(1, 273, 9, 0), 50);
+  REQUIRE(d.commit({op("canvas.resize", "", {{"width", 320}, {"height", 40}, {"anchor", {1, 0.5}}})}).ok());
+  CHECK_EQ(d.hi(1, 292, 9, 0), 50);
+  CHECK_EQ(d.lo(1, 292, 9, 0), 200);
+
+  d.set_lo(0, 20, 20, 1, 7);
+  d.set_lo(0, 300, 20, 1, 9);
+  REQUIRE(d.commit({op("fill.apply", bg, {{"color", {10, 20, 30, 255}}, {"rect", {{"x", 290}, {"y", 0}, {"w", 30}, {"h", 40}}}})})
+              .ok());
+  CHECK_EQ(d.lo(0, 20, 20, 1), 7);
+  CHECK_EQ(d.hi(0, 300, 20, 1), 20);
+  CHECK_EQ(d.lo(0, 300, 20, 1), 20);
+  REQUIRE(d.step("edit.undo").ok());
+  CHECK_EQ(d.hi(0, 300, 20, 1), 100);
+  CHECK_EQ(d.lo(0, 300, 20, 1), 9);
+
+  REQUIRE(d.commit({op("image.mode", "", {{"depth", 8}})}).ok());
+  CHECK_EQ(d.layer(1).low.width(), 0);
+  CHECK_EQ(d.hi(1, 292, 9, 0), 51);
+  CHECK_EQ(d.hi(1, 293, 9, 0), 50);
+  CHECK_EQ(d.hi(0, 20, 20, 1), 100);
+  CHECK_EQ(env.call("document.snapshot", {{"document_id", d.id}}).result()["bit_depth"].get<int>(), 8);
+}
+
+// The point of 16 bits: darken with Levels (output white 32) and brighten back (input white 32). In 8 bits the ramp
+// collapses to 33 levels; in 16 bits the low bytes keep the detail and nearly every level comes back.
+TEST(deep_levels_round_trip_keeps_the_ramp) {
+  auto levels_after = [](int depth) -> std::pair<std::size_t, int> {
+    Env env;
+    Json snap = env.create(256, 4);
+    Deep d{env, snap["document_id"]};
+    const std::string bg = snap["nodes"][0]["id"];
+    Json ramp = Json::array();
+    for (int x = 0; x < 256; ++x) {
+      ramp.push_back(op("fill.apply", bg, {{"color", {x, x, x, 255}}, {"rect", {{"x", x}, {"y", 0}, {"w", 1}, {"h", 4}}}}));
+    }
+    CHECK(d.commit(ramp).ok());
+    if (depth == 16) {
+      CHECK(d.commit({op("image.mode", "", {{"depth", 16}})}).ok());
+    }
+    CHECK(d.commit({op("adjust.apply", bg, {{"kind", "levels"}, {"out_white", 32}})}).ok());
+    CHECK(d.commit({op("adjust.apply", bg, {{"kind", "levels"}, {"in_white", 32}})}).ok());
+    std::set<int> seen;
+    for (int x = 0; x < 256; ++x) {
+      seen.insert(d.hi(0, x, 1, 0));
+    }
+    const int last = d.hi(0, 255, 1, 0);
+    return std::make_pair(seen.size(), last);
+  };
+  const auto eight = levels_after(8);
+  const auto sixteen = levels_after(16);
+  CHECK(eight.first <= 40u);
+  CHECK(sixteen.first >= 250u);
+  CHECK_EQ(eight.second, 255);
+  CHECK_EQ(sixteen.second, 255);
+}

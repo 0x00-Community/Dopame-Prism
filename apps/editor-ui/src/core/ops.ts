@@ -52,6 +52,7 @@ export interface OpArgs {
   'shape.update': { readonly shape: ShapeSpecWire }
   'fill_layer.create': { readonly fill: FillLayerWire; readonly name?: string; readonly index?: number }
   'fill_layer.update': { readonly fill: FillLayerWire }
+  'image.mode': { readonly depth: 8 | 16 }
   'image.rotate':
     | { readonly rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v' }
     | { readonly rotation: 'arbitrary'; readonly angle: number; readonly fill?: Rgba }
@@ -407,6 +408,7 @@ const OP_TABLE: Record<OpName, true> = {
   'shape.update': true,
   'fill_layer.create': true,
   'fill_layer.update': true,
+  'image.mode': true,
   'image.rotate': true,
   'fill.content_aware': true,
   'patch.apply': true,

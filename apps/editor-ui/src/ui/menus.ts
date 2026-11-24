@@ -1,4 +1,5 @@
 import * as actions from '../core/actions.ts'
+import { bitDepth } from '../core/colorProfile.ts'
 import { clearGuides } from '../core/guides.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { STYLE_PAGES } from '../core/styles.ts'
@@ -19,6 +20,7 @@ export type MenuEntry = MenuItem | 'separator'
 
 export function menus(): Array<[string, MenuEntry[]]> {
   const hasDoc = store.doc !== null
+  const depth = bitDepth(store.doc?.snapshot.color)
   const hasSelection = !!store.doc?.selection
   const activeMask = store.doc?.activeLayer?.mask
   const hasMask = !!activeMask
@@ -102,6 +104,18 @@ export function menus(): Array<[string, MenuEntry[]]> {
     [
       'Image',
       [
+        {
+          label: 'Mode',
+          disabled: !hasDoc,
+          items: [
+            { label: 'RGB Color', check: true, run: () => undefined },
+            'separator',
+            { label: '8 Bits/Channel', check: depth === 8, run: () => actions.setBitDepth(8) },
+            { label: '16 Bits/Channel', check: depth === 16, run: () => actions.setBitDepth(16) },
+            { label: '32 Bits/Channel', run: () => undefined, disabled: true },
+          ],
+        },
+        'separator',
         { label: 'Duplicate…', run: () => void actions.duplicateDocument(), disabled: !hasDoc },
         'separator',
         { label: 'Apply Image…', run: () => store.set({ dialog: 'applyImage' }), disabled: !hasDoc },

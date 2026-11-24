@@ -56,6 +56,7 @@ export {
   resizeImage,
   resizeCanvas,
   rotateImage,
+  setBitDepth,
   cropToSelection,
   rotateArbitrary,
   revealAll,

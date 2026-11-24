@@ -35,6 +35,7 @@ struct Registry {
     ops::add_path_ops(table);
     ops::add_color_ops(table);
     ops::add_smart_ops(table);
+    ops::add_deep_ops(table);
     for (const OpSpec &spec : table) {
       names.emplace_back(spec.name);
       by_name.emplace(spec.name, &spec);
@@ -88,7 +89,14 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
     }
     c.prefix = label + ": ";
     try {
+      const bool deep = out.state.depth == 16;
+      DocState before = deep ? out.state : DocState{};
+      ops::LowTwin twin = deep && ops::low_twin_op(op) ? ops::run_low_twin(c, op, apply_one) : ops::LowTwin{};
       apply_one(c, op);
+      if (deep && out.state.depth == 16) {
+        ops::install_low_twin(out.state, twin);
+        ops::reconcile_low(before, out.state);
+      }
     } catch (const Error &e) {
       throw Error(e.code(), c.prefix + e.what());
     } catch (const Json::exception &e) {

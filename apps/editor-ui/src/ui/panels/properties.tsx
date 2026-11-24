@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as actions from '../../core/actions.ts'
+import { bitDepth } from '../../core/colorProfile.ts'
 import { store, useDoc } from '../../core/store.ts'
 import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
 import { AdjustControls } from '../adjustControls.tsx'
@@ -264,7 +265,7 @@ export function PropertiesPanel() {
             </div>
           )}
           <div className="props-sub">
-            Canvas {doc.snapshot.width} × {doc.snapshot.height} · RGB/8 · {doc.snapshot.color?.profile?.name ?? doc.snapshot.working_color_space}
+            Canvas {doc.snapshot.width} × {doc.snapshot.height} · RGB/{bitDepth(doc.snapshot.color)} · {doc.snapshot.color?.profile?.name ?? doc.snapshot.working_color_space}
           </div>
         </div>
       )}

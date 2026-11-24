@@ -936,3 +936,50 @@ TEST(layer_masks_keep_values_outside_the_canvas) {
   CHECK_EQ(+wide[10 * 128 + 82], 0);
   CHECK_EQ(+wide[10 * 128 + 92], 0);
 }
+
+// A 16-bit document journals each layer's low-byte plane (key "<id>~lo") and the depth, so recovery returns the same
+// 16-bit values, not their 8-bit view.
+TEST(recovery_keeps_the_low_bytes_of_16_bit_documents) {
+  Env env;
+  Json snap = env.create(300, 4);
+  std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  Json ramp = Json::array();
+  for (int x = 0; x < 300; ++x) {
+    const int v = x % 256;
+    ramp.push_back({{"op", "fill.apply"},
+                    {"target_id", bg},
+                    {"args", {{"color", {v, v, v, 255}}, {"rect", {{"x", x}, {"y", 0}, {"w", 1}, {"h", 4}}}}}});
+  }
+  REQUIRE(commit(ramp));
+  REQUIRE(commit({{{"op", "image.mode"}, {"target_id", ""}, {"args", {{"depth", 16}}}}}));
+  REQUIRE(commit({{{"op", "adjust.apply"}, {"target_id", bg}, {"args", {{"kind", "levels"}, {"out_white", 32}}}}}));
+  const Layer &before = env.kernel.document(doc)->state.layers[0];
+  REQUIRE(before.low.width() == 300);
+
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  const std::string recovered = rec.result()["document_id"];
+  CHECK_EQ(second.call("document.snapshot", {{"document_id", recovered}}).result()["bit_depth"].get<int>(), 16);
+  const Layer &after = second.kernel.document(recovered)->state.layers[0];
+  REQUIRE(after.low.width() == 300);
+  int differing = 0;
+  int distinct = 0;
+  for (int x = 0; x < 300; ++x) {
+    const std::uint8_t *a = before.low.pixel(x, 2);
+    const std::uint8_t *b = after.low.pixel(x, 2);
+    differing += (!a || !b || a[0] != b[0] || after.raster.pixel(x, 2)[0] != before.raster.pixel(x, 2)[0]) ? 1 : 0;
+    distinct += a && a[0] != before.raster.pixel(x, 2)[0] ? 1 : 0;
+  }
+  CHECK_EQ(differing, 0);
+  CHECK(distinct > 200);
+}

@@ -124,6 +124,7 @@ add_library(editor_document STATIC
   src/document/transaction.cpp
   src/document/ops/channel_ops.cpp
   src/document/ops/color_ops.cpp
+  src/document/ops/deep_ops.cpp
   src/document/ops/geometry_ops.cpp
   src/document/ops/layer_merge_ops.cpp
   src/document/ops/layer_geometry.cpp
@@ -167,6 +168,7 @@ add_executable(editor_tests
   tests/test_main.cpp
   tests/test_sha256.cpp
   tests/test_color.cpp
+  tests/test_deep.cpp
   tests/test_content_aware.cpp
   tests/test_color_service.cpp
   tests/test_tiles.cpp

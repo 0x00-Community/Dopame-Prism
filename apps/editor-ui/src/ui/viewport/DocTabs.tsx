@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import * as actions from '../../core/actions.ts'
-import { profileMark } from '../../core/colorProfile.ts'
+import { bitDepth, profileMark } from '../../core/colorProfile.ts'
 import { store, useApp, type AppState } from '../../core/store.ts'
 import { Popover } from '../popover.tsx'
 import { Icon } from '../widgets.tsx'
@@ -11,7 +11,8 @@ const MORE = 28
 type Doc = AppState['docs'][number]
 
 function title(d: Doc): string {
-  const mode = d.quickMask ? 'Quick Mask/8' : d.maskTarget ? 'Layer Mask/8' : `RGB/8${profileMark(d.snapshot.color?.profile)}`
+  const depth = bitDepth(d.snapshot.color)
+  const mode = d.quickMask ? `Quick Mask/${depth}` : d.maskTarget ? `Layer Mask/${depth}` : `RGB/${depth}${profileMark(d.snapshot.color?.profile)}`
   return `${d.snapshot.name} @ ${Math.round(d.view.zoom * 100)}% (${d.activeLayer?.name ?? '—'}, ${mode})`
 }
 

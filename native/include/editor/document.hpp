@@ -38,6 +38,8 @@ struct Layer {
   std::uint64_t generation = 0;
   Raster raster;
   OverflowPtr outside;
+  Raster low;
+  OverflowPtr low_outside;
   std::optional<LayerMask> mask;
   std::optional<Json> text;
   std::uint64_t text_version = 0;
@@ -95,6 +97,7 @@ struct DocState {
   ProfilePtr profile;
   Json comps = Json::array();
   Guides guides;
+  int depth = 8;
 };
 
 inline std::string channel_key(const std::string &id) { return "#" + id; }
@@ -180,6 +183,8 @@ std::string style_pattern_key(const std::string &id);
 std::string outside_key(const std::string &id);
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
 std::string mask_outside_key(const std::string &id);
+std::string low_key(const std::string &id);
+std::string low_outside_key(const std::string &id);
 std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to);
 std::vector<MaskPlaneChange> changed_mask_planes(const DocState &from, const DocState &to);
 Json selection_json(const DocState &state);

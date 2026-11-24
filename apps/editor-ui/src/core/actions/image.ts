@@ -50,6 +50,12 @@ export function resizeCanvas(width: number, height: number, anchor: readonly [nu
   void guarded(() => doc.commit('Canvas Size', [op('canvas.resize', '', { width, height, anchor: [anchor[0], anchor[1]], ...(fill ? { fill } : {}) })]))
 }
 
+export function setBitDepth(depth: 8 | 16): void {
+  const doc = store.doc
+  if (!doc) return
+  void guarded(() => doc.commit(`${depth} Bits/Channel`, [op('image.mode', '', { depth })]))
+}
+
 export function rotateImage(rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v'): void {
   const doc = store.doc
   if (!doc) return
