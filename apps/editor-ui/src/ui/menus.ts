@@ -128,6 +128,12 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Place Embedded…', run: () => void actions.placeImage(), disabled: !hasDoc },
         { label: 'Export As PNG…', keys: '⌥⇧⌘W', run: () => void actions.exportImage('png'), disabled: !hasDoc },
         { label: 'Export As JPEG…', run: () => void actions.exportImage('jpeg'), disabled: !hasDoc },
+        'separator',
+        {
+          label: 'Scripts',
+          disabled: !hasDoc,
+          items: [{ label: 'Statistics…', run: () => store.set({ dialog: 'statistics' }), disabled: (store.doc?.selectedTop.length ?? 0) < 2 }],
+        },
       ],
     ],
     [

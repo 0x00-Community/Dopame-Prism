@@ -182,6 +182,7 @@ export interface OpArgs {
   'layer.effects.visible': { readonly visible: boolean }
   'layer.effects.create_layers': Empty
   'document.global_light.set': { readonly angle?: number; readonly altitude?: number }
+  'layers.stack': { readonly ids: readonly string[]; readonly mode: string; readonly name?: string }
   'layers.auto_blend': { readonly ids: readonly string[] }
   'layers.auto_align': { readonly ids: readonly string[]; readonly reference_id?: string }
   'annotations.set': { readonly notes?: readonly import('./types.ts').DocNote[]; readonly counts?: readonly import('./types.ts').CountGroup[] }
@@ -519,6 +520,7 @@ const OP_TABLE: Record<OpName, true> = {
   'annotations.set': true,
   'layers.auto_align': true,
   'layers.auto_blend': true,
+  'layers.stack': true,
   'document.global_light.set': true,
   'layer.effects.visible': true,
   'layer.effects.create_layers': true,

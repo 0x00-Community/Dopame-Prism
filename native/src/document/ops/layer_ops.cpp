@@ -3,6 +3,7 @@
 #include "editor/adjust_args.hpp"
 #include "editor/align.hpp"
 #include "editor/blend_stack.hpp"
+#include "editor/stack_mode.hpp"
 #include "editor/args.hpp"
 #include "editor/blend.hpp"
 #include "editor/layer_mask.hpp"
@@ -431,6 +432,34 @@ void op_layer_effects_create_layers(OpContext &c, const Json &op, const Json &) 
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx), below.begin(), below.end());
 }
 
+void op_layers_stack(OpContext &c, const Json &, const Json &args) {
+  std::vector<std::size_t> targets = link_targets(c, args);
+  if (targets.size() < 2) {
+    fail(StatusCode::InvalidArgument, "a stack needs at least two layers");
+  }
+  StackMode mode = StackMode::Median;
+  const std::string name = get_string_or(args, "mode", "median");
+  if (!parse_stack_mode(name, mode)) {
+    fail(StatusCode::InvalidArgument, "mode must be mean, median, minimum, maximum, range, sum, std_dev, variance, entropy or skewness");
+  }
+  std::sort(targets.begin(), targets.end());
+  std::vector<const Raster *> rasters;
+  for (std::size_t idx : targets) {
+    const Layer &l = c.state.layers[idx];
+    if (l.group || l.adjust) {
+      fail(StatusCode::InvalidArgument, "stack modes work on layers with pixels");
+    }
+    rasters.push_back(&l.raster);
+  }
+  Layer out;
+  out.id = new_layer_id(c);
+  out.name = has_field(args, "name") ? get_string(args, "name") : name;
+  out.parent = c.state.layers[targets.back()].parent;
+  out.raster = stack_rasters(rasters, mode, c.pool);
+  c.touched.insert(out.id);
+  c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(targets.back()) + 1, std::move(out));
+}
+
 void op_layer_rename(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   c.state.layers[idx].name = get_string(args, "name");
@@ -690,6 +719,7 @@ void add_layer_ops(OpTable &table) {
           {"layers.auto_blend", op_layers_auto_blend, false},
           {"layer.effects.visible", op_layer_effects_visible, false},
           {"layer.effects.create_layers", op_layer_effects_create_layers, false},
+          {"layers.stack", op_layers_stack, false},
           {"layer.opacity.set", op_layer_opacity_set, false},
           {"layer.clip.set", op_layer_clip_set, false},
           {"history.fade", op_history_fade, false},

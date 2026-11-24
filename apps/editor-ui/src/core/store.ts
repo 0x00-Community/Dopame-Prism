@@ -253,6 +253,7 @@ export interface AppState {
     | 'globalLight'
     | 'measureScale'
     | 'purge'
+    | 'statistics'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

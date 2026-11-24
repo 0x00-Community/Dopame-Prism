@@ -243,3 +243,44 @@ TEST(content_aware_fill_samples_only_the_given_area_and_can_output_a_new_layer) 
   const std::vector<std::uint8_t> orig = env.read_layer(doc, layer);
   CHECK_EQ(+orig[(static_cast<std::size_t>(30) * w + 44) * 4 + 0], 220);
 }
+
+TEST(stack_modes_reduce_selected_layers_per_pixel) {
+  Env env;
+  Json snap = env.create(8, 8);
+  const std::string doc = snap["document_id"];
+  std::vector<std::string> ids;
+  std::uint64_t rev = 0;
+  for (int v : {10, 200, 30}) {
+    std::vector<std::uint8_t> px(8 * 8 * 4, 0);
+    for (std::size_t i = 0; i < px.size(); i += 4) {
+      px[i] = static_cast<std::uint8_t>(v);
+      px[i + 3] = 255;
+    }
+    const Json paste{{"op", "pixels.paste"}, {"target_id", ""}, {"args", {{"rect", {{"x", 0}, {"y", 0}, {"w", 8}, {"h", 8}}}, {"name", "L" + std::to_string(v)}}}};
+    REQUIRE(env.commit(doc, rev++, Json::array({paste}), Json::object(), px).ok());
+  }
+  const Json now = env.call("document.snapshot", {{"document_id", doc}}).result();
+  for (const Json &n : now["nodes"]) {
+    if (n["name"].get<std::string>()[0] == 'L') ids.push_back(n["id"]);
+  }
+  REQUIRE(ids.size() == 3);
+  auto red_of = [&](const char *mode) -> int {
+    const Json stack{{"op", "layers.stack"}, {"target_id", ""}, {"args", {{"ids", ids}, {"mode", mode}, {"name", mode}}}};
+    if (!env.commit(doc, rev++, Json::array({stack})).ok()) {
+      return -1;
+    }
+    const Json s = env.call("document.snapshot", {{"document_id", doc}}).result();
+    std::string made;
+    for (const Json &n : s["nodes"]) {
+      if (n["name"] == mode) made = n["id"];
+    }
+    return +env.read_layer(doc, made)[4 * 9];
+  };
+  CHECK_EQ(red_of("median"), 30);
+  CHECK_EQ(red_of("mean"), 80);
+  CHECK_EQ(red_of("maximum"), 200);
+  CHECK_EQ(red_of("range"), 190);
+  CHECK_EQ(red_of("minimum"), 10);
+  const Json bad{{"op", "layers.stack"}, {"target_id", ""}, {"args", {{"ids", ids}, {"mode", "mode"}}}};
+  CHECK_EQ(env.commit(doc, rev, Json::array({bad})).code(), std::string("INVALID_ARGUMENT"));
+}
