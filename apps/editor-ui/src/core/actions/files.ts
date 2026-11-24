@@ -10,15 +10,17 @@ import { adopt } from './view.ts'
 import { displayFactory } from './documents.ts'
 
 const IMAGE_TYPES = [
-  { description: 'Images (PSD, PNG, JPEG, GIF)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'] } },
+  { description: 'Images (PSD, PNG, JPEG, GIF, BMP)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'] } },
 ]
 const EXPORT_TYPES = {
   png: { description: 'PNG image', accept: { 'image/png': ['.png'] } },
   jpeg: { description: 'JPEG image', accept: { 'image/jpeg': ['.jpg'] } },
   gif: { description: 'GIF image', accept: { 'image/gif': ['.gif'] } },
+  tiff: { description: 'TIFF image', accept: { 'image/tiff': ['.tif', '.tiff'] } },
+  bmp: { description: 'BMP image', accept: { 'image/bmp': ['.bmp'] } },
   psd: { description: 'Photoshop document', accept: { 'image/vnd.adobe.photoshop': ['.psd'] } },
 }
-const EXTENSIONS: Record<ExportFormat, string> = { png: 'png', jpeg: 'jpg', gif: 'gif', psd: 'psd' }
+const EXTENSIONS: Record<ExportFormat, string> = { png: 'png', jpeg: 'jpg', gif: 'gif', tiff: 'tif', bmp: 'bmp', psd: 'psd' }
 
 function showCompat(file: string, action: 'open' | 'save', report: CompatReport | null | undefined): void {
   if (report && (report.degraded.length > 0 || report.lost.length > 0)) store.set({ dialog: 'compat', compat: { file, action, report } })
@@ -37,7 +39,7 @@ async function pickImage(): Promise<File | null> {
 }
 
 function baseName(name: string): string {
-  return name.replace(/\.(png|jpe?g|gif|psd|psb)$/i, '')
+  return name.replace(/\.(png|jpe?g|gif|bmp|tiff?|psd|psb)$/i, '')
 }
 
 function mib(bytes: number): string {
@@ -167,6 +169,38 @@ export function exportWithOptions(o: ExportOptions): Promise<void> {
       }
       await writable.close()
       store.set({ status: `Exported ${handle.name} (${o.width} × ${o.height}, ${mib(asset.size)})` })
+    } finally {
+      releaseAsset(asset)
+    }
+  }) as Promise<void>
+}
+
+export function saveCopy(format: ExportFormat, quality: number, embedProfile: boolean): Promise<void> {
+  return guarded(async () => {
+    const doc = store.doc
+    if (!doc) return
+    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+    if (!picker) throw new Error('showSaveFilePicker is not available')
+    let handle: FileSystemFileHandle
+    try {
+      handle = await picker({ suggestedName: `${doc.snapshot.name} copy.${EXTENSIONS[format]}`, types: [EXPORT_TYPES[format]] })
+    } catch (error) {
+      if ((error as DOMException).name === 'AbortError') return
+      throw error
+    }
+    store.set({ status: `Encoding ${handle.name}…` })
+    const asset = await doc.exportAsset(format, quality, format === 'psd' ? {} : { convert_srgb: false, embed_profile: embedProfile })
+    try {
+      const writable = await handle.createWritable()
+      try {
+        await downloadAsset(asset, (bytes) => writable.write(bytes as Uint8Array<ArrayBuffer>), progress('Writing', handle.name))
+      } catch (error) {
+        await writable.abort().catch(() => undefined)
+        throw error
+      }
+      await writable.close()
+      store.set({ status: `Saved a copy as ${handle.name} (${mib(asset.size)})` })
+      showCompat(handle.name, 'save', asset.export_report)
     } finally {
       releaseAsset(asset)
     }

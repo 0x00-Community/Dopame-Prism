@@ -21,6 +21,7 @@ import { ColorTableDialog, IndexedColorDialog } from './indexedColor.tsx'
 import { BitmapDialog } from './bitmap.tsx'
 import { FitImageDialog } from './fitImage.tsx'
 import { ExportAsDialog } from './exportAs.tsx'
+import { SaveCopyDialog } from './saveCopy.tsx'
 import { NewToolPresetDialog } from '../ToolPresets.tsx'
 import { DuotoneDialog } from './duotone.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
@@ -205,6 +206,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   newToolPreset: NewToolPresetDialog,
   fitImage: FitImageDialog,
   exportAs: ExportAsDialog,
+  saveCopy: SaveCopyDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,

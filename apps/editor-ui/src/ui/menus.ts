@@ -127,6 +127,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Close All', keys: '⌥⌘W', run: actions.closeAll, disabled: !hasDoc },
         { label: 'Save', keys: '⌘S', run: () => void actions.saveDocument(), disabled: !hasDoc },
         { label: 'Save As…', keys: '⇧⌘S', run: () => void actions.exportImage('psd'), disabled: !hasDoc },
+        { label: 'Save a Copy…', keys: '⌥⌘S', run: () => store.set({ dialog: 'saveCopy' }), disabled: !hasDoc },
         { label: 'Revert', keys: 'F12', run: actions.revert, disabled: !hasDoc || !store.doc?.historyCursor },
         'separator',
         { label: 'Place Embedded…', run: () => void actions.placeImage(), disabled: !hasDoc },

@@ -14,6 +14,7 @@
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_GIF
+#define STBI_ONLY_BMP
 #define STBI_NO_STDIO
 #define STBI_MALLOC(sz) editor::heap_malloc(sz)
 #define STBI_REALLOC(p, newsz) editor::heap_realloc(p, newsz)
@@ -409,6 +410,9 @@ ImageFormat sniff_image(const std::uint8_t *data, std::size_t size) {
   if (size >= 6 && (std::memcmp(data, "GIF87a", 6) == 0 || std::memcmp(data, "GIF89a", 6) == 0)) {
     return ImageFormat::Gif;
   }
+  if (size >= 26 && data[0] == 'B' && data[1] == 'M') {
+    return ImageFormat::Bmp;
+  }
   return ImageFormat::Unknown;
 }
 
@@ -420,6 +424,8 @@ const char *image_format_name(ImageFormat format) {
     return "jpeg";
   case ImageFormat::Gif:
     return "gif";
+  case ImageFormat::Bmp:
+    return "bmp";
   default:
     return "unknown";
   }
@@ -436,7 +442,8 @@ bool image_dimensions(const std::uint8_t *data, std::size_t size, int &width, in
     height = static_cast<int>(info.height);
     return true;
   }
-  if ((format == ImageFormat::Jpeg || format == ImageFormat::Gif) && size <= static_cast<std::size_t>(INT_MAX)) {
+  if ((format == ImageFormat::Jpeg || format == ImageFormat::Gif || format == ImageFormat::Bmp) &&
+      size <= static_cast<std::size_t>(INT_MAX)) {
     int comp = 0;
     return stbi_info_from_memory(data, static_cast<int>(size), &width, &height, &comp) != 0;
   }
@@ -541,7 +548,7 @@ bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sin
                   DecodeStats *stats, const RowSink *low) {
   ImageFormat format = sniff_image(data, size);
   if (format == ImageFormat::Unknown) {
-    error = "file is not a PNG, JPEG or GIF";
+    error = "file is not a PNG, JPEG, GIF or BMP";
     return false;
   }
 #if defined(EDITOR_HAVE_ZLIB)

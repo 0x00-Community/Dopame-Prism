@@ -718,3 +718,29 @@ TEST(open_gif_as_an_indexed_document) {
   CHECK_EQ(+l.raster.pixel(3, 3)[3], 255);
   CHECK(l.raster.pixel(25, 3) == nullptr || l.raster.pixel(25, 3)[3] == 0);
 }
+
+TEST(save_a_copy_writes_tiff_and_bmp_and_bmp_reopens) {
+  Env env;
+  Json made = env.create(12, 6, "transparent");
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {30, 60, 220, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 6}, {"h", 6}}}}}};
+  REQUIRE(env.commit(doc, 0, {fill}).ok());
+  Call tiff = env.call("document.export", {{"document_id", doc}, {"format", "tiff"}});
+  REQUIRE(tiff.ok());
+  Bytes t = download(env, tiff.result()["asset_id"], tiff.result()["size"]);
+  CHECK(t.size() > 12 * 6 * 4);
+  CHECK(t[0] == 'I' && t[1] == 'I' && t[2] == 42 && t[3] == 0);
+  CHECK(t[8] == 30 && t[9] == 60 && t[10] == 220 && t[11] == 255);
+  Call bmp = env.call("document.export", {{"document_id", doc}, {"format", "bmp"}});
+  REQUIRE(bmp.ok());
+  Bytes b = download(env, bmp.result()["asset_id"], bmp.result()["size"]);
+  CHECK(b[0] == 'B' && b[1] == 'M');
+  Call opened = env.call("document.open", {{"asset_id", upload(env, b)}});
+  REQUIRE(opened.ok());
+  const Layer &l = env.kernel.document(opened.result()["document_id"].get<std::string>())->state.layers[0];
+  CHECK_EQ(+l.raster.pixel(2, 2)[2], 220);
+  CHECK_EQ(+l.raster.pixel(9, 2)[0], 255);
+}

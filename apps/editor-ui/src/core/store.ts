@@ -333,6 +333,7 @@ export interface AppState {
     | 'newToolPreset'
     | 'fitImage'
     | 'exportAs'
+    | 'saveCopy'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

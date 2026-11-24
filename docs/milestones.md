@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 259：文件 ▸ 存储副本（TIFF / BMP 写出，BMP 打开）**：Photoshop 的“存储副本…”（⌥⌘S）：格式 Photoshop / BMP / GIF / JPEG / PNG / TIFF，JPEG 有品质，PNG / JPEG / TIFF 可选嵌入颜色配置文件；存副本不改当前文档的“已存储”状态，默认文件名加 “copy”。Worker `document.export` 新格式：`tiff`（基线 TIFF，小端、单条带、不压缩 RGBA，ExtraSamples = 非预乘 alpha，72 ppi，可带 ICC 标签 34675）与 `bmp`（24 位 BGR、行按 4 字节对齐、自下而上，铺白底）。图像编解码器识别 BMP（`BM` 文件头，stb_image 解码），文件 ▸ 打开 可以打开 BMP。
+
+| 验证 | 结果 |
+|---|---|
+| 独立解码：77×41 带半透明列的 RGBA 渐变写成 TIFF（附 300 字节 ICC）和 BMP，用 macOS ImageIO 解码逐像素比较 | TIFF 与 BMP 均 0 个不一致、最大差 0（TIFF 按预乘比较，BMP 与铺白底后的预期比较） |
+| 原生测试 `save_a_copy_writes_tiff_and_bmp_and_bmp_reopens` | TIFF 头 `II*\0`、第一个像素 (30, 60, 220, 255)；BMP 头 `BM`，再打开：左侧蓝、右侧（原透明）为白 |
+| 应用内：1920×1080 云彩，存储副本 ▸ TIFF / BMP（存储框替换为脚本，页面里解码） | “Untitled-1 copy.tif” 8295158 字节、“Untitled-1 copy.bmp” 6220854 字节，都解码为 1920 × 1080 |
+
+未做：打开 TIFF（下一步）、TIFF LZW / ZIP 压缩与图层、BMP 32 位带 alpha。
+
 **里程碑 257：打开 GIF**：文件 ▸ 打开 现在接受 GIF（GIF87a / GIF89a，动画取第一帧），与 Photoshop 一样打开为索引颜色文档：解码后用解码出的颜色（不超过 256 种）建“实际”调板和 64³ 查表，透明像素保持透明，之后的编辑照旧被映射回调板（229）。图像编解码器识别 `GIF8` 文件头，尺寸与解码走 stb_image 的 GIF 支持。打开对话框的类型列表加入 .gif。
 
 | 验证 | 结果 |

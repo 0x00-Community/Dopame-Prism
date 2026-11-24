@@ -374,7 +374,7 @@ export type Rgb = readonly [number, number, number]
 
 export type Rgba = readonly [number, number, number, number]
 
-export type ExportFormat = 'png' | 'jpeg' | 'gif' | 'psd'
+export type ExportFormat = 'png' | 'jpeg' | 'gif' | 'tiff' | 'bmp' | 'psd'
 
 export interface CompatReport {
   readonly preserved: readonly string[]

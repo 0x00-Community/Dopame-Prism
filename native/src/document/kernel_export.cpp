@@ -5,6 +5,7 @@
 #include "editor/color_profile.hpp"
 #include "editor/frame.hpp"
 #include "editor/gif_codec.hpp"
+#include "editor/raster_formats.hpp"
 #include "editor/palette.hpp"
 #include "editor/image_codec.hpp"
 #include "editor/layer_mask.hpp"
@@ -49,8 +50,8 @@ Reply Kernel::export_png(const Json &payload) {
 Reply Kernel::export_asset(const Json &payload) {
   Document &doc = document_for(payload);
   const std::string format = get_string_or(payload, "format", "png");
-  if (format != "png" && format != "jpeg" && format != "psd" && format != "gif") {
-    fail(StatusCode::Unsupported, "export format must be png, jpeg, gif or psd");
+  if (format != "png" && format != "jpeg" && format != "psd" && format != "gif" && format != "tiff" && format != "bmp") {
+    fail(StatusCode::Unsupported, "export format must be png, jpeg, gif, tiff, bmp or psd");
   }
   std::int64_t quality = get_int_or(payload, "quality", 90);
   if (quality < 1 || quality > 100) {
@@ -81,7 +82,12 @@ Reply Kernel::export_asset(const Json &payload) {
     }
     resized = std::move(resample_layers({&full}, w, h, Resample::Bicubic, pool_).front());
   }
-  const std::string ext = format == "png" ? ".png" : format == "psd" ? ".psd" : format == "gif" ? ".gif" : ".jpg";
+  const std::string ext = format == "png"    ? ".png"
+                          : format == "psd"  ? ".psd"
+                          : format == "gif"  ? ".gif"
+                          : format == "tiff" ? ".tif"
+                          : format == "bmp"  ? ".bmp"
+                                             : ".jpg";
   const std::string name = get_string_or(payload, "name", doc.name + ext);
   const bool to_srgb = get_bool_or(payload, "convert_srgb", false) && format != "psd";
   const ColorProfile *profile = to_srgb ? srgb_profile().get() : doc.state.profile.get();
@@ -150,6 +156,16 @@ Reply Kernel::export_asset(const Json &payload) {
       fail(StatusCode::InternalError, "png encoding failed");
     }
     info = out.close();
+  } else if (format == "tiff" || format == "bmp") {
+    const std::size_t stride = static_cast<std::size_t>(w) * 4;
+    std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(h));
+    constexpr int kBand = 256;
+    for (int y = 0; y < h; y += kBand) {
+      composite_rows(y, std::min(kBand, h - y), rgba.data() + static_cast<std::size_t>(y) * stride, stride);
+    }
+    const std::vector<std::uint8_t> encoded =
+        format == "tiff" ? encode_tiff_rgba(w, h, rgba.data(), icc) : encode_bmp_rgb(w, h, rgba.data());
+    info = assets_.put(name, format == "tiff" ? "image/tiff" : "image/bmp", encoded.data(), encoded.size());
   } else if (format == "gif") {
     const std::size_t stride = static_cast<std::size_t>(w) * 4;
     std::vector<std::uint8_t> rgba(stride * static_cast<std::size_t>(h));
