@@ -192,6 +192,12 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   }
   doc.history.push_back(std::move(entry));
   doc.cursor = doc.history.size();
+  std::size_t trimmed = 0;
+  if (history_limit_ > 0 && doc.history.size() > history_limit_) {
+    trimmed = doc.history.size() - history_limit_;
+    doc.history.erase(doc.history.begin(), doc.history.begin() + static_cast<std::ptrdiff_t>(trimmed));
+    doc.cursor -= trimmed;
+  }
   doc.state = std::move(outcome.state);
   doc.revision = revision;
   doc.generation_clock = clock;
@@ -207,6 +213,7 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   checkpoint_quietly(doc);
   Json receipt{{"transaction_id", header.transaction_id},
                {"amended", amend},
+               {"history_trimmed", trimmed},
                {"revision", revision},
                {"journal_id", journal_id(revision)},
                {"affected", affected_json(affected)},
@@ -304,6 +311,19 @@ Reply Kernel::history(const Json &payload) {
     out["preview"] = Json{{"transaction_id", doc.preview_tx}, {"parked", std::move(parked)}};
   }
   return {std::move(out), {}};
+}
+
+Reply Kernel::history_configure(const Json &payload) {
+  history_limit_ = static_cast<std::size_t>(get_int_in(payload, "limit", 1, 1000));
+  for (auto &kv : docs_) {
+    Document &doc = *kv.second;
+    if (doc.history.size() > history_limit_ && doc.preview_tx.empty()) {
+      const std::size_t drop = std::min(doc.history.size() - history_limit_, doc.cursor);
+      doc.history.erase(doc.history.begin(), doc.history.begin() + static_cast<std::ptrdiff_t>(drop));
+      doc.cursor -= drop;
+    }
+  }
+  return {Json{{"limit", history_limit_}}, {}};
 }
 
 Reply Kernel::history_purge(const Json &payload) {

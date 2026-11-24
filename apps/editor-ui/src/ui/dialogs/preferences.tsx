@@ -2,13 +2,14 @@ import { useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { checkerOf, savePrefs, type GridColors, type GridSize, type OtherCursor, type PaintingCursor, type Preferences } from '../../core/prefs.ts'
 import { store, useApp } from '../../core/store.ts'
-import { Check, Dropdown } from '../widgets.tsx'
+import { Check, Dropdown, NumberField } from '../widgets.tsx'
 import { close, Radios, useCancel, useEnter } from './frame.tsx'
 
-type Page = 'tools' | 'cursors' | 'transparency'
+type Page = 'tools' | 'performance' | 'cursors' | 'transparency'
 
 const PAGES: readonly { id: Page; label: string }[] = [
   { id: 'tools', label: 'Tools' },
+  { id: 'performance', label: 'Performance' },
   { id: 'cursors', label: 'Cursors' },
   { id: 'transparency', label: 'Transparency & Gamut' },
 ]
@@ -37,6 +38,7 @@ export function PreferencesDialog() {
   const ok = () => {
     savePrefs(draft)
     store.set({ prefs: draft, dialog: null })
+    if (draft.historyStates !== saved.historyStates) void actions.configureHistory(draft.historyStates)
     actions.viewport.invalidate()
   }
   useEnter(ok)
@@ -59,6 +61,16 @@ export function PreferencesDialog() {
                 <span className="dialog-section">Options</span>
                 <Check label="Zoom with Scroll Wheel" checked={draft.wheelZoom} onChange={(wheelZoom) => set({ wheelZoom })} />
                 <span className="muted prefs-hint">When on, the wheel zooms and ⌘ / ⌥ + wheel scrolls; when off, the other way round.</span>
+              </>
+            ) : null}
+            {page === 'performance' ? (
+              <>
+                <span className="dialog-section">History &amp; Cache</span>
+                <div className="prefs-row">
+                  <span className="muted">History States:</span>
+                  <NumberField label="History States" value={draft.historyStates} min={1} max={1000} width={64} onChange={(historyStates) => set({ historyStates })} />
+                </div>
+                <span className="muted prefs-hint">Older steps are dropped from every document’s History and their memory is freed.</span>
               </>
             ) : null}
             {page === 'cursors' ? (

@@ -589,3 +589,28 @@ TEST(purging_history_drops_undo_but_keeps_the_image) {
   REQUIRE(d.undo().ok());
   CHECK_EQ(+env.read_layer(d.id, bg)[2], 0);
 }
+
+TEST(history_keeps_only_the_configured_number_of_states) {
+  Env env;
+  Json snap = env.create(16, 16);
+  Doc d{env, snap["document_id"]};
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(env.call("history.configure", {{"limit", 3}}).ok());
+  std::size_t trimmed = 0;
+  for (int i = 0; i < 5; ++i) {
+    Call c = d.commit({op("fill.apply", {{"color", {i * 50, 0, 0, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 16}, {"h", 16}}}}, bg)});
+    REQUIRE(c.ok());
+    trimmed += c.result()["history_trimmed"].get<std::size_t>();
+  }
+  CHECK_EQ(trimmed, static_cast<std::size_t>(2));
+  const Json listed = env.call("history.list", {{"document_id", d.id}}).result();
+  CHECK_EQ(listed["entries"].size(), static_cast<std::size_t>(3));
+  CHECK_EQ(listed["cursor"].get<int>(), 3);
+  for (int i = 0; i < 3; ++i) {
+    REQUIRE(d.undo().ok());
+  }
+  CHECK(!d.undo().ok());
+  CHECK_EQ(+env.read_layer(d.id, bg)[0], 50);
+  CHECK_EQ(env.call("history.configure", {{"limit", 0}}).ok(), false);
+  REQUIRE(env.call("history.configure", {{"limit", 50}}).ok());
+}

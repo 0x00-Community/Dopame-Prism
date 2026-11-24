@@ -1,3 +1,4 @@
+import { DocumentSession } from '../core/session.ts'
 import { restoreWorkspace } from '../core/workspaces.ts'
 import { loadUserShapes } from '../core/customShapes.ts'
 import { useEffect, useLayoutEffect, useRef, type ComponentType } from 'react'
@@ -32,6 +33,7 @@ async function boot(): Promise<void> {
   loadBrushPresets()
   store.set({ userShapes: loadUserShapes(), shortcuts: loadShortcutOverrides(), prefs: loadPrefs() })
   restoreWorkspace()
+  DocumentSession.historyLimit = store.state.prefs.historyStates
   const forceCpu = new URLSearchParams(location.search).has('cpu')
   const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
   if (typeof engine === 'string') {

@@ -1,4 +1,5 @@
 import { call } from '../rpc.ts'
+import { DocumentSession } from '../session.ts'
 import { store } from '../store.ts'
 import { purgeClipboard } from './clipboard.ts'
 import { guarded } from './internal.ts'
@@ -28,3 +29,10 @@ export function purge(kind: PurgeKind): void {
     store.set({ status: `Purged ${steps} history states from ${docs.length} document${docs.length === 1 ? '' : 's'}.` })
   })
 }
+
+export async function configureHistory(limit: number): Promise<void> {
+  DocumentSession.historyLimit = limit
+  await call('history.configure', { limit })
+  for (const doc of store.state.docs) await doc.refreshHistory()
+}
+

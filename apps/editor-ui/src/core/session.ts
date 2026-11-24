@@ -56,6 +56,8 @@ export type ColorChannel = 'red' | 'green' | 'blue'
 const COLOR_CHANNELS: readonly ColorChannel[] = ['red', 'green', 'blue']
 
 export class DocumentSession {
+  static historyLimit = 50
+
   readonly id: string
   display: DisplayBackend
   readonly #factory: DisplayFactory
@@ -266,6 +268,7 @@ export class DocumentSession {
   static async #loaded(session: DocumentSession): Promise<DocumentSession> {
     try {
       await session.#loadAll()
+      await call('history.configure', { limit: DocumentSession.historyLimit })
       session.markSaved()
       return session
     } catch (error) {
@@ -699,6 +702,7 @@ export class DocumentSession {
     const kept = [...this.selectedIds].filter((id) => now.has(id) && receipt.affected.created.length === 0)
     this.selectedIds = new Set([...kept, this.activeLayerId])
     options.onApply?.()
+    if (receipt.history_trimmed) this.historySource = Math.max(0, this.historySource - receipt.history_trimmed)
     this.#setMask(mask)
     this.#setLayerMasks(layerMasks)
     if (this.maskTarget && !this.activeLayer?.mask) this.maskTarget = false

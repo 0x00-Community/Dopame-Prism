@@ -329,6 +329,7 @@ export interface ChannelInfo {
 
 export interface Receipt {
   readonly transaction_id: string
+  readonly history_trimmed?: number
   readonly revision: number
   readonly journal_id?: string
   readonly affected: {

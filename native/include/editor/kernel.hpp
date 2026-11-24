@@ -53,6 +53,7 @@ public:
   Reply history(const Json &payload);
   Reply history_snapshot(const Json &payload);
   Reply history_purge(const Json &payload);
+  Reply history_configure(const Json &payload);
   Reply journal_list(const Json &payload);
   Reply journal_discard(const Json &payload);
   Reply recover(const Json &payload);
@@ -92,6 +93,7 @@ private:
   std::map<std::string, std::unique_ptr<Document>> docs_;
   std::uint64_t next_document_id_ = 0;
   std::uint64_t compact_min_ = 64ull << 20;
+  std::size_t history_limit_ = 50;
   double compact_ratio_ = 3.0;
   std::uint64_t next_layer_id_ = 0;
   OverflowPtr ghost_source_;

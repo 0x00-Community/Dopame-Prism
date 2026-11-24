@@ -10,6 +10,7 @@ export interface Preferences {
   readonly gridSize: GridSize
   readonly gridColors: GridColors
   readonly wheelZoom: boolean
+  readonly historyStates: number
 }
 
 export const DEFAULT_PREFS: Preferences = {
@@ -19,6 +20,7 @@ export const DEFAULT_PREFS: Preferences = {
   gridSize: 'medium',
   gridColors: 'light',
   wheelZoom: false,
+  historyStates: 50,
 }
 
 const KEY = 'dopame.prefs'
@@ -50,6 +52,7 @@ export function loadPrefs(): Preferences {
       gridSize: pick(o.gridSize, ['none', 'small', 'medium', 'large'], DEFAULT_PREFS.gridSize),
       gridColors: pick(o.gridColors, ['light', 'medium', 'dark'], DEFAULT_PREFS.gridColors),
       wheelZoom: typeof o.wheelZoom === 'boolean' ? o.wheelZoom : DEFAULT_PREFS.wheelZoom,
+      historyStates: typeof o.historyStates === 'number' && o.historyStates >= 1 && o.historyStates <= 1000 ? Math.round(o.historyStates) : DEFAULT_PREFS.historyStates,
     }
   } catch {
     return DEFAULT_PREFS
