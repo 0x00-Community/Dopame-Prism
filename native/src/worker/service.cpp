@@ -145,6 +145,7 @@ const MethodTable &methods() {
       {"document.export_png", {[](Kernel &k, const Json &p, const InFrame &) { return k.export_png(p); }, kHeavy}},
       {"layer.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.layer_read(p); }, kPlain}},
       {"composite.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.composite_read(p); }, kPlain}},
+      {"image.find_photos", {[](Kernel &k, const Json &p, const InFrame &) { return k.find_photos(p); }, kPlain}},
       {"composite.histogram",
        {[](Kernel &k, const Json &p, const InFrame &) { return k.composite_histogram(p); }, kPlain}},
       {"layer.thumbnail", {[](Kernel &k, const Json &p, const InFrame &) { return k.layer_thumbnail(p); }, kPlain}},

@@ -1,6 +1,7 @@
 #include "editor/kernel.hpp"
 
 #include "editor/color_profile.hpp"
+#include "editor/find_photos.hpp"
 
 #include "editor/args.hpp"
 #include "editor/frame.hpp"
@@ -185,6 +186,53 @@ Reply Kernel::layer_read(const Json &payload) {
   result["generation"] = layer.generation;
   result["level"] = level;
   return {std::move(result), std::move(blob)};
+}
+
+Reply Kernel::find_photos(const Json &payload) {
+  Document &doc = document_for(payload);
+  const int w = doc.state.width;
+  const int h = doc.state.height;
+  const std::int64_t threshold = get_int_or(payload, "threshold", 24);
+  if (threshold < 1 || threshold > 200) {
+    fail(StatusCode::InvalidArgument, "threshold must be 1..200");
+  }
+  const int step = std::max(1, (std::max(w, h) + 1023) / 1024);
+  const int sw = (w + step - 1) / step;
+  const int sh = (h + step - 1) / step;
+  const std::vector<CompositeLayer> layers = visible_layers(doc);
+  std::vector<std::uint8_t> small(static_cast<std::size_t>(sw) * static_cast<std::size_t>(sh) * 4);
+  std::vector<std::uint8_t> band(static_cast<std::size_t>(w) * 4 * static_cast<std::size_t>(step));
+  for (int sy = 0; sy < sh; ++sy) {
+    const int y0 = sy * step;
+    const int rows = std::min(step, h - y0);
+    composite_region(layers, IRect{0, y0, w, rows}, band.data(), static_cast<std::size_t>(w) * 4, pool_);
+    pool_.parallel_for(static_cast<std::size_t>(sw), [&](std::size_t sx) {
+      const int x0 = static_cast<int>(sx) * step;
+      const int cols = std::min(step, w - x0);
+      std::array<unsigned, 4> sum{0, 0, 0, 0};
+      for (int r = 0; r < rows; ++r) {
+        const std::uint8_t *p = band.data() + (static_cast<std::size_t>(r) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x0)) * 4;
+        for (int c = 0; c < cols * 4; ++c) {
+          sum[static_cast<std::size_t>(c % 4)] += p[c];
+        }
+      }
+      const unsigned count = static_cast<unsigned>(rows * cols);
+      std::uint8_t *o = small.data() + (static_cast<std::size_t>(sy) * static_cast<std::size_t>(sw) + sx) * 4;
+      for (int c = 0; c < 4; ++c) {
+        o[c] = static_cast<std::uint8_t>((sum[static_cast<std::size_t>(c)] + count / 2) / count);
+      }
+    });
+  }
+  Json photos = Json::array();
+  for (const FoundPhoto &f : editor::find_photos(small.data(), sw, sh, static_cast<int>(threshold))) {
+    const double inset = 2.0 * step;
+    photos.push_back({{"cx", f.cx * step},
+                      {"cy", f.cy * step},
+                      {"width", std::max(1.0, f.width * step - inset)},
+                      {"height", std::max(1.0, f.height * step - inset)},
+                      {"angle", f.angle}});
+  }
+  return {Json{{"photos", std::move(photos)}, {"scale", step}}, {}};
 }
 
 Reply Kernel::composite_histogram(const Json &payload) {

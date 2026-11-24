@@ -67,6 +67,7 @@ add_library(editor_ops STATIC
   src/operators/palette.cpp
   src/operators/bitmap_mode.cpp
   src/operators/render_tree.cpp
+  src/operators/find_photos.cpp
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/layer_mask.cpp
@@ -226,6 +227,7 @@ add_executable(editor_tests
   tests/test_filter_video.cpp
   tests/test_filter_extra.cpp
   tests/test_perspective_warp.cpp
+  tests/test_find_photos.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 add_test(NAME unit COMMAND editor_tests)
