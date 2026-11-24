@@ -83,6 +83,9 @@ bool op_takes_binary(const Json &op) {
   if (is_binary_op(name)) {
     return true;
   }
+  if (name == "fill.content_aware") {
+    return op.contains("args") && op["args"].is_object() && op["args"].contains("sample");
+  }
   return name == "stroke.apply" && op.contains("args") && op["args"].is_object() &&
          (op["args"].contains("tip") || op["args"].contains("texture"));
 }

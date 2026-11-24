@@ -107,6 +107,10 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'enter') return actions.commitFieldBlur(), true
     if (key === 'escape') return actions.cancelFieldBlur(), true
   }
+  if (store.state.caFill) {
+    if (key === 'enter') return actions.commitContentAwareFill(), true
+    if (key === 'escape') return actions.cancelContentAwareFill(), true
+  }
   if (store.state.perspWarp) {
     if (key === 'enter') return actions.commitPerspectiveWarp(), true
     if (key === 'escape') return actions.cancelPerspectiveWarp(), true

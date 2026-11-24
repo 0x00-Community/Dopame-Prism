@@ -24,6 +24,7 @@ struct Level {
   std::vector<float> img;
   std::vector<float> feat;
   std::vector<std::uint8_t> hole;
+  std::vector<std::uint8_t> allow;
   std::vector<std::uint8_t> center_ok;
   std::vector<int> centers;
   std::vector<std::uint8_t> target;
@@ -85,6 +86,16 @@ Level downsample(const Level &f) {
   c.h = (f.h + 1) / 2;
   c.img.assign(static_cast<std::size_t>(c.w) * c.h * 4, 0.0f);
   c.hole.assign(static_cast<std::size_t>(c.w) * c.h, 0);
+  if (!f.allow.empty()) {
+    c.allow.assign(static_cast<std::size_t>(c.w) * c.h, 0);
+    for (int y = 0; y < f.h; ++y) {
+      for (int x = 0; x < f.w; ++x) {
+        if (f.allow[f.at(x, y)]) {
+          c.allow[c.at(x / 2, y / 2)] = 1;
+        }
+      }
+    }
+  }
   for (int y = 0; y < c.h; ++y) {
     for (int x = 0; x < c.w; ++x) {
       float sum[4] = {0, 0, 0, 0};
@@ -161,7 +172,7 @@ void prepare(Level &l, int r) {
       if (near) {
         l.target[i] = 1;
         l.targets.push_back(static_cast<int>(i));
-      } else if (x >= r && y >= r && x < l.w - r && y < l.h - r) {
+      } else if (x >= r && y >= r && x < l.w - r && y < l.h - r && (l.allow.empty() || l.allow[i])) {
         l.center_ok[i] = 1;
         l.centers.push_back(static_cast<int>(i));
       }
@@ -510,6 +521,14 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
     hole_pixels += base.hole[i];
     for (int k = 0; k < 4; ++k) {
       base.img[i * 4 + k] = static_cast<float>(rgba[i * 4 + k]);
+    }
+  }
+  if (params.sample) {
+    std::vector<std::uint8_t> allowed(n, 0);
+    read_selection(*params.sample, area, allowed.data(), static_cast<std::size_t>(area.w), pool);
+    base.allow.resize(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      base.allow[i] = allowed[i] >= 128 && !base.hole[i] ? 1 : 0;
     }
   }
   if (hole_pixels == static_cast<int>(n)) {

@@ -164,6 +164,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Clear', keys: '⌫', run: actions.clearSelection, disabled: !hasDoc },
         { label: 'Stroke…', run: () => store.set({ dialog: 'strokeSelection' }), disabled: !hasSelection },
         'separator',
+        { label: 'Content-Aware Fill…', run: actions.beginContentAwareFill, disabled: !hasSelection },
         { label: 'Content-Aware Scale', keys: '⌥⇧⌘C', run: actions.beginContentAwareScale, disabled: !hasDoc },
         { label: 'Puppet Warp', run: actions.beginPuppetWarp, disabled: !hasDoc },
         { label: 'Perspective Warp', run: actions.beginPerspectiveWarp, disabled: !hasDoc },

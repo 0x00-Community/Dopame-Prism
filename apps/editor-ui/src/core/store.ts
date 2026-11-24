@@ -399,6 +399,7 @@ export interface AppState {
   readonly tiltShift: TiltShift | null
   readonly iris: IrisBlur | null
   readonly fieldBlur: { readonly pins: readonly BlurPin[]; readonly selected: number } | null
+  readonly caFill: import('./actions/contentAwareFill.ts').CaFill | null
   readonly perspWarp: { readonly layerId: string; readonly mode: 'layout' | 'warp'; readonly planes: readonly import('../tools/perspectiveWarp.ts').WarpPlane[] } | null
   readonly puppet: { readonly layerId: string; readonly pins: readonly Pin[]; readonly selected: number | null } | null
   readonly filterEdit: { readonly layerId: string; readonly index: number; readonly label: string } | null
@@ -548,6 +549,7 @@ class Store {
     tiltShift: null,
     iris: null,
     fieldBlur: null,
+    caFill: null,
     perspWarp: null,
     puppet: null,
     lastFilter: null,

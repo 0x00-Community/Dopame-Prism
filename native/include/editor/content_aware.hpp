@@ -15,6 +15,7 @@ struct ContentAwareParams {
   int patch = 7;
   std::uint32_t seed = 1;
   int context = 0;
+  const Mask *sample = nullptr;
 };
 
 struct ContentAwareStats {

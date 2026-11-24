@@ -186,3 +186,60 @@ TEST(path_trace_marks_holes_as_subtract_and_offsets_to_the_rect) {
   }
   CHECK(minx >= 104.0 && minx <= 106.0);
 }
+
+TEST(content_aware_fill_samples_only_the_given_area_and_can_output_a_new_layer) {
+  Env env;
+  const int w = 96;
+  const int h = 64;
+  Json snap = env.create(w, h);
+  const std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const bool left = x < w / 2;
+      p[0] = left ? 220 : 20;
+      p[1] = static_cast<std::uint8_t>(((x / 4 + y / 4) % 2) * 40);
+      p[2] = left ? 20 : 220;
+      p[3] = 255;
+    }
+  }
+  const Json rect{{"x", 0}, {"y", 0}, {"w", w}, {"h", h}};
+  REQUIRE(env.commit(doc, 0, Json::array({{{"op", "pixels.paste"}, {"target_id", ""}, {"args", {{"rect", rect}, {"name", "P"}}}}}), Json::object(), px).ok());
+  std::string layer;
+  const Json now = env.call("document.snapshot", {{"document_id", doc}}).result();
+  for (const Json &n : now["nodes"]) {
+    if (n["name"] == "P") layer = n["id"];
+  }
+  const Json hole{{"op", "selection.set"}, {"target_id", ""}, {"args", {{"mode", "replace"}, {"shape", {{"kind", "rect"}, {"x", 40}, {"y", 24}, {"w", 16}, {"h", 16}}}, {"antialias", false}, {"feather", 0}}}};
+  REQUIRE(env.commit(doc, 1, Json::array({hole})).ok());
+  std::vector<std::uint8_t> sample(static_cast<std::size_t>(w) * h, 0);
+  for (int y = 0; y < h; ++y) {
+    for (int x = w / 2 + 8; x < w; ++x) {
+      sample[static_cast<std::size_t>(y) * w + x] = 255;
+    }
+  }
+  const Json fill{{"op", "fill.content_aware"}, {"target_id", layer}, {"args", {{"seed", 3}, {"sample", {{"binary_index", 0}}}, {"output", "new_layer"}}}};
+  REQUIRE(env.commit(doc, 2, Json::array({fill}), Json::object(), sample).ok());
+  std::string made;
+  const Json after = env.call("document.snapshot", {{"document_id", doc}}).result();
+  for (const Json &n : after["nodes"]) {
+    if (n["name"].get<std::string>().find("Content-Aware Fill") != std::string::npos) made = n["id"];
+  }
+  REQUIRE(!made.empty());
+  const std::vector<std::uint8_t> out = env.read_layer(doc, made);
+  int blue = 0;
+  int inside = 0;
+  for (int y = 26; y < 38; ++y) {
+    for (int x = 42; x < 54; ++x) {
+      const std::uint8_t *p = out.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      ++inside;
+      blue += p[2] > p[0] && p[3] == 255 ? 1 : 0;
+    }
+  }
+  CHECK(blue == inside);
+  CHECK_EQ(+out[(static_cast<std::size_t>(5) * w + 5) * 4 + 3], 0);
+  const std::vector<std::uint8_t> orig = env.read_layer(doc, layer);
+  CHECK_EQ(+orig[(static_cast<std::size_t>(30) * w + 44) * 4 + 0], 220);
+}

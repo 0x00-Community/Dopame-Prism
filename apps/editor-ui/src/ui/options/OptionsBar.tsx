@@ -88,6 +88,7 @@ export function OptionsBar() {
   const iris = useApp((s) => s.iris)
   const puppet = useApp((s) => s.puppet)
   const persp = useApp((s) => s.perspWarp)
+  const ca = useApp((s) => s.caFill)
   const field = useApp((s) => s.fieldBlur)
   const eyedrop = useApp((s) => s.eyedropper)
   const moveOptions = useApp((s) => s.moveOptions)
@@ -114,6 +115,53 @@ export function OptionsBar() {
           <Icon name="x" size={13} />
         </button>
         <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitFieldBlur()}>
+          <Icon name="check" size={13} />
+        </button>
+      </div>
+    )
+  }
+  if (ca) {
+    return (
+      <div className="options-bar">
+        <span className="options-tool" title="Content-Aware Fill">
+          <Icon name="patch" size={16} />
+        </span>
+        <span className="options-divider" />
+        <Field label="Sampling Area:">
+          <Dropdown<'auto' | 'rectangular' | 'custom'>
+            value={ca.sampling}
+            options={[
+              { id: 'auto', label: 'Auto' },
+              { id: 'rectangular', label: 'Rectangular' },
+              { id: 'custom', label: 'Custom' },
+            ]}
+            width={120}
+            onChange={(sampling) => actions.updateContentAwareFill({ sampling })}
+          />
+        </Field>
+        <Field label="Brush:">
+          <NumberField label="Sampling brush size" value={ca.brush} min={1} max={500} unit="px" onChange={(brush) => actions.updateContentAwareFill({ brush })} />
+        </Field>
+        <Field label="Output To:">
+          <Dropdown<'current' | 'new_layer'>
+            value={ca.output}
+            options={[
+              { id: 'current', label: 'Current Layer' },
+              { id: 'new_layer', label: 'New Layer' },
+            ]}
+            width={130}
+            onChange={(output) => actions.updateContentAwareFill({ output })}
+          />
+        </Field>
+        <button className="small" onClick={() => actions.previewContentAwareFill()}>
+          Preview
+        </button>
+        <span className="field-static muted">Paint the green sampling area · ⌥ subtracts</span>
+        <span className="grow" />
+        <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelContentAwareFill()}>
+          <Icon name="x" size={13} />
+        </button>
+        <button className="small primary" title="OK (Enter)" onPointerUp={() => actions.commitContentAwareFill()}>
           <Icon name="check" size={13} />
         </button>
       </div>

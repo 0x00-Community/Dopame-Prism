@@ -16,6 +16,7 @@ import { drawCustomShape, drawShape } from './shapes.ts'
 import { typeTool } from './text.ts'
 import { countGesture, noteGesture } from './annotations.ts'
 import { perspectiveWarpGesture } from './perspectiveWarp.ts'
+import { sampleBrushGesture } from './contentAwareFill.ts'
 
 export type { GestureInput } from './context.ts'
 
@@ -31,6 +32,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'rotateView') return rotateViewGesture(ctx)
   const field = store.state.fieldBlur
   if (field) return fieldBlurGesture(ctx, field)
+  if (store.state.caFill) return sampleBrushGesture(ctx)
   const persp = store.state.perspWarp
   if (persp) return perspectiveWarpGesture(ctx, persp.mode)
   const puppet = store.state.puppet

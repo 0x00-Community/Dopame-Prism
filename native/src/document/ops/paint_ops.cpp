@@ -348,9 +348,47 @@ void op_fill_content_aware(OpContext &c, const Json &op, const Json &args) {
   params.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0x7FFFFFFF));
   params.patch = static_cast<int>(has_field(args, "patch") ? get_int_in(args, "patch", 3, 15) : 7) | 1;
   params.context = static_cast<int>(has_field(args, "context") ? get_int_in(args, "context", 8, kMaxCanvas) : 0);
-  Layer &layer = c.state.layers[idx];
+  MaskPtr sample;
+  if (has_field(args, "sample")) {
+    const Json &s = require_object(args, "sample");
+    const std::int64_t bi = get_int_or(s, "binary_index", 0);
+    if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+      fail(StatusCode::InvalidArgument, "sample.binary_index has no binary in the request");
+    }
+    const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+    const std::size_t want = static_cast<std::size_t>(c.state.width) * static_cast<std::size_t>(c.state.height);
+    if (slice.size != want) {
+      fail(StatusCode::InvalidArgument, "sample must hold one byte per canvas pixel");
+    }
+    sample = mask_from_bytes(c.state.width, c.state.height, 0, canvas_of(c.state), slice.data,
+                             static_cast<std::size_t>(c.state.width), c.pool);
+    params.sample = sample.get();
+  }
+  const std::string output = get_string_or(args, "output", "current");
+  if (output != "current" && output != "new_layer") {
+    fail(StatusCode::InvalidArgument, "output must be current or new_layer");
+  }
   std::string error;
   ContentAwareStats stats;
+  if (output == "new_layer") {
+    Raster work = c.state.layers[idx].raster;
+    content_aware_fill(work, *selection, params, c.pool, &stats, error);
+    if (!error.empty()) {
+      fail(StatusCode::InvalidArgument, error);
+    }
+    Raster only(c.state.width, c.state.height);
+    merge_onto(only, work, 1.0f, BlendMode::Normal, c.pool, selection, 0);
+    Layer layer;
+    layer.id = new_layer_id(c);
+    layer.name = c.state.layers[idx].name + " Content-Aware Fill";
+    layer.parent = c.state.layers[idx].parent;
+    layer.raster = std::move(only);
+    c.touched.insert(layer.id);
+    c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx) + 1, std::move(layer));
+    c.warnings.push_back(c.prefix + "content-aware: " + std::to_string(stats.hole_pixels) + " px into a new layer");
+    return;
+  }
+  Layer &layer = c.state.layers[idx];
   const IRect filled = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
     return content_aware_fill(layer.raster, *selection, params, c.pool, &stats, error);
   });
