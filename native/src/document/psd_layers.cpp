@@ -1116,10 +1116,7 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
       r.notes.push_back("pattern overlay not supported");
     }
   }
-  if (!desc_bool(d, "masterFXSwitch", true)) {
-    r.notes.push_back("effects were hidden (master switch off); imported turned off");
-    st = LayerStyle{};
-  }
+  r.hidden = !desc_bool(d, "masterFXSwitch", true);
   const double scale = desc_number(d, "Scl ", 100.0);
   if (std::fabs(scale - 100.0) > 0.01) {
     r.notes.push_back("effects scale " + std::to_string(static_cast<int>(scale)) + "% not applied");
@@ -1128,10 +1125,10 @@ PsdStyleImport style_from_psd(const std::vector<PsdBlock> &blocks) {
   return r;
 }
 
-std::vector<PsdBlock> style_to_psd(const LayerStyle &st) {
+std::vector<PsdBlock> style_to_psd(const LayerStyle &st, bool hidden) {
   Descriptor d = desc_object("null");
   d["Scl "] = desc_unit("#Prc", 100.0);
-  d["masterFXSwitch"] = true;
+  d["masterFXSwitch"] = !hidden;
   auto head = [](const char *cls, bool enabled) {
     Descriptor e = desc_object(cls);
     e["enab"] = enabled;

@@ -179,6 +179,7 @@ export interface OpArgs {
     readonly right: boolean
   }
   'image.resize': { readonly width: number; readonly height: number; readonly resample: Resample }
+  'layer.effects.visible': { readonly visible: boolean }
   'document.global_light.set': { readonly angle?: number; readonly altitude?: number }
   'layers.auto_blend': { readonly ids: readonly string[] }
   'layers.auto_align': { readonly ids: readonly string[]; readonly reference_id?: string }
@@ -518,6 +519,7 @@ const OP_TABLE: Record<OpName, true> = {
   'layers.auto_align': true,
   'layers.auto_blend': true,
   'document.global_light.set': true,
+  'layer.effects.visible': true,
   'layer.unlink': true,
   'selection.wand': true,
   'selection.from_alpha': true,

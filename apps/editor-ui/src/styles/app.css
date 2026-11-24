@@ -4421,3 +4421,24 @@ input:disabled {
   fill: #e0e0e0;
   stroke: none;
 }
+
+.layer-fx {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  cursor: default;
+}
+
+.layer-fx.off {
+  opacity: 0.45;
+}
+
+.effect-row {
+  min-height: 22px;
+  height: 22px;
+  font-size: 12px;
+}
+
+.effect-row.off .layer-name {
+  opacity: 0.45;
+}

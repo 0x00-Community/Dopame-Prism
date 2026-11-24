@@ -27,6 +27,24 @@ function styleOps(ids: readonly string[], style: LayerStyleSpec | null): { ops: 
   return { ops: ids.map((id) => op('layer.style.set', id, { style: spec && hasEffects(spec) ? spec : null })), ...(pattern ? { bin: pattern.rgba } : {}) }
 }
 
+export function setEffectsVisible(id: string, visible: boolean): void {
+  const doc = store.doc
+  if (!doc) return
+  void guarded(() => doc.commit(visible ? 'Show Effects' : 'Hide Effects', [op('layer.effects.visible', id, { visible })])).finally(() => viewport.invalidate())
+}
+
+export function anyEffectsShown(): boolean {
+  return !!store.doc?.layers.some((n) => hasEffects(n.style) && !n.effects_hidden)
+}
+
+export function setAllEffectsVisible(visible: boolean): void {
+  const doc = store.doc
+  if (!doc) return
+  const ids = doc.layers.filter((n) => hasEffects(n.style) && !!n.effects_hidden === visible).map((n) => n.id)
+  if (!ids.length) return
+  void guarded(() => doc.commit(visible ? 'Show All Effects' : 'Hide All Effects', ids.map((id) => op('layer.effects.visible', id, { visible })))).finally(() => viewport.invalidate())
+}
+
 export function setGlobalLight(angle: number, altitude: number): void {
   const doc = store.doc
   if (!doc) return

@@ -356,6 +356,18 @@ void op_layers_auto_blend(OpContext &c, const Json &, const Json &args) {
   }
 }
 
+void op_layer_effects_visible(OpContext &c, const Json &op, const Json &args) {
+  const std::size_t idx = target_index(c, op);
+  Layer &layer = c.state.layers[idx];
+  const bool hidden = !get_bool(args, "visible");
+  if (layer.fx_hidden == hidden) {
+    return;
+  }
+  layer.fx_hidden = hidden;
+  ++layer.style_version;
+  c.touched.insert(layer.id);
+}
+
 void op_layer_rename(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   c.state.layers[idx].name = get_string(args, "name");
@@ -613,6 +625,7 @@ void add_layer_ops(OpTable &table) {
           {"layer.unlink", op_layer_unlink, false},
           {"layers.auto_align", op_layers_auto_align, false},
           {"layers.auto_blend", op_layers_auto_blend, false},
+          {"layer.effects.visible", op_layer_effects_visible, false},
           {"layer.opacity.set", op_layer_opacity_set, false},
           {"layer.clip.set", op_layer_clip_set, false},
           {"history.fade", op_history_fade, false},

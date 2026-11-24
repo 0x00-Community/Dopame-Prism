@@ -33,6 +33,9 @@ export function styleManagementItems(): MenuEntry[] {
     { label: 'Clear Layer Style', run: actions.clearLayerStyle, disabled: !styled },
     'separator',
     { label: 'Global Light…', run: () => store.set({ dialog: 'globalLight' }), disabled: !doc },
+    actions.anyEffectsShown()
+      ? { label: 'Hide All Effects', run: () => actions.setAllEffectsVisible(false) }
+      : { label: 'Show All Effects', run: () => actions.setAllEffectsVisible(true), disabled: !doc?.layers.some((n) => n.effects_hidden) },
     { label: 'Scale Effects…', run: () => store.set({ dialog: 'scaleEffects' }), disabled: !styled },
   ]
 }

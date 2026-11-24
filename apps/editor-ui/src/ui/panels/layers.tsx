@@ -4,7 +4,7 @@ import { store, useApp, useDoc } from '../../core/store.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
 import { effectiveLocks, NO_LOCKS, planDrop, treeRows, type DropZone, type TreeRow } from '../../core/layerTree.ts'
 import { hasEffects, STYLE_PAGES } from '../../core/styles.ts'
-import { BLEND_MODES, type BlendMode, type LayerNode, type LockName } from '../../core/types.ts'
+import { BLEND_MODES, type BlendMode, type LayerNode, type LayerStyleSpec, type LockName } from '../../core/types.ts'
 import { chooseTool } from '../toolDefs.ts'
 import { Dropdown, Icon, Panel, PopSlider } from '../widgets.tsx'
 import { PathsPage } from './paths.tsx'
@@ -85,6 +85,7 @@ export function LayersPanel() {
   const [vectorMenu, setVectorMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const activePath = useApp((s) => s.activePath)
   const tab = useApp((s) => s.tabs.layers ?? 0)
+  const [expandedFx, setExpandedFx] = useState<ReadonlySet<string>>(new Set())
   const [filterMenu, setFilterMenu] = useState<{ id: string; index: number; enabled: boolean; x: number; y: number } | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: string; zone: DropZone } | null>(null)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
@@ -450,12 +451,29 @@ export function LayersPanel() {
                   <span className={isClipBase(doc!.layers, node) ? 'layer-name clip-base' : 'layer-name'}>{node.name}</span>
                 )}
                 {hasEffects(node.style) ? (
-                  <span className="layer-fx" title="Layer style. Double-click to edit it" onDoubleClick={(e) => {
-                    e.stopPropagation()
-                    doc!.setActive(node.id)
-                    actions.openLayerStyle()
-                  }}>
+                  <span
+                    className={node.effects_hidden ? 'layer-fx off' : 'layer-fx'}
+                    role="button"
+                    aria-label="Layer effects"
+                    aria-expanded={expandedFx.has(node.id)}
+                    title="Layer style. Click: show or hide the effects list · Double-click: edit"
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      setExpandedFx((s) => {
+                        const next = new Set(s)
+                        if (next.has(node.id)) next.delete(node.id)
+                        else next.add(node.id)
+                        return next
+                      })
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation()
+                      doc!.setActive(node.id)
+                      actions.openLayerStyle()
+                    }}
+                  >
                     fx
+                    <Icon name={expandedFx.has(node.id) ? 'chevronDown' : 'chevronRight'} size={9} />
                   </span>
                 ) : null}
                 {node.link && layer?.link === node.link ? (
@@ -468,6 +486,7 @@ export function LayersPanel() {
                   <span className="layer-badge">{node.opacity < 1 ? `${Math.round(node.opacity * 100)}%` : ''}</span>
                 ) : null}
               </div>
+              {hasEffects(node.style) && expandedFx.has(node.id) ? <EffectRows node={node} depth={row.depth} /> : null}
               {filters.length > 0 ? (
                 <SmartFilterRows
                   node={node}
@@ -593,6 +612,39 @@ export function LayersPanel() {
   ]
   const pages = [page, <ChannelsPage key="channels" />, <PathsPage key="paths" />]
   return <Panel id="layers" tabs={['Layers', 'Channels', 'Paths']} pages={pages} grow menu={tab === 1 ? channelMenu : menu} />
+}
+
+function EffectRows({ node, depth }: { node: LayerNode; depth: number }) {
+  const style = node.style
+  const indent = <span className="layer-indent" style={{ width: depth * 18 + 30 }} />
+  const pages = STYLE_PAGES.filter((p) => p.id !== 'blending' && style?.[p.id as keyof LayerStyleSpec]?.enabled)
+  const shown = !node.effects_hidden
+  return (
+    <>
+      <div className="layer-row effect-row header">
+        <span className="layer-eye" role="checkbox" aria-checked={shown} aria-label="Show effects" title="Show or hide all effects of this layer" onPointerDown={() => actions.setEffectsVisible(node.id, !shown)}>
+          {shown ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
+        </span>
+        {indent}
+        <span className="layer-name">Effects</span>
+      </div>
+      {pages.map((p) => (
+        <div
+          key={p.id}
+          className={shown ? 'layer-row effect-row' : 'layer-row effect-row off'}
+          onDoubleClick={() => {
+            store.doc?.setActive(node.id)
+            actions.openLayerStyle(p.id)
+          }}
+        >
+          <span className="layer-eye" />
+          {indent}
+          <span className="smart-filter-indent" />
+          <span className="layer-name">{p.label}</span>
+        </div>
+      ))}
+    </>
+  )
 }
 
 function SmartFilterRows({ node, depth, open }: { node: LayerNode; depth: number; open: (index: number, enabled: boolean, x: number, y: number) => void }) {

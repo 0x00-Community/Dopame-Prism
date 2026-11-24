@@ -68,6 +68,7 @@ export interface LayerNode {
   readonly bounds: Rect
   readonly content_bounds?: Rect
   readonly link?: string
+  readonly effects_hidden?: boolean
   readonly outside?: Rect
   readonly mask?: {
     readonly enabled: boolean

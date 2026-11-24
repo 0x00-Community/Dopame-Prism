@@ -36,7 +36,7 @@ bool same_meta(const Layer &a, const Layer &b) {
   const bool smart = a.smart == b.smart && a.smart_version == b.smart_version;
   return masks && text && adjust && style && shape && fill_layer && smart && a.name == b.name &&
          a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend && a.group == b.group &&
-         a.pass_through == b.pass_through && a.clipped == b.clipped && a.link == b.link && a.parent == b.parent && a.locks == b.locks;
+         a.pass_through == b.pass_through && a.clipped == b.clipped && a.link == b.link && a.fx_hidden == b.fx_hidden && a.parent == b.parent && a.locks == b.locks;
 }
 
 const LayerMask *mask_of(const Layer &layer) { return layer.mask ? &*layer.mask : nullptr; }
@@ -490,6 +490,9 @@ Json layer_json(const DocState &state, std::size_t i) {
   out["fill"] = layer.fill;
   if (!layer.link.empty()) {
     out["link"] = layer.link;
+  }
+  if (layer.fx_hidden) {
+    out["effects_hidden"] = true;
   }
   if (layer.clipped) {
     out["clipped"] = true;

@@ -569,6 +569,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     if (fx.found && fx.ok) {
       if (fx.style.any_enabled()) {
         layer.style = fx.style;
+        layer.fx_hidden = fx.hidden;
         ++layer.style_version;
         ++styled;
       }
@@ -715,7 +716,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     o.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
     o.protect = protect_from_locks(layer.locks);
     if (layer.style && layer.style->any_enabled()) {
-      const std::vector<PsdBlock> fx = style_to_psd(*layer.style);
+      const std::vector<PsdBlock> fx = style_to_psd(*layer.style, layer.fx_hidden);
       o.blocks.insert(o.blocks.end(), fx.begin(), fx.end());
       ++styled_layers;
     }

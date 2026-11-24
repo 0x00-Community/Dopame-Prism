@@ -390,6 +390,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     layer.pass_through = blend == "pass-through";
     layer.clipped = node.value("clipped", false);
     layer.link = node.value("link", std::string());
+    layer.fx_hidden = node.value("effects_hidden", false);
     BlendMode mode = BlendMode::Normal;
     parse_blend_mode(blend, mode);
     layer.blend = mode;

@@ -494,3 +494,34 @@ TEST(global_light_moves_every_effect_that_uses_it) {
   REQUIRE(d.undo().ok());
   CHECK_EQ(d.snapshot()["global_light"]["angle"].get<double>(), 120.0);
 }
+
+TEST(hiding_a_layers_effects_drops_them_from_the_composite) {
+  Env env;
+  Json snap = env.create(64, 64);
+  Doc d{env, snap["document_id"]};
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("layer.create", {{"name", "A"}})}).ok());
+  std::string a;
+  const Json created = d.snapshot();
+  for (const Json &n : created["nodes"]) {
+    if (n["id"] != bg) a = n["id"];
+  }
+  REQUIRE(d.commit({op("fill.apply", {{"color", {255, 0, 0, 255}}, {"rect", {{"x", 10}, {"y", 10}, {"w", 20}, {"h", 20}}}}, a),
+                    op("layer.style.set", {{"style", {{"drop_shadow", {{"enabled", true}, {"angle", 90}, {"distance", 8}, {"size", 0}, {"opacity", 1.0}}}}}}, a)})
+              .ok());
+  auto pixel = [&](int x, int y) {
+    Call c = env.call("composite.read", {{"document_id", d.id}, {"rect", {{"x", x}, {"y", y}, {"w", 1}, {"h", 1}}}});
+    return c.ok() ? +c.binary.bytes()[1] : -1;
+  };
+  CHECK(pixel(20, 34) < 60);
+  REQUIRE(d.commit({op("layer.effects.visible", {{"visible", false}}, a)}).ok());
+  CHECK_EQ(pixel(20, 34), 255);
+  bool flagged = false;
+  const Json now = d.snapshot();
+  for (const Json &n : now["nodes"]) {
+    flagged = flagged || (n["id"] == a && n.value("effects_hidden", false));
+  }
+  CHECK(flagged);
+  REQUIRE(d.undo().ok());
+  CHECK(pixel(20, 34) < 60);
+}

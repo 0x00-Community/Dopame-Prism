@@ -15,7 +15,7 @@ export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; 
   const noun = group ? 'Group' : 'Layer'
   const items: MenuEntry[] = [
     { label: 'Blending Options…', run: () => actions.openLayerStyle('blending'), disabled: group || adjustment },
-    ...styleManagementItems().filter((e) => e !== 'separator' && e.label !== 'Scale Effects…' && e.label !== 'Global Light…'),
+    ...styleManagementItems().filter((e) => e !== 'separator' && e.label !== 'Scale Effects…' && e.label !== 'Global Light…' && !e.label.endsWith('All Effects')),
     'separator',
     { label: `Duplicate ${noun}…`, run: () => actions.duplicateLayer() },
     { label: `Delete ${noun}`, run: () => actions.deleteLayer(id), disabled: (doc?.layers.length ?? 0) <= 1 },

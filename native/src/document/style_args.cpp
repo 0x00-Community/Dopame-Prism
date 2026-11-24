@@ -361,7 +361,7 @@ void refresh_effects(DocState &state, ThreadPool &pool) {
     refresh_vector_mask(layer, state.width, state.height, pool);
   }
   for (Layer &layer : state.layers) {
-    if (!layer.style || !layer.style->any_enabled() || layer.group || layer.adjust) {
+    if (!layer.style || !layer.style->any_enabled() || layer.fx_hidden || layer.group || layer.adjust) {
       layer.effects.reset();
       continue;
     }

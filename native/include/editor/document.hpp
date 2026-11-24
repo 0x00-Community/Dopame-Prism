@@ -62,6 +62,7 @@ struct Layer {
   std::uint8_t locks = 0;
   bool clipped = false;
   std::string link;
+  bool fx_hidden = false;
   SmartPtr smart;
   std::uint64_t smart_version = 0;
 };
