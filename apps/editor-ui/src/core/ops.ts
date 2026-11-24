@@ -274,7 +274,7 @@ export interface OpArgs {
     | { readonly kind: 'smudge_stick'; readonly stroke_length: number; readonly highlight_area: number; readonly intensity: number }
     | { readonly kind: 'underpainting'; readonly brush_size: number; readonly texture_coverage: number; readonly relief: number }
     | { readonly kind: 'texturizer'; readonly scaling: number; readonly relief: number; readonly texture: number }
-    | { readonly kind: 'paint_daubs'; readonly brush_size: number; readonly sharpness: number }
+    | { readonly kind: 'paint_daubs'; readonly brush_size: number; readonly sharpness: number; readonly brush_type: number }
     | { readonly kind: 'palette_knife'; readonly stroke_size: number; readonly stroke_detail: number; readonly softness: number }
     | { readonly kind: 'sponge'; readonly brush_size: number; readonly definition: number; readonly smoothness: number }
     | { readonly kind: 'neon_glow'; readonly glow_size: number; readonly glow_brightness: number; readonly color?: readonly [number, number, number] }

@@ -157,6 +157,7 @@ const EFFECTS: readonly EffectDef[] = [
     rows: [
       { label: 'Brush Size', min: 1, max: 50 },
       { label: 'Sharpness', min: 0, max: 40 },
+      { label: 'Brush Type', min: 0, max: 5, options: ['Simple', 'Light Rough', 'Dark Rough', 'Wide Sharp', 'Wide Blurry', 'Sparkle'] },
     ],
     defaults: [8, 7, 0],
   },

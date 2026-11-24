@@ -107,7 +107,7 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
         {FilterKind::ChalkCharcoal, {"charcoal_area", "chalk_area", "pressure"}, {0, 0, 0}, {20, 20, 5}, {6, 6, 1}},
         {FilterKind::BasRelief, {"detail", "smoothness", "light"}, {1, 1, 0}, {15, 15, 7}, {13, 3, 0}},
         {FilterKind::Chrome, {"detail", "smoothness", "unused"}, {0, 0, 0}, {10, 10, 0}, {4, 7, 0}},
-        {FilterKind::PaintDaubs, {"brush_size", "sharpness", "unused"}, {1, 0, 0}, {50, 40, 0}, {8, 7, 0}},
+        {FilterKind::PaintDaubs, {"brush_size", "sharpness", "brush_type"}, {1, 0, 0}, {50, 40, 5}, {8, 7, 0}},
         {FilterKind::PaletteKnife, {"stroke_size", "stroke_detail", "softness"}, {1, 1, 0}, {50, 3, 10}, {25, 3, 0}},
         {FilterKind::Sponge, {"brush_size", "definition", "smoothness"}, {0, 0, 1}, {10, 25, 15}, {2, 12, 5}},
         {FilterKind::NeonGlow, {"glow_size", "glow_brightness", "unused"}, {-24, 0, 0}, {24, 50, 0}, {5, 15, 0}},

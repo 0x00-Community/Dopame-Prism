@@ -610,15 +610,28 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           }
         } else if (params.kind == FilterKind::PaintDaubs) {
           const float k = static_cast<float>(params.art[1]) / 10.0f;
+          const int type = std::clamp(static_cast<int>(params.art[2]), 0, 5);
+          const int reach = type == 3 || type == 4 ? 2 : 1;
+          const float rough = (unit_hash(211u, x, y, 0, 0u) - 0.5f) * 0.2f * k;
+          const bool sparkle = type == 5 && unit_hash(223u, x, y, 0, 0u) > 0.985f;
           for (int c = 0; c < 3; ++c) {
             float mean = 0.0f;
-            for (int dy = -1; dy <= 1; ++dy) {
-              for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -reach; dy <= reach; ++dy) {
+              for (int dx = -reach; dx <= reach; ++dx) {
                 mean += at(px.data(), x + dx, y + dy, c);
               }
             }
+            mean /= static_cast<float>((2 * reach + 1) * (2 * reach + 1));
             const float v = at(px.data(), x, y, c);
-            filtered[c] = std::clamp(v + (v - mean / 9.0f) * k, 0.0f, 1.0f);
+            float out = type == 4 ? v + (mean - v) * std::min(1.0f, k) : v + (v - mean) * k;
+            if (type == 1) {
+              out += std::abs(rough);
+            } else if (type == 2) {
+              out -= std::abs(rough);
+            } else if (sparkle) {
+              out += (1.0f - out) * 0.7f;
+            }
+            filtered[c] = std::clamp(out, 0.0f, 1.0f);
           }
         } else if (params.kind == FilterKind::PaletteKnife) {
           const float soft = static_cast<float>(params.art[2]) / 10.0f;

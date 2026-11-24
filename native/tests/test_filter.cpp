@@ -1700,3 +1700,35 @@ TEST(filter_gallery_texturizer_textures_differ) {
     }
   }
 }
+
+TEST(filter_gallery_paint_daubs_brush_types) {
+  const int s = 40;
+  Bytes flat(static_cast<std::size_t>(s) * s * 4);
+  for (std::size_t i = 0; i < flat.size(); i += 4) {
+    flat[i] = flat[i + 1] = flat[i + 2] = 128;
+    flat[i + 3] = 255;
+  }
+  auto run = [&](double type) {
+    Raster r = raster_of(s, s, flat);
+    FilterParams p;
+    p.kind = FilterKind::PaintDaubs;
+    p.art = {8.0, 20.0, type};
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto stats = [&](const Bytes &px) {
+    int lo = 255;
+    int hi = 0;
+    for (std::size_t i = 0; i < px.size(); i += 4) {
+      lo = std::min(lo, int(px[i]));
+      hi = std::max(hi, int(px[i]));
+    }
+    return std::pair{lo, hi};
+  };
+  CHECK(run(0.0) == flat);
+  CHECK(run(3.0) == flat);
+  CHECK(run(4.0) == flat);
+  CHECK(stats(run(1.0)).first >= 128 && stats(run(1.0)).second > 135);
+  CHECK(stats(run(2.0)).second <= 128 && stats(run(2.0)).first < 121);
+  CHECK(stats(run(5.0)).second > 200 && stats(run(5.0)).first == 128);
+}
