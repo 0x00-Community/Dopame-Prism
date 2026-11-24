@@ -12,13 +12,13 @@ export interface ToolPreset {
 
 const KEY = 'dopame.toolPresets'
 
-function brush(size: number, hardness: number, opacity: number, flow: number): Partial<Pick<AppState, ToolKey>> {
-  return { brush: { ...TOOL_DEFAULTS.brush, size, hardness, opacity, flow, angle: 0, roundness: 1, spacing: 0.25 } }
+function brush(size: number, hardness: number, opacity: number, flow: number, airbrush = false): Partial<Pick<AppState, ToolKey>> {
+  return { brush: { ...TOOL_DEFAULTS.brush, size, hardness, opacity, flow, angle: 0, roundness: 1, spacing: 0.25, airbrush } }
 }
 
 export function builtinToolPresets(): readonly ToolPreset[] {
   return [
-    { name: 'Airbrush Soft Round 50 20% Flow', tool: 'brush', settings: brush(50, 0, 1, 0.2) },
+    { name: 'Airbrush Soft Round 50 20% Flow', tool: 'brush', settings: brush(50, 0, 1, 0.2, true) },
     { name: 'Hard Round 9 px', tool: 'brush', settings: brush(9, 1, 1, 1) },
     { name: 'Pencil 1 px', tool: 'pencil', settings: brush(1, 1, 1, 1) },
     { name: 'Soft Eraser 100 px', tool: 'eraser', settings: { eraser: { ...TOOL_DEFAULTS.eraser, size: 100, hardness: 0, opacity: 1, flow: 1 }, eraserMode: 'brush' } },
