@@ -76,7 +76,7 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-const NameEntry<FilterKind> kFilterKindNames[115] = {
+const NameEntry<FilterKind> kFilterKindNames[116] = {
     {"gaussian_blur", FilterKind::GaussianBlur},
     {"unsharp_mask", FilterKind::UnsharpMask},
     {"add_noise", FilterKind::AddNoise},
@@ -192,6 +192,7 @@ const NameEntry<FilterKind> kFilterKindNames[115] = {
     {"shape_blur", FilterKind::ShapeBlur},
     {"extrude", FilterKind::Extrude},
     {"tree", FilterKind::Tree},
+    {"picture_frame", FilterKind::PictureFrame},
 };
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
@@ -314,6 +315,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::Tree) {
     return apply_tree(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::PictureFrame) {
+    return apply_frame(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::Displace || params.kind == FilterKind::ShapeBlur || params.kind == FilterKind::Extrude) {
     return apply_extra(raster, params, pool, selection);

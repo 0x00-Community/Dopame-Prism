@@ -669,6 +669,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
             { label: 'Lens Flare…', run: () => store.set({ dialog: 'lensFlare' }), disabled: !hasDoc },
             { label: 'Lighting Effects…', run: () => store.set({ dialog: 'lightingEffects' }), disabled: !hasDoc },
             { label: 'Fibers…', run: () => store.set({ dialog: 'fibers' }), disabled: !hasDoc },
+            { label: 'Picture Frame…', run: () => store.set({ dialog: 'pictureFrame' }), disabled: !hasDoc },
             { label: 'Tree…', run: () => store.set({ dialog: 'tree' }), disabled: !hasDoc },
           ],
         },

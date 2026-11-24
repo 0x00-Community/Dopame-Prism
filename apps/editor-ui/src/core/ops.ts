@@ -15,6 +15,7 @@ import type {
   LensType,
   LightingSpec,
   TreeSpec,
+  FrameSpec,
   LayerComp,
   RawSetting,
   HdrSetting,
@@ -283,6 +284,7 @@ export interface OpArgs {
     | { readonly kind: 'sharpen_edges' }
     | ({ readonly kind: 'lighting_effects' } & Omit<LightingSpec, 'color' | 'colorize'> & { readonly color: readonly number[]; readonly colorize: readonly number[] })
     | ({ readonly kind: 'tree' } & TreeSpec)
+    | ({ readonly kind: 'picture_frame' } & Omit<FrameSpec, 'color' | 'accent'> & { readonly color: readonly number[]; readonly accent: readonly number[] })
     | { readonly kind: 'ntsc_colors' }
     | { readonly kind: 'de_interlace'; readonly eliminate: 'odd' | 'even'; readonly create: 'duplication' | 'interpolation' }
     | { readonly kind: 'shear'; readonly points: readonly (readonly [number, number])[]; readonly undefined: 'wrap' | 'repeat' }

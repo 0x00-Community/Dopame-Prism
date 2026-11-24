@@ -130,7 +130,20 @@ enum class FilterKind : std::uint8_t {
   Displace,
   ShapeBlur,
   Extrude,
-  Tree
+  Tree,
+  PictureFrame
+};
+
+enum class FrameStyle : std::uint8_t { Bevel, Vine, Flowers, Dots };
+
+struct FrameParams {
+  FrameStyle style = FrameStyle::Vine;
+  std::uint32_t seed = 1;
+  double margin = 4.0;
+  double size = 100.0;
+  double density = 50.0;
+  std::array<std::uint8_t, 3> color{{70, 110, 40}};
+  std::array<std::uint8_t, 3> accent{{230, 90, 120}};
 };
 
 enum class TreeKind : std::uint8_t { Oak, Maple, Birch, Pine, Cherry, Bare };
@@ -232,6 +245,7 @@ struct FilterParams {
   int kernel_area = 0;
   ExtrudeParams extrude;
   TreeParams tree;
+  FrameParams frame;
 };
 
 void lens_flare_value(const FilterParams &params, int width, int height, float px, float py, float *rgb);
@@ -259,7 +273,7 @@ void lighting_value(const LightingParams &light, int width, int height, double p
 
 constexpr double kMaxFilterRadius = 250.0;
 
-extern const NameEntry<FilterKind> kFilterKindNames[115];
+extern const NameEntry<FilterKind> kFilterKindNames[116];
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);

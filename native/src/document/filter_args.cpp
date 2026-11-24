@@ -401,6 +401,20 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   if (p.kind == FilterKind::DustScratches) {
     p.threshold = static_cast<int>(get_int_in(args, "threshold", 0, 255));
   }
+  if (p.kind == FilterKind::PictureFrame) {
+    FrameParams &f = p.frame;
+    static const NameEntry<FrameStyle> kStyles[] = {
+        {"bevel", FrameStyle::Bevel}, {"vine", FrameStyle::Vine}, {"flowers", FrameStyle::Flowers}, {"dots", FrameStyle::Dots}};
+    f.style = get_enum_or(args, "style", kStyles, FrameStyle::Vine, true);
+    f.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
+    f.margin = get_number_in(args, "margin", 0.0, 25.0);
+    f.size = get_number_in(args, "size", 25.0, 300.0);
+    f.density = get_number_in(args, "density", 0.0, 100.0);
+    const Rgba8 c = parse_color(require_field(args, "color"), 3, "color");
+    const Rgba8 a = parse_color(require_field(args, "accent"), 3, "accent");
+    f.color = {c[0], c[1], c[2]};
+    f.accent = {a[0], a[1], a[2]};
+  }
   if (p.kind == FilterKind::Tree) {
     TreeParams &t = p.tree;
     static const NameEntry<TreeKind> kTrees[] = {{"oak", TreeKind::Oak},     {"maple", TreeKind::Maple},
@@ -582,7 +596,7 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Underpainting || p.kind == FilterKind::Texturizer || p.kind == FilterKind::SharpenEdges ||
       p.kind == FilterKind::DeInterlace || p.kind == FilterKind::NtscColors || p.kind == FilterKind::Shear ||
       p.kind == FilterKind::LightingEffects || p.kind == FilterKind::Displace || p.kind == FilterKind::ShapeBlur ||
-      p.kind == FilterKind::Extrude || p.kind == FilterKind::Tree) {
+      p.kind == FilterKind::Extrude || p.kind == FilterKind::Tree || p.kind == FilterKind::PictureFrame) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

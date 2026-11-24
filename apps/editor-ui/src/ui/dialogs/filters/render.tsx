@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useApp, useDoc } from '../../../core/store.ts'
-import type { FilterPreview, LensType, LightingSpec, TreeSpec } from '../../../core/types.ts'
+import type { FilterPreview, FrameSpec, LensType, LightingSpec, TreeSpec } from '../../../core/types.ts'
 import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
@@ -273,6 +273,58 @@ export function TreeDialog() {
       {spec.tree !== 'bare' ? slider('Leaves Size:', 'leaf_size', 25, 300, '%') : null}
       {slider('Branches Height:', 'height', 25, 300, '%')}
       {slider('Branches Thickness:', 'thickness', 25, 400, '%')}
+      <Field label="Arrangement:">
+        <span className="field-static">{spec.seed}</span>
+        <button className="small" onClick={() => set({ seed: 1 + Math.floor(Math.random() * 99999) })}>
+          Randomize
+        </button>
+      </Field>
+    </FilterDialog>
+  )
+}
+
+const FRAMES: readonly { id: FrameSpec['style']; label: string }[] = [
+  { id: 'vine', label: 'Vine' },
+  { id: 'flowers', label: 'Flowers' },
+  { id: 'dots', label: 'Dots' },
+  { id: 'bevel', label: 'Bevel' },
+]
+
+const DEFAULT_FRAME: FrameSpec = { style: 'flowers', seed: 1, margin: 4, size: 100, density: 50, color: [70, 110, 40], accent: [230, 90, 120] }
+
+export function PictureFrameDialog() {
+  const s = useSticky()
+  const [spec, setSpec] = s<FrameSpec>(DEFAULT_FRAME)
+  const [preview, setPreview] = s(true)
+  const filter: FilterPreview = { kind: 'picture_frame', radius: 1, frame: spec }
+  const ok = useWorkerPreview(filter, preview, true, 150)
+  useEnter(ok)
+  useCancel(close)
+  const set = (patch: Partial<FrameSpec>) => setSpec({ ...spec, ...patch })
+  return (
+    <FilterDialog title="Picture Frame" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Frame:">
+        <Dropdown<FrameSpec['style']> value={spec.style} options={FRAMES} width={150} onChange={(style) => set({ style })} />
+      </Field>
+      <Field label={spec.style === 'bevel' ? 'Frame Color:' : 'Vine Color:'}>
+        <ColorField value={spec.color} onChange={(color) => set({ color })} />
+      </Field>
+      {spec.style === 'flowers' || spec.style === 'dots' ? (
+        <Field label={spec.style === 'dots' ? 'Dot Color:' : 'Flower Color:'}>
+          <ColorField value={spec.accent} onChange={(accent) => set({ accent })} />
+        </Field>
+      ) : null}
+      <Field label="Margin:">
+        <Slider value={spec.margin} min={0} max={25} format={(v) => `${v}%`} onChange={(margin) => set({ margin })} width={180} />
+      </Field>
+      <Field label="Size:">
+        <Slider value={spec.size} min={25} max={300} format={(v) => `${v}%`} onChange={(size) => set({ size })} width={180} />
+      </Field>
+      {spec.style !== 'bevel' ? (
+        <Field label="Density:">
+          <Slider value={spec.density} min={0} max={100} format={(v) => `${v}`} onChange={(density) => set({ density })} width={180} />
+        </Field>
+      ) : null}
       <Field label="Arrangement:">
         <span className="field-static">{spec.seed}</span>
         <button className="small" onClick={() => set({ seed: 1 + Math.floor(Math.random() * 99999) })}>

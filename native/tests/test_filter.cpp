@@ -420,7 +420,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "graphic_pen, halftone_pattern, plaster, water_paper, "
                   "conte_crayon, angled_strokes, sprayed_strokes, sumi_e, "
                   "colored_pencil, fresco, rough_pastels, smudge_stick, underpainting, texturizer, lens_blur, "
-                         "sharpen_edges, de_interlace, ntsc_colors, shear, lighting_effects, displace, shape_blur, extrude or tree") !=
+                         "sharpen_edges, de_interlace, ntsc_colors, shear, lighting_effects, displace, shape_blur, extrude, tree or picture_frame") !=
         std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
@@ -1821,4 +1821,38 @@ TEST(filter_tree_draws_a_seeded_tree_from_the_bottom_centre) {
   p.tree.seed = 7;
   apply_filter(sel_raster, p, fpool(), selection.get());
   CHECK_EQ(+sel_raster.pixel(200, 120)[3], 0);
+}
+
+TEST(filter_picture_frame_draws_only_near_the_edges) {
+  auto run = [](FrameStyle style, std::uint32_t seed) {
+    Raster r(300, 200);
+    FilterParams p;
+    p.kind = FilterKind::PictureFrame;
+    p.frame.style = style;
+    p.frame.seed = seed;
+    apply_filter(r, p, fpool());
+    std::vector<std::uint8_t> out(300 * 200 * 4);
+    read_pixels(r, r.canvas(), out.data(), 300 * 4, fpool());
+    return out;
+  };
+  auto alpha = [](const std::vector<std::uint8_t> &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * 300 + x) * 4 + 3]; };
+  const std::vector<std::uint8_t> bevel = run(FrameStyle::Bevel, 1);
+  CHECK_EQ(alpha(bevel, 150, 100), 0);
+  CHECK_EQ(alpha(bevel, 150, 12), 255);
+  CHECK_EQ(alpha(bevel, 150, 2), 0);
+  CHECK(bevel[(12 * 300 + 150) * 4 + 1] > bevel[(187 * 300 + 150) * 4 + 1]);
+  const std::vector<std::uint8_t> vine = run(FrameStyle::Flowers, 3);
+  CHECK(vine == run(FrameStyle::Flowers, 3));
+  CHECK_EQ(alpha(vine, 150, 100), 0);
+  std::size_t edge = 0;
+  for (int y = 0; y < 200; ++y) {
+    for (int x = 0; x < 300; ++x) {
+      const bool border = x < 40 || x >= 260 || y < 40 || y >= 160;
+      if (alpha(vine, x, y) > 0) {
+        CHECK(border);
+        edge += border;
+      }
+    }
+  }
+  CHECK(edge > 1000);
 }

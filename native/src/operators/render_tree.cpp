@@ -201,6 +201,119 @@ struct Grower {
 
 }
 
+struct PerimeterPoint {
+  double x;
+  double y;
+  double nx;
+  double ny;
+};
+
+PerimeterPoint perimeter_at(double x0, double y0, double x1, double y1, double d) {
+  const double w = x1 - x0;
+  const double h = y1 - y0;
+  const double total = 2 * (w + h);
+  d = std::fmod(std::fmod(d, total) + total, total);
+  if (d < w) {
+    return {x0 + d, y0, 0, -1};
+  }
+  d -= w;
+  if (d < h) {
+    return {x1, y0 + d, 1, 0};
+  }
+  d -= h;
+  if (d < w) {
+    return {x1 - d, y1, 0, 1};
+  }
+  d -= w;
+  return {x0, y1 - d, -1, 0};
+}
+
+std::array<double, 3> unit_rgb(const std::array<std::uint8_t, 3> &c, double k = 1.0) {
+  return {clamp01(c[0] / 255.0 * k), clamp01(c[1] / 255.0 * k), clamp01(c[2] / 255.0 * k)};
+}
+
+void draw_bevel(Canvas &cv, const FrameParams &f, double m, double s) {
+  const double bw = s * 2.5;
+  const std::array<double, 3> base = unit_rgb(f.color);
+  for (int y = 0; y < cv.h; ++y) {
+    for (int x = 0; x < cv.w; ++x) {
+      const double px = x + 0.5;
+      const double py = y + 0.5;
+      const double d[4] = {py - m, (cv.w - m) - px, (cv.h - m) - py, px - m};
+      int side = 0;
+      for (int i = 1; i < 4; ++i) {
+        if (d[i] < d[side]) {
+          side = i;
+        }
+      }
+      const double inside = d[side];
+      const double cover = clamp01(inside + 0.5) * clamp01(bw - inside + 0.5);
+      if (cover <= 0.0) {
+        continue;
+      }
+      const double u = std::clamp(inside / bw, 0.0, 1.0);
+      const double lit = side == 0 || side == 3 ? 1.25 : 0.72;
+      const double ridge = 0.85 + 0.3 * std::sin(kPi * u);
+      cv.over(x, y, {clamp01(base[0] * lit * ridge), clamp01(base[1] * lit * ridge), clamp01(base[2] * lit * ridge)}, cover);
+    }
+  }
+}
+
+void draw_vine(Canvas &cv, const FrameParams &f, double m, double s) {
+  Rng rng{f.seed * 2246822519u + 0x85ebca6bu};
+  const double x0 = m + s * 2;
+  const double y0 = m + s * 2;
+  const double x1 = cv.w - m - s * 2;
+  const double y1 = cv.h - m - s * 2;
+  if (x1 <= x0 || y1 <= y0) {
+    return;
+  }
+  const double total = 2 * ((x1 - x0) + (y1 - y0));
+  const double amp = s * 1.1;
+  const double wave = s * 14.0;
+  const double step = std::max(1.0, s * 0.5);
+  const std::array<double, 3> stem = unit_rgb(f.color, 0.8);
+  auto at = [&](double d) {
+    const PerimeterPoint p = perimeter_at(x0, y0, x1, y1, d);
+    const double o = amp * std::sin(2 * kPi * d / wave);
+    return std::array<double, 4>{p.x + p.nx * o, p.y + p.ny * o, p.nx, p.ny};
+  };
+  for (double d = 0; d < total; d += step) {
+    const auto a = at(d);
+    const auto b = at(d + step);
+    branch_shape(cv, a[0], a[1], b[0], b[1], s * 0.32, s * 0.32, stem, 0.6);
+  }
+  const double gap = s * (7.0 - 5.0 * f.density / 100.0);
+  int k = 0;
+  for (double d = gap * 0.5; d < total; d += gap, ++k) {
+    const auto p = at(d);
+    const auto q = at(d + 1.0);
+    const double tangent = std::atan2(q[1] - p[1], q[0] - p[0]);
+    if (f.style == FrameStyle::Dots) {
+      const double r = s * (k % 2 ? 0.55 : 0.9);
+      leaf_shape(cv, p[0], p[1], r, r, 0.0, unit_rgb(f.accent), 1.0);
+      continue;
+    }
+    const double sideways = k % 2 ? 1.0 : -1.0;
+    const double lx = p[0] + p[2] * sideways * s * 1.1;
+    const double ly = p[1] + p[3] * sideways * s * 1.1;
+    const double leaf_angle = tangent + sideways * rng.range(0.5, 1.0);
+    const double shade = rng.range(0.9, 1.2);
+    leaf_shape(cv, lx, ly, s * 1.5, s * 0.6, leaf_angle, unit_rgb(f.color, shade), 1.0);
+    if (f.style == FrameStyle::Flowers && k % 3 == 0) {
+      const double fx = p[0] - p[2] * sideways * s * 0.9;
+      const double fy = p[1] - p[3] * sideways * s * 0.9;
+      const double turn = rng.range(0, 2 * kPi);
+      for (int petal = 0; petal < 5; ++petal) {
+        const double a = turn + petal * 2 * kPi / 5;
+        leaf_shape(cv, fx + std::cos(a) * s * 0.9, fy + std::sin(a) * s * 0.9, s * 0.95, s * 0.6, a,
+                   unit_rgb(f.accent, rng.range(0.9, 1.1)), 1.0);
+      }
+      leaf_shape(cv, fx, fy, s * 0.5, s * 0.5, 0.0, {1.0, 0.85, 0.25}, 1.0);
+    }
+  }
+}
+
 namespace filter_internal {
 
 IRect apply_tree(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
@@ -258,6 +371,36 @@ IRect apply_tree(Raster &raster, const FilterParams &params, ThreadPool &pool, c
         }
       }
     }
+  }
+  const int w = canvas.w;
+  return run_pixel_filter(raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *src, float *filtered) {
+    const float *t = cv.px.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
+    const float ta = t[3];
+    const float sa = unorm8(src[3]);
+    const float a = ta + sa * (1.0f - ta);
+    filtered[3] = a;
+    for (int c = 0; c < 3; ++c) {
+      filtered[c] = a > 0.0f ? (t[c] * ta + unorm8(src[c]) * sa * (1.0f - ta)) / a : 0.0f;
+    }
+  });
+}
+
+IRect apply_frame(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect region = tree_region(raster, selection);
+  if (region.empty()) {
+    return {};
+  }
+  const Raster source = raster;
+  const IRect canvas = raster.canvas();
+  const FrameParams &f = params.frame;
+  Canvas cv{canvas.w, canvas.h, std::vector<float>(static_cast<std::size_t>(canvas.w) * static_cast<std::size_t>(canvas.h) * 4, 0.0f)};
+  const double unit = std::min(canvas.w, canvas.h);
+  const double m = unit * f.margin / 100.0;
+  const double s = std::max(1.0, unit * 0.012 * f.size / 100.0);
+  if (f.style == FrameStyle::Bevel) {
+    draw_bevel(cv, f, m, s);
+  } else {
+    draw_vine(cv, f, m, s);
   }
   const int w = canvas.w;
   return run_pixel_filter(raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *src, float *filtered) {
