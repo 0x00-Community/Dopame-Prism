@@ -23,6 +23,7 @@ import { FitImageDialog } from './fitImage.tsx'
 import { ExportAsDialog } from './exportAs.tsx'
 import { SaveCopyDialog } from './saveCopy.tsx'
 import { ColorSettingsDialog } from './colorSettings.tsx'
+import { SearchDialog } from './search.tsx'
 import { NewToolPresetDialog } from '../ToolPresets.tsx'
 import { DuotoneDialog } from './duotone.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
@@ -209,6 +210,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   exportAs: ExportAsDialog,
   saveCopy: SaveCopyDialog,
   colorSettings: ColorSettingsDialog,
+  search: SearchDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,

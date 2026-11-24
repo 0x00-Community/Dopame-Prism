@@ -335,6 +335,7 @@ export interface AppState {
     | 'exportAs'
     | 'saveCopy'
     | 'colorSettings'
+    | 'search'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'
