@@ -1282,11 +1282,9 @@ input {
 }
 
 .field-static {
-  padding: 2px 8px;
-  border: 1px solid #4a4a4a;
-  border-radius: 3px;
-  background: var(--input);
-  color: var(--text-strong);
+  padding: 2px 0;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 .field-static.disabled {
@@ -1735,13 +1733,45 @@ button.small {
   z-index: 1;
 }
 
+.field-control {
+  display: contents;
+}
+
 .dialog-body.adjust .field-label {
   min-width: 118px;
   text-align: right;
 }
 
-.dialog-body.adjust > .slider-wrap {
-  margin-left: 126px;
+.dialog-body.adjust {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 8px;
+  align-items: center;
+  align-content: start;
+}
+
+.dialog-body.adjust > * {
+  grid-column: 2;
+}
+
+.dialog-body.adjust > .field {
+  display: contents;
+}
+
+.dialog .dialog-body.adjust > .field > .field-label {
+  grid-column: 1;
+  width: auto;
+  min-width: 0;
+  justify-self: end;
+}
+
+.dialog-body.adjust > .field > .field-control {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .field-unit {
@@ -2550,11 +2580,10 @@ button.small {
   min-width: 28px;
 }
 
-/* Loose checkboxes and group headings in a settings column line up with the controls. */
-.dialog-body.column.adjust > .check,
-.dialog-body.column.adjust > .muted {
-  margin-left: 126px;
+.dialog .slider-wrap.bare {
+  padding-right: calc(6px + 48px + 6px + 28px);
 }
+
 
 /* Setting rows in panels (Properties): the slider fills the row after the label. */
 .panel .field {

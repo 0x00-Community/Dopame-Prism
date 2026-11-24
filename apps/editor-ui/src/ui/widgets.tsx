@@ -214,7 +214,7 @@ export function Slider({
     onCommit?.(v)
   }
   return (
-    <div className="slider-wrap" style={{ width }}>
+    <div className={number === null && !unit ? 'slider-wrap bare' : 'slider-wrap'} style={{ width }}>
       <div
         className="slider"
         ref={track}
@@ -391,7 +391,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
         >
           {label}
         </span>
-        {children}
+        <span className="field-control">{children}</span>
       </div>
     </ScrubContext.Provider>
   )
