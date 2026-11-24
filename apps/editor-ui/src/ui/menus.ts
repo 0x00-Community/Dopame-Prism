@@ -362,6 +362,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
             'separator',
             { label: 'Box Blur…', run: () => store.set({ dialog: 'boxBlur' }), disabled: !hasDoc },
             { label: 'Gaussian Blur…', run: () => store.set({ dialog: 'gaussianBlur' }), disabled: !hasDoc },
+            { label: 'Lens Blur…', run: () => store.set({ dialog: 'lensBlur' }), disabled: !hasDoc },
             { label: 'Motion Blur…', run: () => store.set({ dialog: 'motionBlur' }), disabled: !hasDoc },
             { label: 'Radial Blur…', run: () => store.set({ dialog: 'radialBlur' }), disabled: !hasDoc },
             { label: 'Smart Blur…', run: () => store.set({ dialog: 'smartBlur' }), disabled: !hasDoc },

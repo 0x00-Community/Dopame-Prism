@@ -419,7 +419,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "paint_daubs, palette_knife, sponge, neon_glow, "
                   "graphic_pen, halftone_pattern, plaster, water_paper, "
                   "conte_crayon, angled_strokes, sprayed_strokes, sumi_e, "
-                  "colored_pencil, fresco, rough_pastels, smudge_stick, underpainting or texturizer") !=
+                  "colored_pencil, fresco, rough_pastels, smudge_stick, underpainting, texturizer or lens_blur") !=
         std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
@@ -1731,4 +1731,49 @@ TEST(filter_gallery_paint_daubs_brush_types) {
   CHECK(stats(run(1.0)).first >= 128 && stats(run(1.0)).second > 135);
   CHECK(stats(run(2.0)).second <= 128 && stats(run(2.0)).first < 121);
   CHECK(stats(run(5.0)).second > 200 && stats(run(5.0)).first == 128);
+}
+
+TEST(filter_lens_blur_iris_depth_and_specular) {
+  const int s = 48;
+  Bytes dot(static_cast<std::size_t>(s) * s * 4, 0);
+  for (std::size_t i = 0; i < dot.size(); i += 4) {
+    dot[i + 3] = 255;
+  }
+  const std::size_t c = (24 * static_cast<std::size_t>(s) + 24) * 4;
+  dot[c] = dot[c + 1] = dot[c + 2] = 255;
+  auto run = [&](const Bytes &src, std::array<double, 9> lens, int depth) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = FilterKind::LensBlur;
+    p.lens_blur = lens;
+    p.lens_depth = depth;
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
+  CHECK(run(dot, {0, 6, 0, 0, 0, 255, 0, 0, 0}, 0) == dot);
+  const Bytes round = run(dot, {6, 6, 100, 0, 0, 255, 0, 0, 0}, 0);
+  CHECK(at(round, 24, 24) > 0 && at(round, 24, 24) < 20);
+  CHECK(at(round, 29, 24) == at(round, 24, 29));
+  CHECK(at(round, 29, 24) == at(round, 24, 19));
+  CHECK_EQ(at(round, 31, 24), 0);
+  const Bytes hex = run(dot, {6, 6, 0, 0, 0, 255, 0, 0, 0}, 0);
+  int lit_round = 0;
+  int lit_hex = 0;
+  for (std::size_t i = 0; i < hex.size(); i += 4) {
+    lit_round += round[i] > 0;
+    lit_hex += hex[i] > 0;
+  }
+  CHECK(lit_hex < lit_round);
+  const Bytes bright = run(dot, {6, 6, 100, 0, 100, 200, 0, 0, 0}, 0);
+  CHECK(at(bright, 24, 24) > at(round, 24, 24) * 3);
+  Bytes half = dot;
+  for (int y = 0; y < s; ++y) {
+    for (int x = 0; x < s / 2; ++x) {
+      half[(static_cast<std::size_t>(y) * s + x) * 4 + 3] = 0;
+    }
+  }
+  half[c + 3] = 255;
+  const Bytes focused = run(half, {10, 6, 100, 0, 0, 255, 0, 255, 0}, 1);
+  CHECK_EQ(at(focused, 24, 24), 255);
 }

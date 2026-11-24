@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -119,7 +120,8 @@ enum class FilterKind : std::uint8_t {
   RoughPastels,
   SmudgeStick,
   Underpainting,
-  Texturizer
+  Texturizer,
+  LensBlur
 };
 
 struct FilterParams {
@@ -159,6 +161,9 @@ struct FilterParams {
   std::array<double, 3> art{4.0, 4.0, 2.0};
   std::array<double, 5> radial{10.0, 0.0, 1.0, 0.5, 0.5};
   int mezzotint = 0;
+  std::array<double, 9> lens_blur{15.0, 6.0, 0.0, 0.0, 0.0, 255.0, 0.0, 0.0, 0.0};
+  int lens_depth = 0;
+  std::shared_ptr<const std::vector<std::uint8_t>> depth_map;
   std::array<double, 3> smart_blur{25.0, 2.0, 0.0};
   int lut_size = 0;
   std::vector<float> lut;
@@ -185,7 +190,7 @@ float noise_offset(const FilterParams &params, int x, int y, int c);
 
 constexpr double kMaxFilterRadius = 250.0;
 
-extern const NameEntry<FilterKind> kFilterKindNames[105];
+extern const NameEntry<FilterKind> kFilterKindNames[106];
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);

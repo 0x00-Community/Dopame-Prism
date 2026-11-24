@@ -152,6 +152,21 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   facet: () => ({ kind: 'facet' }),
   fragment: () => ({ kind: 'fragment' }),
   mezzotint: (f) => ({ kind: 'mezzotint', type: f.mezzotint ?? 'fine_dots', seed: f.seed ?? 0 }),
+  lens_blur: (f) => {
+    const l = f.lensBlur ?? {
+      depth: 'none',
+      focal: 0,
+      invert: false,
+      blades: 6,
+      radius: 15,
+      curvature: 0,
+      rotation: 0,
+      brightness: 0,
+      threshold: 255,
+      noise: 0,
+    }
+    return { kind: 'lens_blur', ...l }
+  },
   radial_blur: (f) => {
     const r = f.radial ?? { amount: 10, method: 'spin', quality: 'good', x: 0.5, y: 0.5 }
     return { kind: 'radial_blur', amount: r.amount, method: r.method, quality: r.quality, center_x: r.x, center_y: r.y }

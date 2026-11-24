@@ -10,7 +10,7 @@ import { GradientEditorDialog } from './gradientEditor.tsx'
 import { ApplyImageDialog } from './applyImage.tsx'
 import { DefringeDialog } from './defringe.tsx'
 import { FilterGalleryDialog } from './filters/gallery.tsx'
-import { RadialBlurDialog, SmartBlurDialog } from './filters/blur.tsx'
+import { LensBlurDialog, RadialBlurDialog, SmartBlurDialog } from './filters/blur.tsx'
 import { MezzotintDialog } from './filters/pixelate.tsx'
 import { MatchColorDialog } from './matchColor.tsx'
 import { FocusAreaDialog } from './focusArea.tsx'
@@ -141,6 +141,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   hdrToning: HdrToningDialog,
   lensCorrection: LensCorrectionDialog,
   radialBlur: RadialBlurDialog,
+  lensBlur: LensBlurDialog,
   focusArea: FocusAreaDialog,
   colorLookup: ColorLookupDialog,
   smartBlur: SmartBlurDialog,

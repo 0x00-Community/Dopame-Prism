@@ -188,6 +188,7 @@ export interface AppState {
     | 'hdrToning'
     | 'lensCorrection'
     | 'radialBlur'
+    | 'lensBlur'
     | 'mezzotint'
     | 'focusArea'
     | 'colorLookup'

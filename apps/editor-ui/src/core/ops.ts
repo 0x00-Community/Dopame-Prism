@@ -17,6 +17,7 @@ import type {
   HdrSetting,
   LensSetting,
   MezzotintType,
+  LensBlur,
 } from './types.ts'
 
 type Channel = { readonly channel?: 'pixels' | 'mask' | 'alpha'; readonly channel_id?: string }
@@ -312,6 +313,7 @@ export interface OpArgs {
     | { readonly kind: 'facet' }
     | { readonly kind: 'fragment' }
     | { readonly kind: 'mezzotint'; readonly type: MezzotintType; readonly seed: number }
+    | ({ readonly kind: 'lens_blur' } & LensBlur)
     | {
         readonly kind: 'radial_blur'
         readonly amount: number

@@ -1,5 +1,5 @@
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import type { FilterPreview, RadialBlur, SmartBlur } from '../../../core/types.ts'
+import type { FilterPreview, LensBlur, RadialBlur, SmartBlur } from '../../../core/types.ts'
 import { Check, Dropdown, Field, Slider } from '../../widgets.tsx'
 import { useEnter, useCancel, close, Radios } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, useWorkerPreview, RadiusField, FilterDialog } from './shared.tsx'
@@ -244,6 +244,72 @@ export function SmartBlurDialog() {
           onChange={(mode) => setBlur({ ...blur, mode })}
         />
       </Field>
+    </FilterDialog>
+  )
+}
+
+const LENS_DEFAULT: LensBlur = {
+  depth: 'none',
+  focal: 0,
+  invert: false,
+  blades: 6,
+  radius: 15,
+  curvature: 0,
+  rotation: 0,
+  brightness: 0,
+  threshold: 255,
+  noise: 0,
+}
+const IRIS_SHAPES = ['Triangle (3)', 'Square (4)', 'Pentagon (5)', 'Hexagon (6)', 'Heptagon (7)', 'Octagon (8)']
+
+export function LensBlurDialog() {
+  const s = useSticky()
+  const [lens, setLens] = s<LensBlur>(LENS_DEFAULT)
+  const [preview, setPreview] = s(true)
+  const filter: FilterPreview = { kind: 'lens_blur', radius: 1, lensBlur: lens }
+  const ok = useWorkerPreview(filter, preview, true, 300)
+  useEnter(ok)
+  useCancel(close)
+  const set = (patch: Partial<LensBlur>) => setLens({ ...lens, ...patch })
+  const row = (label: string, value: number, min: number, max: number, key: keyof LensBlur) => (
+    <Field label={label}>
+      <Slider value={value} min={min} max={max} format={(v) => `${v}`} onChange={(v) => set({ [key]: v } as Partial<LensBlur>)} width={200} />
+    </Field>
+  )
+  return (
+    <FilterDialog title="Lens Blur" preview={preview} setPreview={setPreview} ok={ok}>
+      <span className="dialog-section">Depth Map</span>
+      <Field label="Source:">
+        <Dropdown<LensBlur['depth']>
+          value={lens.depth}
+          options={[
+            { id: 'none', label: 'None' },
+            { id: 'transparency', label: 'Transparency' },
+            { id: 'mask', label: 'Layer Mask' },
+          ]}
+          width={180}
+          onChange={(depth) => set({ depth })}
+        />
+      </Field>
+      {row('Blur Focal Distance:', lens.focal, 0, 255, 'focal')}
+      <Check label="Invert" checked={lens.invert} onChange={(invert) => set({ invert })} />
+      <span className="dialog-section">Iris</span>
+      <Field label="Shape:">
+        <Dropdown<string>
+          value={String(lens.blades)}
+          options={IRIS_SHAPES.map((label, k) => ({ id: String(k + 3), label }))}
+          width={180}
+          onChange={(v) => set({ blades: Number(v) })}
+        />
+      </Field>
+      {row('Radius:', lens.radius, 0, 100, 'radius')}
+      {row('Blade Curvature:', lens.curvature, 0, 100, 'curvature')}
+      {row('Rotation:', lens.rotation, 0, 360, 'rotation')}
+      <span className="dialog-section">Specular Highlights</span>
+      {row('Brightness:', lens.brightness, 0, 100, 'brightness')}
+      {row('Threshold:', lens.threshold, 0, 255, 'threshold')}
+      <span className="dialog-section">Noise</span>
+      {row('Amount:', lens.noise, 0, 100, 'noise')}
     </FilterDialog>
   )
 }

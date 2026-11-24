@@ -385,6 +385,19 @@ export interface SmartBlur {
   readonly mode: 'normal' | 'edge_only' | 'overlay_edge'
 }
 
+export interface LensBlur {
+  readonly depth: 'none' | 'transparency' | 'mask'
+  readonly focal: number
+  readonly invert: boolean
+  readonly blades: number
+  readonly radius: number
+  readonly curvature: number
+  readonly rotation: number
+  readonly brightness: number
+  readonly threshold: number
+  readonly noise: number
+}
+
 export interface RadialBlur {
   readonly amount: number
   readonly method: 'spin' | 'zoom'
@@ -399,11 +412,12 @@ export interface FilterPreview {
     | 'charcoal' | 'chalk_charcoal' | 'bas_relief' | 'chrome' | 'paint_daubs' | 'palette_knife' | 'sponge' | 'neon_glow'
     | 'graphic_pen' | 'halftone_pattern' | 'plaster' | 'water_paper'
     | 'conte_crayon' | 'angled_strokes' | 'sprayed_strokes' | 'sumi_e'
-    | 'colored_pencil' | 'fresco' | 'rough_pastels' | 'smudge_stick' | 'underpainting' | 'texturizer'
+    | 'colored_pencil' | 'fresco' | 'rough_pastels' | 'smudge_stick' | 'underpainting' | 'texturizer' | 'lens_blur'
   readonly radius: number
   readonly smartBlur?: SmartBlur
   readonly lut?: CubeLut
   readonly radial?: RadialBlur
+  readonly lensBlur?: LensBlur
   readonly mezzotint?: MezzotintType
   readonly raw?: Readonly<Partial<Record<RawSetting, number>>>
   readonly smart?: SmartSharpen

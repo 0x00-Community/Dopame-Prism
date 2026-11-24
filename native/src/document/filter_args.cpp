@@ -188,6 +188,23 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     p.mezzotint = static_cast<int>(it - std::begin(kTypes));
     p.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL)) : 0u;
   }
+  if (p.kind == FilterKind::LensBlur) {
+    static const char *kKeys[8] = {"radius",     "blades",    "curvature", "rotation",
+                                   "brightness", "threshold", "noise",     "focal"};
+    static const double kLo[8] = {0, 3, 0, 0, 0, 0, 0, 0};
+    static const double kHi[8] = {100, 8, 100, 360, 100, 255, 100, 255};
+    for (std::size_t i = 0; i < 8; ++i) {
+      if (has_field(args, kKeys[i])) {
+        p.lens_blur[i] = get_number_in(args, kKeys[i], kLo[i], kHi[i]);
+      }
+    }
+    p.lens_blur[8] = get_bool_or(args, "invert", false) ? 1.0 : 0.0;
+    const std::string depth = get_string_or(args, "depth", "none");
+    if (depth != "none" && depth != "transparency" && depth != "mask") {
+      fail(StatusCode::InvalidArgument, "depth must be none, transparency or mask");
+    }
+    p.lens_depth = depth == "none" ? 0 : depth == "transparency" ? 1 : 2;
+  }
   if (p.kind == FilterKind::RadialBlur) {
     p.radial[0] = has_field(args, "amount") ? get_number_in(args, "amount", 1, 100) : 10.0;
     const std::string method = get_string_or(args, "method", "spin");
@@ -417,19 +434,19 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::HdrToning || p.kind == FilterKind::LensCorrection || p.kind == FilterKind::Cutout ||
       p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges || p.kind == FilterKind::Photocopy ||
       p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines || p.kind == FilterKind::RadialBlur ||
-      p.kind == FilterKind::Facet || p.kind == FilterKind::Fragment || p.kind == FilterKind::Mezzotint ||
-      p.kind == FilterKind::SmartBlur || p.kind == FilterKind::Glass || p.kind == FilterKind::OceanRipple ||
-      p.kind == FilterKind::DiffuseGlow || p.kind == FilterKind::ColorLookup || p.kind == FilterKind::Stamp ||
-      p.kind == FilterKind::TornEdges || p.kind == FilterKind::Reticulation || p.kind == FilterKind::NotePaper ||
-      p.kind == FilterKind::FilmGrain || p.kind == FilterKind::DryBrush || p.kind == FilterKind::PlasticWrap ||
-      p.kind == FilterKind::Watercolor || p.kind == FilterKind::AccentedEdges || p.kind == FilterKind::DarkStrokes ||
-      p.kind == FilterKind::Spatter || p.kind == FilterKind::Crosshatch || p.kind == FilterKind::StainedGlass ||
-      p.kind == FilterKind::Craquelure || p.kind == FilterKind::MosaicTiles || p.kind == FilterKind::Patchwork ||
-      p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal || p.kind == FilterKind::BasRelief ||
-      p.kind == FilterKind::Chrome || p.kind == FilterKind::PaintDaubs || p.kind == FilterKind::PaletteKnife ||
-      p.kind == FilterKind::Sponge || p.kind == FilterKind::NeonGlow || p.kind == FilterKind::GraphicPen ||
-      p.kind == FilterKind::HalftonePattern || p.kind == FilterKind::Plaster || p.kind == FilterKind::WaterPaper ||
-      p.kind == FilterKind::ConteCrayon || p.kind == FilterKind::AngledStrokes ||
+      p.kind == FilterKind::LensBlur || p.kind == FilterKind::Facet || p.kind == FilterKind::Fragment ||
+      p.kind == FilterKind::Mezzotint || p.kind == FilterKind::SmartBlur || p.kind == FilterKind::Glass ||
+      p.kind == FilterKind::OceanRipple || p.kind == FilterKind::DiffuseGlow || p.kind == FilterKind::ColorLookup ||
+      p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges || p.kind == FilterKind::Reticulation ||
+      p.kind == FilterKind::NotePaper || p.kind == FilterKind::FilmGrain || p.kind == FilterKind::DryBrush ||
+      p.kind == FilterKind::PlasticWrap || p.kind == FilterKind::Watercolor || p.kind == FilterKind::AccentedEdges ||
+      p.kind == FilterKind::DarkStrokes || p.kind == FilterKind::Spatter || p.kind == FilterKind::Crosshatch ||
+      p.kind == FilterKind::StainedGlass || p.kind == FilterKind::Craquelure || p.kind == FilterKind::MosaicTiles ||
+      p.kind == FilterKind::Patchwork || p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal ||
+      p.kind == FilterKind::BasRelief || p.kind == FilterKind::Chrome || p.kind == FilterKind::PaintDaubs ||
+      p.kind == FilterKind::PaletteKnife || p.kind == FilterKind::Sponge || p.kind == FilterKind::NeonGlow ||
+      p.kind == FilterKind::GraphicPen || p.kind == FilterKind::HalftonePattern || p.kind == FilterKind::Plaster ||
+      p.kind == FilterKind::WaterPaper || p.kind == FilterKind::ConteCrayon || p.kind == FilterKind::AngledStrokes ||
       p.kind == FilterKind::SprayedStrokes || p.kind == FilterKind::SumiE || p.kind == FilterKind::ColoredPencil ||
       p.kind == FilterKind::Fresco || p.kind == FilterKind::RoughPastels || p.kind == FilterKind::SmudgeStick ||
       p.kind == FilterKind::Underpainting || p.kind == FilterKind::Texturizer) {

@@ -858,8 +858,17 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
     add_smart_filter(c, idx, args);
     return;
   }
-  const FilterParams p = parse_filter(args, canvas_of(c.state), selection_of(c.state));
+  FilterParams p = parse_filter(args, canvas_of(c.state), selection_of(c.state));
   require_paintable(c, idx);
+  if (p.kind == FilterKind::LensBlur && p.lens_depth == 2) {
+    const Layer &target = c.state.layers[idx];
+    if (!target.mask) {
+      fail(StatusCode::InvalidArgument, "the layer has no layer mask to use as the depth map");
+    }
+    auto depth = std::make_shared<std::vector<std::uint8_t>>(static_cast<std::size_t>(c.state.width) * c.state.height);
+    read_layer_mask(*target.mask, canvas_of(c.state), depth->data(), static_cast<std::size_t>(c.state.width), c.pool);
+    p.depth_map = std::move(depth);
+  }
   Layer &layer = c.state.layers[idx];
   const IRect filtered = with_alpha_lock(c, idx, AlphaLock::Mode::Restore,
                                          [&] { return apply_filter(layer.raster, p, c.pool, selection_of(c.state)); });

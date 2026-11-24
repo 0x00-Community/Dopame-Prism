@@ -1151,6 +1151,10 @@ std::vector<FilterCase> filter_cases() {
                  make(FilterKind::RadialBlur, [](FilterParams &p) { p.radial = {60.0, 1.0, 2.0, 0.3, 0.35}; })});
   out.push_back({"mosaic 16", make(FilterKind::Mosaic, [](FilterParams &p) { p.distance = 16; })});
   out.push_back({"facet", make(FilterKind::Facet, none)});
+  out.push_back({"lens_blur r15 hex",
+                 make(FilterKind::LensBlur, [](FilterParams &p) { p.lens_blur = {15, 6, 0, 0, 30, 200, 0, 0, 0}; })});
+  out.push_back({"lens_blur r100 hex",
+                 make(FilterKind::LensBlur, [](FilterParams &p) { p.lens_blur = {100, 6, 0, 0, 30, 200, 0, 0, 0}; })});
   out.push_back(
       {"gallery crosshatch 50", make(FilterKind::Crosshatch, [](FilterParams &p) { p.art = {50.0, 20.0, 3.0}; })});
   out.push_back(
