@@ -36,6 +36,14 @@ export interface CloneXf {
   readonly link: boolean
 }
 
+export interface CloneOverlay {
+  readonly show: boolean
+  readonly opacity: number
+  readonly clipped: boolean
+  readonly autoHide: boolean
+  readonly invert: boolean
+}
+
 export const IDENTITY_CLONE_XF: CloneXf = { scaleX: 100, scaleY: 100, angle: 0, link: true }
 
 export interface CloneSlotState {
@@ -253,6 +261,7 @@ export interface AppState {
   readonly cloneSource: { readonly x: number; readonly y: number } | null
   readonly cloneOffset: readonly [number, number] | null
   readonly cloneXf: CloneXf
+  readonly cloneOverlay: CloneOverlay
   readonly cloneSlot: number
   readonly cloneSlots: readonly (CloneSlotState | null)[]
   readonly cloneAligned: boolean
@@ -547,6 +556,7 @@ class Store {
     cloneSource: null,
     cloneOffset: null,
     cloneXf: IDENTITY_CLONE_XF,
+    cloneOverlay: { show: true, opacity: 100, clipped: true, autoHide: true, invert: false },
     cloneSlot: 0,
     cloneSlots: [null, null, null, null, null],
     cloneAligned: true,

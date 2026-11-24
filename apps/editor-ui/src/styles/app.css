@@ -4751,3 +4751,17 @@ input:disabled {
 .flip-v .icon {
   transform: rotate(90deg);
 }
+
+.clone-overlay {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border, #3a3a3a);
+}
+
+.clone-overlay-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

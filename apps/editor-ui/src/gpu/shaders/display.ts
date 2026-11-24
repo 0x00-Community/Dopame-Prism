@@ -29,6 +29,11 @@ struct View {
   selXf: u32,
   vp3: u32,
   checker: vec4<f32>,
+  ovM: vec4<f32>,
+  ovT: vec2<f32>,
+  ovOpacity: f32,
+  ovFlags: u32,
+  ovClip: vec4<f32>,
 }
 
 @group(0) @binding(0) var image: texture_2d<f32>;
@@ -140,6 +145,16 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         color = color * s;
       } else {
         color = mix(vec3<f32>(1.0), color, s);
+      }
+    }
+    if ((V.ovFlags & 1u) != 0u && ((V.ovFlags & 2u) == 0u || length(screen - V.ovClip.xy) <= V.ovClip.z)) {
+      let s = vec2<f32>(V.ovM.x * doc.x + V.ovM.z * doc.y + V.ovT.x, V.ovM.y * doc.x + V.ovM.w * doc.y + V.ovT.y);
+      let at = s / V.scale - V.region.xy;
+      if (all(s >= vec2<f32>(0.0)) && all(s < V.canvas) && all(at >= vec2<f32>(0.0)) && all(at < V.region.zw)) {
+        let o = sampleDoc(s);
+        var oc = toDisplay(o.rgb);
+        if ((V.ovFlags & 4u) != 0u) { oc = vec3<f32>(1.0) - oc; }
+        color = mix(color, oc, V.ovOpacity * o.a);
       }
     }
   }

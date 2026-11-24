@@ -108,7 +108,7 @@ export class DocGpu implements DisplayBackend {
     this.#stampUniform = uniform('stamp', 112)
     this.#compositeUniform = uniform('composite', COMPOSITE_PARAMS.size)
     this.#bakeUniform = uniform('bake', 80)
-    this.#viewUniform = uniform('view', 208)
+    this.#viewUniform = uniform('view', 256)
     this.#colorUniform = uniform('display color', DISPLAY_XF_BYTES)
     device.queue.writeBuffer(this.#colorUniform, 0, displayTransformData(null))
     this.#pages = new PageStreamer({
@@ -1273,10 +1273,17 @@ export class DocGpu implements DisplayBackend {
     this.#updateRegion(view, canvas.width, canvas.height)
     this.#residency()
     this.#encodeComposite(encoder)
-    const data = new ArrayBuffer(208)
+    const data = new ArrayBuffer(256)
     const f = new Float32Array(data)
     const u = new Uint32Array(data)
     const sel = this.#selBounds
+    const ov = view.cloneOverlay
+    if (ov) {
+      f.set(ov.m.slice(0, 6), 52)
+      f[58] = ov.opacity
+      u[59] = 1 | (ov.clip ? 2 : 0) | (ov.invert ? 4 : 0)
+      if (ov.clip) f.set(ov.clip, 60)
+    }
     f.set([view.checker.cell, view.checker.light, view.checker.dark, 1], 48)
     f.set([canvas.width, canvas.height, this.width, this.height, view.panX, view.panY, view.zoom, view.dpr], 0)
     if (sel) f.set([sel.x, sel.y, sel.x + sel.w, sel.y + sel.h], 8)

@@ -5,6 +5,22 @@ import { perf } from '../../core/perf.ts'
 import { store } from '../../core/store.ts'
 import { extraShown } from '../../core/extras.ts'
 import { forward, invert } from '../../tools/affine.ts'
+import { cloneMatrix } from '../../core/cloneSource.ts'
+import type { ViewState } from '../../core/display.ts'
+import type { DocumentSession } from '../../core/session.ts'
+import { screenToDoc } from '../../core/viewXf.ts'
+
+function overlayOf(d: DocumentSession, c: { x: number; y: number } | null, space: boolean, radius: number): ViewState['cloneOverlay'] {
+  const s = store.state
+  const src = s.cloneSource
+  const ov = s.cloneOverlay
+  if ((s.tool !== 'cloneStamp' && s.tool !== 'healing') || !src || !c || space || !ov.show || (ov.autoHide && d.display.stroking)) return null
+  const dpr = actions.viewport.dpr
+  const [x, y] = screenToDoc(d.view, dpr, actions.viewport.width * dpr, actions.viewport.height * dpr, c.x * dpr, c.y * dpr)
+  const offset: readonly [number, number] = s.cloneAligned && s.cloneOffset ? s.cloneOffset : [Math.round(x - src.x), Math.round(y - src.y)]
+  const m = cloneMatrix(src, offset, s.cloneXf) ?? [1, 0, 0, 1, -offset[0], -offset[1]]
+  return { m, opacity: ov.opacity / 100, invert: ov.invert, clip: ov.clipped ? [c.x * dpr, c.y * dpr, radius * d.view.zoom * dpr] : null }
+}
 
 export function useRenderLoop(
   canvasRef: RefObject<HTMLCanvasElement | null>,
@@ -64,6 +80,7 @@ export function useRenderLoop(
         selectionInverse: store.state.transform?.outline ? invert(actions.transformAffine(store.state.transform) ?? forward(store.state.transform)) : null,
         cursor: brushy && c && !spaceDown.current && tipShown ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: tipRadius, ...(store.state.tool !== 'smudge' ? { angle: settings.angle - d.view.rotation, roundness: settings.roundness } : {}) } : null,
         line: guide.current,
+        cloneOverlay: overlayOf(d, c, spaceDown.current, tipShown ? tipRadius : settings.size / 2),
         time: time / 1000,
       })
       perf.sample('frame:cpu', performance.now() - t0)

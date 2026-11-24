@@ -1,6 +1,6 @@
 import { flipClone, resetCloneXf, selectCloneSlot, setCloneOffset, setCloneXf, slotState } from '../core/cloneSource.ts'
-import { useApp } from '../core/store.ts'
-import { Icon, NumberField, Panel } from './widgets.tsx'
+import { store, useApp, type CloneOverlay } from '../core/store.ts'
+import { Check, Icon, NumberField, Panel } from './widgets.tsx'
 
 function SourceButtons() {
   const active = useApp((s) => s.cloneSlot)
@@ -75,6 +75,28 @@ function CloneSourcePage() {
         <button className="icon-button" aria-label="Reset transform" title="Reset transform" onClick={resetCloneXf}>
           <Icon name="undo" size={14} />
         </button>
+      </div>
+      <OverlayOptions />
+    </div>
+  )
+}
+
+function OverlayOptions() {
+  const ov = useApp((s) => s.cloneOverlay)
+  const set = (patch: Partial<CloneOverlay>) => store.set((s) => ({ cloneOverlay: { ...s.cloneOverlay, ...patch } }))
+  return (
+    <div className="clone-overlay">
+      <div className="clone-overlay-row">
+        <Check label="Show Overlay" checked={ov.show} onChange={(show) => set({ show })} />
+        <span className="grow" />
+        <span className="muted">Opacity:</span>
+        <NumberField label="Overlay opacity" value={ov.opacity} min={1} max={100} width={48} disabled={!ov.show} onChange={(opacity) => set({ opacity })} />
+        <span className="muted">%</span>
+      </div>
+      <div className="clone-overlay-row">
+        <Check label="Clipped" checked={ov.clipped} disabled={!ov.show} onChange={(clipped) => set({ clipped })} />
+        <Check label="Auto Hide" checked={ov.autoHide} disabled={!ov.show} onChange={(autoHide) => set({ autoHide })} />
+        <Check label="Invert" checked={ov.invert} disabled={!ov.show} onChange={(invert) => set({ invert })} />
       </div>
     </div>
   )
