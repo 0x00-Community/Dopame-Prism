@@ -9,7 +9,7 @@ export interface Workspace {
   readonly user?: boolean
 }
 
-const NONE: Panels = { color: false, properties: false, layers: false, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false }
+const NONE: Panels = { color: false, properties: false, layers: false, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false, measure: false }
 
 export const ESSENTIALS = 'Essentials'
 

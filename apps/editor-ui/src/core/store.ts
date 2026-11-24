@@ -251,6 +251,7 @@ export interface AppState {
     | 'autoBlend'
     | 'scaleEffects'
     | 'globalLight'
+    | 'measureScale'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'
@@ -359,6 +360,8 @@ export interface AppState {
   readonly rulers: boolean
   readonly showGuides: boolean
   readonly showNotes: boolean
+  readonly measurements: readonly import('./actions/measure.ts').Measurement[]
+  readonly measureScale: import('./actions/measure.ts').MeasureScale
   readonly showCount: boolean
   readonly noteSelected: number | null
   readonly countGroup: number
@@ -442,6 +445,7 @@ export interface AppState {
     readonly brush: boolean
     readonly comps: boolean
     readonly notes: boolean
+    readonly measure: boolean
   }
   readonly tabs: Readonly<Record<string, number>>
   readonly macros: readonly MacroSet[]
@@ -517,6 +521,8 @@ class Store {
     rulers: true,
     showGuides: true,
     showNotes: true,
+    measurements: [],
+    measureScale: { pixels: 1, length: 1, units: 'pixels' },
     showCount: true,
     noteSelected: null,
     countGroup: 0,
@@ -569,7 +575,7 @@ class Store {
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
-    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false },
+    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false, measure: false },
     tabs: {},
     macros: [],
     macroSelection: null,

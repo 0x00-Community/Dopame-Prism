@@ -9,11 +9,12 @@ import { NavigatorPanel } from './NavigatorPanel.tsx'
 import { HistoryPanel } from './panels.tsx'
 import { TypePanel } from './TypePanel.tsx'
 import { NotesPanel } from './NotesPanel.tsx'
+import { MeasurementPanel } from './MeasurementPanel.tsx'
 import { Icon } from './widgets.tsx'
 
-type FloatingKey = 'history' | 'navigator' | 'info' | 'histogram' | 'brush' | 'type' | 'comps' | 'notes'
+type FloatingKey = 'history' | 'navigator' | 'info' | 'histogram' | 'brush' | 'type' | 'comps' | 'notes' | 'measure'
 
-const FLOATING: ReadonlyArray<{ key: FloatingKey; panel: ComponentType }> = [
+const FLOATING: ReadonlyArray<{ key: FloatingKey; panel: ComponentType; wide?: boolean }> = [
   { key: 'history', panel: HistoryPanel },
   { key: 'navigator', panel: NavigatorPanel },
   { key: 'histogram', panel: HistogramPanel },
@@ -22,6 +23,7 @@ const FLOATING: ReadonlyArray<{ key: FloatingKey; panel: ComponentType }> = [
   { key: 'type', panel: TypePanel },
   { key: 'comps', panel: LayerCompsPanel },
   { key: 'notes', panel: NotesPanel },
+  { key: 'measure', panel: MeasurementPanel, wide: true },
 ]
 
 export function floatingPanels(s: AppState, key: string, open: boolean): AppState['panels'] {
@@ -52,7 +54,7 @@ export function FloatingPanel() {
     )
   }
   return (
-    <div ref={box} className="floating-panel" style={at ? { left: at.x, top: at.y } : undefined}>
+    <div ref={box} className={open.wide ? 'floating-panel wide' : 'floating-panel'} style={at ? { left: at.x, top: at.y } : undefined}>
       <div className="floating-panel-grip" onPointerDown={drag}>
         <button className="floating-panel-close" title="Close" aria-label="Close" onClick={close}>
           <Icon name="x" size={10} />

@@ -220,6 +220,18 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         'separator',
         { label: 'Apply Image…', run: () => store.set({ dialog: 'applyImage' }), disabled: !hasDoc },
         { label: 'Calculations…', run: () => store.set({ dialog: 'calculations' }), disabled: !hasDoc || !!store.doc?.quickMask },
+        'separator',
+        {
+          label: 'Analysis',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Set Measurement Scale…', run: () => store.set({ dialog: 'measureScale' }) },
+            { label: 'Record Measurements', keys: '⇧⌘M', run: actions.recordMeasurements },
+            'separator',
+            { label: 'Ruler Tool', run: () => actions.setTool('ruler') },
+            { label: 'Count Tool', run: () => actions.setTool('count') },
+          ],
+        },
         { label: 'Image Size…', keys: '⌥⌘I', run: () => store.set({ dialog: 'imageSize' }), disabled: !hasDoc },
         { label: 'Canvas Size…', keys: '⌥⌘C', run: () => store.set({ dialog: 'canvasSize' }), disabled: !hasDoc },
         {

@@ -4442,3 +4442,50 @@ input:disabled {
 .effect-row.off .layer-name {
   opacity: 0.45;
 }
+
+.floating-panel.wide {
+  max-width: min(860px, calc(100vw - 360px));
+}
+
+.measure-page {
+  display: flex;
+  flex-direction: column;
+  width: min(820px, calc(100vw - 380px));
+  min-width: 0;
+}
+
+.measure-table {
+  max-height: 220px;
+  overflow: auto;
+  font-size: 11px;
+}
+
+.measure-row {
+  display: grid;
+  grid-template-columns: 100px 140px 90px 80px 150px repeat(8, 70px);
+  gap: 0 8px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+.measure-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.measure-row.head {
+  position: sticky;
+  top: 0;
+  background: var(--panel, #323232);
+  color: var(--muted, #a0a0a0);
+  border-bottom: 1px solid #3f3f3f;
+}
+
+.measure-row.picked {
+  background: #2f80ed40;
+}
+
+.measure-footer {
+  align-items: center;
+  gap: 6px;
+}

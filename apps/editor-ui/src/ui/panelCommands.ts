@@ -26,6 +26,7 @@ export const PANEL_ITEMS: readonly PanelItem[] = [
   { label: 'Info', panel: 'info', tab: 'info', index: 0, keys: 'F8' },
   { label: 'Layer Comps', panel: 'comps', tab: 'comps', index: 0 },
   { label: 'Layers', panel: 'layers', tab: 'layers', index: 0, keys: 'F7' },
+  { label: 'Measurement Log', panel: 'measure', tab: 'measure', index: 0 },
   { label: 'Navigator', panel: 'navigator', tab: 'navigator', index: 0 },
   { label: 'Notes', panel: 'notes', tab: 'notes', index: 0 },
   { label: 'Paragraph', panel: 'type', tab: 'type', index: 1 },
