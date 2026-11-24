@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { store, useDoc } from '../../core/store.ts'
 import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
@@ -15,7 +15,18 @@ const SHAPE_ICONS = { ellipse: 'ellipseShape', rounded_rect: 'roundRectShape', r
 function AdjustmentProperties({ layer }: { layer: LayerNode }) {
   const committed = adjustmentOf(layer)!
   const [adj, setAdj] = useState<Adjustment>(committed)
+  const [bins, setBins] = useState<Uint32Array | null>(null)
   const doc = useDoc()
+  const committedKey = JSON.stringify(committed)
+  useEffect(() => setAdj(committed), [committedKey])
+  useEffect(() => {
+    if (!doc) return
+    let live = true
+    void doc.histogram().then((h) => live && setBins(Uint32Array.from(h.l)))
+    return () => {
+      live = false
+    }
+  }, [doc, layer.id])
   const preview = (next: Adjustment) => {
     setAdj(next)
     doc?.previewAdjustment(layer.id, next)
@@ -26,7 +37,7 @@ function AdjustmentProperties({ layer }: { layer: LayerNode }) {
         <Icon name="adjust" size={14} /> {ADJUST_LABELS[adj.kind]}
       </div>
       <div className="column adjust">
-        <AdjustControls adj={adj} onChange={preview} onCommit={(next) => actions.commitAdjustment(layer.id, next)} bins={null} width={170} />
+        <AdjustControls adj={adj} onChange={preview} onCommit={(next) => actions.commitAdjustment(layer.id, next)} bins={bins} width={170} />
       </div>
       <div className="props-actions">
         <button title="Reset to adjustment defaults" onPointerUp={() => actions.commitAdjustment(layer.id, defaultAdjustment(adj.kind))}>
@@ -273,7 +284,7 @@ export function PropertiesPanel() {
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
   }
   if (doc && layer?.kind === 'adjustment') {
-    const page = <AdjustmentProperties key={`${layer.id}:${JSON.stringify(layer.adjustment)}`} layer={layer} />
+    const page = <AdjustmentProperties key={layer.id} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
   }
   const box = layer ? contentBounds(layer) : { x: 0, y: 0, w: 0, h: 0 }

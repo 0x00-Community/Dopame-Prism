@@ -489,7 +489,11 @@ export function menus(): Array<[string, MenuEntry[]]> {
       'Window',
       [
         { label: 'Brush Settings', keys: 'F5', check: s.panels.brush, run: () => store.set({ panels: stripPanels(s, 'brush', !s.panels.brush) }) },
-        { label: 'Character', check: s.panels.type && (s.tabs.type ?? 0) === 0, run: () => store.set({ panels: stripPanels(s, 'type', !(s.panels.type && (s.tabs.type ?? 0) === 0)), tabs: { ...s.tabs, type: 0 } }) },
+        {
+          label: 'Character',
+          check: s.panels.type && (s.tabs.type ?? 0) === 0,
+          run: () => store.set({ panels: stripPanels(s, 'type', !(s.panels.type && (s.tabs.type ?? 0) === 0)), tabs: { ...s.tabs, type: 0 } }),
+        },
         { label: 'Color', check: s.panels.color, run: () => store.set({ panels: { ...s.panels, color: !s.panels.color } }) },
         { label: 'Properties', check: s.panels.properties, run: () => store.set({ panels: { ...s.panels, properties: !s.panels.properties } }) },
         { label: 'Layer Comps', check: s.panels.comps, run: () => store.set({ panels: stripPanels(s, 'comps', !s.panels.comps) }) },
@@ -497,7 +501,11 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'History', check: s.panels.history, run: () => store.set({ panels: stripPanels(s, 'history', !s.panels.history) }) },
         { label: 'Histogram', check: s.panels.histogram, run: () => store.set({ panels: stripPanels(s, 'histogram', !s.panels.histogram) }) },
         { label: 'Info', keys: 'F8', check: s.panels.info, run: () => store.set({ panels: stripPanels(s, 'info', !s.panels.info) }) },
-        { label: 'Paragraph', check: s.panels.type && s.tabs.type === 1, run: () => store.set({ panels: stripPanels(s, 'type', !(s.panels.type && s.tabs.type === 1)), tabs: { ...s.tabs, type: 1 } }) },
+        {
+          label: 'Paragraph',
+          check: s.panels.type && s.tabs.type === 1,
+          run: () => store.set({ panels: stripPanels(s, 'type', !(s.panels.type && s.tabs.type === 1)), tabs: { ...s.tabs, type: 1 } }),
+        },
         { label: 'Navigator', check: s.panels.navigator, run: () => store.set({ panels: stripPanels(s, 'navigator', !s.panels.navigator) }) },
       ],
     ],

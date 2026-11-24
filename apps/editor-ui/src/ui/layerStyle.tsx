@@ -136,7 +136,10 @@ export function LayerStyleDialog() {
   useCancel(cancel)
   if (!layer) return null
   const set = <K extends keyof LayerStyleSpec>(key: K, patch: Partial<LayerStyleSpec[K]>) => update({ ...style, [key]: { ...style[key], ...patch } })
-  const select = (p: StylePage) => store.set({ stylePage: p })
+  const select = (p: StylePage) => {
+    store.set({ stylePage: p })
+    if (p !== 'blending' && !style[p].enabled) set(p, { enabled: true })
+  }
   const s = style
   return (
     <div className="dialog-backdrop">
