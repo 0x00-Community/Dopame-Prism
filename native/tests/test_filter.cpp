@@ -1676,3 +1676,27 @@ TEST(filter_gallery_light_and_spray_directions) {
   CHECK(at(along, 20, 1) < 60 && at(along, 20, 5) > 190);
   CHECK(std::abs(at(across, 20, 1) - at(across, 20, 5)) < 60);
 }
+
+TEST(filter_gallery_texturizer_textures_differ) {
+  const int s = 48;
+  Bytes flat(static_cast<std::size_t>(s) * s * 4);
+  for (std::size_t i = 0; i < flat.size(); i += 4) {
+    flat[i] = flat[i + 1] = flat[i + 2] = 128;
+    flat[i + 3] = 255;
+  }
+  std::vector<Bytes> outs;
+  for (double texture : {0.0, 1.0, 2.0, 3.0}) {
+    Raster r = raster_of(s, s, flat);
+    FilterParams p;
+    p.kind = FilterKind::Texturizer;
+    p.art = {100.0, 50.0, texture};
+    apply_filter(r, p, fpool());
+    outs.push_back(pixels_of(r));
+    CHECK(outs.back() != flat);
+  }
+  for (std::size_t a = 0; a < outs.size(); ++a) {
+    for (std::size_t b = a + 1; b < outs.size(); ++b) {
+      CHECK(outs[a] != outs[b]);
+    }
+  }
+}

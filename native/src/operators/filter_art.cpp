@@ -766,12 +766,31 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                    params.kind == FilterKind::Underpainting || params.kind == FilterKind::Texturizer) {
           const float lum =
               0.299f * at(px.data(), x, y, 0) + 0.587f * at(px.data(), x, y, 1) + 0.114f * at(px.data(), x, y, 2);
-          const auto weave = [](float scale, int ax, int ay) {
-            const float period = 6.0f * scale;
+          const int texture =
+              params.kind == FilterKind::Texturizer ? std::clamp(static_cast<int>(params.art[2]), 0, 3) : 2;
+          const auto weave = [&](float scale, int ax, int ay) {
+            const float fx = static_cast<float>(ax);
+            const float fy = static_cast<float>(ay);
+            if (texture == 0) {
+              const float row = 8.0f * scale;
+              const int course = static_cast<int>(std::floor(fy / row));
+              const float shift = course % 2 ? 8.0f * scale : 0.0f;
+              const float bx = std::fmod(fx + shift, 16.0f * scale);
+              const float by = fy - static_cast<float>(course) * row;
+              const float mortar = std::min({bx, 16.0f * scale - bx, by, row - by});
+              return std::clamp(mortar / 1.5f, 0.0f, 1.0f) * 1.6f - 0.8f +
+                     (unit_hash(193u, ax / 2, ay / 2, 0, 0u) - 0.5f) * 0.3f;
+            }
+            if (texture == 3) {
+              return (value_noise(197u, fx / (3.0f * scale), fy / (3.0f * scale)) * 0.6f +
+                      value_noise(199u, fx / (1.2f * scale), fy / (1.2f * scale)) * 0.4f - 0.5f) *
+                     2.0f;
+            }
+            const float period = (texture == 1 ? 4.0f : 6.0f) * scale;
             const int cell = std::max(1, static_cast<int>(2.0f * scale));
-            return std::sin(6.2831853f * static_cast<float>(ax) / period) *
-                       std::sin(6.2831853f * static_cast<float>(ay) / period) +
-                   (unit_hash(191u, ax / cell, ay / cell, 0, 0u) - 0.5f) * 0.6f;
+            const float rough = texture == 1 ? 1.2f : 0.6f;
+            return std::sin(6.2831853f * fx / period) * std::sin(6.2831853f * fy / period) +
+                   (unit_hash(191u, ax / cell, ay / cell, 0, 0u) - 0.5f) * rough;
           };
           const auto relief = [&](float scale) {
             return (weave(scale, x - 1, y - 1) - weave(scale, x + 1, y + 1)) * 0.5f;

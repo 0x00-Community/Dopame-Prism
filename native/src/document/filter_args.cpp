@@ -144,7 +144,7 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
          {10, 20, 10},
          {2, 0, 10}},
         {FilterKind::Underpainting, {"brush_size", "texture_coverage", "relief"}, {0, 0, 0}, {40, 40, 50}, {6, 16, 4}},
-        {FilterKind::Texturizer, {"scaling", "relief", "unused"}, {50, 0, 0}, {200, 50, 0}, {100, 4, 0}},
+        {FilterKind::Texturizer, {"scaling", "relief", "texture"}, {50, 0, 0}, {200, 50, 3}, {100, 4, 2}},
     };
     for (const Spec &spec : kSpecs) {
       if (spec.kind != p.kind) {

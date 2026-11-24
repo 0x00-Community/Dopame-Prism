@@ -138,7 +138,7 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   rough_pastels: (f) => ({ kind: 'rough_pastels', stroke_length: f.art?.[0] ?? 6, stroke_detail: f.art?.[1] ?? 4, relief: f.art?.[2] ?? 20 }),
   smudge_stick: (f) => ({ kind: 'smudge_stick', stroke_length: f.art?.[0] ?? 2, highlight_area: f.art?.[1] ?? 0, intensity: f.art?.[2] ?? 10 }),
   underpainting: (f) => ({ kind: 'underpainting', brush_size: f.art?.[0] ?? 6, texture_coverage: f.art?.[1] ?? 16, relief: f.art?.[2] ?? 4 }),
-  texturizer: (f) => ({ kind: 'texturizer', scaling: f.art?.[0] ?? 100, relief: f.art?.[1] ?? 4 }),
+  texturizer: (f) => ({ kind: 'texturizer', scaling: f.art?.[0] ?? 100, relief: f.art?.[1] ?? 4, texture: f.art?.[2] ?? 2 }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
   smart_blur: (f) => {
     const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }

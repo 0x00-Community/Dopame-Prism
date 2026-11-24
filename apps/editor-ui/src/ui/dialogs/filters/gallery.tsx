@@ -587,8 +587,9 @@ const EFFECTS: readonly EffectDef[] = [
     rows: [
       { label: 'Scaling', min: 50, max: 200 },
       { label: 'Relief', min: 0, max: 50 },
+      { label: 'Texture', min: 0, max: 3, options: ['Brick', 'Burlap', 'Canvas', 'Sandstone'] },
     ],
-    defaults: [100, 4, 0],
+    defaults: [100, 4, 2],
   },
   {
     id: 'glowing_edges',
@@ -653,7 +654,7 @@ export function FilterGalleryDialog() {
     rough_pastels: [6, 4, 20],
     smudge_stick: [2, 0, 10],
     underpainting: [6, 16, 4],
-    texturizer: [100, 4, 0],
+    texturizer: [100, 4, 2],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
