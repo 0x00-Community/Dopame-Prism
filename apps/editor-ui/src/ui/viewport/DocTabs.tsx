@@ -1,0 +1,81 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import * as actions from '../../core/actions.ts'
+import { profileMark } from '../../core/colorProfile.ts'
+import { store, useApp, type AppState } from '../../core/store.ts'
+import { Popover } from '../popover.tsx'
+import { Icon } from '../widgets.tsx'
+
+const MIN_TAB = 96
+const MORE = 28
+
+type Doc = AppState['docs'][number]
+
+function title(d: Doc): string {
+  const mode = d.quickMask ? 'Quick Mask/8' : d.maskTarget ? 'Layer Mask/8' : `RGB/8${profileMark(d.snapshot.color?.profile)}`
+  return `${d.snapshot.name} @ ${Math.round(d.view.zoom * 100)}% (${d.activeLayer?.name ?? '—'}, ${mode})`
+}
+
+export function DocTabs({ active }: { active: string | undefined }) {
+  const docs = useApp((s) => s.docs)
+  const bar = useRef<HTMLDivElement>(null)
+  const more = useRef<HTMLButtonElement>(null)
+  const [fit, setFit] = useState(Infinity)
+  const [open, setOpen] = useState(false)
+  useLayoutEffect(() => {
+    const el = bar.current
+    if (!el) return
+    const update = () => setFit(Math.max(1, Math.floor((el.clientWidth - MORE) / MIN_TAB)))
+    const watch = new ResizeObserver(update)
+    watch.observe(el)
+    update()
+    return () => watch.disconnect()
+  }, [])
+  let shown = docs
+  if (docs.length * MIN_TAB > (bar.current?.clientWidth ?? Infinity)) {
+    shown = docs.slice(0, fit)
+    const current = docs.find((d) => d.id === active)
+    if (current && !shown.includes(current)) shown = [...shown.slice(0, fit - 1), current]
+  }
+  const hidden = docs.filter((d) => !shown.includes(d))
+  return (
+    <div className="doc-tabs" ref={bar}>
+      {shown.map((d) => (
+        <div key={d.id} className={d.id === active ? 'doc-tab active' : 'doc-tab'} title={title(d)} onPointerDown={() => store.set({ activeDoc: d.id })}>
+          <span className="doc-tab-title">{title(d)}</span>
+          <span
+            className="doc-tab-close"
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              actions.closeDocument(d.id)
+            }}
+          >
+            <Icon name="x" size={12} />
+          </span>
+        </div>
+      ))}
+      {hidden.length ? (
+        <button ref={more} className="doc-tabs-more" title={`${hidden.length} more documents`} onPointerDown={() => setOpen(!open)}>
+          <Icon name="chevronRight" size={12} />
+          <Icon name="chevronRight" size={12} />
+        </button>
+      ) : null}
+      {open && hidden.length ? (
+        <Popover anchor={more} align="end" onClose={() => setOpen(false)} className="menu-list">
+          {hidden.map((d) => (
+            <div
+              key={d.id}
+              className="menu-item"
+              onPointerUp={() => {
+                setOpen(false)
+                store.set({ activeDoc: d.id })
+              }}
+            >
+              <span className="menu-check" />
+              <span className="menu-label">{title(d)}</span>
+            </div>
+          ))}
+        </Popover>
+      ) : null}
+    </div>
+  )
+}

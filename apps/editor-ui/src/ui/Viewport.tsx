@@ -1,4 +1,3 @@
-import { profileMark } from '../core/colorProfile.ts'
 import { setPointer } from '../core/pointer.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
@@ -21,6 +20,7 @@ import { CURSORS, InputMeter, toDoc, type Gesture } from './viewport/input.ts'
 import { PerfReadout } from './viewport/PerfReadout.tsx'
 import { StartScreen } from './viewport/StartScreen.tsx'
 import { ZoomField } from './viewport/ZoomField.tsx'
+import { DocTabs } from './viewport/DocTabs.tsx'
 import { useRenderLoop } from './viewport/renderLoop.ts'
 import { begin } from './viewport/gestures/index.ts'
 import { trackMagnetic } from './viewport/gestures/select.ts'
@@ -148,24 +148,7 @@ export function Viewport() {
 
   return (
     <div className="document-area">
-      <div className="doc-tabs">
-        {docs.map((d) => (
-          <div key={d.id} className={d.id === doc?.id ? 'doc-tab active' : 'doc-tab'} onPointerDown={() => store.set({ activeDoc: d.id })}>
-            <span>
-              {d.snapshot.name} @ {Math.round(d.view.zoom * 100)}% ({d.activeLayer?.name ?? '—'}, {d.quickMask ? 'Quick Mask/8' : d.maskTarget ? 'Layer Mask/8' : `RGB/8${profileMark(d.snapshot.color?.profile)}`})
-            </span>
-            <span
-              className="doc-tab-close"
-              onPointerDown={(e) => {
-                e.stopPropagation()
-                actions.closeDocument(d.id)
-              }}
-            >
-              <Icon name="x" size={12} />
-            </span>
-          </div>
-        ))}
-      </div>
+      <DocTabs active={doc?.id} />
       <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : CURSORS[tool] }}>
         <canvas ref={canvasRef} className="viewport-canvas" />
         <TransformOverlay />
