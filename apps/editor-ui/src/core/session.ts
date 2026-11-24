@@ -311,6 +311,7 @@ export class DocumentSession {
 
   setActive(id: string, mask = false): void {
     const node = this.snapshot.nodes.find((n) => n.id === id)
+    if (!node) return
     this.maskTarget = (mask || (!!node && isAdjustment(node))) && !!node?.mask
     this.activeLayerId = id
     this.selectedIds = new Set([id])
@@ -469,6 +470,32 @@ export class DocumentSession {
 
   idle(): Promise<void> {
     return this.#queue.then(() => undefined)
+  }
+
+  #preview: { readonly tx: string; readonly sig: string } | null = null
+
+  #previewOnTop(): boolean {
+    return !!this.#preview && this.history[this.historyCursor - 1]?.transaction_id === this.#preview.tx
+  }
+
+  async commitPreview(label: string, operations: EditOp[], sig: string, options: CommitOptions = {}): Promise<void> {
+    const amend = !!options.amend && this.#previewOnTop()
+    if (!amend) await this.dropPreview()
+    await this.commit(label, operations, { ...options, amend })
+    const top = this.history[this.historyCursor - 1]
+    this.#preview = top ? { tx: top.transaction_id, sig } : null
+  }
+
+  async dropPreview(): Promise<void> {
+    const onTop = this.#previewOnTop()
+    this.#preview = null
+    if (onTop) await this.undo()
+  }
+
+  keepPreview(sig?: string): boolean {
+    const kept = this.#previewOnTop() && (sig === undefined || this.#preview!.sig === sig)
+    if (kept) this.#preview = null
+    return kept
   }
 
   undo(): Promise<Receipt | null> {
@@ -663,6 +690,9 @@ export class DocumentSession {
   async #reshape(receipt: Receipt): Promise<void> {
     const t0 = performance.now()
     const old = this.display
+    const scale = this.view.zoom * (globalThis.devicePixelRatio || 1)
+    this.view.panX += ((this.snapshot.width - receipt.snapshot.width) * scale) / 2
+    this.view.panY += ((this.snapshot.height - receipt.snapshot.height) * scale) / 2
     this.snapshot = receipt.snapshot
     this.display = this.#createDisplay()
     this.#attachLoader()
@@ -672,7 +702,6 @@ export class DocumentSession {
     } finally {
       old.destroy()
     }
-    this.fitted = false
     perf.span('sync', 'reshape', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height })
     this.changed()
   }

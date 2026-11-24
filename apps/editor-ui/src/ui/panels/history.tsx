@@ -19,10 +19,7 @@ export function HistoryPanel() {
     else if (inner.top < outer.top) list.scrollTop -= outer.top - inner.top
   }, [doc?.version, doc?.historyCursor])
   if (!doc) return <Panel id="history" tabs={['History', 'Actions']} pages={[<div key="none" className="empty">No document</div>, <ActionsPage key="actions" />]} grow />
-  const step = async (target: number) => {
-    while (doc.historyCursor > target) if (!(await doc.undo())) break
-    while (doc.historyCursor < target) if (!(await doc.redo())) break
-  }
+  const step = (target: number) => actions.stepHistory(target)
   const source = (i: number) => (
     <span
       className={doc.historySource === i ? 'history-source on' : 'history-source'}

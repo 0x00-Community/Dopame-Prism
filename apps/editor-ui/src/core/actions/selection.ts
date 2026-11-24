@@ -212,18 +212,14 @@ export interface RefineSettings {
 }
 
 let refineChain: Promise<unknown> = Promise.resolve()
-let refinePreviewed = false
 
 export function previewRefine(settings: RefineSettings): Promise<unknown> {
   const doc = store.doc
   if (!doc) return Promise.resolve()
   refineChain = refineChain
     .then(async () => {
-      if (refinePreviewed) await doc.undo()
-      refinePreviewed = false
-      if (!Object.values(settings).some((v) => v !== 0)) return
-      await doc.commit('Select and Mask', [op('selection.refine', '', { ...settings, output: 'selection' })])
-      refinePreviewed = true
+      if (!Object.values(settings).some((v) => v !== 0)) return doc.dropPreview()
+      await doc.commitPreview('Select and Mask', [op('selection.refine', '', { ...settings, output: 'selection' })], 'refine')
     })
     .catch((error: unknown) => store.set({ status: `Select and Mask: ${error instanceof Error ? error.message : String(error)}` }))
   return refineChain
@@ -235,12 +231,8 @@ export function finishRefine(settings: RefineSettings, output: 'selection' | 'la
   if (!doc) return Promise.resolve()
   refineChain = refineChain
     .then(async () => {
-      if (output === 'selection' && refinePreviewed) {
-        refinePreviewed = false
-        return
-      }
-      if (refinePreviewed) await doc.undo()
-      refinePreviewed = false
+      if (output === 'selection' && doc.keepPreview('refine')) return
+      await doc.dropPreview()
       await doc.commit('Select and Mask', [op('selection.refine', doc.activeLayerId, { ...settings, output })])
     })
     .catch((error: unknown) => store.set({ status: `Select and Mask: ${error instanceof Error ? error.message : String(error)}` }))
@@ -251,9 +243,6 @@ export function cancelRefine(): Promise<unknown> {
   const doc = store.doc
   store.set({ selectionView: 0 })
   if (!doc) return Promise.resolve()
-  refineChain = refineChain.then(async () => {
-    if (refinePreviewed) await doc.undo()
-    refinePreviewed = false
-  })
+  refineChain = refineChain.then(() => doc.dropPreview())
   return refineChain
 }

@@ -54,7 +54,9 @@ export function useWorkerPreview(filter: FilterPreview, preview: boolean, active
   }, [JSON.stringify(filter), preview, active])
   useEffect(
     () => () => {
-      if (!done.current) void actions.previewWorkerFilter(null)
+      if (done.current) return
+      void actions.previewWorkerFilter(null)
+      actions.cancelFilterEdit()
     },
     [],
   )

@@ -88,7 +88,7 @@ export function FadeDialog() {
   }, [opacity, mode, preview])
   const cancel = () => {
     store.set({ dialog: null })
-    if (committed.current) void chain.current.then(() => actions.undo())
+    if (committed.current) void chain.current.then(() => actions.cancelFade())
   }
   const ok = () => {
     store.set({ dialog: null })

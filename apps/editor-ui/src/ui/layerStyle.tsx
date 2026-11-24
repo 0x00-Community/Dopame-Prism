@@ -124,6 +124,7 @@ export function LayerStyleDialog() {
       clearTimeout(pending.current.timer)
       pending.current.run()
     }
+    actions.keepLayerStyle()
     close()
   }
   useEnter(ok)
@@ -131,7 +132,7 @@ export function LayerStyleDialog() {
     if (pending.current) clearTimeout(pending.current.timer)
     pending.current = null
     close()
-    if (committed.current > 0) actions.undo()
+    if (committed.current > 0) void actions.cancelLayerStyle()
   }
   useCancel(cancel)
   if (!layer) return null

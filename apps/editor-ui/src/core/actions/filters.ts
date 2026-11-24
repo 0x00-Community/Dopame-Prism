@@ -74,7 +74,6 @@ export function applyFilter(filter: FilterPreview, given?: FilterUi | null): voi
 const argsFor = (doc: NonNullable<typeof store.doc>, f: FilterPreview) => ({ ...filterArgs(f), ...(doc.maskTarget ? { channel: 'mask' as const } : {}) })
 
 let workerChain: Promise<unknown> = Promise.resolve()
-let workerPreviewed: string | null = null
 
 function filterLayer(doc: NonNullable<typeof store.doc>) {
   return guardLayer(doc, { group: 'complete the command', hidden: 'complete the command', locks: { verb: 'complete the command', refuse: ['pixels'] } })
@@ -85,15 +84,10 @@ export function previewWorkerFilter(filter: FilterPreview | null): Promise<unkno
   if (!doc || store.state.filterEdit) return workerChain
   workerChain = workerChain
     .then(async () => {
-      if (workerPreviewed !== null) {
-        workerPreviewed = null
-        await doc.undo()
-      }
       const layer = filter ? filterLayer(doc) : null
-      if (!filter || !layer) return
+      if (!filter || !layer) return doc.dropPreview()
       const args = argsFor(doc, filter)
-      await doc.commit(FILTER_LABELS[filter.kind], [op('filter.apply', layer.id, args)])
-      workerPreviewed = JSON.stringify(args)
+      await doc.commitPreview(FILTER_LABELS[filter.kind], [op('filter.apply', layer.id, args)], JSON.stringify(args))
     })
     .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
   return workerChain
@@ -104,13 +98,8 @@ export function previewWorkerOp(label: string, edit: EditOp | null): Promise<unk
   if (!doc) return workerChain
   workerChain = workerChain
     .then(async () => {
-      if (workerPreviewed !== null) {
-        workerPreviewed = null
-        await doc.undo()
-      }
-      if (!edit) return
-      await doc.commit(label, [edit])
-      workerPreviewed = JSON.stringify(edit)
+      if (!edit) return doc.dropPreview()
+      await doc.commitPreview(label, [edit], JSON.stringify(edit))
     })
     .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
   return workerChain
@@ -121,14 +110,8 @@ export function finishWorkerOp(label: string, edit: EditOp): Promise<unknown> {
   if (!doc) return workerChain
   workerChain = workerChain
     .then(async () => {
-      if (workerPreviewed !== null && workerPreviewed === JSON.stringify(edit)) {
-        workerPreviewed = null
-        return
-      }
-      if (workerPreviewed !== null) {
-        workerPreviewed = null
-        await doc.undo()
-      }
+      if (doc.keepPreview(JSON.stringify(edit))) return
+      await doc.dropPreview()
       await doc.commit(label, [edit])
     })
     .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
@@ -150,14 +133,9 @@ export function previewWorkerFilters(filters: readonly FilterPreview[] | null): 
   if (!doc || store.state.filterEdit) return workerChain
   workerChain = workerChain
     .then(async () => {
-      if (workerPreviewed !== null) {
-        workerPreviewed = null
-        await doc.undo()
-      }
       const plan = filters && filters.length > 0 ? stackOps(doc, filters, null) : null
-      if (!plan) return
-      await doc.commit(plan.label, plan.ops)
-      workerPreviewed = JSON.stringify(plan.ops)
+      if (!plan) return doc.dropPreview()
+      await doc.commitPreview(plan.label, plan.ops, JSON.stringify(plan.ops))
     })
     .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
   return workerChain
@@ -172,23 +150,11 @@ export function finishWorkerFilters(filters: readonly FilterPreview[]): Promise<
     .then(async () => {
       const top = filters[filters.length - 1]
       const plain = stackOps(doc, filters, null)
-      if (!plain || !top) {
-        if (workerPreviewed !== null) {
-          workerPreviewed = null
-          await doc.undo()
-        }
-        return
-      }
+      if (!plain || !top) return doc.dropPreview()
       for (const f of filters) recordStep(FILTER_LABELS[f.kind], { kind: 'filter', filter: f })
       store.set({ lastFilter: { filter: top, ui } })
-      if (workerPreviewed !== null && workerPreviewed === JSON.stringify(plain.ops) && plain.layer.kind !== 'smart') {
-        workerPreviewed = null
-        return
-      }
-      if (workerPreviewed !== null) {
-        workerPreviewed = null
-        await doc.undo()
-      }
+      if (plain.layer.kind !== 'smart' && doc.keepPreview(JSON.stringify(plain.ops))) return
+      await doc.dropPreview()
       const plan = stackOps(doc, filters, ui)!
       await doc.commit(plan.label, plan.ops)
     })
@@ -203,16 +169,12 @@ export function finishWorkerFilter(filter: FilterPreview): Promise<unknown> {
   const ui = dialog ? { dialog, slots: stickySlots(dialog) } : null
   workerChain = workerChain.then(async () => {
     const smart = doc.activeLayer?.kind === 'smart'
-    if (workerPreviewed !== null && workerPreviewed === JSON.stringify(argsFor(doc, filter)) && !smart) {
-      workerPreviewed = null
+    if (!smart && doc.keepPreview(JSON.stringify(argsFor(doc, filter)))) {
       store.set({ lastFilter: { filter, ui } })
       recordStep(FILTER_LABELS[filter.kind], { kind: 'filter', filter })
       return
     }
-    if (workerPreviewed !== null) {
-      workerPreviewed = null
-      await doc.undo()
-    }
+    await doc.dropPreview()
     applyFilter(filter, ui)
   })
   return workerChain
@@ -233,7 +195,7 @@ export function editSmartFilter(layerId: string, index: number): void {
   loadSticky(ui.dialog, ui.slots)
   doc.setActive(layerId)
   store.set({ filterEdit: { layerId, index, label: filterLabel(f.args.kind) }, dialog: ui.dialog as NonNullable<typeof store.state.dialog> })
-  editChain = editChain.then(() => guarded(() => doc.commit('Edit Smart Filter', [op('layer.smart.filter.set', layerId, { index, enabled: false })])))
+  editChain = editChain.then(() => guarded(() => doc.commitPreview('Edit Smart Filter', [op('layer.smart.filter.set', layerId, { index, enabled: false })], 'smart-filter-edit')))
 }
 
 function finishFilterEdit(filter: FilterPreview, ui: FilterUi | null): void {
@@ -244,7 +206,7 @@ function finishFilterEdit(filter: FilterPreview, ui: FilterUi | null): void {
   const args = { ...filterArgs(filter), ...(ui ? { ui } : {}) }
   editChain = editChain.then(() =>
     guarded(async () => {
-      await doc.undo()
+      await doc.dropPreview()
       await doc.commit(`Edit ${edit.label}`, [op('layer.smart.filter.set', edit.layerId, { index: edit.index, enabled: true, args })])
     }).finally(() => {
       doc.display.setFilter(null, null)
@@ -257,7 +219,7 @@ export function cancelFilterEdit(): void {
   const doc = store.doc
   if (!doc || !store.state.filterEdit) return
   store.set({ filterEdit: null })
-  editChain = editChain.then(() => guarded(() => doc.undo()))
+  editChain = editChain.then(() => guarded(() => doc.dropPreview()))
 }
 
 export function applyLastFilter(): void {

@@ -308,7 +308,7 @@ export function previewLayerStyle(id: string, style: LayerStyleSpec, fill: numbe
     op('layer.fill.set', id, { fill: Math.round(fill * 100) / 100 }),
     op('layer.opacity.set', id, { opacity: Math.round(opacity * 100) / 100 }),
   ]
-  return guarded(() => doc.commit('Layer Style', ops, { amend: !first, ...(pattern ? { bin: pattern.rgba } : {}) })).then(() => undefined)
+  return guarded(() => doc.commitPreview('Layer Style', ops, 'layer-style', { amend: !first, ...(pattern ? { bin: pattern.rgba } : {}) })).then(() => undefined)
 }
 
 export function setFill(id: string, fill: number): void {
@@ -373,4 +373,13 @@ export function nudge(dx: number, dy: number): void {
   const doc = store.doc
   if (!doc || lockBlocks(doc, ['position'], 'use the move tool')) return
   void guarded(() => doc.commit('Nudge', doc.selectedTop.map((id) => op('layer.translate', id, { dx, dy }))))
+}
+
+export function cancelLayerStyle(): Promise<void> {
+  const doc = store.doc
+  return doc ? guarded(() => doc.dropPreview()) : Promise.resolve()
+}
+
+export function keepLayerStyle(): void {
+  store.doc?.keepPreview('layer-style')
 }

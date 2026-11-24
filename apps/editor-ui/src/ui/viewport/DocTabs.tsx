@@ -15,6 +15,12 @@ function title(d: Doc): string {
   return `${d.snapshot.name} @ ${Math.round(d.view.zoom * 100)}% (${d.activeLayer?.name ?? '—'}, ${mode})`
 }
 
+function switchTo(id: string): void {
+  if (store.state.activeDoc === id) return
+  actions.endSession()
+  store.set({ activeDoc: id })
+}
+
 export function DocTabs({ active }: { active: string | undefined }) {
   const docs = useApp((s) => s.docs)
   const bar = useRef<HTMLDivElement>(null)
@@ -40,7 +46,7 @@ export function DocTabs({ active }: { active: string | undefined }) {
   return (
     <div className="doc-tabs" ref={bar}>
       {shown.map((d) => (
-        <div key={d.id} className={d.id === active ? 'doc-tab active' : 'doc-tab'} title={title(d)} onPointerDown={() => store.set({ activeDoc: d.id })}>
+        <div key={d.id} className={d.id === active ? 'doc-tab active' : 'doc-tab'} title={title(d)} onPointerDown={() => switchTo(d.id)}>
           <span className="doc-tab-title">{title(d)}</span>
           <span
             className="doc-tab-close"
@@ -67,7 +73,7 @@ export function DocTabs({ active }: { active: string | undefined }) {
               className="menu-item"
               onPointerUp={() => {
                 setOpen(false)
-                store.set({ activeDoc: d.id })
+                switchTo(d.id)
               }}
             >
               <span className="menu-check" />

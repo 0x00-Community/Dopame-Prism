@@ -5,7 +5,8 @@ export { fit, fillScreen, zoomAt, actualPixels, panBy, zoomTo } from './actions/
 export { displayFactory, setDisplayFactory, newDocument, duplicateDocument, nextUntitled, closeDocument, closeAll } from './actions/documents.ts'
 export { openImage, placeImage, exportImage } from './actions/files.ts'
 export { assignProfile, convertProfile, askProfilePolicy } from './actions/profiles.ts'
-export { undo, redo, toggleLastState, revert, fadeTarget, previewFade } from './actions/history.ts'
+export { undo, redo, stepHistory, toggleLastState, revert, fadeTarget, previewFade, cancelFade } from './actions/history.ts'
+export { endSession } from './actions/sessions.ts'
 export { copySelection, cutSelection, paste, layerViaCopy } from './actions/clipboard.ts'
 export {
   newLayer,
@@ -35,6 +36,8 @@ export {
   commitAdjustment,
   openLayerStyle,
   previewLayerStyle,
+  cancelLayerStyle,
+  keepLayerStyle,
   setFill,
   toggleLock,
   ungroupLayer,
