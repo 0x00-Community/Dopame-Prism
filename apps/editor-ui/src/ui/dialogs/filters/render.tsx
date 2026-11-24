@@ -42,7 +42,7 @@ const THUMB = 240
 
 type CompositeThumb = { readonly data: Uint8ClampedArray; readonly w: number; readonly h: number }
 
-function useCompositeThumb(): CompositeThumb | null {
+export function useCompositeThumb(): CompositeThumb | null {
   const doc = useDoc()
   const w = doc?.snapshot.width ?? 1
   const h = doc?.snapshot.height ?? 1

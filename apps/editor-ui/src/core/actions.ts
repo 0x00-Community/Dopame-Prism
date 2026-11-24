@@ -3,7 +3,7 @@ export { guardLayer, commitStroke, commitPatternStroke } from './actions/guard.t
 export type { LayerGuard, StrokeCommit } from './actions/guard.ts'
 export { fit, fillScreen, zoomAt, actualPixels, panBy, zoomTo, setRotation, resetRotation } from './actions/view.ts'
 export { displayFactory, setDisplayFactory, newDocument, duplicateDocument, nextUntitled, closeDocument, closeAll, editSmartContents, saveDocument, answerSaveChanges } from './actions/documents.ts'
-export { openImage, placeImage, exportImage } from './actions/files.ts'
+export { openImage, placeImage, exportImage, exportWithOptions, type ExportOptions } from './actions/files.ts'
 export { assignProfile, convertProfile, askProfilePolicy } from './actions/profiles.ts'
 export { undo, redo, stepHistory, toggleLastState, revert, fadeTarget, previewFade, cancelFade } from './actions/history.ts'
 export { endSession } from './actions/sessions.ts'

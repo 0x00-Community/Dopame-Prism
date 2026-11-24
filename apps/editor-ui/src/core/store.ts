@@ -315,6 +315,7 @@ export interface AppState {
     | 'bitmap'
     | 'newToolPreset'
     | 'fitImage'
+    | 'exportAs'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

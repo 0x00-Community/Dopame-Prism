@@ -11,6 +11,7 @@
 #include "editor/psd_codec.hpp"
 #include "editor/psd_document.hpp"
 #include "editor/raster_ops.hpp"
+#include "editor/resize.hpp"
 #include "editor/sha256.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -18,6 +19,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <sys/stat.h>
 #include <type_traits>
 #include <unordered_map>
@@ -52,9 +54,31 @@ Reply Kernel::export_asset(const Json &payload) {
   if (quality < 1 || quality > 100) {
     fail(StatusCode::InvalidArgument, "quality must be between 1 and 100");
   }
-  const int w = doc.state.width;
-  const int h = doc.state.height;
+  const int dw = doc.state.width;
+  const int dh = doc.state.height;
   const std::vector<CompositeLayer> layers = visible_layers(doc);
+  const int w = format == "psd" ? dw : static_cast<int>(get_int_or(payload, "width", dw));
+  const int h = format == "psd" ? dh : static_cast<int>(get_int_or(payload, "height", dh));
+  if (w < 1 || h < 1 || w > kMaxCanvas || h > kMaxCanvas) {
+    fail(StatusCode::InvalidArgument, "export width and height must be 1.." + std::to_string(kMaxCanvas));
+  }
+  const bool scaled = w != dw || h != dh;
+  std::optional<Rgba8> matte;
+  if (has_field(payload, "matte")) {
+    matte = parse_color(payload["matte"], 3, "matte");
+  }
+  Raster resized;
+  if (scaled) {
+    Raster full(dw, dh);
+    constexpr int kRows = 256;
+    std::vector<std::uint8_t> band(static_cast<std::size_t>(dw) * 4 * kRows);
+    for (int y = 0; y < dh; y += kRows) {
+      const int rows = std::min(kRows, dh - y);
+      composite_region(layers, IRect{0, y, dw, rows}, band.data(), static_cast<std::size_t>(dw) * 4, pool_);
+      write_pixels(full, 0, y, band.data(), dw, rows, static_cast<std::size_t>(dw) * 4, pool_);
+    }
+    resized = std::move(resample_layers({&full}, w, h, Resample::Bicubic, pool_).front());
+  }
   const std::string ext = format == "png" ? ".png" : format == "psd" ? ".psd" : ".jpg";
   const std::string name = get_string_or(payload, "name", doc.name + ext);
   const bool to_srgb = get_bool_or(payload, "convert_srgb", false) && format != "psd";
@@ -64,7 +88,24 @@ Reply Kernel::export_asset(const Json &payload) {
   const std::vector<std::uint8_t> icc =
       get_bool_or(payload, "embed_profile", true) && profile ? profile->icc : std::vector<std::uint8_t>{};
   auto composite_rows = [&](int y, int rows, std::uint8_t *rgba, std::size_t stride) {
-    composite_region(layers, IRect{0, y, w, rows}, rgba, stride, pool_);
+    if (scaled) {
+      read_pixels(resized, IRect{0, y, w, rows}, rgba, stride, pool_);
+    } else {
+      composite_region(layers, IRect{0, y, w, rows}, rgba, stride, pool_);
+    }
+    if (matte) {
+      const Rgba8 m = *matte;
+      pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+        std::uint8_t *p = rgba + r * stride;
+        for (int x = 0; x < w; ++x, p += 4) {
+          const unsigned a = p[3];
+          for (int c = 0; c < 3; ++c) {
+            p[c] = static_cast<std::uint8_t>((p[c] * a + m[static_cast<std::size_t>(c)] * (255u - a) + 127u) / 255u);
+          }
+          p[3] = 255;
+        }
+      });
+    }
     if (convert) {
       pool_.parallel_for(static_cast<std::size_t>(rows),
                          [&](std::size_t r) { transform.apply_rgba(rgba + r * stride, static_cast<std::size_t>(w)); });
@@ -79,7 +120,7 @@ Reply Kernel::export_asset(const Json &payload) {
     info = out.close();
   } else if (format == "png") {
     OutputAsset out(assets_, name, "image/png");
-    const bool deep = doc.state.depth == 16 && !convert;
+    const bool deep = doc.state.depth == 16 && !convert && !scaled && !matte;
     const std::size_t line = static_cast<std::size_t>(w) * 8;
     auto deep_rows = [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
       std::vector<std::uint8_t> split(line * static_cast<std::size_t>(rows));

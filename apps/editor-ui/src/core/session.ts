@@ -967,8 +967,12 @@ export class DocumentSession {
     return reply.bin
   }
 
-  async exportAsset(format: ExportFormat, quality = 92): Promise<AssetRef & { export_report?: CompatReport }> {
-    const payload = { document_id: this.id, format, quality, convert_srgb: format !== 'psd' }
+  async exportAsset(
+    format: ExportFormat,
+    quality = 92,
+    options: { readonly width?: number; readonly height?: number; readonly matte?: readonly [number, number, number]; readonly convert_srgb?: boolean; readonly embed_profile?: boolean } = {},
+  ): Promise<AssetRef & { export_report?: CompatReport }> {
+    const payload = { document_id: this.id, format, quality, convert_srgb: format !== 'psd', ...options }
     const reply = await call<AssetRef & { export_report?: CompatReport }>('document.export', payload, { idempotencyKey: newId('export') })
     return reply.result
   }

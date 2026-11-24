@@ -130,7 +130,8 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Revert', keys: 'F12', run: actions.revert, disabled: !hasDoc || !store.doc?.historyCursor },
         'separator',
         { label: 'Place Embedded…', run: () => void actions.placeImage(), disabled: !hasDoc },
-        { label: 'Export As PNG…', keys: '⌥⇧⌘W', run: () => void actions.exportImage('png'), disabled: !hasDoc },
+        { label: 'Export As…', keys: '⌥⇧⌘W', run: () => store.set({ dialog: 'exportAs' }), disabled: !hasDoc },
+        { label: 'Quick Export as PNG…', run: () => void actions.exportImage('png'), disabled: !hasDoc },
         { label: 'Export As JPEG…', run: () => void actions.exportImage('jpeg'), disabled: !hasDoc },
         'separator',
         {

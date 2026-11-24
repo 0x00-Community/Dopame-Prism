@@ -3,6 +3,7 @@
 
 #include "editor/asset_store.hpp"
 #include "editor/layer_tree.hpp"
+#include "editor/png_codec.hpp"
 #include "editor/psd_codec.hpp"
 #include "editor/psd_document.hpp"
 #include "editor/sha256.hpp"
@@ -644,4 +645,29 @@ TEST(psd_layer_color_labels_round_trip_and_journal) {
   Call again = env.call("document.open", {{"asset_id", upload(env, out)}});
   REQUIRE(again.ok());
   CHECK_EQ(again.result()["nodes"][0]["color_label"].get<std::string>(), std::string("violet"));
+}
+
+TEST(export_png_scales_and_mattes_on_request) {
+  Env env;
+  Json made = env.create(40, 20, "transparent");
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {200, 0, 0, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 20}, {"h", 20}}}}}};
+  REQUIRE(env.commit(doc, 0, {fill}).ok());
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"width", 20}, {"height", 10}, {"matte", {0, 0, 255}}});
+  REQUIRE(exported.ok());
+  CHECK_EQ(exported.result()["width"].get<int>(), 20);
+  Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  Image img;
+  std::string error;
+  REQUIRE(decode_png(out.data(), out.size(), img, error));
+  CHECK_EQ(img.width, 20);
+  CHECK_EQ(img.height, 10);
+  const std::uint8_t *left = img.rgba.data() + (5 * 20 + 2) * 4;
+  const std::uint8_t *right = img.rgba.data() + (5 * 20 + 17) * 4;
+  CHECK(left[0] > 190 && left[2] < 10 && left[3] == 255);
+  CHECK(right[0] < 10 && right[2] > 245 && right[3] == 255);
+  CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"width", 0}}).code(), std::string("INVALID_ARGUMENT"));
 }

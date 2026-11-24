@@ -124,3 +124,50 @@ export function exportImage(format: ExportFormat): Promise<void> {
     }
   }) as Promise<void>
 }
+
+export interface ExportOptions {
+  readonly format: 'png' | 'jpeg'
+  readonly quality: number
+  readonly width: number
+  readonly height: number
+  readonly transparency: boolean
+  readonly convertSrgb: boolean
+  readonly embedProfile: boolean
+}
+
+export function exportWithOptions(o: ExportOptions): Promise<void> {
+  return guarded(async () => {
+    const doc = store.doc
+    if (!doc) return
+    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+    if (!picker) throw new Error('showSaveFilePicker is not available')
+    let handle: FileSystemFileHandle
+    try {
+      handle = await picker({ suggestedName: `${doc.snapshot.name}.${EXTENSIONS[o.format]}`, types: [EXPORT_TYPES[o.format]] })
+    } catch (error) {
+      if ((error as DOMException).name === 'AbortError') return
+      throw error
+    }
+    store.set({ status: `Encoding ${handle.name}…` })
+    const asset = await doc.exportAsset(o.format, o.quality, {
+      width: o.width,
+      height: o.height,
+      convert_srgb: o.convertSrgb,
+      embed_profile: o.embedProfile,
+      ...(o.format === 'png' && !o.transparency ? { matte: [255, 255, 255] as const } : {}),
+    })
+    try {
+      const writable = await handle.createWritable()
+      try {
+        await downloadAsset(asset, (bytes) => writable.write(bytes as Uint8Array<ArrayBuffer>), progress('Writing', handle.name))
+      } catch (error) {
+        await writable.abort().catch(() => undefined)
+        throw error
+      }
+      await writable.close()
+      store.set({ status: `Exported ${handle.name} (${o.width} × ${o.height}, ${mib(asset.size)})` })
+    } finally {
+      releaseAsset(asset)
+    }
+  }) as Promise<void>
+}
