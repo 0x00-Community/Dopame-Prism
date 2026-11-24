@@ -5147,3 +5147,8 @@ input:disabled {
   width: 260px;
   height: 26px;
 }
+
+.dialog.batch {
+  min-width: 460px;
+  max-width: 520px;
+}

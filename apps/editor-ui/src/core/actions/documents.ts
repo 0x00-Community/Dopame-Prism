@@ -70,6 +70,13 @@ export async function closeDocument(id = store.state.activeDoc): Promise<boolean
       if (doc.modified) return false
     }
   }
+  discardDocument(doc.id)
+  return true
+}
+
+export function discardDocument(id: string): void {
+  const doc = store.state.docs.find((d) => d.id === id)
+  if (!doc) return
   doc.close()
   store.set((s) => {
     const docs = s.docs.filter((d) => d.id !== id)
@@ -77,7 +84,6 @@ export async function closeDocument(id = store.state.activeDoc): Promise<boolean
     const owned = active ? { transform: null, crop: null, textEdit: null, draft: null, activePath: null, penSubpath: null, pathAnchor: null } : {}
     return { docs, ...owned, activeDoc: active ? (docs[docs.length - 1]?.id ?? null) : s.activeDoc }
   })
-  return true
 }
 
 export function editSmartContents(): Promise<void> {

@@ -139,12 +139,13 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         'separator',
         {
           label: 'Automate',
-          disabled: !hasDoc,
-          items: [{ label: 'Fit Image…', run: () => store.set({ dialog: 'fitImage' }), disabled: !hasDoc }],
+          items: [
+            { label: 'Batch…', run: () => store.set({ dialog: 'batch' }) },
+            { label: 'Fit Image…', run: () => store.set({ dialog: 'fitImage' }), disabled: !hasDoc },
+          ],
         },
         {
           label: 'Scripts',
-          disabled: !hasDoc,
           items: [
             { label: 'Image Processor…', run: () => store.set({ dialog: 'imageProcessor' }) },
             { label: 'Layer Comps to Files…', run: () => store.set({ dialog: 'compsToFiles' }), disabled: (store.doc?.snapshot.comps?.length ?? 0) === 0 },

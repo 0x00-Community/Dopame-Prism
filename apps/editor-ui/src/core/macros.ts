@@ -2,7 +2,7 @@ import * as actions from './actions.ts'
 import { ADJUST_LABELS } from './adjustments.ts'
 import { store } from './store.ts'
 import { profileLabel } from './colorProfile.ts'
-import type { MacroCommand, MacroSelection, MacroSet } from './types.ts'
+import type { Macro, MacroCommand, MacroSelection, MacroSet, MacroStep } from './types.ts'
 import { newId, setReplaying, update, mapMacro, findMacro } from './macroStore.ts'
 
 export { loadMacros, findMacro, recordStep } from './macroStore.ts'
@@ -150,32 +150,31 @@ export async function play(): Promise<void> {
     return
   }
   store.set({ macroPlaying: macro.id, status: `Playing "${macro.name}"…` })
-  setReplaying(true)
   let stopped: string | null = null
   try {
+    stopped = await playSteps(set, macro, steps)
+  } finally {
+    store.set({ macroPlaying: null, status: stopped ?? `Played "${macro.name}".` })
+  }
+}
+
+export async function playSteps(set: MacroSet, macro: Macro, steps: readonly MacroStep[]): Promise<string | null> {
+  setReplaying(true)
+  try {
     for (const st of steps) {
-      if (store.state.macroPlaying !== macro.id) {
-        stopped = `Stopped "${macro.name}".`
-        break
-      }
+      if (store.state.macroPlaying !== macro.id) return `Stopped "${macro.name}".`
       const doc = store.doc
-      if (!doc) {
-        stopped = `"${macro.name}" stopped: the document was closed.`
-        break
-      }
+      if (!doc) return `"${macro.name}" stopped: the document was closed.`
       store.set({ macroSelection: { set: set.id, macro: macro.id, step: st.id } })
       const before = doc.snapshot.revision
       await run(st.cmd)
       await new Promise((r) => setTimeout(r, 0))
       await doc.idle()
-      if (doc.snapshot.revision === before) {
-        stopped = `"${macro.name}" stopped: the command "${st.label}" is not currently available.`
-        break
-      }
+      if (doc.snapshot.revision === before) return `"${macro.name}" stopped: the command "${st.label}" is not currently available.`
     }
+    return null
   } finally {
     setReplaying(false)
-    store.set({ macroPlaying: null, status: stopped ?? `Played "${macro.name}".` })
   }
 }
 
