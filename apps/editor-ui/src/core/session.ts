@@ -793,10 +793,11 @@ export class DocumentSession {
     const node = this.snapshot.nodes.find((n) => n.id === id)
     if (!node || (isGroup(node) && !node.mask)) return
     try {
-      if (ownsPixels(node)) {
+      if (ownsPixels(node) && this.thumbs.get(id)?.generation !== node.generation) {
         const reply = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.id, layer_id: id, max: 64 })
         this.thumbs.set(id, { width: reply.result.width, height: reply.result.height, data: new Uint8ClampedArray(reply.bin), generation: node.generation })
       }
+      if (node.mask && this.maskThumbs.get(id)?.generation === node.mask.generation) return
       if (node.mask) {
         const m = await call<{ width: number; height: number }>('layer.thumbnail', { document_id: this.id, layer_id: id, max: 64, channel: 'mask' })
         const { width, height } = m.result

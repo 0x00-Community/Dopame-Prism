@@ -211,9 +211,15 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
       const bool vector_changed =
           !same_vector_mask(before.vmask ? &*before.vmask : nullptr, after.vmask ? &*after.vmask : nullptr) ||
           (after.vmask && after.mask && before.mask && before.mask->enabled != after.mask->enabled);
-      if (resized || vector_changed) {
+      const bool path_only = before.vmask && after.vmask && before.vmask->invert == after.vmask->invert &&
+                             before.vmask->enabled == after.vmask->enabled &&
+                             before.vmask->density == after.vmask->density &&
+                             before.vmask->feather == after.vmask->feather && same_mask_values(before, after) &&
+                             (!after.mask || after.mask->enabled == before.mask->enabled);
+      const bool has_rect = mask_it != mask_rects.end() && !mask_it->second.empty();
+      if (resized || (vector_changed && !(path_only && has_rect))) {
         mask_rect = canvas;
-      } else if (mask_it != mask_rects.end() && !mask_it->second.empty()) {
+      } else if (has_rect) {
         mask_rect = intersect(mask_it->second, canvas);
       } else if (!same_mask_values(before, after)) {
         mask_rect = canvas;

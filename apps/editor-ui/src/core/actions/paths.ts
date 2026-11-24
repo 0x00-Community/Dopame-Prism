@@ -1,9 +1,10 @@
+import { subpathBounds, vectorCoverage } from '../../tools/vectorCoverage.ts'
 import { corner, deleteAnchor, fitFreeform, flatten, pathOf, roundAnchor, smooth } from '../paths.ts'
 import { DabPath, DabShaper, FULL_PEN, hasDynamics } from '../../tools/dabs.ts'
 import { effectiveLocks } from '../layerTree.ts'
 import { store, type SelectionMode } from '../store.ts'
 import { op } from '../ops.ts'
-import type { LockName, Rgb, Subpath } from '../types.ts'
+import type { LockName, Rect, Rgb, Subpath } from '../types.ts'
 import { viewport, guarded, channelArg, backgroundFill } from './internal.ts'
 import { guardLayer } from './guard.ts'
 import { selectionOp } from './selection.ts'
@@ -56,47 +57,41 @@ export function freeformPath(points: readonly number[], closed: boolean, toleran
   })
 }
 
-let live: { id: string; running: Promise<void> | null; queued: readonly Subpath[] | null } | null = null
+let live: { id: string; drawn: Rect | null } | null = null
+
+const unite = (a: Rect | null, b: Rect | null): Rect | null => {
+  if (!a || !b) return a ?? b
+  const x = Math.min(a.x, b.x)
+  const y = Math.min(a.y, b.y)
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }
+}
 
 export function previewPath(id: string, subpaths: readonly Subpath[], label: string): void {
+  void label
   store.set({ pathPreview: subpaths })
   const doc = store.doc
   if (!doc || !id.startsWith('vm:')) return
-  if (!live || live.id !== id) live = { id, running: null, queued: null }
-  const state = live
-  state.queued = subpaths
-  if (state.running) return
-  const pump = (): Promise<void> => {
-    const next = state.queued
-    state.queued = null
-    if (!next) {
-      state.running = null
-      return Promise.resolve()
-    }
-    return doc
-      .commitPreview(label, [op('path.set', '', { path_id: id, subpaths: next })], JSON.stringify(next), { amend: true })
-      .then(() => viewport.invalidate())
-      .catch(() => undefined)
-      .then(pump)
-  }
-  state.running = pump()
+  const layer = doc.layers.find((n) => `vm:${n.id}` === id)
+  const vm = layer?.vector_mask
+  if (!layer || !vm || layer.mask || !vm.enabled || vm.feather > 0 || vm.density < 1) return
+  if (!live || live.id !== id) live = { id, drawn: subpathBounds(vm.subpaths) }
+  const want = unite(live.drawn, subpathBounds(subpaths))
+  if (!want) return
+  const x = Math.max(0, want.x)
+  const y = Math.max(0, want.y)
+  const rect = { x, y, w: Math.min(doc.snapshot.width, want.x + want.w) - x, h: Math.min(doc.snapshot.height, want.y + want.h) - y }
+  const bytes = vectorCoverage(subpaths, rect, vm.invert)
+  if (!bytes) return
+  doc.display.uploadMask(layer.id, rect, bytes, vm.invert ? 255 : 0)
+  live.drawn = unite(live.drawn, rect)
+  viewport.invalidate()
 }
 
 export function editPath(id: string, subpaths: readonly Subpath[], label: string): void {
   const doc = store.doc
   if (!doc) return
-  const pending = live?.id === id ? live : null
-  live = null
-  const commit = async () => {
-    if (pending) {
-      pending.queued = null
-      await pending.running
-      if (doc.keepPreview(JSON.stringify(subpaths))) return
-      await doc.dropPreview()
-    }
-    await doc.commit(label, [op('path.set', '', { path_id: id, subpaths })])
-  }
-  void guarded(commit).then(() => viewport.invalidate())
+  if (live?.id === id) live = null
+  void guarded(() => doc.commit(label, [op('path.set', '', { path_id: id, subpaths })])).then(() => viewport.invalidate())
 }
 
 export function deletePathAnchor(): void {

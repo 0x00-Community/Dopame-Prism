@@ -65,8 +65,10 @@ void op_path_set(OpContext &c, const Json &args) {
   if (is_vector_mask_path(id)) {
     const std::size_t idx = vector_mask_layer(c, id);
     require_unlocked(c, idx);
-    c.state.layers[idx].vmask->subpaths = std::move(subpaths);
-    c.mask_rects[c.state.layers[idx].id] = canvas_of(c.state);
+    VectorMask &vm = *c.state.layers[idx].vmask;
+    const IRect reach = unite(vector_mask_reach(vm.subpaths, vm.feather), vector_mask_reach(subpaths, vm.feather));
+    vm.subpaths = std::move(subpaths);
+    c.mask_rects[c.state.layers[idx].id] = reach.empty() ? canvas_of(c.state) : intersect(reach, canvas_of(c.state));
     return;
   }
   PathItem &p = c.state.paths[path_index(c, args)];

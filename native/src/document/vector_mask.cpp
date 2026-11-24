@@ -97,6 +97,30 @@ MaskPtr multiply_masks(const Mask &a, std::uint8_t av, const Mask &b, std::uint8
   return out;
 }
 
+IRect vector_mask_reach(const nlohmann::json &subpaths, double feather) {
+  double x0 = 1e300;
+  double y0 = 1e300;
+  double x1 = -1e300;
+  double y1 = -1e300;
+  for (const nlohmann::json &sp : subpaths) {
+    for (const nlohmann::json &a : sp["anchors"]) {
+      for (std::size_t k = 0; k < 6; k += 2) {
+        x0 = std::min(x0, a[k].get<double>());
+        x1 = std::max(x1, a[k].get<double>());
+        y0 = std::min(y0, a[k + 1].get<double>());
+        y1 = std::max(y1, a[k + 1].get<double>());
+      }
+    }
+  }
+  if (x1 < x0) {
+    return {};
+  }
+  const double grow = std::ceil(feather * 3.0) + 2.0;
+  const int left = static_cast<int>(std::floor(x0 - grow));
+  const int top = static_cast<int>(std::floor(y0 - grow));
+  return {left, top, static_cast<int>(std::ceil(x1 + grow)) - left, static_cast<int>(std::ceil(y1 + grow)) - top};
+}
+
 bool same_vector_mask(const VectorMask *a, const VectorMask *b) {
   if (!a || !b) {
     return a == b;

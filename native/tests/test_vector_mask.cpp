@@ -262,3 +262,28 @@ TEST(fill_layer_created_with_a_vector_mask_is_a_custom_shape) {
   CHECK(rch(40, 40) == 255);
   CHECK(rch(5, 5) == 255);
 }
+
+TEST(vector_mask_path_edit_reports_only_the_changed_area) {
+  Doc d;
+  REQUIRE(d.commit({op("vector_mask.add", d.layer, {{"from", "path"}, {"subpaths", rect_path(10, 10, 20, 20)}})}));
+  Call c = d.commit_call({op("path.set", "", {{"path_id", "vm:" + d.layer}, {"subpaths", rect_path(14, 10, 20, 20)}})});
+  REQUIRE(c.ok());
+  Json rect;
+  for (const Json &r : c.result()["affected"]["rects"]) {
+    if (r.value("channel", "") == "mask") {
+      rect = r;
+    }
+  }
+  REQUIRE(rect.is_object());
+  CHECK(rect["w"].get<int>() < kW);
+  CHECK(rect["x"].get<int>() <= 10 && rect["x"].get<int>() + rect["w"].get<int>() >= 34);
+  CHECK(red(d.px(32, 20)));
+  CHECK(white(d.px(12, 20)));
+  Call f = d.commit_call({op("vector_mask.properties", d.layer, {{"feather", 2.0}})});
+  REQUIRE(f.ok());
+  bool full = false;
+  for (const Json &r : f.result()["affected"]["rects"]) {
+    full = full || (r.value("channel", "") == "mask" && r["w"].get<int>() == kW && r["h"].get<int>() == kH);
+  }
+  CHECK(full);
+}

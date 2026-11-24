@@ -40,6 +40,8 @@ struct VectorMask {
 
 bool same_vector_mask(const VectorMask *a, const VectorMask *b);
 
+IRect vector_mask_reach(const nlohmann::json &subpaths, double feather);
+
 MaskPtr multiply_masks(const Mask &a, std::uint8_t av, const Mask &b, std::uint8_t bv, std::uint8_t &value,
                        ThreadPool &pool);
 
