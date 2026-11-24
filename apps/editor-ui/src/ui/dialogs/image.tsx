@@ -110,34 +110,40 @@ export function ImageSizeDialog() {
             Image Size: {megabytes(w, h)} (was {megabytes(W, H)}) · Dimensions: {W} px × {H} px
           </div>
           <div className="size-grid">
-            <span className={linked ? 'size-link on' : 'size-link'} title="Constrain proportions" onPointerUp={() => setLinked(!linked)}>
-              <Icon name="link" size={14} />
-            </span>
             <div className="dialog-form">
-              <Field label="Width">
-                <input
-                  value={String(w)}
-                  onChange={(e) => {
-                    const v = digits(e.target.value)
-                    setW(v)
-                    if (linked) setH(Math.max(1, Math.round((v * H) / W)))
-                  }}
-                  onKeyDown={fieldKeys}
-                />
-              </Field>
-              <Field label="Height">
-                <input
-                  value={String(h)}
-                  onChange={(e) => {
-                    const v = digits(e.target.value)
-                    setH(v)
-                    if (linked) setW(Math.max(1, Math.round((v * W) / H)))
-                  }}
-                  onKeyDown={fieldKeys}
-                />
-              </Field>
-              <Field label="Resample">
-                <Dropdown<Resample> value={resample} options={RESAMPLE} onChange={setResample} width={210} />
+              <div className="linked-pair">
+                <Field label="Width:">
+                  <input
+                    className="num"
+                    value={String(w)}
+                    onChange={(e) => {
+                      const v = digits(e.target.value)
+                      setW(v)
+                      if (linked) setH(Math.max(1, Math.round((v * H) / W)))
+                    }}
+                    onKeyDown={fieldKeys}
+                  />
+                  <span className="field-unit">px</span>
+                </Field>
+                <Field label="Height:">
+                  <input
+                    className="num"
+                    value={String(h)}
+                    onChange={(e) => {
+                      const v = digits(e.target.value)
+                      setH(v)
+                      if (linked) setW(Math.max(1, Math.round((v * W) / H)))
+                    }}
+                    onKeyDown={fieldKeys}
+                  />
+                  <span className="field-unit">px</span>
+                </Field>
+                <span className={linked ? 'size-link on' : 'size-link'} title="Constrain proportions" onPointerUp={() => setLinked(!linked)}>
+                  <Icon name="link" size={14} />
+                </span>
+              </div>
+              <Field label="Resample:">
+                <Dropdown<Resample> value={resample} options={RESAMPLE} onChange={setResample} width={220} />
               </Field>
             </div>
           </div>
@@ -193,11 +199,23 @@ export function CanvasSizeDialog() {
           <div className="muted">New Size: {megabytes(Math.max(width, 0), Math.max(height, 0))}</div>
           <div className="size-grid">
             <div className="dialog-form">
-              <Field label="Width">
-                <input value={String(w)} onChange={(e) => setW((e.target.value.trim().startsWith('-') ? -1 : 1) * digits(e.target.value))} onKeyDown={fieldKeys} />
+              <Field label="Width:">
+                <input
+                  className="num"
+                  value={String(w)}
+                  onChange={(e) => setW((e.target.value.trim().startsWith('-') ? -1 : 1) * digits(e.target.value))}
+                  onKeyDown={fieldKeys}
+                />
+                <span className="field-unit">px</span>
               </Field>
-              <Field label="Height">
-                <input value={String(h)} onChange={(e) => setH((e.target.value.trim().startsWith('-') ? -1 : 1) * digits(e.target.value))} onKeyDown={fieldKeys} />
+              <Field label="Height:">
+                <input
+                  className="num"
+                  value={String(h)}
+                  onChange={(e) => setH((e.target.value.trim().startsWith('-') ? -1 : 1) * digits(e.target.value))}
+                  onKeyDown={fieldKeys}
+                />
+                <span className="field-unit">px</span>
               </Field>
               <Check
                 label="Relative"

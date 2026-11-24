@@ -1171,12 +1171,17 @@ input {
   gap: 10px;
 }
 
-.dialog-form .field {
-  justify-content: space-between;
+.dialog-form .field-label {
+  min-width: 96px;
+  text-align: right;
 }
 
 .dialog-form input {
-  width: 180px;
+  width: 220px;
+}
+
+.dialog-form input.num {
+  width: 72px;
 }
 
 .segmented {
@@ -1650,10 +1655,37 @@ button.small {
   margin-top: 6px;
 }
 
+.linked-pair {
+  display: grid;
+  grid-template-columns: max-content auto;
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 10px;
+}
+
+.linked-pair > .field {
+  grid-column: 1;
+}
+
 .size-link {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  justify-self: start;
   color: #707070;
   padding: 4px;
   border-radius: 3px;
+}
+
+.size-link::before {
+  content: '';
+  position: absolute;
+  right: calc(100% + 3px);
+  top: -6px;
+  bottom: -6px;
+  width: 6px;
+  border: 1px solid #555555;
+  border-left: none;
 }
 
 .size-link.on {

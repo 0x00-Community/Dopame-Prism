@@ -139,16 +139,18 @@ export function NewDocumentDialog() {
             ))}
           </div>
           <div className="dialog-form">
-            <Field label="Name">
+            <Field label="Name:">
               <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
             </Field>
-            <Field label="Width">
-              <input value={String(w)} onChange={(e) => setW(Number(e.target.value.replace(/\D/g, '')) || 0)} onKeyDown={(e) => e.stopPropagation()} />
+            <Field label="Width:">
+              <input className="num" value={String(w)} onChange={(e) => setW(Number(e.target.value.replace(/\D/g, '')) || 0)} onKeyDown={(e) => e.stopPropagation()} />
+              <span className="field-unit">px</span>
             </Field>
-            <Field label="Height">
-              <input value={String(h)} onChange={(e) => setH(Number(e.target.value.replace(/\D/g, '')) || 0)} onKeyDown={(e) => e.stopPropagation()} />
+            <Field label="Height:">
+              <input className="num" value={String(h)} onChange={(e) => setH(Number(e.target.value.replace(/\D/g, '')) || 0)} onKeyDown={(e) => e.stopPropagation()} />
+              <span className="field-unit">px</span>
             </Field>
-            <Field label="Background">
+            <Field label="Background:">
               <span className="segmented">
                 <span className={bg === 'white' ? 'active' : ''} onPointerUp={() => setBg('white')}>
                   White
@@ -158,12 +160,12 @@ export function NewDocumentDialog() {
                 </span>
               </span>
             </Field>
-            <Field label="Color Profile">
+            <Field label="Color Profile:">
               <Dropdown<string>
                 value={profile}
                 options={[{ id: 'none', label: "Don't Color Manage" }, ...BUILTIN_PROFILES.map((p) => ({ id: p.key, label: p.name, group: 1 }))]}
                 onChange={setProfile}
-                width={210}
+                width={220}
               />
             </Field>
           </div>
