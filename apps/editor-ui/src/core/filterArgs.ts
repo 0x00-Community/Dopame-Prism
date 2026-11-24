@@ -117,6 +117,10 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   halftone_pattern: (f) => ({ kind: 'halftone_pattern', size: f.art?.[0] ?? 1, contrast: f.art?.[1] ?? 5, ...sketchColors(f) }),
   plaster: (f) => ({ kind: 'plaster', image_balance: f.art?.[0] ?? 20, smoothness: f.art?.[1] ?? 2, ...sketchColors(f) }),
   water_paper: (f) => ({ kind: 'water_paper', fiber_length: f.art?.[0] ?? 15, brightness: f.art?.[1] ?? 60, contrast: f.art?.[2] ?? 80 }),
+  conte_crayon: (f) => ({ kind: 'conte_crayon', foreground_level: f.art?.[0] ?? 11, background_level: f.art?.[1] ?? 7, ...sketchColors(f) }),
+  angled_strokes: (f) => ({ kind: 'angled_strokes', direction_balance: f.art?.[0] ?? 50, stroke_length: f.art?.[1] ?? 15, sharpness: f.art?.[2] ?? 3 }),
+  sprayed_strokes: (f) => ({ kind: 'sprayed_strokes', stroke_length: f.art?.[0] ?? 12, spray_radius: f.art?.[1] ?? 7 }),
+  sumi_e: (f) => ({ kind: 'sumi_e', stroke_width: f.art?.[0] ?? 10, stroke_pressure: f.art?.[1] ?? 2, contrast: f.art?.[2] ?? 16 }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
   smart_blur: (f) => {
     const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }

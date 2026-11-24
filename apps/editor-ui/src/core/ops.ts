@@ -258,6 +258,10 @@ export interface OpArgs {
     | ({ readonly kind: 'halftone_pattern'; readonly size: number; readonly contrast: number } & SketchColors)
     | ({ readonly kind: 'plaster'; readonly image_balance: number; readonly smoothness: number } & SketchColors)
     | { readonly kind: 'water_paper'; readonly fiber_length: number; readonly brightness: number; readonly contrast: number }
+    | ({ readonly kind: 'conte_crayon'; readonly foreground_level: number; readonly background_level: number } & SketchColors)
+    | { readonly kind: 'angled_strokes'; readonly direction_balance: number; readonly stroke_length: number; readonly sharpness: number }
+    | { readonly kind: 'sprayed_strokes'; readonly stroke_length: number; readonly spray_radius: number }
+    | { readonly kind: 'sumi_e'; readonly stroke_width: number; readonly stroke_pressure: number; readonly contrast: number }
     | { readonly kind: 'paint_daubs'; readonly brush_size: number; readonly sharpness: number }
     | { readonly kind: 'palette_knife'; readonly stroke_size: number; readonly stroke_detail: number; readonly softness: number }
     | { readonly kind: 'sponge'; readonly brush_size: number; readonly definition: number; readonly smoothness: number }

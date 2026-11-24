@@ -43,6 +43,10 @@ type Effect =
   | 'halftone_pattern'
   | 'plaster'
   | 'water_paper'
+  | 'conte_crayon'
+  | 'angled_strokes'
+  | 'sprayed_strokes'
+  | 'sumi_e'
 
 interface EffectDef {
   readonly id: Effect
@@ -63,6 +67,7 @@ const SKETCH_COLORED: readonly Effect[] = [
   'graphic_pen',
   'halftone_pattern',
   'plaster',
+  'conte_crayon',
 ]
 
 const EFFECTS: readonly EffectDef[] = [
@@ -186,6 +191,17 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [2, 38, 5],
   },
   {
+    id: 'angled_strokes',
+    label: 'Angled Strokes',
+    category: 'Brush Strokes',
+    rows: [
+      { label: 'Direction Balance', min: 0, max: 100 },
+      { label: 'Stroke Length', min: 3, max: 50 },
+      { label: 'Sharpness', min: 0, max: 10 },
+    ],
+    defaults: [50, 15, 3],
+  },
+  {
     id: 'crosshatch',
     label: 'Crosshatch',
     category: 'Brush Strokes',
@@ -227,6 +243,27 @@ const EFFECTS: readonly EffectDef[] = [
       { label: 'Smoothness', min: 1, max: 15 },
     ],
     defaults: [10, 5, 0],
+  },
+  {
+    id: 'sprayed_strokes',
+    label: 'Sprayed Strokes',
+    category: 'Brush Strokes',
+    rows: [
+      { label: 'Stroke Length', min: 0, max: 20 },
+      { label: 'Spray Radius', min: 0, max: 25 },
+    ],
+    defaults: [12, 7, 0],
+  },
+  {
+    id: 'sumi_e',
+    label: 'Sumi-e',
+    category: 'Brush Strokes',
+    rows: [
+      { label: 'Stroke Width', min: 3, max: 15 },
+      { label: 'Stroke Pressure', min: 0, max: 15 },
+      { label: 'Contrast', min: 0, max: 40 },
+    ],
+    defaults: [10, 2, 16],
   },
   {
     id: 'diffuse_glow',
@@ -301,6 +338,16 @@ const EFFECTS: readonly EffectDef[] = [
       { label: 'Smoothness', min: 0, max: 10 },
     ],
     defaults: [4, 7, 0],
+  },
+  {
+    id: 'conte_crayon',
+    label: 'Conte Crayon',
+    category: 'Sketch',
+    rows: [
+      { label: 'Foreground Level', min: 1, max: 15 },
+      { label: 'Background Level', min: 1, max: 15 },
+    ],
+    defaults: [11, 7, 0],
   },
   {
     id: 'graphic_pen',
@@ -503,6 +550,10 @@ export function FilterGalleryDialog() {
     halftone_pattern: [1, 5, 0],
     plaster: [20, 2, 0],
     water_paper: [15, 60, 80],
+    conte_crayon: [11, 7, 0],
+    angled_strokes: [50, 15, 3],
+    sprayed_strokes: [12, 7, 0],
+    sumi_e: [10, 2, 16],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!

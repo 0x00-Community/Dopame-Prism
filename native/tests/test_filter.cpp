@@ -417,7 +417,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "stained_glass, craquelure, mosaic_tiles, patchwork, "
                   "charcoal, chalk_charcoal, bas_relief, chrome, "
                   "paint_daubs, palette_knife, sponge, neon_glow, "
-                  "graphic_pen, halftone_pattern, plaster or water_paper") != std::string::npos);
+                  "graphic_pen, halftone_pattern, plaster, water_paper, "
+                  "conte_crayon, angled_strokes, sprayed_strokes or sumi_e") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1519,4 +1520,43 @@ TEST(filter_gallery_sketch_graphic_pen_halftone_plaster_water_paper) {
   for (std::size_t i = 0; i < water.size(); i += 4) {
     CHECK(std::abs(int(water[i]) - 128) <= 1);
   }
+}
+
+TEST(filter_gallery_conte_angled_sprayed_sumi_e) {
+  const int s = 50;
+  Bytes split(static_cast<std::size_t>(s) * s * 4);
+  Bytes flat(split.size());
+  for (std::size_t i = 0; i < split.size(); i += 4) {
+    const int x = static_cast<int>((i / 4) % s);
+    split[i] = split[i + 1] = split[i + 2] = x < s / 2 ? 40 : 215;
+    flat[i] = flat[i + 1] = flat[i + 2] = 128;
+    split[i + 3] = flat[i + 3] = 255;
+  }
+  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    p.foreground = {200, 0, 0};
+    p.background = {0, 0, 200};
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y, int c) { return +px[(static_cast<std::size_t>(y) * s + x) * 4 + c]; };
+  const Bytes conte = run(split, FilterKind::ConteCrayon, {15, 15, 0});
+  for (std::size_t i = 0; i < conte.size(); i += 12) {
+    CHECK(conte[i + 1] == 0 && std::abs(conte[i] + conte[i + 2] - 200) <= 2);
+  }
+  CHECK(at(conte, 7, 21, 0) > 150);
+  CHECK(at(conte, 43, 21, 2) > 150);
+  CHECK(run(flat, FilterKind::AngledStrokes, {50, 15, 0}) == flat);
+  CHECK(run(flat, FilterKind::SprayedStrokes, {12, 7, 0}) == flat);
+  CHECK(run(flat, FilterKind::SumiE, {10, 0, 0}) == flat);
+  const Bytes sprayed = run(split, FilterKind::SprayedStrokes, {0, 6, 0});
+  int crossed = 0;
+  for (int y = 0; y < s; ++y) {
+    crossed += at(sprayed, s / 2 + 2, y, 0) < 100;
+  }
+  CHECK(crossed > 3);
+  CHECK(at(run(split, FilterKind::SumiE, {3, 0, 40}), 5, 20, 0) < 10);
 }

@@ -398,6 +398,7 @@ export interface FilterPreview {
     | 'accented_edges' | 'dark_strokes' | 'spatter' | 'crosshatch' | 'stained_glass' | 'craquelure' | 'mosaic_tiles' | 'patchwork'
     | 'charcoal' | 'chalk_charcoal' | 'bas_relief' | 'chrome' | 'paint_daubs' | 'palette_knife' | 'sponge' | 'neon_glow'
     | 'graphic_pen' | 'halftone_pattern' | 'plaster' | 'water_paper'
+    | 'conte_crayon' | 'angled_strokes' | 'sprayed_strokes' | 'sumi_e'
   readonly radius: number
   readonly smartBlur?: SmartBlur
   readonly lut?: CubeLut

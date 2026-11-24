@@ -58,6 +58,13 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 160：滤镜库 ▸ 素描与画笔描边补齐**：Conte Crayon、Angled Strokes、Sprayed Strokes、Sumi-e（protocol §5.11）；素描（14）和画笔描边（8）两组与 Photoshop 的列表一致，下拉菜单（炭精笔纹理、喷色描边方向）固定为默认值。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_gallery_conte_angled_sprayed_sumi_e`（50²，前景红、背景蓝）：炭精笔的像素都在前景—背景连线上、暗侧偏前景、亮侧偏背景；成角的线条（锐度 0）、喷色描边、烟灰墨（压力 0、对比 0）在平灰图上不变；喷色描边让分界右侧出现 3 个以上暗像素；烟灰墨对比 40 把暗侧压到 < 10。316 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_gallery-conte-crayon.png`、`…-angled-strokes.png`、`…-sprayed-strokes.png`、`…-sumi-e.png`） | 云彩上：炭精笔是带画布纹理的纸面色调；成角的线条是斜向笔触；喷色描边是颗粒状喷点；烟灰墨是柔和而对比加强的墨色；确定后一步 “Sumi-e”，1920×1080 Worker 25.6 ms |
+
 **里程碑 159：滤镜库 ▸ 素描补齐到 13 种**：Graphic Pen、Halftone Pattern、Plaster、Water Paper（protocol §5.11）；素描组只差 Conte Crayon。上色的素描效果列表提到模块常量 `SKETCH_COLORED`。
 
 | 检查 | 结果 |

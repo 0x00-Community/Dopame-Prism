@@ -46,7 +46,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::BasRelief || p.kind == FilterKind::Chrome || p.kind == FilterKind::PaintDaubs ||
       p.kind == FilterKind::PaletteKnife || p.kind == FilterKind::Sponge || p.kind == FilterKind::NeonGlow ||
       p.kind == FilterKind::GraphicPen || p.kind == FilterKind::HalftonePattern || p.kind == FilterKind::Plaster ||
-      p.kind == FilterKind::WaterPaper) {
+      p.kind == FilterKind::WaterPaper || p.kind == FilterKind::ConteCrayon || p.kind == FilterKind::AngledStrokes ||
+      p.kind == FilterKind::SprayedStrokes || p.kind == FilterKind::SumiE) {
     struct Spec {
       FilterKind kind;
       const char *keys[3];
@@ -112,6 +113,18 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
         {FilterKind::HalftonePattern, {"size", "contrast", "unused"}, {1, 0, 0}, {12, 50, 0}, {1, 5, 0}},
         {FilterKind::Plaster, {"image_balance", "smoothness", "unused"}, {0, 1, 0}, {50, 15, 0}, {20, 2, 0}},
         {FilterKind::WaterPaper, {"fiber_length", "brightness", "contrast"}, {3, 0, 0}, {50, 100, 100}, {15, 60, 80}},
+        {FilterKind::ConteCrayon,
+         {"foreground_level", "background_level", "unused"},
+         {1, 1, 0},
+         {15, 15, 0},
+         {11, 7, 0}},
+        {FilterKind::AngledStrokes,
+         {"direction_balance", "stroke_length", "sharpness"},
+         {0, 3, 0},
+         {100, 50, 10},
+         {50, 15, 3}},
+        {FilterKind::SprayedStrokes, {"stroke_length", "spray_radius", "unused"}, {0, 0, 0}, {20, 25, 0}, {12, 7, 0}},
+        {FilterKind::SumiE, {"stroke_width", "stroke_pressure", "contrast"}, {3, 0, 0}, {15, 15, 40}, {10, 2, 16}},
     };
     for (const Spec &spec : kSpecs) {
       if (spec.kind != p.kind) {
@@ -122,11 +135,11 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
             has_field(args, spec.keys[i]) ? get_number_in(args, spec.keys[i], spec.lo[i], spec.hi[i]) : spec.def[i];
       }
     }
-    const bool sketch = p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges ||
-                        p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal ||
-                        p.kind == FilterKind::BasRelief || p.kind == FilterKind::Reticulation ||
-                        p.kind == FilterKind::NotePaper || p.kind == FilterKind::GraphicPen ||
-                        p.kind == FilterKind::HalftonePattern || p.kind == FilterKind::Plaster;
+    const bool sketch =
+        p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges || p.kind == FilterKind::Charcoal ||
+        p.kind == FilterKind::ChalkCharcoal || p.kind == FilterKind::BasRelief || p.kind == FilterKind::Reticulation ||
+        p.kind == FilterKind::NotePaper || p.kind == FilterKind::GraphicPen || p.kind == FilterKind::HalftonePattern ||
+        p.kind == FilterKind::Plaster || p.kind == FilterKind::ConteCrayon;
     if ((p.kind == FilterKind::DiffuseGlow || sketch) && has_field(args, "background")) {
       const Rgba8 bg = parse_color(args["background"], 3, "background");
       p.background = {bg[0], bg[1], bg[2]};
@@ -391,7 +404,9 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal || p.kind == FilterKind::BasRelief ||
       p.kind == FilterKind::Chrome || p.kind == FilterKind::PaintDaubs || p.kind == FilterKind::PaletteKnife ||
       p.kind == FilterKind::Sponge || p.kind == FilterKind::NeonGlow || p.kind == FilterKind::GraphicPen ||
-      p.kind == FilterKind::HalftonePattern || p.kind == FilterKind::Plaster || p.kind == FilterKind::WaterPaper) {
+      p.kind == FilterKind::HalftonePattern || p.kind == FilterKind::Plaster || p.kind == FilterKind::WaterPaper ||
+      p.kind == FilterKind::ConteCrayon || p.kind == FilterKind::AngledStrokes ||
+      p.kind == FilterKind::SprayedStrokes || p.kind == FilterKind::SumiE) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));
