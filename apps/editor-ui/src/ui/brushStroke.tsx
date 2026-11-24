@@ -1,0 +1,106 @@
+import { useEffect, useRef } from 'react'
+import type { BrushSettings } from '../core/store.ts'
+import type { Rgb } from '../core/types.ts'
+import { jitterColor } from '../tools/colorDynamics.ts'
+import { DabPath, DabShaper, ScatterDabs, SHAPE_STRIDE, hasDynamics, seeded } from '../tools/dabs.ts'
+
+export function tipPixels(n: number, b: { hardness: number; angle: number; roundness: number }): Uint8ClampedArray {
+  const data = new Uint8ClampedArray(n * n * 4)
+  const r = n / 2 - 2
+  const inner = Math.min(b.hardness, Math.max(0, 1 - 1 / r))
+  const a = (b.angle * Math.PI) / 180
+  const cs = Math.cos(a)
+  const sn = Math.sin(a)
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const dx = x + 0.5 - n / 2
+      const dy = y + 0.5 - n / 2
+      const u = dx * cs - dy * sn
+      const v = (dx * sn + dy * cs) / b.roundness
+      const d = Math.hypot(u, v) / r
+      const t = (d - inner) / (1 - inner)
+      const k = d >= 1 ? 0 : d <= inner ? 1 : 1 - t * t * (3 - 2 * t)
+      const i = (y * n + x) * 4
+      const g = 235 - k * 235
+      data[i] = data[i + 1] = data[i + 2] = g
+      data[i + 3] = 255
+    }
+  }
+  return data
+}
+
+function draw(ctx: CanvasRenderingContext2D, b: BrushSettings, w: number, h: number, maxSize: number, fg: Rgb, bg: Rgb): void {
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, w, h)
+  const size = Math.min(b.size, maxSize)
+  const margin = Math.max(6, size)
+  const shaper = hasDynamics(b) ? new DabShaper(b, seeded(11), size) : null
+  const path = new DabPath(size * b.roundness, b.spacing, shaper && !b.scattering ? shaper.sizeScale.bind(shaper) : null)
+  const scatter = b.scattering ? new ScatterDabs(size, b, seeded(7)) : null
+  const dabs: number[] = []
+  const shapes: number[] = []
+  for (let i = 0; i <= 120; i++) {
+    const t = i / 120
+    const x = margin + t * (w - 2 * margin)
+    const y = h / 2 + Math.sin(t * Math.PI * 2) * Math.max(0, h / 2 - margin)
+    const added = path.add(x, y, { pressure: Math.sin(t * Math.PI), tiltX: 60 * Math.cos(t * Math.PI), tiltY: 0 })
+    const placed = scatter ? scatter.apply(added, path.recent) : added
+    dabs.push(...placed)
+    if (shaper) shapes.push(...shaper.apply(placed, scatter ? scatter.recent : path.recent))
+  }
+  const [cr, cg, cb] = b.colorDynamics ? jitterColor(fg, bg, b, seeded(3)) : fg
+  const r = size / 2
+  for (let i = 0; i + 1 < dabs.length; i += 2) {
+    const k = (i / 2) * SHAPE_STRIDE
+    const sh = shaper ? shapes.slice(k, k + SHAPE_STRIDE) : [1, 1, 0, 1, 1]
+    const rr = Math.max(0.3, r * sh[0]!)
+    ctx.save()
+    ctx.translate(dabs[i]!, dabs[i + 1]!)
+    ctx.rotate((-(b.angle + sh[2]!) * Math.PI) / 180)
+    ctx.scale(1, b.roundness * sh[3]!)
+    const alpha = b.flow * sh[1]! * sh[4]!
+    if (b.hardness >= 0.98) {
+      ctx.fillStyle = `rgba(${cr},${cg},${cb},${alpha})`
+    } else {
+      const g = ctx.createRadialGradient(0, 0, rr * b.hardness, 0, 0, rr)
+      g.addColorStop(0, `rgba(${cr},${cg},${cb},${alpha})`)
+      g.addColorStop(1, `rgba(${cr},${cg},${cb},0)`)
+      ctx.fillStyle = g
+    }
+    ctx.beginPath()
+    ctx.arc(0, 0, rr, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+  }
+}
+
+export function BrushStroke({
+  settings,
+  width,
+  height,
+  maxSize,
+  fg,
+  bg,
+  className,
+}: {
+  settings: BrushSettings
+  width: number
+  height: number
+  maxSize: number
+  fg: Rgb
+  bg: Rgb
+  className: string
+}) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const canvas = ref.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    const dpr = window.devicePixelRatio || 1
+    canvas.width = width * dpr
+    canvas.height = height * dpr
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    draw(ctx, settings, width, height, maxSize, fg, bg)
+  }, [JSON.stringify(settings), fg.join(), bg.join(), width, height, maxSize])
+  return <canvas ref={ref} className={className} style={{ width, height }} aria-hidden="true" />
+}

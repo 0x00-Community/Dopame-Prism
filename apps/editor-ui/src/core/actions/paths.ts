@@ -1,9 +1,10 @@
 import { corner, deleteAnchor, fitFreeform, flatten, pathOf, roundAnchor, smooth } from '../paths.ts'
-import { DabPath } from '../../tools/dabs.ts'
+import { DabPath, DabShaper, FULL_PEN, hasDynamics } from '../../tools/dabs.ts'
+import { effectiveLocks } from '../layerTree.ts'
 import { store, type SelectionMode } from '../store.ts'
 import { op } from '../ops.ts'
-import type { Rgb, Subpath } from '../types.ts'
-import { viewport, guarded, channelArg } from './internal.ts'
+import type { LockName, Rgb, Subpath } from '../types.ts'
+import { viewport, guarded, channelArg, backgroundFill } from './internal.ts'
 import { guardLayer } from './guard.ts'
 import { selectionOp } from './selection.ts'
 
@@ -93,20 +94,50 @@ export function fillPath(id = store.state.activePath): void {
   void guarded(() => doc.commit('Fill Path', [op('path.fill', layer.id, { path_id: id, color: [...store.state.fg, 255] })]))
 }
 
-export function strokePath(id = store.state.activePath): void {
+export type StrokePathTool = 'brush' | 'pencil' | 'eraser'
+
+function densify(line: readonly number[], step: number): number[] {
+  const out = line.slice(0, 2)
+  for (let i = 2; i + 1 < line.length; i += 2) {
+    const x0 = line[i - 2]!
+    const y0 = line[i - 1]!
+    const n = Math.max(1, Math.ceil(Math.hypot(line[i]! - x0, line[i + 1]! - y0) / step))
+    for (let k = 1; k <= n; k++) out.push(x0 + ((line[i]! - x0) * k) / n, y0 + ((line[i + 1]! - y0) * k) / n)
+  }
+  return out
+}
+
+export function strokePath(id = store.state.activePath, tool: StrokePathTool = 'brush', simulate = false): void {
   const doc = store.doc
   const path = doc ? pathOf(doc.snapshot.paths, id) : null
-  const layer = doc && guardLayer(doc, { group: 'stroke the path', text: 'painting on it', locks: { verb: 'stroke the path', refuse: ['pixels'] } })
+  const eraser = tool === 'eraser'
+  const refuse: LockName[] = ['pixels']
+  const layer = doc && guardLayer(doc, { group: 'stroke the path', text: eraser ? 'erasing it' : 'painting on it', locks: { verb: 'stroke the path', refuse } })
   if (!doc || !path || !layer) return
-  const { size, hardness, opacity, flow } = store.state.brush
+  const base = eraser ? store.state.eraser : tool === 'pencil' ? { ...store.state.brush, hardness: 1 } : store.state.brush
+  const onMask = doc.maskTarget || !!doc.channelTarget
+  const paintsBg = eraser && !onMask && (backgroundFill(doc, layer.id) !== null || effectiveLocks(doc.layers, layer.id).transparent)
+  const color: Rgb = paintsBg || (eraser && onMask) ? [...store.state.bg] : [...store.state.fg]
+  const shaper = hasDynamics(base) ? new DabShaper(base, Math.random, base.size) : null
+  const tip = base.roundness >= 1 ? {} : { angle: base.angle, roundness: base.roundness }
   const dabs: number[] = []
-  for (const line of flatten(path.subpaths)) {
-    const run = new DabPath(size)
-    for (let i = 0; i + 1 < line.length; i += 2) run.add(line[i]!, line[i + 1]!)
+  for (const raw of flatten(path.subpaths)) {
+    const line = simulate ? densify(raw, 2) : raw
+    const along = [0]
+    for (let i = 2; i + 1 < line.length; i += 2) along.push(along[along.length - 1]! + Math.hypot(line[i]! - line[i - 2]!, line[i + 1]! - line[i - 1]!))
+    const total = along[along.length - 1]! || 1
+    const run = new DabPath(base.size * (base.roundness < 1 ? base.roundness : 1), base.spacing, shaper ? shaper.sizeScale.bind(shaper) : null)
+    for (let i = 0; i + 1 < line.length; i += 2) {
+      const pen = simulate ? { pressure: Math.max(0, Math.sin((Math.PI * along[i / 2]!) / total)), tiltX: 0, tiltY: 0 } : FULL_PEN
+      const added = run.add(line[i]!, line[i + 1]!, pen)
+      if (shaper) shaper.apply(added, run.recent)
+    }
     dabs.push(...run.all)
   }
   if (dabs.length === 0) return
-  const args = { tool: 'brush' as const, color: [...store.state.fg] as Rgb, size, hardness, opacity, flow, clip: null, dabs, ...channelArg(doc) }
+  const kind = paintsBg ? ('brush' as const) : tool
+  const shapes = shaper ? shaper.wire() : {}
+  const args = { tool: kind, color, size: base.size, hardness: base.hardness, ...tip, opacity: base.opacity, flow: base.flow, clip: null, dabs, ...shapes, ...channelArg(doc) }
   void guarded(() => doc.commit('Stroke Path', [op('stroke.apply', layer.id, args)]))
 }
 

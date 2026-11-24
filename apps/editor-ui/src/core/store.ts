@@ -5,6 +5,7 @@ import type { TransformParts } from '../tools/affine.ts'
 import type { Quad, QuadMode } from '../tools/projective.ts'
 import type { WarpStyle } from '../tools/warp.ts'
 import type { AngleControl, DynControl, DynTarget } from '../tools/dabs.ts'
+import type { BrushPreset } from './brushPresets.ts'
 import type { Pin } from '../tools/puppet.ts'
 import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
 import { loadExtras } from './toolbarPrefs.ts'
@@ -85,7 +86,7 @@ export interface BrushSettings {
   purity: number
 }
 
-const NO_SCATTER = {
+export const NO_SCATTER = {
   scattering: false,
   scatter: 0,
   bothAxes: false,
@@ -151,6 +152,7 @@ export interface AppState {
   readonly tool: ToolId
   readonly fg: Rgb
   readonly penSeen: boolean
+  readonly userBrushes: readonly BrushPreset[]
   readonly picker: { readonly title: string; readonly color: Rgb; readonly pick: (c: Rgb) => void; readonly live: boolean } | null
   readonly bg: Rgb
   readonly brush: BrushSettings
@@ -192,6 +194,8 @@ export interface AppState {
   readonly toolbarExtras: readonly string[]
   readonly dialog:
     | 'editToolbar'
+    | 'newBrushPreset'
+    | 'strokePath'
     | 'new'
     | 'about'
     | 'imageSize'
@@ -372,6 +376,7 @@ class Store {
     tool: 'brush',
     fg: [0, 0, 0],
     penSeen: false,
+    userBrushes: [],
     picker: null,
     bg: [255, 255, 255],
     brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25, ...NO_SCATTER },

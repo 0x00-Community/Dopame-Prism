@@ -257,6 +257,7 @@ export function NumberField({
         e.currentTarget.select()
       }}
       onChange={(e) => {
+        if (document.activeElement !== e.currentTarget) return
         setDraft(e.target.value)
         if (!live) return
         const v = parse(e.target.value)
@@ -317,6 +318,7 @@ export function ColorField({ value, onChange, live = true }: { value: Rgb; onCha
           e.currentTarget.select()
         }}
         onChange={(e) => {
+          if (document.activeElement !== e.currentTarget) return
           setDraft(e.target.value)
           const c = live ? parseHex(e.target.value) : null
           if (c) onChange(c)

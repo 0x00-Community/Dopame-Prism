@@ -440,6 +440,7 @@ input {
 
 .slider-unit {
   flex: none;
+  min-width: 15px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -2499,7 +2500,7 @@ button.small {
 }
 
 .brush-popover {
-  width: 290px;
+  width: 384px;
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -3094,9 +3095,13 @@ button.small {
   border: 1px solid var(--line);
 }
 
-.brush-stroke-preview {
+.brush-stroke-wrap {
   grid-column: span 2;
   justify-self: center;
+  line-height: 0;
+}
+
+.brush-stroke-preview {
   border: 1px solid var(--line);
 }
 
@@ -3837,4 +3842,113 @@ button.small {
   font-family: var(--mono, ui-monospace, monospace);
 }
 
+.brushes-page {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px 6px;
+  gap: 6px;
+  width: 380px;
+}
+
+.brush-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.brush-preset-search {
+  width: 100%;
+}
+
+.brush-preset-list {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.brush-preset-folder {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 2px;
+  font-size: 12px;
+  color: #d0d0d0;
+  cursor: default;
+}
+
+.brush-preset {
+  display: grid;
+  grid-template-columns: 40px 106px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px 2px 18px;
+  border-radius: 4px;
+  cursor: default;
+}
+
+.brush-preset:hover {
+  background: var(--hover);
+}
+
+.brush-preset.active {
+  background: var(--tool-active);
+  color: #ffffff;
+}
+
+.brush-preset-tip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  line-height: 0;
+}
+
+.brush-preset-size {
+  font-size: 10px;
+  line-height: 1;
+  color: #b8b8b8;
+}
+
+.brush-preset.active .brush-preset-size {
+  color: #ffffff;
+}
+
+.brush-preset-stroke {
+  border-radius: 2px;
+}
+
+.brush-preset-name {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.brush-preset-empty {
+  padding: 8px;
+  font-size: 12px;
+}
+
+.brushes-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+
+.brush-popover-presets {
+  position: relative;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 4px;
+}
+
+.brush-popover-presets > .icon-button {
+  position: absolute;
+  top: 8px;
+  right: 0;
+}
+
+.brush-popover-presets .brush-preset-search {
+  width: calc(100% - 32px);
+}
 

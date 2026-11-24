@@ -623,7 +623,7 @@ export function OptionsBar() {
           <button className="small" disabled={!activePath} onClick={() => actions.fillPath()}>
             Fill Path
           </button>
-          <button className="small" disabled={!activePath} onClick={() => actions.strokePath()}>
+          <button className="small" disabled={!activePath} title="⌥-click: Stroke Path options" onClick={(e) => (e.altKey ? store.set({ dialog: 'strokePath' }) : actions.strokePath())}>
             Stroke Path
           </button>
           <span className="options-divider" />

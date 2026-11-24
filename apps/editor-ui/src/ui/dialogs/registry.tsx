@@ -17,6 +17,8 @@ import { MatchColorDialog } from './matchColor.tsx'
 import { FocusAreaDialog } from './focusArea.tsx'
 import { ColorLookupDialog } from './colorLookup.tsx'
 import { EditToolbarDialog } from './toolbar.tsx'
+import { StrokePathDialog } from './strokePath.tsx'
+import { NewBrushPresetDialog } from '../BrushesPanel.tsx'
 import {
   AddNoiseDialog,
   BlackWhiteDialog,
@@ -93,6 +95,8 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   new: NewDocumentDialog,
   about: AboutDialog,
   editToolbar: EditToolbarDialog,
+  newBrushPreset: NewBrushPresetDialog,
+  strokePath: StrokePathDialog,
   imageSize: ImageSizeDialog,
   canvasSize: CanvasSizeDialog,
   feather: FeatherDialog,

@@ -1,3 +1,4 @@
+import { appliedSettings, saveUserPresets, type BrushPreset } from '../brushPresets.ts'
 import { store, type BrushSettings } from '../store.ts'
 import { viewport } from './internal.ts'
 
@@ -27,4 +28,24 @@ export function adjustBrush(patch: Partial<BrushSettings>): void {
     return { [key]: next } as Partial<typeof s>
   })
   viewport.invalidate()
+}
+
+export function applyBrushPreset(p: BrushPreset): void {
+  const key = brushKey()
+  store.set((s) => ({ [key]: appliedSettings(p, s[key]) }) as Partial<typeof s>)
+  viewport.invalidate()
+}
+
+export function saveBrushPreset(name: string, keepsSize: boolean): void {
+  const key = brushKey()
+  const settings = store.state[key]
+  const next = [...store.state.userBrushes, { id: `user/${store.state.userBrushes.length}/${name}`, name, group: 'My Brushes', settings, user: true, keepsSize }]
+  store.set({ userBrushes: next })
+  saveUserPresets(next)
+}
+
+export function deleteBrushPreset(id: string): void {
+  const next = store.state.userBrushes.filter((p) => p.id !== id).map((p, i) => ({ ...p, id: `user/${i}/${p.name}` }))
+  store.set({ userBrushes: next })
+  saveUserPresets(next)
 }

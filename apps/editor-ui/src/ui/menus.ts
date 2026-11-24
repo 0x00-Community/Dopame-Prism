@@ -504,7 +504,17 @@ export function menus(): Array<[string, MenuEntry[]]> {
     [
       'Window',
       [
-        { label: 'Brush Settings', keys: 'F5', check: s.panels.brush, run: () => store.set({ panels: floatingPanels(s, 'brush', !s.panels.brush) }) },
+        {
+          label: 'Brush Settings',
+          keys: 'F5',
+          check: s.panels.brush && (s.tabs.brushSettings ?? 0) === 0,
+          run: () => store.set({ panels: floatingPanels(s, 'brush', !(s.panels.brush && (s.tabs.brushSettings ?? 0) === 0)), tabs: { ...s.tabs, brushSettings: 0 } }),
+        },
+        {
+          label: 'Brushes',
+          check: s.panels.brush && (s.tabs.brushSettings ?? 0) === 1,
+          run: () => store.set({ panels: floatingPanels(s, 'brush', !(s.panels.brush && (s.tabs.brushSettings ?? 0) === 1)), tabs: { ...s.tabs, brushSettings: 1 } }),
+        },
         {
           label: 'Character',
           check: s.panels.type && (s.tabs.type ?? 0) === 0,

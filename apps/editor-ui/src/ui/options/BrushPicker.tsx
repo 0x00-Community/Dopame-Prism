@@ -1,32 +1,10 @@
 import { useRef, useState } from 'react'
 import * as actions from '../../core/actions.ts'
+import { store } from '../../core/store.ts'
+import { BrushPresetList } from '../BrushesPanel.tsx'
+import { tipPixels } from '../brushStroke.tsx'
 import { Popover } from '../popover.tsx'
 import { Field, Icon, ImageCanvas, Slider } from '../widgets.tsx'
-
-export function tipPixels(n: number, b: { hardness: number; angle: number; roundness: number }): Uint8ClampedArray {
-  const data = new Uint8ClampedArray(n * n * 4)
-  const r = n / 2 - 2
-  const inner = Math.min(b.hardness, Math.max(0, 1 - 1 / r))
-  const a = (b.angle * Math.PI) / 180
-  const cs = Math.cos(a)
-  const sn = Math.sin(a)
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      const dx = x + 0.5 - n / 2
-      const dy = y + 0.5 - n / 2
-      const u = dx * cs - dy * sn
-      const v = (dx * sn + dy * cs) / b.roundness
-      const d = Math.hypot(u, v) / r
-      const t = (d - inner) / (1 - inner)
-      const k = d >= 1 ? 0 : d <= inner ? 1 : 1 - t * t * (3 - 2 * t)
-      const i = (y * n + x) * 4
-      const g = 235 - k * 235
-      data[i] = data[i + 1] = data[i + 2] = g
-      data[i + 3] = 255
-    }
-  }
-  return data
-}
 
 export function BrushPicker({ brush }: { brush: { size: number; hardness: number; angle: number; roundness: number; spacing: number } }) {
   const [open, setOpen] = useState(false)
@@ -43,21 +21,55 @@ export function BrushPicker({ brush }: { brush: { size: number; hardness: number
           <div className="brush-popover-tip">
             <ImageCanvas width={96} height={96} data={tipPixels(96, brush)} />
           </div>
-          <Field label="Size:">
-            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={150} />
-          </Field>
-          <Field label="Hardness:">
-            <Slider value={Math.round(brush.hardness * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ hardness: v / 100 })} width={150} />
-          </Field>
-          <Field label="Angle:">
-            <Slider value={brush.angle} min={-180} max={180} format={(v) => `${v}°`} onChange={(v) => actions.adjustBrush({ angle: v })} width={150} />
-          </Field>
-          <Field label="Roundness:">
-            <Slider value={Math.round(brush.roundness * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ roundness: v / 100 })} width={150} />
-          </Field>
-          <Field label="Spacing:">
-            <Slider value={Math.round(brush.spacing * 100)} min={1} max={1000} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ spacing: v / 100 })} width={150} />
-          </Field>
+          <div className="rows">
+            <Field label="Size:">
+              <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={150} />
+            </Field>
+            <Field label="Hardness:">
+              <Slider
+                value={Math.round(brush.hardness * 100)}
+                min={0}
+                max={100}
+                format={(v) => `${v}%`}
+                onChange={(v) => actions.adjustBrush({ hardness: v / 100 })}
+                width={150}
+              />
+            </Field>
+            <Field label="Angle:">
+              <Slider value={brush.angle} min={-180} max={180} format={(v) => `${v}°`} onChange={(v) => actions.adjustBrush({ angle: v })} width={150} />
+            </Field>
+            <Field label="Roundness:">
+              <Slider
+                value={Math.round(brush.roundness * 100)}
+                min={1}
+                max={100}
+                format={(v) => `${v}%`}
+                onChange={(v) => actions.adjustBrush({ roundness: v / 100 })}
+                width={150}
+              />
+            </Field>
+            <Field label="Spacing:">
+              <Slider
+                value={Math.round(brush.spacing * 100)}
+                min={1}
+                max={1000}
+                format={(v) => `${v}%`}
+                onChange={(v) => actions.adjustBrush({ spacing: v / 100 })}
+                width={150}
+              />
+            </Field>
+          </div>
+          <div className="brush-popover-presets">
+            <BrushPresetList height={240} />
+            <button
+              className="icon-button"
+              title="Create a new brush preset"
+              aria-label="New brush preset"
+              onClick={() => store.set({ dialog: 'newBrushPreset' })}
+            >
+              <Icon name="plus" size={14} />
+            </button>
+          </div>
         </Popover>
       ) : null}
     </span>

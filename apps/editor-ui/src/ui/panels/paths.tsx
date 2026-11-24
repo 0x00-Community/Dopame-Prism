@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../core/actions.ts'
-import { useApp, useDoc, type SelectionMode } from '../../core/store.ts'
+import { store, useApp, useDoc, type SelectionMode } from '../../core/store.ts'
 import type { PathInfo } from '../../core/types.ts'
 import { flatten } from '../../core/paths.ts'
 import { Icon } from '../widgets.tsx'
@@ -62,7 +62,7 @@ export function PathsPage() {
         <span className={chosen ? '' : 'disabled'} title="Fill path with foreground color" onClick={() => chosen && actions.fillPath(chosen.id)}>
           <span className="path-fill-icon" />
         </span>
-        <span className={chosen ? '' : 'disabled'} title="Stroke path with brush" onClick={() => chosen && actions.strokePath(chosen.id)}>
+        <span className={chosen ? '' : 'disabled'} title="Stroke path with brush (⌥-click for options)" onClick={(e) => chosen && (e.altKey ? store.set({ activePath: chosen.id, dialog: 'strokePath' }) : actions.strokePath(chosen.id))}>
           <span className="path-stroke-icon" />
         </span>
         <span className={chosen ? '' : 'disabled'} title="Load path as a selection" onClick={(e) => chosen && actions.selectionFromPath(chosen.id, mode(e))}>
