@@ -783,6 +783,7 @@ export function OptionsBar() {
         </>
       ) : null}
       {tool === 'rotateView' ? <RotateViewOptions /> : null}
+      {tool === 'perspectiveCrop' ? <PerspectiveCropOptions /> : null}
       {tool === 'hand' ? (
         <>
           <button className="small" onClick={() => actions.actualPixels()}>
@@ -854,6 +855,33 @@ function CustomShapeOptions() {
         </span>
       </Field>
       <span className="options-note muted">Fill: foreground color · Shift keeps proportions · ⌥ draws from the centre</span>
+    </>
+  )
+}
+
+function PerspectiveCropOptions() {
+  const quad = useApp((s) => s.perspCrop)
+  const size = useApp((s) => s.perspSize)
+  const auto = quad ? actions.perspectiveCropSize(quad) : null
+  const shown = size ?? auto
+  return (
+    <>
+      <Field label="W:">
+        <NumberField label="Width" value={shown?.w ?? 0} min={1} max={16384} unit="px" onChange={(w) => store.set({ perspSize: { w, h: shown?.h ?? w } })} />
+      </Field>
+      <Field label="H:">
+        <NumberField label="Height" value={shown?.h ?? 0} min={1} max={16384} unit="px" onChange={(h) => store.set({ perspSize: { w: shown?.w ?? h, h } })} />
+      </Field>
+      <button className="small" disabled={!size} onClick={() => store.set({ perspSize: null })}>
+        Clear
+      </button>
+      <button className="small" disabled={!quad} onClick={() => actions.commitPerspectiveCrop()}>
+        ✓
+      </button>
+      <button className="small" disabled={!quad} onClick={() => actions.setPerspectiveCrop(null)}>
+        ✗
+      </button>
+      <span className="options-note muted">Drag a box, then drag its corners onto the plane · Enter crops · Esc cancels</span>
     </>
   )
 }

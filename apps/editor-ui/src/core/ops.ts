@@ -152,6 +152,7 @@ export interface OpArgs {
   )
   'canvas.resize': { readonly width: number; readonly height: number; readonly anchor: readonly [number, number]; readonly fill?: Rgba }
   'canvas.crop': Rect & { readonly delete_cropped?: boolean }
+  'canvas.perspective_crop': { readonly matrix: readonly number[]; readonly width: number; readonly height: number; readonly resample?: 'bicubic' | 'bilinear' | 'nearest' }
   'canvas.reveal_all': { readonly fill?: Rgba }
   'canvas.trim': {
     readonly based_on: 'transparent' | 'top_left' | 'bottom_right'
@@ -460,6 +461,7 @@ const OP_TABLE: Record<OpName, true> = {
   'image.place': true,
   'canvas.resize': true,
   'canvas.crop': true,
+  'canvas.perspective_crop': true,
   'canvas.reveal_all': true,
   'canvas.trim': true,
   'image.resize': true,

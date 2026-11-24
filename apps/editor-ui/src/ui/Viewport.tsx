@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
 import { Rulers } from './Rulers.tsx'
-import { CropOverlay } from './CropOverlay.tsx'
+import { CropOverlay, PerspectiveCropOverlay } from './CropOverlay.tsx'
 import { TextOverlay } from './TextOverlay.tsx'
 import { SelectionOverlay } from './SelectionOverlay.tsx'
 import { PathOverlay } from './PathOverlay.tsx'
@@ -162,6 +162,7 @@ export function Viewport() {
         <PathOverlay />
         <GuideOverlay />
         <CropOverlay />
+        <PerspectiveCropOverlay />
         <TextOverlay />
         {rulers ? <Rulers point={docPoint} /> : null}
         {!doc ? <StartScreen /> : null}

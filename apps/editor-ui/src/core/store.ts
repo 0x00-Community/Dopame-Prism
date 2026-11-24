@@ -28,7 +28,7 @@ export type ScreenMode = 'standard' | 'menuBar' | 'full'
 
 export const SCREEN_MODES: readonly ScreenMode[] = ['standard', 'menuBar', 'full']
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -385,6 +385,8 @@ export interface AppState {
   }
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
+  readonly perspCrop: Quad | null
+  readonly perspSize: { readonly w: number; readonly h: number } | null
   readonly cropDelete: boolean
   readonly eyedropper: { readonly size: number; readonly source: 'all' | 'layer' }
   readonly moveOptions: { readonly auto: boolean; readonly target: 'layer' | 'group' }
@@ -503,6 +505,8 @@ class Store {
     puppet: null,
     lastFilter: null,
     crop: null,
+    perspCrop: null,
+    perspSize: null,
     cropDelete: true,
     eyedropper: { size: 1, source: 'all' },
     moveOptions: { auto: false, target: 'layer' },

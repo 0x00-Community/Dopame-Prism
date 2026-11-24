@@ -4,6 +4,7 @@ import { op } from '../ops.ts'
 import type { Rgba } from '../types.ts'
 import { viewport, guarded } from './internal.ts'
 import { fit } from './view.ts'
+import { apply3, homography, type Quad } from '../../tools/projective.ts'
 
 export async function trimImage(basis: 'transparent' | 'topLeft' | 'bottomRight', sides: { top: boolean; bottom: boolean; left: boolean; right: boolean }): Promise<void> {
   const doc = store.doc
@@ -91,4 +92,36 @@ export function cropToSelection(): void {
   if (!doc || !sel) return
   recordStep('Crop', { kind: 'cropToSelection' })
   void guarded(() => doc.commit('Crop', [op('canvas.crop', '', { x: sel.x, y: sel.y, w: sel.w, h: sel.h })])).then(() => fit())
+}
+
+export function setPerspectiveCrop(quad: Quad | null): void {
+  store.set({ perspCrop: quad })
+  viewport.invalidate()
+}
+
+export function perspectiveCropSize(quad: Quad): { w: number; h: number } {
+  const len = (a: readonly [number, number], b: readonly [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1])
+  return {
+    w: Math.max(1, Math.round((len(quad[0], quad[1]) + len(quad[3], quad[2])) / 2)),
+    h: Math.max(1, Math.round((len(quad[0], quad[3]) + len(quad[1], quad[2])) / 2)),
+  }
+}
+
+export function commitPerspectiveCrop(): void {
+  const doc = store.doc
+  const quad = store.state.perspCrop
+  if (!doc || !quad) return
+  const size = store.state.perspSize ?? perspectiveCropSize(quad)
+  const matrix = homography(quad, [
+    [0, 0],
+    [size.w, 0],
+    [size.w, size.h],
+    [0, size.h],
+  ])
+  if (!matrix || !Number.isFinite(apply3(matrix, quad[0][0], quad[0][1])[0])) {
+    store.set({ status: 'The crop corners do not make a valid shape.' })
+    return
+  }
+  store.set({ perspCrop: null })
+  void guarded(() => doc.commit('Perspective Crop', [op('canvas.perspective_crop', '', { matrix: [...matrix], width: size.w, height: size.h })])).then(() => fit())
 }

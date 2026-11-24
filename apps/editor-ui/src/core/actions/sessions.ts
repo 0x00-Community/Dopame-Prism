@@ -37,5 +37,6 @@ export function historyBlocked(): boolean {
 
 export function afterHistory(): void {
   if (store.state.crop) cancelCrop()
+  if (store.state.perspCrop) store.set({ perspCrop: null })
   store.set({ canvasMenu: null })
 }

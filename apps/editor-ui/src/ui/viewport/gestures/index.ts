@@ -3,7 +3,7 @@ import { guideAt } from '../../../core/guides.ts'
 import { store } from '../../../core/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
-import { crop } from './crop.ts'
+import { crop, perspectiveCrop } from './crop.ts'
 import { bucket, gradient, magicEraser } from './fill.ts'
 import { dragGuide, moveLayers, movePixels } from './move.ts'
 import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
@@ -58,6 +58,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'redEye') return actions.fixRedEye(start.x, start.y), null
   if (active === 'type') return typeTool(ctx)
   if (active === 'crop') return crop(ctx)
+  if (active === 'perspectiveCrop') return perspectiveCrop(ctx)
   if (active === 'wand') return wand(ctx)
   if (active === 'backgroundEraser') return backgroundEraser(ctx)
   if (active === 'quickSelection') return quickSelection(ctx)

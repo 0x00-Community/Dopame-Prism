@@ -90,6 +90,10 @@ function shortcut(e: KeyboardEvent): boolean {
     store.set({ menu: null })
     return true
   }
+  if (store.state.perspCrop && store.state.tool === 'perspectiveCrop') {
+    if (key === 'enter') return actions.commitPerspectiveCrop(), true
+    if (key === 'escape') return actions.setPerspectiveCrop(null), true
+  }
   if (store.state.crop && store.state.tool === 'crop') {
     if (key === 'enter') return actions.commitCrop(), true
     if (key === 'escape') return actions.cancelCrop(), true

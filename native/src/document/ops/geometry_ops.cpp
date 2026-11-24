@@ -634,6 +634,57 @@ Projective parse_projective(const Json &args) {
   return h;
 }
 
+void op_canvas_perspective_crop(OpContext &c, const Json &args) {
+  const Projective h = parse_projective(args);
+  const int width = static_cast<int>(get_int_in(args, "width", 1, kMaxCanvas));
+  const int height = static_cast<int>(get_int_in(args, "height", 1, kMaxCanvas));
+  const Resample mode = has_field(args, "resample") ? parse_resample(args) : Resample::Bicubic;
+  std::vector<Raster> out;
+  out.reserve(c.state.layers.size());
+  std::vector<MaskPtr> masks(c.state.layers.size());
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    const Layer &l = c.state.layers[i];
+    Raster r = l.raster;
+    OverflowPtr outside = pixels_are_source(l) ? l.outside : nullptr;
+    transform_plane(RasterPlane{}, r, outside, h, false, mode, c.pool, width, height);
+    out.push_back(std::move(r));
+    if (l.mask) {
+      Mask grid = *l.mask->grid;
+      MaskOverflowPtr mask_outside = l.mask->outside;
+      transform_plane(MaskPlane{l.mask->value}, grid, mask_outside, h, false, mode, c.pool, width, height);
+      masks[i] = std::make_shared<const Mask>(std::move(grid));
+    }
+  }
+  const SelectionPtr selection = c.state.selection;
+  install_rasters(c, std::move(out), std::move(masks), width, height);
+  for (Layer &l : c.state.layers) {
+    l.outside = nullptr;
+    if (l.mask) {
+      l.mask->outside = nullptr;
+    }
+  }
+  remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
+    Mask moved = grid;
+    MaskOverflowPtr none;
+    transform_plane(MaskPlane{value}, moved, none, h, false, mode, c.pool, width, height);
+    return std::make_shared<const Mask>(std::move(moved));
+  });
+  map_vector_data(c, [&](double x, double y, double &ox, double &oy) {
+    const double w = h.m[6] * x + h.m[7] * y + h.m[8];
+    const double k = std::fabs(w) > 1e-12 ? 1.0 / w : 0.0;
+    ox = (h.m[0] * x + h.m[1] * y + h.m[2]) * k;
+    oy = (h.m[3] * x + h.m[4] * y + h.m[5]) * k;
+  });
+  remap_smart(c, h);
+  for (Layer &l : c.state.layers) {
+    l.text.reset();
+    if (l.shape) {
+      l.shape.reset();
+      ++l.shape_version;
+    }
+  }
+}
+
 void transform_projective(OpContext &c, std::size_t idx, const Json &args) {
   require_raster(c, idx);
   const Projective h = parse_projective(args);
@@ -833,6 +884,8 @@ void add_geometry_ops(OpTable &table) {
            false},
           {"image.resize", [](OpContext &c, const Json &, const Json &args) { op_image_resize(c, args); }, false},
           {"image.rotate", [](OpContext &c, const Json &, const Json &args) { op_image_rotate(c, args); }, false},
+          {"canvas.perspective_crop",
+           [](OpContext &c, const Json &, const Json &args) { op_canvas_perspective_crop(c, args); }, false},
           {"layer.transform", op_layer_transform, false},
           {"layer.warp", op_layer_warp, false},
           {"layer.content_aware_scale", op_layer_content_aware_scale, false},

@@ -93,3 +93,63 @@ export function CropOverlay() {
   if (!active) return null
   return <canvas ref={ref} className="transform-overlay" />
 }
+
+export function PerspectiveCropOverlay() {
+  const doc = useDoc()
+  const quad = useApp((s) => s.perspCrop)
+  const tool = useApp((s) => s.tool)
+  const ref = useRef<HTMLCanvasElement>(null)
+  const active = !!doc && !!quad && tool === 'perspectiveCrop'
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas || !doc || !quad) return
+    const dpr = viewport.dpr
+    const w = Math.round(viewport.width * dpr)
+    const h = Math.round(viewport.height * dpr)
+    if (canvas.width !== w) canvas.width = w
+    if (canvas.height !== h) canvas.height = h
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, w, h)
+    if (doc) applyViewRotation(ctx, doc.view, w, h)
+    const s = doc.view.zoom * dpr
+    const sx = (x: number) => x * s + doc.view.panX
+    const sy = (y: number) => y * s + doc.view.panY
+    const at = (u: number, v: number): [number, number] => {
+      const top = [quad[0][0] + (quad[1][0] - quad[0][0]) * u, quad[0][1] + (quad[1][1] - quad[0][1]) * u]
+      const bottom = [quad[3][0] + (quad[2][0] - quad[3][0]) * u, quad[3][1] + (quad[2][1] - quad[3][1]) * u]
+      return [sx(top[0]! + (bottom[0]! - top[0]!) * v), sy(top[1]! + (bottom[1]! - top[1]!) * v)]
+    }
+    ctx.beginPath()
+    ctx.rect(sx(0), sy(0), doc.snapshot.width * s, doc.snapshot.height * s)
+    quad.forEach((p, i) => (i === 0 ? ctx.moveTo(sx(p[0]), sy(p[1])) : ctx.lineTo(sx(p[0]), sy(p[1]))))
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)'
+    ctx.fill('evenodd')
+    ctx.beginPath()
+    for (const t of [1 / 3, 2 / 3]) {
+      ctx.moveTo(...at(t, 0))
+      ctx.lineTo(...at(t, 1))
+      ctx.moveTo(...at(0, t))
+      ctx.lineTo(...at(1, t))
+    }
+    ctx.lineWidth = dpr
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)'
+    ctx.stroke()
+    ctx.beginPath()
+    quad.forEach((p, i) => (i === 0 ? ctx.moveTo(sx(p[0]), sy(p[1])) : ctx.lineTo(sx(p[0]), sy(p[1]))))
+    ctx.closePath()
+    ctx.strokeStyle = '#ffffff'
+    ctx.stroke()
+    const r = 4 * dpr
+    for (const p of quad) {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(sx(p[0]) - r, sy(p[1]) - r, 2 * r, 2 * r)
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)'
+      ctx.strokeRect(sx(p[0]) - r + 0.5, sy(p[1]) - r + 0.5, 2 * r - 1, 2 * r - 1)
+    }
+  })
+  if (!active) return null
+  return <canvas ref={ref} className="transform-overlay" />
+}

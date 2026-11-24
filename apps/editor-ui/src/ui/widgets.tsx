@@ -36,6 +36,7 @@ const GLYPHS = {
   patternStamp: 0xe4ff,
   polygonShape: 0xe0f3,
   shapes: 0xe4b3,
+  perspectiveCrop: 0xe257,
   lineShape: 0xe51d,
   colorReplace: 0xe3db,
   redEye: 0xe536,

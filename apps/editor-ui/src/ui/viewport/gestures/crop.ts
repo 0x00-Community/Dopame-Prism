@@ -2,6 +2,7 @@ import * as actions from '../../../core/actions.ts'
 import { store } from '../../../core/store.ts'
 import { cropHandleAt } from '../../CropOverlay.tsx'
 import { toDoc, type Gesture } from '../input.ts'
+import { insideQuad, moveQuad, rectQuad, type Quad } from '../../../tools/projective.ts'
 import type { GestureContext } from './context.ts'
 
 export function crop(ctx: GestureContext): Gesture {
@@ -57,6 +58,34 @@ export function crop(ctx: GestureContext): Gesture {
         const [bx, by] = fitRatio(start.x, start.y, p.x, p.y)
         actions.setCrop(clampBox(start.x, start.y, bx, by))
       }
+    },
+    up: () => undefined,
+  }
+}
+
+export function perspectiveCrop(ctx: GestureContext): Gesture {
+  const { d, canvas, start } = ctx
+  const quad = store.state.perspCrop
+  const reach = 10 / d.view.zoom
+  const corner = quad ? quad.findIndex((p) => Math.hypot(p[0] - start.x, p[1] - start.y) <= reach) : -1
+  const inside = !!quad && corner < 0 && insideQuad(quad, start.x, start.y)
+  return {
+    move: (ev) => {
+      const p = toDoc(d, canvas, ev)
+      if (quad && corner >= 0) {
+        const next = quad.map((q, i) => (i === corner ? ([p.x, p.y] as const) : q)) as unknown as Quad
+        actions.setPerspectiveCrop(next)
+        return
+      }
+      if (quad && inside) {
+        actions.setPerspectiveCrop(moveQuad(quad, p.x - start.x, p.y - start.y))
+        return
+      }
+      const x = Math.min(start.x, p.x)
+      const y = Math.min(start.y, p.y)
+      const w = Math.abs(p.x - start.x)
+      const h = Math.abs(p.y - start.y)
+      if (w >= 1 && h >= 1) actions.setPerspectiveCrop(rectQuad({ x, y, w, h }))
     },
     up: () => undefined,
   }

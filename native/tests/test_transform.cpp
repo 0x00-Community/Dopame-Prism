@@ -1,4 +1,5 @@
 #include "harness.hpp"
+#include "service_env.hpp"
 
 #include "editor/blend.hpp"
 #include "editor/raster_ops.hpp"
@@ -400,4 +401,40 @@ TEST(transform_projective_horizon) {
   CHECK_EQ(px(out, 10, 100)[2], 255);
   const IRect b = out.bounds();
   CHECK(!b.empty());
+}
+
+TEST(canvas_perspective_crop_maps_the_quad_to_the_new_canvas) {
+  service_env::Env env;
+  Json snap = env.create(100, 80);
+  const std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    service_env::Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  REQUIRE(commit({{{"op", "fill.apply"},
+                   {"target_id", bg},
+                   {"args", {{"color", {255, 0, 0, 255}}, {"rect", {{"x", 50}, {"y", 0}, {"w", 50}, {"h", 80}}}}}}}));
+  auto a = [](double x, double y) { return Json::array({x, y, x, y, x, y}); };
+  REQUIRE(commit({{{"op", "path.set"},
+                   {"args", {{"subpaths", Json::array({Json{{"closed", false}, {"anchors", Json::array({a(30, 20), a(70, 40)})}}})}}}}}));
+  Json matrix = Json::array({0.5, 0.0, -10.0, 0.0, 0.5, -5.0, 0.0, 0.0, 1.0});
+  REQUIRE(commit({{{"op", "canvas.perspective_crop"}, {"args", {{"matrix", matrix}, {"width", 40}, {"height", 30}}}}}));
+  const Json after = env.snapshot(doc);
+  CHECK_EQ(after["width"].get<int>(), 40);
+  CHECK_EQ(after["height"].get<int>(), 30);
+  const std::vector<std::uint8_t> px = env.read_composite(doc);
+  auto at = [&](int x, int y, int ch) { return static_cast<int>(px[(static_cast<std::size_t>(y) * 40 + x) * 4 + ch]); };
+  CHECK_EQ(at(5, 10, 1), 255);
+  CHECK_EQ(at(25, 10, 1), 0);
+  CHECK_EQ(at(25, 10, 0), 255);
+  const Json p = after["paths"][0]["subpaths"][0]["anchors"];
+  CHECK_EQ(p[0][0].get<double>(), 5.0);
+  CHECK_EQ(p[0][1].get<double>(), 5.0);
+  CHECK_EQ(p[1][0].get<double>(), 25.0);
+  CHECK(!commit({{{"op", "canvas.perspective_crop"}, {"args", {{"matrix", matrix}, {"width", 0}, {"height", 30}}}}}));
 }
