@@ -31,6 +31,11 @@ input {
   user-select: text;
 }
 
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #555555 transparent;
+}
+
 html,
 body {
   margin: 0;
@@ -423,7 +428,8 @@ input {
   width: 48px;
   flex: none;
   text-align: right;
-  padding: 2px 6px;
+  padding: 2px 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .slider-unit {
@@ -798,6 +804,8 @@ input {
 
 
 .panel-tabs {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   height: 26px;
@@ -853,6 +861,7 @@ input {
 
 .panel-body {
   position: relative;
+  contain: paint;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -1927,14 +1936,8 @@ button.small {
 }
 
 /* Properties of an adjustment layer and the Adjustments panel (M14). */
-.adjust-props .column.adjust {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.adjust-props .field-label {
-  min-width: 104px;
+.adjust-props .column.adjust > .field > .field-label {
+  min-width: 0;
 }
 
 .adjust-props .curve-graph {
@@ -1954,20 +1957,60 @@ button.small {
 .props-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 2px;
+  margin-top: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.props-actions button {
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+}
+
+.props-actions button:hover {
+  background: var(--hover);
+  color: var(--text-strong);
 }
 
 .adjustments-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+}
+
+.adjustment-family {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.adjustment-family:last-child {
+  border-bottom: none;
 }
 
 .adjustment-add {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  text-align: left;
+  padding: 3px 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  cursor: default;
+}
+
+.adjustment-add:hover {
+  background: var(--hover);
+  color: var(--text-strong);
 }
 
 /* Layer Style dialog and the fx badge (M15). */
@@ -2667,9 +2710,6 @@ button.small {
   width: 44px;
 }
 
-.panel .slider-number {
-  width: 36px;
-}
 
 .dialog .slider-unit {
   min-width: 28px;
@@ -2685,11 +2725,12 @@ button.small {
   width: 100%;
 }
 
-.panel .field > .slider-wrap {
+.panel .field > .field-control > .slider-wrap {
   flex: 1;
+  width: auto !important;
 }
 
-.panel .field > .slider-wrap .slider {
+.panel .field > .field-control > .slider-wrap .slider {
   flex: 1;
   width: auto;
 }

@@ -37,12 +37,12 @@ function AdjustmentProperties({ layer }: { layer: LayerNode }) {
       <div className="props-title">
         <Icon name="adjust" size={14} /> {ADJUST_LABELS[adj.kind]}
       </div>
-      <div className="column adjust">
+      <div className="column adjust rows">
         <AdjustControls adj={adj} onChange={preview} onCommit={(next) => actions.commitAdjustment(layer.id, next)} bins={bins} width={170} />
       </div>
       <div className="props-actions">
         <button title="Reset to adjustment defaults" onPointerUp={() => actions.commitAdjustment(layer.id, defaultAdjustment(adj.kind))}>
-          Reset
+          <Icon name="undo" size={14} />
         </button>
         <button title={layer.visible ? 'Hide this adjustment' : 'Show this adjustment'} onPointerUp={() => actions.setVisibility(layer.id, !layer.visible)}>
           <Icon name="eye" size={14} />
@@ -222,15 +222,25 @@ function AdjustmentsPage() {
   if (!doc) return <div className="empty">No document</div>
   return (
     <div className="adjustments-list">
-      <span className="muted">Add an adjustment</span>
-      {LAYER_ADJUSTMENTS.map((kind) => (
-        <button key={kind} className="adjustment-add" onPointerUp={() => actions.newAdjustmentLayer(kind)}>
-          <Icon name="adjust" size={14} /> {ADJUST_LABELS[kind]}
-        </button>
+      <span className="muted">Add an adjustment layer</span>
+      {ADJUSTMENT_FAMILIES.map((family, i) => (
+        <div key={i} className="adjustment-family">
+          {LAYER_ADJUSTMENTS.filter((kind) => family.includes(kind) || (i === ADJUSTMENT_FAMILIES.length - 1 && !ADJUSTMENT_FAMILIES.some((f) => f.includes(kind)))).map((kind) => (
+            <span key={kind} className="adjustment-add" title={`New ${ADJUST_LABELS[kind]} adjustment layer`} onPointerUp={() => actions.newAdjustmentLayer(kind)}>
+              {ADJUST_LABELS[kind]}
+            </span>
+          ))}
+        </div>
       ))}
     </div>
   )
 }
+
+const ADJUSTMENT_FAMILIES: ReadonlyArray<readonly string[]> = [
+  ['brightness_contrast', 'levels', 'curves', 'exposure'],
+  ['vibrance', 'hue_saturation', 'color_balance', 'black_white', 'photo_filter', 'channel_mixer'],
+  ['invert', 'posterize', 'threshold', 'gradient_map', 'selective_color'],
+]
 
 export function PropertiesPanel() {
   const doc = useDoc()
