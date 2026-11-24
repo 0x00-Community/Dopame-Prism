@@ -784,9 +784,18 @@ input {
   flex-grow: 2.5;
 }
 
-.panel[data-panel='properties'] .panel-body {
+.panel[data-panel='properties'] .panel-body,
+.floating-panel .dock-flyout-body {
   overflow-y: auto;
+  --scroll-bg: var(--panel);
+  background:
+    linear-gradient(var(--scroll-bg) 30%, transparent) center top / 100% 20px no-repeat local,
+    linear-gradient(transparent, var(--scroll-bg) 70%) center bottom / 100% 20px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgba(0, 0, 0, 0.55), transparent) center top / 100% 8px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, 0.55), transparent) center bottom / 100% 8px no-repeat scroll,
+    var(--scroll-bg);
 }
+
 
 .panel-tabs {
   display: flex;
@@ -3442,4 +3451,72 @@ button.small {
 
 .tri-slider.gradient .tri {
   top: 13px;
+}
+
+.color-choice {
+  width: 22px;
+  height: 18px;
+  flex: none;
+  border: 1px solid #8a8a8a;
+  border-radius: 2px;
+  cursor: default;
+}
+
+.color-choice.none,
+.color-choice-chip.none {
+  background: linear-gradient(to top right, #ffffff calc(50% - 1px), #e5383b calc(50% - 1px), #e5383b calc(50% + 1px), #ffffff calc(50% + 1px));
+}
+
+.color-choice-pop {
+  width: 236px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.color-choice-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.color-choice-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.color-choice-chip {
+  width: 16px;
+  height: 16px;
+  border: 1px solid #5a5a5a;
+}
+
+.color-choice-row .color-choice-chip {
+  width: 20px;
+  height: 20px;
+}
+
+.color-choice-hex {
+  width: 80px;
+  margin-left: auto;
+}
+
+.props-heading {
+  margin: 12px 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.shape-style-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel .shape-style-row .field {
+  width: auto;
+  flex: none;
 }

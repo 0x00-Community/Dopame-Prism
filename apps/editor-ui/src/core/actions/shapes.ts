@@ -44,7 +44,14 @@ export function createShape(kind: ShapeKind, box: { x: number; y: number; w: num
         : kind === 'line'
           ? { weight: store.state.lineWeight }
           : {}
-  const shape: ShapeSpecWire = { kind, ...box, fill: [fg[0], fg[1], fg[2]], ...extra }
+  const pick = store.state.shapeFill
+  const fill = pick === 'foreground' ? ([fg[0], fg[1], fg[2]] as const) : pick
+  const stroke = store.state.shapeStroke
+  if (!fill && !stroke) {
+    store.set({ status: 'Choose a fill or a stroke for the shape.' })
+    return
+  }
+  const shape: ShapeSpecWire = { kind, ...box, fill, ...(stroke ? { stroke } : {}), ...extra }
   const index = layerIndex(doc, doc.activeLayerId) + 1
   void guarded(() => doc.commit(`${SHAPE_LABELS[kind]} Tool`, [op('shape.create', '', { shape, name: `${SHAPE_LABELS[kind]} ${count}`, index })]))
 }

@@ -8,6 +8,7 @@ import type { Pin } from '../tools/puppet.ts'
 import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
 import { loadExtras } from './toolbarPrefs.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
+import type { Rgb3, ShapeStrokeWire } from './types.ts'
 import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from './types.ts'
 import { DEFAULT_GRADIENT, type GradientDef, type GradientKind } from './gradient.ts'
 
@@ -132,6 +133,8 @@ export interface AppState {
   readonly shapeSides: number
   readonly shapeStar: number
   readonly lineWeight: number
+  readonly shapeFill: Rgb3 | null | 'foreground'
+  readonly shapeStroke: ShapeStrokeWire | null
   readonly gradient: GradientSettings
   readonly gradientPresets: readonly GradientDef[]
   readonly select: SelectSettings
@@ -350,6 +353,8 @@ class Store {
     shapeSides: 5,
     shapeStar: 0,
     lineWeight: 4,
+    shapeFill: 'foreground',
+    shapeStroke: null,
     gradient: { kind: 'linear', def: DEFAULT_GRADIENT, opacity: 1, reverse: false },
     gradientPresets: [],
     select: { mode: 'replace', feather: 0, antialias: true, style: 'normal', styleW: 1, styleH: 1 },

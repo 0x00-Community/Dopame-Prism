@@ -13,6 +13,7 @@ import { TypeOptions } from './TypeOptions.tsx'
 import { WARP_STYLES, type WarpStyle } from '../../tools/warp.ts'
 import { isBrushTool } from '../viewport/gestures/paint.ts'
 import { floatingPanels } from '../FloatingPanel.tsx'
+import { ShapeStyleControls, useShapeTarget } from '../shapeStyle.tsx'
 
 const STYLE_SIZES = { normal: {}, ratio: { styleW: 1, styleH: 1 }, size: { styleW: 64, styleH: 64 } } as const
 
@@ -475,47 +476,7 @@ export function OptionsBar() {
           <Check label="All Layers" checked={bucket.allLayers} onChange={(v) => setBucket({ allLayers: v })} />
         </>
       ) : null}
-      {tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipseShape' || tool === 'polygonShape' || tool === 'lineShape' ? (
-        <>
-          <span className="segmented compact">
-            <span className="active" title="Shape layer">Shape</span>
-          </span>
-          <Field label="Fill:">
-            <span className="options-swatch" style={{ background: `rgb(${fg[0]},${fg[1]},${fg[2]})` }} title="New shapes use the foreground color" />
-          </Field>
-          {tool === 'roundedRect' ? (
-            <Field label="Radius:">
-              <input
-                className="field-number"
-                defaultValue={String(store.state.shapeRadius)}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  if (Number.isFinite(v) && v >= 0 && v <= 10000) store.set({ shapeRadius: v })
-                }}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-              <span className="field-unit">px</span>
-            </Field>
-          ) : null}
-          {tool === 'polygonShape' ? (
-            <>
-              <ShapeNumber label="Sides:" value={store.state.shapeSides} min={3} max={100} onChange={(shapeSides) => store.set({ shapeSides })} />
-              <ShapeNumber
-                label="Star Ratio:"
-                unit="%"
-                value={Math.round(store.state.shapeStar * 100)}
-                min={0}
-                max={99}
-                onChange={(v) => store.set({ shapeStar: v / 100 })}
-              />
-            </>
-          ) : null}
-          {tool === 'lineShape' ? (
-            <ShapeNumber label="Weight:" unit="px" value={store.state.lineWeight} min={1} max={1000} onChange={(lineWeight) => store.set({ lineWeight })} />
-          ) : null}
-          <span className="muted">{tool === 'lineShape' ? 'Shift: 45° steps' : 'Shift: square / circle · Option: from the center'}</span>
-        </>
-      ) : null}
+      {tool === 'rectangle' || tool === 'roundedRect' || tool === 'ellipseShape' || tool === 'polygonShape' || tool === 'lineShape' ? <ShapeOptions /> : null}
       {tool === 'gradient' ? (
         <>
           <GradientPicker def={gradient.def} reverse={gradient.reverse} onPick={(def) => setGradient({ def })} />
@@ -846,22 +807,6 @@ function ColorReplaceOptions() {
   )
 }
 
-interface ShapeNumberProps {
-  label: string
-  value: number
-  min: number
-  max: number
-  unit?: string
-  onChange: (v: number) => void
-}
-
-function ShapeNumber({ label, value, min, max, unit, onChange }: ShapeNumberProps) {
-  return (
-    <Field label={label}>
-      <NumberInput value={value} min={min} max={max} {...(unit ? { unit } : {})} onChange={onChange} />
-    </Field>
-  )
-}
 
 function MagneticOptions() {
   const m = useApp((s) => s.magnetic)
@@ -898,6 +843,22 @@ function PatternStampOptions() {
         />
       </Field>
       <Check label="Aligned" checked={ps.aligned} onChange={(aligned) => store.set((s) => ({ patternStamp: { ...s.patternStamp, aligned } }))} />
+    </>
+  )
+}
+
+function ShapeOptions() {
+  const target = useShapeTarget()
+  const tool = useApp((s) => s.tool)
+  return (
+    <>
+      <span className="segmented compact">
+        <span className="active" title="Shape layer">
+          Shape
+        </span>
+      </span>
+      <ShapeStyleControls target={target} />
+      <span className="muted">{target.layer ? 'Editing the selected shape layer' : tool === 'lineShape' ? 'Shift: 45° steps' : 'Shift: square / circle · Option: from the center'}</span>
     </>
   )
 }

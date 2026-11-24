@@ -517,7 +517,8 @@ export function Panel({
   const active = useApp((s) => Math.min(s.tabs[id] ?? 0, tabs.length - 1))
   const collapsed = useFolded(id)
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
-  const [height, setHeight] = useState<number | undefined>(sizes[id])
+  const [stored, setHeight] = useState<number | undefined>(sizes[id])
+  const height = grow ? stored : undefined
   const section = useRef<HTMLElement>(null)
   const page = pages[active]
   const resize = (e: React.PointerEvent) => {
@@ -585,7 +586,7 @@ export function Panel({
         </span>
       </header>
       {collapsed ? null : <div className="panel-body">{page ?? <div className="empty">{tabs[active]}: not available yet</div>}</div>}
-      {collapsed ? null : <div className="panel-resize" title="Drag to resize; double-click to reset" onPointerDown={resize} onDoubleClick={resetSize} />}
+      {collapsed || !grow ? null : <div className="panel-resize" title="Drag to resize; double-click to reset" onPointerDown={resize} onDoubleClick={resetSize} />}
       {menuAt ? <PopupMenu items={items} x={menuAt.x} y={menuAt.y} close={() => setMenuAt(null)} /> : null}
     </section>
   )

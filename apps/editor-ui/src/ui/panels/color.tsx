@@ -104,7 +104,7 @@ export function ColorPanel() {
   return <Panel id="color" tabs={['Color', 'Swatches']} pages={[colorPage, <SwatchesPage key="swatches" />]} />
 }
 
-const SWATCH_GROUPS: ReadonlyArray<{ name: string; colors: readonly Rgb[] }> = [
+export const SWATCH_GROUPS: ReadonlyArray<{ name: string; colors: readonly Rgb[] }> = [
   {
     name: 'RGB',
     colors: [

@@ -157,7 +157,15 @@ export interface ShapeSpecWire {
   readonly sides?: number
   readonly star?: number
   readonly weight?: number
-  readonly fill: Rgb3
+  readonly fill: Rgb3 | null
+  readonly stroke?: ShapeStrokeWire | null
+  readonly angle?: number
+}
+
+export interface ShapeStrokeWire {
+  readonly width: number
+  readonly color: Rgb3
+  readonly align: 'inside' | 'center' | 'outside'
 }
 
 export type FillLayerWire =

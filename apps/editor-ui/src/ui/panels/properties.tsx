@@ -7,6 +7,7 @@ import type { Adjustment, FillLayerWire, LayerNode, Rect, Rgb3 } from '../../cor
 import { patternThumb } from '../../core/patterns.ts'
 import { Check, Dropdown, Field, Icon, ImageCanvas, NumberInput, Panel, Section, Slider } from '../widgets.tsx'
 import { GradientField } from '../gradientField.tsx'
+import { ShapeStyleControls, useShapeTarget } from '../shapeStyle.tsx'
 import { contentBounds, effectiveLocks, ownsPixels } from '../../core/layerTree.ts'
 
 
@@ -153,29 +154,30 @@ function FillProperties({ layer }: { layer: LayerNode }) {
 
 function ShapeProperties({ layer }: { layer: LayerNode }) {
   const shape = layer.shape!
-  const [text, setText] = useState(() => ({
+  const line = shape.kind === 'line'
+  const shown = () => ({
     w: String(Math.round(shape.w)),
     h: String(Math.round(shape.h)),
     x: String(Math.round(shape.x)),
     y: String(Math.round(shape.y)),
-    r: String(Math.round(shape.radius ?? 0)),
-    fill: '#' + shape.fill.map((v) => v.toString(16).padStart(2, '0')).join(''),
-  }))
-  const commit = (next = text) => {
-    const num = (v: string, fallback: number, min: number) => {
-      const n = Number(v)
+    a: String(Math.round((shape.angle ?? 0) * 10) / 10),
+  })
+  const [text, setText] = useState(shown)
+  const target = useShapeTarget()
+  const commit = () => {
+    const base = shown()
+    const read = (key: keyof typeof base, fallback: number, min: number) => {
+      if (text[key] === base[key]) return fallback
+      const n = Number(text[key])
       return Number.isFinite(n) && n >= min ? n : fallback
     }
-    const m = /^#?([0-9a-f]{6})$/i.exec(next.fill.trim())
-    const rgb = m ? parseInt(m[1]!, 16) : null
     const spec = {
       ...shape,
-      w: num(next.w, shape.w, 1),
-      h: num(next.h, shape.h, 1),
-      x: num(next.x, shape.x, -1e6),
-      y: num(next.y, shape.y, -1e6),
-      ...(shape.kind === 'rounded_rect' ? { radius: num(next.r, shape.radius ?? 0, 0) } : {}),
-      fill: rgb === null ? shape.fill : ([(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255] as const),
+      w: read('w', shape.w, line ? -1e6 : 1),
+      h: read('h', shape.h, line ? -1e6 : 1),
+      x: read('x', shape.x, -1e6),
+      y: read('y', shape.y, -1e6),
+      ...(line ? {} : { angle: read('a', shape.angle ?? 0, -360) }),
     }
     if (JSON.stringify(spec) !== JSON.stringify(shape)) actions.updateShape(layer.id, spec)
   }
@@ -186,7 +188,7 @@ function ShapeProperties({ layer }: { layer: LayerNode }) {
         className="props-input"
         value={text[key]}
         onChange={(e) => setText({ ...text, [key]: e.target.value })}
-        onBlur={() => commit()}
+        onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') commit()
           e.stopPropagation()
@@ -205,26 +207,12 @@ function ShapeProperties({ layer }: { layer: LayerNode }) {
         {field('h', 'H')}
         {field('x', 'X')}
         {field('y', 'Y')}
+        {line ? null : field('a', '∠')}
       </div>
-      {shape.kind === 'rounded_rect' ? <div className="props-grid shape-grid">{field('r', 'R')}</div> : null}
-      <div className="props-grid shape-grid">
-        <span>Fill</span>
-        <span className="style-color">
-          <span
-            className="style-swatch"
-            style={{ background: `rgb(${shape.fill[0]},${shape.fill[1]},${shape.fill[2]})` }}
-            title="Click: use the foreground color"
-            onPointerUp={() => {
-              const fg = store.state.fg
-              const next = { ...text, fill: '#' + [fg[0], fg[1], fg[2]].map((v) => v.toString(16).padStart(2, '0')).join('') }
-              setText(next)
-              commit(next)
-            }}
-          />
-          <input className="props-input" value={text.fill} onChange={(e) => setText({ ...text, fill: e.target.value })} onBlur={() => commit()} onKeyDown={(e) => { if (e.key === 'Enter') commit(); e.stopPropagation() }} />
-        </span>
+      <div className="props-heading">Appearance</div>
+      <div className="shape-style-row">
+        <ShapeStyleControls target={target} />
       </div>
-      <div className="props-sub">Shape layer · Layer ▸ Rasterize Shape turns it into pixels</div>
     </div>
   )
 }
