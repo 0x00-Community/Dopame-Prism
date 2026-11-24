@@ -31,6 +31,7 @@ import { CompsToFilesDialog } from './compsToFiles.tsx'
 import { BatchDialog } from './batch.tsx'
 import { ContactSheetDialog } from './contactSheet.tsx'
 import { LoadStackDialog } from './loadStack.tsx'
+import { SaveForWebDialog } from './saveForWeb.tsx'
 import { NewToolPresetDialog } from '../ToolPresets.tsx'
 import { DuotoneDialog } from './duotone.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
@@ -225,6 +226,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   batch: BatchDialog,
   contactSheet: ContactSheetDialog,
   loadStack: LoadStackDialog,
+  saveForWeb: SaveForWebDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,

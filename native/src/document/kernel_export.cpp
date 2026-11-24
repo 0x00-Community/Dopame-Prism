@@ -259,7 +259,11 @@ Reply Kernel::export_asset(const Json &payload) {
     std::vector<PaletteColor> palette;
     PaletteLut lut;
     bool dither = get_bool_or(payload, "dither", true);
-    if (!doc.state.palette.empty() && !scaled && !clear && doc.state.palette.size() <= 256) {
+    const std::int64_t colors = get_int_or(payload, "colors", 256);
+    if (colors < 2 || colors > 256) {
+      fail(StatusCode::InvalidArgument, "colors must be 2..256");
+    }
+    if (!doc.state.palette.empty() && !scaled && !clear && doc.state.palette.size() <= static_cast<std::size_t>(colors)) {
       palette = doc.state.palette;
       lut = doc.state.palette_lut ? doc.state.palette_lut : palette_lut(palette, pool_);
       dither = false;
@@ -275,7 +279,7 @@ Reply Kernel::export_asset(const Json &payload) {
         palette.push_back({0, 0, 0});
       } else {
         std::string error;
-        if (!build_palette(opaque.data(), opaque.size() / 4, "selective", clear ? 255 : 256, palette, error)) {
+        if (!build_palette(opaque.data(), opaque.size() / 4, "selective", static_cast<int>(clear ? colors - 1 : colors), palette, error)) {
           fail(StatusCode::InternalError, "gif palette failed: " + error);
         }
       }

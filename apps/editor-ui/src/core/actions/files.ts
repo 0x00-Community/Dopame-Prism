@@ -272,3 +272,45 @@ export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
     store.set({ status: `Exported ${written} layer${written === 1 ? '' : 's'} to ${dir.name}${skipped ? ` (${skipped} empty skipped)` : ''}` })
   }) as Promise<void>
 }
+
+export async function exportBytes(
+  doc: DocumentSession,
+  format: ExportFormat,
+  quality: number,
+  options: Parameters<DocumentSession['exportAsset']>[2] & { readonly colors?: number; readonly dither?: boolean },
+): Promise<Uint8Array> {
+  const asset = await doc.exportAsset(format, quality, options)
+  try {
+    const parts: Uint8Array[] = []
+    await downloadAsset(asset, async (bytes) => {
+      parts.push(bytes.slice())
+    })
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+    let at = 0
+    for (const p of parts) {
+      out.set(p, at)
+      at += p.length
+    }
+    return out
+  } finally {
+    releaseAsset(asset)
+  }
+}
+
+export function saveBytes(name: string, format: ExportFormat, bytes: Uint8Array): Promise<void> {
+  return guarded(async () => {
+    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+    if (!picker) throw new Error('showSaveFilePicker is not available')
+    let handle: FileSystemFileHandle
+    try {
+      handle = await picker({ suggestedName: `${name}.${EXTENSIONS[format]}`, types: [EXPORT_TYPES[format]] })
+    } catch (error) {
+      if ((error as DOMException).name === 'AbortError') return
+      throw error
+    }
+    const writable = await handle.createWritable()
+    await writable.write(bytes as Uint8Array<ArrayBuffer>)
+    await writable.close()
+    store.set({ status: `Saved ${handle.name} (${(bytes.length / 1024).toFixed(1)} KB)` })
+  }) as Promise<void>
+}

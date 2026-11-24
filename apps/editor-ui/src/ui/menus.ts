@@ -135,6 +135,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Export As…', keys: '⌥⇧⌘W', run: () => store.set({ dialog: 'exportAs' }), disabled: !hasDoc },
         { label: 'Quick Export as PNG…', run: () => void actions.exportImage('png'), disabled: !hasDoc },
         { label: 'Export As JPEG…', run: () => void actions.exportImage('jpeg'), disabled: !hasDoc },
+        { label: 'Save for Web (Legacy)…', keys: '⌥⇧⌘S', run: () => store.set({ dialog: 'saveForWeb' }), disabled: !hasDoc },
         { label: 'Export Layers to Files…', run: () => store.set({ dialog: 'exportLayers' }), disabled: !hasDoc },
         'separator',
         {

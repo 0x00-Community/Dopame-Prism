@@ -379,6 +379,7 @@ export interface AppState {
     | 'batch'
     | 'contactSheet'
     | 'loadStack'
+    | 'saveForWeb'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

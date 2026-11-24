@@ -5187,3 +5187,53 @@ input:disabled {
   color: #555555;
   font-size: 8px;
 }
+
+.dialog.sfw {
+  max-width: none;
+}
+
+.sfw-body {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.sfw-views {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0 0 12px;
+}
+
+.sfw-pair {
+  display: flex;
+  gap: 8px;
+}
+
+.sfw-pane canvas {
+  display: block;
+  border: 1px solid #4a4a4a;
+  cursor: grab;
+}
+
+.sfw-info {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+  font-size: 12px;
+}
+
+.sfw-zoom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sfw-settings {
+  min-width: 270px;
+}
+
+.sfw-height {
+  min-width: 80px;
+}

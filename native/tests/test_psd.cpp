@@ -684,14 +684,17 @@ TEST(export_gif_writes_a_palette_image_with_transparency) {
   Call exported = env.call("document.export", {{"document_id", doc}, {"format", "gif"}});
   REQUIRE(exported.ok());
   Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
-  REQUIRE(out.size() > 13 + 768);
+  REQUIRE(out.size() > 13);
+  const std::size_t t = 3u * (2u << (out[10] & 7));
+  CHECK_EQ(t, std::size_t{6});
+  REQUIRE(out.size() > 13 + t + 4);
   CHECK(std::memcmp(out.data(), "GIF89a", 6) == 0);
   CHECK_EQ(out[6] | (out[7] << 8), 30);
   CHECK_EQ(out[8] | (out[9] << 8), 10);
   CHECK_EQ(+out[13], 20);
   CHECK_EQ(+out[14], 200);
   CHECK_EQ(+out[15], 60);
-  CHECK(out[13 + 768] == 0x21 && out[14 + 768] == 0xF9 && (out[16 + 768] & 1) == 1);
+  CHECK(out[13 + t] == 0x21 && out[14 + t] == 0xF9 && (out[16 + t] & 1) == 1);
   CHECK_EQ(+out.back(), 0x3B);
 }
 
@@ -876,4 +879,26 @@ TEST(jpeg_tiff_and_png_carry_file_info_as_xmp_both_ways) {
   REQUIRE(plain.ok());
   Bytes p = download(env, plain.result()["asset_id"], plain.result()["size"]);
   CHECK(std::string(p.begin() + 37, p.begin() + 41) == "iTXt");
+}
+
+TEST(gif_export_limits_the_palette_to_the_requested_colors) {
+  Env env;
+  Json made = env.create(64, 16);
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  Json ops = Json::array();
+  for (int i = 0; i < 64; ++i) {
+    ops.push_back({{"op", "fill.apply"}, {"target_id", bg}, {"args", {{"color", {i * 4, 255 - i * 4, (i * 37) % 256, 255}}, {"rect", {{"x", i}, {"y", 0}, {"w", 1}, {"h", 16}}}}}});
+  }
+  REQUIRE(env.commit(doc, 0, ops).ok());
+  for (int colors : {256, 32, 8}) {
+    Call c = env.call("document.export", {{"document_id", doc}, {"format", "gif"}, {"colors", colors}, {"dither", false}});
+    REQUIRE(c.ok());
+    Bytes g = download(env, c.result()["asset_id"], c.result()["size"]);
+    REQUIRE(g.size() > 13);
+    const int table = 2 << (g[10] & 7);
+    CHECK(table <= std::max(colors, 2));
+    CHECK(table >= std::min(colors, 64) / 2);
+  }
+  CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "gif"}, {"colors", 1}}).code(), std::string("INVALID_ARGUMENT"));
 }

@@ -1,5 +1,6 @@
 #include "editor/gif_codec.hpp"
 
+#include <algorithm>
 #include <unordered_map>
 
 namespace editor {
@@ -66,10 +67,15 @@ std::vector<std::uint8_t> encode_gif(int width, int height, const std::vector<st
   out.insert(out.end(), header, header + 6);
   u16(out, width);
   u16(out, height);
-  out.push_back(0xF7);
+  const std::size_t used = std::max<std::size_t>({palette.size(), static_cast<std::size_t>(transparent + 1), 2});
+  int bits_per_entry = 1;
+  while ((std::size_t{1} << bits_per_entry) < used && bits_per_entry < 8) {
+    ++bits_per_entry;
+  }
+  out.push_back(static_cast<std::uint8_t>(0xF0 | (bits_per_entry - 1)));
   out.push_back(0);
   out.push_back(0);
-  for (std::size_t i = 0; i < 256; ++i) {
+  for (std::size_t i = 0; i < (std::size_t{1} << bits_per_entry); ++i) {
     const std::array<std::uint8_t, 3> c = i < palette.size() ? palette[i] : std::array<std::uint8_t, 3>{0, 0, 0};
     out.insert(out.end(), c.begin(), c.end());
   }
@@ -83,8 +89,8 @@ std::vector<std::uint8_t> encode_gif(int width, int height, const std::vector<st
   u16(out, width);
   u16(out, height);
   out.push_back(0);
-  constexpr int kMin = 8;
-  out.push_back(kMin);
+  const int kMin = std::max(2, bits_per_entry);
+  out.push_back(static_cast<std::uint8_t>(kMin));
   const unsigned clear = 1u << kMin;
   const unsigned eoi = clear + 1;
   BitWriter bits(out);
