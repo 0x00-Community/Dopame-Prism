@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useApp, useDoc } from '../../../core/store.ts'
-import type { FilterPreview, LensType, LightingSpec } from '../../../core/types.ts'
+import type { FilterPreview, LensType, LightingSpec, TreeSpec } from '../../../core/types.ts'
 import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
@@ -234,6 +234,51 @@ export function LightingEffectsDialog() {
       <button className="small light-reset" onClick={() => setSpec(DEFAULT_LIGHTING)}>
         Reset
       </button>
+    </FilterDialog>
+  )
+}
+
+const TREES: readonly { id: TreeSpec['tree']; label: string }[] = [
+  { id: 'oak', label: 'Oak' },
+  { id: 'maple', label: 'Maple (Autumn)' },
+  { id: 'birch', label: 'Birch' },
+  { id: 'pine', label: 'Pine' },
+  { id: 'cherry', label: 'Cherry Blossom' },
+  { id: 'bare', label: 'Bare Tree' },
+]
+
+const DEFAULT_TREE: TreeSpec = { tree: 'oak', seed: 1, light: 45, leaves: 70, leaf_size: 100, height: 100, thickness: 100 }
+
+export function TreeDialog() {
+  const s = useSticky()
+  const [spec, setSpec] = s<TreeSpec>(DEFAULT_TREE)
+  const [preview, setPreview] = s(true)
+  const filter: FilterPreview = { kind: 'tree', radius: 1, tree: spec }
+  const ok = useWorkerPreview(filter, preview, true, 150)
+  useEnter(ok)
+  useCancel(close)
+  const set = (patch: Partial<TreeSpec>) => setSpec({ ...spec, ...patch })
+  const slider = (label: string, key: 'light' | 'leaves' | 'leaf_size' | 'height' | 'thickness', min: number, max: number, unit: string) => (
+    <Field label={label}>
+      <Slider value={spec[key]} min={min} max={max} format={(v) => `${v}${unit}`} onChange={(v) => set({ [key]: v })} width={180} />
+    </Field>
+  )
+  return (
+    <FilterDialog title="Tree" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Base Tree Type:">
+        <Dropdown<TreeSpec['tree']> value={spec.tree} options={TREES} width={170} onChange={(tree) => set({ tree })} />
+      </Field>
+      {slider('Light Direction:', 'light', -180, 180, '°')}
+      {spec.tree !== 'bare' ? slider('Leaves Amount:', 'leaves', 0, 100, '') : null}
+      {spec.tree !== 'bare' ? slider('Leaves Size:', 'leaf_size', 25, 300, '%') : null}
+      {slider('Branches Height:', 'height', 25, 300, '%')}
+      {slider('Branches Thickness:', 'thickness', 25, 400, '%')}
+      <Field label="Arrangement:">
+        <span className="field-static">{spec.seed}</span>
+        <button className="small" onClick={() => set({ seed: 1 + Math.floor(Math.random() * 99999) })}>
+          Randomize
+        </button>
+      </Field>
     </FilterDialog>
   )
 }

@@ -420,7 +420,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "graphic_pen, halftone_pattern, plaster, water_paper, "
                   "conte_crayon, angled_strokes, sprayed_strokes, sumi_e, "
                   "colored_pencil, fresco, rough_pastels, smudge_stick, underpainting, texturizer, lens_blur, "
-                         "sharpen_edges, de_interlace, ntsc_colors, shear, lighting_effects, displace, shape_blur or extrude") !=
+                         "sharpen_edges, de_interlace, ntsc_colors, shear, lighting_effects, displace, shape_blur, extrude or tree") !=
         std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
@@ -1777,4 +1777,48 @@ TEST(filter_lens_blur_iris_depth_and_specular) {
   half[c + 3] = 255;
   const Bytes focused = run(half, {10, 6, 100, 0, 0, 255, 0, 255, 0}, 1);
   CHECK_EQ(at(focused, 24, 24), 255);
+}
+
+TEST(filter_tree_draws_a_seeded_tree_from_the_bottom_centre) {
+  auto run = [](std::uint32_t seed, TreeKind kind) {
+    Raster r(240, 200);
+    FilterParams p;
+    p.kind = FilterKind::Tree;
+    p.tree.kind = kind;
+    p.tree.seed = seed;
+    apply_filter(r, p, fpool());
+    std::vector<std::uint8_t> out(240 * 200 * 4);
+    read_pixels(r, r.canvas(), out.data(), 240 * 4, fpool());
+    return out;
+  };
+  const std::vector<std::uint8_t> oak = run(7, TreeKind::Oak);
+  const std::vector<std::uint8_t> again = run(7, TreeKind::Oak);
+  const std::vector<std::uint8_t> other = run(8, TreeKind::Oak);
+  CHECK(oak == again);
+  CHECK(oak != other);
+  auto alpha = [](const std::vector<std::uint8_t> &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * 240 + x) * 4 + 3]; };
+  CHECK_EQ(alpha(oak, 120, 192), 255);
+  CHECK_EQ(alpha(oak, 2, 190), 0);
+  std::size_t green = 0;
+  for (std::size_t i = 0; i < oak.size(); i += 4) {
+    green += oak[i + 3] > 200 && oak[i + 1] > oak[i] && oak[i + 1] > oak[i + 2];
+  }
+  CHECK(green > 500);
+  const std::vector<std::uint8_t> bare = run(7, TreeKind::Bare);
+  std::size_t bare_green = 0;
+  for (std::size_t i = 0; i < bare.size(); i += 4) {
+    bare_green += bare[i + 3] > 200 && bare[i + 1] > bare[i] + 20 && bare[i + 1] > bare[i + 2] + 20;
+  }
+  CHECK_EQ(bare_green, std::size_t{0});
+  Raster sel_raster(240, 200);
+  Bytes left(240 * 200, 0);
+  for (int y = 0; y < 200; ++y) {
+    std::memset(left.data() + static_cast<std::size_t>(y) * 240, 255, 120);
+  }
+  SelectionPtr selection = selection_of(240, 200, left);
+  FilterParams p;
+  p.kind = FilterKind::Tree;
+  p.tree.seed = 7;
+  apply_filter(sel_raster, p, fpool(), selection.get());
+  CHECK_EQ(+sel_raster.pixel(200, 120)[3], 0);
 }

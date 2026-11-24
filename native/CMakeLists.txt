@@ -66,6 +66,7 @@ add_library(editor_ops STATIC
   src/operators/stack_mode.cpp
   src/operators/palette.cpp
   src/operators/bitmap_mode.cpp
+  src/operators/render_tree.cpp
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/layer_mask.cpp

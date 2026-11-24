@@ -46,6 +46,7 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
     const l = f.lighting!
     return { kind: 'lighting_effects', ...l, color: [...l.color], colorize: [...l.colorize] }
   },
+  tree: (f) => ({ kind: 'tree', ...f.tree! }),
   ntsc_colors: () => ({ kind: 'ntsc_colors' }),
   de_interlace: (f) => ({ kind: 'de_interlace', eliminate: f.deinterlace?.eliminate ?? 'odd', create: f.deinterlace?.create ?? 'interpolation' }),
   displace: (f) => {

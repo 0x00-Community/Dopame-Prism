@@ -401,6 +401,19 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   if (p.kind == FilterKind::DustScratches) {
     p.threshold = static_cast<int>(get_int_in(args, "threshold", 0, 255));
   }
+  if (p.kind == FilterKind::Tree) {
+    TreeParams &t = p.tree;
+    static const NameEntry<TreeKind> kTrees[] = {{"oak", TreeKind::Oak},     {"maple", TreeKind::Maple},
+                                                 {"birch", TreeKind::Birch}, {"pine", TreeKind::Pine},
+                                                 {"cherry", TreeKind::Cherry}, {"bare", TreeKind::Bare}};
+    t.kind = get_enum_or(args, "tree", kTrees, TreeKind::Oak, true);
+    t.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
+    t.light = get_number_in(args, "light", -360.0, 360.0);
+    t.leaves = get_number_in(args, "leaves", 0.0, 100.0);
+    t.leaf_size = get_number_in(args, "leaf_size", 25.0, 300.0);
+    t.height = get_number_in(args, "height", 25.0, 300.0);
+    t.thickness = get_number_in(args, "thickness", 25.0, 400.0);
+  }
   if (p.kind == FilterKind::LightingEffects) {
     LightingParams &l = p.lighting;
     static const NameEntry<LightType> kLights[] = {
@@ -569,7 +582,7 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Underpainting || p.kind == FilterKind::Texturizer || p.kind == FilterKind::SharpenEdges ||
       p.kind == FilterKind::DeInterlace || p.kind == FilterKind::NtscColors || p.kind == FilterKind::Shear ||
       p.kind == FilterKind::LightingEffects || p.kind == FilterKind::Displace || p.kind == FilterKind::ShapeBlur ||
-      p.kind == FilterKind::Extrude) {
+      p.kind == FilterKind::Extrude || p.kind == FilterKind::Tree) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

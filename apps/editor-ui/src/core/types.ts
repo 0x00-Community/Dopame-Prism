@@ -532,9 +532,10 @@ export interface FilterPreview {
     | 'graphic_pen' | 'halftone_pattern' | 'plaster' | 'water_paper'
     | 'conte_crayon' | 'angled_strokes' | 'sprayed_strokes' | 'sumi_e'
     | 'colored_pencil' | 'fresco' | 'rough_pastels' | 'smudge_stick' | 'underpainting' | 'texturizer' | 'lens_blur'
-    | 'sharpen_edges' | 'de_interlace' | 'ntsc_colors' | 'shear' | 'lighting_effects' | 'displace' | 'shape_blur' | 'extrude'
+    | 'sharpen_edges' | 'de_interlace' | 'ntsc_colors' | 'shear' | 'lighting_effects' | 'displace' | 'shape_blur' | 'extrude' | 'tree'
   readonly radius: number
   readonly lighting?: LightingSpec
+  readonly tree?: TreeSpec
   readonly deinterlace?: { readonly eliminate: 'odd' | 'even'; readonly create: 'duplication' | 'interpolation' }
   readonly shear?: { readonly points: readonly (readonly [number, number])[]; readonly undefined: 'wrap' | 'repeat' }
   readonly displace?: DisplaceSpec
@@ -662,6 +663,16 @@ export interface Guides {
 
 export type TextAlign = 'left' | 'center' | 'right'
 export type TextStyle = 'Regular' | 'Bold' | 'Italic' | 'Bold Italic'
+
+export interface TreeSpec {
+  readonly tree: 'oak' | 'maple' | 'birch' | 'pine' | 'cherry' | 'bare'
+  readonly seed: number
+  readonly light: number
+  readonly leaves: number
+  readonly leaf_size: number
+  readonly height: number
+  readonly thickness: number
+}
 
 export type TextAntialias = 'sharp' | 'crisp' | 'strong' | 'smooth'
 

@@ -365,6 +365,7 @@ export interface AppState {
     | 'shapeBlur'
     | 'extrude'
     | 'lightingEffects'
+    | 'tree'
     | 'defineShape'
     | 'keyboardShortcuts'
     | 'preferences'
