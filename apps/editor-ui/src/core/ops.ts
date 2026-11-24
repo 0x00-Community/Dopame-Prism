@@ -205,7 +205,7 @@ export interface OpArgs {
   'document.global_light.set': { readonly angle?: number; readonly altitude?: number }
   'layers.stack': { readonly ids: readonly string[]; readonly mode: string; readonly name?: string }
   'layers.auto_blend': { readonly ids: readonly string[] }
-  'layers.auto_align': { readonly ids: readonly string[]; readonly reference_id?: string }
+  'layers.auto_align': { readonly ids: readonly string[]; readonly reference_id?: string; readonly chain?: boolean }
   'annotations.set': { readonly notes?: readonly import('./types.ts').DocNote[]; readonly counts?: readonly import('./types.ts').CountGroup[] }
   'layer.link': { readonly ids: readonly string[] }
   'layer.unlink': { readonly ids: readonly string[] }

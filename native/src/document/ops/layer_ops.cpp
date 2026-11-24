@@ -318,6 +318,26 @@ void op_layers_auto_align(OpContext &c, const Json &, const Json &args) {
       fail(StatusCode::InvalidArgument, "Auto-Align works on layers with pixels");
     }
   }
+  if (get_bool_or(args, "chain", false)) {
+    std::sort(targets.begin(), targets.end());
+    targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+    std::vector<Raster> unmoved;
+    for (std::size_t idx : targets) {
+      unmoved.push_back(c.state.layers[idx].raster);
+    }
+    int ox = 0;
+    int oy = 0;
+    for (std::size_t k = 1; k < targets.size(); ++k) {
+      require_movable(c, targets[k]);
+      const std::pair<int, int> d = estimate_shift(unmoved[k - 1], unmoved[k], c.pool);
+      ox -= d.first;
+      oy -= d.second;
+      if (ox != 0 || oy != 0) {
+        translate_layer(c, targets[k], ox, oy);
+      }
+    }
+    return;
+  }
   const Raster ref = c.state.layers[reference].raster;
   for (std::size_t idx : targets) {
     if (idx == reference) {

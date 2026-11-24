@@ -64,6 +64,13 @@ void fft2(std::vector<Cx> &a, int nx, int ny, bool inverse, ThreadPool &pool) {
   pool.parallel_for(static_cast<std::size_t>(nx), [&](std::size_t x) { fft(a.data() + x, ny, nx, inverse); });
 }
 
+float tukey(int i, int n) {
+  const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(n);
+  constexpr float kTaper = 0.125f;
+  const float e = std::min(t, 1.0f - t);
+  return e >= kTaper ? 1.0f : 0.5f - 0.5f * std::cos(kPi * e / kTaper);
+}
+
 std::vector<float> luma_small(const Raster &r, int scale, int sw, int sh, ThreadPool &pool) {
   const int w = r.width();
   const int h = r.height();
@@ -113,9 +120,9 @@ std::pair<int, int> estimate_shift(const Raster &reference, const Raster &moving
   std::vector<Cx> fa(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny));
   std::vector<Cx> fb(fa.size());
   for (int y = 0; y < sh; ++y) {
-    const float wy = 0.5f - 0.5f * std::cos(2.0f * kPi * (static_cast<float>(y) + 0.5f) / static_cast<float>(sh));
+    const float wy = tukey(y, sh);
     for (int x = 0; x < sw; ++x) {
-      const float wx = 0.5f - 0.5f * std::cos(2.0f * kPi * (static_cast<float>(x) + 0.5f) / static_cast<float>(sw));
+      const float wx = tukey(x, sw);
       const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(sw) + static_cast<std::size_t>(x);
       const std::size_t o = static_cast<std::size_t>(y) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(x);
       fa[o] = Cx((a[i] - ma) * wx * wy, 0.0f);

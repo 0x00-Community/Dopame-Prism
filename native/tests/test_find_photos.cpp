@@ -71,3 +71,4 @@ TEST(image_find_photos_reads_the_composite) {
   CHECK(std::abs(p[0]["angle"].get<double>()) < 0.5);
   CHECK_EQ(env.call("image.find_photos", {{"document_id", doc}, {"threshold", 0}}).code(), std::string("INVALID_ARGUMENT"));
 }
+

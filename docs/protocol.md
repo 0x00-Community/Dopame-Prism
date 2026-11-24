@@ -305,6 +305,9 @@ Ops that read or write a layer's pixels (`stroke.apply`, `fill.*`, `pixels.*`, `
 
 Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` too. Rects are document pixels, `{x, y, w, h}`, clipped to the canvas. Several ops with binaries in one request: the binary is `u32 count | (u32 len | bytes) × count`; with one binary op the binary is just that PNG (`binary_index` 0).
 
+
+**Auto-Align chain** (`layers.auto_align {ids, chain: true}`, Photomerge): the layers are taken in stack order and each one is estimated against the one below it, all on the unmoved pixels, and the shifts are accumulated, so a panorama whose first and last frames do not overlap lines up. The phase correlation uses a Tukey window (cosine taper on the outer 12.5 % of each side) so overlaps at the frame edges keep their weight.
+
 ## 5. Brush and eraser (`stroke.apply`)
 
 ```json

@@ -1,6 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include "editor/align.hpp"
 #include "editor/perspective_warp.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/thread_pool.hpp"
@@ -283,4 +284,93 @@ TEST(stack_modes_reduce_selected_layers_per_pixel) {
   CHECK_EQ(red_of("minimum"), 10);
   const Json bad{{"op", "layers.stack"}, {"target_id", ""}, {"args", {{"ids", ids}, {"mode", "mode"}}}};
   CHECK_EQ(env.commit(doc, rev, Json::array({bad})).code(), std::string("INVALID_ARGUMENT"));
+}
+
+TEST(estimate_shift_finds_panorama_overlaps_at_the_frame_edges) {
+  const int W = 1400, H = 500, cw = 600;
+  std::vector<std::uint8_t> src(static_cast<std::size_t>(W) * H * 4, 255);
+  std::uint32_t seed = 5;
+  auto rnd = [&]() {
+    seed = seed * 1664525u + 1013904223u;
+    return (seed >> 8) / 16777216.0;
+  };
+  for (int y = 0; y < H; ++y) {
+    for (int x = 0; x < W; ++x) {
+      std::uint8_t *p = src.data() + (static_cast<std::size_t>(y) * W + x) * 4;
+      p[0] = static_cast<std::uint8_t>(110 - y / 6);
+      p[1] = static_cast<std::uint8_t>(168 - y / 6);
+      p[2] = static_cast<std::uint8_t>(220 - y / 3);
+    }
+  }
+  for (int k = 0; k < 350; ++k) {
+    const double cx = rnd() * W, cy = rnd() * H, r = 4 + rnd() * 30;
+    const int col[3] = {static_cast<int>(rnd() * 255), static_cast<int>(rnd() * 255), static_cast<int>(rnd() * 255)};
+    for (int y = std::max(0, int(cy - r)); y < std::min(H, int(cy + r)); ++y) {
+      for (int x = std::max(0, int(cx - r)); x < std::min(W, int(cx + r)); ++x) {
+        if ((x - cx) * (x - cx) + (y - cy) * (y - cy) < r * r) {
+          for (int c = 0; c < 3; ++c) {
+            src[(static_cast<std::size_t>(y) * W + x) * 4 + c] = static_cast<std::uint8_t>(col[c]);
+          }
+        }
+      }
+    }
+  }
+  ThreadPool pool(4);
+  auto crop = [&](int x0, int add) {
+    Raster r(cw, H);
+    std::vector<std::uint8_t> c(static_cast<std::size_t>(cw) * H * 4);
+    for (int y = 0; y < H; ++y) {
+      for (int x = 0; x < cw * 4; ++x) {
+        const std::uint8_t v = src[(static_cast<std::size_t>(y) * W + x0) * 4 + x];
+        c[static_cast<std::size_t>(y) * cw * 4 + x] = (x % 4 == 3) ? v : static_cast<std::uint8_t>(std::min(255, v + add));
+      }
+    }
+    write_pixels(r, 0, 0, c.data(), cw, H, static_cast<std::size_t>(cw) * 4, pool);
+    return r;
+  };
+  const Raster a = crop(0, 0);
+  const Raster b = crop(400, 20);
+  const Raster c = crop(800, 40);
+  CHECK(estimate_shift(a, b, pool) == std::make_pair(-400, 0));
+  CHECK(estimate_shift(b, c, pool) == std::make_pair(-400, 0));
+}
+
+TEST(auto_align_chain_lines_up_a_panorama_whose_ends_do_not_overlap) {
+  Env env;
+  const int W = 900, H = 160, cw = 400;
+  Json snap = env.create(cw, H);
+  const std::string doc = snap["document_id"];
+  std::vector<std::uint8_t> src(static_cast<std::size_t>(W) * H * 4, 255);
+  std::uint32_t seed = 77;
+  for (std::size_t i = 0; i < src.size(); i += 4) {
+    seed = seed * 1664525u + 1013904223u;
+    src[i] = src[i + 1] = src[i + 2] = static_cast<std::uint8_t>(seed >> 24);
+  }
+  const Json rect{{"x", 0}, {"y", 0}, {"w", cw}, {"h", H}};
+  std::uint64_t rev = 0;
+  for (int k = 0; k < 3; ++k) {
+    std::vector<std::uint8_t> c(static_cast<std::size_t>(cw) * H * 4);
+    for (int y = 0; y < H; ++y) {
+      std::copy_n(src.begin() + (static_cast<std::ptrdiff_t>(y) * W + k * 250) * 4, cw * 4, c.begin() + static_cast<std::ptrdiff_t>(y) * cw * 4);
+    }
+    Call r = env.commit(doc, rev, Json::array({{{"op", "pixels.paste"}, {"target_id", ""}, {"args", {{"rect", rect}, {"name", "P" + std::to_string(k)}}}}}), Json::object(), c);
+    REQUIRE(r.ok());
+    rev = r.result()["revision"];
+  }
+  Json ids = Json::array();
+  const Json before = env.call("document.snapshot", {{"document_id", doc}}).result();
+  for (const Json &n : before["nodes"]) {
+    if (n["name"].get<std::string>()[0] == 'P') ids.push_back(n["id"]);
+  }
+  REQUIRE(ids.size() == 3);
+  REQUIRE(env.commit(doc, rev, Json::array({{{"op", "layers.auto_align"}, {"target_id", ""}, {"args", {{"ids", ids}, {"chain", true}}}}})).ok());
+  std::vector<int> xs;
+  const Json after = env.call("document.snapshot", {{"document_id", doc}}).result();
+  for (const Json &n : after["nodes"]) {
+    if (n["name"].get<std::string>()[0] == 'P') xs.push_back((n.contains("content_bounds") && n["content_bounds"].is_object() ? n["content_bounds"] : n["bounds"])["x"].get<int>());
+  }
+  REQUIRE(xs.size() == 3);
+  CHECK_EQ(xs[0], 0);
+  CHECK_EQ(xs[1], 250);
+  CHECK_EQ(xs[2], 500);
 }

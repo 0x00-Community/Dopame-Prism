@@ -388,6 +388,7 @@ export interface AppState {
     | 'contactSheet'
     | 'loadStack'
     | 'saveForWeb'
+    | 'photomerge'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

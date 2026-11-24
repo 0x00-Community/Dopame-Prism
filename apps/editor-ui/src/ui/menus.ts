@@ -143,6 +143,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
           items: [
             { label: 'Batch…', run: () => store.set({ dialog: 'batch' }) },
             { label: 'Contact Sheet II…', run: () => store.set({ dialog: 'contactSheet' }) },
+            { label: 'Photomerge…', run: () => store.set({ dialog: 'photomerge' }) },
             { label: 'Crop and Straighten Photos', run: () => void actions.cropAndStraighten(), disabled: !hasDoc },
             { label: 'Fit Image…', run: () => store.set({ dialog: 'fitImage' }), disabled: !hasDoc },
           ],
