@@ -46,6 +46,7 @@ struct Replay {
   Json channels = Json::array();
   Json paths = Json::array();
   Json comps = Json::array();
+  Json annotations = Json::object();
   Json guides = Json::object();
   int depth = 8;
   bool gray = false;
@@ -105,6 +106,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.channels = snap.value("channels", Json::array());
         r.paths = snap.value("paths", Json::array());
         r.comps = snap.value("comps", Json::array());
+        r.annotations = snap.value("annotations", Json::object());
         r.guides = snap.value("guides", Json::object());
         r.depth = snap.value("bit_depth", 8);
         r.gray = snap.value("color_mode", std::string("rgb")) == "gray";
@@ -161,6 +163,9 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
       }
       if (rec.contains("comps")) {
         r.comps = rec.at("comps");
+      }
+      if (rec.contains("annotations")) {
+        r.annotations = rec.at("annotations");
       }
       if (rec.contains("guides")) {
         r.guides = rec.at("guides");
@@ -312,6 +317,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   state.height = r.height;
   state.profile = profile_from_record(r.profile);
   state.comps = r.comps;
+  state.annotations = r.annotations;
   state.guides = parse_guides(r.guides);
   state.depth = r.depth == 16 ? 16 : 8;
   state.gray = r.gray;

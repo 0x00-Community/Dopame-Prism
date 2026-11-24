@@ -91,6 +91,8 @@ const GLYPHS = {
   selIntersect: 0xe658,
   type: 0xe198,
   typeMask: 0xe6ea,
+  note: 0xe303,
+  count: 0xe0ef,
   pen: 0xe131,
   pathSelect: 0xe1c3,
   directSelect: 0xe11f,

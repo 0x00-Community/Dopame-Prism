@@ -448,3 +448,22 @@ TEST(layer_links_merge_split_and_follow_deletes) {
   CHECK(!link_of(a).empty());
   CHECK_EQ(d.commit({op("layer.link", {{"ids", Json::array({a})}})}).code(), kInvalid);
 }
+
+TEST(annotations_store_notes_and_count_groups) {
+  Env env;
+  Json snap = env.create(16, 16);
+  Doc d{env, snap["document_id"]};
+  const Json notes = Json::array({{{"x", 3}, {"y", 4}, {"text", "check edge"}}});
+  const Json counts = Json::array({{{"name", "Count Group 1"}, {"points", Json::array({Json::array({1, 2}), Json::array({5, 6})})}}});
+  REQUIRE(d.commit({op("annotations.set", {{"notes", notes}, {"counts", counts}})}).ok());
+  Json a = d.snapshot()["annotations"];
+  CHECK_EQ(a["notes"][0]["text"].get<std::string>(), std::string("check edge"));
+  CHECK_EQ(a["counts"][0]["points"].size(), static_cast<std::size_t>(2));
+  REQUIRE(d.commit({op("annotations.set", {{"notes", Json::array()}})}).ok());
+  a = d.snapshot()["annotations"];
+  CHECK_EQ(a["notes"].size(), static_cast<std::size_t>(0));
+  CHECK_EQ(a["counts"][0]["points"].size(), static_cast<std::size_t>(2));
+  REQUIRE(d.undo().ok());
+  CHECK_EQ(d.snapshot()["annotations"]["notes"].size(), static_cast<std::size_t>(1));
+  CHECK_EQ(d.commit({op("annotations.set", {{"counts", Json::array({{{"points", Json::array({Json::array({1})})}}})}})}).code(), kInvalid);
+}

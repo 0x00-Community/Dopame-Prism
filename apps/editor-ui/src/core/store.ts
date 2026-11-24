@@ -29,7 +29,7 @@ export type ScreenMode = 'standard' | 'menuBar' | 'full'
 
 export const SCREEN_MODES: readonly ScreenMode[] = ['standard', 'menuBar', 'full']
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -354,6 +354,11 @@ export interface AppState {
   readonly hud: boolean
   readonly rulers: boolean
   readonly showGuides: boolean
+  readonly showNotes: boolean
+  readonly showCount: boolean
+  readonly noteSelected: number | null
+  readonly countGroup: number
+  readonly noteAuthor: string
   readonly channelOptionsFor: string | null
   readonly quickMaskOptions: { readonly color: readonly [number, number, number]; readonly opacity: number; readonly selected_areas: boolean }
   readonly extras: boolean
@@ -431,6 +436,7 @@ export interface AppState {
     readonly type: boolean
     readonly brush: boolean
     readonly comps: boolean
+    readonly notes: boolean
   }
   readonly tabs: Readonly<Record<string, number>>
   readonly macros: readonly MacroSet[]
@@ -505,6 +511,11 @@ class Store {
     hud: false,
     rulers: true,
     showGuides: true,
+    showNotes: true,
+    showCount: true,
+    noteSelected: null,
+    countGroup: 0,
+    noteAuthor: '',
     channelOptionsFor: null,
     quickMaskOptions: { color: [255, 0, 0], opacity: 0.5, selected_areas: false },
     extras: true,
@@ -552,7 +563,7 @@ class Store {
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
-    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false },
+    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false },
     tabs: {},
     macros: [],
     macroSelection: null,

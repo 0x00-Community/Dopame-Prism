@@ -4363,3 +4363,40 @@ input:disabled {
   margin-left: 4px;
   color: var(--muted, #a0a0a0);
 }
+
+.options-input {
+  width: 120px;
+}
+
+.notes-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 180px;
+}
+
+.notes-text {
+  flex: 1;
+  min-height: 140px;
+  margin: 8px;
+  padding: 6px 8px;
+  resize: none;
+  font: inherit;
+  color: inherit;
+  background: #1f1f1f;
+  border: 1px solid #4a4a4a;
+  border-radius: 4px;
+}
+
+.notes-text:focus {
+  outline: none;
+  border-color: #2f80ed;
+}
+
+.notes-footer {
+  align-items: center;
+  gap: 6px;
+}
+
+.notes-count {
+  font-size: 11px;
+}

@@ -99,6 +99,9 @@ Json Kernel::step_record(const Document &doc, const char *kind, std::uint64_t re
   if (doc.state.comps != target.comps) {
     record["comps"] = target.comps;
   }
+  if (doc.state.annotations != target.annotations) {
+    record["annotations"] = target.annotations;
+  }
   if (doc.state.depth != target.depth) {
     record["bit_depth"] = target.depth;
   }

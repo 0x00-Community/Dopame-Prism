@@ -107,6 +107,7 @@ struct DocState {
   std::vector<PathItem> paths;
   ProfilePtr profile;
   Json comps = Json::array();
+  Json annotations = Json::object();
   Guides guides;
   int depth = 8;
   bool gray = false;

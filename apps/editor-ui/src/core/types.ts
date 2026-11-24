@@ -247,6 +247,21 @@ export interface LayerStyleSpec {
   }
 }
 
+export interface DocNote {
+  readonly x: number
+  readonly y: number
+  readonly text: string
+  readonly author?: string
+  readonly color?: readonly [number, number, number]
+}
+
+export interface CountGroup {
+  readonly name: string
+  readonly color?: readonly [number, number, number]
+  readonly visible?: boolean
+  readonly points: readonly (readonly [number, number])[]
+}
+
 export interface Snapshot {
   readonly schema_version: string
   readonly document_id: string
@@ -262,6 +277,7 @@ export interface Snapshot {
   readonly can_reselect?: boolean
   readonly paths?: readonly PathInfo[]
   readonly comps?: readonly LayerComp[]
+  readonly annotations?: { readonly notes?: readonly DocNote[]; readonly counts?: readonly CountGroup[] }
   readonly guides?: Guides
   readonly color_mode?: 'rgb' | 'gray'
 }

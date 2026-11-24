@@ -196,3 +196,4 @@ export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPr
 export { benchmarkReload } from './actions/debug.ts'
 export { addPerspectivePlane, beginPerspectiveWarp, cancelPerspectiveWarp, commitPerspectiveWarp, movePerspectiveVertex, perspectiveVertexAt, setPerspectiveWarpMode } from './actions/perspectiveWarp.ts'
 export { linkLayers, selectLinkedLayers } from './actions/layers.ts'
+export * as annotations from './actions/annotations.ts'

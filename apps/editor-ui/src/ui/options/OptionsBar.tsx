@@ -656,6 +656,8 @@ export function OptionsBar() {
           {doc?.selection ? <span className="muted">{`${doc.selection.w} × ${doc.selection.h} px`}</span> : null}
         </>
       ) : null}
+      {tool === 'note' ? <NoteOptions /> : null}
+      {tool === 'count' ? <CountOptions /> : null}
       {tool === 'type' || tool === 'typeMask' ? (
         <>
           <TextOrientationToggle />
@@ -827,6 +829,58 @@ export function OptionsBar() {
         </>
       ) : null}
     </div>
+  )
+}
+
+function NoteOptions() {
+  const author = useApp((s) => s.noteAuthor)
+  const doc = useDoc()
+  const notes = doc?.snapshot.annotations?.notes ?? []
+  return (
+    <>
+      <Field label="Author:">
+        <input className="options-input" aria-label="Author" value={author} placeholder="Name" onChange={(e) => store.set({ noteAuthor: e.target.value })} onKeyDown={(e) => e.stopPropagation()} />
+      </Field>
+      <button className="small" disabled={!notes.length} onClick={() => actions.annotations.clearNotes()}>
+        Clear All
+      </button>
+      <button className="icon-button" title="Toggle the Notes panel" aria-label="Toggle the Notes panel" onClick={() => store.set((s) => ({ panels: floatingPanels(s, 'notes', !s.panels.notes) }))}>
+        <Icon name="note" size={14} />
+      </button>
+    </>
+  )
+}
+
+function CountOptions() {
+  const doc = useDoc()
+  const active = useApp((s) => s.countGroup)
+  const groups = doc?.snapshot.annotations?.counts ?? []
+  const group = groups[active]
+  const names = groups.length ? groups.map((g, i) => ({ id: String(i), label: g.name })) : [{ id: '0', label: 'Count Group 1' }]
+  return (
+    <>
+      <Field label="Count:">
+        <span className="field-static">{group?.points.length ?? 0}</span>
+      </Field>
+      <Dropdown<string> value={String(Math.min(active, names.length - 1))} options={names} width={150} onChange={(v) => store.set({ countGroup: Number(v) })} />
+      <button
+        className={group?.visible === false ? 'icon-button' : 'icon-button on'}
+        title="Toggle count group visibility"
+        aria-label="Count group visible"
+        aria-pressed={group?.visible !== false}
+        disabled={!group}
+        onClick={() => actions.annotations.updateCountGroup({ visible: group?.visible === false })}
+      >
+        <Icon name="eye" size={14} />
+      </button>
+      <button className="icon-button" title="Create a new count group" aria-label="New count group" onClick={() => actions.annotations.newCountGroup()}>
+        <Icon name="plus" size={14} />
+      </button>
+      <button className="small" disabled={!group?.points.length} onClick={() => actions.annotations.clearCount()}>
+        Clear
+      </button>
+      <span className="options-note muted">Click to count · Option-click a number to remove it</span>
+    </>
   )
 }
 

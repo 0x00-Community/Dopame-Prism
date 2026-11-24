@@ -14,6 +14,7 @@ import { colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
 import { freeformPen, magneticLasso, marquee, patchTool, polygon, singleLine } from './select.ts'
 import { drawCustomShape, drawShape } from './shapes.ts'
 import { typeTool } from './text.ts'
+import { countGesture, noteGesture } from './annotations.ts'
 import { perspectiveWarpGesture } from './perspectiveWarp.ts'
 
 export type { GestureInput } from './context.ts'
@@ -45,6 +46,8 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'zoom') return zoomClick(ctx)
   if (active === 'colorSampler') return colorSampler(ctx)
   if (active === 'ruler') return ruler(ctx)
+  if (active === 'note') return noteGesture(ctx)
+  if (active === 'count') return countGesture(ctx)
   if (active === 'eyedropper') return eyedropper(ctx)
   if (active === 'pathSelect' || active === 'directSelect') return pathSelect(ctx)
   if (active === 'addAnchor' || active === 'deleteAnchor' || active === 'convertPoint') return editAnchor(ctx)

@@ -8,9 +8,10 @@ import { LayerCompsPanel } from './LayerCompsPanel.tsx'
 import { NavigatorPanel } from './NavigatorPanel.tsx'
 import { HistoryPanel } from './panels.tsx'
 import { TypePanel } from './TypePanel.tsx'
+import { NotesPanel } from './NotesPanel.tsx'
 import { Icon } from './widgets.tsx'
 
-type FloatingKey = 'history' | 'navigator' | 'info' | 'histogram' | 'brush' | 'type' | 'comps'
+type FloatingKey = 'history' | 'navigator' | 'info' | 'histogram' | 'brush' | 'type' | 'comps' | 'notes'
 
 const FLOATING: ReadonlyArray<{ key: FloatingKey; panel: ComponentType }> = [
   { key: 'history', panel: HistoryPanel },
@@ -20,6 +21,7 @@ const FLOATING: ReadonlyArray<{ key: FloatingKey; panel: ComponentType }> = [
   { key: 'brush', panel: BrushSettingsPanel },
   { key: 'type', panel: TypePanel },
   { key: 'comps', panel: LayerCompsPanel },
+  { key: 'notes', panel: NotesPanel },
 ]
 
 export function floatingPanels(s: AppState, key: string, open: boolean): AppState['panels'] {

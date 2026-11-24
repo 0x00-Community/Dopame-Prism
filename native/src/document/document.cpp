@@ -589,6 +589,7 @@ Json snapshot_json(const Document &doc) {
               {"channels", channels_json(doc.state)},
               {"paths", snapshot_paths_json(doc.state)},
               {"comps", doc.state.comps},
+              {"annotations", doc.state.annotations},
               {"guides", guides_json(doc.state.guides)},
               {"bit_depth", doc.state.depth},
               {"color_mode", doc.state.gray ? "gray" : "rgb"},

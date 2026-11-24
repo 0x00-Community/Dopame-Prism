@@ -1,6 +1,6 @@
 import type { AppState } from './store.ts'
 
-export type ExtraKey = 'layerEdges' | 'selectionEdges' | 'targetPath' | 'grid' | 'guides' | 'pixelGrid'
+export type ExtraKey = 'layerEdges' | 'selectionEdges' | 'targetPath' | 'grid' | 'guides' | 'pixelGrid' | 'notes' | 'count'
 
 const FIELD = {
   layerEdges: 'showLayerEdges',
@@ -9,6 +9,8 @@ const FIELD = {
   grid: 'showGrid',
   guides: 'showGuides',
   pixelGrid: 'pixelGrid',
+  notes: 'showNotes',
+  count: 'showCount',
 } as const satisfies Record<ExtraKey, keyof AppState>
 
 export const EXTRA_ITEMS: readonly { readonly key: ExtraKey; readonly label: string; readonly keys?: string }[] = [
@@ -18,6 +20,8 @@ export const EXTRA_ITEMS: readonly { readonly key: ExtraKey; readonly label: str
   { key: 'grid', label: 'Grid', keys: "⌘'" },
   { key: 'guides', label: 'Guides', keys: '⌘;' },
   { key: 'pixelGrid', label: 'Pixel Grid' },
+  { key: 'notes', label: 'Notes' },
+  { key: 'count', label: 'Count' },
 ]
 
 export function extraChecked(s: AppState, key: ExtraKey): boolean {

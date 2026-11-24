@@ -39,6 +39,8 @@ export const CURSORS: Record<ToolId, string> = {
   perspectiveCrop: 'crosshair',
   eyedropper: 'crosshair',
   ruler: 'crosshair',
+  note: 'default',
+  count: 'crosshair',
   colorSampler: 'crosshair',
   brush: 'none',
   pencil: 'none',

@@ -323,6 +323,47 @@ void op_layer_locks_set(OpContext &c, const Json &op, const Json &args) {
   c.state.layers[idx].locks = locks;
 }
 
+void check_points(const Json &list, const char *what) {
+  if (!list.is_array() || list.size() > 10000) {
+    fail(StatusCode::InvalidArgument, std::string(what) + " must be an array of at most 10000 items");
+  }
+}
+
+void op_annotations_set(OpContext &c, const Json &, const Json &args) {
+  Json next = c.state.annotations.is_object() ? c.state.annotations : Json::object();
+  if (has_field(args, "notes")) {
+    const Json &notes = args.at("notes");
+    check_points(notes, "notes");
+    for (const Json &n : notes) {
+      if (!n.is_object() || !n.contains("x") || !n.contains("y") || !n["x"].is_number() || !n["y"].is_number() ||
+          (n.contains("text") && !n["text"].is_string())) {
+        fail(StatusCode::InvalidArgument, "each note needs numeric x and y and an optional text string");
+      }
+    }
+    next["notes"] = notes;
+  }
+  if (has_field(args, "counts")) {
+    const Json &groups = args.at("counts");
+    check_points(groups, "counts");
+    for (const Json &g : groups) {
+      if (!g.is_object() || !g.contains("points") || !g["points"].is_array()) {
+        fail(StatusCode::InvalidArgument, "each count group needs a points array");
+      }
+      check_points(g["points"], "count points");
+      for (const Json &p : g["points"]) {
+        if (!p.is_array() || p.size() != 2 || !p[0].is_number() || !p[1].is_number()) {
+          fail(StatusCode::InvalidArgument, "count points are [x, y] number pairs");
+        }
+      }
+    }
+    next["counts"] = groups;
+  }
+  if (next.dump().size() > 1u << 20) {
+    fail(StatusCode::OutOfBudget, "notes and counts are limited to 1 MiB of JSON");
+  }
+  c.state.annotations = std::move(next);
+}
+
 void op_document_comps_set(OpContext &c, const Json &, const Json &args) {
   const Json &comps = require_field(args, "comps");
   if (!comps.is_array() || comps.size() > 200) {
@@ -472,6 +513,7 @@ void add_layer_ops(OpTable &table) {
           {"layer.fill.set", op_layer_fill_set, false},
           {"history.snapshot.restore", op_history_snapshot_restore, false},
           {"document.comps.set", op_document_comps_set, false},
+          {"annotations.set", op_annotations_set, false},
           {"document.guides.set", op_document_guides_set, false},
           {"layer.rename", op_layer_rename, false},
           {"layer.link", op_layer_link, false},
