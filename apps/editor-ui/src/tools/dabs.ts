@@ -13,6 +13,30 @@ export function penOf(e: { readonly pointerType: string; readonly pressure: numb
   return { pressure: Math.min(1, Math.max(0, e.pressure)), tiltX: e.tiltX ?? 0, tiltY: e.tiltY ?? 0 }
 }
 
+export interface PoseSettings {
+  readonly pose: boolean
+  readonly poseTiltX: number
+  readonly poseTiltY: number
+  readonly poseOverrideTilt: boolean
+  readonly posePressure: number
+  readonly poseOverridePressure: boolean
+}
+
+export function isPenEvent(e: { readonly pointerType: string }): boolean {
+  return e.pointerType === 'pen' || e.pointerType === 'touch'
+}
+
+export function posed(pen: PenInput, fromPen: boolean, s: PoseSettings): PenInput {
+  if (!s.pose) return pen
+  const tilt = !fromPen || s.poseOverrideTilt
+  const pressure = !fromPen || s.poseOverridePressure
+  return {
+    pressure: pressure ? s.posePressure : pen.pressure,
+    tiltX: tilt ? s.poseTiltX * 0.9 : pen.tiltX,
+    tiltY: tilt ? s.poseTiltY * 0.9 : pen.tiltY,
+  }
+}
+
 export class DabPath {
   readonly spacing: number
   readonly size: number

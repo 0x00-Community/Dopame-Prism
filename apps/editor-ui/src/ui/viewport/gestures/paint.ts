@@ -8,7 +8,7 @@ import { tipOf } from '../../../core/brushTips.ts'
 import { brushTexture } from '../../../tools/brushTexture.ts'
 import { bitOf, grayOf, nearestPaletteColor } from '../../../core/color.ts'
 import { jitterColor } from '../../../tools/colorDynamics.ts'
-import { DabPath, DabShaper, ScatterDabs, hasDynamics, penOf, wireShapes } from '../../../tools/dabs.ts'
+import { DabPath, DabShaper, ScatterDabs, hasDynamics, isPenEvent, penOf, posed, wireShapes } from '../../../tools/dabs.ts'
 import { SYMMETRY_TOOLS, SymmetryDabs } from '../../../tools/symmetry.ts'
 import { dualModeIndex } from '../../../tools/dualBrush.ts'
 import { samplesOf, toDoc, type Gesture } from '../input.ts'
@@ -144,7 +144,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
   meter.current.flush('idle')
   const rope = active === 'smudge' ? 0 : (base.smoothing * 90) / Math.max(0.01, d.view.zoom)
   let held: { x: number; y: number } | null = null
-  let lastPen = penOf(e)
+  let lastPen = posed(penOf(e), isPenEvent(e), base)
   let lastRaw = toDoc(d, canvas, e)
   const builds =
     base.airbrush &&
@@ -178,7 +178,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
   const feed = (samples: readonly PointerEvent[]) => {
     for (const s of samples) {
       const raw = toDoc(d, canvas, s)
-      const pen = penOf(s)
+      const pen = posed(penOf(s), isPenEvent(s), base)
       lastPen = pen
       lastRaw = raw
       if (rope > 0) {

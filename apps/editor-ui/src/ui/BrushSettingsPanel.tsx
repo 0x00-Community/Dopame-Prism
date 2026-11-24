@@ -11,7 +11,7 @@ import { Check, Dropdown, Field, ImageCanvas, NumberField, Panel, Slider } from 
 const PREVIEW_W = 260
 const PREVIEW_H = 70
 
-type Section = 'tip' | 'dynamics' | 'scatter' | 'texture' | 'dual' | 'color' | 'transfer'
+type Section = 'tip' | 'dynamics' | 'scatter' | 'texture' | 'dual' | 'color' | 'transfer' | 'pose'
 
 const CONTROLS: readonly { id: DynControl; label: string; group?: number }[] = [
   { id: 'off', label: 'Off', group: 0 },
@@ -221,6 +221,7 @@ function BrushSettingsPage() {
         <SectionTab id="dual" label="Dual Brush" enabled="dualBrush" current={section} onPick={setSection} />
         <SectionTab id="color" label="Color Dynamics" enabled="colorDynamics" current={section} onPick={setSection} />
         <SectionTab id="transfer" label="Transfer" enabled="transfer" current={section} onPick={setSection} />
+        <SectionTab id="pose" label="Brush Pose" enabled="pose" current={section} onPick={setSection} />
         <div className="brush-option-rule" />
         <span className="brush-section brush-option">
           <Check label="Noise" checked={b.noise} onChange={(noise) => actions.adjustBrush({ noise })} />
@@ -280,6 +281,23 @@ function BrushSettingsPage() {
           <TextureControls />
         ) : section === 'dual' ? (
           <DualControls />
+        ) : section === 'pose' ? (
+          <>
+            {row('Tilt X:', b.poseTiltX, -100, 100, '%', (poseTiltX) => actions.adjustBrush({ poseTiltX, pose: true }))}
+            {row('Tilt Y:', b.poseTiltY, -100, 100, '%', (poseTiltY) => actions.adjustBrush({ poseTiltY, pose: true }))}
+            <div className="brush-caption">
+              <Check label="Override Tilt" checked={b.poseOverrideTilt} onChange={(poseOverrideTilt) => actions.adjustBrush({ poseOverrideTilt, pose: true })} />
+            </div>
+            <div className="brush-rule" />
+            {row('Pressure:', Math.round(b.posePressure * 100), 1, 100, '%', (v) => actions.adjustBrush({ posePressure: v / 100, pose: true }))}
+            <div className="brush-caption">
+              <Check
+                label="Override Pressure"
+                checked={b.poseOverridePressure}
+                onChange={(poseOverridePressure) => actions.adjustBrush({ poseOverridePressure, pose: true })}
+              />
+            </div>
+          </>
         ) : section === 'transfer' ? (
           <>
             {pct('Opacity Jitter:', b.opacityJitter, (v) => ({ opacityJitter: v, transfer: true }))}

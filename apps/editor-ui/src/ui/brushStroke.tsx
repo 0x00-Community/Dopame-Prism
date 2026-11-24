@@ -5,7 +5,7 @@ import { brushTexture } from '../tools/brushTexture.ts'
 import type { BrushSettings } from '../core/store.ts'
 import type { Rgb } from '../core/types.ts'
 import { jitterColor } from '../tools/colorDynamics.ts'
-import { DabPath, DabShaper, ScatterDabs, SHAPE_STRIDE, hasDynamics, seeded } from '../tools/dabs.ts'
+import { DabPath, DabShaper, ScatterDabs, SHAPE_STRIDE, hasDynamics, posed, seeded } from '../tools/dabs.ts'
 
 function sampledPixels(n: number, b: { angle: number; roundness: number }, t: BrushTip): Uint8ClampedArray {
   const data = new Uint8ClampedArray(n * n * 4)
@@ -90,7 +90,7 @@ function draw(ctx: CanvasRenderingContext2D, b: BrushSettings, w: number, h: num
     const t = i / 120
     const x = margin + t * (w - 2 * margin)
     const y = h / 2 + Math.sin(t * Math.PI * 2) * Math.max(0, h / 2 - margin)
-    const added = path.add(x, y, { pressure: Math.sin(t * Math.PI), tiltX: 60 * Math.cos(t * Math.PI), tiltY: 0 })
+    const added = path.add(x, y, posed({ pressure: Math.sin(t * Math.PI), tiltX: 60 * Math.cos(t * Math.PI), tiltY: 0 }, true, b))
     const placed = scatter ? scatter.apply(added, path.recent) : added
     dabs.push(...placed)
     if (shaper) shapes.push(...shaper.apply(placed, scatter ? scatter.recent : path.recent))

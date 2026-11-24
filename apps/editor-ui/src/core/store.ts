@@ -160,6 +160,12 @@ export interface BrushSettings {
   dualBothAxes: boolean
   dualCount: number
   dualMode: DualModeId
+  pose: boolean
+  poseTiltX: number
+  poseTiltY: number
+  poseOverrideTilt: boolean
+  posePressure: number
+  poseOverridePressure: boolean
 }
 
 export const NO_SCATTER = {
@@ -218,6 +224,12 @@ export const NO_SCATTER = {
   dualBothAxes: false,
   dualCount: 1,
   dualMode: 'multiply',
+  pose: false,
+  poseTiltX: 0,
+  poseTiltY: 0,
+  poseOverrideTilt: false,
+  posePressure: 1,
+  poseOverridePressure: false,
 } as const
 
 export interface BucketSettings {
