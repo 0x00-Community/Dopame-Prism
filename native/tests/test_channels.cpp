@@ -642,3 +642,41 @@ TEST(indexed_color_quantizes_layers_and_keeps_later_edits_on_the_palette) {
   REQUIRE(d.undo().ok());
   CHECK_EQ(d.snapshot()["palette"].size(), static_cast<std::size_t>(8));
 }
+
+TEST(duotone_maps_the_gray_composite_through_the_inks_and_bakes_on_rgb) {
+  Env env;
+  Json snap = env.create(16, 16);
+  Doc d{env, snap["document_id"]};
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("fill.apply", {{"color", {128, 128, 128, 255}}}, bg)}).ok());
+  const Json inks = Json::array({Json{{"name", "Black"}, {"color", {0, 0, 0}}}, Json{{"name", "Orange"}, {"color", {255, 128, 0}}}});
+  CHECK_EQ(d.commit({op("image.mode", {{"color", "duotone"}, {"inks", inks}})}).code(), kInvalid);
+  REQUIRE(d.commit({op("image.mode", {{"color", "gray"}})}).ok());
+  CHECK_EQ(d.commit({op("image.mode", {{"color", "duotone"}, {"inks", Json::array()}})}).code(), kInvalid);
+  REQUIRE(d.commit({op("image.mode", {{"color", "duotone"}, {"inks", inks}})}).ok());
+  Json s = d.snapshot();
+  CHECK_EQ(s["color_mode"].get<std::string>(), std::string("duotone"));
+  CHECK_EQ(s["duotone"]["inks"].size(), static_cast<std::size_t>(2));
+  CHECK_EQ(s["duotone"]["stops"].size(), static_cast<std::size_t>(kDuotoneStops));
+  const std::array<float, 3> want = duotone_color(parse_duotone_inks(inks, "inks"), 128.0f);
+  Bytes comp = env.read_composite(d.id);
+  CHECK(std::abs(comp[0] - want[0]) <= 2.0f);
+  CHECK(std::abs(comp[1] - want[1]) <= 2.0f);
+  CHECK(std::abs(comp[2] - want[2]) <= 2.0f);
+  CHECK(comp[0] > comp[1] && comp[1] > comp[2]);
+  Bytes px = env.read_layer(d.id, bg);
+  CHECK_EQ(+px[0], 128);
+  CHECK_EQ(+px[2], 128);
+  CHECK_EQ(d.commit({op("image.mode", {{"depth", 16}})}).code(), kInvalid);
+  REQUIRE(d.commit({op("image.mode", {{"color", "rgb"}})}).ok());
+  CHECK_EQ(d.snapshot()["color_mode"].get<std::string>(), std::string("rgb"));
+  px = env.read_layer(d.id, bg);
+  CHECK(std::abs(px[0] - comp[0]) <= 1);
+  CHECK(std::abs(px[2] - comp[2]) <= 1);
+  REQUIRE(d.undo().ok());
+  CHECK_EQ(d.snapshot()["color_mode"].get<std::string>(), std::string("duotone"));
+  REQUIRE(d.commit({op("image.mode", {{"color", "gray"}})}).ok());
+  s = d.snapshot();
+  CHECK_EQ(s["color_mode"].get<std::string>(), std::string("gray"));
+  CHECK(s["duotone"].is_null());
+}

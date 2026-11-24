@@ -2,6 +2,7 @@
 
 #include "editor/adjust_args.hpp"
 #include "editor/fill_layer_args.hpp"
+#include "editor/gradient_args.hpp"
 #include "editor/layer_tree.hpp"
 #include "editor/shape_args.hpp"
 #include "editor/style_args.hpp"
@@ -596,9 +597,25 @@ Json snapshot_json(const Document &doc) {
               {"global_light", {{"angle", doc.state.light_angle}, {"altitude", doc.state.light_altitude}}},
               {"guides", guides_json(doc.state.guides)},
               {"bit_depth", doc.state.depth},
-              {"color_mode", doc.state.gray ? "gray" : doc.state.palette.empty() ? "rgb" : "indexed"},
+              {"color_mode", color_mode_name(doc.state)},
               {"palette", palette_json(doc.state)},
+              {"duotone", duotone_json(doc.state)},
               {"can_reselect", doc.state.last_selection != nullptr}};
+}
+
+std::string color_mode_name(const DocState &state) {
+  if (!state.duotone.empty()) {
+    return "duotone";
+  }
+  return state.gray ? "gray" : state.palette.empty() ? "rgb" : "indexed";
+}
+
+Json duotone_json(const DocState &state) {
+  if (state.duotone.empty()) {
+    return nullptr;
+  }
+  return Json{{"inks", duotone_inks_json(state.duotone)},
+              {"stops", state.duotone_map ? color_stops_json(state.duotone_map->gradient_stops) : Json::array()}};
 }
 
 Json palette_json(const DocState &state) {

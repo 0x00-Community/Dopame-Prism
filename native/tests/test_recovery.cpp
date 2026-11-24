@@ -1047,3 +1047,20 @@ TEST(recovery_keeps_an_indexed_palette) {
   CHECK_EQ(+read.binary.bytes()[0] % 51, 0);
   CHECK_EQ(+read.binary.bytes()[2] % 51, 0);
 }
+
+TEST(recovery_keeps_duotone_inks) {
+  Env env;
+  Json snap = env.create(32, 32);
+  std::string doc = snap["document_id"];
+  REQUIRE(env.commit(doc, 0, {{{"op", "image.mode"}, {"args", {{"color", "gray"}}}}}).ok());
+  const Json inks = Json::array({Json{{"name", "Black"}, {"color", {0, 0, 0}}},
+                                 Json{{"name", "Blue"}, {"color", {0, 80, 200}}, {"curve", {0, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 76, 80}}}});
+  REQUIRE(env.commit(doc, 1, {{{"op", "image.mode"}, {"args", {{"color", "duotone"}, {"inks", inks}}}}}).ok());
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["color_mode"].get<std::string>(), std::string("duotone"));
+  CHECK_EQ(rec.result()["duotone"]["inks"].size(), static_cast<std::size_t>(2));
+  CHECK_EQ(rec.result()["duotone"]["inks"][1]["curve"][12].get<double>(), 80.0);
+  CHECK_EQ(rec.result()["duotone"]["stops"].size(), static_cast<std::size_t>(33));
+}

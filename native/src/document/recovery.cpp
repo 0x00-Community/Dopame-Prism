@@ -49,6 +49,7 @@ struct Replay {
   Json annotations = Json::object();
   Json light = Json::object();
   Json palette = Json::array();
+  Json duotone = Json::array();
   Json guides = Json::object();
   int depth = 8;
   bool gray = false;
@@ -112,8 +113,11 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.light = snap.value("global_light", Json::object());
         r.guides = snap.value("guides", Json::object());
         r.depth = snap.value("bit_depth", 8);
-        r.gray = snap.value("color_mode", std::string("rgb")) == "gray";
+        r.gray = snap.value("color_mode", std::string("rgb")) == "gray" ||
+                 snap.value("color_mode", std::string("rgb")) == "duotone";
         r.palette = snap.value("palette", Json::array());
+        r.duotone = snap.contains("duotone") && snap["duotone"].is_object() ? snap["duotone"].value("inks", Json::array())
+                                                                             : Json::array();
         r.profile = nullptr;
         r.layers.clear();
         r.masks.clear();
@@ -181,8 +185,9 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.depth = rec.at("bit_depth").get<int>();
       }
       if (rec.contains("color_mode")) {
-        r.gray = rec.at("color_mode").get<std::string>() == "gray";
+        r.gray = rec.at("color_mode").get<std::string>() == "gray" || rec.at("color_mode").get<std::string>() == "duotone";
         r.palette = rec.value("palette", Json::array());
+        r.duotone = rec.value("duotone", Json::array());
       }
       std::map<std::string, TileMap> kept;
       std::map<std::string, MaskReplay> kept_masks;
@@ -335,6 +340,10 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     if (p.is_array() && p.size() == 3) {
       state.palette.push_back({p[0].get<std::uint8_t>(), p[1].get<std::uint8_t>(), p[2].get<std::uint8_t>()});
     }
+  }
+  if (r.duotone.is_array() && !r.duotone.empty()) {
+    state.duotone = parse_duotone_inks(r.duotone, "duotone");
+    state.duotone_map = duotone_map(state.duotone);
   }
   if (!state.palette.empty()) {
     ThreadPool pool(2);

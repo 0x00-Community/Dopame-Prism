@@ -1,3 +1,4 @@
+import type { DuotoneInk } from './duotone.ts'
 import type { ColorInfo } from './colorProfile.ts'
 import type { CubeLut } from './cube.ts'
 import type { EffectChannel } from './layerTree.ts'
@@ -282,7 +283,8 @@ export interface Snapshot {
   readonly global_light?: { readonly angle: number; readonly altitude: number }
   readonly annotations?: { readonly notes?: readonly DocNote[]; readonly counts?: readonly CountGroup[] }
   readonly guides?: Guides
-  readonly color_mode?: 'rgb' | 'gray' | 'indexed'
+  readonly color_mode?: 'rgb' | 'gray' | 'indexed' | 'duotone'
+  readonly duotone?: { readonly inks: readonly DuotoneInk[]; readonly stops: readonly WireColorStop[] } | null
   readonly palette?: readonly (readonly [number, number, number])[]
 }
 

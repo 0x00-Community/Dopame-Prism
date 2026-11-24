@@ -3,6 +3,7 @@
 #include "editor/adjust.hpp"
 #include "editor/blend.hpp"
 #include "editor/color_profile.hpp"
+#include "editor/duotone.hpp"
 #include "editor/fill_layer.hpp"
 #include "editor/geometry.hpp"
 #include "editor/layer_mask.hpp"
@@ -117,6 +118,8 @@ struct DocState {
   bool gray = false;
   std::vector<PaletteColor> palette;
   PaletteLut palette_lut;
+  std::vector<DuotoneInk> duotone;
+  std::shared_ptr<const AdjustParams> duotone_map;
 };
 
 inline std::string channel_key(const std::string &id) { return "#" + id; }
@@ -186,6 +189,8 @@ struct TileChange {
 
 int find_layer(const DocState &state, const std::string &id);
 Json palette_json(const DocState &state);
+std::string color_mode_name(const DocState &state);
+Json duotone_json(const DocState &state);
 bool canvas_changed(const DocState &from, const DocState &to);
 bool profile_changed(const DocState &from, const DocState &to);
 Json profile_json(const ColorProfile *profile);

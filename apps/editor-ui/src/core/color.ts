@@ -115,8 +115,8 @@ export function nearestPaletteColor(c: readonly [number, number, number], palett
   return [best[0], best[1], best[2]]
 }
 
-export function modeLabel(mode: 'rgb' | 'gray' | 'indexed' | undefined): string {
-  return mode === 'gray' ? 'Gray' : mode === 'indexed' ? 'Index' : 'RGB'
+export function modeLabel(mode: 'rgb' | 'gray' | 'indexed' | 'duotone' | undefined): string {
+  return mode === 'gray' ? 'Gray' : mode === 'indexed' ? 'Index' : mode === 'duotone' ? 'Duotone' : 'RGB'
 }
 
 export function grayOf(c: readonly [number, number, number]): [number, number, number] {

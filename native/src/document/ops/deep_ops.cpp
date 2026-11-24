@@ -112,14 +112,58 @@ void convert_to_indexed(OpContext &c, const Json &args) {
   c.state.palette_lut = std::move(lut);
 }
 
+void bake_duotone(OpContext &c) {
+  const AdjustParams &map = *c.state.duotone_map;
+  for (Layer &l : c.state.layers) {
+    if (l.group || l.adjust) {
+      continue;
+    }
+    const IRect changed = apply_adjustment(l.raster, map, c.pool);
+    if (!changed.empty()) {
+      add_rect(c, l.id, changed);
+    }
+    if (l.outside) {
+      auto out = std::make_shared<Overflow>(*l.outside);
+      apply_adjustment(out->pixels, map, c.pool);
+      l.outside = std::move(out);
+    }
+  }
+}
+
+void set_duotone(OpContext &c, const Json &args) {
+  if (c.state.depth != 8 || (has_field(args, "depth") && get_int(args, "depth") != 8)) {
+    fail(StatusCode::InvalidArgument, "Duotone needs 8 bits per channel; convert to 8 bits first");
+  }
+  if (!c.state.gray) {
+    fail(StatusCode::InvalidArgument, "only Grayscale documents can be converted to Duotone; convert to Grayscale first");
+  }
+  c.state.duotone = parse_duotone_inks(require_field(args, "inks"), "inks");
+  c.state.duotone_map = duotone_map(c.state.duotone);
+}
+
 void op_image_mode(OpContext &c, const Json &, const Json &args) {
   if (!has_field(args, "color") && !has_field(args, "depth")) {
     fail(StatusCode::InvalidArgument, "image.mode needs depth and/or color");
   }
   if (has_field(args, "color")) {
     const std::string color = get_string(args, "color");
-    if (color != "rgb" && color != "gray" && color != "indexed") {
-      fail(StatusCode::InvalidArgument, "color must be \"rgb\", \"gray\" or \"indexed\"");
+    if (color != "rgb" && color != "gray" && color != "indexed" && color != "duotone") {
+      fail(StatusCode::InvalidArgument, "color must be \"rgb\", \"gray\", \"indexed\" or \"duotone\"");
+    }
+    if (color == "duotone") {
+      set_duotone(c, args);
+      return;
+    }
+    if (!c.state.duotone.empty()) {
+      if (color == "rgb") {
+        bake_duotone(c);
+        c.state.gray = false;
+      }
+      c.state.duotone.clear();
+      c.state.duotone_map = nullptr;
+      if (color != "indexed") {
+        return;
+      }
     }
     if (color == "indexed") {
       if (c.state.depth != 8 || (has_field(args, "depth") && get_int(args, "depth") != 8)) {
@@ -152,6 +196,9 @@ void op_image_mode(OpContext &c, const Json &, const Json &args) {
     return;
   }
   const std::int64_t depth = get_int(args, "depth");
+  if (depth == 16 && !c.state.duotone.empty()) {
+    fail(StatusCode::InvalidArgument, "a Duotone document is 8 bits per channel; convert to Grayscale first");
+  }
   if (depth == 16 && !c.state.palette.empty()) {
     fail(StatusCode::InvalidArgument, "an Indexed Color document is 8 bits per channel; convert to RGB Color first");
   }

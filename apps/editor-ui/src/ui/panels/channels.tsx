@@ -1,3 +1,4 @@
+import { duotoneTypeName } from '../../core/duotone.ts'
 import { useEffect, useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { useDoc, type SelectionMode } from '../../core/store.ts'
@@ -49,8 +50,8 @@ export function ChannelsPage() {
   return (
     <>
       <div className="channels-list">
-        {doc.snapshot.color_mode === 'gray' || doc.snapshot.color_mode === 'indexed' ? (
-          color(null, doc.snapshot.color_mode === 'gray' ? 'Gray' : 'Index', '⌘2', colors?.rgb)
+        {doc.snapshot.color_mode && doc.snapshot.color_mode !== 'rgb' ? (
+          color(null, doc.snapshot.color_mode === 'gray' ? 'Gray' : doc.snapshot.color_mode === 'indexed' ? 'Index' : duotoneTypeName(doc.snapshot.duotone?.inks.length ?? 1), '⌘2', colors?.rgb)
         ) : (
           <>
             {color(null, 'RGB', '⌘2', colors?.rgb)}

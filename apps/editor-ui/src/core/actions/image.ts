@@ -1,3 +1,4 @@
+import type { DuotoneInk } from '../duotone.ts'
 import { store } from '../store.ts'
 import { recordStep } from '../macroStore.ts'
 import { op } from '../ops.ts'
@@ -55,6 +56,12 @@ export function setIndexedColor(palette: string, colors: number, dither: 'none' 
   const doc = store.doc
   if (!doc) return
   void guarded(() => doc.commit('Indexed Color', [op('image.mode', '', { color: 'indexed', palette, colors, dither })]))
+}
+
+export async function setDuotone(inks: readonly DuotoneInk[]): Promise<void> {
+  const doc = store.doc
+  if (!doc) return
+  await guarded(() => doc.commit('Duotone', [op('image.mode', '', { color: 'duotone', inks })]))
 }
 
 export function setColorMode(mode: 'rgb' | 'gray'): void {

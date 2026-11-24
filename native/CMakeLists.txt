@@ -110,6 +110,7 @@ endif()
 
 add_library(editor_document STATIC
   src/document/adjust_args.cpp
+  src/document/duotone.cpp
   src/document/args.cpp
   src/document/asset_args.cpp
   src/document/document.cpp

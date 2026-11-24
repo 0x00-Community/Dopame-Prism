@@ -112,6 +112,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
   const activePathShape = !!store.doc && !!pathOf(store.doc.snapshot.paths, s.activePath, store.doc.activeLayerId)
   const gray = store.doc?.snapshot.color_mode === 'gray'
   const indexed = store.doc?.snapshot.color_mode === 'indexed'
+  const duotone = store.doc?.snapshot.color_mode === 'duotone'
   const typeLayer = store.doc?.activeLayer?.kind === 'text' ? store.doc.activeLayer : undefined
   return [
     [
@@ -223,15 +224,16 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
           label: 'Mode',
           disabled: !hasDoc,
           items: [
-            { label: 'Grayscale', check: gray, run: () => !gray && store.set({ dialog: 'grayscale' }), disabled: !hasDoc || indexed },
-            { label: 'Indexed Color…', check: indexed, run: () => !indexed && store.set({ dialog: 'indexedColor' }), disabled: !hasDoc || gray || depth !== 8 },
-            { label: 'RGB Color', check: !gray && !indexed, run: () => (gray || indexed) && actions.setColorMode('rgb'), disabled: !hasDoc },
+            { label: 'Grayscale', check: gray, run: () => (duotone ? actions.setColorMode('gray') : !gray && store.set({ dialog: 'grayscale' })), disabled: !hasDoc || indexed },
+            { label: 'Duotone…', check: duotone, run: () => store.set({ dialog: 'duotone' }), disabled: !hasDoc || !(gray || duotone) || depth !== 8 },
+            { label: 'Indexed Color…', check: indexed, run: () => !indexed && store.set({ dialog: 'indexedColor' }), disabled: !hasDoc || gray || duotone || depth !== 8 },
+            { label: 'RGB Color', check: !gray && !indexed && !duotone, run: () => (gray || indexed || duotone) && actions.setColorMode('rgb'), disabled: !hasDoc },
             'separator',
             { label: '8 Bits/Channel', check: depth === 8, run: () => actions.setBitDepth(8) },
-            { label: '16 Bits/Channel', check: depth === 16, run: () => actions.setBitDepth(16), disabled: indexed },
+            { label: '16 Bits/Channel', check: depth === 16, run: () => actions.setBitDepth(16), disabled: indexed || duotone },
+            { label: '32 Bits/Channel', run: () => undefined, disabled: true },
             'separator',
             { label: 'Color Table…', run: () => store.set({ dialog: 'colorTable' }), disabled: !indexed },
-            { label: '32 Bits/Channel', run: () => undefined, disabled: true },
           ],
         },
         'separator',

@@ -66,7 +66,7 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   const paintsBg = active === 'eraser' && !onMask && (actions.backgroundFill(d, layerId) !== null || effectiveLocks(d.layers, layerId).transparent)
   const picked = (onMask && active === 'eraser') || paintsBg ? store.state.bg : jitter ? jitterColor(store.state.fg, store.state.bg, base) : store.state.fg
   const fg: readonly [number, number, number] =
-    d.snapshot.color_mode === 'gray' && !onMask ? grayOf(picked) : d.snapshot.color_mode === 'indexed' && !onMask && d.snapshot.palette?.length ? nearestPaletteColor(picked, d.snapshot.palette) : picked
+    (d.snapshot.color_mode === 'gray' || d.snapshot.color_mode === 'duotone') && !onMask ? grayOf(picked) : d.snapshot.color_mode === 'indexed' && !onMask && d.snapshot.palette?.length ? nearestPaletteColor(picked, d.snapshot.palette) : picked
   let cloneOffset: readonly [number, number] | undefined
   const history = active === 'historyBrush' ? d.historySourceId(layerId) : null
   if (history) cloneOffset = [0, 0]

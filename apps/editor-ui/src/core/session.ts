@@ -6,7 +6,7 @@ import { call, newId } from './rpc.ts'
 import type { EditOp } from './ops.ts'
 import { displayProgram, effectId, effectLayers, isAdjustment, isEffectChannel, isGroup, ownsPixels, parseEffectId, QUICK_MASK_LAYER } from './layerTree.ts'
 import type { ProfilePolicy, ProfileProbe, ProfileReport } from './colorProfile.ts'
-import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot } from './types.ts'
+import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot, type WireColorStop } from './types.ts'
 import { GoldenDiff } from './golden.ts'
 import { type Thumb, unionRect, runLimited, boxThumb, firstRegion } from './sessionUtil.ts'
 
@@ -51,6 +51,7 @@ export interface SelectionMask {
 }
 
 const GRAY_MODE_LAYER = '\u0000gray-mode'
+const DUOTONE_LAYER = '\u0000duotone-mode'
 const CHANNEL_VIEW_LAYER = '\u0000channel-view'
 export type ColorChannel = 'red' | 'green' | 'blue'
 const COLOR_CHANNELS: readonly ColorChannel[] = ['red', 'green', 'blue']
@@ -438,7 +439,13 @@ export class DocumentSession {
     const effects = new Set(program.filter((m) => parseEffectId(m.id)).map((m) => m.id))
     for (const id of this.#effects) if (!effects.has(id)) this.display.release(id)
     this.#effects = effects
-    if (this.snapshot.color_mode === 'gray') program.push({ id: GRAY_MODE_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: GRAYSCALE_MIXER })
+    const mode = this.snapshot.color_mode
+    if (mode === 'gray' || mode === 'duotone') program.push({ id: GRAY_MODE_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: GRAYSCALE_MIXER })
+    const duotone = this.#duotonePreview ?? (mode === 'duotone' ? this.snapshot.duotone?.stops : undefined)
+    if (duotone && (mode === 'gray' || mode === 'duotone'))
+      program.push({ id: DUOTONE_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: { kind: 'gradient_map', params: {}, stops: duotone } })
+    else if (this.#duotoneShown) this.display.release(DUOTONE_LAYER)
+    this.#duotoneShown = !!duotone
     const single = this.channelSolo ? this.colorChannel : null
     if (single) program.push({ id: CHANNEL_VIEW_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: channelViewMixer(single) })
     else if (this.#channelViewShown) this.display.release(CHANNEL_VIEW_LAYER)
@@ -453,6 +460,8 @@ export class DocumentSession {
 
   #quickShown = false
   #channelViewShown = false
+  #duotoneShown = false
+  #duotonePreview: readonly WireColorStop[] | null = null
 
   get channels(): readonly ChannelInfo[] {
     return this.snapshot.channels ?? []
@@ -475,8 +484,14 @@ export class DocumentSession {
   }
 
   get colorChannel(): ColorChannel | null {
-    if (this.quickMask || this.snapshot.color_mode === 'gray' || this.snapshot.color_mode === 'indexed') return null
+    if (this.quickMask || (this.snapshot.color_mode && this.snapshot.color_mode !== 'rgb')) return null
     return COLOR_CHANNELS.find((c) => c === this.#activeChannel) ?? null
+  }
+
+  previewDuotone(stops: readonly WireColorStop[] | null): void {
+    this.#duotonePreview = stops
+    this.#pushLayers()
+    this.onRedraw()
   }
 
   setChannelSolo(solo: boolean): void {

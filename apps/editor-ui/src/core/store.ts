@@ -256,6 +256,7 @@ export interface AppState {
     | 'statistics'
     | 'indexedColor'
     | 'colorTable'
+    | 'duotone'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

@@ -16,7 +16,7 @@ function sourceLayers(doc: Session | null) {
 }
 
 export function channelOptions(doc: Session | null, sourceId: string, first: FirstChannel): { id: string; label: string; group: number }[] {
-  const gray = doc?.snapshot.color_mode === 'gray'
+  const gray = doc?.snapshot.color_mode === 'gray' || doc?.snapshot.color_mode === 'duotone'
   const layer = sourceId === 'merged' ? null : sourceLayers(doc).find((n) => n.id === sourceId)
   const out: { id: string; label: string; group: number }[] = [{ id: first, label: first === 'rgb' && !gray ? 'RGB' : 'Gray', group: 0 }]
   if (!gray) out.push({ id: 'red', label: 'Red', group: 0 }, { id: 'green', label: 'Green', group: 0 }, { id: 'blue', label: 'Blue', group: 0 })

@@ -64,6 +64,7 @@ export {
   setBitDepth,
   setColorMode,
   setIndexedColor,
+  setDuotone,
   cropToSelection,
   rotateArbitrary,
   revealAll,

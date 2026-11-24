@@ -150,6 +150,10 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
     g.adjust = &grayscale_mixer();
     g.index = state.layers.size();
     out.push_back(g);
+    if (state.duotone_map) {
+      g.adjust = state.duotone_map.get();
+      out.push_back(g);
+    }
   }
   return out;
 }
