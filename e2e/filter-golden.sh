@@ -16,7 +16,7 @@ click() {
 }
 
 ref_of() {
-  "$CLI" query "$1" 2> /dev/null | grep -F "\"$2" | grep -o 'w1\.[0-9]*' | head -1
+  "$CLI" query "$1" 2> /dev/null | grep -F "\"$2\"" | grep -o 'w1\.[0-9]*' | head -1
 }
 
 menu() {
@@ -60,11 +60,11 @@ run() {
   sleep 2
 }
 
-run gaussian "Blur▸" "Gaussian Blur…" 0.8
-run gaussian "Blur▸" "Gaussian Blur…" 1.5
-run gaussian "Blur▸" "Gaussian Blur…" 3
-run gaussian "Blur▸" "Gaussian Blur…" 7.5
-run unsharp "Sharpen▸" "Unsharp Mask…" 1.2
-run unsharp "Sharpen▸" "Unsharp Mask…" 4
+run gaussian "Blur" "Gaussian Blur…" 0.8
+run gaussian "Blur" "Gaussian Blur…" 1.5
+run gaussian "Blur" "Gaussian Blur…" 3
+run gaussian "Blur" "Gaussian Blur…" 7.5
+run unsharp "Sharpen" "Unsharp Mask…" 1.2
+run unsharp "Sharpen" "Unsharp Mask…" 4
 
 if [ "$fail" = 0 ]; then echo PASS; else echo FAIL; exit 1; fi
