@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import * as actions from '../core/actions.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
 import { rgbToHex } from '../core/color.ts'
@@ -11,6 +11,38 @@ const grey = (c: readonly number[]): [number, number, number] => {
   return [v, v, v]
 }
 
+type Fit = { readonly h: number; readonly m: number; readonly keep: number }
+
+const LADDER: ReadonlyArray<readonly [number, number]> = [
+  [32, 4],
+  [31, 4],
+  [30, 4],
+  [29, 4],
+  [28, 4],
+  [28, 3],
+  [28, 2],
+  [27, 2],
+  [26, 2],
+]
+
+const SLOTS = GROUPS.filter((g) => g !== 'separator').length
+const SEPARATORS = GROUPS.length - SLOTS
+
+function fitToolbar(room: number, natural: number): Fit {
+  const available = room - 2
+  const height = (h: number, m: number) => natural - (SLOTS + 1) * (32 - h) - (SEPARATORS + 1) * 2 * (4 - m)
+  for (const [h, m] of LADDER) if (height(h, m) <= available) return { h, m, keep: SLOTS }
+  const [h, m] = LADDER[LADDER.length - 1]!
+  let over = height(h, m) + h + 2 - available
+  let keep = SLOTS
+  for (let i = GROUPS.length - 1; i >= 0 && over > 0; i--) {
+    const g = GROUPS[i]!
+    over -= g === 'separator' ? 1 + 2 * m + 2 : h + 2
+    if (g !== 'separator') keep--
+  }
+  return { h, m, keep: Math.max(1, keep) }
+}
+
 export function Toolbar() {
   const tool = useApp((s) => s.tool)
   const fg = useApp((s) => s.fg)
@@ -20,25 +52,38 @@ export function Toolbar() {
   const flyout = useApp((s) => s.flyout)
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
   const ref = useRef<HTMLElement>(null)
-  const single = useRef(0)
+  const natural = useRef(0)
   const slots = useRef<Record<string, HTMLDivElement | null>>({})
-  const [two, setTwo] = useState(false)
+  const [fit, setFit] = useState<Fit>({ h: 32, m: 4, keep: SLOTS })
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const fit = () => {
-      if (!el.classList.contains('two')) single.current = el.scrollHeight
-      setTwo(el.clientHeight < single.current)
+    natural.current = el.scrollHeight
+    const update = () => {
+      const next = fitToolbar(el.clientHeight, natural.current)
+      setFit((f) => (f.h === next.h && f.m === next.m && f.keep === next.keep ? f : next))
     }
-    const watch = new ResizeObserver(fit)
+    const watch = new ResizeObserver(update)
     watch.observe(el)
-    fit()
+    update()
     return () => watch.disconnect()
   }, [])
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || el.scrollHeight <= el.clientHeight || fit.keep <= 1) return
+    const step = LADDER.findIndex(([h, m]) => h === fit.h && m === fit.m)
+    const next = LADDER[step + 1]
+    setFit(next && fit.keep === SLOTS ? { h: next[0], m: next[1], keep: SLOTS } : { ...fit, keep: fit.keep - 1 })
+  }, [fit])
+  let seen = 0
+  const hidden = GROUPS.filter((g) => g !== 'separator' && ++seen > fit.keep) as Exclude<(typeof GROUPS)[number], 'separator'>[]
+  const lastKept = GROUPS.findIndex((g) => g !== 'separator' && hidden.includes(g))
+  const overflowActive = hidden.some((g) => g.tools.some((t) => t.id === tool))
   return (
-    <aside ref={ref} className={two ? 'toolbar two' : 'toolbar'}>
+    <aside ref={ref} className="toolbar" style={{ '--tool-h': `${fit.h}px`, '--sep-m': `${fit.m}px` } as CSSProperties}>
       <div className="toolbar-grip" />
       {GROUPS.map((group, i) => {
+        if (lastKept >= 0 && i >= lastKept) return null
         if (group === 'separator') return <div key={i} className="tool-separator" />
         const shown = group.tools.find((t) => t.id === (groupTool[group.key] ?? group.tools[0]!.id)) ?? group.tools[0]!
         const active = group.tools.some((t) => t.id === tool)
@@ -97,6 +142,50 @@ export function Toolbar() {
           </div>
         )
       })}
+      {hidden.length ? (
+        <div
+          className="tool-slot"
+          ref={(el) => {
+            slots.current.more = el
+          }}
+        >
+          <button
+            className={overflowActive ? 'tool active' : 'tool'}
+            title="More tools"
+            aria-label="More tools"
+            onPointerDown={() => store.set({ flyout: flyout === 'more' ? null : 'more' })}
+          >
+            <Icon name="ellipsis" size={17} />
+          </button>
+          {flyout === 'more' ? (
+            <Popover
+              anchor={() => {
+                const slot = slots.current.more?.getBoundingClientRect()
+                const bar = ref.current?.getBoundingClientRect()
+                return slot && bar ? new DOMRect(bar.left, slot.top, bar.width, slot.height) : null
+              }}
+              side="right"
+              owner={{ current: slots.current.more ?? null }}
+              onClose={() => store.set({ flyout: null })}
+              className="tool-flyout"
+            >
+              {hidden.map((g, i) => (
+                <div key={g.key}>
+                  {i > 0 ? <div className="menu-separator" /> : null}
+                  {g.tools.map((t) => (
+                    <div key={t.id} className="tool-flyout-item" onPointerUp={() => chooseTool(t.id)}>
+                      <span className="tool-flyout-mark">{t.id === tool ? '■' : ''}</span>
+                      <Icon name={t.icon} size={15} />
+                      <span className="tool-flyout-label">{t.label}</span>
+                      <span className="muted">{t.key}</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </Popover>
+          ) : null}
+        </div>
+      ) : null}
       <div className="tool-separator" />
       <div className="color-chips">
         <span className="chip bg" style={{ background: rgbToHex(onMask ? grey(bg) : bg) }} onPointerUp={() => actions.swapColors()} />
