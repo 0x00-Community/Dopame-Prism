@@ -53,6 +53,7 @@ struct Replay {
   Json guides = Json::object();
   int depth = 8;
   bool gray = false;
+  std::string mode = "rgb";
   Json profile;
   std::size_t records = 0;
   std::uint64_t valid_bytes = 0;
@@ -113,8 +114,8 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.light = snap.value("global_light", Json::object());
         r.guides = snap.value("guides", Json::object());
         r.depth = snap.value("bit_depth", 8);
-        r.gray = snap.value("color_mode", std::string("rgb")) == "gray" ||
-                 snap.value("color_mode", std::string("rgb")) == "duotone";
+        r.mode = snap.value("color_mode", std::string("rgb"));
+        r.gray = r.mode == "gray" || r.mode == "duotone" || r.mode == "bitmap";
         r.palette = snap.value("palette", Json::array());
         r.duotone = snap.contains("duotone") && snap["duotone"].is_object() ? snap["duotone"].value("inks", Json::array())
                                                                              : Json::array();
@@ -185,7 +186,8 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.depth = rec.at("bit_depth").get<int>();
       }
       if (rec.contains("color_mode")) {
-        r.gray = rec.at("color_mode").get<std::string>() == "gray" || rec.at("color_mode").get<std::string>() == "duotone";
+        r.mode = rec.at("color_mode").get<std::string>();
+        r.gray = r.mode == "gray" || r.mode == "duotone" || r.mode == "bitmap";
         r.palette = rec.value("palette", Json::array());
         r.duotone = rec.value("duotone", Json::array());
       }
@@ -336,6 +338,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   state.guides = parse_guides(r.guides);
   state.depth = r.depth == 16 ? 16 : 8;
   state.gray = r.gray;
+  state.bitmap = r.mode == "bitmap";
   for (const Json &p : r.palette) {
     if (p.is_array() && p.size() == 3) {
       state.palette.push_back({p[0].get<std::uint8_t>(), p[1].get<std::uint8_t>(), p[2].get<std::uint8_t>()});

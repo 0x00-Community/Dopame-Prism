@@ -108,7 +108,8 @@ Json Kernel::step_record(const Document &doc, const char *kind, std::uint64_t re
   if (doc.state.depth != target.depth) {
     record["bit_depth"] = target.depth;
   }
-  if (doc.state.gray != target.gray || doc.state.palette != target.palette || doc.state.duotone != target.duotone) {
+  if (doc.state.gray != target.gray || doc.state.palette != target.palette || doc.state.duotone != target.duotone ||
+      doc.state.bitmap != target.bitmap) {
     record["color_mode"] = color_mode_name(target);
     record["palette"] = palette_json(target);
     record["duotone"] = duotone_inks_json(target.duotone);

@@ -271,7 +271,7 @@ export function PropertiesPanel() {
             </div>
           )}
           <div className="props-sub">
-            Canvas {doc.snapshot.width} × {doc.snapshot.height} · {modeLabel(doc.snapshot.color_mode)}/{bitDepth(doc.snapshot.color)} · {doc.snapshot.color?.profile?.name ?? doc.snapshot.working_color_space}
+            Canvas {doc.snapshot.width} × {doc.snapshot.height} · {modeLabel(doc.snapshot.color_mode, bitDepth(doc.snapshot.color))} · {doc.snapshot.color?.profile?.name ?? doc.snapshot.working_color_space}
           </div>
         </div>
       )}

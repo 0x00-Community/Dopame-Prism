@@ -115,8 +115,14 @@ export function nearestPaletteColor(c: readonly [number, number, number], palett
   return [best[0], best[1], best[2]]
 }
 
-export function modeLabel(mode: 'rgb' | 'gray' | 'indexed' | 'duotone' | undefined): string {
-  return mode === 'gray' ? 'Gray' : mode === 'indexed' ? 'Index' : mode === 'duotone' ? 'Duotone' : 'RGB'
+export function modeLabel(mode: 'rgb' | 'gray' | 'indexed' | 'duotone' | 'bitmap' | undefined, depth: string | number): string {
+  if (mode === 'bitmap') return 'Bitmap'
+  return `${mode === 'gray' ? 'Gray' : mode === 'indexed' ? 'Index' : mode === 'duotone' ? 'Duotone' : 'RGB'}/${depth}`
+}
+
+export function bitOf(c: readonly [number, number, number]): [number, number, number] {
+  const v = grayOf(c)[0] >= 128 ? 255 : 0
+  return [v, v, v]
 }
 
 export function grayOf(c: readonly [number, number, number]): [number, number, number] {

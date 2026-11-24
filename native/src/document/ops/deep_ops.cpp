@@ -2,6 +2,7 @@
 
 #include "editor/adjust.hpp"
 #include "editor/args.hpp"
+#include "editor/bitmap_mode.hpp"
 #include "editor/composite.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -130,6 +131,57 @@ void bake_duotone(OpContext &c) {
   }
 }
 
+void convert_to_bitmap(OpContext &c, const Json &args) {
+  if (c.state.depth != 8 || !c.state.gray || !c.state.duotone.empty()) {
+    fail(StatusCode::InvalidArgument, "only 8-bit Grayscale documents can be converted to Bitmap; convert to Grayscale first");
+  }
+  Layer *only = nullptr;
+  for (Layer &l : c.state.layers) {
+    if (only || l.group || l.adjust || l.text || l.shape || l.smart || l.fill_layer) {
+      fail(StatusCode::InvalidArgument, "Bitmap mode has a single pixel layer; flatten the image first");
+    }
+    only = &l;
+  }
+  if (!only) {
+    fail(StatusCode::InvalidArgument, "the document has no pixel layer to convert");
+  }
+  BitmapParams params;
+  const std::string method = get_string_or(args, "method", "diffusion");
+  if (method == "threshold") {
+    params.method = BitmapMethod::Threshold;
+  } else if (method == "pattern") {
+    params.method = BitmapMethod::Pattern;
+  } else if (method == "diffusion") {
+    params.method = BitmapMethod::Diffusion;
+  } else if (method == "halftone") {
+    params.method = BitmapMethod::Halftone;
+    params.frequency = get_number_in(args, "frequency", 1.0, 999.0);
+    params.angle = has_field(args, "angle") ? get_number_in(args, "angle", -180.0, 180.0) : 45.0;
+    const std::string shape = get_string_or(args, "shape", "round");
+    static const std::pair<const char *, HalftoneShape> kShapes[] = {
+        {"round", HalftoneShape::Round},   {"ellipse", HalftoneShape::Ellipse}, {"line", HalftoneShape::Line},
+        {"square", HalftoneShape::Square}, {"cross", HalftoneShape::Cross},     {"diamond", HalftoneShape::Diamond}};
+    bool found = false;
+    for (const auto &s : kShapes) {
+      if (shape == s.first) {
+        params.shape = s.second;
+        found = true;
+      }
+    }
+    if (!found) {
+      fail(StatusCode::InvalidArgument, "shape must be round, ellipse, line, square, cross or diamond");
+    }
+  } else {
+    fail(StatusCode::InvalidArgument, "method must be threshold, pattern, diffusion or halftone");
+  }
+  const IRect changed = bitmap_raster(only->raster, only->raster.canvas(), params, c.pool);
+  if (!changed.empty()) {
+    add_rect(c, only->id, changed);
+  }
+  only->outside = nullptr;
+  c.state.bitmap = true;
+}
+
 void set_duotone(OpContext &c, const Json &args) {
   if (c.state.depth != 8 || (has_field(args, "depth") && get_int(args, "depth") != 8)) {
     fail(StatusCode::InvalidArgument, "Duotone needs 8 bits per channel; convert to 8 bits first");
@@ -147,8 +199,21 @@ void op_image_mode(OpContext &c, const Json &, const Json &args) {
   }
   if (has_field(args, "color")) {
     const std::string color = get_string(args, "color");
-    if (color != "rgb" && color != "gray" && color != "indexed" && color != "duotone") {
-      fail(StatusCode::InvalidArgument, "color must be \"rgb\", \"gray\", \"indexed\" or \"duotone\"");
+    if (color != "rgb" && color != "gray" && color != "indexed" && color != "duotone" && color != "bitmap") {
+      fail(StatusCode::InvalidArgument, "color must be \"rgb\", \"gray\", \"indexed\", \"duotone\" or \"bitmap\"");
+    }
+    if (c.state.bitmap) {
+      if (color != "gray" && color != "bitmap") {
+        fail(StatusCode::InvalidArgument, "a Bitmap document converts to Grayscale only; convert to Grayscale first");
+      }
+      if (color == "gray") {
+        c.state.bitmap = false;
+        return;
+      }
+    }
+    if (color == "bitmap") {
+      convert_to_bitmap(c, args);
+      return;
     }
     if (color == "duotone") {
       set_duotone(c, args);
@@ -196,7 +261,7 @@ void op_image_mode(OpContext &c, const Json &, const Json &args) {
     return;
   }
   const std::int64_t depth = get_int(args, "depth");
-  if (depth == 16 && !c.state.duotone.empty()) {
+  if (depth == 16 && (!c.state.duotone.empty() || c.state.bitmap)) {
     fail(StatusCode::InvalidArgument, "a Duotone document is 8 bits per channel; convert to Grayscale first");
   }
   if (depth == 16 && !c.state.palette.empty()) {
@@ -274,6 +339,18 @@ void install_low_twin(DocState &state, LowTwin &twin) {
     }
     l.low = std::move(it->second.first);
     l.low_outside = std::move(it->second.second);
+  }
+}
+
+void keep_bitmap(DocState &state, const PixelRects &rects, ThreadPool &pool) {
+  BitmapParams params;
+  params.method = BitmapMethod::Threshold;
+  for (const auto &kv : rects) {
+    for (Layer &l : state.layers) {
+      if (l.id == kv.first && !l.group && !l.adjust) {
+        bitmap_raster(l.raster, kv.second, params, pool);
+      }
+    }
   }
 }
 

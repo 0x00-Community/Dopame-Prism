@@ -3,7 +3,7 @@ import { store } from '../store.ts'
 import { recordStep } from '../macroStore.ts'
 import { op } from '../ops.ts'
 import type { Rgba } from '../types.ts'
-import { viewport, guarded } from './internal.ts'
+import { viewport, guarded, topLevel } from './internal.ts'
 import { fit } from './view.ts'
 import { apply3, homography, type Quad } from '../../tools/projective.ts'
 
@@ -62,6 +62,22 @@ export async function setDuotone(inks: readonly DuotoneInk[]): Promise<void> {
   const doc = store.doc
   if (!doc) return
   await guarded(() => doc.commit('Duotone', [op('image.mode', '', { color: 'duotone', inks })]))
+}
+
+export interface BitmapOptions {
+  readonly method: 'threshold' | 'pattern' | 'diffusion' | 'halftone'
+  readonly frequency?: number
+  readonly angle?: number
+  readonly shape?: 'round' | 'ellipse' | 'line' | 'square' | 'cross' | 'diamond'
+}
+
+export function setBitmap(options: BitmapOptions): void {
+  const doc = store.doc
+  if (!doc) return
+  const all = topLevel(doc)
+  const flat = all.length === 1 && all[0]!.kind === 'raster'
+  const flatten = flat ? [] : [op('layer.merge', all[0]!.id, { with: all.slice(1).map((n) => n.id), background: [255, 255, 255], name: 'Background' })]
+  void guarded(() => doc.commit('Bitmap', [...flatten, op('image.mode', '', { color: 'bitmap', ...options })]))
 }
 
 export function setColorMode(mode: 'rgb' | 'gray'): void {

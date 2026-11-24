@@ -607,6 +607,9 @@ std::string color_mode_name(const DocState &state) {
   if (!state.duotone.empty()) {
     return "duotone";
   }
+  if (state.bitmap) {
+    return "bitmap";
+  }
   return state.gray ? "gray" : state.palette.empty() ? "rgb" : "indexed";
 }
 

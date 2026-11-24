@@ -51,7 +51,7 @@ export function ChannelsPage() {
     <>
       <div className="channels-list">
         {doc.snapshot.color_mode && doc.snapshot.color_mode !== 'rgb' ? (
-          color(null, doc.snapshot.color_mode === 'gray' ? 'Gray' : doc.snapshot.color_mode === 'indexed' ? 'Index' : duotoneTypeName(doc.snapshot.duotone?.inks.length ?? 1), '⌘2', colors?.rgb)
+          color(null, doc.snapshot.color_mode === 'gray' ? 'Gray' : doc.snapshot.color_mode === 'indexed' ? 'Index' : doc.snapshot.color_mode === 'bitmap' ? 'Bitmap' : duotoneTypeName(doc.snapshot.duotone?.inks.length ?? 1), '⌘2', colors?.rgb)
         ) : (
           <>
             {color(null, 'RGB', '⌘2', colors?.rgb)}

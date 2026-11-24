@@ -65,6 +65,7 @@ export {
   setColorMode,
   setIndexedColor,
   setDuotone,
+  setBitmap,
   cropToSelection,
   rotateArbitrary,
   revealAll,

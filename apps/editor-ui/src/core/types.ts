@@ -283,7 +283,7 @@ export interface Snapshot {
   readonly global_light?: { readonly angle: number; readonly altitude: number }
   readonly annotations?: { readonly notes?: readonly DocNote[]; readonly counts?: readonly CountGroup[] }
   readonly guides?: Guides
-  readonly color_mode?: 'rgb' | 'gray' | 'indexed' | 'duotone'
+  readonly color_mode?: 'rgb' | 'gray' | 'indexed' | 'duotone' | 'bitmap'
   readonly duotone?: { readonly inks: readonly DuotoneInk[]; readonly stops: readonly WireColorStop[] } | null
   readonly palette?: readonly (readonly [number, number, number])[]
 }

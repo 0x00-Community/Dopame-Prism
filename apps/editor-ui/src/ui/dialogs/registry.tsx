@@ -18,6 +18,7 @@ import { MeasureScaleDialog } from './measureScale.tsx'
 import { PurgeDialog } from './purge.tsx'
 import { StatisticsDialog } from './statistics.tsx'
 import { ColorTableDialog, IndexedColorDialog } from './indexedColor.tsx'
+import { BitmapDialog } from './bitmap.tsx'
 import { DuotoneDialog } from './duotone.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
 import { ChannelOptionsDialog } from './channelOptions.tsx'
@@ -191,6 +192,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   indexedColor: IndexedColorDialog,
   colorTable: ColorTableDialog,
   duotone: DuotoneDialog,
+  bitmap: BitmapDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,

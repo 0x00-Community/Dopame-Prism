@@ -137,6 +137,7 @@ void install_low_twin(DocState &state, LowTwin &twin);
 std::size_t reconcile_low(const DocState &before, DocState &after);
 void keep_gray(DocState &state, const PixelRects &rects, ThreadPool &pool);
 void keep_indexed_layers(DocState &state, const PixelRects &rects, ThreadPool &pool);
+void keep_bitmap(DocState &state, const PixelRects &rects, ThreadPool &pool);
 void keep_components(const DocState &before, DocState &state, const PixelRects &rects, int channel, ThreadPool &pool);
 
 void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape);

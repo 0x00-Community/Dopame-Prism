@@ -119,6 +119,7 @@ struct DocState {
   std::vector<PaletteColor> palette;
   PaletteLut palette_lut;
   std::vector<DuotoneInk> duotone;
+  bool bitmap = false;
   std::shared_ptr<const AdjustParams> duotone_map;
 };
 

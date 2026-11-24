@@ -680,3 +680,55 @@ TEST(duotone_maps_the_gray_composite_through_the_inks_and_bakes_on_rgb) {
   CHECK_EQ(s["color_mode"].get<std::string>(), std::string("gray"));
   CHECK(s["duotone"].is_null());
 }
+
+TEST(bitmap_mode_leaves_only_black_and_white_and_keeps_edits_binary) {
+  Env env;
+  Json snap = env.create(32, 32);
+  Doc d{env, snap["document_id"]};
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("fill.apply", {{"color", {100, 100, 100, 255}}}, bg)}).ok());
+  CHECK_EQ(d.commit({op("image.mode", {{"color", "bitmap"}})}).code(), kInvalid);
+  REQUIRE(d.commit({op("image.mode", {{"color", "gray"}})}).ok());
+  CHECK_EQ(d.commit({op("image.mode", {{"color", "bitmap"}, {"method", "halftone"}, {"frequency", 9}, {"shape", "star"}})}).code(), kInvalid);
+  for (const char *method : {"threshold", "pattern", "diffusion", "halftone"}) {
+    Json args{{"color", "bitmap"}, {"method", method}};
+    if (std::string(method) == "halftone") {
+      args["frequency"] = 9;
+      args["shape"] = "diamond";
+    }
+    REQUIRE(d.commit({op("image.mode", args)}).ok());
+    CHECK_EQ(d.snapshot()["color_mode"].get<std::string>(), std::string("bitmap"));
+    Bytes px = env.read_layer(d.id, bg);
+    std::size_t black = 0;
+    bool binary = true;
+    for (std::size_t i = 0; i < px.size(); i += 4) {
+      binary = binary && (px[i] == 0 || px[i] == 255) && px[i] == px[i + 1] && px[i] == px[i + 2];
+      black += px[i] == 0;
+    }
+    CHECK(binary);
+    const std::size_t total = px.size() / 4;
+    if (std::string(method) == "threshold") {
+      CHECK_EQ(black, total);
+    } else {
+      CHECK(black > total * 4 / 10 && black < total * 8 / 10);
+    }
+    REQUIRE(d.undo().ok());
+  }
+  REQUIRE(d.commit({op("image.mode", {{"color", "bitmap"}, {"method", "pattern"}})}).ok());
+  CHECK_EQ(d.commit({op("image.mode", {{"color", "rgb"}})}).code(), kInvalid);
+  CHECK_EQ(d.commit({op("image.mode", {{"depth", 16}})}).code(), kInvalid);
+  REQUIRE(d.commit({op("fill.apply", {{"color", {200, 200, 200, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 4}, {"h", 4}}}}, bg)}).ok());
+  Bytes px = env.read_layer(d.id, bg);
+  CHECK_EQ(+px[0], 255);
+  REQUIRE(d.commit({op("image.mode", {{"color", "gray"}})}).ok());
+  CHECK_EQ(d.snapshot()["color_mode"].get<std::string>(), std::string("gray"));
+}
+
+TEST(bitmap_mode_needs_a_flat_image) {
+  Env env;
+  Json snap = env.create(8, 8);
+  Doc d{env, snap["document_id"]};
+  REQUIRE(d.commit({op("image.mode", {{"color", "gray"}})}).ok());
+  REQUIRE(d.commit({op("layer.create", {{"name", "Top"}})}).ok());
+  CHECK_EQ(d.commit({op("image.mode", {{"color", "bitmap"}})}).code(), kInvalid);
+}

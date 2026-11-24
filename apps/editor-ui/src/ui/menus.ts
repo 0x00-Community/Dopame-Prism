@@ -113,6 +113,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
   const gray = store.doc?.snapshot.color_mode === 'gray'
   const indexed = store.doc?.snapshot.color_mode === 'indexed'
   const duotone = store.doc?.snapshot.color_mode === 'duotone'
+  const bitmap = store.doc?.snapshot.color_mode === 'bitmap'
   const typeLayer = store.doc?.activeLayer?.kind === 'text' ? store.doc.activeLayer : undefined
   return [
     [
@@ -224,13 +225,15 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
           label: 'Mode',
           disabled: !hasDoc,
           items: [
-            { label: 'Grayscale', check: gray, run: () => (duotone ? actions.setColorMode('gray') : !gray && store.set({ dialog: 'grayscale' })), disabled: !hasDoc || indexed },
+            { label: 'Bitmap…', check: bitmap, run: () => !bitmap && store.set({ dialog: 'bitmap' }), disabled: !hasDoc || !gray || depth !== 8 },
+            { label: 'Grayscale', check: gray, run: () => (duotone || bitmap ? actions.setColorMode('gray') : !gray && store.set({ dialog: 'grayscale' })), disabled: !hasDoc || indexed },
             { label: 'Duotone…', check: duotone, run: () => store.set({ dialog: 'duotone' }), disabled: !hasDoc || !(gray || duotone) || depth !== 8 },
-            { label: 'Indexed Color…', check: indexed, run: () => !indexed && store.set({ dialog: 'indexedColor' }), disabled: !hasDoc || gray || duotone || depth !== 8 },
-            { label: 'RGB Color', check: !gray && !indexed && !duotone, run: () => (gray || indexed || duotone) && actions.setColorMode('rgb'), disabled: !hasDoc },
+            { label: 'Indexed Color…', check: indexed, run: () => !indexed && store.set({ dialog: 'indexedColor' }), disabled: !hasDoc || gray || duotone || bitmap || depth !== 8 },
+            { label: 'RGB Color', check: !gray && !indexed && !duotone && !bitmap, run: () => (gray || indexed || duotone) && actions.setColorMode('rgb'), disabled: !hasDoc || bitmap },
             'separator',
-            { label: '8 Bits/Channel', check: depth === 8, run: () => actions.setBitDepth(8) },
-            { label: '16 Bits/Channel', check: depth === 16, run: () => actions.setBitDepth(16), disabled: indexed || duotone },
+            { label: '1 Bit/Channel', check: bitmap, run: () => undefined, disabled: !bitmap },
+            { label: '8 Bits/Channel', check: depth === 8 && !bitmap, run: () => actions.setBitDepth(8), disabled: bitmap },
+            { label: '16 Bits/Channel', check: depth === 16, run: () => actions.setBitDepth(16), disabled: indexed || duotone || bitmap },
             { label: '32 Bits/Channel', run: () => undefined, disabled: true },
             'separator',
             { label: 'Color Table…', run: () => store.set({ dialog: 'colorTable' }), disabled: !indexed },

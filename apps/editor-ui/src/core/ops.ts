@@ -59,7 +59,11 @@ export interface OpArgs {
   'fill_layer.update': { readonly fill: FillLayerWire }
   'image.mode': {
     readonly depth?: 8 | 16
-    readonly color?: 'rgb' | 'gray' | 'indexed' | 'duotone'
+    readonly color?: 'rgb' | 'gray' | 'indexed' | 'duotone' | 'bitmap'
+    readonly method?: 'threshold' | 'pattern' | 'diffusion' | 'halftone'
+    readonly frequency?: number
+    readonly angle?: number
+    readonly shape?: 'round' | 'ellipse' | 'line' | 'square' | 'cross' | 'diamond'
     readonly palette?: string
     readonly colors?: number
     readonly dither?: 'none' | 'diffusion'

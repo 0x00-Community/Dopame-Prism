@@ -1064,3 +1064,15 @@ TEST(recovery_keeps_duotone_inks) {
   CHECK_EQ(rec.result()["duotone"]["inks"][1]["curve"][12].get<double>(), 80.0);
   CHECK_EQ(rec.result()["duotone"]["stops"].size(), static_cast<std::size_t>(33));
 }
+
+TEST(recovery_keeps_bitmap_mode) {
+  Env env;
+  Json snap = env.create(16, 16);
+  std::string doc = snap["document_id"];
+  REQUIRE(env.commit(doc, 0, {{{"op", "image.mode"}, {"args", {{"color", "gray"}}}}}).ok());
+  REQUIRE(env.commit(doc, 1, {{{"op", "image.mode"}, {"args", {{"color", "bitmap"}, {"method", "threshold"}}}}}).ok());
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["color_mode"].get<std::string>(), std::string("bitmap"));
+}

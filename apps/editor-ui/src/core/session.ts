@@ -440,7 +440,7 @@ export class DocumentSession {
     for (const id of this.#effects) if (!effects.has(id)) this.display.release(id)
     this.#effects = effects
     const mode = this.snapshot.color_mode
-    if (mode === 'gray' || mode === 'duotone') program.push({ id: GRAY_MODE_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: GRAYSCALE_MIXER })
+    if (mode === 'gray' || mode === 'duotone' || mode === 'bitmap') program.push({ id: GRAY_MODE_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: GRAYSCALE_MIXER })
     const duotone = this.#duotonePreview ?? (mode === 'duotone' ? this.snapshot.duotone?.stops : undefined)
     if (duotone && (mode === 'gray' || mode === 'duotone'))
       program.push({ id: DUOTONE_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: { kind: 'gradient_map', params: {}, stops: duotone } })
