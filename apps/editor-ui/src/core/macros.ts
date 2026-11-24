@@ -116,6 +116,12 @@ function run(cmd: MacroCommand): void | Promise<void> {
       return actions.featherSelection(cmd.radius)
     case 'select':
       return cmd.command === 'all' ? actions.selectAll() : cmd.command === 'deselect' ? actions.deselect() : actions.invertSelection()
+    case 'transform':
+      return actions.transformActiveLayer(cmd.label, cmd.matrix)
+    case 'layerStyle':
+      return actions.applyLayerStyle(cmd.style, cmd.fill, cmd.opacity)
+    case 'adjustmentEdit':
+      return actions.applyAdjustmentEdit(cmd.adj)
     case 'layer': {
       const layer = {
         new: actions.newLayer,
@@ -227,5 +233,13 @@ export function stepDetails(cmd: MacroCommand): string[] {
     case 'select':
     case 'layer':
       return []
+    case 'transform': {
+      const m = cmd.matrix
+      return m.length === 6 ? [`Matrix: ${m.map((v) => Math.round(v * 1000) / 1000).join(', ')}`] : ['Perspective / distort (9 numbers)']
+    }
+    case 'layerStyle':
+      return [`Effects: ${cmd.style ? Object.entries(cmd.style).filter(([, v]) => typeof v === 'object' && v && (v as { enabled?: boolean }).enabled).map(([k]) => words(k)).join(', ') || 'none' : 'none'}`, `Fill: ${Math.round(cmd.fill * 100)}%`, `Opacity: ${Math.round(cmd.opacity * 100)}%`]
+    case 'adjustmentEdit':
+      return [`Kind: ${ADJUST_LABELS[cmd.adj.kind]}`, ...Object.entries(cmd.adj.params).map(([k, v]) => `${words(k)}: ${shown(v)}`)]
   }
 }

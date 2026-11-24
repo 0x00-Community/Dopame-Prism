@@ -575,6 +575,9 @@ export type MacroCommand =
   | { readonly kind: 'layer'; readonly command: 'new' | 'duplicate' | 'delete' | 'mergeDown' | 'mergeVisible' | 'stampVisible' | 'stampSelected' | 'flatten' }
   | { readonly kind: 'select'; readonly command: 'all' | 'deselect' | 'inverse' }
   | { readonly kind: 'feather'; readonly radius: number }
+  | { readonly kind: 'transform'; readonly label: string; readonly matrix: readonly number[] }
+  | { readonly kind: 'layerStyle'; readonly style: LayerStyleSpec | null; readonly fill: number; readonly opacity: number }
+  | { readonly kind: 'adjustmentEdit'; readonly adj: Adjustment }
 
 export interface MacroStep {
   readonly id: string

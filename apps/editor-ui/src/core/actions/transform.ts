@@ -1,3 +1,4 @@
+import { recordStep } from '../macroStore.ts'
 import { intersect } from '../rect.ts'
 import { corners, forward, invert, type Affine, type TransformParts } from '../../tools/affine.ts'
 import { displayInverse, homography, isAffine, rectQuad, toAffine, type Homography, type Quad, type QuadMode } from '../../tools/projective.ts'
@@ -198,6 +199,10 @@ export function commitTransform(): void {
   const fill = current.selection ? backgroundFill(doc, current.layerId) : null
   const matrix = affine ? [...m] : [...h!]
   const label = current.mode === 'skew' ? 'Skew' : current.mode === 'distort' ? 'Distort' : current.mode === 'perspective' ? 'Perspective' : 'Free Transform'
+  if (!current.selection) {
+    const c: [number, number] = [current.bounds.x + current.bounds.w / 2, current.bounds.y + current.bounds.h / 2]
+    recordStep(label, { kind: 'transform', label, matrix: aboutPoint(matrix, c, -1) })
+  }
   void guarded(() =>
     doc.commit(label, [op('layer.transform', current.layerId, { matrix, resample: 'bicubic', ...(fill ? { fill } : {}) })], {
       onApply: () => clearTransformPreview(doc, current),
@@ -206,6 +211,34 @@ export function commitTransform(): void {
     clearTransformPreview(doc, current)
     viewport.invalidate()
   })
+}
+
+function full3(m: readonly number[]): number[] {
+  return m.length === 6 ? [m[0]!, m[2]!, m[4]!, m[1]!, m[3]!, m[5]!, 0, 0, 1] : [...m]
+}
+
+function mul3(a: readonly number[], b: readonly number[]): number[] {
+  const out: number[] = []
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) out.push(a[r * 3]! * b[c]! + a[r * 3 + 1]! * b[3 + c]! + a[r * 3 + 2]! * b[6 + c]!)
+  return out
+}
+
+function aboutPoint(matrix: readonly number[], c: readonly [number, number], sign: 1 | -1): number[] {
+  const to = [1, 0, sign * c[0], 0, 1, sign * c[1], 0, 0, 1]
+  const back = [1, 0, -sign * c[0], 0, 1, -sign * c[1], 0, 0, 1]
+  return mul3(mul3(to, full3(matrix)), back)
+}
+
+export function transformActiveLayer(label: string, matrix: readonly number[]): void {
+  const doc = store.doc
+  if (!doc) return
+  const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse: ['position'] } })
+  if (!layer) return
+  const b = contentBounds(layer)
+  const h = aboutPoint(matrix, [b.x + b.w / 2, b.y + b.h / 2], 1)
+  const affine = Math.abs(h[6]!) < 1e-12 && Math.abs(h[7]!) < 1e-12 && Math.abs(h[8]! - 1) < 1e-12
+  const at = affine ? [h[0]!, h[3]!, h[1]!, h[4]!, h[2]!, h[5]!] : h
+  void guarded(() => doc.commit(label, [op('layer.transform', layer.id, { matrix: at, resample: 'bicubic' })])).finally(() => viewport.invalidate())
 }
 
 export function straightenLayer(): void {

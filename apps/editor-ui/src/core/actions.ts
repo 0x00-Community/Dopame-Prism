@@ -38,6 +38,8 @@ export {
   previewLayerStyle,
   cancelLayerStyle,
   keepLayerStyle,
+  applyLayerStyle,
+  applyAdjustmentEdit,
   setFill,
   toggleLock,
   ungroupLayer,
@@ -185,6 +187,7 @@ export {
   cancelTransform,
   commitTransform,
   straightenLayer,
+  transformActiveLayer,
   beginContentAwareScale,
 } from './actions/transform.ts'
 export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPreset, sampleBrushTip, defineBrushPreset } from './actions/brush.ts'

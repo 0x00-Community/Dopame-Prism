@@ -88,7 +88,7 @@ export function LayerStyleDialog() {
       clearTimeout(pending.current.timer)
       pending.current.run()
     }
-    actions.keepLayerStyle()
+    actions.keepLayerStyle(style, fill, opacity)
     close()
   }
   useEnter(ok)

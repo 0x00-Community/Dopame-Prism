@@ -282,6 +282,7 @@ export function newAdjustmentLayer(kind: Adjustment['kind']): void {
 export function commitAdjustment(id: string, adj: Adjustment): void {
   const doc = store.doc
   if (!doc) return
+  recordStep(`Modify ${ADJUST_LABELS[adj.kind]} Layer`, { kind: 'adjustmentEdit', adj })
   doc.previewAdjustment(id, adj)
   void guarded(() => doc.commit(`Modify ${ADJUST_LABELS[adj.kind]} Layer`, [op('adjustment.update', id, adjustArgs(adj))])).finally(() => doc.previewAdjustment(id, null))
 }
@@ -381,6 +382,31 @@ export function cancelLayerStyle(): Promise<void> {
   return doc ? guarded(() => doc.dropPreview()) : Promise.resolve()
 }
 
-export function keepLayerStyle(): void {
+export function keepLayerStyle(style?: LayerStyleSpec, fill = 1, opacity = 1): void {
+  if (style) recordStep('Set Layer Styles', { kind: 'layerStyle', style: hasEffects(style) ? style : null, fill, opacity })
   store.doc?.keepPreview('layer-style')
+}
+
+export function applyLayerStyle(style: LayerStyleSpec | null, fill: number, opacity: number): void {
+  const doc = store.doc
+  const layer = doc?.activeLayer
+  if (!doc || !layer || !ownsPixels(layer)) return
+  const po = style?.pattern_overlay
+  const pattern = po?.enabled ? store.state.patterns.find((p) => p.id === po.pattern_id) : undefined
+  const spec = style && pattern && po ? { ...style, pattern_overlay: { ...po, w: pattern.w, h: pattern.h, binary_index: 0 } } : style
+  const ops = [
+    op('layer.style.set', layer.id, { style: spec }),
+    op('layer.fill.set', layer.id, { fill: Math.round(fill * 100) / 100 }),
+    op('layer.opacity.set', layer.id, { opacity: Math.round(opacity * 100) / 100 }),
+  ]
+  void guarded(() => doc.commit('Set Layer Styles', ops, pattern ? { bin: pattern.rgba } : {})).finally(() => viewport.invalidate())
+}
+
+export function applyAdjustmentEdit(adj: Adjustment): void {
+  const layer = store.doc?.activeLayer
+  if (!layer || layer.kind !== 'adjustment' || layer.adjustment?.kind !== adj.kind) {
+    store.set({ status: `Select a ${ADJUST_LABELS[adj.kind]} adjustment layer to play this step.` })
+    return
+  }
+  commitAdjustment(layer.id, adj)
 }
