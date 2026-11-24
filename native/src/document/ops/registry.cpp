@@ -87,7 +87,8 @@ bool op_takes_binary(const Json &op) {
     return op.contains("args") && op["args"].is_object() && op["args"].contains("sample");
   }
   return name == "stroke.apply" && op.contains("args") && op["args"].is_object() &&
-         (op["args"].contains("tip") || op["args"].contains("texture"));
+         (op["args"].contains("tip") || op["args"].contains("texture") ||
+          (op["args"].contains("dual") && op["args"]["dual"].is_object() && op["args"]["dual"].contains("tip")));
 }
 
 const std::vector<std::string> &supported_ops() { return registry().names; }

@@ -1763,6 +1763,24 @@ int main(int argc, char **argv) {
       wall.push_back(ms_since(t0));
     }
     print("operator apply_stroke (empty layer)", wall, wall);
+    StrokeParams dual = params;
+    dual.has_dual = true;
+    dual.dual.size = 15.0f;
+    for (std::size_t i = 0; i + 1 < params.dabs.size(); i += 2) {
+      for (int k = 0; k < 2; ++k) {
+        const float j = static_cast<float>((i * 7 + static_cast<std::size_t>(k) * 13) % 61) - 30.0f;
+        dual.dual.dabs.push_back(params.dabs[i] + j);
+        dual.dual.dabs.push_back(params.dabs[i + 1] - j * 0.7f);
+      }
+    }
+    wall.clear();
+    for (int i = 0; i < iterations; ++i) {
+      Raster r = base;
+      auto t0 = Clock::now();
+      apply_stroke(r, dual, b.pool);
+      wall.push_back(ms_since(t0));
+    }
+    print("operator apply_stroke + dual brush 15 px x2 (empty layer)", wall, wall);
     Raster filled(size, size);
     fill_raw(filled, {{10, 20, 30, 255}});
     wall.clear();

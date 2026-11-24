@@ -40,6 +40,11 @@ struct StrokeJob {
   std::vector<IRect> boxes;
   std::vector<std::vector<std::uint32_t>> bins;
   std::vector<std::uint32_t> touched;
+  StrokeParams dual_tip;
+  float dual_r = 0.5f;
+  float dual_inner = 0.0f;
+  float dual_den = 1.0f;
+  std::vector<IRect> dual_boxes;
 };
 
 IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
@@ -78,6 +83,24 @@ inline TipShape tip_with(float angle, float roundness) {
 }
 
 inline TipShape tip_of(const StrokeParams &p) { return tip_with(p.angle, p.roundness); }
+
+inline float dual_combine(DualMode mode, float a, float b) {
+  switch (mode) {
+  case DualMode::Multiply:
+    return a * b;
+  case DualMode::Darken:
+    return std::min(a, b);
+  case DualMode::Overlay:
+    return a < 0.5f ? 2.0f * a * b : 1.0f - 2.0f * (1.0f - a) * (1.0f - b);
+  case DualMode::ColorDodge:
+    return b >= 1.0f ? (a > 0.0f ? 1.0f : 0.0f) : std::min(1.0f, a / (1.0f - b));
+  case DualMode::ColorBurn:
+    return b <= 0.0f ? 0.0f : std::max(0.0f, 1.0f - (1.0f - a) / b);
+  case DualMode::LinearBurn:
+    return std::max(0.0f, a + b - 1.0f);
+  }
+  return a;
+}
 
 inline float noised(float a, int x, int y) {
   std::uint32_t h = static_cast<std::uint32_t>(x) * 0x8da6b343u ^ static_cast<std::uint32_t>(y) * 0xd8163841u;

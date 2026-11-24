@@ -268,6 +268,39 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
       }
     }
   }
+  if (params.has_dual) {
+    thread_local std::vector<float> dual_buffer(static_cast<std::size_t>(kTileSize) * kTileSize);
+    float *dbase = dual_buffer.data();
+    for (int y = cover.y; y < cover.bottom(); ++y) {
+      float *row = dbase + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
+      std::fill(row, row + cover.w, 1.0f);
+    }
+    const TipShape round = tip_with(0.0f, 1.0f);
+    for (std::size_t j = 0; j < job.dual_boxes.size(); ++j) {
+      IRect b = intersect(job.dual_boxes[j], cover);
+      if (b.empty()) {
+        continue;
+      }
+      const float cx = params.dual.dabs[j * 2];
+      const float cy = params.dual.dabs[j * 2 + 1];
+      for (int y = b.y; y < b.bottom(); ++y) {
+        const float dy = (static_cast<float>(y) + 0.5f) - cy;
+        float *row = dbase + static_cast<std::size_t>(y - oy) * kTileSize + (b.x - ox);
+        if (params.dual.tip.empty()) {
+          dab_row(row, b.x, b.w, cx, dy, job.dual_r, job.dual_inner, job.dual_den, 1.0f, round, 0.0f, nullptr, y);
+        } else {
+          dab_row_tip(row, b.x, b.w, cx, dy, job.dual_r, 1.0f, round, job.dual_tip, 0.0f, y);
+        }
+      }
+    }
+    for (int y = cover.y; y < cover.bottom(); ++y) {
+      float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
+      const float *drow = dbase + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
+      for (int x = 0; x < cover.w; ++x) {
+        row[x] = 1.0f - dual_combine(params.dual.mode, 1.0f - row[x], 1.0f - drow[x]);
+      }
+    }
+  }
   bool any = false;
   for (int y = cover.y; y < cover.bottom() && !any; ++y) {
     const float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
@@ -345,6 +378,19 @@ IRect run_stroke(StrokeJob &job, const StrokeParams &params, std::size_t tile_co
   job.den = params.aliased ? 1.0f : 1.0f - job.inner;
   for (int c = 0; c < 3; ++c) {
     job.color[c] = unorm8(params.color[static_cast<std::size_t>(c)]);
+  }
+  if (params.has_dual) {
+    job.dual_r = brush_radius(params.dual.size);
+    job.dual_inner = brush_inner(job.dual_r, params.dual.hardness);
+    job.dual_den = 1.0f - job.dual_inner;
+    job.dual_tip.tip = params.dual.tip;
+    job.dual_tip.tip_w = params.dual.tip_w;
+    job.dual_tip.tip_h = params.dual.tip_h;
+    const double reach = params.dual.tip.empty() ? job.dual_r : job.dual_r * kTipReach;
+    job.dual_boxes.resize(params.dual.dabs.size() / 2);
+    for (std::size_t j = 0; j < job.dual_boxes.size(); ++j) {
+      job.dual_boxes[j] = dab_box(params.dual.dabs[j * 2], params.dual.dabs[j * 2 + 1], reach, job.region);
+    }
   }
   std::size_t dab_count = params.dabs.size() / 2;
   job.boxes.resize(dab_count);

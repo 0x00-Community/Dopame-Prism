@@ -1,3 +1,4 @@
+import { DUAL_MODES } from '../tools/dualBrush.ts'
 import { useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { useApp, type BrushSettings } from '../core/store.ts'
@@ -10,7 +11,7 @@ import { Check, Dropdown, Field, ImageCanvas, NumberField, Panel, Slider } from 
 const PREVIEW_W = 260
 const PREVIEW_H = 70
 
-type Section = 'tip' | 'dynamics' | 'scatter' | 'texture' | 'color' | 'transfer'
+type Section = 'tip' | 'dynamics' | 'scatter' | 'texture' | 'dual' | 'color' | 'transfer'
 
 const CONTROLS: readonly { id: DynControl; label: string; group?: number }[] = [
   { id: 'off', label: 'Off', group: 0 },
@@ -37,7 +38,7 @@ function StrokePreview() {
   )
 }
 
-function TipChooser({ current }: { current: string | null }) {
+function TipChooser({ current, onPick }: { current: string | null; onPick: (tip: string | null) => void }) {
   const tips = useApp((s) => s.brushTips)
   const round = { hardness: 0.8, angle: 0, roundness: 1 }
   const choice = (id: string | null, name: string, pixels: Uint8ClampedArray) => (
@@ -48,7 +49,7 @@ function TipChooser({ current }: { current: string | null }) {
       aria-selected={current === id}
       aria-label={name}
       title={name}
-      onPointerUp={() => actions.adjustBrush({ tip: id })}
+      onPointerUp={() => onPick(id)}
     >
       <ImageCanvas width={40} height={40} data={pixels} />
     </span>
@@ -58,6 +59,33 @@ function TipChooser({ current }: { current: string | null }) {
       {choice(null, 'Round', tipPixels(40, round))}
       {tips.map((t) => choice(t.id, t.name, tipPixels(40, { ...round, tip: t.id })))}
     </div>
+  )
+}
+
+function DualControls() {
+  const key = useApp((s) => (s.tool === 'eraser' ? 'eraser' : 'brush'))
+  const b = useApp((s) => s[key])
+  const set = (patch: Partial<BrushSettings>) => actions.adjustBrush({ ...patch, dualBrush: true })
+  const row = (label: string, value: number, min: number, max: number, unit: string, apply: (v: number) => void) => (
+    <Field label={label}>
+      <Slider value={value} min={min} max={max} format={(v) => `${v}${unit}`} onChange={apply} width={104} />
+    </Field>
+  )
+  return (
+    <>
+      <Field label="Mode:">
+        <Dropdown value={b.dualMode} options={DUAL_MODES} onChange={(dualMode) => set({ dualMode })} width={118} />
+      </Field>
+      <TipChooser current={b.dualTip} onPick={(dualTip) => set({ dualTip })} />
+      {row('Size:', b.dualSize, 1, 500, ' px', (dualSize) => set({ dualSize }))}
+      {row('Spacing:', Math.round(b.dualSpacing * 100), 1, 1000, '%', (v) => set({ dualSpacing: v / 100 }))}
+      <div className="brush-rule" />
+      {row('Scatter:', Math.round(b.dualScatter * 100), 0, 1000, '%', (v) => set({ dualScatter: v / 100 }))}
+      <div className="brush-caption">
+        <Check label="Both Axes" checked={b.dualBothAxes} onChange={(dualBothAxes) => set({ dualBothAxes })} />
+      </div>
+      {row('Count:', b.dualCount, 1, 16, '', (dualCount) => set({ dualCount }))}
+    </>
   )
 }
 
@@ -190,6 +218,7 @@ function BrushSettingsPage() {
         <SectionTab id="dynamics" label="Shape Dynamics" enabled="dynamics" current={section} onPick={setSection} />
         <SectionTab id="scatter" label="Scattering" enabled="scattering" current={section} onPick={setSection} />
         <SectionTab id="texture" label="Texture" enabled="texture" current={section} onPick={setSection} />
+        <SectionTab id="dual" label="Dual Brush" enabled="dualBrush" current={section} onPick={setSection} />
         <SectionTab id="color" label="Color Dynamics" enabled="colorDynamics" current={section} onPick={setSection} />
         <SectionTab id="transfer" label="Transfer" enabled="transfer" current={section} onPick={setSection} />
         <div className="brush-option-rule" />
@@ -204,7 +233,7 @@ function BrushSettingsPage() {
       <div className="brush-controls rows" role="tabpanel">
         {section === 'tip' ? (
           <>
-            <TipChooser current={b.tip} />
+            <TipChooser current={b.tip} onPick={(tip) => actions.adjustBrush({ tip })} />
             {row('Size:', b.size, 1, 500, ' px', (size) => actions.adjustBrush({ size }))}
             <div className="brush-flips">
               <Check label="Flip X" checked={b.flipX} onChange={(flipX) => actions.adjustBrush({ flipX })} />
@@ -249,6 +278,8 @@ function BrushSettingsPage() {
           </>
         ) : section === 'texture' ? (
           <TextureControls />
+        ) : section === 'dual' ? (
+          <DualControls />
         ) : section === 'transfer' ? (
           <>
             {pct('Opacity Jitter:', b.opacityJitter, (v) => ({ opacityJitter: v, transfer: true }))}

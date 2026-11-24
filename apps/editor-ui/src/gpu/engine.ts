@@ -59,6 +59,14 @@ export class DocGpu implements DisplayBackend {
   #dabBuffer: GPUBuffer
   #shapeBuffer: GPUBuffer
   #tipBuffer: GPUBuffer
+  #dualTipBuffer: GPUBuffer
+  #dualTipDim: readonly [number, number] = [0, 0]
+  #dualDabBuffer: GPUBuffer
+  #dualShapeBuffer: GPUBuffer
+  #dualUniform: GPUBuffer
+  #placeholderPlane: GPUBuffer
+  #placeholderDual: GPUBuffer
+  #pendingDual: { dabs: number[]; rect: Rect | null } = { dabs: [], rect: null }
   #tipDim: readonly [number, number] = [0, 0]
   #texBuffer: GPUBuffer
   #tex: readonly [number, number, number, number, number] = [0, 0, 1, 0, 0]
@@ -103,6 +111,12 @@ export class DocGpu implements DisplayBackend {
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#shapeBuffer = device.createBuffer({ label: 'dab shapes', size: 16 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#tipBuffer = device.createBuffer({ label: 'brush tip', size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    this.#dualTipBuffer = device.createBuffer({ label: 'dual tip', size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    this.#dualDabBuffer = device.createBuffer({ label: 'dual dabs', size: 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    this.#dualShapeBuffer = device.createBuffer({ label: 'dual shapes', size: 4096, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    this.#dualUniform = device.createBuffer({ label: 'dual stamp', size: 112, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.#placeholderPlane = device.createBuffer({ label: 'stroke plane placeholder', size: 16, usage: GPUBufferUsage.STORAGE })
+    this.#placeholderDual = device.createBuffer({ label: 'dual plane placeholder', size: 16, usage: GPUBufferUsage.STORAGE })
     this.#texBuffer = device.createBuffer({ label: 'brush texture', size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#stampUniform = uniform('stamp', 112)
@@ -380,6 +394,12 @@ export class DocGpu implements DisplayBackend {
     this.#shapeBuffer.destroy()
     this.#tipBuffer.destroy()
     this.#texBuffer.destroy()
+    this.#dualTipBuffer.destroy()
+    this.#dualDabBuffer.destroy()
+    this.#dualShapeBuffer.destroy()
+    this.#dualUniform.destroy()
+    this.#placeholderPlane.destroy()
+    this.#placeholderDual.destroy()
   }
 
   #createSelection(width: number, height: number): GPUTexture {
@@ -714,6 +734,18 @@ export class DocGpu implements DisplayBackend {
       }
       this.engine.device.queue.writeBuffer(this.#tipBuffer, 0, values)
     }
+    this.#pendingDual = { dabs: [], rect: null }
+    const dual = style.dual
+    this.#dualTipDim = dual?.tip ? [dual.tip.w, dual.tip.h] : [0, 0]
+    if (dual) this.#strokes.useDual()
+    if (dual?.tip) {
+      const values = Float32Array.from(dual.tip.data, (v) => v / 255)
+      if (this.#dualTipBuffer.size < values.byteLength) {
+        this.#retired.push(this.#dualTipBuffer)
+        this.#dualTipBuffer = this.engine.device.createBuffer({ label: 'dual tip', size: values.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+      }
+      this.engine.device.queue.writeBuffer(this.#dualTipBuffer, 0, values)
+    }
     const tex = style.texture
     this.#tex = tex ? [tex.w, tex.h, tex.scale, tex.depth, tex.subtract ? 1 : 0] : [0, 0, 1, 0, 0]
     if (tex) {
@@ -728,6 +760,102 @@ export class DocGpu implements DisplayBackend {
 
   recolorStroke(color: readonly [number, number, number]): void {
     if (this.#strokeStyle) this.#strokeStyle = { ...this.#strokeStyle, color }
+  }
+
+  addDualDabs(dabs: readonly number[]): void {
+    const dual = this.#strokeStyle?.dual
+    if (!dual || dabs.length === 0) return
+    const r = Math.max(dual.size / 2, 0.5) * (dual.tip ? 1.4143 : 1)
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (let i = 0; i + 1 < dabs.length; i += 2) {
+      const x = dabs[i]!
+      const y = dabs[i + 1]!
+      this.#pendingDual.dabs.push(x, y)
+      x0 = Math.min(x0, x - r)
+      y0 = Math.min(y0, y - r)
+      x1 = Math.max(x1, x + r)
+      y1 = Math.max(y1, y + r)
+    }
+    let rect = clipRect({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, this.width, this.height)
+    const clip = this.#strokeStyle?.clip
+    if (rect && clip) rect = clipRect(intersect(rect, clip), this.width, this.height)
+    if (rect && this.#selBounds) rect = clipRect(intersect(rect, this.#selBounds), this.width, this.height)
+    this.#pendingDual.rect = union(this.#pendingDual.rect, rect)
+  }
+
+  #encodeDual(encoder: GPUCommandEncoder, stroke: StrokeStyle): void {
+    const pending = this.#pendingDual
+    this.#pendingDual = { dabs: [], rect: null }
+    const dual = stroke.dual
+    if (!dual || pending.dabs.length === 0 || !pending.rect) return
+    const device = this.engine.device
+    const rect = pending.rect
+    this.#strokes.ensure(encoder, rect, (b) => this.#retired.push(b))
+    const acc = this.#strokes.acc
+    const plane = this.#strokes.dual
+    if (!acc || !plane) return
+    const count = pending.dabs.length / 2
+    const bytes = pending.dabs.length * 4
+    if (this.#dualDabBuffer.size < bytes) {
+      this.#retired.push(this.#dualDabBuffer)
+      this.#dualDabBuffer = device.createBuffer({ label: 'dual dabs', size: Math.max(bytes, this.#dualDabBuffer.size * 2), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    }
+    device.queue.writeBuffer(this.#dualDabBuffer, 0, new Float32Array(pending.dabs))
+    const shapeBytes = count * 32
+    if (this.#dualShapeBuffer.size < shapeBytes) {
+      this.#retired.push(this.#dualShapeBuffer)
+      this.#dualShapeBuffer = device.createBuffer({ label: 'dual shapes', size: Math.max(shapeBytes, this.#dualShapeBuffer.size * 2), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    }
+    const shapes = new Float32Array(count * 8)
+    for (let k = 0; k < count; k++) shapes.set([1, 1, 0, 1], k * 8)
+    device.queue.writeBuffer(this.#dualShapeBuffer, 0, shapes)
+    const r = Math.max(dual.size / 2, 0.5)
+    const inner = Math.min(dual.hardness, Math.max(0, 1 - 1 / r))
+    const clip = stroke.clip ?? { x: 0, y: 0, w: this.width, h: this.height }
+    const data = new ArrayBuffer(112)
+    const u = new Uint32Array(data)
+    const f = new Float32Array(data)
+    const i = new Int32Array(data)
+    u.set([rect.x, rect.y, rect.w, rect.h, this.width, this.height, count], 0)
+    f[7] = r
+    f[8] = inner
+    f[9] = 1
+    i.set([Math.floor(clip.x), Math.floor(clip.y), Math.ceil(clip.x + clip.w), Math.ceil(clip.y + clip.h)], 10)
+    f[14] = dual.hardness
+    f.set([1, 0, 1, 1], 16)
+    u.set(this.#dualTipDim, 20)
+    u.set([0, 0], 22)
+    f[24] = 1
+    f[25] = 0
+    u[26] = 0
+    u[27] = 4 | 8 | (dual.mode << 8)
+    device.queue.writeBuffer(this.#dualUniform, 0, data)
+    const pass = encoder.beginComputePass({ label: 'dual stamp' })
+    pass.setPipeline(this.engine.stampPipeline)
+    pass.setBindGroup(
+      0,
+      device.createBindGroup({
+        layout: this.engine.stampPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.#strokes.buffer } },
+          { binding: 1, resource: { buffer: this.#dualDabBuffer, size: bytes } },
+          { binding: 2, resource: { buffer: this.#dualUniform } },
+          { binding: 3, resource: { buffer: this.#strokes.table } },
+          { binding: 4, resource: { buffer: this.#dualShapeBuffer, size: shapeBytes } },
+          { binding: 5, resource: { buffer: this.#dualTipBuffer } },
+          { binding: 6, resource: { buffer: this.#texBuffer } },
+          { binding: 7, resource: { buffer: acc } },
+          { binding: 8, resource: { buffer: plane } },
+        ],
+      }),
+    )
+    pass.dispatchWorkgroups(Math.ceil(rect.w / 8), Math.ceil(rect.h / 8))
+    pass.end()
+    this.#strokeRect = union(this.#strokeRect, rect)
+    this.markDirty(rect)
   }
 
   addDabs(dabs: readonly number[], shapes?: readonly number[]): void {
@@ -1058,6 +1186,7 @@ export class DocGpu implements DisplayBackend {
       this.#encodeSmudge(encoder, stroke, smudge)
       return
     }
+    if (stroke) this.#encodeDual(encoder, stroke)
     const pending = this.#pending
     if (!stroke || pending.dabs.length === 0 || !pending.rect) {
       this.#pending = { dabs: [], shapes: [], rect: null }
@@ -1101,7 +1230,7 @@ export class DocGpu implements DisplayBackend {
     f[24] = this.#tex[2]
     f[25] = this.#tex[3]
     u[26] = this.#tex[4]
-    u[27] = stroke.noise ? 2 : 0
+    u[27] = (stroke.noise ? 2 : 0) | (stroke.dual ? 4 | (stroke.dual.mode << 8) : 0)
     device.queue.writeBuffer(this.#stampUniform, 0, data)
     const pass = encoder.beginComputePass({ label: 'stamp' })
     pass.setPipeline(this.engine.stampPipeline)
@@ -1117,6 +1246,8 @@ export class DocGpu implements DisplayBackend {
           { binding: 4, resource: { buffer: this.#shapeBuffer, size: shapeBytes } },
           { binding: 5, resource: { buffer: this.#tipBuffer } },
           { binding: 6, resource: { buffer: this.#texBuffer } },
+          { binding: 7, resource: { buffer: this.#strokes.acc ?? this.#placeholderPlane } },
+          { binding: 8, resource: { buffer: this.#strokes.dual ?? this.#placeholderDual } },
         ],
       }),
     )

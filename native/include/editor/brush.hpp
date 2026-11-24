@@ -19,6 +19,18 @@ enum class FocusTool : std::uint8_t { None, Blur, Sharpen };
 enum class ReplaceMode : std::uint8_t { Hue, Saturation, Color, Luminosity };
 enum class ReplaceSampling : std::uint8_t { Continuous, Once, Swatch };
 
+enum class DualMode { Multiply, Darken, Overlay, ColorDodge, ColorBurn, LinearBurn };
+
+struct DualBrush {
+  std::vector<float> dabs;
+  float size = 0.0f;
+  float hardness = 1.0f;
+  std::vector<std::uint8_t> tip;
+  int tip_w = 0;
+  int tip_h = 0;
+  DualMode mode = DualMode::Multiply;
+};
+
 struct StrokeParams {
   bool eraser = false;
   ToneTool tone = ToneTool::None;
@@ -63,6 +75,8 @@ struct StrokeParams {
   float tex_depth = 1.0f;
   bool tex_subtract = false;
   bool noise = false;
+  bool has_dual = false;
+  DualBrush dual;
 };
 
 float brush_radius(float size);

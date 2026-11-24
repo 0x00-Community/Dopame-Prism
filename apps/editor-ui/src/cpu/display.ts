@@ -168,6 +168,8 @@ export class CpuDisplay implements DisplayBackend {
     if (this.#stroke) this.#stroke = { ...this.#stroke, style: { ...this.#stroke.style, color } }
   }
 
+  addDualDabs(): void {}
+
   addDabs(dabs: readonly number[]): void {
     this.#stroke?.dabs.push(...dabs)
   }

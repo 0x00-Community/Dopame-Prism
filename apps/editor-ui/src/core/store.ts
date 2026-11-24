@@ -1,4 +1,5 @@
 import { NO_SYMMETRY, type SymmetrySettings } from '../tools/symmetry.ts'
+import type { DualModeId } from '../tools/dualBrush.ts'
 import { DEFAULT_PREFS, type Preferences } from './prefs.ts'
 import type { CustomShape } from './customShapes.ts'
 import type { Guides } from './types.ts'
@@ -150,6 +151,14 @@ export interface BrushSettings {
   flipY: boolean
   flipXJitter: boolean
   flipYJitter: boolean
+  dualBrush: boolean
+  dualTip: string | null
+  dualSize: number
+  dualSpacing: number
+  dualScatter: number
+  dualBothAxes: boolean
+  dualCount: number
+  dualMode: DualModeId
 }
 
 export const NO_SCATTER = {
@@ -199,6 +208,14 @@ export const NO_SCATTER = {
   flipY: false,
   flipXJitter: false,
   flipYJitter: false,
+  dualBrush: false,
+  dualTip: null,
+  dualSize: 25,
+  dualSpacing: 0.5,
+  dualScatter: 0,
+  dualBothAxes: false,
+  dualCount: 1,
+  dualMode: 'multiply',
 } as const
 
 export interface BucketSettings {

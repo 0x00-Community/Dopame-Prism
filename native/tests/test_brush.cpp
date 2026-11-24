@@ -467,6 +467,34 @@ TEST(brush_mirrored_dab_flips_a_sampled_tip_and_leaves_ellipses_alone) {
   CHECK(dump(ellipse(1.0f)) == dump(ellipse(-1.0f)));
 }
 
+TEST(brush_dual_tip_limits_the_stroke_to_where_both_tips_paint) {
+  auto stroke = [](DualMode mode) {
+    Raster r(64, 64);
+    StrokeParams p = dab(32.0f, 32.0f, 40.0f, 1.0f);
+    p.has_dual = true;
+    p.dual.size = 16.0f;
+    p.dual.hardness = 1.0f;
+    p.dual.mode = mode;
+    p.dual.dabs = {44.0f, 32.0f};
+    apply_stroke(r, p, pool());
+    return r;
+  };
+  const Raster multiply = stroke(DualMode::Multiply);
+  CHECK_EQ(px(multiply, 44, 32)[3], 255);
+  CHECK_EQ(px(multiply, 20, 32)[3], 0);
+  CHECK_EQ(px(multiply, 32, 20)[3], 0);
+  const Raster darken = stroke(DualMode::Darken);
+  CHECK_EQ(px(darken, 44, 32)[3], 255);
+  CHECK_EQ(px(darken, 20, 32)[3], 0);
+  const Raster overlay = stroke(DualMode::Overlay);
+  CHECK_EQ(px(overlay, 20, 32)[3], 255);
+  CHECK_EQ(px(overlay, 44, 32)[3], 255);
+  CHECK_EQ(px(overlay, 32, 13)[3], 255);
+  const Raster burn = stroke(DualMode::LinearBurn);
+  CHECK_EQ(px(burn, 44, 32)[3], 255);
+  CHECK_EQ(px(burn, 20, 32)[3], 0);
+}
+
 TEST(brush_noise_roughens_soft_edges_only) {
   auto soft = [](bool noise) {
     Raster r(64, 64);

@@ -30,6 +30,24 @@ ${PAGES}
 @group(0) @binding(4) var<storage, read> shapes: array<vec4<f32>>;
 @group(0) @binding(5) var<storage, read> tipData: array<f32>;
 @group(0) @binding(6) var<storage, read> texData: array<f32>;
+@group(0) @binding(7) var<storage, read_write> acc: array<f32>;
+@group(0) @binding(8) var<storage, read_write> dualMask: array<f32>;
+
+fn dualCombine(a: f32, b: f32) -> f32 {
+  let mode = (S.flags >> 8u) & 15u;
+  if (mode == 1u) { return min(a, b); }
+  if (mode == 2u) { return select(1.0 - 2.0 * (1.0 - a) * (1.0 - b), 2.0 * a * b, a < 0.5); }
+  if (mode == 3u) {
+    if (b >= 1.0) { return select(0.0, 1.0, a > 0.0); }
+    return min(1.0, a / (1.0 - b));
+  }
+  if (mode == 4u) {
+    if (b <= 0.0) { return 0.0; }
+    return max(0.0, 1.0 - (1.0 - a) / b);
+  }
+  if (mode == 5u) { return max(0.0, a + b - 1.0); }
+  return a * b;
+}
 
 fn noised(a: f32, p: vec2<u32>) -> f32 {
   var h = (p.x * 0x8da6b343u) ^ (p.y * 0xd8163841u);
@@ -93,7 +111,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let page = strokeTable[tileIndex(pi, S.canvas.x)];
   if (page == 0u) { return; }
   let index = strokeIndex(page - 1u, pi);
+  let dualOn = (S.flags & 4u) != 0u;
+  let dualPass = (S.flags & 8u) != 0u;
   var keep = 1.0 - mask[index];
+  if (dualPass) {
+    keep = 1.0 - dualMask[index];
+  } else if (dualOn) {
+    keep = 1.0 - acc[index];
+  }
   var touched = false;
   for (var i = 0u; i < S.count; i++) {
     let delta = c - dabs[i];
@@ -137,6 +162,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       touched = true;
     }
   }
-  if (touched) { mask[index] = 1.0 - keep; }
+  if (!touched) { return; }
+  if (dualPass) {
+    dualMask[index] = 1.0 - keep;
+    mask[index] = dualCombine(acc[index], 1.0 - keep);
+  } else if (dualOn) {
+    acc[index] = 1.0 - keep;
+    mask[index] = dualCombine(1.0 - keep, dualMask[index]);
+  } else {
+    mask[index] = 1.0 - keep;
+  }
 }
 `

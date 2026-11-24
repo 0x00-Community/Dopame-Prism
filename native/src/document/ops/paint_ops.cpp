@@ -241,6 +241,61 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
     params.tip.assign(bytes.data + offset, bytes.data + offset + need);
   }
   params.noise = get_bool_or(args, "noise", false);
+  if (has_field(args, "dual")) {
+    const Json &dual = args.at("dual");
+    if (!dual.is_object()) {
+      fail(StatusCode::InvalidArgument, "dual must be {size, hardness, mode, dabs, tip?}");
+    }
+    params.has_dual = true;
+    params.dual.size = static_cast<float>(get_number_in(dual, "size", 1.0, 65536.0));
+    params.dual.hardness = static_cast<float>(get_unit(dual, "hardness", 1.0, false));
+    const std::string mode = get_string_or(dual, "mode", "multiply");
+    static const std::pair<const char *, DualMode> modes[] = {
+        {"multiply", DualMode::Multiply},      {"darken", DualMode::Darken},
+        {"overlay", DualMode::Overlay},        {"color_dodge", DualMode::ColorDodge},
+        {"color_burn", DualMode::ColorBurn},   {"linear_burn", DualMode::LinearBurn}};
+    bool known = false;
+    for (const auto &m : modes) {
+      if (mode == m.first) {
+        params.dual.mode = m.second;
+        known = true;
+      }
+    }
+    if (!known) {
+      fail(StatusCode::InvalidArgument, "dual mode must be multiply, darken, overlay, color_dodge, color_burn or linear_burn");
+    }
+    const Json &dabs = require_field(dual, "dabs");
+    if (!dabs.is_array() || dabs.size() % 2 != 0) {
+      fail(StatusCode::InvalidArgument, "dual dabs must be a flat array [x0, y0, x1, y1, ...]");
+    }
+    params.dual.dabs.resize(dabs.size());
+    for (std::size_t i = 0; i < dabs.size(); ++i) {
+      const double d = dabs[i].is_number() ? dabs[i].get<double>() : std::nan("");
+      if (!std::isfinite(d) || std::fabs(d) > 1.0e7) {
+        fail(StatusCode::InvalidArgument, "dual dab coordinates must be finite and within +-1e7");
+      }
+      params.dual.dabs[i] = static_cast<float>(d);
+    }
+    if (has_field(dual, "tip")) {
+      const Json &tip = dual.at("tip");
+      if (!tip.is_object()) {
+        fail(StatusCode::InvalidArgument, "dual tip must be {w, h, binary_index, offset}");
+      }
+      params.dual.tip_w = static_cast<int>(get_int_in(tip, "w", 1, 2500));
+      params.dual.tip_h = static_cast<int>(get_int_in(tip, "h", 1, 2500));
+      const std::int64_t bi = get_int_or(tip, "binary_index", 0);
+      if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+        fail(StatusCode::InvalidArgument, "dual tip binary_index " + std::to_string(bi) + " has no binary in the request");
+      }
+      const BinarySlice &bytes = c.binaries[static_cast<std::size_t>(bi)];
+      const std::size_t offset = static_cast<std::size_t>(get_int_or(tip, "offset", 0));
+      const std::size_t need = static_cast<std::size_t>(params.dual.tip_w) * static_cast<std::size_t>(params.dual.tip_h);
+      if (offset > bytes.size || bytes.size - offset < need) {
+        fail(StatusCode::InvalidArgument, "dual tip binary must hold w * h coverage bytes after offset");
+      }
+      params.dual.tip.assign(bytes.data + offset, bytes.data + offset + need);
+    }
+  }
   if (has_field(args, "texture")) {
     const Json &tex = args.at("texture");
     if (!tex.is_object()) {

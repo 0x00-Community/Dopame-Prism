@@ -10,6 +10,7 @@ import { bitOf, grayOf, nearestPaletteColor } from '../../../core/color.ts'
 import { jitterColor } from '../../../tools/colorDynamics.ts'
 import { DabPath, DabShaper, ScatterDabs, hasDynamics, penOf, wireShapes } from '../../../tools/dabs.ts'
 import { SYMMETRY_TOOLS, SymmetryDabs } from '../../../tools/symmetry.ts'
+import { dualModeIndex } from '../../../tools/dualBrush.ts'
 import { samplesOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 
@@ -94,7 +95,12 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
   const sampled = tipTools ? tipOf(base.tip) : undefined
   const texture = tipTools ? brushTexture(store.state.patterns, base) : undefined
   const tip = active === 'smudge' || (base.roundness >= 1 && !sampled) ? {} : { angle: base.angle, roundness: base.roundness }
-  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(sampled ? { tip: { w: sampled.w, h: sampled.h, data: sampled.data } } : {}), ...(texture ? { texture } : {}), ...(tipTools && base.noise ? { noise: true } : {}), ...(cloneOffset ? { cloneOffset } : {}), ...(cloneTransform ? { cloneTransform } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
+  const dualOn = tipTools && base.dualBrush
+  const dualTip = dualOn && base.dualTip ? tipOf(base.dualTip) : undefined
+  const dualStyle = dualOn
+    ? { dual: { size: base.dualSize, hardness: 1, mode: dualModeIndex(base.dualMode), ...(dualTip ? { tip: { w: dualTip.w, h: dualTip.h, data: dualTip.data } } : {}) } }
+    : {}
+  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(sampled ? { tip: { w: sampled.w, h: sampled.h, data: sampled.data } } : {}), ...(texture ? { texture } : {}), ...(tipTools && base.noise ? { noise: true } : {}), ...(cloneOffset ? { cloneOffset } : {}), ...(cloneTransform ? { cloneTransform } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}), ...dualStyle } as const
   const shaper = active !== 'smudge' && hasDynamics(base) ? new DabShaper(base, Math.random, settings.size) : null
   const sizeAt = shaper && !base.scattering ? shaper.sizeScale.bind(shaper) : null
   const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing, sizeAt)
@@ -102,6 +108,20 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
   const symmetry = store.state.symmetry
   const symmetric = symmetry.mode !== 'off' && SYMMETRY_TOOLS.includes(active)
   const mirror = symmetric ? new SymmetryDabs(symmetry, d.snapshot.width, d.snapshot.height, 'angle' in tip ? base.angle : 0, 'angle' in tip) : null
+  const dualPath = dualOn ? new DabPath(base.dualSize, base.dualSpacing) : null
+  const dualScatter =
+    dualOn && (base.dualScatter > 0 || base.dualCount > 1)
+      ? new ScatterDabs(base.dualSize, { scatter: base.dualScatter, bothAxes: base.dualBothAxes, count: base.dualCount, countJitter: 0 })
+      : null
+  const dualMirror = dualOn && symmetric ? new SymmetryDabs(symmetry, d.snapshot.width, d.snapshot.height, 0, false) : null
+  const dualAll: number[] = []
+  const dualEmit = (added: number[] | undefined) => {
+    if (!dualPath || !added || added.length === 0) return
+    const placed = dualScatter ? dualScatter.apply(added, dualPath.recent) : added
+    const out = dualMirror ? dualMirror.apply(placed).dabs : placed
+    dualAll.push(...out)
+    d.display.addDualDabs(out)
+  }
   if (e.pointerType === 'pen' && !store.state.penSeen) store.set({ penSeen: true })
   d.display.beginStroke(style)
   const sx = Math.floor(start.x)
@@ -128,7 +148,10 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
     base.airbrush &&
     (active === 'brush' || active === 'cloneStamp' || active === 'patternStamp' || active === 'historyBrush' || active === 'dodge' || active === 'burn' || active === 'sponge' || (active === 'eraser' && store.state.eraserMode === 'brush'))
   let lastDab = performance.now()
-  const place = (x: number, y: number, pen: ReturnType<typeof penOf>) => emit(path.add(x, y, pen))
+  const place = (x: number, y: number, pen: ReturnType<typeof penOf>) => {
+    emit(path.add(x, y, pen))
+    dualEmit(dualPath?.add(x, y, pen))
+  }
   const emit = (added: number[]) => {
     if (added.length) lastDab = performance.now()
     const placed = scatter ? scatter.apply(added, path.recent) : added
@@ -165,6 +188,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
     ? setInterval(() => {
         if (performance.now() - lastDab < AIRBRUSH_MS) return
         emit(path.hold(lastPen))
+        dualEmit(dualPath?.hold(lastPen))
         actions.viewport.invalidate()
       }, AIRBRUSH_MS)
     : null
@@ -224,19 +248,35 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
       const texArg = texture
         ? { texture: { w: texture.w, h: texture.h, binary_index: 0, offset: tipBytes, scale: texture.scale, depth: texture.depth, mode: texture.subtract ? ('subtract' as const) : ('multiply' as const) } }
         : {}
-      const bin = sampled || texture ? concatBytes(sampled?.data, texture?.data) : undefined
+      const dualArg =
+        dualOn && dualAll.length
+          ? {
+              dual: {
+                size: base.dualSize,
+                hardness: 1,
+                mode: base.dualMode,
+                dabs: dualAll,
+                ...(dualTip ? { tip: { w: dualTip.w, h: dualTip.h, binary_index: 0, offset: tipBytes + (texture?.data.length ?? 0) } } : {}),
+              },
+            }
+          : {}
+      const bin = sampled || texture || dualTip ? concatBytes(sampled?.data, texture?.data, dualTip?.data) : undefined
       const extras = { ...(tipTools && base.noise ? { noise: true } : {}) }
-      actions.commitStroke(d, layerId, { ...stroke, ...tipArg, ...texArg, ...extras, ...(finger ? { finger } : {}) }, onMask, bin, toHistory ? 'Eraser' : undefined)
+      actions.commitStroke(d, layerId, { ...stroke, ...tipArg, ...texArg, ...extras, ...dualArg, ...(finger ? { finger } : {}) }, onMask, bin, toHistory ? 'Eraser' : undefined)
     },
   }
 }
 
 const AIRBRUSH_MS = 40
 
-function concatBytes(a: Uint8Array | undefined, b: Uint8Array | undefined): Uint8Array {
-  const out = new Uint8Array((a?.length ?? 0) + (b?.length ?? 0))
-  if (a) out.set(a, 0)
-  if (b) out.set(b, a?.length ?? 0)
+function concatBytes(...parts: (Uint8Array | undefined)[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + (p?.length ?? 0), 0))
+  let at = 0
+  for (const p of parts) {
+    if (!p) continue
+    out.set(p, at)
+    at += p.length
+  }
   return out
 }
 

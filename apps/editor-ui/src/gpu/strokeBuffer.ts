@@ -22,6 +22,8 @@ export class StrokeBuffer {
   #pages = 0
   #dirty = false
   #smudge: Smudge | null = null
+  #acc: GPUBuffer | null = null
+  #dual: GPUBuffer | null = null
 
   constructor(device: GPUDevice, width: number, height: number, tilesX: number, tilesY: number) {
     this.#device = device
@@ -39,6 +41,20 @@ export class StrokeBuffer {
 
   get buffer(): GPUBuffer {
     return this.#stroke
+  }
+
+  get acc(): GPUBuffer | null {
+    return this.#acc
+  }
+
+  get dual(): GPUBuffer | null {
+    return this.#dual
+  }
+
+  useDual(): void {
+    if (this.#acc) return
+    this.#acc = this.#create(this.#stroke.size / STROKE_PAGE_BYTES)
+    this.#dual = this.#create(this.#stroke.size / STROKE_PAGE_BYTES)
   }
 
   get table(): GPUBuffer {
@@ -67,15 +83,23 @@ export class StrokeBuffer {
     if (need.length === 0) return
     const total = this.#pages + need.length
     if (total * STROKE_PAGE_BYTES > this.#stroke.size) {
-      const next = this.#create(Math.max(total, (this.#stroke.size / STROKE_PAGE_BYTES) * 2))
-      encoder.copyBufferToBuffer(this.#stroke, 0, next, 0, this.#pages * STROKE_PAGE_BYTES)
-      retire(this.#stroke)
-      this.#stroke = next
+      const pages = Math.max(total, (this.#stroke.size / STROKE_PAGE_BYTES) * 2)
+      const grow = (old: GPUBuffer): GPUBuffer => {
+        const next = this.#create(pages)
+        encoder.copyBufferToBuffer(old, 0, next, 0, this.#pages * STROKE_PAGE_BYTES)
+        retire(old)
+        return next
+      }
+      this.#stroke = grow(this.#stroke)
+      if (this.#acc) this.#acc = grow(this.#acc)
+      if (this.#dual) this.#dual = grow(this.#dual)
     }
     for (const t of need) {
       const page = this.#pages++
       this.#cpu[t.ty * tilesX + t.tx] = page + 1
       encoder.clearBuffer(this.#stroke, page * STROKE_PAGE_BYTES, STROKE_PAGE_BYTES)
+      if (this.#acc) encoder.clearBuffer(this.#acc, page * STROKE_PAGE_BYTES, STROKE_PAGE_BYTES)
+      if (this.#dual) encoder.clearBuffer(this.#dual, page * STROKE_PAGE_BYTES, STROKE_PAGE_BYTES)
     }
     this.#dirty = true
   }
@@ -107,6 +131,8 @@ export class StrokeBuffer {
   dispose(): void {
     this.dropSmudge()
     this.#stroke.destroy()
+    this.#acc?.destroy()
+    this.#dual?.destroy()
     this.#table.destroy()
   }
 }

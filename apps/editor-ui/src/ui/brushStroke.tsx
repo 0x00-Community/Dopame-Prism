@@ -128,6 +128,40 @@ function draw(ctx: CanvasRenderingContext2D, b: BrushSettings, w: number, h: num
     ctx.fill()
     ctx.restore()
   }
+  if (b.dualBrush) {
+    const m = document.createElement('canvas')
+    m.width = w
+    m.height = h
+    const mc = m.getContext('2d')
+    if (mc) {
+      mc.fillStyle = '#000000'
+      mc.fillRect(0, 0, w, h)
+      mc.globalCompositeOperation = 'destination-out'
+      const dsize = Math.max(1, (b.dualSize * size) / Math.max(1, b.size))
+      const dpath = new DabPath(dsize, b.dualSpacing)
+      const dscatter =
+        b.dualScatter > 0 || b.dualCount > 1 ? new ScatterDabs(dsize, { scatter: b.dualScatter, bothAxes: b.dualBothAxes, count: b.dualCount, countJitter: 0 }, seeded(5)) : null
+      for (let i = 0; i <= 120; i++) {
+        const t = i / 120
+        const x = margin + t * (w - 2 * margin)
+        const y = h / 2 + Math.sin(t * Math.PI * 2) * Math.max(0, h / 2 - margin)
+        const added = dpath.add(x, y)
+        const placed = dscatter ? dscatter.apply(added, dpath.recent) : added
+        for (let k = 0; k + 1 < placed.length; k += 2) {
+          mc.beginPath()
+          mc.arc(placed[k]!, placed[k + 1]!, dsize / 2, 0, Math.PI * 2)
+          mc.fill()
+        }
+      }
+      ctx.save()
+      ctx.globalCompositeOperation = 'destination-out'
+      ctx.drawImage(m, 0, 0)
+      ctx.globalCompositeOperation = 'destination-over'
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, w, h)
+      ctx.restore()
+    }
+  }
   const tex = brushTexture(store.state.patterns, b)
   if (tex) {
     const t = document.createElement('canvas')
