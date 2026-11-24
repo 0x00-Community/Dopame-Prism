@@ -399,6 +399,7 @@ export interface FilterPreview {
     | 'charcoal' | 'chalk_charcoal' | 'bas_relief' | 'chrome' | 'paint_daubs' | 'palette_knife' | 'sponge' | 'neon_glow'
     | 'graphic_pen' | 'halftone_pattern' | 'plaster' | 'water_paper'
     | 'conte_crayon' | 'angled_strokes' | 'sprayed_strokes' | 'sumi_e'
+    | 'colored_pencil' | 'fresco' | 'rough_pastels' | 'smudge_stick' | 'underpainting' | 'texturizer'
   readonly radius: number
   readonly smartBlur?: SmartBlur
   readonly lut?: CubeLut

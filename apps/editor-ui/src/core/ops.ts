@@ -262,6 +262,18 @@ export interface OpArgs {
     | { readonly kind: 'angled_strokes'; readonly direction_balance: number; readonly stroke_length: number; readonly sharpness: number }
     | { readonly kind: 'sprayed_strokes'; readonly stroke_length: number; readonly spray_radius: number }
     | { readonly kind: 'sumi_e'; readonly stroke_width: number; readonly stroke_pressure: number; readonly contrast: number }
+    | {
+        readonly kind: 'colored_pencil'
+        readonly pencil_width: number
+        readonly stroke_pressure: number
+        readonly paper_brightness: number
+        readonly background: readonly [number, number, number]
+      }
+    | { readonly kind: 'fresco'; readonly brush_size: number; readonly brush_detail: number; readonly texture: number }
+    | { readonly kind: 'rough_pastels'; readonly stroke_length: number; readonly stroke_detail: number; readonly relief: number }
+    | { readonly kind: 'smudge_stick'; readonly stroke_length: number; readonly highlight_area: number; readonly intensity: number }
+    | { readonly kind: 'underpainting'; readonly brush_size: number; readonly texture_coverage: number; readonly relief: number }
+    | { readonly kind: 'texturizer'; readonly scaling: number; readonly relief: number }
     | { readonly kind: 'paint_daubs'; readonly brush_size: number; readonly sharpness: number }
     | { readonly kind: 'palette_knife'; readonly stroke_size: number; readonly stroke_detail: number; readonly softness: number }
     | { readonly kind: 'sponge'; readonly brush_size: number; readonly definition: number; readonly smoothness: number }

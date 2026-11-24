@@ -47,6 +47,12 @@ type Effect =
   | 'angled_strokes'
   | 'sprayed_strokes'
   | 'sumi_e'
+  | 'colored_pencil'
+  | 'fresco'
+  | 'rough_pastels'
+  | 'smudge_stick'
+  | 'underpainting'
+  | 'texturizer'
 
 interface EffectDef {
   readonly id: Effect
@@ -71,6 +77,17 @@ const SKETCH_COLORED: readonly Effect[] = [
 ]
 
 const EFFECTS: readonly EffectDef[] = [
+  {
+    id: 'colored_pencil',
+    label: 'Colored Pencil',
+    category: 'Artistic',
+    rows: [
+      { label: 'Pencil Width', min: 1, max: 24 },
+      { label: 'Stroke Pressure', min: 0, max: 15 },
+      { label: 'Paper Brightness', min: 0, max: 50 },
+    ],
+    defaults: [4, 8, 25],
+  },
   {
     id: 'cutout',
     label: 'Cutout',
@@ -103,6 +120,17 @@ const EFFECTS: readonly EffectDef[] = [
       { label: 'Intensity', min: 0, max: 10 },
     ],
     defaults: [4, 0, 10],
+  },
+  {
+    id: 'fresco',
+    label: 'Fresco',
+    category: 'Artistic',
+    rows: [
+      { label: 'Brush Size', min: 0, max: 10 },
+      { label: 'Brush Detail', min: 0, max: 10 },
+      { label: 'Texture', min: 1, max: 3 },
+    ],
+    defaults: [2, 8, 1],
   },
   {
     id: 'neon_glow',
@@ -158,6 +186,28 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [2, 1, 2],
   },
   {
+    id: 'rough_pastels',
+    label: 'Rough Pastels',
+    category: 'Artistic',
+    rows: [
+      { label: 'Stroke Length', min: 0, max: 40 },
+      { label: 'Stroke Detail', min: 1, max: 20 },
+      { label: 'Relief', min: 0, max: 50 },
+    ],
+    defaults: [6, 4, 20],
+  },
+  {
+    id: 'smudge_stick',
+    label: 'Smudge Stick',
+    category: 'Artistic',
+    rows: [
+      { label: 'Stroke Length', min: 0, max: 10 },
+      { label: 'Highlight Area', min: 0, max: 20 },
+      { label: 'Intensity', min: 0, max: 10 },
+    ],
+    defaults: [2, 0, 10],
+  },
+  {
     id: 'sponge',
     label: 'Sponge',
     category: 'Artistic',
@@ -167,6 +217,17 @@ const EFFECTS: readonly EffectDef[] = [
       { label: 'Smoothness', min: 1, max: 15 },
     ],
     defaults: [2, 12, 5],
+  },
+  {
+    id: 'underpainting',
+    label: 'Underpainting',
+    category: 'Artistic',
+    rows: [
+      { label: 'Brush Size', min: 0, max: 40 },
+      { label: 'Texture Coverage', min: 0, max: 40 },
+      { label: 'Relief', min: 0, max: 50 },
+    ],
+    defaults: [6, 16, 4],
   },
   {
     id: 'watercolor',
@@ -497,6 +558,16 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [10, 4, 3],
   },
   {
+    id: 'texturizer',
+    label: 'Texturizer',
+    category: 'Texture',
+    rows: [
+      { label: 'Scaling', min: 50, max: 200 },
+      { label: 'Relief', min: 0, max: 50 },
+    ],
+    defaults: [100, 4, 0],
+  },
+  {
     id: 'glowing_edges',
     label: 'Glowing Edges',
     category: 'Stylize',
@@ -554,6 +625,12 @@ export function FilterGalleryDialog() {
     angled_strokes: [50, 15, 3],
     sprayed_strokes: [12, 7, 0],
     sumi_e: [10, 2, 16],
+    colored_pencil: [4, 8, 25],
+    fresco: [2, 8, 1],
+    rough_pastels: [6, 4, 20],
+    smudge_stick: [2, 0, 10],
+    underpainting: [6, 16, 4],
+    texturizer: [100, 4, 0],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
@@ -563,7 +640,7 @@ export function FilterGalleryDialog() {
   const sketch = SKETCH_COLORED.includes(def.id)
   const colors = sketch
     ? { foreground: fg, background: bg }
-    : def.id === 'diffuse_glow'
+    : def.id === 'diffuse_glow' || def.id === 'colored_pencil'
       ? { background: bg }
       : def.id === 'stained_glass'
         ? { foreground: fg }

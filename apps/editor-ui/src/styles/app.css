@@ -2869,6 +2869,8 @@ button.small {
   border: 1px solid #1e1e1e;
   background: #262626;
   padding: 4px;
+  max-height: min(420px, calc(100vh - 220px));
+  overflow-y: auto;
 }
 
 .gallery-category {

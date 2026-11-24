@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 161：滤镜库补全 47 种**：Colored Pencil、Fresco、Rough Pastels、Smudge Stick、Underpainting、Texturizer（protocol §5.11），各组与 Photoshop 的列表一致（艺术效果 15、画笔描边 8、扭曲 3、素描 14、纹理 6、风格化 1）；需要纹理文件的地方用同一个程序化画布纹理。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_gallery_pencil_fresco_pastels_smudge_underpainting_texturizer`（50²）：彩色铅笔的像素不是原色就是纸色、暗侧笔触比亮侧多 200 个以上；壁画在平灰图上是单一值；粗糙蜡笔、涂抹棒、底纹效果、纹理化在中性参数下平灰图不变，纹理化与底纹效果打开凸现后出现 10 种以上值（第一版画布纹理周期 4 px，`sin` 只取到 0 / ±1，值太少，改成 6 px 加纤维噪声）。317 个测试全过 |
+| 列表溢出（`docs/measurements/2026-11-24_gallery-list-scrolls.png`） | 47 项后左侧列表把对话框撑出窗口（顶部 −164 px，标题与“确定”看不见），测试脚本点到了别的项；列表改成限高（≤ 420 px）自身滚动后对话框在 158–658 px 内 |
+| 界面（`docs/measurements/2026-11-24_gallery-colored-pencil.png` 等六张） | 云彩上：彩色铅笔是纸上的斜向铅笔笔触；壁画是对比强的分色色块；粗糙蜡笔是斜向笔触加画布凹凸；纹理化是画布凸纹；提交 “Texturizer” 1920×1080 Worker 32–34 ms |
+
+未做：纹理下拉菜单（砖形、粗麻布、砂岩、载入纹理）、光照方向与反相；效果图层叠加与缩略图。
+
 **里程碑 160：滤镜库 ▸ 素描与画笔描边补齐**：Conte Crayon、Angled Strokes、Sprayed Strokes、Sumi-e（protocol §5.11）；素描（14）和画笔描边（8）两组与 Photoshop 的列表一致，下拉菜单（炭精笔纹理、喷色描边方向）固定为默认值。
 
 | 检查 | 结果 |

@@ -418,7 +418,9 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "charcoal, chalk_charcoal, bas_relief, chrome, "
                   "paint_daubs, palette_knife, sponge, neon_glow, "
                   "graphic_pen, halftone_pattern, plaster, water_paper, "
-                  "conte_crayon, angled_strokes, sprayed_strokes or sumi_e") != std::string::npos);
+                  "conte_crayon, angled_strokes, sprayed_strokes, sumi_e, "
+                  "colored_pencil, fresco, rough_pastels, smudge_stick, underpainting or texturizer") !=
+        std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1559,4 +1561,54 @@ TEST(filter_gallery_conte_angled_sprayed_sumi_e) {
   }
   CHECK(crossed > 3);
   CHECK(at(run(split, FilterKind::SumiE, {3, 0, 40}), 5, 20, 0) < 10);
+}
+
+TEST(filter_gallery_pencil_fresco_pastels_smudge_underpainting_texturizer) {
+  const int s = 50;
+  Bytes split(static_cast<std::size_t>(s) * s * 4);
+  Bytes flat(split.size());
+  for (std::size_t i = 0; i < split.size(); i += 4) {
+    const int x = static_cast<int>((i / 4) % s);
+    split[i] = split[i + 1] = split[i + 2] = x < s / 2 ? 40 : 215;
+    flat[i] = flat[i + 1] = flat[i + 2] = 128;
+    split[i + 3] = flat[i + 3] = 255;
+  }
+  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    p.background = {0, 0, 200};
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  const Bytes pencil = run(split, FilterKind::ColoredPencil, {4, 8, 50});
+  int dark_strokes = 0;
+  int light_strokes = 0;
+  for (std::size_t i = 0; i < pencil.size(); i += 4) {
+    const bool paper = pencil[i] == 0 && pencil[i + 1] == 0 && pencil[i + 2] == 200;
+    CHECK(paper || pencil[i] == pencil[i + 2]);
+    const int x = static_cast<int>((i / 4) % s);
+    (x < s / 2 - 3 ? dark_strokes : x > s / 2 + 3 ? light_strokes : dark_strokes) += paper ? 0 : 1;
+  }
+  CHECK(dark_strokes > light_strokes + 200);
+  const Bytes fresco = run(flat, FilterKind::Fresco, {2, 8, 1});
+  std::set<int> fresco_values;
+  for (std::size_t i = 0; i < fresco.size(); i += 4) {
+    fresco_values.insert(fresco[i]);
+  }
+  CHECK(fresco_values.size() == 1);
+  CHECK(run(flat, FilterKind::RoughPastels, {6, 20, 0}) == flat);
+  CHECK(run(flat, FilterKind::SmudgeStick, {2, 0, 10}) == flat);
+  CHECK(run(flat, FilterKind::Underpainting, {6, 0, 4}) == flat);
+  CHECK(run(flat, FilterKind::Texturizer, {100, 0, 0}) == flat);
+  for (const auto &[kind, art] : {std::pair{FilterKind::Texturizer, std::array<double, 3>{100, 50, 0}},
+                                  std::pair{FilterKind::Underpainting, std::array<double, 3>{6, 40, 50}}}) {
+    const Bytes textured = run(flat, kind, art);
+    std::set<int> values;
+    for (std::size_t i = 0; i < textured.size(); i += 4) {
+      values.insert(textured[i]);
+    }
+    CHECK(values.size() > 10);
+  }
 }

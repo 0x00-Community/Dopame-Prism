@@ -138,7 +138,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                            params.kind == FilterKind::NeonGlow;
   const bool surface = params.kind == FilterKind::Cutout || params.kind == FilterKind::DryBrush ||
                        params.kind == FilterKind::Watercolor || params.kind == FilterKind::PaintDaubs ||
-                       params.kind == FilterKind::PaletteKnife;
+                       params.kind == FilterKind::PaletteKnife || params.kind == FilterKind::Fresco;
   const double soften = params.kind == FilterKind::Cutout          ? params.art[1] * (4.0 - params.art[2]) * 0.4
                         : params.kind == FilterKind::GlowingEdges  ? params.art[2] * 0.3
                         : params.kind == FilterKind::Stamp         ? params.art[1] * 0.3
@@ -159,6 +159,12 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                         : params.kind == FilterKind::NeonGlow      ? 1.0
                         : params.kind == FilterKind::Plaster       ? 1.0 + params.art[1] * 0.5
                         : params.kind == FilterKind::SumiE         ? params.art[0] * 0.4
+                        : params.kind == FilterKind::Fresco        ? 1.0 + params.art[0] * 1.5
+                        : params.kind == FilterKind::Underpainting ? params.art[0] * 0.5
+                        : params.kind == FilterKind::ColoredPencil || params.kind == FilterKind::RoughPastels ||
+                                params.kind == FilterKind::SmudgeStick
+                            ? 0.8
+                        : params.kind == FilterKind::Texturizer ? 0.0
                         : params.kind == FilterKind::ConteCrayon || params.kind == FilterKind::AngledStrokes ||
                                 params.kind == FilterKind::SprayedStrokes
                             ? 0.8
@@ -272,6 +278,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
   const float levels = params.kind == FilterKind::Cutout         ? static_cast<float>(params.art[0])
                        : params.kind == FilterKind::DryBrush     ? static_cast<float>(4.0 + params.art[1] * 1.2)
                        : params.kind == FilterKind::PaletteKnife ? static_cast<float>(3.0 + params.art[1] * 3.0)
+                       : params.kind == FilterKind::Fresco       ? static_cast<float>(4.0 + params.art[1] * 1.2)
                                                                  : static_cast<float>(2.0 + params.art[2]);
   const auto posterize = [&](float v) { return std::round(v * (levels - 1.0f)) / (levels - 1.0f); };
   const auto value_noise = [](std::uint32_t seed, float fx, float fy) {
@@ -731,6 +738,77 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
             const float press = static_cast<float>(params.art[1]) * 0.02f;
             for (int c = 0; c < 3; ++c) {
               filtered[c] = std::clamp((at(px.data(), x, y, c) - 0.5f) * k + 0.5f - press, 0.0f, 1.0f);
+            }
+          }
+        } else if (params.kind == FilterKind::ColoredPencil || params.kind == FilterKind::Fresco ||
+                   params.kind == FilterKind::RoughPastels || params.kind == FilterKind::SmudgeStick ||
+                   params.kind == FilterKind::Underpainting || params.kind == FilterKind::Texturizer) {
+          const float lum =
+              0.299f * at(px.data(), x, y, 0) + 0.587f * at(px.data(), x, y, 1) + 0.114f * at(px.data(), x, y, 2);
+          const auto weave = [](float scale, int ax, int ay) {
+            const float period = 6.0f * scale;
+            const int cell = std::max(1, static_cast<int>(2.0f * scale));
+            return std::sin(6.2831853f * static_cast<float>(ax) / period) *
+                       std::sin(6.2831853f * static_cast<float>(ay) / period) +
+                   (unit_hash(191u, ax / cell, ay / cell, 0, 0u) - 0.5f) * 0.6f;
+          };
+          const auto relief = [&](float scale) {
+            return (weave(scale, x - 1, y - 1) - weave(scale, x + 1, y + 1)) * 0.5f;
+          };
+          const auto diagonal = [&](int length, int dir, int c) {
+            float sum = 0.0f;
+            for (int k = -length; k <= length; ++k) {
+              sum += at(px.data(), x + k, y + dir * k, c);
+            }
+            return sum / static_cast<float>(2 * length + 1);
+          };
+          if (params.kind == FilterKind::ColoredPencil) {
+            const int width = std::max(1, static_cast<int>(params.art[0]) / 2);
+            float hatch = 0.0f;
+            for (int k = -width; k <= width; ++k) {
+              hatch += unit_hash(179u, x + y + k, (x - y) / 6, 0, 0u);
+            }
+            hatch /= static_cast<float>(2 * width + 1);
+            const bool stroke =
+                hatch < (1.0f - lum) * (0.4f + static_cast<float>(params.art[1]) / 15.0f * 0.6f) + 0.15f;
+            const float paper = static_cast<float>(params.art[2]) / 50.0f;
+            for (int c = 0; c < 3; ++c) {
+              const float bg = static_cast<float>(params.background[static_cast<std::size_t>(c)]) / 255.0f * paper;
+              filtered[c] = stroke ? at(px.data(), x, y, c) : bg;
+            }
+          } else if (params.kind == FilterKind::Fresco) {
+            const float texture =
+                (unit_hash(181u, x / 2, y / 2, 0, 0u) - 0.5f) * static_cast<float>(params.art[2] - 1.0) * 0.05f;
+            for (int c = 0; c < 3; ++c) {
+              filtered[c] = std::clamp((posterize(at(px.data(), x, y, c)) - 0.5f) * 1.4f + 0.45f + texture, 0.0f, 1.0f);
+            }
+          } else if (params.kind == FilterKind::RoughPastels) {
+            const int length = static_cast<int>(params.art[0]) / 4;
+            const float shade = relief(1.0f) * static_cast<float>(params.art[2]) / 50.0f * 0.3f;
+            const float detail = static_cast<float>(params.art[1]) / 20.0f;
+            for (int c = 0; c < 3; ++c) {
+              const float stroke = diagonal(length, -1, c);
+              filtered[c] = std::clamp(stroke + (at(px.data(), x, y, c) - stroke) * detail + shade, 0.0f, 1.0f);
+            }
+          } else if (params.kind == FilterKind::SmudgeStick) {
+            const int length = 1 + static_cast<int>(params.art[0]);
+            const float edge0 = 1.0f - static_cast<float>(params.art[1]) / 20.0f * 0.5f;
+            const float t = std::clamp((lum - edge0) / std::max(0.05f, 1.0f - edge0), 0.0f, 1.0f);
+            const float glow =
+                params.art[1] > 0.0 ? t * t * (3.0f - 2.0f * t) * static_cast<float>(params.art[2]) / 10.0f : 0.0f;
+            for (int c = 0; c < 3; ++c) {
+              const float v = diagonal(length, 1, c);
+              filtered[c] = std::clamp(v + (1.0f - v) * glow, 0.0f, 1.0f);
+            }
+          } else {
+            const bool under = params.kind == FilterKind::Underpainting;
+            const float scale = under ? 1.0f : static_cast<float>(params.art[0]) / 100.0f;
+            const float amount =
+                under ? static_cast<float>(params.art[1]) / 40.0f * static_cast<float>(params.art[2]) / 50.0f
+                      : static_cast<float>(params.art[1]) / 50.0f;
+            const float shade = relief(scale) * amount * 0.6f;
+            for (int c = 0; c < 3; ++c) {
+              filtered[c] = std::clamp(at(px.data(), x, y, c) + shade, 0.0f, 1.0f);
             }
           }
         } else if (params.kind == FilterKind::DiffuseGlow) {
