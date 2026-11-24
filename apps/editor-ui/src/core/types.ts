@@ -244,6 +244,7 @@ export interface Snapshot {
   readonly paths?: readonly PathInfo[]
   readonly comps?: readonly LayerComp[]
   readonly guides?: Guides
+  readonly color_mode?: 'rgb' | 'gray'
 }
 
 export interface LayerCompState {

@@ -106,6 +106,6 @@ struct PsdOutChannel {
 
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
                const PsdSink &sink, ThreadPool &pool, const std::vector<PsdOutChannel> &channels = {},
-               const std::vector<PsdResource> &resources = {}, int depth = 8);
+               const std::vector<PsdResource> &resources = {}, int depth = 8, bool gray = false);
 
 }

@@ -148,8 +148,9 @@ const char *pad_key(const std::string &key) { return key.size() == 4 ? key.c_str
 
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
                const PsdSink &sink, ThreadPool &pool, const std::vector<PsdOutChannel> &channels,
-               const std::vector<PsdResource> &resources, int depth) {
+               const std::vector<PsdResource> &resources, int depth, bool gray) {
   const int layer_lanes = depth == 16 ? 8 : 4;
+  const int colour_planes = gray ? 2 : 4;
   struct Prepared {
     const PsdOutLayer *layer;
     std::vector<Plane> planes;
@@ -161,7 +162,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     Prepared p{&layer, {}, {}};
     const int ids[4] = {-1, 0, 1, 2};
     const int lanes[4] = {3, 0, 1, 2};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < colour_planes; ++i) {
       Plane plane;
       plane.id = ids[i];
       plane.rect = layer.rect;
@@ -175,9 +176,13 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       plane.mask = true;
       p.planes.push_back(std::move(plane));
     }
-    measure({&p.planes[0], &p.planes[1], &p.planes[2], &p.planes[3]}, layer_lanes, layer.rgba, pool, depth);
+    std::vector<Plane *> colour;
+    for (int i = 0; i < colour_planes; ++i) {
+      colour.push_back(&p.planes[static_cast<std::size_t>(i)]);
+    }
+    measure(colour, layer_lanes, layer.rgba, pool, depth);
     if (layer.has_mask) {
-      measure({&p.planes[4]}, 1, layer.mask, pool, depth);
+      measure({&p.planes[static_cast<std::size_t>(colour_planes)]}, 1, layer.mask, pool, depth);
     }
     ByteBuffer &x = p.extra;
     auto put32 = [&](std::uint32_t v) {
@@ -279,13 +284,16 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       }
     }
   };
-  std::vector<Plane> merged_planes(4);
-  for (int c = 0; c < 4; ++c) {
+  const int merged_lane_ids[4] = {0, 1, 2, 3};
+  const int gray_lane_ids[2] = {0, 3};
+  std::vector<Plane> merged_planes(static_cast<std::size_t>(colour_planes));
+  std::vector<Plane *> merged_ptrs;
+  for (int c = 0; c < colour_planes; ++c) {
     merged_planes[static_cast<std::size_t>(c)].rect = canvas;
-    merged_planes[static_cast<std::size_t>(c)].lane = c;
+    merged_planes[static_cast<std::size_t>(c)].lane = gray ? gray_lane_ids[c] : merged_lane_ids[c];
+    merged_ptrs.push_back(&merged_planes[static_cast<std::size_t>(c)]);
   }
-  measure({&merged_planes[0], &merged_planes[1], &merged_planes[2], &merged_planes[3]}, merged_lanes, matted, pool,
-          depth);
+  measure(merged_ptrs, merged_lanes, matted, pool, depth);
   std::vector<Plane> alpha_planes(channels.size());
   for (std::size_t i = 0; i < channels.size(); ++i) {
     alpha_planes[i].rect = canvas;
@@ -348,11 +356,11 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
   out.u16(1);
   const std::uint8_t reserved[6] = {0, 0, 0, 0, 0, 0};
   out.bytes(reserved, 6);
-  out.u16(static_cast<std::uint16_t>(4 + channels.size()));
+  out.u16(static_cast<std::uint16_t>(colour_planes + static_cast<int>(channels.size())));
   out.u32(static_cast<std::uint32_t>(height));
   out.u32(static_cast<std::uint32_t>(width));
   out.u16(static_cast<std::uint16_t>(depth));
-  out.u16(3);
+  out.u16(gray ? 1 : 3);
   out.u32(0);
   out.u32(static_cast<std::uint32_t>(resource_len));
   for (const PsdResource &b : blocks) {

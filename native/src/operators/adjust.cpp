@@ -902,6 +902,17 @@ IRect apply_adjustment_deep(Raster &raster, Raster &low, const AdjustParams &par
   return slots.empty() ? IRect{} : region;
 }
 
+const AdjustParams &grayscale_mixer() {
+  static const AdjustParams params = [] {
+    AdjustParams p;
+    p.kind = AdjustKind::ChannelMixer;
+    p.mixer = {30, 59, 11, 0, 30, 59, 11, 0, 30, 59, 11, 0};
+    p.monochrome = true;
+    return p;
+  }();
+  return params;
+}
+
 IRect apply_adjustment(Raster &raster, const AdjustParams &params, ThreadPool &pool, const Mask *mask) {
   IRect region = intersect(raster.bounds(), raster.canvas());
   if (mask) {

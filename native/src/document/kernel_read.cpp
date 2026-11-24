@@ -246,6 +246,9 @@ Reply Kernel::composite_read(const Json &payload) {
       if (c.op != CompositeOp::Layer && c.op != CompositeOp::Adjust) {
         continue;
       }
+      if (c.index >= doc.state.layers.size()) {
+        continue;
+      }
       const Layer &l = doc.state.layers[c.index];
       if (c.op == CompositeOp::Layer) {
         read_level_rgba(*c.raster, rect, level, rgba.data(), stride, pool_);

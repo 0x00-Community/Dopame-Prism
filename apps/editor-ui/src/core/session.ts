@@ -1,4 +1,5 @@
 import type { DisplayBackend, DisplayFactory } from './display.ts'
+import { GRAYSCALE_MIXER } from './adjustments.ts'
 import type { AssetRef } from './assets.ts'
 import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
@@ -47,6 +48,8 @@ export interface SelectionMask {
   readonly bytes: Uint8Array
   readonly generation: number
 }
+
+const GRAY_MODE_LAYER = '\u0000gray-mode'
 
 export class DocumentSession {
   readonly id: string
@@ -392,6 +395,7 @@ export class DocumentSession {
     const effects = new Set(program.filter((m) => parseEffectId(m.id)).map((m) => m.id))
     for (const id of this.#effects) if (!effects.has(id)) this.display.release(id)
     this.#effects = effects
+    if (this.snapshot.color_mode === 'gray') program.push({ id: GRAY_MODE_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: GRAYSCALE_MIXER })
     const quick = this.quickMask
     if (quick) program.push({ id: QUICK_MASK_LAYER, visible: true, opacity: 0.5, mode: 0, mask: 1, maskValue: quick.default, op: 'quickmask' })
     else if (this.#quickShown) this.display.release(QUICK_MASK_LAYER)

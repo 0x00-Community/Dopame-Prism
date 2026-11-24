@@ -1,5 +1,6 @@
 #include "op_context.hpp"
 
+#include "editor/adjust.hpp"
 #include "editor/args.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -53,7 +54,54 @@ IRect round_raster(Raster &hi, const Raster &lo, ThreadPool &pool) {
   return changed;
 }
 
+void convert_to_gray(OpContext &c) {
+  const AdjustParams &mixer = grayscale_mixer();
+  for (Layer &l : c.state.layers) {
+    if (l.group || l.adjust) {
+      continue;
+    }
+    const bool deep = c.state.depth == 16 && l.low.width() == l.raster.width() && l.low.height() == l.raster.height();
+    const IRect changed =
+        deep ? apply_adjustment_deep(l.raster, l.low, mixer, c.pool) : apply_adjustment(l.raster, mixer, c.pool);
+    if (!changed.empty()) {
+      add_rect(c, l.id, changed);
+    }
+    if (l.outside) {
+      auto out = std::make_shared<Overflow>(*l.outside);
+      if (deep && l.low_outside) {
+        auto low = std::make_shared<Overflow>(*l.low_outside);
+        apply_adjustment_deep(out->pixels, low->pixels, mixer, c.pool);
+        l.low_outside = std::move(low);
+      } else {
+        apply_adjustment(out->pixels, mixer, c.pool);
+      }
+      l.outside = std::move(out);
+    }
+  }
+}
+
 void op_image_mode(OpContext &c, const Json &, const Json &args) {
+  if (!has_field(args, "color") && !has_field(args, "depth")) {
+    fail(StatusCode::InvalidArgument, "image.mode needs depth and/or color");
+  }
+  if (has_field(args, "color")) {
+    const std::string color = get_string(args, "color");
+    if (color != "rgb" && color != "gray") {
+      fail(StatusCode::InvalidArgument, "color must be \"rgb\" or \"gray\"");
+    }
+    const bool gray = color == "gray";
+    if (gray == c.state.gray) {
+      c.warnings.push_back(c.prefix + "the document is already in " + (gray ? "Grayscale" : "RGB Color") + " mode");
+    } else {
+      if (gray) {
+        convert_to_gray(c);
+      }
+      c.state.gray = gray;
+    }
+  }
+  if (!has_field(args, "depth")) {
+    return;
+  }
   const std::int64_t depth = get_int(args, "depth");
   if (depth != 8 && depth != 16) {
     fail(StatusCode::Unsupported, "depth must be 8 or 16 bits per channel");
@@ -127,6 +175,65 @@ void install_low_twin(DocState &state, LowTwin &twin) {
     }
     l.low = std::move(it->second.first);
     l.low_outside = std::move(it->second.second);
+  }
+}
+
+void keep_gray(DocState &state, const PixelRects &rects, ThreadPool &pool) {
+  for (const auto &kv : rects) {
+    Layer *layer = nullptr;
+    for (Layer &l : state.layers) {
+      if (l.id == kv.first) {
+        layer = &l;
+        break;
+      }
+    }
+    if (!layer || layer->group || layer->adjust) {
+      continue;
+    }
+    Raster &hi = layer->raster;
+    const bool deep = state.depth == 16 && layer->low.width() == hi.width() && layer->low.height() == hi.height();
+    const IRect rect = intersect(kv.second, IRect{0, 0, hi.width(), hi.height()});
+    if (rect.empty()) {
+      continue;
+    }
+    std::vector<std::pair<int, int>> tiles;
+    for (int ty = rect.y / kTileSize; ty <= (rect.bottom() - 1) / kTileSize; ++ty) {
+      for (int tx = rect.x / kTileSize; tx <= (rect.right() - 1) / kTileSize; ++tx) {
+        if (hi.tile(tx, ty)) {
+          tiles.emplace_back(tx, ty);
+        }
+      }
+    }
+    pool.parallel_for(tiles.size(), [&](std::size_t i) {
+      const int tx = tiles[i].first;
+      const int ty = tiles[i].second;
+      const IRect t = intersect(rect, IRect{tx * kTileSize, ty * kTileSize, kTileSize, kTileSize});
+      Tile &h = hi.writable(tx, ty);
+      Tile *l = deep && layer->low.tile(tx, ty) ? &layer->low.writable(tx, ty) : nullptr;
+      for (int y = t.y; y < t.bottom(); ++y) {
+        for (int x = t.x; x < t.right(); ++x) {
+          const std::size_t o = static_cast<std::size_t>(y - ty * kTileSize) * kTileStride +
+                                static_cast<std::size_t>(x - tx * kTileSize) * 4;
+          std::uint8_t *p = h.px + o;
+          if (p[0] == p[1] && p[1] == p[2] && (!l || (l->px[o] == l->px[o + 1] && l->px[o + 1] == l->px[o + 2]))) {
+            continue;
+          }
+          if (l) {
+            std::uint8_t *q = l->px + o;
+            const unsigned v =
+                (30u * (p[0] * 256u + q[0]) + 59u * (p[1] * 256u + q[1]) + 11u * (p[2] * 256u + q[2]) + 50u) / 100u;
+            p[0] = p[1] = p[2] = static_cast<std::uint8_t>(v >> 8);
+            q[0] = q[1] = q[2] = static_cast<std::uint8_t>(v & 255u);
+          } else {
+            p[0] = p[1] = p[2] = static_cast<std::uint8_t>((30u * p[0] + 59u * p[1] + 11u * p[2] + 50u) / 100u);
+          }
+        }
+      }
+      hi.finish(tx, ty);
+      if (l) {
+        layer->low.finish(tx, ty);
+      }
+    });
   }
 }
 

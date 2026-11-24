@@ -1,5 +1,7 @@
 #include "editor/layer_tree.hpp"
 
+#include "editor/adjust.hpp"
+
 #include <algorithm>
 #include <map>
 
@@ -134,7 +136,27 @@ std::string check_tree(const DocState &state) {
   return "";
 }
 
+namespace {
+
+std::vector<CompositeLayer> layer_program(const DocState &state);
+
+}
+
 std::vector<CompositeLayer> composite_program(const DocState &state) {
+  std::vector<CompositeLayer> out = layer_program(state);
+  if (state.gray) {
+    CompositeLayer g;
+    g.op = CompositeOp::Adjust;
+    g.adjust = &grayscale_mixer();
+    g.index = state.layers.size();
+    out.push_back(g);
+  }
+  return out;
+}
+
+namespace {
+
+std::vector<CompositeLayer> layer_program(const DocState &state) {
   const LayerIndex index = index_layers(state);
   std::map<std::size_t, std::vector<std::size_t>> begins;
   for (std::size_t i = 0; i < state.layers.size(); ++i) {
@@ -288,6 +310,8 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
     close_clip();
   }
   return out;
+}
+
 }
 
 }

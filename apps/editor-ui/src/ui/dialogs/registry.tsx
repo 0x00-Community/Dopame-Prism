@@ -19,6 +19,7 @@ import { ColorLookupDialog } from './colorLookup.tsx'
 import { EditToolbarDialog } from './toolbar.tsx'
 import { StrokePathDialog } from './strokePath.tsx'
 import { WarpTextDialog } from './warpText.tsx'
+import { GrayscaleDialog } from './grayscale.tsx'
 import { DefineBrushDialog, NewBrushPresetDialog } from '../BrushesPanel.tsx'
 import {
   AddNoiseDialog,
@@ -100,6 +101,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   defineBrush: DefineBrushDialog,
   strokePath: StrokePathDialog,
   warpText: WarpTextDialog,
+  grayscale: GrayscaleDialog,
   imageSize: ImageSizeDialog,
   canvasSize: CanvasSizeDialog,
   feather: FeatherDialog,

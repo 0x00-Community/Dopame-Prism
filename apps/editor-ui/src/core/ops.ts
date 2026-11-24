@@ -52,7 +52,7 @@ export interface OpArgs {
   'shape.update': { readonly shape: ShapeSpecWire }
   'fill_layer.create': { readonly fill: FillLayerWire; readonly name?: string; readonly index?: number }
   'fill_layer.update': { readonly fill: FillLayerWire }
-  'image.mode': { readonly depth: 8 | 16 }
+  'image.mode': { readonly depth?: 8 | 16; readonly color?: 'rgb' | 'gray' }
   'image.rotate':
     | { readonly rotation: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v' }
     | { readonly rotation: 'arbitrary'; readonly angle: number; readonly fill?: Rgba }

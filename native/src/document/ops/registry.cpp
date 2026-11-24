@@ -114,6 +114,9 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
       throw Error(StatusCode::InvalidArgument, c.prefix + e.what());
     }
   }
+  if (out.state.gray) {
+    ops::keep_gray(out.state, out.rects, pool);
+  }
   refresh_effects(out.state, pool);
   const std::string broken = check_tree(out.state);
   if (!broken.empty()) {

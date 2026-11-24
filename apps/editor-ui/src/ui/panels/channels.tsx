@@ -34,10 +34,16 @@ export function ChannelsPage() {
   return (
     <>
       <div className="channels-list">
-        {color('rgb', 'RGB', '⌘2', colors?.rgb)}
-        {color('r', 'Red', '⌘3', colors?.r)}
-        {color('g', 'Green', '⌘4', colors?.g)}
-        {color('b', 'Blue', '⌘5', colors?.b)}
+        {doc.snapshot.color_mode === 'gray' ? (
+          color('gray', 'Gray', '⌘2', colors?.rgb)
+        ) : (
+          <>
+            {color('rgb', 'RGB', '⌘2', colors?.rgb)}
+            {color('r', 'Red', '⌘3', colors?.r)}
+            {color('g', 'Green', '⌘4', colors?.g)}
+            {color('b', 'Blue', '⌘5', colors?.b)}
+          </>
+        )}
         {alphas.map((ch, i) => (
           <div
             key={ch.id}

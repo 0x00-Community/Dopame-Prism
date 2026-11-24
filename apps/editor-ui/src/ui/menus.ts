@@ -26,6 +26,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
   const hasMask = !!activeMask
   const maskEnabled = activeMask?.enabled
   const s = store.state
+  const gray = store.doc?.snapshot.color_mode === 'gray'
   const typeLayer = store.doc?.activeLayer?.kind === 'text' ? store.doc.activeLayer : undefined
   return [
     [
@@ -110,7 +111,8 @@ export function menus(): Array<[string, MenuEntry[]]> {
           label: 'Mode',
           disabled: !hasDoc,
           items: [
-            { label: 'RGB Color', check: true, run: () => undefined },
+            { label: 'Grayscale', check: gray, run: () => !gray && store.set({ dialog: 'grayscale' }), disabled: !hasDoc },
+            { label: 'RGB Color', check: !gray, run: () => gray && actions.setColorMode('rgb'), disabled: !hasDoc },
             'separator',
             { label: '8 Bits/Channel', check: depth === 8, run: () => actions.setBitDepth(8) },
             { label: '16 Bits/Channel', check: depth === 16, run: () => actions.setBitDepth(16) },

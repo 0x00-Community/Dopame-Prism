@@ -98,6 +98,7 @@ struct DocState {
   Json comps = Json::array();
   Guides guides;
   int depth = 8;
+  bool gray = false;
 };
 
 inline std::string channel_key(const std::string &id) { return "#" + id; }

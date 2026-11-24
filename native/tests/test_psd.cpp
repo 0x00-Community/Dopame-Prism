@@ -532,3 +532,29 @@ TEST(psd_16_bit_round_trips_the_low_bytes) {
   CHECK(low_at(doc2, 5, 3, 2) == std::make_pair(30, 128));
   CHECK(low_at(doc2, 5, 3, 3) == std::make_pair(255, 255));
 }
+
+TEST(psd_grayscale_documents_export_and_open_as_grayscale) {
+  Env env;
+  Json made = env.create(6, 4);
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {200, 40, 100, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 6}, {"h", 4}}}}}};
+  REQUIRE(env.commit(doc, 0, {fill}).ok());
+  REQUIRE(env.commit(doc, 1, {{{"op", "image.mode"}, {"target_id", ""}, {"args", {{"color", "gray"}}}}}).ok());
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  REQUIRE(out.size() > 26);
+  CHECK_EQ((out[12] << 8) | out[13], 2);
+  CHECK_EQ((out[24] << 8) | out[25], 1);
+  Call again = env.call("document.open", {{"asset_id", upload(env, out)}});
+  REQUIRE(again.ok());
+  CHECK_EQ(again.result()["color_mode"].get<std::string>(), std::string("gray"));
+  CHECK(mentions(again.result()["import_report"]["preserved"], "Grayscale mode"));
+  const std::string doc2 = again.result()["document_id"];
+  const Layer &l = env.kernel.document(doc2)->state.layers[0];
+  const std::uint8_t *p = l.raster.pixel(3, 2);
+  CHECK(p[0] >= 94 && p[0] <= 96 && p[0] == p[1] && p[1] == p[2]);
+}

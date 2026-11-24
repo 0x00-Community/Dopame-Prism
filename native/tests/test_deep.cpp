@@ -191,3 +191,45 @@ TEST(deep_merge_keeps_low_bytes) {
   CHECK(levels_after(false) <= 14u);
   CHECK(levels_after(true) >= 180u);
 }
+
+TEST(grayscale_mode_converts_layers_and_keeps_the_composite_gray) {
+  Env env;
+  Json made = env.create(8, 8);
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  auto fill = [&](std::uint64_t rev, int r, int g, int b) {
+    Json op{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {r, g, b, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 8}, {"h", 8}}}}}};
+    return env.commit(doc, rev, {op});
+  };
+  auto near = [](int got, int want) { return got >= want - 1 && got <= want + 1; };
+  auto mode = [&](std::uint64_t rev, Json args) {
+    return env.commit(doc, rev, {{{"op", "image.mode"}, {"target_id", ""}, {"args", std::move(args)}}});
+  };
+  REQUIRE(fill(0, 200, 40, 100).ok());
+  Call gray = mode(1, {{"color", "gray"}});
+  REQUIRE(gray.ok());
+  CHECK_EQ(gray.result()["snapshot"]["color_mode"].get<std::string>(), std::string("gray"));
+  std::vector<std::uint8_t> px = env.read_layer(doc, bg);
+  CHECK(near(px[0], 95) && px[0] == px[1] && px[1] == px[2]);
+  REQUIRE(fill(2, 255, 0, 0).ok());
+  px = env.read_layer(doc, bg);
+  CHECK(near(px[0], 77) && px[0] == px[1] && px[1] == px[2]);
+  const std::vector<std::uint8_t> comp = env.read_composite(doc);
+  CHECK(near(comp[0], 77) && comp[0] == comp[1] && comp[1] == comp[2]);
+  CHECK_EQ(mode(3, {{"color", "cmyk"}}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(mode(3, Json::object()).code(), std::string("INVALID_ARGUMENT"));
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 3}}).ok());
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", 4}}).ok());
+  CHECK_EQ(env.snapshot(doc)["color_mode"].get<std::string>(), std::string("rgb"));
+  px = env.read_layer(doc, bg);
+  CHECK_EQ(static_cast<int>(px[0]), 200);
+  CHECK_EQ(static_cast<int>(px[1]), 40);
+  REQUIRE(env.call("edit.redo", {{"document_id", doc}, {"expected_revision", 5}}).ok());
+  Call back = mode(6, {{"color", "rgb"}});
+  REQUIRE(back.ok());
+  CHECK_EQ(back.result()["snapshot"]["color_mode"].get<std::string>(), std::string("rgb"));
+  const std::vector<std::uint8_t> after = env.read_composite(doc);
+  CHECK(near(after[0], 95) && after[0] == after[1]);
+}

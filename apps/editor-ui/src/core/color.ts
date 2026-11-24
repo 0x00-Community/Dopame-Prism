@@ -101,3 +101,8 @@ export function cmykToRgb(c: number, m: number, y: number, k: number): Rgb {
 export function webSafe(c: Rgb): Rgb {
   return [Math.round(c[0] / 51) * 51, Math.round(c[1] / 51) * 51, Math.round(c[2] / 51) * 51]
 }
+
+export function grayOf(c: readonly [number, number, number]): [number, number, number] {
+  const v = Math.floor((30 * c[0] + 59 * c[1] + 11 * c[2] + 50) / 100)
+  return [v, v, v]
+}

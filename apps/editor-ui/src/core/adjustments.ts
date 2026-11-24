@@ -78,6 +78,11 @@ export function defaultAdjustment(kind: AdjustKind): Adjustment {
   }
 }
 
+export const GRAYSCALE_MIXER: Adjustment = {
+  kind: 'channel_mixer',
+  params: { red_r: 30, red_g: 59, red_b: 11, red_c: 0, green_r: 30, green_g: 59, green_b: 11, green_c: 0, blue_r: 30, blue_g: 59, blue_b: 11, blue_c: 0, monochrome: 1 },
+}
+
 export const MIXER_KEYS = ['red_r', 'red_g', 'red_b', 'red_c', 'green_r', 'green_g', 'green_b', 'green_c', 'blue_r', 'blue_g', 'blue_b', 'blue_c'] as const
 
 export const SELECTIVE_RANGES = ['reds', 'yellows', 'greens', 'cyans', 'blues', 'magentas', 'whites', 'neutrals', 'blacks'] as const

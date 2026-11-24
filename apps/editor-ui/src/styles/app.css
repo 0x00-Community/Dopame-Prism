@@ -3990,3 +3990,9 @@ button.small {
   font-size: 11px;
 }
 
+.dialog-message {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+

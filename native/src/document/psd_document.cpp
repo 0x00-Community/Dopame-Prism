@@ -311,7 +311,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     report.preserved("16 bits per channel");
   }
   if (psd.color_mode == 1) {
-    report.degraded("Grayscale converted to RGB");
+    report.preserved("Grayscale mode");
   }
   auto new_layer = [&](const std::string &name) {
     Layer layer;
@@ -660,6 +660,26 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
         read_pixels(*raster, IRect{rect.x, rect.y + y, rect.w, rows}, dst, stride, pool);
       };
     }
+    if (state.gray) {
+      const bool deep = state.depth == 16 && layer.low.width() == layer.raster.width();
+      o.rgba = [inner = std::move(o.rgba), rect, deep](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+        inner(y, rows, dst, stride);
+        for (int r = 0; r < rows; ++r) {
+          std::uint8_t *p = dst + static_cast<std::size_t>(r) * stride;
+          for (int x = 0; x < rect.w; ++x) {
+            if (deep) {
+              std::uint8_t *q = p + static_cast<std::size_t>(x) * 8;
+              const unsigned v = (30u * (q[0] * 256u + q[4]) + 59u * (q[1] * 256u + q[5]) + 11u * (q[2] * 256u + q[6]) + 50u) / 100u;
+              q[0] = q[1] = q[2] = static_cast<std::uint8_t>(v >> 8);
+              q[4] = q[5] = q[6] = static_cast<std::uint8_t>(v & 255u);
+            } else {
+              std::uint8_t *q = p + static_cast<std::size_t>(x) * 4;
+              q[0] = q[1] = q[2] = static_cast<std::uint8_t>((30u * q[0] + 59u * q[1] + 11u * q[2] + 50u) / 100u);
+            }
+          }
+        }
+      };
+    }
     attach_mask(o, layer);
     if (layer.text) {
       report.degraded("type layer " + quoted(layer.name) + " saved as pixels");
@@ -711,7 +731,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
           composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
         }
       },
-      sink, pool, channels, resources, state.depth == 16 ? 16 : 8);
+      sink, pool, channels, resources, state.depth == 16 ? 16 : 8, state.gray);
   report.preserved(std::to_string(out.size() - static_cast<std::size_t>(groups) * 2) +
                    " layers with names, positions, opacity, visibility and blend modes");
   if (masks > 0) {

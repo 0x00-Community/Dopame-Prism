@@ -551,6 +551,7 @@ Json snapshot_json(const Document &doc) {
               {"comps", doc.state.comps},
               {"guides", guides_json(doc.state.guides)},
               {"bit_depth", doc.state.depth},
+              {"color_mode", doc.state.gray ? "gray" : "rgb"},
               {"can_reselect", doc.state.last_selection != nullptr}};
 }
 

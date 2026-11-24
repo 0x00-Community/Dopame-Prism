@@ -201,6 +201,7 @@ export interface AppState {
     | 'newBrushPreset'
     | 'defineBrush'
     | 'warpText'
+    | 'grayscale'
     | 'strokePath'
     | 'new'
     | 'about'
