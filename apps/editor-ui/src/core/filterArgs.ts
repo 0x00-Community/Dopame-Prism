@@ -89,6 +89,16 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   dark_strokes: (f) => ({ kind: 'dark_strokes', balance: f.art?.[0] ?? 5, black_intensity: f.art?.[1] ?? 6, white_intensity: f.art?.[2] ?? 2 }),
   spatter: (f) => ({ kind: 'spatter', spray_radius: f.art?.[0] ?? 10, smoothness: f.art?.[1] ?? 5 }),
   crosshatch: (f) => ({ kind: 'crosshatch', stroke_length: f.art?.[0] ?? 9, sharpness: f.art?.[1] ?? 6, strength: f.art?.[2] ?? 1 }),
+  stained_glass: (f) => ({
+    kind: 'stained_glass',
+    cell_size: f.art?.[0] ?? 10,
+    border_thickness: f.art?.[1] ?? 4,
+    light_intensity: f.art?.[2] ?? 3,
+    foreground: f.foreground ?? BLACK,
+  }),
+  craquelure: (f) => ({ kind: 'craquelure', crack_spacing: f.art?.[0] ?? 15, crack_depth: f.art?.[1] ?? 6, crack_brightness: f.art?.[2] ?? 9 }),
+  mosaic_tiles: (f) => ({ kind: 'mosaic_tiles', tile_size: f.art?.[0] ?? 12, grout_width: f.art?.[1] ?? 3, lighten_grout: f.art?.[2] ?? 9 }),
+  patchwork: (f) => ({ kind: 'patchwork', square_size: f.art?.[0] ?? 4, relief: f.art?.[1] ?? 8 }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
   smart_blur: (f) => {
     const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }

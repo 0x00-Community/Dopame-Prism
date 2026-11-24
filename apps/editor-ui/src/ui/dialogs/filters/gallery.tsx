@@ -27,6 +27,10 @@ type Effect =
   | 'dark_strokes'
   | 'spatter'
   | 'crosshatch'
+  | 'stained_glass'
+  | 'craquelure'
+  | 'mosaic_tiles'
+  | 'patchwork'
 
 interface EffectDef {
   readonly id: Effect
@@ -243,6 +247,17 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [25, 11, 17],
   },
   {
+    id: 'craquelure',
+    label: 'Craquelure',
+    category: 'Texture',
+    rows: [
+      { label: 'Crack Spacing', min: 2, max: 100 },
+      { label: 'Crack Depth', min: 0, max: 10 },
+      { label: 'Crack Brightness', min: 0, max: 10 },
+    ],
+    defaults: [15, 6, 9],
+  },
+  {
     id: 'grain',
     label: 'Grain',
     category: 'Texture',
@@ -251,6 +266,38 @@ const EFFECTS: readonly EffectDef[] = [
       { label: 'Contrast', min: 0, max: 100 },
     ],
     defaults: [40, 50, 0],
+  },
+  {
+    id: 'mosaic_tiles',
+    label: 'Mosaic Tiles',
+    category: 'Texture',
+    rows: [
+      { label: 'Tile Size', min: 2, max: 100 },
+      { label: 'Grout Width', min: 1, max: 15 },
+      { label: 'Lighten Grout', min: 0, max: 10 },
+    ],
+    defaults: [12, 3, 9],
+  },
+  {
+    id: 'patchwork',
+    label: 'Patchwork',
+    category: 'Texture',
+    rows: [
+      { label: 'Square Size', min: 0, max: 10 },
+      { label: 'Relief', min: 0, max: 25 },
+    ],
+    defaults: [4, 8, 0],
+  },
+  {
+    id: 'stained_glass',
+    label: 'Stained Glass',
+    category: 'Texture',
+    rows: [
+      { label: 'Cell Size', min: 2, max: 50 },
+      { label: 'Border Thickness', min: 1, max: 20 },
+      { label: 'Light Intensity', min: 0, max: 10 },
+    ],
+    defaults: [10, 4, 3],
   },
   {
     id: 'glowing_edges',
@@ -290,6 +337,10 @@ export function FilterGalleryDialog() {
     dark_strokes: [5, 6, 2],
     spatter: [10, 5, 0],
     crosshatch: [9, 6, 1],
+    stained_glass: [10, 4, 3],
+    craquelure: [15, 6, 9],
+    mosaic_tiles: [12, 3, 9],
+    patchwork: [4, 8, 0],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
@@ -297,7 +348,13 @@ export function FilterGalleryDialog() {
   const bg = useApp((st) => st.bg)
   const fg = useApp((st) => st.fg)
   const sketch = def.id === 'stamp' || def.id === 'torn_edges' || def.id === 'reticulation' || def.id === 'note_paper'
-  const colors = sketch ? { foreground: fg, background: bg } : def.id === 'diffuse_glow' ? { background: bg } : {}
+  const colors = sketch
+    ? { foreground: fg, background: bg }
+    : def.id === 'diffuse_glow'
+      ? { background: bg }
+      : def.id === 'stained_glass'
+        ? { foreground: fg }
+        : {}
   const filter: FilterPreview = { kind: def.id, radius: 1, art, ...colors }
   const ok = useWorkerPreview(filter, preview, true, 300)
   useEnter(ok)

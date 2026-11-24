@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 156：滤镜库 ▸ 纹理补四种**：Craquelure、Mosaic Tiles、Patchwork、Stained Glass（protocol §5.11），按字母顺序排进纹理组；染色玻璃的铅条用前景色。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_gallery_texture_stained_glass_craquelure_tiles_patchwork`（60²）：平灰图上染色玻璃（光照 0）只有铅条 0 与原值 128 两种值、铅条像素占比在合理范围，光照 10 时有 100 个以上像素变亮；龟裂缝深度 0 时不变、深度 10 时出现 50 个以上暗缝像素；马赛克拼贴的灰缝值符合公式；拼缀图同一方块内部相同。312 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_gallery-craquelure.png`、`…-mosaic-tiles.png`、`…-patchwork.png`、`…-stained-glass.png`） | 云彩上：龟裂缝是网状暗缝、缝间有起伏；马赛克拼贴是浅色灰缝隔开的方砖；拼缀图是带斜面明暗的小方块；染色玻璃第一版铅条太宽（10 px 的格子里约六成是黑），把格子放大 1.6 倍、铅条带宽减半后是细黑线隔开的平涂色块。提交 “Stained Glass” 1920×1080 Worker 35.9 ms |
+
+未做：纹理化（Texturizer）；拼缀图与马赛克拼贴的随机高低。
+
 **里程碑 155：滤镜库 ▸ 画笔描边补四种**：Accented Edges、Crosshatch、Dark Strokes、Spatter（protocol §5.11），按字母顺序排进画笔描边组。
 
 | 检查 | 结果 |

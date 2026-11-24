@@ -150,7 +150,9 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                         : params.kind == FilterKind::Grain || params.kind == FilterKind::Glass ||
                                 params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow ||
                                 params.kind == FilterKind::Reticulation || params.kind == FilterKind::FilmGrain ||
-                                params.kind == FilterKind::DarkStrokes || params.kind == FilterKind::Crosshatch
+                                params.kind == FilterKind::DarkStrokes || params.kind == FilterKind::Crosshatch ||
+                                params.kind == FilterKind::StainedGlass || params.kind == FilterKind::Craquelure ||
+                                params.kind == FilterKind::MosaicTiles || params.kind == FilterKind::Patchwork
                             ? 0.0
                             : 0.8;
   if (soften > 0.0) {
@@ -453,6 +455,78 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           const int sy = y + static_cast<int>(std::lround(jy * reach));
           for (int c = 0; c < 3; ++c) {
             filtered[c] = at(px.data(), sx, sy, c);
+          }
+        } else if (params.kind == FilterKind::StainedGlass || params.kind == FilterKind::Craquelure) {
+          const float cell =
+              static_cast<float>(params.art[0]) * (params.kind == FilterKind::StainedGlass ? 1.6f : 1.0f);
+          const float fx = (static_cast<float>(x) + 0.5f) / cell;
+          const float fy = (static_cast<float>(y) + 0.5f) / cell;
+          const int gx = static_cast<int>(std::floor(fx));
+          const int gy = static_cast<int>(std::floor(fy));
+          float f1 = 1e30f;
+          float f2 = 1e30f;
+          float sx = 0.0f;
+          float sy = 0.0f;
+          for (int j = gy - 1; j <= gy + 1; ++j) {
+            for (int k = gx - 1; k <= gx + 1; ++k) {
+              const float qx = static_cast<float>(k) + unit_hash(103u, k, j, 0, 0u);
+              const float qy = static_cast<float>(j) + unit_hash(107u, k, j, 0, 0u);
+              const float d = std::hypot(qx - fx, qy - fy) * cell;
+              if (d < f1) {
+                f2 = f1;
+                f1 = d;
+                sx = qx * cell;
+                sy = qy * cell;
+              } else if (d < f2) {
+                f2 = d;
+              }
+            }
+          }
+          const float border = (f2 - f1) * 0.5f;
+          if (params.kind == FilterKind::StainedGlass) {
+            const bool lead = border < static_cast<float>(params.art[1]) * 0.25f;
+            const float light =
+                1.0f + static_cast<float>(params.art[2]) / 10.0f * 0.5f * std::max(0.0f, 1.0f - f1 / cell);
+            const int cx = std::clamp(static_cast<int>(sx), 0, w - 1);
+            const int cy = std::clamp(static_cast<int>(sy), 0, h - 1);
+            for (int c = 0; c < 3; ++c) {
+              filtered[c] = lead ? static_cast<float>(params.foreground[static_cast<std::size_t>(c)]) / 255.0f
+                                 : std::clamp(at(px.data(), cx, cy, c) * light, 0.0f, 1.0f);
+            }
+          } else {
+            const float crack = std::clamp(1.0f - border / 1.5f, 0.0f, 1.0f);
+            const float relief = std::clamp(border / (cell * 0.5f), 0.0f, 1.0f);
+            const float depth = static_cast<float>(params.art[1]) / 10.0f;
+            const float lift = (static_cast<float>(params.art[2]) - 5.0f) * 0.03f + (relief - 0.5f) * depth * 0.15f;
+            for (int c = 0; c < 3; ++c) {
+              filtered[c] = std::clamp((at(px.data(), x, y, c) + lift) * (1.0f - crack * depth * 0.8f), 0.0f, 1.0f);
+            }
+          }
+        } else if (params.kind == FilterKind::MosaicTiles || params.kind == FilterKind::Patchwork) {
+          const bool tiles = params.kind == FilterKind::MosaicTiles;
+          const int size = tiles ? static_cast<int>(params.art[0]) : 2 + static_cast<int>(params.art[0] * 1.5);
+          const int tx = x / size;
+          const int ty = y / size;
+          const int lx = x - tx * size;
+          const int ly = y - ty * size;
+          if (tiles) {
+            const int grout = std::min(static_cast<int>(params.art[1]), size - 1);
+            const float lum =
+                0.299f * at(px.data(), x, y, 0) + 0.587f * at(px.data(), x, y, 1) + 0.114f * at(px.data(), x, y, 2);
+            const bool in_grout = lx < grout || ly < grout;
+            const float vary = (unit_hash(109u, tx, ty, 0, 0u) - 0.5f) * 0.12f;
+            for (int c = 0; c < 3; ++c) {
+              filtered[c] = in_grout ? std::clamp(lum * 0.5f + static_cast<float>(params.art[2]) * 0.06f, 0.0f, 1.0f)
+                                     : std::clamp(at(px.data(), x, y, c) + vary, 0.0f, 1.0f);
+            }
+          } else {
+            const int cx = std::min(tx * size + size / 2, w - 1);
+            const int cy = std::min(ty * size + size / 2, h - 1);
+            const float relief = static_cast<float>(params.art[1]) / 25.0f * 0.3f;
+            const float bevel = lx == 0 || ly == 0 ? relief : lx == size - 1 || ly == size - 1 ? -relief : 0.0f;
+            for (int c = 0; c < 3; ++c) {
+              filtered[c] = std::clamp(at(px.data(), cx, cy, c) + bevel, 0.0f, 1.0f);
+            }
           }
         } else if (params.kind == FilterKind::DiffuseGlow) {
           const float lum =

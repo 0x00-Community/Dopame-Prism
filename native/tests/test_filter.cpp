@@ -413,7 +413,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "photocopy, grain, ink_outlines, radial_blur, facet, fragment, mezzotint, smart_blur, glass, "
                   "ocean_ripple, diffuse_glow, color_lookup, stamp, torn_edges, reticulation, note_paper, "
                   "film_grain, dry_brush, plastic_wrap, watercolor, "
-                  "accented_edges, dark_strokes, spatter or crosshatch") != std::string::npos);
+                  "accented_edges, dark_strokes, spatter, crosshatch, "
+                  "stained_glass, craquelure, mosaic_tiles or patchwork") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1335,4 +1336,50 @@ TEST(filter_gallery_brush_strokes_accented_dark_spatter_crosshatch) {
     values.insert(at(hatch, x, 25));
   }
   CHECK(values.size() > 4);
+}
+
+TEST(filter_gallery_texture_stained_glass_craquelure_tiles_patchwork) {
+  const int s = 60;
+  Bytes flat(static_cast<std::size_t>(s) * s * 4);
+  Bytes ramp(flat.size());
+  for (std::size_t i = 0; i < flat.size(); i += 4) {
+    const int x = static_cast<int>((i / 4) % s);
+    flat[i] = flat[i + 1] = flat[i + 2] = 128;
+    ramp[i] = ramp[i + 1] = ramp[i + 2] = static_cast<std::uint8_t>(40 + x * 3);
+    flat[i + 3] = ramp[i + 3] = 255;
+  }
+  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
+  const Bytes glass = run(flat, FilterKind::StainedGlass, {10, 2, 0});
+  int lead = 0;
+  for (std::size_t i = 0; i < glass.size(); i += 4) {
+    CHECK(glass[i] == 0 || glass[i] == 128);
+    lead += glass[i] == 0;
+  }
+  CHECK(lead > 30 && lead < s * s / 3);
+  const Bytes lit = run(flat, FilterKind::StainedGlass, {10, 2, 10});
+  int brighter = 0;
+  for (std::size_t i = 0; i < lit.size(); i += 4) {
+    brighter += lit[i] > 140;
+  }
+  CHECK(brighter > 100);
+  CHECK(run(flat, FilterKind::Craquelure, {15, 0, 5}) == flat);
+  const Bytes cracked = run(flat, FilterKind::Craquelure, {15, 10, 5});
+  int dark = 0;
+  for (std::size_t i = 0; i < cracked.size(); i += 4) {
+    dark += cracked[i] < 60;
+  }
+  CHECK(dark > 50);
+  const Bytes tiles = run(ramp, FilterKind::MosaicTiles, {12, 3, 9});
+  CHECK(std::abs(at(tiles, 13, 30) - static_cast<int>(std::lround(255.0 * ((40 + 13 * 3) / 255.0 * 0.5 + 0.54)))) <= 1);
+  const Bytes patch = run(ramp, FilterKind::Patchwork, {4, 8, 0});
+  CHECK_EQ(at(patch, 2, 3), at(patch, 5, 3));
+  CHECK_EQ(at(patch, 2, 3), at(patch, 2, 5));
 }

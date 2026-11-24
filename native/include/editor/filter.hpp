@@ -93,7 +93,11 @@ enum class FilterKind : std::uint8_t {
   AccentedEdges,
   DarkStrokes,
   Spatter,
-  Crosshatch
+  Crosshatch,
+  StainedGlass,
+  Craquelure,
+  MosaicTiles,
+  Patchwork
 };
 
 struct FilterParams {
@@ -159,7 +163,7 @@ float noise_offset(const FilterParams &params, int x, int y, int c);
 
 constexpr double kMaxFilterRadius = 250.0;
 
-extern const NameEntry<FilterKind> kFilterKindNames[79];
+extern const NameEntry<FilterKind> kFilterKindNames[83];
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);
