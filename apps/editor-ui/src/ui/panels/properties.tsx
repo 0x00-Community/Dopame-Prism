@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { bitDepth } from '../../core/colorProfile.ts'
-import { store, useDoc } from '../../core/store.ts'
+import { store, useApp, useDoc } from '../../core/store.ts'
 import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
 import { AdjustControls } from '../adjustControls.tsx'
 import type { Adjustment, FillLayerWire, LayerNode, Rect } from '../../core/types.ts'
@@ -180,7 +180,12 @@ const ADJUSTMENT_FAMILIES: ReadonlyArray<readonly string[]> = [
 export function PropertiesPanel() {
   const doc = useDoc()
   const layer = doc?.activeLayer
+  const activePath = useApp((s) => s.activePath)
   const adjustments = <AdjustmentsPage key="adjustments" />
+  if (doc && layer?.vector_mask && actions.vectorMaskTargeted(doc, activePath)) {
+    const page = <MaskProperties key={`${layer.id}:vector`} layer={layer} vector />
+    return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
+  }
   if (doc && layer?.kind === 'shape' && layer.shape) {
     const page = <ShapeProperties key={`${layer.id}:${JSON.stringify(layer.shape)}`} layer={layer} />
     return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
@@ -274,18 +279,65 @@ export function PropertiesPanel() {
   return <Panel id="properties" tabs={['Properties', 'Adjustments']} pages={[page, adjustments]} />
 }
 
-function MaskProperties({ layer }: { layer: LayerNode }) {
-  const mask = layer.mask!
-  const [density, setDensity] = useState(Math.round((mask.density ?? 1) * 100))
-  const [feather, setFeather] = useState(Math.round((mask.feather ?? 0) * 10) / 10)
-  useEffect(() => setDensity(Math.round((mask.density ?? 1) * 100)), [mask.density])
-  useEffect(() => setFeather(Math.round((mask.feather ?? 0) * 10) / 10), [mask.feather])
+interface MaskControls {
+  readonly title: string
+  readonly enabled: boolean
+  readonly density: number
+  readonly feather: number
+  readonly preview: (props: { density?: number; feather?: number }) => void
+  readonly commit: (props: { density?: number; feather?: number }) => void
+  readonly select: () => void
+  readonly apply: { readonly title: string; readonly run: () => void }
+  readonly enable: (on: boolean) => void
+  readonly remove: () => void
+}
+
+function maskControls(layer: LayerNode, vector: boolean): MaskControls {
+  if (vector) {
+    const m = layer.vector_mask!
+    return {
+      title: 'Vector Mask',
+      enabled: m.enabled,
+      density: m.density,
+      feather: m.feather,
+      preview: (p) => actions.previewVectorMaskProperties(layer.id, p),
+      commit: (p) => actions.commitVectorMaskProperties(layer.id, p),
+      select: () => actions.selectionFromPath(actions.vectorMaskPathId(layer.id), 'replace'),
+      apply: { title: 'Rasterize vector mask', run: () => actions.rasterizeVectorMask(layer.id) },
+      enable: (on) => actions.enableVectorMask(layer.id, on),
+      remove: () => actions.deleteVectorMask(layer.id),
+    }
+  }
+  const m = layer.mask!
+  return {
+    title: 'Pixel Mask',
+    enabled: m.enabled,
+    density: m.density ?? 1,
+    feather: m.feather ?? 0,
+    preview: (p) => actions.previewMaskProperties(layer.id, p),
+    commit: (p) => actions.commitMaskProperties(layer.id, p),
+    select: () => actions.selectionFromMask(layer.id, 'replace'),
+    apply: { title: 'Apply mask', run: () => actions.applyMask(layer.id) },
+    enable: (on) => actions.enableMask(layer.id, on),
+    remove: () => actions.deleteMask(layer.id),
+  }
+}
+
+function MaskProperties({ layer, vector = false }: { layer: LayerNode; vector?: boolean }) {
+  const mask = maskControls(layer, vector)
+  const [density, setDensity] = useState(Math.round(mask.density * 100))
+  const [feather, setFeather] = useState(Math.round(mask.feather * 10) / 10)
+  useEffect(() => setDensity(Math.round(mask.density * 100)), [mask.density])
+  useEffect(() => setFeather(Math.round(mask.feather * 10) / 10), [mask.feather])
   return (
     <div className="props mask-props">
       <div className="props-title">
         <Icon name="mask" size={14} /> Masks
       </div>
-      <div className="props-sub">Pixel Mask{mask.enabled ? '' : ' (disabled)'}</div>
+      <div className="props-sub">
+        {mask.title}
+        {mask.enabled ? '' : ' (disabled)'}
+      </div>
       <Field label="Density:">
         <Slider
           value={density}
@@ -294,9 +346,9 @@ function MaskProperties({ layer }: { layer: LayerNode }) {
           format={(v) => `${v}%`}
           onChange={(v) => {
             setDensity(v)
-            actions.previewMaskProperties(layer.id, { density: v / 100 })
+            mask.preview({ density: v / 100 })
           }}
-          onCommit={(v) => actions.commitMaskProperties(layer.id, { density: v / 100 })}
+          onCommit={(v) => mask.commit({ density: v / 100 })}
         />
       </Field>
       <Field label="Feather:">
@@ -308,35 +360,39 @@ function MaskProperties({ layer }: { layer: LayerNode }) {
           format={(v) => `${v.toFixed(1)} px`}
           onChange={(v) => {
             setFeather(v)
-            actions.previewMaskProperties(layer.id, { feather: v })
+            mask.preview({ feather: v })
           }}
-          onCommit={(v) => actions.commitMaskProperties(layer.id, { feather: v })}
+          onCommit={(v) => mask.commit({ feather: v })}
         />
       </Field>
-      <div className="props-sub">Refine:</div>
-      <div className="props-buttons">
-        <button
-          onClick={() => {
-            actions.selectionFromMask(layer.id, 'replace')
-            store.set({ dialog: 'selectAndMask' })
-          }}
-        >
-          Select and Mask…
-        </button>
-        <button onClick={() => store.set({ dialog: 'colorRange' })}>Color Range…</button>
-        <button onClick={() => actions.invertMask(layer.id)}>Invert</button>
-      </div>
+      {vector ? null : (
+        <>
+          <div className="props-sub">Refine:</div>
+          <div className="props-buttons">
+            <button
+              onClick={() => {
+                actions.selectionFromMask(layer.id, 'replace')
+                store.set({ dialog: 'selectAndMask' })
+              }}
+            >
+              Select and Mask…
+            </button>
+            <button onClick={() => store.set({ dialog: 'colorRange' })}>Color Range…</button>
+            <button onClick={() => actions.invertMask(layer.id)}>Invert</button>
+          </div>
+        </>
+      )}
       <div className="props-actions">
-        <button title="Load selection from mask" onClick={() => actions.selectionFromMask(layer.id, 'replace')}>
+        <button title={vector ? 'Load selection from vector mask' : 'Load selection from mask'} onClick={mask.select}>
           <Icon name="marquee" size={14} />
         </button>
-        <button title="Apply mask" onClick={() => actions.applyMask(layer.id)}>
+        <button title={mask.apply.title} onClick={mask.apply.run}>
           <Icon name="merge" size={14} />
         </button>
-        <button title={mask.enabled ? 'Disable mask' : 'Enable mask'} onClick={() => actions.enableMask(layer.id, !mask.enabled)}>
+        <button title={mask.enabled ? 'Disable mask' : 'Enable mask'} onClick={() => mask.enable(!mask.enabled)}>
           <Icon name={mask.enabled ? 'eye' : 'eyeOff'} size={14} />
         </button>
-        <button title="Delete mask" onClick={() => actions.deleteMask(layer.id)}>
+        <button title="Delete mask" onClick={mask.remove}>
           <Icon name="trash" size={14} />
         </button>
       </div>

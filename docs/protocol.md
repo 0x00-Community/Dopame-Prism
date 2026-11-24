@@ -519,6 +519,26 @@ A raster layer has at most one mask: 8-bit values `n(x, y) ∈ 0..255` over the 
 
 **Mask follows its layer.** `layer.translate` moves the mask with the pixels (uncovered area gets `default`); `layer.transform` and `image.resize` resample it with the same matrix / kernel (one channel, no premultiplication; outside the source → `default`); `canvas.resize` shifts it like the pixels (new area = `default`); `layer.duplicate` copies it; `layer.merge_down` applies an enabled mask to the upper layer before merging (a disabled mask is dropped); `mask.apply` sets `A = A * n / 255` (stored as in §5, colour bytes unchanged; pixels with `n == 255` bit-identical) and removes the mask.
 
+### 5.8.1 Vector masks (`vector_mask.*`)
+
+A layer or group can also carry one **vector mask** (Photoshop's vector mask): `subpaths` in the §5.16 format plus `invert`, `enabled`, `density` (0..1) and `feather` (0..1000 px). Its coverage is the §5.16 path area (anti-aliased, subpaths united), complemented when `invert` (everything except the shapes), then feathered and densified exactly like a pixel mask (`mask.properties`). With both masks enabled the **effective mask** is their product per pixel, `round(p·v/255)` on the 8-bit display masks; with one enabled it is that one. Compositing (§6), layer styles, merging and export use the effective mask in place of the pixel mask of §5.8.
+
+| op | target | args | notes |
+|---|---|---|---|
+| `vector_mask.add` | layer | `{from: "reveal_all" \| "hide_all" \| "path", path_id? \| subpaths?}` | reveal all = empty path with `invert`; hide all = empty path; `path` copies a Paths-panel path or takes `subpaths`. A second one → `INVALID_ARGUMENT` |
+| `vector_mask.delete` | layer | `{}` | |
+| `vector_mask.enable` | layer | `{enabled}` | |
+| `vector_mask.properties` | layer | `{density?, feather?, invert?}` | |
+| `vector_mask.rasterize` | layer | `{}` | the vector mask's coverage (with its density / feather) becomes the pixel mask, multiplied into an existing one; the vector mask is removed |
+
+**Editing the path.** The snapshot's `paths` list ends with one pseudo path per vector mask, `{id: "vm:<layer id>", name: "<layer> Vector Mask", subpaths, vector_mask: <layer id>}`. `path.set`, `path.delete` (deletes the vector mask) and `selection.from_path` / `path.fill` accept that id; `path.rename` refuses it. Pseudo paths are not journaled or exported as paths.
+
+**Snapshot.** The node has `vector_mask: {enabled, invert, density, feather, generation, subpaths}` and, whenever it has any mask, `display_mask: {enabled, default, generation, stored}` describing the effective mask; `mask.read` returns that effective mask (so the page displays it with one mask slot), and its `generation` changes whenever either mask changes (any vector-mask change also reports a full-canvas `"channel": "mask"` rect).
+
+**Follows its layer.** `layer.translate`, `layer.transform` (affine and projective: anchors and handles mapped through the matrix), smart-object transforms and every canvas operation that maps paths (crop, canvas size, rotation, image size) move the subpaths. Recovery restores it from the node record.
+
+**PSD.** Written as a `vmsk` block (version 3; flag bit 2 = disabled) with path records: initial-fill record 1 when `invert`, every subpath with operation 1 (combine) or, when `invert`, 2 (subtract). On import `vmsk` / `vsms` are read with the same rules (flag bit 0 inverts); other operation mixes are combined into one area and reported as degraded. Density and feather are not written (reported).
+
 ### 5.9 Moving selected pixels (`pixels.move`)
 
 With a selection `k` (§5.6) on the target layer, integer offset `d = (dx, dy)`, and optional `fill` (the page sends the background colour when the target is the opaque bottom "Background" layer, as Photoshop does):

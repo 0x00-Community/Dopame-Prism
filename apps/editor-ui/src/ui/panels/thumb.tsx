@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type { Thumb } from '../../core/session.ts'
+import type { PathAnchor, Subpath, VectorMaskWire } from '../../core/types.ts'
 import { ImageCanvas } from '../widgets.tsx'
 
 function thumbPixels(thumb: Thumb | undefined): { w: number; h: number; data: Uint8ClampedArray } | null {
@@ -23,4 +24,33 @@ function thumbPixels(thumb: Thumb | undefined): { w: number; h: number; data: Ui
 export function LayerThumb({ thumb, target }: { thumb: Thumb | undefined; target?: boolean }) {
   const px = useMemo(() => thumbPixels(thumb), [thumb])
   return <div className={target ? 'layer-thumb target' : 'layer-thumb'}>{px ? <ImageCanvas width={px.w} height={px.h} data={px.data} /> : null}</div>
+}
+
+const pathData = (subpaths: readonly Subpath[]): string =>
+  subpaths
+    .map((sp) => {
+      const a = sp.anchors
+      if (a.length === 0) return ''
+      const seg = (p: PathAnchor, q: PathAnchor) => ` C${p[4]} ${p[5]} ${q[2]} ${q[3]} ${q[0]} ${q[1]}`
+      let d = `M${a[0]![0]} ${a[0]![1]}`
+      for (let i = 1; i < a.length; i++) d += seg(a[i - 1]!, a[i]!)
+      return sp.closed ? `${d}${seg(a[a.length - 1]!, a[0]!)} Z` : d
+    })
+    .join(' ')
+
+export function VectorMaskThumb({ mask, width, height, target }: { mask: VectorMaskWire; width: number; height: number; target?: boolean }) {
+  const d = useMemo(() => pathData(mask.subpaths), [mask.subpaths])
+  const scale = 34 / Math.max(1, width, height)
+  const w = Math.max(1, Math.round(width * scale))
+  const h = Math.max(1, Math.round(height * scale))
+  const shown = '#ffffff'
+  const hidden = '#7c7c7c'
+  return (
+    <div className={target ? 'layer-thumb target' : 'layer-thumb'}>
+      <svg className="vector-thumb" width={w} height={h} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
+        <rect x={0} y={0} width={width} height={height} fill={mask.invert ? shown : hidden} />
+        {d ? <path d={d} fill={mask.invert ? hidden : shown} fillRule="nonzero" /> : null}
+      </svg>
+    </div>
+  )
 }

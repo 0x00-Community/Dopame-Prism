@@ -199,6 +199,7 @@ export interface AppState {
   readonly select: SelectSettings
   readonly wand: WandSettings
   readonly draft: SelectionDraft | null
+  readonly layerOffset: { readonly ids: readonly string[]; readonly dx: number; readonly dy: number } | null
   readonly activePath: string | null
   readonly penSubpath: number | null
   readonly modifyKind: 'expand' | 'contract' | 'border' | 'smooth'
@@ -428,6 +429,7 @@ class Store {
     select: { mode: 'replace', feather: 0, antialias: true, style: 'normal', styleW: 1, styleH: 1 },
     wand: { tolerance: 32, contiguous: true, allLayers: false },
     draft: null,
+    layerOffset: null,
     activePath: null,
     penSubpath: null,
     modifyKind: 'expand',

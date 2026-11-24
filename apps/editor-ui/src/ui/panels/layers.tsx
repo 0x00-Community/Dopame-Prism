@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as actions from '../../core/actions.ts'
-import { store, useDoc } from '../../core/store.ts'
+import { store, useApp, useDoc } from '../../core/store.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
 import { effectiveLocks, NO_LOCKS, planDrop, treeRows, type DropZone, type TreeRow } from '../../core/layerTree.ts'
 import { hasEffects, STYLE_PAGES } from '../../core/styles.ts'
@@ -9,8 +9,8 @@ import { chooseTool } from '../toolDefs.ts'
 import { Dropdown, Icon, Panel, PopSlider } from '../widgets.tsx'
 import { PathsPage } from './paths.tsx'
 import { ChannelsPage } from './channels.tsx'
-import { LayerMenu, MaskMenu, PopupMenu } from './menu.tsx'
-import { LayerThumb } from './thumb.tsx'
+import { LayerMenu, MaskMenu, PopupMenu, VectorMaskMenu } from './menu.tsx'
+import { LayerThumb, VectorMaskThumb } from './thumb.tsx'
 import { dragSession } from '../drag.ts'
 
 function isClipBase(nodes: readonly LayerNode[], node: LayerNode): boolean {
@@ -82,6 +82,8 @@ export function LayersPanel() {
   const [editing, setEditing] = useState<string | null>(null)
   const [context, setContext] = useState<{ id: string; x: number; y: number } | null>(null)
   const [maskMenu, setMaskMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [vectorMenu, setVectorMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const activePath = useApp((s) => s.activePath)
   const [filterMenu, setFilterMenu] = useState<{ id: string; index: number; enabled: boolean; x: number; y: number } | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: string; zone: DropZone } | null>(null)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
@@ -231,6 +233,7 @@ export function LayersPanel() {
                     } else doc!.selectLayers([...next, node.id], node.id)
                     return
                   }
+                  if (activePath?.startsWith('vm:')) store.set({ activePath: null, penSubpath: null, pathAnchor: null })
                   const onThumb = !!(e.target as HTMLElement).closest('.layer-thumb-slot')
                   if (node.id !== doc!.activeLayerId || onThumb || doc!.selectedIds.size > 1 || !doc!.maskTarget) doc!.setActive(node.id)
                   const startX = e.clientX
@@ -349,11 +352,49 @@ export function LayersPanel() {
                         return
                       }
                       doc!.setActive(node.id, true)
+                      if (activePath?.startsWith('vm:')) store.set({ activePath: null, penSubpath: null, pathAnchor: null })
                       if (e.altKey) doc!.toggleMaskView(node.id)
                       else if (doc!.maskView) doc!.toggleMaskView(null)
                     }}
                   >
                     <LayerThumb thumb={doc!.maskThumbs.get(node.id)} target={active && doc!.maskTarget} />
+                  </span>
+                ) : null}
+                {node.vector_mask ? (
+                  <span
+                    className={node.vector_mask.enabled ? 'mask-thumb' : 'mask-thumb disabled'}
+                    role="button"
+                    aria-label="Vector mask"
+                    aria-pressed={activePath === actions.vectorMaskPathId(node.id)}
+                    title="Vector mask. Click: edit the path · Shift-click: disable · Cmd-click: load as selection"
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey)) {
+                        e.preventDefault()
+                        actions.selectVectorMask(node.id)
+                        setVectorMenu({ id: node.id, x: e.clientX, y: e.clientY })
+                        return
+                      }
+                      if (e.button !== 0) return
+                      const pathId = actions.vectorMaskPathId(node.id)
+                      if (e.metaKey) {
+                        actions.selectionFromPath(pathId, e.shiftKey && e.altKey ? 'intersect' : e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'replace')
+                        return
+                      }
+                      if (e.shiftKey) {
+                        actions.enableVectorMask(node.id, !node.vector_mask!.enabled)
+                        return
+                      }
+                      if (activePath === pathId && active) store.set({ activePath: null, penSubpath: null, pathAnchor: null })
+                      else actions.selectVectorMask(node.id)
+                    }}
+                  >
+                    <VectorMaskThumb
+                      mask={node.vector_mask}
+                      width={doc!.snapshot.width}
+                      height={doc!.snapshot.height}
+                      target={active && actions.vectorMaskTargeted(doc!, activePath)}
+                    />
                   </span>
                 ) : null}
                 {editing === node.id ? (
@@ -439,6 +480,7 @@ export function LayersPanel() {
       ) : null}
       {context ? <LayerMenu id={context.id} x={context.x} y={context.y} close={() => setContext(null)} rename={setEditing} /> : null}
       {maskMenu ? <MaskMenu id={maskMenu.id} x={maskMenu.x} y={maskMenu.y} close={() => setMaskMenu(null)} /> : null}
+      {vectorMenu ? <VectorMaskMenu id={vectorMenu.id} x={vectorMenu.x} y={vectorMenu.y} close={() => setVectorMenu(null)} /> : null}
       <footer className="panel-footer">
         <button title="Link layers" aria-label="Link layers" disabled>
           <Icon name="link" size={15} />

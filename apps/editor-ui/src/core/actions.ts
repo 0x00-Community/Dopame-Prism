@@ -71,8 +71,17 @@ export {
   invertMask,
   previewMaskProperties,
   commitMaskProperties,
+  addVectorMask,
+  deleteVectorMask,
+  enableVectorMask,
+  rasterizeVectorMask,
+  previewVectorMaskProperties,
+  commitVectorMaskProperties,
+  selectVectorMask,
+  vectorMaskPathId,
+  vectorMaskTargeted,
 } from './actions/masks.ts'
-export type { MaskSource } from './actions/masks.ts'
+export type { MaskSource, VectorMaskSource } from './actions/masks.ts'
 export {
   moveSelectedPixels,
   clearSelection,
@@ -108,6 +117,7 @@ export type { ModifyKind, ColorRangeKind } from './actions/selection.ts'
 export {
   penAnchor, freeformPath,
   editPath,
+  previewPath,
   deletePathAnchor,
   penFinish,
   selectPath,

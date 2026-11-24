@@ -52,6 +52,8 @@ export function positionLocked(nodes: readonly LayerNode[], id: string): boolean
 }
 
 export type EffectChannel = 'shadow' | 'stroke' | 'glow' | 'inner' | 'inner_glow' | 'satin' | 'pattern_overlay' | 'bevel_highlight' | 'bevel_shadow'
+const maskFlag = (n: LayerNode): 0 | 1 | 2 => (n.display_mask ? (n.display_mask.enabled ? 1 : 2) : 0)
+
 const EFFECT_CHANNELS: readonly string[] = ['shadow', 'stroke', 'glow', 'inner', 'inner_glow', 'satin', 'pattern_overlay', 'bevel_highlight', 'bevel_shadow']
 
 export const isEffectChannel = (c: string | undefined): c is EffectChannel => c !== undefined && EFFECT_CHANNELS.includes(c)
@@ -281,7 +283,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     }
     const isBase = runEnd.has(i)
     if (isGroup(n)) {
-      out.push({ id: n.id, visible: true, opacity: isBase ? 1 : n.opacity, mode: isBase ? 0 : mode(n), mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0, maskValue: n.mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase })
+      out.push({ id: n.id, visible: true, opacity: isBase ? 1 : n.opacity, mode: isBase ? 0 : mode(n), mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase })
       return
     }
     const layerOpacity = isBase ? 1 : n.opacity
@@ -305,8 +307,8 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       visible: n.visible,
       opacity: layerOpacity * (n.fill ?? 1),
       mode: isBase ? 0 : mode(n),
-      mask: n.mask ? (n.mask.enabled ? 1 : 2) : 0,
-      maskValue: n.mask?.default ?? 255,
+      mask: maskFlag(n),
+      maskValue: n.display_mask?.default ?? 255,
       ...(adjust ? { op: 'adjust' as const, adjust } : {}),
       ...(overlay ? { overlay: { color: overlay.color, opacity: layerOpacity * overlay.opacity, mode: BLEND_INDEX[overlay.mode] ?? 0 } } : {}),
       ...(gradient ? { gradient } : {}),

@@ -76,6 +76,13 @@ export interface LayerNode {
     readonly density?: number
     readonly feather?: number
   }
+  readonly vector_mask?: VectorMaskWire
+  readonly display_mask?: {
+    readonly enabled: boolean
+    readonly default: number
+    readonly generation: number
+    readonly stored?: Rect
+  }
   readonly text?: TextSpec
   readonly fill?: number
   readonly clipped?: boolean
@@ -91,6 +98,15 @@ export interface LayerNode {
   }
   readonly adjustment?: { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
   readonly locks?: LayerLocks
+}
+
+export interface VectorMaskWire {
+  readonly enabled: boolean
+  readonly invert: boolean
+  readonly density: number
+  readonly feather: number
+  readonly generation: number
+  readonly subpaths: readonly Subpath[]
 }
 
 export interface TiltShift {
@@ -273,6 +289,7 @@ export interface PathInfo {
   readonly id: string
   readonly name: string
   readonly subpaths: readonly Subpath[]
+  readonly vector_mask?: string
 }
 
 export interface ChannelInfo {

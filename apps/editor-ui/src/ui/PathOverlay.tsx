@@ -14,6 +14,7 @@ export function PathOverlay() {
   const preview = useApp((s) => s.pathPreview)
   const selected = useApp((s) => s.pathAnchor)
   const tool = useApp((s) => s.tool)
+  const layerOffset = useApp((s) => s.layerOffset)
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
@@ -27,11 +28,14 @@ export function PathOverlay() {
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
-    const path = doc ? pathOf(doc.snapshot.paths, activePath) : null
+    const path = doc ? pathOf(doc.snapshot.paths, activePath, doc.activeLayerId) : null
     if (!doc || (!path && !drag)) return
     const scale = doc.view.zoom * dpr
-    const sx = (x: number) => x * scale + doc.view.panX
-    const sy = (y: number) => y * scale + doc.view.panY
+    const moving = path?.vector_mask && layerOffset?.ids.includes(path.vector_mask) ? layerOffset : null
+    const ox = moving ? moving.dx : 0
+    const oy = moving ? moving.dy : 0
+    const sx = (x: number) => (x + ox) * scale + doc.view.panX
+    const sy = (y: number) => (y + oy) * scale + doc.view.panY
     const subpaths: Subpath[] = [...(preview ?? path?.subpaths ?? [])]
     const lastOpen = open !== null ? subpaths[open] : undefined
     let pending: Subpath | null = null

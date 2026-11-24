@@ -10,7 +10,7 @@ export function PathsPage() {
   const active = useApp((s) => s.activePath)
   const [editing, setEditing] = useState<string | null>(null)
   if (!doc) return <div className="empty">No document</div>
-  const paths = doc.snapshot.paths ?? []
+  const paths = (doc.snapshot.paths ?? []).filter((p) => !p.vector_mask || p.vector_mask === doc.activeLayerId)
   const chosen = paths.find((p) => p.id === active) ?? null
   const mode = (e: { shiftKey: boolean; altKey: boolean }): SelectionMode => (e.shiftKey && e.altKey ? 'intersect' : e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'replace')
   return (
@@ -29,7 +29,7 @@ export function PathsPage() {
               }
               actions.selectPath(p.id)
             }}
-            onDoubleClick={() => setEditing(p.id)}
+            onDoubleClick={() => !p.vector_mask && setEditing(p.id)}
           >
             <span className="channel-thumb">
               <PathThumb path={p} width={doc.snapshot.width} height={doc.snapshot.height} />
@@ -53,7 +53,7 @@ export function PathsPage() {
                 }}
               />
             ) : (
-              <span className={p.name === 'Work Path' ? 'channel-name work-path' : 'channel-name'}>{p.name}</span>
+              <span className={p.name === 'Work Path' || p.vector_mask ? 'channel-name work-path' : 'channel-name'}>{p.name}</span>
             )}
           </div>
         ))}

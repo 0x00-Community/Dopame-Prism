@@ -390,6 +390,11 @@ export interface OpArgs {
   'mask.apply': Empty
   'mask.enable': { readonly enabled: boolean }
   'mask.properties': { readonly density?: number; readonly feather?: number }
+  'vector_mask.add': { readonly from: 'reveal_all' | 'hide_all' | 'path'; readonly path_id?: string; readonly subpaths?: readonly Subpath[] }
+  'vector_mask.delete': Empty
+  'vector_mask.enable': { readonly enabled: boolean }
+  'vector_mask.properties': { readonly density?: number; readonly feather?: number; readonly invert?: boolean }
+  'vector_mask.rasterize': Empty
   'text.create': { readonly name: string; readonly text: TextSpec; readonly rect: Rect; readonly index?: number; readonly binary_index: number }
   'text.update': { readonly text: TextSpec; readonly rect: Rect; readonly binary_index: number }
 }
@@ -501,6 +506,11 @@ const OP_TABLE: Record<OpName, true> = {
   'mask.apply': true,
   'mask.enable': true,
   'mask.properties': true,
+  'vector_mask.add': true,
+  'vector_mask.delete': true,
+  'vector_mask.enable': true,
+  'vector_mask.properties': true,
+  'vector_mask.rasterize': true,
   'text.create': true,
   'text.update': true,
 }

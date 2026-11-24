@@ -1887,6 +1887,14 @@ button.small {
   display: flex;
 }
 
+.vector-thumb {
+  box-shadow: 0 0 0 1px #5a5a5a;
+}
+
+.layer-row.active .vector-thumb {
+  box-shadow: 0 0 0 1px #c9c9c9;
+}
+
 .mask-thumb.disabled::after {
   content: '';
   position: absolute;

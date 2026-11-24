@@ -76,6 +76,7 @@ export function moveLayers(ctx: GestureContext): Gesture {
   }
   const offset = (x: number, y: number) => {
     for (const id of carried) d.display.setOffset(id, x, y)
+    store.set({ layerOffset: x === 0 && y === 0 ? null : { ids: carried, dx: x, dy: y } })
     if (x === 0 && y === 0) d.clearGhosts()
     else for (const id of hidden) d.setGhost(id, x, y)
   }

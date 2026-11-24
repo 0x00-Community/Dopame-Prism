@@ -11,7 +11,7 @@ import { selectionOp } from './selection.ts'
 export function penAnchor(x: number, y: number, handle: { x: number; y: number } | null, close: boolean): void {
   const doc = store.doc
   if (!doc) return
-  const path = pathOf(doc.snapshot.paths, store.state.activePath)
+  const path = pathOf(doc.snapshot.paths, store.state.activePath, doc.activeLayerId)
   const anchor = roundAnchor(handle ? smooth(x, y, handle.x, handle.y) : corner(x, y))
   const index = store.state.penSubpath
   const subpaths = [...(path?.subpaths ?? [])]
@@ -45,7 +45,7 @@ export function freeformPath(points: readonly number[], closed: boolean, toleran
   if (!doc || points.length < 4) return
   const anchors = fitFreeform(points, tolerance, closed)
   if (anchors.length < 2) return
-  const path = pathOf(doc.snapshot.paths, store.state.activePath)
+  const path = pathOf(doc.snapshot.paths, store.state.activePath, doc.activeLayerId)
   const subpaths = [...(path?.subpaths ?? []), { closed, anchors }]
   const before = new Set((doc.snapshot.paths ?? []).map((p) => p.id))
   const args = path ? { path_id: path.id, subpaths } : { subpaths }
@@ -56,15 +56,52 @@ export function freeformPath(points: readonly number[], closed: boolean, toleran
   })
 }
 
+let live: { id: string; running: Promise<void> | null; queued: readonly Subpath[] | null } | null = null
+
+export function previewPath(id: string, subpaths: readonly Subpath[], label: string): void {
+  store.set({ pathPreview: subpaths })
+  const doc = store.doc
+  if (!doc || !id.startsWith('vm:')) return
+  if (!live || live.id !== id) live = { id, running: null, queued: null }
+  const state = live
+  state.queued = subpaths
+  if (state.running) return
+  const pump = (): Promise<void> => {
+    const next = state.queued
+    state.queued = null
+    if (!next) {
+      state.running = null
+      return Promise.resolve()
+    }
+    return doc
+      .commitPreview(label, [op('path.set', '', { path_id: id, subpaths: next })], JSON.stringify(next), { amend: true })
+      .then(() => viewport.invalidate())
+      .catch(() => undefined)
+      .then(pump)
+  }
+  state.running = pump()
+}
+
 export function editPath(id: string, subpaths: readonly Subpath[], label: string): void {
   const doc = store.doc
   if (!doc) return
-  void guarded(() => doc.commit(label, [op('path.set', '', { path_id: id, subpaths })])).then(() => viewport.invalidate())
+  const pending = live?.id === id ? live : null
+  live = null
+  const commit = async () => {
+    if (pending) {
+      pending.queued = null
+      await pending.running
+      if (doc.keepPreview(JSON.stringify(subpaths))) return
+      await doc.dropPreview()
+    }
+    await doc.commit(label, [op('path.set', '', { path_id: id, subpaths })])
+  }
+  void guarded(commit).then(() => viewport.invalidate())
 }
 
 export function deletePathAnchor(): void {
   const doc = store.doc
-  const path = doc ? pathOf(doc.snapshot.paths, store.state.activePath) : null
+  const path = doc ? pathOf(doc.snapshot.paths, store.state.activePath, doc.activeLayerId) : null
   const ref = store.state.pathAnchor
   if (!doc || !path || !ref || !path.subpaths[ref.subpath]?.anchors[ref.index]) return
   const subpaths = deleteAnchor(path.subpaths, ref)
@@ -109,7 +146,7 @@ function densify(line: readonly number[], step: number): number[] {
 
 export function strokePath(id = store.state.activePath, tool: StrokePathTool = 'brush', simulate = false): void {
   const doc = store.doc
-  const path = doc ? pathOf(doc.snapshot.paths, id) : null
+  const path = doc ? pathOf(doc.snapshot.paths, id, doc.activeLayerId) : null
   const eraser = tool === 'eraser'
   const refuse: LockName[] = ['pixels']
   const layer = doc && guardLayer(doc, { group: 'stroke the path', text: eraser ? 'erasing it' : 'painting on it', locks: { verb: 'stroke the path', refuse } })
@@ -162,7 +199,7 @@ export function deletePath(id = store.state.activePath): void {
 
 export function renamePath(id: string, name: string): void {
   const doc = store.doc
-  const path = doc ? pathOf(doc.snapshot.paths, id) : null
+  const path = doc ? pathOf(doc.snapshot.paths, id, doc.activeLayerId) : null
   if (!doc || !path || !name || path.name === name) return
   void selectionOp('Rename Path', 'path.rename', { path_id: id, name })
 }

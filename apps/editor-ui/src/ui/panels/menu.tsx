@@ -67,6 +67,24 @@ export function MaskMenu({ id, x, y, close }: { id: string; x: number; y: number
   return <PopupMenu items={items} x={x} y={y} close={close} />
 }
 
+export function VectorMaskMenu({ id, x, y, close }: { id: string; x: number; y: number; close: () => void }) {
+  const doc = useDoc()
+  const layer = doc?.layers.find((l) => l.id === id)
+  if (!layer?.vector_mask) return null
+  const hasSelection = !!doc?.selection
+  const path = actions.vectorMaskPathId(id)
+  const items: MenuEntry[] = [
+    { label: layer.vector_mask.enabled ? 'Disable Vector Mask' : 'Enable Vector Mask', run: () => actions.enableVectorMask(id, !layer.vector_mask!.enabled) },
+    { label: 'Delete Vector Mask', run: () => actions.deleteVectorMask(id) },
+    { label: 'Rasterize Vector Mask', run: () => actions.rasterizeVectorMask(id) },
+    'separator',
+    { label: 'Add Vector Mask To Selection', run: () => actions.selectionFromPath(path, 'add') },
+    { label: 'Subtract Vector Mask From Selection', run: () => actions.selectionFromPath(path, 'subtract'), disabled: !hasSelection },
+    { label: 'Intersect Vector Mask With Selection', run: () => actions.selectionFromPath(path, 'intersect'), disabled: !hasSelection },
+  ]
+  return <PopupMenu items={items} x={x} y={y} close={close} />
+}
+
 export function PopupMenu({ items, x, y, close }: { items: readonly MenuEntry[]; x: number; y: number; close: () => void }) {
   return (
     <Popover anchor={{ x, y }} onClose={close} className="menu-list context-menu" gap={0}>

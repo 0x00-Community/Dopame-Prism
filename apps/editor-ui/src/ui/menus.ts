@@ -25,7 +25,11 @@ export function menus(): Array<[string, MenuEntry[]]> {
   const activeMask = store.doc?.activeLayer?.mask
   const hasMask = !!activeMask
   const maskEnabled = activeMask?.enabled
+  const activeVector = store.doc?.activeLayer?.vector_mask
+  const hasVectorMask = !!activeVector
+  const vectorEnabled = activeVector?.enabled
   const s = store.state
+  const hasRealPath = !!store.doc?.snapshot.paths?.some((p) => p.id === s.activePath && !p.vector_mask)
   const gray = store.doc?.snapshot.color_mode === 'gray'
   const typeLayer = store.doc?.activeLayer?.kind === 'text' ? store.doc.activeLayer : undefined
   return [
@@ -308,6 +312,24 @@ export function menus(): Array<[string, MenuEntry[]]> {
               label: maskEnabled === false ? 'Enable' : 'Disable',
               run: () => store.doc && actions.enableMask(store.doc.activeLayerId, maskEnabled === false),
               disabled: !hasMask,
+            },
+          ],
+        },
+        {
+          label: 'Vector Mask',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Reveal All', run: () => actions.addVectorMask('reveal_all'), disabled: hasVectorMask },
+            { label: 'Hide All', run: () => actions.addVectorMask('hide_all'), disabled: hasVectorMask },
+            { label: 'Current Path', run: () => actions.addVectorMask('path'), disabled: hasVectorMask || !hasRealPath },
+            'separator',
+            { label: 'Delete', run: () => actions.deleteVectorMask(), disabled: !hasVectorMask },
+            { label: 'Rasterize', run: () => actions.rasterizeVectorMask(), disabled: !hasVectorMask },
+            'separator',
+            {
+              label: vectorEnabled === false ? 'Enable' : 'Disable',
+              run: () => store.doc && actions.enableVectorMask(store.doc.activeLayerId, vectorEnabled === false),
+              disabled: !hasVectorMask,
             },
           ],
         },

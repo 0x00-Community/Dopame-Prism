@@ -643,13 +643,14 @@ export class DocumentSession {
     const jobs: Array<() => Promise<void>> = []
     for (const node of snapshot.nodes) {
       const known = this.#layerMaskGen.get(node.id)
-      if (!node.mask) {
+      const shown = node.display_mask
+      if (!shown) {
         if (known !== undefined) out.push({ layer: node.id, rect: full, bytes: null, generation: -1, value: 255 })
         continue
       }
-      if (known === node.mask.generation || node.id === skip) continue
+      if (known === shown.generation || node.id === skip) continue
       const own = rects.filter((r) => r.layer_id === node.id && r.channel === 'mask' && r.w > 0 && r.h > 0)
-      const region = known !== undefined && own.length > 0 ? own.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })).reduce(unionRect) : firstRegion(known, node.mask.stored, full)
+      const region = known !== undefined && own.length > 0 ? own.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })).reduce(unionRect) : firstRegion(known, shown.stored, full)
       const bytes = new Uint8Array(region.w * region.h)
       const rows = Math.max(1, Math.floor(MASK_BYTES / Math.max(1, region.w)))
       for (let y = region.y; y < region.y + region.h; y += rows) {
@@ -660,7 +661,7 @@ export class DocumentSession {
           for (let r = 0; r < got.h; r++) bytes.set(reply.bin.subarray(r * got.w, (r + 1) * got.w), (got.y - region.y + r) * region.w + (got.x - region.x))
         })
       }
-      out.push({ layer: node.id, rect: region, bytes, generation: node.mask.generation, value: node.mask.default })
+      out.push({ layer: node.id, rect: region, bytes, generation: shown.generation, value: shown.default })
     }
     const quick = snapshot.channels?.find((c) => c.quick_mask)
     const knownQuick = this.#layerMaskGen.get(QUICK_MASK_LAYER)

@@ -19,7 +19,7 @@ import type { GestureContext } from './context.ts'
 export function pathSelect(ctx: GestureContext): Gesture | null {
   const { d, canvas, active, start } = ctx
   const tol = 6 / d.view.zoom
-  let path = pathOf(d.snapshot.paths, store.state.activePath)
+  let path = pathOf(d.snapshot.paths, store.state.activePath, d.activeLayerId)
   if (!path || hitSubpath(path.subpaths, start.x, start.y, tol) === null) {
     const under = [...(d.snapshot.paths ?? [])].reverse().find((p) => hitSubpath(p.subpaths, start.x, start.y, tol) !== null)
     if (under) {
@@ -57,7 +57,7 @@ export function pathSelect(ctx: GestureContext): Gesture | null {
     move: (ev) => {
       const p = toDoc(d, canvas, ev)
       preview = edit!(p.x - start.x, p.y - start.y, ev.altKey)
-      store.set({ pathPreview: preview })
+      actions.previewPath(id, preview, label)
     },
     up: () => {
       store.set({ pathPreview: null })
@@ -69,7 +69,7 @@ export function pathSelect(ctx: GestureContext): Gesture | null {
 export function editAnchor(ctx: GestureContext): Gesture | null {
   const { d, canvas, active, start } = ctx
   const tol = 6 / d.view.zoom
-  let path = pathOf(d.snapshot.paths, store.state.activePath)
+  let path = pathOf(d.snapshot.paths, store.state.activePath, d.activeLayerId)
   if (!path || (hitSubpath(path.subpaths, start.x, start.y, tol) === null && !hitAnchor(path.subpaths, start.x, start.y, tol))) {
     const under = [...(d.snapshot.paths ?? [])].reverse().find((p) => hitSubpath(p.subpaths, start.x, start.y, tol) !== null)
     if (under) {
@@ -104,7 +104,7 @@ export function editAnchor(ctx: GestureContext): Gesture | null {
       const p = toDoc(d, canvas, ev)
       if (Math.hypot(p.cssX - start.cssX, p.cssY - start.cssY) < 3) return
       preview = handle ? moveHandle(base, ref, handle, p.x, p.y, true) : convertAnchor(base, ref, { x: p.x, y: p.y })
-      store.set({ pathPreview: preview })
+      actions.previewPath(id, preview, handle ? 'Drag Handle' : 'Convert Point')
     },
     up: () => {
       store.set({ pathPreview: null })
@@ -115,7 +115,7 @@ export function editAnchor(ctx: GestureContext): Gesture | null {
 
 export function pen(ctx: GestureContext): Gesture {
   const { d, canvas, start } = ctx
-  const pathNow = pathOf(d.snapshot.paths, store.state.activePath)
+  const pathNow = pathOf(d.snapshot.paths, store.state.activePath, d.activeLayerId)
   const open = store.state.penSubpath !== null ? pathNow?.subpaths[store.state.penSubpath] : undefined
   const first = open && !open.closed && open.anchors.length > 1 ? open.anchors[0]! : null
   const hitFirst = !!first && Math.hypot(first[0] - start.x, first[1] - start.y) * d.view.zoom <= 6
