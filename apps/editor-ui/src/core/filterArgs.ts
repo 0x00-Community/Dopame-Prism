@@ -113,6 +113,10 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   palette_knife: (f) => ({ kind: 'palette_knife', stroke_size: f.art?.[0] ?? 25, stroke_detail: f.art?.[1] ?? 3, softness: f.art?.[2] ?? 0 }),
   sponge: (f) => ({ kind: 'sponge', brush_size: f.art?.[0] ?? 2, definition: f.art?.[1] ?? 12, smoothness: f.art?.[2] ?? 5 }),
   neon_glow: (f) => ({ kind: 'neon_glow', glow_size: f.art?.[0] ?? 5, glow_brightness: f.art?.[1] ?? 15 }),
+  graphic_pen: (f) => ({ kind: 'graphic_pen', stroke_length: f.art?.[0] ?? 15, balance: f.art?.[1] ?? 50, ...sketchColors(f) }),
+  halftone_pattern: (f) => ({ kind: 'halftone_pattern', size: f.art?.[0] ?? 1, contrast: f.art?.[1] ?? 5, ...sketchColors(f) }),
+  plaster: (f) => ({ kind: 'plaster', image_balance: f.art?.[0] ?? 20, smoothness: f.art?.[1] ?? 2, ...sketchColors(f) }),
+  water_paper: (f) => ({ kind: 'water_paper', fiber_length: f.art?.[0] ?? 15, brightness: f.art?.[1] ?? 60, contrast: f.art?.[2] ?? 80 }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
   smart_blur: (f) => {
     const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }

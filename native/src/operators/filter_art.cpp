@@ -157,6 +157,10 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                         : params.kind == FilterKind::PaletteKnife  ? 1.0 + params.art[0] / 4.0
                         : params.kind == FilterKind::Sponge        ? params.art[2] * 0.3
                         : params.kind == FilterKind::NeonGlow      ? 1.0
+                        : params.kind == FilterKind::Plaster       ? 1.0 + params.art[1] * 0.5
+                        : params.kind == FilterKind::GraphicPen || params.kind == FilterKind::HalftonePattern ||
+                                params.kind == FilterKind::WaterPaper
+                            ? 0.6
                         : params.kind == FilterKind::Grain || params.kind == FilterKind::Glass ||
                                 params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow ||
                                 params.kind == FilterKind::Reticulation || params.kind == FilterKind::FilmGrain ||
@@ -624,6 +628,56 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           for (int c = 0; c < 3; ++c) {
             const float tint = static_cast<float>(params.foreground[static_cast<std::size_t>(c)]) / 255.0f;
             filtered[c] = std::clamp(lum * 0.35f + tint * glow, 0.0f, 1.0f);
+          }
+        } else if (params.kind == FilterKind::GraphicPen || params.kind == FilterKind::HalftonePattern ||
+                   params.kind == FilterKind::Plaster) {
+          const auto luma = [&](int ax, int ay) {
+            return 0.299f * at(px.data(), ax, ay, 0) + 0.587f * at(px.data(), ax, ay, 1) +
+                   0.114f * at(px.data(), ax, ay, 2);
+          };
+          const float lum = luma(x, y);
+          float paper = 0.0f;
+          if (params.kind == FilterKind::GraphicPen) {
+            const int length = 1 + static_cast<int>(params.art[0]);
+            float streak = 0.0f;
+            for (int k = -length; k <= length; ++k) {
+              streak += unit_hash(149u, x + y, (x - y + 2 * k) / 3, 0, 0u);
+            }
+            streak /= static_cast<float>(2 * length + 1);
+            paper = lum + (streak - 0.5f) * 0.9f > static_cast<float>(params.art[1]) / 100.0f ? 1.0f : 0.0f;
+          } else if (params.kind == FilterKind::HalftonePattern) {
+            const int cell = 2 + static_cast<int>(params.art[0]) * 2;
+            const float cx = static_cast<float>(x % cell) + 0.5f - cell * 0.5f;
+            const float cy = static_cast<float>(y % cell) + 0.5f - cell * 0.5f;
+            const float d = std::hypot(cx, cy) / (cell * 0.5f);
+            const float radius = std::sqrt(std::max(0.0f, 1.0f - lum)) * 1.1f;
+            const float k = 2.0f + static_cast<float>(params.art[1]) * 0.6f;
+            paper = std::clamp((d - radius) * k + 0.5f, 0.0f, 1.0f);
+          } else {
+            const float t = static_cast<float>(params.art[0]) / 50.0f;
+            const auto tone = [&](int ax, int ay) { return std::clamp((luma(ax, ay) - t) / 0.08f + 0.5f, 0.0f, 1.0f); };
+            const float shade = (tone(x - 1, y - 1) - tone(x + 1, y + 1)) * 0.4f;
+            paper = std::clamp(0.25f + tone(x, y) * 0.5f + shade, 0.0f, 1.0f);
+          }
+          for (int c = 0; c < 3; ++c) {
+            const float fg = static_cast<float>(params.foreground[static_cast<std::size_t>(c)]) / 255.0f;
+            const float bg = static_cast<float>(params.background[static_cast<std::size_t>(c)]) / 255.0f;
+            filtered[c] = fg + (bg - fg) * paper;
+          }
+        } else if (params.kind == FilterKind::WaterPaper) {
+          const int length = static_cast<int>(params.art[0]) / 3;
+          const bool vertical = unit_hash(151u, x / 3, y / 3, 0, 0u) < 0.5f;
+          float acc[3] = {0, 0, 0};
+          for (int k = -length; k <= length; ++k) {
+            for (int c = 0; c < 3; ++c) {
+              acc[c] += vertical ? at(px.data(), x, y + k, c) : at(px.data(), x + k, y, c);
+            }
+          }
+          const float inv = 1.0f / static_cast<float>(2 * length + 1);
+          const float gain = 0.2f + static_cast<float>(params.art[2]) / 80.0f;
+          const float lift = (static_cast<float>(params.art[1]) - 50.0f) / 100.0f * 0.5f;
+          for (int c = 0; c < 3; ++c) {
+            filtered[c] = std::clamp((acc[c] * inv - 0.5f) * gain + 0.5f + lift, 0.0f, 1.0f);
           }
         } else if (params.kind == FilterKind::DiffuseGlow) {
           const float lum =

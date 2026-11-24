@@ -416,7 +416,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "accented_edges, dark_strokes, spatter, crosshatch, "
                   "stained_glass, craquelure, mosaic_tiles, patchwork, "
                   "charcoal, chalk_charcoal, bas_relief, chrome, "
-                  "paint_daubs, palette_knife, sponge or neon_glow") != std::string::npos);
+                  "paint_daubs, palette_knife, sponge, neon_glow, "
+                  "graphic_pen, halftone_pattern, plaster or water_paper") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1468,4 +1469,54 @@ TEST(filter_gallery_artistic_paint_daubs_palette_knife_sponge_neon_glow) {
   CHECK(std::abs(at(neon, 5, 20, 0) - static_cast<int>(std::lround(60 * 0.35))) <= 1);
   CHECK(at(neon, s / 2, 20, 0) > at(neon, 45, 20, 0) + 50);
   CHECK(at(neon, s / 2, 20, 1) == at(neon, s / 2, 20, 2));
+}
+
+TEST(filter_gallery_sketch_graphic_pen_halftone_plaster_water_paper) {
+  const int s = 50;
+  Bytes split(static_cast<std::size_t>(s) * s * 4);
+  Bytes white(split.size());
+  Bytes black(split.size());
+  Bytes flat(split.size());
+  for (std::size_t i = 0; i < split.size(); i += 4) {
+    const int x = static_cast<int>((i / 4) % s);
+    split[i] = split[i + 1] = split[i + 2] = x < s / 2 ? 30 : 225;
+    white[i] = white[i + 1] = white[i + 2] = 255;
+    flat[i] = flat[i + 1] = flat[i + 2] = 128;
+    split[i + 3] = white[i + 3] = black[i + 3] = flat[i + 3] = 255;
+  }
+  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    p.foreground = {200, 0, 0};
+    p.background = {0, 0, 200};
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto count_fg = [&](const Bytes &px, int x0, int x1) {
+    int n = 0;
+    for (int y = 0; y < s; ++y) {
+      for (int x = x0; x < x1; ++x) {
+        n += px[(static_cast<std::size_t>(y) * s + x) * 4] == 200;
+      }
+    }
+    return n;
+  };
+  const Bytes pen = run(split, FilterKind::GraphicPen, {15, 50, 0});
+  for (std::size_t i = 0; i < pen.size(); i += 4) {
+    CHECK((pen[i] == 200 && pen[i + 2] == 0) || (pen[i] == 0 && pen[i + 2] == 200));
+  }
+  CHECK(count_fg(pen, 0, 20) > 900);
+  CHECK(count_fg(pen, 30, 50) < 100);
+  CHECK_EQ(count_fg(run(white, FilterKind::HalftonePattern, {3, 5, 0}), 0, s), 0);
+  CHECK(count_fg(run(black, FilterKind::HalftonePattern, {3, 5, 0}), 0, s) > s * s / 2);
+  const Bytes plaster = run(split, FilterKind::Plaster, {20, 2, 0});
+  for (std::size_t i = 0; i < plaster.size(); i += 16) {
+    CHECK(plaster[i + 1] == 0 && std::abs(plaster[i] + plaster[i + 2] - 200) <= 2);
+  }
+  const Bytes water = run(flat, FilterKind::WaterPaper, {15, 50, 80});
+  for (std::size_t i = 0; i < water.size(); i += 4) {
+    CHECK(std::abs(int(water[i]) - 128) <= 1);
+  }
 }

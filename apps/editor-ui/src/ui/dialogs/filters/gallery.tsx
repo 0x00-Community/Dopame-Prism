@@ -39,6 +39,10 @@ type Effect =
   | 'palette_knife'
   | 'sponge'
   | 'neon_glow'
+  | 'graphic_pen'
+  | 'halftone_pattern'
+  | 'plaster'
+  | 'water_paper'
 
 interface EffectDef {
   readonly id: Effect
@@ -47,6 +51,19 @@ interface EffectDef {
   readonly rows: ReadonlyArray<{ readonly label: string; readonly min: number; readonly max: number }>
   readonly defaults: readonly [number, number, number]
 }
+
+const SKETCH_COLORED: readonly Effect[] = [
+  'stamp',
+  'torn_edges',
+  'reticulation',
+  'note_paper',
+  'charcoal',
+  'chalk_charcoal',
+  'bas_relief',
+  'graphic_pen',
+  'halftone_pattern',
+  'plaster',
+]
 
 const EFFECTS: readonly EffectDef[] = [
   {
@@ -286,6 +303,26 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [4, 7, 0],
   },
   {
+    id: 'graphic_pen',
+    label: 'Graphic Pen',
+    category: 'Sketch',
+    rows: [
+      { label: 'Stroke Length', min: 1, max: 15 },
+      { label: 'Light/Dark Balance', min: 0, max: 100 },
+    ],
+    defaults: [15, 50, 0],
+  },
+  {
+    id: 'halftone_pattern',
+    label: 'Halftone Pattern',
+    category: 'Sketch',
+    rows: [
+      { label: 'Size', min: 1, max: 12 },
+      { label: 'Contrast', min: 0, max: 50 },
+    ],
+    defaults: [1, 5, 0],
+  },
+  {
     id: 'note_paper',
     label: 'Note Paper',
     category: 'Sketch',
@@ -305,6 +342,16 @@ const EFFECTS: readonly EffectDef[] = [
       { label: 'Darkness', min: 1, max: 50 },
     ],
     defaults: [7, 8, 0],
+  },
+  {
+    id: 'plaster',
+    label: 'Plaster',
+    category: 'Sketch',
+    rows: [
+      { label: 'Image Balance', min: 0, max: 50 },
+      { label: 'Smoothness', min: 1, max: 15 },
+    ],
+    defaults: [20, 2, 0],
   },
   {
     id: 'reticulation',
@@ -337,6 +384,17 @@ const EFFECTS: readonly EffectDef[] = [
       { label: 'Contrast', min: 1, max: 25 },
     ],
     defaults: [25, 11, 17],
+  },
+  {
+    id: 'water_paper',
+    label: 'Water Paper',
+    category: 'Sketch',
+    rows: [
+      { label: 'Fiber Length', min: 3, max: 50 },
+      { label: 'Brightness', min: 0, max: 100 },
+      { label: 'Contrast', min: 0, max: 100 },
+    ],
+    defaults: [15, 60, 80],
   },
   {
     id: 'craquelure',
@@ -441,13 +499,17 @@ export function FilterGalleryDialog() {
     palette_knife: [25, 3, 0],
     sponge: [2, 12, 5],
     neon_glow: [5, 15, 0],
+    graphic_pen: [15, 50, 0],
+    halftone_pattern: [1, 5, 0],
+    plaster: [20, 2, 0],
+    water_paper: [15, 60, 80],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
   const art = values[def.id] ?? def.defaults
   const bg = useApp((st) => st.bg)
   const fg = useApp((st) => st.fg)
-  const sketch = ['stamp', 'torn_edges', 'reticulation', 'note_paper', 'charcoal', 'chalk_charcoal', 'bas_relief'].includes(def.id)
+  const sketch = SKETCH_COLORED.includes(def.id)
   const colors = sketch
     ? { foreground: fg, background: bg }
     : def.id === 'diffuse_glow'

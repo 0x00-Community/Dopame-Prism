@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 159：滤镜库 ▸ 素描补齐到 13 种**：Graphic Pen、Halftone Pattern、Plaster、Water Paper（protocol §5.11）；素描组只差 Conte Crayon。上色的素描效果列表提到模块常量 `SKETCH_COLORED`。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_gallery_sketch_graphic_pen_halftone_plaster_water_paper`（50²，前景红、背景蓝）：绘图笔只有纯前景 / 纯背景两种像素，暗侧前景占绝大多数、亮侧很少；半调图案在纯白上没有前景、纯黑上前景过半；塑料效果的像素都在前景—背景连线上；水彩画纸亮度 50 时平灰图不变（±1）。315 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_gallery-graphic-pen.png`、`…-halftone-pattern.png`、`…-plaster.png`、`…-water-paper.png`） | 云彩上：绘图笔是斜向的钢笔线；半调图案是网点；水彩画纸是带纤维的柔化；塑料效果在默认平衡 20 下大部分是平的中间色，只在暗处边缘有浮雕（云彩大多高于阈值）；确定后一步 “Water Paper”，1920×1080 Worker 28.1 ms |
+
+未做：Conte Crayon；绘图笔方向、半调图案的圆形 / 直线类型、塑料效果光照方向这些下拉菜单。
+
 **里程碑 158：滤镜库 ▸ 艺术效果再补四种**：Neon Glow、Paint Daubs、Palette Knife、Sponge（protocol §5.11）。霓虹灯光的颜色是参数 `color`，默认 Photoshop 那样的蓝；第一版用前景色（默认黑），在黑底上看不见光，所以改成独立参数，对话框里还没有拾色器。
 
 | 检查 | 结果 |

@@ -44,7 +44,9 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::StainedGlass || p.kind == FilterKind::Craquelure || p.kind == FilterKind::MosaicTiles ||
       p.kind == FilterKind::Patchwork || p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal ||
       p.kind == FilterKind::BasRelief || p.kind == FilterKind::Chrome || p.kind == FilterKind::PaintDaubs ||
-      p.kind == FilterKind::PaletteKnife || p.kind == FilterKind::Sponge || p.kind == FilterKind::NeonGlow) {
+      p.kind == FilterKind::PaletteKnife || p.kind == FilterKind::Sponge || p.kind == FilterKind::NeonGlow ||
+      p.kind == FilterKind::GraphicPen || p.kind == FilterKind::HalftonePattern || p.kind == FilterKind::Plaster ||
+      p.kind == FilterKind::WaterPaper) {
     struct Spec {
       FilterKind kind;
       const char *keys[3];
@@ -106,6 +108,10 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
         {FilterKind::PaletteKnife, {"stroke_size", "stroke_detail", "softness"}, {1, 1, 0}, {50, 3, 10}, {25, 3, 0}},
         {FilterKind::Sponge, {"brush_size", "definition", "smoothness"}, {0, 0, 1}, {10, 25, 15}, {2, 12, 5}},
         {FilterKind::NeonGlow, {"glow_size", "glow_brightness", "unused"}, {-24, 0, 0}, {24, 50, 0}, {5, 15, 0}},
+        {FilterKind::GraphicPen, {"stroke_length", "balance", "unused"}, {1, 0, 0}, {15, 100, 0}, {15, 50, 0}},
+        {FilterKind::HalftonePattern, {"size", "contrast", "unused"}, {1, 0, 0}, {12, 50, 0}, {1, 5, 0}},
+        {FilterKind::Plaster, {"image_balance", "smoothness", "unused"}, {0, 1, 0}, {50, 15, 0}, {20, 2, 0}},
+        {FilterKind::WaterPaper, {"fiber_length", "brightness", "contrast"}, {3, 0, 0}, {50, 100, 100}, {15, 60, 80}},
     };
     for (const Spec &spec : kSpecs) {
       if (spec.kind != p.kind) {
@@ -119,7 +125,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
     const bool sketch = p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges ||
                         p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal ||
                         p.kind == FilterKind::BasRelief || p.kind == FilterKind::Reticulation ||
-                        p.kind == FilterKind::NotePaper;
+                        p.kind == FilterKind::NotePaper || p.kind == FilterKind::GraphicPen ||
+                        p.kind == FilterKind::HalftonePattern || p.kind == FilterKind::Plaster;
     if ((p.kind == FilterKind::DiffuseGlow || sketch) && has_field(args, "background")) {
       const Rgba8 bg = parse_color(args["background"], 3, "background");
       p.background = {bg[0], bg[1], bg[2]};
@@ -383,7 +390,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Craquelure || p.kind == FilterKind::MosaicTiles || p.kind == FilterKind::Patchwork ||
       p.kind == FilterKind::Charcoal || p.kind == FilterKind::ChalkCharcoal || p.kind == FilterKind::BasRelief ||
       p.kind == FilterKind::Chrome || p.kind == FilterKind::PaintDaubs || p.kind == FilterKind::PaletteKnife ||
-      p.kind == FilterKind::Sponge || p.kind == FilterKind::NeonGlow) {
+      p.kind == FilterKind::Sponge || p.kind == FilterKind::NeonGlow || p.kind == FilterKind::GraphicPen ||
+      p.kind == FilterKind::HalftonePattern || p.kind == FilterKind::Plaster || p.kind == FilterKind::WaterPaper) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));
