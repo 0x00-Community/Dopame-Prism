@@ -38,6 +38,41 @@ export function Histogram({ bins, marks }: { bins: Uint32Array | null; marks?: r
   return <canvas ref={ref} className="histogram" />
 }
 
+function TriangleSlider({
+  values,
+  onDrag,
+  onEnd,
+  gradient,
+}: {
+  values: readonly number[]
+  onDrag: (index: number, value: number) => void
+  onEnd: () => void
+  gradient?: boolean
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const shades = values.length === 3 ? ['black', 'gray', 'white'] : ['black', 'white']
+  return (
+    <div className={gradient ? 'tri-slider gradient' : 'tri-slider'} ref={ref}>
+      {values.map((v, i) => (
+        <span
+          key={i}
+          className={`tri ${shades[i]}`}
+          style={{ left: `${(v / 255) * 100}%` }}
+          onPointerDown={(e) => {
+            e.preventDefault()
+            const box = ref.current!.getBoundingClientRect()
+            const at = (x: number) => Math.round(Math.min(255, Math.max(0, ((x - box.left) / box.width) * 255)))
+            dragSession(
+              (ev) => onDrag(i, at(ev.clientX)),
+              () => onEnd(),
+            )
+          }}
+        />
+      ))}
+    </div>
+  )
+}
+
 export function NumberBox({ value, onChange, onCommit, width }: { value: string; onChange: (v: string) => void; onCommit?: () => void; width?: number }) {
   return (
     <input
@@ -224,19 +259,44 @@ function LevelsControls({ adj, onChange, onCommit, bins }: AdjustControlsProps) 
     setText(next)
     onChange(parse(next))
   }
-  const commit = () => onCommit?.(parse(text))
+  const latest = useRef(text)
+  latest.current = text
+  const commit = () => onCommit?.(parse(latest.current))
   const cur = parse(text).params
   const mid = cur.in_black! + (cur.in_white! - cur.in_black!) * Math.pow(0.5, cur.gamma!)
+  const dragInput = (i: number, v: number) => {
+    const t = latest.current
+    const ib = Number(t.ib)
+    const iw = Number(t.iw)
+    let next = t
+    if (i === 0) next = { ...t, ib: String(Math.min(v, iw - 2)) }
+    else if (i === 2) next = { ...t, iw: String(Math.max(v, ib + 2)) }
+    else {
+      const ratio = Math.min(0.99, Math.max(0.01, (v - ib) / Math.max(1, iw - ib)))
+      next = { ...t, gamma: Math.min(9.99, Math.max(0.1, Math.log(ratio) / Math.log(0.5))).toFixed(2) }
+    }
+    latest.current = next
+    setText(next)
+    onChange(parse(next))
+  }
+  const dragOutput = (i: number, v: number) => {
+    const next = i === 0 ? { ...latest.current, ob: String(v) } : { ...latest.current, ow: String(v) }
+    latest.current = next
+    setText(next)
+    onChange(parse(next))
+  }
   return (
     <>
       <span className="muted">Input Levels:</span>
       <Histogram bins={bins} marks={[cur.in_black!, mid, cur.in_white!]} />
+      <TriangleSlider values={[cur.in_black!, mid, cur.in_white!]} onDrag={dragInput} onEnd={commit} />
       <div className="levels-row">
         <NumberBox value={text.ib} onChange={set('ib')} onCommit={commit} />
         <NumberBox value={text.gamma} onChange={set('gamma')} onCommit={commit} />
         <NumberBox value={text.iw} onChange={set('iw')} onCommit={commit} />
       </div>
       <span className="muted">Output Levels:</span>
+      <TriangleSlider values={[cur.out_black!, cur.out_white!]} onDrag={dragOutput} onEnd={commit} gradient />
       <div className="levels-row">
         <NumberBox value={text.ob} onChange={set('ob')} onCommit={commit} />
         <NumberBox value={text.ow} onChange={set('ow')} onCommit={commit} />

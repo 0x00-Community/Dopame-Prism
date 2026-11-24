@@ -1094,7 +1094,7 @@ input {
   justify-content: center;
   padding-top: max(48px, 9vh);
   overflow-y: auto;
-  background: rgba(0, 0, 0, 0.45);
+  background: transparent;
   z-index: 100;
 }
 
@@ -3269,4 +3269,48 @@ button.small {
 
 .mask-props .field {
   margin: 2px 0;
+}
+
+.tri-slider {
+  position: relative;
+  width: 256px;
+  height: 12px;
+  margin-top: -2px;
+}
+
+.tri-slider.gradient {
+  height: 14px;
+  margin-top: 2px;
+  background: linear-gradient(to right, #000, #fff);
+  border: 1px solid #4a4a4a;
+}
+
+.adjust-props .tri-slider {
+  width: 200px;
+}
+
+.tri {
+  position: absolute;
+  top: 1px;
+  width: 0;
+  height: 0;
+  margin-left: -6px;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 10px solid #000;
+  filter: drop-shadow(0 0 1px #bbb);
+  cursor: ew-resize;
+}
+
+.tri.gray {
+  border-bottom-color: #888;
+}
+
+.tri.white {
+  border-bottom-color: #fff;
+  filter: drop-shadow(0 0 1px #000);
+}
+
+.tri-slider.gradient .tri {
+  top: 13px;
 }
