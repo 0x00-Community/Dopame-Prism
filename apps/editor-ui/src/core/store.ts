@@ -284,6 +284,8 @@ export interface AppState {
   readonly cloneXf: CloneXf
   readonly layerFilter: LayerFilter
   readonly layerFilterFocus: boolean
+  readonly textStylesVersion: number
+  readonly activeTextStyle: { readonly character?: string; readonly paragraph?: string }
   readonly cloneOverlay: CloneOverlay
   readonly cloneSlot: number
   readonly cloneSlots: readonly (CloneSlotState | null)[]
@@ -520,6 +522,7 @@ export interface AppState {
     readonly patterns: boolean
     readonly shapes: boolean
     readonly glyphs: boolean
+    readonly textStyles: boolean
     readonly measure: boolean
   }
   readonly tabs: Readonly<Record<string, number>>
@@ -593,6 +596,8 @@ class Store {
     cloneXf: IDENTITY_CLONE_XF,
     layerFilter: { mode: 'kind', kinds: [], name: '', on: true },
     layerFilterFocus: false,
+    textStylesVersion: 0,
+    activeTextStyle: {},
     cloneOverlay: { show: true, opacity: 100, clipped: true, autoHide: true, invert: false },
     cloneSlot: 0,
     cloneSlots: [null, null, null, null, null],
@@ -663,7 +668,7 @@ class Store {
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
-    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false, measure: false, toolPresets: false, cloneSource: false, gradients: false, patterns: false, shapes: false, glyphs: false },
+    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false, measure: false, toolPresets: false, cloneSource: false, gradients: false, patterns: false, shapes: false, glyphs: false, textStyles: false },
     tabs: {},
     macros: [],
     macroSelection: null,
