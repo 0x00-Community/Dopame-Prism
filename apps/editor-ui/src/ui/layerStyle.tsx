@@ -89,6 +89,12 @@ export function LayerStyleDialog() {
       pending.current.run()
     }
     actions.keepLayerStyle(style, fill, opacity)
+    const global = (['drop_shadow', 'inner_shadow', 'bevel_emboss'] as const).find((k) => style[k].enabled && usesGlobal(k))
+    if (global) {
+      const angle = style[global].angle
+      const altitude = global === 'bevel_emboss' || (style.bevel_emboss.enabled && usesGlobal('bevel_emboss')) ? style.bevel_emboss.altitude : light.altitude
+      if (angle !== light.angle || altitude !== light.altitude) actions.setGlobalLight(angle, altitude)
+    }
     close()
   }
   useEnter(ok)
@@ -101,6 +107,21 @@ export function LayerStyleDialog() {
   useCancel(cancel)
   if (!layer) return null
   const set = <K extends keyof LayerStyleSpec>(key: K, patch: Partial<LayerStyleSpec[K]>) => update({ ...style, [key]: { ...style[key], ...patch } })
+  const light = doc?.snapshot.global_light ?? { angle: 120, altitude: 30 }
+  const usesGlobal = (k: 'drop_shadow' | 'inner_shadow' | 'bevel_emboss') => style[k].use_global_light !== false
+  const setAngle = (k: 'drop_shadow' | 'inner_shadow' | 'bevel_emboss', angle: number) => {
+    if (!usesGlobal(k)) return set(k, { angle })
+    const next = { ...style }
+    for (const g of ['drop_shadow', 'inner_shadow', 'bevel_emboss'] as const) if (usesGlobal(g) || g === k) next[g] = { ...next[g], angle } as never
+    update(next)
+  }
+  const globalToggle = (k: 'drop_shadow' | 'inner_shadow' | 'bevel_emboss') => (
+    <Check
+      label="Use Global Light"
+      checked={usesGlobal(k)}
+      onChange={(on) => set(k, (on ? { use_global_light: true, angle: light.angle, ...(k === 'bevel_emboss' ? { altitude: light.altitude } : {}) } : { use_global_light: false }) as never)}
+    />
+  )
   const select = (p: StylePage) => {
     store.set({ stylePage: p })
     if (p !== 'blending' && !style[p].enabled) set(p, { enabled: true })
@@ -139,7 +160,8 @@ export function LayerStyleDialog() {
                   <ColorField value={s.drop_shadow.color} onChange={(color) => set('drop_shadow', { color })} />
                 </Field>
                 <Percent label="Opacity:" value={s.drop_shadow.opacity} onChange={(opacity) => set('drop_shadow', { opacity })} />
-                <Pixels label="Angle:" value={s.drop_shadow.angle} min={-180} max={180} unit="°" onChange={(angle) => set('drop_shadow', { angle })} />
+                <Pixels label="Angle:" value={s.drop_shadow.angle} min={-180} max={180} unit="°" onChange={(angle) => setAngle('drop_shadow', angle)} />
+                {globalToggle('drop_shadow')}
                 <Pixels label="Distance:" value={s.drop_shadow.distance} min={0} max={100} onChange={(distance) => set('drop_shadow', { distance })} />
                 <Pixels label="Spread:" value={s.drop_shadow.spread} min={0} max={100} unit="%" onChange={(spread) => set('drop_shadow', { spread })} />
                 <Pixels label="Size:" value={s.drop_shadow.size} min={0} max={250} onChange={(size) => set('drop_shadow', { size })} />
@@ -185,7 +207,8 @@ export function LayerStyleDialog() {
                   <ColorField value={s.inner_shadow.color} onChange={(color) => set('inner_shadow', { color })} />
                 </Field>
                 <Percent label="Opacity:" value={s.inner_shadow.opacity} onChange={(opacity) => set('inner_shadow', { opacity })} />
-                <Pixels label="Angle:" value={s.inner_shadow.angle} min={-180} max={180} unit="°" onChange={(angle) => set('inner_shadow', { angle })} />
+                <Pixels label="Angle:" value={s.inner_shadow.angle} min={-180} max={180} unit="°" onChange={(angle) => setAngle('inner_shadow', angle)} />
+                {globalToggle('inner_shadow')}
                 <Pixels label="Distance:" value={s.inner_shadow.distance} min={0} max={100} onChange={(distance) => set('inner_shadow', { distance })} />
                 <Pixels label="Choke:" value={s.inner_shadow.choke} min={0} max={100} unit="%" onChange={(choke) => set('inner_shadow', { choke })} />
                 <Pixels label="Size:" value={s.inner_shadow.size} min={0} max={250} onChange={(size) => set('inner_shadow', { size })} />
@@ -240,7 +263,8 @@ export function LayerStyleDialog() {
                 <Pixels label="Size:" value={s.bevel_emboss.size} min={0} max={250} onChange={(size) => set('bevel_emboss', { size })} />
                 <Pixels label="Soften:" value={s.bevel_emboss.soften} min={0} max={16} onChange={(soften) => set('bevel_emboss', { soften })} />
                 <span className="muted">Shading</span>
-                <Pixels label="Angle:" value={s.bevel_emboss.angle} min={-180} max={180} unit="°" onChange={(angle) => set('bevel_emboss', { angle })} />
+                <Pixels label="Angle:" value={s.bevel_emboss.angle} min={-180} max={180} unit="°" onChange={(angle) => setAngle('bevel_emboss', angle)} />
+                {globalToggle('bevel_emboss')}
                 <Pixels label="Altitude:" value={s.bevel_emboss.altitude} min={0} max={90} unit="°" onChange={(altitude) => set('bevel_emboss', { altitude })} />
                 <Field label="Highlight:">
                   <Dropdown<BlendMode> value={s.bevel_emboss.highlight_mode} options={BLEND_MODES} width={120} onChange={(highlight_mode) => set('bevel_emboss', { highlight_mode })} />

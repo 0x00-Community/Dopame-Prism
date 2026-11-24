@@ -27,6 +27,12 @@ function styleOps(ids: readonly string[], style: LayerStyleSpec | null): { ops: 
   return { ops: ids.map((id) => op('layer.style.set', id, { style: spec && hasEffects(spec) ? spec : null })), ...(pattern ? { bin: pattern.rgba } : {}) }
 }
 
+export function setGlobalLight(angle: number, altitude: number): void {
+  const doc = store.doc
+  if (!doc) return
+  void guarded(() => doc.commit('Global Light', [op('document.global_light.set', '', { angle, altitude })])).finally(() => viewport.invalidate())
+}
+
 export function copyLayerStyle(): void {
   const layer = store.doc?.activeLayer
   if (!layer) return

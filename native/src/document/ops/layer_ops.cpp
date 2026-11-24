@@ -389,6 +389,38 @@ void check_points(const Json &list, const char *what) {
   }
 }
 
+void op_global_light_set(OpContext &c, const Json &, const Json &args) {
+  const double angle = has_field(args, "angle") ? get_number_in(args, "angle", -180.0, 360.0) : c.state.light_angle;
+  const double altitude = has_field(args, "altitude") ? get_number_in(args, "altitude", 0.0, 90.0) : c.state.light_altitude;
+  c.state.light_angle = angle;
+  c.state.light_altitude = altitude;
+  for (Layer &layer : c.state.layers) {
+    if (!layer.style) {
+      continue;
+    }
+    LayerStyle s = *layer.style;
+    bool changed = false;
+    if (s.shadow.global && s.shadow.angle != angle) {
+      s.shadow.angle = angle;
+      changed = true;
+    }
+    if (s.inner.global && s.inner.angle != angle) {
+      s.inner.angle = angle;
+      changed = true;
+    }
+    if (s.bevel.global && (s.bevel.angle != angle || s.bevel.altitude != altitude)) {
+      s.bevel.angle = angle;
+      s.bevel.altitude = altitude;
+      changed = true;
+    }
+    if (changed) {
+      layer.style = std::move(s);
+      ++layer.style_version;
+      c.touched.insert(layer.id);
+    }
+  }
+}
+
 void op_annotations_set(OpContext &c, const Json &, const Json &args) {
   Json next = c.state.annotations.is_object() ? c.state.annotations : Json::object();
   if (has_field(args, "notes")) {
@@ -574,6 +606,7 @@ void add_layer_ops(OpTable &table) {
           {"history.snapshot.restore", op_history_snapshot_restore, false},
           {"document.comps.set", op_document_comps_set, false},
           {"annotations.set", op_annotations_set, false},
+          {"document.global_light.set", op_global_light_set, false},
           {"document.guides.set", op_document_guides_set, false},
           {"layer.rename", op_layer_rename, false},
           {"layer.link", op_layer_link, false},

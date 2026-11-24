@@ -99,6 +99,9 @@ Json Kernel::step_record(const Document &doc, const char *kind, std::uint64_t re
   if (doc.state.comps != target.comps) {
     record["comps"] = target.comps;
   }
+  if (doc.state.light_angle != target.light_angle || doc.state.light_altitude != target.light_altitude) {
+    record["global_light"] = {{"angle", target.light_angle}, {"altitude", target.light_altitude}};
+  }
   if (doc.state.annotations != target.annotations) {
     record["annotations"] = target.annotations;
   }

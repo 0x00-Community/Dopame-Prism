@@ -4400,3 +4400,24 @@ input:disabled {
 .notes-count {
   font-size: 11px;
 }
+
+.global-light-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.global-light-dial circle {
+  fill: #1f1f1f;
+  stroke: #6a6a6a;
+}
+
+.global-light-dial line {
+  stroke: #e0e0e0;
+  stroke-width: 1.5;
+}
+
+.global-light-dial .global-light-dot {
+  fill: #e0e0e0;
+  stroke: none;
+}

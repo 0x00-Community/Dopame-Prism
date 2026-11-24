@@ -250,6 +250,7 @@ export interface AppState {
     | 'autoAlign'
     | 'autoBlend'
     | 'scaleEffects'
+    | 'globalLight'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

@@ -108,6 +108,8 @@ struct DocState {
   ProfilePtr profile;
   Json comps = Json::array();
   Json annotations = Json::object();
+  double light_angle = 120.0;
+  double light_altitude = 30.0;
   Guides guides;
   int depth = 8;
   bool gray = false;

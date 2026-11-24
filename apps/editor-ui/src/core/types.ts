@@ -203,11 +203,11 @@ export type FillLayerWire =
 
 export type Rgb3 = readonly [number, number, number]
 export interface LayerStyleSpec {
-  readonly drop_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly spread: number; readonly size: number }
+  readonly drop_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly spread: number; readonly size: number; readonly use_global_light?: boolean }
   readonly stroke: { readonly enabled: boolean; readonly size: number; readonly position: 'outside' | 'inside' | 'center'; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode }
   readonly color_overlay: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode }
   readonly outer_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly spread: number; readonly size: number }
-  readonly inner_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly choke: number; readonly size: number }
+  readonly inner_shadow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly choke: number; readonly size: number; readonly use_global_light?: boolean }
   readonly inner_glow: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly source: 'edge' | 'center'; readonly choke: number; readonly size: number }
   readonly satin: { readonly enabled: boolean; readonly color: Rgb3; readonly opacity: number; readonly mode: BlendMode; readonly angle: number; readonly distance: number; readonly size: number; readonly invert: boolean }
   readonly bevel_emboss: {
@@ -219,6 +219,7 @@ export interface LayerStyleSpec {
     readonly soften: number
     readonly angle: number
     readonly altitude: number
+    readonly use_global_light?: boolean
     readonly highlight_color: Rgb3
     readonly highlight_mode: BlendMode
     readonly highlight_opacity: number
@@ -277,6 +278,7 @@ export interface Snapshot {
   readonly can_reselect?: boolean
   readonly paths?: readonly PathInfo[]
   readonly comps?: readonly LayerComp[]
+  readonly global_light?: { readonly angle: number; readonly altitude: number }
   readonly annotations?: { readonly notes?: readonly DocNote[]; readonly counts?: readonly CountGroup[] }
   readonly guides?: Guides
   readonly color_mode?: 'rgb' | 'gray'

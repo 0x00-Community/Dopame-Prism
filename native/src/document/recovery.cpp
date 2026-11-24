@@ -47,6 +47,7 @@ struct Replay {
   Json paths = Json::array();
   Json comps = Json::array();
   Json annotations = Json::object();
+  Json light = Json::object();
   Json guides = Json::object();
   int depth = 8;
   bool gray = false;
@@ -107,6 +108,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.paths = snap.value("paths", Json::array());
         r.comps = snap.value("comps", Json::array());
         r.annotations = snap.value("annotations", Json::object());
+        r.light = snap.value("global_light", Json::object());
         r.guides = snap.value("guides", Json::object());
         r.depth = snap.value("bit_depth", 8);
         r.gray = snap.value("color_mode", std::string("rgb")) == "gray";
@@ -163,6 +165,9 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
       }
       if (rec.contains("comps")) {
         r.comps = rec.at("comps");
+      }
+      if (rec.contains("global_light")) {
+        r.light = rec.at("global_light");
       }
       if (rec.contains("annotations")) {
         r.annotations = rec.at("annotations");
@@ -318,6 +323,8 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   state.profile = profile_from_record(r.profile);
   state.comps = r.comps;
   state.annotations = r.annotations;
+  state.light_angle = r.light.value("angle", 120.0);
+  state.light_altitude = r.light.value("altitude", 30.0);
   state.guides = parse_guides(r.guides);
   state.depth = r.depth == 16 ? 16 : 8;
   state.gray = r.gray;

@@ -19,6 +19,7 @@ struct LayerMask;
 
 struct DropShadow {
   bool enabled = false;
+  bool global = true;
   std::array<std::uint8_t, 3> color{0, 0, 0};
   double opacity = 0.75;
   BlendMode mode = BlendMode::Multiply;
@@ -50,6 +51,7 @@ struct OuterGlow {
 
 struct InnerShadow {
   bool enabled = false;
+  bool global = true;
   std::array<std::uint8_t, 3> color{0, 0, 0};
   double opacity = 0.75;
   BlendMode mode = BlendMode::Multiply;
@@ -86,6 +88,7 @@ enum class BevelStyle : std::uint8_t { Inner, Outer, Emboss, Pillow };
 
 struct BevelEmboss {
   bool enabled = false;
+  bool global = true;
   BevelStyle style = BevelStyle::Inner;
   int depth = 100;
   bool up = true;

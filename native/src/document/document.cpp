@@ -590,6 +590,7 @@ Json snapshot_json(const Document &doc) {
               {"paths", snapshot_paths_json(doc.state)},
               {"comps", doc.state.comps},
               {"annotations", doc.state.annotations},
+              {"global_light", {{"angle", doc.state.light_angle}, {"altitude", doc.state.light_altitude}}},
               {"guides", guides_json(doc.state.guides)},
               {"bit_depth", doc.state.depth},
               {"color_mode", doc.state.gray ? "gray" : "rgb"},

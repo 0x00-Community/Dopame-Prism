@@ -467,3 +467,30 @@ TEST(annotations_store_notes_and_count_groups) {
   CHECK_EQ(d.snapshot()["annotations"]["notes"].size(), static_cast<std::size_t>(1));
   CHECK_EQ(d.commit({op("annotations.set", {{"counts", Json::array({{{"points", Json::array({Json::array({1})})}}})}})}).code(), kInvalid);
 }
+
+TEST(global_light_moves_every_effect_that_uses_it) {
+  Env env;
+  Json snap = env.create(32, 32);
+  Doc d{env, snap["document_id"]};
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("layer.create", {{"name", "A"}})}).ok());
+  std::string a;
+  const Json created = d.snapshot();
+  for (const Json &n : created["nodes"]) {
+    if (n["id"] != bg) a = n["id"];
+  }
+  const Json style{{"drop_shadow", {{"enabled", true}, {"angle", 120}}},
+                   {"inner_shadow", {{"enabled", true}, {"angle", 120}, {"use_global_light", false}}}};
+  REQUIRE(d.commit({op("layer.style.set", {{"style", style}}, a)}).ok());
+  REQUIRE(d.commit({op("document.global_light.set", {{"angle", 45}, {"altitude", 60}})}).ok());
+  const Json now = d.snapshot();
+  CHECK_EQ(now["global_light"]["angle"].get<double>(), 45.0);
+  for (const Json &n : now["nodes"]) {
+    if (n["id"] != a) continue;
+    CHECK_EQ(n["style"]["drop_shadow"]["angle"].get<double>(), 45.0);
+    CHECK_EQ(n["style"]["inner_shadow"]["angle"].get<double>(), 120.0);
+    CHECK_EQ(n["style"]["bevel_emboss"]["altitude"].get<double>(), 60.0);
+  }
+  REQUIRE(d.undo().ok());
+  CHECK_EQ(d.snapshot()["global_light"]["angle"].get<double>(), 120.0);
+}

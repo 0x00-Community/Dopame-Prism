@@ -86,6 +86,7 @@ LayerStyle parse_style(const Json &style) {
   out.shadow.color = color_of(shadow, "color", out.shadow.color);
   out.shadow.opacity = get_unit(shadow, "opacity", out.shadow.opacity, false);
   out.shadow.mode = mode_of(shadow, out.shadow.mode);
+  out.shadow.global = get_bool_or(shadow, "use_global_light", out.shadow.global);
   out.shadow.angle = has_field(shadow, "angle") ? get_number(shadow, "angle") : out.shadow.angle;
   if (out.shadow.angle < -180.0 || out.shadow.angle > 360.0) {
     fail(StatusCode::InvalidArgument, "drop_shadow.angle: must be in [-180, 360]");
@@ -124,6 +125,7 @@ LayerStyle parse_style(const Json &style) {
   out.inner.color = color_of(inner, "color", out.inner.color);
   out.inner.opacity = get_unit(inner, "opacity", out.inner.opacity, false);
   out.inner.mode = mode_of(inner, out.inner.mode);
+  out.inner.global = get_bool_or(inner, "use_global_light", out.inner.global);
   out.inner.angle = has_field(inner, "angle") ? get_number(inner, "angle") : out.inner.angle;
   if (out.inner.angle < -180.0 || out.inner.angle > 360.0) {
     fail(StatusCode::InvalidArgument, "inner_shadow.angle: must be in [-180, 360]");
@@ -194,6 +196,7 @@ LayerStyle parse_style(const Json &style) {
   out.bevel.up = direction == "up";
   out.bevel.size = int_in(bevel, "size", 0, 250, out.bevel.size);
   out.bevel.soften = int_in(bevel, "soften", 0, 16, out.bevel.soften);
+  out.bevel.global = get_bool_or(bevel, "use_global_light", out.bevel.global);
   out.bevel.angle = has_field(bevel, "angle") ? get_number(bevel, "angle") : out.bevel.angle;
   if (out.bevel.angle < -180.0 || out.bevel.angle > 360.0) {
     fail(StatusCode::InvalidArgument, "bevel_emboss.angle: must be in [-180, 360]");
@@ -257,6 +260,7 @@ Json style_json(const LayerStyle &s) {
              {"opacity", s.shadow.opacity},
              {"mode", blend_mode_name(s.shadow.mode)},
              {"angle", s.shadow.angle},
+             {"use_global_light", s.shadow.global},
              {"distance", s.shadow.distance},
              {"spread", s.shadow.spread},
              {"size", s.shadow.size}}},
@@ -285,6 +289,7 @@ Json style_json(const LayerStyle &s) {
              {"opacity", s.inner.opacity},
              {"mode", blend_mode_name(s.inner.mode)},
              {"angle", s.inner.angle},
+             {"use_global_light", s.inner.global},
              {"distance", s.inner.distance},
              {"choke", s.inner.choke},
              {"size", s.inner.size}}},
@@ -337,6 +342,7 @@ Json style_json(const LayerStyle &s) {
              {"soften", s.bevel.soften},
              {"angle", s.bevel.angle},
              {"altitude", s.bevel.altitude},
+             {"use_global_light", s.bevel.global},
              {"highlight_color", color_json(s.bevel.highlight_color)},
              {"highlight_mode", blend_mode_name(s.bevel.highlight_mode)},
              {"highlight_opacity", s.bevel.highlight_opacity},

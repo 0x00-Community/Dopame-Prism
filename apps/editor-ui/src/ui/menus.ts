@@ -32,6 +32,7 @@ export function styleManagementItems(): MenuEntry[] {
     { label: 'Paste Layer Style', run: actions.pasteLayerStyle, disabled: !doc || !actions.styleClipboardFull() },
     { label: 'Clear Layer Style', run: actions.clearLayerStyle, disabled: !styled },
     'separator',
+    { label: 'Global Light…', run: () => store.set({ dialog: 'globalLight' }), disabled: !doc },
     { label: 'Scale Effects…', run: () => store.set({ dialog: 'scaleEffects' }), disabled: !styled },
   ]
 }
