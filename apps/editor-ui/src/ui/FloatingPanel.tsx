@@ -13,9 +13,10 @@ import { MeasurementPanel } from './MeasurementPanel.tsx'
 import { ToolPresetsPanel } from './ToolPresets.tsx'
 import { CloneSourcePanel } from './CloneSourcePanel.tsx'
 import { GradientsPanel, PatternsPanel, ShapesPanel } from './PresetPanels.tsx'
+import { GlyphsPanel } from './GlyphsPanel.tsx'
 import { Icon } from './widgets.tsx'
 
-type FloatingKey = 'history' | 'navigator' | 'info' | 'histogram' | 'brush' | 'type' | 'comps' | 'notes' | 'measure' | 'toolPresets' | 'cloneSource' | 'gradients' | 'patterns' | 'shapes'
+type FloatingKey = 'history' | 'navigator' | 'info' | 'histogram' | 'brush' | 'type' | 'comps' | 'notes' | 'measure' | 'toolPresets' | 'cloneSource' | 'gradients' | 'patterns' | 'shapes' | 'glyphs'
 
 const FLOATING: ReadonlyArray<{ key: FloatingKey; panel: ComponentType; wide?: boolean }> = [
   { key: 'history', panel: HistoryPanel },
@@ -32,6 +33,7 @@ const FLOATING: ReadonlyArray<{ key: FloatingKey; panel: ComponentType; wide?: b
   { key: 'gradients', panel: GradientsPanel },
   { key: 'patterns', panel: PatternsPanel },
   { key: 'shapes', panel: ShapesPanel },
+  { key: 'glyphs', panel: GlyphsPanel, wide: true },
 ]
 
 export function floatingPanels(s: AppState, key: string, open: boolean): AppState['panels'] {

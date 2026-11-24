@@ -488,6 +488,7 @@ export interface AppState {
     readonly gradients: boolean
     readonly patterns: boolean
     readonly shapes: boolean
+    readonly glyphs: boolean
     readonly measure: boolean
   }
   readonly tabs: Readonly<Record<string, number>>
@@ -626,7 +627,7 @@ class Store {
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
-    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false, measure: false, toolPresets: false, cloneSource: false, gradients: false, patterns: false, shapes: false },
+    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false, measure: false, toolPresets: false, cloneSource: false, gradients: false, patterns: false, shapes: false, glyphs: false },
     tabs: {},
     macros: [],
     macroSelection: null,

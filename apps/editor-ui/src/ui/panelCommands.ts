@@ -22,6 +22,7 @@ export const PANEL_ITEMS: readonly PanelItem[] = [
   { label: 'Character', panel: 'type', tab: 'type', index: 0 },
   { label: 'Clone Source', panel: 'cloneSource', tab: 'cloneSource', index: 0 },
   { label: 'Color', panel: 'color', tab: 'color', index: 0, keys: 'F6' },
+  { label: 'Glyphs', panel: 'glyphs', tab: 'glyphs', index: 0 },
   { label: 'Gradients', panel: 'gradients', tab: 'gradients', index: 0 },
   { label: 'Histogram', panel: 'histogram', tab: 'histogram', index: 0 },
   { label: 'History', panel: 'history', tab: 'history', index: 0 },

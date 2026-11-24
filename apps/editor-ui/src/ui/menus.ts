@@ -502,7 +502,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         {
           label: 'Panels',
           items: [
-            ...(['Character', 'Paragraph'] as const).map((name) => ({ label: `${name} Panel`, check: panelShown(s, panelItem(name)), run: () => store.set(togglePanel(s, panelItem(name))) })),
+            ...(['Character', 'Glyphs', 'Paragraph'] as const).map((name) => ({ label: `${name} Panel`, check: panelShown(s, panelItem(name)), run: () => store.set(togglePanel(s, panelItem(name))) })),
           ],
         },
         {
