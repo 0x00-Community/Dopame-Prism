@@ -1,7 +1,7 @@
 export { viewport, backgroundFill } from './actions/internal.ts'
 export { guardLayer, commitStroke, commitPatternStroke } from './actions/guard.ts'
 export type { LayerGuard, StrokeCommit } from './actions/guard.ts'
-export { fit, fillScreen, zoomAt, actualPixels, panBy, zoomTo } from './actions/view.ts'
+export { fit, fillScreen, zoomAt, actualPixels, panBy, zoomTo, setRotation, resetRotation } from './actions/view.ts'
 export { displayFactory, setDisplayFactory, newDocument, duplicateDocument, nextUntitled, closeDocument, closeAll } from './actions/documents.ts'
 export { openImage, placeImage, exportImage } from './actions/files.ts'
 export { assignProfile, convertProfile, askProfilePolicy } from './actions/profiles.ts'

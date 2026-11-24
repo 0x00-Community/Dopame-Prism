@@ -18,7 +18,7 @@ struct View {
   lineA: vec2<f32>,
   lineB: vec2<f32>,
   selOffset: vec2<f32>,
-  vpad: vec2<f32>,
+  rot: vec2<f32>,
   region: vec4<f32>,
   scale: f32,
   tipCos: f32,
@@ -118,7 +118,10 @@ fn ants(screen: vec2<f32>) -> f32 {
 @fragment
 fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   let screen = position.xy;
-  let doc = (screen - V.pan) / (V.zoom * V.dpr);
+  let mid = V.viewport * 0.5;
+  let off = screen - mid;
+  let flat = mid + vec2<f32>(V.rot.x * off.x + V.rot.y * off.y, -V.rot.y * off.x + V.rot.x * off.y);
+  let doc = (flat - V.pan) / (V.zoom * V.dpr);
   var color = V.background.rgb;
   if (all(doc >= vec2<f32>(0.0)) && all(doc < V.canvas)) {
     let src = sampleDoc(doc);
@@ -142,7 +145,7 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let step = 1.0 / (V.zoom * V.dpr);
     let lo = (V.selMin + V.selOffset - vec2<f32>(1.0)) * V.zoom * V.dpr + V.pan;
     let hi = (V.selMax + V.selOffset + vec2<f32>(1.0)) * V.zoom * V.dpr + V.pan;
-    if (V.selXf != 0u || (all(screen >= lo) && all(screen <= hi))) {
+    if (V.selXf != 0u || (all(flat >= lo) && all(flat <= hi))) {
       let here = selectedAt(doc);
       let onEdge = here != selectedAt(doc + vec2<f32>(step, 0.0)) || here != selectedAt(doc + vec2<f32>(0.0, step)) || here != selectedAt(doc + vec2<f32>(step, step));
       if (onEdge) { color = vec3<f32>(ants(screen)); }

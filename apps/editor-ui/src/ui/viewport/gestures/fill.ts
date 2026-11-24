@@ -1,3 +1,4 @@
+import { docToScreen } from '../../../core/viewXf.ts'
 import * as actions from '../../../core/actions.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
@@ -27,7 +28,8 @@ export function gradient(ctx: GestureContext): Gesture {
       const len = Math.hypot(dx, dy)
       const x = start.x + Math.cos(angle) * len
       const y = start.y + Math.sin(angle) * len
-      end = { x, y, cssX: start.cssX + (x - start.x) * d.view.zoom, cssY: start.cssY + (y - start.y) * d.view.zoom }
+      const [sx, sy] = docToScreen(d.view, dpr, actions.viewport.width * dpr, actions.viewport.height * dpr, x, y)
+      end = { x, y, cssX: sx / dpr, cssY: sy / dpr }
     } else end = p
     guide.current = { x0: start.cssX * dpr, y0: start.cssY * dpr, x1: end.cssX * dpr, y1: end.cssY * dpr }
     actions.viewport.invalidate()

@@ -44,6 +44,7 @@ export interface ViewState {
   readonly zoom: number
   readonly panX: number
   readonly panY: number
+  readonly rotation: number
   readonly dpr: number
   readonly selectionOffset: readonly [number, number]
   readonly hideSelection?: boolean

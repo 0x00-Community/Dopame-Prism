@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { store, useApp } from '../../core/store.ts'
-import { addGuide } from '../../core/guides.ts'
+import { addGuide, applyGuideLayout, DEFAULT_GUIDE_LAYOUT, guideLayout, guidesOf, type GuideLayoutSpec } from '../../core/guides.ts'
 import { BLEND_MODES, type BlendMode } from '../../core/types.ts'
 import { Check, Dropdown, Field, ImageCanvas, NumberField, Slider } from '../widgets.tsx'
 import { patternThumb } from '../../core/patterns.ts'
@@ -160,6 +160,85 @@ export function NewGuideDialog() {
           </Field>
         </div>
         <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function NewGuideLayoutDialog() {
+  const [spec, setSpec] = useState<GuideLayoutSpec>(DEFAULT_GUIDE_LAYOUT)
+  const [preview, setPreview] = useState(true)
+  const doc = store.doc
+  useEffect(() => {
+    const show = preview && doc ? guideLayout(spec, doc.snapshot.width, doc.snapshot.height, guidesOf(doc)) : null
+    store.set({ guidePreview: show, ...(show ? { showGuides: true } : {}) })
+  }, [spec, preview, doc])
+  useEffect(() => () => store.set({ guidePreview: null }), [])
+  const ok = () => {
+    store.set({ dialog: null, guidePreview: null })
+    if (doc) {
+      applyGuideLayout(doc, spec)
+      store.set({ showGuides: true })
+    }
+  }
+  useEnter(ok)
+  const cols = spec.columns
+  const rows = spec.rows
+  const m = spec.margin
+  const optional = (v: number | null) => v ?? 0
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog medium">
+        <div className="dialog-title">New Guide Layout</div>
+        <div className="dialog-body guide-layout">
+          <div className="rows">
+            <Check label="Columns" checked={cols.on} onChange={(on) => setSpec({ ...spec, columns: { ...cols, on } })} />
+            <Field label="Number:">
+              <NumberField label="Columns" className="num" value={cols.count} min={1} max={100} disabled={!cols.on} onChange={(count) => setSpec({ ...spec, columns: { ...cols, count } })} />
+            </Field>
+            <Field label="Width:">
+              <NumberField label="Column width" className="num" value={optional(cols.width)} min={0} max={65536} unit="px" disabled={!cols.on} onChange={(w) => setSpec({ ...spec, columns: { ...cols, width: w > 0 ? w : null } })} />
+            </Field>
+            <Field label="Gutter:">
+              <NumberField label="Column gutter" className="num" value={cols.gutter} min={0} max={65536} unit="px" disabled={!cols.on} onChange={(gutter) => setSpec({ ...spec, columns: { ...cols, gutter } })} />
+            </Field>
+          </div>
+          <div className="rows">
+            <Check label="Rows" checked={rows.on} onChange={(on) => setSpec({ ...spec, rows: { ...rows, on } })} />
+            <Field label="Number:">
+              <NumberField label="Rows" className="num" value={rows.count} min={1} max={100} disabled={!rows.on} onChange={(count) => setSpec({ ...spec, rows: { ...rows, count } })} />
+            </Field>
+            <Field label="Height:">
+              <NumberField label="Row height" className="num" value={optional(rows.height)} min={0} max={65536} unit="px" disabled={!rows.on} onChange={(h) => setSpec({ ...spec, rows: { ...rows, height: h > 0 ? h : null } })} />
+            </Field>
+            <Field label="Gutter:">
+              <NumberField label="Row gutter" className="num" value={rows.gutter} min={0} max={65536} unit="px" disabled={!rows.on} onChange={(gutter) => setSpec({ ...spec, rows: { ...rows, gutter } })} />
+            </Field>
+          </div>
+          <div className="guide-margins">
+            <Check label="Margin" checked={m.on} onChange={(on) => setSpec({ ...spec, margin: { ...m, on } })} />
+            <div className="guide-margin-row">
+              {(['top', 'left', 'bottom', 'right'] as const).map((side) => (
+                <label key={side} className="guide-margin">
+                  <span className="muted">{`${side[0]!.toUpperCase()}${side.slice(1)}`}</span>
+                  <NumberField label={`Margin ${side}`} className="num" value={m[side]} min={0} max={65536} unit="px" disabled={!m.on} onChange={(v) => setSpec({ ...spec, margin: { ...m, [side]: v } })} />
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="guide-options">
+            <Check label="Center Columns" checked={spec.center} onChange={(center) => setSpec({ ...spec, center })} />
+            <Check label="Clear Existing Guides" checked={spec.clear} onChange={(clear) => setSpec({ ...spec, clear })} />
+          </div>
+          <div className="muted guide-hint">Width / Height 0 = divide the space evenly</div>
+        </div>
+        <div className="dialog-actions">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
           <button onPointerUp={close}>Cancel</button>
           <button className="primary" onPointerUp={ok}>
             OK

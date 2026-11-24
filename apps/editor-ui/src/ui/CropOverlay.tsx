@@ -1,3 +1,4 @@
+import { applyViewRotation } from '../core/viewXf.ts'
 import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
 import { useApp, useDoc } from '../core/store.ts'
@@ -44,6 +45,7 @@ export function CropOverlay() {
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
+    if (doc) applyViewRotation(ctx, doc.view, w, h)
     const s = doc.view.zoom * dpr
     const sx = (x: number) => Math.round(x * s + doc.view.panX)
     const sy = (y: number) => Math.round(y * s + doc.view.panY)

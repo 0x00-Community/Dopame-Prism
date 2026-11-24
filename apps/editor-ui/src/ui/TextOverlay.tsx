@@ -1,3 +1,4 @@
+import { applyViewRotation } from '../core/viewXf.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { useApp, useDoc } from '../core/store.ts'
@@ -35,6 +36,7 @@ export function TextOverlay() {
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
+    if (doc) applyViewRotation(ctx, doc.view, w, h)
     const scale = doc.view.zoom * dpr
     const spec = edit.spec
     const l = layout(spec, scale)

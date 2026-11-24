@@ -775,6 +775,7 @@ export function OptionsBar() {
           <span className="options-note muted">⌥ toggles zoom in / out</span>
         </>
       ) : null}
+      {tool === 'rotateView' ? <RotateViewOptions /> : null}
       {tool === 'hand' ? (
         <>
           <button className="small" onClick={() => actions.actualPixels()}>
@@ -789,6 +790,22 @@ export function OptionsBar() {
         </>
       ) : null}
     </div>
+  )
+}
+
+function RotateViewOptions() {
+  const doc = useDoc()
+  const angle = doc?.view.rotation ?? 0
+  return (
+    <>
+      <Field label="Rotation Angle:">
+        <NumberField label="Rotation Angle" value={angle} min={-180} max={180} step={1} unit="°" onChange={(v) => actions.setRotation(v)} />
+      </Field>
+      <button className="small" disabled={!doc || angle === 0} onClick={() => actions.resetRotation()}>
+        Reset View
+      </button>
+      <span className="options-note muted">Drag to rotate the view · Shift snaps to 15° · Esc resets</span>
+    </>
   )
 }
 

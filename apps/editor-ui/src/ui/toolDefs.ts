@@ -60,6 +60,7 @@ const T = {
   gradient: { id: 'gradient', icon: 'gradient', label: 'Gradient Tool', key: 'G' },
   bucket: { id: 'bucket', icon: 'bucket', label: 'Paint Bucket Tool', key: 'G' },
   hand: { id: 'hand', icon: 'hand', label: 'Hand Tool', key: 'H' },
+  rotateView: { id: 'rotateView', icon: 'rotateCw', label: 'Rotate View Tool', key: 'R' },
   zoom: { id: 'zoom', icon: 'zoom', label: 'Zoom Tool', key: 'Z' },
 } as const satisfies Record<string, ToolDef>
 
@@ -85,7 +86,7 @@ export const GROUPS: ReadonlyArray<{ readonly key: string; readonly tools: reado
   { key: 'pathSel', tools: [T.pathSelect, T.directSelect] },
   { key: 'shape', tools: [T.rectangle, T.roundedRect, T.ellipseShape, T.polygonShape, T.lineShape] },
   'separator',
-  { key: 'hand', tools: [T.hand] },
+  { key: 'hand', tools: [T.hand, T.rotateView] },
   { key: 'zoom', tools: [T.zoom] },
 ]
 
@@ -93,11 +94,13 @@ export const TOOLS: readonly ToolDef[] = Object.values(T)
 
 export function toolForKey(letter: string, cycle: boolean): ToolId | null {
   for (const group of GROUPS) {
-    if (group === 'separator' || !group.tools[0]!.key || group.tools[0]!.key.toLowerCase() !== letter) continue
+    if (group === 'separator') continue
+    const keyed = group.tools.filter((t) => t.key.toLowerCase() === letter)
+    if (keyed.length === 0) continue
     const current = store.state.groupTool[group.key] ?? group.tools[0]!.id
-    if (!cycle || group.tools.length === 1) return current
-    const index = group.tools.findIndex((t) => t.id === current)
-    return group.tools[(index + 1) % group.tools.length]!.id
+    const index = keyed.findIndex((t) => t.id === current)
+    if (!cycle || keyed.length === 1) return keyed[Math.max(0, index)]!.id
+    return keyed[(index + 1) % keyed.length]!.id
   }
   return null
 }

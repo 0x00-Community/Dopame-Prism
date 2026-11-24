@@ -3,7 +3,7 @@ import { bitDepth } from '../core/colorProfile.ts'
 import { clearGuides } from '../core/guides.ts'
 import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { STYLE_PAGES } from '../core/styles.ts'
-import { store } from '../core/store.ts'
+import { store, type SnapTargets } from '../core/store.ts'
 import { CONVERTIBLE } from '../core/actions/text.ts'
 import { floatingPanels } from './FloatingPanel.tsx'
 
@@ -17,6 +17,13 @@ interface MenuItem {
 }
 
 export type MenuEntry = MenuItem | 'separator'
+
+const SNAP_ITEMS: ReadonlyArray<readonly [keyof SnapTargets, string]> = [
+  ['guides', 'Guides'],
+  ['grid', 'Grid'],
+  ['layers', 'Layers'],
+  ['bounds', 'Document Bounds'],
+]
 
 export function menus(): Array<[string, MenuEntry[]]> {
   const hasDoc = store.doc !== null
@@ -566,16 +573,35 @@ export function menus(): Array<[string, MenuEntry[]]> {
         { label: 'Zoom Out', keys: '⌘−', run: () => actions.zoomAt(0.5), disabled: !hasDoc },
         { label: 'Fit on Screen', keys: '⌘0', run: () => actions.fit(), disabled: !hasDoc },
         { label: '100%', keys: '⌘1', run: actions.actualPixels, disabled: !hasDoc },
+        'separator',
+        {
+          label: 'Screen Mode',
+          items: [
+            { label: 'Standard Screen Mode', check: s.screenMode === 'standard', run: () => store.set({ screenMode: 'standard' }) },
+            { label: 'Full Screen Mode With Menu Bar', check: s.screenMode === 'menuBar', run: () => store.set({ screenMode: 'menuBar' }) },
+            { label: 'Full Screen Mode', check: s.screenMode === 'full', run: () => store.set({ screenMode: 'full' }) },
+          ],
+        },
+        'separator',
         { label: 'Rulers', keys: '⌘R', check: s.rulers, run: () => store.set({ rulers: !s.rulers }) },
         'separator',
         { label: 'Guides', keys: '⌘;', check: s.showGuides, run: () => store.set({ showGuides: !s.showGuides }) },
         { label: 'Snap', keys: '⇧⌘;', check: s.snap, run: () => store.set({ snap: !s.snap }) },
         { label: 'Grid', keys: "⌘'", check: s.showGrid, run: () => store.set({ showGrid: !s.showGrid }), disabled: !hasDoc },
         { label: 'Pixel Grid', check: s.pixelGrid, run: () => store.set({ pixelGrid: !s.pixelGrid }) },
-        { label: 'Snap to Grid', check: s.snapGrid, run: () => store.set({ snapGrid: !s.snapGrid }) },
+        {
+          label: 'Snap To',
+          items: [
+            ...SNAP_ITEMS.map(([key, label]) => ({ label, check: s.snapTo[key], run: () => store.set({ snapTo: { ...s.snapTo, [key]: !s.snapTo[key] } }) })),
+            'separator' as const,
+            { label: 'All', run: () => store.set({ snapTo: { guides: true, grid: true, layers: true, bounds: true } }) },
+            { label: 'None', run: () => store.set({ snapTo: { guides: false, grid: false, layers: false, bounds: false } }) },
+          ],
+        },
         { label: 'Lock Guides', keys: '⌥⌘;', check: s.lockGuides, run: () => store.set({ lockGuides: !s.lockGuides }) },
         { label: 'Clear Guides', run: () => store.doc && clearGuides(store.doc), disabled: !hasDoc },
         { label: 'New Guide…', run: () => store.set({ dialog: 'newGuide' }), disabled: !hasDoc },
+        { label: 'New Guide Layout…', run: () => store.set({ dialog: 'newGuideLayout' }), disabled: !hasDoc },
         'separator',
         { label: 'Performance HUD', check: s.hud, run: () => store.set({ hud: !s.hud }) },
       ],

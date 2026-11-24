@@ -6,7 +6,7 @@ import type { GestureContext, GestureInput } from './context.ts'
 import { crop } from './crop.ts'
 import { bucket, gradient, magicEraser } from './fill.ts'
 import { dragGuide, moveLayers, movePixels } from './move.ts'
-import { fieldBlurGesture, irisGesture, pan, puppetGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
+import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, tiltShiftGesture, transformGesture, warpGesture, zoomClick } from './navigate.ts'
 import { isBrushTool, paintGuard, stroke } from './paint.ts'
 import { editAnchor, pathSelect, pen } from './paths.ts'
 import { backgroundEraser, quickSelection, wand } from './region.ts'
@@ -26,6 +26,7 @@ export function begin(input: GestureInput): Gesture | null {
   const ctx: GestureContext = { ...input, active, start }
   if (store.state.dialog === 'colorRange' || store.state.dialog === 'replaceColor') return sampleColorRange(ctx)
   if (active === 'hand' || e.button === 1) return pan(ctx)
+  if (active === 'rotateView') return rotateViewGesture(ctx)
   const field = store.state.fieldBlur
   if (field) return fieldBlurGesture(ctx, field)
   const puppet = store.state.puppet

@@ -1,3 +1,4 @@
+import { applyViewRotation, visibleDocRect } from '../core/viewXf.ts'
 import { type ColorProfileInfo, profileKey } from '../core/colorProfile.ts'
 import { perf } from '../core/perf.ts'
 import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../core/display.ts'
@@ -213,10 +214,12 @@ export class CpuDisplay implements DisplayBackend {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.fillStyle = BACKGROUND
     ctx.fillRect(0, 0, canvas.width, canvas.height)
-    const docX = Math.max(0, view.panX)
-    const docY = Math.max(0, view.panY)
-    const docR = Math.min(canvas.width, view.panX + this.width * s)
-    const docB = Math.min(canvas.height, view.panY + this.height * s)
+    applyViewRotation(ctx, view, canvas.width, canvas.height)
+    const seen = visibleDocRect(view, view.dpr, canvas.width, canvas.height)
+    const docX = Math.max(seen.x0 * s + view.panX, view.panX)
+    const docY = Math.max(seen.y0 * s + view.panY, view.panY)
+    const docR = Math.min(seen.x1 * s + view.panX, view.panX + this.width * s)
+    const docB = Math.min(seen.y1 * s + view.panY, view.panY + this.height * s)
     if (docR <= docX || docB <= docY) return
     this.#checker(ctx, docX, docY, docR, docB, view.dpr)
     ctx.save()
@@ -461,7 +464,7 @@ export class CpuDisplay implements DisplayBackend {
     const fwd = view.selectionInverse ? invert(view.selectionInverse as Affine) : null
     if (fwd) {
       ctx.save()
-      ctx.setTransform(s, 0, 0, s, view.panX, view.panY)
+      ctx.transform(s, 0, 0, s, view.panX, view.panY)
       ctx.transform(fwd[0], fwd[1], fwd[2], fwd[3], fwd[4], fwd[5])
       ctx.drawImage(sel.canvas, sel.rect.x - 1 / sel.scale, sel.rect.y - 1 / sel.scale, sel.canvas.width / sel.scale, sel.canvas.height / sel.scale)
       ctx.restore()
@@ -473,6 +476,7 @@ export class CpuDisplay implements DisplayBackend {
   }
 
   #drawCursor(ctx: CanvasRenderingContext2D, view: ViewState): void {
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.lineWidth = view.dpr
     if (view.cursor) {
       const r = Math.max(view.cursor.radius * view.zoom * view.dpr, 2 * view.dpr)

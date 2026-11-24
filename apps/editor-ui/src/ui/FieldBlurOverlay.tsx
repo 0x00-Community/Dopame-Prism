@@ -1,3 +1,4 @@
+import { applyViewRotation } from '../core/viewXf.ts'
 import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
 import { useApp, useDoc } from '../core/store.ts'
@@ -18,6 +19,7 @@ export function FieldBlurOverlay() {
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
+    if (doc) applyViewRotation(ctx, doc.view, w, h)
     f.pins.forEach((p, i) => {
       const sx = p.x * doc.view.zoom * dpr + doc.view.panX
       const sy = p.y * doc.view.zoom * dpr + doc.view.panY

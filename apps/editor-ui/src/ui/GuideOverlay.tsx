@@ -1,3 +1,4 @@
+import { applyViewRotation, visibleDocRect } from '../core/viewXf.ts'
 import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
 import { guidesOf } from '../core/guides.ts'
@@ -12,6 +13,7 @@ export function GuideOverlay() {
   const subdivisions = useApp((s) => s.gridSubdivisions)
   const grid = showGrid ? { spacing, sub: subdivisions } : null
   const draft = useApp((s) => s.guideDrag)
+  const preview = useApp((s) => s.guidePreview)
   const ruler = useApp((s) => (s.tool === 'ruler' ? s.ruler : null))
   const samplers = useApp((s) => s.samplers)
   const ref = useRef<HTMLCanvasElement>(null)
@@ -27,12 +29,14 @@ export function GuideOverlay() {
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
+    if (doc) applyViewRotation(ctx, doc.view, w, h)
     const scale = doc.view.zoom * dpr
     if (pixelGrid && doc.view.zoom >= 5) {
-      const px0 = Math.max(0, Math.floor(-doc.view.panX / scale))
-      const px1 = Math.min(doc.snapshot.width, Math.ceil((w - doc.view.panX) / scale))
-      const py0 = Math.max(0, Math.floor(-doc.view.panY / scale))
-      const py1 = Math.min(doc.snapshot.height, Math.ceil((h - doc.view.panY) / scale))
+      const seen = visibleDocRect(doc.view, dpr, w, h)
+      const px0 = Math.max(0, Math.floor(seen.x0))
+      const px1 = Math.min(doc.snapshot.width, Math.ceil(seen.x1))
+      const py0 = Math.max(0, Math.floor(seen.y0))
+      const py1 = Math.min(doc.snapshot.height, Math.ceil(seen.y1))
       const top = py0 * scale + doc.view.panY
       const bottom = py1 * scale + doc.view.panY
       const left = px0 * scale + doc.view.panX
@@ -129,19 +133,20 @@ export function GuideOverlay() {
       }
     }
     if (!show) return
-    const g = guidesOf(doc)
+    const g = preview ?? guidesOf(doc)
     ctx.lineWidth = Math.max(1, Math.round(dpr))
     ctx.strokeStyle = '#00ffff'
     ctx.beginPath()
+    const reach = Math.max(w, h)
     const line = (axis: 'h' | 'v', pos: number) => {
       if (axis === 'v') {
         const x = Math.round(pos * scale + doc.view.panX) + 0.5
-        ctx.moveTo(x, 0)
-        ctx.lineTo(x, h)
+        ctx.moveTo(x, -reach)
+        ctx.lineTo(x, h + reach)
       } else {
         const y = Math.round(pos * scale + doc.view.panY) + 0.5
-        ctx.moveTo(0, y)
-        ctx.lineTo(w, y)
+        ctx.moveTo(-reach, y)
+        ctx.lineTo(w + reach, y)
       }
     }
     g.v.forEach((x, i) => (draft?.axis === 'v' && draft.index === i ? null : line('v', x)))

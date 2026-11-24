@@ -1,3 +1,4 @@
+import { screenToDoc } from '../../core/viewXf.ts'
 import * as actions from '../../core/actions.ts'
 import { perf } from '../../core/perf.ts'
 import type { DocumentSession } from '../../core/session.ts'
@@ -59,6 +60,7 @@ export const CURSORS: Record<ToolId, string> = {
   backgroundEraser: 'none',
   gradient: 'crosshair',
   hand: 'grab',
+  rotateView: 'grab',
   zoom: 'zoom-in',
 }
 
@@ -71,7 +73,8 @@ export function toDoc(
   const cssX = e.clientX - box.left
   const cssY = e.clientY - box.top
   const dpr = actions.viewport.dpr
-  return { x: (cssX * dpr - doc.view.panX) / (doc.view.zoom * dpr), y: (cssY * dpr - doc.view.panY) / (doc.view.zoom * dpr), cssX, cssY }
+  const [x, y] = screenToDoc(doc.view, dpr, actions.viewport.width * dpr, actions.viewport.height * dpr, cssX * dpr, cssY * dpr)
+  return { x, y, cssX, cssY }
 }
 
 export function modeOf(e: { shiftKey: boolean; altKey: boolean }): SelectionMode {

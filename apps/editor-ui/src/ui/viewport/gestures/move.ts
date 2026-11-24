@@ -104,8 +104,8 @@ export function moveLayers(ctx: GestureContext): Gesture {
       dy = Math.round(p.y - start.y)
       const box = mb
       if (box) {
-        dx += snapShift(d, 'x', [box.x + dx, box.x + box.w / 2 + dx, box.x + box.w + dx])
-        dy += snapShift(d, 'y', [box.y + dy, box.y + box.h / 2 + dy, box.y + box.h + dy])
+        dx += snapShift(d, 'x', [box.x + dx, box.x + box.w / 2 + dx, box.x + box.w + dx], carried)
+        dy += snapShift(d, 'y', [box.y + dy, box.y + box.h / 2 + dy, box.y + box.h + dy], carried)
       }
       if (ev.shiftKey) {
         if (Math.abs(dx) > Math.abs(dy)) dy = 0

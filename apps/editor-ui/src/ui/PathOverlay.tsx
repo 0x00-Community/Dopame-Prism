@@ -1,3 +1,4 @@
+import { applyViewRotation } from '../core/viewXf.ts'
 import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
 import { flatten, pathOf } from '../core/paths.ts'
@@ -28,6 +29,7 @@ export function PathOverlay() {
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
+    if (doc) applyViewRotation(ctx, doc.view, w, h)
     const path = doc ? pathOf(doc.snapshot.paths, activePath, doc.activeLayerId) : null
     if (!doc || (!path && !drag)) return
     const scale = doc.view.zoom * dpr

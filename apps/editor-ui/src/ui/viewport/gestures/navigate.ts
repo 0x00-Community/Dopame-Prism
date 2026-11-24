@@ -22,6 +22,24 @@ export function pan(ctx: GestureContext): Gesture {
   }
 }
 
+export function rotateViewGesture(ctx: GestureContext): Gesture {
+  const { d, canvas, e } = ctx
+  const box = canvas.getBoundingClientRect()
+  const cx = box.left + box.width / 2
+  const cy = box.top + box.height / 2
+  const from = Math.atan2(e.clientY - cy, e.clientX - cx)
+  const base = d.view.rotation
+  return {
+    move: (ev) => {
+      const now = Math.atan2(ev.clientY - cy, ev.clientX - cx)
+      let deg = base + ((now - from) * 180) / Math.PI
+      if (ev.shiftKey) deg = Math.round(deg / 15) * 15
+      actions.setRotation(deg, d)
+    },
+    up: () => undefined,
+  }
+}
+
 export function tiltShiftGesture(ctx: GestureContext, t: TiltShift): Gesture | null {
   const { d, canvas, start } = ctx
   const part = tiltHit(t, start.x, start.y, d.view.zoom)

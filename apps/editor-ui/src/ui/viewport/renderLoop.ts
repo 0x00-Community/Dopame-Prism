@@ -22,9 +22,11 @@ export function useRenderLoop(
     const resize = () => {
       const box = wrap.getBoundingClientRect()
       const dpr = window.devicePixelRatio || 1
+      const moved = actions.viewport.width !== Math.max(1, box.width) || actions.viewport.height !== Math.max(1, box.height) || actions.viewport.dpr !== dpr
       actions.viewport.width = Math.max(1, box.width)
       actions.viewport.height = Math.max(1, box.height)
       actions.viewport.dpr = dpr
+      if (moved) store.doc?.changed()
       const w = Math.max(1, Math.round(box.width * dpr))
       const h = Math.max(1, Math.round(box.height * dpr))
       const d = store.doc
@@ -48,12 +50,13 @@ export function useRenderLoop(
         zoom: d.view.zoom,
         panX: d.view.panX,
         panY: d.view.panY,
+        rotation: d.view.rotation,
         dpr: actions.viewport.dpr,
         selectionOffset: store.state.draft?.kind === 'move' ? [store.state.draft.dx, store.state.draft.dy] : [0, 0],
         hideSelection: !!store.state.transform?.selection,
         selectionView: store.state.selectionView,
         selectionInverse: store.state.transform?.outline ? invert(actions.transformAffine(store.state.transform) ?? forward(store.state.transform)) : null,
-        cursor: brushy && c && !spaceDown.current ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: settings.size / 2, ...(store.state.tool !== 'smudge' ? { angle: settings.angle, roundness: settings.roundness } : {}) } : null,
+        cursor: brushy && c && !spaceDown.current ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: settings.size / 2, ...(store.state.tool !== 'smudge' ? { angle: settings.angle - d.view.rotation, roundness: settings.roundness } : {}) } : null,
         line: guide.current,
         time: time / 1000,
       })

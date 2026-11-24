@@ -1,3 +1,4 @@
+import { applyViewRotation } from '../core/viewXf.ts'
 import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
 import { useApp, useDoc } from '../core/store.ts'
@@ -21,6 +22,7 @@ export function PuppetOverlay() {
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
+    if (doc) applyViewRotation(ctx, doc.view, w, h)
     const zoom = doc.view.zoom
     const toScreen = (x: number, y: number): [number, number] => [x * zoom * dpr + doc.view.panX, y * zoom * dpr + doc.view.panY]
     const layer = doc.layers.find((n) => n.id === puppet.layerId)

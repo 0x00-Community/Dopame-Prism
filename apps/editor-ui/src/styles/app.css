@@ -730,6 +730,10 @@ input {
   gap: 6px;
 }
 
+.status-bar.hidden {
+  display: none;
+}
+
 .status-bar {
   display: flex;
   align-items: center;
@@ -2215,6 +2219,55 @@ button.small {
 
 .tool.quick-mask.active .quick-mask-icon::after {
   background: var(--panel, #323232);
+}
+
+.guide-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 24px;
+  row-gap: 14px;
+  align-items: start;
+}
+
+.guide-layout > .rows > .check {
+  grid-column: 1 / -1;
+}
+
+.guide-layout .num {
+  width: 76px;
+}
+
+.guide-margins,
+.guide-options,
+.guide-hint {
+  grid-column: 1 / -1;
+}
+
+.guide-margins {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guide-margin-row {
+  display: grid;
+  grid-template-columns: repeat(4, max-content);
+  gap: 12px;
+}
+
+.guide-margin {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.guide-options {
+  display: flex;
+  gap: 24px;
+}
+
+input:disabled {
+  opacity: 0.4;
 }
 
 .dialog-section {

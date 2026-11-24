@@ -1,3 +1,4 @@
+import { applyViewRotation } from '../core/viewXf.ts'
 import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
 import { useApp, useDoc } from '../core/store.ts'
@@ -19,6 +20,7 @@ export function SelectionOverlay() {
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
+    if (doc) applyViewRotation(ctx, doc.view, w, h)
     const scale = doc.view.zoom * dpr
     const sx = (x: number) => x * scale + doc.view.panX
     const sy = (y: number) => y * scale + doc.view.panY

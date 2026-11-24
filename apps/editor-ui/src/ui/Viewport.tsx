@@ -31,6 +31,7 @@ export function Viewport() {
   const tool = useApp((s) => s.tool)
   const status = useApp((s) => s.status)
   const rulers = useApp((s) => s.rulers)
+  const screen = useApp((s) => s.screenMode)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
@@ -148,7 +149,7 @@ export function Viewport() {
 
   return (
     <div className="document-area">
-      <DocTabs active={doc?.id} />
+      {screen === 'standard' ? <DocTabs active={doc?.id} /> : null}
       <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : CURSORS[tool] }}>
         <canvas ref={canvasRef} className="viewport-canvas" />
         <TransformOverlay />
@@ -165,7 +166,7 @@ export function Viewport() {
         {rulers ? <Rulers point={docPoint} /> : null}
         {!doc ? <StartScreen /> : null}
       </div>
-      <div className="status-bar">
+      <div className={screen === 'full' ? 'status-bar hidden' : 'status-bar'}>
         {doc ? (
           <>
             <ZoomField key={`${doc.id}:${Math.round(doc.view.zoom * 1000)}`} zoom={doc.view.zoom} />

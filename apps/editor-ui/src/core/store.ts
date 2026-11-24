@@ -1,3 +1,4 @@
+import type { Guides } from './types.ts'
 import { useSyncExternalStore } from 'react'
 import type { ProfilePolicy } from './colorProfile.ts'
 import type { DocumentSession } from './session.ts'
@@ -15,7 +16,18 @@ import type { Rgb3, ShapeStrokeWire } from './types.ts'
 import type { CompatReport, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from './types.ts'
 import { DEFAULT_GRADIENT, type GradientDef, type GradientKind } from './gradient.ts'
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
+export interface SnapTargets {
+  readonly guides: boolean
+  readonly grid: boolean
+  readonly layers: boolean
+  readonly bounds: boolean
+}
+
+export type ScreenMode = 'standard' | 'menuBar' | 'full'
+
+export const SCREEN_MODES: readonly ScreenMode[] = ['standard', 'menuBar', 'full']
+
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -287,6 +299,7 @@ export interface AppState {
     | 'unsharpMask'
     | 'addNoise'
     | 'newGuide'
+    | 'newGuideLayout'
     | 'fill'
     | 'trim'
     | 'rotateArbitrary'
@@ -320,13 +333,16 @@ export interface AppState {
   readonly patterns: readonly Pattern[]
   readonly showGrid: boolean
   readonly pixelGrid: boolean
-  readonly snapGrid: boolean
+  readonly snapTo: SnapTargets
+  readonly screenMode: ScreenMode
+  readonly panelsHidden: boolean
   readonly gridSpacing: number
   readonly gridSubdivisions: number
   readonly lockGuides: boolean
   readonly samplers: ReadonlyArray<{ readonly x: number; readonly y: number }>
   readonly ruler: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } | null
   readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly index?: number } | null
+  readonly guidePreview: Guides | null
   readonly transform:
     | (TransformParts & {
         readonly layerId: string
@@ -453,11 +469,14 @@ class Store {
     patterns: BUILT_IN_PATTERNS,
     showGrid: false,
     pixelGrid: true,
-    snapGrid: true,
+    snapTo: { guides: true, grid: true, layers: true, bounds: true },
+    screenMode: 'standard',
+    panelsHidden: false,
     gridSpacing: 100,
     gridSubdivisions: 4,
     lockGuides: false,
     guideDrag: null,
+    guidePreview: null,
     ruler: null,
     samplers: [],
     transform: null,

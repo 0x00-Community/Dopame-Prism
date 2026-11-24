@@ -1,4 +1,5 @@
 import { type ColorProfileInfo, DISPLAY_XF_BYTES, type DisplaySpace, displaySpaceFor, displayTransformData, profileKey } from '../core/colorProfile.ts'
+import { visibleDocRect } from '../core/viewXf.ts'
 import { perf } from '../core/perf.ts'
 import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, ViewState } from '../core/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../core/types.ts'
@@ -316,10 +317,11 @@ export class DocGpu implements DisplayBackend {
     const lw = Math.ceil(this.width / n)
     const lh = Math.ceil(this.height / n)
     const clampTo = (v: number, hi: number) => Math.max(0, Math.min(hi, v))
-    let x0 = clampTo(Math.floor(-view.panX / s / n), lw)
-    let y0 = clampTo(Math.floor(-view.panY / s / n), lh)
-    let x1 = clampTo(Math.ceil((cw - view.panX) / s / n), lw)
-    let y1 = clampTo(Math.ceil((ch - view.panY) / s / n), lh)
+    const seen = visibleDocRect(view, view.dpr, cw, ch)
+    let x0 = clampTo(Math.floor(seen.x0 / n), lw)
+    let y0 = clampTo(Math.floor(seen.y0 / n), lh)
+    let x1 = clampTo(Math.ceil(seen.x1 / n), lw)
+    let y1 = clampTo(Math.ceil(seen.y1 / n), lh)
     if (x1 <= x0 || y1 <= y0) [x0, y0, x1, y1] = [0, 0, Math.min(1, lw), Math.min(1, lh)]
     this.#visible = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
     const r = this.#region
@@ -1246,6 +1248,8 @@ export class DocGpu implements DisplayBackend {
     u[23] = view.selectionView ?? 0
     if (view.line) f.set([view.line.x0, view.line.y0, view.line.x1, view.line.y1], 24)
     f.set(view.selectionOffset, 28)
+    const turn = ((view.rotation ?? 0) * Math.PI) / 180
+    f.set([Math.cos(turn), Math.sin(turn)], 30)
     if (view.selectionInverse) {
       f.set(view.selectionInverse.slice(0, 6), 40)
       u[46] = 1

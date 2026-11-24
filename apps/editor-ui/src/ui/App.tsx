@@ -3,7 +3,7 @@ import * as actions from '../core/actions.ts'
 import { perf } from '../core/perf.ts'
 import { checkProtocol } from '../core/protocol.ts'
 import { offerRecovery, watchWorker } from '../core/recovery.ts'
-import { store, useApp } from '../core/store.ts'
+import { SCREEN_MODES, store, useApp } from '../core/store.ts'
 import { CpuDisplay } from '../cpu/display.ts'
 import { GpuEngine } from '../gpu/device.ts'
 import { DocGpu } from '../gpu/engine.ts'
@@ -76,6 +76,11 @@ function inField(e: KeyboardEvent): boolean {
   return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')
 }
 
+function onCanvas(): boolean {
+  const focus = document.activeElement
+  return !focus || focus === document.body || !!focus.closest('.canvas-wrap')
+}
+
 function shortcut(e: KeyboardEvent): boolean {
   const mod = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
@@ -111,6 +116,7 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'enter') return actions.commitTransform(), true
     if (key === 'escape') return actions.cancelTransform(), true
   }
+  if (store.state.tool === 'rotateView' && key === 'escape' && store.doc?.view.rotation) return actions.resetRotation(), true
   if (mod && key === 'enter' && store.state.activePath) return actions.selectionFromPath(), true
   if (store.state.tool === 'pen' && store.state.penSubpath !== null && (key === 'enter' || key === 'escape')) return actions.penFinish(), true
   const draft = store.state.draft
@@ -198,6 +204,13 @@ function shortcut(e: KeyboardEvent): boolean {
   const arrows: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
   const arrow = arrows[key]
   if (arrow && store.state.tool === 'move') return actions.nudge(arrow[0] * (e.shiftKey ? 10 : 1), arrow[1] * (e.shiftKey ? 10 : 1)), true
+  if (key === 'f' && !e.altKey) {
+    const at = SCREEN_MODES.indexOf(store.state.screenMode)
+    const next = SCREEN_MODES[(at + (e.shiftKey ? SCREEN_MODES.length - 1 : 1)) % SCREEN_MODES.length]!
+    return store.set({ screenMode: next }), true
+  }
+  if (key === 'tab' && !mod && onCanvas()) return store.set((s) => ({ panelsHidden: !s.panelsHidden })), true
+  if (key === 'escape' && store.state.screenMode === 'full' && !store.state.dialog) return store.set({ screenMode: 'standard' }), true
   const picked = /^[a-z]$/.test(key) ? toolForKey(key, e.shiftKey) : null
   if (picked) return chooseTool(picked), true
   if (key === 'x') return actions.swapColors(), true
@@ -242,6 +255,8 @@ export function App() {
   const dialog = useApp((s) => s.dialog)
   const Dialog = dialog ? DIALOGS[dialog] : undefined
   const panels = useApp((s) => s.panels)
+  const screen = useApp((s) => s.screenMode)
+  const hidden = useApp((s) => s.panelsHidden) || screen === 'full'
   const picker = useApp((s) => s.picker !== null)
   useEffect(() => {
     void boot()
@@ -257,23 +272,25 @@ export function App() {
   }, [])
   return (
     <div
-      className="app"
+      className={`app screen-${screen}`}
       onPointerDown={(e) => {
         const target = e.target as HTMLElement
         if (store.state.menu && !target.closest('.menu-root')) store.set({ menu: null })
       }}
     >
-      <MenuBar />
-      <OptionsBar />
+      {screen === 'full' ? null : <MenuBar />}
+      {hidden ? null : <OptionsBar />}
       <div className="workspace">
-        <FloatingPanel />
-        <Toolbar />
+        {hidden ? null : <FloatingPanel />}
+        {hidden ? null : <Toolbar />}
         <Viewport />
-        <div className="dock">
-          {panels.color ? <ColorPanel /> : null}
-          {panels.properties ? <PropertiesPanel /> : null}
-          {panels.layers ? <LayersPanel /> : null}
-        </div>
+        {hidden ? null : (
+          <div className="dock">
+            {panels.color ? <ColorPanel /> : null}
+            {panels.properties ? <PropertiesPanel /> : null}
+            {panels.layers ? <LayersPanel /> : null}
+          </div>
+        )}
       </div>
       {Dialog ? <DialogHost dialog={Dialog} /> : null}
       {picker ? <ColorPickerDialog /> : null}

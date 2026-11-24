@@ -1,3 +1,4 @@
+import { rotateDelta, unrotateScreen } from '../viewXf.ts'
 import type { DocumentSession } from '../session.ts'
 import { store } from '../store.ts'
 import { viewport } from './internal.ts'
@@ -38,11 +39,12 @@ export function zoomAt(factor: number, cssX = viewport.width / 2, cssY = viewpor
   if (!doc) return
   const dpr = viewport.dpr
   const before = doc.view.zoom
-  const docX = (cssX * dpr - doc.view.panX) / (before * dpr)
-  const docY = (cssY * dpr - doc.view.panY) / (before * dpr)
+  const [ux, uy] = unrotateScreen(doc.view, viewport.width * dpr, viewport.height * dpr, cssX * dpr, cssY * dpr)
+  const docX = (ux - doc.view.panX) / (before * dpr)
+  const docY = (uy - doc.view.panY) / (before * dpr)
   setZoom(doc, before * factor)
-  doc.view.panX = cssX * dpr - docX * doc.view.zoom * dpr
-  doc.view.panY = cssY * dpr - docY * doc.view.zoom * dpr
+  doc.view.panX = ux - docX * doc.view.zoom * dpr
+  doc.view.panY = uy - docY * doc.view.zoom * dpr
   doc.changed()
   viewport.invalidate()
 }
@@ -53,11 +55,34 @@ export function actualPixels(): void {
   zoomAt(1 / doc.view.zoom)
 }
 
+export function setRotation(degrees: number, doc = store.doc): void {
+  if (!doc || !Number.isFinite(degrees)) return
+  const wrapped = ((((degrees + 180) % 360) + 360) % 360) - 180
+  const next = Math.round(wrapped * 100) / 100
+  const turn = next - doc.view.rotation
+  if (turn === 0) return
+  const dpr = viewport.dpr
+  const w = viewport.width * dpr
+  const h = viewport.height * dpr
+  const [cx, cy] = unrotateScreen(doc.view, w, h, w / 2, h / 2)
+  doc.view.rotation = next
+  const [nx, ny] = unrotateScreen(doc.view, w, h, w / 2, h / 2)
+  doc.view.panX += nx - cx
+  doc.view.panY += ny - cy
+  doc.changed()
+  viewport.invalidate()
+}
+
+export function resetRotation(doc = store.doc): void {
+  setRotation(0, doc)
+}
+
 export function panBy(dx: number, dy: number): void {
   const doc = store.doc
   if (!doc) return
-  doc.view.panX += dx * viewport.dpr
-  doc.view.panY += dy * viewport.dpr
+  const [rx, ry] = rotateDelta(doc.view, dx, dy)
+  doc.view.panX += rx * viewport.dpr
+  doc.view.panY += ry * viewport.dpr
   doc.changed()
   viewport.invalidate()
 }

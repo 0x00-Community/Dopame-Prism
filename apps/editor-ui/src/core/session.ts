@@ -37,6 +37,7 @@ export interface View {
   zoom: number
   panX: number
   panY: number
+  rotation: number
 }
 
 const CHUNK = 1024
@@ -68,7 +69,7 @@ export class DocumentSession {
   readonly maskThumbs = new Map<string, Thumb>()
   maskTarget = false
   readonly #layerMaskGen = new Map<string, number>()
-  view: View = { zoom: 1, panX: 0, panY: 0 }
+  view: View = { zoom: 1, panX: 0, panY: 0, rotation: 0 }
   fitted = false
   #queue: Promise<unknown> = Promise.resolve()
   readonly #local = new Map<string, number>()
