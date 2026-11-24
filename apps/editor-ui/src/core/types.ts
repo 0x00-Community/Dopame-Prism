@@ -240,6 +240,7 @@ export interface Snapshot {
   readonly can_reselect?: boolean
   readonly paths?: readonly PathInfo[]
   readonly comps?: readonly LayerComp[]
+  readonly guides?: Guides
 }
 
 export interface LayerCompState {

@@ -99,6 +99,9 @@ Json Kernel::step_record(const Document &doc, const char *kind, std::uint64_t re
   if (doc.state.comps != target.comps) {
     record["comps"] = target.comps;
   }
+  if (doc.state.guides != target.guides) {
+    record["guides"] = guides_json(target.guides);
+  }
   record["nodes"] = nodes_json(target);
   return record;
 }

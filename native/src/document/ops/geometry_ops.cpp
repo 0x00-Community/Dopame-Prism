@@ -31,7 +31,8 @@ namespace {
 
 constexpr std::int64_t kMaxCropCoord = 1 << 20;
 
-template <typename Map> void map_paths(OpContext &c, Map map) {
+template <typename Map> void map_vector_data(OpContext &c, Map map) {
+  auto snap = [](double v) { return std::round(v * 100.0) / 100.0; };
   for (PathItem &p : c.state.paths) {
     for (Json &sub : p.subpaths) {
       for (Json &a : sub["anchors"]) {
@@ -39,17 +40,37 @@ template <typename Map> void map_paths(OpContext &c, Map map) {
           double ox = 0.0;
           double oy = 0.0;
           map(a[k].get<double>(), a[k + 1].get<double>(), ox, oy);
-          a[k] = std::round(ox * 100.0) / 100.0;
-          a[k + 1] = std::round(oy * 100.0) / 100.0;
+          a[k] = snap(ox);
+          a[k + 1] = snap(oy);
         }
       }
     }
   }
+  Guides out;
+  auto line = [&](bool vertical, double at) {
+    double x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0;
+    map(vertical ? at : 0.0, vertical ? 0.0 : at, x0, y0);
+    map(vertical ? at : 1.0, vertical ? 1.0 : at, x1, y1);
+    if (std::abs(x0 - x1) < 1e-6) {
+      out.v.push_back(snap(x0));
+    } else if (std::abs(y0 - y1) < 1e-6) {
+      out.h.push_back(snap(y0));
+    } else {
+      (vertical ? out.v : out.h).push_back(at);
+    }
+  };
+  for (double y : c.state.guides.h) {
+    line(false, y);
+  }
+  for (double x : c.state.guides.v) {
+    line(true, x);
+  }
+  c.state.guides = std::move(out);
 }
 
 void shift_anchors(OpContext &c, int dx, int dy) {
   if (dx != 0 || dy != 0) {
-    map_paths(c, [&](double x, double y, double &ox, double &oy) {
+    map_vector_data(c, [&](double x, double y, double &ox, double &oy) {
       ox = x + dx;
       oy = y + dy;
     });
@@ -317,7 +338,7 @@ void op_image_resize(OpContext &c, const Json &args) {
   remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
     return resample_mask(grid, value, width, height, mode, c.pool);
   });
-  map_paths(c, [&](double x, double y, double &ox, double &oy) {
+  map_vector_data(c, [&](double x, double y, double &ox, double &oy) {
     ox = x * sx;
     oy = y * sy;
   });
@@ -420,7 +441,7 @@ void op_image_rotate_arbitrary(OpContext &c, const Json &args) {
   remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
     return transform_mask(grid, value, m, Resample::Bicubic, c.pool);
   });
-  map_paths(c, [&](double x, double y, double &ox, double &oy) {
+  map_vector_data(c, [&](double x, double y, double &ox, double &oy) {
     ox = m.a * x + m.c * y + m.e;
     oy = m.b * x + m.d * y + m.f;
   });
@@ -463,7 +484,7 @@ void op_image_rotate(OpContext &c, const Json &args) {
   rotate_outside(c, r, w, h);
   remap_channels(c, selection,
                  [&](const Mask &grid, std::uint8_t value) { return rotate_mask(grid, value, r, c.pool); });
-  map_paths(c, [&](double x, double y, double &ox, double &oy) { rotate_point(r, w, h, x, y, ox, oy); });
+  map_vector_data(c, [&](double x, double y, double &ox, double &oy) { rotate_point(r, w, h, x, y, ox, oy); });
   {
     double x0 = 0, y0 = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0;
     rotate_point(r, w, h, 0, 0, x0, y0);

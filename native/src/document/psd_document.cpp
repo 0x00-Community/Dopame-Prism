@@ -178,6 +178,41 @@ std::vector<std::uint8_t> path_records(const Json &subpaths, int width, int heig
   return out;
 }
 
+std::vector<std::uint8_t> guide_records(const Guides &guides) {
+  std::vector<std::uint8_t> out(16);
+  store_be32(out.data(), 1);
+  store_be32(out.data() + 4, 576);
+  store_be32(out.data() + 8, 576);
+  store_be32(out.data() + 12, static_cast<std::uint32_t>(guides.h.size() + guides.v.size()));
+  auto put = [&](double at, std::uint8_t direction) {
+    std::uint8_t rec[5];
+    store_be32(rec, static_cast<std::uint32_t>(static_cast<std::int32_t>(std::lround(at * 32.0))));
+    rec[4] = direction;
+    out.insert(out.end(), rec, rec + 5);
+  };
+  for (double x : guides.v) {
+    put(x, 0);
+  }
+  for (double y : guides.h) {
+    put(y, 1);
+  }
+  return out;
+}
+
+Guides guides_from_records(const std::vector<std::uint8_t> &data) {
+  Guides out;
+  if (data.size() < 16) {
+    return out;
+  }
+  const std::size_t count = load_be32(data.data() + 12);
+  for (std::size_t i = 0; i < count && 16 + i * 5 + 5 <= data.size() && i < 1000; ++i) {
+    const std::uint8_t *rec = data.data() + 16 + i * 5;
+    const double at = static_cast<std::int32_t>(load_be32(rec)) / 32.0;
+    (rec[4] == 0 ? out.v : out.h).push_back(std::round(at * 100.0) / 100.0);
+  }
+  return out;
+}
+
 Json subpaths_from_records(const std::vector<std::uint8_t> &data, int width, int height) {
   Json subpaths = Json::array();
   auto u16 = [&](std::size_t p) { return load_be16(data.data() + p); };
@@ -254,6 +289,10 @@ void import_extras(const PsdDocument &psd, DocState &state, Report &report, Thre
   }
   if (paths > 0) {
     report.preserved(std::to_string(paths) + " paths");
+  }
+  state.guides = guides_from_records(psd.guides);
+  if (!state.guides.h.empty() || !state.guides.v.empty()) {
+    report.preserved(std::to_string(state.guides.h.size() + state.guides.v.size()) + " guides");
   }
 }
 
@@ -617,6 +656,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   if (state.profile) {
     resources.push_back({1039, "", state.profile->icc});
   }
+  if (!state.guides.h.empty() || !state.guides.v.empty()) {
+    resources.push_back({1032, "", guide_records(state.guides)});
+  }
   for (std::size_t i = 0; i < state.paths.size() && i < 998; ++i) {
     const PathItem &p = state.paths[i];
     resources.push_back(
@@ -656,6 +698,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   }
   if (state.paths.size() > 0) {
     report.preserved(std::to_string(std::min<std::size_t>(state.paths.size(), 998)) + " paths");
+  }
+  if (!state.guides.h.empty() || !state.guides.v.empty()) {
+    report.preserved(std::to_string(state.guides.h.size() + state.guides.v.size()) + " guides");
   }
   return report.json();
 }

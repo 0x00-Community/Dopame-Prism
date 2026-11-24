@@ -196,6 +196,7 @@ export interface OpArgs {
   'layer.content_aware_scale': { readonly box: Rect; readonly target: Rect }
   'history.snapshot.restore': { readonly index: number }
   'document.comps.set': { readonly comps: readonly LayerComp[] }
+  'document.guides.set': { readonly h: readonly number[]; readonly v: readonly number[] }
   'layer.smart.filter.set': { readonly index: number; readonly enabled?: boolean; readonly args?: Readonly<Record<string, unknown>> }
   'layer.smart.filter.delete': { readonly index: number }
   'history.fade': { readonly step: number; readonly opacity: number; readonly mode: BlendMode }
@@ -478,6 +479,7 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.content_aware_scale': true,
   'history.snapshot.restore': true,
   'document.comps.set': true,
+  'document.guides.set': true,
   'layer.smart.filter.set': true,
   'layer.smart.filter.delete': true,
   'filter.apply': true,

@@ -11,7 +11,6 @@ export function GuideOverlay() {
   const spacing = useApp((s) => s.gridSpacing)
   const subdivisions = useApp((s) => s.gridSubdivisions)
   const grid = showGrid ? { spacing, sub: subdivisions } : null
-  useApp((s) => s.guides)
   const draft = useApp((s) => s.guideDrag)
   const ruler = useApp((s) => (s.tool === 'ruler' ? s.ruler : null))
   const samplers = useApp((s) => s.samplers)

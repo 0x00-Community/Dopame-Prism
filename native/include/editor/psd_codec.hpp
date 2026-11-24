@@ -68,6 +68,7 @@ struct PsdDocument {
   std::vector<std::vector<std::uint8_t>> alpha_planes;
   std::vector<PsdResource> paths;
   std::vector<std::uint8_t> icc;
+  std::vector<std::uint8_t> guides;
 };
 
 std::vector<std::uint8_t> psd_icc(const std::uint8_t *data, std::size_t size);

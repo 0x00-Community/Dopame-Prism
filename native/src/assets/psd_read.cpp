@@ -406,6 +406,8 @@ void parse_resources(Reader &r, PsdDocument &doc) {
       }
     } else if (id == 1039) {
       doc.icc.assign(r.at(start), r.at(start) + size);
+    } else if (id == 1032) {
+      doc.guides.assign(r.at(start), r.at(start) + size);
     } else if (id >= 2000 && id <= 2997) {
       doc.paths.push_back({id, mac_roman_to_utf8(name), std::vector<std::uint8_t>(r.at(start), r.at(start) + size)});
     }

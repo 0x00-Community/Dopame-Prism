@@ -247,6 +247,8 @@ void op_document_comps_set(OpContext &c, const Json &, const Json &args) {
   c.state.comps = comps;
 }
 
+void op_document_guides_set(OpContext &c, const Json &, const Json &args) { c.state.guides = parse_guides(args); }
+
 void op_history_snapshot_restore(OpContext &c, const Json &, const Json &args) {
   const std::int64_t index = get_int_in(args, "index", 0, 63);
   if (static_cast<std::size_t>(index) >= c.doc.snapshots.size()) {
@@ -377,6 +379,7 @@ void add_layer_ops(OpTable &table) {
           {"layer.fill.set", op_layer_fill_set, false},
           {"history.snapshot.restore", op_history_snapshot_restore, false},
           {"document.comps.set", op_document_comps_set, false},
+          {"document.guides.set", op_document_guides_set, false},
           {"layer.rename", op_layer_rename, false},
           {"layer.opacity.set", op_layer_opacity_set, false},
           {"layer.clip.set", op_layer_clip_set, false},

@@ -367,7 +367,8 @@ TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
                      {"color", {0, 0, 0, 255}},
                      {"rect", {{"x", 40}, {"y", 0}, {"w", 24}, {"h", 48}}}}}}}));
   REQUIRE(commit(
-      {{{"op", "layer.locks.set"}, {"target_id", styled}, {"args", {{"transparent", true}, {"position", true}}}}}));
+      {{{"op", "layer.locks.set"}, {"target_id", styled}, {"args", {{"transparent", true}, {"position", true}}}},
+       {{"op", "document.guides.set"}, {"target_id", ""}, {"args", {{"h", {12.5, 40}}, {"v", {8}}}}}}));
   Expected before = capture(env, doc);
 
   Stack second(env.dir);
@@ -387,6 +388,8 @@ TEST(recovery_keeps_groups_adjustment_layers_and_styles) {
   REQUIRE(chans_after.size() == 2);
   CHECK_EQ(second.call("document.snapshot", {{"document_id", recovered}}).result()["paths"],
            env.call("document.snapshot", {{"document_id", doc}}).result()["paths"]);
+  CHECK_EQ(second.call("document.snapshot", {{"document_id", recovered}}).result()["guides"],
+           Json({{"h", {12.5, 40}}, {"v", {8}}}));
   CHECK_EQ(chans_after, chans_before);
   for (const Json &ch : chans_before) {
     const std::string cid = ch["id"];

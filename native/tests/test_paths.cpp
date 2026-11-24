@@ -241,3 +241,37 @@ TEST(paths_make_work_path_from_selection) {
     CHECK(last["subpaths"][0]["anchors"].size() >= 4 && last["subpaths"][0]["anchors"].size() <= 8);
   }
 }
+
+// Guides are document state: canvas operations move them like path anchors, undo puts them back, a quarter turn
+// swaps their axis and an arbitrary rotation leaves them where they were.
+TEST(guides_follow_canvas_operations) {
+  Env env;
+  Json snap = env.create(100, 80);
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  auto guides = [&]() { return env.call("document.snapshot", {{"document_id", doc}}).result()["guides"]; };
+  auto op = [](const char *name, Json args) { return Json{{"op", name}, {"target_id", ""}, {"args", std::move(args)}}; };
+  CHECK_EQ(guides(), Json({{"h", Json::array()}, {"v", Json::array()}}));
+  REQUIRE(commit({op("document.guides.set", {{"h", {10}}, {"v", {30}}})}).ok());
+  CHECK_EQ(commit({op("document.guides.set", {{"h", {"x"}}})}).code(), std::string("INVALID_ARGUMENT"));
+  REQUIRE(commit({op("canvas.resize", {{"width", 200}, {"height", 80}, {"anchor", {0.5, 0.5}}})}).ok());
+  CHECK_EQ(guides(), Json({{"h", {10}}, {"v", {80}}}));
+  REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
+  rev += 1;
+  CHECK_EQ(guides(), Json({{"h", {10}}, {"v", {30}}}));
+  REQUIRE(commit({op("image.rotate", {{"rotation", "cw90"}})}).ok());
+  CHECK_EQ(guides(), Json({{"h", {30}}, {"v", {70}}}));
+  REQUIRE(commit({op("image.resize", {{"width", 160}, {"height", 200}, {"resample", "nearest"}})}).ok());
+  CHECK_EQ(guides(), Json({{"h", {60}}, {"v", {140}}}));
+  REQUIRE(commit({op("canvas.crop", {{"x", 20}, {"y", 10}, {"w", 100}, {"h", 100}})}).ok());
+  CHECK_EQ(guides(), Json({{"h", {50}}, {"v", {120}}}));
+  REQUIRE(commit({op("image.rotate", {{"rotation", "arbitrary"}, {"angle", 30}})}).ok());
+  CHECK_EQ(guides(), Json({{"h", {50}}, {"v", {120}}}));
+}

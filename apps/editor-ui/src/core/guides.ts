@@ -1,3 +1,5 @@
+import { guarded } from './actions/internal.ts'
+import { op } from './ops.ts'
 import { store } from './store.ts'
 import type { DocumentSession } from './session.ts'
 import type { Guides } from './types.ts'
@@ -8,28 +10,30 @@ const NONE: Guides = { h: [], v: [] }
 const SNAP_PX = 8
 
 export function guidesOf(doc: DocumentSession | null | undefined): Guides {
-  return (doc && store.state.guides[doc.id]) || NONE
+  return doc?.snapshot.guides ?? NONE
 }
 
-function setGuides(doc: DocumentSession, next: Guides): void {
-  store.set((s) => ({ guides: { ...s.guides, [doc.id]: next } }))
+function setGuides(doc: DocumentSession, label: string, next: Guides): void {
+  void guarded(() => doc.commit(label, [op('document.guides.set', '', { h: next.h, v: next.v })]))
 }
 
 export function addGuide(doc: DocumentSession, axis: 'h' | 'v', pos: number): void {
   const g = guidesOf(doc)
-  setGuides(doc, { ...g, [axis]: [...g[axis], pos] })
+  setGuides(doc, 'New Guide', { ...g, [axis]: [...g[axis], pos] })
 }
 
 export function moveGuide(doc: DocumentSession, axis: 'h' | 'v', index: number, pos: number | null): void {
   const g = guidesOf(doc)
   const list = [...g[axis]]
   if (pos === null) list.splice(index, 1)
+  else if (list[index] === pos) return
   else list[index] = pos
-  setGuides(doc, { ...g, [axis]: list })
+  setGuides(doc, pos === null ? 'Delete Guide' : 'Move Guide', { ...g, [axis]: list })
 }
 
 export function clearGuides(doc: DocumentSession): void {
-  setGuides(doc, NONE)
+  const g = guidesOf(doc)
+  if (g.h.length || g.v.length) setGuides(doc, 'Clear Guides', NONE)
 }
 
 export function guideAt(doc: DocumentSession, x: number, y: number): { axis: 'h' | 'v'; index: number } | null {

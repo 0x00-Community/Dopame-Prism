@@ -470,3 +470,23 @@ TEST(psd_keeps_layer_pixels_outside_the_canvas) {
           .ok());
   CHECK(env.read_layer(doc2, node["id"]) == original);
 }
+
+// Guides travel through the PSD grid-and-guides resource (1032) in 1/32 pixel units.
+TEST(psd_round_trips_guides) {
+  Env env;
+  Json snap = env.create(40, 30);
+  std::string doc = snap["document_id"];
+  Call set = env.commit(doc, 0,
+                        Json::array({{{"op", "document.guides.set"},
+                                      {"target_id", ""},
+                                      {"args", {{"h", {7.5, 20}}, {"v", {-3, 12.25}}}}}}));
+  REQUIRE(set.ok());
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  CHECK(mentions(exported.result()["export_report"]["preserved"], "4 guides"));
+  Bytes file = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  Call opened = env.call("document.open", {{"asset_id", upload(env, file)}});
+  REQUIRE(opened.ok());
+  CHECK_EQ(opened.result()["guides"], Json({{"h", {7.5, 20}}, {"v", {-3, 12.25}}}));
+  CHECK(mentions(opened.result()["import_report"]["preserved"], "4 guides"));
+}

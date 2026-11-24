@@ -529,6 +529,7 @@ Json snapshot_json(const Document &doc) {
               {"channels", channels_json(doc.state)},
               {"paths", paths_json(doc.state)},
               {"comps", doc.state.comps},
+              {"guides", guides_json(doc.state.guides)},
               {"can_reselect", doc.state.last_selection != nullptr}};
 }
 
@@ -541,6 +542,30 @@ Json channels_json(const DocState &state) {
                        {"generation", ch.mask.generation},
                        {"stored", rect_json(stored_bounds(*ch.mask.grid))},
                        {"quick_mask", ch.id == kQuickMaskId}});
+  }
+  return out;
+}
+
+Json guides_json(const Guides &guides) { return Json{{"h", guides.h}, {"v", guides.v}}; }
+
+Guides parse_guides(const Json &value) {
+  if (!value.is_object()) {
+    fail(StatusCode::InvalidArgument, "guides must be {h: [y...], v: [x...]}");
+  }
+  Guides out;
+  for (const char *axis : {"h", "v"}) {
+    const Json &list = value.contains(axis) ? value.at(axis) : Json::array();
+    if (!list.is_array() || list.size() > 1000) {
+      fail(StatusCode::InvalidArgument, std::string("guides.") + axis + " must be an array of at most 1000 positions");
+    }
+    std::vector<double> &dst = axis[0] == 'h' ? out.h : out.v;
+    for (const Json &p : list) {
+      double v = as_number(p, axis);
+      if (!std::isfinite(v) || std::abs(v) > static_cast<double>(1 << 20)) {
+        fail(StatusCode::InvalidArgument, std::string("guides.") + axis + " positions must be finite and within 2^20");
+      }
+      dst.push_back(std::round(v * 100.0) / 100.0);
+    }
   }
   return out;
 }

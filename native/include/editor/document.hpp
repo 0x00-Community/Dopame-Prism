@@ -75,6 +75,14 @@ struct AlphaChannel {
 
 inline const char *const kQuickMaskId = "Q";
 
+struct Guides {
+  std::vector<double> h;
+  std::vector<double> v;
+};
+
+inline bool operator==(const Guides &a, const Guides &b) { return a.h == b.h && a.v == b.v; }
+inline bool operator!=(const Guides &a, const Guides &b) { return !(a == b); }
+
 struct DocState {
   int width = 0;
   int height = 0;
@@ -86,6 +94,7 @@ struct DocState {
   std::vector<PathItem> paths;
   ProfilePtr profile;
   Json comps = Json::array();
+  Guides guides;
 };
 
 inline std::string channel_key(const std::string &id) { return "#" + id; }
@@ -176,6 +185,8 @@ std::vector<MaskPlaneChange> changed_mask_planes(const DocState &from, const Doc
 Json selection_json(const DocState &state);
 Json channels_json(const DocState &state);
 Json paths_json(const DocState &state);
+Json guides_json(const Guides &guides);
+Guides parse_guides(const Json &value);
 int find_path(const DocState &state, const std::string &id);
 int find_channel(const DocState &state, const std::string &id);
 Json nodes_json(const DocState &state);

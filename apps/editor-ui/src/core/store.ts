@@ -9,7 +9,7 @@ import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
 import { loadExtras } from './toolbarPrefs.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { Rgb3, ShapeStrokeWire } from './types.ts'
-import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from './types.ts'
+import type { CompatReport, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from './types.ts'
 import { DEFAULT_GRADIENT, type GradientDef, type GradientKind } from './gradient.ts'
 
 export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'eyedropper' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'zoom'
@@ -250,7 +250,6 @@ export interface AppState {
   readonly status: string
   readonly hud: boolean
   readonly rulers: boolean
-  readonly guides: Readonly<Record<string, Guides>>
   readonly showGuides: boolean
   readonly snap: boolean
   readonly patterns: readonly Pattern[]
@@ -378,7 +377,6 @@ class Store {
     status: 'Starting…',
     hud: false,
     rulers: true,
-    guides: {},
     showGuides: true,
     snap: true,
     patterns: BUILT_IN_PATTERNS,

@@ -46,6 +46,7 @@ struct Replay {
   Json channels = Json::array();
   Json paths = Json::array();
   Json comps = Json::array();
+  Json guides = Json::object();
   Json profile;
   std::size_t records = 0;
   std::uint64_t valid_bytes = 0;
@@ -102,6 +103,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.channels = snap.value("channels", Json::array());
         r.paths = snap.value("paths", Json::array());
         r.comps = snap.value("comps", Json::array());
+        r.guides = snap.value("guides", Json::object());
         r.profile = nullptr;
         r.layers.clear();
         r.masks.clear();
@@ -155,6 +157,9 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
       }
       if (rec.contains("comps")) {
         r.comps = rec.at("comps");
+      }
+      if (rec.contains("guides")) {
+        r.guides = rec.at("guides");
       }
       std::map<std::string, TileMap> kept;
       std::map<std::string, MaskReplay> kept_masks;
@@ -292,6 +297,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   state.height = r.height;
   state.profile = profile_from_record(r.profile);
   state.comps = r.comps;
+  state.guides = parse_guides(r.guides);
   auto load_tiles = [&](const std::string &key, Raster &raster) {
     if (auto it = r.layers.find(key); it != r.layers.end()) {
       for (const auto &kv : it->second) {
