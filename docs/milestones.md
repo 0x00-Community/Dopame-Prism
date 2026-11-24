@@ -187,11 +187,11 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 
 | 检查 | 结果 |
 |---|---|
-| 测试 | `filter_gallery_photocopy_grain_ink`（64×32 黑白对半图与纯灰图）：影印在黑白交界的暗侧 < 120、平坦黑区 > 240（白）；颗粒在纯灰一行上出现 10 种以上取值、均值仍在 128 ± 6；阴影线在交界处 < 60、平坦白区仍是 255。300 个测试全过 |
-| 界面（`docs/measurements/2026-11-24_gallery-photocopy.png`、`…-ink-outlines.png`、`…-grain.png`） | 云彩上：影印是白底黑色斑点（局部比周围暗的地方）；阴影线是原色调上叠一层黑色细线；颗粒是细噪点加对比度；每种一步历史 |
+| 测试 | `filter_gallery_photocopy_grain_ink`（64×32 黑白对半图与纯灰图）：影印在黑白交界的暗侧 < 120、平坦黑区 > 240（白）；颗粒在纯灰一行上出现 10 种以上取值、均值仍在 128 ± 6；墨水轮廓在交界处 < 60、平坦白区仍是 255。300 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_gallery-photocopy.png`、`…-ink-outlines.png`、`…-grain.png`） | 云彩上：影印是白底黑色斑点（局部比周围暗的地方）；墨水轮廓是原色调上叠一层黑色细线；颗粒是细噪点加对比度；每种一步历史 |
 | 旧的粘滞参数 | 对话框读 `values[id] ?? defaults`，旧版本保存的设置里没有新效果也不会报错 |
 
-未做：颗粒的其它类型（Regular 以外）、阴影线的描边方向、影印的半色调网点。
+未做：颗粒的其它类型（Regular 以外）、墨水轮廓的描边方向、影印的半色调网点。
 
 **里程碑 140：修边**：Layer ▸ Matting ▸ Defringe… / Remove Black Matte / Remove White Matte，新操作 `layer.matting`（protocol §5）。
 
