@@ -38,7 +38,7 @@ function LockButtons() {
       {LOCK_BUTTONS.slice(0, 3).map((b) => (
         <LockButton key={b.name} button={b} own={own[b.name]} effective={effective[b.name]} layer={layer} />
       ))}
-      <span className="lock-btn disabled" title="Prevent auto-nesting in artboards (not available yet)">
+      <span className="lock-btn disabled" role="button" aria-label="Prevent auto-nesting in artboards" aria-disabled="true" title="Prevent auto-nesting in artboards (not available yet)">
         <Icon name="crop" size={13} />
       </span>
       <LockButton button={LOCK_BUTTONS[3]!} own={own.all} effective={effective.all} layer={layer} />
@@ -51,6 +51,10 @@ function LockButton({ button, own, effective, layer }: { button: (typeof LOCK_BU
   return (
     <span
       className={['lock-btn', state, layer ? '' : 'disabled'].join(' ')}
+      role="button"
+      aria-label={button.title}
+      aria-pressed={own}
+      aria-disabled={!layer || undefined}
       title={button.title}
       data-lock={button.name}
       onPointerDown={(e) => {
@@ -166,7 +170,24 @@ export function LayersPanel() {
           }}
         />
       </div>
-      <div className="layers-list" ref={listRef}>
+      <div
+        className="layers-list"
+        ref={listRef}
+        role="listbox"
+        aria-label="Layers"
+        aria-multiselectable="true"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          const ids = rows.map((r) => r.node.id)
+          const at = ids.indexOf(doc!.activeLayerId)
+          const next = e.key === 'ArrowUp' ? at - 1 : e.key === 'ArrowDown' ? at + 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : null
+          if (next === null) return
+          e.preventDefault()
+          e.stopPropagation()
+          const id = ids[Math.max(0, Math.min(ids.length - 1, next))]
+          if (id) doc!.setActive(id)
+        }}
+      >
         {rows.map((row) => {
           const node = row.node
           const group = node.kind === 'group'
@@ -177,6 +198,12 @@ export function LayersPanel() {
             <Fragment key={node.id}>
               <div
                 data-id={node.id}
+                data-layer-id={node.id}
+                role="option"
+                aria-label={node.name}
+                aria-selected={active || doc!.selectedIds.has(node.id)}
+                aria-level={row.depth + 1}
+                aria-expanded={group ? !collapsed.has(node.id) : undefined}
                 className={['layer-row', group ? 'group' : '', active || doc!.selectedIds.has(node.id) ? 'active' : '', drop].join(' ')}
                 onPointerDown={(e) => {
                   if ((e.target as HTMLElement).closest('.layer-eye, .layer-disclosure')) return
@@ -232,7 +259,13 @@ export function LayersPanel() {
                 }}
                 onContextMenu={(e) => e.preventDefault()}
               >
-                <span className="layer-eye" onPointerDown={() => actions.setVisibility(node.id, !node.visible)}>
+                <span
+                  className="layer-eye"
+                  role="checkbox"
+                  aria-checked={node.visible}
+                  aria-label="Visible"
+                  onPointerDown={() => actions.setVisibility(node.id, !node.visible)}
+                >
                   {node.visible ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
                 </span>
                 {row.depth > 0 ? <span className="layer-indent" style={{ width: row.depth * 18 }} /> : null}

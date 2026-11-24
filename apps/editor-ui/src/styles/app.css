@@ -3608,3 +3608,7 @@ button.small {
 .stroke-preset span {
   font-size: 11px;
 }
+
+.dialog-host {
+  display: contents;
+}

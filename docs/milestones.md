@@ -58,6 +58,23 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 181：界面语义（SPEC STD-020）**：STD-020 的验收是“用键盘和可访问性树定位图层面板、工具和动作，核对 role/name；重排面板后仍通过文档稳定 ID 定位图层”。`acdev inspect` 看下来：菜单、面板标签、文档标签都是纯文本，图层行只是一个缩略图加一段文字，数字框匿名，图标字体字形以空文本节点混在树里。
+
+| 部位 | 现在 |
+|---|---|
+| 菜单 | `menubar` / `menuitem`（`aria-haspopup`、`aria-expanded`）；打开的菜单是 `menu`，勾选项是 `menuitemcheckbox` + `aria-checked`，禁用 `aria-disabled`，快捷键 `aria-keyshortcuts`，名字只是菜单文字（勾号、快捷键符号 `aria-hidden`） |
+| 工具栏 | `toolbar` “Tools”，当前工具 `aria-pressed` |
+| 面板 | 每个面板是以当前标签命名的 `region`，标签条 `tablist` / `tab` + `aria-selected`，内容 `tabpanel`；折叠、面板菜单是带名字的按钮 |
+| 图层 | `listbox` “Layers”（可多选、可获得焦点，↑ / ↓ / Home / End 换当前图层），每行 `option`，名字 = 图层名，`aria-selected`、`aria-level`、组的 `aria-expanded`，稳定 ID `data-layer-id`；眼睛是 `checkbox` “Visible”，锁是带 `aria-pressed` 的按钮 |
+| 文档标签 | `tablist` “Documents”，`tab` + `data-document-id`，关闭按钮 “Close <文档名>” |
+| 对话框 | 挂载对话框的宿主统一给 `.dialog` 加 `dialog` / `aria-modal` 和取自标题的名字（约 80 个对话框不用逐个改） |
+| 输入框 | `NumberField` 用所在 `Field` 的标签作 `aria-label`；`Field` 里其它控件用 `aria-labelledby` 指向标签；属性面板 W / H / X / Y、弹出滑块、缩放框单独命名 |
+| 图标 | 图标字形 `aria-hidden` |
+
+验证：新脚本 `e2e/a11y.ts`（只通过 `acdev query` / `act` / `input` 操作）14 项全过：菜单栏与菜单项名字、工具名与按下状态、新建文档对话框及其字段名、Layers 区域与选项、只有当前图层被选中、聚焦图层列表后 ↓ 选中下一个、⌘] 调整顺序后 `data-layer-id` 仍指向同一图层、可见文本框全部有名字、名字里没有图标字形或快捷键符号。上游 main 与带 O17 的运行时上都通过。
+
+发现的运行时缺陷（O17）：从内容得到的名字（按钮、标签、选项……）会把 `aria-hidden` 的子树算进去。`e2e/a11y-glyphs.ts` 统计整棵树：上游 main 上开始页的 “New file” / “Open…” 两个按钮名字里带图标字形，O17 运行时上 0 个。修改见 `docs/os/accname-hidden.md`。
+
 **里程碑 180：形状描边选项（虚线、点线、端点、拐角）**：用户在 M176 前反馈“形状工具缺很多”，当时补了描边、无填充和角度，还差 Photoshop 的“描边选项”。原来的描边是“外轮廓减内轮廓”，只能画实线、直角拐角。
 
 | 项 | 做法 | 验证 |

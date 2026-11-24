@@ -352,17 +352,17 @@ function TransformFields({ id, box }: { id: string; box: Rect }) {
   return (
     <div className="props-transform">
       <span className="muted">W</span>
-      <NumberField value={box.w} min={1} max={65536} unit="px" onChange={setW} />
-      <span className={linked ? 'props-link on' : 'props-link'} title="Link width and height" onPointerDown={() => setLinked(!linked)}>
+      <NumberField label="Width" value={box.w} min={1} max={65536} unit="px" onChange={setW} />
+      <span className={linked ? 'props-link on' : 'props-link'} role="button" aria-label="Link width and height" aria-pressed={linked} title="Link width and height" onPointerDown={() => setLinked(!linked)}>
         <Icon name="link" size={12} />
       </span>
       <span className="muted">H</span>
-      <NumberField value={box.h} min={1} max={65536} unit="px" onChange={setH} />
+      <NumberField label="Height" value={box.h} min={1} max={65536} unit="px" onChange={setH} />
       <span className="muted">X</span>
-      <NumberField value={box.x} min={-65536} max={65536} unit="px" onChange={(x) => place({ x })} />
+      <NumberField label="X" value={box.x} min={-65536} max={65536} unit="px" onChange={(x) => place({ x })} />
       <span />
       <span className="muted">Y</span>
-      <NumberField value={box.y} min={-65536} max={65536} unit="px" onChange={(y) => place({ y })} />
+      <NumberField label="Y" value={box.y} min={-65536} max={65536} unit="px" onChange={(y) => place({ y })} />
     </div>
   )
 }

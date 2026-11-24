@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { parseHex, rgbToHex } from '../core/color.ts'
 import type { Rgb } from '../core/types.ts'
 import { evaluateNumber, formatNumber, joinUnit } from '../core/numberExpr.ts'
@@ -107,7 +107,7 @@ export type IconName = keyof typeof GLYPHS
 
 export function Icon({ name, size }: { name: IconName; size?: number }) {
   return (
-    <i className="icon" style={size ? { fontSize: size } : undefined}>
+    <i className="icon" aria-hidden="true" style={size ? { fontSize: size } : undefined}>
       {String.fromCodePoint(GLYPHS[name])}
     </i>
   )
@@ -468,7 +468,7 @@ export function PopSlider({
         {label}
       </span>
       <span className="pop-slider-box">
-        <NumberField className="" value={value} min={min} max={max} step={step} unit={unit} scrub={false} onChange={onChange} onCommit={onCommit} />
+        <NumberField className="" label={label.replace(/:\s*$/, '')} value={value} min={min} max={max} step={step} unit={unit} scrub={false} onChange={onChange} onCommit={onCommit} />
         <span
           className={open ? 'pop-slider-toggle open' : 'pop-slider-toggle'}
           onPointerDown={(e) => {
@@ -496,11 +496,19 @@ export function Field({ label, children }: { label: string; children: ReactNode 
     scrub.current = s
     setScrubbable(s !== null)
   }, [])
+  const labelId = useId()
+  const control = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    for (const el of control.current?.querySelectorAll('input, select, textarea, [role=combobox]') ?? []) {
+      if (!el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby')) el.setAttribute('aria-labelledby', labelId)
+    }
+  })
   return (
     <ScrubContext.Provider value={register}>
       <FieldLabel.Provider value={label.replace(/:\s*$/, '')}>
       <div className="field">
         <span
+          id={labelId}
           className={scrubbable ? 'field-label scrub' : 'field-label'}
           title={scrubbable ? 'Drag left or right to change the value (Shift: faster, Option: finer)' : undefined}
           onPointerDown={(e) => {
@@ -511,7 +519,9 @@ export function Field({ label, children }: { label: string; children: ReactNode 
         >
           {label}
         </span>
-        <span className="field-control">{children}</span>
+        <span className="field-control" ref={control}>
+          {children}
+        </span>
       </div>
       </FieldLabel.Provider>
     </ScrubContext.Provider>
@@ -676,11 +686,15 @@ export function Panel({
       style={height && !collapsed ? { height } : undefined}
       data-panel={id}
       data-tab={tabs[active]}
+      role="region"
+      aria-label={tabs[active]}
     >
-      <header className="panel-tabs" onDoubleClick={(e) => e.target === e.currentTarget && toggle()}>
+      <header className="panel-tabs" role="tablist" aria-label={`${tabs.join(', ')} panel`} onDoubleClick={(e) => e.target === e.currentTarget && toggle()}>
         {tabs.map((t, i) => (
           <span
             key={t}
+            role="tab"
+            aria-selected={i === active}
             className={i === active ? 'panel-tab active' : 'panel-tab'}
             onPointerDown={() => {
               store.set((s) => ({ tabs: { ...s.tabs, [id]: i } }))
@@ -691,11 +705,22 @@ export function Panel({
             {t}
           </span>
         ))}
-        <span className="panel-fold" title={collapsed ? 'Expand panel' : 'Collapse panel'} onPointerDown={(e) => e.stopPropagation()} onClick={toggle}>
+        <span
+          className="panel-fold"
+          role="button"
+          aria-label={collapsed ? 'Expand panel' : 'Collapse panel'}
+          aria-expanded={!collapsed}
+          title={collapsed ? 'Expand panel' : 'Collapse panel'}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={toggle}
+        >
           <Icon name={collapsed ? 'chevronDown' : 'chevronUp'} size={12} />
         </span>
         <span
           className="panel-menu"
+          role="button"
+          aria-label="Panel menu"
+          aria-haspopup="menu"
           title="Panel menu"
           onPointerDown={(e) => {
             e.stopPropagation()
@@ -706,7 +731,7 @@ export function Panel({
           <Icon name="ellipsis" size={14} />
         </span>
       </header>
-      {collapsed ? null : <div className="panel-body">{page ?? <div className="empty">{tabs[active]}: not available yet</div>}</div>}
+      {collapsed ? null : <div className="panel-body" role="tabpanel" aria-label={tabs[active]}>{page ?? <div className="empty">{tabs[active]}: not available yet</div>}</div>}
       {collapsed || !grow ? null : <div className="panel-resize" title="Drag to resize; double-click to reset" onPointerDown={resize} onDoubleClick={resetSize} />}
       {menuAt ? <PopupMenu items={items} x={menuAt.x} y={menuAt.y} close={() => setMenuAt(null)} /> : null}
     </section>

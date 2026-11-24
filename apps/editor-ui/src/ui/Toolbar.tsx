@@ -98,7 +98,7 @@ export function Toolbar() {
   const hidden = [...overflow, ...extraGroups]
   const overflowActive = hidden.some((g) => g.tools.some((t) => t.id === tool))
   return (
-    <aside ref={ref} className="toolbar" style={{ '--tool-h': `${fit.h}px`, '--sep-m': `${fit.m}px` } as CSSProperties}>
+    <aside ref={ref} className="toolbar" role="toolbar" aria-label="Tools" aria-orientation="vertical" style={{ '--tool-h': `${fit.h}px`, '--sep-m': `${fit.m}px` } as CSSProperties}>
       <div className="toolbar-grip" />
       {layout.map((group, i) => {
         if (cut >= 0 && i >= cut) return null
@@ -118,6 +118,8 @@ export function Toolbar() {
               className={active ? 'tool active' : 'tool'}
               title={shown.key ? `${shown.label} (${shown.key})` : shown.label}
               aria-label={shown.label}
+              aria-pressed={active}
+              aria-keyshortcuts={shown.key}
               onPointerDown={(e) => {
                 if (e.button === 2 && many) {
                   store.set({ flyout: group.key })

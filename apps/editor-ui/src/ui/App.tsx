@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ComponentType } from 'react'
 import * as actions from '../core/actions.ts'
 import { perf } from '../core/perf.ts'
 import { checkProtocol } from '../core/protocol.ts'
@@ -216,6 +216,23 @@ function shortcut(e: KeyboardEvent): boolean {
   return false
 }
 
+function DialogHost({ dialog: Dialog }: { dialog: ComponentType }) {
+  const host = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = host.current?.querySelector<HTMLElement>('.dialog')
+    if (!box) return
+    box.setAttribute('role', 'dialog')
+    box.setAttribute('aria-modal', 'true')
+    const title = box.querySelector('.dialog-title')?.textContent?.trim()
+    if (title) box.setAttribute('aria-label', title)
+  })
+  return (
+    <div ref={host} className="dialog-host">
+      <Dialog />
+    </div>
+  )
+}
+
 export function App() {
   const dialog = useApp((s) => s.dialog)
   const Dialog = dialog ? DIALOGS[dialog] : undefined
@@ -251,7 +268,7 @@ export function App() {
           {panels.layers ? <LayersPanel /> : null}
         </div>
       </div>
-      {Dialog ? <Dialog /> : null}
+      {Dialog ? <DialogHost dialog={Dialog} /> : null}
       <CanvasMenu />
     </div>
   )

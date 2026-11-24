@@ -45,11 +45,22 @@ export function DocTabs({ active }: { active: string | undefined }) {
   }
   const hidden = docs.filter((d) => !shown.includes(d))
   return (
-    <div className="doc-tabs" ref={bar}>
+    <div className="doc-tabs" ref={bar} role="tablist" aria-label="Documents">
       {shown.map((d) => (
-        <div key={d.id} className={d.id === active ? 'doc-tab active' : 'doc-tab'} title={title(d)} onPointerDown={() => switchTo(d.id)}>
+        <div
+          key={d.id}
+          role="tab"
+          aria-selected={d.id === active}
+          aria-label={title(d)}
+          data-document-id={d.id}
+          className={d.id === active ? 'doc-tab active' : 'doc-tab'}
+          title={title(d)}
+          onPointerDown={() => switchTo(d.id)}
+        >
           <span className="doc-tab-title">{title(d)}</span>
           <span
+            role="button"
+            aria-label={`Close ${d.snapshot.name}`}
             className="doc-tab-close"
             onPointerDown={(e) => {
               e.stopPropagation()
