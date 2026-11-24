@@ -150,6 +150,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
           label: 'Scripts',
           items: [
             { label: 'Image Processor…', run: () => store.set({ dialog: 'imageProcessor' }) },
+            { label: 'Load Files into Stack…', run: () => store.set({ dialog: 'loadStack' }) },
             { label: 'Layer Comps to Files…', run: () => store.set({ dialog: 'compsToFiles' }), disabled: (store.doc?.snapshot.comps?.length ?? 0) === 0 },
             { label: 'Statistics…', run: () => store.set({ dialog: 'statistics' }), disabled: (store.doc?.selectedTop.length ?? 0) < 2 },
           ],

@@ -378,6 +378,7 @@ export interface AppState {
     | 'compsToFiles'
     | 'batch'
     | 'contactSheet'
+    | 'loadStack'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'
