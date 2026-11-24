@@ -114,6 +114,8 @@ struct Document {
   std::vector<HistoryEntry> history;
   std::size_t cursor = 0;
   std::vector<std::pair<std::string, DocState>> snapshots;
+  std::string preview_tx;
+  std::vector<HistoryEntry> preview_redo;
   std::unordered_set<std::string> packed;
   std::uint64_t compact_checked = 0;
 };

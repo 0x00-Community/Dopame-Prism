@@ -888,6 +888,88 @@ TEST(fade_last_step) {
   CHECK_EQ(d.commit({op("history.fade", bg, {{"step", 0}, {"opacity", 0.5}})}).code(), std::string("INVALID_ARGUMENT"));
 }
 
+// Dialog previews: a preview commit parks the redo tail, dropping it restores the tail, keeping it (any later
+// commit) discards the tail like a normal edit. Amend names the transaction it merges into.
+TEST(preview_drop_restores_redo) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 200, 100, 0, 0, 0, kW, kH)}).ok());
+  REQUIRE(d.commit({fill(bg, 10, 20, 30, 0, 0, kW, kH)}).ok());
+  auto step = [&](const char *method) {
+    Call c = env.call(method, {{"document_id", d.id}, {"expected_revision", d.rev}});
+    if (c.ok()) {
+      d.rev = c.result()["revision"];
+    }
+    return c;
+  };
+  auto history = [&]() { return env.call("history.list", {{"document_id", d.id}}).result(); };
+  REQUIRE(step("edit.undo").ok());
+  CHECK_EQ(history()["entries"].size(), 2u);
+  CHECK_EQ(history()["cursor"].get<int>(), 1);
+  auto preview = [&](const Json &extra) {
+    Json all = extra;
+    all["preview"] = true;
+    all["label"] = "Invert";
+    Call c = env.commit(d.id, d.rev, Json::array({fill(bg, 55, 155, 255, 0, 0, kW, kH)}), all);
+    if (c.ok()) {
+      d.rev = c.result()["revision"];
+    }
+    return c;
+  };
+  Call p1 = preview(Json::object());
+  REQUIRE(p1.ok());
+  Json during = history();
+  CHECK_EQ(during["entries"].size(), 2u);
+  CHECK_EQ(during["preview"]["transaction_id"], p1.result()["transaction_id"]);
+  CHECK_EQ(during["preview"]["parked"].size(), 1u);
+  CHECK_EQ(px(env.read_layer(d.id, bg), 5, 5, 0), 55);
+  Call p2 = preview({{"amend", p1.result()["transaction_id"]}});
+  REQUIRE(p2.ok());
+  CHECK(p2.result()["amended"].get<bool>());
+  CHECK_EQ(px(env.read_layer(d.id, bg), 5, 5, 0), 55);
+  CHECK_EQ(env.call("edit.preview.drop", {{"document_id", d.id}, {"expected_revision", d.rev}, {"transaction_id", "nope"}})
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+  Call dropped = env.call("edit.preview.drop", {{"document_id", d.id},
+                                                {"expected_revision", d.rev},
+                                                {"transaction_id", p2.result()["transaction_id"]}});
+  REQUIRE(dropped.ok());
+  d.rev = dropped.result()["revision"];
+  CHECK_EQ(px(env.read_layer(d.id, bg), 5, 5, 0), 200);
+  Json h = history();
+  CHECK_EQ(h["entries"].size(), 2u);
+  CHECK_EQ(h["cursor"].get<int>(), 1);
+  REQUIRE(step("edit.redo").ok());
+  CHECK_EQ(px(env.read_layer(d.id, bg), 5, 5, 0), 10);
+  REQUIRE(step("edit.undo").ok());
+  Call kept = preview(Json::object());
+  REQUIRE(kept.ok());
+  CHECK(!env.call("edit.preview.keep", {{"document_id", d.id}, {"transaction_id", "nope"}}).result()["kept"].get<bool>());
+  CHECK(history().contains("preview"));
+  CHECK(env.call("edit.preview.keep", {{"document_id", d.id}, {"transaction_id", kept.result()["transaction_id"]}})
+            .result()["kept"]
+            .get<bool>());
+  h = history();
+  CHECK(!h.contains("preview"));
+  CHECK_EQ(h["entries"].size(), 2u);
+  CHECK_EQ(h["cursor"].get<int>(), 2);
+  REQUIRE(d.commit({fill(bg, 1, 2, 3, 0, 0, 4, 4)}).ok());
+  h = history();
+  CHECK_EQ(h["entries"].size(), 3u);
+  CHECK(!h.contains("preview"));
+  CHECK_EQ(h["entries"][1]["label"].get<std::string>(), std::string("Invert"));
+  CHECK_EQ(env.call("edit.preview.drop", {{"document_id", d.id},
+                                          {"expected_revision", d.rev},
+                                          {"transaction_id", kept.result()["transaction_id"]}})
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+  Call stale = env.commit(d.id, d.rev, Json::array({fill(bg, 9, 9, 9, 0, 0, 4, 4)}), {{"amend", "tx-unknown"}});
+  REQUIRE(stale.ok());
+  CHECK(!stale.result()["amended"].get<bool>());
+}
+
 // Edit > Fill with a pattern: the tile repeats from the canvas origin.
 TEST(fill_pattern_tiles_from_the_origin) {
   Env env;

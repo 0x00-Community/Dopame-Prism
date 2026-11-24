@@ -47,6 +47,8 @@ public:
   Reply commit(const Json &payload, const std::vector<std::uint8_t> &binary);
   Reply undo(const Json &payload);
   Reply redo(const Json &payload);
+  Reply drop_preview(const Json &payload);
+  Reply keep_preview(const Json &payload);
   Reply history(const Json &payload);
   Reply history_snapshot(const Json &payload);
   Reply journal_list(const Json &payload);

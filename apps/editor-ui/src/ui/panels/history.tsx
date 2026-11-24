@@ -17,7 +17,7 @@ export function HistoryPanel() {
     const inner = row.getBoundingClientRect()
     if (inner.bottom > outer.bottom) list.scrollTop += inner.bottom - outer.bottom
     else if (inner.top < outer.top) list.scrollTop -= outer.top - inner.top
-  }, [doc?.version, doc?.historyCursor])
+  }, [doc?.version, doc?.historyView.cursor])
   if (!doc) return <Panel id="history" tabs={['History', 'Actions']} pages={[<div key="none" className="empty">No document</div>, <ActionsPage key="actions" />]} grow />
   const step = (target: number) => actions.stepHistory(target)
   const source = (i: number) => (
@@ -35,7 +35,7 @@ export function HistoryPanel() {
   )
   const page = (
     <div className="history-list" ref={listRef}>
-        <div className={doc.historyCursor === 0 ? 'history-row snapshot active' : 'history-row snapshot'} onClick={() => void step(0)}>
+        <div className={doc.historyView.cursor === 0 ? 'history-row snapshot active' : 'history-row snapshot'} onClick={() => void step(0)}>
           {source(0)}
           <Icon name="image" size={13} />
           <span>{doc.snapshot.name}</span>
@@ -52,10 +52,10 @@ export function HistoryPanel() {
             <span>{s.name}</span>
           </div>
         ))}
-        {doc.history.map((entry, i) => (
+        {doc.historyView.entries.map((entry, i) => (
           <div
             key={entry.transaction_id + i}
-            className={['history-row', i + 1 === doc.historyCursor ? 'active' : '', i + 1 > doc.historyCursor ? 'undone' : ''].join(' ')}
+            className={['history-row', i + 1 === doc.historyView.cursor ? 'active' : '', i + 1 > doc.historyView.cursor ? 'undone' : ''].join(' ')}
             onClick={() => void step(i + 1)}
           >
             {source(i + 1)}

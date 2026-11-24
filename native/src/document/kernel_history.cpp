@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <sys/stat.h>
 #include <type_traits>
 #include <unordered_map>
@@ -44,6 +45,23 @@ void merge_rects(PixelRects &into, const PixelRects &from) {
       it->second = unite(it->second, rect);
     }
   }
+}
+
+bool amends_top(const Document &doc, const Json &tx, const HistoryEntry &entry) {
+  auto it = tx.find("amend");
+  if (doc.cursor == 0 || it == tx.end()) {
+    return false;
+  }
+  const HistoryEntry &top = doc.history[doc.cursor - 1];
+  if (it->is_string()) {
+    return top.transaction_id == it->get_ref<const std::string &>();
+  }
+  return it->is_boolean() && it->get<bool>() && top.label == entry.label && top.origin == entry.origin;
+}
+
+void clear_preview(Document &doc) {
+  doc.preview_tx.clear();
+  doc.preview_redo.clear();
 }
 
 }
@@ -127,6 +145,14 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   entry.pixel_rects = std::move(outcome.rects);
   entry.mask_rects = std::move(outcome.mask_rects);
   entry.touched = std::move(outcome.touched);
+  const bool preview = get_bool_or(tx, "preview", false);
+  const bool amend = amends_top(doc, tx, entry);
+  const bool park = preview && !(amend && doc.history[doc.cursor - 1].transaction_id == doc.preview_tx);
+  std::vector<HistoryEntry> parked;
+  if (park) {
+    parked.reserve(doc.history.size() - doc.cursor);
+  }
+  std::string preview_tx = preview ? entry.transaction_id : std::string();
   doc.history.reserve(doc.cursor + 1);
   persist(doc, doc.state, outcome.state, affected);
   journal_.append(doc.id, dump_line(record));
@@ -134,9 +160,10 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   static_assert(std::is_nothrow_move_assignable<DocState>::value, "commit must not throw after the journal append");
   static_assert(std::is_nothrow_move_constructible<HistoryEntry>::value,
                 "commit must not throw after the journal append");
-  const bool amend = get_bool_or(tx, "amend", false) && doc.cursor > 0 &&
-                     doc.history[doc.cursor - 1].label == entry.label &&
-                     doc.history[doc.cursor - 1].origin == entry.origin;
+  if (park) {
+    std::move(doc.history.begin() + static_cast<std::ptrdiff_t>(doc.cursor), doc.history.end(),
+              std::back_inserter(parked));
+  }
   if (amend) {
     HistoryEntry &last = doc.history[doc.cursor - 1];
     merge_rects(entry.pixel_rects, last.pixel_rects);
@@ -153,6 +180,14 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   doc.state = std::move(outcome.state);
   doc.revision = revision;
   doc.generation_clock = clock;
+  if (!preview) {
+    clear_preview(doc);
+  } else {
+    doc.preview_tx.swap(preview_tx);
+    if (park) {
+      doc.preview_redo.swap(parked);
+    }
+  }
 
   checkpoint_quietly(doc);
   Json receipt{{"transaction_id", header.transaction_id},
@@ -196,22 +231,64 @@ Reply Kernel::step_history(const Json &payload, bool forward) {
   return {std::move(receipt), {}};
 }
 
-Reply Kernel::undo(const Json &payload) { return step_history(payload, false); }
+Reply Kernel::undo(const Json &payload) {
+  Reply reply = step_history(payload, false);
+  clear_preview(document_for(payload));
+  return reply;
+}
 
-Reply Kernel::redo(const Json &payload) { return step_history(payload, true); }
+Reply Kernel::redo(const Json &payload) {
+  Reply reply = step_history(payload, true);
+  clear_preview(document_for(payload));
+  return reply;
+}
+
+Reply Kernel::drop_preview(const Json &payload) {
+  Document &doc = document_for(payload);
+  const std::string tx = get_string(payload, "transaction_id");
+  if (doc.preview_tx.empty() || doc.preview_tx != tx || doc.cursor == 0 ||
+      doc.history[doc.cursor - 1].transaction_id != tx) {
+    fail(StatusCode::InvalidArgument, "transaction " + tx + " is not the preview on top of the history");
+  }
+  doc.history.reserve(doc.cursor - 1 + doc.preview_redo.size());
+  Reply reply = step_history(payload, false);
+  doc.history.resize(doc.cursor);
+  std::move(doc.preview_redo.begin(), doc.preview_redo.end(), std::back_inserter(doc.history));
+  clear_preview(doc);
+  return reply;
+}
+
+Reply Kernel::keep_preview(const Json &payload) {
+  Document &doc = document_for(payload);
+  const bool kept = !doc.preview_tx.empty() && doc.preview_tx == get_string(payload, "transaction_id");
+  if (kept) {
+    clear_preview(doc);
+  }
+  return {Json{{"kept", kept}}, {}};
+}
 
 Reply Kernel::history(const Json &payload) {
   Document &doc = document_for(payload);
+  auto entry_json = [](const HistoryEntry &e) {
+    return Json{{"transaction_id", e.transaction_id}, {"label", e.label}, {"revision", e.revision}, {"origin", e.origin}};
+  };
   Json entries = Json::array();
   for (const HistoryEntry &e : doc.history) {
-    entries.push_back(
-        Json{{"transaction_id", e.transaction_id}, {"label", e.label}, {"revision", e.revision}, {"origin", e.origin}});
+    entries.push_back(entry_json(e));
   }
   Json snapshots = Json::array();
   for (std::size_t i = 0; i < doc.snapshots.size(); ++i) {
     snapshots.push_back(Json{{"index", i}, {"name", doc.snapshots[i].first}});
   }
-  return {Json{{"entries", std::move(entries)}, {"cursor", doc.cursor}, {"snapshots", std::move(snapshots)}}, {}};
+  Json out{{"entries", std::move(entries)}, {"cursor", doc.cursor}, {"snapshots", std::move(snapshots)}};
+  if (!doc.preview_tx.empty() && doc.cursor > 0 && doc.history[doc.cursor - 1].transaction_id == doc.preview_tx) {
+    Json parked = Json::array();
+    for (const HistoryEntry &e : doc.preview_redo) {
+      parked.push_back(entry_json(e));
+    }
+    out["preview"] = Json{{"transaction_id", doc.preview_tx}, {"parked", std::move(parked)}};
+  }
+  return {std::move(out), {}};
 }
 
 Reply Kernel::history_snapshot(const Json &payload) {

@@ -156,6 +156,10 @@ const MethodTable &methods() {
        {[](Kernel &k, const Json &p, const InFrame &in) { return k.commit(p, in.binary); }, kSideEffecting}},
       {"edit.undo", {[](Kernel &k, const Json &p, const InFrame &) { return k.undo(p); }, kSideEffecting}},
       {"edit.redo", {[](Kernel &k, const Json &p, const InFrame &) { return k.redo(p); }, kSideEffecting}},
+      {"edit.preview.drop",
+       {[](Kernel &k, const Json &p, const InFrame &) { return k.drop_preview(p); }, kSideEffecting}},
+      {"edit.preview.keep",
+       {[](Kernel &k, const Json &p, const InFrame &) { return k.keep_preview(p); }, kSideEffecting}},
       {"history.list", {[](Kernel &k, const Json &p, const InFrame &) { return k.history(p); }, kPlain}},
       {"history.snapshot", {[](Kernel &k, const Json &p, const InFrame &) { return k.history_snapshot(p); }, kPlain}},
   };

@@ -29,6 +29,7 @@ export interface CommitOptions {
   readonly verify?: boolean
   readonly localMask?: boolean
   readonly amend?: boolean
+  readonly preview?: boolean
 }
 
 export interface View {
@@ -57,6 +58,7 @@ export class DocumentSession {
   history: HistoryEntry[] = []
   snapshots: Array<{ readonly index: number; readonly name: string }> = []
   historyCursor = 0
+  historyView: { entries: HistoryEntry[]; cursor: number } = { entries: [], cursor: 0 }
   historySource = 0
   #historyPseudo: string | null = null
   readonly thumbs = new Map<string, Thumb>()
@@ -467,6 +469,7 @@ export class DocumentSession {
     const run = async () => {
       this.#ensureOpen()
       const t0 = performance.now()
+      const amend = options.amend && this.#lastCommit?.label === label ? this.#lastCommit.tx : undefined
       const transaction = {
         schema_version: '1.0',
         transaction_id: newId('tx'),
@@ -476,13 +479,15 @@ export class DocumentSession {
         label,
         policy: { principal: 'user', scopes: ['document:write'], approved: true },
         operations,
-        ...(options.amend ? { amend: true } : {}),
+        ...(amend ? { amend } : {}),
+        ...(options.preview ? { preview: true } : {}),
       }
       const reply = await call<Receipt>(
         'edit.commit',
         { document_id: this.id, transaction },
         { bin: options.bin, idempotencyKey: transaction.transaction_id, traceId: transaction.transaction_id },
       )
+      this.#lastCommit = { label, tx: reply.result.transaction_id }
       await this.#apply(reply.result, options)
       perf.span('edit', label, performance.now() - t0, { workerMs: reply.workerMs, rpcMs: reply.totalMs })
       return reply.result
@@ -497,6 +502,7 @@ export class DocumentSession {
   }
 
   #preview: { readonly tx: string; readonly sig: string } | null = null
+  #lastCommit: { readonly label: string; readonly tx: string } | null = null
 
   #previewOnTop(): boolean {
     return !!this.#preview && this.history[this.historyCursor - 1]?.transaction_id === this.#preview.tx
@@ -505,21 +511,29 @@ export class DocumentSession {
   async commitPreview(label: string, operations: EditOp[], sig: string, options: CommitOptions = {}): Promise<void> {
     const amend = !!options.amend && this.#previewOnTop()
     if (!amend) await this.dropPreview()
-    await this.commit(label, operations, { ...options, amend })
+    await this.commit(label, operations, { ...options, amend, preview: true })
     const top = this.history[this.historyCursor - 1]
     this.#preview = top ? { tx: top.transaction_id, sig } : null
   }
 
   async dropPreview(): Promise<void> {
-    const onTop = this.#previewOnTop()
+    const preview = this.#previewOnTop() ? this.#preview : null
     this.#preview = null
-    if (onTop) await this.undo()
+    if (preview) await this.#run('edit.preview.drop', { transaction_id: preview.tx })
   }
 
   keepPreview(sig?: string): boolean {
-    const kept = this.#previewOnTop() && (sig === undefined || this.#preview!.sig === sig)
-    if (kept) this.#preview = null
-    return kept
+    const preview = this.#preview
+    const kept = !!preview && this.#previewOnTop() && (sig === undefined || preview.sig === sig)
+    if (!kept) return false
+    this.#preview = null
+    const run = async () => {
+      this.#ensureOpen()
+      await call('edit.preview.keep', { document_id: this.id, transaction_id: preview.tx })
+      await this.refreshHistory()
+    }
+    this.#queue = this.#queue.then(run, run).catch(() => undefined)
+    return true
   }
 
   undo(): Promise<Receipt | null> {
@@ -531,11 +545,16 @@ export class DocumentSession {
   }
 
   #step(method: 'edit.undo' | 'edit.redo'): Promise<Receipt | null> {
+    const ready = () => (method === 'edit.undo' ? this.historyCursor > 0 : this.historyCursor < this.history.length)
+    return this.#run(method, {}, ready)
+  }
+
+  #run(method: 'edit.undo' | 'edit.redo' | 'edit.preview.drop', extra: Record<string, string> = {}, ready = () => true): Promise<Receipt | null> {
     const run = async () => {
       this.#ensureOpen()
-      if (method === 'edit.undo' && this.historyCursor <= 0) return null
-      if (method === 'edit.redo' && this.historyCursor >= this.history.length) return null
-      const reply = await call<Receipt>(method, { document_id: this.id, expected_revision: this.snapshot.revision }, { idempotencyKey: newId(method) })
+      if (!ready()) return null
+      const payload = { document_id: this.id, expected_revision: this.snapshot.revision, ...extra }
+      const reply = await call<Receipt>(method, payload, { idempotencyKey: newId(method) })
       await this.#apply(reply.result)
       return reply.result
     }
@@ -731,11 +750,16 @@ export class DocumentSession {
   }
 
   async refreshHistory(): Promise<void> {
-    const reply = await call<{ entries: HistoryEntry[]; cursor: number; snapshots?: Array<{ index: number; name: string }> }>('history.list', {
-      document_id: this.id,
-    })
-    this.history = reply.result.entries
-    this.historyCursor = reply.result.cursor
+    const reply = await call<{
+      entries: HistoryEntry[]
+      cursor: number
+      snapshots?: Array<{ index: number; name: string }>
+      preview?: { transaction_id: string; parked: HistoryEntry[] }
+    }>('history.list', { document_id: this.id })
+    const { entries, cursor, preview } = reply.result
+    this.history = entries
+    this.historyCursor = cursor
+    this.historyView = preview ? { entries: [...entries.slice(0, cursor - 1), ...preview.parked], cursor: cursor - 1 } : { entries, cursor }
     this.snapshots = reply.result.snapshots ?? []
     this.changed()
   }
