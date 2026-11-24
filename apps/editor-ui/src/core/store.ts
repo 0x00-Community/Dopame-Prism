@@ -145,6 +145,7 @@ export interface BrushSettings {
   textureBrightness: number
   textureContrast: number
   textureMode: 'multiply' | 'subtract'
+  textureEachTip: boolean
   noise: boolean
   smoothing: number
   airbrush: boolean
@@ -211,6 +212,7 @@ export const NO_SCATTER = {
   textureBrightness: 0,
   textureContrast: 0,
   textureMode: 'multiply',
+  textureEachTip: true,
   noise: false,
   smoothing: 0,
   airbrush: false,

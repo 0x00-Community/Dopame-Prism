@@ -8,6 +8,7 @@ export interface TextureSettings {
   readonly textureBrightness: number
   readonly textureContrast: number
   readonly textureMode: 'multiply' | 'subtract'
+  readonly textureEachTip: boolean
 }
 
 export interface BrushTextureData {
@@ -17,6 +18,7 @@ export interface BrushTextureData {
   readonly scale: number
   readonly depth: number
   readonly subtract: boolean
+  readonly eachTip: boolean
 }
 
 const cache = new Map<string, Uint8Array>()
@@ -45,5 +47,5 @@ export function brushTexture(patterns: readonly Pattern[], s: TextureSettings & 
   if (!s.texture || s.textureDepth <= 0) return undefined
   const pattern = patterns.find((p) => p.id === s.texturePattern) ?? patterns[0]
   if (!pattern || pattern.w > 4096 || pattern.h > 4096) return undefined
-  return { w: pattern.w, h: pattern.h, data: textureBytes(pattern, s), scale: s.textureScale, depth: s.textureDepth, subtract: s.textureMode === 'subtract' }
+  return { w: pattern.w, h: pattern.h, data: textureBytes(pattern, s), scale: s.textureScale, depth: s.textureDepth, subtract: s.textureMode === 'subtract', eachTip: s.textureEachTip }
 }

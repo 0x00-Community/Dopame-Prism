@@ -124,8 +124,8 @@ function TextureControls() {
       {row('Brightness:', b.textureBrightness, -150, 150, '', (textureBrightness) => set({ textureBrightness }))}
       {row('Contrast:', b.textureContrast, -50, 100, '', (textureContrast) => set({ textureContrast }))}
       <div className="brush-rule" />
-      <div className="brush-caption" title="The texture is applied to each dab; whole-stroke texturing is not built yet.">
-        <Check label="Texture Each Tip" checked disabled />
+      <div className="brush-caption">
+        <Check label="Texture Each Tip" checked={b.textureEachTip} onChange={(textureEachTip) => set({ textureEachTip })} />
       </div>
       <Field label="Mode:">
         <Dropdown

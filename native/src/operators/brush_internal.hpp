@@ -111,10 +111,16 @@ inline float noised(float a, int x, int y) {
   return std::min(1.0f, std::max(0.0f, a + (t - 0.5f) * 3.6f * a * (1.0f - a)));
 }
 
+inline float texture_at(const StrokeParams &p, float a, int x, int y);
+
 inline float textured(const StrokeParams &p, float a, int x, int y) {
-  if (p.texture.empty()) {
+  if (p.texture.empty() || !p.tex_each) {
     return a;
   }
+  return texture_at(p, a, x, y);
+}
+
+inline float texture_at(const StrokeParams &p, float a, int x, int y) {
   const int sx = static_cast<int>(std::floor((static_cast<float>(x) + 0.5f) / p.tex_scale));
   const int sy = static_cast<int>(std::floor((static_cast<float>(y) + 0.5f) / p.tex_scale));
   const int tx = ((sx % p.tex_w) + p.tex_w) % p.tex_w;

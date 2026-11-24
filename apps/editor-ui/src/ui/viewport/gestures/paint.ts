@@ -258,7 +258,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
       const tipBytes = sampled?.data.length ?? 0
       const tipArg = sampled ? { tip: { w: sampled.w, h: sampled.h, binary_index: 0, offset: 0 } } : {}
       const texArg = texture
-        ? { texture: { w: texture.w, h: texture.h, binary_index: 0, offset: tipBytes, scale: texture.scale, depth: texture.depth, mode: texture.subtract ? ('subtract' as const) : ('multiply' as const) } }
+        ? { texture: { w: texture.w, h: texture.h, binary_index: 0, offset: tipBytes, scale: texture.scale, depth: texture.depth, mode: texture.subtract ? ('subtract' as const) : ('multiply' as const), ...(texture.eachTip ? {} : { each_tip: false }) } }
         : {}
       const dualArg =
         dualOn && dualAll.length

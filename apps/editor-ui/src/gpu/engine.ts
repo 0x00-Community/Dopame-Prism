@@ -740,7 +740,7 @@ export class DocGpu implements DisplayBackend {
     this.#pendingDual = { dabs: [], rect: null }
     const dual = style.dual
     this.#dualTipDim = dual?.tip ? [dual.tip.w, dual.tip.h] : [0, 0]
-    if (dual) this.#strokes.useDual()
+    if (dual || (style.texture && !style.texture.eachTip)) this.#strokes.useDual()
     if (style.tipColors) this.#strokes.useColors()
     if (dual?.tip) {
       const values = Float32Array.from(dual.tip.data, (v) => v / 255)
@@ -831,11 +831,12 @@ export class DocGpu implements DisplayBackend {
     f[14] = dual.hardness
     f.set([1, 0, 1, 1], 16)
     u.set(this.#dualTipDim, 20)
-    u.set([0, 0], 22)
-    f[24] = 1
-    f[25] = 0
-    u[26] = 0
-    u[27] = 4 | 8 | (dual.mode << 8)
+    const whole = stroke.texture && !stroke.texture.eachTip
+    u.set(whole ? [this.#tex[0], this.#tex[1]] : [0, 0], 22)
+    f[24] = whole ? this.#tex[2] : 1
+    f[25] = whole ? this.#tex[3] : 0
+    u[26] = whole ? this.#tex[4] : 0
+    u[27] = 4 | 8 | (dual.mode << 8) | (whole ? 64 : 0)
     device.queue.writeBuffer(this.#dualUniform, 0, data)
     const pass = encoder.beginComputePass({ label: 'dual stamp' })
     pass.setPipeline(this.engine.stampPipeline)
@@ -1240,7 +1241,7 @@ export class DocGpu implements DisplayBackend {
     f[24] = this.#tex[2]
     f[25] = this.#tex[3]
     u[26] = this.#tex[4]
-    u[27] = (stroke.noise ? 2 : 0) | (stroke.dual ? 4 | (stroke.dual.mode << 8) : 0) | (stroke.tipColors ? 32 : 0)
+    u[27] = (stroke.noise ? 2 : 0) | (stroke.dual ? 4 | (stroke.dual.mode << 8) : 0) | (stroke.tipColors ? 32 : 0) | (stroke.texture && !stroke.texture.eachTip ? 64 : 0)
     device.queue.writeBuffer(this.#stampUniform, 0, data)
     const pass = encoder.beginComputePass({ label: 'stamp' })
     pass.setPipeline(this.engine.stampPipeline)

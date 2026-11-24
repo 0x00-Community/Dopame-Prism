@@ -518,6 +518,30 @@ TEST(brush_dab_colors_paint_each_tip_in_its_own_colour) {
   CHECK_EQ(px(overlap, 14, 16)[2], 0);
 }
 
+TEST(brush_texture_on_the_whole_stroke_ignores_dab_overlap) {
+  auto stroke = [](bool each) {
+    Raster r(64, 32);
+    StrokeParams p = dab(20.0f, 16.0f, 24.0f, 1.0f);
+    p.dabs = {20.0f, 16.0f, 26.0f, 16.0f, 32.0f, 16.0f, 38.0f, 16.0f, 44.0f, 16.0f};
+    p.flow = 0.5f;
+    p.texture = {128, 255, 255, 128};
+    p.tex_w = 2;
+    p.tex_h = 2;
+    p.tex_depth = 1.0f;
+    p.tex_each = each;
+    apply_stroke(r, p, pool());
+    return r;
+  };
+  const Raster each = stroke(true);
+  const Raster whole = stroke(false);
+  const int full = px(whole, 33, 16)[3];
+  const int half = px(whole, 32, 16)[3];
+  CHECK(full > 200);
+  CHECK(half * 10 > full * 4 && half * 10 < full * 6);
+  CHECK(px(each, 32, 16)[3] > half + 20);
+  CHECK_EQ(px(each, 33, 16)[3], full);
+}
+
 TEST(brush_noise_roughens_soft_edges_only) {
   auto soft = [](bool noise) {
     Raster r(64, 64);

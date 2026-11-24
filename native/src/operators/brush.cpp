@@ -347,6 +347,14 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
       }
     }
   }
+  if (!params.texture.empty() && !params.tex_each) {
+    for (int y = cover.y; y < cover.bottom(); ++y) {
+      float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);
+      for (int x = 0; x < cover.w; ++x) {
+        row[x] = 1.0f - texture_at(params, 1.0f - row[x], cover.x + x, y);
+      }
+    }
+  }
   bool any = false;
   for (int y = cover.y; y < cover.bottom() && !any; ++y) {
     const float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox);

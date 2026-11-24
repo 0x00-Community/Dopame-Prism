@@ -340,6 +340,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
       fail(StatusCode::InvalidArgument, "texture mode must be \"multiply\" or \"subtract\"");
     }
     params.tex_subtract = mode == "subtract";
+    params.tex_each = get_bool_or(tex, "each_tip", true);
   }
   Layer &layer = c.state.layers[idx];
   Raster pattern;

@@ -74,6 +74,7 @@ struct StrokeParams {
   float tex_scale = 1.0f;
   float tex_depth = 1.0f;
   bool tex_subtract = false;
+  bool tex_each = true;
   bool noise = false;
   bool has_dual = false;
   DualBrush dual;

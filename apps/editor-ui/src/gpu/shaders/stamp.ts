@@ -114,10 +114,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let index = strokeIndex(page - 1u, pi);
   let dualOn = (S.flags & 4u) != 0u;
   let dualPass = (S.flags & 8u) != 0u;
+  let wholeTex = (S.flags & 64u) != 0u;
+  let split = dualOn || wholeTex;
   var keep = 1.0 - mask[index];
   if (dualPass) {
     keep = 1.0 - dualMask[index];
-  } else if (dualOn) {
+  } else if (split) {
     keep = 1.0 - acc[index];
   }
   var touched = false;
@@ -155,7 +157,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     if (a > 0.0) {
       if ((S.flags & 2u) != 0u) { a = noised(a, p); }
-      a = textured(a, p);
+      if (!wholeTex) { a = textured(a, p); }
     }
     if (a > 0.0) {
       let k0 = keep;
@@ -179,10 +181,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   }
   if (dualPass) {
     dualMask[index] = 1.0 - keep;
-    mask[index] = dualCombine(acc[index], 1.0 - keep);
-  } else if (dualOn) {
+    var m = dualCombine(acc[index], 1.0 - keep);
+    if (wholeTex) { m = textured(m, p); }
+    mask[index] = m;
+  } else if (split) {
     acc[index] = 1.0 - keep;
-    mask[index] = dualCombine(1.0 - keep, dualMask[index]);
+    var m = 1.0 - keep;
+    if (dualOn) { m = dualCombine(m, dualMask[index]); }
+    if (wholeTex) { m = textured(m, p); }
+    mask[index] = m;
   } else {
     mask[index] = 1.0 - keep;
   }
