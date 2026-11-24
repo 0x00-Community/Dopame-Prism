@@ -289,6 +289,7 @@ export interface AppState {
     | 'duotone'
     | 'bitmap'
     | 'newToolPreset'
+    | 'fitImage'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

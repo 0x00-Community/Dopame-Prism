@@ -134,6 +134,11 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Export As JPEG…', run: () => void actions.exportImage('jpeg'), disabled: !hasDoc },
         'separator',
         {
+          label: 'Automate',
+          disabled: !hasDoc,
+          items: [{ label: 'Fit Image…', run: () => store.set({ dialog: 'fitImage' }), disabled: !hasDoc }],
+        },
+        {
           label: 'Scripts',
           disabled: !hasDoc,
           items: [{ label: 'Statistics…', run: () => store.set({ dialog: 'statistics' }), disabled: (store.doc?.selectedTop.length ?? 0) < 2 }],
