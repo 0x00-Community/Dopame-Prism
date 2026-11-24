@@ -1151,6 +1151,19 @@ std::vector<FilterCase> filter_cases() {
                  make(FilterKind::RadialBlur, [](FilterParams &p) { p.radial = {60.0, 1.0, 2.0, 0.3, 0.35}; })});
   out.push_back({"mosaic 16", make(FilterKind::Mosaic, [](FilterParams &p) { p.distance = 16; })});
   out.push_back({"facet", make(FilterKind::Facet, none)});
+  out.push_back(
+      {"gallery crosshatch 50", make(FilterKind::Crosshatch, [](FilterParams &p) { p.art = {50.0, 20.0, 3.0}; })});
+  out.push_back(
+      {"gallery dry_brush 10", make(FilterKind::DryBrush, [](FilterParams &p) { p.art = {10.0, 10.0, 3.0}; })});
+  out.push_back(
+      {"gallery watercolor 1", make(FilterKind::Watercolor, [](FilterParams &p) { p.art = {1.0, 10.0, 3.0}; })});
+  out.push_back(
+      {"gallery graphic_pen 15", make(FilterKind::GraphicPen, [](FilterParams &p) { p.art = {15.0, 50.0, 0.0}; })});
+  out.push_back({"gallery spatter 25", make(FilterKind::Spatter, [](FilterParams &p) { p.art = {25.0, 15.0, 0.0}; })});
+  out.push_back(
+      {"gallery stained_glass 2", make(FilterKind::StainedGlass, [](FilterParams &p) { p.art = {2.0, 20.0, 10.0}; })});
+  out.push_back(
+      {"gallery neon_glow 24", make(FilterKind::NeonGlow, [](FilterParams &p) { p.art = {24.0, 50.0, 0.0}; })});
   out.push_back({"glass 5 3 100", make(FilterKind::Glass, [](FilterParams &p) { p.art = {5.0, 3.0, 100.0}; })});
   out.push_back({"ocean_ripple 9 9", make(FilterKind::OceanRipple, [](FilterParams &p) { p.art = {9.0, 9.0, 0.0}; })});
   out.push_back(
