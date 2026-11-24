@@ -286,7 +286,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       src = toneStroke(src, s, P.tool, u32(P.color.r));
     } else if (i == P.activeIndex && P.tool != 0u && P.editMask == 0u) {
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
-      src = applyStroke(src, s, P.tool, strokeColorAt(q));
+      src = paintStroke(src, s, P.tool, strokeColorAt(q), P.strokeMode);
     }
     if (i == P.activeIndex && P.adjKind != 0u && src.a > 0.0) {
       let k = selAtL(q);

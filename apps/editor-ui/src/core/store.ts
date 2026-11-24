@@ -1,3 +1,4 @@
+import type { BlendMode } from './types.ts'
 import { NO_SYMMETRY, type SymmetrySettings } from '../tools/symmetry.ts'
 import type { DualModeId } from '../tools/dualBrush.ts'
 import { DEFAULT_PREFS, type Preferences } from './prefs.ts'
@@ -97,6 +98,8 @@ export type SelectionDraft =
   | { readonly kind: 'customShape'; readonly subpaths: readonly import('./types.ts').Subpath[]; readonly fill: Rgb }
   | { readonly kind: 'shape'; readonly shape: import('./types.ts').ShapeKind; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly radius: number; readonly sides?: number; readonly star?: number; readonly weight?: number; readonly fill: Rgb }
 
+export type PaintMode = BlendMode | 'behind' | 'clear'
+
 export interface MixerSettings {
   readonly wet: number
   readonly load: number
@@ -160,6 +163,7 @@ export interface BrushSettings {
   smoothCatchUp: boolean
   smoothCatchUpEnd: boolean
   smoothZoom: boolean
+  paintMode: PaintMode
   airbrush: boolean
   flipX: boolean
   flipY: boolean
@@ -231,6 +235,7 @@ export const NO_SCATTER = {
   smoothCatchUp: true,
   smoothCatchUpEnd: false,
   smoothZoom: true,
+  paintMode: 'normal',
   airbrush: false,
   flipX: false,
   flipY: false,

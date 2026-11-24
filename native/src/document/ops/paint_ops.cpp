@@ -199,6 +199,16 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
       p.shapes[i] = static_cast<float>(d);
     }
   }
+  if (has_field(args, "blend")) {
+    const std::string name = get_string_or(args, "blend", "normal");
+    if (name == "behind") {
+      p.behind = true;
+    } else if (name == "clear") {
+      p.clear = true;
+    } else if (!parse_blend_mode(name, p.blend)) {
+      fail(StatusCode::InvalidArgument, "blend must be a layer blend mode, \"behind\" or \"clear\"");
+    }
+  }
   if (has_field(args, "dab_colors")) {
     const Json &colors = args.at("dab_colors");
     if (!colors.is_array() || colors.size() != dabs.size() / 2 * 3) {

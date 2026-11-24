@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/blend.hpp"
 #include "editor/geometry.hpp"
 #include "editor/tile_store.hpp"
 
@@ -80,6 +81,9 @@ struct StrokeParams {
   bool has_dual = false;
   DualBrush dual;
   std::vector<float> dab_colors;
+  BlendMode blend = BlendMode::Normal;
+  bool behind = false;
+  bool clear = false;
 };
 
 float brush_radius(float size);

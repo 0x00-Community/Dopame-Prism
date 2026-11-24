@@ -1055,7 +1055,7 @@ export class DocGpu implements DisplayBackend {
       u.set([rect.x, rect.y, rect.w, rect.h, this.width, this.height, strokeCode(stroke)], 0)
       f[7] = stroke.opacity
       f.set(color, 8)
-      u.set([this.#selBounds ? 1 : 0, slot, stroke.tipColors ? 1 : 0], 12)
+      u.set([this.#selBounds ? 1 : 0, slot, stroke.tipColors ? 1 : 0, stroke.paintMode ?? 0], 12)
       i32.set(this.#selRect(), 16)
       device.queue.writeBuffer(this.#bakeUniform, 0, data)
       const pass = encoder.beginComputePass({ label: 'bake' })
@@ -1371,6 +1371,7 @@ export class DocGpu implements DisplayBackend {
       .set('level', level)
     if (stroke) p.set('color', strokeColor(stroke))
     if (stroke?.tipColors && this.#strokes.color) p.set('tipColors', 1)
+    if (stroke?.paintMode) p.set('strokeMode', stroke.paintMode)
     if (stroke && onMask) p.set('gray', grayOf(stroke.color))
     if (stroke?.cloneOffset) p.set('cloneD', [stroke.cloneOffset[0], stroke.cloneOffset[1]])
     if (stroke?.cloneId) p.set('cloneSlot', this.slotOf(stroke.cloneId)).set('cloneOwn', 1)

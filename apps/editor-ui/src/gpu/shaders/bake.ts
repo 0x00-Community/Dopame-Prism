@@ -15,7 +15,7 @@ struct Bake {
   hasSel: u32,
   slot: u32,
   tipColors: u32,
-  pad1: u32,
+  strokeMode: u32,
   selRect: vec4<i32>,
 }
 
@@ -82,6 +82,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = strokeIndex(stroke - 1u, p) * 3u;
     color = vec3<f32>(tipColor[i], tipColor[i + 1u], tipColor[i + 2u]);
   }
-  textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), applyStroke(src, s, B.tool, color));
+  textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), paintStroke(src, s, B.tool, color, B.strokeMode));
 }
 `

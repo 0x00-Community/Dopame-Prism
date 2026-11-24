@@ -118,6 +118,7 @@ export const COMPOSITE_PARAMS = new UniformLayout('Params', [
   ['cloneT', 'vec2<f32>'],
   ['cloneXf', 'u32'],
   ['tipColors', 'u32'],
+  ['strokeMode', 'u32'],
 ] as const)
 
 export const FILTER_PARAMS = new UniformLayout('Filt', [

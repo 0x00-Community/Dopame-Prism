@@ -9,6 +9,15 @@ import { Popover } from '../popover.tsx'
 import { SYMMETRY_TOOLS } from '../../tools/symmetry.ts'
 import { SymmetryMenu } from './SymmetryMenu.tsx'
 import { SmoothingMenu } from './SmoothingMenu.tsx'
+import { BLEND_MODES } from '../../core/types.ts'
+import type { PaintMode } from '../../core/store.ts'
+
+const PAINT_MODES: readonly { id: PaintMode; label: string; group?: number }[] = [
+  { id: 'normal', label: 'Normal', group: 0 },
+  { id: 'behind', label: 'Behind', group: 0 },
+  { id: 'clear', label: 'Clear', group: 0 },
+  ...BLEND_MODES.filter((m) => m.id !== 'normal'),
+]
 import { MixerOptions } from './MixerOptions.tsx'
 import { allShapes } from '../../core/customShapes.ts'
 import { ShapeGrid, ShapeIcon } from '../shapeGrid.tsx'
@@ -435,6 +444,15 @@ export function OptionsBar() {
           <span className="options-divider" />
           {tool === 'colorReplace' ? (
             <ColorReplaceOptions />
+          ) : tool === 'brush' || tool === 'pencil' ? (
+            <Field label="Mode:">
+              <Dropdown<PaintMode>
+                value={brush.paintMode}
+                options={PAINT_MODES}
+                width={120}
+                onChange={(paintMode) => actions.adjustBrush({ paintMode })}
+              />
+            </Field>
           ) : tool === 'eraser' ? (
             <Field label="Mode:">
               <Dropdown<'brush' | 'pencil'>

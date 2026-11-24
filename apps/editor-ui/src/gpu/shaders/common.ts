@@ -95,6 +95,18 @@ fn applyStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>) -> vec4<f32>
   if (a <= 0.0) { return vec4<f32>(0.0); }
   return vec4<f32>((color * s + dst.rgb * dst.a * (1.0 - s)) / a, a);
 }
+
+fn paintStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>, mode: u32) -> vec4<f32> {
+  if (mode == 0u || tool != 1u) { return applyStroke(dst, s, tool, color); }
+  if (s <= 0.0) { return dst; }
+  if (mode == 101u) { return vec4<f32>(dst.rgb, dst.a * (1.0 - s)); }
+  if (mode == 100u) {
+    let a = dst.a + s * (1.0 - dst.a);
+    if (a <= 0.0) { return vec4<f32>(0.0); }
+    return vec4<f32>((dst.rgb * dst.a + color * s * (1.0 - dst.a)) / a, a);
+  }
+  return over(dst, vec4<f32>(color, 1.0), s, mode);
+}
 `
 
 export const ADJUST_FN = `

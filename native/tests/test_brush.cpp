@@ -568,6 +568,34 @@ TEST(brush_mixer_load_runs_the_paint_dry_along_the_stroke) {
   CHECK(px(dry, 380, 16)[0] > 100);
 }
 
+TEST(brush_paints_with_blend_modes_behind_and_clear) {
+  auto stroke = [](void (*set)(StrokeParams &)) {
+    Raster r(64, 32);
+    fill_raw(r, {{200, 100, 50, 255}});
+    StrokeParams p = dab(16.0f, 16.0f, 20.0f, 1.0f);
+    p.color = {{128, 128, 128}};
+    set(p);
+    apply_stroke(r, p, pool());
+    return r;
+  };
+  const Raster multiply = stroke([](StrokeParams &p) { p.blend = BlendMode::Multiply; });
+  CHECK(std::abs(px(multiply, 16, 16)[0] - 100) <= 1);
+  CHECK(std::abs(px(multiply, 16, 16)[1] - 50) <= 1);
+  CHECK_EQ(px(multiply, 40, 16)[0], 200);
+  const Raster behind = stroke([](StrokeParams &p) { p.behind = true; });
+  CHECK_EQ(px(behind, 16, 16)[0], 200);
+  const Raster cleared = stroke([](StrokeParams &p) { p.clear = true; });
+  CHECK_EQ(px(cleared, 16, 16)[3], 0);
+  CHECK_EQ(px(cleared, 40, 16)[3], 255);
+  Raster empty(64, 32);
+  StrokeParams q = dab(16.0f, 16.0f, 20.0f, 1.0f);
+  q.color = {{128, 128, 128}};
+  q.behind = true;
+  apply_stroke(empty, q, pool());
+  CHECK_EQ(px(empty, 16, 16)[3], 255);
+  CHECK_EQ(px(empty, 16, 16)[0], 128);
+}
+
 TEST(brush_noise_roughens_soft_edges_only) {
   auto soft = [](bool noise) {
     Raster r(64, 64);
