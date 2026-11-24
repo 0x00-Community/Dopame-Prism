@@ -58,6 +58,14 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 163：滤镜库的下拉选项**：效果参数行可以是下拉菜单（`options`，值存成序号）；绘图笔的描边方向（右对角线 / 水平 / 左对角线 / 垂直）、半调图案的图案类型（网点 / 圆形 / 直线）接上 Worker 的 `direction`、`pattern`。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_gallery_graphic_pen_direction_and_halftone_pattern`（60² 平灰）：水平描边沿行方向的变化次数不到沿列方向的一半、垂直描边反之；直线半调每行内无变化、行间有变化；圆形半调到中心距离相同的两点值相同。318 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_gallery-graphic-pen-horizontal.png`、`…-halftone-line.png`） | 云彩上绘图笔选 “Horizontal” 后是水平的钢笔线；半调图案选 “Line” 是横向线网；确定后一步 “Halftone Pattern” |
+| 格式 | 第一次用默认参数跑 prettier 把整个文件改成双引号加分号；改用项目的写法（`--single-quote --no-semi --print-width 160`）后差异只剩改动处 |
+
 **里程碑 162：霓虹灯光的发光颜色、滑块端点不压标签**：滤镜库选中 Neon Glow 时多一行 “Glow Color”（与图层样式相同的色块 + 十六进制输入，默认 #2574ff，记在对话框的粘滞设置里），发给 Worker 的 `color`；所有滑块左右各留 7 px，值为 0 / 最大时 12 px 的滑块不再盖住左边的标签（对焦区域的 “Noise Level:” 就是这样被压住的；标签也改成 Photoshop 的写法）。
 
 | 检查 | 结果 |

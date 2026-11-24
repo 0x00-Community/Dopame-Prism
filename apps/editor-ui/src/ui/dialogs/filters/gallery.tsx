@@ -2,7 +2,7 @@ import { useSticky } from '../../../core/sticky.ts'
 import { ColorField } from '../../layerStyle.tsx'
 import { useApp } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
-import { Field, Slider } from '../../widgets.tsx'
+import { Dropdown, Field, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 
@@ -59,7 +59,12 @@ interface EffectDef {
   readonly id: Effect
   readonly label: string
   readonly category: string
-  readonly rows: ReadonlyArray<{ readonly label: string; readonly min: number; readonly max: number }>
+  readonly rows: ReadonlyArray<{
+    readonly label: string
+    readonly min: number
+    readonly max: number
+    readonly options?: readonly string[]
+  }>
   readonly defaults: readonly [number, number, number]
 }
 
@@ -418,6 +423,12 @@ const EFFECTS: readonly EffectDef[] = [
     rows: [
       { label: 'Stroke Length', min: 1, max: 15 },
       { label: 'Light/Dark Balance', min: 0, max: 100 },
+      {
+        label: 'Stroke Direction',
+        min: 0,
+        max: 3,
+        options: ['Right Diagonal', 'Horizontal', 'Left Diagonal', 'Vertical'],
+      },
     ],
     defaults: [15, 50, 0],
   },
@@ -428,6 +439,12 @@ const EFFECTS: readonly EffectDef[] = [
     rows: [
       { label: 'Size', min: 1, max: 12 },
       { label: 'Contrast', min: 0, max: 50 },
+      {
+        label: 'Pattern Type',
+        min: 0,
+        max: 2,
+        options: ['Dot', 'Circle', 'Line'],
+      },
     ],
     defaults: [1, 5, 0],
   },
@@ -647,8 +664,10 @@ export function FilterGalleryDialog() {
       : def.id === 'stained_glass'
         ? { foreground: fg }
         : def.id === 'neon_glow'
-          ? { foreground: [glow[0], glow[1], glow[2]] as [number, number, number] }
-        : {}
+          ? {
+              foreground: [glow[0], glow[1], glow[2]] as [number, number, number],
+            }
+          : {}
   const filter: FilterPreview = { kind: def.id, radius: 1, art, ...colors }
   const ok = useWorkerPreview(filter, preview, true, 300)
   useEnter(ok)
@@ -672,18 +691,34 @@ export function FilterGalleryDialog() {
         <div className="gallery-settings">
           {def.rows.map((r, i) => (
             <Field key={r.label} label={`${r.label}:`}>
-              <Slider
-                value={art[i]!}
-                min={r.min}
-                max={r.max}
-                format={(v) => `${v}`}
-                onChange={(v) => {
-                  const next = [...art] as [number, number, number]
-                  next[i] = v
-                  setValues({ ...values, [def.id]: next })
-                }}
-                width={180}
-              />
+              {r.options ? (
+                <Dropdown<string>
+                  value={String(art[i] ?? 0)}
+                  options={r.options.map((label, k) => ({
+                    id: String(k),
+                    label,
+                  }))}
+                  width={180}
+                  onChange={(v) => {
+                    const next = [...art] as [number, number, number]
+                    next[i] = Number(v)
+                    setValues({ ...values, [def.id]: next })
+                  }}
+                />
+              ) : (
+                <Slider
+                  value={art[i]!}
+                  min={r.min}
+                  max={r.max}
+                  format={(v) => `${v}`}
+                  onChange={(v) => {
+                    const next = [...art] as [number, number, number]
+                    next[i] = v
+                    setValues({ ...values, [def.id]: next })
+                  }}
+                  width={180}
+                />
+              )}
             </Field>
           ))}
           {def.id === 'neon_glow' ? (

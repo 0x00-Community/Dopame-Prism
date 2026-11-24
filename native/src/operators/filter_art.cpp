@@ -651,16 +651,29 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           if (params.kind == FilterKind::GraphicPen) {
             const int length = 1 + static_cast<int>(params.art[0]);
             float streak = 0.0f;
+            const int direction = static_cast<int>(params.art[2]);
+            const int line = direction == 0 ? x + y : direction == 1 ? y : direction == 2 ? x - y : x;
+            const int along = direction == 0 ? x - y : direction == 1 ? 2 * x : direction == 2 ? x + y : 2 * y;
             for (int k = -length; k <= length; ++k) {
-              streak += unit_hash(149u, x + y, (x - y + 2 * k) / 3, 0, 0u);
+              streak += unit_hash(149u, line, (along + 2 * k) / 3, 0, 0u);
             }
             streak /= static_cast<float>(2 * length + 1);
             paper = lum + (streak - 0.5f) * 0.9f > static_cast<float>(params.art[1]) / 100.0f ? 1.0f : 0.0f;
           } else if (params.kind == FilterKind::HalftonePattern) {
             const int cell = 2 + static_cast<int>(params.art[0]) * 2;
-            const float cx = static_cast<float>(x % cell) + 0.5f - cell * 0.5f;
-            const float cy = static_cast<float>(y % cell) + 0.5f - cell * 0.5f;
-            const float d = std::hypot(cx, cy) / (cell * 0.5f);
+            const int pattern = static_cast<int>(params.art[2]);
+            const float half = cell * 0.5f;
+            float d = 0.0f;
+            if (pattern == 1) {
+              const float r =
+                  std::hypot(static_cast<float>(x) + 0.5f - w * 0.5f, static_cast<float>(y) + 0.5f - h * 0.5f);
+              d = std::abs(std::fmod(r, static_cast<float>(cell)) - half) / half;
+            } else if (pattern == 2) {
+              d = std::abs(static_cast<float>(y % cell) + 0.5f - half) / half;
+            } else {
+              d = std::hypot(static_cast<float>(x % cell) + 0.5f - half, static_cast<float>(y % cell) + 0.5f - half) /
+                  half;
+            }
             const float radius = std::sqrt(std::max(0.0f, 1.0f - lum)) * 1.1f;
             const float k = 2.0f + static_cast<float>(params.art[1]) * 0.6f;
             paper = std::clamp((d - radius) * k + 0.5f, 0.0f, 1.0f);

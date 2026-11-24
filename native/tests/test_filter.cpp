@@ -1612,3 +1612,39 @@ TEST(filter_gallery_pencil_fresco_pastels_smudge_underpainting_texturizer) {
     CHECK(values.size() > 10);
   }
 }
+
+TEST(filter_gallery_graphic_pen_direction_and_halftone_pattern) {
+  const int s = 60;
+  Bytes flat(static_cast<std::size_t>(s) * s * 4);
+  for (std::size_t i = 0; i < flat.size(); i += 4) {
+    flat[i] = flat[i + 1] = flat[i + 2] = 128;
+    flat[i + 3] = 255;
+  }
+  auto run = [&](FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, flat);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
+  auto changes = [&](const Bytes &px, bool along_x) {
+    int n = 0;
+    for (int a = 0; a < s; ++a) {
+      for (int b = 1; b < s; ++b) {
+        n += along_x ? at(px, b, a) != at(px, b - 1, a) : at(px, a, b) != at(px, a, b - 1);
+      }
+    }
+    return n;
+  };
+  const Bytes horizontal = run(FilterKind::GraphicPen, {15, 50, 1});
+  const Bytes vertical = run(FilterKind::GraphicPen, {15, 50, 3});
+  CHECK(changes(horizontal, true) * 2 < changes(horizontal, false));
+  CHECK(changes(vertical, false) * 2 < changes(vertical, true));
+  const Bytes lines = run(FilterKind::HalftonePattern, {4, 20, 2});
+  CHECK_EQ(changes(lines, true), 0);
+  CHECK(changes(lines, false) > 0);
+  const Bytes circles = run(FilterKind::HalftonePattern, {4, 20, 1});
+  CHECK_EQ(at(circles, s / 2 + 7, s / 2), at(circles, s / 2, s / 2 + 7));
+}
