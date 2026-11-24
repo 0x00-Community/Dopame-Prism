@@ -411,3 +411,40 @@ TEST(selection_from_bitmap_takes_the_alpha_of_rgba_pixels) {
   CHECK_EQ(+sel[0 * 16 + 0], 0);
   CHECK_EQ(env.commit(d.id, 1, Json::array({pick}), Json::object(), Bytes(3, 0)).code(), kInvalid);
 }
+
+TEST(layer_links_merge_split_and_follow_deletes) {
+  Env env;
+  Json snap = env.create(16, 16);
+  Doc d{env, snap["document_id"]};
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({op("layer.create", {{"name", "A"}}), op("layer.create", {{"name", "B"}})}).ok());
+  std::string a, b;
+  const Json created = d.snapshot();
+  for (const Json &n : created["nodes"]) {
+    const std::string id = n["id"];
+    if (id == bg) continue;
+    if (a.empty()) a = id;
+    else b = id;
+  }
+  auto link_of = [&](const std::string &id) {
+    const Json now = d.snapshot();
+    for (const Json &n : now["nodes"]) {
+      if (n["id"] == id) return n.value("link", std::string());
+    }
+    return std::string("?");
+  };
+  REQUIRE(d.commit({op("layer.link", {{"ids", Json::array({bg, a})}})}).ok());
+  CHECK(!link_of(bg).empty());
+  CHECK_EQ(link_of(bg), link_of(a));
+  CHECK(link_of(b).empty());
+  REQUIRE(d.commit({op("layer.link", {{"ids", Json::array({a, b})}})}).ok());
+  CHECK_EQ(link_of(b), link_of(bg));
+  REQUIRE(d.commit({op("layer.unlink", {{"ids", Json::array({b})}})}).ok());
+  CHECK(link_of(b).empty());
+  CHECK_EQ(link_of(a), link_of(bg));
+  REQUIRE(d.commit({op("layer.delete", Json::object(), a)}).ok());
+  CHECK(link_of(bg).empty());
+  REQUIRE(d.undo().ok());
+  CHECK(!link_of(a).empty());
+  CHECK_EQ(d.commit({op("layer.link", {{"ids", Json::array({a})}})}).code(), kInvalid);
+}

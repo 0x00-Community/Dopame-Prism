@@ -11,6 +11,8 @@
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
+#include <map>
+#include <set>
 #include <unordered_map>
 
 #include "layer_ops_internal.hpp"
@@ -67,6 +69,8 @@ void op_adjustment_update(OpContext &c, const Json &op, const Json &args) {
   ++layer.adjust_version;
 }
 
+void drop_lonely_links(DocState &state);
+
 void op_layer_delete(OpContext &c, const Json &op) {
   std::size_t idx = target_index(c, op);
   const std::size_t start = subtree_start(c.state, idx);
@@ -84,6 +88,7 @@ void op_layer_delete(OpContext &c, const Json &op) {
   }
   c.state.layers.erase(c.state.layers.begin() + static_cast<std::ptrdiff_t>(start),
                        c.state.layers.begin() + static_cast<std::ptrdiff_t>(idx) + 1);
+  drop_lonely_links(c.state);
 }
 
 void op_layer_duplicate(OpContext &c, const Json &op, const Json &args) {
@@ -216,6 +221,79 @@ void op_layer_fill_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_unlocked(c, idx);
   c.state.layers[idx].fill = get_unit(args, "fill", 1.0, true);
+}
+
+std::vector<std::size_t> link_targets(OpContext &c, const Json &args) {
+  const Json &ids = require_field(args, "ids");
+  if (!ids.is_array() || ids.empty() || ids.size() > 4096) {
+    fail(StatusCode::InvalidArgument, "ids must be a non-empty array of layer ids");
+  }
+  std::vector<std::size_t> out;
+  for (const Json &id : ids) {
+    if (!id.is_string()) {
+      fail(StatusCode::InvalidArgument, "ids must hold layer id strings");
+    }
+    const int at = find_layer(c.state, id.get<std::string>());
+    if (at < 0) {
+      fail(StatusCode::NotFound, "layer " + id.get<std::string>() + " not found");
+    }
+    out.push_back(static_cast<std::size_t>(at));
+  }
+  return out;
+}
+
+void drop_lonely_links(DocState &state) {
+  std::map<std::string, int> members;
+  for (const Layer &l : state.layers) {
+    if (!l.link.empty()) {
+      ++members[l.link];
+    }
+  }
+  for (Layer &l : state.layers) {
+    if (!l.link.empty() && members[l.link] < 2) {
+      l.link.clear();
+    }
+  }
+}
+
+void op_layer_link(OpContext &c, const Json &, const Json &args) {
+  const std::vector<std::size_t> targets = link_targets(c, args);
+  if (targets.size() < 2) {
+    fail(StatusCode::InvalidArgument, "linking needs at least two layers");
+  }
+  std::string group;
+  for (std::size_t idx : targets) {
+    if (group.empty() && !c.state.layers[idx].link.empty()) {
+      group = c.state.layers[idx].link;
+    }
+  }
+  if (group.empty()) {
+    group = "link-" + c.state.layers[targets.front()].id;
+  }
+  std::set<std::string> merged;
+  for (std::size_t idx : targets) {
+    if (!c.state.layers[idx].link.empty()) {
+      merged.insert(c.state.layers[idx].link);
+    }
+  }
+  for (Layer &l : c.state.layers) {
+    if (merged.count(l.link)) {
+      l.link = group;
+      c.touched.insert(l.id);
+    }
+  }
+  for (std::size_t idx : targets) {
+    c.state.layers[idx].link = group;
+    c.touched.insert(c.state.layers[idx].id);
+  }
+}
+
+void op_layer_unlink(OpContext &c, const Json &, const Json &args) {
+  for (std::size_t idx : link_targets(c, args)) {
+    c.state.layers[idx].link.clear();
+    c.touched.insert(c.state.layers[idx].id);
+  }
+  drop_lonely_links(c.state);
 }
 
 void op_layer_rename(OpContext &c, const Json &op, const Json &args) {
@@ -396,6 +474,8 @@ void add_layer_ops(OpTable &table) {
           {"document.comps.set", op_document_comps_set, false},
           {"document.guides.set", op_document_guides_set, false},
           {"layer.rename", op_layer_rename, false},
+          {"layer.link", op_layer_link, false},
+          {"layer.unlink", op_layer_unlink, false},
           {"layer.opacity.set", op_layer_opacity_set, false},
           {"layer.clip.set", op_layer_clip_set, false},
           {"history.fade", op_history_fade, false},

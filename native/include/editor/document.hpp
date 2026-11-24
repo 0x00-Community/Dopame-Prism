@@ -61,6 +61,7 @@ struct Layer {
   std::uint64_t fill_layer_version = 0;
   std::uint8_t locks = 0;
   bool clipped = false;
+  std::string link;
   SmartPtr smart;
   std::uint64_t smart_version = 0;
 };

@@ -458,6 +458,11 @@ export function LayersPanel() {
                     fx
                   </span>
                 ) : null}
+                {node.link && layer?.link === node.link ? (
+                  <span className="layer-link-badge" title="Linked layer" aria-label="Linked">
+                    <Icon name="link" size={12} />
+                  </span>
+                ) : null}
                 <LockBadge node={node} />
                 {(node.blend_mode !== 'normal' && node.blend_mode !== 'pass-through') || node.opacity < 1 ? (
                   <span className="layer-badge">{node.opacity < 1 ? `${Math.round(node.opacity * 100)}%` : ''}</span>
@@ -513,7 +518,12 @@ export function LayersPanel() {
       {maskMenu ? <MaskMenu id={maskMenu.id} x={maskMenu.x} y={maskMenu.y} close={() => setMaskMenu(null)} /> : null}
       {vectorMenu ? <VectorMaskMenu id={vectorMenu.id} x={vectorMenu.x} y={vectorMenu.y} close={() => setVectorMenu(null)} /> : null}
       <footer className="panel-footer">
-        <button title="Link layers" aria-label="Link layers" disabled>
+        <button
+          title={layer?.link && doc!.selectedTop.length <= 1 ? 'Unlink layers' : 'Link layers'}
+          aria-label="Link layers"
+          disabled={!layer || (doc!.selectedTop.length < 2 && !layer.link)}
+          onClick={() => actions.linkLayers()}
+        >
           <Icon name="link" size={15} />
         </button>
         <button

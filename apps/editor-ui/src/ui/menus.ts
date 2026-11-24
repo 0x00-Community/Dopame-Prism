@@ -342,6 +342,12 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Stamp Visible', keys: '⌥⇧⌘E', run: actions.stampVisible, disabled: !hasDoc },
         { label: 'Flatten Image', run: actions.flattenImage, disabled: !hasDoc },
         {
+          label: store.doc?.activeLayer?.link && (store.doc?.selectedTop.length ?? 0) <= 1 ? 'Unlink Layers' : 'Link Layers',
+          run: actions.linkLayers,
+          disabled: !hasDoc || ((store.doc?.selectedTop.length ?? 0) < 2 && !store.doc?.activeLayer?.link),
+        },
+        { label: 'Select Linked Layers', run: actions.selectLinkedLayers, disabled: !store.doc?.activeLayer?.link },
+        {
           label: 'Smart Objects',
           disabled: !hasDoc,
           items: [

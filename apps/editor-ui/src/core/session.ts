@@ -384,6 +384,13 @@ export class DocumentSession {
     this.changed()
   }
 
+  withLinked(ids: readonly string[]): string[] {
+    const groups = new Set(ids.map((id) => this.snapshot.nodes.find((n) => n.id === id)?.link).filter((g): g is string => !!g))
+    if (!groups.size) return [...ids]
+    const extra = this.snapshot.nodes.filter((n) => n.link && groups.has(n.link) && !ids.includes(n.id)).map((n) => n.id)
+    return [...ids, ...extra]
+  }
+
   get selectedTop(): string[] {
     const nodes = this.snapshot.nodes
     const chosen = nodes.filter((n) => this.selectedIds.has(n.id) || n.id === this.activeLayerId)

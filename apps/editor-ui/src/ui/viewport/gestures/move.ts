@@ -55,7 +55,7 @@ export function moveLayers(ctx: GestureContext): Gesture {
   const { d, canvas, start, e } = ctx
   let dx = 0
   let dy = 0
-  let moving: readonly string[] = d.selectedTop
+  let moving: readonly string[] = d.withLinked(d.selectedTop)
   let mb: { x: number; y: number; w: number; h: number } | null = null
   let carried: string[] = []
   let hidden: string[] = []
@@ -103,7 +103,7 @@ export function moveLayers(ctx: GestureContext): Gesture {
         id = node?.id ?? id
       }
       d.setActive(id)
-      prepare([id])
+      prepare(d.withLinked([id]))
       if (dx !== 0 || dy !== 0) offset(dx, dy)
       actions.viewport.invalidate()
     })

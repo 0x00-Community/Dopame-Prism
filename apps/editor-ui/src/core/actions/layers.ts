@@ -410,3 +410,28 @@ export function applyAdjustmentEdit(adj: Adjustment): void {
   }
   commitAdjustment(layer.id, adj)
 }
+
+export function linkLayers(): void {
+  const doc = store.doc
+  if (!doc) return
+  const ids = doc.selectedTop
+  const node = doc.activeLayer
+  const together = ids.length > 1 && ids.every((id) => {
+    const link = doc.layers.find((n) => n.id === id)?.link
+    return !!link && link === doc.layers.find((n) => n.id === ids[0])?.link
+  })
+  if (together || (ids.length === 1 && node?.link)) {
+    void guarded(() => doc.commit('Unlink Layers', [op('layer.unlink', '', { ids })]))
+    return
+  }
+  if (ids.length < 2) return
+  void guarded(() => doc.commit('Link Layers', [op('layer.link', '', { ids })]))
+}
+
+export function selectLinkedLayers(): void {
+  const doc = store.doc
+  const active = doc?.activeLayer
+  if (!doc || !active?.link) return
+  doc.selectLayers(doc.withLinked([active.id]), active.id)
+}
+
