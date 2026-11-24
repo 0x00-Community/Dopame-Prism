@@ -56,7 +56,8 @@ export function eyedropper(ctx: GestureContext): Gesture {
     const x = Math.floor(p.x)
     const y = Math.floor(p.y)
     if (x < 0 || y < 0 || x >= d.snapshot.width || y >= d.snapshot.height) return
-    void d.sampleComposite(x, y).then((px) => store.set({ fg: [px[0]!, px[1]!, px[2]!] }))
+    const { size, source } = store.state.eyedropper
+    void d.sampleArea(x, y, size, source === 'layer' ? d.activeLayerId : null).then((rgb) => store.set({ fg: rgb }))
   }
   pick(start)
   return { move: (ev) => pick(toDoc(d, canvas, ev)), up: () => undefined }

@@ -18,6 +18,9 @@ export interface SelectSettings {
   mode: SelectionMode
   feather: number
   antialias: boolean
+  style: 'normal' | 'ratio' | 'size'
+  styleW: number
+  styleH: number
 }
 
 export interface WandSettings {
@@ -283,6 +286,11 @@ export interface AppState {
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
   readonly cropDelete: boolean
+  readonly eyedropper: { readonly size: number; readonly source: 'all' | 'layer' }
+  readonly moveOptions: { readonly auto: boolean; readonly target: 'layer' | 'group' }
+  readonly zoomOut: boolean
+  readonly eraserMode: 'brush' | 'pencil'
+  readonly cropRatio: string
   readonly canvasMenu: { readonly x: number; readonly y: number; readonly layers: readonly string[] | null } | null
   readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null
   readonly selectionView: number
@@ -339,7 +347,7 @@ class Store {
     lineWeight: 4,
     gradient: { kind: 'linear', def: DEFAULT_GRADIENT, opacity: 1, reverse: false },
     gradientPresets: [],
-    select: { mode: 'replace', feather: 0, antialias: true },
+    select: { mode: 'replace', feather: 0, antialias: true, style: 'normal', styleW: 1, styleH: 1 },
     wand: { tolerance: 32, contiguous: true, allLayers: false },
     draft: null,
     activePath: null,
@@ -384,6 +392,11 @@ class Store {
     lastFilter: null,
     crop: null,
     cropDelete: true,
+    eyedropper: { size: 1, source: 'all' },
+    moveOptions: { auto: false, target: 'layer' },
+    zoomOut: false,
+    eraserMode: 'brush',
+    cropRatio: 'free',
     canvasMenu: null,
     compat: null,
     profileMismatch: null,
@@ -422,6 +435,52 @@ class Store {
 }
 
 export const store = new Store()
+
+const TOOL_KEYS = [
+  'brush',
+  'eraser',
+  'tone',
+  'focus',
+  'bucket',
+  'gradient',
+  'select',
+  'wand',
+  'eyedropper',
+  'moveOptions',
+  'zoomOut',
+  'eraserMode',
+  'cropRatio',
+  'cropDelete',
+] as const
+
+type ToolKey = (typeof TOOL_KEYS)[number]
+
+export const TOOL_DEFAULTS: Readonly<Pick<AppState, ToolKey>> = Object.fromEntries(TOOL_KEYS.map((k) => [k, store.state[k]])) as Pick<AppState, ToolKey>
+
+const TOOL_GROUPS: Readonly<Record<string, readonly ToolKey[]>> = {
+  eraser: ['eraser', 'eraserMode'],
+  backgroundEraser: ['eraser'],
+  dodge: ['tone'],
+  burn: ['tone'],
+  sponge: ['tone'],
+  blur: ['focus'],
+  sharpen: ['focus'],
+  smudge: ['focus'],
+  bucket: ['bucket'],
+  gradient: ['gradient'],
+  wand: ['wand', 'select'],
+  quickSelection: ['wand', 'select'],
+  eyedropper: ['eyedropper'],
+  colorSampler: ['eyedropper'],
+  move: ['moveOptions'],
+  zoom: ['zoomOut'],
+  crop: ['cropRatio', 'cropDelete'],
+}
+
+export function resetToolSettings(tool: string | null): void {
+  const keys = tool === null ? TOOL_KEYS : (TOOL_GROUPS[tool] ?? (/marquee|lasso|polygon|ellipse/i.test(tool) ? ['select'] : ['brush']))
+  store.set(Object.fromEntries(keys.map((k) => [k, TOOL_DEFAULTS[k]])) as Partial<AppState>)
+}
 
 export function useApp<T>(select: (state: AppState) => T): T {
   return useSyncExternalStore(store.subscribe, () => select(store.state))

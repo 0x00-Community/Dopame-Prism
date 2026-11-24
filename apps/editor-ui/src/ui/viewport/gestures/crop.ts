@@ -10,6 +10,21 @@ export function crop(ctx: GestureContext): Gesture {
   const H = d.snapshot.height
   const box = store.state.crop ?? { x: 0, y: 0, w: W, h: H }
   const handle = cropHandleAt(box, start.x, start.y, 10 / d.view.zoom)
+  const ratio = (() => {
+    const r = store.state.cropRatio
+    if (r === 'free') return 0
+    if (r === 'original') return W / H
+    const [a, b] = r.split(':').map(Number)
+    return a && b ? a / b : 0
+  })()
+  const fitRatio = (x0: number, y0: number, x1: number, y1: number): [number, number] => {
+    if (!ratio) return [x1, y1]
+    let w = x1 - x0
+    let h = y1 - y0
+    if (Math.abs(w) / Math.max(1e-6, Math.abs(h)) > ratio) h = Math.sign(h || 1) * Math.abs(w) / ratio
+    else w = Math.sign(w || 1) * Math.abs(h) * ratio
+    return [x0 + w, y0 + h]
+  }
   const clampBox = (x0: number, y0: number, x1: number, y1: number) => {
     const ax = Math.max(0, Math.min(W, Math.round(Math.min(x0, x1))))
     const ay = Math.max(0, Math.min(H, Math.round(Math.min(y0, y1))))
@@ -21,7 +36,14 @@ export function crop(ctx: GestureContext): Gesture {
   return {
     move: (ev) => {
       const p = toDoc(d, canvas, ev)
-      if (handle) {
+      if (handle && ratio) {
+        const ax = handle[0] < 0 ? box.x + box.w : box.x
+        const ay = handle[1] < 0 ? box.y + box.h : box.y
+        const px = handle[0] === 0 ? ax + (p.y - ay) * ratio * (handle[1] < 0 ? -1 : 1) : p.x
+        const py = handle[1] === 0 ? ay + (p.x - ax) / ratio * (handle[0] < 0 ? -1 : 1) : p.y
+        const [bx, by] = fitRatio(ax, ay, px, py)
+        actions.setCrop(clampBox(ax, ay, bx, by))
+      } else if (handle) {
         const x0 = handle[0] < 0 ? p.x : box.x
         const x1 = handle[0] > 0 ? p.x : box.x + box.w
         const y0 = handle[1] < 0 ? p.y : box.y
@@ -31,7 +53,10 @@ export function crop(ctx: GestureContext): Gesture {
         const dx = Math.max(-box.x, Math.min(W - box.x - box.w, Math.round(p.x - start.x)))
         const dy = Math.max(-box.y, Math.min(H - box.y - box.h, Math.round(p.y - start.y)))
         actions.setCrop({ ...box, x: box.x + dx, y: box.y + dy })
-      } else actions.setCrop(clampBox(start.x, start.y, p.x, p.y))
+      } else {
+        const [bx, by] = fitRatio(start.x, start.y, p.x, p.y)
+        actions.setCrop(clampBox(start.x, start.y, bx, by))
+      }
     },
     up: () => undefined,
   }

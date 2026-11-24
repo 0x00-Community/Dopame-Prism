@@ -52,36 +52,58 @@ export function dragGuide(ctx: GestureContext, guideHit: NonNullable<ReturnType<
 }
 
 export function moveLayers(ctx: GestureContext): Gesture {
-  const { d, canvas, start } = ctx
+  const { d, canvas, start, e } = ctx
   let dx = 0
   let dy = 0
-  const moving = d.selectedTop
-  const movingBounds = moving
-    .map((id) => d.layers.find((l) => l.id === id))
-    .map((n) => (n ? contentBounds(n) : undefined))
-    .filter((b): b is NonNullable<typeof b> => !!b && b.w > 0 && b.h > 0)
-  const mb = movingBounds.length
-    ? (() => {
-        const x = Math.min(...movingBounds.map((b) => b.x))
-        const y = Math.min(...movingBounds.map((b) => b.y))
-        return { x, y, w: Math.max(...movingBounds.map((b) => b.x + b.w)) - x, h: Math.max(...movingBounds.map((b) => b.y + b.h)) - y }
-      })()
-    : null
-  const carried = carriedIds(d.layers, moving)
-  const hidden = carried.filter((id) => d.layers.find((n) => n.id === id)?.outside)
+  let moving: readonly string[] = d.selectedTop
+  let mb: { x: number; y: number; w: number; h: number } | null = null
+  let carried: string[] = []
+  let hidden: string[] = []
+  const prepare = (ids: readonly string[]) => {
+    moving = ids
+    const boxes = ids
+      .map((id) => d.layers.find((l) => l.id === id))
+      .map((n) => (n ? contentBounds(n) : undefined))
+      .filter((b): b is NonNullable<typeof b> => !!b && b.w > 0 && b.h > 0)
+    if (boxes.length) {
+      const x = Math.min(...boxes.map((b) => b.x))
+      const y = Math.min(...boxes.map((b) => b.y))
+      mb = { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y }
+    } else mb = null
+    carried = carriedIds(d.layers, ids)
+    hidden = carried.filter((id) => d.layers.find((n) => n.id === id)?.outside)
+  }
   const offset = (x: number, y: number) => {
     for (const id of carried) d.display.setOffset(id, x, y)
     if (x === 0 && y === 0) d.clearGhosts()
     else for (const id of hidden) d.setGhost(id, x, y)
   }
+  const auto = store.state.moveOptions.auto !== (e.metaKey || e.ctrlKey)
+  let ready: Promise<void> = Promise.resolve()
+  if (auto) {
+    ready = d.layersAt(Math.floor(start.x), Math.floor(start.y)).then((hits) => {
+      let id = hits[0]
+      if (!id) return
+      if (store.state.moveOptions.target === 'group') {
+        let node = d.layers.find((n) => n.id === id)
+        while (node?.parent_id) node = d.layers.find((n) => n.id === node!.parent_id) ?? undefined
+        id = node?.id ?? id
+      }
+      d.setActive(id)
+      prepare([id])
+      if (dx !== 0 || dy !== 0) offset(dx, dy)
+      actions.viewport.invalidate()
+    })
+  } else prepare(moving)
   return {
     move: (ev) => {
       const p = toDoc(d, canvas, ev)
       dx = Math.round(p.x - start.x)
       dy = Math.round(p.y - start.y)
-      if (mb) {
-        dx += snapShift(d, 'x', [mb.x + dx, mb.x + mb.w / 2 + dx, mb.x + mb.w + dx])
-        dy += snapShift(d, 'y', [mb.y + dy, mb.y + mb.h / 2 + dy, mb.y + mb.h + dy])
+      const box = mb
+      if (box) {
+        dx += snapShift(d, 'x', [box.x + dx, box.x + box.w / 2 + dx, box.x + box.w + dx])
+        dy += snapShift(d, 'y', [box.y + dy, box.y + box.h / 2 + dy, box.y + box.h + dy])
       }
       if (ev.shiftKey) {
         if (Math.abs(dx) > Math.abs(dy)) dy = 0
@@ -91,10 +113,12 @@ export function moveLayers(ctx: GestureContext): Gesture {
       actions.viewport.invalidate()
     },
     up: () => {
-      if (dx === 0 && dy === 0) return
-      void actions.translateLayer(moving, dx, dy, () => offset(0, 0)).finally(() => {
-        offset(0, 0)
-        actions.viewport.invalidate()
+      void ready.then(() => {
+        if (dx === 0 && dy === 0) return
+        void actions.translateLayer(moving, dx, dy, () => offset(0, 0)).finally(() => {
+          offset(0, 0)
+          actions.viewport.invalidate()
+        })
       })
     },
   }

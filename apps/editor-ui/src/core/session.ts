@@ -734,6 +734,26 @@ export class DocumentSession {
     return reply.result
   }
 
+  async sampleArea(x: number, y: number, size: number, layer: string | null): Promise<[number, number, number]> {
+    const r = Math.floor(size / 2)
+    const x0 = Math.max(0, x - r)
+    const y0 = Math.max(0, y - r)
+    const rect = { x: x0, y: y0, w: Math.min(this.snapshot.width, x + r + 1) - x0, h: Math.min(this.snapshot.height, y + r + 1) - y0 }
+    const reply = layer
+      ? await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layer, rect })
+      : await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect })
+    const px = reply.bin
+    let a = 0
+    const sum = [0, 0, 0]
+    for (let i = 0; i < px.length; i += 4) {
+      const w = px[i + 3]!
+      a += w
+      for (let c = 0; c < 3; c++) sum[c]! += px[i + c]! * w
+    }
+    if (a === 0) return [0, 0, 0]
+    return [Math.round(sum[0]! / a), Math.round(sum[1]! / a), Math.round(sum[2]! / a)]
+  }
+
   async sampleComposite(x: number, y: number): Promise<Uint8Array> {
     const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect: { x, y, w: 1, h: 1 } })
     return reply.bin

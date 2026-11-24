@@ -247,6 +247,68 @@ input {
   gap: 12px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.options-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.options-bar > * {
+  flex-shrink: 0;
+}
+
+.options-tool {
+  cursor: default;
+}
+
+.options-tool:hover {
+  background: var(--hover);
+}
+
+.options-group {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #c7c7c7;
+}
+
+.icon-button:hover {
+  background: var(--hover);
+  border-color: #4a4a4a;
+}
+
+.icon-button.rot90 .icon {
+  display: inline-block;
+  transform: rotate(90deg);
+}
+
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #c7c7c7;
+}
+
+.segmented button.on {
+  background: var(--accent);
+  color: white;
 }
 
 .options-tool {

@@ -20,6 +20,16 @@ export function fit(doc = store.doc): void {
   viewport.invalidate()
 }
 
+export function fillScreen(doc = store.doc): void {
+  if (!doc) return
+  setZoom(doc, Math.max(viewport.width / doc.snapshot.width, viewport.height / doc.snapshot.height))
+  doc.view.panX = ((viewport.width - doc.snapshot.width * doc.view.zoom) / 2) * viewport.dpr
+  doc.view.panY = ((viewport.height - doc.snapshot.height * doc.view.zoom) / 2) * viewport.dpr
+  doc.fitted = false
+  doc.changed()
+  viewport.invalidate()
+}
+
 function setZoom(doc: DocumentSession, zoom: number): void {
   doc.view.zoom = Math.min(64, Math.max(0.01, zoom))
 }

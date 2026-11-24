@@ -1,5 +1,5 @@
 import * as actions from '../../../core/actions.ts'
-import type { AppState } from '../../../core/store.ts'
+import { store, type AppState } from '../../../core/store.ts'
 import { HANDLES, handlePoint, inside, scaleBy, centre, corners } from '../../../tools/affine.ts'
 import { dragQuad, insideQuad, moveQuad, quadCentre, quadHandle, rotateQuad, type Quad, type QuadMode } from '../../../tools/projective.ts'
 import { CORNERS, TANGENTS, dragPoint, dragSurface, warpInverse } from '../../../tools/warp.ts'
@@ -215,6 +215,6 @@ export function transformGesture(ctx: GestureContext, transform: NonNullable<App
 
 export function zoomClick(ctx: GestureContext): null {
   const { e, start } = ctx
-  actions.zoomAt(e.altKey ? 0.5 : 2, start.cssX, start.cssY)
+  actions.zoomAt(e.altKey !== store.state.zoomOut ? 0.5 : 2, start.cssX, start.cssY)
   return null
 }

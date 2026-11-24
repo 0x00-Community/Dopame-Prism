@@ -51,7 +51,8 @@ export function paintGuard(ctx: GestureContext, toning: boolean): boolean {
 export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, toning: boolean): Gesture {
   const { e, d, canvas, start, meter } = ctx
   const toneSettings = store.state.tone
-  const base = active === 'eraser' ? store.state.eraser : active === 'pencil' ? { ...store.state.brush, hardness: 1 } : store.state.brush
+  const eraser = store.state.eraserMode === 'pencil' ? { ...store.state.eraser, hardness: 1 } : store.state.eraser
+  const base = active === 'eraser' ? eraser : active === 'pencil' ? { ...store.state.brush, hardness: 1 } : store.state.brush
   const strength = active === 'sponge' ? toneSettings.spongeFlow : active === 'blur' || active === 'sharpen' || active === 'smudge' ? store.state.focus[active] : toneSettings.exposure
   const smudgeSpacing = active === 'smudge' ? Math.max(1, base.size * 0.05) : 0
   const rate = active === 'smudge' ? strength ** (smudgeSpacing / (base.size * 0.25)) : strength

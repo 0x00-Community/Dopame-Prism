@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { GRADIENT_KINDS, gradientSwatch, twoStop } from '../../core/gradient.ts'
-import { store, useApp, useDoc, type ColorReplaceSettings, type ReplaceMode } from '../../core/store.ts'
+import { resetToolSettings, store, useApp, useDoc, type ColorReplaceSettings, type ReplaceMode } from '../../core/store.ts'
+import { PopupMenu } from '../panels/menu.tsx'
 import { Check, Dropdown, Field, Icon, ImageCanvas, NumberInput, Slider } from '../widgets.tsx'
 import { TOOLS } from '../toolDefs.ts'
 import { BrushPicker } from './BrushPicker.tsx'
@@ -10,6 +12,21 @@ import { SelectionModes } from './SelectionModes.tsx'
 import { TypeOptions } from './TypeOptions.tsx'
 import { WARP_STYLES, type WarpStyle } from '../../tools/warp.ts'
 import { isBrushTool } from '../viewport/gestures/paint.ts'
+import { stripPanels } from '../DockStrip.tsx'
+
+const STYLE_SIZES = { normal: {}, ratio: { styleW: 1, styleH: 1 }, size: { styleW: 64, styleH: 64 } } as const
+
+const PATH_TOOLS = new Set(['pen', 'freeformPen', 'addAnchor', 'deleteAnchor', 'convertPoint', 'pathSelect', 'directSelect'])
+
+const PATH_HINTS: Readonly<Record<string, string>> = {
+  pen: 'Click to add corners, drag for curves; click the first point to close',
+  freeformPen: 'Drag to draw a path',
+  addAnchor: 'Click a segment to add an anchor',
+  deleteAnchor: 'Click an anchor to delete it',
+  convertPoint: 'Click an anchor to toggle smooth / corner',
+  pathSelect: 'Click a path to select it, drag to move',
+  directSelect: 'Drag anchors or handles; Delete removes the anchor',
+}
 
 const KIND_ICONS = new Map(GRADIENT_KINDS.map(([k]) => [k, gradientSwatch(18, 18, twoStop([0, 0, 0, 255], [255, 255, 255, 255]), k)]))
 
@@ -41,6 +58,13 @@ export function OptionsBar() {
   const iris = useApp((s) => s.iris)
   const puppet = useApp((s) => s.puppet)
   const field = useApp((s) => s.fieldBlur)
+  const eyedrop = useApp((s) => s.eyedropper)
+  const moveOptions = useApp((s) => s.moveOptions)
+  const zoomOut = useApp((s) => s.zoomOut)
+  const eraserMode = useApp((s) => s.eraserMode)
+  const cropRatio = useApp((s) => s.cropRatio)
+  const activePath = useApp((s) => s.activePath)
+  const [chip, setChip] = useState<{ x: number; y: number } | null>(null)
   const def = TOOLS.find((t) => t.id === tool)
   if (field) {
     const pin = field.pins[field.selected]
@@ -165,6 +189,8 @@ export function OptionsBar() {
   if (transform) {
     const cx = transform.bounds.x + transform.bounds.w / 2 + transform.tx
     const cy = transform.bounds.y + transform.bounds.h / 2 + transform.ty
+    const degrees = (transform.angle * 180) / Math.PI
+    const setT = (part: Partial<typeof transform>) => actions.updateTransform({ ...transform, ...part })
     return (
       <div className="options-bar">
         <span className="options-tool" title={transform.contentAware ? 'Content-Aware Scale' : 'Free Transform'}>
@@ -172,21 +198,21 @@ export function OptionsBar() {
         </span>
         <span className="options-divider" />
         <Field label="X:">
-          <span className="field-static">{cx.toFixed(1)} px</span>
+          <NumberInput value={Math.round(cx)} min={-65536} max={65536} unit="px" onChange={(x) => setT({ tx: transform.tx + x - cx })} />
         </Field>
         <Field label="Y:">
-          <span className="field-static">{cy.toFixed(1)} px</span>
+          <NumberInput value={Math.round(cy)} min={-65536} max={65536} unit="px" onChange={(y) => setT({ ty: transform.ty + y - cy })} />
         </Field>
         <span className="options-divider" />
         <Field label="W:">
-          <span className="field-static">{(transform.sx * 100).toFixed(1)}%</span>
+          <NumberInput value={Math.round(transform.sx * 100)} min={-10000} max={10000} unit="%" onChange={(w) => w !== 0 && setT({ sx: w / 100 })} />
         </Field>
         <Field label="H:">
-          <span className="field-static">{(transform.sy * 100).toFixed(1)}%</span>
+          <NumberInput value={Math.round(transform.sy * 100)} min={-10000} max={10000} unit="%" onChange={(h) => h !== 0 && setT({ sy: h / 100 })} />
         </Field>
         <span className="options-divider" />
         <Field label="∠">
-          <span className="field-static">{((transform.angle * 180) / Math.PI).toFixed(1)}°</span>
+          <NumberInput value={Math.round(degrees)} min={-360} max={360} unit="°" onChange={(a) => setT({ angle: (a * Math.PI) / 180 })} />
         </Field>
         <Field label="Interpolation:">
           <span className="field-static">Bicubic</span>
@@ -204,13 +230,32 @@ export function OptionsBar() {
   const setBucket = (patch: Partial<typeof bucket>) => store.set((s) => ({ bucket: { ...s.bucket, ...patch } }))
   const setGradient = (patch: Partial<typeof gradient>) => store.set((s) => ({ gradient: { ...s.gradient, ...patch } }))
   const setSelect = (patch: Partial<typeof select>) => store.set((s) => ({ select: { ...s.select, ...patch } }))
+  const styleUnit = select.style === 'size' ? { unit: 'px' } : {}
   const setWand = (patch: Partial<typeof wand>) => store.set((s) => ({ wand: { ...s.wand, ...patch } }))
   return (
     <div className="options-bar">
-      <span className="options-tool" title={def?.label}>
+      <span
+        className="options-tool"
+        title={`${def?.label ?? ''} — tool presets`}
+        onPointerDown={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setChip({ x: r.x, y: r.bottom + 2 })
+        }}
+      >
         {def ? <Icon name={def.icon} size={16} /> : null}
         <Icon name="chevronDown" size={10} />
       </span>
+      {chip ? (
+        <PopupMenu
+          items={[
+            { label: 'Reset Tool', run: () => resetToolSettings(tool) },
+            { label: 'Reset All Tools', run: () => resetToolSettings(null) },
+          ]}
+          x={chip.x}
+          y={chip.y}
+          close={() => setChip(null)}
+        />
+      ) : null}
       <span className="options-divider" />
       {tool === 'blur' || tool === 'sharpen' || tool === 'smudge' ? (
         <>
@@ -293,17 +338,30 @@ export function OptionsBar() {
           <span className="options-divider" />
           {tool === 'colorReplace' ? (
             <ColorReplaceOptions />
-          ) : (
+          ) : tool === 'eraser' ? (
             <Field label="Mode:">
-              <span className="field-static">Normal</span>
+              <Dropdown<'brush' | 'pencil'>
+                value={eraserMode}
+                options={[
+                  { id: 'brush', label: 'Brush' },
+                  { id: 'pencil', label: 'Pencil' },
+                ]}
+                width={90}
+                onChange={(eraserMode) => store.set({ eraserMode })}
+              />
             </Field>
-          )}
+          ) : null}
           <Field label="Opacity:">
             <Slider value={Math.round(brush.opacity * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ opacity: v / 100 })} width={90} />
           </Field>
           {tool !== 'pencil' && tool !== 'colorReplace' ? (
             <Field label="Flow:">
               <Slider value={Math.round(brush.flow * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ flow: v / 100 })} width={90} />
+            </Field>
+          ) : null}
+          {tool !== 'pencil' ? (
+            <Field label="∠">
+              <NumberInput value={Math.round(brush.angle)} min={-180} max={180} unit="°" onChange={(angle) => actions.adjustBrush({ angle })} />
             </Field>
           ) : null}
           <span className="options-note muted" title="Platform gap G4: no tablet pressure on this runtime">
@@ -314,9 +372,6 @@ export function OptionsBar() {
             <>
               <span className="options-divider" />
               <Check label="Aligned" checked={cloneAligned} onChange={(v) => store.set({ cloneAligned: v, cloneOffset: null })} />
-              <Field label="Sample:">
-                <span className="field-static">Current Layer</span>
-              </Field>
               <span className="options-note muted">{cloneSource ? `Source ${Math.round(cloneSource.x)}, ${Math.round(cloneSource.y)}` : '⌥-click to define a source point'}</span>
             </>
           ) : null}
@@ -484,11 +539,47 @@ export function OptionsBar() {
       ) : null}
       {tool === 'move' ? (
         <>
-          <Check label="Auto-Select:" checked={false} disabled />
-          <span className="field-static disabled">Layer</span>
-          <Check label="Show Transform Controls" checked={false} disabled />
+          <Check label="Auto-Select:" checked={moveOptions.auto} onChange={(auto) => store.set((s) => ({ moveOptions: { ...s.moveOptions, auto } }))} />
+          <Dropdown<'layer' | 'group'>
+            value={moveOptions.target}
+            options={[
+              { id: 'layer', label: 'Layer' },
+              { id: 'group', label: 'Group' },
+            ]}
+            width={84}
+            onChange={(target) => store.set((s) => ({ moveOptions: { ...s.moveOptions, target } }))}
+          />
           <span className="options-divider" />
-          <span className="muted">Shift constrains to horizontal / vertical</span>
+          <span className="options-group" title="Align layers (to the selection when there is one)">
+            <button className="icon-button" title="Align left edges" onClick={() => actions.alignLayers('left')}>
+              <Icon name="alignLeft" size={14} />
+            </button>
+            <button className="icon-button" title="Align horizontal centers" onClick={() => actions.alignLayers('hcenter')}>
+              <Icon name="alignCenter" size={14} />
+            </button>
+            <button className="icon-button" title="Align right edges" onClick={() => actions.alignLayers('right')}>
+              <Icon name="alignRight" size={14} />
+            </button>
+            <button className="icon-button rot90" title="Align top edges" onClick={() => actions.alignLayers('top')}>
+              <Icon name="alignLeft" size={14} />
+            </button>
+            <button className="icon-button rot90" title="Align vertical centers" onClick={() => actions.alignLayers('vcenter')}>
+              <Icon name="alignCenter" size={14} />
+            </button>
+            <button className="icon-button rot90" title="Align bottom edges" onClick={() => actions.alignLayers('bottom')}>
+              <Icon name="alignRight" size={14} />
+            </button>
+          </span>
+          <span className="options-group" title="Distribute three or more layers">
+            <button className="icon-button" title="Distribute horizontal centers" onClick={() => actions.distributeLayers('hcenter')}>
+              <Icon name="alignJustify" size={14} />
+            </button>
+            <button className="icon-button rot90" title="Distribute vertical centers" onClick={() => actions.distributeLayers('vcenter')}>
+              <Icon name="alignJustify" size={14} />
+            </button>
+          </span>
+          <span className="options-divider" />
+          <span className="options-note muted">⌘-drag toggles Auto-Select · Shift constrains</span>
         </>
       ) : null}
       {tool === 'marquee' || tool === 'ellipse' || tool === 'rowMarquee' || tool === 'columnMarquee' || tool === 'lasso' || tool === 'polygon' || tool === 'magneticLasso' ? (
@@ -501,23 +592,98 @@ export function OptionsBar() {
           <Check label="Anti-alias" checked={tool !== 'marquee' && select.antialias} disabled={tool === 'marquee'} onChange={(v) => setSelect({ antialias: v })} />
           {tool === 'magneticLasso' ? <MagneticOptions /> : null}
           {tool === 'marquee' || tool === 'ellipse' ? (
-            <Field label="Style:">
-              <span className="field-static">Normal</span>
-            </Field>
+            <>
+              <Field label="Style:">
+                <Dropdown<'normal' | 'ratio' | 'size'>
+                  value={select.style}
+                  options={[
+                    { id: 'normal', label: 'Normal' },
+                    { id: 'ratio', label: 'Fixed Ratio' },
+                    { id: 'size', label: 'Fixed Size' },
+                  ]}
+                  width={110}
+                  onChange={(style) => setSelect({ style, ...STYLE_SIZES[style] })}
+                />
+              </Field>
+              {select.style !== 'normal' ? (
+                <>
+                  <Field label="Width:">
+                    <NumberInput value={select.styleW} min={1} max={16384} {...styleUnit} onChange={(styleW) => setSelect({ styleW })} />
+                  </Field>
+                  <button className="icon-button" title="Swap height and width" onClick={() => setSelect({ styleW: select.styleH, styleH: select.styleW })}>
+                    <Icon name="swap" size={13} />
+                  </button>
+                  <Field label="Height:">
+                    <NumberInput value={select.styleH} min={1} max={16384} {...styleUnit} onChange={(styleH) => setSelect({ styleH })} />
+                  </Field>
+                </>
+              ) : null}
+            </>
           ) : null}
           <span className="options-divider" />
-          <button className="small" disabled title="Not implemented yet">
+          <button className="small" disabled={!doc?.selection} onClick={() => store.set({ dialog: 'selectAndMask' })}>
             Select and Mask…
           </button>
           {doc?.selection ? <span className="muted">{`${doc.selection.w} × ${doc.selection.h} px`}</span> : null}
         </>
       ) : null}
-      {tool === 'type' ? <TypeOptions /> : null}
+      {tool === 'type' ? (
+        <>
+          <TypeOptions />
+          <button
+            className="icon-button"
+            title="Toggle the Character and Paragraph panels"
+            onClick={() => store.set((s) => ({ panels: stripPanels(s, 'type', !s.panels.type) }))}
+          >
+            <Icon name="type" size={14} />
+          </button>
+        </>
+      ) : null}
+      {PATH_TOOLS.has(tool) ? (
+        <>
+          <span className="muted">Make:</span>
+          <button className="small" disabled={!activePath} onClick={() => actions.selectionFromPath()}>
+            Selection…
+          </button>
+          <button className="small" disabled={!activePath} onClick={() => actions.fillPath()}>
+            Fill Path
+          </button>
+          <button className="small" disabled={!activePath} onClick={() => actions.strokePath()}>
+            Stroke Path
+          </button>
+          <span className="options-divider" />
+          <button className="small" disabled={!doc?.selection} onClick={() => actions.pathFromSelection()}>
+            Path from Selection
+          </button>
+          <button className="small" disabled={!activePath} onClick={() => actions.deletePath()}>
+            Delete Path
+          </button>
+          <span className="options-note muted">{PATH_HINTS[tool] ?? ''}</span>
+        </>
+      ) : null}
       {tool === 'crop' ? (
         <>
           <Field label="Ratio:">
-            <span className="field-static">Free</span>
+            <Dropdown<string>
+              value={cropRatio}
+              options={[
+                { id: 'free', label: 'Ratio (free)' },
+                { id: 'original', label: 'Original Ratio' },
+                { id: '1:1', label: '1 : 1 (Square)' },
+                { id: '4:5', label: '4 : 5 (8 : 10)' },
+                { id: '5:7', label: '5 : 7' },
+                { id: '2:3', label: '2 : 3 (4 : 6)' },
+                { id: '3:2', label: '3 : 2' },
+                { id: '16:9', label: '16 : 9' },
+                { id: '9:16', label: '9 : 16' },
+              ]}
+              width={130}
+              onChange={(cropRatio) => store.set({ cropRatio })}
+            />
           </Field>
+          <button className="small" disabled={cropRatio === 'free'} onClick={() => store.set({ cropRatio: 'free' })}>
+            Clear
+          </button>
           <span className="field-static">{crop ? `${crop.w} × ${crop.h} px` : ''}</span>
           <span className="options-divider" />
           <Check label="Delete Cropped Pixels" checked={cropDelete} onChange={(v) => store.set({ cropDelete: v })} />
@@ -538,24 +704,24 @@ export function OptionsBar() {
             <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
           </Field>
           <Check label="Sample All Layers" checked={wand.allLayers} onChange={(v) => setWand({ allLayers: v })} />
-          <span className="muted">Drag over the area; Option subtracts</span>
+          <span className="options-divider" />
+          <button className="small" disabled={!doc?.selection} onClick={() => store.set({ dialog: 'selectAndMask' })}>
+            Select and Mask…
+          </button>
+          <span className="options-note muted">Drag over the area; Option subtracts</span>
         </>
       ) : null}
       {tool === 'wand' ? (
         <>
           <SelectionModes />
           <span className="options-divider" />
-          <Field label="Sample Size:">
-            <span className="field-static">Point Sample</span>
-          </Field>
           <Field label="Tolerance:">
             <NumberInput value={wand.tolerance} min={0} max={255} onChange={(v) => setWand({ tolerance: v })} />
           </Field>
-          <Check label="Anti-alias" checked={false} disabled />
           <Check label="Contiguous" checked={wand.contiguous} onChange={(v) => setWand({ contiguous: v })} />
           <Check label="Sample All Layers" checked={wand.allLayers} onChange={(v) => setWand({ allLayers: v })} />
           <span className="options-divider" />
-          <button className="small" disabled title="Not implemented yet">
+          <button className="small" disabled={!doc?.selection} onClick={() => store.set({ dialog: 'selectAndMask' })}>
             Select and Mask…
           </button>
         </>
@@ -563,10 +729,7 @@ export function OptionsBar() {
       {tool === 'ruler' ? <RulerOptions /> : null}
       {tool === 'colorSampler' ? (
         <>
-          <Field label="Sample Size:">
-            <span className="field-static">Point Sample</span>
-          </Field>
-          <button className="small" onPointerUp={() => store.set({ samplers: [] })}>
+          <button className="small" onClick={() => store.set({ samplers: [] })}>
             Clear All
           </button>
           <span className="muted">Click to add (up to 4) · Option-click to delete · values in Window › Info</span>
@@ -575,32 +738,59 @@ export function OptionsBar() {
       {tool === 'eyedropper' ? (
         <>
           <Field label="Sample Size:">
-            <span className="field-static">Point Sample</span>
+            <Dropdown<string>
+              value={String(eyedrop.size)}
+              options={[1, 3, 5, 11, 31, 51, 101].map((n) => ({ id: String(n), label: n === 1 ? 'Point Sample' : `${n} by ${n} Average` }))}
+              width={150}
+              onChange={(v) => store.set((s) => ({ eyedropper: { ...s.eyedropper, size: Number(v) } }))}
+            />
           </Field>
           <Field label="Sample:">
-            <span className="field-static">All Layers</span>
+            <Dropdown<'all' | 'layer'>
+              value={eyedrop.source}
+              options={[
+                { id: 'all', label: 'All Layers' },
+                { id: 'layer', label: 'Current Layer' },
+              ]}
+              width={120}
+              onChange={(source) => store.set((s) => ({ eyedropper: { ...s.eyedropper, source } }))}
+            />
           </Field>
         </>
       ) : null}
       {tool === 'zoom' ? (
         <>
-          <span className="muted">Click to zoom in · ⌥-click to zoom out</span>
+          <span className="segmented">
+            <button className={zoomOut ? '' : 'on'} title="Zoom in" onClick={() => store.set({ zoomOut: false })}>
+              <Icon name="zoom" size={14} />
+            </button>
+            <button className={zoomOut ? 'on' : ''} title="Zoom out" onClick={() => store.set({ zoomOut: true })}>
+              <Icon name="zoomOut" size={14} />
+            </button>
+          </span>
           <span className="options-divider" />
-          <button className="small" onPointerUp={() => actions.actualPixels()}>
+          <button className="small" onClick={() => actions.actualPixels()}>
             100%
           </button>
-          <button className="small" onPointerUp={() => actions.fit()}>
+          <button className="small" onClick={() => actions.fit()}>
             Fit Screen
           </button>
+          <button className="small" onClick={() => actions.fillScreen()}>
+            Fill Screen
+          </button>
+          <span className="options-note muted">⌥ toggles zoom in / out</span>
         </>
       ) : null}
       {tool === 'hand' ? (
         <>
-          <button className="small" onPointerUp={() => actions.actualPixels()}>
+          <button className="small" onClick={() => actions.actualPixels()}>
             100%
           </button>
-          <button className="small" onPointerUp={() => actions.fit()}>
+          <button className="small" onClick={() => actions.fit()}>
             Fit Screen
+          </button>
+          <button className="small" onClick={() => actions.fillScreen()}>
+            Fill Screen
           </button>
         </>
       ) : null}

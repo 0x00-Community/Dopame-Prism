@@ -90,7 +90,18 @@ export function marquee(ctx: GestureContext): Gesture | null {
       const p = toDoc(d, canvas, ev)
       let dx = snapX(p.x) - sx
       let dy = snapY(p.y) - sy
-      if (ev.shiftKey && !e.shiftKey) {
+      const style = store.state.select
+      if (style.style === 'size') {
+        dx = style.styleW
+        dy = style.styleH
+      } else if (style.style === 'ratio' && style.styleW > 0 && style.styleH > 0) {
+        const r = style.styleW / style.styleH
+        if (Math.abs(dx) / Math.max(1e-6, Math.abs(dy)) > r) dy = Math.sign(dy || 1) * Math.abs(dx) / r
+        else dx = Math.sign(dx || 1) * Math.abs(dy) * r
+        dx = round(dx)
+        dy = round(dy)
+      }
+      if (ev.shiftKey && !e.shiftKey && style.style === 'normal') {
         const side = Math.max(Math.abs(dx), Math.abs(dy))
         dx = Math.sign(dx || 1) * side
         dy = Math.sign(dy || 1) * side
@@ -102,7 +113,8 @@ export function marquee(ctx: GestureContext): Gesture | null {
       store.set({ draft: { kind, ...box } })
     },
     up: () => {
-      const b = box
+      const fixed = store.state.select
+      const b = box ?? (fixed.style === 'size' ? { x: sx, y: sy, w: fixed.styleW, h: fixed.styleH } : null)
       if (!b || b.w < 1 || b.h < 1) return abandon()
       void actions.selectShape(kind === 'rect' ? 'Rectangular Marquee' : 'Elliptical Marquee', { kind, ...b }, mode).finally(() => store.set({ draft: null }))
     },
