@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
 import { flatten, pathOf } from '../core/paths.ts'
 import { useApp, useDoc } from '../core/store.ts'
+import { extraShown } from '../core/extras.ts'
 import type { PathAnchor, Subpath } from '../core/types.ts'
 
 const LINE = '#2d7ff9'
@@ -16,6 +17,7 @@ export function PathOverlay() {
   const selected = useApp((s) => s.pathAnchor)
   const tool = useApp((s) => s.tool)
   const layerOffset = useApp((s) => s.layerOffset)
+  const shown = useApp((s) => extraShown(s, 'targetPath'))
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
@@ -31,7 +33,7 @@ export function PathOverlay() {
     ctx.clearRect(0, 0, w, h)
     if (doc) applyViewRotation(ctx, doc.view, w, h)
     const path = doc ? pathOf(doc.snapshot.paths, activePath, doc.activeLayerId) : null
-    if (!doc || (!path && !drag)) return
+    if (!doc || !shown || (!path && !drag)) return
     const scale = doc.view.zoom * dpr
     const moving = path?.vector_mask && layerOffset?.ids.includes(path.vector_mask) ? layerOffset : null
     const ox = moving ? moving.dx : 0

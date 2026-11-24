@@ -143,7 +143,7 @@ export function NewGuideDialog() {
     store.set({ dialog: null })
     if (doc) {
       addGuide(doc, axis, v)
-      store.set({ showGuides: true })
+      store.set({ showGuides: true, extras: true })
     }
   }
   useEnter(ok)
@@ -176,14 +176,14 @@ export function NewGuideLayoutDialog() {
   const doc = store.doc
   useEffect(() => {
     const show = preview && doc ? guideLayout(spec, doc.snapshot.width, doc.snapshot.height, guidesOf(doc)) : null
-    store.set({ guidePreview: show, ...(show ? { showGuides: true } : {}) })
+    store.set({ guidePreview: show, ...(show ? { showGuides: true, extras: true } : {}) })
   }, [spec, preview, doc])
   useEffect(() => () => store.set({ guidePreview: null }), [])
   const ok = () => {
     store.set({ dialog: null, guidePreview: null })
     if (doc) {
       applyGuideLayout(doc, spec)
-      store.set({ showGuides: true })
+      store.set({ showGuides: true, extras: true })
     }
   }
   useEnter(ok)

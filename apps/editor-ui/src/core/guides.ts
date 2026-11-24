@@ -1,6 +1,7 @@
 import { guarded } from './actions/internal.ts'
 import { op } from './ops.ts'
 import { store } from './store.ts'
+import { extraShown } from './extras.ts'
 import type { DocumentSession } from './session.ts'
 import type { Guides } from './types.ts'
 import { contentBounds } from './layerTree.ts'
@@ -38,7 +39,7 @@ export function clearGuides(doc: DocumentSession): void {
 }
 
 export function guideAt(doc: DocumentSession, x: number, y: number): { axis: 'h' | 'v'; index: number } | null {
-  if (!store.state.showGuides) return null
+  if (!extraShown(store.state, 'guides')) return null
   const g = guidesOf(doc)
   const reach = 4 / doc.view.zoom
   const v = g.v.findIndex((gx) => Math.abs(gx - x) <= reach)
@@ -50,7 +51,7 @@ export function guideAt(doc: DocumentSession, x: number, y: number): { axis: 'h'
 
 function gridStep(): number | null {
   const s = store.state
-  return s.showGrid && s.snapTo.grid ? s.gridSpacing / Math.max(1, s.gridSubdivisions) : null
+  return extraShown(s, 'grid') && s.snapTo.grid ? s.gridSpacing / Math.max(1, s.gridSubdivisions) : null
 }
 
 function targets(doc: DocumentSession, axis: 'x' | 'y', value = 0, exclude: readonly string[] = []): number[] {
@@ -59,7 +60,7 @@ function targets(doc: DocumentSession, axis: 'x' | 'y', value = 0, exclude: read
   const edge = axis === 'x' ? doc.snapshot.width : doc.snapshot.height
   const step = gridStep()
   const grid = step ? [Math.floor(value / step) * step, Math.ceil(value / step) * step] : []
-  const guides = to.guides && store.state.showGuides ? (axis === 'x' ? g.v : g.h) : []
+  const guides = to.guides && extraShown(store.state, 'guides') ? (axis === 'x' ? g.v : g.h) : []
   const bounds = to.bounds ? [0, edge / 2, edge] : []
   const layers = to.layers ? layerEdges(doc, axis, exclude) : []
   return [...guides, ...bounds, ...grid, ...layers]

@@ -3,6 +3,7 @@ import { useEffect, type RefObject } from 'react'
 import * as actions from '../../core/actions.ts'
 import { perf } from '../../core/perf.ts'
 import { store } from '../../core/store.ts'
+import { extraShown } from '../../core/extras.ts'
 import { forward, invert } from '../../tools/affine.ts'
 
 export function useRenderLoop(
@@ -58,7 +59,7 @@ export function useRenderLoop(
         checker: checkerOf(store.state.prefs),
         dpr: actions.viewport.dpr,
         selectionOffset: store.state.draft?.kind === 'move' ? [store.state.draft.dx, store.state.draft.dy] : [0, 0],
-        hideSelection: !!store.state.transform?.selection,
+        hideSelection: !!store.state.transform?.selection || (store.state.selectionView === 0 && !extraShown(store.state, 'selectionEdges')),
         selectionView: store.state.selectionView,
         selectionInverse: store.state.transform?.outline ? invert(actions.transformAffine(store.state.transform) ?? forward(store.state.transform)) : null,
         cursor: brushy && c && !spaceDown.current && tipShown ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: tipRadius, ...(store.state.tool !== 'smudge' ? { angle: settings.angle - d.view.rotation, roundness: settings.roundness } : {}) } : null,

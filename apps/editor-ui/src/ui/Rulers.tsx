@@ -102,7 +102,7 @@ export function Rulers({ point }: { point: { x: number; y: number } | null }) {
       const past = axis === 'h' ? ev.clientY - box.top > RULER : ev.clientX - box.left > RULER
       if (past) {
         addGuide(doc, axis, at(ev))
-        store.set({ showGuides: true })
+        store.set({ showGuides: true, extras: true })
       }
     }
     dragSession(move, up)

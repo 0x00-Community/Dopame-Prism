@@ -50,9 +50,7 @@ export function zoomAt(factor: number, cssX = viewport.width / 2, cssY = viewpor
 }
 
 export function actualPixels(): void {
-  const doc = store.doc
-  if (!doc) return
-  zoomAt(1 / doc.view.zoom)
+  zoomTo(100)
 }
 
 export function setRotation(degrees: number, doc = store.doc): void {

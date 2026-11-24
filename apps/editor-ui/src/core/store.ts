@@ -350,6 +350,10 @@ export interface AppState {
   readonly hud: boolean
   readonly rulers: boolean
   readonly showGuides: boolean
+  readonly extras: boolean
+  readonly showLayerEdges: boolean
+  readonly showSelectionEdges: boolean
+  readonly showTargetPath: boolean
   readonly snap: boolean
   readonly patterns: readonly Pattern[]
   readonly showGrid: boolean
@@ -492,6 +496,10 @@ class Store {
     hud: false,
     rulers: true,
     showGuides: true,
+    extras: true,
+    showLayerEdges: false,
+    showSelectionEdges: true,
+    showTargetPath: true,
     snap: true,
     patterns: BUILT_IN_PATTERNS,
     showGrid: false,

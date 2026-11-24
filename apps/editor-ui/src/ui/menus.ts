@@ -7,7 +7,8 @@ import { ADJUST_LABELS, LAYER_ADJUSTMENTS } from '../core/adjustments.ts'
 import { STYLE_PAGES } from '../core/styles.ts'
 import { store, type SnapTargets } from '../core/store.ts'
 import { CONVERTIBLE } from '../core/actions/text.ts'
-import { floatingPanels } from './FloatingPanel.tsx'
+import { PANEL_ITEMS, panelItem, panelShown, togglePanel } from './panelCommands.ts'
+import { EXTRA_ITEMS, extraShown, setAllExtras, toggleExtra } from '../core/extras.ts'
 
 interface MenuItem {
   readonly label: string
@@ -424,16 +425,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         {
           label: 'Panels',
           items: [
-            {
-              label: 'Character Panel',
-              check: s.panels.type && (s.tabs.type ?? 0) === 0,
-              run: () => store.set({ panels: floatingPanels(s, 'type', !(s.panels.type && (s.tabs.type ?? 0) === 0)), tabs: { ...s.tabs, type: 0 } }),
-            },
-            {
-              label: 'Paragraph Panel',
-              check: s.panels.type && s.tabs.type === 1,
-              run: () => store.set({ panels: floatingPanels(s, 'type', !(s.panels.type && s.tabs.type === 1)), tabs: { ...s.tabs, type: 1 } }),
-            },
+            ...(['Character', 'Paragraph'] as const).map((name) => ({ label: `${name} Panel`, check: panelShown(s, panelItem(name)), run: () => store.set(togglePanel(s, panelItem(name))) })),
           ],
         },
         {
@@ -654,6 +646,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Zoom Out', keys: '⌘−', run: () => actions.zoomAt(0.5), disabled: !hasDoc },
         { label: 'Fit on Screen', keys: '⌘0', run: () => actions.fit(), disabled: !hasDoc },
         { label: '100%', keys: '⌘1', run: actions.actualPixels, disabled: !hasDoc },
+        { label: '200%', run: () => actions.zoomTo(200), disabled: !hasDoc },
         'separator',
         {
           label: 'Screen Mode',
@@ -664,12 +657,20 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
           ],
         },
         'separator',
+        { label: 'Extras', keys: '⌘H', check: s.extras, run: () => store.set({ extras: !s.extras }) },
+        {
+          label: 'Show',
+          items: [
+            ...EXTRA_ITEMS.map((x) => ({ label: x.label, ...(x.keys ? { keys: x.keys } : {}), check: extraShown(s, x.key), run: () => store.set(toggleExtra(s, x.key)) })),
+            'separator' as const,
+            { label: 'All', run: () => store.set(setAllExtras(true)) },
+            { label: 'None', run: () => store.set(setAllExtras(false)) },
+          ],
+        },
+        'separator',
         { label: 'Rulers', keys: '⌘R', check: s.rulers, run: () => store.set({ rulers: !s.rulers }) },
         'separator',
-        { label: 'Guides', keys: '⌘;', check: s.showGuides, run: () => store.set({ showGuides: !s.showGuides }) },
         { label: 'Snap', keys: '⇧⌘;', check: s.snap, run: () => store.set({ snap: !s.snap }) },
-        { label: 'Grid', keys: "⌘'", check: s.showGrid, run: () => store.set({ showGrid: !s.showGrid }), disabled: !hasDoc },
-        { label: 'Pixel Grid', check: s.pixelGrid, run: () => store.set({ pixelGrid: !s.pixelGrid }) },
         {
           label: 'Snap To',
           items: [
@@ -687,40 +688,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Performance HUD', check: s.hud, run: () => store.set({ hud: !s.hud }) },
       ],
     ],
-    [
-      'Window',
-      [
-        {
-          label: 'Brush Settings',
-          keys: 'F5',
-          check: s.panels.brush && (s.tabs.brushSettings ?? 0) === 0,
-          run: () => store.set({ panels: floatingPanels(s, 'brush', !(s.panels.brush && (s.tabs.brushSettings ?? 0) === 0)), tabs: { ...s.tabs, brushSettings: 0 } }),
-        },
-        {
-          label: 'Brushes',
-          check: s.panels.brush && (s.tabs.brushSettings ?? 0) === 1,
-          run: () => store.set({ panels: floatingPanels(s, 'brush', !(s.panels.brush && (s.tabs.brushSettings ?? 0) === 1)), tabs: { ...s.tabs, brushSettings: 1 } }),
-        },
-        {
-          label: 'Character',
-          check: s.panels.type && (s.tabs.type ?? 0) === 0,
-          run: () => store.set({ panels: floatingPanels(s, 'type', !(s.panels.type && (s.tabs.type ?? 0) === 0)), tabs: { ...s.tabs, type: 0 } }),
-        },
-        { label: 'Color', check: s.panels.color, run: () => store.set({ panels: { ...s.panels, color: !s.panels.color } }) },
-        { label: 'Properties', check: s.panels.properties, run: () => store.set({ panels: { ...s.panels, properties: !s.panels.properties } }) },
-        { label: 'Layer Comps', check: s.panels.comps, run: () => store.set({ panels: floatingPanels(s, 'comps', !s.panels.comps) }) },
-        { label: 'Layers', check: s.panels.layers, run: () => store.set({ panels: { ...s.panels, layers: !s.panels.layers } }) },
-        { label: 'History', check: s.panels.history, run: () => store.set({ panels: floatingPanels(s, 'history', !s.panels.history) }) },
-        { label: 'Histogram', check: s.panels.histogram, run: () => store.set({ panels: floatingPanels(s, 'histogram', !s.panels.histogram) }) },
-        { label: 'Info', keys: 'F8', check: s.panels.info, run: () => store.set({ panels: floatingPanels(s, 'info', !s.panels.info) }) },
-        {
-          label: 'Paragraph',
-          check: s.panels.type && s.tabs.type === 1,
-          run: () => store.set({ panels: floatingPanels(s, 'type', !(s.panels.type && s.tabs.type === 1)), tabs: { ...s.tabs, type: 1 } }),
-        },
-        { label: 'Navigator', check: s.panels.navigator, run: () => store.set({ panels: floatingPanels(s, 'navigator', !s.panels.navigator) }) },
-      ],
-    ],
+    ['Window', PANEL_ITEMS.map((p) => ({ label: p.label, ...(p.keys ? { keys: p.keys } : {}), check: panelShown(s, p), run: () => store.set(togglePanel(s, p)) }))],
     ['Help', [{ label: 'About Dopame PS', run: () => store.set({ dialog: 'about' }) }, 'separator', { label: 'Benchmark: Reload Layers ×10', run: () => void actions.benchmarkReload(10), disabled: !hasDoc }]],
   ]
 }

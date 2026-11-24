@@ -3,12 +3,16 @@ import { useEffect, useRef } from 'react'
 import { viewport } from '../core/actions.ts'
 import { guidesOf } from '../core/guides.ts'
 import { useApp, useDoc } from '../core/store.ts'
+import { extraShown } from '../core/extras.ts'
+import { contentBounds } from '../core/layerTree.ts'
 
 export function GuideOverlay() {
   const doc = useDoc()
-  const show = useApp((s) => s.showGuides)
-  const showGrid = useApp((s) => s.showGrid)
-  const pixelGrid = useApp((s) => s.pixelGrid)
+  const show = useApp((s) => extraShown(s, 'guides'))
+  const showGrid = useApp((s) => extraShown(s, 'grid'))
+  const pixelGrid = useApp((s) => extraShown(s, 'pixelGrid'))
+  const layerEdges = useApp((s) => extraShown(s, 'layerEdges'))
+  const layerOffset = useApp((s) => s.layerOffset)
   const spacing = useApp((s) => s.gridSpacing)
   const subdivisions = useApp((s) => s.gridSubdivisions)
   const grid = showGrid ? { spacing, sub: subdivisions } : null
@@ -87,6 +91,16 @@ export function GuideOverlay() {
       }
       ctx.strokeStyle = 'rgba(128, 128, 128, 0.85)'
       lines(true)
+    }
+    const active = layerEdges ? doc.layers.find((n) => n.id === doc.activeLayerId) : undefined
+    const edge = active ? contentBounds(active) : null
+    if (edge && edge.w > 0 && edge.h > 0) {
+      const moving = layerOffset?.ids.includes(active!.id) ? layerOffset : null
+      const ex = Math.round((edge.x + (moving?.dx ?? 0)) * scale + doc.view.panX) + 0.5
+      const ey = Math.round((edge.y + (moving?.dy ?? 0)) * scale + doc.view.panY) + 0.5
+      ctx.lineWidth = Math.max(1, Math.round(dpr))
+      ctx.strokeStyle = '#2f80ed'
+      ctx.strokeRect(ex, ey, Math.round(edge.w * scale), Math.round(edge.h * scale))
     }
     samplers.forEach((sp, i) => {
       const x = (sp.x + 0.5) * scale + doc.view.panX
