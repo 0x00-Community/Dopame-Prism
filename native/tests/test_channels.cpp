@@ -342,3 +342,25 @@ TEST(apply_image_reads_alpha_channels_and_honours_its_mask) {
   CHECK_EQ(at(40, 40), 0);
   CHECK_EQ(at(40, 10), 255);
 }
+
+TEST(a_transaction_limited_to_one_colour_channel_keeps_the_others) {
+  Env env;
+  Json snap = env.create(32, 16);
+  const std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  const Json fill = op("fill.apply", {{"color", {0, 0, 0, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 8}, {"h", 16}}}}, bg);
+  REQUIRE(env.commit(doc, 0, Json::array({fill}), {{"channel", "red"}}).ok());
+  Bytes px = env.read_layer(doc, bg);
+  CHECK_EQ(+px[(2 * 32 + 3) * 4 + 0], 0);
+  CHECK_EQ(+px[(2 * 32 + 3) * 4 + 1], 255);
+  CHECK_EQ(+px[(2 * 32 + 3) * 4 + 2], 255);
+  CHECK_EQ(+px[(2 * 32 + 3) * 4 + 3], 255);
+  CHECK_EQ(+px[(2 * 32 + 20) * 4 + 0], 255);
+  const Json blur = op("filter.apply", {{"kind", "gaussian_blur"}, {"radius", 3}}, bg);
+  REQUIRE(env.commit(doc, 1, Json::array({blur}), {{"channel", "red"}}).ok());
+  px = env.read_layer(doc, bg);
+  CHECK(px[(8 * 32 + 8) * 4 + 0] > 0 && px[(8 * 32 + 8) * 4 + 0] < 255);
+  CHECK_EQ(+px[(8 * 32 + 8) * 4 + 1], 255);
+  CHECK_EQ(+px[(8 * 32 + 8) * 4 + 2], 255);
+  CHECK_EQ(env.commit(doc, 2, Json::array({blur}), {{"channel", "alpha"}}).code(), kInvalid);
+}

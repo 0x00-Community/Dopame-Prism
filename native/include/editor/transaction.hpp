@@ -37,7 +37,8 @@ TxHeader parse_transaction(const Json &tx, const std::string &document_id);
 void check_policy(const Json &tx, const TxHeader &header);
 std::vector<BinarySlice> split_binaries(const Json &operations, const std::vector<std::uint8_t> &binary);
 TxOutcome apply_operations(const Document &doc, const Json &operations, const std::vector<BinarySlice> &binaries,
-                           std::uint64_t &next_layer_id, ThreadPool &pool);
+                           std::uint64_t &next_layer_id, ThreadPool &pool, int channel = -1);
+int parse_tx_channel(const Json &tx);
 const std::vector<std::string> &supported_ops();
 bool is_binary_op(const std::string &name);
 bool op_takes_binary(const Json &op);

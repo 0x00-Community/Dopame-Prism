@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { useDoc, type SelectionMode } from '../../core/store.ts'
-import type { Thumb } from '../../core/session.ts'
+import type { ColorChannel, Thumb } from '../../core/session.ts'
 import { Icon } from '../widgets.tsx'
 import { LayerThumb } from './thumb.tsx'
 
@@ -18,40 +18,45 @@ export function ChannelsPage() {
   const chosen = alphas.find((c) => c.id === doc.channelTarget) ?? null
   const colors = doc.colorThumbs
   const solo = doc.channelSolo
-  const color = (key: string, name: string, keys: string, thumb: Thumb | undefined) => (
-    <div key={key} className={['channel-row', !chosen && !quick ? 'active' : ''].join(' ')} onPointerDown={() => doc.setChannelTarget(null)}>
-      <span
-        className={solo ? 'layer-eye off' : 'layer-eye'}
-        role="checkbox"
-        aria-checked={!solo}
-        aria-label={`Show ${name}`}
-        onPointerDown={(e) => {
-          if (!chosen) return
-          e.stopPropagation()
-          doc.setChannelSolo(!solo)
-        }}
-      >
-        <Icon name="eye" size={14} />
-      </span>
-      <span className="channel-thumb">
-        <LayerThumb thumb={thumb} />
-      </span>
-      <span className="channel-name">{name}</span>
-      <span className="channel-keys">{keys}</span>
-    </div>
-  )
+  const single = doc.colorChannel
+  const color = (key: ColorChannel | null, name: string, keys: string, thumb: Thumb | undefined) => {
+    const active = !chosen && !quick && (single ? key === single : true)
+    const shown = !solo || (key !== null && single === key)
+    return (
+      <div key={key ?? 'composite'} className={active ? 'channel-row active' : 'channel-row'} onPointerDown={() => doc.setChannelTarget(key)}>
+        <span
+          className={shown ? 'layer-eye' : 'layer-eye off'}
+          role="checkbox"
+          aria-checked={shown}
+          aria-label={`Show ${name}`}
+          onPointerDown={(e) => {
+            if (!chosen && !single) return
+            e.stopPropagation()
+            doc.setChannelSolo(!solo)
+          }}
+        >
+          <Icon name="eye" size={14} />
+        </span>
+        <span className="channel-thumb">
+          <LayerThumb thumb={thumb} />
+        </span>
+        <span className="channel-name">{name}</span>
+        <span className="channel-keys">{keys}</span>
+      </div>
+    )
+  }
   const mode = (e: { shiftKey: boolean; altKey: boolean }): SelectionMode => (e.shiftKey && e.altKey ? 'intersect' : e.shiftKey ? 'add' : e.altKey ? 'subtract' : 'replace')
   return (
     <>
       <div className="channels-list">
         {doc.snapshot.color_mode === 'gray' ? (
-          color('gray', 'Gray', '⌘2', colors?.rgb)
+          color(null, 'Gray', '⌘2', colors?.rgb)
         ) : (
           <>
-            {color('rgb', 'RGB', '⌘2', colors?.rgb)}
-            {color('r', 'Red', '⌘3', colors?.r)}
-            {color('g', 'Green', '⌘4', colors?.g)}
-            {color('b', 'Blue', '⌘5', colors?.b)}
+            {color(null, 'RGB', '⌘2', colors?.rgb)}
+            {color('red', 'Red', '⌘3', colors?.r)}
+            {color('green', 'Green', '⌘4', colors?.g)}
+            {color('blue', 'Blue', '⌘5', colors?.b)}
           </>
         )}
         {alphas.map((ch, i) => (

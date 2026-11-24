@@ -90,7 +90,7 @@ bool op_takes_binary(const Json &op) {
 const std::vector<std::string> &supported_ops() { return registry().names; }
 
 TxOutcome apply_operations(const Document &doc, const Json &operations, const std::vector<BinarySlice> &binaries,
-                           std::uint64_t &next_layer_id, ThreadPool &pool) {
+                           std::uint64_t &next_layer_id, ThreadPool &pool, int channel) {
   TxOutcome out;
   out.state = doc.state;
   OpContext c{doc, out.state, out.rects, out.mask_rects, out.touched, out.warnings, binaries, next_layer_id, pool, ""};
@@ -115,6 +115,9 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
     } catch (const Json::exception &e) {
       throw Error(StatusCode::InvalidArgument, c.prefix + e.what());
     }
+  }
+  if (channel >= 0 && !out.state.gray) {
+    ops::keep_components(doc.state, out.state, out.rects, channel, pool);
   }
   if (out.state.gray) {
     ops::keep_gray(out.state, out.rects, pool);

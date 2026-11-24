@@ -1,5 +1,5 @@
 import type { DisplayBackend, DisplayFactory } from './display.ts'
-import { GRAYSCALE_MIXER } from './adjustments.ts'
+import { channelViewMixer, GRAYSCALE_MIXER } from './adjustments.ts'
 import type { AssetRef } from './assets.ts'
 import { perf } from './perf.ts'
 import { call, newId } from './rpc.ts'
@@ -51,6 +51,9 @@ export interface SelectionMask {
 }
 
 const GRAY_MODE_LAYER = '\u0000gray-mode'
+const CHANNEL_VIEW_LAYER = '\u0000channel-view'
+export type ColorChannel = 'red' | 'green' | 'blue'
+const COLOR_CHANNELS: readonly ColorChannel[] = ['red', 'green', 'blue']
 
 export class DocumentSession {
   readonly id: string
@@ -398,6 +401,10 @@ export class DocumentSession {
     for (const id of this.#effects) if (!effects.has(id)) this.display.release(id)
     this.#effects = effects
     if (this.snapshot.color_mode === 'gray') program.push({ id: GRAY_MODE_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: GRAYSCALE_MIXER })
+    const single = this.channelSolo ? this.colorChannel : null
+    if (single) program.push({ id: CHANNEL_VIEW_LAYER, visible: true, opacity: 1, mode: 0, mask: 0, maskValue: 255, op: 'adjust', adjust: channelViewMixer(single) })
+    else if (this.#channelViewShown) this.display.release(CHANNEL_VIEW_LAYER)
+    this.#channelViewShown = !!single
     const quick = this.overlayChannel
     if (quick) program.push({ id: QUICK_MASK_LAYER, visible: true, opacity: 0.5, mode: 0, mask: 1, maskValue: quick.default, op: 'quickmask', solo: this.channelSolo })
     else if (this.#quickShown) this.display.release(QUICK_MASK_LAYER)
@@ -407,6 +414,7 @@ export class DocumentSession {
   }
 
   #quickShown = false
+  #channelViewShown = false
 
   get channels(): readonly ChannelInfo[] {
     return this.snapshot.channels ?? []
@@ -425,7 +433,12 @@ export class DocumentSession {
   #channelSolo = true
 
   get channelSolo(): boolean {
-    return !this.quickMask && !!this.overlayChannel && this.#channelSolo
+    return !this.quickMask && (!!this.overlayChannel || !!this.colorChannel) && this.#channelSolo
+  }
+
+  get colorChannel(): ColorChannel | null {
+    if (this.quickMask || this.snapshot.color_mode === 'gray') return null
+    return COLOR_CHANNELS.find((c) => c === this.#activeChannel) ?? null
   }
 
   setChannelSolo(solo: boolean): void {
@@ -523,6 +536,7 @@ export class DocumentSession {
         operations,
         ...(amend ? { amend } : {}),
         ...(options.preview ? { preview: true } : {}),
+        ...(this.colorChannel ? { channel: this.colorChannel } : {}),
       }
       const reply = await call<Receipt>(
         'edit.commit',

@@ -21,6 +21,8 @@ interface MenuItem {
 
 export type MenuEntry = MenuItem | 'separator'
 
+export const PANEL_MENUS = 'Panel Menus'
+
 const SNAP_ITEMS: ReadonlyArray<readonly [keyof SnapTargets, string]> = [
   ['guides', 'Guides'],
   ['grid', 'Grid'],
@@ -689,6 +691,32 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
       ],
     ],
     ['Window', PANEL_ITEMS.map((p) => ({ label: p.label, ...(p.keys ? { keys: p.keys } : {}), check: panelShown(s, p), run: () => store.set(togglePanel(s, p)) }))],
+    [
+      PANEL_MENUS,
+      [
+        {
+          label: 'Channels',
+          items: [
+            { label: gray ? 'Gray' : 'RGB', keys: '⌘2', run: () => store.doc?.setChannelTarget(null), disabled: !hasDoc },
+            ...(['red', 'green', 'blue'] as const).map((c, i) => ({
+              label: c[0]!.toUpperCase() + c.slice(1),
+              keys: `⌘${i + 3}`,
+              run: () => store.doc?.setChannelTarget(c),
+              disabled: !hasDoc || gray,
+            })),
+            ...[0, 1, 2, 3].map((i) => ({
+              label: `Alpha Channel ${i + 1}`,
+              keys: `⌘${i + 6}`,
+              run: () => {
+                const ch = store.doc?.channels.filter((c) => !c.quick_mask)[i]
+                if (ch) store.doc?.setChannelTarget(ch.id)
+              },
+              disabled: !store.doc?.channels.filter((c) => !c.quick_mask)[i],
+            })),
+          ],
+        },
+      ],
+    ],
     ['Help', [{ label: 'About Dopame PS', run: () => store.set({ dialog: 'about' }) }, 'separator', { label: 'Benchmark: Reload Layers ×10', run: () => void actions.benchmarkReload(10), disabled: !hasDoc }]],
   ]
 }

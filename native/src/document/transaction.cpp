@@ -40,6 +40,23 @@ TxHeader parse_transaction(const Json &tx, const std::string &document_id) {
   return h;
 }
 
+int parse_tx_channel(const Json &tx) {
+  if (!has_field(tx, "channel")) {
+    return -1;
+  }
+  const std::string name = get_string(tx, "channel");
+  if (name == "red") {
+    return 0;
+  }
+  if (name == "green") {
+    return 1;
+  }
+  if (name == "blue") {
+    return 2;
+  }
+  fail(StatusCode::InvalidArgument, "transaction.channel must be \"red\", \"green\" or \"blue\"");
+}
+
 void check_policy(const Json &tx, const TxHeader &header) {
   if (!has_field(tx, "policy")) {
     fail(StatusCode::PermissionDenied, "transaction has no policy");

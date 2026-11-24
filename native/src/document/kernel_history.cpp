@@ -124,7 +124,7 @@ Reply Kernel::validate(const Json &payload, const std::vector<std::uint8_t> &bin
   const Json &ops = tx["operations"];
   MappedFile mapped;
   std::vector<BinarySlice> binaries = binaries_for(ops, binary, mapped);
-  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_);
+  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_, parse_tx_channel(tx));
   return {Json{{"warnings", outcome.warnings}}, {}};
 }
 
@@ -140,7 +140,7 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
   const Json &ops = tx["operations"];
   MappedFile mapped;
   std::vector<BinarySlice> binaries = binaries_for(ops, binary, mapped);
-  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_);
+  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_, parse_tx_channel(tx));
   Affected affected = diff_states(doc.state, outcome.state, outcome.rects, outcome.mask_rects, outcome.touched);
   std::uint64_t clock = assign_generations(outcome.state, affected, doc.generation_clock);
   std::uint64_t revision = doc.revision + 1;

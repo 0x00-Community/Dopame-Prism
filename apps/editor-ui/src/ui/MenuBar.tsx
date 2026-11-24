@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { store, useApp } from '../core/store.ts'
-import { menus, type MenuEntry } from './menus.ts'
+import { menus, PANEL_MENUS, type MenuEntry } from './menus.ts'
 
 function MenuList({ items, sub }: { items: readonly MenuEntry[]; sub?: boolean }) {
   const [hover, setHover] = useState<string | null>(null)
@@ -58,7 +58,7 @@ export function MenuBar() {
   return (
     <nav className="menubar" role="menubar" aria-label="Main menu">
       <span className="app-mark" aria-hidden="true">Dp</span>
-      {menus().map(([title, items]) => (
+      {menus().filter(([title]) => title !== PANEL_MENUS).map(([title, items]) => (
         <div key={title} className="menu-root">
           <span
             role="menuitem"

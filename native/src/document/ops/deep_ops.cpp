@@ -237,6 +237,74 @@ void keep_gray(DocState &state, const PixelRects &rects, ThreadPool &pool) {
   }
 }
 
+void keep_components(const DocState &before, DocState &state, const PixelRects &rects, int channel, ThreadPool &pool) {
+  for (const auto &kv : rects) {
+    Layer *layer = nullptr;
+    for (Layer &l : state.layers) {
+      if (l.id == kv.first) {
+        layer = &l;
+        break;
+      }
+    }
+    const Layer *old = nullptr;
+    for (const Layer &l : before.layers) {
+      if (l.id == kv.first) {
+        old = &l;
+        break;
+      }
+    }
+    if (!layer || !old || layer->group || layer->adjust || old->group || old->adjust) {
+      continue;
+    }
+    Raster &hi = layer->raster;
+    const Raster &was = old->raster;
+    if (was.width() != hi.width() || was.height() != hi.height()) {
+      continue;
+    }
+    const bool deep = state.depth == 16 && layer->low.width() == hi.width() && old->low.width() == hi.width();
+    const IRect rect = intersect(kv.second, IRect{0, 0, hi.width(), hi.height()});
+    if (rect.empty()) {
+      continue;
+    }
+    std::vector<std::pair<int, int>> tiles;
+    for (int ty = rect.y / kTileSize; ty <= (rect.bottom() - 1) / kTileSize; ++ty) {
+      for (int tx = rect.x / kTileSize; tx <= (rect.right() - 1) / kTileSize; ++tx) {
+        if (hi.tile(tx, ty) || was.tile(tx, ty)) {
+          tiles.emplace_back(tx, ty);
+        }
+      }
+    }
+    pool.parallel_for(tiles.size(), [&](std::size_t i) {
+      const int tx = tiles[i].first;
+      const int ty = tiles[i].second;
+      const IRect t = intersect(rect, IRect{tx * kTileSize, ty * kTileSize, kTileSize, kTileSize});
+      const Tile *b = was.tile(tx, ty);
+      Tile &h = hi.writable(tx, ty);
+      const Tile *bl = deep ? old->low.tile(tx, ty) : nullptr;
+      Tile *l = deep && (layer->low.tile(tx, ty) || bl) ? &layer->low.writable(tx, ty) : nullptr;
+      for (int y = t.y; y < t.bottom(); ++y) {
+        for (int x = t.x; x < t.right(); ++x) {
+          const std::size_t o = static_cast<std::size_t>(y - ty * kTileSize) * kTileStride +
+                                static_cast<std::size_t>(x - tx * kTileSize) * 4;
+          for (int k = 0; k < 4; ++k) {
+            if (k == channel) {
+              continue;
+            }
+            h.px[o + k] = b ? b->px[o + k] : 0;
+            if (l) {
+              l->px[o + k] = bl ? bl->px[o + k] : 0;
+            }
+          }
+        }
+      }
+      hi.finish(tx, ty);
+      if (l) {
+        layer->low.finish(tx, ty);
+      }
+    });
+  }
+}
+
 std::size_t reconcile_low(const DocState &before, DocState &after) {
   std::unordered_map<std::string, const Layer *> old;
   for (const Layer &l : before.layers) {
