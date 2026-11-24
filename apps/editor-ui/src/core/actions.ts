@@ -95,7 +95,22 @@ export { newFillLayer, updateFillLayer, createShape, updateShape } from './actio
 export { swapColors, resetColors } from './actions/color.ts'
 export { backgroundErase, magicErase, floodFill, applyGradient } from './actions/paint.ts'
 export { previewAdjust, applyAdjust, autoAdjust, layerHistogram } from './actions/adjust.ts'
-export { previewFilter, applyFilter, applyFilterNow, renderClouds, filterLabel, editSmartFilter, cancelFilterEdit, applyLastFilter, previewWorkerFilter, previewWorkerOp, finishWorkerOp, finishWorkerFilter } from './actions/filters.ts'
+export {
+  previewFilter,
+  applyFilter,
+  applyFilterNow,
+  renderClouds,
+  filterLabel,
+  editSmartFilter,
+  cancelFilterEdit,
+  applyLastFilter,
+  previewWorkerFilter,
+  previewWorkerOp,
+  finishWorkerOp,
+  finishWorkerFilter,
+  previewWorkerFilters,
+  finishWorkerFilters,
+} from './actions/filters.ts'
 export { openLiquify, readLiquifySource, commitLiquify } from './actions/liquify.ts'
 export { beginWarp, updateWarp, setWarpStyle, commitWarp, cancelWarp } from './actions/warp.ts'
 export { setSmartFilter, deleteSmartFilter } from './actions/smartFilters.ts'

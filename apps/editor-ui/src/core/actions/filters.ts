@@ -133,6 +133,67 @@ export function finishWorkerOp(label: string, edit: EditOp): Promise<unknown> {
   return workerChain
 }
 
+function stackOps(doc: NonNullable<typeof store.doc>, filters: readonly FilterPreview[], ui: FilterUi | null) {
+  const layer = filterLayer(doc)
+  if (!layer) return null
+  const ops = filters.map((f) => {
+    const args = filterArgs(f)
+    return op('filter.apply', layer.id, layer.kind === 'smart' && ui ? ({ ...args, ui } as unknown as typeof args) : args)
+  })
+  return { layer, ops, label: filters.length === 1 ? FILTER_LABELS[filters[0]!.kind] : 'Filter Gallery' }
+}
+
+export function previewWorkerFilters(filters: readonly FilterPreview[] | null): Promise<unknown> {
+  const doc = store.doc
+  if (!doc || store.state.filterEdit) return workerChain
+  workerChain = workerChain
+    .then(async () => {
+      if (workerPreviewed !== null) {
+        workerPreviewed = null
+        await doc.undo()
+      }
+      const plan = filters && filters.length > 0 ? stackOps(doc, filters, null) : null
+      if (!plan) return
+      await doc.commit(plan.label, plan.ops)
+      workerPreviewed = JSON.stringify(plan.ops)
+    })
+    .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
+  return workerChain
+}
+
+export function finishWorkerFilters(filters: readonly FilterPreview[]): Promise<unknown> {
+  const doc = store.doc
+  if (!doc) return workerChain
+  const dialog = store.state.dialog
+  const ui = dialog ? { dialog, slots: stickySlots(dialog) } : null
+  workerChain = workerChain
+    .then(async () => {
+      const top = filters[filters.length - 1]
+      const plain = stackOps(doc, filters, null)
+      if (!plain || !top) {
+        if (workerPreviewed !== null) {
+          workerPreviewed = null
+          await doc.undo()
+        }
+        return
+      }
+      for (const f of filters) recordStep(FILTER_LABELS[f.kind], { kind: 'filter', filter: f })
+      store.set({ lastFilter: { filter: top, ui } })
+      if (workerPreviewed !== null && workerPreviewed === JSON.stringify(plain.ops) && plain.layer.kind !== 'smart') {
+        workerPreviewed = null
+        return
+      }
+      if (workerPreviewed !== null) {
+        workerPreviewed = null
+        await doc.undo()
+      }
+      const plan = stackOps(doc, filters, ui)!
+      await doc.commit(plan.label, plan.ops)
+    })
+    .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
+  return workerChain
+}
+
 export function finishWorkerFilter(filter: FilterPreview): Promise<unknown> {
   const doc = store.doc
   if (!doc) return workerChain

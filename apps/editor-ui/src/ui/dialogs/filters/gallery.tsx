@@ -1,10 +1,12 @@
+import { useEffect, useRef } from 'react'
+import * as actions from '../../../core/actions.ts'
 import { useSticky } from '../../../core/sticky.ts'
 import { ColorField } from '../../layerStyle.tsx'
 import { useApp } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
-import { Dropdown, Field, Slider } from '../../widgets.tsx'
+import { Dropdown, Field, Icon, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
-import { FilterDialog, useWorkerPreview } from './shared.tsx'
+import { FilterDialog } from './shared.tsx'
 
 type Effect =
   | 'cutout'
@@ -605,81 +607,77 @@ const EFFECTS: readonly EffectDef[] = [
   },
 ]
 
+interface GalleryLayer {
+  readonly effect: Effect
+  readonly art: readonly [number, number, number]
+  readonly visible: boolean
+}
+
+type Rgb3 = readonly [number, number, number]
+
+const DEFAULTS = Object.fromEntries(EFFECTS.map((e) => [e.id, e.defaults])) as Record<Effect, readonly [number, number, number]>
+
+function effectColors(effect: Effect, fg: Rgb3, bg: Rgb3, glow: Rgb3): Partial<FilterPreview> {
+  if (SKETCH_COLORED.includes(effect)) return { foreground: [fg[0], fg[1], fg[2]], background: [bg[0], bg[1], bg[2]] }
+  if (effect === 'diffuse_glow' || effect === 'colored_pencil') return { background: [bg[0], bg[1], bg[2]] }
+  if (effect === 'stained_glass') return { foreground: [fg[0], fg[1], fg[2]] }
+  if (effect === 'neon_glow') return { foreground: [glow[0], glow[1], glow[2]] }
+  return {}
+}
+
+function useGalleryPreview(filters: readonly FilterPreview[], preview: boolean): () => void {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const done = useRef(false)
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => void actions.previewWorkerFilters(preview ? filters : null), 300)
+    return () => {
+      if (timer.current) clearTimeout(timer.current)
+    }
+  }, [JSON.stringify(filters), preview])
+  useEffect(
+    () => () => {
+      if (!done.current) void actions.previewWorkerFilters(null)
+    },
+    [],
+  )
+  return () => {
+    if (timer.current) clearTimeout(timer.current)
+    done.current = true
+    void actions.finishWorkerFilters(filters)
+    close()
+  }
+}
+
 export function FilterGalleryDialog() {
   const s = useSticky()
   const [effect, setEffect] = s<Effect>('cutout')
-  const [values, setValues] = s<Record<Effect, readonly [number, number, number]>>({
-    cutout: [4, 4, 2],
-    poster_edges: [2, 1, 2],
-    glowing_edges: [2, 6, 5],
-    photocopy: [7, 8, 0],
-    grain: [40, 50, 0],
-    ink_outlines: [4, 20, 10],
-    glass: [5, 3, 100],
-    ocean_ripple: [9, 9, 0],
-    diffuse_glow: [6, 10, 15],
-    stamp: [25, 5, 0],
-    torn_edges: [25, 11, 17],
-    reticulation: [12, 40, 5],
-    note_paper: [25, 10, 11],
-    film_grain: [4, 0, 10],
-    dry_brush: [2, 8, 1],
-    plastic_wrap: [15, 9, 7],
-    watercolor: [9, 1, 1],
-    accented_edges: [2, 38, 5],
-    dark_strokes: [5, 6, 2],
-    spatter: [10, 5, 0],
-    crosshatch: [9, 6, 1],
-    stained_glass: [10, 4, 3],
-    craquelure: [15, 6, 9],
-    mosaic_tiles: [12, 3, 9],
-    patchwork: [4, 8, 0],
-    charcoal: [1, 5, 50],
-    chalk_charcoal: [6, 6, 1],
-    bas_relief: [13, 3, 0],
-    chrome: [4, 7, 0],
-    paint_daubs: [8, 7, 0],
-    palette_knife: [25, 3, 0],
-    sponge: [2, 12, 5],
-    neon_glow: [5, 15, 0],
-    graphic_pen: [15, 50, 0],
-    halftone_pattern: [1, 5, 0],
-    plaster: [20, 2, 4],
-    water_paper: [15, 60, 80],
-    conte_crayon: [11, 7, 0],
-    angled_strokes: [50, 15, 3],
-    sprayed_strokes: [12, 7, 0],
-    sumi_e: [10, 2, 16],
-    colored_pencil: [4, 8, 25],
-    fresco: [2, 8, 1],
-    rough_pastels: [6, 4, 20],
-    smudge_stick: [2, 0, 10],
-    underpainting: [6, 16, 4],
-    texturizer: [100, 4, 2],
-  })
+  const [values, setValues] = s<Record<Effect, readonly [number, number, number]>>(DEFAULTS)
   const [preview, setPreview] = s(true)
-  const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
-  const art = values[def.id] ?? def.defaults
+  const [glow, setGlow] = s<Rgb3>([37, 116, 255])
+  const seed: GalleryLayer = { effect, art: values[effect] ?? DEFAULTS[effect], visible: true }
+  const [stored, setLayers] = s<readonly GalleryLayer[]>([seed])
+  const [storedSel, setSelected] = s(0)
+  const layers = Array.isArray(stored) && stored.length > 0 ? stored : [seed]
+  const selected = Math.min(Math.max(0, storedSel), layers.length - 1)
+  const current = layers[selected]!
+  const def = EFFECTS.find((e) => e.id === current.effect) ?? EFFECTS[0]!
+  const art = current.art ?? def.defaults
   const bg = useApp((st) => st.bg)
-  const [glow, setGlow] = s<readonly [number, number, number]>([37, 116, 255])
   const fg = useApp((st) => st.fg)
-  const sketch = SKETCH_COLORED.includes(def.id)
-  const colors = sketch
-    ? { foreground: fg, background: bg }
-    : def.id === 'diffuse_glow' || def.id === 'colored_pencil'
-      ? { background: bg }
-      : def.id === 'stained_glass'
-        ? { foreground: fg }
-        : def.id === 'neon_glow'
-          ? {
-              foreground: [glow[0], glow[1], glow[2]] as [number, number, number],
-            }
-          : {}
-  const filter: FilterPreview = { kind: def.id, radius: 1, art, ...colors }
-  const ok = useWorkerPreview(filter, preview, true, 300)
+  const update = (index: number, layer: GalleryLayer) => setLayers(layers.map((l, k) => (k === index ? layer : l)))
+  const setArt = (next: readonly [number, number, number]) => {
+    update(selected, { ...current, art: next })
+    setValues({ ...values, [def.id]: next })
+  }
+  const filters: FilterPreview[] = layers
+    .filter((l) => l.visible)
+    .map((l) => ({ kind: l.effect, radius: 1, art: l.art, ...effectColors(l.effect, fg, bg, glow) }))
+  const ok = useGalleryPreview(filters, preview)
   useEnter(ok)
   useCancel(close)
   const categories = [...new Set(EFFECTS.map((e) => e.category))]
+  const labelOf = (id: Effect) => EFFECTS.find((e) => e.id === id)?.label ?? id
   return (
     <FilterDialog title={`Filter Gallery — ${def.label}`} preview={preview} setPreview={setPreview} ok={ok}>
       <div className="gallery-body">
@@ -688,7 +686,14 @@ export function FilterGalleryDialog() {
             <div key={c}>
               <div className="gallery-category">{c}</div>
               {EFFECTS.filter((e) => e.category === c).map((e) => (
-                <div key={e.id} className={e.id === effect ? 'gallery-effect selected' : 'gallery-effect'} onPointerUp={() => setEffect(e.id)}>
+                <div
+                  key={e.id}
+                  className={e.id === current.effect ? 'gallery-effect selected' : 'gallery-effect'}
+                  onPointerUp={() => {
+                    setEffect(e.id)
+                    update(selected, { ...current, effect: e.id, art: values[e.id] ?? e.defaults })
+                  }}
+                >
                   {e.label}
                 </div>
               ))}
@@ -701,15 +706,12 @@ export function FilterGalleryDialog() {
               {r.options ? (
                 <Dropdown<string>
                   value={String(art[i] ?? 0)}
-                  options={r.options.map((label, k) => ({
-                    id: String(k),
-                    label,
-                  }))}
+                  options={r.options.map((label, k) => ({ id: String(k), label }))}
                   width={180}
                   onChange={(v) => {
                     const next = [...art] as [number, number, number]
                     next[i] = Number(v)
-                    setValues({ ...values, [def.id]: next })
+                    setArt(next)
                   }}
                 />
               ) : (
@@ -721,7 +723,7 @@ export function FilterGalleryDialog() {
                   onChange={(v) => {
                     const next = [...art] as [number, number, number]
                     next[i] = v
-                    setValues({ ...values, [def.id]: next })
+                    setArt(next)
                   }}
                   width={180}
                 />
@@ -733,6 +735,49 @@ export function FilterGalleryDialog() {
               <ColorField value={[glow[0], glow[1], glow[2]]} onChange={(c) => setGlow([c[0], c[1], c[2]])} />
             </Field>
           ) : null}
+          <div className="gallery-layers">
+            {layers
+              .map((l, k) => ({ l, k }))
+              .reverse()
+              .map(({ l, k }) => (
+                <div key={k} className={k === selected ? 'gallery-layer selected' : 'gallery-layer'} onPointerUp={() => setSelected(k)}>
+                  <span
+                    className={l.visible ? 'gallery-eye on' : 'gallery-eye'}
+                    title="Show or hide this effect"
+                    onPointerUp={(e) => {
+                      e.stopPropagation()
+                      update(k, { ...l, visible: !l.visible })
+                    }}
+                  >
+                    <Icon name="eye" size={14} />
+                  </span>
+                  <span>{labelOf(l.effect)}</span>
+                </div>
+              ))}
+            <div className="gallery-layer-actions">
+              <button
+                title="New effect layer"
+                onPointerUp={() => {
+                  const next = [...layers.slice(0, selected + 1), { ...current }, ...layers.slice(selected + 1)]
+                  setLayers(next)
+                  setSelected(selected + 1)
+                }}
+              >
+                New
+              </button>
+              <button
+                title="Delete effect layer"
+                disabled={layers.length < 2}
+                onPointerUp={() => {
+                  if (layers.length < 2) return
+                  setLayers(layers.filter((_, k) => k !== selected))
+                  setSelected(Math.max(0, selected - 1))
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </FilterDialog>

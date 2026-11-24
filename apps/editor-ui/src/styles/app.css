@@ -2893,6 +2893,46 @@ button.small {
   color: #fff;
 }
 
+.gallery-layers {
+  margin-top: 12px;
+  border: 1px solid #1e1e1e;
+  background: #262626;
+  display: flex;
+  flex-direction: column;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.gallery-layer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid #1e1e1e;
+  cursor: default;
+}
+
+.gallery-layer.selected {
+  background: var(--accent, #2d6fd6);
+  color: #fff;
+}
+
+.gallery-eye {
+  display: inline-flex;
+  opacity: 0.25;
+}
+
+.gallery-eye.on {
+  opacity: 1;
+}
+
+.gallery-layer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 4px;
+}
+
 .gallery-settings {
   display: flex;
   flex-direction: column;
