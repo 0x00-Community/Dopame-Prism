@@ -8,7 +8,8 @@ import { tipOf } from '../../../core/brushTips.ts'
 import { brushTexture } from '../../../tools/brushTexture.ts'
 import { bitOf, grayOf, nearestPaletteColor } from '../../../core/color.ts'
 import { jitterColor } from '../../../tools/colorDynamics.ts'
-import { DabPath, DabShaper, ScatterDabs, hasDynamics, penOf } from '../../../tools/dabs.ts'
+import { DabPath, DabShaper, ScatterDabs, hasDynamics, penOf, wireShapes } from '../../../tools/dabs.ts'
+import { SYMMETRY_TOOLS, SymmetryDabs } from '../../../tools/symmetry.ts'
 import { samplesOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 
@@ -95,6 +96,9 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   const sizeAt = shaper && !base.scattering ? shaper.sizeScale.bind(shaper) : null
   const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing, sizeAt)
   const scatter = active !== 'smudge' && base.scattering && (base.scatter > 0 || base.count > 1) ? new ScatterDabs(settings.size, base) : null
+  const symmetry = store.state.symmetry
+  const symmetric = symmetry.mode !== 'off' && SYMMETRY_TOOLS.includes(active)
+  const mirror = symmetric ? new SymmetryDabs(symmetry, d.snapshot.width, d.snapshot.height, 'angle' in tip ? base.angle : 0, 'angle' in tip) : null
   if (e.pointerType === 'pen' && !store.state.penSeen) store.set({ penSeen: true })
   d.display.beginStroke(style)
   const t0 = performance.now()
@@ -103,10 +107,21 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   let held: { x: number; y: number } | null = null
   let lastPen = penOf(e)
   let lastRaw = toDoc(d, canvas, e)
-  const place = (x: number, y: number, pen: ReturnType<typeof penOf>) => {
-    const added = path.add(x, y, pen)
+  const builds =
+    base.airbrush &&
+    (active === 'brush' || active === 'cloneStamp' || active === 'patternStamp' || active === 'historyBrush' || active === 'dodge' || active === 'burn' || active === 'sponge' || (active === 'eraser' && store.state.eraserMode === 'brush'))
+  let lastDab = performance.now()
+  const place = (x: number, y: number, pen: ReturnType<typeof penOf>) => emit(path.add(x, y, pen))
+  const emit = (added: number[]) => {
+    if (added.length) lastDab = performance.now()
     const placed = scatter ? scatter.apply(added, path.recent) : added
-    d.display.addDabs(placed, shaper ? shaper.apply(placed, scatter ? scatter.recent : path.recent) : undefined)
+    const shapes = shaper ? shaper.apply(placed, scatter ? scatter.recent : path.recent) : undefined
+    if (!mirror) {
+      d.display.addDabs(placed, shapes)
+      return
+    }
+    const copies = mirror.apply(placed, shapes)
+    d.display.addDabs(copies.dabs, copies.shapes)
   }
   const feed = (samples: readonly PointerEvent[]) => {
     for (const s of samples) {
@@ -129,6 +144,13 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
     actions.viewport.invalidate()
   }
   feed([e])
+  const airbrush = builds
+    ? setInterval(() => {
+        if (performance.now() - lastDab < AIRBRUSH_MS) return
+        emit(path.hold(lastPen))
+        actions.viewport.invalidate()
+      }, AIRBRUSH_MS)
+    : null
   let lastSample: { x: number; y: number; t: number } | null = { x: e.clientX, y: e.clientY, t: e.timeStamp }
   return {
     move: (ev) => {
@@ -147,6 +169,7 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
       feed(samples)
     },
     up: async () => {
+      if (airbrush) clearInterval(airbrush)
       if (rope > 0 && held && Math.hypot(lastRaw.x - held.x, lastRaw.y - held.y) > 0.5) {
         place(lastRaw.x, lastRaw.y, lastPen)
         actions.viewport.invalidate()
@@ -154,7 +177,7 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
       const rect = await d.display.endStroke()
       meter.current.flush(active === 'eraser' ? 'eraser' : 'brush')
       actions.viewport.invalidate()
-      const dabs = scatter ? scatter.all : path.all
+      const dabs = mirror ? mirror.dabs : scatter ? scatter.all : path.all
       perf.span('stroke', 'gpu', performance.now() - t0, { dabs: dabs.length / 2 })
       if (!rect) return
       const { size, hardness, opacity, flow, clip } = style
@@ -171,7 +194,7 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
             }
           : {}
       const toneArgs = active === 'sponge' ? { mode: toneSettings.sponge } : active === 'dodge' || active === 'burn' ? { range: toneSettings.range } : replaceArgs
-      const shapes = shaper ? shaper.wire() : {}
+      const shapes = mirror ? (mirror.shapes.length ? wireShapes(mirror.shapes) : {}) : shaper ? shaper.wire() : {}
       const opacityArg = spot || tool === 'color_replace' || tool === 'pattern' ? settings.opacity : opacity
       if (tool === 'pattern') {
         actions.commitPatternStroke(d, layerId, { color: fg, size, hardness, ...tip, opacity: opacityArg, flow, clip, dabs, ...shapes })
@@ -189,6 +212,8 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
     },
   }
 }
+
+const AIRBRUSH_MS = 40
 
 function concatBytes(a: Uint8Array | undefined, b: Uint8Array | undefined): Uint8Array {
   const out = new Uint8Array((a?.length ?? 0) + (b?.length ?? 0))

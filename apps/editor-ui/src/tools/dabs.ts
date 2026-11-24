@@ -80,6 +80,14 @@ export class DabPath {
     return out
   }
 
+  hold(pen: PenInput = this.#lastPen): number[] {
+    const out: number[] = []
+    this.recent = []
+    if (!this.#started) return out
+    this.#emit(out, this.#lastX, this.#lastY, pen.pressure, pen.tiltX, pen.tiltY)
+    return out
+  }
+
   #emit(out: number[], x: number, y: number, pressure: number, tiltX: number, tiltY: number): void {
     out.push(x, y)
     this.all.push(x, y)
@@ -276,15 +284,19 @@ export class DabShaper {
   }
 
   wire(): { dab_shapes: number[]; dab_opacity?: number[] } {
-    const shapes: number[] = []
-    const opacity: number[] = []
-    let varies = false
-    for (let i = 0; i < this.all.length; i += SHAPE_STRIDE) {
-      shapes.push(this.all[i]!, this.all[i + 1]!, this.all[i + 2]!, this.all[i + 3]!)
-      const o = this.all[i + 4]!
-      opacity.push(o)
-      if (o < 1) varies = true
-    }
-    return varies ? { dab_shapes: shapes, dab_opacity: opacity } : { dab_shapes: shapes }
+    return wireShapes(this.all)
   }
+}
+
+export function wireShapes(all: readonly number[]): { dab_shapes: number[]; dab_opacity?: number[] } {
+  const shapes: number[] = []
+  const opacity: number[] = []
+  let varies = false
+  for (let i = 0; i < all.length; i += SHAPE_STRIDE) {
+    shapes.push(all[i]!, all[i + 1]!, all[i + 2]!, all[i + 3]!)
+    const o = all[i + 4]!
+    opacity.push(o)
+    if (o < 1) varies = true
+  }
+  return varies ? { dab_shapes: shapes, dab_opacity: opacity } : { dab_shapes: shapes }
 }

@@ -421,6 +421,52 @@ TEST(brush_texture_modulates_each_dab_by_canvas_position) {
   CHECK(dump(none) == dump(plain));
 }
 
+TEST(brush_mirrored_dab_flips_a_sampled_tip_and_leaves_ellipses_alone) {
+  std::vector<std::uint8_t> corner(64, 0);
+  for (int y = 0; y < 4; ++y) {
+    for (int x = 0; x < 4; ++x) {
+      corner[static_cast<std::size_t>(y * 8 + x)] = 255;
+    }
+  }
+  auto stroke = [&](float shape_angle, float shape_round) {
+    Raster r(64, 64);
+    StrokeParams p = dab(32.0f, 32.0f, 40.0f, 1.0f);
+    p.tip = corner;
+    p.tip_w = 8;
+    p.tip_h = 8;
+    p.angle = 30.0f;
+    p.shapes = {1.0f, 1.0f, shape_angle, shape_round};
+    apply_stroke(r, p, pool());
+    return r;
+  };
+  const Raster plain = stroke(0.0f, 1.0f);
+  const Raster mirrored = stroke(120.0f, -1.0f);
+  int max_diff = 0;
+  int painted = 0;
+  int differs = 0;
+  for (int y = 0; y < 64; ++y) {
+    for (int x = 0; x < 64; ++x) {
+      const int a = px(mirrored, x, y)[3];
+      max_diff = std::max(max_diff, std::abs(a - px(plain, 63 - x, y)[3]));
+      painted += a > 0;
+      differs += a != px(plain, x, y)[3];
+    }
+  }
+  CHECK(painted > 100);
+  CHECK(differs > 100);
+  CHECK(max_diff <= 1);
+  auto ellipse = [](float k) {
+    Raster r(64, 64);
+    StrokeParams p = dab(32.0f, 32.0f, 40.0f, 0.5f);
+    p.roundness = 0.5f;
+    p.angle = 20.0f;
+    p.shapes = {1.0f, 1.0f, 0.0f, k};
+    apply_stroke(r, p, pool());
+    return r;
+  };
+  CHECK(dump(ellipse(1.0f)) == dump(ellipse(-1.0f)));
+}
+
 TEST(brush_noise_roughens_soft_edges_only) {
   auto soft = [](bool noise) {
     Raster r(64, 64);

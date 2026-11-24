@@ -6,6 +6,8 @@ import { PopupMenu } from '../panels/menu.tsx'
 import { Check, Dropdown, Field, Icon, ImageCanvas, NumberField, Slider } from '../widgets.tsx'
 import { TOOLS } from '../toolDefs.ts'
 import { Popover } from '../popover.tsx'
+import { SYMMETRY_TOOLS } from '../../tools/symmetry.ts'
+import { SymmetryMenu } from './SymmetryMenu.tsx'
 import { allShapes } from '../../core/customShapes.ts'
 import { ShapeGrid, ShapeIcon } from '../shapeGrid.tsx'
 import { BrushPicker } from './BrushPicker.tsx'
@@ -425,14 +427,6 @@ export function OptionsBar() {
       {isBrushTool(tool) ? (
         <>
           <BrushPicker brush={brush} />
-          <Field label="Size:">
-            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
-          </Field>
-          {tool !== 'pencil' ? (
-            <Field label="Hardness:">
-              <Slider value={Math.round(brush.hardness * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ hardness: v / 100 })} width={90} />
-            </Field>
-          ) : null}
           <span className="options-divider" />
           {tool === 'colorReplace' ? (
             <ColorReplaceOptions />
@@ -465,6 +459,17 @@ export function OptionsBar() {
               <Slider value={Math.round(brush.flow * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ flow: v / 100 })} width={90} />
             </Field>
           ) : null}
+          {tool !== 'pencil' && tool !== 'colorReplace' && tool !== 'healing' && tool !== 'spotHealing' && !(tool === 'eraser' && eraserMode === 'pencil') ? (
+            <button
+              className={brush.airbrush ? 'icon-button on' : 'icon-button'}
+              title="Enable airbrush-style build-up effects"
+              aria-label="Airbrush"
+              aria-pressed={brush.airbrush}
+              onClick={() => actions.adjustBrush({ airbrush: !brush.airbrush })}
+            >
+              <Icon name="airbrush" size={15} />
+            </button>
+          ) : null}
           <Field label="Smoothing:">
             <Slider value={Math.round(brush.smoothing * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ smoothing: v / 100 })} width={70} />
           </Field>
@@ -474,6 +479,7 @@ export function OptionsBar() {
             </Field>
           ) : null}
           <PressureToggle icon="pressureSize" on={brush.pressureSize} label="Always use pressure for size" onChange={(pressureSize) => actions.adjustBrush({ pressureSize })} />
+          {SYMMETRY_TOOLS.includes(tool) ? <SymmetryMenu /> : null}
           {tool === 'patternStamp' ? <PatternStampOptions /> : null}
           {tool === 'cloneStamp' || tool === 'healing' ? (
             <>

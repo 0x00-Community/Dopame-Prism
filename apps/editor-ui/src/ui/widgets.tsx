@@ -109,6 +109,8 @@ const GLYPHS = {
   shrink: 0xe220,
   expand: 0xe21a,
   camera: 0xe064,
+  symmetry: 0xe35e,
+  airbrush: 0xe495,
 } as const
 
 export type IconName = keyof typeof GLYPHS

@@ -305,6 +305,35 @@ input {
   color: #ffffff;
 }
 
+.icon-button.symmetry-button {
+  width: auto;
+  gap: 1px;
+  padding: 0 3px 0 5px;
+}
+
+.symmetry-fields {
+  display: grid;
+  gap: 4px;
+  padding: 4px 12px 4px 26px;
+}
+
+.symmetry-fields .field-label {
+  min-width: 72px;
+}
+
+.symmetry-center {
+  position: absolute;
+  z-index: 2;
+  width: 11px;
+  height: 11px;
+  margin: -6px 0 0 -6px;
+  border: 1.5px solid #2f80ed;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  cursor: move;
+}
+
 .icon-button.rot90 .icon {
   display: inline-block;
   transform: rotate(90deg);

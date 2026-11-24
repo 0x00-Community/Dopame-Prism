@@ -1,3 +1,4 @@
+import { NO_SYMMETRY, type SymmetrySettings } from '../tools/symmetry.ts'
 import { DEFAULT_PREFS, type Preferences } from './prefs.ts'
 import type { CustomShape } from './customShapes.ts'
 import type { Guides } from './types.ts'
@@ -134,6 +135,7 @@ export interface BrushSettings {
   textureMode: 'multiply' | 'subtract'
   noise: boolean
   smoothing: number
+  airbrush: boolean
 }
 
 export const NO_SCATTER = {
@@ -178,6 +180,7 @@ export const NO_SCATTER = {
   textureMode: 'multiply',
   noise: false,
   smoothing: 0,
+  airbrush: false,
 } as const
 
 export interface BucketSettings {
@@ -469,6 +472,7 @@ export interface AppState {
   readonly moveOptions: { readonly auto: boolean; readonly target: 'layer' | 'group' }
   readonly zoomOut: boolean
   readonly eraserMode: 'brush' | 'pencil'
+  readonly symmetry: SymmetrySettings
   readonly cropRatio: string
   readonly canvasMenu: { readonly x: number; readonly y: number; readonly layers: readonly string[] | null } | null
   readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null
@@ -623,6 +627,7 @@ class Store {
     moveOptions: { auto: false, target: 'layer' },
     zoomOut: false,
     eraserMode: 'brush',
+    symmetry: NO_SYMMETRY,
     cropRatio: 'free',
     canvasMenu: null,
     compat: null,

@@ -190,9 +190,10 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     for (std::size_t i = 0; i < shapes.size(); ++i) {
       const Json &v = shapes[i];
       const double d = v.is_number() ? v.get<double>() : -1.0e9;
-      if (!(d >= lo[i % 4] && d <= hi[i % 4])) {
+      const double m = i % 4 == 3 ? std::fabs(d) : d;
+      if (!(m >= lo[i % 4] && m <= hi[i % 4])) {
         fail(StatusCode::InvalidArgument,
-             "dab_shapes: size and roundness in 0.01..1, flow in 0..1, angle in -360..360");
+             "dab_shapes: size in 0.01..1, flow in 0..1, angle in -360..360, roundness in 0.01..1 or -1..-0.01 (mirrored)");
       }
       p.shapes[i] = static_cast<float>(d);
     }

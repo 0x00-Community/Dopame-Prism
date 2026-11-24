@@ -196,6 +196,9 @@ function BrushSettingsPage() {
         <span className="brush-section brush-option">
           <Check label="Noise" checked={b.noise} onChange={(noise) => actions.adjustBrush({ noise })} />
         </span>
+        <span className="brush-section brush-option">
+          <Check label="Build-up" checked={b.airbrush} onChange={(airbrush) => actions.adjustBrush({ airbrush })} />
+        </span>
 
       </div>
       <div className="brush-controls rows" role="tabpanel">

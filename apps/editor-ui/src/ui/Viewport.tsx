@@ -18,6 +18,7 @@ import { AnnotationOverlay } from './AnnotationOverlay.tsx'
 import { ContentAwareFillOverlay } from './ContentAwareFillOverlay.tsx'
 import { FieldBlurOverlay } from './FieldBlurOverlay.tsx'
 import { GuideOverlay } from './GuideOverlay.tsx'
+import { SymmetryOverlay } from './SymmetryOverlay.tsx'
 import { dismissedPopover } from './popover.tsx'
 import { Icon } from './widgets.tsx'
 import { CURSORS, InputMeter, toDoc, type Gesture } from './viewport/input.ts'
@@ -169,6 +170,7 @@ export function Viewport() {
         <SelectionOverlay />
         <PathOverlay />
         <GuideOverlay />
+        <SymmetryOverlay />
         <CropOverlay />
         <PerspectiveCropOverlay />
         <TextOverlay />

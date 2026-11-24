@@ -41,7 +41,7 @@ export const BUILT_IN_PRESETS: readonly BrushPreset[] = [
     transfer: true,
     opacityControl: 'fade',
   }),
-  preset('Dynamics', 'Airbrush Soft Low Flow', { size: 80, hardness: 0, flow: 0.12, spacing: 0.1 }),
+  preset('Dynamics', 'Airbrush Soft Low Flow', { size: 80, hardness: 0, flow: 0.12, spacing: 0.1, airbrush: true }),
   preset('Special Effects', 'Spatter', {
     size: 24,
     hardness: 0.7,
