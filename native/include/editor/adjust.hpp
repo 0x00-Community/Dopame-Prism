@@ -5,6 +5,7 @@
 #include "editor/tile_store.hpp"
 
 #include <array>
+#include <memory>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -77,15 +78,19 @@ void color_balance_shift(const AdjustParams &params, int l8, float *out);
 bool parse_adjust_kind(const std::string &name, AdjustKind &kind);
 const char *adjust_kind_name(AdjustKind kind);
 
+struct AdjustConsts;
+
 class AdjustMap {
 public:
   explicit AdjustMap(const AdjustParams &params);
   void apply(const std::uint8_t *rgb, float *out) const;
+  void apply_deep(const float *rgb, float *out) const;
 
 private:
   AdjustParams params_;
   bool table_ = false;
   std::array<float, 256> values_{};
+  std::shared_ptr<const AdjustConsts> consts_;
 };
 void adjust_target(const AdjustParams &params, const std::uint8_t *rgb, float *out);
 std::uint8_t adjust_store(std::uint8_t c, float target, std::uint8_t k);

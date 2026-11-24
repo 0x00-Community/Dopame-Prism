@@ -255,6 +255,7 @@ std::vector<CompositeLayer> composite_program(const DocState &state) {
     }
     CompositeLayer c{&l.raster, static_cast<float>(lo * l.fill), l.blend};
     c.index = i;
+    c.low = l.low.width() == l.raster.width() && l.low.height() == l.raster.height() ? &l.low : nullptr;
     if (l.adjust) {
       c.op = CompositeOp::Adjust;
       c.raster = nullptr;

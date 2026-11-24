@@ -25,32 +25,6 @@
 
 namespace editor {
 
-namespace {
-
-const Layer *plain_layer(const DocState &state) {
-  const Layer *only = nullptr;
-  for (const Layer &l : state.layers) {
-    if (l.group) {
-      return nullptr;
-    }
-    if (!l.visible) {
-      continue;
-    }
-    if (only) {
-      return nullptr;
-    }
-    only = &l;
-  }
-  if (!only || only->adjust || only->clipped || only->opacity < 1.0 || only->fill < 1.0 ||
-      only->blend != BlendMode::Normal || (only->mask && only->mask->enabled) ||
-      (only->style && only->style->any_enabled()) || only->low.width() != only->raster.width()) {
-    return nullptr;
-  }
-  return only;
-}
-
-}
-
 Reply Kernel::export_png(const Json &payload) {
   Document &doc = document_for(payload);
   IRect canvas{0, 0, doc.state.width, doc.state.height};
@@ -106,24 +80,18 @@ Reply Kernel::export_asset(const Json &payload) {
   } else if (format == "png") {
     OutputAsset out(assets_, name, "image/png");
     const bool deep = doc.state.depth == 16 && !convert;
-    const Layer *plain = deep ? plain_layer(doc.state) : nullptr;
-    const std::size_t line = static_cast<std::size_t>(w) * 4;
+    const std::size_t line = static_cast<std::size_t>(w) * 8;
     auto deep_rows = [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
-      std::vector<std::uint8_t> hi(line * static_cast<std::size_t>(rows));
-      std::vector<std::uint8_t> lo(plain ? hi.size() : 0);
-      if (plain) {
-        read_pixels(plain->raster, IRect{0, y, w, rows}, hi.data(), line, pool_);
-        read_pixels(plain->low, IRect{0, y, w, rows}, lo.data(), line, pool_);
-      } else {
-        composite_rows(y, rows, hi.data(), line);
-      }
+      std::vector<std::uint8_t> split(line * static_cast<std::size_t>(rows));
+      composite_region_deep(layers, IRect{0, y, w, rows}, split.data(), line, pool_);
       pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
-        const std::uint8_t *h8 = hi.data() + r * line;
-        const std::uint8_t *l8 = plain ? lo.data() + r * line : h8;
+        const std::uint8_t *p = split.data() + r * line;
         std::uint8_t *o = dst + r * stride;
-        for (std::size_t i = 0; i < line; ++i) {
-          o[i * 2] = h8[i];
-          o[i * 2 + 1] = l8[i];
+        for (int x = 0; x < w; ++x) {
+          for (int c = 0; c < 4; ++c) {
+            o[x * 8 + c * 2] = p[x * 8 + c];
+            o[x * 8 + c * 2 + 1] = p[x * 8 + 4 + c];
+          }
         }
       });
     };
@@ -133,11 +101,7 @@ Reply Kernel::export_asset(const Json &payload) {
                                             icc, profile ? profile->name : std::string()),
                                &pool_, kPngDefaultLevel, std::size_t{16} << 20, deep ? 16 : 8);
     if (deep) {
-      report = Json{{"preserved", Json::array({plain ? "16 bits per channel" : "16-bit PNG"})},
-                    {"degraded", plain ? Json::array()
-                                       : Json::array({"layers composited at 8-bit precision (several layers, a "
-                                                      "mask, a style or a blend mode)"})},
-                    {"lost", Json::array()}};
+      report = Json{{"preserved", Json::array({"16 bits per channel"})}, {"degraded", Json::array()}, {"lost", Json::array()}};
     }
     if (!ok) {
       fail(StatusCode::InternalError, "png encoding failed");

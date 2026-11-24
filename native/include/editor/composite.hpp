@@ -27,12 +27,15 @@ struct CompositeLayer {
   bool atop = false;
   std::size_t index = 0;
   const AdjustParams *adjust = nullptr;
+  const Raster *low = nullptr;
 };
 
 IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, ThreadPool &pool,
                  const Mask *mask = nullptr, std::uint8_t mask_value = 255);
 void composite_region(const std::vector<CompositeLayer> &layers, const IRect &rect, std::uint8_t *dst,
                       std::size_t stride, ThreadPool &pool);
+void composite_region_deep(const std::vector<CompositeLayer> &layers, const IRect &rect, std::uint8_t *dst,
+                           std::size_t stride, ThreadPool &pool);
 void composite_tile(const std::vector<CompositeLayer> &layers, int tx, int ty, const IRect &sub, std::uint8_t *dst,
                     std::size_t stride);
 

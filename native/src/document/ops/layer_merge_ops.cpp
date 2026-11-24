@@ -23,7 +23,9 @@ using namespace layer_internal;
 
 namespace {
 
-Raster flatten(const DocState &doc, const IRect &canvas, const Rgba8 *background, ThreadPool &pool) {
+Raster flatten(const DocState &doc, const IRect &canvas, const Rgba8 *background, ThreadPool &pool,
+               Raster *low = nullptr) {
+  const bool deep = low && doc.depth == 16;
   IRect bounds = background ? canvas : IRect{};
   const std::vector<CompositeLayer> program = composite_program(doc);
   for (const CompositeLayer &cl : program) {
@@ -32,8 +34,40 @@ Raster flatten(const DocState &doc, const IRect &canvas, const Rgba8 *background
     }
   }
   Raster out(canvas.w, canvas.h);
+  if (deep) {
+    *low = Raster(canvas.w, canvas.h);
+  }
   bounds = intersect(bounds, canvas);
   if (bounds.empty()) {
+    return out;
+  }
+  if (deep) {
+    const std::size_t wide = static_cast<std::size_t>(bounds.w) * 8;
+    const std::size_t line = static_cast<std::size_t>(bounds.w) * 4;
+    std::vector<std::uint8_t> both(wide * static_cast<std::size_t>(bounds.h));
+    composite_region_deep(program, bounds, both.data(), wide, pool);
+    std::vector<std::uint8_t> hi(line * static_cast<std::size_t>(bounds.h));
+    std::vector<std::uint8_t> lo(hi.size());
+    for (std::size_t p = 0; p < static_cast<std::size_t>(bounds.w) * static_cast<std::size_t>(bounds.h); ++p) {
+      unsigned v[4];
+      for (int ch = 0; ch < 4; ++ch) {
+        v[ch] = (static_cast<unsigned>(both[p * 8 + static_cast<std::size_t>(ch)]) << 8) |
+                both[p * 8 + 4 + static_cast<std::size_t>(ch)];
+      }
+      if (background) {
+        const double a = v[3] / 65535.0;
+        for (int ch = 0; ch < 3; ++ch) {
+          v[ch] = static_cast<unsigned>(std::lround(v[ch] * a + (*background)[ch] * 257.0 * (1.0 - a)));
+        }
+        v[3] = 65535;
+      }
+      for (int ch = 0; ch < 4; ++ch) {
+        hi[p * 4 + static_cast<std::size_t>(ch)] = static_cast<std::uint8_t>(v[ch] >> 8);
+        lo[p * 4 + static_cast<std::size_t>(ch)] = static_cast<std::uint8_t>(v[ch] & 255u);
+      }
+    }
+    write_pixels(out, bounds.x, bounds.y, hi.data(), bounds.w, bounds.h, line, pool);
+    write_plane(*low, bounds.x, bounds.y, lo.data(), bounds.w, bounds.h, line, pool);
     return out;
   }
   const std::size_t stride = static_cast<std::size_t>(bounds.w) * 4;
@@ -56,6 +90,7 @@ DocState subset(const OpContext &c, const LayerIndex &index, const std::vector<b
   DocState sub;
   sub.width = c.state.width;
   sub.height = c.state.height;
+  sub.depth = c.state.depth;
   for (std::size_t i = 0; i < in.size(); ++i) {
     if (!in[i] || i == skip) {
       continue;
@@ -227,11 +262,13 @@ void op_layer_merge(OpContext &c, const Json &op, const Json &args) {
     }
   }
   const DocState sub = subset(c, index, in, merge_group ? idx : in.size());
-  Raster merged = flatten(sub, canvas_of(c.state), has_background ? &background : nullptr, c.pool);
+  Raster merged_low;
+  Raster merged = flatten(sub, canvas_of(c.state), has_background ? &background : nullptr, c.pool, &merged_low);
   Layer &target = c.state.layers[idx];
   const std::string target_id = target.id;
   const bool was_pass_through = target.pass_through;
   target.raster = std::move(merged);
+  target.low = std::move(merged_low);
   target.group = false;
   target.pass_through = true;
   target.fill = 1.0;
@@ -293,9 +330,9 @@ void op_layer_stamp(OpContext &c, const Json &op, const Json &args) {
         fail(StatusCode::InvalidArgument, "the target must be the topmost of the layers to stamp");
       }
     }
-    layer.raster = flatten(subset(c, index, in, in.size()), canvas_of(c.state), nullptr, c.pool);
+    layer.raster = flatten(subset(c, index, in, in.size()), canvas_of(c.state), nullptr, c.pool, &layer.low);
   } else {
-    layer.raster = flatten(c.state, canvas_of(c.state), nullptr, c.pool);
+    layer.raster = flatten(c.state, canvas_of(c.state), nullptr, c.pool, &layer.low);
   }
   if (layer.raster.bounds().empty()) {
     fail(StatusCode::InvalidArgument, "nothing is visible to stamp");

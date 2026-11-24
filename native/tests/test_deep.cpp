@@ -161,3 +161,33 @@ TEST(deep_gradient_renders_low_bytes) {
   CHECK(levels_after(8) <= 17u);
   CHECK(levels_after(16) >= 200u);
 }
+
+// Merging in a 16-bit document composites at 16 bits: a dark 16-bit gradient under a 50 % grey layer, flattened onto
+// white, then stretched with Levels keeps far more than the handful of levels an 8-bit merge would leave.
+TEST(deep_merge_keeps_low_bytes) {
+  auto levels_after = [](bool deep) -> std::size_t {
+    Env env;
+    Json snap = env.create(256, 4);
+    Deep d{env, snap["document_id"]};
+    const std::string bg = snap["nodes"][0]["id"];
+    if (deep) {
+      CHECK(d.commit({op("image.mode", "", {{"depth", 16}})}).ok());
+    }
+    CHECK(d.commit({op("gradient.apply", bg,
+                       {{"kind", "linear"}, {"x0", 0}, {"y0", 0}, {"x1", 256}, {"y1", 0}, {"from", {0, 0, 0, 255}},
+                        {"to", {16, 16, 16, 255}}, {"opacity", 1}})})
+              .ok());
+    CHECK(d.commit({op("layer.create", "", {{"name", "Veil"}, {"fill", {0, 0, 0, 255}}})}).ok());
+    const std::string veil = d.layer(1).id;
+    CHECK(d.commit({op("layer.opacity.set", veil, {{"opacity", 0.25}})}).ok());
+    CHECK(d.commit({op("layer.merge", veil, {{"with", {bg}}, {"background", {255, 255, 255}}})}).ok());
+    CHECK(d.commit({op("adjust.apply", d.layer(0).id, {{"kind", "levels"}, {"in_white", 12}})}).ok());
+    std::set<int> seen;
+    for (int x = 0; x < 256; ++x) {
+      seen.insert(d.hi(0, x, 1, 0));
+    }
+    return seen.size();
+  };
+  CHECK(levels_after(false) <= 14u);
+  CHECK(levels_after(true) >= 180u);
+}

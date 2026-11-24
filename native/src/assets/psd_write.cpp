@@ -255,11 +255,23 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     ++info;
   }
   const IRect canvas{0, 0, width, height};
-  const PsdRows matted = [&merged, width](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+  const int merged_lanes = layer_lanes;
+  const PsdRows matted = [&merged, width, merged_lanes](int y, int rows, std::uint8_t *dst, std::size_t stride) {
     merged(y, rows, dst, stride);
     for (int r = 0; r < rows; ++r) {
       std::uint8_t *p = dst + static_cast<std::size_t>(r) * stride;
-      for (int x = 0; x < width; ++x, p += 4) {
+      for (int x = 0; x < width; ++x, p += merged_lanes) {
+        if (merged_lanes == 8) {
+          const unsigned a = (static_cast<unsigned>(p[3]) << 8) | p[7];
+          for (int c = 0; c < 3; ++c) {
+            const unsigned v = (static_cast<unsigned>(p[c]) << 8) | p[4 + c];
+            const unsigned m = static_cast<unsigned>(
+                (static_cast<std::uint64_t>(v) * a + 65535ull * (65535u - a) + 32767u) / 65535u);
+            p[c] = static_cast<std::uint8_t>(m >> 8);
+            p[4 + c] = static_cast<std::uint8_t>(m & 255u);
+          }
+          continue;
+        }
         const unsigned a = p[3];
         for (int c = 0; c < 3; ++c) {
           p[c] = static_cast<std::uint8_t>((p[c] * a + 255u * (255u - a) + 127u) / 255u);
@@ -272,7 +284,8 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     merged_planes[static_cast<std::size_t>(c)].rect = canvas;
     merged_planes[static_cast<std::size_t>(c)].lane = c;
   }
-  measure({&merged_planes[0], &merged_planes[1], &merged_planes[2], &merged_planes[3]}, 4, matted, pool, depth);
+  measure({&merged_planes[0], &merged_planes[1], &merged_planes[2], &merged_planes[3]}, merged_lanes, matted, pool,
+          depth);
   std::vector<Plane> alpha_planes(channels.size());
   for (std::size_t i = 0; i < channels.size(); ++i) {
     alpha_planes[i].rect = canvas;
@@ -404,11 +417,11 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     }
   }
   for (const Plane &plane : merged_planes) {
-    scan_rows(plane.rect, 4, matted, pool, [&](int y, int rows, const std::uint8_t *band, std::size_t stride) {
+    scan_rows(plane.rect, merged_lanes, matted, pool, [&](int y, int rows, const std::uint8_t *band, std::size_t stride) {
       std::vector<ByteBuffer> packed(static_cast<std::size_t>(rows));
       pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
         std::vector<std::uint8_t> line;
-        build_line(band + r * stride, width, 4, plane.lane, depth, line);
+        build_line(band + r * stride, width, merged_lanes, plane.lane, depth, line);
         pack_bits(line.data(), line.size(), packed[r]);
       });
       for (int r = 0; r < rows; ++r) {

@@ -705,7 +705,11 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   write_psd(
       state.width, state.height, out,
       [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
-        composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
+        if (state.depth == 16) {
+          composite_region_deep(visible, IRect{0, y, w, rows}, dst, stride, pool);
+        } else {
+          composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
+        }
       },
       sink, pool, channels, resources, state.depth == 16 ? 16 : 8);
   report.preserved(std::to_string(out.size() - static_cast<std::size_t>(groups) * 2) +

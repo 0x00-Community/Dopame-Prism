@@ -15,6 +15,7 @@
 #include <random>
 #include <string>
 #include <vector>
+#include <set>
 #include <zlib.h>
 
 inline std::vector<std::uint8_t> to_vector(const editor::ByteBuffer &b) {
@@ -662,9 +663,73 @@ TEST(png_16_bit_round_trips_the_low_bytes) {
   Json tx{{"schema_version", "1.0"}, {"transaction_id", "tx-layer"}, {"document_id", doc2},
           {"expected_revision", again.result()["revision"]}, {"origin", "human"}, {"label", "test"},
           {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
-          {"operations", Json::array({{{"op", "layer.create"}, {"args", {{"name", "Top"}}}}})}};
-  REQUIRE(env.call("edit.commit", {{"document_id", doc2}, {"transaction", tx}}).ok());
+          {"operations", Json::array({{{"op", "layer.create"}, {"args", {{"name", "Top"}, {"fill", {0, 0, 0, 255}}}}}})}};
+  Call layered = env.call("edit.commit", {{"document_id", doc2}, {"transaction", tx}});
+  REQUIRE(layered.ok());
+  REQUIRE(env.kernel.document(doc2)->state.layers.size() == 2);
+  Json half_tx = tx;
+  half_tx["transaction_id"] = "tx-half";
+  half_tx["expected_revision"] = layered.result()["revision"];
+  half_tx["operations"] = Json::array({{{"op", "layer.opacity.set"},
+                                        {"target_id", env.kernel.document(doc2)->state.layers[1].id},
+                                        {"args", {{"opacity", 0.5}}}}});
+  REQUIRE(env.call("edit.commit", {{"document_id", doc2}, {"transaction", half_tx}}).ok());
   Call mixed = env.call("document.export", {{"document_id", doc2}, {"format", "png"}});
   REQUIRE(mixed.ok());
-  CHECK_EQ(mixed.result()["export_report"]["degraded"].size(), 1u);
+  CHECK_EQ(mixed.result()["export_report"]["degraded"].size(), 0u);
+  std::vector<std::uint8_t> half;
+  for (std::uint64_t got = 0; got < mixed.result()["size"].get<std::uint64_t>();) {
+    Call r = env.call("asset.read", {{"asset_id", mixed.result()["asset_id"]}, {"offset", got}, {"length", 1 << 20}});
+    REQUIRE(r.ok());
+    half.insert(half.end(), r.binary.bytes(), r.binary.bytes() + r.binary.size);
+    got += r.binary.size;
+  }
+  Call third = env.call("document.open_png", {{"name", "half"}}, half);
+  REQUIRE(third.ok());
+  const std::string doc3 = third.result()["document_id"];
+  CHECK_EQ(env.kernel.document(doc2)->state.layers[1].opacity, 0.5);
+  for (int x = 0; x < w; ++x) {
+    for (int c = 0; c < 3; ++c) {
+      CHECK(std::abs(v16(doc3, x, 1, c) - value(x, 1, c) / 2) <= 2);
+    }
+  }
+}
+
+// Adjustment layers composite in 16 bits too: a 16-bit 0..16 gradient stretched by a Levels layer (input white 16)
+// and exported as a 16-bit PNG keeps nearly every step; looking the layer up at 8 bits would leave 17.
+TEST(png_16_bit_composite_runs_adjustment_layers_in_16_bits) {
+  Env env;
+  Json snap = env.create(256, 2);
+  const std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  REQUIRE(commit({{{"op", "image.mode"}, {"target_id", ""}, {"args", {{"depth", 16}}}}}));
+  REQUIRE(commit({{{"op", "gradient.apply"}, {"target_id", bg},
+                   {"args", {{"kind", "linear"}, {"x0", 0}, {"y0", 0}, {"x1", 256}, {"y1", 0}, {"from", {0, 0, 0, 255}},
+                             {"to", {16, 16, 16, 255}}, {"opacity", 1}}}}}));
+  REQUIRE(commit({{{"op", "adjustment.create"}, {"args", {{"kind", "levels"}, {"in_white", 16}}}}}));
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "png"}});
+  REQUIRE(exported.ok());
+  std::vector<std::uint8_t> out;
+  for (std::uint64_t got = 0; got < exported.result()["size"].get<std::uint64_t>();) {
+    Call r = env.call("asset.read", {{"asset_id", exported.result()["asset_id"]}, {"offset", got}, {"length", 1 << 20}});
+    REQUIRE(r.ok());
+    out.insert(out.end(), r.binary.bytes(), r.binary.bytes() + r.binary.size);
+    got += r.binary.size;
+  }
+  Call opened = env.call("document.open_png", {{"name", "adj"}}, out);
+  REQUIRE(opened.ok());
+  const Layer &l = env.kernel.document(opened.result()["document_id"])->state.layers[0];
+  std::set<int> seen;
+  for (int x = 0; x < 256; ++x) {
+    seen.insert((l.raster.pixel(x, 1)[0] << 8) | l.low.pixel(x, 1)[0]);
+  }
+  CHECK(seen.size() >= 200u);
 }

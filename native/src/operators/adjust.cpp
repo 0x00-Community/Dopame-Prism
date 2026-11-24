@@ -782,8 +782,13 @@ const char *adjust_kind_name(AdjustKind kind) {
   return "invert";
 }
 
+struct AdjustConsts {
+  Consts k;
+};
+
 AdjustMap::AdjustMap(const AdjustParams &params)
-    : params_(params), table_(uses_lut(params.kind) && params.kind != AdjustKind::Threshold) {
+    : params_(params), table_(uses_lut(params.kind) && params.kind != AdjustKind::Threshold),
+      consts_(std::make_shared<const AdjustConsts>(AdjustConsts{consts_of(params_)})) {
   if (table_) {
     const Consts k = consts_of(params_);
     for (int v = 0; v < 256; ++v) {
@@ -800,6 +805,11 @@ void AdjustMap::apply(const std::uint8_t *rgb, float *out) const {
     return;
   }
   adjust_target(params_, rgb, out);
+}
+
+void AdjustMap::apply_deep(const float *rgb, float *out) const {
+  const float c[3] = {std::clamp(rgb[0], 0.0f, 1.0f), std::clamp(rgb[1], 0.0f, 1.0f), std::clamp(rgb[2], 0.0f, 1.0f)};
+  target_of_deep(params_, consts_->k, c, out);
 }
 
 void adjust_target(const AdjustParams &params, const std::uint8_t *rgb, float *out) {

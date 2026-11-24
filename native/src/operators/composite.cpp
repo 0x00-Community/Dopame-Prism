@@ -51,7 +51,8 @@ void merge_span(Tile &dst, const Tile &src, int tx, int ty, const IRect &sub, fl
 
 template <BlendMode M, bool Masked>
 void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict cb, float *__restrict ca,
-                   const std::uint8_t *__restrict src, const std::uint8_t *__restrict km, int n, float opacity) {
+                   const std::uint8_t *__restrict src, const std::uint8_t *__restrict lo,
+                   const std::uint8_t *__restrict km, int n, float opacity) {
   constexpr int kChunk = 64;
   float sr[kChunk];
   float sg[kChunk];
@@ -60,7 +61,16 @@ void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict
   for (int base = 0; base < n; base += kChunk) {
     int m = std::min(kChunk, n - base);
     const std::uint8_t *p = src + static_cast<std::size_t>(base) * 4;
-    if constexpr (Masked) {
+    if (lo) {
+      const std::uint8_t *q = lo + static_cast<std::size_t>(base) * 4;
+      for (int i = 0; i < m; ++i) {
+        const float k = Masked ? static_cast<float>(km[base + i]) / 255.0f : 1.0f;
+        sr[i] = static_cast<float>((p[i * 4] << 8) | q[i * 4]) / 65535.0f;
+        sg[i] = static_cast<float>((p[i * 4 + 1] << 8) | q[i * 4 + 1]) / 65535.0f;
+        sb[i] = static_cast<float>((p[i * 4 + 2] << 8) | q[i * 4 + 2]) / 65535.0f;
+        sa[i] = static_cast<float>((p[i * 4 + 3] << 8) | q[i * 4 + 3]) / 65535.0f * k * opacity;
+      }
+    } else if constexpr (Masked) {
       const std::uint8_t *k = km + base;
       EDITOR_VECTORIZE_LOOP
       for (int i = 0; i < m; ++i) {
@@ -100,17 +110,18 @@ void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict
 }
 
 template <BlendMode M>
-void composite_span(float *acc, int acc_w, std::size_t plane, const IRect &origin, const Tile &src, int tx, int ty,
-                    const IRect &sub, float opacity, const MaskTile *mask) {
+void composite_span(float *acc, int acc_w, std::size_t plane, const IRect &origin, const Tile &src, const Tile *low,
+                    int tx, int ty, const IRect &sub, float opacity, const MaskTile *mask) {
   for (int y = sub.y; y < sub.bottom(); ++y) {
     std::size_t offset = static_cast<std::size_t>(y - origin.y) * static_cast<std::size_t>(acc_w) +
                          static_cast<std::size_t>(sub.x - origin.x);
     float *r = acc + offset;
+    const std::uint8_t *lo = low ? tile_at(*low, tx, ty, sub.x, y) : nullptr;
     if (mask) {
-      composite_row<M, true>(r, r + plane, r + 2 * plane, r + 3 * plane, tile_at(src, tx, ty, sub.x, y),
+      composite_row<M, true>(r, r + plane, r + 2 * plane, r + 3 * plane, tile_at(src, tx, ty, sub.x, y), lo,
                              mask_row(*mask, sub.x - tx * kTileSize, y - ty * kTileSize), sub.w, opacity);
     } else {
-      composite_row<M, false>(r, r + plane, r + 2 * plane, r + 3 * plane, tile_at(src, tx, ty, sub.x, y), nullptr,
+      composite_row<M, false>(r, r + plane, r + 2 * plane, r + 3 * plane, tile_at(src, tx, ty, sub.x, y), lo, nullptr,
                               sub.w, opacity);
     }
   }
@@ -137,8 +148,8 @@ void interleave_row(const std::uint8_t *__restrict q, std::uint8_t *__restrict o
 
 using MergeFn = void (*)(Tile &, const Tile &, int, int, const IRect &, float, const MaskTile *);
 
-using CompositeFn = void (*)(float *, int, std::size_t, const IRect &, const Tile &, int, int, const IRect &, float,
-                             const MaskTile *);
+using CompositeFn = void (*)(float *, int, std::size_t, const IRect &, const Tile &, const Tile *, int, int,
+                             const IRect &, float, const MaskTile *);
 
 template <BlendMode M> constexpr MergeFn merge_fn() { return &merge_span<M>; }
 
@@ -237,7 +248,7 @@ ActiveLayers active_layers(const std::vector<CompositeLayer> &layers) {
 }
 
 void adjust_span(float *acc, std::size_t plane, const IRect &sub, int tx, int ty, const AdjustMap &map,
-                 const CompositeLayer &entry, const MaskTile *mask) {
+                 const CompositeLayer &entry, const MaskTile *mask, bool deep) {
   for (int y = sub.y; y < sub.bottom(); ++y) {
     const std::size_t row = static_cast<std::size_t>(y - sub.y) * static_cast<std::size_t>(sub.w);
     const std::uint8_t *km = mask ? mask_row(*mask, sub.x - tx * kTileSize, y - ty * kTileSize) : nullptr;
@@ -251,9 +262,13 @@ void adjust_span(float *acc, std::size_t plane, const IRect &sub, int tx, int ty
         continue;
       }
       float rgb[3] = {acc[i], acc[i + plane], acc[i + 2 * plane]};
-      const std::uint8_t q[3] = {quantize8(rgb[0]), quantize8(rgb[1]), quantize8(rgb[2])};
       float target[3];
-      map.apply(q, target);
+      if (deep) {
+        map.apply_deep(rgb, target);
+      } else {
+        const std::uint8_t q[3] = {quantize8(rgb[0]), quantize8(rgb[1]), quantize8(rgb[2])};
+        map.apply(q, target);
+      }
       float opaque = 1.0f;
       composite_pixel(entry.mode, rgb, opaque, target, k);
       acc[i] = rgb[0];
@@ -295,7 +310,7 @@ void end_group(float *acc, const float *back, std::size_t plane, const IRect &su
 }
 
 void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect &sub, std::uint8_t *dst,
-                        std::size_t stride) {
+                        std::size_t stride, bool deep = false) {
   thread_local std::vector<float> acc;
   std::size_t plane = static_cast<std::size_t>(sub.w) * static_cast<std::size_t>(sub.h);
   acc.assign(plane * 4, 0.0f);
@@ -329,7 +344,7 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
         continue;
       }
       adjust_span(acc.data(), plane, sub, tx, ty, *active.maps[li], entry,
-                  mask && mask->uniform == 255 ? nullptr : mask);
+                  mask && mask->uniform == 255 ? nullptr : mask, deep);
       continue;
     }
     const Tile *tile = active.layers[li].raster->tile(tx, ty);
@@ -339,6 +354,10 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
     IRect part = intersect(sub, absolute_bounds(*tile, tx, ty));
     if (part.empty()) {
       continue;
+    }
+    const Tile *low = nullptr;
+    if (deep && entry.low) {
+      low = entry.low->tile(tx, ty) ? entry.low->tile(tx, ty) : tile;
     }
     const MaskTile *mask = nullptr;
     if (const Mask *grid = active.layers[li].mask) {
@@ -357,11 +376,26 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
       for (std::size_t i = 0; i < plane; ++i) {
         a[i] = keep[i] > 0.0f ? 1.0f : 0.0f;
       }
-      active.fns[li](acc.data(), sub.w, plane, sub, *tile, tx, ty, part, active.layers[li].opacity, mask);
+      active.fns[li](acc.data(), sub.w, plane, sub, *tile, low, tx, ty, part, active.layers[li].opacity, mask);
       std::copy(keep.begin(), keep.end(), a);
       continue;
     }
-    active.fns[li](acc.data(), sub.w, plane, sub, *tile, tx, ty, part, active.layers[li].opacity, mask);
+    active.fns[li](acc.data(), sub.w, plane, sub, *tile, low, tx, ty, part, active.layers[li].opacity, mask);
+  }
+  if (deep) {
+    for (int y = sub.y; y < sub.bottom(); ++y) {
+      const std::size_t row = static_cast<std::size_t>(y - sub.y) * static_cast<std::size_t>(sub.w);
+      std::uint8_t *out = dst + static_cast<std::size_t>(y - sub.y) * stride;
+      for (int x = 0; x < sub.w; ++x) {
+        for (int c = 0; c < 4; ++c) {
+          const float v = std::clamp(acc[row + static_cast<std::size_t>(x) + static_cast<std::size_t>(c) * plane], 0.0f, 1.0f);
+          const unsigned w = static_cast<unsigned>(std::lround(v * 65535.0f));
+          out[x * 8 + c] = static_cast<std::uint8_t>(w >> 8);
+          out[x * 8 + 4 + c] = static_cast<std::uint8_t>(w & 255u);
+        }
+      }
+    }
+    return;
   }
   thread_local std::vector<std::uint8_t> q;
   q.resize(static_cast<std::size_t>(kTileSize) * 4);
@@ -431,6 +465,23 @@ void composite_region(const std::vector<CompositeLayer> &layers, const IRect &re
                        dst + static_cast<std::size_t>(s.sub.y - rect.y) * stride +
                            static_cast<std::size_t>(s.sub.x - rect.x) * 4,
                        stride);
+  });
+}
+
+void composite_region_deep(const std::vector<CompositeLayer> &layers, const IRect &rect, std::uint8_t *dst,
+                           std::size_t stride, ThreadPool &pool) {
+  if (rect.empty()) {
+    return;
+  }
+  ActiveLayers active = active_layers(layers);
+  Raster grid(rect.right(), rect.bottom());
+  std::vector<TileSpan> spans = spans_of(grid, rect);
+  pool.parallel_for(spans.size(), [&](std::size_t i) {
+    const TileSpan &s = spans[i];
+    composite_span_out(active, s.tx, s.ty, s.sub,
+                       dst + static_cast<std::size_t>(s.sub.y - rect.y) * stride +
+                           static_cast<std::size_t>(s.sub.x - rect.x) * 8,
+                       stride, true);
   });
 }
 
