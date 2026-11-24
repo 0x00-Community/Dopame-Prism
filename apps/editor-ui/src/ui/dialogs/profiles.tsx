@@ -10,7 +10,7 @@ const PROFILE_OPTIONS = BUILTIN_PROFILES.map((p) => ({ id: p.key, label: p.name 
 
 export function ProfileMismatchDialog() {
   const pending = useApp((s) => s.profileMismatch)
-  const [policy, setPolicy] = useState<ProfilePolicy>('keep')
+  const [policy, setPolicy] = useState<ProfilePolicy>(() => (store.state.prefs.rgbPolicy === 'convert' ? 'convert' : store.state.prefs.rgbPolicy === 'off' ? 'discard' : 'keep'))
   const finish = (choice: ProfilePolicy | null) => {
     store.set({ dialog: null, profileMismatch: null })
     pending?.resolve(choice)

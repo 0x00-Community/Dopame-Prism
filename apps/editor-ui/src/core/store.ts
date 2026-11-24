@@ -334,6 +334,7 @@ export interface AppState {
     | 'fitImage'
     | 'exportAs'
     | 'saveCopy'
+    | 'colorSettings'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

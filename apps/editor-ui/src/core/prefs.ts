@@ -11,6 +11,8 @@ export interface Preferences {
   readonly gridColors: GridColors
   readonly wheelZoom: boolean
   readonly historyStates: number
+  readonly rgbPolicy: 'off' | 'preserve' | 'convert'
+  readonly askMismatch: boolean
 }
 
 export const DEFAULT_PREFS: Preferences = {
@@ -21,6 +23,8 @@ export const DEFAULT_PREFS: Preferences = {
   gridColors: 'light',
   wheelZoom: false,
   historyStates: 50,
+  rgbPolicy: 'preserve',
+  askMismatch: true,
 }
 
 const KEY = 'dopame.prefs'
@@ -53,6 +57,8 @@ export function loadPrefs(): Preferences {
       gridColors: pick(o.gridColors, ['light', 'medium', 'dark'], DEFAULT_PREFS.gridColors),
       wheelZoom: typeof o.wheelZoom === 'boolean' ? o.wheelZoom : DEFAULT_PREFS.wheelZoom,
       historyStates: typeof o.historyStates === 'number' && o.historyStates >= 1 && o.historyStates <= 1000 ? Math.round(o.historyStates) : DEFAULT_PREFS.historyStates,
+      rgbPolicy: pick(o.rgbPolicy, ['off', 'preserve', 'convert'], DEFAULT_PREFS.rgbPolicy),
+      askMismatch: typeof o.askMismatch === 'boolean' ? o.askMismatch : DEFAULT_PREFS.askMismatch,
     }
   } catch {
     return DEFAULT_PREFS

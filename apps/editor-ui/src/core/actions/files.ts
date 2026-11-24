@@ -58,8 +58,12 @@ export function openImage(): Promise<void> {
     const asset = await uploadFile(file, progress('Reading', file.name))
     try {
       const probe = await DocumentSession.probeProfile(asset)
+      const prefs = store.state.prefs
+      const preferred: ProfilePolicy = prefs.rgbPolicy === 'convert' ? 'convert' : prefs.rgbPolicy === 'off' ? 'discard' : 'keep'
       let policy: ProfilePolicy = 'keep'
-      if (probe.embedded && probe.supported && !probe.srgb) {
+      if (probe.embedded && probe.supported && !probe.srgb && !prefs.askMismatch) {
+        policy = preferred
+      } else if (probe.embedded && probe.supported && !probe.srgb) {
         const chosen = await askProfilePolicy(file.name, probe.name ?? '')
         if (!chosen) {
           store.set({ status: '' })
