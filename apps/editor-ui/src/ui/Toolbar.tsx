@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
 import { rgbToHex } from '../core/color.ts'
+import { Popover } from './popover.tsx'
 import { Icon } from './widgets.tsx'
 import { GROUPS, chooseTool } from './toolDefs.ts'
 
@@ -20,6 +21,7 @@ export function Toolbar() {
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
   const ref = useRef<HTMLElement>(null)
   const single = useRef(0)
+  const slots = useRef<Record<string, HTMLDivElement | null>>({})
   const [two, setTwo] = useState(false)
   useLayoutEffect(() => {
     const el = ref.current
@@ -42,7 +44,13 @@ export function Toolbar() {
         const active = group.tools.some((t) => t.id === tool)
         const many = group.tools.length > 1
         return (
-          <div key={group.key} className="tool-slot">
+          <div
+            key={group.key}
+            className="tool-slot"
+            ref={(el) => {
+              slots.current[group.key] = el
+            }}
+          >
             <button
               className={active ? 'tool active' : 'tool'}
               title={shown.key ? `${shown.label} (${shown.key})` : shown.label}
@@ -65,7 +73,17 @@ export function Toolbar() {
               {many ? <span className="tool-more" /> : null}
             </button>
             {flyout === group.key ? (
-              <div className="tool-flyout">
+              <Popover
+                anchor={() => {
+                  const slot = slots.current[group.key]?.getBoundingClientRect()
+                  const bar = ref.current?.getBoundingClientRect()
+                  return slot && bar ? new DOMRect(bar.left, slot.top, bar.width, slot.height) : null
+                }}
+                side="right"
+                owner={{ current: slots.current[group.key] ?? null }}
+                onClose={() => store.set({ flyout: null })}
+                className="tool-flyout"
+              >
                 {group.tools.map((t) => (
                   <div key={t.id} className="tool-flyout-item" onPointerUp={() => chooseTool(t.id)}>
                     <span className="tool-flyout-mark">{t.id === shown.id ? '■' : ''}</span>
@@ -74,7 +92,7 @@ export function Toolbar() {
                     <span className="muted">{t.key}</span>
                   </div>
                 ))}
-              </div>
+              </Popover>
             ) : null}
           </div>
         )

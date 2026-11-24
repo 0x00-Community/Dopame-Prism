@@ -148,14 +148,17 @@ input {
 
 .menu-list,
 .dropdown-list {
+  min-width: 230px;
+  padding: 4px 0;
+}
+
+.menu-list:not(.popover) {
   position: absolute;
   top: 26px;
   left: 0;
-  min-width: 230px;
   background: #2e2e2e;
   border: 1px solid #4a4a4a;
   border-radius: 5px;
-  padding: 4px 0;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   z-index: 50;
 }
@@ -445,6 +448,16 @@ input {
   gap: 2px;
   background: var(--panel);
   border-right: 1px solid var(--border);
+}
+
+.popover {
+  position: fixed;
+  z-index: 90;
+  overflow-y: auto;
+  background: #2e2e2e;
+  border: 1px solid #4a4a4a;
+  border-radius: 5px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
 .toolbar.two {
@@ -1086,9 +1099,6 @@ input {
 }
 
 .dropdown-list {
-  top: 24px;
-  min-width: 100%;
-  max-height: 360px;
   overflow-y: auto;
 }
 
@@ -1230,16 +1240,8 @@ input {
 }
 
 .tool-flyout {
-  position: absolute;
-  left: 40px;
-  top: 0;
   min-width: 220px;
   padding: 4px 0;
-  background: #2e2e2e;
-  border: 1px solid #4a4a4a;
-  border-radius: 5px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-  z-index: 60;
 }
 
 .tool-flyout-item {
@@ -1455,16 +1457,8 @@ input {
 }
 
 .gradient-presets {
-  position: absolute;
-  top: 26px;
-  left: 0;
   width: 250px;
-  background: #2e2e2e;
-  border: 1px solid #4a4a4a;
-  border-radius: 5px;
   padding: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-  z-index: 50;
 }
 
 .gradient-presets-title {
@@ -1709,17 +1703,7 @@ button.small {
   background: #cfcfcf;
 }
 
-.context-backdrop {
-  position: fixed;
-  left: 0;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 80;
-}
-
 .context-menu {
-  position: absolute;
   min-width: 200px;
 }
 
@@ -2334,19 +2318,11 @@ button.small {
 }
 
 .brush-popover {
-  position: absolute;
-  top: 28px;
-  left: 0;
   width: 290px;
   padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: #2e2e2e;
-  border: 1px solid #4a4a4a;
-  border-radius: 5px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-  z-index: 50;
 }
 
 .brush-popover-tip {
@@ -3117,15 +3093,7 @@ button.small {
 }
 
 .pop-slider-pop {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 50;
   padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--panel);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 }
 
 .pop-slider-pop .slider-wrap {
@@ -3252,30 +3220,32 @@ button.small {
 }
 
 .dock-flyout {
-  position: absolute;
-  top: 0;
-  right: 100%;
-  z-index: 40;
   width: 280px;
-  max-height: calc(100vh - 140px);
+  padding: 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
-  box-shadow: -8px 8px 24px rgba(0, 0, 0, 0.45);
+  border-radius: 0;
   background: var(--panel);
+  overflow: hidden;
 }
 
-.dock-flyout > .panel {
+.dock-flyout-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dock-flyout-body > .panel {
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
 }
 
-.dock-flyout > .panel .panel-body {
+.dock-flyout-body > .panel .panel-body {
   overflow-y: auto;
 }
 
-.dock-flyout[data-flyout='history'] > .panel {
+.dock-flyout-body[data-flyout='history'] > .panel {
   height: min(420px, calc(100vh - 160px));
 }
 

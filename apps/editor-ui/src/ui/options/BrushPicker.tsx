@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import * as actions from '../../core/actions.ts'
+import { Popover } from '../popover.tsx'
 import { Field, Icon, ImageCanvas, Slider } from '../widgets.tsx'
 
 export function tipPixels(n: number, b: { hardness: number; angle: number; roundness: number }): Uint8ClampedArray {
@@ -30,14 +31,6 @@ export function tipPixels(n: number, b: { hardness: number; angle: number; round
 export function BrushPicker({ brush }: { brush: { size: number; hardness: number; angle: number; roundness: number; spacing: number } }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    window.addEventListener('pointerdown', close)
-    return () => window.removeEventListener('pointerdown', close)
-  }, [open])
   return (
     <span className="brush-picker" ref={ref}>
       <span className={open ? 'brush-preview open' : 'brush-preview'} title="Click to open the Brush Preset picker" onPointerDown={() => setOpen(!open)}>
@@ -46,7 +39,7 @@ export function BrushPicker({ brush }: { brush: { size: number; hardness: number
         <Icon name="chevronDown" size={10} />
       </span>
       {open ? (
-        <div className="brush-popover">
+        <Popover anchor={ref} gap={4} onClose={() => setOpen(false)} className="brush-popover">
           <div className="brush-popover-tip">
             <ImageCanvas width={96} height={96} data={tipPixels(96, brush)} />
           </div>
@@ -65,7 +58,7 @@ export function BrushPicker({ brush }: { brush: { size: number; hardness: number
           <Field label="Spacing:">
             <Slider value={Math.round(brush.spacing * 100)} min={1} max={1000} format={(v) => `${v}%`} onChange={(v) => actions.adjustBrush({ spacing: v / 100 })} width={150} />
           </Field>
-        </div>
+        </Popover>
       ) : null}
     </span>
   )

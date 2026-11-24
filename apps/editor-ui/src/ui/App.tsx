@@ -15,7 +15,7 @@ import { ColorPanel, LayersPanel, PropertiesPanel } from './panels.tsx'
 import { Viewport } from './Viewport.tsx'
 import { DIALOGS } from './dialogs/registry.tsx'
 import { CanvasMenu } from './CanvasMenu.tsx'
-import { DockStrip, STRIP, stripPanels } from './DockStrip.tsx'
+import { DockStrip, stripPanels } from './DockStrip.tsx'
 
 async function boot(): Promise<void> {
   loadMacros()
@@ -74,8 +74,8 @@ function inField(e: KeyboardEvent): boolean {
 function shortcut(e: KeyboardEvent): boolean {
   const mod = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
-  if (key === 'escape' && (store.state.menu || store.state.flyout || document.querySelector('.context-backdrop, .dropdown-list, .pop-slider-pop'))) {
-    store.set({ menu: null, flyout: null })
+  if (key === 'escape' && store.state.menu) {
+    store.set({ menu: null })
     return true
   }
   if (store.state.crop && store.state.tool === 'crop') {
@@ -237,10 +237,6 @@ export function App() {
       onPointerDown={(e) => {
         const target = e.target as HTMLElement
         if (store.state.menu && !target.closest('.menu-root')) store.set({ menu: null })
-        if (store.state.flyout && !target.closest('.tool-slot')) store.set({ flyout: null })
-        if (!target.closest('.dock-strip-wrap, .context-backdrop, .dialog-backdrop, .dropdown-list') && STRIP.some((p) => store.state.panels[p.key])) {
-          store.set((s) => ({ panels: stripPanels(s, 'history', false) }))
-        }
       }}
     >
       <MenuBar />

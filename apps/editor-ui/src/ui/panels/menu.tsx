@@ -1,20 +1,7 @@
-import { useEffect, useRef } from 'react'
 import * as actions from '../../core/actions.ts'
 import { store, useDoc } from '../../core/store.ts'
 import { CONVERTIBLE } from '../../core/actions/text.ts'
-
-export function useEscape(close: () => void, active = true): void {
-  const latest = useRef(close)
-  latest.current = close
-  useEffect(() => {
-    if (!active) return
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') latest.current()
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [active])
-}
+import { Popover } from '../popover.tsx'
 
 export type MenuEntry = { label: string; run?: () => void; disabled?: boolean } | 'separator'
 
@@ -81,30 +68,26 @@ export function MaskMenu({ id, x, y, close }: { id: string; x: number; y: number
 }
 
 export function PopupMenu({ items, x, y, close }: { items: readonly MenuEntry[]; x: number; y: number; close: () => void }) {
-  const height = items.length * 24
-  useEscape(close)
   return (
-    <div className="context-backdrop" onPointerDown={close}>
-      <div className="menu-list context-menu" style={{ left: Math.min(x, window.innerWidth - 210), top: Math.max(4, Math.min(y, window.innerHeight - height - 8)) }} onPointerDown={(e) => e.stopPropagation()}>
-        {items.map((item, i) =>
-          item === 'separator' ? (
-            <div key={i} className="menu-separator" />
-          ) : (
-            <div
-              key={item.label}
-              className={item.disabled ? 'menu-item disabled' : 'menu-item'}
-              onPointerUp={() => {
-                if (item.disabled) return
-                close()
-                item.run?.()
-              }}
-            >
-              <span className="menu-check" />
-              <span className="menu-label">{item.label}</span>
-            </div>
-          ),
-        )}
-      </div>
-    </div>
+    <Popover anchor={{ x, y }} onClose={close} className="menu-list context-menu" gap={0}>
+      {items.map((item, i) =>
+        item === 'separator' ? (
+          <div key={i} className="menu-separator" />
+        ) : (
+          <div
+            key={item.label}
+            className={item.disabled ? 'menu-item disabled' : 'menu-item'}
+            onPointerUp={() => {
+              if (item.disabled) return
+              close()
+              item.run?.()
+            }}
+          >
+            <span className="menu-check" />
+            <span className="menu-label">{item.label}</span>
+          </div>
+        ),
+      )}
+    </Popover>
   )
 }

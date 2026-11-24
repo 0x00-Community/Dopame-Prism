@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { store, useApp } from '../core/store.ts'
 import { dragSession } from './drag.ts'
-import { PopupMenu, useEscape, type MenuEntry } from './panels/menu.tsx'
+import { PopupMenu, type MenuEntry } from './panels/menu.tsx'
+import { Popover } from './popover.tsx'
 
 const GLYPHS = {
   move: 0xe121,
@@ -296,15 +297,6 @@ export function PopSlider({
   const ref = useRef<HTMLSpanElement>(null)
   const moved = useRef(false)
   useEffect(() => setDraft(null), [value])
-  useEffect(() => {
-    if (!open) return
-    const close = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    window.addEventListener('pointerdown', close)
-    return () => window.removeEventListener('pointerdown', close)
-  }, [open])
-  useEscape(() => setOpen(false), open)
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step))
   const commitText = (text: string) => {
     setDraft(null)
@@ -369,9 +361,9 @@ export function PopSlider({
         </span>
       </span>
       {open ? (
-        <span className="pop-slider-pop">
+        <Popover anchor={ref} align="end" gap={4} onClose={() => setOpen(false)} className="pop-slider-pop">
           <Slider value={value} min={min} max={max} step={step} onChange={onChange} onCommit={onCommit} width={150} />
-        </span>
+        </Popover>
       ) : null}
     </span>
   )
@@ -418,15 +410,6 @@ export function Dropdown<T extends string>({
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    window.addEventListener('pointerdown', close)
-    return () => window.removeEventListener('pointerdown', close)
-  }, [open])
-  useEscape(() => setOpen(false), open)
   const current = options.find((o) => o.id === value)
   let lastGroup = options[0]?.group
   return (
@@ -436,7 +419,7 @@ export function Dropdown<T extends string>({
         <Icon name="chevronDown" size={12} />
       </div>
       {open ? (
-        <div className="dropdown-list">
+        <Popover anchor={ref} onClose={() => setOpen(false)} className="dropdown-list" minWidth={width}>
           {options.map((o) => {
             const separator = o.group !== lastGroup
             lastGroup = o.group
@@ -455,7 +438,7 @@ export function Dropdown<T extends string>({
               </div>
             )
           })}
-        </div>
+        </Popover>
       ) : null}
     </div>
   )

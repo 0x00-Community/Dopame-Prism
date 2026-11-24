@@ -15,6 +15,7 @@ import { IrisOverlay } from './IrisOverlay.tsx'
 import { PuppetOverlay } from './PuppetOverlay.tsx'
 import { FieldBlurOverlay } from './FieldBlurOverlay.tsx'
 import { GuideOverlay } from './GuideOverlay.tsx'
+import { dismissedPopover } from './popover.tsx'
 import { Icon } from './widgets.tsx'
 import { CURSORS, InputMeter, toDoc, type Gesture } from './viewport/input.ts'
 import { PerfReadout } from './viewport/PerfReadout.tsx'
@@ -86,8 +87,8 @@ export function Viewport() {
         return
       }
       if ((e.target as HTMLElement | null)?.className?.toString().startsWith('ruler')) return
-      if (store.state.menu || store.state.flyout || document.querySelector('.dropdown-list, .pop-slider-pop')) {
-        store.set({ menu: null, flyout: null })
+      if (store.state.menu || dismissedPopover(e)) {
+        store.set({ menu: null })
         return
       }
       try {

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { GRADIENT_PRESETS, gradientSwatch, resolveGradient, type GradientDef } from '../../core/gradient.ts'
 import { store, useApp } from '../../core/store.ts'
+import { Popover } from '../popover.tsx'
 import { Icon, ImageCanvas } from '../widgets.tsx'
 
 export function GradientPresetGrid({ current, onPick, onRemove }: { current: GradientDef; onPick: (d: GradientDef) => void; onRemove?: (i: number) => void }) {
@@ -40,14 +41,6 @@ export function GradientPicker({ def, reverse, onPick }: { def: GradientDef; rev
   const bg = useApp((s) => s.bg)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    window.addEventListener('pointerdown', close)
-    return () => window.removeEventListener('pointerdown', close)
-  }, [open])
   return (
     <span className="gradient-picker" ref={ref}>
       <span className={open ? 'gradient-swatch open' : 'gradient-swatch'}>
@@ -59,7 +52,7 @@ export function GradientPicker({ def, reverse, onPick }: { def: GradientDef; rev
         </span>
       </span>
       {open ? (
-        <div className="gradient-presets">
+        <Popover anchor={ref} gap={4} onClose={() => setOpen(false)} className="gradient-presets">
           <GradientPresetGrid
             current={def}
             onPick={(d) => {
@@ -67,7 +60,7 @@ export function GradientPicker({ def, reverse, onPick }: { def: GradientDef; rev
               onPick(d)
             }}
           />
-        </div>
+        </Popover>
       ) : null}
     </span>
   )

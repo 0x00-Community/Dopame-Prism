@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react'
+import { useRef, type ComponentType } from 'react'
 import { store, useApp, type AppState } from '../core/store.ts'
 import { BrushSettingsPanel } from './BrushSettingsPanel.tsx'
 import { HistogramPanel } from './HistogramPanel.tsx'
@@ -7,6 +7,7 @@ import { LayerCompsPanel } from './LayerCompsPanel.tsx'
 import { NavigatorPanel } from './NavigatorPanel.tsx'
 import { HistoryPanel } from './panels.tsx'
 import { TypePanel } from './TypePanel.tsx'
+import { Popover } from './popover.tsx'
 import { Icon, type IconName } from './widgets.tsx'
 
 type StripKey = 'history' | 'navigator' | 'info' | 'histogram' | 'brush' | 'type' | 'comps'
@@ -32,17 +33,30 @@ export function DockStrip() {
   const panels = useApp((s) => s.panels)
   const open = STRIP.find((p) => panels[p.key])
   const Flyout = open?.panel
+  const strip = useRef<HTMLDivElement>(null)
+  const icons = useRef<Record<string, HTMLButtonElement | null>>({})
   return (
     <div className="dock-strip-wrap">
       {Flyout ? (
-        <div className="dock-flyout" data-flyout={open.key}>
-          <Flyout />
-        </div>
+        <Popover
+          anchor={() => icons.current[open.key]?.getBoundingClientRect() ?? null}
+          side="left"
+          owner={strip}
+          onClose={() => store.set((s) => ({ panels: stripPanels(s, open.key, false) }))}
+          className="dock-flyout"
+        >
+          <div className="dock-flyout-body" data-flyout={open.key}>
+            <Flyout />
+          </div>
+        </Popover>
       ) : null}
-      <div className="dock-strip">
+      <div className="dock-strip" ref={strip}>
         {STRIP.map((p) => (
           <button
             key={p.key}
+            ref={(el) => {
+              icons.current[p.key] = el
+            }}
             className={panels[p.key] ? 'dock-icon on' : 'dock-icon'}
             title={p.label}
             aria-label={p.label}
