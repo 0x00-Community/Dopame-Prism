@@ -39,7 +39,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Glass || p.kind == FilterKind::OceanRipple || p.kind == FilterKind::DiffuseGlow ||
       p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges || p.kind == FilterKind::Reticulation ||
       p.kind == FilterKind::NotePaper || p.kind == FilterKind::FilmGrain || p.kind == FilterKind::DryBrush ||
-      p.kind == FilterKind::PlasticWrap || p.kind == FilterKind::Watercolor) {
+      p.kind == FilterKind::PlasticWrap || p.kind == FilterKind::Watercolor || p.kind == FilterKind::AccentedEdges ||
+      p.kind == FilterKind::DarkStrokes || p.kind == FilterKind::Spatter || p.kind == FilterKind::Crosshatch) {
     struct Spec {
       FilterKind kind;
       const char *keys[3];
@@ -69,6 +70,18 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
         {FilterKind::DryBrush, {"brush_size", "brush_detail", "texture"}, {0, 0, 1}, {10, 10, 3}, {2, 8, 1}},
         {FilterKind::PlasticWrap, {"highlight_strength", "detail", "smoothness"}, {0, 1, 1}, {20, 15, 15}, {15, 9, 7}},
         {FilterKind::Watercolor, {"brush_detail", "shadow_intensity", "texture"}, {1, 0, 1}, {14, 10, 3}, {9, 1, 1}},
+        {FilterKind::AccentedEdges,
+         {"edge_width", "edge_brightness", "smoothness"},
+         {1, 0, 1},
+         {14, 50, 15},
+         {2, 38, 5}},
+        {FilterKind::DarkStrokes,
+         {"balance", "black_intensity", "white_intensity"},
+         {0, 0, 0},
+         {10, 10, 10},
+         {5, 6, 2}},
+        {FilterKind::Spatter, {"spray_radius", "smoothness", "unused"}, {0, 1, 0}, {25, 15, 0}, {10, 5, 0}},
+        {FilterKind::Crosshatch, {"stroke_length", "sharpness", "strength"}, {3, 0, 1}, {50, 20, 3}, {9, 6, 1}},
     };
     for (const Spec &spec : kSpecs) {
       if (spec.kind != p.kind) {
@@ -335,7 +348,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::DiffuseGlow || p.kind == FilterKind::ColorLookup || p.kind == FilterKind::Stamp ||
       p.kind == FilterKind::TornEdges || p.kind == FilterKind::Reticulation || p.kind == FilterKind::NotePaper ||
       p.kind == FilterKind::FilmGrain || p.kind == FilterKind::DryBrush || p.kind == FilterKind::PlasticWrap ||
-      p.kind == FilterKind::Watercolor) {
+      p.kind == FilterKind::Watercolor || p.kind == FilterKind::AccentedEdges || p.kind == FilterKind::DarkStrokes ||
+      p.kind == FilterKind::Spatter || p.kind == FilterKind::Crosshatch) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

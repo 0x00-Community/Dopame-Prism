@@ -23,6 +23,10 @@ type Effect =
   | 'dry_brush'
   | 'plastic_wrap'
   | 'watercolor'
+  | 'accented_edges'
+  | 'dark_strokes'
+  | 'spatter'
+  | 'crosshatch'
 
 interface EffectDef {
   readonly id: Effect
@@ -100,6 +104,39 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [9, 1, 1],
   },
   {
+    id: 'accented_edges',
+    label: 'Accented Edges',
+    category: 'Brush Strokes',
+    rows: [
+      { label: 'Edge Width', min: 1, max: 14 },
+      { label: 'Edge Brightness', min: 0, max: 50 },
+      { label: 'Smoothness', min: 1, max: 15 },
+    ],
+    defaults: [2, 38, 5],
+  },
+  {
+    id: 'crosshatch',
+    label: 'Crosshatch',
+    category: 'Brush Strokes',
+    rows: [
+      { label: 'Stroke Length', min: 3, max: 50 },
+      { label: 'Sharpness', min: 0, max: 20 },
+      { label: 'Strength', min: 1, max: 3 },
+    ],
+    defaults: [9, 6, 1],
+  },
+  {
+    id: 'dark_strokes',
+    label: 'Dark Strokes',
+    category: 'Brush Strokes',
+    rows: [
+      { label: 'Balance', min: 0, max: 10 },
+      { label: 'Black Intensity', min: 0, max: 10 },
+      { label: 'White Intensity', min: 0, max: 10 },
+    ],
+    defaults: [5, 6, 2],
+  },
+  {
     id: 'ink_outlines',
     label: 'Ink Outlines',
     category: 'Brush Strokes',
@@ -109,6 +146,16 @@ const EFFECTS: readonly EffectDef[] = [
       { label: 'Light Intensity', min: 0, max: 50 },
     ],
     defaults: [4, 20, 10],
+  },
+  {
+    id: 'spatter',
+    label: 'Spatter',
+    category: 'Brush Strokes',
+    rows: [
+      { label: 'Spray Radius', min: 0, max: 25 },
+      { label: 'Smoothness', min: 1, max: 15 },
+    ],
+    defaults: [10, 5, 0],
   },
   {
     id: 'diffuse_glow',
@@ -239,6 +286,10 @@ export function FilterGalleryDialog() {
     dry_brush: [2, 8, 1],
     plastic_wrap: [15, 9, 7],
     watercolor: [9, 1, 1],
+    accented_edges: [2, 38, 5],
+    dark_strokes: [5, 6, 2],
+    spatter: [10, 5, 0],
+    crosshatch: [9, 6, 1],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!

@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 155：滤镜库 ▸ 画笔描边补四种**：Accented Edges、Crosshatch、Dark Strokes、Spatter（protocol §5.11），按字母顺序排进画笔描边组。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_gallery_brush_strokes_accented_dark_spatter_crosshatch`（50²，左 60 右 190）：强化边缘亮度 50 比亮度 0 在分界处亮 60 以上、平坦处不变（±2）；深色线条把暗侧压到 < 20、亮侧提到 > 230；喷溅半径 0 时平灰图不变、半径 6 时分界右侧一列出现 3 个以上暗像素且远处不变；阴影线锐度 0 时平灰图不变、锐度 20 时一行出现 4 种以上值。311 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_gallery-accented-edges.png`、`…-dark-strokes.png`、`…-spatter.png`、`…-crosshatch.png`） | 马赛克云彩上：强化的边缘把方块边描亮；深色线条暗处更暗、亮处更亮；喷溅是颗粒状的散点；阴影线第一版只有 ↘ 一个方向的线，补上 ↗ 方向后是交叉的细线；提交 “Crosshatch” 1920×1080 Worker 29.5 ms |
+
+未做：成角的线条、喷色描边、烟灰墨。
+
 **里程碑 154：滤镜库 ▸ 艺术效果补四种**：Dry Brush、Film Grain、Plastic Wrap、Watercolor（protocol §5.11），按 Photoshop 的字母顺序排进艺术效果组；干画笔、水彩与木刻共用表面模糊预处理。
 
 | 检查 | 结果 |

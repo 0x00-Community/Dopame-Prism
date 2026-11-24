@@ -412,7 +412,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "color_halftone, oil_paint, hdr_toning, lens_correction, cutout, poster_edges, glowing_edges, "
                   "photocopy, grain, ink_outlines, radial_blur, facet, fragment, mezzotint, smart_blur, glass, "
                   "ocean_ripple, diffuse_glow, color_lookup, stamp, torn_edges, reticulation, note_paper, "
-                  "film_grain, dry_brush, plastic_wrap or watercolor") != std::string::npos);
+                  "film_grain, dry_brush, plastic_wrap, watercolor, "
+                  "accented_edges, dark_strokes, spatter or crosshatch") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1291,4 +1292,47 @@ TEST(filter_gallery_artistic_film_grain_dry_brush_plastic_wrap_watercolor) {
   CHECK(std::abs(at(wrap, 6, 20, 2) - at(split, 6, 20, 2)) <= 2);
   const Bytes water = run(FilterKind::Watercolor, {9, 10, 1});
   CHECK(at(water, s / 2 - 1, 20, 2) < at(water, 6, 20, 2) - 20);
+}
+
+TEST(filter_gallery_brush_strokes_accented_dark_spatter_crosshatch) {
+  const int s = 50;
+  Bytes split(static_cast<std::size_t>(s) * s * 4);
+  Bytes flat(split.size());
+  for (std::size_t i = 0; i < split.size(); i += 4) {
+    const int x = static_cast<int>((i / 4) % s);
+    split[i] = split[i + 1] = split[i + 2] = x < s / 2 ? 60 : 190;
+    flat[i] = flat[i + 1] = flat[i + 2] = 120;
+    split[i + 3] = flat[i + 3] = 255;
+  }
+  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
+  const Bytes bright = run(split, FilterKind::AccentedEdges, {2, 50, 1});
+  const Bytes dark = run(split, FilterKind::AccentedEdges, {2, 0, 1});
+  CHECK(at(bright, s / 2, 20) > at(dark, s / 2, 20) + 60);
+  CHECK(std::abs(at(bright, 5, 20) - 60) <= 2);
+  const Bytes strokes = run(split, FilterKind::DarkStrokes, {5, 10, 10});
+  CHECK(at(strokes, 5, 20) < 20);
+  CHECK(at(strokes, 45, 20) > 230);
+  CHECK(run(flat, FilterKind::Spatter, {0, 5, 0}) == flat);
+  const Bytes spatter = run(split, FilterKind::Spatter, {6, 1, 0});
+  int crossed = 0;
+  for (int y = 0; y < s; ++y) {
+    crossed += at(spatter, s / 2 + 2, y) < 100;
+  }
+  CHECK(crossed > 3);
+  CHECK(at(spatter, 5, 20) == 60 && at(spatter, 45, 20) == 190);
+  CHECK(run(flat, FilterKind::Crosshatch, {9, 0, 1}) == flat);
+  const Bytes hatch = run(flat, FilterKind::Crosshatch, {9, 20, 3});
+  std::set<int> values;
+  for (int x = 0; x < s; ++x) {
+    values.insert(at(hatch, x, 25));
+  }
+  CHECK(values.size() > 4);
 }

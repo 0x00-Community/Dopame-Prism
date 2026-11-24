@@ -85,6 +85,10 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   dry_brush: (f) => ({ kind: 'dry_brush', brush_size: f.art?.[0] ?? 2, brush_detail: f.art?.[1] ?? 8, texture: f.art?.[2] ?? 1 }),
   plastic_wrap: (f) => ({ kind: 'plastic_wrap', highlight_strength: f.art?.[0] ?? 15, detail: f.art?.[1] ?? 9, smoothness: f.art?.[2] ?? 7 }),
   watercolor: (f) => ({ kind: 'watercolor', brush_detail: f.art?.[0] ?? 9, shadow_intensity: f.art?.[1] ?? 1, texture: f.art?.[2] ?? 1 }),
+  accented_edges: (f) => ({ kind: 'accented_edges', edge_width: f.art?.[0] ?? 2, edge_brightness: f.art?.[1] ?? 38, smoothness: f.art?.[2] ?? 5 }),
+  dark_strokes: (f) => ({ kind: 'dark_strokes', balance: f.art?.[0] ?? 5, black_intensity: f.art?.[1] ?? 6, white_intensity: f.art?.[2] ?? 2 }),
+  spatter: (f) => ({ kind: 'spatter', spray_radius: f.art?.[0] ?? 10, smoothness: f.art?.[1] ?? 5 }),
+  crosshatch: (f) => ({ kind: 'crosshatch', stroke_length: f.art?.[0] ?? 9, sharpness: f.art?.[1] ?? 6, strength: f.art?.[2] ?? 1 }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
   smart_blur: (f) => {
     const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }

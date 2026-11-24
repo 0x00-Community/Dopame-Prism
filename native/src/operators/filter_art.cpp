@@ -134,20 +134,23 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
   Raster smooth = raster;
   const bool wants_edges = params.kind == FilterKind::PosterEdges || params.kind == FilterKind::GlowingEdges ||
                            params.kind == FilterKind::InkOutlines || params.kind == FilterKind::PlasticWrap ||
-                           params.kind == FilterKind::Watercolor;
+                           params.kind == FilterKind::Watercolor || params.kind == FilterKind::AccentedEdges;
   const bool surface =
       params.kind == FilterKind::Cutout || params.kind == FilterKind::DryBrush || params.kind == FilterKind::Watercolor;
-  const double soften = params.kind == FilterKind::Cutout         ? params.art[1] * (4.0 - params.art[2]) * 0.4
-                        : params.kind == FilterKind::GlowingEdges ? params.art[2] * 0.3
-                        : params.kind == FilterKind::Stamp        ? params.art[1] * 0.3
-                        : params.kind == FilterKind::TornEdges    ? params.art[1] * 0.4
-                        : params.kind == FilterKind::NotePaper    ? 1.5
-                        : params.kind == FilterKind::DryBrush     ? 1.0 + params.art[0] * 1.5
-                        : params.kind == FilterKind::Watercolor   ? 2.0 + (14.0 - params.art[0]) * 0.6
-                        : params.kind == FilterKind::PlasticWrap  ? params.art[2] * 0.8
+  const double soften = params.kind == FilterKind::Cutout          ? params.art[1] * (4.0 - params.art[2]) * 0.4
+                        : params.kind == FilterKind::GlowingEdges  ? params.art[2] * 0.3
+                        : params.kind == FilterKind::Stamp         ? params.art[1] * 0.3
+                        : params.kind == FilterKind::TornEdges     ? params.art[1] * 0.4
+                        : params.kind == FilterKind::NotePaper     ? 1.5
+                        : params.kind == FilterKind::DryBrush      ? 1.0 + params.art[0] * 1.5
+                        : params.kind == FilterKind::Watercolor    ? 2.0 + (14.0 - params.art[0]) * 0.6
+                        : params.kind == FilterKind::PlasticWrap   ? params.art[2] * 0.8
+                        : params.kind == FilterKind::AccentedEdges ? params.art[2] * 0.3
+                        : params.kind == FilterKind::Spatter       ? params.art[1] * 0.2
                         : params.kind == FilterKind::Grain || params.kind == FilterKind::Glass ||
                                 params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow ||
-                                params.kind == FilterKind::Reticulation || params.kind == FilterKind::FilmGrain
+                                params.kind == FilterKind::Reticulation || params.kind == FilterKind::FilmGrain ||
+                                params.kind == FilterKind::DarkStrokes || params.kind == FilterKind::Crosshatch
                             ? 0.0
                             : 0.8;
   if (soften > 0.0) {
@@ -184,9 +187,9 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
     });
     const int spread = params.kind == FilterKind::GlowingEdges  ? static_cast<int>(params.art[0] / 2.0)
                        : params.kind == FilterKind::InkOutlines ? static_cast<int>(params.art[0] / 10.0)
-                       : params.kind == FilterKind::PlasticWrap || params.kind == FilterKind::Watercolor
-                           ? 0
-                           : static_cast<int>(params.art[0] / 3.0);
+                       : params.kind == FilterKind::PlasticWrap || params.kind == FilterKind::Watercolor ? 0
+                       : params.kind == FilterKind::AccentedEdges ? static_cast<int>(params.art[0] / 2.0)
+                                                                  : static_cast<int>(params.art[0] / 3.0);
     for (int pass = 0; pass < spread; ++pass) {
       std::vector<float> next = edge;
       pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
@@ -398,6 +401,58 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           const float paper = (unit_hash(71u, x, y, 0, 0u) - 0.5f) * static_cast<float>(params.art[2]) * 0.03f;
           for (int c = 0; c < 3; ++c) {
             filtered[c] = std::clamp(at(px.data(), x, y, c) * (1.0f - shadow) + paper, 0.0f, 1.0f);
+          }
+        } else if (params.kind == FilterKind::AccentedEdges) {
+          const float e = std::min(1.0f, (edge[i * 3] + edge[i * 3 + 1] + edge[i * 3 + 2]) / 3.0f * scale);
+          const float push = (static_cast<float>(params.art[1]) - 25.0f) / 25.0f;
+          for (int c = 0; c < 3; ++c) {
+            filtered[c] = std::clamp(at(px.data(), x, y, c) + push * e, 0.0f, 1.0f);
+          }
+        } else if (params.kind == FilterKind::DarkStrokes || params.kind == FilterKind::Crosshatch) {
+          const int length = params.kind == FilterKind::DarkStrokes ? 3 : static_cast<int>(params.art[0]) / 2;
+          float down[3] = {0, 0, 0};
+          float up[3] = {0, 0, 0};
+          float streak = 0.0f;
+          for (int k = -length; k <= length; ++k) {
+            for (int c = 0; c < 3; ++c) {
+              down[c] += at(px.data(), x + k, y + k, c);
+              up[c] += at(px.data(), x + k, y - k, c);
+            }
+            streak += (unit_hash(73u, x - y, (x + y + k * 2) / 4, 0, 0u) +
+                       unit_hash(101u, x + y, (x - y + k * 2) / 4, 0, 0u)) *
+                      0.5f;
+          }
+          const float inv = 1.0f / static_cast<float>(2 * length + 1);
+          for (int c = 0; c < 3; ++c) {
+            down[c] *= inv;
+            up[c] *= inv;
+          }
+          if (params.kind == FilterKind::DarkStrokes) {
+            const float tone = 0.299f * down[0] + 0.587f * down[1] + 0.114f * down[2];
+            const bool dark = tone < static_cast<float>(params.art[0]) / 10.0f;
+            for (int c = 0; c < 3; ++c) {
+              const float v = dark ? down[c] : up[c];
+              filtered[c] = dark ? v * (1.0f - static_cast<float>(params.art[1]) / 10.0f * 0.8f)
+                                 : v + (1.0f - v) * static_cast<float>(params.art[2]) / 10.0f * 0.8f;
+            }
+          } else {
+            const float texture = (streak * inv - 0.5f) * static_cast<float>(params.art[1]) / 20.0f * 0.6f *
+                                  static_cast<float>(params.art[2]);
+            for (int c = 0; c < 3; ++c) {
+              filtered[c] = std::clamp((down[c] + up[c]) * 0.5f + texture, 0.0f, 1.0f);
+            }
+          }
+        } else if (params.kind == FilterKind::Spatter) {
+          const float cell = 1.0f + static_cast<float>(params.art[1]) * 0.6f;
+          const float reach = static_cast<float>(params.art[0]);
+          const float jx =
+              (unit_hash(79u, x, y, 0, 0u) * 0.6f + value_noise(83u, x / cell, y / cell) * 0.4f - 0.5f) * 2.0f;
+          const float jy =
+              (unit_hash(89u, x, y, 0, 0u) * 0.6f + value_noise(97u, x / cell, y / cell) * 0.4f - 0.5f) * 2.0f;
+          const int sx = x + static_cast<int>(std::lround(jx * reach));
+          const int sy = y + static_cast<int>(std::lround(jy * reach));
+          for (int c = 0; c < 3; ++c) {
+            filtered[c] = at(px.data(), sx, sy, c);
           }
         } else if (params.kind == FilterKind::DiffuseGlow) {
           const float lum =
