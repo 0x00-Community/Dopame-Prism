@@ -1038,16 +1038,25 @@ input {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #1f1f1f;
-  border: 1px solid #5a5a5a;
+  border: 1px solid transparent;
 }
 
 .layer-thumb canvas {
   max-width: 34px;
   max-height: 34px;
+  box-shadow: 0 0 0 1px #5a5a5a;
 }
 
-.layer-row.active .layer-thumb {
+.layer-thumb.type-thumb {
+  background: #1f1f1f;
+  border-color: #5a5a5a;
+}
+
+.layer-row.active .layer-thumb canvas {
+  box-shadow: 0 0 0 1px #c9c9c9;
+}
+
+.layer-row.active .layer-thumb.type-thumb {
   border-color: #c9c9c9;
 }
 
