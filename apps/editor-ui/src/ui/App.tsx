@@ -1,3 +1,4 @@
+import { restoreWorkspace } from '../core/workspaces.ts'
 import { loadUserShapes } from '../core/customShapes.ts'
 import { useEffect, useLayoutEffect, useRef, type ComponentType } from 'react'
 import * as actions from '../core/actions.ts'
@@ -30,6 +31,7 @@ async function boot(): Promise<void> {
   loadBrushTips()
   loadBrushPresets()
   store.set({ userShapes: loadUserShapes(), shortcuts: loadShortcutOverrides(), prefs: loadPrefs() })
+  restoreWorkspace()
   const forceCpu = new URLSearchParams(location.search).has('cpu')
   const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
   if (typeof engine === 'string') {

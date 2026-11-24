@@ -246,6 +246,8 @@ export interface AppState {
     | 'new'
     | 'about'
     | 'saveChanges'
+    | 'newWorkspace'
+    | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'
     | 'feather'
@@ -365,6 +367,7 @@ export interface AppState {
   readonly snapTo: SnapTargets
   readonly screenMode: ScreenMode
   readonly panelsHidden: boolean
+  readonly workspace: string
   readonly gridSpacing: number
   readonly gridSubdivisions: number
   readonly lockGuides: boolean
@@ -514,6 +517,7 @@ class Store {
     snapTo: { guides: true, grid: true, layers: true, bounds: true },
     screenMode: 'standard',
     panelsHidden: false,
+    workspace: 'Essentials',
     gridSpacing: 100,
     gridSubdivisions: 4,
     lockGuides: false,

@@ -9,6 +9,7 @@ import { store, type SnapTargets } from '../core/store.ts'
 import { CONVERTIBLE } from '../core/actions/text.ts'
 import { PANEL_ITEMS, panelItem, panelShown, togglePanel } from './panelCommands.ts'
 import { EXTRA_ITEMS, extraShown, setAllExtras, toggleExtra } from '../core/extras.ts'
+import { allWorkspaces, applyWorkspace, ESSENTIALS, userWorkspaces } from '../core/workspaces.ts'
 
 interface MenuItem {
   readonly label: string
@@ -699,7 +700,25 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Performance HUD', check: s.hud, run: () => store.set({ hud: !s.hud }) },
       ],
     ],
-    ['Window', PANEL_ITEMS.map((p) => ({ label: p.label, ...(p.keys ? { keys: p.keys } : {}), check: panelShown(s, p), run: () => store.set(togglePanel(s, p)) }))],
+    [
+      'Window',
+      [
+        {
+          label: 'Workspace',
+          items: [
+            ...allWorkspaces().map((w) => ({ label: w.name === ESSENTIALS ? 'Essentials (Default)' : w.name, check: s.workspace === w.name, run: () => applyWorkspace(w.name) })),
+            'separator' as const,
+            { label: `Reset ${s.workspace}`, run: () => applyWorkspace(s.workspace) },
+            { label: 'New Workspace…', run: () => store.set({ dialog: 'newWorkspace' }) },
+            { label: 'Delete Workspace…', run: () => store.set({ dialog: 'deleteWorkspace' }), disabled: userWorkspaces().length === 0 },
+            'separator' as const,
+            { label: 'Keyboard Shortcuts & Menus…', run: () => store.set({ dialog: 'keyboardShortcuts' }) },
+          ],
+        },
+        'separator',
+        ...PANEL_ITEMS.map((p) => ({ label: p.label, ...(p.keys ? { keys: p.keys } : {}), check: panelShown(s, p), run: () => store.set(togglePanel(s, p)) })),
+      ],
+    ],
     [
       PANEL_MENUS,
       [

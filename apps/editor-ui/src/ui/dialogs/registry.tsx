@@ -11,6 +11,7 @@ import { GradientEditorDialog } from './gradientEditor.tsx'
 import { ApplyImageDialog } from './applyImage.tsx'
 import { CalculationsDialog } from './calculations.tsx'
 import { SaveChangesDialog } from './saveChanges.tsx'
+import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
 import { ChannelOptionsDialog } from './channelOptions.tsx'
 import { DefringeDialog } from './defringe.tsx'
 import { FilterGalleryDialog } from './filters/gallery.tsx'
@@ -172,6 +173,8 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   applyImage: ApplyImageDialog,
   calculations: CalculationsDialog,
   saveChanges: SaveChangesDialog,
+  newWorkspace: NewWorkspaceDialog,
+  deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,
   hdrToning: HdrToningDialog,
   lensCorrection: LensCorrectionDialog,
