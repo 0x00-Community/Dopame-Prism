@@ -123,6 +123,7 @@ type Scrub = {
 }
 
 const ScrubContext = createContext<((s: Scrub | null) => void) | null>(null)
+const FieldLabel = createContext<string | undefined>(undefined)
 
 function scrubDrag(e: React.PointerEvent, s: Scrub, moved: { current: boolean }): void {
   const x0 = e.clientX
@@ -181,6 +182,7 @@ export interface NumberFieldProps {
   readonly autoFocus?: boolean
   readonly disabled?: boolean
   readonly title?: string
+  readonly label?: string
 }
 
 export function NumberField({
@@ -200,8 +202,10 @@ export function NumberField({
   autoFocus,
   disabled,
   title,
+  label,
 }: NumberFieldProps) {
   const register = useContext(ScrubContext)
+  const fieldLabel = useContext(FieldLabel)
   useEffect(() => {
     if (scrub && onCommit && !disabled) register?.({ value, min, max, step, onChange, onCommit })
   })
@@ -243,6 +247,7 @@ export function NumberField({
       autoFocus={autoFocus}
       disabled={disabled}
       title={title}
+      aria-label={label ?? fieldLabel}
       {...selectOnFocus}
       onFocus={(e) => {
         focused.current = latest.current
@@ -493,6 +498,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   }, [])
   return (
     <ScrubContext.Provider value={register}>
+      <FieldLabel.Provider value={label.replace(/:\s*$/, '')}>
       <div className="field">
         <span
           className={scrubbable ? 'field-label scrub' : 'field-label'}
@@ -507,6 +513,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
         </span>
         <span className="field-control">{children}</span>
       </div>
+      </FieldLabel.Provider>
     </ScrubContext.Provider>
   )
 }
