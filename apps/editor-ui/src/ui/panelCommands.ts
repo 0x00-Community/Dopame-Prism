@@ -33,6 +33,7 @@ export const PANEL_ITEMS: readonly PanelItem[] = [
   { label: 'Paths', panel: 'layers', tab: 'layers', index: 2 },
   { label: 'Properties', panel: 'properties', tab: 'properties', index: 0 },
   { label: 'Swatches', panel: 'color', tab: 'color', index: 1 },
+  { label: 'Tool Presets', panel: 'toolPresets', tab: 'toolPresets', index: 0 },
 ]
 
 export function panelItem(label: string): PanelItem {

@@ -9,6 +9,7 @@ import { Popover } from '../popover.tsx'
 import { allShapes } from '../../core/customShapes.ts'
 import { ShapeGrid, ShapeIcon } from '../shapeGrid.tsx'
 import { BrushPicker } from './BrushPicker.tsx'
+import { ToolPresetPicker } from '../ToolPresets.tsx'
 import { RulerOptions } from './RulerOptions.tsx'
 import { GradientPicker } from './GradientPicker.tsx'
 import { SelectionModes } from './SelectionModes.tsx'
@@ -352,17 +353,7 @@ export function OptionsBar() {
         {def ? <Icon name={def.icon} size={16} /> : null}
         <Icon name="chevronDown" size={10} />
       </span>
-      {chip ? (
-        <PopupMenu
-          items={[
-            { label: 'Reset Tool', run: () => resetToolSettings(tool) },
-            { label: 'Reset All Tools', run: () => resetToolSettings(null) },
-          ]}
-          x={chip.x}
-          y={chip.y}
-          close={() => setChip(null)}
-        />
-      ) : null}
+      {chip ? <ToolPresetPicker anchor={chip} onClose={() => setChip(null)} /> : null}
       <span className="options-divider" />
       {tool === 'blur' || tool === 'sharpen' || tool === 'smudge' ? (
         <>

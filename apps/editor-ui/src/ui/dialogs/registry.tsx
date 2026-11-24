@@ -19,6 +19,7 @@ import { PurgeDialog } from './purge.tsx'
 import { StatisticsDialog } from './statistics.tsx'
 import { ColorTableDialog, IndexedColorDialog } from './indexedColor.tsx'
 import { BitmapDialog } from './bitmap.tsx'
+import { NewToolPresetDialog } from '../ToolPresets.tsx'
 import { DuotoneDialog } from './duotone.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
 import { ChannelOptionsDialog } from './channelOptions.tsx'
@@ -193,6 +194,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   colorTable: ColorTableDialog,
   duotone: DuotoneDialog,
   bitmap: BitmapDialog,
+  newToolPreset: NewToolPresetDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,

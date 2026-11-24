@@ -189,6 +189,9 @@ export interface AppState {
   readonly activeDoc: string | null
   readonly tool: ToolId
   readonly fg: Rgb
+  readonly toolPresetsVersion: number
+  readonly activeToolPreset: string | null
+  readonly toolPresetsCurrentOnly: boolean
   readonly penSeen: boolean
   readonly userBrushes: readonly BrushPreset[]
   readonly userShapes: readonly CustomShape[]
@@ -258,6 +261,7 @@ export interface AppState {
     | 'colorTable'
     | 'duotone'
     | 'bitmap'
+    | 'newToolPreset'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'
@@ -452,6 +456,7 @@ export interface AppState {
     readonly brush: boolean
     readonly comps: boolean
     readonly notes: boolean
+    readonly toolPresets: boolean
     readonly measure: boolean
   }
   readonly tabs: Readonly<Record<string, number>>
@@ -474,6 +479,9 @@ class Store {
     toolbarExtras: loadExtras(),
     tool: 'brush',
     fg: [0, 0, 0],
+    toolPresetsVersion: 0,
+    activeToolPreset: null,
+    toolPresetsCurrentOnly: true,
     penSeen: false,
     userBrushes: [],
     userShapes: [],
@@ -583,7 +591,7 @@ class Store {
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
-    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false, measure: false },
+    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false, measure: false, toolPresets: false },
     tabs: {},
     macros: [],
     macroSelection: null,
@@ -632,7 +640,7 @@ const TOOL_KEYS = [
   'cropDelete',
 ] as const
 
-type ToolKey = (typeof TOOL_KEYS)[number]
+export type ToolKey = (typeof TOOL_KEYS)[number]
 
 export const TOOL_DEFAULTS: Readonly<Pick<AppState, ToolKey>> = Object.fromEntries(TOOL_KEYS.map((k) => [k, store.state[k]])) as Pick<AppState, ToolKey>
 
@@ -656,8 +664,12 @@ const TOOL_GROUPS: Readonly<Record<string, readonly ToolKey[]>> = {
   crop: ['cropRatio', 'cropDelete'],
 }
 
+export function toolSettingKeys(tool: string): readonly ToolKey[] {
+  return TOOL_GROUPS[tool] ?? (/marquee|lasso|polygon|ellipse/i.test(tool) ? ['select'] : ['brush'])
+}
+
 export function resetToolSettings(tool: string | null): void {
-  const keys = tool === null ? TOOL_KEYS : (TOOL_GROUPS[tool] ?? (/marquee|lasso|polygon|ellipse/i.test(tool) ? ['select'] : ['brush']))
+  const keys = tool === null ? TOOL_KEYS : toolSettingKeys(tool)
   store.set(Object.fromEntries(keys.map((k) => [k, TOOL_DEFAULTS[k]])) as Partial<AppState>)
 }
 
