@@ -384,6 +384,12 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   if (psd.color_mode == 1) {
     report.preserved("Grayscale mode");
   }
+  if (psd.color_mode == 0) {
+    report.preserved("Bitmap mode");
+  }
+  if (psd.color_mode == 2) {
+    report.preserved("Indexed Color mode (" + std::to_string(psd.palette.size()) + " colors)");
+  }
   auto new_layer = [&](const std::string &name) {
     Layer layer;
     layer.id = "L" + std::to_string(++next_layer_id);
@@ -620,10 +626,61 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   return report.json();
 }
 
+namespace {
+
+bool flat_pixel_image(const DocState &state) {
+  if (state.layers.size() != 1) {
+    return false;
+  }
+  const Layer &l = state.layers.front();
+  return !l.group && !l.adjust && !l.text && !l.shape && !l.fill_layer && !l.smart && !l.mask && !l.vmask && !l.style &&
+         l.visible && l.opacity >= 1.0 && l.blend == BlendMode::Normal;
+}
+
+}
+
 Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visible, const PsdSink &sink,
                 ThreadPool &pool) {
   Report report;
   const IRect canvas{0, 0, state.width, state.height};
+  const bool indexed = !state.palette.empty() && state.depth == 8 && flat_pixel_image(state);
+  if (state.bitmap || indexed) {
+    std::vector<PsdResource> resources;
+    if (state.profile && indexed) {
+      resources.push_back({1039, "", state.profile->icc});
+    }
+    if (!state.guides.h.empty() || !state.guides.v.empty()) {
+      resources.push_back({1032, "", guide_records(state.guides)});
+    }
+    for (std::size_t i = 0; i < state.paths.size() && i < 998; ++i) {
+      const PathItem &p = state.paths[i];
+      resources.push_back(
+          {static_cast<std::uint16_t>(2000 + i), p.name, path_records(p.subpaths, state.width, state.height)});
+    }
+    std::vector<std::array<std::uint8_t, 3>> palette(state.palette.begin(), state.palette.end());
+    const int w = state.width;
+    write_psd_flat(
+        state.width, state.height, state.bitmap ? 0 : 2, palette,
+        [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
+          composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
+        },
+        sink, pool, resources);
+    report.preserved(state.bitmap ? std::string("Bitmap mode (1 bit per pixel)")
+                                  : "Indexed Color mode (" + std::to_string(palette.size()) + " colors)");
+    if (state.layers.size() > 1) {
+      report.degraded("Bitmap images have no layers: the image was saved flattened");
+    }
+    if (!state.channels.empty()) {
+      report.lost("alpha channels (" + std::string(state.bitmap ? "Bitmap" : "Indexed Color") + " files have none)");
+    }
+    return report.json();
+  }
+  if (!state.palette.empty()) {
+    report.degraded("Indexed Color saved as RGB because the document has layers, masks or effects");
+  }
+  if (!state.duotone.empty()) {
+    report.lost("duotone inks (saved as Grayscale)");
+  }
   std::vector<PsdOutLayer> out;
   int masks = 0;
   std::map<std::size_t, int> dividers;

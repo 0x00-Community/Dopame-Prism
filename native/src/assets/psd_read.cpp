@@ -433,6 +433,10 @@ void parse_resources(Reader &r, PsdDocument &doc) {
         }
         unicode.push_back(std::move(s));
       }
+    } else if (id == 1046 && size >= 2) {
+      doc.palette_count = r.u16();
+    } else if (id == 1047 && size >= 2) {
+      doc.transparent_index = r.u16();
     } else if (id == 1039) {
       doc.icc.assign(r.at(start), r.at(start) + size);
     } else if (id == 1032) {
@@ -553,6 +557,56 @@ void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool, b
   }
 }
 
+void parse_flat(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool) {
+  const int mode = doc.color_mode;
+  const int w = doc.width;
+  const int h = doc.height;
+  const int row_bytes = (w + 7) / 8;
+  doc.layers.clear();
+  doc.has_layer_section = false;
+  doc.alpha_names.clear();
+  if (mode == 0) {
+    doc.width = row_bytes;
+    doc.depth = 8;
+  }
+  doc.color_mode = 1;
+  parse_merged(r, channels, doc, pool, true);
+  doc.color_mode = mode;
+  doc.width = w;
+  doc.depth = mode == 0 ? 1 : 8;
+  doc.alpha_planes.clear();
+  doc.alpha_names.clear();
+  std::vector<std::uint8_t> src = std::move(doc.merged);
+  doc.merged.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4, 255);
+  if (mode == 0) {
+    pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
+      const std::uint8_t *in = src.data() + y * static_cast<std::size_t>(row_bytes) * 4;
+      std::uint8_t *o = doc.merged.data() + y * static_cast<std::size_t>(w) * 4;
+      for (int x = 0; x < w; ++x) {
+        const bool black = (in[static_cast<std::size_t>(x / 8) * 4] >> (7 - x % 8)) & 1;
+        const std::uint8_t v = black ? 0 : 255;
+        o[static_cast<std::size_t>(x) * 4] = v;
+        o[static_cast<std::size_t>(x) * 4 + 1] = v;
+        o[static_cast<std::size_t>(x) * 4 + 2] = v;
+      }
+    });
+    return;
+  }
+  const int count = doc.palette_count > 0 && doc.palette_count <= 256 ? doc.palette_count : 256;
+  doc.palette.resize(static_cast<std::size_t>(count));
+  pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t y) {
+    for (int x = 0; x < w; ++x) {
+      const std::size_t i = (y * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
+      const int index = std::min(static_cast<int>(src[i]), count - 1);
+      const std::array<std::uint8_t, 3> &c = doc.palette[static_cast<std::size_t>(index)];
+      doc.merged[i] = c[0];
+      doc.merged[i + 1] = c[1];
+      doc.merged[i + 2] = c[2];
+      doc.merged[i + 3] = index == doc.transparent_index ? 0 : 255;
+    }
+  });
+}
+
 }
 
 bool psd_signature(const std::uint8_t *data, std::size_t size) {
@@ -628,17 +682,35 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
     if (out.width <= 0 || out.height <= 0 || out.width > kMaxPsdSide || out.height > kMaxPsdSide) {
       throw PsdError("PSD has invalid dimensions");
     }
-    if (out.depth != 8 && out.depth != 16) {
+    if (out.color_mode == 0 && out.depth != 1) {
+      throw PsdError("a Bitmap PSD must be 1 bit per pixel");
+    }
+    if (out.color_mode == 2 && out.depth != 8) {
+      throw PsdError("an Indexed Color PSD must be 8 bits per pixel");
+    }
+    if (out.color_mode != 0 && out.depth != 8 && out.depth != 16) {
       throw PsdError("PSD bit depth " + std::to_string(out.depth) + " is not supported (8 and 16 are)");
     }
-    if (out.color_mode != 3 && out.color_mode != 1) {
+    if (out.color_mode > 3) {
       static const char *const kModes[] = {"Bitmap", "Grayscale", "Indexed",      "RGB",     "CMYK",
                                            "",       "",          "Multichannel", "Duotone", "Lab"};
       const std::string name = out.color_mode >= 0 && out.color_mode < 10 ? kModes[out.color_mode] : "";
       throw PsdError("PSD color mode " + (name.empty() ? std::to_string(out.color_mode) : name) +
-                     " is not supported (RGB and Grayscale are)");
+                     " is not supported (RGB, Grayscale, Indexed Color and Bitmap are)");
     }
-    r.skip(r.u32());
+    const std::uint32_t mode_data = r.u32();
+    if (out.color_mode == 2) {
+      if (mode_data < 768) {
+        throw PsdError("an Indexed Color PSD has no color table");
+      }
+      r.need(768);
+      const std::uint8_t *table = r.at(r.pos());
+      out.palette.resize(256);
+      for (std::size_t i = 0; i < 256; ++i) {
+        out.palette[i] = {table[i], table[256 + i], table[512 + i]};
+      }
+    }
+    r.skip(mode_data);
     parse_resources(r, out);
     const std::uint64_t lm_len = r.length(wide);
     const std::size_t lm_end = r.pos() + static_cast<std::size_t>(lm_len);
@@ -681,7 +753,9 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
       }
       r.seek(lm_end);
     }
-    if (out.layers.empty() || !out.alpha_names.empty()) {
+    if (out.color_mode == 0 || out.color_mode == 2) {
+      parse_flat(r, channels, out, pool);
+    } else if (out.layers.empty() || !out.alpha_names.empty()) {
       parse_merged(r, channels, out, pool, out.layers.empty());
     }
     return true;

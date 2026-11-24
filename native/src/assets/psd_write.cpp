@@ -144,6 +144,121 @@ void emit(const Plane &plane, int lanes, const PlaneRows &read, Writer &out, Thr
 
 const char *pad_key(const std::string &key) { return key.size() == 4 ? key.c_str() : "norm"; }
 
+std::uint64_t resources_length(const std::vector<PsdResource> &blocks) {
+  std::uint64_t len = 0;
+  for (const PsdResource &b : blocks) {
+    const std::size_t name = utf8_to_mac_roman(b.name).substr(0, 255).size();
+    len += 4 + 2 + name + 1 + ((name + 1) % 2) + 4 + b.data.size() + (b.data.size() % 2);
+  }
+  return len;
+}
+
+void write_resources(Writer &out, const std::vector<PsdResource> &blocks) {
+  for (const PsdResource &b : blocks) {
+    const std::string name = utf8_to_mac_roman(b.name).substr(0, 255);
+    out.key("8BIM");
+    out.u16(b.id);
+    out.u8(static_cast<std::uint8_t>(name.size()));
+    out.bytes(name.data(), name.size());
+    if ((name.size() + 1) % 2 != 0) {
+      out.u8(0);
+    }
+    out.u32(static_cast<std::uint32_t>(b.data.size()));
+    out.bytes(b.data.data(), b.data.size());
+    if (b.data.size() % 2 != 0) {
+      out.u8(0);
+    }
+  }
+}
+
+std::uint8_t palette_index(const std::vector<std::array<std::uint8_t, 3>> &palette, const std::uint8_t *p) {
+  int best = 0;
+  int dist = 1 << 30;
+  for (std::size_t i = 0; i < palette.size(); ++i) {
+    const int dr = p[0] - palette[i][0];
+    const int dg = p[1] - palette[i][1];
+    const int db = p[2] - palette[i][2];
+    const int d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+    if (d < dist) {
+      dist = d;
+      best = static_cast<int>(i);
+      if (d == 0) {
+        break;
+      }
+    }
+  }
+  return static_cast<std::uint8_t>(best);
+}
+
+}
+
+void write_psd_flat(int width, int height, int mode, const std::vector<std::array<std::uint8_t, 3>> &palette,
+                    const PsdRows &rgba, const PsdSink &sink, ThreadPool &pool,
+                    const std::vector<PsdResource> &resources) {
+  if (mode != 0 && mode != 2) {
+    fail(StatusCode::InternalError, "flat PSD export is for Bitmap and Indexed Color only");
+  }
+  if (mode == 2 && (palette.empty() || palette.size() > 256)) {
+    fail(StatusCode::InternalError, "an Indexed Color PSD needs 1 to 256 colors");
+  }
+  std::vector<PsdResource> blocks = resources;
+  if (mode == 2) {
+    const std::uint16_t n = static_cast<std::uint16_t>(palette.size());
+    blocks.push_back({1046, "", {static_cast<std::uint8_t>(n >> 8), static_cast<std::uint8_t>(n & 0xFF)}});
+  }
+  Writer out(sink);
+  out.key("8BPS");
+  out.u16(1);
+  const std::uint8_t reserved[6] = {0, 0, 0, 0, 0, 0};
+  out.bytes(reserved, 6);
+  out.u16(1);
+  out.u32(static_cast<std::uint32_t>(height));
+  out.u32(static_cast<std::uint32_t>(width));
+  out.u16(mode == 0 ? 1 : 8);
+  out.u16(static_cast<std::uint16_t>(mode));
+  if (mode == 2) {
+    out.u32(768);
+    std::uint8_t table[768] = {};
+    for (std::size_t i = 0; i < palette.size(); ++i) {
+      table[i] = palette[i][0];
+      table[256 + i] = palette[i][1];
+      table[512 + i] = palette[i][2];
+    }
+    out.bytes(table, sizeof table);
+  } else {
+    out.u32(0);
+  }
+  out.u32(static_cast<std::uint32_t>(resources_length(blocks)));
+  write_resources(out, blocks);
+  out.u32(0);
+  out.u16(0);
+  const std::size_t row_bytes = mode == 0 ? static_cast<std::size_t>((width + 7) / 8) : static_cast<std::size_t>(width);
+  scan_rows(IRect{0, 0, width, height}, 4, rgba, pool, [&](int, int rows, const std::uint8_t *band, std::size_t stride) {
+    std::vector<std::uint8_t> packed(row_bytes * static_cast<std::size_t>(rows), 0);
+    pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
+      const std::uint8_t *src = band + r * stride;
+      std::uint8_t *dst = packed.data() + r * row_bytes;
+      std::uint32_t last_key = 0xFFFFFFFFu;
+      std::uint8_t last_index = 0;
+      for (int x = 0; x < width; ++x) {
+        const std::uint8_t *p = src + static_cast<std::size_t>(x) * 4;
+        if (mode == 0) {
+          const unsigned gray = p[3] == 0 ? 255u : (30u * p[0] + 59u * p[1] + 11u * p[2] + 50u) / 100u;
+          if (gray < 128u) {
+            dst[x / 8] = static_cast<std::uint8_t>(dst[x / 8] | (0x80u >> (x % 8)));
+          }
+          continue;
+        }
+        const std::uint32_t key = (static_cast<std::uint32_t>(p[0]) << 16) | (static_cast<std::uint32_t>(p[1]) << 8) | p[2];
+        if (key != last_key) {
+          last_key = key;
+          last_index = palette_index(palette, p);
+        }
+        dst[x] = last_index;
+      }
+    });
+    out.bytes(packed.data(), packed.size());
+  });
 }
 
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
@@ -343,11 +458,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     blocks.push_back(std::move(unicode));
     blocks.push_back(std::move(ids));
   }
-  std::uint64_t resource_len = 0;
-  for (const PsdResource &b : blocks) {
-    const std::size_t name = utf8_to_mac_roman(b.name).substr(0, 255).size();
-    resource_len += 4 + 2 + name + 1 + ((name + 1) % 2) + 4 + b.data.size() + (b.data.size() % 2);
-  }
+  const std::uint64_t resource_len = resources_length(blocks);
   if (info + 4 + 4 > 0xffffffffull) {
     fail(StatusCode::Unsupported, "PSD layer data exceeds 4 GiB; PSB export is not supported");
   }
@@ -363,21 +474,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
   out.u16(gray ? 1 : 3);
   out.u32(0);
   out.u32(static_cast<std::uint32_t>(resource_len));
-  for (const PsdResource &b : blocks) {
-    const std::string name = utf8_to_mac_roman(b.name).substr(0, 255);
-    out.key("8BIM");
-    out.u16(b.id);
-    out.u8(static_cast<std::uint8_t>(name.size()));
-    out.bytes(name.data(), name.size());
-    if ((name.size() + 1) % 2 != 0) {
-      out.u8(0);
-    }
-    out.u32(static_cast<std::uint32_t>(b.data.size()));
-    out.bytes(b.data.data(), b.data.size());
-    if (b.data.size() % 2 != 0) {
-      out.u8(0);
-    }
-  }
+  write_resources(out, blocks);
   out.u32(static_cast<std::uint32_t>(4 + info + 4));
   out.u32(static_cast<std::uint32_t>(info));
   out.u16(static_cast<std::uint16_t>(-static_cast<int>(layers.size())));

@@ -256,7 +256,12 @@ Reply Kernel::open_asset(const Json &payload) {
     if (psd.depth == 16) {
       complete_low_planes(doc->state);
     }
-    doc->state.gray = psd.color_mode == 1;
+    doc->state.gray = psd.color_mode == 1 || psd.color_mode == 0;
+    doc->state.bitmap = psd.color_mode == 0;
+    if (psd.color_mode == 2) {
+      doc->state.palette.assign(psd.palette.begin(), psd.palette.end());
+      doc->state.palette_lut = palette_lut(doc->state.palette, pool_);
+    }
     Json profile_report = adopt_profile(doc->state, psd.icc, policy, pool_);
     Document &ref = install_document(std::move(doc), "open_asset");
     Json result = snapshot_json(ref);

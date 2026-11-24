@@ -2,6 +2,7 @@
 
 #include "editor/geometry.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -71,6 +72,9 @@ struct PsdDocument {
   std::vector<PsdResource> paths;
   std::vector<std::uint8_t> icc;
   std::vector<std::uint8_t> guides;
+  std::vector<std::array<std::uint8_t, 3>> palette;
+  int palette_count = 0;
+  int transparent_index = -1;
 };
 
 std::vector<std::uint8_t> psd_icc(const std::uint8_t *data, std::size_t size);
@@ -103,6 +107,10 @@ struct PsdOutChannel {
   std::string name;
   PsdRows rows;
 };
+
+void write_psd_flat(int width, int height, int mode, const std::vector<std::array<std::uint8_t, 3>> &palette,
+                    const PsdRows &rgba, const PsdSink &sink, ThreadPool &pool,
+                    const std::vector<PsdResource> &resources = {});
 
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
                const PsdSink &sink, ThreadPool &pool, const std::vector<PsdOutChannel> &channels = {},

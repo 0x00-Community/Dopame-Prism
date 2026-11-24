@@ -558,3 +558,65 @@ TEST(psd_grayscale_documents_export_and_open_as_grayscale) {
   const std::uint8_t *p = l.raster.pixel(3, 2);
   CHECK(p[0] >= 94 && p[0] <= 96 && p[0] == p[1] && p[1] == p[2]);
 }
+
+TEST(psd_indexed_documents_round_trip_through_a_color_table) {
+  Env env;
+  Json made = env.create(9, 5);
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {200, 40, 100, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 4}, {"h", 5}}}}}};
+  REQUIRE(env.commit(doc, 0, {fill}).ok());
+  REQUIRE(env.commit(doc, 1, {{{"op", "image.mode"}, {"target_id", ""}, {"args", {{"color", "indexed"}, {"palette", "exact"}, {"colors", 16}}}}}).ok());
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  CHECK(mentions(exported.result()["export_report"]["preserved"], "Indexed Color mode (2 colors)"));
+  Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  REQUIRE(out.size() > 26 + 4 + 768);
+  CHECK_EQ((out[12] << 8) | out[13], 1);
+  CHECK_EQ((out[22] << 8) | out[23], 8);
+  CHECK_EQ((out[24] << 8) | out[25], 2);
+  CHECK_EQ((out[26] << 24) | (out[27] << 16) | (out[28] << 8) | out[29], 768);
+  Call again = env.call("document.open", {{"asset_id", upload(env, out)}});
+  REQUIRE(again.ok());
+  CHECK_EQ(again.result()["color_mode"].get<std::string>(), std::string("indexed"));
+  CHECK_EQ(again.result()["palette"].size(), static_cast<std::size_t>(2));
+  CHECK(mentions(again.result()["import_report"]["preserved"], "Indexed Color mode (2 colors)"));
+  const std::string doc2 = again.result()["document_id"];
+  const Layer &l = env.kernel.document(doc2)->state.layers[0];
+  CHECK_EQ(+l.raster.pixel(1, 2)[0], 200);
+  CHECK_EQ(+l.raster.pixel(1, 2)[1], 40);
+  CHECK_EQ(+l.raster.pixel(1, 2)[2], 100);
+  CHECK_EQ(+l.raster.pixel(7, 2)[0], 255);
+}
+
+TEST(psd_bitmap_documents_round_trip_as_one_bit_pixels) {
+  Env env;
+  Json made = env.create(11, 3);
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {0, 0, 0, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 9}, {"h", 1}}}}}};
+  REQUIRE(env.commit(doc, 0, {fill}).ok());
+  REQUIRE(env.commit(doc, 1, {{{"op", "image.mode"}, {"target_id", ""}, {"args", {{"color", "gray"}}}}}).ok());
+  REQUIRE(env.commit(doc, 2, {{{"op", "image.mode"}, {"target_id", ""}, {"args", {{"color", "bitmap"}, {"method", "threshold"}}}}}).ok());
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  CHECK_EQ((out[22] << 8) | out[23], 1);
+  CHECK_EQ((out[24] << 8) | out[25], 0);
+  const std::size_t tail = out.size() - 2 * 3;
+  CHECK_EQ(+out[tail], 0xFF);
+  CHECK_EQ(+out[tail + 1], 0x80);
+  CHECK_EQ(+out[tail + 2], 0x00);
+  Call again = env.call("document.open", {{"asset_id", upload(env, out)}});
+  REQUIRE(again.ok());
+  CHECK_EQ(again.result()["color_mode"].get<std::string>(), std::string("bitmap"));
+  const std::string doc2 = again.result()["document_id"];
+  const Layer &l = env.kernel.document(doc2)->state.layers[0];
+  CHECK_EQ(+l.raster.pixel(8, 0)[0], 0);
+  CHECK_EQ(+l.raster.pixel(9, 0)[0], 255);
+  CHECK_EQ(+l.raster.pixel(0, 1)[0], 255);
+}
