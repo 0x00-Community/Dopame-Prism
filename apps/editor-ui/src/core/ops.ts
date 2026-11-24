@@ -236,6 +236,10 @@ export interface OpArgs {
     | { readonly kind: 'photocopy'; readonly detail: number; readonly darkness: number }
     | { readonly kind: 'grain'; readonly intensity: number; readonly contrast: number }
     | { readonly kind: 'glass'; readonly distortion: number; readonly smoothness: number; readonly scaling: number }
+    | { readonly kind: 'film_grain'; readonly grain: number; readonly highlight_area: number; readonly intensity: number }
+    | { readonly kind: 'dry_brush'; readonly brush_size: number; readonly brush_detail: number; readonly texture: number }
+    | { readonly kind: 'plastic_wrap'; readonly highlight_strength: number; readonly detail: number; readonly smoothness: number }
+    | { readonly kind: 'watercolor'; readonly brush_detail: number; readonly shadow_intensity: number; readonly texture: number }
     | ({ readonly kind: 'stamp'; readonly light_dark_balance: number; readonly smoothness: number } & SketchColors)
     | ({ readonly kind: 'torn_edges'; readonly image_balance: number; readonly smoothness: number; readonly contrast: number } & SketchColors)
     | ({ readonly kind: 'reticulation'; readonly density: number; readonly foreground_level: number; readonly background_level: number } & SketchColors)

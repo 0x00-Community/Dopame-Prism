@@ -411,8 +411,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
                   "color_halftone, oil_paint, hdr_toning, lens_correction, cutout, poster_edges, glowing_edges, "
                   "photocopy, grain, ink_outlines, radial_blur, facet, fragment, mezzotint, smart_blur, glass, "
-                  "ocean_ripple, diffuse_glow, color_lookup, stamp, torn_edges, reticulation or note_paper") !=
-        std::string::npos);
+                  "ocean_ripple, diffuse_glow, color_lookup, stamp, torn_edges, reticulation, note_paper, "
+                  "film_grain, dry_brush, plastic_wrap or watercolor") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1251,4 +1251,44 @@ TEST(filter_gallery_sketch_uses_foreground_and_background) {
   CHECK((rgb(paper, 4, 20) == std::array<int, 3>{200, 0, 0}));
   CHECK((rgb(paper, 43, 20) == std::array<int, 3>{0, 0, 200}));
   CHECK(rgb(paper, s / 2, 20) != rgb(paper, s / 2 + 6, 20));
+}
+
+TEST(filter_gallery_artistic_film_grain_dry_brush_plastic_wrap_watercolor) {
+  const int s = 50;
+  Bytes split(static_cast<std::size_t>(s) * s * 4);
+  for (std::size_t i = 0; i < split.size(); i += 4) {
+    const int x = static_cast<int>((i / 4) % s);
+    const int y = static_cast<int>((i / 4) / s);
+    split[i] = static_cast<std::uint8_t>(x < s / 2 ? 40 + y : 200);
+    split[i + 1] = static_cast<std::uint8_t>(x < s / 2 ? 90 : 150 + y);
+    split[i + 2] = static_cast<std::uint8_t>(x < s / 2 ? 140 : 60);
+    split[i + 3] = 255;
+  }
+  auto run = [&](FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, split);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y, int c) { return +px[(static_cast<std::size_t>(y) * s + x) * 4 + c]; };
+  CHECK(run(FilterKind::FilmGrain, {0, 0, 10}) == split);
+  const Bytes grain = run(FilterKind::FilmGrain, {20, 0, 10});
+  std::set<int> values;
+  for (int x = 0; x < 20; ++x) {
+    values.insert(at(grain, x, 10, 0));
+  }
+  CHECK(values.size() > 5);
+  const Bytes dry = run(FilterKind::DryBrush, {2, 0, 1});
+  std::set<int> levels;
+  for (std::size_t i = 0; i < dry.size(); i += 4) {
+    levels.insert(dry[i]);
+  }
+  CHECK(levels.size() <= 4);
+  const Bytes wrap = run(FilterKind::PlasticWrap, {20, 15, 2});
+  CHECK(at(wrap, s / 2, 20, 0) > at(split, s / 2, 20, 0) + 20);
+  CHECK(std::abs(at(wrap, 6, 20, 2) - at(split, 6, 20, 2)) <= 2);
+  const Bytes water = run(FilterKind::Watercolor, {9, 10, 1});
+  CHECK(at(water, s / 2 - 1, 20, 2) < at(water, 6, 20, 2) - 20);
 }

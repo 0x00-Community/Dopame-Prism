@@ -81,6 +81,10 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
     ...sketchColors(f),
   }),
   note_paper: (f) => ({ kind: 'note_paper', image_balance: f.art?.[0] ?? 25, graininess: f.art?.[1] ?? 10, relief: f.art?.[2] ?? 11, ...sketchColors(f) }),
+  film_grain: (f) => ({ kind: 'film_grain', grain: f.art?.[0] ?? 4, highlight_area: f.art?.[1] ?? 0, intensity: f.art?.[2] ?? 10 }),
+  dry_brush: (f) => ({ kind: 'dry_brush', brush_size: f.art?.[0] ?? 2, brush_detail: f.art?.[1] ?? 8, texture: f.art?.[2] ?? 1 }),
+  plastic_wrap: (f) => ({ kind: 'plastic_wrap', highlight_strength: f.art?.[0] ?? 15, detail: f.art?.[1] ?? 9, smoothness: f.art?.[2] ?? 7 }),
+  watercolor: (f) => ({ kind: 'watercolor', brush_detail: f.art?.[0] ?? 9, shadow_intensity: f.art?.[1] ?? 1, texture: f.art?.[2] ?? 1 }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
   smart_blur: (f) => {
     const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }

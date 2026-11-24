@@ -19,6 +19,10 @@ type Effect =
   | 'torn_edges'
   | 'reticulation'
   | 'note_paper'
+  | 'film_grain'
+  | 'dry_brush'
+  | 'plastic_wrap'
+  | 'watercolor'
 
 interface EffectDef {
   readonly id: Effect
@@ -41,6 +45,39 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [4, 4, 2],
   },
   {
+    id: 'dry_brush',
+    label: 'Dry Brush',
+    category: 'Artistic',
+    rows: [
+      { label: 'Brush Size', min: 0, max: 10 },
+      { label: 'Brush Detail', min: 0, max: 10 },
+      { label: 'Texture', min: 1, max: 3 },
+    ],
+    defaults: [2, 8, 1],
+  },
+  {
+    id: 'film_grain',
+    label: 'Film Grain',
+    category: 'Artistic',
+    rows: [
+      { label: 'Grain', min: 0, max: 20 },
+      { label: 'Highlight Area', min: 0, max: 20 },
+      { label: 'Intensity', min: 0, max: 10 },
+    ],
+    defaults: [4, 0, 10],
+  },
+  {
+    id: 'plastic_wrap',
+    label: 'Plastic Wrap',
+    category: 'Artistic',
+    rows: [
+      { label: 'Highlight Strength', min: 0, max: 20 },
+      { label: 'Detail', min: 1, max: 15 },
+      { label: 'Smoothness', min: 1, max: 15 },
+    ],
+    defaults: [15, 9, 7],
+  },
+  {
     id: 'poster_edges',
     label: 'Poster Edges',
     category: 'Artistic',
@@ -50,6 +87,17 @@ const EFFECTS: readonly EffectDef[] = [
       { label: 'Posterization', min: 0, max: 6 },
     ],
     defaults: [2, 1, 2],
+  },
+  {
+    id: 'watercolor',
+    label: 'Watercolor',
+    category: 'Artistic',
+    rows: [
+      { label: 'Brush Detail', min: 1, max: 14 },
+      { label: 'Shadow Intensity', min: 0, max: 10 },
+      { label: 'Texture', min: 1, max: 3 },
+    ],
+    defaults: [9, 1, 1],
   },
   {
     id: 'ink_outlines',
@@ -187,6 +235,10 @@ export function FilterGalleryDialog() {
     torn_edges: [25, 11, 17],
     reticulation: [12, 40, 5],
     note_paper: [25, 10, 11],
+    film_grain: [4, 0, 10],
+    dry_brush: [2, 8, 1],
+    plastic_wrap: [15, 9, 7],
+    watercolor: [9, 1, 1],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
