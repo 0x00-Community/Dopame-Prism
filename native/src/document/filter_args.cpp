@@ -36,7 +36,9 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   }
   if (p.kind == FilterKind::Cutout || p.kind == FilterKind::PosterEdges || p.kind == FilterKind::GlowingEdges ||
       p.kind == FilterKind::Photocopy || p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines ||
-      p.kind == FilterKind::Glass || p.kind == FilterKind::OceanRipple || p.kind == FilterKind::DiffuseGlow) {
+      p.kind == FilterKind::Glass || p.kind == FilterKind::OceanRipple || p.kind == FilterKind::DiffuseGlow ||
+      p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges || p.kind == FilterKind::Reticulation ||
+      p.kind == FilterKind::NotePaper) {
     struct Spec {
       FilterKind kind;
       const char *keys[3];
@@ -54,6 +56,14 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
         {FilterKind::Glass, {"distortion", "smoothness", "scaling"}, {0, 1, 50}, {20, 15, 200}, {5, 3, 100}},
         {FilterKind::OceanRipple, {"ripple_size", "ripple_magnitude", "unused"}, {1, 0, 0}, {15, 20, 0}, {9, 9, 0}},
         {FilterKind::DiffuseGlow, {"graininess", "glow_amount", "clear_amount"}, {0, 0, 0}, {10, 20, 20}, {6, 10, 15}},
+        {FilterKind::Stamp, {"light_dark_balance", "smoothness", "unused"}, {0, 1, 0}, {50, 50, 0}, {25, 5, 0}},
+        {FilterKind::TornEdges, {"image_balance", "smoothness", "contrast"}, {0, 1, 1}, {50, 15, 25}, {25, 11, 17}},
+        {FilterKind::Reticulation,
+         {"density", "foreground_level", "background_level"},
+         {0, 0, 0},
+         {50, 50, 50},
+         {12, 40, 5}},
+        {FilterKind::NotePaper, {"image_balance", "graininess", "relief"}, {0, 0, 0}, {50, 20, 25}, {25, 10, 11}},
     };
     for (const Spec &spec : kSpecs) {
       if (spec.kind != p.kind) {
@@ -64,9 +74,15 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
             has_field(args, spec.keys[i]) ? get_number_in(args, spec.keys[i], spec.lo[i], spec.hi[i]) : spec.def[i];
       }
     }
-    if (p.kind == FilterKind::DiffuseGlow && has_field(args, "background")) {
+    const bool sketch = p.kind == FilterKind::Stamp || p.kind == FilterKind::TornEdges ||
+                        p.kind == FilterKind::Reticulation || p.kind == FilterKind::NotePaper;
+    if ((p.kind == FilterKind::DiffuseGlow || sketch) && has_field(args, "background")) {
       const Rgba8 bg = parse_color(args["background"], 3, "background");
       p.background = {bg[0], bg[1], bg[2]};
+    }
+    if (sketch && has_field(args, "foreground")) {
+      const Rgba8 fg = parse_color(args["foreground"], 3, "foreground");
+      p.foreground = {fg[0], fg[1], fg[2]};
     }
   }
   if (p.kind == FilterKind::Mezzotint) {
@@ -311,7 +327,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Grain || p.kind == FilterKind::InkOutlines || p.kind == FilterKind::RadialBlur ||
       p.kind == FilterKind::Facet || p.kind == FilterKind::Fragment || p.kind == FilterKind::Mezzotint ||
       p.kind == FilterKind::SmartBlur || p.kind == FilterKind::Glass || p.kind == FilterKind::OceanRipple ||
-      p.kind == FilterKind::DiffuseGlow || p.kind == FilterKind::ColorLookup) {
+      p.kind == FilterKind::DiffuseGlow || p.kind == FilterKind::ColorLookup || p.kind == FilterKind::Stamp ||
+      p.kind == FilterKind::TornEdges || p.kind == FilterKind::Reticulation || p.kind == FilterKind::NotePaper) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

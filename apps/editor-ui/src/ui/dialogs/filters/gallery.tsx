@@ -5,7 +5,20 @@ import { Field, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 
-type Effect = 'cutout' | 'poster_edges' | 'glowing_edges' | 'photocopy' | 'grain' | 'ink_outlines' | 'glass' | 'ocean_ripple' | 'diffuse_glow'
+type Effect =
+  | 'cutout'
+  | 'poster_edges'
+  | 'glowing_edges'
+  | 'photocopy'
+  | 'grain'
+  | 'ink_outlines'
+  | 'glass'
+  | 'ocean_ripple'
+  | 'diffuse_glow'
+  | 'stamp'
+  | 'torn_edges'
+  | 'reticulation'
+  | 'note_paper'
 
 interface EffectDef {
   readonly id: Effect
@@ -82,6 +95,17 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [9, 9, 0],
   },
   {
+    id: 'note_paper',
+    label: 'Note Paper',
+    category: 'Sketch',
+    rows: [
+      { label: 'Image Balance', min: 0, max: 50 },
+      { label: 'Graininess', min: 0, max: 20 },
+      { label: 'Relief', min: 0, max: 25 },
+    ],
+    defaults: [25, 10, 11],
+  },
+  {
     id: 'photocopy',
     label: 'Photocopy',
     category: 'Sketch',
@@ -90,6 +114,38 @@ const EFFECTS: readonly EffectDef[] = [
       { label: 'Darkness', min: 1, max: 50 },
     ],
     defaults: [7, 8, 0],
+  },
+  {
+    id: 'reticulation',
+    label: 'Reticulation',
+    category: 'Sketch',
+    rows: [
+      { label: 'Density', min: 0, max: 50 },
+      { label: 'Foreground Level', min: 0, max: 50 },
+      { label: 'Background Level', min: 0, max: 50 },
+    ],
+    defaults: [12, 40, 5],
+  },
+  {
+    id: 'stamp',
+    label: 'Stamp',
+    category: 'Sketch',
+    rows: [
+      { label: 'Light/Dark Balance', min: 0, max: 50 },
+      { label: 'Smoothness', min: 1, max: 50 },
+    ],
+    defaults: [25, 5, 0],
+  },
+  {
+    id: 'torn_edges',
+    label: 'Torn Edges',
+    category: 'Sketch',
+    rows: [
+      { label: 'Image Balance', min: 0, max: 50 },
+      { label: 'Smoothness', min: 1, max: 15 },
+      { label: 'Contrast', min: 1, max: 25 },
+    ],
+    defaults: [25, 11, 17],
   },
   {
     id: 'grain',
@@ -127,12 +183,19 @@ export function FilterGalleryDialog() {
     glass: [5, 3, 100],
     ocean_ripple: [9, 9, 0],
     diffuse_glow: [6, 10, 15],
+    stamp: [25, 5, 0],
+    torn_edges: [25, 11, 17],
+    reticulation: [12, 40, 5],
+    note_paper: [25, 10, 11],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!
   const art = values[def.id] ?? def.defaults
   const bg = useApp((st) => st.bg)
-  const filter: FilterPreview = { kind: def.id, radius: 1, art, ...(def.id === 'diffuse_glow' ? { background: bg } : {}) }
+  const fg = useApp((st) => st.fg)
+  const sketch = def.id === 'stamp' || def.id === 'torn_edges' || def.id === 'reticulation' || def.id === 'note_paper'
+  const colors = sketch ? { foreground: fg, background: bg } : def.id === 'diffuse_glow' ? { background: bg } : {}
+  const filter: FilterPreview = { kind: def.id, radius: 1, art, ...colors }
   const ok = useWorkerPreview(filter, preview, true, 300)
   useEnter(ok)
   useCancel(close)

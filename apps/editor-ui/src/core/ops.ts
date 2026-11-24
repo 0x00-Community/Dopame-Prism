@@ -21,6 +21,7 @@ import type {
 
 type Channel = { readonly channel?: 'pixels' | 'mask' | 'alpha'; readonly channel_id?: string }
 type Empty = Readonly<Record<string, never>>
+type SketchColors = { readonly foreground: readonly [number, number, number]; readonly background: readonly [number, number, number] }
 type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 type Resample = 'nearest' | 'bilinear' | 'bicubic'
 
@@ -235,6 +236,10 @@ export interface OpArgs {
     | { readonly kind: 'photocopy'; readonly detail: number; readonly darkness: number }
     | { readonly kind: 'grain'; readonly intensity: number; readonly contrast: number }
     | { readonly kind: 'glass'; readonly distortion: number; readonly smoothness: number; readonly scaling: number }
+    | ({ readonly kind: 'stamp'; readonly light_dark_balance: number; readonly smoothness: number } & SketchColors)
+    | ({ readonly kind: 'torn_edges'; readonly image_balance: number; readonly smoothness: number; readonly contrast: number } & SketchColors)
+    | ({ readonly kind: 'reticulation'; readonly density: number; readonly foreground_level: number; readonly background_level: number } & SketchColors)
+    | ({ readonly kind: 'note_paper'; readonly image_balance: number; readonly graininess: number; readonly relief: number } & SketchColors)
     | { readonly kind: 'ocean_ripple'; readonly ripple_size: number; readonly ripple_magnitude: number }
     | {
         readonly kind: 'diffuse_glow'

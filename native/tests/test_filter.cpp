@@ -411,7 +411,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "lens_flare, tilt_shift, iris_blur, field_blur, camera_raw, smart_sharpen, reduce_noise, "
                   "color_halftone, oil_paint, hdr_toning, lens_correction, cutout, poster_edges, glowing_edges, "
                   "photocopy, grain, ink_outlines, radial_blur, facet, fragment, mezzotint, smart_blur, glass, "
-                  "ocean_ripple, diffuse_glow or color_lookup") != std::string::npos);
+                  "ocean_ripple, diffuse_glow, color_lookup, stamp, torn_edges, reticulation or note_paper") !=
+        std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1201,4 +1202,53 @@ TEST(filter_color_lookup_interpolates_the_table) {
   CHECK(worst <= 1);
   const Bytes halved = run(2, table(2, [](float v) { return v; }), {0, 0, 0, 2, 2, 2});
   CHECK(std::abs(int(halved[200 * 4]) - int(ramp[200 * 4]) / 2) <= 1);
+}
+
+TEST(filter_gallery_sketch_uses_foreground_and_background) {
+  const int s = 48;
+  Bytes split(static_cast<std::size_t>(s) * s * 4);
+  Bytes flat(split.size());
+  for (std::size_t i = 0; i < split.size(); i += 4) {
+    const int x = static_cast<int>((i / 4) % s);
+    split[i] = split[i + 1] = split[i + 2] = x < s / 2 ? 30 : 225;
+    flat[i] = flat[i + 1] = flat[i + 2] = 128;
+    split[i + 3] = flat[i + 3] = 255;
+  }
+  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    p.foreground = {200, 0, 0};
+    p.background = {0, 0, 200};
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto rgb = [&](const Bytes &px, int x, int y) {
+    const std::size_t i = (static_cast<std::size_t>(y) * s + x) * 4;
+    return std::array<int, 3>{px[i], px[i + 1], px[i + 2]};
+  };
+  for (const auto &[kind, art] : {std::pair{FilterKind::Stamp, std::array<double, 3>{25, 5, 0}},
+                                  std::pair{FilterKind::TornEdges, std::array<double, 3>{25, 11, 17}}}) {
+    const Bytes out = run(split, kind, art);
+    CHECK((rgb(out, 4, 20) == std::array<int, 3>{200, 0, 0}));
+    CHECK((rgb(out, 43, 20) == std::array<int, 3>{0, 0, 200}));
+  }
+  for (const auto &[kind, art] : {std::pair{FilterKind::Stamp, std::array<double, 3>{25, 5, 0}},
+                                  std::pair{FilterKind::TornEdges, std::array<double, 3>{25, 11, 17}},
+                                  std::pair{FilterKind::Reticulation, std::array<double, 3>{30, 40, 5}}}) {
+    const Bytes out = run(split, kind, art);
+    for (int y = 0; y < s; y += 5) {
+      for (int x = 0; x < s; ++x) {
+        const auto c = rgb(out, x, y);
+        CHECK(c[1] == 0 && std::abs(c[0] + c[2] - 200) <= 2);
+      }
+    }
+  }
+  const Bytes even = run(flat, FilterKind::Reticulation, {0, 40, 5});
+  CHECK(rgb(even, 3, 3) == rgb(even, 40, 30));
+  const Bytes paper = run(split, FilterKind::NotePaper, {25, 0, 11});
+  CHECK((rgb(paper, 4, 20) == std::array<int, 3>{200, 0, 0}));
+  CHECK((rgb(paper, 43, 20) == std::array<int, 3>{0, 0, 200}));
+  CHECK(rgb(paper, s / 2, 20) != rgb(paper, s / 2 + 6, 20));
 }

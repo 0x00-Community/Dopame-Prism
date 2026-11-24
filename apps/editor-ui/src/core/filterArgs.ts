@@ -1,9 +1,13 @@
 import type { OpArgs } from './ops.ts'
-import type { FilterPreview } from './types.ts'
+import type { FilterPreview, Rgb } from './types.ts'
 
 type FilterArgs = OpArgs['filter.apply']
 
 const WHITE: [number, number, number] = [255, 255, 255]
+
+function sketchColors(f: FilterPreview): { foreground: Rgb; background: Rgb } {
+  return { foreground: f.foreground ?? BLACK, background: f.background ?? WHITE }
+}
 const BLACK: [number, number, number] = [0, 0, 0]
 const round = Math.round
 
@@ -67,6 +71,16 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
     clear_amount: f.art?.[2] ?? 15,
     background: f.background ?? WHITE,
   }),
+  stamp: (f) => ({ kind: 'stamp', light_dark_balance: f.art?.[0] ?? 25, smoothness: f.art?.[1] ?? 5, ...sketchColors(f) }),
+  torn_edges: (f) => ({ kind: 'torn_edges', image_balance: f.art?.[0] ?? 25, smoothness: f.art?.[1] ?? 11, contrast: f.art?.[2] ?? 17, ...sketchColors(f) }),
+  reticulation: (f) => ({
+    kind: 'reticulation',
+    density: f.art?.[0] ?? 12,
+    foreground_level: f.art?.[1] ?? 40,
+    background_level: f.art?.[2] ?? 5,
+    ...sketchColors(f),
+  }),
+  note_paper: (f) => ({ kind: 'note_paper', image_balance: f.art?.[0] ?? 25, graininess: f.art?.[1] ?? 10, relief: f.art?.[2] ?? 11, ...sketchColors(f) }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
   smart_blur: (f) => {
     const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }

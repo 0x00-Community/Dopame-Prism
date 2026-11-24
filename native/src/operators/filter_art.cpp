@@ -136,8 +136,12 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                            params.kind == FilterKind::InkOutlines;
   const double soften = params.kind == FilterKind::Cutout         ? params.art[1] * (4.0 - params.art[2]) * 0.4
                         : params.kind == FilterKind::GlowingEdges ? params.art[2] * 0.3
+                        : params.kind == FilterKind::Stamp        ? params.art[1] * 0.3
+                        : params.kind == FilterKind::TornEdges    ? params.art[1] * 0.4
+                        : params.kind == FilterKind::NotePaper    ? 1.5
                         : params.kind == FilterKind::Grain || params.kind == FilterKind::Glass ||
-                                params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow
+                                params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow ||
+                                params.kind == FilterKind::Reticulation
                             ? 0.0
                             : 0.8;
   if (soften > 0.0) {
@@ -318,6 +322,39 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           const float sy = static_cast<float>(y) + 0.5f + ny * 2.0f * reach;
           for (int c = 0; c < 3; ++c) {
             filtered[c] = std::clamp(bilinear(sx, sy, c), 0.0f, 1.0f);
+          }
+        } else if (params.kind == FilterKind::Stamp || params.kind == FilterKind::TornEdges ||
+                   params.kind == FilterKind::Reticulation || params.kind == FilterKind::NotePaper) {
+          const auto luma = [&](int ax, int ay) {
+            return 0.299f * at(px.data(), ax, ay, 0) + 0.587f * at(px.data(), ax, ay, 1) +
+                   0.114f * at(px.data(), ax, ay, 2);
+          };
+          const float lum = luma(x, y);
+          float paper = 0.0f;
+          float shade = 0.0f;
+          if (params.kind == FilterKind::Stamp) {
+            paper = std::clamp((lum - static_cast<float>(params.art[0]) / 50.0f) / 0.04f + 0.5f, 0.0f, 1.0f);
+          } else if (params.kind == FilterKind::TornEdges) {
+            const float rough = (noise2(41u, x * 0.35f, y * 0.35f) - 0.5f) * 0.25f;
+            const float k = static_cast<float>(params.art[2]) * 0.8f;
+            paper = std::clamp((lum + rough - static_cast<float>(params.art[0]) / 50.0f) * k + 0.5f, 0.0f, 1.0f);
+          } else if (params.kind == FilterKind::Reticulation) {
+            const float grain = (unit_hash(53u, x, y, 0, 0u) - 0.5f) * static_cast<float>(params.art[0]) / 50.0f * 1.2f;
+            const float dark = (1.0f - lum) * (0.5f + static_cast<float>(params.art[1]) / 50.0f);
+            const float light = static_cast<float>(params.art[2]) / 50.0f * 0.5f;
+            paper = 1.0f - std::clamp((dark - light + grain - 0.25f) * 3.0f + 0.5f, 0.0f, 1.0f);
+          } else {
+            const float t = static_cast<float>(params.art[0]) / 50.0f;
+            const auto tone = [&](int ax, int ay) { return std::clamp((luma(ax, ay) - t) / 0.06f + 0.5f, 0.0f, 1.0f); };
+            paper = tone(x, y);
+            const float relief = static_cast<float>(params.art[2]) / 25.0f;
+            shade = ((tone(x - 1, y - 1) - tone(x + 1, y + 1)) * 0.35f * relief +
+                     (unit_hash(59u, x, y, 0, 0u) - 0.5f) * static_cast<float>(params.art[1]) / 20.0f * 0.2f);
+          }
+          for (int c = 0; c < 3; ++c) {
+            const float fg = static_cast<float>(params.foreground[static_cast<std::size_t>(c)]) / 255.0f;
+            const float bg = static_cast<float>(params.background[static_cast<std::size_t>(c)]) / 255.0f;
+            filtered[c] = std::clamp(fg + (bg - fg) * paper + shade, 0.0f, 1.0f);
           }
         } else if (params.kind == FilterKind::DiffuseGlow) {
           const float lum =

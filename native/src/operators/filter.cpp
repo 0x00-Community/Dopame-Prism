@@ -76,7 +76,7 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-const NameEntry<FilterKind> kFilterKindNames[67] = {
+const NameEntry<FilterKind> kFilterKindNames[71] = {
     {"gaussian_blur", FilterKind::GaussianBlur},
     {"unsharp_mask", FilterKind::UnsharpMask},
     {"add_noise", FilterKind::AddNoise},
@@ -144,6 +144,10 @@ const NameEntry<FilterKind> kFilterKindNames[67] = {
     {"ocean_ripple", FilterKind::OceanRipple},
     {"diffuse_glow", FilterKind::DiffuseGlow},
     {"color_lookup", FilterKind::ColorLookup},
+    {"stamp", FilterKind::Stamp},
+    {"torn_edges", FilterKind::TornEdges},
+    {"reticulation", FilterKind::Reticulation},
+    {"note_paper", FilterKind::NotePaper},
 };
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
@@ -232,7 +236,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   if (params.kind == FilterKind::Cutout || params.kind == FilterKind::PosterEdges ||
       params.kind == FilterKind::GlowingEdges || params.kind == FilterKind::Photocopy ||
       params.kind == FilterKind::Grain || params.kind == FilterKind::InkOutlines || params.kind == FilterKind::Glass ||
-      params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow) {
+      params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow ||
+      params.kind == FilterKind::Stamp || params.kind == FilterKind::TornEdges ||
+      params.kind == FilterKind::Reticulation || params.kind == FilterKind::NotePaper) {
     return apply_gallery(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::LensCorrection) {
