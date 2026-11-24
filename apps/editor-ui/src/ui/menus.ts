@@ -151,6 +151,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Puppet Warp', run: actions.beginPuppetWarp, disabled: !hasDoc },
         { label: 'Perspective Warp', run: actions.beginPerspectiveWarp, disabled: !hasDoc },
         { label: 'Auto-Align Layers…', run: () => store.set({ dialog: 'autoAlign' }), disabled: (store.doc?.selectedTop.length ?? 0) < 2 },
+        { label: 'Auto-Blend Layers…', run: () => store.set({ dialog: 'autoBlend' }), disabled: (store.doc?.selectedTop.length ?? 0) < 2 },
         { label: 'Free Transform', keys: '⌘T', run: actions.beginTransform, disabled: !hasDoc },
         {
           label: 'Transform',

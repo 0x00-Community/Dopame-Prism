@@ -2,6 +2,7 @@
 
 #include "editor/adjust_args.hpp"
 #include "editor/align.hpp"
+#include "editor/blend_stack.hpp"
 #include "editor/args.hpp"
 #include "editor/blend.hpp"
 #include "editor/layer_mask.hpp"
@@ -329,6 +330,32 @@ void op_layers_auto_align(OpContext &c, const Json &, const Json &args) {
   }
 }
 
+void op_layers_auto_blend(OpContext &c, const Json &, const Json &args) {
+  std::vector<std::size_t> targets = link_targets(c, args);
+  if (targets.size() < 2) {
+    fail(StatusCode::InvalidArgument, "Auto-Blend needs at least two layers");
+  }
+  std::sort(targets.begin(), targets.end());
+  targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+  std::vector<const Raster *> rasters;
+  for (std::size_t idx : targets) {
+    const Layer &l = c.state.layers[idx];
+    if (l.group || l.adjust || l.text || l.shape || l.smart || l.fill_layer) {
+      fail(StatusCode::InvalidArgument, "Auto-Blend works on raster layers; rasterize the others first");
+    }
+    require_unlocked(c, idx);
+    rasters.push_back(&l.raster);
+  }
+  const std::vector<std::vector<std::uint8_t>> masks = stack_masks(rasters, c.pool);
+  const IRect canvas = canvas_of(c.state);
+  for (std::size_t k = 0; k < targets.size(); ++k) {
+    Layer &layer = c.state.layers[targets[k]];
+    MaskPtr grid = mask_from_bytes(canvas.w, canvas.h, 0, canvas, masks[k].data(), static_cast<std::size_t>(canvas.w), c.pool);
+    layer.mask = LayerMask(grid, 0, true, 0);
+    add_mask_rect(c, layer.id, canvas);
+  }
+}
+
 void op_layer_rename(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   c.state.layers[idx].name = get_string(args, "name");
@@ -552,6 +579,7 @@ void add_layer_ops(OpTable &table) {
           {"layer.link", op_layer_link, false},
           {"layer.unlink", op_layer_unlink, false},
           {"layers.auto_align", op_layers_auto_align, false},
+          {"layers.auto_blend", op_layers_auto_blend, false},
           {"layer.opacity.set", op_layer_opacity_set, false},
           {"layer.clip.set", op_layer_clip_set, false},
           {"history.fade", op_history_fade, false},

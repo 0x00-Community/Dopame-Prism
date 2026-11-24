@@ -248,6 +248,7 @@ export interface AppState {
     | 'saveChanges'
     | 'newWorkspace'
     | 'autoAlign'
+    | 'autoBlend'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

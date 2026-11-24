@@ -33,3 +33,34 @@ export function AutoAlignDialog() {
     </div>
   )
 }
+
+export function AutoBlendDialog() {
+  const doc = useDoc()
+  const ids = doc?.selectedTop ?? []
+  const ok = () => {
+    close()
+    const d = store.doc
+    if (!d || ids.length < 2) return
+    void guarded(() => d.commit('Auto-Blend Layers', [op('layers.auto_blend', '', { ids })]))
+  }
+  useEnter(ok)
+  useCancel(close)
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog small">
+        <div className="dialog-title">Auto-Blend Layers</div>
+        <div className="dialog-body column adjust">
+          <span className="dialog-section">Blend Method</span>
+          <Radios<'stack'> value="stack" options={[{ id: 'stack', label: 'Stack Images' }]} onChange={() => undefined} />
+          <span className="muted">Gives each of the {ids.length} selected layers a layer mask that keeps its sharpest areas (focus stacking).</span>
+        </div>
+        <div className="dialog-actions">
+          <button onPointerUp={close}>Cancel</button>
+          <button className="primary" disabled={ids.length < 2} onPointerUp={ok}>
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -11,7 +11,7 @@ import { GradientEditorDialog } from './gradientEditor.tsx'
 import { ApplyImageDialog } from './applyImage.tsx'
 import { CalculationsDialog } from './calculations.tsx'
 import { SaveChangesDialog } from './saveChanges.tsx'
-import { AutoAlignDialog } from './autoAlign.tsx'
+import { AutoAlignDialog, AutoBlendDialog } from './autoAlign.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
 import { ChannelOptionsDialog } from './channelOptions.tsx'
 import { DefringeDialog } from './defringe.tsx'
@@ -175,6 +175,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   calculations: CalculationsDialog,
   saveChanges: SaveChangesDialog,
   autoAlign: AutoAlignDialog,
+  autoBlend: AutoBlendDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,

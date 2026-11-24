@@ -9,6 +9,7 @@
 #include <vector>
 
 using namespace editor;
+using service_env::Call;
 using service_env::Env;
 
 namespace {
@@ -120,4 +121,44 @@ TEST(auto_align_moves_a_shifted_copy_back_onto_the_reference) {
     }
   }
   CHECK(same > 300);
+}
+
+TEST(auto_blend_masks_keep_the_sharp_half_of_each_layer) {
+  Env env;
+  const int w = 200;
+  const int h = 100;
+  Json snap = env.create(w, h);
+  const std::string doc = snap["document_id"];
+  auto make = [&](bool left_sharp) {
+    std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+    std::uint32_t seed = left_sharp ? 99u : 7u;
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+        seed = seed * 1664525u + 1013904223u;
+        const bool sharp = (x < w / 2) == left_sharp;
+        p[0] = p[1] = p[2] = sharp ? static_cast<std::uint8_t>(seed >> 24) : 128;
+        p[3] = 255;
+      }
+    }
+    return px;
+  };
+  const Json rect{{"x", 0}, {"y", 0}, {"w", w}, {"h", h}};
+  REQUIRE(env.commit(doc, 0, Json::array({{{"op", "pixels.paste"}, {"target_id", ""}, {"args", {{"rect", rect}, {"name", "A"}}}}}), Json::object(), make(true)).ok());
+  REQUIRE(env.commit(doc, 1, Json::array({{{"op", "pixels.paste"}, {"target_id", ""}, {"args", {{"rect", rect}, {"name", "B"}}}}}), Json::object(), make(false)).ok());
+  std::string ia, ib;
+  const Json now = env.call("document.snapshot", {{"document_id", doc}}).result();
+  for (const Json &n : now["nodes"]) {
+    if (n["name"] == "A") ia = n["id"];
+    if (n["name"] == "B") ib = n["id"];
+  }
+  REQUIRE(env.commit(doc, 2, Json::array({{{"op", "layers.auto_blend"}, {"target_id", ""}, {"args", {{"ids", Json::array({ia, ib})}}}}})).ok());
+  Call mb = env.call("mask.read", {{"document_id", doc}, {"layer_id", ib}});
+  REQUIRE(mb.ok());
+  const std::uint8_t *m = mb.binary.bytes();
+  CHECK(m[50 * w + 20] < 20);
+  CHECK(m[50 * w + 180] > 235);
+  Call ma = env.call("mask.read", {{"document_id", doc}, {"layer_id", ia}});
+  REQUIRE(ma.ok());
+  CHECK_EQ(+ma.binary.bytes()[50 * w + 20], 255);
 }
