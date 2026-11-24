@@ -112,6 +112,7 @@ const GLYPHS = {
   symmetry: 0xe35e,
   airbrush: 0xe495,
   settings: 0xe154,
+  mixer: 0xe2e7,
 } as const
 
 export type IconName = keyof typeof GLYPHS

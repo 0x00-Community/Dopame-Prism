@@ -68,6 +68,7 @@ export class DocGpu implements DisplayBackend {
   #placeholderDual: GPUBuffer
   #placeholderColor: GPUBuffer
   #pendingDual: { dabs: number[]; rect: Rect | null } = { dabs: [], rect: null }
+  #smudgeIndex = 0
   #tipDim: readonly [number, number] = [0, 0]
   #texBuffer: GPUBuffer
   #tex: readonly [number, number, number, number, number] = [0, 0, 1, 0, 0]
@@ -738,6 +739,7 @@ export class DocGpu implements DisplayBackend {
       this.engine.device.queue.writeBuffer(this.#tipBuffer, 0, values)
     }
     this.#pendingDual = { dabs: [], rect: null }
+    this.#smudgeIndex = 0
     const dual = style.dual
     this.#dualTipDim = dual?.tip ? [dual.tip.w, dual.tip.h] : [0, 0]
     if (dual || (style.texture && !style.texture.eachTip)) this.#strokes.useDual()
@@ -1115,7 +1117,7 @@ export class DocGpu implements DisplayBackend {
       const f32 = new Float32Array(data, k * 256, 28)
       i32.set([box.x, box.y, box.w, box.h, ox, oy], 0)
       u32.set([smudge.d, mode], 6)
-      f32.set([cx, cy, r, inner, stroke.flow, stroke.opacity], 8)
+      f32.set([cx, cy, r, inner, dabFlow, stroke.opacity], 8)
       u32.set([this.#selBounds ? 1 : 0, slot], 14)
       f32.set([stroke.color[0] / 255, stroke.color[1] / 255, stroke.color[2] / 255, 1], 16)
       i32.set(sel, 20)
@@ -1123,6 +1125,8 @@ export class DocGpu implements DisplayBackend {
     }
     let rect: Rect | null = null
     let k = 0
+    let dabFlow = stroke.flow
+    const load = stroke.mixerLoad
     for (let i = 0; i < count; i++) {
       const cx = pending.dabs[i * 2]!
       const cy = pending.dabs[i * 2 + 1]!
@@ -1130,7 +1134,10 @@ export class DocGpu implements DisplayBackend {
       const oy = Math.floor(cy) - R
       const box = intersect({ x: ox, y: oy, w: smudge.d, h: smudge.d }, region)
       const empty = box.w <= 0 || box.h <= 0
-      if (empty && smudge.started) continue
+      if (empty && smudge.started) {
+        this.#smudgeIndex++
+        continue
+      }
       if (!empty && this.#layers.ensure(slot, box, this.width, this.height).length > 0) {
         this.#pending = { dabs: pending.dabs.slice(i * 2), shapes: pending.shapes.slice(i * 8), rect: pending.rect }
         if (!smudge.wait && this.#activeId) {
@@ -1147,6 +1154,8 @@ export class DocGpu implements DisplayBackend {
         }
         break
       }
+      dabFlow = load !== undefined && load < 1 ? Math.fround(stroke.flow * Math.exp((-(1 - load) * this.#smudgeIndex) / 80)) : stroke.flow
+      this.#smudgeIndex++
       const scratch = this.#scratch(empty ? { x: 0, y: 0, w: 1, h: 1 } : box, 'rgba8unorm')
       this.#retiredTextures.push(scratch)
       if (!empty) this.#copyRegion(encoder, this.#layers, slot, box, scratch)

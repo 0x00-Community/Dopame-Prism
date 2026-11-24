@@ -38,6 +38,7 @@ struct StrokeParams {
   FocusTool focus = FocusTool::None;
   bool smudge = false;
   bool finger = false;
+  float mixer_load = 1.0f;
   const Raster *source = nullptr;
   bool clone = false;
   bool heal = false;

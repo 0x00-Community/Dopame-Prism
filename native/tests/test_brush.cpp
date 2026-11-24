@@ -542,6 +542,32 @@ TEST(brush_texture_on_the_whole_stroke_ignores_dab_overlap) {
   CHECK_EQ(px(each, 33, 16)[3], full);
 }
 
+TEST(brush_mixer_load_runs_the_paint_dry_along_the_stroke) {
+  auto stroke = [](float load) {
+    Raster r(400, 32);
+    fill_raw(r, {{255, 255, 255, 255}});
+    StrokeParams p = dab(8.0f, 16.0f, 12.0f, 1.0f);
+    p.smudge = true;
+    p.finger = true;
+    p.color = {{0, 0, 0}};
+    p.opacity = 1.0f;
+    p.dabs.clear();
+    for (int x = 8; x < 392; x += 2) {
+      p.dabs.push_back(static_cast<float>(x));
+      p.dabs.push_back(16.0f);
+    }
+    p.mixer_load = load;
+    apply_stroke(r, p, pool());
+    return r;
+  };
+  const Raster full = stroke(1.0f);
+  const Raster dry = stroke(0.0f);
+  CHECK(px(full, 20, 16)[0] < 40);
+  CHECK(px(dry, 20, 16)[0] < 60);
+  CHECK(px(dry, 380, 16)[0] > px(full, 380, 16)[0] + 60);
+  CHECK(px(dry, 380, 16)[0] > 100);
+}
+
 TEST(brush_noise_roughens_soft_edges_only) {
   auto soft = [](bool noise) {
     Raster r(64, 64);

@@ -9,6 +9,7 @@ import { Popover } from '../popover.tsx'
 import { SYMMETRY_TOOLS } from '../../tools/symmetry.ts'
 import { SymmetryMenu } from './SymmetryMenu.tsx'
 import { SmoothingMenu } from './SmoothingMenu.tsx'
+import { MixerOptions } from './MixerOptions.tsx'
 import { allShapes } from '../../core/customShapes.ts'
 import { ShapeGrid, ShapeIcon } from '../shapeGrid.tsx'
 import { BrushPicker } from './BrushPicker.tsx'
@@ -360,6 +361,7 @@ export function OptionsBar() {
       </span>
       {chip ? <ToolPresetPicker anchor={chip} onClose={() => setChip(null)} /> : null}
       <span className="options-divider" />
+      {tool === 'mixer' ? <MixerOptions /> : null}
       {tool === 'blur' || tool === 'sharpen' || tool === 'smudge' ? (
         <>
           <Field label="Size:">

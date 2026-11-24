@@ -64,7 +64,7 @@ export interface CloneSlotState {
   readonly xf: CloneXf
 }
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -96,6 +96,14 @@ export type SelectionDraft =
   | { readonly kind: 'move'; readonly dx: number; readonly dy: number }
   | { readonly kind: 'customShape'; readonly subpaths: readonly import('./types.ts').Subpath[]; readonly fill: Rgb }
   | { readonly kind: 'shape'; readonly shape: import('./types.ts').ShapeKind; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly radius: number; readonly sides?: number; readonly star?: number; readonly weight?: number; readonly fill: Rgb }
+
+export interface MixerSettings {
+  readonly wet: number
+  readonly load: number
+  readonly mix: number
+  readonly flow: number
+  readonly loadEach: boolean
+}
 
 export interface BrushSettings {
   size: number
@@ -552,6 +560,7 @@ export interface AppState {
   readonly eraserMode: 'brush' | 'pencil'
   readonly symmetry: SymmetrySettings
   readonly pencilAutoErase: boolean
+  readonly mixer: MixerSettings
   readonly eraseToHistory: boolean
   readonly cropRatio: string
   readonly canvasMenu: { readonly x: number; readonly y: number; readonly layers: readonly string[] | null } | null
@@ -714,6 +723,7 @@ class Store {
     eraserMode: 'brush',
     symmetry: NO_SYMMETRY,
     pencilAutoErase: false,
+    mixer: { wet: 0.1, load: 0.5, mix: 0.5, flow: 1, loadEach: true },
     eraseToHistory: false,
     cropRatio: 'free',
     canvasMenu: null,
@@ -771,6 +781,7 @@ const TOOL_KEYS = [
   'cropRatio',
   'cropDelete',
   'pencilAutoErase',
+  'mixer',
   'eraseToHistory',
 ] as const
 
@@ -781,6 +792,7 @@ export const TOOL_DEFAULTS: Readonly<Pick<AppState, ToolKey>> = Object.fromEntri
 const TOOL_GROUPS: Readonly<Record<string, readonly ToolKey[]>> = {
   eraser: ['eraser', 'eraserMode', 'eraseToHistory'],
   pencil: ['brush', 'pencilAutoErase'],
+  mixer: ['brush', 'mixer'],
   backgroundEraser: ['eraser'],
   dodge: ['tone'],
   burn: ['tone'],

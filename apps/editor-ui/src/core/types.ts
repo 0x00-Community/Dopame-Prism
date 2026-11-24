@@ -404,6 +404,7 @@ export interface StrokeStyle {
   readonly texture?: import('../tools/brushTexture.ts').BrushTextureData
   readonly noise?: boolean
   readonly tipColors?: boolean
+  readonly mixerLoad?: number
   readonly dual?: { readonly size: number; readonly hardness: number; readonly mode: number; readonly tip?: { readonly w: number; readonly h: number; readonly data: Uint8Array } }
 }
 

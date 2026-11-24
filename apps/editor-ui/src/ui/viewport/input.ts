@@ -59,6 +59,7 @@ export const CURSORS: Record<ToolId, string> = {
   blur: 'none',
   sharpen: 'none',
   smudge: 'none',
+  mixer: 'none',
   eraser: 'none',
   bucket: 'crosshair',
   magicEraser: 'crosshair',

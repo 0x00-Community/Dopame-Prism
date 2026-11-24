@@ -113,6 +113,7 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
   } else if (tool == "smudge") {
     p.smudge = true;
     p.finger = get_bool_or(args, "finger", false);
+    p.mixer_load = static_cast<float>(get_unit(args, "load", 1.0, false));
   } else if (tool == "blur" || tool == "sharpen") {
     p.focus = tool == "blur" ? FocusTool::Blur : FocusTool::Sharpen;
   } else if (tool == "pattern") {

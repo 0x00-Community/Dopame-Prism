@@ -76,6 +76,9 @@ IRect apply_smudge(Raster &raster, const StrokeParams &params, ThreadPool &pool,
   for (std::size_t i = 0; i < count; ++i) {
     const float cx = params.dabs[i * 2];
     const float cy = params.dabs[i * 2 + 1];
+    const float flow = params.mixer_load < 1.0f
+                           ? params.flow * std::exp(-(1.0f - params.mixer_load) * static_cast<float>(i) / 80.0f)
+                           : params.flow;
     const std::pair<int, int> o0 = origin(i);
     const int ox = o0.first;
     const int oy = o0.second;
@@ -112,7 +115,7 @@ IRect apply_smudge(Raster &raster, const StrokeParams &params, ThreadPool &pool,
             a[k] = a[k] * strength + c[k] * (1.0f - strength);
           }
           const float dx = (static_cast<float>(x) + 0.5f) - cx;
-          float cov = brush_falloff(std::sqrt(dx * dx + dy * dy) / r, inner) * params.flow;
+          float cov = brush_falloff(std::sqrt(dx * dx + dy * dy) / r, inner) * flow;
           if (mask) {
             cov = cov * unorm8(mask->at(x, y));
           }
