@@ -78,6 +78,7 @@ struct SelectionShape {
   double w = 0.0;
   double h = 0.0;
   std::vector<double> points;
+  std::vector<std::size_t> rings;
 };
 
 struct Coverage {

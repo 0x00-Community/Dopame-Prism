@@ -262,17 +262,29 @@ Coverage rasterize_shape(const SelectionShape &shape, bool antialias, int width,
   const std::size_t bands = static_cast<std::size_t>((box.h + kBand - 1) / kBand);
   std::vector<Edge> edges;
   if (shape.kind == ShapeKind::Polygon) {
-    const std::size_t count = shape.points.size() / 2;
-    for (std::size_t i = 0; i < count; ++i) {
-      std::size_t j = (i + 1) % count;
-      Edge e{shape.points[i * 2], shape.points[i * 2 + 1], shape.points[j * 2], shape.points[j * 2 + 1], 0, 0, 0};
-      if (e.y0 == e.y1) {
-        continue;
+    const std::size_t total = shape.points.size() / 2;
+    std::vector<std::size_t> rings = shape.rings;
+    if (rings.empty()) {
+      rings.push_back(total);
+    }
+    std::size_t start = 0;
+    for (std::size_t count : rings) {
+      if (start + count > total) {
+        break;
       }
-      e.ymin = std::min(e.y0, e.y1);
-      e.ymax = std::max(e.y0, e.y1);
-      e.dir = e.y1 > e.y0 ? 1 : -1;
-      edges.push_back(e);
+      for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t a = start + i;
+        const std::size_t b = start + (i + 1) % count;
+        Edge e{shape.points[a * 2], shape.points[a * 2 + 1], shape.points[b * 2], shape.points[b * 2 + 1], 0, 0, 0};
+        if (e.y0 == e.y1) {
+          continue;
+        }
+        e.ymin = std::min(e.y0, e.y1);
+        e.ymax = std::max(e.y0, e.y1);
+        e.dir = e.y1 > e.y0 ? 1 : -1;
+        edges.push_back(e);
+      }
+      start += count;
     }
   }
   pool.parallel_for(bands, [&](std::size_t band) {

@@ -385,3 +385,60 @@ TEST(shapes_stroke_fill_none_and_rotation) {
   CHECK_EQ(d.layer_px(rot, 60, 13)[3], 255);
   CHECK_EQ(d.layer_px(rot, 42, 22)[3], 0);
 }
+
+// Stroke options: a dashed stroke leaves gaps along an edge where a solid one is continuous, dotted strokes with round
+// caps put round dots on the path, and round corners cut the outer corner pixel a miter corner fills.
+TEST(shapes_stroke_dashes_caps_and_corners) {
+  Env env;
+  Json snap = env.create(200, 120);
+  Doc d{env, snap["document_id"]};
+  Json spec = shape("rect", 20, 20, 160, 80);
+  spec["fill"] = nullptr;
+  spec["stroke"] = {{"width", 6}, {"color", {255, 0, 0}}, {"align", "center"}};
+  REQUIRE(d.commit({{{"op", "shape.create"}, {"args", {{"shape", spec}}}}}).ok());
+  const std::string id = d.nodes().back()["id"];
+  auto run = [&](int y) {
+    int on = 0;
+    int changes = 0;
+    bool last = false;
+    for (int x = 30; x < 170; ++x) {
+      const bool hit = d.layer_px(id, x, y)[3] > 128;
+      on += hit ? 1 : 0;
+      changes += x > 30 && hit != last ? 1 : 0;
+      last = hit;
+    }
+    return std::make_pair(on, changes);
+  };
+  CHECK_EQ(run(20).first, 140);
+  CHECK_EQ(run(20).second, 0);
+  CHECK_EQ(d.layer_px(id, 17, 17)[3], 255);
+
+  spec["stroke"]["dash"] = {4, 2};
+  REQUIRE(d.commit({{{"op", "shape.update"}, {"target_id", id}, {"args", {{"shape", spec}}}}}).ok());
+  CHECK_EQ(d.nodes().back()["shape"]["stroke"]["dash"], Json({4, 2}));
+  const auto dashed = run(20);
+  CHECK(dashed.first > 80 && dashed.first < 110);
+  CHECK(dashed.second >= 6);
+
+  spec["stroke"]["dash"] = {0, 2};
+  spec["stroke"]["cap"] = "round";
+  REQUIRE(d.commit({{{"op", "shape.update"}, {"target_id", id}, {"args", {{"shape", spec}}}}}).ok());
+  const auto dotted = run(20);
+  CHECK(dotted.first > 30 && dotted.first < 90);
+  CHECK(dotted.second >= 10);
+
+  spec["stroke"].erase("dash");
+  spec["stroke"].erase("cap");
+  spec["stroke"]["join"] = "round";
+  REQUIRE(d.commit({{{"op", "shape.update"}, {"target_id", id}, {"args", {{"shape", spec}}}}}).ok());
+  CHECK_EQ(d.layer_px(id, 17, 17)[3], 0);
+  CHECK_EQ(run(20).first, 140);
+  spec["stroke"]["join"] = "bevel";
+  REQUIRE(d.commit({{{"op", "shape.update"}, {"target_id", id}, {"args", {{"shape", spec}}}}}).ok());
+  CHECK_EQ(d.layer_px(id, 17, 17)[3], 0);
+  CHECK_EQ(d.layer_px(id, 20, 17)[3], 255);
+
+  spec["stroke"]["dash"] = {0, 0};
+  CHECK_EQ(d.commit({{{"op", "shape.update"}, {"target_id", id}, {"args", {{"shape", spec}}}}}).code(),
+           std::string("INVALID_ARGUMENT"));
+}

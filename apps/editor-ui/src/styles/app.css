@@ -3561,3 +3561,50 @@ button.small {
   width: auto;
   flex: none;
 }
+
+.stroke-type {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input);
+  color: var(--text-strong);
+}
+
+.stroke-type.open {
+  border-color: var(--accent);
+}
+
+.stroke-options {
+  padding: 10px 12px 12px;
+  width: 236px;
+}
+
+.stroke-options-title {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.stroke-presets {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  margin-bottom: 10px;
+}
+
+.stroke-preset {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px;
+  color: var(--text-strong);
+}
+
+.stroke-preset.active {
+  background: var(--accent);
+}
+
+.stroke-preset span {
+  font-size: 11px;
+}

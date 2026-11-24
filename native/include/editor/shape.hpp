@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace editor {
 
@@ -12,6 +13,8 @@ class ThreadPool;
 
 enum class ShapeLayerKind : std::uint8_t { Rect, RoundedRect, Ellipse, Polygon, Line };
 enum class StrokeAlign : std::uint8_t { Inside, Center, Outside };
+enum class StrokeCap : std::uint8_t { Butt, Round, Square };
+enum class StrokeJoin : std::uint8_t { Miter, Round, Bevel };
 
 struct ShapeSpec {
   ShapeLayerKind kind = ShapeLayerKind::Rect;
@@ -28,6 +31,9 @@ struct ShapeSpec {
   double stroke = 0.0;
   std::array<std::uint8_t, 3> stroke_rgb{0, 0, 0};
   StrokeAlign align = StrokeAlign::Inside;
+  std::vector<double> dash;
+  StrokeCap cap = StrokeCap::Butt;
+  StrokeJoin join = StrokeJoin::Miter;
   double angle = 0.0;
 };
 

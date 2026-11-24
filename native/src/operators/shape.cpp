@@ -99,11 +99,185 @@ void stroke_offsets(const ShapeSpec &s, double &outer, double &inner) {
   inner = outer - w;
 }
 
-Coverage cover(const std::vector<double> &pts, int width, int height, ThreadPool &pool) {
+Coverage cover(const std::vector<double> &pts, int width, int height, ThreadPool &pool,
+               std::vector<std::size_t> rings = {}) {
   SelectionShape shape;
   shape.kind = ShapeKind::Polygon;
   shape.points = pts;
+  shape.rings = std::move(rings);
   return rasterize_shape(shape, true, width, height, pool);
+}
+
+struct Rings {
+  std::vector<double> points;
+  std::vector<std::size_t> sizes;
+
+  void add(std::vector<double> ring) {
+    const std::size_t n = ring.size() / 2;
+    if (n < 3) {
+      return;
+    }
+    double area = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+      const std::size_t j = (i + 1) % n;
+      area += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1];
+    }
+    if (area < 0.0) {
+      for (std::size_t i = 0; i < n / 2; ++i) {
+        std::swap(ring[i * 2], ring[(n - 1 - i) * 2]);
+        std::swap(ring[i * 2 + 1], ring[(n - 1 - i) * 2 + 1]);
+      }
+    }
+    points.insert(points.end(), ring.begin(), ring.end());
+    sizes.push_back(n);
+  }
+
+  void disc(double cx, double cy, double r) {
+    const int n = std::clamp(static_cast<int>(std::ceil(r * kPi)), 16, 96);
+    std::vector<double> ring;
+    for (int i = 0; i < n; ++i) {
+      const double a = 2.0 * kPi * i / n;
+      ring.push_back(cx + r * std::cos(a));
+      ring.push_back(cy + r * std::sin(a));
+    }
+    add(std::move(ring));
+  }
+};
+
+constexpr double kMiterLimit = 4.0;
+
+void stroke_piece(const std::vector<double> &p, bool closed, double w, StrokeCap cap, StrokeJoin join, Rings &out) {
+  const std::size_t n = p.size() / 2;
+  const double h = w / 2.0;
+  if (n == 0) {
+    return;
+  }
+  auto point = [&](std::size_t i) { return std::make_pair(p[(i % n) * 2], p[(i % n) * 2 + 1]); };
+  std::vector<std::array<double, 4>> segs;
+  const std::size_t count = closed ? n : n - 1;
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto a = point(i);
+    const auto b = point(i + 1);
+    const double dx = b.first - a.first;
+    const double dy = b.second - a.second;
+    const double len = std::hypot(dx, dy);
+    if (len < 1e-9) {
+      continue;
+    }
+    segs.push_back({a.first, a.second, dx / len, dy / len});
+    const double nx = -dy / len * h;
+    const double ny = dx / len * h;
+    out.add({a.first + nx, a.second + ny, b.first + nx, b.second + ny, b.first - nx, b.second - ny, a.first - nx,
+             a.second - ny});
+  }
+  auto end_cap = [&](double x, double y, double ux, double uy) {
+    if (cap == StrokeCap::Round) {
+      out.disc(x, y, h);
+    } else if (cap == StrokeCap::Square) {
+      const double nx = -uy * h;
+      const double ny = ux * h;
+      const double ex = x + ux * h;
+      const double ey = y + uy * h;
+      out.add({x + nx, y + ny, ex + nx, ey + ny, ex - nx, ey - ny, x - nx, y - ny});
+    }
+  };
+  if (segs.empty()) {
+    const auto a = point(0);
+    if (cap == StrokeCap::Round) {
+      out.disc(a.first, a.second, h);
+    } else if (cap == StrokeCap::Square) {
+      out.add({a.first - h, a.second - h, a.first + h, a.second - h, a.first + h, a.second + h, a.first - h,
+               a.second + h});
+    }
+    return;
+  }
+  const std::size_t joins = closed ? segs.size() : segs.size() - 1;
+  for (std::size_t k = 0; k < joins; ++k) {
+    const auto &s0 = segs[k];
+    const auto &s1 = segs[(k + 1) % segs.size()];
+    const double vx = s1[0];
+    const double vy = s1[1];
+    const double cross = s0[2] * s1[3] - s0[3] * s1[2];
+    const double dot = s0[2] * s1[2] + s0[3] * s1[3];
+    if (std::fabs(cross) < 1e-9 && dot > 0.0) {
+      continue;
+    }
+    if (join == StrokeJoin::Round) {
+      out.disc(vx, vy, h);
+      continue;
+    }
+    const double side = cross > 0.0 ? -1.0 : 1.0;
+    const double ax = vx - s0[3] * h * side;
+    const double ay = vy + s0[2] * h * side;
+    const double bx = vx - s1[3] * h * side;
+    const double by = vy + s1[2] * h * side;
+    const double ratio = 1.0 / std::sqrt(std::max(1e-12, (1.0 + dot) / 2.0));
+    if (join == StrokeJoin::Miter && ratio <= kMiterLimit) {
+      const double mx = (-s0[3] - s1[3]) * side;
+      const double my = (s0[2] + s1[2]) * side;
+      const double ml = std::hypot(mx, my);
+      const double reach = h * ratio;
+      out.add({vx, vy, ax, ay, vx + mx / ml * reach, vy + my / ml * reach, bx, by});
+    } else {
+      out.add({vx, vy, ax, ay, bx, by});
+    }
+  }
+  if (!closed) {
+    end_cap(p[0], p[1], -segs.front()[2], -segs.front()[3]);
+    const auto last = point(n - 1);
+    end_cap(last.first, last.second, segs.back()[2], segs.back()[3]);
+  }
+}
+
+void stroke_path(const std::vector<double> &pts, bool closed, double w, const std::vector<double> &dash, StrokeCap cap,
+                 StrokeJoin join, Rings &out) {
+  if (dash.empty()) {
+    stroke_piece(pts, closed, w, cap, join, out);
+    return;
+  }
+  const std::size_t n = pts.size() / 2;
+  const std::size_t count = closed ? n : n - 1;
+  std::size_t phase = 0;
+  double left = dash[0] * w;
+  bool on = true;
+  std::vector<double> piece{pts[0], pts[1]};
+  auto flush = [&]() {
+    if (on && piece.size() >= 2) {
+      stroke_piece(piece, false, w, cap, join, out);
+    }
+  };
+  for (std::size_t i = 0; i < count; ++i) {
+    double x0 = pts[i * 2];
+    double y0 = pts[i * 2 + 1];
+    const double x1 = pts[((i + 1) % n) * 2];
+    const double y1 = pts[((i + 1) % n) * 2 + 1];
+    double len = std::hypot(x1 - x0, y1 - y0);
+    const double ux = len > 0.0 ? (x1 - x0) / len : 0.0;
+    const double uy = len > 0.0 ? (y1 - y0) / len : 0.0;
+    int guard = 0;
+    while (len > left && guard++ < 100000) {
+      x0 += ux * left;
+      y0 += uy * left;
+      len -= left;
+      if (on) {
+        piece.insert(piece.end(), {x0, y0});
+      }
+      flush();
+      on = !on;
+      phase = (phase + 1) % dash.size();
+      left = dash[phase] * w;
+      piece.assign({x0, y0});
+    }
+    left -= len;
+    if (on) {
+      piece.insert(piece.end(), {x1, y1});
+    }
+  }
+  flush();
+}
+
+bool custom_stroke(const ShapeSpec &s) {
+  return s.kind != ShapeLayerKind::Line && (!s.dash.empty() || s.join != StrokeJoin::Miter);
 }
 
 double fraction(const Coverage &c, int x, int y) {
@@ -176,7 +350,9 @@ IRect shape_bounds(const ShapeSpec &shape) {
   double outer = 0.0;
   double inner = 0.0;
   stroke_offsets(shape, outer, inner);
-  const std::vector<double> pts = outline_points(shape, shape.stroke > 0.0 ? std::max(0.0, outer) : 0.0);
+  const double grow = custom_stroke(shape) ? shape.stroke * kMiterLimit : 0.0;
+  const std::vector<double> pts =
+      outline_points(shape, shape.stroke > 0.0 ? std::max(0.0, outer) + grow : 0.0);
   if (pts.empty()) {
     return {};
   }
@@ -209,7 +385,17 @@ Raster render_shape(const ShapeSpec &shape, int width, int height, ThreadPool &p
   if (filled) {
     fill = cover(outline_points(shape, 0.0), width, height, pool);
   }
-  if (stroked) {
+  if (stroked && custom_stroke(shape)) {
+    double o = 0.0;
+    double i = 0.0;
+    stroke_offsets(shape, o, i);
+    const std::vector<double> centre = outline_points(shape, (o + i) / 2.0);
+    Rings rings;
+    if (centre.size() >= 6) {
+      stroke_path(centre, true, shape.stroke, shape.dash, shape.cap, shape.join, rings);
+    }
+    outer = cover(rings.points, width, height, pool, rings.sizes);
+  } else if (stroked) {
     double o = 0.0;
     double i = 0.0;
     stroke_offsets(shape, o, i);

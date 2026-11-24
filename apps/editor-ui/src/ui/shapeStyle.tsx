@@ -13,6 +13,92 @@ const ALIGNS = [
   { id: 'outside', label: 'Outside' },
 ] as const
 
+const CAPS = [
+  { id: 'butt', label: 'Butt' },
+  { id: 'round', label: 'Round' },
+  { id: 'square', label: 'Square' },
+] as const
+
+const JOINS = [
+  { id: 'miter', label: 'Miter' },
+  { id: 'round', label: 'Round' },
+  { id: 'bevel', label: 'Bevel' },
+] as const
+
+type StrokeStyle = Pick<ShapeStrokeWire, 'dash' | 'cap'>
+
+const STROKE_PRESETS: ReadonlyArray<{ readonly label: string; readonly style: StrokeStyle }> = [
+  { label: 'Solid', style: {} },
+  { label: 'Dashed', style: { dash: [4, 2] } },
+  { label: 'Dotted', style: { dash: [0, 2], cap: 'round' } },
+]
+
+function samePreset(stroke: ShapeStrokeWire, style: StrokeStyle): boolean {
+  return JSON.stringify(stroke.dash ?? []) === JSON.stringify(style.dash ?? []) && (stroke.cap ?? 'butt') === (style.cap ?? 'butt')
+}
+
+function StrokeLine({ stroke, width = 64 }: { stroke: StrokeStyle; width?: number }) {
+  const w = 3
+  const dash = stroke.dash?.length ? stroke.dash.map((d) => Math.max(d * w, stroke.cap === 'round' && d === 0 ? 0.01 : 0)).join(' ') : undefined
+  return (
+    <svg width={width} height={10} viewBox={`0 0 ${width} 10`} aria-hidden="true">
+      <line x1={4} y1={5} x2={width - 4} y2={5} stroke="currentColor" strokeWidth={w} strokeLinecap={stroke.cap ?? 'butt'} strokeDasharray={dash} />
+    </svg>
+  )
+}
+
+function StrokeOptions({ stroke, onChange }: { stroke: ShapeStrokeWire; onChange: (s: ShapeStrokeWire) => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLButtonElement>(null)
+  const dash = stroke.dash ?? []
+  const setDash = (i: number, v: number) => {
+    const next = [...(dash.length ? dash : [4, 2])]
+    next[i] = v
+    onChange({ ...stroke, dash: next })
+  }
+  return (
+    <>
+      <button ref={ref} className={open ? 'stroke-type open' : 'stroke-type'} title="Set shape stroke type" onPointerDown={(e) => { e.preventDefault(); setOpen(!open) }}>
+        <StrokeLine stroke={stroke} width={44} />
+      </button>
+      {open ? (
+        <Popover anchor={ref} gap={4} onClose={() => setOpen(false)} className="stroke-options">
+          <div className="stroke-options-title">Stroke Options</div>
+          <div className="stroke-presets">
+            {STROKE_PRESETS.map((p) => (
+              <div
+                key={p.label}
+                className={samePreset(stroke, p.style) ? 'stroke-preset active' : 'stroke-preset'}
+                onPointerUp={() => onChange({ width: stroke.width, color: stroke.color, align: stroke.align, ...(stroke.join ? { join: stroke.join } : {}), ...p.style })}
+              >
+                <StrokeLine stroke={p.style} width={120} />
+                <span>{p.label}</span>
+              </div>
+            ))}
+          </div>
+          <div className="rows">
+            <Field label="Align:">
+              <Dropdown<ShapeStrokeWire['align']> value={stroke.align} options={ALIGNS} width={96} onChange={(align) => onChange({ ...stroke, align })} />
+            </Field>
+            <Field label="Caps:">
+              <Dropdown<NonNullable<ShapeStrokeWire['cap']>> value={stroke.cap ?? 'butt'} options={CAPS} width={96} onChange={(cap) => onChange({ ...stroke, cap })} />
+            </Field>
+            <Field label="Corners:">
+              <Dropdown<NonNullable<ShapeStrokeWire['join']>> value={stroke.join ?? 'miter'} options={JOINS} width={96} onChange={(join) => onChange({ ...stroke, join })} />
+            </Field>
+            <Field label="Dash:">
+              <NumberField value={dash[0] ?? 4} min={0} max={1000} step={0.1} format={(v) => String(+v.toFixed(1))} onChange={(v) => setDash(0, v)} />
+            </Field>
+            <Field label="Gap:">
+              <NumberField value={dash[1] ?? 2} min={0} max={1000} step={0.1} format={(v) => String(+v.toFixed(1))} onChange={(v) => setDash(1, v)} />
+            </Field>
+          </div>
+        </Popover>
+      ) : null}
+    </>
+  )
+}
+
 export function ColorChoice({ value, allowNone, title, onChange }: { value: Rgb3 | null; allowNone: boolean; title: string; onChange: (v: Rgb3 | null) => void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
@@ -138,7 +224,7 @@ export function ShapeStyleControls({ target }: { target: ShapeTarget }) {
       {stroke ? (
         <>
           <NumberField value={stroke.width} min={0.5} max={1000} unit="px" onChange={(width) => target.set({ stroke: { ...stroke, width } })} />
-          <Dropdown<ShapeStrokeWire['align']> value={stroke.align} options={ALIGNS} width={84} onChange={(align) => target.set({ stroke: { ...stroke, width: stroke.width, color, align } })} />
+          <StrokeOptions stroke={stroke} onChange={(next) => target.set({ stroke: { ...next, color } })} />
         </>
       ) : null}
       {target.kind === 'rect' || target.kind === 'rounded_rect' ? (

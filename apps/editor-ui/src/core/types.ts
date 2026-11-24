@@ -166,6 +166,9 @@ export interface ShapeStrokeWire {
   readonly width: number
   readonly color: Rgb3
   readonly align: 'inside' | 'center' | 'outside'
+  readonly dash?: readonly number[]
+  readonly cap?: 'butt' | 'round' | 'square'
+  readonly join?: 'miter' | 'round' | 'bevel'
 }
 
 export type FillLayerWire =

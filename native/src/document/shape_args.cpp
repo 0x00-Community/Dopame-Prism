@@ -94,6 +94,34 @@ ShapeSpec parse_shape(const Json &shape) {
     } else {
       fail(StatusCode::InvalidArgument, "shape.stroke.align must be inside, center or outside");
     }
+    if (has_field(st, "dash") && !st["dash"].is_null()) {
+      const Json &dash = st["dash"];
+      if (!dash.is_array() || dash.size() > 8) {
+        fail(StatusCode::InvalidArgument, "shape.stroke.dash must be an array of at most 8 lengths (in stroke widths)");
+      }
+      double total = 0.0;
+      for (const Json &d : dash) {
+        const double v = as_number(d, "shape.stroke.dash");
+        if (!(v >= 0.0) || v > 1000.0) {
+          fail(StatusCode::InvalidArgument, "shape.stroke.dash lengths must be within 0..1000");
+        }
+        s.dash.push_back(v);
+        total += v;
+      }
+      if (!s.dash.empty() && !(total > 0.0)) {
+        fail(StatusCode::InvalidArgument, "shape.stroke.dash must not be all zero");
+      }
+    }
+    const std::string cap = get_string_or(st, "cap", "butt");
+    s.cap = cap == "round" ? StrokeCap::Round : cap == "square" ? StrokeCap::Square : StrokeCap::Butt;
+    if (cap != "butt" && cap != "round" && cap != "square") {
+      fail(StatusCode::InvalidArgument, "shape.stroke.cap must be butt, round or square");
+    }
+    const std::string join = get_string_or(st, "join", "miter");
+    s.join = join == "round" ? StrokeJoin::Round : join == "bevel" ? StrokeJoin::Bevel : StrokeJoin::Miter;
+    if (join != "miter" && join != "round" && join != "bevel") {
+      fail(StatusCode::InvalidArgument, "shape.stroke.join must be miter, round or bevel");
+    }
   }
   if (has_field(shape, "angle") && s.kind != ShapeLayerKind::Line) {
     s.angle = std::fmod(coordinate(shape, "angle", -360.0, 360.0) + 360.0, 360.0);
@@ -117,6 +145,15 @@ Json shape_json(const ShapeSpec &s) {
                          {"align", s.align == StrokeAlign::Inside   ? "inside"
                                    : s.align == StrokeAlign::Center ? "center"
                                                                     : "outside"}};
+    if (!s.dash.empty()) {
+      out["stroke"]["dash"] = s.dash;
+    }
+    if (s.cap != StrokeCap::Butt) {
+      out["stroke"]["cap"] = s.cap == StrokeCap::Round ? "round" : "square";
+    }
+    if (s.join != StrokeJoin::Miter) {
+      out["stroke"]["join"] = s.join == StrokeJoin::Round ? "round" : "bevel";
+    }
   }
   if (s.angle != 0.0) {
     out["angle"] = s.angle;
