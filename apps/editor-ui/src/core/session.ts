@@ -970,10 +970,18 @@ export class DocumentSession {
   async exportAsset(
     format: ExportFormat,
     quality = 92,
-    options: { readonly width?: number; readonly height?: number; readonly matte?: readonly [number, number, number]; readonly convert_srgb?: boolean; readonly embed_profile?: boolean } = {},
-  ): Promise<AssetRef & { export_report?: CompatReport }> {
+    options: {
+      readonly width?: number
+      readonly height?: number
+      readonly matte?: readonly [number, number, number]
+      readonly convert_srgb?: boolean
+      readonly embed_profile?: boolean
+      readonly layer?: string
+      readonly trim?: boolean
+    } = {},
+  ): Promise<AssetRef & { export_report?: CompatReport; empty?: boolean }> {
     const payload = { document_id: this.id, format, quality, convert_srgb: format !== 'psd', ...options }
-    const reply = await call<AssetRef & { export_report?: CompatReport }>('document.export', payload, { idempotencyKey: newId('export') })
+    const reply = await call<AssetRef & { export_report?: CompatReport; empty?: boolean }>('document.export', payload, { idempotencyKey: newId('export') })
     return reply.result
   }
 

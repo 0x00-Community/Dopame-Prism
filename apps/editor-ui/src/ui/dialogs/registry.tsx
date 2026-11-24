@@ -25,6 +25,7 @@ import { SaveCopyDialog } from './saveCopy.tsx'
 import { ColorSettingsDialog } from './colorSettings.tsx'
 import { SearchDialog } from './search.tsx'
 import { FileInfoDialog } from './fileInfo.tsx'
+import { ExportLayersDialog } from './exportLayers.tsx'
 import { NewToolPresetDialog } from '../ToolPresets.tsx'
 import { DuotoneDialog } from './duotone.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
@@ -213,6 +214,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   colorSettings: ColorSettingsDialog,
   search: SearchDialog,
   fileInfo: FileInfoDialog,
+  exportLayers: ExportLayersDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,

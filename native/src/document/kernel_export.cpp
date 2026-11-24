@@ -30,6 +30,67 @@
 
 namespace editor {
 
+namespace {
+
+DocState solo_layer(const DocState &state, const std::string &id) {
+  const int target = find_layer(state, id);
+  if (target < 0) {
+    fail(StatusCode::NotFound, "no layer " + id);
+  }
+  std::unordered_set<std::string> keep;
+  for (std::string at = id; !at.empty();) {
+    keep.insert(at);
+    const int i = find_layer(state, at);
+    at = i < 0 ? std::string() : state.layers[static_cast<std::size_t>(i)].parent;
+  }
+  DocState out = state;
+  for (Layer &l : out.layers) {
+    if (keep.count(l.id) != 0) {
+      l.visible = true;
+      continue;
+    }
+    std::string at = l.parent;
+    bool inside = false;
+    while (!at.empty() && !inside) {
+      inside = at == id;
+      const int i = find_layer(state, at);
+      at = i < 0 ? std::string() : state.layers[static_cast<std::size_t>(i)].parent;
+    }
+    if (!inside) {
+      l.visible = false;
+    }
+  }
+  return out;
+}
+
+IRect alpha_bounds(const std::vector<CompositeLayer> &layers, int width, int height, ThreadPool &pool) {
+  constexpr int kRows = 256;
+  const std::size_t stride = static_cast<std::size_t>(width) * 4;
+  std::vector<std::uint8_t> band(stride * kRows);
+  int x0 = width;
+  int y0 = height;
+  int x1 = -1;
+  int y1 = -1;
+  for (int y = 0; y < height; y += kRows) {
+    const int rows = std::min(kRows, height - y);
+    composite_region(layers, IRect{0, y, width, rows}, band.data(), stride, pool);
+    for (int r = 0; r < rows; ++r) {
+      const std::uint8_t *p = band.data() + static_cast<std::size_t>(r) * stride;
+      for (int x = 0; x < width; ++x) {
+        if (p[x * 4 + 3] != 0) {
+          x0 = std::min(x0, x);
+          x1 = std::max(x1, x);
+          y0 = std::min(y0, y + r);
+          y1 = std::max(y1, y + r);
+        }
+      }
+    }
+  }
+  return x1 < 0 ? IRect{0, 0, 0, 0} : IRect{x0, y0, x1 - x0 + 1, y1 - y0 + 1};
+}
+
+}
+
 Reply Kernel::export_png(const Json &payload) {
   Document &doc = document_for(payload);
   IRect canvas{0, 0, doc.state.width, doc.state.height};
@@ -57,9 +118,25 @@ Reply Kernel::export_asset(const Json &payload) {
   if (quality < 1 || quality > 100) {
     fail(StatusCode::InvalidArgument, "quality must be between 1 and 100");
   }
-  const int dw = doc.state.width;
-  const int dh = doc.state.height;
-  const std::vector<CompositeLayer> layers = visible_layers(doc);
+  const std::string solo = get_string_or(payload, "layer", "");
+  const bool trim = get_bool_or(payload, "trim", false);
+  if (format == "psd" && (!solo.empty() || trim)) {
+    fail(StatusCode::InvalidArgument, "layer and trim do not apply to psd export");
+  }
+  if (trim && (has_field(payload, "width") || has_field(payload, "height"))) {
+    fail(StatusCode::InvalidArgument, "trim cannot be combined with width or height");
+  }
+  const DocState solo_state = solo.empty() ? DocState{} : solo_layer(doc.state, solo);
+  const DocState &source_state = solo.empty() ? doc.state : solo_state;
+  const std::vector<CompositeLayer> layers = composite_program(source_state);
+  const IRect area = trim ? alpha_bounds(layers, doc.state.width, doc.state.height, pool_) : IRect{0, 0, doc.state.width, doc.state.height};
+  if (area.empty()) {
+    return {Json{{"empty", true}, {"width", 0}, {"height", 0}, {"format", format}}, {}};
+  }
+  const int ox = area.x;
+  const int oy = area.y;
+  const int dw = area.w;
+  const int dh = area.h;
   const int w = format == "psd" ? dw : static_cast<int>(get_int_or(payload, "width", dw));
   const int h = format == "psd" ? dh : static_cast<int>(get_int_or(payload, "height", dh));
   if (w < 1 || h < 1 || w > kMaxCanvas || h > kMaxCanvas) {
@@ -99,7 +176,7 @@ Reply Kernel::export_asset(const Json &payload) {
     if (scaled) {
       read_pixels(resized, IRect{0, y, w, rows}, rgba, stride, pool_);
     } else {
-      composite_region(layers, IRect{0, y, w, rows}, rgba, stride, pool_);
+      composite_region(layers, IRect{ox, oy + y, w, rows}, rgba, stride, pool_);
     }
     if (matte) {
       const Rgba8 m = *matte;
@@ -132,7 +209,7 @@ Reply Kernel::export_asset(const Json &payload) {
     const std::size_t line = static_cast<std::size_t>(w) * 8;
     auto deep_rows = [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
       std::vector<std::uint8_t> split(line * static_cast<std::size_t>(rows));
-      composite_region_deep(layers, IRect{0, y, w, rows}, split.data(), line, pool_);
+      composite_region_deep(layers, IRect{ox, oy + y, w, rows}, split.data(), line, pool_);
       pool_.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
         const std::uint8_t *p = split.data() + r * line;
         std::uint8_t *o = dst + r * stride;

@@ -793,3 +793,57 @@ TEST(file_info_round_trips_through_psd_xmp_and_the_journal) {
   CHECK(again.result()["info"] == info);
   CHECK(mentions(again.result()["import_report"]["preserved"], "file info (XMP)"));
 }
+
+TEST(export_layer_alone_trims_to_its_pixels_and_skips_empty_layers) {
+  Env env;
+  Json made = env.create(20, 10, "transparent");
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c.ok();
+  };
+  REQUIRE(commit({{{"op", "fill.apply"}, {"target_id", bg}, {"args", {{"color", {220, 30, 40, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 4}, {"h", 4}}}}}}}));
+  REQUIRE(commit({{{"op", "layer.create"}, {"args", {{"name", "Top"}, {"index", 1}}}}}));
+  const std::string top = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(commit({{{"op", "fill.apply"}, {"target_id", top}, {"args", {{"color", {20, 60, 230, 255}}, {"rect", {{"x", 10}, {"y", 5}, {"w", 6}, {"h", 3}}}}}}}));
+  REQUIRE(commit({{{"op", "layer.visibility.set"}, {"target_id", top}, {"args", {{"visible", false}}}}}));
+  REQUIRE(commit({{{"op", "layer.create"}, {"args", {{"name", "Empty"}, {"index", 2}}}}}));
+  const std::string empty = env.snapshot(doc)["nodes"][2]["id"];
+  auto open = [&](const Call &c) {
+    Bytes png = download(env, c.result()["asset_id"], c.result()["size"]);
+    return env.call("document.open", {{"asset_id", upload(env, png)}});
+  };
+  auto layer0 = [&](const Call &opened) -> const Layer & {
+    return env.kernel.document(opened.result()["document_id"].get<std::string>())->state.layers[0];
+  };
+  Call t = env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"layer", top}, {"trim", true}});
+  REQUIRE(t.ok());
+  CHECK_EQ(t.result()["width"].get<int>(), 6);
+  CHECK_EQ(t.result()["height"].get<int>(), 3);
+  Call to = open(t);
+  REQUIRE(to.ok());
+  const Layer &tl = layer0(to);
+  CHECK_EQ(+tl.raster.pixel(0, 0)[2], 230);
+  CHECK_EQ(+tl.raster.pixel(5, 2)[3], 255);
+  Call b = env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"layer", bg}});
+  REQUIRE(b.ok());
+  CHECK_EQ(b.result()["width"].get<int>(), 20);
+  Call bo = open(b);
+  REQUIRE(bo.ok());
+  const Layer &bl = layer0(bo);
+  CHECK_EQ(+bl.raster.pixel(1, 1)[0], 220);
+  CHECK(bl.raster.pixel(12, 6) == nullptr || bl.raster.pixel(12, 6)[3] == 0);
+  Call e = env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"layer", empty}, {"trim", true}});
+  REQUIRE(e.ok());
+  CHECK(e.result()["empty"] == true);
+  CHECK(!e.result().contains("asset_id"));
+  CHECK(env.snapshot(doc)["nodes"][1]["visible"] == false);
+  CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "psd"}, {"layer", top}}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"trim", true}, {"width", 4}}).code(), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"layer", "nope"}}).code(), std::string("NOT_FOUND"));
+}

@@ -5104,3 +5104,13 @@ input:disabled {
   width: 320px;
   resize: vertical;
 }
+
+.dialog.export-layers {
+  min-width: 460px;
+  max-width: 520px;
+}
+
+.export-layers-prefix {
+  width: 240px;
+  height: 26px;
+}

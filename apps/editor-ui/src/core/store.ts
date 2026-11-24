@@ -351,6 +351,7 @@ export interface AppState {
     | 'colorSettings'
     | 'search'
     | 'fileInfo'
+    | 'exportLayers'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

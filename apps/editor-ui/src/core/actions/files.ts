@@ -4,7 +4,7 @@ import { downloadAsset, releaseAsset, uploadFile } from '../assets.ts'
 import { DocumentSession } from '../session.ts'
 import { store } from '../store.ts'
 import { op } from '../ops.ts'
-import type { CompatReport, ExportFormat } from '../types.ts'
+import type { CompatReport, ExportFormat, LayerNode } from '../types.ts'
 import { guarded } from './internal.ts'
 import { adopt } from './view.ts'
 import { displayFactory } from './documents.ts'
@@ -208,5 +208,67 @@ export function saveCopy(format: ExportFormat, quality: number, embedProfile: bo
     } finally {
       releaseAsset(asset)
     }
+  }) as Promise<void>
+}
+
+export interface LayerExportOptions {
+  readonly prefix: string
+  readonly format: Exclude<ExportFormat, 'psd'>
+  readonly quality: number
+  readonly visibleOnly: boolean
+  readonly trim: boolean
+  readonly embedProfile: boolean
+}
+
+export function exportableLayers(nodes: readonly LayerNode[], visibleOnly: boolean): LayerNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const shown = (n: LayerNode): boolean => n.visible && (n.parent_id === null || shown(byId.get(n.parent_id) ?? n))
+  return nodes.filter((n) => n.kind !== 'group' && (!visibleOnly || shown(n))).reverse()
+}
+
+function fileSafe(name: string): string {
+  return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim() || 'Layer'
+}
+
+export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
+  return guarded(async () => {
+    const doc = store.doc
+    if (!doc) return
+    const picker = (window as unknown as { showDirectoryPicker?: (o: unknown) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker
+    if (!picker) throw new Error('showDirectoryPicker is not available')
+    let dir: FileSystemDirectoryHandle
+    try {
+      dir = await picker({ mode: 'readwrite' })
+    } catch (error) {
+      if ((error as DOMException).name === 'AbortError') return
+      throw error
+    }
+    const layers = exportableLayers(doc.snapshot.nodes, o.visibleOnly)
+    let written = 0
+    let skipped = 0
+    for (const [i, layer] of layers.entries()) {
+      store.set({ status: `Exporting layer ${i + 1} of ${layers.length}: ${layer.name}` })
+      const asset = await doc.exportAsset(o.format, o.quality, { layer: layer.id, trim: o.trim, convert_srgb: false, embed_profile: o.embedProfile })
+      if (asset.empty) {
+        skipped += 1
+        continue
+      }
+      try {
+        const name = `${fileSafe(o.prefix)}_${String(i).padStart(4, '0')}_${fileSafe(layer.name)}.${EXTENSIONS[o.format]}`
+        const handle = await dir.getFileHandle(name, { create: true })
+        const writable = await handle.createWritable()
+        try {
+          await downloadAsset(asset, (bytes) => writable.write(bytes as Uint8Array<ArrayBuffer>))
+        } catch (error) {
+          await writable.abort().catch(() => undefined)
+          throw error
+        }
+        await writable.close()
+        written += 1
+      } finally {
+        releaseAsset(asset)
+      }
+    }
+    store.set({ status: `Exported ${written} layer${written === 1 ? '' : 's'} to ${dir.name}${skipped ? ` (${skipped} empty skipped)` : ''}` })
   }) as Promise<void>
 }
