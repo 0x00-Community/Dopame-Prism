@@ -252,15 +252,15 @@ export interface OpArgs {
     | { readonly kind: 'patchwork'; readonly square_size: number; readonly relief: number }
     | ({ readonly kind: 'charcoal'; readonly thickness: number; readonly detail: number; readonly balance: number } & SketchColors)
     | ({ readonly kind: 'chalk_charcoal'; readonly charcoal_area: number; readonly chalk_area: number; readonly pressure: number } & SketchColors)
-    | ({ readonly kind: 'bas_relief'; readonly detail: number; readonly smoothness: number } & SketchColors)
+    | ({ readonly kind: 'bas_relief'; readonly detail: number; readonly smoothness: number; readonly light: number } & SketchColors)
     | { readonly kind: 'chrome'; readonly detail: number; readonly smoothness: number }
     | ({ readonly kind: 'graphic_pen'; readonly stroke_length: number; readonly balance: number; readonly direction: number } & SketchColors)
     | ({ readonly kind: 'halftone_pattern'; readonly size: number; readonly contrast: number; readonly pattern: number } & SketchColors)
-    | ({ readonly kind: 'plaster'; readonly image_balance: number; readonly smoothness: number } & SketchColors)
+    | ({ readonly kind: 'plaster'; readonly image_balance: number; readonly smoothness: number; readonly light: number } & SketchColors)
     | { readonly kind: 'water_paper'; readonly fiber_length: number; readonly brightness: number; readonly contrast: number }
     | ({ readonly kind: 'conte_crayon'; readonly foreground_level: number; readonly background_level: number } & SketchColors)
     | { readonly kind: 'angled_strokes'; readonly direction_balance: number; readonly stroke_length: number; readonly sharpness: number }
-    | { readonly kind: 'sprayed_strokes'; readonly stroke_length: number; readonly spray_radius: number }
+    | { readonly kind: 'sprayed_strokes'; readonly stroke_length: number; readonly spray_radius: number; readonly direction: number }
     | { readonly kind: 'sumi_e'; readonly stroke_width: number; readonly stroke_pressure: number; readonly contrast: number }
     | {
         readonly kind: 'colored_pencil'

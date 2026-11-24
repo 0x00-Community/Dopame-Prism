@@ -82,6 +82,8 @@ const SKETCH_COLORED: readonly Effect[] = [
   'conte_crayon',
 ]
 
+const LIGHT = ['Bottom', 'Bottom Left', 'Left', 'Top Left', 'Top', 'Top Right', 'Right', 'Bottom Right']
+
 const EFFECTS: readonly EffectDef[] = [
   {
     id: 'colored_pencil',
@@ -318,6 +320,7 @@ const EFFECTS: readonly EffectDef[] = [
     rows: [
       { label: 'Stroke Length', min: 0, max: 20 },
       { label: 'Spray Radius', min: 0, max: 25 },
+      { label: 'Stroke Direction', min: 0, max: 3, options: ['Right Diagonal', 'Horizontal', 'Left Diagonal', 'Vertical'] },
     ],
     defaults: [12, 7, 0],
   },
@@ -371,6 +374,7 @@ const EFFECTS: readonly EffectDef[] = [
     rows: [
       { label: 'Detail', min: 1, max: 15 },
       { label: 'Smoothness', min: 1, max: 15 },
+      { label: 'Light', min: 0, max: 7, options: LIGHT },
     ],
     defaults: [13, 3, 0],
   },
@@ -476,8 +480,9 @@ const EFFECTS: readonly EffectDef[] = [
     rows: [
       { label: 'Image Balance', min: 0, max: 50 },
       { label: 'Smoothness', min: 1, max: 15 },
+      { label: 'Light', min: 0, max: 7, options: LIGHT },
     ],
-    defaults: [20, 2, 0],
+    defaults: [20, 2, 4],
   },
   {
     id: 'reticulation',
@@ -637,7 +642,7 @@ export function FilterGalleryDialog() {
     neon_glow: [5, 15, 0],
     graphic_pen: [15, 50, 0],
     halftone_pattern: [1, 5, 0],
-    plaster: [20, 2, 0],
+    plaster: [20, 2, 4],
     water_paper: [15, 60, 80],
     conte_crayon: [11, 7, 0],
     angled_strokes: [50, 15, 3],

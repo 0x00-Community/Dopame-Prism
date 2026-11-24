@@ -119,6 +119,8 @@ IRect apply_color_halftone(Raster &raster, const FilterParams &params, ThreadPoo
       });
 }
 
+const int kLightDirections[8][2] = {{0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}, {1, 0}, {1, 1}};
+
 IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
   IRect region = raster.bounds();
   if (selection) {
@@ -591,7 +593,9 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           } else if (params.kind == FilterKind::BasRelief) {
             const float gx = luma(x + 1, y) - luma(x - 1, y);
             const float gy = luma(x, y + 1) - luma(x, y - 1);
-            paper = std::clamp(0.5f - (gx + gy) * static_cast<float>(params.art[0]) * 0.6f, 0.0f, 1.0f);
+            const int *light = kLightDirections[std::clamp(static_cast<int>(params.art[2]), 0, 7)];
+            paper = std::clamp(0.5f + (gx * light[0] + gy * light[1]) * static_cast<float>(params.art[0]) * 0.6f, 0.0f,
+                               1.0f);
           } else {
             const float bands = 1.5f + static_cast<float>(params.art[0]) * 0.35f;
             const float v = 0.5f + 0.5f * std::sin(lum * 3.14159265f * 2.0f * bands);
@@ -680,7 +684,8 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           } else {
             const float t = static_cast<float>(params.art[0]) / 50.0f;
             const auto tone = [&](int ax, int ay) { return std::clamp((luma(ax, ay) - t) / 0.08f + 0.5f, 0.0f, 1.0f); };
-            const float shade = (tone(x - 1, y - 1) - tone(x + 1, y + 1)) * 0.4f;
+            const int *light = kLightDirections[std::clamp(static_cast<int>(params.art[2]), 0, 7)];
+            const float shade = (tone(x + light[0], y + light[1]) - tone(x - light[0], y - light[1])) * 0.4f;
             paper = std::clamp(0.25f + tone(x, y) * 0.5f + shade, 0.0f, 1.0f);
           }
           for (int c = 0; c < 3; ++c) {
@@ -724,6 +729,9 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
             const bool angled = params.kind == FilterKind::AngledStrokes;
             const int length = angled ? static_cast<int>(params.art[1]) / 3 : 1 + static_cast<int>(params.art[0]) / 3;
             const bool up = angled ? lum > static_cast<float>(params.art[0]) / 100.0f : true;
+            const int direction = angled ? (up ? 0 : 2) : static_cast<int>(params.art[2]);
+            const int step_x = direction == 3 ? 0 : 1;
+            const int step_y = direction == 0 ? -1 : direction == 1 ? 0 : 1;
             int ox = 0;
             int oy = 0;
             if (!angled) {
@@ -734,8 +742,8 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
             float acc[3] = {0, 0, 0};
             float streak = 0.0f;
             for (int k = -length; k <= length; ++k) {
-              const int sx = x + ox + k;
-              const int sy = up ? y + oy - k : y + oy + k;
+              const int sx = x + ox + k * step_x;
+              const int sy = y + oy + k * step_y;
               for (int c = 0; c < 3; ++c) {
                 acc[c] += at(px.data(), sx, sy, c);
               }

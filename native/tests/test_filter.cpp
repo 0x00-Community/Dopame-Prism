@@ -1422,7 +1422,7 @@ TEST(filter_gallery_sketch_charcoal_chalk_bas_relief_chrome) {
   const Bytes chalk = run(split, FilterKind::ChalkCharcoal, {6, 6, 1});
   CHECK(rgb(chalk, 5, 20)[0] > 100);
   CHECK(rgb(chalk, 44, 20)[2] > 100);
-  const Bytes relief = run(split, FilterKind::BasRelief, {13, 3, 0});
+  const Bytes relief = run(split, FilterKind::BasRelief, {13, 3, 3});
   CHECK(std::abs(rgb(relief, 5, 20)[0] - 100) <= 1);
   CHECK(std::abs(rgb(relief, s / 2, 20)[0] - 100) > 30);
   const Bytes chrome = run(flat, FilterKind::Chrome, {4, 7, 0});
@@ -1647,4 +1647,32 @@ TEST(filter_gallery_graphic_pen_direction_and_halftone_pattern) {
   CHECK(changes(lines, false) > 0);
   const Bytes circles = run(FilterKind::HalftonePattern, {4, 20, 1});
   CHECK_EQ(at(circles, s / 2 + 7, s / 2), at(circles, s / 2, s / 2 + 7));
+}
+
+TEST(filter_gallery_light_and_spray_directions) {
+  const int s = 40;
+  Bytes split(static_cast<std::size_t>(s) * s * 4);
+  Bytes stripes(split.size());
+  for (std::size_t i = 0; i < split.size(); i += 4) {
+    const int x = static_cast<int>((i / 4) % s);
+    const int y = static_cast<int>((i / 4) / s);
+    split[i] = split[i + 1] = split[i + 2] = x < s / 2 ? 40 : 215;
+    stripes[i] = stripes[i + 1] = stripes[i + 2] = (y / 4) % 2 ? 220 : 30;
+    split[i + 3] = stripes[i + 3] = 255;
+  }
+  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y) { return +px[(static_cast<std::size_t>(y) * s + x) * 4]; };
+  CHECK(std::abs(at(run(split, FilterKind::BasRelief, {13, 3, 0}), s / 2, 20) - 128) <= 1);
+  CHECK(std::abs(at(run(split, FilterKind::BasRelief, {13, 3, 2}), s / 2, 20) - 128) > 30);
+  const Bytes along = run(stripes, FilterKind::SprayedStrokes, {12, 0, 1});
+  const Bytes across = run(stripes, FilterKind::SprayedStrokes, {12, 0, 3});
+  CHECK(at(along, 20, 1) < 60 && at(along, 20, 5) > 190);
+  CHECK(std::abs(at(across, 20, 1) - at(across, 20, 5)) < 60);
 }
