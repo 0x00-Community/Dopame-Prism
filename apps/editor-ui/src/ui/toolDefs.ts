@@ -107,3 +107,16 @@ export function chooseTool(id: ToolId): void {
   if (group && group !== 'separator') store.set((s) => ({ groupTool: { ...s.groupTool, [group.key]: id }, flyout: null }))
   actions.setTool(id)
 }
+
+export type ToolGroup = Exclude<(typeof GROUPS)[number], 'separator'>
+
+export function arrange(extras: readonly string[]): Array<ToolGroup | 'separator'> {
+  const out: Array<ToolGroup | 'separator'> = []
+  for (const g of GROUPS) {
+    if (g === 'separator') {
+      if (out.length > 0 && out[out.length - 1] !== 'separator') out.push(g)
+    } else if (!extras.includes(g.key)) out.push(g)
+  }
+  while (out[out.length - 1] === 'separator') out.pop()
+  return out
+}

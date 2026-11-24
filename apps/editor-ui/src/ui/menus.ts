@@ -95,6 +95,8 @@ export function menus(): Array<[string, MenuEntry[]]> {
         'separator',
         { label: 'Assign Profile…', run: () => store.set({ dialog: 'assignProfile' }), disabled: !hasDoc },
         { label: 'Convert to Profile…', run: () => store.set({ dialog: 'convertProfile' }), disabled: !hasDoc },
+        'separator',
+        { label: 'Toolbar…', run: () => store.set({ dialog: 'editToolbar' }) },
       ],
     ],
     [

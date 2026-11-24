@@ -1,10 +1,10 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import * as actions from '../core/actions.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
 import { rgbToHex } from '../core/color.ts'
 import { Popover } from './popover.tsx'
 import { Icon } from './widgets.tsx'
-import { GROUPS, chooseTool } from './toolDefs.ts'
+import { GROUPS, arrange, chooseTool, type ToolGroup } from './toolDefs.ts'
 
 const grey = (c: readonly number[]): [number, number, number] => {
   const v = Math.round((299 * c[0]! + 587 * c[1]! + 114 * c[2]!) / 1000)
@@ -12,6 +12,7 @@ const grey = (c: readonly number[]): [number, number, number] => {
 }
 
 type Fit = { readonly h: number; readonly m: number; readonly keep: number }
+type Layout = ReadonlyArray<ToolGroup | 'separator'>
 
 const LADDER: ReadonlyArray<readonly [number, number]> = [
   [32, 4],
@@ -25,18 +26,19 @@ const LADDER: ReadonlyArray<readonly [number, number]> = [
   [26, 2],
 ]
 
-const SLOTS = GROUPS.filter((g) => g !== 'separator').length
-const SEPARATORS = GROUPS.length - SLOTS
+const slotsOf = (layout: Layout) => layout.filter((g) => g !== 'separator').length
 
-function fitToolbar(room: number, natural: number): Fit {
+function fitToolbar(room: number, natural: number, layout: Layout): Fit {
+  const slots = slotsOf(layout)
+  const seps = layout.length - slots
   const available = room - 2
-  const height = (h: number, m: number) => natural - (SLOTS + 1) * (32 - h) - (SEPARATORS + 1) * 2 * (4 - m)
-  for (const [h, m] of LADDER) if (height(h, m) <= available) return { h, m, keep: SLOTS }
+  const height = (h: number, m: number) => natural - (slots + 2) * (32 - h) - (seps + 1) * 2 * (4 - m)
+  for (const [h, m] of LADDER) if (height(h, m) <= available) return { h, m, keep: slots }
   const [h, m] = LADDER[LADDER.length - 1]!
-  let over = height(h, m) + h + 2 - available
-  let keep = SLOTS
-  for (let i = GROUPS.length - 1; i >= 0 && over > 0; i--) {
-    const g = GROUPS[i]!
+  let over = height(h, m) - available
+  let keep = slots
+  for (let i = layout.length - 1; i >= 0 && over > 0; i--) {
+    const g = layout[i]!
     over -= g === 'separator' ? 1 + 2 * m + 2 : h + 2
     if (g !== 'separator') keep--
   }
@@ -50,40 +52,56 @@ export function Toolbar() {
   const onMask = !!useDoc()?.maskTarget
   const groupTool = useApp((s) => s.groupTool)
   const flyout = useApp((s) => s.flyout)
+  const extras = useApp((s) => s.toolbarExtras)
+  const layout = useMemo(() => arrange(extras), [extras])
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
   const ref = useRef<HTMLElement>(null)
   const natural = useRef(0)
   const slots = useRef<Record<string, HTMLDivElement | null>>({})
-  const [fit, setFit] = useState<Fit>({ h: 32, m: 4, keep: SLOTS })
+  const full = useMemo<Fit>(() => ({ h: 32, m: 4, keep: slotsOf(layout) }), [layout])
+  const [fit, setFit] = useState<Fit>(full)
+  useLayoutEffect(() => {
+    natural.current = 0
+    setFit(full)
+  }, [full])
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    natural.current = el.scrollHeight
     const update = () => {
-      const next = fitToolbar(el.clientHeight, natural.current)
+      if (!natural.current) return
+      const next = fitToolbar(el.clientHeight, natural.current, layout)
       setFit((f) => (f.h === next.h && f.m === next.m && f.keep === next.keep ? f : next))
     }
     const watch = new ResizeObserver(update)
     watch.observe(el)
-    update()
     return () => watch.disconnect()
-  }, [])
+  }, [layout])
   useLayoutEffect(() => {
     const el = ref.current
-    if (!el || el.scrollHeight <= el.clientHeight || fit.keep <= 1) return
+    if (!el) return
+    if (!natural.current) {
+      if (fit !== full) return
+      natural.current = el.scrollHeight
+      const next = fitToolbar(el.clientHeight, natural.current, layout)
+      if (next.h !== fit.h || next.m !== fit.m || next.keep !== fit.keep) setFit(next)
+      return
+    }
+    if (el.scrollHeight <= el.clientHeight || fit.keep <= 1) return
     const step = LADDER.findIndex(([h, m]) => h === fit.h && m === fit.m)
     const next = LADDER[step + 1]
-    setFit(next && fit.keep === SLOTS ? { h: next[0], m: next[1], keep: SLOTS } : { ...fit, keep: fit.keep - 1 })
-  }, [fit])
+    setFit(next && fit.keep === full.keep ? { h: next[0], m: next[1], keep: full.keep } : { ...fit, keep: fit.keep - 1 })
+  }, [fit, full, layout])
   let seen = 0
-  const hidden = GROUPS.filter((g) => g !== 'separator' && ++seen > fit.keep) as Exclude<(typeof GROUPS)[number], 'separator'>[]
-  const lastKept = GROUPS.findIndex((g) => g !== 'separator' && hidden.includes(g))
+  const overflow = layout.filter((g) => g !== 'separator' && ++seen > fit.keep) as ToolGroup[]
+  const cut = layout.findIndex((g) => g !== 'separator' && overflow.includes(g))
+  const extraGroups = GROUPS.filter((g) => g !== 'separator' && extras.includes(g.key)) as ToolGroup[]
+  const hidden = [...overflow, ...extraGroups]
   const overflowActive = hidden.some((g) => g.tools.some((t) => t.id === tool))
   return (
     <aside ref={ref} className="toolbar" style={{ '--tool-h': `${fit.h}px`, '--sep-m': `${fit.m}px` } as CSSProperties}>
       <div className="toolbar-grip" />
-      {GROUPS.map((group, i) => {
-        if (lastKept >= 0 && i >= lastKept) return null
+      {layout.map((group, i) => {
+        if (cut >= 0 && i >= cut) return null
         if (group === 'separator') return <div key={i} className="tool-separator" />
         const shown = group.tools.find((t) => t.id === (groupTool[group.key] ?? group.tools[0]!.id)) ?? group.tools[0]!
         const active = group.tools.some((t) => t.id === tool)
@@ -182,6 +200,11 @@ export function Toolbar() {
                   ))}
                 </div>
               ))}
+              <div className="menu-separator" />
+              <div className="tool-flyout-item" onPointerUp={() => store.set({ flyout: null, dialog: 'editToolbar' })}>
+                <span className="tool-flyout-mark" />
+                <span className="tool-flyout-label">Edit Toolbar…</span>
+              </div>
             </Popover>
           ) : null}
         </div>

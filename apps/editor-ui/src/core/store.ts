@@ -6,6 +6,7 @@ import type { Quad, QuadMode } from '../tools/projective.ts'
 import type { WarpStyle } from '../tools/warp.ts'
 import type { Pin } from '../tools/puppet.ts'
 import { BUILT_IN_PATTERNS, type Pattern } from './patterns.ts'
+import { loadExtras } from './toolbarPrefs.ts'
 import type { TextAlign, TextSpec, TextStyle } from '../tools/text.ts'
 import type { CompatReport, Guides, JournalEntry, MacroSelection, MacroSet, Rect, Rgb, Subpath, FilterPreview, FilterUi, TiltShift, IrisBlur, BlurPin } from './types.ts'
 import { DEFAULT_GRADIENT, type GradientDef, type GradientKind } from './gradient.ts'
@@ -148,7 +149,9 @@ export interface AppState {
   readonly cloneSource: { readonly x: number; readonly y: number } | null
   readonly cloneOffset: readonly [number, number] | null
   readonly cloneAligned: boolean
+  readonly toolbarExtras: readonly string[]
   readonly dialog:
+    | 'editToolbar'
     | 'new'
     | 'about'
     | 'imageSize'
@@ -326,6 +329,7 @@ class Store {
     backend: null,
     docs: [],
     activeDoc: null,
+    toolbarExtras: loadExtras(),
     tool: 'brush',
     fg: [0, 0, 0],
     bg: [255, 255, 255],

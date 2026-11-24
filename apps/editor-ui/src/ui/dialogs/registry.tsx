@@ -16,6 +16,7 @@ import { MezzotintDialog } from './filters/pixelate.tsx'
 import { MatchColorDialog } from './matchColor.tsx'
 import { FocusAreaDialog } from './focusArea.tsx'
 import { ColorLookupDialog } from './colorLookup.tsx'
+import { EditToolbarDialog } from './toolbar.tsx'
 import {
   AddNoiseDialog,
   BlackWhiteDialog,
@@ -91,6 +92,7 @@ export type DialogId = NonNullable<AppState['dialog']>
 export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   new: NewDocumentDialog,
   about: AboutDialog,
+  editToolbar: EditToolbarDialog,
   imageSize: ImageSizeDialog,
   canvasSize: CanvasSizeDialog,
   feather: FeatherDialog,

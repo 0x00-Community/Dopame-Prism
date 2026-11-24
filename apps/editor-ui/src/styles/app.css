@@ -461,6 +461,26 @@ input {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
+.toolbar-editor {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 0;
+}
+
+.toolbar-editor-row {
+  display: grid;
+  grid-template-columns: 22px 20px max-content 1fr;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+}
+
+.toolbar-editor-row > .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .toolbar > * {
   flex: none;
 }
