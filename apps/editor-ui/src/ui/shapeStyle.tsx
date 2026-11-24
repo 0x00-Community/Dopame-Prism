@@ -102,7 +102,7 @@ export function useShapeTarget(): ShapeTarget {
     kind: TOOL_KINDS[s.tool] ?? 'rect',
     fill: s.shapeFill === 'foreground' ? [fg[0], fg[1], fg[2]] : s.shapeFill,
     stroke: s.shapeStroke,
-    radius: s.shapeRadius,
+    radius: s.shapeRadius > 0 || TOOL_KINDS[s.tool] !== 'rounded_rect' ? s.shapeRadius : 10,
     sides: s.shapeSides,
     star: s.shapeStar,
     weight: s.lineWeight,

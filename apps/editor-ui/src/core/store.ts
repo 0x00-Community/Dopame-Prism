@@ -349,7 +349,7 @@ class Store {
     magnetic: { width: 10, contrast: 10, frequency: 57 },
     colorReplace: { mode: 'color', sampling: 'continuous', limits: 'contiguous', tolerance: 30 },
     redEye: { pupil: 50, darken: 50 },
-    shapeRadius: 10,
+    shapeRadius: 0,
     shapeSides: 5,
     shapeStar: 0,
     lineWeight: 4,

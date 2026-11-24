@@ -36,9 +36,11 @@ export function createShape(kind: ShapeKind, box: { x: number; y: number; w: num
   if (!doc) return
   const fg = store.state.fg
   const count = doc.layers.filter((n) => n.shape?.kind === kind).length + 1
+  const radius = store.state.shapeRadius
+  if (kind === 'rect' && radius > 0) kind = 'rounded_rect'
   const extra =
     kind === 'rounded_rect'
-      ? { radius: store.state.shapeRadius }
+      ? { radius: radius > 0 ? radius : 10 }
       : kind === 'polygon'
         ? { sides: store.state.shapeSides, star: store.state.shapeStar }
         : kind === 'line'
