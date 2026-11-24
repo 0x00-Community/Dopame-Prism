@@ -22,6 +22,7 @@ const CONTROLS: readonly { id: DynControl; label: string; group?: number }[] = [
 
 const ANGLE_CONTROLS: readonly { id: AngleControl; label: string; group?: number }[] = [
   ...CONTROLS,
+  { id: 'rotation', label: 'Rotation', group: 1 },
   { id: 'initial', label: 'Initial Direction', group: 2 },
   { id: 'direction', label: 'Direction', group: 2 },
 ]
@@ -198,7 +199,7 @@ function BrushSettingsPage() {
             onChange={(v) => actions.adjustBrush({ fadeSteps: { ...b.fadeSteps, [target]: v } })}
           />
         ) : null}
-        {(value === 'pressure' || value === 'tilt') && !penSeen ? (
+        {(value === 'pressure' || value === 'tilt' || value === 'rotation') && !penSeen ? (
           <span
             className="brush-pen-warning"
             role="img"
@@ -287,6 +288,15 @@ function BrushSettingsPage() {
             {row('Tilt Y:', b.poseTiltY, -100, 100, '%', (poseTiltY) => actions.adjustBrush({ poseTiltY, pose: true }))}
             <div className="brush-caption">
               <Check label="Override Tilt" checked={b.poseOverrideTilt} onChange={(poseOverrideTilt) => actions.adjustBrush({ poseOverrideTilt, pose: true })} />
+            </div>
+            <div className="brush-rule" />
+            {row('Rotation:', b.poseRotation, 0, 360, '°', (poseRotation) => actions.adjustBrush({ poseRotation, pose: true }))}
+            <div className="brush-caption">
+              <Check
+                label="Override Rotation"
+                checked={b.poseOverrideRotation}
+                onChange={(poseOverrideRotation) => actions.adjustBrush({ poseOverrideRotation, pose: true })}
+              />
             </div>
             <div className="brush-rule" />
             {row('Pressure:', Math.round(b.posePressure * 100), 1, 100, '%', (v) => actions.adjustBrush({ posePressure: v / 100, pose: true }))}

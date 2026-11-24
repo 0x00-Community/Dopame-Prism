@@ -90,7 +90,7 @@ function draw(ctx: CanvasRenderingContext2D, b: BrushSettings, w: number, h: num
     const t = i / 120
     const x = margin + t * (w - 2 * margin)
     const y = h / 2 + Math.sin(t * Math.PI * 2) * Math.max(0, h / 2 - margin)
-    const added = path.add(x, y, posed({ pressure: Math.sin(t * Math.PI), tiltX: 60 * Math.cos(t * Math.PI), tiltY: 0 }, true, b))
+    const added = path.add(x, y, posed({ pressure: Math.sin(t * Math.PI), tiltX: 60 * Math.cos(t * Math.PI), tiltY: 0, twist: t * 360 }, true, b))
     const placed = scatter ? scatter.apply(added, path.recent) : added
     dabs.push(...placed)
     if (shaper) shapes.push(...shaper.apply(placed, scatter ? scatter.recent : path.recent))

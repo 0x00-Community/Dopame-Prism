@@ -2,15 +2,22 @@ export interface PenInput {
   readonly pressure: number
   readonly tiltX: number
   readonly tiltY: number
+  readonly twist: number
 }
 
-export const FULL_PEN: PenInput = { pressure: 1, tiltX: 0, tiltY: 0 }
+export const FULL_PEN: PenInput = { pressure: 1, tiltX: 0, tiltY: 0, twist: 0 }
 
-export const INPUT_STRIDE = 4
+export const INPUT_STRIDE = 5
 
-export function penOf(e: { readonly pointerType: string; readonly pressure: number; readonly tiltX?: number; readonly tiltY?: number }): PenInput {
+export function penOf(e: {
+  readonly pointerType: string
+  readonly pressure: number
+  readonly tiltX?: number
+  readonly tiltY?: number
+  readonly twist?: number
+}): PenInput {
   if (e.pointerType !== 'pen' && e.pointerType !== 'touch') return FULL_PEN
-  return { pressure: Math.min(1, Math.max(0, e.pressure)), tiltX: e.tiltX ?? 0, tiltY: e.tiltY ?? 0 }
+  return { pressure: Math.min(1, Math.max(0, e.pressure)), tiltX: e.tiltX ?? 0, tiltY: e.tiltY ?? 0, twist: e.twist ?? 0 }
 }
 
 export interface PoseSettings {
@@ -20,6 +27,8 @@ export interface PoseSettings {
   readonly poseOverrideTilt: boolean
   readonly posePressure: number
   readonly poseOverridePressure: boolean
+  readonly poseRotation: number
+  readonly poseOverrideRotation: boolean
 }
 
 export function isPenEvent(e: { readonly pointerType: string }): boolean {
@@ -30,10 +39,12 @@ export function posed(pen: PenInput, fromPen: boolean, s: PoseSettings): PenInpu
   if (!s.pose) return pen
   const tilt = !fromPen || s.poseOverrideTilt
   const pressure = !fromPen || s.poseOverridePressure
+  const rotation = !fromPen || s.poseOverrideRotation
   return {
     pressure: pressure ? s.posePressure : pen.pressure,
     tiltX: tilt ? s.poseTiltX * 0.9 : pen.tiltX,
     tiltY: tilt ? s.poseTiltY * 0.9 : pen.tiltY,
+    twist: rotation ? s.poseRotation : pen.twist,
   }
 }
 
@@ -77,7 +88,7 @@ export class DabPath {
       this.#lastX = x
       this.#lastY = y
       this.#lastPen = pen
-      this.#emit(out, x, y, pen.pressure, pen.tiltX, pen.tiltY)
+      this.#emit(out, x, y, pen.pressure, pen.tiltX, pen.tiltY, pen.twist)
       this.#remaining = this.#step(pen.pressure, pen.tiltX, pen.tiltY)
       return out
     }
@@ -94,7 +105,8 @@ export class DabPath {
       const pressure = mix(p0.pressure, pen.pressure)
       const tiltX = mix(p0.tiltX, pen.tiltX)
       const tiltY = mix(p0.tiltY, pen.tiltY)
-      this.#emit(out, this.#lastX + dx * t, this.#lastY + dy * t, pressure, tiltX, tiltY)
+      const twist = p0.twist + ((((pen.twist - p0.twist + 540) % 360) + 360) % 360 - 180) * t
+      this.#emit(out, this.#lastX + dx * t, this.#lastY + dy * t, pressure, tiltX, tiltY, twist)
       travelled += this.#step(pressure, tiltX, tiltY)
     }
     this.#remaining = travelled - length
@@ -108,15 +120,15 @@ export class DabPath {
     const out: number[] = []
     this.recent = []
     if (!this.#started) return out
-    this.#emit(out, this.#lastX, this.#lastY, pen.pressure, pen.tiltX, pen.tiltY)
+    this.#emit(out, this.#lastX, this.#lastY, pen.pressure, pen.tiltX, pen.tiltY, pen.twist)
     return out
   }
 
-  #emit(out: number[], x: number, y: number, pressure: number, tiltX: number, tiltY: number): void {
+  #emit(out: number[], x: number, y: number, pressure: number, tiltX: number, tiltY: number, twist: number): void {
     out.push(x, y)
     this.all.push(x, y)
-    this.recent.push(pressure, tiltX, tiltY, this.#direction)
-    this.inputs.push(pressure, tiltX, tiltY, this.#direction)
+    this.recent.push(pressure, tiltX, tiltY, this.#direction, twist)
+    this.inputs.push(pressure, tiltX, tiltY, this.#direction, twist)
   }
 }
 
@@ -155,7 +167,7 @@ export class ScatterDabs {
         if (len > 0) this.#dir = [dx / len, dy / len]
       }
       this.#prev = { x, y }
-      const input = inputs.length > 0 ? inputs.slice(i * 2, i * 2 + INPUT_STRIDE) : [1, 0, 0, 0]
+      const input = inputs.length > 0 ? inputs.slice((i / 2) * INPUT_STRIDE, (i / 2) * INPUT_STRIDE + INPUT_STRIDE) : [1, 0, 0, 0, 0]
       const n = Math.max(1, Math.round(count * (1 - countJitter * this.random())))
       for (let k = 0; k < n; k++) {
         if (bothAxes) {
@@ -182,7 +194,7 @@ export function seeded(seed: number): () => number {
 }
 
 export type DynControl = 'off' | 'fade' | 'pressure' | 'tilt'
-export type AngleControl = DynControl | 'direction' | 'initial'
+export type AngleControl = DynControl | 'direction' | 'initial' | 'rotation'
 export type DynTarget = 'size' | 'angle' | 'roundness' | 'opacity' | 'flow'
 
 export interface DynamicsSettings {
@@ -270,6 +282,7 @@ export class DabShaper {
       const tiltX = inputs[k + 1] ?? 0
       const tiltY = inputs[k + 2] ?? 0
       const direction = inputs[k + 3] ?? 0
+      const twist = inputs[k + 4] ?? 0
       if (this.#initial === null && this.#index > 0 && direction !== 0) this.#initial = direction
       const control = (c: DynControl, target: DynTarget) =>
         c === 'pressure' ? pressure : c === 'tilt' ? tiltAmount(tiltX, tiltY) : c === 'fade' ? Math.max(0, 1 - this.#index / Math.max(1, d.fadeSteps[target])) : 1
@@ -286,6 +299,8 @@ export class DabShaper {
         const base =
           ac === 'direction'
             ? direction
+            : ac === 'rotation'
+              ? -twist
             : ac === 'initial'
               ? (this.#initial ?? direction)
               : ac === 'tilt'

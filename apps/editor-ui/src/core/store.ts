@@ -166,6 +166,8 @@ export interface BrushSettings {
   poseOverrideTilt: boolean
   posePressure: number
   poseOverridePressure: boolean
+  poseRotation: number
+  poseOverrideRotation: boolean
 }
 
 export const NO_SCATTER = {
@@ -230,6 +232,8 @@ export const NO_SCATTER = {
   poseOverrideTilt: false,
   posePressure: 1,
   poseOverridePressure: false,
+  poseRotation: 0,
+  poseOverrideRotation: false,
 } as const
 
 export interface BucketSettings {

@@ -160,7 +160,7 @@ export function strokePath(id = store.state.activePath, tool: StrokePathTool = '
     const total = along[along.length - 1]! || 1
     const run = new DabPath(base.size * (base.roundness < 1 ? base.roundness : 1), base.spacing, shaper ? shaper.sizeScale.bind(shaper) : null)
     for (let i = 0; i + 1 < line.length; i += 2) {
-      const pen = simulate ? { pressure: Math.max(0, Math.sin((Math.PI * along[i / 2]!) / total)), tiltX: 0, tiltY: 0 } : FULL_PEN
+      const pen = simulate ? { pressure: Math.max(0, Math.sin((Math.PI * along[i / 2]!) / total)), tiltX: 0, tiltY: 0, twist: 0 } : FULL_PEN
       const added = run.add(line[i]!, line[i + 1]!, pen)
       if (shaper) shaper.apply(added, run.recent)
     }
