@@ -72,6 +72,7 @@ export function moveLayers(ctx: GestureContext): Gesture {
     } else mb = null
     carried = carriedIds(d.layers, ids)
     hidden = carried.filter((id) => d.layers.find((n) => n.id === id)?.outside)
+    for (const id of hidden) d.prepareGhost(id)
   }
   const offset = (x: number, y: number) => {
     for (const id of carried) d.display.setOffset(id, x, y)

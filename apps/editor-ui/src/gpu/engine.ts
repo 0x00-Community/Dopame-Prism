@@ -195,19 +195,31 @@ export class DocGpu implements DisplayBackend {
     this.markDirty(rect)
   }
 
-  residentRects(id: string, rect: Rect, kind: PageKind = 'pixels'): Array<{ level: number; rect: Rect }> {
+  residentRects(id: string, rect: Rect, kind: PageKind = 'pixels', cover: Rect | null = null): Array<{ level: number; rect: Rect }> {
     const slot = this.#slots.get(id)
     if (slot === undefined) return []
     const atlas = this.#atlas(kind)
-    const levels = [0, ...(this.#region && this.#region.level > 0 ? [this.#region.level] : [])]
+    const shown = this.#region?.level ?? 0
+    const levels = [0, ...(shown > 0 ? [shown] : [])]
+    const covered = cover ? intersect(rect, cover) : null
     const out: Array<{ level: number; rect: Rect }> = []
+    const g = atlas.geometry
     for (const level of levels) {
-      const g = atlas.geometry
+      const seen = new Set<string>()
+      const add = (tx: number, ty: number) => {
+        const key = `${tx},${ty}`
+        if (seen.has(key)) return
+        seen.add(key)
+        const x = tx * TILE
+        const y = ty * TILE
+        out.push({ level, rect: { x, y, w: Math.min(TILE, g.width[level]! - x), h: Math.min(TILE, g.height[level]! - y) } })
+      }
       for (const t of tilesOf(levelRect(rect, level), g.width[level]!, g.height[level]!)) {
         const e = atlas.entry(slot, level, t.tx, t.ty)
-        const x = t.tx * TILE
-        const y = t.ty * TILE
-        if (e !== 0 && e !== 0xffffffff) out.push({ level, rect: { x, y, w: Math.min(TILE, g.width[level]! - x), h: Math.min(TILE, g.height[level]! - y) } })
+        if (e !== 0 && e !== 0xffffffff) add(t.tx, t.ty)
+      }
+      if (level === shown && covered && covered.w > 0 && covered.h > 0) {
+        for (const t of tilesOf(levelRect(covered, level), g.width[level]!, g.height[level]!)) add(t.tx, t.ty)
       }
     }
     return out

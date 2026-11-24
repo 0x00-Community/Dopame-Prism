@@ -69,7 +69,7 @@ export interface DisplayBackend {
   invalidate(id: string, rect: Rect, bounds: Rect | null, kind?: PageKind): void
   warm(ids: readonly string[]): Promise<void>
   settle(): Promise<number>
-  residentRects(id: string, rect: Rect, kind?: PageKind): Array<{ level: number; rect: Rect }>
+  residentRects(id: string, rect: Rect, kind?: PageKind, cover?: Rect | null): Array<{ level: number; rect: Rect }>
   uploadAt(id: string, kind: PageKind, level: number, rect: Rect, bytes: Uint8Array): void
   uploadMask(id: string, rect: Rect, bytes: Uint8Array, value: number): void
   release(id: string): void

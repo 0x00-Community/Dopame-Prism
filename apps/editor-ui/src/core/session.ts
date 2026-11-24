@@ -145,6 +145,33 @@ export class DocumentSession {
     return hits.filter((id): id is string => id !== null).reverse()
   }
 
+  #ghostKeys = new Map<string, string>()
+
+  #ghostKey(layerId: string): string | null {
+    const node = this.snapshot.nodes.find((n) => n.id === layerId)
+    const f = node?.outside
+    return node && f ? `${node.generation}:${f.x},${f.y},${f.w},${f.h}:${this.display.displayLevel}` : null
+  }
+
+  prepareGhost(layerId: string): void {
+    const key = this.#ghostKey(layerId)
+    if (!key || this.#ghostKeys.get(layerId) === key) return
+    this.#ghostKeys.set(layerId, key)
+    const id = `${layerId}${GHOST}`
+    const level = this.display.displayLevel
+    const n = 2 ** level
+    const rect = { x: 0, y: 0, w: Math.ceil(this.snapshot.width / n), h: Math.ceil(this.snapshot.height / n) }
+    void this.#readPixels(id, rect, level)
+      .then((reply) => {
+        if (this.#ghostKeys.get(layerId) !== key || this.#closed) return
+        this.display.invalidate(id, this.#fullCanvas(), this.#fullCanvas())
+        const got = reply.result.rect
+        if (got.w > 0 && got.h > 0) this.display.uploadAt(id, 'pixels', level, got, reply.bin)
+        this.changed()
+      })
+      .catch(() => this.#ghostKeys.delete(layerId))
+  }
+
   setGhost(layerId: string, dx: number, dy: number): void {
     const node = this.snapshot.nodes.find((n) => n.id === layerId)
     const f = node?.outside
@@ -152,8 +179,8 @@ export class DocumentSession {
     const id = `${layerId}${GHOST}`
     if (!this.#ghosts.has(layerId)) {
       this.#ghosts.set(layerId, { dx, dy })
+      this.prepareGhost(layerId)
       this.#pushLayers()
-      this.display.invalidate(id, this.#fullCanvas(), this.#fullCanvas())
     }
     const s = Math.min(1, this.snapshot.width / f.w, this.snapshot.height / f.h)
     this.display.setTransform(id, [s, 0, 0, s, -s * (f.x + dx), -s * (f.y + dy)], s < 1)
@@ -161,10 +188,7 @@ export class DocumentSession {
 
   clearGhosts(): void {
     if (this.#ghosts.size === 0) return
-    for (const id of this.#ghosts.keys()) {
-      this.display.setTransform(`${id}${GHOST}`, null)
-      this.display.release(`${id}${GHOST}`)
-    }
+    for (const id of this.#ghosts.keys()) this.display.setTransform(`${id}${GHOST}`, null)
     this.#ghosts.clear()
     this.#pushLayers()
   }
@@ -540,7 +564,7 @@ export class DocumentSession {
       const rect = { x: r.x, y: r.y, w: r.w, h: r.h }
       refreshed.push({ layer: id, rect })
       if (effect) bounds.set(effect, rect)
-      for (const item of this.display.residentRects(id, rect)) {
+      for (const item of this.display.residentRects(id, rect, undefined, bounds.get(id) ?? null)) {
         jobs.push(async () => {
           const reply = await this.#readPixels(id, item.rect, item.level)
           const got = reply.result.rect
