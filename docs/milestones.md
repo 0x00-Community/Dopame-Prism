@@ -58,6 +58,18 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 267：文件 ▸ 文件简介**（⌥⇧⌘I）：Photoshop 文件简介的“基本”页：文档标题、作者、说明、关键字（用 ; 或 , 分隔）、版权状态（未知 / 受版权保护 / 公共域）、版权公告、版权信息 URL。点确定提交一次可撤销的 `document.info.set`；信息存在文档里，进入快照、日志与崩溃恢复。PSD 写出时放进图像资源 1060（XMP）：dc:title、dc:creator、dc:description、dc:subject、dc:rights、xmpRights:Marked、xmpRights:WebStatement，文字按 XML 转义；打开 PSD 时读回这些字段（Photoshop 存的 XMP 同样可读）。顺带修正：多行文本框沿用输入框的深色样式（原先是浏览器默认白底）。
+
+| 验证 | 结果 |
+|---|---|
+| 应用内：1920×1080 灰度云彩，填写全部字段（说明里含 `&` 与 `<rocks>`），确定后重开 | 各字段原样保留，状态 “Copyrighted” |
+| ⌘Z / ⇧⌘Z | 撤销后全部为空，重做后恢复 |
+| 存储为 PSD（存储框替换为脚本），用 macOS ImageIO 读取元数据 | 标题、作者、说明（`& <rocks>` 正确还原）、关键字 [clouds, sea, dawn]、版权 “© 2026 Test Author”、Marked = True、WebStatement 全部读到 |
+| 应用内打开刚存的 PSD（打开框替换为脚本），再开文件简介 | 新标签 “harbour”，七项与原文档一致 |
+| 原生测试 `file_info_round_trips_through_psd_xmp_and_the_journal`、`recovery_keeps_file_info` | 通过（421 项全部通过） |
+
+未做：文件简介的其它页（相机数据、IPTC、GPS、原始数据）、JPEG / PNG / TIFF 写出 XMP、元数据模板。
+
 **里程碑 265：编辑 ▸ 搜索（⌘F）**：Photoshop 的命令搜索框：顶部居中的输入框，输入几个词即列出匹配的菜单命令和工具（最多 12 条），每条显示名字、所在菜单路径（如 “Filter › Blur”）和快捷键；↑ / ↓ 选择，回车或单击执行，Esc 关闭。数据直接来自菜单表（含用户改过的快捷键）和工具表，不另维护列表；排序：词首匹配 > 词中开头 > 包含 > 只在菜单路径里出现，不可用的命令排后并变灰、不能执行。上一次滤镜仍是 ⌃⌘F（与新版 Photoshop 一致）。
 
 | 验证 | 结果 |

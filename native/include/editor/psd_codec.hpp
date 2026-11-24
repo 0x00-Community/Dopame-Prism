@@ -72,6 +72,7 @@ struct PsdDocument {
   std::vector<PsdResource> paths;
   std::vector<std::uint8_t> icc;
   std::vector<std::uint8_t> guides;
+  std::vector<std::uint8_t> xmp;
   std::vector<std::array<std::uint8_t, 3>> palette;
   int palette_count = 0;
   int transparent_index = -1;

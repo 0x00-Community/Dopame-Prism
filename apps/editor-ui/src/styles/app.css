@@ -27,7 +27,8 @@
   user-select: none;
 }
 
-input {
+input,
+textarea {
   user-select: text;
 }
 
@@ -74,7 +75,8 @@ button:disabled {
   opacity: 0.45;
 }
 
-input {
+input,
+textarea {
   font: inherit;
   color: var(--text-strong);
   background: var(--input);
@@ -5087,4 +5089,18 @@ input:disabled {
 
 .search-empty {
   padding: 16px 14px;
+}
+
+.dialog.file-info {
+  min-width: 560px;
+}
+
+.file-info-input {
+  width: 320px;
+  height: 26px;
+}
+
+.file-info-text {
+  width: 320px;
+  resize: vertical;
 }

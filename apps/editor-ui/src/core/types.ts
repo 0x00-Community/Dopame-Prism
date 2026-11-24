@@ -297,6 +297,7 @@ export interface Snapshot {
   readonly global_light?: { readonly angle: number; readonly altitude: number }
   readonly annotations?: { readonly notes?: readonly DocNote[]; readonly counts?: readonly CountGroup[] }
   readonly guides?: Guides
+  readonly info?: DocInfo
   readonly color_mode?: 'rgb' | 'gray' | 'indexed' | 'duotone' | 'bitmap'
   readonly duotone?: { readonly inks: readonly DuotoneInk[]; readonly stops: readonly WireColorStop[] } | null
   readonly palette?: readonly (readonly [number, number, number])[]
@@ -690,6 +691,16 @@ export interface TreeSpec {
   readonly leaf_size: number
   readonly height: number
   readonly thickness: number
+}
+
+export interface DocInfo {
+  readonly title?: string
+  readonly author?: string
+  readonly description?: string
+  readonly keywords?: readonly string[]
+  readonly copyright_status?: 'copyrighted' | 'public'
+  readonly copyright_notice?: string
+  readonly copyright_url?: string
 }
 
 export interface FlameSpec {

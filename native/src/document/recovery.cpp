@@ -51,6 +51,7 @@ struct Replay {
   Json palette = Json::array();
   Json duotone = Json::array();
   Json guides = Json::object();
+  Json info = Json::object();
   int depth = 8;
   bool gray = false;
   std::string mode = "rgb";
@@ -113,6 +114,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.annotations = snap.value("annotations", Json::object());
         r.light = snap.value("global_light", Json::object());
         r.guides = snap.value("guides", Json::object());
+        r.info = snap.value("info", Json::object());
         r.depth = snap.value("bit_depth", 8);
         r.mode = snap.value("color_mode", std::string("rgb"));
         r.gray = r.mode == "gray" || r.mode == "duotone" || r.mode == "bitmap";
@@ -181,6 +183,9 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
       }
       if (rec.contains("guides")) {
         r.guides = rec.at("guides");
+      }
+      if (rec.contains("info")) {
+        r.info = rec.at("info");
       }
       if (rec.contains("bit_depth")) {
         r.depth = rec.at("bit_depth").get<int>();
@@ -336,6 +341,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   state.light_angle = r.light.value("angle", 120.0);
   state.light_altitude = r.light.value("altitude", 30.0);
   state.guides = parse_guides(r.guides);
+  state.info = r.info.is_object() ? r.info : Json::object();
   state.depth = r.depth == 16 ? 16 : 8;
   state.gray = r.gray;
   state.bitmap = r.mode == "bitmap";

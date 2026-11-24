@@ -115,6 +115,7 @@ struct DocState {
   double light_angle = 120.0;
   double light_altitude = 30.0;
   Guides guides;
+  Json info = Json::object();
   int depth = 8;
   bool gray = false;
   std::vector<PaletteColor> palette;
@@ -191,6 +192,9 @@ struct TileChange {
 
 int find_layer(const DocState &state, const std::string &id);
 Json palette_json(const DocState &state);
+Json parse_doc_info(const Json &value);
+std::string info_xmp(const Json &info);
+Json info_from_xmp(const std::string &xmp);
 const char *layer_color_name(std::uint8_t label);
 bool parse_layer_color(const std::string &name, std::uint8_t &label);
 std::string color_mode_name(const DocState &state);

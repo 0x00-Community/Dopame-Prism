@@ -587,6 +587,8 @@ void op_document_comps_set(OpContext &c, const Json &, const Json &args) {
 
 void op_document_guides_set(OpContext &c, const Json &, const Json &args) { c.state.guides = parse_guides(args); }
 
+void op_document_info_set(OpContext &c, const Json &, const Json &args) { c.state.info = parse_doc_info(require_field(args, "info")); }
+
 void op_history_snapshot_restore(OpContext &c, const Json &, const Json &args) {
   const std::int64_t index = get_int_in(args, "index", 0, 63);
   if (static_cast<std::size_t>(index) >= c.doc.snapshots.size()) {
@@ -720,6 +722,7 @@ void add_layer_ops(OpTable &table) {
           {"annotations.set", op_annotations_set, false},
           {"document.global_light.set", op_global_light_set, false},
           {"document.guides.set", op_document_guides_set, false},
+          {"document.info.set", op_document_info_set, false},
           {"layer.rename", op_layer_rename, false},
           {"layer.color.set", op_layer_color_set, false},
           {"layer.link", op_layer_link, false},

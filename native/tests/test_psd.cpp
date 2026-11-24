@@ -769,3 +769,27 @@ TEST(open_tiff_round_trips_the_tiff_writer) {
   Bytes broken(t.begin(), t.begin() + 40);
   CHECK(!env.call("document.open", {{"asset_id", upload(env, broken)}}).ok());
 }
+
+TEST(file_info_round_trips_through_psd_xmp_and_the_journal) {
+  Env env;
+  Json made = env.create(8, 8);
+  const std::string doc = made["document_id"];
+  Json info{{"title", "Harbour <dawn> & mist"},
+            {"author", "A. Painter"},
+            {"description", "Study"},
+            {"keywords", {"sea", "boats"}},
+            {"copyright_status", "copyrighted"},
+            {"copyright_notice", "(c) 2026"},
+            {"copyright_url", "https://example.com/rights"}};
+  REQUIRE(env.commit(doc, 0, {{{"op", "document.info.set"}, {"args", {{"info", info}}}}}).ok());
+  CHECK(env.snapshot(doc)["info"] == info);
+  CHECK_EQ(env.commit(doc, 1, {{{"op", "document.info.set"}, {"args", {{"info", {{"copyright_status", "maybe"}}}}}}}).code(),
+           std::string("INVALID_ARGUMENT"));
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  Call again = env.call("document.open", {{"asset_id", upload(env, out)}});
+  REQUIRE(again.ok());
+  CHECK(again.result()["info"] == info);
+  CHECK(mentions(again.result()["import_report"]["preserved"], "file info (XMP)"));
+}

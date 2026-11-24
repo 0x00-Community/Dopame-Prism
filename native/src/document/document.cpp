@@ -8,6 +8,7 @@
 #include "editor/style_args.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <unordered_map>
 
 namespace editor {
@@ -599,6 +600,7 @@ Json snapshot_json(const Document &doc) {
               {"annotations", doc.state.annotations},
               {"global_light", {{"angle", doc.state.light_angle}, {"altitude", doc.state.light_altitude}}},
               {"guides", guides_json(doc.state.guides)},
+              {"info", doc.state.info},
               {"bit_depth", doc.state.depth},
               {"color_mode", color_mode_name(doc.state)},
               {"palette", palette_json(doc.state)},
@@ -622,6 +624,215 @@ bool parse_layer_color(const std::string &name, std::uint8_t &label) {
     }
   }
   return false;
+}
+
+namespace {
+
+const char *const kInfoText[] = {"title", "author", "description", "copyright_notice", "copyright_url"};
+
+std::string xml_escape(const std::string &s) {
+  std::string out;
+  for (char c : s) {
+    switch (c) {
+    case '&':
+      out += "&amp;";
+      break;
+    case '<':
+      out += "&lt;";
+      break;
+    case '>':
+      out += "&gt;";
+      break;
+    case '"':
+      out += "&quot;";
+      break;
+    default:
+      out += c;
+    }
+  }
+  return out;
+}
+
+std::string xml_unescape(const std::string &s) {
+  std::string out;
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    if (s[i] != '&') {
+      out += s[i];
+      continue;
+    }
+    static const std::pair<const char *, char> kEntities[] = {{"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&apos;", '\''}};
+    bool hit = false;
+    for (const auto &e : kEntities) {
+      const std::size_t n = std::strlen(e.first);
+      if (s.compare(i, n, e.first) == 0) {
+        out += e.second;
+        i += n - 1;
+        hit = true;
+        break;
+      }
+    }
+    if (!hit) {
+      out += s[i];
+    }
+  }
+  return out;
+}
+
+std::vector<std::string> xmp_items(const std::string &xmp, const std::string &tag) {
+  std::vector<std::string> out;
+  const std::size_t open = xmp.find("<" + tag + ">");
+  if (open == std::string::npos) {
+    return out;
+  }
+  const std::size_t close = xmp.find("</" + tag + ">", open);
+  std::size_t at = open;
+  while (true) {
+    const std::size_t li = xmp.find("<rdf:li", at);
+    if (li == std::string::npos || li > close) {
+      break;
+    }
+    const std::size_t start = xmp.find('>', li);
+    const std::size_t end = xmp.find("</rdf:li>", start);
+    if (start == std::string::npos || end == std::string::npos || end > close) {
+      break;
+    }
+    out.push_back(xml_unescape(xmp.substr(start + 1, end - start - 1)));
+    at = end;
+  }
+  return out;
+}
+
+std::string xmp_simple(const std::string &xmp, const std::string &tag) {
+  const std::size_t open = xmp.find("<" + tag + ">");
+  if (open == std::string::npos) {
+    const std::size_t attr = xmp.find(tag + "=\"");
+    if (attr == std::string::npos) {
+      return "";
+    }
+    const std::size_t start = attr + tag.size() + 2;
+    const std::size_t end = xmp.find('"', start);
+    return end == std::string::npos ? "" : xml_unescape(xmp.substr(start, end - start));
+  }
+  const std::size_t start = open + tag.size() + 2;
+  const std::size_t end = xmp.find("</" + tag + ">", start);
+  return end == std::string::npos ? "" : xml_unescape(xmp.substr(start, end - start));
+}
+
+}
+
+Json parse_doc_info(const Json &value) {
+  if (!value.is_object()) {
+    fail(StatusCode::InvalidArgument, "info must be an object");
+  }
+  Json out = Json::object();
+  for (const char *key : kInfoText) {
+    if (value.contains(key)) {
+      if (!value[key].is_string() || value[key].get<std::string>().size() > 4096) {
+        fail(StatusCode::InvalidArgument, std::string("info.") + key + " must be a string of at most 4096 bytes");
+      }
+      if (!value[key].get<std::string>().empty()) {
+        out[key] = value[key];
+      }
+    }
+  }
+  if (value.contains("keywords")) {
+    const Json &k = value["keywords"];
+    if (!k.is_array() || k.size() > 256) {
+      fail(StatusCode::InvalidArgument, "info.keywords must be a list of at most 256 strings");
+    }
+    Json list = Json::array();
+    for (const Json &w : k) {
+      if (!w.is_string() || w.get<std::string>().size() > 256) {
+        fail(StatusCode::InvalidArgument, "info.keywords must be strings of at most 256 bytes");
+      }
+      if (!w.get<std::string>().empty()) {
+        list.push_back(w);
+      }
+    }
+    if (!list.empty()) {
+      out["keywords"] = list;
+    }
+  }
+  if (value.contains("copyright_status")) {
+    const std::string s = value["copyright_status"].is_string() ? value["copyright_status"].get<std::string>() : "";
+    if (s != "unknown" && s != "copyrighted" && s != "public") {
+      fail(StatusCode::InvalidArgument, "info.copyright_status must be unknown, copyrighted or public");
+    }
+    if (s != "unknown") {
+      out["copyright_status"] = s;
+    }
+  }
+  return out;
+}
+
+std::string info_xmp(const Json &info) {
+  auto text = [&](const char *key) { return info.contains(key) ? xml_escape(info[key].get<std::string>()) : std::string(); };
+  std::string x = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n"
+                  "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                  "<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
+                  "xmlns:xmpRights=\"http://ns.adobe.com/xap/1.0/rights/\" xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\"";
+  if (info.contains("copyright_status")) {
+    x += std::string(" xmpRights:Marked=\"") + (info["copyright_status"] == "copyrighted" ? "True" : "False") + "\"";
+  }
+  if (info.contains("copyright_url")) {
+    x += " xmpRights:WebStatement=\"" + text("copyright_url") + "\"";
+  }
+  x += ">";
+  if (info.contains("title")) {
+    x += "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">" + text("title") + "</rdf:li></rdf:Alt></dc:title>";
+  }
+  if (info.contains("author")) {
+    x += "<dc:creator><rdf:Seq><rdf:li>" + text("author") + "</rdf:li></rdf:Seq></dc:creator>";
+  }
+  if (info.contains("description")) {
+    x += "<dc:description><rdf:Alt><rdf:li xml:lang=\"x-default\">" + text("description") + "</rdf:li></rdf:Alt></dc:description>";
+  }
+  if (info.contains("keywords")) {
+    x += "<dc:subject><rdf:Bag>";
+    for (const Json &w : info["keywords"]) {
+      x += "<rdf:li>" + xml_escape(w.get<std::string>()) + "</rdf:li>";
+    }
+    x += "</rdf:Bag></dc:subject>";
+  }
+  if (info.contains("copyright_notice")) {
+    x += "<dc:rights><rdf:Alt><rdf:li xml:lang=\"x-default\">" + text("copyright_notice") + "</rdf:li></rdf:Alt></dc:rights>";
+  }
+  x += "</rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end=\"w\"?>";
+  return x;
+}
+
+Json info_from_xmp(const std::string &xmp) {
+  Json out = Json::object();
+  auto first = [&](const std::string &tag) {
+    const std::vector<std::string> items = xmp_items(xmp, tag);
+    return items.empty() ? std::string() : items.front();
+  };
+  if (std::string v = first("dc:title"); !v.empty()) {
+    out["title"] = v;
+  }
+  if (std::string v = first("dc:creator"); !v.empty()) {
+    out["author"] = v;
+  }
+  if (std::string v = first("dc:description"); !v.empty()) {
+    out["description"] = v;
+  }
+  if (std::string v = first("dc:rights"); !v.empty()) {
+    out["copyright_notice"] = v;
+  }
+  const std::vector<std::string> keywords = xmp_items(xmp, "dc:subject");
+  if (!keywords.empty()) {
+    out["keywords"] = keywords;
+  }
+  const std::string marked = xmp_simple(xmp, "xmpRights:Marked");
+  if (marked == "True") {
+    out["copyright_status"] = "copyrighted";
+  } else if (marked == "False") {
+    out["copyright_status"] = "public";
+  }
+  if (std::string v = xmp_simple(xmp, "xmpRights:WebStatement"); !v.empty()) {
+    out["copyright_url"] = v;
+  }
+  return out;
 }
 
 std::string color_mode_name(const DocState &state) {

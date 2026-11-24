@@ -1088,3 +1088,14 @@ TEST(recovery_keeps_layer_color_labels) {
   REQUIRE(rec.ok());
   CHECK_EQ(rec.result()["nodes"][0]["color_label"].get<std::string>(), std::string("green"));
 }
+
+TEST(recovery_keeps_file_info) {
+  Env env;
+  Json snap = env.create(8, 8);
+  std::string doc = snap["document_id"];
+  REQUIRE(env.commit(doc, 0, {{{"op", "document.info.set"}, {"args", {{"info", {{"title", "Kept"}}}}}}}).ok());
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["info"]["title"].get<std::string>(), std::string("Kept"));
+}

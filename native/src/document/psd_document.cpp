@@ -379,6 +379,12 @@ void import_extras(const PsdDocument &psd, DocState &state, Report &report, Thre
     report.preserved(std::to_string(paths) + " paths");
   }
   state.guides = guides_from_records(psd.guides);
+  if (!psd.xmp.empty()) {
+    state.info = info_from_xmp(std::string(psd.xmp.begin(), psd.xmp.end()));
+    if (!state.info.empty()) {
+      report.preserved("file info (XMP)");
+    }
+  }
   if (!state.guides.h.empty() || !state.guides.v.empty()) {
     report.preserved(std::to_string(state.guides.h.size() + state.guides.v.size()) + " guides");
   }
@@ -671,6 +677,10 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     if (!state.guides.h.empty() || !state.guides.v.empty()) {
       resources.push_back({1032, "", guide_records(state.guides)});
     }
+    if (!state.info.empty()) {
+      const std::string xmp = info_xmp(state.info);
+      resources.push_back({1060, "", std::vector<std::uint8_t>(xmp.begin(), xmp.end())});
+    }
     for (std::size_t i = 0; i < state.paths.size() && i < 998; ++i) {
       const PathItem &p = state.paths[i];
       resources.push_back(
@@ -886,6 +896,10 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   }
   if (!state.guides.h.empty() || !state.guides.v.empty()) {
     resources.push_back({1032, "", guide_records(state.guides)});
+  }
+  if (!state.info.empty()) {
+    const std::string xmp = info_xmp(state.info);
+    resources.push_back({1060, "", std::vector<std::uint8_t>(xmp.begin(), xmp.end())});
   }
   for (std::size_t i = 0; i < state.paths.size() && i < 998; ++i) {
     const PathItem &p = state.paths[i];
