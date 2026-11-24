@@ -4,6 +4,13 @@ export function rgbToHex(c: Rgb): string {
   return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('')
 }
 
+export function parseHex(text: string): Rgb | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(text.trim())
+  if (!m) return null
+  const v = parseInt(m[1]!, 16)
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+}
+
 export function rgbToHsv([r, g, b]: Rgb): [number, number, number] {
   const rf = r / 255
   const gf = g / 255

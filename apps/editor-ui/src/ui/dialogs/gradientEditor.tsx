@@ -3,10 +3,8 @@ import { gradientSwatch, resolveGradient, sampleGradient, type ColorStop, type G
 import { addGradientPreset, removeGradientPreset } from '../../core/gradientPresets.ts'
 import { store, useApp } from '../../core/store.ts'
 import type { Rgb3 } from '../../core/types.ts'
-import { NumberBox } from '../adjustControls.tsx'
-import { ColorField } from '../layerStyle.tsx'
 import { GradientPresetGrid } from '../options/GradientPicker.tsx'
-import { Dropdown, fieldKeys, ImageCanvas } from '../widgets.tsx'
+import { ColorField, Dropdown, fieldKeys, ImageCanvas, NumberField } from '../widgets.tsx'
 import { close, useCancel } from './frame.tsx'
 
 const BAR = 440
@@ -264,17 +262,29 @@ export function GradientEditor({
             <legend>Stops</legend>
             <div className={selOpacity ? 'gradient-stop-fields' : opacity ? 'gradient-stop-fields disabled' : 'gradient-stop-fields hidden'}>
               <span>Opacity:</span>
-              <NumberBox
-                value={selOpacity ? pct(selOpacity.opacity) : ''}
+              <NumberField
+                className=""
                 width={48}
-                onChange={(v) => sel && selOpacity && setOpacityStop(sel.index, { opacity: clamp(Number(v) || 0, 0, 100) / 100 })}
+                value={selOpacity ? Math.round(selOpacity.opacity * 100) : 0}
+                min={0}
+                max={100}
+                format={(v) => (selOpacity ? String(v) : '')}
+                disabled={!selOpacity}
+                live
+                onChange={(v) => sel && selOpacity && setOpacityStop(sel.index, { opacity: v / 100 })}
               />
               <span>%</span>
               <span>Location:</span>
-              <NumberBox
-                value={selOpacity ? pct(selOpacity.at) : ''}
+              <NumberField
+                className=""
                 width={48}
-                onChange={(v) => sel && selOpacity && setOpacityStop(sel.index, { at: clamp(Number(v) || 0, 0, 100) / 100 })}
+                value={selOpacity ? Math.round(selOpacity.at * 100) : 0}
+                min={0}
+                max={100}
+                format={(v) => (selOpacity ? String(v) : '')}
+                disabled={!selOpacity}
+                live
+                onChange={(v) => sel && selOpacity && setOpacityStop(sel.index, { at: v / 100 })}
               />
               <span>%</span>
               <button disabled={!selOpacity || def.opacities.length <= 2} onPointerUp={() => sel && removeStop(sel)}>
@@ -299,10 +309,16 @@ export function GradientEditor({
                 onChange={(m) => sel && selColor && setColorStop(sel.index, { color: m === 'user' ? colorOf(selColor.color) : m })}
               />
               <span>Location:</span>
-              <NumberBox
-                value={selColor ? pct(selColor.at) : ''}
+              <NumberField
+                className=""
                 width={48}
-                onChange={(v) => sel && selColor && setColorStop(sel.index, { at: clamp(Number(v) || 0, 0, 100) / 100 })}
+                value={selColor ? Math.round(selColor.at * 100) : 0}
+                min={0}
+                max={100}
+                format={(v) => (selColor ? String(v) : '')}
+                disabled={!selColor}
+                live
+                onChange={(v) => sel && selColor && setColorStop(sel.index, { at: v / 100 })}
               />
               <span>%</span>
               <button disabled={!selColor || def.colors.length <= 2} onPointerUp={() => sel && removeStop(sel)}>

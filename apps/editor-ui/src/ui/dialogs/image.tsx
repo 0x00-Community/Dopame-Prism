@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import * as actions from '../../core/actions.ts'
 import { store, useDoc } from '../../core/store.ts'
-import { Check, Dropdown, Field, fieldKeys, Icon } from '../widgets.tsx'
+import { Check, Dropdown, Field, Icon, NumberField } from '../widgets.tsx'
 import { useEnter, close } from './frame.tsx'
 
 type Resample = 'bicubic' | 'bilinear' | 'nearest'
@@ -16,17 +16,12 @@ function megabytes(w: number, h: number): string {
   return `${((w * h * 3) / 2 ** 20).toFixed(1)}M`
 }
 
-export function digits(value: string): number {
-  return Number(value.replace(/[^\d]/g, '')) || 0
-}
-
 export function RotateArbitraryDialog() {
-  const [text, setText] = useState('0')
+  const [v, setV] = useState(0)
   const [direction, setDirection] = useState<'cw' | 'ccw'>('cw')
   const ok = () => {
-    const v = Math.min(359.99, Math.max(-359.99, Number(text)))
     store.set({ dialog: null })
-    if (Number.isFinite(v)) actions.rotateArbitrary(direction === 'cw' ? v : -v)
+    actions.rotateArbitrary(direction === 'cw' ? v : -v)
   }
   useEnter(ok)
   return (
@@ -35,7 +30,7 @@ export function RotateArbitraryDialog() {
         <div className="dialog-title">Rotate Canvas</div>
         <div className="dialog-body column adjust">
           <Field label="Angle:">
-            <input className="props-input" value={text} autoFocus onChange={(e) => setText(e.target.value)} style={{ width: 72 }} />
+            <NumberField className="num" value={v} min={-359.99} max={359.99} step={0.01} format={(a) => String(+a.toFixed(2))} live autoFocus onChange={setV} />
           </Field>
           <Check label="°CW" checked={direction === 'cw'} onChange={() => setDirection('cw')} />
           <Check label="°CCW" checked={direction === 'ccw'} onChange={() => setDirection('ccw')} />
@@ -113,28 +108,31 @@ export function ImageSizeDialog() {
             <div className="dialog-form">
               <div className="linked-pair">
                 <Field label="Width:">
-                  <input
+                  <NumberField
                     className="num"
-                    value={String(w)}
-                    onChange={(e) => {
-                      const v = digits(e.target.value)
+                    value={w}
+                    min={1}
+                    max={16384}
+                    live
+                    autoFocus
+                    onChange={(v) => {
                       setW(v)
                       if (linked) setH(Math.max(1, Math.round((v * H) / W)))
                     }}
-                    onKeyDown={fieldKeys}
                   />
                   <span className="field-unit">px</span>
                 </Field>
                 <Field label="Height:">
-                  <input
+                  <NumberField
                     className="num"
-                    value={String(h)}
-                    onChange={(e) => {
-                      const v = digits(e.target.value)
+                    value={h}
+                    min={1}
+                    max={16384}
+                    live
+                    onChange={(v) => {
                       setH(v)
                       if (linked) setW(Math.max(1, Math.round((v * W) / H)))
                     }}
-                    onKeyDown={fieldKeys}
                   />
                   <span className="field-unit">px</span>
                 </Field>
@@ -200,21 +198,11 @@ export function CanvasSizeDialog() {
           <div className="size-grid">
             <div className="dialog-form">
               <Field label="Width:">
-                <input
-                  className="num"
-                  value={String(w)}
-                  onChange={(e) => setW((e.target.value.trim().startsWith('-') ? -1 : 1) * digits(e.target.value))}
-                  onKeyDown={fieldKeys}
-                />
+                <NumberField className="num" value={w} min={relative ? 1 - W : 1} max={relative ? 16384 - W : 16384} live autoFocus onChange={setW} />
                 <span className="field-unit">px</span>
               </Field>
               <Field label="Height:">
-                <input
-                  className="num"
-                  value={String(h)}
-                  onChange={(e) => setH((e.target.value.trim().startsWith('-') ? -1 : 1) * digits(e.target.value))}
-                  onKeyDown={fieldKeys}
-                />
+                <NumberField className="num" value={h} min={relative ? 1 - H : 1} max={relative ? 16384 - H : 16384} live onChange={setH} />
                 <span className="field-unit">px</span>
               </Field>
               <Check

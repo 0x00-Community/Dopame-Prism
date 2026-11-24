@@ -2,8 +2,7 @@ import * as actions from '../core/actions.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
 import type { Rgb3, TextAlign, TextSpec, TextStyle } from '../core/types.ts'
 import { FONTS, fontString, parseFont } from '../tools/text.ts'
-import { HexColor } from './panels/properties.tsx'
-import { Dropdown, Icon, NumberInput, Panel } from './widgets.tsx'
+import { ColorField, Dropdown, Icon, NumberField, Panel } from './widgets.tsx'
 
 const STYLES: readonly TextStyle[] = ['Regular', 'Bold', 'Italic', 'Bold Italic']
 
@@ -107,19 +106,19 @@ export function CharacterPage({ embedded = false }: { embedded?: boolean }) {
         <span className="type-label" title="Font size">
           T<sub>T</sub>
         </span>
-        <NumberInput value={s.size} min={1} max={2000} unit="px" onChange={(size) => set({ size, leading: Math.round(size * 1.2) })} />
+        <NumberField value={s.size} min={1} max={2000} unit="px" onChange={(size) => set({ size, leading: Math.round(size * 1.2) })} />
         <span className="type-label" title="Leading">
           A<sub>A</sub>
         </span>
-        <NumberInput value={s.leading} min={1} max={5000} unit="px" onChange={(leading) => set({ leading })} />
+        <NumberField value={s.leading} min={1} max={5000} unit="px" onChange={(leading) => set({ leading })} />
         <span className="type-label" title="Tracking (thousandths of an em)">
           VA
         </span>
         <span className="type-wide">
-          <NumberInput value={s.tracking} min={-1000} max={10000} unit="‰" onChange={(tracking) => set({ tracking })} />
+          <NumberField value={s.tracking} min={-1000} max={10000} unit="‰" onChange={(tracking) => set({ tracking })} />
         </span>
         <span className="type-label">Color</span>
-        <HexColor key={s.color.join()} value={s.color} onCommit={(color) => set({ color: [color[0], color[1], color[2]] })} />
+        <ColorField value={s.color} live={false} onChange={(color) => set({ color: [color[0], color[1], color[2]] })} />
       </div>
       {embedded ? null : <div className="props-sub">{TARGET_NOTES[s.target]}</div>}
     </div>

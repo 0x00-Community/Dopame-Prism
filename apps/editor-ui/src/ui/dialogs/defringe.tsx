@@ -1,6 +1,6 @@
 import * as actions from '../../core/actions.ts'
 import { useSticky } from '../../core/sticky.ts'
-import { Field, NumberInput } from '../widgets.tsx'
+import { Field, NumberField } from '../widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 export function DefringeDialog() {
@@ -18,7 +18,7 @@ export function DefringeDialog() {
         <div className="dialog-title">Defringe</div>
         <div className="dialog-body column">
           <Field label="Width:">
-            <NumberInput value={width} min={1} max={200} unit="Pixels" onChange={setWidth} />
+            <NumberField value={width} min={1} max={200} unit="Pixels" onChange={setWidth} />
           </Field>
         </div>
         <div className="dialog-actions">

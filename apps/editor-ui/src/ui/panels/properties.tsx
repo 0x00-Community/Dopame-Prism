@@ -3,9 +3,9 @@ import * as actions from '../../core/actions.ts'
 import { store, useDoc } from '../../core/store.ts'
 import { ADJUST_LABELS, adjustmentOf, defaultAdjustment, LAYER_ADJUSTMENTS } from '../../core/adjustments.ts'
 import { AdjustControls } from '../adjustControls.tsx'
-import type { Adjustment, FillLayerWire, LayerNode, Rect, Rgb3 } from '../../core/types.ts'
+import type { Adjustment, FillLayerWire, LayerNode, Rect } from '../../core/types.ts'
 import { patternThumb } from '../../core/patterns.ts'
-import { Check, Dropdown, Field, Icon, ImageCanvas, NumberInput, Panel, Section, Slider } from '../widgets.tsx'
+import { Check, ColorField, Dropdown, Field, Icon, ImageCanvas, NumberField, Panel, Section, Slider } from '../widgets.tsx'
 import { GradientField } from '../gradientField.tsx'
 import { CharacterPage, ParagraphPage } from '../TypePanel.tsx'
 import { ShapeStyleControls, useShapeTarget } from '../shapeStyle.tsx'
@@ -56,38 +56,6 @@ function AdjustmentProperties({ layer }: { layer: LayerNode }) {
   )
 }
 
-const hex6 = (c: readonly number[]): string => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('')
-
-function parseHex6(text: string): Rgb3 | null {
-  const m = /^#?([0-9a-f]{6})$/i.exec(text.trim())
-  if (!m) return null
-  const v = parseInt(m[1]!, 16)
-  return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
-}
-
-export function HexColor({ value, onCommit }: { value: Rgb3; onCommit: (c: Rgb3) => void }) {
-  const [text, setText] = useState(hex6(value))
-  const commit = () => {
-    const c = parseHex6(text)
-    if (c && hex6(c) !== hex6(value)) onCommit(c)
-    else setText(hex6(value))
-  }
-  return (
-    <span className="style-color">
-      <span
-        className="style-swatch"
-        style={{ background: hex6(value) }}
-        title="Click: use the foreground color"
-        onPointerUp={() => {
-          const fg = store.state.fg
-          onCommit([fg[0], fg[1], fg[2]])
-        }}
-      />
-      <input className="props-input" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); e.stopPropagation() }} />
-    </span>
-  )
-}
-
 function FillProperties({ layer }: { layer: LayerNode }) {
   const fill = layer.fill_layer!
   const set = (next: FillLayerWire) => {
@@ -101,7 +69,7 @@ function FillProperties({ layer }: { layer: LayerNode }) {
         </div>
         <div className="props-grid fill-grid">
           <span>Color</span>
-          <HexColor value={fill.color} onCommit={(color) => set({ ...fill, color })} />
+          <ColorField value={fill.color} live={false} onChange={(color) => set({ ...fill, color })} />
         </div>
         <div className="props-sub">Fill layer · covers the canvas; paint its mask to shape it</div>
       </div>
@@ -111,18 +79,7 @@ function FillProperties({ layer }: { layer: LayerNode }) {
   const number = (label: string, value: number, min: number, max: number, apply: (v: number) => FillLayerWire) => (
     <>
       <span>{label}</span>
-      <input
-        className="props-input"
-        defaultValue={String(value)}
-        onBlur={(e) => {
-          const v = Number(e.target.value)
-          if (Number.isFinite(v)) set(apply(Math.min(max, Math.max(min, v))))
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-          e.stopPropagation()
-        }}
-      />
+      <NumberField className="props-input" value={value} min={min} max={max} onChange={(v) => set(apply(v))} />
     </>
   )
   return (
@@ -156,47 +113,23 @@ function FillProperties({ layer }: { layer: LayerNode }) {
 function ShapeProperties({ layer }: { layer: LayerNode }) {
   const shape = layer.shape!
   const line = shape.kind === 'line'
-  const shown = () => ({
-    w: String(Math.round(shape.w)),
-    h: String(Math.round(shape.h)),
-    x: String(Math.round(shape.x)),
-    y: String(Math.round(shape.y)),
-    a: String(Math.round((shape.angle ?? 0) * 10) / 10),
-  })
-  const [text, setText] = useState(shown)
   const target = useShapeTarget()
-  const commit = () => {
-    const base = shown()
-    const read = (key: keyof typeof base, fallback: number, min: number) => {
-      if (text[key] === base[key]) return fallback
-      const n = Number(text[key])
-      return Number.isFinite(n) && n >= min ? n : fallback
-    }
-    const spec = {
-      ...shape,
-      w: read('w', shape.w, line ? -1e6 : 1),
-      h: read('h', shape.h, line ? -1e6 : 1),
-      x: read('x', shape.x, -1e6),
-      y: read('y', shape.y, -1e6),
-      ...(line ? {} : { angle: read('a', shape.angle ?? 0, -360) }),
-    }
-    if (JSON.stringify(spec) !== JSON.stringify(shape)) actions.updateShape(layer.id, spec)
+  const field = (key: 'w' | 'h' | 'x' | 'y' | 'angle', label: string) => {
+    const signed = line || key === 'x' || key === 'y'
+    return (
+      <>
+        <span>{label}</span>
+        <NumberField
+          className="props-input"
+          value={key === 'angle' ? Math.round((shape.angle ?? 0) * 10) / 10 : Math.round(shape[key])}
+          min={key === 'angle' ? -360 : signed ? -1e6 : 1}
+          max={key === 'angle' ? 360 : 1e6}
+          step={key === 'angle' ? 0.1 : 1}
+          onChange={(v) => actions.updateShape(layer.id, { ...shape, [key]: v })}
+        />
+      </>
+    )
   }
-  const field = (key: keyof typeof text, label: string) => (
-    <>
-      <span>{label}</span>
-      <input
-        className="props-input"
-        value={text[key]}
-        onChange={(e) => setText({ ...text, [key]: e.target.value })}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') commit()
-          e.stopPropagation()
-        }}
-      />
-    </>
-  )
   const label = { ellipse: 'Ellipse', rounded_rect: 'Rounded Rectangle', rect: 'Rectangle', polygon: 'Polygon', line: 'Line' }[shape.kind]
   return (
     <div className="props">
@@ -208,7 +141,7 @@ function ShapeProperties({ layer }: { layer: LayerNode }) {
         {field('h', 'H')}
         {field('x', 'X')}
         {field('y', 'Y')}
-        {line ? null : field('a', '∠')}
+        {line ? null : field('angle', '∠')}
       </div>
       <div className="props-heading">Appearance</div>
       <div className="shape-style-row">
@@ -418,17 +351,17 @@ function TransformFields({ id, box }: { id: string; box: Rect }) {
   return (
     <div className="props-transform">
       <span className="muted">W</span>
-      <NumberInput value={box.w} min={1} max={65536} unit="px" onChange={setW} />
+      <NumberField value={box.w} min={1} max={65536} unit="px" onChange={setW} />
       <span className={linked ? 'props-link on' : 'props-link'} title="Link width and height" onPointerDown={() => setLinked(!linked)}>
         <Icon name="link" size={12} />
       </span>
       <span className="muted">H</span>
-      <NumberInput value={box.h} min={1} max={65536} unit="px" onChange={setH} />
+      <NumberField value={box.h} min={1} max={65536} unit="px" onChange={setH} />
       <span className="muted">X</span>
-      <NumberInput value={box.x} min={-65536} max={65536} unit="px" onChange={(x) => place({ x })} />
+      <NumberField value={box.x} min={-65536} max={65536} unit="px" onChange={(x) => place({ x })} />
       <span />
       <span className="muted">Y</span>
-      <NumberInput value={box.y} min={-65536} max={65536} unit="px" onChange={(y) => place({ y })} />
+      <NumberField value={box.y} min={-65536} max={65536} unit="px" onChange={(y) => place({ y })} />
     </div>
   )
 }
@@ -456,17 +389,13 @@ function PatternFillProperties({ layer, fill }: { layer: LayerNode; fill: Extrac
           ))}
         </span>
         <span>Scale</span>
-        <input
+        <NumberField
           className="props-input"
-          defaultValue={String(scale)}
-          onBlur={(e) => {
-            const v = Math.round(Number(e.target.value))
-            if (Number.isFinite(v) && v !== scale) actions.updateFillLayer(layer.id, { kind: 'pattern', w: fill.w, h: fill.h, scale: Math.min(1000, Math.max(1, v)) })
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-            e.stopPropagation()
-          }}
+          value={scale}
+          min={1}
+          max={1000}
+          unit="%"
+          onChange={(v) => actions.updateFillLayer(layer.id, { kind: 'pattern', w: fill.w, h: fill.h, scale: v })}
         />
         <span>Tile</span>
         <span>

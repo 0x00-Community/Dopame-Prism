@@ -5,7 +5,7 @@ import { store, useApp, useDoc } from '../core/store.ts'
 import type { Rgb3, ShapeSpecWire, ShapeStrokeWire } from '../core/types.ts'
 import { SWATCH_GROUPS } from './panels/color.tsx'
 import { Popover } from './popover.tsx'
-import { Dropdown, Field, NumberInput } from './widgets.tsx'
+import { Dropdown, Field, NumberField } from './widgets.tsx'
 
 const ALIGNS = [
   { id: 'inside', label: 'Inside' },
@@ -137,28 +137,28 @@ export function ShapeStyleControls({ target }: { target: ShapeTarget }) {
       </Field>
       {stroke ? (
         <>
-          <NumberInput value={stroke.width} min={0.5} max={1000} unit="px" onChange={(width) => target.set({ stroke: { ...stroke, width } })} />
+          <NumberField value={stroke.width} min={0.5} max={1000} unit="px" onChange={(width) => target.set({ stroke: { ...stroke, width } })} />
           <Dropdown<ShapeStrokeWire['align']> value={stroke.align} options={ALIGNS} width={84} onChange={(align) => target.set({ stroke: { ...stroke, width: stroke.width, color, align } })} />
         </>
       ) : null}
       {target.kind === 'rect' || target.kind === 'rounded_rect' ? (
         <Field label="Radius:">
-          <NumberInput value={Math.round(target.radius)} min={0} max={10000} unit="px" onChange={(radius) => target.set({ radius })} />
+          <NumberField value={Math.round(target.radius)} min={0} max={10000} unit="px" onChange={(radius) => target.set({ radius })} />
         </Field>
       ) : null}
       {target.kind === 'polygon' ? (
         <>
           <Field label="Sides:">
-            <NumberInput value={target.sides} min={3} max={100} onChange={(sides) => target.set({ sides })} />
+            <NumberField value={target.sides} min={3} max={100} onChange={(sides) => target.set({ sides })} />
           </Field>
           <Field label="Indent Sides By:">
-            <NumberInput value={Math.round(target.star * 100)} min={0} max={99} unit="%" onChange={(v) => target.set({ star: v / 100 })} />
+            <NumberField value={Math.round(target.star * 100)} min={0} max={99} unit="%" onChange={(v) => target.set({ star: v / 100 })} />
           </Field>
         </>
       ) : null}
       {target.kind === 'line' ? (
         <Field label="Weight:">
-          <NumberInput value={target.weight} min={1} max={1000} unit="px" onChange={(weight) => target.set({ weight })} />
+          <NumberField value={target.weight} min={1} max={1000} unit="px" onChange={(weight) => target.set({ weight })} />
         </Field>
       ) : null}
     </>

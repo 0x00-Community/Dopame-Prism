@@ -2,47 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
 import { store, useApp, useDoc } from '../core/store.ts'
 import { DEFAULT_STYLE, STYLE_PAGES, styleOf, type StylePage } from '../core/styles.ts'
-import { BLEND_MODES, type BlendMode, type LayerStyleSpec, type Rgb3 } from '../core/types.ts'
+import { BLEND_MODES, type BlendMode, type LayerStyleSpec } from '../core/types.ts'
 import { GradientField } from './gradientField.tsx'
 import { patternThumb } from '../core/patterns.ts'
-import { Check, Dropdown, Field, fieldKeys, ImageCanvas, Slider } from './widgets.tsx'
+import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from './widgets.tsx'
 import { useCancel, useEnter } from './dialogs/frame.tsx'
-
-const hex = (c: Rgb3): string => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`
-
-function parseHex(text: string): Rgb3 | null {
-  const m = /^#?([0-9a-f]{6})$/i.exec(text.trim())
-  if (!m) return null
-  const v = parseInt(m[1]!, 16)
-  return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
-}
-
-export function ColorField({ value, onChange }: { value: Rgb3; onChange: (c: Rgb3) => void }) {
-  const [text, setText] = useState(hex(value))
-  useEffect(() => setText(hex(value)), [value[0], value[1], value[2]])
-  return (
-    <span className="style-color">
-      <span
-        className="style-swatch"
-        style={{ background: hex(value) }}
-        title="Click: use the foreground color"
-        onPointerUp={() => {
-          const fg = store.state.fg
-          onChange([fg[0], fg[1], fg[2]])
-        }}
-      />
-      <input
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value)
-          const c = parseHex(e.target.value)
-          if (c) onChange(c)
-        }}
-        onKeyDown={fieldKeys}
-      />
-    </span>
-  )
-}
 
 function Percent({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   return (

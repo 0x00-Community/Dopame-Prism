@@ -3,7 +3,7 @@ import * as actions from '../../core/actions.ts'
 import { store, useApp } from '../../core/store.ts'
 import { addGuide } from '../../core/guides.ts'
 import { BLEND_MODES, type BlendMode } from '../../core/types.ts'
-import { Check, Dropdown, Field, fieldKeys, ImageCanvas, Slider } from '../widgets.tsx'
+import { Check, Dropdown, Field, ImageCanvas, NumberField, Slider } from '../widgets.tsx'
 import { patternThumb } from '../../core/patterns.ts'
 import { useEnter, useCancel, close } from './frame.tsx'
 
@@ -137,12 +137,11 @@ export function FadeDialog() {
 
 export function NewGuideDialog() {
   const [axis, setAxis] = useState<'h' | 'v'>('h')
-  const [text, setText] = useState('0')
+  const [v, setV] = useState(0)
   const ok = () => {
     const doc = store.doc
-    const v = Math.round(Number(text))
     store.set({ dialog: null })
-    if (doc && Number.isFinite(v)) {
+    if (doc) {
       addGuide(doc, axis, v)
       store.set({ showGuides: true })
     }
@@ -157,7 +156,7 @@ export function NewGuideDialog() {
           <Check label="Horizontal" checked={axis === 'h'} onChange={() => setAxis('h')} />
           <Check label="Vertical" checked={axis === 'v'} onChange={() => setAxis('v')} />
           <Field label="Position:">
-            <input className="props-input" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={fieldKeys} /> px
+            <NumberField className="num" value={v} min={-65536} max={65536} unit="px" live autoFocus onChange={setV} />
           </Field>
         </div>
         <div className="dialog-actions">

@@ -3,7 +3,7 @@ import * as actions from '../../core/actions.ts'
 import { GRADIENT_KINDS, gradientSwatch, twoStop } from '../../core/gradient.ts'
 import { resetToolSettings, store, useApp, useDoc, type ColorReplaceSettings, type ReplaceMode } from '../../core/store.ts'
 import { PopupMenu } from '../panels/menu.tsx'
-import { Check, Dropdown, Field, Icon, ImageCanvas, NumberInput, Slider } from '../widgets.tsx'
+import { Check, Dropdown, Field, Icon, ImageCanvas, NumberField, Slider } from '../widgets.tsx'
 import { TOOLS } from '../toolDefs.ts'
 import { BrushPicker } from './BrushPicker.tsx'
 import { RulerOptions } from './RulerOptions.tsx'
@@ -199,21 +199,21 @@ export function OptionsBar() {
         </span>
         <span className="options-divider" />
         <Field label="X:">
-          <NumberInput value={Math.round(cx)} min={-65536} max={65536} unit="px" onChange={(x) => setT({ tx: transform.tx + x - cx })} />
+          <NumberField value={Math.round(cx)} min={-65536} max={65536} unit="px" onChange={(x) => setT({ tx: transform.tx + x - cx })} />
         </Field>
         <Field label="Y:">
-          <NumberInput value={Math.round(cy)} min={-65536} max={65536} unit="px" onChange={(y) => setT({ ty: transform.ty + y - cy })} />
+          <NumberField value={Math.round(cy)} min={-65536} max={65536} unit="px" onChange={(y) => setT({ ty: transform.ty + y - cy })} />
         </Field>
         <span className="options-divider" />
         <Field label="W:">
-          <NumberInput value={Math.round(transform.sx * 100)} min={-10000} max={10000} unit="%" onChange={(w) => w !== 0 && setT({ sx: w / 100 })} />
+          <NumberField value={Math.round(transform.sx * 100)} min={-10000} max={10000} unit="%" onChange={(w) => w !== 0 && setT({ sx: w / 100 })} />
         </Field>
         <Field label="H:">
-          <NumberInput value={Math.round(transform.sy * 100)} min={-10000} max={10000} unit="%" onChange={(h) => h !== 0 && setT({ sy: h / 100 })} />
+          <NumberField value={Math.round(transform.sy * 100)} min={-10000} max={10000} unit="%" onChange={(h) => h !== 0 && setT({ sy: h / 100 })} />
         </Field>
         <span className="options-divider" />
         <Field label="∠">
-          <NumberInput value={Math.round(degrees)} min={-360} max={360} unit="°" onChange={(a) => setT({ angle: (a * Math.PI) / 180 })} />
+          <NumberField value={Math.round(degrees)} min={-360} max={360} unit="°" onChange={(a) => setT({ angle: (a * Math.PI) / 180 })} />
         </Field>
         <Field label="Interpolation:">
           <span className="field-static">Bicubic</span>
@@ -362,7 +362,7 @@ export function OptionsBar() {
           ) : null}
           {tool !== 'pencil' ? (
             <Field label="∠">
-              <NumberInput value={Math.round(brush.angle)} min={-180} max={180} unit="°" onChange={(angle) => actions.adjustBrush({ angle })} />
+              <NumberField value={Math.round(brush.angle)} min={-180} max={180} unit="°" onChange={(angle) => actions.adjustBrush({ angle })} />
             </Field>
           ) : null}
           <span className="options-note muted" title="Platform gap G4: no tablet pressure on this runtime">
@@ -548,7 +548,7 @@ export function OptionsBar() {
           <SelectionModes />
           <span className="options-divider" />
           <Field label="Feather:">
-            <NumberInput value={select.feather} min={0} max={250} unit="px" onChange={(v) => setSelect({ feather: v })} />
+            <NumberField value={select.feather} min={0} max={250} unit="px" onChange={(v) => setSelect({ feather: v })} />
           </Field>
           <Check label="Anti-alias" checked={tool !== 'marquee' && select.antialias} disabled={tool === 'marquee'} onChange={(v) => setSelect({ antialias: v })} />
           {tool === 'magneticLasso' ? <MagneticOptions /> : null}
@@ -569,13 +569,13 @@ export function OptionsBar() {
               {select.style !== 'normal' ? (
                 <>
                   <Field label="Width:">
-                    <NumberInput value={select.styleW} min={1} max={16384} {...styleUnit} onChange={(styleW) => setSelect({ styleW })} />
+                    <NumberField value={select.styleW} min={1} max={16384} {...styleUnit} onChange={(styleW) => setSelect({ styleW })} />
                   </Field>
                   <button className="icon-button" title="Swap height and width" onClick={() => setSelect({ styleW: select.styleH, styleH: select.styleW })}>
                     <Icon name="swap" size={13} />
                   </button>
                   <Field label="Height:">
-                    <NumberInput value={select.styleH} min={1} max={16384} {...styleUnit} onChange={(styleH) => setSelect({ styleH })} />
+                    <NumberField value={select.styleH} min={1} max={16384} {...styleUnit} onChange={(styleH) => setSelect({ styleH })} />
                   </Field>
                 </>
               ) : null}
@@ -677,7 +677,7 @@ export function OptionsBar() {
           <SelectionModes />
           <span className="options-divider" />
           <Field label="Tolerance:">
-            <NumberInput value={wand.tolerance} min={0} max={255} onChange={(v) => setWand({ tolerance: v })} />
+            <NumberField value={wand.tolerance} min={0} max={255} onChange={(v) => setWand({ tolerance: v })} />
           </Field>
           <Check label="Contiguous" checked={wand.contiguous} onChange={(v) => setWand({ contiguous: v })} />
           <Check label="Sample All Layers" checked={wand.allLayers} onChange={(v) => setWand({ allLayers: v })} />
@@ -815,13 +815,13 @@ function MagneticOptions() {
     <>
       <span className="options-divider" />
       <Field label="Width:">
-        <NumberInput value={m.width} min={1} max={256} unit="px" onChange={(width) => set({ width })} />
+        <NumberField value={m.width} min={1} max={256} unit="px" onChange={(width) => set({ width })} />
       </Field>
       <Field label="Contrast:">
-        <NumberInput value={m.contrast} min={1} max={100} unit="%" onChange={(contrast) => set({ contrast })} />
+        <NumberField value={m.contrast} min={1} max={100} unit="%" onChange={(contrast) => set({ contrast })} />
       </Field>
       <Field label="Frequency:">
-        <NumberInput value={m.frequency} min={0} max={100} onChange={(frequency) => set({ frequency })} />
+        <NumberField value={m.frequency} min={0} max={100} onChange={(frequency) => set({ frequency })} />
       </Field>
     </>
   )

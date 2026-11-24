@@ -1,8 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import * as actions from '../../../core/actions.ts'
 import type { FilterPreview } from '../../../core/types.ts'
-import { NumberBox } from '../../adjustControls.tsx'
-import { Check, Field, Slider } from '../../widgets.tsx'
+import { Check, Field, NumberField, Slider } from '../../widgets.tsx'
 import { close } from '../frame.tsx'
 
 export const RADIUS_MIN = 0.1
@@ -74,7 +73,7 @@ export function RadiusField({ text, onText, fallback }: { text: string; onText: 
   return (
     <>
       <Field label="Radius:">
-        <NumberBox value={text} onChange={onText} width={64} />
+        <NumberField className="" width={64} value={radius} min={RADIUS_MIN} max={RADIUS_MAX} step={0.1} live onChange={(v) => onText(String(v))} />
         <span className="field-unit">Pixels</span>
       </Field>
       <Slider value={tickOf(radius)} min={0} max={RADIUS_TICKS} onChange={(t) => onText(String(radiusOf(t)))} width={260} />

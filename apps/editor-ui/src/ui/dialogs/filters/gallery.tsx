@@ -1,10 +1,9 @@
 import { useEffect, useRef } from 'react'
 import * as actions from '../../../core/actions.ts'
 import { useSticky } from '../../../core/sticky.ts'
-import { ColorField } from '../../layerStyle.tsx'
 import { useApp } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
-import { Dropdown, Field, Icon, Slider } from '../../widgets.tsx'
+import { ColorField, Dropdown, Field, Icon, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog } from './shared.tsx'
 

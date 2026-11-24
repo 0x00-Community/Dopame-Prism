@@ -3,7 +3,7 @@ import * as actions from '../../core/actions.ts'
 import { discardJournals, recoverJournals } from '../../core/recovery.ts'
 import { store, useApp } from '../../core/store.ts'
 import { BUILTIN_PROFILES } from '../../core/colorProfile.ts'
-import { Dropdown, Field } from '../widgets.tsx'
+import { Dropdown, Field, NumberField } from '../widgets.tsx'
 import { useEnter } from './frame.tsx'
 
 function CompatSection({ title, items }: { title: string; items: readonly string[] }) {
@@ -143,11 +143,11 @@ export function NewDocumentDialog() {
               <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
             </Field>
             <Field label="Width:">
-              <input className="num" value={String(w)} onChange={(e) => setW(Number(e.target.value.replace(/\D/g, '')) || 0)} onKeyDown={(e) => e.stopPropagation()} />
+              <NumberField className="num" value={w} min={1} max={16384} live onChange={setW} />
               <span className="field-unit">px</span>
             </Field>
             <Field label="Height:">
-              <input className="num" value={String(h)} onChange={(e) => setH(Number(e.target.value.replace(/\D/g, '')) || 0)} onKeyDown={(e) => e.stopPropagation()} />
+              <NumberField className="num" value={h} min={1} max={16384} live onChange={setH} />
               <span className="field-unit">px</span>
             </Field>
             <Field label="Background:">

@@ -1,7 +1,7 @@
 import * as actions from '../../core/actions.ts'
 import { store, useApp } from '../../core/store.ts'
 import { rgbToHex } from '../../core/color.ts'
-import { Dropdown, Field, Icon, NumberInput } from '../widgets.tsx'
+import { Dropdown, Field, Icon, NumberField } from '../widgets.tsx'
 import { FONTS, fontString, parseFont } from '../../tools/text.ts'
 
 const STYLES = ['Regular', 'Bold', 'Italic', 'Bold Italic'] as const
@@ -36,7 +36,7 @@ export function TypeOptions() {
       <Dropdown value={current.family} options={FONTS.map((f) => ({ id: f, label: f }))} width={150} onChange={(family) => set({ family })} />
       <Dropdown value={current.style} options={STYLES.map((s) => ({ id: s, label: s }))} width={100} onChange={(style) => set({ style })} />
       <Field label="Size:">
-        <NumberInput value={size} min={1} max={2000} unit="px" onChange={(v) => set({ size: v })} />
+        <NumberField value={size} min={1} max={2000} unit="px" onChange={(v) => set({ size: v })} />
       </Field>
       <Field label="Anti-aliasing:">
         <span className="field-static">Sharp</span>
@@ -56,10 +56,10 @@ export function TypeOptions() {
         </span>
       </span>
       <Field label="Leading:">
-        <NumberInput value={leading} min={1} max={5000} unit="px" onChange={(v) => set({ leading: v })} />
+        <NumberField value={leading} min={1} max={5000} unit="px" onChange={(v) => set({ leading: v })} />
       </Field>
       <Field label="Tracking:">
-        <NumberInput value={tracking} min={-1000} max={10000} unit="‰" onChange={(v) => set({ tracking: v })} />
+        <NumberField value={tracking} min={-1000} max={10000} unit="‰" onChange={(v) => set({ tracking: v })} />
       </Field>
       <span className="gradient-swatch text-swatch" title="Text color (foreground)" style={{ background: rgbToHex(edit ? edit.spec.color : fg) }} />
       <span className="grow" />

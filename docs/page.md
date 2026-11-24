@@ -10,7 +10,8 @@
 
 - `commit`、`undo`、`redo` 都串在同一个 `#queue` 上，严格按调用顺序执行；前一个失败不影响后一个（`then(run, run)`），队列本身吞掉错误，调用者拿到的 promise 仍然会 reject。
 - `expected_revision` 在**轮到它执行时**才取 `snapshot.revision`，所以排队中的提交总是基于前一个回执之后的版本。
-- `transaction_id` 同时用作幂等键和 trace id。`amend: true` 让 Worker 用这次提交替换上一历史步骤（同名时），对话框预览就靠它只留下一步。
+- `transaction_id` 同时用作幂等键和 trace id。`amend: true` 时会话把自己上一次同名提交的事务 id 发给 Worker（`amend: "<tx>"`），Worker 只在历史栈顶正是那一步时合并；中间撤销过或栈顶是别人的步骤就新开一步。
+- 对话框预览走 `commitPreview` / `dropPreview` / `keepPreview`：预览提交带 `preview: true`，Worker 把重做分支暂存在文档的预览槽里；取消调 `edit.preview.drop`（撤销预览并放回重做分支），确定调 `edit.preview.keep`（丢弃重做分支，和任何新编辑一样）。`history.list` 有预览时带 `preview`，`historyView` 据此显示对话框打开前的历史（历史面板只读 `historyView`，撤销逻辑仍用原始 `history` / `historyCursor`）。
 - `idle()` 在队列里所有已排的提交、撤销、重做都应用完之后 resolve；动作播放每步之间等它。
 
 ### 1.2 回执的应用顺序（`#apply`）
@@ -146,7 +147,15 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 - `core/adjustments.ts`：调整在线上是扁平的 `{kind, ...params, lut?}`（protocol §5.7），页面上是 `{kind, params, lut}`；破坏性的 `adjust.apply` 和调整图层共用这些转换（`adjustArgs`、`adjustmentOf`）。LUT 相关见 [gpu.md](gpu.md) §5。
 - `core/styles.ts`：`DEFAULT_STYLE` 是 Photoshop 各效果的默认值（protocol §5.12），没有样式的图层从它开始、全部关闭。
 - `core/macroStore.ts`：`replaying` 在播放时为真，被重放的命令不会再录制自己；`recordStep` 由每个可录制的命令在即将提交时调用。
-- `ui/widgets.tsx` `Slider`：Photoshop 式的细轨道 + 圆形滑块，`format` 给出数字时带可编辑的数字框和单位（“40 px” 拆成数字 “40” 和单位 “px”，没有数字的格式不显示框）；`width` 是整个控件的宽，对话框和面板里由 CSS 拉伸到统一的列宽。输入中的文本同时放在 ref 里：Esc 先清空再失焦，失焦处理必须看到清空后的值，而不是这次渲染的草稿。
+- `ui/widgets.tsx` `NumberField`：所有数字输入的唯一实现（M177 之前有 Slider 数字框、PopSlider、NumberInput、NumberBox 和对话框里各自的 `digits()` / `props-input` 五类，解析、钳位、回车 / Esc / 方向键各写一套）。规则：
+  - 值是数字，显示按 `step` 的小数位（`format` 可改），`unit` 写在框内（`%`、`°`、`‰` 紧贴，其余空一格）；
+  - 输入支持单位后缀、逗号小数和四则运算（`core/numberExpr.ts` `evaluateNumber`，Photoshop 数字框的算术），超出范围钳位到最近的合法值（Photoshop 的 “Closest value inserted”）；
+  - 回车 / Tab / 失焦提交，Esc 撤销本次输入（`live` 时把输入中已推送的值恢复成聚焦时的值），只有正在输入时 Esc 才不冒泡（否则 Esc 关闭对话框）；方向键 ±step、Shift ×10，每次都提交；
+  - `live`：每次键入合法值就 `onChange`（对话框的实时预览 / 读数）；
+  - 只有同时给了 `onCommit` 的字段才登记到 `Field` 的标签擦洗（只给 `onChange` 的调用方每次改值都提交一步历史，擦洗会刷出几十步）；
+  - 点击聚焦时整段选中（`useSelectOnFocus` 吞掉聚焦后的第一次 mouseup，否则浏览器会把选区收成光标，键入变成追加）。
+- `Slider`：Photoshop 式的细轨道 + 圆形滑块，`format` 给出数字时右侧带一个 `NumberField`（“40 px” 拆成数字 “40” 和单位 “px”，没有数字的格式不显示框）；`width` 是整个控件的宽，对话框和面板里由 CSS 拉伸到统一的列宽。`PopSlider` 是 `NumberField` + 弹出的 `Slider`。
+- `ColorField`：色块 + 十六进制框的唯一实现（原来图层样式的实时版和属性面板的提交版各一份，十六进制解析写了四遍，现统一为 `core/color.ts` `parseHex`）；`live={false}` 时回车 / 失焦才提交。
 - `ui/dialogs/frame.tsx`：`Radios` 是一列单选（Photoshop 的 “Operation” 组）；`useCancel` 见 [commands.md](commands.md)。
 
 ## 7. 资源归属

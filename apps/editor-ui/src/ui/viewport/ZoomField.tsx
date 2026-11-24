@@ -1,17 +1,18 @@
 import * as actions from '../../core/actions.ts'
+import { NumberField } from '../widgets.tsx'
 
 export function ZoomField({ zoom }: { zoom: number }) {
   return (
-    <input
+    <NumberField
       className="zoom-field"
-      defaultValue={`${+(zoom * 100).toFixed(2)}%`}
-      onKeyDown={(e) => {
-        e.stopPropagation()
-        if (e.key === 'Enter') {
-          actions.zoomTo(parseFloat((e.target as HTMLInputElement).value))
-          ;(e.target as HTMLInputElement).blur()
-        }
-      }}
+      value={+(zoom * 100).toFixed(2)}
+      min={1}
+      max={12800}
+      step={0.01}
+      unit="%"
+      format={(v) => String(+v.toFixed(2))}
+      scrub={false}
+      onChange={actions.zoomTo}
     />
   )
 }

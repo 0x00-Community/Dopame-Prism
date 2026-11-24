@@ -1,4 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { parseHex, rgbToHex } from '../core/color.ts'
+import type { Rgb } from '../core/types.ts'
+import { evaluateNumber, formatNumber, joinUnit } from '../core/numberExpr.ts'
 import { store, useApp } from '../core/store.ts'
 import { dragSession } from './drag.ts'
 import { PopupMenu, type MenuEntry } from './panels/menu.tsx'
@@ -145,6 +148,194 @@ function scrubDrag(e: React.PointerEvent, s: Scrub, moved: { current: boolean })
   )
 }
 
+function useSelectOnFocus() {
+  const fresh = useRef(false)
+  return {
+    onMouseDown: (e: React.MouseEvent<HTMLInputElement>) => {
+      fresh.current = document.activeElement !== e.currentTarget
+    },
+    onMouseUp: (e: React.MouseEvent<HTMLInputElement>) => {
+      if (fresh.current && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) {
+        e.preventDefault()
+        e.currentTarget.select()
+      }
+      fresh.current = false
+    },
+  }
+}
+
+export interface NumberFieldProps {
+  readonly value: number
+  readonly min: number
+  readonly max: number
+  readonly step?: number
+  readonly unit?: string
+  readonly format?: (v: number) => string
+  readonly onChange: (v: number) => void
+  readonly onCommit?: (v: number) => void
+  readonly live?: boolean
+  readonly scrub?: boolean
+  readonly emptyValue?: number
+  readonly className?: string
+  readonly width?: number
+  readonly autoFocus?: boolean
+  readonly disabled?: boolean
+  readonly title?: string
+}
+
+export function NumberField({
+  value,
+  min,
+  max,
+  step = 1,
+  unit,
+  format,
+  onChange,
+  onCommit,
+  live = false,
+  scrub = true,
+  emptyValue,
+  className = 'number-input',
+  width,
+  autoFocus,
+  disabled,
+  title,
+}: NumberFieldProps) {
+  const register = useContext(ScrubContext)
+  useEffect(() => {
+    if (scrub && onCommit && !disabled) register?.({ value, min, max, step, onChange, onCommit })
+  })
+  useEffect(() => () => register?.(null), [register])
+  const [draft, setDraftState] = useState<string | null>(null)
+  const draftRef = useRef<string | null>(null)
+  const setDraft = (d: string | null) => {
+    draftRef.current = d
+    setDraftState(d)
+  }
+  const latest = useRef(value)
+  latest.current = value
+  const focused = useRef(value)
+  const selectOnFocus = useSelectOnFocus()
+  const shown = joinUnit(format ? format(value) : formatNumber(value, step), unit)
+  const snap = (raw: number) => Math.min(max, Math.max(min, Number((Math.round(raw / step) * step).toFixed(6))))
+  const parse = (text: string) => {
+    const v = text.trim() === '' && emptyValue !== undefined ? emptyValue : evaluateNumber(text)
+    return v === null ? null : snap(v)
+  }
+  const apply = (v: number, commit: boolean) => {
+    const changed = v !== latest.current
+    latest.current = v
+    if (changed) onChange(v)
+    if (commit && (changed || live)) onCommit?.(v)
+  }
+  const commitDraft = () => {
+    const text = draftRef.current
+    if (text === null) return
+    setDraft(null)
+    const v = parse(text)
+    if (v !== null) apply(v, true)
+  }
+  return (
+    <input
+      className={className}
+      style={width ? { width } : undefined}
+      value={draft ?? shown}
+      autoFocus={autoFocus}
+      disabled={disabled}
+      title={title}
+      {...selectOnFocus}
+      onFocus={(e) => {
+        focused.current = latest.current
+        e.currentTarget.select()
+      }}
+      onChange={(e) => {
+        setDraft(e.target.value)
+        if (!live) return
+        const v = parse(e.target.value)
+        if (v !== null) apply(v, false)
+      }}
+      onBlur={commitDraft}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          commitDraft()
+          e.currentTarget.blur()
+          return
+        }
+        if (e.key === 'Escape') {
+          const editing = draftRef.current !== null
+          setDraft(null)
+          if (editing && live) apply(focused.current, false)
+          e.currentTarget.blur()
+          if (editing) e.stopPropagation()
+          return
+        }
+        e.stopPropagation()
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault()
+          setDraft(null)
+          apply(snap(latest.current + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1)), true)
+        }
+      }}
+    />
+  )
+}
+
+export function ColorField({ value, onChange, live = true }: { value: Rgb; onChange: (c: Rgb) => void; live?: boolean }) {
+  const shown = rgbToHex(value)
+  const [draft, setDraft] = useState<string | null>(null)
+  const selectOnFocus = useSelectOnFocus()
+  const focused = useRef<Rgb>(value)
+  const commit = () => {
+    if (draft === null) return
+    const c = parseHex(draft)
+    setDraft(null)
+    if (c && rgbToHex(c) !== shown) onChange(c)
+  }
+  return (
+    <span className="style-color">
+      <span
+        className="style-swatch"
+        style={{ background: shown }}
+        title="Click: use the foreground color"
+        onPointerUp={() => {
+          const fg = store.state.fg
+          onChange([fg[0], fg[1], fg[2]])
+        }}
+      />
+      <input
+        value={draft ?? shown}
+        {...selectOnFocus}
+        onFocus={(e) => {
+          focused.current = value
+          e.currentTarget.select()
+        }}
+        onChange={(e) => {
+          setDraft(e.target.value)
+          const c = live ? parseHex(e.target.value) : null
+          if (c) onChange(c)
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            commit()
+            e.currentTarget.blur()
+            return
+          }
+          if (e.key === 'Escape') {
+            const editing = draft !== null
+            setDraft(null)
+            if (editing && live && rgbToHex(focused.current) !== shown) onChange(focused.current)
+            e.currentTarget.blur()
+            if (editing) e.stopPropagation()
+            return
+          }
+          e.stopPropagation()
+        }}
+      />
+    </span>
+  )
+}
+
 export function fieldKeys(e: React.KeyboardEvent): void {
   if (e.key !== 'Enter' && e.key !== 'Escape') e.stopPropagation()
 }
@@ -178,12 +369,6 @@ export function Slider({
   useEffect(() => () => register?.(null), [register])
   const latest = useRef(value)
   latest.current = value
-  const [draft, setDraftState] = useState<string | null>(null)
-  const draftRef = useRef<string | null>(null)
-  const setDraft = (d: string | null) => {
-    draftRef.current = d
-    setDraftState(d)
-  }
   const t = Math.min(1, Math.max(0, (value - min) / (max - min)))
   const snap = (raw: number) => {
     const v = Math.round(raw / step) * step
@@ -202,17 +387,6 @@ export function Slider({
   const parts = /^\s*([-+]?\d[\d.,]*)\s*(.*)$/.exec(shown)
   const number = parts?.[1] ?? null
   const unit = parts ? parts[2]! : shown
-  const commitDraft = () => {
-    const text = draftRef.current
-    if (text === null) return
-    const parsed = Number.parseFloat(text.replace(',', '.'))
-    setDraft(null)
-    if (!Number.isFinite(parsed)) return
-    const v = snap(parsed)
-    latest.current = v
-    onChange(v)
-    onCommit?.(v)
-  }
   return (
     <div className={number === null && !unit ? 'slider-wrap bare' : 'slider-wrap'} style={{ width }}>
       <div
@@ -236,35 +410,16 @@ export function Slider({
         <div className="slider-thumb" style={{ left: `${t * 100}%` }} />
       </div>
       {number !== null ? (
-        <input
+        <NumberField
           className="slider-number"
-          value={draft ?? number}
-          onChange={(e) => setDraft(e.target.value)}
-          onFocus={(e) => e.currentTarget.select()}
-          onBlur={commitDraft}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              commitDraft()
-              e.currentTarget.blur()
-              return
-            }
-            if (e.key === 'Escape') {
-              const editing = draftRef.current !== null
-              setDraft(null)
-              e.currentTarget.blur()
-              if (editing) e.stopPropagation()
-              return
-            }
-            e.stopPropagation()
-            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-              e.preventDefault()
-              const v = snap(latest.current + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))
-              latest.current = v
-              setDraft(null)
-              onChange(v)
-              onCommit?.(v)
-            }
-          }}
+          value={value}
+          min={min}
+          max={max}
+          step={step}
+          format={() => number}
+          scrub={false}
+          onChange={onChange}
+          {...(onCommit ? { onCommit } : {})}
         />
       ) : null}
       {number !== null || unit ? <span className="slider-unit">{unit}</span> : null}
@@ -292,20 +447,8 @@ export function PopSlider({
   onCommit: (v: number) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState<string | null>(null)
-  const [focused, setFocused] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
   const moved = useRef(false)
-  useEffect(() => setDraft(null), [value])
-  const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step))
-  const commitText = (text: string) => {
-    setDraft(null)
-    const parsed = Number.parseFloat(text.replace(',', '.'))
-    if (!Number.isFinite(parsed)) return
-    const v = clamp(parsed)
-    onChange(v)
-    onCommit(v)
-  }
   return (
     <span className="pop-slider" ref={ref}>
       <span
@@ -320,36 +463,7 @@ export function PopSlider({
         {label}
       </span>
       <span className="pop-slider-box">
-        <input
-          value={focused && draft !== null ? draft : `${value}${unit}`}
-          onFocus={(e) => {
-            setFocused(true)
-            e.currentTarget.select()
-          }}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={(e) => {
-            setFocused(false)
-            if (draft !== null) commitText(e.currentTarget.value)
-          }}
-          onKeyDown={(e) => {
-            e.stopPropagation()
-            if (e.key === 'Enter') {
-              commitText(e.currentTarget.value)
-              e.currentTarget.blur()
-            } else if (e.key === 'Escape') {
-              setDraft(null)
-              e.currentTarget.blur()
-            } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-              e.preventDefault()
-              const v = clamp(value + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))
-              setDraft(null)
-              onChange(v)
-            }
-          }}
-          onKeyUp={(e) => {
-            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') onCommit(value)
-          }}
-        />
+        <NumberField className="" value={value} min={min} max={max} step={step} unit={unit} scrub={false} onChange={onChange} onCommit={onCommit} />
         <span
           className={open ? 'pop-slider-toggle open' : 'pop-slider-toggle'}
           onPointerDown={(e) => {
@@ -626,48 +740,3 @@ export function Section({ id, title, children }: { id: string; title: string; ch
   )
 }
 
-export function NumberInput({ value, min, max, unit, onChange }: { value: number; min: number; max: number; unit?: string; onChange: (v: number) => void }) {
-  const text = unit ? `${value} ${unit}` : `${value}`
-  const handled = useRef(false)
-  const commit = (input: HTMLInputElement) => {
-    const v = parseFloat(input.value)
-    if (!Number.isFinite(v)) {
-      input.value = text
-      return
-    }
-    const next = Math.min(max, Math.max(min, Math.round(v)))
-    input.value = unit ? `${next} ${unit}` : `${next}`
-    if (next !== value) onChange(next)
-  }
-  return (
-    <input
-      key={value}
-      className="number-input"
-      defaultValue={text}
-      onFocus={(e) => e.currentTarget.select()}
-      onKeyDown={(e) => {
-        const input = e.currentTarget
-        if (e.key === 'Enter') {
-          handled.current = true
-          commit(input)
-          input.blur()
-        } else if (e.key === 'Escape') {
-          const edited = input.value !== text
-          handled.current = true
-          input.value = text
-          input.blur()
-          if (edited) e.stopPropagation()
-        } else {
-          e.stopPropagation()
-        }
-      }}
-      onBlur={(e) => {
-        if (handled.current) {
-          handled.current = false
-          return
-        }
-        commit(e.currentTarget)
-      }}
-    />
-  )
-}

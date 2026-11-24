@@ -3,10 +3,9 @@ import * as actions from '../../core/actions.ts'
 import { store, useApp, useDoc } from '../../core/store.ts'
 import type { Adjustment } from '../../core/types.ts'
 import type { SelectionMode } from '../../core/store.ts'
-import { Check, Dropdown, Field, fieldKeys, Slider } from '../widgets.tsx'
+import { Check, Dropdown, Field, fieldKeys, NumberField, Slider } from '../widgets.tsx'
 import { useEnter, useCancel, close, Radios } from './frame.tsx'
 import { useAdjustPreview } from './adjust.tsx'
-import { digits } from './image.tsx'
 
 export function FeatherDialog() {
   const [radius, setRadius] = useState(5)
@@ -24,7 +23,7 @@ export function FeatherDialog() {
         <div className="dialog-body column">
           <div className="dialog-form">
             <Field label="Feather Radius:">
-              <input value={String(radius)} onChange={(e) => setRadius(digits(e.target.value))} onKeyDown={fieldKeys} />
+              <NumberField className="num" value={radius} min={1} max={250} live autoFocus onChange={setRadius} />
             </Field>
             <span className="muted">pixels</span>
           </div>
@@ -172,7 +171,7 @@ export function ModifySelectionDialog() {
         <div className="dialog-body column">
           <div className="dialog-form">
             <Field label={spec.field}>
-              <input value={String(radius)} onChange={(e) => setRadius(digits(e.target.value))} onKeyDown={fieldKeys} />
+              <NumberField className="num" value={radius} min={1} max={spec.max} live autoFocus onChange={setRadius} />
             </Field>
             <span className="muted">pixels</span>
           </div>
@@ -209,7 +208,7 @@ export function StrokeSelectionDialog() {
           <div className="dialog-section">Stroke</div>
           <div className="dialog-form">
             <Field label="Width:">
-              <input value={String(width)} onChange={(e) => setWidth(digits(e.target.value))} onKeyDown={fieldKeys} />
+              <NumberField className="num" value={width} min={1} max={250} live autoFocus onChange={setWidth} />
             </Field>
             <span className="muted">px</span>
             <Field label="Color:">

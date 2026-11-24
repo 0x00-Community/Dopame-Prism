@@ -3,7 +3,7 @@ import { flip, gradientSwatch, resolveGradient } from '../core/gradient.ts'
 import { useApp } from '../core/store.ts'
 import type { Adjustment, WireColorStop } from '../core/types.ts'
 import { GradientEditor } from './dialogs/gradientEditor.tsx'
-import { Check, Dropdown, Field, ImageCanvas, Slider } from './widgets.tsx'
+import { Check, Dropdown, Field, ImageCanvas, NumberField, Slider } from './widgets.tsx'
 import { dragSession } from './drag.ts'
 
 export interface AdjustControlsProps {
@@ -71,26 +71,6 @@ function TriangleSlider({
       ))}
     </div>
   )
-}
-
-export function NumberBox({ value, onChange, onCommit, width }: { value: string; onChange: (v: string) => void; onCommit?: () => void; width?: number }) {
-  return (
-    <input
-      value={value}
-      style={width ? { width } : undefined}
-      onChange={(e) => onChange(e.target.value)}
-      onBlur={() => onCommit?.()}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') onCommit?.()
-        else e.stopPropagation()
-      }}
-    />
-  )
-}
-
-function clampInt(text: string, min: number, max: number, fallback: number): number {
-  const v = parseInt(text, 10)
-  return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback
 }
 
 export function curveLut(points: ReadonlyArray<readonly [number, number]>): number[] {
@@ -233,73 +213,57 @@ function CurveGraph({
 
 function LevelsControls({ adj, onChange, onCommit, bins }: AdjustControlsProps) {
   const p = adj.params
-  const [text, setText] = useState(() => ({
-    ib: String(p.in_black ?? 0),
-    gamma: (p.gamma ?? 1).toFixed(2),
-    iw: String(p.in_white ?? 255),
-    ob: String(p.out_black ?? 0),
-    ow: String(p.out_white ?? 255),
+  type Levels = { ib: number; gamma: number; iw: number; ob: number; ow: number }
+  const [vals, setVals] = useState<Levels>(() => ({
+    ib: p.in_black ?? 0,
+    gamma: p.gamma ?? 1,
+    iw: p.in_white ?? 255,
+    ob: p.out_black ?? 0,
+    ow: p.out_white ?? 255,
   }))
-  const parse = (t: typeof text): Adjustment => {
-    const inBlack = clampInt(t.ib, 0, 253, 0)
-    const g = parseFloat(t.gamma)
-    return {
-      kind: 'levels',
-      params: {
-        in_black: inBlack,
-        in_white: Math.max(inBlack + 2, clampInt(t.iw, 2, 255, 255)),
-        gamma: Number.isFinite(g) ? Math.min(9.99, Math.max(0.1, g)) : 1,
-        out_black: clampInt(t.ob, 0, 255, 0),
-        out_white: clampInt(t.ow, 0, 255, 255),
-      },
-    }
+  const toAdjustment = (v: Levels): Adjustment => ({
+    kind: 'levels',
+    params: { in_black: v.ib, in_white: Math.max(v.ib + 2, v.iw), gamma: v.gamma, out_black: v.ob, out_white: v.ow },
+  })
+  const latest = useRef(vals)
+  latest.current = vals
+  const update = (next: Levels) => {
+    latest.current = next
+    setVals(next)
+    onChange(toAdjustment(next))
   }
-  const set = (key: keyof typeof text) => (v: string) => {
-    const next = { ...text, [key]: v }
-    setText(next)
-    onChange(parse(next))
-  }
-  const latest = useRef(text)
-  latest.current = text
-  const commit = () => onCommit?.(parse(latest.current))
-  const cur = parse(text).params
+  const set = (key: keyof Levels) => (v: number) => update({ ...latest.current, [key]: v })
+  const commit = () => onCommit?.(toAdjustment(latest.current))
+  const cur = toAdjustment(vals).params
   const mid = cur.in_black! + (cur.in_white! - cur.in_black!) * Math.pow(0.5, cur.gamma!)
   const dragInput = (i: number, v: number) => {
     const t = latest.current
-    const ib = Number(t.ib)
-    const iw = Number(t.iw)
-    let next = t
-    if (i === 0) next = { ...t, ib: String(Math.min(v, iw - 2)) }
-    else if (i === 2) next = { ...t, iw: String(Math.max(v, ib + 2)) }
+    if (i === 0) update({ ...t, ib: Math.min(v, t.iw - 2) })
+    else if (i === 2) update({ ...t, iw: Math.max(v, t.ib + 2) })
     else {
-      const ratio = Math.min(0.99, Math.max(0.01, (v - ib) / Math.max(1, iw - ib)))
-      next = { ...t, gamma: Math.min(9.99, Math.max(0.1, Math.log(ratio) / Math.log(0.5))).toFixed(2) }
+      const ratio = Math.min(0.99, Math.max(0.01, (v - t.ib) / Math.max(1, t.iw - t.ib)))
+      update({ ...t, gamma: Math.round(Math.min(9.99, Math.max(0.1, Math.log(ratio) / Math.log(0.5))) * 100) / 100 })
     }
-    latest.current = next
-    setText(next)
-    onChange(parse(next))
   }
-  const dragOutput = (i: number, v: number) => {
-    const next = i === 0 ? { ...latest.current, ob: String(v) } : { ...latest.current, ow: String(v) }
-    latest.current = next
-    setText(next)
-    onChange(parse(next))
-  }
+  const dragOutput = (i: number, v: number) => update(i === 0 ? { ...latest.current, ob: v } : { ...latest.current, ow: v })
+  const box = (key: keyof Levels, min: number, max: number, step = 1) => (
+    <NumberField className="" value={vals[key]} min={min} max={max} step={step} live scrub={false} onChange={set(key)} onCommit={commit} />
+  )
   return (
     <>
       <span className="muted">Input Levels:</span>
       <Histogram bins={bins} marks={[cur.in_black!, mid, cur.in_white!]} />
       <TriangleSlider values={[cur.in_black!, mid, cur.in_white!]} onDrag={dragInput} onEnd={commit} />
       <div className="levels-row">
-        <NumberBox value={text.ib} onChange={set('ib')} onCommit={commit} />
-        <NumberBox value={text.gamma} onChange={set('gamma')} onCommit={commit} />
-        <NumberBox value={text.iw} onChange={set('iw')} onCommit={commit} />
+        {box('ib', 0, 253)}
+        {box('gamma', 0.1, 9.99, 0.01)}
+        {box('iw', 2, 255)}
       </div>
       <span className="muted">Output Levels:</span>
       <TriangleSlider values={[cur.out_black!, cur.out_white!]} onDrag={dragOutput} onEnd={commit} gradient />
       <div className="levels-row">
-        <NumberBox value={text.ob} onChange={set('ob')} onCommit={commit} />
-        <NumberBox value={text.ow} onChange={set('ow')} onCommit={commit} />
+        {box('ob', 0, 255)}
+        {box('ow', 0, 255)}
       </div>
     </>
   )

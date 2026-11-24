@@ -1,7 +1,6 @@
 import { useDoc } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
-import { NumberBox } from '../../adjustControls.tsx'
-import { Check, Field, Slider } from '../../widgets.tsx'
+import { Check, Field, NumberField, Slider } from '../../widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, RadiusField, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../../core/sticky.ts'
@@ -102,14 +101,25 @@ export function CustomFilterDialog() {
     <FilterDialog title="Custom" preview={preview} setPreview={setPreview} ok={ok}>
       <div className="custom-kernel" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 48px)', gap: 4, justifyContent: 'center' }}>
         {cells.map((c, i) => (
-          <NumberBox key={i} value={c} width={48} onChange={(v) => setCells((old) => old.map((o, k) => (k === i ? v : o)))} />
+          <NumberField
+            key={i}
+            className=""
+            width={48}
+            value={num(c, -999, 999, 0)}
+            min={-999}
+            max={999}
+            emptyValue={0}
+            format={(v) => (v === 0 ? '' : String(v))}
+            live
+            onChange={(v) => setCells((old) => old.map((o, k) => (k === i ? (v === 0 ? '' : String(v)) : o)))}
+          />
         ))}
       </div>
       <Field label="Scale:">
-        <NumberBox value={scale} width={64} onChange={setScale} />
+        <NumberField className="" width={64} value={num(scale, 1, 9999, 1)} min={1} max={9999} live onChange={(v) => setScale(String(v))} />
       </Field>
       <Field label="Offset:">
-        <NumberBox value={offset} width={64} onChange={setOffset} />
+        <NumberField className="" width={64} value={num(offset, -9999, 9999, 0)} min={-9999} max={9999} live onChange={(v) => setOffset(String(v))} />
       </Field>
     </FilterDialog>
   )
