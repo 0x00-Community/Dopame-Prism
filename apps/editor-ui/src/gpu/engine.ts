@@ -390,6 +390,39 @@ export class DocGpu implements DisplayBackend {
     return this.engine.device.createTexture({ label: `${format} scratch`, size: { width: rect.w, height: rect.h }, format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
   }
 
+  #resampleClone(encoder: GPUCommandEncoder, from: number, rect: Rect, m: readonly number[], scratches: GPUTexture[], uniforms: GPUBuffer[]): GPUTexture {
+    const device = this.engine.device
+    const out = device.createTexture({ label: 'clone resample', size: { width: rect.w, height: rect.h }, format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING })
+    scratches.push(out)
+    const src = cloneTransformRect(rect, m, this.width, this.height)
+    const box = src ?? { x: 0, y: 0, w: 1, h: 1 }
+    const tmp = this.#scratch(box, 'rgba8unorm')
+    scratches.push(tmp)
+    if (src) this.#copyRegion(encoder, this.#layers, from, src, tmp)
+    const data = new ArrayBuffer(64)
+    new Int32Array(data).set([rect.x, rect.y, rect.w, rect.h, box.x, box.y, src ? box.w : 0, src ? box.h : 0], 0)
+    new Float32Array(data).set([m[0]!, m[1]!, m[2]!, m[3]!, m[4]!, m[5]!], 8)
+    const uniform = device.createBuffer({ label: 'clone resample', size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    uniforms.push(uniform)
+    device.queue.writeBuffer(uniform, 0, data)
+    const pass = encoder.beginComputePass({ label: 'clone resample' })
+    pass.setPipeline(this.engine.cloneResamplePipeline)
+    pass.setBindGroup(
+      0,
+      device.createBindGroup({
+        layout: this.engine.cloneResamplePipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: tmp.createView() },
+          { binding: 1, resource: out.createView() },
+          { binding: 2, resource: { buffer: uniform } },
+        ],
+      }),
+    )
+    pass.dispatchWorkgroups(Math.ceil(rect.w / 8), Math.ceil(rect.h / 8))
+    pass.end()
+    return out
+  }
+
   #copyRegion(encoder: GPUCommandEncoder, atlas: PageAtlas, slot: number, rect: Rect, dst: GPUTexture): void {
     atlas.copyOut(slot, rect, this.width, this.height, (src, at, size) => encoder.copyTextureToTexture(src, { texture: dst, origin: { x: at.x, y: at.y } }, size))
   }
@@ -773,7 +806,11 @@ export class DocGpu implements DisplayBackend {
     }
     this.#pendingBake = job
     if (rect && id) await this.#pages.resident(stroke.target === 'mask' ? 'mask' : 'pixels', id, rect)
-    const source = rect && id ? (focusHalo(stroke, rect, this.width, this.height) ?? (stroke.cloneOffset ? cloneSourceRect(rect, stroke.cloneOffset, this.width, this.height) : null)) : null
+    const source =
+      rect && id
+        ? (focusHalo(stroke, rect, this.width, this.height) ??
+          (stroke.cloneTransform ? cloneTransformRect(rect, stroke.cloneTransform, this.width, this.height) : stroke.cloneOffset ? cloneSourceRect(rect, stroke.cloneOffset, this.width, this.height) : null))
+        : null
     if (source && id) await this.#pages.resident('pixels', stroke.cloneId ?? id, source)
     const out = job.run()
     if (this.#pendingBake === job) this.#pendingBake = null
@@ -857,6 +894,9 @@ export class DocGpu implements DisplayBackend {
         scratches.push(clone)
         this.#copyRegion(encoder, this.#layers, slot, halo, clone)
         color = [rect.x - halo.x, rect.y - halo.y, halo.w, halo.h]
+      } else if (stroke.cloneTransform) {
+        const from = stroke.cloneId ? this.slotOf(stroke.cloneId) : slot
+        clone = this.#resampleClone(encoder, from, rect, stroke.cloneTransform, scratches, uniforms)
       } else if (stroke.cloneOffset) {
         clone = this.#scratch(rect, 'rgba8unorm')
         scratches.push(clone)
@@ -1177,6 +1217,7 @@ export class DocGpu implements DisplayBackend {
     if (stroke && onMask) p.set('gray', grayOf(stroke.color))
     if (stroke?.cloneOffset) p.set('cloneD', [stroke.cloneOffset[0], stroke.cloneOffset[1]])
     if (stroke?.cloneId) p.set('cloneSlot', this.slotOf(stroke.cloneId)).set('cloneOwn', 1)
+    if (stroke?.cloneTransform) p.set('cloneXf', 1).set('cloneM', stroke.cloneTransform.slice(0, 4)).set('cloneT', stroke.cloneTransform.slice(4, 6))
     const float = this.#float
     if (float) {
       p.set('floatOn', float.inverse ? 2 : 1).set('fillOn', float.fill ? 1 : 0).set('floatD', [float.dx, float.dy])
@@ -1324,6 +1365,24 @@ export class DocGpu implements DisplayBackend {
 function focusHalo(stroke: StrokeStyle, rect: Rect, width: number, height: number): Rect | null {
   if (stroke.tool !== 'blur' && stroke.tool !== 'sharpen') return null
   return intersect({ x: rect.x - 2, y: rect.y - 2, w: rect.w + 4, h: rect.h + 4 }, { x: 0, y: 0, w: width, h: height })
+}
+
+function cloneTransformRect(rect: Rect, m: readonly number[], width: number, height: number): Rect | null {
+  const xs: number[] = []
+  const ys: number[] = []
+  for (const [cx, cy] of [
+    [rect.x, rect.y],
+    [rect.x + rect.w, rect.y],
+    [rect.x, rect.y + rect.h],
+    [rect.x + rect.w, rect.y + rect.h],
+  ] as const) {
+    xs.push(m[0]! * cx + m[2]! * cy + m[4]!)
+    ys.push(m[1]! * cx + m[3]! * cy + m[5]!)
+  }
+  const x0 = Math.floor(Math.min(...xs)) - 2
+  const y0 = Math.floor(Math.min(...ys)) - 2
+  const r = intersect({ x: x0, y: y0, w: Math.ceil(Math.max(...xs)) + 2 - x0, h: Math.ceil(Math.max(...ys)) + 2 - y0 }, { x: 0, y: 0, w: width, h: height })
+  return r.w > 0 && r.h > 0 ? r : null
 }
 
 function cloneSourceRect(rect: Rect, offset: readonly [number, number], width: number, height: number): Rect | null {

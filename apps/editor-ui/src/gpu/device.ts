@@ -1,5 +1,5 @@
 import { createFilterPipelines, type FilterPipelines } from './filter.ts'
-import { ADJUST, BAKE, COMPOSITE, DISPLAY, DOWNSAMPLE, MASK_BAKE, SMUDGE, STAMP } from './shaders.ts'
+import { ADJUST, BAKE, CLONE_RESAMPLE, COMPOSITE, DISPLAY, DOWNSAMPLE, MASK_BAKE, SMUDGE, STAMP } from './shaders.ts'
 
 export interface GpuInfo {
   readonly adapter: string
@@ -30,6 +30,7 @@ export class GpuEngine {
   readonly stampPipeline: GPUComputePipeline
   readonly compositePipeline: GPUComputePipeline
   readonly bakePipeline: GPUComputePipeline
+  readonly cloneResamplePipeline: GPUComputePipeline
   readonly smudgePipeline: GPUComputePipeline
   readonly adjustPipeline: GPUComputePipeline
   readonly downsamplePipeline: GPUComputePipeline
@@ -51,6 +52,7 @@ export class GpuEngine {
     this.stampPipeline = compute(STAMP, 'stamp')
     this.compositePipeline = compute(COMPOSITE, 'composite')
     this.bakePipeline = compute(BAKE, 'bake')
+    this.cloneResamplePipeline = compute(CLONE_RESAMPLE, 'clone resample')
     this.smudgePipeline = compute(SMUDGE, 'smudge')
     this.adjustPipeline = compute(ADJUST, 'adjust')
     this.downsamplePipeline = compute(DOWNSAMPLE, 'downsample')

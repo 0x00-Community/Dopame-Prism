@@ -317,7 +317,7 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
       blend_focus_row(px, row, k, cover.w, params.opacity, params.focus, blurred.data());
     } else if (job.source) {
       thread_local std::vector<std::uint8_t> src(static_cast<std::size_t>(kTileSize) * 4);
-      source_row(*job.source, cover.x - params.clone_dx, y - params.clone_dy, cover.w, src.data());
+      clone_row(*job.source, params, cover.x, y, cover.w, src.data());
       blend_clone_row(px, row, k, cover.w, params.opacity, src.data());
     } else {
       blend_brush_row(px, row, k, cover.w, params.opacity, job.color);

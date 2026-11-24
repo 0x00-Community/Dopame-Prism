@@ -117,7 +117,7 @@ export interface OpArgs {
   'layer.smart.convert': Empty
   'stroke.apply': {
     readonly tool: 'brush' | 'pencil' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'history' | 'color_replace'
-    readonly source?: { readonly dx: number; readonly dy: number }
+    readonly source?: { readonly dx: number; readonly dy: number; readonly transform?: readonly [number, number, number, number, number, number] }
     readonly finger?: boolean
     readonly source_step?: number
     readonly range?: 'shadows' | 'midtones' | 'highlights'

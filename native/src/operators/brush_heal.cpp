@@ -120,7 +120,7 @@ void harmonic(std::vector<float> &d, const std::vector<std::uint8_t> &free, int 
 }
 
 IRect heal_region(Raster &raster, const IRect &box, const IRect &work, const std::vector<float> &s, int clone_dx,
-                  int clone_dy, ThreadPool &pool) {
+                  int clone_dy, ThreadPool &pool, const StrokeParams *xf) {
   const int w = work.w;
   const int h = work.h;
   const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
@@ -130,8 +130,12 @@ IRect heal_region(Raster &raster, const IRect &box, const IRect &work, const std
   for (int y = 0; y < h; ++y) {
     source_row(before, work.x, work.y + y, w,
                tgt.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4);
-    source_row(before, work.x - clone_dx, work.y + y - clone_dy, w,
-               src.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4);
+    std::uint8_t *row = src.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4;
+    if (xf && xf->clone_xf) {
+      clone_row(before, *xf, work.x, work.y + y, w, row);
+    } else {
+      source_row(before, work.x - clone_dx, work.y + y - clone_dy, w, row);
+    }
   }
   std::vector<float> d(n * 3);
   for (std::size_t i = 0; i < n; ++i) {
@@ -224,7 +228,7 @@ IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, c
       s[i] = v;
     }
   }
-  return heal_region(raster, box, work, s, params.clone_dx, params.clone_dy, pool);
+  return heal_region(raster, box, work, s, params.clone_dx, params.clone_dy, pool, &params);
 }
 
 std::pair<int, int> spot_source(const Raster &raster, const StrokeParams &params) {

@@ -255,10 +255,18 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
     }
     if (i == P.activeIndex && P.tool == 4u && P.editMask == 0u) {
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
-      let qs = vec2<i32>(floor(vec2<f32>(q * n - P.cloneD) / nf));
-      if (s > 0.0 && all(qs >= vec2<i32>(0)) && all(qs < canvas)) {
-        let f = layerAt(select(m.slot, P.cloneSlot, P.cloneOwn != 0u), P.level, qs);
+      let cslot = select(m.slot, P.cloneSlot, P.cloneOwn != 0u);
+      if (s > 0.0 && P.cloneXf != 0u) {
+        let c = (vec2<f32>(q) + vec2<f32>(0.5)) * nf;
+        let sp = vec2<f32>(P.cloneM.x * c.x + P.cloneM.z * c.y + P.cloneT.x, P.cloneM.y * c.x + P.cloneM.w * c.y + P.cloneT.y) / nf - vec2<f32>(0.5);
+        let f = bilinear(cslot, sp, canvas);
         src = applyStroke(src, s * f.a, 1u, f.rgb);
+      } else {
+        let qs = vec2<i32>(floor(vec2<f32>(q * n - P.cloneD) / nf));
+        if (s > 0.0 && all(qs >= vec2<i32>(0)) && all(qs < canvas)) {
+          let f = layerAt(cslot, P.level, qs);
+          src = applyStroke(src, s * f.a, 1u, f.rgb);
+        }
       }
     } else if (i == P.activeIndex && P.tool >= 9u && P.editMask == 0u) {
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);

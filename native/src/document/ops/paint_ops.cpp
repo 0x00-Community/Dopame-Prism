@@ -70,6 +70,24 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     p.heal = tool == "heal";
     p.clone_dx = static_cast<int>(get_int_in(source, "dx", -kMaxCanvas, kMaxCanvas));
     p.clone_dy = static_cast<int>(get_int_in(source, "dy", -kMaxCanvas, kMaxCanvas));
+    if (has_field(source, "transform")) {
+      const Json &m = source["transform"];
+      if (!m.is_array() || m.size() != 6) {
+        fail(StatusCode::InvalidArgument, "source.transform must be [a, b, c, d, tx, ty] (destination to source)");
+      }
+      for (std::size_t i = 0; i < 6; ++i) {
+        const double v = as_number(m[i], "source.transform");
+        if (!std::isfinite(v) || std::fabs(v) > 1.0e6) {
+          fail(StatusCode::InvalidArgument, "source.transform values must be finite");
+        }
+        p.clone_m[i] = static_cast<float>(v);
+      }
+      const double det = static_cast<double>(p.clone_m[0]) * p.clone_m[3] - static_cast<double>(p.clone_m[1]) * p.clone_m[2];
+      if (std::fabs(det) < 1.0e-4) {
+        fail(StatusCode::InvalidArgument, "source.transform must be invertible");
+      }
+      p.clone_xf = true;
+    }
   } else if (tool == "spot_heal") {
     p.clone = true;
     p.heal = true;

@@ -45,7 +45,7 @@ struct StrokeJob {
 IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
 IRect apply_color_replace(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
 IRect heal_region(Raster &raster, const IRect &box, const IRect &work, const std::vector<float> &s, int clone_dx,
-                  int clone_dy, ThreadPool &pool);
+                  int clone_dy, ThreadPool &pool, const StrokeParams *xf = nullptr);
 std::pair<int, int> spot_source(const Raster &raster, const StrokeParams &params);
 IRect apply_smudge(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
 
@@ -194,6 +194,66 @@ inline void dab_row_tip(float *__restrict row, int x0, int n, float cx, float dy
       a = textured(p, a, x0 + i, py);
       row[i] = dab_keep(row[i], flow * a, lo);
     }
+  }
+}
+
+inline void source_row(const Raster &source, int x, int y, int n, std::uint8_t *dst);
+
+inline void clone_texel(const Raster &source, int x, int y, float *out) {
+  out[0] = out[1] = out[2] = out[3] = 0.0f;
+  if (x < 0 || y < 0 || x >= source.width() || y >= source.height()) {
+    return;
+  }
+  const Tile *t = source.tile(x / kTileSize, y / kTileSize);
+  if (!t) {
+    return;
+  }
+  const std::uint8_t *px =
+      t->px + static_cast<std::size_t>(y % kTileSize) * kTileStride + static_cast<std::size_t>(x % kTileSize) * 4;
+  const float a = static_cast<float>(px[3]) / 255.0f;
+  out[0] = static_cast<float>(px[0]) / 255.0f * a;
+  out[1] = static_cast<float>(px[1]) / 255.0f * a;
+  out[2] = static_cast<float>(px[2]) / 255.0f * a;
+  out[3] = a;
+}
+
+inline void clone_row(const Raster &source, const StrokeParams &p, int x, int y, int n, std::uint8_t *dst) {
+  if (!p.clone_xf) {
+    source_row(source, x - p.clone_dx, y - p.clone_dy, n, dst);
+    return;
+  }
+  const std::array<float, 6> &m = p.clone_m;
+  const float cy = static_cast<float>(y) + 0.5f;
+  for (int i = 0; i < n; ++i) {
+    const float cx = static_cast<float>(x + i) + 0.5f;
+    const float sx = m[0] * cx + m[2] * cy + m[4] - 0.5f;
+    const float sy = m[1] * cx + m[3] * cy + m[5] - 0.5f;
+    const float fx = std::floor(sx);
+    const float fy = std::floor(sy);
+    const float wx = sx - fx;
+    const float wy = sy - fy;
+    const int qx = static_cast<int>(fx);
+    const int qy = static_cast<int>(fy);
+    float t00[4], t10[4], t01[4], t11[4];
+    clone_texel(source, qx, qy, t00);
+    clone_texel(source, qx + 1, qy, t10);
+    clone_texel(source, qx, qy + 1, t01);
+    clone_texel(source, qx + 1, qy + 1, t11);
+    float v[4];
+    for (int c = 0; c < 4; ++c) {
+      const float a = t00[c] + (t10[c] - t00[c]) * wx;
+      const float b = t01[c] + (t11[c] - t01[c]) * wx;
+      v[c] = a + (b - a) * wy;
+    }
+    std::uint8_t *o = dst + static_cast<std::size_t>(i) * 4;
+    if (v[3] <= 0.0f) {
+      o[0] = o[1] = o[2] = o[3] = 0;
+      continue;
+    }
+    for (int c = 0; c < 3; ++c) {
+      o[c] = static_cast<std::uint8_t>(std::lround(std::clamp(v[c] / v[3], 0.0f, 1.0f) * 255.0f));
+    }
+    o[3] = static_cast<std::uint8_t>(std::lround(std::clamp(v[3], 0.0f, 1.0f) * 255.0f));
   }
 }
 

@@ -39,6 +39,8 @@ struct StrokeParams {
   std::array<std::uint8_t, 3> sample{{0, 0, 0}};
   int clone_dx = 0;
   int clone_dy = 0;
+  bool clone_xf = false;
+  std::array<float, 6> clone_m{{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f}};
   std::array<std::uint8_t, 3> color{{0, 0, 0}};
   float size = 1.0f;
   float hardness = 1.0f;

@@ -1,3 +1,4 @@
+import { cloneMatrix, type CloneMatrix } from '../../../core/cloneSource.ts'
 import * as actions from '../../../core/actions.ts'
 import { effectiveLocks } from '../../../core/layerTree.ts'
 import { perf } from '../../../core/perf.ts'
@@ -71,12 +72,14 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
       : (d.snapshot.color_mode === 'gray' || d.snapshot.color_mode === 'duotone') && !onMask
         ? grayOf(picked) : d.snapshot.color_mode === 'indexed' && !onMask && d.snapshot.palette?.length ? nearestPaletteColor(picked, d.snapshot.palette) : picked
   let cloneOffset: readonly [number, number] | undefined
+  let cloneTransform: CloneMatrix | undefined
   const history = active === 'historyBrush' ? d.historySourceId(layerId) : null
   if (history) cloneOffset = [0, 0]
   if (active === 'cloneStamp' || active === 'healing') {
     const src = store.state.cloneSource!
     cloneOffset = store.state.cloneAligned && store.state.cloneOffset ? store.state.cloneOffset : [Math.round(start.x - src.x), Math.round(start.y - src.y)]
     if (store.state.cloneAligned) store.set({ cloneOffset })
+    cloneTransform = cloneMatrix(src, cloneOffset, store.state.cloneXf)
   }
   const tool = active === 'patternStamp' ? ('pattern' as const) : active === 'colorReplace' ? ('color_replace' as const) : active === 'cloneStamp' ? ('clone' as const) : active === 'historyBrush' ? ('history' as const) : active === 'healing' ? ('heal' as const) : active === 'spotHealing' ? ('spot_heal' as const) : paintsBg ? ('brush' as const) : active
   const styleTool = tool === 'sponge' ? toneSettings.sponge : tool === 'heal' || tool === 'history' ? ('clone' as const) : tool === 'spot_heal' || tool === 'pencil' || tool === 'color_replace' || tool === 'pattern' ? ('brush' as const) : tool
@@ -87,7 +90,7 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   const sampled = tipTools ? tipOf(base.tip) : undefined
   const texture = tipTools ? brushTexture(store.state.patterns, base) : undefined
   const tip = active === 'smudge' || (base.roundness >= 1 && !sampled) ? {} : { angle: base.angle, roundness: base.roundness }
-  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(sampled ? { tip: { w: sampled.w, h: sampled.h, data: sampled.data } } : {}), ...(texture ? { texture } : {}), ...(tipTools && base.noise ? { noise: true } : {}), ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
+  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(sampled ? { tip: { w: sampled.w, h: sampled.h, data: sampled.data } } : {}), ...(texture ? { texture } : {}), ...(tipTools && base.noise ? { noise: true } : {}), ...(cloneOffset ? { cloneOffset } : {}), ...(cloneTransform ? { cloneTransform } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
   const shaper = active !== 'smudge' && hasDynamics(base) ? new DabShaper(base, Math.random, settings.size) : null
   const sizeAt = shaper && !base.scattering ? shaper.sizeScale.bind(shaper) : null
   const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing, sizeAt)
@@ -155,7 +158,7 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
       perf.span('stroke', 'gpu', performance.now() - t0, { dabs: dabs.length / 2 })
       if (!rect) return
       const { size, hardness, opacity, flow, clip } = style
-      const source = history ? { source_step: history.step } : cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1] } } : {}
+      const source = history ? { source_step: history.step } : cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1], ...(cloneTransform ? { transform: cloneTransform } : {}) } } : {}
       const cr = store.state.colorReplace
       const replaceArgs =
         tool === 'color_replace'

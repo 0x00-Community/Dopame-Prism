@@ -11,9 +11,10 @@ import { TypePanel } from './TypePanel.tsx'
 import { NotesPanel } from './NotesPanel.tsx'
 import { MeasurementPanel } from './MeasurementPanel.tsx'
 import { ToolPresetsPanel } from './ToolPresets.tsx'
+import { CloneSourcePanel } from './CloneSourcePanel.tsx'
 import { Icon } from './widgets.tsx'
 
-type FloatingKey = 'history' | 'navigator' | 'info' | 'histogram' | 'brush' | 'type' | 'comps' | 'notes' | 'measure' | 'toolPresets'
+type FloatingKey = 'history' | 'navigator' | 'info' | 'histogram' | 'brush' | 'type' | 'comps' | 'notes' | 'measure' | 'toolPresets' | 'cloneSource'
 
 const FLOATING: ReadonlyArray<{ key: FloatingKey; panel: ComponentType; wide?: boolean }> = [
   { key: 'history', panel: HistoryPanel },
@@ -26,6 +27,7 @@ const FLOATING: ReadonlyArray<{ key: FloatingKey; panel: ComponentType; wide?: b
   { key: 'notes', panel: NotesPanel },
   { key: 'measure', panel: MeasurementPanel, wide: true },
   { key: 'toolPresets', panel: ToolPresetsPanel },
+  { key: 'cloneSource', panel: CloneSourcePanel },
 ]
 
 export function floatingPanels(s: AppState, key: string, open: boolean): AppState['panels'] {

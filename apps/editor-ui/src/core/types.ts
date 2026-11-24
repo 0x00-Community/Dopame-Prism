@@ -374,6 +374,7 @@ export interface StrokeStyle {
   readonly cloneId?: string
   readonly toneRange?: number
   readonly cloneOffset?: readonly [number, number]
+  readonly cloneTransform?: readonly [number, number, number, number, number, number]
   readonly color: readonly [number, number, number]
   readonly size: number
   readonly hardness: number

@@ -1864,3 +1864,40 @@ TEST(hsb_hsl_writes_hue_saturation_brightness) {
   CHECK_EQ(int(px[2]), 128); // HSL lightness of pure green: (255 + 0) / 2
   CHECK_EQ(int(px[1]), 255);
 }
+
+TEST(clone_stamp_samples_through_a_source_transform) {
+  auto run = [](const Json &source, std::vector<std::uint8_t> &out) {
+    Env env;
+    Json snap = env.create(kW, kH);
+    Doc d{env, snap["document_id"]};
+    std::string bg = snap["nodes"][0]["id"];
+    REQUIRE(d.commit({fill(bg, 255, 0, 0, 10, 10, 20, 20)}).ok());
+    REQUIRE(d.commit({op("stroke.apply", bg,
+                         {{"tool", "clone"}, {"source", source}, {"size", 40}, {"hardness", 1.0}, {"dabs", {60, 20}}})})
+                .ok());
+    out = env.read_layer(d.id, bg);
+  };
+  std::vector<std::uint8_t> plain;
+  std::vector<std::uint8_t> shifted;
+  run({{"dx", 40}, {"dy", 0}}, plain);
+  run({{"dx", 40}, {"dy", 0}, {"transform", {1, 0, 0, 1, -40, 0}}}, shifted);
+  CHECK(plain == shifted);
+  std::vector<std::uint8_t> scaled;
+  run({{"dx", 40}, {"dy", 0}, {"transform", {0.5, 0, 0, 0.5, -10, 10}}}, scaled);
+  CHECK_EQ(px(plain, 76, 20, 1), 255);
+  CHECK_EQ(px(scaled, 76, 20, 0), 255);
+  CHECK_EQ(px(scaled, 76, 20, 1), 0);
+  CHECK_EQ(px(scaled, 45, 20, 1), 0);
+  std::vector<std::uint8_t> turned;
+  run({{"dx", 40}, {"dy", 0}, {"transform", {-1, 0, 0, -1, 80, 40}}}, turned);
+  CHECK_EQ(px(turned, 76, 20, 1), 255);
+  CHECK_EQ(px(turned, 52, 20, 1), 0);
+  CHECK_EQ(px(turned, 52, 20, 0), 255);
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  CHECK_EQ(d.commit({op("stroke.apply", snap["nodes"][0]["id"],
+                        {{"tool", "clone"}, {"source", {{"dx", 1}, {"dy", 0}, {"transform", {1, 2, 2, 4, 0, 0}}}}, {"size", 9}, {"dabs", {9, 9}}})})
+               .code(),
+           std::string("INVALID_ARGUMENT"));
+}

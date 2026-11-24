@@ -29,6 +29,21 @@ export type ScreenMode = 'standard' | 'menuBar' | 'full'
 
 export const SCREEN_MODES: readonly ScreenMode[] = ['standard', 'menuBar', 'full']
 
+export interface CloneXf {
+  readonly scaleX: number
+  readonly scaleY: number
+  readonly angle: number
+  readonly link: boolean
+}
+
+export const IDENTITY_CLONE_XF: CloneXf = { scaleX: 100, scaleY: 100, angle: 0, link: true }
+
+export interface CloneSlotState {
+  readonly source: { readonly x: number; readonly y: number } | null
+  readonly offset: readonly [number, number] | null
+  readonly xf: CloneXf
+}
+
 export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
@@ -237,6 +252,9 @@ export interface AppState {
   readonly groupTool: Readonly<Record<string, ToolId>>
   readonly cloneSource: { readonly x: number; readonly y: number } | null
   readonly cloneOffset: readonly [number, number] | null
+  readonly cloneXf: CloneXf
+  readonly cloneSlot: number
+  readonly cloneSlots: readonly (CloneSlotState | null)[]
   readonly cloneAligned: boolean
   readonly toolbarExtras: readonly string[]
   readonly dialog:
@@ -457,6 +475,7 @@ export interface AppState {
     readonly comps: boolean
     readonly notes: boolean
     readonly toolPresets: boolean
+    readonly cloneSource: boolean
     readonly measure: boolean
   }
   readonly tabs: Readonly<Record<string, number>>
@@ -527,6 +546,9 @@ class Store {
     groupTool: {},
     cloneSource: null,
     cloneOffset: null,
+    cloneXf: IDENTITY_CLONE_XF,
+    cloneSlot: 0,
+    cloneSlots: [null, null, null, null, null],
     cloneAligned: true,
     dialog: null,
     stylePage: 'blending',
@@ -591,7 +613,7 @@ class Store {
     journals: [],
     typeSettings: { family: 'Helvetica', style: 'Regular', size: 72, align: 'left' },
     textEdit: null,
-    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false, measure: false, toolPresets: false },
+    panels: { color: true, properties: true, layers: true, history: false, navigator: false, info: false, histogram: false, type: false, brush: false, comps: false, notes: false, measure: false, toolPresets: false, cloneSource: false },
     tabs: {},
     macros: [],
     macroSelection: null,

@@ -20,6 +20,7 @@ export const PANEL_ITEMS: readonly PanelItem[] = [
   { label: 'Brushes', panel: 'brush', tab: 'brushSettings', index: 1 },
   { label: 'Channels', panel: 'layers', tab: 'layers', index: 1 },
   { label: 'Character', panel: 'type', tab: 'type', index: 0 },
+  { label: 'Clone Source', panel: 'cloneSource', tab: 'cloneSource', index: 0 },
   { label: 'Color', panel: 'color', tab: 'color', index: 0, keys: 'F6' },
   { label: 'Histogram', panel: 'histogram', tab: 'histogram', index: 0 },
   { label: 'History', panel: 'history', tab: 'history', index: 0 },
