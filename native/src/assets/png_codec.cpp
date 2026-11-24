@@ -174,6 +174,28 @@ ByteBuffer jpeg_with_icc(const ByteBuffer &jpeg, const std::vector<std::uint8_t>
   return out;
 }
 
+ByteBuffer jpeg_with_xmp(const ByteBuffer &jpeg, const std::string &xmp) {
+  static const char kTag[29] = "http://ns.adobe.com/xap/1.0/";
+  if (xmp.empty() || xmp.size() > 65535 - 2 - sizeof(kTag) || jpeg.size() < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8) {
+    return jpeg;
+  }
+  std::size_t at = 2;
+  if (jpeg.size() > 6 && jpeg[2] == 0xFF && jpeg[3] == 0xE0) {
+    at = 4 + load_be16(jpeg.data() + 4);
+  }
+  const std::size_t len = 2 + sizeof(kTag) + xmp.size();
+  ByteBuffer out(jpeg.begin(), jpeg.begin() + static_cast<std::ptrdiff_t>(at));
+  const std::size_t base = out.size();
+  out.resize(base + 2 + len);
+  out[base] = 0xFF;
+  out[base + 1] = 0xE1;
+  store_be16(out.data() + base + 2, static_cast<std::uint16_t>(len));
+  std::memcpy(out.data() + base + 4, kTag, sizeof(kTag));
+  std::memcpy(out.data() + base + 4 + sizeof(kTag), xmp.data(), xmp.size());
+  out.insert(out.end(), jpeg.begin() + static_cast<std::ptrdiff_t>(at), jpeg.end());
+  return out;
+}
+
 bool png_signature(const std::uint8_t *data, std::size_t size) {
   return size >= 8 && std::memcmp(data, kPngSignature, 8) == 0;
 }

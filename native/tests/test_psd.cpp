@@ -847,3 +847,28 @@ TEST(export_layer_alone_trims_to_its_pixels_and_skips_empty_layers) {
   CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"trim", true}, {"width", 4}}).code(), std::string("INVALID_ARGUMENT"));
   CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"layer", "nope"}}).code(), std::string("NOT_FOUND"));
 }
+
+TEST(jpeg_and_tiff_exports_carry_file_info_as_xmp) {
+  Env env;
+  Json made = env.create(10, 6);
+  const std::string doc = made["document_id"];
+  Json info{{"title", "Pier & <gulls>"}, {"copyright_status", "copyrighted"}, {"copyright_notice", "(c) Studio"}};
+  REQUIRE(env.commit(doc, 0, {{{"op", "document.info.set"}, {"args", {{"info", info}}}}}).ok());
+  for (const char *format : {"jpeg", "tiff"}) {
+    Call c = env.call("document.export", {{"document_id", doc}, {"format", format}});
+    REQUIRE(c.ok());
+    Bytes b = download(env, c.result()["asset_id"], c.result()["size"]);
+    const std::string s(b.begin(), b.end());
+    const std::size_t from = s.find("<x:xmpmeta");
+    const std::size_t to = s.find("</x:xmpmeta>");
+    REQUIRE(from != std::string::npos && to != std::string::npos);
+    CHECK(info_from_xmp(s.substr(from, to + 12 - from)) == info);
+    if (std::string(format) == "jpeg") {
+      CHECK(s.find("http://ns.adobe.com/xap/1.0/") != std::string::npos);
+      CHECK_EQ(+b[s.find("http://ns.adobe.com/xap/1.0/") - 3], 0xE1);
+    }
+    Call opened = env.call("document.open", {{"asset_id", upload(env, b)}});
+    REQUIRE(opened.ok());
+    CHECK_EQ(opened.result()["width"].get<int>(), 10);
+  }
+}

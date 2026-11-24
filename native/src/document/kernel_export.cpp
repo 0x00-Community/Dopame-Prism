@@ -172,6 +172,7 @@ Reply Kernel::export_asset(const Json &payload) {
   const ColorTransform transform(doc.state.profile ? *doc.state.profile : *srgb_profile(), *srgb_profile());
   const std::vector<std::uint8_t> icc =
       get_bool_or(payload, "embed_profile", true) && profile ? profile->icc : std::vector<std::uint8_t>{};
+  const std::string xmp = doc.state.info.is_object() && !doc.state.info.empty() ? info_xmp(doc.state.info) : std::string();
   auto composite_rows = [&](int y, int rows, std::uint8_t *rgba, std::size_t stride) {
     if (scaled) {
       read_pixels(resized, IRect{0, y, w, rows}, rgba, stride, pool_);
@@ -241,7 +242,7 @@ Reply Kernel::export_asset(const Json &payload) {
       composite_rows(y, std::min(kBand, h - y), rgba.data() + static_cast<std::size_t>(y) * stride, stride);
     }
     const std::vector<std::uint8_t> encoded =
-        format == "tiff" ? encode_tiff_rgba(w, h, rgba.data(), icc) : encode_bmp_rgb(w, h, rgba.data());
+        format == "tiff" ? encode_tiff_rgba(w, h, rgba.data(), icc, xmp) : encode_bmp_rgb(w, h, rgba.data());
     info = assets_.put(name, format == "tiff" ? "image/tiff" : "image/bmp", encoded.data(), encoded.size());
   } else if (format == "gif") {
     const std::size_t stride = static_cast<std::size_t>(w) * 4;
@@ -302,7 +303,7 @@ Reply Kernel::export_asset(const Json &payload) {
         flatten_over_white(src, dst, w);
       });
     }
-    ByteBuffer encoded = jpeg_with_icc(encode_jpeg_rgb(rgb.data(), w, h, static_cast<int>(quality)), icc);
+    ByteBuffer encoded = jpeg_with_xmp(jpeg_with_icc(encode_jpeg_rgb(rgb.data(), w, h, static_cast<int>(quality)), icc), xmp);
     if (encoded.empty()) {
       fail(StatusCode::InternalError, "jpeg encoding failed");
     }

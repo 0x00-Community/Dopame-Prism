@@ -145,7 +145,10 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         {
           label: 'Scripts',
           disabled: !hasDoc,
-          items: [{ label: 'Statistics…', run: () => store.set({ dialog: 'statistics' }), disabled: (store.doc?.selectedTop.length ?? 0) < 2 }],
+          items: [
+            { label: 'Image Processor…', run: () => store.set({ dialog: 'imageProcessor' }) },
+            { label: 'Statistics…', run: () => store.set({ dialog: 'statistics' }), disabled: (store.doc?.selectedTop.length ?? 0) < 2 },
+          ],
         },
       ],
     ],

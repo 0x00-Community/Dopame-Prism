@@ -1,14 +1,9 @@
 import { useState } from 'react'
 import * as actions from '../../core/actions.ts'
+import { fitSize } from '../../core/actions.ts'
 import { useDoc } from '../../core/store.ts'
 import { Check, Field, NumberField } from '../widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
-
-export function fitSize(w: number, h: number, maxW: number, maxH: number, enlarge: boolean): { width: number; height: number } {
-  let k = Math.min(maxW / w, maxH / h)
-  if (!enlarge) k = Math.min(k, 1)
-  return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) }
-}
 
 export function FitImageDialog() {
   const doc = useDoc()

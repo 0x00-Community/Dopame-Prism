@@ -5114,3 +5114,32 @@ input:disabled {
   width: 240px;
   height: 26px;
 }
+
+.dialog.image-processor {
+  min-width: 520px;
+}
+
+.processor-target {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.processor-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.processor-row > .check:first-child {
+  min-width: 150px;
+}
+
+.processor-row.indent {
+  padding-left: 24px;
+}
+
+.processor-copyright {
+  width: 260px;
+  height: 26px;
+}

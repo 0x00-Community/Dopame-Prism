@@ -33,7 +33,8 @@ struct Entry {
 
 }
 
-std::vector<std::uint8_t> encode_tiff_rgba(int width, int height, const std::uint8_t *rgba, const std::vector<std::uint8_t> &icc) {
+std::vector<std::uint8_t> encode_tiff_rgba(int width, int height, const std::uint8_t *rgba, const std::vector<std::uint8_t> &icc,
+                                           const std::string &xmp) {
   const std::uint32_t bytes = static_cast<std::uint32_t>(width) * static_cast<std::uint32_t>(height) * 4u;
   std::vector<std::uint8_t> o;
   o.reserve(bytes + 512 + icc.size());
@@ -61,6 +62,14 @@ std::vector<std::uint8_t> encode_tiff_rgba(int width, int height, const std::uin
       o.push_back(0);
     }
   }
+  std::uint32_t xmp_at = 0;
+  if (xmp.size() > 4) {
+    xmp_at = static_cast<std::uint32_t>(o.size());
+    o.insert(o.end(), xmp.begin(), xmp.end());
+    if (o.size() % 2) {
+      o.push_back(0);
+    }
+  }
   std::vector<Entry> tags = {
       {256, 4, 1, static_cast<std::uint32_t>(width)},
       {257, 4, 1, static_cast<std::uint32_t>(height)},
@@ -77,6 +86,9 @@ std::vector<std::uint8_t> encode_tiff_rgba(int width, int height, const std::uin
       {296, 3, 1, 2},
       {338, 3, 1, 2},
   };
+  if (xmp_at != 0) {
+    tags.push_back({700, 1, static_cast<std::uint32_t>(xmp.size()), xmp_at});
+  }
   if (!icc.empty()) {
     tags.push_back({34675, 7, static_cast<std::uint32_t>(icc.size()), icc_at});
   }

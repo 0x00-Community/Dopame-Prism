@@ -26,6 +26,7 @@ import { ColorSettingsDialog } from './colorSettings.tsx'
 import { SearchDialog } from './search.tsx'
 import { FileInfoDialog } from './fileInfo.tsx'
 import { ExportLayersDialog } from './exportLayers.tsx'
+import { ImageProcessorDialog } from './imageProcessor.tsx'
 import { NewToolPresetDialog } from '../ToolPresets.tsx'
 import { DuotoneDialog } from './duotone.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
@@ -215,6 +216,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   search: SearchDialog,
   fileInfo: FileInfoDialog,
   exportLayers: ExportLayersDialog,
+  imageProcessor: ImageProcessorDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,
