@@ -1,3 +1,4 @@
+import { DEFAULT_PREFS, type Preferences } from './prefs.ts'
 import type { CustomShape } from './customShapes.ts'
 import type { Guides } from './types.ts'
 import { useSyncExternalStore } from 'react'
@@ -192,6 +193,7 @@ export interface AppState {
   readonly userBrushes: readonly BrushPreset[]
   readonly userShapes: readonly CustomShape[]
   readonly shortcuts: Readonly<Record<string, string>>
+  readonly prefs: Preferences
   readonly customShape: string
   readonly brushTips: readonly BrushTip[]
   readonly picker: { readonly title: string; readonly color: Rgb; readonly pick: (c: Rgb) => void; readonly live: boolean } | null
@@ -314,6 +316,7 @@ export interface AppState {
     | 'lightingEffects'
     | 'defineShape'
     | 'keyboardShortcuts'
+    | 'preferences'
     | 'fill'
     | 'trim'
     | 'rotateArbitrary'
@@ -436,6 +439,7 @@ class Store {
     userBrushes: [],
     userShapes: [],
     shortcuts: {},
+    prefs: DEFAULT_PREFS,
     customShape: 'heart',
     brushTips: [],
     picker: null,

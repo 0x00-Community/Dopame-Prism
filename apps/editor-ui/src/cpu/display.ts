@@ -221,7 +221,7 @@ export class CpuDisplay implements DisplayBackend {
     const docR = Math.min(seen.x1 * s + view.panX, view.panX + this.width * s)
     const docB = Math.min(seen.y1 * s + view.panY, view.panY + this.height * s)
     if (docR <= docX || docB <= docY) return
-    this.#checker(ctx, docX, docY, docR, docB, view.dpr)
+    this.#checker(ctx, docX, docY, docR, docB, view)
     ctx.save()
     ctx.beginPath()
     ctx.rect(docX, docY, docR - docX, docB - docY)
@@ -407,19 +407,26 @@ export class CpuDisplay implements DisplayBackend {
     }
   }
 
-  #checker(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, dpr: number): void {
-    const cell = 8 * dpr
-    if (!this.#checkerTile || this.#checkerTile.cell !== cell) {
+  #checker(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, view: ViewState): void {
+    const shade = (v: number) => `rgb(${Math.round(v * 255)},${Math.round(v * 255)},${Math.round(v * 255)})`
+    if (view.checker.cell <= 0) {
+      ctx.fillStyle = shade(view.checker.light)
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+      return
+    }
+    const cell = view.checker.cell * view.dpr
+    const key = cell * 1000 + view.checker.light * 10 + view.checker.dark
+    if (!this.#checkerTile || this.#checkerTile.cell !== key) {
       const tile = document.createElement('canvas')
       tile.width = cell * 2
       tile.height = cell * 2
       const t = tile.getContext('2d')!
-      t.fillStyle = '#ffffff'
+      t.fillStyle = shade(view.checker.light)
       t.fillRect(0, 0, cell * 2, cell * 2)
-      t.fillStyle = '#cccccc'
+      t.fillStyle = shade(view.checker.dark)
       t.fillRect(cell, 0, cell, cell)
       t.fillRect(0, cell, cell, cell)
-      this.#checkerTile = { cell, pattern: ctx.createPattern(tile, 'repeat') }
+      this.#checkerTile = { cell: key, pattern: ctx.createPattern(tile, 'repeat') }
     }
     ctx.fillStyle = this.#checkerTile.pattern ?? '#ffffff'
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0)

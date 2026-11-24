@@ -28,6 +28,7 @@ struct View {
   selT: vec2<f32>,
   selXf: u32,
   vp3: u32,
+  checker: vec4<f32>,
 }
 
 @group(0) @binding(0) var image: texture_2d<f32>;
@@ -86,9 +87,10 @@ fn vs(@builtin(vertex_index) i: u32) -> Out {
 }
 
 fn checker(screen: vec2<f32>) -> vec3<f32> {
-  let cell = floor(screen / (8.0 * V.dpr));
+  if (V.checker.x <= 0.0) { return vec3<f32>(V.checker.y); }
+  let cell = floor(screen / (V.checker.x * V.dpr));
   let odd = (i32(cell.x) + i32(cell.y)) & 1;
-  return select(vec3<f32>(1.0), vec3<f32>(0.8), odd == 1);
+  return select(vec3<f32>(V.checker.y), vec3<f32>(V.checker.z), odd == 1);
 }
 
 fn sampleDoc(doc: vec2<f32>) -> vec4<f32> {

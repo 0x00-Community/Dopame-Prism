@@ -2304,6 +2304,73 @@ button.small {
   border-color: #2f80ed;
 }
 
+.prefs-dialog {
+  width: 640px;
+}
+
+.prefs-body {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 16px;
+  min-height: 260px;
+}
+
+.prefs-nav {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border, #4a4a4a);
+  padding-right: 8px;
+}
+
+.prefs-tab {
+  padding: 6px 8px;
+  border-radius: 4px;
+}
+
+.prefs-tab.active {
+  background: #2f80ed;
+  color: #ffffff;
+}
+
+.prefs-page {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prefs-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.prefs-columns > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prefs-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.prefs-row > .muted {
+  width: 80px;
+  text-align: right;
+}
+
+.prefs-checker {
+  width: 48px;
+  height: 32px;
+  border: 1px solid var(--border, #4a4a4a);
+}
+
+.prefs-hint {
+  max-width: 340px;
+}
+
 .shortcuts-dialog {
   width: 620px;
 }

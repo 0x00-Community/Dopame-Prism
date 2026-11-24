@@ -11,6 +11,7 @@ import { DocGpu } from '../gpu/engine.ts'
 import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
 import { menuShortcut } from './menus.ts'
 import { loadShortcutOverrides } from './shortcuts.ts'
+import { loadPrefs } from '../core/prefs.ts'
 import { cancelDialog } from './dialogs.tsx'
 import { loadGradientPresets } from '../core/gradientPresets.ts'
 import { loadBrushPresets } from '../core/brushPresets.ts'
@@ -28,7 +29,7 @@ async function boot(): Promise<void> {
   loadGradientPresets()
   loadBrushTips()
   loadBrushPresets()
-  store.set({ userShapes: loadUserShapes(), shortcuts: loadShortcutOverrides() })
+  store.set({ userShapes: loadUserShapes(), shortcuts: loadShortcutOverrides(), prefs: loadPrefs() })
   const forceCpu = new URLSearchParams(location.search).has('cpu')
   const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
   if (typeof engine === 'string') {

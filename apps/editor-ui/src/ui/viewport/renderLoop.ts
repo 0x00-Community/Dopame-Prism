@@ -1,3 +1,4 @@
+import { checkerOf } from '../../core/prefs.ts'
 import { useEffect, type RefObject } from 'react'
 import * as actions from '../../core/actions.ts'
 import { perf } from '../../core/perf.ts'
@@ -46,17 +47,21 @@ export function useRenderLoop(
       const settings = store.state.tool === 'eraser' || store.state.tool === 'backgroundEraser' ? store.state.eraser : store.state.brush
       const brushy = ['brush', 'pencil', 'colorReplace', 'patternStamp', 'eraser', 'backgroundEraser', 'quickSelection', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge'].includes(store.state.tool)
       const c = cursor.current
+      const prefs = store.state.prefs
+      const tipShown = prefs.paintingCursor === 'normal' || prefs.paintingCursor === 'full'
+      const tipRadius = prefs.paintingCursor === 'full' ? settings.size / 2 : (settings.size / 2) * (0.5 + 0.5 * Math.min(1, Math.max(0, settings.hardness)))
       d.display.frame({
         zoom: d.view.zoom,
         panX: d.view.panX,
         panY: d.view.panY,
         rotation: d.view.rotation,
+        checker: checkerOf(store.state.prefs),
         dpr: actions.viewport.dpr,
         selectionOffset: store.state.draft?.kind === 'move' ? [store.state.draft.dx, store.state.draft.dy] : [0, 0],
         hideSelection: !!store.state.transform?.selection,
         selectionView: store.state.selectionView,
         selectionInverse: store.state.transform?.outline ? invert(actions.transformAffine(store.state.transform) ?? forward(store.state.transform)) : null,
-        cursor: brushy && c && !spaceDown.current ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: settings.size / 2, ...(store.state.tool !== 'smudge' ? { angle: settings.angle - d.view.rotation, roundness: settings.roundness } : {}) } : null,
+        cursor: brushy && c && !spaceDown.current && tipShown ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: tipRadius, ...(store.state.tool !== 'smudge' ? { angle: settings.angle - d.view.rotation, roundness: settings.roundness } : {}) } : null,
         line: guide.current,
         time: time / 1000,
       })

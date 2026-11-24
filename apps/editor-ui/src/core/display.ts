@@ -1,3 +1,4 @@
+import type { Checker } from './prefs.ts'
 import type { ColorProfileInfo } from './colorProfile.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from './types.ts'
 
@@ -45,6 +46,7 @@ export interface ViewState {
   readonly panX: number
   readonly panY: number
   readonly rotation: number
+  readonly checker: Checker
   readonly dpr: number
   readonly selectionOffset: readonly [number, number]
   readonly hideSelection?: boolean

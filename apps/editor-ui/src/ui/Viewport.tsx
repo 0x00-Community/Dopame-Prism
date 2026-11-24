@@ -1,3 +1,4 @@
+import { canvasCursor } from '../core/prefs.ts'
 import { setPointer } from '../core/pointer.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../core/actions.ts'
@@ -32,6 +33,7 @@ export function Viewport() {
   const status = useApp((s) => s.status)
   const rulers = useApp((s) => s.rulers)
   const screen = useApp((s) => s.screenMode)
+  const prefs = useApp((s) => s.prefs)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
@@ -124,7 +126,7 @@ export function Viewport() {
     const wheel = (e: WheelEvent) => {
       e.preventDefault()
       const box = canvas.getBoundingClientRect()
-      if (e.ctrlKey || e.metaKey || e.altKey) actions.zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - box.left, e.clientY - box.top)
+      if ((e.ctrlKey || e.metaKey || e.altKey) !== store.state.prefs.wheelZoom) actions.zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - box.left, e.clientY - box.top)
       else actions.panBy(-e.deltaX, -e.deltaY)
     }
     const wrap = wrapRef.current!
@@ -150,7 +152,7 @@ export function Viewport() {
   return (
     <div className="document-area">
       {screen === 'standard' ? <DocTabs active={doc?.id} /> : null}
-      <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : CURSORS[tool] }}>
+      <div className="canvas-wrap" ref={wrapRef} style={{ cursor: spaceDown.current ? 'grab' : canvasCursor(CURSORS[tool], CURSORS[tool] === 'none', prefs) }}>
         <canvas ref={canvasRef} className="viewport-canvas" />
         <TransformOverlay />
         <WarpOverlay />

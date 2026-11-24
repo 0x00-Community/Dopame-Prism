@@ -136,6 +136,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Define Custom Shape…', run: () => store.set({ dialog: 'defineShape' }), disabled: !hasDoc || !activePathShape },
         'separator',
         { label: 'Keyboard Shortcuts…', keys: '⌥⇧⌘K', run: () => store.set({ dialog: 'keyboardShortcuts' }) },
+        { label: 'Preferences…', keys: '⌘K', run: () => store.set({ dialog: 'preferences' }) },
         { label: 'Fill with Foreground', keys: '⌥⌫', run: () => actions.fillSelection('fg'), disabled: !hasDoc },
         { label: 'Fill with Background', keys: '⌘⌫', run: () => actions.fillSelection('bg'), disabled: !hasDoc },
         { label: 'Clear', keys: '⌫', run: actions.clearSelection, disabled: !hasDoc },
