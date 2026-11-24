@@ -401,6 +401,30 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
   if (p.kind == FilterKind::DustScratches) {
     p.threshold = static_cast<int>(get_int_in(args, "threshold", 0, 255));
   }
+  if (p.kind == FilterKind::Flame) {
+    FlameParams &f = p.flame;
+    static const NameEntry<FlameStyle> kStyles[] = {{"along", FlameStyle::Along},
+                                                   {"multiple", FlameStyle::Multiple},
+                                                   {"directed", FlameStyle::Directed},
+                                                   {"candle", FlameStyle::Candle}};
+    f.style = get_enum_or(args, "style", kStyles, FlameStyle::Multiple, true);
+    f.seed = static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL));
+    f.length = get_number_in(args, "length", 1.0, 5000.0);
+    f.width = get_number_in(args, "width", 1.0, 2000.0);
+    f.interval = get_number_in(args, "interval", 2.0, 5000.0);
+    f.turbulence = get_number_in(args, "turbulence", 0.0, 100.0);
+    f.angle = get_number_in(args, "angle", -360.0, 360.0);
+    f.custom = has_field(args, "color");
+    if (f.custom) {
+      const Rgba8 c = parse_color(args["color"], 3, "color");
+      f.color = {c[0], c[1], c[2]};
+    }
+    const Json subpaths = parse_subpaths(require_field(args, "subpaths"));
+    f.path = flatten_path(subpaths);
+    if (f.path.empty()) {
+      fail(StatusCode::InvalidArgument, "Flame needs a path: subpaths is empty");
+    }
+  }
   if (p.kind == FilterKind::PictureFrame) {
     FrameParams &f = p.frame;
     static const NameEntry<FrameStyle> kStyles[] = {
@@ -596,7 +620,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Underpainting || p.kind == FilterKind::Texturizer || p.kind == FilterKind::SharpenEdges ||
       p.kind == FilterKind::DeInterlace || p.kind == FilterKind::NtscColors || p.kind == FilterKind::Shear ||
       p.kind == FilterKind::LightingEffects || p.kind == FilterKind::Displace || p.kind == FilterKind::ShapeBlur ||
-      p.kind == FilterKind::Extrude || p.kind == FilterKind::Tree || p.kind == FilterKind::PictureFrame) {
+      p.kind == FilterKind::Extrude || p.kind == FilterKind::Tree || p.kind == FilterKind::PictureFrame ||
+      p.kind == FilterKind::Flame) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

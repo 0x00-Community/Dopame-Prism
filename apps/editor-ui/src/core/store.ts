@@ -370,6 +370,7 @@ export interface AppState {
     | 'lightingEffects'
     | 'tree'
     | 'pictureFrame'
+    | 'flame'
     | 'defineShape'
     | 'keyboardShortcuts'
     | 'preferences'

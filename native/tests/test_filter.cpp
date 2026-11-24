@@ -420,7 +420,7 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "graphic_pen, halftone_pattern, plaster, water_paper, "
                   "conte_crayon, angled_strokes, sprayed_strokes, sumi_e, "
                   "colored_pencil, fresco, rough_pastels, smudge_stick, underpainting, texturizer, lens_blur, "
-                         "sharpen_edges, de_interlace, ntsc_colors, shear, lighting_effects, displace, shape_blur, extrude, tree or picture_frame") !=
+                         "sharpen_edges, de_interlace, ntsc_colors, shear, lighting_effects, displace, shape_blur, extrude, tree, picture_frame or flame") !=
         std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
@@ -1855,4 +1855,31 @@ TEST(filter_picture_frame_draws_only_near_the_edges) {
     }
   }
   CHECK(edge > 1000);
+}
+
+TEST(service_flame_burns_along_the_path_and_needs_one) {
+  Env env;
+  Json doc = env.create(400, 300);
+  std::string id = doc["document_id"];
+  std::string layer = doc["nodes"][0]["id"];
+  const Json line = Json::array({Json{{"closed", false},
+                                      {"anchors", Json::array({Json::array({100, 250, 100, 250, 100, 250}),
+                                                               Json::array({300, 250, 300, 250, 300, 250})})}}});
+  Json args{{"kind", "flame"}, {"style", "multiple"}, {"seed", 4},        {"length", 120}, {"width", 40},
+            {"interval", 30},  {"turbulence", 40},    {"angle", -90},    {"subpaths", line}};
+  REQUIRE(env.commit(id, 0, Json::array({{{"op", "filter.apply"}, {"target_id", layer}, {"args", args}}})).ok());
+  Bytes px = env.read_layer(id, layer);
+  auto at = [&](int x, int y, int c) { return +px[(static_cast<std::size_t>(y) * 400 + x) * 4 + c]; };
+  int hot = 0;
+  for (int x = 110; x < 290; x += 5) {
+    hot += at(x, 220, 2) < 230;
+  }
+  CHECK(hot > 20);
+  CHECK_EQ(at(200, 40, 2), 255);
+  CHECK_EQ(at(20, 250, 2), 255);
+  CHECK_EQ(at(200, 290, 2), 255);
+  Json none = args;
+  none["subpaths"] = Json::array();
+  CHECK_EQ(env.commit(id, 1, Json::array({{{"op", "filter.apply"}, {"target_id", layer}, {"args", none}}})).code(),
+           std::string("INVALID_ARGUMENT"));
 }

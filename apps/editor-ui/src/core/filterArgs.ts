@@ -47,6 +47,7 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
     return { kind: 'lighting_effects', ...l, color: [...l.color], colorize: [...l.colorize] }
   },
   tree: (f) => ({ kind: 'tree', ...f.tree! }),
+  flame: (f) => ({ kind: 'flame', ...f.flame!, ...(f.flame!.color ? { color: [...f.flame!.color] } : {}) }),
   picture_frame: (f) => ({ kind: 'picture_frame', ...f.frame!, color: [...f.frame!.color], accent: [...f.frame!.accent] }),
   ntsc_colors: () => ({ kind: 'ntsc_colors' }),
   de_interlace: (f) => ({ kind: 'de_interlace', eliminate: f.deinterlace?.eliminate ?? 'odd', create: f.deinterlace?.create ?? 'interpolation' }),

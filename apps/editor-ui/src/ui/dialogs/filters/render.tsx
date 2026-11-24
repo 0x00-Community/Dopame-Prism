@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useApp, useDoc } from '../../../core/store.ts'
-import type { FilterPreview, FrameSpec, LensType, LightingSpec, TreeSpec } from '../../../core/types.ts'
+import type { FilterPreview, FlameSpec, FrameSpec, LensType, LightingSpec, TreeSpec } from '../../../core/types.ts'
+import { pathOf } from '../../../core/paths.ts'
 import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../../widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
@@ -325,6 +326,64 @@ export function PictureFrameDialog() {
           <Slider value={spec.density} min={0} max={100} format={(v) => `${v}`} onChange={(density) => set({ density })} width={180} />
         </Field>
       ) : null}
+      <Field label="Arrangement:">
+        <span className="field-static">{spec.seed}</span>
+        <button className="small" onClick={() => set({ seed: 1 + Math.floor(Math.random() * 99999) })}>
+          Randomize
+        </button>
+      </Field>
+    </FilterDialog>
+  )
+}
+
+const FLAMES: readonly { id: FlameSpec['style']; label: string }[] = [
+  { id: 'along', label: 'One Flame Along Path' },
+  { id: 'multiple', label: 'Multiple Flames Along Path' },
+  { id: 'directed', label: 'Multiple Flames Path Directed' },
+  { id: 'candle', label: 'Candle Light' },
+]
+
+const DEFAULT_FLAME: FlameSpec = { style: 'multiple', seed: 1, length: 120, width: 40, interval: 40, turbulence: 50, angle: -90 }
+
+export function FlameDialog() {
+  const doc = useDoc()
+  const activePath = useApp((st) => st.activePath)
+  const path = doc ? pathOf(doc.snapshot.paths, activePath, doc.activeLayerId) : null
+  const s = useSticky()
+  const [spec, setSpec] = s<FlameSpec>(DEFAULT_FLAME)
+  const [custom, setCustom] = s(false)
+  const [color, setColor] = s<readonly [number, number, number]>([60, 140, 255])
+  const [preview, setPreview] = s(true)
+  const flame = { ...spec, ...(custom ? { color } : {}), subpaths: path?.subpaths ?? [] }
+  const filter: FilterPreview = { kind: 'flame', radius: 1, flame }
+  const ok = useWorkerPreview(filter, preview, !!path?.subpaths.length, 150)
+  useEnter(ok)
+  useCancel(close)
+  const set = (patch: Partial<FlameSpec>) => setSpec({ ...spec, ...patch })
+  const slider = (label: string, key: 'length' | 'width' | 'interval' | 'turbulence', min: number, max: number) => (
+    <Field label={label}>
+      <Slider value={spec[key]} min={min} max={max} format={(v) => `${v}`} onChange={(v) => set({ [key]: v })} width={180} />
+    </Field>
+  )
+  return (
+    <FilterDialog title="Flame" preview={preview} setPreview={setPreview} ok={ok}>
+      {!path?.subpaths.length ? <p className="dialog-message">Select a path first: Flame draws along the active path.</p> : null}
+      <Field label="Flame Type:">
+        <Dropdown<FlameSpec['style']> value={spec.style} options={FLAMES} width={230} onChange={(style) => set({ style })} />
+      </Field>
+      {slider('Length:', 'length', 5, 1000)}
+      {slider('Width:', 'width', 2, 400)}
+      {spec.style !== 'along' && spec.style !== 'candle' ? slider('Interval:', 'interval', 2, 400) : null}
+      {spec.style !== 'directed' ? (
+        <Field label="Angle:">
+          <Slider value={spec.angle} min={-180} max={180} format={(v) => `${v}°`} onChange={(angle) => set({ angle })} width={180} />
+        </Field>
+      ) : null}
+      {slider('Turbulence:', 'turbulence', 0, 100)}
+      <Field label="Color:">
+        <Check label="Use Custom Color" checked={custom} onChange={setCustom} />
+        {custom ? <ColorField value={color} onChange={(c) => setColor([c[0], c[1], c[2]])} /> : null}
+      </Field>
       <Field label="Arrangement:">
         <span className="field-static">{spec.seed}</span>
         <button className="small" onClick={() => set({ seed: 1 + Math.floor(Math.random() * 99999) })}>

@@ -59,6 +59,7 @@ IRect apply_lighting(Raster &raster, const FilterParams &params, ThreadPool &poo
 IRect apply_extra(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_tree(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_frame(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
+IRect apply_flame(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 
 namespace {
 

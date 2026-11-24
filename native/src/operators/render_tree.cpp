@@ -314,6 +314,62 @@ void draw_vine(Canvas &cv, const FrameParams &f, double m, double s) {
   }
 }
 
+void flame_at(Canvas &cv, const FlameParams &f, double bx, double by, double dx, double dy, double len, double wid,
+              std::uint32_t seed) {
+  const double nx = -dy;
+  const double ny = dx;
+  const double reach = len + wid;
+  const int x0 = std::max(0, static_cast<int>(std::floor(bx - reach)));
+  const int x1 = std::min(cv.w - 1, static_cast<int>(std::ceil(bx + reach)));
+  const int y0 = std::max(0, static_cast<int>(std::floor(by - reach)));
+  const int y1 = std::min(cv.h - 1, static_cast<int>(std::ceil(by + reach)));
+  const double turb = f.turbulence / 100.0;
+  const std::array<double, 3> custom = unit_rgb(f.color);
+  for (int y = y0; y <= y1; ++y) {
+    for (int x = x0; x <= x1; ++x) {
+      const double rx = x + 0.5 - bx;
+      const double ry = y + 0.5 - by;
+      const double a = (rx * dx + ry * dy) / len;
+      if (a < -0.1 || a > 1.0) {
+        continue;
+      }
+      const double wobble =
+          (fbm_value(seed, static_cast<float>(a * 2.5), static_cast<float>(seed % 97)) - 0.5) * turb * wid * 1.4 * std::max(0.0, a);
+      const double c = rx * nx + ry * ny - wobble;
+      const double ramp = std::clamp((a + 0.08) / 0.14, 0.0, 1.0);
+      const double hw = wid * 0.5 * std::pow(1.0 - std::clamp(a, 0.0, 1.0), 0.7) * ramp * ramp * (3 - 2 * ramp);
+      if (hw <= 0.05) {
+        continue;
+      }
+      const double d = std::fabs(c) / hw;
+      if (d >= 1.0) {
+        continue;
+      }
+      const double lines =
+          0.75 + 0.25 * std::sin(c / hw * 7.0 + fbm_value(seed ^ 0x5bd1e995u, static_cast<float>(a * 4.0), 3.0f) * 6.0);
+      const double intensity = std::pow(1.0 - d, 0.8) * lines * std::pow(1.0 - std::clamp(a, 0.0, 1.0), 0.3);
+      const double h = std::clamp(intensity * (1.15 - a * 0.7), 0.0, 1.0);
+      std::array<double, 3> col;
+      if (f.custom) {
+        const double k = std::clamp((h - 0.45) / 0.45, 0.0, 1.0);
+        for (int i = 0; i < 3; ++i) {
+          col[i] = custom[i] + (1.0 - custom[i]) * k;
+        }
+      } else if (h > 0.75) {
+        const double k = (h - 0.75) / 0.25;
+        col = {1.0, 0.88 + 0.12 * k, 0.35 + 0.55 * k};
+      } else if (h > 0.45) {
+        const double k = (h - 0.45) / 0.3;
+        col = {1.0, 0.5 + 0.38 * k, 0.08 + 0.27 * k};
+      } else {
+        const double k = h / 0.45;
+        col = {0.7 + 0.3 * k, 0.08 + 0.42 * k, 0.02 + 0.06 * k};
+      }
+      cv.over(x, y, col, std::clamp(h * 2.4, 0.0, 1.0));
+    }
+  }
+}
+
 namespace filter_internal {
 
 IRect apply_tree(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
@@ -401,6 +457,65 @@ IRect apply_frame(Raster &raster, const FilterParams &params, ThreadPool &pool, 
     draw_bevel(cv, f, m, s);
   } else {
     draw_vine(cv, f, m, s);
+  }
+  const int w = canvas.w;
+  return run_pixel_filter(raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *src, float *filtered) {
+    const float *t = cv.px.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
+    const float ta = t[3];
+    const float sa = unorm8(src[3]);
+    const float a = ta + sa * (1.0f - ta);
+    filtered[3] = a;
+    for (int c = 0; c < 3; ++c) {
+      filtered[c] = a > 0.0f ? (t[c] * ta + unorm8(src[c]) * sa * (1.0f - ta)) / a : 0.0f;
+    }
+  });
+}
+
+IRect apply_flame(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection) {
+  const IRect region = tree_region(raster, selection);
+  if (region.empty()) {
+    return {};
+  }
+  const Raster source = raster;
+  const IRect canvas = raster.canvas();
+  const FlameParams &f = params.flame;
+  Canvas cv{canvas.w, canvas.h, std::vector<float>(static_cast<std::size_t>(canvas.w) * static_cast<std::size_t>(canvas.h) * 4, 0.0f)};
+  Rng rng{f.seed * 3266489917u + 0x27d4eb2fu};
+  const double up = f.angle * kPi / 180.0;
+  std::uint32_t n = 0;
+  if (f.style == FlameStyle::Candle) {
+    const std::vector<double> &pts = f.path.front();
+    flame_at(cv, f, pts[0], pts[1], std::cos(up), std::sin(up), f.length * 0.5, f.width * 0.35, f.seed);
+  } else {
+    const double gap = f.style == FlameStyle::Along ? std::max(2.0, f.width * 0.35) : f.interval;
+    for (const std::vector<double> &pts : f.path) {
+      double carry = 0.0;
+      for (std::size_t i = 0; i + 3 < pts.size(); i += 2) {
+        const double ax = pts[i];
+        const double ay = pts[i + 1];
+        const double sx = pts[i + 2] - ax;
+        const double sy = pts[i + 3] - ay;
+        const double seg = std::hypot(sx, sy);
+        if (seg < 1e-6) {
+          continue;
+        }
+        double t = carry;
+        while (t <= seg) {
+          const double bx = ax + sx * t / seg;
+          const double by = ay + sy * t / seg;
+          double dx = std::cos(up);
+          double dy = std::sin(up);
+          if (f.style == FlameStyle::Directed) {
+            dx = sy / seg;
+            dy = -sx / seg;
+          }
+          const double vary = f.style == FlameStyle::Along ? rng.range(0.75, 1.1) : rng.range(0.6, 1.15);
+          flame_at(cv, f, bx, by, dx, dy, f.length * vary, f.width * rng.range(0.85, 1.1), f.seed + 7919u * ++n);
+          t += gap;
+        }
+        carry = t - seg;
+      }
+    }
   }
   const int w = canvas.w;
   return run_pixel_filter(raster, source, region, pool, selection, [&](int x, int y, const std::uint8_t *src, float *filtered) {
