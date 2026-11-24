@@ -312,8 +312,7 @@ std::vector<BinarySlice> Kernel::binaries_for(const Json &ops, const std::vector
     if (!op.is_object() || !has_field(op, "op") || !op["op"].is_string()) {
       continue;
     }
-    const std::string name = op["op"].get<std::string>();
-    if (is_binary_op(name)) {
+    if (op_takes_binary(op)) {
       ++binary_ops;
       if (has_field(op, "args") && op["args"].is_object() && has_field(op["args"], "asset_id")) {
         with_asset = &op["args"];

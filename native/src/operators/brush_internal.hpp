@@ -110,6 +110,51 @@ inline void dab_row(float *__restrict row, int x0, int n, float cx, float dy, fl
   }
 }
 
+constexpr float kTipReach = 1.4143f;
+
+inline float tip_texel(const StrokeParams &p, int x, int y) {
+  if (x < 0 || y < 0 || x >= p.tip_w || y >= p.tip_h) {
+    return 0.0f;
+  }
+  return static_cast<float>(p.tip[static_cast<std::size_t>(y) * static_cast<std::size_t>(p.tip_w) + static_cast<std::size_t>(x)]) /
+         255.0f;
+}
+
+inline float tip_sample(const StrokeParams &p, float x, float y) {
+  const float fx = x - 0.5f;
+  const float fy = y - 0.5f;
+  const float x0 = std::floor(fx);
+  const float y0 = std::floor(fy);
+  const float ax = fx - x0;
+  const float ay = fy - y0;
+  const int ix = static_cast<int>(x0);
+  const int iy = static_cast<int>(y0);
+  const float a = tip_texel(p, ix, iy);
+  const float b = tip_texel(p, ix + 1, iy);
+  const float c = tip_texel(p, ix, iy + 1);
+  const float d = tip_texel(p, ix + 1, iy + 1);
+  const float top = a + (b - a) * ax;
+  const float bottom = c + (d - c) * ax;
+  return top + (bottom - top) * ay;
+}
+
+inline void dab_row_tip(float *__restrict row, int x0, int n, float cx, float dy, float r, float flow,
+                        const TipShape &tip, const StrokeParams &p, float lo) {
+  const float side = static_cast<float>(std::max(p.tip_w, p.tip_h));
+  const float k = side / (2.0f * r);
+  const float hw = 0.5f * static_cast<float>(p.tip_w);
+  const float hh = 0.5f * static_cast<float>(p.tip_h);
+  for (int i = 0; i < n; ++i) {
+    const float dx = (static_cast<float>(x0 + i) + 0.5f) - cx;
+    const float u = dx * tip.cs - dy * tip.sn;
+    const float v = (dx * tip.sn + dy * tip.cs) * tip.inv_round;
+    const float a = tip_sample(p, u * k + hw, v * k + hh);
+    if (a > 0.0f) {
+      row[i] = dab_keep(row[i], flow * a, lo);
+    }
+  }
+}
+
 inline void source_row(const Raster &source, int x, int y, int n, std::uint8_t *dst) {
   std::memset(dst, 0, static_cast<std::size_t>(n) * 4);
   if (y < 0 || y >= source.height()) {

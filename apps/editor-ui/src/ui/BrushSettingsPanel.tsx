@@ -36,11 +36,51 @@ function StrokePreview() {
   )
 }
 
-function SectionTab({ id, label, current, enabled, onPick }: { id: Section; label: string; current: Section; enabled?: keyof BrushSettings; onPick: (s: Section) => void }) {
+function TipChooser({ current }: { current: string | null }) {
+  const tips = useApp((s) => s.brushTips)
+  const round = { hardness: 0.8, angle: 0, roundness: 1 }
+  const choice = (id: string | null, name: string, pixels: Uint8ClampedArray) => (
+    <span
+      key={id ?? 'round'}
+      className={current === id ? 'brush-tip-choice active' : 'brush-tip-choice'}
+      role="option"
+      aria-selected={current === id}
+      aria-label={name}
+      title={name}
+      onPointerUp={() => actions.adjustBrush({ tip: id })}
+    >
+      <ImageCanvas width={40} height={40} data={pixels} />
+    </span>
+  )
+  return (
+    <div className="brush-tip-grid" role="listbox" aria-label="Brush tips">
+      {choice(null, 'Round', tipPixels(40, round))}
+      {tips.map((t) => choice(t.id, t.name, tipPixels(40, { ...round, tip: t.id })))}
+    </div>
+  )
+}
+
+function SectionTab({
+  id,
+  label,
+  current,
+  enabled,
+  onPick,
+}: {
+  id: Section
+  label: string
+  current: Section
+  enabled?: keyof BrushSettings
+  onPick: (s: Section) => void
+}) {
   const b = useApp((s) => (s.tool === 'eraser' ? s.eraser : s.brush))
   return (
     <span className={current === id ? 'brush-section active' : 'brush-section'} role="tab" aria-selected={current === id} onPointerUp={() => onPick(id)}>
-      {enabled ? <Check label="" checked={b[enabled] as boolean} onChange={(v) => actions.adjustBrush({ [enabled]: v })} /> : <span className="brush-section-pad" />}
+      {enabled ? (
+        <Check label="" checked={b[enabled] as boolean} onChange={(v) => actions.adjustBrush({ [enabled]: v })} />
+      ) : (
+        <span className="brush-section-pad" />
+      )}
       {label}
     </span>
   )
@@ -58,15 +98,31 @@ function BrushSettingsPage() {
   )
   const pct = (label: string, value: number, apply: (v: number) => Partial<BrushSettings>, min = 0, name?: string) =>
     row(label, Math.round(value * 100), min, 100, '%', (v) => actions.adjustBrush(apply(v / 100)), name)
-  const control = <C extends AngleControl>(target: DynTarget, value: C, options: readonly { id: C; label: string; group?: number }[], apply: (c: C) => Partial<BrushSettings>) => (
+  const control = <C extends AngleControl>(
+    target: DynTarget,
+    value: C,
+    options: readonly { id: C; label: string; group?: number }[],
+    apply: (c: C) => Partial<BrushSettings>,
+  ) => (
     <Field label="Control:">
       <span className="brush-control">
         <Dropdown value={value} options={options} onChange={(c) => actions.adjustBrush(apply(c))} width={118} />
         {value === 'fade' ? (
-          <NumberField label="Fade steps" value={b.fadeSteps[target]} min={1} max={9999} onChange={(v) => actions.adjustBrush({ fadeSteps: { ...b.fadeSteps, [target]: v } })} />
+          <NumberField
+            label="Fade steps"
+            value={b.fadeSteps[target]}
+            min={1}
+            max={9999}
+            onChange={(v) => actions.adjustBrush({ fadeSteps: { ...b.fadeSteps, [target]: v } })}
+          />
         ) : null}
         {(value === 'pressure' || value === 'tilt') && !penSeen ? (
-          <span className="brush-pen-warning" role="img" aria-label="No pen seen yet" title="No pen has been used yet; a mouse paints at full pressure and no tilt.">
+          <span
+            className="brush-pen-warning"
+            role="img"
+            aria-label="No pen seen yet"
+            title="No pen has been used yet; a mouse paints at full pressure and no tilt."
+          >
             ⚠
           </span>
         ) : null}
@@ -85,13 +141,11 @@ function BrushSettingsPage() {
       <div className="brush-controls rows" role="tabpanel">
         {section === 'tip' ? (
           <>
-            <div className="brush-tip">
-              <ImageCanvas width={56} height={56} data={tipPixels(56, b)} />
-            </div>
+            <TipChooser current={b.tip} />
             {row('Size:', b.size, 1, 500, ' px', (size) => actions.adjustBrush({ size }))}
             {row('Angle:', b.angle, -180, 180, '°', (angle) => actions.adjustBrush({ angle }))}
             {row('Roundness:', Math.round(b.roundness * 100), 1, 100, '%', (v) => actions.adjustBrush({ roundness: v / 100 }))}
-            {row('Hardness:', Math.round(b.hardness * 100), 0, 100, '%', (v) => actions.adjustBrush({ hardness: v / 100 }))}
+            {b.tip ? null : row('Hardness:', Math.round(b.hardness * 100), 0, 100, '%', (v) => actions.adjustBrush({ hardness: v / 100 }))}
             {row('Spacing:', Math.round(b.spacing * 100), 1, 1000, '%', (v) => actions.adjustBrush({ spacing: v / 100 }))}
           </>
         ) : section === 'dynamics' ? (

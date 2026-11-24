@@ -66,6 +66,7 @@ export function menus(): Array<[string, MenuEntry[]]> {
         },
         'separator',
         { label: 'Fill…', keys: '⇧F5', run: () => store.set({ dialog: 'fill' }), disabled: !hasDoc },
+        { label: 'Define Brush Preset…', run: () => store.set({ dialog: 'defineBrush' }), disabled: !hasDoc },
         { label: 'Define Pattern…', run: () => void actions.definePattern(), disabled: !hasDoc },
         { label: 'Fill with Foreground', keys: '⌥⌫', run: () => actions.fillSelection('fg'), disabled: !hasDoc },
         { label: 'Fill with Background', keys: '⌘⌫', run: () => actions.fillSelection('bg'), disabled: !hasDoc },

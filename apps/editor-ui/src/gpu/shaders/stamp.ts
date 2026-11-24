@@ -13,6 +13,7 @@ struct Stamp {
   clipMax: vec2<i32>,
   hard: f32,
   tip: vec4<f32>,
+  tipDim: vec2<u32>,
 }
 
 ${PAGES}
@@ -22,6 +23,30 @@ ${PAGES}
 @group(0) @binding(2) var<uniform> S: Stamp;
 @group(0) @binding(3) var<storage, read> strokeTable: array<u32>;
 @group(0) @binding(4) var<storage, read> shapes: array<vec4<f32>>;
+@group(0) @binding(5) var<storage, read> tipData: array<f32>;
+
+fn tipTexel(x: i32, y: i32) -> f32 {
+  if (x < 0 || y < 0 || x >= i32(S.tipDim.x) || y >= i32(S.tipDim.y)) { return 0.0; }
+  return tipData[u32(y) * S.tipDim.x + u32(x)];
+}
+
+fn tipSample(x: f32, y: f32) -> f32 {
+  let fx = x - 0.5;
+  let fy = y - 0.5;
+  let x0 = floor(fx);
+  let y0 = floor(fy);
+  let ax = fx - x0;
+  let ay = fy - y0;
+  let ix = i32(x0);
+  let iy = i32(y0);
+  let a = tipTexel(ix, iy);
+  let b = tipTexel(ix + 1, iy);
+  let c = tipTexel(ix, iy + 1);
+  let d = tipTexel(ix + 1, iy + 1);
+  let top = a + (b - a) * ax;
+  let bottom = c + (d - c) * ax;
+  return top + (bottom - top) * ay;
+}
 
 fn dabAlpha(d: f32, inner: f32) -> f32 {
   if (d >= 1.0) { return 0.0; }
@@ -64,7 +89,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       let v = (delta.x * tip.y + delta.y * tip.x) * tip.z;
       d = sqrt(u * u + v * v) / radius;
     }
-    let a = dabAlpha(d, inner);
+    var a = dabAlpha(d, inner);
+    if (S.tipDim.x > 0u) {
+      let u = delta.x * tip.x - delta.y * tip.y;
+      let v = (delta.x * tip.y + delta.y * tip.x) * tip.z;
+      let k = f32(max(S.tipDim.x, S.tipDim.y)) / (2.0 * radius);
+      a = tipSample(u * k + 0.5 * f32(S.tipDim.x), v * k + 0.5 * f32(S.tipDim.y));
+    }
     if (a > 0.0) {
       if (lo == 0.0) {
         keep = keep * (1.0 - flow * a);

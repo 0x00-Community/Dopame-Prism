@@ -56,6 +56,7 @@ export interface StrokeCommit {
   readonly dabs: readonly number[]
   readonly dab_shapes?: readonly number[]
   readonly dab_opacity?: readonly number[]
+  readonly tip?: { readonly w: number; readonly h: number; readonly binary_index: number }
 }
 
 export function commitPatternStroke(doc: DocumentSession, layerId: string, stroke: Omit<StrokeCommit, 'tool'>): void {
@@ -68,18 +69,18 @@ export function commitPatternStroke(doc: DocumentSession, layerId: string, strok
   void guarded(() => doc.commit('Pattern Stamp', [op('stroke.pattern', layerId, args)], { bin: pattern.rgba }))
 }
 
-export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean): void {
+export function commitStroke(doc: DocumentSession, layerId: string, stroke: StrokeCommit, onMask: boolean, bin?: Uint8Array): void {
   const labels = { eraser: 'Eraser', clone: 'Clone Stamp', heal: 'Healing Brush', spot_heal: 'Spot Healing Brush', dodge: 'Dodge Tool', burn: 'Burn Tool', sponge: 'Sponge Tool', blur: 'Blur Tool', sharpen: 'Sharpen Tool', smudge: 'Smudge Tool', history: 'History Brush', brush: 'Brush Tool', pencil: 'Pencil Tool', color_replace: 'Color Replacement Tool' } as const
   const label = labels[stroke.tool]
   if (doc.channelTarget) {
     const args = { ...stroke, color: [...stroke.color], ...channelArg(doc) }
-    void commitLocal(doc, label, [op('stroke.apply', layerId, args)], QUICK_MASK_LAYER, true)
+    void commitLocal(doc, label, [op('stroke.apply', layerId, args)], QUICK_MASK_LAYER, true, bin)
     return
   }
   const args = { ...stroke, color: [...stroke.color], ...(onMask ? ({ channel: 'mask' } as const) : {}) }
   if (stroke.tool === 'heal' || stroke.tool === 'spot_heal' || stroke.tool === 'smudge' || stroke.tool === 'pencil' || stroke.tool === 'color_replace') {
-    void guarded(() => doc.commit(label, [op('stroke.apply', layerId, args)]))
+    void guarded(() => doc.commit(label, [op('stroke.apply', layerId, args)], bin ? { bin } : {}))
     return
   }
-  void commitLocal(doc, label, [op('stroke.apply', layerId, args)], layerId, onMask)
+  void commitLocal(doc, label, [op('stroke.apply', layerId, args)], layerId, onMask, bin)
 }

@@ -292,6 +292,48 @@ TEST(brush_dab_opacity_is_a_per_dab_ceiling) {
   CHECK(dump(same) == dump(plain));
 }
 
+TEST(brush_sampled_tip_paints_its_image_scaled_and_rotated) {
+  auto stroke = [](std::vector<std::uint8_t> tip, int w, int h, float angle) {
+    Raster r(64, 64);
+    StrokeParams p = dab(32.0f, 32.0f, 40.0f, 1.0f);
+    p.tip = std::move(tip);
+    p.tip_w = w;
+    p.tip_h = h;
+    p.angle = angle;
+    apply_stroke(r, p, pool());
+    return r;
+  };
+  const Raster square = stroke(std::vector<std::uint8_t>(64, 255), 8, 8, 0.0f);
+  CHECK_EQ(px(square, 32, 32)[3], 255);
+  CHECK_EQ(px(square, 49, 49)[3], 255);
+  CHECK_EQ(px(square, 14, 14)[3], 255);
+  CHECK_EQ(px(square, 56, 32)[3], 0);
+  Raster round(64, 64);
+  apply_stroke(round, dab(32.0f, 32.0f, 40.0f, 1.0f), pool());
+  CHECK_EQ(px(round, 49, 49)[3], 0);
+  const Raster diamond = stroke(std::vector<std::uint8_t>(64, 255), 8, 8, 45.0f);
+  CHECK_EQ(px(diamond, 49, 49)[3], 0);
+  CHECK_EQ(px(diamond, 32, 54)[3], 255);
+  std::vector<std::uint8_t> half(64, 0);
+  for (int y = 0; y < 8; ++y) {
+    for (int x = 0; x < 4; ++x) {
+      half[static_cast<std::size_t>(y * 8 + x)] = 255;
+    }
+  }
+  const Raster left = stroke(half, 8, 8, 0.0f);
+  CHECK_EQ(px(left, 20, 32)[3], 255);
+  CHECK_EQ(px(left, 44, 32)[3], 0);
+  std::vector<std::uint8_t> ring(64, 255);
+  for (int y = 2; y < 6; ++y) {
+    for (int x = 2; x < 6; ++x) {
+      ring[static_cast<std::size_t>(y * 8 + x)] = 0;
+    }
+  }
+  const Raster hollow = stroke(ring, 8, 8, 0.0f);
+  CHECK_EQ(px(hollow, 32, 32)[3], 0);
+  CHECK_EQ(px(hollow, 15, 32)[3], 255);
+}
+
 TEST(pencil_is_aliased_and_color_replace_keeps_luminance) {
   Raster r(40, 40);
   StrokeParams pencil;

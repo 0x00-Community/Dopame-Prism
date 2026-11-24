@@ -72,7 +72,7 @@ void check_policy(const Json &tx, const TxHeader &header) {
 std::vector<BinarySlice> split_binaries(const Json &operations, const std::vector<std::uint8_t> &binary) {
   std::size_t binary_ops = 0;
   for (const Json &op : operations) {
-    if (op.is_object() && op.contains("op") && op["op"].is_string() && is_binary_op(op["op"].get<std::string>())) {
+    if (op_takes_binary(op)) {
       ++binary_ops;
     }
   }

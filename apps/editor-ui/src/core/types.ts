@@ -336,6 +336,7 @@ export interface StrokeStyle {
   readonly clip: Rect | null
   readonly target?: 'pixels' | 'mask'
   readonly lockAlpha?: boolean
+  readonly tip?: { readonly w: number; readonly h: number; readonly data: Uint8Array }
 }
 
 export type AdjustKind =

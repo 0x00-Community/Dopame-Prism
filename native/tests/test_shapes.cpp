@@ -293,6 +293,34 @@ TEST(pattern_stamp_paints_the_tile) {
   CHECK_EQ(at(0, 0, 1), 255);
 }
 
+TEST(stroke_apply_with_a_sampled_tip_takes_the_request_binary) {
+  Env env;
+  Json snap = env.create(40, 20, "transparent");
+  const std::string doc = snap["document_id"];
+  const std::string layer = snap["nodes"][0]["id"];
+  auto stroke = [&](double x, bool tip) {
+    Json args{{"tool", "brush"}, {"color", {0, 0, 0}}, {"size", 12}, {"hardness", 1.0}, {"opacity", 1.0},
+              {"flow", 1.0},     {"clip", nullptr},     {"dabs", {x, 10.5}}};
+    if (tip) {
+      args["tip"] = Json{{"w", 4}, {"h", 4}, {"binary_index", 0}};
+    }
+    return Json{{"op", "stroke.apply"}, {"target_id", layer}, {"args", args}};
+  };
+  const std::vector<std::uint8_t> square(16, 255);
+  Call made = env.commit(doc, 0, Json::array({stroke(10.5, true), stroke(30.5, false)}), Json::object(), square);
+  REQUIRE(made.ok());
+  const std::vector<std::uint8_t> px = env.read_layer(doc, layer);
+  auto alpha = [&](int x, int y) { return +px[(static_cast<std::size_t>(y) * 40 + x) * 4 + 3]; };
+  CHECK_EQ(alpha(14, 14), 255);
+  CHECK_EQ(alpha(18, 10), 0);
+  CHECK_EQ(alpha(35, 15), 0);
+  CHECK_EQ(alpha(30, 10), 255);
+  Call plain = env.commit(doc, 1, Json::array({stroke(10.5, false), stroke(30.5, false)}), Json::object());
+  CHECK(plain.ok());
+  Call missing = env.commit(doc, 2, Json::array({stroke(20.5, true)}), Json::object());
+  CHECK(!missing.ok());
+}
+
 TEST(layer_matting_remove_black_and_defringe) {
   Env env;
   Json snap = env.create(20, 10, "transparent");

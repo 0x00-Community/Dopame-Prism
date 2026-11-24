@@ -74,6 +74,17 @@ bool is_binary_op(const std::string &name) {
   return it != by_name.end() && it->second->binary;
 }
 
+bool op_takes_binary(const Json &op) {
+  if (!op.is_object() || !op.contains("op") || !op["op"].is_string()) {
+    return false;
+  }
+  const std::string name = op["op"].get<std::string>();
+  if (is_binary_op(name)) {
+    return true;
+  }
+  return name == "stroke.apply" && op.contains("args") && op["args"].is_object() && op["args"].contains("tip");
+}
+
 const std::vector<std::string> &supported_ops() { return registry().names; }
 
 TxOutcome apply_operations(const Document &doc, const Json &operations, const std::vector<BinarySlice> &binaries,

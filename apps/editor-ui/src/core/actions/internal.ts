@@ -28,9 +28,9 @@ export function lockBlocks(doc: DocumentSession, refuse: readonly LockName[], ve
   return true
 }
 
-export function commitLocal(doc: DocumentSession, label: string, ops: EditOp[], layerId: string, mask = false): Promise<void> {
+export function commitLocal(doc: DocumentSession, label: string, ops: EditOp[], layerId: string, mask = false, bin?: Uint8Array): Promise<void> {
   return doc
-    .commit(label, ops, { localLayer: layerId, verify: store.state.hud, localMask: mask })
+    .commit(label, ops, { localLayer: layerId, verify: store.state.hud, localMask: mask, ...(bin ? { bin } : {}) })
     .then(() => undefined)
     .catch(async (error: unknown) => {
       report(error)

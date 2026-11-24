@@ -51,6 +51,9 @@ struct StrokeParams {
   std::vector<float> dabs;
   std::vector<float> shapes;
   std::vector<float> opacities;
+  std::vector<std::uint8_t> tip;
+  int tip_w = 0;
+  int tip_h = 0;
 };
 
 float brush_radius(float size);

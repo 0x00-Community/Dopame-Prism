@@ -40,5 +40,6 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
                            std::uint64_t &next_layer_id, ThreadPool &pool);
 const std::vector<std::string> &supported_ops();
 bool is_binary_op(const std::string &name);
+bool op_takes_binary(const Json &op);
 
 }

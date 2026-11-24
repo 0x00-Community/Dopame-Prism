@@ -1,4 +1,6 @@
 import { appliedSettings, saveUserPresets, type BrushPreset } from '../brushPresets.ts'
+import { coverageFrom, saveBrushTips, type BrushTip } from '../brushTips.ts'
+import { intersect } from '../rect.ts'
 import { store, type BrushSettings } from '../store.ts'
 import { viewport } from './internal.ts'
 
@@ -48,4 +50,30 @@ export function deleteBrushPreset(id: string): void {
   const next = store.state.userBrushes.filter((p) => p.id !== id).map((p, i) => ({ ...p, id: `user/${i}/${p.name}` }))
   store.set({ userBrushes: next })
   saveUserPresets(next)
+}
+
+export async function sampleBrushTip(): Promise<{ w: number; h: number; data: Uint8Array } | null> {
+  const doc = store.doc
+  if (!doc) return null
+  const canvas = { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height }
+  const rect = doc.selection ? intersect(doc.selection, canvas) : canvas
+  if (rect.w <= 0 || rect.h <= 0 || rect.w > 5000 || rect.h > 5000) {
+    store.set({ status: 'Could not define the brush: select an area up to 5000 pixels on a side.' })
+    return null
+  }
+  const tip = coverageFrom(await doc.readComposite(rect, 0), rect.w, rect.h)
+  if (!tip) store.set({ status: 'Could not define the brush because the selected area is empty.' })
+  return tip
+}
+
+export function defineBrushPreset(name: string, sampled: { w: number; h: number; data: Uint8Array }): void {
+  const tip: BrushTip = { id: `tip-${Date.now().toString(36)}`, name, ...sampled }
+  const tips = [...store.state.brushTips, tip]
+  if (!saveBrushTips(tips)) store.set({ status: 'The brush tip is too large to keep after a reload; it works in this session.' })
+  store.set({ brushTips: tips })
+  const key = brushKey()
+  const size = Math.min(2500, Math.max(tip.w, tip.h))
+  store.set((s) => ({ [key]: { ...s[key], tip: tip.id, size, spacing: 0.25, angle: 0, roundness: 1 } }) as Partial<typeof s>)
+  saveBrushPreset(name, true)
+  viewport.invalidate()
 }

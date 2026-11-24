@@ -202,6 +202,23 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   AlphaChannel *alpha = alpha_target(c, args);
   bool on_mask = !alpha && mask_channel(args);
   StrokeParams params = parse_stroke(args, canvas_of(c.state));
+  if (has_field(args, "tip")) {
+    const Json &tip = args.at("tip");
+    if (!tip.is_object()) {
+      fail(StatusCode::InvalidArgument, "tip must be {w, h, binary_index}");
+    }
+    params.tip_w = static_cast<int>(get_int_in(tip, "w", 1, 2500));
+    params.tip_h = static_cast<int>(get_int_in(tip, "h", 1, 2500));
+    const std::int64_t bi = get_int_or(tip, "binary_index", 0);
+    if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+      fail(StatusCode::InvalidArgument, "tip binary_index " + std::to_string(bi) + " has no binary in the request");
+    }
+    const BinarySlice &bytes = c.binaries[static_cast<std::size_t>(bi)];
+    if (bytes.size != static_cast<std::size_t>(params.tip_w) * static_cast<std::size_t>(params.tip_h)) {
+      fail(StatusCode::InvalidArgument, "tip binary must hold w * h coverage bytes");
+    }
+    params.tip.assign(bytes.data, bytes.data + bytes.size);
+  }
   Layer &layer = c.state.layers[idx];
   Raster pattern;
   if (get_string(args, "tool") == "pattern") {

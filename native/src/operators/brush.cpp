@@ -260,7 +260,11 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     for (int y = b.y; y < b.bottom(); ++y) {
       float dy = (static_cast<float>(y) + 0.5f) - cy;
       float *row = base + static_cast<std::size_t>(y - oy) * kTileSize + (b.x - ox);
-      dab_row(row, b.x, b.w, cx, dy, r, inner, den, flow, tip, lo);
+      if (params.tip.empty()) {
+        dab_row(row, b.x, b.w, cx, dy, r, inner, den, flow, tip, lo);
+      } else {
+        dab_row_tip(row, b.x, b.w, cx, dy, r, flow, tip, params, lo);
+      }
     }
   }
   bool any = false;
@@ -346,7 +350,8 @@ IRect run_stroke(StrokeJob &job, const StrokeParams &params, std::size_t tile_co
   job.bins.resize(tile_count);
   IRect affected;
   for (std::size_t i = 0; i < dab_count; ++i) {
-    IRect box = dab_box(params.dabs[i * 2], params.dabs[i * 2 + 1], job.r, job.region);
+    IRect box = dab_box(params.dabs[i * 2], params.dabs[i * 2 + 1], params.tip.empty() ? job.r : job.r * kTipReach,
+                        job.region);
     job.boxes[i] = box;
     if (box.empty()) {
       continue;
@@ -407,7 +412,7 @@ IRect stroke_bounds(const StrokeParams &params, const IRect &canvas) {
     return {};
   }
   IRect region = stroke_region(params, canvas);
-  double r = brush_radius(params.size);
+  double r = brush_radius(params.size) * (params.tip.empty() ? 1.0f : kTipReach);
   IRect out;
   for (std::size_t i = 0; i + 1 < params.dabs.size(); i += 2) {
     out = unite(out, dab_box(params.dabs[i], params.dabs[i + 1], r, region));

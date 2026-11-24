@@ -1,10 +1,38 @@
 import { useEffect, useRef } from 'react'
+import { tipOf, type BrushTip } from '../core/brushTips.ts'
 import type { BrushSettings } from '../core/store.ts'
 import type { Rgb } from '../core/types.ts'
 import { jitterColor } from '../tools/colorDynamics.ts'
 import { DabPath, DabShaper, ScatterDabs, SHAPE_STRIDE, hasDynamics, seeded } from '../tools/dabs.ts'
 
-export function tipPixels(n: number, b: { hardness: number; angle: number; roundness: number }): Uint8ClampedArray {
+function sampledPixels(n: number, b: { angle: number; roundness: number }, t: BrushTip): Uint8ClampedArray {
+  const data = new Uint8ClampedArray(n * n * 4)
+  const side = Math.max(t.w, t.h)
+  const k = side / (n - 4)
+  const a = (b.angle * Math.PI) / 180
+  const cs = Math.cos(a)
+  const sn = Math.sin(a)
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const dx = x + 0.5 - n / 2
+      const dy = y + 0.5 - n / 2
+      const u = (dx * cs - dy * sn) * k + t.w / 2
+      const v = ((dx * sn + dy * cs) / b.roundness) * k + t.h / 2
+      const tx = Math.floor(u)
+      const ty = Math.floor(v)
+      const c = tx >= 0 && ty >= 0 && tx < t.w && ty < t.h ? t.data[ty * t.w + tx]! / 255 : 0
+      const i = (y * n + x) * 4
+      const g = 235 - c * 235
+      data[i] = data[i + 1] = data[i + 2] = g
+      data[i + 3] = 255
+    }
+  }
+  return data
+}
+
+export function tipPixels(n: number, b: { hardness: number; angle: number; roundness: number; tip?: string | null }): Uint8ClampedArray {
+  const sampled = b.tip ? tipOf(b.tip) : undefined
+  if (sampled) return sampledPixels(n, b, sampled)
   const data = new Uint8ClampedArray(n * n * 4)
   const r = n / 2 - 2
   const inner = Math.min(b.hardness, Math.max(0, 1 - 1 / r))
@@ -29,6 +57,23 @@ export function tipPixels(n: number, b: { hardness: number; angle: number; round
   return data
 }
 
+function tintedTip(t: BrushTip, r: number, g: number, b: number): HTMLCanvasElement | null {
+  const c = document.createElement('canvas')
+  c.width = t.w
+  c.height = t.h
+  const ctx = c.getContext('2d')
+  if (!ctx) return null
+  const img = ctx.createImageData(t.w, t.h)
+  for (let i = 0; i < t.data.length; i++) {
+    img.data[i * 4] = r
+    img.data[i * 4 + 1] = g
+    img.data[i * 4 + 2] = b
+    img.data[i * 4 + 3] = t.data[i]!
+  }
+  ctx.putImageData(img, 0, 0)
+  return c
+}
+
 function draw(ctx: CanvasRenderingContext2D, b: BrushSettings, w: number, h: number, maxSize: number, fg: Rgb, bg: Rgb): void {
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, w, h)
@@ -50,6 +95,8 @@ function draw(ctx: CanvasRenderingContext2D, b: BrushSettings, w: number, h: num
   }
   const [cr, cg, cb] = b.colorDynamics ? jitterColor(fg, bg, b, seeded(3)) : fg
   const r = size / 2
+  const sampled = b.tip ? tipOf(b.tip) : undefined
+  const stamp = sampled ? tintedTip(sampled, cr, cg, cb) : null
   for (let i = 0; i + 1 < dabs.length; i += 2) {
     const k = (i / 2) * SHAPE_STRIDE
     const sh = shaper ? shapes.slice(k, k + SHAPE_STRIDE) : [1, 1, 0, 1, 1]
@@ -59,6 +106,13 @@ function draw(ctx: CanvasRenderingContext2D, b: BrushSettings, w: number, h: num
     ctx.rotate((-(b.angle + sh[2]!) * Math.PI) / 180)
     ctx.scale(1, b.roundness * sh[3]!)
     const alpha = b.flow * sh[1]! * sh[4]!
+    if (stamp && sampled) {
+      const side = Math.max(sampled.w, sampled.h)
+      ctx.globalAlpha = alpha
+      ctx.drawImage(stamp, (-rr * sampled.w) / side, (-rr * sampled.h) / side, (2 * rr * sampled.w) / side, (2 * rr * sampled.h) / side)
+      ctx.restore()
+      continue
+    }
     if (b.hardness >= 0.98) {
       ctx.fillStyle = `rgba(${cr},${cg},${cb},${alpha})`
     } else {

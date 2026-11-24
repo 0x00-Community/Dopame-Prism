@@ -170,5 +170,5 @@ export {
   straightenLayer,
   beginContentAwareScale,
 } from './actions/transform.ts'
-export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPreset } from './actions/brush.ts'
+export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPreset, sampleBrushTip, defineBrushPreset } from './actions/brush.ts'
 export { benchmarkReload } from './actions/debug.ts'

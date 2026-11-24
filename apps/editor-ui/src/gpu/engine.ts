@@ -57,6 +57,8 @@ export class DocGpu implements DisplayBackend {
   #metaBuffer: GPUBuffer
   #dabBuffer: GPUBuffer
   #shapeBuffer: GPUBuffer
+  #tipBuffer: GPUBuffer
+  #tipDim: readonly [number, number] = [0, 0]
   readonly #stampUniform: GPUBuffer
   readonly #compositeUniform: GPUBuffer
   readonly #bakeUniform: GPUBuffer
@@ -97,8 +99,9 @@ export class DocGpu implements DisplayBackend {
     this.#metaBuffer = device.createBuffer({ label: 'metas', size: META_STRIDE * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#dabBuffer = device.createBuffer({ label: 'dabs', size: 8 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     this.#shapeBuffer = device.createBuffer({ label: 'dab shapes', size: 16 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    this.#tipBuffer = device.createBuffer({ label: 'brush tip', size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
-    this.#stampUniform = uniform('stamp', 80)
+    this.#stampUniform = uniform('stamp', 96)
     this.#compositeUniform = uniform('composite', COMPOSITE_PARAMS.size)
     this.#bakeUniform = uniform('bake', 80)
     this.#viewUniform = uniform('view', 192)
@@ -370,6 +373,7 @@ export class DocGpu implements DisplayBackend {
     this.#metaBuffer.destroy()
     this.#dabBuffer.destroy()
     this.#shapeBuffer.destroy()
+    this.#tipBuffer.destroy()
   }
 
   #createSelection(width: number, height: number): GPUTexture {
@@ -661,12 +665,21 @@ export class DocGpu implements DisplayBackend {
     this.#strokeStyle = style
     this.#strokeRect = null
     this.#pending = { dabs: [], shapes: [], rect: null }
+    this.#tipDim = style.tip ? [style.tip.w, style.tip.h] : [0, 0]
+    if (style.tip) {
+      const values = Float32Array.from(style.tip.data, (v) => v / 255)
+      if (this.#tipBuffer.size < values.byteLength) {
+        this.#retired.push(this.#tipBuffer)
+        this.#tipBuffer = this.engine.device.createBuffer({ label: 'brush tip', size: values.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+      }
+      this.engine.device.queue.writeBuffer(this.#tipBuffer, 0, values)
+    }
   }
 
   addDabs(dabs: readonly number[], shapes?: readonly number[]): void {
     const stroke = this.#strokeStyle
     if (!stroke || dabs.length === 0) return
-    const r = Math.max(stroke.size / 2, 0.5)
+    const r = Math.max(stroke.size / 2, 0.5) * (stroke.tip ? 1.4143 : 1)
     let x0 = Infinity
     let y0 = Infinity
     let x1 = -Infinity
@@ -1009,7 +1022,7 @@ export class DocGpu implements DisplayBackend {
     const r = Math.max(stroke.size / 2, 0.5)
     const inner = Math.min(stroke.hardness, Math.max(0, 1 - 1 / r))
     const clip = stroke.clip ?? { x: 0, y: 0, w: this.width, h: this.height }
-    const data = new ArrayBuffer(80)
+    const data = new ArrayBuffer(96)
     const u = new Uint32Array(data)
     const f = new Float32Array(data)
     const i = new Int32Array(data)
@@ -1022,6 +1035,7 @@ export class DocGpu implements DisplayBackend {
     const roundness = stroke.roundness ?? 1
     const angle = ((stroke.angle ?? 0) * Math.PI) / 180
     f.set([Math.fround(Math.cos(Math.fround(angle))), Math.fround(Math.sin(Math.fround(angle))), 1 / roundness, roundness < 1 ? 0 : 1], 16)
+    u.set(this.#tipDim, 20)
     device.queue.writeBuffer(this.#stampUniform, 0, data)
     const pass = encoder.beginComputePass({ label: 'stamp' })
     pass.setPipeline(this.engine.stampPipeline)
@@ -1035,6 +1049,7 @@ export class DocGpu implements DisplayBackend {
           { binding: 2, resource: { buffer: this.#stampUniform } },
           { binding: 3, resource: { buffer: this.#strokes.table } },
           { binding: 4, resource: { buffer: this.#shapeBuffer, size: shapeBytes } },
+          { binding: 5, resource: { buffer: this.#tipBuffer } },
         ],
       }),
     )

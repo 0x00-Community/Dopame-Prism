@@ -3,6 +3,7 @@ import { effectiveLocks } from '../../../core/layerTree.ts'
 import { perf } from '../../../core/perf.ts'
 import type { LockName } from '../../../core/types.ts'
 import { store } from '../../../core/store.ts'
+import { tipOf } from '../../../core/brushTips.ts'
 import { jitterColor } from '../../../tools/colorDynamics.ts'
 import { DabPath, DabShaper, ScatterDabs, hasDynamics, penOf } from '../../../tools/dabs.ts'
 import { samplesOf, toDoc, type Gesture } from '../input.ts'
@@ -75,8 +76,10 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   const toneRange = active === 'dodge' || active === 'burn' ? { toneRange: ['shadows', 'midtones', 'highlights'].indexOf(toneSettings.range) } : {}
   const spot = tool === 'spot_heal'
   const finger = active === 'smudge' && store.state.focus.finger
-  const tip = active === 'smudge' || base.roundness >= 1 ? {} : { angle: base.angle, roundness: base.roundness }
-  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
+  const tipTools = active !== 'smudge' && active !== 'healing' && active !== 'spotHealing' && active !== 'colorReplace' && active !== 'patternStamp'
+  const sampled = tipTools ? tipOf(base.tip) : undefined
+  const tip = active === 'smudge' || (base.roundness >= 1 && !sampled) ? {} : { angle: base.angle, roundness: base.roundness }
+  const style = { tool: styleTool, color: spot ? ([0, 0, 0] as const) : fg, size: settings.size, hardness: settings.hardness, ...tip, opacity: spot ? 0.5 : tool === 'color_replace' || tool === 'pattern' ? 0.35 * settings.opacity : settings.opacity, flow: settings.flow, clip: null, target: onMask ? 'mask' : 'pixels', lockAlpha: !onMask && effectiveLocks(d.layers, layerId).transparent, ...(sampled ? { tip: { w: sampled.w, h: sampled.h, data: sampled.data } } : {}), ...(cloneOffset ? { cloneOffset } : {}), ...toneRange, ...(finger ? { finger } : {}), ...(history ? { cloneId: history.id } : {}) } as const
   const shaper = active !== 'smudge' && hasDynamics(base) ? new DabShaper(base, Math.random, settings.size) : null
   const sizeAt = shaper && !base.scattering ? shaper.sizeScale.bind(shaper) : null
   const path = active === 'smudge' ? new DabPath(settings.size, 0.05) : new DabPath(settings.size * ('roundness' in tip ? base.roundness : 1), base.spacing, sizeAt)
@@ -140,7 +143,8 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
         return
       }
       const stroke = { tool, color: fg, size, hardness, ...tip, opacity: opacityArg, flow, clip, dabs, ...shapes, ...source, ...toneArgs }
-      actions.commitStroke(d, layerId, { ...stroke, ...(finger ? { finger } : {}) }, onMask)
+      const tipArg = sampled ? { tip: { w: sampled.w, h: sampled.h, binary_index: 0 } } : {}
+      actions.commitStroke(d, layerId, { ...stroke, ...tipArg, ...(finger ? { finger } : {}) }, onMask, sampled?.data)
     },
   }
 }

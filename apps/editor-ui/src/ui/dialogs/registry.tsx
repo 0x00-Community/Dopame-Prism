@@ -18,7 +18,7 @@ import { FocusAreaDialog } from './focusArea.tsx'
 import { ColorLookupDialog } from './colorLookup.tsx'
 import { EditToolbarDialog } from './toolbar.tsx'
 import { StrokePathDialog } from './strokePath.tsx'
-import { NewBrushPresetDialog } from '../BrushesPanel.tsx'
+import { DefineBrushDialog, NewBrushPresetDialog } from '../BrushesPanel.tsx'
 import {
   AddNoiseDialog,
   BlackWhiteDialog,
@@ -96,6 +96,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   about: AboutDialog,
   editToolbar: EditToolbarDialog,
   newBrushPreset: NewBrushPresetDialog,
+  defineBrush: DefineBrushDialog,
   strokePath: StrokePathDialog,
   imageSize: ImageSizeDialog,
   canvasSize: CanvasSizeDialog,
