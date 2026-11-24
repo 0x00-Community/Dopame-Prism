@@ -76,7 +76,7 @@ void box_columns(const float *in, float *out, int width, int rows, const Box &b,
 
 }
 
-const NameEntry<FilterKind> kFilterKindNames[111] = {
+const NameEntry<FilterKind> kFilterKindNames[114] = {
     {"gaussian_blur", FilterKind::GaussianBlur},
     {"unsharp_mask", FilterKind::UnsharpMask},
     {"add_noise", FilterKind::AddNoise},
@@ -188,6 +188,9 @@ const NameEntry<FilterKind> kFilterKindNames[111] = {
     {"ntsc_colors", FilterKind::NtscColors},
     {"shear", FilterKind::Shear},
     {"lighting_effects", FilterKind::LightingEffects},
+    {"displace", FilterKind::Displace},
+    {"shape_blur", FilterKind::ShapeBlur},
+    {"extrude", FilterKind::Extrude},
 };
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind) { return find_name(kFilterKindNames, name, kind); }
@@ -307,6 +310,9 @@ IRect apply_filter(Raster &raster, const FilterParams &params, ThreadPool &pool,
   }
   if (params.kind == FilterKind::LightingEffects) {
     return apply_lighting(raster, params, pool, selection);
+  }
+  if (params.kind == FilterKind::Displace || params.kind == FilterKind::ShapeBlur || params.kind == FilterKind::Extrude) {
+    return apply_extra(raster, params, pool, selection);
   }
   if (params.kind == FilterKind::Facet || params.kind == FilterKind::Fragment || params.kind == FilterKind::Mezzotint) {
     return apply_pixelate(raster, params, pool, selection);

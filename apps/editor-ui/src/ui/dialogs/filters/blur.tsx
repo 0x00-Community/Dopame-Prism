@@ -4,6 +4,9 @@ import { Check, Dropdown, Field, Slider } from '../../widgets.tsx'
 import { useEnter, useCancel, close, Radios } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, useWorkerPreview, RadiusField, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../../core/sticky.ts'
+import { allShapes, fitShape } from '../../../core/customShapes.ts'
+import { store, useApp } from '../../../core/store.ts'
+import { ShapeGrid } from '../../shapeGrid.tsx'
 
 export function GaussianBlurDialog() {
   const s = useSticky()
@@ -310,6 +313,33 @@ export function LensBlurDialog() {
       {row('Threshold:', lens.threshold, 0, 255, 'threshold')}
       <span className="dialog-section">Noise</span>
       {row('Amount:', lens.noise, 0, 100, 'noise')}
+    </FilterDialog>
+  )
+}
+
+export function ShapeBlurDialog() {
+  const user = useApp((st) => st.userShapes)
+  const s = useSticky()
+  const [radius, setRadius] = s(10)
+  const [shapeId, setShapeId] = s(() => store.state.customShape)
+  const [preview, setPreview] = s(true)
+  const shapes = allShapes(user)
+  const shape = shapes.find((x) => x.id === shapeId) ?? shapes[0]!
+  const d = 2 * radius + 1
+  const w = shape.aspect >= 1 ? d : d * shape.aspect
+  const h = shape.aspect >= 1 ? d / shape.aspect : d
+  const kernel = fitShape(shape, { x: (d - w) / 2, y: (d - h) / 2, w, h })
+  const filter: FilterPreview = { kind: 'shape_blur', radius, shapeKernel: kernel }
+  const ok = useWorkerPreview(filter, preview, true, 250)
+  useEnter(ok)
+  useCancel(close)
+  return (
+    <FilterDialog title="Shape Blur" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Radius:">
+        <Slider value={radius} min={5} max={1000} format={(v) => `${v} px`} onChange={setRadius} width={240} />
+      </Field>
+      <span className="dialog-section">Shape</span>
+      <ShapeGrid shapes={shapes} current={shape.id} className="shape-grid dialog-shapes" onPick={(picked) => setShapeId(picked.id)} />
     </FilterDialog>
   )
 }

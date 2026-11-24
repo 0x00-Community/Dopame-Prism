@@ -126,7 +126,10 @@ enum class FilterKind : std::uint8_t {
   DeInterlace,
   NtscColors,
   Shear,
-  LightingEffects
+  LightingEffects,
+  Displace,
+  ShapeBlur,
+  Extrude
 };
 
 enum class LightType : std::uint8_t { Spot, Point, Infinite };
@@ -147,6 +150,15 @@ struct LightingParams {
   int texture = -1;
   std::array<std::uint8_t, 3> color{255, 255, 255};
   std::array<std::uint8_t, 3> colorize{255, 255, 255};
+};
+
+struct ExtrudeParams {
+  bool pyramids = false;
+  int size = 30;
+  int depth = 30;
+  bool level = false;
+  bool solid = false;
+  bool mask_incomplete = false;
 };
 
 struct FilterParams {
@@ -198,6 +210,14 @@ struct FilterParams {
   bool interpolate = true;
   bool wrap = true;
   LightingParams lighting;
+  std::shared_ptr<const std::vector<std::uint8_t>> displace_map;
+  int map_w = 0;
+  int map_h = 0;
+  std::array<double, 2> displace{10.0, 10.0};
+  bool tile = false;
+  std::vector<std::array<int, 3>> kernel_runs;
+  int kernel_area = 0;
+  ExtrudeParams extrude;
 };
 
 void lens_flare_value(const FilterParams &params, int width, int height, float px, float py, float *rgb);
@@ -225,7 +245,7 @@ void lighting_value(const LightingParams &light, int width, int height, double p
 
 constexpr double kMaxFilterRadius = 250.0;
 
-extern const NameEntry<FilterKind> kFilterKindNames[111];
+extern const NameEntry<FilterKind> kFilterKindNames[114];
 
 bool parse_filter_kind(const std::string &name, FilterKind &kind);
 int blur_taps(double radius);

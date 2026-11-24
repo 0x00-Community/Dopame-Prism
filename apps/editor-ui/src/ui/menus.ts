@@ -543,6 +543,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
             { label: 'Lens Blur…', run: () => store.set({ dialog: 'lensBlur' }), disabled: !hasDoc },
             { label: 'Motion Blur…', run: () => store.set({ dialog: 'motionBlur' }), disabled: !hasDoc },
             { label: 'Radial Blur…', run: () => store.set({ dialog: 'radialBlur' }), disabled: !hasDoc },
+            { label: 'Shape Blur…', run: () => store.set({ dialog: 'shapeBlur' }), disabled: !hasDoc },
             { label: 'Smart Blur…', run: () => store.set({ dialog: 'smartBlur' }), disabled: !hasDoc },
             { label: 'Surface Blur…', run: () => store.set({ dialog: 'surfaceBlur' }), disabled: !hasDoc },
           ],
@@ -551,6 +552,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
           label: 'Distort',
           disabled: !hasDoc,
           items: [
+            { label: 'Displace…', run: () => store.set({ dialog: 'displace' }), disabled: !hasDoc },
             { label: 'Pinch…', run: () => store.set({ dialog: 'pinch' }), disabled: !hasDoc },
             { label: 'Polar Coordinates…', run: () => store.set({ dialog: 'polar' }), disabled: !hasDoc },
             { label: 'Ripple…', run: () => store.set({ dialog: 'ripple' }), disabled: !hasDoc },
@@ -614,6 +616,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
           items: [
             { label: 'Diffuse', run: () => actions.applyFilterNow({ kind: 'diffuse', radius: 1 }), disabled: !hasDoc },
             { label: 'Emboss…', run: () => store.set({ dialog: 'emboss' }), disabled: !hasDoc },
+            { label: 'Extrude…', run: () => store.set({ dialog: 'extrude' }), disabled: !hasDoc },
             { label: 'Find Edges', run: () => actions.applyFilter({ kind: 'find_edges', radius: 1 }), disabled: !hasDoc },
             { label: 'Oil Paint…', run: () => store.set({ dialog: 'oilPaint' }), disabled: !hasDoc },
             { label: 'Solarize', run: () => actions.applyFilterNow({ kind: 'solarize', radius: 1 }), disabled: !hasDoc },

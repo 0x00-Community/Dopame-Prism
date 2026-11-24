@@ -1,6 +1,8 @@
 #include "editor/filter_args.hpp"
 
+#include "editor/path.hpp"
 #include "editor/selection.hpp"
+#include "editor/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -432,6 +434,56 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       l.colorize = {c[0], c[1], c[2]};
     }
   }
+  if (p.kind == FilterKind::Displace) {
+    p.displace[0] = get_number_in(args, "horizontal", -999, 999);
+    p.displace[1] = get_number_in(args, "vertical", -999, 999);
+    const std::string map = get_string_or(args, "map", "stretch");
+    const std::string undefined = get_string_or(args, "undefined", "repeat");
+    if ((map != "stretch" && map != "tile") || (undefined != "wrap" && undefined != "repeat")) {
+      fail(StatusCode::InvalidArgument, "map must be stretch or tile and undefined wrap or repeat");
+    }
+    p.tile = map == "tile";
+    p.wrap = undefined == "wrap";
+    get_string(args, "map_id");
+  }
+  if (p.kind == FilterKind::ShapeBlur) {
+    const int r = static_cast<int>(get_int_in(args, "radius", 1, 1000));
+    p.radius = r;
+    const int d = 2 * r + 1;
+    ThreadPool local(1);
+    const SelectionPtr area = path_area(parse_subpaths(require_field(args, "shape")), true, d, d, local);
+    for (int y = 0; area && y < d; ++y) {
+      int start = -1;
+      for (int x = 0; x <= d; ++x) {
+        const bool in = x < d && area->at(x, y) >= 128;
+        if (in && start < 0) {
+          start = x;
+        } else if (!in && start >= 0) {
+          p.kernel_runs.push_back({y, start, x - 1});
+          p.kernel_area += x - start;
+          start = -1;
+        }
+      }
+    }
+    if (p.kernel_area == 0) {
+      fail(StatusCode::InvalidArgument, "shape covers no pixels at this radius");
+    }
+  }
+  if (p.kind == FilterKind::Extrude) {
+    ExtrudeParams &e = p.extrude;
+    const std::string type = get_string_or(args, "type", "blocks");
+    const std::string depth = get_string_or(args, "depth_mode", "random");
+    if ((type != "blocks" && type != "pyramids") || (depth != "random" && depth != "level")) {
+      fail(StatusCode::InvalidArgument, "type must be blocks or pyramids and depth_mode random or level");
+    }
+    e.pyramids = type == "pyramids";
+    e.level = depth == "level";
+    e.size = static_cast<int>(get_int_in(args, "size", 2, 255));
+    e.depth = static_cast<int>(get_int_in(args, "depth", 1, 255));
+    e.solid = get_bool_or(args, "solid", false);
+    e.mask_incomplete = get_bool_or(args, "mask_incomplete", false);
+    p.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0xffffffffLL)) : 0u;
+  }
   if (p.kind == FilterKind::DeInterlace) {
     const std::string eliminate = get_string_or(args, "eliminate", "odd");
     const std::string create = get_string_or(args, "create", "interpolation");
@@ -516,7 +568,8 @@ FilterParams parse_filter(const Json &args, const IRect &canvas, const Mask *sel
       p.kind == FilterKind::Fresco || p.kind == FilterKind::RoughPastels || p.kind == FilterKind::SmudgeStick ||
       p.kind == FilterKind::Underpainting || p.kind == FilterKind::Texturizer || p.kind == FilterKind::SharpenEdges ||
       p.kind == FilterKind::DeInterlace || p.kind == FilterKind::NtscColors || p.kind == FilterKind::Shear ||
-      p.kind == FilterKind::LightingEffects) {
+      p.kind == FilterKind::LightingEffects || p.kind == FilterKind::Displace || p.kind == FilterKind::ShapeBlur ||
+      p.kind == FilterKind::Extrude) {
   } else if (p.kind == FilterKind::Clouds || p.kind == FilterKind::DifferenceClouds || p.kind == FilterKind::Fibers) {
     if (p.kind == FilterKind::Fibers) {
       p.distance = static_cast<int>(get_int_in(args, "variance", 1, 64));

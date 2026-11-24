@@ -59,6 +59,7 @@ add_library(editor_ops STATIC
   src/operators/filter_stylize.cpp
   src/operators/filter_video.cpp
   src/operators/filter_lighting.cpp
+  src/operators/filter_extra.cpp
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/layer_mask.cpp
@@ -212,6 +213,7 @@ add_executable(editor_tests
   tests/test_groups.cpp
   tests/test_vector_mask.cpp
   tests/test_filter_video.cpp
+  tests/test_filter_extra.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 add_test(NAME unit COMMAND editor_tests)

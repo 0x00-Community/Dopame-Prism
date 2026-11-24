@@ -12,7 +12,9 @@ import { ApplyImageDialog } from './applyImage.tsx'
 import { CalculationsDialog } from './calculations.tsx'
 import { DefringeDialog } from './defringe.tsx'
 import { FilterGalleryDialog } from './filters/gallery.tsx'
-import { LensBlurDialog, RadialBlurDialog, SmartBlurDialog } from './filters/blur.tsx'
+import { LensBlurDialog, RadialBlurDialog, ShapeBlurDialog, SmartBlurDialog } from './filters/blur.tsx'
+import { DisplaceDialog } from './filters/distort.tsx'
+import { ExtrudeDialog } from './filters/stylize.tsx'
 import { MezzotintDialog } from './filters/pixelate.tsx'
 import { MatchColorDialog } from './matchColor.tsx'
 import { FocusAreaDialog } from './focusArea.tsx'
@@ -159,6 +161,9 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   keyboardShortcuts: KeyboardShortcutsDialog,
   preferences: PreferencesDialog,
   shear: ShearDialog,
+  displace: DisplaceDialog,
+  shapeBlur: ShapeBlurDialog,
+  extrude: ExtrudeDialog,
   reduceNoise: ReduceNoiseDialog,
   colorHalftone: ColorHalftoneDialog,
   matchColor: MatchColorDialog,

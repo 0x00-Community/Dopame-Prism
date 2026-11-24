@@ -868,11 +868,58 @@ void op_adjust_apply(OpContext &c, const Json &op, const Json &args) {
   add_rect(c, layer.id, apply_adjustment(layer.raster, p, c.pool, selection_of(c.state)));
 }
 
+void load_displace_map(OpContext &c, FilterParams &p, const Json &args) {
+  if (p.kind != FilterKind::Displace) {
+    return;
+  }
+  const std::string id = get_string(args, "map_id");
+  const int at = find_layer(c.state, id);
+  if (at < 0) {
+    fail(StatusCode::NotFound, "map layer " + id + " not found");
+  }
+  const Layer &map = c.state.layers[static_cast<std::size_t>(at)];
+  if (map.group || map.adjust) {
+    fail(StatusCode::InvalidArgument, "the displacement map must be a layer with pixels");
+  }
+  const int w = c.state.width;
+  const int h = c.state.height;
+  const std::size_t stride = static_cast<std::size_t>(w) * 4;
+  std::vector<std::uint8_t> px(stride * static_cast<std::size_t>(h));
+  read_pixels(map.raster, canvas_of(c.state), px.data(), stride, c.pool);
+  int x0 = w;
+  int y0 = h;
+  int x1 = -1;
+  int y1 = -1;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      if (px[static_cast<std::size_t>(y) * stride + static_cast<std::size_t>(x) * 4 + 3] != 0) {
+        x0 = std::min(x0, x);
+        y0 = std::min(y0, y);
+        x1 = std::max(x1, x);
+        y1 = std::max(y1, y);
+      }
+    }
+  }
+  if (x1 < 0) {
+    fail(StatusCode::InvalidArgument, "the displacement map layer is empty");
+  }
+  p.map_w = x1 - x0 + 1;
+  p.map_h = y1 - y0 + 1;
+  auto crop = std::make_shared<std::vector<std::uint8_t>>(static_cast<std::size_t>(p.map_w) * p.map_h * 4);
+  for (int y = 0; y < p.map_h; ++y) {
+    std::memcpy(crop->data() + static_cast<std::size_t>(y) * p.map_w * 4,
+                px.data() + static_cast<std::size_t>(y + y0) * stride + static_cast<std::size_t>(x0) * 4,
+                static_cast<std::size_t>(p.map_w) * 4);
+  }
+  p.displace_map = std::move(crop);
+}
+
 void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   if (mask_channel(args)) {
     LayerMask &mask = mask_for(c, idx);
     FilterParams p = parse_filter(args, canvas_of(c.state), selection_of(c.state));
+    load_displace_map(c, p, args);
     const IRect canvas = canvas_of(c.state);
     Raster image = mask_as_raster(*mask.grid, mask.value, c.pool);
     const IRect changed = apply_filter(image, p, c.pool, selection_of(c.state));
@@ -881,12 +928,15 @@ void op_filter_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   if (c.state.layers[idx].smart) {
-    parse_filter(args, canvas_of(c.state), nullptr);
+    if (parse_filter(args, canvas_of(c.state), nullptr).kind == FilterKind::Displace) {
+      fail(StatusCode::InvalidArgument, "Displace cannot be a smart filter yet; rasterize the layer first");
+    }
     add_smart_filter(c, idx, args);
     return;
   }
   FilterParams p = parse_filter(args, canvas_of(c.state), selection_of(c.state));
   require_paintable(c, idx);
+  load_displace_map(c, p, args);
   if (p.kind == FilterKind::LensBlur && p.lens_depth == 2) {
     const Layer &target = c.state.layers[idx];
     if (!target.mask) {

@@ -6,8 +6,8 @@ import { PopupMenu } from '../panels/menu.tsx'
 import { Check, Dropdown, Field, Icon, ImageCanvas, NumberField, Slider } from '../widgets.tsx'
 import { TOOLS } from '../toolDefs.ts'
 import { Popover } from '../popover.tsx'
-import { allShapes, type CustomShape } from '../../core/customShapes.ts'
-import { SubpathShapes } from '../panels/thumb.tsx'
+import { allShapes } from '../../core/customShapes.ts'
+import { ShapeGrid, ShapeIcon } from '../shapeGrid.tsx'
 import { BrushPicker } from './BrushPicker.tsx'
 import { RulerOptions } from './RulerOptions.tsx'
 import { GradientPicker } from './GradientPicker.tsx'
@@ -801,18 +801,6 @@ export function OptionsBar() {
   )
 }
 
-function ShapeIcon({ shape, size }: { shape: CustomShape; size: number }) {
-  const w = shape.aspect >= 1 ? size : size * shape.aspect
-  const h = shape.aspect >= 1 ? size / shape.aspect : size
-  return (
-    <svg width={size} height={size} viewBox={`${-(size - w) / 2} ${-(size - h) / 2} ${size} ${size}`} className="shape-icon">
-      <g transform={`scale(${w} ${h})`}>
-        <SubpathShapes subpaths={shape.subpaths} fill="currentColor" hole="var(--panel, #323232)" />
-      </g>
-    </svg>
-  )
-}
-
 function CustomShapeOptions() {
   const user = useApp((s) => s.userShapes)
   useApp((s) => s.customShape)
@@ -831,25 +819,15 @@ function CustomShapeOptions() {
           </button>
           {open ? (
             <Popover anchor={anchor} onClose={() => setOpen(false)} className="shape-picker">
-              <div className="shape-grid" role="listbox" aria-label="Custom shapes">
-              {shapes.map((shape) => (
-                <span
-                  key={shape.id}
-                  role="option"
-                  aria-selected={shape.id === current.id}
-                  aria-label={shape.name}
-                  title={shape.user ? `${shape.name} (⌥-click to delete)` : shape.name}
-                  className={shape.id === current.id ? 'shape-cell active' : 'shape-cell'}
-                  onPointerDown={(e) => {
-                    if (e.altKey && shape.user) actions.deleteCustomShape(shape.id)
-                    else store.set({ customShape: shape.id })
-                    if (!e.altKey) setOpen(false)
-                  }}
-                >
-                  <ShapeIcon shape={shape} size={30} />
-                </span>
-              ))}
-              </div>
+              <ShapeGrid
+                shapes={shapes}
+                current={current.id}
+                onPick={(shape, e) => {
+                  if (e.altKey && shape.user) actions.deleteCustomShape(shape.id)
+                  else store.set({ customShape: shape.id })
+                  if (!e.altKey) setOpen(false)
+                }}
+              />
             </Popover>
           ) : null}
         </span>

@@ -480,6 +480,23 @@ export interface LightingSpec {
   readonly height: number
 }
 
+export interface DisplaceSpec {
+  readonly horizontal: number
+  readonly vertical: number
+  readonly map: 'stretch' | 'tile'
+  readonly undefined: 'wrap' | 'repeat'
+  readonly mapId: string
+}
+
+export interface ExtrudeSpec {
+  readonly type: 'blocks' | 'pyramids'
+  readonly size: number
+  readonly depth: number
+  readonly depthMode: 'random' | 'level'
+  readonly solid: boolean
+  readonly maskIncomplete: boolean
+}
+
 export interface FilterPreview {
   readonly kind: 'gaussian_blur' | 'unsharp_mask' | 'add_noise' | 'box_blur' | 'motion_blur' | 'high_pass' | 'minimum' | 'maximum' | 'emboss' | 'find_edges' | 'twirl' | 'pinch' | 'spherize' | 'polar' | 'ripple' | 'clouds' | 'difference_clouds' | 'mosaic' | 'solarize' | 'wave' | 'zigzag' | 'crystallize' | 'pointillize' | 'blur' | 'blur_more' | 'sharpen' | 'sharpen_more' | 'average' | 'median' | 'diffuse' | 'wind' | 'offset' | 'dust_scratches' | 'trace_contour' | 'tiles' | 'custom' | 'fibers' | 'despeckle' | 'hsb_hsl' | 'warp' | 'surface_blur' | 'shadows_highlights' | 'lens_flare' | 'tilt_shift' | 'iris_blur' | 'field' | 'field_blur' | 'camera_raw' | 'smart_sharpen' | 'reduce_noise' | 'color_halftone' | 'oil_paint' | 'hdr_toning' | 'lens_correction' | 'cutout' | 'poster_edges' | 'glowing_edges' | 'photocopy' | 'grain' | 'ink_outlines' | 'radial_blur' | 'facet' | 'fragment' | 'mezzotint' | 'smart_blur' | 'glass' | 'ocean_ripple' | 'diffuse_glow' | 'color_lookup' | 'stamp' | 'torn_edges' | 'reticulation' | 'note_paper' | 'film_grain' | 'dry_brush' | 'plastic_wrap' | 'watercolor'
     | 'accented_edges' | 'dark_strokes' | 'spatter' | 'crosshatch' | 'stained_glass' | 'craquelure' | 'mosaic_tiles' | 'patchwork'
@@ -487,11 +504,14 @@ export interface FilterPreview {
     | 'graphic_pen' | 'halftone_pattern' | 'plaster' | 'water_paper'
     | 'conte_crayon' | 'angled_strokes' | 'sprayed_strokes' | 'sumi_e'
     | 'colored_pencil' | 'fresco' | 'rough_pastels' | 'smudge_stick' | 'underpainting' | 'texturizer' | 'lens_blur'
-    | 'sharpen_edges' | 'de_interlace' | 'ntsc_colors' | 'shear' | 'lighting_effects'
+    | 'sharpen_edges' | 'de_interlace' | 'ntsc_colors' | 'shear' | 'lighting_effects' | 'displace' | 'shape_blur' | 'extrude'
   readonly radius: number
   readonly lighting?: LightingSpec
   readonly deinterlace?: { readonly eliminate: 'odd' | 'even'; readonly create: 'duplication' | 'interpolation' }
   readonly shear?: { readonly points: readonly (readonly [number, number])[]; readonly undefined: 'wrap' | 'repeat' }
+  readonly displace?: DisplaceSpec
+  readonly shapeKernel?: readonly Subpath[]
+  readonly extrude?: ExtrudeSpec
   readonly smartBlur?: SmartBlur
   readonly lut?: CubeLut
   readonly radial?: RadialBlur

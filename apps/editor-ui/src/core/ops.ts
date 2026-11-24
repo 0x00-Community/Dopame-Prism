@@ -258,6 +258,18 @@ export interface OpArgs {
     | { readonly kind: 'ntsc_colors' }
     | { readonly kind: 'de_interlace'; readonly eliminate: 'odd' | 'even'; readonly create: 'duplication' | 'interpolation' }
     | { readonly kind: 'shear'; readonly points: readonly (readonly [number, number])[]; readonly undefined: 'wrap' | 'repeat' }
+    | { readonly kind: 'displace'; readonly horizontal: number; readonly vertical: number; readonly map: 'stretch' | 'tile'; readonly undefined: 'wrap' | 'repeat'; readonly map_id: string }
+    | { readonly kind: 'shape_blur'; readonly radius: number; readonly shape: readonly Subpath[] }
+    | {
+        readonly kind: 'extrude'
+        readonly type: 'blocks' | 'pyramids'
+        readonly size: number
+        readonly depth: number
+        readonly depth_mode: 'random' | 'level'
+        readonly solid: boolean
+        readonly mask_incomplete: boolean
+        readonly seed: number
+      }
     | { readonly kind: 'surface_blur'; readonly radius: number; readonly threshold: number }
     | ({ readonly kind: 'camera_raw' } & Readonly<Partial<Record<RawSetting, number>>>)
     | {

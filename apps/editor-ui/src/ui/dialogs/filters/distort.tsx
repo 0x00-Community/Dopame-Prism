@@ -1,7 +1,8 @@
+import { useDoc } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
-import { Check, Dropdown, Field, Slider } from '../../widgets.tsx'
-import { useEnter } from '../frame.tsx'
-import { useFilterPreview, FilterDialog } from './shared.tsx'
+import { Check, Dropdown, Field, NumberField, Slider } from '../../widgets.tsx'
+import { close, Radios, useCancel, useEnter } from '../frame.tsx'
+import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../../core/sticky.ts'
 
 export function WaveDialog() {
@@ -137,6 +138,59 @@ export function RippleDialog() {
       <Field label="Size:">
         <Dropdown<'small' | 'medium' | 'large'> value={size} options={RIPPLE_SIZES} width={120} onChange={setSize} />
       </Field>
+    </FilterDialog>
+  )
+}
+
+export function DisplaceDialog() {
+  const doc = useDoc()
+  const s = useSticky()
+  const [horizontal, setHorizontal] = s(10)
+  const [vertical, setVertical] = s(10)
+  const [map, setMap] = s<'stretch' | 'tile'>('stretch')
+  const [undefinedArea, setUndefinedArea] = s<'wrap' | 'repeat'>('repeat')
+  const [rawMap, setMapId] = s('')
+  const [preview, setPreview] = s(true)
+  const target = doc?.activeLayerId
+  const layers = (doc?.layers ?? []).filter((n) => n.kind !== 'group' && n.kind !== 'adjustment' && n.id !== target)
+  const mapId = layers.some((n) => n.id === rawMap) ? rawMap : (layers[0]?.id ?? '')
+  const filter: FilterPreview = { kind: 'displace', radius: 1, displace: { horizontal, vertical, map, undefined: undefinedArea, mapId } }
+  const ok = useWorkerPreview(filter, preview, mapId !== '', 250)
+  useEnter(ok)
+  useCancel(close)
+  return (
+    <FilterDialog title="Displace" preview={preview} setPreview={setPreview} ok={ok}>
+      <Field label="Horizontal Scale:">
+        <NumberField value={horizontal} min={-999} max={999} unit="%" width={64} onChange={setHorizontal} />
+      </Field>
+      <Field label="Vertical Scale:">
+        <NumberField value={vertical} min={-999} max={999} unit="%" width={64} onChange={setVertical} />
+      </Field>
+      <Field label="Map Layer:">
+        {layers.length ? (
+          <Dropdown<string> value={mapId} options={layers.map((n) => ({ id: n.id, label: n.name }))} width={200} onChange={setMapId} />
+        ) : (
+          <span className="muted">Add another pixel layer to use as the map</span>
+        )}
+      </Field>
+      <span className="dialog-section">Displacement Map:</span>
+      <Radios
+        value={map}
+        options={[
+          { id: 'stretch', label: 'Stretch to Fit' },
+          { id: 'tile', label: 'Tile' },
+        ]}
+        onChange={setMap}
+      />
+      <span className="dialog-section">Undefined Areas:</span>
+      <Radios
+        value={undefinedArea}
+        options={[
+          { id: 'wrap', label: 'Wrap Around' },
+          { id: 'repeat', label: 'Repeat Edge Pixels' },
+        ]}
+        onChange={setUndefinedArea}
+      />
     </FilterDialog>
   )
 }

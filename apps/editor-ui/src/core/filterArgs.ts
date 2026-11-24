@@ -48,6 +48,24 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   },
   ntsc_colors: () => ({ kind: 'ntsc_colors' }),
   de_interlace: (f) => ({ kind: 'de_interlace', eliminate: f.deinterlace?.eliminate ?? 'odd', create: f.deinterlace?.create ?? 'interpolation' }),
+  displace: (f) => {
+    const d = f.displace
+    return { kind: 'displace', horizontal: d?.horizontal ?? 10, vertical: d?.vertical ?? 10, map: d?.map ?? 'stretch', undefined: d?.undefined ?? 'repeat', map_id: d?.mapId ?? '' }
+  },
+  shape_blur: (f) => ({ kind: 'shape_blur', radius: round(f.radius), shape: f.shapeKernel ?? [] }),
+  extrude: (f) => {
+    const e = f.extrude
+    return {
+      kind: 'extrude',
+      type: e?.type ?? 'blocks',
+      size: e?.size ?? 30,
+      depth: e?.depth ?? 30,
+      depth_mode: e?.depthMode ?? 'random',
+      solid: !!e?.solid,
+      mask_incomplete: !!e?.maskIncomplete,
+      seed: f.seed ?? 0,
+    }
+  },
   shear: (f) => ({ kind: 'shear', points: f.shear?.points ?? [[0, 0], [1, 0]], undefined: f.shear?.undefined ?? 'wrap' }),
   camera_raw: (f) => ({ kind: 'camera_raw', ...(f.raw ?? {}) }),
   smart_sharpen: (f) => ({

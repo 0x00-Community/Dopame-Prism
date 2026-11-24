@@ -1,8 +1,8 @@
 import { useApp } from '../../../core/store.ts'
 import type { FilterPreview } from '../../../core/types.ts'
-import { Check, Field, Slider } from '../../widgets.tsx'
-import { useEnter } from '../frame.tsx'
-import { useFilterPreview, FilterDialog } from './shared.tsx'
+import { Check, Field, NumberField, Slider } from '../../widgets.tsx'
+import { close, Radios, useCancel, useEnter } from '../frame.tsx'
+import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../../core/sticky.ts'
 
 export function EmbossDialog() {
@@ -87,6 +87,51 @@ export function WindDialog() {
       <span className="muted">Direction</span>
       <Check label="From the Right" checked={from === 'right'} onChange={() => setFrom('right')} />
       <Check label="From the Left" checked={from === 'left'} onChange={() => setFrom('left')} />
+    </FilterDialog>
+  )
+}
+
+export function ExtrudeDialog() {
+  const s = useSticky()
+  const [type, setType] = s<'blocks' | 'pyramids'>('blocks')
+  const [size, setSize] = s(30)
+  const [depth, setDepth] = s(30)
+  const [depthMode, setDepthMode] = s<'random' | 'level'>('random')
+  const [solid, setSolid] = s(false)
+  const [maskIncomplete, setMaskIncomplete] = s(false)
+  const [seed] = s(() => Math.floor(Math.random() * 2 ** 31))
+  const [preview, setPreview] = s(true)
+  const filter: FilterPreview = { kind: 'extrude', radius: 1, seed, extrude: { type, size, depth, depthMode, solid, maskIncomplete } }
+  const ok = useWorkerPreview(filter, preview, true, 250)
+  useEnter(ok)
+  useCancel(close)
+  return (
+    <FilterDialog title="Extrude" preview={preview} setPreview={setPreview} ok={ok}>
+      <span className="dialog-section">Type:</span>
+      <Radios
+        value={type}
+        options={[
+          { id: 'blocks', label: 'Blocks' },
+          { id: 'pyramids', label: 'Pyramids' },
+        ]}
+        onChange={setType}
+      />
+      <Field label="Size:">
+        <NumberField value={size} min={2} max={255} unit="pixels" width={88} onChange={setSize} />
+      </Field>
+      <Field label="Depth:">
+        <NumberField value={depth} min={1} max={255} width={56} onChange={setDepth} />
+      </Field>
+      <Radios
+        value={depthMode}
+        options={[
+          { id: 'random', label: 'Random' },
+          { id: 'level', label: 'Level-based' },
+        ]}
+        onChange={setDepthMode}
+      />
+      <Check label="Solid Front Faces" checked={solid} disabled={type === 'pyramids'} onChange={setSolid} />
+      <Check label="Mask Incomplete Blocks" checked={maskIncomplete} onChange={setMaskIncomplete} />
     </FilterDialog>
   )
 }
