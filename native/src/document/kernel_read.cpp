@@ -313,6 +313,37 @@ Reply Kernel::layer_thumbnail(const Json &payload) {
   return {Json{{"width", w}, {"height", h}}, blob_from(std::move(pixels))};
 }
 
+Reply Kernel::trace_bitmap(const Json &payload, const std::vector<std::uint8_t> &binary) {
+  const Json &rect = require_object(payload, "rect");
+  const std::int64_t lim = std::int64_t{1} << 30;
+  const std::int64_t x = get_int_in(rect, "x", -lim, lim);
+  const std::int64_t y = get_int_in(rect, "y", -lim, lim);
+  const int w = static_cast<int>(get_int_in(rect, "w", 1, kMaxCanvas * 4));
+  const int h = static_cast<int>(get_int_in(rect, "h", 1, kMaxCanvas * 4));
+  if (binary.size() != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4) {
+    fail(StatusCode::InvalidArgument, "binary must hold w * h RGBA pixels; the alpha is traced");
+  }
+  const double tolerance = get_number_or(payload, "tolerance", 1.0);
+  if (!(tolerance >= 0.2 && tolerance <= 10.0)) {
+    fail(StatusCode::InvalidArgument, "tolerance must be in [0.2, 10]");
+  }
+  std::vector<std::uint8_t> alpha(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+  for (std::size_t i = 0; i < alpha.size(); ++i) {
+    alpha[i] = binary[i * 4 + 3];
+  }
+  const MaskPtr mask = mask_from_bytes(w, h, 0, IRect{0, 0, w, h}, alpha.data(), static_cast<std::size_t>(w), pool_);
+  Json subpaths = trace_selection(*mask, tolerance, pool_);
+  for (Json &sp : subpaths) {
+    for (Json &a : sp["anchors"]) {
+      for (std::size_t k = 0; k < 6; k += 2) {
+        a[k] = a[k].get<double>() + static_cast<double>(x);
+        a[k + 1] = a[k + 1].get<double>() + static_cast<double>(y);
+      }
+    }
+  }
+  return {Json{{"subpaths", std::move(subpaths)}}, {}};
+}
+
 Reply Kernel::mask_read(const Json &payload) {
   Document &doc = document_for(payload);
   std::string layer_id = get_string(payload, "layer_id");

@@ -150,6 +150,7 @@ const MethodTable &methods() {
       {"layer.thumbnail", {[](Kernel &k, const Json &p, const InFrame &) { return k.layer_thumbnail(p); }, kPlain}},
       {"selection.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.selection_read(p); }, kPlain}},
       {"mask.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.mask_read(p); }, kPlain}},
+      {"path.trace", {[](Kernel &k, const Json &p, const InFrame &in) { return k.trace_bitmap(p, in.binary); }, kPlain}},
       {"channel.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.channel_read(p); }, kPlain}},
       {"edit.validate", {[](Kernel &k, const Json &p, const InFrame &in) { return k.validate(p, in.binary); }, kPlain}},
       {"edit.commit",

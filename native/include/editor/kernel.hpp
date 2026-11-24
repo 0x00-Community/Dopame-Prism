@@ -42,6 +42,7 @@ public:
   Reply layer_thumbnail(const Json &payload);
   Reply selection_read(const Json &payload);
   Reply mask_read(const Json &payload);
+  Reply trace_bitmap(const Json &payload, const std::vector<std::uint8_t> &binary);
   Reply channel_read(const Json &payload);
   Reply validate(const Json &payload, const std::vector<std::uint8_t> &binary);
   Reply commit(const Json &payload, const std::vector<std::uint8_t> &binary);

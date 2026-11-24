@@ -162,3 +162,27 @@ TEST(auto_blend_masks_keep_the_sharp_half_of_each_layer) {
   REQUIRE(ma.ok());
   CHECK_EQ(+ma.binary.bytes()[50 * w + 20], 255);
 }
+
+TEST(path_trace_marks_holes_as_subtract_and_offsets_to_the_rect) {
+  Env env;
+  const int w = 40;
+  const int h = 40;
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4, 0);
+  for (int y = 5; y < 35; ++y) {
+    for (int x = 5; x < 35; ++x) {
+      const bool hole = x >= 15 && x < 25 && y >= 15 && y < 25;
+      px[(static_cast<std::size_t>(y) * w + x) * 4 + 3] = hole ? 0 : 255;
+    }
+  }
+  Call c = env.call("path.trace", {{"rect", {{"x", 100}, {"y", -10}, {"w", w}, {"h", h}}}}, px);
+  REQUIRE(c.ok());
+  const Json sp = c.result()["subpaths"];
+  REQUIRE(sp.size() == 2);
+  CHECK(!sp[0].contains("op"));
+  CHECK_EQ(sp[1]["op"].get<std::string>(), std::string("subtract"));
+  double minx = 1e9;
+  for (const Json &a : sp[0]["anchors"]) {
+    minx = std::min(minx, a[0].get<double>());
+  }
+  CHECK(minx >= 104.0 && minx <= 106.0);
+}

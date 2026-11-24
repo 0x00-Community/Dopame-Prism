@@ -28,7 +28,13 @@ export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; 
     'separator',
     group ? { label: 'Merge Group', run: () => actions.mergeDown() } : { label: 'Merge Down', run: () => actions.mergeDown(), disabled: index <= 0 || adjustment },
     { label: 'Select Pixels', run: () => actions.selectLayerPixels(id), disabled: !layer || group || adjustment || layer.bounds.w <= 0 },
-    ...(layer?.kind === 'text' ? [{ label: 'Rasterize Type', run: () => actions.rasterizeType(id) }] : []),
+    ...(layer?.kind === 'text'
+      ? [
+          { label: 'Create Work Path', run: () => actions.createWorkPathFromText(id) },
+          { label: 'Convert to Shape', run: () => actions.convertTextToShape(id) },
+          { label: 'Rasterize Type', run: () => actions.rasterizeType(id) },
+        ]
+      : []),
     ...(layer?.kind === 'shape' ? [{ label: 'Rasterize Shape', run: () => actions.rasterizeType(id) }] : []),
     ...(layer?.kind === 'fill' ? [{ label: 'Rasterize Fill Content', run: () => actions.rasterizeType(id) }] : []),
     ...(layer && CONVERTIBLE.has(layer.kind) ? [{ label: 'Convert to Smart Object', run: () => actions.convertToSmartObject(id) }] : []),

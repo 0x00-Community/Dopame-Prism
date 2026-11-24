@@ -4,6 +4,8 @@ import type { TextWarp } from '../../tools/warpStyles.ts'
 import { store, type ToolId } from '../store.ts'
 import { op, type EditOp } from '../ops.ts'
 import { viewport, guarded } from './internal.ts'
+import { call } from '../rpc.ts'
+import type { Subpath } from '../types.ts'
 
 export function setTool(tool: ToolId): void {
   const doc = store.doc
@@ -173,5 +175,52 @@ export function toggleTextOrientation(): void {
   }
   const layer = store.doc?.activeLayer
   if (layer?.kind === 'text' && layer.text && !layer.text.box) restyleTextLayer(layer.id, { vertical }, vertical ? 'Vertical Orientation' : 'Horizontal Orientation')
+}
+
+async function traceText(id: string): Promise<{ subpaths: Subpath[]; color: readonly [number, number, number] } | null> {
+  const node = store.doc?.layers.find((n) => n.id === id)
+  if (!node?.text) return null
+  const { rect, rgba } = render(node.text)
+  if (rect.w <= 0 || rect.h <= 0) return null
+  const reply = await call<{ subpaths: Subpath[] }>('path.trace', { rect, tolerance: 0.5 }, { bin: rgba })
+  const subpaths = reply.result.subpaths
+  return subpaths.length ? { subpaths, color: [node.text.color[0], node.text.color[1], node.text.color[2]] } : null
+}
+
+export function createWorkPathFromText(id = store.doc?.activeLayerId): void {
+  const doc = store.doc
+  if (!doc || !id) return
+  void guarded(async () => {
+    const traced = await traceText(id)
+    if (!traced) {
+      store.set({ status: 'The type layer has no visible glyphs to trace.' })
+      return
+    }
+    const before = new Set((doc.snapshot.paths ?? []).map((p) => p.id))
+    await doc.commit('Create Work Path', [op('path.set', '', { name: 'Work Path', subpaths: traced.subpaths })])
+    const made = (doc.snapshot.paths ?? []).find((p) => !before.has(p.id))?.id
+    store.set({ activePath: made ?? null, penSubpath: null })
+    viewport.invalidate()
+  })
+}
+
+export function convertTextToShape(id = store.doc?.activeLayerId): void {
+  const doc = store.doc
+  const node = doc?.layers.find((n) => n.id === id)
+  if (!doc || !id || !node?.text) return
+  void guarded(async () => {
+    const traced = await traceText(id)
+    if (!traced) {
+      store.set({ status: 'The type layer has no visible glyphs to trace.' })
+      return
+    }
+    const index = doc.layers.findIndex((n) => n.id === id)
+    const fill = { kind: 'solid' as const, color: traced.color }
+    await doc.commit('Convert to Shape', [
+      op('fill_layer.create', '', { fill, name: node.name, index, vector_mask: { subpaths: traced.subpaths } }),
+      op('layer.delete', id, {}),
+    ])
+    viewport.invalidate()
+  })
 }
 

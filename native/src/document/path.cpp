@@ -13,7 +13,7 @@ namespace editor {
 namespace {
 
 constexpr double kMaxPathCoord = 1e6;
-constexpr std::size_t kMaxSubpaths = 64;
+constexpr std::size_t kMaxSubpaths = 1024;
 constexpr std::size_t kMaxAnchors = 4096;
 
 double coord(const Json &v) {
@@ -59,7 +59,7 @@ void cubic(std::vector<double> &out, const Json &a, const Json &b) {
 
 Json parse_subpaths(const Json &value) {
   if (!value.is_array() || value.size() > kMaxSubpaths) {
-    fail(StatusCode::InvalidArgument, "subpaths: must be an array of at most 64 subpaths");
+    fail(StatusCode::InvalidArgument, "subpaths: must be an array of at most 1024 subpaths");
   }
   Json out = Json::array();
   for (const Json &sp : value) {
@@ -434,7 +434,8 @@ Json trace_selection(const Mask &selection, double tolerance, ThreadPool &pool) 
       }
     }
   }
-  while (!edges.empty() && subpaths.size() < 64) {
+  std::vector<std::vector<Pt>> loops;
+  while (!edges.empty() && loops.size() < kMaxSubpaths) {
     auto it = edges.begin();
     const int sx = static_cast<int>(it->first % (w + 1));
     const int sy = static_cast<int>(it->first / (w + 1));
@@ -475,6 +476,25 @@ Json trace_selection(const Mask &selection, double tolerance, ThreadPool &pool) 
     if (loop.size() < 4) {
       continue;
     }
+    loops.push_back(std::move(loop));
+  }
+  auto signed_area = [](const std::vector<Pt> &l) {
+    double a = 0.0;
+    for (std::size_t i = 0; i < l.size(); ++i) {
+      const Pt &p = l[i];
+      const Pt &q = l[(i + 1) % l.size()];
+      a += p.x * q.y - q.x * p.y;
+    }
+    return a * 0.5;
+  };
+  std::vector<std::pair<double, std::size_t>> order;
+  for (std::size_t i = 0; i < loops.size(); ++i) {
+    order.emplace_back(signed_area(loops[i]), i);
+  }
+  std::stable_sort(order.begin(), order.end(),
+                   [](const auto &a, const auto &b) { return std::fabs(a.first) > std::fabs(b.first); });
+  for (const auto &[area, index] : order) {
+    const std::vector<Pt> &loop = loops[index];
     const std::vector<Cubic> segs = fit_loop(loop, tolerance);
     Json anchors = Json::array();
     auto r = [](double v) { return std::round(v * 100.0) / 100.0; };
@@ -483,7 +503,11 @@ Json trace_selection(const Mask &selection, double tolerance, ThreadPool &pool) 
       const Cubic &seg = segs[i];
       anchors.push_back(Json::array({r(seg.p0.x), r(seg.p0.y), r(prev.c2.x), r(prev.c2.y), r(seg.c1.x), r(seg.c1.y)}));
     }
-    subpaths.push_back(Json{{"closed", true}, {"anchors", std::move(anchors)}});
+    Json item{{"closed", true}, {"anchors", std::move(anchors)}};
+    if (area < 0.0) {
+      item["op"] = "subtract";
+    }
+    subpaths.push_back(std::move(item));
   }
   return subpaths;
 }

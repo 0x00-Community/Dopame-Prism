@@ -196,5 +196,6 @@ export { brushKey, adjustBrush, applyBrushPreset, saveBrushPreset, deleteBrushPr
 export { benchmarkReload } from './actions/debug.ts'
 export { addPerspectivePlane, beginPerspectiveWarp, cancelPerspectiveWarp, commitPerspectiveWarp, movePerspectiveVertex, perspectiveVertexAt, setPerspectiveWarpMode } from './actions/perspectiveWarp.ts'
 export { linkLayers, selectLinkedLayers } from './actions/layers.ts'
+export { convertTextToShape, createWorkPathFromText } from './actions/text.ts'
 export * as annotations from './actions/annotations.ts'
 export { anyEffectsShown, createEffectLayers, clearLayerStyle, copyLayerStyle, pasteLayerStyle, scaleEffects, setAllEffectsVisible, setEffectsVisible, setGlobalLight, styleClipboardFull } from './actions/styleClipboard.ts'
