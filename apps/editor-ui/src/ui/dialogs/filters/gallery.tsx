@@ -35,6 +35,10 @@ type Effect =
   | 'chalk_charcoal'
   | 'bas_relief'
   | 'chrome'
+  | 'paint_daubs'
+  | 'palette_knife'
+  | 'sponge'
+  | 'neon_glow'
 
 interface EffectDef {
   readonly id: Effect
@@ -79,6 +83,37 @@ const EFFECTS: readonly EffectDef[] = [
     defaults: [4, 0, 10],
   },
   {
+    id: 'neon_glow',
+    label: 'Neon Glow',
+    category: 'Artistic',
+    rows: [
+      { label: 'Glow Size', min: -24, max: 24 },
+      { label: 'Glow Brightness', min: 0, max: 50 },
+    ],
+    defaults: [5, 15, 0],
+  },
+  {
+    id: 'paint_daubs',
+    label: 'Paint Daubs',
+    category: 'Artistic',
+    rows: [
+      { label: 'Brush Size', min: 1, max: 50 },
+      { label: 'Sharpness', min: 0, max: 40 },
+    ],
+    defaults: [8, 7, 0],
+  },
+  {
+    id: 'palette_knife',
+    label: 'Palette Knife',
+    category: 'Artistic',
+    rows: [
+      { label: 'Stroke Size', min: 1, max: 50 },
+      { label: 'Stroke Detail', min: 1, max: 3 },
+      { label: 'Softness', min: 0, max: 10 },
+    ],
+    defaults: [25, 3, 0],
+  },
+  {
     id: 'plastic_wrap',
     label: 'Plastic Wrap',
     category: 'Artistic',
@@ -99,6 +134,17 @@ const EFFECTS: readonly EffectDef[] = [
       { label: 'Posterization', min: 0, max: 6 },
     ],
     defaults: [2, 1, 2],
+  },
+  {
+    id: 'sponge',
+    label: 'Sponge',
+    category: 'Artistic',
+    rows: [
+      { label: 'Brush Size', min: 0, max: 10 },
+      { label: 'Definition', min: 0, max: 25 },
+      { label: 'Smoothness', min: 1, max: 15 },
+    ],
+    defaults: [2, 12, 5],
   },
   {
     id: 'watercolor',
@@ -391,6 +437,10 @@ export function FilterGalleryDialog() {
     chalk_charcoal: [6, 6, 1],
     bas_relief: [13, 3, 0],
     chrome: [4, 7, 0],
+    paint_daubs: [8, 7, 0],
+    palette_knife: [25, 3, 0],
+    sponge: [2, 12, 5],
+    neon_glow: [5, 15, 0],
   })
   const [preview, setPreview] = s(true)
   const def = EFFECTS.find((e) => e.id === effect) ?? EFFECTS[0]!

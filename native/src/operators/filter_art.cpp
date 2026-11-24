@@ -134,9 +134,11 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
   Raster smooth = raster;
   const bool wants_edges = params.kind == FilterKind::PosterEdges || params.kind == FilterKind::GlowingEdges ||
                            params.kind == FilterKind::InkOutlines || params.kind == FilterKind::PlasticWrap ||
-                           params.kind == FilterKind::Watercolor || params.kind == FilterKind::AccentedEdges;
-  const bool surface =
-      params.kind == FilterKind::Cutout || params.kind == FilterKind::DryBrush || params.kind == FilterKind::Watercolor;
+                           params.kind == FilterKind::Watercolor || params.kind == FilterKind::AccentedEdges ||
+                           params.kind == FilterKind::NeonGlow;
+  const bool surface = params.kind == FilterKind::Cutout || params.kind == FilterKind::DryBrush ||
+                       params.kind == FilterKind::Watercolor || params.kind == FilterKind::PaintDaubs ||
+                       params.kind == FilterKind::PaletteKnife;
   const double soften = params.kind == FilterKind::Cutout          ? params.art[1] * (4.0 - params.art[2]) * 0.4
                         : params.kind == FilterKind::GlowingEdges  ? params.art[2] * 0.3
                         : params.kind == FilterKind::Stamp         ? params.art[1] * 0.3
@@ -151,6 +153,10 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                         : params.kind == FilterKind::ChalkCharcoal ? 1.0
                         : params.kind == FilterKind::BasRelief     ? params.art[1] * 0.5
                         : params.kind == FilterKind::Chrome        ? 1.0 + params.art[1] * 0.8
+                        : params.kind == FilterKind::PaintDaubs    ? 1.0 + params.art[0] / 3.0
+                        : params.kind == FilterKind::PaletteKnife  ? 1.0 + params.art[0] / 4.0
+                        : params.kind == FilterKind::Sponge        ? params.art[2] * 0.3
+                        : params.kind == FilterKind::NeonGlow      ? 1.0
                         : params.kind == FilterKind::Grain || params.kind == FilterKind::Glass ||
                                 params.kind == FilterKind::OceanRipple || params.kind == FilterKind::DiffuseGlow ||
                                 params.kind == FilterKind::Reticulation || params.kind == FilterKind::FilmGrain ||
@@ -195,6 +201,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                        : params.kind == FilterKind::InkOutlines ? static_cast<int>(params.art[0] / 10.0)
                        : params.kind == FilterKind::PlasticWrap || params.kind == FilterKind::Watercolor ? 0
                        : params.kind == FilterKind::AccentedEdges ? static_cast<int>(params.art[0] / 2.0)
+                       : params.kind == FilterKind::NeonGlow      ? static_cast<int>(std::abs(params.art[0]) / 3.0)
                                                                   : static_cast<int>(params.art[0] / 3.0);
     for (int pass = 0; pass < spread; ++pass) {
       std::vector<float> next = edge;
@@ -254,9 +261,10 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
     std::nth_element(sample.begin(), sample.begin() + static_cast<std::ptrdiff_t>(k), sample.end());
     scale = 1.0f / std::max(sample[k], 0.02f);
   }
-  const float levels = params.kind == FilterKind::Cutout     ? static_cast<float>(params.art[0])
-                       : params.kind == FilterKind::DryBrush ? static_cast<float>(4.0 + params.art[1] * 1.2)
-                                                             : static_cast<float>(2.0 + params.art[2]);
+  const float levels = params.kind == FilterKind::Cutout         ? static_cast<float>(params.art[0])
+                       : params.kind == FilterKind::DryBrush     ? static_cast<float>(4.0 + params.art[1] * 1.2)
+                       : params.kind == FilterKind::PaletteKnife ? static_cast<float>(3.0 + params.art[1] * 3.0)
+                                                                 : static_cast<float>(2.0 + params.art[2]);
   const auto posterize = [&](float v) { return std::round(v * (levels - 1.0f)) / (levels - 1.0f); };
   const auto value_noise = [](std::uint32_t seed, float fx, float fy) {
     const float x0 = std::floor(fx);
@@ -580,6 +588,42 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
               const float bg = static_cast<float>(params.background[static_cast<std::size_t>(c)]) / 255.0f;
               filtered[c] = fg + (bg - fg) * paper;
             }
+          }
+        } else if (params.kind == FilterKind::PaintDaubs) {
+          const float k = static_cast<float>(params.art[1]) / 10.0f;
+          for (int c = 0; c < 3; ++c) {
+            float mean = 0.0f;
+            for (int dy = -1; dy <= 1; ++dy) {
+              for (int dx = -1; dx <= 1; ++dx) {
+                mean += at(px.data(), x + dx, y + dy, c);
+              }
+            }
+            const float v = at(px.data(), x, y, c);
+            filtered[c] = std::clamp(v + (v - mean / 9.0f) * k, 0.0f, 1.0f);
+          }
+        } else if (params.kind == FilterKind::PaletteKnife) {
+          const float soft = static_cast<float>(params.art[2]) / 10.0f;
+          for (int c = 0; c < 3; ++c) {
+            const float v = at(px.data(), x, y, c);
+            filtered[c] = posterize(v) + (v - posterize(v)) * soft;
+          }
+        } else if (params.kind == FilterKind::Sponge) {
+          const float cell = 2.0f + static_cast<float>(params.art[0]) * 1.5f;
+          const float blob = value_noise(137u, x / cell, y / cell) * 0.6f +
+                             value_noise(139u, x / (cell * 0.5f), y / (cell * 0.5f)) * 0.4f;
+          const float pit = std::clamp((blob - 0.55f) * 6.0f, 0.0f, 1.0f);
+          const float k = static_cast<float>(params.art[1]) / 25.0f * 0.6f;
+          for (int c = 0; c < 3; ++c) {
+            filtered[c] = std::clamp(at(px.data(), x, y, c) * (1.0f - pit * k), 0.0f, 1.0f);
+          }
+        } else if (params.kind == FilterKind::NeonGlow) {
+          const float e = std::min(1.0f, (edge[i * 3] + edge[i * 3 + 1] + edge[i * 3 + 2]) / 3.0f * scale);
+          const float lum =
+              0.299f * at(px.data(), x, y, 0) + 0.587f * at(px.data(), x, y, 1) + 0.114f * at(px.data(), x, y, 2);
+          const float glow = std::clamp(e * static_cast<float>(params.art[1]) / 15.0f, 0.0f, 1.0f);
+          for (int c = 0; c < 3; ++c) {
+            const float tint = static_cast<float>(params.foreground[static_cast<std::size_t>(c)]) / 255.0f;
+            filtered[c] = std::clamp(lum * 0.35f + tint * glow, 0.0f, 1.0f);
           }
         } else if (params.kind == FilterKind::DiffuseGlow) {
           const float lum =

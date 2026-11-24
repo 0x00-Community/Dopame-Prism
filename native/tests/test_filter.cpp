@@ -415,7 +415,8 @@ TEST(service_argument_messages_come_from_the_name_tables) {
                   "film_grain, dry_brush, plastic_wrap, watercolor, "
                   "accented_edges, dark_strokes, spatter, crosshatch, "
                   "stained_glass, craquelure, mosaic_tiles, patchwork, "
-                  "charcoal, chalk_charcoal, bas_relief or chrome") != std::string::npos);
+                  "charcoal, chalk_charcoal, bas_relief, chrome, "
+                  "paint_daubs, palette_knife, sponge or neon_glow") != std::string::npos);
   CHECK_EQ(message({{"op", "filter.apply"},
                     {"target_id", layer},
                     {"args", {{"kind", "trace_contour"}, {"level", 9}, {"edge", "middle"}}}}),
@@ -1424,4 +1425,47 @@ TEST(filter_gallery_sketch_charcoal_chalk_bas_relief_chrome) {
   CHECK(rgb(chrome, 3, 3) == rgb(chrome, 40, 30));
   const auto c = rgb(run(split, FilterKind::Chrome, {4, 7, 0}), 10, 10);
   CHECK(c[0] == c[1] && c[1] == c[2]);
+}
+
+TEST(filter_gallery_artistic_paint_daubs_palette_knife_sponge_neon_glow) {
+  const int s = 50;
+  Bytes split(static_cast<std::size_t>(s) * s * 4);
+  Bytes flat(split.size());
+  Bytes ramp(split.size());
+  for (std::size_t i = 0; i < split.size(); i += 4) {
+    const int x = static_cast<int>((i / 4) % s);
+    split[i] = split[i + 1] = split[i + 2] = x < s / 2 ? 60 : 190;
+    flat[i] = flat[i + 1] = flat[i + 2] = 128;
+    ramp[i] = ramp[i + 1] = ramp[i + 2] = static_cast<std::uint8_t>(x * 5);
+    split[i + 3] = flat[i + 3] = ramp[i + 3] = 255;
+  }
+  auto run = [&](const Bytes &src, FilterKind kind, std::array<double, 3> art) {
+    Raster r = raster_of(s, s, src);
+    FilterParams p;
+    p.kind = kind;
+    p.art = art;
+    p.foreground = {255, 0, 0};
+    apply_filter(r, p, fpool());
+    return pixels_of(r);
+  };
+  auto at = [&](const Bytes &px, int x, int y, int c) { return +px[(static_cast<std::size_t>(y) * s + x) * 4 + c]; };
+  CHECK(run(flat, FilterKind::PaintDaubs, {8, 40, 0}) == flat);
+  CHECK(at(run(split, FilterKind::PaintDaubs, {8, 40, 0}), s / 2 - 1, 20, 0) < 50);
+  const Bytes knife = run(ramp, FilterKind::PaletteKnife, {25, 3, 0});
+  std::set<int> levels;
+  for (std::size_t i = 0; i < knife.size(); i += 4) {
+    levels.insert(knife[i]);
+  }
+  CHECK(levels.size() <= 12);
+  CHECK(run(flat, FilterKind::Sponge, {2, 0, 5}) == flat);
+  const Bytes sponge = run(flat, FilterKind::Sponge, {2, 25, 5});
+  int pits = 0;
+  for (std::size_t i = 0; i < sponge.size(); i += 4) {
+    pits += sponge[i] < 110;
+  }
+  CHECK(pits > 50);
+  const Bytes neon = run(split, FilterKind::NeonGlow, {5, 15, 0});
+  CHECK(std::abs(at(neon, 5, 20, 0) - static_cast<int>(std::lround(60 * 0.35))) <= 1);
+  CHECK(at(neon, s / 2, 20, 0) > at(neon, 45, 20, 0) + 50);
+  CHECK(at(neon, s / 2, 20, 1) == at(neon, s / 2, 20, 2));
 }

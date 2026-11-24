@@ -109,6 +109,10 @@ const FILTER_ARGS: { readonly [K in Exclude<FilterPreview['kind'], 'warp' | 'fie
   }),
   bas_relief: (f) => ({ kind: 'bas_relief', detail: f.art?.[0] ?? 13, smoothness: f.art?.[1] ?? 3, ...sketchColors(f) }),
   chrome: (f) => ({ kind: 'chrome', detail: f.art?.[0] ?? 4, smoothness: f.art?.[1] ?? 7 }),
+  paint_daubs: (f) => ({ kind: 'paint_daubs', brush_size: f.art?.[0] ?? 8, sharpness: f.art?.[1] ?? 7 }),
+  palette_knife: (f) => ({ kind: 'palette_knife', stroke_size: f.art?.[0] ?? 25, stroke_detail: f.art?.[1] ?? 3, softness: f.art?.[2] ?? 0 }),
+  sponge: (f) => ({ kind: 'sponge', brush_size: f.art?.[0] ?? 2, definition: f.art?.[1] ?? 12, smoothness: f.art?.[2] ?? 5 }),
+  neon_glow: (f) => ({ kind: 'neon_glow', glow_size: f.art?.[0] ?? 5, glow_brightness: f.art?.[1] ?? 15 }),
   grain: (f) => ({ kind: 'grain', intensity: f.art?.[0] ?? 40, contrast: f.art?.[1] ?? 50 }),
   smart_blur: (f) => {
     const b = f.smartBlur ?? { threshold: 25, quality: 'high', mode: 'normal' }

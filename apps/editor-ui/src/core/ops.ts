@@ -254,6 +254,10 @@ export interface OpArgs {
     | ({ readonly kind: 'chalk_charcoal'; readonly charcoal_area: number; readonly chalk_area: number; readonly pressure: number } & SketchColors)
     | ({ readonly kind: 'bas_relief'; readonly detail: number; readonly smoothness: number } & SketchColors)
     | { readonly kind: 'chrome'; readonly detail: number; readonly smoothness: number }
+    | { readonly kind: 'paint_daubs'; readonly brush_size: number; readonly sharpness: number }
+    | { readonly kind: 'palette_knife'; readonly stroke_size: number; readonly stroke_detail: number; readonly softness: number }
+    | { readonly kind: 'sponge'; readonly brush_size: number; readonly definition: number; readonly smoothness: number }
+    | { readonly kind: 'neon_glow'; readonly glow_size: number; readonly glow_brightness: number; readonly color?: readonly [number, number, number] }
     | { readonly kind: 'crosshatch'; readonly stroke_length: number; readonly sharpness: number; readonly strength: number }
     | { readonly kind: 'dry_brush'; readonly brush_size: number; readonly brush_detail: number; readonly texture: number }
     | { readonly kind: 'plastic_wrap'; readonly highlight_strength: number; readonly detail: number; readonly smoothness: number }

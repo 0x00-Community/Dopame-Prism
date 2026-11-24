@@ -58,6 +58,15 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 158：滤镜库 ▸ 艺术效果再补四种**：Neon Glow、Paint Daubs、Palette Knife、Sponge（protocol §5.11）。霓虹灯光的颜色是参数 `color`，默认 Photoshop 那样的蓝；第一版用前景色（默认黑），在黑底上看不见光，所以改成独立参数，对话框里还没有拾色器。
+
+| 检查 | 结果 |
+|---|---|
+| 测试 | `filter_gallery_artistic_paint_daubs_palette_knife_sponge_neon_glow`（50²）：绘画涂抹在平灰图上不变、在分界暗侧过冲到 < 50；调色刀在渐变上最多 12 级；海绵定义 0 时平灰图不变、定义 25 时有 50 个以上凹点；霓虹灯光平坦处是 0.35 · Y、分界处红光比远处高 50 以上且 G = B。314 个测试全过 |
+| 界面（`docs/measurements/2026-11-24_gallery-neon-glow.png`、`…-paint-daubs.png`、`…-palette-knife.png`、`…-sponge.png`） | 云彩上：霓虹灯光是暗底上的蓝色辉光；调色刀是平涂的色块；海绵是满布的暗色孔洞；确定后一步 “Sponge”，1920×1080 Worker 34.0 ms |
+
+未做：彩色铅笔、壁画、粗糙蜡笔、涂抹棒、底纹效果；霓虹灯光拾色器；绘画涂抹的画笔类型。
+
 **里程碑 157：滤镜库 ▸ 素描再补四种**：Bas Relief、Chalk & Charcoal、Charcoal、Chrome（protocol §5.11），排在素描组前面（字母顺序）。
 
 | 检查 | 结果 |
