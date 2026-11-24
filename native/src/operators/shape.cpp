@@ -69,6 +69,16 @@ SelectionShape outline(const ShapeSpec &s) {
 
 }
 
+IRect shape_bounds(const ShapeSpec &shape) {
+  const double pad = shape.kind == ShapeLayerKind::Line ? shape.weight / 2.0 + 1.0 : 1.0;
+  const double x0 = std::min(shape.x, shape.x + shape.w) - pad;
+  const double y0 = std::min(shape.y, shape.y + shape.h) - pad;
+  const double x1 = std::max(shape.x, shape.x + shape.w) + pad;
+  const double y1 = std::max(shape.y, shape.y + shape.h) + pad;
+  return {static_cast<int>(std::floor(x0)), static_cast<int>(std::floor(y0)),
+          static_cast<int>(std::ceil(x1) - std::floor(x0)), static_cast<int>(std::ceil(y1) - std::floor(y0))};
+}
+
 Raster render_shape(const ShapeSpec &shape, int width, int height, ThreadPool &pool) {
   Raster out(width, height);
   const bool line = shape.kind == ShapeLayerKind::Line;

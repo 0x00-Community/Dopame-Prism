@@ -98,6 +98,8 @@ bool shift_pixel_plane(OpContext &c, Layer &layer, int dx, int dy);
 void transform_mask_plane(OpContext &c, Layer &layer, const Projective &h, bool affine, Resample mode);
 void transform_pixel_plane(OpContext &c, Layer &layer, const Projective &h, bool affine, Resample mode);
 using PlaneEdit = std::function<void(Raster &full, const IRect &frame)>;
+using FrameRender = std::function<Raster(const IRect &frame)>;
+void install_render(OpContext &c, Layer &layer, const IRect &content, const FrameRender &render);
 void edit_layer_planes(OpContext &c, Layer &layer, const IRect &reach, const PlaneEdit &edit);
 std::vector<LayerPlanes> capture_planes(const DocState &state);
 void relayout_planes(OpContext &c, const std::vector<LayerPlanes> &before, int dx, int dy, bool keep);

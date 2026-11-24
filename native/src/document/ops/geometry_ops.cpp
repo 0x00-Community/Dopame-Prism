@@ -54,14 +54,16 @@ void shift_anchors(OpContext &c, int dx, int dy) {
       oy = y + dy;
     });
   }
-  for (Layer &l : c.state.layers) {
+  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
+    Layer &l = c.state.layers[i];
     if (l.text && (dx != 0 || dy != 0)) {
       shift_anchor(*l.text, dx, dy);
     }
-    if (l.shape && (dx != 0 || dy != 0)) {
-      l.shape->x += dx;
-      l.shape->y += dy;
-      ++l.shape_version;
+    if (l.shape) {
+      ShapeSpec s = *l.shape;
+      s.x += dx;
+      s.y += dy;
+      set_shape(c, i, s);
     }
   }
 }

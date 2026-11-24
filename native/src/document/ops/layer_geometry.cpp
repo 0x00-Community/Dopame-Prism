@@ -95,6 +95,22 @@ void edit_layer_planes(OpContext &c, Layer &layer, const IRect &reach, const Pla
   add_rect(c, layer.id, unite(before, layer.raster.bounds()));
 }
 
+void install_render(OpContext &c, Layer &layer, const IRect &content, const FrameRender &render) {
+  const IRect canvas = canvas_of(c.state);
+  const IRect limit{-kMaxOffCanvas, -kMaxOffCanvas, c.state.width + 2 * kMaxOffCanvas,
+                    c.state.height + 2 * kMaxOffCanvas};
+  const IRect frame = intersect(unite(canvas, content), limit);
+  if (frame == canvas) {
+    layer.raster = render(canvas);
+    layer.outside = nullptr;
+    return;
+  }
+  const Raster full = render(frame);
+  Raster next(c.state.width, c.state.height);
+  layer.outside = scatter_plane(RasterPlane{}, full, frame, next, c.pool);
+  layer.raster = std::move(next);
+}
+
 std::vector<LayerPlanes> capture_planes(const DocState &state) {
   std::vector<LayerPlanes> out;
   out.reserve(state.layers.size());

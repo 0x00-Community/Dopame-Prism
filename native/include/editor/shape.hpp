@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/geometry.hpp"
 #include "editor/tile_store.hpp"
 
 #include <array>
@@ -25,5 +26,6 @@ struct ShapeSpec {
 };
 
 Raster render_shape(const ShapeSpec &shape, int width, int height, ThreadPool &pool);
+IRect shape_bounds(const ShapeSpec &shape);
 
 }

@@ -317,3 +317,35 @@ TEST(layer_matting_remove_black_and_defringe) {
   CHECK(std::abs(px[(5 * 20 + 15) * 4 + 3] - 128) <= 1);
   CHECK_EQ(+px[(5 * 20 + 12) * 4], 255);
 }
+
+TEST(shapes_keep_their_off_canvas_part_for_moves_and_the_drag_preview) {
+  Env env;
+  Json snap = env.create(120, 80);
+  Doc d{env, snap["document_id"]};
+  REQUIRE(d.commit({{{"op", "shape.create"}, {"args", {{"shape", shape("rect", 10, 10, 40, 30)}}}}}).ok());
+  const std::string rect = d.nodes().back()["id"];
+  auto move = [&](int dx) {
+    return d.commit({{{"op", "layer.translate"}, {"target_id", rect}, {"args", {{"dx", dx}, {"dy", 0}}}}});
+  };
+  REQUIRE(move(90).ok());
+  const Json moved = d.nodes().back();
+  REQUIRE(moved.contains("outside"));
+  CHECK_EQ(moved["content_bounds"]["w"].get<int>(), 40);
+  Call ghost = env.call("layer.read",
+                        {{"document_id", d.id}, {"layer_id", rect}, {"channel", "outside"}, {"dx", -90}, {"dy", 0}});
+  REQUIRE(ghost.ok());
+  CHECK_EQ(+ghost.binary.bytes()[(20 * 120 + 40) * 4 + 3], 255);
+  REQUIRE(move(-90).ok());
+  CHECK(!d.nodes().back().contains("outside"));
+  CHECK(d.layer_px(rect, 49, 20) == (std::array<int, 4>{200, 40, 10, 255}));
+  REQUIRE(d.commit({{{"op", "canvas.resize"},
+                     {"target_id", ""},
+                     {"args", {{"width", 40}, {"height", 80}, {"anchor", {0, 0}}}}}})
+              .ok());
+  CHECK(d.nodes().back().contains("outside"));
+  REQUIRE(d.commit({{{"op", "canvas.resize"},
+                     {"target_id", ""},
+                     {"args", {{"width", 120}, {"height", 80}, {"anchor", {0, 0}}}}}})
+              .ok());
+  CHECK(d.layer_px(rect, 49, 20) == (std::array<int, 4>{200, 40, 10, 255}));
+}

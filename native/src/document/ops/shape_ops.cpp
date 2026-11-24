@@ -108,10 +108,14 @@ void op_fill_layer_update(OpContext &c, const Json &op, const Json &args) {
 
 void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape) {
   Layer &layer = c.state.layers[idx];
-  Raster raster = render_shape(shape, c.state.width, c.state.height, c.pool);
-  const IRect rect = unite(layer.raster.bounds(), raster.bounds());
-  layer.raster = std::move(raster);
-  layer.outside = nullptr;
+  const IRect before = layer.raster.bounds();
+  install_render(c, layer, shape_bounds(shape), [&](const IRect &frame) {
+    ShapeSpec local = shape;
+    local.x -= frame.x;
+    local.y -= frame.y;
+    return render_shape(local, frame.w, frame.h, c.pool);
+  });
+  const IRect rect = unite(before, layer.raster.bounds());
   layer.shape = shape;
   ++layer.shape_version;
   if (!rect.empty()) {

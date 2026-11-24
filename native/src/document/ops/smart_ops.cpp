@@ -148,16 +148,46 @@ void op_smart_filter_delete(OpContext &c, const Json &op, const Json &args) {
 
 }
 
+IRect smart_bounds(const SmartObject &smart) {
+  const double w = smart.source.width();
+  const double h = smart.source.height();
+  const double xs[4] = {0, w, 0, w};
+  const double ys[4] = {0, 0, h, h};
+  double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+  const double *m = smart.matrix.m;
+  for (int i = 0; i < 4; ++i) {
+    const double d = m[6] * xs[i] + m[7] * ys[i] + m[8];
+    if (std::fabs(d) < 1e-9) {
+      return {};
+    }
+    const double x = (m[0] * xs[i] + m[1] * ys[i] + m[2]) / d;
+    const double y = (m[3] * xs[i] + m[4] * ys[i] + m[5]) / d;
+    x0 = std::min(x0, x);
+    y0 = std::min(y0, y);
+    x1 = std::max(x1, x);
+    y1 = std::max(y1, y);
+  }
+  return {static_cast<int>(std::floor(x0)) - 2, static_cast<int>(std::floor(y0)) - 2,
+          static_cast<int>(std::ceil(x1) - std::floor(x0)) + 4, static_cast<int>(std::ceil(y1) - std::floor(y0)) + 4};
+}
+
 void render_smart_layer(OpContext &c, std::size_t idx, std::shared_ptr<SmartObject> next) {
   Layer &layer = c.state.layers[idx];
   const IRect before = layer.raster.bounds();
-  layer.raster = render_smart(*next, c.state.width, c.state.height, c.pool);
-  layer.outside = nullptr;
-  for (const SmartFilter &f : next->filters) {
-    if (f.enabled) {
-      apply_filter(layer.raster, parse_filter(f.args, canvas_of(c.state), nullptr), c.pool, nullptr);
+  install_render(c, layer, smart_bounds(*next), [&](const IRect &frame) {
+    SmartObject local = *next;
+    Projective shift;
+    shift.m[2] = -frame.x;
+    shift.m[5] = -frame.y;
+    local.matrix = compose(shift, next->matrix);
+    Raster out = render_smart(local, frame.w, frame.h, c.pool);
+    for (const SmartFilter &f : next->filters) {
+      if (f.enabled) {
+        apply_filter(out, parse_filter(f.args, {0, 0, frame.w, frame.h}, nullptr), c.pool, nullptr);
+      }
     }
-  }
+    return out;
+  });
   layer.smart = std::move(next);
   ++layer.smart_version;
   c.touched.insert(layer.id);
