@@ -735,6 +735,10 @@ void op_gradient_apply(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   require_paintable(c, idx);
+  if (c.state.depth == 16 && layer.low.width() == layer.raster.width() && !layer_locked(c, idx, kLockTransparent)) {
+    add_rect(c, layer.id, apply_gradient_deep(layer.raster, layer.low, p, c.pool, selection_of(c.state)));
+    return;
+  }
   const IRect painted = with_alpha_lock(c, idx, AlphaLock::Mode::Paint,
                                         [&] { return apply_gradient(layer.raster, p, c.pool, selection_of(c.state)); });
   add_rect(c, layer.id, painted);

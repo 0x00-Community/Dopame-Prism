@@ -157,18 +157,27 @@ bool coverage(const GradientJob &job, int x0, int n, float py, float *t, float *
   return coverage_row<GradientKind::Linear>(job, x0, n, py, t, s);
 }
 
-void blend_row(const GradientJob &job, std::uint8_t *__restrict px, const float *__restrict t,
-               const float *__restrict s, int n) {
+void blend_row(const GradientJob &job, std::uint8_t *__restrict px, std::uint8_t *__restrict lo,
+               const float *__restrict t, const float *__restrict s, int n) {
   float pr[kTileSize];
   float pg[kTileSize];
   float pb[kTileSize];
   float pa[kTileSize];
-  EDITOR_VECTORIZE_LOOP
-  for (int i = 0; i < n; ++i) {
-    pr[i] = static_cast<float>(px[i * 4]) / 255.0f;
-    pg[i] = static_cast<float>(px[i * 4 + 1]) / 255.0f;
-    pb[i] = static_cast<float>(px[i * 4 + 2]) / 255.0f;
-    pa[i] = static_cast<float>(px[i * 4 + 3]) / 255.0f;
+  if (lo) {
+    for (int i = 0; i < n; ++i) {
+      pr[i] = static_cast<float>((px[i * 4] << 8) | lo[i * 4]) / 65535.0f;
+      pg[i] = static_cast<float>((px[i * 4 + 1] << 8) | lo[i * 4 + 1]) / 65535.0f;
+      pb[i] = static_cast<float>((px[i * 4 + 2] << 8) | lo[i * 4 + 2]) / 65535.0f;
+      pa[i] = static_cast<float>((px[i * 4 + 3] << 8) | lo[i * 4 + 3]) / 65535.0f;
+    }
+  } else {
+    EDITOR_VECTORIZE_LOOP
+    for (int i = 0; i < n; ++i) {
+      pr[i] = static_cast<float>(px[i * 4]) / 255.0f;
+      pg[i] = static_cast<float>(px[i * 4 + 1]) / 255.0f;
+      pb[i] = static_cast<float>(px[i * 4 + 2]) / 255.0f;
+      pa[i] = static_cast<float>(px[i * 4 + 3]) / 255.0f;
+    }
   }
   float gr[kTileSize];
   float gg[kTileSize];
@@ -208,6 +217,17 @@ void blend_row(const GradientJob &job, std::uint8_t *__restrict px, const float 
     pg[i] = skip ? pg[i] : cg;
     pb[i] = skip ? pb[i] : cb;
     pa[i] = skip ? al : a;
+  }
+  if (lo) {
+    const float *planes[4] = {pr, pg, pb, pa};
+    for (int c = 0; c < 4; ++c) {
+      for (int i = 0; i < n; ++i) {
+        const unsigned v = static_cast<unsigned>(std::lround(std::clamp(planes[c][i], 0.0f, 1.0f) * 65535.0f));
+        px[i * 4 + c] = static_cast<std::uint8_t>(v >> 8);
+        lo[i * 4 + c] = static_cast<std::uint8_t>(v & 255u);
+      }
+    }
+    return;
   }
   std::uint8_t q[4][kTileSize];
   for (int i = 0; i < n; ++i) {
@@ -294,7 +314,8 @@ bool process_mask_tile(const GradientJob &job, const MaskTarget &target, int tx,
   return true;
 }
 
-bool process_tile(const GradientJob &job, Raster &raster, int tx, int ty, const IRect &sub, const MaskTile *mask) {
+bool process_tile(const GradientJob &job, Raster &raster, Raster *low, int tx, int ty, const IRect &sub,
+                  const MaskTile *mask) {
   thread_local std::vector<float> tbuf(kTilePixels);
   thread_local std::vector<float> sbuf(kTilePixels);
   if (!tile_coverage(job, tx, ty, sub, mask, tbuf.data(), sbuf.data())) {
@@ -302,12 +323,18 @@ bool process_tile(const GradientJob &job, Raster &raster, int tx, int ty, const 
   }
   const int ox = tx * kTileSize;
   const int oy = ty * kTileSize;
+  if (low && !low->tile(tx, ty) && raster.tile(tx, ty)) {
+    low->set_tile(tx, ty, clone_tile(*raster.tile(tx, ty)));
+  }
   Tile &tile = raster.writable(tx, ty);
+  Tile *lo = low ? &low->writable(tx, ty) : nullptr;
   for (int y = sub.y; y < sub.bottom(); ++y) {
     std::size_t off = static_cast<std::size_t>(y - sub.y) * kTileSize;
-    std::uint8_t *px =
-        tile.px + static_cast<std::size_t>(y - oy) * kTileStride + static_cast<std::size_t>(sub.x - ox) * 4;
-    blend_row(job, px, tbuf.data() + off, sbuf.data() + off, sub.w);
+    const std::size_t at = static_cast<std::size_t>(y - oy) * kTileStride + static_cast<std::size_t>(sub.x - ox) * 4;
+    blend_row(job, tile.px + at, lo ? lo->px + at : nullptr, tbuf.data() + off, sbuf.data() + off, sub.w);
+  }
+  if (lo) {
+    update_tile_bounds(*lo);
   }
   raster.finish(tx, ty);
   return true;
@@ -413,7 +440,7 @@ bool parse_gradient_kind(const std::string &name, GradientKind &kind) {
 namespace {
 
 IRect run_gradient(const GradientParams &params, const IRect &canvas, ThreadPool &pool, const Mask *mask,
-                   Raster *raster, const MaskTarget *target) {
+                   Raster *raster, const MaskTarget *target, Raster *low = nullptr) {
   const bool stops = !params.color_stops.empty();
   std::vector<float> lut;
   if (stops) {
@@ -472,7 +499,8 @@ IRect run_gradient(const GradientParams &params, const IRect &canvas, ThreadPool
         m = nullptr;
       }
     }
-    bool done = target ? process_mask_tile(job, *target, tx, ty, sub, m) : process_tile(job, *raster, tx, ty, sub, m);
+    bool done =
+        target ? process_mask_tile(job, *target, tx, ty, sub, m) : process_tile(job, *raster, low, tx, ty, sub, m);
     if (done) {
       boxes[i] = sub;
     }
@@ -488,6 +516,11 @@ IRect run_gradient(const GradientParams &params, const IRect &canvas, ThreadPool
 
 IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &pool, const Mask *mask) {
   return run_gradient(params, raster.canvas(), pool, mask, &raster, nullptr);
+}
+
+IRect apply_gradient_deep(Raster &raster, Raster &low, const GradientParams &params, ThreadPool &pool,
+                          const Mask *mask) {
+  return run_gradient(params, raster.canvas(), pool, mask, &raster, nullptr, &low);
 }
 
 IRect apply_gradient_mask(LayerMask &target, const GradientParams &params, ThreadPool &pool, const Mask *mask) {

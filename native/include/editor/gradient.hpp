@@ -51,6 +51,8 @@ std::vector<float> gradient_lut(const std::vector<GradientColorStop> &colors,
 bool gradient_degenerate(const GradientParams &params);
 float gradient_t(const GradientParams &params, float px, float py);
 IRect apply_gradient(Raster &raster, const GradientParams &params, ThreadPool &pool, const Mask *mask = nullptr);
+IRect apply_gradient_deep(Raster &raster, Raster &low, const GradientParams &params, ThreadPool &pool,
+                          const Mask *mask = nullptr);
 IRect apply_gradient_mask(LayerMask &target, const GradientParams &params, ThreadPool &pool,
                           const Mask *mask = nullptr);
 

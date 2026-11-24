@@ -135,3 +135,29 @@ TEST(deep_levels_round_trip_keeps_the_ramp) {
   CHECK_EQ(eight.second, 255);
   CHECK_EQ(sixteen.second, 255);
 }
+
+// Gradients render into both bytes in a 16-bit document: a dark 0..16 ramp stretched by Levels (input white 16) keeps
+// nearly every level instead of the 17 an 8-bit gradient can hold.
+TEST(deep_gradient_renders_low_bytes) {
+  auto levels_after = [](int depth) -> std::size_t {
+    Env env;
+    Json snap = env.create(256, 4);
+    Deep d{env, snap["document_id"]};
+    const std::string bg = snap["nodes"][0]["id"];
+    if (depth == 16) {
+      CHECK(d.commit({op("image.mode", "", {{"depth", 16}})}).ok());
+    }
+    CHECK(d.commit({op("gradient.apply", bg,
+                       {{"kind", "linear"}, {"x0", 0}, {"y0", 0}, {"x1", 256}, {"y1", 0}, {"from", {0, 0, 0, 255}},
+                        {"to", {16, 16, 16, 255}}, {"opacity", 1}})})
+              .ok());
+    CHECK(d.commit({op("adjust.apply", bg, {{"kind", "levels"}, {"in_white", 16}})}).ok());
+    std::set<int> seen;
+    for (int x = 0; x < 256; ++x) {
+      seen.insert(d.hi(0, x, 1, 0));
+    }
+    return seen.size();
+  };
+  CHECK(levels_after(8) <= 17u);
+  CHECK(levels_after(16) >= 200u);
+}
