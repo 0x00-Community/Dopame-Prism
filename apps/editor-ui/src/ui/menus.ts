@@ -24,6 +24,18 @@ export type MenuEntry = MenuItem | 'separator'
 
 export const PANEL_MENUS = 'Panel Menus'
 
+export function styleManagementItems(): MenuEntry[] {
+  const doc = store.doc
+  const styled = !!doc?.selectedTop.some((id) => doc.layers.find((n) => n.id === id)?.style)
+  return [
+    { label: 'Copy Layer Style', run: actions.copyLayerStyle, disabled: !doc?.activeLayer?.style },
+    { label: 'Paste Layer Style', run: actions.pasteLayerStyle, disabled: !doc || !actions.styleClipboardFull() },
+    { label: 'Clear Layer Style', run: actions.clearLayerStyle, disabled: !styled },
+    'separator',
+    { label: 'Scale Effects…', run: () => store.set({ dialog: 'scaleEffects' }), disabled: !styled },
+  ]
+}
+
 const SNAP_ITEMS: ReadonlyArray<readonly [keyof SnapTargets, string]> = [
   ['guides', 'Guides'],
   ['grid', 'Grid'],
@@ -271,7 +283,11 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         {
           label: 'Layer Style',
           disabled: !hasDoc,
-          items: STYLE_PAGES.map((p) => ({ label: `${p.label}…`, run: () => actions.openLayerStyle(p.id) })),
+          items: [
+            ...STYLE_PAGES.map((p) => ({ label: `${p.label}…`, run: () => actions.openLayerStyle(p.id) })),
+            'separator' as const,
+            ...styleManagementItems(),
+          ],
         },
         {
           label: 'New',

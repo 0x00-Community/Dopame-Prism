@@ -12,6 +12,7 @@ import { ApplyImageDialog } from './applyImage.tsx'
 import { CalculationsDialog } from './calculations.tsx'
 import { SaveChangesDialog } from './saveChanges.tsx'
 import { AutoAlignDialog, AutoBlendDialog } from './autoAlign.tsx'
+import { ScaleEffectsDialog } from './scaleEffects.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
 import { ChannelOptionsDialog } from './channelOptions.tsx'
 import { DefringeDialog } from './defringe.tsx'
@@ -176,6 +177,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   saveChanges: SaveChangesDialog,
   autoAlign: AutoAlignDialog,
   autoBlend: AutoBlendDialog,
+  scaleEffects: ScaleEffectsDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,
