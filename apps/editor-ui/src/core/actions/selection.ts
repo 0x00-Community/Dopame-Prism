@@ -130,7 +130,7 @@ export function toggleQuickMask(): void {
   const doc = store.doc
   if (!doc) return
   if (!doc.quickMask) {
-    void selectionOp('Quick Mask', 'quickmask.enter', {})
+    void selectionOp('Quick Mask', 'quickmask.enter', store.state.quickMaskOptions)
     return
   }
   void selectionOp('Clear Quick Mask', 'quickmask.exit', {}).then(() => {
@@ -173,6 +173,14 @@ export function newChannel(): void {
 
 export function duplicateChannel(channel: string): void {
   addChannel('Duplicate Channel', op('channel.duplicate', '', { channel_id: channel }))
+}
+
+export function setChannelOptions(channel: string, options: OpArgs['channel.options'] extends infer A ? Omit<A, 'channel_id'> : never): void {
+  void selectionOp('Channel Options', 'channel.options', { channel_id: channel, ...options })
+}
+
+export function openChannelOptions(channel: string): void {
+  store.set({ dialog: 'channelOptions', channelOptionsFor: channel })
 }
 
 export function deleteChannel(channel: string): void {

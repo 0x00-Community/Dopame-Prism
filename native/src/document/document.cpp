@@ -254,7 +254,8 @@ Affected diff_states(const DocState &from, const DocState &to, const PixelRects 
     const AlphaChannel &ch = to.channels[i];
     const int prev = find_channel(from, ch.id);
     const AlphaChannel *before = prev >= 0 ? &from.channels[static_cast<std::size_t>(prev)] : nullptr;
-    list_changed = list_changed || !before || static_cast<std::size_t>(prev) != i || before->name != ch.name;
+    list_changed = list_changed || !before || static_cast<std::size_t>(prev) != i || before->name != ch.name ||
+                   !same_channel_options(*before, ch);
     IRect rect;
     auto it = mask_rects.find(channel_key(ch.id));
     if (!before || resized) {
@@ -599,7 +600,10 @@ Json channels_json(const DocState &state) {
                        {"default", ch.mask.value},
                        {"generation", ch.mask.generation},
                        {"stored", rect_json(stored_bounds(*ch.mask.grid))},
-                       {"quick_mask", ch.id == kQuickMaskId}});
+                       {"quick_mask", ch.id == kQuickMaskId},
+                       {"color", {ch.color[0], ch.color[1], ch.color[2]}},
+                       {"opacity", ch.opacity},
+                       {"selected_areas", ch.selected_areas}});
   }
   return out;
 }

@@ -76,7 +76,7 @@ export function ChannelsPage() {
             <span className={chosen?.id === ch.id ? 'layer-eye' : 'layer-eye off'}>
               <Icon name="eye" size={14} />
             </span>
-            <span className="channel-thumb" title="Cmd-click: load the channel as a selection">
+            <span className="channel-thumb" title="Cmd-click: load the channel as a selection · double-click: Channel Options" onDoubleClick={(e) => (e.stopPropagation(), actions.openChannelOptions(ch.id))}>
               <LayerThumb thumb={doc.channelThumbs.get(ch.id)} />
             </span>
             {editing === ch.id ? (
@@ -104,7 +104,7 @@ export function ChannelsPage() {
           </div>
         ))}
         {quick ? (
-          <div key={quick.id} className="channel-row quick active" data-channel={quick.id}>
+          <div key={quick.id} className="channel-row quick active" data-channel={quick.id} onDoubleClick={() => actions.openChannelOptions(quick.id)}>
             <span className="layer-eye">
               <Icon name="eye" size={14} />
             </span>

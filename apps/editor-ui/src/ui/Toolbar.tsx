@@ -244,7 +244,7 @@ export function Toolbar() {
 function QuickMaskButton() {
   const on = !!useDoc()?.quickMask
   return (
-    <button className={on ? 'tool quick-mask active' : 'tool quick-mask'} title="Edit in Quick Mask Mode (Q)" aria-label="Quick Mask" onPointerDown={() => actions.toggleQuickMask()}>
+    <button className={on ? 'tool quick-mask active' : 'tool quick-mask'} title="Edit in Quick Mask Mode (Q)" aria-label="Quick Mask" onPointerDown={() => actions.toggleQuickMask()} onDoubleClick={() => actions.openChannelOptions('Q')}>
       <span className="quick-mask-icon" />
     </button>
   )

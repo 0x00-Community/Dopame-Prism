@@ -26,6 +26,7 @@ type Empty = Readonly<Record<string, never>>
 type SketchColors = { readonly foreground: readonly [number, number, number]; readonly background: readonly [number, number, number] }
 type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 type Resample = 'nearest' | 'bilinear' | 'bicubic'
+export type ChannelOptionsWire = { readonly color?: readonly [number, number, number]; readonly opacity?: number; readonly selected_areas?: boolean }
 export type CalcBlend = BlendMode | 'add' | 'subtract'
 export type ChannelSourceWire = { readonly source_id: string; readonly channel: string; readonly invert: boolean }
 
@@ -212,7 +213,8 @@ export interface OpArgs {
   'channel.delete': { readonly channel_id: string }
   'channel.create': { readonly name?: string; readonly fill?: 'black' | 'white' }
   'channel.duplicate': { readonly channel_id: string; readonly name?: string }
-  'quickmask.enter': Empty
+  'quickmask.enter': ChannelOptionsWire
+  'channel.options': ChannelOptionsWire & { readonly channel_id: string; readonly name?: string }
   'quickmask.exit': Empty
   'path.set': { readonly path_id?: string; readonly name?: string; readonly subpaths: readonly Subpath[] }
   'path.rename': { readonly path_id: string; readonly name: string }
@@ -520,6 +522,7 @@ const OP_TABLE: Record<OpName, true> = {
   'channel.create': true,
   'channel.duplicate': true,
   'quickmask.enter': true,
+  'channel.options': true,
   'quickmask.exit': true,
   'path.set': true,
   'path.rename': true,

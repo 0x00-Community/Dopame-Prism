@@ -302,6 +302,9 @@ export interface ChannelInfo {
   readonly generation: number
   readonly stored?: Rect
   readonly quick_mask: boolean
+  readonly color?: readonly [number, number, number]
+  readonly opacity?: number
+  readonly selected_areas?: boolean
 }
 
 export interface Receipt {

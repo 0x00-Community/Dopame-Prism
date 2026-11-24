@@ -36,6 +36,15 @@ std::size_t channel_index(OpContext &c, const Json &args) {
   return static_cast<std::size_t>(idx);
 }
 
+LayerMask invert_channel(const LayerMask &mask, int width, int height, ThreadPool &pool) {
+  const Mask grid = channel_grid(mask, pool);
+  SelectionPtr inverted = invert_selection(&grid, width, height, pool);
+  LayerMask out;
+  out.grid = inverted ? inverted : std::make_shared<const Mask>(width, height);
+  out.value = 0;
+  return out;
+}
+
 LayerMask channel_from(const SelectionPtr &selection, int width, int height) {
   LayerMask mask;
   mask.grid = selection ? selection : std::make_shared<const Mask>(width, height);
@@ -123,16 +132,58 @@ void op_channel_rename(OpContext &c, const Json &args) {
   c.state.channels[idx].name = name;
 }
 
-void op_quickmask_enter(OpContext &c) {
+void read_channel_options(const Json &args, AlphaChannel &ch) {
+  if (has_field(args, "color")) {
+    const Rgba8 color = parse_color(args.at("color"), 3, "color");
+    ch.color = {color[0], color[1], color[2]};
+  }
+  if (has_field(args, "opacity")) {
+    ch.opacity = get_number_in(args, "opacity", 0.0, 1.0);
+  }
+  if (has_field(args, "selected_areas")) {
+    ch.selected_areas = get_bool(args, "selected_areas");
+  }
+}
+
+void op_channel_options(OpContext &c, const Json &args) {
+  const std::string id = get_string(args, "channel_id");
+  const int at = find_channel(c.state, id);
+  if (at < 0) {
+    fail(StatusCode::NotFound, "channel " + id + " not found");
+  }
+  AlphaChannel &ch = c.state.channels[static_cast<std::size_t>(at)];
+  if (has_field(args, "name")) {
+    if (id == kQuickMaskId) {
+      fail(StatusCode::InvalidArgument, "the Quick Mask channel cannot be renamed");
+    }
+    const std::string name = get_string(args, "name");
+    if (name.empty()) {
+      fail(StatusCode::InvalidArgument, "name must not be empty");
+    }
+    ch.name = name;
+  }
+  const bool was_selected = ch.selected_areas;
+  read_channel_options(args, ch);
+  if (was_selected != ch.selected_areas) {
+    ch.mask = invert_channel(ch.mask, c.state.width, c.state.height, c.pool);
+    add_channel_rect(c, ch.id, canvas_of(c.state));
+  }
+}
+
+void op_quickmask_enter(OpContext &c, const Json &args) {
   refuse_in_quick_mask(c);
   AlphaChannel ch;
   ch.id = kQuickMaskId;
   ch.name = "Quick Mask";
+  read_channel_options(args, ch);
   if (c.state.selection) {
     ch.mask = channel_from(c.state.selection, c.state.width, c.state.height);
   } else {
     ch.mask.grid = std::make_shared<const Mask>(c.state.width, c.state.height);
     ch.mask.value = 255;
+  }
+  if (ch.selected_areas) {
+    ch.mask = invert_channel(ch.mask, c.state.width, c.state.height, c.pool);
   }
   c.state.selection = nullptr;
   add_channel_rect(c, ch.id, canvas_of(c.state));
@@ -144,7 +195,10 @@ void op_quickmask_exit(OpContext &c) {
   if (idx < 0) {
     fail(StatusCode::InvalidArgument, "not in Quick Mask mode");
   }
-  Mask grid = channel_grid(c.state.channels[static_cast<std::size_t>(idx)].mask, c.pool);
+  const AlphaChannel &quick = c.state.channels[static_cast<std::size_t>(idx)];
+  Mask grid = channel_grid(quick.selected_areas ? invert_channel(quick.mask, c.state.width, c.state.height, c.pool)
+                                                : quick.mask,
+                           c.pool);
   if (grid.empty()) {
     c.state.selection = nullptr;
     c.warnings.push_back(c.prefix + "no pixels are selected");
@@ -190,7 +244,8 @@ void add_channel_ops(OpTable &table) {
           {"channel.delete", [](OpContext &c, const Json &, const Json &args) { op_channel_delete(c, args); }, false},
           {"channel.rename", [](OpContext &c, const Json &, const Json &args) { op_channel_rename(c, args); }, false},
           {"selection.load", [](OpContext &c, const Json &, const Json &args) { op_selection_load(c, args); }, false},
-          {"quickmask.enter", [](OpContext &c, const Json &, const Json &) { op_quickmask_enter(c); }, false},
+          {"quickmask.enter", [](OpContext &c, const Json &, const Json &args) { op_quickmask_enter(c, args); }, false},
+          {"channel.options", [](OpContext &c, const Json &, const Json &args) { op_channel_options(c, args); }, false},
           {"quickmask.exit", [](OpContext &c, const Json &, const Json &) { op_quickmask_exit(c); }, false},
       });
 }

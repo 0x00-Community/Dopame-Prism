@@ -406,7 +406,7 @@ export class DocumentSession {
     else if (this.#channelViewShown) this.display.release(CHANNEL_VIEW_LAYER)
     this.#channelViewShown = !!single
     const quick = this.overlayChannel
-    if (quick) program.push({ id: QUICK_MASK_LAYER, visible: true, opacity: 0.5, mode: 0, mask: 1, maskValue: quick.default, op: 'quickmask', solo: this.channelSolo })
+    if (quick) program.push({ id: QUICK_MASK_LAYER, visible: true, opacity: quick.opacity ?? 0.5, mode: 0, mask: 1, maskValue: quick.default, op: 'quickmask', solo: this.channelSolo, overlay: { color: quick.color ?? [255, 0, 0], opacity: quick.opacity ?? 0.5, mode: 0 } })
     else if (this.#quickShown) this.display.release(QUICK_MASK_LAYER)
     this.#quickShown = !!quick
     this.display.setLayers(program, quick ? QUICK_MASK_LAYER : this.activeLayerId)

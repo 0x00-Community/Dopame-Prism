@@ -109,6 +109,8 @@ export {
   renameChannel,
   deleteChannel,
   newChannel,
+  setChannelOptions,
+  openChannelOptions,
   duplicateChannel,
   invertSelection,
   featherSelection,

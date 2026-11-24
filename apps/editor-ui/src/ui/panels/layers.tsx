@@ -84,6 +84,7 @@ export function LayersPanel() {
   const [maskMenu, setMaskMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [vectorMenu, setVectorMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const activePath = useApp((s) => s.activePath)
+  const tab = useApp((s) => s.tabs.layers ?? 0)
   const [filterMenu, setFilterMenu] = useState<{ id: string; index: number; enabled: boolean; x: number; y: number } | null>(null)
   const [dragging, setDragging] = useState<{ id: string; over: string; zone: DropZone } | null>(null)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
@@ -572,8 +573,16 @@ export function LayersPanel() {
     { label: 'Merge Visible', run: actions.mergeVisible },
     { label: 'Flatten Image', run: actions.flattenImage },
   ]
+  const channelTarget = doc ? (doc.quickMask?.id ?? doc.channelTarget) : null
+  const channelMenu = !doc ? [] : [
+    { label: 'New Channel…', run: actions.newChannel, disabled: !!doc.quickMask },
+    { label: 'Duplicate Channel…', run: () => doc.channelTarget && actions.duplicateChannel(doc.channelTarget), disabled: !doc.channelTarget || !!doc.quickMask },
+    { label: 'Delete Channel', run: () => doc.channelTarget && (actions.deleteChannel(doc.channelTarget), doc.setChannelTarget(null)), disabled: !doc.channelTarget || !!doc.quickMask },
+    'separator' as const,
+    { label: doc.quickMask ? 'Quick Mask Options…' : 'Channel Options…', run: () => channelTarget && actions.openChannelOptions(channelTarget), disabled: !channelTarget },
+  ]
   const pages = [page, <ChannelsPage key="channels" />, <PathsPage key="paths" />]
-  return <Panel id="layers" tabs={['Layers', 'Channels', 'Paths']} pages={pages} grow menu={menu} />
+  return <Panel id="layers" tabs={['Layers', 'Channels', 'Paths']} pages={pages} grow menu={tab === 1 ? channelMenu : menu} />
 }
 
 function SmartFilterRows({ node, depth, open }: { node: LayerNode; depth: number; open: (index: number, enabled: boolean, x: number, y: number) => void }) {

@@ -17,6 +17,7 @@
 
 #include "json.hpp"
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -75,7 +76,14 @@ struct AlphaChannel {
   std::string id;
   std::string name;
   LayerMask mask;
+  std::array<std::uint8_t, 3> color{255, 0, 0};
+  double opacity = 0.5;
+  bool selected_areas = false;
 };
+
+inline bool same_channel_options(const AlphaChannel &a, const AlphaChannel &b) {
+  return a.color == b.color && a.opacity == b.opacity && a.selected_areas == b.selected_areas;
+}
 
 inline const char *const kQuickMaskId = "Q";
 

@@ -364,3 +364,31 @@ TEST(a_transaction_limited_to_one_colour_channel_keeps_the_others) {
   CHECK_EQ(+px[(8 * 32 + 8) * 4 + 2], 255);
   CHECK_EQ(env.commit(doc, 2, Json::array({blur}), {{"channel", "alpha"}}).code(), kInvalid);
 }
+
+TEST(channel_options_set_overlay_colour_and_quick_mask_selected_areas) {
+  Env env;
+  Json snap = env.create(64, 48);
+  Doc d{env, snap["document_id"]};
+  REQUIRE(d.commit({op("channel.create")}).ok());
+  const std::string id = d.snapshot()["channels"][0]["id"];
+  REQUIRE(d.commit({op("channel.options",
+                       {{"channel_id", id}, {"name", "Spot"}, {"color", {0, 0, 255}}, {"opacity", 0.3}, {"selected_areas", true}})})
+              .ok());
+  Json ch = d.snapshot()["channels"][0];
+  CHECK_EQ(ch["name"].get<std::string>(), std::string("Spot"));
+  CHECK_EQ(ch["color"][2].get<int>(), 255);
+  CHECK_NEAR(ch["opacity"].get<double>(), 0.3, 1e-9);
+  CHECK(ch["selected_areas"].get<bool>());
+  CHECK_EQ(count(d.channel(id), 255), static_cast<std::size_t>(64 * 48));
+  REQUIRE(d.undo().ok());
+  CHECK(!d.snapshot()["channels"][0]["selected_areas"].get<bool>());
+  REQUIRE(d.commit({rect_sel("replace", 0, 0, 16, 48)}).ok());
+  REQUIRE(d.commit({op("quickmask.enter", {{"selected_areas", true}})}).ok());
+  CHECK_EQ(count(d.channel("Q"), 0), static_cast<std::size_t>(16 * 48));
+  REQUIRE(d.commit({op("channel.options", {{"channel_id", "Q"}, {"selected_areas", false}})}).ok());
+  CHECK_EQ(count(d.channel("Q"), 255), static_cast<std::size_t>(16 * 48));
+  CHECK_EQ(d.commit({op("channel.options", {{"channel_id", "Q"}, {"name", "X"}})}).code(), kInvalid);
+  REQUIRE(d.commit({op("channel.options", {{"channel_id", "Q"}, {"selected_areas", true}})}).ok());
+  REQUIRE(d.commit({op("quickmask.exit")}).ok());
+  CHECK_EQ(count(d.selection(), 255), static_cast<std::size_t>(16 * 48));
+}

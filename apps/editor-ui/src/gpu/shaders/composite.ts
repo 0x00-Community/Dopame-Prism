@@ -186,7 +186,8 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       if (m.adjKind == 1u) {
         acc = vec4<f32>(nm, nm, nm, 1.0);
       } else {
-        acc = over(acc, vec4<f32>(1.0, 0.0, 0.0, 1.0 - nm), m.opacity, 0u);
+        let tint = select(vec3<f32>(1.0, 0.0, 0.0), m.ovColor.rgb, m.ovOn != 0u);
+        acc = over(acc, vec4<f32>(tint, 1.0 - nm), m.opacity, 0u);
       }
       continue;
     }

@@ -283,6 +283,7 @@ export interface AppState {
     | 'matchColor'
     | 'applyImage'
     | 'calculations'
+    | 'channelOptions'
     | 'hdrToning'
     | 'lensCorrection'
     | 'radialBlur'
@@ -350,6 +351,8 @@ export interface AppState {
   readonly hud: boolean
   readonly rulers: boolean
   readonly showGuides: boolean
+  readonly channelOptionsFor: string | null
+  readonly quickMaskOptions: { readonly color: readonly [number, number, number]; readonly opacity: number; readonly selected_areas: boolean }
   readonly extras: boolean
   readonly showLayerEdges: boolean
   readonly showSelectionEdges: boolean
@@ -496,6 +499,8 @@ class Store {
     hud: false,
     rulers: true,
     showGuides: true,
+    channelOptionsFor: null,
+    quickMaskOptions: { color: [255, 0, 0], opacity: 0.5, selected_areas: false },
     extras: true,
     showLayerEdges: false,
     showSelectionEdges: true,

@@ -515,6 +515,13 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     ch.name = meta.at("name").get<std::string>();
     ch.mask.value = static_cast<std::uint8_t>(meta.at("default").get<int>());
     ch.mask.generation = meta.value("generation", std::uint64_t{0});
+    if (meta.contains("color") && meta["color"].is_array() && meta["color"].size() == 3) {
+      for (std::size_t k = 0; k < 3; ++k) {
+        ch.color[k] = static_cast<std::uint8_t>(std::clamp(meta["color"][k].get<int>(), 0, 255));
+      }
+    }
+    ch.opacity = std::clamp(meta.value("opacity", 0.5), 0.0, 1.0);
+    ch.selected_areas = meta.value("selected_areas", false);
     clock = std::max(clock, ch.mask.generation);
     Mask grid(r.width, r.height);
     load_mask(channel_key(ch.id), grid, ch.mask.value);
