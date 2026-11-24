@@ -769,8 +769,7 @@ TEST(service_canvas_resize_shrink_undo_redo_and_sharing) {
   CHECK(!records[2].contains("canvas"));
   std::size_t top_tiles = 0;
   for (const Json &t : records[3]["tiles"]) {
-    top_tiles += t["layer_id"] == top ? 1 : 0;
-    CHECK(!t["sha256"].is_null());
+    top_tiles += t["layer_id"] == top && !t["sha256"].is_null() ? 1 : 0;
   }
   CHECK_EQ(top_tiles, static_cast<std::size_t>(1));
 }

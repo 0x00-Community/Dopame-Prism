@@ -120,3 +120,51 @@ TEST(warp_identity_keeps_pixels_and_translation_moves_them) {
   short_points.erase(short_points.end() - 2, short_points.end());
   CHECK_EQ(warp(short_points).code(), std::string("INVALID_ARGUMENT"));
 }
+
+TEST(warp_carries_the_mask_and_keeps_pixels_past_the_canvas) {
+  Env env;
+  Json snap = env.create(64, 48, Json::array({0, 0, 0, 0}));
+  const std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  REQUIRE(commit(Json::array({{{"op", "layer.create"}, {"args", {{"name", "Block"}}}}})).ok());
+  const std::string layer = env.snapshot(doc)["nodes"][1]["id"];
+  const Json box = {{"x", 16}, {"y", 12}, {"w", 24}, {"h", 18}};
+  REQUIRE(
+      commit(Json::array(
+                 {{{"op", "fill.apply"}, {"target_id", layer}, {"args", {{"color", {0, 0, 255, 255}}, {"rect", box}}}},
+                  {{"op", "mask.add"}, {"target_id", layer}, {"args", {{"from", "hide_all"}}}},
+                  {{"op", "fill.apply"},
+                   {"target_id", layer},
+                   {"args",
+                    {{"color", {255, 255, 255, 255}},
+                     {"rect", {{"x", 16}, {"y", 12}, {"w", 12}, {"h", 18}}},
+                     {"channel", "mask"}}}}}))
+          .ok());
+  auto warp = [&](Json points, Json area) {
+    return commit(
+        Json::array({{{"op", "layer.warp"}, {"target_id", layer}, {"args", {{"points", points}, {"box", area}}}}}));
+  };
+  auto mask = [&]() {
+    Call c = env.call("mask.read", {{"document_id", doc}, {"layer_id", layer}});
+    return std::vector<std::uint8_t>(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  };
+  REQUIRE(warp(patch_points(16, 12, 24, 18, 7, 0, 0), box).ok());
+  const auto moved = mask();
+  CHECK_EQ(+moved[20 * 64 + 22], 0);
+  CHECK_EQ(+moved[20 * 64 + 23], 255);
+  CHECK_EQ(+moved[20 * 64 + 34], 255);
+  CHECK_EQ(+moved[20 * 64 + 35], 0);
+  REQUIRE(warp(patch_points(23, 12, 24, 18, 30, 0, 0), {{"x", 23}, {"y", 12}, {"w", 24}, {"h", 18}}).ok());
+  const Json node = env.snapshot(doc)["nodes"][1];
+  CHECK(node.contains("outside"));
+  CHECK(node["mask"].contains("outside"));
+  CHECK_EQ(node["content_bounds"]["x"].get<int>(), 53);
+  CHECK_EQ(node["content_bounds"]["w"].get<int>(), 24);
+}

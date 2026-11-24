@@ -55,6 +55,22 @@ Json read_result(const IRect &rect) {
 
 }
 
+OverflowPtr Kernel::ghost_overflow(const Layer &layer) {
+  if (!layer.outside || !layer.mask || !layer.mask->enabled) {
+    return layer.outside;
+  }
+  const LayerMask view = display_view(*layer.mask);
+  if (masked_source_ != layer.outside || masked_grid_ != view.grid || masked_outside_ != layer.mask->outside ||
+      masked_value_ != view.value) {
+    masked_ = masked_overflow(layer.outside, &*layer.mask, pool_);
+    masked_source_ = layer.outside;
+    masked_grid_ = view.grid;
+    masked_outside_ = layer.mask->outside;
+    masked_value_ = view.value;
+  }
+  return masked_;
+}
+
 Reply Kernel::layer_read(const Json &payload) {
   Document &doc = document_for(payload);
   std::string layer_id = get_string(payload, "layer_id");
@@ -118,16 +134,16 @@ Reply Kernel::layer_read(const Json &payload) {
     }
   } else if (channel == "outside" && has_field(payload, "fit")) {
     source = nullptr;
-    if (layer.outside) {
-      if (ghost_source_ != layer.outside || ghost_.width() != doc.state.width || ghost_.height() != doc.state.height) {
-        ghost_ = fit_overflow(*layer.outside, doc.state.width, doc.state.height, pool_);
-        ghost_source_ = layer.outside;
+    if (const OverflowPtr outside = ghost_overflow(layer)) {
+      if (ghost_source_ != outside || ghost_.width() != doc.state.width || ghost_.height() != doc.state.height) {
+        ghost_ = fit_overflow(*outside, doc.state.width, doc.state.height, pool_);
+        ghost_source_ = outside;
       }
       source = &ghost_;
     }
   } else if (channel == "outside") {
     source = nullptr;
-    if (layer.outside) {
+    if (const OverflowPtr outside = ghost_overflow(layer)) {
       const int dx =
           static_cast<int>(get_int_in(payload, "dx", -kMaxCanvas - kMaxOffCanvas, kMaxCanvas + kMaxOffCanvas));
       const int dy =
@@ -135,7 +151,7 @@ Reply Kernel::layer_read(const Json &payload) {
       const IRect whole{0, 0, doc.state.width, doc.state.height};
       const IRect want = intersect({rect.x << level, rect.y << level, rect.w << level, rect.h << level}, whole);
       ghost = Raster(doc.state.width, doc.state.height);
-      const Overflow &o = *layer.outside;
+      const Overflow &o = *outside;
       for (const IRect &s : subtract_rect(overflow_bounds(o), whole)) {
         const IRect moved = intersect({s.x + dx, s.y + dy, s.w, s.h}, want);
         copy_pixels(o.pixels, o.frame.x + dx, o.frame.y + dy, ghost, 0, 0, moved, pool_);

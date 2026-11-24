@@ -138,6 +138,12 @@ struct MaskTileChange {
   const MaskTile *tile = nullptr;
 };
 
+struct MaskPlaneChange {
+  std::string key;
+  const LayerMask *mask = nullptr;
+  std::vector<MaskTileChange> tiles;
+};
+
 struct TileChange {
   std::string layer_id;
   int tx = 0;
@@ -162,7 +168,9 @@ std::string fill_pattern_key(const std::string &id);
 std::string style_pattern_key(const std::string &id);
 std::string outside_key(const std::string &id);
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected);
+std::string mask_outside_key(const std::string &id);
 std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to);
+std::vector<MaskPlaneChange> changed_mask_planes(const DocState &from, const DocState &to);
 Json selection_json(const DocState &state);
 Json channels_json(const DocState &state);
 Json paths_json(const DocState &state);

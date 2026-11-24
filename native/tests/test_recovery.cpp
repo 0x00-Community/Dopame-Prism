@@ -1,6 +1,7 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -841,4 +842,94 @@ TEST(layers_keep_pixels_outside_the_canvas) {
   CHECK_EQ(revealed["width"].get<int>(), 40);
   CHECK(revealed["height"].get<int>() > 32);
   CHECK(!node().contains("outside"));
+}
+
+TEST(layer_masks_keep_values_outside_the_canvas) {
+  Env env;
+  Json snap = env.create(64, 32, Json::array({0, 0, 0, 0}));
+  std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call c = env.commit(doc, rev, std::move(ops));
+    if (c.ok()) {
+      rev = c.result()["revision"];
+    }
+    return c;
+  };
+  auto op = [](const std::string &name, const std::string &target, Json args) {
+    return Json{{"op", name}, {"target_id", target}, {"args", std::move(args)}};
+  };
+  REQUIRE(commit(Json::array({{{"op", "layer.create"}, {"args", {{"name", "Block"}}}}})).ok());
+  const std::string layer = env.snapshot(doc)["nodes"][1]["id"];
+  const Json block{{"x", 40}, {"y", 8}, {"w", 16}, {"h", 16}};
+  REQUIRE(commit(Json::array({op("fill.apply", layer, {{"color", {255, 0, 0, 255}}, {"rect", block}}),
+                              op("mask.add", layer, {{"from", "hide_all"}}),
+                              op("fill.apply", layer,
+                                 {{"color", {255, 255, 255, 255}},
+                                  {"rect", {{"x", 44}, {"y", 8}, {"w", 8}, {"h", 16}}},
+                                  {"channel", "mask"}})}))
+              .ok());
+  auto mask = [&](auto &stack, const std::string &id) {
+    return stack.read("mask.read", {{"document_id", id}, {"layer_id", layer}});
+  };
+  auto read_mask = [&]() {
+    Call c = env.call("mask.read", {{"document_id", doc}, {"layer_id", layer}});
+    return Bytes(c.binary.bytes(), c.binary.bytes() + c.binary.size);
+  };
+  auto node = [&]() { return env.snapshot(doc)["nodes"][1]; };
+  auto move = [&](int dx, int dy) {
+    return commit(Json::array({op("layer.translate", layer, {{"dx", dx}, {"dy", dy}})}));
+  };
+  const Bytes original = read_mask();
+  const auto pixels = env.read_layer(doc, layer);
+  CHECK_EQ(+original[10 * 64 + 48], 255);
+  CHECK_EQ(+original[10 * 64 + 42], 0);
+
+  REQUIRE(move(40, 0).ok());
+  CHECK(node()["mask"].contains("outside"));
+  const Bytes away = read_mask();
+  CHECK(std::all_of(away.begin(), away.end(), [](std::uint8_t v) { return v == 0; }));
+  Call ghost = env.call("layer.read",
+                        {{"document_id", doc}, {"layer_id", layer}, {"channel", "outside"}, {"dx", -40}, {"dy", 0}});
+  REQUIRE(ghost.ok());
+  CHECK_EQ(+ghost.binary.bytes()[(10 * 64 + 48) * 4 + 3], 255);
+  CHECK_EQ(+ghost.binary.bytes()[(10 * 64 + 42) * 4 + 3], 0);
+  REQUIRE(move(-40, 0).ok());
+  CHECK(read_mask() == original);
+  CHECK(env.read_layer(doc, layer) == pixels);
+  CHECK(!node()["mask"].contains("outside"));
+
+  REQUIRE(
+      commit(Json::array({op("layer.transform", layer, {{"matrix", {1, 0, 0, 1, 30, 0}}, {"resample", "nearest"}})}))
+          .ok());
+  CHECK(node()["mask"].contains("outside"));
+  REQUIRE(
+      commit(Json::array({op("layer.transform", layer, {{"matrix", {1, 0, 0, 1, -30, 0}}, {"resample", "nearest"}})}))
+          .ok());
+  CHECK(read_mask() == original);
+  CHECK(env.read_layer(doc, layer) == pixels);
+
+  REQUIRE(move(40, 0).ok());
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  const std::string doc2 = rec.result()["document_id"];
+  CHECK(rec.result()["nodes"][1]["mask"].contains("outside"));
+  Json tx{{"schema_version", "1.0"},
+          {"transaction_id", "back"},
+          {"document_id", doc2},
+          {"expected_revision", rec.result()["revision"]},
+          {"origin", "human"},
+          {"label", "Move"},
+          {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+          {"operations", Json::array({op("layer.translate", layer, {{"dx", -40}, {"dy", 0}})})}};
+  REQUIRE(second.call("edit.commit", {{"document_id", doc2}, {"transaction", tx}}).ok());
+  CHECK(mask(second, doc2) == original);
+
+  REQUIRE(commit(Json::array({op("canvas.resize", "", {{"width", 128}, {"height", 32}, {"anchor", {0, 0}}})})).ok());
+  CHECK(!node()["mask"].contains("outside"));
+  const Bytes wide = read_mask();
+  CHECK_EQ(+wide[10 * 128 + 88], 255);
+  CHECK_EQ(+wide[10 * 128 + 82], 0);
+  CHECK_EQ(+wide[10 * 128 + 92], 0);
 }

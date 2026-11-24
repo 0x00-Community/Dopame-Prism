@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -83,6 +84,25 @@ void shift_anchor(Json &text, std::int64_t dx, std::int64_t dy);
 std::string new_layer_id(OpContext &c);
 std::size_t insert_index(OpContext &c, const Json &args);
 void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_t dy);
+
+struct LayerPlanes {
+  Raster raster;
+  OverflowPtr outside;
+  MaskPtr mask;
+  MaskOverflowPtr mask_outside;
+};
+
+bool pixels_are_source(const Layer &layer);
+bool shift_mask_plane(OpContext &c, Layer &layer, int dx, int dy);
+bool shift_pixel_plane(OpContext &c, Layer &layer, int dx, int dy);
+void transform_mask_plane(OpContext &c, Layer &layer, const Projective &h, bool affine, Resample mode);
+void transform_pixel_plane(OpContext &c, Layer &layer, const Projective &h, bool affine, Resample mode);
+using PlaneEdit = std::function<void(Raster &full, const IRect &frame)>;
+void edit_layer_planes(OpContext &c, Layer &layer, const IRect &reach, const PlaneEdit &edit);
+std::vector<LayerPlanes> capture_planes(const DocState &state);
+void relayout_planes(OpContext &c, const std::vector<LayerPlanes> &before, int dx, int dy, bool keep);
+void resample_outside(OpContext &c, double sx, double sy, Resample mode);
+void rotate_outside(OpContext &c, Rotation r, int width, int height);
 std::vector<CompositeLayer> composite_layers(const DocState &state);
 double finite_coordinate(const Json &value, const char *key);
 

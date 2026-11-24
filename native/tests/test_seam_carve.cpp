@@ -154,3 +154,36 @@ TEST(history_snapshots_restore_an_earlier_state_as_a_step) {
                .code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+TEST(content_aware_scale_keeps_pixels_past_the_canvas_and_refuses_masks) {
+  Env env;
+  Json snap = env.create(64, 32, Json::array({0, 0, 0, 0}));
+  const std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  REQUIRE(env.commit(doc, rev++, Json::array({{{"op", "layer.create"}, {"args", {{"name", "Block"}}}}})).ok());
+  const std::string layer = env.snapshot(doc)["nodes"][1]["id"];
+  REQUIRE(env.commit(doc, rev++,
+                     Json::array(
+                         {{{"op", "fill.apply"},
+                           {"target_id", layer},
+                           {"args",
+                            {{"color", {90, 90, 90, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 40}, {"h", 20}}}}}}}))
+              .ok());
+  auto scale = [&](int x) {
+    return env.commit(doc, rev,
+                      Json::array({{{"op", "layer.content_aware_scale"},
+                                    {"target_id", layer},
+                                    {"args",
+                                     {{"box", {{"x", 0}, {"y", 0}, {"w", 40}, {"h", 20}}},
+                                      {"target", {{"x", x}, {"y", 2}, {"w", 30}, {"h", 20}}}}}}}));
+  };
+  REQUIRE(scale(50).ok());
+  ++rev;
+  const Json node = env.snapshot(doc)["nodes"][1];
+  CHECK_EQ(node["content_bounds"]["x"].get<int>(), 50);
+  CHECK_EQ(node["content_bounds"]["w"].get<int>(), 30);
+  REQUIRE(env.commit(doc, rev++,
+                     Json::array({{{"op", "mask.add"}, {"target_id", layer}, {"args", {{"from", "reveal_all"}}}}}))
+              .ok());
+  CHECK_EQ(scale(0).code(), std::string("INVALID_ARGUMENT"));
+}

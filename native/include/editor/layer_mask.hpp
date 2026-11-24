@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/geometry.hpp"
+#include "editor/plane.hpp"
 #include "editor/selection.hpp"
 #include "editor/tile_store.hpp"
 
@@ -21,6 +22,7 @@ struct LayerMask {
       : grid(std::move(g)), value(v), enabled(e), generation(gen) {}
 
   MaskPtr grid;
+  OffCanvasPtr<Mask> outside;
   std::uint8_t value = 255;
   bool enabled = true;
   std::uint64_t generation = 0;

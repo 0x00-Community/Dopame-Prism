@@ -126,6 +126,7 @@ add_library(editor_document STATIC
   src/document/ops/color_ops.cpp
   src/document/ops/geometry_ops.cpp
   src/document/ops/layer_merge_ops.cpp
+  src/document/ops/layer_geometry.cpp
   src/document/ops/layer_ops.cpp
   src/document/ops/layer_tree_ops.cpp
   src/document/ops/mask_ops.cpp

@@ -113,26 +113,6 @@ void install_rasters(OpContext &c, std::vector<Raster> rasters, std::vector<Mask
   }
 }
 
-std::vector<Raster> snapshot_rasters(const DocState &state) {
-  std::vector<Raster> out;
-  out.reserve(state.layers.size());
-  for (const Layer &l : state.layers) {
-    out.push_back(l.raster);
-  }
-  return out;
-}
-
-void relayout_all(OpContext &c, const std::vector<Raster> &old, int dx, int dy, bool keep) {
-  for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
-    Layer &l = c.state.layers[i];
-    if (!keep || l.fill_layer) {
-      l.outside = nullptr;
-      continue;
-    }
-    l.outside = relayout(old[i], l.outside, l.raster, dx, dy, c.pool);
-  }
-}
-
 template <typename Remap> void remap_channels(OpContext &c, const SelectionPtr &selection, Remap remap) {
   for (AlphaChannel &ch : c.state.channels) {
     ch.mask.grid = remap(*ch.mask.grid, ch.mask.value);
@@ -154,9 +134,9 @@ void resize_canvas_to(OpContext &c, int width, int height, int dx, int dy, const
     }
   }
   const SelectionPtr selection = c.state.selection;
-  const std::vector<Raster> old = snapshot_rasters(c.state);
+  const std::vector<LayerPlanes> old = capture_planes(c.state);
   install_rasters(c, std::move(out), std::move(masks), width, height);
-  relayout_all(c, old, dx, dy, true);
+  relayout_planes(c, old, dx, dy, true);
   shift_anchors(c, dx, dy);
   {
     Projective t;
@@ -283,9 +263,9 @@ void op_canvas_crop(OpContext &c, const Json &args) {
     }
   }
   const SelectionPtr selection = c.state.selection;
-  const std::vector<Raster> old = snapshot_rasters(c.state);
+  const std::vector<LayerPlanes> old = capture_planes(c.state);
   install_rasters(c, std::move(out), std::move(masks), width, height);
-  relayout_all(c, old, dx, dy, !get_bool_or(args, "delete_cropped", true));
+  relayout_planes(c, old, dx, dy, !get_bool_or(args, "delete_cropped", true));
   shift_anchors(c, dx, dy);
   {
     Projective t;
@@ -331,11 +311,7 @@ void op_image_resize(OpContext &c, const Json &args) {
   }
   const SelectionPtr selection = c.state.selection;
   install_rasters(c, std::move(out), std::move(masks), width, height);
-  for (Layer &l : c.state.layers) {
-    if (l.outside) {
-      l.outside = l.fill_layer ? nullptr : resample_overflow(*l.outside, sx, sy, mode, c.pool);
-    }
-  }
+  resample_outside(c, sx, sy, mode);
   remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
     return resample_mask(grid, value, width, height, mode, c.pool);
   });
@@ -390,14 +366,13 @@ void op_image_rotate_arbitrary(OpContext &c, const Json &args) {
   out.reserve(c.state.layers.size());
   std::vector<MaskPtr> masks(c.state.layers.size());
   std::vector<OverflowPtr> outside(c.state.layers.size());
+  std::vector<MaskOverflowPtr> mask_outside(c.state.layers.size());
+  const Projective turn = from_affine(m);
   for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
     const Layer &l = c.state.layers[i];
     Raster r = l.raster;
-    outside[i] = l.outside;
-    if (!l.outside ||
-        !transform_with_overflow(r, outside[i], from_affine(m), true, Resample::Bicubic, c.pool, width, height)) {
-      r = transform_raster(l.raster, m, Resample::Bicubic, c.pool, width, height);
-    }
+    outside[i] = pixels_are_source(l) ? l.outside : nullptr;
+    transform_plane(RasterPlane{}, r, outside[i], turn, true, Resample::Bicubic, c.pool, width, height);
     if (i == 0 && has_fill && !l.group) {
       const IRect canvas{0, 0, width, height};
       const std::size_t stride = static_cast<std::size_t>(width) * 4;
@@ -421,13 +396,21 @@ void op_image_rotate_arbitrary(OpContext &c, const Json &args) {
     }
     out.push_back(std::move(r));
     if (l.mask) {
-      masks[i] = transform_mask(*l.mask->grid, l.mask->value, m, Resample::Bicubic, c.pool);
+      Mask grid = *l.mask->grid;
+      mask_outside[i] = l.mask->outside;
+      transform_plane(MaskPlane{l.mask->value}, grid, mask_outside[i], turn, true, Resample::Bicubic, c.pool, width,
+                      height);
+      masks[i] = std::make_shared<const Mask>(std::move(grid));
     }
   }
   const SelectionPtr selection = c.state.selection;
   install_rasters(c, std::move(out), std::move(masks), width, height);
   for (std::size_t i = 0; i < c.state.layers.size(); ++i) {
-    c.state.layers[i].outside = c.state.layers[i].fill_layer ? nullptr : outside[i];
+    Layer &l = c.state.layers[i];
+    l.outside = pixels_are_source(l) ? outside[i] : nullptr;
+    if (l.mask) {
+      l.mask->outside = mask_outside[i];
+    }
   }
   remap_channels(c, selection, [&](const Mask &grid, std::uint8_t value) {
     return transform_mask(grid, value, m, Resample::Bicubic, c.pool);
@@ -472,24 +455,7 @@ void op_image_rotate(OpContext &c, const Json &args) {
   }
   const SelectionPtr selection = c.state.selection;
   install_rasters(c, std::move(out), std::move(masks), width, height);
-  for (Layer &l : c.state.layers) {
-    if (!l.outside) {
-      continue;
-    }
-    if (l.fill_layer) {
-      l.outside = nullptr;
-      continue;
-    }
-    double ax = 0, ay = 0, bx = 0, by = 0;
-    rotate_point(r, w, h, l.outside->frame.x, l.outside->frame.y, ax, ay);
-    rotate_point(r, w, h, l.outside->frame.right(), l.outside->frame.bottom(), bx, by);
-    auto turned = std::make_shared<Overflow>();
-    turned->frame = {static_cast<int>(std::lround(std::min(ax, bx))), static_cast<int>(std::lround(std::min(ay, by))),
-                     static_cast<int>(std::lround(std::fabs(bx - ax))),
-                     static_cast<int>(std::lround(std::fabs(by - ay)))};
-    turned->pixels = rotate_raster(l.outside->pixels, r, c.pool);
-    l.outside = std::move(turned);
-  }
+  rotate_outside(c, r, w, h);
   remap_channels(c, selection,
                  [&](const Mask &grid, std::uint8_t value) { return rotate_mask(grid, value, r, c.pool); });
   map_paths(c, [&](double x, double y, double &ox, double &oy) { rotate_point(r, w, h, x, y, ox, oy); });
@@ -651,24 +617,9 @@ void transform_projective(OpContext &c, std::size_t idx, const Json &args) {
     fail(StatusCode::Unsupported, "Distort and Perspective transform whole layers; deselect first");
   }
   Layer &layer = c.state.layers[idx];
-  bool mask_changed = false;
-  if (layer.mask) {
-    IRect old_stored = stored_bounds(*layer.mask->grid);
-    layer.mask->grid = transform_mask_projective(*layer.mask->grid, layer.mask->value, h, mode, c.pool);
-    add_mask_rect(c, layer.id, unite(old_stored, stored_bounds(*layer.mask->grid)));
-    mask_changed = true;
-  }
-  IRect before = layer.raster.bounds();
-  if (content_bounds(layer.raster, layer.outside).empty()) {
-    if (!mask_changed) {
-      add_rect(c, layer.id, {});
-    }
-    return;
-  }
-  if (!transform_with_overflow(layer.raster, layer.outside, h, false, mode, c.pool)) {
-    layer.raster = transform_raster_projective(layer.raster, h, mode, c.pool);
-  }
-  add_rect(c, layer.id, unite(before, layer.raster.bounds()));
+  transform_mask_plane(c, layer, h, false, mode);
+  transform_pixel_plane(c, layer, h, false, mode);
+  add_rect(c, layer.id, {});
 }
 
 void op_layer_content_aware_scale(OpContext &c, const Json &op, const Json &args) {
@@ -688,23 +639,29 @@ void op_layer_content_aware_scale(OpContext &c, const Json &op, const Json &args
   if (static_cast<std::int64_t>(tw) * th > static_cast<std::int64_t>(kMaxCanvas) * 4096) {
     fail(StatusCode::OutOfBudget, "target is too large");
   }
-  Layer &layer = c.state.layers[idx];
-  RgbaImage src;
-  src.w = box.w;
-  src.h = box.h;
-  src.px.resize(static_cast<std::size_t>(box.w) * box.h * 4);
-  read_pixels(layer.raster, box, src.px.data(), static_cast<std::size_t>(box.w) * 4, c.pool);
-  const RgbaImage out = seam_carve(src, tw, th);
-  const IRect before = layer.raster.bounds();
-  std::vector<std::uint8_t> clear(src.px.size(), 0);
-  write_pixels(layer.raster, box.x, box.y, clear.data(), box.w, box.h, static_cast<std::size_t>(box.w) * 4, c.pool);
-  const IRect dst = intersect({tx, ty, tw, th}, canvas);
-  if (!dst.empty()) {
-    const std::uint8_t *start =
-        out.px.data() + (static_cast<std::size_t>(dst.y - ty) * out.w + static_cast<std::size_t>(dst.x - tx)) * 4;
-    write_pixels(layer.raster, dst.x, dst.y, start, dst.w, dst.h, static_cast<std::size_t>(out.w) * 4, c.pool);
+  if (c.state.layers[idx].mask) {
+    fail(StatusCode::InvalidArgument,
+         "content-aware scale cannot keep a layer mask aligned; apply or delete the mask first");
   }
-  add_rect(c, layer.id, unite(before, unite(box, dst)));
+  const IRect reach{tx, ty, tw, th};
+  edit_layer_planes(c, c.state.layers[idx], reach, [&](Raster &full, const IRect &frame) {
+    RgbaImage src;
+    src.w = box.w;
+    src.h = box.h;
+    src.px.resize(static_cast<std::size_t>(box.w) * box.h * 4);
+    const IRect local{box.x - frame.x, box.y - frame.y, box.w, box.h};
+    read_pixels(full, local, src.px.data(), static_cast<std::size_t>(box.w) * 4, c.pool);
+    const RgbaImage out = seam_carve(src, tw, th);
+    std::vector<std::uint8_t> clear(src.px.size(), 0);
+    write_pixels(full, local.x, local.y, clear.data(), box.w, box.h, static_cast<std::size_t>(box.w) * 4, c.pool);
+    const IRect dst = intersect({tx - frame.x, ty - frame.y, tw, th}, {0, 0, full.width(), full.height()});
+    if (!dst.empty()) {
+      const std::uint8_t *start = out.px.data() + (static_cast<std::size_t>(dst.y - (ty - frame.y)) * out.w +
+                                                   static_cast<std::size_t>(dst.x - (tx - frame.x))) *
+                                                      4;
+      write_pixels(full, dst.x, dst.y, start, dst.w, dst.h, static_cast<std::size_t>(out.w) * 4, c.pool);
+    }
+  });
 }
 
 void op_layer_warp(OpContext &c, const Json &op, const Json &args) {
@@ -724,10 +681,24 @@ void op_layer_warp(OpContext &c, const Json &op, const Json &args) {
     patch.points[k] = points[k].get<double>();
   }
   const IRect box = parse_rect(require_field(args, "box"), canvas_of(c.state), "box");
-  Layer &layer = c.state.layers[idx];
-  const IRect before = layer.raster.bounds();
-  layer.raster = warp_raster(layer.raster, patch, box, c.pool);
-  add_rect(c, layer.id, unite(before, layer.raster.bounds()));
+  double x0 = box.x, y0 = box.y, x1 = box.right(), y1 = box.bottom();
+  for (std::size_t k = 0; k < 32; k += 2) {
+    x0 = std::min(x0, patch.points[k]);
+    x1 = std::max(x1, patch.points[k]);
+    y0 = std::min(y0, patch.points[k + 1]);
+    y1 = std::max(y1, patch.points[k + 1]);
+  }
+  const IRect reach{static_cast<int>(std::floor(x0)) - 1, static_cast<int>(std::floor(y0)) - 1,
+                    static_cast<int>(std::ceil(x1) - std::floor(x0)) + 2,
+                    static_cast<int>(std::ceil(y1) - std::floor(y0)) + 2};
+  edit_layer_planes(c, c.state.layers[idx], reach, [&](Raster &full, const IRect &frame) {
+    WarpPatch local = patch;
+    for (std::size_t k = 0; k < 32; k += 2) {
+      local.points[k] -= frame.x;
+      local.points[k + 1] -= frame.y;
+    }
+    full = warp_raster(full, local, {box.x - frame.x, box.y - frame.y, box.w, box.h}, c.pool);
+  });
 }
 
 void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
@@ -756,26 +727,9 @@ void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
     return;
   }
   Layer &layer = c.state.layers[idx];
-  bool mask_changed = false;
-  if (layer.mask) {
-    IRect old_stored = stored_bounds(*layer.mask->grid);
-    if (!old_stored.empty()) {
-      layer.mask->grid = transform_mask(*layer.mask->grid, layer.mask->value, m, mode, c.pool);
-      add_mask_rect(c, layer.id, unite(old_stored, stored_bounds(*layer.mask->grid)));
-      mask_changed = true;
-    }
-  }
-  IRect before = layer.raster.bounds();
-  if (content_bounds(layer.raster, layer.outside).empty()) {
-    if (!mask_changed) {
-      add_rect(c, layer.id, {});
-    }
-    return;
-  }
-  if (!transform_with_overflow(layer.raster, layer.outside, from_affine(m), true, mode, c.pool)) {
-    layer.raster = transform_raster(layer.raster, m, mode, c.pool);
-  }
-  add_rect(c, layer.id, unite(before, layer.raster.bounds()));
+  transform_mask_plane(c, layer, from_affine(m), true, mode);
+  transform_pixel_plane(c, layer, from_affine(m), true, mode);
+  add_rect(c, layer.id, {});
 }
 
 void op_image_place(OpContext &c, const Json &args) {

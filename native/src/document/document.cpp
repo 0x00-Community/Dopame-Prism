@@ -312,136 +312,98 @@ std::string style_pattern_key(const std::string &id) { return id + "~spat"; }
 
 std::string outside_key(const std::string &id) { return id + "~out"; }
 
+std::string mask_outside_key(const std::string &id) { return id + "~mout"; }
+
+namespace {
+
+template <class Grid, class Emit> void grid_delta(const Grid *before, const Grid &after, Emit &&emit) {
+  if (before == &after) {
+    return;
+  }
+  const bool same = before && before->width() == after.width() && before->height() == after.height();
+  for (int ty = 0; ty < after.tiles_y(); ++ty) {
+    for (int tx = 0; tx < after.tiles_x(); ++tx) {
+      const bool was = before && tx < before->tiles_x() && ty < before->tiles_y() && before->tile(tx, ty);
+      if (same ? before->tile_ptr(tx, ty) != after.tile_ptr(tx, ty) : after.tile(tx, ty) || was) {
+        emit(tx, ty, after.tile(tx, ty));
+      }
+    }
+  }
+}
+
+const Layer *previous_layer(const DocState &from, const std::string &id) {
+  const int prev = find_layer(from, id);
+  return prev >= 0 ? &from.layers[static_cast<std::size_t>(prev)] : nullptr;
+}
+
+template <class T, class F> const T *field_of(const Layer *layer, F &&get) { return layer ? get(*layer) : nullptr; }
+
+std::vector<MaskTileChange> mask_delta(const Mask *before, const Mask &after) {
+  std::vector<MaskTileChange> out;
+  grid_delta(before, after, [&](int tx, int ty, const MaskTile *tile) { out.push_back({tx, ty, tile}); });
+  return out;
+}
+
+}
+
 std::vector<TileChange> changed_tiles(const DocState &from, const DocState &to, const Affected &affected) {
   std::vector<TileChange> out;
+  auto side = [&](const std::string &key, const Raster *before, const Raster *after) {
+    if (after) {
+      grid_delta(before, *after, [&](int tx, int ty, const Tile *tile) { out.push_back({key, tx, ty, tile}); });
+    }
+  };
   for (const Layer &l : to.layers) {
-    if (!l.fill_layer || !l.fill_layer->pattern) {
-      continue;
-    }
-    const int prev = find_layer(from, l.id);
-    const Layer *old = prev >= 0 ? &from.layers[static_cast<std::size_t>(prev)] : nullptr;
-    if (old && old->fill_layer && old->fill_layer->pattern == l.fill_layer->pattern) {
-      continue;
-    }
-    const Raster &p = *l.fill_layer->pattern;
-    for (int ty = 0; ty < p.tiles_y(); ++ty) {
-      for (int tx = 0; tx < p.tiles_x(); ++tx) {
-        if (p.tile(tx, ty)) {
-          out.push_back({fill_pattern_key(l.id), tx, ty, p.tile(tx, ty)});
-        }
-      }
-    }
-  }
-  for (const Layer &l : to.layers) {
-    if (!l.style || !l.style->pattern_overlay.pattern) {
-      continue;
-    }
-    const int prev = find_layer(from, l.id);
-    const Layer *old = prev >= 0 ? &from.layers[static_cast<std::size_t>(prev)] : nullptr;
-    if (old && old->style && old->style->pattern_overlay.pattern == l.style->pattern_overlay.pattern) {
-      continue;
-    }
-    const Raster &p = *l.style->pattern_overlay.pattern;
-    for (int ty = 0; ty < p.tiles_y(); ++ty) {
-      for (int tx = 0; tx < p.tiles_x(); ++tx) {
-        if (p.tile(tx, ty)) {
-          out.push_back({style_pattern_key(l.id), tx, ty, p.tile(tx, ty)});
-        }
-      }
-    }
-  }
-  for (const Layer &l : to.layers) {
-    const int prev = find_layer(from, l.id);
-    const Overflow *was = prev >= 0 ? from.layers[static_cast<std::size_t>(prev)].outside.get() : nullptr;
-    if (!l.outside || l.outside.get() == was) {
-      continue;
-    }
-    const Raster &p = l.outside->pixels;
-    for (int ty = 0; ty < p.tiles_y(); ++ty) {
-      for (int tx = 0; tx < p.tiles_x(); ++tx) {
-        if (p.tile(tx, ty) || was) {
-          out.push_back({outside_key(l.id), tx, ty, p.tile(tx, ty)});
-        }
-      }
-    }
-  }
-  for (const Layer &l : to.layers) {
-    if (!l.smart) {
-      continue;
-    }
-    const int prev = find_layer(from, l.id);
-    const SmartObject *old = prev >= 0 ? from.layers[static_cast<std::size_t>(prev)].smart.get() : nullptr;
-    if (old && old->source.width() == l.smart->source.width() && old->source.height() == l.smart->source.height()) {
-      bool same = true;
-      for (int ty = 0; ty < l.smart->source.tiles_y() && same; ++ty) {
-        for (int tx = 0; tx < l.smart->source.tiles_x() && same; ++tx) {
-          same = l.smart->source.shares_tile(old->source, tx, ty);
-        }
-      }
-      if (same) {
-        continue;
-      }
-    }
-    const std::string key = smart_source_key(l.id);
-    for (int ty = 0; ty < l.smart->source.tiles_y(); ++ty) {
-      for (int tx = 0; tx < l.smart->source.tiles_x(); ++tx) {
-        if (l.smart->source.tile(tx, ty)) {
-          out.push_back({key, tx, ty, l.smart->source.tile(tx, ty)});
-        }
-      }
-    }
-  }
-  for (const Layer &l : to.layers) {
-    bool created = contains(affected.created, l.id);
-    int prev = created ? -1 : find_layer(from, l.id);
-    if (!created) {
-      bool pixels = false;
-      for (const auto &r : affected.rects) {
-        if (r.first == l.id) {
-          pixels = true;
-          break;
-        }
-      }
-      if (!pixels || prev < 0) {
-        continue;
-      }
-    }
-    const Raster &raster = l.raster;
-    if (!created) {
-      const Raster &old = from.layers[static_cast<std::size_t>(prev)].raster;
-      created = old.width() != raster.width() || old.height() != raster.height();
-    }
-    for (int ty = 0; ty < raster.tiles_y(); ++ty) {
-      for (int tx = 0; tx < raster.tiles_x(); ++tx) {
-        if (created) {
-          if (raster.tile(tx, ty)) {
-            out.push_back({l.id, tx, ty, raster.tile(tx, ty)});
-          }
-        } else if (!raster.shares_tile(from.layers[static_cast<std::size_t>(prev)].raster, tx, ty)) {
-          out.push_back({l.id, tx, ty, raster.tile(tx, ty)});
-        }
-      }
+    const Layer *old = previous_layer(from, l.id);
+    auto fill = [](const Layer &x) { return x.fill_layer ? x.fill_layer->pattern.get() : nullptr; };
+    auto style = [](const Layer &x) { return x.style ? x.style->pattern_overlay.pattern.get() : nullptr; };
+    auto outside = [](const Layer &x) { return x.outside ? &x.outside->pixels : nullptr; };
+    auto smart = [](const Layer &x) { return x.smart ? &x.smart->source : nullptr; };
+    side(fill_pattern_key(l.id), field_of<Raster>(old, fill), fill(l));
+    side(style_pattern_key(l.id), field_of<Raster>(old, style), style(l));
+    side(outside_key(l.id), field_of<Raster>(old, outside), outside(l));
+    side(smart_source_key(l.id), field_of<Raster>(old, smart), smart(l));
+    const bool created = contains(affected.created, l.id);
+    const bool pixels =
+        std::any_of(affected.rects.begin(), affected.rects.end(), [&](const auto &r) { return r.first == l.id; });
+    if (created || (pixels && old)) {
+      side(l.id, created ? nullptr : &old->raster, &l.raster);
     }
   }
   return out;
 }
 
 std::vector<MaskTileChange> changed_mask_tiles(const DocState &from, const DocState &to) {
-  std::vector<MaskTileChange> out;
-  const Mask *after = to.selection.get();
-  if (!after) {
-    return out;
+  if (!to.selection) {
+    return {};
   }
-  const Mask *before = from.selection.get();
-  if (before && (before->width() != after->width() || before->height() != after->height())) {
-    before = nullptr;
-  }
-  for (int ty = 0; ty < after->tiles_y(); ++ty) {
-    for (int tx = 0; tx < after->tiles_x(); ++tx) {
-      if (before ? before->tile_ptr(tx, ty) != after->tile_ptr(tx, ty) : after->tile(tx, ty) != nullptr) {
-        out.push_back({tx, ty, after->tile(tx, ty)});
-      }
+  return mask_delta(from.selection.get(), *to.selection);
+}
+
+std::vector<MaskPlaneChange> changed_mask_planes(const DocState &from, const DocState &to) {
+  std::vector<MaskPlaneChange> out;
+  auto consider = [&](const std::string &key, const LayerMask *before, const LayerMask *after) {
+    if (!same_layer_mask(before, after)) {
+      out.push_back(
+          {key, after,
+           after ? mask_delta(before ? before->grid.get() : nullptr, *after->grid) : std::vector<MaskTileChange>{}});
     }
+    const OffCanvas<Mask> *was = before ? before->outside.get() : nullptr;
+    const OffCanvas<Mask> *now = after ? after->outside.get() : nullptr;
+    if (was == now) {
+      return;
+    }
+    const std::string mout = mask_outside_key(key);
+    out.push_back({mout, now ? after : nullptr,
+                   now ? mask_delta(was ? &was->pixels : nullptr, now->pixels) : std::vector<MaskTileChange>{}});
+  };
+  for (const Layer &l : to.layers) {
+    const Layer *old = previous_layer(from, l.id);
+    consider(l.id, old && old->mask ? &*old->mask : nullptr, l.mask ? &*l.mask : nullptr);
+  }
+  for (const AlphaChannel &ch : to.channels) {
+    const int prev = find_channel(from, ch.id);
+    consider(channel_key(ch.id), prev >= 0 ? &from.channels[static_cast<std::size_t>(prev)].mask : nullptr, &ch.mask);
   }
   return out;
 }
@@ -529,6 +491,9 @@ Json layer_json(const DocState &state, std::size_t i) {
     out["mask"] = Json{{"enabled", mask->enabled},       {"default", mask->value},
                        {"generation", mask->generation}, {"stored", rect_json(stored_bounds(*mask->grid))},
                        {"density", mask->density},       {"feather", mask->feather}};
+    if (mask->outside) {
+      out["mask"]["outside"] = rect_json(mask->outside->frame);
+    }
   }
   return out;
 }

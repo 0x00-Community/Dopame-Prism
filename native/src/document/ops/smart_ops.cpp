@@ -152,6 +152,7 @@ void render_smart_layer(OpContext &c, std::size_t idx, std::shared_ptr<SmartObje
   Layer &layer = c.state.layers[idx];
   const IRect before = layer.raster.bounds();
   layer.raster = render_smart(*next, c.state.width, c.state.height, c.pool);
+  layer.outside = nullptr;
   for (const SmartFilter &f : next->filters) {
     if (f.enabled) {
       apply_filter(layer.raster, parse_filter(f.args, canvas_of(c.state), nullptr), c.pool, nullptr);
@@ -195,22 +196,7 @@ bool transform_smart(OpContext &c, std::size_t idx, const Json &args) {
     return false;
   }
   const Projective h = parse_any_matrix(args);
-  if (layer.mask) {
-    const IRect old_stored = stored_bounds(*layer.mask->grid);
-    if (is_affine(h)) {
-      Affine a;
-      a.a = h.m[0];
-      a.c = h.m[1];
-      a.e = h.m[2];
-      a.b = h.m[3];
-      a.d = h.m[4];
-      a.f = h.m[5];
-      layer.mask->grid = transform_mask(*layer.mask->grid, layer.mask->value, a, Resample::Bicubic, c.pool);
-    } else {
-      layer.mask->grid = transform_mask_projective(*layer.mask->grid, layer.mask->value, h, Resample::Bicubic, c.pool);
-    }
-    add_mask_rect(c, layer.id, unite(old_stored, stored_bounds(*layer.mask->grid)));
-  }
+  transform_mask_plane(c, layer, h, is_affine(h), Resample::Bicubic);
   set_smart(c, idx, compose(h, layer.smart->matrix));
   return true;
 }

@@ -280,62 +280,33 @@ void translate_layer(OpContext &c, std::size_t idx, std::int64_t dx, std::int64_
                                 c.state.width + kMaxOffCanvas);
   dy = std::clamp<std::int64_t>(dy, -static_cast<std::int64_t>(c.state.height) - kMaxOffCanvas,
                                 c.state.height + kMaxOffCanvas);
-  if (dx == 0 && dy == 0) {
+  const int x = static_cast<int>(dx);
+  const int y = static_cast<int>(dy);
+  if (x == 0 && y == 0) {
     add_rect(c, layer.id, {});
     return;
   }
   if (layer.text) {
     shift_anchor(*layer.text, dx, dy);
   }
+  const bool mask_moved = shift_mask_plane(c, layer, x, y);
   if (layer.smart) {
     Projective t;
     t.m[2] = static_cast<double>(dx);
     t.m[5] = static_cast<double>(dy);
-    if (layer.mask) {
-      const IRect stored = stored_bounds(*layer.mask->grid);
-      if (!stored.empty()) {
-        layer.mask->grid = shift_mask(*layer.mask->grid, layer.mask->value, c.state.width, c.state.height,
-                                      static_cast<int>(dx), static_cast<int>(dy), c.pool);
-        add_mask_rect(c, layer.id,
-                      unite(stored, intersect({stored.x + static_cast<int>(dx), stored.y + static_cast<int>(dy),
-                                               stored.w, stored.h},
-                                              canvas_of(c.state))));
-      }
-    }
     set_smart(c, idx, compose(t, layer.smart->matrix));
     return;
   }
   if (layer.shape) {
-    layer.shape->x += static_cast<double>(dx);
-    layer.shape->y += static_cast<double>(dy);
-    ++layer.shape_version;
-  }
-  bool moved_mask = false;
-  if (layer.mask) {
-    const Mask &grid = *layer.mask->grid;
-    IRect stored = stored_bounds(grid);
-    if (!stored.empty()) {
-      layer.mask->grid = shift_mask(grid, layer.mask->value, c.state.width, c.state.height, static_cast<int>(dx),
-                                    static_cast<int>(dy), c.pool);
-      IRect shifted = intersect({stored.x + static_cast<int>(dx), stored.y + static_cast<int>(dy), stored.w, stored.h},
-                                canvas_of(c.state));
-      add_mask_rect(c, layer.id, unite(stored, shifted));
-      moved_mask = true;
-    }
-  }
-  IRect before = layer.raster.bounds();
-  if (content_bounds(layer.raster, layer.outside).empty() || layer.fill_layer) {
-    if (!moved_mask) {
-      add_rect(c, layer.id, {});
-    }
+    ShapeSpec moved = *layer.shape;
+    moved.x += static_cast<double>(dx);
+    moved.y += static_cast<double>(dy);
+    set_shape(c, idx, moved);
     return;
   }
-  const Raster old = layer.raster;
-  const bool far = std::llabs(dx) >= c.state.width || std::llabs(dy) >= c.state.height;
-  layer.raster = far ? Raster(c.state.width, c.state.height)
-                     : translate_raster(old, static_cast<int>(dx), static_cast<int>(dy), c.pool);
-  layer.outside = relayout(old, layer.outside, layer.raster, static_cast<int>(dx), static_cast<int>(dy), c.pool);
-  add_rect(c, layer.id, unite(before, layer.raster.bounds()));
+  if (!shift_pixel_plane(c, layer, x, y) && !mask_moved) {
+    add_rect(c, layer.id, {});
+  }
 }
 
 std::vector<CompositeLayer> composite_layers(const DocState &state) { return composite_program(state); }

@@ -83,48 +83,9 @@ Json Kernel::selection_record(const DocState &from, const DocState &to) {
 }
 
 Json Kernel::mask_records(const DocState &from, const DocState &to) {
-  struct Pending {
-    std::string layer_id;
-    const LayerMask *mask = nullptr;
-    std::vector<MaskTileChange> tiles;
-  };
-  std::vector<Pending> pending;
-  auto consider = [&](const std::string &key, const LayerMask *before, const LayerMask *after) {
-    if (same_layer_mask(before, after)) {
-      return;
-    }
-    Pending p;
-    p.layer_id = key;
-    p.mask = after;
-    if (after) {
-      const Mask &grid = *after->grid;
-      const Mask *old = before ? before->grid.get() : nullptr;
-      if (old && (old->width() != grid.width() || old->height() != grid.height())) {
-        old = nullptr;
-      }
-      for (int ty = 0; ty < grid.tiles_y(); ++ty) {
-        for (int tx = 0; tx < grid.tiles_x(); ++tx) {
-          if (old ? old->tile_ptr(tx, ty) != grid.tile_ptr(tx, ty) : grid.tile(tx, ty) != nullptr) {
-            p.tiles.push_back({tx, ty, grid.tile(tx, ty)});
-          }
-        }
-      }
-    }
-    pending.push_back(std::move(p));
-  };
-  for (const Layer &l : to.layers) {
-    int prev = find_layer(from, l.id);
-    const LayerMask *before = prev >= 0 && from.layers[static_cast<std::size_t>(prev)].mask
-                                  ? &*from.layers[static_cast<std::size_t>(prev)].mask
-                                  : nullptr;
-    consider(l.id, before, l.mask ? &*l.mask : nullptr);
-  }
-  for (const AlphaChannel &ch : to.channels) {
-    int prev = find_channel(from, ch.id);
-    consider(channel_key(ch.id), prev >= 0 ? &from.channels[static_cast<std::size_t>(prev)].mask : nullptr, &ch.mask);
-  }
+  const std::vector<MaskPlaneChange> pending = changed_mask_planes(from, to);
   std::vector<const MaskTile *> unique;
-  for (const Pending &p : pending) {
+  for (const MaskPlaneChange &p : pending) {
     for (const MaskTileChange &c : p.tiles) {
       if (c.tile && !c.tile->digest_valid) {
         unique.push_back(c.tile);
@@ -139,9 +100,9 @@ Json Kernel::mask_records(const DocState &from, const DocState &to) {
     tile->digest_valid = true;
   });
   Json out = Json::array();
-  for (const Pending &p : pending) {
+  for (const MaskPlaneChange &p : pending) {
     if (!p.mask) {
-      out.push_back(Json{{"layer_id", p.layer_id}, {"mask", nullptr}});
+      out.push_back(Json{{"layer_id", p.key}, {"mask", nullptr}});
       continue;
     }
     Json tiles = Json::array();
@@ -150,7 +111,7 @@ Json Kernel::mask_records(const DocState &from, const DocState &to) {
       entry["sha256"] = c.tile ? Json(to_hex(c.tile->digest)) : Json(nullptr);
       tiles.push_back(std::move(entry));
     }
-    out.push_back(Json{{"layer_id", p.layer_id},
+    out.push_back(Json{{"layer_id", p.key},
                        {"enabled", p.mask->enabled},
                        {"default", p.mask->value},
                        {"generation", p.mask->generation},
@@ -194,48 +155,10 @@ std::vector<PackBlob> Kernel::collect_blobs(const DocState &from, const DocState
       }
     }
   }
-  for (const Layer &l : to.layers) {
-    if (!l.mask) {
-      continue;
-    }
-    int prev = find_layer(from, l.id);
-    const LayerMask *before = prev >= 0 && from.layers[static_cast<std::size_t>(prev)].mask
-                                  ? &*from.layers[static_cast<std::size_t>(prev)].mask
-                                  : nullptr;
-    if (same_layer_mask(before, &*l.mask)) {
-      continue;
-    }
-    const Mask &grid = *l.mask->grid;
-    const Mask *old = before ? before->grid.get() : nullptr;
-    if (old && (old->width() != grid.width() || old->height() != grid.height())) {
-      old = nullptr;
-    }
-    for (int ty = 0; ty < grid.tiles_y(); ++ty) {
-      for (int tx = 0; tx < grid.tiles_x(); ++tx) {
-        const MaskTile *t = grid.tile(tx, ty);
-        if (t && t->digest_valid && (!old || old->tile_ptr(tx, ty) != grid.tile_ptr(tx, ty))) {
-          add(PackKind::MaskTile, t->digest, t->px, kMaskTilePixels);
-        }
-      }
-    }
-  }
-  for (const AlphaChannel &ch : to.channels) {
-    const int prev = find_channel(from, ch.id);
-    const LayerMask *before = prev >= 0 ? &from.channels[static_cast<std::size_t>(prev)].mask : nullptr;
-    if (same_layer_mask(before, &ch.mask)) {
-      continue;
-    }
-    const Mask &grid = *ch.mask.grid;
-    const Mask *old = before ? before->grid.get() : nullptr;
-    if (old && (old->width() != grid.width() || old->height() != grid.height())) {
-      old = nullptr;
-    }
-    for (int ty = 0; ty < grid.tiles_y(); ++ty) {
-      for (int tx = 0; tx < grid.tiles_x(); ++tx) {
-        const MaskTile *t = grid.tile(tx, ty);
-        if (t && t->digest_valid && (!old || old->tile_ptr(tx, ty) != grid.tile_ptr(tx, ty))) {
-          add(PackKind::MaskTile, t->digest, t->px, kMaskTilePixels);
-        }
+  for (const MaskPlaneChange &p : changed_mask_planes(from, to)) {
+    for (const MaskTileChange &c : p.tiles) {
+      if (c.tile && c.tile->digest_valid) {
+        add(PackKind::MaskTile, c.tile->digest, c.tile->px, kMaskTilePixels);
       }
     }
   }

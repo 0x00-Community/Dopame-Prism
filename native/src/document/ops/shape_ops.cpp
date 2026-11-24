@@ -111,6 +111,7 @@ void set_shape(OpContext &c, std::size_t idx, const ShapeSpec &shape) {
   Raster raster = render_shape(shape, c.state.width, c.state.height, c.pool);
   const IRect rect = unite(layer.raster.bounds(), raster.bounds());
   layer.raster = std::move(raster);
+  layer.outside = nullptr;
   layer.shape = shape;
   ++layer.shape_version;
   if (!rect.empty()) {

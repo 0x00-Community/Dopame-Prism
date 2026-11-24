@@ -182,6 +182,10 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         if (auto it = r.masks.find(id); it != r.masks.end() && node.contains("mask")) {
           kept_masks[id] = std::move(it->second);
         }
+        if (auto it = r.masks.find(mask_outside_key(id));
+            it != r.masks.end() && node.contains("mask") && node.at("mask").contains("outside")) {
+          kept_masks[mask_outside_key(id)] = std::move(it->second);
+        }
       }
       for (const Json &ch : r.channels) {
         const std::string key = channel_key(ch.at("id").get<std::string>());
@@ -309,6 +313,31 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       }
     }
   };
+  auto load_mask_tiles = [&](const TileMap &tiles, Mask &grid, std::uint8_t value) {
+    for (const auto &kv : tiles) {
+      const auto [tx, ty] = kv.first;
+      if (tx < 0 || ty < 0 || tx >= grid.tiles_x() || ty >= grid.tiles_y()) {
+        continue;
+      }
+      const PackEntry *e = fetch(kv.second, kMaskTilePixels);
+      if (!e) {
+        continue;
+      }
+      auto tile = std::make_shared<MaskTile>();
+      std::memcpy(tile->px, pack.data() + e->offset, kMaskTilePixels);
+      tile->digest = e->digest;
+      tile->digest_valid = true;
+      grid.set_tile(tx, ty, finish_mask_tile(std::move(tile), local_of(grid.tile_rect(tx, ty), tx, ty), value));
+    }
+  };
+  auto load_mask = [&](const std::string &key, Mask &grid, std::uint8_t value) {
+    if (auto it = r.masks.find(key); it != r.masks.end()) {
+      load_mask_tiles(it->second.tiles, grid, value);
+    }
+  };
+  auto load_frame = [](const Json &f) {
+    return IRect{f.value("x", 0), f.value("y", 0), f.value("w", 0), f.value("h", 0)};
+  };
   std::uint64_t clock = 0;
   for (const Json &node : r.nodes) {
     Layer layer;
@@ -352,7 +381,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     if (node.contains("outside") && node.at("outside").is_object()) {
       const Json &f = node.at("outside");
       auto outside = std::make_shared<Overflow>();
-      outside->frame = {f.value("x", 0), f.value("y", 0), f.value("w", 0), f.value("h", 0)};
+      outside->frame = load_frame(f);
       if (outside->frame.w > 0 && outside->frame.h > 0) {
         outside->pixels = Raster(outside->frame.w, outside->frame.h);
         load_tiles(outside_key(layer.id), outside->pixels);
@@ -403,22 +432,14 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       mask.feather = meta.value("feather", 0.0);
       clock = std::max(clock, mask.generation);
       Mask grid(r.width, r.height);
-      if (auto it = r.masks.find(layer.id); it != r.masks.end()) {
-        for (const auto &kv : it->second.tiles) {
-          const auto [tx, ty] = kv.first;
-          if (tx < 0 || ty < 0 || tx >= grid.tiles_x() || ty >= grid.tiles_y()) {
-            continue;
-          }
-          const PackEntry *e = fetch(kv.second, kMaskTilePixels);
-          if (!e) {
-            continue;
-          }
-          auto tile = std::make_shared<MaskTile>();
-          std::memcpy(tile->px, pack.data() + e->offset, kMaskTilePixels);
-          tile->digest = e->digest;
-          tile->digest_valid = true;
-          grid.set_tile(tx, ty,
-                        finish_mask_tile(std::move(tile), local_of(grid.tile_rect(tx, ty), tx, ty), mask.value));
+      load_mask(layer.id, grid, mask.value);
+      if (meta.contains("outside") && meta.at("outside").is_object()) {
+        auto outside = std::make_shared<OffCanvas<Mask>>();
+        outside->frame = load_frame(meta.at("outside"));
+        if (outside->frame.w > 0 && outside->frame.h > 0) {
+          outside->pixels = Mask(outside->frame.w, outside->frame.h);
+          load_mask(mask_outside_key(layer.id), outside->pixels, mask.value);
+          mask.outside = std::move(outside);
         }
       }
       mask.grid = std::make_shared<const Mask>(std::move(grid));
@@ -441,44 +462,13 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     ch.mask.generation = meta.value("generation", std::uint64_t{0});
     clock = std::max(clock, ch.mask.generation);
     Mask grid(r.width, r.height);
-    if (auto it = r.masks.find(channel_key(ch.id)); it != r.masks.end()) {
-      for (const auto &kv : it->second.tiles) {
-        const auto [tx, ty] = kv.first;
-        if (tx < 0 || ty < 0 || tx >= grid.tiles_x() || ty >= grid.tiles_y()) {
-          continue;
-        }
-        const PackEntry *e = fetch(kv.second, kMaskTilePixels);
-        if (!e) {
-          continue;
-        }
-        auto tile = std::make_shared<MaskTile>();
-        std::memcpy(tile->px, pack.data() + e->offset, kMaskTilePixels);
-        tile->digest = e->digest;
-        tile->digest_valid = true;
-        grid.set_tile(tx, ty,
-                      finish_mask_tile(std::move(tile), local_of(grid.tile_rect(tx, ty), tx, ty), ch.mask.value));
-      }
-    }
+    load_mask(channel_key(ch.id), grid, ch.mask.value);
     ch.mask.grid = std::make_shared<const Mask>(std::move(grid));
     state.channels.push_back(std::move(ch));
   }
   if (r.selection) {
     Mask grid(r.width, r.height);
-    for (const auto &kv : r.selection_tiles) {
-      const auto [tx, ty] = kv.first;
-      if (tx < 0 || ty < 0 || tx >= grid.tiles_x() || ty >= grid.tiles_y()) {
-        continue;
-      }
-      const PackEntry *e = fetch(kv.second, kMaskTilePixels);
-      if (!e) {
-        continue;
-      }
-      auto tile = std::make_shared<MaskTile>();
-      std::memcpy(tile->px, pack.data() + e->offset, kMaskTilePixels);
-      tile->digest = e->digest;
-      tile->digest_valid = true;
-      grid.set_tile(tx, ty, finish_mask_tile(std::move(tile), local_of(grid.tile_rect(tx, ty), tx, ty)));
-    }
+    load_mask_tiles(r.selection_tiles, grid, 0);
     state.selection = std::make_shared<const Mask>(std::move(grid));
     state.selection_generation = r.selection_generation;
     clock = std::max(clock, r.selection_generation);
