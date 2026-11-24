@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { LAYER_COLORS } from '../../core/types.ts'
 import { filterActive } from '../../core/layerTree.ts'
 import { store, useApp, type LayerFilter, type LayerFilterKind } from '../../core/store.ts'
 import { Dropdown, Icon, type IconName } from '../widgets.tsx'
@@ -15,6 +16,7 @@ const MODES: readonly { id: LayerFilter['mode']; label: string }[] = [
   { id: 'kind', label: 'Kind' },
   { id: 'name', label: 'Name' },
   { id: 'selected', label: 'Selected' },
+  { id: 'color', label: 'Color' },
 ]
 
 export function setLayerFilter(patch: Partial<LayerFilter>): void {
@@ -66,6 +68,9 @@ export function LayerFilterBar() {
         />
       ) : null}
       {f.mode === 'selected' ? <span className="muted layers-filter-note">Selected layers</span> : null}
+      {f.mode === 'color' ? (
+        <Dropdown<string> value={f.color ?? 'red'} options={LAYER_COLORS.map((c) => ({ id: c.id, label: c.label }))} width={100} onChange={(color) => setLayerFilter({ color, on: true })} />
+      ) : null}
       <span className="grow" />
       <button
         className={f.on ? 'layers-filter-switch on' : 'layers-filter-switch'}

@@ -1,3 +1,4 @@
+import { LAYER_COLORS } from '../../core/types.ts'
 import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as actions from '../../core/actions.ts'
 import { store, useApp, useDoc } from '../../core/store.ts'
@@ -264,6 +265,7 @@ export function LayersPanel() {
               >
                 <span
                   className="layer-eye"
+                  style={node.color_label && node.color_label !== 'none' ? { background: LAYER_COLORS.find((c) => c.id === node.color_label)?.css } : undefined}
                   role="checkbox"
                   aria-checked={node.visible}
                   aria-label="Visible"

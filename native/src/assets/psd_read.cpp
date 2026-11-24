@@ -627,7 +627,7 @@ bool psd_dimensions(const std::uint8_t *data, std::size_t size, int &width, int 
 bool psd_kept_block(const std::string &key) {
   static const char *const kKeys[] = {"levl", "curv", "brit", "hue2", "blnc", "vibA", "expA", "mixr", "selc", "thrs",
                                       "post", "nvrt", "phfl", "blwh", "grdm", "CgEd", "SoCo", "GdFl", "lfx2", "lmfx",
-                                      "vmsk", "vsms"};
+                                      "vmsk", "vsms", "lclr"};
   return std::any_of(std::begin(kKeys), std::end(kKeys), [&](const char *k) { return key == k; });
 }
 

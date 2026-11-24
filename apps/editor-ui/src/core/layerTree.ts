@@ -166,14 +166,14 @@ export interface TreeRow {
 
 const FILTER_KINDS: Readonly<Record<string, string>> = { raster: 'pixel', adjustment: 'adjustment', fill: 'adjustment', text: 'type', shape: 'shape', smart: 'smart' }
 
-export function filterActive(f: { readonly mode: string; readonly kinds: readonly string[]; readonly name: string; readonly on: boolean }): boolean {
+export function filterActive(f: { readonly mode: string; readonly kinds: readonly string[]; readonly name: string; readonly on: boolean; readonly color?: string }): boolean {
   if (!f.on) return false
-  return f.mode === 'selected' || (f.mode === 'kind' && f.kinds.length > 0) || (f.mode === 'name' && f.name.trim() !== '')
+  return f.mode === 'selected' || f.mode === 'color' || (f.mode === 'kind' && f.kinds.length > 0) || (f.mode === 'name' && f.name.trim() !== '')
 }
 
 export function filterRows(
   nodes: readonly LayerNode[],
-  f: { readonly mode: string; readonly kinds: readonly string[]; readonly name: string },
+  f: { readonly mode: string; readonly kinds: readonly string[]; readonly name: string; readonly color?: string },
   selected: ReadonlySet<string>,
 ): TreeRow[] {
   const needle = f.name.trim().toLowerCase()
@@ -183,6 +183,8 @@ export function filterRows(
     const match =
       f.mode === 'selected'
         ? selected.has(n.id)
+        : f.mode === 'color'
+          ? (n.color_label ?? 'none') === (f.color ?? 'red')
         : f.mode === 'name'
           ? n.name.toLowerCase().includes(needle)
           : !isGroup(n) && f.kinds.includes(FILTER_KINDS[n.kind] ?? '')

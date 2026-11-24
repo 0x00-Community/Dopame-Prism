@@ -465,6 +465,14 @@ void op_layer_rename(OpContext &c, const Json &op, const Json &args) {
   c.state.layers[idx].name = get_string(args, "name");
 }
 
+void op_layer_color_set(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  const std::string name = get_string(args, "color");
+  if (!parse_layer_color(name, c.state.layers[idx].color_label)) {
+    fail(StatusCode::InvalidArgument, "color must be none, red, orange, yellow, green, blue, violet or gray");
+  }
+}
+
 void op_layer_opacity_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_unlocked(c, idx);
@@ -713,6 +721,7 @@ void add_layer_ops(OpTable &table) {
           {"document.global_light.set", op_global_light_set, false},
           {"document.guides.set", op_document_guides_set, false},
           {"layer.rename", op_layer_rename, false},
+          {"layer.color.set", op_layer_color_set, false},
           {"layer.link", op_layer_link, false},
           {"layer.unlink", op_layer_unlink, false},
           {"layers.auto_align", op_layers_auto_align, false},

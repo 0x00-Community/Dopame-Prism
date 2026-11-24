@@ -37,7 +37,7 @@ bool same_meta(const Layer &a, const Layer &b) {
   const bool smart = a.smart == b.smart && a.smart_version == b.smart_version;
   return masks && text && adjust && style && shape && fill_layer && smart && a.name == b.name &&
          a.visible == b.visible && a.opacity == b.opacity && a.blend == b.blend && a.group == b.group &&
-         a.pass_through == b.pass_through && a.clipped == b.clipped && a.link == b.link && a.fx_hidden == b.fx_hidden && a.parent == b.parent && a.locks == b.locks;
+         a.pass_through == b.pass_through && a.clipped == b.clipped && a.link == b.link && a.fx_hidden == b.fx_hidden && a.color_label == b.color_label && a.parent == b.parent && a.locks == b.locks;
 }
 
 const LayerMask *mask_of(const Layer &layer) { return layer.mask ? &*layer.mask : nullptr; }
@@ -492,6 +492,9 @@ Json layer_json(const DocState &state, std::size_t i) {
   if (!layer.link.empty()) {
     out["link"] = layer.link;
   }
+  if (layer.color_label != 0) {
+    out["color_label"] = layer_color_name(layer.color_label);
+  }
   if (layer.fx_hidden) {
     out["effects_hidden"] = true;
   }
@@ -601,6 +604,24 @@ Json snapshot_json(const Document &doc) {
               {"palette", palette_json(doc.state)},
               {"duotone", duotone_json(doc.state)},
               {"can_reselect", doc.state.last_selection != nullptr}};
+}
+
+namespace {
+
+const char *const kLayerColors[] = {"none", "red", "orange", "yellow", "green", "blue", "violet", "gray"};
+
+}
+
+const char *layer_color_name(std::uint8_t label) { return label < 8 ? kLayerColors[label] : "none"; }
+
+bool parse_layer_color(const std::string &name, std::uint8_t &label) {
+  for (std::uint8_t i = 0; i < 8; ++i) {
+    if (name == kLayerColors[i]) {
+      label = i;
+      return true;
+    }
+  }
+  return false;
 }
 
 std::string color_mode_name(const DocState &state) {

@@ -494,3 +494,9 @@ export function isolateLayers(): void {
     return { layerFilter: { ...s.layerFilter, mode: on ? 'selected' : 'kind', on }, panels: { ...s.panels, layers: true }, tabs: { ...s.tabs, layers: 0 } }
   })
 }
+
+export function setLayerColor(ids: readonly string[], color: import('../types.ts').LayerColor): void {
+  const doc = store.doc
+  if (!doc || ids.length === 0) return
+  void guarded(() => doc.commit('Layer Color', ids.map((id) => op('layer.color.set', id, { color }))))
+}

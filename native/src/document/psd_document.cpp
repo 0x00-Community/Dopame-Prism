@@ -278,6 +278,22 @@ std::vector<std::uint8_t> vector_mask_block(const VectorMask &m, int width, int 
   return out;
 }
 
+std::uint8_t label_from_psd(const PsdLayer &l) {
+  for (const PsdBlock &b : l.kept) {
+    if (b.key == "lclr" && b.data.size() >= 2) {
+      const std::uint16_t v = static_cast<std::uint16_t>((b.data[0] << 8) | b.data[1]);
+      return v < 8 ? static_cast<std::uint8_t>(v) : 0;
+    }
+  }
+  return 0;
+}
+
+void put_label(std::vector<PsdBlock> &blocks, std::uint8_t label) {
+  if (label != 0) {
+    blocks.push_back({"lclr", {0, label, 0, 0, 0, 0, 0, 0}});
+  }
+}
+
 std::optional<VectorMask> vector_mask_from_psd(const PsdLayer &l, int width, int height, bool &approximated) {
   for (const PsdBlock &b : l.kept) {
     if ((b.key != "vmsk" && b.key != "vsms") || b.data.size() < 8) {
@@ -434,6 +450,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       }
       group.group = true;
       group.name = l.name;
+      group.color_label = label_from_psd(l);
       group.visible = l.visible;
       group.opacity = l.opacity / 255.0;
       group.locks = locks_from_protect(l.protect);
@@ -466,6 +483,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     const PsdAdjustImport adj = adjust_from_psd(l.kept);
     if (adj.found && adj.ok) {
       Layer layer = new_layer(l.name);
+      layer.color_label = label_from_psd(l);
       layer.parent = open.empty() ? "" : open.back();
       layer.visible = l.visible;
       layer.opacity = l.opacity / 255.0;
@@ -500,6 +518,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       continue;
     }
     Layer layer = new_layer(l.name);
+    layer.color_label = label_from_psd(l);
     layer.parent = open.empty() ? "" : open.back();
     layer.visible = l.visible;
     layer.opacity = l.opacity / 255.0;
@@ -735,6 +754,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       folder.blend_key = layer.pass_through ? "pass" : key_from_blend(layer.blend);
       folder.protect = protect_from_locks(layer.locks);
       attach_mask(folder, layer);
+      put_label(folder.blocks, layer.color_label);
       out.push_back(std::move(folder));
       ++groups;
       continue;
@@ -759,6 +779,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       for (const std::string &note : notes) {
         report.degraded("adjustment layer " + quoted(layer.name) + ": " + note);
       }
+      put_label(a.blocks, layer.color_label);
       out.push_back(std::move(a));
       ++adjust_layers;
       continue;
@@ -772,6 +793,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     o.clipping = layer.clipped;
     o.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
     o.protect = protect_from_locks(layer.locks);
+    put_label(o.blocks, layer.color_label);
     if (layer.style && layer.style->any_enabled()) {
       const std::vector<PsdBlock> fx = style_to_psd(*layer.style, layer.fx_hidden);
       o.blocks.insert(o.blocks.end(), fx.begin(), fx.end());

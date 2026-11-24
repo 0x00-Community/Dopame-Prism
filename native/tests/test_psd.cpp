@@ -620,3 +620,28 @@ TEST(psd_bitmap_documents_round_trip_as_one_bit_pixels) {
   CHECK_EQ(+l.raster.pixel(9, 0)[0], 255);
   CHECK_EQ(+l.raster.pixel(0, 1)[0], 255);
 }
+
+TEST(psd_layer_color_labels_round_trip_and_journal) {
+  Env env;
+  Json made = env.create(8, 8);
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  REQUIRE(env.commit(doc, 0, {{{"op", "layer.color.set"}, {"target_id", bg}, {"args", {{"color", "violet"}}}}}).ok());
+  CHECK_EQ(env.snapshot(doc)["nodes"][0]["color_label"].get<std::string>(), std::string("violet"));
+  CHECK_EQ(env.commit(doc, 1, {{{"op", "layer.color.set"}, {"target_id", bg}, {"args", {{"color", "pink"}}}}}).code(),
+           std::string("INVALID_ARGUMENT"));
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  bool found = false;
+  for (std::size_t i = 0; i + 14 < out.size(); ++i) {
+    if (std::memcmp(out.data() + i, "8BIMlclr", 8) == 0) {
+      found = out[i + 12] == 0 && out[i + 13] == 6;
+      break;
+    }
+  }
+  CHECK(found);
+  Call again = env.call("document.open", {{"asset_id", upload(env, out)}});
+  REQUIRE(again.ok());
+  CHECK_EQ(again.result()["nodes"][0]["color_label"].get<std::string>(), std::string("violet"));
+}

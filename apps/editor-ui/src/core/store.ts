@@ -40,9 +40,10 @@ export interface CloneXf {
 export type LayerFilterKind = 'pixel' | 'adjustment' | 'type' | 'shape' | 'smart'
 
 export interface LayerFilter {
-  readonly mode: 'kind' | 'name' | 'selected'
+  readonly mode: 'kind' | 'name' | 'selected' | 'color'
   readonly kinds: readonly LayerFilterKind[]
   readonly name: string
+  readonly color?: string
   readonly on: boolean
 }
 

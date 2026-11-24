@@ -1076,3 +1076,15 @@ TEST(recovery_keeps_bitmap_mode) {
   REQUIRE(rec.ok());
   CHECK_EQ(rec.result()["color_mode"].get<std::string>(), std::string("bitmap"));
 }
+
+TEST(recovery_keeps_layer_color_labels) {
+  Env env;
+  Json snap = env.create(16, 16);
+  std::string doc = snap["document_id"];
+  const std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(env.commit(doc, 0, {{{"op", "layer.color.set"}, {"target_id", bg}, {"args", {{"color", "green"}}}}}).ok());
+  Stack second(env.dir);
+  Call rec = second.call("document.recover", {{"journal_id", doc}});
+  REQUIRE(rec.ok());
+  CHECK_EQ(rec.result()["nodes"][0]["color_label"].get<std::string>(), std::string("green"));
+}

@@ -15,6 +15,7 @@ import type {
   LensType,
   LightingSpec,
   TreeSpec,
+  LayerColor,
   FrameSpec,
   FlameSpec,
   LayerComp,
@@ -43,6 +44,7 @@ export interface OpArgs {
   'layer.create': { readonly name: string; readonly index?: number; readonly fill?: Rgba }
   'layer.delete': Empty
   'layer.duplicate': { readonly name?: string }
+  'layer.color.set': { readonly color: LayerColor }
   'layer.rename': { readonly name: string }
   'layer.opacity.set': { readonly opacity: number }
   'layer.visibility.set': { readonly visible: boolean }
@@ -479,6 +481,7 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.create': true,
   'layer.delete': true,
   'layer.duplicate': true,
+  'layer.color.set': true,
   'layer.rename': true,
   'layer.opacity.set': true,
   'layer.visibility.set': true,

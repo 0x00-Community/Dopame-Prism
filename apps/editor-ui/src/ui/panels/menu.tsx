@@ -1,3 +1,4 @@
+import { LAYER_COLORS } from '../../core/types.ts'
 import * as actions from '../../core/actions.ts'
 import { store, useDoc } from '../../core/store.ts'
 import { CONVERTIBLE } from '../../core/actions/text.ts'
@@ -45,6 +46,12 @@ export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; 
       : { label: 'Add Layer Mask', run: () => actions.addMask() },
     { label: 'Delete Layer Mask', run: () => actions.deleteMask(id), disabled: !layer?.mask },
     { label: 'Apply Layer Mask', run: () => actions.applyMask(id), disabled: !layer?.mask || group },
+    'separator',
+    ...LAYER_COLORS.map((c) => ({
+      label: c.label,
+      check: (layer?.color_label ?? 'none') === c.id,
+      run: () => actions.setLayerColor(doc?.selectedIds.has(id) ? [...doc.selectedIds] : [id], c.id),
+    })),
   ]
   return <PopupMenu items={items} x={x} y={y} close={close} />
 }

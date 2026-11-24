@@ -57,6 +57,19 @@ export interface Rect {
   h: number
 }
 
+export type LayerColor = 'none' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'violet' | 'gray'
+
+export const LAYER_COLORS: readonly { readonly id: LayerColor; readonly label: string; readonly css: string }[] = [
+  { id: 'none', label: 'No Color', css: 'transparent' },
+  { id: 'red', label: 'Red', css: '#b8443f' },
+  { id: 'orange', label: 'Orange', css: '#c0762e' },
+  { id: 'yellow', label: 'Yellow', css: '#b6a33a' },
+  { id: 'green', label: 'Green', css: '#4f9a4c' },
+  { id: 'blue', label: 'Blue', css: '#3f72b8' },
+  { id: 'violet', label: 'Violet', css: '#7d5bb4' },
+  { id: 'gray', label: 'Gray', css: '#7a7a7a' },
+]
+
 export interface LayerNode {
   readonly id: string
   readonly kind: string
@@ -70,6 +83,7 @@ export interface LayerNode {
   readonly content_bounds?: Rect
   readonly link?: string
   readonly effects_hidden?: boolean
+  readonly color_label?: LayerColor
   readonly outside?: Rect
   readonly mask?: {
     readonly enabled: boolean

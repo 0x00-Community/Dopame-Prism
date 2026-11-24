@@ -415,6 +415,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     layer.clipped = node.value("clipped", false);
     layer.link = node.value("link", std::string());
     layer.fx_hidden = node.value("effects_hidden", false);
+    parse_layer_color(node.value("color_label", std::string("none")), layer.color_label);
     BlendMode mode = BlendMode::Normal;
     parse_blend_mode(blend, mode);
     layer.blend = mode;

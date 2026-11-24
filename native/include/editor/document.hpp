@@ -65,6 +65,7 @@ struct Layer {
   bool clipped = false;
   std::string link;
   bool fx_hidden = false;
+  std::uint8_t color_label = 0;
   SmartPtr smart;
   std::uint64_t smart_version = 0;
 };
@@ -190,6 +191,8 @@ struct TileChange {
 
 int find_layer(const DocState &state, const std::string &id);
 Json palette_json(const DocState &state);
+const char *layer_color_name(std::uint8_t label);
+bool parse_layer_color(const std::string &name, std::uint8_t &label);
 std::string color_mode_name(const DocState &state);
 Json duotone_json(const DocState &state);
 bool canvas_changed(const DocState &from, const DocState &to);
