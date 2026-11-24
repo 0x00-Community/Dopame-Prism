@@ -428,7 +428,12 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
               run: () => actions.convertToSmartObject(),
               disabled: !CONVERTIBLE.has(store.doc?.activeLayer?.kind ?? ''),
             },
+            { label: 'New Smart Object via Copy', run: actions.newSmartObjectViaCopy, disabled: store.doc?.activeLayer?.kind !== 'smart' },
+            'separator',
             { label: 'Edit Contents', run: () => void actions.editSmartContents(), disabled: store.doc?.activeLayer?.kind !== 'smart' },
+            { label: 'Reset Transform', run: actions.resetSmartTransform, disabled: store.doc?.activeLayer?.kind !== 'smart' },
+            { label: 'Export Contents…', run: () => void actions.exportSmartContents(), disabled: store.doc?.activeLayer?.kind !== 'smart' },
+            { label: 'Replace Contents…', run: () => void actions.replaceSmartContents(), disabled: store.doc?.activeLayer?.kind !== 'smart' },
           ],
         },
         {
