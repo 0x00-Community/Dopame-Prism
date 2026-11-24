@@ -10,6 +10,36 @@ import type { LockName } from '../types.ts'
 import { viewport, guarded, backgroundFill } from './internal.ts'
 import { guardLayer } from './guard.ts'
 
+let lastTransform: { readonly matrix: readonly number[]; readonly label: string } | null = null
+
+export function canTransformAgain(): boolean {
+  return lastTransform !== null
+}
+
+export function transformAgain(duplicate = false): void {
+  const doc = store.doc
+  const last = lastTransform
+  if (!doc || !last) return
+  const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse: ['position'] } })
+  if (!layer || !ownsPixels(layer)) return
+  const transform = (id: string) => op('layer.transform', id, { matrix: [...last.matrix], resample: 'bicubic' })
+  if (!duplicate) {
+    const ids = doc.withLinked(doc.selectedTop).filter((id) => {
+      const n = doc.layers.find((l) => l.id === id)
+      return !!n && ownsPixels(n) && !n.locks?.position && !n.locks?.all
+    })
+    void guarded(() => doc.commit('Transform Again', (ids.length ? ids : [layer.id]).map(transform)))
+    return
+  }
+  void guarded(async () => {
+    const receipt = await doc.commit('Duplicate and Transform Again', [op('layer.duplicate', layer.id, { name: `${layer.name} copy` })])
+    const made = receipt?.affected.created.find((id) => doc.layers.some((n) => n.id === id && n.parent_id === layer.parent_id && n.name === `${layer.name} copy`)) ?? receipt?.affected.created[0]
+    if (!made) return
+    await doc.commit('Duplicate and Transform Again', [transform(made)], { amend: true })
+    doc.setActive(made)
+  })
+}
+
 export function transformPreset(kind: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v'): void {
   const doc = store.doc
   if (!doc) return
@@ -29,6 +59,7 @@ export function transformPreset(kind: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'fli
   } as const
   const labels = { flip_h: 'Flip Horizontal', flip_v: 'Flip Vertical', '180': 'Rotate 180°', cw90: 'Rotate 90° Clockwise', ccw90: 'Rotate 90° Counter Clockwise' }
   const fill = doc.selection ? backgroundFill(doc, layer.id) : null
+  if (!fill) lastTransform = { matrix: [...matrices[kind]], label: labels[kind] }
   void guarded(() => doc.commit(labels[kind], [op('layer.transform', layer.id, { matrix: [...matrices[kind]], resample: 'nearest', ...(fill ? { fill } : {}) })]))
 }
 
@@ -217,6 +248,7 @@ export function commitTransform(): void {
   const fill = current.selection ? backgroundFill(doc, current.layerId) : null
   const matrix = affine ? [...m] : [...h!]
   const label = current.mode === 'skew' ? 'Skew' : current.mode === 'distort' ? 'Distort' : current.mode === 'perspective' ? 'Perspective' : 'Free Transform'
+  if (!current.selection) lastTransform = { matrix, label }
   if (!current.selection) {
     const c: [number, number] = [current.bounds.x + current.bounds.w / 2, current.bounds.y + current.bounds.h / 2]
     recordStep(label, { kind: 'transform', label, matrix: aboutPoint(matrix, c, -1) })

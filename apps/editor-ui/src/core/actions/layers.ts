@@ -3,7 +3,7 @@ import { isGroup, NO_LOCKS, ownsPixels } from '../layerTree.ts'
 import { hasEffects, type StylePage } from '../styles.ts'
 import { store } from '../store.ts'
 import { recordStep } from '../macroStore.ts'
-import { op } from '../ops.ts'
+import { op, type EditOp } from '../ops.ts'
 import type { Adjustment, BlendMode, LayerNode, LayerStyleSpec, LockName, Rect } from '../types.ts'
 import { viewport, lockBlocks, guarded, layerIndex, topLevel } from './internal.ts'
 
@@ -433,5 +433,31 @@ export function selectLinkedLayers(): void {
   const active = doc?.activeLayer
   if (!doc || !active?.link) return
   doc.selectLayers(doc.withLinked([active.id]), active.id)
+}
+
+export function reverseLayers(): void {
+  const doc = store.doc
+  if (!doc) return
+  const ids = doc.selectedTop
+  const first = doc.layers.find((n) => n.id === ids[0])
+  if (ids.length < 2 || !first || ids.some((id) => doc.layers.find((n) => n.id === id)?.parent_id !== first.parent_id)) {
+    store.set({ status: 'Select two or more layers in the same group to reverse them.' })
+    return
+  }
+  const order = doc.layers.filter((n) => n.parent_id === first.parent_id).map((n) => n.id)
+  const slots = order.map((id, i) => (ids.includes(id) ? i : -1)).filter((i) => i >= 0)
+  const wanted = [...order]
+  slots.forEach((slot, k) => (wanted[slot] = order[slots[slots.length - 1 - k]!]!))
+  const current = [...order]
+  const ops: EditOp[] = []
+  for (let t = 0; t < wanted.length; t++) {
+    const id = wanted[t]!
+    const at = current.indexOf(id)
+    if (at === t) continue
+    current.splice(at, 1)
+    current.splice(t, 0, id)
+    ops.push(op('layer.move', id, { parent: first.parent_id, index: t }))
+  }
+  if (ops.length) void guarded(() => doc.commit('Reverse', ops))
 }
 

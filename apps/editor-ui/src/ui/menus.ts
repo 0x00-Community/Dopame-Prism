@@ -175,6 +175,9 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
           label: 'Transform',
           disabled: !hasDoc,
           items: [
+            { label: 'Again', keys: '⇧⌘T', run: () => actions.transformAgain(false), disabled: !actions.canTransformAgain() },
+            { label: 'Duplicate and Transform Again', keys: '⌥⇧⌘T', run: () => actions.transformAgain(true), disabled: !actions.canTransformAgain() },
+            'separator',
             { label: 'Scale', run: () => actions.transformMode(null) },
             { label: 'Rotate', run: () => actions.transformMode(null) },
             { label: 'Skew', run: () => actions.transformMode('skew') },
@@ -312,6 +315,8 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
             { label: 'Bring Forward', keys: '⌘]', run: () => actions.arrangeLayer('forward') },
             { label: 'Send Backward', keys: '⌘[', run: () => actions.arrangeLayer('backward') },
             { label: 'Send to Back', keys: '⇧⌘[', run: () => actions.arrangeLayer('back') },
+            'separator',
+            { label: 'Reverse', run: actions.reverseLayers, disabled: (store.doc?.selectedTop.length ?? 0) < 2 },
           ],
         },
         {
