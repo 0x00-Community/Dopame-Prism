@@ -218,6 +218,34 @@ std::uint8_t to8(std::uint16_t v, int depth) {
   }
 }
 
+void convert_low(const PngInfo &info, const std::uint8_t *row, const std::uint8_t *hi, std::uint8_t *out) {
+  const std::size_t w = info.width;
+  for (std::size_t x = 0; x < w; ++x) {
+    std::uint8_t *o = out + x * 4;
+    switch (info.color) {
+    case 0:
+      o[0] = o[1] = o[2] = static_cast<std::uint8_t>(sample(row, x, 16) & 255u);
+      o[3] = hi[x * 4 + 3];
+      break;
+    case 2:
+      for (std::size_t c = 0; c < 3; ++c) {
+        o[c] = static_cast<std::uint8_t>(sample(row, x * 3 + c, 16) & 255u);
+      }
+      o[3] = hi[x * 4 + 3];
+      break;
+    case 4:
+      o[0] = o[1] = o[2] = static_cast<std::uint8_t>(sample(row, x * 2, 16) & 255u);
+      o[3] = static_cast<std::uint8_t>(sample(row, x * 2 + 1, 16) & 255u);
+      break;
+    default:
+      for (std::size_t c = 0; c < 4; ++c) {
+        o[c] = static_cast<std::uint8_t>(sample(row, x * 4 + c, 16) & 255u);
+      }
+      break;
+    }
+  }
+}
+
 void convert_row(const PngInfo &info, const std::uint8_t *row, std::uint8_t *out) {
   const std::size_t w = info.width;
   const int d = info.depth;
@@ -275,7 +303,9 @@ void convert_row(const PngInfo &info, const std::uint8_t *row, std::uint8_t *out
 
 #if defined(EDITOR_HAVE_ZLIB)
 
-bool decode_png_streaming(const PngInfo &info, const RowSink &sink, std::string &error, DecodeStats *stats) {
+bool decode_png_streaming(const PngInfo &info, const RowSink &sink, std::string &error, DecodeStats *stats,
+                          const RowSink *low_sink) {
+  const bool deep = low_sink && info.depth == 16 && info.color != 3;
   const std::size_t bits = static_cast<std::size_t>(info.channels) * static_cast<std::size_t>(info.depth);
   const std::size_t stride = (static_cast<std::size_t>(info.width) * bits + 7) / 8;
   const std::size_t bpp = std::max<std::size_t>(1, bits / 8);
@@ -284,6 +314,7 @@ bool decode_png_streaming(const PngInfo &info, const RowSink &sink, std::string 
   std::vector<std::uint8_t> raw(pitch * static_cast<std::size_t>(std::min(kStripRows, height)));
   std::vector<std::uint8_t> rgba(static_cast<std::size_t>(info.width) * 4 *
                                  static_cast<std::size_t>(std::min(kStripRows, height)));
+  std::vector<std::uint8_t> low(deep ? rgba.size() : 0);
   std::vector<std::uint8_t> prev(stride, 0);
   InflateStream stream;
   if (!stream.ok()) {
@@ -337,6 +368,10 @@ bool decode_png_streaming(const PngInfo &info, const RowSink &sink, std::string 
         break;
       }
       convert_row(info, line + 1, rgba.data() + static_cast<std::size_t>(r) * info.width * 4);
+      if (deep) {
+        convert_low(info, line + 1, rgba.data() + static_cast<std::size_t>(r) * info.width * 4,
+                    low.data() + static_cast<std::size_t>(r) * info.width * 4);
+      }
     }
     if (!ok) {
       break;
@@ -344,6 +379,9 @@ bool decode_png_streaming(const PngInfo &info, const RowSink &sink, std::string 
     std::memcpy(prev.data(), raw.data() + pitch * static_cast<std::size_t>(rows - 1) + 1, stride);
     auto t2 = Clock::now();
     sink(y, rows, rgba.data(), static_cast<std::size_t>(info.width) * 4);
+    if (deep) {
+      (*low_sink)(y, rows, low.data(), static_cast<std::size_t>(info.width) * 4);
+    }
     if (stats) {
       stats->inflate_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
       stats->unfilter_ms += std::chrono::duration<double, std::milli>(t2 - t1).count();
@@ -494,7 +532,7 @@ bool decode_image_stb(const std::uint8_t *data, std::size_t size, const RowSink 
 }
 
 bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sink, std::string &error,
-                  DecodeStats *stats) {
+                  DecodeStats *stats, const RowSink *low) {
   ImageFormat format = sniff_image(data, size);
   if (format == ImageFormat::Unknown) {
     error = "file is neither PNG nor JPEG";
@@ -507,7 +545,7 @@ bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sin
       return false;
     }
     if (info.interlace == 0) {
-      return decode_png_streaming(info, sink, error, stats);
+      return decode_png_streaming(info, sink, error, stats, low);
     }
   }
 #endif

@@ -259,7 +259,8 @@ std::uint64_t residual_cost(const std::uint8_t *r, std::size_t n) {
   return cost;
 }
 
-void filter_row(const std::uint8_t *row, const std::uint8_t *prev, std::size_t n, std::uint8_t *out) {
+void filter_row(const std::uint8_t *row, const std::uint8_t *prev, std::size_t n, std::uint8_t *out,
+                std::size_t bpp = 4) {
   thread_local std::vector<std::uint8_t> scratch;
   thread_local std::vector<std::uint8_t> zeros;
   if (scratch.size() < n * 4) {
@@ -275,19 +276,19 @@ void filter_row(const std::uint8_t *row, const std::uint8_t *prev, std::size_t n
   std::uint8_t *up = sub + n;
   std::uint8_t *avg = up + n;
   std::uint8_t *pae = avg + n;
-  for (std::size_t i = 0; i < 4 && i < n; ++i) {
+  for (std::size_t i = 0; i < bpp && i < n; ++i) {
     sub[i] = row[i];
     up[i] = static_cast<std::uint8_t>(row[i] - prev[i]);
     avg[i] = static_cast<std::uint8_t>(row[i] - (prev[i] >> 1));
     pae[i] = static_cast<std::uint8_t>(row[i] - prev[i]);
   }
-  for (std::size_t i = 4; i < n; ++i) {
-    sub[i] = static_cast<std::uint8_t>(row[i] - row[i - 4]);
+  for (std::size_t i = bpp; i < n; ++i) {
+    sub[i] = static_cast<std::uint8_t>(row[i] - row[i - bpp]);
     up[i] = static_cast<std::uint8_t>(row[i] - prev[i]);
-    avg[i] = static_cast<std::uint8_t>(row[i] - ((row[i - 4] + prev[i]) >> 1));
+    avg[i] = static_cast<std::uint8_t>(row[i] - ((row[i - bpp] + prev[i]) >> 1));
   }
-  for (std::size_t i = 4; i < n; ++i) {
-    pae[i] = static_cast<std::uint8_t>(row[i] - codec_internal::paeth(row[i - 4], prev[i], prev[i - 4]));
+  for (std::size_t i = bpp; i < n; ++i) {
+    pae[i] = static_cast<std::uint8_t>(row[i] - codec_internal::paeth(row[i - bpp], prev[i], prev[i - bpp]));
   }
   const std::uint8_t *candidates[5] = {row, sub, up, avg, pae};
   std::uint64_t best_cost = UINT64_MAX;
@@ -436,8 +437,9 @@ ByteBuffer encode_png(const std::uint8_t *rgba, int width, int height, std::size
 }
 
 bool encode_png_bands(int width, int height, const BandSource &source, const ByteSink &sink, ThreadPool *pool,
-                      int level, std::size_t band_bytes) {
-  const std::size_t row_bytes = static_cast<std::size_t>(width) * 4;
+                      int level, std::size_t band_bytes, int depth) {
+  const std::size_t bpp = depth == 16 ? 8 : 4;
+  const std::size_t row_bytes = static_cast<std::size_t>(width) * bpp;
   const std::size_t line = row_bytes + 1;
   constexpr std::size_t kDict = 32768;
   const int band_rows = static_cast<int>(std::max<std::size_t>(16, band_bytes / line));
@@ -454,7 +456,7 @@ bool encode_png_bands(int width, int height, const BandSource &source, const Byt
     std::uint8_t ihdr[13];
     store_be32(ihdr, static_cast<std::uint32_t>(width));
     store_be32(ihdr + 4, static_cast<std::uint32_t>(height));
-    ihdr[8] = 8;
+    ihdr[8] = static_cast<std::uint8_t>(depth == 16 ? 16 : 8);
     ihdr[9] = 6;
     ihdr[10] = 0;
     ihdr[11] = 0;
@@ -473,7 +475,7 @@ bool encode_png_bands(int width, int height, const BandSource &source, const Byt
       for (std::size_t r = b * 16; r < std::min(static_cast<std::size_t>(rows), (b + 1) * 16); ++r) {
         const std::uint8_t *row = rgba.data() + r * row_bytes;
         const std::uint8_t *above = r > 0 ? row - row_bytes : (first ? nullptr : prev_row.data());
-        filter_row(row, above, row_bytes, band + r * line);
+        filter_row(row, above, row_bytes, band + r * line, bpp);
       }
     });
     std::memcpy(prev_row.data(), rgba.data() + static_cast<std::size_t>(rows - 1) * row_bytes, row_bytes);
@@ -539,7 +541,10 @@ ByteBuffer encode_png(const std::uint8_t *rgba, int width, int height, std::size
 }
 
 bool encode_png_bands(int width, int height, const BandSource &source, const ByteSink &sink, ThreadPool *pool,
-                      int level, std::size_t band_bytes) {
+                      int level, std::size_t band_bytes, int depth) {
+  if (depth == 16) {
+    return false;
+  }
   (void)pool;
   (void)level;
   (void)band_bytes;

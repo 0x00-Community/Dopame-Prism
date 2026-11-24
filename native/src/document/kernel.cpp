@@ -51,6 +51,30 @@ std::vector<std::uint8_t> asset_icc(const std::uint8_t *data, std::size_t size) 
   return psd_signature(data, size) ? psd_icc(data, size) : embedded_icc(data, size);
 }
 
+void decode_background(const std::uint8_t *data, std::size_t size, Layer &layer, DocState &state, ThreadPool &pool) {
+  const int w = state.width;
+  Raster low(state.width, state.height);
+  bool deep = false;
+  const RowSink low_rows = [&](int y, int rows, const std::uint8_t *bytes, std::size_t stride) {
+    deep = true;
+    write_plane(low, 0, y, bytes, w, rows, stride, pool);
+  };
+  std::string error;
+  const bool ok = decode_image(
+      data, size,
+      [&](int y, int rows, const std::uint8_t *rgba, std::size_t stride) {
+        write_pixels(layer.raster, 0, y, rgba, w, rows, stride, pool);
+      },
+      error, nullptr, &low_rows);
+  if (!ok) {
+    fail(StatusCode::InvalidArgument, error);
+  }
+  if (deep) {
+    layer.low = std::move(low);
+    state.depth = 16;
+  }
+}
+
 Json adopt_profile(DocState &state, const std::vector<std::uint8_t> &icc, const std::string &policy, ThreadPool &pool) {
   Json report{{"embedded", nullptr}, {"action", "none"}, {"policy", policy}};
   if (icc.empty()) {
@@ -196,16 +220,7 @@ Reply Kernel::open_png(const Json &payload, const std::vector<std::uint8_t> &bin
   layer.name = "Background";
   layer.generation = ++doc->generation_clock;
   layer.raster = Raster(w, h);
-  std::string error;
-  bool ok = decode_image(
-      binary.data(), binary.size(),
-      [&](int y, int rows, const std::uint8_t *rgba, std::size_t stride) {
-        write_pixels(layer.raster, 0, y, rgba, w, rows, stride, pool_);
-      },
-      error);
-  if (!ok) {
-    fail(StatusCode::InvalidArgument, error);
-  }
+  decode_background(binary.data(), binary.size(), layer, doc->state, pool_);
   doc->state.layers.push_back(std::move(layer));
   Json report = adopt_profile(doc->state, embedded_icc(binary.data(), binary.size()), profile_policy(payload), pool_);
   Document &ref = install_document(std::move(doc), "open_png");
@@ -260,16 +275,7 @@ Reply Kernel::open_asset(const Json &payload) {
   layer.name = "Background";
   layer.generation = ++doc->generation_clock;
   layer.raster = Raster(w, h);
-  std::string error;
-  bool ok = decode_image(
-      file.data(), file.size(),
-      [&](int y, int rows, const std::uint8_t *rgba, std::size_t stride) {
-        write_pixels(layer.raster, 0, y, rgba, w, rows, stride, pool_);
-      },
-      error);
-  if (!ok) {
-    fail(StatusCode::InvalidArgument, error);
-  }
+  decode_background(file.data(), file.size(), layer, doc->state, pool_);
   doc->state.layers.push_back(std::move(layer));
   Json report = adopt_profile(doc->state, embedded_icc(file.data(), file.size()), profile_policy(payload), pool_);
   Document &ref = install_document(std::move(doc), "open_asset");

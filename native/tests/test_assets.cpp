@@ -596,3 +596,75 @@ TEST(service_composite_read_at_levels_matches_level_layers) {
     CHECK_EQ(bad, 0);
   }
 }
+
+// 16-bit PNG: an RGBA16 file opens as a 16-bit document with the exact low bytes; a 16-bit document with one plain
+// layer exports a 16-bit PNG that reopens unchanged; with two layers the export is still 16-bit but says the layers
+// were composited at 8-bit precision.
+TEST(png_16_bit_round_trips_the_low_bytes) {
+  const int w = 5;
+  const int h = 3;
+  std::vector<std::uint8_t> raw;
+  auto value = [](int x, int y, int c) { return static_cast<std::uint16_t>(c == 3 ? 65535 : 1000 * (x + 1) + 300 * y + 17 * c); };
+  for (int y = 0; y < h; ++y) {
+    raw.push_back(0);
+    for (int x = 0; x < w; ++x) {
+      for (int c = 0; c < 4; ++c) {
+        raw.push_back(static_cast<std::uint8_t>(value(x, y, c) >> 8));
+        raw.push_back(static_cast<std::uint8_t>(value(x, y, c) & 255));
+      }
+    }
+  }
+  uLongf packed_size = compressBound(static_cast<uLong>(raw.size()));
+  std::vector<std::uint8_t> packed(packed_size);
+  REQUIRE(compress2(packed.data(), &packed_size, raw.data(), static_cast<uLong>(raw.size()), 6) == Z_OK);
+  packed.resize(packed_size);
+  std::vector<std::uint8_t> png = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+  std::vector<std::uint8_t> ihdr;
+  put32(ihdr, w);
+  put32(ihdr, h);
+  ihdr.insert(ihdr.end(), {16, 6, 0, 0, 0});
+  chunk(png, "IHDR", ihdr);
+  chunk(png, "IDAT", packed);
+  chunk(png, "IEND", {});
+
+  Env env;
+  Call opened = env.call("document.open_png", {{"name", "deep"}}, png);
+  REQUIRE(opened.ok());
+  CHECK_EQ(opened.result()["bit_depth"].get<int>(), 16);
+  const std::string doc = opened.result()["document_id"];
+  auto v16 = [&](const std::string &id, int x, int y, int c) {
+    const Layer &l = env.kernel.document(id)->state.layers[0];
+    return (l.raster.pixel(x, y)[c] << 8) | l.low.pixel(x, y)[c];
+  };
+  CHECK_EQ(v16(doc, 0, 0, 0), value(0, 0, 0));
+  CHECK_EQ(v16(doc, 4, 2, 2), value(4, 2, 2));
+  CHECK_EQ(v16(doc, 3, 1, 1), value(3, 1, 1));
+
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "png"}});
+  REQUIRE(exported.ok());
+  CHECK_EQ(exported.result()["export_report"]["preserved"][0], std::string("16 bits per channel"));
+  std::vector<std::uint8_t> out;
+  for (std::uint64_t got = 0; got < exported.result()["size"].get<std::uint64_t>();) {
+    Call r = env.call("asset.read", {{"asset_id", exported.result()["asset_id"]}, {"offset", got}, {"length", 1 << 20}});
+    REQUIRE(r.ok());
+    out.insert(out.end(), r.binary.bytes(), r.binary.bytes() + r.binary.size);
+    got += r.binary.size;
+  }
+  REQUIRE(out.size() > 26);
+  CHECK_EQ(static_cast<int>(out[24]), 16);
+  Call again = env.call("document.open_png", {{"name", "again"}}, out);
+  REQUIRE(again.ok());
+  const std::string doc2 = again.result()["document_id"];
+  CHECK_EQ(v16(doc2, 0, 0, 0), value(0, 0, 0));
+  CHECK_EQ(v16(doc2, 4, 2, 2), value(4, 2, 2));
+  CHECK_EQ(v16(doc2, 2, 1, 3), 65535);
+
+  Json tx{{"schema_version", "1.0"}, {"transaction_id", "tx-layer"}, {"document_id", doc2},
+          {"expected_revision", again.result()["revision"]}, {"origin", "human"}, {"label", "test"},
+          {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+          {"operations", Json::array({{{"op", "layer.create"}, {"args", {{"name", "Top"}}}}})}};
+  REQUIRE(env.call("edit.commit", {{"document_id", doc2}, {"transaction", tx}}).ok());
+  Call mixed = env.call("document.export", {{"document_id", doc2}, {"format", "png"}});
+  REQUIRE(mixed.ok());
+  CHECK_EQ(mixed.result()["export_report"]["degraded"].size(), 1u);
+}
