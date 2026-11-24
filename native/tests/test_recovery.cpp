@@ -772,6 +772,12 @@ TEST(layers_keep_pixels_outside_the_canvas) {
   Call ghost = env.call("layer.read",
                         {{"document_id", doc}, {"layer_id", layer}, {"channel", "outside"}, {"dx", -40}, {"dy", 0}});
   REQUIRE(ghost.ok());
+  Call fitted =
+      env.call("layer.read", {{"document_id", doc}, {"layer_id", layer}, {"channel", "outside"}, {"fit", true}});
+  REQUIRE(fitted.ok());
+  CHECK_EQ(+fitted.binary.bytes()[(5 * 64 + 5) * 4], 255);
+  CHECK_EQ(+fitted.binary.bytes()[(5 * 64 + 5) * 4 + 3], 255);
+  CHECK_EQ(+fitted.binary.bytes()[(5 * 64 + 20) * 4 + 3], 0);
   CHECK(std::vector<std::uint8_t>(ghost.binary.bytes(), ghost.binary.bytes() + ghost.binary.size) == original);
   REQUIRE(move(-40, 0).ok());
   CHECK(env.read_layer(doc, layer) == original);

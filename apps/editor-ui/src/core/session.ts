@@ -121,18 +121,38 @@ export class DocumentSession {
 
   #ghosts = new Map<string, { dx: number; dy: number }>()
 
+  async layersAt(x: number, y: number): Promise<string[]> {
+    if (x < 0 || y < 0 || x >= this.snapshot.width || y >= this.snapshot.height) return []
+    const ids = this.snapshot.nodes.filter((n) => n.visible && ownsPixels(n)).map((n) => n.id)
+    const hits = await Promise.all(
+      ids.map(async (id) => {
+        const r = await call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: id, rect: { x, y, w: 1, h: 1 } })
+        return (r.bin[3] ?? 0) > 0 ? id : null
+      }),
+    )
+    return hits.filter((id): id is string => id !== null).reverse()
+  }
+
   setGhost(layerId: string, dx: number, dy: number): void {
     const node = this.snapshot.nodes.find((n) => n.id === layerId)
-    if (!node?.outside) return
-    const added = !this.#ghosts.has(layerId)
-    this.#ghosts.set(layerId, { dx, dy })
-    if (added) this.#pushLayers()
-    this.display.invalidate(`${layerId}${GHOST}`, this.#fullCanvas(), this.#fullCanvas())
+    const f = node?.outside
+    if (!f) return
+    const id = `${layerId}${GHOST}`
+    if (!this.#ghosts.has(layerId)) {
+      this.#ghosts.set(layerId, { dx, dy })
+      this.#pushLayers()
+      this.display.invalidate(id, this.#fullCanvas(), this.#fullCanvas())
+    }
+    const s = Math.min(1, this.snapshot.width / f.w, this.snapshot.height / f.h)
+    this.display.setTransform(id, [s, 0, 0, s, -s * (f.x + dx), -s * (f.y + dy)], s < 1)
   }
 
   clearGhosts(): void {
     if (this.#ghosts.size === 0) return
-    for (const id of this.#ghosts.keys()) this.display.release(`${id}${GHOST}`)
+    for (const id of this.#ghosts.keys()) {
+      this.display.setTransform(`${id}${GHOST}`, null)
+      this.display.release(`${id}${GHOST}`)
+    }
     this.#ghosts.clear()
     this.#pushLayers()
   }
@@ -140,8 +160,7 @@ export class DocumentSession {
   #readPixels(id: string, rect: Rect, level: number) {
     if (id.endsWith(GHOST)) {
       const layer = id.slice(0, -GHOST.length)
-      const g = this.#ghosts.get(layer) ?? { dx: 0, dy: 0 }
-      return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layer, rect, level, channel: 'outside', dx: g.dx, dy: g.dy })
+      return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layer, rect, level, channel: 'outside', fit: true })
     }
     const at = id.indexOf('@')
     if (at > 0) return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: id.slice(0, at), step: Number(id.split('@')[1]), rect, level })

@@ -20,6 +20,7 @@ import { InfoPanel } from './InfoPanel.tsx'
 import { HistogramPanel } from './HistogramPanel.tsx'
 import { Viewport } from './Viewport.tsx'
 import { DIALOGS } from './dialogs/registry.tsx'
+import { CanvasMenu } from './CanvasMenu.tsx'
 
 async function boot(): Promise<void> {
   loadMacros()
@@ -263,6 +264,7 @@ export function App() {
         </div>
       </div>
       {Dialog ? <Dialog /> : null}
+      <CanvasMenu />
     </div>
   )
 }

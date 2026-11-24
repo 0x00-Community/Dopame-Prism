@@ -72,7 +72,19 @@ export function Viewport() {
     if (!canvas) return
     const down = (e: PointerEvent) => {
       const d = store.doc
-      if (!d || e.button === 2) return
+      if (!d) return
+      if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey)) {
+        e.preventDefault()
+        const x = e.clientX
+        const y = e.clientY
+        if (store.state.tool !== 'move') {
+          store.set({ menu: null, canvasMenu: { x, y, layers: null } })
+          return
+        }
+        const p = toDoc(d, canvas, e)
+        void d.layersAt(Math.floor(p.x), Math.floor(p.y)).then((layers) => store.set({ menu: null, canvasMenu: { x, y, layers } }))
+        return
+      }
       if ((e.target as HTMLElement | null)?.className?.toString().startsWith('ruler')) return
       if (store.state.menu || store.state.flyout || document.querySelector('.dropdown-list, .pop-slider-pop')) {
         store.set({ menu: null, flyout: null })
@@ -115,6 +127,8 @@ export function Viewport() {
     }
     const wrap = wrapRef.current!
     wrap.addEventListener('pointerdown', down)
+    const noMenu = (e: Event) => e.preventDefault()
+    wrap.addEventListener('contextmenu', noMenu)
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', up)
@@ -122,6 +136,7 @@ export function Viewport() {
     canvas.addEventListener('wheel', wheel, { passive: false })
     return () => {
       wrap.removeEventListener('pointerdown', down)
+      wrap.removeEventListener('contextmenu', noMenu)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)

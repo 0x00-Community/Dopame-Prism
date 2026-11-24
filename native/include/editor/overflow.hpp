@@ -31,6 +31,8 @@ OverflowPtr scatter_content(const Raster &full, const IRect &frame, Raster &canv
 
 bool transform_with_overflow(Raster &raster, OverflowPtr &outside, const Projective &h, bool affine, Resample mode,
                              ThreadPool &pool, int width = 0, int height = 0);
+double overflow_fit_scale(const Overflow &outside, int width, int height);
+Raster fit_overflow(const Overflow &outside, int width, int height, ThreadPool &pool);
 OverflowPtr resample_overflow(const Overflow &outside, double sx, double sy, Resample mode, ThreadPool &pool);
 
 }

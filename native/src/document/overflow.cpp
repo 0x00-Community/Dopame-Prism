@@ -198,6 +198,24 @@ bool transform_with_overflow(Raster &raster, OverflowPtr &outside, const Project
   return true;
 }
 
+double overflow_fit_scale(const Overflow &outside, int width, int height) {
+  return std::min({1.0, static_cast<double>(width) / outside.frame.w, static_cast<double>(height) / outside.frame.h});
+}
+
+Raster fit_overflow(const Overflow &outside, int width, int height, ThreadPool &pool) {
+  const double s = overflow_fit_scale(outside, width, height);
+  Raster out(width, height);
+  if (s >= 1.0) {
+    copy_pixels(outside.pixels, 0, 0, out, 0, 0, intersect(outside.pixels.bounds(), out.canvas()), pool);
+    return out;
+  }
+  const int w = std::max(1, static_cast<int>(std::lround(outside.frame.w * s)));
+  const int h = std::max(1, static_cast<int>(std::lround(outside.frame.h * s)));
+  const Raster small = std::move(resample_layers({&outside.pixels}, w, h, Resample::Bilinear, pool)[0]);
+  copy_pixels(small, 0, 0, out, 0, 0, intersect(small.bounds(), out.canvas()), pool);
+  return out;
+}
+
 OverflowPtr resample_overflow(const Overflow &outside, double sx, double sy, Resample mode, ThreadPool &pool) {
   const int x0 = static_cast<int>(std::floor(outside.frame.x * sx));
   const int y0 = static_cast<int>(std::floor(outside.frame.y * sy));

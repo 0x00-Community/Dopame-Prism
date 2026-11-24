@@ -94,6 +94,15 @@ Reply Kernel::layer_read(const Json &payload) {
   Raster ghost;
   if (const EffectChannel *effect = find_effect_channel(channel)) {
     source = fx && fx->*effect->has ? &(fx->*effect->raster) : nullptr;
+  } else if (channel == "outside" && has_field(payload, "fit")) {
+    source = nullptr;
+    if (layer.outside) {
+      if (ghost_source_ != layer.outside || ghost_.width() != doc.state.width || ghost_.height() != doc.state.height) {
+        ghost_ = fit_overflow(*layer.outside, doc.state.width, doc.state.height, pool_);
+        ghost_source_ = layer.outside;
+      }
+      source = &ghost_;
+    }
   } else if (channel == "outside") {
     source = nullptr;
     if (layer.outside) {

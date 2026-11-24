@@ -496,6 +496,20 @@ Json layer_json(const DocState &state, std::size_t i) {
     out["outside"] = rect_json(layer.outside->frame);
     out["content_bounds"] = rect_json(content_bounds(layer.raster, layer.outside));
   }
+  if (layer.group) {
+    IRect full;
+    bool hidden = false;
+    for (std::size_t j = subtree_start(state, i); j < i; ++j) {
+      const Layer &child = state.layers[j];
+      if (!child.group) {
+        full = unite(full, content_bounds(child.raster, child.outside));
+        hidden = hidden || child.outside;
+      }
+    }
+    if (hidden) {
+      out["content_bounds"] = rect_json(full);
+    }
+  }
   if (layer.smart) {
     Json filters = Json::array();
     for (const SmartFilter &f : layer.smart->filters) {

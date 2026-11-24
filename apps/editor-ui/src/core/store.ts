@@ -283,6 +283,7 @@ export interface AppState {
   readonly textEdit: { readonly layerId: string | null; readonly spec: TextSpec } | null
   readonly crop: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null
   readonly cropDelete: boolean
+  readonly canvasMenu: { readonly x: number; readonly y: number; readonly layers: readonly string[] | null } | null
   readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null
   readonly selectionView: number
   readonly profileMismatch: { readonly file: string; readonly embedded: string; readonly resolve: (policy: ProfilePolicy | null) => void } | null
@@ -383,6 +384,7 @@ class Store {
     lastFilter: null,
     crop: null,
     cropDelete: true,
+    canvasMenu: null,
     compat: null,
     profileMismatch: null,
     selectionView: 0,

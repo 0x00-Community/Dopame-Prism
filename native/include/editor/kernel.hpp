@@ -89,6 +89,8 @@ private:
   std::uint64_t compact_min_ = 64ull << 20;
   double compact_ratio_ = 3.0;
   std::uint64_t next_layer_id_ = 0;
+  OverflowPtr ghost_source_;
+  Raster ghost_;
 };
 
 }

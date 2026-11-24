@@ -179,6 +179,12 @@ export function LayersPanel() {
                 className={['layer-row', group ? 'group' : '', active || doc!.selectedIds.has(node.id) ? 'active' : '', drop].join(' ')}
                 onPointerDown={(e) => {
                   if ((e.target as HTMLElement).closest('.layer-eye, .layer-disclosure')) return
+                  if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey)) {
+                    e.preventDefault()
+                    if (!doc!.selectedIds.has(node.id)) doc!.setActive(node.id)
+                    setContext({ id: node.id, x: e.clientX, y: e.clientY })
+                    return
+                  }
                   if (e.button !== 0) return
                   if (e.shiftKey) {
                     const ids = rows.map((r) => r.node.id)
@@ -221,11 +227,7 @@ export function LayersPanel() {
                   if (target.closest('.layer-name') || group || node.kind === 'adjustment') setEditing(node.id)
                   else actions.openLayerStyle('blending')
                 }}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  doc!.setActive(node.id)
-                  setContext({ id: node.id, x: e.clientX, y: e.clientY })
-                }}
+                onContextMenu={(e) => e.preventDefault()}
               >
                 <span className="layer-eye" onPointerDown={() => actions.setVisibility(node.id, !node.visible)}>
                   {node.visible ? <Icon name="eye" size={14} /> : <span className="eye-off" />}
