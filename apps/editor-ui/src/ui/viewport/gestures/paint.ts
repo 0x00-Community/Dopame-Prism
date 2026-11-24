@@ -43,7 +43,7 @@ export function paintGuard(ctx: GestureContext, toning: boolean): boolean {
   }
   const painting = isBrushTool(active) || toning
   const movesGroup = active === 'move' && !d.selection
-  const refuse: LockName[] = active === 'brush' || active === 'pencil' || active === 'colorReplace' || active === 'patternStamp' ? ['pixels'] : active === 'eraser' ? ['pixels', 'transparent'] : active === 'move' ? (d.selection ? ['pixels', 'position', 'transparent'] : ['position']) : []
+  const refuse: LockName[] = active === 'brush' || active === 'pencil' || active === 'colorReplace' || active === 'patternStamp' ? ['pixels'] : active === 'eraser' ? ['pixels'] : active === 'move' ? (d.selection ? ['pixels', 'position', 'transparent'] : ['position']) : []
   const locks = { verb: `use the ${active} tool`, refuse }
   if (!actions.guardLayer(d, { hidden: 'use the tool', locks, ...(movesGroup ? {} : { group: 'use the tool' }), ...(painting ? { text: 'painting on it' } : {}) })) return false
   return true
@@ -60,7 +60,8 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
   const settings = toning ? { ...base, opacity: rate, flow: 1 } : base
   const onMask = d.maskTarget || !!d.channelTarget
   const jitter = base.colorDynamics && !onMask && !toning && active !== 'eraser' && active !== 'historyBrush' && active !== 'cloneStamp' && active !== 'healing' && active !== 'spotHealing'
-  const fg = onMask && active === 'eraser' ? store.state.bg : jitter ? jitterColor(store.state.fg, store.state.bg, base) : store.state.fg
+  const paintsBg = active === 'eraser' && !onMask && (actions.backgroundFill(d, layerId) !== null || effectiveLocks(d.layers, layerId).transparent)
+  const fg = (onMask && active === 'eraser') || paintsBg ? store.state.bg : jitter ? jitterColor(store.state.fg, store.state.bg, base) : store.state.fg
   let cloneOffset: readonly [number, number] | undefined
   const history = active === 'historyBrush' ? d.historySourceId(layerId) : null
   if (history) cloneOffset = [0, 0]
@@ -69,7 +70,7 @@ export function stroke(ctx: GestureContext, active: PaintTool, layerId: string, 
     cloneOffset = store.state.cloneAligned && store.state.cloneOffset ? store.state.cloneOffset : [Math.round(start.x - src.x), Math.round(start.y - src.y)]
     if (store.state.cloneAligned) store.set({ cloneOffset })
   }
-  const tool = active === 'patternStamp' ? ('pattern' as const) : active === 'colorReplace' ? ('color_replace' as const) : active === 'cloneStamp' ? ('clone' as const) : active === 'historyBrush' ? ('history' as const) : active === 'healing' ? ('heal' as const) : active === 'spotHealing' ? ('spot_heal' as const) : active
+  const tool = active === 'patternStamp' ? ('pattern' as const) : active === 'colorReplace' ? ('color_replace' as const) : active === 'cloneStamp' ? ('clone' as const) : active === 'historyBrush' ? ('history' as const) : active === 'healing' ? ('heal' as const) : active === 'spotHealing' ? ('spot_heal' as const) : paintsBg ? ('brush' as const) : active
   const styleTool = tool === 'sponge' ? toneSettings.sponge : tool === 'heal' || tool === 'history' ? ('clone' as const) : tool === 'spot_heal' || tool === 'pencil' || tool === 'color_replace' || tool === 'pattern' ? ('brush' as const) : tool
   const toneRange = active === 'dodge' || active === 'burn' ? { toneRange: ['shadows', 'midtones', 'highlights'].indexOf(toneSettings.range) } : {}
   const spot = tool === 'spot_heal'
