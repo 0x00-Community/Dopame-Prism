@@ -94,6 +94,7 @@ add_library(editor_io STATIC
   src/assets/asset_store.cpp
   src/assets/gif_write.cpp
   src/assets/raster_formats.cpp
+  src/assets/tiff_read.cpp
   src/assets/image_codec.cpp
   src/assets/journal.cpp
   src/assets/png_codec.cpp

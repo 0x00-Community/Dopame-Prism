@@ -8,7 +8,7 @@
 
 namespace editor {
 
-enum class ImageFormat { Unknown, Png, Jpeg, Gif, Bmp };
+enum class ImageFormat { Unknown, Png, Jpeg, Gif, Bmp, Tiff };
 
 using RowSink = std::function<void(int y, int rows, const std::uint8_t *rgba, std::size_t stride)>;
 

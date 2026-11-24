@@ -10,7 +10,7 @@ import { adopt } from './view.ts'
 import { displayFactory } from './documents.ts'
 
 const IMAGE_TYPES = [
-  { description: 'Images (PSD, PNG, JPEG, GIF, BMP)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'] } },
+  { description: 'Images (PSD, PNG, JPEG, GIF, BMP, TIFF)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/tiff': ['.tif', '.tiff'] } },
 ]
 const EXPORT_TYPES = {
   png: { description: 'PNG image', accept: { 'image/png': ['.png'] } },

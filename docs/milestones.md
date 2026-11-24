@@ -58,6 +58,16 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 | golden（`e2e/filter-golden.sh`，100%，HUD 开）：高斯 0.8 / 1.5 / 3 / 7.5、USM 1.2 / 4，预览纹理与提交后 `layer.read` 逐字节比较 | 8K 照片与带 5 档 alpha 的 2048² PNG，每例 770,592 像素，最大差 1，大于 1 的 0 个 |
 | 确定时是否闪回（`?probe=4094,3900` 每帧读回合成像素） | 原图 (156,95,113) → 预览 (164,94,104) → 提交后各帧 (164,94,104)，没有出现原图值 |
 
+**里程碑 261：打开 TIFF**：新的 TIFF 读取器（`src/assets/tiff_read.cpp`）：小端 / 大端、首个 IFD、条带（不支持瓦片与平面分离，会明确报错）；压缩：无、LZW（TIFF 的“提前换码长”规则，与 libtiff 相同）、ZIP / Deflate（8 与 32946）、PackBits；水平预测器 2（8 位与 16 位）；颜色：RGB / RGBA（ExtraSamples 1 预乘时反预乘）、灰度（BlackIsZero / WhiteIsZero，可带 alpha）、调板色（4 / 8 位，ColorMap 取高字节）；8 位与 16 位（取高字节）。嵌入的 ICC（标签 34675）交给已有的配置文件处理（采用 / 转换 / 询问）。文件 ▸ 打开 与打开对话框类型加入 .tif / .tiff。
+
+| 验证 | 结果 |
+|---|---|
+| 独立比对：同一 TIFF 用本读取器与 macOS ImageIO 各解一次逐像素比较 | sips 生成的 LZW、无压缩，tiffutil 生成的 PackBits（700×396，带 3144 字节 ICC），手工生成的 ZIP + 预测器 RGBA、大端 16 位 RGB（123×57）：全部 0 不一致、最大差 0 |
+| 原生测试 `open_tiff_round_trips_the_tiff_writer` | 259 写出的 TIFF 再打开：9×5，橙色像素 (240, 120, ·)、不透明，透明处仍透明；截断的文件打开失败 |
+| 应用内：打开框替换为脚本，打开一张 sips 写的 LZW TIFF | 新标签 “photo-lzw”，700×396，属性显示 sRGB IEC61966-2.1，画面正确 |
+
+未做：瓦片 TIFF、平面分离、CMYK / Lab TIFF、多页（只读第一页）、Photoshop 图层（TIFF 里的 Photoshop 块）。
+
 **里程碑 259：文件 ▸ 存储副本（TIFF / BMP 写出，BMP 打开）**：Photoshop 的“存储副本…”（⌥⌘S）：格式 Photoshop / BMP / GIF / JPEG / PNG / TIFF，JPEG 有品质，PNG / JPEG / TIFF 可选嵌入颜色配置文件；存副本不改当前文档的“已存储”状态，默认文件名加 “copy”。Worker `document.export` 新格式：`tiff`（基线 TIFF，小端、单条带、不压缩 RGBA，ExtraSamples = 非预乘 alpha，72 ppi，可带 ICC 标签 34675）与 `bmp`（24 位 BGR、行按 4 字节对齐、自下而上，铺白底）。图像编解码器识别 BMP（`BM` 文件头，stb_image 解码），文件 ▸ 打开 可以打开 BMP。
 
 | 验证 | 结果 |

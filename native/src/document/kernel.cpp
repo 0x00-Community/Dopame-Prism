@@ -272,7 +272,7 @@ Reply Kernel::open_asset(const Json &payload) {
   int w = 0;
   int h = 0;
   if (!image_dimensions(file.data(), file.size(), w, h)) {
-    fail(StatusCode::InvalidArgument, "asset " + asset_id + " is not a readable PNG, JPEG, GIF or BMP");
+    fail(StatusCode::InvalidArgument, "asset " + asset_id + " is not a readable PNG, JPEG, GIF, BMP or TIFF");
   }
   check_canvas(w, h);
   auto doc = new_document(get_string_or(payload, "name", ""), w, h);

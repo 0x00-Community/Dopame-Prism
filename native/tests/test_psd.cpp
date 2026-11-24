@@ -744,3 +744,28 @@ TEST(save_a_copy_writes_tiff_and_bmp_and_bmp_reopens) {
   CHECK_EQ(+l.raster.pixel(2, 2)[2], 220);
   CHECK_EQ(+l.raster.pixel(9, 2)[0], 255);
 }
+
+TEST(open_tiff_round_trips_the_tiff_writer) {
+  Env env;
+  Json made = env.create(9, 5, "transparent");
+  const std::string doc = made["document_id"];
+  const std::string bg = made["nodes"][0]["id"];
+  Json fill{{"op", "fill.apply"},
+            {"target_id", bg},
+            {"args", {{"color", {240, 120, 10, 255}}, {"rect", {{"x", 0}, {"y", 0}, {"w", 4}, {"h", 5}}}}}};
+  REQUIRE(env.commit(doc, 0, {fill}).ok());
+  Call tiff = env.call("document.export", {{"document_id", doc}, {"format", "tiff"}});
+  REQUIRE(tiff.ok());
+  Bytes t = download(env, tiff.result()["asset_id"], tiff.result()["size"]);
+  Call opened = env.call("document.open", {{"asset_id", upload(env, t)}});
+  REQUIRE(opened.ok());
+  CHECK_EQ(opened.result()["width"].get<int>(), 9);
+  CHECK_EQ(opened.result()["height"].get<int>(), 5);
+  const Layer &l = env.kernel.document(opened.result()["document_id"].get<std::string>())->state.layers[0];
+  CHECK_EQ(+l.raster.pixel(1, 1)[0], 240);
+  CHECK_EQ(+l.raster.pixel(1, 1)[1], 120);
+  CHECK_EQ(+l.raster.pixel(1, 1)[3], 255);
+  CHECK(l.raster.pixel(7, 1) == nullptr || l.raster.pixel(7, 1)[3] == 0);
+  Bytes broken(t.begin(), t.begin() + 40);
+  CHECK(!env.call("document.open", {{"asset_id", upload(env, broken)}}).ok());
+}

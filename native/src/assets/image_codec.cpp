@@ -1,4 +1,5 @@
 #include "editor/image_codec.hpp"
+#include "editor/tiff_codec.hpp"
 
 #include "editor/endian.hpp"
 #include "editor/memory.hpp"
@@ -413,6 +414,10 @@ ImageFormat sniff_image(const std::uint8_t *data, std::size_t size) {
   if (size >= 26 && data[0] == 'B' && data[1] == 'M') {
     return ImageFormat::Bmp;
   }
+  if (size >= 8 && ((data[0] == 'I' && data[1] == 'I' && data[2] == 42 && data[3] == 0) ||
+                    (data[0] == 'M' && data[1] == 'M' && data[2] == 0 && data[3] == 42))) {
+    return ImageFormat::Tiff;
+  }
   return ImageFormat::Unknown;
 }
 
@@ -426,6 +431,8 @@ const char *image_format_name(ImageFormat format) {
     return "gif";
   case ImageFormat::Bmp:
     return "bmp";
+  case ImageFormat::Tiff:
+    return "tiff";
   default:
     return "unknown";
   }
@@ -433,6 +440,9 @@ const char *image_format_name(ImageFormat format) {
 
 bool image_dimensions(const std::uint8_t *data, std::size_t size, int &width, int &height) {
   ImageFormat format = sniff_image(data, size);
+  if (format == ImageFormat::Tiff) {
+    return tiff_dimensions(data, size, width, height);
+  }
   if (format == ImageFormat::Png) {
     PngInfo info;
     if (!read_ihdr(data, size, info)) {
@@ -451,6 +461,9 @@ bool image_dimensions(const std::uint8_t *data, std::size_t size, int &width, in
 }
 
 std::vector<std::uint8_t> embedded_icc(const std::uint8_t *data, std::size_t size) {
+  if (sniff_image(data, size) == ImageFormat::Tiff) {
+    return tiff_icc(data, size);
+  }
   std::vector<std::uint8_t> out;
   if (sniff_image(data, size) == ImageFormat::Png) {
     std::size_t pos = 8;
@@ -548,8 +561,11 @@ bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sin
                   DecodeStats *stats, const RowSink *low) {
   ImageFormat format = sniff_image(data, size);
   if (format == ImageFormat::Unknown) {
-    error = "file is not a PNG, JPEG, GIF or BMP";
+    error = "file is not a PNG, JPEG, GIF, BMP or TIFF";
     return false;
+  }
+  if (format == ImageFormat::Tiff) {
+    return decode_tiff(data, size, sink, error);
   }
 #if defined(EDITOR_HAVE_ZLIB)
   if (format == ImageFormat::Png) {
