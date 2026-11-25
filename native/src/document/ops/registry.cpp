@@ -64,6 +64,10 @@ void apply_one(OpContext &c, const Json &op) {
   if (it == by_name.end()) {
     fail(StatusCode::Unsupported, "unknown op " + name);
   }
+  expect_only(op, {"op", "target_id", "args"}, "operation");
+  if (const std::vector<const char *> *keys = op_arg_keys(name)) {
+    expect_only(args, *keys);
+  }
   it->second->apply(c, op, args);
 }
 

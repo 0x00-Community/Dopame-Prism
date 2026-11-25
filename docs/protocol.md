@@ -41,7 +41,7 @@ Response:
   "error": { "code": "REVISION_CONFLICT", "message": "…", "retryable": false } }
 ```
 
-`worker_ms` is the time the worker spent on the request (SPEC-12 M1 span). Error codes (SPEC-06 M2, contracts `StatusCode`): `INVALID_ARGUMENT`, `NOT_FOUND`, `REVISION_CONFLICT`, `PERMISSION_DENIED`, `OUT_OF_BUDGET`, `UNSUPPORTED`, `INTERRUPTED`, `DEADLINE_EXCEEDED`, `INTERNAL_ERROR`, `CANCELLED` (the job was stopped by `job.cancel` and changed nothing; not retryable, and not kept in the idempotency cache, so the same key runs again). Unknown methods → `UNSUPPORTED`. Unknown `protocol_version` → `UNSUPPORTED` and nothing else happens.
+`worker_ms` is the time the worker spent on the request (SPEC-12 M1 span). Error codes (SPEC-06 M2, contracts `StatusCode`): `INVALID_ARGUMENT`, `NOT_FOUND`, `REVISION_CONFLICT`, `PERMISSION_DENIED`, `OUT_OF_BUDGET`, `UNSUPPORTED`, `INTERRUPTED`, `DEADLINE_EXCEEDED`, `INTERNAL_ERROR`, `CANCELLED` (the job was stopped by `job.cancel` and changed nothing; not retryable, and not kept in the idempotency cache, so the same key runs again). Unknown methods and unknown ops → `UNSUPPORTED`; unknown keys in an operation or its `args` → `INVALID_ARGUMENT` (§4). Unknown `protocol_version` → `UNSUPPORTED` and nothing else happens.
 
 Side-effecting methods (`document.create`, `document.open_png`, `document.open`, `document.export`, `asset.begin`, `asset.commit`, `edit.commit`, `edit.undo`, `edit.redo`, `edit.preview.drop`, `edit.preview.keep`) honour `idempotency_key`: the worker keeps the last 256 keys with their responses; a repeated key returns the stored response (and binary) without applying anything again (SPEC-06 M4). A request whose `deadline_ms` (relative, measured from when the worker read the frame) has passed before it starts is answered with `DEADLINE_EXCEEDED` and has no effect.
 
@@ -202,6 +202,8 @@ A document carries an ICC profile or none (untagged). The snapshot's `color.prof
 Conversion: each channel is linearised by its curve (256-entry table), multiplied by `inverse(dst) · src` (D50 PCS colorants), and encoded by counting the 255 destination thresholds `dst.linear((k + 0.5) / 255)` at or below the value, i.e. rounding in the encoded domain. Relative colorimetric, clipped, no black point compensation.
 
 ## 4. Operations
+
+**Unknown keys.** An operation object has exactly `op`, `target_id` and `args`; any other key → `INVALID_ARGUMENT` `operation.<key>: unknown key`. Every op declares the keys its `args` may hold (`native/src/document/ops/op_keys.cpp`); a key outside that list → `INVALID_ARGUMENT` `args.<key>: unknown key` (with the allowed keys when there are at most 16, or `this takes no keys`), and the whole transaction is refused, so a misspelt optional key no longer silently falls back to its default. Where an op takes a `channel`, `channel_id` is always accepted so `channel: "alpha"` on an op without alpha support still answers `UNSUPPORTED`. `filter.apply` and the adjustment ops check against the union of all their kinds' keys (a key of another kind is accepted and ignored). Only the top level of `args` is checked; nested objects are validated by their parsers as before. Ops on `incomplete_arg_ops()` skip the check (none today; a test keeps that list from growing).
 
 | op | target | args | binary |
 |---|---|---|---|

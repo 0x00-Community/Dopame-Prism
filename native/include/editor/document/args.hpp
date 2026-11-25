@@ -7,7 +7,9 @@
 #include "editor/base/json_types.hpp"
 
 #include <cstdint>
+#include <initializer_list>
 #include <string>
+#include <vector>
 
 namespace editor {
 
@@ -29,6 +31,8 @@ bool get_bool(const Json &obj, const char *key);
 bool get_bool_or(const Json &obj, const char *key, bool fallback);
 Rgba8 parse_color(const Json &value, std::size_t channels, const char *key);
 IRect parse_rect(const Json &value, const IRect &canvas, const char *key);
+void expect_only(const Json &obj, std::initializer_list<const char *> keys, const char *where = "args");
+void expect_only(const Json &obj, const std::vector<const char *> &keys, const char *where = "args");
 
 template <typename E, std::size_t N>
 E get_enum(const Json &obj, const char *key, const NameEntry<E> (&table)[N], bool quoted = false) {

@@ -155,6 +155,7 @@ add_library(editor_document STATIC
   src/document/ops/paint_ops.cpp
   src/document/ops/path_ops.cpp
   src/document/ops/registry.cpp
+  src/document/ops/op_keys.cpp
   src/document/ops/selection_ops.cpp
   src/document/ops/shape_ops.cpp
   src/document/ops/smart_ops.cpp
@@ -231,6 +232,7 @@ add_executable(editor_tests
   tests/document/test_groups.cpp
   tests/document/test_vector_mask.cpp
   tests/document/test_uniform_reads.cpp
+  tests/document/test_op_keys.cpp
   tests/operators/test_filter_video.cpp
   tests/operators/test_filter_extra.cpp
   tests/operators/test_perspective_warp.cpp

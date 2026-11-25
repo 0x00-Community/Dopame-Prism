@@ -13,6 +13,31 @@ namespace {
   fail(StatusCode::InvalidArgument, std::string(key) + ": " + what);
 }
 
+void expect_keys(const Json &obj, const char *const *keys, std::size_t count, const char *where) {
+  if (!obj.is_object()) {
+    return;
+  }
+  for (auto it = obj.begin(); it != obj.end(); ++it) {
+    bool known = false;
+    for (std::size_t i = 0; i < count && !known; ++i) {
+      known = it.key() == keys[i];
+    }
+    if (known) {
+      continue;
+    }
+    std::string message = std::string(where) + "." + it.key() + ": unknown key";
+    if (count == 0) {
+      message += "; this takes no keys";
+    } else if (count <= 16) {
+      message += "; expected one of";
+      for (std::size_t i = 0; i < count; ++i) {
+        message += std::string(i == 0 ? " " : ", ") + keys[i];
+      }
+    }
+    fail(StatusCode::InvalidArgument, message);
+  }
+}
+
 }
 
 bool has_field(const Json &obj, const char *key) {
@@ -162,6 +187,14 @@ IRect parse_rect(const Json &value, const IRect &canvas, const char *key) {
     invalid(key, "out of range");
   }
   return clip_rect64(x, y, w, h, canvas);
+}
+
+void expect_only(const Json &obj, std::initializer_list<const char *> keys, const char *where) {
+  expect_keys(obj, keys.begin(), keys.size(), where);
+}
+
+void expect_only(const Json &obj, const std::vector<const char *> &keys, const char *where) {
+  expect_keys(obj, keys.data(), keys.size(), where);
 }
 
 }

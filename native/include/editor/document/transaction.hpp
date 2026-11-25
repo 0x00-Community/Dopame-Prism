@@ -42,6 +42,8 @@ TxOutcome apply_operations(const Document &doc, const Json &operations, const st
                            std::uint64_t &next_layer_id, ThreadPool &pool, int channel = -1);
 int parse_tx_channel(const Json &tx);
 const std::vector<std::string> &supported_ops();
+const std::vector<const char *> *op_arg_keys(const std::string &op);
+const std::vector<std::string> &incomplete_arg_ops();
 bool is_binary_op(const std::string &name);
 bool op_takes_binary(const Json &op);
 
