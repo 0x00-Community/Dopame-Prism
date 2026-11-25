@@ -1,4 +1,6 @@
+const VALUES = 'dopame.dialog.'
 const PLACES = 'dopame.dialogPlaces'
+const SLOT_LIMIT = 64 * 1024
 
 interface Session {
   readonly id: string
@@ -22,7 +24,29 @@ function storage(): Storage | null {
 }
 
 function remembered(id: string): readonly unknown[] {
-  return memory.get(id) ?? []
+  const known = memory.get(id)
+  if (known) return known
+  let slots: readonly unknown[] = []
+  try {
+    const v: unknown = JSON.parse(storage()?.getItem(VALUES + id) ?? '[]')
+    if (Array.isArray(v)) slots = v
+  } catch {
+    slots = []
+  }
+  memory.set(id, slots)
+  return slots
+}
+
+function jsonSafe(v: unknown): boolean {
+  if (v === null || typeof v === 'string' || typeof v === 'boolean') return true
+  if (typeof v === 'number') return Number.isFinite(v)
+  if (Array.isArray(v)) return v.every(jsonSafe)
+  return plain(v) && Object.values(v).every((x) => x === undefined || jsonSafe(x))
+}
+
+function storable(v: unknown): unknown {
+  if (v === undefined || !jsonSafe(v)) return null
+  return JSON.stringify(v).length <= SLOT_LIMIT ? v : null
 }
 
 function plain(v: unknown): v is Record<string, unknown> {
@@ -92,7 +116,13 @@ export function resetDialog(id: string): void {
 export function commitDialog(id: string): void {
   const session = sessions.get(id)
   if (!session?.remember) return
-  memory.set(id, [...session.slots])
+  const slots = [...session.slots]
+  memory.set(id, slots)
+  try {
+    storage()?.setItem(VALUES + id, JSON.stringify(slots.map(storable)))
+  } catch {
+    return
+  }
 }
 
 export interface Place {
