@@ -1,6 +1,8 @@
 import { releaseAsset, uploadFile } from './assets.ts'
 import { discardDocument, displayFactory } from './actions/documents.ts'
 import { guarded } from './actions/internal.ts'
+import { buildPdf } from './actions/files.ts'
+import { buildSvg } from './actions/svgExport.ts'
 import { pickFolder, writeAsset } from './actions/tempDoc.ts'
 import { adopt } from './actions/view.ts'
 import { playSteps } from './macros.ts'
@@ -13,12 +15,12 @@ export interface BatchOptions {
   readonly macroId: string
   readonly source: 'open' | 'files'
   readonly destination: 'none' | 'folder'
-  readonly format: ExportFormat
+  readonly format: ExportFormat | 'svg' | 'pdf'
   readonly quality: number
   readonly errors: 'stop' | 'log'
 }
 
-const EXTENSIONS: Record<ExportFormat, string> = { png: 'png', jpeg: 'jpg', gif: 'gif', tiff: 'tif', bmp: 'bmp', psd: 'psd' }
+const EXTENSIONS: Record<ExportFormat | 'svg' | 'pdf', string> = { png: 'png', jpeg: 'jpg', gif: 'gif', tiff: 'tif', bmp: 'bmp', psd: 'psd', svg: 'svg', pdf: 'pdf' }
 
 function baseName(name: string): string {
   const dot = name.lastIndexOf('.')
@@ -100,12 +102,22 @@ export function runBatch(o: BatchOptions): Promise<void> {
             const stem = baseName(doc.snapshot.name)
             const n = (used.get(stem.toLowerCase()) ?? 0) + 1
             used.set(stem.toLowerCase(), n)
-            const asset = await doc.exportAsset(o.format, o.quality, o.format === 'psd' ? {} : { convert_srgb: false, embed_profile: true })
-            try {
-              await writeAsset(dir, `${n === 1 ? stem : `${stem}-${n}`}.${EXTENSIONS[o.format]}`, asset)
+            const file = `${n === 1 ? stem : `${stem}-${n}`}.${EXTENSIONS[o.format]}`
+            if (o.format === 'svg' || o.format === 'pdf') {
+              const data = o.format === 'svg' ? (await buildSvg(doc)).svg : await buildPdf(doc, o.quality)
+              const handle = await dir.getFileHandle(file, { create: true })
+              const writable = await handle.createWritable()
+              await writable.write(data as string | Uint8Array<ArrayBuffer>)
+              await writable.close()
               saved += 1
-            } finally {
-              releaseAsset(asset)
+            } else {
+              const asset = await doc.exportAsset(o.format, o.quality, o.format === 'psd' ? {} : { convert_srgb: false, embed_profile: true })
+              try {
+                await writeAsset(dir, file, asset)
+                saved += 1
+              } finally {
+                releaseAsset(asset)
+              }
             }
           }
           done += 1

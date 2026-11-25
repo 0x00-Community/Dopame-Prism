@@ -315,6 +315,12 @@ export function exportPdf(quality: number, width: number, height: number): Promi
   return savePdfCopy(quality, { width, height })
 }
 
+export async function buildPdf(doc: DocumentSession, quality: number, size?: { readonly width: number; readonly height: number }): Promise<Uint8Array> {
+  const jpeg = await exportBytes(doc, 'jpeg', quality, { convert_srgb: true, embed_profile: false, ...(size ? { width: size.width, height: size.height } : {}) })
+  const probe = await exportBytes(doc, 'tiff', 100, { width: 1, height: 1, convert_srgb: true, embed_profile: true })
+  return jpegPdf(jpeg, size?.width ?? doc.snapshot.width, size?.height ?? doc.snapshot.height, doc.snapshot.name, tiffIcc(probe))
+}
+
 function savePdfCopy(quality: number, size?: { readonly width: number; readonly height: number }): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
@@ -329,10 +335,7 @@ function savePdfCopy(quality: number, size?: { readonly width: number; readonly 
       throw error
     }
     store.set({ status: `Encoding ${handle.name}…` })
-    const jpeg = await exportBytes(doc, 'jpeg', quality, { convert_srgb: true, embed_profile: false, ...(size ? { width: size.width, height: size.height } : {}) })
-    const probe = await exportBytes(doc, 'tiff', 100, { width: 1, height: 1, convert_srgb: true, embed_profile: true })
-    const icc = tiffIcc(probe)
-    const pdf = jpegPdf(jpeg, size?.width ?? doc.snapshot.width, size?.height ?? doc.snapshot.height, doc.snapshot.name, icc)
+    const pdf = await buildPdf(doc, quality, size)
     const writable = await handle.createWritable()
     await writable.write(pdf as Uint8Array<ArrayBuffer>)
     await writable.close()

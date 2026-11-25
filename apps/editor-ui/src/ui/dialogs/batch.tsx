@@ -5,13 +5,17 @@ import { useApp } from '../../core/store.ts'
 import { Dropdown, Field, Slider } from '../widgets.tsx'
 import { close, Radios, useCancel } from './frame.tsx'
 
-const FORMATS: readonly { id: ExportFormat; label: string }[] = [
+type BatchFormat = ExportFormat | 'svg' | 'pdf'
+
+const FORMATS: readonly { id: BatchFormat; label: string }[] = [
   { id: 'psd', label: 'Photoshop (PSD)' },
   { id: 'jpeg', label: 'JPEG' },
   { id: 'png', label: 'PNG' },
   { id: 'tiff', label: 'TIFF' },
   { id: 'bmp', label: 'BMP' },
   { id: 'gif', label: 'GIF' },
+  { id: 'svg', label: 'SVG' },
+  { id: 'pdf', label: 'Photoshop PDF' },
 ]
 
 export function BatchDialog() {
@@ -24,7 +28,7 @@ export function BatchDialog() {
   const macro = set?.macros.find((m) => m.id === macroId) ?? set?.macros[0]
   const [source, setSource] = useState<BatchOptions['source']>(open > 0 ? 'open' : 'files')
   const [destination, setDestination] = useState<BatchOptions['destination']>('folder')
-  const [format, setFormat] = useState<ExportFormat>('jpeg')
+  const [format, setFormat] = useState<BatchFormat>('jpeg')
   const [quality, setQuality] = useState(90)
   const [errors, setErrors] = useState<BatchOptions['errors']>('stop')
   const ready = !!set && !!macro && macro.steps.some((st) => st.enabled)
@@ -75,9 +79,9 @@ export function BatchDialog() {
           {destination === 'folder' ? (
             <>
               <Field label="File Type:">
-                <Dropdown<ExportFormat> value={format} options={FORMATS} width={200} onChange={setFormat} />
+                <Dropdown<BatchFormat> value={format} options={FORMATS} width={200} onChange={setFormat} />
               </Field>
-              {format === 'jpeg' ? (
+              {format === 'jpeg' || format === 'pdf' ? (
                 <Field label="Quality:">
                   <Slider value={quality} min={1} max={100} format={(v) => `${v}%`} onChange={setQuality} width={150} />
                 </Field>
