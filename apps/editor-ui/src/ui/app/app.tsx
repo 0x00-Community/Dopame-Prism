@@ -101,6 +101,7 @@ function shortcut(e: KeyboardEvent): boolean {
     store.set({ menu: null })
     return true
   }
+  if (key === 'escape' && !store.state.dialog && actions.cancelRunningJob()) return true
   if (store.state.perspCrop && store.state.tool === 'perspectiveCrop') {
     if (key === 'enter') return actions.commitPerspectiveCrop(), true
     if (key === 'escape') return actions.setPerspectiveCrop(null), true

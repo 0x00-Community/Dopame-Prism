@@ -167,6 +167,7 @@ export {
   finishWorkerFilter,
   previewWorkerFilters,
   finishWorkerFilters,
+  cancelRunningJob,
 } from './filters.ts'
 export { openLiquify, readLiquifySource, commitLiquify } from './liquify.ts'
 export { beginWarp, updateWarp, setWarpStyle, commitWarp, cancelWarp } from './warp.ts'

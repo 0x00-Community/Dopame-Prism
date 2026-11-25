@@ -12,6 +12,7 @@
 - `expected_revision` 在**轮到它执行时**才取 `snapshot.revision`，所以排队中的提交总是基于前一个回执之后的版本。
 - `transaction_id` 同时用作幂等键和 trace id。`amend: true` 时会话把自己上一次同名提交的事务 id 发给 Worker（`amend: "<tx>"`），Worker 只在历史栈顶正是那一步时合并；中间撤销过或栈顶是别人的步骤就新开一步。
 - 对话框预览走 `commitPreview` / `dropPreview` / `keepPreview`：预览提交带 `preview: true`，Worker 把重做分支暂存在文档的预览槽里；取消调 `edit.preview.drop`（撤销预览并放回重做分支），确定调 `edit.preview.keep`（丢弃重做分支，和任何新编辑一样）。`history.list` 有预览时带 `preview`，`historyView` 据此显示对话框打开前的历史（历史面板只读 `historyView`，撤销逻辑仍用原始 `history` / `historyCursor`）。
+- **取消长提交**：`commit` 带 `cancellable: true` 时（滤镜：`applyFilter` 的提交和 `previewWorkerFilter` 的预览提交），会话在 `edit.commit` 在途期间记下它的 `transaction_id`；`cancelRunning()` 发 `job.cancel {transaction_id}`（protocol §3），Worker 回 `CANCELLED`，这次提交像其他失败的提交一样 reject，文档、历史、回执和恢复都不受影响。`actions.cancelRunningJob()` 调它，并在没有菜单和对话框时由 Esc 触发；状态栏显示 Cancelled，不弹拒绝提示。`previewWorkerFilter` 每次被调用（参数变了或对话框关闭）先取消还在跑的旧预览；按了 OK 之后再按 Esc，`finishWorkerFilter` 发现预览已被取消就不再重新提交。
 - `idle()` 在队列里所有已排的提交、撤销、重做都应用完之后 resolve；动作播放每步之间等它。
 
 ### 1.2 回执的应用顺序（`#apply`）

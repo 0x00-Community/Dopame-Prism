@@ -39,6 +39,7 @@ export interface CommitOptions {
   readonly localMask?: boolean
   readonly amend?: boolean
   readonly preview?: boolean
+  readonly cancellable?: boolean
 }
 
 export interface View {
@@ -598,11 +599,14 @@ export class DocumentSession {
         ...(options.preview ? { preview: true } : {}),
         ...(this.colorChannel ? { channel: this.colorChannel } : {}),
       })
+      if (options.cancellable) this.#running = transaction.transaction_id
       const reply = await call<Receipt>(
         'edit.commit',
         { document_id: this.id, transaction },
         { bin: options.bin, idempotencyKey: transaction.transaction_id, traceId: transaction.transaction_id },
-      )
+      ).finally(() => {
+        if (this.#running === transaction.transaction_id) this.#running = null
+      })
       this.#lastCommit = { label, tx: reply.result.transaction_id }
       await this.#apply(reply.result, options)
       perf.span('edit', label, performance.now() - t0, { workerMs: reply.workerMs, rpcMs: reply.totalMs })
@@ -615,6 +619,16 @@ export class DocumentSession {
 
   idle(): Promise<void> {
     return this.#queue.then(() => undefined)
+  }
+
+  #running: string | null = null
+
+  cancelRunning(): boolean {
+    const tx = this.#running
+    if (!tx) return false
+    this.#running = null
+    void call<{ cancelled: boolean }>('job.cancel', { transaction_id: tx }).catch(() => undefined)
+    return true
   }
 
   #preview: { readonly tx: string; readonly sig: string } | null = null

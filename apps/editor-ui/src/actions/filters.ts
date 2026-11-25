@@ -8,6 +8,7 @@ import { guardLayer } from './guard.ts'
 import { filterArgs } from '../model/filterArgs.ts'
 import type { EditOp } from '../model/ops.ts'
 import { notify } from '../state/notify.ts'
+import { RpcError } from '../platform/rpc.ts'
 
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   gaussian_blur: 'Gaussian Blur',
@@ -67,9 +68,18 @@ export function applyFilter(filter: FilterPreview, given?: FilterUi | null): voi
   void guarded(async () => {
     const preview = await verify
     const stored = layer.kind === 'smart' && ui ? ({ ...args, ui } as unknown as typeof args) : args
-    await doc.commit(label, [op('filter.apply', layer.id, stored)], { onApply: clear })
+    await doc.commit(label, [op('filter.apply', layer.id, stored)], { onApply: clear, cancellable: true })
     if (preview) await doc.verifyPreview(layer.id, label, preview)
   }).finally(clear)
+}
+
+let cancels = 0
+
+export function cancelRunningJob(): boolean {
+  if (!store.doc?.cancelRunning()) return false
+  cancels++
+  store.set({ status: 'Cancelled' })
+  return true
 }
 
 const argsFor = (doc: NonNullable<typeof store.doc>, f: FilterPreview) => ({ ...filterArgs(f), ...(doc.maskTarget ? { channel: 'mask' as const } : {}) })
@@ -83,14 +93,18 @@ function filterLayer(doc: NonNullable<typeof store.doc>) {
 export function previewWorkerFilter(filter: FilterPreview | null): Promise<unknown> {
   const doc = store.doc
   if (!doc || store.state.filterEdit) return workerChain
+  doc.cancelRunning()
   workerChain = workerChain
     .then(async () => {
       const layer = filter ? filterLayer(doc) : null
       if (!filter || !layer) return doc.dropPreview()
       const args = argsFor(doc, filter)
-      await doc.commitPreview(FILTER_LABELS[filter.kind], [op('filter.apply', layer.id, args)], JSON.stringify(args))
+      await doc.commitPreview(FILTER_LABELS[filter.kind], [op('filter.apply', layer.id, args)], JSON.stringify(args), { cancellable: true })
     })
-    .catch((error: unknown) => store.set({ status: error instanceof Error ? error.message : String(error) }))
+    .catch((error: unknown) => {
+      if (error instanceof RpcError && error.code === 'CANCELLED') return
+      store.set({ status: error instanceof Error ? error.message : String(error) })
+    })
   return workerChain
 }
 
@@ -168,6 +182,7 @@ export function finishWorkerFilter(filter: FilterPreview): Promise<unknown> {
   if (!doc) return workerChain
   const dialog = store.state.dialog
   const ui = dialog ? { dialog, slots: stickySlots(dialog) } : null
+  const epoch = cancels
   workerChain = workerChain.then(async () => {
     const smart = doc.activeLayer?.kind === 'smart'
     if (!smart && doc.keepPreview(JSON.stringify(argsFor(doc, filter)))) {
@@ -176,6 +191,7 @@ export function finishWorkerFilter(filter: FilterPreview): Promise<unknown> {
       return
     }
     await doc.dropPreview()
+    if (epoch !== cancels) return
     applyFilter(filter, ui)
   })
   return workerChain
