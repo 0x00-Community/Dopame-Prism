@@ -35,6 +35,7 @@ import { SaveForWebDialog } from './saveForWeb.tsx'
 import { PhotomergeDialog } from './photomerge.tsx'
 import { MergeHdrDialog } from './mergeHdr.tsx'
 import { VariablesDialog } from './variables.tsx'
+import { ConditionalModeDialog } from './conditionalMode.tsx'
 import { NewToolPresetDialog } from '../ToolPresets.tsx'
 import { DuotoneDialog } from './duotone.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
@@ -233,6 +234,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   photomerge: PhotomergeDialog,
   mergeHdr: MergeHdrDialog,
   variables: VariablesDialog,
+  conditionalMode: ConditionalModeDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,

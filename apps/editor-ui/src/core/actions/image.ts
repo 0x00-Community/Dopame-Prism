@@ -154,3 +154,26 @@ export function commitPerspectiveCrop(): void {
   store.set({ perspCrop: null })
   void guarded(() => doc.commit('Perspective Crop', [op('canvas.perspective_crop', '', { matrix: [...matrix], width: size.w, height: size.h })])).then(() => fit())
 }
+
+export type ColorModeName = 'rgb' | 'gray' | 'indexed' | 'duotone' | 'bitmap'
+
+export function modeChangePlan(from: ColorModeName, to: 'rgb' | 'gray'): ('rgb' | 'gray')[] {
+  if (from === to) return []
+  if (to === 'rgb') return from === 'bitmap' ? ['gray', 'rgb'] : ['rgb']
+  return from === 'indexed' ? ['rgb', 'gray'] : ['gray']
+}
+
+export function conditionalModeChange(sources: readonly ColorModeName[], target: 'rgb' | 'gray'): Promise<void> {
+  return guarded(async () => {
+    const doc = store.doc
+    if (!doc) return
+    const from = (doc.snapshot.color_mode ?? 'rgb') as ColorModeName
+    if (!sources.includes(from)) {
+      store.set({ status: `Conditional Mode Change: ${from} is not a source mode, nothing changed.` })
+      return
+    }
+    const steps = modeChangePlan(from, target)
+    for (const mode of steps) await doc.commit(mode === 'gray' ? 'Grayscale' : 'RGB Color', [op('image.mode', '', { color: mode })])
+    store.set({ status: steps.length ? `Conditional Mode Change: ${from} → ${target}` : `Conditional Mode Change: already ${target}` })
+  }) as Promise<void>
+}

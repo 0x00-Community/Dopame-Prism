@@ -394,6 +394,7 @@ export interface AppState {
     | 'photomerge'
     | 'mergeHdr'
     | 'variables'
+    | 'conditionalMode'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

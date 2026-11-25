@@ -144,6 +144,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
           label: 'Automate',
           items: [
             { label: 'Batch…', run: () => store.set({ dialog: 'batch' }) },
+            { label: 'Conditional Mode Change…', run: () => store.set({ dialog: 'conditionalMode' }), disabled: !hasDoc },
             { label: 'Contact Sheet II…', run: () => store.set({ dialog: 'contactSheet' }) },
             { label: 'Photomerge…', run: () => store.set({ dialog: 'photomerge' }) },
             { label: 'Merge to HDR Pro…', run: () => store.set({ dialog: 'mergeHdr' }) },
