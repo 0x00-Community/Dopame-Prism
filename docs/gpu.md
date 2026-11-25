@@ -185,3 +185,15 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 - **相同的公式与常量。** 上面第 5、7 节列出的对应函数（`hue_saturation`、`selective_color`、`adjust_span`、`end_group`、`gradient_position`、`emboss_offset`、`clouds_value` 等）；Color Balance 的表由 `colorBalanceTable` 按 Worker 的方法构造；画笔光标与选项栏的笔尖预览按 Worker 画一个印点的方式生成。
 - **哪些可以被 golden 检查到。** 多数滤镜预览只在 0 级（100% 显示）精确：Mosaic 在格子 ≤ 16 px、Median / Dust & Scratches 在半径 ≤ 5 时于 0 级计算，因此这个范围内的预览受 golden 检查；更大时在更粗的级别上近似。Box / Motion Blur、Blur / Sharpen 工具的预览在缩小显示时是显示像素上的近似。选中像素的自由变换预览是双线性，提交是双三次，两者本来就不同。
 - **以 Worker 为准。** Healing、Spot Healing、Smudge 的预览只是示意（仿制 / 深色笔画 / GPU 涂抹），提交时总是由 Worker 的像素替换（`commitStroke` 不走本地 bake）。
+
+## 9. 设备丢失
+
+`GpuEngine` 的 `device.lost` 兑现时（驱动重置、切换显卡、`device.destroy()`），`ui/app/gpuDevice.ts` 的 `installGpu` 注册的回调重建显示：
+
+1. 状态栏提示正在重建；`GpuEngine.create()` 新建适配器、设备和全部管线，失败时隔 0.25 s、1 s、4 s 再试；
+2. 成功后沿用旧引擎的 `budget` / `probe`，把显示工厂换成新引擎的 `DocGpu`，对每个打开的文档调 `DocumentSession.replaceDisplay`（[page.md](page.md) §1.7），与改画布尺寸时的 `#reshape` 是同一条全量重载路径。画布元素不变，新 `DocGpu` 在下一帧 `attach` 时用新设备重新 `configure` 同一个 `webgpu` 上下文；
+3. 四次都失败时设 `gpuError`，并以拒绝提示告诉用户先保存再重载编辑器（文档的真值在 Worker，保存不受影响）。
+
+为什么重建 GPU 而不是退回 `CpuDisplay`：一个 canvas 只能有一种上下文，已经拿过 `webgpu` 的视口画布拿不到 `2d`，退回 CPU 得重新挂载视口；CPU 显示也没有笔刷、滤镜、调整的即时预览。设备丢失通常是暂时的，像素的真值在 Worker，重建只是重新取页，实测 1920×1080 一层的文档 33 ms 恢复画面。
+
+测试入口：Ctrl+Alt+Shift+L 调 `simulateDeviceLoss()`（`device.destroy()`）。恢复后 Ctrl+Alt+G（`verifyComposite`）应报 `maxDiff` ≤ 1；在 acdev-main dev 上实测 0，恢复后的新笔画、撤销和第二次丢失同样为 0。

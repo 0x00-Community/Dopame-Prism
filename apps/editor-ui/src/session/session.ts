@@ -69,7 +69,7 @@ export class DocumentSession {
 
   readonly id: string
   display: DisplayBackend
-  readonly #factory: DisplayFactory
+  #factory: DisplayFactory
   snapshot: Snapshot
   activeLayerId: string
   mask: SelectionMask | null = null
@@ -867,6 +867,34 @@ export class DocumentSession {
     }
     perf.span('sync', 'reshape', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height })
     this.changed()
+  }
+
+  replaceDisplay(factory: DisplayFactory): Promise<void> {
+    const run = async () => {
+      if (this.#closed) return
+      const t0 = performance.now()
+      const old = this.display
+      this.#factory = factory
+      this.display = this.#createDisplay()
+      this.#attachLoader()
+      this.#historyPseudo = null
+      this.#ghosts.clear()
+      this.#effects = new Set()
+      this.#quickShown = false
+      this.#channelViewShown = false
+      this.#duotoneShown = false
+      try {
+        await this.#loadAll()
+        if (this.maskView) this.display.invalidate(`${this.maskView}${MASK_VIEW}`, this.#fullCanvas(), this.#fullCanvas())
+      } finally {
+        old.destroy()
+      }
+      perf.span('sync', 'display rebuilt', performance.now() - t0, { kind: this.display.kind, width: this.snapshot.width, height: this.snapshot.height })
+      this.changed()
+    }
+    const next = this.#queue.then(run, run)
+    this.#queue = next.catch(() => undefined)
+    return next
   }
 
   async refreshHistory(): Promise<void> {

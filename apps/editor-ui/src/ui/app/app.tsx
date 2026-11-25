@@ -9,7 +9,7 @@ import { offerRecovery, watchWorker } from '../../actions/recovery.ts'
 import { SCREEN_MODES, store, useApp } from '../../state/store.ts'
 import { CpuDisplay } from '../../render/cpu/display.ts'
 import { GpuEngine } from '../../render/gpu/device.ts'
-import { DocGpu } from '../../render/gpu/engine.ts'
+import { installGpu, simulateDeviceLoss } from './gpuDevice.ts'
 import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
 import { restoreToolMemory } from './toolDefs.ts'
 import { menuShortcut } from './menus.ts'
@@ -45,7 +45,7 @@ async function boot(): Promise<void> {
     store.set({ cpu: true, gpuError: `WebGPU unavailable: ${engine}`, status: `CPU display: ${engine}` })
     console.log(`[editor] cpu display: ${engine}`)
   } else {
-    actions.setDisplayFactory((width, height) => new DocGpu(engine, width, height))
+    installGpu(engine)
     store.set({ gpuAdapter: engine.info.adapter, status: `WebGPU ready: ${engine.info.adapter}` })
     console.log(`[editor] webgpu ${JSON.stringify(engine.info)}`)
   }
@@ -156,6 +156,7 @@ function shortcut(e: KeyboardEvent): boolean {
   if ((key === 'backspace' || key === 'delete') && !mod && store.state.tool === 'move' && deleteSelectedGuide()) return true
   if (e.ctrlKey && e.altKey && e.code === 'KeyB') return void actions.benchmarkReload(e.shiftKey ? 1 : 10, e.shiftKey), true
   if (e.ctrlKey && e.altKey && e.code === 'KeyG' && store.doc) return void store.doc.verifyComposite(), true
+  if (e.ctrlKey && e.altKey && e.shiftKey && e.code === 'KeyL') return simulateDeviceLoss(), true
   if (e.metaKey && e.altKey && !e.shiftKey && e.code === 'KeyE') return actions.stampSelected(), true
   const command = menuShortcut(e)
   if (command) {

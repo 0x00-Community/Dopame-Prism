@@ -56,6 +56,10 @@
 - 关闭之后才轮到执行的提交 / 撤销抛 `DocumentClosed`；`actions/internal.ts` 的 `report` 只记日志、不在状态栏提示它（关闭文档不应看起来像出错）。已在途的回执到达时 `#apply` 直接返回。
 - 工厂方法（`create`、`duplicate`、`fromSnapshot`、`openAsset`）首次加载失败时关闭会话再抛出，不泄漏显示资源和 Worker 文档。
 
+### 1.7 换显示后端（`replaceDisplay`）
+
+`replaceDisplay(factory)` 换掉会话的显示工厂，用新工厂建一个显示后端，再走与 `#reshape` 相同的全量重载（`#loadAll`：图层程序、各图层失效、选区、图层蒙版、历史、缩略图），旧后端在 `finally` 里销毁。它排在提交队列里，所以不会和在途的提交、撤销交错。只属于旧后端的显示状态在重建前清掉：历史画笔的伪图层、移动残影、效果图层集合，以及快速蒙版 / 通道视图 / 双色调“已显示”的标记（重建后由 `#pushLayers` 按当前状态重新放进程序）；蒙版视图在重载后重新失效一次。目前唯一的调用者是 GPU 设备丢失后的恢复（[gpu.md](gpu.md) §9）。
+
 ## 2. 图层树：扁平顺序（`model/layerTree.ts`）
 
 快照的 `nodes` 自下而上列出所有图层。组的表头紧挨在它连续的子树**上面**，每个节点带 `parent_id`，所以树是隐含在扁平顺序里的。面板行、拖放目标和 GPU 合成程序都从这张表推出来，会话和面板都不自己遍历树。
@@ -176,7 +180,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | `GpuEngine`（设备、各程序的管线） | 启动流程（`ui/app/app.tsx` `boot`，唯一的组合根）：创建引擎，用 `setDisplayFactory`（`session/displayFactory.ts`）注入 `DisplayFactory`，自己保留引擎引用做 `?budget` / `?probe`；store 只存适配器名字符串 `gpuAdapter`。`session/`、`state/`、`actions/` 只依赖 `model/display.ts` 的 `DisplayBackend` 接口，不 import `render/`（`tools/check-layers.ts` 检查） | 页面生命周期 |
 | 一个文档的 GPU 资源：两个 `PageAtlas`（图层、蒙版）、级别 uniform、LUT、各 uniform 缓冲、合成纹理、`FilterPass`、笔迹页与页表、选区纹理、meta 与印点缓冲、涂抹的 `accum` | `DocGpu`（`render/gpu/engine.ts`）；笔迹页、页表和 `accum` 由它持有的 `StrokeBuffer`（`render/gpu/strokeBuffer.ts`）管 | `destroy()` 幂等，全部释放（笔迹部分经 `StrokeBuffer.dispose()`；同时 `PageStreamer.dispose()`，之后不再发起页面加载，已排队的仍会兑现）。缓冲扩容时旧缓冲先进 `#retired` / `#retiredTextures`，提交后再销毁；读回用的暂存缓冲在 `mapRead`（`render/gpu/readback.ts`）的 `finally` 里销毁；每笔的临时纹理和 uniform 在提交后销毁 |
 | CPU 显示的瓦片缓存与重试定时器 | `CpuDisplay`（`render/cpu/display.ts`） | `destroy()`；重试定时器同一时间只有一个，销毁时取消 |
-| 显示后端 | `DocumentSession`：构造时经工厂创建 | `#reshape` 换新后端时在 `finally` 里销毁旧的；`close()` 销毁 |
+| 显示后端 | `DocumentSession`：构造时经工厂创建 | `#reshape` 和 `replaceDisplay` 换新后端时在 `finally` 里销毁旧的；`close()` 销毁 |
 | Worker 里的文档、会话的定时器 | `DocumentSession` | `close()`（见 §1.6）；工厂方法首次加载失败时也会 `close()` |
 | 新会话在交给 store 之前的第一批编辑（拉直裁剪的副本、编辑内容的子文档） | `actions/view.ts` `adoptWhenReady` | 编辑抛错时 `close()` 会话再抛出，成功后才 `adopt`；`DocumentSession.duplicate` 先等源文档 `idle()` |
 | 跟着文档走的缓存（磁性套索的边缘图、生成图像资源的定时器） | `DocumentSession.own(release)` 登记 | 会话 `close()` 时执行（会话自己的 `Disposer`）；数据组变量按会话对象放在 `WeakMap` 里 |
