@@ -914,3 +914,80 @@ TEST(gif_export_limits_the_palette_to_the_requested_colors) {
   }
   CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "gif"}, {"colors", 1}}).code(), std::string("INVALID_ARGUMENT"));
 }
+
+namespace {
+
+Bytes psd_header(std::uint32_t w, std::uint32_t h, std::uint16_t channels) {
+  Builder f;
+  f.key("8BPS");
+  f.u16(1);
+  for (int i = 0; i < 6; ++i) {
+    f.u8(0);
+  }
+  f.u16(channels);
+  f.u32(h);
+  f.u32(w);
+  f.u16(8);
+  f.u16(channels == 1 ? 1 : 3);
+  return f.out;
+}
+
+}
+
+TEST(open_rejects_an_oversized_psd_header_before_reading_pixels) {
+  Env env;
+  Builder f;
+  f.bytes(psd_header(40000, 40000, 1));
+  f.u32(0);
+  f.u32(0);
+  f.u32(0);
+  f.u16(1);
+  for (int y = 0; y < 40000; ++y) {
+    f.u16(0);
+  }
+  Call opened = env.call("document.open", {{"asset_id", upload(env, f.out)}});
+  CHECK(!opened.ok());
+  CHECK_EQ(opened.code(), std::string("OUT_OF_BUDGET"));
+  Bytes header_only = psd_header(40000, 40000, 3);
+  Call bare = env.call("document.open", {{"asset_id", upload(env, header_only)}});
+  CHECK_EQ(bare.code(), std::string("OUT_OF_BUDGET"));
+}
+
+TEST(psd_rle_channel_with_short_rows_fails_before_allocating_the_layer) {
+  const int side = 200000;
+  Builder layer;
+  layer.u16(1);
+  layer.u32(0);
+  layer.u32(0);
+  layer.u32(static_cast<std::uint32_t>(side));
+  layer.u32(static_cast<std::uint32_t>(side));
+  layer.u16(1);
+  layer.u16(0);
+  layer.u32(static_cast<std::uint32_t>(2 + side * 2));
+  layer.key("8BIM");
+  layer.key("norm");
+  layer.u8(255);
+  layer.u8(0);
+  layer.u8(0x08);
+  layer.u8(0);
+  layer.u32(12);
+  layer.u32(0);
+  layer.u32(0);
+  layer.u8(3);
+  layer.bytes({'a', 'b', 'c'});
+  layer.u16(1);
+  for (int y = 0; y < side; ++y) {
+    layer.u16(0);
+  }
+  Builder f;
+  f.bytes(psd_header(64, 64, 1));
+  f.u32(0);
+  f.u32(0);
+  f.u32(static_cast<std::uint32_t>(layer.out.size() + 4));
+  f.u32(static_cast<std::uint32_t>(layer.out.size()));
+  f.bytes(layer.out);
+  PsdDocument psd;
+  std::string error;
+  CHECK(!read_psd(f.out.data(), f.out.size(), psd, error, ppool()));
+  CHECK(error.find("truncated") != std::string::npos);
+}

@@ -251,12 +251,17 @@ Reply Kernel::open_asset(const Json &payload) {
   const std::string asset_id = get_string(payload, "asset_id");
   MappedFile file = assets_.map(asset_id);
   if (psd_signature(file.data(), file.size())) {
+    int pw = 0;
+    int ph = 0;
+    if (!psd_dimensions(file.data(), file.size(), pw, ph)) {
+      fail(StatusCode::InvalidArgument, "asset " + asset_id + " is not a readable PSD");
+    }
+    check_canvas(pw, ph);
     PsdDocument psd;
     std::string error;
     if (!read_psd(file.data(), file.size(), psd, error, pool_)) {
       fail(StatusCode::InvalidArgument, error);
     }
-    check_canvas(psd.width, psd.height);
     auto doc = new_document(get_string_or(payload, "name", ""), psd.width, psd.height);
     const std::string policy = profile_policy(payload);
     Json report = import_psd(psd, doc->state, next_layer_id_, doc->generation_clock, pool_);

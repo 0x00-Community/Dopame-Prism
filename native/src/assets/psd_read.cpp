@@ -89,9 +89,8 @@ std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t 
   const std::size_t bpc = depth == 16 ? 2 : 1;
   const std::size_t row = static_cast<std::size_t>(w) * bpc;
   const std::size_t total = row * static_cast<std::size_t>(h);
-  std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
   if (total == 0) {
-    return out;
+    return {};
   }
   if (len < 2) {
     throw PsdError("PSD channel has no compression field");
@@ -111,14 +110,23 @@ std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t 
     if (avail < counts) {
       throw PsdError("PSD RLE channel is truncated");
     }
+    const auto row_count = [&](int y) {
+      const std::uint8_t *c = p + static_cast<std::size_t>(y) * width;
+      return wide ? static_cast<std::size_t>(load_be32(c)) : static_cast<std::size_t>(load_be16(c));
+    };
+    const std::size_t shortest = 2 * ((row + 127) / 128);
+    std::size_t packed = counts;
+    for (int y = 0; y < h; ++y) {
+      const std::size_t n = row_count(y);
+      if (n < shortest || n > avail - packed) {
+        throw PsdError("PSD RLE channel is truncated");
+      }
+      packed += n;
+    }
     raw.resize(total);
     std::size_t off = counts;
     for (int y = 0; y < h; ++y) {
-      const std::uint8_t *c = p + static_cast<std::size_t>(y) * width;
-      const std::size_t n = wide ? static_cast<std::size_t>(load_be32(c)) : static_cast<std::size_t>(load_be16(c));
-      if (off + n > avail) {
-        throw PsdError("PSD RLE channel is truncated");
-      }
+      const std::size_t n = row_count(y);
       unpack_bits(p + off, n, raw.data() + static_cast<std::size_t>(y) * row, row);
       off += n;
     }
@@ -148,6 +156,7 @@ std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t 
   if (bpc == 1) {
     return raw;
   }
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
   if (low) {
     low->resize(out.size());
     for (std::size_t i = 0; i < out.size(); ++i) {
