@@ -18,14 +18,14 @@ export interface DataSets {
   readonly rows: readonly (readonly string[])[]
 }
 
-const defined = new Map<string, { vars: Variables; csv: string }>()
+const defined = new WeakMap<DocumentSession, { vars: Variables; csv: string }>()
 
 export function savedVariables(doc: DocumentSession): { vars: Variables; csv: string } | null {
-  return defined.get(doc.id) ?? null
+  return defined.get(doc) ?? null
 }
 
 export function saveVariables(doc: DocumentSession, vars: Variables, csv: string): void {
-  defined.set(doc.id, { vars, csv })
+  defined.set(doc, { vars, csv })
 }
 
 export function parseCsv(text: string): DataSets {

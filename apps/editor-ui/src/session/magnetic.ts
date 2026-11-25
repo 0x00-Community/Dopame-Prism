@@ -50,6 +50,7 @@ export function loadEdges(doc: DocumentSession, contrast: number): Promise<void>
         cost[i] = g < floor * 0.5 ? 1 : 1 - 0.97 * g
       }
       map = { doc: doc.id, scale, w, h, grad, cost }
+      doc.own(() => dropEdges(doc.id))
     })
     .finally(() => {
       loading = null
@@ -57,8 +58,8 @@ export function loadEdges(doc: DocumentSession, contrast: number): Promise<void>
   return loading
 }
 
-export function dropEdges(): void {
-  map = null
+export function dropEdges(docId?: string): void {
+  if (docId === undefined || map?.doc === docId) map = null
 }
 
 export function snapToEdge(x: number, y: number, width: number, contrast: number): [number, number] {

@@ -10,6 +10,7 @@ import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat
 import { GoldenDiff } from '../platform/golden.ts'
 import { type Thumb, unionRect, runLimited, boxThumb, firstRegion } from './sessionUtil.ts'
 import { buildTransaction } from './transaction.ts'
+import { Disposer } from '../platform/dispose.ts'
 
 const GHOST = '::outside'
 const MASK_VIEW = '::maskview'
@@ -83,6 +84,7 @@ export class DocumentSession {
   #listeners = new Set<() => void>()
   #thumbTimer: ReturnType<typeof setTimeout> | null = null
   #closed = false
+  readonly #owned = new Disposer()
   #thumbWanted = new Set<string>()
   version = 0
 
@@ -995,9 +997,14 @@ export class DocumentSession {
     if (this.#closed) throw new DocumentClosed(this.id)
   }
 
+  own(release: () => void): void {
+    this.#owned.defer(release)
+  }
+
   close(notifyWorker = true): void {
     if (this.#closed) return
     this.#closed = true
+    this.#owned.dispose()
     if (this.#thumbTimer) clearTimeout(this.#thumbTimer)
     if (this.#channelsTimer) clearTimeout(this.#channelsTimer)
     this.#thumbTimer = null

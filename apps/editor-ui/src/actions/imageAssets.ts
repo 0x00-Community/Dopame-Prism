@@ -171,6 +171,11 @@ export function toggleGenerateAssets(): Promise<void> {
     if (!dir) return
     const w: Watch = { doc, dir, revision: -1, busy: false, runs: 0, timer: setInterval(() => void tick(), 1000) }
     watch = w
+    doc.own(() => {
+      if (watch !== w) return
+      clearInterval(w.timer)
+      watch = null
+    })
     const tick = async () => {
       if (watch !== w || w.busy || w.doc.closed) {
         if (w.doc.closed && watch === w) {
