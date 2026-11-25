@@ -847,7 +847,19 @@ TEST(export_layer_alone_trims_to_its_pixels_and_skips_empty_layers) {
   CHECK(!e.result().contains("asset_id"));
   CHECK(env.snapshot(doc)["nodes"][1]["visible"] == false);
   CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "psd"}, {"layer", top}}).code(), std::string("INVALID_ARGUMENT"));
-  CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"trim", true}, {"width", 4}}).code(), std::string("INVALID_ARGUMENT"));
+  Call scaled = env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"layer", top}, {"trim", true}, {"scale", 2.0}});
+  REQUIRE(scaled.ok());
+  CHECK_EQ(scaled.result()["width"].get<int>(), 12);
+  CHECK_EQ(scaled.result()["height"].get<int>(), 6);
+  Call so = open(scaled);
+  REQUIRE(so.ok());
+  const Layer &sl = layer0(so);
+  CHECK_EQ(+sl.raster.pixel(6, 3)[2], 230);
+  CHECK_EQ(+sl.raster.pixel(11, 5)[3], 255);
+  Call sized = env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"layer", top}, {"trim", true}, {"width", 3}, {"height", 2}});
+  REQUIRE(sized.ok());
+  CHECK_EQ(sized.result()["width"].get<int>(), 3);
+  CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"scale", 2.0}, {"width", 4}}).code(), std::string("INVALID_ARGUMENT"));
   CHECK_EQ(env.call("document.export", {{"document_id", doc}, {"format", "png"}, {"layer", "nope"}}).code(), std::string("NOT_FOUND"));
 }
 

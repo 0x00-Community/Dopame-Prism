@@ -980,6 +980,7 @@ export class DocumentSession {
       readonly trim?: boolean
       readonly colors?: number
       readonly dither?: boolean
+      readonly scale?: number
     } = {},
   ): Promise<AssetRef & { export_report?: CompatReport; empty?: boolean }> {
     const payload = { document_id: this.id, format, quality, convert_srgb: format !== 'psd', ...options }

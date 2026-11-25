@@ -123,8 +123,9 @@ Reply Kernel::export_asset(const Json &payload) {
   if (format == "psd" && (!solo.empty() || trim)) {
     fail(StatusCode::InvalidArgument, "layer and trim do not apply to psd export");
   }
-  if (trim && (has_field(payload, "width") || has_field(payload, "height"))) {
-    fail(StatusCode::InvalidArgument, "trim cannot be combined with width or height");
+  const double factor = has_field(payload, "scale") ? get_number_in(payload, "scale", 0.01, 16.0) : 1.0;
+  if (has_field(payload, "scale") && (has_field(payload, "width") || has_field(payload, "height"))) {
+    fail(StatusCode::InvalidArgument, "scale cannot be combined with width or height");
   }
   const DocState solo_state = solo.empty() ? DocState{} : solo_layer(doc.state, solo);
   const DocState &source_state = solo.empty() ? doc.state : solo_state;
@@ -137,8 +138,10 @@ Reply Kernel::export_asset(const Json &payload) {
   const int oy = area.y;
   const int dw = area.w;
   const int dh = area.h;
-  const int w = format == "psd" ? dw : static_cast<int>(get_int_or(payload, "width", dw));
-  const int h = format == "psd" ? dh : static_cast<int>(get_int_or(payload, "height", dh));
+  const int sw = std::max(1, static_cast<int>(std::lround(dw * factor)));
+  const int sh = std::max(1, static_cast<int>(std::lround(dh * factor)));
+  const int w = format == "psd" ? dw : static_cast<int>(get_int_or(payload, "width", sw));
+  const int h = format == "psd" ? dh : static_cast<int>(get_int_or(payload, "height", sh));
   if (w < 1 || h < 1 || w > kMaxCanvas || h > kMaxCanvas) {
     fail(StatusCode::InvalidArgument, "export width and height must be 1.." + std::to_string(kMaxCanvas));
   }
@@ -154,7 +157,7 @@ Reply Kernel::export_asset(const Json &payload) {
     std::vector<std::uint8_t> band(static_cast<std::size_t>(dw) * 4 * kRows);
     for (int y = 0; y < dh; y += kRows) {
       const int rows = std::min(kRows, dh - y);
-      composite_region(layers, IRect{0, y, dw, rows}, band.data(), static_cast<std::size_t>(dw) * 4, pool_);
+      composite_region(layers, IRect{ox, oy + y, dw, rows}, band.data(), static_cast<std::size_t>(dw) * 4, pool_);
       write_pixels(full, 0, y, band.data(), dw, rows, static_cast<std::size_t>(dw) * 4, pool_);
     }
     resized = std::move(resample_layers({&full}, w, h, Resample::Bicubic, pool_).front());
