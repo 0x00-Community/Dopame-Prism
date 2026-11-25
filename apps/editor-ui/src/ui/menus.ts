@@ -1,3 +1,4 @@
+import { copyCss, copySvg } from '../core/actions/copyCss.ts'
 import { deleteEmptyLayers, flattenAllLayerEffects, flattenAllMasks } from '../core/actions/cleanup.ts'
 import { PROOF_LABELS, type ProofSetup } from '../core/colorProfile.ts'
 import { ANTIALIAS_MODES, antialiasOf, antialiasPatch } from '../tools/text.ts'
@@ -440,6 +441,9 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Hide Layers', keys: '⌘,', run: actions.hideLayers, disabled: !hasDoc },
         { label: 'Stamp Visible', keys: '⌥⇧⌘E', run: actions.stampVisible, disabled: !hasDoc },
         { label: 'Flatten Image', run: actions.flattenImage, disabled: !hasDoc },
+        'separator',
+        { label: 'Copy CSS', run: () => void copyCss(), disabled: !hasDoc },
+        { label: 'Copy SVG', run: () => void copySvg(), disabled: !hasDoc },
         {
           label: store.doc?.activeLayer?.link && (store.doc?.selectedTop.length ?? 0) <= 1 ? 'Unlink Layers' : 'Link Layers',
           run: actions.linkLayers,
