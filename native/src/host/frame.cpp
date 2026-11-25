@@ -4,6 +4,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <poll.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
@@ -11,11 +12,25 @@ namespace editor {
 
 namespace {
 
-bool drain(int fd, std::size_t size, bool &eof) {
+bool readable(int fd, int cancel_fd) {
+  if (cancel_fd < 0) {
+    return true;
+  }
+  pollfd fds[2] = {{fd, POLLIN, 0}, {cancel_fd, POLLIN, 0}};
+  for (;;) {
+    const int n = ::poll(fds, 2, -1);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    return n > 0 && fds[1].revents == 0;
+  }
+}
+
+bool drain(int fd, std::size_t size, bool &eof, int cancel_fd) {
   std::uint8_t scratch[65536];
   while (size > 0) {
     std::size_t n = size < sizeof(scratch) ? size : sizeof(scratch);
-    if (!read_exact(fd, scratch, n, eof)) {
+    if (!read_exact(fd, scratch, n, eof, cancel_fd)) {
       return false;
     }
     size -= n;
@@ -25,11 +40,14 @@ bool drain(int fd, std::size_t size, bool &eof) {
 
 }
 
-bool read_exact(int fd, void *data, std::size_t size, bool &eof, std::size_t &got) {
+bool read_exact(int fd, void *data, std::size_t size, bool &eof, std::size_t &got, int cancel_fd) {
   auto *p = static_cast<std::uint8_t *>(data);
   eof = false;
   got = 0;
   while (got < size) {
+    if (!readable(fd, cancel_fd)) {
+      return false;
+    }
     ssize_t n = ::read(fd, p + got, size - got);
     if (n == 0) {
       eof = true;
@@ -46,19 +64,19 @@ bool read_exact(int fd, void *data, std::size_t size, bool &eof, std::size_t &go
   return true;
 }
 
-bool read_exact(int fd, void *data, std::size_t size, bool &eof) {
+bool read_exact(int fd, void *data, std::size_t size, bool &eof, int cancel_fd) {
   std::size_t got = 0;
-  return read_exact(fd, data, size, eof, got);
+  return read_exact(fd, data, size, eof, got, cancel_fd);
 }
 
-ReadStatus read_frame(int fd, InFrame &out, std::size_t max_json, std::size_t max_bin) {
+ReadStatus read_frame(int fd, InFrame &out, std::size_t max_json, std::size_t max_bin, int cancel_fd) {
   std::uint8_t header[kFrameHeaderBytes];
   bool eof = false;
   out.json.clear();
   out.binary.clear();
   out.oversized = false;
   std::size_t got = 0;
-  if (!read_exact(fd, header, kFrameHeaderBytes, eof, got)) {
+  if (!read_exact(fd, header, kFrameHeaderBytes, eof, got, cancel_fd)) {
     if (!eof) {
       return ReadStatus::IoError;
     }
@@ -71,21 +89,21 @@ ReadStatus read_frame(int fd, InFrame &out, std::size_t max_json, std::size_t ma
   std::size_t bin_len = load_le32(header + 8);
   bool too_large = json_len > max_json || bin_len > max_bin;
   if (json_len > max_json) {
-    if (!drain(fd, json_len + bin_len, eof)) {
+    if (!drain(fd, json_len + bin_len, eof, cancel_fd)) {
       return eof ? ReadStatus::Truncated : ReadStatus::IoError;
     }
   } else {
     out.json.resize(json_len);
-    if (json_len > 0 && !read_exact(fd, &out.json[0], json_len, eof)) {
+    if (json_len > 0 && !read_exact(fd, &out.json[0], json_len, eof, cancel_fd)) {
       return eof ? ReadStatus::Truncated : ReadStatus::IoError;
     }
     if (bin_len > max_bin) {
-      if (!drain(fd, bin_len, eof)) {
+      if (!drain(fd, bin_len, eof, cancel_fd)) {
         return eof ? ReadStatus::Truncated : ReadStatus::IoError;
       }
     } else {
       out.binary.resize(bin_len);
-      if (bin_len > 0 && !read_exact(fd, out.binary.data(), bin_len, eof)) {
+      if (bin_len > 0 && !read_exact(fd, out.binary.data(), bin_len, eof, cancel_fd)) {
         return eof ? ReadStatus::Truncated : ReadStatus::IoError;
       }
     }

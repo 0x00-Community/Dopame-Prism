@@ -3,17 +3,21 @@
 #include "editor/kernel.hpp"
 #include "editor/service.hpp"
 #include "editor/thread_pool.hpp"
+#include "editor/unique_fd.hpp"
 
+#include <cerrno>
 #include <condition_variable>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
-#include <memory>
+#include <fcntl.h>
+#include <functional>
 #include <mutex>
 #include <new>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <unistd.h>
 
@@ -44,11 +48,12 @@ void finish(FrameQueue &queue, editor::ReadStatus status) {
   queue.changed.notify_all();
 }
 
-void read_frames(FrameQueue &queue) {
+void read_frames(FrameQueue &queue, int cancel_fd) {
   for (;;) {
     QueuedFrame item;
     try {
-      item.status = editor::read_frame(STDIN_FILENO, item.frame, editor::kMaxJsonBytes, editor::kMaxBinBytes);
+      item.status =
+          editor::read_frame(STDIN_FILENO, item.frame, editor::kMaxJsonBytes, editor::kMaxBinBytes, cancel_fd);
     } catch (const std::bad_alloc &) {
       item.status = editor::ReadStatus::IoError;
     }
@@ -71,57 +76,76 @@ void read_frames(FrameQueue &queue) {
   }
 }
 
-void reader_loop(std::shared_ptr<FrameQueue> queue) {
+void reader_loop(FrameQueue &queue, int cancel_fd) {
   try {
-    read_frames(*queue);
+    read_frames(queue, cancel_fd);
   } catch (...) {
     try {
-      finish(*queue, editor::ReadStatus::IoError);
+      finish(queue, editor::ReadStatus::IoError);
     } catch (...) {
     }
   }
 }
 
+struct WakePipe {
+  WakePipe() {
+    int fds[2];
+    if (::pipe(fds) != 0) {
+      throw std::system_error(errno, std::generic_category(), "pipe");
+    }
+    read_end.reset(fds[0]);
+    write_end.reset(fds[1]);
+    ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    ::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+  }
+
+  editor::UniqueFd read_end;
+  editor::UniqueFd write_end;
+};
+
 class ReaderThread {
 public:
-  ReaderThread() : queue_(std::make_shared<FrameQueue>()), thread_(reader_loop, queue_) {}
-  ~ReaderThread() {
-    if (!thread_.joinable()) {
-      return;
-    }
-    try {
-      std::lock_guard<std::mutex> lock(queue_->mutex);
-      queue_->stopping = true;
-      queue_->changed.notify_all();
-    } catch (...) {
-    }
-    thread_.join();
-  }
+  ReaderThread() : thread_(reader_loop, std::ref(queue_), wake_.read_end.get()) {}
+  ~ReaderThread() { stop(); }
   ReaderThread(const ReaderThread &) = delete;
   ReaderThread &operator=(const ReaderThread &) = delete;
 
   bool next(QueuedFrame &item) {
-    std::unique_lock<std::mutex> lock(queue_->mutex);
-    queue_->changed.wait(lock, [&] { return !queue_->items.empty() || queue_->finished; });
-    if (queue_->items.empty()) {
+    std::unique_lock<std::mutex> lock(queue_.mutex);
+    queue_.changed.wait(lock, [&] { return !queue_.items.empty() || queue_.finished; });
+    if (queue_.items.empty()) {
       return false;
     }
-    item = std::move(queue_->items.front());
-    queue_->items.pop_front();
-    queue_->bytes -= item.frame.json.size() + item.frame.binary.size();
-    queue_->changed.notify_all();
+    item = std::move(queue_.items.front());
+    queue_.items.pop_front();
+    queue_.bytes -= item.frame.json.size() + item.frame.binary.size();
+    queue_.changed.notify_all();
     return true;
   }
 
   editor::ReadStatus join() {
     thread_.join();
-    return queue_->final_status;
+    return queue_.final_status;
   }
 
-  void abandon() { thread_.detach(); }
+  void stop() noexcept {
+    if (!thread_.joinable()) {
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock(queue_.mutex);
+      queue_.stopping = true;
+      queue_.changed.notify_all();
+    }
+    const char byte = 0;
+    while (::write(wake_.write_end.get(), &byte, 1) < 0 && errno == EINTR) {
+    }
+    thread_.join();
+  }
 
 private:
-  std::shared_ptr<FrameQueue> queue_;
+  FrameQueue queue_;
+  WakePipe wake_;
   std::thread thread_;
 };
 
@@ -189,7 +213,7 @@ int main(int argc, char **argv) {
     }
   }
   if (write_failed) {
-    reader.abandon();
+    reader.stop();
   } else {
     switch (reader.join()) {
     case editor::ReadStatus::BadMagic: {

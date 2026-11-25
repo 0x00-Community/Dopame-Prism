@@ -434,6 +434,14 @@ void session(const std::string &worker_path) {
   expect(lines == 25 && parsed, "journal holds create + 17 commits + 7 undos");
 }
 
+void stdout_closed(const std::string &worker_path) {
+  const TempDir temp("editor-e2e");
+  Worker w(worker_path, {"--data-dir", temp.path()});
+  w.close_output();
+  send(w, "session.handshake", {{"client", "e2e"}, {"protocol_versions", {"1.0"}}});
+  expect(w.wait_for_exit() == 1, "closed stdout stops the reader thread and exits 1 while stdin stays open");
+}
+
 void bad_magic(const std::string &worker_path) {
   const TempDir temp("editor-e2e");
   const std::string &dir = temp.path();
@@ -458,6 +466,7 @@ int main(int argc, char **argv) {
   try {
     session(argv[1]);
     bad_magic(argv[1]);
+    stdout_closed(argv[1]);
   } catch (const std::exception &e) {
     std::fprintf(stderr, "  FAIL %s\n", e.what());
     ++g_failures;

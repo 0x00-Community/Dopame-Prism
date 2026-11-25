@@ -96,6 +96,8 @@ public:
     return reap();
   }
 
+  int wait_for_exit() { return reap(); }
+
 private:
   static void make_pipe(editor::UniqueFd &read_end, editor::UniqueFd &write_end) {
     int fds[2];
