@@ -5,7 +5,6 @@
 #include "editor/off_canvas.hpp"
 #include "editor/status.hpp"
 #include "editor/thread_pool.hpp"
-#include "editor/zlib_stream.hpp"
 
 #include "psd_internal.hpp"
 
@@ -76,11 +75,19 @@ std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t 
     std::size_t off = counts;
     for (int y = 0; y < h; ++y) {
       const std::size_t n = row_count(y);
-      unpack_bits(p + off, n, raw.data() + static_cast<std::size_t>(y) * row, row);
+      if (!packbits_decode(p + off, n, raw.data() + static_cast<std::size_t>(y) * row, row)) {
+        throw PsdError("PSD RLE row is shorter than the layer width");
+      }
       off += n;
     }
   } else if (compression == 2 || compression == 3) {
-    raw = inflate_all(p, avail, total);
+    if (!inflate_fits(avail, total)) {
+      throw PsdError("PSD ZIP channel is truncated");
+    }
+    raw.resize(total);
+    if (!inflate_exact(p, avail, raw.data(), total)) {
+      throw PsdError("PSD ZIP channel data is corrupt");
+    }
     if (compression == 3) {
       for (int y = 0; y < h; ++y) {
         std::uint8_t *r = raw.data() + static_cast<std::size_t>(y) * row;

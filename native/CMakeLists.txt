@@ -95,6 +95,7 @@ target_link_libraries(editor_ops PUBLIC editor_base)
 
 add_library(editor_io STATIC
   src/assets/asset_store.cpp
+  src/assets/compression.cpp
   src/assets/gif_write.cpp
   src/assets/raster_formats.cpp
   src/assets/tiff_read.cpp
@@ -103,7 +104,6 @@ add_library(editor_io STATIC
   src/assets/png_codec.cpp
   src/assets/psd_descriptor.cpp
   src/assets/psd_read.cpp
-  src/assets/psd_rle.cpp
   src/assets/psd_write.cpp
 )
 target_link_libraries(editor_io PUBLIC editor_base)

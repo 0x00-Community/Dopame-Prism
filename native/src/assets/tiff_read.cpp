@@ -1,10 +1,8 @@
 #include "editor/tiff_codec.hpp"
 
-#include "editor/endian.hpp"
+#include "compression.hpp"
 
-#if defined(EDITOR_HAVE_ZLIB)
-#include "editor/zlib_stream.hpp"
-#endif
+#include "editor/endian.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -111,27 +109,6 @@ bool open(const std::uint8_t *data, std::size_t size, ByteReader &r) {
   return false;
 }
 
-bool unpack_bits(const std::uint8_t *in, std::size_t n, std::vector<std::uint8_t> &out, std::size_t want) {
-  std::size_t i = 0;
-  while (i < n && out.size() < want) {
-    const int c = static_cast<std::int8_t>(in[i++]);
-    if (c >= 0) {
-      const std::size_t k = static_cast<std::size_t>(c) + 1;
-      if (i + k > n) {
-        return false;
-      }
-      out.insert(out.end(), in + i, in + i + k);
-      i += k;
-    } else if (c != -128) {
-      if (i >= n) {
-        return false;
-      }
-      out.insert(out.end(), static_cast<std::size_t>(1 - c), in[i++]);
-    }
-  }
-  return true;
-}
-
 bool lzw_decode(const std::uint8_t *in, std::size_t n, std::vector<std::uint8_t> &out, std::size_t want) {
   std::vector<std::uint16_t> prefix(4096);
   std::vector<std::uint8_t> suffix(4096);
@@ -199,30 +176,6 @@ bool lzw_decode(const std::uint8_t *in, std::size_t n, std::vector<std::uint8_t>
     old = static_cast<int>(code);
   }
   return true;
-}
-
-bool inflate_all(const std::uint8_t *in, std::size_t n, std::vector<std::uint8_t> &out, std::size_t want) {
-#if defined(EDITOR_HAVE_ZLIB)
-  InflateStream zs;
-  if (!zs.ok()) {
-    return false;
-  }
-  out.resize(want);
-  z_stream &s = zs.get();
-  s.next_in = const_cast<Bytef *>(in);
-  s.avail_in = static_cast<uInt>(n);
-  s.next_out = out.data();
-  s.avail_out = static_cast<uInt>(want);
-  const int rc = inflate(&s, Z_FINISH);
-  out.resize(want - s.avail_out);
-  return rc == Z_STREAM_END || rc == Z_OK || rc == Z_BUF_ERROR;
-#else
-  (void)in;
-  (void)n;
-  (void)out;
-  (void)want;
-  return false;
-#endif
 }
 
 }
@@ -338,11 +291,16 @@ bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink
     if (compression == 1) {
       strip.assign(in, in + std::min<std::size_t>(counts[s], want));
     } else if (compression == 32773) {
-      ok = unpack_bits(in, counts[s], strip, want);
+      strip.resize(want);
+      ok = packbits_decode(in, counts[s], strip.data(), want);
     } else if (compression == 5) {
       ok = lzw_decode(in, counts[s], strip, want);
     } else {
-      ok = inflate_all(in, counts[s], strip, want);
+      ok = inflate_fits(counts[s], want);
+      if (ok) {
+        strip.resize(want);
+        ok = inflate_exact(in, counts[s], strip.data(), want);
+      }
     }
     if (!ok || strip.size() < want) {
       error = "TIFF strip " + std::to_string(s) + " is truncated or corrupt";

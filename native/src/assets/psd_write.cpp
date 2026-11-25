@@ -79,7 +79,7 @@ void measure(const std::vector<Plane *> &planes, int lanes, const PlaneRows &rea
       for (Plane *plane : planes) {
         build_line(src, rect.w, lanes, plane->lane, depth, line);
         packed.clear();
-        pack_bits(line.data(), line.size(), packed);
+        packbits_encode(line.data(), line.size(), packed);
         plane->rows[static_cast<std::size_t>(y) + r] = static_cast<std::uint16_t>(packed.size());
       }
     });
@@ -107,7 +107,7 @@ void emit(const Plane &plane, int lanes, const PlaneRows &read, Writer &out, Thr
     pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
       std::vector<std::uint8_t> line;
       build_line(band + r * stride, plane.rect.w, lanes, plane.lane, depth, line);
-      pack_bits(line.data(), line.size(), packed[r]);
+      packbits_encode(line.data(), line.size(), packed[r]);
     });
     for (int r = 0; r < rows; ++r) {
       if (packed[static_cast<std::size_t>(r)].size() != plane.rows[static_cast<std::size_t>(y + r)]) {
@@ -484,7 +484,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
         std::vector<std::uint8_t> line;
         build_line(band + r * stride, width, merged_lanes, plane.lane, depth, line);
-        pack_bits(line.data(), line.size(), packed[r]);
+        packbits_encode(line.data(), line.size(), packed[r]);
       });
       for (int r = 0; r < rows; ++r) {
         out.bytes(packed[static_cast<std::size_t>(r)].data(), packed[static_cast<std::size_t>(r)].size());
@@ -498,7 +498,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       pool.parallel_for(static_cast<std::size_t>(rows), [&](std::size_t r) {
         std::vector<std::uint8_t> line;
         build_line(band + r * stride, width, 1, 0, depth, line);
-        pack_bits(line.data(), line.size(), packed[r]);
+        packbits_encode(line.data(), line.size(), packed[r]);
       });
       for (int r = 0; r < rows; ++r) {
         out.bytes(packed[static_cast<std::size_t>(r)].data(), packed[static_cast<std::size_t>(r)].size());

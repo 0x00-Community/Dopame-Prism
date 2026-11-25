@@ -5,6 +5,7 @@
 #include "editor/thread_pool.hpp"
 
 #include <cstring>
+#include <zlib.h>
 #include <random>
 
 inline std::vector<std::uint8_t> to_vector(const editor::ByteBuffer &b) {
@@ -92,7 +93,8 @@ TEST(png_banded_encoder_matches_pixels_across_bands) {
 
 namespace {
 
-std::vector<std::uint8_t> predicted_rgb16_tiff(bool big) {
+std::vector<std::uint8_t> rgb_tiff(bool big, unsigned bits, unsigned compression, unsigned predictor,
+                                   const std::vector<std::uint8_t> &strip) {
   std::vector<std::uint8_t> f;
   auto u16 = [&](unsigned v) {
     const std::uint8_t hi = static_cast<std::uint8_t>(v >> 8);
@@ -131,39 +133,74 @@ std::vector<std::uint8_t> predicted_rgb16_tiff(bool big) {
   u16(3);
   u32(3);
   u32(bits_at);
-  short_entry(259, 1);
+  short_entry(259, compression);
   short_entry(262, 2);
   long_entry(273, data_at);
   short_entry(277, 3);
   long_entry(278, 1);
-  long_entry(279, 12);
-  short_entry(317, 2);
+  long_entry(279, static_cast<std::uint32_t>(strip.size()));
+  short_entry(317, predictor);
   u32(0);
-  u16(16);
-  u16(16);
-  u16(16);
-  for (unsigned v : {0x1000u, 0x8000u, 0xFF00u, 0x1000u, 0x1000u, 0x0200u}) {
-    u16(v);
-  }
+  u16(bits);
+  u16(bits);
+  u16(bits);
+  f.insert(f.end(), strip.begin(), strip.end());
   return f;
+}
+
+std::vector<std::uint8_t> predicted_rgb16_tiff(bool big) {
+  std::vector<std::uint8_t> strip;
+  for (unsigned v : {0x1000u, 0x8000u, 0xFF00u, 0x1000u, 0x1000u, 0x0200u}) {
+    strip.push_back(static_cast<std::uint8_t>(big ? v >> 8 : v & 0xFF));
+    strip.push_back(static_cast<std::uint8_t>(big ? v & 0xFF : v >> 8));
+  }
+  return rgb_tiff(big, 16, 1, 2, strip);
+}
+
+std::vector<std::uint8_t> decode_tiff_pixels(const std::vector<std::uint8_t> &file, bool &ok) {
+  std::vector<std::uint8_t> rgba;
+  std::string error;
+  ok = decode_tiff(file.data(), file.size(),
+                   [&](int, int rows, const std::uint8_t *px, std::size_t stride) {
+                     for (int r = 0; r < rows; ++r) {
+                       rgba.insert(rgba.end(), px + static_cast<std::size_t>(r) * stride,
+                                   px + static_cast<std::size_t>(r) * stride + 8);
+                     }
+                   },
+                   error);
+  return rgba;
 }
 
 }
 
 TEST(tiff_decodes_16_bit_horizontal_predictor_in_both_byte_orders) {
   for (bool big : {true, false}) {
-    const std::vector<std::uint8_t> file = predicted_rgb16_tiff(big);
-    std::vector<std::uint8_t> rgba;
-    std::string error;
-    REQUIRE(decode_tiff(file.data(), file.size(),
-                        [&](int, int rows, const std::uint8_t *px, std::size_t stride) {
-                          for (int r = 0; r < rows; ++r) {
-                            rgba.insert(rgba.end(), px + static_cast<std::size_t>(r) * stride,
-                                        px + static_cast<std::size_t>(r) * stride + 8);
-                          }
-                        },
-                        error));
+    bool ok = false;
+    const std::vector<std::uint8_t> rgba = decode_tiff_pixels(predicted_rgb16_tiff(big), ok);
+    CHECK(ok);
     const std::vector<std::uint8_t> want = {0x10, 0x80, 0xFF, 255, 0x20, 0x90, 0x01, 255};
     CHECK(rgba == want);
   }
+}
+
+TEST(tiff_decodes_packbits_and_deflate_strips_and_rejects_short_ones) {
+  const std::vector<std::uint8_t> want = {10, 20, 30, 255, 40, 50, 60, 255};
+  bool ok = false;
+  CHECK(decode_tiff_pixels(rgb_tiff(false, 8, 32773, 1, {5, 10, 20, 30, 40, 50, 60}), ok) == want);
+  CHECK(ok);
+  const std::vector<std::uint8_t> repeat = {7, 7, 7, 255, 7, 7, 7, 255};
+  CHECK(decode_tiff_pixels(rgb_tiff(true, 8, 32773, 1, {0xFB, 7}), ok) == repeat);
+  CHECK(ok);
+  decode_tiff_pixels(rgb_tiff(false, 8, 32773, 1, {5, 10, 20, 30}), ok);
+  CHECK(!ok);
+  const std::uint8_t raw[6] = {10, 20, 30, 40, 50, 60};
+  uLongf zlen = compressBound(6);
+  std::vector<std::uint8_t> z(zlen);
+  REQUIRE(compress(z.data(), &zlen, raw, 6) == Z_OK);
+  z.resize(zlen);
+  CHECK(decode_tiff_pixels(rgb_tiff(false, 8, 8, 1, z), ok) == want);
+  CHECK(ok);
+  z.resize(z.size() - 6);
+  decode_tiff_pixels(rgb_tiff(false, 8, 8, 1, z), ok);
+  CHECK(!ok);
 }
