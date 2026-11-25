@@ -78,6 +78,29 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 
 **里程碑 254：画笔姿态（Brush Pose）**：画笔设置左栏“画笔姿态”（在传递之后，Photoshop 的位置）：倾斜 X / Y（−100 % … 100 %，对应 ±90°）、压力（1–100 %），以及“覆盖倾斜”“覆盖压力”。开启后鼠标输入一律用这里的倾斜和压力（鼠标本来没有），笔输入只在勾了覆盖时才用，所以用笔压 / 笔倾斜控制大小、角度、圆度、不透明度、流量的笔刷在鼠标下也能按设定的姿态工作；画笔设置底部预览同样经过姿态。只在页面里（`tools/dabs.ts` 的 `posed`），Worker 不变。没做：旋转（笔的转动角还没有进笔输入）。截图核对：60 px、圆度 30 % 的笔，大小控制 = 笔压、角度控制 = 笔倾斜；姿态关时鼠标笔迹全尺寸、扁椭圆水平；姿态开（压力 30 %、倾斜 Y 100 %）时笔迹变细、椭圆转向；预览与提交 golden 差 0。
 
+**里程碑 345：后端加盖审批、GPU 设备丢失后重建、一个门禁 `bun run check`、页面单元测试**（PhotoCraft 对照 03 §4.4、§7、§9，05 §2.6）：
+
+- **审批由后端加盖**：
+  - 以前页面在每个事务里写死 `approved: true`，后端原样转发，任何能调 `/rpc` 的东西都能自称是已批准的 Agent。
+  - 现在 `apps/editor-backend/approval.ts` 在 `edit.commit` / `edit.validate` 上丢掉传入的 `origin` / `policy`，统一加盖 `human` 和用户策略；以后的 Agent 通道用同一个函数加盖 `agent`。
+  - 应用内验证：直接向 `/rpc` 发伪造的 `origin:'agent', approved:true`，`history.list` 里记的是 `human`。
+- **设备丢失**：
+  - 重建 `GpuEngine`，并经 `DocumentSession.replaceDisplay` 整体重载显示（真值在 Worker 里，不丢数据）。分别在 0、0.25、1、4 s 重试，全部失败时提示保存后重载。
+  - 测试热键 Ctrl+Alt+Shift+L：画面 33 ms 后回来；丢失前后、丢失后再画一笔、第二次丢失后撤销，Ctrl+Alt+G 都是 maxDiff 0。
+- **门禁 `bun run check`**（`tools/check.ts`）按顺序执行 7 步，任一步失败就停：
+  1. `tsc`
+  2. 分层与无环检查
+  3. 令牌与对比度检查
+  4. bun 单元测试
+  5. 原生构建与 `editor_tests`
+  6. 文档路径检查（查出 `commands.md`、`gpu.md`、`protocol.md`、`architecture.md` 里过期的路径并已改正）
+  7. 起真 Worker，把 `capabilities.list` 与页面的 op 表（130 个 op、13 种混合模式）对拍
+
+  比较项为 0 或被跳过都算失败。`AGENTS.md` 新增 6 条规则：提交前跑门禁；不许改弱测试；同一检查两种修法都不成就停下来报告；移动代码与改行为分开提交；例外清单只许缩小；功能不完整就如实说明。`e2e/filter-golden.sh` 比较了 0 个像素时失败。
+- **页面单元测试**：61 个，分在 7 个文件：几何、图层树（含 `programDepth`）、印点、文件名、`canvasMenuFor`、数字表达式，以及后端审批。故意改坏仿射求逆时有 2 个测试失败。
+
+`62ded93`、`3aa0d55`、`5e11dc9`、`53b3144`。
+
 **里程碑 344：一个 `DialogFrame`、对话框记值、拒绝提示看得见**（借鉴 PhotoCraft `docs/ui-dialogs.md` 与 `notices.rs`）：
 
 - **对话框外框**：
