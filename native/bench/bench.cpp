@@ -532,6 +532,37 @@ int style_bench(Bench &b, int size, int iterations, const std::string &loop, dou
     }
     std::printf("digest %-24s %s\n", c.first, to_hex(sha256(all.data(), all.size())).substr(0, 16).c_str());
   }
+  {
+    const LayerStyle &all = cases.back().second;
+    const std::shared_ptr<const LayerEffects> base =
+        render_effects(pixels, nullptr, all, effects_source(pixels, nullptr, 1), b.pool);
+    Raster dabbed = pixels;
+    const double cx = shape.x;
+    const double cy = size * 0.5;
+    const double radius = 150.0;
+    for (int ty = static_cast<int>(cy - radius) / kTileSize; ty <= static_cast<int>(cy + radius) / kTileSize; ++ty) {
+      for (int tx = std::max(0, static_cast<int>(cx - radius)) / kTileSize;
+           tx <= static_cast<int>(cx + radius) / kTileSize; ++tx) {
+        Tile &t = dabbed.writable(tx, ty);
+        const IRect tr = dabbed.tile_rect(tx, ty);
+        for (int y = tr.y; y < tr.bottom(); ++y) {
+          for (int x = tr.x; x < tr.right(); ++x) {
+            const double cov = std::clamp(radius - std::hypot(x + 0.5 - cx, y + 0.5 - cy) + 0.5, 0.0, 1.0);
+            std::uint8_t *p = t.px + static_cast<std::size_t>(y - tr.y) * kTileStride +
+                              static_cast<std::size_t>(x - tr.x) * 4;
+            p[3] = static_cast<std::uint8_t>(std::lround(p[3] * (1.0 - cov)));
+          }
+        }
+        dabbed.finish(tx, ty);
+      }
+    }
+    EffectsUpdate info;
+    time_op("all of them, incremental after a 300 px dab", iterations, [&] {
+      update_effects(base, dabbed, nullptr, all, effects_source(dabbed, nullptr, 1), b.pool, &info);
+    });
+    std::printf("  %d changed tiles, window %d x %d, %s\n", info.changed_tiles, info.window.w, info.window.h,
+                info.kind == EffectsUpdate::Kind::Partial ? "partial" : "full");
+  }
   Json made = b.call("document.create", {{"name", "styles"}, {"width", size}, {"height", size}, {"background", "white"}})
                   .response["result"];
   const std::string doc = made["document_id"];

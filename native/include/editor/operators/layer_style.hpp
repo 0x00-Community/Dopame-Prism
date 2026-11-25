@@ -236,6 +236,22 @@ const EffectChannel *find_effect_channel(const std::string &name);
 std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const LayerMask *mask, const LayerStyle &style,
                                                    LayerEffects::Source source, ThreadPool &pool);
 
+LayerEffects::Source effects_source(const Raster &pixels, const LayerMask *mask, std::uint64_t style_version);
+
+struct EffectsUpdate {
+  enum class Kind : std::uint8_t { Full, Reused, Partial };
+  Kind kind = Kind::Full;
+  int changed_tiles = 0;
+  unsigned rebuilt = 0;
+  unsigned windowed = 0;
+  IRect window;
+};
+
+std::shared_ptr<const LayerEffects> update_effects(const std::shared_ptr<const LayerEffects> &old, const Raster &pixels,
+                                                   const LayerMask *mask, const LayerStyle &style,
+                                                   LayerEffects::Source source, ThreadPool &pool,
+                                                   EffectsUpdate *info = nullptr);
+
 void squared_distance_transform(std::vector<float> &grid, int w, int h, ThreadPool &pool);
 
 void gaussian_like_blur(std::vector<float> &plane, int w, int h, double sigma, ThreadPool &pool);

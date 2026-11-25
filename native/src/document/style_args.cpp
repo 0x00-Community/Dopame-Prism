@@ -50,31 +50,6 @@ const char *position_name(StrokePosition p) {
   return p == StrokePosition::Inside ? "inside" : p == StrokePosition::Center ? "center" : "outside";
 }
 
-LayerEffects::Source source_of(const Layer &layer, int width, int height) {
-  LayerEffects::Source s;
-  s.tiles.reserve(static_cast<std::size_t>(layer.raster.tiles_x()) * static_cast<std::size_t>(layer.raster.tiles_y()));
-  for (int ty = 0; ty < layer.raster.tiles_y(); ++ty) {
-    for (int tx = 0; tx < layer.raster.tiles_x(); ++tx) {
-      s.tiles.push_back(layer.raster.tile_ptr(tx, ty));
-    }
-  }
-  if (layer.vmask) {
-    if (const std::optional<LayerMask> m = effective_mask(layer)) {
-      s.mask = m->grid;
-      s.mask_value = m->value;
-      s.mask_enabled = true;
-    }
-  } else if (layer.mask) {
-    s.mask = layer.mask->grid;
-    s.mask_value = layer.mask->value;
-    s.mask_enabled = layer.mask->enabled;
-  }
-  s.style_version = layer.style_version;
-  s.width = width;
-  s.height = height;
-  return s;
-}
-
 }
 
 LayerStyle parse_style(const Json &style) {
@@ -366,13 +341,13 @@ void refresh_effects(DocState &state, ThreadPool &pool) {
       layer.effects.reset();
       continue;
     }
-    LayerEffects::Source source = source_of(layer, state.width, state.height);
+    const std::optional<LayerMask> vector_view = layer.vmask ? effective_mask(layer) : std::nullopt;
+    const LayerMask *effect_mask = vector_view ? &*vector_view : layer.mask ? &*layer.mask : nullptr;
+    LayerEffects::Source source = effects_source(layer.raster, effect_mask, layer.style_version);
     if (layer.effects && layer.effects->source == source) {
       continue;
     }
-    const std::optional<LayerMask> vector_view = layer.vmask ? effective_mask(layer) : std::nullopt;
-    const LayerMask *effect_mask = vector_view ? &*vector_view : layer.mask ? &*layer.mask : nullptr;
-    layer.effects = render_effects(layer.raster, effect_mask, *layer.style, std::move(source), pool);
+    layer.effects = update_effects(layer.effects, layer.raster, effect_mask, *layer.style, std::move(source), pool);
   }
 }
 

@@ -45,6 +45,7 @@ add_library(editor_ops STATIC
   src/operators/composite.cpp
   src/operators/content_aware.cpp
   src/operators/effects.cpp
+  src/operators/effects_update.cpp
   src/operators/erase.cpp
   src/operators/fill_layer.cpp
   src/operators/filter.cpp

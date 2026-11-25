@@ -1,10 +1,17 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include "editor/operators/layer_mask.hpp"
 #include "editor/operators/layer_style.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/selection.hpp"
+#include "editor/operators/shape.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -528,4 +535,462 @@ TEST(styles_bevel_and_emboss) {
   const Bytes before = d.composite();
   REQUIRE(d.commit({{{"op", "layer.merge_down"}, {"target_id", sq}, {"args", Json::object()}}}).ok());
   CHECK(max_diff(before, d.composite()) <= 1);
+}
+
+namespace {
+
+int pick(std::mt19937 &rng, int lo, int hi) { return lo + static_cast<int>(rng() % static_cast<unsigned>(hi - lo + 1)); }
+
+void paint_disc(Raster &r, double cx, double cy, double radius, bool erase, std::array<std::uint8_t, 3> rgb) {
+  const IRect box = intersect(IRect{static_cast<int>(std::floor(cx - radius - 1)),
+                                    static_cast<int>(std::floor(cy - radius - 1)), static_cast<int>(2 * radius + 4),
+                                    static_cast<int>(2 * radius + 4)},
+                              r.canvas());
+  if (box.empty()) {
+    return;
+  }
+  for (int ty = box.y / kTileSize; ty <= (box.bottom() - 1) / kTileSize; ++ty) {
+    for (int tx = box.x / kTileSize; tx <= (box.right() - 1) / kTileSize; ++tx) {
+      Tile &t = r.writable(tx, ty);
+      const IRect tr = intersect(r.tile_rect(tx, ty), box);
+      for (int y = tr.y; y < tr.bottom(); ++y) {
+        for (int x = tr.x; x < tr.right(); ++x) {
+          const double cov = std::clamp(radius - std::hypot(x + 0.5 - cx, y + 0.5 - cy) + 0.5, 0.0, 1.0);
+          if (cov <= 0.0) {
+            continue;
+          }
+          std::uint8_t *p = t.px + static_cast<std::size_t>(y - ty * kTileSize) * kTileStride +
+                            static_cast<std::size_t>(x - tx * kTileSize) * 4;
+          if (erase) {
+            p[3] = static_cast<std::uint8_t>(std::lround(p[3] * (1.0 - cov)));
+          } else {
+            p[0] = rgb[0];
+            p[1] = rgb[1];
+            p[2] = rgb[2];
+            p[3] = std::max(p[3], static_cast<std::uint8_t>(std::lround(255.0 * cov)));
+          }
+        }
+      }
+      r.finish(tx, ty);
+    }
+  }
+}
+
+Bytes raster_bytes(const Raster &r, ThreadPool &pool) {
+  Bytes out(static_cast<std::size_t>(r.width()) * static_cast<std::size_t>(r.height()) * 4);
+  read_pixels(r, r.canvas(), out.data(), static_cast<std::size_t>(r.width()) * 4, pool);
+  return out;
+}
+
+int effect_mismatches(const LayerEffects &a, const LayerEffects &b, ThreadPool &pool) {
+  int bad = 0;
+  for (const EffectChannel &c : kEffectChannels) {
+    if (a.*c.has != b.*c.has) {
+      std::fprintf(stderr, "channel %s: present %d vs %d\n", c.name, int(a.*c.has), int(b.*c.has));
+      ++bad;
+      continue;
+    }
+    if (!(a.*c.has)) {
+      continue;
+    }
+    const Bytes x = raster_bytes(a.*c.raster, pool);
+    const Bytes y = raster_bytes(b.*c.raster, pool);
+    if (x != y) {
+      std::size_t first = 0;
+      while (first < x.size() && x[first] == y[first]) {
+        ++first;
+      }
+      const int w = (a.*c.raster).width();
+      std::fprintf(stderr, "channel %s differs, first at (%d, %d): %d vs %d\n", c.name,
+                   static_cast<int>(first / 4 % static_cast<std::size_t>(w)),
+                   static_cast<int>(first / 4 / static_cast<std::size_t>(w)), x[first], y[first]);
+      ++bad;
+    }
+  }
+  return bad;
+}
+
+std::array<std::uint8_t, 3> random_rgb(std::mt19937 &rng) {
+  return {static_cast<std::uint8_t>(rng()), static_cast<std::uint8_t>(rng()), static_cast<std::uint8_t>(rng())};
+}
+
+void tweak_style(LayerStyle &s, std::mt19937 &rng, bool big) {
+  const int scale = big ? 4 : 1;
+  switch (pick(rng, 0, 11)) {
+  case 0:
+    s.shadow.enabled = true;
+    s.shadow.size = pick(rng, 0, 30 * scale);
+    s.shadow.distance = pick(rng, 0, 25);
+    s.shadow.spread = pick(rng, 0, 100);
+    s.shadow.angle = pick(rng, -180, 180);
+    s.shadow.color = random_rgb(rng);
+    break;
+  case 1:
+    s.stroke.enabled = true;
+    s.stroke.size = pick(rng, 1, 12 * scale);
+    s.stroke.position = static_cast<StrokePosition>(pick(rng, 0, 2));
+    s.stroke.color = random_rgb(rng);
+    break;
+  case 2:
+    s.glow.enabled = true;
+    s.glow.size = pick(rng, 0, 30 * scale);
+    s.glow.spread = pick(rng, 0, 100);
+    s.glow.color = random_rgb(rng);
+    break;
+  case 3:
+    s.inner.enabled = true;
+    s.inner.size = pick(rng, 0, 25 * scale);
+    s.inner.choke = pick(rng, 0, 100);
+    s.inner.distance = pick(rng, 0, 20);
+    s.inner.angle = pick(rng, -180, 180);
+    s.inner.color = random_rgb(rng);
+    break;
+  case 4:
+    s.inner_glow.enabled = true;
+    s.inner_glow.size = pick(rng, 0, 25 * scale);
+    s.inner_glow.choke = pick(rng, 0, 100);
+    s.inner_glow.source = pick(rng, 0, 1) ? GlowSource::Center : GlowSource::Edge;
+    s.inner_glow.color = random_rgb(rng);
+    break;
+  case 5:
+    s.satin.enabled = true;
+    s.satin.size = pick(rng, 1, 25 * scale);
+    s.satin.distance = pick(rng, 0, 20);
+    s.satin.angle = pick(rng, -180, 180);
+    s.satin.invert = pick(rng, 0, 1) == 1;
+    s.satin.color = random_rgb(rng);
+    break;
+  case 6:
+    s.bevel.enabled = true;
+    s.bevel.style = static_cast<BevelStyle>(pick(rng, 0, 3));
+    s.bevel.size = pick(rng, 1, 20 * scale);
+    s.bevel.soften = pick(rng, 0, 8 * scale);
+    s.bevel.depth = pick(rng, 1, 300);
+    s.bevel.up = pick(rng, 0, 1) == 1;
+    s.bevel.angle = pick(rng, -180, 180);
+    s.bevel.altitude = pick(rng, 0, 80);
+    s.bevel.highlight_color = random_rgb(rng);
+    s.bevel.shadow_color = random_rgb(rng);
+    break;
+  case 7:
+    s.gradient.enabled = true;
+    s.gradient.style = pick(rng, 0, 1) ? GradientStyle::Radial : GradientStyle::Linear;
+    s.gradient.angle = pick(rng, -180, 180);
+    s.gradient.scale = pick(rng, 10, 150);
+    s.gradient.reverse = pick(rng, 0, 1) == 1;
+    break;
+  case 8:
+    s.overlay.enabled = true;
+    s.overlay.color = random_rgb(rng);
+    break;
+  case 9:
+    s.pattern_overlay.scale = pick(rng, 25, 200);
+    break;
+  case 10:
+    s.shadow.opacity = pick(rng, 0, 100) / 100.0;
+    s.bevel.highlight_opacity = pick(rng, 0, 100) / 100.0;
+    break;
+  default: {
+    bool *flags[] = {&s.shadow.enabled,     &s.stroke.enabled, &s.glow.enabled,  &s.inner.enabled,
+                     &s.inner_glow.enabled, &s.satin.enabled,  &s.bevel.enabled, &s.gradient.enabled,
+                     &s.overlay.enabled,    &s.pattern_overlay.enabled};
+    bool &f = *flags[pick(rng, 0, 9)];
+    f = !f;
+    break;
+  }
+  }
+}
+
+LayerStyle random_style(std::mt19937 &rng, const std::shared_ptr<const Raster> &pattern, bool big) {
+  LayerStyle s;
+  for (int i = 0; i < 10; ++i) {
+    tweak_style(s, rng, big);
+  }
+  s.shadow.enabled = s.stroke.enabled = s.glow.enabled = s.inner.enabled = s.inner_glow.enabled = true;
+  s.satin.enabled = s.bevel.enabled = s.gradient.enabled = s.overlay.enabled = true;
+  s.pattern_overlay.enabled = true;
+  s.pattern_overlay.pattern = pattern;
+  s.pattern_overlay.w = pattern->width();
+  s.pattern_overlay.h = pattern->height();
+  for (int i = 0; i < 3; ++i) {
+    if (pick(rng, 0, 3) == 0) {
+      tweak_style(s, rng, big);
+    }
+  }
+  return s;
+}
+
+std::vector<std::uint8_t> mask_bytes(int w, int h, std::mt19937 &rng) {
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 255);
+  const int cx = pick(rng, 0, w);
+  const int cy = pick(rng, 0, h);
+  const double r = pick(rng, w / 4, w);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const double d = std::hypot(x - cx, y - cy) / r;
+      out[static_cast<std::size_t>(y) * w + x] = static_cast<std::uint8_t>(std::clamp(255.0 * (1.5 - d), 0.0, 255.0));
+    }
+  }
+  return out;
+}
+
+MaskPtr edit_mask(const MaskPtr &grid, std::vector<std::uint8_t> &bytes, int w, int h, std::mt19937 &rng,
+                  ThreadPool &pool) {
+  const int cx = pick(rng, 0, w);
+  const int cy = pick(rng, 0, h);
+  const int r = pick(rng, 5, 120);
+  const std::uint8_t v = static_cast<std::uint8_t>(pick(rng, 0, 255));
+  for (int y = std::max(0, cy - r); y < std::min(h, cy + r); ++y) {
+    for (int x = std::max(0, cx - r); x < std::min(w, cx + r); ++x) {
+      if (std::hypot(x - cx, y - cy) < r) {
+        bytes[static_cast<std::size_t>(y) * w + x] = v;
+      }
+    }
+  }
+  MaskPtr rebuilt = mask_from_bytes(w, h, 255, IRect{0, 0, w, h}, bytes.data(), static_cast<std::size_t>(w), pool);
+  auto out = std::make_shared<Mask>(*grid);
+  for (int ty = std::max(0, cy - r) / kTileSize; ty <= std::min(h - 1, cy + r) / kTileSize; ++ty) {
+    for (int tx = std::max(0, cx - r) / kTileSize; tx <= std::min(w - 1, cx + r) / kTileSize; ++tx) {
+      out->set_tile(tx, ty, rebuilt->tile_ptr(tx, ty));
+    }
+  }
+  return out;
+}
+
+}
+
+TEST(styles_incremental_effects_match_a_full_render) {
+  ThreadPool pool(4);
+  std::mt19937 rng(20261125);
+  struct Case {
+    int w;
+    int h;
+    bool big;
+    bool masked;
+  };
+  const Case cases[] = {{700, 520, false, false},  {1100, 900, false, true}, {1500, 1300, true, false},
+                        {2048, 1536, false, true}, {900, 1300, true, true},  {1800, 1800, false, false}};
+  int steps = 0;
+  int partial = 0;
+  int narrow = 0;
+  int restyled = 0;
+  int mismatches = 0;
+  for (const Case &c : cases) {
+    for (int trial = 0; trial < 2; ++trial) {
+      auto pattern = std::make_shared<Raster>(pick(rng, 3, 40), pick(rng, 3, 40));
+      {
+        std::vector<std::uint8_t> px(static_cast<std::size_t>(pattern->width()) * pattern->height() * 4);
+        for (std::uint8_t &b : px) {
+          b = static_cast<std::uint8_t>(rng());
+        }
+        write_pixels(*pattern, 0, 0, px.data(), pattern->width(), pattern->height(),
+                     static_cast<std::size_t>(pattern->width()) * 4, pool);
+      }
+      LayerStyle style = random_style(rng, pattern, c.big);
+      ShapeSpec shape;
+      shape.kind = pick(rng, 0, 1) ? ShapeLayerKind::RoundedRect : ShapeLayerKind::Ellipse;
+      shape.x = pick(rng, -c.w / 4, c.w / 3);
+      shape.y = pick(rng, -c.h / 4, c.h / 3);
+      shape.w = pick(rng, c.w / 3, c.w);
+      shape.h = pick(rng, c.h / 3, c.h);
+      shape.radius = pick(rng, 0, 80);
+      shape.fill = random_rgb(rng);
+      Raster pixels = render_shape(shape, c.w, c.h, pool);
+      std::vector<std::uint8_t> mbytes = mask_bytes(c.w, c.h, rng);
+      std::optional<LayerMask> mask;
+      if (c.masked) {
+        mask = LayerMask(
+            mask_from_bytes(c.w, c.h, 255, IRect{0, 0, c.w, c.h}, mbytes.data(), static_cast<std::size_t>(c.w), pool),
+            255, true, 1);
+      }
+      std::uint64_t version = 1;
+      const LayerMask *m = mask ? &*mask : nullptr;
+      auto fx = render_effects(pixels, m, style, effects_source(pixels, m, version), pool);
+      for (int step = 0; step < 6; ++step) {
+        const int kind = pick(rng, 0, 9);
+        const IRect b = pixels.bounds();
+        if (kind <= 4 && !b.empty()) {
+          const double r = pick(rng, 4, 150);
+          const double cx = b.x + r + rng() % static_cast<unsigned>(std::max(1.0, b.w - 2 * r));
+          const double cy = b.y + r + rng() % static_cast<unsigned>(std::max(1.0, b.h - 2 * r));
+          paint_disc(pixels, cx, cy, r, kind % 2 == 0, random_rgb(rng));
+        } else if (kind == 5) {
+          paint_disc(pixels, pick(rng, -50, c.w + 50), pick(rng, -50, c.h + 50), pick(rng, 4, 150), pick(rng, 0, 1),
+                     random_rgb(rng));
+        } else if (kind == 6 && mask) {
+          mask->grid = edit_mask(mask->grid, mbytes, c.w, c.h, rng, pool);
+        } else if (kind == 6 || kind == 7) {
+          paint_disc(pixels, pick(rng, 0, c.w), pick(rng, 0, c.h), pick(rng, 4, 60), true, random_rgb(rng));
+        } else {
+          tweak_style(style, rng, c.big);
+          ++version;
+          ++restyled;
+          if (kind == 9 && !b.empty()) {
+            paint_disc(pixels, b.x + b.w / 2.0, b.y + b.h / 2.0, pick(rng, 4, 100), true, random_rgb(rng));
+          }
+        }
+        EffectsUpdate info;
+        auto next = update_effects(fx, pixels, m, style, effects_source(pixels, m, version), pool, &info);
+        auto ref = render_effects(pixels, m, style, effects_source(pixels, m, version), pool);
+        const int bad = effect_mismatches(*next, *ref, pool);
+        if (bad) {
+          std::fprintf(stderr, "case %dx%d trial %d step %d kind %d: update kind %d window %d,%d %dx%d\n", c.w, c.h,
+                       trial, step, kind, static_cast<int>(info.kind), info.window.x, info.window.y, info.window.w,
+                       info.window.h);
+        }
+        mismatches += bad;
+        partial += info.kind == EffectsUpdate::Kind::Partial ? 1 : 0;
+        const long long area = static_cast<long long>(info.window.w) * info.window.h;
+        narrow += info.windowed && !info.window.empty() && area * 2 < static_cast<long long>(c.w) * c.h ? 1 : 0;
+        fx = next;
+        ++steps;
+      }
+    }
+  }
+  CHECK_EQ(mismatches, 0);
+  CHECK(partial * 2 > steps);
+  CHECK(narrow > 0);
+  CHECK(restyled > 0);
+}
+
+TEST(styles_incremental_effects_share_tiles_away_from_a_dab) {
+  ThreadPool pool(4);
+  const int size = 2048;
+  ShapeSpec shape;
+  shape.kind = ShapeLayerKind::RoundedRect;
+  shape.x = 200;
+  shape.y = 200;
+  shape.w = 1600;
+  shape.h = 1600;
+  shape.radius = 100;
+  shape.fill = {40, 90, 200};
+  Raster pixels = render_shape(shape, size, size, pool);
+  LayerStyle style;
+  style.shadow.enabled = style.stroke.enabled = style.glow.enabled = style.inner.enabled = true;
+  style.inner_glow.enabled = style.satin.enabled = style.bevel.enabled = style.gradient.enabled = true;
+  style.overlay.enabled = true;
+  style.shadow.size = style.glow.size = style.inner.size = style.inner_glow.size = style.bevel.size = 20;
+  style.stroke.size = 6;
+  auto fx = render_effects(pixels, nullptr, style, effects_source(pixels, nullptr, 1), pool);
+  paint_disc(pixels, 200, 900, 50, true, {0, 0, 0});
+  EffectsUpdate info;
+  auto next = update_effects(fx, pixels, nullptr, style, effects_source(pixels, nullptr, 1), pool, &info);
+  CHECK(info.kind == EffectsUpdate::Kind::Partial);
+  CHECK_EQ(info.rebuilt, 0u);
+  CHECK_EQ(info.changed_tiles, 1);
+  CHECK(info.window.w < 1024 && info.window.h < 1024);
+  auto ref = render_effects(pixels, nullptr, style, effects_source(pixels, nullptr, 1), pool);
+  CHECK_EQ(effect_mismatches(*next, *ref, pool), 0);
+  for (const EffectChannel &c : kEffectChannels) {
+    if (!(next.get()->*c.has)) {
+      continue;
+    }
+    const Raster &a = fx.get()->*c.raster;
+    const Raster &b = next.get()->*c.raster;
+    int fresh = 0;
+    for (int ty = 0; ty < a.tiles_y(); ++ty) {
+      for (int tx = 0; tx < a.tiles_x(); ++tx) {
+        fresh += a.shares_tile(b, tx, ty) ? 0 : 1;
+      }
+    }
+    CHECK(fresh <= 6);
+    CHECK(a.shares_tile(b, 6, 6));
+  }
+
+  LayerStyle recolored = style;
+  recolored.shadow.color = {200, 0, 0};
+  recolored.shadow.opacity = 0.3;
+  auto shaded = update_effects(next, pixels, nullptr, recolored, effects_source(pixels, nullptr, 2), pool, &info);
+  CHECK(info.kind == EffectsUpdate::Kind::Partial);
+  CHECK_EQ(info.rebuilt, 1u);
+  CHECK(shaded->stroke.shares_tile(next->stroke, 0, 3));
+  auto shaded_ref = render_effects(pixels, nullptr, recolored, effects_source(pixels, nullptr, 2), pool);
+  CHECK_EQ(effect_mismatches(*shaded, *shaded_ref, pool), 0);
+
+  LayerStyle faded = recolored;
+  faded.glow.opacity = 0.1;
+  auto same = update_effects(shaded, pixels, nullptr, faded, effects_source(pixels, nullptr, 3), pool, &info);
+  CHECK(info.kind == EffectsUpdate::Kind::Reused);
+  CHECK(same->glow.shares_tile(shaded->glow, 0, 3));
+}
+
+TEST(styles_paint_on_a_styled_layer_reports_only_the_window) {
+  Env env;
+  const Json style{{"drop_shadow", {{"enabled", true}, {"size", 12}, {"distance", 8}}},
+                   {"stroke", {{"enabled", true}, {"size", 4}}},
+                   {"outer_glow", {{"enabled", true}, {"size", 10}}},
+                   {"inner_shadow", {{"enabled", true}, {"size", 10}}},
+                   {"inner_glow", {{"enabled", true}, {"size", 10}}},
+                   {"satin", {{"enabled", true}}},
+                   {"bevel_emboss", {{"enabled", true}, {"size", 10}}},
+                   {"gradient_overlay", {{"enabled", true}}},
+                   {"color_overlay", {{"enabled", true}, {"opacity", 0.5}}}};
+  auto build = [&](Doc &d, bool styled_first, std::string &id, Json &painted) {
+    Call made = d.commit({{{"op", "shape.create"},
+                           {"args",
+                            {{"shape",
+                              {{"kind", "rounded_rect"},
+                               {"x", 100},
+                               {"y", 100},
+                               {"w", 1300},
+                               {"h", 1100},
+                               {"radius", 60},
+                               {"fill", {40, 90, 200}}}}}}}});
+    REQUIRE(made.ok());
+    id = d.nodes().back()["id"];
+    REQUIRE(d.commit({{{"op", "layer.rasterize"}, {"target_id", id}}}).ok());
+    const Json erase{{"op", "stroke.apply"},
+                     {"target_id", id},
+                     {"args",
+                      {{"tool", "eraser"},
+                       {"color", {0, 0, 0}},
+                       {"size", 120},
+                       {"hardness", 1},
+                       {"opacity", 1},
+                       {"flow", 1},
+                       {"clip", nullptr},
+                       {"dabs", {100, 700, 160, 760}}}}};
+    Call last;
+    if (styled_first) {
+      REQUIRE(d.commit(style_op(id, style)).ok());
+      last = d.commit(Json::array({erase}));
+    } else {
+      REQUIRE(d.commit(Json::array({erase})).ok());
+      last = d.commit(style_op(id, style));
+    }
+    REQUIRE(last.ok());
+    painted = last.result();
+  };
+  Doc a{env, env.create(1600, 1400)["document_id"]};
+  Doc b{env, env.create(1600, 1400)["document_id"]};
+  std::string a_id;
+  std::string b_id;
+  Json a_result;
+  Json b_result;
+  build(a, true, a_id, a_result);
+  build(b, false, b_id, b_result);
+  REQUIRE(!a_id.empty() && !b_id.empty());
+  int effect_rects = 0;
+  for (const Json &r : a_result["affected"]["rects"]) {
+    const std::string channel = r.value("channel", "");
+    if (channel.empty() || channel == "mask") {
+      continue;
+    }
+    ++effect_rects;
+    CHECK(r["x"].get<int>() >= 0);
+    CHECK(r["x"].get<int>() + r["w"].get<int>() <= 768);
+    CHECK(r["y"].get<int>() >= 256);
+    CHECK(r["y"].get<int>() + r["h"].get<int>() <= 1280);
+  }
+  CHECK(effect_rects >= 9);
+  for (const EffectChannel &c : kEffectChannels) {
+    Call ra = env.call("layer.read", {{"document_id", a.id}, {"layer_id", a_id}, {"channel", c.name}});
+    Call rb = env.call("layer.read", {{"document_id", b.id}, {"layer_id", b_id}, {"channel", c.name}});
+    REQUIRE(ra.ok());
+    REQUIRE(rb.ok());
+    const Bytes x(ra.binary.bytes(), ra.binary.bytes() + ra.binary.size);
+    const Bytes y(rb.binary.bytes(), rb.binary.bytes() + rb.binary.size);
+    CHECK(x == y);
+  }
+  CHECK(a.composite() == b.composite());
 }

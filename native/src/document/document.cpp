@@ -55,13 +55,35 @@ void add_effect_rects(Affected &out, const std::string &id, const LayerEffects *
   if (before == after) {
     return;
   }
+  auto content = [](const Raster &raster, int tx, int ty) {
+    const Tile *t = raster.tile(tx, ty);
+    if (!t || t->bounds.empty()) {
+      return IRect{};
+    }
+    IRect b = t->bounds;
+    b.x += tx * kTileSize;
+    b.y += ty * kTileSize;
+    return b;
+  };
   auto channel = [&](const char *name, bool LayerEffects::*has, Raster LayerEffects::*raster) {
     IRect r;
-    if (before && before->*has) {
-      r = unite(r, (before->*raster).bounds());
-    }
-    if (after && after->*has) {
-      r = unite(r, (after->*raster).bounds());
+    const Raster *was = before && before->*has ? &(before->*raster) : nullptr;
+    const Raster *now = after && after->*has ? &(after->*raster) : nullptr;
+    if (was && now && was->width() == now->width() && was->height() == now->height()) {
+      for (int ty = 0; ty < now->tiles_y(); ++ty) {
+        for (int tx = 0; tx < now->tiles_x(); ++tx) {
+          if (!now->shares_tile(*was, tx, ty)) {
+            r = unite(unite(r, content(*was, tx, ty)), content(*now, tx, ty));
+          }
+        }
+      }
+    } else {
+      if (was) {
+        r = unite(r, was->bounds());
+      }
+      if (now) {
+        r = unite(r, now->bounds());
+      }
     }
     if (!r.empty()) {
       out.effect_rects.emplace_back(id, name, r);
