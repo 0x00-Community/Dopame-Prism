@@ -16,6 +16,9 @@
 #include <new>
 
 #define STBI_WRITE_NO_STDIO
+#define STBIW_MALLOC(sz) editor::heap_malloc(sz)
+#define STBIW_REALLOC(p, newsz) editor::heap_realloc(p, newsz)
+#define STBIW_FREE(p) editor::heap_free(p)
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
@@ -88,8 +91,8 @@ ByteBuffer iccp_chunk(const std::vector<std::uint8_t> &icc, const std::string &n
     label = "ICC profile";
   }
   int zlen = 0;
-  std::vector<std::uint8_t> copy = icc;
-  unsigned char *z = stbi_zlib_compress(copy.data(), static_cast<int>(copy.size()), &zlen, 8);
+  codec_internal::HeapPtr<unsigned char> z(
+      stbi_zlib_compress(const_cast<unsigned char *>(icc.data()), static_cast<int>(icc.size()), &zlen, 8));
   ByteBuffer chunk;
   if (!z) {
     return chunk;
@@ -101,8 +104,7 @@ ByteBuffer iccp_chunk(const std::vector<std::uint8_t> &icc, const std::string &n
   std::memcpy(chunk.data() + 8, label.data(), label.size());
   chunk[8 + label.size()] = 0;
   chunk[9 + label.size()] = 0;
-  std::memcpy(chunk.data() + 10 + label.size(), z, static_cast<std::size_t>(zlen));
-  STBIW_FREE(z);
+  std::memcpy(chunk.data() + 10 + label.size(), z.get(), static_cast<std::size_t>(zlen));
   store_be32(chunk.data() + 8 + len, chunk_crc(chunk.data() + 4, len + 4));
   return chunk;
 }

@@ -511,13 +511,12 @@ std::string embedded_xmp(const std::uint8_t *data, std::size_t size) {
           return std::string(reinterpret_cast<const char *>(body + at), len - at);
         }
         int got = 0;
-        char *text = stbi_zlib_decode_malloc(reinterpret_cast<const char *>(body + at), static_cast<int>(len - at), &got);
+        codec_internal::HeapPtr<char> text(
+            stbi_zlib_decode_malloc(reinterpret_cast<const char *>(body + at), static_cast<int>(len - at), &got));
         if (!text) {
           return {};
         }
-        std::string out(text, static_cast<std::size_t>(got));
-        STBI_FREE(text);
-        return out;
+        return std::string(text.get(), static_cast<std::size_t>(got));
       }
       pos += 12 + len;
     }
@@ -547,12 +546,11 @@ std::vector<std::uint8_t> embedded_icc(const std::uint8_t *data, std::size_t siz
         }
         const std::size_t skip = static_cast<std::size_t>(nul - body) + 2;
         int got = 0;
-        char *raw =
-            stbi_zlib_decode_malloc(reinterpret_cast<const char *>(body + skip), static_cast<int>(len - skip), &got);
+        codec_internal::HeapPtr<char> raw(
+            stbi_zlib_decode_malloc(reinterpret_cast<const char *>(body + skip), static_cast<int>(len - skip), &got));
         if (raw && got > 0) {
-          out.assign(raw, raw + got);
+          out.assign(raw.get(), raw.get() + got);
         }
-        stbi_image_free(raw);
         break;
       }
       pos += 12 + len;
@@ -608,10 +606,7 @@ bool decode_image_stb(const std::uint8_t *data, std::size_t size, const RowSink 
   int w = 0;
   int h = 0;
   int comp = 0;
-  struct StbiFree {
-    void operator()(stbi_uc *p) const { stbi_image_free(p); }
-  };
-  std::unique_ptr<stbi_uc, StbiFree> pixels(stbi_load_from_memory(data, static_cast<int>(size), &w, &h, &comp, 4));
+  codec_internal::HeapPtr<stbi_uc> pixels(stbi_load_from_memory(data, static_cast<int>(size), &w, &h, &comp, 4));
   if (!pixels) {
     const char *reason = stbi_failure_reason();
     error =

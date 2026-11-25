@@ -1,9 +1,18 @@
 #pragma once
 
+#include "editor/memory.hpp"
+
 #include <cstdint>
+#include <memory>
 
 namespace editor {
 namespace codec_internal {
+
+struct HeapFree {
+  void operator()(void *p) const { heap_free(p); }
+};
+
+template <typename T> using HeapPtr = std::unique_ptr<T, HeapFree>;
 
 inline std::uint8_t paeth(int a, int b, int c) {
   int p = a + b - c;
