@@ -56,7 +56,8 @@ export function exportSvg(size?: { readonly width: number; readonly height: numb
           bytes.set(c, at)
           at += c.length
         }
-        parts.push(`  <image id="${layerId(n.name)}" x="${asset.x ?? 0}" y="${asset.y ?? 0}" width="${asset.width}" height="${asset.height}" href="data:image/png;base64,${base64(bytes)}"/>`)
+        const blend = n.blend_mode === 'normal' || n.blend_mode === 'pass-through' ? '' : ` style="mix-blend-mode:${n.blend_mode === 'linear-dodge' ? 'plus-lighter' : n.blend_mode}"`
+        parts.push(`  <image id="${layerId(n.name)}" x="${asset.x ?? 0}" y="${asset.y ?? 0}" width="${asset.width}" height="${asset.height}"${blend} href="data:image/png;base64,${base64(bytes)}"/>`)
         images += 1
       } finally {
         releaseAsset(asset)
