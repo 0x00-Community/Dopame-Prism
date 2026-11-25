@@ -70,7 +70,7 @@ TEST(select_modify_expand_contract_border_smooth) {
   CHECK_EQ(d.at(15, 30), 255);
   CHECK_EQ(d.at(14, 30), 0);
   CHECK_EQ(d.at(64, 30), 255);
-  CHECK_EQ(d.at(15, 15), 0); // corners are round: (15, 15) is 7.07 px from the rect
+  CHECK_EQ(d.at(15, 15), 0);
   CHECK_EQ(d.at(17, 17), 255);
 
   reset();
@@ -88,7 +88,6 @@ TEST(select_modify_expand_contract_border_smooth) {
   CHECK_EQ(d.at(40, 35), 0);
   CHECK_EQ(d.at(10, 30), 0);
 
-  // A one-pixel spike goes; the body stays.
   reset();
   REQUIRE(d.commit({rect("add", 60, 35, 6, 1)}).ok());
   CHECK_EQ(d.at(63, 35), 255);
@@ -96,7 +95,6 @@ TEST(select_modify_expand_contract_border_smooth) {
   CHECK_EQ(d.at(63, 35), 0);
   CHECK_EQ(d.at(40, 35), 255);
 
-  // Contracting everything keeps the canvas edges ("Apply effect at canvas bounds" off).
   REQUIRE(d.commit({{{"op", "selection.set"},
                      {"target_id", ""},
                      {"args", {{"mode", "replace"}, {"shape", {{"kind", "all"}}}}}}})
@@ -166,21 +164,18 @@ TEST(select_color_range_sampled_and_tonal) {
   CHECK_EQ(d.at(5, 5), 255);
   CHECK_EQ(d.at(25, 5), 255);
   CHECK_EQ(d.at(45, 5), 0);
-  CHECK_EQ(d.at(90, 70), 0); // the white background is far from red
+  CHECK_EQ(d.at(90, 70), 0);
   REQUIRE(range({{"colors", {{200, 30, 30}}}, {"fuzziness", 20}}).ok());
   CHECK(std::abs(d.at(25, 5) - 69) <= 2);
-  // Two samples: red and blue.
   REQUIRE(range({{"colors", {{200, 30, 30}, {30, 30, 200}}}, {"fuzziness", 10}}).ok());
   CHECK_EQ(d.at(45, 5), 255);
   CHECK_EQ(d.at(5, 5), 255);
-  // Tonal ranges on the composite: white is a highlight, black a shadow.
   REQUIRE(range({{"range", "highlights"}}).ok());
   CHECK_EQ(d.at(90, 70), 255);
   CHECK_EQ(d.at(65, 5), 0);
   REQUIRE(range({{"range", "shadows"}}).ok());
   CHECK_EQ(d.at(65, 5), 255);
   CHECK_EQ(d.at(90, 70), 0);
-  // The layer alone: transparent pixels are not selected even when white is sampled.
   Call layer_only = range({{"colors", {{0, 0, 0}}}, {"sample", "layer"}, {"fuzziness", 0}});
   REQUIRE(layer_only.ok());
   CHECK_EQ(d.at(65, 5), 255);

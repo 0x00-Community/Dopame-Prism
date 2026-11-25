@@ -38,7 +38,6 @@ struct Doc {
 
   Json snapshot() { return env.call("document.snapshot", {{"document_id", id}}).result(); }
 
-  // The whole canvas, one byte per pixel: the selection (0 when there is none) or a channel.
   Bytes selection() {
     Json snap = snapshot();
     const int w = snap["width"];
@@ -114,7 +113,6 @@ TEST(channels_save_load_combine_rename_delete) {
   const std::string c1 = channels[0]["id"];
   CHECK(d.channel(c1) == a);
 
-  // A second channel, then the second rect added into the first.
   REQUIRE(d.commit({rect_sel("replace", 32, 16, 16, 16)}).ok());
   REQUIRE(d.commit({op("channel.save", {{"name", "Box"}})}).ok());
   CHECK_EQ(d.snapshot()["channels"][1]["name"].get<std::string>(), std::string("Box"));
@@ -122,7 +120,6 @@ TEST(channels_save_load_combine_rename_delete) {
   CHECK_EQ(count(d.channel(c1), 255), static_cast<std::size_t>(2 * 16 * 16));
   CHECK_EQ(d.commit({op("channel.save", {{"mode", "add"}})}).code(), kInvalid);
 
-  // Load: replace, then intersect with the inverse of Box.
   REQUIRE(d.commit({op("selection.clear")}).ok());
   REQUIRE(d.commit({op("selection.load", {{"channel_id", c1}})}).ok());
   CHECK_EQ(count(d.selection(), 255), static_cast<std::size_t>(2 * 16 * 16));
@@ -139,7 +136,6 @@ TEST(channels_save_load_combine_rename_delete) {
   REQUIRE(d.undo().ok());
   REQUIRE(d.snapshot()["channels"].size() == 2);
   CHECK_EQ(count(d.channel(c1), 255), static_cast<std::size_t>(2 * 16 * 16));
-  // A new channel takes the first free default name.
   REQUIRE(d.commit({op("channel.delete", {{"channel_id", c1}})}).ok());
   REQUIRE(d.commit({op("channel.save")}).ok());
   CHECK_EQ(d.snapshot()["channels"][1]["name"].get<std::string>(), std::string("Alpha 1"));
@@ -151,7 +147,6 @@ TEST(channels_quick_mask_paints_the_selection) {
   Doc d{env, snap["document_id"]};
   d.layer = snap["nodes"][0]["id"];
 
-  // No selection: the quick mask starts as everything selected; black paint masks.
   REQUIRE(d.commit({op("quickmask.enter")}).ok());
   Json q = d.snapshot()["channels"];
   REQUIRE(q.size() == 1);
@@ -169,7 +164,6 @@ TEST(channels_quick_mask_paints_the_selection) {
   REQUIRE(painted.ok());
   CHECK_EQ(painted.result()["affected"]["channel_rects"][0]["channel_id"].get<std::string>(), std::string("Q"));
   CHECK_EQ(painted.result()["affected"]["channel_rects"][0]["w"].get<int>(), 32);
-  // A grey brush dab: half selected where it lands.
   REQUIRE(d.commit({op("stroke.apply",
                        {{"channel", "alpha"},
                         {"channel_id", "Q"},
@@ -188,7 +182,6 @@ TEST(channels_quick_mask_paints_the_selection) {
   CHECK_EQ(sel[24 * 64 + 48], 128);
   CHECK_EQ(d.commit({op("quickmask.exit")}).code(), kInvalid);
 
-  // With a selection: it carries over exactly, and comes back unchanged.
   REQUIRE(d.commit({rect_sel("replace", 8, 8, 20, 20)}).ok());
   const Bytes rect = d.selection();
   REQUIRE(d.commit({op("quickmask.enter")}).ok());
@@ -198,7 +191,6 @@ TEST(channels_quick_mask_paints_the_selection) {
   REQUIRE(d.commit({op("quickmask.exit")}).ok());
   CHECK(d.selection() == rect);
 
-  // Painting everything black leaves no selection.
   REQUIRE(d.commit({op("quickmask.enter")}).ok());
   REQUIRE(d.commit({op("fill.apply", {{"channel", "alpha"}, {"channel_id", "Q"}, {"color", {0, 0, 0, 255}}}, d.layer)})
               .ok());
@@ -206,7 +198,6 @@ TEST(channels_quick_mask_paints_the_selection) {
   REQUIRE(none.ok());
   CHECK(none.result()["snapshot"]["selection"].is_null());
 
-  // Ops without an alpha-channel form refuse it.
   REQUIRE(d.commit({op("quickmask.enter")}).ok());
   CHECK_EQ(d.commit({op("pixels.clear", {{"channel", "alpha"}, {"channel_id", "Q"}}, d.layer)}).code(),
            std::string("UNSUPPORTED"));

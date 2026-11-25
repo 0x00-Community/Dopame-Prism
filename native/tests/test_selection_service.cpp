@@ -237,7 +237,6 @@ TEST(service_selection_ops_masking_and_resize) {
       {"op", "canvas.resize"}, {"target_id", ""}, {"args", {{"width", 400}, {"height", 300}, {"anchor", {0, 0}}}}};
   Call grown = env.commit(doc, 7, {grow});
   REQUIRE(grown.ok());
-  // The selection follows the canvas (anchored top-left: same place, larger grid).
   CHECK(grown.result()["snapshot"]["selection"].is_object());
   CHECK_EQ(grown.result()["affected"]["selection"].get<bool>(), true);
   Json kept_rect = r["rect"];
@@ -257,7 +256,6 @@ TEST(service_selection_ops_masking_and_resize) {
       {"op", "image.resize"}, {"target_id", ""}, {"args", {{"width", 150}, {"height", 150}, {"resample", "bilinear"}}}};
   Call shrunk = env.commit(doc, 10, {shrink});
   REQUIRE(shrunk.ok());
-  // Image Size scales the selection with the pixels.
   CHECK(shrunk.result()["snapshot"]["selection"].is_object());
   read_sel(env, doc, &r);
   CHECK(r["rect"]["x"].get<int>() < kept_rect["x"].get<int>());

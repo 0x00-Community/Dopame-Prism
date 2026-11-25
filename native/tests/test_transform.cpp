@@ -301,7 +301,6 @@ TEST(transform_drops_offcanvas_and_empty) {
 
 namespace {
 
-// The projective map taking the four points `s` to `d` (8x8 Gaussian elimination).
 Projective homography(const double s[8], const double d[8]) {
   double a[8][9] = {};
   for (int i = 0; i < 4; ++i) {
@@ -339,9 +338,8 @@ Projective homography(const double s[8], const double d[8]) {
   return h;
 }
 
-} // namespace
+}
 
-// An affine map written as a projective one resamples bit-identically.
 TEST(transform_projective_affine_matches) {
   Raster src = with_block(400, 300, 50, 40, 160, 120, random_pixels(160, 120, 11));
   for (Resample mode : {Resample::Bilinear, Resample::Bicubic, Resample::Nearest}) {
@@ -356,14 +354,11 @@ TEST(transform_projective_affine_matches) {
       for (std::size_t i = 0; i < a.size(); ++i) {
         worst = std::max(worst, std::abs(a[i] - b[i]));
       }
-      // Magnified: the same fixed taps (identical); minified: the widening is the
-      // per-block Jacobian, equal to the affine one here.
       CHECK(worst <= 1);
     }
   }
 }
 
-// Perspective: a square onto a trapezoid (Photoshop's Perspective drag).
 TEST(transform_projective_trapezoid) {
   Raster src = with_block(100, 100, 20, 20, 60, 60, std::vector<std::uint8_t>(60 * 60 * 4, 255));
   const double s[8] = {20, 20, 80, 20, 80, 80, 20, 80};
@@ -372,9 +367,9 @@ TEST(transform_projective_trapezoid) {
   CHECK(!projective_singular(h));
   Raster out = transform_raster_projective(src, h, Resample::Bilinear, pool());
   CHECK_EQ(px(out, 50, 50)[3], 255);
-  CHECK_EQ(px(out, 37, 22)[3], 255); // just inside the narrowed top-left corner
-  CHECK_EQ(px(out, 25, 25)[3], 0);   // outside it
-  CHECK_EQ(px(out, 12, 78)[3], 255); // the widened bottom-left corner
+  CHECK_EQ(px(out, 37, 22)[3], 255);
+  CHECK_EQ(px(out, 25, 25)[3], 0);
+  CHECK_EQ(px(out, 12, 78)[3], 255);
   CHECK_EQ(px(out, 85, 30)[3], 0);
   CHECK_EQ(px(out, 50, 85)[3], 0);
   const IRect b = out.bounds();
@@ -382,14 +377,12 @@ TEST(transform_projective_trapezoid) {
   CHECK(b.right() >= 89 && b.right() <= 91);
   CHECK(b.y >= 19 && b.y <= 21);
   CHECK(b.bottom() >= 79 && b.bottom() <= 81);
-  // The inverse maps the destination corners back.
   const Projective inv = invert_projective(h);
   const double w = inv.m[6] * 90 + inv.m[7] * 80 + inv.m[8];
   CHECK(std::fabs((inv.m[0] * 90 + inv.m[1] * 80 + inv.m[2]) / w - 80) < 1e-6);
   CHECK(std::fabs((inv.m[3] * 90 + inv.m[4] * 80 + inv.m[5]) / w - 80) < 1e-6);
 }
 
-// A map whose horizon crosses the canvas draws only in front of it, without hanging.
 TEST(transform_projective_horizon) {
   Raster src(200, 200);
   fill_raw(src, {{0, 128, 255, 255}});

@@ -41,10 +41,7 @@ struct Doc {
   }
 };
 
-// The protocol §6 adjustment-layer formula written out per pixel, independent of
-// raster_ops.cpp and AdjustMap: f on the 8-bit backdrop colour, then
-// Co = Cb + (B(Cb, f) - Cb) * k with k = opacity * mask, alpha unchanged.
-void reference(Bytes &px, const AdjustParams &p, BlendMode mode, float opacity, const Bytes *mask) {
+void apply_protocol_adjustment_formula(Bytes &px, const AdjustParams &p, BlendMode mode, float opacity, const Bytes *mask) {
   for (std::size_t i = 0; i < px.size() / 4; ++i) {
     std::uint8_t *d = px.data() + i * 4;
     if (d[3] == 0) {
@@ -115,10 +112,9 @@ TEST(adjustment_layers_composite_like_the_reference) {
   CHECK_EQ(n["mask"]["default"].get<int>(), 255);
   CHECK(parse_adjust(n["adjustment"]).gamma == parse_adjust(levels).gamma);
   Bytes want = base;
-  reference(want, parse_adjust(levels), BlendMode::Normal, 1.0f, nullptr);
+  apply_protocol_adjustment_formula(want, parse_adjust(levels), BlendMode::Normal, 1.0f, nullptr);
   CHECK(max_diff(d.composite(), want) <= 1);
 
-  // Hide the left half through the mask, fade to 60% and multiply.
   REQUIRE(
       d.commit(
            {{{"op", "fill.apply"},
@@ -135,10 +131,9 @@ TEST(adjustment_layers_composite_like_the_reference) {
     }
   }
   want = base;
-  reference(want, parse_adjust(levels), BlendMode::Multiply, 0.6f, &mask);
+  apply_protocol_adjustment_formula(want, parse_adjust(levels), BlendMode::Multiply, 0.6f, &mask);
   CHECK(max_diff(d.composite(), want) <= 1);
 
-  // Every kind through AdjustMap matches adjust_target per pixel.
   std::vector<Json> kinds = {
       {{"kind", "invert"}},
       {{"kind", "threshold"}, {"level", 100}},
@@ -158,7 +153,7 @@ TEST(adjustment_layers_composite_like_the_reference) {
   for (const Json &k : kinds) {
     REQUIRE(d.commit({{{"op", "adjustment.create"}, {"args", k}}}).ok());
     want = base;
-    reference(want, parse_adjust(k), BlendMode::Normal, 1.0f, nullptr);
+    apply_protocol_adjustment_formula(want, parse_adjust(k), BlendMode::Normal, 1.0f, nullptr);
     const int diff = max_diff(d.composite(), want);
     if (diff > 1) {
       std::fprintf(stderr, "%s: max diff %d\n", k["kind"].get<std::string>().c_str(), diff);
@@ -167,8 +162,6 @@ TEST(adjustment_layers_composite_like_the_reference) {
     REQUIRE(d.commit({{{"op", "layer.delete"}, {"target_id", d.top()}}}).ok());
   }
 
-  // Inside an isolated group the adjustment only sees the group's contents
-  // (nothing here), so the photo below is untouched; pass-through reaches it.
   REQUIRE(d.commit({{{"op", "layer.visibility.set"}, {"target_id", adj}, {"args", {{"visible", true}}}},
                     {{"op", "layer.blend.set"}, {"target_id", adj}, {"args", {{"mode", "normal"}}}},
                     {{"op", "layer.opacity.set"}, {"target_id", adj}, {"args", {{"opacity", 1.0}}}},
@@ -176,12 +169,11 @@ TEST(adjustment_layers_composite_like_the_reference) {
               .ok());
   const std::string group = d.top();
   want = base;
-  reference(want, parse_adjust(levels), BlendMode::Normal, 1.0f, &mask);
+  apply_protocol_adjustment_formula(want, parse_adjust(levels), BlendMode::Normal, 1.0f, &mask);
   CHECK(max_diff(d.composite(), want) <= 1);
   REQUIRE(d.commit({{{"op", "layer.blend.set"}, {"target_id", group}, {"args", {{"mode", "normal"}}}}}).ok());
   CHECK(max_diff(d.composite(), base) == 0);
 
-  // Display levels apply the adjustment to the downsampled composite.
   REQUIRE(d.commit({{{"op", "layer.blend.set"}, {"target_id", group}, {"args", {{"mode", "pass-through"}}}}}).ok());
   Bytes level1 = d.composite(1);
   REQUIRE(level1.size() == std::size_t{24 * 20 * 4});
@@ -231,7 +223,6 @@ TEST(adjustment_layer_ops_and_refusals) {
   CHECK_EQ(n[2]["adjustment"], n[1]["adjustment"]);
   CHECK(n[2].contains("mask"));
 
-  // Curves keep the editor's control points next to the table.
   Json lut = Json::array();
   for (int i = 0; i < 256; ++i) {
     lut.push_back(i);

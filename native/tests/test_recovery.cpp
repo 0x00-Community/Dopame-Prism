@@ -488,7 +488,6 @@ TEST(recovery_checkpoint_compacts_the_journal_and_recovers_after_it) {
   CHECK_EQ(records.front().value("kind", ""), std::string("checkpoint"));
   CHECK(records.size() < 40);
 
-  // Undo past the checkpoint, then recover: the tiles undo brings back are re-packed.
   for (int i = 0; i < 5; ++i) {
     REQUIRE(env.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}}).ok());
     ++rev;
@@ -525,8 +524,6 @@ TEST(recovery_checkpoint_crash_between_renames_keeps_a_complete_journal) {
   const std::string saved = pack + ".old";
   env.journal.close(doc);
   std::filesystem::copy_file(pack, saved);
-  // A checkpoint now (thresholds that always fire), then put the old pack back: the
-  // state a crash between the WAL rename and the pack rename leaves behind.
   env.kernel.set_compaction(1, 0.0);
   REQUIRE(commit({random_stroke(layer, 99)}));
   CHECK_EQ(wal_records(env.journal.path_for(doc)).size(), static_cast<std::size_t>(1));
@@ -571,7 +568,6 @@ TEST(recovery_keeps_fill_layers) {
   CHECK_EQ(after.nodes[1]["fill_layer"], before.nodes[1]["fill_layer"]);
   CHECK_EQ(after.nodes[2]["fill_layer"], before.nodes[2]["fill_layer"]);
   CHECK_EQ(after.nodes[2]["kind"].get<std::string>(), std::string("fill"));
-  // Still a live fill layer: editing it works after recovery.
   const std::string recovered = rec.result()["document_id"];
   Json tx{{"schema_version", "1.0"},
           {"transaction_id", "edit-fill"},
@@ -936,8 +932,6 @@ TEST(layer_masks_keep_values_outside_the_canvas) {
   CHECK_EQ(+wide[10 * 128 + 92], 0);
 }
 
-// A 16-bit document journals each layer's low-byte plane (key "<id>~lo") and the depth, so recovery returns the same
-// 16-bit values, not their 8-bit view.
 TEST(recovery_keeps_the_low_bytes_of_16_bit_documents) {
   Env env;
   Json snap = env.create(300, 4);

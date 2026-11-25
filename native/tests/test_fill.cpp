@@ -484,8 +484,6 @@ TEST(gradient_radial_golden) {
   CHECK(px(r, 0, 0) == (Px{0, 0, 255, 255}));
 }
 
-// Photoshop's Angle, Reflected and Diamond types, from a at (100.5, 100.5) to b
-// 40 px to the right.
 TEST(gradient_angle_reflected_diamond_golden) {
   GradientParams g = linear(100.5f, 100.5f, 140.5f, 100.5f, {{0, 0, 0, 255}}, {{255, 255, 255, 255}});
   g.kind = GradientKind::Angle;
@@ -587,8 +585,6 @@ TEST(gradient_matches_naive_reference) {
   }
 }
 
-// Minimum / Maximum: the O(1) running extreme against a naive window, with
-// transparency (colours over alpha > 0 only) and the canvas edges replicated.
 TEST(filter_minimum_maximum_match_naive) {
   const int w = 61;
   const int h = 47;

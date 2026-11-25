@@ -66,7 +66,6 @@ int max_diff(const Bytes &a, const Bytes &b) {
   return worst;
 }
 
-// White background, a blue 20x20 square at (20, 20) on layer "Square".
 std::string square_doc(Doc &d) {
   const bool created = d.commit({{{"op", "layer.create"}, {"args", {{"name", "Square"}}}}}).ok();
   CHECK(created);
@@ -127,7 +126,6 @@ TEST(styles_stroke_shadow_overlay_and_fill) {
   const std::string sq = square_doc(d);
   const Bytes plain = d.composite();
 
-  // Outside stroke, 3 px red: covers 1..3 px outside the square, not 4+, not inside.
   Call set = d.commit(
       style_op(sq, {{"stroke", {{"enabled", true}, {"size", 3}, {"color", {255, 0, 0}}, {"position", "outside"}}}}));
   REQUIRE(set.ok());
@@ -151,7 +149,6 @@ TEST(styles_stroke_shadow_overlay_and_fill) {
   CHECK_EQ(env.call("layer.read", {{"document_id", d.id}, {"layer_id", sq}, {"channel", "bogus"}}).code(),
            std::string("INVALID_ARGUMENT"));
 
-  // Inside and center.
   REQUIRE(d.commit(style_op(sq, {{"stroke", {{"size", 3}, {"color", {255, 0, 0}}, {"position", "inside"}}}})).ok());
   CHECK(near(d.at(21, 30), {255, 0, 0, 255}));
   CHECK(near(d.at(24, 30), {0, 0, 255, 255}));
@@ -161,7 +158,6 @@ TEST(styles_stroke_shadow_overlay_and_fill) {
   CHECK(near(d.at(21, 30), {255, 0, 0, 255}));
   CHECK(near(d.at(23, 30), {0, 0, 255, 255}));
 
-  // Hard drop shadow straight down (light from above): black below the square.
   REQUIRE(d.commit(style_op(sq, {{"drop_shadow",
                                   {{"color", {0, 0, 0}},
                                    {"opacity", 1.0},
@@ -173,7 +169,6 @@ TEST(styles_stroke_shadow_overlay_and_fill) {
   CHECK(near(d.at(30, 45), {0, 0, 0, 255}));
   CHECK(near(d.at(30, 52), {255, 255, 255, 255}));
   CHECK(near(d.at(30, 30), {0, 0, 255, 255}));
-  // The stroke casts the shadow too: 4 px of stroke below the square, then 10 px down.
   REQUIRE(d.commit(style_op(sq, {{"stroke", {{"size", 4}, {"color", {255, 0, 0}}}},
                                  {"drop_shadow",
                                   {{"color", {0, 0, 0}},
@@ -186,7 +181,6 @@ TEST(styles_stroke_shadow_overlay_and_fill) {
   CHECK(near(d.at(30, 42), {255, 0, 0, 255}));
   CHECK(near(d.at(30, 52), {0, 0, 0, 255}));
   CHECK(near(d.at(30, 55), {255, 255, 255, 255}));
-  // Soft: the shadow fades with distance from the edge.
   REQUIRE(
       d.commit(style_op(sq, {{"drop_shadow",
                               {{"opacity", 1.0}, {"mode", "normal"}, {"angle", 90}, {"distance", 10}, {"size", 9}}}}))
@@ -197,24 +191,21 @@ TEST(styles_stroke_shadow_overlay_and_fill) {
   CHECK(a < b);
   CHECK(b < c);
 
-  // Color overlay at 50%: the square's blue mixes halfway to green.
   REQUIRE(d.commit(style_op(sq, {{"color_overlay", {{"color", {0, 255, 0}}, {"opacity", 0.5}}}})).ok());
   CHECK(near(d.at(30, 30), {0, 128, 128, 255}));
 
-  // Fill 0 hides the pixels, not the effects.
   REQUIRE(
       d.commit(style_op(sq, {{"stroke", {{"size", 3}, {"color", {255, 0, 0}}}},
                              {"drop_shadow",
                               {{"opacity", 1.0}, {"mode", "normal"}, {"angle", 120}, {"distance", 4}, {"size", 2}}}}))
           .ok());
   REQUIRE(d.commit({{{"op", "layer.fill.set"}, {"target_id", sq}, {"args", {{"fill", 0.0}}}}}).ok());
-  CHECK(near(d.at(30, 30), {255, 255, 255, 255})); // the shadow is knocked out under the layer
-  CHECK(d.at(30, 44)[0] < 16);                     // and still there outside it
+  CHECK(near(d.at(30, 30), {255, 255, 255, 255}));
+  CHECK(d.at(30, 44)[0] < 16);
   CHECK(near(d.at(18, 30), {255, 0, 0, 255}));
   CHECK_EQ(d.nodes()[1]["fill"].get<double>(), 0.0);
   REQUIRE(d.commit({{{"op", "layer.fill.set"}, {"target_id", sq}, {"args", {{"fill", 1.0}}}}}).ok());
 
-  // Effects follow pixel edits and undo.
   const Bytes stroked = d.composite();
   REQUIRE(d.commit({{{"op", "fill.apply"},
                      {"target_id", sq},
@@ -225,7 +216,6 @@ TEST(styles_stroke_shadow_overlay_and_fill) {
   ++d.rev;
   CHECK(d.composite() == stroked);
 
-  // A mask that hides the right half: the stroke follows the visible shape.
   REQUIRE(d.commit({{{"op", "mask.add"}, {"target_id", sq}},
                     {{"op", "fill.apply"},
                      {"target_id", sq},
@@ -237,10 +227,8 @@ TEST(styles_stroke_shadow_overlay_and_fill) {
   CHECK(near(d.at(31, 30), {255, 0, 0, 255}));
   CHECK(near(d.at(41, 30), {255, 255, 255, 255}));
 
-  // Display levels include the effects.
   CHECK(d.composite(1) != Bytes(d.composite(1).size(), 255));
 
-  // Removing the style restores the plain composite (mask aside).
   REQUIRE(d.commit({{{"op", "mask.delete"}, {"target_id", sq}}}).ok());
   REQUIRE(d.commit(style_op(sq, nullptr)).ok());
   CHECK(max_diff(d.composite(), plain) == 0);
@@ -266,7 +254,6 @@ TEST(styles_merge_down_amend_and_refusals) {
   REQUIRE(env.call("edit.undo", {{"document_id", d.id}, {"expected_revision", d.rev}}).ok());
   ++d.rev;
 
-  // amend: a dialog's previews collapse into one history step.
   const std::size_t cursor = env.call("history.list", {{"document_id", d.id}}).result()["cursor"];
   const Bytes before = d.composite();
   for (int size : {3, 5, 8}) {
@@ -326,7 +313,6 @@ TEST(styles_fill_opacity_round_trips_through_psd) {
 TEST(styles_shadow_blur_approximates_a_gaussian) {
   ThreadPool pool(4);
   for (double sigma : {2.0, 7.0, 25.0}) {
-    // A vertical edge on a plane tall enough that the middle row sees no top/bottom.
     const int w = 600;
     const int h = static_cast<int>(10 * sigma) + 3;
     std::vector<float> plane(static_cast<std::size_t>(w) * h);
@@ -365,7 +351,6 @@ TEST(styles_outer_glow_and_inner_shadow) {
     return std::array<int, 4>{p[0], p[1], p[2], p[3]};
   };
 
-  // Outer glow: red, fading away from the square, under it.
   REQUIRE(d.commit(style_op(sq, {{"outer_glow",
                                   {{"size", 10}, {"color", {255, 0, 0}}, {"opacity", 1.0}, {"mode", "normal"}}}}))
               .ok());
@@ -385,7 +370,6 @@ TEST(styles_outer_glow_and_inner_shadow) {
   CHECK_EQ(st["outer_glow"]["size"].get<int>(), 10);
   CHECK_EQ(st["inner_shadow"]["enabled"].get<bool>(), false);
 
-  // Inner shadow: black, light from 120 degrees, so the left and top edges darken.
   REQUIRE(
       d.commit(style_op(sq, {{"inner_shadow", {{"size", 4}, {"distance", 4}, {"opacity", 1.0}, {"mode", "normal"}}}}))
           .ok());
@@ -398,7 +382,6 @@ TEST(styles_outer_glow_and_inner_shadow) {
   CHECK(d.at(45, 30) == (std::array<int, 4>{0, 0, 0, 255}));
   CHECK_EQ(d.commit(style_op(sq, {{"inner_shadow", {{"choke", 101}}}})).code(), std::string("INVALID_ARGUMENT"));
 
-  // Both effects together, baked by Merge Down exactly as composited.
   REQUIRE(
       d.commit(style_op(sq, {{"outer_glow", {{"size", 8}}}, {"inner_shadow", {{"size", 6}, {"distance", 3}}}})).ok());
   const Bytes before = d.composite();
@@ -406,13 +389,11 @@ TEST(styles_outer_glow_and_inner_shadow) {
   CHECK(max_diff(before, d.composite()) <= 1);
 }
 
-// Satin (protocol §5.12): blurred copies moved apart along the angle; inverted, it is
-// full where both agree and dark where only one covers.
 TEST(styles_satin) {
   Env env;
   Json snap = env.create(64, 64);
   Doc d{env, snap["document_id"]};
-  const std::string sq = square_doc(d); // 20x20 at (20, 20)
+  const std::string sq = square_doc(d);
   auto channel = [&](int x, int y) {
     Call c = env.call("layer.read", {{"document_id", d.id},
                                      {"layer_id", sq},
@@ -422,11 +403,10 @@ TEST(styles_satin) {
     return std::array<int, 4>{p[0], p[1], p[2], p[3]};
   };
   REQUIRE(d.commit(style_op(sq, {{"satin", {{"angle", 0}, {"distance", 4}, {"size", 4}, {"color", {0, 0, 0}}}}})).ok());
-  CHECK(channel(30, 30)[3] > 240);                // both copies inside
-  CHECK(channel(21, 30)[3] < 80);                 // the left edge along the offset: only one covers
-  CHECK(channel(30, 21)[3] > channel(21, 30)[3]); // the top edge is across the offset
-  CHECK_EQ(channel(18, 30)[3], 0);                // outside the shape
-  // Not inverted: the opposite.
+  CHECK(channel(30, 30)[3] > 240);
+  CHECK(channel(21, 30)[3] < 80);
+  CHECK(channel(30, 21)[3] > channel(21, 30)[3]);
+  CHECK_EQ(channel(18, 30)[3], 0);
   REQUIRE(d.commit(style_op(sq, {{"satin", {{"angle", 0}, {"distance", 4}, {"size", 4}, {"invert", false}}}})).ok());
   CHECK(channel(30, 30)[3] < 15);
   CHECK(channel(21, 30)[3] > 175);
@@ -439,7 +419,7 @@ TEST(styles_inner_glow_and_gradient_overlay) {
   Env env;
   Json snap = env.create(64, 64);
   Doc d{env, snap["document_id"]};
-  const std::string sq = square_doc(d); // blue 20x20 at (20, 20)
+  const std::string sq = square_doc(d);
   auto channel = [&](const char *name, int x, int y) {
     Call c = env.call("layer.read", {{"document_id", d.id},
                                      {"layer_id", sq},
@@ -449,7 +429,6 @@ TEST(styles_inner_glow_and_gradient_overlay) {
     return std::array<int, 4>{p[0], p[1], p[2], p[3]};
   };
 
-  // Inner glow from the edge: strongest at the edge, gone in the middle, nothing outside.
   REQUIRE(d.commit(style_op(sq, {{"inner_glow",
                                   {{"size", 6}, {"color", {255, 255, 0}}, {"opacity", 1.0}, {"mode", "normal"}}}}))
               .ok());
@@ -458,38 +437,32 @@ TEST(styles_inner_glow_and_gradient_overlay) {
   CHECK(channel("inner_glow", 20, 30)[3] > 100);
   CHECK(channel("inner_glow", 30, 30)[3] <= 2);
   CHECK_EQ(channel("inner_glow", 18, 30)[3], 0);
-  CHECK(d.at(20, 30)[0] > 100); // yellow over blue at the edge
+  CHECK(d.at(20, 30)[0] > 100);
   CHECK(near(d.at(30, 30), {0, 0, 255, 255}, 2));
   Json st = d.nodes()[1]["style"];
   CHECK_EQ(st["inner_glow"]["source"].get<std::string>(), std::string("edge"));
 
-  // From the centre: the opposite.
   REQUIRE(d.commit(style_op(sq, {{"inner_glow", {{"size", 6}, {"source", "center"}, {"opacity", 1.0}}}})).ok());
   CHECK(channel("inner_glow", 30, 30)[3] >= 253);
   CHECK(channel("inner_glow", 20, 30)[3] < channel("inner_glow", 22, 30)[3]);
   CHECK(channel("inner_glow", 22, 30)[3] < channel("inner_glow", 30, 30)[3]);
   CHECK_EQ(d.commit(style_op(sq, {{"inner_glow", {{"source", "middle"}}}})).code(), std::string("INVALID_ARGUMENT"));
 
-  // Gradient overlay, linear at 0 degrees: black on the left edge to white on the right,
-  // across the layer's bounds (20..40).
   REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"angle", 0}}}})).ok());
-  CHECK(near(d.at(20, 30), {6, 6, 6, 255}, 2)); // pixel centre 20.5 -> t = 0.025
+  CHECK(near(d.at(20, 30), {6, 6, 6, 255}, 2));
   CHECK(near(d.at(39, 30), {249, 249, 249, 255}, 2));
   CHECK(near(d.at(30, 30), {134, 134, 134, 255}, 2));
-  CHECK(near(d.at(10, 30), {255, 255, 255, 255}, 0)); // outside the layer: background
-  // 90 degrees runs bottom to top; reverse flips it.
+  CHECK(near(d.at(10, 30), {255, 255, 255, 255}, 0));
   REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"angle", 90}}}})).ok());
   CHECK(d.at(30, 21)[0] > 200);
   CHECK(d.at(30, 38)[0] < 50);
   REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"angle", 90}, {"reverse", true}}}})).ok());
   CHECK(d.at(30, 21)[0] < 50);
-  // Radial: from the centre out to half the larger side.
   REQUIRE(
       d.commit(style_op(sq, {{"gradient_overlay", {{"style", "radial"}, {"from", {255, 0, 0}}, {"to", {0, 0, 255}}}}}))
           .ok());
   CHECK(d.at(30, 30)[0] > 230);
   CHECK(d.at(20, 20)[2] >= 250);
-  // Color Overlay goes on top of the gradient.
   REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"angle", 0}}},
                                  {"color_overlay", {{"color", {0, 255, 0}}, {"opacity", 0.5}}}}))
               .ok());
@@ -497,7 +470,6 @@ TEST(styles_inner_glow_and_gradient_overlay) {
   CHECK_EQ(d.commit(style_op(sq, {{"gradient_overlay", {{"style", "angle"}}}})).code(),
            std::string("INVALID_ARGUMENT"));
 
-  // Baked by Merge Down exactly as composited.
   REQUIRE(d.commit(style_op(sq, {{"gradient_overlay", {{"angle", 45}}}, {"inner_glow", {{"size", 5}}}})).ok());
   const Bytes before = d.composite();
   REQUIRE(d.commit({{{"op", "layer.merge_down"}, {"target_id", sq}, {"args", Json::object()}}}).ok());
@@ -508,7 +480,7 @@ TEST(styles_bevel_and_emboss) {
   Env env;
   Json snap = env.create(64, 64);
   Doc d{env, snap["document_id"]};
-  const std::string sq = square_doc(d); // blue 20x20 at (20, 20)
+  const std::string sq = square_doc(d);
   auto alpha = [&](const char *name, int x, int y) {
     Call c = env.call("layer.read", {{"document_id", d.id},
                                      {"layer_id", sq},
@@ -517,8 +489,6 @@ TEST(styles_bevel_and_emboss) {
     return static_cast<int>(c.binary.bytes()[3]);
   };
 
-  // Inner bevel, light from 120 degrees (upper left): the left and top edges catch the
-  // highlight, the right and bottom ones the shadow; the flat middle neither.
   REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 6}}}})).ok());
   CHECK(alpha("bevel_highlight", 21, 30) > 60);
   CHECK(alpha("bevel_highlight", 30, 21) > 60);
@@ -526,22 +496,20 @@ TEST(styles_bevel_and_emboss) {
   CHECK(alpha("bevel_shadow", 38, 30) > 60);
   CHECK(alpha("bevel_shadow", 30, 38) > 60);
   CHECK_EQ(alpha("bevel_highlight", 38, 30), 0);
-  CHECK(alpha("bevel_highlight", 30, 30) <= 8); // "Smooth" rounds the profile a little
+  CHECK(alpha("bevel_highlight", 30, 30) <= 8);
   CHECK(alpha("bevel_shadow", 30, 30) <= 8);
-  CHECK_EQ(alpha("bevel_highlight", 17, 30), 0);                              // nothing outside an inner bevel
-  CHECK(alpha("bevel_highlight", 30, 21) > alpha("bevel_highlight", 21, 30)); // the light is mostly from above
-  CHECK(d.at(30, 21)[0] > 100);                                               // white screened over the blue
-  CHECK(d.at(38, 30)[2] < 200);                                               // black multiplied over it
+  CHECK_EQ(alpha("bevel_highlight", 17, 30), 0);
+  CHECK(alpha("bevel_highlight", 30, 21) > alpha("bevel_highlight", 21, 30));
+  CHECK(d.at(30, 21)[0] > 100);
+  CHECK(d.at(38, 30)[2] < 200);
   Json st = d.nodes()[1]["style"]["bevel_emboss"];
   CHECK_EQ(st["style"].get<std::string>(), std::string("inner_bevel"));
   CHECK_EQ(st["altitude"].get<double>(), 30.0);
 
-  // Direction down swaps them.
   REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 6}, {"direction", "down"}}}})).ok());
   CHECK(alpha("bevel_shadow", 21, 30) > 60);
   CHECK(alpha("bevel_highlight", 38, 30) > 60);
 
-  // Outer bevel: only outside the shape; emboss: on both sides of the edge.
   REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 6}, {"style", "outer_bevel"}}}})).ok());
   CHECK(alpha("bevel_highlight", 17, 30) > 30);
   CHECK_EQ(alpha("bevel_highlight", 22, 30), 0);
@@ -550,15 +518,12 @@ TEST(styles_bevel_and_emboss) {
   CHECK(alpha("bevel_highlight", 18, 30) > 20);
   CHECK(alpha("bevel_highlight", 22, 30) > 20);
   REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 8}, {"style", "pillow_emboss"}}}})).ok());
-  // Pillow (inner bevel up, outer bevel down): the edge sinks, so on the lit left side
-  // the inside catches the light and the outside is in shadow.
   CHECK(alpha("bevel_highlight", 22, 30) > 20);
   CHECK(alpha("bevel_shadow", 17, 30) > 20);
 
   CHECK_EQ(d.commit(style_op(sq, {{"bevel_emboss", {{"style", "chisel"}}}})).code(), std::string("INVALID_ARGUMENT"));
   CHECK_EQ(d.commit(style_op(sq, {{"bevel_emboss", {{"altitude", 91}}}})).code(), std::string("INVALID_ARGUMENT"));
 
-  // Baked by Merge Down exactly as composited.
   REQUIRE(d.commit(style_op(sq, {{"bevel_emboss", {{"size", 5}, {"soften", 2}}}, {"stroke", {{"size", 2}}}})).ok());
   const Bytes before = d.composite();
   REQUIRE(d.commit({{{"op", "layer.merge_down"}, {"target_id", sq}, {"args", Json::object()}}}).ok());

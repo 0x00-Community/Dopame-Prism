@@ -51,9 +51,6 @@ struct Deep {
 
 }
 
-// A 16-bit document keeps a low-byte plane next to each layer's 8-bit raster (value = hi * 256 + lo). Geometry that
-// only moves pixels runs on both planes, an 8-bit-only op re-derives the low bytes of the tiles it touched
-// (lo = hi, i.e. hi * 257), undo restores both, and converting back to 8 bits rounds instead of truncating.
 TEST(deep_document_keeps_low_bytes) {
   Env env;
   Json snap = env.create(300, 40);
@@ -103,8 +100,6 @@ TEST(deep_document_keeps_low_bytes) {
   CHECK_EQ(env.call("document.snapshot", {{"document_id", d.id}}).result()["bit_depth"].get<int>(), 8);
 }
 
-// The point of 16 bits: darken with Levels (output white 32) and brighten back (input white 32). In 8 bits the ramp
-// collapses to 33 levels; in 16 bits the low bytes keep the detail and nearly every level comes back.
 TEST(deep_levels_round_trip_keeps_the_ramp) {
   auto levels_after = [](int depth) -> std::pair<std::size_t, int> {
     Env env;
@@ -136,8 +131,6 @@ TEST(deep_levels_round_trip_keeps_the_ramp) {
   CHECK_EQ(sixteen.second, 255);
 }
 
-// Gradients render into both bytes in a 16-bit document: a dark 0..16 ramp stretched by Levels (input white 16) keeps
-// nearly every level instead of the 17 an 8-bit gradient can hold.
 TEST(deep_gradient_renders_low_bytes) {
   auto levels_after = [](int depth) -> std::size_t {
     Env env;
@@ -162,8 +155,6 @@ TEST(deep_gradient_renders_low_bytes) {
   CHECK(levels_after(16) >= 200u);
 }
 
-// Merging in a 16-bit document composites at 16 bits: a dark 16-bit gradient under a 50 % grey layer, flattened onto
-// white, then stretched with Levels keeps far more than the handful of levels an 8-bit merge would leave.
 TEST(deep_merge_keeps_low_bytes) {
   auto levels_after = [](bool deep) -> std::size_t {
     Env env;

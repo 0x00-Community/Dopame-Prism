@@ -168,7 +168,7 @@ TEST(groups_ops_move_duplicate_delete_ungroup_and_refuse_pixels) {
   n = d.nodes();
   CHECK_EQ(n[1]["bounds"]["x"].get<int>(), 10);
   CHECK_EQ(n[2]["bounds"]["y"].get<int>(), 5);
-  CHECK_EQ(n[3]["bounds"], n[2]["bounds"]); // a group reports the bounds of its contents
+  CHECK_EQ(n[3]["bounds"], n[2]["bounds"]);
   REQUIRE(d.commit({{{"op", "layer.duplicate"}, {"target_id", g}}}).ok());
   n = d.nodes();
   REQUIRE(n.size() == 7);
@@ -191,7 +191,6 @@ TEST(groups_ops_move_duplicate_delete_ungroup_and_refuse_pixels) {
   n = d.nodes();
   CHECK_EQ(n[2]["name"].get<std::string>(), std::string("Inside"));
   CHECK_EQ(n[2]["parent_id"].get<std::string>(), g);
-  // An empty group lands directly above its anchor, as the anchor's sibling.
   REQUIRE(d.commit({{{"op", "layer.group"}, {"target_id", b}, {"args", {{"empty", true}, {"name", "Empty"}}}}}).ok());
   n = d.nodes();
   CHECK_EQ(n[2]["name"].get<std::string>(), std::string("Empty"));
@@ -275,7 +274,6 @@ TEST(groups_group_several_selected_layers) {
   CHECK_EQ(n[4]["parent_id"].get<std::string>(), g);
   CHECK(n[1]["parent_id"].is_null());
 
-  // A layer inside a selected group moves with it; grouping a group with its own child fails.
   REQUIRE(commit({{{"op", "layer.group"}, {"target_id", g}, {"args", {{"name", "Outer"}, {"with", {c, a}}}}}}).ok());
   n = nodes();
   CHECK_EQ(n[n.size() - 1]["name"].get<std::string>(), std::string("Outer"));
@@ -327,8 +325,6 @@ TEST(groups_merge_layers_visible_and_flatten) {
               fill(b, {30, 200, 30, 200}, 10),
               fill(c, {30, 30, 200, 255}, 18),
               fill(h, {255, 255, 0, 255}, 0),
-              // Multiply on A, over the white Background: merging it by itself keeps its look
-              // (a mode is only lost against layers left out of the merge, as in Photoshop).
               {{"op", "layer.blend.set"}, {"target_id", a}, {"args", {{"mode", "multiply"}}}},
               {{"op", "layer.opacity.set"}, {"target_id", c}, {"args", {{"opacity", 0.6}}}},
               {{"op", "layer.fill.set"}, {"target_id", c}, {"args", {{"fill", 0.8}}}},
@@ -338,7 +334,6 @@ TEST(groups_merge_layers_visible_and_flatten) {
   const auto before = composite();
   CHECK_EQ(commit({{{"op", "layer.merge"}, {"target_id", b}, {"args", {{"with", {c}}}}}}).code(),
            std::string("INVALID_ARGUMENT"));
-  // Merge Layers: B and C into C (the topmost), then A as well, the hidden layer dropped.
   REQUIRE(commit({{{"op", "layer.merge"}, {"target_id", c}, {"args", {{"with", {b}}}}}}).ok());
   CHECK(diff(before, composite()) <= 1);
   n = nodes();
@@ -353,7 +348,6 @@ TEST(groups_merge_layers_visible_and_flatten) {
   REQUIRE(n.size() == 2);
   CHECK_EQ(n[1]["name"].get<std::string>(), std::string("Merged"));
 
-  // Flatten: everything over white into one opaque layer.
   REQUIRE(commit({{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Top"}}}}}).ok());
   const std::string top = nodes()[2]["id"];
   const std::string bg = nodes()[0]["id"];
@@ -402,7 +396,6 @@ TEST(groups_merge_group_keeps_its_look) {
     }
     return w;
   };
-  // An isolated Screen group at 40 %.
   REQUIRE(d.commit({{{"op", "layer.blend.set"}, {"target_id", g}, {"args", {{"mode", "screen"}}}},
                     {{"op", "layer.opacity.set"}, {"target_id", g}, {"args", {{"opacity", 0.4}}}}})
               .ok());
@@ -417,7 +410,6 @@ TEST(groups_merge_group_keeps_its_look) {
   CHECK_EQ(n[1]["blend_mode"].get<std::string>(), std::string("screen"));
   CHECK_EQ(n[1]["opacity"].get<double>(), 0.4);
 
-  // A pass-through group of Normal layers becomes a Normal layer that looks the same.
   REQUIRE(d.commit({{{"op", "layer.create"}, {"args", {{"name", "A"}, {"index", 2}}}}}).ok());
   const std::string a = d.top();
   REQUIRE(d.commit({{{"op", "fill.apply"},
@@ -459,7 +451,6 @@ TEST(groups_masks_scale_the_group_result) {
   const Px r = rgba(220, 30, 40, 255);
   const Px b = rgba(20, 60, 230, 128);
   const Px through = over(over(white, r, 1, BlendMode::Normal), b, 1, BlendMode::Multiply);
-  // Reveal the right half only: the left shows the white Background.
   Json sel{{"op", "selection.set"},
            {"target_id", ""},
            {"args", {{"mode", "replace"}, {"shape", {{"kind", "rect"}, {"x", 8}, {"y", 0}, {"w", 8}, {"h", 8}}}}}};
@@ -467,26 +458,21 @@ TEST(groups_masks_scale_the_group_result) {
   CHECK(d.nodes()[3].contains("mask"));
   CHECK(close_to(at(2), white));
   CHECK(close_to(at(12), through));
-  // Isolated Screen at 50 %: the mask multiplies the opacity.
   REQUIRE(d.commit({{{"op", "layer.blend.set"}, {"target_id", g}, {"args", {{"mode", "screen"}}}},
                     {{"op", "layer.opacity.set"}, {"target_id", g}, {"args", {{"opacity", 0.5}}}}})
               .ok());
   const Px isolated = over(over(Px{}, r, 1, BlendMode::Normal), b, 1, BlendMode::Multiply);
   CHECK(close_to(at(2), white));
   CHECK(close_to(at(12), over(white, isolated, 0.5f, BlendMode::Screen)));
-  // Disabled: the whole group shows again.
   REQUIRE(d.commit({{{"op", "mask.enable"}, {"target_id", g}, {"args", {{"enabled", false}}}}}).ok());
   CHECK(close_to(at(2), over(white, isolated, 0.5f, BlendMode::Screen)));
-  // A group has no pixels to apply the mask to.
   CHECK_EQ(d.commit({{{"op", "mask.apply"}, {"target_id", g}}}).code(), std::string("INVALID_ARGUMENT"));
-  // Moving the group moves its mask: the revealed half shifts left by 4.
   REQUIRE(d.commit({{{"op", "layer.translate"}, {"target_id", g}, {"args", {{"dx", -4}, {"dy", 0}}}}}).ok());
   CHECK(close_to(at(2), over(white, isolated, 0.5f, BlendMode::Screen)));
   REQUIRE(d.commit({{{"op", "mask.enable"}, {"target_id", g}, {"args", {{"enabled", true}}}}}).ok());
   CHECK(close_to(at(2), white));
   CHECK(close_to(at(5), over(white, isolated, 0.5f, BlendMode::Screen)));
   REQUIRE(d.commit({{{"op", "layer.translate"}, {"target_id", g}, {"args", {{"dx", 4}, {"dy", 0}}}}}).ok());
-  // PSD keeps the group's mask (the folder record's mask channel).
   Call exported = env.call("document.export", {{"document_id", d.id}, {"format", "psd"}});
   REQUIRE(exported.ok());
   std::vector<std::uint8_t> file;
@@ -503,7 +489,6 @@ TEST(groups_masks_scale_the_group_result) {
   REQUIRE(opened.ok());
   CHECK(opened.result()["nodes"][3].contains("mask"));
   CHECK(env.read_composite(opened.result()["document_id"]) == env.read_composite(d.id));
-  // Merge Group keeps the mask on the result.
   REQUIRE(d.commit({{{"op", "layer.merge"}, {"target_id", g}}}).ok());
   CHECK(close_to(at(2), white));
   CHECK(close_to(at(12), over(white, isolated, 0.5f, BlendMode::Screen)));

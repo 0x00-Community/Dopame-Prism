@@ -43,7 +43,6 @@ TEST(fill_layers_solid_gradient_mask_and_rasterize) {
   Json snap = env.create(100, 80);
   Doc d{env, snap["document_id"]};
 
-  // Solid Color: covers the canvas.
   REQUIRE(d.commit({op("fill_layer.create", "", {{"fill", {{"kind", "solid"}, {"color", {200, 30, 10}}}}})}).ok());
   Json n = d.nodes()[1];
   const std::string solid = n["id"];
@@ -54,7 +53,6 @@ TEST(fill_layers_solid_gradient_mask_and_rasterize) {
   CHECK(d.at(0, 0) == (std::array<int, 4>{200, 30, 10, 255}));
   CHECK(d.at(99, 79) == (std::array<int, 4>{200, 30, 10, 255}));
 
-  // Editing it recolours everything; pixel tools refuse; moving changes nothing.
   REQUIRE(d.commit({op("fill_layer.update", solid, {{"fill", {{"kind", "solid"}, {"color", {0, 0, 255}}}}})}).ok());
   CHECK(d.at(50, 40) == (std::array<int, 4>{0, 0, 255, 255}));
   Call paint = d.commit({op("fill.apply", solid, {{"color", {0, 0, 0, 255}}})});
@@ -64,7 +62,6 @@ TEST(fill_layers_solid_gradient_mask_and_rasterize) {
   CHECK_EQ(d.commit({op("fill_layer.update", snap["nodes"][0]["id"], {{"fill", {{"kind", "solid"}}}})}).code(),
            std::string("INVALID_ARGUMENT"));
 
-  // Gradient Fill with a selection: masked to it; the gradient spans the canvas.
   REQUIRE(d.commit({op("selection.set", "",
                        {{"mode", "replace"},
                         {"shape", {{"kind", "rect"}, {"x", 0}, {"y", 0}, {"w", 50}, {"h", 80}}},
@@ -76,23 +73,20 @@ TEST(fill_layers_solid_gradient_mask_and_rasterize) {
   const std::string grad = n["id"];
   CHECK_EQ(n["name"].get<std::string>(), std::string("Gradient Fill"));
   CHECK(n.contains("mask"));
-  CHECK(d.at(0, 40)[0] <= 2);                                  // black on the left edge of the canvas
-  CHECK(std::abs(d.at(49, 40)[0] - 126) <= 2);                 // mid-grey at the middle
-  CHECK(d.at(60, 40) == (std::array<int, 4>{0, 0, 255, 255})); // masked out: the solid fill below
+  CHECK(d.at(0, 40)[0] <= 2);
+  CHECK(std::abs(d.at(49, 40)[0] - 126) <= 2);
+  CHECK(d.at(60, 40) == (std::array<int, 4>{0, 0, 255, 255}));
 
-  // Canvas Size re-renders it over the new canvas.
   REQUIRE(d.commit({op("selection.clear", "", Json::object())}).ok());
   REQUIRE(d.commit({op("canvas.resize", "", {{"width", 200}, {"height", 80}, {"anchor", {0, 0}}})}).ok());
   n = d.nodes()[1];
   CHECK(n["bounds"] == (Json{{"x", 0}, {"y", 0}, {"w", 200}, {"h", 80}}));
   CHECK(d.at(150, 40) == (std::array<int, 4>{0, 0, 255, 255}));
 
-  // Rasterize turns it into a plain pixel layer that tools can paint.
   REQUIRE(d.commit({op("layer.rasterize", solid, Json::object())}).ok());
   CHECK_EQ(d.nodes()[1]["kind"].get<std::string>(), std::string("raster"));
   CHECK(d.commit({op("fill.apply", solid, {{"color", {0, 0, 0, 255}}})}).ok());
 
-  // Undo brings the fill layer back.
   REQUIRE(env.call("edit.undo", {{"document_id", d.id}, {"expected_revision", d.rev}}).ok());
   ++d.rev;
   REQUIRE(env.call("edit.undo", {{"document_id", d.id}, {"expected_revision", d.rev}}).ok());

@@ -53,7 +53,6 @@ Json square(double x, double y, double s) {
       {Json{{"closed", true}, {"anchors", {corner(x, y), corner(x + s, y), corner(x + s, y + s), corner(x, y + s)}}}});
 }
 
-// A circle from four smooth anchors (handle length k * r).
 Json circle(double cx, double cy, double r) {
   const double k = 0.5522847498 * r;
   Json anchors = Json::array({Json::array({cx + r, cy, cx + r, cy - k, cx + r, cy + k}),
@@ -83,7 +82,6 @@ TEST(paths_set_select_fill_rename_delete) {
   CHECK_EQ(paths[0]["name"].get<std::string>(), std::string("Work Path"));
   const std::string p1 = paths[0]["id"];
 
-  // A square path on whole pixels selects exactly those pixels.
   REQUIRE(d.commit({op("selection.from_path", {{"path_id", p1}, {"antialias", false}})}).ok());
   std::vector<std::uint8_t> sel = d.selection(100, 80);
   int on = 0;
@@ -95,7 +93,6 @@ TEST(paths_set_select_fill_rename_delete) {
   CHECK_EQ(sel[9 * 100 + 10], 0);
   CHECK_EQ(sel[30 * 100 + 30], 0);
 
-  // Reshape it into a circle: the selected area matches pi r^2 within 1 %.
   REQUIRE(d.commit({op("path.set", {{"path_id", p1}, {"subpaths", circle(50, 40, 25)}})}).ok());
   REQUIRE(d.commit({op("selection.from_path", {{"path_id", p1}})}).ok());
   sel = d.selection(100, 80);
@@ -105,7 +102,6 @@ TEST(paths_set_select_fill_rename_delete) {
   }
   CHECK(std::fabs(area - 3.14159265 * 625) < 0.01 * 3.14159265 * 625);
 
-  // Fill ignores the selection and fills the path's area.
   REQUIRE(d.commit({op("selection.clear", Json::object())}).ok());
   REQUIRE(d.commit({op("selection.set", {{"mode", "replace"},
                                          {"shape", {{"kind", "rect"}, {"x", 0}, {"y", 0}, {"w", 5}, {"h", 5}}},
@@ -126,7 +122,6 @@ TEST(paths_set_select_fill_rename_delete) {
   ++d.rev;
   CHECK_EQ(d.snapshot()["paths"].size(), static_cast<std::size_t>(2));
 
-  // Bad input.
   CHECK_EQ(d.commit({op("path.set", {{"subpaths", Json::array({Json{{"anchors", {{1, 2, 3}}}}})}})}).code(),
            std::string("INVALID_ARGUMENT"));
   CHECK_EQ(d.commit({op("selection.from_path", {{"path_id", "P9"}})}).code(), std::string("NOT_FOUND"));
@@ -168,12 +163,11 @@ TEST(paths_make_work_path_from_selection) {
   REQUIRE(anchors.size() == 4);
   std::set<std::pair<int, int>> pts;
   for (const Json &a : anchors) {
-    CHECK(a[0] == a[2] && a[1] == a[3]); // corners
+    CHECK(a[0] == a[2] && a[1] == a[3]);
     pts.insert({a[0].get<int>(), a[1].get<int>()});
   }
   CHECK(pts == (std::set<std::pair<int, int>>{{20, 20}, {60, 20}, {60, 50}, {20, 50}}));
 
-  // An ellipse traces to mostly smooth anchors; the path selects about the same area.
   REQUIRE(select("ellipse", 10, 10, 70, 50).ok());
   const std::vector<std::uint8_t> before = d.selection(100, 80);
   REQUIRE(d.commit({op("path.from_selection", {{"tolerance", 1.0}})}).ok());
@@ -194,15 +188,12 @@ TEST(paths_make_work_path_from_selection) {
   CHECK(std::fabs(a1 - a0) < 0.03 * a0);
   CHECK(overlap > 0.96 * a0);
 
-  // Two separate shapes give two subpaths.
   REQUIRE(select("rect", 5, 5, 10, 10).ok());
   REQUIRE(select("rect", 50, 40, 20, 20, "add").ok());
   REQUIRE(d.commit({op("path.from_selection", Json::object())}).ok());
   CHECK_EQ(d.snapshot()["paths"][2]["subpaths"].size(), static_cast<std::size_t>(2));
   CHECK_EQ(d.commit({op("path.from_selection", {{"tolerance", 20}})}).code(), std::string("INVALID_ARGUMENT"));
 
-  // A rectangle with an ellipse added: exact corners plus a few curve anchors, and
-  // the path selects about the same area.
   REQUIRE(select("rect", 10, 30, 40, 40).ok());
   REQUIRE(select("ellipse", 30, 10, 50, 40, "add").ok());
   const std::vector<std::uint8_t> mixed = d.selection(100, 80);
@@ -214,7 +205,7 @@ TEST(paths_make_work_path_from_selection) {
   for (const Json &a : ma) {
     corner = corner || (a[0] == 10 && a[1] == 70 && a[2] == 10 && a[3] == 70);
   }
-  CHECK(corner); // the bottom-left corner of the rectangle stays exact
+  CHECK(corner);
   REQUIRE(d.commit({op("selection.from_path", {{"path_id", mp["id"]}})}).ok());
   const std::vector<std::uint8_t> back = d.selection(100, 80);
   double m0 = 0, m1 = 0;
@@ -224,14 +215,13 @@ TEST(paths_make_work_path_from_selection) {
   }
   CHECK(std::fabs(m1 - m0) < 0.03 * m0);
 
-  // Curve fitting keeps the anchor count near Photoshop's (4-8 for an ellipse).
   for (int size : {20, 50, 70}) {
     REQUIRE(select("ellipse", 5, 5, size + 20, size).ok());
     REQUIRE(d.commit({op("path.from_selection", Json::object())}).ok());
     Json last = d.snapshot()["paths"].back();
     const Json &a4 = last["subpaths"][0]["anchors"];
     CHECK_EQ(a4.size(), static_cast<std::size_t>(4));
-    if (a4.size() == 4) { // the first anchor is the top extreme, then right, bottom, left
+    if (a4.size() == 4) {
       CHECK(std::fabs(a4[0][0].get<double>() - (15.0 + size / 2.0)) <= 1.5 &&
             std::fabs(a4[0][1].get<double>() - 5.0) <= 1.0);
       CHECK(std::fabs(a4[2][1].get<double>() - (5.0 + size)) <= 1.0);
@@ -242,8 +232,6 @@ TEST(paths_make_work_path_from_selection) {
   }
 }
 
-// Guides are document state: canvas operations move them like path anchors, undo puts them back, a quarter turn
-// swaps their axis and an arbitrary rotation leaves them where they were.
 TEST(guides_follow_canvas_operations) {
   Env env;
   Json snap = env.create(100, 80);

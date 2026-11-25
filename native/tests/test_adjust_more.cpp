@@ -40,7 +40,6 @@ struct Doc {
   }
 };
 
-// One 1x1 swatch per colour along the top row of a fresh layer.
 Doc swatches(Env &env, const std::vector<Px> &colors) {
   Json snap = env.create(static_cast<int>(colors.size()), 1);
   Doc d{env, snap["document_id"]};
@@ -146,7 +145,6 @@ TEST(adjust_more_black_white_uses_the_six_hue_weights) {
   CHECK(near(d.read("layer.read", 2, 0), Px{120, 120, 120}));
   CHECK(d.read("layer.read", 3, 0) == (Px{255, 255, 255}));
   CHECK(d.read("layer.read", 4, 0) == (Px{51, 51, 51}));
-  // blue max, green mid: 40 + (90 - 40) * cyans 0.6 + (160 - 90) * blues 0.2 = 84
   CHECK(near(d.read("layer.read", 5, 0), Px{84, 84, 84}));
   Doc e = swatches(env, {{255, 0, 0}, {0, 0, 255}});
   REQUIRE(e.commit(adjust(e.layer, {{"kind", "black_white"}, {"reds", 100}, {"blues", 300}})).ok());
@@ -186,11 +184,9 @@ TEST(adjust_more_color_balance_ranges_and_luminosity) {
   Env env;
   const std::vector<Px> colors = {{30, 30, 30}, {128, 128, 128}, {230, 230, 230}};
   Doc d = swatches(env, colors);
-  // Shadows +100 red, preserve luminosity off: only dark pixels move.
   REQUIRE(d.commit(adjust(d.layer, {{"kind", "color_balance"}, {"shadow_r", 100}, {"preserve", 0}})).ok());
   CHECK(near(d.read("layer.read", 0, 0), q(30 / 255.0 + 0.7, 30 / 255.0, 30 / 255.0)));
   CHECK(d.read("layer.read", 2, 0) == (Px{230, 230, 230}));
-  // Midtones +50 blue with luminosity preserved: the grey's HSL lightness stays.
   Doc e = swatches(env, colors);
   REQUIRE(e.commit(adjust(e.layer, {{"kind", "color_balance"}, {"mid_b", 50}})).ok());
   const Px mid = e.read("layer.read", 1, 0);
@@ -226,7 +222,6 @@ TEST(adjust_more_layers_composite_like_the_destructive_op) {
 
 TEST(adjust_more_selective_color_changes_only_its_ranges) {
   Env env;
-  // red, grey, white, blue
   const std::vector<Px> colors = {{255, 0, 0}, {128, 128, 128}, {255, 255, 255}, {20, 40, 200}};
   auto run = [&](Json args) -> std::vector<Px> {
     Doc d = swatches(env, colors);
@@ -237,26 +232,22 @@ TEST(adjust_more_selective_color_changes_only_its_ranges) {
     }
     return out;
   };
-  // All zero: nothing changes.
   std::vector<Px> same = run({{"kind", "selective_color"}});
   for (int x = 0; x < 4; ++x) {
     CHECK(same[static_cast<std::size_t>(x)] == colors[static_cast<std::size_t>(x)]);
   }
-  // Reds +100 % cyan: Relative has no red ink to scale on pure red; Absolute adds it all.
   CHECK(run({{"kind", "selective_color"}, {"reds_c", 100}})[0] == (Px{255, 0, 0}));
   std::vector<Px> abs = run({{"kind", "selective_color"}, {"reds_c", 100}, {"relative", 0}});
   CHECK(abs[0] == (Px{0, 0, 0}));
-  CHECK(abs[1] == colors[1]); // grey is not red
-  CHECK(abs[3] == colors[3]); // nor is blue
-  // Neutrals +50 % black, relative, on mid grey: ink 127/255 grows by w * 0.5 * ink.
+  CHECK(abs[1] == colors[1]);
+  CHECK(abs[3] == colors[3]);
   std::vector<Px> grey = run({{"kind", "selective_color"}, {"neutrals_k", 50}});
   const double v = 128 / 255.0;
   const double w = 1.0 - 2.0 * std::fabs(v - 0.5);
   const double ink = 1.0 - v;
   const int want = static_cast<int>(std::lround((1.0 - std::min(1.0, ink + w * 0.5 * ink)) * 255.0));
   CHECK(std::abs(grey[1][0] - want) <= 1 && grey[1][0] == grey[1][1] && grey[1][1] == grey[1][2]);
-  CHECK(grey[2] == colors[2]); // pure white is not neutral
-  // Whites -100 % black (absolute) cannot brighten white further; Blues -50 % yellow adds blue.
+  CHECK(grey[2] == colors[2]);
   CHECK(run({{"kind", "selective_color"}, {"whites_k", -100}, {"relative", 0}})[2] == colors[2]);
   CHECK(run({{"kind", "selective_color"}, {"blues_y", -50}, {"relative", 0}})[3][2] > 200);
   Doc bad = swatches(env, colors);
@@ -266,7 +257,6 @@ TEST(adjust_more_selective_color_changes_only_its_ranges) {
 
 TEST(adjust_more_replace_color_moves_only_the_sampled_colour) {
   Env env;
-  // red, a slightly different red, a far blue, an in-between red
   const std::vector<Px> colors = {{255, 0, 0}, {245, 10, 5}, {20, 40, 200}, {225, 20, 20}};
   Doc d = swatches(env, colors);
   REQUIRE(d.commit(adjust(d.layer, {{"kind", "replace_color"},
@@ -276,14 +266,12 @@ TEST(adjust_more_replace_color_moves_only_the_sampled_colour) {
                                     {"fuzziness", 80},
                                     {"hue", 120}}))
               .ok());
-  CHECK(near(d.read("layer.read", 0, 0), Px{0, 255, 0})); // the sampled red turns green
-  const Px close = d.read("layer.read", 1, 0);            // distance ~15: weight 1
+  CHECK(near(d.read("layer.read", 0, 0), Px{0, 255, 0}));
+  const Px close = d.read("layer.read", 1, 0);
   CHECK(close[1] > 200 && close[0] < 40);
-  CHECK(d.read("layer.read", 2, 0) == colors[2]); // far from red: unchanged
-  // Distance ~45 with fuzziness 80: weight (80 - 45) / 40 ~ 0.87, partly moved.
+  CHECK(d.read("layer.read", 2, 0) == colors[2]);
   const Px partial = d.read("layer.read", 3, 0);
   CHECK(partial[0] > 20 && partial[0] < 225 && partial[1] > 20);
-  // Fuzziness 0 only moves the exact colour.
   Doc e = swatches(env, colors);
   REQUIRE(e.commit(adjust(e.layer, {{"kind", "replace_color"},
                                     {"color_r", 255},

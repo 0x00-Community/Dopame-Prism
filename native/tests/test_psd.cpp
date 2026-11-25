@@ -354,7 +354,7 @@ TEST(psd_import_maps_groups_and_reports_unsupported_content) {
     CHECK(mentions(report["lost"], "adjustment layer 'Levels 1' (Levels, unreadable"));
     CHECK(mentions(report["degraded"], "type layer 'Title' imported as pixels"));
     CHECK(!mentions(report["degraded"], "clipping"));
-    CHECK(state.layers.back().clipped); // "Clipped" keeps its clipping mask
+    CHECK(state.layers.back().clipped);
     CHECK_EQ(state.layers.back().name, std::string("Clipped"));
     CHECK(mentions(report["degraded"], "blend mode 'vLit' replaced by Normal"));
     CHECK(!mentions(report["degraded"], "pixels outside the canvas cropped"));
@@ -473,7 +473,6 @@ TEST(psd_keeps_layer_pixels_outside_the_canvas) {
   CHECK(env.read_layer(doc2, node["id"]) == original);
 }
 
-// Guides travel through the PSD grid-and-guides resource (1032) in 1/32 pixel units.
 TEST(psd_round_trips_guides) {
   Env env;
   Json snap = env.create(40, 30);
@@ -493,7 +492,6 @@ TEST(psd_round_trips_guides) {
   CHECK(mentions(opened.result()["import_report"]["preserved"], "4 guides"));
 }
 
-// 16-bit PSD: the low byte of every sample survives open -> document (low-byte plane) -> export -> open.
 TEST(psd_16_bit_round_trips_the_low_bytes) {
   const int w = 6;
   const int h = 4;

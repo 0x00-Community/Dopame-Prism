@@ -450,9 +450,6 @@ void time_op(const char *name, int iterations, const std::function<void()> &fn) 
   print(name, wall, wall);
 }
 
-// Layer styles (protocol §5.12) on a large rounded rectangle covering most of a
-// size x size canvas: each effect alone, then all together. `--loop style-all` keeps
-// rendering all of them for a profiler.
 int style_bench(Bench &b, int size, int iterations, const std::string &loop, double seconds) {
   ShapeSpec shape;
   shape.kind = ShapeLayerKind::RoundedRect;
@@ -653,8 +650,6 @@ Affine rotate_about(double degrees, double scale, double cx, double cy) {
   return m;
 }
 
-// Journal growth (SPEC-10): WAL and tile-pack size against the live tiles while
-// painting, then the time a fresh kernel takes to recover the document.
 int journal_bench(Bench &b, int size, int iterations) {
   Json snap =
       b.call("document.create", {{"name", "journal"}, {"width", size}, {"height", size}, {"background", "white"}})
@@ -1648,7 +1643,6 @@ int run(int argc, char **argv) {
         Raster r = scratch;
         apply_stroke(r, params, b.pool);
       } else if (loop == "smudge") {
-        // Smudge: sequential dabs, a 225 px brush at 5 % spacing along the diagonal.
         StrokeParams smudge = params;
         smudge.smudge = true;
         smudge.size = 225.0f;

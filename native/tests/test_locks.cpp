@@ -72,7 +72,6 @@ TEST(locks_transparent_pixels_keep_alpha_exactly) {
   Json n = d.nodes().back();
   CHECK_EQ(n["locks"], Json({{"transparent", true}, {"pixels", false}, {"position", false}, {"all", false}}));
 
-  // An opaque fill of the whole canvas recolours what is there and nothing else.
   REQUIRE(d.commit(fill(l, {0, 0, 255, 255})).ok());
   CHECK(d.px(l, 15, 15) == (std::array<int, 4>{0, 0, 255, 255}));
   CHECK(d.px(l, 45, 15) == (std::array<int, 4>{0, 0, 255, 128}));
@@ -80,7 +79,6 @@ TEST(locks_transparent_pixels_keep_alpha_exactly) {
   CHECK_EQ(d.px(l, 35, 15)[3], 0);
   CHECK_EQ(d.nodes().back()["bounds"], Json({{"x", 10}, {"y", 10}, {"w", 40}, {"h", 20}}));
 
-  // A brush stroke across the edge paints inside only.
   Json dabs = Json::array();
   for (int x = 0; x < 64; x += 2) {
     dabs.push_back(x + 0.5);
@@ -93,17 +91,14 @@ TEST(locks_transparent_pixels_keep_alpha_exactly) {
   CHECK_EQ(d.px(l, 5, 20)[3], 0);
   CHECK_EQ(d.px(l, 45, 18)[3], 128);
 
-  // A blur may spread colour but not coverage.
   REQUIRE(d.commit(op("filter.apply", l, {{"kind", "gaussian_blur"}, {"radius", 4}})).ok());
   CHECK_EQ(d.px(l, 9, 15)[3], 0);
   CHECK_EQ(d.px(l, 10, 15)[3], 255);
   CHECK_EQ(d.px(l, 45, 15)[3], 128);
 
-  // Erasing and clearing would change transparency.
   CHECK_EQ(d.commit(op("stroke.apply", l, {{"tool", "eraser"}, {"dabs", {15.5, 15.5}}, {"size", 4}})).code(), kInvalid);
   CHECK_EQ(d.commit(op("pixels.clear", l)).code(), kInvalid);
 
-  // Unlocked again, the same fill covers the canvas.
   REQUIRE(d.locks(l, Json::object()).ok());
   REQUIRE(d.commit(fill(l, {9, 9, 9, 255})).ok());
   CHECK(d.px(l, 5, 5) == (std::array<int, 4>{9, 9, 9, 255}));
@@ -148,7 +143,6 @@ TEST(locks_pixels_position_and_all_refuse_their_ops) {
   CHECK(d.commit(op("layer.visibility.set", l, {{"visible", false}})).ok());
   CHECK_EQ(d.commit(op("layer.locks.set", l, {{"all", "yes"}})).code(), kInvalid);
 
-  // A refused op in a batch rolls back the ops before it.
   const std::uint64_t rev = d.rev;
   CHECK_EQ(d.commit({{{"op", "layer.rename"}, {"target_id", l}, {"args", {{"name", "X"}}}},
                      {{"op", "layer.opacity.set"}, {"target_id", l}, {"args", {{"opacity", 0.2}}}}})
@@ -157,7 +151,6 @@ TEST(locks_pixels_position_and_all_refuse_their_ops) {
   CHECK_EQ(d.rev, rev);
   CHECK_EQ(d.nodes().back()["name"].get<std::string>(), std::string("Locked"));
 
-  // Locking is undoable like any other change.
   REQUIRE(env.call("edit.undo", {{"document_id", d.id}, {"expected_revision", d.rev}}).ok());
   ++d.rev;
   REQUIRE(env.call("edit.undo", {{"document_id", d.id}, {"expected_revision", d.rev}}).ok());
@@ -188,7 +181,6 @@ TEST(locks_on_a_group_cover_its_layers_and_merge_down_respects_the_target) {
   CHECK_EQ(d.commit(fill(b, {0, 0, 0, 255})).code(), kInvalid);
   CHECK(d.commit(op("layer.translate", a, {{"dx", 1}, {"dy", 0}})).ok());
 
-  // Moving the group checks the locks of everything inside it.
   REQUIRE(d.locks(g, Json::object()).ok());
   REQUIRE(d.locks(b, {{"position", true}}).ok());
   CHECK_EQ(d.commit(op("layer.translate", g, {{"dx", 1}, {"dy", 0}})).code(), kInvalid);

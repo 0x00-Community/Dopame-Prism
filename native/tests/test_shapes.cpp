@@ -58,7 +58,6 @@ TEST(shapes_render_edit_and_follow_geometry_ops) {
   CHECK(d.layer_px(rect, 10, 10) == (std::array<int, 4>{200, 40, 10, 255}));
   CHECK_EQ(d.layer_px(rect, 9, 10)[3], 0);
 
-  // Ellipse: anti-aliased rim, solid centre.
   REQUIRE(d.commit({{{"op", "shape.create"}, {"args", {{"shape", shape("ellipse", 50, 10, 40, 40)}}}}}).ok());
   std::string ell = d.nodes().back()["id"];
   CHECK_EQ(d.layer_px(ell, 70, 30)[3], 255);
@@ -70,14 +69,12 @@ TEST(shapes_render_edit_and_follow_geometry_ops) {
   }
   CHECK(soft);
 
-  // Rounded rectangle: corners cut, edges solid.
   REQUIRE(d.commit({{{"op", "shape.create"}, {"args", {{"shape", shape("rounded_rect", 10, 40, 40, 30, 10)}}}}}).ok());
   std::string rr = d.nodes().back()["id"];
   CHECK_EQ(d.layer_px(rr, 10, 40)[3], 0);
   CHECK_EQ(d.layer_px(rr, 30, 40)[3], 255);
   CHECK_EQ(d.nodes().back()["shape"]["radius"].get<double>(), 10.0);
 
-  // Update: new geometry and colour, a structure change, undoable.
   Json changed = shape("rect", 20, 15, 10, 10);
   changed["fill"] = {0, 0, 255};
   Call up = d.commit({{{"op", "shape.update"}, {"target_id", rect}, {"args", {{"shape", changed}}}}});
@@ -89,13 +86,11 @@ TEST(shapes_render_edit_and_follow_geometry_ops) {
   ++d.rev;
   CHECK(d.layer_px(rect, 10, 10) == (std::array<int, 4>{200, 40, 10, 255}));
 
-  // Translate moves the geometry with the pixels.
   REQUIRE(d.commit({{{"op", "layer.translate"}, {"target_id", rect}, {"args", {{"dx", 5}, {"dy", -3}}}}}).ok());
   CHECK_EQ(d.nodes()[1]["shape"]["x"].get<double>(), 15.0);
   CHECK_EQ(d.nodes()[1]["shape"]["y"].get<double>(), 7.0);
   CHECK_EQ(d.layer_px(rect, 15, 7)[3], 255);
 
-  // Axis-aligned transform scales the geometry and renders crisp; rotation is refused.
   REQUIRE(d.commit({{{"op", "layer.transform"},
                      {"target_id", rect},
                      {"args", {{"matrix", {2, 0, 0, 2, -15, -7}}, {"resample", "bilinear"}}}}})
@@ -115,14 +110,12 @@ TEST(shapes_render_edit_and_follow_geometry_ops) {
                          {"args", {{"matrix", {1, 0, 0.5, 1, 0, 0}}, {"resample", "bilinear"}}}}});
   CHECK_EQ(skew.code(), std::string("INVALID_ARGUMENT"));
 
-  // Pixel ops need rasterizing; afterwards they work and the layer is raster.
   CHECK_EQ(d.commit({{{"op", "fill.apply"}, {"target_id", ell}, {"args", {{"color", {1, 2, 3, 255}}}}}}).code(),
            std::string("INVALID_ARGUMENT"));
   REQUIRE(d.commit({{{"op", "layer.rasterize"}, {"target_id", ell}}}).ok());
   CHECK_EQ(d.nodes()[2]["kind"].get<std::string>(), std::string("raster"));
   CHECK(d.commit({{{"op", "fill.apply"}, {"target_id", ell}, {"args", {{"color", {1, 2, 3, 255}}}}}}).ok());
 
-  // Image size scales the geometry and renders it again: edges stay hard.
   REQUIRE(
       d.commit({{{"op", "image.resize"}, {"args", {{"width", 240}, {"height", 160}, {"resample", "bicubic"}}}}}).ok());
   Json rrn = d.nodes()[3];
@@ -414,8 +407,6 @@ TEST(shapes_stroke_fill_none_and_rotation) {
   CHECK_EQ(d.layer_px(rot, 42, 22)[3], 0);
 }
 
-// Stroke options: a dashed stroke leaves gaps along an edge where a solid one is continuous, dotted strokes with round
-// caps put round dots on the path, and round corners cut the outer corner pixel a miter corner fills.
 TEST(shapes_stroke_dashes_caps_and_corners) {
   Env env;
   Json snap = env.create(200, 120);

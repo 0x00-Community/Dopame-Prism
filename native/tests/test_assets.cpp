@@ -596,9 +596,6 @@ TEST(service_composite_read_at_levels_matches_level_layers) {
   }
 }
 
-// 16-bit PNG: an RGBA16 file opens as a 16-bit document with the exact low bytes; a 16-bit document with one plain
-// layer exports a 16-bit PNG that reopens unchanged; with two layers the export is still 16-bit but says the layers
-// were composited at 8-bit precision.
 TEST(png_16_bit_round_trips_the_low_bytes) {
   const int w = 5;
   const int h = 3;
@@ -693,8 +690,6 @@ TEST(png_16_bit_round_trips_the_low_bytes) {
   }
 }
 
-// Adjustment layers composite in 16 bits too: a 16-bit 0..16 gradient stretched by a Levels layer (input white 16)
-// and exported as a 16-bit PNG keeps nearly every step; looking the layer up at 8 bits would leave 17.
 TEST(png_16_bit_composite_runs_adjustment_layers_in_16_bits) {
   Env env;
   Json snap = env.create(256, 2);
