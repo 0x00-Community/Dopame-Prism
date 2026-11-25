@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { parseHex, rgbToHex } from '../../model/color.ts'
 import type { Rgb } from '../../model/types.ts'
 import { evaluateNumber, formatNumber, joinUnit } from '../../model/numberExpr.ts'
@@ -467,18 +467,21 @@ export function PopSlider({
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
   const moved = useRef(false)
+  const labelEl = useRef<HTMLSpanElement>(null)
+  const truncated = useTruncated(labelEl, label)
   return (
     <span className="pop-slider" ref={ref}>
       <span
-        className="field-label scrub"
-        title="Drag left or right to change the value (Shift: faster, Option: finer)"
+        ref={labelEl}
+        className={truncated ? 'field-label scrub clipped' : 'field-label scrub'}
+        title={truncated ? `${label}\n${SCRUB_HINT}` : SCRUB_HINT}
         onPointerDown={(e) => {
           if (e.button !== 0) return
           e.preventDefault()
           scrubDrag(e, { value, min, max, step, onChange, onCommit }, moved)
         }}
       >
-        {label}
+        <span key={truncated ? 'clip' : 'fit'}>{label}</span>
       </span>
       <span className="pop-slider-box">
         <NumberField className="" label={label.replace(/:\s*$/, '')} value={value} min={min} max={max} step={step} unit={unit} scrub={false} onChange={onChange} onCommit={onCommit} />
@@ -501,6 +504,22 @@ export function PopSlider({
   )
 }
 
+const SCRUB_HINT = 'Drag left or right to change the value (Shift: faster, Option: finer)'
+
+export function useTruncated(ref: RefObject<HTMLElement | null>, text: string): boolean {
+  const [truncated, setTruncated] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const check = () => setTruncated(el.scrollWidth > el.clientWidth + 0.5)
+    check()
+    const watch = new ResizeObserver(check)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [ref, text])
+  return truncated
+}
+
 export function Field({ label, name, children }: { label: string; name?: string; children: ReactNode }) {
   const scrub = useRef<Scrub | null>(null)
   const moved = useRef(false)
@@ -511,26 +530,30 @@ export function Field({ label, name, children }: { label: string; name?: string;
   }, [])
   const labelId = useId()
   const control = useRef<HTMLSpanElement>(null)
+  const labelEl = useRef<HTMLSpanElement>(null)
+  const truncated = useTruncated(labelEl, label)
   useLayoutEffect(() => {
     for (const el of control.current?.querySelectorAll('input, select, textarea, [role=combobox]') ?? []) {
       if (!el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby')) el.setAttribute('aria-labelledby', labelId)
     }
   })
+  const hint = scrubbable ? SCRUB_HINT : undefined
   return (
     <ScrubContext.Provider value={register}>
       <FieldLabel.Provider value={name ?? label.replace(/:\s*$/, '')}>
       <div className="field">
         <span
+          ref={labelEl}
           id={labelId}
-          className={scrubbable ? 'field-label scrub' : 'field-label'}
-          title={scrubbable ? 'Drag left or right to change the value (Shift: faster, Option: finer)' : undefined}
+          className={['field-label', scrubbable ? 'scrub' : '', truncated ? 'clipped' : ''].filter(Boolean).join(' ')}
+          title={truncated ? (hint ? `${label}\n${hint}` : label) : hint}
           onPointerDown={(e) => {
             if (!scrub.current || e.button !== 0) return
             e.preventDefault()
             scrubDrag(e, scrub.current, moved)
           }}
         >
-          {label}
+          <span key={truncated ? 'clip' : 'fit'}>{label}</span>
         </span>
         <span className="field-control" ref={control}>
           {children}

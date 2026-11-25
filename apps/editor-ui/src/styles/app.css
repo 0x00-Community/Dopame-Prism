@@ -461,7 +461,15 @@ textarea {
 }
 
 .field-label {
+  flex-shrink: 0;
   color: var(--text);
+  max-width: var(--label-cap);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.field-label.clipped {
+  text-overflow: ellipsis;
 }
 
 .field-label.scrub {
@@ -1933,7 +1941,7 @@ button.small {
 .dialog-body.adjust,
 .rows {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: minmax(min-content, var(--label-cap)) minmax(0, 1fr);
   column-gap: var(--s4);
   row-gap: var(--s4);
   align-items: center;

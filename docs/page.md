@@ -236,3 +236,5 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 | `--r-sm` / `--r` / `--r-lg` | 2 / 4 / 8 px | 圆角：小标记 / 控件、菜单、弹出层 / 卡片 |
 
 例外：1 px 的细线和间隙、`50%` 圆形、图标与色块的固有尺寸、按其他控件宽度算出的对齐缩进（如 `126px`）和居中用的负外边距是几何量，不算间距。新增颜色先找语义相同的令牌；确实没有时在 `:root` 加一个有语义名的令牌并补进上表，不要加只表示某个灰度的名字。
+
+**标签列：** `.rows` 和 `.dialog-body.adjust` 是两列网格，标签列 `minmax(min-content, var(--label-cap))`：按本组最长标签定宽，最多 `--label-cap`（160 px），留出控件的位置。所有 `.field-label`（对话框、面板、选项栏）单行、不收缩、最宽 `--label-cap`，放不下时以省略号结尾；`Field` 和 `PopSlider` 用 `useTruncated`（`ui/widgets/widgets.tsx`）检测截断，截断时加 `.clipped`（只有它带 `text-overflow: ellipsis`）并把完整标签放进 `title`（可擦洗的标签在下一行接着擦洗提示）。省略号不直接写在 `.field-label` 上：运行时把宽度取整，带小数宽度的短标签（“Fill:”、“∠”）会被误画成 “F…”；`.clipped` 切换时标签文字换一个带 key 的 `<span>`，因为运行时不会因 `text-overflow` 变化重排已有的文字。
