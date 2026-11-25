@@ -39,6 +39,7 @@
 - `historySourceId`：源步骤超过当前历史游标时退回 0；换源时释放上一个伪图层；新槽在被 `invalidate` 标为缺页之前读作空，之后按需加载。
 - `#effects` 记上一次显示的效果伪图层，下一次 `#pushLayers` 时不再出现的那些归还槽位。
 - 有显示槽的节点（`#slotNodes`）：除组以外的全部——像素层，以及为了蒙版的调整图层。组只影响合成程序。
+- **均匀块不传像素。** 给显示用的读取都经 `#readTiles(method, payload, bpp)`，它加上 `uniform_ok: true`（协议 §3.0），用 `model/tileReply.ts` 解回复：`tileData` 在整块只有一个值时给 `{uniform: [...]}`，否则把紧排的片展开成完整矩形（`expandTiles`）。走这条路的有：页面加载器（图层、蒙版、快速蒙版；加载器的返回类型是 `PageData = Uint8Array | UniformPage`，GPU 后端把 `{uniform}` 交给共享页，见 [gpu.md](gpu.md) §2，CPU 后端用 `pageBytes` 展开）、回执后的重读（展开后 `uploadAt`，`write()` 自己认出均匀块；`[perf] receipt` 的 `bytes` 是实际传输的字节）、移动工具的画布外预览、图层蒙版和快速蒙版的分条读取、CPU 显示的 `composite.read`。golden 对照、复制、导出等其余读取不带 `uniform_ok`，回复与以前相同。
 
 ### 1.5 其他状态
 

@@ -3,6 +3,7 @@ import { type ColorProfileInfo, type ProofSetup, profileKey } from '../../model/
 import { perf } from '../../platform/perf.ts'
 import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../../model/display.ts'
 import type { Rect, StrokeStyle } from '../../model/types.ts'
+import { pageBytes } from '../../model/tileReply.ts'
 import { invert, type Affine } from '../../model/geometry/affine.ts'
 
 const TILE = 256
@@ -143,11 +144,12 @@ export class CpuDisplay implements DisplayBackend {
 
   async readPixels(source: 'composite' | { layer: string }, rect: Rect): Promise<Uint8Array> {
     const bytes = source === 'composite' ? await this.#composite(rect, 0) : await this.#loader?.(source.layer, 'pixels', 0, rect)
-    return bytes ?? new Uint8Array(rect.w * rect.h * 4)
+    return bytes ? pageBytes(bytes, rect.w, rect.h) : new Uint8Array(rect.w * rect.h * 4)
   }
 
   async readMask(id: string, rect: Rect): Promise<Uint8Array> {
-    return (await this.#loader?.(id, 'mask', 0, rect)) ?? new Uint8Array(rect.w * rect.h).fill(255)
+    const bytes = await this.#loader?.(id, 'mask', 0, rect)
+    return bytes ? pageBytes(bytes, rect.w, rect.h) : new Uint8Array(rect.w * rect.h).fill(255)
   }
 
   readFilterPreview(): Promise<null> {

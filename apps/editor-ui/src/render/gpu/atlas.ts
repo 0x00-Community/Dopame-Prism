@@ -1,4 +1,5 @@
 import type { Rect } from '../../model/types.ts'
+import { fillPixels } from '../../model/tileReply.ts'
 
 export const TILE = 256
 export const SHEET = 2048
@@ -6,6 +7,7 @@ export const CELLS = SHEET / TILE
 export const PAGES_PER_SHEET = CELLS * CELLS
 export const LEVELS = 5
 export const MISSING = 0xffffffff
+const SHARED_OWNER = -2
 
 export interface TileSpan {
   readonly tx: number
@@ -83,8 +85,11 @@ class PagePool {
   #sheets = 1
   #free: number[] = []
   #next = 0
-  #fillBuffers = new Map<number, GPUBuffer>()
+  #fillBuffers = new Map<string, GPUBuffer>()
   #warned = false
+  readonly #shared = new Map<number, number>()
+  readonly #sharedKey = new Map<number, number>()
+  readonly #refs = new Map<number, number>()
 
   constructor(device: GPUDevice, format: 'rgba8unorm' | 'r8unorm', fill: number, usage: number, budget: number) {
     this.device = device
@@ -97,20 +102,79 @@ class PagePool {
     this.#resizeMeta(PAGES_PER_SHEET)
   }
 
-  #fillBuffer(value: number): GPUBuffer {
-    let buffer = this.#fillBuffers.get(value)
+  #fillName(value: number, wide: boolean): string {
+    return `${wide ? 'w' : 'b'}${value}`
+  }
+
+  #fillBuffer(value: number, wide: boolean): GPUBuffer {
+    const name = this.#fillName(value, wide)
+    let buffer = this.#fillBuffers.get(name)
     if (!buffer) {
       const size = TILE * TILE * this.bpp
-      buffer = this.device.createBuffer({ label: `${this.format} page fill ${value}`, size, usage: GPUBufferUsage.COPY_SRC, mappedAtCreation: true })
-      new Uint8Array(buffer.getMappedRange()).fill(value)
+      buffer = this.device.createBuffer({ label: `${this.format} page fill ${name}`, size, usage: GPUBufferUsage.COPY_SRC, mappedAtCreation: true })
+      if (wide) new Uint32Array(buffer.getMappedRange()).fill(value)
+      else new Uint8Array(buffer.getMappedRange()).fill(value)
       buffer.unmap()
-      this.#fillBuffers.set(value, buffer)
+      this.#fillBuffers.set(name, buffer)
     }
     return buffer
   }
 
   get inUse(): number {
     return this.#next - this.#free.length
+  }
+
+  get sharedPages(): number {
+    return this.#shared.size
+  }
+
+  get sharedRefs(): number {
+    let n = 0
+    for (const refs of this.#refs.values()) n += refs
+    return n
+  }
+
+  sharedKey(page: number): number | undefined {
+    return this.#sharedKey.get(page)
+  }
+
+  share(key: number, evict: (needed: number) => void): number {
+    let page = this.#shared.get(key)
+    if (page === undefined) {
+      page = this.allocate(1, evict)[0]!
+      this.owner[page] = SHARED_OWNER
+      this.#shared.set(key, page)
+      this.#sharedKey.set(page, key)
+      this.#refs.set(page, 0)
+      this.fillKey([page], key)
+    }
+    this.#refs.set(page, this.#refs.get(page)! + 1)
+    return page
+  }
+
+  unref(page: number): boolean {
+    const refs = this.#refs.get(page)
+    if (refs === undefined) return false
+    if (refs > 1) {
+      this.#refs.set(page, refs - 1)
+      return true
+    }
+    const key = this.#sharedKey.get(page)!
+    this.#refs.delete(page)
+    this.#sharedKey.delete(page)
+    this.#shared.delete(key)
+    const wide = this.bpp === 4
+    const name = this.#fillName(key, wide)
+    if (wide) {
+      this.#fillBuffers.get(name)?.destroy()
+      this.#fillBuffers.delete(name)
+    }
+    this.release(page)
+    return true
+  }
+
+  fillKey(pages: readonly number[], key: number): void {
+    this.#fillWith(pages, this.#fillBuffer(key, this.bpp === 4))
   }
 
   get bytes(): number {
@@ -170,9 +234,12 @@ class PagePool {
   }
 
   fillPages(pages: readonly number[], value = this.fill): void {
+    this.#fillWith(pages, this.#fillBuffer(value, false))
+  }
+
+  #fillWith(pages: readonly number[], buffer: GPUBuffer): void {
     if (pages.length === 0) return
     const encoder = this.device.createCommandEncoder({ label: 'fill pages' })
-    const buffer = this.#fillBuffer(value)
     for (const page of pages) {
       const c = cellOf(page)
       const origin = { x: c.x, y: c.y, z: c.sheet }
@@ -294,6 +361,90 @@ export class PageAtlas {
     if (candidates.length) this.#dirty = true
   }
 
+  #release(level: number, e: number): void {
+    const pool = this.#pool(level)
+    if (!pool.unref(e - 1)) pool.release(e - 1)
+  }
+
+  #sharedAt(level: number, e: number): boolean {
+    return e !== 0 && e !== MISSING && this.#pool(level).sharedKey(e - 1) !== undefined
+  }
+
+  #full(level: number, tx: number, ty: number): boolean {
+    const [w, h] = this.#dims(level)
+    return (tx + 1) * TILE <= w && (ty + 1) * TILE <= h
+  }
+
+  #isFill(slot: number, value: readonly number[]): boolean {
+    const fill = this.fillOf(slot)
+    return value.every((b) => b === fill)
+  }
+
+  #keyOf(level: number, value: readonly number[]): number {
+    if (this.#pool(level).bpp === 1) return value[0]!
+    const v = value.length === 1 ? [value[0]!, value[0]!, value[0]!, 255] : value
+    return (v[0]! | (v[1]! << 8) | (v[2]! << 16) | (v[3]! << 24)) >>> 0
+  }
+
+  #shareAt(slot: number, level: number, tx: number, ty: number, value: readonly number[]): void {
+    const index = this.index(slot, level, tx, ty)
+    const e = this.#cpu[index]!
+    if (this.#isFill(slot, value)) {
+      if (e !== 0 && e !== MISSING) this.#release(level, e)
+      if (e !== 0) {
+        this.#cpu[index] = 0
+        this.#dirty = true
+      }
+      return
+    }
+    const pool = this.#pool(level)
+    const key = this.#keyOf(level, value)
+    if (e !== 0 && e !== MISSING) {
+      if (pool.sharedKey(e - 1) === key) return
+      this.#release(level, e)
+      this.#cpu[index] = 0
+    }
+    this.#cpu[index] = pool.share(key, (needed) => this.#evict(level, needed)) + 1
+    this.#dirty = true
+  }
+
+  #unshare(level: number, index: number): void {
+    const e = this.#cpu[index]!
+    if (e === 0 || e === MISSING) return
+    const pool = this.#pool(level)
+    const key = pool.sharedKey(e - 1)
+    if (key === undefined) return
+    const page = pool.allocate(1, (needed) => this.#evict(level, needed))[0]!
+    pool.fillKey([page], key)
+    pool.unref(e - 1)
+    this.#cpu[index] = page + 1
+    pool.owner[page] = index
+    pool.used[page] = this.frame
+    this.#dirty = true
+  }
+
+  unshare(slot: number, rect: Rect, level = 0): void {
+    const [w, h] = this.#dims(level)
+    for (const t of tilesOf(rect, w, h)) this.#unshare(level, this.index(slot, level, t.tx, t.ty))
+  }
+
+  sharedIn(slot: number, rect: Rect, level = 0): boolean {
+    const [w, h] = this.#dims(level)
+    return tilesOf(rect, w, h).some((t) => this.#sharedAt(level, this.entry(slot, level, t.tx, t.ty)))
+  }
+
+  assertPrivate(slot: number, rect: Rect, level = 0): void {
+    const [w, h] = this.#dims(level)
+    for (const t of tilesOf(rect, w, h)) {
+      const e = this.entry(slot, level, t.tx, t.ty)
+      if (this.#sharedAt(level, e)) throw new Error(`[gpu] write into shared page ${e - 1} (slot ${slot}, level ${level}, tile ${t.tx},${t.ty})`)
+    }
+  }
+
+  get sharedPages(): { pages: number; refs: number } {
+    return { pages: this.pools[0].sharedPages + this.pools[1].sharedPages, refs: this.pools[0].sharedRefs + this.pools[1].sharedRefs }
+  }
+
   trim(): void {
     for (const level of [0, 1]) {
       const pool = this.pools[level]!
@@ -325,6 +476,7 @@ export class PageAtlas {
       const e = this.#cpu[index]!
       if (e === MISSING) missing.push(t)
       else if (e === 0) claim.push(index)
+      else if (this.#sharedAt(level, e)) this.#unshare(level, index)
       else this.#pool(level).used[e - 1] = this.frame
     }
     this.#claim(level, claim, claim.map(() => true), this.fillOf(slot))
@@ -355,7 +507,7 @@ export class PageAtlas {
       for (const t of tilesOf(levelRect(rect, l), w, h)) {
         const index = this.index(slot, l, t.tx, t.ty)
         const e = this.#cpu[index]!
-        if (e !== 0 && e !== MISSING) this.#pool(l).release(e - 1)
+        if (e !== 0 && e !== MISSING) this.#release(l, e)
         const covered = inside && t.rect.x < inside.x + inside.w && t.rect.y < inside.y + inside.h && t.rect.x + t.rect.w > inside.x && t.rect.y + t.rect.h > inside.y
         this.#cpu[index] = covered ? MISSING : 0
       }
@@ -376,7 +528,7 @@ export class PageAtlas {
   drop(slot: number, tx: number, ty: number, level = 0): void {
     const index = this.index(slot, level, tx, ty)
     const e = this.#cpu[index]!
-    if (e !== 0 && e !== MISSING) this.#pool(level).release(e - 1)
+    if (e !== 0 && e !== MISSING) this.#release(level, e)
     if (e !== 0) {
       this.#cpu[index] = 0
       this.#dirty = true
@@ -402,6 +554,18 @@ export class PageAtlas {
     return true
   }
 
+  writeUniform(slot: number, rect: Rect, value: readonly number[], width = this.#width, height = this.#height, level = 0): void {
+    const t = tilesOf(rect, width, height)
+    const one = t.length === 1 && t[0]!.rect.w === TILE && t[0]!.rect.h === TILE ? t[0]! : null
+    if (one && this.#full(level, one.tx, one.ty)) {
+      this.#shareAt(slot, level, one.tx, one.ty, value)
+      return
+    }
+    const bytes = new Uint8Array(rect.w * rect.h * this.#srcBpp)
+    fillPixels(bytes, rect, rect, value)
+    this.write(slot, rect, bytes, rect.w * this.#srcBpp, width, height, level)
+  }
+
   write(slot: number, rect: Rect, data: Uint8Array, stride: number, width = this.#width, height = this.#height, level = 0): void {
     const pool = this.#pool(level)
     const fill = this.fillOf(slot)
@@ -412,10 +576,23 @@ export class PageAtlas {
       const offset = (t.rect.y - rect.y) * stride + (t.rect.x - rect.x) * this.#srcBpp
       const full = t.rect.w === TILE && t.rect.h === TILE
       const index = this.index(slot, level, t.tx, t.ty)
-      const e = this.#cpu[index]!
-      if (isUniform(data, offset, stride, t.rect.w * this.#srcBpp, t.rect.h, fill) && (full || e === 0)) {
+      let e = this.#cpu[index]!
+      const value = uniformAt(data, offset, stride, t.rect.w, t.rect.h, this.#srcBpp)
+      if (value && value.every((b) => b === fill) && (full || e === 0)) {
         if (full) this.drop(slot, t.tx, t.ty, level)
         continue
+      }
+      if (value && full && this.#full(level, t.tx, t.ty)) {
+        this.#shareAt(slot, level, t.tx, t.ty, value)
+        continue
+      }
+      if (this.#sharedAt(level, e)) {
+        if (full) {
+          this.#release(level, e)
+          this.#cpu[index] = 0
+          this.#dirty = true
+        } else this.#unshare(level, index)
+        e = this.#cpu[index]!
       }
       if (e === 0 || e === MISSING) {
         claims.push(index)
@@ -447,6 +624,12 @@ export class PageAtlas {
     }
   }
 
+  #levelValue(key: number): number[] {
+    if (this.pools[0].bpp === 1) return [key]
+    const v = [key & 255, (key >>> 8) & 255, (key >>> 16) & 255, key >>> 24]
+    return v[3] === 0 ? [0, 0, 0, 0] : v
+  }
+
   claimLevel(slot: number, level: number, rect: Rect): TileSpan[] {
     const [w, h] = this.#dims(level)
     const claim: number[] = []
@@ -455,19 +638,23 @@ export class PageAtlas {
     const [w0, h0] = this.#dims(0)
     const tiles0x = Math.ceil(w0 / TILE)
     const tiles0y = Math.ceil(h0 / TILE)
+    const base = this.pools[0]
     for (const t of tilesOf(rect, w, h)) {
       const index = this.index(slot, level, t.tx, t.ty)
-      const e = this.#cpu[index]!
-      if (e === MISSING) continue
+      if (this.#cpu[index]! === MISSING) continue
       let stored = false
       let missing = false
-      for (let sy = t.ty * n; sy < Math.min(tiles0y, (t.ty + 1) * n) && !stored; sy++) {
+      let empty = false
+      let key: number | null | undefined
+      for (let sy = t.ty * n; sy < Math.min(tiles0y, (t.ty + 1) * n); sy++) {
         for (let sx = t.tx * n; sx < Math.min(tiles0x, (t.tx + 1) * n); sx++) {
           const s = this.#cpu[this.index(slot, 0, sx, sy)]!
           if (s === MISSING) missing = true
-          else if (s !== 0) {
+          else if (s === 0) empty = true
+          else {
             stored = true
-            break
+            const k = base.sharedKey(s - 1)
+            key = key === undefined ? (k ?? null) : key === k ? key : null
           }
         }
       }
@@ -475,7 +662,12 @@ export class PageAtlas {
         if (!missing) this.drop(slot, t.tx, t.ty, level)
         continue
       }
-      if (e === 0) claim.push(index)
+      if (!missing && !empty && key !== undefined && key !== null && this.#full(level, t.tx, t.ty)) {
+        this.#shareAt(slot, level, t.tx, t.ty, this.#levelValue(key))
+        continue
+      }
+      if (this.#sharedAt(level, this.#cpu[index]!)) this.#unshare(level, index)
+      if (this.#cpu[index]! === 0) claim.push(index)
       ready.push(t)
     }
     this.#claim(level, claim, claim.map(() => true), this.fillOf(slot))
@@ -509,21 +701,25 @@ export class PageAtlas {
   }
 }
 
-function isUniform(data: Uint8Array, offset: number, stride: number, rowBytes: number, rows: number, value: number): boolean {
+function uniformAt(data: Uint8Array, offset: number, stride: number, w: number, rows: number, bpp: number): number[] | null {
+  if (w <= 0 || rows <= 0) return null
+  const rowBytes = w * bpp
   const aligned = (data.byteOffset + offset) % 4 === 0 && stride % 4 === 0 && rowBytes % 4 === 0
+  const first = [...data.subarray(offset, offset + bpp)]
   if (aligned) {
     const words = new Uint32Array(data.buffer, 0, Math.floor((data.byteOffset + data.byteLength) / 4))
-    const word = (value * 0x01010101) >>> 0
     const base = (data.byteOffset + offset) / 4
+    const word = words[base]!
+    if (bpp === 1 && word !== (first[0]! * 0x01010101) >>> 0) return null
     for (let y = 0; y < rows; y++) {
       const start = base + (y * stride) / 4
-      for (let i = start; i < start + rowBytes / 4; i++) if (words[i] !== word) return false
+      for (let i = start; i < start + rowBytes / 4; i++) if (words[i] !== word) return null
     }
-    return true
+    return first
   }
   for (let y = 0; y < rows; y++) {
     const start = offset + y * stride
-    for (let i = start; i < start + rowBytes; i++) if (data[i] !== value) return false
+    for (let i = 0; i < rowBytes; i++) if (data[start + i] !== first[i % bpp]) return null
   }
-  return true
+  return first
 }

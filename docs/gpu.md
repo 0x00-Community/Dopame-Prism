@@ -25,6 +25,18 @@
 - **页表。** 一个 `u32` 数组，按“槽 × 级别 × 瓦片”排：`entryIndex(slot, l, q) = slot * Lv.stride + lvOffset(l) + ty * lvTx(l) + tx`（`shaders/common.ts` 的 `LEVEL_LOOKUP`；偏移和每行瓦片数来自 `levelGeometry`，经 `LEVELS_STRUCT` 的 `Levels` uniform 传入，4 级单独放在 `offset4` / `tx4`）。条目取值：`0` = 空（图层透明，蒙版取槽的填充值），`MISSING`（`0xffffffff`）= 在 Worker 里但不在显存，其他 = 页号 + 1。
 - **页内寻址。** `cellXY(page, q)`：页在纸上的格子（8×8 格）加上 `q & 255`；`sheetOf(page)` = `page / 64`。`tileIndex` / `tilesPer` 是 0 级的瓦片编号；`strokeIndex(page, q)` 是笔迹 mask 缓冲（每页 65536 个 `f32`）里的下标。
 - **缺页回退。** `LAYER_AT` 的 `layerAt(slot, l, q)` 从第 l 级往粗的级别找，遇到 `MISSING` 就去下一级，遇到 `0` 返回透明。缩小显示时因此可能读到更粗的级别；这也是第 8 节里 golden 前要先把 0 级页取齐的原因。
+- **共享的均匀页。** 一个页池里每种颜色最多一页（`PagePool.share(key)`，`key` 是 rgba8 池的 32 位小端字 `r | g<<8 | b<<16 | a<<24`、r8 池的字节值；蒙版的 1–4 级在 rgba8 池里，值 v 存成 `(v, v, v, 255)`，与 `DOWNSAMPLE` 的输出一致），带引用计数；页的 `owner` 是 `-2`，所以永远不在淘汰候选里，引用减到 0 才归还。页表里任意多个条目可以指向同一页。来源：`PageStreamer` 收到加载器给的 `{uniform}`（协议 §3.0，整块 256² 只有一个值）时调 `writeUniform`；`write()` 自己也逐块检查数据（`uniformAt`），完整且均匀的块不上传，直接共享；`claimLevel` 发现一个 L 级块下面在画布内的 0 级块全都指向同一个共享页时，L 级块直接共享对应的 L 级值（像素 alpha 为 0 时是空条目）。等于槽填充值的均匀块仍是空条目 `0`。只共享在该级完整的 256² 块；画布边缘的不完整块照旧建私有页（在本地填色，不经管道）。
+- **写之前先取消共享。** 共享页一旦被写，所有指向它的瓦片都会变，所以任何 GPU 写页之前都要换成私有页：`#unshare` 新分配一页，用该颜色的填充缓冲 `copyBufferToTexture` 填满（不能用页到页的纹理拷贝：同一纹理数组的同一层不能既是源又是目标），再把条目指过去、旧页引用减一。入口：`ensure()`（笔画 bake、蒙版 bake、涂抹都先调它）、`unshare()`（`bakeAdjust`）、`write()`（部分块先取消共享；完整块直接换新页，不用填）、`claimLevel()`（降采样要写的 L 级块）。守卫：每个写页的 pass 发出前调 `assertPrivate(slot, rect, level)`，矩形里还有共享页就抛错，不会悄悄写进共享页。降采样一次 dispatch 覆盖整个矩形，着色器会写到矩形里每个有页的条目，所以矩形内还有共享的 L 级块时（`sharedIn`）改为逐块 dispatch，只写 `claimLevel` 返回的块。
+- **统计。** `PageStreamer.stats`（`loadedBytes`、`pages`、`uniformPages`、`uniformBytes`）；`?perf` 下每阵加载结束打 `[perf] {"kind":"gpu","name":"stream",...}`：页数、其中均匀页数、实际传输字节、起止时间 `t0` / `t1`（`performance.now()`），以及图层图集的 0 级页、1–4 级页、蒙版 0 级页、共享页数和引用数。
+- **8192² 白底的实测**（Apple M4，`acdev-main`（acdev-os 上游 main 运行时），Bun 1.4.5，worker 0.1.0；改前为 `11d4705` 加同样的计时，改后为本分支）：
+
+  | 场景 | 改前 | 改后 |
+  |---|---|---|
+  | 新建后适合窗口（2 级，4 页预热 + 64 页） | 17 MiB 像素；1–4 级页 68；新建到清晰 94 / 97 / 130 ms（另一次遇到运行时 `acde-rt` 卡顿 27 s） | 0 字节像素（92 个回复共约 25 KB JSON）；共享页 1（引用 68）；56 / 56 / 90 ms |
+  | 切到 100%（0 级 24 页） | 6 MiB；54 / 63 ms（另一次卡顿 23 s） | 0 字节；0 级页 1（共享）；39 / 53 / 41 / 78 ms |
+  | 整个文档的 0 级页（Ctrl+Alt+G 的 `verifyComposite` 先取齐 1024 页） | 1000 次 `layer.read`，262 MB；0 级页 1024；页加载约 8.3 s（与比较用的 `composite.read` 交错） | 1000 次，0.27 MB；0 级页 1，共享引用 1092；约 3.5 s |
+
+  golden 改前改后都是 `maxDiff 0`。剩下的时间主要是每块一次的 RPC 往返（中位 2–6 ms，6 路并发）；改前的两次长卡顿都是运行时 `acde-rt` 线程的 watchdog 报的停顿，发生在连续传整块像素时；改后这三个场景里没有出现，但别的大传输（例如全选后 64 MiB 的 `selection.read`，不在本改动范围内）仍会触发。
 - **槽。** 图层、蒙版、效果伪图层（`<id>::shadow` 等）、快速蒙版（`::quickmask`）、历史记录画笔的源（`<id>@<step>@<entry>`）各占一个槽（`DocGpu.slotOf`）；`release(id)` 归还槽和它的页。新槽在页被标为 `MISSING`（`invalidate`）之前读作空，之后按需加载。
 
 ## 3. Uniform 布局

@@ -1,5 +1,6 @@
 import type { ColorProfileInfo, ProofSetup } from './colorProfile.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from './types.ts'
+import type { PageData } from './tileReply.ts'
 
 export interface Checker {
   readonly cell: number
@@ -9,7 +10,7 @@ export interface Checker {
 
 export type PageKind = 'pixels' | 'mask'
 
-export type PageLoader = (layerId: string, kind: PageKind, level: number, rect: Rect) => Promise<Uint8Array | null>
+export type PageLoader = (layerId: string, kind: PageKind, level: number, rect: Rect) => Promise<PageData | null>
 
 export type CompositeLoader = (rect: Rect, level: number) => Promise<Uint8Array | null>
 

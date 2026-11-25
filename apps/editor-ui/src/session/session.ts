@@ -11,6 +11,13 @@ import { GoldenDiff } from '../platform/golden.ts'
 import { type Thumb, unionRect, runLimited, boxThumb, firstRegion } from './sessionUtil.ts'
 import { buildTransaction } from './transaction.ts'
 import { Disposer } from '../platform/dispose.ts'
+import { type PageData, pageBytes, type TileReply, tileData } from '../model/tileReply.ts'
+
+interface TileRead {
+  readonly rect: Rect
+  readonly data: PageData
+  readonly wire: number
+}
 
 const GHOST = '::outside'
 const MASK_VIEW = '::maskview'
@@ -101,10 +108,15 @@ export class DocumentSession {
 
   #createDisplay(): DisplayBackend {
     return this.#factory(this.snapshot.width, this.snapshot.height, async (rect, level) => {
-      const reply = await call<{ rect: Rect }>('composite.read', { document_id: this.id, rect, level, to_srgb: true })
-      const got = reply.result.rect
-      return got.w === rect.w && got.h === rect.h ? reply.bin : null
+      const reply = await this.#readTiles('composite.read', { document_id: this.id, rect, level, to_srgb: true }, 4)
+      const got = reply.rect
+      return got.w === rect.w && got.h === rect.h ? pageBytes(reply.data, got.w, got.h) : null
     })
+  }
+
+  async #readTiles(method: string, payload: Record<string, unknown>, bpp: number): Promise<TileRead> {
+    const reply = await call<TileReply>(method, { ...payload, uniform_ok: true })
+    return { rect: reply.result.rect, data: tileData(reply.result, reply.bin, bpp), wire: reply.bin.byteLength }
   }
 
   #attachLoader(): void {
@@ -114,10 +126,10 @@ export class DocumentSession {
           kind !== 'mask'
             ? await this.#readPixels(layerId, rect, level)
             : layerId === QUICK_MASK_LAYER
-              ? await call<{ rect: Rect }>('channel.read', { document_id: this.id, channel_id: this.channelTarget ?? 'Q', rect, level })
-              : await call<{ rect: Rect }>('mask.read', { document_id: this.id, layer_id: layerId, rect, level })
-        const got = reply.result.rect
-        return got.w === rect.w && got.h === rect.h ? reply.bin : null
+              ? await this.#readTiles('channel.read', { document_id: this.id, channel_id: this.channelTarget ?? 'Q', rect, level }, 1)
+              : await this.#readTiles('mask.read', { document_id: this.id, layer_id: layerId, rect, level }, 1)
+        const got = reply.rect
+        return got.w === rect.w && got.h === rect.h ? reply.data : null
       },
       () => this.onRedraw(),
     )
@@ -207,8 +219,8 @@ export class DocumentSession {
       .then((reply) => {
         if (this.#ghostKeys.get(layerId) !== key || this.#closed) return
         this.display.invalidate(id, this.#fullCanvas(), this.#fullCanvas())
-        const got = reply.result.rect
-        if (got.w > 0 && got.h > 0) this.display.uploadAt(id, 'pixels', level, got, reply.bin)
+        const got = reply.rect
+        if (got.w > 0 && got.h > 0) this.display.uploadAt(id, 'pixels', level, got, pageBytes(reply.data, got.w, got.h))
         this.changed()
       })
       .catch(() => this.#ghostKeys.delete(layerId))
@@ -235,18 +247,14 @@ export class DocumentSession {
     this.#pushLayers()
   }
 
-  #readPixels(id: string, rect: Rect, level: number) {
-    if (id.endsWith(MASK_VIEW)) {
-      return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: id.slice(0, -MASK_VIEW.length), rect, level, channel: 'mask_gray' })
-    }
-    if (id.endsWith(GHOST)) {
-      const layer = id.slice(0, -GHOST.length)
-      return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: layer, rect, level, channel: 'outside', fit: true })
-    }
+  #readPixels(id: string, rect: Rect, level: number): Promise<TileRead> {
+    const read = (payload: Record<string, unknown>) => this.#readTiles('layer.read', { document_id: this.id, rect, level, ...payload }, 4)
+    if (id.endsWith(MASK_VIEW)) return read({ layer_id: id.slice(0, -MASK_VIEW.length), channel: 'mask_gray' })
+    if (id.endsWith(GHOST)) return read({ layer_id: id.slice(0, -GHOST.length), channel: 'outside', fit: true })
     const at = id.indexOf('@')
-    if (at > 0) return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: id.slice(0, at), step: Number(id.split('@')[1]), rect, level })
+    if (at > 0) return read({ layer_id: id.slice(0, at), step: Number(id.split('@')[1]) })
     const fx = parseEffectId(id)
-    return call<{ rect: Rect }>('layer.read', { document_id: this.id, layer_id: fx ? fx.layer : id, rect, level, ...(fx ? { channel: fx.channel } : {}) })
+    return read({ layer_id: fx ? fx.layer : id, ...(fx ? { channel: fx.channel } : {}) })
   }
 
   async readLayerLevel(layerId: string, level: number): Promise<{ rect: Rect; rgba: Uint8Array }> {
@@ -426,7 +434,7 @@ export class DocumentSession {
     this.#setMask(await this.#readMask(this.snapshot))
     this.#layerMaskGen.clear()
     this.#setLayerMasks(await this.#readLayerMasks(this.snapshot, [], null))
-    perf.span('doc', 'load', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height, layers: this.snapshot.nodes.length })
+    perf.span('doc', 'load', performance.now() - t0, { width: this.snapshot.width, height: this.snapshot.height, layers: this.snapshot.nodes.length, t0: Math.round(t0) })
     await this.refreshHistory()
     this.#requestThumbs(this.snapshot.nodes.filter((n) => !isGroup(n) || n.mask).map((n) => n.id))
   }
@@ -680,7 +688,7 @@ export class DocumentSession {
     const local = options.localLayer
     const newer = local ? (this.#local.get(local) ?? 0) > 1 : false
     const now = new Set(receipt.snapshot.nodes.map((n) => n.id))
-    const fetched: Array<{ layer: string; level: number; rect: Rect; rgba: Uint8Array }> = []
+    const fetched: Array<{ layer: string; level: number; rect: Rect; rgba: Uint8Array; wire: number }> = []
     const refreshed: Array<{ layer: string; rect: Rect }> = []
     const jobs: Array<() => Promise<void>> = []
     const bounds = new Map(receipt.snapshot.nodes.map((n) => [n.id, n.bounds] as const))
@@ -696,8 +704,8 @@ export class DocumentSession {
       for (const item of this.display.residentRects(id, rect, undefined, bounds.get(id) ?? null)) {
         jobs.push(async () => {
           const reply = await this.#readPixels(id, item.rect, item.level)
-          const got = reply.result.rect
-          if (got.w > 0 && got.h > 0) fetched.push({ layer: id, level: item.level, rect: got, rgba: reply.bin })
+          const got = reply.rect
+          if (got.w > 0 && got.h > 0) fetched.push({ layer: id, level: item.level, rect: got, rgba: pageBytes(reply.data, got.w, got.h), wire: reply.wire })
         })
       }
     }
@@ -733,7 +741,7 @@ export class DocumentSession {
       this.#local.set(local, left)
       if (left === 0) this.display.unpin(local)
     }
-    perf.span('sync', 'receipt', performance.now() - t0, { fetchMs: tFetched - t0, bytes: fetched.reduce((n, f) => n + f.rgba.byteLength, 0), skipped: newer })
+    perf.span('sync', 'receipt', performance.now() - t0, { fetchMs: tFetched - t0, bytes: fetched.reduce((n, f) => n + f.wire, 0), skipped: newer })
     await this.refreshHistory()
     this.#requestThumbs([...new Set([...receipt.affected.objects, ...receipt.affected.created])])
     this.changed()
@@ -763,9 +771,10 @@ export class DocumentSession {
       for (let y = region.y; y < region.y + region.h; y += rows) {
         const part = { x: region.x, y, w: region.w, h: Math.min(rows, region.y + region.h - y) }
         jobs.push(async () => {
-          const reply = await call<{ rect: Rect }>('mask.read', { document_id: this.id, layer_id: node.id, rect: part })
-          const got = reply.result.rect
-          for (let r = 0; r < got.h; r++) bytes.set(reply.bin.subarray(r * got.w, (r + 1) * got.w), (got.y - region.y + r) * region.w + (got.x - region.x))
+          const reply = await this.#readTiles('mask.read', { document_id: this.id, layer_id: node.id, rect: part }, 1)
+          const got = reply.rect
+          const bin = pageBytes(reply.data, got.w, got.h)
+          for (let r = 0; r < got.h; r++) bytes.set(bin.subarray(r * got.w, (r + 1) * got.w), (got.y - region.y + r) * region.w + (got.x - region.x))
         })
       }
       out.push({ layer: node.id, rect: region, bytes, generation: shown.generation, value: shown.default })
@@ -783,9 +792,10 @@ export class DocumentSession {
       for (let y = region.y; y < region.y + region.h; y += rows) {
         const part = { x: region.x, y, w: region.w, h: Math.min(rows, region.y + region.h - y) }
         parts.push(async () => {
-          const reply = await call<{ rect: Rect }>('channel.read', { document_id: this.id, channel_id: quick.id, rect: part })
-          const got = reply.result.rect
-          for (let r = 0; r < got.h; r++) bytes.set(reply.bin.subarray(r * got.w, (r + 1) * got.w), (got.y - region.y + r) * region.w + (got.x - region.x))
+          const reply = await this.#readTiles('channel.read', { document_id: this.id, channel_id: quick.id, rect: part }, 1)
+          const got = reply.rect
+          const bin = pageBytes(reply.data, got.w, got.h)
+          for (let r = 0; r < got.h; r++) bytes.set(bin.subarray(r * got.w, (r + 1) * got.w), (got.y - region.y + r) * region.w + (got.x - region.x))
         })
       }
       jobs.push(...parts)

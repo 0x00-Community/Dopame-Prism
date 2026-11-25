@@ -137,6 +137,17 @@ export class DocGpu implements DisplayBackend {
       slot: (id) => this.#slots.get(id),
       slotOf: (id) => this.slotOf(id),
       markDirty: (rect) => this.markDirty(rect),
+      usage: () => {
+        const shared = this.#layers.sharedPages
+        const maskShared = this.#masks.sharedPages
+        return {
+          base: this.#layers.pagesInUse,
+          levels: this.#layers.levelPagesInUse,
+          maskBase: this.#masks.pagesInUse,
+          shared: shared.pages + maskShared.pages,
+          sharedRefs: shared.refs + maskShared.refs,
+        }
+      },
     })
   }
 
@@ -285,9 +296,13 @@ export class DocGpu implements DisplayBackend {
     const levels: Array<{ level: number; r: Rect }> = []
     for (let level = 1; level < LEVELS; level++) {
       const r = levelRect(rect, level)
-      if (atlas.claimLevel(slot, level, r).length > 0) levels.push({ level, r })
+      const ready = atlas.claimLevel(slot, level, r)
+      if (ready.length === 0) continue
+      if (atlas.sharedIn(slot, r, level)) for (const t of ready) levels.push({ level, r: t.rect })
+      else levels.push({ level, r })
     }
     for (const { level, r } of levels) {
+      atlas.assertPrivate(slot, r, level)
       const data = new ArrayBuffer(48)
       const u = new Uint32Array(data)
       const f = new Float32Array(data)
@@ -682,6 +697,8 @@ export class DocGpu implements DisplayBackend {
     if (slot === undefined || !r) return
     const device = this.engine.device
     this.#writeLut(adj)
+    this.#layers.unshare(slot, r)
+    this.#layers.assertPrivate(slot, r)
     this.#layers.sync()
     const scratch = this.#scratch(r, 'rgba8unorm')
     const encoder = device.createCommandEncoder({ label: 'adjust' })
@@ -988,6 +1005,7 @@ export class DocGpu implements DisplayBackend {
     const uniforms: GPUBuffer[] = []
     if (rect && slot !== undefined && stroke.target === 'mask') {
       this.#masks.ensure(slot, rect, this.width, this.height)
+      this.#masks.assertPrivate(slot, rect)
       const scratch = this.#scratch(rect, 'r8unorm')
       scratches.push(scratch)
       this.#copyRegion(encoder, this.#masks, slot, rect, scratch)
@@ -1045,6 +1063,7 @@ export class DocGpu implements DisplayBackend {
       this.markDirty(rect)
     } else if (rect && slot !== undefined) {
       this.#layers.ensure(slot, rect, this.width, this.height)
+      this.#layers.assertPrivate(slot, rect)
       const scratch = this.#scratch(rect, 'rgba8unorm')
       scratches.push(scratch)
       this.#copyRegion(encoder, this.#layers, slot, rect, scratch)
@@ -1203,6 +1222,7 @@ export class DocGpu implements DisplayBackend {
         }
         break
       }
+      if (!empty) this.#layers.assertPrivate(slot, box)
       dabFlow = load !== undefined && load < 1 ? Math.fround(stroke.flow * Math.exp((-(1 - load) * this.#smudgeIndex) / 80)) : stroke.flow
       this.#smudgeIndex++
       const scratch = this.#scratch(empty ? { x: 0, y: 0, w: 1, h: 1 } : box, 'rgba8unorm')
