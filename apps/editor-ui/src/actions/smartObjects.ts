@@ -33,13 +33,17 @@ export function resetSmartTransform(): void {
 
 async function decode(file: File): Promise<{ w: number; h: number; rgba: Uint8Array }> {
   const bitmap = await createImageBitmap(file, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-  const canvas = document.createElement('canvas')
-  canvas.width = bitmap.width
-  canvas.height = bitmap.height
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-  ctx.drawImage(bitmap, 0, 0)
-  const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data
-  return { w: bitmap.width, h: bitmap.height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+    ctx.drawImage(bitmap, 0, 0)
+    const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data
+    return { w: bitmap.width, h: bitmap.height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }
+  } finally {
+    bitmap.close()
+  }
 }
 
 export function replaceSmartContents(): Promise<void> {

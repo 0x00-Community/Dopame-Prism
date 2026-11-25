@@ -95,6 +95,8 @@ export function SaveForWebDialog() {
   const [original, setOriginal] = useState<ImageBitmap | null>(null)
   const [optimized, setOptimized] = useState<Decoded | null>(null)
   const [busy, setBusy] = useState(false)
+  useEffect(() => () => original?.close(), [original])
+  useEffect(() => () => optimized?.bitmap.close(), [optimized])
   const set = (patch: Partial<WebSettings>) => {
     setPreset('custom')
     setS((v) => ({ ...v, ...patch }))
@@ -106,6 +108,7 @@ export function SaveForWebDialog() {
       void actions.exportBytes(doc, 'png', 100, { width, height, convert_srgb: true, embed_profile: false }).then(async (bytes) => {
         const bitmap = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>]))
         if (live) setOriginal(bitmap)
+        else bitmap.close()
       })
     }, 150)
     return () => {
@@ -127,7 +130,7 @@ export function SaveForWebDialog() {
           if (live) {
             setOptimized({ bitmap, bytes, ms: performance.now() - t0 })
             setBusy(false)
-          }
+          } else bitmap.close()
         })
         .catch(() => live && setBusy(false))
     }, 300)
