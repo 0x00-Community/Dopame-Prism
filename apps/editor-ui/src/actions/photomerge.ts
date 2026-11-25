@@ -2,7 +2,8 @@ import { op, type EditOp } from '../model/ops.ts'
 import { store } from '../state/store.ts'
 import type { LayerNode, Rect } from '../model/types.ts'
 import { guarded } from './internal.ts'
-import { buildStack, pickFiles } from './loadStack.ts'
+import { buildStack } from './loadStack.ts'
+import { pickImages } from '../platform/fileAccess.ts'
 import { fit } from './view.ts'
 
 const SEAM = 200
@@ -46,7 +47,7 @@ export function panoramaSeamOps(layers: readonly LayerNode[]): EditOp[] {
 
 export function photomerge(blend: boolean): Promise<void> {
   return guarded(async () => {
-    const files = await pickFiles()
+    const files = await pickImages()
     if (!files || files.length < 2) {
       if (files && files.length === 1) store.set({ status: 'Photomerge needs at least two images.' })
       return

@@ -1,11 +1,12 @@
 import { isGroup } from '../model/layerTree.ts'
 import { store } from '../state/store.ts'
 import { op, type EditOp } from '../model/ops.ts'
-import { releaseAsset } from '../session/assets.ts'
+import { releaseAsset, writeAsset } from '../session/assets.ts'
 import { call, newId } from '../platform/rpc.ts'
 import type { ExportFormat, LayerComp, LayerCompState, LayerNode, Snapshot } from '../model/types.ts'
 import { guarded } from './internal.ts'
-import { pickFolder, TempDoc, writeAsset } from './tempDoc.ts'
+import { TempDoc } from './tempDoc.ts'
+import { pickFolder } from '../platform/fileAccess.ts'
 import { EXTENSION, fileSafe } from '../formats/fileNames.ts'
 
 function capture(nodes: readonly LayerNode[]): Record<string, LayerCompState> {

@@ -4,6 +4,7 @@ import { store } from '../state/store.ts'
 import type { Rect, Snapshot } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
+import { pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
 
 export function latticeImage(n: number): Uint8Array {
   const w = n * n
@@ -49,15 +50,8 @@ export function exportColorLookup(): Promise<void> {
       store.set({ status: 'Color Lookup Tables: the canvas must be at least 289 × 17 pixels.' })
       return
     }
-    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
-    if (!picker) throw new Error('showSaveFilePicker is not available')
-    let handle: FileSystemFileHandle
-    try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name}.cube`, types: [{ description: 'Cube LUT', accept: { 'text/plain': ['.cube'] } }] })
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return
-      throw error
-    }
+    const handle = await pickSaveHandle(`${doc.snapshot.name}.cube`, [{ description: 'Cube LUT', accept: { 'text/plain': ['.cube'] } }])
+    if (!handle) return
     const t0 = performance.now()
     const snap = (await call<Snapshot>('document.duplicate', { document_id: doc.id, name: doc.snapshot.name }, { idempotencyKey: newId('duplicate') })).result
     const temp = new TempDoc(snap.document_id, snap.revision)
@@ -73,9 +67,7 @@ export function exportColorLookup(): Promise<void> {
       await temp.close()
     }
     const text = cubeText(doc.snapshot.name, n, rgba)
-    const writable = await handle.createWritable()
-    await writable.write(text)
-    await writable.close()
+    await writeBytes(handle, text)
     store.set({ status: `Exported ${handle.name}: ${n}³ grid from the adjustment layers in ${Math.round(performance.now() - t0)} ms` })
   }) as Promise<void>
 }

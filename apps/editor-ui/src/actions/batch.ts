@@ -1,10 +1,10 @@
-import { releaseAsset, uploadFile } from '../session/assets.ts'
+import { releaseAsset, uploadFile, writeAsset } from '../session/assets.ts'
 import { discardDocument } from './documents.ts'
 import { displayFactory } from '../session/displayFactory.ts'
 import { guarded } from './internal.ts'
 import { buildPdf } from './files.ts'
 import { buildSvg } from './svgExport.ts'
-import { pickFolder, writeAsset } from './tempDoc.ts'
+import { fileIn, pickFolder, pickImages, writeBytes } from '../platform/fileAccess.ts'
 import { adopt } from './view.ts'
 import { playSteps } from './macros.ts'
 import { DocumentSession } from '../session/session.ts'
@@ -20,21 +20,6 @@ export interface BatchOptions {
   readonly format: ExportFormat | 'svg' | 'pdf'
   readonly quality: number
   readonly errors: 'stop' | 'log'
-}
-
-async function pickFiles(): Promise<File[] | null> {
-  const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker
-  if (!picker) throw new Error('showOpenFilePicker is not available')
-  try {
-    const handles = await picker({
-      multiple: true,
-      types: [{ description: 'Images', accept: { 'image/*': ['.psd', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tif', '.tiff'] } }],
-    })
-    return Promise.all(handles.map((h) => h.getFile()))
-  } catch (error) {
-    if ((error as DOMException).name === 'AbortError') return null
-    throw error
-  }
 }
 
 async function openFile(file: File): Promise<DocumentSession> {
@@ -67,7 +52,7 @@ export function runBatch(o: BatchOptions): Promise<void> {
         },
       }))
     } else {
-      const files = await pickFiles()
+      const files = await pickImages()
       if (!files) return
       items = files.map((f) => ({ name: f.name, opened: true, get: () => openFile(f) }))
     }
@@ -97,10 +82,7 @@ export function runBatch(o: BatchOptions): Promise<void> {
             const file = `${unique(safeStem(doc.snapshot.name))}.${EXTENSION[o.format]}`
             if (o.format === 'svg' || o.format === 'pdf') {
               const data = o.format === 'svg' ? (await buildSvg(doc)).svg : await buildPdf(doc, o.quality)
-              const handle = await dir.getFileHandle(file, { create: true })
-              const writable = await handle.createWritable()
-              await writable.write(data as string | Uint8Array<ArrayBuffer>)
-              await writable.close()
+              await writeBytes(await fileIn(dir, file), data)
               saved += 1
             } else {
               const asset = await doc.exportAsset(o.format, o.quality, o.format === 'psd' ? {} : { convert_srgb: false, embed_profile: true })

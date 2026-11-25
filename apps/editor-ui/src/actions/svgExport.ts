@@ -4,6 +4,7 @@ import { store } from '../state/store.ts'
 import type { LayerNode } from '../model/types.ts'
 import { layerId, vectorElement } from './copyCss.ts'
 import { guarded } from './internal.ts'
+import { pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
 
 function plain(n: LayerNode): boolean {
   const effects = n.style && !n.effects_hidden && Object.values(n.style).some((e) => typeof e === 'object' && e !== null && (e as { enabled?: boolean }).enabled)
@@ -76,20 +77,11 @@ export function exportSvg(size?: { readonly width: number; readonly height: numb
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
-    if (!picker) throw new Error('showSaveFilePicker is not available')
-    let handle: FileSystemFileHandle
-    try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name}.svg`, types: [{ description: 'SVG image', accept: { 'image/svg+xml': ['.svg'] } }] })
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return
-      throw error
-    }
+    const handle = await pickSaveHandle(`${doc.snapshot.name}.svg`, [{ description: 'SVG image', accept: { 'image/svg+xml': ['.svg'] } }])
+    if (!handle) return
     const t0 = performance.now()
     const { svg, vectors, images, groups, skipped } = await buildSvg(doc, size)
-    const writable = await handle.createWritable()
-    await writable.write(svg)
-    await writable.close()
+    await writeBytes(handle, svg)
     const ms = Math.round(performance.now() - t0)
     store.set({ status: `Exported ${handle.name}: ${vectors} vector layer${vectors === 1 ? '' : 's'}, ${images} image${images === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}${skipped ? `, ${skipped} adjustment layer${skipped === 1 ? '' : 's'} not exported` : ''} (${Math.round(svg.length / 1024)} KB, ${ms} ms)` })
   }) as Promise<void>

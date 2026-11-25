@@ -1,7 +1,7 @@
 import { jpegPdf, tiffIcc } from '../formats/pdf.ts'
 import type { ProfilePolicy } from '../model/colorProfile.ts'
 import { askProfilePolicy } from './profiles.ts'
-import { downloadAsset, releaseAsset, uploadFile } from '../session/assets.ts'
+import { downloadAsset, releaseAsset, saveAsset, uploadFile, writeAsset } from '../session/assets.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
@@ -10,6 +10,7 @@ import { guarded } from './internal.ts'
 import { adopt } from './view.ts'
 import { displayFactory } from '../session/displayFactory.ts'
 import { EXTENSION, fileSafe, stripImageExtension } from '../formats/fileNames.ts'
+import { pickFile, pickFolder, pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
 
 const IMAGE_TYPES = [
   { description: 'Images (PSD, PNG, JPEG, GIF, BMP, TIFF, SVG)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/tiff': ['.tif', '.tiff'], 'image/svg+xml': ['.svg'] } },
@@ -59,17 +60,9 @@ export async function rasterizeSvg(file: File): Promise<File> {
 }
 
 async function pickImage(): Promise<File | null> {
-  const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker
-  if (!picker) throw new Error('showOpenFilePicker is not available')
-  try {
-    const [handle] = await picker({ types: IMAGE_TYPES, multiple: false })
-    if (!handle) return null
-    const file = await handle.getFile()
-    return /\.svg$/i.test(file.name) || file.type === 'image/svg+xml' ? await rasterizeSvg(file) : file
-  } catch (error) {
-    if ((error as DOMException).name === 'AbortError') return null
-    throw error
-  }
+  const file = await pickFile(IMAGE_TYPES)
+  if (!file) return null
+  return /\.svg$/i.test(file.name) || file.type === 'image/svg+xml' ? await rasterizeSvg(file) : file
 }
 
 function mib(bytes: number): string {
@@ -135,26 +128,12 @@ export function exportImage(format: ExportFormat): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
-    if (!picker) throw new Error('showSaveFilePicker is not available')
-    let handle: FileSystemFileHandle
-    try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name}.${EXTENSION[format]}`, types: [EXPORT_TYPES[format]] })
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return
-      throw error
-    }
+    const handle = await pickSaveHandle(`${doc.snapshot.name}.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
+    if (!handle) return
     store.set({ status: `Encoding ${handle.name}…` })
     const asset = await doc.exportAsset(format)
     try {
-      const writable = await handle.createWritable()
-      try {
-        await downloadAsset(asset, (bytes) => writable.write(bytes as Uint8Array<ArrayBuffer>), progress('Writing', handle.name))
-      } catch (error) {
-        await writable.abort().catch(() => undefined)
-        throw error
-      }
-      await writable.close()
+      await saveAsset(handle, asset, progress('Writing', handle.name))
       if (format === 'psd') doc.markSaved()
       store.set({ status: `${format === 'psd' ? 'Saved' : 'Exported'} ${handle.name} (${mib(asset.size)})` })
       showCompat(handle.name, 'save', asset.export_report)
@@ -178,15 +157,8 @@ export function exportWithOptions(o: ExportOptions): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
-    if (!picker) throw new Error('showSaveFilePicker is not available')
-    let handle: FileSystemFileHandle
-    try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name}.${EXTENSION[o.format]}`, types: [EXPORT_TYPES[o.format]] })
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return
-      throw error
-    }
+    const handle = await pickSaveHandle(`${doc.snapshot.name}.${EXTENSION[o.format]}`, [EXPORT_TYPES[o.format]])
+    if (!handle) return
     store.set({ status: `Encoding ${handle.name}…` })
     const asset = await doc.exportAsset(o.format, o.quality, {
       width: o.width,
@@ -196,14 +168,7 @@ export function exportWithOptions(o: ExportOptions): Promise<void> {
       ...((o.format === 'png' || o.format === 'gif') && !o.transparency ? { matte: [255, 255, 255] as const } : {}),
     })
     try {
-      const writable = await handle.createWritable()
-      try {
-        await downloadAsset(asset, (bytes) => writable.write(bytes as Uint8Array<ArrayBuffer>), progress('Writing', handle.name))
-      } catch (error) {
-        await writable.abort().catch(() => undefined)
-        throw error
-      }
-      await writable.close()
+      await saveAsset(handle, asset, progress('Writing', handle.name))
       store.set({ status: `Exported ${handle.name} (${o.width} × ${o.height}, ${mib(asset.size)})` })
     } finally {
       releaseAsset(asset)
@@ -216,26 +181,12 @@ export function saveCopy(format: ExportFormat | 'pdf', quality: number, embedPro
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
-    if (!picker) throw new Error('showSaveFilePicker is not available')
-    let handle: FileSystemFileHandle
-    try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name} copy.${EXTENSION[format]}`, types: [EXPORT_TYPES[format]] })
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return
-      throw error
-    }
+    const handle = await pickSaveHandle(`${doc.snapshot.name} copy.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
+    if (!handle) return
     store.set({ status: `Encoding ${handle.name}…` })
     const asset = await doc.exportAsset(format, quality, format === 'psd' ? {} : { convert_srgb: false, embed_profile: embedProfile })
     try {
-      const writable = await handle.createWritable()
-      try {
-        await downloadAsset(asset, (bytes) => writable.write(bytes as Uint8Array<ArrayBuffer>), progress('Writing', handle.name))
-      } catch (error) {
-        await writable.abort().catch(() => undefined)
-        throw error
-      }
-      await writable.close()
+      await saveAsset(handle, asset, progress('Writing', handle.name))
       store.set({ status: `Saved a copy as ${handle.name} (${mib(asset.size)})` })
       showCompat(handle.name, 'save', asset.export_report)
     } finally {
@@ -263,15 +214,8 @@ export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const picker = (window as unknown as { showDirectoryPicker?: (o: unknown) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker
-    if (!picker) throw new Error('showDirectoryPicker is not available')
-    let dir: FileSystemDirectoryHandle
-    try {
-      dir = await picker({ mode: 'readwrite' })
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return
-      throw error
-    }
+    const dir = await pickFolder()
+    if (!dir) return
     const layers = exportableLayers(doc.snapshot.nodes, o.visibleOnly)
     let written = 0
     let skipped = 0
@@ -284,15 +228,7 @@ export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
       }
       try {
         const name = `${fileSafe(o.prefix, 'Layer')}_${String(i).padStart(4, '0')}_${fileSafe(layer.name, 'Layer')}.${EXTENSION[o.format]}`
-        const handle = await dir.getFileHandle(name, { create: true })
-        const writable = await handle.createWritable()
-        try {
-          await downloadAsset(asset, (bytes) => writable.write(bytes as Uint8Array<ArrayBuffer>))
-        } catch (error) {
-          await writable.abort().catch(() => undefined)
-          throw error
-        }
-        await writable.close()
+        await writeAsset(dir, name, asset)
         written += 1
       } finally {
         releaseAsset(asset)
@@ -316,20 +252,11 @@ function savePdfCopy(quality: number, size?: { readonly width: number; readonly 
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
-    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
-    if (!picker) throw new Error('showSaveFilePicker is not available')
-    let handle: FileSystemFileHandle
-    try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name}${size ? '' : ' copy'}.pdf`, types: [{ description: 'Photoshop PDF', accept: { 'application/pdf': ['.pdf'] } }] })
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return
-      throw error
-    }
+    const handle = await pickSaveHandle(`${doc.snapshot.name}${size ? '' : ' copy'}.pdf`, [{ description: 'Photoshop PDF', accept: { 'application/pdf': ['.pdf'] } }])
+    if (!handle) return
     store.set({ status: `Encoding ${handle.name}…` })
     const pdf = await buildPdf(doc, quality, size)
-    const writable = await handle.createWritable()
-    await writable.write(pdf as Uint8Array<ArrayBuffer>)
-    await writable.close()
+    await writeBytes(handle, pdf as Uint8Array<ArrayBuffer>)
     store.set({ status: `Saved a copy as ${handle.name} (${mib(pdf.length)})` })
   }) as Promise<void>
 }
@@ -360,18 +287,9 @@ export async function exportBytes(
 
 export function saveBytes(name: string, format: ExportFormat, bytes: Uint8Array): Promise<void> {
   return guarded(async () => {
-    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
-    if (!picker) throw new Error('showSaveFilePicker is not available')
-    let handle: FileSystemFileHandle
-    try {
-      handle = await picker({ suggestedName: `${name}.${EXTENSION[format]}`, types: [EXPORT_TYPES[format]] })
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return
-      throw error
-    }
-    const writable = await handle.createWritable()
-    await writable.write(bytes as Uint8Array<ArrayBuffer>)
-    await writable.close()
+    const handle = await pickSaveHandle(`${name}.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
+    if (!handle) return
+    await writeBytes(handle, bytes as Uint8Array<ArrayBuffer>)
     store.set({ status: `Saved ${handle.name} (${(bytes.length / 1024).toFixed(1)} KB)` })
   }) as Promise<void>
 }

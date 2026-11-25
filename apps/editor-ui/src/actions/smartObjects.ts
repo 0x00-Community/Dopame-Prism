@@ -2,6 +2,7 @@ import { invert3, apply3, type Homography } from '../model/geometry/projective.t
 import { op } from '../model/ops.ts'
 import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
+import { pickFile, pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
 
 const IMAGE_TYPES = [{ description: 'Images', accept: { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'] } }]
 
@@ -45,17 +46,8 @@ export function replaceSmartContents(): Promise<void> {
   const s = activeSmart()
   if (!s) return Promise.resolve()
   return guarded(async () => {
-    const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker
-    if (!picker) throw new Error('showOpenFilePicker is not available')
-    let file: File
-    try {
-      const [handle] = await picker({ types: IMAGE_TYPES, multiple: false })
-      if (!handle) return
-      file = await handle.getFile()
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return
-      throw error
-    }
+    const file = await pickFile(IMAGE_TYPES)
+    if (!file) return
     const { w, h, rgba } = await decode(file)
     const m = s.smart.matrix as unknown as Homography
     const [ox, oy] = apply3(m, s.smart.w / 2, s.smart.h / 2)
@@ -77,24 +69,15 @@ export function exportSmartContents(): Promise<void> {
   const s = activeSmart()
   if (!s) return Promise.resolve()
   return guarded(async () => {
-    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
-    if (!picker) throw new Error('showSaveFilePicker is not available')
-    let handle: FileSystemFileHandle
-    try {
-      handle = await picker({ suggestedName: `${s.layer.name}.png`, types: [IMAGE_TYPES[0]] })
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return
-      throw error
-    }
+    const handle = await pickSaveHandle(`${s.layer.name}.png`, IMAGE_TYPES)
+    if (!handle) return
     const { rect, bin } = await s.doc.readSmartSource(s.layer.id)
     const canvas = document.createElement('canvas')
     canvas.width = rect.w
     canvas.height = rect.h
     canvas.getContext('2d')!.putImageData(new ImageData(Uint8ClampedArray.from(bin), rect.w, rect.h), 0, 0)
     const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png'))
-    const writable = await handle.createWritable()
-    await writable.write(blob)
-    await writable.close()
+    await writeBytes(handle, blob)
     store.set({ status: `Exported ${handle.name} (${rect.w} × ${rect.h})` })
   }) as Promise<void>
 }

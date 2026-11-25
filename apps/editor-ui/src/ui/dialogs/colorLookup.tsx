@@ -5,19 +5,10 @@ import type { FilterPreview } from '../../model/types.ts'
 import { Field } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 import { FilterDialog, useWorkerPreview } from './filters/shared.tsx'
+import { pickFile } from '../../platform/fileAccess.ts'
 
-type Picker = (o: unknown) => Promise<FileSystemFileHandle[]>
-
-async function pickCube(): Promise<File | null> {
-  const picker = (window as unknown as { showOpenFilePicker?: Picker }).showOpenFilePicker
-  if (!picker) throw new Error('showOpenFilePicker is not available')
-  try {
-    const [handle] = await picker({ types: [{ description: '3D LUT', accept: { 'application/octet-stream': ['.cube'] } }], multiple: false })
-    return handle ? await handle.getFile() : null
-  } catch (error) {
-    if ((error as DOMException).name === 'AbortError') return null
-    throw error
-  }
+function pickCube(): Promise<File | null> {
+  return pickFile([{ description: '3D LUT', accept: { 'application/octet-stream': ['.cube'] } }])
 }
 
 export function ColorLookupDialog() {

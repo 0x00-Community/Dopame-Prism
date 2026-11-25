@@ -9,21 +9,7 @@ import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { adopt } from './view.ts'
 import { stem } from '../formats/fileNames.ts'
-
-export async function pickFiles(): Promise<File[] | null> {
-  const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker
-  if (!picker) throw new Error('showOpenFilePicker is not available')
-  try {
-    const handles = await picker({
-      multiple: true,
-      types: [{ description: 'Images', accept: { 'image/*': ['.psd', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tif', '.tiff'] } }],
-    })
-    return Promise.all(handles.map((h) => h.getFile()))
-  } catch (error) {
-    if ((error as DOMException).name === 'AbortError') return null
-    throw error
-  }
-}
+import { pickImages } from '../platform/fileAccess.ts'
 
 async function flattened(file: File): Promise<{ asset: AssetRef; width: number; height: number }> {
   const upload = await uploadFile(file)
@@ -44,7 +30,7 @@ async function flattened(file: File): Promise<{ asset: AssetRef; width: number; 
 
 export function loadFilesIntoStack(align: boolean): Promise<void> {
   return guarded(async () => {
-    const files = await pickFiles()
+    const files = await pickImages()
     if (!files || files.length === 0) return
     const t0 = performance.now()
     const doc = await buildStack(files, 'Untitled Stack', align)

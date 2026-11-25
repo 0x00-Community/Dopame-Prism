@@ -11,6 +11,7 @@ import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { adopt } from './view.ts'
 import { stem } from '../formats/fileNames.ts'
+import { pickImages } from '../platform/fileAccess.ts'
 
 export interface ContactSheetOptions {
   readonly width: number
@@ -45,21 +46,6 @@ export function sheetCells(o: ContactSheetOptions): { cells: SheetCell[]; captio
   return { cells, caption }
 }
 
-async function pickFiles(): Promise<File[] | null> {
-  const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker
-  if (!picker) throw new Error('showOpenFilePicker is not available')
-  try {
-    const handles = await picker({
-      multiple: true,
-      types: [{ description: 'Images', accept: { 'image/*': ['.psd', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tif', '.tiff'] } }],
-    })
-    return Promise.all(handles.map((h) => h.getFile()))
-  } catch (error) {
-    if ((error as DOMException).name === 'AbortError') return null
-    throw error
-  }
-}
-
 async function thumbnail(file: File, boxW: number, boxH: number): Promise<{ asset: AssetRef; width: number; height: number }> {
   const upload = await uploadFile(file)
   let snap: Snapshot
@@ -80,7 +66,7 @@ async function thumbnail(file: File, boxW: number, boxH: number): Promise<{ asse
 
 export function contactSheet(o: ContactSheetOptions): Promise<void> {
   return guarded(async () => {
-    const files = await pickFiles()
+    const files = await pickImages()
     if (!files || files.length === 0) return
     const { cells, caption } = sheetCells(o)
     const perPage = cells.length

@@ -1,11 +1,12 @@
-import { releaseAsset, uploadFile } from '../session/assets.ts'
+import { releaseAsset, uploadFile, writeAsset } from '../session/assets.ts'
 import { op } from '../model/ops.ts'
 import { call, newId } from '../platform/rpc.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import type { Snapshot } from '../model/types.ts'
 import { guarded } from './internal.ts'
-import { pickFolder, TempDoc, writeAsset } from './tempDoc.ts'
+import { TempDoc } from './tempDoc.ts'
+import { pickFolder, pickImages } from '../platform/fileAccess.ts'
 import { safeStem, uniqueNamer } from '../formats/fileNames.ts'
 
 export function fitSize(w: number, h: number, maxW: number, maxH: number, enlarge: boolean): { width: number; height: number } {
@@ -60,28 +61,13 @@ function fileSources(files: readonly File[]): Source[] {
   }))
 }
 
-async function pickFiles(): Promise<File[] | null> {
-  const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker
-  if (!picker) throw new Error('showOpenFilePicker is not available')
-  try {
-    const handles = await picker({
-      multiple: true,
-      types: [{ description: 'Images', accept: { 'image/*': ['.psd', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tif', '.tiff'] } }],
-    })
-    return Promise.all(handles.map((h) => h.getFile()))
-  } catch (error) {
-    if ((error as DOMException).name === 'AbortError') return null
-    throw error
-  }
-}
-
 export function runImageProcessor(o: ProcessorOptions): Promise<void> {
   return guarded(async () => {
     let sources: Source[]
     if (o.source === 'open') {
       sources = openSources(store.state.docs)
     } else {
-      const files = await pickFiles()
+      const files = await pickImages()
       if (!files) return
       sources = fileSources(files)
     }

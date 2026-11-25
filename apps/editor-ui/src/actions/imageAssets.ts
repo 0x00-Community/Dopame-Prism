@@ -1,10 +1,10 @@
-import { releaseAsset } from '../session/assets.ts'
+import { releaseAsset, writeAsset } from '../session/assets.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import type { ExportFormat, LayerNode } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { layersSvg, svgBounds } from './copyCss.ts'
-import { pickFolder, writeAsset } from './tempDoc.ts'
+import { fileIn, pickFolder, writeBytes } from '../platform/fileAccess.ts'
 
 export interface AssetSpec {
   readonly file: string
@@ -94,10 +94,7 @@ async function writeOne(doc: DocumentSession, root: FileSystemDirectoryHandle, n
   if (spec.format === 'svg') {
     const svg = layersSvg([node], doc.snapshot.width, doc.snapshot.height, svgBounds(node))
     if (!svg) return false
-    const handle = await target.dir.getFileHandle(target.name, { create: true })
-    const writable = await handle.createWritable()
-    await writable.write(svg)
-    await writable.close()
+    await writeBytes(await fileIn(target.dir, target.name), svg)
     return true
   }
   const size = spec.width || spec.height ? { ...(spec.width ? { width: spec.width } : {}), ...(spec.height ? { height: spec.height } : {}) } : spec.scale ? { scale: spec.scale } : {}

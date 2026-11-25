@@ -1,18 +1,7 @@
-import { downloadAsset, type AssetRef } from '../session/assets.ts'
+import type { AssetRef } from '../session/assets.ts'
 import type { EditOp } from '../model/ops.ts'
 import { call, newId } from '../platform/rpc.ts'
 import type { Receipt } from '../model/types.ts'
-
-export async function pickFolder(): Promise<FileSystemDirectoryHandle | null> {
-  const picker = (window as unknown as { showDirectoryPicker?: (o: unknown) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker
-  if (!picker) throw new Error('showDirectoryPicker is not available')
-  try {
-    return await picker({ mode: 'readwrite' })
-  } catch (error) {
-    if ((error as DOMException).name === 'AbortError') return null
-    throw error
-  }
-}
 
 export class TempDoc {
   constructor(
@@ -44,14 +33,3 @@ export class TempDoc {
   }
 }
 
-export async function writeAsset(dir: FileSystemDirectoryHandle, name: string, asset: AssetRef): Promise<void> {
-  const handle = await dir.getFileHandle(name, { create: true })
-  const writable = await handle.createWritable()
-  try {
-    await downloadAsset(asset, (bytes) => writable.write(bytes as Uint8Array<ArrayBuffer>))
-  } catch (error) {
-    await writable.abort().catch(() => undefined)
-    throw error
-  }
-  await writable.close()
-}

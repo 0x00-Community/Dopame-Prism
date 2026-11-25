@@ -1,5 +1,6 @@
 import { perf } from '../platform/perf.ts'
 import { call, newId, RpcError } from '../platform/rpc.ts'
+import { fileIn, writeFile } from '../platform/fileAccess.ts'
 
 export interface AssetRef {
   readonly asset_id: string
@@ -127,4 +128,12 @@ export async function downloadAsset(ref: AssetRef, sink: (bytes: Uint8Array) => 
 
 export function releaseAsset(ref: AssetRef): void {
   void call('asset.release', { asset_id: ref.asset_id }).catch(() => undefined)
+}
+
+export function saveAsset(handle: FileSystemFileHandle, ref: AssetRef, onProgress?: Progress): Promise<void> {
+  return writeFile(handle, (stream) => downloadAsset(ref, (bytes) => stream.write(bytes as Uint8Array<ArrayBuffer>), onProgress))
+}
+
+export async function writeAsset(dir: FileSystemDirectoryHandle, name: string, ref: AssetRef): Promise<void> {
+  await saveAsset(await fileIn(dir, name), ref)
 }

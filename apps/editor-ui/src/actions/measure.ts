@@ -1,6 +1,7 @@
 import type { Measurement, MeasureScale } from '../state/types.ts'
 import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
+import { pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
 
 export const DEFAULT_SCALE: MeasureScale = { pixels: 1, length: 1, units: 'pixels' }
 
@@ -99,18 +100,9 @@ export function exportMeasurements(): void {
   }
   const text = [COLUMNS.join(','), ...rows.map((r) => COLUMNS.map((c) => esc(r[c])).join(','))].join('\n')
   void guarded(async () => {
-    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
-    if (!picker) throw new Error('showSaveFilePicker is not available')
-    let handle: FileSystemFileHandle
-    try {
-      handle = await picker({ suggestedName: 'Measurement Log.csv', types: [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }] })
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return
-      throw error
-    }
-    const w = await handle.createWritable()
-    await w.write(text)
-    await w.close()
+    const handle = await pickSaveHandle('Measurement Log.csv', [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }])
+    if (!handle) return
+    await writeBytes(handle, text)
     store.set({ status: `Exported ${rows.length} measurements to ${handle.name}` })
   })
 }

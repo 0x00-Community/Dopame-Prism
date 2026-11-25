@@ -1,11 +1,12 @@
 import { op } from '../model/ops.ts'
 import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
-import { buildStack, pickFiles } from './loadStack.ts'
+import { buildStack } from './loadStack.ts'
+import { pickImages } from '../platform/fileAccess.ts'
 
 export function mergeToHdr(align: boolean, keepSources: boolean): Promise<void> {
   return guarded(async () => {
-    const files = await pickFiles()
+    const files = await pickImages()
     if (!files || files.length < 2) {
       if (files && files.length === 1) store.set({ status: 'Merge to HDR Pro needs at least two exposures.' })
       return
