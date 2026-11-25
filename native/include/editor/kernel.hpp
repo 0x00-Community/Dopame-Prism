@@ -5,6 +5,7 @@
 #include "editor/document.hpp"
 #include "editor/journal.hpp"
 #include "editor/raster_ops.hpp"
+#include "editor/read_cache.hpp"
 #include "editor/transaction.hpp"
 
 #include <cstdint>
@@ -68,7 +69,6 @@ public:
   AssetStore &assets() { return assets_; }
 
 private:
-  OverflowPtr ghost_overflow(const Layer &layer);
   Document &document_for(const Json &payload);
   Document &install_document(std::unique_ptr<Document> doc, const std::string &kind);
   Json hash_tiles(const std::vector<TileChange> &changes);
@@ -99,16 +99,7 @@ private:
   std::size_t history_limit_ = 50;
   double compact_ratio_ = 3.0;
   std::uint64_t next_layer_id_ = 0;
-  OverflowPtr ghost_source_;
-  Raster ghost_;
-  OverflowPtr masked_source_;
-  MaskPtr masked_grid_;
-  OffCanvasPtr<Mask> masked_outside_;
-  int masked_value_ = -1;
-  OverflowPtr masked_;
-  MaskPtr mask_view_source_;
-  int mask_view_value_ = -1;
-  Raster mask_view_;
+  ReadCache read_cache_;
 };
 
 }

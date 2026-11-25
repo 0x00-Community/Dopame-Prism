@@ -57,22 +57,6 @@ Json read_result(const IRect &rect) {
 
 }
 
-OverflowPtr Kernel::ghost_overflow(const Layer &layer) {
-  if (!layer.outside || !layer.mask || !layer.mask->enabled) {
-    return layer.outside;
-  }
-  const LayerMask view = display_view(*layer.mask);
-  if (masked_source_ != layer.outside || masked_grid_ != view.grid || masked_outside_ != layer.mask->outside ||
-      masked_value_ != view.value) {
-    masked_ = masked_overflow(layer.outside, &*layer.mask, pool_);
-    masked_source_ = layer.outside;
-    masked_grid_ = view.grid;
-    masked_outside_ = layer.mask->outside;
-    masked_value_ = view.value;
-  }
-  return masked_;
-}
-
 Reply Kernel::layer_read(const Json &payload) {
   Document &doc = document_for(payload);
   std::string layer_id = get_string(payload, "layer_id");
@@ -124,39 +108,12 @@ Reply Kernel::layer_read(const Json &payload) {
   if (const EffectChannel *effect = find_effect_channel(channel)) {
     source = fx && fx->*effect->has ? &(fx->*effect->raster) : nullptr;
   } else if (channel == "mask_gray") {
-    source = nullptr;
-    if (layer.mask) {
-      const LayerMask m = display_view(*layer.mask);
-      if (mask_view_source_ != m.grid || mask_view_value_ != m.value || mask_view_.width() != doc.state.width ||
-          mask_view_.height() != doc.state.height) {
-        const IRect whole{0, 0, doc.state.width, doc.state.height};
-        const std::size_t n = static_cast<std::size_t>(whole.w) * static_cast<std::size_t>(whole.h);
-        std::vector<std::uint8_t> grey(n);
-        read_layer_mask(m, whole, grey.data(), static_cast<std::size_t>(whole.w), pool_);
-        std::vector<std::uint8_t> rgba(n * 4);
-        for (std::size_t i = 0; i < n; ++i) {
-          rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = grey[i];
-          rgba[i * 4 + 3] = 255;
-        }
-        mask_view_ = Raster(whole.w, whole.h);
-        write_pixels(mask_view_, 0, 0, rgba.data(), whole.w, whole.h, static_cast<std::size_t>(whole.w) * 4, pool_);
-        mask_view_source_ = m.grid;
-        mask_view_value_ = m.value;
-      }
-      source = &mask_view_;
-    }
+    source = layer.mask ? read_cache_.mask_gray(*layer.mask, doc.state.width, doc.state.height, pool_) : nullptr;
   } else if (channel == "outside" && has_field(payload, "fit")) {
-    source = nullptr;
-    if (const OverflowPtr outside = ghost_overflow(layer)) {
-      if (ghost_source_ != outside || ghost_.width() != doc.state.width || ghost_.height() != doc.state.height) {
-        ghost_ = fit_overflow(*outside, doc.state.width, doc.state.height, pool_);
-        ghost_source_ = outside;
-      }
-      source = &ghost_;
-    }
+    source = read_cache_.fitted_outside(layer, doc.state.width, doc.state.height, pool_);
   } else if (channel == "outside") {
     source = nullptr;
-    if (const OverflowPtr outside = ghost_overflow(layer)) {
+    if (const OverflowPtr outside = read_cache_.outside(layer, pool_)) {
       const int dx =
           static_cast<int>(get_int_in(payload, "dx", -kMaxCanvas - kMaxOffCanvas, kMaxCanvas + kMaxOffCanvas));
       const int dy =

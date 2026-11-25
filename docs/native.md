@@ -80,6 +80,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `src/document/ops/op_context.{hpp,cpp}` | document | `OpContext`、`OpSpec`，共用辅助函数，图层锁与 `AlphaLock` / `with_alpha_lock`（§6.26） |
 | `src/document/ops/*_ops.cpp` | document | 按功能分的 78 种 op（`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`path`），每个文件一个 `add_*_ops(table)`；函数签名就是 `OpFn` 的直接登记函数指针 |
 | `include/editor/kernel.hpp`、`src/document/kernel.cpp` | document | 文档表、ID 分配、建 / 开 / 复制 / 关文档 |
+| `include/editor/read_cache.hpp`、`src/document/read_cache.cpp` | document | `ReadCache`：`layer.read` 的画布外像素（按蒙版遮罩、缩放到画布）与灰度蒙版视图的单份缓存，`Kernel` 只持有它 |
 | `src/document/kernel_persist.cpp`、`kernel_history.cpp`、`kernel_read.cpp`、`kernel_export.cpp`、`recovery.cpp`、`kernel_internal.hpp` | document | journal 记录与检查点；commit / undo / redo / 历史（`step_record` 生成两者共用的记录）；读像素与缩略图；导出；恢复 |
 | `include/editor/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法表（每个方法带 heavy / side-effecting 标志）、`worker_ms`；`handle` 不抛异常（§6.36） |
 | `src/worker/main.cpp` | worker | 参数、`ReaderThread`（读帧线程 + 有界队列，析构时 join）、请求循环、退出码 |

@@ -134,6 +134,7 @@ add_library(editor_document STATIC
   src/document/path.cpp
   src/document/psd_document.cpp
   src/document/psd_layers.cpp
+  src/document/read_cache.cpp
   src/document/recovery.cpp
   src/document/shape_args.cpp
   src/document/style_args.cpp
