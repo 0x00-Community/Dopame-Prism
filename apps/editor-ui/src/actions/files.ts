@@ -1,7 +1,7 @@
 import { jpegPdf, tiffIcc } from '../formats/pdf.ts'
 import type { ProfilePolicy } from '../model/colorProfile.ts'
 import { askProfilePolicy } from './profiles.ts'
-import { downloadAsset, releaseAsset, saveAsset, uploadFile, writeAsset } from '../session/assets.ts'
+import { readAsset, releaseAsset, saveAsset, uploadFile, writeAsset } from '../session/assets.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
@@ -269,17 +269,7 @@ export async function exportBytes(
 ): Promise<Uint8Array> {
   const asset = await doc.exportAsset(format, quality, options)
   try {
-    const parts: Uint8Array[] = []
-    await downloadAsset(asset, async (bytes) => {
-      parts.push(bytes.slice())
-    })
-    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-    let at = 0
-    for (const p of parts) {
-      out.set(p, at)
-      at += p.length
-    }
-    return out
+    return await readAsset(asset)
   } finally {
     releaseAsset(asset)
   }

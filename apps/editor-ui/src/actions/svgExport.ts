@@ -1,4 +1,4 @@
-import { downloadAsset, releaseAsset } from '../session/assets.ts'
+import { readAsset, releaseAsset } from '../session/assets.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import type { LayerNode } from '../model/types.ts'
@@ -30,16 +30,7 @@ export async function buildSvg(doc: DocumentSession, size?: { readonly width: nu
     const asset = await doc.exportAsset('png', 100, { layer: n.id, trim: true, convert_srgb: true, embed_profile: false })
     if (asset.empty) return null
     try {
-      const chunks: Uint8Array[] = []
-      await downloadAsset(asset, async (b) => {
-        chunks.push(b.slice())
-      })
-      const bytes = new Uint8Array(chunks.reduce((k, c) => k + c.length, 0))
-      let at = 0
-      for (const c of chunks) {
-        bytes.set(c, at)
-        at += c.length
-      }
+      const bytes = await readAsset(asset)
       const blend = n.blend_mode === 'normal' || n.blend_mode === 'pass-through' ? '' : ` style="mix-blend-mode:${n.blend_mode === 'linear-dodge' ? 'plus-lighter' : n.blend_mode}"`
       images += 1
       return `${pad}<image id="${layerId(n.name)}" x="${asset.x ?? 0}" y="${asset.y ?? 0}" width="${asset.width}" height="${asset.height}"${blend} href="data:image/png;base64,${base64(bytes)}"/>`

@@ -1,6 +1,7 @@
 import { perf } from '../platform/perf.ts'
 import { call, newId, RpcError } from '../platform/rpc.ts'
 import { fileIn, writeFile } from '../platform/fileAccess.ts'
+import { concatBytes } from '../formats/bytes.ts'
 
 export interface AssetRef {
   readonly asset_id: string
@@ -128,6 +129,14 @@ export async function downloadAsset(ref: AssetRef, sink: (bytes: Uint8Array) => 
 
 export function releaseAsset(ref: AssetRef): void {
   void call('asset.release', { asset_id: ref.asset_id }).catch(() => undefined)
+}
+
+export async function readAsset(ref: AssetRef): Promise<Uint8Array> {
+  const parts: Uint8Array[] = []
+  await downloadAsset(ref, async (bytes) => {
+    parts.push(bytes.slice())
+  })
+  return concatBytes(parts)
 }
 
 export function saveAsset(handle: FileSystemFileHandle, ref: AssetRef, onProgress?: Progress): Promise<void> {

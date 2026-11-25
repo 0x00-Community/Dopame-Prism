@@ -14,6 +14,7 @@ import { dualModeIndex } from '../../../paint/dualBrush.ts'
 import { BLEND_INDEX } from '../../../model/types.ts'
 import { samplesOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
+import { concatBytes } from '../../../formats/bytes.ts'
 
 type ToningTool = 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'mixer'
 
@@ -302,7 +303,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
               },
             }
           : {}
-      const bin = sampled || texture || dualTip ? concatBytes(sampled?.data, texture?.data, dualTip?.data) : undefined
+      const bin = sampled || texture || dualTip ? concatBytes([sampled?.data, texture?.data, dualTip?.data]) : undefined
       const extras = { ...(tipTools && base.noise ? { noise: true } : {}) }
       actions.commitStroke(d, layerId, { ...stroke, ...tipArg, ...texArg, ...extras, ...dualArg, ...(finger ? { finger } : {}) }, onMask, bin, toHistory ? 'Eraser' : mixer ? 'Mixer Brush Tool' : undefined)
     },
@@ -312,15 +313,3 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
 const AIRBRUSH_MS = 40
 const CATCH_UP_MS = 16
 const CATCH_UP_IDLE_MS = 30
-
-function concatBytes(...parts: (Uint8Array | undefined)[]): Uint8Array {
-  const out = new Uint8Array(parts.reduce((n, p) => n + (p?.length ?? 0), 0))
-  let at = 0
-  for (const p of parts) {
-    if (!p) continue
-    out.set(p, at)
-    at += p.length
-  }
-  return out
-}
-

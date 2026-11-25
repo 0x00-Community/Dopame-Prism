@@ -1,3 +1,5 @@
+import { concatBytes } from './bytes.ts'
+
 const enc = new TextEncoder()
 
 function pdfString(text: string): string {
@@ -56,11 +58,5 @@ export function jpegPdf(jpeg: Uint8Array, width: number, height: number, title: 
   const xref = size
   push(`xref\n0 ${count}\n0000000000 65535 f \n${offsets.slice(1).map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`)
   push(`trailer\n<< /Size ${count} /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`)
-  const out = new Uint8Array(size)
-  let at = 0
-  for (const p of parts) {
-    out.set(p, at)
-    at += p.length
-  }
-  return out
+  return concatBytes(parts)
 }
