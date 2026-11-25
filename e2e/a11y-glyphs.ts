@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 
-const cli = process.env.ACDEV_CLI ?? '/Users/guzhengcheng/work_space/dopame/build/acdev-main'
+const cli = process.env.ACDEV_CLI ?? '/Users/guzhengcheng/work_space/dopame/build/acdev-next'
 const session = process.env.ACDEV_SESSION ? ['--session', process.env.ACDEV_SESSION] : []
 const out = spawnSync(cli, ['inspect', ...session], { encoding: 'utf8' }).stdout ?? ''
 const named = out.split('\n').filter((l) => /^\s*- [a-z]+ "/.test(l))

@@ -2,7 +2,7 @@
   "type": "app",
   "id": "dopame-ps",
   "label": "Dopame PS",
-  "icon": "app",
+  "icon": "application-x-executable",
   "entry": "apps/editor-ui/index.html",
   "public": "public",
   "backend": { "entry": "apps/editor-backend/server.ts" },

@@ -1,11 +1,11 @@
 #!/bin/sh
 # Golden check of the filter preview (WGSL) against filter.apply (worker) at 100% zoom.
-# Needs a running `acdev dev` with ?perf (HUD on) and its log file:
+# Needs a running `acdev-next dev` with ?perf (HUD on) and its log file:
 #   e2e/filter-golden.sh <dev log> <image>
 set -eu
 LOG=$1
 IMAGE=$2
-CLI=${ACDEV_CLI:-/Users/guzhengcheng/work_space/dopame/build/acdev-main}
+CLI=${ACDEV_CLI:-/Users/guzhengcheng/work_space/dopame/build/acdev-next}
 HERE=$(cd "$(dirname "$0")" && pwd)
 D="$HERE/drive.sh"
 WEB=dopame-ps

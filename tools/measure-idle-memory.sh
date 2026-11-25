@@ -1,16 +1,16 @@
 #!/bin/sh
 # Idle memory of the editor on a given runtime binary:
 #   tools/measure-idle-memory.sh <runtime-binary> <label> [idle-seconds]
-# Starts acdev dev, creates a 1920x1080 document, draws one stroke, idles, then records
+# Starts acdev-next dev, creates a 1920x1080 document, draws one stroke, idles, then records
 # footprint and the vmmap summary of the runtime process into docs/measurements/memory-<label>.txt.
-# Everything is written outside the project while acdev dev runs (a write inside it would rebuild and
+# Everything is written outside the project while acdev-next dev runs (a write inside it would rebuild and
 # reload the app, dropping the document), and copied in after the session stops.
 set -eu
 BIN=$1
 LABEL=$2
 IDLE=${3:-35}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-CLI=/Users/guzhengcheng/work_space/dopame/build/acdev-main
+CLI=/Users/guzhengcheng/work_space/dopame/build/acdev-next
 BUN=/Users/guzhengcheng/work_space/dopame/build/tools/bun/node_modules/.bin/bun
 DEST="$HERE/docs/measurements"
 OUT=$(mktemp -d)
