@@ -5,7 +5,8 @@ import { rgbToHex } from '../../model/color.ts'
 import { Popover } from '../widgets/popover.tsx'
 import { openColorPicker } from '../widgets/pickerRequest.ts'
 import { Icon } from '../widgets/widgets.tsx'
-import { GROUPS, arrange, chooseTool, type ToolGroup } from './toolDefs.ts'
+import { dragSession } from '../widgets/drag.ts'
+import { GROUPS, arrange, chooseTool, nextInGroup, type ToolGroup } from './toolDefs.ts'
 
 const grey = (c: readonly number[]): [number, number, number] => {
   const v = Math.round((299 * c[0]! + 587 * c[1]! + 114 * c[2]!) / 1000)
@@ -26,6 +27,34 @@ const LADDER: ReadonlyArray<readonly [number, number]> = [
   [27, 2],
   [26, 2],
 ]
+
+const HOLD_MS = 450
+
+function pressTool(button: HTMLElement, group: ToolGroup): void {
+  let open = false
+  const show = () => {
+    if (open) return
+    open = true
+    store.set({ flyout: group.key })
+  }
+  const timer = setTimeout(show, HOLD_MS)
+  dragSession(
+    (ev) => {
+      const r = button.getBoundingClientRect()
+      if (ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom) return
+      clearTimeout(timer)
+      show()
+    },
+    (ev) => {
+      clearTimeout(timer)
+      if (!open || ev.type === 'pointercancel') return
+      const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-tool-id]')
+      const id = row?.dataset.toolId
+      const pick = group.tools.find((t) => t.id === id)
+      if (pick) chooseTool(pick.id)
+    },
+  )
+}
 
 const slotsOf = (layout: Layout) => layout.filter((g) => g !== 'separator').length
 
@@ -55,7 +84,6 @@ export function Toolbar() {
   const flyout = useApp((s) => s.flyout)
   const extras = useApp((s) => s.toolbarExtras)
   const layout = useMemo(() => arrange(extras), [extras])
-  const hold = useRef<ReturnType<typeof setTimeout> | null>(null)
   const ref = useRef<HTMLElement>(null)
   const natural = useRef(0)
   const slots = useRef<Record<string, HTMLDivElement | null>>({})
@@ -126,12 +154,13 @@ export function Toolbar() {
                   store.set({ flyout: group.key })
                   return
                 }
+                if (e.button !== 0) return
+                if (e.altKey && many) {
+                  chooseTool(nextInGroup(group, shown.id))
+                  return
+                }
                 chooseTool(shown.id)
-                if (many) hold.current = setTimeout(() => store.set({ flyout: group.key }), 450)
-              }}
-              onPointerUp={() => {
-                if (hold.current) clearTimeout(hold.current)
-                hold.current = null
+                if (many) pressTool(e.currentTarget, group)
               }}
               onContextMenu={(e) => e.preventDefault()}
             >
@@ -151,7 +180,7 @@ export function Toolbar() {
                 className="tool-flyout"
               >
                 {group.tools.map((t) => (
-                  <div key={t.id} className="tool-flyout-item" onPointerUp={() => chooseTool(t.id)}>
+                  <div key={t.id} className="tool-flyout-item" data-tool-id={t.id} onPointerUp={() => chooseTool(t.id)}>
                     <span className="tool-flyout-mark">{t.id === shown.id ? '■' : ''}</span>
                     <Icon name={t.icon} size={15} />
                     <span className="tool-flyout-label">{t.label}</span>

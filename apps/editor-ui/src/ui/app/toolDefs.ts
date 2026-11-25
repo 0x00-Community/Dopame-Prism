@@ -1,5 +1,6 @@
 import * as actions from '../../actions/index.ts'
 import { store, type ToolId } from '../../state/store.ts'
+import { loadToolMemory, saveToolMemory } from '../../platform/toolbarPrefs.ts'
 import type { IconName } from '../widgets/widgets.tsx'
 
 interface ToolDef {
@@ -128,4 +129,28 @@ export function arrange(extras: readonly string[]): Array<ToolGroup | 'separator
   }
   while (out[out.length - 1] === 'separator') out.pop()
   return out
+}
+
+export function nextInGroup(group: ToolGroup, id: ToolId): ToolId {
+  const i = group.tools.findIndex((t) => t.id === id)
+  return group.tools[(i + 1) % group.tools.length]!.id
+}
+
+export function restoreToolMemory(): () => void {
+  const m = loadToolMemory()
+  const groupTool: Record<string, ToolId> = {}
+  for (const g of GROUPS) {
+    if (g === 'separator') continue
+    const id = g.tools.find((t) => t.id === m.groupTool?.[g.key])?.id
+    if (id) groupTool[g.key] = id
+  }
+  const tool = TOOLS.find((t) => t.id === m.tool)?.id
+  store.set({ groupTool, ...(tool ? { tool } : {}), ...(m.fg ? { fg: [...m.fg] } : {}), ...(m.bg ? { bg: [...m.bg] } : {}) })
+  let last = store.state
+  return store.subscribe(() => {
+    const s = store.state
+    if (s.tool === last.tool && s.groupTool === last.groupTool && s.fg === last.fg && s.bg === last.bg) return
+    last = s
+    saveToolMemory({ tool: s.tool, groupTool: s.groupTool, fg: [s.fg[0], s.fg[1], s.fg[2]], bg: [s.bg[0], s.bg[1], s.bg[2]] })
+  })
 }

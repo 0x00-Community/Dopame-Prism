@@ -223,6 +223,9 @@
 
 | 工具 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
+| 工具栏按钮：按住 / 按下后拖出 | 按住约半秒或按下后拖出按钮，立即弹出这一组的工具列表，在某一行上松开就选中它 | 同（`HOLD_MS` 450 ms；拖出按钮矩形即弹出）；松开时按指针下的行（`data-tool-id`）选工具，所以不依赖指针捕获。右键按钮也弹出列表 | `ui/app/toolbar.tsx` `pressTool` |
+| 工具栏按钮：⌥ 单击 | 在这一组里轮换到下一个工具 | 同，包括没有字母快捷键的工具（单行 / 单列选框等），不弹列表 | `nextInGroup` |
+| 工具记忆 | 每组记住上次用的工具，当前工具和前景 / 背景色在重新启动后恢复；临时切换（按住空格的抓手）不算 | 同；`groupTool`、`tool`、`fg`、`bg` 变化时写进 localStorage `dopame.toolbar.memory`，启动时校验后恢复（`restoreToolMemory`）。空格抓手不改 `tool`，所以不会被记住 | `platform/toolbarPrefs.ts` `loadToolMemory` / `saveToolMemory`；`ui/app/toolDefs.ts` |
 | 画笔类笔尖 | Brush Preset 选择器：Size、Hardness、Angle、Roundness；Spacing 在 Brush Settings 面板 | 选择器里一起给出 Spacing；预览按 Worker 画一个印点的方式生成（`tipPixels`）。Spacing 是笔尖短轴的比例，扁笔尖也能画出连续笔画 | `ui/options/brushPicker.tsx`；`ui/viewport/viewport.tsx` |
 | Dodge / Burn / Sponge | Range + Exposure；Sponge 的 Mode + Flow | 用画笔的大小和硬度；Exposure（Sponge 为 Flow）作为笔画强度 | `store.tone`；`Viewport` |
 | Blur / Sharpen / Smudge | Strength 每个工具单独记 | 同（`store.focus`）；Blur 组在 Photoshop 没有默认快捷键（`ui/app/toolDefs.ts`） | — |

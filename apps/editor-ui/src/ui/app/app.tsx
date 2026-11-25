@@ -11,6 +11,7 @@ import { CpuDisplay } from '../../render/cpu/display.ts'
 import { GpuEngine } from '../../render/gpu/device.ts'
 import { DocGpu } from '../../render/gpu/engine.ts'
 import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
+import { restoreToolMemory } from './toolDefs.ts'
 import { menuShortcut } from './menus.ts'
 import { loadShortcutOverrides } from './shortcuts.ts'
 import { loadPrefs } from '../../platform/prefs.ts'
@@ -35,6 +36,7 @@ async function boot(): Promise<void> {
   loadBrushPresets()
   store.set({ userShapes: loadUserShapes(), shortcuts: loadShortcutOverrides(), prefs: loadPrefs() })
   restoreWorkspace()
+  restoreToolMemory()
   DocumentSession.historyLimit = store.state.prefs.historyStates
   const forceCpu = new URLSearchParams(location.search).has('cpu')
   const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
