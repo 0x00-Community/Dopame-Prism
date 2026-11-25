@@ -21,6 +21,7 @@ add_library(editor_base STATIC
   src/base/memory.cpp
   src/base/sha256.cpp
   src/base/status.cpp
+  src/base/text_encoding.cpp
   src/base/tile_store.cpp
   src/scheduler/thread_pool.cpp
   src/host/frame.cpp
@@ -103,7 +104,6 @@ add_library(editor_io STATIC
   src/assets/psd_descriptor.cpp
   src/assets/psd_read.cpp
   src/assets/psd_rle.cpp
-  src/assets/psd_text.cpp
   src/assets/psd_write.cpp
 )
 target_link_libraries(editor_io PUBLIC editor_base)

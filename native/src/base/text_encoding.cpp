@@ -1,10 +1,11 @@
-#include "psd_internal.hpp"
+#include "editor/text_encoding.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <string>
 
 namespace editor {
-namespace psd_internal {
 
 namespace {
 
@@ -107,5 +108,4 @@ std::string utf8_to_mac_roman(const std::string &text) {
   return out;
 }
 
-}
 }

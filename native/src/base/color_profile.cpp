@@ -2,6 +2,7 @@
 
 #include "editor/endian.hpp"
 #include "editor/sha256.hpp"
+#include "editor/text_encoding.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
@@ -115,24 +116,15 @@ std::string read_text(const TagView &tag) {
     if (std::size_t{off} + len > tag.size) {
       return {};
     }
-    std::string s;
+    std::vector<std::uint16_t> units;
     for (std::uint32_t i = 0; i + 1 < len; i += 2) {
       const std::uint16_t c = load_be16(tag.data + off + i);
       if (c == 0) {
         break;
       }
-      if (c < 0x80) {
-        s.push_back(static_cast<char>(c));
-      } else if (c < 0x800) {
-        s.push_back(static_cast<char>(0xC0 | (c >> 6)));
-        s.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-      } else {
-        s.push_back(static_cast<char>(0xE0 | (c >> 12)));
-        s.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
-        s.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-      }
+      units.push_back(c);
     }
-    return s;
+    return utf16_to_utf8(units);
   }
   return {};
 }
@@ -187,9 +179,10 @@ std::vector<std::uint8_t> mluc(const std::string &text) {
   w.u32(12);
   w.u16(static_cast<std::uint16_t>(('e' << 8) | 'n'));
   w.u16(static_cast<std::uint16_t>(('U' << 8) | 'S'));
-  w.u32(static_cast<std::uint32_t>(text.size() * 2));
+  const std::vector<std::uint16_t> units = utf8_to_utf16(text);
+  w.u32(static_cast<std::uint32_t>(units.size() * 2));
   w.u32(28);
-  for (unsigned char c : text) {
+  for (std::uint16_t c : units) {
     w.u16(c);
   }
   w.pad();

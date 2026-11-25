@@ -423,24 +423,11 @@ void parse_resources(Reader &r, PsdDocument &doc) {
         if (r.pos() + static_cast<std::size_t>(n) * 2 > start + size) {
           break;
         }
-        std::string s;
-        for (std::uint32_t i = 0; i < n; ++i) {
-          const std::uint16_t c = r.u16();
-          if (c == 0) {
-            continue;
-          }
-          if (c < 0x80) {
-            s.push_back(static_cast<char>(c));
-          } else if (c < 0x800) {
-            s.push_back(static_cast<char>(0xC0 | (c >> 6)));
-            s.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-          } else {
-            s.push_back(static_cast<char>(0xE0 | (c >> 12)));
-            s.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
-            s.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-          }
+        std::vector<std::uint16_t> units(n);
+        for (std::uint16_t &u : units) {
+          u = r.u16();
         }
-        unicode.push_back(std::move(s));
+        unicode.push_back(utf16_to_utf8(units));
       }
     } else if (id == 1046 && size >= 2) {
       doc.palette_count = r.u16();

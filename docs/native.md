@@ -30,6 +30,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/geometry.hpp` | base | `IRect` 与求交、合并、64 位裁剪；`Rgba8`；`level_canvas`（按级别读取的画布尺寸） |
 | `include/editor/tile_grid.hpp` | base | 瓦片坐标工具：`TileRange` / `tile_range(rect)`、`local_of`（矩形换到瓦片内坐标）、`complete_tile`、`for_each_tile`、`parallel_tiles`（按行优先给出 `(tx, ty, i)`） |
 | `include/editor/endian.hpp`、`include/editor/name_table.hpp` | base | 大 / 小端读写；`NameEntry<E>` 名字表、`find_name`、`name_list`（“a、b 或 c”的报错文本由表生成） |
+| `include/editor/text_encoding.hpp`、`src/base/text_encoding.cpp` | base | UTF-8 ↔ UTF-16（含代理对）与 Mac Roman；PSD 名字、描述符字符串、ICC `mluc` 共用 |
 | `include/editor/status.hpp`、`src/base/status.cpp` | base | `StatusCode`（协议错误码）、`Error` 异常、`retryable` 规则 |
 | `include/editor/tile_store.hpp`、`src/base/tile_store.cpp` | base | 256² RGBA8 瓦片、`Raster`（稀疏瓦片网格 + 写时复制）、瓦片内非透明包围盒 |
 | `include/editor/memory.hpp`、`src/base/memory.cpp` | base | 页分配与瓦片块缓存、堆归还（§6.18） |
@@ -64,7 +65,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/fill_layer.hpp`、`src/operators/fill_layer.cpp` | ops | §5.17 填充图层模型与 `render_fill_layer` |
 | `include/editor/png_codec.hpp`、`src/assets/png_codec.cpp` | io | PNG 编解码（并行编码：行滤波 + 分块 zlib）、JPEG 编码、`flatten_over_white` |
 | `include/editor/image_codec.hpp`、`src/assets/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测；Paeth 预测器共用 |
-| `include/editor/psd_codec.hpp`、`src/assets/psd_read.cpp`、`psd_write.cpp`、`psd_text.cpp`、`psd_rle.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写、UTF-16 与 Mac Roman 文字、PackBits 与 ZIP；只处理字节，不认识文档 |
+| `include/editor/psd_codec.hpp`、`src/assets/psd_read.cpp`、`psd_write.cpp`、`psd_rle.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写、PackBits 与 ZIP；只处理字节，不认识文档 |
 | `include/editor/asset_store.hpp`、`src/assets/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
 | `include/editor/journal.hpp`、`src/assets/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |
 | `include/editor/args.hpp`、`src/document/args.cpp` | document | JSON 参数校验（类型、范围 `get_int_in` / `get_number_in`、名字表 `get_enum`、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |

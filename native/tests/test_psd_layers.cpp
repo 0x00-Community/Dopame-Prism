@@ -377,3 +377,15 @@ TEST(psd_vector_masks_round_trip) {
   }
   CHECK(env.read_composite(back.result()["document_id"]) == composite);
 }
+
+TEST(descriptor_strings_keep_surrogate_pairs) {
+  Descriptor d = desc_object("null");
+  d["Nm  "] = "图层 é 😀";
+  std::vector<std::uint8_t> bytes;
+  write_descriptor(bytes, d);
+  Descriptor back;
+  std::string error;
+  std::size_t pos = 0;
+  REQUIRE(read_descriptor(bytes.data(), bytes.size(), pos, back, error));
+  CHECK_EQ(back["Nm  "].get<std::string>(), std::string("图层 é 😀"));
+}

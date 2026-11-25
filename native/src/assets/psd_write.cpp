@@ -426,18 +426,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       const std::string roman = utf8_to_mac_roman(n).substr(0, 255);
       pascal.data.push_back(static_cast<std::uint8_t>(roman.size()));
       pascal.data.insert(pascal.data.end(), roman.begin(), roman.end());
-      std::vector<std::uint16_t> units;
-      for (std::size_t i = 0; i < n.size();) {
-        const unsigned char c = static_cast<unsigned char>(n[i]);
-        std::uint32_t cp = c;
-        int extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
-        cp = extra == 0 ? c : c & (0x3F >> extra);
-        for (int k = 1; k <= extra && i + static_cast<std::size_t>(k) < n.size(); ++k) {
-          cp = (cp << 6) | (static_cast<unsigned char>(n[i + static_cast<std::size_t>(k)]) & 0x3F);
-        }
-        i += static_cast<std::size_t>(extra) + 1;
-        units.push_back(static_cast<std::uint16_t>(cp > 0xFFFF ? 0xFFFD : cp));
-      }
+      std::vector<std::uint16_t> units = utf8_to_utf16(n);
       units.push_back(0);
       const std::uint32_t count = static_cast<std::uint32_t>(units.size());
       for (int b = 3; b >= 0; --b) {

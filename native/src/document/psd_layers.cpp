@@ -2,6 +2,7 @@
 
 #include "editor/endian.hpp"
 #include "editor/psd_descriptor.hpp"
+#include "editor/text_encoding.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -72,8 +73,9 @@ public:
     u32(bits);
   }
   void unicode(const std::string &s) {
-    u32(static_cast<std::uint32_t>(s.size() + 1));
-    for (unsigned char c : s) {
+    const std::vector<std::uint16_t> units = utf8_to_utf16(s);
+    u32(static_cast<std::uint32_t>(units.size() + 1));
+    for (std::uint16_t c : units) {
       u16(c);
     }
     u16(0);
@@ -353,14 +355,12 @@ void read_black_white(const PsdBlock &b, PsdAdjustImport &r) {
 
 std::string read_unicode(Bytes &in) {
   const std::uint32_t n = in.u32();
-  std::string s;
-  for (std::uint32_t i = 0; i < n; ++i) {
-    const int c = in.u16();
-    if (c > 0 && c < 0x80) {
-      s.push_back(static_cast<char>(c));
-    }
+  in.need(std::size_t{n} * 2);
+  std::vector<std::uint16_t> units(n);
+  for (std::uint16_t &u : units) {
+    u = in.u16();
   }
-  return s;
+  return utf16_to_utf8(units);
 }
 
 void read_gradient_map(const PsdBlock &b, PsdAdjustImport &r) {

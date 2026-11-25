@@ -991,3 +991,23 @@ TEST(psd_rle_channel_with_short_rows_fails_before_allocating_the_layer) {
   CHECK(!read_psd(f.out.data(), f.out.size(), psd, error, ppool()));
   CHECK(error.find("truncated") != std::string::npos);
 }
+
+TEST(psd_round_trips_layer_and_channel_names_outside_the_bmp) {
+  Env env;
+  Json made = env.create(16, 12);
+  const std::string doc = made["document_id"];
+  const std::string name = "图层 é 😀";
+  REQUIRE(env.commit(doc, 0,
+                     {{{"op", "layer.create"}, {"args", {{"name", name}}}},
+                      {{"op", "channel.create"}, {"args", {{"name", "通道 😀"}}}}})
+              .ok());
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  Bytes file = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  Call opened = env.call("document.open", {{"asset_id", upload(env, file)}});
+  REQUIRE(opened.ok());
+  REQUIRE(opened.result()["nodes"].size() == 2);
+  CHECK_EQ(opened.result()["nodes"][1]["name"].get<std::string>(), name);
+  REQUIRE(opened.result()["channels"].size() == 1);
+  CHECK_EQ(opened.result()["channels"][0]["name"].get<std::string>(), std::string("通道 😀"));
+}

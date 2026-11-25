@@ -1,6 +1,7 @@
 #include "editor/psd_descriptor.hpp"
 
 #include "editor/endian.hpp"
+#include "editor/text_encoding.hpp"
 
 #include <cstring>
 #include <stdexcept>
@@ -54,25 +55,12 @@ public:
       throw std::runtime_error("descriptor string too long");
     }
     need(std::size_t{n} * 2);
-    std::string s;
+    std::vector<std::uint16_t> units(n);
     for (std::uint32_t i = 0; i < n; ++i) {
-      const std::uint16_t c = load_be16(data_ + pos_ + i * 2);
-      if (c == 0) {
-        continue;
-      }
-      if (c < 0x80) {
-        s.push_back(static_cast<char>(c));
-      } else if (c < 0x800) {
-        s.push_back(static_cast<char>(0xC0 | (c >> 6)));
-        s.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-      } else {
-        s.push_back(static_cast<char>(0xE0 | (c >> 12)));
-        s.push_back(static_cast<char>(0x80 | ((c >> 6) & 0x3F)));
-        s.push_back(static_cast<char>(0x80 | (c & 0x3F)));
-      }
+      units[i] = load_be16(data_ + pos_ + i * 2);
     }
     pos_ += std::size_t{n} * 2;
-    return s;
+    return utf16_to_utf8(units);
   }
 
 private:
@@ -179,22 +167,7 @@ void put_id(std::vector<std::uint8_t> &out, const std::string &id) {
 }
 
 void put_unicode(std::vector<std::uint8_t> &out, const std::string &s) {
-  std::vector<std::uint16_t> units;
-  for (std::size_t i = 0; i < s.size();) {
-    const unsigned char c = static_cast<unsigned char>(s[i]);
-    std::uint32_t cp = c;
-    std::size_t n = 1;
-    if (c >= 0xE0 && i + 2 < s.size()) {
-      cp = ((c & 0x0Fu) << 12) | ((static_cast<unsigned char>(s[i + 1]) & 0x3Fu) << 6) |
-           (static_cast<unsigned char>(s[i + 2]) & 0x3Fu);
-      n = 3;
-    } else if (c >= 0xC0 && i + 1 < s.size()) {
-      cp = ((c & 0x1Fu) << 6) | (static_cast<unsigned char>(s[i + 1]) & 0x3Fu);
-      n = 2;
-    }
-    units.push_back(static_cast<std::uint16_t>(cp));
-    i += n;
-  }
+  const std::vector<std::uint16_t> units = utf8_to_utf16(s);
   put32(out, static_cast<std::uint32_t>(units.size() + 1));
   for (std::uint16_t u : units) {
     out.push_back(static_cast<std::uint8_t>(u >> 8));
