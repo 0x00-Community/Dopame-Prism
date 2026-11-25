@@ -27,7 +27,7 @@ export class WorkerSupervisor {
   handshake: Record<string, unknown> | null = null
   lastExit: { code: number | null; signal: string | null; at: number } | null = null
   #child: ChildProcessWithoutNullStreams | null = null
-  #pending: Pending[] = []
+  #pending = new Map<string, Pending>()
   #decoder = new FrameDecoder()
   #restarts: number[] = []
   #ready: Promise<void> | null = null
@@ -88,8 +88,9 @@ export class WorkerSupervisor {
     const child = this.#child
     if (!child) return Promise.reject(new Error('worker is not running'))
     return new Promise((resolve, reject) => {
-      this.#pending.push({ resolve, reject })
-      for (const part of encodeFrame({ ...json, request_id: `b${++this.#seq}` }, bin)) child.stdin.write(part)
+      const id = `b${++this.#seq}`
+      this.#pending.set(id, { resolve, reject })
+      for (const part of encodeFrame({ ...json, request_id: id }, bin)) child.stdin.write(part)
     })
   }
 
@@ -141,20 +142,23 @@ export class WorkerSupervisor {
       return
     }
     for (const frame of frames) {
-      const pending = this.#pending.shift()
-      if (!pending) {
+      const json = frame.json as Record<string, unknown>
+      const id = typeof json.request_id === 'string' && this.#pending.has(json.request_id) ? json.request_id : this.#pending.keys().next().value
+      const pending = id === undefined ? undefined : this.#pending.get(id)
+      if (id === undefined || !pending) {
         console.log(`[editor-backend] unsolicited worker frame dropped`)
         continue
       }
-      pending.resolve({ json: frame.json as Record<string, unknown>, bin: frame.bin })
+      this.#pending.delete(id)
+      pending.resolve({ json, bin: frame.bin })
     }
   }
 
   #abandon(child: ChildProcessWithoutNullStreams): void {
     if (this.#child === child) this.#child = null
     this.state = 'crashed'
-    const pending = this.#pending
-    this.#pending = []
+    const pending = [...this.#pending.values()]
+    this.#pending.clear()
     for (const p of pending) p.reject(new Error('worker handshake failed'))
     child.kill('SIGKILL')
   }
@@ -165,8 +169,8 @@ export class WorkerSupervisor {
     this.state = code === 0 || signal === 'SIGTERM' ? 'stopped' : 'crashed'
     this.lastExit = { code, signal, at: Date.now() }
     console.log(`[editor-backend] worker exited code=${code} signal=${signal}`)
-    const pending = this.#pending
-    this.#pending = []
+    const pending = [...this.#pending.values()]
+    this.#pending.clear()
     for (const p of pending) p.reject(new Error(`worker exited (code ${code}, signal ${signal})`))
   }
 }
