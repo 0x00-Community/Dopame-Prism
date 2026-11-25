@@ -1,6 +1,6 @@
 import { op, type EditOp } from '../ops.ts'
 import { store } from '../store.ts'
-import type { Rect } from '../types.ts'
+import type { LayerNode, Rect } from '../types.ts'
 import { guarded } from './internal.ts'
 import { buildStack, pickFiles } from './loadStack.ts'
 import { fit } from './view.ts'
@@ -32,6 +32,18 @@ export function seamGradient(below: Rect, above: Rect): { x0: number; y0: number
   return dy >= 0 ? { x0: x, y0: mid - half, x1: x, y1: mid + half } : { x0: x, y0: mid + half, x1: x, y1: mid - half }
 }
 
+export function panoramaSeamOps(layers: readonly LayerNode[]): EditOp[] {
+  const ops: EditOp[] = []
+  for (let i = 1; i < layers.length; i++) {
+    const g = seamGradient(layers[i - 1]!.bounds, layers[i]!.bounds)
+    if (!g) continue
+    const id = layers[i]!.id
+    ops.push(op('mask.add', id, { from: 'reveal_all' }))
+    ops.push(op('gradient.apply', id, { kind: 'linear', ...g, from: [0, 0, 0, 255], to: [255, 255, 255, 255], opacity: 1, dither: false, channel: 'mask' }))
+  }
+  return ops
+}
+
 export function photomerge(blend: boolean): Promise<void> {
   return guarded(async () => {
     const files = await pickFiles()
@@ -45,16 +57,8 @@ export function photomerge(blend: boolean): Promise<void> {
     await doc.commit('Reveal All', [op('canvas.reveal_all', '', {})])
     let seams = 0
     if (blend) {
-      const layers = doc.layers
-      const ops: EditOp[] = []
-      for (let i = 1; i < layers.length; i++) {
-        const g = seamGradient(layers[i - 1]!.bounds, layers[i]!.bounds)
-        if (!g) continue
-        const id = layers[i]!.id
-        ops.push(op('mask.add', id, { from: 'reveal_all' }))
-        ops.push(op('gradient.apply', id, { kind: 'linear', ...g, from: [0, 0, 0, 255], to: [255, 255, 255, 255], opacity: 1, dither: false, channel: 'mask' }))
-        seams += 1
-      }
+      const ops = panoramaSeamOps(doc.layers)
+      seams = ops.length / 2
       if (ops.length > 0) await doc.commit('Blend Images Together', ops)
     }
     fit(doc)
