@@ -128,28 +128,43 @@ Document &Kernel::document_for(const Json &payload) {
 }
 
 Document &Kernel::install_document(std::unique_ptr<Document> doc, const std::string &kind) {
-  Affected all;
-  for (const Layer &l : doc->state.layers) {
-    all.created.push_back(l.id);
-  }
-  Json record{{"kind", kind},
-              {"document_id", doc->id},
-              {"journal_id", journal_id(doc->revision)},
-              {"revision", doc->revision},
-              {"time_ms", now_ms()},
-              {"tile_size", kTileSize},
-              {"snapshot", snapshot_json(*doc)},
-              {"tiles", hash_tiles(changed_tiles(DocState{}, doc->state, all))}};
-  Json masks = mask_records(DocState{}, doc->state);
-  if (!masks.empty()) {
-    record["masks"] = std::move(masks);
-  }
-  record["profile"] = profile_record(doc->state);
-  persist(*doc, DocState{}, doc->state, all);
-  journal_.append(doc->id, dump_line(record));
+  journal_document(*doc, kind);
   Document &ref = *doc;
   docs_[doc->id] = std::move(doc);
   return ref;
+}
+
+void Kernel::journal_document(Document &doc, const std::string &kind) {
+  Affected all;
+  for (const Layer &l : doc.state.layers) {
+    all.created.push_back(l.id);
+  }
+  Json record{{"kind", kind},
+              {"document_id", doc.id},
+              {"journal_id", journal_id(doc.revision)},
+              {"revision", doc.revision},
+              {"time_ms", now_ms()},
+              {"tile_size", kTileSize},
+              {"snapshot", snapshot_json(doc)},
+              {"tiles", hash_tiles(changed_tiles(DocState{}, doc.state, all))}};
+  Json masks = mask_records(DocState{}, doc.state);
+  if (!masks.empty()) {
+    record["masks"] = std::move(masks);
+  }
+  record["profile"] = profile_record(doc.state);
+  persist(doc, DocState{}, doc.state, all);
+  journal_.append(doc.id, dump_line(record));
+}
+
+Reply Kernel::adopt(StagedOpen &staged) {
+  const std::string id = staged.doc->id;
+  docs_[id] = std::move(staged.doc);
+  return {std::move(staged.result), {}};
+}
+
+Reply Kernel::open_staged(StagedOpen staged) {
+  journal_document(*staged.doc, staged.kind);
+  return adopt(staged);
 }
 
 Reply Kernel::create_document(const Json &payload) {
@@ -205,6 +220,10 @@ Reply Kernel::duplicate_document(const Json &payload) {
 }
 
 Reply Kernel::open_png(const Json &payload, const std::vector<std::uint8_t> &binary) {
+  return open_staged(stage_open_png(payload, binary));
+}
+
+StagedOpen Kernel::stage_open_png(const Json &payload, const std::vector<std::uint8_t> &binary) {
   int w = 0;
   int h = 0;
   if (!png_dimensions(binary.data(), binary.size(), w, h)) {
@@ -213,8 +232,8 @@ Reply Kernel::open_png(const Json &payload, const std::vector<std::uint8_t> &bin
   return open_flat(payload, binary.data(), binary.size(), w, h, "open_png");
 }
 
-Reply Kernel::open_flat(const Json &payload, const std::uint8_t *data, std::size_t size, int w, int h,
-                        const char *kind) {
+StagedOpen Kernel::open_flat(const Json &payload, const std::uint8_t *data, std::size_t size, int w, int h,
+                             const char *kind) {
   check_canvas(w, h);
   auto doc = new_document(get_string_or(payload, "name", ""), w, h);
   Layer layer;
@@ -237,10 +256,9 @@ Reply Kernel::open_flat(const Json &payload, const std::uint8_t *data, std::size
   doc->state.layers.push_back(std::move(layer));
   Json report = adopt_profile(doc->state, embedded_icc(data, size), profile_policy(payload), pool_);
   import_xmp(doc->state, embedded_xmp(data, size));
-  Document &ref = install_document(std::move(doc), kind);
-  Json result = snapshot_json(ref);
+  Json result = snapshot_json(*doc);
   result["profile_report"] = std::move(report);
-  return {std::move(result), {}};
+  return StagedOpen{std::move(doc), std::move(result), kind};
 }
 
 Reply Kernel::snapshot(const Json &payload) { return {snapshot_json(document_for(payload)), {}}; }
@@ -254,7 +272,9 @@ std::unique_ptr<Document> Kernel::new_document(const std::string &name, int widt
   return doc;
 }
 
-Reply Kernel::open_asset(const Json &payload) {
+Reply Kernel::open_asset(const Json &payload) { return open_staged(stage_open_asset(payload)); }
+
+StagedOpen Kernel::stage_open_asset(const Json &payload) {
   const std::string asset_id = get_string(payload, "asset_id");
   MappedFile file = assets_.map(asset_id);
   if (psd_signature(file.data(), file.size())) {
@@ -282,11 +302,10 @@ Reply Kernel::open_asset(const Json &payload) {
       doc->state.palette_lut = palette_lut(doc->state.palette, pool_);
     }
     Json profile_report = adopt_profile(doc->state, psd.icc, policy, pool_);
-    Document &ref = install_document(std::move(doc), "open_asset");
-    Json result = snapshot_json(ref);
+    Json result = snapshot_json(*doc);
     result["import_report"] = std::move(report);
     result["profile_report"] = std::move(profile_report);
-    return {std::move(result), {}};
+    return StagedOpen{std::move(doc), std::move(result), "open_asset"};
   }
   int w = 0;
   int h = 0;

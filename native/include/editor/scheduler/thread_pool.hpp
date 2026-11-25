@@ -12,6 +12,8 @@
 
 namespace editor {
 
+class Interrupt;
+
 class ThreadPool {
 public:
   explicit ThreadPool(unsigned threads = 0);
@@ -22,9 +24,22 @@ public:
   unsigned threads() const { return static_cast<unsigned>(workers_.size()) + 1; }
   void parallel_for(std::size_t count, const std::function<void(std::size_t)> &fn);
 
+  class Redirect {
+  public:
+    explicit Redirect(ThreadPool *to) noexcept;
+    ~Redirect();
+    Redirect(const Redirect &) = delete;
+    Redirect &operator=(const Redirect &) = delete;
+
+  private:
+    ThreadPool *saved_;
+    bool saved_active_;
+  };
+
 private:
   struct Job {
     const std::function<void(std::size_t)> *fn = nullptr;
+    Interrupt *interrupt = nullptr;
     std::size_t count = 0;
     std::atomic<std::size_t> next{0};
     std::exception_ptr error;

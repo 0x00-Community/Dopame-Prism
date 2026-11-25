@@ -17,11 +17,39 @@
 
 namespace editor {
 
+class Interrupt;
 class ThreadPool;
 
 struct Reply {
   Json result;
   Blob binary;
+};
+
+struct StagedOpen {
+  std::unique_ptr<Document> doc;
+  Json result;
+  std::string kind;
+};
+
+struct CommitJob {
+  Document *doc = nullptr;
+  const Json *tx = nullptr;
+  TxHeader header;
+  MappedFile mapped;
+  std::vector<BinarySlice> binaries;
+  int channel = -1;
+  bool preview = false;
+  bool amend = false;
+  bool park = false;
+  std::string preview_tx;
+  std::vector<HistoryEntry> parked;
+  std::uint64_t next_layer_id = 0;
+  TxOutcome outcome;
+  Affected affected;
+  HistoryEntry entry;
+  std::uint64_t clock = 0;
+  std::uint64_t revision = 0;
+  std::vector<std::string> fresh;
 };
 
 class Kernel {
@@ -32,6 +60,10 @@ public:
   Reply duplicate_document(const Json &payload);
   Reply open_png(const Json &payload, const std::vector<std::uint8_t> &binary);
   Reply open_asset(const Json &payload);
+  StagedOpen stage_open_png(const Json &payload, const std::vector<std::uint8_t> &binary);
+  StagedOpen stage_open_asset(const Json &payload);
+  void journal_document(Document &doc, const std::string &kind);
+  Reply adopt(StagedOpen &staged);
   Reply asset_profile(const Json &payload);
   Reply snapshot(const Json &payload);
   Reply close_document(const Json &payload);
@@ -48,6 +80,9 @@ public:
   Reply channel_read(const Json &payload);
   Reply validate(const Json &payload, const std::vector<std::uint8_t> &binary);
   Reply commit(const Json &payload, const std::vector<std::uint8_t> &binary);
+  CommitJob begin_commit(const Json &payload, const std::vector<std::uint8_t> &binary);
+  void run_commit(CommitJob &job, Interrupt *interrupt);
+  Reply finish_commit(CommitJob &job);
   Reply undo(const Json &payload);
   Reply redo(const Json &payload);
   Reply drop_preview(const Json &payload);
@@ -86,8 +121,9 @@ private:
   std::vector<CompositeLayer> visible_layers(const Document &doc) const;
   std::vector<BinarySlice> binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary, MappedFile &mapped);
   std::unique_ptr<Document> new_document(const std::string &name, int width, int height);
-  Reply open_flat(const Json &payload, const std::uint8_t *data, std::size_t size, int width, int height,
-                  const char *kind);
+  StagedOpen open_flat(const Json &payload, const std::uint8_t *data, std::size_t size, int width, int height,
+                       const char *kind);
+  Reply open_staged(StagedOpen staged);
   void reserve_journal_ids();
 
   ThreadPool &pool_;

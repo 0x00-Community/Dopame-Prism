@@ -24,6 +24,8 @@ const char *status_name(StatusCode code) {
     return "DEADLINE_EXCEEDED";
   case StatusCode::InternalError:
     return "INTERNAL_ERROR";
+  case StatusCode::Cancelled:
+    return "CANCELLED";
   }
   return "INTERNAL_ERROR";
 }

@@ -10,6 +10,7 @@
 #include "editor/host/frame.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/raster_ops.hpp"
+#include "editor/scheduler/interrupt.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
@@ -47,7 +48,7 @@ void merge_rects(PixelRects &into, const PixelRects &from) {
   }
 }
 
-bool amends_top(const Document &doc, const Json &tx, const HistoryEntry &entry) {
+bool amends_top(const Document &doc, const Json &tx, const TxHeader &header) {
   auto it = tx.find("amend");
   if (doc.cursor == 0 || it == tx.end()) {
     return false;
@@ -56,7 +57,7 @@ bool amends_top(const Document &doc, const Json &tx, const HistoryEntry &entry) 
   if (it->is_string()) {
     return top.transaction_id == it->get_ref<const std::string &>();
   }
-  return it->is_boolean() && it->get<bool>() && top.label == entry.label && top.origin == entry.origin;
+  return it->is_boolean() && it->get<bool>() && top.label == header.label && top.origin == header.origin;
 }
 
 void clear_preview(Document &doc) {
@@ -140,7 +141,7 @@ Reply Kernel::validate(const Json &payload, const std::vector<std::uint8_t> &bin
   return {Json{{"warnings", outcome.warnings}}, {}};
 }
 
-Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binary) {
+CommitJob Kernel::begin_commit(const Json &payload, const std::vector<std::uint8_t> &binary) {
   Document &doc = document_for(payload);
   const Json &tx = require_object(payload, "transaction");
   TxHeader header = parse_transaction(tx, doc.id);
@@ -149,43 +150,70 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
     fail(StatusCode::RevisionConflict, "expected_revision " + std::to_string(header.expected_revision) +
                                            " but document is at " + std::to_string(doc.revision));
   }
-  const Json &ops = tx["operations"];
-  MappedFile mapped;
-  std::vector<BinarySlice> binaries = binaries_for(ops, binary, mapped);
-  TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_, parse_tx_channel(tx));
-  Affected affected = diff_states(doc.state, outcome.state, outcome.rects, outcome.mask_rects, outcome.touched);
-  std::uint64_t clock = assign_generations(outcome.state, affected, doc.generation_clock);
-  std::uint64_t revision = doc.revision + 1;
-  const Json record = step_record(doc, "commit", revision, header.transaction_id, outcome.state, affected, &tx);
-  HistoryEntry entry;
-  entry.transaction_id = header.transaction_id;
-  entry.label = header.label;
-  entry.origin = header.origin;
-  entry.revision = revision;
-  entry.after = outcome.state;
-  entry.pixel_rects = std::move(outcome.rects);
-  entry.mask_rects = std::move(outcome.mask_rects);
-  entry.touched = std::move(outcome.touched);
-  const bool preview = get_bool_or(tx, "preview", false);
-  const bool amend = amends_top(doc, tx, entry);
-  const bool park = preview && !(amend && doc.history[doc.cursor - 1].transaction_id == doc.preview_tx);
-  std::vector<HistoryEntry> parked;
-  if (park) {
-    parked.reserve(doc.history.size() - doc.cursor);
+  CommitJob job;
+  job.doc = &doc;
+  job.tx = &tx;
+  job.binaries = binaries_for(tx["operations"], binary, job.mapped);
+  job.channel = parse_tx_channel(tx);
+  job.preview = get_bool_or(tx, "preview", false);
+  job.amend = amends_top(doc, tx, header);
+  job.park = job.preview && !(job.amend && doc.history[doc.cursor - 1].transaction_id == doc.preview_tx);
+  job.next_layer_id = next_layer_id_;
+  if (job.park) {
+    job.parked.reserve(doc.history.size() - doc.cursor);
   }
-  std::string preview_tx = preview ? entry.transaction_id : std::string();
   doc.history.reserve(doc.cursor + 1);
-  persist(doc, doc.state, outcome.state, affected);
-  journal_.append(doc.id, dump_line(record));
+  if (job.preview) {
+    job.preview_tx = header.transaction_id;
+  }
+  job.header = std::move(header);
+  return job;
+}
 
+void Kernel::run_commit(CommitJob &job, Interrupt *interrupt) {
+  const Document &doc = *job.doc;
+  {
+    InterruptScope scope(interrupt);
+    job.outcome = apply_operations(doc, (*job.tx)["operations"], job.binaries, job.next_layer_id, pool_, job.channel);
+    Interrupt::check();
+  }
+  job.affected =
+      diff_states(doc.state, job.outcome.state, job.outcome.rects, job.outcome.mask_rects, job.outcome.touched);
+  job.clock = doc.generation_clock;
+  job.clock = assign_generations(job.outcome.state, job.affected, job.clock);
+  job.revision = doc.revision + 1;
+  job.entry.transaction_id = job.header.transaction_id;
+  job.entry.label = job.header.label;
+  job.entry.origin = job.header.origin;
+  job.entry.revision = job.revision;
+  job.entry.after = job.outcome.state;
+  job.entry.pixel_rects = std::move(job.outcome.rects);
+  job.entry.mask_rects = std::move(job.outcome.mask_rects);
+  job.entry.touched = std::move(job.outcome.touched);
+  const Json record =
+      step_record(doc, "commit", job.revision, job.header.transaction_id, job.outcome.state, job.affected, job.tx);
+  std::vector<PackBlob> blobs = collect_blobs(doc.state, job.outcome.state, job.affected, &doc.packed, job.fresh);
+  journal_.store(doc.id, blobs);
+  journal_.append(doc.id, dump_line(record));
+}
+
+Reply Kernel::finish_commit(CommitJob &job) {
+  Document &doc = *job.doc;
+  HistoryEntry &entry = job.entry;
+  try {
+    for (std::string &hex : job.fresh) {
+      doc.packed.insert(std::move(hex));
+    }
+  } catch (...) {
+  }
   static_assert(std::is_nothrow_move_assignable<DocState>::value, "commit must not throw after the journal append");
   static_assert(std::is_nothrow_move_constructible<HistoryEntry>::value,
                 "commit must not throw after the journal append");
-  if (park) {
+  if (job.park) {
     std::move(doc.history.begin() + static_cast<std::ptrdiff_t>(doc.cursor), doc.history.end(),
-              std::back_inserter(parked));
+              std::back_inserter(job.parked));
   }
-  if (amend) {
+  if (job.amend) {
     HistoryEntry &last = doc.history[doc.cursor - 1];
     merge_rects(entry.pixel_rects, last.pixel_rects);
     merge_rects(entry.mask_rects, last.mask_rects);
@@ -204,27 +232,34 @@ Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binar
     doc.history.erase(doc.history.begin(), doc.history.begin() + static_cast<std::ptrdiff_t>(trimmed));
     doc.cursor -= trimmed;
   }
-  doc.state = std::move(outcome.state);
-  doc.revision = revision;
-  doc.generation_clock = clock;
-  if (!preview) {
+  doc.state = std::move(job.outcome.state);
+  doc.revision = job.revision;
+  doc.generation_clock = job.clock;
+  next_layer_id_ = std::max(next_layer_id_, job.next_layer_id);
+  if (!job.preview) {
     clear_preview(doc);
   } else {
-    doc.preview_tx.swap(preview_tx);
-    if (park) {
-      doc.preview_redo.swap(parked);
+    doc.preview_tx.swap(job.preview_tx);
+    if (job.park) {
+      doc.preview_redo.swap(job.parked);
     }
   }
 
   checkpoint_quietly(doc);
-  Json receipt{{"transaction_id", header.transaction_id},
-               {"amended", amend},
+  Json receipt{{"transaction_id", job.header.transaction_id},
+               {"amended", job.amend},
                {"history_trimmed", trimmed},
-               {"revision", revision},
-               {"journal_id", journal_id(revision)},
-               {"affected", affected_json(affected)},
+               {"revision", job.revision},
+               {"journal_id", journal_id(job.revision)},
+               {"affected", affected_json(job.affected)},
                {"snapshot", snapshot_json(doc)}};
   return {std::move(receipt), {}};
+}
+
+Reply Kernel::commit(const Json &payload, const std::vector<std::uint8_t> &binary) {
+  CommitJob job = begin_commit(payload, binary);
+  run_commit(job, nullptr);
+  return finish_commit(job);
 }
 
 Reply Kernel::step_history(const Json &payload, bool forward) {

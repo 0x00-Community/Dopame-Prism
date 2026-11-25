@@ -1,10 +1,23 @@
 #include "editor/scheduler/thread_pool.hpp"
 
+#include "editor/base/status.hpp"
+#include "editor/scheduler/interrupt.hpp"
+
 namespace editor {
 
 namespace {
 
 thread_local bool tl_inside_pool = false;
+thread_local Interrupt *tl_interrupt = nullptr;
+thread_local bool tl_redirected = false;
+thread_local ThreadPool *tl_redirect = nullptr;
+
+void run_serial(std::size_t count, const std::function<void(std::size_t)> &fn) {
+  for (std::size_t i = 0; i < count; ++i) {
+    Interrupt::check();
+    fn(i);
+  }
+}
 
 class InsidePool {
 public:
@@ -17,6 +30,28 @@ private:
   bool saved_;
 };
 
+}
+
+Interrupt *Interrupt::current() noexcept { return tl_interrupt; }
+
+void Interrupt::check() {
+  if (tl_interrupt && tl_interrupt->requested()) {
+    fail(StatusCode::Cancelled, "the job was cancelled");
+  }
+}
+
+InterruptScope::InterruptScope(Interrupt *interrupt) noexcept : saved_(tl_interrupt) { tl_interrupt = interrupt; }
+
+InterruptScope::~InterruptScope() { tl_interrupt = saved_; }
+
+ThreadPool::Redirect::Redirect(ThreadPool *to) noexcept : saved_(tl_redirect), saved_active_(tl_redirected) {
+  tl_redirect = to;
+  tl_redirected = true;
+}
+
+ThreadPool::Redirect::~Redirect() {
+  tl_redirect = saved_;
+  tl_redirected = saved_active_;
 }
 
 ThreadPool::ThreadPool(unsigned threads) {
@@ -57,6 +92,7 @@ void ThreadPool::run_items(Job &job) {
       return;
     }
     try {
+      Interrupt::check();
       (*job.fn)(i);
     } catch (...) {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -83,7 +119,10 @@ void ThreadPool::worker_loop() {
       job = job_;
       ++busy_;
     }
-    run_items(*job);
+    {
+      InterruptScope scope(job->interrupt);
+      run_items(*job);
+    }
     {
       std::lock_guard<std::mutex> lock(mutex_);
       if (--busy_ == 0) {
@@ -97,15 +136,22 @@ void ThreadPool::parallel_for(std::size_t count, const std::function<void(std::s
   if (count == 0) {
     return;
   }
-  if (count == 1 || workers_.empty() || tl_inside_pool) {
-    for (std::size_t i = 0; i < count; ++i) {
-      fn(i);
+  if (tl_redirected && tl_redirect != this && !tl_inside_pool) {
+    if (tl_redirect) {
+      tl_redirect->parallel_for(count, fn);
+    } else {
+      run_serial(count, fn);
     }
+    return;
+  }
+  if (count == 1 || workers_.empty() || tl_inside_pool) {
+    run_serial(count, fn);
     return;
   }
   std::lock_guard<std::mutex> call_lock(call_mutex_);
   Job job;
   job.fn = &fn;
+  job.interrupt = tl_interrupt;
   job.count = count;
   {
     std::lock_guard<std::mutex> lock(mutex_);
