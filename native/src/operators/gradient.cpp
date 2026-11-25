@@ -213,7 +213,7 @@ void blend_row(const GradientJob &job, std::uint8_t *__restrict px, std::uint8_t
       float rgb[3] = {pr[i], pg[i], pb[i]};
       const float src[3] = {gr[i], gg[i], gb[i]};
       float a = pa[i];
-      composite_pixel(job.blend, rgb, a, src, s[i]);
+      composite_pixel(job.blend, rgb, a, src, s[i], 1.0f, x0 + i, y);
       pr[i] = rgb[0];
       pg[i] = rgb[1];
       pb[i] = rgb[2];

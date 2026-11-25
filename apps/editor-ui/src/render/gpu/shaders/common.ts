@@ -1,6 +1,20 @@
 import { ADJUST_CONSTS } from '../layout.ts'
 
 export const BLEND = `
+const BLEND_EDGE: f32 = 1e-4;
+
+fn dodge1(cb: f32, cs: f32) -> f32 {
+  if (cb <= BLEND_EDGE) { return 0.0; }
+  if (cs >= 1.0) { return 1.0; }
+  return min(1.0, cb / (1.0 - cs));
+}
+
+fn burn1(cb: f32, cs: f32) -> f32 {
+  if (cb >= 1.0 - BLEND_EDGE) { return 1.0; }
+  if (cs <= 0.0) { return 0.0; }
+  return 1.0 - min(1.0, (1.0 - cb) / cs);
+}
+
 fn softD(cb: f32) -> f32 {
   if (cb <= 0.25) { return ((16.0 * cb - 12.0) * cb + 4.0) * cb; }
   return sqrt(cb);
@@ -17,16 +31,8 @@ fn blend1(mode: u32, cb: f32, cs: f32) -> f32 {
     }
     case 4u: { return min(cb, cs); }
     case 5u: { return max(cb, cs); }
-    case 6u: {
-      if (cb == 0.0) { return 0.0; }
-      if (cs >= 1.0) { return 1.0; }
-      return min(1.0, cb / (1.0 - cs));
-    }
-    case 7u: {
-      if (cb >= 1.0) { return 1.0; }
-      if (cs <= 0.0) { return 0.0; }
-      return 1.0 - min(1.0, (1.0 - cb) / cs);
-    }
+    case 6u: { return dodge1(cb, cs); }
+    case 7u: { return burn1(cb, cs); }
     case 8u: {
       if (cs <= 0.5) { return cb * 2.0 * cs; }
       let t = 2.0 * cs - 1.0;
@@ -39,23 +45,139 @@ fn blend1(mode: u32, cb: f32, cs: f32) -> f32 {
     case 10u: { return abs(cb - cs); }
     case 11u: { return cb + cs - 2.0 * cb * cs; }
     case 12u: { return min(1.0, cb + cs); }
+    case 14u: { return max(0.0, cb + cs - 1.0); }
+    case 17u: {
+      if (cs <= 0.5) {
+        if (cs <= 0.0) { return 0.0; }
+        return 1.0 - min(1.0, (1.0 - cb) / (2.0 * cs));
+      }
+      if (cs >= 1.0) { return 1.0; }
+      return min(1.0, cb / (2.0 * (1.0 - cs)));
+    }
+    case 18u: { return clamp(cb + 2.0 * cs - 1.0, 0.0, 1.0); }
+    case 19u: {
+      if (cs <= 0.5) { return min(cb, 2.0 * cs); }
+      return max(cb, 2.0 * cs - 1.0);
+    }
+    case 20u: {
+      if (cb <= BLEND_EDGE) { return 0.0; }
+      if (cb >= 1.0 - BLEND_EDGE) { return 1.0; }
+      return select(0.0, 1.0, cb + cs >= 1.0 - 1e-5);
+    }
+    case 21u: { return max(0.0, cb - cs); }
+    case 22u: {
+      if (cs <= 0.0) { return select(1.0, 0.0, cb <= 0.0); }
+      return min(1.0, cb / cs);
+    }
     default: { return cs; }
   }
 }
 
-fn blend3(mode: u32, cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
-  return vec3<f32>(blend1(mode, cb.r, cs.r), blend1(mode, cb.g, cs.g), blend1(mode, cb.b, cs.b));
+fn lumOf(c: vec3<f32>) -> f32 {
+  return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
 }
 
-fn over(acc: vec4<f32>, src: vec4<f32>, opacity: f32, mode: u32) -> vec4<f32> {
-  let as_ = src.a * opacity;
-  if (as_ <= 0.0) { return acc; }
+fn clipColor(c0: vec3<f32>) -> vec3<f32> {
+  var c = c0;
+  let l = lumOf(c0);
+  let n = min(c0.r, min(c0.g, c0.b));
+  let x = max(c0.r, max(c0.g, c0.b));
+  if (n < 0.0) {
+    let d = l - n;
+    if (l > 0.0 && d > 0.0) { c = vec3<f32>(l) + (c - vec3<f32>(l)) * l / d; } else { c = vec3<f32>(l); }
+  }
+  if (x > 1.0) {
+    let d = x - l;
+    if (l < 1.0 && d > 0.0) { c = vec3<f32>(l) + (c - vec3<f32>(l)) * (1.0 - l) / d; } else { c = vec3<f32>(l); }
+  }
+  return c;
+}
+
+fn setLum(c: vec3<f32>, l: f32) -> vec3<f32> {
+  return clipColor(c + vec3<f32>(l - lumOf(c)));
+}
+
+fn satOf(c: vec3<f32>) -> f32 {
+  return max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+}
+
+fn setSat(c: vec3<f32>, s: f32) -> vec3<f32> {
+  let hi = max(c.r, max(c.g, c.b));
+  let lo = min(c.r, min(c.g, c.b));
+  if (hi > lo) { return (c - vec3<f32>(lo)) * s / (hi - lo); }
+  return vec3<f32>(0.0);
+}
+
+fn blend3(mode: u32, cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
+  switch mode {
+    case 15u: { return select(cb, cs, lumOf(cs - cb) < -1e-5); }
+    case 16u: { return select(cb, cs, lumOf(cs - cb) > 1e-5); }
+    case 23u: { return setLum(setSat(cs, satOf(cb)), lumOf(cb)); }
+    case 24u: { return setLum(setSat(cb, satOf(cs)), lumOf(cb)); }
+    case 25u: { return setLum(cs, lumOf(cb)); }
+    case 26u: { return setLum(cb, lumOf(cs)); }
+    default: { return vec3<f32>(blend1(mode, cb.r, cs.r), blend1(mode, cb.g, cs.g), blend1(mode, cb.b, cs.b)); }
+  }
+}
+
+fn fillSpecial(mode: u32) -> bool {
+  return mode == 6u || mode == 7u || mode == 10u || mode == 12u || mode == 14u || mode == 17u || mode == 18u || mode == 20u;
+}
+
+fn fillNeutral(mode: u32) -> f32 {
+  if (mode == 7u || mode == 14u) { return 1.0; }
+  if (mode == 17u || mode == 18u) { return 0.5; }
+  return 0.0;
+}
+
+fn blendFill1(mode: u32, cb: f32, cs: f32, fill: f32) -> f32 {
+  if (mode == 20u) { return clamp((cb - fill * (1.0 - cs)) / (1.0 - fill), 0.0, 1.0); }
+  let n = fillNeutral(mode);
+  return blend1(mode, cb, n + (cs - n) * fill);
+}
+
+fn overFill(acc: vec4<f32>, src: vec4<f32>, opacity: f32, fill: f32, mode: u32) -> vec4<f32> {
   let ab = acc.a;
   let cb = acc.rgb;
+  if (fill < 1.0 && fillSpecial(mode)) {
+    let o = src.a * opacity;
+    if (o <= 0.0) { return acc; }
+    let alone = o * fill;
+    let ao = ab + (1.0 - ab) * alone;
+    if (ao <= 0.0) { return vec4<f32>(0.0); }
+    let b = vec3<f32>(blendFill1(mode, cb.r, src.r, fill), blendFill1(mode, cb.g, src.g, fill), blendFill1(mode, cb.b, src.b, fill));
+    return vec4<f32>((ab * (1.0 - o) * cb + ab * o * b + (1.0 - ab) * alone * src.rgb) / ao, ao);
+  }
+  let as_ = src.a * opacity * fill;
+  if (as_ <= 0.0) { return acc; }
   let csp = (1.0 - ab) * src.rgb + ab * blend3(mode, cb, src.rgb);
   let ao = as_ + ab * (1.0 - as_);
   if (ao <= 0.0) { return vec4<f32>(0.0); }
   return vec4<f32>((as_ * csp + ab * cb * (1.0 - as_)) / ao, ao);
+}
+
+fn over(acc: vec4<f32>, src: vec4<f32>, opacity: f32, mode: u32) -> vec4<f32> {
+  return overFill(acc, src, opacity, 1.0, mode);
+}
+
+fn coordHash(p: vec2<i32>) -> u32 {
+  var h = (bitcast<u32>(p.x) * 0x8da6b343u) ^ (bitcast<u32>(p.y) * 0xd8163841u);
+  h = h ^ (h >> 13u);
+  h = h * 0x5bd1e995u;
+  h = h ^ (h >> 15u);
+  return h;
+}
+
+fn dissolveNoise(p: vec2<i32>) -> f32 {
+  return (f32(coordHash(p) & 0xffffu) + 0.5) / 65536.0;
+}
+
+fn overAt(acc: vec4<f32>, src: vec4<f32>, opacity: f32, fill: f32, mode: u32, p: vec2<i32>) -> vec4<f32> {
+  if (mode == 13u) {
+    if (dissolveNoise(p) >= src.a * opacity * fill) { return acc; }
+    return over(acc, vec4<f32>(src.rgb, 1.0), 1.0, 0u);
+  }
+  return overFill(acc, src, opacity, fill, mode);
 }
 
 fn toneStroke(dst: vec4<f32>, s: f32, tool: u32, range: u32) -> vec4<f32> {
@@ -98,7 +220,7 @@ fn applyStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>) -> vec4<f32>
   return vec4<f32>((color * s + dst.rgb * dst.a * (1.0 - s)) / a, a);
 }
 
-fn paintStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>, mode: u32) -> vec4<f32> {
+fn paintStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>, mode: u32, p: vec2<i32>) -> vec4<f32> {
   if (mode == 0u || tool != 1u) { return applyStroke(dst, s, tool, color); }
   if (s <= 0.0) { return dst; }
   if (mode == 101u) { return vec4<f32>(dst.rgb, dst.a * (1.0 - s)); }
@@ -107,7 +229,7 @@ fn paintStroke(dst: vec4<f32>, s: f32, tool: u32, color: vec3<f32>, mode: u32) -
     if (a <= 0.0) { return vec4<f32>(0.0); }
     return vec4<f32>((dst.rgb * dst.a + color * s * (1.0 - dst.a)) / a, a);
   }
-  return over(dst, vec4<f32>(color, 1.0), s, mode);
+  return overAt(dst, vec4<f32>(color, 1.0), s, 1.0, mode, p);
 }
 `
 

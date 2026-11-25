@@ -46,7 +46,11 @@ constexpr BlendKey kBlendKeys[] = {
     {"over", BlendMode::Overlay},    {"dark", BlendMode::Darken},     {"lite", BlendMode::Lighten},
     {"div ", BlendMode::ColorDodge}, {"idiv", BlendMode::ColorBurn},  {"hLit", BlendMode::HardLight},
     {"sLit", BlendMode::SoftLight},  {"diff", BlendMode::Difference}, {"smud", BlendMode::Exclusion},
-    {"lddg", BlendMode::LinearDodge}};
+    {"lddg", BlendMode::LinearDodge}, {"diss", BlendMode::Dissolve},  {"lbrn", BlendMode::LinearBurn},
+    {"dkCl", BlendMode::DarkerColor}, {"lgCl", BlendMode::LighterColor}, {"vLit", BlendMode::VividLight},
+    {"lLit", BlendMode::LinearLight}, {"pLit", BlendMode::PinLight},  {"hMix", BlendMode::HardMix},
+    {"fsub", BlendMode::Subtract},    {"fdiv", BlendMode::Divide},    {"hue ", BlendMode::Hue},
+    {"sat ", BlendMode::Saturation},  {"colr", BlendMode::Color},     {"lum ", BlendMode::Luminosity}};
 
 bool blend_from_key(const std::string &key, BlendMode &mode) {
   for (const BlendKey &b : kBlendKeys) {

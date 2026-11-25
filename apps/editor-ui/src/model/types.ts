@@ -17,21 +17,49 @@ export type BlendMode =
   | 'difference'
   | 'exclusion'
   | 'linear-dodge'
+  | 'dissolve'
+  | 'linear-burn'
+  | 'darker-color'
+  | 'lighter-color'
+  | 'vivid-light'
+  | 'linear-light'
+  | 'pin-light'
+  | 'hard-mix'
+  | 'subtract'
+  | 'divide'
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity'
 
 export const BLEND_MODES: readonly { readonly id: BlendMode; readonly label: string; readonly group: number }[] = [
   { id: 'normal', label: 'Normal', group: 0 },
+  { id: 'dissolve', label: 'Dissolve', group: 0 },
   { id: 'darken', label: 'Darken', group: 1 },
   { id: 'multiply', label: 'Multiply', group: 1 },
   { id: 'color-burn', label: 'Color Burn', group: 1 },
+  { id: 'linear-burn', label: 'Linear Burn', group: 1 },
+  { id: 'darker-color', label: 'Darker Color', group: 1 },
   { id: 'lighten', label: 'Lighten', group: 2 },
   { id: 'screen', label: 'Screen', group: 2 },
   { id: 'color-dodge', label: 'Color Dodge', group: 2 },
   { id: 'linear-dodge', label: 'Linear Dodge (Add)', group: 2 },
+  { id: 'lighter-color', label: 'Lighter Color', group: 2 },
   { id: 'overlay', label: 'Overlay', group: 3 },
   { id: 'soft-light', label: 'Soft Light', group: 3 },
   { id: 'hard-light', label: 'Hard Light', group: 3 },
+  { id: 'vivid-light', label: 'Vivid Light', group: 3 },
+  { id: 'linear-light', label: 'Linear Light', group: 3 },
+  { id: 'pin-light', label: 'Pin Light', group: 3 },
+  { id: 'hard-mix', label: 'Hard Mix', group: 3 },
   { id: 'difference', label: 'Difference', group: 4 },
   { id: 'exclusion', label: 'Exclusion', group: 4 },
+  { id: 'subtract', label: 'Subtract', group: 4 },
+  { id: 'divide', label: 'Divide', group: 4 },
+  { id: 'hue', label: 'Hue', group: 5 },
+  { id: 'saturation', label: 'Saturation', group: 5 },
+  { id: 'color', label: 'Color', group: 5 },
+  { id: 'luminosity', label: 'Luminosity', group: 5 },
 ]
 
 export const BLEND_INDEX: Readonly<Record<BlendMode, number>> = {
@@ -48,7 +76,23 @@ export const BLEND_INDEX: Readonly<Record<BlendMode, number>> = {
   difference: 10,
   exclusion: 11,
   'linear-dodge': 12,
+  dissolve: 13,
+  'linear-burn': 14,
+  'darker-color': 15,
+  'lighter-color': 16,
+  'vivid-light': 17,
+  'linear-light': 18,
+  'pin-light': 19,
+  'hard-mix': 20,
+  subtract: 21,
+  divide: 22,
+  hue: 23,
+  saturation: 24,
+  color: 25,
+  luminosity: 26,
 }
+
+export const FILL_SPECIAL: ReadonlySet<BlendMode> = new Set<BlendMode>(['color-burn', 'linear-burn', 'color-dodge', 'linear-dodge', 'vivid-light', 'linear-light', 'hard-mix', 'difference'])
 
 export interface Rect {
   x: number

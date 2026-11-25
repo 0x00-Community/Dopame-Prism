@@ -63,6 +63,16 @@ describe('displayProgram', () => {
     assert.equal(programDepth(program), 0)
   })
 
+  test('the special eight keep fill apart from opacity; other modes fold it in', () => {
+    const program = displayProgram([node('bg'), node('a', { opacity: 0.8, fill: 0.5, blend_mode: 'linear-dodge' }), node('b', { opacity: 0.8, fill: 0.5, blend_mode: 'hue' })])
+    assert.equal(program[1]!.opacity, 0.8)
+    assert.equal(program[1]!.fill, 0.5)
+    assert.equal(program[1]!.mode, BLEND_INDEX['linear-dodge'])
+    assert.ok(Math.abs(program[2]!.opacity - 0.4) < 1e-12)
+    assert.equal(program[2]!.fill, undefined)
+    assert.equal(program[2]!.mode, BLEND_INDEX.hue)
+  })
+
   test('a group brackets its contents with begin and end; pass-through is not isolated', () => {
     const program = displayProgram([node('bg'), node('a', { parent_id: 'G' }), group('G', { opacity: 0.8 })])
     assert.deepEqual(program.map((m) => [m.id, m.op ?? 'layer']), [['bg', 'layer'], ['G#begin', 'begin'], ['a', 'layer'], ['G', 'end']])

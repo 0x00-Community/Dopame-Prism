@@ -24,7 +24,7 @@ bool painted_normally(const StrokeParams &params) {
   return params.blend == BlendMode::Normal && !params.behind && !params.clear;
 }
 
-void paint_pixel(std::uint8_t *px, float s, const float *color, const StrokeParams &params) {
+void paint_pixel(std::uint8_t *px, float s, const float *color, const StrokeParams &params, int x, int y) {
   const float ab = unorm8(px[3]);
   if (params.clear) {
     px[3] = quantize8(ab * (1.0f - s));
@@ -41,7 +41,7 @@ void paint_pixel(std::uint8_t *px, float s, const float *color, const StrokePara
   }
   float rgb[3] = {unorm8(px[0]), unorm8(px[1]), unorm8(px[2])};
   float a = ab;
-  composite_pixel(params.blend, rgb, a, color, s);
+  composite_pixel(params.blend, rgb, a, color, s, 1.0f, x, y);
   px[0] = quantize8(rgb[0]);
   px[1] = quantize8(rgb[1]);
   px[2] = quantize8(rgb[2]);
@@ -49,12 +49,12 @@ void paint_pixel(std::uint8_t *px, float s, const float *color, const StrokePara
 }
 
 void blend_brush_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity,
-                     const float *color, const StrokeParams &params) {
+                     const float *color, const StrokeParams &params, int x0, int y) {
   if (!painted_normally(params)) {
     for (int i = 0; i < n; ++i, px += 4) {
       const float s = (1.0f - p[i]) * opacity * (k ? unorm8(k[i]) : 1.0f);
       if (s != 0.0f) {
-        paint_pixel(px, s, color, params);
+        paint_pixel(px, s, color, params, x0 + i, y);
       }
     }
     return;
@@ -80,12 +80,12 @@ void blend_brush_row(std::uint8_t *px, const float *p, const std::uint8_t *k, in
 }
 
 void blend_tip_color_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity,
-                         const float *colors, const StrokeParams &params) {
+                         const float *colors, const StrokeParams &params, int x0, int y) {
   if (!painted_normally(params)) {
     for (int i = 0; i < n; ++i, px += 4) {
       const float s = (1.0f - p[i]) * opacity * (k ? unorm8(k[i]) : 1.0f);
       if (s != 0.0f) {
-        paint_pixel(px, s, colors + static_cast<std::size_t>(i) * 3, params);
+        paint_pixel(px, s, colors + static_cast<std::size_t>(i) * 3, params, x0 + i, y);
       }
     }
     return;
@@ -459,9 +459,10 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
       blend_clone_row(px, row, k, cover.w, params.opacity, src.data());
     } else if (tinted) {
       blend_tip_color_row(px, row, k, cover.w, params.opacity,
-                          colors.data() + (static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox)) * 3, params);
+                          colors.data() + (static_cast<std::size_t>(y - oy) * kTileSize + (cover.x - ox)) * 3, params,
+                          cover.x, y);
     } else {
-      blend_brush_row(px, row, k, cover.w, params.opacity, job.color, params);
+      blend_brush_row(px, row, k, cover.w, params.opacity, job.color, params, cover.x, y);
     }
   }
   raster.finish(tx, ty);

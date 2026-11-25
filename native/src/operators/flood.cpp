@@ -69,17 +69,21 @@ public:
     std::memcpy(&color_, color.data(), 4);
   }
 
-  void apply_masked(std::uint8_t *d, std::uint8_t m) {
+  void apply_masked(std::uint8_t *d, std::uint8_t m, int x, int y) {
     if (m == 255) {
-      apply(d);
+      apply(d, x, y);
       return;
     }
-    put(d, as_ * unorm8(m));
+    put(d, as_ * unorm8(m), x, y);
   }
 
-  void apply(std::uint8_t *d) {
+  void apply(std::uint8_t *d, int x, int y) {
     if (opaque_) {
       std::memcpy(d, &color_, 4);
+      return;
+    }
+    if (blend_ == BlendMode::Dissolve) {
+      put(d, as_, x, y);
       return;
     }
     std::uint32_t in;
@@ -88,20 +92,20 @@ public:
       std::memcpy(d, &last_out_, 4);
       return;
     }
-    put(d, as_);
+    put(d, as_, x, y);
     std::memcpy(&last_out_, d, 4);
     last_in_ = in;
     valid_ = true;
   }
 
-  void put(std::uint8_t *d, float as) {
+  void put(std::uint8_t *d, float as, int x, int y) {
     if (blend_ == BlendMode::Normal) {
       over_pixel(d, src_, as);
       return;
     }
     float rgb[3] = {unorm8(d[0]), unorm8(d[1]), unorm8(d[2])};
     float a = unorm8(d[3]);
-    composite_pixel(blend_, rgb, a, src_, as);
+    composite_pixel(blend_, rgb, a, src_, as, 1.0f, x, y);
     d[0] = quantize8(rgb[0]);
     d[1] = quantize8(rgb[1]);
     d[2] = quantize8(rgb[2]);
@@ -405,7 +409,7 @@ IRect masked_fill(const FloodTile &t, Tile &tile, const MaskTile &mask, int tx, 
       if (m[x] == 0 || (s && s[x] != kFilled)) {
         continue;
       }
-      over.apply_masked(prow + static_cast<std::size_t>(x) * 4, m[x]);
+      over.apply_masked(prow + static_cast<std::size_t>(x) * 4, m[x], ox + x, oy + y);
       if (first < 0) {
         first = x;
       }
@@ -437,7 +441,7 @@ bool masked_hits(const FloodTile &t, const MaskTile &mask, int tx, int ty) {
 }
 
 IRect apply_fill(Flood &f, Raster &raster, const Rgba8 &color, const Mask *mask, ThreadPool &pool, BlendMode blend) {
-  const bool opaque = color[3] == 255;
+  const bool opaque = color[3] == 255 && blend == BlendMode::Normal;
   std::vector<FillJob> jobs;
   std::vector<Group> groups;
   std::map<std::tuple<const Tile *, int, int>, int> group_of;
@@ -465,7 +469,7 @@ IRect apply_fill(Flood &f, Raster &raster, const Rgba8 &color, const Mask *mask,
     }
     IRect trect = raster.tile_rect(tx, ty);
     FillJob job{i, -1, nullptr};
-    if (t.sub == trect) {
+    if (t.sub == trect && blend != BlendMode::Dissolve) {
       const TilePtr &src = raster.tile_ptr(tx, ty);
       auto key = std::make_tuple(src.get(), trect.w, trect.h);
       auto it = group_of.find(key);
@@ -485,7 +489,7 @@ IRect apply_fill(Flood &f, Raster &raster, const Rgba8 &color, const Mask *mask,
       std::uint8_t *d =
           tile->px + static_cast<std::size_t>(y) * kTileStride + static_cast<std::size_t>(group.local.x) * 4;
       for (int x = 0; x < group.local.w; ++x, d += 4) {
-        over.apply(d);
+        over.apply(d, x, y);
       }
     }
     if (!update_tile_bounds(*tile)) {
@@ -521,7 +525,7 @@ IRect apply_fill(Flood &f, Raster &raster, const Rgba8 &color, const Mask *mask,
         std::uint8_t *d =
             tile.px + static_cast<std::size_t>(y - oy) * kTileStride + static_cast<std::size_t>(t.sub.x - ox) * 4;
         for (int x = 0; x < t.sub.w; ++x, d += 4) {
-          over.apply(d);
+          over.apply(d, t.sub.x + x, y);
         }
       }
       boxes[k] = t.sub;
@@ -550,7 +554,7 @@ IRect apply_fill(Flood &f, Raster &raster, const Rgba8 &color, const Mask *mask,
         } else {
           for (int x = first; x <= last; ++x) {
             if (mrow[x] == kFilled) {
-              over.apply(prow + static_cast<std::size_t>(x) * 4);
+              over.apply(prow + static_cast<std::size_t>(x) * 4, ox + x, oy + y);
             }
           }
         }

@@ -82,6 +82,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = strokeIndex(stroke - 1u, p) * 3u;
     color = vec3<f32>(tipColor[i], tipColor[i + 1u], tipColor[i + 2u]);
   }
-  textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), paintStroke(src, s, B.tool, color, B.strokeMode));
+  textureStore(dst, cellXY(page - 1u, p), sheetOf(page - 1u), paintStroke(src, s, B.tool, color, B.strokeMode, p));
 }
 `

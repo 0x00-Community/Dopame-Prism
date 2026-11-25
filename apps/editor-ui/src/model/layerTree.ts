@@ -1,7 +1,7 @@
 import { adjustmentOf } from './adjustments.ts'
 import type { LayerDisplayMeta } from './display.ts'
 import { GRADIENT_TABLE, sampleGradient } from './gradient.ts'
-import { BLEND_INDEX, type Adjustment, type GradientStops, type LayerLocks, type LayerNode, type LayerStyleSpec, type LockName, type Rect } from './types.ts'
+import { BLEND_INDEX, FILL_SPECIAL, type Adjustment, type GradientStops, type LayerLocks, type LayerNode, type LayerStyleSpec, type LockName, type Rect } from './types.ts'
 
 export const isGroup = (n: LayerNode): boolean => n.kind === 'group'
 export const isAdjustment = (n: LayerNode): boolean => n.kind === 'adjustment'
@@ -242,6 +242,12 @@ export function planDrop(nodes: readonly LayerNode[], dragId: string, target: Tr
   return plan.parent === drag.parent_id && plan.index === was ? null : plan
 }
 
+function fillOf(n: LayerNode, layerOpacity: number, isBase: boolean): { opacity: number; fill?: number } {
+  const fill = n.fill ?? 1
+  if (isBase || fill >= 1 || n.blend_mode === 'pass-through' || !FILL_SPECIAL.has(n.blend_mode)) return { opacity: layerOpacity * fill }
+  return { opacity: layerOpacity, fill }
+}
+
 export function displayProgram(nodes: readonly LayerNode[], adjusting?: ReadonlyMap<string, Adjustment>): LayerDisplayMeta[] {
   const index = lookup(nodes)
   const inside = (i: number, group: string): boolean => {
@@ -340,7 +346,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
     out.push({
       id: n.id,
       visible: n.visible,
-      opacity: layerOpacity * (n.fill ?? 1),
+      ...fillOf(n, layerOpacity, isBase),
       mode: isBase ? 0 : mode(n),
       mask: maskFlag(n),
       maskValue: n.display_mask?.default ?? 255,

@@ -163,7 +163,7 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 **Open.** `document.open` sniffs `8BPS`. It reads PSD (version 1) and PSB (version 2) in RGB or Grayscale at 8 or 16 bits per channel, with raw, RLE, ZIP and ZIP-with-prediction channels. Other modes or depths are refused with `INVALID_ARGUMENT` and a message that names them, as is a damaged or truncated file. Layer records become layers in the same order (the first record is the bottom layer):
 - name (`luni` when present, otherwise the Pascal name read as MacRoman), position, pixels (cropped to the canvas), visibility;
 - opacity = `opacity / 255` and fill = `fill / 255` (the `iOpa` block; 255 without one);
-- blend mode (the 13 modes of §6; any other key becomes `normal`);
+- blend mode, one of the 27 §6 modes by its 4-character key: `norm` normal, `diss` dissolve, `dark` darken, `mul ` multiply, `idiv` color-burn, `lbrn` linear-burn, `dkCl` darker-color, `lite` lighten, `scrn` screen, `div ` color-dodge, `lddg` linear-dodge, `lgCl` lighter-color, `over` overlay, `sLit` soft-light, `hLit` hard-light, `vLit` vivid-light, `lLit` linear-light, `pLit` pin-light, `hMix` hard-mix, `diff` difference, `smud` exclusion, `fsub` subtract, `fdiv` divide, `hue ` hue, `sat ` saturation, `colr` color, `lum ` luminosity (any other key becomes `normal`, reported). Layer-effect descriptors use the `BlnM` enumerations `Nrml`, `Dslv`, `Drkn`, `Mltp`, `CBrn`, `linearBurn`, `darkerColor`, `Lghn`, `Scrn`, `CDdg`, `linearDodge`, `lighterColor`, `Ovrl`, `SftL`, `HrdL`, `vividLight`, `linearLight`, `pinLight`, `hardMix`, `Dfrn`, `Xclu`, `blendSubtraction`, `blendDivide`, `H   `, `Strt`, `Clr `, `Lmns`;
 - user layer mask (channel −2: rect, default colour, disabled flag).
 
 **Alpha channels and paths** (image resources): the composite's channels after the colour ones are named by resource 1045 (Unicode, NUL-terminated) or 1006 (Pascal, MacRoman); Photoshop names the merged transparency "Transparency" and resource 1053 gives it identifier 0. Those channels other than the transparency become alpha channels (§5.15) with their names; the rest of the composite is read as before. Path resources 2000–2997 become paths (§5.16) with the resource's name: 26-byte path records, subpath length records (0 closed, 3 open) followed by their knots (1/2, 4/5), each point (y, x) in 8.24 fixed point relative to the canvas.
@@ -353,7 +353,7 @@ The page generates the dab centres (document pixels, float) from pointer input a
 
 **Gradient and bucket modes** (optional `"blend"` on `gradient.apply` and `fill.flood`, a layer blend-mode name; `"dither": true` on `gradient.apply`): the gradient / fill colour is composited onto the layer with that mode through the same `composite_pixel` as layer blending (masks and channels ignore it). Dither adds a per-pixel, per-channel offset in ±½ of an 8-bit step before quantising (the brush noise hash), which breaks up banding; 16-bit layers are not dithered. Defaults keep the old output bit for bit.
 
-**Painting mode** (optional `"blend"` on a brush / pencil stroke; Photoshop's brush Mode): any layer blend-mode name (`multiply`, `screen`, …, the same set as `layer.blend`) composites the stroke colour onto the layer with that mode at the stroke's coverage; `"behind"` paints only into transparency (the existing pixels stay on top); `"clear"` removes alpha like the eraser. Absent or `normal` is the old path, bit for bit. The GPU uses the same `over()` as layer compositing (`paintStroke` in `common.ts`, codes 0–12, 100 behind, 101 clear).
+**Painting mode** (optional `"blend"` on a brush / pencil stroke; Photoshop's brush Mode): any layer blend-mode name (`multiply`, `screen`, …, the same set as `layer.blend`) composites the stroke colour onto the layer with that mode at the stroke's coverage; `"behind"` paints only into transparency (the existing pixels stay on top); `"clear"` removes alpha like the eraser. Absent or `normal` is the old path, bit for bit. `dissolve` shows a pixel at full strength where `noise(x, y) <` the stroke coverage (§6), in layer coordinates. The GPU uses the same `overAt()` as layer compositing (`paintStroke` in `common.ts`, codes 0–26 as in `capabilities.list`, 100 behind, 101 clear).
 
 **Mixer brush load** (optional `"load"` 0..1 on a Smudge stroke; Photoshop's Mixer Brush): dab `i` uses flow `flow · exp(−(1 − load) · i / 80)`, so with a small load the paint runs out along the stroke. The Mixer Brush itself is a Smudge stroke from the page: `finger` loads the foreground colour (Load After Stroke), `opacity` (the smudge strength) is `1 − wet · mix` adjusted for spacing like Smudge, and `flow` is the mixer's flow. The GPU smudge pass counts dabs over the whole stroke the same way (skipped empty dabs count, re-queued dabs do not).
 
@@ -874,7 +874,40 @@ ao  = as + ab (1 - as)
 Co  = ao > 0 ? (as Cs' + ab Cb (1 - as)) / ao : 0
 ```
 
-`B` for the supported modes: `normal` (Cs), `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion` (W3C definitions), and `linear-dodge` (`min(1, Cb + Cs)`). Hidden layers and layers with opacity 0 are skipped.
+`B` for the 27 modes (the order of `capabilities.list` `blend_modes`, which is also the GPU's mode index; Photoshop's menu groups them differently). Separable modes apply per channel; `E = 1e-4`:
+
+| Mode | `B(Cb, Cs)` |
+|---|---|
+| `normal`, `dissolve` | `Cs` |
+| `multiply` | `Cb · Cs` |
+| `screen` | `Cb + Cs − Cb · Cs` |
+| `overlay` | `hard-light(Cs, Cb)` |
+| `darken` / `lighten` | `min(Cb, Cs)` / `max(Cb, Cs)` |
+| `color-dodge` | `Cb ≤ E` → 0; `Cs ≥ 1` → 1; else `min(1, Cb / (1 − Cs))` |
+| `color-burn` | `Cb ≥ 1 − E` → 1; `Cs ≤ 0` → 0; else `1 − min(1, (1 − Cb) / Cs)` |
+| `hard-light` | `Cs ≤ ½` ? `Cb · 2Cs` : `screen(Cb, 2Cs − 1)` |
+| `soft-light` | W3C: `Cs ≤ ½` ? `Cb − (1 − 2Cs) Cb (1 − Cb)` : `Cb + (2Cs − 1)(D(Cb) − Cb)`, `D(x) = x ≤ ¼ ? ((16x − 12)x + 4)x : √x` |
+| `difference` | `\|Cb − Cs\|` |
+| `exclusion` | `Cb + Cs − 2 Cb Cs` |
+| `linear-dodge` | `min(1, Cb + Cs)` |
+| `linear-burn` | `max(0, Cb + Cs − 1)` |
+| `vivid-light` | the source extremes win (Photoshop): `Cs ≤ ½`: `Cs ≤ 0` → 0, else `1 − min(1, (1 − Cb) / 2Cs)`; `Cs > ½`: `Cs ≥ 1` → 1, else `min(1, Cb / (2(1 − Cs)))` |
+| `linear-light` | `clamp(Cb + 2Cs − 1, 0, 1)` |
+| `pin-light` | `Cs ≤ ½` ? `min(Cb, 2Cs)` : `max(Cb, 2Cs − 1)` |
+| `hard-mix` | `Cb ≤ E` → 0; `Cb ≥ 1 − E` → 1; else `Cb + Cs ≥ 1 − 1e-5` ? 1 : 0 (the threshold of the backdrop-wins vivid light: black over white stays white, white over black stays black) |
+| `subtract` | `max(0, Cb − Cs)` |
+| `divide` | `Cs ≤ 0` → (`Cb ≤ 0` ? 0 : 1); else `min(1, Cb / Cs)` |
+| `darker-color` / `lighter-color` | the whole pixel `Cs` if `Lum(Cs − Cb) < −1e-5` (lighter: `> 1e-5`), else `Cb`: equal luminosities, which 8-bit colours hit exactly (0.3 · 66 = 0.11 · 180), keep the backdrop on the CPU and the GPU alike |
+| `hue` | `SetLum(SetSat(Cs, Sat(Cb)), Lum(Cb))` |
+| `saturation` | `SetLum(SetSat(Cb, Sat(Cs)), Lum(Cb))` |
+| `color` | `SetLum(Cs, Lum(Cb))` |
+| `luminosity` | `SetLum(Cb, Lum(Cs))` |
+
+The non-separable helpers are W3C's: `Lum(C) = 0.3 R + 0.59 G + 0.11 B`; `SetLum(C, l)` adds `l − Lum(C)` to every channel and then `ClipColor` (with `n`/`x` the min/max of the input: `n < 0` → `C = l + (C − l) · l / (l − n)`, then `x > 1` → `C = l + (C − l)(1 − l) / (x − l)`; when `l` is outside 0..1 or the difference is 0 the colour becomes grey `l`); `Sat(C) = max − min`; `SetSat(C, s) = max > min ? (C − min) · s / (max − min) : 0` per channel (the W3C sort-based form, equal on ties). Hidden layers and layers with opacity 0 are skipped.
+
+**Fill.** A layer's `fill` scales its coverage like opacity (`as = A · opacity · fill`), except for Photoshop's special eight (`color-burn`, `linear-burn`, `color-dodge`, `linear-dodge`, `vivid-light`, `linear-light`, `hard-mix`, `difference`) below 100 %: the blend runs at full strength on a source pulled toward the mode's neutral colour, `Cs* = N + (Cs − N) · fill` with `N` = 1 for the burns, ½ for vivid / linear light and 0 for the dodges and difference, and `B = B(Cb, Cs*)`; Hard Mix uses `B = clamp((Cb − fill (1 − Cs)) / (1 − fill), 0, 1)` instead. With `o = A · opacity` and `t = o · fill` (coverage where there is no backdrop): `ao = ab + (1 − ab) t`, `Co = (ab (1 − o) Cb + ab o B + (1 − ab) t Cs) / ao`. At fill 1 this is the formula above; opacity still mixes the result in. Layer effects ignore fill as before.
+
+**Dissolve.** With `h(x, y) = x · 0x8da6b343 ⊕ y · 0xd8163841` (32-bit unsigned wrap, coordinates as two's complement), then `h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15` (the brush noise hash), `noise = ((h & 0xffff) + ½) / 65536`. A pixel at document coordinates `(x, y)` is drawn with Normal at coverage 1 where `noise < as` (`as` including fill) and not at all elsewhere, so the pattern is fixed to the canvas, is the same at 8 and 16 bits, and is identical on the GPU.
 
 **Groups.** A hidden group, or one with opacity 0, skips everything inside it. Otherwise the group's contents are composited in order onto a group accumulator, and the result `(Cg, ag)` is combined with the backdrop `(Cb, ab)` that was current where the group starts:
 - **isolated** (any §6 mode): the accumulator starts transparent, and `(Cg, ag · opacity)` is composited onto the backdrop with the group's mode by the formulas above;

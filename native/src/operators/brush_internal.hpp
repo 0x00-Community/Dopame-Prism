@@ -101,10 +101,7 @@ inline float dual_combine(DualMode mode, float a, float b) {
 }
 
 inline float noised(float a, int x, int y) {
-  std::uint32_t h = static_cast<std::uint32_t>(x) * 0x8da6b343u ^ static_cast<std::uint32_t>(y) * 0xd8163841u;
-  h ^= h >> 13;
-  h *= 0x5bd1e995u;
-  h ^= h >> 15;
+  const std::uint32_t h = coord_hash(x, y);
   const float t = static_cast<float>(h & 0xffffu) / 65535.0f;
   return std::min(1.0f, std::max(0.0f, a + (t - 0.5f) * 3.6f * a * (1.0f - a)));
 }

@@ -12,13 +12,23 @@ function plain(n: LayerNode): boolean {
   return !effects && !n.mask && n.blend_mode === 'normal' && (n.fill ?? 1) === 1
 }
 
+const CSS_BLENDS: ReadonlySet<string> = new Set([
+  'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity',
+])
+
+function cssBlend(mode: LayerNode['blend_mode']): string | null {
+  if (mode === 'normal' || mode === 'pass-through') return null
+  if (mode === 'linear-dodge') return 'plus-lighter'
+  return CSS_BLENDS.has(mode) ? mode : null
+}
+
 function base64(bytes: Uint8Array): string {
   let s = ''
   for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768))
   return btoa(s)
 }
 
-export async function buildSvg(doc: DocumentSession, size?: { readonly width: number; readonly height: number }): Promise<{ svg: string; vectors: number; images: number; groups: number; skipped: number }> {
+export async function buildSvg(doc: DocumentSession, size?: { readonly width: number; readonly height: number }): Promise<{ svg: string; vectors: number; images: number; groups: number; skipped: number; unblended: number }> {
   const { width, height } = doc.snapshot
   const children = (parent: string | null) => doc.layers.filter((n) => n.parent_id === parent && n.visible)
   const hasAdjustment = (id: string): boolean => doc.layers.some((n) => n.parent_id === id && (n.kind === 'adjustment' || (n.kind === 'group' && hasAdjustment(n.id))))
@@ -27,12 +37,15 @@ export async function buildSvg(doc: DocumentSession, size?: { readonly width: nu
   let vectors = 0
   let images = 0
   let groups = 0
+  let unblended = 0
   const image = async (n: LayerNode, pad: string): Promise<string | null> => {
     const asset = await doc.exportAsset('png', 100, { layer: n.id, trim: true, convert_srgb: true, embed_profile: false })
     if (asset.empty) return null
     try {
       const bytes = await readAsset(asset)
-      const blend = n.blend_mode === 'normal' || n.blend_mode === 'pass-through' ? '' : ` style="mix-blend-mode:${n.blend_mode === 'linear-dodge' ? 'plus-lighter' : n.blend_mode}"`
+      const css = cssBlend(n.blend_mode)
+      if (!css && n.blend_mode !== 'normal' && n.blend_mode !== 'pass-through') unblended += 1
+      const blend = css ? ` style="mix-blend-mode:${css}"` : ''
       images += 1
       return `${pad}<image id="${layerId(n.name)}" x="${asset.x ?? 0}" y="${asset.y ?? 0}" width="${asset.width}" height="${asset.height}"${blend} href="data:image/png;base64,${base64(bytes)}"/>`
     } finally {
@@ -62,7 +75,7 @@ export async function buildSvg(doc: DocumentSession, size?: { readonly width: nu
   }
   const parts = await emit(top, '  ')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size?.width ?? width}" height="${size?.height ?? height}" viewBox="0 0 ${width} ${height}">\n${parts.join('\n')}\n</svg>\n`
-  return { svg, vectors, images, groups, skipped }
+  return { svg, vectors, images, groups, skipped, unblended }
 }
 
 export function exportSvg(size?: { readonly width: number; readonly height: number }): Promise<void> {
@@ -72,9 +85,9 @@ export function exportSvg(size?: { readonly width: number; readonly height: numb
     const handle = await pickSaveHandle(`${doc.snapshot.name}.svg`, [{ description: 'SVG image', accept: { 'image/svg+xml': ['.svg'] } }])
     if (!handle) return
     const t0 = performance.now()
-    const { svg, vectors, images, groups, skipped } = await buildSvg(doc, size)
+    const { svg, vectors, images, groups, skipped, unblended } = await buildSvg(doc, size)
     await writeBytes(handle, svg)
     const ms = Math.round(performance.now() - t0)
-    notify('info', `Exported ${handle.name}: ${vectors} vector layer${vectors === 1 ? '' : 's'}, ${images} image${images === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}${skipped ? `, ${skipped} adjustment layer${skipped === 1 ? '' : 's'} not exported` : ''} (${Math.round(svg.length / 1024)} KB, ${ms} ms)`)
+    notify('info', `Exported ${handle.name}: ${vectors} vector layer${vectors === 1 ? '' : 's'}, ${images} image${images === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}${skipped ? `, ${skipped} adjustment layer${skipped === 1 ? '' : 's'} not exported` : ''}${unblended ? `, ${unblended} blend mode${unblended === 1 ? '' : 's'} without an SVG equivalent drawn as Normal` : ''} (${Math.round(svg.length / 1024)} KB, ${ms} ms)`)
   }) as Promise<void>
 }

@@ -321,7 +321,7 @@ TEST(psd_import_maps_groups_and_reports_unsupported_content) {
   clip.rect = {-2, -1, 4, 3};
   clip.rgba = solid(4, 3, 0, 255, 0, 255);
   clip.clipping = true;
-  clip.blend = "vLit";
+  clip.blend = "zzzz";
   layers.push_back(clip);
   for (int depth : {8, 16}) {
     Bytes file = build_psd(w, h, depth, layers);
@@ -356,7 +356,7 @@ TEST(psd_import_maps_groups_and_reports_unsupported_content) {
     CHECK(!mentions(report["degraded"], "clipping"));
     CHECK(state.layers.back().clipped);
     CHECK_EQ(state.layers.back().name, std::string("Clipped"));
-    CHECK(mentions(report["degraded"], "blend mode 'vLit' replaced by Normal"));
+    CHECK(mentions(report["degraded"], "blend mode 'zzzz' replaced by Normal"));
     CHECK(!mentions(report["degraded"], "pixels outside the canvas cropped"));
     REQUIRE(state.layers.back().outside != nullptr);
     const IRect kept = content_bounds(state.layers.back().raster, state.layers.back().outside);
@@ -1008,4 +1008,61 @@ TEST(psd_round_trips_layer_and_channel_names_outside_the_bmp) {
   CHECK_EQ(opened.result()["nodes"][1]["name"].get<std::string>(), name);
   REQUIRE(opened.result()["channels"].size() == 1);
   CHECK_EQ(opened.result()["channels"][0]["name"].get<std::string>(), std::string("通道 😀"));
+}
+
+TEST(psd_round_trips_every_blend_mode_key) {
+  Env env;
+  Json made = env.create(8, 8);
+  const std::string doc = made["document_id"];
+  const std::vector<std::string> &names = blend_mode_names();
+  const char *keys[] = {"norm", "mul ", "scrn", "over", "dark", "lite", "div ", "idiv", "hLit",
+                        "sLit", "diff", "smud", "lddg", "diss", "lbrn", "dkCl", "lgCl", "vLit",
+                        "lLit", "pLit", "hMix", "fsub", "fdiv", "hue ", "sat ", "colr", "lum "};
+  REQUIRE(names.size() == sizeof(keys) / sizeof(keys[0]));
+  Json create = Json::array();
+  for (const std::string &n : names) {
+    create.push_back(Json{{"op", "layer.create"}, {"args", {{"name", n}}}});
+  }
+  REQUIRE(env.commit(doc, 0, create).ok());
+  Json set = Json::array();
+  const Json before = env.snapshot(doc);
+  for (const Json &node : before["nodes"]) {
+    const std::string name = node["name"];
+    if (std::find(names.begin(), names.end(), name) == names.end()) {
+      continue;
+    }
+    set.push_back(Json{{"op", "fill.apply"},
+                       {"target_id", node["id"]},
+                       {"args", {{"color", {200, 40, 90, 255}}, {"rect", {{"x", 1}, {"y", 1}, {"w", 3}, {"h", 3}}}}}});
+    set.push_back(Json{{"op", "layer.blend.set"}, {"target_id", node["id"]}, {"args", {{"mode", name}}}});
+  }
+  REQUIRE(env.commit(doc, 1, set).ok());
+  Call exported = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(exported.ok());
+  Bytes out = download(env, exported.result()["asset_id"], exported.result()["size"]);
+  for (const char *key : keys) {
+    const std::string sig = std::string("8BIM") + key;
+    bool found = false;
+    for (std::size_t i = 0; i + 8 <= out.size() && !found; ++i) {
+      found = std::memcmp(out.data() + i, sig.data(), 8) == 0;
+    }
+    CHECK(found);
+    if (!found) {
+      std::fprintf(stderr, "    blend key '%s' not written\n", key);
+    }
+  }
+  Call opened = env.call("document.open", {{"asset_id", upload(env, out)}});
+  REQUIRE(opened.ok());
+  int matched = 0;
+  const Json after = opened.result();
+  for (const Json &node : after["nodes"]) {
+    const std::string name = node["name"];
+    if (std::find(names.begin(), names.end(), name) == names.end()) {
+      continue;
+    }
+    CHECK_EQ(node["blend_mode"].get<std::string>(), name);
+    ++matched;
+  }
+  CHECK_EQ(matched, static_cast<int>(names.size()));
+  CHECK(!mentions(after["import_report"]["degraded"], "blend mode"));
 }

@@ -42,7 +42,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/scheduler/thread_pool.hpp`、`src/scheduler/thread_pool.cpp` | base | 固定线程池，`parallel_for`（原子计数领取任务，调用线程也干活；嵌套调用在当前线程串行；领每个条目前查当前 `Interrupt`；`Redirect` 把本线程的调用转到另一个池或串行，§3） |
 | `include/editor/scheduler/interrupt.hpp` | base | `Interrupt`（原子取消标志）与 `InterruptScope`（线程局部的当前中断），实现在 `thread_pool.cpp`（§3） |
 | `include/editor/host/frame.hpp`、`src/host/frame.cpp` | base | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃、`kMaxJsonBytes` / `kMaxBinBytes` |
-| `include/editor/operators/blend.hpp`、`src/operators/blend.cpp` | ops | 13 种混合模式、§6 合成公式、`v/255` 查表、8 位量化、`clamp01` |
+| `include/editor/operators/blend.hpp`、`src/operators/blend.cpp` | ops | 27 种混合模式（含不可分离的 HSL 与深色 / 浅色）、特殊八种的 Fill、溶解噪声 `dissolve_noise`、§6 合成公式、`dispatch_blend`（运行时模式 → 模板实例）、`v/255` 查表、8 位量化、`clamp01` |
 | `include/editor/operators/composite.hpp`、`src/operators/composite.cpp` | ops | 区域合成（`composite_region`、单瓦片 `composite_tile`）、组的背景栈、调整图层、剪贴（source-atop）、`merge_onto`（向下合并） |
 | `include/editor/operators/raster_ops.hpp`、`src/operators/raster_ops.cpp`、`raster_internal.hpp` | ops | 读写像素、填充（直写 / source-over）、清除、平移、图案平铺 `tile_pattern`、按级别读取 `read_level_rgba`、缩略图；`over_pixel` |
 | `include/editor/operators/brush.hpp`、`src/operators/brush.cpp`、`brush_heal.cpp`、`brush_smudge.cpp`、`brush_internal.hpp` | ops | §5 笔刷流水线（按瓦片分箱、按瓦片并行；画笔 / 橡皮 / 仿制 / 历史记录 / 减淡加深海绵 / 模糊锐化）；修复画笔与污点修复（`brush_heal.cpp`）；涂抹（`brush_smudge.cpp`）；同一套覆盖率写到蒙版（`apply_stroke_mask`） |
@@ -1070,6 +1070,17 @@ oil_paint:      高斯(清洁度) ──▶ R,G,B,L,L² 的 box mean（一次）
 - GPU：每个笔点的颜色放在形状条目第二个 `vec4` 的 `.yzw`（原来只用了 `.x`），不加新的笔点缓冲；笔迹缓冲旁边加一个颜色平面（3 个 float / 像素，页表同上），印章着色器更新它，合成与烘焙在开关打开时按像素读颜色。
 - 印章着色器因此用到 9 个存储缓冲，超过 WebGPU 默认的每阶段 8 个。设备创建时按适配器能力申请（最多 12），适配器不足 9 个时 GPU 引擎不创建，页面退回 CPU 显示（里程碑 11）。没申请时管线无效但不报错，笔迹预览与本地烘焙都是空的，golden 立刻变成 255，这是定位方法。
 - 页面变量遮蔽踩过一次：`addDabs` 里给颜色起名 `r`，遮住了外层的笔点半径 `r`，笔迹矩形缩成 1 像素宽，GPU 只盖了一条线（golden 255，截图中途可见）。
+
+### 6.68 27 种混合模式、特殊八种的 Fill、溶解（`blend.hpp`、`composite.cpp`、`common.ts`）
+
+- **一个分派点**：`dispatch_blend(mode, f)` 把运行时的 `BlendMode` 变成 `BlendTag<M>`，`select_merge` / `select_composite` / `composite_pixel` / `blend_channel` 都经过它，加模式只改枚举、名字表和 `blend_channel_t` / `blend_pixel_t`。枚举顺序就是 `capabilities.list` 的 `blend_modes` 顺序与 GPU 的模式序号（原有 13 种 0–12 不变，新模式 13–26 追加在后），`tools/check-ops.ts` 对照 `BLEND_INDEX`。
+- **可分离与不可分离**：`blend_separable(M)` 为假的六种（深色 / 浅色、色相、饱和度、颜色、明度）按整像素算 `blend_pixel_t`。`composite_row` 对它们和“特殊八种且 Fill < 1”走逐像素的 `composite_pixel_t`，其余模式仍走原来按通道、可向量化的循环，所以老模式的结果逐位不变。`SetSat` 不排序：`max > min ? (C − min) · s / (max − min) : 0` 逐通道，与 W3C 的排序写法在并列时也相等，GPU 写法完全相同。
+- **Photoshop 偏差**（参照 PhotoCraft `crates/compose/src/psblend.rs` 的描述按 W3C 重写，未搬代码）：亮光（vivid light）源的极值优先（`Cs = 0` 得 0、`Cs = 1` 得 1，即使背景是白 / 黑）；实色混合按“背景优先”的亮光取阈值，等价为 `Cb ≤ E → 0`、`Cb ≥ 1 − E → 1`、否则 `Cb + Cs ≥ 1 − 1e-5`（不再做除法，CPU 与 GPU 在 `Cb + Cs = 1` 处不会翻转）；颜色加深 / 减淡的端点用 `E = 1e-4`（累加器里本应为 1 的值可能差一个舍入，GPU 与 CPU 的舍入又不同，直接比较 `== 1` 会翻 255 级）。
+- **Fill**：`CompositeLayer::fill` 只在特殊八种且 Fill < 1 时不为 1（`composite_program` 设），其余模式照旧把 Fill 乘进不透明度（与原来逐位相同）。`composite_span` 对非特殊模式再把 `fill` 折进 `opacity`；特殊模式由 `composite_fill_pixel_t` 按 protocol §6 的公式算：覆盖率 `o = A · opacity` 作用于背景上，`t = o · fill` 作用于透明处，源色拉向中性色后满强度混合。合并（`layer.merge_down` 等）经 `merge_onto(…, fill)` 同样处理。剪贴组的基底层现在以 Normal 画进隔离组（页面一直如此；对溶解以外的模式结果相同）。
+- **深色 / 浅色的并列**：8 位颜色的亮度经常精确相等（0.3 · 66 = 0.11 · 180），GPU 与 CPU 的舍入不同，直接比 `Lum(Cs) < Lum(Cb)` 会让个别像素在两种颜色间翻转（实测 golden 差 180）。改为比较 `Lum(Cs − Cb)` 与 ±1e-5，相等时两边都保留背景。
+- **溶解**：噪声用画笔噪声的哈希（`coord_hash`，`brush_internal.hpp` 的 `noised` 也改用它），取低 16 位加 ½ 再除以 65536，像素在 `noise(x, y) < as` 时以 Normal、覆盖率 1 画上，否则不画。坐标是文档坐标（合成输出像素；画笔 / 渐变 / 油漆桶是图层栅格坐标），与瓦片划分、8 / 16 位无关。油漆桶在溶解模式下不再共享整块瓦片的结果、也不走 `OverMemo` 的上一像素缓存。顺带修了油漆桶：不透明颜色 + 非 Normal 模式时，部分填充的瓦片原来直接拷贝颜色（`select_row`），现在也走混合。
+- **PSD**：图层记录的模式键补全 27 个（`psd_document.cpp` `kBlendKeys`），图层效果描述符的 `BlnM` 枚举同样补全（`psd_layers.cpp` `kBlendEnums`）；键值与 PhotoCraft `effects_map.rs` / psd-tools 的表一致。
+- **测试**：`every_blend_mode_matches_the_w3c_reference_at_8_and_16_bits`（26 种模式 × 216 组背景 / 源 / alpha × 不透明度 1 与 0.7，8 位与 16 位，对照测试里独立写的 double 参考，差 ≤ 1）、`special_eight_fill_pulls_the_source_toward_neutral_instead_of_coverage`（八种 × Fill 50 % × 不透明度 1 / 0.6，8 / 16 位；并验证 Fill 50 % 与不透明度 50 % 不同、透明处 Fill 仍是覆盖率；Multiply 与柔光的 Fill 仍等于覆盖率）、`dissolve_is_a_deterministic_function_of_document_coordinates`（逐像素等于噪声判定，分块合成逐字节相同，16 位的高字节与 8 位相同）、`psd_round_trips_every_blend_mode_key`（27 个键写出、读回模式名一致、无降级报告）。
 
 ### 6.41 其它算子说明
 

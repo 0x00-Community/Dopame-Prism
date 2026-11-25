@@ -51,7 +51,7 @@
 
 手写在 WGSL 里的结构：
 
-- `LayerMeta`（`shaders/composite.ts`，每项 `META_STRIDE` = 192 字节，由 `DocGpu.#compositePass` 逐字段写）：`opacity`、`mode`（`BLEND_INDEX` 的混合模式序号）、`visible`、`slot`；`m` / `t` 是图层变换的逆矩阵（自由变换预览）；`interp` 0 = 最近邻，1 = 双线性，3 = 透视且 `w < 0` 一侧在前；`pw` 是透视预览的分母 `w = pw.x·X + pw.y·Y + 1`；`pad` 是蒙版状态（0 无，1 启用，2 停用）；`maskValue` 是蒙版缺省值；`op` 0 图层，1 组开始，2 组结束，3 调整图层，4 快速蒙版；`isolated` 1 隔离组，2 剪贴（source-atop）；`adjKind` / `adjA` / `adjB` 调整参数；`ovColor` / `ovMode` / `ovOn` 颜色叠加；`gr*` 渐变叠加（`grLine` 见第 5 节）。
+- `LayerMeta`（`shaders/composite.ts`，每项 `META_STRIDE` = 208 字节，由 `DocGpu.#compositePass` 逐字段写）：`opacity`、`fill`（只在特殊八种模式且 Fill < 1 时不为 1，其余模式的 Fill 已乘进 `opacity`；`displayProgram` 的 `fillOf`）、`mode`（`BLEND_INDEX` 的混合模式序号）、`visible`、`slot`；`m` / `t` 是图层变换的逆矩阵（自由变换预览）；`interp` 0 = 最近邻，1 = 双线性，3 = 透视且 `w < 0` 一侧在前；`pw` 是透视预览的分母 `w = pw.x·X + pw.y·Y + 1`；`pad` 是蒙版状态（0 无，1 启用，2 停用）；`maskValue` 是蒙版缺省值；`op` 0 图层，1 组开始，2 组结束，3 调整图层，4 快速蒙版；`isolated` 1 隔离组，2 剪贴（source-atop）；`adjKind` / `adjA` / `adjB` 调整参数；`ovColor` / `ovMode` / `ovOn` 颜色叠加；`gr*` 渐变叠加（`grLine` 见第 5 节）。
 - `Stamp`（`shaders/stamp.ts`）：`tip` = (cos 角度, sin 角度, 1 / 圆度, 圆形时为 1)。
 - `View`（`shaders/display.ts`）：`tipCos` / `tipSin` / `tipRound` 是光标轮廓的笔尖（圆度 0 表示圆）；`selM` / `selT` / `selXf` 是 Transform Selection 预览时蚂蚁线用的逆矩阵。
 - `Bake`（`shaders/bake.ts`）：Blur / Sharpen 时 `color.xy` 是笔迹矩形在 `cloneSrc` 里的偏移，`color.zw` 是它的尺寸。
@@ -135,7 +135,7 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 | 导出（模块） | 入口 | 作用 |
 |---|---|---|
 | `PAGES`、`LEVEL_LOOKUP`、`LEVELS_STRUCT`、`LAYER_AT`（`shaders/common.ts`） | — | 页表查找片段，拼进各程序（第 2 节）；`LAYER_AT` 另有 `focusBlurAt`：Blur / Sharpen 预览用的、显示级别上的 5×5 模糊（100% 时精确，缩小时是显示像素上的模糊） |
-| `BLEND`（`common.ts`） | — | W3C 混合模式 `blend1` / `blend3`、`over`，以及笔迹函数 `applyStroke`、`toneStroke`、`focusStroke` |
+| `BLEND`（`common.ts`） | — | 27 种混合模式：可分离的 `blend1`，整像素的 `blend3`（深色 / 浅色比较 `lumOf`，HSL 四种用 `setSat` / `setLum` / `clipColor`）；`overFill`（特殊八种的 Fill，protocol §6）、`over`（Fill = 1）、`overAt`（溶解：`dissolveNoise` 与 Worker 的 `coord_hash` 同一哈希，坐标为文档坐标 `o · n`）；以及笔迹函数 `applyStroke`、`paintStroke`（带坐标，供溶解）、`toneStroke`、`focusStroke` |
 | `ADJUST_FN`（`common.ts`） | — | `adjustRgb` 与 HSL 辅助函数：Hue/Saturation 对应 Worker 的 `hue_saturation`；Color Range 的权重（取样色 `a.xyz`、Fuzziness `a.w`，按 8 位像素算），像素按权重移向它的 Hue/Saturation 结果 `b.xyz`；Photo Filter（乘滤色，按 Density 混合）；Selective Color 对应 Worker `adjust.cpp` 的 `selective_color`（先算各范围的权重，每种油墨按 权重 ×（自身改变量 + 黑色改变量）移动，Relative 时再乘油墨量） |
 | `STAMP`（`stamp.ts`） | `main` | 把一批印点画进分页的笔迹 mask；乘积形式，与印点顺序无关；椭圆笔尖：u 沿长轴，v 垂直于长轴再除以圆度（Worker 的椭圆笔尖） |
 | `COMPOSITE`（`composite.ts`） | `main` | 按 `metas` 合成可见区域到合成纹理：组的 begin / end（组蒙版逐像素缩放组的不透明度，对应 Worker 的 `end_group`）；调整图层（把到此为止合成的 8 位颜色调整后，按 不透明度 × 蒙版 当作不透明背景混回，alpha 不变，对应 Worker 的 `adjust_span`）；剪贴层 source-atop（当作组目前不透明来混合，保留组的 alpha）；快速蒙版（未选中处画 Photoshop 的红色，`meta` 的不透明度 50%；画笔预览画到通道上）；渐变叠加在颜色叠加之前，两者都当作不透明背景，alpha 不变（颜色叠加像 Worker 的 fill raster 那样重新着色）；选中像素的自由变换（经逆矩阵双线性取样，提交时是双三次）；当前图层上的实时笔迹（Clone Stamp：源偏移处图层自己的像素，按 覆盖率 × alpha；History Brush：源是另一个显示槽） |

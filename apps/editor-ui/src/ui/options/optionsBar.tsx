@@ -14,10 +14,10 @@ import { BLEND_MODES, type BlendMode } from '../../model/types.ts'
 import type { PaintMode } from '../../state/store.ts'
 
 const PAINT_MODES: readonly { id: PaintMode; label: string; group?: number }[] = [
-  { id: 'normal', label: 'Normal', group: 0 },
+  ...BLEND_MODES.filter((m) => m.group === 0),
   { id: 'behind', label: 'Behind', group: 0 },
   { id: 'clear', label: 'Clear', group: 0 },
-  ...BLEND_MODES.filter((m) => m.id !== 'normal'),
+  ...BLEND_MODES.filter((m) => m.group !== 0),
 ]
 import { MixerOptions } from './mixerOptions.tsx'
 import { allShapes } from '../../state/presets/customShapes.ts'

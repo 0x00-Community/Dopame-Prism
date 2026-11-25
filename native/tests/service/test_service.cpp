@@ -70,7 +70,7 @@ TEST(service_handshake_and_envelope) {
   CHECK_EQ(env.call("session.handshake", {{"protocol_versions", {"2.0"}}}).code(), std::string("UNSUPPORTED"));
   CHECK_EQ(env.call("no.such.method", Json::object()).code(), std::string("UNSUPPORTED"));
   Call caps = env.call("capabilities.list", Json::object());
-  CHECK_EQ(caps.result()["blend_modes"].size(), static_cast<std::size_t>(13));
+  CHECK_EQ(caps.result()["blend_modes"].size(), static_cast<std::size_t>(27));
   CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(130));
   int found = 0;
   for (const Json &op : caps.result()["ops"]) {

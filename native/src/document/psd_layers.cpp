@@ -444,7 +444,21 @@ constexpr std::pair<BlendMode, const char *> kBlendEnums[] = {{BlendMode::Normal
                                                               {BlendMode::SoftLight, "SftL"},
                                                               {BlendMode::Difference, "Dfrn"},
                                                               {BlendMode::Exclusion, "Xclu"},
-                                                              {BlendMode::LinearDodge, "linearDodge"}};
+                                                              {BlendMode::LinearDodge, "linearDodge"},
+                                                              {BlendMode::Dissolve, "Dslv"},
+                                                              {BlendMode::LinearBurn, "linearBurn"},
+                                                              {BlendMode::DarkerColor, "darkerColor"},
+                                                              {BlendMode::LighterColor, "lighterColor"},
+                                                              {BlendMode::VividLight, "vividLight"},
+                                                              {BlendMode::LinearLight, "linearLight"},
+                                                              {BlendMode::PinLight, "pinLight"},
+                                                              {BlendMode::HardMix, "hardMix"},
+                                                              {BlendMode::Subtract, "blendSubtraction"},
+                                                              {BlendMode::Divide, "blendDivide"},
+                                                              {BlendMode::Hue, "H   "},
+                                                              {BlendMode::Saturation, "Strt"},
+                                                              {BlendMode::Color, "Clr "},
+                                                              {BlendMode::Luminosity, "Lmns"}};
 
 bool blend_from_enum(const std::string &v, BlendMode &out) {
   for (const auto &[mode, name] : kBlendEnums) {

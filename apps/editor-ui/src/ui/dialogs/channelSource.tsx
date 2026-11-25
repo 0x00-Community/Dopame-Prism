@@ -3,10 +3,12 @@ import type { DocumentSession as Session } from '../../session/session.ts'
 import { BLEND_MODES } from '../../model/types.ts'
 import { Check, Dropdown, Field, NumberField, Slider } from '../widgets/widgets.tsx'
 
+const CALC_EXCLUDED: ReadonlySet<string> = new Set(['dissolve', 'subtract', 'hue', 'saturation', 'color', 'luminosity'])
+
 export const CALC_BLENDS: readonly { id: CalcBlend; label: string; group: number }[] = [
-  ...BLEND_MODES,
-  { id: 'add', label: 'Add', group: 5 },
-  { id: 'subtract', label: 'Subtract', group: 5 },
+  ...BLEND_MODES.filter((m) => !CALC_EXCLUDED.has(m.id)),
+  { id: 'add', label: 'Add', group: 6 },
+  { id: 'subtract', label: 'Subtract', group: 6 },
 ]
 
 export type FirstChannel = 'rgb' | 'gray'

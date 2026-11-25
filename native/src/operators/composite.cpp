@@ -24,7 +24,8 @@ using namespace raster_internal;
 namespace {
 
 template <BlendMode M>
-void merge_span(Tile &dst, const Tile &src, int tx, int ty, const IRect &sub, float opacity, const MaskTile *mask) {
+void merge_span(Tile &dst, const Tile &src, int tx, int ty, const IRect &sub, float opacity, float fill,
+                const MaskTile *mask) {
   for (int y = sub.y; y < sub.bottom(); ++y) {
     std::uint8_t *d = tile_at(dst, tx, ty, sub.x, y);
     const std::uint8_t *s = tile_at(src, tx, ty, sub.x, y);
@@ -40,7 +41,7 @@ void merge_span(Tile &dst, const Tile &src, int tx, int ty, const IRect &sub, fl
       float rgb[3] = {unorm8(d[0]), unorm8(d[1]), unorm8(d[2])};
       float ab = unorm8(d[3]);
       float cs[3] = {unorm8(s[0]), unorm8(s[1]), unorm8(s[2])};
-      composite_pixel_t<M>(rgb, ab, cs, as);
+      composite_pixel_t<M>(rgb, ab, cs, as, fill, sub.x + x, y);
       d[0] = quantize8(rgb[0]);
       d[1] = quantize8(rgb[1]);
       d[2] = quantize8(rgb[2]);
@@ -52,7 +53,10 @@ void merge_span(Tile &dst, const Tile &src, int tx, int ty, const IRect &sub, fl
 template <BlendMode M, bool Masked>
 void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict cb, float *__restrict ca,
                    const std::uint8_t *__restrict src, const std::uint8_t *__restrict lo,
-                   const std::uint8_t *__restrict km, int n, float opacity) {
+                   const std::uint8_t *__restrict km, int n, float opacity, float fill, int x0, int y) {
+  (void)fill;
+  (void)x0;
+  (void)y;
   constexpr int kChunk = 64;
   float sr[kChunk];
   float sg[kChunk];
@@ -92,6 +96,29 @@ void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict
     float *g = cg + base;
     float *b = cb + base;
     float *a = ca + base;
+    if constexpr (M == BlendMode::Dissolve) {
+      for (int i = 0; i < m; ++i) {
+        sa[i] = dissolve_noise(x0 + base + i, y) < sa[i] ? 1.0f : 0.0f;
+      }
+    }
+    if constexpr (!blend_separable(M) || fill_special(M)) {
+      if (!blend_separable(M) || fill < 1.0f) {
+        for (int i = 0; i < m; ++i) {
+          if (sa[i] == 0.0f) {
+            continue;
+          }
+          float rgb[3] = {r[i], g[i], b[i]};
+          const float src_rgb[3] = {sr[i], sg[i], sb[i]};
+          float ab = a[i];
+          composite_pixel_t<M>(rgb, ab, src_rgb, sa[i], fill);
+          r[i] = rgb[0];
+          g[i] = rgb[1];
+          b[i] = rgb[2];
+          a[i] = ab;
+        }
+        continue;
+      }
+    }
     EDITOR_VECTORIZE_LOOP
     for (int i = 0; i < m; ++i) {
       float as = sa[i];
@@ -111,7 +138,11 @@ void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict
 
 template <BlendMode M>
 void composite_span(float *acc, int acc_w, std::size_t plane, const IRect &origin, const Tile &src, const Tile *low,
-                    int tx, int ty, const IRect &sub, float opacity, const MaskTile *mask) {
+                    int tx, int ty, const IRect &sub, float opacity, float fill, const MaskTile *mask) {
+  if constexpr (!fill_special(M)) {
+    opacity *= fill;
+    fill = 1.0f;
+  }
   for (int y = sub.y; y < sub.bottom(); ++y) {
     std::size_t offset = static_cast<std::size_t>(y - origin.y) * static_cast<std::size_t>(acc_w) +
                          static_cast<std::size_t>(sub.x - origin.x);
@@ -119,10 +150,11 @@ void composite_span(float *acc, int acc_w, std::size_t plane, const IRect &origi
     const std::uint8_t *lo = low ? tile_at(*low, tx, ty, sub.x, y) : nullptr;
     if (mask) {
       composite_row<M, true>(r, r + plane, r + 2 * plane, r + 3 * plane, tile_at(src, tx, ty, sub.x, y), lo,
-                             mask_row(*mask, sub.x - tx * kTileSize, y - ty * kTileSize), sub.w, opacity);
+                             mask_row(*mask, sub.x - tx * kTileSize, y - ty * kTileSize), sub.w, opacity, fill, sub.x,
+                             y);
     } else {
       composite_row<M, false>(r, r + plane, r + 2 * plane, r + 3 * plane, tile_at(src, tx, ty, sub.x, y), lo, nullptr,
-                              sub.w, opacity);
+                              sub.w, opacity, fill, sub.x, y);
     }
   }
 }
@@ -146,77 +178,17 @@ void interleave_row(const std::uint8_t *__restrict q, std::uint8_t *__restrict o
   }
 }
 
-using MergeFn = void (*)(Tile &, const Tile &, int, int, const IRect &, float, const MaskTile *);
+using MergeFn = void (*)(Tile &, const Tile &, int, int, const IRect &, float, float, const MaskTile *);
 
 using CompositeFn = void (*)(float *, int, std::size_t, const IRect &, const Tile &, const Tile *, int, int,
-                             const IRect &, float, const MaskTile *);
-
-template <BlendMode M> constexpr MergeFn merge_fn() { return &merge_span<M>; }
-
-template <BlendMode M> constexpr CompositeFn composite_fn() { return &composite_span<M>; }
+                             const IRect &, float, float, const MaskTile *);
 
 MergeFn select_merge(BlendMode mode) {
-  switch (mode) {
-  case BlendMode::Normal:
-    return merge_fn<BlendMode::Normal>();
-  case BlendMode::Multiply:
-    return merge_fn<BlendMode::Multiply>();
-  case BlendMode::Screen:
-    return merge_fn<BlendMode::Screen>();
-  case BlendMode::Overlay:
-    return merge_fn<BlendMode::Overlay>();
-  case BlendMode::Darken:
-    return merge_fn<BlendMode::Darken>();
-  case BlendMode::Lighten:
-    return merge_fn<BlendMode::Lighten>();
-  case BlendMode::ColorDodge:
-    return merge_fn<BlendMode::ColorDodge>();
-  case BlendMode::ColorBurn:
-    return merge_fn<BlendMode::ColorBurn>();
-  case BlendMode::HardLight:
-    return merge_fn<BlendMode::HardLight>();
-  case BlendMode::SoftLight:
-    return merge_fn<BlendMode::SoftLight>();
-  case BlendMode::Difference:
-    return merge_fn<BlendMode::Difference>();
-  case BlendMode::Exclusion:
-    return merge_fn<BlendMode::Exclusion>();
-  case BlendMode::LinearDodge:
-    return merge_fn<BlendMode::LinearDodge>();
-  }
-  return merge_fn<BlendMode::Normal>();
+  return dispatch_blend(mode, [](auto m) -> MergeFn { return &merge_span<decltype(m)::value>; });
 }
 
 CompositeFn select_composite(BlendMode mode) {
-  switch (mode) {
-  case BlendMode::Normal:
-    return composite_fn<BlendMode::Normal>();
-  case BlendMode::Multiply:
-    return composite_fn<BlendMode::Multiply>();
-  case BlendMode::Screen:
-    return composite_fn<BlendMode::Screen>();
-  case BlendMode::Overlay:
-    return composite_fn<BlendMode::Overlay>();
-  case BlendMode::Darken:
-    return composite_fn<BlendMode::Darken>();
-  case BlendMode::Lighten:
-    return composite_fn<BlendMode::Lighten>();
-  case BlendMode::ColorDodge:
-    return composite_fn<BlendMode::ColorDodge>();
-  case BlendMode::ColorBurn:
-    return composite_fn<BlendMode::ColorBurn>();
-  case BlendMode::HardLight:
-    return composite_fn<BlendMode::HardLight>();
-  case BlendMode::SoftLight:
-    return composite_fn<BlendMode::SoftLight>();
-  case BlendMode::Difference:
-    return composite_fn<BlendMode::Difference>();
-  case BlendMode::Exclusion:
-    return composite_fn<BlendMode::Exclusion>();
-  case BlendMode::LinearDodge:
-    return composite_fn<BlendMode::LinearDodge>();
-  }
-  return composite_fn<BlendMode::Normal>();
+  return dispatch_blend(mode, [](auto m) -> CompositeFn { return &composite_span<decltype(m)::value>; });
 }
 
 struct ActiveLayers {
@@ -270,7 +242,7 @@ void adjust_span(float *acc, std::size_t plane, const IRect &sub, int tx, int ty
         map.apply(q, target);
       }
       float opaque = 1.0f;
-      composite_pixel(entry.mode, rgb, opaque, target, k);
+      composite_pixel(entry.mode, rgb, opaque, target, k, entry.fill, sub.x + x, y);
       acc[i] = rgb[0];
       acc[i + plane] = rgb[1];
       acc[i + 2 * plane] = rgb[2];
@@ -282,9 +254,9 @@ void end_group(float *acc, const float *back, std::size_t plane, const IRect &su
                const MaskTile *mask) {
   for (std::size_t i = 0; i < plane; ++i) {
     float o = group.opacity;
+    const int x = static_cast<int>(i % static_cast<std::size_t>(sub.w));
+    const int y = static_cast<int>(i / static_cast<std::size_t>(sub.w));
     if (mask) {
-      const int x = static_cast<int>(i % static_cast<std::size_t>(sub.w));
-      const int y = static_cast<int>(i / static_cast<std::size_t>(sub.w));
       o *= unorm8(mask_row(*mask, sub.x % kTileSize + x, sub.y % kTileSize + y)[0]);
     }
     float rgb[3] = {back[i], back[i + plane], back[i + 2 * plane]};
@@ -293,7 +265,7 @@ void end_group(float *acc, const float *back, std::size_t plane, const IRect &su
     const float sa = acc[i + 3 * plane];
     if (group.isolated) {
       if (sa * o > 0.0f) {
-        composite_pixel(group.mode, rgb, a, src, sa * o);
+        composite_pixel(group.mode, rgb, a, src, sa * o, 1.0f, sub.x + x, sub.y + y);
       }
     } else {
       const float mixed = a + (sa - a) * o;
@@ -376,11 +348,13 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
       for (std::size_t i = 0; i < plane; ++i) {
         a[i] = keep[i] > 0.0f ? 1.0f : 0.0f;
       }
-      active.fns[li](acc.data(), sub.w, plane, sub, *tile, low, tx, ty, part, active.layers[li].opacity, mask);
+      active.fns[li](acc.data(), sub.w, plane, sub, *tile, low, tx, ty, part, active.layers[li].opacity,
+                   active.layers[li].fill, mask);
       std::copy(keep.begin(), keep.end(), a);
       continue;
     }
-    active.fns[li](acc.data(), sub.w, plane, sub, *tile, low, tx, ty, part, active.layers[li].opacity, mask);
+    active.fns[li](acc.data(), sub.w, plane, sub, *tile, low, tx, ty, part, active.layers[li].opacity,
+                   active.layers[li].fill, mask);
   }
   if (deep) {
     for (int y = sub.y; y < sub.bottom(); ++y) {
@@ -411,7 +385,7 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
 }
 
 IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, ThreadPool &pool, const Mask *mask,
-                 std::uint8_t mask_value) {
+                 std::uint8_t mask_value, float fill) {
   if (opacity <= 0.0f) {
     return {};
   }
@@ -441,7 +415,7 @@ IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, 
   pool.parallel_for(spans.size(), [&](std::size_t i) {
     const TileSpan &s = spans[i];
     Tile &tile = dst.writable(s.tx, s.ty);
-    fn(tile, *src.tile(s.tx, s.ty), s.tx, s.ty, s.sub, opacity, masks[i]);
+    fn(tile, *src.tile(s.tx, s.ty), s.tx, s.ty, s.sub, opacity, fill, masks[i]);
     dst.finish(s.tx, s.ty);
   });
   IRect out;

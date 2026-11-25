@@ -33,6 +33,7 @@ struct LayerMeta {
   grRadial: u32,
   grReverse: u32,
   pw: vec2<f32>,
+  fill: f32,
 }
 
 ${COMPOSITE_PARAMS.wgsl}
@@ -163,10 +164,10 @@ fn bilinear(slot: u32, s: vec2<f32>, canvas: vec2<i32>) -> vec4<f32> {
   return vec4<f32>(v.rgb / v.a, v.a);
 }
 
-fn place(acc: vec4<f32>, src: vec4<f32>, k: f32, mode: u32, atop: bool) -> vec4<f32> {
-  if (!atop) { return over(acc, src, k, mode); }
+fn place(acc: vec4<f32>, src: vec4<f32>, k: f32, fill: f32, mode: u32, atop: bool, p: vec2<i32>) -> vec4<f32> {
+  if (!atop) { return overAt(acc, src, k, fill, mode, p); }
   if (acc.a <= 0.0) { return acc; }
-  return vec4<f32>(over(vec4<f32>(acc.rgb, 1.0), src, k, mode).rgb, acc.a);
+  return vec4<f32>(overAt(vec4<f32>(acc.rgb, 1.0), src, k, fill, mode, p).rgb, acc.a);
 }
 
 fn compositeAt(o: vec2<i32>) -> vec4<f32> {
@@ -199,7 +200,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
         if (m.pad == 1u) { k = k * nm; }
       }
       if (m.isolated != 0u) {
-        acc = over(back, acc, k, m.mode);
+        acc = overAt(back, acc, k, 1.0, m.mode, o * n);
       } else {
         acc = mixStraight(back, acc, k);
       }
@@ -236,7 +237,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       if (k <= 0.0) { continue; }
       let c8 = floor(clamp(acc.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + vec3<f32>(0.5)) / 255.0;
       let rgb = adjustRgb(c8, m.adjKind, m.adjA, m.adjB);
-      let mixed = over(vec4<f32>(acc.rgb, 1.0), vec4<f32>(rgb, 1.0), k, m.mode);
+      let mixed = overAt(vec4<f32>(acc.rgb, 1.0), vec4<f32>(rgb, 1.0), k, m.fill, m.mode, o * n);
       acc = vec4<f32>(mixed.rgb, acc.a);
       continue;
     }
@@ -306,7 +307,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       src = toneStroke(src, s, P.tool, u32(P.color.r));
     } else if (i == P.activeIndex && P.tool != 0u && P.editMask == 0u) {
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
-      src = paintStroke(src, s, P.tool, strokeColorAt(q), P.strokeMode);
+      src = paintStroke(src, s, P.tool, strokeColorAt(q), P.strokeMode, q * n);
     }
     if (i == P.activeIndex && P.adjKind != 0u && src.a > 0.0) {
       let k = selAtL(q);
@@ -340,9 +341,10 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       if (m.pad == 1u || m.pad == 3u) { src = vec4<f32>(src.rgb, src.a * nm); }
     }
     let atop = m.isolated == 2u;
-    acc = place(acc, src, m.opacity, m.mode, atop);
-    if (m.grOn != 0u && src.a > 0.0) { acc = place(acc, vec4<f32>(gc, src.a), m.grFrom.a * ga, m.grMode, atop); }
-    if (m.ovOn != 0u && src.a > 0.0) { acc = place(acc, vec4<f32>(m.ovColor.rgb, src.a), m.ovColor.a, m.ovMode, atop); }
+    let dp = o * n;
+    acc = place(acc, src, m.opacity, m.fill, m.mode, atop, dp);
+    if (m.grOn != 0u && src.a > 0.0) { acc = place(acc, vec4<f32>(gc, src.a), m.grFrom.a * ga, 1.0, m.grMode, atop, dp); }
+    if (m.ovOn != 0u && src.a > 0.0) { acc = place(acc, vec4<f32>(m.ovColor.rgb, src.a), m.ovColor.a, 1.0, m.ovMode, atop, dp); }
   }
   return acc;
 }

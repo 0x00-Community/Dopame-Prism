@@ -279,7 +279,10 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
         out.push_back(s);
       }
     }
-    CompositeLayer c{&l.raster, static_cast<float>(lo * l.fill), l.blend};
+    const BlendMode own = base ? BlendMode::Normal : l.blend;
+    const bool special = fill_special(own) && l.fill < 1.0;
+    CompositeLayer c{&l.raster, static_cast<float>(special ? lo : lo * l.fill), own};
+    c.fill = special ? static_cast<float>(l.fill) : 1.0f;
     c.index = i;
     c.low = l.low.width() == l.raster.width() && l.low.height() == l.raster.height() ? &l.low : nullptr;
     if (l.adjust) {
