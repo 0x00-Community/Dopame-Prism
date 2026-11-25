@@ -101,6 +101,9 @@ CMake 目标：`editor_base`、`editor_ops`、`editor_io`、`editor_document`、
   - 不按 alpha 判断：橡皮按 §5 保留 `C = C_l`，alpha 为 0 的像素可能带颜色字节；为让 `layer.read` 与公式逐位一致，只释放全零瓦片（§9 解读 10）。`bounds` 仍按 alpha≠0 计算。
 - 并行写不同瓦片安全：每个任务只改自己的网格槽位；同一个 `Tile` 被多个槽位共享时（整层填充），`use_count` 只会被别的任务调小，不会“看到 1 但其实还有人引用”。
 - `layer.create` 的 `fill`、文档白底：所有完整的内部瓦片共享**同一块** `Tile`，16384² 白底只占一块 256 KiB。
+- **均匀标记**（`Tile::uniform`，原子 64 位）：0 = 未知；`1 << 32 | rgba` = 整块 256² 都是这个颜色；`2 << 32` = 不均匀。`fill_raw` 建共享瓦片时直接 `mark_uniform`（指针即身份，读取时不扫）；其他瓦片在第一次被读取时由 `tile_uniform` 扫一遍并缓存结果。`Raster::writable` 与 `digest_valid` 一起清掉它，所以与摘要缓存依赖同一条不变式：瓦片只经 `writable` 原地修改；`clone_tile` 不复制标记（克隆后常被直接写）。扫描先用 `bounds` 排除“部分透明”的块，再按行 `memcmp` 一行图案，遇到第一个不同字节就停。
+- 用途是 `layer.read` / `mask.read` / `channel.read` / `composite.read` 的 `uniform_ok`（protocol §3.0）：`raster_uniform(raster, rect, level)` 把 L 级矩形换回 0 级区域，要求涉及的每块瓦片（在区域内的部分）都均匀且同色，L > 0 时 alpha 为 0 的颜色读作 `(0,0,0,0)`（与盒式平均一致）；`mask_uniform` 对蒙版做同样的事，直接用 `MaskTile::uniform`（`finish_mask_tile` 记下的值，空指针 = 缺省值的共享块），不均匀的块才扫子矩形；`composite.read` 先合成，再逐片扫输出。
+- 扫描代价（Apple M4，`/tmp` 一次性微基准，2000 块冷数据）：已标记 0.002 µs/块；均匀但未标记 9–10 µs/块；照片内容 0.6 µs/块（第一行就不同）；只有最后一个像素不同 9 µs/块；同一块 256 KiB 的 `memcpy` 约 4.5 µs，经管道传输约 175 µs（1.5 GB/s）。最坏情况多花一次传输的约 5%，且结果缓存在瓦片上，所以保留完整检查，不只认指针。16 位文档的 `layer.read` 读高字节平面，规则相同（低字节平面不经这条路）。
 
 ### 2.2 文档、历史与 undo
 
@@ -502,6 +505,8 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 `composite.read` 的 L 级：对每个可见图层先按下面的规则取 L 级像素（以及启用的蒙版的 L 级值），写进只覆盖该矩形的临时 `Raster` / `Mask`，再交给同一个 `composite_region`。这与 GPU 显示的做法相同（直接合成 L 级页），所以 CPU 显示与 GPU 显示看到的是同一幅图。测试 `service_composite_read_at_levels_matches_level_layers`：不透明单层时 L 级合成等于 `layer.read` L 级；带椭圆选区蒙版时，alpha 等于 `mask.read` L 级，颜色等于图层 L 级（1–4 级）。
 
 页面只取当前显示级别需要的瓦片（ARCH §6.4）。L 级像素 = 0 级 2^L×2^L 块（只算画布内的像素，n 个）的盒式平均：颜色按预乘求和 `c = round(Σ(c·a) / Σa)`，`a = round(Σa / n)`，`Σa = 0` 时为 `(0,0,0,0)`；蒙版 `round(Σm / n)`。256 是 2^L 的倍数，所以一个块总在同一块瓦片里：`read_level_rgba` 按输出行并行，每个输出像素直接在瓦片里累加（空瓦片直接写 0），不逐像素查找；蒙版按 64 个输出行一段先读出 0 级条带再归约。与朴素实现逐字节一致（`service_level_reads_box_filter_premultiplied`，1000×700 随机 alpha，1–4 级）。GPU 的 `DOWNSAMPLE` 用同一公式（浮点，±1）。
+
+带 `uniform_ok` 时（`kernel_read.cpp` 的 `read_tiles`）：先把结果矩形按该级的 256 网格切片，逐片问 `raster_uniform` / `mask_uniform`（只看瓦片，不读像素）；有均匀片时只读其余片，按片顺序紧排进二进制，均匀片只在 JSON 的 `uniform` 数组里给一个值。测试 `test_uniform_reads.cpp`：白底各级、混合瓦片、画布边缘的部分矩形、alpha 为 0 的填充色、16 位文档、蒙版与 alpha 通道、合成，每次都把展开结果与不带 `uniform_ok` 的回复逐字节比较。
 
 ### 6.18 内存归还（为什么不用 malloc 放大块）
 

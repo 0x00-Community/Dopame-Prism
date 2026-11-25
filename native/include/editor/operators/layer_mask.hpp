@@ -68,6 +68,7 @@ std::shared_ptr<MaskTile> editable_mask_tile(const Mask &grid, std::uint8_t valu
 void read_layer_mask(const LayerMask &mask, const IRect &rect, std::uint8_t *dst, std::size_t stride, ThreadPool &pool);
 void read_level_mask(const LayerMask &mask, int width, int height, const IRect &rect, int level, std::uint8_t *dst,
                      std::size_t stride, ThreadPool &pool);
+bool mask_uniform(const LayerMask &mask, int width, int height, const IRect &rect, int level, std::uint8_t &out);
 std::vector<std::uint8_t> mask_thumbnail(const LayerMask &mask, int max, int &out_width, int &out_height,
                                          ThreadPool &pool);
 

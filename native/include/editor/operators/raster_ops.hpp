@@ -38,6 +38,7 @@ Raster tile_pattern(const std::uint8_t *tile, int w, int h, int width, int heigh
                     ThreadPool &pool);
 void read_level_rgba(const Raster &raster, const IRect &rect, int level, std::uint8_t *dst, std::size_t stride,
                      ThreadPool &pool);
+bool raster_uniform(const Raster &raster, const IRect &rect, int level, Rgba8 &out);
 void thumbnail_size(int width, int height, int max, int &out_width, int &out_height);
 std::vector<std::uint8_t> thumbnail(const Raster &raster, int max, int &out_width, int &out_height, ThreadPool &pool);
 

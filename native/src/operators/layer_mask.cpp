@@ -289,6 +289,40 @@ void read_level_mask(const LayerMask &mask, int width, int height, const IRect &
   }
 }
 
+bool mask_uniform(const LayerMask &mask, int width, int height, const IRect &rect, int level, std::uint8_t &out) {
+  const IRect base = clip_rect64(static_cast<std::int64_t>(rect.x) << level, static_cast<std::int64_t>(rect.y) << level,
+                                 static_cast<std::int64_t>(rect.w) << level, static_cast<std::int64_t>(rect.h) << level,
+                                 IRect{0, 0, width, height});
+  if (base.empty()) {
+    return false;
+  }
+  const Mask &grid = *mask.grid;
+  bool first = true;
+  for (int ty = base.y / kTileSize; ty * kTileSize < base.bottom(); ++ty) {
+    for (int tx = base.x / kTileSize; tx * kTileSize < base.right(); ++tx) {
+      const MaskTile *tile = layer_mask_tile(grid, mask.value, tx, ty);
+      std::uint8_t value = 0;
+      if (tile->uniform >= 0) {
+        value = static_cast<std::uint8_t>(tile->uniform);
+      } else {
+        const IRect sub = intersect(base, grid.tile_rect(tx, ty));
+        const std::uint8_t *origin = tile->px + static_cast<std::size_t>(sub.y - ty * kTileSize) * kTileSize +
+                                     static_cast<std::size_t>(sub.x - tx * kTileSize);
+        if (!span_uniform(origin, kTileSize, sub.w, sub.h, 1, &value)) {
+          return false;
+        }
+      }
+      if (first) {
+        out = value;
+        first = false;
+      } else if (value != out) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 void refresh_mask_display(LayerMask &mask, int width, int height, ThreadPool &pool) {
   if (mask.density >= 1.0 && mask.feather <= 0.0) {
     mask.shown.reset();

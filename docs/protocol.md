@@ -84,6 +84,18 @@ Side-effecting methods (`document.create`, `document.open_png`, `document.open`,
 | `job.cancel` | `{job_id}` | `{cancelled: false}` (no long jobs yet) | — |
 | `capabilities.list` | `{}` | `{methods[], ops[], blend_modes[]}` | — |
 
+### 3.0 Uniform tiles in pixel reads (`uniform_ok`)
+
+`layer.read`, `mask.read`, `channel.read` and `composite.read` take an optional `uniform_ok: true`. Without it (old clients) nothing below applies and the reply is exactly as in the table above.
+
+With it, the worker splits the returned `rect` (already cut to the canvas, in level-L pixels for `level` L) on the 256-pixel grid of that level into **pieces**, row-major (top row of pieces first, each row left to right; a piece is `rect` ∩ one grid cell). A piece is **uniform** when every pixel in it has the same value. If no piece is uniform the reply is unchanged. Otherwise the result gets
+
+- `uniform`: an array with one entry per piece, in piece order: `[r, g, b, a]` (`rgba8` reads) or an integer 0..255 (`r8` reads) for a uniform piece, `null` for the others;
+
+and the binary carries **only the `null` pieces**, concatenated in piece order, each piece row-major with its own stride `piece.w × bytes per pixel` (`stride` in the result still describes the full rect and does not apply). When every piece is uniform the binary is empty. Expanding the pieces gives exactly the bytes of the reply without `uniform_ok` (tests `uniform_reads_*`).
+
+For a level L > 0 read a uniform piece has the value that the box filter gives a uniform block: the same colour, except that a colour with alpha 0 reads `(0, 0, 0, 0)`. The page asks for one 256² tile per request, so a white background tile costs a short JSON reply and no pixel bytes (native.md §2.1, gpu.md §2).
+
 ### 3.1 Assets (SPEC-07 data plane)
 
 Files never travel in one request. The page streams them into the worker in chunks; the worker keeps each one as a file (an **asset**) and decodes or serves it from there. `AssetRef = {asset_id, name, mime, size, sha256}`; `sha256` is the SHA-256 of the whole file, computed by the worker.

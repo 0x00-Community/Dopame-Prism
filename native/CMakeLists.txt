@@ -228,6 +228,7 @@ add_executable(editor_tests
   tests/document/test_fill_layers.cpp
   tests/document/test_groups.cpp
   tests/document/test_vector_mask.cpp
+  tests/document/test_uniform_reads.cpp
   tests/operators/test_filter_video.cpp
   tests/operators/test_filter_extra.cpp
   tests/operators/test_perspective_warp.cpp

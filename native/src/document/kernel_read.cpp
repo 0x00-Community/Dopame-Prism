@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <sys/stat.h>
 #include <type_traits>
 #include <unordered_map>
@@ -55,6 +56,121 @@ Json read_result(const IRect &rect) {
               {"alpha", "straight"}};
 }
 
+std::vector<IRect> tile_pieces(const IRect &rect) {
+  std::vector<IRect> out;
+  for (int y = rect.y; y < rect.bottom();) {
+    const int y1 = std::min(rect.bottom(), (y / kTileSize + 1) * kTileSize);
+    for (int x = rect.x; x < rect.right();) {
+      const int x1 = std::min(rect.right(), (x / kTileSize + 1) * kTileSize);
+      out.push_back({x, y, x1 - x, y1 - y});
+      x = x1;
+    }
+    y = y1;
+  }
+  return out;
+}
+
+using PieceProbe = std::function<bool(const IRect &, std::uint8_t *)>;
+using PieceRead = std::function<void(const IRect &, std::uint8_t *, std::size_t)>;
+
+Json uniform_value(const std::uint8_t *v, int bpp) {
+  if (bpp == 1) {
+    return v[0];
+  }
+  return Json::array({v[0], v[1], v[2], v[3]});
+}
+
+Blob read_tiles(const Json &payload, const IRect &rect, int bpp, const PieceProbe &probe, const PieceRead &read,
+                Json &result, const Blob *whole = nullptr) {
+  if (!rect.empty() && get_bool_or(payload, "uniform_ok", false)) {
+    const std::vector<IRect> pieces = tile_pieces(rect);
+    std::vector<std::array<std::uint8_t, 4>> values(pieces.size());
+    std::vector<std::uint8_t> flat(pieces.size(), 0);
+    std::size_t rest = 0;
+    bool any = false;
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+      flat[i] = probe(pieces[i], values[i].data()) ? 1 : 0;
+      any = any || flat[i];
+      if (!flat[i]) {
+        rest += static_cast<std::size_t>(pieces[i].w) * static_cast<std::size_t>(pieces[i].h) *
+                static_cast<std::size_t>(bpp);
+      }
+    }
+    if (any) {
+      Json marks = Json::array();
+      for (std::size_t i = 0; i < pieces.size(); ++i) {
+        marks.push_back(flat[i] ? uniform_value(values[i].data(), bpp) : Json(nullptr));
+      }
+      result["uniform"] = std::move(marks);
+      Blob blob = make_blob(rest);
+      std::size_t at = 0;
+      for (std::size_t i = 0; i < pieces.size(); ++i) {
+        if (flat[i]) {
+          continue;
+        }
+        const std::size_t stride = static_cast<std::size_t>(pieces[i].w) * static_cast<std::size_t>(bpp);
+        read(pieces[i], blob.bytes() + at, stride);
+        at += stride * static_cast<std::size_t>(pieces[i].h);
+      }
+      return blob;
+    }
+  }
+  if (whole) {
+    return *whole;
+  }
+  const std::size_t stride = static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(bpp);
+  Blob blob = make_blob(stride * static_cast<std::size_t>(rect.h));
+  if (!rect.empty()) {
+    read(rect, blob.bytes(), stride);
+  }
+  return blob;
+}
+
+Blob read_raster_tiles(const Json &payload, const Raster *source, const IRect &rect, int level, Json &result,
+                       ThreadPool &pool) {
+  return read_tiles(
+      payload, rect, 4,
+      [&](const IRect &piece, std::uint8_t *v) {
+        if (!source) {
+          std::memset(v, 0, 4);
+          return true;
+        }
+        Rgba8 c{};
+        if (!raster_uniform(*source, piece, level, c)) {
+          return false;
+        }
+        std::memcpy(v, c.data(), 4);
+        return true;
+      },
+      [&](const IRect &piece, std::uint8_t *dst, std::size_t stride) {
+        if (!source) {
+          for (int y = 0; y < piece.h; ++y) {
+            std::memset(dst + static_cast<std::size_t>(y) * stride, 0, static_cast<std::size_t>(piece.w) * 4);
+          }
+        } else if (level == 0) {
+          read_pixels(*source, piece, dst, stride, pool);
+        } else {
+          read_level_rgba(*source, piece, level, dst, stride, pool);
+        }
+      },
+      result);
+}
+
+Blob read_mask_tiles(const Json &payload, const LayerMask &mask, int width, int height, const IRect &rect, int level,
+                     Json &result, ThreadPool &pool) {
+  return read_tiles(
+      payload, rect, 1,
+      [&](const IRect &piece, std::uint8_t *v) { return mask_uniform(mask, width, height, piece, level, *v); },
+      [&](const IRect &piece, std::uint8_t *dst, std::size_t stride) {
+        if (level == 0) {
+          read_layer_mask(mask, piece, dst, stride, pool);
+        } else {
+          read_level_mask(mask, width, height, piece, level, dst, stride, pool);
+        }
+      },
+      result);
+}
+
 }
 
 Reply Kernel::layer_read(const Json &payload) {
@@ -66,19 +182,12 @@ Reply Kernel::layer_read(const Json &payload) {
     IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
     IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;
     check_output_size(rect);
-    Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
     const int at = find_layer(then, layer_id);
-    if (at < 0 || canvas_changed(then, doc.state)) {
-      std::memset(blob.bytes(), 0, blob.size);
-    } else if (level == 0) {
-      read_pixels(then.layers[static_cast<std::size_t>(at)].raster, rect, blob.bytes(),
-                  static_cast<std::size_t>(rect.w) * 4, pool_);
-    } else {
-      read_level_rgba(then.layers[static_cast<std::size_t>(at)].raster, rect, level, blob.bytes(),
-                      static_cast<std::size_t>(rect.w) * 4, pool_);
-    }
+    const Raster *past =
+        at < 0 || canvas_changed(then, doc.state) ? nullptr : &then.layers[static_cast<std::size_t>(at)].raster;
     Json result = read_result(rect);
     result["level"] = level;
+    Blob blob = read_raster_tiles(payload, past, rect, level, result, pool_);
     return {std::move(result), std::move(blob)};
   }
   int idx = find_layer(doc.state, layer_id);
@@ -132,17 +241,10 @@ Reply Kernel::layer_read(const Json &payload) {
     fail(StatusCode::InvalidArgument, "channel must be pixels, outside, shadow, stroke, fill, glow, inner, inner_glow, "
                                       "satin, pattern_overlay, bevel_highlight or bevel_shadow");
   }
-  Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
-  if (!source) {
-    std::memset(blob.bytes(), 0, blob.size);
-  } else if (level == 0) {
-    read_pixels(*source, rect, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
-  } else {
-    read_level_rgba(*source, rect, level, blob.bytes(), static_cast<std::size_t>(rect.w) * 4, pool_);
-  }
   Json result = read_result(rect);
   result["generation"] = layer.generation;
   result["level"] = level;
+  Blob blob = read_raster_tiles(payload, source, rect, level, result, pool_);
   return {std::move(result), std::move(blob)};
 }
 
@@ -289,7 +391,24 @@ Reply Kernel::composite_read(const Json &payload) {
   }
   Json result = read_result(rect);
   result["level"] = level;
-  return {std::move(result), std::move(blob)};
+  const std::uint8_t *full = blob.bytes();
+  Blob packed = read_tiles(
+      payload, rect, 4,
+      [&](const IRect &piece, std::uint8_t *v) {
+        return span_uniform(full + static_cast<std::size_t>(piece.y - rect.y) * stride +
+                                static_cast<std::size_t>(piece.x - rect.x) * 4,
+                            stride, piece.w, piece.h, 4, v);
+      },
+      [&](const IRect &piece, std::uint8_t *dst, std::size_t out_stride) {
+        for (int y = 0; y < piece.h; ++y) {
+          std::memcpy(dst + static_cast<std::size_t>(y) * out_stride,
+                      full + static_cast<std::size_t>(piece.y - rect.y + y) * stride +
+                          static_cast<std::size_t>(piece.x - rect.x) * 4,
+                      static_cast<std::size_t>(piece.w) * 4);
+        }
+      },
+      result, &blob);
+  return {std::move(result), std::move(packed)};
 }
 
 Reply Kernel::layer_thumbnail(const Json &payload) {
@@ -369,22 +488,15 @@ Reply Kernel::mask_read(const Json &payload) {
   if (bytes > kMaxBinBytes) {
     fail(StatusCode::OutOfBudget, "result of " + std::to_string(bytes) + " bytes exceeds max_bin; read a smaller rect");
   }
-  Blob blob;
-  if (!rect.empty()) {
-    blob = make_blob(bytes);
-    const LayerMask &view = *shown;
-    if (level == 0) {
-      read_layer_mask(view, rect, blob.bytes(), static_cast<std::size_t>(rect.w), pool_);
-    } else {
-      read_level_mask(view, doc.state.width, doc.state.height, rect, level, blob.bytes(),
-                      static_cast<std::size_t>(rect.w), pool_);
-    }
-  }
   Json result{{"rect", rect_json(rect)},
               {"stride", rect.empty() ? 0 : rect.w},
               {"format", "r8"},
               {"generation", display_mask_generation(layer)},
               {"level", level}};
+  Blob blob;
+  if (!rect.empty()) {
+    blob = read_mask_tiles(payload, *shown, doc.state.width, doc.state.height, rect, level, result, pool_);
+  }
   return {std::move(result), std::move(blob)};
 }
 
@@ -403,21 +515,15 @@ Reply Kernel::channel_read(const Json &payload) {
   if (bytes > kMaxBinBytes) {
     fail(StatusCode::OutOfBudget, "result of " + std::to_string(bytes) + " bytes exceeds max_bin; read a smaller rect");
   }
-  Blob blob;
-  if (!rect.empty()) {
-    blob = make_blob(bytes);
-    if (level == 0) {
-      read_layer_mask(ch.mask, rect, blob.bytes(), static_cast<std::size_t>(rect.w), pool_);
-    } else {
-      read_level_mask(ch.mask, doc.state.width, doc.state.height, rect, level, blob.bytes(),
-                      static_cast<std::size_t>(rect.w), pool_);
-    }
-  }
   Json result{{"rect", rect_json(rect)},
               {"stride", rect.empty() ? 0 : rect.w},
               {"format", "r8"},
               {"generation", ch.mask.generation},
               {"level", level}};
+  Blob blob;
+  if (!rect.empty()) {
+    blob = read_mask_tiles(payload, ch.mask, doc.state.width, doc.state.height, rect, level, result, pool_);
+  }
   return {std::move(result), std::move(blob)};
 }
 

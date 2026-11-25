@@ -3,6 +3,7 @@
 #include "editor/base/geometry.hpp"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -31,6 +32,7 @@ public:
   IRect bounds;
   mutable std::array<std::uint8_t, 32> digest{};
   mutable bool digest_valid = false;
+  mutable std::atomic<std::uint64_t> uniform{0};
 };
 
 using TilePtr = std::shared_ptr<Tile>;
@@ -38,6 +40,9 @@ using TilePtr = std::shared_ptr<Tile>;
 TilePtr make_zero_tile();
 TilePtr clone_tile(const Tile &src);
 bool update_tile_bounds(Tile &tile);
+void mark_uniform(const Tile &tile, const Rgba8 &color);
+bool tile_uniform(const Tile *tile, const IRect &local, Rgba8 &out);
+bool span_uniform(const std::uint8_t *px, std::size_t stride, int w, int h, int bpp, std::uint8_t *out);
 
 class Raster {
 public:

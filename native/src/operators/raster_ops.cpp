@@ -111,6 +111,7 @@ void fill_raw(Raster &raster, const Rgba8 &color) {
       fill_span(*tile, tx, ty, r, color);
       update_tile_bounds(*tile);
       if (whole) {
+        mark_uniform(*tile, color);
         full = tile;
       }
       raster.set_tile(tx, ty, std::move(tile));
@@ -345,6 +346,36 @@ void read_level_rgba(const Raster &raster, const IRect &rect, int level, std::ui
       o[3] = static_cast<std::uint8_t>((2 * sa + count) / (2 * count));
     }
   });
+}
+
+bool raster_uniform(const Raster &raster, const IRect &rect, int level, Rgba8 &out) {
+  const IRect base = clip_rect64(static_cast<std::int64_t>(rect.x) << level, static_cast<std::int64_t>(rect.y) << level,
+                                 static_cast<std::int64_t>(rect.w) << level, static_cast<std::int64_t>(rect.h) << level,
+                                 raster.canvas());
+  if (base.empty()) {
+    return false;
+  }
+  bool first = true;
+  for (int ty = base.y / kTileSize; ty * kTileSize < base.bottom(); ++ty) {
+    for (int tx = base.x / kTileSize; tx * kTileSize < base.right(); ++tx) {
+      const IRect sub = intersect(base, raster.tile_rect(tx, ty));
+      const IRect local{sub.x - tx * kTileSize, sub.y - ty * kTileSize, sub.w, sub.h};
+      Rgba8 value{};
+      if (!tile_uniform(raster.tile(tx, ty), local, value)) {
+        return false;
+      }
+      if (first) {
+        out = value;
+        first = false;
+      } else if (value != out) {
+        return false;
+      }
+    }
+  }
+  if (level > 0 && out[3] == 0) {
+    out = {0, 0, 0, 0};
+  }
+  return true;
 }
 
 void thumbnail_size(int width, int height, int max, int &out_width, int &out_height) {

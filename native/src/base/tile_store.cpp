@@ -2,10 +2,19 @@
 
 #include "editor/base/memory.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 
 namespace editor {
+
+namespace {
+
+constexpr std::uint64_t kUniformYes = std::uint64_t{1} << 32;
+constexpr std::uint64_t kUniformNo = std::uint64_t{2} << 32;
+constexpr IRect kWholeTile{0, 0, kTileSize, kTileSize};
+
+}
 
 void TileBlockFree::operator()(std::uint8_t *block) const { cached_block_free(block, kTileBytes); }
 
@@ -69,6 +78,65 @@ bool update_tile_bounds(Tile &tile) {
   return !any_byte;
 }
 
+void mark_uniform(const Tile &tile, const Rgba8 &color) {
+  std::uint32_t word = 0;
+  std::memcpy(&word, color.data(), 4);
+  tile.uniform.store(kUniformYes | word, std::memory_order_relaxed);
+}
+
+bool span_uniform(const std::uint8_t *px, std::size_t stride, int w, int h, int bpp, std::uint8_t *out) {
+  if (w <= 0 || h <= 0) {
+    return false;
+  }
+  std::memcpy(out, px, static_cast<std::size_t>(bpp));
+  std::uint8_t pattern[kTileStride];
+  for (std::size_t i = 0; i < kTileStride; ++i) {
+    pattern[i] = out[i % static_cast<std::size_t>(bpp)];
+  }
+  const std::size_t row_bytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(bpp);
+  for (int y = 0; y < h; ++y) {
+    const std::uint8_t *row = px + static_cast<std::size_t>(y) * stride;
+    for (std::size_t i = 0; i < row_bytes; i += kTileStride) {
+      if (std::memcmp(row + i, pattern, std::min(kTileStride, row_bytes - i)) != 0) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool tile_uniform(const Tile *tile, const IRect &local, Rgba8 &out) {
+  if (!tile) {
+    out = {0, 0, 0, 0};
+    return true;
+  }
+  const std::uint64_t state = tile->uniform.load(std::memory_order_relaxed);
+  if ((state & ~std::uint64_t{0xffffffff}) == kUniformYes) {
+    const auto word = static_cast<std::uint32_t>(state);
+    std::memcpy(out.data(), &word, 4);
+    return true;
+  }
+  const bool whole = local == kWholeTile;
+  if (whole && state == kUniformNo) {
+    return false;
+  }
+  const IRect inside = intersect(tile->bounds, local);
+  bool uniform = false;
+  if (inside.empty() || inside == local) {
+    const std::uint8_t *origin =
+        tile->px + (static_cast<std::size_t>(local.y) * kTileSize + static_cast<std::size_t>(local.x)) * 4;
+    uniform = span_uniform(origin, kTileStride, local.w, local.h, 4, out.data());
+  }
+  if (whole) {
+    if (uniform) {
+      mark_uniform(*tile, out);
+    } else {
+      tile->uniform.store(kUniformNo, std::memory_order_relaxed);
+    }
+  }
+  return uniform;
+}
+
 Raster::Raster(int width, int height)
     : width_(width), height_(height), tiles_x_((width + kTileSize - 1) / kTileSize),
       tiles_y_((height + kTileSize - 1) / kTileSize) {
@@ -87,6 +155,7 @@ Tile &Raster::writable(int tx, int ty) {
     slot = clone_tile(*slot);
   }
   slot->digest_valid = false;
+  slot->uniform.store(0, std::memory_order_relaxed);
   return *slot;
 }
 
