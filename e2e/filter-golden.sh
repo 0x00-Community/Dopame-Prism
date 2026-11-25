@@ -5,7 +5,7 @@
 set -eu
 LOG=$1
 IMAGE=$2
-CLI=${ACDEV_CLI:-/Users/guzhengcheng/work_space/dopame/build/acdev-os}
+CLI=${ACDEV_CLI:-/Users/guzhengcheng/work_space/dopame/build/acdev-main}
 HERE=$(cd "$(dirname "$0")" && pwd)
 D="$HERE/drive.sh"
 WEB=dopame-ps

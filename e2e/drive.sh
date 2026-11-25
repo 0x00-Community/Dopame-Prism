@@ -2,7 +2,7 @@
 # Drives the running editor (acdev dev) with keyboard and pointer input only:
 #   e2e/drive.sh newdoc | closeall | stroke <shape> [x y w h steps] | keys <key> [mods...] | tool <letter> | shot <file>
 set -eu
-CLI=${ACDEV_CLI:-/Users/guzhengcheng/work_space/dopame/build/acdev-os}
+CLI=${ACDEV_CLI:-/Users/guzhengcheng/work_space/dopame/build/acdev-main}
 BUN=/Users/guzhengcheng/work_space/dopame/build/tools/bun/node_modules/.bin/bun
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 WEB=dopame-ps

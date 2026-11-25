@@ -4,7 +4,7 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
-    "dev": "../build/acdev-os dev --verbose",
+    "dev": "../build/acdev-main dev --verbose",
     "typecheck": "tsc --noEmit -p .",
     "build:native": "tools/build-native.sh",
     "check:layers": "bun tools/check-layers.ts"

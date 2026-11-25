@@ -45,5 +45,5 @@ A file may import from its own directory tree and from any lower layer, never up
 ```bash
 tools/build-native.sh                      # CMake + Ninja → public/bin/darwin-arm64/editor-worker, runs native tests
 bun install                                # once
-../build/acdev-os dev --verbose            # patched runtime (../os); ../build/acdev-main for upstream main
+../build/acdev-main dev --verbose          # upstream main runtime (contains our O1-O20); see ../build/README.md
 ```
