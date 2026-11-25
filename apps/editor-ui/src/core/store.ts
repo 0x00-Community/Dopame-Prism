@@ -265,6 +265,7 @@ export interface BucketSettings {
   allLayers: boolean
   opacity: number
   mode: BlendMode
+  antialias: boolean
 }
 
 export type ReplaceMode = 'hue' | 'saturation' | 'color' | 'luminosity'
@@ -636,7 +637,7 @@ class Store {
     eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25, ...NO_SCATTER },
     tone: { range: 'midtones', exposure: 0.5, sponge: 'desaturate', spongeFlow: 0.5 },
     focus: { blur: 0.5, sharpen: 0.5, smudge: 0.5, finger: false },
-    bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, mode: 'normal' },
+    bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, mode: 'normal', antialias: true },
     bgEraser: { sampling: 'continuous', limits: 'contiguous', tolerance: 128, protect: false },
     magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true, mode: 'normal' },
     patch: { mode: 'source' },

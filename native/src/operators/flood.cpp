@@ -1,3 +1,4 @@
+#include "editor/selection.hpp"
 #include "editor/flood.hpp"
 
 #include "editor/blend.hpp"
@@ -57,6 +58,8 @@ struct Flood {
     return static_cast<std::size_t>(ty) * static_cast<std::size_t>(tiles_x()) + static_cast<std::size_t>(tx);
   }
 };
+
+constexpr double kAntialiasFeather = 0.6;
 
 class OverMemo {
 public:
@@ -613,6 +616,18 @@ Rgba8 flood_reference(const Raster &raster, const std::vector<CompositeLayer> *c
 
 IRect flood_fill(Raster &raster, const FloodParams &params, const std::vector<CompositeLayer> *composite,
                  ThreadPool &pool, const Mask *mask) {
+  if (params.antialias) {
+    FloodParams plain = params;
+    plain.antialias = false;
+    Coverage coverage;
+    coverage.grid = flood_select(raster, plain, composite, pool);
+    const SelectionPtr soft =
+        apply_coverage(mask, coverage, kAntialiasFeather, mask ? SelectMode::Intersect : SelectMode::Replace, pool);
+    FloodParams everywhere = plain;
+    everywhere.tolerance = 255;
+    everywhere.contiguous = false;
+    return flood_fill(raster, everywhere, nullptr, pool, soft.get());
+  }
   if (params.color[3] == 0) {
     return {};
   }

@@ -40,6 +40,7 @@ export function floodFill(x: number, y: number): void {
     contiguous: bucket.contiguous,
     sample: bucket.allLayers ? 'composite' : 'layer',
     ...(bucket.mode !== 'normal' ? { blend: bucket.mode } : {}),
+    ...(bucket.antialias ? { antialias: true } : {}),
   }
   void guarded(() => doc.commit('Paint Bucket', [op('fill.flood', doc.activeLayerId, args)]))
 }

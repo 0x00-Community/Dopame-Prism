@@ -33,6 +33,7 @@ namespace ops {
 
 namespace {
 
+
 bool parse_clip(const Json &args, const IRect &canvas, IRect &out) {
   if (!has_field(args, "clip")) {
     return false;
@@ -700,13 +701,16 @@ void op_fill_flood(OpContext &c, const Json &op, const Json &args) {
     fail(StatusCode::InvalidArgument, "sample must be \"layer\" or \"composite\"");
   }
   p.has_clip = parse_clip(args, canvas, p.clip);
+  p.antialias = get_bool_or(args, "antialias", false);
   Layer &layer = c.state.layers[idx];
   const IRect rect = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    std::vector<CompositeLayer> layers;
+    const std::vector<CompositeLayer> *composite = nullptr;
     if (sample == "composite") {
-      std::vector<CompositeLayer> layers = composite_layers(c.state);
-      return flood_fill(layer.raster, p, &layers, c.pool, selection_of(c.state));
+      layers = composite_layers(c.state);
+      composite = &layers;
     }
-    return flood_fill(layer.raster, p, nullptr, c.pool, selection_of(c.state));
+    return flood_fill(layer.raster, p, composite, c.pool, selection_of(c.state));
   });
   add_rect(c, layer.id, rect);
 }

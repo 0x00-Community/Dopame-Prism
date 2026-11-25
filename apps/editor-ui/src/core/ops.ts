@@ -170,6 +170,7 @@ export interface OpArgs {
     readonly contiguous: boolean
     readonly sample: 'layer' | 'composite'
     readonly blend?: BlendMode
+    readonly antialias?: boolean
   }
   'gradient.apply': {
     readonly kind: 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond'

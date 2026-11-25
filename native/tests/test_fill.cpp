@@ -712,3 +712,39 @@ TEST(gradient_and_bucket_blend_modes_and_gradient_dither) {
   CHECK(std::abs(px(b, 5, 5)[0] - 100) <= 1);
   CHECK(std::abs(px(b, 5, 5)[1] - 50) <= 1);
 }
+
+TEST(bucket_antialias_softens_only_the_region_edge) {
+  auto disk = [] {
+    Raster r(64, 64);
+    fill_raw(r, {{255, 255, 255, 255}});
+    std::vector<std::uint8_t> px(64 * 64 * 4);
+    read_pixels(r, r.canvas(), px.data(), 64 * 4, pool());
+    for (int y = 0; y < 64; ++y) {
+      for (int x = 0; x < 64; ++x) {
+        if ((x - 32) * (x - 32) + (y - 32) * (y - 32) < 15 * 15) {
+          std::uint8_t *q = px.data() + (y * 64 + x) * 4;
+          q[0] = 0;
+          q[1] = 0;
+          q[2] = 0;
+        }
+      }
+    }
+    write_pixels(r, 0, 0, px.data(), 64, 64, 64 * 4, pool());
+    return r;
+  };
+  Raster hard = disk();
+  Raster soft = disk();
+  FloodParams f = flood(32, 32, {{255, 0, 0, 255}}, 0, true);
+  flood_fill(hard, f, nullptr, pool());
+  f.antialias = true;
+  flood_fill(soft, f, nullptr, pool());
+  CHECK(px(soft, 32, 32) == (Px{255, 0, 0, 255}));
+  CHECK(px(soft, 2, 2) == (Px{255, 255, 255, 255}));
+  int partial = 0;
+  for (int x = 10; x < 54; ++x) {
+    const Px p = px(soft, x, 32);
+    partial += p[0] == 255 && p[1] > 0 && p[1] < 255;
+  }
+  CHECK(partial >= 2);
+  CHECK(px(hard, 17, 32)[1] == 255 || px(hard, 17, 32)[1] == 0);
+}

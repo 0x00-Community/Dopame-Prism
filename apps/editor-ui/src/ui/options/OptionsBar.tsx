@@ -609,7 +609,7 @@ export function OptionsBar() {
           <Field label="Tolerance:">
             <Slider value={bucket.tolerance} min={0} max={255} format={(v) => `${v}`} onChange={(v) => setBucket({ tolerance: v })} width={90} />
           </Field>
-          <Check label="Anti-alias" checked={false} disabled />
+          <Check label="Anti-alias" checked={bucket.antialias} onChange={(antialias) => setBucket({ antialias })} />
           <Check label="Contiguous" checked={bucket.contiguous} onChange={(v) => setBucket({ contiguous: v })} />
           <Check label="All Layers" checked={bucket.allLayers} onChange={(v) => setBucket({ allLayers: v })} />
         </>

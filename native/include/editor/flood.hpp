@@ -21,6 +21,7 @@ struct FloodParams {
   bool has_clip = false;
   IRect clip;
   BlendMode blend = BlendMode::Normal;
+  bool antialias = false;
 };
 
 Rgba8 flood_reference(const Raster &raster, const std::vector<CompositeLayer> *composite, int x, int y,
