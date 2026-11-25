@@ -1,10 +1,8 @@
 import { render } from '../paint/text.ts'
-import { releaseAsset, writeAsset } from '../session/assets.ts'
 import { op, type EditOp } from '../model/ops.ts'
-import { call, newId } from '../platform/rpc.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
-import type { ExportFormat, LayerNode, Snapshot } from '../model/types.ts'
+import type { ExportFormat, LayerNode } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { pickFolder } from '../platform/fileAccess.ts'
@@ -116,20 +114,11 @@ export function exportDataSets(doc: DocumentSession, vars: Variables, sets: Data
     const col = nameColumn ? sets.headers.indexOf(nameColumn) : -1
     for (const [i, row] of sets.rows.entries()) {
       store.set({ status: `Data Sets as Files: ${i + 1} of ${sets.rows.length}` })
-      const snap = (await call<Snapshot>('document.duplicate', { document_id: doc.id, name: doc.snapshot.name }, { idempotencyKey: newId('duplicate') })).result
-      const temp = new TempDoc(snap.document_id, snap.revision)
-      try {
-        for (const step of planDataSet(snap.nodes, vars, sets, i)) await temp.commit('Apply Data Set', step.ops, step.bin)
-        const asset = await temp.export(format, format === 'psd' ? {} : { quality: 90, convert_srgb: true, embed_profile: false })
-        try {
-          const label = col >= 0 && row[col]?.trim() ? row[col]!.trim() : `${doc.snapshot.name}_${String(i + 1).padStart(2, '0')}`
-          await writeAsset(dir, `${fileSafe(label, '_')}.${EXTENSION[format]}`, asset)
-        } finally {
-          releaseAsset(asset)
-        }
-      } finally {
-        await temp.close()
-      }
+      await TempDoc.use(TempDoc.duplicate(doc), async (temp) => {
+        for (const step of planDataSet(temp.snapshot.nodes, vars, sets, i)) await temp.commit('Apply Data Set', step.ops, step.bin)
+        const label = col >= 0 && row[col]?.trim() ? row[col]!.trim() : `${doc.snapshot.name}_${String(i + 1).padStart(2, '0')}`
+        await temp.exportTo(dir, `${fileSafe(label, '_')}.${EXTENSION[format]}`, format, format === 'psd' ? {} : { quality: 90, convert_srgb: true, embed_profile: false })
+      })
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
     store.set({ status: `Exported ${sets.rows.length} data set${sets.rows.length === 1 ? '' : 's'} to ${dir.name} in ${seconds} s` })

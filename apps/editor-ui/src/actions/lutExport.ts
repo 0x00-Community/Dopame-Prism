@@ -1,7 +1,7 @@
 import { op, type EditOp } from '../model/ops.ts'
-import { call, newId } from '../platform/rpc.ts'
+import { call } from '../platform/rpc.ts'
 import { store } from '../state/store.ts'
-import type { Rect, Snapshot } from '../model/types.ts'
+import type { Rect } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
@@ -53,19 +53,14 @@ export function exportColorLookup(): Promise<void> {
     const handle = await pickSaveHandle(`${doc.snapshot.name}.cube`, [{ description: 'Cube LUT', accept: { 'text/plain': ['.cube'] } }])
     if (!handle) return
     const t0 = performance.now()
-    const snap = (await call<Snapshot>('document.duplicate', { document_id: doc.id, name: doc.snapshot.name }, { idempotencyKey: newId('duplicate') })).result
-    const temp = new TempDoc(snap.document_id, snap.revision)
-    let rgba: Uint8Array
-    try {
-      const hide: EditOp[] = snap.nodes.filter((l) => l.kind !== 'adjustment' && l.kind !== 'group' && l.visible).map((l) => op('layer.visibility.set', l.id, { visible: false }))
+    const rgba = await TempDoc.use(TempDoc.duplicate(doc), async (temp) => {
+      const hide: EditOp[] = temp.snapshot.nodes.filter((l) => l.kind !== 'adjustment' && l.kind !== 'group' && l.visible).map((l) => op('layer.visibility.set', l.id, { visible: false }))
       if (hide.length > 0) await temp.commit('Hide Pixels', hide)
       const rect: Rect = { x: 0, y: 0, w: n * n, h: n }
       await temp.commit('Lattice', [op('pixels.paste', '', { rect, name: 'Lattice', index: 0 })], latticeImage(n))
       const reply = await call<{ rect: Rect }>('composite.read', { document_id: temp.id, rect, level: 0 })
-      rgba = reply.bin ?? new Uint8Array()
-    } finally {
-      await temp.close()
-    }
+      return reply.bin ?? new Uint8Array()
+    })
     const text = cubeText(doc.snapshot.name, n, rgba)
     await writeBytes(handle, text)
     store.set({ status: `Exported ${handle.name}: ${n}³ grid from the adjustment layers in ${Math.round(performance.now() - t0)} ms` })

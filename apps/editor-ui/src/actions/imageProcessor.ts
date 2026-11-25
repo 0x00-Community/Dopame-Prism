@@ -1,9 +1,6 @@
-import { releaseAsset, uploadFile, writeAsset } from '../session/assets.ts'
 import { op } from '../model/ops.ts'
-import { call, newId } from '../platform/rpc.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
-import type { Snapshot } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { pickFolder, pickImages } from '../platform/fileAccess.ts'
@@ -31,7 +28,7 @@ export interface ProcessorOptions {
   readonly copyright: string
 }
 
-type Source = { readonly name: string; readonly load: () => Promise<Snapshot> }
+type Source = { readonly name: string; readonly load: () => Promise<TempDoc> }
 
 const FORMATS = [
   { key: 'jpeg', format: 'jpeg', folder: 'JPEG', ext: 'jpg' },
@@ -40,25 +37,11 @@ const FORMATS = [
 ] as const
 
 function openSources(docs: readonly DocumentSession[]): Source[] {
-  return docs.map((d) => ({
-    name: d.snapshot.name,
-    load: async () => (await call<Snapshot>('document.duplicate', { document_id: d.id, name: d.snapshot.name }, { idempotencyKey: newId('duplicate') })).result,
-  }))
+  return docs.map((d) => ({ name: d.snapshot.name, load: () => TempDoc.duplicate(d) }))
 }
 
 function fileSources(files: readonly File[]): Source[] {
-  return files.map((f) => ({
-    name: f.name,
-    load: async () => {
-      const asset = await uploadFile(f)
-      try {
-        const payload = { name: safeStem(f.name), asset_id: asset.asset_id, profile_policy: 'keep' }
-        return (await call<Snapshot>('document.open', payload, { idempotencyKey: newId('open') })).result
-      } finally {
-        releaseAsset(asset)
-      }
-    },
-  }))
+  return files.map((f) => ({ name: f.name, load: () => TempDoc.openFile(f, safeStem(f.name), 'keep') }))
 }
 
 export function runImageProcessor(o: ProcessorOptions): Promise<void> {
@@ -88,9 +71,8 @@ export function runImageProcessor(o: ProcessorOptions): Promise<void> {
     for (const [i, source] of sources.entries()) {
       store.set({ status: `Image Processor: ${i + 1} of ${sources.length} — ${source.name}` })
       const stem = unique(safeStem(source.name))
-      const snap = await source.load()
-      const doc = new TempDoc(snap.document_id, snap.revision)
-      try {
+      await TempDoc.use(source.load(), async (doc) => {
+        const snap = doc.snapshot
         if (o.copyright.trim()) {
           const info = { ...(snap.info ?? {}), copyright_status: 'copyrighted' as const, copyright_notice: o.copyright.trim() }
           await doc.commit('Copyright', [op('document.info.set', '', { info })])
@@ -114,17 +96,10 @@ export function runImageProcessor(o: ProcessorOptions): Promise<void> {
               ...(f.format === 'jpeg' ? { quality: o.jpeg.quality } : {}),
             }
           }
-          const asset = await doc.export(f.format, options)
-          try {
-            await writeAsset(await folder(f.folder), `${stem}.${f.ext}`, asset)
-            written += 1
-          } finally {
-            releaseAsset(asset)
-          }
+          await doc.exportTo(await folder(f.folder), `${stem}.${f.ext}`, f.format, options)
+          written += 1
         }
-      } finally {
-        await doc.close()
-      }
+      })
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
     store.set({ status: `Image Processor wrote ${written} file${written === 1 ? '' : 's'} for ${sources.length} image${sources.length === 1 ? '' : 's'} to ${root.name} in ${seconds} s` })

@@ -1,10 +1,8 @@
 import { fontString, render, antialiasPatch, type TextSpec } from '../paint/text.ts'
-import { releaseAsset, uploadFile, type AssetRef } from '../session/assets.ts'
+import { releaseAsset, type AssetRef } from '../session/assets.ts'
 import { op } from '../model/ops.ts'
-import { call, newId } from '../platform/rpc.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
-import type { Snapshot } from '../model/types.ts'
 import { displayFactory } from '../session/displayFactory.ts'
 import { fitSize } from './imageProcessor.ts'
 import { guarded } from './internal.ts'
@@ -47,21 +45,11 @@ export function sheetCells(o: ContactSheetOptions): { cells: SheetCell[]; captio
 }
 
 async function thumbnail(file: File, boxW: number, boxH: number): Promise<{ asset: AssetRef; width: number; height: number }> {
-  const upload = await uploadFile(file)
-  let snap: Snapshot
-  try {
-    snap = (await call<Snapshot>('document.open', { name: stem(file.name), asset_id: upload.asset_id, profile_policy: 'convert' }, { idempotencyKey: newId('open') })).result
-  } finally {
-    releaseAsset(upload)
-  }
-  const temp = new TempDoc(snap.document_id, snap.revision)
-  try {
-    const size = fitSize(snap.width, snap.height, boxW, boxH, true)
+  return TempDoc.use(TempDoc.openFile(file, stem(file.name), 'convert'), async (temp) => {
+    const size = fitSize(temp.snapshot.width, temp.snapshot.height, boxW, boxH, true)
     const asset = await temp.export('png', { width: size.width, height: size.height, convert_srgb: true, embed_profile: false })
     return { asset, ...size }
-  } finally {
-    await temp.close()
-  }
+  })
 }
 
 export function contactSheet(o: ContactSheetOptions): Promise<void> {

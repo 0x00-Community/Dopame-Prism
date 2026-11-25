@@ -1,9 +1,7 @@
-import { releaseAsset, uploadFile, type AssetRef } from '../session/assets.ts'
+import { releaseAsset, type AssetRef } from '../session/assets.ts'
 import { op } from '../model/ops.ts'
-import { call, newId } from '../platform/rpc.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
-import type { Snapshot } from '../model/types.ts'
 import { displayFactory } from '../session/displayFactory.ts'
 import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
@@ -12,20 +10,10 @@ import { stem } from '../formats/fileNames.ts'
 import { pickImages } from '../platform/fileAccess.ts'
 
 async function flattened(file: File): Promise<{ asset: AssetRef; width: number; height: number }> {
-  const upload = await uploadFile(file)
-  let snap: Snapshot
-  try {
-    snap = (await call<Snapshot>('document.open', { name: stem(file.name), asset_id: upload.asset_id, profile_policy: 'convert' }, { idempotencyKey: newId('open') })).result
-  } finally {
-    releaseAsset(upload)
-  }
-  const temp = new TempDoc(snap.document_id, snap.revision)
-  try {
+  return TempDoc.use(TempDoc.openFile(file, stem(file.name), 'convert'), async (temp) => {
     const asset = await temp.export('png', { convert_srgb: true, embed_profile: false })
-    return { asset, width: snap.width, height: snap.height }
-  } finally {
-    await temp.close()
-  }
+    return { asset, width: temp.snapshot.width, height: temp.snapshot.height }
+  })
 }
 
 export function loadFilesIntoStack(align: boolean): Promise<void> {

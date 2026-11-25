@@ -1,9 +1,7 @@
 import { isGroup } from '../model/layerTree.ts'
 import { store } from '../state/store.ts'
 import { op, type EditOp } from '../model/ops.ts'
-import { releaseAsset, writeAsset } from '../session/assets.ts'
-import { call, newId } from '../platform/rpc.ts'
-import type { ExportFormat, LayerComp, LayerCompState, LayerNode, Snapshot } from '../model/types.ts'
+import type { ExportFormat, LayerComp, LayerCompState, LayerNode } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { pickFolder } from '../platform/fileAccess.ts'
@@ -88,20 +86,12 @@ export function layerCompsToFiles(o: CompsToFilesOptions): Promise<void> {
     const t0 = performance.now()
     for (const [i, comp] of comps.entries()) {
       store.set({ status: `Layer Comps to Files: ${i + 1} of ${comps.length} — ${comp.name}` })
-      const snap = (await call<Snapshot>('document.duplicate', { document_id: doc.id, name: comp.name }, { idempotencyKey: newId('duplicate') })).result
-      const temp = new TempDoc(snap.document_id, snap.revision)
-      try {
-        const ops = compOps(snap.nodes, comp)
+      await TempDoc.use(TempDoc.duplicate(doc, comp.name), async (temp) => {
+        const ops = compOps(temp.snapshot.nodes, comp)
         if (ops.length > 0) await temp.commit('Apply Layer Comp', ops)
-        const asset = await temp.export(o.format, o.format === 'psd' ? {} : { quality: o.quality, convert_srgb: false, embed_profile: o.embedProfile })
-        try {
-          await writeAsset(dir, `${fileSafe(o.prefix, 'Layer Comp')}_${String(i).padStart(4, '0')}_${fileSafe(comp.name, 'Layer Comp')}.${EXTENSION[o.format]}`, asset)
-        } finally {
-          releaseAsset(asset)
-        }
-      } finally {
-        await temp.close()
-      }
+        const name = `${fileSafe(o.prefix, 'Layer Comp')}_${String(i).padStart(4, '0')}_${fileSafe(comp.name, 'Layer Comp')}.${EXTENSION[o.format]}`
+        await temp.exportTo(dir, name, o.format, o.format === 'psd' ? {} : { quality: o.quality, convert_srgb: false, embed_profile: o.embedProfile })
+      })
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
     store.set({ status: `Exported ${comps.length} layer comp${comps.length === 1 ? '' : 's'} to ${dir.name} in ${seconds} s` })

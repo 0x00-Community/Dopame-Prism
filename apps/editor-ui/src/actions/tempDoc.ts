@@ -1,25 +1,50 @@
-import type { AssetRef } from '../session/assets.ts'
+import { releaseAsset, uploadFile, writeAsset, type AssetRef } from '../session/assets.ts'
+import type { DocumentSession } from '../session/session.ts'
+import { buildTransaction } from '../session/transaction.ts'
+import type { ProfilePolicy } from '../model/colorProfile.ts'
 import type { EditOp } from '../model/ops.ts'
 import { call, newId } from '../platform/rpc.ts'
-import type { Receipt } from '../model/types.ts'
+import type { Receipt, Snapshot } from '../model/types.ts'
 
 export class TempDoc {
-  constructor(
-    readonly id: string,
-    public revision: number,
-  ) {}
+  revision: number
+  #closed = false
+
+  private constructor(readonly snapshot: Snapshot) {
+    this.revision = snapshot.revision
+  }
+
+  get id(): string {
+    return this.snapshot.document_id
+  }
+
+  static async duplicate(source: DocumentSession, name = source.snapshot.name): Promise<TempDoc> {
+    await source.idle()
+    const reply = await call<Snapshot>('document.duplicate', { document_id: source.id, name }, { idempotencyKey: newId('duplicate') })
+    return new TempDoc(reply.result)
+  }
+
+  static async openFile(file: File, name: string, policy: ProfilePolicy): Promise<TempDoc> {
+    const upload = await uploadFile(file)
+    try {
+      const reply = await call<Snapshot>('document.open', { name, asset_id: upload.asset_id, profile_policy: policy }, { idempotencyKey: newId('open') })
+      return new TempDoc(reply.result)
+    } finally {
+      releaseAsset(upload)
+    }
+  }
+
+  static async use<T>(make: Promise<TempDoc>, work: (doc: TempDoc) => Promise<T>): Promise<T> {
+    const doc = await make
+    try {
+      return await work(doc)
+    } finally {
+      await doc.close()
+    }
+  }
 
   async commit(label: string, operations: readonly EditOp[], bin?: Uint8Array): Promise<void> {
-    const transaction = {
-      schema_version: '1.0',
-      transaction_id: newId('tx'),
-      document_id: this.id,
-      expected_revision: this.revision,
-      origin: 'human',
-      label,
-      policy: { principal: 'user', scopes: ['document:write'], approved: true },
-      operations,
-    }
+    const transaction = buildTransaction({ documentId: this.id, revision: this.revision, label, operations })
     const reply = await call<Receipt>('edit.commit', { document_id: this.id, transaction }, { idempotencyKey: transaction.transaction_id, ...(bin ? { bin } : {}) })
     this.revision = reply.result.revision
   }
@@ -28,8 +53,18 @@ export class TempDoc {
     return (await call<AssetRef>('document.export', { document_id: this.id, format, ...options }, { idempotencyKey: newId('export') })).result
   }
 
-  close(): Promise<unknown> {
-    return call('document.close', { document_id: this.id }).catch(() => undefined)
+  async exportTo(dir: FileSystemDirectoryHandle, name: string, format: string, options: Record<string, unknown>): Promise<void> {
+    const asset = await this.export(format, options)
+    try {
+      await writeAsset(dir, name, asset)
+    } finally {
+      releaseAsset(asset)
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.#closed) return
+    this.#closed = true
+    await call('document.close', { document_id: this.id }).catch(() => undefined)
   }
 }
-

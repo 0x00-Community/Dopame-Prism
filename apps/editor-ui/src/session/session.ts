@@ -9,6 +9,7 @@ import type { ProfilePolicy, ProfileProbe, ProfileReport } from '../model/colorP
 import { type Adjustment, type ChannelInfo, type CompatReport, type ExportFormat, type HistoryEntry, type LayerNode, type Receipt, type Rect, type Snapshot, type WireColorStop } from '../model/types.ts'
 import { GoldenDiff } from '../platform/golden.ts'
 import { type Thumb, unionRect, runLimited, boxThumb, firstRegion } from './sessionUtil.ts'
+import { buildTransaction } from './transaction.ts'
 
 const GHOST = '::outside'
 const MASK_VIEW = '::maskview'
@@ -578,19 +579,16 @@ export class DocumentSession {
       this.#ensureOpen()
       const t0 = performance.now()
       const amend = options.amend && this.#lastCommit?.label === label ? this.#lastCommit.tx : undefined
-      const transaction = {
-        schema_version: '1.0',
-        transaction_id: newId('tx'),
-        document_id: this.id,
-        expected_revision: this.snapshot.revision,
-        origin: options.origin ?? 'human',
+      const transaction = buildTransaction({
+        documentId: this.id,
+        revision: this.snapshot.revision,
         label,
-        policy: { principal: 'user', scopes: ['document:write'], approved: true },
         operations,
+        ...(options.origin ? { origin: options.origin } : {}),
         ...(amend ? { amend } : {}),
         ...(options.preview ? { preview: true } : {}),
         ...(this.colorChannel ? { channel: this.colorChannel } : {}),
-      }
+      })
       const reply = await call<Receipt>(
         'edit.commit',
         { document_id: this.id, transaction },
