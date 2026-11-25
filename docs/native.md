@@ -558,6 +558,8 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - **写**：`write_psd` 不在内存里保存整个文件：每组通道（图层的 4 个通道 / 蒙版 / 合成图）先扫一遍算出每行的 RLE 长度（`measure`，只存长度），这样就能先写出各节的长度，再按通道顺序逐行压缩、输出到资产文件（`assets_.append`，边写边算 SHA-256）。合成图共做 5 次（量 1 次 + 输出 4 次，因为 PSD 要求按通道存放）。
 - **测量**（Apple M4，10 线程，8192² 照片 + 一个带蒙版的笔迹图层，噪声内容 RLE 压不下去）：导出 1355 ms，文件 399 MB；打开同一文件 660 ms；页面下载 707 ms。
 - **对照检查**（`tools/psd-check.py`，用 psd-tools 1.11 独立解码）：系统自带的 23 个 Photoshop 文件逐图层像素全部相同，可见性（含隐藏的组）与名字一致；Worker 导出的 PSD 由 psd-tools 读回，名字、可见性、不透明度、混合模式、图层像素都一致，合成图（白底合成后）差 ≤ 1；psd-tools 生成的 raw / RLE / ZIP / ZIP 预测文件也都通过。与文件里 Photoshop 自己的合成图相比，22 个不同文件中有 20 个差 ≤ 3；其余两个是报告里列出的损失（矢量蒙版和剪贴组、图层效果）。
+- **合成图对照（oracle）**：`tools/psd-oracle.py <editor-worker>` 对语料里的每个文件比较 Worker 的合成（`composite.read` 0 级）与文件自己存的合并图（psd-tools 的 `topil()` 读图像数据节，不用 psd-tools 的渲染器；`has_preview()` 为假、即没有真合并图的文件不计）。两边都按白底合成后比较（psd-tools 读时除掉了白底，见上），合并图有透明度时再比 alpha；逐像素取各通道的最大差，报告每个文件差 ≤ 1、≤ 3 的像素比例和最大差。“通过”= 每个像素差 ≤ 3。语料是 psd-tools 的测试集（`tests/psd_files`，提交 `96eb134c`，309 个文件，MIT），由 `tools/psd-corpus.sha256` 钉住：任何文件缺失或哈希不符，工具直接失败；默认位置 `~/.cache/dopame/psd-tools-96eb134`（`--corpus` 或环境变量 `PSD_CORPUS` 可改）。地板在 `native/tests/fixtures/psd-floors.json`：能打开的文件数（`opened`）和通过数（`within3`），低于地板即失败，`--update-floors` 只往上调。`bun run check` 的最后一步跑它（`--quiet`）；语料或带 psd-tools 的 Python（`PSD_PYTHON`，缺省 `~/.cache/dopame/psd-venv/bin/python`）不在时打印原因并跳过。
+- **基线**（2026-11-25，`4659d50`）：309 个文件里 22 个没有可用的合并图（含 psd-tools 自己读不了的 3 个）；打开 247 个（打不开的 40 个：32 位 17、CMYK 15、Lab 5、多通道 1、双色调 1、图层矩形无效 1）；247 个里 87 个通过，105 个至少 99% 的像素差 ≤ 3。差异主要在混合模式、调整图层、剪贴组、16 位合成、knockout 和矢量蒙版运算。
 
 ### 6.21 Journal 恢复（protocol §7，SPEC-10）
 

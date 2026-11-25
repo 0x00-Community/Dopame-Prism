@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -12,6 +13,18 @@ interface Step {
   readonly name: string
   readonly native?: boolean
   readonly commands: readonly (readonly string[])[]
+  readonly skip?: () => string | null
+}
+
+const PSD_CORPUS = process.env.PSD_CORPUS ?? join(homedir(), '.cache', 'dopame', 'psd-tools-96eb134')
+const PSD_VENV = join(homedir(), '.cache', 'dopame', 'psd-venv', 'bin', 'python')
+const PSD_PYTHON = process.env.PSD_PYTHON ?? (existsSync(PSD_VENV) ? PSD_VENV : 'python3')
+
+function psdOracleMissing(): string | null {
+  if (!existsSync(PSD_CORPUS)) return `no PSD corpus at ${PSD_CORPUS} (set PSD_CORPUS; files listed in tools/psd-corpus.sha256)`
+  const probe = spawnSync(PSD_PYTHON, ['-c', 'import numpy, psd_tools'], { stdio: 'ignore' })
+  if (probe.error || probe.status !== 0) return `${PSD_PYTHON} cannot import psd_tools and numpy (set PSD_PYTHON)`
+  return null
 }
 
 const STEPS: readonly Step[] = [
@@ -29,6 +42,12 @@ const STEPS: readonly Step[] = [
   },
   { name: 'docs source paths (tools/check-docs.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-docs.ts')]] },
   { name: 'op table against the worker (tools/check-ops.ts)', native: true, commands: [[BUN, join(ROOT, 'tools', 'check-ops.ts')]] },
+  {
+    name: 'PSD composites against their merged images (tools/psd-oracle.py)',
+    native: true,
+    skip: psdOracleMissing,
+    commands: [[PSD_PYTHON, join(ROOT, 'tools', 'psd-oracle.py'), join(NATIVE_BUILD, 'editor-worker'), '--corpus', PSD_CORPUS, '--quiet']],
+  },
 ]
 
 const env = { ...process.env, PATH: `/opt/homebrew/bin:${process.env.PATH ?? ''}` }
@@ -44,6 +63,11 @@ for (const [i, step] of STEPS.entries()) {
     }
     console.error(`${label}: FAILED: ${NATIVE_BUILD} does not exist; run tools/build-native.sh first, or pass --no-native to skip the native steps`)
     process.exit(1)
+  }
+  const why = step.skip?.()
+  if (why) {
+    console.log(`${label}: skipped, optional (${why})`)
+    continue
   }
   console.log(`${label}`)
   const started = performance.now()
