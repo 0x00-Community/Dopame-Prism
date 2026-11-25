@@ -6,7 +6,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SRC = join(ROOT, 'apps', 'editor-ui', 'src')
 const DOCS = join(ROOT, 'docs')
 const HISTORY = new Set(['milestones.md'])
-const BUILD_OUTPUTS = ['native/build', 'public']
+const BUILD_OUTPUT = /^(?:native\/build(?:-[\w-]+)?|public)(?:\/|$)/
 
 const REPO_PATH = /(?<![\w./~-])(?:apps|native|tools|e2e|packages)\/[\w.*/-]*[\w*/]/g
 const SPAN = /`([^`\n]+)`/g
@@ -64,7 +64,7 @@ function scan(doc: string, text: string): { checked: number; missing: Finding[] 
       const path = clean(m[0])
       if (seen.has(path) || /[<>{}…$]/.test(path)) continue
       seen.add(path)
-      if (BUILD_OUTPUTS.some((out) => path === out || path.startsWith(`${out}/`))) continue
+      if (BUILD_OUTPUT.test(path)) continue
       checked++
       if (!resolves([ROOT], path)) missing.push({ doc, line: i + 1, path })
     }
@@ -72,7 +72,7 @@ function scan(doc: string, text: string): { checked: number; missing: Finding[] 
     for (const m of line.matchAll(SPAN)) {
       const span = clean(m[1]!.trim())
       if (!PAGE_SPAN.test(span) || !PAGE_FILE.test(span) || seen.has(span)) continue
-      if (/^(?:apps|native|tools|e2e|packages)\//.test(span) || BUILD_OUTPUTS.some((out) => span.startsWith(`${out}/`))) continue
+      if (/^(?:apps|native|tools|e2e|packages)\//.test(span) || BUILD_OUTPUT.test(span)) continue
       seen.add(span)
       checked++
       if (!resolves(pageBases, span)) missing.push({ doc, line: i + 1, path: span })
