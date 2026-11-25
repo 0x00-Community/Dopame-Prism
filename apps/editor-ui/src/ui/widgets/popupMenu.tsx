@@ -11,7 +11,7 @@ export type MenuEntry = PopupItem | 'separator'
 
 export function PopupMenu({ items, x, y, close }: { items: readonly MenuEntry[]; x: number; y: number; close: () => void }) {
   return (
-    <Popover anchor={{ x, y }} onClose={close} className="menu-list context-menu" gap={0}>
+    <Popover anchor={{ x, y }} onClose={close} className="menu-list context-menu" gap={0} cues>
       {items.map((item, i) =>
         item === 'separator' ? (
           <div key={i} className="menu-separator" />

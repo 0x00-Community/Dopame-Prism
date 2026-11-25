@@ -51,26 +51,67 @@ function rectOf(anchor: PopoverAnchor): DOMRect | null {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi))
 
-type Place = { readonly left: number; readonly top: number; readonly maxHeight: number }
+export type PopupPlace = { readonly left: number; readonly top: number; readonly maxHeight: number }
 
-function place(r: DOMRect, w: number, h: number, side: PopoverSide, align: 'start' | 'end', gap: number): Place {
+export function placePopup(r: DOMRect, w: number, h: number, side: PopoverSide, align: 'start' | 'end', gap: number, keepAnchor = false): PopupPlace {
   const vw = window.innerWidth
   const vh = window.innerHeight
-  const maxHeight = vh - 2 * MARGIN
-  const height = Math.min(h, maxHeight)
+  let maxHeight = vh - 2 * MARGIN
   let left: number
   let top: number
   if (side === 'below') {
     left = align === 'end' ? r.right - w : r.left
+    const below = vh - MARGIN - (r.bottom + gap)
+    const above = r.top - gap - MARGIN
+    if (keepAnchor) {
+      const down = h <= below || below >= above
+      maxHeight = Math.max(0, down ? below : above)
+      top = down ? r.bottom + gap : r.top - gap - Math.min(h, maxHeight)
+      return { left: clamp(left, MARGIN, vw - w - MARGIN), top, maxHeight }
+    }
     top = r.bottom + gap
-    if (top + height > vh - MARGIN && r.top - gap - height >= MARGIN) top = r.top - gap - height
+    const height = Math.min(h, maxHeight)
+    if (top + height > vh - MARGIN && above >= height) top = r.top - gap - height
   } else {
     left = side === 'right' ? r.right + gap : r.left - gap - w
     if (side === 'right' && left + w > vw - MARGIN) left = r.left - gap - w
     if (side === 'left' && left < MARGIN) left = r.right + gap
     top = r.top
   }
+  const height = Math.min(h, maxHeight)
   return { left: clamp(left, MARGIN, vw - w - MARGIN), top: clamp(top, MARGIN, vh - height - MARGIN), maxHeight }
+}
+
+export type ScrollCues = { readonly up: boolean; readonly down: boolean; readonly top: number; readonly bottom: number }
+
+export function useScrollCues(ref: RefObject<HTMLElement | null>): ScrollCues {
+  const [cues, setCues] = useState<ScrollCues>({ up: false, down: false, top: 0, bottom: 0 })
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => {
+      const top = el.scrollTop
+      const bottom = top + el.clientHeight
+      const up = top > 0
+      const down = bottom < el.scrollHeight - 1
+      setCues((c) => (c.up === up && c.down === down && c.top === top && c.bottom === bottom ? c : { up, down, top, bottom }))
+    }
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const watch = new ResizeObserver(update)
+    watch.observe(el)
+    return () => {
+      el.removeEventListener('scroll', update)
+      watch.disconnect()
+    }
+  }, [ref])
+  return cues
+}
+
+export function ScrollCue({ side, cues }: { side: 'up' | 'down'; cues: ScrollCues }) {
+  const on = side === 'up' ? cues.up : cues.down
+  if (!on) return null
+  return <div className={`scroll-cue ${side}`} aria-hidden="true" style={{ top: side === 'up' ? cues.top : cues.bottom }} />
 }
 
 export function Popover({
@@ -82,6 +123,7 @@ export function Popover({
   onClose,
   className,
   minWidth,
+  cues = false,
   children,
 }: {
   anchor: PopoverAnchor
@@ -92,10 +134,12 @@ export function Popover({
   onClose: () => void
   className?: string
   minWidth?: number
+  cues?: boolean
   children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<Place | null>(null)
+  const scroll = useScrollCues(ref)
+  const [pos, setPos] = useState<PopupPlace | null>(null)
   const close = useRef(onClose)
   close.current = onClose
   const anchorRef = useRef(anchor)
@@ -120,7 +164,7 @@ export function Popover({
     const update = () => {
       const r = rectOf(anchorRef.current)
       if (!r) return
-      const next = place(r, el.offsetWidth, el.scrollHeight, side, align, gap)
+      const next = placePopup(r, el.offsetWidth, el.scrollHeight, side, align, gap)
       setPos((p) => (p && p.left === next.left && p.top === next.top && p.maxHeight === next.maxHeight ? p : next))
     }
     update()
@@ -139,7 +183,9 @@ export function Popover({
       style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight, minWidth } : { left: 0, top: 0, visibility: 'hidden', minWidth }}
       onContextMenu={(e) => e.preventDefault()}
     >
+      {cues ? <ScrollCue side="up" cues={scroll} /> : null}
       {children}
+      {cues ? <ScrollCue side="down" cues={scroll} /> : null}
     </div>,
     document.body,
   )

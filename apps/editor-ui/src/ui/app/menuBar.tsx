@@ -1,10 +1,44 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { store, useApp } from '../../state/store.ts'
+import { placePopup, ScrollCue, useScrollCues, type PopupPlace } from '../widgets/popover.tsx'
 import { menus, PANEL_MENUS, type MenuEntry } from './menus.ts'
+
+const SUBMENU_INSET = 5
+const MENU_GAP = 2
+
+function useMenuPlace(sub: boolean) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<PopupPlace | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => {
+      const r = el.parentElement?.getBoundingClientRect()
+      if (!r) return
+      const next = sub
+        ? placePopup(new DOMRect(r.x, r.y - SUBMENU_INSET, r.width, r.height), el.offsetWidth, el.scrollHeight, 'right', 'start', 0)
+        : placePopup(r, el.offsetWidth, el.scrollHeight, 'below', 'start', MENU_GAP, true)
+      setPos((p) => (p && p.left === next.left && p.top === next.top && p.maxHeight === next.maxHeight ? p : next))
+    }
+    update()
+    const watch = new ResizeObserver(update)
+    watch.observe(el)
+    window.addEventListener('resize', update)
+    window.addEventListener('scroll', update, true)
+    return () => {
+      watch.disconnect()
+      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', update, true)
+    }
+  }, [sub])
+  return { ref, style: pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { left: 0, top: 0, visibility: 'hidden' as const } }
+}
 
 function MenuList({ items, sub }: { items: readonly MenuEntry[]; sub?: boolean }) {
   const [hover, setHover] = useState<string | null>(null)
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const place = useMenuPlace(!!sub)
+  const cues = useScrollCues(place.ref)
   useEffect(() => () => {
     if (pending.current) clearTimeout(pending.current)
   }, [])
@@ -17,7 +51,8 @@ function MenuList({ items, sub }: { items: readonly MenuEntry[]; sub?: boolean }
     pending.current = setTimeout(() => setHover(label), 250)
   }
   return (
-    <div className={sub ? 'menu-list submenu' : 'menu-list'} role="menu">
+    <div ref={place.ref} className={sub ? 'menu-list submenu' : 'menu-list'} role="menu" style={place.style}>
+      <ScrollCue side="up" cues={cues} />
       {items.map((item, i) =>
         item === 'separator' ? (
           <div key={i} className="menu-separator" role="separator" />
@@ -46,6 +81,7 @@ function MenuList({ items, sub }: { items: readonly MenuEntry[]; sub?: boolean }
           </div>
         ),
       )}
+      <ScrollCue side="down" cues={cues} />
     </div>
   )
 }

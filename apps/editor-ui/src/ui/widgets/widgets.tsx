@@ -586,7 +586,7 @@ export function Dropdown<T extends string>({
         <Icon name="chevronDown" size={12} />
       </div>
       {open ? (
-        <Popover anchor={ref} onClose={() => setOpen(false)} className="dropdown-list" minWidth={width}>
+        <Popover anchor={ref} onClose={() => setOpen(false)} className="dropdown-list" minWidth={width} cues>
           {options.map((o) => {
             const separator = o.group !== lastGroup
             lastGroup = o.group

@@ -238,3 +238,5 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 例外：1 px 的细线和间隙、`50%` 圆形、图标与色块的固有尺寸、按其他控件宽度算出的对齐缩进（如 `126px`）和居中用的负外边距是几何量，不算间距。新增颜色先找语义相同的令牌；确实没有时在 `:root` 加一个有语义名的令牌并补进上表，不要加只表示某个灰度的名字。
 
 **标签列：** `.rows` 和 `.dialog-body.adjust` 是两列网格，标签列 `minmax(min-content, var(--label-cap))`：按本组最长标签定宽，最多 `--label-cap`（160 px），留出控件的位置。所有 `.field-label`（对话框、面板、选项栏）单行、不收缩、最宽 `--label-cap`，放不下时以省略号结尾；`Field` 和 `PopSlider` 用 `useTruncated`（`ui/widgets/widgets.tsx`）检测截断，截断时加 `.clipped`（只有它带 `text-overflow: ellipsis`）并把完整标签放进 `title`（可擦洗的标签在下一行接着擦洗提示）。省略号不直接写在 `.field-label` 上：运行时把宽度取整，带小数宽度的短标签（“Fill:”、“∠”）会被误画成 “F…”；`.clipped` 切换时标签文字换一个带 key 的 `<span>`，因为运行时不会因 `text-overflow` 变化重排已有的文字。
+
+**菜单不出窗口：** 菜单栏的菜单和子菜单、右键菜单（`PopupMenu`）和下拉列表都用 `ui/widgets/popover.tsx` 的 `placePopup` 定位（`position: fixed`，放不下就翻转并贴边，留 4 px 边距）。菜单栏的菜单留在菜单栏下方（`keepAnchor`），最高为标题下方到窗口底的空间；子菜单向右展开，放不下翻到左边，向上平移到窗口内；其余弹出层最高为窗口高减边距。超出时在内部滚动，`useScrollCues` 在还能向上 / 向下滚动的一端显示 `.scroll-cue`：一条从 `--surface` 渐隐的带和一个小箭头（运行时的 `position: sticky` 不生效，所以箭头是按 `scrollTop` 摆放的绝对定位元素）。

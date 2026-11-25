@@ -201,9 +201,7 @@ textarea {
 }
 
 .menu-list:not(.popover) {
-  position: absolute;
-  top: 26px;
-  left: 0;
+  position: fixed;
   background: var(--surface);
   border: 1px solid var(--surface-border);
   border-radius: var(--r);
@@ -224,8 +222,6 @@ textarea {
 }
 
 .menu-list.submenu {
-  top: -5px;
-  left: 100%;
   color: var(--text);
 }
 
@@ -905,8 +901,51 @@ textarea {
 
 .panel[data-panel='properties'] .panel-body,
 .floating-panel .dock-flyout-body {
-  overflow-y: auto;
   --scroll-bg: var(--panel);
+}
+
+.menu-list,
+.dropdown-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.scroll-cue {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--s6);
+  font-family: lucide;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.scroll-cue.up {
+  background: linear-gradient(var(--surface) 55%, transparent);
+}
+
+.scroll-cue.up::before {
+  content: '\e070';
+}
+
+.scroll-cue.down {
+  transform: translateY(-100%);
+  background: linear-gradient(transparent, var(--surface) 45%);
+}
+
+.scroll-cue.down::before {
+  content: '\e06d';
+}
+
+.panel[data-panel='properties'] .panel-body,
+.floating-panel .dock-flyout-body {
+  overflow-y: auto;
   background:
     linear-gradient(var(--scroll-bg) 30%, transparent) center top / 100% 20px no-repeat local,
     linear-gradient(transparent, var(--scroll-bg) 70%) center bottom / 100% 20px no-repeat local,
