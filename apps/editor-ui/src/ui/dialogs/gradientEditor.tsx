@@ -5,7 +5,7 @@ import { store, useApp } from '../../state/store.ts'
 import type { Rgb3 } from '../../model/types.ts'
 import { GradientPresetGrid } from '../options/gradientPicker.tsx'
 import { ColorField, Dropdown, fieldKeys, ImageCanvas, NumberField } from '../widgets/widgets.tsx'
-import { close, useCancel } from './frame.tsx'
+import { DialogFrame, close } from './frame.tsx'
 
 const BAR = 440
 const PAD = 8
@@ -49,7 +49,6 @@ function Marker({ kind, fill, selected, left }: { kind: Kind; fill: string; sele
 
 export function GradientEditorDialog() {
   const initial = useApp((s) => s.gradient.def)
-  useCancel(close)
   return (
     <GradientEditor
       initial={initial}
@@ -209,131 +208,120 @@ export function GradientEditor({
   const colorMode: 'user' | 'fg' | 'bg' = selColor ? (typeof selColor.color === 'string' ? selColor.color : 'user') : 'user'
 
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog gradient-editor">
-        <div className="dialog-title">Gradient Editor</div>
-        <div className="dialog-body column">
-          <div className="gradient-editor-presets">
-            <GradientPresetGrid
-              current={def}
-              onPick={(d) => {
-                setDef(d)
-                setName(d.name)
-                setSel(null)
-              }}
-              onRemove={removeGradientPreset}
-            />
-          </div>
-          <div className="gradient-editor-name">
-            <span>Name:</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={fieldKeys} />
-            <button onPointerUp={() => addGradientPreset({ ...def, name: name.trim() || 'Custom' })}>New</button>
-          </div>
-          <div className="gradient-editor-type">Gradient Type: Solid</div>
-          <div className={tearing ? 'gradient-bar tearing' : 'gradient-bar'} ref={bar}>
-            <div
-              className={opacity ? 'gradient-stops-row opacity' : 'gradient-stops-row opacity hidden'}
-              title="Click to add an opacity stop"
-              onPointerDown={(e) => opacity && addStop(e, 'opacity')}
-            >
-              {def.opacities.map((s, i) => {
-                const g = Math.round(255 * (1 - s.opacity))
-                return (
-                  <span key={i} onPointerDown={(e) => dragStop(e, 'opacity', i)}>
-                    <Marker kind="opacity" fill={`rgb(${g},${g},${g})`} selected={sel?.kind === 'opacity' && sel.index === i} left={PAD + s.at * BAR} />
-                  </span>
-                )
-              })}
-              {mids('opacity')}
-            </div>
-            <div className="gradient-ramp" style={{ left: PAD }}>
-              <ImageCanvas width={BAR} height={28} data={gradientSwatch(BAR, 28, resolved, null)} />
-            </div>
-            <div className="gradient-stops-row color" title="Click to add a color stop" onPointerDown={(e) => addStop(e, 'color')}>
-              {def.colors.map((s, i) => (
-                <span key={i} onPointerDown={(e) => dragStop(e, 'color', i)}>
-                  <Marker kind="color" fill={hex(colorOf(s.color))} selected={sel?.kind === 'color' && sel.index === i} left={PAD + s.at * BAR} />
-                </span>
-              ))}
-              {mids('color')}
-            </div>
-          </div>
-          <fieldset className="gradient-editor-stops">
-            <legend>Stops</legend>
-            <div className={selOpacity ? 'gradient-stop-fields' : opacity ? 'gradient-stop-fields disabled' : 'gradient-stop-fields hidden'}>
-              <span>Opacity:</span>
-              <NumberField
-                className=""
-                width={48}
-                value={selOpacity ? Math.round(selOpacity.opacity * 100) : 0}
-                min={0}
-                max={100}
-                format={(v) => (selOpacity ? String(v) : '')}
-                disabled={!selOpacity}
-                live
-                onChange={(v) => sel && selOpacity && setOpacityStop(sel.index, { opacity: v / 100 })}
-              />
-              <span>%</span>
-              <span>Location:</span>
-              <NumberField
-                className=""
-                width={48}
-                value={selOpacity ? Math.round(selOpacity.at * 100) : 0}
-                min={0}
-                max={100}
-                format={(v) => (selOpacity ? String(v) : '')}
-                disabled={!selOpacity}
-                live
-                onChange={(v) => sel && selOpacity && setOpacityStop(sel.index, { at: v / 100 })}
-              />
-              <span>%</span>
-              <button disabled={!selOpacity || def.opacities.length <= 2} onPointerUp={() => sel && removeStop(sel)}>
-                Delete
-              </button>
-            </div>
-            <div className={selColor ? 'gradient-stop-fields' : 'gradient-stop-fields disabled'}>
-              <span>Color:</span>
-              {selColor ? (
-                <ColorField value={colorOf(selColor.color)} onChange={(color) => sel && setColorStop(sel.index, { color })} />
-              ) : (
-                <span className="style-swatch" />
-              )}
-              <Dropdown<'user' | 'fg' | 'bg'>
-                value={colorMode}
-                width={110}
-                options={[
-                  { id: 'user', label: 'User Color' },
-                  { id: 'fg', label: 'Foreground' },
-                  { id: 'bg', label: 'Background' },
-                ]}
-                onChange={(m) => sel && selColor && setColorStop(sel.index, { color: m === 'user' ? colorOf(selColor.color) : m })}
-              />
-              <span>Location:</span>
-              <NumberField
-                className=""
-                width={48}
-                value={selColor ? Math.round(selColor.at * 100) : 0}
-                min={0}
-                max={100}
-                format={(v) => (selColor ? String(v) : '')}
-                disabled={!selColor}
-                live
-                onChange={(v) => sel && selColor && setColorStop(sel.index, { at: v / 100 })}
-              />
-              <span>%</span>
-              <button disabled={!selColor || def.colors.length <= 2} onPointerUp={() => sel && removeStop(sel)}>
-                Delete
-              </button>
-            </div>
-          </fieldset>
+    <DialogFrame id="gradientEditor" title="Gradient Editor" className="gradient-editor" buttons={{ ok, cancel: onCancel }}>
+      <div className="gradient-editor-presets">
+        <GradientPresetGrid
+          current={def}
+          onPick={(d) => {
+            setDef(d)
+            setName(d.name)
+            setSel(null)
+          }}
+          onRemove={removeGradientPreset}
+        />
+      </div>
+      <div className="gradient-editor-name">
+        <span>Name:</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={fieldKeys} />
+        <button onPointerUp={() => addGradientPreset({ ...def, name: name.trim() || 'Custom' })}>New</button>
+      </div>
+      <div className="gradient-editor-type">Gradient Type: Solid</div>
+      <div className={tearing ? 'gradient-bar tearing' : 'gradient-bar'} ref={bar}>
+        <div
+          className={opacity ? 'gradient-stops-row opacity' : 'gradient-stops-row opacity hidden'}
+          title="Click to add an opacity stop"
+          onPointerDown={(e) => opacity && addStop(e, 'opacity')}
+        >
+          {def.opacities.map((s, i) => {
+            const g = Math.round(255 * (1 - s.opacity))
+            return (
+              <span key={i} onPointerDown={(e) => dragStop(e, 'opacity', i)}>
+                <Marker kind="opacity" fill={`rgb(${g},${g},${g})`} selected={sel?.kind === 'opacity' && sel.index === i} left={PAD + s.at * BAR} />
+              </span>
+            )
+          })}
+          {mids('opacity')}
         </div>
-        <div className="dialog-actions">
-          <button onPointerUp={onCancel}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            OK
-          </button>
+        <div className="gradient-ramp" style={{ left: PAD }}>
+          <ImageCanvas width={BAR} height={28} data={gradientSwatch(BAR, 28, resolved, null)} />
+        </div>
+        <div className="gradient-stops-row color" title="Click to add a color stop" onPointerDown={(e) => addStop(e, 'color')}>
+          {def.colors.map((s, i) => (
+            <span key={i} onPointerDown={(e) => dragStop(e, 'color', i)}>
+              <Marker kind="color" fill={hex(colorOf(s.color))} selected={sel?.kind === 'color' && sel.index === i} left={PAD + s.at * BAR} />
+            </span>
+          ))}
+          {mids('color')}
         </div>
       </div>
-    </div>
+      <fieldset className="gradient-editor-stops">
+        <legend>Stops</legend>
+        <div className={selOpacity ? 'gradient-stop-fields' : opacity ? 'gradient-stop-fields disabled' : 'gradient-stop-fields hidden'}>
+          <span>Opacity:</span>
+          <NumberField
+            className=""
+            width={48}
+            value={selOpacity ? Math.round(selOpacity.opacity * 100) : 0}
+            min={0}
+            max={100}
+            format={(v) => (selOpacity ? String(v) : '')}
+            disabled={!selOpacity}
+            live
+            onChange={(v) => sel && selOpacity && setOpacityStop(sel.index, { opacity: v / 100 })}
+          />
+          <span>%</span>
+          <span>Location:</span>
+          <NumberField
+            className=""
+            width={48}
+            value={selOpacity ? Math.round(selOpacity.at * 100) : 0}
+            min={0}
+            max={100}
+            format={(v) => (selOpacity ? String(v) : '')}
+            disabled={!selOpacity}
+            live
+            onChange={(v) => sel && selOpacity && setOpacityStop(sel.index, { at: v / 100 })}
+          />
+          <span>%</span>
+          <button disabled={!selOpacity || def.opacities.length <= 2} onPointerUp={() => sel && removeStop(sel)}>
+            Delete
+          </button>
+        </div>
+        <div className={selColor ? 'gradient-stop-fields' : 'gradient-stop-fields disabled'}>
+          <span>Color:</span>
+          {selColor ? (
+            <ColorField value={colorOf(selColor.color)} onChange={(color) => sel && setColorStop(sel.index, { color })} />
+          ) : (
+            <span className="style-swatch" />
+          )}
+          <Dropdown<'user' | 'fg' | 'bg'>
+            value={colorMode}
+            width={110}
+            options={[
+              { id: 'user', label: 'User Color' },
+              { id: 'fg', label: 'Foreground' },
+              { id: 'bg', label: 'Background' },
+            ]}
+            onChange={(m) => sel && selColor && setColorStop(sel.index, { color: m === 'user' ? colorOf(selColor.color) : m })}
+          />
+          <span>Location:</span>
+          <NumberField
+            className=""
+            width={48}
+            value={selColor ? Math.round(selColor.at * 100) : 0}
+            min={0}
+            max={100}
+            format={(v) => (selColor ? String(v) : '')}
+            disabled={!selColor}
+            live
+            onChange={(v) => sel && selColor && setColorStop(sel.index, { at: v / 100 })}
+          />
+          <span>%</span>
+          <button disabled={!selColor || def.colors.length <= 2} onPointerUp={() => sel && removeStop(sel)}>
+            Delete
+          </button>
+        </div>
+      </fieldset>
+    </DialogFrame>
   )
 }
