@@ -1,8 +1,8 @@
 #include "op_context.hpp"
 
-#include "editor/args.hpp"
-#include "editor/color_convert.hpp"
-#include "editor/fill_layer.hpp"
+#include "editor/document/args.hpp"
+#include "editor/operators/color_convert.hpp"
+#include "editor/operators/fill_layer.hpp"
 
 #include <string>
 

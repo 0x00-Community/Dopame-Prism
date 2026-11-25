@@ -1,7 +1,7 @@
-#include "editor/transaction.hpp"
+#include "editor/document/transaction.hpp"
 
-#include "editor/args.hpp"
-#include "editor/endian.hpp"
+#include "editor/base/endian.hpp"
+#include "editor/document/args.hpp"
 
 #include <string>
 #include <vector>

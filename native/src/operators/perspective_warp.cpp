@@ -1,7 +1,7 @@
-#include "editor/perspective_warp.hpp"
+#include "editor/operators/perspective_warp.hpp"
 
-#include "editor/raster_ops.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

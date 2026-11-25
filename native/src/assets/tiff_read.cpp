@@ -1,8 +1,8 @@
-#include "editor/tiff_codec.hpp"
+#include "editor/assets/tiff_codec.hpp"
 
 #include "compression.hpp"
 
-#include "editor/endian.hpp"
+#include "editor/base/endian.hpp"
 
 #include <algorithm>
 #include <cstring>

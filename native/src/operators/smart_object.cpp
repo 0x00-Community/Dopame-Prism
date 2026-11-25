@@ -1,6 +1,6 @@
-#include "editor/smart_object.hpp"
+#include "editor/operators/smart_object.hpp"
 
-#include "editor/thread_pool.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <cmath>
 

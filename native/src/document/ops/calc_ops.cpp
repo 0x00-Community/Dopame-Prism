@@ -1,13 +1,13 @@
 #include "op_context.hpp"
 
-#include "editor/args.hpp"
-#include "editor/blend.hpp"
-#include "editor/color_math.hpp"
-#include "editor/composite.hpp"
-#include "editor/layer_mask.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/selection.hpp"
-#include "editor/vector_mask.hpp"
+#include "editor/base/color_math.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/vector_mask.hpp"
+#include "editor/operators/blend.hpp"
+#include "editor/operators/composite.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/selection.hpp"
 
 #include <algorithm>
 #include <cmath>

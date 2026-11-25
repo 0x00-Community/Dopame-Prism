@@ -1,8 +1,8 @@
-#include "editor/read_cache.hpp"
+#include "editor/document/read_cache.hpp"
 
-#include "editor/layer_mask.hpp"
-#include "editor/overflow.hpp"
-#include "editor/raster_ops.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/overflow.hpp"
+#include "editor/operators/raster_ops.hpp"
 
 #include <vector>
 

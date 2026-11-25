@@ -1,10 +1,10 @@
 #include "op_context.hpp"
 
-#include "editor/args.hpp"
-#include "editor/path.hpp"
-#include "editor/layer_mask.hpp"
-#include "editor/layer_tree.hpp"
-#include "editor/vector_mask.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/layer_tree.hpp"
+#include "editor/document/path.hpp"
+#include "editor/document/vector_mask.hpp"
+#include "editor/operators/layer_mask.hpp"
 
 namespace editor {
 

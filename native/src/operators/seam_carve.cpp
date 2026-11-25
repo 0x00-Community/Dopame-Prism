@@ -1,6 +1,6 @@
-#include "editor/seam_carve.hpp"
+#include "editor/operators/seam_carve.hpp"
 
-#include "editor/color_math.hpp"
+#include "editor/base/color_math.hpp"
 
 #include <algorithm>
 #include <cmath>

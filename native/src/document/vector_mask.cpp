@@ -1,9 +1,9 @@
-#include "editor/vector_mask.hpp"
+#include "editor/document/vector_mask.hpp"
 
-#include "editor/args.hpp"
-#include "editor/document.hpp"
-#include "editor/path.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/document.hpp"
+#include "editor/document/path.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cstring>

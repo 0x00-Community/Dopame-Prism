@@ -1,7 +1,7 @@
-#include "editor/duotone.hpp"
+#include "editor/document/duotone.hpp"
 
-#include "editor/args.hpp"
-#include "editor/gradient_args.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/gradient_args.hpp"
 
 #include <algorithm>
 #include <cmath>

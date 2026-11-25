@@ -1,10 +1,10 @@
-#include "editor/psd_codec.hpp"
+#include "editor/assets/psd_codec.hpp"
 
-#include "editor/endian.hpp"
-#include "editor/memory.hpp"
-#include "editor/status.hpp"
-#include "editor/thread_pool.hpp"
-#include "editor/zlib_stream.hpp"
+#include "editor/assets/zlib_stream.hpp"
+#include "editor/base/endian.hpp"
+#include "editor/base/memory.hpp"
+#include "editor/base/status.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include "psd_internal.hpp"
 

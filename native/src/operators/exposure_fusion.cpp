@@ -1,8 +1,8 @@
-#include "editor/exposure_fusion.hpp"
+#include "editor/operators/exposure_fusion.hpp"
 
-#include "editor/color_math.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/base/color_math.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

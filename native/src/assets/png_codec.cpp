@@ -1,9 +1,9 @@
-#include "editor/png_codec.hpp"
+#include "editor/assets/png_codec.hpp"
 
-#include "editor/endian.hpp"
-#include "editor/image_codec.hpp"
-#include "editor/memory.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/assets/image_codec.hpp"
+#include "editor/base/endian.hpp"
+#include "editor/base/memory.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <array>
@@ -22,7 +22,7 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
-#include "editor/zlib_stream.hpp"
+#include "editor/assets/zlib_stream.hpp"
 
 #include "codec_internal.hpp"
 

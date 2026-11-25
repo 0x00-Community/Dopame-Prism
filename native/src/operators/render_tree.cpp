@@ -1,4 +1,4 @@
-#include "editor/color_math.hpp"
+#include "editor/base/color_math.hpp"
 #include "filter_internal.hpp"
 
 #include <algorithm>

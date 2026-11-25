@@ -1,7 +1,7 @@
 #include "op_context.hpp"
 
-#include "editor/layer_mask.hpp"
-#include "editor/overflow.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/overflow.hpp"
 
 #include <cmath>
 

@@ -1,7 +1,7 @@
-#include "editor/mapped_file.hpp"
+#include "editor/base/mapped_file.hpp"
 
-#include "editor/status.hpp"
-#include "editor/unique_fd.hpp"
+#include "editor/base/status.hpp"
+#include "editor/base/unique_fd.hpp"
 
 #include <cerrno>
 #include <cstring>

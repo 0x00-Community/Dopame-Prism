@@ -1,6 +1,6 @@
-#include "editor/frame.hpp"
+#include "editor/host/frame.hpp"
 
-#include "editor/endian.hpp"
+#include "editor/base/endian.hpp"
 
 #include <cerrno>
 #include <cstring>

@@ -1,4 +1,4 @@
-#include "editor/text_encoding.hpp"
+#include "editor/base/text_encoding.hpp"
 
 #include <algorithm>
 #include <cstdint>

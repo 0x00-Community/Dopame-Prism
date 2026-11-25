@@ -1,12 +1,12 @@
-#include "editor/document.hpp"
+#include "editor/document/document.hpp"
 
-#include "editor/adjust_args.hpp"
-#include "editor/fill_layer_args.hpp"
-#include "editor/gradient_args.hpp"
-#include "editor/hex.hpp"
-#include "editor/layer_tree.hpp"
-#include "editor/shape_args.hpp"
-#include "editor/style_args.hpp"
+#include "editor/base/hex.hpp"
+#include "editor/document/adjust_args.hpp"
+#include "editor/document/fill_layer_args.hpp"
+#include "editor/document/gradient_args.hpp"
+#include "editor/document/layer_tree.hpp"
+#include "editor/document/shape_args.hpp"
+#include "editor/document/style_args.hpp"
 
 #include <algorithm>
 #include <cstring>

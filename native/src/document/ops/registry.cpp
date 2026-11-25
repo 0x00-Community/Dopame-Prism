@@ -1,9 +1,9 @@
 #include "op_context.hpp"
 
-#include "editor/args.hpp"
-#include "editor/layer_tree.hpp"
-#include "editor/style_args.hpp"
-#include "editor/transaction.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/layer_tree.hpp"
+#include "editor/document/style_args.hpp"
+#include "editor/document/transaction.hpp"
 
 #include <string>
 #include <unordered_map>

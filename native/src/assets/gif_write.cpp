@@ -1,7 +1,7 @@
-#include "editor/gif_codec.hpp"
+#include "editor/assets/gif_codec.hpp"
 
-#include "editor/endian.hpp"
-#include "editor/status.hpp"
+#include "editor/base/endian.hpp"
+#include "editor/base/status.hpp"
 
 #include <algorithm>
 #include <unordered_map>

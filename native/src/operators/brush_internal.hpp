@@ -1,11 +1,11 @@
 #pragma once
 
-#include "editor/blend.hpp"
-#include "editor/brush.hpp"
-#include "editor/layer_mask.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/selection.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/operators/blend.hpp"
+#include "editor/operators/brush.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/selection.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

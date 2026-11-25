@@ -1,14 +1,14 @@
 #pragma once
 
-#include "editor/adjust_args.hpp"
-#include "editor/args.hpp"
-#include "editor/blend.hpp"
-#include "editor/layer_mask.hpp"
-#include "editor/layer_tree.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/selection.hpp"
-#include "editor/style_args.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/document/adjust_args.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/layer_tree.hpp"
+#include "editor/document/style_args.hpp"
+#include "editor/operators/blend.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/selection.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 #include "op_context.hpp"
 
 #include <algorithm>

@@ -1,11 +1,11 @@
-#include "editor/service.hpp"
+#include "editor/worker/service.hpp"
 
-#include "editor/args.hpp"
-#include "editor/asset_args.hpp"
-#include "editor/blend.hpp"
-#include "editor/kernel.hpp"
-#include "editor/memory.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/base/memory.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/asset_args.hpp"
+#include "editor/document/kernel.hpp"
+#include "editor/operators/blend.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <cmath>
 #include <cstdio>

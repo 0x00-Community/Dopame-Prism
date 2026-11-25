@@ -1,7 +1,7 @@
-#include "editor/bitmap_mode.hpp"
+#include "editor/operators/bitmap_mode.hpp"
 
-#include "editor/raster_ops.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

@@ -1,8 +1,8 @@
 #include "op_context.hpp"
 
-#include "editor/args.hpp"
-#include "editor/layer_mask.hpp"
-#include "editor/selection.hpp"
+#include "editor/document/args.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/selection.hpp"
 
 #include <algorithm>
 #include <string>

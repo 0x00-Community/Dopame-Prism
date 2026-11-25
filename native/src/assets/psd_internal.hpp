@@ -2,9 +2,9 @@
 
 #include "compression.hpp"
 
-#include "editor/memory.hpp"
-#include "editor/psd_codec.hpp"
-#include "editor/text_encoding.hpp"
+#include "editor/assets/psd_codec.hpp"
+#include "editor/base/memory.hpp"
+#include "editor/base/text_encoding.hpp"
 
 #include <cstddef>
 #include <cstdint>

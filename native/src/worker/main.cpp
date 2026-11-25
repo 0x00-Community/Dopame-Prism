@@ -1,9 +1,9 @@
-#include "editor/frame.hpp"
-#include "editor/journal.hpp"
-#include "editor/kernel.hpp"
-#include "editor/service.hpp"
-#include "editor/thread_pool.hpp"
-#include "editor/unique_fd.hpp"
+#include "editor/assets/journal.hpp"
+#include "editor/base/unique_fd.hpp"
+#include "editor/document/kernel.hpp"
+#include "editor/host/frame.hpp"
+#include "editor/scheduler/thread_pool.hpp"
+#include "editor/worker/service.hpp"
 
 #include <cerrno>
 #include <condition_variable>

@@ -1,6 +1,6 @@
-#include "editor/find_photos.hpp"
+#include "editor/operators/find_photos.hpp"
 
-#include "editor/color_math.hpp"
+#include "editor/base/color_math.hpp"
 
 #include <algorithm>
 #include <array>

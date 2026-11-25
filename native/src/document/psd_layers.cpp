@@ -1,8 +1,8 @@
-#include "editor/psd_layers.hpp"
+#include "editor/document/psd_layers.hpp"
 
-#include "editor/endian.hpp"
-#include "editor/psd_descriptor.hpp"
-#include "editor/text_encoding.hpp"
+#include "editor/assets/psd_descriptor.hpp"
+#include "editor/base/endian.hpp"
+#include "editor/base/text_encoding.hpp"
 
 #include <algorithm>
 #include <cmath>

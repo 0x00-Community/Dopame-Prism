@@ -1,10 +1,10 @@
-#include "editor/layer_style.hpp"
+#include "editor/operators/layer_style.hpp"
 
-#include "editor/color_math.hpp"
-#include "editor/fill_layer.hpp"
-#include "editor/layer_mask.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/base/color_math.hpp"
+#include "editor/operators/fill_layer.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

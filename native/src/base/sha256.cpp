@@ -1,6 +1,6 @@
-#include "editor/sha256.hpp"
+#include "editor/base/sha256.hpp"
 
-#include "editor/endian.hpp"
+#include "editor/base/endian.hpp"
 
 #include <cstring>
 

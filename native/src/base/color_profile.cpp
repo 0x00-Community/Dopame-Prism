@@ -1,9 +1,9 @@
-#include "editor/color_profile.hpp"
+#include "editor/base/color_profile.hpp"
 
-#include "editor/endian.hpp"
-#include "editor/sha256.hpp"
-#include "editor/text_encoding.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/base/endian.hpp"
+#include "editor/base/sha256.hpp"
+#include "editor/base/text_encoding.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

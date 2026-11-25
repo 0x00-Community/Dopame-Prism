@@ -1,6 +1,6 @@
-#include "editor/tile_store.hpp"
+#include "editor/base/tile_store.hpp"
 
-#include "editor/memory.hpp"
+#include "editor/base/memory.hpp"
 
 #include <cstring>
 #include <memory>

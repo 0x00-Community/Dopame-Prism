@@ -1,9 +1,9 @@
 #pragma once
 
-#include "editor/document.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/smart_object.hpp"
-#include "editor/transaction.hpp"
+#include "editor/document/document.hpp"
+#include "editor/document/transaction.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/smart_object.hpp"
 
 #include <cstddef>
 #include <cstdint>

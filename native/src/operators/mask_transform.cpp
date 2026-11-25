@@ -1,7 +1,7 @@
-#include "editor/mask_transform.hpp"
+#include "editor/operators/mask_transform.hpp"
 
-#include "editor/thread_pool.hpp"
-#include "editor/tile_grid.hpp"
+#include "editor/base/tile_grid.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include "layer_mask_internal.hpp"
 

@@ -1,7 +1,7 @@
-#include "editor/resize.hpp"
+#include "editor/operators/resize.hpp"
 
-#include "editor/blend.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/operators/blend.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

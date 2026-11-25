@@ -1,0 +1,19 @@
+#pragma once
+
+#include "editor/assets/psd_codec.hpp"
+#include "editor/document/document.hpp"
+#include "editor/operators/raster_ops.hpp"
+
+#include <cstdint>
+#include <vector>
+
+namespace editor {
+
+class ThreadPool;
+
+Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_layer_id, std::uint64_t &generation_clock,
+                ThreadPool &pool);
+Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visible, const PsdSink &sink,
+                ThreadPool &pool);
+
+}

@@ -1,16 +1,16 @@
-#include "editor/kernel.hpp"
+#include "editor/document/kernel.hpp"
 
-#include "editor/args.hpp"
-#include "editor/frame.hpp"
-#include "editor/image_codec.hpp"
-#include "editor/layer_mask.hpp"
-#include "editor/layer_tree.hpp"
-#include "editor/png_codec.hpp"
-#include "editor/psd_codec.hpp"
-#include "editor/psd_document.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/sha256.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/assets/image_codec.hpp"
+#include "editor/assets/png_codec.hpp"
+#include "editor/assets/psd_codec.hpp"
+#include "editor/base/sha256.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/layer_tree.hpp"
+#include "editor/document/psd_document.hpp"
+#include "editor/host/frame.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <chrono>

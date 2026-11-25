@@ -1,8 +1,8 @@
-#include "editor/rotate.hpp"
+#include "editor/operators/rotate.hpp"
 
-#include "editor/layer_mask.hpp"
-#include "editor/thread_pool.hpp"
-#include "editor/tile_grid.hpp"
+#include "editor/base/tile_grid.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cstring>

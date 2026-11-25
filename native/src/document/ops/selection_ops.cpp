@@ -1,19 +1,19 @@
 #include "op_context.hpp"
 
-#include "editor/composite.hpp"
+#include "editor/operators/composite.hpp"
 
-#include "editor/selection_refine.hpp"
+#include "editor/operators/selection_refine.hpp"
 
-#include "editor/args.hpp"
-#include "editor/flood.hpp"
-#include "editor/focus_area.hpp"
-#include "editor/layer_mask.hpp"
-#include "editor/layer_tree.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/selection.hpp"
-#include "editor/selection_modify.hpp"
-#include "editor/thread_pool.hpp"
-#include "editor/tile_grid.hpp"
+#include "editor/base/tile_grid.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/layer_tree.hpp"
+#include "editor/operators/flood.hpp"
+#include "editor/operators/focus_area.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/selection.hpp"
+#include "editor/operators/selection_modify.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cstring>

@@ -1,10 +1,10 @@
 #include "op_context.hpp"
 
-#include "editor/args.hpp"
-#include "editor/path.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/selection.hpp"
-#include "editor/vector_mask.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/path.hpp"
+#include "editor/document/vector_mask.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/selection.hpp"
 
 #include <algorithm>
 #include <string>

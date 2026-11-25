@@ -79,6 +79,7 @@ add_library(editor_ops STATIC
   src/operators/mask_lut.cpp
   src/operators/mask_transform.cpp
   src/operators/move_pixels.cpp
+  src/operators/overflow.cpp
   src/operators/raster_ops.cpp
   src/operators/resize.cpp
   src/operators/rotate.cpp
@@ -130,7 +131,6 @@ add_library(editor_document STATIC
   src/document/kernel_persist.cpp
   src/document/kernel_read.cpp
   src/document/layer_tree.cpp
-  src/document/overflow.cpp
   src/document/path.cpp
   src/document/psd_document.cpp
   src/document/psd_layers.cpp
@@ -180,62 +180,64 @@ target_link_libraries(editor-worker PRIVATE editor_service)
 
 add_executable(editor-bench bench/bench.cpp)
 target_link_libraries(editor-bench PRIVATE editor_service)
-target_include_directories(editor-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+target_include_directories(editor-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
 
 enable_testing()
 
 add_executable(editor_tests
-  tests/test_main.cpp
-  tests/test_sha256.cpp
-  tests/test_color.cpp
-  tests/test_deep.cpp
-  tests/test_content_aware.cpp
-  tests/test_color_service.cpp
-  tests/test_tiles.cpp
-  tests/test_brush.cpp
-  tests/test_blend.cpp
-  tests/test_ops.cpp
-  tests/test_fill.cpp
-  tests/test_resize.cpp
-  tests/test_transform.cpp
-  tests/test_service.cpp
-  tests/test_selection.cpp
-  tests/test_selection_service.cpp
-  tests/test_adjust.cpp
-  tests/test_mask.cpp
-  tests/test_mask_service.cpp
-  tests/test_text.cpp
-  tests/test_png.cpp
-  tests/test_assets.cpp
-  tests/test_filter.cpp
-  tests/test_psd.cpp
-  tests/test_psd_layers.cpp
-  tests/test_recovery.cpp
-  tests/test_adjust_layers.cpp
-  tests/test_styles.cpp
-  tests/test_shapes.cpp
-  tests/test_smart.cpp
-  tests/test_liquify.cpp
-  tests/test_seam_carve.cpp
-  tests/test_locks.cpp
-  tests/test_channels.cpp
-  tests/test_adjust_more.cpp
-  tests/test_paths.cpp
-  tests/test_select_modify.cpp
-  tests/test_select_mask.cpp
-  tests/test_transform_selection.cpp
-  tests/test_fill_layers.cpp
-  tests/test_groups.cpp
-  tests/test_vector_mask.cpp
-  tests/test_filter_video.cpp
-  tests/test_filter_extra.cpp
-  tests/test_perspective_warp.cpp
-  tests/test_find_photos.cpp
-  tests/test_worker_process.cpp
+  tests/support/test_main.cpp
+  tests/base/test_sha256.cpp
+  tests/base/test_color.cpp
+  tests/document/test_deep.cpp
+  tests/operators/test_content_aware.cpp
+  tests/document/test_color_service.cpp
+  tests/base/test_tiles.cpp
+  tests/operators/test_brush.cpp
+  tests/operators/test_blend.cpp
+  tests/operators/test_ops.cpp
+  tests/operators/test_fill.cpp
+  tests/operators/test_resize.cpp
+  tests/operators/test_transform.cpp
+  tests/service/test_service.cpp
+  tests/operators/test_selection.cpp
+  tests/document/test_selection_service.cpp
+  tests/operators/test_adjust.cpp
+  tests/operators/test_mask.cpp
+  tests/document/test_mask_service.cpp
+  tests/document/test_text.cpp
+  tests/assets/test_png.cpp
+  tests/assets/test_assets.cpp
+  tests/operators/test_filter.cpp
+  tests/assets/test_psd.cpp
+  tests/document/test_psd_layers.cpp
+  tests/document/test_recovery.cpp
+  tests/document/test_adjust_layers.cpp
+  tests/document/test_styles.cpp
+  tests/document/test_shapes.cpp
+  tests/document/test_smart.cpp
+  tests/operators/test_liquify.cpp
+  tests/operators/test_seam_carve.cpp
+  tests/document/test_locks.cpp
+  tests/document/test_channels.cpp
+  tests/document/test_adjust_more.cpp
+  tests/document/test_paths.cpp
+  tests/document/test_select_modify.cpp
+  tests/document/test_select_mask.cpp
+  tests/document/test_transform_selection.cpp
+  tests/document/test_fill_layers.cpp
+  tests/document/test_groups.cpp
+  tests/document/test_vector_mask.cpp
+  tests/operators/test_filter_video.cpp
+  tests/operators/test_filter_extra.cpp
+  tests/operators/test_perspective_warp.cpp
+  tests/operators/test_find_photos.cpp
+  tests/support/test_worker_process.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
+target_include_directories(editor_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
 add_test(NAME unit COMMAND editor_tests)
 
-add_executable(editor_e2e tests/e2e_worker.cpp)
+add_executable(editor_e2e tests/service/e2e_worker.cpp)
 target_link_libraries(editor_e2e PRIVATE editor_document)
+target_include_directories(editor_e2e PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
 add_test(NAME e2e_worker COMMAND editor_e2e $<TARGET_FILE:editor-worker>)

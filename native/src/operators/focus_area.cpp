@@ -1,7 +1,7 @@
-#include "editor/focus_area.hpp"
+#include "editor/operators/focus_area.hpp"
 
-#include "editor/color_math.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/base/color_math.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <array>

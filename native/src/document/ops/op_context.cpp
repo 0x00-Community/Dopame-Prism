@@ -1,13 +1,13 @@
 #include "op_context.hpp"
 
-#include "editor/layer_tree.hpp"
+#include "editor/document/layer_tree.hpp"
 
-#include "editor/args.hpp"
-#include "editor/layer_mask.hpp"
-#include "editor/mask_transform.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/selection.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/document/args.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/mask_transform.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/selection.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

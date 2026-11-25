@@ -1,12 +1,12 @@
-#include "editor/psd_document.hpp"
+#include "editor/document/psd_document.hpp"
 
-#include "editor/endian.hpp"
-#include "editor/layer_mask.hpp"
-#include "editor/layer_tree.hpp"
-#include "editor/psd_layers.hpp"
-#include "editor/selection.hpp"
-#include "editor/style_args.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/base/endian.hpp"
+#include "editor/document/layer_tree.hpp"
+#include "editor/document/psd_layers.hpp"
+#include "editor/document/style_args.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/selection.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cstring>

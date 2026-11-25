@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <iterator>
 
-#include "editor/args.hpp"
-#include "editor/layer_mask.hpp"
-#include "editor/layer_tree.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/selection.hpp"
+#include "editor/document/args.hpp"
+#include "editor/document/layer_tree.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/selection.hpp"
 
 namespace editor {
 

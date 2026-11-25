@@ -1,7 +1,7 @@
 #pragma once
 
-#include "editor/endian.hpp"
-#include "editor/memory.hpp"
+#include "editor/base/endian.hpp"
+#include "editor/base/memory.hpp"
 
 #include <cstddef>
 #include <cstdint>

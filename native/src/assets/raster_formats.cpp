@@ -1,8 +1,8 @@
-#include "editor/raster_formats.hpp"
+#include "editor/assets/raster_formats.hpp"
 
-#include "editor/endian.hpp"
-#include "editor/png_codec.hpp"
-#include "editor/status.hpp"
+#include "editor/assets/png_codec.hpp"
+#include "editor/base/endian.hpp"
+#include "editor/base/status.hpp"
 
 #include <algorithm>
 #include <climits>

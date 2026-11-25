@@ -1,7 +1,7 @@
-#include "editor/asset_store.hpp"
+#include "editor/assets/asset_store.hpp"
 
-#include "editor/status.hpp"
-#include "editor/temp_file.hpp"
+#include "editor/base/status.hpp"
+#include "editor/base/temp_file.hpp"
 
 #include <algorithm>
 #include <cerrno>

@@ -1,4 +1,4 @@
-#include "editor/thread_pool.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 namespace editor {
 

@@ -1,6 +1,6 @@
-#include "editor/color_convert.hpp"
+#include "editor/operators/color_convert.hpp"
 
-#include "editor/thread_pool.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <map>
 #include <utility>

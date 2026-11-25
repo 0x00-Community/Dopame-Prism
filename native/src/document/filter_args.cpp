@@ -1,8 +1,8 @@
-#include "editor/filter_args.hpp"
+#include "editor/document/filter_args.hpp"
 
-#include "editor/path.hpp"
-#include "editor/selection.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/document/path.hpp"
+#include "editor/operators/selection.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

@@ -1,9 +1,9 @@
-#include "editor/brush.hpp"
+#include "editor/operators/brush.hpp"
 
-#include "editor/blend.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/selection.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/operators/blend.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/selection.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

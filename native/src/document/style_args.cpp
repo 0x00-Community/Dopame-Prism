@@ -1,8 +1,8 @@
-#include "editor/style_args.hpp"
+#include "editor/document/style_args.hpp"
 
-#include "editor/document.hpp"
-#include "editor/gradient_args.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/document/document.hpp"
+#include "editor/document/gradient_args.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 namespace editor {
 

@@ -1,6 +1,6 @@
-#include "editor/path.hpp"
+#include "editor/document/path.hpp"
 
-#include "editor/thread_pool.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

@@ -1,8 +1,8 @@
-#include "editor/selection_modify.hpp"
+#include "editor/operators/selection_modify.hpp"
 
-#include "editor/layer_mask.hpp"
-#include "editor/layer_style.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/operators/layer_mask.hpp"
+#include "editor/operators/layer_style.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

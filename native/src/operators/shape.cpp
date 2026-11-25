@@ -1,8 +1,8 @@
-#include "editor/shape.hpp"
+#include "editor/operators/shape.hpp"
 
-#include "editor/color_math.hpp"
-#include "editor/selection.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/base/color_math.hpp"
+#include "editor/operators/selection.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

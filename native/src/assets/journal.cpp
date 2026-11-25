@@ -1,8 +1,8 @@
-#include "editor/journal.hpp"
+#include "editor/assets/journal.hpp"
 
-#include "editor/endian.hpp"
-#include "editor/status.hpp"
-#include "editor/temp_file.hpp"
+#include "editor/base/endian.hpp"
+#include "editor/base/status.hpp"
+#include "editor/base/temp_file.hpp"
 
 #include <cerrno>
 #include <cstring>

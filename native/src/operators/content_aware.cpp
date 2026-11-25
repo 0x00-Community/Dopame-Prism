@@ -1,9 +1,9 @@
-#include "editor/content_aware.hpp"
+#include "editor/operators/content_aware.hpp"
 
-#include "editor/color_math.hpp"
-#include "editor/raster_ops.hpp"
-#include "editor/selection.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/base/color_math.hpp"
+#include "editor/operators/raster_ops.hpp"
+#include "editor/operators/selection.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <chrono>

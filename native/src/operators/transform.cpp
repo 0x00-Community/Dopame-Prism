@@ -1,8 +1,8 @@
-#include "editor/transform.hpp"
+#include "editor/operators/transform.hpp"
 
-#include "editor/blend.hpp"
-#include "editor/thread_pool.hpp"
-#include "editor/tile_grid.hpp"
+#include "editor/base/tile_grid.hpp"
+#include "editor/operators/blend.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cmath>

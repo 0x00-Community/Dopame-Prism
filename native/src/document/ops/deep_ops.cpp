@@ -1,10 +1,10 @@
 #include "op_context.hpp"
 
-#include "editor/adjust.hpp"
-#include "editor/args.hpp"
-#include "editor/bitmap_mode.hpp"
-#include "editor/composite.hpp"
-#include "editor/thread_pool.hpp"
+#include "editor/document/args.hpp"
+#include "editor/operators/adjust.hpp"
+#include "editor/operators/bitmap_mode.hpp"
+#include "editor/operators/composite.hpp"
+#include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
 #include <cstring>
