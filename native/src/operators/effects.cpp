@@ -93,7 +93,7 @@ void box_rows(const float *src, float *dst, int w, int h, int r, ThreadPool &poo
     for (int x = 0; x <= std::min(r, w - 1); ++x) {
       acc += in[x];
     }
-    for (int x = 0; x < w; ++x) {
+    auto edge = [&](int x) {
       out[x] = static_cast<float>(acc) * scale;
       const int add = x + r + 1;
       const int sub = x - r;
@@ -103,6 +103,20 @@ void box_rows(const float *src, float *dst, int w, int h, int r, ThreadPool &poo
       if (sub >= 0) {
         acc -= in[sub];
       }
+    };
+    const int head = std::min(r, w);
+    const int tail = std::max(head, w - r - 1);
+    int x = 0;
+    for (; x < head; ++x) {
+      edge(x);
+    }
+    for (; x < tail; ++x) {
+      out[x] = static_cast<float>(acc) * scale;
+      acc += in[x + r + 1];
+      acc -= in[x - r];
+    }
+    for (; x < w; ++x) {
+      edge(x);
     }
   });
 }

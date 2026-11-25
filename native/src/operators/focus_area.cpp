@@ -20,10 +20,24 @@ void box_rows(std::vector<float> &plane, int w, int h, int r, ThreadPool &pool) 
       sum += copy[static_cast<std::size_t>(std::clamp(i, 0, w - 1))];
     }
     const float inv = 1.0f / static_cast<float>(2 * r + 1);
-    for (int x = 0; x < w; ++x) {
+    auto edge = [&](int x) {
       row[x] = static_cast<float>(sum) * inv;
       sum += copy[static_cast<std::size_t>(std::clamp(x + r + 1, 0, w - 1))] -
              copy[static_cast<std::size_t>(std::clamp(x - r, 0, w - 1))];
+    };
+    const int head = std::min(r, w);
+    const int tail = std::max(head, w - r - 1);
+    int x = 0;
+    for (; x < head; ++x) {
+      edge(x);
+    }
+    const float *flat = copy.data();
+    for (; x < tail; ++x) {
+      row[x] = static_cast<float>(sum) * inv;
+      sum += flat[x + r + 1] - flat[x - r];
+    }
+    for (; x < w; ++x) {
+      edge(x);
     }
   });
 }

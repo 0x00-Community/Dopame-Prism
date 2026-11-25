@@ -517,6 +517,19 @@ int style_bench(Bench &b, int size, int iterations, const std::string &loop, dou
   for (const auto &c : cases) {
     time_op(c.first, iterations, [&] { render(c.second); });
   }
+  for (const auto &c : cases) {
+    const std::shared_ptr<const LayerEffects> fx = render(c.second);
+    std::vector<std::uint8_t> all;
+    for (const Raster *r : {&fx->shadow, &fx->stroke, &fx->gradient_fill, &fx->glow, &fx->inner, &fx->inner_glow,
+                            &fx->bevel_highlight, &fx->bevel_shadow}) {
+      if (r->width() > 0 && r->height() > 0) {
+        const std::size_t at = all.size();
+        all.resize(at + static_cast<std::size_t>(r->width()) * static_cast<std::size_t>(r->height()) * 4);
+        read_pixels(*r, r->canvas(), all.data() + at, static_cast<std::size_t>(r->width()) * 4, b.pool);
+      }
+    }
+    std::printf("digest %-24s %s\n", c.first, to_hex(sha256(all.data(), all.size())).substr(0, 16).c_str());
+  }
   return 0;
 }
 

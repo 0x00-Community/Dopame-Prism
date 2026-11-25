@@ -35,15 +35,29 @@ void box_row(const float *in, float *out, int n, const Box &b) {
       sum[c] += p[c];
     }
   }
-  for (int i = 0; i < n; ++i) {
+  auto step = [&](int i, const float *add, const float *sub) {
     for (int c = 0; c < 4; ++c) {
       out[static_cast<std::size_t>(i) * 4 + c] = sum[c] * inv;
     }
-    const float *add = in + static_cast<std::size_t>(std::min(i + b.right + 1, n - 1)) * 4;
-    const float *sub = in + static_cast<std::size_t>(std::max(i - b.left, 0)) * 4;
     for (int c = 0; c < 4; ++c) {
       sum[c] += add[c] - sub[c];
     }
+  };
+  auto clamped = [&](int i) {
+    step(i, in + static_cast<std::size_t>(std::min(i + b.right + 1, n - 1)) * 4,
+         in + static_cast<std::size_t>(std::max(i - b.left, 0)) * 4);
+  };
+  const int head = std::min(b.left, n);
+  const int tail = std::max(head, n - b.right - 1);
+  int i = 0;
+  for (; i < head; ++i) {
+    clamped(i);
+  }
+  for (; i < tail; ++i) {
+    step(i, in + static_cast<std::size_t>(i + b.right + 1) * 4, in + static_cast<std::size_t>(i - b.left) * 4);
+  }
+  for (; i < n; ++i) {
+    clamped(i);
   }
 }
 
