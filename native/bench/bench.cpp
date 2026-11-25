@@ -2,6 +2,7 @@
 #include "editor/assets/png_codec.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/kernel.hpp"
+#include "editor/document/style_args.hpp"
 #include "editor/operators/adjust.hpp"
 #include "editor/operators/brush.hpp"
 #include "editor/operators/filter.hpp"
@@ -531,6 +532,47 @@ int style_bench(Bench &b, int size, int iterations, const std::string &loop, dou
     }
     std::printf("digest %-24s %s\n", c.first, to_hex(sha256(all.data(), all.size())).substr(0, 16).c_str());
   }
+  Json made = b.call("document.create", {{"name", "styles"}, {"width", size}, {"height", size}, {"background", "white"}})
+                  .response["result"];
+  const std::string doc = made["document_id"];
+  std::uint64_t rev = b.call("document.snapshot", {{"document_id", doc}}).response["result"]["revision"];
+  const Json shape_json{{"kind", "rounded_rect"}, {"x", shape.x},           {"y", shape.y},       {"w", shape.w},
+                        {"h", shape.h},           {"radius", shape.radius}, {"fill", {40, 90, 200}}};
+  Json created = b.call("edit.commit", {{"document_id", doc},
+                                        {"transaction", b.tx(rev, {{{"op", "shape.create"}, {"args", {{"shape", shape_json}}}}})}})
+                     .response["result"];
+  rev = created["revision"];
+  const std::string layer = created["snapshot"]["nodes"].back()["id"];
+  rev = b.call("edit.commit",
+               {{"document_id", doc},
+                {"transaction",
+                 b.tx(rev, {{{"op", "layer.rasterize"}, {"target_id", layer}},
+                            {{"op", "layer.style.set"},
+                             {"target_id", layer},
+                             {"args", {{"style", style_json(cases.back().second)}}}}})}})
+            .response["result"]["revision"];
+  const Json erase{{"op", "stroke.apply"},
+                   {"target_id", layer},
+                   {"args",
+                    {{"tool", "eraser"},
+                     {"color", {0, 0, 0}},
+                     {"size", 300},
+                     {"hardness", 1},
+                     {"opacity", 1},
+                     {"flow", 1},
+                     {"clip", nullptr},
+                     {"dabs", {shape.x, size * 0.5}}}}};
+  std::vector<double> wall;
+  std::vector<double> worker;
+  for (int i = 0; i < iterations; ++i) {
+    Bench::Result c = b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, Json::array({erase}))}});
+    ++rev;
+    wall.push_back(c.wall_ms);
+    worker.push_back(c.response["worker_ms"].get<double>());
+    b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});
+    ++rev;
+  }
+  print("edit.commit 300 px eraser dab, all effects", wall, worker);
   return 0;
 }
 
