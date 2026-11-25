@@ -1,5 +1,6 @@
 #include "harness.hpp"
 
+#include "editor/image_codec.hpp"
 #include "editor/png_codec.hpp"
 #include "editor/tiff_codec.hpp"
 #include "editor/thread_pool.hpp"
@@ -203,4 +204,27 @@ TEST(tiff_decodes_packbits_and_deflate_strips_and_rejects_short_ones) {
   z.resize(z.size() - 6);
   decode_tiff_pixels(rgb_tiff(false, 8, 8, 1, z), ok);
   CHECK(!ok);
+}
+
+TEST(jpeg_xmp_is_found_after_fill_bytes) {
+  static const char kTag[29] = "http://ns.adobe.com/xap/1.0/";
+  std::vector<std::uint8_t> jpeg = {0xFF, 0xD8, 0xFF, 0xFF, 0xE1};
+  const std::string xmp = "<x:xmpmeta/>";
+  const std::size_t len = 2 + sizeof(kTag) + xmp.size();
+  jpeg.push_back(static_cast<std::uint8_t>(len >> 8));
+  jpeg.push_back(static_cast<std::uint8_t>(len));
+  jpeg.insert(jpeg.end(), kTag, kTag + sizeof(kTag));
+  jpeg.insert(jpeg.end(), xmp.begin(), xmp.end());
+  jpeg.insert(jpeg.end(), {0xFF, 0xD9});
+  CHECK_EQ(embedded_xmp(jpeg.data(), jpeg.size()), xmp);
+}
+
+TEST(jpeg_metadata_insert_tolerates_an_app0_longer_than_the_file) {
+  const ByteBuffer jpeg = {0xFF, 0xD8, 0xFF, 0xE0, 0xFF, 0xF0, 0x00};
+  const std::vector<std::uint8_t> icc(40, 7);
+  const ByteBuffer out = jpeg_with_icc(jpeg, icc);
+  CHECK_EQ(out.size(), jpeg.size() + 4 + 12 + 2 + icc.size());
+  CHECK(std::equal(jpeg.begin(), jpeg.end(), out.begin()));
+  const ByteBuffer with_xmp = jpeg_with_xmp(jpeg, "<x/>");
+  CHECK_EQ(with_xmp.size(), jpeg.size() + 4 + 29 + 4);
 }

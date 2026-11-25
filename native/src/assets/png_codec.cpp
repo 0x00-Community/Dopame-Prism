@@ -30,8 +30,6 @@ namespace editor {
 
 namespace {
 
-constexpr std::uint8_t kPngSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-
 struct StbSink {
   ByteBuffer out;
   bool failed = false;
@@ -61,7 +59,16 @@ ByteBuffer take(StbSink &sink) {
 
 namespace {
 
-std::uint32_t chunk_crc(const std::uint8_t *data, std::size_t len) {
+std::uint32_t png_crc(std::uint32_t crc, const std::uint8_t *data, std::size_t len) {
+#if defined(EDITOR_HAVE_ZLIB)
+  while (len > 0) {
+    const uInt step = static_cast<uInt>(std::min<std::size_t>(len, UINT_MAX));
+    crc = static_cast<std::uint32_t>(crc32(crc, data, step));
+    data += step;
+    len -= step;
+  }
+  return crc;
+#else
   static const auto table = [] {
     std::array<std::uint32_t, 256> t{};
     for (std::uint32_t n = 0; n < 256; ++n) {
@@ -73,11 +80,21 @@ std::uint32_t chunk_crc(const std::uint8_t *data, std::size_t len) {
     }
     return t;
   }();
-  std::uint32_t c = 0xFFFFFFFFu;
+  std::uint32_t c = crc ^ 0xFFFFFFFFu;
   for (std::size_t i = 0; i < len; ++i) {
     c = table[(c ^ data[i]) & 0xFF] ^ (c >> 8);
   }
   return c ^ 0xFFFFFFFFu;
+#endif
+}
+
+void append_chunk(ByteBuffer &out, const char *type, const std::uint8_t *data, std::size_t len) {
+  ByteWriter<ByteBuffer> w(out);
+  w.u32(static_cast<std::uint32_t>(len));
+  const std::size_t start = out.size();
+  w.fourcc(type);
+  w.bytes(data, len);
+  w.u32(png_crc(0, out.data() + start, len + 4));
 }
 
 ByteBuffer iccp_chunk(const std::vector<std::uint8_t> &icc, const std::string &name) {
@@ -97,34 +114,25 @@ ByteBuffer iccp_chunk(const std::vector<std::uint8_t> &icc, const std::string &n
   if (!z) {
     return chunk;
   }
-  const std::size_t len = label.size() + 2 + static_cast<std::size_t>(zlen);
-  chunk.resize(12 + len);
-  store_be32(chunk.data(), static_cast<std::uint32_t>(len));
-  std::memcpy(chunk.data() + 4, "iCCP", 4);
-  std::memcpy(chunk.data() + 8, label.data(), label.size());
-  chunk[8 + label.size()] = 0;
-  chunk[9 + label.size()] = 0;
-  std::memcpy(chunk.data() + 10 + label.size(), z.get(), static_cast<std::size_t>(zlen));
-  store_be32(chunk.data() + 8 + len, chunk_crc(chunk.data() + 4, len + 4));
+  ByteBuffer body(label.begin(), label.end());
+  body.push_back(0);
+  body.push_back(0);
+  body.insert(body.end(), z.get(), z.get() + zlen);
+  append_chunk(chunk, "iCCP", body.data(), body.size());
   return chunk;
 }
 
-}
-
-static ByteBuffer itxt_xmp_chunk(const std::string &xmp) {
+ByteBuffer itxt_xmp_chunk(const std::string &xmp) {
   static const char kKey[] = "XML:com.adobe.xmp";
-  const std::size_t head = sizeof(kKey) + 4;
-  const std::size_t len = head + xmp.size();
-  ByteBuffer chunk(12 + len, 0);
-  store_be32(chunk.data(), static_cast<std::uint32_t>(len));
-  std::memcpy(chunk.data() + 4, "iTXt", 4);
-  std::memcpy(chunk.data() + 8, kKey, sizeof(kKey));
-  std::memcpy(chunk.data() + 8 + head, xmp.data(), xmp.size());
-  store_be32(chunk.data() + 8 + len, chunk_crc(chunk.data() + 4, len + 4));
+  ByteBuffer body(sizeof(kKey) + 4, 0);
+  std::memcpy(body.data(), kKey, sizeof(kKey));
+  body.insert(body.end(), xmp.begin(), xmp.end());
+  ByteBuffer chunk;
+  append_chunk(chunk, "iTXt", body.data(), body.size());
   return chunk;
 }
 
-static ByteSink after_ihdr(const ByteSink &sink, ByteBuffer chunk) {
+ByteSink after_ihdr(const ByteSink &sink, ByteBuffer chunk) {
   constexpr std::size_t kHead = 8 + 25;
   struct State {
     ByteBuffer head;
@@ -153,6 +161,23 @@ static ByteSink after_ihdr(const ByteSink &sink, ByteBuffer chunk) {
   };
 }
 
+std::size_t jpeg_insert_at(const ByteBuffer &jpeg) {
+  if (jpeg.size() > 6 && jpeg[2] == 0xFF && jpeg[3] == 0xE0) {
+    return std::min(jpeg.size(), 4 + std::size_t{load_be16(jpeg.data() + 4)});
+  }
+  return 2;
+}
+
+ByteBuffer jpeg_with_segments(const ByteBuffer &jpeg, const ByteBuffer &segments) {
+  const auto at = jpeg.begin() + static_cast<std::ptrdiff_t>(jpeg_insert_at(jpeg));
+  ByteBuffer out(jpeg.begin(), at);
+  out.insert(out.end(), segments.begin(), segments.end());
+  out.insert(out.end(), at, jpeg.end());
+  return out;
+}
+
+}
+
 ByteSink with_png_icc(const ByteSink &sink, const std::vector<std::uint8_t> &icc, const std::string &name) {
   return icc.empty() ? sink : after_ihdr(sink, iccp_chunk(icc, name));
 }
@@ -165,33 +190,26 @@ ByteBuffer jpeg_with_icc(const ByteBuffer &jpeg, const std::vector<std::uint8_t>
   if (icc.empty() || jpeg.size() < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8) {
     return jpeg;
   }
-  std::size_t at = 2;
-  if (jpeg.size() > 6 && jpeg[2] == 0xFF && jpeg[3] == 0xE0) {
-    at = 4 + load_be16(jpeg.data() + 4);
-  }
   constexpr std::size_t kMaxPart = 65519;
   const std::size_t count = (icc.size() + kMaxPart - 1) / kMaxPart;
   if (count > 255) {
     return jpeg;
   }
-  ByteBuffer out(jpeg.begin(), jpeg.begin() + static_cast<std::ptrdiff_t>(at));
   static const char kTag[12] = {'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0};
+  ByteBuffer segments;
+  ByteWriter<ByteBuffer> w(segments);
   for (std::size_t i = 0; i < count; ++i) {
     const std::size_t from = i * kMaxPart;
     const std::size_t n = std::min(kMaxPart, icc.size() - from);
-    const std::size_t len = 2 + 12 + 2 + n;
-    const std::size_t base = out.size();
-    out.resize(base + 2 + len);
-    out[base] = 0xFF;
-    out[base + 1] = 0xE2;
-    store_be16(out.data() + base + 2, static_cast<std::uint16_t>(len));
-    std::memcpy(out.data() + base + 4, kTag, 12);
-    out[base + 16] = static_cast<std::uint8_t>(i + 1);
-    out[base + 17] = static_cast<std::uint8_t>(count);
-    std::memcpy(out.data() + base + 18, icc.data() + from, n);
+    w.u8(0xFF);
+    w.u8(0xE2);
+    w.u16(static_cast<std::uint16_t>(2 + sizeof(kTag) + 2 + n));
+    w.bytes(kTag, sizeof(kTag));
+    w.u8(static_cast<std::uint8_t>(i + 1));
+    w.u8(static_cast<std::uint8_t>(count));
+    w.bytes(icc.data() + from, n);
   }
-  out.insert(out.end(), jpeg.begin() + static_cast<std::ptrdiff_t>(at), jpeg.end());
-  return out;
+  return jpeg_with_segments(jpeg, segments);
 }
 
 ByteBuffer jpeg_with_xmp(const ByteBuffer &jpeg, const std::string &xmp) {
@@ -199,25 +217,18 @@ ByteBuffer jpeg_with_xmp(const ByteBuffer &jpeg, const std::string &xmp) {
   if (xmp.empty() || xmp.size() > 65535 - 2 - sizeof(kTag) || jpeg.size() < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8) {
     return jpeg;
   }
-  std::size_t at = 2;
-  if (jpeg.size() > 6 && jpeg[2] == 0xFF && jpeg[3] == 0xE0) {
-    at = 4 + load_be16(jpeg.data() + 4);
-  }
-  const std::size_t len = 2 + sizeof(kTag) + xmp.size();
-  ByteBuffer out(jpeg.begin(), jpeg.begin() + static_cast<std::ptrdiff_t>(at));
-  const std::size_t base = out.size();
-  out.resize(base + 2 + len);
-  out[base] = 0xFF;
-  out[base + 1] = 0xE1;
-  store_be16(out.data() + base + 2, static_cast<std::uint16_t>(len));
-  std::memcpy(out.data() + base + 4, kTag, sizeof(kTag));
-  std::memcpy(out.data() + base + 4 + sizeof(kTag), xmp.data(), xmp.size());
-  out.insert(out.end(), jpeg.begin() + static_cast<std::ptrdiff_t>(at), jpeg.end());
-  return out;
+  ByteBuffer segment;
+  ByteWriter<ByteBuffer> w(segment);
+  w.u8(0xFF);
+  w.u8(0xE1);
+  w.u16(static_cast<std::uint16_t>(2 + sizeof(kTag) + xmp.size()));
+  w.bytes(kTag, sizeof(kTag));
+  w.raw(xmp);
+  return jpeg_with_segments(jpeg, segment);
 }
 
 bool png_signature(const std::uint8_t *data, std::size_t size) {
-  return size >= 8 && std::memcmp(data, kPngSignature, 8) == 0;
+  return size >= 8 && std::memcmp(data, codec_internal::kPngSignature, 8) == 0;
 }
 
 bool png_dimensions(const std::uint8_t *data, std::size_t size, int &width, int &height) {
@@ -275,6 +286,18 @@ ByteBuffer encode_jpeg(const std::uint8_t *rgba, int width, int height, std::siz
 namespace {
 
 constexpr std::size_t kChunkTarget = std::size_t{1} << 20;
+
+void append_png_head(ByteBuffer &out, int width, int height, int depth) {
+  out.insert(out.end(), std::begin(codec_internal::kPngSignature), std::end(codec_internal::kPngSignature));
+  ByteBuffer ihdr;
+  ByteWriter<ByteBuffer> w(ihdr);
+  w.u32(static_cast<std::uint32_t>(width));
+  w.u32(static_cast<std::uint32_t>(height));
+  w.u8(static_cast<std::uint8_t>(depth));
+  w.u8(6);
+  w.zeros(3);
+  append_chunk(out, "IHDR", ihdr.data(), ihdr.size());
+}
 
 void run_parallel(ThreadPool *pool, std::size_t n, const std::function<void(std::size_t)> &fn) {
   if (pool) {
@@ -384,16 +407,6 @@ void deflate_part(const std::uint8_t *data, std::size_t start, std::size_t len, 
   part.ok = true;
 }
 
-void append_chunk(ByteBuffer &out, const char *type, const std::uint8_t *data, std::size_t len) {
-  ByteWriter(out).u32(static_cast<std::uint32_t>(len));
-  std::size_t start = out.size();
-  out.insert(out.end(), type, type + 4);
-  if (len > 0) {
-    out.insert(out.end(), data, data + len);
-  }
-  uLong crc = crc32(0, out.data() + start, static_cast<uInt>(len + 4));
-  ByteWriter(out).u32(static_cast<std::uint32_t>(crc));
-}
 }
 
 ByteBuffer encode_png_level(const std::uint8_t *rgba, int width, int height, std::size_t stride, ThreadPool *pool,
@@ -435,30 +448,21 @@ ByteBuffer encode_png_level(const std::uint8_t *rgba, int width, int height, std
   }
   ByteBuffer out;
   out.reserve(compressed + 128);
-  static const std::uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-  out.insert(out.end(), kSignature, kSignature + 8);
-  std::uint8_t ihdr[13];
-  store_be32(ihdr, static_cast<std::uint32_t>(width));
-  store_be32(ihdr + 4, static_cast<std::uint32_t>(height));
-  ihdr[8] = 8;
-  ihdr[9] = 6;
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-  append_chunk(out, "IHDR", ihdr, sizeof(ihdr));
-  ByteWriter(out).u32(static_cast<std::uint32_t>(compressed));
+  append_png_head(out, width, height, 8);
+  ByteWriter<ByteBuffer> w(out);
+  w.u32(static_cast<std::uint32_t>(compressed));
   static const std::uint8_t kIdatHead[6] = {'I', 'D', 'A', 'T', 0x78, 0x9c};
-  out.insert(out.end(), kIdatHead, kIdatHead + 6);
+  w.bytes(kIdatHead, sizeof(kIdatHead));
   uLong crc = crc32(0, kIdatHead, 6);
   for (const DeflatePart &p : parts) {
-    out.insert(out.end(), p.bytes.begin(), p.bytes.end());
+    w.bytes(p.bytes.data(), p.bytes.size());
     crc = crc32_combine(crc, p.crc, static_cast<z_off_t>(p.bytes.size()));
   }
   std::uint8_t trailer[4];
   store_be32(trailer, static_cast<std::uint32_t>(adler));
-  out.insert(out.end(), trailer, trailer + 4);
+  w.bytes(trailer, sizeof(trailer));
   crc = crc32(crc, trailer, 4);
-  ByteWriter(out).u32(static_cast<std::uint32_t>(crc));
+  w.u32(static_cast<std::uint32_t>(crc));
   append_chunk(out, "IEND", nullptr, 0);
   if (timings) {
     timings->filter_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
@@ -487,17 +491,7 @@ bool encode_png_bands(int width, int height, const BandSource &source, const Byt
   uLong adler = 1;
   {
     ByteBuffer head;
-    static const std::uint8_t kSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-    head.insert(head.end(), kSignature, kSignature + 8);
-    std::uint8_t ihdr[13];
-    store_be32(ihdr, static_cast<std::uint32_t>(width));
-    store_be32(ihdr + 4, static_cast<std::uint32_t>(height));
-    ihdr[8] = static_cast<std::uint8_t>(depth == 16 ? 16 : 8);
-    ihdr[9] = 6;
-    ihdr[10] = 0;
-    ihdr[11] = 0;
-    ihdr[12] = 0;
-    append_chunk(head, "IHDR", ihdr, sizeof(ihdr));
+    append_png_head(head, width, height, depth == 16 ? 16 : 8);
     sink(head.data(), head.size());
   }
   for (int y0 = 0; y0 < height; y0 += band_rows) {

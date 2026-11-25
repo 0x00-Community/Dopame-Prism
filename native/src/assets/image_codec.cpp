@@ -29,9 +29,10 @@
 
 namespace editor {
 
+using codec_internal::kPngSignature;
+
 namespace {
 
-constexpr std::uint8_t kPngSignature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
 constexpr int kStripRows = 256;
 
 using Clock = std::chrono::steady_clock;
@@ -107,49 +108,42 @@ bool scan_png(const std::uint8_t *data, std::size_t size, PngInfo &info, std::st
   for (int i = 0; i < 256; ++i) {
     info.palette[static_cast<std::size_t>(i) * 4 + 3] = 255;
   }
-  std::size_t at = 8;
-  bool ended = false;
-  while (at + 12 <= size) {
-    std::uint32_t length = load_be32(data + at);
-    const std::uint8_t *type = data + at + 4;
-    if (length > size - at - 12) {
-      error = "PNG chunk runs past the end of the file";
-      return false;
-    }
-    const std::uint8_t *body = data + at + 8;
-    if (std::memcmp(type, "PLTE", 4) == 0) {
-      if (length % 3 != 0 || length > 768) {
+  const codec_internal::ChunkWalk walk = codec_internal::walk_png_chunks(data, size, [&](const codec_internal::PngChunk &c) {
+    if (c.is("PLTE")) {
+      if (c.length % 3 != 0 || c.length > 768) {
         error = "PNG palette is invalid";
         return false;
       }
-      info.palette_size = static_cast<int>(length / 3);
+      info.palette_size = static_cast<int>(c.length / 3);
       for (int i = 0; i < info.palette_size; ++i) {
-        std::memcpy(&info.palette[static_cast<std::size_t>(i) * 4], body + i * 3, 3);
+        std::memcpy(&info.palette[static_cast<std::size_t>(i) * 4], c.body + i * 3, 3);
       }
-    } else if (std::memcmp(type, "tRNS", 4) == 0) {
+    } else if (c.is("tRNS")) {
       if (info.color == 3) {
-        for (std::uint32_t i = 0; i < length && i < 256; ++i) {
-          info.palette[i * 4 + 3] = body[i];
+        for (std::uint32_t i = 0; i < c.length && i < 256; ++i) {
+          info.palette[i * 4 + 3] = c.body[i];
         }
-      } else if (info.color == 0 && length >= 2) {
+      } else if (info.color == 0 && c.length >= 2) {
         info.has_trns = true;
-        info.trns[0] = load_be16(body);
-      } else if (info.color == 2 && length >= 6) {
+        info.trns[0] = load_be16(c.body);
+      } else if (info.color == 2 && c.length >= 6) {
         info.has_trns = true;
-        info.trns = {load_be16(body), load_be16(body + 2), load_be16(body + 4)};
+        info.trns = {load_be16(c.body), load_be16(c.body + 2), load_be16(c.body + 4)};
       }
-    } else if (std::memcmp(type, "IDAT", 4) == 0) {
-      if (length > 0) {
-        info.idat.emplace_back(body, length);
-      }
-    } else if (std::memcmp(type, "IEND", 4) == 0) {
-      ended = true;
-      break;
+    } else if (c.is("IDAT") && c.length > 0) {
+      info.idat.emplace_back(c.body, c.length);
     }
-    at += 12 + static_cast<std::size_t>(length);
+    return true;
+  });
+  if (walk == codec_internal::ChunkWalk::Stopped) {
+    return false;
+  }
+  if (walk == codec_internal::ChunkWalk::Overrun) {
+    error = "PNG chunk runs past the end of the file";
+    return false;
   }
   if (info.idat.empty()) {
-    error = ended ? "PNG has no image data" : "PNG is truncated";
+    error = walk == codec_internal::ChunkWalk::End ? "PNG has no image data" : "PNG is truncated";
     return false;
   }
   if (info.color == 3 && info.palette_size == 0) {
@@ -465,130 +459,107 @@ std::string embedded_xmp(const std::uint8_t *data, std::size_t size) {
   if (format == ImageFormat::Tiff) {
     return tiff_xmp(data, size);
   }
+  std::string out;
   if (format == ImageFormat::Jpeg) {
     static const char kTag[29] = "http://ns.adobe.com/xap/1.0/";
-    std::size_t pos = 2;
-    while (pos + 4 <= size && data[pos] == 0xFF) {
-      const std::uint8_t marker = data[pos + 1];
-      if (marker == 0xDA || marker == 0xD9) {
-        break;
+    codec_internal::walk_jpeg_segments(data, size, [&](const codec_internal::JpegSegment &seg) {
+      if (seg.marker == 0xE1 && seg.length >= sizeof(kTag) && std::memcmp(seg.body, kTag, sizeof(kTag)) == 0) {
+        out.assign(reinterpret_cast<const char *>(seg.body + sizeof(kTag)), seg.length - sizeof(kTag));
+        return false;
       }
-      const std::size_t len = static_cast<std::size_t>(data[pos + 2]) << 8 | data[pos + 3];
-      if (len < 2 || pos + 2 + len > size) {
-        break;
-      }
-      if (marker == 0xE1 && len >= 2 + sizeof(kTag) && std::memcmp(data + pos + 4, kTag, sizeof(kTag)) == 0) {
-        return std::string(reinterpret_cast<const char *>(data + pos + 4 + sizeof(kTag)), len - 2 - sizeof(kTag));
-      }
-      pos += 2 + len;
-    }
-    return {};
+      return true;
+    });
+    return out;
   }
   if (format == ImageFormat::Png) {
     static const char kKey[] = "XML:com.adobe.xmp";
-    std::size_t pos = 8;
-    while (pos + 12 <= size) {
-      const std::uint32_t len = load_be32(data + pos);
-      const std::uint8_t *type = data + pos + 4;
-      if (len > size - pos - 12 || std::memcmp(type, "IEND", 4) == 0) {
-        break;
+    codec_internal::walk_png_chunks(data, size, [&](const codec_internal::PngChunk &c) {
+      if (!c.is("iTXt") || c.length <= sizeof(kKey) + 2 || std::memcmp(c.body, kKey, sizeof(kKey)) != 0) {
+        return true;
       }
-      const std::uint8_t *body = data + pos + 8;
-      if (std::memcmp(type, "iTXt", 4) == 0 && len > sizeof(kKey) + 2 && std::memcmp(body, kKey, sizeof(kKey)) == 0) {
-        const bool compressed = body[sizeof(kKey)] != 0;
-        std::size_t at = sizeof(kKey) + 2;
-        for (int field = 0; field < 2 && at < len; ++field) {
-          const void *nul = std::memchr(body + at, 0, len - at);
-          if (!nul) {
-            return {};
-          }
-          at = static_cast<std::size_t>(static_cast<const std::uint8_t *>(nul) - body) + 1;
+      const std::uint8_t *body = c.body;
+      const std::size_t len = c.length;
+      const bool compressed = body[sizeof(kKey)] != 0;
+      std::size_t at = sizeof(kKey) + 2;
+      for (int field = 0; field < 2 && at < len; ++field) {
+        const void *nul = std::memchr(body + at, 0, len - at);
+        if (!nul) {
+          return false;
         }
-        if (at > len) {
-          return {};
-        }
-        if (!compressed) {
-          return std::string(reinterpret_cast<const char *>(body + at), len - at);
-        }
-        int got = 0;
-        codec_internal::HeapPtr<char> text(
-            stbi_zlib_decode_malloc(reinterpret_cast<const char *>(body + at), static_cast<int>(len - at), &got));
-        if (!text) {
-          return {};
-        }
-        return std::string(text.get(), static_cast<std::size_t>(got));
+        at = static_cast<std::size_t>(static_cast<const std::uint8_t *>(nul) - body) + 1;
       }
-      pos += 12 + len;
-    }
+      if (at > len) {
+        return false;
+      }
+      if (!compressed) {
+        out.assign(reinterpret_cast<const char *>(body + at), len - at);
+        return false;
+      }
+      if (len - at > static_cast<std::size_t>(INT_MAX)) {
+        return false;
+      }
+      int got = 0;
+      codec_internal::HeapPtr<char> text(
+          stbi_zlib_decode_malloc(reinterpret_cast<const char *>(body + at), static_cast<int>(len - at), &got));
+      if (text) {
+        out.assign(text.get(), static_cast<std::size_t>(got));
+      }
+      return false;
+    });
   }
-  return {};
+  return out;
 }
 
 std::vector<std::uint8_t> embedded_icc(const std::uint8_t *data, std::size_t size) {
-  if (sniff_image(data, size) == ImageFormat::Tiff) {
+  const ImageFormat format = sniff_image(data, size);
+  if (format == ImageFormat::Tiff) {
     return tiff_icc(data, size);
   }
   std::vector<std::uint8_t> out;
-  if (sniff_image(data, size) == ImageFormat::Png) {
-    std::size_t pos = 8;
-    while (pos + 12 <= size) {
-      const std::uint32_t len = load_be32(data + pos);
-      const std::uint8_t *type = data + pos + 4;
-      if (len > size - pos - 12 || std::memcmp(type, "IDAT", 4) == 0 || std::memcmp(type, "IEND", 4) == 0) {
-        break;
+  if (format == ImageFormat::Png) {
+    codec_internal::walk_png_chunks(data, size, [&](const codec_internal::PngChunk &c) {
+      if (c.is("IDAT")) {
+        return false;
       }
-      if (std::memcmp(type, "iCCP", 4) == 0) {
-        const std::uint8_t *body = data + pos + 8;
-        const std::uint8_t *nul =
-            static_cast<const std::uint8_t *>(std::memchr(body, 0, std::min<std::size_t>(len, 80)));
-        if (!nul || static_cast<std::size_t>(nul - body) + 2 > len || nul[1] != 0) {
-          break;
-        }
-        const std::size_t skip = static_cast<std::size_t>(nul - body) + 2;
-        int got = 0;
-        codec_internal::HeapPtr<char> raw(
-            stbi_zlib_decode_malloc(reinterpret_cast<const char *>(body + skip), static_cast<int>(len - skip), &got));
-        if (raw && got > 0) {
-          out.assign(raw.get(), raw.get() + got);
-        }
-        break;
+      if (!c.is("iCCP")) {
+        return true;
       }
-      pos += 12 + len;
-    }
+      const std::uint8_t *nul =
+          static_cast<const std::uint8_t *>(std::memchr(c.body, 0, std::min<std::size_t>(c.length, 80)));
+      if (!nul || static_cast<std::size_t>(nul - c.body) + 2 > c.length || nul[1] != 0) {
+        return false;
+      }
+      const std::size_t skip = static_cast<std::size_t>(nul - c.body) + 2;
+      if (c.length - skip > static_cast<std::size_t>(INT_MAX)) {
+        return false;
+      }
+      int got = 0;
+      codec_internal::HeapPtr<char> raw(stbi_zlib_decode_malloc(reinterpret_cast<const char *>(c.body + skip),
+                                                                static_cast<int>(c.length - skip), &got));
+      if (raw && got > 0) {
+        out.assign(raw.get(), raw.get() + got);
+      }
+      return false;
+    });
     return out;
   }
-  if (sniff_image(data, size) != ImageFormat::Jpeg) {
+  if (format != ImageFormat::Jpeg) {
     return out;
   }
   std::vector<std::vector<std::uint8_t>> parts;
-  std::size_t pos = 2;
-  while (pos + 4 <= size && data[pos] == 0xFF) {
-    const std::uint8_t marker = data[pos + 1];
-    if (marker == 0xDA || marker == 0xD9) {
-      break;
-    }
-    if (marker == 0xFF || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) {
-      pos += marker == 0xFF ? 1 : 2;
-      continue;
-    }
-    const std::size_t len = load_be16(data + pos + 2);
-    if (len < 2 || pos + 2 + len > size) {
-      break;
-    }
-    const std::uint8_t *seg = data + pos + 4;
-    const std::size_t seg_len = len - 2;
-    static const char kTag[12] = {'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0};
-    if (marker == 0xE2 && seg_len > 14 && std::memcmp(seg, kTag, 12) == 0) {
-      const std::size_t seq = seg[12];
+  static const char kTag[12] = {'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0};
+  codec_internal::walk_jpeg_segments(data, size, [&](const codec_internal::JpegSegment &seg) {
+    if (seg.marker == 0xE2 && seg.length > 14 && std::memcmp(seg.body, kTag, 12) == 0) {
+      const std::size_t seq = seg.body[12];
       if (seq >= 1) {
         if (parts.size() < seq) {
           parts.resize(seq);
         }
-        parts[seq - 1].assign(seg + 14, seg + seg_len);
+        parts[seq - 1].assign(seg.body + 14, seg.body + seg.length);
       }
     }
-    pos += 2 + len;
-  }
+    return true;
+  });
   for (const auto &p : parts) {
     if (p.empty()) {
       return {};
