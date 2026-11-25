@@ -6,6 +6,7 @@ import { CORNERS, TANGENTS, dragPoint, dragSurface, warpInverse } from '../../..
 import { irisHit, irisLocal, tiltAxes, tiltHit } from '../../../model/geometry/tiltShift.ts'
 import type { IrisBlur, TiltShift } from '../../../model/types.ts'
 import { toDoc, type Gesture } from '../input.ts'
+import { degrees, percent, showHud, signedPx } from '../../overlays/hud.tsx'
 import type { GestureContext } from './context.ts'
 
 export function pan(ctx: GestureContext): Gesture {
@@ -181,6 +182,7 @@ export function transformGesture(ctx: GestureContext, transform: NonNullable<App
         move: (ev) => {
           const p = toDoc(d, canvas, ev)
           actions.updateQuad(moveQuad(q, p.x - start.x, p.y - start.y))
+          showHud([`ΔX: ${signedPx(p.x - start.x)}`, `ΔY: ${signedPx(p.y - start.y)}`], ev)
         },
         up: () => undefined,
       }
@@ -193,6 +195,7 @@ export function transformGesture(ctx: GestureContext, transform: NonNullable<App
         let angle = Math.atan2(p.y - qcy, p.x - qcx) - qa0
         if (ev.shiftKey) angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12)
         actions.updateQuad(rotateQuad(q, angle))
+        showHud([degrees(angle)], ev)
       },
       up: () => undefined,
     }
@@ -201,7 +204,9 @@ export function transformGesture(ctx: GestureContext, transform: NonNullable<App
     return {
       move: (ev) => {
         const p = toDoc(d, canvas, ev)
-        actions.updateTransform(scaleBy(transform, handle, p.x, p.y, ev.shiftKey))
+        const next = scaleBy(transform, handle, p.x, p.y, ev.shiftKey)
+        actions.updateTransform(next)
+        showHud([`W: ${percent(next.sx)}`, `H: ${percent(next.sy)}`], ev)
       },
       up: () => undefined,
     }
@@ -211,6 +216,7 @@ export function transformGesture(ctx: GestureContext, transform: NonNullable<App
       move: (ev) => {
         const p = toDoc(d, canvas, ev)
         actions.updateTransform({ ...transform, tx: transform.tx + p.x - start.x, ty: transform.ty + p.y - start.y })
+        showHud([`ΔX: ${signedPx(p.x - start.x)}`, `ΔY: ${signedPx(p.y - start.y)}`], ev)
       },
       up: () => undefined,
     }
@@ -226,6 +232,7 @@ export function transformGesture(ctx: GestureContext, transform: NonNullable<App
       let angle = transform.angle + Math.atan2(p.y - pivotY, p.x - pivotX) - a0
       if (ev.shiftKey) angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12)
       actions.updateTransform({ ...transform, angle })
+      showHud([degrees(angle)], ev)
     },
     up: () => undefined,
   }

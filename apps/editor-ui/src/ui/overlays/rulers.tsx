@@ -3,6 +3,7 @@ import { viewport } from '../../actions/index.ts'
 import { addGuide } from '../../actions/guides.ts'
 import { store, useDoc } from '../../state/store.ts'
 import { dragSession } from '../widgets/drag.ts'
+import { clearHud, px, showHud } from './hud.tsx'
 
 export const RULER = 16
 const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]
@@ -95,9 +96,14 @@ export function Rulers({ point }: { point: { x: number; y: number } | null }) {
       axis === 'h'
         ? Math.round(((ev.clientY - box.top) * dpr - doc.view.panY) / (doc.view.zoom * dpr))
         : Math.round(((ev.clientX - box.left) * dpr - doc.view.panX) / (doc.view.zoom * dpr))
-    const move = (ev: PointerEvent) => store.set({ guideDrag: { axis, pos: at(ev) } })
+    const move = (ev: PointerEvent) => {
+      const pos = at(ev)
+      store.set({ guideDrag: { axis, pos } })
+      showHud([`${axis === 'h' ? 'Y' : 'X'}: ${px(pos)}`], ev)
+    }
     const up = (ev: PointerEvent) => {
       store.set({ guideDrag: null })
+      clearHud()
       if (ev.type === 'pointercancel' || doc.closed) return
       const past = axis === 'h' ? ev.clientY - box.top > RULER : ev.clientX - box.left > RULER
       if (past) {

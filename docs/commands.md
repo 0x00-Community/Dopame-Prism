@@ -235,5 +235,6 @@
 | Rectangle / Rounded Rectangle / Ellipse | 新形状图层，前景色填充 | 放在当前层上面；拖动中的草稿按将来图层的样子画出 | `actions/shapes.ts` `createShape`；`ui/overlays/selection.tsx` |
 | Color Sampler | 点击加取样点（最多 4 个），⌥ 点击删最近的；画带编号的靶标 | 同 | `Viewport`；`GuideOverlay` |
 | Ruler | 拖测量线（Shift 取 45° 的倍数）；选项栏显示起点、宽高、角度、长度；Straighten Layer | 拉直：绕画布中心旋转当前层，使测量线变水平（比 45° 陡时变竖直），用双三次的 `layer.transform` | `ui/options/rulerOptions.tsx`；`actions/transform.ts` `straightenLayer` |
+| 指针读数（HUD） | 拖动时指针旁的深色小标签：选框 W / H，移动 ΔX / ΔY，自由变换旋转角或 W / H %，拖参考线 X / Y | 同；一个组件 `PointerHud`，由手势写 `store.pointerHud`（`showHud`），松开指针时清掉（`Viewport` 的 pointerup、标尺拖动结束）。靠近窗口右 / 下边时翻到指针另一侧。角度顺时针为正，像素取整。⌃⌥ 拖动改笔刷大小 / 硬度还没有，读数也没有 | `ui/overlays/hud.tsx`；`gestures/select.ts`、`move.ts`、`navigate.ts`、`ui/overlays/rulers.tsx` |
 | Move | 移动图层；参考线可拖 | 移动时把图层的边和中心吸附到参考线和画布边缘 | `Viewport` |
 | Gradient | 选项栏渐变选择器（Basics 预设），Reverse；点渐变条打开渐变编辑器 | 点色板打开 Gradient Editor，点右侧小箭头打开预设选择器（含“Saved”）；Reverse 翻转全部色标与中点；缩略图用和 Worker `gradient.apply` 相同的 t 公式（`gradientT`），所以显示的就是拖出来的结果；色板画在浅色棋盘格上，透明色标看得出透明 | `ui/options/gradientPicker.tsx`；`gradientSwatch` |

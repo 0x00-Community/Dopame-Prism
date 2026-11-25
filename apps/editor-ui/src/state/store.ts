@@ -536,6 +536,7 @@ export interface AppState {
   readonly ruler: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } | null
   readonly guideDrag: { readonly axis: 'h' | 'v'; readonly pos: number; readonly index?: number } | null
   readonly guidePreview: Guides | null
+  readonly pointerHud: { readonly lines: readonly string[]; readonly x: number; readonly y: number } | null
   readonly transform:
     | (TransformParts & {
         readonly layerId: string
@@ -721,6 +722,7 @@ class Store {
     lockGuides: false,
     guideDrag: null,
     guidePreview: null,
+    pointerHud: null,
     ruler: null,
     samplers: [],
     transform: null,

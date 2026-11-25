@@ -18,6 +18,7 @@ import { AnnotationOverlay } from '../overlays/annotation.tsx'
 import { ContentAwareFillOverlay } from '../overlays/contentAwareFill.tsx'
 import { FieldBlurOverlay } from '../overlays/fieldBlur.tsx'
 import { GuideOverlay } from '../overlays/guide.tsx'
+import { clearHud, PointerHud } from '../overlays/hud.tsx'
 import { SymmetryOverlay } from '../overlays/symmetry.tsx'
 import { dismissedPopover } from '../widgets/popover.tsx'
 import { Icon } from '../widgets/widgets.tsx'
@@ -122,6 +123,7 @@ export function Viewport() {
       const g = gesture.current
       gesture.current = null
       g?.up(e)
+      clearHud()
     }
     const leave = () => {
       cursor.current = null
@@ -174,6 +176,7 @@ export function Viewport() {
         <CropOverlay />
         <PerspectiveCropOverlay />
         <TextOverlay />
+        <PointerHud />
         {rulers ? <Rulers point={docPoint} /> : null}
         {!doc ? <StartScreen /> : null}
       </div>

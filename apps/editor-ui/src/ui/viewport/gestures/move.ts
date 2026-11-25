@@ -3,6 +3,7 @@ import { carriedIds, contentBounds } from '../../../model/layerTree.ts'
 import { moveGuide, snapShift, type guideAt } from '../../../actions/guides.ts'
 import { store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
+import { px, showHud, signedPx } from '../../overlays/hud.tsx'
 import type { GestureContext } from './context.ts'
 
 export function movePixels(ctx: GestureContext, layerId: string): Gesture {
@@ -21,6 +22,7 @@ export function movePixels(ctx: GestureContext, layerId: string): Gesture {
       }
       d.display.setFloat({ dx, dy, fill })
       store.set({ draft: { kind: 'move', dx, dy } })
+      showHud([`ΔX: ${signedPx(dx)}`, `ΔY: ${signedPx(dy)}`], ev)
       actions.viewport.invalidate()
     },
     up: () => {
@@ -42,6 +44,7 @@ export function dragGuide(ctx: GestureContext, guideHit: NonNullable<ReturnType<
       const p = toDoc(d, canvas, ev)
       pos = guideHit.axis === 'h' ? Math.round(p.y) : Math.round(p.x)
       store.set({ guideDrag: { axis: guideHit.axis, pos, index: guideHit.index } })
+      showHud([`${guideHit.axis === 'h' ? 'Y' : 'X'}: ${px(pos)}`], ev)
     },
     up: () => {
       store.set({ guideDrag: null })
@@ -123,6 +126,7 @@ export function moveLayers(ctx: GestureContext): Gesture {
         else dx = 0
       }
       offset(dx, dy)
+      showHud([`ΔX: ${signedPx(dx)}`, `ΔY: ${signedPx(dy)}`], ev)
       actions.viewport.invalidate()
     },
     up: () => {

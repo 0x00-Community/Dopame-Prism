@@ -3,6 +3,7 @@ import { snapValue } from '../../../actions/guides.ts'
 import { store } from '../../../state/store.ts'
 import { modeOf, samplesOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
+import { px, showHud, signedPx } from '../../overlays/hud.tsx'
 import { edgesReady, liveWire, loadEdges, pathLength, snapToEdge } from '../../../session/magnetic.ts'
 
 function moveSelection(ctx: GestureContext, orClick: () => void): Gesture {
@@ -15,6 +16,7 @@ function moveSelection(ctx: GestureContext, orClick: () => void): Gesture {
       dx = Math.round(p.x - start.x)
       dy = Math.round(p.y - start.y)
       store.set({ draft: { kind: 'move', dx, dy } })
+      showHud([`ΔX: ${signedPx(dx)}`, `ΔY: ${signedPx(dy)}`], ev)
       actions.viewport.invalidate()
     },
     up: () => {
@@ -41,6 +43,7 @@ export function patchTool(ctx: GestureContext, drop: (dx: number, dy: number) =>
       dx = Math.round(p.x - start.x)
       dy = Math.round(p.y - start.y)
       store.set({ draft: { kind: 'move', dx, dy } })
+      showHud([`ΔX: ${signedPx(dx)}`, `ΔY: ${signedPx(dy)}`], ev)
       actions.viewport.invalidate()
     },
     up: () => {
@@ -111,6 +114,7 @@ export function marquee(ctx: GestureContext): Gesture | null {
       const y0 = fromCentre ? sy - dy : sy
       box = { x: Math.min(x0, sx + dx), y: Math.min(y0, sy + dy), w: Math.abs(sx + dx - x0), h: Math.abs(sy + dy - y0) }
       store.set({ draft: { kind, ...box } })
+      showHud([`W: ${px(box.w)}`, `H: ${px(box.h)}`], ev)
     },
     up: () => {
       const fixed = store.state.select

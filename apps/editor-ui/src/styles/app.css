@@ -5283,3 +5283,19 @@ input:disabled {
 .variables-warn {
   color: #e0a040;
 }
+
+.pointer-hud {
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: rgba(24, 24, 24, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #eeeeee;
+  font-size: 11px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
