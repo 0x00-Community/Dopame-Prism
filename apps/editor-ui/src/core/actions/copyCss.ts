@@ -169,8 +169,43 @@ function svgText(spec: TextSpec, opacity: number): string {
   return `<text font-family="${xml(f.family)}" font-size="${spec.size}" fill="${hex(spec.color)}"${weight}${italic}${spacing}${fade} xml:space="preserve">${spans}</text>`
 }
 
-export function vectorElement(n: LayerNode): string | null {
-  return n.shape ? svgShape(n.shape, n.opacity) : n.text ? svgText(n.text, n.opacity) || null : svgPath(n)
+let gradientSeq = 0
+
+function svgGradientFill(n: LayerNode, width: number, height: number): string | null {
+  const f = n.fill_layer
+  if (f?.kind !== 'gradient') return null
+  const id = `g${++gradientSeq}`
+  const pct = (at: number) => +(at <= 1 ? at * 100 : (at / 4096) * 100).toFixed(1)
+  let stops: { at: number; color: string; opacity: number }[] = f.stops?.length
+    ? f.stops.map((st) => ({ at: pct(st.at), color: hex(st.color), opacity: 1 }))
+    : [
+        { at: 0, color: hex(f.from), opacity: f.from_opacity ?? 1 },
+        { at: 100, color: hex(f.to), opacity: f.to_opacity ?? 1 },
+      ]
+  if (f.reverse) stops = stops.map((st) => ({ ...st, at: 100 - st.at })).reverse()
+  const tags = stops.map((st) => `<stop offset="${st.at}%" stop-color="${st.color}"${st.opacity < 1 ? ` stop-opacity="${+st.opacity.toFixed(2)}"` : ''}/>`).join('')
+  let def: string
+  if (f.style === 'radial') {
+    def = `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${width / 2}" cy="${height / 2}" r="${num((Math.hypot(width, height) / 2) * ((f.scale ?? 100) / 100))}">${tags}</radialGradient>`
+  } else {
+    const a = (f.angle * Math.PI) / 180
+    const half = ((Math.abs(Math.cos(a)) * width + Math.abs(Math.sin(a)) * height) / 2) * ((f.scale ?? 100) / 100)
+    const cx = width / 2
+    const cy = height / 2
+    const dx = Math.cos(a) * half
+    const dy = -Math.sin(a) * half
+    def = `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${num(cx - dx)}" y1="${num(cy - dy)}" x2="${num(cx + dx)}" y2="${num(cy + dy)}">${tags}</linearGradient>`
+  }
+  const fade = n.opacity < 1 ? ` opacity="${+n.opacity.toFixed(2)}"` : ''
+  const d = n.vector_mask ? subpathsD(n.vector_mask.subpaths) : ''
+  const shape = d ? `<path d="${d}" fill="url(#${id})"${fade}/>` : `<rect x="0" y="0" width="${width}" height="${height}" fill="url(#${id})"${fade}/>`
+  return `<defs>${def}</defs>${shape}`
+}
+
+export function vectorElement(n: LayerNode, width = 0, height = 0): string | null {
+  if (n.shape) return svgShape(n.shape, n.opacity)
+  if (n.text) return svgText(n.text, n.opacity) || null
+  return n.fill_layer?.kind === 'gradient' && width > 0 ? svgGradientFill(n, width, height) : svgPath(n)
 }
 
 export function layerId(name: string): string {
@@ -178,7 +213,7 @@ export function layerId(name: string): string {
 }
 
 export function layersSvg(nodes: readonly LayerNode[], width: number, height: number, view?: { x: number; y: number; w: number; h: number }): string | null {
-  const items = nodes.map((n) => ({ n, el: n.shape ? svgShape(n.shape, n.opacity) : n.text ? svgText(n.text, n.opacity) : svgPath(n) })).filter((x) => x.el)
+  const items = nodes.map((n) => ({ n, el: vectorElement(n, width, height) })).filter((x) => x.el)
   if (items.length === 0) return null
   const body = items.map(({ n, el }) => `  <g id="${slug(n.name)}">${el}</g>`).join('\n')
   const v = view ?? { x: 0, y: 0, w: width, h: height }

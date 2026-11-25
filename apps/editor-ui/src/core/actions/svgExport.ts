@@ -37,7 +37,7 @@ export function exportSvg(size?: { readonly width: number; readonly height: numb
     let images = 0
     for (const n of top) {
       if (n.kind === 'adjustment') continue
-      const vector = plain(n) ? vectorElement(n) : null
+      const vector = plain(n) ? vectorElement(n, width, height) : null
       if (vector) {
         parts.push(`  <g id="${layerId(n.name)}">${vector}</g>`)
         vectors += 1
