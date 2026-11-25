@@ -1,6 +1,6 @@
 import type { FilterPreview } from '../../../model/types.ts'
 import { Check, Field, Slider } from '../../widgets/widgets.tsx'
-import { useEnter, close } from '../frame.tsx'
+import { DialogFrame } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../hooks/sticky.ts'
 
@@ -10,7 +10,6 @@ export function MedianDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'median', radius }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Median" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Radius:">
@@ -27,7 +26,6 @@ export function DustScratchesDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'dust_scratches', radius, threshold }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Dust & Scratches" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Radius:">
@@ -49,28 +47,15 @@ export function AddNoiseDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'add_noise', radius: 1, amount: amount / 100, distribution: gaussian ? 'gaussian' : 'uniform', monochromatic: mono, seed }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog medium">
-        <div className="dialog-title">Add Noise</div>
-        <div className="dialog-body column adjust">
-          <Field label="Amount:">
-            <Slider value={amount} min={0.1} max={400} step={0.1} format={(v) => `${v.toFixed(1)}%`} onChange={setAmount} width={220} />
-          </Field>
-          <span className="muted">Distribution</span>
-          <Check label="Uniform" checked={!gaussian} onChange={() => setGaussian(false)} />
-          <Check label="Gaussian" checked={gaussian} onChange={() => setGaussian(true)} />
-          <Check label="Monochromatic" checked={mono} onChange={setMono} />
-        </div>
-        <div className="dialog-actions">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Add Noise" body="dialog-body column adjust" buttons={{ ok, preview: { checked: preview, onChange: setPreview } }}>
+      <Field label="Amount:">
+        <Slider value={amount} min={0.1} max={400} step={0.1} format={(v) => `${v.toFixed(1)}%`} onChange={setAmount} width={220} />
+      </Field>
+      <span className="muted">Distribution</span>
+      <Check label="Uniform" checked={!gaussian} onChange={() => setGaussian(false)} />
+      <Check label="Gaussian" checked={gaussian} onChange={() => setGaussian(true)} />
+      <Check label="Monochromatic" checked={mono} onChange={setMono} />
+    </DialogFrame>
   )
 }

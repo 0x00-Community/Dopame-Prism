@@ -1,7 +1,6 @@
 import { useDoc } from '../../../state/store.ts'
 import type { FilterPreview } from '../../../model/types.ts'
 import { Check, Field, NumberField, Slider } from '../../widgets/widgets.tsx'
-import { useEnter } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, RadiusField, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../hooks/sticky.ts'
 
@@ -11,7 +10,6 @@ export function HighPassDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'high_pass', radius: clampFloat(text, RADIUS_MIN, RADIUS_MAX, 10) }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="High Pass" preview={preview} setPreview={setPreview} ok={ok}>
       <RadiusField text={text} onText={setText} fallback={10} />
@@ -25,7 +23,6 @@ export function ExtremeDialog({ kind }: { kind: 'minimum' | 'maximum' }) {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind, radius }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title={kind === 'minimum' ? 'Minimum' : 'Maximum'} preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Radius:">
@@ -49,7 +46,6 @@ export function OffsetDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'offset', radius: 1, offsetX: dx, offsetY: dy, undefinedAreas }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Offset" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Horizontal:">
@@ -72,7 +68,6 @@ export function HsbHslDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'hsb_hsl', radius: 1, hsMode: mode }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="HSB/HSL Parameters" preview={preview} setPreview={setPreview} ok={ok}>
       <span className="muted">Input Mode: RGB</span>
@@ -96,7 +91,6 @@ export function CustomFilterDialog() {
   const kernel = cells.map((c) => num(c, -999, 999, 0))
   const filter: FilterPreview = { kind: 'custom', radius: 1, kernel, scale: num(scale, 1, 9999, 1), offset: num(offset, -9999, 9999, 0) }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Custom" preview={preview} setPreview={setPreview} ok={ok}>
       <div className="custom-kernel" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 48px)', gap: 4, justifyContent: 'center' }}>

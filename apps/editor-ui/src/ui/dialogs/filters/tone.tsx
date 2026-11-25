@@ -2,7 +2,6 @@ import { Fragment } from 'react'
 import { useSticky } from '../../hooks/sticky.ts'
 import type { FilterPreview, HdrSetting, LensSetting, RawSetting } from '../../../model/types.ts'
 import { Field, Slider } from '../../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 
 export function ShadowsHighlightsDialog() {
@@ -21,8 +20,6 @@ export function ShadowsHighlightsDialog() {
     highlights: { amount: highlightAmount, tone: highlightTone, radius: highlightRadius },
   }
   const ok = useWorkerPreview(filter, preview)
-  useEnter(ok)
-  useCancel(close)
   const row = (label: string, value: number, max: number, unit: string, set: (v: number) => void) => (
     <Field label={label}>
       <Slider value={value} min={0} max={max} format={(v) => `${v}${unit}`} onChange={set} width={220} />
@@ -77,8 +74,6 @@ export function CameraRawDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'camera_raw', radius: 1, raw }
   const ok = useWorkerPreview(filter, preview, Object.values(raw).some((v) => v !== 0), 250)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="Camera Raw Filter" preview={preview} setPreview={setPreview} ok={ok}>
       {RAW_GROUPS.map((g) => (
@@ -157,8 +152,6 @@ export function HdrToningDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'hdr_toning', radius: 1, hdr }
   const ok = useWorkerPreview(filter, preview, true, 300)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="HDR Toning" preview={preview} setPreview={setPreview} ok={ok}>
       {HDR_GROUPS.map((g) => (
@@ -225,8 +218,6 @@ export function LensCorrectionDialog() {
   const filter: FilterPreview = { kind: 'lens_correction', radius: 1, lens }
   const changed = (Object.keys(LENS_DEFAULTS) as LensSetting[]).some((k) => lens[k] !== LENS_DEFAULTS[k])
   const ok = useWorkerPreview(filter, preview, changed, 250)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="Lens Correction" preview={preview} setPreview={setPreview} ok={ok}>
       {LENS_GROUPS.map((g) => (

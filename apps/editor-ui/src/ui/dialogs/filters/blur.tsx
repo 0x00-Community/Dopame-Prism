@@ -1,7 +1,7 @@
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { FilterPreview, LensBlur, RadialBlur, SmartBlur } from '../../../model/types.ts'
 import { Check, Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
-import { useEnter, useCancel, close, Radios } from '../frame.tsx'
+import { DialogFrame, Radios } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, useWorkerPreview, RadiusField, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../hooks/sticky.ts'
 import { allShapes, fitShape } from '../../../state/presets/customShapes.ts'
@@ -14,23 +14,10 @@ export function GaussianBlurDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'gaussian_blur', radius: clampFloat(text, RADIUS_MIN, RADIUS_MAX, 1) }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog medium">
-        <div className="dialog-title">Gaussian Blur</div>
-        <div className="dialog-body column adjust">
-          <RadiusField text={text} onText={setText} fallback={1} />
-        </div>
-        <div className="dialog-actions">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Gaussian Blur" body="dialog-body column adjust" buttons={{ ok, preview: { checked: preview, onChange: setPreview } }}>
+      <RadiusField text={text} onText={setText} fallback={1} />
+    </DialogFrame>
   )
 }
 
@@ -40,25 +27,12 @@ export function BoxBlurDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'box_blur', radius }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog medium">
-        <div className="dialog-title">Box Blur</div>
-        <div className="dialog-body column adjust">
-          <Field label="Radius:">
-            <Slider value={radius} min={1} max={200} format={(v) => `${v} px`} onChange={setRadius} width={220} />
-          </Field>
-        </div>
-        <div className="dialog-actions">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Box Blur" body="dialog-body column adjust" buttons={{ ok, preview: { checked: preview, onChange: setPreview } }}>
+      <Field label="Radius:">
+        <Slider value={radius} min={1} max={200} format={(v) => `${v} px`} onChange={setRadius} width={220} />
+      </Field>
+    </DialogFrame>
   )
 }
 
@@ -69,28 +43,15 @@ export function MotionBlurDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'motion_blur', radius: 1, angle, distance }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog medium">
-        <div className="dialog-title">Motion Blur</div>
-        <div className="dialog-body column adjust">
-          <Field label="Angle:">
-            <Slider value={angle} min={-90} max={90} format={(v) => `${v}°`} onChange={setAngle} width={220} />
-          </Field>
-          <Field label="Distance:">
-            <Slider value={distance} min={1} max={500} format={(v) => `${v} px`} onChange={setDistance} width={220} />
-          </Field>
-        </div>
-        <div className="dialog-actions">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Motion Blur" body="dialog-body column adjust" buttons={{ ok, preview: { checked: preview, onChange: setPreview } }}>
+      <Field label="Angle:">
+        <Slider value={angle} min={-90} max={90} format={(v) => `${v}°`} onChange={setAngle} width={220} />
+      </Field>
+      <Field label="Distance:">
+        <Slider value={distance} min={1} max={500} format={(v) => `${v} px`} onChange={setDistance} width={220} />
+      </Field>
+    </DialogFrame>
   )
 }
 
@@ -101,7 +62,6 @@ export function SurfaceBlurDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'surface_blur', radius, threshold }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Surface Blur" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Radius:">
@@ -157,8 +117,6 @@ export function RadialBlurDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'radial_blur', radius: 1, radial }
   const ok = useWorkerPreview(filter, preview, true, 300)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="Radial Blur" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Amount:">
@@ -204,8 +162,6 @@ export function SmartBlurDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'smart_blur', radius, smartBlur: blur }
   const ok = useWorkerPreview(filter, preview, true, 250)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="Smart Blur" preview={preview} setPreview={setPreview} ok={ok}>
       <span className="dialog-section">Options</span>
@@ -271,8 +227,6 @@ export function LensBlurDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'lens_blur', radius: 1, lensBlur: lens }
   const ok = useWorkerPreview(filter, preview, true, 300)
-  useEnter(ok)
-  useCancel(close)
   const set = (patch: Partial<LensBlur>) => setLens({ ...lens, ...patch })
   const row = (label: string, value: number, min: number, max: number, key: keyof LensBlur) => (
     <Field label={label}>
@@ -331,8 +285,6 @@ export function ShapeBlurDialog() {
   const kernel = fitShape(shape, { x: (d - w) / 2, y: (d - h) / 2, w, h })
   const filter: FilterPreview = { kind: 'shape_blur', radius, shapeKernel: kernel }
   const ok = useWorkerPreview(filter, preview, true, 250)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="Shape Blur" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Radius:">

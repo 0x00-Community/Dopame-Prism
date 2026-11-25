@@ -3,7 +3,6 @@ import { useApp, useDoc } from '../../../state/store.ts'
 import type { FilterPreview, FlameSpec, FrameSpec, LensType, LightingSpec, TreeSpec } from '../../../model/types.ts'
 import { pathOf } from '../../../model/paths.ts'
 import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from '../frame.tsx'
 import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../hooks/sticky.ts'
 
@@ -17,7 +16,6 @@ export function FibersDialog() {
   const background = useApp((s) => s.bg)
   const filter: FilterPreview = { kind: 'fibers', radius: 1, variance, strength, seed, foreground, background }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Fibers" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Variance:">
@@ -71,7 +69,6 @@ export function LensFlareDialog() {
   const thumb = useCompositeThumb()
   const filter: FilterPreview = { kind: 'lens_flare', radius: 1, flare: { x, y, brightness, lens } }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   const k = thumb ? Math.min(THUMB / thumb.w, THUMB / thumb.h) : 1
   return (
     <FilterDialog title="Lens Flare" preview={preview} setPreview={setPreview} ok={ok}>
@@ -202,8 +199,6 @@ export function LightingEffectsDialog() {
   const thumb = useCompositeThumb()
   const filter: FilterPreview = { kind: 'lighting_effects', radius: 1, lighting: spec }
   const ok = useWorkerPreview(filter, preview, true, 150)
-  useEnter(ok)
-  useCancel(close)
   const set = (patch: Partial<LightingSpec>) => setSpec({ ...spec, ...patch })
   const slider = (label: string, key: 'intensity' | 'hotspot' | 'exposure' | 'gloss' | 'metallic' | 'ambience' | 'height', min: number) => (
     <Field label={label}>
@@ -256,8 +251,6 @@ export function TreeDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'tree', radius: 1, tree: spec }
   const ok = useWorkerPreview(filter, preview, true, 150)
-  useEnter(ok)
-  useCancel(close)
   const set = (patch: Partial<TreeSpec>) => setSpec({ ...spec, ...patch })
   const slider = (label: string, key: 'light' | 'leaves' | 'leaf_size' | 'height' | 'thickness', min: number, max: number, unit: string) => (
     <Field label={label}>
@@ -299,8 +292,6 @@ export function PictureFrameDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'picture_frame', radius: 1, frame: spec }
   const ok = useWorkerPreview(filter, preview, true, 150)
-  useEnter(ok)
-  useCancel(close)
   const set = (patch: Partial<FrameSpec>) => setSpec({ ...spec, ...patch })
   return (
     <FilterDialog title="Picture Frame" preview={preview} setPreview={setPreview} ok={ok}>
@@ -357,8 +348,6 @@ export function FlameDialog() {
   const flame = { ...spec, ...(custom ? { color } : {}), subpaths: path?.subpaths ?? [] }
   const filter: FilterPreview = { kind: 'flame', radius: 1, flame }
   const ok = useWorkerPreview(filter, preview, !!path?.subpaths.length, 150)
-  useEnter(ok)
-  useCancel(close)
   const set = (patch: Partial<FlameSpec>) => setSpec({ ...spec, ...patch })
   const slider = (label: string, key: 'length' | 'width' | 'interval' | 'turbulence', min: number, max: number) => (
     <Field label={label}>

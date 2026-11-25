@@ -1,7 +1,6 @@
 import { useSticky } from '../../hooks/sticky.ts'
 import type { FilterPreview, SmartSharpen } from '../../../model/types.ts'
 import { Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 
 const REMOVE: readonly { id: SmartSharpen['remove']; label: string }[] = [
@@ -20,8 +19,6 @@ export function SmartSharpenDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'smart_sharpen', radius: 1, smart: { amount, radius, reduceNoise, remove, angle } }
   const ok = useWorkerPreview(filter, preview, amount > 0)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="Smart Sharpen" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Amount:">
@@ -54,8 +51,6 @@ export function ReduceNoiseDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'reduce_noise', radius: 1, denoise: { strength, preserve, color, sharpen } }
   const ok = useWorkerPreview(filter, preview, strength > 0 || color > 0 || sharpen > 0)
-  useEnter(ok)
-  useCancel(close)
   const row = (label: string, value: number, max: number, unit: string, set: (v: number) => void) => (
     <Field label={label}>
       <Slider value={value} min={0} max={max} format={(v) => `${v}${unit}`} onChange={set} width={220} />

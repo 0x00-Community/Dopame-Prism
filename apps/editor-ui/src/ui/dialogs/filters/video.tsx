@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { useSticky } from '../../hooks/sticky.ts'
 import type { FilterPreview } from '../../../model/types.ts'
-import { close, Radios, useCancel, useEnter } from '../frame.tsx'
+import { Radios } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 
 type Point = readonly [number, number]
@@ -13,8 +13,6 @@ export function DeInterlaceDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'de_interlace', radius: 1, deinterlace: { eliminate, create } }
   const ok = useWorkerPreview(filter, preview)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="De-Interlace" preview={preview} setPreview={setPreview} ok={ok}>
       <span className="dialog-section">Eliminate:</span>
@@ -138,8 +136,6 @@ export function ShearDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'shear', radius: 1, shear: { points, undefined: undefinedArea } }
   const ok = useWorkerPreview(filter, preview, true, 150)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="Shear" preview={preview} setPreview={setPreview} ok={ok}>
       <ShearGraph points={points} onChange={setPoints} />

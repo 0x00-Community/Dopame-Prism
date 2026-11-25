@@ -1,7 +1,6 @@
 import { useApp } from '../../../state/store.ts'
 import type { FilterPreview, MezzotintType } from '../../../model/types.ts'
 import { Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from '../frame.tsx'
 import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../hooks/sticky.ts'
 
@@ -11,7 +10,6 @@ export function MosaicDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'mosaic', radius: 1, cell }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Mosaic" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Cell Size:">
@@ -28,7 +26,6 @@ function CellFilterDialog({ kind, title, initial }: { kind: 'crystallize' | 'poi
   const background = useApp((s) => s.bg)
   const filter: FilterPreview = { kind, radius: 1, cell, ...(kind === 'pointillize' ? { background } : {}) }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title={title} preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Cell Size:">
@@ -66,8 +63,6 @@ export function MezzotintDialog() {
   const [seed] = s(() => Math.floor(Math.random() * 2 ** 31))
   const filter: FilterPreview = { kind: 'mezzotint', radius: 1, mezzotint: type, seed }
   const ok = useWorkerPreview(filter, preview, true, 150)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="Mezzotint" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Type:">

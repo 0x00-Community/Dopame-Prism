@@ -4,7 +4,7 @@ import { useSticky } from '../../hooks/sticky.ts'
 import { useApp } from '../../../state/store.ts'
 import type { FilterPreview } from '../../../model/types.ts'
 import { ColorField, Dropdown, Field, Icon, Slider } from '../../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from '../frame.tsx'
+import { close } from '../frame.tsx'
 import { FilterDialog } from './shared.tsx'
 
 type Effect =
@@ -673,8 +673,6 @@ export function FilterGalleryDialog() {
     .filter((l) => l.visible)
     .map((l) => ({ kind: l.effect, radius: 1, art: l.art, ...effectColors(l.effect, fg, bg, glow) }))
   const ok = useGalleryPreview(filters, preview)
-  useEnter(ok)
-  useCancel(close)
   const categories = [...new Set(EFFECTS.map((e) => e.category))]
   const labelOf = (id: Effect) => EFFECTS.find((e) => e.id === id)?.label ?? id
   return (

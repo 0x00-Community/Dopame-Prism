@@ -1,7 +1,6 @@
 import { useSticky } from '../../hooks/sticky.ts'
 import type { FilterPreview } from '../../../model/types.ts'
 import { Field, Slider } from '../../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 
 export function ColorHalftoneDialog() {
@@ -13,8 +12,6 @@ export function ColorHalftoneDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'color_halftone', radius, screen: [c1, c2, c3] }
   const ok = useWorkerPreview(filter, preview)
-  useEnter(ok)
-  useCancel(close)
   const angle = (label: string, value: number, set: (v: number) => void) => (
     <Field label={label}>
       <Slider value={value} min={-360} max={360} format={(v) => `${v}°`} onChange={set} width={200} />
@@ -42,8 +39,6 @@ export function OilPaintDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'oil_paint', radius: 1, oil: { stylization, cleanliness, shine, angle } }
   const ok = useWorkerPreview(filter, preview, true, 300)
-  useEnter(ok)
-  useCancel(close)
   const row = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, unit = '') => (
     <Field label={label}>
       <Slider value={value} min={min} max={max} step={step} format={(v) => `${step < 1 ? v.toFixed(1) : v}${unit}`} onChange={set} width={200} />

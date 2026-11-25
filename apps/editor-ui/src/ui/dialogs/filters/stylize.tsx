@@ -1,7 +1,7 @@
 import { useApp } from '../../../state/store.ts'
 import type { FilterPreview } from '../../../model/types.ts'
 import { Check, Field, NumberField, Slider } from '../../widgets/widgets.tsx'
-import { close, Radios, useCancel, useEnter } from '../frame.tsx'
+import { Radios } from '../frame.tsx'
 import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../hooks/sticky.ts'
 
@@ -13,7 +13,6 @@ export function EmbossDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'emboss', radius: 1, angle, height, amount: amount / 100 }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Emboss" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Angle:">
@@ -37,7 +36,6 @@ export function TilesDialog() {
   const background = useApp((s) => s.bg)
   const filter: FilterPreview = { kind: 'tiles', radius: 1, tileCount: count, maxOffset, background }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Tiles" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Number of Tiles:">
@@ -58,7 +56,6 @@ export function TraceContourDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'trace_contour', radius: 1, threshold: level, edge }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Trace Contour" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Level:">
@@ -78,7 +75,6 @@ export function WindDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'wind', radius: 1, windMethod: method, windFrom: from }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Wind" preview={preview} setPreview={setPreview} ok={ok}>
       <span className="muted">Method</span>
@@ -103,8 +99,6 @@ export function ExtrudeDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'extrude', radius: 1, seed, extrude: { type, size, depth, depthMode, solid, maskIncomplete } }
   const ok = useWorkerPreview(filter, preview, true, 250)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="Extrude" preview={preview} setPreview={setPreview} ok={ok}>
       <span className="dialog-section">Type:</span>

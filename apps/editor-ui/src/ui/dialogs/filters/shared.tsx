@@ -1,8 +1,8 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import * as actions from '../../../actions/index.ts'
 import type { FilterPreview } from '../../../model/types.ts'
-import { Check, Field, NumberField, Slider } from '../../widgets/widgets.tsx'
-import { close } from '../frame.tsx'
+import { Field, NumberField, Slider } from '../../widgets/widgets.tsx'
+import { close, DialogFrame } from '../frame.tsx'
 
 export const RADIUS_MIN = 0.1
 export const RADIUS_MAX = 250
@@ -81,22 +81,30 @@ export function RadiusField({ text, onText, fallback }: { text: string; onText: 
   )
 }
 
-export function FilterDialog({ title, preview, setPreview, ok, children }: { title: string; preview: boolean; setPreview: (v: boolean) => void; ok: () => void; children: ReactNode }) {
+export function FilterDialog({
+  title,
+  preview,
+  setPreview,
+  ok,
+  okDisabled,
+  cancel,
+  children,
+}: {
+  title: string
+  preview: boolean
+  setPreview: (v: boolean) => void
+  ok: () => void
+  okDisabled?: boolean
+  cancel?: () => void
+  children: ReactNode
+}) {
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog medium">
-        <div className="dialog-title">{title}</div>
-        <div className="dialog-body column adjust">
-          {children}
-        </div>
-        <div className="dialog-actions">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame
+      title={title}
+      body="dialog-body column adjust"
+      buttons={{ ok: { run: ok, disabled: okDisabled ?? false }, ...(cancel ? { cancel } : {}), preview: { checked: preview, onChange: setPreview } }}
+    >
+      {children}
+    </DialogFrame>
   )
 }

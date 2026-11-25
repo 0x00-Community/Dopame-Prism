@@ -1,7 +1,7 @@
 import { useDoc } from '../../../state/store.ts'
 import type { FilterPreview } from '../../../model/types.ts'
 import { Check, Dropdown, Field, NumberField, Slider } from '../../widgets/widgets.tsx'
-import { close, Radios, useCancel, useEnter } from '../frame.tsx'
+import { Radios } from '../frame.tsx'
 import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
 import { useSticky } from '../../hooks/sticky.ts'
 
@@ -13,7 +13,6 @@ export function WaveDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'wave', radius: 1, wavelength, amplitude, waveType: type }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Wave" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Wavelength:">
@@ -44,7 +43,6 @@ export function ZigZagDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'zigzag', radius: 1, amount: amount / 100, ridges, zigStyle: style }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="ZigZag" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Amount:">
@@ -66,7 +64,6 @@ export function TwirlDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'twirl', radius: 1, angle }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Twirl" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Angle:">
@@ -82,7 +79,6 @@ function AmountDistortDialog({ kind, title, initial }: { kind: 'pinch' | 'spheri
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind, radius: 1, amount: amount / 100 }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title={title} preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Amount:">
@@ -106,7 +102,6 @@ export function PolarDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'polar', radius: 1, mode }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Polar Coordinates" preview={preview} setPreview={setPreview} ok={ok}>
       <Check label="Rectangular to Polar" checked={mode === 'rect_to_polar'} onChange={() => setMode('rect_to_polar')} />
@@ -129,7 +124,6 @@ export function RippleDialog() {
   const wavelength = RIPPLE_SIZES.find((s) => s.id === size)!.wavelength
   const filter: FilterPreview = { kind: 'ripple', radius: 1, amount: amount / 100, wavelength }
   const ok = useFilterPreview(filter, preview)
-  useEnter(ok)
   return (
     <FilterDialog title="Ripple" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Amount:">
@@ -156,8 +150,6 @@ export function DisplaceDialog() {
   const mapId = layers.some((n) => n.id === rawMap) ? rawMap : (layers[0]?.id ?? '')
   const filter: FilterPreview = { kind: 'displace', radius: 1, displace: { horizontal, vertical, map, undefined: undefinedArea, mapId } }
   const ok = useWorkerPreview(filter, preview, mapId !== '', 250)
-  useEnter(ok)
-  useCancel(close)
   return (
     <FilterDialog title="Displace" preview={preview} setPreview={setPreview} ok={ok}>
       <Field label="Horizontal Scale:">
