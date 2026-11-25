@@ -4,6 +4,8 @@ import { bitDepth, profileMark } from '../../model/colorProfile.ts'
 import { modeLabel } from '../../model/color.ts'
 import { store, useApp, type AppState } from '../../state/store.ts'
 import { Popover } from '../widgets/popover.tsx'
+import { PopupMenu } from '../widgets/popupMenu.tsx'
+import { docTabMenuFor } from '../app/canvasMenu.tsx'
 import { Icon } from '../widgets/widgets.tsx'
 
 const MIN_TAB = 96
@@ -29,6 +31,7 @@ export function DocTabs({ active }: { active: string | undefined }) {
   const more = useRef<HTMLButtonElement>(null)
   const [fit, setFit] = useState(Infinity)
   const [open, setOpen] = useState(false)
+  const [menu, setMenu] = useState<{ readonly id: string; readonly x: number; readonly y: number } | null>(null)
   useLayoutEffect(() => {
     const el = bar.current
     if (!el) return
@@ -56,7 +59,15 @@ export function DocTabs({ active }: { active: string | undefined }) {
           data-document-id={d.id}
           className={d.id === active ? 'doc-tab active' : 'doc-tab'}
           title={title(d)}
-          onPointerDown={() => switchTo(d.id)}
+          onPointerDown={(e) => {
+            if (e.button === 2 || (e.button === 0 && e.ctrlKey)) {
+              e.preventDefault()
+              setMenu({ id: d.id, x: e.clientX, y: e.clientY })
+              return
+            }
+            switchTo(d.id)
+          }}
+          onContextMenu={(e) => e.preventDefault()}
         >
           <span className="doc-tab-title">{title(d)}</span>
           <span
@@ -64,6 +75,7 @@ export function DocTabs({ active }: { active: string | undefined }) {
             aria-label={`Close ${d.snapshot.name}`}
             className="doc-tab-close"
             onPointerDown={(e) => {
+              if (e.button !== 0) return
               e.stopPropagation()
               actions.closeDocument(d.id)
             }}
@@ -95,6 +107,7 @@ export function DocTabs({ active }: { active: string | undefined }) {
           ))}
         </Popover>
       ) : null}
+      {menu ? <PopupMenu items={docTabMenuFor(menu.id, docs)} x={menu.x} y={menu.y} close={() => setMenu(null)} /> : null}
     </div>
   )
 }

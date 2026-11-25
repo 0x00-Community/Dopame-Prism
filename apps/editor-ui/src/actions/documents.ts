@@ -48,6 +48,10 @@ export async function closeAll(): Promise<void> {
   for (const doc of [...store.state.docs]) if (!(await closeDocument(doc.id))) return
 }
 
+export async function closeOthers(keep: string): Promise<void> {
+  for (const doc of [...store.state.docs]) if (doc.id !== keep && !(await closeDocument(doc.id))) return
+}
+
 export async function closeDocument(id = store.state.activeDoc): Promise<boolean> {
   const doc = store.state.docs.find((d) => d.id === id)
   if (!doc) return true

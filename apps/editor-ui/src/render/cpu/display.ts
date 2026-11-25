@@ -220,7 +220,7 @@ export class CpuDisplay implements DisplayBackend {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.globalAlpha = 1
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.fillStyle = BACKGROUND
+    ctx.fillStyle = view.background ? `rgb(${view.background.join(', ')})` : BACKGROUND
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     applyViewRotation(ctx, view, canvas.width, canvas.height)
     const seen = visibleDocRect(view, view.dpr, canvas.width, canvas.height)

@@ -1,7 +1,7 @@
 import { recordStep } from '../state/presets/macroStore.ts'
 import { intersect } from '../model/rect.ts'
 import { corners, forward, invert, type Affine, type TransformParts } from '../model/geometry/affine.ts'
-import { displayInverse, homography, isAffine, rectQuad, toAffine, type Homography, type Quad, type QuadMode } from '../model/geometry/projective.ts'
+import { displayInverse, homography, isAffine, quadCentre, rectQuad, rotateQuad, toAffine, type Homography, type Quad, type QuadMode } from '../model/geometry/projective.ts'
 import { carriedIds, contentBounds, ownsPixels } from '../model/layerTree.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
@@ -40,9 +40,29 @@ export function transformAgain(duplicate = false): void {
   })
 }
 
-export function transformPreset(kind: 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v'): void {
+type TransformPreset = 'cw90' | 'ccw90' | '180' | 'flip_h' | 'flip_v'
+
+const TURNS: Readonly<Record<'cw90' | 'ccw90' | '180', number>> = { cw90: Math.PI / 2, ccw90: -Math.PI / 2, '180': Math.PI }
+
+function presetOnSession(kind: TransformPreset): void {
+  const live = store.state.transform
+  if (!live) return
+  if (live.quad) {
+    const [cx, cy] = quadCentre(live.quad)
+    const map = ([x, y]: readonly [number, number]): [number, number] =>
+      kind === 'flip_h' ? [2 * cx - x, y] : kind === 'flip_v' ? [x, 2 * cy - y] : [x, y]
+    updateQuad(kind === 'flip_h' || kind === 'flip_v' ? (live.quad.map(map) as unknown as Quad) : rotateQuad(live.quad, TURNS[kind]))
+    return
+  }
+  if (kind === 'flip_h') updateTransform({ ...live, sx: -live.sx })
+  else if (kind === 'flip_v') updateTransform({ ...live, sy: -live.sy })
+  else updateTransform({ ...live, angle: live.angle + TURNS[kind] })
+}
+
+export function transformPreset(kind: TransformPreset): void {
   const doc = store.doc
   if (!doc) return
+  if (store.state.transform) return presetOnSession(kind)
   const refuse: LockName[] = doc.selection ? ['pixels', 'position', 'transparent'] : ['position']
   const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse } })
   if (!layer || !ownsPixels(layer)) return

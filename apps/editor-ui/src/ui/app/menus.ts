@@ -19,7 +19,7 @@ import { PANEL_ITEMS, panelItem, panelShown, togglePanel } from './panelCommands
 import { EXTRA_ITEMS, extraShown, setAllExtras, toggleExtra } from '../../state/extras.ts'
 import { allWorkspaces, applyWorkspace, ESSENTIALS, userWorkspaces } from '../../state/presets/workspaces.ts'
 
-interface MenuItem {
+export interface MenuItem {
   readonly label: string
   readonly keys?: string
   readonly run?: () => void
@@ -77,6 +77,10 @@ export function commands(): Command[] {
   const base = baseMenus()
   menus().forEach(([title, items], i) => walk(items, base[i]![1], title, title, ''))
   return out
+}
+
+export function menuCommand(path: string): MenuItem | null {
+  return commands().find((c) => c.path === path)?.item ?? null
 }
 
 export function menuShortcut(e: KeyboardEvent): MenuItem | null {

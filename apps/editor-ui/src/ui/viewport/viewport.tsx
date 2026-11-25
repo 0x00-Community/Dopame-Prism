@@ -29,7 +29,27 @@ import { ZoomField } from './zoomField.tsx'
 import { DocTabs } from './docTabs.tsx'
 import { useRenderLoop } from './renderLoop.ts'
 import { begin } from './gestures/index.ts'
+import { guideAt } from '../../actions/guides.ts'
+import type { DocumentSession } from '../../session/session.ts'
 import { trackMagnetic } from './gestures/select.ts'
+
+function openCanvasMenu(d: DocumentSession, canvas: HTMLCanvasElement, e: PointerEvent): void {
+  const x = e.clientX
+  const y = e.clientY
+  const s = store.state
+  const p = toDoc(d, canvas, e)
+  const box = canvas.getBoundingClientRect()
+  const inside = p.x >= 0 && p.y >= 0 && p.x < d.snapshot.width && p.y < d.snapshot.height
+  const guide = s.tool === 'move' ? guideAt(d, p.x, p.y) : null
+  const target = { x: p.x, y: p.y, cssX: x - box.left, cssY: y - box.top, inside, guide, layers: null }
+  if (!inside || !(e.metaKey || s.tool === 'move')) {
+    store.set({ menu: null, canvasMenu: { x, y, target } })
+    return
+  }
+  void d.layersAt(Math.floor(p.x), Math.floor(p.y)).then((layers) => {
+    if (store.doc === d) store.set({ menu: null, canvasMenu: { x, y, target: { ...target, layers } } })
+  })
+}
 
 export function Viewport() {
   const doc = useDoc()
@@ -82,19 +102,12 @@ export function Viewport() {
     const down = (e: PointerEvent) => {
       const d = store.doc
       if (!d) return
+      if ((e.target as HTMLElement | null)?.className?.toString().startsWith('ruler')) return
       if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey)) {
         e.preventDefault()
-        const x = e.clientX
-        const y = e.clientY
-        if (store.state.tool !== 'move') {
-          store.set({ menu: null, canvasMenu: { x, y, layers: null } })
-          return
-        }
-        const p = toDoc(d, canvas, e)
-        void d.layersAt(Math.floor(p.x), Math.floor(p.y)).then((layers) => store.set({ menu: null, canvasMenu: { x, y, layers } }))
+        openCanvasMenu(d, canvas, e)
         return
       }
-      if ((e.target as HTMLElement | null)?.className?.toString().startsWith('ruler')) return
       if (store.state.menu || dismissedPopover(e)) {
         store.set({ menu: null })
         return

@@ -3,6 +3,7 @@ export type PaintingCursor = 'standard' | 'precise' | 'normal' | 'full'
 export type OtherCursor = 'standard' | 'precise'
 export type GridSize = 'none' | 'small' | 'medium' | 'large'
 export type GridColors = 'light' | 'medium' | 'dark'
+export type Pasteboard = 'default' | 'black' | 'darkGray' | 'mediumGray' | 'lightGray' | 'custom'
 
 export interface Preferences {
   readonly paintingCursor: PaintingCursor
@@ -14,6 +15,8 @@ export interface Preferences {
   readonly historyStates: number
   readonly rgbPolicy: 'off' | 'preserve' | 'convert'
   readonly askMismatch: boolean
+  readonly pasteboard: Pasteboard
+  readonly pasteboardCustom: readonly [number, number, number]
 }
 
 export const DEFAULT_PREFS: Preferences = {
@@ -26,9 +29,26 @@ export const DEFAULT_PREFS: Preferences = {
   historyStates: 50,
   rgbPolicy: 'preserve',
   askMismatch: true,
+  pasteboard: 'default',
+  pasteboardCustom: [40, 40, 40],
 }
 
 const KEY = 'dopame.prefs'
+
+export const PASTEBOARDS: ReadonlyArray<readonly [Exclude<Pasteboard, 'custom'>, string, readonly [number, number, number]]> = [
+  ['default', 'Default', [40, 40, 40]],
+  ['black', 'Black', [0, 0, 0]],
+  ['darkGray', 'Dark Gray', [64, 64, 64]],
+  ['mediumGray', 'Medium Gray', [128, 128, 128]],
+  ['lightGray', 'Light Gray', [192, 192, 192]],
+]
+
+export function pasteboardOf(p: Preferences): readonly [number, number, number] {
+  if (p.pasteboard === 'custom') return p.pasteboardCustom
+  return PASTEBOARDS.find(([id]) => id === p.pasteboard)?.[2] ?? PASTEBOARDS[0]![2]
+}
+
+const isRgb = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every((c) => typeof c === 'number' && c >= 0 && c <= 255)
 
 const CELLS: Record<GridSize, number> = { none: 0, small: 4, medium: 8, large: 16 }
 const COLORS: Record<GridColors, readonly [number, number]> = { light: [1, 0.8], medium: [0.8, 0.6], dark: [0.6, 0.4] }
@@ -54,6 +74,8 @@ export function loadPrefs(): Preferences {
       historyStates: typeof o.historyStates === 'number' && o.historyStates >= 1 && o.historyStates <= 1000 ? Math.round(o.historyStates) : DEFAULT_PREFS.historyStates,
       rgbPolicy: pick(o.rgbPolicy, ['off', 'preserve', 'convert'], DEFAULT_PREFS.rgbPolicy),
       askMismatch: typeof o.askMismatch === 'boolean' ? o.askMismatch : DEFAULT_PREFS.askMismatch,
+      pasteboard: pick(o.pasteboard, ['default', 'black', 'darkGray', 'mediumGray', 'lightGray', 'custom'], DEFAULT_PREFS.pasteboard),
+      pasteboardCustom: isRgb(o.pasteboardCustom) ? o.pasteboardCustom : DEFAULT_PREFS.pasteboardCustom,
     }
   } catch {
     return DEFAULT_PREFS

@@ -1,4 +1,4 @@
-import { checkerOf } from '../../platform/prefs.ts'
+import { checkerOf, pasteboardOf } from '../../platform/prefs.ts'
 import { useEffect, type RefObject } from 'react'
 import * as actions from '../../actions/index.ts'
 import { perf } from '../../platform/perf.ts'
@@ -73,6 +73,7 @@ export function useRenderLoop(
         panY: d.view.panY,
         rotation: d.view.rotation,
         checker: checkerOf(store.state.prefs),
+        background: pasteboardOf(store.state.prefs),
         dpr: actions.viewport.dpr,
         selectionOffset: store.state.draft?.kind === 'move' ? [store.state.draft.dx, store.state.draft.dy] : [0, 0],
         hideSelection: !!store.state.transform?.selection || (store.state.selectionView === 0 && !extraShown(store.state, 'selectionEdges')),

@@ -180,6 +180,22 @@
 
 参考线按文档保存在页面上，v1 不存进文件、也不参与恢复（`model/types.ts` `Guides`）。
 
+### 画布右键菜单
+
+右键（或 ⌃ 单击）只打开菜单，不画、不提交；打开时记下指针处的目标（文档坐标、是否在画布内、命中的参考线、⌘ 或移动工具时的图层列表），菜单内容由纯函数 `canvasMenuFor(target, tool, state, doc)`（`ui/app/canvasMenu.tsx`）按下面的顺序决定，第一条命中的生效。行尽量直接取菜单栏的同一命令（`menuCommand('Edit>Transform>Skew')`），标签和禁用状态与菜单栏一致。切换文档时菜单关闭（`endSession`）。
+
+| 顺序 | 目标 | 菜单 | 入口 |
+|---|---|---|---|
+| 1 | 自由变换 / 变形 / 有改动的裁剪框 / 透视裁剪 | 变换：Scale、Rotate、Skew、Distort、Perspective（当前模式打勾）、Warp，Rotate 180° / 90° 顺 / 逆，Flip Horizontal / Vertical，Commit / Cancel Transform。旋转和翻转作用在正在进行的变换框上，不另提交（菜单栏的 Edit ▸ Transform 同理，`transformPreset`）。变形：Commit / Cancel Warp。裁剪：Crop / Cancel，未动过的默认裁剪框不算 | `modalRows` |
+| 2 | 正在编辑文字 | Paste Lorem Ipsum，Commit Text，Cancel Text Editing | `textRows` |
+| 3 | 移动工具指在参考线上 | Edit Guide…，Delete Guide，Lock Guides，Clear Guides，New Guide… | `guideRows` |
+| 4 | ⌘ 右键（任何工具），或移动工具右键，指在画布内 | 指针下的图层（当前图层打勾），点选设为当前；没有时一行禁用的说明 | `layerRows`；`DocumentSession.layersAt` |
+| 5 | 画布外（粘贴板） | Default、Black、Dark Gray、Medium Gray、Light Gray、Custom…（拾色器）；存进偏好 `pasteboard` / `pasteboardCustom`，决定画布四周的颜色（GPU 与 CPU 显示都用） | `pasteboardRows`；`platform/prefs.ts` `pasteboardOf` |
+| 6 | 抓手 / 缩放 / 旋转视图 | Fit on Screen、Fill Screen、100%、200%，Zoom In / Zoom Out 以右键点为中心 | `viewRows` |
+| 6 | 画笔类（画笔、铅笔、橡皮擦、图章、修复、减淡 / 加深 / 海绵、模糊 / 锐化 / 涂抹、混合器画笔等） | 在指针处打开画笔预设选择器（与选项栏同一组件 `BrushPickerPopover`） | `ui/options/brushPicker.tsx` |
+| 6 | 其他工具：有选区 / 没有选区 | 选区菜单（Deselect、Select Inverse、Feather…、Layer via Copy……），或常用命令（选择类工具多 Select All、Reselect） | `selectionRows`、`defaultRows` |
+| — | 文档标签右键 | Close、Close Others、Close All（有改动的文档照常询问保存，取消则停下） | `docTabMenuFor`；`ui/viewport/docTabs.tsx`；`actions/documents.ts` `closeOthers` |
+
 ## 7. 窗口（Window）与面板
 
 | 面板 / 命令 | Photoshop | 本实现 / 限制 | 入口 |

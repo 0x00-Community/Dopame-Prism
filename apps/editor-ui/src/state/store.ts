@@ -72,6 +72,16 @@ export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarq
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
+export interface CanvasMenuTarget {
+  readonly x: number
+  readonly y: number
+  readonly cssX: number
+  readonly cssY: number
+  readonly inside: boolean
+  readonly guide: { readonly axis: 'h' | 'v'; readonly index: number } | null
+  readonly layers: readonly string[] | null
+}
+
 export interface SelectSettings {
   mode: SelectionMode
   feather: number
@@ -585,7 +595,7 @@ export interface AppState {
   readonly mixer: MixerSettings
   readonly eraseToHistory: boolean
   readonly cropRatio: string
-  readonly canvasMenu: { readonly x: number; readonly y: number; readonly layers: readonly string[] | null } | null
+  readonly canvasMenu: { readonly x: number; readonly y: number; readonly target: CanvasMenuTarget } | null
   readonly compat: { readonly file: string; readonly action: 'open' | 'save'; readonly report: CompatReport } | null
   readonly selectionView: number
   readonly profileMismatch: { readonly file: string; readonly embedded: string; readonly resolve: (policy: ProfilePolicy | null) => void } | null

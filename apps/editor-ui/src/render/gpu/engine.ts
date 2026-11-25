@@ -1509,7 +1509,8 @@ export class DocGpu implements DisplayBackend {
       f.set([Math.cos(a), Math.sin(a), view.cursor.roundness], 37)
     }
     f[15] = view.time
-    f.set([BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 1], 16)
+    const bg = view.background ? view.background.map((c) => c / 255) : BACKGROUND
+    f.set([bg[0]!, bg[1]!, bg[2]!, 1], 16)
     u[20] = sel && !view.hideSelection ? 1 : 0
     u[21] = view.cursor ? 1 : 0
     u[22] = view.line ? 1 : 0
