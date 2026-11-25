@@ -20,7 +20,7 @@ export class TempDoc {
     public revision: number,
   ) {}
 
-  async commit(label: string, operations: readonly EditOp[]): Promise<void> {
+  async commit(label: string, operations: readonly EditOp[], bin?: Uint8Array): Promise<void> {
     const transaction = {
       schema_version: '1.0',
       transaction_id: newId('tx'),
@@ -31,7 +31,7 @@ export class TempDoc {
       policy: { principal: 'user', scopes: ['document:write'], approved: true },
       operations,
     }
-    const reply = await call<Receipt>('edit.commit', { document_id: this.id, transaction }, { idempotencyKey: transaction.transaction_id })
+    const reply = await call<Receipt>('edit.commit', { document_id: this.id, transaction }, { idempotencyKey: transaction.transaction_id, ...(bin ? { bin } : {}) })
     this.revision = reply.result.revision
   }
 

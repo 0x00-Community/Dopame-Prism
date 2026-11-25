@@ -136,6 +136,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Quick Export as PNG…', run: () => void actions.exportImage('png'), disabled: !hasDoc },
         { label: 'Export As JPEG…', run: () => void actions.exportImage('jpeg'), disabled: !hasDoc },
         { label: 'Save for Web (Legacy)…', keys: '⌥⇧⌘S', run: () => store.set({ dialog: 'saveForWeb' }), disabled: !hasDoc },
+        { label: 'Data Sets as Files…', run: () => store.set({ dialog: 'variables' }), disabled: !hasDoc },
         { label: 'Export Layers to Files…', run: () => store.set({ dialog: 'exportLayers' }), disabled: !hasDoc },
         'separator',
         {
@@ -267,6 +268,8 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         'separator',
         { label: 'Apply Image…', run: () => store.set({ dialog: 'applyImage' }), disabled: !hasDoc },
         { label: 'Calculations…', run: () => store.set({ dialog: 'calculations' }), disabled: !hasDoc || !!store.doc?.quickMask },
+        'separator',
+        { label: 'Variables…', run: () => store.set({ dialog: 'variables' }), disabled: !hasDoc },
         'separator',
         {
           label: 'Analysis',

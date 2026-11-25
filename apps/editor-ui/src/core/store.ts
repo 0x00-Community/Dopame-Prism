@@ -391,6 +391,7 @@ export interface AppState {
     | 'saveForWeb'
     | 'photomerge'
     | 'mergeHdr'
+    | 'variables'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

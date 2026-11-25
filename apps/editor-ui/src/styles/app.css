@@ -5237,3 +5237,49 @@ input:disabled {
 .sfw-height {
   min-width: 80px;
 }
+
+.dialog.variables {
+  width: 600px;
+}
+
+.variables-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 160px;
+  overflow: auto;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  padding: 6px 8px;
+}
+
+.variables-row {
+  display: grid;
+  grid-template-columns: 1fr 150px 100px;
+  align-items: center;
+  gap: 8px;
+}
+
+.variables-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.variables-csv {
+  width: 100%;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.variables-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.variables-warn {
+  color: #e0a040;
+}
