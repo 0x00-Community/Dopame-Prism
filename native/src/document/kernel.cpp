@@ -11,6 +11,7 @@
 #include "editor/operators/color_convert.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/raster_ops.hpp"
+#include "editor/operators/rotate.hpp"
 #include "editor/scheduler/thread_pool.hpp"
 
 #include <algorithm>
@@ -242,6 +243,15 @@ StagedOpen Kernel::open_flat(const Json &payload, const std::uint8_t *data, std:
   layer.generation = ++doc->generation_clock;
   layer.raster = Raster(w, h);
   decode_background(data, size, layer, doc->state, pool_);
+  const int orientation = image_orientation(data, size);
+  if (orientation != 1) {
+    layer.raster = orient_raster(std::move(layer.raster), orientation, pool_);
+    if (layer.low.width() > 0) {
+      layer.low = orient_raster(std::move(layer.low), orientation, pool_);
+    }
+    doc->state.width = layer.raster.width();
+    doc->state.height = layer.raster.height();
+  }
   if (sniff_image(data, size) == ImageFormat::Gif) {
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
     read_pixels(layer.raster, IRect{0, 0, w, h}, rgba.data(), static_cast<std::size_t>(w) * 4, pool_);

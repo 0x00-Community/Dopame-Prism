@@ -163,4 +163,32 @@ MaskPtr rotate_mask(const Mask &src, std::uint8_t value, Rotation r, ThreadPool 
   return mask_from_bytes(ow, oh, value, at, bytes.data(), static_cast<std::size_t>(std::max(at.w, 0)), pool);
 }
 
+std::vector<Rotation> orientation_rotations(int orientation) {
+  switch (orientation) {
+  case 2:
+    return {Rotation::FlipH};
+  case 3:
+    return {Rotation::R180};
+  case 4:
+    return {Rotation::FlipV};
+  case 5:
+    return {Rotation::Cw90, Rotation::FlipH};
+  case 6:
+    return {Rotation::Cw90};
+  case 7:
+    return {Rotation::Cw90, Rotation::FlipV};
+  case 8:
+    return {Rotation::Ccw90};
+  default:
+    return {};
+  }
+}
+
+Raster orient_raster(Raster src, int orientation, ThreadPool &pool) {
+  for (Rotation r : orientation_rotations(orientation)) {
+    src = rotate_raster(src, r, pool);
+  }
+  return src;
+}
+
 }

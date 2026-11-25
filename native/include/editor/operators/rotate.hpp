@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace editor {
 
@@ -24,5 +25,9 @@ IRect rotate_rect(Rotation r, int width, int height, const IRect &rect);
 Raster rotate_raster(const Raster &src, Rotation r, ThreadPool &pool);
 
 MaskPtr rotate_mask(const Mask &src, std::uint8_t value, Rotation r, ThreadPool &pool);
+
+std::vector<Rotation> orientation_rotations(int orientation);
+
+Raster orient_raster(Raster src, int orientation, ThreadPool &pool);
 
 }

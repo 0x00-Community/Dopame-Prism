@@ -204,6 +204,16 @@ std::vector<std::uint8_t> tiff_icc(const std::uint8_t *data, std::size_t size) {
   return std::vector<std::uint8_t>(data + it->second.at, data + it->second.at + it->second.count);
 }
 
+int tiff_orientation(const std::uint8_t *data, std::size_t size) {
+  ByteReader r(data, size);
+  Ifd ifd;
+  if (!open(data, size, r) || !read_ifd(r, ifd)) {
+    return 1;
+  }
+  const std::uint32_t v = value(r, ifd, 274, 1);
+  return v >= 1 && v <= 8 ? static_cast<int>(v) : 1;
+}
+
 std::string tiff_xmp(const std::uint8_t *data, std::size_t size) {
   ByteReader r(data, size);
   Ifd ifd;

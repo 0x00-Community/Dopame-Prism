@@ -209,6 +209,7 @@ add_executable(editor_tests
   tests/document/test_text.cpp
   tests/assets/test_png.cpp
   tests/assets/test_assets.cpp
+  tests/assets/test_orientation.cpp
   tests/operators/test_filter.cpp
   tests/assets/test_psd.cpp
   tests/document/test_psd_layers.cpp

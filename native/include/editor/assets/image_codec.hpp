@@ -33,6 +33,9 @@ bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sin
                   DecodeStats *stats = nullptr, const RowSink *low = nullptr);
 std::vector<std::uint8_t> embedded_icc(const std::uint8_t *data, std::size_t size);
 std::string embedded_xmp(const std::uint8_t *data, std::size_t size);
+int image_orientation(const std::uint8_t *data, std::size_t size);
+inline bool orientation_swaps(int orientation) { return orientation >= 5 && orientation <= 8; }
+bool oriented_dimensions(const std::uint8_t *data, std::size_t size, int &width, int &height);
 bool decode_image_stb(const std::uint8_t *data, std::size_t size, const RowSink &sink, std::string &error);
 
 }

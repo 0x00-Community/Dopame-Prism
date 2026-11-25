@@ -458,6 +458,35 @@ bool image_dimensions(const std::uint8_t *data, std::size_t size, int &width, in
   return false;
 }
 
+int image_orientation(const std::uint8_t *data, std::size_t size) {
+  const ImageFormat format = sniff_image(data, size);
+  if (format == ImageFormat::Tiff) {
+    return tiff_orientation(data, size);
+  }
+  int out = 1;
+  if (format == ImageFormat::Jpeg) {
+    static const char kTag[6] = {'E', 'x', 'i', 'f', 0, 0};
+    codec_internal::walk_jpeg_segments(data, size, [&](const codec_internal::JpegSegment &seg) {
+      if (seg.marker == 0xE1 && seg.length > sizeof(kTag) && std::memcmp(seg.body, kTag, sizeof(kTag)) == 0) {
+        out = tiff_orientation(seg.body + sizeof(kTag), seg.length - sizeof(kTag));
+        return false;
+      }
+      return true;
+    });
+  }
+  return out;
+}
+
+bool oriented_dimensions(const std::uint8_t *data, std::size_t size, int &width, int &height) {
+  if (!image_dimensions(data, size, width, height)) {
+    return false;
+  }
+  if (orientation_swaps(image_orientation(data, size))) {
+    std::swap(width, height);
+  }
+  return true;
+}
+
 std::string embedded_xmp(const std::uint8_t *data, std::size_t size) {
   const ImageFormat format = sniff_image(data, size);
   if (format == ImageFormat::Tiff) {

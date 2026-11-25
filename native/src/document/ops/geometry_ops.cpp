@@ -872,20 +872,42 @@ void op_image_place(OpContext &c, const Json &args) {
   std::size_t index = insert_index(c, args);
   layer.parent = parent_for_insert(c.state, index);
   const IRect canvas = canvas_of(c.state);
-  IRect target = clip_rect64(x, y, w, h, canvas);
+  const int orientation = image_orientation(slice.data, slice.size);
+  const int ow = orientation_swaps(orientation) ? h : w;
+  const int oh = orientation_swaps(orientation) ? w : h;
+  IRect target = clip_rect64(x, y, ow, oh, canvas);
   std::string error;
-  bool ok = decode_image(
-      slice.data, slice.size,
-      [&](int row, int rows, const std::uint8_t *rgba, std::size_t stride) {
-        IRect strip = clip_rect64(x, y + row, w, rows, canvas);
-        if (strip.empty()) {
-          return;
-        }
-        const std::uint8_t *src =
-            rgba + static_cast<std::size_t>(strip.y - (y + row)) * stride + static_cast<std::size_t>(strip.x - x) * 4;
-        write_pixels(layer.raster, strip.x, strip.y, src, strip.w, strip.h, stride, c.pool);
-      },
-      error);
+  bool ok = true;
+  if (orientation != 1) {
+    Raster stored(w, h);
+    ok = decode_image(
+        slice.data, slice.size,
+        [&](int row, int rows, const std::uint8_t *rgba, std::size_t stride) {
+          write_pixels(stored, 0, row, rgba, w, rows, stride, c.pool);
+        },
+        error);
+    if (ok && !target.empty()) {
+      const Raster upright = orient_raster(std::move(stored), orientation, c.pool);
+      const std::size_t pitch = static_cast<std::size_t>(target.w) * 4;
+      std::vector<std::uint8_t> rgba(pitch * static_cast<std::size_t>(target.h));
+      read_pixels(upright, IRect{static_cast<int>(target.x - x), static_cast<int>(target.y - y), target.w, target.h},
+                  rgba.data(), pitch, c.pool);
+      write_pixels(layer.raster, target.x, target.y, rgba.data(), target.w, target.h, pitch, c.pool);
+    }
+  } else {
+    ok = decode_image(
+        slice.data, slice.size,
+        [&](int row, int rows, const std::uint8_t *rgba, std::size_t stride) {
+          IRect strip = clip_rect64(x, y + row, w, rows, canvas);
+          if (strip.empty()) {
+            return;
+          }
+          const std::uint8_t *src = rgba + static_cast<std::size_t>(strip.y - (y + row)) * stride +
+                                    static_cast<std::size_t>(strip.x - x) * 4;
+          write_pixels(layer.raster, strip.x, strip.y, src, strip.w, strip.h, stride, c.pool);
+        },
+        error);
+  }
   if (!ok) {
     fail(StatusCode::InvalidArgument, error);
   }
