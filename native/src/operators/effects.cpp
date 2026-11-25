@@ -1,5 +1,7 @@
 #include "editor/operators/layer_style.hpp"
 
+#include "effects_internal.hpp"
+
 #include "editor/base/color_math.hpp"
 #include "editor/operators/fill_layer.hpp"
 #include "editor/operators/layer_mask.hpp"
@@ -206,13 +208,22 @@ Raster coverage_raster(const std::vector<float> &cov, const IRect &at, int width
   return out;
 }
 
-void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerStyle &style, LayerEffects &fx,
-                     ThreadPool &pool) {
+}
+
+namespace effects_detail {
+
+void render_overlays(const Raster &pixels, const LayerMask *mask, const LayerStyle &style, unsigned want,
+                     const IRect &tiles, LayerEffects &fx, ThreadPool &pool) {
   const GradientOverlay &grad = style.gradient;
   const ColorOverlay &overlay = style.overlay;
-  const bool patterned = style.pattern_overlay.enabled && style.pattern_overlay.pattern;
+  const bool grad_on = grad.enabled && (want & kGradient);
+  const bool overlay_on = overlay.enabled && (want & kColor);
+  const bool patterned = style.pattern_overlay.enabled && style.pattern_overlay.pattern && (want & kPattern);
+  if (!grad_on && !overlay_on && !patterned) {
+    return;
+  }
   const Raster pattern = patterned ? render_pattern(*style.pattern_overlay.pattern, style.pattern_overlay.scale,
-                                                    pixels.width(), pixels.height(), pool)
+                                                    pixels.width(), pixels.height(), tiles, pool)
                                    : Raster(0, 0);
   const GradientLine line = gradient_line(grad, pixels.bounds());
   const std::vector<float> table = overlay_table(grad);
@@ -224,15 +235,14 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
     g0[c] = unorm8(grad.from[static_cast<std::size_t>(c)]);
     g1[c] = unorm8(grad.to[static_cast<std::size_t>(c)]);
   }
-  const int tiles_x = pixels.tiles_x();
-  const std::size_t count = static_cast<std::size_t>(tiles_x) * static_cast<std::size_t>(pixels.tiles_y());
+  const std::size_t count = static_cast<std::size_t>(tiles.w) * static_cast<std::size_t>(tiles.h);
   std::vector<TilePtr> gtiles(count);
   std::vector<TilePtr> ctiles(count);
   std::vector<TilePtr> ptiles(count);
   const bool masked = mask && mask->enabled;
   pool.parallel_for(count, [&](std::size_t i) {
-    const int tx = static_cast<int>(i % static_cast<std::size_t>(tiles_x));
-    const int ty = static_cast<int>(i / static_cast<std::size_t>(tiles_x));
+    const int tx = tiles.x + static_cast<int>(i % static_cast<std::size_t>(tiles.w));
+    const int ty = tiles.y + static_cast<int>(i / static_cast<std::size_t>(tiles.w));
     const Tile *src = pixels.tile(tx, ty);
     if (!src || src->bounds.empty()) {
       return;
@@ -243,8 +253,8 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
       const IRect tr = pixels.tile_rect(tx, ty);
       read_layer_mask(*mask, tr, m.data(), static_cast<std::size_t>(kTileSize), pool);
     }
-    TilePtr gt = grad.enabled ? make_zero_tile() : nullptr;
-    TilePtr ct = overlay.enabled ? make_zero_tile() : nullptr;
+    TilePtr gt = grad_on ? make_zero_tile() : nullptr;
+    TilePtr ct = overlay_on ? make_zero_tile() : nullptr;
     const Tile *pat = patterned ? pattern.tile(tx, ty) : nullptr;
     TilePtr pt = pat ? make_zero_tile() : nullptr;
     for (std::size_t p = 0; p < static_cast<std::size_t>(kTileSize) * kTileSize; ++p) {
@@ -303,28 +313,28 @@ void overlay_rasters(const Raster &pixels, const LayerMask *mask, const LayerSty
       ptiles[i] = std::move(pt);
     }
   });
-  if (grad.enabled) {
+  if (grad_on && !fx.has_gradient_fill) {
     fx.gradient_fill = Raster(pixels.width(), pixels.height());
     fx.has_gradient_fill = true;
   }
-  if (overlay.enabled) {
+  if (overlay_on && !fx.has_color_fill) {
     fx.color_fill = Raster(pixels.width(), pixels.height());
     fx.has_color_fill = true;
   }
-  if (patterned) {
+  if (patterned && !fx.has_pattern_fill) {
     fx.pattern_fill = Raster(pixels.width(), pixels.height());
     fx.has_pattern_fill = true;
   }
   for (std::size_t i = 0; i < count; ++i) {
-    const int tx = static_cast<int>(i % static_cast<std::size_t>(tiles_x));
-    const int ty = static_cast<int>(i / static_cast<std::size_t>(tiles_x));
-    if (gtiles[i]) {
+    const int tx = tiles.x + static_cast<int>(i % static_cast<std::size_t>(tiles.w));
+    const int ty = tiles.y + static_cast<int>(i / static_cast<std::size_t>(tiles.w));
+    if (grad_on) {
       fx.gradient_fill.set_tile(tx, ty, std::move(gtiles[i]));
     }
-    if (ctiles[i]) {
+    if (overlay_on) {
       fx.color_fill.set_tile(tx, ty, std::move(ctiles[i]));
     }
-    if (ptiles[i]) {
+    if (patterned) {
       fx.pattern_fill.set_tile(tx, ty, std::move(ptiles[i]));
     }
   }
@@ -419,21 +429,22 @@ double gradient_position(const GradientOverlay &g, const IRect &b, double px, do
   return gradient_at(gradient_line(g, b), px, py);
 }
 
-std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const LayerMask *mask, const LayerStyle &style,
-                                                   LayerEffects::Source source, ThreadPool &pool) {
-  auto fx = std::make_shared<LayerEffects>();
-  fx->source = std::move(source);
-  const int width = pixels.width();
-  const int height = pixels.height();
-  if (style.overlay.enabled || style.gradient.enabled || style.pattern_overlay.enabled) {
-    overlay_rasters(pixels, mask, style, *fx, pool);
+namespace effects_detail {
+
+bool has_plane_effects(const LayerStyle &style) {
+  return style.shadow.enabled || style.stroke.enabled || style.glow.enabled || style.inner.enabled ||
+         style.inner_glow.enabled || style.bevel.enabled || style.satin.enabled;
+}
+
+int blur_reach(double sigma) {
+  int reach = 0;
+  for (int r : box_radii(sigma)) {
+    reach += std::max(r, 0);
   }
-  const IRect bounds = pixels.bounds();
-  if (bounds.empty() ||
-      (!style.shadow.enabled && !style.stroke.enabled && !style.glow.enabled && !style.inner.enabled &&
-       !style.inner_glow.enabled && !style.bevel.enabled && !style.satin.enabled)) {
-    return fx;
-  }
+  return reach;
+}
+
+IRect effect_region(const IRect &bounds, const LayerStyle &style, int width, int height) {
   int margin = 2;
   if (style.glow.enabled) {
     margin = std::max(margin, style.glow.size + 2);
@@ -448,8 +459,14 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     margin = std::max(margin, style.bevel.size + style.bevel.soften + 4);
   }
   const IRect canvas{0, 0, width, height};
-  const IRect r =
-      intersect(IRect{bounds.x - margin, bounds.y - margin, bounds.w + 2 * margin, bounds.h + 2 * margin}, canvas);
+  return intersect(IRect{bounds.x - margin, bounds.y - margin, bounds.w + 2 * margin, bounds.h + 2 * margin}, canvas);
+}
+
+void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle &style, const IRect &r, unsigned want,
+                   LayerEffects &effects, ThreadPool &pool) {
+  LayerEffects *const fx = &effects;
+  const int width = pixels.width();
+  const int height = pixels.height();
   const std::size_t n = static_cast<std::size_t>(r.w) * static_cast<std::size_t>(r.h);
   std::vector<std::uint8_t> rgba(n * 4);
   read_pixels(pixels, r, rgba.data(), static_cast<std::size_t>(r.w) * 4, pool);
@@ -478,7 +495,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     return to_inside;
   };
   std::vector<float> cast = alpha;
-  if (style.stroke.enabled) {
+  if (style.stroke.enabled && (want & (kStroke | kShadow | kGlow))) {
     const StrokeEffect &s = style.stroke;
     const std::vector<float> &out = dist_out();
     const std::vector<float> &in = dist_in();
@@ -500,11 +517,13 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
       }
       cov[i] = c;
     });
-    fx->stroke = coverage_raster(cov, r, width, height, s.color, pool);
-    fx->has_stroke = true;
+    if (want & kStroke) {
+      fx->stroke = coverage_raster(cov, r, width, height, s.color, pool);
+      fx->has_stroke = true;
+    }
     each(pool, n, 65536, [&](std::size_t i) { cast[i] = alpha[i] + cov[i] * (1.0f - alpha[i]); });
   }
-  if (style.shadow.enabled) {
+  if (style.shadow.enabled && (want & kShadow)) {
     const DropShadow &s = style.shadow;
     std::vector<float> d = cast;
     const int choke = static_cast<int>(std::lround(s.size * s.spread / 100.0));
@@ -534,7 +553,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->shadow = coverage_raster(d, IRect{r.x + dx, r.y + dy, r.w, r.h}, width, height, s.color, pool);
     fx->has_shadow = true;
   }
-  if (style.glow.enabled) {
+  if (style.glow.enabled && (want & kGlow)) {
     const OuterGlow &g = style.glow;
     std::vector<float> d = cast;
     const int choke = static_cast<int>(std::lround(g.size * g.spread / 100.0));
@@ -582,7 +601,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     });
     return out;
   };
-  if (style.inner.enabled) {
+  if (style.inner.enabled && (want & kInner)) {
     const InnerShadow &s = style.inner;
     const double a = s.angle * kPi / 180.0;
     const int dx = static_cast<int>(std::lround(-std::cos(a) * s.distance));
@@ -592,7 +611,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->inner = coverage_raster(cov, r, width, height, s.color, pool);
     fx->has_inner = true;
   }
-  if (style.satin.enabled) {
+  if (style.satin.enabled && (want & kSatin)) {
     const Satin &s = style.satin;
     const double a = s.angle * kPi / 180.0;
     const int dx = static_cast<int>(std::lround(std::cos(a) * s.distance));
@@ -607,7 +626,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->satin = coverage_raster(c1, r, width, height, s.color, pool);
     fx->has_satin = true;
   }
-  if (style.inner_glow.enabled) {
+  if (style.inner_glow.enabled && (want & kInnerGlow)) {
     const InnerGlow &g = style.inner_glow;
     std::vector<float> cov = edge_light(g.size, static_cast<int>(std::lround(g.size * g.choke / 100.0)), 0, 0);
     each(pool, n, 65536, [&](std::size_t i) {
@@ -617,7 +636,7 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->inner_glow = coverage_raster(cov, r, width, height, g.color, pool);
     fx->has_inner_glow = true;
   }
-  if (style.bevel.enabled) {
+  if (style.bevel.enabled && (want & kBevel)) {
     const BevelEmboss &b = style.bevel;
     const float size = static_cast<float>(std::max(b.size, 1));
     const std::vector<float> &din = dist_in();
@@ -686,7 +705,23 @@ std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const L
     fx->bevel_shadow = coverage_raster(lo, r, width, height, b.shadow_color, pool);
     fx->has_bevel = true;
   }
+}
 
+}
+
+std::shared_ptr<const LayerEffects> render_effects(const Raster &pixels, const LayerMask *mask, const LayerStyle &style,
+                                                   LayerEffects::Source source, ThreadPool &pool) {
+  using namespace effects_detail;
+  auto fx = std::make_shared<LayerEffects>();
+  fx->source = std::move(source);
+  fx->style = style;
+  fx->bounds = pixels.bounds();
+  render_overlays(pixels, mask, style, kEverything, IRect{0, 0, pixels.tiles_x(), pixels.tiles_y()}, *fx, pool);
+  if (fx->bounds.empty() || !has_plane_effects(style)) {
+    return fx;
+  }
+  render_planes(pixels, mask, style, effect_region(fx->bounds, style, pixels.width(), pixels.height()), kEverything,
+                *fx, pool);
   return fx;
 }
 

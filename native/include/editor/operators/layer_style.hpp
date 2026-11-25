@@ -187,6 +187,8 @@ struct LayerEffects {
   };
 
   Source source;
+  LayerStyle style;
+  IRect bounds;
   Raster shadow;
   Raster stroke;
   Raster gradient_fill;

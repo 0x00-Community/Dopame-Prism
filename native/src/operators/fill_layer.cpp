@@ -9,6 +9,11 @@
 namespace editor {
 
 Raster render_pattern(const Raster &pattern, int scale, int width, int height, ThreadPool &pool) {
+  const Raster sized(width, height);
+  return render_pattern(pattern, scale, width, height, IRect{0, 0, sized.tiles_x(), sized.tiles_y()}, pool);
+}
+
+Raster render_pattern(const Raster &pattern, int scale, int width, int height, const IRect &range, ThreadPool &pool) {
   Raster out(width, height);
   const int pw = pattern.width();
   const int ph = pattern.height();
@@ -30,11 +35,11 @@ Raster render_pattern(const Raster &pattern, int scale, int width, int height, T
     }
   }
   const double s = scale / 100.0;
-  const std::size_t count = static_cast<std::size_t>(out.tiles_x()) * static_cast<std::size_t>(out.tiles_y());
+  const std::size_t count = static_cast<std::size_t>(range.w) * static_cast<std::size_t>(range.h);
   std::vector<TilePtr> tiles(count);
   pool.parallel_for(count, [&](std::size_t i) {
-    const int tx = static_cast<int>(i % static_cast<std::size_t>(out.tiles_x()));
-    const int ty = static_cast<int>(i / static_cast<std::size_t>(out.tiles_x()));
+    const int tx = range.x + static_cast<int>(i % static_cast<std::size_t>(range.w));
+    const int ty = range.y + static_cast<int>(i / static_cast<std::size_t>(range.w));
     const IRect r = out.tile_rect(tx, ty);
     TilePtr tile = make_zero_tile();
     for (int y = r.y; y < r.bottom(); ++y) {
@@ -73,8 +78,8 @@ Raster render_pattern(const Raster &pattern, int scale, int width, int height, T
     tiles[i] = std::move(tile);
   });
   for (std::size_t i = 0; i < count; ++i) {
-    out.set_tile(static_cast<int>(i % static_cast<std::size_t>(out.tiles_x())),
-                 static_cast<int>(i / static_cast<std::size_t>(out.tiles_x())), std::move(tiles[i]));
+    out.set_tile(range.x + static_cast<int>(i % static_cast<std::size_t>(range.w)),
+                 range.y + static_cast<int>(i / static_cast<std::size_t>(range.w)), std::move(tiles[i]));
   }
   return out;
 }

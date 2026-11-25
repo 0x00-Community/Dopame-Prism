@@ -1,0 +1,31 @@
+#pragma once
+
+#include "editor/operators/layer_style.hpp"
+
+namespace editor::effects_detail {
+
+enum : unsigned {
+  kShadow = 1u << 0,
+  kStroke = 1u << 1,
+  kGradient = 1u << 2,
+  kColor = 1u << 3,
+  kPattern = 1u << 4,
+  kGlow = 1u << 5,
+  kInner = 1u << 6,
+  kInnerGlow = 1u << 7,
+  kSatin = 1u << 8,
+  kBevel = 1u << 9,
+  kOverlays = kGradient | kColor | kPattern,
+  kPlanes = kShadow | kStroke | kGlow | kInner | kInnerGlow | kSatin | kBevel,
+  kEverything = kOverlays | kPlanes,
+};
+
+IRect effect_region(const IRect &bounds, const LayerStyle &style, int width, int height);
+bool has_plane_effects(const LayerStyle &style);
+int blur_reach(double sigma);
+void render_overlays(const Raster &pixels, const LayerMask *mask, const LayerStyle &style, unsigned want,
+                     const IRect &tiles, LayerEffects &fx, ThreadPool &pool);
+void render_planes(const Raster &pixels, const LayerMask *mask, const LayerStyle &style, const IRect &r, unsigned want,
+                   LayerEffects &fx, ThreadPool &pool);
+
+}
