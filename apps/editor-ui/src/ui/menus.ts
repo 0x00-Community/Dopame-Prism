@@ -1,4 +1,4 @@
-import { generateImageAssets } from '../core/actions/imageAssets.ts'
+import { generateImageAssets, generatingFor, toggleGenerateAssets } from '../core/actions/imageAssets.ts'
 import { copyCss, copySvg } from '../core/actions/copyCss.ts'
 import { deleteEmptyLayers, flattenAllLayerEffects, flattenAllMasks } from '../core/actions/cleanup.ts'
 import { PROOF_LABELS, type ProofSetup } from '../core/colorProfile.ts'
@@ -141,7 +141,14 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Export As JPEG…', run: () => void actions.exportImage('jpeg'), disabled: !hasDoc },
         { label: 'Save for Web (Legacy)…', keys: '⌥⇧⌘S', run: () => store.set({ dialog: 'saveForWeb' }), disabled: !hasDoc },
         { label: 'Data Sets as Files…', run: () => store.set({ dialog: 'variables' }), disabled: !hasDoc },
-        { label: 'Generate Image Assets…', run: () => void generateImageAssets(), disabled: !hasDoc },
+        {
+          label: 'Generate',
+          disabled: !hasDoc,
+          items: [
+            { label: 'Image Assets', check: generatingFor(s.activeDoc), run: () => void toggleGenerateAssets() },
+            { label: 'Generate Image Assets Once…', run: () => void generateImageAssets() },
+          ],
+        },
         { label: 'Export Layers to Files…', run: () => store.set({ dialog: 'exportLayers' }), disabled: !hasDoc },
         'separator',
         {
