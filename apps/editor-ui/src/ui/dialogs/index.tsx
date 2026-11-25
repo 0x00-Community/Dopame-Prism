@@ -1,4 +1,4 @@
-export { useEnter, useCancel, cancelDialog } from './frame.tsx'
+export { useCancel, cancelDialog } from './frame.tsx'
 export {
   LevelsDialog,
   HueSaturationDialog,

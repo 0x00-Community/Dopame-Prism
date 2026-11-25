@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import * as macros from '../../actions/macros.ts'
 import { store, useApp } from '../../state/store.ts'
 import type { MacroSelection } from '../../model/types.ts'
-import { useEnter } from '../dialogs/frame.tsx'
 import { Dropdown, Field, fieldKeys, Icon } from '../widgets/widgets.tsx'
+import { DialogFrame } from '../dialogs/frame.tsx'
+import { useDialogValues } from '../hooks/sticky.ts'
 
 function same(a: MacroSelection | null, b: MacroSelection): boolean {
   return !!a && a.set === b.set && a.macro === b.macro && a.step === b.step
@@ -122,8 +123,9 @@ export function ActionsPage() {
 export function NewActionDialog() {
   const sets = useApp((s) => s.macros)
   const selection = useApp((s) => s.macroSelection)
-  const [name, setName] = useState(() => `Action ${sets.reduce((n, s) => n + s.macros.length, 0) + 1}`)
-  const [setId, setSetId] = useState(() => selection?.set ?? sets[0]?.id ?? '')
+  const keep = useDialogValues()
+  const [name, setName] = keep(() => `Action ${sets.reduce((n, s) => n + s.macros.length, 0) + 1}`)
+  const [setId, setSetId] = keep(() => selection?.set ?? sets[0]?.id ?? '')
   const close = () => store.set({ dialog: null })
   const record = () => {
     if (!name.trim()) return
@@ -131,30 +133,18 @@ export function NewActionDialog() {
     if (setId) store.set({ macroSelection: { set: setId } })
     macros.newMacro(name.trim())
   }
-  useEnter(record)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog">
-        <div className="dialog-title">New Action</div>
-        <div className="dialog-body column">
-          <div className="dialog-form">
-            <Field label="Name:">
-              <input value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={fieldKeys} />
-            </Field>
-            {sets.length > 0 ? (
-              <Field label="Set:">
-                <Dropdown value={setId} options={sets.map((s) => ({ id: s.id, label: s.name }))} width={180} onChange={setSetId} />
-              </Field>
-            ) : null}
-          </div>
-        </div>
-        <div className="dialog-actions">
-          <button className="primary" disabled={!name.trim()} onClick={record}>
-            Record
-          </button>
-          <button onClick={close}>Cancel</button>
-        </div>
+    <DialogFrame title="New Action" buttons={{ ok: { label: 'Record', run: record, disabled: !name.trim() } }}>
+      <div className="dialog-form">
+        <Field label="Name:">
+          <input value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={fieldKeys} />
+        </Field>
+        {sets.length > 0 ? (
+          <Field label="Set:">
+            <Dropdown value={setId} options={sets.map((s) => ({ id: s.id, label: s.name }))} width={180} onChange={setSetId} />
+          </Field>
+        ) : null}
       </div>
-    </div>
+    </DialogFrame>
   )
 }

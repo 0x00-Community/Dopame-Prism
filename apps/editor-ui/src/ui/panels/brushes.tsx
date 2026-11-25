@@ -3,8 +3,9 @@ import * as actions from '../../actions/index.ts'
 import { BUILT_IN_PRESETS, matches, type BrushPreset } from '../../state/presets/brushPresets.ts'
 import { store, useApp } from '../../state/store.ts'
 import { BrushStroke, tipPixels } from '../widgets/brushStroke.tsx'
-import { close, useEnter } from '../dialogs/frame.tsx'
+import { close, DialogFrame } from '../dialogs/frame.tsx'
 import { Check, Icon, ImageCanvas } from '../widgets/widgets.tsx'
+import { useDialogValues } from '../hooks/sticky.ts'
 
 const ROW_STROKE_W = 104
 const ROW_H = 26
@@ -100,40 +101,30 @@ export function BrushesPage() {
 
 export function NewBrushPresetDialog() {
   const user = useApp((s) => s.userBrushes)
-  const [name, setName] = useState(`Brush ${user.length + 1}`)
-  const [size, setSize] = useState(true)
+  const keep = useDialogValues()
+  const [name, setName] = keep(`Brush ${user.length + 1}`)
+  const [size, setSize] = keep(true)
   const valid = name.trim().length > 0
   const ok = () => {
     if (!valid) return
     close()
     actions.saveBrushPreset(name.trim(), size)
   }
-  useEnter(ok)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog small">
-        <div className="dialog-title">New Brush</div>
-        <div className="dialog-body column">
-          <label className="dialog-form">
-            <span>Name:</span>
-            <input autoFocus aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} />
-          </label>
-          <Check label="Capture Brush Size in Preset" checked={size} onChange={setSize} />
-        </div>
-        <div className="dialog-actions">
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" disabled={!valid} onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="New Brush" buttons={{ ok: { run: ok, disabled: !valid } }}>
+      <label className="dialog-form">
+        <span>Name:</span>
+        <input autoFocus aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} />
+      </label>
+      <Check label="Capture Brush Size in Preset" checked={size} onChange={setSize} />
+    </DialogFrame>
   )
 }
 
 export function DefineBrushDialog() {
   const user = useApp((s) => s.userBrushes)
-  const [name, setName] = useState(`Sampled Brush ${user.length + 1}`)
+  const keep = useDialogValues()
+  const [name, setName] = keep(`Sampled Brush ${user.length + 1}`)
   const [tip, setTip] = useState<{ w: number; h: number; data: Uint8Array } | null | undefined>(undefined)
   useEffect(() => {
     void actions.sampleBrushTip().then((t) => {
@@ -147,30 +138,18 @@ export function DefineBrushDialog() {
     close()
     actions.defineBrushPreset(name.trim(), tip)
   }
-  useEnter(ok)
   const preview = tip ? previewPixels(tip) : null
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog small">
-        <div className="dialog-title">Brush Name</div>
-        <div className="dialog-body define-brush">
-          <span className="define-brush-tip">
-            {preview ? <ImageCanvas width={preview.w} height={preview.h} data={preview.data} /> : <span className="muted">Sampling…</span>}
-            {tip ? <span className="muted">{Math.max(tip.w, tip.h)}</span> : null}
-          </span>
-          <label className="dialog-form">
-            <span>Name:</span>
-            <input autoFocus aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} />
-          </label>
-        </div>
-        <div className="dialog-actions">
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" disabled={!valid} onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Brush Name" body="dialog-body define-brush" buttons={{ ok: { run: ok, disabled: !valid } }}>
+      <span className="define-brush-tip">
+        {preview ? <ImageCanvas width={preview.w} height={preview.h} data={preview.data} /> : <span className="muted">Sampling…</span>}
+        {tip ? <span className="muted">{Math.max(tip.w, tip.h)}</span> : null}
+      </span>
+      <label className="dialog-form">
+        <span>Name:</span>
+        <input autoFocus aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} />
+      </label>
+    </DialogFrame>
   )
 }
 

@@ -4,7 +4,7 @@ import { op, type EditOp } from '../../model/ops.ts'
 import { useSticky } from '../hooks/sticky.ts'
 import { useDoc } from '../../state/store.ts'
 import { Check, Dropdown, Field, Slider } from '../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from './frame.tsx'
+import { DialogFrame, close } from './frame.tsx'
 
 type Output = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -48,43 +48,29 @@ export function FocusAreaDialog() {
     if (edit) void actions.finishWorkerOp('Focus Area', edit)
     close()
   }
-  useEnter(ok)
-  useCancel(close)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog medium">
-        <div className="dialog-title">Focus Area</div>
-        <div className="dialog-body column adjust">
-          <span className="dialog-section">Parameters</span>
-          <Field label="In-Focus Range:">
-            <Slider
-              value={range}
-              min={0}
-              max={100}
-              format={(v) => (autoRange ? 'Auto' : `${v}`)}
-              onChange={(v) => (setRange(v), setAutoRange(false))}
-              width={200}
-            />
-          </Field>
-          <Check label="Auto" checked={autoRange} onChange={setAutoRange} />
-          <span className="dialog-section">Advanced</span>
-          <Field label="Noise Level:">
-            <Slider value={noise} min={0} max={100} format={(v) => `${v}`} onChange={setNoise} width={200} />
-          </Field>
-          <span className="dialog-section">Output</span>
-          <Check label="Soften Edge" checked={soften} onChange={setSoften} />
-          <Field label="Output To:">
-            <Dropdown<Output> value={output} options={OUTPUTS} width={200} onChange={setOutput} />
-          </Field>
-        </div>
-        <div className="dialog-actions">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" disabled={!edit} onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Focus Area" body="dialog-body column adjust" buttons={{ ok: { run: ok, disabled: !edit }, preview: { checked: preview, onChange: setPreview } }}>
+      <span className="dialog-section">Parameters</span>
+      <Field label="In-Focus Range:">
+        <Slider
+          value={range}
+          min={0}
+          max={100}
+          format={(v) => (autoRange ? 'Auto' : `${v}`)}
+          onChange={(v) => (setRange(v), setAutoRange(false))}
+          width={200}
+        />
+      </Field>
+      <Check label="Auto" checked={autoRange} onChange={setAutoRange} />
+      <span className="dialog-section">Advanced</span>
+      <Field label="Noise Level:">
+        <Slider value={noise} min={0} max={100} format={(v) => `${v}`} onChange={setNoise} width={200} />
+      </Field>
+      <span className="dialog-section">Output</span>
+      <Check label="Soften Edge" checked={soften} onChange={setSoften} />
+      <Field label="Output To:">
+        <Dropdown<Output> value={output} options={OUTPUTS} width={200} onChange={setOutput} />
+      </Field>
+    </DialogFrame>
   )
 }

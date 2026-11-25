@@ -4,6 +4,7 @@ import { store, useApp } from '../../state/store.ts'
 import type { Rgb } from '../../model/types.ts'
 import { dragWithin } from '../widgets/drag.ts'
 import { Check, ImageCanvas, NumberField } from '../widgets/widgets.tsx'
+import { DialogFrame } from './frame.tsx'
 
 const SIZE = 256
 const STRIP = 20
@@ -193,129 +194,124 @@ export function ColorPickerDialog() {
   )
   const gamut = labInGamut(l, a, b)
   return (
-    <div className="dialog-backdrop picker-backdrop">
-      <div className="dialog color-picker" role="dialog" aria-modal="true" aria-label={`Color Picker (${request.title})`}>
-        <div className="dialog-title">Color Picker ({request.title})</div>
-        <div className="picker-body">
-          <div className="picker-left">
-            <div className="picker-pads">
-              <div
-                className="picker-field"
-                ref={fieldRef}
-                role="slider"
-                aria-label={`${ax} and ${ay}`}
-                aria-valuenow={Math.round(valueOf(color, ax))}
-                onPointerDown={(e) => dragWithin(fieldRef.current, e, (fx, fy) => setColor(fieldColor(color, mode, fx, fy)))}
-              >
-                <ImageCanvas width={SIZE} height={SIZE} data={field} />
-                <div className={color.hsb[2] > 0.6 && color.hsb[1] < 0.5 ? 'picker-ring dark' : 'picker-ring'} style={{ left: mx - 6, top: my - 6 }} />
-              </div>
-              <div
-                className="picker-strip"
-                ref={stripRef}
-                role="slider"
-                aria-label={mode === 'Bv' ? 'Brightness' : mode}
-                aria-valuenow={Math.round(fixed)}
-                onPointerDown={(e) => dragWithin(stripRef.current, e, (_fx, fy) => setColor(withValues(color, { [mode]: lerp(mode, 1 - fy) })))}
-              >
-                <ImageCanvas width={STRIP} height={SIZE} data={strip} />
-                <div className="picker-strip-mark left" style={{ top: sy - 5 }} />
-                <div className="picker-strip-mark right" style={{ top: sy - 5 }} />
-              </div>
-            </div>
-            <Check
-              label="Only Web Colors"
-              checked={web}
-              onChange={(w) => {
-                setWeb(w)
-                if (w) setColorState(fromRgb(webSafe(color.rgb), h))
-              }}
-            />
+    <DialogFrame id="colorPicker" title={`Color Picker (${request.title})`} className="color-picker" body="picker-body" layout="own">
+      <div className="picker-left">
+        <div className="picker-pads">
+          <div
+            className="picker-field"
+            ref={fieldRef}
+            role="slider"
+            aria-label={`${ax} and ${ay}`}
+            aria-valuenow={Math.round(valueOf(color, ax))}
+            onPointerDown={(e) => dragWithin(fieldRef.current, e, (fx, fy) => setColor(fieldColor(color, mode, fx, fy)))}
+          >
+            <ImageCanvas width={SIZE} height={SIZE} data={field} />
+            <div className={color.hsb[2] > 0.6 && color.hsb[1] < 0.5 ? 'picker-ring dark' : 'picker-ring'} style={{ left: mx - 6, top: my - 6 }} />
           </div>
-          <div className="picker-side">
-            <div className="picker-top">
-              <div className="picker-compare">
-                <span className="picker-caption">new</span>
-                <span className="picker-new" style={{ background: rgbToHex(color.rgb) }} />
-                <span
-                  className="picker-old"
-                  style={{ background: rgbToHex(original) }}
-                  title="Click to restore"
-                  onPointerUp={() => setColor(fromRgb(original))}
-                />
-                <span className="picker-caption">current</span>
-                {!gamut ? (
-                  <span className="picker-gamut" title="Not in the sRGB gamut; the nearest color is used" aria-label="Out of gamut">
-                    ⚠
-                  </span>
-                ) : null}
-              </div>
-              <div className="picker-buttons">
-                <button className="primary" onPointerUp={ok}>
-                  OK
-                </button>
-                <button onPointerUp={cancel}>Cancel</button>
-                <button disabled title="Swatches are built in for now">
-                  Add to Swatches
-                </button>
-                <button disabled>Color Libraries</button>
-              </div>
-            </div>
-            <div className="picker-values">
-              <div className="picker-col">
-                <Radio mode="H" current={mode} onPick={setMode} label="H:" />
-                {num('Hue', h, 0, 360, (x) => setColor(fromHsb(x % 360, s, v)), '°')}
-                <Radio mode="S" current={mode} onPick={setMode} label="S:" />
-                {num('Saturation', s * 100, 0, 100, (x) => setColor(fromHsb(h, x / 100, v)), '%')}
-                <Radio mode="Bv" current={mode} onPick={setMode} label="B:" />
-                {num('Brightness', v * 100, 0, 100, (x) => setColor(fromHsb(h, s, x / 100)), '%')}
-                <span className="picker-gap" />
-                <span className="picker-gap" />
-                <Radio mode="R" current={mode} onPick={setMode} label="R:" />
-                {num('Red', color.rgb[0], 0, 255, (x) => setColor(withValues(color, { R: x })))}
-                <Radio mode="G" current={mode} onPick={setMode} label="G:" />
-                {num('Green', color.rgb[1], 0, 255, (x) => setColor(withValues(color, { G: x })))}
-                <Radio mode="B" current={mode} onPick={setMode} label="B:" />
-                {num('Blue', color.rgb[2], 0, 255, (x) => setColor(withValues(color, { B: x })))}
-              </div>
-              <div className="picker-col">
-                <Radio mode="L" current={mode} onPick={setMode} label="L:" />
-                {num('L', l, 0, 100, (x) => setColor(fromLab(x, a, b, h)))}
-                <Radio mode="a" current={mode} onPick={setMode} label="a:" />
-                {num('a', a, -128, 127, (x) => setColor(fromLab(l, x, b, h)))}
-                <Radio mode="b" current={mode} onPick={setMode} label="b:" />
-                {num('b', b, -128, 127, (x) => setColor(fromLab(l, a, x, h)))}
-                <span className="picker-gap" />
-                <span className="picker-gap" />
-                <span className="picker-label" title="Naive conversion; no CMYK working profile">
-                  C:
-                </span>
-                {num('Cyan', cmyk[0] * 100, 0, 100, (x) => setColor(fromRgb(cmykToRgb(x / 100, cmyk[1], cmyk[2], cmyk[3]), h)), '%')}
-                <span className="picker-label">M:</span>
-                {num('Magenta', cmyk[1] * 100, 0, 100, (x) => setColor(fromRgb(cmykToRgb(cmyk[0], x / 100, cmyk[2], cmyk[3]), h)), '%')}
-                <span className="picker-label">Y:</span>
-                {num('Yellow', cmyk[2] * 100, 0, 100, (x) => setColor(fromRgb(cmykToRgb(cmyk[0], cmyk[1], x / 100, cmyk[3]), h)), '%')}
-                <span className="picker-label">K:</span>
-                {num('Black', cmyk[3] * 100, 0, 100, (x) => setColor(fromRgb(cmykToRgb(cmyk[0], cmyk[1], cmyk[2], x / 100), h)), '%')}
-              </div>
-            </div>
-            <div className="picker-hex">
-              <span className="picker-label">#</span>
-              <input
-                aria-label="Hexadecimal color"
-                value={hex ?? rgbToHex(color.rgb).slice(1).toUpperCase()}
-                onFocus={(e) => e.currentTarget.select()}
-                onChange={(e) => {
-                  setHex(e.target.value)
-                  const c = parseHex(e.target.value)
-                  if (c) setColor(fromRgb(c, h))
-                }}
-                onBlur={() => setHex(null)}
-              />
-            </div>
+          <div
+            className="picker-strip"
+            ref={stripRef}
+            role="slider"
+            aria-label={mode === 'Bv' ? 'Brightness' : mode}
+            aria-valuenow={Math.round(fixed)}
+            onPointerDown={(e) => dragWithin(stripRef.current, e, (_fx, fy) => setColor(withValues(color, { [mode]: lerp(mode, 1 - fy) })))}
+          >
+            <ImageCanvas width={STRIP} height={SIZE} data={strip} />
+            <div className="picker-strip-mark left" style={{ top: sy - 5 }} />
+            <div className="picker-strip-mark right" style={{ top: sy - 5 }} />
           </div>
         </div>
+        <Check
+          label="Only Web Colors"
+          checked={web}
+          onChange={(w) => {
+            setWeb(w)
+            if (w) setColorState(fromRgb(webSafe(color.rgb), h))
+          }}
+        />
       </div>
-    </div>
+      <div className="picker-side">
+        <div className="picker-top">
+          <div className="picker-compare">
+            <span className="picker-caption">new</span>
+            <span className="picker-new" style={{ background: rgbToHex(color.rgb) }} />
+            <span
+              className="picker-old"
+              style={{ background: rgbToHex(original) }}
+              title="Click to restore"
+              onPointerUp={() => setColor(fromRgb(original))}
+            />
+            <span className="picker-caption">current</span>
+            {!gamut ? (
+              <span className="picker-gamut" title="Not in the sRGB gamut; the nearest color is used" aria-label="Out of gamut">
+                ⚠
+              </span>
+            ) : null}
+          </div>
+          <div className="picker-buttons">
+            <button className="primary" onPointerUp={ok}>
+              OK
+            </button>
+            <button onPointerUp={cancel}>Cancel</button>
+            <button disabled title="Swatches are built in for now">
+              Add to Swatches
+            </button>
+            <button disabled>Color Libraries</button>
+          </div>
+        </div>
+        <div className="picker-values">
+          <div className="picker-col">
+            <Radio mode="H" current={mode} onPick={setMode} label="H:" />
+            {num('Hue', h, 0, 360, (x) => setColor(fromHsb(x % 360, s, v)), '°')}
+            <Radio mode="S" current={mode} onPick={setMode} label="S:" />
+            {num('Saturation', s * 100, 0, 100, (x) => setColor(fromHsb(h, x / 100, v)), '%')}
+            <Radio mode="Bv" current={mode} onPick={setMode} label="B:" />
+            {num('Brightness', v * 100, 0, 100, (x) => setColor(fromHsb(h, s, x / 100)), '%')}
+            <span className="picker-gap" />
+            <span className="picker-gap" />
+            <Radio mode="R" current={mode} onPick={setMode} label="R:" />
+            {num('Red', color.rgb[0], 0, 255, (x) => setColor(withValues(color, { R: x })))}
+            <Radio mode="G" current={mode} onPick={setMode} label="G:" />
+            {num('Green', color.rgb[1], 0, 255, (x) => setColor(withValues(color, { G: x })))}
+            <Radio mode="B" current={mode} onPick={setMode} label="B:" />
+            {num('Blue', color.rgb[2], 0, 255, (x) => setColor(withValues(color, { B: x })))}
+          </div>
+          <div className="picker-col">
+            <Radio mode="L" current={mode} onPick={setMode} label="L:" />
+            {num('L', l, 0, 100, (x) => setColor(fromLab(x, a, b, h)))}
+            <Radio mode="a" current={mode} onPick={setMode} label="a:" />
+            {num('a', a, -128, 127, (x) => setColor(fromLab(l, x, b, h)))}
+            <Radio mode="b" current={mode} onPick={setMode} label="b:" />
+            {num('b', b, -128, 127, (x) => setColor(fromLab(l, a, x, h)))}
+            <span className="picker-gap" />
+            <span className="picker-gap" />
+            <span className="picker-label" title="Naive conversion; no CMYK working profile">
+              C:
+            </span>
+            {num('Cyan', cmyk[0] * 100, 0, 100, (x) => setColor(fromRgb(cmykToRgb(x / 100, cmyk[1], cmyk[2], cmyk[3]), h)), '%')}
+            <span className="picker-label">M:</span>
+            {num('Magenta', cmyk[1] * 100, 0, 100, (x) => setColor(fromRgb(cmykToRgb(cmyk[0], x / 100, cmyk[2], cmyk[3]), h)), '%')}
+            <span className="picker-label">Y:</span>
+            {num('Yellow', cmyk[2] * 100, 0, 100, (x) => setColor(fromRgb(cmykToRgb(cmyk[0], cmyk[1], x / 100, cmyk[3]), h)), '%')}
+            <span className="picker-label">K:</span>
+            {num('Black', cmyk[3] * 100, 0, 100, (x) => setColor(fromRgb(cmykToRgb(cmyk[0], cmyk[1], cmyk[2], x / 100), h)), '%')}
+          </div>
+        </div>
+        <div className="picker-hex">
+          <span className="picker-label">#</span>
+          <input
+            aria-label="Hexadecimal color"
+            value={hex ?? rgbToHex(color.rgb).slice(1).toUpperCase()}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => {
+              setHex(e.target.value)
+              const c = parseHex(e.target.value)
+              if (c) setColor(fromRgb(c, h))
+            }}
+            onBlur={() => setHex(null)}
+          />
+        </div>
+      </div>
+    </DialogFrame>
   )
 }

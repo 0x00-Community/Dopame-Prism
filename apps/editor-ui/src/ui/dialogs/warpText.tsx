@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import * as actions from '../../actions/index.ts'
 import { store, useDoc } from '../../state/store.ts'
 import { NO_WARP, TEXT_WARP_STYLES, type TextWarp, type TextWarpStyle } from '../../model/geometry/warpStyles.ts'
 import { Dropdown, Field, Slider } from '../widgets/widgets.tsx'
-import { close, Radios, useCancel, useEnter } from './frame.tsx'
+import { DialogFrame, close, Radios } from './frame.tsx'
+import { useDialogValues } from '../hooks/sticky.ts'
 
 export function WarpTextDialog() {
   const doc = useDoc()
   const layer = doc?.activeLayer
   const id = layer?.kind === 'text' ? layer.id : null
   const original = useRef<TextWarp>(layer?.text?.warp ?? NO_WARP)
-  const [warp, setWarp] = useState<TextWarp>(original.current)
+  const keep = useDialogValues()
+  const [warp, setWarp] = keep<TextWarp>(original.current)
   const set = (patch: Partial<TextWarp>) => setWarp((w) => ({ ...w, ...patch }))
   const changed = JSON.stringify(warp) !== JSON.stringify(original.current)
   useEffect(() => {
@@ -34,8 +36,6 @@ export function WarpTextDialog() {
     close()
     void actions.previewWorkerOp('Warp Text', null)
   }
-  useEnter(ok)
-  useCancel(cancel)
   const off = warp.style === 'none'
   const pct = (label: string, value: number, apply: (v: number) => void) => (
     <Field label={label}>
@@ -47,41 +47,30 @@ export function WarpTextDialog() {
     return null
   }
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog small warp-text">
-        <div className="dialog-title">Warp Text</div>
-        <div className="dialog-body column">
-          <Field label="Style:">
-            <Dropdown<TextWarpStyle>
-              value={warp.style}
-              options={TEXT_WARP_STYLES}
-              onChange={(style) => set(style === 'none' ? { style } : { style, bend: warp.style === 'none' ? 0.5 : warp.bend })}
-              width={180}
-            />
-          </Field>
-          <div className={off ? 'warp-text-controls disabled' : 'warp-text-controls'}>
-            <Radios
-              value={warp.orientation}
-              options={[
-                { id: 'horizontal', label: 'Horizontal', disabled: off },
-                { id: 'vertical', label: 'Vertical', disabled: off },
-              ]}
-              onChange={(orientation) => set({ orientation })}
-            />
-            <div className="rows">
-              {pct('Bend:', warp.bend, (bend) => set({ bend }))}
-              {pct('Horizontal Distortion:', warp.horizontal, (horizontal) => set({ horizontal }))}
-              {pct('Vertical Distortion:', warp.vertical, (vertical) => set({ vertical }))}
-            </div>
-          </div>
-        </div>
-        <div className="dialog-actions">
-          <button onPointerUp={cancel}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            OK
-          </button>
+    <DialogFrame title="Warp Text" className="warp-text" buttons={{ ok, cancel }}>
+      <Field label="Style:">
+        <Dropdown<TextWarpStyle>
+          value={warp.style}
+          options={TEXT_WARP_STYLES}
+          onChange={(style) => set(style === 'none' ? { style } : { style, bend: warp.style === 'none' ? 0.5 : warp.bend })}
+          width={180}
+        />
+      </Field>
+      <div className={off ? 'warp-text-controls disabled' : 'warp-text-controls'}>
+        <Radios
+          value={warp.orientation}
+          options={[
+            { id: 'horizontal', label: 'Horizontal', disabled: off },
+            { id: 'vertical', label: 'Vertical', disabled: off },
+          ]}
+          onChange={(orientation) => set({ orientation })}
+        />
+        <div className="rows">
+          {pct('Bend:', warp.bend, (bend) => set({ bend }))}
+          {pct('Horizontal Distortion:', warp.horizontal, (horizontal) => set({ horizontal }))}
+          {pct('Vertical Distortion:', warp.vertical, (vertical) => set({ vertical }))}
         </div>
       </div>
-    </div>
+    </DialogFrame>
   )
 }

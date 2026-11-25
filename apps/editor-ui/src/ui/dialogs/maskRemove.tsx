@@ -1,6 +1,6 @@
 import * as actions from '../../actions/index.ts'
 import { store } from '../../state/store.ts'
-import { useCancel, useEnter } from './frame.tsx'
+import { DialogFrame } from './frame.tsx'
 
 export function MaskRemoveDialog() {
   const id = store.doc?.activeLayerId
@@ -13,23 +13,9 @@ export function MaskRemoveDialog() {
     close()
     if (id) actions.deleteMask(id)
   }
-  useEnter(apply)
-  useCancel(close)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog small">
-        <div className="dialog-title">Layer Mask</div>
-        <div className="dialog-body column">
-          <span>Apply mask to layer before removing?</span>
-        </div>
-        <div className="dialog-actions">
-          <button className="primary" onClick={apply}>
-            Apply
-          </button>
-          <button onClick={close}>Cancel</button>
-          <button onClick={remove}>Delete</button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Layer Mask" buttons={{ ok: { label: 'Apply', run: apply }, more: [{ label: 'Delete', run: remove }] }}>
+      <span>Apply mask to layer before removing?</span>
+    </DialogFrame>
   )
 }

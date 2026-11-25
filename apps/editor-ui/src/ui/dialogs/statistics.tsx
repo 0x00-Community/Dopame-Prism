@@ -1,8 +1,8 @@
-import { useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { useDoc } from '../../state/store.ts'
 import { Dropdown, Field } from '../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from './frame.tsx'
+import { DialogFrame, close } from './frame.tsx'
+import { useDialogValues } from '../hooks/sticky.ts'
 
 type Mode = 'mean' | 'median' | 'minimum' | 'maximum' | 'range' | 'sum' | 'std_dev' | 'variance' | 'entropy' | 'skewness'
 
@@ -23,7 +23,8 @@ let remembered: Mode = 'median'
 
 export function StatisticsDialog() {
   const doc = useDoc()
-  const [mode, setMode] = useState<Mode>(remembered)
+  const keep = useDialogValues()
+  const [mode, setMode] = keep<Mode>(remembered)
   const ids = doc?.selectedTop.filter((id) => {
     const n = doc.layers.find((l) => l.id === id)
     return !!n && n.kind !== 'group' && n.kind !== 'adjustment'
@@ -33,28 +34,15 @@ export function StatisticsDialog() {
     close()
     actions.stackStatistics(ids, mode, MODES.find((m) => m.id === mode)!.label)
   }
-  useEnter(ok)
-  useCancel(close)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog small">
-        <div className="dialog-title">Image Statistics</div>
-        <div className="dialog-body column adjust">
-          <Field label="Stack Mode:">
-            <Dropdown<Mode> value={mode} options={MODES} width={180} onChange={setMode} />
-          </Field>
-          <Field label="Use:">
-            <span className="field-static">Selected Layers ({ids.length})</span>
-          </Field>
-          <span className="muted">Each pixel of the new layer is the chosen statistic of the selected layers at that pixel (Median removes things that appear in only a few shots).</span>
-        </div>
-        <div className="dialog-actions">
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" disabled={ids.length < 2} onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Image Statistics" body="dialog-body column adjust" buttons={{ ok: { run: ok, disabled: ids.length < 2 } }}>
+      <Field label="Stack Mode:">
+        <Dropdown<Mode> value={mode} options={MODES} width={180} onChange={setMode} />
+      </Field>
+      <Field label="Use:">
+        <span className="field-static">Selected Layers ({ids.length})</span>
+      </Field>
+      <span className="muted">Each pixel of the new layer is the chosen statistic of the selected layers at that pixel (Median removes things that appear in only a few shots).</span>
+    </DialogFrame>
   )
 }

@@ -3,7 +3,7 @@ import * as actions from '../../actions/index.ts'
 import { LiquifyField, renderMesh, type LiquifyBrush, type LiquifyTool, type NodeBox } from '../../model/liquify.ts'
 import { store } from '../../state/store.ts'
 import { Check, Field, Icon, Slider, type IconName } from '../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from './frame.tsx'
+import { DialogFrame, close } from './frame.tsx'
 
 const TOOLS: readonly { id: LiquifyTool; label: string; key: string; icon: IconName }[] = [
   { id: 'warp', label: 'Forward Warp Tool', key: 'w', icon: 'pointer' },
@@ -219,8 +219,6 @@ export function LiquifyDialog() {
     up()
     close()
   }
-  useEnter(ok)
-  useCancel(cancel)
 
   const doc = store.doc
   const zoom = stage ? (scale * stage.source.pw) / stage.source.width : 0
@@ -232,62 +230,57 @@ export function LiquifyDialog() {
     </Field>
   )
   return (
-    <div className="dialog-backdrop">
-      <div className="liquify">
-        <div className="dialog-title">Liquify ({doc?.snapshot.name ?? ''})</div>
-        <div className="liquify-body">
-          <div className="liquify-tools">
-            {TOOLS.map((t) => (
-              <button
-                key={t.id}
-                className={tool === t.id ? 'tool active' : 'tool'}
-                title={`${t.label} (${t.key.toUpperCase()})`}
-                onPointerUp={() => setTool(t.id)}
-              >
-                <Icon name={t.icon} size={17} />
-              </button>
-            ))}
+    <DialogFrame title={`Liquify (${doc?.snapshot.name ?? ''})`} className="liquify" body="liquify-body" layout="own" buttons={{ ok, cancel }}>
+      <div className="liquify-tools">
+        {TOOLS.map((t) => (
+          <button
+            key={t.id}
+            className={tool === t.id ? 'tool active' : 'tool'}
+            title={`${t.label} (${t.key.toUpperCase()})`}
+            onPointerUp={() => setTool(t.id)}
+          >
+            <Icon name={t.icon} size={17} />
+          </button>
+        ))}
+      </div>
+      <div className="liquify-area" ref={area}>
+        {stage ? (
+          <div className="liquify-frame" style={{ width: stage.source.pw * scale, height: stage.source.ph * scale }}>
+            <canvas ref={view} width={stage.source.pw} height={stage.source.ph} />
+            <canvas ref={meshView} width={stage.source.pw} height={stage.source.ph} hidden={!mesh} />
+            <canvas
+              ref={over}
+              className="liquify-over"
+              onPointerDown={down}
+              onPointerMove={move}
+              onPointerUp={up}
+              onPointerCancel={up}
+              onPointerLeave={leave}
+            />
           </div>
-          <div className="liquify-area" ref={area}>
-            {stage ? (
-              <div className="liquify-frame" style={{ width: stage.source.pw * scale, height: stage.source.ph * scale }}>
-                <canvas ref={view} width={stage.source.pw} height={stage.source.ph} />
-                <canvas ref={meshView} width={stage.source.pw} height={stage.source.ph} hidden={!mesh} />
-                <canvas
-                  ref={over}
-                  className="liquify-over"
-                  onPointerDown={down}
-                  onPointerMove={move}
-                  onPointerUp={up}
-                  onPointerCancel={up}
-                  onPointerLeave={leave}
-                />
-              </div>
-            ) : (
-              <span className="muted">Loading…</span>
-            )}
-            <span className="liquify-zoom">{stage ? `${(zoom * 100).toFixed(zoom < 0.1 ? 1 : 0)}%` : ''}</span>
-          </div>
-          <div className="liquify-props dialog-body column adjust">
-            <span className="dialog-section">Brush Tool Options</span>
-            {slider('Size:', size, 1, 15000, setSize)}
-            {slider('Density:', density, 0, 100, setDensity)}
-            {slider('Pressure:', pressure, 1, 100, setPressure)}
-            {slider('Rate:', rate, 0, 100, setRate, tool === 'warp')}
-            <span className="dialog-section">Reconstruct Options</span>
-            <button onPointerUp={restoreAll}>Restore All</button>
-            <span className="dialog-section">View Options</span>
-            <Check label="Show Mesh" checked={mesh} onChange={setMesh} />
-            <div className="liquify-actions">
-              <Check label="Preview" checked={preview} onChange={setPreview} />
-              <button onPointerUp={cancel}>Cancel</button>
-              <button className="primary" onPointerUp={ok}>
-                OK
-              </button>
-            </div>
-          </div>
+        ) : (
+          <span className="muted">Loading…</span>
+        )}
+        <span className="liquify-zoom">{stage ? `${(zoom * 100).toFixed(zoom < 0.1 ? 1 : 0)}%` : ''}</span>
+      </div>
+      <div className="liquify-props dialog-body column adjust">
+        <span className="dialog-section">Brush Tool Options</span>
+        {slider('Size:', size, 1, 15000, setSize)}
+        {slider('Density:', density, 0, 100, setDensity)}
+        {slider('Pressure:', pressure, 1, 100, setPressure)}
+        {slider('Rate:', rate, 0, 100, setRate, tool === 'warp')}
+        <span className="dialog-section">Reconstruct Options</span>
+        <button onPointerUp={restoreAll}>Restore All</button>
+        <span className="dialog-section">View Options</span>
+        <Check label="Show Mesh" checked={mesh} onChange={setMesh} />
+        <div className="liquify-actions">
+          <Check label="Preview" checked={preview} onChange={setPreview} />
+          <button onPointerUp={cancel}>Cancel</button>
+          <button className="primary" onPointerUp={ok}>
+            OK
+          </button>
         </div>
       </div>
-    </div>
+    </DialogFrame>
   )
 }

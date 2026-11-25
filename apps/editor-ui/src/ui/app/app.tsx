@@ -1,7 +1,7 @@
 import { DocumentSession } from '../../session/session.ts'
 import { restoreWorkspace } from '../../state/presets/workspaces.ts'
 import { loadUserShapes } from '../../state/presets/customShapes.ts'
-import { useEffect, useLayoutEffect, useRef, type ComponentType } from 'react'
+import { useEffect, type ComponentType } from 'react'
 import * as actions from '../../actions/index.ts'
 import { perf } from '../../platform/perf.ts'
 import { checkProtocol } from '../../session/protocol.ts'
@@ -197,17 +197,8 @@ function shortcut(e: KeyboardEvent): boolean {
 }
 
 function DialogHost({ dialog: Dialog }: { dialog: ComponentType }) {
-  const host = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const box = host.current?.querySelector<HTMLElement>('.dialog:not(.dialog-frame)')
-    if (!box) return
-    box.setAttribute('role', 'dialog')
-    box.setAttribute('aria-modal', 'true')
-    const title = box.querySelector('.dialog-title')?.textContent?.trim()
-    if (title) box.setAttribute('aria-label', title)
-  })
   return (
-    <div ref={host} className="dialog-host">
+    <div className="dialog-host">
       <Dialog />
     </div>
   )

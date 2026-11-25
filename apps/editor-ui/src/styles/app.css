@@ -5408,6 +5408,19 @@ input:disabled {
   touch-action: none;
 }
 
+.dialog-backdrop.dialog-frame-backdrop > .dialog.dialog-frame.liquify {
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 48px);
+  max-width: none;
+  height: calc(100vh - 48px);
+  max-height: none;
+}
+
+.dialog.dialog-frame.liquify .slider-wrap {
+  width: 150px !important;
+}
+
 .dialog.dialog-frame > .dialog-body > .muted,
 .dialog.dialog-frame > .dialog-body > p,
 .dialog.dialog-frame > .dialog-body > .dialog-message {

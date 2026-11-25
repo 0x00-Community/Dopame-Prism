@@ -47,20 +47,6 @@ function holdCancel(own: () => void): () => void {
   }
 }
 
-export function useEnter(run: () => void): void {
-  const latest = useRef(run)
-  latest.current = run
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || e.isComposing || store.state.picker) return
-      e.preventDefault()
-      setTimeout(() => latest.current(), 0)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [])
-}
-
 export function useCancel(run: () => void): void {
   const latest = useRef(run)
   latest.current = run
