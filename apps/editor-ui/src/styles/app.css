@@ -5407,3 +5407,10 @@ input:disabled {
   user-select: none;
   touch-action: none;
 }
+
+.dialog.dialog-frame > .dialog-body > .muted,
+.dialog.dialog-frame > .dialog-body > p,
+.dialog.dialog-frame > .dialog-body > .dialog-message {
+  width: 0;
+  min-width: 100%;
+}

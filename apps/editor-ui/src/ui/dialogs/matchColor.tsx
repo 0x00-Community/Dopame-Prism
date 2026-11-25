@@ -4,7 +4,7 @@ import { op, type EditOp } from '../../model/ops.ts'
 import { useSticky } from '../hooks/sticky.ts'
 import { useDoc } from '../../state/store.ts'
 import { Check, Dropdown, Field, Slider } from '../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from './frame.tsx'
+import { DialogFrame, close } from './frame.tsx'
 
 export function MatchColorDialog() {
   const doc = useDoc()
@@ -41,39 +41,25 @@ export function MatchColorDialog() {
     else void actions.previewWorkerOp('Match Color', null)
     close()
   }
-  useEnter(ok)
-  useCancel(close)
   const row = (label: string, value: number, min: number, max: number, set: (v: number) => void) => (
     <Field label={label}>
       <Slider value={value} min={min} max={max} format={(v) => `${v}`} onChange={set} width={200} />
     </Field>
   )
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog medium">
-        <div className="dialog-title">Match Color</div>
-        <div className="dialog-body column adjust">
-          <span className="dialog-section">Destination Image</span>
-          <span className="muted">Target: {doc?.layers.find((n) => n.id === target)?.name ?? '—'}</span>
-          <span className="dialog-section">Image Options</span>
-          {row('Luminance:', luminance, 1, 200, setLuminance)}
-          {row('Color Intensity:', intensity, 1, 200, setIntensity)}
-          {row('Fade:', fade, 0, 100, setFade)}
-          <Check label="Neutralize" checked={neutralize} onChange={setNeutralize} />
-          <span className="dialog-section">Image Statistics</span>
-          <Field label="Layer:">
-            <Dropdown<string> value={sourceId} options={sources.map((n) => ({ id: n.id, label: n.name }))} width={200} onChange={setSource} />
-          </Field>
-          {sources.length === 0 ? <span className="muted">Add another layer to use as the source.</span> : null}
-        </div>
-        <div className="dialog-actions">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" disabled={!edit} onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Match Color" body="dialog-body column adjust" buttons={{ ok: { run: ok, disabled: !edit }, preview: { checked: preview, onChange: setPreview } }}>
+      <span className="dialog-section">Destination Image</span>
+      <span className="muted">Target: {doc?.layers.find((n) => n.id === target)?.name ?? '—'}</span>
+      <span className="dialog-section">Image Options</span>
+      {row('Luminance:', luminance, 1, 200, setLuminance)}
+      {row('Color Intensity:', intensity, 1, 200, setIntensity)}
+      {row('Fade:', fade, 0, 100, setFade)}
+      <Check label="Neutralize" checked={neutralize} onChange={setNeutralize} />
+      <span className="dialog-section">Image Statistics</span>
+      <Field label="Layer:">
+        <Dropdown<string> value={sourceId} options={sources.map((n) => ({ id: n.id, label: n.name }))} width={200} onChange={setSource} />
+      </Field>
+      {sources.length === 0 ? <span className="muted">Add another layer to use as the source.</span> : null}
+    </DialogFrame>
   )
 }

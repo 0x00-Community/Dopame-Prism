@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { DUOTONE_PRESETS, DUOTONE_TINTS, DUOTONE_TYPES, LINEAR_CURVE, duotoneStops, type DuotoneInk } from '../../model/duotone.ts'
-import { store, useDoc } from '../../state/store.ts'
+import { useDoc } from '../../state/store.ts'
 import { openColorPicker } from '../widgets/pickerRequest.ts'
 import { Popover } from '../widgets/popover.tsx'
-import { Check, Dropdown, Field, NumberField } from '../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from './frame.tsx'
+import { Dropdown, Field, NumberField } from '../widgets/widgets.tsx'
+import { DialogFrame, close } from './frame.tsx'
+import { useDialogValues } from '../hooks/sticky.ts'
 
 const EXTRA_INKS: readonly DuotoneInk[] = [
   { name: 'Black', color: [0, 0, 0], curve: LINEAR_CURVE },
@@ -92,7 +93,8 @@ function InkRow({ index, ink, onChange }: { index: number; ink: DuotoneInk; onCh
 export function DuotoneDialog() {
   const doc = useDoc()
   const current = doc?.snapshot.duotone?.inks
-  const [inks, setInks] = useState<readonly DuotoneInk[]>(() => (current?.length ? current : DUOTONE_PRESETS[1]!.inks))
+  const keep = useDialogValues()
+  const [inks, setInks] = keep<readonly DuotoneInk[]>(() => (current?.length ? current : DUOTONE_PRESETS[1]!.inks))
   const [preview, setPreview] = useState(true)
   const preset = DUOTONE_PRESETS.find((p) => sameInks(p.inks, inks))?.name ?? CUSTOM
   useEffect(() => {
@@ -110,48 +112,32 @@ export function DuotoneDialog() {
     close()
     void actions.setDuotone(inks).finally(() => doc?.previewDuotone(null))
   }
-  useEnter(() => {
-    if (!store.state.picker) ok()
-  })
-  useCancel(close)
   const setType = (name: string) => {
     const count = DUOTONE_TYPES.indexOf(name as (typeof DUOTONE_TYPES)[number]) + 1
     setInks((prev) => (count <= prev.length ? prev.slice(0, count) : [...prev, ...EXTRA_INKS.slice(prev.length, count)]))
   }
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog small">
-        <div className="dialog-title">Duotone Options</div>
-        <div className="dialog-body column adjust">
-          <Field label="Preset:">
-            <Dropdown<string>
-              value={preset}
-              options={[...DUOTONE_PRESETS.map((p) => ({ id: p.name, label: p.name })), ...(preset === CUSTOM ? [{ id: CUSTOM, label: CUSTOM }] : [])]}
-              width={200}
-              onChange={(name) => {
-                const p = DUOTONE_PRESETS.find((x) => x.name === name)
-                if (p) setInks(p.inks)
-              }}
-            />
-          </Field>
-          <Field label="Type:">
-            <Dropdown<string> value={DUOTONE_TYPES[inks.length - 1]!} options={DUOTONE_TYPES.map((t) => ({ id: t, label: t }))} width={140} onChange={setType} />
-          </Field>
-          <div className="duotone-inks">
-            {inks.map((ink, i) => (
-              <InkRow key={i} index={i} ink={ink} onChange={(next) => setInks((prev) => prev.map((x, k) => (k === i ? next : x)))} />
-            ))}
-          </div>
-          <div className="duotone-ramp" aria-label="Ink ramp" style={{ background: `linear-gradient(to right, ${duotoneStops(inks).map((s) => `rgb(${s.color.join(',')}) ${(s.at * 100).toFixed(1)}%`).join(', ')})` }} />
-        </div>
-        <div className="dialog-actions">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            OK
-          </button>
-        </div>
+    <DialogFrame title="Duotone Options" body="dialog-body column adjust" buttons={{ ok, preview: { checked: preview, onChange: setPreview } }}>
+      <Field label="Preset:">
+        <Dropdown<string>
+          value={preset}
+          options={[...DUOTONE_PRESETS.map((p) => ({ id: p.name, label: p.name })), ...(preset === CUSTOM ? [{ id: CUSTOM, label: CUSTOM }] : [])]}
+          width={200}
+          onChange={(name) => {
+            const p = DUOTONE_PRESETS.find((x) => x.name === name)
+            if (p) setInks(p.inks)
+          }}
+        />
+      </Field>
+      <Field label="Type:">
+        <Dropdown<string> value={DUOTONE_TYPES[inks.length - 1]!} options={DUOTONE_TYPES.map((t) => ({ id: t, label: t }))} width={140} onChange={setType} />
+      </Field>
+      <div className="duotone-inks">
+        {inks.map((ink, i) => (
+          <InkRow key={i} index={i} ink={ink} onChange={(next) => setInks((prev) => prev.map((x, k) => (k === i ? next : x)))} />
+        ))}
       </div>
-    </div>
+      <div className="duotone-ramp" aria-label="Ink ramp" style={{ background: `linear-gradient(to right, ${duotoneStops(inks).map((s) => `rgb(${s.color.join(',')}) ${(s.at * 100).toFixed(1)}%`).join(', ')})` }} />
+    </DialogFrame>
   )
 }

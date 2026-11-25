@@ -3,9 +3,9 @@ import * as actions from '../../actions/index.ts'
 import { op, type ChannelSourceWire, type EditOp } from '../../model/ops.ts'
 import { useSticky } from '../hooks/sticky.ts'
 import { store, useDoc } from '../../state/store.ts'
-import { Check, Dropdown, Field } from '../widgets/widgets.tsx'
+import { Dropdown, Field } from '../widgets/widgets.tsx'
 import { BlendFields, blendArgs, ChannelSourceFields, DEFAULT_BLEND, normalizeSource, type BlendState } from './channelSource.tsx'
-import { close, useCancel, useEnter } from './frame.tsx'
+import { DialogFrame, close } from './frame.tsx'
 
 type Result = 'channel' | 'selection'
 
@@ -49,39 +49,25 @@ export function CalculationsDialog() {
     void actions.finishWorkerOp('Calculations', edit).then(showMade)
     close()
   }
-  useEnter(ok)
-  useCancel(close)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog medium">
-        <div className="dialog-title">Calculations</div>
-        <div className="dialog-body column adjust">
-          <span className="dialog-section">Source 1</span>
-          <ChannelSourceFields doc={doc} value={source1} first="gray" onChange={setSource1} />
-          <span className="dialog-section">Source 2</span>
-          <ChannelSourceFields doc={doc} value={source2} first="gray" onChange={setSource2} />
-          <span className="dialog-section">Blending</span>
-          <BlendFields doc={doc} value={blend} onChange={setBlend} />
-          <Field label="Result:">
-            <Dropdown<Result>
-              value={result}
-              options={[
-                { id: 'channel', label: 'New Channel' },
-                { id: 'selection', label: 'Selection' },
-              ]}
-              width={140}
-              onChange={setResult}
-            />
-          </Field>
-        </div>
-        <div className="dialog-actions">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Calculations" body="dialog-body column adjust" buttons={{ ok, preview: { checked: preview, onChange: setPreview } }}>
+      <span className="dialog-section">Source 1</span>
+      <ChannelSourceFields doc={doc} value={source1} first="gray" onChange={setSource1} />
+      <span className="dialog-section">Source 2</span>
+      <ChannelSourceFields doc={doc} value={source2} first="gray" onChange={setSource2} />
+      <span className="dialog-section">Blending</span>
+      <BlendFields doc={doc} value={blend} onChange={setBlend} />
+      <Field label="Result:">
+        <Dropdown<Result>
+          value={result}
+          options={[
+            { id: 'channel', label: 'New Channel' },
+            { id: 'selection', label: 'Selection' },
+          ]}
+          width={140}
+          onChange={setResult}
+        />
+      </Field>
+    </DialogFrame>
   )
 }

@@ -3,7 +3,7 @@ import { useSticky } from '../hooks/sticky.ts'
 import { store } from '../../state/store.ts'
 import type { FilterPreview } from '../../model/types.ts'
 import { Field } from '../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from './frame.tsx'
+import { close } from './frame.tsx'
 import { FilterDialog, useWorkerPreview } from './filters/shared.tsx'
 import { pickFile } from '../../platform/fileAccess.ts'
 
@@ -17,8 +17,6 @@ export function ColorLookupDialog() {
   const [preview, setPreview] = s(true)
   const filter: FilterPreview = { kind: 'color_lookup', radius: 1, ...(lut ? { lut } : {}) }
   const ok = useWorkerPreview(filter, preview, !!lut, 150)
-  useEnter(() => (lut ? ok() : close()))
-  useCancel(close)
   const load = async () => {
     try {
       const file = await pickCube()

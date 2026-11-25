@@ -3,9 +3,8 @@ import * as actions from '../../actions/index.ts'
 import { op, type ChannelSourceWire, type EditOp } from '../../model/ops.ts'
 import { useSticky } from '../hooks/sticky.ts'
 import { useDoc } from '../../state/store.ts'
-import { Check } from '../widgets/widgets.tsx'
 import { BlendFields, blendArgs, ChannelSourceFields, DEFAULT_BLEND, normalizeSource, type BlendState } from './channelSource.tsx'
-import { close, useCancel, useEnter } from './frame.tsx'
+import { DialogFrame, close } from './frame.tsx'
 
 export function ApplyImageDialog() {
   const doc = useDoc()
@@ -37,26 +36,12 @@ export function ApplyImageDialog() {
     void actions.finishWorkerOp('Apply Image', edit)
     close()
   }
-  useEnter(ok)
-  useCancel(close)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog medium">
-        <div className="dialog-title">Apply Image</div>
-        <div className="dialog-body column adjust">
-          <span className="dialog-section">Source</span>
-          <ChannelSourceFields doc={doc} value={source} first="rgb" onChange={setSource} />
-          <span className="dialog-section">Target: {doc?.layers.find((n) => n.id === target)?.name ?? '—'}</span>
-          <BlendFields doc={doc} value={blend} onChange={setBlend} />
-        </div>
-        <div className="dialog-actions">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Apply Image" body="dialog-body column adjust" buttons={{ ok, preview: { checked: preview, onChange: setPreview } }}>
+      <span className="dialog-section">Source</span>
+      <ChannelSourceFields doc={doc} value={source} first="rgb" onChange={setSource} />
+      <span className="dialog-section">Target: {doc?.layers.find((n) => n.id === target)?.name ?? '—'}</span>
+      <BlendFields doc={doc} value={blend} onChange={setBlend} />
+    </DialogFrame>
   )
 }
