@@ -1,6 +1,6 @@
 import { parseFont } from '../../tools/text.ts'
 import { store } from '../store.ts'
-import type { LayerNode, Rgb3, ShapeSpecWire } from '../types.ts'
+import type { LayerNode, Rgb3, ShapeSpecWire, Subpath } from '../types.ts'
 import { guarded } from './internal.ts'
 
 function hex(c: Rgb3): string {
@@ -78,10 +78,38 @@ function svgShape(s: ShapeSpecWire, opacity: number): string {
   return `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}"${radius} ${paint}${rot}/>`
 }
 
+const num = (v: number) => +v.toFixed(2)
+
+export function subpathsD(subpaths: readonly Subpath[]): string {
+  const parts: string[] = []
+  for (const s of subpaths) {
+    const a = s.anchors
+    if (a.length < 2) continue
+    let d = `M${num(a[0]![0])} ${num(a[0]![1])}`
+    for (let k = 1; k <= a.length; k++) {
+      if (k === a.length && !s.closed) break
+      const p = a[k - 1]!
+      const q = a[k % a.length]!
+      d += ` C${num(p[4])} ${num(p[5])} ${num(q[2])} ${num(q[3])} ${num(q[0])} ${num(q[1])}`
+    }
+    parts.push(s.closed ? `${d} Z` : d)
+  }
+  return parts.join(' ')
+}
+
+function svgPath(n: LayerNode): string | null {
+  const vm = n.vector_mask
+  if (!vm || n.fill_layer?.kind !== 'solid') return null
+  const d = subpathsD(vm.subpaths)
+  if (!d) return null
+  const rule = vm.subpaths.some((s) => s.op && s.op !== 'add') ? ' fill-rule="evenodd"' : ''
+  return `<path d="${d}" fill="${hex(n.fill_layer.color)}"${rule}${n.opacity < 1 ? ` opacity="${+n.opacity.toFixed(2)}"` : ''}/>`
+}
+
 export function layersSvg(nodes: readonly LayerNode[], width: number, height: number): string | null {
-  const shapes = nodes.filter((n) => n.shape)
-  if (shapes.length === 0) return null
-  const body = shapes.map((n) => `  <g id="${slug(n.name)}">${svgShape(n.shape!, n.opacity)}</g>`).join('\n')
+  const items = nodes.map((n) => ({ n, el: n.shape ? svgShape(n.shape, n.opacity) : svgPath(n) })).filter((x) => x.el)
+  if (items.length === 0) return null
+  const body = items.map(({ n, el }) => `  <g id="${slug(n.name)}">${el}</g>`).join('\n')
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">\n${body}\n</svg>`
 }
 
@@ -108,7 +136,7 @@ export function copySvg(): Promise<void> {
     if (!doc) return
     const svg = layersSvg(selected(), doc.snapshot.width, doc.snapshot.height)
     if (!svg) {
-      store.set({ status: 'Copy SVG works on shape layers; none is selected.' })
+      store.set({ status: 'Copy SVG works on shape and custom shape layers; none is selected.' })
       return
     }
     await navigator.clipboard.writeText(svg)
