@@ -1,3 +1,4 @@
+import { CANVAS_MAX_AREA, canvasMaxSide } from '../platform/canvasLimits.ts'
 import { jpegPdf, tiffIcc } from '../formats/pdf.ts'
 import type { ProfilePolicy } from '../model/colorProfile.ts'
 import { askProfilePolicy } from './profiles.ts'
@@ -27,7 +28,6 @@ function showCompat(file: string, action: 'open' | 'save', report: CompatReport 
   if (report && (report.degraded.length > 0 || report.lost.length > 0)) store.set({ dialog: 'compat', compat: { file, action, report } })
 }
 
-const SVG_MAX_SIDE = 4096
 let svgNote: string | null = null
 
 function showSvgNote(): void {
@@ -43,10 +43,11 @@ export async function rasterizeSvg(file: File): Promise<File> {
     await img.decode()
     const nw = Math.max(1, img.naturalWidth || 1024)
     const nh = Math.max(1, img.naturalHeight || 1024)
-    const fit = Math.min(1, SVG_MAX_SIDE / Math.max(nw, nh))
+    const max = canvasMaxSide()
+    const fit = Math.min(1, max / Math.max(nw, nh), Math.sqrt(CANVAS_MAX_AREA / (nw * nh)))
     const w = Math.max(1, Math.round(nw * fit))
     const h = Math.max(1, Math.round(nh * fit))
-    svgNote = fit < 1 ? `${file.name} is ${Math.round(nw)} × ${Math.round(nh)}; rasterized at ${w} × ${h} (2D canvases above ${SVG_MAX_SIDE} px read back blank on this runtime)` : null
+    svgNote = fit < 1 ? `${file.name} is ${Math.round(nw)} × ${Math.round(nh)}; rasterized at ${w} × ${h} (the largest 2D canvas this runtime reads back is ${max} px a side, ${CANVAS_MAX_AREA / 2 ** 20} Mpx)` : null
     const canvas = document.createElement('canvas')
     canvas.width = w
     canvas.height = h

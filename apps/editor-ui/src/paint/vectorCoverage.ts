@@ -1,6 +1,5 @@
 import type { Rect, Subpath } from '../model/types.ts'
-
-const MAX_SIDE = 4096
+import { canvasFits } from '../platform/canvasLimits.ts'
 
 const OPS: Record<NonNullable<Subpath['op']>, GlobalCompositeOperation> = {
   add: 'source-over',
@@ -31,7 +30,7 @@ export function subpathBounds(subpaths: readonly Subpath[]): Rect | null {
 }
 
 export function vectorCoverage(subpaths: readonly Subpath[], rect: Rect, invert: boolean): Uint8Array | null {
-  if (rect.w <= 0 || rect.h <= 0 || rect.w > MAX_SIDE || rect.h > MAX_SIDE) return null
+  if (!canvasFits(rect.w, rect.h)) return null
   const canvas = document.createElement('canvas')
   canvas.width = rect.w
   canvas.height = rect.h
