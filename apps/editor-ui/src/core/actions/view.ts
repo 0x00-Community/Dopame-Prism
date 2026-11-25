@@ -90,3 +90,33 @@ export function zoomTo(percent: number): void {
   if (!doc || !Number.isFinite(percent) || percent <= 0) return
   zoomAt(percent / 100 / doc.view.zoom)
 }
+
+export function matchViews(what: { readonly zoom?: boolean; readonly location?: boolean; readonly rotation?: boolean }): void {
+  const active = store.doc
+  if (!active) return
+  const dpr = viewport.dpr
+  const cx = (viewport.width * dpr) / 2
+  const cy = (viewport.height * dpr) / 2
+  const fx = (cx - active.view.panX) / active.view.zoom / active.snapshot.width
+  const fy = (cy - active.view.panY) / active.view.zoom / active.snapshot.height
+  let changed = 0
+  for (const doc of store.state.docs) {
+    if (doc === active) continue
+    let px = (cx - doc.view.panX) / doc.view.zoom
+    let py = (cy - doc.view.panY) / doc.view.zoom
+    if (what.location) {
+      px = fx * doc.snapshot.width
+      py = fy * doc.snapshot.height
+    }
+    if (what.zoom) setZoom(doc, active.view.zoom)
+    doc.view.panX = cx - px * doc.view.zoom
+    doc.view.panY = cy - py * doc.view.zoom
+    if (what.rotation && doc.view.rotation !== active.view.rotation) setRotation(active.view.rotation, doc)
+    doc.fitted = true
+    doc.changed()
+    changed += 1
+  }
+  viewport.invalidate()
+  const parts = [what.zoom && 'zoom', what.location && 'location', what.rotation && 'rotation'].filter(Boolean).join(', ')
+  store.set({ status: changed ? `Matched ${parts} of ${changed} other document${changed === 1 ? '' : 's'} to ${active.snapshot.name}` : 'Only one document is open.' })
+}

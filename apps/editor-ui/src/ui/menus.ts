@@ -847,6 +847,18 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
             { label: 'Keyboard Shortcuts & Menus…', run: () => store.set({ dialog: 'keyboardShortcuts' }) },
           ],
         },
+        {
+          label: 'Arrange',
+          disabled: s.docs.length < 2,
+          items: [
+            { label: 'Consolidate All to Tabs', check: true, run: () => undefined },
+            'separator' as const,
+            { label: 'Match Zoom', run: () => actions.matchViews({ zoom: true }) },
+            { label: 'Match Location', run: () => actions.matchViews({ location: true }) },
+            { label: 'Match Rotation', run: () => actions.matchViews({ rotation: true }) },
+            { label: 'Match All', run: () => actions.matchViews({ zoom: true, location: true, rotation: true }) },
+          ],
+        },
         'separator',
         ...PANEL_ITEMS.map((p) => ({ label: p.label, ...(p.keys ? { keys: p.keys } : {}), check: panelShown(s, p), run: () => store.set(togglePanel(s, p)) })),
       ],
