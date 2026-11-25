@@ -1,4 +1,4 @@
-import { parseFont } from '../../tools/text.ts'
+import { layout, parseFont, render, type TextSpec } from '../../tools/text.ts'
 import { store } from '../store.ts'
 import type { LayerNode, Rgb3, ShapeSpecWire, Subpath } from '../types.ts'
 import { guarded } from './internal.ts'
@@ -97,6 +97,33 @@ export function subpathsD(subpaths: readonly Subpath[]): string {
   return parts.join(' ')
 }
 
+export function svgBounds(n: LayerNode): { x: number; y: number; w: number; h: number } {
+  const vm = n.vector_mask
+  if (vm && !n.shape && !n.text) {
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (const s of vm.subpaths) {
+      for (const a of s.anchors) {
+        for (const [x, y] of [
+          [a[0], a[1]],
+          [a[2], a[3]],
+          [a[4], a[5]],
+        ] as const) {
+          x0 = Math.min(x0, x)
+          y0 = Math.min(y0, y)
+          x1 = Math.max(x1, x)
+          y1 = Math.max(y1, y)
+        }
+      }
+    }
+    if (x1 > x0 && y1 > y0) return { x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1) - Math.floor(x0), h: Math.ceil(y1) - Math.floor(y0) }
+  }
+  const b = n.content_bounds ?? n.bounds
+  return { x: b.x, y: b.y, w: Math.max(1, b.w), h: Math.max(1, b.h) }
+}
+
 function svgPath(n: LayerNode): string | null {
   const vm = n.vector_mask
   if (!vm || n.fill_layer?.kind !== 'solid') return null
@@ -106,11 +133,36 @@ function svgPath(n: LayerNode): string | null {
   return `<path d="${d}" fill="${hex(n.fill_layer.color)}"${rule}${n.opacity < 1 ? ` opacity="${+n.opacity.toFixed(2)}"` : ''}/>`
 }
 
-export function layersSvg(nodes: readonly LayerNode[], width: number, height: number): string | null {
-  const items = nodes.map((n) => ({ n, el: n.shape ? svgShape(n.shape, n.opacity) : svgPath(n) })).filter((x) => x.el)
+function xml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function svgText(spec: TextSpec, opacity: number): string {
+  const fade = opacity < 1 ? ` opacity="${+opacity.toFixed(2)}"` : ''
+  if (spec.vertical || spec.warp) {
+    const { rect, rgba } = render(spec)
+    if (rect.w <= 0 || rect.h <= 0) return ''
+    const canvas = document.createElement('canvas')
+    canvas.width = rect.w
+    canvas.height = rect.h
+    canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(rgba), rect.w, rect.h), 0, 0)
+    return `<image x="${rect.x}" y="${rect.y}" width="${rect.w}" height="${rect.h}" href="${canvas.toDataURL('image/png')}"${fade}/>`
+  }
+  const f = parseFont(spec.font)
+  const lines = layout(spec).lines
+  const spacing = spec.tracking ? ` letter-spacing="${num((spec.tracking / 1000) * spec.size)}"` : ''
+  const weight = /bold/i.test(f.style) ? ' font-weight="bold"' : ''
+  const italic = /italic/i.test(f.style) ? ' font-style="italic"' : ''
+  const spans = lines.map((l) => `<tspan x="${num(l.x)}" y="${num(l.baseline)}">${xml(l.text)}</tspan>`).join('')
+  return `<text font-family="${xml(f.family)}" font-size="${spec.size}" fill="${hex(spec.color)}"${weight}${italic}${spacing}${fade} xml:space="preserve">${spans}</text>`
+}
+
+export function layersSvg(nodes: readonly LayerNode[], width: number, height: number, view?: { x: number; y: number; w: number; h: number }): string | null {
+  const items = nodes.map((n) => ({ n, el: n.shape ? svgShape(n.shape, n.opacity) : n.text ? svgText(n.text, n.opacity) : svgPath(n) })).filter((x) => x.el)
   if (items.length === 0) return null
   const body = items.map(({ n, el }) => `  <g id="${slug(n.name)}">${el}</g>`).join('\n')
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">\n${body}\n</svg>`
+  const v = view ?? { x: 0, y: 0, w: width, h: height }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${v.w}" height="${v.h}" viewBox="${v.x} ${v.y} ${v.w} ${v.h}">\n${body}\n</svg>`
 }
 
 function selected(): LayerNode[] {
@@ -136,7 +188,7 @@ export function copySvg(): Promise<void> {
     if (!doc) return
     const svg = layersSvg(selected(), doc.snapshot.width, doc.snapshot.height)
     if (!svg) {
-      store.set({ status: 'Copy SVG works on shape and custom shape layers; none is selected.' })
+      store.set({ status: 'Copy SVG works on shape, custom shape and type layers; none is selected.' })
       return
     }
     await navigator.clipboard.writeText(svg)

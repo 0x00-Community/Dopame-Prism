@@ -3,18 +3,19 @@ import type { DocumentSession } from '../session.ts'
 import { store } from '../store.ts'
 import type { ExportFormat, LayerNode } from '../types.ts'
 import { guarded } from './internal.ts'
+import { layersSvg, svgBounds } from './copyCss.ts'
 import { pickFolder, writeAsset } from './tempDoc.ts'
 
 export interface AssetSpec {
   readonly file: string
-  readonly format: ExportFormat
+  readonly format: ExportFormat | 'svg'
   readonly quality: number
   readonly scale?: number
   readonly width?: number
   readonly height?: number
 }
 
-const SPEC = /^(?:(\d+(?:\.\d+)?)%\s+|(\d+|\?)x(\d+|\?)\s+)?(.+?\.(png|jpe?g|gif))(\d{1,3}%?)?$/i
+const SPEC = /^(?:(\d+(?:\.\d+)?)%\s+|(\d+|\?)x(\d+|\?)\s+)?(.+?\.(png|jpe?g|gif|svg))(\d{1,3}%?)?$/i
 
 export function parseAssetSpecs(name: string): AssetSpec[] {
   const out: AssetSpec[] = []
@@ -22,7 +23,7 @@ export function parseAssetSpecs(name: string): AssetSpec[] {
     const m = SPEC.exec(part.trim())
     if (!m) continue
     const ext = m[5]!.toLowerCase()
-    const format: ExportFormat = ext === 'png' ? 'png' : ext === 'gif' ? 'gif' : 'jpeg'
+    const format: AssetSpec['format'] = ext === 'png' ? 'png' : ext === 'gif' ? 'gif' : ext === 'svg' ? 'svg' : 'jpeg'
     let quality = 90
     if (m[6] && format === 'jpeg') {
       const q = parseInt(m[6], 10)
@@ -51,6 +52,19 @@ async function writeAll(doc: DocumentSession, dir: FileSystemDirectoryHandle): P
   let skipped = 0
   for (const { node, specs } of found) {
     for (const spec of specs) {
+      if (spec.format === 'svg') {
+        const svg = layersSvg([node], doc.snapshot.width, doc.snapshot.height, svgBounds(node))
+        if (!svg) {
+          skipped += 1
+          continue
+        }
+        const handle = await dir.getFileHandle(spec.file, { create: true })
+        const writable = await handle.createWritable()
+        await writable.write(svg)
+        await writable.close()
+        written += 1
+        continue
+      }
       const size = spec.width || spec.height ? { ...(spec.width ? { width: spec.width } : {}), ...(spec.height ? { height: spec.height } : {}) } : spec.scale ? { scale: spec.scale } : {}
       const asset = await doc.exportAsset(spec.format, spec.quality, { layer: node.id, trim: true, convert_srgb: true, embed_profile: false, ...size })
       if (asset.empty) {
