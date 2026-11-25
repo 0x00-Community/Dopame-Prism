@@ -77,6 +77,7 @@ function cycle(box: HTMLElement, back: boolean): void {
   const at = fields.indexOf(document.activeElement as HTMLElement)
   const next = at < 0 ? (back ? fields.length - 1 : 0) : (at + (back ? -1 : 1) + fields.length) % fields.length
   const el = fields[next]!
+  if (el === document.activeElement) el.blur()
   el.focus()
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.select()
 }
