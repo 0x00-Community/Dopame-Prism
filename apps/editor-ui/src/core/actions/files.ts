@@ -1,3 +1,4 @@
+import { jpegPdf, tiffIcc } from '../pdf.ts'
 import type { ProfilePolicy } from '../colorProfile.ts'
 import { askProfilePolicy } from './profiles.ts'
 import { downloadAsset, releaseAsset, uploadFile } from '../assets.ts'
@@ -215,7 +216,8 @@ export function exportWithOptions(o: ExportOptions): Promise<void> {
   }) as Promise<void>
 }
 
-export function saveCopy(format: ExportFormat, quality: number, embedProfile: boolean): Promise<void> {
+export function saveCopy(format: ExportFormat | 'pdf', quality: number, embedProfile: boolean): Promise<void> {
+  if (format === 'pdf') return savePdfCopy(quality)
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
@@ -306,6 +308,31 @@ export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
       }
     }
     store.set({ status: `Exported ${written} layer${written === 1 ? '' : 's'} to ${dir.name}${skipped ? ` (${skipped} empty skipped)` : ''}` })
+  }) as Promise<void>
+}
+
+function savePdfCopy(quality: number): Promise<void> {
+  return guarded(async () => {
+    const doc = store.doc
+    if (!doc) return
+    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+    if (!picker) throw new Error('showSaveFilePicker is not available')
+    let handle: FileSystemFileHandle
+    try {
+      handle = await picker({ suggestedName: `${doc.snapshot.name} copy.pdf`, types: [{ description: 'Photoshop PDF', accept: { 'application/pdf': ['.pdf'] } }] })
+    } catch (error) {
+      if ((error as DOMException).name === 'AbortError') return
+      throw error
+    }
+    store.set({ status: `Encoding ${handle.name}…` })
+    const jpeg = await exportBytes(doc, 'jpeg', quality, { convert_srgb: true, embed_profile: false })
+    const probe = await exportBytes(doc, 'tiff', 100, { width: 1, height: 1, convert_srgb: true, embed_profile: true })
+    const icc = tiffIcc(probe)
+    const pdf = jpegPdf(jpeg, doc.snapshot.width, doc.snapshot.height, doc.snapshot.name, icc)
+    const writable = await handle.createWritable()
+    await writable.write(pdf as Uint8Array<ArrayBuffer>)
+    await writable.close()
+    store.set({ status: `Saved a copy as ${handle.name} (${mib(pdf.length)})` })
   }) as Promise<void>
 }
 
