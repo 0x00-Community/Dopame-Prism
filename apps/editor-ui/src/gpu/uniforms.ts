@@ -10,6 +10,7 @@ export function strokeCode(stroke: StrokeStyle): number {
   if (stroke.tool === 'eraser') return 2
   if (stroke.tool === 'clone') return 4
   const tone = { dodge: 5, burn: 6, saturate: 7, desaturate: 8, blur: 9, sharpen: 10 } as const
+  if (stroke.tool === 'sharpen' && stroke.protectDetail) return 11
   if (stroke.tool in tone) return tone[stroke.tool as keyof typeof tone]
   return stroke.lockAlpha ? 3 : 1
 }

@@ -78,9 +78,11 @@ fn focusStroke(dst: vec4<f32>, s: f32, tool: u32, b: vec4<f32>) -> vec4<f32> {
   if (s <= 0.0) { return dst; }
   let o = vec4<f32>(dst.rgb * dst.a, dst.a);
   var t = b;
-  if (tool == 10u) {
+  if (tool == 10u || tool == 11u) {
     let ta = clamp(2.0 * o.a - b.a, 0.0, 1.0);
-    t = vec4<f32>(clamp(2.0 * o.rgb - b.rgb, vec3<f32>(0.0), vec3<f32>(ta)), ta);
+    var hp = o.rgb - b.rgb;
+    if (tool == 11u) { hp = hp / (vec3<f32>(1.0) + 4.0 * abs(hp)); }
+    t = vec4<f32>(clamp(o.rgb + hp, vec3<f32>(0.0), vec3<f32>(ta)), ta);
   }
   let r = o + (t - o) * s;
   if (r.a <= 0.0) { return vec4<f32>(0.0); }

@@ -310,7 +310,7 @@ export interface AppState {
   readonly brush: BrushSettings
   readonly eraser: BrushSettings
   readonly tone: { readonly range: 'shadows' | 'midtones' | 'highlights'; readonly exposure: number; readonly sponge: 'saturate' | 'desaturate'; readonly spongeFlow: number }
-  readonly focus: { readonly blur: number; readonly sharpen: number; readonly smudge: number; readonly finger: boolean }
+  readonly focus: { readonly blur: number; readonly sharpen: number; readonly smudge: number; readonly finger: boolean; readonly protect: boolean }
   readonly bucket: BucketSettings
   readonly bgEraser: { readonly sampling: 'continuous' | 'once'; readonly limits: 'contiguous' | 'discontiguous'; readonly tolerance: number; readonly protect: boolean }
   readonly magicEraser: BucketSettings & { readonly antialias: boolean }
@@ -638,7 +638,7 @@ class Store {
     brush: { size: 30, hardness: 0.8, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25, ...NO_SCATTER },
     eraser: { size: 50, hardness: 0.5, opacity: 1, flow: 1, angle: 0, roundness: 1, spacing: 0.25, ...NO_SCATTER },
     tone: { range: 'midtones', exposure: 0.5, sponge: 'desaturate', spongeFlow: 0.5 },
-    focus: { blur: 0.5, sharpen: 0.5, smudge: 0.5, finger: false },
+    focus: { blur: 0.5, sharpen: 0.5, smudge: 0.5, finger: false, protect: true },
     bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, mode: 'normal', antialias: true },
     bgEraser: { sampling: 'continuous', limits: 'contiguous', tolerance: 128, protect: false },
     magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true, mode: 'normal' },

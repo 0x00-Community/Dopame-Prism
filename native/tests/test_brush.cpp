@@ -596,6 +596,35 @@ TEST(brush_paints_with_blend_modes_behind_and_clear) {
   CHECK_EQ(px(empty, 16, 16)[0], 128);
 }
 
+TEST(brush_sharpen_protect_detail_limits_edge_overshoot) {
+  auto stroke = [](bool protect) {
+    Raster r(64, 32);
+    std::vector<std::uint8_t> px(64 * 32 * 4);
+    for (int y = 0; y < 32; ++y) {
+      for (int x = 0; x < 64; ++x) {
+        std::uint8_t *q = px.data() + (y * 64 + x) * 4;
+        const std::uint8_t v = x < 32 ? 60 : 190;
+        q[0] = v;
+        q[1] = v;
+        q[2] = v;
+        q[3] = 255;
+      }
+    }
+    write_pixels(r, 0, 0, px.data(), 64, 32, 64 * 4, pool());
+    StrokeParams p = dab(32.0f, 16.0f, 30.0f, 1.0f);
+    p.focus = FocusTool::Sharpen;
+    p.protect_detail = protect;
+    apply_stroke(r, p, pool());
+    return r;
+  };
+  const Raster plain = stroke(false);
+  const Raster kept = stroke(true);
+  CHECK(px(plain, 31, 16)[0] < 50);
+  CHECK(px(kept, 31, 16)[0] > px(plain, 31, 16)[0] + 5);
+  CHECK(px(kept, 31, 16)[0] < 60);
+  CHECK_EQ(px(kept, 20, 16)[0], 60);
+}
+
 TEST(brush_noise_roughens_soft_edges_only) {
   auto soft = [](bool noise) {
     Raster r(64, 64);

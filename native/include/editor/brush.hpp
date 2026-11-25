@@ -84,6 +84,7 @@ struct StrokeParams {
   BlendMode blend = BlendMode::Normal;
   bool behind = false;
   bool clear = false;
+  bool protect_detail = false;
 };
 
 float brush_radius(float size);

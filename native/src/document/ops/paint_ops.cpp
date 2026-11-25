@@ -117,6 +117,7 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     p.mixer_load = static_cast<float>(get_unit(args, "load", 1.0, false));
   } else if (tool == "blur" || tool == "sharpen") {
     p.focus = tool == "blur" ? FocusTool::Blur : FocusTool::Sharpen;
+    p.protect_detail = p.focus == FocusTool::Sharpen && get_bool_or(args, "protect_detail", false);
   } else if (tool == "pattern") {
     p.clone = true;
   } else if (tool == "pencil") {

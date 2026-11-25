@@ -206,7 +206,7 @@ void focus_row(const Raster &source, int x, int y, int n, float *out) {
 }
 
 void blend_focus_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int n, float opacity, FocusTool tool,
-                     const float *blurred) {
+                     const float *blurred, bool protect) {
   for (int i = 0; i < n; ++i, px += 4) {
     float s = (1.0f - p[i]) * opacity;
     if (k) {
@@ -226,7 +226,11 @@ void blend_focus_row(std::uint8_t *px, const float *p, const std::uint8_t *k, in
     } else {
       t[3] = std::min(std::max(2.0f * o[3] - b[3], 0.0f), 1.0f);
       for (int c = 0; c < 3; ++c) {
-        t[c] = std::min(std::max(2.0f * o[c] - b[c], 0.0f), t[3]);
+        float hp = o[c] - b[c];
+        if (protect) {
+          hp = hp / (1.0f + 4.0f * std::fabs(hp));
+        }
+        t[c] = std::min(std::max(o[c] + hp, 0.0f), t[3]);
       }
     }
     float r[4];
@@ -447,7 +451,7 @@ void process_tile(StrokeJob &job, std::uint32_t tile_index) {
     } else if (params.focus != FocusTool::None) {
       thread_local std::vector<float> blurred(static_cast<std::size_t>(kTileSize) * 4);
       focus_row(*job.source, cover.x, y, cover.w, blurred.data());
-      blend_focus_row(px, row, k, cover.w, params.opacity, params.focus, blurred.data());
+      blend_focus_row(px, row, k, cover.w, params.opacity, params.focus, blurred.data(), params.protect_detail);
     } else if (job.source) {
       thread_local std::vector<std::uint8_t> src(static_cast<std::size_t>(kTileSize) * 4);
       clone_row(*job.source, params, cover.x, y, cover.w, src.data());
