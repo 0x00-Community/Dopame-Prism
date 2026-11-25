@@ -725,7 +725,7 @@ void op_layer_content_aware_scale(OpContext &c, const Json &op, const Json &args
     src.px.resize(static_cast<std::size_t>(box.w) * box.h * 4);
     const IRect local{box.x - frame.x, box.y - frame.y, box.w, box.h};
     read_pixels(full, local, src.px.data(), static_cast<std::size_t>(box.w) * 4, c.pool);
-    const RgbaImage out = seam_carve(src, tw, th);
+    const RgbaImage out = seam_carve(src, tw, th, &c.pool);
     std::vector<std::uint8_t> clear(src.px.size(), 0);
     write_pixels(full, local.x, local.y, clear.data(), box.w, box.h, static_cast<std::size_t>(box.w) * 4, c.pool);
     const IRect dst = intersect({tx - frame.x, ty - frame.y, tw, th}, {0, 0, full.width(), full.height()});

@@ -14,6 +14,7 @@
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/resize.hpp"
 #include "editor/operators/retouch.hpp"
+#include "editor/operators/seam_carve.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/operators/shape.hpp"
 #include "editor/operators/transform.hpp"
@@ -1199,6 +1200,27 @@ int filter_bench(Bench &b, int iterations) {
   return 0;
 }
 
+int seam_bench(Bench &b, int iterations) {
+  RgbaImage photo;
+  photo.w = 1920;
+  photo.h = 1080;
+  photo.px = photo_like(photo.w, photo.h);
+  const std::pair<const char *, int> cases[] = {{"seam_carve 1920x1080 -> 1336 wide (584 seams)", 1336},
+                                                {"seam_carve 1920x1080 -> 1820 wide (100 seams)", 1820},
+                                                {"seam_carve 1920x1080 -> 2020 wide (100 seams)", 2020}};
+  char name[160];
+  for (const auto &c : cases) {
+    const int width = c.second;
+    RgbaImage out;
+    for (ThreadPool *pool : {static_cast<ThreadPool *>(nullptr), &b.pool}) {
+      std::snprintf(name, sizeof(name), "%s, %s", c.first, pool ? "pool" : "1 thread");
+      time_op(name, iterations, [&] { out = seam_carve(photo, width, photo.h, pool); });
+    }
+    std::printf("digest %-44s %s\n", c.first, to_hex(sha256(out.px.data(), out.px.size())).substr(0, 16).c_str());
+  }
+  return 0;
+}
+
 int adjust_bench(Bench &b, int iterations, const std::string &loop, double seconds) {
   const int w = 4000;
   const int h = 3000;
@@ -1510,6 +1532,7 @@ int run(int argc, char **argv) {
   bool mask_only = false;
   bool styles_only = false;
   bool filter_only = false;
+  bool seam_only = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -1538,6 +1561,8 @@ int run(int argc, char **argv) {
       mask_only = true;
     } else if (a == "--filter") {
       filter_only = true;
+    } else if (a == "--seam") {
+      seam_only = true;
     } else if (a == "--styles") {
       styles_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
@@ -1545,7 +1570,7 @@ int run(int argc, char **argv) {
     } else {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-                   "[--selection] [--adjust] [--mask] [--filter] "
+                   "[--selection] [--adjust] [--mask] [--filter] [--seam] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
@@ -1576,6 +1601,10 @@ int run(int argc, char **argv) {
   if (styles_only || loop == "style-all") {
     std::printf("editor-bench styles: %d x %d, %u threads\n", size, size, b.pool.threads());
     return style_bench(b, size, iterations, loop, seconds);
+  }
+  if (seam_only) {
+    std::printf("editor-bench seam: 1920 x 1080 photo-like, %u threads\n", b.pool.threads());
+    return seam_bench(b, iterations);
   }
   if (filter_only) {
     std::printf("editor-bench filter: %u threads\n", b.pool.threads());
