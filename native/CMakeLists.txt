@@ -234,6 +234,7 @@ add_executable(editor_tests
   tests/document/test_vector_mask.cpp
   tests/document/test_uniform_reads.cpp
   tests/document/test_op_keys.cpp
+  tests/document/test_op_sweep.cpp
   tests/operators/test_filter_video.cpp
   tests/operators/test_filter_extra.cpp
   tests/operators/test_perspective_warp.cpp

@@ -82,6 +82,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/document/transaction.hpp`、`src/document/transaction.cpp` | document | 事务头解析、策略检查、多二进制拆分 |
 | `src/document/ops/registry.cpp` | document | op 注册表（名字 → `OpSpec`）、`supported_ops()`、`is_binary_op()`、`apply_operations` |
 | `src/document/ops/op_keys.cpp` | document | 每个 op 的 `args` 允许键表（`op_arg_keys`）与“尚未定型”清单 `incomplete_arg_ops()`（目前为空，`every_op_declares_its_argument_keys` 只允许它变短）；`apply_one` 先用 `expect_only` 查操作对象（`op` / `target_id` / `args`）再查 `args`，多出的键 → `INVALID_ARGUMENT`。`filter.apply` 与调整类 op 用各 kind 键的并集；凡收 `channel` 的 op 也收 `channel_id`。新增或改名一个参数时同步改这张表 |
+| `tests/document/test_op_sweep.cpp` | 测试 | 对注册表里每个 op 喂对抗参数：缺参数、错类型（对象）、-1、±1e9、7 万元素的数组、空串、`true`（经服务端提交，失败时 revision 不变、错误码不能是 `INTERNAL_ERROR`），再直接调 `apply_operations` 喂 NaN / ±∞，并把错误消息里列出的每个枚举值（如 `filter.apply` 的全部 `kind`）配上这些坏值各跑一遍；约 4,150 次调用、9 s，最慢一次不得超过 10 s |
 | `src/document/ops/op_context.{hpp,cpp}` | document | `OpContext`、`OpSpec`，共用辅助函数，图层锁与 `AlphaLock` / `with_alpha_lock`（§6.26） |
 | `src/document/ops/*_ops.cpp` | document | 按功能分的 78 种 op（`layer`、`layer_tree`、`layer_merge`、`paint`、`geometry`、`selection`、`mask`、`text`、`shape`、`channel`、`path`），每个文件一个 `add_*_ops(table)`；函数签名就是 `OpFn` 的直接登记函数指针 |
 | `include/editor/document/kernel.hpp`、`src/document/kernel.cpp` | document | 文档表、ID 分配、建 / 开 / 复制 / 关文档 |
