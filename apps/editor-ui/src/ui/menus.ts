@@ -1,3 +1,4 @@
+import { deleteEmptyLayers, flattenAllLayerEffects, flattenAllMasks } from '../core/actions/cleanup.ts'
 import { PROOF_LABELS, type ProofSetup } from '../core/colorProfile.ts'
 import { ANTIALIAS_MODES, antialiasOf, antialiasPatch } from '../tools/text.ts'
 import { comboMatches, needsModifier, parseKeys } from './shortcuts.ts'
@@ -157,6 +158,9 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
           items: [
             { label: 'Image Processor…', run: () => store.set({ dialog: 'imageProcessor' }) },
             { label: 'Load Files into Stack…', run: () => store.set({ dialog: 'loadStack' }) },
+            { label: 'Delete All Empty Layers', run: () => void deleteEmptyLayers(), disabled: !hasDoc },
+            { label: 'Flatten All Layer Effects', run: () => void flattenAllLayerEffects(), disabled: !hasDoc },
+            { label: 'Flatten All Masks', run: () => void flattenAllMasks(), disabled: !hasDoc },
             { label: 'Layer Comps to Files…', run: () => store.set({ dialog: 'compsToFiles' }), disabled: (store.doc?.snapshot.comps?.length ?? 0) === 0 },
             { label: 'Statistics…', run: () => store.set({ dialog: 'statistics' }), disabled: (store.doc?.selectedTop.length ?? 0) < 2 },
           ],
