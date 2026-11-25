@@ -375,6 +375,7 @@ levels       ib = in_black / 255, iw = in_white / 255, ob = out_black / 255, ow 
              t = clamp((c - ib) / (iw - ib), 0, 1)
              t = t > 0 ? pow(t, inv) : 0        （CPU 是 libm powf；t = 0 不调用 pow）
              c' = ob + (ow - ob) · t
+             有逐通道记录（非恒等）时先用该通道的 ib/iw/inv/ob/ow 算一遍，结果再进复合记录：c' = L(复合, L(通道, c))
 hue_saturation
              H = float(hue); S = float(saturation) / 100; L = float(lightness) / 100
              mx = max(max(r, g), b); mn = min(min(r, g), b)
@@ -390,7 +391,7 @@ hue_saturation
              f(n) = { kk = n + q; if (kk >= 12) kk = kk - 12; l - a · max(min(min(kk - 3, 9 - kk), 1), -1) }
              r' = f(0), g' = f(8), b' = f(4)
              c'' = L >= 0 ? c' · (1 - L) + L : c' · (1 + L)
-curves       c' = lut[v] / 255                  （v 是本通道 8 位值；unorm8 表）
+curves       c' = lut[lut_c[v]] / 255           （v 是本通道 8 位值；lut_c 是该通道曲线，没有时为恒等；unorm8 表）
 brightness_contrast
              B = float(brightness) / 255
              C = float(contrast)
@@ -843,7 +844,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 - `psd_read` 把记录字段以外的所有图层块的原始字节留在 `PsdLayer::kept`（调整、填充、效果的解释从这里按键查找；其余的回写见 §6.40），`psd_write` 写 `PsdOutLayer::blocks`（4 字节对齐）。解释都在 `psd_layers.cpp`（editor_document，因为要用 `AdjustParams` / `LayerStyle`）。
 - 描述符：ID 为 `u32 长度 + 字符串`，长度 0 表示 4 字符代码；名字是带 NUL 的 UTF-16 计数。JSON 表示：浮点 = `doub`，整数 = `long`，`{_enum,_value}`、`{_unit,_value}`、带 `_class` 的对象、数组 = `VlLs`、`{_raw,_hex}` = `tdta` / `alis`。写时 4 字符的键都按代码写。
-- 格式要点（与 psd-tools 1.11 的解析对过）：levl 版本 2、29 条记录（每条输入下限 / 上限、输出下限 / 上限、伽马 ×100）；curv `B is_map · u16 版本 1 · u32 通道位图`，点是（输出, 输入）；hue2 版本 2；blnc 三组 int16 加保持明度；phfl 版本 2 = 颜色空间 + 4 个 u16（版本 3 才是 XYZ，最初写反了，psd-tools 读出 None 后改正）；selc 第一条记录保留；mixr 每个输出通道 5 个 int16（R G B 黑 常数）。
+- 格式要点（与 psd-tools 1.11 的解析对过）：levl 版本 2、29 条记录（每条输入下限 / 上限、输出下限 / 上限、伽马 ×100；第 1 条是 RGB，第 2–4 条是红 / 绿 / 蓝）；curv `B is_map · u16 版本 1 · u32 通道位图`（位 0 复合、1–3 红绿蓝，曲线按位顺序排列），点是（输出, 输入）；hue2 版本 2（着色开关、着色三元组、主三元组、六段 × 四个界 + 三个值）；blnc 三组 int16 加保持明度；phfl 版本 2 = 颜色空间 + 4 个 u16（版本 3 才是 XYZ，最初写反了，psd-tools 读出 None 后改正）；selc 第一条记录保留；mixr 每个输出通道 5 个 int16（R G B 黑 常数）。
 - 效果：`present` 写成与 `enab` 相同（psd-tools 只认 present 为真的效果）；外发光的扩展写在 `Ckmt`（psd-tools 的 `spread` 属性读的是 `ShdN`，所以校验用 `choke`）。
 - 叠加：`overlay_rasters` 每个瓦片一次生成渐变叠加和颜色叠加两个光栅（alpha = 内容 alpha × 蒙版 × 色标不透明度）；`kEffectsOverlay` 在内容之后、`kEffectsAbove` 之前；内容本身不再用重新着色的副本。
 
@@ -1039,7 +1040,7 @@ oil_paint:      高斯(清洁度) ──▶ R,G,B,L,L² 的 box mean（一次）
 | 16 → 8 | `op_image_mode` / `round_raster` | 只处理 lo ≠ hi 的瓦片，hi = (v + 128) / 257，丢掉低字节平面 |
 | 每个操作之后 | `registry.cpp` → `reconcile_low` | 高字节瓦片变了而低字节瓦片没变 → 这个操作在该瓦片上只有 8 位精度，`lo := hi`（指针共享）；新建图层、尺寸不符的平面整张重建；画布外部分同理 |
 | 与像素值无关的几何 | `low_twin_op` / `run_low_twin` | `layer.translate`、`canvas.resize`、`canvas.crop`、`image.rotate`（非任意角度）先在“影子状态”（图层栅格换成低字节平面）上再跑一遍，结果装回 `low`，所以移动、画布大小、裁剪、旋转 90° / 翻转保持 16 位精度；依赖像素内容决定几何的（修整、显示全部）和重采样类操作不在其列，走上一条规则 |
-| 16 位调整 | `apply_adjustment_deep`（`adjust.cpp`） | 输入取 (hi · 256 + lo) / 65535 的浮点；曲线在 256 项表间线性插值，色阶 / 亮度对比度 / 曝光 / 反相 / 去色 / 色相饱和度直接用浮点公式，色调分离、阈值和其余逐像素类型取最近的 8 位输入；结果按选区覆盖率混合后量化到 16 位写回两张平面 |
+| 16 位调整 | `apply_adjustment_deep`（`adjust.cpp`） | 输入取 (hi · 256 + lo) / 65535 的浮点；曲线在 256 项表间线性插值（有通道曲线时先插通道表，得到的浮点再插复合表），逐通道色阶两次浮点公式，色相饱和度的色彩范围 / 着色、黑白色调同 8 位公式，色阶 / 亮度对比度 / 曝光 / 反相 / 去色 / 色相饱和度直接用浮点公式，色调分离、阈值和其余逐像素类型取最近的 8 位输入；结果按选区覆盖率混合后量化到 16 位写回两张平面 |
 | 空瓦片约定 | `write_plane`（`raster_ops.cpp`） | 低字节平面里“空瓦片”表示“与高字节相同”，所以写低字节时不能用会把全 0 瓦片丢掉的 `write_pixels`；恢复时缺失的低字节瓦片按 lo = hi 补 |
 | 持久化 | `document.cpp` / `recovery.cpp` | 日志键 `<id>~lo`、`<id>~loout`，快照与步骤记录带 `bit_depth`；恢复重建两张平面 |
 | 16 位合成 | `composite.cpp`（`composite_region_deep`）、`layer_tree.cpp composite_program`、`AdjustMap::apply_deep` | 合成器本来就在浮点里累积，所以没有第二个合成器：`CompositeLayer::low` 存在时按 (hi·256+lo)/65535 读图层（低字节瓦片为空时读高字节，等于 lo = hi），调整图层用浮点输入的目标函数，输出量化到 16 位（每像素 8 字节：RGBA 高字节 + RGBA 低字节）。用于 16 位 PNG 导出、PSD 合成图（16 位“垫白”）、合并 / 盖印（`flatten` 同时写两张平面）。屏幕显示仍走 8 位路径 |
@@ -1081,6 +1082,20 @@ oil_paint:      高斯(清洁度) ──▶ R,G,B,L,L² 的 box mean（一次）
 - **溶解**：噪声用画笔噪声的哈希（`coord_hash`，`brush_internal.hpp` 的 `noised` 也改用它），取低 16 位加 ½ 再除以 65536，像素在 `noise(x, y) < as` 时以 Normal、覆盖率 1 画上，否则不画。坐标是文档坐标（合成输出像素；画笔 / 渐变 / 油漆桶是图层栅格坐标），与瓦片划分、8 / 16 位无关。油漆桶在溶解模式下不再共享整块瓦片的结果、也不走 `OverMemo` 的上一像素缓存。顺带修了油漆桶：不透明颜色 + 非 Normal 模式时，部分填充的瓦片原来直接拷贝颜色（`select_row`），现在也走混合。
 - **PSD**：图层记录的模式键补全 27 个（`psd_document.cpp` `kBlendKeys`），图层效果描述符的 `BlnM` 枚举同样补全（`psd_layers.cpp` `kBlendEnums`）；键值与 PhotoCraft `effects_map.rs` / psd-tools 的表一致。
 - **测试**：`every_blend_mode_matches_the_w3c_reference_at_8_and_16_bits`（26 种模式 × 216 组背景 / 源 / alpha × 不透明度 1 与 0.7，8 位与 16 位，对照测试里独立写的 double 参考，差 ≤ 1）、`special_eight_fill_pulls_the_source_toward_neutral_instead_of_coverage`（八种 × Fill 50 % × 不透明度 1 / 0.6，8 / 16 位；并验证 Fill 50 % 与不透明度 50 % 不同、透明处 Fill 仍是覆盖率；Multiply 与柔光的 Fill 仍等于覆盖率）、`dissolve_is_a_deterministic_function_of_document_coordinates`（逐像素等于噪声判定，分块合成逐字节相同，16 位的高字节与 8 位相同）、`psd_round_trips_every_blend_mode_key`（27 个键写出、读回模式名一致、无降级报告）。
+
+### 6.69 逐通道曲线 / 色阶、色相饱和度的色彩范围与着色、黑白色调（`adjust.cpp`、`adjust_args.cpp`、`psd_layers.cpp`）
+
+| 部分 | 做法 |
+|---|---|
+| 参数 | `AdjustParams` 加 `curves[3]`（`ChannelCurve{on, lut, points}`）、`channel_levels[3]`（`LevelsRecord`）、`colorize`、`ranges[6]`（`HueRange{hue, saturation, lightness, bounds[4]}`，缺省 = Photoshop 的六段范围）、`tint` + `tint_color`。线格式见 protocol §5.7；快照只列非恒等的通道记录、非缺省的范围、开着的色调 |
+| 8 位查表 | 曲线、色阶的 `build_lut` 建三张平面（每通道一张，`channel_step = 256²`），`lut_row` 按通道取表；其余 LUT 类型 `channel_step = 0`，与原来逐字节相同。调整图层的 `AdjustMap` 表也是 3 × 256 |
+| 色彩范围 | `hue_range_consts` 把四个整数界（0..359）换成 `a, B, C, D`（相对 `a` 取模 360），`range_weight` 是梯形；`hue_sat_full`：没有范围编辑时直接调用原来的 `hue_saturation`（结果逐位不变）；有时按原像素色相累加 `dh / dS / dL`，`h' = h + H + dh` 用 `floor` 回绕，饱和度 `clamp(S + dS, −1, 1)`，主明度后再把各通道往最大（dL > 0）或最小通道移 `min(|dL|, 1)`。WGSL `hueSatRanges` 同序，六段范围每段 7 个 float 走 LUT 缓冲区 |
+| 着色 | `rgb_of(hue mod 360, min(|sat|/100, 1), lighten(l, L))`，范围忽略 |
+| 黑白色调 | 灰度 `g` 之后 `tint_grey`：SetLum（0.3/0.59/0.11）+ ClipColor，再钳制；WGSL `bwTint` 同序，色调颜色（/255）走 LUT 缓冲区 |
+| 灰度目标 | 蒙版、Alpha 通道上的 `adjust.apply` 用 `composite_channel_only`（去掉通道曲线 / 色阶记录）再按 §6.13 的灰度路径求值 |
+| PSD | `levl` 的第 2–4 条记录读写为红 / 绿 / 蓝记录；`curv` 版本 1 按通道位图依次读写复合 + R/G/B 曲线（`Crv ` 附加段写同样的曲线与通道号；版本 4 头仍只读第一条）；`hue2` 读写着色开关、着色三元组（着色时代替主三元组）、六段范围的四个界与三个值；`blwh` 读写 `useTint` / `tintColor`。这些不再记降级 |
+
+测试：`test_adjust_channels.cpp`（已知值：逐通道曲线 / 色阶先通道后复合、范围在边界处的权重与六段权重和为 1、范围的色相 / 饱和度 / 明度、着色、色调；8 位查表与逐像素公式、`AdjustMap` 逐位相同；16 位低字节平面结果与 8 位结果差 ≤ 1，另检查曲线插值与逐通道 γ 的 16 位精确值）；`test_adjust_matrix.cpp`（一个参数化测试：5 种调整 × 图层 / 调整图层 / 蒙版 / Alpha 通道 × 8 / 16 位 = 40 个组合，与逐像素公式（灰度目标用复合通道）最大差 ≤ 1）；`test_psd_layers.cpp` 的往返用例加了逐通道色阶 / 曲线、色彩范围、着色与色调，往返后快照 JSON 与合成逐字节相同。
 
 ### 6.41 其它算子说明
 

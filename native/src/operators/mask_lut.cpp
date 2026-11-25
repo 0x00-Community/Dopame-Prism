@@ -30,7 +30,8 @@ MaskLut fill_mask_lut(const Rgba8 &color) {
   return lut;
 }
 
-MaskLut adjust_mask_lut(const AdjustParams &params, ThreadPool &pool) {
+MaskLut adjust_mask_lut(const AdjustParams &input, ThreadPool &pool) {
+  const AdjustParams params = composite_channel_only(input);
   MaskLut lut(256 * 256);
   float target[256];
   for (int n = 0; n < 256; ++n) {

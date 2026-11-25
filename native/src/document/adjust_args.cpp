@@ -31,6 +31,78 @@ constexpr const char *kBwKeys[6] = {"reds", "yellows", "greens", "cyans", "blues
 constexpr const char *kFromKeys[3] = {"from_r", "from_g", "from_b"};
 constexpr const char *kToKeys[3] = {"to_r", "to_g", "to_b"};
 constexpr const char *kPhotoKeys[3] = {"filter_r", "filter_g", "filter_b"};
+constexpr const char *kChannels[3] = {"red", "green", "blue"};
+constexpr const char *kRangeEnds[4] = {"from", "start", "end", "to"};
+constexpr const char *kTintKeys[3] = {"tint_r", "tint_g", "tint_b"};
+
+std::string key_of(const char *prefix, const char *name) { return std::string(prefix) + "_" + name; }
+
+std::array<std::uint8_t, 256> parse_lut(const Json &args, const std::string &key) {
+  const Json &lut = require_field(args, key.c_str());
+  if (!lut.is_array() || lut.size() != 256) {
+    fail(StatusCode::InvalidArgument, key + ": must be an array of 256 integers 0..255");
+  }
+  std::array<std::uint8_t, 256> out{};
+  for (std::size_t i = 0; i < 256; ++i) {
+    std::int64_t v = as_int(lut[i], key.c_str());
+    if (v < 0 || v > 255) {
+      fail(StatusCode::InvalidArgument, key + ": must be an array of 256 integers 0..255");
+    }
+    out[i] = static_cast<std::uint8_t>(v);
+  }
+  return out;
+}
+
+std::vector<std::array<int, 2>> parse_points(const Json &args, const std::string &key) {
+  std::vector<std::array<int, 2>> out;
+  if (!has_field(args, key.c_str())) {
+    return out;
+  }
+  const Json &points = args[key];
+  if (!points.is_array() || points.size() < 2 || points.size() > 16) {
+    fail(StatusCode::InvalidArgument, key + ": must be 2 to 16 [x, y] pairs");
+  }
+  for (const Json &pt : points) {
+    if (!pt.is_array() || pt.size() != 2) {
+      fail(StatusCode::InvalidArgument, key + ": must be 2 to 16 [x, y] pairs");
+    }
+    const std::int64_t x = as_int(pt[0], key.c_str());
+    const std::int64_t y = as_int(pt[1], key.c_str());
+    if (x < 0 || x > 255 || y < 0 || y > 255) {
+      fail(StatusCode::InvalidArgument, key + ": coordinates must be 0..255");
+    }
+    out.push_back({static_cast<int>(x), static_cast<int>(y)});
+  }
+  return out;
+}
+
+LevelsRecord parse_levels_record(const Json &args, const char *prefix) {
+  LevelsRecord l;
+  const auto key = [&](const char *name) { return prefix ? key_of(prefix, name) : std::string(name); };
+  l.in_black = adjust_int(args, key("in_black").c_str(), 0, 253, 0);
+  l.in_white = adjust_int(args, key("in_white").c_str(), 2, 255, 255);
+  if (l.in_white <= l.in_black + 1) {
+    fail(StatusCode::InvalidArgument, key("in_white") + ": must be greater than in_black + 1");
+  }
+  const double gamma = get_number_or(args, key("gamma").c_str(), 1.0);
+  if (gamma < 0.1 || gamma > 9.99) {
+    fail(StatusCode::InvalidArgument, key("gamma") + ": must be in [0.1, 9.99]");
+  }
+  l.gamma = static_cast<float>(gamma);
+  l.out_black = adjust_int(args, key("out_black").c_str(), 0, 255, 0);
+  l.out_white = adjust_int(args, key("out_white").c_str(), 0, 255, 255);
+  return l;
+}
+
+void put_levels_record(Json &out, const LevelsRecord &l, const char *prefix) {
+  const auto key = [&](const char *name) { return prefix ? key_of(prefix, name) : std::string(name); };
+  out[key("in_black")] = l.in_black;
+  out[key("in_white")] = l.in_white;
+  out[key("gamma")] = std::round(static_cast<double>(l.gamma) * 100.0) / 100.0;
+  out[key("out_black")] = l.out_black;
+  out[key("out_white")] = l.out_white;
+}
+
 constexpr const char *kMixerKeys[12] = {"red_r",   "red_g",   "red_b",  "red_c",  "green_r", "green_g",
                                         "green_b", "green_c", "blue_r", "blue_g", "blue_b",  "blue_c"};
 
@@ -45,49 +117,42 @@ AdjustParams parse_adjust(const Json &args) {
   if (p.kind == AdjustKind::Threshold) {
     p.level = static_cast<int>(get_int_in(args, "level", 1, 255));
   } else if (p.kind == AdjustKind::Levels) {
-    p.in_black = adjust_int(args, "in_black", 0, 253, 0);
-    p.in_white = adjust_int(args, "in_white", 2, 255, 255);
-    if (p.in_white <= p.in_black + 1) {
-      fail(StatusCode::InvalidArgument, "in_white: must be greater than in_black + 1");
+    const LevelsRecord master = parse_levels_record(args, nullptr);
+    p.in_black = master.in_black;
+    p.in_white = master.in_white;
+    p.gamma = master.gamma;
+    p.out_black = master.out_black;
+    p.out_white = master.out_white;
+    for (std::size_t c = 0; c < 3; ++c) {
+      p.channel_levels[c] = parse_levels_record(args, kChannels[c]);
     }
-    double gamma = get_number_or(args, "gamma", 1.0);
-    if (gamma < 0.1 || gamma > 9.99) {
-      fail(StatusCode::InvalidArgument, "gamma: must be in [0.1, 9.99]");
-    }
-    p.gamma = static_cast<float>(gamma);
-    p.out_black = adjust_int(args, "out_black", 0, 255, 0);
-    p.out_white = adjust_int(args, "out_white", 0, 255, 255);
   } else if (p.kind == AdjustKind::HueSaturation) {
-    p.hue = adjust_int(args, "hue", -180, 180, 0);
-    p.saturation = adjust_int(args, "saturation", -100, 100, 0);
+    p.colorize = adjust_int(args, "colorize", 0, 1, 0) == 1;
+    p.hue = p.colorize ? adjust_int(args, "hue", 0, 360, 0) : adjust_int(args, "hue", -180, 180, 0);
+    p.saturation = p.colorize ? adjust_int(args, "saturation", 0, 100, 25) : adjust_int(args, "saturation", -100, 100, 0);
     p.lightness = adjust_int(args, "lightness", -100, 100, 0);
+    for (std::size_t i = 0; i < 6; ++i) {
+      HueRange &r = p.ranges[i];
+      const char *name = kBwKeys[i];
+      r.hue = adjust_int(args, key_of(name, "hue").c_str(), -180, 180, 0);
+      r.saturation = adjust_int(args, key_of(name, "saturation").c_str(), -100, 100, 0);
+      r.lightness = adjust_int(args, key_of(name, "lightness").c_str(), -100, 100, 0);
+      for (std::size_t k = 0; k < 4; ++k) {
+        r.bounds[k] = adjust_int(args, key_of(name, kRangeEnds[k]).c_str(), 0, 359, r.bounds[k]);
+      }
+    }
   } else if (p.kind == AdjustKind::Curves) {
-    const Json &lut = require_field(args, "lut");
-    if (!lut.is_array() || lut.size() != 256) {
-      fail(StatusCode::InvalidArgument, "lut: must be an array of 256 integers 0..255");
-    }
-    for (std::size_t i = 0; i < 256; ++i) {
-      std::int64_t v = as_int(lut[i], "lut");
-      if (v < 0 || v > 255) {
-        fail(StatusCode::InvalidArgument, "lut: must be an array of 256 integers 0..255");
-      }
-      p.lut[i] = static_cast<std::uint8_t>(v);
-    }
-    if (has_field(args, "points")) {
-      const Json &points = args["points"];
-      if (!points.is_array() || points.size() < 2 || points.size() > 16) {
-        fail(StatusCode::InvalidArgument, "points: must be 2 to 16 [x, y] pairs");
-      }
-      for (const Json &pt : points) {
-        if (!pt.is_array() || pt.size() != 2) {
-          fail(StatusCode::InvalidArgument, "points: must be 2 to 16 [x, y] pairs");
-        }
-        const std::int64_t x = as_int(pt[0], "points");
-        const std::int64_t y = as_int(pt[1], "points");
-        if (x < 0 || x > 255 || y < 0 || y > 255) {
-          fail(StatusCode::InvalidArgument, "points: coordinates must be 0..255");
-        }
-        p.points.push_back({static_cast<int>(x), static_cast<int>(y)});
+    p.lut = parse_lut(args, "lut");
+    p.points = parse_points(args, "points");
+    for (std::size_t c = 0; c < 3; ++c) {
+      const std::string lut = key_of("lut", kChannels[c]);
+      const std::string points = key_of("points", kChannels[c]);
+      if (has_field(args, lut.c_str())) {
+        p.curves[c].on = true;
+        p.curves[c].lut = parse_lut(args, lut);
+        p.curves[c].points = parse_points(args, points);
+      } else if (has_field(args, points.c_str())) {
+        fail(StatusCode::InvalidArgument, points + ": needs " + lut);
       }
     }
   } else if (p.kind == AdjustKind::BrightnessContrast) {
@@ -110,6 +175,10 @@ AdjustParams parse_adjust(const Json &args) {
   } else if (p.kind == AdjustKind::BlackWhite) {
     for (std::size_t i = 0; i < 6; ++i) {
       p.bw[i] = adjust_int(args, kBwKeys[i], -200, 300, p.bw[i]);
+    }
+    p.tint = adjust_int(args, "tint", 0, 1, 0) == 1;
+    for (std::size_t i = 0; i < 3; ++i) {
+      p.tint_color[i] = adjust_int(args, kTintKeys[i], 0, 255, p.tint_color[i]);
     }
   } else if (p.kind == AdjustKind::GradientMap) {
     for (std::size_t i = 0; i < 3; ++i) {
@@ -154,21 +223,50 @@ Json adjust_json(const AdjustParams &p) {
     out["level"] = p.level;
     break;
   case AdjustKind::Levels:
-    out["in_black"] = p.in_black;
-    out["in_white"] = p.in_white;
-    out["gamma"] = std::round(static_cast<double>(p.gamma) * 100.0) / 100.0;
-    out["out_black"] = p.out_black;
-    out["out_white"] = p.out_white;
+    put_levels_record(out, LevelsRecord{p.in_black, p.in_white, p.gamma, p.out_black, p.out_white}, nullptr);
+    for (std::size_t c = 0; c < 3; ++c) {
+      if (!p.channel_levels[c].identity()) {
+        put_levels_record(out, p.channel_levels[c], kChannels[c]);
+      }
+    }
     break;
-  case AdjustKind::HueSaturation:
+  case AdjustKind::HueSaturation: {
     out["hue"] = p.hue;
     out["saturation"] = p.saturation;
     out["lightness"] = p.lightness;
+    if (p.colorize) {
+      out["colorize"] = 1;
+    }
+    const auto defaults = default_hue_ranges();
+    for (std::size_t i = 0; i < 6; ++i) {
+      const HueRange &r = p.ranges[i];
+      if (r.neutral() && r.bounds == defaults[i].bounds) {
+        continue;
+      }
+      const char *name = kBwKeys[i];
+      out[key_of(name, "hue")] = r.hue;
+      out[key_of(name, "saturation")] = r.saturation;
+      out[key_of(name, "lightness")] = r.lightness;
+      for (std::size_t k = 0; k < 4; ++k) {
+        out[key_of(name, kRangeEnds[k])] = r.bounds[k];
+      }
+    }
     break;
+  }
   case AdjustKind::Curves:
     out["lut"] = Json(std::vector<int>(p.lut.begin(), p.lut.end()));
     if (!p.points.empty()) {
       out["points"] = Json(p.points);
+    }
+    for (std::size_t c = 0; c < 3; ++c) {
+      const ChannelCurve &curve = p.curves[c];
+      if (!curve.on) {
+        continue;
+      }
+      out[key_of("lut", kChannels[c])] = Json(std::vector<int>(curve.lut.begin(), curve.lut.end()));
+      if (!curve.points.empty()) {
+        out[key_of("points", kChannels[c])] = Json(curve.points);
+      }
     }
     break;
   case AdjustKind::BrightnessContrast:
@@ -196,6 +294,12 @@ Json adjust_json(const AdjustParams &p) {
   case AdjustKind::BlackWhite:
     for (std::size_t i = 0; i < 6; ++i) {
       out[kBwKeys[i]] = p.bw[i];
+    }
+    if (p.tint) {
+      out["tint"] = 1;
+      for (std::size_t i = 0; i < 3; ++i) {
+        out[kTintKeys[i]] = p.tint_color[i];
+      }
     }
     break;
   case AdjustKind::GradientMap:

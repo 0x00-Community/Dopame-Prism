@@ -28,12 +28,36 @@ constexpr std::size_t kLutRow = 256;
 
 constexpr std::size_t kLutPlane = kLutRow * 256;
 
-struct Consts {
+struct LevelsK {
   float ib = 0.0f;
   float iw = 1.0f;
   float ob = 0.0f;
   float ow = 1.0f;
   float inv_gamma = 1.0f;
+};
+
+LevelsK levels_k(int in_black, int in_white, float gamma, int out_black, int out_white) {
+  LevelsK l;
+  l.ib = unorm8(static_cast<std::uint8_t>(in_black));
+  l.iw = unorm8(static_cast<std::uint8_t>(in_white));
+  l.ob = unorm8(static_cast<std::uint8_t>(out_black));
+  l.ow = unorm8(static_cast<std::uint8_t>(out_white));
+  l.inv_gamma = 1.0f / gamma;
+  return l;
+}
+
+struct Consts {
+  LevelsK master;
+  LevelsK channel_levels[3];
+  bool levels_on[3] = {false, false, false};
+  const std::uint8_t *curves[3] = {nullptr, nullptr, nullptr};
+  bool colorize = false;
+  float colorize_hue = 0.0f;
+  float colorize_sat = 0.0f;
+  bool ranges_on = false;
+  float ranges[6][7] = {};
+  bool tint = false;
+  float tint_rgb[3] = {};
   float hue = 0.0f;
   float sat = 0.0f;
   float light = 0.0f;
@@ -62,13 +86,60 @@ struct Consts {
   float fuzziness = 40.0f;
 };
 
+int wrap360(int v) {
+  const int m = v % 360;
+  return m < 0 ? m + 360 : m;
+}
+
+void hue_range_consts(const std::array<int, 4> &b, float *out) {
+  const int a = wrap360(b[0]);
+  const float lo = static_cast<float>(wrap360(b[1] - a));
+  const float mid = std::max(static_cast<float>(wrap360(b[2] - a)), lo);
+  out[0] = static_cast<float>(a);
+  out[1] = lo;
+  out[2] = mid;
+  out[3] = std::max(static_cast<float>(wrap360(b[3] - a)), mid);
+}
+
+inline float range_weight(const float *r, float h) {
+  float t = h - r[0];
+  t = t < 0.0f ? t + 360.0f : t;
+  if (t <= r[1]) {
+    return r[1] <= 0.0f ? 1.0f : t / r[1];
+  }
+  if (t <= r[2]) {
+    return 1.0f;
+  }
+  if (t <= r[3]) {
+    return r[3] <= r[2] ? 1.0f : (r[3] - t) / (r[3] - r[2]);
+  }
+  return 0.0f;
+}
+
 Consts consts_of(const AdjustParams &p) {
   Consts c;
-  c.ib = unorm8(static_cast<std::uint8_t>(p.in_black));
-  c.iw = unorm8(static_cast<std::uint8_t>(p.in_white));
-  c.ob = unorm8(static_cast<std::uint8_t>(p.out_black));
-  c.ow = unorm8(static_cast<std::uint8_t>(p.out_white));
-  c.inv_gamma = 1.0f / p.gamma;
+  c.master = levels_k(p.in_black, p.in_white, p.gamma, p.out_black, p.out_white);
+  for (std::size_t ch = 0; ch < 3; ++ch) {
+    const LevelsRecord &l = p.channel_levels[ch];
+    c.levels_on[ch] = !l.identity();
+    c.channel_levels[ch] = levels_k(l.in_black, l.in_white, l.gamma, l.out_black, l.out_white);
+    c.curves[ch] = p.curves[ch].on ? p.curves[ch].lut.data() : nullptr;
+  }
+  c.colorize = p.colorize;
+  c.colorize_hue = static_cast<float>(wrap360(p.hue));
+  c.colorize_sat = std::min(1.0f, static_cast<float>(std::abs(p.saturation)) / 100.0f);
+  for (std::size_t i = 0; i < 6; ++i) {
+    const HueRange &r = p.ranges[i];
+    hue_range_consts(r.bounds, c.ranges[i]);
+    c.ranges[i][4] = static_cast<float>(r.hue);
+    c.ranges[i][5] = static_cast<float>(r.saturation) / 100.0f;
+    c.ranges[i][6] = static_cast<float>(r.lightness) / 100.0f;
+    c.ranges_on = c.ranges_on || !r.neutral();
+  }
+  c.tint = p.tint;
+  for (std::size_t i = 0; i < 3; ++i) {
+    c.tint_rgb[i] = unorm8(static_cast<std::uint8_t>(p.tint_color[i]));
+  }
   c.hue = static_cast<float>(p.hue);
   c.sat = static_cast<float>(p.saturation) / 100.0f;
   c.light = static_cast<float>(p.lightness) / 100.0f;
@@ -127,10 +198,29 @@ inline float fmax2(float a, float b) { return a < b ? b : a; }
 
 inline float store_value(float c, float t, float k) { return c + (t - c) * k; }
 
-inline float levels_channel(const Consts &k, float c) {
+inline float levels_value(const LevelsK &k, float c) {
   float t = clamp01((c - k.ib) / (k.iw - k.ib));
   t = t > 0.0f ? std::pow(t, k.inv_gamma) : 0.0f;
   return k.ob + (k.ow - k.ob) * t;
+}
+
+inline float levels_channel(const Consts &k, int ch, float c) {
+  return levels_value(k.master, k.levels_on[ch] ? levels_value(k.channel_levels[ch], c) : c);
+}
+
+inline float lut_lerp(const std::uint8_t *lut, float v) {
+  const float at = std::clamp(v, 0.0f, 1.0f) * 255.0f;
+  const int i0 = std::min(254, static_cast<int>(at));
+  const float f = at - static_cast<float>(i0);
+  return unorm8(lut[i0]) + (unorm8(lut[i0 + 1]) - unorm8(lut[i0])) * f;
+}
+
+inline float curves_channel(const Consts &k, int ch, std::uint8_t v) {
+  return unorm8(k.lut[k.curves[ch] ? k.curves[ch][v] : v]);
+}
+
+inline float curves_deep(const Consts &k, int ch, float v) {
+  return lut_lerp(k.lut, k.curves[ch] ? lut_lerp(k.curves[ch], v) : v);
 }
 
 inline float desaturate_l(float r, float g, float b) {
@@ -176,6 +266,55 @@ inline float lighten(float c, float lightness) {
   out_r = lighten(hsl_channel(0.0f, q, l, a), k.light);
   out_g = lighten(hsl_channel(8.0f, q, l, a), k.light);
   out_b = lighten(hsl_channel(4.0f, q, l, a), k.light);
+}
+
+[[gnu::always_inline]] inline void hsl_of(float r, float g, float b, float &h, float &s, float &l);
+[[gnu::always_inline]] inline void rgb_of(float h, float s, float l, float &r, float &g, float &b);
+
+[[gnu::always_inline]] inline void hue_sat_full(const Consts &k, float r, float g, float b, float &out_r, float &out_g,
+                                                float &out_b) {
+  if (k.colorize) {
+    float h;
+    float s;
+    float l;
+    hsl_of(r, g, b, h, s, l);
+    rgb_of(k.colorize_hue, k.colorize_sat, lighten(l, k.light), out_r, out_g, out_b);
+    return;
+  }
+  if (!k.ranges_on) {
+    hue_saturation(k, r, g, b, out_r, out_g, out_b);
+    return;
+  }
+  float h;
+  float s;
+  float l;
+  hsl_of(r, g, b, h, s, l);
+  float dh = 0.0f;
+  float ds = 0.0f;
+  float dl = 0.0f;
+  for (int i = 0; i < 6; ++i) {
+    const float w = range_weight(k.ranges[i], h);
+    dh += w * k.ranges[i][4];
+    ds += w * k.ranges[i][5];
+    dl += w * k.ranges[i][6];
+  }
+  float h2 = h + k.hue + dh;
+  h2 = h2 - 360.0f * std::floor(h2 / 360.0f);
+  const float s2 = clamp01(s * (1.0f + std::clamp(k.sat + ds, -1.0f, 1.0f)));
+  const float a = s2 * fmin2(l, 1.0f - l);
+  const float q = h2 / 30.0f;
+  float c[3] = {lighten(hsl_channel(0.0f, q, l, a), k.light), lighten(hsl_channel(8.0f, q, l, a), k.light),
+                lighten(hsl_channel(4.0f, q, l, a), k.light)};
+  const float m = std::min(std::fabs(dl), 1.0f);
+  if (m > 0.0f) {
+    const float target = dl > 0.0f ? fmax2(fmax2(c[0], c[1]), c[2]) : fmin2(fmin2(c[0], c[1]), c[2]);
+    for (float &v : c) {
+      v = v + (target - v) * m;
+    }
+  }
+  out_r = c[0];
+  out_g = c[1];
+  out_b = c[2];
 }
 
 [[gnu::always_inline]] inline void hsl_of(float r, float g, float b, float &h, float &s, float &l) {
@@ -250,6 +389,29 @@ inline float black_white(const Consts &k, float r, float g, float b) {
   return clamp01(mn + (mid - mn) * ws + (mx - mid) * wp);
 }
 
+inline float tint_lum(const float *c) { return 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]; }
+
+inline void tint_grey(const Consts &k, float grey, float &out_r, float &out_g, float &out_b) {
+  const float d = grey - tint_lum(k.tint_rgb);
+  float c[3] = {k.tint_rgb[0] + d, k.tint_rgb[1] + d, k.tint_rgb[2] + d};
+  const float l = tint_lum(c);
+  const float n = fmin2(fmin2(c[0], c[1]), c[2]);
+  const float x = fmax2(fmax2(c[0], c[1]), c[2]);
+  if (n < 0.0f && l - n > 0.0f) {
+    for (float &v : c) {
+      v = l + (v - l) * l / (l - n);
+    }
+  }
+  if (x > 1.0f && x - l > 0.0f) {
+    for (float &v : c) {
+      v = l + (v - l) * (1.0f - l) / (x - l);
+    }
+  }
+  out_r = clamp01(c[0]);
+  out_g = clamp01(c[1]);
+  out_b = clamp01(c[2]);
+}
+
 inline void color_balance(const Consts &k, const std::uint8_t *q, float r, float g, float b, float &out_r, float &out_g,
                           float &out_b) {
   const int mx = std::max({q[0], q[1], q[2]});
@@ -282,15 +444,15 @@ inline float posterize(const Consts &k, std::uint8_t v) {
   return unorm8(static_cast<std::uint8_t>(q));
 }
 
-float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
+float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v, int ch) {
   float c = unorm8(v);
   switch (kind) {
   case AdjustKind::Invert:
     return 1.0f - c;
   case AdjustKind::Levels:
-    return levels_channel(k, c);
+    return levels_channel(k, ch, c);
   case AdjustKind::Curves:
-    return unorm8(k.lut[v]);
+    return curves_channel(k, ch, v);
   case AdjustKind::BrightnessContrast:
     return brightness_contrast(k, c);
   case AdjustKind::Posterize:
@@ -313,6 +475,10 @@ float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
     break;
   case AdjustKind::BlackWhite: {
     const float v = black_white(k, r, g, b);
+    if (k.tint) {
+      tint_grey(k, v, tr, tg, tb);
+      break;
+    }
     tr = v;
     tg = v;
     tb = v;
@@ -401,9 +567,9 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
   case AdjustKind::BrightnessContrast:
   case AdjustKind::Posterize:
   case AdjustKind::Exposure:
-    out[0] = channel_target(p.kind, k, rgb[0]);
-    out[1] = channel_target(p.kind, k, rgb[1]);
-    out[2] = channel_target(p.kind, k, rgb[2]);
+    out[0] = channel_target(p.kind, k, rgb[0], 0);
+    out[1] = channel_target(p.kind, k, rgb[1], 1);
+    out[2] = channel_target(p.kind, k, rgb[2], 2);
     break;
   case AdjustKind::Desaturate: {
     float l = desaturate_l(r, g, b);
@@ -421,7 +587,7 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
     break;
   }
   case AdjustKind::HueSaturation:
-    hue_saturation(k, r, g, b, out[0], out[1], out[2]);
+    hue_sat_full(k, r, g, b, out[0], out[1], out[2]);
     break;
   case AdjustKind::Vibrance:
   case AdjustKind::ColorBalance:
@@ -452,16 +618,13 @@ void target_of_deep(const AdjustParams &p, const Consts &k, const float *c, floa
       if (p.kind == AdjustKind::Invert) {
         out[i] = 1.0f - v;
       } else if (p.kind == AdjustKind::Levels) {
-        out[i] = levels_channel(k, v);
+        out[i] = levels_channel(k, i, v);
       } else if (p.kind == AdjustKind::BrightnessContrast) {
         out[i] = brightness_contrast(k, v);
       } else if (p.kind == AdjustKind::Exposure) {
         out[i] = exposure(k, v);
       } else {
-        const float at = std::clamp(v, 0.0f, 1.0f) * 255.0f;
-        const int i0 = std::min(254, static_cast<int>(at));
-        const float f = at - static_cast<float>(i0);
-        out[i] = unorm8(k.lut[i0]) + (unorm8(k.lut[i0 + 1]) - unorm8(k.lut[i0])) * f;
+        out[i] = curves_deep(k, i, v);
       }
     }
     break;
@@ -482,7 +645,7 @@ void target_of_deep(const AdjustParams &p, const Consts &k, const float *c, floa
     break;
   }
   case AdjustKind::HueSaturation:
-    hue_saturation(k, c[0], c[1], c[2], out[0], out[1], out[2]);
+    hue_sat_full(k, c[0], c[1], c[2], out[0], out[1], out[2]);
     break;
   default:
     pixel_target(p.kind, k, q, c[0], c[1], c[2], out[0], out[1], out[2]);
@@ -494,7 +657,10 @@ struct Job {
   AdjustParams params;
   Consts k;
   std::vector<std::uint8_t> lut;
+  std::size_t channel_step = 0;
 };
+
+bool per_channel(AdjustKind kind) { return kind == AdjustKind::Levels || kind == AdjustKind::Curves; }
 
 bool uses_lut(AdjustKind kind) {
   switch (kind) {
@@ -513,12 +679,16 @@ bool uses_lut(AdjustKind kind) {
 
 void build_lut(Job &job, bool all_rows, ThreadPool &pool) {
   AdjustKind kind = job.params.kind;
-  std::size_t planes = kind == AdjustKind::Threshold ? 2 : 1;
+  std::size_t planes = kind == AdjustKind::Threshold ? 2 : per_channel(kind) ? 3 : 1;
+  job.channel_step = per_channel(kind) ? kLutPlane : 0;
   job.lut.assign(planes * kLutPlane, 0);
-  float targets[2][256];
+  float targets[3][256];
   for (int c = 0; c < 256; ++c) {
-    targets[0][c] = kind == AdjustKind::Threshold ? 0.0f : channel_target(kind, job.k, static_cast<std::uint8_t>(c));
-    targets[1][c] = 1.0f;
+    for (std::size_t plane = 0; plane < planes; ++plane) {
+      targets[plane][c] = kind == AdjustKind::Threshold
+                              ? static_cast<float>(plane)
+                              : channel_target(kind, job.k, static_cast<std::uint8_t>(c), static_cast<int>(plane));
+    }
   }
   auto row = [&](std::size_t k) {
     for (std::size_t plane = 0; plane < planes; ++plane) {
@@ -537,6 +707,7 @@ void build_lut(Job &job, bool all_rows, ThreadPool &pool) {
 
 void lut_row(const Job &job, std::uint8_t *px, const std::uint8_t *km, int n) {
   const std::uint8_t *lut = job.lut.data();
+  const std::size_t step = job.channel_step;
   for (int i = 0; i < n; ++i, px += 4) {
     std::size_t k = km ? km[i] : 255;
     if (px[3] == 0 || k == 0) {
@@ -544,8 +715,8 @@ void lut_row(const Job &job, std::uint8_t *px, const std::uint8_t *km, int n) {
     }
     const std::uint8_t *row = lut + k * kLutRow;
     px[0] = row[px[0]];
-    px[1] = row[px[1]];
-    px[2] = row[px[2]];
+    px[1] = row[step + px[1]];
+    px[2] = row[2 * step + px[2]];
   }
 }
 
@@ -589,7 +760,7 @@ void float_row(const Consts &cs, std::uint8_t *__restrict px, const std::uint8_t
       tg = l;
       tb = l;
     } else if constexpr (Kind == AdjustKind::HueSaturation) {
-      hue_saturation(k, r[i], g[i], b[i], tr, tg, tb);
+      hue_sat_full(k, r[i], g[i], b[i], tr, tg, tb);
     } else {
       pixel_target(Kind, k, px + i * 4, r[i], g[i], b[i], tr, tg, tb);
     }
@@ -791,9 +962,12 @@ AdjustMap::AdjustMap(const AdjustParams &params)
     : params_(params), table_(uses_lut(params.kind) && params.kind != AdjustKind::Threshold),
       consts_(std::make_shared<const AdjustConsts>(AdjustConsts{consts_of(params_)})) {
   if (table_) {
-    const Consts k = consts_of(params_);
-    for (int v = 0; v < 256; ++v) {
-      values_[static_cast<std::size_t>(v)] = channel_target(params_.kind, k, static_cast<std::uint8_t>(v));
+    const Consts &k = consts_->k;
+    for (int ch = 0; ch < 3; ++ch) {
+      for (int v = 0; v < 256; ++v) {
+        values_[static_cast<std::size_t>(ch * 256 + v)] =
+            channel_target(params_.kind, k, static_cast<std::uint8_t>(v), ch);
+      }
     }
   }
 }
@@ -801,8 +975,8 @@ AdjustMap::AdjustMap(const AdjustParams &params)
 void AdjustMap::apply(const std::uint8_t *rgb, float *out) const {
   if (table_) {
     out[0] = values_[rgb[0]];
-    out[1] = values_[rgb[1]];
-    out[2] = values_[rgb[2]];
+    out[1] = values_[256 + std::size_t{rgb[1]}];
+    out[2] = values_[512 + std::size_t{rgb[2]}];
     return;
   }
   adjust_target(params_, rgb, out);
@@ -901,6 +1075,19 @@ IRect apply_adjustment_deep(Raster &raster, Raster &low, const AdjustParams &par
     low.set_tile(slots[n].first, slots[n].second, std::move(lo_out[n]));
   }
   return slots.empty() ? IRect{} : region;
+}
+
+AdjustParams composite_channel_only(const AdjustParams &params) {
+  AdjustParams p = params;
+  p.curves = {};
+  p.channel_levels = {};
+  return p;
+}
+
+float hue_range_weight(const std::array<int, 4> &bounds, float hue) {
+  float r[4];
+  hue_range_consts(bounds, r);
+  return range_weight(r, hue);
 }
 
 const AdjustParams &grayscale_mixer() {

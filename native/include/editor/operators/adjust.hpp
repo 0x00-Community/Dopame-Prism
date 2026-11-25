@@ -35,6 +35,46 @@ enum class AdjustKind : std::uint8_t {
   ReplaceColor
 };
 
+struct LevelsRecord {
+  int in_black = 0;
+  int in_white = 255;
+  float gamma = 1.0f;
+  int out_black = 0;
+  int out_white = 255;
+  bool identity() const {
+    return in_black == 0 && in_white == 255 && gamma == 1.0f && out_black == 0 && out_white == 255;
+  }
+};
+
+struct HueRange {
+  int hue = 0;
+  int saturation = 0;
+  int lightness = 0;
+  std::array<int, 4> bounds{};
+  bool neutral() const { return hue == 0 && saturation == 0 && lightness == 0; }
+};
+
+constexpr std::array<std::array<int, 4>, 6> kHueRangeDefaults = {{{315, 345, 15, 45},
+                                                                  {15, 45, 75, 105},
+                                                                  {75, 105, 135, 165},
+                                                                  {135, 165, 195, 225},
+                                                                  {195, 225, 255, 285},
+                                                                  {255, 285, 315, 345}}};
+
+inline std::array<HueRange, 6> default_hue_ranges() {
+  std::array<HueRange, 6> out{};
+  for (std::size_t i = 0; i < 6; ++i) {
+    out[i].bounds = kHueRangeDefaults[i];
+  }
+  return out;
+}
+
+struct ChannelCurve {
+  bool on = false;
+  std::array<std::uint8_t, 256> lut{};
+  std::vector<std::array<int, 2>> points;
+};
+
 struct AdjustParams {
   AdjustKind kind = AdjustKind::Invert;
   int level = 128;
@@ -48,6 +88,12 @@ struct AdjustParams {
   int lightness = 0;
   std::array<std::uint8_t, 256> lut{};
   std::vector<std::array<int, 2>> points;
+  std::array<ChannelCurve, 3> curves{};
+  std::array<LevelsRecord, 3> channel_levels{};
+  bool colorize = false;
+  std::array<HueRange, 6> ranges = default_hue_ranges();
+  bool tint = false;
+  std::array<int, 3> tint_color{225, 211, 179};
   int brightness = 0;
   int contrast = 0;
   int posterize = 255;
@@ -89,13 +135,15 @@ public:
 private:
   AdjustParams params_;
   bool table_ = false;
-  std::array<float, 256> values_{};
+  std::array<float, 768> values_{};
   std::shared_ptr<const AdjustConsts> consts_;
 };
 void adjust_target(const AdjustParams &params, const std::uint8_t *rgb, float *out);
 std::uint8_t adjust_store(std::uint8_t c, float target, std::uint8_t k);
 IRect apply_adjustment(Raster &raster, const AdjustParams &params, ThreadPool &pool, const Mask *mask = nullptr);
 const AdjustParams &grayscale_mixer();
+AdjustParams composite_channel_only(const AdjustParams &params);
+float hue_range_weight(const std::array<int, 4> &bounds, float hue);
 IRect apply_adjustment_deep(Raster &raster, Raster &low, const AdjustParams &params, ThreadPool &pool,
                             const Mask *mask = nullptr);
 

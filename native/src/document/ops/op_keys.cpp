@@ -27,7 +27,7 @@ const KeyList kAdjustKeys = {"blacks_c", "blacks_k", "blacks_m", "blacks_y", "bl
     "offset", "out_black", "out_white", "points", "preserve", "red_b", "red_c", "red_g", "red_r", "reds", "reds_c",
     "reds_k", "reds_m", "reds_y", "relative", "saturation", "shadow_b", "shadow_g", "shadow_r", "stops", "to_b",
     "to_g", "to_r", "vibrance", "whites_c", "whites_k", "whites_m", "whites_y", "yellows", "yellows_c", "yellows_k",
-    "yellows_m", "yellows_y"};
+    "yellows_m", "yellows_y", "colorize", "tint", "tint_r", "tint_g", "tint_b", "lut_red", "lut_green", "lut_blue", "points_red", "points_green", "points_blue", "red_in_black", "red_in_white", "red_gamma", "red_out_black", "red_out_white", "green_in_black", "green_in_white", "green_gamma", "green_out_black", "green_out_white", "blue_in_black", "blue_in_white", "blue_gamma", "blue_out_black", "blue_out_white", "reds_hue", "reds_saturation", "reds_lightness", "reds_from", "reds_start", "reds_end", "reds_to", "yellows_hue", "yellows_saturation", "yellows_lightness", "yellows_from", "yellows_start", "yellows_end", "yellows_to", "greens_hue", "greens_saturation", "greens_lightness", "greens_from", "greens_start", "greens_end", "greens_to", "cyans_hue", "cyans_saturation", "cyans_lightness", "cyans_from", "cyans_start", "cyans_end", "cyans_to", "blues_hue", "blues_saturation", "blues_lightness", "blues_from", "blues_start", "blues_end", "blues_to", "magentas_hue", "magentas_saturation", "magentas_lightness", "magentas_from", "magentas_start", "magentas_end", "magentas_to"};
 
 const KeyList kFilterKeys = {"accent", "ambience", "amount", "amplitude", "angle", "background", "background_level",
     "balance", "black_intensity", "blacks", "blades", "blue_yellow", "blur", "border_thickness", "brightness",

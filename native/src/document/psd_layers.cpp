@@ -39,9 +39,6 @@ const PsdBlock *find(const std::vector<PsdBlock> &blocks, const char *key) {
 
 int clampi(double v, int lo, int hi) { return static_cast<int>(std::clamp<double>(std::lround(v), lo, hi)); }
 
-constexpr int kHueRanges[6][4] = {{315, 345, 15, 45},   {15, 45, 75, 105},    {75, 105, 135, 165},
-                                  {135, 165, 195, 225}, {195, 225, 255, 285}, {255, 285, 315, 345}};
-
 Descriptor rgb_object(const std::array<std::uint8_t, 3> &c) {
   Descriptor o = desc_object("RGBC");
   o["Rd  "] = static_cast<double>(c[0]);
@@ -75,10 +72,38 @@ void read_levels(const PsdBlock &b, PsdAdjustImport &r) {
   p.out_white = std::clamp(rec[0][3], 0, 255);
   p.gamma = static_cast<float>(std::clamp(rec[0][4] / 100.0, 0.1, 9.99));
   for (int c = 1; c < 4; ++c) {
-    if (rec[c][0] != 0 || rec[c][1] != 255 || rec[c][2] != 0 || rec[c][3] != 255 || rec[c][4] != 100) {
-      r.notes.push_back("per-channel Levels ignored (only the RGB channel is kept)");
-      break;
+    LevelsRecord &l = p.channel_levels[static_cast<std::size_t>(c - 1)];
+    l.in_black = std::clamp(rec[c][0], 0, 253);
+    l.in_white = std::clamp(rec[c][1], l.in_black + 2, 255);
+    l.out_black = std::clamp(rec[c][2], 0, 255);
+    l.out_white = std::clamp(rec[c][3], 0, 255);
+    l.gamma = static_cast<float>(std::clamp(rec[c][4] / 100.0, 0.1, 9.99));
+  }
+}
+
+void read_curve(ByteReader &in, bool is_map, std::array<std::uint8_t, 256> &lut,
+                std::vector<std::array<int, 2>> &out, PsdAdjustImport &r) {
+  if (is_map) {
+    for (int i = 0; i < 256; ++i) {
+      lut[static_cast<std::size_t>(i)] = in.u8();
     }
+    return;
+  }
+  const int n = in.u16();
+  if (n < 2 || n > 19) {
+    throw std::runtime_error("Curves point count is not 2..19");
+  }
+  std::vector<std::array<int, 2>> points;
+  for (int i = 0; i < n; ++i) {
+    const int y = in.u16();
+    const int x = in.u16();
+    points.push_back({std::clamp(x, 0, 255), std::clamp(y, 0, 255)});
+  }
+  lut = curve_lut(points);
+  if (points.size() <= 16) {
+    out = points;
+  } else {
+    r.notes.push_back("Curves with more than 16 points kept as a table");
   }
 }
 
@@ -91,42 +116,40 @@ void read_curves(const PsdBlock &b, PsdAdjustImport &r) {
     throw std::runtime_error("Curves version is not 1 or 4");
   }
   const int count = version == 1 ? __builtin_popcount(map) : static_cast<int>(map);
-  if (count < 1 || (version == 1 && (map & 1u) == 0)) {
-    r.notes.push_back("Curves has no RGB curve; kept as the identity");
-  }
   AdjustParams &p = r.params;
   p.kind = AdjustKind::Curves;
   for (int i = 0; i < 256; ++i) {
     p.lut[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(i);
   }
-  if (count < 1 || (version == 1 && (map & 1u) == 0)) {
+  if (count < 1 || (version == 1 && (map & 15u) == 0)) {
+    r.notes.push_back("Curves has no RGB curve; kept as the identity");
     p.points = {{0, 0}, {255, 255}};
     return;
   }
-  if (is_map) {
-    for (int i = 0; i < 256; ++i) {
-      p.lut[static_cast<std::size_t>(i)] = in.u8();
+  if (version == 4) {
+    read_curve(in, is_map, p.lut, p.points, r);
+    if (count > 1) {
+      r.notes.push_back("per-channel Curves ignored (only the RGB curve is kept)");
     }
-  } else {
-    const int n = in.u16();
-    if (n < 2 || n > 19) {
-      throw std::runtime_error("Curves point count is not 2..19");
-    }
-    std::vector<std::array<int, 2>> points;
-    for (int i = 0; i < n; ++i) {
-      const int y = in.u16();
-      const int x = in.u16();
-      points.push_back({std::clamp(x, 0, 255), std::clamp(y, 0, 255)});
-    }
-    p.lut = curve_lut(points);
-    if (points.size() <= 16) {
-      p.points = points;
-    } else {
-      r.notes.push_back("Curves with more than 16 points kept as a table");
-    }
+    return;
   }
-  if (count > 1) {
-    r.notes.push_back("per-channel Curves ignored (only the RGB curve is kept)");
+  if ((map & 1u) == 0) {
+    p.points = {{0, 0}, {255, 255}};
+  }
+  for (int bit = 0; bit < 4; ++bit) {
+    if ((map & (1u << bit)) == 0) {
+      continue;
+    }
+    if (bit == 0) {
+      read_curve(in, is_map, p.lut, p.points, r);
+      continue;
+    }
+    ChannelCurve &curve = p.curves[static_cast<std::size_t>(bit - 1)];
+    curve.on = true;
+    read_curve(in, is_map, curve.lut, curve.points, r);
+  }
+  if ((map >> 4) != 0) {
+    r.notes.push_back("Curves beyond the RGB channels ignored");
   }
 }
 
@@ -159,24 +182,28 @@ void read_hue(const PsdBlock &b, PsdAdjustImport &r) {
   }
   const bool colorize = in.u8() != 0;
   in.skip(1);
-  in.skip(6);
+  const int tint_hue = in.i16();
+  const int tint_sat = in.i16();
+  const int tint_light = in.i16();
   AdjustParams &p = r.params;
   p.kind = AdjustKind::HueSaturation;
+  p.colorize = colorize;
   p.hue = std::clamp<int>(in.i16(), -180, 180);
   p.saturation = std::clamp<int>(in.i16(), -100, 100);
   p.lightness = std::clamp<int>(in.i16(), -100, 100);
-  bool ranges = false;
-  for (int i = 0; i < 6 && in.left() >= 14; ++i) {
-    in.skip(8);
-    for (int k = 0; k < 3; ++k) {
-      ranges = ranges || in.i16() != 0;
-    }
-  }
   if (colorize) {
-    r.notes.push_back("Hue/Saturation Colorize ignored");
+    p.hue = ((tint_hue % 360) + 360) % 360;
+    p.saturation = std::clamp(tint_sat, 0, 100);
+    p.lightness = std::clamp(tint_light, -100, 100);
   }
-  if (ranges) {
-    r.notes.push_back("Hue/Saturation colour-range edits ignored (only Master is kept)");
+  for (std::size_t i = 0; i < 6 && in.left() >= 14; ++i) {
+    HueRange &range = p.ranges[i];
+    for (int &v : range.bounds) {
+      v = ((static_cast<int>(in.i16()) % 360) + 360) % 360;
+    }
+    range.hue = std::clamp<int>(in.i16(), -180, 180);
+    range.saturation = std::clamp<int>(in.i16(), -100, 100);
+    range.lightness = std::clamp<int>(in.i16(), -100, 100);
   }
 }
 
@@ -293,8 +320,10 @@ void read_black_white(const PsdBlock &b, PsdAdjustImport &r) {
   for (std::size_t i = 0; i < 6; ++i) {
     p.bw[i] = clampi(desc_number(d, keys[i], p.bw[i]), -200, 300);
   }
-  if (desc_bool(d, "useTint", false)) {
-    r.notes.push_back("Black & White tint ignored");
+  p.tint = desc_bool(d, "useTint", false);
+  if (p.tint && d.contains("tintColor")) {
+    const auto c = rgb_from(d["tintColor"]);
+    p.tint_color = {c[0], c[1], c[2]};
   }
 }
 
@@ -388,13 +417,14 @@ void put_points(Out &o, const std::vector<std::array<int, 2>> &points) {
   }
 }
 
-std::vector<std::array<int, 2>> points_for_lut(const AdjustParams &p) {
-  if (!p.points.empty()) {
-    return p.points;
+std::vector<std::array<int, 2>> points_for_lut(const std::array<std::uint8_t, 256> &lut,
+                                               const std::vector<std::array<int, 2>> &points) {
+  if (!points.empty()) {
+    return points;
   }
   std::vector<std::array<int, 2>> out;
   for (int x = 0; x <= 255; x += 17) {
-    out.push_back({x, p.lut[static_cast<std::size_t>(x)]});
+    out.push_back({x, lut[static_cast<std::size_t>(x)]});
   }
   return out;
 }
@@ -667,7 +697,14 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
     o.u16(p.out_black);
     o.u16(p.out_white);
     o.u16(static_cast<int>(std::lround(p.gamma * 100.0f)));
-    for (int i = 1; i < 29; ++i) {
+    for (const LevelsRecord &l : p.channel_levels) {
+      o.u16(l.in_black);
+      o.u16(l.in_white);
+      o.u16(l.out_black);
+      o.u16(l.out_white);
+      o.u16(static_cast<int>(std::lround(l.gamma * 100.0f)));
+    }
+    for (int i = 4; i < 29; ++i) {
       o.u16(0);
       o.u16(255);
       o.u16(0);
@@ -676,19 +713,32 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
     }
     return {{"levl", bytes}};
   case AdjustKind::Curves: {
-    const auto points = points_for_lut(p);
-    if (p.points.empty()) {
+    std::vector<std::pair<int, std::vector<std::array<int, 2>>>> curves = {{0, points_for_lut(p.lut, p.points)}};
+    bool sampled = p.points.empty();
+    std::uint32_t map = 1;
+    for (std::size_t c = 0; c < 3; ++c) {
+      if (p.curves[c].on) {
+        curves.push_back({static_cast<int>(c + 1), points_for_lut(p.curves[c].lut, p.curves[c].points)});
+        sampled = sampled || p.curves[c].points.empty();
+        map |= 1u << (c + 1);
+      }
+    }
+    if (sampled) {
       notes.push_back("Curves without control points saved as 16 sampled points");
     }
     o.u8(0);
     o.u16(1);
-    o.u32(1);
-    put_points(o, points);
+    o.u32(map);
+    for (const auto &curve : curves) {
+      put_points(o, curve.second);
+    }
     o.fourcc("Crv ");
     o.u16(4);
-    o.u32(1);
-    o.u16(0);
-    put_points(o, points);
+    o.u32(static_cast<std::uint32_t>(curves.size()));
+    for (const auto &curve : curves) {
+      o.u16(curve.first);
+      put_points(o, curve.second);
+    }
     return {{"curv", bytes}};
   }
   case AdjustKind::BrightnessContrast: {
@@ -709,21 +759,21 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
   }
   case AdjustKind::HueSaturation:
     o.u16(2);
+    o.u8(p.colorize ? 1 : 0);
     o.u8(0);
-    o.u8(0);
-    o.u16(0);
-    o.u16(25);
-    o.u16(0);
-    o.u16(p.hue & 0xFFFF);
-    o.u16(p.saturation & 0xFFFF);
-    o.u16(p.lightness & 0xFFFF);
-    for (const auto &range : kHueRanges) {
-      for (int v : range) {
+    o.u16(p.colorize ? p.hue : 0);
+    o.u16(p.colorize ? p.saturation : 25);
+    o.u16(p.colorize ? p.lightness & 0xFFFF : 0);
+    o.u16(p.colorize ? 0 : p.hue & 0xFFFF);
+    o.u16(p.colorize ? 0 : p.saturation & 0xFFFF);
+    o.u16(p.colorize ? 0 : p.lightness & 0xFFFF);
+    for (const HueRange &range : p.ranges) {
+      for (int v : range.bounds) {
         o.u16(v);
       }
-      o.u16(0);
-      o.u16(0);
-      o.u16(0);
+      o.u16(range.hue & 0xFFFF);
+      o.u16(range.saturation & 0xFFFF);
+      o.u16(range.lightness & 0xFFFF);
     }
     return {{"hue2", bytes}};
   case AdjustKind::ColorBalance:
@@ -793,8 +843,9 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
     for (std::size_t i = 0; i < 6; ++i) {
       d[keys[i]] = p.bw[i];
     }
-    d["useTint"] = false;
-    d["tintColor"] = rgb_object({225, 211, 179});
+    d["useTint"] = p.tint;
+    d["tintColor"] = rgb_object({static_cast<std::uint8_t>(p.tint_color[0]), static_cast<std::uint8_t>(p.tint_color[1]),
+                                 static_cast<std::uint8_t>(p.tint_color[2])});
     d["bwPresetKind"] = 1;
     d["blackAndWhitePresetFileName"] = "";
     return {{"blwh", versioned_descriptor(d)}};

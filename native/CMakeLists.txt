@@ -214,6 +214,7 @@ add_executable(editor_tests
   tests/operators/test_selection.cpp
   tests/document/test_selection_service.cpp
   tests/operators/test_adjust.cpp
+  tests/operators/test_adjust_channels.cpp
   tests/operators/test_mask.cpp
   tests/document/test_mask_service.cpp
   tests/document/test_text.cpp
@@ -234,6 +235,7 @@ add_executable(editor_tests
   tests/document/test_locks.cpp
   tests/document/test_channels.cpp
   tests/document/test_adjust_more.cpp
+  tests/document/test_adjust_matrix.cpp
   tests/document/test_paths.cpp
   tests/document/test_select_modify.cpp
   tests/document/test_select_mask.cpp
