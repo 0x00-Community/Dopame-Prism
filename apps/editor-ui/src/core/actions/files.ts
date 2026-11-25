@@ -10,7 +10,7 @@ import { adopt } from './view.ts'
 import { displayFactory } from './documents.ts'
 
 const IMAGE_TYPES = [
-  { description: 'Images (PSD, PNG, JPEG, GIF, BMP, TIFF)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/tiff': ['.tif', '.tiff'] } },
+  { description: 'Images (PSD, PNG, JPEG, GIF, BMP, TIFF, SVG)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/tiff': ['.tif', '.tiff'], 'image/svg+xml': ['.svg'] } },
 ]
 const EXPORT_TYPES = {
   png: { description: 'PNG image', accept: { 'image/png': ['.png'] } },
@@ -26,12 +26,46 @@ function showCompat(file: string, action: 'open' | 'save', report: CompatReport 
   if (report && (report.degraded.length > 0 || report.lost.length > 0)) store.set({ dialog: 'compat', compat: { file, action, report } })
 }
 
+const SVG_MAX_SIDE = 4096
+let svgNote: string | null = null
+
+function showSvgNote(): void {
+  if (svgNote) store.set({ status: svgNote })
+  svgNote = null
+}
+
+export async function rasterizeSvg(file: File): Promise<File> {
+  const url = URL.createObjectURL(new Blob([await file.text()], { type: 'image/svg+xml' }))
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    const nw = Math.max(1, img.naturalWidth || 1024)
+    const nh = Math.max(1, img.naturalHeight || 1024)
+    const fit = Math.min(1, SVG_MAX_SIDE / Math.max(nw, nh))
+    const w = Math.max(1, Math.round(nw * fit))
+    const h = Math.max(1, Math.round(nh * fit))
+    svgNote = fit < 1 ? `${file.name} is ${Math.round(nw)} × ${Math.round(nh)}; rasterized at ${w} × ${h} (2D canvases above ${SVG_MAX_SIDE} px read back blank on this runtime)` : null
+    const canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
+    canvas.getContext('2d')!.drawImage(img, 0, 0, w, h)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error(`could not rasterize ${file.name}`)
+    return new File([blob], file.name.replace(/\.svg$/i, '.png'), { type: 'image/png' })
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 async function pickImage(): Promise<File | null> {
   const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker
   if (!picker) throw new Error('showOpenFilePicker is not available')
   try {
     const [handle] = await picker({ types: IMAGE_TYPES, multiple: false })
-    return handle ? await handle.getFile() : null
+    if (!handle) return null
+    const file = await handle.getFile()
+    return /\.svg$/i.test(file.name) || file.type === 'image/svg+xml' ? await rasterizeSvg(file) : file
   } catch (error) {
     if ((error as DOMException).name === 'AbortError') return null
     throw error
@@ -74,6 +108,7 @@ export function openImage(): Promise<void> {
       store.set({ status: `Decoding ${file.name}…` })
       const { session, report, profile } = await DocumentSession.openAsset(displayFactory(), baseName(file.name), asset, policy)
       adopt(session)
+      showSvgNote()
       if (profile?.action === 'ignored') store.set({ status: `Embedded profile ignored: ${profile.reason ?? 'unsupported'}` })
       showCompat(file.name, 'open', report)
     } finally {
@@ -93,6 +128,7 @@ export function placeImage(): Promise<void> {
       const index = doc.layers.findIndex((l) => l.id === doc.activeLayerId) + 1
       await doc.commit('Place Embedded', [op('image.place', '', { name: baseName(file.name), x: 0, y: 0, index, asset_id: asset.asset_id })])
       store.set({ status: '' })
+      showSvgNote()
     } finally {
       releaseAsset(asset)
     }
