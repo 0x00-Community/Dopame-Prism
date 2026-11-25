@@ -577,11 +577,22 @@ export function Dropdown<T extends string>({
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const press = useRef<{ x: number; y: number } | null>(null)
   const current = options.find((o) => o.id === value)
   let lastGroup = options[0]?.group
+  const arm = (e: React.PointerEvent, always: boolean) => {
+    const p = press.current
+    if (p && (always || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4)) press.current = null
+  }
   return (
     <div className="dropdown" style={{ width }} ref={ref}>
-      <div className={open ? 'dropdown-button open' : 'dropdown-button'} onPointerDown={() => setOpen(!open)}>
+      <div
+        className={open ? 'dropdown-button open' : 'dropdown-button'}
+        onPointerDown={(e) => {
+          press.current = open ? null : { x: e.clientX, y: e.clientY }
+          setOpen(!open)
+        }}
+      >
         <span>{current?.label ?? value}</span>
         <Icon name="chevronDown" size={12} />
       </div>
@@ -595,7 +606,10 @@ export function Dropdown<T extends string>({
                 {separator ? <div className="menu-separator" /> : null}
                 <div
                   className={o.id === value ? 'dropdown-item selected' : 'dropdown-item'}
+                  onPointerDown={(e) => arm(e, true)}
+                  onPointerMove={(e) => arm(e, false)}
                   onPointerUp={() => {
+                    if (press.current) return
                     setOpen(false)
                     onChange(o.id)
                   }}
