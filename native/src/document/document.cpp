@@ -537,6 +537,9 @@ Json layer_json(const DocState &state, std::size_t i) {
   if (layer.vmask) {
     out["vector_mask"] = vector_mask_json(*layer.vmask);
   }
+  if (layer.psd_kept) {
+    out["psd_kept"] = layer_kept_json(*layer.psd_kept);
+  }
   if (const std::optional<LayerMask> shown = display_mask(layer)) {
     out["display_mask"] = Json{{"enabled", shown->enabled},
                                {"default", shown->value},
@@ -568,7 +571,7 @@ Json nodes_json(const DocState &state) {
 Json snapshot_json(const Document &doc) {
   Json nodes = nodes_json(doc.state);
   const bool srgb = is_srgb(doc.state.profile.get());
-  return Json{{"schema_version", "1.0"},
+  Json out{{"schema_version", "1.0"},
               {"document_id", doc.id},
               {"name", doc.name},
               {"revision", doc.revision},
@@ -595,6 +598,10 @@ Json snapshot_json(const Document &doc) {
               {"palette", palette_json(doc.state)},
               {"duotone", duotone_json(doc.state)},
               {"can_reselect", doc.state.last_selection != nullptr}};
+  if (doc.state.psd_kept) {
+    out["psd_kept"] = doc_kept_json(*doc.state.psd_kept);
+  }
+  return out;
 }
 
 namespace {

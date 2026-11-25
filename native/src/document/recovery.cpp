@@ -52,6 +52,7 @@ struct Replay {
   Json duotone = Json::array();
   Json guides = Json::object();
   Json info = Json::object();
+  Json psd_kept;
   int depth = 8;
   bool gray = false;
   std::string mode = "rgb";
@@ -115,6 +116,7 @@ Replay replay(const std::uint8_t *data, std::size_t size) {
         r.light = snap.value("global_light", Json::object());
         r.guides = snap.value("guides", Json::object());
         r.info = snap.value("info", Json::object());
+        r.psd_kept = snap.value("psd_kept", Json());
         r.depth = snap.value("bit_depth", 8);
         r.mode = snap.value("color_mode", std::string("rgb"));
         r.gray = r.mode == "gray" || r.mode == "duotone" || r.mode == "bitmap";
@@ -332,6 +334,13 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     ++restored;
     return &it->second;
   };
+  const KeptLoader load_kept = [&](const std::string &sha, std::size_t size) -> KeptBytes {
+    const PackEntry *e = fetch(sha, size);
+    if (!e) {
+      return nullptr;
+    }
+    return std::make_shared<const std::vector<std::uint8_t>>(pack.data() + e->offset, pack.data() + e->offset + e->size);
+  };
   DocState state;
   state.width = r.width;
   state.height = r.height;
@@ -342,6 +351,7 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
   state.light_altitude = r.light.value("altitude", 30.0);
   state.guides = parse_guides(r.guides);
   state.info = r.info.is_object() ? r.info : Json::object();
+  state.psd_kept = parse_doc_kept(r.psd_kept, load_kept);
   state.depth = r.depth == 16 ? 16 : 8;
   state.gray = r.gray;
   state.bitmap = r.mode == "bitmap";
@@ -427,6 +437,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
     layer.blend = mode;
     if (node.contains("adjustment")) {
       layer.adjust = parse_adjust(node.at("adjustment"));
+    }
+    if (node.contains("psd_kept")) {
+      layer.psd_kept = parse_layer_kept(node.at("psd_kept"), load_kept);
     }
     layer.fill = node.value("fill", 1.0);
     if (node.contains("locks") && node.at("locks").is_object()) {

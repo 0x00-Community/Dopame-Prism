@@ -241,7 +241,8 @@ void write_psd_flat(int width, int height, int mode, const std::vector<std::arra
 
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
                const PsdSink &sink, ThreadPool &pool, const std::vector<PsdOutChannel> &channels,
-               const std::vector<PsdResource> &resources, int depth, bool gray) {
+               const std::vector<PsdResource> &resources, int depth, bool gray,
+               const std::vector<PsdBlock> &globals) {
   const int layer_lanes = depth == 16 ? 8 : 4;
   const int colour_planes = gray ? 2 : 4;
   struct Prepared {
@@ -328,6 +329,13 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       w.bytes(b.data.data(), b.data.size());
       w.zeros(block_padded - b.data.size());
     }
+    for (const PsdBlock &b : layer.kept) {
+      w.fourcc("8BIM");
+      w.raw(b.key);
+      w.u32(static_cast<std::uint32_t>(b.data.size()));
+      w.bytes(b.data.data(), b.data.size());
+      w.zeros(b.data.size() % 2);
+    }
     if (layer.section != PsdSection::None) {
       w.fourcc("8BIM");
       w.fourcc("lsct");
@@ -344,6 +352,10 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
   }
   if (info % 2 != 0) {
     ++info;
+  }
+  std::uint64_t global_len = 0;
+  for (const PsdBlock &b : globals) {
+    global_len += 12 + ((b.data.size() + 3) & ~std::uint64_t{3});
   }
   const IRect canvas{0, 0, width, height};
   const int merged_lanes = layer_lanes;
@@ -416,7 +428,8 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     blocks.push_back(std::move(ids));
   }
   const std::uint64_t resource_len = resources_length(blocks);
-  if (info + 4 + 4 > 0xffffffffull) {
+  const std::uint64_t info_pad = (26 + 4 + 4 + resource_len + 4 + 4 + info + 4) % 4;
+  if (info + info_pad + 4 + 4 + global_len > 0xffffffffull) {
     fail(StatusCode::Unsupported, "PSD layer data exceeds 4 GiB; PSB export is not supported");
   }
   Writer out(sink);
@@ -432,8 +445,8 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
   out.u32(0);
   out.u32(static_cast<std::uint32_t>(resource_len));
   write_resources(out, blocks);
-  out.u32(static_cast<std::uint32_t>(4 + info + 4));
-  out.u32(static_cast<std::uint32_t>(info));
+  out.u32(static_cast<std::uint32_t>(4 + info + info_pad + 4 + global_len));
+  out.u32(static_cast<std::uint32_t>(info + info_pad));
   out.u16(static_cast<std::uint16_t>(-static_cast<int>(layers.size())));
   for (const Prepared &p : prepared) {
     const PsdOutLayer &layer = *p.layer;
@@ -466,7 +479,19 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
   if (written % 2 != 0) {
     out.u8(0);
   }
+  for (std::uint64_t i = 0; i < info_pad; ++i) {
+    out.u8(0);
+  }
   out.u32(0);
+  for (const PsdBlock &b : globals) {
+    out.fourcc("8BIM");
+    out.fourcc(b.key.c_str());
+    out.u32(static_cast<std::uint32_t>(b.data.size()));
+    out.bytes(b.data.data(), b.data.size());
+    for (std::size_t i = b.data.size(); i % 4 != 0; ++i) {
+      out.u8(0);
+    }
+  }
   out.u16(1);
   for (const Plane &plane : merged_planes) {
     for (std::uint16_t n : plane.rows) {

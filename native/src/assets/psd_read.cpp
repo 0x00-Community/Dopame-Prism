@@ -176,7 +176,9 @@ void parse_extra(ByteReader &r, std::size_t end, PsdLayer &layer, bool wide_file
       throw PsdError("PSD layer block " + key + " runs past the layer record");
     }
     layer.blocks.push_back(key);
-    if (key == "luni" && len >= 4) {
+    if (!psd_record_block(key)) {
+      layer.kept.push_back({key, std::vector<std::uint8_t>(r.at(start), r.at(start) + len)});
+    } else if (key == "luni" && len >= 4) {
       const std::uint32_t count = r.u32();
       if (4 + static_cast<std::uint64_t>(count) * 2 <= len) {
         std::vector<std::uint16_t> units(count);
@@ -198,8 +200,6 @@ void parse_extra(ByteReader &r, std::size_t end, PsdLayer &layer, bool wide_file
       layer.fill = r.u8();
     } else if (key == "lspf" && len >= 4) {
       layer.protect = r.u32();
-    } else if (psd_kept_block(key)) {
-      layer.kept.push_back({key, std::vector<std::uint8_t>(r.at(start), r.at(start) + len)});
     }
     r.seek(start + len);
     if ((len & 1) != 0 && r.pos() < end && r.pos() + 4 <= r.size() && std::memcmp(r.at(r.pos()), "8B", 2) != 0) {
@@ -394,6 +394,8 @@ void parse_resources(ByteReader &r, PsdDocument &doc) {
       doc.xmp.assign(r.at(start), r.at(start) + size);
     } else if (id >= 2000 && id <= 2997) {
       doc.paths.push_back({id, mac_roman_to_utf8(name), std::vector<std::uint8_t>(r.at(start), r.at(start) + size)});
+    } else if (psd_kept_resource(id)) {
+      doc.resources.push_back({id, mac_roman_to_utf8(name), std::vector<std::uint8_t>(r.at(start), r.at(start) + size)});
     }
     r.seek(start + size + (size % 2));
   }
@@ -575,11 +577,20 @@ bool psd_dimensions(const std::uint8_t *data, std::size_t size, int &width, int 
   return width > 0 && height > 0 && width <= kMaxPsdSide && height <= kMaxPsdSide;
 }
 
-bool psd_kept_block(const std::string &key) {
-  static const char *const kKeys[] = {"levl", "curv", "brit", "hue2", "blnc", "vibA", "expA", "mixr", "selc", "thrs",
-                                      "post", "nvrt", "phfl", "blwh", "grdm", "CgEd", "SoCo", "GdFl", "lfx2", "lmfx",
-                                      "vmsk", "vsms", "lclr"};
-  return std::any_of(std::begin(kKeys), std::end(kKeys), [&](const char *k) { return key == k; });
+bool psd_record_block(const std::string &key) {
+  return key == "luni" || key == "lsct" || key == "lsdk" || key == "iOpa" || key == "lspf";
+}
+
+bool psd_kept_resource(std::uint16_t id) {
+  static const std::uint16_t kModelled[] = {1006, 1007, 1024, 1026, 1032, 1033, 1036, 1039, 1045,
+                                            1046, 1047, 1053, 1057, 1060, 1069, 1072, 1077, 1088};
+  return !(id >= 2000 && id <= 2997) &&
+         std::none_of(std::begin(kModelled), std::end(kModelled), [&](std::uint16_t m) { return id == m; });
+}
+
+bool psd_kept_global(const std::string &key) {
+  static const char *const kDerived[] = {"Lr16", "Lr32", "Layr", "LMsk", "Mt16", "Mt32", "Mtrn", "Alph", "CAI "};
+  return std::none_of(std::begin(kDerived), std::end(kDerived), [&](const char *k) { return key == k; });
 }
 
 std::vector<std::uint8_t> psd_icc(const std::uint8_t *data, std::size_t size) {
@@ -696,6 +707,8 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
         if ((key == "Lr16" || key == "Layr") && out.layers.empty() && len > 0) {
           out.has_layer_section = true;
           parse_layers(r, start + static_cast<std::size_t>(len), out, pool);
+        } else if (psd_kept_global(key)) {
+          out.globals.push_back({key, std::vector<std::uint8_t>(r.at(start), r.at(start) + len)});
         }
         r.seek(start + len);
         while (r.pos() < lm_end && r.pos() % 4 != 0 && *r.at(r.pos()) == 0) {

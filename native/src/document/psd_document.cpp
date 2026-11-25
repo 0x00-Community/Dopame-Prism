@@ -287,6 +287,126 @@ void put_label(std::vector<PsdBlock> &blocks, std::uint8_t label) {
   }
 }
 
+bool key_in(const std::string &key, std::initializer_list<const char *> keys) {
+  return std::any_of(keys.begin(), keys.end(), [&](const char *k) { return key == k; });
+}
+
+const std::set<std::string> kAdjustKeys = {"levl", "curv", "brit", "hue2", "blnc", "vibA", "expA", "mixr",
+                                           "selc", "thrs", "post", "nvrt", "phfl", "blwh", "grdm", "CgEd"};
+
+KeptGuard kept_guard(const std::string &key) {
+  if (key_in(key, {"lyid", "shmd", "fxrp", "lyvr", "lnsr", "infx", "knko", "brst", "clbl", "tsly", "lmgm", "vmgm",
+                   "cust", "artb", "artd", "abdd"})) {
+    return KeptGuard::Free;
+  }
+  if (key_in(key, {"lfx2", "lrFX", "lmfx"})) {
+    return KeptGuard::Style;
+  }
+  return KeptGuard::Pixels;
+}
+
+Json style_state(const Layer &layer) {
+  return layer.style ? Json{{"style", style_json(*layer.style)}, {"hidden", layer.fx_hidden}} : Json();
+}
+
+Json vector_mask_state(const Layer &layer) {
+  if (!layer.vmask) {
+    return Json();
+  }
+  Json out = vector_mask_json(*layer.vmask);
+  out.erase("generation");
+  return out;
+}
+
+int keep_blocks(Layer &layer, const PsdLayer &l, const std::set<std::string> &modelled) {
+  auto kept = std::make_shared<LayerKept>();
+  for (const PsdBlock &b : l.kept) {
+    if (b.key != "lclr" && modelled.count(b.key) == 0) {
+      kept->blocks.push_back(make_kept(b.key, 0, "", kept_guard(b.key), b.data));
+    }
+  }
+  if (kept->blocks.empty()) {
+    return 0;
+  }
+  kept->layer_id = layer.id;
+  kept->generation = layer.generation;
+  kept->vector_mask = vector_mask_state(layer);
+  kept->style = style_state(layer);
+  layer.psd_kept = kept;
+  return static_cast<int>(kept->blocks.size());
+}
+
+std::string key_list(const std::set<std::string> &keys) {
+  std::string out;
+  for (const std::string &k : keys) {
+    out += (out.empty() ? "" : ", ") + k;
+  }
+  return out;
+}
+
+struct KeptWriter {
+  Report &report;
+  int written = 0;
+  std::set<std::string> keys;
+
+  bool attach(PsdOutLayer &o, const Layer &layer) {
+    if (!layer.psd_kept || layer.psd_kept->layer_id != layer.id) {
+      return false;
+    }
+    const LayerKept &k = *layer.psd_kept;
+    const bool pixels = layer.generation == k.generation && vector_mask_state(layer) == k.vector_mask;
+    const bool style = style_state(layer) == k.style;
+    std::set<std::string> dropped;
+    bool style_kept = false;
+    for (const KeptBlock &b : k.blocks) {
+      const bool ok = b.guard == KeptGuard::Free || (b.guard == KeptGuard::Pixels && pixels) ||
+                      (b.guard == KeptGuard::Style && style);
+      if (!ok) {
+        dropped.insert(b.key);
+        continue;
+      }
+      o.kept.push_back({b.key, *b.data});
+      keys.insert(b.key);
+      ++written;
+      style_kept = style_kept || b.guard == KeptGuard::Style;
+    }
+    if (!dropped.empty()) {
+      report.degraded("layer " + quoted(layer.name) + ": Photoshop data not written because the layer changed since it was opened (" +
+                      key_list(dropped) + ")");
+    }
+    return style_kept;
+  }
+
+  void documents(const DocState &state, std::vector<PsdResource> &resources, std::vector<PsdBlock> *globals) {
+    if (!state.psd_kept) {
+      return;
+    }
+    const DocKept &k = *state.psd_kept;
+    const bool resized = k.width != state.width || k.height != state.height;
+    std::set<std::string> dropped;
+    for (const KeptBlock &r : k.resources) {
+      if (resized && (r.id == 1025 || r.id == 1050 || r.id == 1080)) {
+        dropped.insert("resource " + std::to_string(r.id));
+        continue;
+      }
+      resources.push_back({r.id, r.name, *r.data});
+      ++written;
+    }
+    const bool type = keys.count("TySh") != 0 || keys.count("tySh") != 0;
+    const bool smart = keys.count("SoLd") != 0 || keys.count("PlLd") != 0 || keys.count("SoLE") != 0;
+    for (const KeptBlock &g : k.globals) {
+      if (!globals || (g.key == "Txt2" && !type) || (key_in(g.key, {"lnk2", "lnkD", "lnk3", "lnkE"}) && !smart)) {
+        continue;
+      }
+      globals->push_back({g.key, *g.data});
+      ++written;
+    }
+    if (!dropped.empty()) {
+      report.degraded("Photoshop data that depends on the canvas size not written (" + key_list(dropped) + ")");
+    }
+  }
+};
+
 std::optional<VectorMask> vector_mask_from_psd(const PsdLayer &l, int width, int height, bool &approximated) {
   for (const PsdBlock &b : l.kept) {
     if ((b.key != "vmsk" && b.key != "vsms") || b.data.size() < 8) {
@@ -381,6 +501,20 @@ void import_extras(const PsdDocument &psd, DocState &state, Report &report, Thre
   if (!state.guides.h.empty() || !state.guides.v.empty()) {
     report.preserved(std::to_string(state.guides.h.size() + state.guides.v.size()) + " guides");
   }
+  if (!psd.resources.empty() || !psd.globals.empty()) {
+    auto kept = std::make_shared<DocKept>();
+    kept->width = w;
+    kept->height = h;
+    for (const PsdResource &r : psd.resources) {
+      kept->resources.push_back(make_kept("", r.id, r.name, KeptGuard::Free, r.data));
+    }
+    for (const PsdBlock &g : psd.globals) {
+      kept->globals.push_back(make_kept(g.key, 0, "", KeptGuard::Free, g.data));
+    }
+    state.psd_kept = kept;
+    report.preserved(std::to_string(psd.resources.size()) + " image resources and " + std::to_string(psd.globals.size()) +
+                     " document data blocks the editor does not model, written back on PSD export");
+  }
 }
 
 }
@@ -435,6 +569,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   int vector_masks = 0;
   int masks = 0;
   int groups = 0;
+  int kept_blocks = 0;
   for (std::size_t k = 0; k < psd.layers.size(); ++k) {
     const PsdLayer &l = psd.layers[k];
     if (l.section == PsdSection::GroupEnd) {
@@ -474,6 +609,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
           report.degraded("group " + quoted(l.name) + ": blend mode '" + l.blend_key + "' replaced by Normal");
         }
       }
+      kept_blocks += keep_blocks(group, l, {});
       state.layers.push_back(std::move(group));
       ++groups;
       continue;
@@ -506,6 +642,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       for (const std::string &note : adj.notes) {
         report.degraded("adjustment layer " + name + " (" + adj.name + "): " + note);
       }
+      kept_blocks += keep_blocks(layer, l, kAdjustKeys);
       state.layers.push_back(std::move(layer));
       ++adjustments;
       continue;
@@ -605,6 +742,14 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
                   (fx.notes.empty() ? std::string() : " (" + fx.notes.front() + ")"));
     }
     layer.clipped = l.clipping;
+    std::set<std::string> modelled;
+    if (layer.vmask) {
+      modelled.insert({"vmsk", "vsms"});
+    }
+    if (layer.fill_layer) {
+      modelled.insert({"SoCo", "GdFl"});
+    }
+    kept_blocks += keep_blocks(layer, l, modelled);
     state.layers.push_back(std::move(layer));
     ++pixel_layers;
   }
@@ -638,6 +783,10 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   }
   if (groups > 0) {
     report.preserved(std::to_string(groups) + " layer groups");
+  }
+  if (kept_blocks > 0) {
+    report.preserved(std::to_string(kept_blocks) +
+                     " layer data blocks the editor does not model, written back on PSD export while their layers are unchanged");
   }
   import_extras(psd, state, report, pool);
   refresh_effects(state, pool);
@@ -679,6 +828,8 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       resources.push_back(
           {static_cast<std::uint16_t>(2000 + i), p.name, path_records(p.subpaths, state.width, state.height)});
     }
+    KeptWriter flat_kept{report, 0, {}};
+    flat_kept.documents(state, resources, nullptr);
     std::vector<std::array<std::uint8_t, 3>> palette(state.palette.begin(), state.palette.end());
     const int w = state.width;
     write_psd_flat(
@@ -716,6 +867,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   int fill_layers = 0;
   int styled_layers = 0;
   int vector_masks = 0;
+  KeptWriter kept{report, 0, {}};
   auto attach_mask = [&](PsdOutLayer &o, const Layer &layer) {
     if (layer.vmask) {
       o.blocks.push_back({"vmsk", vector_mask_block(*layer.vmask, state.width, state.height)});
@@ -758,6 +910,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       folder.protect = protect_from_locks(layer.locks);
       attach_mask(folder, layer);
       put_label(folder.blocks, layer.color_label);
+      kept.attach(folder, layer);
       out.push_back(std::move(folder));
       ++groups;
       continue;
@@ -783,6 +936,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
         report.degraded("adjustment layer " + quoted(layer.name) + ": " + note);
       }
       put_label(a.blocks, layer.color_label);
+      kept.attach(a, layer);
       out.push_back(std::move(a));
       ++adjust_layers;
       continue;
@@ -797,9 +951,12 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     o.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
     o.protect = protect_from_locks(layer.locks);
     put_label(o.blocks, layer.color_label);
+    const bool style_kept = kept.attach(o, layer);
     if (layer.style && layer.style->any_enabled()) {
-      const std::vector<PsdBlock> fx = style_to_psd(*layer.style, layer.fx_hidden);
-      o.blocks.insert(o.blocks.end(), fx.begin(), fx.end());
+      if (!style_kept) {
+        const std::vector<PsdBlock> fx = style_to_psd(*layer.style, layer.fx_hidden);
+        o.blocks.insert(o.blocks.end(), fx.begin(), fx.end());
+      }
       ++styled_layers;
     }
     const IRect rect = o.rect;
@@ -899,6 +1056,8 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     resources.push_back(
         {static_cast<std::uint16_t>(2000 + i), p.name, path_records(p.subpaths, state.width, state.height)});
   }
+  std::vector<PsdBlock> globals;
+  kept.documents(state, resources, &globals);
   write_psd(
       state.width, state.height, out,
       [&](int y, int rows, std::uint8_t *dst, std::size_t stride) {
@@ -908,7 +1067,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
           composite_region(visible, IRect{0, y, w, rows}, dst, stride, pool);
         }
       },
-      sink, pool, channels, resources, state.depth == 16 ? 16 : 8, state.gray);
+      sink, pool, channels, resources, state.depth == 16 ? 16 : 8, state.gray, globals);
   report.preserved(std::to_string(out.size() - static_cast<std::size_t>(groups) * 2) +
                    " layers with names, positions, opacity, visibility and blend modes");
   if (masks > 0) {
@@ -943,6 +1102,9 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
   }
   if (!state.guides.h.empty() || !state.guides.v.empty()) {
     report.preserved(std::to_string(state.guides.h.size() + state.guides.v.size()) + " guides");
+  }
+  if (kept.written > 0) {
+    report.preserved(std::to_string(kept.written) + " Photoshop data blocks from the opened file, unchanged");
   }
   return report.json();
 }

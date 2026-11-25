@@ -162,6 +162,20 @@ std::vector<PackBlob> Kernel::collect_blobs(const DocState &from, const DocState
       }
     }
   }
+  auto add_kept = [&](const std::vector<KeptBlock> &kept) {
+    for (const KeptBlock &b : kept) {
+      add(PackKind::Blob, b.digest, b.data->data(), b.data->size());
+    }
+  };
+  for (const Layer &l : to.layers) {
+    if (l.psd_kept) {
+      add_kept(l.psd_kept->blocks);
+    }
+  }
+  if (to.psd_kept) {
+    add_kept(to.psd_kept->resources);
+    add_kept(to.psd_kept->globals);
+  }
   return blobs;
 }
 

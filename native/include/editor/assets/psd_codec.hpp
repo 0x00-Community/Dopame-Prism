@@ -30,7 +30,9 @@ struct PsdBlock {
   std::vector<std::uint8_t> data;
 };
 
-bool psd_kept_block(const std::string &key);
+bool psd_record_block(const std::string &key);
+bool psd_kept_resource(std::uint16_t id);
+bool psd_kept_global(const std::string &key);
 
 struct PsdLayer {
   std::string name;
@@ -73,6 +75,8 @@ struct PsdDocument {
   std::vector<std::uint8_t> icc;
   std::vector<std::uint8_t> guides;
   std::vector<std::uint8_t> xmp;
+  std::vector<PsdResource> resources;
+  std::vector<PsdBlock> globals;
   std::vector<std::array<std::uint8_t, 3>> palette;
   int palette_count = 0;
   int transparent_index = -1;
@@ -100,6 +104,7 @@ struct PsdOutLayer {
   bool mask_disabled = false;
   PsdRows mask;
   std::vector<PsdBlock> blocks;
+  std::vector<PsdBlock> kept;
 };
 
 using PsdSink = std::function<void(const std::uint8_t *data, std::size_t size)>;
@@ -115,6 +120,7 @@ void write_psd_flat(int width, int height, int mode, const std::vector<std::arra
 
 void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, const PsdRows &merged,
                const PsdSink &sink, ThreadPool &pool, const std::vector<PsdOutChannel> &channels = {},
-               const std::vector<PsdResource> &resources = {}, int depth = 8, bool gray = false);
+               const std::vector<PsdResource> &resources = {}, int depth = 8, bool gray = false,
+               const std::vector<PsdBlock> &globals = {});
 
 }

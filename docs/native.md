@@ -827,6 +827,8 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - **图像资源块**：`'8BIM'`、id、Pascal 名、数据；路径是 id 2000..2997。
 - **Alpha 通道**：名字来自资源 1045（Unicode）或 1006（Pascal），平面（w × h 字节）来自图像数据最后的几个通道。Photoshop 给颜色通道之后的每个通道命名，合并透明度排第一（“Transparency”），其余是 alpha 通道。导出时 alpha 通道跟在合成图的四个通道之后，由 1006 / 1045 命名（名字以 NUL 结尾），资源 1053（alpha 标识）里 0 标记合并透明度，和 Photoshop 写的一样。
 - **蒙版**：图层或组的蒙版写成记录的蒙版通道；读入后路径和 alpha 通道一起导入文档（不能解析的路径记为 degraded）。
+- **未建模数据的回写**（协议 §3.2 “Unmodelled data”）：`psd_read` 把记录字段以外的每个图层块原样放进 `PsdLayer::kept`（`psd_record_block` 列出例外），`psd_kept_resource` / `psd_kept_global` 决定留下哪些图像资源和图层信息之后的文档级块（`PsdDocument::resources` / `globals`）。导入时去掉由模型重建的块，其余变成 `Layer::psd_kept`（`LayerKept`：图层 id、导入时的 `generation`、矢量蒙版和样式的 JSON、块列表）与 `DocState::psd_kept`（`DocKept`：导入时的画布尺寸、资源、文档级块）；每块是 `KeptBlock`（键或资源 id + 名字、守卫类别、共享的字节、SHA-256）。快照里只放键 / 守卫 / 哈希 / 长度（`layer_kept_json`），字节作为 tile pack 的第 2 类 blob（`PackKind::Blob`）由 `collect_blobs` 写入、恢复时按哈希取回（缺失与瓦片缺失一样拒绝恢复）。导出由 `KeptWriter` 按守卫筛选：自由块总写；样式块在样式（含隐藏开关）与导入时相同时写原始字节并跳过 `style_to_psd`；其余块要求 `generation` 和矢量蒙版（不含 `generation`）都没变。图层 id 不同（复制出来的图层）不写。`write_psd` 把图层的 `kept` 写在自己的块之后、`lsct` 之前，长度照原样（奇数长度补 1 个不计入的 0）；文档级块写在全局蒙版信息之后，长度照原样、补 0 到 4 字节，并在图层信息末尾补 0 / 2 个字节让它们从 4 字节边界开始（我们的读取器按绝对位置对齐，psd-tools 按长度对齐，这样两者一致）。
+- **最初的问题**：保留了资源 1057（版本信息）时，psd-tools 的 `has_preview()` 读到原文件“没有真合并图”的标记（原文件关了“最大兼容”），把我们写出的真合并图当作没有。1057 描述的是原文件，所以和缩略图一样不保留。
 
 ### 6.42 色彩配置文件（`color_profile.cpp`、`color_convert.cpp`、`color_ops.cpp`）
 
@@ -839,7 +841,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 ### 6.43 PSD 描述符、调整 / 填充图层与样式（`psd_descriptor.cpp`、`psd_layers.cpp`）
 
-- `psd_read` 把调整、填充、效果块的原始字节留在 `PsdLayer::kept`（`psd_kept_block` 列表），`psd_write` 写 `PsdOutLayer::blocks`（4 字节对齐）。解释都在 `psd_layers.cpp`（editor_document，因为要用 `AdjustParams` / `LayerStyle`）。
+- `psd_read` 把记录字段以外的所有图层块的原始字节留在 `PsdLayer::kept`（调整、填充、效果的解释从这里按键查找；其余的回写见 §6.40），`psd_write` 写 `PsdOutLayer::blocks`（4 字节对齐）。解释都在 `psd_layers.cpp`（editor_document，因为要用 `AdjustParams` / `LayerStyle`）。
 - 描述符：ID 为 `u32 长度 + 字符串`，长度 0 表示 4 字符代码；名字是带 NUL 的 UTF-16 计数。JSON 表示：浮点 = `doub`，整数 = `long`，`{_enum,_value}`、`{_unit,_value}`、带 `_class` 的对象、数组 = `VlLs`、`{_raw,_hex}` = `tdta` / `alis`。写时 4 字符的键都按代码写。
 - 格式要点（与 psd-tools 1.11 的解析对过）：levl 版本 2、29 条记录（每条输入下限 / 上限、输出下限 / 上限、伽马 ×100）；curv `B is_map · u16 版本 1 · u32 通道位图`，点是（输出, 输入）；hue2 版本 2；blnc 三组 int16 加保持明度；phfl 版本 2 = 颜色空间 + 4 个 u16（版本 3 才是 XYZ，最初写反了，psd-tools 读出 None 后改正）；selc 第一条记录保留；mixr 每个输出通道 5 个 int16（R G B 黑 常数）。
 - 效果：`present` 写成与 `enab` 相同（psd-tools 只认 present 为真的效果）；外发光的扩展写在 `Ckmt`（psd-tools 的 `spread` 属性读的是 `ShdN`，所以校验用 `choke`）。
@@ -1571,7 +1573,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 90. **滤镜结果 alpha 字节为 0 时颜色也清零**：按量化后的字节判断，不按 float 的 `a > 0` 判断，与 GPU 预览一致；`k == 0` 的像素例外（逐字节不变，§5.11）。
 
 91. **PSD 组展平**：没有图层组，组记录不进文档；组的可见性和不透明度下传给子图层，组的混合模式（含“穿透”以外的模式）丢弃，都列入 `degraded`。
-92. **PSD 里不支持的内容**：类型图层、智能对象、填充图层保留像素（Photoshop 存了渲染好的像素），列入 `degraded`；调整图层（没有像素）与图层效果列入 `lost`；剪贴蒙版、矢量蒙版忽略。未知的附加信息块不回写（STD-021 要求的“未知块往返”还没做，记在 §10）。
+92. **PSD 里不支持的内容**：类型图层、智能对象、填充图层保留像素（Photoshop 存了渲染好的像素），列入 `degraded`；调整图层（没有像素）与图层效果列入 `lost`；剪贴蒙版、矢量蒙版忽略。（后来：未建模的附加信息块原样保留并在图层未变时回写，§6.40。）
 93. **PSD 不透明度是 8 位**：导出 `round(opacity · 255)`，所以往返后不透明度变成 `k / 255`；测试用 0.6（= 153/255）检查合成逐字节相同。
 
 ## 10. 已知限制 / 未实现
@@ -1580,7 +1582,7 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 - 自由变换的“直接模式”（bicubic 缩小到约 1/180、bilinear 约 1/360 以下，单个目标像素的源足迹超过 2¹⁹ 像素）逐抽头读瓦片，没有优化：最坏每个目标像素要读整个图层。
 - 图像大小与非对齐的画布大小会给每个非均匀图层分配一整套新瓦片（无法与旧状态共享），它们和旧网格一起留在历史里：4096² 照片层每做一次约多 64–100 MiB；没有按内存预算检查或裁剪。
 - 历史条数不设上限，内存随“改过的瓦片”增长（COW 只存变化的瓦片；4096² 上一笔 2000 印点约 48 块 = 12 MiB）。没有按内存预算裁剪历史。
-- PSD：未知的附加信息块不回写（STD-021 的“未知块往返”）；不导出 PSB（超过 4 GiB 的图层数据以 `UNSUPPORTED` 拒绝，画布上限 16384² 时实际碰不到）；读入时一个图层整块解码在内存里（8192² 图层约 256 MiB 临时内存）；CMYK、Lab、索引色、32 位不支持。
+- PSD：未建模的块只在图层未变时回写（§6.40），编辑过的文字 / 智能对象图层仍然只剩像素；智能对象导入为像素（嵌入的源文件不成为 M98 的智能对象图层）；不导出 PSB（超过 4 GiB 的图层数据以 `UNSUPPORTED` 拒绝，画布上限 16384² 时实际碰不到）；读入时一个图层整块解码在内存里（8192² 图层约 256 MiB 临时内存）；CMYK、Lab、索引色、32 位不支持。
 - journal：检查点与压缩已有（§6.28），但撤销历史不恢复。`fsync` 在 macOS 上不等于落到盘片（需要 `F_FULLFSYNC`，慢一个数量级），这里按协议用 `fsync`。
 - `deadline_ms` 只在开始执行前检查；执行中的操作不可中断，`job.cancel` 恒返回 `false`。
 - 图层种类：栅格、文字、组（§6.22）、调整图层（§6.23）、形状（§6.25）、填充图层（§6.38）；剪贴蒙版（§6.38）。没有智能对象、矢量蒙版、蒙版的“链接”开关（`layer.translate` / `layer.transform` 总是带着蒙版，`pixels.move` 总是不动蒙版）、蒙版属性面板的浓度 / 羽化。文字图层的像素全部由页面渲染，Worker 不排版、不检查像素与 `text` 是否一致。

@@ -15,7 +15,7 @@ namespace editor {
 constexpr char kPackMagic[4] = {'D', 'P', 'K', '1'};
 constexpr std::size_t kPackHeader = 4 + 1 + 32 + 4;
 
-enum class PackKind : std::uint8_t { RasterTile = 0, MaskTile = 1 };
+enum class PackKind : std::uint8_t { RasterTile = 0, MaskTile = 1, Blob = 2 };
 
 struct PackBlob {
   PackKind kind = PackKind::RasterTile;

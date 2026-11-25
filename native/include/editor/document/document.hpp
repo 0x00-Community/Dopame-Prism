@@ -5,6 +5,7 @@
 #include "editor/base/tile_store.hpp"
 #include "editor/document/duotone.hpp"
 #include "editor/document/path.hpp"
+#include "editor/document/psd_kept.hpp"
 #include "editor/document/vector_mask.hpp"
 #include "editor/operators/adjust.hpp"
 #include "editor/operators/blend.hpp"
@@ -66,6 +67,7 @@ struct Layer {
   std::uint8_t color_label = 0;
   SmartPtr smart;
   std::uint64_t smart_version = 0;
+  LayerKeptPtr psd_kept;
 };
 
 constexpr std::uint8_t kLockTransparent = 1;
@@ -121,6 +123,7 @@ struct DocState {
   std::vector<DuotoneInk> duotone;
   bool bitmap = false;
   std::shared_ptr<const AdjustParams> duotone_map;
+  DocKeptPtr psd_kept;
 };
 
 inline std::string channel_key(const std::string &id) { return "#" + id; }
