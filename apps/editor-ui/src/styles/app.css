@@ -5427,3 +5427,29 @@ input:disabled {
   width: 0;
   min-width: 100%;
 }
+
+/* Notices: a refused action or a finished export shows for a few seconds near the top of the
+   canvas, like a Photoshop tooltip; it never takes a click. */
+.notice-toast {
+  position: absolute;
+  top: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  max-width: min(560px, calc(100% - 64px));
+  padding: 7px 14px;
+  border: 1px solid #4a4a4a;
+  border-radius: 4px;
+  background: rgba(32, 32, 32, 0.96);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+  pointer-events: none;
+}
+
+.notice-toast.refusal {
+  border-color: #6a5430;
+  box-shadow: inset 3px 0 0 #e0a040, 0 4px 16px rgba(0, 0, 0, 0.45);
+}

@@ -4,6 +4,7 @@ import { op, type EditOp, type OpArgs, type OpName, type SelectionShape } from '
 import type { Rgb } from '../model/types.ts'
 import { viewport, lockBlocks, guarded, channelArg, backgroundFill } from './internal.ts'
 import { guardLayer } from './guard.ts'
+import { notify } from '../state/notify.ts'
 
 export function moveSelectedPixels(id: string, dx: number, dy: number): Promise<void> {
   const doc = store.doc
@@ -75,7 +76,7 @@ export function modifySelection(kind: ModifyKind, radius: number): void {
   if (!store.doc?.selection) return
   const label = { border: 'Border', smooth: 'Smooth', expand: 'Expand', contract: 'Contract' }[kind]
   void selectionOp(label, 'selection.modify', { kind, radius }).then(() => {
-    if (store.doc && !store.doc.selection) store.set({ status: 'No pixels are selected.' })
+    if (store.doc && !store.doc.selection) notify('refusal', 'No pixels are selected.')
   })
 }
 
@@ -118,7 +119,7 @@ export function colorRange(kind: ColorRangeKind, fuzziness: number, mode: Select
   const colors = store.state.colorSamples
   if (kind === 'sampled' && colors.length === 0) return
   void selectionOp('Color Range', 'selection.color_range', kind === 'sampled' ? { colors, fuzziness, mode } : { range: kind, mode }).then(() => {
-    if (store.doc && !store.doc.selection) store.set({ status: 'No pixels are selected.' })
+    if (store.doc && !store.doc.selection) notify('refusal', 'No pixels are selected.')
   })
 }
 
@@ -134,7 +135,7 @@ export function toggleQuickMask(): void {
     return
   }
   void selectionOp('Clear Quick Mask', 'quickmask.exit', {}).then(() => {
-    if (store.doc === doc && !doc.quickMask && !doc.selection) store.set({ status: 'No pixels are selected.' })
+    if (store.doc === doc && !doc.quickMask && !doc.selection) notify('refusal', 'No pixels are selected.')
   })
 }
 

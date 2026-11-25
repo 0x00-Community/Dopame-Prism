@@ -513,6 +513,7 @@ export interface AppState {
   readonly stylePage: import('../model/styles.ts').StylePage
   readonly menu: string | null
   readonly status: string
+  readonly notice: { readonly kind: 'refusal' | 'info'; readonly text: string; readonly id: number } | null
   readonly hud: boolean
   readonly rulers: boolean
   readonly showGuides: boolean
@@ -702,6 +703,7 @@ class Store {
     stylePage: 'blending',
     menu: null,
     status: 'Starting…',
+    notice: null,
     hud: false,
     rulers: true,
     showGuides: true,

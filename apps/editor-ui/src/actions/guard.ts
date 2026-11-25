@@ -5,6 +5,7 @@ import { op } from '../model/ops.ts'
 import type { LayerNode, LockName, Rect, Rgb } from '../model/types.ts'
 import { lockRefusal, commitLocal, guarded, channelArg } from './internal.ts'
 import type { ReplaceMode } from '../model/ops.ts'
+import { notify } from '../state/notify.ts'
 
 export interface LayerGuard {
   readonly group?: string
@@ -18,7 +19,7 @@ export function guardLayer(doc: DocumentSession, guard: LayerGuard): LayerNode |
   const layer = doc.activeLayer
   if (!layer) return null
   const refuse = (status: string) => {
-    store.set({ status })
+    notify('refusal', status)
     return null
   }
   if (doc.channelTarget) return guard.mask ? refuse(doc.quickMask ? 'This command does not work in Quick Mask mode yet.' : 'This command does not work on an alpha channel yet.') : layer
@@ -72,7 +73,7 @@ export interface StrokeCommit {
 export function commitPatternStroke(doc: DocumentSession, layerId: string, stroke: Omit<StrokeCommit, 'tool'>): void {
   const pattern = store.state.patterns.find((p) => p.id === store.state.patternStamp.patternId) ?? store.state.patterns[0]
   if (!pattern) {
-    store.set({ status: 'Define a pattern first (Edit > Define Pattern).' })
+    notify('refusal', 'Define a pattern first (Edit > Define Pattern).')
     return
   }
   const args = { ...stroke, color: [...stroke.color], w: pattern.w, h: pattern.h, binary_index: 0, aligned: store.state.patternStamp.aligned }

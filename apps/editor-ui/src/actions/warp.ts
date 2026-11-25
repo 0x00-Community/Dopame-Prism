@@ -5,6 +5,7 @@ import { op } from '../model/ops.ts'
 import { isIdentity, warpPreset, type WarpStyle } from '../model/geometry/warp.ts'
 import { viewport, guarded } from './internal.ts'
 import { guardLayer } from './guard.ts'
+import { notify } from '../state/notify.ts'
 
 export function beginWarp(): void {
   const doc = store.doc
@@ -19,15 +20,15 @@ export function beginWarp(): void {
   })
   if (!layer) return
   if (!ownsPixels(layer)) {
-    store.set({ status: 'Could not warp it because the target layer is an adjustment layer.' })
+    notify('refusal', 'Could not warp it because the target layer is an adjustment layer.')
     return
   }
   if (doc.selection) {
-    store.set({ status: 'Warp transforms whole layers; deselect first.' })
+    notify('refusal', 'Warp transforms whole layers; deselect first.')
     return
   }
   if (layer.bounds.w <= 0 || layer.bounds.h <= 0) {
-    store.set({ status: 'Could not use Warp because the layer is empty.' })
+    notify('refusal', 'Could not use Warp because the layer is empty.')
     return
   }
   const box = { ...layer.bounds }

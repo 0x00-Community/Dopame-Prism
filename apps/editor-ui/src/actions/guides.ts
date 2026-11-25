@@ -5,6 +5,7 @@ import { extraShown } from '../state/extras.ts'
 import type { DocumentSession } from '../session/session.ts'
 import type { Guides } from '../model/types.ts'
 import { contentBounds } from '../model/layerTree.ts'
+import { notify } from '../state/notify.ts'
 
 export type { Guides } from '../model/types.ts'
 
@@ -88,7 +89,7 @@ export function guidesFromShape(doc: DocumentSession): void {
   const node = doc.activeLayer
   const b = node ? (node.content_bounds ?? node.bounds) : null
   if (!b || b.w <= 0 || b.h <= 0) {
-    store.set({ status: 'The active layer has no content to make guides from.' })
+    notify('refusal', 'The active layer has no content to make guides from.')
     return
   }
   const g = guidesOf(doc)

@@ -3,6 +3,7 @@ import { store } from '../../../state/store.ts'
 import { DabPath } from '../../../paint/dabs.ts'
 import { modeOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
+import { notify } from '../../../state/notify.ts'
 
 export function wand(ctx: GestureContext): null {
   const { e, start } = ctx
@@ -13,7 +14,7 @@ export function wand(ctx: GestureContext): null {
 export function backgroundEraser(ctx: GestureContext): Gesture | null {
   const { d, start } = ctx
   if (d.maskTarget || d.channelTarget) {
-    store.set({ status: 'The background eraser works on layer pixels only.' })
+    notify('refusal', 'The background eraser works on layer pixels only.')
     return null
   }
   if (!actions.guardLayer(d, { group: 'use the tool', hidden: 'use the tool', text: 'erasing it', locks: { verb: 'use the background eraser', refuse: ['pixels', 'transparent'] } })) return null

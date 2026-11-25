@@ -2,6 +2,7 @@ import type { Measurement, MeasureScale } from '../state/types.ts'
 import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
 import { pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
+import { notify } from '../state/notify.ts'
 
 export const DEFAULT_SCALE: MeasureScale = { pixels: 1, length: 1, units: 'pixels' }
 
@@ -78,7 +79,7 @@ export function recordMeasurements(): void {
     })
     return
   }
-  store.set({ status: 'Make a selection, draw a line with the Ruler tool, or count with the Count tool to record a measurement.' })
+  notify('refusal', 'Make a selection, draw a line with the Ruler tool, or count with the Count tool to record a measurement.')
 }
 
 export function deleteMeasurements(indices: readonly number[]): void {
@@ -103,6 +104,6 @@ export function exportMeasurements(): void {
     const handle = await pickSaveHandle('Measurement Log.csv', [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }])
     if (!handle) return
     await writeBytes(handle, text)
-    store.set({ status: `Exported ${rows.length} measurements to ${handle.name}` })
+    notify('info', `Exported ${rows.length} measurements to ${handle.name}`)
   })
 }

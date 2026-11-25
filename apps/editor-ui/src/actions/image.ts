@@ -6,6 +6,7 @@ import type { Rgba } from '../model/types.ts'
 import { viewport, guarded, topLevel } from './internal.ts'
 import { fit } from './view.ts'
 import { apply3, homography, type Quad } from '../model/geometry/projective.ts'
+import { notify } from '../state/notify.ts'
 
 export async function trimImage(basis: 'transparent' | 'topLeft' | 'bottomRight', sides: { top: boolean; bottom: boolean; left: boolean; right: boolean }): Promise<void> {
   const doc = store.doc
@@ -148,7 +149,7 @@ export function commitPerspectiveCrop(): void {
     [0, size.h],
   ])
   if (!matrix || !Number.isFinite(apply3(matrix, quad[0][0], quad[0][1])[0])) {
-    store.set({ status: 'The crop corners do not make a valid shape.' })
+    notify('refusal', 'The crop corners do not make a valid shape.')
     return
   }
   store.set({ perspCrop: null })
@@ -169,7 +170,7 @@ export function conditionalModeChange(sources: readonly ColorModeName[], target:
     if (!doc) return
     const from = (doc.snapshot.color_mode ?? 'rgb') as ColorModeName
     if (!sources.includes(from)) {
-      store.set({ status: `Conditional Mode Change: ${from} is not a source mode, nothing changed.` })
+      notify('refusal', `Conditional Mode Change: ${from} is not a source mode, nothing changed.`)
       return
     }
     const steps = modeChangePlan(from, target)

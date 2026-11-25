@@ -3,6 +3,7 @@ import { op } from '../model/ops.ts'
 import { rectQuad8, warped, warpField, type Quad8, type WarpPlane } from '../model/geometry/perspectiveWarp.ts'
 import { guardLayer } from './guard.ts'
 import { guarded, viewport } from './internal.ts'
+import { notify } from '../state/notify.ts'
 
 const SNAP = 12
 
@@ -20,7 +21,7 @@ export function beginPerspectiveWarp(): void {
   const doc = store.doc
   if (!doc) return
   if (doc.selection) {
-    store.set({ status: 'Perspective Warp works on whole layers; deselect first.' })
+    notify('refusal', 'Perspective Warp works on whole layers; deselect first.')
     return
   }
   const layer = guardLayer(doc, {

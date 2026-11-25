@@ -5,6 +5,7 @@ import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { pickFolder, pickImages } from '../platform/fileAccess.ts'
 import { safeStem, uniqueNamer } from '../formats/fileNames.ts'
+import { notify } from '../state/notify.ts'
 
 export function fitSize(w: number, h: number, maxW: number, maxH: number, enlarge: boolean): { width: number; height: number } {
   let k = Math.min(maxW / w, maxH / h)
@@ -102,6 +103,6 @@ export function runImageProcessor(o: ProcessorOptions): Promise<void> {
       })
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    store.set({ status: `Image Processor wrote ${written} file${written === 1 ? '' : 's'} for ${sources.length} image${sources.length === 1 ? '' : 's'} to ${root.name} in ${seconds} s` })
+    notify('info', `Image Processor wrote ${written} file${written === 1 ? '' : 's'} for ${sources.length} image${sources.length === 1 ? '' : 's'} to ${root.name} in ${seconds} s`)
   }) as Promise<void>
 }

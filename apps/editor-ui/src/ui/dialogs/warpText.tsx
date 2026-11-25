@@ -5,6 +5,7 @@ import { NO_WARP, TEXT_WARP_STYLES, type TextWarp, type TextWarpStyle } from '..
 import { Dropdown, Field, Slider } from '../widgets/widgets.tsx'
 import { DialogFrame, close, Radios } from './frame.tsx'
 import { useDialogValues } from '../hooks/sticky.ts'
+import { notify } from '../../state/notify.ts'
 
 export function WarpTextDialog() {
   const doc = useDoc()
@@ -43,7 +44,8 @@ export function WarpTextDialog() {
     </Field>
   )
   if (!id) {
-    store.set({ dialog: null, status: 'Select a type layer to warp its text.' })
+    store.set({ dialog: null })
+    notify('refusal', 'Select a type layer to warp its text.')
     return null
   }
   return (

@@ -6,6 +6,7 @@ import { recordStep } from '../state/presets/macroStore.ts'
 import { op, type EditOp } from '../model/ops.ts'
 import type { Adjustment, BlendMode, LayerNode, LayerStyleSpec, LockName, Rect } from '../model/types.ts'
 import { viewport, lockBlocks, guarded, layerIndex, topLevel } from './internal.ts'
+import { notify } from '../state/notify.ts'
 
 export function newLayer(): void {
   const doc = store.doc
@@ -188,7 +189,7 @@ export function arrangeLayer(where: 'front' | 'forward' | 'backward' | 'back'): 
   if (!doc || !layer) return
   const isBackground = (n: LayerNode) => n.parent_id === null && n.name === 'Background' && doc.layers[0]?.id === n.id
   if (isBackground(layer)) {
-    store.set({ status: 'Could not arrange the Background layer.' })
+    notify('refusal', 'Could not arrange the Background layer.')
     return
   }
   const siblings = doc.layers.filter((n) => n.parent_id === layer.parent_id)
@@ -234,7 +235,7 @@ export function distributeLayers(edge: 'top' | 'vcenter' | 'bottom' | 'left' | '
   if (!doc) return
   const layers = doc.selectedTop.map((id) => doc.layers.find((n) => n.id === id)).filter((n): n is LayerNode => !!n && n.bounds.w > 0 && n.bounds.h > 0)
   if (layers.length < 3) {
-    store.set({ status: 'Select three or more layers to distribute them.' })
+    notify('refusal', 'Select three or more layers to distribute them.')
     return
   }
   if (lockBlocks(doc, ['position'], 'distribute the layers')) return
@@ -292,7 +293,7 @@ export function openLayerStyle(page: StylePage = 'blending'): void {
   const layer = doc?.activeLayer
   if (!doc || !layer) return
   if (!ownsPixels(layer)) {
-    store.set({ status: `Could not open Layer Style because the target layer is ${isGroup(layer) ? 'a group' : 'an adjustment layer'}.` })
+    notify('refusal', `Could not open Layer Style because the target layer is ${isGroup(layer) ? 'a group' : 'an adjustment layer'}.`)
     return
   }
   store.set({ dialog: 'layerStyle', stylePage: page })
@@ -330,7 +331,7 @@ export function ungroupLayer(): void {
   const layer = doc?.activeLayer
   if (!doc || !layer) return
   if (!isGroup(layer)) {
-    store.set({ status: 'Ungroup Layers needs a layer group as the target.' })
+    notify('refusal', 'Ungroup Layers needs a layer group as the target.')
     return
   }
   void guarded(() => doc.commit('Ungroup Layers', [op('layer.ungroup', layer.id, {})]))
@@ -349,7 +350,7 @@ export function toggleClippingMask(): void {
   const layer = doc?.activeLayer
   if (!doc || !layer) return
   if (layer.kind === 'group') {
-    store.set({ status: 'Could not create the clipping mask because the layer is a group.' })
+    notify('refusal', 'Could not create the clipping mask because the layer is a group.')
     return
   }
   const clipped = !layer.clipped
@@ -405,7 +406,7 @@ export function applyLayerStyle(style: LayerStyleSpec | null, fill: number, opac
 export function applyAdjustmentEdit(adj: Adjustment): void {
   const layer = store.doc?.activeLayer
   if (!layer || layer.kind !== 'adjustment' || layer.adjustment?.kind !== adj.kind) {
-    store.set({ status: `Select a ${ADJUST_LABELS[adj.kind]} adjustment layer to play this step.` })
+    notify('refusal', `Select a ${ADJUST_LABELS[adj.kind]} adjustment layer to play this step.`)
     return
   }
   commitAdjustment(layer.id, adj)
@@ -441,7 +442,7 @@ export function reverseLayers(): void {
   const ids = doc.selectedTop
   const first = doc.layers.find((n) => n.id === ids[0])
   if (ids.length < 2 || !first || ids.some((id) => doc.layers.find((n) => n.id === id)?.parent_id !== first.parent_id)) {
-    store.set({ status: 'Select two or more layers in the same group to reverse them.' })
+    notify('refusal', 'Select two or more layers in the same group to reverse them.')
     return
   }
   const order = doc.layers.filter((n) => n.parent_id === first.parent_id).map((n) => n.id)
@@ -478,7 +479,7 @@ export function deleteHiddenLayers(): void {
   const doomed = doc.layers.filter((n) => !n.visible && !hiddenAbove(n))
   if (doomed.length === 0) return
   if (doomed.length === doc.layers.length) {
-    store.set({ status: 'Every layer is hidden; a document needs at least one layer.' })
+    notify('refusal', 'Every layer is hidden; a document needs at least one layer.')
     return
   }
   void guarded(() => doc.commit('Delete Hidden Layers', doomed.map((n) => op('layer.delete', n.id, {}))))

@@ -5,6 +5,7 @@ import type { LayerNode } from '../model/types.ts'
 import { layerId, vectorElement } from './copyCss.ts'
 import { guarded } from './internal.ts'
 import { pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
+import { notify } from '../state/notify.ts'
 
 function plain(n: LayerNode): boolean {
   const effects = n.style && !n.effects_hidden && Object.values(n.style).some((e) => typeof e === 'object' && e !== null && (e as { enabled?: boolean }).enabled)
@@ -74,6 +75,6 @@ export function exportSvg(size?: { readonly width: number; readonly height: numb
     const { svg, vectors, images, groups, skipped } = await buildSvg(doc, size)
     await writeBytes(handle, svg)
     const ms = Math.round(performance.now() - t0)
-    store.set({ status: `Exported ${handle.name}: ${vectors} vector layer${vectors === 1 ? '' : 's'}, ${images} image${images === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}${skipped ? `, ${skipped} adjustment layer${skipped === 1 ? '' : 's'} not exported` : ''} (${Math.round(svg.length / 1024)} KB, ${ms} ms)` })
+    notify('info', `Exported ${handle.name}: ${vectors} vector layer${vectors === 1 ? '' : 's'}, ${images} image${images === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}${skipped ? `, ${skipped} adjustment layer${skipped === 1 ? '' : 's'} not exported` : ''} (${Math.round(svg.length / 1024)} KB, ${ms} ms)`)
   }) as Promise<void>
 }

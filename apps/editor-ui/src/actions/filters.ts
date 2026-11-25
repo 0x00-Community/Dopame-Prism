@@ -7,6 +7,7 @@ import { viewport, guarded } from './internal.ts'
 import { guardLayer } from './guard.ts'
 import { filterArgs } from '../model/filterArgs.ts'
 import type { EditOp } from '../model/ops.ts'
+import { notify } from '../state/notify.ts'
 
 const FILTER_LABELS: Record<FilterPreview['kind'], string> = {
   gaussian_blur: 'Gaussian Blur',
@@ -189,7 +190,7 @@ export function editSmartFilter(layerId: string, index: number): void {
   if (!doc || !f) return
   const ui = f.args.ui as FilterUi | undefined
   if (!ui) {
-    store.set({ status: `${filterLabel(f.args.kind)} has no settings to edit.` })
+    notify('refusal', `${filterLabel(f.args.kind)} has no settings to edit.`)
     return
   }
   loadSticky(ui.dialog, ui.slots)

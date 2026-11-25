@@ -3,6 +3,7 @@ import { DocumentClosed, type DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import type { EditOp } from '../model/ops.ts'
 import type { LayerNode, LockName } from '../model/types.ts'
+import { notify } from '../state/notify.ts'
 
 export const viewport = { width: 1, height: 1, dpr: 1, invalidate: () => {} }
 
@@ -10,7 +11,7 @@ function report(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)
   console.log(`[editor] ${message}`)
   if (error instanceof DocumentClosed) return
-  store.set({ status: message })
+  notify('refusal', message)
 }
 
 export function lockRefusal(doc: DocumentSession, id: string, refuse: readonly LockName[]): boolean {
@@ -24,7 +25,7 @@ export function lockRefusal(doc: DocumentSession, id: string, refuse: readonly L
 export function lockBlocks(doc: DocumentSession, refuse: readonly LockName[], verb: string): boolean {
   const id = doc.activeLayerId
   if (!id || !lockRefusal(doc, id, refuse)) return false
-  store.set({ status: `Could not ${verb} because the layer is locked.` })
+  notify('refusal', `Could not ${verb} because the layer is locked.`)
   return true
 }
 

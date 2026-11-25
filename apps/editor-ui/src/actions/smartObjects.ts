@@ -3,6 +3,7 @@ import { op } from '../model/ops.ts'
 import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
 import { pickFile, pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
+import { notify } from '../state/notify.ts'
 
 const IMAGE_TYPES = [{ description: 'Images', accept: { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'] } }]
 
@@ -82,6 +83,6 @@ export function exportSmartContents(): Promise<void> {
     canvas.getContext('2d')!.putImageData(new ImageData(Uint8ClampedArray.from(bin), rect.w, rect.h), 0, 0)
     const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png'))
     await writeBytes(handle, blob)
-    store.set({ status: `Exported ${handle.name} (${rect.w} × ${rect.h})` })
+    notify('info', `Exported ${handle.name} (${rect.w} × ${rect.h})`)
   }) as Promise<void>
 }

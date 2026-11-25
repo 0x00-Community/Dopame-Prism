@@ -10,6 +10,7 @@ import { TempDoc } from './tempDoc.ts'
 import { adopt } from './view.ts'
 import { stem } from '../formats/fileNames.ts'
 import { pickImages } from '../platform/fileAccess.ts'
+import { notify } from '../state/notify.ts'
 
 export interface ContactSheetOptions {
   readonly width: number
@@ -101,6 +102,6 @@ export function contactSheet(o: ContactSheetOptions): Promise<void> {
       }
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    store.set({ status: `Contact Sheet: ${files.length} image${files.length === 1 ? '' : 's'} on ${pages} page${pages === 1 ? '' : 's'} in ${seconds} s` })
+    notify('info', `Contact Sheet: ${files.length} image${files.length === 1 ? '' : 's'} on ${pages} page${pages === 1 ? '' : 's'} in ${seconds} s`)
   }) as Promise<void>
 }

@@ -5,6 +5,7 @@ import { guarded } from './internal.ts'
 import { buildStack } from './loadStack.ts'
 import { pickImages } from '../platform/fileAccess.ts'
 import { fit } from './view.ts'
+import { notify } from '../state/notify.ts'
 
 const SEAM = 200
 
@@ -49,7 +50,7 @@ export function photomerge(blend: boolean): Promise<void> {
   return guarded(async () => {
     const files = await pickImages()
     if (!files || files.length < 2) {
-      if (files && files.length === 1) store.set({ status: 'Photomerge needs at least two images.' })
+      if (files && files.length === 1) notify('refusal', 'Photomerge needs at least two images.')
       return
     }
     const t0 = performance.now()
@@ -64,6 +65,6 @@ export function photomerge(blend: boolean): Promise<void> {
     }
     fit(doc)
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    store.set({ status: `Photomerge: ${files.length} images into ${doc.snapshot.width} × ${doc.snapshot.height}${blend ? `, ${seams} blended seam${seams === 1 ? '' : 's'}` : ''} in ${seconds} s` })
+    notify('info', `Photomerge: ${files.length} images into ${doc.snapshot.width} × ${doc.snapshot.height}${blend ? `, ${seams} blended seam${seams === 1 ? '' : 's'}` : ''} in ${seconds} s`)
   }) as Promise<void>
 }

@@ -6,6 +6,7 @@ import { op } from '../model/ops.ts'
 import type { Rect } from '../model/types.ts'
 import { lockBlocks, guarded, layerIndex, backgroundFill } from './internal.ts'
 import { duplicateLayer } from './layers.ts'
+import { notify } from '../state/notify.ts'
 
 let clipboard: { readonly rect: Rect; readonly rgba: Uint8Array } | null = null
 
@@ -29,12 +30,12 @@ export async function copySelection(merged = false): Promise<boolean> {
   if (!doc) return false
   const layer = doc.activeLayer
   if (!merged && (!layer || !ownsPixels(layer) || isGroup(layer))) {
-    store.set({ status: 'Could not complete the Copy command because the target layer has no pixels.' })
+    notify('refusal', 'Could not complete the Copy command because the target layer has no pixels.')
     return false
   }
   const got = await selectedPixels(doc, merged)
   if (!got) {
-    store.set({ status: 'Could not complete the Copy command because the selected area is empty.' })
+    notify('refusal', 'Could not complete the Copy command because the selected area is empty.')
     return false
   }
   clipboard = got
@@ -60,13 +61,13 @@ export function paste(kind: PasteKind = 'paste'): void {
   const doc = store.doc
   if (!doc) return
   if (!clipboard) {
-    store.set({ status: 'Nothing to paste: copy pixels first (⌘C).' })
+    notify('refusal', 'Nothing to paste: copy pixels first (⌘C).')
     return
   }
   const masked = kind === 'into' || kind === 'outside'
   const target = doc.mask?.rect
   if (masked && !target) {
-    store.set({ status: `Could not complete the ${PASTE_LABELS[kind]} command because there is no selection.` })
+    notify('refusal', `Could not complete the ${PASTE_LABELS[kind]} command because there is no selection.`)
     return
   }
   const count = doc.layers.filter((n) => !isGroup(n)).length
@@ -97,7 +98,7 @@ export function layerViaCopy(cut: boolean): void {
     return
   }
   if (!ownsPixels(layer) || isGroup(layer)) {
-    store.set({ status: `Could not complete the Layer via ${cut ? 'Cut' : 'Copy'} command because the target layer has no pixels.` })
+    notify('refusal', `Could not complete the Layer via ${cut ? 'Cut' : 'Copy'} command because the target layer has no pixels.`)
     return
   }
   if (cut && lockBlocks(doc, ['pixels', 'transparent', 'position'], 'complete the Layer via Cut command')) return

@@ -2,6 +2,7 @@ import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
 import { viewport, guarded } from './internal.ts'
 import { guardLayer } from './guard.ts'
+import { notify } from '../state/notify.ts'
 
 export type MaskSource = 'reveal_all' | 'hide_all' | 'selection' | 'selection_inverse'
 
@@ -11,7 +12,7 @@ export function addMask(from?: MaskSource): void {
   const layer = guardLayer(doc, { locks: { verb: 'add a layer mask', refuse: [] } })
   if (!layer) return
   if (layer.mask) {
-    store.set({ status: 'The layer already has a layer mask.' })
+    notify('refusal', 'The layer already has a layer mask.')
     return
   }
   const source = from ?? (doc.selection ? 'selection' : 'reveal_all')
@@ -86,12 +87,12 @@ export function addVectorMask(from: VectorMaskSource): void {
   const layer = guardLayer(doc, { locks: { verb: 'add a vector mask', refuse: [] } })
   if (!layer) return
   if (layer.vector_mask) {
-    store.set({ status: 'The layer already has a vector mask.' })
+    notify('refusal', 'The layer already has a vector mask.')
     return
   }
   const path = from === 'path' ? doc.snapshot.paths?.find((p) => p.id === store.state.activePath && !p.vector_mask) : undefined
   if (from === 'path' && !path) {
-    store.set({ status: 'Select a path in the Paths panel first.' })
+    notify('refusal', 'Select a path in the Paths panel first.')
     return
   }
   const args = path ? { from, path_id: path.id } : { from }

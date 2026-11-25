@@ -5,6 +5,7 @@ import type { Rect } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
+import { notify } from '../state/notify.ts'
 
 export function latticeImage(n: number): Uint8Array {
   const w = n * n
@@ -42,12 +43,12 @@ export function exportColorLookup(): Promise<void> {
     const doc = store.doc
     if (!doc) return
     if (!doc.layers.some((l) => l.kind === 'adjustment' && l.visible)) {
-      store.set({ status: 'Color Lookup Tables: the document has no visible adjustment layers to export.' })
+      notify('refusal', 'Color Lookup Tables: the document has no visible adjustment layers to export.')
       return
     }
     const n = doc.snapshot.width >= 33 * 33 && doc.snapshot.height >= 33 ? 33 : doc.snapshot.width >= 17 * 17 && doc.snapshot.height >= 17 ? 17 : 0
     if (n === 0) {
-      store.set({ status: 'Color Lookup Tables: the canvas must be at least 289 × 17 pixels.' })
+      notify('refusal', 'Color Lookup Tables: the canvas must be at least 289 × 17 pixels.')
       return
     }
     const handle = await pickSaveHandle(`${doc.snapshot.name}.cube`, [{ description: 'Cube LUT', accept: { 'text/plain': ['.cube'] } }])
@@ -63,6 +64,6 @@ export function exportColorLookup(): Promise<void> {
     })
     const text = cubeText(doc.snapshot.name, n, rgba)
     await writeBytes(handle, text)
-    store.set({ status: `Exported ${handle.name}: ${n}³ grid from the adjustment layers in ${Math.round(performance.now() - t0)} ms` })
+    notify('info', `Exported ${handle.name}: ${n}³ grid from the adjustment layers in ${Math.round(performance.now() - t0)} ms`)
   }) as Promise<void>
 }

@@ -8,6 +8,7 @@ import { TempDoc } from './tempDoc.ts'
 import { adopt } from './view.ts'
 import { stem } from '../formats/fileNames.ts'
 import { pickImages } from '../platform/fileAccess.ts'
+import { notify } from '../state/notify.ts'
 
 async function flattened(file: File): Promise<{ asset: AssetRef; width: number; height: number }> {
   return TempDoc.use(TempDoc.openFile(file, stem(file.name), 'convert'), async (temp) => {
@@ -23,7 +24,7 @@ export function loadFilesIntoStack(align: boolean): Promise<void> {
     const t0 = performance.now()
     const doc = await buildStack(files, 'Untitled Stack', align)
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    store.set({ status: `Loaded ${files.length} file${files.length === 1 ? '' : 's'} into a ${doc.snapshot.width} × ${doc.snapshot.height} stack${align ? ' and aligned them' : ''} in ${seconds} s` })
+    notify('info', `Loaded ${files.length} file${files.length === 1 ? '' : 's'} into a ${doc.snapshot.width} × ${doc.snapshot.height} stack${align ? ' and aligned them' : ''} in ${seconds} s`)
   }) as Promise<void>
 }
 

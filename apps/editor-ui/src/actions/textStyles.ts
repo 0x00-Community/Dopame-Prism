@@ -1,6 +1,7 @@
 import { restyleTextLayer, updateText } from './text.ts'
 import { store } from '../state/store.ts'
 import type { Rgb, TextAlign, TextSpec } from '../model/types.ts'
+import { notify } from '../state/notify.ts'
 
 export interface CharacterStyle {
   readonly name: string
@@ -93,7 +94,7 @@ export function applyTextStyle(style: CharacterStyle | ParagraphStyle, kind: 'ch
   }
   const ids = targetTextLayers()
   if (ids.length === 0) {
-    store.set({ status: 'Select a type layer to apply the style.' })
+    notify('refusal', 'Select a type layer to apply the style.')
     return false
   }
   const label = kind === 'character' ? 'Character Style' : 'Paragraph Style'

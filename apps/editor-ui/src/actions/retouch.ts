@@ -1,12 +1,13 @@
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
 import { guarded, lockBlocks, viewport } from './internal.ts'
+import { notify } from '../state/notify.ts'
 
 function pixelTarget(what: string): NonNullable<typeof store.doc> | null {
   const doc = store.doc
   if (!doc) return null
   if (doc.maskTarget || doc.channelTarget) {
-    store.set({ status: `The ${what} works on layer pixels only.` })
+    notify('refusal', `The ${what} works on layer pixels only.`)
     return null
   }
   if (lockBlocks(doc, ['pixels'], `use the ${what}`)) return null
@@ -17,7 +18,7 @@ export function patchSelection(dx: number, dy: number): void {
   const doc = pixelTarget('Patch Tool')
   if (!doc || (dx === 0 && dy === 0)) return
   if (!doc.selection) {
-    store.set({ status: 'Draw a selection around the area to patch first.' })
+    notify('refusal', 'Draw a selection around the area to patch first.')
     return
   }
   const mode = store.state.patch.mode
@@ -30,7 +31,7 @@ export function contentAwareMove(dx: number, dy: number): void {
   const doc = pixelTarget('Content-Aware Move Tool')
   if (!doc || (dx === 0 && dy === 0)) return
   if (!doc.selection) {
-    store.set({ status: 'Select the object to move first.' })
+    notify('refusal', 'Select the object to move first.')
     return
   }
   const extend = store.state.caMove === 'extend'

@@ -5,6 +5,7 @@ import { store } from '../state/store.ts'
 import { displayFactory } from '../session/displayFactory.ts'
 import { guarded } from './internal.ts'
 import { adoptWhenReady } from './view.ts'
+import { notify } from '../state/notify.ts'
 
 export interface FoundPhoto {
   readonly cx: number
@@ -30,7 +31,7 @@ export function cropAndStraighten(): Promise<void> {
     await doc.idle()
     const { photos } = (await call<{ photos: FoundPhoto[] }>('image.find_photos', { document_id: doc.id })).result
     if (photos.length === 0) {
-      store.set({ status: 'Crop and Straighten Photos: no separate photos were found on a plain background.' })
+      notify('refusal', 'Crop and Straighten Photos: no separate photos were found on a plain background.')
       return
     }
     for (const [i, p] of photos.entries()) {
@@ -41,6 +42,6 @@ export function cropAndStraighten(): Promise<void> {
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
     const angles = photos.map((p) => `${p.angle.toFixed(1)}°`).join(', ')
-    store.set({ status: `Crop and Straighten Photos: ${photos.length} photo${photos.length === 1 ? '' : 's'} (${angles}) in ${seconds} s` })
+    notify('info', `Crop and Straighten Photos: ${photos.length} photo${photos.length === 1 ? '' : 's'} (${angles}) in ${seconds} s`)
   }) as Promise<void>
 }

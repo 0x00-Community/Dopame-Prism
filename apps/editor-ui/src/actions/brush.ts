@@ -3,6 +3,7 @@ import { coverageFrom, saveBrushTips, type BrushTip } from '../state/presets/bru
 import { intersect } from '../model/rect.ts'
 import { store, type BrushSettings } from '../state/store.ts'
 import { viewport } from './internal.ts'
+import { notify } from '../state/notify.ts'
 
 export function brushKey(): 'brush' | 'eraser' {
   return store.state.tool === 'eraser' || store.state.tool === 'backgroundEraser' ? 'eraser' : 'brush'
@@ -63,11 +64,11 @@ export async function sampleBrushTip(): Promise<{ w: number; h: number; data: Ui
   const canvas = { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height }
   const rect = doc.selection ? intersect(doc.selection, canvas) : canvas
   if (rect.w <= 0 || rect.h <= 0 || rect.w > 5000 || rect.h > 5000) {
-    store.set({ status: 'Could not define the brush: select an area up to 5000 pixels on a side.' })
+    notify('refusal', 'Could not define the brush: select an area up to 5000 pixels on a side.')
     return null
   }
   const tip = coverageFrom(await doc.readComposite(rect, 0), rect.w, rect.h)
-  if (!tip) store.set({ status: 'Could not define the brush because the selected area is empty.' })
+  if (!tip) notify('refusal', 'Could not define the brush because the selected area is empty.')
   return tip
 }
 

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { store, useApp } from '../../state/store.ts'
 import { FONTS, parseFont } from '../../paint/text.ts'
 import { Dropdown, Panel } from '../widgets/widgets.tsx'
+import { notify } from '../../state/notify.ts'
 
 const BLOCKS: readonly { id: string; label: string; from: number; to: number }[] = [
   { id: 'latin', label: 'Basic Latin', from: 0x21, to: 0x7e },
@@ -46,7 +47,7 @@ function remember(ch: string): string[] {
 function insertGlyph(ch: string): boolean {
   const el = document.querySelector<HTMLTextAreaElement>('textarea.text-input')
   if (!store.state.textEdit || !el) {
-    store.set({ status: 'Click in a text layer with the Type tool to place the insertion point, then double-click a glyph.' })
+    notify('refusal', 'Click in a text layer with the Type tool to place the insertion point, then double-click a glyph.')
     return false
   }
   el.focus()

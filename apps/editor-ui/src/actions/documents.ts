@@ -5,6 +5,7 @@ import { guarded } from './internal.ts'
 import { op, type OpArgs } from '../model/ops.ts'
 import { exportImage } from './files.ts'
 import { adopt, adoptWhenReady } from './view.ts'
+import { notify } from '../state/notify.ts'
 
 let untitled = 0
 
@@ -102,7 +103,7 @@ export function saveDocument(): Promise<void> {
   if (!link) return Promise.resolve(void exportImage('psd'))
   const parent = store.state.docs.find((d) => d.id === link.parent)
   if (!parent || !parent.layers.some((n) => n.id === link.layer && n.kind === 'smart')) {
-    store.set({ status: 'The smart object this document came from is no longer open.' })
+    notify('refusal', 'The smart object this document came from is no longer open.')
     return Promise.resolve()
   }
   return guarded(async () => {

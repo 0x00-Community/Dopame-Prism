@@ -2,6 +2,7 @@ import { op, type OpArgs } from '../model/ops.ts'
 import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
 import { panoramaSeamOps } from './photomerge.ts'
+import { notify } from '../state/notify.ts'
 
 export function autoAlignLayers(ids: readonly string[], mode: 'reposition' | 'sequence'): void {
   const d = store.doc
@@ -18,7 +19,7 @@ export function autoBlendLayers(ids: readonly string[], method: 'panorama' | 'st
   }
   const ops = panoramaSeamOps(d.layers.filter((n) => ids.includes(n.id)))
   if (ops.length === 0) {
-    store.set({ status: 'Auto-Blend: the selected layers do not overlap.' })
+    notify('refusal', 'Auto-Blend: the selected layers do not overlap.')
     return
   }
   void guarded(() => d.commit('Auto-Blend Layers', ops))

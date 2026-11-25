@@ -4,6 +4,7 @@ import { store } from '../state/store.ts'
 import { profileLabel } from '../model/colorProfile.ts'
 import type { Macro, MacroCommand, MacroSelection, MacroSet, MacroStep } from '../model/types.ts'
 import { newId, setReplaying, update, mapMacro, findMacro } from '../state/presets/macroStore.ts'
+import { notify } from '../state/notify.ts'
 
 export { loadMacros, findMacro, recordStep } from '../state/presets/macroStore.ts'
 
@@ -146,7 +147,7 @@ export async function play(): Promise<void> {
   const start = sel?.step ? Math.max(0, macro.steps.findIndex((st) => st.id === sel.step)) : 0
   const steps = macro.steps.slice(start).filter((st) => st.enabled)
   if (!store.doc) {
-    store.set({ status: `Could not play "${macro.name}" because there is no open document.` })
+    notify('refusal', `Could not play "${macro.name}" because there is no open document.`)
     return
   }
   store.set({ macroPlaying: macro.id, status: `Playing "${macro.name}"…` })

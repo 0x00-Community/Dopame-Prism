@@ -3,12 +3,13 @@ import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
 import { buildStack } from './loadStack.ts'
 import { pickImages } from '../platform/fileAccess.ts'
+import { notify } from '../state/notify.ts'
 
 export function mergeToHdr(align: boolean, keepSources: boolean): Promise<void> {
   return guarded(async () => {
     const files = await pickImages()
     if (!files || files.length < 2) {
-      if (files && files.length === 1) store.set({ status: 'Merge to HDR Pro needs at least two exposures.' })
+      if (files && files.length === 1) notify('refusal', 'Merge to HDR Pro needs at least two exposures.')
       return
     }
     const t0 = performance.now()
@@ -24,6 +25,6 @@ export function mergeToHdr(align: boolean, keepSources: boolean): Promise<void> 
     const merged = doc.layers.find((n) => n.name === 'Merged')
     if (merged) doc.selectLayers([merged.id], merged.id)
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    store.set({ status: `Merge to HDR Pro: ${files.length} exposures fused into ${doc.snapshot.width} × ${doc.snapshot.height} (fusion ${fuse} ms, total ${seconds} s)` })
+    notify('info', `Merge to HDR Pro: ${files.length} exposures fused into ${doc.snapshot.width} × ${doc.snapshot.height} (fusion ${fuse} ms, total ${seconds} s)`)
   }) as Promise<void>
 }

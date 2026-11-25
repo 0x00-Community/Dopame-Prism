@@ -32,6 +32,7 @@ import { begin } from './gestures/index.ts'
 import { guideAt } from '../../actions/guides.ts'
 import type { DocumentSession } from '../../session/session.ts'
 import { trackMagnetic } from './gestures/select.ts'
+import { NoticeToast } from './notice.tsx'
 
 function openCanvasMenu(d: DocumentSession, canvas: HTMLCanvasElement, e: PointerEvent): void {
   const x = e.clientX
@@ -190,6 +191,7 @@ export function Viewport() {
         <PerspectiveCropOverlay />
         <TextOverlay />
         <PointerHud />
+        <NoticeToast />
         {rulers ? <Rulers point={docPoint} /> : null}
         {!doc ? <StartScreen /> : null}
       </div>

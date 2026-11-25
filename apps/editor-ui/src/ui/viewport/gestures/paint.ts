@@ -15,6 +15,7 @@ import { BLEND_INDEX } from '../../../model/types.ts'
 import { samplesOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 import { concatBytes } from '../../../formats/bytes.ts'
+import { notify } from '../../../state/notify.ts'
 
 type ToningTool = 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'mixer'
 
@@ -26,7 +27,7 @@ export type PaintTool = BrushTool | ToningTool
 export function paintGuard(ctx: GestureContext, toning: boolean): boolean {
   const { e, d, active, start } = ctx
   if ((active === 'dodge' || active === 'burn' || active === 'sponge' || active === 'blur' || active === 'sharpen' || active === 'smudge' || active === 'mixer') && (d.maskTarget || d.channelTarget)) {
-    store.set({ status: 'This tool paints layer pixels only.' })
+    notify('refusal', 'This tool paints layer pixels only.')
     return false
   }
   if (active === 'cloneStamp' || active === 'healing') {
@@ -35,18 +36,18 @@ export function paintGuard(ctx: GestureContext, toning: boolean): boolean {
       return false
     }
     if (!store.state.cloneSource) {
-      store.set({ status: 'Could not use the clone stamp because the area to clone has not been defined (Option-click to define a source point).' })
+      notify('refusal', 'Could not use the clone stamp because the area to clone has not been defined (Option-click to define a source point).')
       return false
     }
     if (d.maskTarget || d.channelTarget) {
-      store.set({ status: 'The clone stamp paints layer pixels only.' })
+      notify('refusal', 'The clone stamp paints layer pixels only.')
       return false
     }
   }
   if ((active === 'spotHealing' || active === 'historyBrush' || active === 'colorReplace' || active === 'patternStamp') && (d.maskTarget || d.channelTarget)) {
     const names = { historyBrush: 'history brush', colorReplace: 'color replacement tool', patternStamp: 'pattern stamp tool' } as const
     const name = active in names ? names[active as keyof typeof names] : 'spot healing brush'
-    store.set({ status: `The ${name} paints layer pixels only.` })
+    notify('refusal', `The ${name} paints layer pixels only.`)
     return false
   }
   const painting = isBrushTool(active) || toning

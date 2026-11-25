@@ -11,6 +11,7 @@ import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import type { ExportFormat } from '../model/types.ts'
 import { EXTENSION, safeStem, uniqueNamer } from '../formats/fileNames.ts'
+import { notify } from '../state/notify.ts'
 
 export interface BatchOptions {
   readonly setId: string
@@ -107,6 +108,6 @@ export function runBatch(o: BatchOptions): Promise<void> {
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
     const head = `Batch "${macro.name}" processed ${done} of ${items.length} image${items.length === 1 ? '' : 's'}${dir ? `, saved ${saved} to ${dir.name}` : ''} in ${seconds} s`
-    store.set({ status: failures.length ? `${head}; ${failures.length} error${failures.length === 1 ? '' : 's'}: ${failures.join(' · ')}` : `${head}.` })
+    notify('info', failures.length ? `${head}; ${failures.length} error${failures.length === 1 ? '' : 's'}: ${failures.join(' · ')}` : `${head}.`)
   }) as Promise<void>
 }

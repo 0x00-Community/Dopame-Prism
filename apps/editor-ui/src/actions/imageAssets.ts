@@ -5,6 +5,7 @@ import type { ExportFormat, LayerNode } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { layersSvg, svgBounds } from './copyCss.ts'
 import { fileIn, pickFolder, writeBytes } from '../platform/fileAccess.ts'
+import { notify } from '../state/notify.ts'
 
 export interface AssetSpec {
   readonly file: string
@@ -192,7 +193,7 @@ export function toggleGenerateAssets(): Promise<void> {
         const r = await writeAll(w.doc, w.dir)
         w.revision = rev
         w.runs += 1
-        store.set({ status: `Image Assets: updated ${r.written} file${r.written === 1 ? '' : 's'} in ${w.dir.name} (revision ${rev})` })
+        notify('info', `Image Assets: updated ${r.written} file${r.written === 1 ? '' : 's'} in ${w.dir.name} (revision ${rev})`)
       } catch (error) {
         store.set({ status: `Image Assets: ${(error as Error).message}` })
       } finally {

@@ -12,6 +12,7 @@ import { adopt } from './view.ts'
 import { displayFactory } from '../session/displayFactory.ts'
 import { EXTENSION, fileSafe, stripImageExtension } from '../formats/fileNames.ts'
 import { pickFile, pickFolder, pickSaveHandle, writeBytes } from '../platform/fileAccess.ts'
+import { notify } from '../state/notify.ts'
 
 const IMAGE_TYPES = [
   { description: 'Images (PSD, PNG, JPEG, GIF, BMP, TIFF, SVG)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/tiff': ['.tif', '.tiff'], 'image/svg+xml': ['.svg'] } },
@@ -136,7 +137,7 @@ export function exportImage(format: ExportFormat): Promise<void> {
     try {
       await saveAsset(handle, asset, progress('Writing', handle.name))
       if (format === 'psd') doc.markSaved()
-      store.set({ status: `${format === 'psd' ? 'Saved' : 'Exported'} ${handle.name} (${mib(asset.size)})` })
+      notify('info', `${format === 'psd' ? 'Saved' : 'Exported'} ${handle.name} (${mib(asset.size)})`)
       showCompat(handle.name, 'save', asset.export_report)
     } finally {
       releaseAsset(asset)
@@ -170,7 +171,7 @@ export function exportWithOptions(o: ExportOptions): Promise<void> {
     })
     try {
       await saveAsset(handle, asset, progress('Writing', handle.name))
-      store.set({ status: `Exported ${handle.name} (${o.width} × ${o.height}, ${mib(asset.size)})` })
+      notify('info', `Exported ${handle.name} (${o.width} × ${o.height}, ${mib(asset.size)})`)
     } finally {
       releaseAsset(asset)
     }
@@ -188,7 +189,7 @@ export function saveCopy(format: ExportFormat | 'pdf', quality: number, embedPro
     const asset = await doc.exportAsset(format, quality, format === 'psd' ? {} : { convert_srgb: false, embed_profile: embedProfile })
     try {
       await saveAsset(handle, asset, progress('Writing', handle.name))
-      store.set({ status: `Saved a copy as ${handle.name} (${mib(asset.size)})` })
+      notify('info', `Saved a copy as ${handle.name} (${mib(asset.size)})`)
       showCompat(handle.name, 'save', asset.export_report)
     } finally {
       releaseAsset(asset)
@@ -235,7 +236,7 @@ export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
         releaseAsset(asset)
       }
     }
-    store.set({ status: `Exported ${written} layer${written === 1 ? '' : 's'} to ${dir.name}${skipped ? ` (${skipped} empty skipped)` : ''}` })
+    notify('info', `Exported ${written} layer${written === 1 ? '' : 's'} to ${dir.name}${skipped ? ` (${skipped} empty skipped)` : ''}`)
   }) as Promise<void>
 }
 
@@ -258,7 +259,7 @@ function savePdfCopy(quality: number, size?: { readonly width: number; readonly 
     store.set({ status: `Encoding ${handle.name}…` })
     const pdf = await buildPdf(doc, quality, size)
     await writeBytes(handle, pdf as Uint8Array<ArrayBuffer>)
-    store.set({ status: `Saved a copy as ${handle.name} (${mib(pdf.length)})` })
+    notify('info', `Saved a copy as ${handle.name} (${mib(pdf.length)})`)
   }) as Promise<void>
 }
 
@@ -281,6 +282,6 @@ export function saveBytes(name: string, format: ExportFormat, bytes: Uint8Array)
     const handle = await pickSaveHandle(`${name}.${EXTENSION[format]}`, [EXPORT_TYPES[format]])
     if (!handle) return
     await writeBytes(handle, bytes as Uint8Array<ArrayBuffer>)
-    store.set({ status: `Saved ${handle.name} (${(bytes.length / 1024).toFixed(1)} KB)` })
+    notify('info', `Saved ${handle.name} (${(bytes.length / 1024).toFixed(1)} KB)`)
   }) as Promise<void>
 }

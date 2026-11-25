@@ -6,6 +6,7 @@ import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { pickFolder } from '../platform/fileAccess.ts'
 import { EXTENSION, fileSafe } from '../formats/fileNames.ts'
+import { notify } from '../state/notify.ts'
 
 function capture(nodes: readonly LayerNode[]): Record<string, LayerCompState> {
   const out: Record<string, LayerCompState> = {}
@@ -94,6 +95,6 @@ export function layerCompsToFiles(o: CompsToFilesOptions): Promise<void> {
       })
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    store.set({ status: `Exported ${comps.length} layer comp${comps.length === 1 ? '' : 's'} to ${dir.name} in ${seconds} s` })
+    notify('info', `Exported ${comps.length} layer comp${comps.length === 1 ? '' : 's'} to ${dir.name} in ${seconds} s`)
   }) as Promise<void>
 }

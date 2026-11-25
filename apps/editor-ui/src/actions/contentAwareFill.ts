@@ -5,6 +5,7 @@ import type { DocumentSession } from '../session/session.ts'
 import { finishWorkerOp, previewWorkerOp } from './filters.ts'
 import { guardLayer } from './guard.ts'
 import { viewport } from './internal.ts'
+import { notify } from '../state/notify.ts'
 
 let custom: Uint8Array | null = null
 let dirty: { x0: number; y0: number; x1: number; y1: number } | null = null
@@ -39,7 +40,7 @@ export function beginContentAwareFill(): void {
   const doc = store.doc
   if (!doc) return
   if (!doc.selection) {
-    store.set({ status: 'Content-Aware Fill needs a selection around what to replace.' })
+    notify('refusal', 'Content-Aware Fill needs a selection around what to replace.')
     return
   }
   const layer = guardLayer(doc, { group: 'use Content-Aware Fill', hidden: 'use Content-Aware Fill', text: 'using Content-Aware Fill', mask: 'Content-Aware Fill works on layer pixels only.', locks: { verb: 'use Content-Aware Fill', refuse: ['pixels'] } })

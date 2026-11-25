@@ -9,6 +9,7 @@ import { op } from '../model/ops.ts'
 import type { LockName } from '../model/types.ts'
 import { viewport, guarded, backgroundFill } from './internal.ts'
 import { guardLayer } from './guard.ts'
+import { notify } from '../state/notify.ts'
 
 let lastTransform: { readonly matrix: readonly number[]; readonly label: string } | null = null
 
@@ -90,12 +91,12 @@ export function beginTransform(): void {
   const layer = guardLayer(doc, { group: 'transform it', locks: { verb: 'transform it', refuse } })
   if (!layer) return
   if (!ownsPixels(layer)) {
-    store.set({ status: 'Could not transform it because the target layer is an adjustment layer.' })
+    notify('refusal', 'Could not transform it because the target layer is an adjustment layer.')
     return
   }
   const whole = contentBounds(layer)
   if (whole.w <= 0 || whole.h <= 0) {
-    store.set({ status: 'Could not use Free Transform because the layer is empty.' })
+    notify('refusal', 'Could not use Free Transform because the layer is empty.')
     return
   }
   const sel = doc.selection && !layer.shape ? doc.selection : null
@@ -115,7 +116,7 @@ export function beginTransform(): void {
     bounds = { x, y, w: Math.max(bounds.x + bounds.w, b.x + b.w) - x, h: Math.max(bounds.y + bounds.h, b.y + b.h) - y }
   }
   if (bounds.w <= 0 || bounds.h <= 0) {
-    store.set({ status: 'Could not complete the Free Transform command because the selected area is empty.' })
+    notify('refusal', 'Could not complete the Free Transform command because the selected area is empty.')
     return
   }
   store.set({ transform: { layerId: layer.id, ...(also.length ? { also } : {}), bounds, sx: 1, sy: 1, angle: 0, tx: 0, ty: 0, ...(sel ? { selection: true } : {}) }, menu: null })
@@ -127,12 +128,12 @@ export function beginContentAwareScale(): void {
   const doc = store.doc
   if (!doc) return
   if (doc.selection) {
-    store.set({ status: 'Content-Aware Scale works on whole layers; deselect first.' })
+    notify('refusal', 'Content-Aware Scale works on whole layers; deselect first.')
     return
   }
   const layer = doc.activeLayer
   if (!layer || layer.kind !== 'raster') {
-    store.set({ status: 'Content-Aware Scale needs a pixel layer.' })
+    notify('refusal', 'Content-Aware Scale needs a pixel layer.')
     return
   }
   beginTransform()
@@ -212,7 +213,7 @@ export function transformMode(mode: QuadMode | null): void {
   const current = store.state.transform
   if (!current) return
   if (mode && mode !== 'skew' && (current.selection || current.outline)) {
-    store.set({ status: 'Distort and Perspective transform whole layers; deselect first.' })
+    notify('refusal', 'Distort and Perspective transform whole layers; deselect first.')
     return
   }
   const { mode: _old, ...rest } = current

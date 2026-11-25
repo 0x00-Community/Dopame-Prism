@@ -6,6 +6,7 @@ import { pathOf } from '../model/paths.ts'
 import { isSimple, resolveGradient, type GradientDef } from '../model/gradient.ts'
 import type { Pattern } from '../model/patterns.ts'
 import { guarded, layerIndex } from './internal.ts'
+import { notify } from '../state/notify.ts'
 
 export function newFillLayer(kind: 'solid' | 'gradient' | 'pattern'): void {
   const doc = store.doc
@@ -92,7 +93,7 @@ export function createShape(kind: ShapeKind, box: { x: number; y: number; w: num
   const fill = pick === 'foreground' ? ([fg[0], fg[1], fg[2]] as const) : pick
   const stroke = store.state.shapeStroke
   if (!fill && !stroke) {
-    store.set({ status: 'Choose a fill or a stroke for the shape.' })
+    notify('refusal', 'Choose a fill or a stroke for the shape.')
     return
   }
   const shape: ShapeSpecWire = { kind, ...box, fill, ...(stroke ? { stroke } : {}), ...extra }
@@ -130,7 +131,7 @@ export function defineCustomShape(name: string): void {
   if (!doc) return
   const path = pathOf(doc.snapshot.paths, store.state.activePath, doc.activeLayerId)
   if (!path) {
-    store.set({ status: 'Select a path or a vector mask first.' })
+    notify('refusal', 'Select a path or a vector mask first.')
     return
   }
   const shape = shapeFromSubpaths(`user-${Date.now().toString(36)}`, name, path.subpaths)

@@ -3,6 +3,7 @@ import { store } from '../state/store.ts'
 import { recordStep } from '../state/presets/macroStore.ts'
 import { op } from '../model/ops.ts'
 import { lockBlocks, guarded, channelArg } from './internal.ts'
+import { notify } from '../state/notify.ts'
 
 export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'pattern' | 'content', opacity: number, patternId?: string): void {
   const doc = store.doc
@@ -10,11 +11,11 @@ export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'p
   if (lockBlocks(doc, ['pixels'], 'complete the Fill command')) return
   if (contents === 'content') {
     if (!doc.selection) {
-      store.set({ status: 'Content-Aware fill needs a selection around what to replace.' })
+      notify('refusal', 'Content-Aware fill needs a selection around what to replace.')
       return
     }
     if (doc.maskTarget || doc.channelTarget) {
-      store.set({ status: 'Content-Aware fills work on layer pixels only.' })
+      notify('refusal', 'Content-Aware fills work on layer pixels only.')
       return
     }
     recordStep('Fill', { kind: 'fill', contents, opacity })
@@ -30,7 +31,7 @@ export function fillWith(contents: 'fg' | 'bg' | 'black' | 'gray' | 'white' | 'p
     const p = store.state.patterns.find((q) => q.id === patternId) ?? store.state.patterns[0]
     if (!p) return
     if (doc.maskTarget || doc.channelTarget) {
-      store.set({ status: 'Pattern fills work on layer pixels only.' })
+      notify('refusal', 'Pattern fills work on layer pixels only.')
       return
     }
     recordStep('Fill', { kind: 'fill', contents, opacity, patternId: p.id })
@@ -51,7 +52,7 @@ export async function definePattern(): Promise<void> {
   const sel = doc.selection
   const rect = sel ? intersect(sel, { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height }) : { x: 0, y: 0, w: doc.snapshot.width, h: doc.snapshot.height }
   if (rect.w <= 0 || rect.h <= 0 || rect.w > 4096 || rect.h > 4096) {
-    store.set({ status: 'Could not define the pattern: use a rectangular selection up to 4096 pixels on a side.' })
+    notify('refusal', 'Could not define the pattern: use a rectangular selection up to 4096 pixels on a side.')
     return
   }
   const rgba = await doc.readComposite(rect, 0)

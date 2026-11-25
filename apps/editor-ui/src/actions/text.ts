@@ -6,6 +6,7 @@ import { op, type EditOp } from '../model/ops.ts'
 import { viewport, guarded } from './internal.ts'
 import { call } from '../platform/rpc.ts'
 import type { Subpath } from '../model/types.ts'
+import { notify } from '../state/notify.ts'
 
 export function setTool(tool: ToolId): void {
   const doc = store.doc
@@ -112,7 +113,7 @@ export function convertToSmartObject(id = store.doc?.activeLayerId): void {
   const layer = doc?.layers.find((n) => n.id === id)
   if (!doc || !id || !layer) return
   if (!CONVERTIBLE.has(layer.kind)) {
-    store.set({ status: layer.kind === 'smart' ? 'The layer is already a smart object.' : 'Groups and adjustment layers cannot become smart objects yet.' })
+    notify('refusal', layer.kind === 'smart' ? 'The layer is already a smart object.' : 'Groups and adjustment layers cannot become smart objects yet.')
     return
   }
   void guarded(() => doc.commit('Convert to Smart Object', [op('layer.smart.convert', id, {})]))
@@ -193,7 +194,7 @@ export function createWorkPathFromText(id = store.doc?.activeLayerId): void {
   void guarded(async () => {
     const traced = await traceText(id)
     if (!traced) {
-      store.set({ status: 'The type layer has no visible glyphs to trace.' })
+      notify('refusal', 'The type layer has no visible glyphs to trace.')
       return
     }
     const before = new Set((doc.snapshot.paths ?? []).map((p) => p.id))
@@ -211,7 +212,7 @@ export function convertTextToShape(id = store.doc?.activeLayerId): void {
   void guarded(async () => {
     const traced = await traceText(id)
     if (!traced) {
-      store.set({ status: 'The type layer has no visible glyphs to trace.' })
+      notify('refusal', 'The type layer has no visible glyphs to trace.')
       return
     }
     const index = doc.layers.findIndex((n) => n.id === id)

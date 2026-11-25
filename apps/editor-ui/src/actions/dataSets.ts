@@ -7,6 +7,7 @@ import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { pickFolder } from '../platform/fileAccess.ts'
 import { EXTENSION, fileSafe } from '../formats/fileNames.ts'
+import { notify } from '../state/notify.ts'
 
 export interface Variables {
   readonly text: readonly string[]
@@ -121,6 +122,6 @@ export function exportDataSets(doc: DocumentSession, vars: Variables, sets: Data
       })
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
-    store.set({ status: `Exported ${sets.rows.length} data set${sets.rows.length === 1 ? '' : 's'} to ${dir.name} in ${seconds} s` })
+    notify('info', `Exported ${sets.rows.length} data set${sets.rows.length === 1 ? '' : 's'} to ${dir.name} in ${seconds} s`)
   }) as Promise<void>
 }

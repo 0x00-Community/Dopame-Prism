@@ -3,6 +3,7 @@ import { op } from '../model/ops.ts'
 import { puppetField, sourcePoint, type Pin } from '../model/geometry/puppet.ts'
 import { guardLayer } from './guard.ts'
 import { guarded, viewport } from './internal.ts'
+import { notify } from '../state/notify.ts'
 
 function preview(): void {
   const doc = store.doc
@@ -23,7 +24,7 @@ export function beginPuppetWarp(): void {
   const doc = store.doc
   if (!doc) return
   if (doc.selection) {
-    store.set({ status: 'Puppet Warp works on whole layers; deselect first.' })
+    notify('refusal', 'Puppet Warp works on whole layers; deselect first.')
     return
   }
   const layer = guardLayer(doc, {

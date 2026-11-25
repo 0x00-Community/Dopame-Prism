@@ -2,6 +2,7 @@ import { layout, parseFont, render, type TextSpec } from '../paint/text.ts'
 import { store } from '../state/store.ts'
 import type { LayerNode, Rgb3, ShapeSpecWire, Subpath } from '../model/types.ts'
 import { guarded } from './internal.ts'
+import { notify } from '../state/notify.ts'
 
 function hex(c: Rgb3): string {
   return `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`
@@ -243,7 +244,7 @@ export function copySvg(): Promise<void> {
     if (!doc) return
     const svg = layersSvg(selected(), doc.snapshot.width, doc.snapshot.height)
     if (!svg) {
-      store.set({ status: 'Copy SVG works on shape, custom shape and type layers; none is selected.' })
+      notify('refusal', 'Copy SVG works on shape, custom shape and type layers; none is selected.')
       return
     }
     await navigator.clipboard.writeText(svg)

@@ -5,6 +5,7 @@ import { call, onDocumentCheck, onWorkerLost } from '../platform/rpc.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import type { JournalEntry, Snapshot } from '../model/types.ts'
+import { notify } from '../state/notify.ts'
 
 interface Recovered extends Snapshot {
   readonly recovery: { readonly restored_revision: number; readonly discarded_bytes: number; readonly tiles: number }
@@ -42,7 +43,7 @@ export function recoverOpenDocuments(): Promise<void> {
         console.log(`[recovery] ${old.id} failed: ${String(error)}`)
       }
     }
-    if (lines.length > 0) store.set({ status: `The image engine restarted. Recovered ${lines.join('; ')}. Undo history was not kept.` })
+    if (lines.length > 0) notify('info', `The image engine restarted. Recovered ${lines.join('; ')}. Undo history was not kept.`)
     viewport.invalidate()
   })().finally(() => {
     running = null
@@ -70,7 +71,7 @@ export async function recoverJournals(entries: readonly JournalEntry[]): Promise
       store.set((s) => ({ docs: [...s.docs, session], activeDoc: session.id }))
       fit(session)
     } catch (error) {
-      store.set({ status: `Could not recover “${entry.name}”: ${String(error)}` })
+      notify('refusal', `Could not recover “${entry.name}”: ${String(error)}`)
     }
   }
   viewport.invalidate()
