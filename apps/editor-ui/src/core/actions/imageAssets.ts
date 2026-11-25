@@ -30,7 +30,7 @@ export function parseAssetSpecs(name: string): AssetSpec[] {
       quality = m[6].endsWith('%') ? q : Math.min(100, q * 10)
     }
     const spec: AssetSpec = {
-      file: m[4]!.replace(/[\\:*?"<>|\u0000-\u001f]+/g, '_'),
+      file: m[4]!.replace(/[\\:*?"<>|\u0000-\u001f]+/g, '_').replace(/^\/+/, ''),
       format,
       quality: Math.max(1, Math.min(100, quality)),
       ...(m[1] ? { scale: parseFloat(m[1]) / 100 } : {}),
@@ -42,40 +42,85 @@ export function parseAssetSpecs(name: string): AssetSpec[] {
   return out
 }
 
+export interface AssetVariant {
+  readonly folder: string
+  readonly scale: number
+}
+
+const DEFAULT = /^\s*default\s+/i
+
+export function parseDefaults(nodes: readonly LayerNode[]): AssetVariant[] {
+  const layer = nodes.find((n) => DEFAULT.test(n.name))
+  if (!layer) return []
+  const out: AssetVariant[] = []
+  for (const part of layer.name.replace(DEFAULT, '').split(/[,+]/)) {
+    const m = /^\s*(?:(\d+(?:\.\d+)?)(%|x)\s*)?([^\s]*\/)\s*$/i.exec(part)
+    if (!m) continue
+    const scale = m[1] ? (m[2] === '%' ? parseFloat(m[1]) / 100 : parseFloat(m[1])) : 1
+    if (scale > 0 && scale <= 16) out.push({ folder: m[3]!, scale })
+  }
+  return out
+}
+
 export function assetLayers(nodes: readonly LayerNode[]): { node: LayerNode; specs: AssetSpec[] }[] {
-  return nodes.map((node) => ({ node, specs: parseAssetSpecs(node.name) })).filter((a) => a.specs.length > 0)
+  return nodes
+    .filter((node) => !DEFAULT.test(node.name))
+    .map((node) => ({ node, specs: parseAssetSpecs(node.name) }))
+    .filter((a) => a.specs.length > 0)
+}
+
+async function folderFor(root: FileSystemDirectoryHandle, path: string): Promise<{ dir: FileSystemDirectoryHandle; name: string }> {
+  const segments = path.split('/').filter((p) => p && p !== '.' && p !== '..')
+  const name = segments.pop() ?? 'asset'
+  let dir = root
+  for (const seg of segments) dir = await dir.getDirectoryHandle(seg, { create: true })
+  return { dir, name }
+}
+
+function variantSpec(base: AssetSpec, v: AssetVariant): AssetSpec {
+  if (v.scale === 1) return { ...base, file: v.folder + base.file }
+  const sized = base.width || base.height
+  return {
+    ...base,
+    file: v.folder + base.file,
+    ...(sized
+      ? { ...(base.width ? { width: Math.max(1, Math.round(base.width * v.scale)) } : {}), ...(base.height ? { height: Math.max(1, Math.round(base.height * v.scale)) } : {}) }
+      : { scale: (base.scale ?? 1) * v.scale }),
+  }
+}
+
+async function writeOne(doc: DocumentSession, root: FileSystemDirectoryHandle, node: LayerNode, spec: AssetSpec): Promise<boolean> {
+  const target = await folderFor(root, spec.file)
+  if (spec.format === 'svg') {
+    const svg = layersSvg([node], doc.snapshot.width, doc.snapshot.height, svgBounds(node))
+    if (!svg) return false
+    const handle = await target.dir.getFileHandle(target.name, { create: true })
+    const writable = await handle.createWritable()
+    await writable.write(svg)
+    await writable.close()
+    return true
+  }
+  const size = spec.width || spec.height ? { ...(spec.width ? { width: spec.width } : {}), ...(spec.height ? { height: spec.height } : {}) } : spec.scale ? { scale: spec.scale } : {}
+  const asset = await doc.exportAsset(spec.format, spec.quality, { layer: node.id, trim: true, convert_srgb: true, embed_profile: false, ...size })
+  if (asset.empty) return false
+  try {
+    await writeAsset(target.dir, target.name, asset)
+    return true
+  } finally {
+    releaseAsset(asset)
+  }
 }
 
 async function writeAll(doc: DocumentSession, dir: FileSystemDirectoryHandle): Promise<{ written: number; skipped: number; layers: number }> {
   const found = assetLayers(doc.layers)
+  const variants: AssetVariant[] = [{ folder: '', scale: 1 }, ...parseDefaults(doc.layers)]
   let written = 0
   let skipped = 0
   for (const { node, specs } of found) {
-    for (const spec of specs) {
-      if (spec.format === 'svg') {
-        const svg = layersSvg([node], doc.snapshot.width, doc.snapshot.height, svgBounds(node))
-        if (!svg) {
-          skipped += 1
-          continue
-        }
-        const handle = await dir.getFileHandle(spec.file, { create: true })
-        const writable = await handle.createWritable()
-        await writable.write(svg)
-        await writable.close()
-        written += 1
-        continue
-      }
-      const size = spec.width || spec.height ? { ...(spec.width ? { width: spec.width } : {}), ...(spec.height ? { height: spec.height } : {}) } : spec.scale ? { scale: spec.scale } : {}
-      const asset = await doc.exportAsset(spec.format, spec.quality, { layer: node.id, trim: true, convert_srgb: true, embed_profile: false, ...size })
-      if (asset.empty) {
-        skipped += 1
-        continue
-      }
-      try {
-        await writeAsset(dir, spec.file, asset)
-        written += 1
-      } finally {
-        releaseAsset(asset)
+    for (const base of specs) {
+      for (const v of variants) {
+        if (await writeOne(doc, dir, node, variantSpec(base, v))) written += 1
+        else skipped += 1
       }
     }
   }
