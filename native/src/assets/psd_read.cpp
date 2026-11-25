@@ -21,62 +21,11 @@ namespace {
 
 constexpr int kMaxPsdSide = 300000;
 
-class Reader {
-public:
-  Reader(const std::uint8_t *data, std::size_t size) : data_(data), size_(size) {}
+ByteReader psd_reader(const std::uint8_t *data, std::size_t size) {
+  return ByteReader(data, size, Endian::Big, "PSD file is truncated");
+}
 
-  std::size_t pos() const { return pos_; }
-  std::size_t size() const { return size_; }
-  const std::uint8_t *at(std::size_t p) const { return data_ + p; }
-
-  void seek(std::uint64_t p) {
-    if (p > size_) {
-      throw PsdError("PSD file is truncated");
-    }
-    pos_ = static_cast<std::size_t>(p);
-  }
-  void skip(std::uint64_t n) { seek(static_cast<std::uint64_t>(pos_) + n); }
-  void need(std::size_t n) const {
-    if (size_ - pos_ < n) {
-      throw PsdError("PSD file is truncated");
-    }
-  }
-
-  std::uint8_t u8() {
-    need(1);
-    return data_[pos_++];
-  }
-  std::uint16_t u16() {
-    need(2);
-    std::uint16_t v = load_be16(data_ + pos_);
-    pos_ += 2;
-    return v;
-  }
-  std::int16_t i16() { return static_cast<std::int16_t>(u16()); }
-  std::uint32_t u32() {
-    need(4);
-    std::uint32_t v = load_be32(data_ + pos_);
-    pos_ += 4;
-    return v;
-  }
-  std::int32_t i32() { return static_cast<std::int32_t>(u32()); }
-  std::uint64_t u64() {
-    std::uint64_t hi = u32();
-    return (hi << 32) | u32();
-  }
-  std::uint64_t length(bool wide) { return wide ? u64() : u32(); }
-  std::string key() {
-    need(4);
-    std::string k(reinterpret_cast<const char *>(data_ + pos_), 4);
-    pos_ += 4;
-    return k;
-  }
-
-private:
-  const std::uint8_t *data_;
-  std::size_t size_;
-  std::size_t pos_ = 0;
-};
+std::uint64_t length(ByteReader &r, bool wide) { return wide ? r.u64() : r.u32(); }
 
 bool wide_block(const std::string &key) {
   static const char *const kWide[] = {"LMsk", "Lr16", "Lr32", "Layr", "Mt16", "Mt32", "Mtrn",
@@ -95,7 +44,7 @@ std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t 
   if (len < 2) {
     throw PsdError("PSD channel has no compression field");
   }
-  const int compression = (src[0] << 8) | src[1];
+  const int compression = load_be16(src);
   const std::uint8_t *p = src + 2;
   const std::size_t avail = static_cast<std::size_t>(len - 2);
   std::vector<std::uint8_t> raw;
@@ -141,11 +90,8 @@ std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t 
           }
         } else {
           for (int x = 1; x < w; ++x) {
-            const unsigned prev = (r[(x - 1) * 2] << 8) | r[(x - 1) * 2 + 1];
-            const unsigned cur = (r[x * 2] << 8) | r[x * 2 + 1];
-            const unsigned v = (prev + cur) & 0xffffu;
-            r[x * 2] = static_cast<std::uint8_t>(v >> 8);
-            r[x * 2 + 1] = static_cast<std::uint8_t>(v & 0xff);
+            const unsigned v = (load_be16(r + (x - 1) * 2) + load_be16(r + x * 2)) & 0xffffu;
+            store_be16(r + x * 2, static_cast<std::uint16_t>(v));
           }
         }
       }
@@ -166,7 +112,7 @@ std::vector<std::uint8_t> decode_channel(const std::uint8_t *src, std::uint64_t 
     return out;
   }
   for (std::size_t i = 0; i < out.size(); ++i) {
-    const unsigned v = (raw[i * 2] << 8) | raw[i * 2 + 1];
+    const unsigned v = load_be16(raw.data() + i * 2);
     out[i] = static_cast<std::uint8_t>((v * 255u + 32767u) / 65535u);
   }
   return out;
@@ -191,7 +137,7 @@ IRect rect_from(std::int32_t top, std::int32_t left, std::int32_t bottom, std::i
   return {left, top, right - left, bottom - top};
 }
 
-void parse_extra(Reader &r, std::size_t end, PsdLayer &layer, bool wide_file) {
+void parse_extra(ByteReader &r, std::size_t end, PsdLayer &layer, bool wide_file) {
   const std::uint32_t mask_len = r.u32();
   const std::size_t mask_end = r.pos() + mask_len;
   if (mask_len >= 18) {
@@ -212,12 +158,12 @@ void parse_extra(Reader &r, std::size_t end, PsdLayer &layer, bool wide_file) {
   const std::size_t pad = (4 - ((1u + name_len) % 4)) % 4;
   r.skip(pad);
   while (r.pos() + 12 <= end) {
-    const std::string sig = r.key();
+    const std::string sig = r.fourcc();
     if (sig != "8BIM" && sig != "8B64") {
       break;
     }
-    const std::string key = r.key();
-    const std::uint64_t len = r.length(wide_file && wide_block(key));
+    const std::string key = r.fourcc();
+    const std::uint64_t len = length(r, wide_file && wide_block(key));
     const std::size_t start = r.pos();
     if (start + len > end) {
       throw PsdError("PSD layer block " + key + " runs past the layer record");
@@ -238,8 +184,8 @@ void parse_extra(Reader &r, std::size_t end, PsdLayer &layer, bool wide_file) {
                       : type == 2 ? PsdSection::GroupClosed
                       : type == 3 ? PsdSection::GroupEnd
                                   : PsdSection::None;
-      if (len >= 12 && r.key() == "8BIM") {
-        layer.blend_key = r.key();
+      if (len >= 12 && r.fourcc() == "8BIM") {
+        layer.blend_key = r.fourcc();
       }
     } else if (key == "iOpa" && len >= 1) {
       layer.fill = r.u8();
@@ -256,7 +202,7 @@ void parse_extra(Reader &r, std::size_t end, PsdLayer &layer, bool wide_file) {
   r.seek(end);
 }
 
-void parse_layers(Reader &r, std::size_t end, PsdDocument &doc, ThreadPool &pool) {
+void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &pool) {
   const int count = std::abs(static_cast<int>(r.i16()));
   const bool wide = doc.version == 2;
   std::vector<Record> records(static_cast<std::size_t>(count));
@@ -273,13 +219,13 @@ void parse_layers(Reader &r, std::size_t end, PsdDocument &doc, ThreadPool &pool
     for (int c = 0; c < channels; ++c) {
       ChannelRef ref;
       ref.id = r.i16();
-      ref.length = r.length(wide);
+      ref.length = length(r, wide);
       rec.channels.push_back(ref);
     }
-    if (r.key() != "8BIM") {
+    if (r.fourcc() != "8BIM") {
       throw PsdError("PSD layer record has a bad blend signature");
     }
-    rec.layer.blend_key = r.key();
+    rec.layer.blend_key = r.fourcc();
     rec.layer.opacity = r.u8();
     rec.layer.clipping = r.u8() != 0;
     rec.layer.visible = (r.u8() & 0x02) == 0;
@@ -383,7 +329,7 @@ void parse_layers(Reader &r, std::size_t end, PsdDocument &doc, ThreadPool &pool
   r.seek(end);
 }
 
-void parse_resources(Reader &r, PsdDocument &doc) {
+void parse_resources(ByteReader &r, PsdDocument &doc) {
   const std::uint32_t len = r.u32();
   const std::size_t end = r.pos() + len;
   if (end > r.size()) {
@@ -392,7 +338,7 @@ void parse_resources(Reader &r, PsdDocument &doc) {
   std::vector<std::string> pascal;
   std::vector<std::string> unicode;
   while (r.pos() + 12 <= end) {
-    if (r.key() != "8BIM") {
+    if (r.fourcc() != "8BIM") {
       break;
     }
     const std::uint16_t id = r.u16();
@@ -448,7 +394,7 @@ void parse_resources(Reader &r, PsdDocument &doc) {
   r.seek(end);
 }
 
-void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool, bool composite = true) {
+void parse_merged(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &pool, bool composite = true) {
   const bool wide = doc.version == 2;
   const int compression = r.u16();
   const int w = doc.width;
@@ -555,7 +501,7 @@ void parse_merged(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool, b
   }
 }
 
-void parse_flat(Reader &r, int channels, PsdDocument &doc, ThreadPool &pool) {
+void parse_flat(ByteReader &r, int channels, PsdDocument &doc, ThreadPool &pool) {
   const int mode = doc.color_mode;
   const int w = doc.width;
   const int h = doc.height;
@@ -615,7 +561,7 @@ bool psd_dimensions(const std::uint8_t *data, std::size_t size, int &width, int 
   if (size < 26 || !psd_signature(data, size)) {
     return false;
   }
-  Reader r(data, size);
+  ByteReader r = psd_reader(data, size);
   r.skip(14);
   height = static_cast<int>(r.u32());
   width = static_cast<int>(r.u32());
@@ -662,8 +608,8 @@ std::vector<std::uint8_t> psd_icc(const std::uint8_t *data, std::size_t size) {
 
 bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std::string &error, ThreadPool &pool) {
   try {
-    Reader r(data, size);
-    if (r.key() != "8BPS") {
+    ByteReader r = psd_reader(data, size);
+    if (r.fourcc() != "8BPS") {
       throw PsdError("not a PSD file");
     }
     out.version = r.u16();
@@ -710,13 +656,13 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
     }
     r.skip(mode_data);
     parse_resources(r, out);
-    const std::uint64_t lm_len = r.length(wide);
+    const std::uint64_t lm_len = length(r, wide);
     const std::size_t lm_end = r.pos() + static_cast<std::size_t>(lm_len);
     if (lm_end > size) {
       throw PsdError("PSD file is truncated");
     }
     if (lm_len > 0) {
-      const std::uint64_t li_len = r.length(wide);
+      const std::uint64_t li_len = length(r, wide);
       const std::size_t li_end = r.pos() + static_cast<std::size_t>(li_len);
       if (li_end > lm_end) {
         throw PsdError("PSD layer section is truncated");
@@ -730,12 +676,12 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
         r.skip(r.u32());
       }
       while (r.pos() + 12 <= lm_end) {
-        const std::string sig = r.key();
+        const std::string sig = r.fourcc();
         if (sig != "8BIM" && sig != "8B64") {
           break;
         }
-        const std::string key = r.key();
-        const std::uint64_t len = r.length(wide && wide_block(key));
+        const std::string key = r.fourcc();
+        const std::uint64_t len = length(r, wide && wide_block(key));
         const std::size_t start = r.pos();
         if (start + len > lm_end) {
           break;
@@ -758,6 +704,8 @@ bool read_psd(const std::uint8_t *data, std::size_t size, PsdDocument &out, std:
     }
     return true;
   } catch (const PsdError &e) {
+    error = e.what();
+  } catch (const ByteRangeError &e) {
     error = e.what();
   } catch (const std::bad_alloc &) {
     throw;

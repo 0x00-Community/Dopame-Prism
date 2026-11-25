@@ -29,7 +29,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 |---|---|---|
 | `include/editor/geometry.hpp` | base | `IRect` 与求交、合并、64 位裁剪；`Rgba8`；`level_canvas`（按级别读取的画布尺寸） |
 | `include/editor/tile_grid.hpp` | base | 瓦片坐标工具：`TileRange` / `tile_range(rect)`、`local_of`（矩形换到瓦片内坐标）、`complete_tile`、`for_each_tile`、`parallel_tiles`（按行优先给出 `(tx, ty, i)`） |
-| `include/editor/endian.hpp`、`include/editor/name_table.hpp` | base | 大 / 小端读写；`NameEntry<E>` 名字表、`find_name`、`name_list`（“a、b 或 c”的报错文本由表生成） |
+| `include/editor/endian.hpp`、`include/editor/name_table.hpp` | base | 大 / 小端读写（`load_*` / `store_*`）、带边界检查的 `ByteReader`（越界抛 `ByteRangeError`）与 `ByteWriter`（写入容器或回调，字节序显式）；`NameEntry<E>` 名字表、`find_name`、`name_list`（“a、b 或 c”的报错文本由表生成） |
 | `include/editor/text_encoding.hpp`、`src/base/text_encoding.cpp` | base | UTF-8 ↔ UTF-16（含代理对）与 Mac Roman；PSD 名字、描述符字符串、ICC `mluc` 共用 |
 | `include/editor/status.hpp`、`src/base/status.cpp` | base | `StatusCode`（协议错误码）、`Error` 异常、`retryable` 规则 |
 | `include/editor/tile_store.hpp`、`src/base/tile_store.cpp` | base | 256² RGBA8 瓦片、`Raster`（稀疏瓦片网格 + 写时复制）、瓦片内非透明包围盒 |

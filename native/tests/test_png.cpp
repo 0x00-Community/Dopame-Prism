@@ -1,6 +1,7 @@
 #include "harness.hpp"
 
 #include "editor/png_codec.hpp"
+#include "editor/tiff_codec.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <cstring>
@@ -87,4 +88,82 @@ TEST(png_banded_encoder_matches_pixels_across_bands) {
   CHECK(png_dimensions(file.data(), file.size(), sw, sh));
   (void)comp;
   CHECK_EQ(sw, w);
+}
+
+namespace {
+
+std::vector<std::uint8_t> predicted_rgb16_tiff(bool big) {
+  std::vector<std::uint8_t> f;
+  auto u16 = [&](unsigned v) {
+    const std::uint8_t hi = static_cast<std::uint8_t>(v >> 8);
+    const std::uint8_t lo = static_cast<std::uint8_t>(v);
+    f.push_back(big ? hi : lo);
+    f.push_back(big ? lo : hi);
+  };
+  auto u32 = [&](std::uint32_t v) {
+    u16(big ? v >> 16 : v & 0xFFFF);
+    u16(big ? v & 0xFFFF : v >> 16);
+  };
+  f.push_back(big ? 'M' : 'I');
+  f.push_back(big ? 'M' : 'I');
+  u16(42);
+  u32(8);
+  const std::uint32_t entries = 10;
+  const std::uint32_t bits_at = 8 + 2 + entries * 12 + 4;
+  const std::uint32_t data_at = bits_at + 6;
+  u16(entries);
+  auto short_entry = [&](unsigned tag, unsigned v) {
+    u16(tag);
+    u16(3);
+    u32(1);
+    u16(v);
+    u16(0);
+  };
+  auto long_entry = [&](unsigned tag, std::uint32_t v) {
+    u16(tag);
+    u16(4);
+    u32(1);
+    u32(v);
+  };
+  short_entry(256, 2);
+  short_entry(257, 1);
+  u16(258);
+  u16(3);
+  u32(3);
+  u32(bits_at);
+  short_entry(259, 1);
+  short_entry(262, 2);
+  long_entry(273, data_at);
+  short_entry(277, 3);
+  long_entry(278, 1);
+  long_entry(279, 12);
+  short_entry(317, 2);
+  u32(0);
+  u16(16);
+  u16(16);
+  u16(16);
+  for (unsigned v : {0x1000u, 0x8000u, 0xFF00u, 0x1000u, 0x1000u, 0x0200u}) {
+    u16(v);
+  }
+  return f;
+}
+
+}
+
+TEST(tiff_decodes_16_bit_horizontal_predictor_in_both_byte_orders) {
+  for (bool big : {true, false}) {
+    const std::vector<std::uint8_t> file = predicted_rgb16_tiff(big);
+    std::vector<std::uint8_t> rgba;
+    std::string error;
+    REQUIRE(decode_tiff(file.data(), file.size(),
+                        [&](int, int rows, const std::uint8_t *px, std::size_t stride) {
+                          for (int r = 0; r < rows; ++r) {
+                            rgba.insert(rgba.end(), px + static_cast<std::size_t>(r) * stride,
+                                        px + static_cast<std::size_t>(r) * stride + 8);
+                          }
+                        },
+                        error));
+    const std::vector<std::uint8_t> want = {0x10, 0x80, 0xFF, 255, 0x20, 0x90, 0x01, 255};
+    CHECK(rgba == want);
+  }
 }

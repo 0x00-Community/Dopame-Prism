@@ -1,5 +1,7 @@
 #include "editor/gif_codec.hpp"
 
+#include "editor/endian.hpp"
+
 #include <algorithm>
 #include <unordered_map>
 
@@ -53,20 +55,15 @@ private:
   int count_ = 0;
 };
 
-void u16(std::vector<std::uint8_t> &out, int v) {
-  out.push_back(static_cast<std::uint8_t>(v & 0xFF));
-  out.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
-}
-
 }
 
 std::vector<std::uint8_t> encode_gif(int width, int height, const std::vector<std::array<std::uint8_t, 3>> &palette,
                                      const std::uint8_t *indices, int transparent) {
   std::vector<std::uint8_t> out;
-  const char header[] = "GIF89a";
-  out.insert(out.end(), header, header + 6);
-  u16(out, width);
-  u16(out, height);
+  ByteWriter w(out, Endian::Little);
+  w.raw("GIF89a");
+  w.u16(static_cast<std::uint16_t>(width));
+  w.u16(static_cast<std::uint16_t>(height));
   const std::size_t used = std::max<std::size_t>({palette.size(), static_cast<std::size_t>(transparent + 1), 2});
   int bits_per_entry = 1;
   while ((std::size_t{1} << bits_per_entry) < used && bits_per_entry < 8) {
@@ -84,10 +81,10 @@ std::vector<std::uint8_t> encode_gif(int width, int height, const std::vector<st
     out.insert(out.end(), gce, gce + sizeof gce);
   }
   out.push_back(0x2C);
-  u16(out, 0);
-  u16(out, 0);
-  u16(out, width);
-  u16(out, height);
+  w.u16(0);
+  w.u16(0);
+  w.u16(static_cast<std::uint16_t>(width));
+  w.u16(static_cast<std::uint16_t>(height));
   out.push_back(0);
   const int kMin = std::max(2, bits_per_entry);
   out.push_back(static_cast<std::uint8_t>(kMin));

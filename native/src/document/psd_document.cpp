@@ -135,18 +135,9 @@ std::string adjustment_kind(const PsdLayer &layer) {
 
 std::string quoted(const std::string &name) { return "'" + name + "'"; }
 
-void put_u16(std::vector<std::uint8_t> &out, std::uint16_t v) {
-  out.push_back(static_cast<std::uint8_t>(v >> 8));
-  out.push_back(static_cast<std::uint8_t>(v & 0xFF));
-}
+using Out = ByteWriter<std::vector<std::uint8_t>>;
 
-void put_fixed(std::vector<std::uint8_t> &out, double v) {
-  const std::int32_t f = static_cast<std::int32_t>(std::lround(v * 16777216.0));
-  const std::uint32_t u = static_cast<std::uint32_t>(f);
-  for (int b = 3; b >= 0; --b) {
-    out.push_back(static_cast<std::uint8_t>(u >> (8 * b)));
-  }
-}
+void put_fixed(Out &out, double v) { out.i32(static_cast<std::int32_t>(std::lround(v * 16777216.0))); }
 
 std::int16_t subpath_operation(const Json &sp, bool invert) {
   const std::string op = sp.value("op", std::string("add"));
@@ -164,28 +155,29 @@ std::int16_t subpath_operation(const Json &sp, bool invert) {
 
 std::vector<std::uint8_t> path_records(const Json &subpaths, int width, int height, bool fill_all = false,
                                        bool operations = false) {
-  std::vector<std::uint8_t> out;
+  std::vector<std::uint8_t> bytes;
+  Out out(bytes);
   auto blank = [&](std::uint16_t selector) {
-    put_u16(out, selector);
-    out.insert(out.end(), 24, 0);
+    out.u16(selector);
+    out.zeros(24);
   };
   blank(6);
-  put_u16(out, 8);
-  put_u16(out, fill_all ? 1 : 0);
-  out.insert(out.end(), 22, 0);
+  out.u16(8);
+  out.u16(fill_all ? 1 : 0);
+  out.zeros(22);
   for (const Json &sp : subpaths) {
     const bool closed = sp.value("closed", false);
     const Json &anchors = sp["anchors"];
-    put_u16(out, closed ? 0 : 3);
-    put_u16(out, static_cast<std::uint16_t>(anchors.size()));
-    put_u16(out, static_cast<std::uint16_t>(operations ? subpath_operation(sp, fill_all) : 0));
-    out.insert(out.end(), 20, 0);
+    out.u16(closed ? 0 : 3);
+    out.u16(static_cast<std::uint16_t>(anchors.size()));
+    out.u16(static_cast<std::uint16_t>(operations ? subpath_operation(sp, fill_all) : 0));
+    out.zeros(20);
     for (const Json &a : anchors) {
       const double x = a[0], y = a[1], ix = a[2], iy = a[3], ox = a[4], oy = a[5];
       const double cross = (ix - x) * (oy - y) - (iy - y) * (ox - x);
       const double dot = (ix - x) * (ox - x) + (iy - y) * (oy - y);
       const bool linked = std::fabs(cross) < 1e-3 && dot <= 0.0;
-      put_u16(out, closed ? (linked ? 1 : 2) : (linked ? 4 : 5));
+      out.u16(closed ? (linked ? 1 : 2) : (linked ? 4 : 5));
       put_fixed(out, iy / height);
       put_fixed(out, ix / width);
       put_fixed(out, y / height);
@@ -194,7 +186,7 @@ std::vector<std::uint8_t> path_records(const Json &subpaths, int width, int heig
       put_fixed(out, ox / width);
     }
   }
-  return out;
+  return bytes;
 }
 
 std::vector<std::uint8_t> guide_records(const Guides &guides) {
@@ -268,20 +260,21 @@ Json subpaths_from_records(const std::vector<std::uint8_t> &data, int width, int
 }
 
 std::vector<std::uint8_t> vector_mask_block(const VectorMask &m, int width, int height) {
-  std::vector<std::uint8_t> out;
-  put_u16(out, 0);
-  put_u16(out, 3);
-  put_u16(out, 0);
-  put_u16(out, m.enabled ? 0 : 4);
+  std::vector<std::uint8_t> bytes;
+  Out out(bytes);
+  out.u16(0);
+  out.u16(3);
+  out.u16(0);
+  out.u16(m.enabled ? 0 : 4);
   const std::vector<std::uint8_t> records = path_records(m.subpaths, width, height, m.invert, true);
-  out.insert(out.end(), records.begin(), records.end());
-  return out;
+  out.bytes(records.data(), records.size());
+  return bytes;
 }
 
 std::uint8_t label_from_psd(const PsdLayer &l) {
   for (const PsdBlock &b : l.kept) {
     if (b.key == "lclr" && b.data.size() >= 2) {
-      const std::uint16_t v = static_cast<std::uint16_t>((b.data[0] << 8) | b.data[1]);
+      const std::uint16_t v = load_be16(b.data.data());
       return v < 8 ? static_cast<std::uint8_t>(v) : 0;
     }
   }

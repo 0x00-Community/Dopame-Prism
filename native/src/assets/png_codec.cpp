@@ -286,12 +286,6 @@ void run_parallel(ThreadPool *pool, std::size_t n, const std::function<void(std:
   }
 }
 
-void append_be32(ByteBuffer &out, std::uint32_t v) {
-  std::uint8_t b[4];
-  store_be32(b, v);
-  out.insert(out.end(), b, b + 4);
-}
-
 std::uint64_t residual_cost(const std::uint8_t *r, std::size_t n) {
   std::uint64_t cost = 0;
   for (std::size_t i = 0; i < n; ++i) {
@@ -391,14 +385,14 @@ void deflate_part(const std::uint8_t *data, std::size_t start, std::size_t len, 
 }
 
 void append_chunk(ByteBuffer &out, const char *type, const std::uint8_t *data, std::size_t len) {
-  append_be32(out, static_cast<std::uint32_t>(len));
+  ByteWriter(out).u32(static_cast<std::uint32_t>(len));
   std::size_t start = out.size();
   out.insert(out.end(), type, type + 4);
   if (len > 0) {
     out.insert(out.end(), data, data + len);
   }
   uLong crc = crc32(0, out.data() + start, static_cast<uInt>(len + 4));
-  append_be32(out, static_cast<std::uint32_t>(crc));
+  ByteWriter(out).u32(static_cast<std::uint32_t>(crc));
 }
 }
 
@@ -452,7 +446,7 @@ ByteBuffer encode_png_level(const std::uint8_t *rgba, int width, int height, std
   ihdr[11] = 0;
   ihdr[12] = 0;
   append_chunk(out, "IHDR", ihdr, sizeof(ihdr));
-  append_be32(out, static_cast<std::uint32_t>(compressed));
+  ByteWriter(out).u32(static_cast<std::uint32_t>(compressed));
   static const std::uint8_t kIdatHead[6] = {'I', 'D', 'A', 'T', 0x78, 0x9c};
   out.insert(out.end(), kIdatHead, kIdatHead + 6);
   uLong crc = crc32(0, kIdatHead, 6);
@@ -464,7 +458,7 @@ ByteBuffer encode_png_level(const std::uint8_t *rgba, int width, int height, std
   store_be32(trailer, static_cast<std::uint32_t>(adler));
   out.insert(out.end(), trailer, trailer + 4);
   crc = crc32(crc, trailer, 4);
-  append_be32(out, static_cast<std::uint32_t>(crc));
+  ByteWriter(out).u32(static_cast<std::uint32_t>(crc));
   append_chunk(out, "IEND", nullptr, 0);
   if (timings) {
     timings->filter_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();

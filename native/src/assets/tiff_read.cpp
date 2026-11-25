@@ -1,5 +1,7 @@
 #include "editor/tiff_codec.hpp"
 
+#include "editor/endian.hpp"
+
 #if defined(EDITOR_HAVE_ZLIB)
 #include "editor/zlib_stream.hpp"
 #endif
@@ -11,22 +13,6 @@
 namespace editor {
 
 namespace {
-
-struct Reader {
-  const std::uint8_t *data;
-  std::size_t size;
-  bool big;
-  bool ok(std::size_t at, std::size_t n) const { return at <= size && n <= size - at; }
-  std::uint16_t u16(std::size_t at) const {
-    return big ? static_cast<std::uint16_t>((data[at] << 8) | data[at + 1]) : static_cast<std::uint16_t>(data[at] | (data[at + 1] << 8));
-  }
-  std::uint32_t u32(std::size_t at) const {
-    return big ? (static_cast<std::uint32_t>(data[at]) << 24) | (static_cast<std::uint32_t>(data[at + 1]) << 16) |
-                     (static_cast<std::uint32_t>(data[at + 2]) << 8) | data[at + 3]
-               : data[at] | (static_cast<std::uint32_t>(data[at + 1]) << 8) | (static_cast<std::uint32_t>(data[at + 2]) << 16) |
-                     (static_cast<std::uint32_t>(data[at + 3]) << 24);
-  }
-};
 
 struct Field {
   std::uint16_t type = 0;
@@ -59,34 +45,34 @@ std::size_t type_size(std::uint16_t t) {
   }
 }
 
-bool read_ifd(const Reader &r, Ifd &ifd) {
-  if (r.size < 8) {
+bool read_ifd(const ByteReader &r, Ifd &ifd) {
+  if (r.size() < 8) {
     return false;
   }
-  const std::uint32_t off = r.u32(4);
-  if (!r.ok(off, 2)) {
+  const std::uint32_t off = r.u32_at(4);
+  if (!r.has(off, 2)) {
     return false;
   }
-  const std::uint16_t n = r.u16(off);
-  if (!r.ok(off + 2, static_cast<std::size_t>(n) * 12)) {
+  const std::uint16_t n = r.u16_at(off);
+  if (!r.has(off + 2, static_cast<std::size_t>(n) * 12)) {
     return false;
   }
   for (std::uint16_t i = 0; i < n; ++i) {
     const std::size_t e = off + 2 + static_cast<std::size_t>(i) * 12;
     Field f;
-    f.type = r.u16(e + 2);
-    f.count = r.u32(e + 4);
+    f.type = r.u16_at(e + 2);
+    f.count = r.u32_at(e + 4);
     const std::size_t bytes = type_size(f.type) * f.count;
-    f.at = bytes <= 4 ? e + 8 : r.u32(e + 8);
-    if (type_size(f.type) == 0 || !r.ok(f.at, bytes)) {
+    f.at = bytes <= 4 ? e + 8 : r.u32_at(e + 8);
+    if (type_size(f.type) == 0 || !r.has(f.at, bytes)) {
       continue;
     }
-    ifd[r.u16(e)] = f;
+    ifd[r.u16_at(e)] = f;
   }
   return true;
 }
 
-std::vector<std::uint32_t> values(const Reader &r, const Ifd &ifd, std::uint16_t tag) {
+std::vector<std::uint32_t> values(const ByteReader &r, const Ifd &ifd, std::uint16_t tag) {
   std::vector<std::uint32_t> out;
   auto it = ifd.find(tag);
   if (it == ifd.end()) {
@@ -95,31 +81,31 @@ std::vector<std::uint32_t> values(const Reader &r, const Ifd &ifd, std::uint16_t
   const Field &f = it->second;
   for (std::uint32_t i = 0; i < f.count; ++i) {
     if (f.type == 3) {
-      out.push_back(r.u16(f.at + i * 2));
+      out.push_back(r.u16_at(f.at + i * 2));
     } else if (f.type == 4) {
-      out.push_back(r.u32(f.at + i * 4));
+      out.push_back(r.u32_at(f.at + i * 4));
     } else if (f.type == 1) {
-      out.push_back(r.data[f.at + i]);
+      out.push_back(*r.at(f.at + i));
     }
   }
   return out;
 }
 
-std::uint32_t value(const Reader &r, const Ifd &ifd, std::uint16_t tag, std::uint32_t fallback) {
+std::uint32_t value(const ByteReader &r, const Ifd &ifd, std::uint16_t tag, std::uint32_t fallback) {
   const std::vector<std::uint32_t> v = values(r, ifd, tag);
   return v.empty() ? fallback : v[0];
 }
 
-bool open(const std::uint8_t *data, std::size_t size, Reader &r) {
+bool open(const std::uint8_t *data, std::size_t size, ByteReader &r) {
   if (size < 8) {
     return false;
   }
   if (data[0] == 'I' && data[1] == 'I' && data[2] == 42 && data[3] == 0) {
-    r = {data, size, false};
+    r = ByteReader(data, size, Endian::Little);
     return true;
   }
   if (data[0] == 'M' && data[1] == 'M' && data[2] == 0 && data[3] == 42) {
-    r = {data, size, true};
+    r = ByteReader(data, size, Endian::Big);
     return true;
   }
   return false;
@@ -242,7 +228,7 @@ bool inflate_all(const std::uint8_t *in, std::size_t n, std::vector<std::uint8_t
 }
 
 bool tiff_dimensions(const std::uint8_t *data, std::size_t size, int &width, int &height) {
-  Reader r{};
+  ByteReader r(data, size);
   Ifd ifd;
   if (!open(data, size, r) || !read_ifd(r, ifd)) {
     return false;
@@ -253,7 +239,7 @@ bool tiff_dimensions(const std::uint8_t *data, std::size_t size, int &width, int
 }
 
 std::vector<std::uint8_t> tiff_icc(const std::uint8_t *data, std::size_t size) {
-  Reader r{};
+  ByteReader r(data, size);
   Ifd ifd;
   if (!open(data, size, r) || !read_ifd(r, ifd)) {
     return {};
@@ -266,7 +252,7 @@ std::vector<std::uint8_t> tiff_icc(const std::uint8_t *data, std::size_t size) {
 }
 
 std::string tiff_xmp(const std::uint8_t *data, std::size_t size) {
-  Reader r{};
+  ByteReader r(data, size);
   Ifd ifd;
   if (!open(data, size, r) || !read_ifd(r, ifd)) {
     return {};
@@ -279,7 +265,7 @@ std::string tiff_xmp(const std::uint8_t *data, std::size_t size) {
 }
 
 bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink, std::string &error) {
-  Reader r{};
+  ByteReader r(data, size);
   Ifd ifd;
   if (!open(data, size, r) || !read_ifd(r, ifd)) {
     error = "not a readable TIFF";
@@ -342,7 +328,7 @@ bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink
     }
     const int rows = std::min<int>(static_cast<int>(rows_per_strip), h - y0);
     const std::size_t want = row_bytes * static_cast<std::size_t>(rows);
-    if (!r.ok(offsets[s], counts[s])) {
+    if (!r.has(offsets[s], counts[s])) {
       error = "TIFF strip is outside the file";
       return false;
     }
@@ -373,11 +359,8 @@ bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink
           for (std::size_t i = spp; i < static_cast<std::size_t>(w) * spp; ++i) {
             std::uint8_t *p = row + i * 2;
             const std::uint8_t *q = row + (i - spp) * 2;
-            const unsigned a = r.big ? (p[0] << 8) | p[1] : p[0] | (p[1] << 8);
-            const unsigned b = r.big ? (q[0] << 8) | q[1] : q[0] | (q[1] << 8);
-            const unsigned v = (a + b) & 0xFFFF;
-            p[0] = static_cast<std::uint8_t>(r.big ? v >> 8 : v & 0xFF);
-            p[1] = static_cast<std::uint8_t>(r.big ? v & 0xFF : v >> 8);
+            const unsigned v = (load16(p, r.order()) + load16(q, r.order())) & 0xFFFF;
+            store16(p, static_cast<std::uint16_t>(v), r.order());
           }
         }
       }
@@ -386,7 +369,7 @@ bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink
       if (bytes_per_sample == 1) {
         return row[i];
       }
-      return r.big ? row[i * 2] : row[i * 2 + 1];
+      return r.order() == Endian::Big ? row[i * 2] : row[i * 2 + 1];
     };
     for (int y = 0; y < rows; ++y) {
       const std::uint8_t *row = strip.data() + static_cast<std::size_t>(y) * row_bytes;

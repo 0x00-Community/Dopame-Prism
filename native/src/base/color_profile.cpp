@@ -150,29 +150,15 @@ Matrix3 bradford(const std::array<double, 3> &from, const std::array<double, 3> 
   return multiply(bi, multiply(scale, b));
 }
 
-class Writer {
-public:
-  void u32(std::uint32_t v) {
-    const std::size_t at = bytes.size();
-    bytes.resize(at + 4);
-    store_be32(bytes.data() + at, v);
-  }
-  void u16(std::uint16_t v) {
-    const std::size_t at = bytes.size();
-    bytes.resize(at + 2);
-    store_be16(bytes.data() + at, v);
-  }
-  void s15f(double v) { u32(static_cast<std::uint32_t>(to_s15(v))); }
-  void pad() {
-    while (bytes.size() % 4 != 0) {
-      bytes.push_back(0);
-    }
-  }
-  std::vector<std::uint8_t> bytes;
-};
+using Writer = ByteWriter<std::vector<std::uint8_t>>;
+
+void put_s15(Writer &w, double v) { w.u32(static_cast<std::uint32_t>(to_s15(v))); }
+
+void pad4(Writer &w) { w.zeros((4 - w.out().size() % 4) % 4); }
 
 std::vector<std::uint8_t> mluc(const std::string &text) {
-  Writer w;
+  std::vector<std::uint8_t> bytes;
+  Writer w(bytes);
   w.u32(sig("mluc"));
   w.u32(0);
   w.u32(1);
@@ -185,22 +171,24 @@ std::vector<std::uint8_t> mluc(const std::string &text) {
   for (std::uint16_t c : units) {
     w.u16(c);
   }
-  w.pad();
-  return w.bytes;
+  pad4(w);
+  return bytes;
 }
 
 std::vector<std::uint8_t> xyz_tag(const std::array<double, 3> &v) {
-  Writer w;
+  std::vector<std::uint8_t> bytes;
+  Writer w(bytes);
   w.u32(sig("XYZ "));
   w.u32(0);
   for (double d : v) {
-    w.s15f(d);
+    put_s15(w, d);
   }
-  return w.bytes;
+  return bytes;
 }
 
 std::vector<std::uint8_t> curve_tag(const ToneCurve &c) {
-  Writer w;
+  std::vector<std::uint8_t> bytes;
+  Writer w(bytes);
   if (c.kind == ToneCurve::Kind::Table) {
     w.u32(sig("curv"));
     w.u32(0);
@@ -208,27 +196,28 @@ std::vector<std::uint8_t> curve_tag(const ToneCurve &c) {
     for (std::uint16_t v : c.table) {
       w.u16(v);
     }
-    w.pad();
-    return w.bytes;
+    pad4(w);
+    return bytes;
   }
   w.u32(sig("para"));
   w.u32(0);
   w.u16(static_cast<std::uint16_t>(c.function));
   w.u16(0);
   for (int i = 0; i < kParamCount[c.function]; ++i) {
-    w.s15f(c.params[static_cast<std::size_t>(i)]);
+    put_s15(w, c.params[static_cast<std::size_t>(i)]);
   }
-  return w.bytes;
+  return bytes;
 }
 
 std::vector<std::uint8_t> sf32_tag(const Matrix3 &m) {
-  Writer w;
+  std::vector<std::uint8_t> bytes;
+  Writer w(bytes);
   w.u32(sig("sf32"));
   w.u32(0);
   for (double d : m) {
-    w.s15f(d);
+    put_s15(w, d);
   }
-  return w.bytes;
+  return bytes;
 }
 
 ToneCurve srgb_curve() {
@@ -432,41 +421,42 @@ std::vector<std::uint8_t> write_icc(const ProfileSpec &spec) {
       {sig("rTRC"), curve_tag(spec.curve)},
   };
   const std::size_t table = kHeaderSize + 4 + (tags.size() + 2) * 12;
-  Writer body;
+  std::vector<std::uint8_t> body_bytes;
+  Writer body(body_bytes);
   std::vector<std::array<std::uint32_t, 3>> entries;
   for (const auto &[tag, bytes] : tags) {
     entries.push_back(
-        {tag, static_cast<std::uint32_t>(table + body.bytes.size()), static_cast<std::uint32_t>(bytes.size())});
-    body.bytes.insert(body.bytes.end(), bytes.begin(), bytes.end());
-    body.pad();
+        {tag, static_cast<std::uint32_t>(table + body_bytes.size()), static_cast<std::uint32_t>(bytes.size())});
+    body.bytes(bytes.data(), bytes.size());
+    pad4(body);
   }
   const auto trc = entries.back();
   entries.push_back({sig("gTRC"), trc[1], trc[2]});
   entries.push_back({sig("bTRC"), trc[1], trc[2]});
-  Writer out;
-  out.bytes.assign(kHeaderSize, 0);
-  store_be32(out.bytes.data() + 8, 0x04300000);
-  store_be32(out.bytes.data() + 12, sig("mntr"));
-  store_be32(out.bytes.data() + 16, sig("RGB "));
-  store_be32(out.bytes.data() + 20, sig("XYZ "));
+  std::vector<std::uint8_t> profile(kHeaderSize, 0);
+  Writer out(profile);
+  store_be32(profile.data() + 8, 0x04300000);
+  store_be32(profile.data() + 12, sig("mntr"));
+  store_be32(profile.data() + 16, sig("RGB "));
+  store_be32(profile.data() + 20, sig("XYZ "));
   const std::uint16_t date[6] = {2026, 11, 23, 0, 0, 0};
   for (int i = 0; i < 6; ++i) {
-    store_be16(out.bytes.data() + 24 + i * 2, date[i]);
+    store_be16(profile.data() + 24 + i * 2, date[i]);
   }
-  store_be32(out.bytes.data() + 36, sig("acsp"));
+  store_be32(profile.data() + 36, sig("acsp"));
   for (int i = 0; i < 3; ++i) {
-    store_be32(out.bytes.data() + 68 + i * 4, static_cast<std::uint32_t>(to_s15(kD50[static_cast<std::size_t>(i)])));
+    store_be32(profile.data() + 68 + i * 4, static_cast<std::uint32_t>(to_s15(kD50[static_cast<std::size_t>(i)])));
   }
-  store_be32(out.bytes.data() + 80, sig("dpme"));
+  store_be32(profile.data() + 80, sig("dpme"));
   out.u32(static_cast<std::uint32_t>(entries.size()));
   for (const auto &e : entries) {
     out.u32(e[0]);
     out.u32(e[1]);
     out.u32(e[2]);
   }
-  out.bytes.insert(out.bytes.end(), body.bytes.begin(), body.bytes.end());
-  store_be32(out.bytes.data(), static_cast<std::uint32_t>(out.bytes.size()));
-  return out.bytes;
+  out.bytes(body_bytes.data(), body_bytes.size());
+  store_be32(profile.data(), static_cast<std::uint32_t>(profile.size()));
+  return profile;
 }
 
 const std::vector<std::string> &builtin_profile_keys() {

@@ -13,75 +13,20 @@ namespace editor {
 
 namespace {
 
-class Bytes {
-public:
-  explicit Bytes(const std::vector<std::uint8_t> &data) : data_(data) {}
-  std::size_t left() const { return data_.size() - pos_; }
-  void need(std::size_t n) const {
-    if (n > left()) {
-      throw std::runtime_error("block is truncated");
-    }
-  }
-  std::uint8_t u8() {
-    need(1);
-    return data_[pos_++];
-  }
-  std::uint16_t u16() {
-    need(2);
-    const std::uint16_t v = load_be16(data_.data() + pos_);
-    pos_ += 2;
-    return v;
-  }
-  int i16() { return static_cast<std::int16_t>(u16()); }
-  std::uint32_t u32() {
-    need(4);
-    const std::uint32_t v = load_be32(data_.data() + pos_);
-    pos_ += 4;
-    return v;
-  }
-  float f32() {
-    const std::uint32_t bits = u32();
-    float v = 0;
-    std::memcpy(&v, &bits, 4);
-    return v;
-  }
-  void skip(std::size_t n) {
-    need(n);
-    pos_ += n;
-  }
+using Out = ByteWriter<std::vector<std::uint8_t>>;
 
-private:
-  const std::vector<std::uint8_t> &data_;
-  std::size_t pos_ = 0;
-};
+ByteReader block_reader(const std::vector<std::uint8_t> &data) {
+  return ByteReader(data.data(), data.size(), Endian::Big, "block is truncated");
+}
 
-class Out {
-public:
-  void u8(std::uint8_t v) { bytes.push_back(v); }
-  void u16(int v) {
-    bytes.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
-    bytes.push_back(static_cast<std::uint8_t>(v & 0xFF));
+void put_unicode(Out &o, const std::string &s) {
+  const std::vector<std::uint16_t> units = utf8_to_utf16(s);
+  o.u32(static_cast<std::uint32_t>(units.size() + 1));
+  for (std::uint16_t c : units) {
+    o.u16(c);
   }
-  void u32(std::uint32_t v) {
-    const std::size_t at = bytes.size();
-    bytes.resize(at + 4);
-    store_be32(bytes.data() + at, v);
-  }
-  void f32(float v) {
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &v, 4);
-    u32(bits);
-  }
-  void unicode(const std::string &s) {
-    const std::vector<std::uint16_t> units = utf8_to_utf16(s);
-    u32(static_cast<std::uint32_t>(units.size() + 1));
-    for (std::uint16_t c : units) {
-      u16(c);
-    }
-    u16(0);
-  }
-  std::vector<std::uint8_t> bytes;
-};
+  o.u16(0);
+}
 
 const PsdBlock *find(const std::vector<PsdBlock> &blocks, const char *key) {
   for (const PsdBlock &b : blocks) {
@@ -112,7 +57,7 @@ std::array<std::uint8_t, 3> rgb_from(const Descriptor &o) {
 }
 
 void read_levels(const PsdBlock &b, PsdAdjustImport &r) {
-  Bytes in(b.data);
+  ByteReader in = block_reader(b.data);
   if (in.u16() != 2) {
     throw std::runtime_error("Levels version is not 2");
   }
@@ -138,7 +83,7 @@ void read_levels(const PsdBlock &b, PsdAdjustImport &r) {
 }
 
 void read_curves(const PsdBlock &b, PsdAdjustImport &r) {
-  Bytes in(b.data);
+  ByteReader in = block_reader(b.data);
   const bool is_map = in.u8() != 0;
   const int version = in.u16();
   const std::uint32_t map = in.u32();
@@ -201,14 +146,14 @@ void read_brightness(const std::vector<PsdBlock> &blocks, PsdAdjustImport &r) {
     }
   }
   const PsdBlock *b = find(blocks, "brit");
-  Bytes in(b->data);
-  p.brightness = std::clamp(in.i16(), -150, 150);
-  p.contrast = std::clamp(in.i16(), -50, 100);
+  ByteReader in = block_reader(b->data);
+  p.brightness = std::clamp<int>(in.i16(), -150, 150);
+  p.contrast = std::clamp<int>(in.i16(), -50, 100);
   r.notes.push_back("legacy Brightness/Contrast applied with the current formula");
 }
 
 void read_hue(const PsdBlock &b, PsdAdjustImport &r) {
-  Bytes in(b.data);
+  ByteReader in = block_reader(b.data);
   if (in.u16() != 2) {
     throw std::runtime_error("Hue/Saturation version is not 2");
   }
@@ -217,9 +162,9 @@ void read_hue(const PsdBlock &b, PsdAdjustImport &r) {
   in.skip(6);
   AdjustParams &p = r.params;
   p.kind = AdjustKind::HueSaturation;
-  p.hue = std::clamp(in.i16(), -180, 180);
-  p.saturation = std::clamp(in.i16(), -100, 100);
-  p.lightness = std::clamp(in.i16(), -100, 100);
+  p.hue = std::clamp<int>(in.i16(), -180, 180);
+  p.saturation = std::clamp<int>(in.i16(), -100, 100);
+  p.lightness = std::clamp<int>(in.i16(), -100, 100);
   bool ranges = false;
   for (int i = 0; i < 6 && in.left() >= 14; ++i) {
     in.skip(8);
@@ -236,17 +181,17 @@ void read_hue(const PsdBlock &b, PsdAdjustImport &r) {
 }
 
 void read_balance(const PsdBlock &b, PsdAdjustImport &r) {
-  Bytes in(b.data);
+  ByteReader in = block_reader(b.data);
   AdjustParams &p = r.params;
   p.kind = AdjustKind::ColorBalance;
   for (int &v : p.balance) {
-    v = std::clamp(in.i16(), -100, 100);
+    v = std::clamp<int>(in.i16(), -100, 100);
   }
   p.preserve_luminosity = in.left() >= 1 ? in.u8() != 0 : true;
 }
 
 void read_exposure(const PsdBlock &b, PsdAdjustImport &r) {
-  Bytes in(b.data);
+  ByteReader in = block_reader(b.data);
   in.u16();
   AdjustParams &p = r.params;
   p.kind = AdjustKind::Exposure;
@@ -268,7 +213,7 @@ void read_vibrance(const PsdBlock &b, PsdAdjustImport &r) {
 }
 
 void read_mixer(const PsdBlock &b, PsdAdjustImport &r) {
-  Bytes in(b.data);
+  ByteReader in = block_reader(b.data);
   in.u16();
   AdjustParams &p = r.params;
   p.kind = AdjustKind::ChannelMixer;
@@ -290,19 +235,19 @@ void read_mixer(const PsdBlock &b, PsdAdjustImport &r) {
 }
 
 void read_selective(const PsdBlock &b, PsdAdjustImport &r) {
-  Bytes in(b.data);
+  ByteReader in = block_reader(b.data);
   in.u16();
   AdjustParams &p = r.params;
   p.kind = AdjustKind::SelectiveColor;
   p.relative = in.u16() == 0;
   in.skip(8);
   for (int &v : p.selective) {
-    v = std::clamp(in.i16(), -100, 100);
+    v = std::clamp<int>(in.i16(), -100, 100);
   }
 }
 
 void read_level(const PsdBlock &b, AdjustKind kind, PsdAdjustImport &r) {
-  Bytes in(b.data);
+  ByteReader in = block_reader(b.data);
   const int v = in.u16();
   r.params.kind = kind;
   if (kind == AdjustKind::Posterize) {
@@ -313,7 +258,7 @@ void read_level(const PsdBlock &b, AdjustKind kind, PsdAdjustImport &r) {
 }
 
 void read_photo(const PsdBlock &b, PsdAdjustImport &r) {
-  Bytes in(b.data);
+  ByteReader in = block_reader(b.data);
   const int version = in.u16();
   AdjustParams &p = r.params;
   p.kind = AdjustKind::PhotoFilter;
@@ -353,7 +298,7 @@ void read_black_white(const PsdBlock &b, PsdAdjustImport &r) {
   }
 }
 
-std::string read_unicode(Bytes &in) {
+std::string read_unicode(ByteReader &in) {
   const std::uint32_t n = in.u32();
   in.need(std::size_t{n} * 2);
   std::vector<std::uint16_t> units(n);
@@ -364,7 +309,7 @@ std::string read_unicode(Bytes &in) {
 }
 
 void read_gradient_map(const PsdBlock &b, PsdAdjustImport &r) {
-  Bytes in(b.data);
+  ByteReader in = block_reader(b.data);
   const int version = in.u16();
   const bool reversed = in.u8() != 0;
   in.u8();
@@ -698,7 +643,8 @@ PsdAdjustImport adjust_from_psd(const std::vector<PsdBlock> &blocks) {
 }
 
 std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::string> &notes) {
-  Out o;
+  std::vector<std::uint8_t> bytes;
+  Out o(bytes);
   switch (p.kind) {
   case AdjustKind::Levels:
     o.u16(2);
@@ -714,7 +660,7 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
       o.u16(255);
       o.u16(100);
     }
-    return {{"levl", o.bytes}};
+    return {{"levl", bytes}};
   case AdjustKind::Curves: {
     const auto points = points_for_lut(p);
     if (p.points.empty()) {
@@ -724,12 +670,12 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
     o.u16(1);
     o.u32(1);
     put_points(o, points);
-    o.bytes.insert(o.bytes.end(), {'C', 'r', 'v', ' '});
+    o.fourcc("Crv ");
     o.u16(4);
     o.u32(1);
     o.u16(0);
     put_points(o, points);
-    return {{"curv", o.bytes}};
+    return {{"curv", bytes}};
   }
   case AdjustKind::BrightnessContrast: {
     o.u16(p.brightness & 0xFFFF);
@@ -745,7 +691,7 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
     d["Lab "] = false;
     d["useLegacy"] = false;
     d["Auto"] = false;
-    return {{"brit", o.bytes}, {"CgEd", versioned_descriptor(d)}};
+    return {{"brit", bytes}, {"CgEd", versioned_descriptor(d)}};
   }
   case AdjustKind::HueSaturation:
     o.u16(2);
@@ -765,14 +711,14 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
       o.u16(0);
       o.u16(0);
     }
-    return {{"hue2", o.bytes}};
+    return {{"hue2", bytes}};
   case AdjustKind::ColorBalance:
     for (int v : p.balance) {
       o.u16(v & 0xFFFF);
     }
     o.u8(p.preserve_luminosity ? 1 : 0);
     o.u8(0);
-    return {{"blnc", o.bytes}};
+    return {{"blnc", bytes}};
   case AdjustKind::Vibrance: {
     Descriptor d = desc_object("null");
     d["vibrance"] = p.vibrance;
@@ -784,7 +730,7 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
     o.f32(p.exposure);
     o.f32(p.offset);
     o.f32(p.exposure_gamma);
-    return {{"expA", o.bytes}};
+    return {{"expA", bytes}};
   case AdjustKind::ChannelMixer:
     o.u16(1);
     o.u16(p.monochrome ? 1 : 0);
@@ -796,7 +742,7 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
       o.u16(0);
       o.u16(p.mixer[static_cast<std::size_t>(src * 4 + 3)] & 0xFFFF);
     }
-    return {{"mixr", o.bytes}};
+    return {{"mixr", bytes}};
   case AdjustKind::SelectiveColor:
     o.u16(1);
     o.u16(p.relative ? 0 : 1);
@@ -806,15 +752,15 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
     for (int v : p.selective) {
       o.u16(v & 0xFFFF);
     }
-    return {{"selc", o.bytes}};
+    return {{"selc", bytes}};
   case AdjustKind::Threshold:
     o.u16(p.level);
     o.u16(0);
-    return {{"thrs", o.bytes}};
+    return {{"thrs", bytes}};
   case AdjustKind::Posterize:
     o.u16(p.posterize);
     o.u16(0);
-    return {{"post", o.bytes}};
+    return {{"post", bytes}};
   case AdjustKind::Invert:
     return {{"nvrt", {}}};
   case AdjustKind::PhotoFilter:
@@ -826,7 +772,7 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
     o.u16(0);
     o.u32(static_cast<std::uint32_t>(p.density));
     o.u8(p.preserve_luminosity ? 1 : 0);
-    return {{"phfl", o.bytes}};
+    return {{"phfl", bytes}};
   case AdjustKind::BlackWhite: {
     Descriptor d = desc_object("null");
     const char *keys[6] = {"Rd  ", "Yllw", "Grn ", "Cyn ", "Bl  ", "Mgnt"};
@@ -843,7 +789,7 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
     o.u16(1);
     o.u8(0);
     o.u8(0);
-    o.unicode("Custom");
+    put_unicode(o, "Custom");
     std::vector<GradientColorStop> stops = p.gradient_stops;
     if (stops.empty()) {
       const auto rgba = [](const std::array<int, 3> &c) {
@@ -885,7 +831,7 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
       o.u16(32768);
     }
     o.u16(0);
-    return {{"grdm", o.bytes}};
+    return {{"grdm", bytes}};
   }
   case AdjustKind::Desaturate:
     notes.push_back("Desaturate adjustment saved as Hue/Saturation -100");

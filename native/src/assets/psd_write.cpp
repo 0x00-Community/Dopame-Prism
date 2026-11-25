@@ -20,31 +20,7 @@ namespace {
 
 constexpr int kBandRows = 64;
 
-class Writer {
-public:
-  explicit Writer(const PsdSink &sink) : sink_(sink) {}
-
-  void bytes(const void *data, std::size_t n) {
-    if (n > 0) {
-      sink_(static_cast<const std::uint8_t *>(data), n);
-    }
-  }
-  void u8(std::uint8_t v) { bytes(&v, 1); }
-  void u16(std::uint16_t v) {
-    std::uint8_t b[2];
-    store_be16(b, v);
-    bytes(b, 2);
-  }
-  void u32(std::uint32_t v) {
-    std::uint8_t b[4];
-    store_be32(b, v);
-    bytes(b, 4);
-  }
-  void key(const char *k) { bytes(k, 4); }
-
-private:
-  const PsdSink &sink_;
-};
+using Writer = ByteWriter<const PsdSink>;
 
 struct Plane {
   int id = 0;
@@ -156,7 +132,7 @@ std::uint64_t resources_length(const std::vector<PsdResource> &blocks) {
 void write_resources(Writer &out, const std::vector<PsdResource> &blocks) {
   for (const PsdResource &b : blocks) {
     const std::string name = utf8_to_mac_roman(b.name).substr(0, 255);
-    out.key("8BIM");
+    out.fourcc("8BIM");
     out.u16(b.id);
     out.u8(static_cast<std::uint8_t>(name.size()));
     out.bytes(name.data(), name.size());
@@ -204,10 +180,12 @@ void write_psd_flat(int width, int height, int mode, const std::vector<std::arra
   std::vector<PsdResource> blocks = resources;
   if (mode == 2) {
     const std::uint16_t n = static_cast<std::uint16_t>(palette.size());
-    blocks.push_back({1046, "", {static_cast<std::uint8_t>(n >> 8), static_cast<std::uint8_t>(n & 0xFF)}});
+    PsdResource count{1046, "", {}};
+    ByteWriter<std::vector<std::uint8_t>>(count.data).u16(n);
+    blocks.push_back(std::move(count));
   }
   Writer out(sink);
-  out.key("8BPS");
+  out.fourcc("8BPS");
   out.u16(1);
   const std::uint8_t reserved[6] = {0, 0, 0, 0, 0, 0};
   out.bytes(reserved, 6);
@@ -300,70 +278,63 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       measure({&p.planes[static_cast<std::size_t>(colour_planes)]}, 1, layer.mask, pool, depth);
     }
     ByteBuffer &x = p.extra;
-    auto put32 = [&](std::uint32_t v) {
-      for (int s = 24; s >= 0; s -= 8) {
-        x.push_back(static_cast<std::uint8_t>(v >> s));
-      }
-    };
+    ByteWriter<ByteBuffer> w(x);
     if (layer.has_mask) {
-      put32(20);
-      put32(static_cast<std::uint32_t>(layer.mask_rect.y));
-      put32(static_cast<std::uint32_t>(layer.mask_rect.x));
-      put32(static_cast<std::uint32_t>(layer.mask_rect.bottom()));
-      put32(static_cast<std::uint32_t>(layer.mask_rect.right()));
-      x.push_back(layer.mask_default);
-      x.push_back(layer.mask_disabled ? 0x02 : 0x00);
-      x.push_back(0);
-      x.push_back(0);
+      w.u32(20);
+      w.i32(layer.mask_rect.y);
+      w.i32(layer.mask_rect.x);
+      w.i32(layer.mask_rect.bottom());
+      w.i32(layer.mask_rect.right());
+      w.u8(layer.mask_default);
+      w.u8(layer.mask_disabled ? 0x02 : 0x00);
+      w.zeros(2);
     } else {
-      put32(0);
+      w.u32(0);
     }
-    put32(0);
-    std::string pascal = utf8_to_mac_roman(layer.name).substr(0, 255);
-    x.push_back(static_cast<std::uint8_t>(pascal.size()));
-    x.insert(x.end(), pascal.begin(), pascal.end());
-    while ((1 + pascal.size()) % 4 != 0) {
-      x.push_back(0);
-      pascal.push_back('\0');
-    }
+    w.u32(0);
+    const std::string pascal = utf8_to_mac_roman(layer.name).substr(0, 255);
+    w.u8(static_cast<std::uint8_t>(pascal.size()));
+    w.raw(pascal);
+    w.zeros((4 - (1 + pascal.size()) % 4) % 4);
     const std::vector<std::uint16_t> units = utf8_to_utf16(layer.name);
-    x.insert(x.end(), {'8', 'B', 'I', 'M', 'l', 'u', 'n', 'i'});
-    std::uint32_t luni = 4 + static_cast<std::uint32_t>(units.size()) * 2;
+    w.fourcc("8BIM");
+    w.fourcc("luni");
+    const std::uint32_t luni = 4 + static_cast<std::uint32_t>(units.size()) * 2;
     const std::uint32_t padded = (luni + 3) & ~3u;
-    put32(padded);
-    put32(static_cast<std::uint32_t>(units.size()));
+    w.u32(padded);
+    w.u32(static_cast<std::uint32_t>(units.size()));
     for (std::uint16_t u : units) {
-      x.push_back(static_cast<std::uint8_t>(u >> 8));
-      x.push_back(static_cast<std::uint8_t>(u));
+      w.u16(u);
     }
-    for (std::uint32_t i = luni; i < padded; ++i) {
-      x.push_back(0);
-    }
+    w.zeros(padded - luni);
     if (layer.fill != 255) {
-      x.insert(x.end(), {'8', 'B', 'I', 'M', 'i', 'O', 'p', 'a'});
-      put32(4);
-      x.insert(x.end(), {layer.fill, 0, 0, 0});
+      w.fourcc("8BIM");
+      w.fourcc("iOpa");
+      w.u32(4);
+      w.u8(layer.fill);
+      w.zeros(3);
     }
     if (layer.protect != 0) {
-      x.insert(x.end(), {'8', 'B', 'I', 'M', 'l', 's', 'p', 'f'});
-      put32(4);
-      put32(layer.protect);
+      w.fourcc("8BIM");
+      w.fourcc("lspf");
+      w.u32(4);
+      w.u32(layer.protect);
     }
     for (const PsdBlock &b : layer.blocks) {
-      x.insert(x.end(), {'8', 'B', 'I', 'M'});
-      x.insert(x.end(), b.key.begin(), b.key.end());
-      const std::uint32_t padded = (static_cast<std::uint32_t>(b.data.size()) + 3) & ~3u;
-      put32(padded);
-      x.insert(x.end(), b.data.begin(), b.data.end());
-      x.resize(x.size() + (padded - b.data.size()), 0);
+      w.fourcc("8BIM");
+      w.raw(b.key);
+      const std::uint32_t block_padded = (static_cast<std::uint32_t>(b.data.size()) + 3) & ~3u;
+      w.u32(block_padded);
+      w.bytes(b.data.data(), b.data.size());
+      w.zeros(block_padded - b.data.size());
     }
     if (layer.section != PsdSection::None) {
-      x.insert(x.end(), {'8', 'B', 'I', 'M', 'l', 's', 'c', 't'});
-      put32(12);
-      put32(layer.section == PsdSection::GroupEnd ? 3u : layer.section == PsdSection::GroupClosed ? 2u : 1u);
-      x.insert(x.end(), {'8', 'B', 'I', 'M'});
-      const std::string key = layer.blend_key.size() == 4 ? layer.blend_key : "pass";
-      x.insert(x.end(), key.begin(), key.end());
+      w.fourcc("8BIM");
+      w.fourcc("lsct");
+      w.u32(12);
+      w.u32(layer.section == PsdSection::GroupEnd ? 3u : layer.section == PsdSection::GroupClosed ? 2u : 1u);
+      w.fourcc("8BIM");
+      w.fourcc(layer.blend_key.size() == 4 ? layer.blend_key.c_str() : "pass");
     }
     info += 16 + 2 + static_cast<std::uint64_t>(p.planes.size()) * 6 + 12 + 4 + x.size();
     for (const Plane &plane : p.planes) {
@@ -422,26 +393,23 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     for (const PsdOutChannel &ch : channels) {
       names.push_back(ch.name);
     }
+    ByteWriter<std::vector<std::uint8_t>> pw(pascal.data);
+    ByteWriter<std::vector<std::uint8_t>> uw(unicode.data);
     for (const std::string &n : names) {
       const std::string roman = utf8_to_mac_roman(n).substr(0, 255);
-      pascal.data.push_back(static_cast<std::uint8_t>(roman.size()));
-      pascal.data.insert(pascal.data.end(), roman.begin(), roman.end());
-      std::vector<std::uint16_t> units = utf8_to_utf16(n);
-      units.push_back(0);
-      const std::uint32_t count = static_cast<std::uint32_t>(units.size());
-      for (int b = 3; b >= 0; --b) {
-        unicode.data.push_back(static_cast<std::uint8_t>(count >> (8 * b)));
-      }
+      pw.u8(static_cast<std::uint8_t>(roman.size()));
+      pw.raw(roman);
+      const std::vector<std::uint16_t> units = utf8_to_utf16(n);
+      uw.u32(static_cast<std::uint32_t>(units.size() + 1));
       for (std::uint16_t u : units) {
-        unicode.data.push_back(static_cast<std::uint8_t>(u >> 8));
-        unicode.data.push_back(static_cast<std::uint8_t>(u & 0xFF));
+        uw.u16(u);
       }
+      uw.u16(0);
     }
     PsdResource ids{1053, "", {}};
+    ByteWriter<std::vector<std::uint8_t>> iw(ids.data);
     for (std::uint32_t i = 0; i < names.size(); ++i) {
-      for (int b = 3; b >= 0; --b) {
-        ids.data.push_back(static_cast<std::uint8_t>(i >> (8 * b)));
-      }
+      iw.u32(i);
     }
     blocks.push_back(std::move(pascal));
     blocks.push_back(std::move(unicode));
@@ -452,7 +420,7 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     fail(StatusCode::Unsupported, "PSD layer data exceeds 4 GiB; PSB export is not supported");
   }
   Writer out(sink);
-  out.key("8BPS");
+  out.fourcc("8BPS");
   out.u16(1);
   const std::uint8_t reserved[6] = {0, 0, 0, 0, 0, 0};
   out.bytes(reserved, 6);
@@ -478,8 +446,8 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       out.u16(static_cast<std::uint16_t>(plane.id));
       out.u32(static_cast<std::uint32_t>(plane.length));
     }
-    out.key("8BIM");
-    out.key(pad_key(layer.blend_key));
+    out.fourcc("8BIM");
+    out.fourcc(pad_key(layer.blend_key));
     out.u8(layer.opacity);
     out.u8(layer.clipping ? 1 : 0);
     out.u8(static_cast<std::uint8_t>(0x08 | (layer.visible ? 0 : 0x02)));

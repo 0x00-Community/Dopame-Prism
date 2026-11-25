@@ -12,66 +12,27 @@ namespace {
 
 constexpr int kMaxDepth = 32;
 
-class In {
-public:
-  In(const std::uint8_t *data, std::size_t size, std::size_t pos) : data_(data), size_(size), pos_(pos) {}
-  std::size_t pos() const { return pos_; }
-  void need(std::size_t n) const {
-    if (n > size_ - pos_) {
-      throw std::runtime_error("descriptor runs past its block");
-    }
-  }
-  std::uint32_t u32() {
-    need(4);
-    const std::uint32_t v = load_be32(data_ + pos_);
-    pos_ += 4;
-    return v;
-  }
-  std::uint8_t u8() {
-    need(1);
-    return data_[pos_++];
-  }
-  double f64() {
-    need(8);
-    std::uint64_t bits = (static_cast<std::uint64_t>(load_be32(data_ + pos_)) << 32) | load_be32(data_ + pos_ + 4);
-    pos_ += 8;
-    double v = 0;
-    std::memcpy(&v, &bits, 8);
-    return v;
-  }
-  std::string raw(std::size_t n) {
-    need(n);
-    std::string s(reinterpret_cast<const char *>(data_ + pos_), n);
-    pos_ += n;
-    return s;
-  }
-  std::string id() {
-    const std::uint32_t n = u32();
-    return raw(n == 0 ? 4 : n);
-  }
-  std::string unicode() {
-    const std::uint32_t n = u32();
-    if (n > (1u << 20)) {
-      throw std::runtime_error("descriptor string too long");
-    }
-    need(std::size_t{n} * 2);
-    std::vector<std::uint16_t> units(n);
-    for (std::uint32_t i = 0; i < n; ++i) {
-      units[i] = load_be16(data_ + pos_ + i * 2);
-    }
-    pos_ += std::size_t{n} * 2;
-    return utf16_to_utf8(units);
-  }
+std::string read_id(ByteReader &in) {
+  const std::uint32_t n = in.u32();
+  return in.raw(n == 0 ? 4 : n);
+}
 
-private:
-  const std::uint8_t *data_;
-  std::size_t size_;
-  std::size_t pos_;
-};
+std::string read_unicode(ByteReader &in) {
+  const std::uint32_t n = in.u32();
+  if (n > (1u << 20)) {
+    throw std::runtime_error("descriptor string too long");
+  }
+  in.need(std::size_t{n} * 2);
+  std::vector<std::uint16_t> units(n);
+  for (std::uint16_t &u : units) {
+    u = in.u16();
+  }
+  return utf16_to_utf8(units);
+}
 
-Descriptor read_body(In &in, int depth);
+Descriptor read_body(ByteReader &in, int depth);
 
-Descriptor read_value(In &in, const std::string &type, int depth) {
+Descriptor read_value(ByteReader &in, const std::string &type, int depth) {
   if (depth > kMaxDepth) {
     throw std::runtime_error("descriptor nested too deeply");
   }
@@ -98,23 +59,21 @@ Descriptor read_value(In &in, const std::string &type, int depth) {
     return static_cast<std::int32_t>(in.u32());
   }
   if (type == "comp") {
-    const std::uint64_t hi = in.u32();
-    const std::uint64_t lo = in.u32();
-    return static_cast<std::int64_t>((hi << 32) | lo);
+    return static_cast<std::int64_t>(in.u64());
   }
   if (type == "bool") {
     return in.u8() != 0;
   }
   if (type == "TEXT") {
-    return in.unicode();
+    return read_unicode(in);
   }
   if (type == "enum") {
-    const std::string t = in.id();
-    return desc_enum(t, in.id());
+    const std::string t = read_id(in);
+    return desc_enum(t, read_id(in));
   }
   if (type == "type" || type == "GlbC") {
-    in.unicode();
-    return Descriptor{{"_classref", in.id()}};
+    read_unicode(in);
+    return Descriptor{{"_classref", read_id(in)}};
   }
   if (type == "tdta" || type == "alis") {
     const std::uint32_t n = in.u32();
@@ -130,10 +89,10 @@ Descriptor read_value(In &in, const std::string &type, int depth) {
   throw std::runtime_error("descriptor value type '" + type + "' is not supported");
 }
 
-Descriptor read_body(In &in, int depth) {
+Descriptor read_body(ByteReader &in, int depth) {
   Descriptor d = Descriptor::object();
-  const std::string name = in.unicode();
-  d["_class"] = in.id();
+  const std::string name = read_unicode(in);
+  d["_class"] = read_id(in);
   if (!name.empty()) {
     d["_name"] = name;
   }
@@ -142,101 +101,82 @@ Descriptor read_body(In &in, int depth) {
     throw std::runtime_error("descriptor has too many items");
   }
   for (std::uint32_t i = 0; i < count; ++i) {
-    const std::string key = in.id();
+    const std::string key = read_id(in);
     const std::string type = in.raw(4);
     d[key] = read_value(in, type, depth);
   }
   return d;
 }
 
-void put32(std::vector<std::uint8_t> &out, std::uint32_t v) {
-  const std::size_t at = out.size();
-  out.resize(at + 4);
-  store_be32(out.data() + at, v);
+using Writer = ByteWriter<std::vector<std::uint8_t>>;
+
+void put_id(Writer &out, const std::string &id) {
+  out.u32(id.size() == 4 ? 0 : static_cast<std::uint32_t>(id.size()));
+  out.raw(id);
 }
 
-void put_raw(std::vector<std::uint8_t> &out, const std::string &s) { out.insert(out.end(), s.begin(), s.end()); }
-
-void put_id(std::vector<std::uint8_t> &out, const std::string &id) {
-  if (id.size() == 4) {
-    put32(out, 0);
-  } else {
-    put32(out, static_cast<std::uint32_t>(id.size()));
-  }
-  put_raw(out, id);
-}
-
-void put_unicode(std::vector<std::uint8_t> &out, const std::string &s) {
+void put_unicode(Writer &out, const std::string &s) {
   const std::vector<std::uint16_t> units = utf8_to_utf16(s);
-  put32(out, static_cast<std::uint32_t>(units.size() + 1));
+  out.u32(static_cast<std::uint32_t>(units.size() + 1));
   for (std::uint16_t u : units) {
-    out.push_back(static_cast<std::uint8_t>(u >> 8));
-    out.push_back(static_cast<std::uint8_t>(u));
+    out.u16(u);
   }
-  out.push_back(0);
-  out.push_back(0);
+  out.u16(0);
 }
 
-void put_f64(std::vector<std::uint8_t> &out, double v) {
-  std::uint64_t bits = 0;
-  std::memcpy(&bits, &v, 8);
-  put32(out, static_cast<std::uint32_t>(bits >> 32));
-  put32(out, static_cast<std::uint32_t>(bits));
-}
+void write_body(Writer &out, const Descriptor &d);
 
-void write_body(std::vector<std::uint8_t> &out, const Descriptor &d);
-
-void write_value(std::vector<std::uint8_t> &out, const Descriptor &v) {
+void write_value(Writer &out, const Descriptor &v) {
   if (v.is_object() && v.contains("_class")) {
-    put_raw(out, "Objc");
+    out.raw("Objc");
     write_body(out, v);
   } else if (v.is_object() && v.contains("_enum")) {
-    put_raw(out, "enum");
+    out.raw("enum");
     put_id(out, v["_enum"].get<std::string>());
     put_id(out, v["_value"].get<std::string>());
   } else if (v.is_object() && v.contains("_unit")) {
-    put_raw(out, "UntF");
-    put_raw(out, v["_unit"].get<std::string>());
-    put_f64(out, v["_value"].get<double>());
+    out.raw("UntF");
+    out.raw(v["_unit"].get<std::string>());
+    out.f64(v["_value"].get<double>());
   } else if (v.is_object() && v.contains("_raw")) {
     const std::string type = v["_raw"].get<std::string>();
     const std::string hex = v["_hex"].get<std::string>();
-    put_raw(out, type);
-    put32(out, static_cast<std::uint32_t>(hex.size() / 2));
+    out.raw(type);
+    out.u32(static_cast<std::uint32_t>(hex.size() / 2));
     for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
-      out.push_back(static_cast<std::uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
+      out.u8(static_cast<std::uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
     }
   } else if (v.is_array()) {
-    put_raw(out, "VlLs");
-    put32(out, static_cast<std::uint32_t>(v.size()));
+    out.raw("VlLs");
+    out.u32(static_cast<std::uint32_t>(v.size()));
     for (const Descriptor &item : v) {
       write_value(out, item);
     }
   } else if (v.is_boolean()) {
-    put_raw(out, "bool");
-    out.push_back(v.get<bool>() ? 1 : 0);
+    out.raw("bool");
+    out.u8(v.get<bool>() ? 1 : 0);
   } else if (v.is_number_float()) {
-    put_raw(out, "doub");
-    put_f64(out, v.get<double>());
+    out.raw("doub");
+    out.f64(v.get<double>());
   } else if (v.is_number_integer()) {
-    put_raw(out, "long");
-    put32(out, static_cast<std::uint32_t>(v.get<std::int64_t>()));
+    out.raw("long");
+    out.u32(static_cast<std::uint32_t>(v.get<std::int64_t>()));
   } else if (v.is_string()) {
-    put_raw(out, "TEXT");
+    out.raw("TEXT");
     put_unicode(out, v.get<std::string>());
   } else {
     throw std::runtime_error("descriptor value cannot be written");
   }
 }
 
-void write_body(std::vector<std::uint8_t> &out, const Descriptor &d) {
+void write_body(Writer &out, const Descriptor &d) {
   put_unicode(out, d.value("_name", std::string()));
   put_id(out, d.value("_class", std::string("null")));
   std::uint32_t count = 0;
   for (auto it = d.begin(); it != d.end(); ++it) {
     count += it.key()[0] == '_' ? 0 : 1;
   }
-  put32(out, count);
+  out.u32(count);
   for (auto it = d.begin(); it != d.end(); ++it) {
     if (it.key()[0] == '_') {
       continue;
@@ -251,7 +191,8 @@ void write_body(std::vector<std::uint8_t> &out, const Descriptor &d) {
 bool read_descriptor(const std::uint8_t *data, std::size_t size, std::size_t &pos, Descriptor &out,
                      std::string &error) {
   try {
-    In in(data, size, pos);
+    ByteReader in(data, size, Endian::Big, "descriptor runs past its block");
+    in.seek(pos);
     out = read_body(in, 0);
     pos = in.pos();
     return true;
@@ -261,7 +202,10 @@ bool read_descriptor(const std::uint8_t *data, std::size_t size, std::size_t &po
   }
 }
 
-void write_descriptor(std::vector<std::uint8_t> &out, const Descriptor &d) { write_body(out, d); }
+void write_descriptor(std::vector<std::uint8_t> &out, const Descriptor &d) {
+  Writer w(out);
+  write_body(w, d);
+}
 
 bool read_versioned_descriptor(const std::vector<std::uint8_t> &block, std::size_t offset, Descriptor &out,
                                std::string &error) {
@@ -275,8 +219,9 @@ bool read_versioned_descriptor(const std::vector<std::uint8_t> &block, std::size
 
 std::vector<std::uint8_t> versioned_descriptor(const Descriptor &d, std::size_t prefix) {
   std::vector<std::uint8_t> out(prefix, 0);
-  put32(out, 16);
-  write_body(out, d);
+  Writer w(out);
+  w.u32(16);
+  write_body(w, d);
   return out;
 }
 
