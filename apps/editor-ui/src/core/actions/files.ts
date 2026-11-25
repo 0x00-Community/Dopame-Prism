@@ -311,7 +311,11 @@ export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
   }) as Promise<void>
 }
 
-function savePdfCopy(quality: number): Promise<void> {
+export function exportPdf(quality: number, width: number, height: number): Promise<void> {
+  return savePdfCopy(quality, { width, height })
+}
+
+function savePdfCopy(quality: number, size?: { readonly width: number; readonly height: number }): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
@@ -319,16 +323,16 @@ function savePdfCopy(quality: number): Promise<void> {
     if (!picker) throw new Error('showSaveFilePicker is not available')
     let handle: FileSystemFileHandle
     try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name} copy.pdf`, types: [{ description: 'Photoshop PDF', accept: { 'application/pdf': ['.pdf'] } }] })
+      handle = await picker({ suggestedName: `${doc.snapshot.name}${size ? '' : ' copy'}.pdf`, types: [{ description: 'Photoshop PDF', accept: { 'application/pdf': ['.pdf'] } }] })
     } catch (error) {
       if ((error as DOMException).name === 'AbortError') return
       throw error
     }
     store.set({ status: `Encoding ${handle.name}…` })
-    const jpeg = await exportBytes(doc, 'jpeg', quality, { convert_srgb: true, embed_profile: false })
+    const jpeg = await exportBytes(doc, 'jpeg', quality, { convert_srgb: true, embed_profile: false, ...(size ? { width: size.width, height: size.height } : {}) })
     const probe = await exportBytes(doc, 'tiff', 100, { width: 1, height: 1, convert_srgb: true, embed_profile: true })
     const icc = tiffIcc(probe)
-    const pdf = jpegPdf(jpeg, doc.snapshot.width, doc.snapshot.height, doc.snapshot.name, icc)
+    const pdf = jpegPdf(jpeg, size?.width ?? doc.snapshot.width, size?.height ?? doc.snapshot.height, doc.snapshot.name, icc)
     const writable = await handle.createWritable()
     await writable.write(pdf as Uint8Array<ArrayBuffer>)
     await writable.close()

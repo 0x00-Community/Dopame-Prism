@@ -15,7 +15,7 @@ function base64(bytes: Uint8Array): string {
   return btoa(s)
 }
 
-export function exportSvg(): Promise<void> {
+export function exportSvg(size?: { readonly width: number; readonly height: number }): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
     if (!doc) return
@@ -62,7 +62,7 @@ export function exportSvg(): Promise<void> {
         releaseAsset(asset)
       }
     }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">\n${parts.join('\n')}\n</svg>\n`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size?.width ?? width}" height="${size?.height ?? height}" viewBox="0 0 ${width} ${height}">\n${parts.join('\n')}\n</svg>\n`
     const writable = await handle.createWritable()
     await writable.write(svg)
     await writable.close()
