@@ -22,7 +22,7 @@ bin_len  bytes binary payload (pixels, PNG, …), may be empty
 
 **HTTP frame body** (page ↔ Backend): `u32 json_len | json | bin` (no magic, no `bin_len`: the rest of the body is `bin`). Responses use `content-type: application/x-dopame-frame`.
 
-The worker answers requests strictly in order on one stdout; the Backend keeps a FIFO of pending requests. The worker never writes anything but frames to stdout. It exits with code 0 when stdin reaches EOF (ARCH ADR-005: no `setsid`, exit on EOF) and flushes its journal before exiting.
+The worker writes every reply as one frame on one stdout, but **not always in request order**: a long job (`edit.commit`, `document.open`, `document.open_png`, `document.export`, `document.export_png`) is answered when it finishes, and read methods that arrive while it runs are answered before it (§3 `job.cancel`). Every other request that arrives during a job waits and is answered, in arrival order, after the job. The Backend therefore matches replies by `request_id` (it gives each request its own id `b<n>`); a reply whose `request_id` is `null` (a frame the worker could not parse, or the fallback frame) goes to the oldest pending request. The worker never writes anything but frames to stdout. It exits with code 0 when stdin reaches EOF (ARCH ADR-005: no `setsid`, exit on EOF) and flushes its journal before exiting.
 
 ## 2. Control envelope
 
@@ -41,7 +41,7 @@ Response:
   "error": { "code": "REVISION_CONFLICT", "message": "…", "retryable": false } }
 ```
 
-`worker_ms` is the time the worker spent on the request (SPEC-12 M1 span). Error codes (SPEC-06 M2, contracts `StatusCode`): `INVALID_ARGUMENT`, `NOT_FOUND`, `REVISION_CONFLICT`, `PERMISSION_DENIED`, `OUT_OF_BUDGET`, `UNSUPPORTED`, `INTERRUPTED`, `DEADLINE_EXCEEDED`, `INTERNAL_ERROR`. Unknown methods → `UNSUPPORTED`. Unknown `protocol_version` → `UNSUPPORTED` and nothing else happens.
+`worker_ms` is the time the worker spent on the request (SPEC-12 M1 span). Error codes (SPEC-06 M2, contracts `StatusCode`): `INVALID_ARGUMENT`, `NOT_FOUND`, `REVISION_CONFLICT`, `PERMISSION_DENIED`, `OUT_OF_BUDGET`, `UNSUPPORTED`, `INTERRUPTED`, `DEADLINE_EXCEEDED`, `INTERNAL_ERROR`, `CANCELLED` (the job was stopped by `job.cancel` and changed nothing; not retryable, and not kept in the idempotency cache, so the same key runs again). Unknown methods → `UNSUPPORTED`. Unknown `protocol_version` → `UNSUPPORTED` and nothing else happens.
 
 Side-effecting methods (`document.create`, `document.open_png`, `document.open`, `document.export`, `asset.begin`, `asset.commit`, `edit.commit`, `edit.undo`, `edit.redo`, `edit.preview.drop`, `edit.preview.keep`) honour `idempotency_key`: the worker keeps the last 256 keys with their responses; a repeated key returns the stored response (and binary) without applying anything again (SPEC-06 M4). A request whose `deadline_ms` (relative, measured from when the worker read the frame) has passed before it starts is answered with `DEADLINE_EXCEEDED` and has no effect.
 
@@ -81,7 +81,7 @@ Side-effecting methods (`document.create`, `document.open_png`, `document.open`,
 | `edit.preview.keep` | `{document_id, transaction_id}` | `{kept}` | OK of a previewing dialog: the preview becomes a normal step and the parked redo branch is discarded (as any new edit does). Not journaled, revision unchanged |
 | `history.list` | `{document_id}` | `{entries: [{transaction_id, label, revision, origin}], cursor, snapshots: [{index, name}], preview?: {transaction_id, parked: [entries]}}` | `preview` only while a preview is on top: the page shows History as it was before the dialog (entries without the preview, plus the parked branch as redo steps) |
 | `history.snapshot` | `{document_id, name?}` | like `history.list` (Photoshop's "Create new snapshot": keeps the current state, at most 64, not journaled) | — |
-| `job.cancel` | `{job_id}` | `{cancelled: false}` (no long jobs yet) | — |
+| `job.cancel` | `{job_id?, transaction_id?}` (at least one; `job_id` is the `request_id` the worker received, `transaction_id` matches an `edit.commit`) | `{cancelled: true, state: "running" \| "waiting", job_id}` or `{cancelled: false}` when nothing matches | Answered at once, also while a job runs. A running job stops at its next check (every row, tile or band handed out by the thread pool, i.e. within milliseconds) unless it has already reached the journal; its own reply is then `CANCELLED` and the document, history and journal are unchanged. A request still waiting behind the running job is dropped and answered `CANCELLED` right away. `cancelled: true` means the request was asked to stop; the job's own reply says whether it did |
 | `capabilities.list` | `{}` | `{methods[], ops[], blend_modes[]}` | — |
 
 ### 3.0 Uniform tiles in pixel reads (`uniform_ok`)

@@ -200,6 +200,7 @@ add_executable(editor_tests
   tests/operators/test_resize.cpp
   tests/operators/test_transform.cpp
   tests/service/test_service.cpp
+  tests/service/test_jobs.cpp
   tests/operators/test_selection.cpp
   tests/document/test_selection_service.cpp
   tests/operators/test_adjust.cpp

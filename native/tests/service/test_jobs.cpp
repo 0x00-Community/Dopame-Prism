@@ -1,0 +1,264 @@
+#include "harness.hpp"
+#include "service_env.hpp"
+
+#include "editor/scheduler/interrupt.hpp"
+
+#include <atomic>
+#include <set>
+#include <thread>
+
+using namespace editor;
+using service_env::Call;
+using service_env::Env;
+
+namespace {
+
+struct Jobs {
+  Env env;
+  ThreadPool read_pool{2};
+  std::vector<Json> replies;
+  Dispatcher dispatcher{env.service, &read_pool,
+                        [this](OutFrame &&out) { replies.push_back(Json::parse(out.json)); }, nullptr};
+  int counter = 0;
+
+  std::string submit(const std::string &method, const Json &payload) {
+    const std::string id = "q" + std::to_string(++counter);
+    Json req{{"protocol_version", "1.0"}, {"request_id", id}, {"method", method}, {"payload", payload}};
+    InFrame in;
+    in.json = req.dump();
+    in.received = std::chrono::steady_clock::now();
+    dispatcher.submit(std::move(in));
+    return id;
+  }
+
+  std::string commit(const std::string &doc, std::uint64_t rev, const std::string &tx_id, const Json &ops) {
+    Json tx{{"schema_version", "1.0"},
+            {"transaction_id", tx_id},
+            {"document_id", doc},
+            {"expected_revision", rev},
+            {"origin", "human"},
+            {"label", tx_id},
+            {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+            {"operations", ops}};
+    return submit("edit.commit", {{"document_id", doc}, {"transaction", tx}});
+  }
+
+  const Json *reply(const std::string &id) const {
+    for (const Json &r : replies) {
+      if (r["request_id"] == id) {
+        return &r;
+      }
+    }
+    return nullptr;
+  }
+
+  std::size_t position(const std::string &id) const {
+    for (std::size_t i = 0; i < replies.size(); ++i) {
+      if (replies[i]["request_id"] == id) {
+        return i;
+      }
+    }
+    return replies.size();
+  }
+};
+
+Json noise(const std::string &layer) {
+  return Json::array({{{"op", "filter.apply"},
+                       {"target_id", layer},
+                       {"args", {{"kind", "add_noise"}, {"amount", 0.4}, {"distribution", "uniform"}, {"seed", 7}}}}});
+}
+
+Json radial(const std::string &layer) {
+  return Json::array(
+      {{{"op", "filter.apply"},
+        {"target_id", layer},
+        {"args", {{"kind", "radial_blur"}, {"amount", 100}, {"method", "zoom"}, {"quality", "best"}}}}});
+}
+
+std::string noisy_document(Jobs &j, int w, int h, std::string &layer) {
+  Json snap = j.env.create(w, h);
+  const std::string doc = snap["document_id"];
+  layer = snap["nodes"][0]["id"];
+  CHECK(j.env.commit(doc, 0, noise(layer)).ok());
+  return doc;
+}
+
+}
+
+TEST(jobs_serve_a_read_while_a_commit_runs_and_install_it_with_the_next_revision) {
+  Jobs j;
+  std::string layer;
+  const std::string doc = noisy_document(j, 1024, 768, layer);
+  const std::vector<std::uint8_t> before = j.env.read_layer(doc, layer);
+  const std::string long_id = j.commit(doc, 1, "tx-long", radial(layer));
+  CHECK(j.dispatcher.running());
+  const std::string read_id =
+      j.submit("layer.read", {{"document_id", doc},
+                              {"layer_id", layer},
+                              {"rect", {{"x", 0}, {"y", 0}, {"w", 256}, {"h", 256}}}});
+  const std::string snap_id = j.submit("document.snapshot", {{"document_id", doc}});
+  REQUIRE(j.reply(read_id) != nullptr);
+  CHECK(j.reply(long_id) == nullptr);
+  CHECK((*j.reply(read_id))["ok"].get<bool>());
+  CHECK_EQ((*j.reply(snap_id))["result"]["revision"].get<int>(), 1);
+  j.dispatcher.drain();
+  const Json *done = j.reply(long_id);
+  REQUIRE(done != nullptr);
+  CHECK((*done)["ok"].get<bool>());
+  CHECK_EQ((*done)["result"]["revision"].get<int>(), 2);
+  CHECK_EQ((*done)["result"]["snapshot"]["revision"].get<int>(), 2);
+  CHECK(j.position(read_id) < j.position(long_id));
+  CHECK_EQ(j.env.snapshot(doc)["revision"].get<int>(), 2);
+  CHECK(j.env.read_layer(doc, layer) != before);
+  CHECK_EQ(j.env.journal_lines(doc), std::size_t{3});
+}
+
+TEST(jobs_keep_two_commits_in_order_behind_the_running_one) {
+  Jobs j;
+  std::string layer;
+  const std::string doc = noisy_document(j, 1024, 768, layer);
+  const std::string a = j.commit(doc, 1, "tx-a", radial(layer));
+  const std::string b = j.commit(doc, 2, "tx-b", noise(layer));
+  const std::string undo = j.submit("edit.undo", {{"document_id", doc}, {"expected_revision", 3}});
+  CHECK_EQ(j.dispatcher.waiting(), std::size_t{2});
+  const std::string read_id = j.submit("history.list", {{"document_id", doc}});
+  CHECK_EQ((*j.reply(read_id))["result"]["entries"].size(), std::size_t{1});
+  j.dispatcher.drain();
+  REQUIRE(j.reply(a) && j.reply(b) && j.reply(undo));
+  CHECK_EQ((*j.reply(a))["result"]["revision"].get<int>(), 2);
+  CHECK_EQ((*j.reply(b))["result"]["revision"].get<int>(), 3);
+  CHECK_EQ((*j.reply(undo))["result"]["revision"].get<int>(), 4);
+  CHECK(j.position(a) < j.position(b));
+  CHECK(j.position(b) < j.position(undo));
+  Json history = j.env.call("history.list", {{"document_id", doc}}).result();
+  REQUIRE(history["entries"].size() == 3);
+  CHECK_EQ(history["entries"][1]["transaction_id"].get<std::string>(), std::string("tx-a"));
+  CHECK_EQ(history["entries"][2]["transaction_id"].get<std::string>(), std::string("tx-b"));
+  CHECK_EQ(history["cursor"].get<int>(), 2);
+}
+
+TEST(jobs_cancel_a_running_commit_and_leave_state_and_journal_alone) {
+  Jobs j;
+  std::string layer;
+  const std::string doc = noisy_document(j, 2048, 1536, layer);
+  const std::vector<std::uint8_t> before = j.env.read_layer(doc, layer);
+  const std::size_t lines = j.env.journal_lines(doc);
+  const auto t0 = std::chrono::steady_clock::now();
+  const std::string long_id = j.commit(doc, 1, "tx-cancel", radial(layer));
+  const std::string cancel_id = j.submit("job.cancel", {{"transaction_id", "tx-cancel"}});
+  REQUIRE(j.reply(cancel_id) != nullptr);
+  CHECK((*j.reply(cancel_id))["result"]["cancelled"].get<bool>());
+  CHECK_EQ((*j.reply(cancel_id))["result"]["state"].get<std::string>(), std::string("running"));
+  j.dispatcher.drain();
+  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  const Json *done = j.reply(long_id);
+  REQUIRE(done != nullptr);
+  CHECK(!(*done)["ok"].get<bool>());
+  CHECK_EQ((*done)["error"]["code"].get<std::string>(), std::string("CANCELLED"));
+  CHECK(!(*done)["error"]["retryable"].get<bool>());
+  CHECK(ms < 1000.0);
+  CHECK_EQ(j.env.snapshot(doc)["revision"].get<int>(), 1);
+  CHECK(j.env.read_layer(doc, layer) == before);
+  CHECK_EQ(j.env.journal_lines(doc), lines);
+  CHECK_EQ(j.env.call("history.list", {{"document_id", doc}}).result()["entries"].size(), std::size_t{1});
+  Call again = j.env.commit(doc, 1, noise(layer));
+  CHECK(again.ok());
+  CHECK_EQ(again.result()["revision"].get<int>(), 2);
+}
+
+TEST(jobs_cancel_a_waiting_commit_before_it_starts) {
+  Jobs j;
+  std::string layer;
+  const std::string doc = noisy_document(j, 1024, 768, layer);
+  const std::string a = j.commit(doc, 1, "tx-a", radial(layer));
+  const std::string b = j.commit(doc, 2, "tx-b", noise(layer));
+  const std::string cancel_id = j.submit("job.cancel", {{"job_id", b}});
+  REQUIRE(j.reply(b) != nullptr);
+  CHECK_EQ((*j.reply(b))["error"]["code"].get<std::string>(), std::string("CANCELLED"));
+  CHECK_EQ((*j.reply(cancel_id))["result"]["state"].get<std::string>(), std::string("waiting"));
+  CHECK_EQ(j.dispatcher.waiting(), std::size_t{0});
+  j.dispatcher.drain();
+  CHECK((*j.reply(a))["ok"].get<bool>());
+  CHECK_EQ(j.env.snapshot(doc)["revision"].get<int>(), 2);
+  const std::string none = j.submit("job.cancel", {{"transaction_id", "tx-missing"}});
+  CHECK(!(*j.reply(none))["result"]["cancelled"].get<bool>());
+  const std::string bad = j.submit("job.cancel", Json::object());
+  CHECK_EQ((*j.reply(bad))["error"]["code"].get<std::string>(), std::string("INVALID_ARGUMENT"));
+}
+
+TEST(jobs_kernel_commit_with_a_raised_interrupt_changes_nothing) {
+  Env env;
+  Json snap = env.create(512, 512);
+  const std::string doc = snap["document_id"];
+  const std::string layer = snap["nodes"][0]["id"];
+  const std::size_t lines = env.journal_lines(doc);
+  Json tx{{"schema_version", "1.0"},
+          {"transaction_id", "tx-k"},
+          {"document_id", doc},
+          {"expected_revision", 0},
+          {"origin", "human"},
+          {"label", "k"},
+          {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+          {"operations", noise(layer)}};
+  const Json payload{{"document_id", doc}, {"transaction", tx}};
+  const std::vector<std::uint8_t> none;
+  CommitJob job = env.kernel.begin_commit(payload, none);
+  Interrupt interrupt;
+  interrupt.request();
+  bool cancelled = false;
+  try {
+    env.kernel.run_commit(job, &interrupt);
+  } catch (const Error &e) {
+    cancelled = e.code() == StatusCode::Cancelled;
+  }
+  CHECK(cancelled);
+  CHECK_EQ(env.snapshot(doc)["revision"].get<int>(), 0);
+  CHECK_EQ(env.journal_lines(doc), lines);
+}
+
+TEST(thread_pool_stops_handing_out_items_once_interrupted) {
+  ThreadPool pool(4);
+  Interrupt interrupt;
+  std::atomic<int> ran{0};
+  bool cancelled = false;
+  try {
+    InterruptScope scope(&interrupt);
+    pool.parallel_for(100000, [&](std::size_t i) {
+      ++ran;
+      if (i == 10) {
+        interrupt.request();
+      }
+      CHECK(Interrupt::current() == &interrupt);
+    });
+  } catch (const Error &e) {
+    cancelled = e.code() == StatusCode::Cancelled;
+  }
+  CHECK(cancelled);
+  CHECK(ran.load() < 1000);
+  CHECK(Interrupt::current() == nullptr);
+  std::atomic<int> after{0};
+  pool.parallel_for(100, [&](std::size_t) { ++after; });
+  CHECK_EQ(after.load(), 100);
+}
+
+TEST(thread_pool_redirect_sends_work_to_the_other_pool_or_runs_it_serially) {
+  ThreadPool pool(4);
+  std::set<std::thread::id> seen;
+  std::mutex mutex;
+  {
+    ThreadPool::Redirect redirect(nullptr);
+    pool.parallel_for(64, [&](std::size_t) {
+      std::lock_guard<std::mutex> lock(mutex);
+      seen.insert(std::this_thread::get_id());
+    });
+  }
+  CHECK_EQ(seen.size(), std::size_t{1});
+  CHECK(seen.count(std::this_thread::get_id()) == 1);
+  ThreadPool other(2);
+  std::atomic<int> count{0};
+  {
+    ThreadPool::Redirect redirect(&other);
+    pool.parallel_for(64, [&](std::size_t) { ++count; });
+  }
+  CHECK_EQ(count.load(), 64);
+}

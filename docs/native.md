@@ -18,7 +18,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `src/operators/` | `editor_ops` | `editor_base` | CPU 算子（golden 参考实现）：合成、笔刷、滤镜、调整、选区、蒙版、变换、样式效果…… |
 | `src/assets/` | `editor_io` | `editor_base`、zlib | PNG / JPEG / PSD 编解码、资产库、journal 文件；仅头文件的 `zlib_stream`（只有这一层链接 zlib） |
 | `src/document/`、`src/document/ops/` | `editor_document` | `editor_ops`、`editor_io` | 文档模型、JSON 参数解析（`*_args`）、op 表与各 op、事务、`Kernel`（方法语义、journal 记录、恢复、导出、读像素） |
-| `src/worker/service.cpp` | `editor_service` | `editor_document` | 信封、幂等缓存、方法表 |
+| `src/worker/service.cpp` | `editor_service` | `editor_document` | 信封、幂等缓存、方法表、`Dispatcher`（job 线程与排队） |
 | `src/worker/main.cpp` | `editor-worker`（可执行） | `editor_service` | 读帧线程、请求循环 |
 
 静态库在 macOS 的 ld64 上不按顺序解析（任何一个归档里的符号都能被找到），所以光靠链接顺序挡不住“下层调用上层”。每个库另有一个 `editor_layer_check_<层>` 可执行目标：用 `WHOLE_ARCHIVE` 强制装入这个库的全部目标文件，只链接它下面的层；有向上的引用就会在链接时报 `Undefined symbols`。这些目标属于 `ALL`，普通构建就会检查。
@@ -38,7 +38,8 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/base/mapped_file.hpp`、`src/base/mapped_file.cpp` | base | 只读 `mmap` 的 RAII 封装（资产、WAL、瓦片包） |
 | `include/editor/base/blob.hpp`、`unique_fd.hpp`、`temp_file.hpp` | base | RAII：响应二进制的共享所有权；只能移动的文件描述符；`TempFile`（析构时删除，`commit()` 后保留，`moved_to()` 跟随 rename） |
 | `include/editor/assets/zlib_stream.hpp` | io | 不可复制的 `InflateStream` / `DeflateStream`（zlib 在 `z_stream` 里存了回指，不能移动） |
-| `include/editor/scheduler/thread_pool.hpp`、`src/scheduler/thread_pool.cpp` | base | 固定线程池，`parallel_for`（原子计数领取任务，调用线程也干活；嵌套调用在当前线程串行） |
+| `include/editor/scheduler/thread_pool.hpp`、`src/scheduler/thread_pool.cpp` | base | 固定线程池，`parallel_for`（原子计数领取任务，调用线程也干活；嵌套调用在当前线程串行；领每个条目前查当前 `Interrupt`；`Redirect` 把本线程的调用转到另一个池或串行，§3） |
+| `include/editor/scheduler/interrupt.hpp` | base | `Interrupt`（原子取消标志）与 `InterruptScope`（线程局部的当前中断），实现在 `thread_pool.cpp`（§3） |
 | `include/editor/host/frame.hpp`、`src/host/frame.cpp` | base | DPF1 帧读写（`writev` 一次写出头 + JSON + 二进制）、超限帧丢弃、`kMaxJsonBytes` / `kMaxBinBytes` |
 | `include/editor/operators/blend.hpp`、`src/operators/blend.cpp` | ops | 13 种混合模式、§6 合成公式、`v/255` 查表、8 位量化、`clamp01` |
 | `include/editor/operators/composite.hpp`、`src/operators/composite.cpp` | ops | 区域合成（`composite_region`、单瓦片 `composite_tile`）、组的背景栈、调整图层、剪贴（source-atop）、`merge_onto`（向下合并） |
@@ -170,7 +171,10 @@ HistoryEntry { transaction_id, label, origin, revision,
 ## 3. 线程
 
 - **读帧线程**：阻塞读 stdin，每帧记时间戳（`deadline_ms` 的起点）后放入有界队列（≤ 8 帧且 ≤ 512 MiB）。
-- **主线程**：按序取帧 → `Service::handle` → `writev` 写回。所有文档状态只在这个线程上改，不需要锁。
+- **主线程**：按序取帧 → `Dispatcher::submit`（`service.cpp`）→ `writev` 写回。没有 job 在跑时，普通方法直接走 `Service::handle`；方法表里带 `kJob` 的方法（`edit.commit`、`document.open`、`document.open_png`、`document.export`、`document.export_png`，即原来标 heavy 或会跑滤镜等长算子的写）由 `Service::begin` 在主线程做信封校验、幂等查找和准备（`Kernel::begin_commit`：找文档、策略、`expected_revision`、二进制切片、amend / preview 判断、`history.reserve`），再交给 job 线程。job 在跑时，带 `kRead` 的方法（`layer.read`、`composite.read`、`composite.histogram`、`layer.thumbnail`、`selection.read`、`mask.read`、`channel.read`、`document.snapshot`、`history.list`、`image.find_photos`、`path.trace`、`capabilities.list`、`session.handshake`、`job.cancel`）立即在主线程处理，读的是已安装的状态；其余方法（所有写、`edit.validate`、`asset.*`、`journal.*`、`document.close`、`history.snapshot`……）按到达顺序排队，job 的结果安装后依次处理，遇到下一个 job 就再交出去。所以写永远是串行的，`expected_revision` 在前一个 job 安装之后才检查；页面的提交队列（`session.ts` 的 `#queue`）本来就等到回执才发下一个，不受影响。文档状态仍只在主线程上改。
+- **job 线程**（常驻一个）：`Kernel::run_commit` 在 `InterruptScope` 里跑 `apply_operations`，结束时再查一次中断；之后不再可取消，接着做 `diff_states`、代号分配、历史条目、journal 记录（新瓦片 SHA-256）、写 pack、追加 WAL。它只读活文档（`state`、`snapshots`、`packed`、`generation_clock`、`revision`），这些只有写方法会改，而写在 job 期间都在排队，所以不加锁；`next_layer_id` 用副本，安装时取较大值。完成后唤醒主线程（读帧队列上的 `woken` 标志），主线程的 `Kernel::finish_commit` 只做不抛异常的移动（历史、状态、revision、preview 停放）、合并 `packed`、`checkpoint_quietly`，再回执。任何时刻只有一个写者碰 journal，所以 WAL 的顺序就是安装顺序。打开：`stage_open_png` / `stage_open_asset` 解码加 `journal_document` 在 job 线程，`adopt` 在主线程把文档放进 `docs_`；导出：整个 `export_asset` / `export_png` 在 job 线程（只读文档、写资产，`asset.*` 在此期间排队）。
+- **取消**：`Interrupt`（`include/editor/scheduler/interrupt.hpp`）是一个原子标志；`InterruptScope` 把它设成线程局部的“当前中断”。`ThreadPool::parallel_for` 记下调用者的当前中断，工作线程在领每个条目前检查它，并在执行期间把它设成自己的当前中断，所以所有走线程池的算子（滤镜按行、缩放、变换、内容感知、导出合成……）每领一行 / 一块瓦片 / 一条带就检查一次，不用改算子签名；串行循环可以自己调 `Interrupt::check()`。检查失败抛 `Error(StatusCode::Cancelled)`，`parallel_for` 等已领的条目做完后在调用线程重新抛出。被取消的 commit 回 `CANCELLED`，文档、历史和 journal 都没动；`CANCELLED` 不进幂等缓存。`job.cancel` 也能按 `job_id` / `transaction_id` 撤掉还在排队的请求，立即回它 `CANCELLED`。
+- **读用的线程池**：`parallel_for` 持有 `call_mutex_`，job 的一次 `parallel_for` 往往就是整个滤镜的一遍（几百毫秒），读若去抢主池就要等它。所以 job 在跑时主线程处理读之前装一个 `ThreadPool::Redirect`，读里的 `parallel_for` 改到一个小池（`--read-threads N`，默认 2 = 调用线程 + 1 个工作线程；`N = 1` 即串行），job 一直独占主池，不让步。选 2 的依据见 §7.9。
 - **线程池**（S5）：`hardware_concurrency()` 个参与者（含调用线程，M4 上 = 10）。`parallel_for(n, fn)`：原子计数器领任务，调用线程同时干活，最后等所有已领任务完成；任务里抛的第一个异常在调用线程重新抛出；在池内再调 `parallel_for` 会串行执行（不会死锁）。
 - 并行的地方：笔刷（按瓦片，工作量大的先做）、油漆桶（连续：按“轮次”并行处理当前前沿上的瓦片；全局：按瓦片）、渐变（按瓦片）、画布大小 / 图像大小（所有图层 × 目标瓦片放进**一次** `parallel_for`，层与层之间没有屏障）、自由变换（按 ≤ 64×64 的目标块）、调整（按瓦片；内容相同的共享瓦片一组一个任务；带选区时查表的 256 行按行并行）、蒙版（绘制、查表、平移、缩放、变换、`mask.apply` 都按瓦片）、`pixels.move`（按目标瓦片）、合成 / 导出（按瓦片）、`layer.read`（按瓦片）、填充 / 清除 / 平移 / 合并 / 写像素（按瓦片）、缩略图（按输出行）、PNG 编码（滤波按 16 行、压缩按 ~1 MiB 块）、journal 瓦片哈希（按瓦片）。
 
@@ -1378,6 +1382,24 @@ native/build/editor-bench --mask --iterations 7 --threads 1
   | 放大到 2020 宽（100 条） | 445 ms（377–835） | 83 ms（80–93） | 51 ms（49–55） |
 
   旧实现在负载下变慢得多（每条接缝都要扫全图、复制两遍 RGBA）；开发中各跑一次、没有交替的两个单次是旧 1419 ms、新 1 线程 327 ms（与 §6.54 原来记录的 1.38 s 相当）。紧接着的第二组（负载 12–46，波动更大）：584 条旧 3207 ms → 新 955 / 859 ms，100 条缩小 552 → 170 / 153 ms，放大 779 → 202 / 162 ms。新实现剩下的时间约一半是四张平面的行内移动（`memmove`，每条接缝平均移动约 45 万个元素），另一半是代价图的增量更新（每条约 10.4 万格），后者是逐行串行的。
+
+### 7.9 长任务期间的读与取消（`editor-bench --jobs --worker`，2026-11-25）
+
+`editor-bench --jobs --worker <editor-worker> [--iterations N] [--read-threads N]` 拉起真实的 Worker 进程（管道 + DPF1 帧，不经 Backend、不在 `acdev` 运行时里），建 2048 × 1536 文档并加噪声，然后每轮：先单独跑一次径向模糊（Zoom、Best、数量 100），再跑一次同样的滤镜，同时每 16 ms 发一个 256 × 256 的 `layer.read`（瓦片对齐，轮流换位置）和一个 `composite.read`（`level` 2，256 × 256）；回复按 `request_id` 配对，往返时间从发出到读到回复帧。取消：滤镜开始 150 ms 后发 `job.cancel {transaction_id}`，量到 job 自己的回复和 `job.cancel` 回复的时间。旧 = `3ec32f1` 的 Worker，新 = 本节改动；旧新交替 3 轮，每轮每个二进制 3 次滤镜。机器同 §7，负载 12.8 / 15.0 / 17.7（同机有其他会话在编译），数字因此偏慢、偏散。
+
+| | 旧（3 轮） | 新，读池 2（3 轮） |
+|---|---|---|
+| `layer.read` 往返 p50 | 351 / 382 / 385 ms | 0.19 / 0.21 / 0.21 ms |
+| `layer.read` 往返 p95 | 638 / 699 / 712 ms | 16 / 20 / 19 ms |
+| `composite.read` L2 往返 p50 | 352 / 383 / 385 ms | 1.95 / 1.98 / 2.21 ms |
+| `composite.read` L2 往返 p95 | 638 / 700 / 713 ms | 28 / 34 / 32 ms |
+| 滤镜 `worker_ms`：单独 / 同时有读 | 664 / 668，735 / 728，739 / 736 | 689 / 695，734 / 737，739 / 746 |
+| 发 `job.cancel` 到 job 回复 p50 | 514 / 565 / 585 ms（滤镜照常做完，回复 ok） | 5.7 / 4.3 / 4.2 ms（`CANCELLED`） |
+| 发 `job.cancel` 到它自己的回复 p50 | 与上一行相同（排在滤镜后面） | 0.2 / 0.5 / 0.8 ms |
+
+旧 Worker 的读全部排在滤镜后面，往返就是滤镜剩余的时间。新 Worker 的 p95 尾巴是每次滤镜结束时的 1–2 个读：它们到达时主线程正在安装结果（历史移动、回执与快照、`heap relief`），所以尾巴的个数按 job 计、不随滤镜时长增加（第 3 轮负载更高、滤镜 1.4–1.8 s 时，读池 4 的 253 个读 p95 只有 0.33 ms）。
+
+**读池大小**（同一批运行，`--read-threads` 1 / 2 / 4 交替）：`composite.read` L2 的 p50 在 1 个参与者（串行）时 3.2 / 3.3 / 3.4 ms，2 个时 1.95 / 1.98 / 2.21 ms，4 个时 2.85 / 1.76 / 1.58 ms；`layer.read`（一块瓦片的拷贝）三者都在 0.2–0.4 ms；滤镜的 `worker_ms` 在三种设置下与单独运行的差别都在噪声内（≤ 1–2 %）。读池再大也不再稳定变快，却多占 job 的核，所以默认 2。另一种做法“读和 job 共用主池、互相等 `call_mutex_`”不可取：径向模糊一遍就是一次 `parallel_for`，读要等几百毫秒，和旧 Worker 一样。
 
 ## 8. Profile
 

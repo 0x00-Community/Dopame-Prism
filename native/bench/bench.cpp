@@ -27,15 +27,19 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
+#include <mutex>
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -1080,6 +1084,181 @@ void pipe_bench(const std::string &worker, int size, int iterations, const std::
   std::printf("pipe worker exit code %d\n", w.stop());
 }
 
+struct AsyncWorker {
+  AsyncWorker(const std::string &path, const std::string &data_dir, const std::vector<std::string> &extra)
+      : process(path, args(data_dir, extra)), reader([this] { read_loop(); }) {}
+  ~AsyncWorker() {
+    process.close_input();
+    reader.join();
+  }
+
+  static std::vector<std::string> args(const std::string &data_dir, const std::vector<std::string> &extra) {
+    std::vector<std::string> all{"--data-dir", data_dir};
+    all.insert(all.end(), extra.begin(), extra.end());
+    return all;
+  }
+
+  struct Arrival {
+    Json response;
+    Clock::time_point at;
+  };
+
+  test_support::WorkerProcess process;
+  std::mutex mutex;
+  std::condition_variable arrived;
+  std::map<std::string, Arrival> replies;
+  int counter = 0;
+  std::thread reader;
+
+  void read_loop() {
+    for (;;) {
+      InFrame in;
+      if (read_frame(process.from(), in, kMaxJsonBytes, kMaxBinBytes) != ReadStatus::Ok) {
+        return;
+      }
+      const Clock::time_point at = Clock::now();
+      Json r = Json::parse(in.json);
+      std::lock_guard<std::mutex> lock(mutex);
+      if (!r["request_id"].is_string()) {
+        std::fprintf(stderr, "reply without request_id: %s\n", in.json.c_str());
+        continue;
+      }
+      const std::string id = r["request_id"].get<std::string>();
+      replies[id] = Arrival{std::move(r), at};
+      arrived.notify_all();
+    }
+  }
+
+  std::string send(const std::string &method, const Json &payload) {
+    const std::string id = "j" + std::to_string(++counter);
+    Json req{{"protocol_version", "1.0"}, {"request_id", id}, {"method", method}, {"payload", payload}};
+    write_frame(process.to(), req.dump(), nullptr, 0);
+    return id;
+  }
+
+  bool has(const std::string &id) {
+    std::lock_guard<std::mutex> lock(mutex);
+    return replies.count(id) != 0;
+  }
+
+  Arrival wait(const std::string &id) {
+    std::unique_lock<std::mutex> lock(mutex);
+    arrived.wait(lock, [&] { return replies.count(id) != 0; });
+    return replies[id];
+  }
+
+  Json call(const std::string &method, const Json &payload) {
+    Json r = wait(send(method, payload)).response;
+    if (!r["ok"].get<bool>()) {
+      throw std::runtime_error(method + " failed: " + r.dump());
+    }
+    return r["result"];
+  }
+};
+
+double percentile(std::vector<double> v, double p) {
+  if (v.empty()) {
+    return 0;
+  }
+  std::sort(v.begin(), v.end());
+  return v[std::min(v.size() - 1, static_cast<std::size_t>(p * static_cast<double>(v.size() - 1) + 0.5))];
+}
+
+int jobs_bench(const std::string &worker, int rounds, const std::vector<std::string> &extra) {
+  const test_support::TempDir temp("editor-bench");
+  AsyncWorker w(worker, temp.path(), extra);
+  const int width = 2048;
+  const int height = 1536;
+  Json snap = w.call("document.create", {{"width", width}, {"height", height}, {"background", "white"}});
+  const std::string doc = snap["document_id"];
+  const std::string layer = snap["nodes"][0]["id"];
+  std::uint64_t rev = 0;
+  auto tx = [&](const std::string &id, const Json &args) {
+    return Json{{"document_id", doc},
+                {"transaction",
+                 {{"transaction_id", id},
+                  {"expected_revision", rev},
+                  {"origin", "human"},
+                  {"policy", {{"principal", "user"}, {"scopes", {"document:write"}}, {"approved", true}}},
+                  {"operations", Json::array({{{"op", "filter.apply"}, {"target_id", layer}, {"args", args}}})}}}};
+  };
+  const Json noise{{"kind", "add_noise"}, {"amount", 0.4}, {"distribution", "uniform"}, {"seed", 7}};
+  const Json radial{{"kind", "radial_blur"}, {"amount", 100}, {"method", "zoom"}, {"quality", "best"}};
+  rev = w.call("edit.commit", tx("noise", noise))["revision"].get<std::uint64_t>();
+  std::printf("editor-bench jobs: %s, %d x %d, radial blur zoom best, layer.read + composite.read every 16 ms\n",
+              worker.c_str(), width, height);
+  std::vector<double> rtt;
+  std::vector<double> crtt;
+  std::vector<double> filter_ms;
+  std::vector<double> quiet_ms;
+  int k = 0;
+  for (int round = 0; round < rounds; ++round) {
+    const Json quiet = w.wait(w.send("edit.commit", tx("quiet-" + std::to_string(round), radial))).response;
+    quiet_ms.push_back(quiet["worker_ms"].get<double>());
+    rev = quiet["result"]["revision"].get<std::uint64_t>();
+    const std::string job = w.send("edit.commit", tx("long-" + std::to_string(round), radial));
+    std::vector<std::pair<std::string, Clock::time_point>> reads;
+    std::vector<std::pair<std::string, Clock::time_point>> composites;
+    while (!w.has(job)) {
+      const int tx0 = (k % 8) * 256;
+      const int ty0 = ((k / 8) % 6) * 256;
+      ++k;
+      const Clock::time_point sent = Clock::now();
+      reads.emplace_back(w.send("layer.read", {{"document_id", doc},
+                                               {"layer_id", layer},
+                                               {"rect", {{"x", tx0}, {"y", ty0}, {"w", 256}, {"h", 256}}}}),
+                         sent);
+      composites.emplace_back(
+          w.send("composite.read", {{"document_id", doc},
+                                    {"level", 2},
+                                    {"rect", {{"x", (k % 2) * 256}, {"y", 0}, {"w", 256}, {"h", 256}}}}),
+          sent);
+      std::this_thread::sleep_until(sent + std::chrono::milliseconds(16));
+    }
+    const Json done = w.wait(job).response;
+    filter_ms.push_back(done["worker_ms"].get<double>());
+    rev = done["result"]["revision"].get<std::uint64_t>();
+    for (const auto &[id, sent] : reads) {
+      rtt.push_back(std::chrono::duration<double, std::milli>(w.wait(id).at - sent).count());
+    }
+    for (const auto &[id, sent] : composites) {
+      crtt.push_back(std::chrono::duration<double, std::milli>(w.wait(id).at - sent).count());
+    }
+  }
+  std::printf("  layer.read round trip during the filter: p50 %.2f ms  p95 %.2f ms  max %.2f ms  n=%zu\n",
+              percentile(rtt, 0.5), percentile(rtt, 0.95), percentile(rtt, 1.0), rtt.size());
+  std::printf("  composite.read level 2 256x256 round trip:  p50 %.2f ms  p95 %.2f ms  max %.2f ms  n=%zu\n",
+              percentile(crtt, 0.5), percentile(crtt, 0.95), percentile(crtt, 1.0), crtt.size());
+  std::printf("  filter worker_ms alone: median %.1f   with reads: median %.1f\n", percentile(quiet_ms, 0.5),
+              percentile(filter_ms, 0.5));
+  std::vector<double> to_job;
+  std::vector<double> to_ack;
+  std::vector<std::string> codes;
+  for (int round = 0; round < rounds; ++round) {
+    const std::string id = "cancel-" + std::to_string(round);
+    const std::string job = w.send("edit.commit", tx(id, radial));
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    const Clock::time_point sent = Clock::now();
+    const std::string ack = w.send("job.cancel", {{"transaction_id", id}});
+    const AsyncWorker::Arrival done = w.wait(job);
+    to_job.push_back(std::chrono::duration<double, std::milli>(done.at - sent).count());
+    to_ack.push_back(std::chrono::duration<double, std::milli>(w.wait(ack).at - sent).count());
+    if (done.response["ok"].get<bool>()) {
+      codes.push_back("ok");
+      rev = done.response["result"]["revision"].get<std::uint64_t>();
+    } else {
+      codes.push_back(done.response["error"]["code"].get<std::string>());
+    }
+  }
+  std::printf("  cancel 150 ms in: job reply after p50 %.2f ms (max %.2f), cancel reply after p50 %.2f ms, job ended",
+              percentile(to_job, 0.5), percentile(to_job, 1.0), percentile(to_ack, 0.5));
+  for (const std::string &c : codes) {
+    std::printf(" %s", c.c_str());
+  }
+  std::printf("\n");
+  return 0;
+}
+
 }
 
 struct AdjustCase {
@@ -1606,6 +1785,8 @@ int run(int argc, char **argv) {
   bool styles_only = false;
   bool filter_only = false;
   bool seam_only = false;
+  bool jobs_only = false;
+  std::vector<std::string> worker_args;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -1636,6 +1817,10 @@ int run(int argc, char **argv) {
       filter_only = true;
     } else if (a == "--seam") {
       seam_only = true;
+    } else if (a == "--jobs") {
+      jobs_only = true;
+    } else if (a == "--read-threads" && i + 1 < argc) {
+      worker_args = {"--read-threads", argv[++i]};
     } else if (a == "--styles") {
       styles_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
@@ -1643,7 +1828,7 @@ int run(int argc, char **argv) {
     } else {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-                   "[--selection] [--adjust] [--mask] [--filter] [--seam] "
+                   "[--selection] [--adjust] [--mask] [--filter] [--seam] [--jobs [--read-threads N]] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
@@ -1653,6 +1838,9 @@ int run(int argc, char **argv) {
                    "[--worker path]\n");
       return 2;
     }
+  }
+  if (!worker.empty() && jobs_only) {
+    return jobs_bench(worker, iterations, worker_args);
   }
   if (!worker.empty()) {
     pipe_bench(worker, size, iterations, diagonal_dabs(2000, size));

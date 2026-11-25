@@ -5,6 +5,7 @@
 #include "editor/scheduler/thread_pool.hpp"
 #include "editor/worker/service.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <condition_variable>
 #include <csignal>
@@ -35,10 +36,12 @@ struct FrameQueue {
   std::size_t bytes = 0;
   bool finished = false;
   bool stopping = false;
+  bool woken = false;
   editor::ReadStatus final_status = editor::ReadStatus::Eof;
 };
 
 constexpr std::size_t kQueueMaxItems = 8;
+constexpr unsigned kReadThreads = 2;
 constexpr std::size_t kQueueMaxBytes = std::size_t{512} << 20;
 
 void finish(FrameQueue &queue, editor::ReadStatus status) {
@@ -110,17 +113,29 @@ public:
   ReaderThread(const ReaderThread &) = delete;
   ReaderThread &operator=(const ReaderThread &) = delete;
 
-  bool next(QueuedFrame &item) {
+  enum class Event { Frame, Wake, End };
+
+  Event next(QueuedFrame &item) {
     std::unique_lock<std::mutex> lock(queue_.mutex);
-    queue_.changed.wait(lock, [&] { return !queue_.items.empty() || queue_.finished; });
+    queue_.changed.wait(lock, [&] { return queue_.woken || !queue_.items.empty() || queue_.finished; });
+    if (queue_.woken) {
+      queue_.woken = false;
+      return Event::Wake;
+    }
     if (queue_.items.empty()) {
-      return false;
+      return Event::End;
     }
     item = std::move(queue_.items.front());
     queue_.items.pop_front();
     queue_.bytes -= item.frame.json.size() + item.frame.binary.size();
     queue_.changed.notify_all();
-    return true;
+    return Event::Frame;
+  }
+
+  void wake() {
+    std::lock_guard<std::mutex> lock(queue_.mutex);
+    queue_.woken = true;
+    queue_.changed.notify_all();
   }
 
   editor::ReadStatus join() {
@@ -150,7 +165,7 @@ private:
 };
 
 void usage() {
-  std::fprintf(stderr, "usage: editor-worker --data-dir <dir> [--threads N] [--verbose]\n"
+  std::fprintf(stderr, "usage: editor-worker --data-dir <dir> [--threads N] [--read-threads N] [--verbose]\n"
                        "speaks DPF1 frames on stdin/stdout (docs/protocol.md); exits 0 on stdin EOF\n");
 }
 
@@ -160,6 +175,7 @@ int main(int argc, char **argv) {
   std::signal(SIGPIPE, SIG_IGN);
   std::string data_dir;
   unsigned threads = 0;
+  unsigned read_threads = kReadThreads;
   bool verbose = false;
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
@@ -169,6 +185,8 @@ int main(int argc, char **argv) {
       data_dir = arg.substr(11);
     } else if (arg == "--threads" && i + 1 < argc) {
       threads = static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 10));
+    } else if (arg == "--read-threads" && i + 1 < argc) {
+      read_threads = std::max(1u, static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 10)));
     } else if (arg == "--verbose") {
       verbose = true;
     } else if (arg == "--version") {
@@ -190,26 +208,43 @@ int main(int argc, char **argv) {
   }
 
   editor::ThreadPool pool(threads);
+  editor::ThreadPool read_pool(read_threads);
   editor::Journal journal(data_dir);
   editor::AssetStore assets(data_dir);
   editor::Kernel kernel(pool, journal, assets);
   editor::Service service(kernel, verbose);
-  std::fprintf(stderr, "[editor-worker] ready: %u threads, data-dir %s\n", pool.threads(), data_dir.c_str());
+  std::fprintf(stderr, "[editor-worker] ready: %u threads (+%u for reads during a job), data-dir %s\n",
+               pool.threads(), read_pool.threads(), data_dir.c_str());
 
   ReaderThread reader;
   int exit_code = 0;
   bool write_failed = false;
-  for (;;) {
-    QueuedFrame item;
-    if (!reader.next(item)) {
-      break;
-    }
-    editor::OutFrame out = service.handle(item.frame, item.status);
-    if (!editor::write_frame(STDOUT_FILENO, out.json, out.binary.bytes(), out.binary.size)) {
-      std::fprintf(stderr, "[editor-worker] stdout closed: %s\n", std::strerror(errno));
-      write_failed = true;
-      exit_code = 1;
-      break;
+  {
+    editor::Dispatcher dispatcher(
+        service, &read_pool,
+        [&](editor::OutFrame &&out) {
+          if (write_failed) {
+            return;
+          }
+          if (!editor::write_frame(STDOUT_FILENO, out.json, out.binary.bytes(), out.binary.size)) {
+            std::fprintf(stderr, "[editor-worker] stdout closed: %s\n", std::strerror(errno));
+            write_failed = true;
+            exit_code = 1;
+          }
+        },
+        [&] { reader.wake(); });
+    while (!write_failed) {
+      QueuedFrame item;
+      const ReaderThread::Event event = reader.next(item);
+      if (event == ReaderThread::Event::End) {
+        dispatcher.drain();
+        break;
+      }
+      if (event == ReaderThread::Event::Wake) {
+        dispatcher.poll();
+      } else {
+        dispatcher.submit(std::move(item.frame), item.status);
+      }
     }
   }
   if (write_failed) {
