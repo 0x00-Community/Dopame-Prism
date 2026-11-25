@@ -3,7 +3,7 @@
 C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、CPU 算子（golden 参考实现）、PNG 编解码、journal。线协议以 [protocol.md](protocol.md) 为准，本文只写 Worker 内部怎么做、为什么这样做、测出来多少。
 
 - 进程模型：Backend 拉起 `editor-worker --data-dir <dir>`，stdin/stdout 走 DPF1 帧，stderr 只写日志。stdin 到 EOF 后答完已读到的请求、关闭 journal，退出码 0（ARCH ADR-005）。
-- 构建：`tools/build-native.sh`（CMake ≥ 3.20 + Ninja，Release `-O2`，`-Wall -Wextra -Werror -ffp-contract=off`）→ `native/build/` → 跑 ctest → 复制到 `public/bin/darwin-arm64/editor-worker`（755）。
+- 构建：`tools/build-native.sh`（CMake ≥ 3.20 + Ninja，Release `-O2`，`-Wall -Wextra -Werror -ffp-contract=off`）→ `native/build/` → 跑 ctest → 复制到 `public/bin/darwin-arm64/editor-worker`（755）。`SANITIZE=1` 时改为 ASan + UBSan 构建到 `native/build-asan/`，只跑测试不复制（§11）。
 - 依赖：`native/third_party/`（nlohmann/json 3.11.3、stb_image 2.30、stb_image_write 1.16，均未修改）+ 系统 zlib（macOS SDK 自带的 `libz.tbd`，见 §6.4）。找不到 zlib 时 PNG 导出自动退回 stb_image_write。
 
 ## 1. 模块地图
@@ -1595,6 +1595,17 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 ## 11. 测试
 
 `ctest --test-dir native/build`：
+
+**Sanitizer 构建**（ASan + UBSan）：`SANITIZE=1 tools/build-native.sh` 在另一个目录 `native/build-asan/` 里以 CMake 选项 `EDITOR_SANITIZE=ON` 构建（`-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g`，链接同样带 `-fsanitize`），跑 ctest（`editor_tests` 与 `editor_e2e`，超时放宽到 1800 s），**不**复制到 `public/bin/`。也可以手动：
+
+```bash
+cmake -S native -B native/build-asan -G Ninja -DCMAKE_BUILD_TYPE=Release -DEDITOR_SANITIZE=ON
+cmake --build native/build-asan
+native/build-asan/editor_tests
+native/build-asan/editor_e2e native/build-asan/editor-worker
+```
+
+UB 不可恢复，第一处就中止，所以任何报告都会让测试失败。两处构建层面的调整：`-Wno-pass-failed`（ASan 插桩后 `#pragma clang loop vectorize` 的循环无法向量化，`-Werror` 会把这条优化提示变成错误）；`native/sanitize-ignorelist.txt` 忽略 `stbiw__jpg_writeBits` 的 UB（stb_image_write 1.16 把有符号 `int bitBuf` 左移，负值左移在 C++17 是 UB，是 stb 上游已知问题；所有编译器都按算术移位处理，我们不改第三方代码）。2026-11-25 在 Apple clang、M 系列 Mac 上：`editor_tests` 469 个全过（99 s，普通构建约 20 s）、`editor_e2e` 0 失败；除上面这处 stb 外没有发现 ASan / UBSan 报告。macOS arm64 上 LeakSanitizer 不可用，所以没有泄漏检查。
 
 - `unit`（`editor_tests`，240 个用例；里程碑 8 新增 `test_assets.cpp`：流式 PNG 与 stb 逐字节一致（18 种格式组合）、截断 / 损坏输入、JPEG 往返、资产乱序分块 / 校验失败 / 重复块 / 缺块 / 摘要清单 / 租约过期 / 预算、经服务层的上传 → 打开 → 置入 → 导出 → 分段读回）
   - 笔刷 golden：单印点 `(10.5, 10.5)`、size 20（r = 10）、红色画在透明层上，`A = S`、颜色保持 255：

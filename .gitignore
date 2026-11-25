@@ -2,6 +2,7 @@ node_modules/
 .acde/
 build/
 native/build/
+native/build-asan/
 *.log
 .DS_Store
 .claude/

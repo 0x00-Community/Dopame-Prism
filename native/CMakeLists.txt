@@ -15,6 +15,13 @@ find_package(ZLIB)
 
 add_compile_options(-Wall -Wextra -Werror -ffp-contract=off)
 
+option(EDITOR_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+if(EDITOR_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g
+                      -Wno-pass-failed -fsanitize-ignorelist=${CMAKE_CURRENT_SOURCE_DIR}/sanitize-ignorelist.txt)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 add_library(editor_base STATIC
   src/base/color_profile.cpp
   src/base/durable.cpp
