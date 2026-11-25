@@ -4,7 +4,7 @@ import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
 import { op } from '../model/ops.ts'
 import { exportImage } from './files.ts'
-import { adopt } from './view.ts'
+import { adopt, adoptWhenReady } from './view.ts'
 
 let untitled = 0
 
@@ -82,11 +82,12 @@ export function editSmartContents(): Promise<void> {
   return guarded(async () => {
     const { rect, bin } = await parent.readSmartSource(layer.id)
     const child = await DocumentSession.create(displayFactory(), `${layer.name}.psb`, rect.w, rect.h, 'transparent')
-    const base = child.layers[0]?.id
-    const ops = [op('pixels.paste', '', { rect: { x: 0, y: 0, w: rect.w, h: rect.h }, name: layer.name }), ...(base ? [op('layer.delete', base, {})] : [])]
-    await child.commit('Open Smart Object', ops, { bin })
-    child.smartLink = { parent: parent.id, layer: layer.id }
-    adopt(child)
+    await adoptWhenReady(child, async (d) => {
+      const base = d.layers[0]?.id
+      const ops = [op('pixels.paste', '', { rect: { x: 0, y: 0, w: rect.w, h: rect.h }, name: layer.name }), ...(base ? [op('layer.delete', base, {})] : [])]
+      await d.commit('Open Smart Object', ops, { bin })
+      d.smartLink = { parent: parent.id, layer: layer.id }
+    })
   }) as Promise<void>
 }
 

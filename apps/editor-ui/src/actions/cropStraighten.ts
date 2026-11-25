@@ -4,7 +4,7 @@ import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { displayFactory } from '../session/displayFactory.ts'
 import { guarded } from './internal.ts'
-import { adopt } from './view.ts'
+import { adoptWhenReady } from './view.ts'
 
 export interface FoundPhoto {
   readonly cx: number
@@ -37,8 +37,7 @@ export function cropAndStraighten(): Promise<void> {
       const width = Math.max(1, Math.round(p.width))
       const height = Math.max(1, Math.round(p.height))
       const copy = await DocumentSession.duplicate(displayFactory(), doc, `${doc.snapshot.name} copy${photos.length > 1 ? ` ${i + 1}` : ''}`)
-      await copy.commit('Crop and Straighten', [op('canvas.perspective_crop', '', { matrix: straightenMatrix(p, width, height), width, height })])
-      adopt(copy)
+      await adoptWhenReady(copy, (d) => d.commit('Crop and Straighten', [op('canvas.perspective_crop', '', { matrix: straightenMatrix(p, width, height), width, height })]))
     }
     const seconds = ((performance.now() - t0) / 1000).toFixed(1)
     const angles = photos.map((p) => `${p.angle.toFixed(1)}°`).join(', ')

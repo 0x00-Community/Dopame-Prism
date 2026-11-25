@@ -9,6 +9,16 @@ export function adopt(doc: DocumentSession): void {
   fit(doc)
 }
 
+export async function adoptWhenReady(doc: DocumentSession, prepare: (doc: DocumentSession) => Promise<unknown>): Promise<void> {
+  try {
+    await prepare(doc)
+  } catch (error) {
+    doc.close()
+    throw error
+  }
+  adopt(doc)
+}
+
 export function fit(doc = store.doc): void {
   if (!doc) return
   const margin = 24

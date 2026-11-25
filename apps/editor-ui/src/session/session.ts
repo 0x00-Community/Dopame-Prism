@@ -280,6 +280,7 @@ export class DocumentSession {
   }
 
   static async duplicate(factory: DisplayFactory, source: DocumentSession, name: string): Promise<DocumentSession> {
+    await source.idle()
     const reply = await call<Snapshot>('document.duplicate', { document_id: source.id, name }, { idempotencyKey: newId('duplicate') })
     return DocumentSession.#loaded(new DocumentSession(factory, reply.result))
   }
