@@ -47,6 +47,10 @@ struct ColorXf {
   r2: vec4<f32>,
   on: vec4<u32>,
   lut: array<vec4<f32>, 256>,
+  p0: vec4<f32>,
+  p1: vec4<f32>,
+  p2: vec4<f32>,
+  pm: vec4<u32>,
 }
 
 @group(0) @binding(4) var<uniform> X: ColorXf;
@@ -64,10 +68,27 @@ fn srgbEncode(l: f32) -> f32 {
   return 1.055 * pow(v, 1.0 / 2.4) - 0.055;
 }
 
+fn srgbDecode(v: f32) -> f32 {
+  let c = clamp(v, 0.0, 1.0);
+  if (c <= 0.04045) { return c / 12.92; }
+  return pow((c + 0.055) / 1.055, 2.4);
+}
+
+fn proofed(c: vec3<f32>) -> vec3<f32> {
+  if (X.pm.x == 1u) {
+    let l = vec3<f32>(srgbDecode(c.r), srgbDecode(c.g), srgbDecode(c.b));
+    return vec3<f32>(srgbEncode(dot(X.p0.xyz, l)), srgbEncode(dot(X.p1.xyz, l)), srgbEncode(dot(X.p2.xyz, l)));
+  }
+  if (X.pm.x == 2u) {
+    return pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(X.p0.x));
+  }
+  return c;
+}
+
 fn toDisplay(c: vec3<f32>) -> vec3<f32> {
-  if (X.on.x == 0u) { return c; }
+  if (X.on.x == 0u) { return proofed(c); }
   let l = vec3<f32>(docLinear(c.r, 0u), docLinear(c.g, 1u), docLinear(c.b, 2u));
-  return vec3<f32>(srgbEncode(dot(X.r0.xyz, l)), srgbEncode(dot(X.r1.xyz, l)), srgbEncode(dot(X.r2.xyz, l)));
+  return proofed(vec3<f32>(srgbEncode(dot(X.r0.xyz, l)), srgbEncode(dot(X.r1.xyz, l)), srgbEncode(dot(X.r2.xyz, l))));
 }
 
 fn selectedAt(doc: vec2<f32>) -> bool {

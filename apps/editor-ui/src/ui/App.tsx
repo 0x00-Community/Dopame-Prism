@@ -215,6 +215,12 @@ export function App() {
   const screen = useApp((s) => s.screenMode)
   const hidden = useApp((s) => s.panelsHidden) || screen === 'full'
   const picker = useApp((s) => s.picker !== null)
+  const proof = useApp((s) => (s.proofColors ? s.proofSetup : null))
+  const docs = useApp((s) => s.docs)
+  useEffect(() => {
+    for (const d of docs) d.display.setProof(proof)
+    actions.viewport.invalidate()
+  }, [proof, docs])
   useEffect(() => {
     void boot()
     const key = (e: KeyboardEvent) => {

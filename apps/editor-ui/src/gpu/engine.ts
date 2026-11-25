@@ -1,4 +1,4 @@
-import { type ColorProfileInfo, DISPLAY_XF_BYTES, type DisplaySpace, displaySpaceFor, displayTransformData, profileKey } from '../core/colorProfile.ts'
+import { type ColorProfileInfo, DISPLAY_XF_BYTES, type DisplaySpace, displaySpaceFor, displayTransformData, PROOF_BYTES, proofData, type ProofSetup, profileKey } from '../core/colorProfile.ts'
 import { visibleDocRect } from '../core/viewXf.ts'
 import { perf } from '../core/perf.ts'
 import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, ViewState } from '../core/display.ts'
@@ -126,7 +126,7 @@ export class DocGpu implements DisplayBackend {
     this.#compositeUniform = uniform('composite', COMPOSITE_PARAMS.size)
     this.#bakeUniform = uniform('bake', 80)
     this.#viewUniform = uniform('view', 256)
-    this.#colorUniform = uniform('display color', DISPLAY_XF_BYTES)
+    this.#colorUniform = uniform('display color', DISPLAY_XF_BYTES + PROOF_BYTES)
     device.queue.writeBuffer(this.#colorUniform, 0, displayTransformData(null))
     this.#pages = new PageStreamer({
       atlas: (kind) => this.#atlas(kind),
@@ -596,6 +596,15 @@ export class DocGpu implements DisplayBackend {
     this.#colorKey = key
     this.#space = space
     this.engine.device.queue.writeBuffer(this.#colorUniform, 0, displayTransformData(profile, space))
+    this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
+  }
+
+  #proof: ProofSetup | null = null
+
+  setProof(setup: ProofSetup | null): void {
+    if (setup === this.#proof || this.#disposed) return
+    this.#proof = setup
+    this.engine.device.queue.writeBuffer(this.#colorUniform, DISPLAY_XF_BYTES, proofData(setup))
     this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
 

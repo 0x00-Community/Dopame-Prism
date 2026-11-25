@@ -1,5 +1,5 @@
 import { applyViewRotation, visibleDocRect } from '../core/viewXf.ts'
-import { type ColorProfileInfo, profileKey } from '../core/colorProfile.ts'
+import { type ColorProfileInfo, type ProofSetup, profileKey } from '../core/colorProfile.ts'
 import { perf } from '../core/perf.ts'
 import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../core/display.ts'
 import type { Rect, StrokeStyle } from '../core/types.ts'
@@ -101,6 +101,8 @@ export class CpuDisplay implements DisplayBackend {
     this.#colorKey = key
     this.#markStale({ x: 0, y: 0, w: this.width, h: this.height })
   }
+
+  setProof(_setup: ProofSetup | null): void {}
 
   setSelection(rect: Rect | null, bytes?: Uint8Array): void {
     this.#selection = rect && bytes ? { rect, ...this.#ants(rect, bytes) } : null

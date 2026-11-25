@@ -1,3 +1,4 @@
+import type { ProofSetup } from './colorProfile.ts'
 import type { BlendMode } from './types.ts'
 import { NO_SYMMETRY, type SymmetrySettings } from '../tools/symmetry.ts'
 import type { DualModeId } from '../tools/dualBrush.ts'
@@ -519,6 +520,8 @@ export interface AppState {
   readonly snap: boolean
   readonly patterns: readonly Pattern[]
   readonly showGrid: boolean
+  readonly proofSetup: ProofSetup
+  readonly proofColors: boolean
   readonly pixelGrid: boolean
   readonly snapTo: SnapTargets
   readonly screenMode: ScreenMode
@@ -704,6 +707,8 @@ class Store {
     snap: true,
     patterns: BUILT_IN_PATTERNS,
     showGrid: false,
+    proofSetup: 'protanopia',
+    proofColors: false,
     pixelGrid: true,
     snapTo: { guides: true, grid: true, layers: true, bounds: true },
     screenMode: 'standard',

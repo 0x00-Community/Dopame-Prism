@@ -83,6 +83,34 @@ export const DISPLAY_XF_BYTES = 4160
 
 export type DisplaySpace = 'srgb' | 'display-p3'
 
+export const PROOF_BYTES = 64
+
+export type ProofSetup = 'internet' | 'mac' | 'protanopia' | 'deuteranopia'
+
+export const PROOF_LABELS: Record<ProofSetup, string> = {
+  internet: 'Internet Standard RGB (sRGB)',
+  mac: 'Legacy Macintosh RGB (Gamma 1.8)',
+  protanopia: 'Color Blindness – Protanopia-type',
+  deuteranopia: 'Color Blindness – Deuteranopia-type',
+}
+
+const PROTANOPIA = [0.11238, 0.88762, 0.0, 0.11238, 0.88762, 0.0, 0.00401, -0.00401, 1.0]
+const DEUTERANOPIA = [0.29275, 0.70725, 0.0, 0.29275, 0.70725, 0.0, -0.02234, 0.02234, 1.0]
+
+export function proofData(setup: ProofSetup | null): Float32Array<ArrayBuffer> {
+  const data = new Float32Array(PROOF_BYTES / 4)
+  const mode = new Uint32Array(data.buffer)
+  if (setup === 'protanopia' || setup === 'deuteranopia') {
+    const m = setup === 'protanopia' ? PROTANOPIA : DEUTERANOPIA
+    data.set([m[0]!, m[1]!, m[2]!, 0, m[3]!, m[4]!, m[5]!, 0, m[6]!, m[7]!, m[8]!, 0], 0)
+    mode[12] = 1
+  } else if (setup === 'mac') {
+    data[0] = 1.8 / 2.2
+    mode[12] = 2
+  }
+  return data
+}
+
 const SRGB_TO_P3 = [0.8224621, 0.177538, 0.0, 0.0331941, 0.9668058, 0.0, 0.0170827, 0.0723974, 0.9105199]
 
 export function displaySpaceFor(profile: ColorProfileInfo | null | undefined, wideOutput: boolean): DisplaySpace {

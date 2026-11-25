@@ -1,3 +1,4 @@
+import { PROOF_LABELS, type ProofSetup } from '../core/colorProfile.ts'
 import { ANTIALIAS_MODES, antialiasOf, antialiasPatch } from '../tools/text.ts'
 import { comboMatches, needsModifier, parseKeys } from './shortcuts.ts'
 import { pathOf } from '../core/paths.ts'
@@ -759,6 +760,16 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: 'Fit on Screen', keys: '⌘0', run: () => actions.fit(), disabled: !hasDoc },
         { label: '100%', keys: '⌘1', run: actions.actualPixels, disabled: !hasDoc },
         { label: '200%', run: () => actions.zoomTo(200), disabled: !hasDoc },
+        'separator',
+        {
+          label: 'Proof Setup',
+          items: (Object.keys(PROOF_LABELS) as ProofSetup[]).map((id) => ({
+            label: PROOF_LABELS[id],
+            check: s.proofSetup === id,
+            run: () => store.set({ proofSetup: id, proofColors: true }),
+          })),
+        },
+        { label: 'Proof Colors', keys: '⌘Y', check: s.proofColors, run: () => store.set({ proofColors: !s.proofColors }), disabled: !hasDoc },
         'separator',
         {
           label: 'Screen Mode',
