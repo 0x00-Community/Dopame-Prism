@@ -17,7 +17,7 @@ The Photoshop-class image editor specified by `../Dopame-PS/SPEC` (ARCH-EDIT-001
 
 ### Page source layers (`apps/editor-ui/src`)
 
-A file may import from its own directory tree and from any lower layer, never upward or sideways (`bun tools/check-layers.ts`, also `bun run check:layers`; type-only imports count too).
+A file may import from its own directory tree and from any lower layer, never upward or sideways, and no two modules may import each other at run time (`bun tools/check-layers.ts`, also `bun run check:layers`; type-only imports count for the layer rule).
 
 | Rank | Directory | What lives there |
 |---|---|---|

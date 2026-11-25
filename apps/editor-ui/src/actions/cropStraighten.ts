@@ -2,7 +2,7 @@ import { op } from '../model/ops.ts'
 import { call } from '../platform/rpc.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
-import { displayFactory } from './documents.ts'
+import { displayFactory } from '../session/displayFactory.ts'
 import { guarded } from './internal.ts'
 import { adopt } from './view.ts'
 

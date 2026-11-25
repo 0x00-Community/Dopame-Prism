@@ -1,5 +1,5 @@
 import type { AppState } from '../../state/store.ts'
-import { floatingPanels } from './floatingPanel.tsx'
+import { floatingPanels, isFloating } from '../../state/panels.ts'
 
 type PanelKey = keyof AppState['panels']
 
@@ -11,7 +11,6 @@ export interface PanelItem {
   readonly keys?: string
 }
 
-const DOCKED: ReadonlySet<PanelKey> = new Set(['color', 'properties', 'layers'])
 
 export const PANEL_ITEMS: readonly PanelItem[] = [
   { label: 'Actions', panel: 'history', tab: 'history', index: 1, keys: '⌥F9' },
@@ -51,10 +50,11 @@ export function panelShown(s: AppState, p: PanelItem): boolean {
   return s.panels[p.panel] && (s.tabs[p.tab] ?? 0) === p.index
 }
 
+function showPanel(s: AppState, panel: PanelKey, open: boolean): AppState['panels'] {
+  return isFloating(panel) ? floatingPanels(s, panel, open) : { ...s.panels, [panel]: open }
+}
+
 export function togglePanel(s: AppState, p: PanelItem): Partial<AppState> {
-  if (panelShown(s, p)) return { panels: DOCKED.has(p.panel) ? { ...s.panels, [p.panel]: false } : floatingPanels(s, p.panel, false) }
-  return {
-    panels: DOCKED.has(p.panel) ? { ...s.panels, [p.panel]: true } : floatingPanels(s, p.panel, true),
-    tabs: { ...s.tabs, [p.tab]: p.index },
-  }
+  if (panelShown(s, p)) return { panels: showPanel(s, p.panel, false) }
+  return { panels: showPanel(s, p.panel, true), tabs: { ...s.tabs, [p.tab]: p.index } }
 }

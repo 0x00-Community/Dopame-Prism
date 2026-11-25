@@ -8,7 +8,7 @@ import { op } from '../model/ops.ts'
 import type { CompatReport, ExportFormat, LayerNode } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { adopt } from './view.ts'
-import { displayFactory } from './documents.ts'
+import { displayFactory } from '../session/displayFactory.ts'
 
 const IMAGE_TYPES = [
   { description: 'Images (PSD, PNG, JPEG, GIF, BMP, TIFF, SVG)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/tiff': ['.tif', '.tiff'], 'image/svg+xml': ['.svg'] } },

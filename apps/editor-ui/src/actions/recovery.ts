@@ -1,6 +1,6 @@
 import { viewport } from './internal.ts'
 import { fit } from './view.ts'
-import { displayFactory } from './documents.ts'
+import { displayFactory } from '../session/displayFactory.ts'
 import { call, onDocumentCheck, onWorkerLost } from '../platform/rpc.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'

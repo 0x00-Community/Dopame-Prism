@@ -1,5 +1,6 @@
 import { useRef, useState, type ComponentType } from 'react'
-import { store, useApp, type AppState } from '../../state/store.ts'
+import { store, useApp } from '../../state/store.ts'
+import { floatingPanels, type FloatingKey } from '../../state/panels.ts'
 import { dragSession } from '../widgets/drag.ts'
 import { BrushSettingsPanel } from '../panels/brushSettings.tsx'
 import { HistogramPanel } from '../panels/histogram.tsx'
@@ -17,7 +18,6 @@ import { GlyphsPanel } from '../panels/glyphs.tsx'
 import { TextStylesPanel } from '../panels/textStyles.tsx'
 import { Icon } from '../widgets/widgets.tsx'
 
-type FloatingKey = 'history' | 'navigator' | 'info' | 'histogram' | 'brush' | 'type' | 'comps' | 'notes' | 'measure' | 'toolPresets' | 'cloneSource' | 'gradients' | 'patterns' | 'shapes' | 'glyphs' | 'textStyles'
 
 const FLOATING: ReadonlyArray<{ key: FloatingKey; panel: ComponentType; wide?: boolean }> = [
   { key: 'history', panel: HistoryPanel },
@@ -37,13 +37,6 @@ const FLOATING: ReadonlyArray<{ key: FloatingKey; panel: ComponentType; wide?: b
   { key: 'glyphs', panel: GlyphsPanel, wide: true },
   { key: 'textStyles', panel: TextStylesPanel },
 ]
-
-export function floatingPanels(s: AppState, key: string, open: boolean): AppState['panels'] {
-  const next = { ...s.panels }
-  for (const p of FLOATING) next[p.key] = false
-  next[key as FloatingKey] = open
-  return next
-}
 
 export function FloatingPanel() {
   const panels = useApp((s) => s.panels)

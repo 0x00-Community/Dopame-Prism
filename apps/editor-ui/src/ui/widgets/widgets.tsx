@@ -4,7 +4,7 @@ import type { Rgb } from '../../model/types.ts'
 import { evaluateNumber, formatNumber, joinUnit } from '../../model/numberExpr.ts'
 import { store, useApp } from '../../state/store.ts'
 import { dragSession } from './drag.ts'
-import { PopupMenu, type MenuEntry } from './layerMenus.tsx'
+import { PopupMenu, type MenuEntry } from './popupMenu.tsx'
 import { Popover } from './popover.tsx'
 import { openColorPicker } from './pickerRequest.ts'
 

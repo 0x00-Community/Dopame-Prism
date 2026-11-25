@@ -1,4 +1,4 @@
-import type { DisplayFactory } from '../model/display.ts'
+import { displayFactory } from '../session/displayFactory.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
@@ -7,17 +7,6 @@ import { exportImage } from './files.ts'
 import { adopt } from './view.ts'
 
 let untitled = 0
-
-let factory: DisplayFactory | null = null
-
-export function setDisplayFactory(next: DisplayFactory): void {
-  factory = next
-}
-
-export function displayFactory(): DisplayFactory {
-  if (!factory) throw new Error('The display is not ready yet.')
-  return factory
-}
 
 export function newDocument(name: string, width: number, height: number, background: 'white' | 'transparent', profile = 'srgb'): Promise<void> {
   return guarded(async () => {

@@ -49,21 +49,61 @@ function edges(file: string): Edge[] {
   return out
 }
 
+const files = walk(ROOT)
+const all = files.map(edges)
 const bad: string[] = []
-for (const file of walk(ROOT)) {
-  for (const e of edges(file)) {
-    const a = layerOf(e.from)
-    const b = layerOf(e.to)
-    if (a === b) continue
-    if (RANK.get(b)! < RANK.get(a)!) continue
-    bad.push(`${e.from} -> ${e.to}${e.typeOnly ? ' (type)' : ''}`)
-  }
+for (const e of all.flat()) {
+  const a = layerOf(e.from)
+  const b = layerOf(e.to)
+  if (a === b) continue
+  if (RANK.get(b)! < RANK.get(a)!) continue
+  bad.push(`${e.from} -> ${e.to}${e.typeOnly ? ' (type)' : ''}`)
 }
 
-if (bad.length > 0) {
-  console.error(`layer check: ${bad.length} upward or sideways imports`)
+const graph = new Map<string, string[]>(files.map((f) => [relative(ROOT, f), []]))
+for (const e of all.flat()) if (!e.typeOnly && graph.has(e.to)) graph.get(e.from)!.push(e.to)
+
+function cycles(): string[][] {
+  const index = new Map<string, number>()
+  const low = new Map<string, number>()
+  const stack: string[] = []
+  const onStack = new Set<string>()
+  const found: string[][] = []
+  let next = 0
+  const visit = (v: string): void => {
+    index.set(v, next)
+    low.set(v, next)
+    next++
+    stack.push(v)
+    onStack.add(v)
+    for (const w of graph.get(v) ?? []) {
+      if (!index.has(w)) {
+        visit(w)
+        low.set(v, Math.min(low.get(v)!, low.get(w)!))
+      } else if (onStack.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!))
+    }
+    if (low.get(v) !== index.get(v)) return
+    const group: string[] = []
+    for (;;) {
+      const w = stack.pop()!
+      onStack.delete(w)
+      group.push(w)
+      if (w === v) break
+    }
+    if (group.length > 1) found.push(group.sort())
+  }
+  for (const v of graph.keys()) if (!index.has(v)) visit(v)
+  return found
+}
+
+const loops = cycles()
+const order = LAYERS.map((l) => l.join(' | ')).join('  <  ')
+if (bad.length > 0 || loops.length > 0) {
+  if (bad.length > 0) console.error(`layer check: ${bad.length} upward or sideways imports`)
   for (const line of bad.sort()) console.error(`  ${line}`)
-  console.error(`order, lowest first: ${LAYERS.map((l) => l.join(' | ')).join('  <  ')}`)
+  if (loops.length > 0) console.error(`layer check: ${loops.length} import cycles (value imports)`)
+  for (const group of loops) console.error(`  ${group.join(' <-> ')}`)
+  console.error(`order, lowest first: ${order}`)
   process.exit(1)
 }
-console.log(`layer check: ok (${LAYERS.map((l) => l.join(' | ')).join('  <  ')})`)
+console.log(`layer check: ok, ${files.length} files, no cycles (${order})`)

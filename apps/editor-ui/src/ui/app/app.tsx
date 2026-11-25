@@ -24,7 +24,8 @@ import { Viewport } from '../viewport/viewport.tsx'
 import { DIALOGS } from '../dialogs/registry.tsx'
 import { ColorPickerDialog } from '../dialogs/colorPicker.tsx'
 import { CanvasMenu } from './canvasMenu.tsx'
-import { FloatingPanel, floatingPanels } from './floatingPanel.tsx'
+import { FloatingPanel } from './floatingPanel.tsx'
+import { floatingPanels } from '../../state/panels.ts'
 
 async function boot(): Promise<void> {
   loadMacros()

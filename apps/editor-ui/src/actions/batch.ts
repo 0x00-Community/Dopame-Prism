@@ -1,5 +1,6 @@
 import { releaseAsset, uploadFile } from '../session/assets.ts'
-import { discardDocument, displayFactory } from './documents.ts'
+import { discardDocument } from './documents.ts'
+import { displayFactory } from '../session/displayFactory.ts'
 import { guarded } from './internal.ts'
 import { buildPdf } from './files.ts'
 import { buildSvg } from './svgExport.ts'

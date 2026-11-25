@@ -1,3 +1,4 @@
+import { styleManagementItems } from '../panels/layerMenus.tsx'
 import { exportSvg } from '../../actions/svgExport.ts'
 import { exportColorLookup } from '../../actions/lutExport.ts'
 import { generateImageAssets, generatingFor, toggleGenerateAssets } from '../../actions/imageAssets.ts'
@@ -30,23 +31,6 @@ interface MenuItem {
 export type MenuEntry = MenuItem | 'separator'
 
 export const PANEL_MENUS = 'Panel Menus'
-
-export function styleManagementItems(): MenuEntry[] {
-  const doc = store.doc
-  const styled = !!doc?.selectedTop.some((id) => doc.layers.find((n) => n.id === id)?.style)
-  return [
-    { label: 'Copy Layer Style', run: actions.copyLayerStyle, disabled: !doc?.activeLayer?.style },
-    { label: 'Paste Layer Style', run: actions.pasteLayerStyle, disabled: !doc || !actions.styleClipboardFull() },
-    { label: 'Clear Layer Style', run: actions.clearLayerStyle, disabled: !styled },
-    'separator',
-    { label: 'Global Light…', run: () => store.set({ dialog: 'globalLight' }), disabled: !doc },
-    { label: 'Create Layers', run: actions.createEffectLayers, disabled: !doc?.activeLayer?.style || !!doc.activeLayer.effects_hidden },
-    actions.anyEffectsShown()
-      ? { label: 'Hide All Effects', run: () => actions.setAllEffectsVisible(false) }
-      : { label: 'Show All Effects', run: () => actions.setAllEffectsVisible(true), disabled: !doc?.layers.some((n) => n.effects_hidden) },
-    { label: 'Scale Effects…', run: () => store.set({ dialog: 'scaleEffects' }), disabled: !styled },
-  ]
-}
 
 const SNAP_ITEMS: ReadonlyArray<readonly [keyof SnapTargets, string]> = [
   ['guides', 'Guides'],

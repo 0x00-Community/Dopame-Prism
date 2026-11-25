@@ -2,10 +2,8 @@ import { LAYER_COLORS } from '../../model/types.ts'
 import * as actions from '../../actions/index.ts'
 import { store, useDoc } from '../../state/store.ts'
 import { CONVERTIBLE } from '../../actions/text.ts'
-import { styleManagementItems } from '../app/menus.ts'
-import { Popover } from './popover.tsx'
+import { PopupMenu, type MenuEntry } from '../widgets/popupMenu.tsx'
 
-export type MenuEntry = { label: string; run?: () => void; disabled?: boolean } | 'separator'
 
 export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; y: number; close: () => void; rename: (id: string) => void }) {
   const doc = useDoc()
@@ -100,27 +98,19 @@ export function VectorMaskMenu({ id, x, y, close }: { id: string; x: number; y: 
   return <PopupMenu items={items} x={x} y={y} close={close} />
 }
 
-export function PopupMenu({ items, x, y, close }: { items: readonly MenuEntry[]; x: number; y: number; close: () => void }) {
-  return (
-    <Popover anchor={{ x, y }} onClose={close} className="menu-list context-menu" gap={0}>
-      {items.map((item, i) =>
-        item === 'separator' ? (
-          <div key={i} className="menu-separator" />
-        ) : (
-          <div
-            key={item.label}
-            className={item.disabled ? 'menu-item disabled' : 'menu-item'}
-            onPointerUp={() => {
-              if (item.disabled) return
-              close()
-              item.run?.()
-            }}
-          >
-            <span className="menu-check" />
-            <span className="menu-label">{item.label}</span>
-          </div>
-        ),
-      )}
-    </Popover>
-  )
+export function styleManagementItems(): MenuEntry[] {
+  const doc = store.doc
+  const styled = !!doc?.selectedTop.some((id) => doc.layers.find((n) => n.id === id)?.style)
+  return [
+    { label: 'Copy Layer Style', run: actions.copyLayerStyle, disabled: !doc?.activeLayer?.style },
+    { label: 'Paste Layer Style', run: actions.pasteLayerStyle, disabled: !doc || !actions.styleClipboardFull() },
+    { label: 'Clear Layer Style', run: actions.clearLayerStyle, disabled: !styled },
+    'separator',
+    { label: 'Global Light…', run: () => store.set({ dialog: 'globalLight' }), disabled: !doc },
+    { label: 'Create Layers', run: actions.createEffectLayers, disabled: !doc?.activeLayer?.style || !!doc.activeLayer.effects_hidden },
+    actions.anyEffectsShown()
+      ? { label: 'Hide All Effects', run: () => actions.setAllEffectsVisible(false) }
+      : { label: 'Show All Effects', run: () => actions.setAllEffectsVisible(true), disabled: !doc?.layers.some((n) => n.effects_hidden) },
+    { label: 'Scale Effects…', run: () => store.set({ dialog: 'scaleEffects' }), disabled: !styled },
+  ]
 }

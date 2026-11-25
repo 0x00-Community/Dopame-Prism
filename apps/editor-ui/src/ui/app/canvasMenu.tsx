@@ -1,6 +1,6 @@
 import * as actions from '../../actions/index.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
-import { PopupMenu, type MenuEntry } from '../widgets/layerMenus.tsx'
+import { PopupMenu, type MenuEntry } from '../widgets/popupMenu.tsx'
 
 const SELECT_TOOLS = new Set(['marquee', 'ellipse', 'rowMarquee', 'columnMarquee', 'lasso', 'polygon', 'magneticLasso', 'quickSelection', 'wand'])
 
