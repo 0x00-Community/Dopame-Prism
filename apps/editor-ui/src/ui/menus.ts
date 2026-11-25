@@ -1,3 +1,4 @@
+import { exportSvg } from '../core/actions/svgExport.ts'
 import { exportColorLookup } from '../core/actions/lutExport.ts'
 import { generateImageAssets, generatingFor, toggleGenerateAssets } from '../core/actions/imageAssets.ts'
 import { copyCss, copySvg } from '../core/actions/copyCss.ts'
@@ -150,6 +151,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
             { label: 'Generate Image Assets Once…', run: () => void generateImageAssets() },
           ],
         },
+        { label: 'Export as SVG…', run: () => void exportSvg(), disabled: !hasDoc },
         { label: 'Color Lookup Tables…', run: () => void exportColorLookup(), disabled: !hasDoc },
         { label: 'Export Layers to Files…', run: () => store.set({ dialog: 'exportLayers' }), disabled: !hasDoc },
         'separator',

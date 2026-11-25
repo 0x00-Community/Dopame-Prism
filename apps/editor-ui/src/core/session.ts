@@ -982,9 +982,9 @@ export class DocumentSession {
       readonly dither?: boolean
       readonly scale?: number
     } = {},
-  ): Promise<AssetRef & { export_report?: CompatReport; empty?: boolean }> {
+  ): Promise<AssetRef & { export_report?: CompatReport; empty?: boolean; x?: number; y?: number; width?: number; height?: number }> {
     const payload = { document_id: this.id, format, quality, convert_srgb: format !== 'psd', ...options }
-    const reply = await call<AssetRef & { export_report?: CompatReport; empty?: boolean }>('document.export', payload, { idempotencyKey: newId('export') })
+    const reply = await call<AssetRef & { export_report?: CompatReport; empty?: boolean; x?: number; y?: number; width?: number; height?: number }>('document.export', payload, { idempotencyKey: newId('export') })
     return reply.result
   }
 

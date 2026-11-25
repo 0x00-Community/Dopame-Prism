@@ -157,6 +157,14 @@ function svgText(spec: TextSpec, opacity: number): string {
   return `<text font-family="${xml(f.family)}" font-size="${spec.size}" fill="${hex(spec.color)}"${weight}${italic}${spacing}${fade} xml:space="preserve">${spans}</text>`
 }
 
+export function vectorElement(n: LayerNode): string | null {
+  return n.shape ? svgShape(n.shape, n.opacity) : n.text ? svgText(n.text, n.opacity) || null : svgPath(n)
+}
+
+export function layerId(name: string): string {
+  return slug(name)
+}
+
 export function layersSvg(nodes: readonly LayerNode[], width: number, height: number, view?: { x: number; y: number; w: number; h: number }): string | null {
   const items = nodes.map((n) => ({ n, el: n.shape ? svgShape(n.shape, n.opacity) : n.text ? svgText(n.text, n.opacity) : svgPath(n) })).filter((x) => x.el)
   if (items.length === 0) return null

@@ -319,6 +319,8 @@ Reply Kernel::export_asset(const Json &payload) {
   Json result = asset_json(info);
   result["width"] = w;
   result["height"] = h;
+  result["x"] = ox;
+  result["y"] = oy;
   result["format"] = format;
   result["profile"] = icc.empty() ? Json(nullptr) : Json(profile->name);
   if (!report.is_null()) {
