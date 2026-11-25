@@ -1,3 +1,4 @@
+import { PAGE_APPROVAL, stampApproval } from './approval.ts'
 import { decodeHttpBody, encodeHttpBody, MAX_HTTP_BODY } from './frames.ts'
 import { WorkerSupervisor } from './worker.ts'
 
@@ -25,7 +26,7 @@ async function rpc(request: Request): Promise<Response> {
   }
   const t1 = performance.now()
   try {
-    const reply = await worker.call({ ...json, protocol_version: json.protocol_version ?? '1.0', session_id: session }, bin)
+    const reply = await worker.call({ ...stampApproval(json, PAGE_APPROVAL), protocol_version: json.protocol_version ?? '1.0', session_id: session }, bin)
     const t2 = performance.now()
     const body = encodeHttpBody(reply.json, reply.bin)
     return new Response(body, {

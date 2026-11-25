@@ -145,6 +145,8 @@ A raster node may carry `"mask": {"enabled": true, "default": 255, "generation":
 
 `expected_revision ≠ revision` → `REVISION_CONFLICT`. Operations apply in order and atomically: if any fails, the document is unchanged (SPEC-02 M3). A principal without `document:write` → `PERMISSION_DENIED`. `origin: "agent"` requires `approved: true` (SPEC-08 M3), else `PERMISSION_DENIED`.
 
+**Who stamps `origin` and `policy`.** The page does not send them, and anything it does send is discarded: on `edit.commit` and `edit.validate` the Backend removes `origin` and `policy` from `payload.transaction` and stamps `origin: "human"`, `policy: {principal: "user", scopes: ["document:write"], approved: true}` (`apps/editor-backend/approval.ts`, `stampApproval(request, PAGE_APPROVAL)`, unit test `approval.test.ts`). So a caller of `/rpc` cannot claim to be an approved agent. The worker still checks both fields as above, so a frame that bypasses the Backend without them is `PERMISSION_DENIED`. A later agent channel (§11) is a separate Backend entry that calls the same function with its own `Approval` (`origin: "agent"`, `approved` from the host's approval token); it never shares `/rpc`. Other methods (`edit.undo`, `edit.redo`, `edit.preview.*`) carry no transaction and are not stamped; an amended or preview commit is stamped like any other.
+
 **Receipt** (SPEC-02 M5):
 
 ```json

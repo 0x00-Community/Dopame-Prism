@@ -33,7 +33,6 @@ export type { Thumb } from './sessionUtil.ts'
 
 export interface CommitOptions {
   readonly bin?: Uint8Array
-  readonly origin?: 'human' | 'agent'
   readonly onApply?: () => void
   readonly localLayer?: string
   readonly verify?: boolean
@@ -595,7 +594,6 @@ export class DocumentSession {
         revision: this.snapshot.revision,
         label,
         operations,
-        ...(options.origin ? { origin: options.origin } : {}),
         ...(amend ? { amend } : {}),
         ...(options.preview ? { preview: true } : {}),
         ...(this.colorChannel ? { channel: this.colorChannel } : {}),
