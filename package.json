@@ -7,7 +7,8 @@
     "dev": "../build/acdev-main dev --verbose",
     "typecheck": "tsc --noEmit -p .",
     "build:native": "tools/build-native.sh",
-    "check:layers": "bun tools/check-layers.ts"
+    "check:layers": "bun tools/check-layers.ts",
+    "check:tokens": "bun tools/check-tokens.ts"
   },
   "dependencies": {
     "lucide-static": "1.72.0",

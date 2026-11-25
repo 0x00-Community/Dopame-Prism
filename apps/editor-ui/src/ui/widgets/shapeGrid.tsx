@@ -7,7 +7,7 @@ export function ShapeIcon({ shape, size }: { shape: CustomShape; size: number })
   return (
     <svg width={size} height={size} viewBox={`${-(size - w) / 2} ${-(size - h) / 2} ${size} ${size}`} className="shape-icon">
       <g transform={`scale(${w} ${h})`}>
-        <SubpathShapes subpaths={shape.subpaths} fill="currentColor" hole="var(--panel, #323232)" />
+        <SubpathShapes subpaths={shape.subpaths} fill="currentColor" hole="var(--panel)" />
       </g>
     </svg>
   )

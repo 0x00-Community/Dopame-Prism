@@ -200,3 +200,39 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 ## 9. 协议说明
 
 页面依赖的协议约定（读取的 `step` / `channel`、快速蒙版通道 `"Q"`、回执的 channel 字段、`layer.transform` 的 6 / 9 个数、拖动中用 `amend` 重发、剪贴组与调整图层的合成规则、锁定的继承等）已移入 [protocol.md](protocol.md) §10。
+
+## 10. 界面样式：设计令牌（`styles/app.css` `:root`）
+
+**规则：控件只用令牌，不写原始颜色或像素常量。** 颜色、间距、控件高度和圆角都来自 `:root`；`tools/check-tokens.ts`（`bun run check:tokens`）拒绝 `:root` 之外的十六进制、`rgb()` / `hsl()` 和 `white` / `black`，并检查文字令牌对各背景的 WCAG 对比度（`--text` / `--text-strong` / `--icon` ≥ 4.0，`--text-soft` / `--text-dim` ≥ 2.5，`--text-faint` ≥ 2.0，`--text-on-accent` 对 `--accent` ≥ 4.0）。画布叠加层（`ui/overlays/`）和画在 `<canvas>` 上的图（直方图、曲线、导航器）的颜色仍是 TSX 里的具名常量。
+
+| 令牌 | 值 | 用途 |
+|---|---|---|
+| `--chrome` | `#2b2b2b` | 应用底色 |
+| `--well` | `#1f1f1f` | 下沉区域：菜单栏、直方图 / 预览底、液化画布区 |
+| `--canvas` | `#282828` | 画布周围 |
+| `--tab-strip` | `#2a2a2a` | 文档标签条、面板标签条、浮动面板标题 |
+| `--panel` | `#323232` | 面板、选项栏、工具栏、状态栏 |
+| `--surface` / `--surface-border` | `#2f2f2f` / `#4a4a4a` | 对话框、菜单、弹出层及其边框 |
+| `--border` | `#1d1d1d` | 区域之间的暗分隔、色块与缩览图的暗边 |
+| `--separator` | `#444444` | 浅分隔线（菜单分隔、对话框标题 / 按钮区、面板内分组） |
+| `--row-divider` | `#262626` | 列表行之间（图层、通道、动作、快捷键） |
+| `--field` / `--field-border` | `#222222` / `#4a4a4a` | 输入框、下拉框、内嵌列表及其边框 |
+| `--control` / `--control-border` | `#3d3d3d` / `#555555` | 按钮底与边框；色块、缩览图的外框 |
+| `--edge` / `--edge-strong` | `#6a6a6a` / `#8a8a8a` | 复选框、单选、色块等指示器的边框（弱 / 强） |
+| `--row-hover` | `#3a3a3a` | 列表行、菜单标题悬停 |
+| `--hover` | `#454545` | 按钮、图标按钮悬停 |
+| `--pressed` | `#555555` | 按下 / 开启的工具和图标按钮 |
+| `--row-selected` | `#4b4b4b` | 选中的列表行（图层、通道、样式页） |
+| `--text-strong` / `--text` / `--icon` | `#f0f0f0` / `#d6d6d6` / `#c8c8c8` | 标题与值 / 正文 / 图标 |
+| `--text-soft` / `--text-dim` / `--text-faint` | `#b8b8b8` / `#9b9b9b` / `#707070` | 说明文字 / 次要文字与单位 / 禁用 |
+| `--text-on-accent` | `#ffffff` | 强调色上的文字与标记 |
+| `--accent` / `--accent-fill` / `--accent-soft` / `--accent-text` | `#2d7be5` / `#5b8fd6` / `#24456e` / `#8ab4ff` | 主按钮与选中 / 滑轨填充 / 弱选中底 / 深色底上的强调文字 |
+| `--danger` / `--warning` | `#e5383b` / `#e0a030` | 错误、录制、禁用蒙版的叉 / 警告 |
+| `--paper` / `--paper-shade` / `--ink-mid` / `--ink-soft` / `--ink` | `#fff` / `#ccc` / `#888` / `#555` / `#000` | 代表图像内容的纯色：预览纸面、棋盘格、色阶三角、图像上的标记 |
+| `--shadow` / `--shadow-strong` | 黑 50% / 60% | 弹出层、对话框阴影，滚动边缘的阴影 |
+| `--tint-hover` / `--tint` / `--tint-strong` | 白 6% / 10% / 20% | 叠在任意底色上的悬停 / 选中提亮 |
+| `--s1`…`--s7` | 2 / 4 / 6 / 8 / 12 / 16 / 24 px | 间距（`gap`、`padding`、`margin`）；面板内边距 `--s4`，对话框内边距 `--s6` |
+| `--control-h` / `--row-h` | 22 / 24 px | 控件高度 / 文字列表行高度 |
+| `--r-sm` / `--r` / `--r-lg` | 2 / 4 / 8 px | 圆角：小标记 / 控件、菜单、弹出层 / 卡片 |
+
+例外：1 px 的细线和间隙、`50%` 圆形、图标与色块的固有尺寸、按其他控件宽度算出的对齐缩进（如 `126px`）和居中用的负外边距是几何量，不算间距。新增颜色先找语义相同的令牌；确实没有时在 `:root` 加一个有语义名的令牌并补进上表，不要加只表示某个灰度的名字。
