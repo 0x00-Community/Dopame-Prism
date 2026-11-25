@@ -151,7 +151,8 @@ export { gradientFill, patternFill, newPresetFillLayer, placeCustomShape } from 
 export { newFillLayer, updateFillLayer, createShape, updateShape, createCustomShape, defineCustomShape, deleteCustomShape, currentCustomShape } from './shapes.ts'
 export { swapColors, resetColors } from './color.ts'
 export { backgroundErase, magicErase, floodFill, applyGradient } from './paint.ts'
-export { previewAdjust, applyAdjust, autoAdjust, layerHistogram } from './adjust.ts'
+export { previewAdjust, applyAdjust, autoAdjust, layerHistogram, compositeHistogram, armAdjustPick, adjustPickAt } from './adjust.ts'
+export type { AdjustPick, ChannelBins } from './adjust.ts'
 export {
   previewFilter,
   applyFilter,

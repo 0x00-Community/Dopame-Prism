@@ -10,6 +10,11 @@ export function sampleColorRange(ctx: GestureContext): null {
   return null
 }
 
+export function adjustPick(ctx: GestureContext): null {
+  actions.adjustPickAt(ctx.start.x, ctx.start.y)
+  return null
+}
+
 export function colorSampler(ctx: GestureContext): null {
   const { e, d, start } = ctx
   const x = Math.floor(start.x)

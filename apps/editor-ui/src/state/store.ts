@@ -348,6 +348,7 @@ export interface AppState {
   readonly penSubpath: number | null
   readonly modifyKind: 'expand' | 'contract' | 'border' | 'smooth'
   readonly colorSamples: ReadonlyArray<readonly [number, number, number]>
+  readonly adjustPick: 'black' | 'gray' | 'white' | null
   readonly penDrag: { readonly x: number; readonly y: number; readonly hx: number; readonly hy: number } | null
   readonly pathPreview: readonly Subpath[] | null
   readonly pathAnchor: { readonly subpath: number; readonly index: number } | null
@@ -683,6 +684,7 @@ class Store {
     penSubpath: null,
     modifyKind: 'expand',
     colorSamples: [],
+    adjustPick: null,
     penDrag: null,
     pathPreview: null,
     pathAnchor: null,

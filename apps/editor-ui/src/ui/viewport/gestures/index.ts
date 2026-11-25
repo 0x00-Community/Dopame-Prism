@@ -10,7 +10,7 @@ import { fieldBlurGesture, irisGesture, pan, puppetGesture, rotateViewGesture, t
 import { isBrushTool, paintGuard, stroke } from './paint.ts'
 import { editAnchor, pathSelect, pen } from './paths.ts'
 import { backgroundEraser, quickSelection, wand } from './region.ts'
-import { colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
+import { adjustPick, colorSampler, eyedropper, ruler, sampleColorRange } from './sample.ts'
 import { freeformPen, magneticLasso, marquee, patchTool, polygon, singleLine } from './select.ts'
 import { drawCustomShape, drawShape } from './shapes.ts'
 import { typeTool } from './text.ts'
@@ -27,6 +27,7 @@ export function begin(input: GestureInput): Gesture | null {
   const active = input.spaceDown.current ? 'hand' : eraserEnd ? 'eraser' : tool
   const start = toDoc(d, canvas, e)
   const ctx: GestureContext = { ...input, active, start }
+  if (store.state.adjustPick) return adjustPick(ctx)
   if (store.state.dialog === 'colorRange' || store.state.dialog === 'replaceColor') return sampleColorRange(ctx)
   if (active === 'hand' || e.button === 1) return pan(ctx)
   if (active === 'rotateView') return rotateViewGesture(ctx)

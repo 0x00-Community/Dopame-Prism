@@ -19,14 +19,14 @@ const SHAPE_ICONS = { ellipse: 'ellipseShape', rounded_rect: 'roundRectShape', r
 function AdjustmentProperties({ layer }: { layer: LayerNode }) {
   const committed = adjustmentOf(layer)!
   const [adj, setAdj] = useState<Adjustment>(committed)
-  const [bins, setBins] = useState<Uint32Array | null>(null)
+  const [bins, setBins] = useState<actions.ChannelBins | null>(null)
   const doc = useDoc()
   const committedKey = JSON.stringify(committed)
   useEffect(() => setAdj(committed), [committedKey])
   useEffect(() => {
     if (!doc) return
     let live = true
-    void doc.histogram().then((h) => live && setBins(Uint32Array.from(h.l)))
+    void actions.compositeHistogram().then((h) => live && setBins(h))
     return () => {
       live = false
     }

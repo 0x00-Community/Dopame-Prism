@@ -5452,3 +5452,138 @@ input:disabled {
 .notice-toast.refusal {
   box-shadow: inset 3px 0 0 var(--warning), 0 4px 16px var(--shadow);
 }
+
+/* Curves / Levels black, gray and white point eyedroppers. */
+.picker-tools {
+  display: flex;
+  gap: var(--s2);
+}
+
+.picker {
+  position: relative;
+  width: 28px;
+  height: var(--control-h);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.picker.on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.picker-ink {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--edge-strong);
+}
+
+.picker-ink.black {
+  background: var(--ink);
+}
+
+.picker-ink.gray {
+  background: var(--ink-mid);
+}
+
+.picker-ink.white {
+  background: var(--paper);
+}
+
+/* Hue/Saturation spectrum bars with the colour-range sliders between them. */
+.hue-bars {
+  display: flex;
+  flex-direction: column;
+  width: 256px;
+}
+
+.adjust-props .hue-bars {
+  width: 100%;
+  max-width: 256px;
+}
+
+.adjust-props .rows:has(> .field) {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.hue-bars-degrees {
+  align-self: center;
+  margin-bottom: var(--s1);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.hue-bar {
+  width: 100%;
+  height: 12px;
+  border: 1px solid var(--field-border);
+  image-rendering: pixelated;
+}
+
+.hue-range-track {
+  position: relative;
+  overflow: hidden;
+  height: 12px;
+  margin: var(--s1) 0;
+}
+
+.hue-range-band,
+.hue-range-fade {
+  position: absolute;
+  top: 3px;
+  height: 6px;
+  cursor: ew-resize;
+}
+
+.hue-range-band {
+  background: var(--ink-soft);
+}
+
+.hue-range-fade {
+  background: var(--edge);
+}
+
+.hue-range-handle {
+  position: absolute;
+  top: 0;
+  width: 6px;
+  height: 12px;
+  margin-left: -3px;
+  cursor: ew-resize;
+}
+
+.hue-range-handle.inner {
+  background: var(--paper-shade);
+  border: 1px solid var(--ink-soft);
+}
+
+.hue-range-handle.outer {
+  width: 0;
+  height: 0;
+  margin-left: -5px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 10px solid var(--paper-shade);
+}
+
+.tone-channel {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+
+/* Curves and Levels have no labelled rows: no empty label column in front of the graph. */
+.dialog-body.adjust:not(:has(> .field)),
+.adjust-props .rows:not(:has(> .field)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dialog-body.adjust:not(:has(> .field)) > *,
+.adjust-props .rows:not(:has(> .field)) > * {
+  grid-column: 1;
+}

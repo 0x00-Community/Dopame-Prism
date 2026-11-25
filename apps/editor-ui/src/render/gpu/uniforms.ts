@@ -1,3 +1,4 @@
+import { hueRangesActive } from '../../model/adjustments.ts'
 import type { Adjustment, StrokeStyle } from '../../model/types.ts'
 import { ADJUST_CODES } from './layout.ts'
 
@@ -23,10 +24,7 @@ export function strokeColor(stroke: StrokeStyle): number[] {
 export function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: number[]; b: number[] } {
   const p = adj.params
   if (adj.kind === 'threshold') return { code: ADJUST_CODES.threshold, a: [p.level ?? 128, 0, 0, 0], b: [0, 0, 0, 0] }
-  if (adj.kind === 'levels') {
-    const a = [(p.in_black ?? 0) / 255, (p.in_white ?? 255) / 255, p.gamma ?? 1, (p.out_black ?? 0) / 255]
-    return { code: ADJUST_CODES.levels, a, b: [(p.out_white ?? 255) / 255, 0, 0, 0] }
-  }
+  if (adj.kind === 'levels') return { code: ADJUST_CODES.levels, a: [0, 0, 0, 0], b: [lutBase, 0, 0, 0] }
   if (adj.kind === 'brightness_contrast') {
     const contrast = p.contrast ?? 0
     const k = contrast >= 0 ? 1 / (1 - contrast / 101) : 1 + contrast / 100
@@ -34,14 +32,17 @@ export function adjustUniform(adj: Adjustment, lutBase = 0): { code: number; a: 
   }
   if (adj.kind === 'posterize') return { code: ADJUST_CODES.posterize, a: [p.levels ?? 4, 0, 0, 0], b: [0, 0, 0, 0] }
   if (adj.kind === 'hue_saturation') {
-    return { code: ADJUST_CODES.hue_saturation, a: [p.hue ?? 0, (p.saturation ?? 0) / 100, (p.lightness ?? 0) / 100, 0], b: [0, 0, 0, 0] }
+    const colorize = (p.colorize ?? 0) !== 0
+    const hue = colorize ? (((p.hue ?? 0) % 360) + 360) % 360 : (p.hue ?? 0)
+    const sat = (p.saturation ?? (colorize ? 25 : 0)) / 100
+    return { code: ADJUST_CODES.hue_saturation, a: [hue, sat, (p.lightness ?? 0) / 100, colorize ? 1 : 0], b: [lutBase, hueRangesActive(p) ? 1 : 0, 0, 0] }
   }
   if (adj.kind === 'exposure') return { code: ADJUST_CODES.exposure, a: [p.exposure ?? 0, p.offset ?? 0, p.gamma ?? 1, 0], b: [0, 0, 0, 0] }
   if (adj.kind === 'vibrance') return { code: ADJUST_CODES.vibrance, a: [(p.vibrance ?? 0) / 100, (p.saturation ?? 0) / 100, 0, 0], b: [0, 0, 0, 0] }
   if (adj.kind === 'color_balance') return { code: ADJUST_CODES.color_balance, a: [p.preserve ?? 1, 0, 0, 0], b: [lutBase, 0, 0, 0] }
   if (adj.kind === 'black_white') {
     const w = (k: string, d: number) => (p[k] ?? d) / 100
-    return { code: ADJUST_CODES.black_white, a: [w('reds', 40), w('yellows', 60), w('greens', 40), w('cyans', 60)], b: [w('blues', 20), w('magentas', 80), 0, 0] }
+    return { code: ADJUST_CODES.black_white, a: [w('reds', 40), w('yellows', 60), w('greens', 40), w('cyans', 60)], b: [w('blues', 20), w('magentas', 80), p.tint ?? 0, lutBase] }
   }
   if (adj.kind === 'gradient_map') {
     const c = (k: string, d: number) => (p[k] ?? d) / 255

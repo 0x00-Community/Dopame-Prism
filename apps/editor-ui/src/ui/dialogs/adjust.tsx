@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import * as actions from '../../actions/index.ts'
-import { store } from '../../state/store.ts'
+import { store, useApp } from '../../state/store.ts'
 import { defaultAdjustment } from '../../model/adjustments.ts'
 import type { Adjustment, AdjustKind } from '../../model/types.ts'
 import { AdjustControls } from '../widgets/adjustControls.tsx'
 import { useDialogValues } from '../hooks/sticky.ts'
 import { DialogFrame, close } from './frame.tsx'
 
-function useHistogram(): Uint32Array | null {
-  const [bins, setBins] = useState<Uint32Array | null>(null)
+function useHistogram(): actions.ChannelBins | null {
+  const [bins, setBins] = useState<actions.ChannelBins | null>(null)
   useEffect(() => {
     void actions.layerHistogram().then(setBins)
   }, [])
@@ -27,13 +27,14 @@ function AdjustDialog({ kind, title }: { kind: AdjustKind; title: string }) {
   const s = useDialogValues()
   const [adj, setAdj] = s<Adjustment>(() => initialAdjustment(kind))
   const [preview, setPreview] = useState(true)
+  const picking = useApp((st) => st.adjustPick) !== null
   useAdjustPreview(adj, preview)
   const ok = () => {
     close()
     actions.applyAdjust(adj)
   }
   return (
-    <DialogFrame title={title} body="dialog-body column adjust" buttons={{ ok, preview: { checked: preview, onChange: setPreview } }}>
+    <DialogFrame title={title} body="dialog-body column adjust" passthrough={picking} buttons={{ ok, preview: { checked: preview, onChange: setPreview } }}>
       <AdjustControls adj={adj} onChange={setAdj} bins={bins} />
     </DialogFrame>
   )

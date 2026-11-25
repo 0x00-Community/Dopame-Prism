@@ -489,11 +489,19 @@ export interface WireColorStop {
   readonly color: Rgb3
 }
 
+export type ToneChannel = 'red' | 'green' | 'blue'
+
+export interface ChannelCurve {
+  readonly lut: readonly number[]
+  readonly points?: ReadonlyArray<readonly [number, number]>
+}
+
 export interface Adjustment {
   readonly kind: AdjustKind
   readonly params: Readonly<Record<string, number>>
   readonly lut?: readonly number[]
   readonly points?: ReadonlyArray<readonly [number, number]>
+  readonly curves?: Readonly<Partial<Record<ToneChannel, ChannelCurve>>>
   readonly stops?: readonly WireColorStop[]
 }
 

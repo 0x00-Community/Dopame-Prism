@@ -286,6 +286,64 @@ fn hueSat(c: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
   return rgb * (1.0 + p.z);
 }
 
+fn lightenRgb(c: vec3<f32>, l: f32) -> vec3<f32> {
+  if (l >= 0.0) { return c * (1.0 - l) + vec3<f32>(l); }
+  return c * (1.0 + l);
+}
+
+fn rangeWeight(r: u32, h: f32) -> f32 {
+  var t = h - lut[r];
+  if (t < 0.0) { t = t + 360.0; }
+  let lo = lut[r + 1u];
+  let mid = lut[r + 2u];
+  let hi = lut[r + 3u];
+  if (t <= lo) { return select(t / lo, 1.0, lo <= 0.0); }
+  if (t <= mid) { return 1.0; }
+  if (t <= hi) { return select((hi - t) / (hi - mid), 1.0, hi <= mid); }
+  return 0.0;
+}
+
+fn hueSatRanges(c: vec3<f32>, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
+  if (a.w != 0.0) {
+    let l = hslOf(c).z;
+    var ll = l * (1.0 + a.z);
+    if (a.z >= 0.0) { ll = l * (1.0 - a.z) + a.z; }
+    return rgbOf(a.x, min(abs(a.y), 1.0), ll);
+  }
+  if (b.y == 0.0) { return hueSat(c, a.xyz); }
+  let hsl = hslOf(c);
+  var dh = 0.0;
+  var ds = 0.0;
+  var dl = 0.0;
+  for (var i = 0u; i < 6u; i++) {
+    let r = u32(b.x) + i * 7u;
+    let w = rangeWeight(r, hsl.x);
+    dh = dh + w * lut[r + 4u];
+    ds = ds + w * lut[r + 5u];
+    dl = dl + w * lut[r + 6u];
+  }
+  var h = hsl.x + a.x + dh;
+  h = h - 360.0 * floor(h / 360.0);
+  let s = clamp(hsl.y * (1.0 + clamp(a.y + ds, -1.0, 1.0)), 0.0, 1.0);
+  var rgb = lightenRgb(rgbOf(h, s, hsl.z), a.z);
+  let m = min(abs(dl), 1.0);
+  if (m > 0.0) {
+    let t = select(min(rgb.r, min(rgb.g, rgb.b)), max(rgb.r, max(rgb.g, rgb.b)), dl > 0.0);
+    rgb = rgb + (vec3<f32>(t) - rgb) * m;
+  }
+  return rgb;
+}
+
+fn bwTint(g: f32, t: vec3<f32>) -> vec3<f32> {
+  var c = t + vec3<f32>(g - (0.3 * t.r + 0.59 * t.g + 0.11 * t.b));
+  let l = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
+  let n = min(c.r, min(c.g, c.b));
+  let x = max(c.r, max(c.g, c.b));
+  if (n < 0.0 && l - n > 0.0) { c = vec3<f32>(l) + (c - vec3<f32>(l)) * l / (l - n); }
+  if (x > 1.0 && x - l > 0.0) { c = vec3<f32>(l) + (c - vec3<f32>(l)) * (1.0 - l) / (x - l); }
+  return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
   switch kind {
     case ADJ_INVERT: { return vec3<f32>(1.0) - c; }
@@ -299,12 +357,11 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       return vec3<f32>(select(0.0, 1.0, y >= 1000u * u32(a.x)));
     }
     case ADJ_LEVELS: {
-      let t = clamp((c - vec3<f32>(a.x)) / (a.y - a.x), vec3<f32>(0.0), vec3<f32>(1.0));
-      let g = 1.0 / a.z;
-      let p = select(pow(t, vec3<f32>(g)), vec3<f32>(0.0), t <= vec3<f32>(0.0));
-      return vec3<f32>(a.w) + (b.x - a.w) * p;
+      let base = u32(b.x);
+      let q = vec3<u32>(round(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0)) + vec3<u32>(base, base + 256u, base + 512u);
+      return vec3<f32>(lut[q.r], lut[q.g], lut[q.b]);
     }
-    case ADJ_HUE_SATURATION: { return hueSat(c, a.xyz); }
+    case ADJ_HUE_SATURATION: { return hueSatRanges(c, a, b); }
     case ADJ_REPLACE_COLOR: {
       let d = length(round(c * 255.0) - a.xyz);
       var w = select(0.0, 1.0, d == 0.0);
@@ -312,7 +369,8 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       return c + (hueSat(c, b.xyz) - c) * w;
     }
     case ADJ_CURVES: {
-      let q = vec3<u32>(round(c * 255.0)) + vec3<u32>(u32(b.x));
+      let base = u32(b.x);
+      let q = vec3<u32>(round(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0)) + vec3<u32>(base, base + 256u, base + 512u);
       return vec3<f32>(lut[q.r], lut[q.g], lut[q.b]) / 255.0;
     }
     case ADJ_BRIGHTNESS_CONTRAST: { return clamp((c - vec3<f32>(0.5)) * a.y + vec3<f32>(0.5) + vec3<f32>(a.x), vec3<f32>(0.0), vec3<f32>(1.0)); }
@@ -358,6 +416,10 @@ fn adjustRgb(c: vec3<f32>, kind: u32, a: vec4<f32>, b: vec4<f32>) -> vec3<f32> {
       var sec = 5u;
       if (top + second == 1u) { sec = 1u; } else if (top + second == 3u) { sec = 3u; }
       let grey = clamp(mn + (mid - mn) * w[sec] + (mx - mid) * w[primary[top]], 0.0, 1.0);
+      if (b.z != 0.0) {
+        let at = u32(b.w);
+        return bwTint(grey, vec3<f32>(lut[at], lut[at + 1u], lut[at + 2u]));
+      }
       return vec3<f32>(grey);
     }
     case ADJ_PHOTO_FILTER: {

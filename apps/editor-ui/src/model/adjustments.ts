@@ -1,5 +1,5 @@
 import { GRADIENT_TABLE, sampleGradient } from './gradient.ts'
-import type { Adjustment, AdjustKind, LayerNode, WireColorStop } from './types.ts'
+import type { Adjustment, AdjustKind, ChannelCurve, LayerNode, ToneChannel, WireColorStop } from './types.ts'
 
 export const ADJUST_LABELS: Record<AdjustKind, string> = {
   invert: 'Invert',
@@ -119,8 +119,138 @@ export function colorBalanceTable(params: Readonly<Record<string, number>>): num
   return out
 }
 
+export const TONE_CHANNELS: readonly ToneChannel[] = ['red', 'green', 'blue']
+
+export const HUE_RANGES = ['reds', 'yellows', 'greens', 'cyans', 'blues', 'magentas'] as const
+export type HueRangeName = (typeof HUE_RANGES)[number]
+export const RANGE_ENDS = ['from', 'start', 'end', 'to'] as const
+export const HUE_RANGE_DEFAULTS: Readonly<Record<HueRangeName, readonly [number, number, number, number]>> = {
+  reds: [315, 345, 15, 45],
+  yellows: [15, 45, 75, 105],
+  greens: [75, 105, 135, 165],
+  cyans: [135, 165, 195, 225],
+  blues: [195, 225, 255, 285],
+  magentas: [255, 285, 315, 345],
+}
+export function autoClip(h: ArrayLike<number>, clip = 0.001): [number, number] {
+  let total = 0
+  for (let i = 0; i < 256; i++) total += h[i] ?? 0
+  if (total === 0) return [0, 255]
+  const cut = total * clip
+  let lo = 0
+  let acc = 0
+  for (; lo < 255; lo++) {
+    acc += h[lo] ?? 0
+    if (acc > cut) break
+  }
+  let hi = 255
+  acc = 0
+  for (; hi > 0; hi--) {
+    acc += h[hi] ?? 0
+    if (acc > cut) break
+  }
+  return [lo, Math.max(hi, lo)]
+}
+
+export const TINT_DEFAULT: readonly [number, number, number] = [225, 211, 179]
+
+const wrap360 = (v: number) => ((Math.round(v) % 360) + 360) % 360
+
+export function rangeBounds(params: Readonly<Record<string, number>>, range: HueRangeName): [number, number, number, number] {
+  const d = HUE_RANGE_DEFAULTS[range]
+  return [0, 1, 2, 3].map((i) => params[`${range}_${RANGE_ENDS[i]}`] ?? d[i]!) as [number, number, number, number]
+}
+
+function rangeConsts(b: readonly number[]): [number, number, number, number] {
+  const a = wrap360(b[0]!)
+  const lo = wrap360(b[1]! - a)
+  const mid = Math.max(wrap360(b[2]! - a), lo)
+  return [a, lo, mid, Math.max(wrap360(b[3]! - a), mid)]
+}
+
+export function hueRangeWeight(bounds: readonly number[], hue: number): number {
+  const [a, lo, mid, hi] = rangeConsts(bounds)
+  let t = hue - a
+  if (t < 0) t += 360
+  if (t <= lo) return lo <= 0 ? 1 : t / lo
+  if (t <= mid) return 1
+  if (t <= hi) return hi <= mid ? 1 : (hi - t) / (hi - mid)
+  return 0
+}
+
+export function hueRangesActive(params: Readonly<Record<string, number>>): boolean {
+  if ((params.colorize ?? 0) !== 0) return false
+  return HUE_RANGES.some((r) => (params[`${r}_hue`] ?? 0) !== 0 || (params[`${r}_saturation`] ?? 0) !== 0 || (params[`${r}_lightness`] ?? 0) !== 0)
+}
+
+function hueRangeTable(params: Readonly<Record<string, number>>): number[] {
+  return HUE_RANGES.flatMap((r) => [...rangeConsts(rangeBounds(params, r)), params[`${r}_hue`] ?? 0, (params[`${r}_saturation`] ?? 0) / 100, (params[`${r}_lightness`] ?? 0) / 100])
+}
+
+export interface LevelsRecord {
+  readonly in_black: number
+  readonly in_white: number
+  readonly gamma: number
+  readonly out_black: number
+  readonly out_white: number
+}
+
+export const LEVELS_IDENTITY: LevelsRecord = { in_black: 0, in_white: 255, gamma: 1, out_black: 0, out_white: 255 }
+const LEVELS_KEYS = ['in_black', 'in_white', 'gamma', 'out_black', 'out_white'] as const
+
+export function levelsRecord(params: Readonly<Record<string, number>>, channel: ToneChannel | null): LevelsRecord {
+  const key = (k: string) => (channel ? `${channel}_${k}` : k)
+  return Object.fromEntries(LEVELS_KEYS.map((k) => [k, params[key(k)] ?? LEVELS_IDENTITY[k]])) as unknown as LevelsRecord
+}
+
+export function levelsParams(params: Readonly<Record<string, number>>, channel: ToneChannel | null, rec: LevelsRecord): Record<string, number> {
+  const key = (k: string) => (channel ? `${channel}_${k}` : k)
+  const next: Record<string, number> = { ...params }
+  const identity = LEVELS_KEYS.every((k) => rec[k] === LEVELS_IDENTITY[k])
+  for (const k of LEVELS_KEYS) {
+    if (channel && identity) delete next[key(k)]
+    else next[key(k)] = rec[k]
+  }
+  return next
+}
+
+function levelsValue(r: LevelsRecord, c: number): number {
+  const ib = r.in_black / 255
+  const iw = r.in_white / 255
+  let t = Math.min(1, Math.max(0, (c - ib) / (iw - ib)))
+  t = t > 0 ? Math.pow(t, 1 / r.gamma) : 0
+  return r.out_black / 255 + (r.out_white / 255 - r.out_black / 255) * t
+}
+
+export function levelsTable(params: Readonly<Record<string, number>>): number[] {
+  const master = levelsRecord(params, null)
+  const out: number[] = []
+  for (const ch of TONE_CHANNELS) {
+    const rec = levelsRecord(params, ch)
+    const identity = LEVELS_KEYS.every((k) => rec[k] === LEVELS_IDENTITY[k])
+    for (let v = 0; v < 256; v++) out.push(levelsValue(master, identity ? v / 255 : levelsValue(rec, v / 255)))
+  }
+  return out
+}
+
+export function curvesTable(adj: Adjustment): number[] {
+  const master = adj.lut ?? IDENTITY_LUT
+  const out: number[] = []
+  for (const ch of TONE_CHANNELS) {
+    const own = adj.curves?.[ch]?.lut
+    for (let v = 0; v < 256; v++) out.push(master[own ? own[v]! : v]!)
+  }
+  return out
+}
+
 export function adjustTable(adj: Adjustment): readonly number[] | null {
-  if (adj.kind === 'curves') return adj.lut ?? null
+  if (adj.kind === 'curves') return curvesTable(adj)
+  if (adj.kind === 'levels') return levelsTable(adj.params)
+  if (adj.kind === 'hue_saturation') return hueRangesActive(adj.params) ? hueRangeTable(adj.params) : null
+  if (adj.kind === 'black_white') {
+    if ((adj.params.tint ?? 0) === 0) return null
+    return [(adj.params.tint_r ?? TINT_DEFAULT[0]) / 255, (adj.params.tint_g ?? TINT_DEFAULT[1]) / 255, (adj.params.tint_b ?? TINT_DEFAULT[2]) / 255]
+  }
   if (adj.kind === 'color_balance') return colorBalanceTable(adj.params)
   if (adj.kind === 'channel_mixer') return MIXER_KEYS.map((k, i) => (adj.params[k] ?? (i % 5 === 0 ? 100 : 0)) / 100)
   if (adj.kind === 'selective_color') return SELECTIVE_KEYS.map((k) => (adj.params[k] ?? 0) / 100)
@@ -144,6 +274,12 @@ export function adjustArgs(adj: Adjustment): { readonly kind: AdjustKind; readon
     ...adj.params,
     ...(adj.lut ? { lut: adj.lut } : {}),
     ...(adj.points ? { points: adj.points } : {}),
+    ...Object.fromEntries(
+      TONE_CHANNELS.flatMap((ch) => {
+        const c = adj.curves?.[ch]
+        return c ? [[`lut_${ch}`, c.lut], ...(c.points ? [[`points_${ch}`, c.points]] : [])] : []
+      }),
+    ),
     ...(adj.stops ? { stops: adj.stops } : {}),
   }
 }
@@ -155,5 +291,19 @@ export function adjustmentOf(node: LayerNode): Adjustment | null {
   for (const [key, value] of Object.entries(wire)) if (typeof value === 'number') params[key] = value
   const points = Array.isArray(wire.points) ? (wire.points as Array<[number, number]>) : undefined
   const stops = Array.isArray(wire.stops) ? (wire.stops as WireColorStop[]) : undefined
-  return { kind: wire.kind, params, ...(wire.lut ? { lut: wire.lut } : {}), ...(points ? { points } : {}), ...(stops ? { stops } : {}) }
+  const curves: Partial<Record<ToneChannel, ChannelCurve>> = {}
+  for (const ch of TONE_CHANNELS) {
+    const lut = wire[`lut_${ch}`]
+    const pts = wire[`points_${ch}`]
+    if (Array.isArray(lut)) curves[ch] = { lut: lut as number[], ...(Array.isArray(pts) ? { points: pts as Array<[number, number]> } : {}) }
+  }
+  const hasCurves = Object.keys(curves).length > 0
+  return {
+    kind: wire.kind,
+    params,
+    ...(wire.lut ? { lut: wire.lut } : {}),
+    ...(points ? { points } : {}),
+    ...(hasCurves ? { curves } : {}),
+    ...(stops ? { stops } : {}),
+  }
 }

@@ -65,6 +65,10 @@
 
 | 调整 | Photoshop | 本实现 |
 |---|---|---|
+| Curves | Channel 下拉（RGB / 红 / 绿 / 蓝，每通道一条曲线，复合曲线在通道曲线之后）；RGB 下叠画各通道曲线；Auto；黑 / 灰 / 白场吸管在画布上取样；网格里显示该通道直方图 | 同 Photoshop（`CurvesControls`）。Auto = 每通道 0.1 % 剪切的黑白点（与 `adjust.auto` tone 同一算法，`autoClip`），写成通道曲线的端点；黑 / 白场把每个通道曲线的端点移到取样值，灰场在每个通道上加一点（取样值 → 取样色的亮度）。吸管开着时对话框不挡画布，点画布取合成色（`armAdjustPick` / `adjustPickAt`）。没有铅笔画曲线、Show Clipping、Options。GPU 用三张合成后的 256 项表（`curvesTable`），与 Worker 同一顺序 |
+| Levels | Channel 下拉，每通道输入黑 / 灰 / 白与输出黑 / 白；该通道直方图；Auto；三个吸管 | 同 Photoshop（`LevelsControls`）。Auto 设每通道输入黑白点；吸管：黑 / 白场设每通道输入黑 / 白，灰场设每通道 γ 使取样值落到取样色的亮度。GPU 用三张 256 项浮点表（`levelsTable`） |
+| Hue/Saturation | Edit 下拉：Master 与六个色彩范围，各有色相 / 饱和度 / 明度；两条色谱之间的范围滑块（内侧两个定全范围，外侧两个定衰减），默认范围同 Photoshop；Colorize；图上拖动工具 | 同 Photoshop（`HueSaturationControls`、`HueBars`）：拖动内 / 外滑块改单个界，拖动范围带整体平移；上方读数 `from°/start° end°\to°`；下方色谱显示调整后的颜色。勾选 Colorize 时色相取前景色、饱和度 25，Edit 只剩 Master。没有图上拖动工具和范围吸管 |
+| Black & White | 六个颜色滑块；Tint 与色相 / 饱和度 | Tint 打开后显示色相 / 饱和度滑块（HSB，亮度保持色调色的亮度，默认 225 / 211 / 179 = 色相 42°、饱和度 20 %，同 Photoshop）与色块；色调按 Color 混合模式（SetLum + ClipColor）上色（`BlackWhiteControls`）。没有 Auto 与预设 |
 | Color Balance | Tone Balance 单选（阴影 / 中间调 / 高光）决定显示哪三个滑块 | 同 Photoshop（`ColorBalanceControls`） |
 | Photo Filter | Filter 下拉（预设滤镜及其颜色）或 Color，Density，Preserve Luminosity | 预设表 `PHOTO_FILTERS`（名字 + RGB）；`PhotoFilterControls` |
 | Channel Mixer | 每个输出通道的红 / 绿 / 蓝权重和常数；Monochrome 输出一个灰色通道 | Monochrome 时用红色那一行作为灰色输出（对应 Photoshop 的 Gray 通道），打开时初值 40 / 40 / 20，和 Photoshop 一样（`ChannelMixerControls`） |
