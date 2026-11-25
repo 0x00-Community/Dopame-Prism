@@ -6,6 +6,7 @@ import { store } from '../state/store.ts'
 import type { Snapshot } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { pickFolder, TempDoc, writeAsset } from './tempDoc.ts'
+import { safeStem, uniqueNamer } from '../formats/fileNames.ts'
 
 export function fitSize(w: number, h: number, maxW: number, maxH: number, enlarge: boolean): { width: number; height: number } {
   let k = Math.min(maxW / w, maxH / h)
@@ -37,11 +38,6 @@ const FORMATS = [
   { key: 'psd', format: 'psd', folder: 'PSD', ext: 'psd' },
 ] as const
 
-function baseName(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return (dot > 0 ? name.slice(0, dot) : name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim() || 'Untitled'
-}
-
 function openSources(docs: readonly DocumentSession[]): Source[] {
   return docs.map((d) => ({
     name: d.snapshot.name,
@@ -55,7 +51,7 @@ function fileSources(files: readonly File[]): Source[] {
     load: async () => {
       const asset = await uploadFile(f)
       try {
-        const payload = { name: baseName(f.name), asset_id: asset.asset_id, profile_policy: 'keep' }
+        const payload = { name: safeStem(f.name), asset_id: asset.asset_id, profile_policy: 'keep' }
         return (await call<Snapshot>('document.open', payload, { idempotencyKey: newId('open') })).result
       } finally {
         releaseAsset(asset)
@@ -101,17 +97,11 @@ export function runImageProcessor(o: ProcessorOptions): Promise<void> {
       return made
     }
     let written = 0
-    const used = new Map<string, number>()
-    const unique = (name: string) => {
-      const key = name.toLowerCase()
-      const n = (used.get(key) ?? 0) + 1
-      used.set(key, n)
-      return n === 1 ? name : `${name}-${n}`
-    }
+    const unique = uniqueNamer()
     const t0 = performance.now()
     for (const [i, source] of sources.entries()) {
       store.set({ status: `Image Processor: ${i + 1} of ${sources.length} — ${source.name}` })
-      const stem = unique(baseName(source.name))
+      const stem = unique(safeStem(source.name))
       const snap = await source.load()
       const doc = new TempDoc(snap.document_id, snap.revision)
       try {

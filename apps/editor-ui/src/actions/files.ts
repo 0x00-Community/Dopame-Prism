@@ -9,6 +9,7 @@ import type { CompatReport, ExportFormat, LayerNode } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { adopt } from './view.ts'
 import { displayFactory } from '../session/displayFactory.ts'
+import { EXTENSION, fileSafe, stripImageExtension } from '../formats/fileNames.ts'
 
 const IMAGE_TYPES = [
   { description: 'Images (PSD, PNG, JPEG, GIF, BMP, TIFF, SVG)', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/tiff': ['.tif', '.tiff'], 'image/svg+xml': ['.svg'] } },
@@ -21,8 +22,6 @@ const EXPORT_TYPES = {
   bmp: { description: 'BMP image', accept: { 'image/bmp': ['.bmp'] } },
   psd: { description: 'Photoshop document', accept: { 'image/vnd.adobe.photoshop': ['.psd'] } },
 }
-const EXTENSIONS: Record<ExportFormat, string> = { png: 'png', jpeg: 'jpg', gif: 'gif', tiff: 'tif', bmp: 'bmp', psd: 'psd' }
-
 function showCompat(file: string, action: 'open' | 'save', report: CompatReport | null | undefined): void {
   if (report && (report.degraded.length > 0 || report.lost.length > 0)) store.set({ dialog: 'compat', compat: { file, action, report } })
 }
@@ -73,10 +72,6 @@ async function pickImage(): Promise<File | null> {
   }
 }
 
-function baseName(name: string): string {
-  return name.replace(/\.(png|jpe?g|gif|bmp|tiff?|psd|psb)$/i, '')
-}
-
 function mib(bytes: number): string {
   return `${(bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0)} MiB`
 }
@@ -107,7 +102,7 @@ export function openImage(): Promise<void> {
         policy = chosen
       }
       store.set({ status: `Decoding ${file.name}…` })
-      const { session, report, profile } = await DocumentSession.openAsset(displayFactory(), baseName(file.name), asset, policy)
+      const { session, report, profile } = await DocumentSession.openAsset(displayFactory(), stripImageExtension(file.name), asset, policy)
       adopt(session)
       showSvgNote()
       if (profile?.action === 'ignored') store.set({ status: `Embedded profile ignored: ${profile.reason ?? 'unsupported'}` })
@@ -127,7 +122,7 @@ export function placeImage(): Promise<void> {
     const asset = await uploadFile(file, progress('Reading', file.name))
     try {
       const index = doc.layers.findIndex((l) => l.id === doc.activeLayerId) + 1
-      await doc.commit('Place Embedded', [op('image.place', '', { name: baseName(file.name), x: 0, y: 0, index, asset_id: asset.asset_id })])
+      await doc.commit('Place Embedded', [op('image.place', '', { name: stripImageExtension(file.name), x: 0, y: 0, index, asset_id: asset.asset_id })])
       store.set({ status: '' })
       showSvgNote()
     } finally {
@@ -144,7 +139,7 @@ export function exportImage(format: ExportFormat): Promise<void> {
     if (!picker) throw new Error('showSaveFilePicker is not available')
     let handle: FileSystemFileHandle
     try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name}.${EXTENSIONS[format]}`, types: [EXPORT_TYPES[format]] })
+      handle = await picker({ suggestedName: `${doc.snapshot.name}.${EXTENSION[format]}`, types: [EXPORT_TYPES[format]] })
     } catch (error) {
       if ((error as DOMException).name === 'AbortError') return
       throw error
@@ -187,7 +182,7 @@ export function exportWithOptions(o: ExportOptions): Promise<void> {
     if (!picker) throw new Error('showSaveFilePicker is not available')
     let handle: FileSystemFileHandle
     try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name}.${EXTENSIONS[o.format]}`, types: [EXPORT_TYPES[o.format]] })
+      handle = await picker({ suggestedName: `${doc.snapshot.name}.${EXTENSION[o.format]}`, types: [EXPORT_TYPES[o.format]] })
     } catch (error) {
       if ((error as DOMException).name === 'AbortError') return
       throw error
@@ -225,7 +220,7 @@ export function saveCopy(format: ExportFormat | 'pdf', quality: number, embedPro
     if (!picker) throw new Error('showSaveFilePicker is not available')
     let handle: FileSystemFileHandle
     try {
-      handle = await picker({ suggestedName: `${doc.snapshot.name} copy.${EXTENSIONS[format]}`, types: [EXPORT_TYPES[format]] })
+      handle = await picker({ suggestedName: `${doc.snapshot.name} copy.${EXTENSION[format]}`, types: [EXPORT_TYPES[format]] })
     } catch (error) {
       if ((error as DOMException).name === 'AbortError') return
       throw error
@@ -264,10 +259,6 @@ export function exportableLayers(nodes: readonly LayerNode[], visibleOnly: boole
   return nodes.filter((n) => n.kind !== 'group' && (!visibleOnly || shown(n))).reverse()
 }
 
-function fileSafe(name: string): string {
-  return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim() || 'Layer'
-}
-
 export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
@@ -292,7 +283,7 @@ export function exportLayersToFiles(o: LayerExportOptions): Promise<void> {
         continue
       }
       try {
-        const name = `${fileSafe(o.prefix)}_${String(i).padStart(4, '0')}_${fileSafe(layer.name)}.${EXTENSIONS[o.format]}`
+        const name = `${fileSafe(o.prefix, 'Layer')}_${String(i).padStart(4, '0')}_${fileSafe(layer.name, 'Layer')}.${EXTENSION[o.format]}`
         const handle = await dir.getFileHandle(name, { create: true })
         const writable = await handle.createWritable()
         try {
@@ -373,7 +364,7 @@ export function saveBytes(name: string, format: ExportFormat, bytes: Uint8Array)
     if (!picker) throw new Error('showSaveFilePicker is not available')
     let handle: FileSystemFileHandle
     try {
-      handle = await picker({ suggestedName: `${name}.${EXTENSIONS[format]}`, types: [EXPORT_TYPES[format]] })
+      handle = await picker({ suggestedName: `${name}.${EXTENSION[format]}`, types: [EXPORT_TYPES[format]] })
     } catch (error) {
       if ((error as DOMException).name === 'AbortError') return
       throw error

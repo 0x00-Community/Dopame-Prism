@@ -10,6 +10,7 @@ import { fitSize } from './imageProcessor.ts'
 import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { adopt } from './view.ts'
+import { stem } from '../formats/fileNames.ts'
 
 export interface ContactSheetOptions {
   readonly width: number
@@ -42,11 +43,6 @@ export function sheetCells(o: ContactSheetOptions): { cells: SheetCell[]; captio
     cells.push({ x: Math.round(gap + col * (cw + gap)), y: Math.round(gap + row * (ch + gap)), w: Math.floor(cw), h: Math.floor(ch) })
   }
   return { cells, caption }
-}
-
-function stem(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return dot > 0 ? name.slice(0, dot) : name
 }
 
 async function pickFiles(): Promise<File[] | null> {

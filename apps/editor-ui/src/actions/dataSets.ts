@@ -7,6 +7,7 @@ import { store } from '../state/store.ts'
 import type { ExportFormat, LayerNode, Snapshot } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { pickFolder, TempDoc, writeAsset } from './tempDoc.ts'
+import { EXTENSION, fileSafe } from '../formats/fileNames.ts'
 
 export interface Variables {
   readonly text: readonly string[]
@@ -105,8 +106,6 @@ export function applyDataSet(doc: DocumentSession, vars: Variables, sets: DataSe
   }) as Promise<void>
 }
 
-const EXT: Record<ExportFormat, string> = { png: 'png', jpeg: 'jpg', gif: 'gif', tiff: 'tif', bmp: 'bmp', psd: 'psd' }
-
 export function exportDataSets(doc: DocumentSession, vars: Variables, sets: DataSets, format: ExportFormat, nameColumn: string | null): Promise<void> {
   return guarded(async () => {
     if (sets.rows.length === 0) return
@@ -123,7 +122,7 @@ export function exportDataSets(doc: DocumentSession, vars: Variables, sets: Data
         const asset = await temp.export(format, format === 'psd' ? {} : { quality: 90, convert_srgb: true, embed_profile: false })
         try {
           const label = col >= 0 && row[col]?.trim() ? row[col]!.trim() : `${doc.snapshot.name}_${String(i + 1).padStart(2, '0')}`
-          await writeAsset(dir, `${label.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')}.${EXT[format]}`, asset)
+          await writeAsset(dir, `${fileSafe(label, '_')}.${EXTENSION[format]}`, asset)
         } finally {
           releaseAsset(asset)
         }

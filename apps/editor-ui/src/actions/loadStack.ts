@@ -8,11 +8,7 @@ import { displayFactory } from '../session/displayFactory.ts'
 import { guarded } from './internal.ts'
 import { TempDoc } from './tempDoc.ts'
 import { adopt } from './view.ts'
-
-function stem(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return dot > 0 ? name.slice(0, dot) : name
-}
+import { stem } from '../formats/fileNames.ts'
 
 export async function pickFiles(): Promise<File[] | null> {
   const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker

@@ -10,6 +10,7 @@ import { playSteps } from './macros.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import type { ExportFormat } from '../model/types.ts'
+import { EXTENSION, safeStem, uniqueNamer } from '../formats/fileNames.ts'
 
 export interface BatchOptions {
   readonly setId: string
@@ -19,13 +20,6 @@ export interface BatchOptions {
   readonly format: ExportFormat | 'svg' | 'pdf'
   readonly quality: number
   readonly errors: 'stop' | 'log'
-}
-
-const EXTENSIONS: Record<ExportFormat | 'svg' | 'pdf', string> = { png: 'png', jpeg: 'jpg', gif: 'gif', tiff: 'tif', bmp: 'bmp', psd: 'psd', svg: 'svg', pdf: 'pdf' }
-
-function baseName(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return (dot > 0 ? name.slice(0, dot) : name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim() || 'Untitled'
 }
 
 async function pickFiles(): Promise<File[] | null> {
@@ -48,7 +42,7 @@ async function openFile(file: File): Promise<DocumentSession> {
   try {
     const prefs = store.state.prefs
     const policy = prefs.rgbPolicy === 'convert' ? 'convert' : prefs.rgbPolicy === 'off' ? 'discard' : 'keep'
-    const { session } = await DocumentSession.openAsset(displayFactory(), baseName(file.name), asset, policy)
+    const { session } = await DocumentSession.openAsset(displayFactory(), safeStem(file.name), asset, policy)
     adopt(session)
     return session
   } finally {
@@ -80,7 +74,7 @@ export function runBatch(o: BatchOptions): Promise<void> {
     if (items.length === 0) return
     const dir = o.destination === 'folder' ? await pickFolder() : null
     if (o.destination === 'folder' && !dir) return
-    const used = new Map<string, number>()
+    const unique = uniqueNamer()
     const failures: string[] = []
     let done = 0
     let saved = 0
@@ -100,10 +94,7 @@ export function runBatch(o: BatchOptions): Promise<void> {
           if (error) throw new Error(error)
           await doc.idle()
           if (dir) {
-            const stem = baseName(doc.snapshot.name)
-            const n = (used.get(stem.toLowerCase()) ?? 0) + 1
-            used.set(stem.toLowerCase(), n)
-            const file = `${n === 1 ? stem : `${stem}-${n}`}.${EXTENSIONS[o.format]}`
+            const file = `${unique(safeStem(doc.snapshot.name))}.${EXTENSION[o.format]}`
             if (o.format === 'svg' || o.format === 'pdf') {
               const data = o.format === 'svg' ? (await buildSvg(doc)).svg : await buildPdf(doc, o.quality)
               const handle = await dir.getFileHandle(file, { create: true })

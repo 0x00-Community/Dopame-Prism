@@ -6,6 +6,7 @@ import { call, newId } from '../platform/rpc.ts'
 import type { ExportFormat, LayerComp, LayerCompState, LayerNode, Snapshot } from '../model/types.ts'
 import { guarded } from './internal.ts'
 import { pickFolder, TempDoc, writeAsset } from './tempDoc.ts'
+import { EXTENSION, fileSafe } from '../formats/fileNames.ts'
 
 function capture(nodes: readonly LayerNode[]): Record<string, LayerCompState> {
   const out: Record<string, LayerCompState> = {}
@@ -76,12 +77,6 @@ export interface CompsToFilesOptions {
   readonly embedProfile: boolean
 }
 
-const COMP_EXTENSIONS: Record<ExportFormat, string> = { png: 'png', jpeg: 'jpg', gif: 'gif', tiff: 'tif', bmp: 'bmp', psd: 'psd' }
-
-function fileSafe(name: string): string {
-  return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim() || 'Layer Comp'
-}
-
 export function layerCompsToFiles(o: CompsToFilesOptions): Promise<void> {
   return guarded(async () => {
     const doc = store.doc
@@ -99,7 +94,7 @@ export function layerCompsToFiles(o: CompsToFilesOptions): Promise<void> {
         if (ops.length > 0) await temp.commit('Apply Layer Comp', ops)
         const asset = await temp.export(o.format, o.format === 'psd' ? {} : { quality: o.quality, convert_srgb: false, embed_profile: o.embedProfile })
         try {
-          await writeAsset(dir, `${fileSafe(o.prefix)}_${String(i).padStart(4, '0')}_${fileSafe(comp.name)}.${COMP_EXTENSIONS[o.format]}`, asset)
+          await writeAsset(dir, `${fileSafe(o.prefix, 'Layer Comp')}_${String(i).padStart(4, '0')}_${fileSafe(comp.name, 'Layer Comp')}.${EXTENSION[o.format]}`, asset)
         } finally {
           releaseAsset(asset)
         }
