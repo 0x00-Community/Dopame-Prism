@@ -1,6 +1,7 @@
 #include "editor/gif_codec.hpp"
 
 #include "editor/endian.hpp"
+#include "editor/status.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -59,6 +60,12 @@ private:
 
 std::vector<std::uint8_t> encode_gif(int width, int height, const std::vector<std::array<std::uint8_t, 3>> &palette,
                                      const std::uint8_t *indices, int transparent) {
+  if (width < 1 || height < 1 || width > 65535 || height > 65535) {
+    fail(StatusCode::InvalidArgument, "GIF width and height must be 1..65535");
+  }
+  if (palette.empty() || palette.size() > 256 || transparent < -1 || transparent > 255) {
+    fail(StatusCode::InvalidArgument, "GIF needs 1..256 colors and a transparent index below 256");
+  }
   std::vector<std::uint8_t> out;
   ByteWriter w(out, Endian::Little);
   w.raw("GIF89a");

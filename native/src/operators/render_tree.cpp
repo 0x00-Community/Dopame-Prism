@@ -14,7 +14,7 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 
 struct Rng {
-  std::uint32_t s;
+  std::uint32_t s = 0;
   double next() {
     s ^= s << 13;
     s ^= s >> 17;
@@ -25,18 +25,18 @@ struct Rng {
 };
 
 struct Style {
-  int depth;
-  double spread;
-  double shrink;
-  double taper;
-  int children;
-  std::array<double, 3> bark;
-  std::array<double, 3> leaf;
-  std::array<double, 3> leaf_jitter;
-  double leaf_aspect;
-  bool conifer;
-  bool blossom;
-  bool bare;
+  int depth = 0;
+  double spread = 0;
+  double shrink = 0;
+  double taper = 0;
+  int children = 0;
+  std::array<double, 3> bark{};
+  std::array<double, 3> leaf{};
+  std::array<double, 3> leaf_jitter{};
+  double leaf_aspect = 0;
+  bool conifer = false;
+  bool blossom = false;
+  bool bare = false;
 };
 
 Style style_of(TreeKind kind) {
@@ -58,8 +58,8 @@ Style style_of(TreeKind kind) {
 }
 
 struct Canvas {
-  int w;
-  int h;
+  int w = 0;
+  int h = 0;
   std::vector<float> px;
   void over(int x, int y, const std::array<double, 3> &c, double a) {
     if (a <= 0.0) {
@@ -137,9 +137,9 @@ void leaf_shape(Canvas &cv, double cx, double cy, double a, double b, double ang
 }
 
 struct Leaf {
-  double x;
-  double y;
-  double angle;
+  double x = 0;
+  double y = 0;
+  double angle = 0;
 };
 
 struct Grower {
@@ -148,7 +148,7 @@ struct Grower {
   Rng rng;
   Canvas &cv;
   std::vector<Leaf> leaves;
-  double lx;
+  double lx = 0;
 
   void grow(double x, double y, double angle, double length, double radius, int depth) {
     const double ex = x + std::cos(angle) * length;
@@ -202,10 +202,10 @@ struct Grower {
 }
 
 struct PerimeterPoint {
-  double x;
-  double y;
-  double nx;
-  double ny;
+  double x = 0;
+  double y = 0;
+  double nx = 0;
+  double ny = 0;
 };
 
 PerimeterPoint perimeter_at(double x0, double y0, double x1, double y1, double d) {

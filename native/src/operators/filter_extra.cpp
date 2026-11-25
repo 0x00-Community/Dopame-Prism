@@ -142,14 +142,14 @@ IRect shape_blur(Raster &raster, const FilterParams &p, ThreadPool &pool, const 
 
 struct Block {
   IRect rect;
-  std::array<float, 4> color;
-  float depth;
-  double far;
+  std::array<float, 4> color{};
+  float depth = 0;
+  double far = 0;
 };
 
 struct Pt {
-  double x;
-  double y;
+  double x = 0;
+  double y = 0;
 };
 
 template <typename Shade> void fill_convex(const Pt *pts, int n, int w, int h, Shade &&shade) {

@@ -108,7 +108,7 @@ const MethodTable &methods() {
       {"document.create",
        {[](Kernel &k, const Json &p, const InFrame &) { return k.create_document(p); }, kSideEffecting}},
       {"document.duplicate",
-       {[](Kernel &k, const Json &p, const InFrame &) { return k.duplicate_document(p); }, kPlain}},
+       {[](Kernel &k, const Json &p, const InFrame &) { return k.duplicate_document(p); }, kSideEffecting}},
       {"document.open_png",
        {[](Kernel &k, const Json &p, const InFrame &in) { return k.open_png(p, in.binary); }, kHeavy | kSideEffecting}},
       {"document.open",

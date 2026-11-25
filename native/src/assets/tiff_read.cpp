@@ -242,6 +242,10 @@ bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink
     error = "TIFF has no image size";
     return false;
   }
+  if (!image_fits(w, h)) {
+    error = "TIFF is larger than " + std::to_string(kMaxImagePixels) + " pixels";
+    return false;
+  }
   if (ifd.count(322)) {
     error = "tiled TIFF is not supported (strips are)";
     return false;
@@ -275,10 +279,11 @@ bool decode_tiff(const std::uint8_t *data, std::size_t size, const RowSink &sink
   std::vector<std::uint8_t> strip;
   std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * 4 * rows_per_strip);
   for (std::size_t s = 0; s < offsets.size(); ++s) {
-    const int y0 = static_cast<int>(s * rows_per_strip);
-    if (y0 >= h) {
+    const std::uint64_t first_row = static_cast<std::uint64_t>(s) * rows_per_strip;
+    if (first_row >= static_cast<std::uint64_t>(h)) {
       break;
     }
+    const int y0 = static_cast<int>(first_row);
     const int rows = std::min<int>(static_cast<int>(rows_per_strip), h - y0);
     const std::size_t want = row_bytes * static_cast<std::size_t>(rows);
     if (!r.has(offsets[s], counts[s])) {

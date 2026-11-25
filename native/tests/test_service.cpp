@@ -949,3 +949,15 @@ TEST(service_layer_transform) {
   }
   CHECK(listed);
 }
+
+TEST(document_duplicate_replays_instead_of_creating_a_second_copy) {
+  Env env;
+  const std::string doc = env.create(16, 16)["document_id"];
+  Call d1 = env.call("document.duplicate", {{"document_id", doc}}, {}, {{"idempotency_key", "dup-1"}});
+  Call d2 = env.call("document.duplicate", {{"document_id", doc}}, {}, {{"idempotency_key", "dup-1"}});
+  REQUIRE(d1.ok() && d2.ok());
+  CHECK_EQ(d1.result()["document_id"], d2.result()["document_id"]);
+  CHECK(d2.response.value("replayed", false));
+  CHECK(env.kernel.document("D3") == nullptr);
+  CHECK(side_effecting_method("document.duplicate"));
+}

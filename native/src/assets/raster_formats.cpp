@@ -1,8 +1,11 @@
 #include "editor/raster_formats.hpp"
 
 #include "editor/endian.hpp"
+#include "editor/status.hpp"
 
 #include <algorithm>
+#include <climits>
+#include <cstdint>
 #include <cstring>
 
 namespace editor {
@@ -20,7 +23,11 @@ struct Entry {
 
 std::vector<std::uint8_t> encode_tiff_rgba(int width, int height, const std::uint8_t *rgba, const std::vector<std::uint8_t> &icc,
                                            const std::string &xmp) {
-  const std::uint32_t bytes = static_cast<std::uint32_t>(width) * static_cast<std::uint32_t>(height) * 4u;
+  const std::uint64_t pixel_bytes = static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * 4u;
+  if (width <= 0 || height <= 0 || pixel_bytes + icc.size() + xmp.size() + 1024 > UINT32_MAX) {
+    fail(StatusCode::OutOfBudget, "TIFF export is larger than 4 GiB");
+  }
+  const std::uint32_t bytes = static_cast<std::uint32_t>(pixel_bytes);
   std::vector<std::uint8_t> o;
   o.reserve(bytes + 512 + icc.size());
   ByteWriter w(o, Endian::Little);
@@ -91,7 +98,11 @@ std::vector<std::uint8_t> encode_tiff_rgba(int width, int height, const std::uin
 }
 
 std::vector<std::uint8_t> encode_bmp_rgb(int width, int height, const std::uint8_t *rgba) {
-  const std::uint32_t row = (static_cast<std::uint32_t>(width) * 3u + 3u) & ~3u;
+  const std::uint64_t row64 = (static_cast<std::uint64_t>(width) * 3u + 3u) & ~std::uint64_t{3};
+  if (width <= 0 || height <= 0 || row64 * static_cast<std::uint64_t>(height) + 54 > UINT32_MAX) {
+    fail(StatusCode::OutOfBudget, "BMP export is larger than 4 GiB");
+  }
+  const std::uint32_t row = static_cast<std::uint32_t>(row64);
   const std::uint32_t data = row * static_cast<std::uint32_t>(height);
   std::vector<std::uint8_t> o;
   o.reserve(54 + data);

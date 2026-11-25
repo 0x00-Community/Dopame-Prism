@@ -1,7 +1,10 @@
 #include "harness.hpp"
 
 #include "editor/image_codec.hpp"
+#include "editor/gif_codec.hpp"
 #include "editor/png_codec.hpp"
+#include "editor/raster_formats.hpp"
+#include "editor/status.hpp"
 #include "editor/tiff_codec.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -227,4 +230,48 @@ TEST(jpeg_metadata_insert_tolerates_an_app0_longer_than_the_file) {
   CHECK(std::equal(jpeg.begin(), jpeg.end(), out.begin()));
   const ByteBuffer with_xmp = jpeg_with_xmp(jpeg, "<x/>");
   CHECK_EQ(with_xmp.size(), jpeg.size() + 4 + 29 + 4);
+}
+
+namespace {
+
+template <typename Fn> std::string status_of(Fn &&fn) {
+  try {
+    fn();
+  } catch (const Error &e) {
+    return status_name(e.code());
+  }
+  return "OK";
+}
+
+}
+
+TEST(raster_encoders_refuse_sizes_their_32_bit_fields_cannot_hold) {
+  CHECK_EQ(status_of([] { encode_tiff_rgba(70000, 70000, nullptr, {}); }), std::string("OUT_OF_BUDGET"));
+  CHECK_EQ(status_of([] { encode_bmp_rgb(1 << 20, 4096, nullptr); }), std::string("OUT_OF_BUDGET"));
+  const std::vector<std::array<std::uint8_t, 3>> palette(4);
+  const std::vector<std::uint8_t> indices(4, 0);
+  CHECK_EQ(status_of([&] { encode_gif(70000, 1, palette, indices.data(), -1); }), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(status_of([&] { encode_gif(2, 2, palette, indices.data(), 256); }), std::string("INVALID_ARGUMENT"));
+  CHECK_EQ(status_of([&] { encode_gif(2, 2, palette, indices.data(), 3); }), std::string("OK"));
+}
+
+TEST(png_decode_refuses_a_header_larger_than_the_pixel_limit) {
+  std::vector<std::uint8_t> png = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 'I', 'H', 'D', 'R'};
+  const std::uint32_t side = 100000;
+  for (int i = 0; i < 2; ++i) {
+    png.push_back(static_cast<std::uint8_t>(side >> 24));
+    png.push_back(static_cast<std::uint8_t>(side >> 16));
+    png.push_back(static_cast<std::uint8_t>(side >> 8));
+    png.push_back(static_cast<std::uint8_t>(side));
+  }
+  png.insert(png.end(), {8, 6, 0, 0, 0, 0, 0, 0, 0});
+  png.insert(png.end(), {0, 0, 0, 2, 'I', 'D', 'A', 'T', 0x78, 0x9c, 0, 0, 0, 0});
+  png.insert(png.end(), {0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xAE, 0x42, 0x60, 0x82});
+  Image image;
+  std::string error;
+  CHECK(!decode_png(png.data(), png.size(), image, error));
+  CHECK(error.find("larger") != std::string::npos);
+  CHECK(image.rgba.empty());
+  CHECK(!decode_image(png.data(), png.size(), [](int, int, const std::uint8_t *, std::size_t) {}, error));
+  CHECK(error.find("larger") != std::string::npos);
 }

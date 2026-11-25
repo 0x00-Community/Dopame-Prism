@@ -242,6 +242,10 @@ bool decode_png(const std::uint8_t *data, std::size_t size, Image &out, std::str
     error = "binary is not a PNG";
     return false;
   }
+  if (!image_fits(w, h)) {
+    error = "PNG is larger than " + std::to_string(kMaxImagePixels) + " pixels";
+    return false;
+  }
   out.width = w;
   out.height = h;
   out.rgba.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4, 0);

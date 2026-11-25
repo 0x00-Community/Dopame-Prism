@@ -17,8 +17,8 @@ namespace filter_internal {
 constexpr int kBandRows = 128;
 
 struct Box {
-  int left;
-  int right;
+  int left = 0;
+  int right = 0;
 };
 
 IRect apply_noise(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);

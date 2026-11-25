@@ -10,6 +10,13 @@ namespace editor {
 
 enum class ImageFormat { Unknown, Png, Jpeg, Gif, Bmp, Tiff };
 
+constexpr std::uint64_t kMaxImagePixels = std::uint64_t{1} << 28;
+
+inline bool image_fits(int width, int height) {
+  return width > 0 && height > 0 &&
+         static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) <= kMaxImagePixels;
+}
+
 using RowSink = std::function<void(int y, int rows, const std::uint8_t *rgba, std::size_t stride)>;
 
 struct DecodeStats {

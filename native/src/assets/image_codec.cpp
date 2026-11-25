@@ -308,6 +308,10 @@ bool decode_png_streaming(const PngInfo &info, const RowSink &sink, std::string 
   const std::size_t bpp = std::max<std::size_t>(1, bits / 8);
   const std::size_t pitch = stride + 1;
   const int height = static_cast<int>(info.height);
+  if (pitch * static_cast<std::size_t>(std::min(kStripRows, height)) > UINT_MAX) {
+    error = "PNG rows are too wide to decode";
+    return false;
+  }
   std::vector<std::uint8_t> raw(pitch * static_cast<std::size_t>(std::min(kStripRows, height)));
   std::vector<std::uint8_t> rgba(static_cast<std::size_t>(info.width) * 4 *
                                  static_cast<std::size_t>(std::min(kStripRows, height)));
@@ -593,6 +597,12 @@ bool decode_image(const std::uint8_t *data, std::size_t size, const RowSink &sin
   ImageFormat format = sniff_image(data, size);
   if (format == ImageFormat::Unknown) {
     error = "file is not a PNG, JPEG, GIF, BMP or TIFF";
+    return false;
+  }
+  int width = 0;
+  int height = 0;
+  if (image_dimensions(data, size, width, height) && !image_fits(width, height)) {
+    error = "image is larger than " + std::to_string(kMaxImagePixels) + " pixels";
     return false;
   }
   if (format == ImageFormat::Tiff) {
