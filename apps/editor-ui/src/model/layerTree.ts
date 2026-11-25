@@ -363,3 +363,13 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
   })
   return out
 }
+
+export function programDepth(program: readonly Pick<LayerDisplayMeta, 'op'>[]): number {
+  let depth = 0
+  let max = 0
+  for (const m of program) {
+    if (m.op === 'begin') max = Math.max(max, ++depth)
+    else if (m.op === 'end') depth = Math.max(0, depth - 1)
+  }
+  return max
+}

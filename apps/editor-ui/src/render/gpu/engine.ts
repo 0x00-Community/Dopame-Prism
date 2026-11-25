@@ -14,6 +14,8 @@ import { encodeProbe, logProbe, type Probe, readAtlas, readTexture } from './rea
 import { PageStreamer, toBase } from './pageStreamer.ts'
 import { type Smudge, StrokeBuffer } from './strokeBuffer.ts'
 import { SHAPE_STRIDE } from '../../paint/dabs.ts'
+import { programDepth } from '../../model/layerTree.ts'
+import { GROUP_STACK } from './shaders/composite.ts'
 
 export { GpuEngine } from './device.ts'
 
@@ -561,10 +563,17 @@ export class DocGpu implements DisplayBackend {
       })
     this.#order = [...order]
     this.#activeId = activeId
+    const depth = programDepth(order)
+    if (depth > GROUP_STACK && depth !== this.#warnedDepth) {
+      this.#warnedDepth = depth
+      console.log(`[gpu] groups nest ${depth} deep, deeper than the ${GROUP_STACK} the display shader holds: the canvas preview will differ from the document`)
+    }
     for (const meta of order) if ((meta.op ?? 'layer') === 'layer' || meta.op === 'adjust' || meta.op === 'quickmask' || (meta.op === 'end' && meta.mask)) this.slotOf(meta.id)
     if (changed) this.#writeLayerLuts()
     if (changed) this.markDirty({ x: 0, y: 0, w: this.width, h: this.height })
   }
+
+  #warnedDepth = 0
 
   #writeLayerLuts(): void {
     const tables: Array<{ id: string; table: readonly number[] }> = []

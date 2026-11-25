@@ -1,6 +1,8 @@
 import { COMPOSITE_PARAMS } from '../layout.ts'
 import { BLEND, ADJUST_FN, PAGES, LEVEL_LOOKUP, LEVELS_STRUCT, LAYER_AT } from './common.ts'
 
+export const GROUP_STACK = 16
+
 export const COMPOSITE = `
 ${BLEND}
 ${ADJUST_FN}
@@ -172,12 +174,12 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
   let nf = f32(n);
   let canvas = (vec2<i32>(P.canvas) + vec2<i32>(n - 1)) / n;
   var acc = vec4<f32>(0.0);
-  var stack: array<vec4<f32>, 8>;
+  var stack: array<vec4<f32>, ${GROUP_STACK}>;
   var depth = 0u;
   for (var i = 0u; i < P.count; i++) {
     let m = metas[i];
     if (m.op == 1u) {
-      if (depth < 8u) { stack[depth] = acc; }
+      if (depth < ${GROUP_STACK}u) { stack[depth] = acc; }
       depth++;
       if (m.isolated != 0u) { acc = vec4<f32>(0.0); }
       continue;
@@ -185,7 +187,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
     if (m.op == 2u) {
       if (depth == 0u) { continue; }
       depth--;
-      let back = stack[min(depth, 7u)];
+      let back = stack[min(depth, ${GROUP_STACK - 1}u)];
       var k = m.opacity;
       if (m.pad != 0u) {
         let qa = vec2<i32>(floor(vec2<f32>(o * n) / nf));
@@ -232,7 +234,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
         if (m.pad == 1u) { k = k * nm; }
       }
       if (k <= 0.0) { continue; }
-      let c8 = round(clamp(acc.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0) / 255.0;
+      let c8 = floor(clamp(acc.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + vec3<f32>(0.5)) / 255.0;
       let rgb = adjustRgb(c8, m.adjKind, m.adjA, m.adjB);
       let mixed = over(vec4<f32>(acc.rgb, 1.0), vec4<f32>(rgb, 1.0), k, m.mode);
       acc = vec4<f32>(mixed.rgb, acc.a);

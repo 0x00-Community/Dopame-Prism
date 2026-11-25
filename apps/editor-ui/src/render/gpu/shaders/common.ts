@@ -60,7 +60,7 @@ fn over(acc: vec4<f32>, src: vec4<f32>, opacity: f32, mode: u32) -> vec4<f32> {
 
 fn toneStroke(dst: vec4<f32>, s: f32, tool: u32, range: u32) -> vec4<f32> {
   if (s <= 0.0 || dst.a <= 0.0) { return dst; }
-  let c = round(clamp(dst.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0) / 255.0;
+  let c = floor(clamp(dst.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + vec3<f32>(0.5)) / 255.0;
   let l = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
   if (tool == 5u || tool == 6u) {
     var w = 4.0 * l * (1.0 - l);
