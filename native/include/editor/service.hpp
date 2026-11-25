@@ -2,13 +2,15 @@
 
 #include "editor/blob.hpp"
 #include "editor/frame.hpp"
-#include "editor/kernel.hpp"
+#include "editor/json_types.hpp"
 
 #include <deque>
 #include <string>
 #include <unordered_map>
 
 namespace editor {
+
+class Kernel;
 
 struct OutFrame {
   std::string json;

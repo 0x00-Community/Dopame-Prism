@@ -2,7 +2,7 @@
 
 #include "editor/tile_store.hpp"
 #include "editor/transform.hpp"
-#include "json.hpp"
+#include "editor/json_types.hpp"
 
 #include <memory>
 #include <vector>
@@ -12,7 +12,7 @@ namespace editor {
 class ThreadPool;
 
 struct SmartFilter {
-  nlohmann::json args;
+  Json args;
   bool enabled = true;
 };
 

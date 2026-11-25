@@ -3,7 +3,7 @@
 #include "editor/layer_mask.hpp"
 #include "editor/selection.hpp"
 
-#include "json.hpp"
+#include "editor/json_types.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -15,7 +15,7 @@ class ThreadPool;
 struct Layer;
 
 struct VectorMask {
-  nlohmann::json subpaths = nlohmann::json::array();
+  Json subpaths = Json::array();
   bool invert = false;
   bool enabled = true;
   bool linked = true;
@@ -25,7 +25,7 @@ struct VectorMask {
 
   MaskPtr coverage;
   std::uint8_t coverage_value = 0;
-  nlohmann::json coverage_of;
+  Json coverage_of;
   bool coverage_invert = false;
   double coverage_density = -1.0;
   double coverage_feather = -1.0;
@@ -41,7 +41,7 @@ struct VectorMask {
 
 bool same_vector_mask(const VectorMask *a, const VectorMask *b);
 
-IRect vector_mask_reach(const nlohmann::json &subpaths, double feather);
+IRect vector_mask_reach(const Json &subpaths, double feather);
 
 MaskPtr multiply_masks(const Mask &a, std::uint8_t av, const Mask &b, std::uint8_t bv, std::uint8_t &value,
                        ThreadPool &pool);
@@ -54,9 +54,9 @@ std::optional<LayerMask> display_mask(const Layer &layer);
 
 std::uint64_t display_mask_generation(const Layer &layer);
 
-nlohmann::json vector_mask_json(const VectorMask &m);
+Json vector_mask_json(const VectorMask &m);
 
-VectorMask parse_vector_mask(const nlohmann::json &value);
+VectorMask parse_vector_mask(const Json &value);
 
 inline const char *const kVectorMaskPathPrefix = "vm:";
 

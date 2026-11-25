@@ -97,13 +97,13 @@ MaskPtr multiply_masks(const Mask &a, std::uint8_t av, const Mask &b, std::uint8
   return out;
 }
 
-IRect vector_mask_reach(const nlohmann::json &subpaths, double feather) {
+IRect vector_mask_reach(const Json &subpaths, double feather) {
   double x0 = 1e300;
   double y0 = 1e300;
   double x1 = -1e300;
   double y1 = -1e300;
-  for (const nlohmann::json &sp : subpaths) {
-    for (const nlohmann::json &a : sp["anchors"]) {
+  for (const Json &sp : subpaths) {
+    for (const Json &a : sp["anchors"]) {
       for (std::size_t k = 0; k < 6; k += 2) {
         x0 = std::min(x0, a[k].get<double>());
         x1 = std::max(x1, a[k].get<double>());
@@ -184,18 +184,18 @@ std::uint64_t display_mask_generation(const Layer &layer) {
   return std::max(layer.mask ? layer.mask->generation : 0, layer.vmask ? layer.vmask->generation : 0);
 }
 
-nlohmann::json vector_mask_json(const VectorMask &m) {
-  return nlohmann::json{{"enabled", m.enabled}, {"invert", m.invert},         {"density", m.density},
+Json vector_mask_json(const VectorMask &m) {
+  return Json{{"enabled", m.enabled}, {"invert", m.invert},         {"density", m.density},
                         {"feather", m.feather}, {"generation", m.generation}, {"subpaths", m.subpaths},
                         {"linked", m.linked}};
 }
 
-VectorMask parse_vector_mask(const nlohmann::json &value) {
+VectorMask parse_vector_mask(const Json &value) {
   if (!value.is_object()) {
     fail(StatusCode::InvalidArgument, "vector_mask: must be an object");
   }
   VectorMask m;
-  m.subpaths = has_field(value, "subpaths") ? parse_subpaths(value.at("subpaths")) : nlohmann::json::array();
+  m.subpaths = has_field(value, "subpaths") ? parse_subpaths(value.at("subpaths")) : Json::array();
   m.invert = get_bool_or(value, "invert", false);
   m.enabled = get_bool_or(value, "enabled", true);
   m.linked = get_bool_or(value, "linked", true);

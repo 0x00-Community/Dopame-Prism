@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/geometry.hpp"
+#include "editor/off_canvas.hpp"
 #include "editor/resize.hpp"
 #include "editor/rotate.hpp"
 #include "editor/selection.hpp"
@@ -14,13 +15,6 @@
 namespace editor {
 
 class ThreadPool;
-
-constexpr int kMaxOffCanvas = 32768;
-
-template <class Grid> struct OffCanvas {
-  IRect frame;
-  Grid pixels;
-};
 
 struct RasterPlane {
   using Grid = Raster;
@@ -44,8 +38,6 @@ struct MaskPlane {
   Mask resample(const Mask &grid, int width, int height, Resample mode, ThreadPool &pool) const;
   Mask rotate(const Mask &grid, Rotation r, ThreadPool &pool) const;
 };
-
-template <class Grid> using OffCanvasPtr = std::shared_ptr<const OffCanvas<Grid>>;
 
 std::vector<IRect> subtract_rect(const IRect &a, const IRect &cut);
 

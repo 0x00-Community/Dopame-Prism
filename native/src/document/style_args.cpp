@@ -1,5 +1,6 @@
 #include "editor/style_args.hpp"
 
+#include "editor/document.hpp"
 #include "editor/gradient_args.hpp"
 #include "editor/thread_pool.hpp"
 

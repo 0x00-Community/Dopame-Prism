@@ -4,14 +4,12 @@
 #include "editor/name_table.hpp"
 #include "editor/status.hpp"
 
-#include "json.hpp"
+#include "editor/json_types.hpp"
 
 #include <cstdint>
 #include <string>
 
 namespace editor {
-
-using Json = nlohmann::json;
 
 bool has_field(const Json &obj, const char *key);
 const Json &require_field(const Json &obj, const char *key);

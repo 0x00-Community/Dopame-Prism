@@ -3,6 +3,7 @@
 #include "editor/args.hpp"
 #include "editor/asset_args.hpp"
 #include "editor/blend.hpp"
+#include "editor/kernel.hpp"
 #include "editor/memory.hpp"
 #include "editor/thread_pool.hpp"
 

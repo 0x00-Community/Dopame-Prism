@@ -2,7 +2,7 @@
 
 #include "editor/adjust.hpp"
 
-#include "json.hpp"
+#include "editor/json_types.hpp"
 
 #include <array>
 #include <cstdint>
@@ -11,8 +11,6 @@
 #include <vector>
 
 namespace editor {
-
-using Json = nlohmann::json;
 
 struct DuotoneInk {
   std::string name;

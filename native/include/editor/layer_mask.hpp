@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/geometry.hpp"
-#include "editor/plane.hpp"
+#include "editor/off_canvas.hpp"
 #include "editor/selection.hpp"
 #include "editor/tile_store.hpp"
 
