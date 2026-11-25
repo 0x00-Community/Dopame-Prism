@@ -19,18 +19,69 @@ function setGuides(doc: DocumentSession, label: string, next: Guides): void {
   void guarded(() => doc.commit(label, [op('document.guides.set', '', { h: next.h, v: next.v })]))
 }
 
-export function addGuide(doc: DocumentSession, axis: 'h' | 'v', pos: number): void {
-  const g = guidesOf(doc)
-  setGuides(doc, 'New Guide', { ...g, [axis]: [...g[axis], pos] })
+export type GuideAxis = 'h' | 'v'
+
+export interface GuideRef {
+  readonly axis: GuideAxis
+  readonly index: number
 }
 
-export function moveGuide(doc: DocumentSession, axis: 'h' | 'v', index: number, pos: number | null): void {
+export function addGuide(doc: DocumentSession, axis: GuideAxis, pos: number): void {
+  placeGuide(doc, null, { axis, pos })
+}
+
+export function placeGuide(doc: DocumentSession, from: GuideRef | null, to: { readonly axis: GuideAxis; readonly pos: number } | null): void {
   const g = guidesOf(doc)
-  const list = [...g[axis]]
-  if (pos === null) list.splice(index, 1)
-  else if (list[index] === pos) return
-  else list[index] = pos
-  setGuides(doc, pos === null ? 'Delete Guide' : 'Move Guide', { ...g, [axis]: list })
+  const next = { h: [...g.h], v: [...g.v] }
+  if (from) {
+    const was = next[from.axis][from.index]
+    if (was === undefined) return
+    if (to && to.axis === from.axis && to.pos === was) return
+  }
+  if (!from && !to) return
+  const index = from && to && from.axis === to.axis ? from.index : to ? next[to.axis].length : -1
+  if (from && to && from.axis === to.axis) next[to.axis][from.index] = to.pos
+  else {
+    if (from) next[from.axis].splice(from.index, 1)
+    if (to) next[to.axis].push(to.pos)
+  }
+  const sel = store.state.guideSelected
+  if (from && sel?.doc === doc.id && sel.axis === from.axis && sel.index === from.index) store.set({ guideSelected: to ? { doc: doc.id, axis: to.axis, index, pos: to.pos } : null })
+  setGuides(doc, !from ? 'New Guide' : !to ? 'Delete Guide' : 'Move Guide', next)
+}
+
+export function selectedGuide(doc: DocumentSession | null | undefined): (GuideRef & { readonly pos: number }) | null {
+  const sel = store.state.guideSelected
+  if (!doc || !sel || sel.doc !== doc.id || !extraShown(store.state, 'guides')) return null
+  return guidesOf(doc)[sel.axis][sel.index] === sel.pos ? sel : null
+}
+
+export function selectGuide(doc: DocumentSession, ref: GuideRef | null): void {
+  const pos = ref ? guidesOf(doc)[ref.axis][ref.index] : undefined
+  const next = ref && pos !== undefined ? { doc: doc.id, axis: ref.axis, index: ref.index, pos } : null
+  const cur = store.state.guideSelected
+  if (cur === next || (cur && next && cur.doc === next.doc && cur.axis === next.axis && cur.index === next.index && cur.pos === next.pos)) return
+  store.set({ guideSelected: next })
+}
+
+export function deleteSelectedGuide(): boolean {
+  const doc = store.doc
+  const sel = selectedGuide(doc)
+  if (!doc || !sel || store.state.lockGuides) return false
+  placeGuide(doc, sel, null)
+  return true
+}
+
+const RULER_STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]
+
+export function rulerSteps(zoom: number): { readonly major: number; readonly minor: number } {
+  const major = RULER_STEPS.find((s) => s * zoom >= 50) ?? RULER_STEPS[RULER_STEPS.length - 1]!
+  return { major, minor: major / (major * zoom >= 100 ? 10 : 5) }
+}
+
+export function snapToTick(value: number, zoom: number): number {
+  const step = Math.max(1, rulerSteps(zoom).minor)
+  return Math.round(value / step) * step
 }
 
 export function guidesFromShape(doc: DocumentSession): void {

@@ -1,9 +1,10 @@
 import * as actions from '../../../actions/index.ts'
 import { carriedIds, contentBounds } from '../../../model/layerTree.ts'
-import { moveGuide, snapShift, type guideAt } from '../../../actions/guides.ts'
+import { selectGuide, snapShift, type GuideRef } from '../../../actions/guides.ts'
+import { trackGuide } from './guide.ts'
 import { store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
-import { px, showHud, signedPx } from '../../overlays/hud.tsx'
+import { showHud, signedPx } from '../../overlays/hud.tsx'
 import type { GestureContext } from './context.ts'
 
 export function movePixels(ctx: GestureContext, layerId: string): Gesture {
@@ -35,23 +36,15 @@ export function movePixels(ctx: GestureContext, layerId: string): Gesture {
   }
 }
 
-export function dragGuide(ctx: GestureContext, guideHit: NonNullable<ReturnType<typeof guideAt>>): Gesture {
-  const { d, canvas, start } = ctx
-  let pos = guideHit.axis === 'h' ? Math.round(start.y) : Math.round(start.x)
-  store.set({ guideDrag: { axis: guideHit.axis, pos, index: guideHit.index } })
-  return {
-    move: (ev) => {
-      const p = toDoc(d, canvas, ev)
-      pos = guideHit.axis === 'h' ? Math.round(p.y) : Math.round(p.x)
-      store.set({ guideDrag: { axis: guideHit.axis, pos, index: guideHit.index } })
-      showHud([`${guideHit.axis === 'h' ? 'Y' : 'X'}: ${px(pos)}`], ev)
-    },
-    up: () => {
-      store.set({ guideDrag: null })
-      const size = guideHit.axis === 'h' ? d.snapshot.height : d.snapshot.width
-      moveGuide(d, guideHit.axis, guideHit.index, pos < 0 || pos > size ? null : pos)
-    },
-  }
+export function dragGuide(ctx: GestureContext, hit: GuideRef): Gesture {
+  const { e, d, canvas, lastDown } = ctx
+  const now = performance.now()
+  const last = lastDown.current
+  const double = now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 5
+  lastDown.current = { x: e.clientX, y: e.clientY, t: double ? 0 : now }
+  selectGuide(d, hit)
+  if (double) return { move: () => undefined, up: () => store.set({ dialog: 'editGuide' }) }
+  return trackGuide(d, canvas, hit.axis, hit)
 }
 
 export function moveLayers(ctx: GestureContext): Gesture {

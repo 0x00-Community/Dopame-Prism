@@ -1,7 +1,7 @@
 import { applyViewRotation, visibleDocRect } from '../../model/viewXf.ts'
 import { useEffect, useRef } from 'react'
 import { viewport } from '../../actions/index.ts'
-import { guidesOf } from '../../actions/guides.ts'
+import { guidesOf, selectedGuide } from '../../actions/guides.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { extraShown } from '../../state/extras.ts'
 import { contentBounds } from '../../model/layerTree.ts'
@@ -20,6 +20,7 @@ export function GuideOverlay() {
   const preview = useApp((s) => s.guidePreview)
   const ruler = useApp((s) => (s.tool === 'ruler' ? s.ruler : null))
   const samplers = useApp((s) => s.samplers)
+  const picked = useApp((s) => (s.tool === 'move' && !s.guidePreview ? s.guideSelected : null))
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
@@ -163,10 +164,19 @@ export function GuideOverlay() {
         ctx.lineTo(w + reach, y)
       }
     }
-    g.v.forEach((x, i) => (draft?.axis === 'v' && draft.index === i ? null : line('v', x)))
-    g.h.forEach((y, i) => (draft?.axis === 'h' && draft.index === i ? null : line('h', y)))
+    const sel = picked ? selectedGuide(doc) : null
+    const skip = (axis: 'h' | 'v', i: number) => (draft?.from?.axis === axis && draft.from.index === i) || (sel?.axis === axis && sel.index === i)
+    g.v.forEach((x, i) => (skip('v', i) ? null : line('v', x)))
+    g.h.forEach((y, i) => (skip('h', i) ? null : line('h', y)))
     if (draft) line(draft.axis, draft.pos)
     ctx.stroke()
+    if (sel && !draft) {
+      ctx.strokeStyle = '#2d7be5'
+      ctx.lineWidth = Math.max(2, Math.round(2 * dpr))
+      ctx.beginPath()
+      line(sel.axis, sel.pos)
+      ctx.stroke()
+    }
   })
   if (!doc) return null
   return <canvas ref={ref} className="transform-overlay" />

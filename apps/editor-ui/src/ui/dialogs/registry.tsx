@@ -166,6 +166,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   unsharpMask: UnsharpMaskDialog,
   addNoise: AddNoiseDialog,
   newGuide: NewGuideDialog,
+  editGuide: NewGuideDialog,
   newGuideLayout: NewGuideLayoutDialog,
   defineShape: DefineShapeDialog,
   fill: FillDialog,

@@ -1,5 +1,5 @@
 import * as actions from '../../../actions/index.ts'
-import { guideAt } from '../../../actions/guides.ts'
+import { guideAt, selectGuide } from '../../../actions/guides.ts'
 import { store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext, GestureInput } from './context.ts'
@@ -73,12 +73,15 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'bucket') return bucket(ctx)
   if (active === 'magicEraser') return magicEraser(ctx)
   if (active === 'gradient') return gradient(ctx)
+  if (active === 'move') {
+    const hit = store.state.lockGuides ? null : guideAt(d, start.x, start.y)
+    if (hit) return dragGuide(ctx, hit)
+  }
+  if (store.state.guideSelected) selectGuide(d, null)
   const layerId = d.activeLayerId
   const toning = active === 'dodge' || active === 'burn' || active === 'sponge' || active === 'blur' || active === 'sharpen' || active === 'smudge' || active === 'mixer'
   if (!paintGuard(ctx, toning)) return null
   if (active === 'move' && d.selection) return movePixels(ctx, layerId)
-  const guideHit = active === 'move' && !store.state.lockGuides ? guideAt(d, start.x, start.y) : null
-  if (guideHit) return dragGuide(ctx, guideHit)
   if (active === 'move') return moveLayers(ctx)
   if (isBrushTool(active) || toning) {
     return stroke(ctx, active, layerId, toning)

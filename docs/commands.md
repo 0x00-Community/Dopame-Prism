@@ -169,8 +169,10 @@
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
 | View ▸ New Guide… | 方向、位置 | 位置以 px 为单位 | `NewGuideDialog` |
-| 从标尺拖出参考线 | 上标尺 = 水平，左标尺 = 竖直 | 松开时在视图内、越过标尺才保留 | `ui/overlays/rulers.tsx` `dragGuide` |
-| 移动工具拖参考线 | 未锁定、显示时可拖；拖出画布删除 | 同；命中范围 4 个屏幕像素（`actions/guides.ts` `guideAt`） | `ui/viewport/gestures/move.ts`（`dragGuide`） |
+| 从标尺拖出参考线 | 上标尺 = 水平，左标尺 = 竖直；⇧ 落到标尺刻度上；⌥ 换方向；指针旁显示位置 | 同；和移动工具拖参考线是同一个手势（`trackGuide`）。⇧ 吸附到当前缩放下标尺的细刻度（`snapToTick`，至少整像素），⌥ 按下期间换成另一方向。松开在任一标尺上、视图外或文档范围外时不建 | `ui/overlays/rulers.tsx`；`ui/viewport/gestures/guide.ts` `trackGuide` |
+| 移动工具拖参考线 | 未锁定、显示时可拖；拖回任一标尺或拖出画布删除；⇧ 吸附刻度，⌥ 换方向 | 同；命中范围 4 个屏幕像素（`actions/guides.ts` `guideAt`），参考线优先于选区和图层的移动。新位置、换方向、删除都是一步（`placeGuide`：New / Move / Delete Guide） | `ui/viewport/gestures/move.ts` `dragGuide`；`trackGuide` |
+| 移动工具点参考线；Delete | 点击选中参考线（高亮），Delete 删除 | 选中的画成 2 px 蓝线；点画布别处或撤销后失效（选中记录轴、序号和位置，对不上就不算）。Delete / ⌫ 删除是一步 “Delete Guide” | `selectGuide`、`deleteSelectedGuide`；`ui/app/app.tsx` `shortcut` |
+| 双击参考线 | 打开参考线设置 | 打开 “Edit Guide”（New Guide 同一对话框，带当前方向和位置），OK 是一步 “Move Guide”，值不变时不留步骤 | `NewGuideDialog`（`dialog: 'editGuide'`） |
 | View ▸ Snap / Snap To ▸ Guides、Grid | 吸附 | 吸附距离 8 个屏幕像素（`SNAP_PX`）。目标：参考线、画布边缘，显示网格时加上最近的网格线或细分线（`targets`、`gridStep`）。移动图层时吸附它们的边和中心（`snapShift`） | `snapValue`、`snapShift` |
 | View ▸ Show ▸ Grid | Preferences ▸ Guides, Grid | 每 `gridSpacing` 个文档像素一条网格线，`gridSubdivisions` 个细分；灰色实线 + 点状细分，只画在画布上 | `ui/overlays/guide.tsx` |
 | View ▸ Show ▸ Pixel Grid | 放大到 500 % 以上时在每个像素之间画细线（默认开） | 同（默认开，`store.pixelGrid`）；只画视口里看得见的那部分像素，1 个设备像素宽、半透明灰；菜单里是 View ▸ Pixel Grid | `GuideOverlay` |

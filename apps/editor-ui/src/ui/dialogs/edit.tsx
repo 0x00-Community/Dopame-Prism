@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { store, useApp } from '../../state/store.ts'
-import { addGuide, applyGuideLayout, DEFAULT_GUIDE_LAYOUT, guideLayout, guidesOf, type GuideLayoutSpec } from '../../actions/guides.ts'
+import { addGuide, placeGuide, selectedGuide, applyGuideLayout, DEFAULT_GUIDE_LAYOUT, guideLayout, guidesOf, type GuideLayoutSpec } from '../../actions/guides.ts'
 import { BLEND_MODES, type BlendMode } from '../../model/types.ts'
 import { Check, Dropdown, Field, ImageCanvas, NumberField, Slider } from '../widgets/widgets.tsx'
 import { patternThumb } from '../../model/patterns.ts'
@@ -136,12 +136,14 @@ export function FadeDialog() {
 }
 
 export function NewGuideDialog() {
-  const [axis, setAxis] = useState<'h' | 'v'>('h')
-  const [v, setV] = useState(0)
+  const [target] = useState(() => (store.state.dialog === 'editGuide' ? selectedGuide(store.doc) : null))
+  const [axis, setAxis] = useState<'h' | 'v'>(target?.axis ?? 'h')
+  const [v, setV] = useState(target?.pos ?? 0)
   const ok = () => {
     const doc = store.doc
     store.set({ dialog: null })
-    if (doc) {
+    if (doc && target) placeGuide(doc, target, { axis, pos: v })
+    else if (doc) {
       addGuide(doc, axis, v)
       store.set({ showGuides: true, extras: true })
     }
@@ -150,7 +152,7 @@ export function NewGuideDialog() {
   return (
     <div className="dialog-backdrop">
       <div className="dialog medium">
-        <div className="dialog-title">New Guide</div>
+        <div className="dialog-title">{target ? 'Edit Guide' : 'New Guide'}</div>
         <div className="dialog-body column adjust">
           <span className="muted">Orientation</span>
           <Check label="Horizontal" checked={axis === 'h'} onChange={() => setAxis('h')} />

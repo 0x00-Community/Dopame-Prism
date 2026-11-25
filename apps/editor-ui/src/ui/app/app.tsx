@@ -14,6 +14,7 @@ import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.t
 import { menuShortcut } from './menus.ts'
 import { loadShortcutOverrides } from './shortcuts.ts'
 import { loadPrefs } from '../../platform/prefs.ts'
+import { deleteSelectedGuide } from '../../actions/guides.ts'
 import { cancelDialog } from '../dialogs/index.tsx'
 import { loadGradientPresets } from '../../state/presets/gradientPresets.ts'
 import { loadBrushPresets } from '../../state/presets/brushPresets.ts'
@@ -150,6 +151,7 @@ function shortcut(e: KeyboardEvent): boolean {
       return store.set({ draft: { ...draft, points: draft.points.slice(0, -2) } }), true
     }
   }
+  if ((key === 'backspace' || key === 'delete') && !mod && store.state.tool === 'move' && deleteSelectedGuide()) return true
   if (e.ctrlKey && e.altKey && e.code === 'KeyB') return void actions.benchmarkReload(e.shiftKey ? 1 : 10, e.shiftKey), true
   if (e.ctrlKey && e.altKey && e.code === 'KeyG' && store.doc) return void store.doc.verifyComposite(), true
   if (e.metaKey && e.altKey && !e.shiftKey && e.code === 'KeyE') return actions.stampSelected(), true

@@ -1,16 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { viewport } from '../../actions/index.ts'
-import { addGuide } from '../../actions/guides.ts'
-import { store, useDoc } from '../../state/store.ts'
+import { rulerSteps } from '../../actions/guides.ts'
+import { useDoc } from '../../state/store.ts'
 import { dragSession } from '../widgets/drag.ts'
-import { clearHud, px, showHud } from './hud.tsx'
+import { trackGuide } from '../viewport/gestures/guide.ts'
 
 export const RULER = 16
-const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]
-
-function stepFor(zoom: number): number {
-  return STEPS.find((s) => s * zoom >= 50) ?? STEPS[STEPS.length - 1]!
-}
 
 function draw(canvas: HTMLCanvasElement | null, horizontal: boolean, length: number, zoom: number, pan: number, mark: number | null): void {
   if (!canvas) return
@@ -28,8 +23,7 @@ function draw(canvas: HTMLCanvasElement | null, horizontal: boolean, length: num
   ctx.strokeStyle = '#7a7a7a'
   ctx.lineWidth = 1
   ctx.font = '9px -apple-system, system-ui, sans-serif'
-  const step = stepFor(zoom)
-  const minor = step / (step * zoom >= 100 ? 10 : 5)
+  const { major: step, minor } = rulerSteps(zoom)
   const origin = pan / dpr
   const first = Math.floor(-origin / zoom / minor) * minor
   const last = (length - origin) / zoom
@@ -88,31 +82,10 @@ export function Rulers({ point }: { point: { x: number; y: number } | null }) {
   if (!doc) return null
   const dragGuide = (axis: 'h' | 'v') => (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return
-    const wrap = e.currentTarget.parentElement
-    if (!wrap) return
-    const box = wrap.getBoundingClientRect()
-    const dpr = viewport.dpr
-    const at = (ev: { clientX: number; clientY: number }) =>
-      axis === 'h'
-        ? Math.round(((ev.clientY - box.top) * dpr - doc.view.panY) / (doc.view.zoom * dpr))
-        : Math.round(((ev.clientX - box.left) * dpr - doc.view.panX) / (doc.view.zoom * dpr))
-    const move = (ev: PointerEvent) => {
-      const pos = at(ev)
-      store.set({ guideDrag: { axis, pos } })
-      showHud([`${axis === 'h' ? 'Y' : 'X'}: ${px(pos)}`], ev)
-    }
-    const up = (ev: PointerEvent) => {
-      store.set({ guideDrag: null })
-      clearHud()
-      if (ev.type === 'pointercancel' || doc.closed) return
-      const past = axis === 'h' ? ev.clientY - box.top > RULER : ev.clientX - box.left > RULER
-      if (past) {
-        addGuide(doc, axis, at(ev))
-        store.set({ showGuides: true, extras: true })
-      }
-    }
-    dragSession(move, up)
-    move(e.nativeEvent)
+    const canvas = e.currentTarget.parentElement?.querySelector<HTMLCanvasElement>('.viewport-canvas')
+    if (!canvas) return
+    const g = trackGuide(doc, canvas, axis, null)
+    dragSession(g.move, g.up)
   }
   return (
     <>
