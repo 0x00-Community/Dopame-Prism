@@ -4,8 +4,8 @@ import { store } from '../../state/store.ts'
 import { defaultAdjustment } from '../../model/adjustments.ts'
 import type { Adjustment, AdjustKind } from '../../model/types.ts'
 import { AdjustControls } from '../widgets/adjustControls.tsx'
-import { Check } from '../widgets/widgets.tsx'
-import { useEnter, close } from './frame.tsx'
+import { useDialogValues } from '../hooks/sticky.ts'
+import { DialogFrame, close } from './frame.tsx'
 
 function useHistogram(): Uint32Array | null {
   const [bins, setBins] = useState<Uint32Array | null>(null)
@@ -22,49 +22,37 @@ export function useAdjustPreview(adj: Adjustment, preview: boolean): void {
   useEffect(() => () => actions.previewAdjust(null), [])
 }
 
-function AdjustDialog({ kind, title, size }: { kind: AdjustKind; title: string; size?: 'medium' }) {
+function AdjustDialog({ kind, title }: { kind: AdjustKind; title: string }) {
   const bins = useHistogram()
-  const [adj, setAdj] = useState<Adjustment>(() => initialAdjustment(kind))
+  const s = useDialogValues()
+  const [adj, setAdj] = s<Adjustment>(() => initialAdjustment(kind))
   const [preview, setPreview] = useState(true)
   useAdjustPreview(adj, preview)
   const ok = () => {
     close()
     actions.applyAdjust(adj)
   }
-  useEnter(ok)
   return (
-    <div className="dialog-backdrop">
-      <div className={size ? `dialog ${size}` : 'dialog'}>
-        <div className="dialog-title">{title}</div>
-        <div className="dialog-body column adjust">
-          <AdjustControls adj={adj} onChange={setAdj} bins={bins} />
-        </div>
-        <div className="dialog-actions">
-          <Check label="Preview" checked={preview} onChange={setPreview} />
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            OK
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title={title} body="dialog-body column adjust" buttons={{ ok, preview: { checked: preview, onChange: setPreview } }}>
+      <AdjustControls adj={adj} onChange={setAdj} bins={bins} />
+    </DialogFrame>
   )
 }
 
-export const LevelsDialog = () => <AdjustDialog kind="levels" title="Levels" size="medium" />
-export const HueSaturationDialog = () => <AdjustDialog kind="hue_saturation" title="Hue/Saturation" size="medium" />
-export const ThresholdDialog = () => <AdjustDialog kind="threshold" title="Threshold" size="medium" />
-export const CurvesDialog = () => <AdjustDialog kind="curves" title="Curves" size="medium" />
-export const BrightnessContrastDialog = () => <AdjustDialog kind="brightness_contrast" title="Brightness/Contrast" size="medium" />
+export const LevelsDialog = () => <AdjustDialog kind="levels" title="Levels" />
+export const HueSaturationDialog = () => <AdjustDialog kind="hue_saturation" title="Hue/Saturation" />
+export const ThresholdDialog = () => <AdjustDialog kind="threshold" title="Threshold" />
+export const CurvesDialog = () => <AdjustDialog kind="curves" title="Curves" />
+export const BrightnessContrastDialog = () => <AdjustDialog kind="brightness_contrast" title="Brightness/Contrast" />
 export const PosterizeDialog = () => <AdjustDialog kind="posterize" title="Posterize" />
-export const ExposureDialog = () => <AdjustDialog kind="exposure" title="Exposure" size="medium" />
-export const VibranceDialog = () => <AdjustDialog kind="vibrance" title="Vibrance" size="medium" />
-export const ColorBalanceDialog = () => <AdjustDialog kind="color_balance" title="Color Balance" size="medium" />
-export const BlackWhiteDialog = () => <AdjustDialog kind="black_white" title="Black and White" size="medium" />
-export const GradientMapDialog = () => <AdjustDialog kind="gradient_map" title="Gradient Map" size="medium" />
-export const PhotoFilterDialog = () => <AdjustDialog kind="photo_filter" title="Photo Filter" size="medium" />
-export const ChannelMixerDialog = () => <AdjustDialog kind="channel_mixer" title="Channel Mixer" size="medium" />
-export const SelectiveColorDialog = () => <AdjustDialog kind="selective_color" title="Selective Color" size="medium" />
+export const ExposureDialog = () => <AdjustDialog kind="exposure" title="Exposure" />
+export const VibranceDialog = () => <AdjustDialog kind="vibrance" title="Vibrance" />
+export const ColorBalanceDialog = () => <AdjustDialog kind="color_balance" title="Color Balance" />
+export const BlackWhiteDialog = () => <AdjustDialog kind="black_white" title="Black and White" />
+export const GradientMapDialog = () => <AdjustDialog kind="gradient_map" title="Gradient Map" />
+export const PhotoFilterDialog = () => <AdjustDialog kind="photo_filter" title="Photo Filter" />
+export const ChannelMixerDialog = () => <AdjustDialog kind="channel_mixer" title="Channel Mixer" />
+export const SelectiveColorDialog = () => <AdjustDialog kind="selective_color" title="Selective Color" />
 
 function initialAdjustment(kind: AdjustKind): Adjustment {
   if (kind !== 'gradient_map') return defaultAdjustment(kind)

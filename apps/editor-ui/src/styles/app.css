@@ -5387,3 +5387,23 @@ input:disabled {
   white-space: pre;
   box-shadow: 0 1px 4px var(--shadow);
 }
+
+/* DialogFrame: one chrome for every dialog. The frame places the dialog itself (centred the
+   first time, then where it was dragged), so the backdrop only blocks the page; the width comes
+   from the content. */
+.dialog-backdrop.dialog-frame-backdrop {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+
+.dialog-backdrop.dialog-frame-backdrop > .dialog.dialog-frame {
+  position: absolute;
+  margin: 0;
+  width: auto;
+}
+
+.dialog.dialog-frame > .dialog-title {
+  user-select: none;
+  touch-action: none;
+}

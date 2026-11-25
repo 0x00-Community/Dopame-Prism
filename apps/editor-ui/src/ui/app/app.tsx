@@ -199,7 +199,7 @@ function shortcut(e: KeyboardEvent): boolean {
 function DialogHost({ dialog: Dialog }: { dialog: ComponentType }) {
   const host = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    const box = host.current?.querySelector<HTMLElement>('.dialog')
+    const box = host.current?.querySelector<HTMLElement>('.dialog:not(.dialog-frame)')
     if (!box) return
     box.setAttribute('role', 'dialog')
     box.setAttribute('aria-modal', 'true')
