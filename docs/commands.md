@@ -4,9 +4,9 @@
 
 共同规则：
 
-- **拒绝提示集中在 `actions/guard.ts`。** `guardLayer` 的 `locks: { verb, refuse }` 表示“这些锁（图层自己的或所在组的）任一生效就拒绝”，`verb` 接在 “Could not …” 后面组成 Photoshop 的提示。不经过 `guardLayer` 的命令用 `actions/internal.ts` 的 `lockBlocks`（拒绝时显示同样的提示并返回 true）。`lockRefusal`：目标是蒙版时只有“全部锁定”生效，目标是像素时才看列出的那几把锁。
+- **拒绝提示集中在 `actions/guard.ts`，经 `state/notify.ts` 的 `notify('refusal', …)` 显示在画布顶部。** `guardLayer` 的 `locks: { verb, refuse }` 表示“这些锁（图层自己的或所在组的）任一生效就拒绝”，`verb` 接在 “Could not …” 后面组成 Photoshop 的提示。不经过 `guardLayer` 的命令用 `actions/internal.ts` 的 `lockBlocks`（拒绝时显示同样的提示并返回 true）。`lockRefusal`：目标是蒙版时只有“全部锁定”生效，目标是像素时才看列出的那几把锁。
 - **快速蒙版模式下画笔画到通道上**，不管当前图层是什么（`guardLayer`）；需要 `guard.mask` 的命令在快速蒙版里拒绝：“This command does not work in Quick Mask mode yet.”。组的蒙版和普通蒙版一样能画，组本身没有像素（以 group 为目标时提示 “because the target layer is a group”，调整图层同理）。
-- **用历史步骤做预览的对话框**（Layer Style、Fade、Background Eraser 的拖动等）：第一次提交是新步骤，之后的提交带 `amend` 替换它，所以对话框只留下一步；Cancel 撤掉这一步。Esc 执行对话框自己的 Cancel（`ui/dialogs/frame.tsx` 的 `useCancel` / `dialogCancel`），不会把预览步骤留下。
+- **用历史步骤做预览的对话框**（Layer Style、Fade、Background Eraser 的拖动等）：第一次提交是新步骤，之后的提交带 `amend` 替换它，所以对话框只留下一步；Cancel 撤掉这一步。Esc 执行对话框自己的 Cancel（`DialogFrame` 的 `buttons.cancel`，或对话框自己的 `useCancel`；取消函数按打开顺序入栈，上层对话框关闭后下层的 Cancel 仍然有效），不会把预览步骤留下。按住 ⌥ 时 Cancel 变成 Reset。
 - **可录制的命令**在检查通过、即将提交时调 `recordStep`（`state/presets/macroStore.ts`），被拒绝的命令不留步骤（见“窗口 ▸ 动作”）。
 
 ## 1. 编辑（Edit）

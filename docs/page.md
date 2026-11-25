@@ -157,7 +157,15 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
   - 点击聚焦时整段选中（`useSelectOnFocus` 吞掉聚焦后的第一次 mouseup，否则浏览器会把选区收成光标，键入变成追加）。
 - `Slider`：Photoshop 式的细轨道 + 圆形滑块，`format` 给出数字时右侧带一个 `NumberField`（“40 px” 拆成数字 “40” 和单位 “px”，没有数字的格式不显示框）；`width` 是整个控件的宽，对话框和面板里由 CSS 拉伸到统一的列宽。`PopSlider` 是 `NumberField` + 弹出的 `Slider`。
 - `ColorField`：色块 + 十六进制框的唯一实现（原来图层样式的实时版和属性面板的提交版各一份，十六进制解析写了四遍，现统一为 `model/color.ts` `parseHex`）；`live={false}` 时回车 / 失焦才提交。
-- `ui/dialogs/frame.tsx`：`Radios` 是一列单选（Photoshop 的 “Operation” 组）；`useCancel` 见 [commands.md](commands.md)。
+- `ui/dialogs/frame.tsx` `DialogFrame({ id, title, buttons, children })`：所有对话框的唯一外框（原来 79 个对话框各写一套 backdrop / 标题 / 按钮列）。规则：
+  - 标题栏可拖动；位置按对话框 id 存在 localStorage `dopame.dialogPlaces`，第一次水平居中，之后回到拖到的位置，始终限制在窗口内；
+  - 宽度由内容决定（只有最小宽度）；正文里直接的说明文字（`.muted`、`p`、`.dialog-message`）不撑宽对话框，按控件宽度换行；
+  - 按钮一列：OK（`buttons.ok`，可改名、可禁用）、Cancel（默认 `close`，`null` 表示没有）、`more` 里的其他按钮、Preview（`buttons.preview`）；`alert` 时按钮一行、`more` 在左（Save Changes）；`layout="own"` 时按钮由对话框自己画（Liquify、拾色器），键盘照样走外框；
+  - Enter = OK（OK 禁用或光标在多行文本里时不触发）；Esc = 对话框自己的 Cancel（`useCancel` 栈，见 [commands.md](commands.md)）；Tab / ⇧Tab 只在文本和数字框之间循环；点对话框外面不关闭；
+  - 按住 ⌥ 时 Cancel 变成 Reset，恢复打开时的值：值来自 `ui/hooks/sticky.ts` 的 `useSticky`（记住、OK 时写入 localStorage `dopame.dialog.<id>`，Cancel 不写）或 `useDialogValues`（只供 Reset，不记住）；读回时逐项按当前默认值校验，缺的、类型不符的、非 JSON 的（类型化数组）或超过 64 KB 的都回到默认值；
+  - 叠在别的对话框上的（渐变编辑器、拾色器）带自己的 `id`，位置和值不与下面的对话框混用。Search 是命令面板，不用外框。
+  - `Radios` 是一列单选（Photoshop 的 “Operation” 组）。
+- `state/notify.ts` `notify(kind, text)`：`refusal`（刚才的操作被拒绝，例如“目标图层已隐藏”）和 `info`（导出完成、恢复了文档）在画布顶部显示约 3 秒的提示条（`ui/viewport/notice.tsx`，不接收点击，不挡回放），文字同时写入状态栏；`status` 只写状态栏（进度、复制完成等）。动作回放照旧：被拒绝的命令不产生新步骤，回放就此停下。
 
 ## 7. 资源归属
 
