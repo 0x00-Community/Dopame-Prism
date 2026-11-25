@@ -29,10 +29,22 @@ function shadow(n: LayerNode): string | null {
   return `${x}px ${y}px ${Math.round(d.size)}px ${rgba(d.color, d.opacity)}`
 }
 
+export function gradientCss(f: Extract<NonNullable<LayerNode['fill_layer']>, { kind: 'gradient' }>): string {
+  const pct = (at: number) => `${+(at <= 1 ? at * 100 : (at / 4096) * 100).toFixed(1)}%`
+  let stops = f.stops?.length
+    ? f.stops.map((st) => `${hex(st.color)} ${pct(st.at)}`)
+    : [`${rgba(f.from, f.from_opacity ?? 1)} 0%`, `${rgba(f.to, f.to_opacity ?? 1)} 100%`]
+  if (f.reverse) stops = stops.slice().reverse().map((st) => st.replace(/ ([\d.]+)%$/, (_, v) => ` ${+(100 - parseFloat(v)).toFixed(1)}%`))
+  return f.style === 'radial' ? `radial-gradient(circle, ${stops.join(', ')})` : `linear-gradient(${+(90 - f.angle).toFixed(2)}deg, ${stops.join(', ')})`
+}
+
 export function layerCss(n: LayerNode): string {
   const b = n.content_bounds ?? n.bounds
   const lines = [`.${slug(n.name)} {`, '  position: absolute;', `  left: ${b.x}px;`, `  top: ${b.y}px;`, `  width: ${b.w}px;`, `  height: ${b.h}px;`]
   if (n.opacity < 1) lines.push(`  opacity: ${+n.opacity.toFixed(2)};`)
+  const fl = n.fill_layer
+  if (fl?.kind === 'solid') lines.push(`  background-color: ${hex(fl.color)};`)
+  if (fl?.kind === 'gradient') lines.push(`  background: ${gradientCss(fl)};`)
   const s = n.shape
   if (s) {
     if (s.fill) lines.push(`  background-color: ${hex(s.fill)};`)
