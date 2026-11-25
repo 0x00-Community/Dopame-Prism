@@ -18,6 +18,7 @@ const STEPS: readonly Step[] = [
   { name: 'typecheck (tsc --noEmit)', commands: [[join(ROOT, 'node_modules', '.bin', 'tsc'), '--noEmit', '-p', ROOT]] },
   { name: 'page layers (tools/check-layers.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-layers.ts')]] },
   { name: 'design tokens (tools/check-tokens.ts)', commands: [[BUN, join(ROOT, 'tools', 'check-tokens.ts')]] },
+  { name: 'page and backend unit tests (bun test)', commands: [[BUN, 'test', './apps/editor-ui/src', './apps/editor-backend']] },
   {
     name: 'native build and editor_tests',
     native: true,

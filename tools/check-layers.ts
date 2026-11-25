@@ -69,6 +69,12 @@ for (const e of all.flat()) {
   if (rule) bad.push(`${e.from} -> ${e.to} (forbidden: ${rule.why})`)
 }
 
+const TEST_FILE = /\.test\.tsx?$/
+for (const e of all.flat()) {
+  if (TEST_FILE.test(e.to) && !TEST_FILE.test(e.from)) bad.push(`${e.from} -> ${e.to} (forbidden: only tests may import a *.test.ts file)`)
+}
+const tests = files.filter((f) => TEST_FILE.test(f)).length
+
 const graph = new Map<string, string[]>(files.map((f) => [relative(ROOT, f), []]))
 for (const e of all.flat()) if (!e.typeOnly && graph.has(e.to)) graph.get(e.from)!.push(e.to)
 
@@ -115,4 +121,4 @@ if (bad.length > 0 || loops.length > 0) {
   console.error(`order, lowest first: ${order}`)
   process.exit(1)
 }
-console.log(`layer check: ok, ${files.length} files, no cycles (${order})`)
+console.log(`layer check: ok, ${files.length} files (${tests} tests, held to the same rules), no cycles (${order})`)
