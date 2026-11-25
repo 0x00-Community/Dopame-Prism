@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { photomerge } from '../../core/actions/photomerge.ts'
-import { Check } from '../widgets.tsx'
+import { photomerge } from '../../actions/photomerge.ts'
+import { Check } from '../widgets/widgets.tsx'
 import { close, Radios, useCancel, useEnter } from './frame.tsx'
 
 export function PhotomergeDialog() {

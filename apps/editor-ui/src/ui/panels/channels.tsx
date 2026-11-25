@@ -1,9 +1,9 @@
-import { duotoneTypeName } from '../../core/duotone.ts'
+import { duotoneTypeName } from '../../model/duotone.ts'
 import { useEffect, useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { useDoc, type SelectionMode } from '../../core/store.ts'
-import type { ColorChannel, Thumb } from '../../core/session.ts'
-import { Icon } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { useDoc, type SelectionMode } from '../../state/store.ts'
+import type { ColorChannel, Thumb } from '../../session/session.ts'
+import { Icon } from '../widgets/widgets.tsx'
 import { LayerThumb } from './thumb.tsx'
 
 export function ChannelsPage() {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { store, useDoc } from '../../core/store.ts'
-import { Dropdown, Field, NumberField } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { store, useDoc } from '../../state/store.ts'
+import { Dropdown, Field, NumberField } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 type Palette = 'exact' | 'perceptual' | 'selective' | 'adaptive' | 'uniform' | 'web'

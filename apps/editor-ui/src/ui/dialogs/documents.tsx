@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { discardJournals, recoverJournals } from '../../core/recovery.ts'
-import { store, useApp } from '../../core/store.ts'
-import { BUILTIN_PROFILES } from '../../core/colorProfile.ts'
-import { Dropdown, Field, NumberField } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { discardJournals, recoverJournals } from '../../actions/recovery.ts'
+import { store, useApp } from '../../state/store.ts'
+import { BUILTIN_PROFILES } from '../../model/colorProfile.ts'
+import { Dropdown, Field, NumberField } from '../widgets/widgets.tsx'
 import { useEnter } from './frame.tsx'
 
 function CompatSection({ title, items }: { title: string; items: readonly string[] }) {

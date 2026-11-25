@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
-import { useSticky } from '../../../core/sticky.ts'
-import type { FilterPreview, HdrSetting, LensSetting, RawSetting } from '../../../core/types.ts'
-import { Field, Slider } from '../../widgets.tsx'
+import { useSticky } from '../../hooks/sticky.ts'
+import type { FilterPreview, HdrSetting, LensSetting, RawSetting } from '../../../model/types.ts'
+import { Field, Slider } from '../../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 

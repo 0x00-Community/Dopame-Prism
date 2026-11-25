@@ -1,9 +1,9 @@
-import { useDoc } from '../../../core/store.ts'
-import type { FilterPreview } from '../../../core/types.ts'
-import { Check, Field, NumberField, Slider } from '../../widgets.tsx'
+import { useDoc } from '../../../state/store.ts'
+import type { FilterPreview } from '../../../model/types.ts'
+import { Check, Field, NumberField, Slider } from '../../widgets/widgets.tsx'
 import { useEnter } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, RadiusField, FilterDialog } from './shared.tsx'
-import { useSticky } from '../../../core/sticky.ts'
+import { useSticky } from '../../hooks/sticky.ts'
 
 export function HighPassDialog() {
   const s = useSticky()

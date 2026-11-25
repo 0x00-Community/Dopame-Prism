@@ -1,19 +1,19 @@
 # 用户命令对照（Photoshop → 本实现）
 
-每一行是一个用户能触发的命令：菜单路径 / 工具 / 快捷键，Photoshop 里它做什么，我们怎么做、有什么限制，以及入口函数。入口函数都在 `apps/editor-ui/src` 下：命令在 `core/actions/*`（经 `core/actions.ts` 汇出，菜单、快捷键、面板共用），菜单表在 `ui/menus.ts`，全局快捷键在 `ui/App.tsx` 的 `shortcut`，画布上的手势在 `ui/Viewport.tsx`。线协议的章节号指 [protocol.md](protocol.md)。
+每一行是一个用户能触发的命令：菜单路径 / 工具 / 快捷键，Photoshop 里它做什么，我们怎么做、有什么限制，以及入口函数。入口函数都在 `apps/editor-ui/src` 下：命令在 `core/actions/*`（经 `actions/index.ts` 汇出，菜单、快捷键、面板共用），菜单表在 `ui/app/menus.ts`，全局快捷键在 `ui/app/app.tsx` 的 `shortcut`，画布上的手势在 `ui/viewport/viewport.tsx`。线协议的章节号指 [protocol.md](protocol.md)。
 
 共同规则：
 
-- **拒绝提示集中在 `core/actions/guard.ts`。** `guardLayer` 的 `locks: { verb, refuse }` 表示“这些锁（图层自己的或所在组的）任一生效就拒绝”，`verb` 接在 “Could not …” 后面组成 Photoshop 的提示。不经过 `guardLayer` 的命令用 `core/actions/internal.ts` 的 `lockBlocks`（拒绝时显示同样的提示并返回 true）。`lockRefusal`：目标是蒙版时只有“全部锁定”生效，目标是像素时才看列出的那几把锁。
+- **拒绝提示集中在 `actions/guard.ts`。** `guardLayer` 的 `locks: { verb, refuse }` 表示“这些锁（图层自己的或所在组的）任一生效就拒绝”，`verb` 接在 “Could not …” 后面组成 Photoshop 的提示。不经过 `guardLayer` 的命令用 `actions/internal.ts` 的 `lockBlocks`（拒绝时显示同样的提示并返回 true）。`lockRefusal`：目标是蒙版时只有“全部锁定”生效，目标是像素时才看列出的那几把锁。
 - **快速蒙版模式下画笔画到通道上**，不管当前图层是什么（`guardLayer`）；需要 `guard.mask` 的命令在快速蒙版里拒绝：“This command does not work in Quick Mask mode yet.”。组的蒙版和普通蒙版一样能画，组本身没有像素（以 group 为目标时提示 “because the target layer is a group”，调整图层同理）。
 - **用历史步骤做预览的对话框**（Layer Style、Fade、Background Eraser 的拖动等）：第一次提交是新步骤，之后的提交带 `amend` 替换它，所以对话框只留下一步；Cancel 撤掉这一步。Esc 执行对话框自己的 Cancel（`ui/dialogs/frame.tsx` 的 `useCancel` / `dialogCancel`），不会把预览步骤留下。
-- **可录制的命令**在检查通过、即将提交时调 `recordStep`（`core/macroStore.ts`），被拒绝的命令不留步骤（见“窗口 ▸ 动作”）。
+- **可录制的命令**在检查通过、即将提交时调 `recordStep`（`state/presets/macroStore.ts`），被拒绝的命令不留步骤（见“窗口 ▸ 动作”）。
 
 ## 1. 编辑（Edit）
 
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
-| Edit ▸ Copy（⌘C）/ Copy Merged（⇧⌘C）/ Cut（⌘X） | 复制选区内容（Copy Merged 取合成） | 页面内的剪贴板，所有打开的文档共用，存直通 RGBA。有选区时取选区边界内的像素，alpha 乘以选区覆盖率；没有选区时取整个图层（Copy Merged 取整个画布的合成）。protocol §5.18 | `core/actions/clipboard.ts`：`copySelection`、`cutSelection`、`selectedPixels` |
+| Edit ▸ Copy（⌘C）/ Copy Merged（⇧⌘C）/ Cut（⌘X） | 复制选区内容（Copy Merged 取合成） | 页面内的剪贴板，所有打开的文档共用，存直通 RGBA。有选区时取选区边界内的像素，alpha 乘以选区覆盖率；没有选区时取整个图层（Copy Merged 取整个画布的合成）。protocol §5.18 | `actions/clipboard.ts`：`copySelection`、`cutSelection`、`selectedPixels` |
 | Edit ▸ Paste（⌘V） | 贴到新图层 | 在当前图层上面新建图层，放回复制时的位置 | `paste` |
 | Edit ▸ Paste Special ▸ Paste in Place（⇧⌘V）/ Paste Into（⌥⇧⌘V）/ Paste Outside | 原位粘贴；贴入：以选区为图层蒙版、内容居中在选区里；外部粘贴：以反选为蒙版 | 同；贴入 / 外部粘贴把剪贴板矩形移到选区外接矩形的中心，`pixels.paste` 的 `mask`，选区随后取消（可 Reselect）。⌘V 本身仍是原位粘贴（Photoshop 是贴到视图中心） | `paste(kind)` |
 | Edit ▸ Toggle Last State（⌥⌘Z） | 在当前状态与上一状态之间来回切换 | 第一次撤销一步并记住光标，紧接着再按就重做回来 | `toggleLastState` |
@@ -21,47 +21,47 @@
 | File ▸ Close All（⌥⌘W） | 关闭全部文档 | 同（逐个关闭，不提示保存） | `closeAll` |
 | Select ▸ All Layers（⌥⌘A）/ Similar Layers | 选中所有图层（背景层除外）/ 与当前图层同类的图层 | 同；底层名为 “Background” 时不选；同类按图层 `kind` | `selectAllLayers` / `selectSimilarLayers` |
 | Layer ▸ Hide Layers（⌘,） | 隐藏所选图层 | 同；所选里有隐藏的就全部显示（历史 “Show Layers”） | `hideLayers` |
-| Edit ▸ Fill…（⇧F5） | Contents（前景 / 背景 / 黑 / 50% 灰 / 白 / 图案 / 内容识别）、Blending | Contents 全部支持，Opacity 可调（内容识别忽略 Opacity）；其他混合模式 v1 不做。走 `fill.apply`；内容识别走 `fill.content_aware`（protocol §5.0），需要选区，每次随机种子 | `ui/dialogs/edit.tsx` `FillDialog`；`core/actions/fill.ts` `fillWith` |
-| Edit ▸ Define Pattern… | 矩形选区内（或整个画布）的图像成为图案预设 | 取合成；图案是页面上的预设库（`core/patterns.ts`，`store.patterns`），和 Photoshop 一样不属于文档内容；填充时把图案块的像素随 op 一起发（protocol §5.1 `fill.pattern`）。缩略图由 `patternThumb` 平铺生成 | `definePattern` |
-| Edit ▸ Fade…（⇧⌘F） | 把上一历史步骤的结果按不透明度 / 模式淡回它之前的状态 | 走 `history.fade`（protocol 的 Fade 一节）。预览提交 “Fade <步骤名>” 并 amend；OK 留一步，Cancel 撤销 | `core/actions/history.ts` `fadeTarget`；`FadeDialog` |
-| Edit ▸ Stroke… | Stroke（宽度、颜色）、Location（内 / 居中 / 外）、Blending | 同 Photoshop 的三组设置，Blending 只有不透明度 | `StrokeSelectionDialog`（`ui/dialogs/selection.tsx`）；`core/actions/selection.ts` `strokeSelection` |
+| Edit ▸ Fill…（⇧F5） | Contents（前景 / 背景 / 黑 / 50% 灰 / 白 / 图案 / 内容识别）、Blending | Contents 全部支持，Opacity 可调（内容识别忽略 Opacity）；其他混合模式 v1 不做。走 `fill.apply`；内容识别走 `fill.content_aware`（protocol §5.0），需要选区，每次随机种子 | `ui/dialogs/edit.tsx` `FillDialog`；`actions/fill.ts` `fillWith` |
+| Edit ▸ Define Pattern… | 矩形选区内（或整个画布）的图像成为图案预设 | 取合成；图案是页面上的预设库（`model/patterns.ts`，`store.patterns`），和 Photoshop 一样不属于文档内容；填充时把图案块的像素随 op 一起发（protocol §5.1 `fill.pattern`）。缩略图由 `patternThumb` 平铺生成 | `definePattern` |
+| Edit ▸ Fade…（⇧⌘F） | 把上一历史步骤的结果按不透明度 / 模式淡回它之前的状态 | 走 `history.fade`（protocol 的 Fade 一节）。预览提交 “Fade <步骤名>” 并 amend；OK 留一步，Cancel 撤销 | `actions/history.ts` `fadeTarget`；`FadeDialog` |
+| Edit ▸ Stroke… | Stroke（宽度、颜色）、Location（内 / 居中 / 外）、Blending | 同 Photoshop 的三组设置，Blending 只有不透明度 | `StrokeSelectionDialog`（`ui/dialogs/selection.tsx`）；`actions/selection.ts` `strokeSelection` |
 | File ▸ Open / Save As（PSD 的调整、填充图层与样式） | — | 15 种调整图层、纯色 / 渐变填充图层、九种图层效果双向保留（protocol §3.2）；部分映射的写进 PSD Compatibility 报告 | `native/src/document/psd_layers.cpp` |
-| Filter ▸ 上次滤镜（⌃⌘F）；滤镜对话框记住设置 | 菜单顶部是上次用过的滤镜名，⌃⌘F 按原设置再做一次；各滤镜对话框打开时是上次的设置 | 同 PS。对话框的状态由 `core/sticky.ts` `useSticky` 按对话框保存（页面重载后清空）；上次滤镜记在 `store.lastFilter`。没有 ⌃⌥⌘F（带对话框重做） | `applyLastFilter`；`useSticky` |
-| Filter ▸ Convert for Smart Filters；对智能对象使用滤镜 | 智能滤镜：滤镜列在图层下方，可单独或整体隐藏、删除、双击重新编辑，带滤镜蒙版 | 菜单项把像素图层转成智能对象。之后 Filter 菜单里的滤镜（对话框预览照旧，在 GPU 上叠在当前结果上，但忽略选区）都追加为智能滤镜；图层面板在图层下列出 “Smart Filters” 和每个滤镜（最新的在上），眼睛图标单独 / 整体开关，右键菜单 Disable / Enable、Delete Smart Filter、Clear Smart Filters；变换智能对象时滤镜在变换之后重算。双击滤镜行重新打开它的对话框（带原设置）：打开时先把该滤镜临时关掉，预览叠在去掉它的结果上，OK 撤销这一步后用新参数替换（历史 “Edit <滤镜名>”），Cancel 撤销；不是最后一个滤镜时预览的顺序是近似的。没有滤镜蒙版、混合选项、拖动排序；液化与变形仍要求像素图层。protocol §5.17.2 | `core/actions/smartFilters.ts`；`ui/panels/layers.tsx` `SmartFilterRows`；`core/actions/filters.ts`（`whole` 预览） |
-| Layer ▸ Smart Objects ▸ Convert to Smart Object；Layer ▸ Rasterize ▸ Smart Object | 内嵌智能对象：变换不损失原像素 | 只有内嵌（无链接、无“编辑内容”、无智能滤镜）；Free Transform 的拖动预览仍是当前像素，提交后由 Worker 从源图重画。图层缩略图右下角有标记，属性面板显示内容尺寸、缩放、角度。protocol §5.17.1 | `core/actions/text.ts` `convertToSmartObject`、`rasterizeType`；`ui/panels/properties.tsx` |
-| Select ▸ Select and Mask… | 工作区：视图模式、边缘检测、全局调整、输出 | 停靠在右侧的对话框（画布可见）：视图 Overlay / On Black / On White（显示着色器按选区值叠加）；Radius（三分图 + 局部颜色模型）、Smooth、Feather、Contrast、Shift Edge；输出到选区或图层蒙版。没有调整画笔、智能半径、净化颜色。protocol §5.6.1.1 | `ui/dialogs/selection.tsx` `SelectAndMaskDialog`；`core/actions/selection.ts` `previewRefine` / `finishRefine` / `cancelRefine` |
-| Edit ▸ Assign Profile… | 改变颜色数值的含义（不改数值）：不做色彩管理 / 工作 RGB / 指定配置文件 | 同 PS 三个选项；配置文件只有内置的 sRGB、Display P3、Adobe RGB (1998)、ProPhoto RGB。`image.assign_profile`（protocol §3.3），可录为动作 | `ui/dialogs/profiles.tsx` `AssignProfileDialog`；`core/actions/profiles.ts` `assignProfile` |
+| Filter ▸ 上次滤镜（⌃⌘F）；滤镜对话框记住设置 | 菜单顶部是上次用过的滤镜名，⌃⌘F 按原设置再做一次；各滤镜对话框打开时是上次的设置 | 同 PS。对话框的状态由 `ui/hooks/sticky.ts` `useSticky` 按对话框保存（页面重载后清空）；上次滤镜记在 `store.lastFilter`。没有 ⌃⌥⌘F（带对话框重做） | `applyLastFilter`；`useSticky` |
+| Filter ▸ Convert for Smart Filters；对智能对象使用滤镜 | 智能滤镜：滤镜列在图层下方，可单独或整体隐藏、删除、双击重新编辑，带滤镜蒙版 | 菜单项把像素图层转成智能对象。之后 Filter 菜单里的滤镜（对话框预览照旧，在 GPU 上叠在当前结果上，但忽略选区）都追加为智能滤镜；图层面板在图层下列出 “Smart Filters” 和每个滤镜（最新的在上），眼睛图标单独 / 整体开关，右键菜单 Disable / Enable、Delete Smart Filter、Clear Smart Filters；变换智能对象时滤镜在变换之后重算。双击滤镜行重新打开它的对话框（带原设置）：打开时先把该滤镜临时关掉，预览叠在去掉它的结果上，OK 撤销这一步后用新参数替换（历史 “Edit <滤镜名>”），Cancel 撤销；不是最后一个滤镜时预览的顺序是近似的。没有滤镜蒙版、混合选项、拖动排序；液化与变形仍要求像素图层。protocol §5.17.2 | `actions/smartFilters.ts`；`ui/panels/layers.tsx` `SmartFilterRows`；`actions/filters.ts`（`whole` 预览） |
+| Layer ▸ Smart Objects ▸ Convert to Smart Object；Layer ▸ Rasterize ▸ Smart Object | 内嵌智能对象：变换不损失原像素 | 只有内嵌（无链接、无“编辑内容”、无智能滤镜）；Free Transform 的拖动预览仍是当前像素，提交后由 Worker 从源图重画。图层缩略图右下角有标记，属性面板显示内容尺寸、缩放、角度。protocol §5.17.1 | `actions/text.ts` `convertToSmartObject`、`rasterizeType`；`ui/panels/properties.tsx` |
+| Select ▸ Select and Mask… | 工作区：视图模式、边缘检测、全局调整、输出 | 停靠在右侧的对话框（画布可见）：视图 Overlay / On Black / On White（显示着色器按选区值叠加）；Radius（三分图 + 局部颜色模型）、Smooth、Feather、Contrast、Shift Edge；输出到选区或图层蒙版。没有调整画笔、智能半径、净化颜色。protocol §5.6.1.1 | `ui/dialogs/selection.tsx` `SelectAndMaskDialog`；`actions/selection.ts` `previewRefine` / `finishRefine` / `cancelRefine` |
+| Edit ▸ Assign Profile… | 改变颜色数值的含义（不改数值）：不做色彩管理 / 工作 RGB / 指定配置文件 | 同 PS 三个选项；配置文件只有内置的 sRGB、Display P3、Adobe RGB (1998)、ProPhoto RGB。`image.assign_profile`（protocol §3.3），可录为动作 | `ui/dialogs/profiles.tsx` `AssignProfileDialog`；`actions/profiles.ts` `assignProfile` |
 | Edit ▸ Convert to Profile… | 把颜色数值转换到目标配置文件，外观不变 | 意图固定为相对比色（显示但不可改），没有黑场补偿 / 仿色选项。`image.convert_profile` | `ConvertProfileDialog`；`convertProfile` |
-| File ▸ Open 时的 Embedded Profile Mismatch | 使用嵌入的 / 转换到工作空间 / 丢弃 | 同 PS 三个选项，默认“使用嵌入的”；取消则不打开。只在嵌入了受支持的非 sRGB 配置文件时出现（先用 `asset.profile` 探测） | `ProfileMismatchDialog`；`core/actions/files.ts` `openImage` |
-| Edit ▸ Free Transform（⌘T） | 变换框 | 有选区时只变换选中的像素（形状图层忽略选区，整层变换） | `core/actions/transform.ts` `beginTransform` |
+| File ▸ Open 时的 Embedded Profile Mismatch | 使用嵌入的 / 转换到工作空间 / 丢弃 | 同 PS 三个选项，默认“使用嵌入的”；取消则不打开。只在嵌入了受支持的非 sRGB 配置文件时出现（先用 `asset.profile` 探测） | `ProfileMismatchDialog`；`actions/files.ts` `openImage` |
+| Edit ▸ Free Transform（⌘T） | 变换框 | 有选区时只变换选中的像素（形状图层忽略选区，整层变换） | `actions/transform.ts` `beginTransform` |
 | Edit ▸ Transform ▸ Scale / Rotate / Skew / Distort / Perspective | 进入对应模式的自由变换 | Scale、Rotate 就是普通变换框；Skew / Distort / Perspective 把框变成（或保持）任意四边形（`updateQuad`）。提交时，映射是仿射的（平行四边形或没有四边形）发 6 个数，否则发 3×3 矩阵（protocol §5.5），步骤名按模式取 Skew / Distort / Perspective / Free Transform | `transformMode`、`transformHomography`、`transformAffine`、`commitTransform` |
 | Image ▸ Image Rotation ▸ Arbitrary… | 任意角度旋转画布（°CW / °CCW），画布扩大到能容下旋转后的图像，背景图层露出的角用背景色 | 同 PS；一步 “Rotate Canvas”；文字、形状图层变成像素图层；protocol §5.19 | `RotateArbitraryDialog`；`rotateArbitrary` |
-| Edit ▸ Content-Aware Scale（⌥⇧⌘C） | 内容识别缩放：按变换框缩放时保留重要内容；Amount、保护（Alpha 通道）、保护肤色 | 变换框只缩放和移动（不能旋转），Enter 提交 `layer.content_aware_scale`（protocol §5.5.2）。拖动时的预览是普通缩放，提交后才是接缝裁剪的结果；没有 Amount、保护通道、保护肤色；只对像素图层、无选区 | `beginContentAwareScale`；`core/actions/transform.ts` `commitTransform` |
-| Edit ▸ Puppet Warp | 操控变形：在图层网格上加图钉，拖图钉弯曲，⌥点图钉删除；模式（刚性 / 正常 / 扭曲）、浓度、扩展、图钉深度、旋转 | 点空白处加图钉（位置换算回未变形前），拖图钉弯曲，⌥ 点删除，Enter 确定、Esc 取消。变形用移动最小二乘（刚性，权重 1/d²）：页面把“当前图钉 → 原位置”的反向映射算到画布网格上，预览用 129 点网格交给 GPU（滤镜 kind 40），确定时用 513 点网格经 `filter.liquify` 提交（同一节点约定，protocol §5.1）。网格线按正向映射画在图层范围上。只有刚性模式；没有浓度、扩展、图钉深度和旋转角 | `tools/puppet.ts`；`core/actions/puppet.ts`；`ui/PuppetOverlay.tsx` |
-| Edit ▸ Transform ▸ Warp | 网格变形：角点、方向线手柄、在网格内拖动；选项栏的变形样式（Arc、Bulge、Flag……）和弯曲 | 一块双三次 Bézier 曲面（16 个控制点，`tools/warp.ts`）：拖角点（连同它的两个方向线手柄）、拖手柄，或在网格内拖动（按该点的 Bernstein 权重最小范数地移动全部控制点，使光标下的点跟着走）；选项栏 Warp：Custom / Arc / Bulge / Flag，Bend −100..100 %。画布上画边界、1/3 与 2/3 等参线、角点方块和手柄圆点。预览走 GPU 滤镜预览（kind 37，逐像素牛顿求逆），Enter / ✓ 提交 `layer.warp`（protocol §5.5.1），Esc / ✗ 取消。整层变形：有选区时提示先取消选择；不变形图层蒙版；没有 Rise、Wave 等其余样式、拆分网格、自定义网格密度 | `core/actions/warp.ts` `beginWarp` / `commitWarp`；`ui/WarpOverlay.tsx`；`ui/viewport/gestures/navigate.ts` `warpGesture`；选项栏 `OptionsBar` |
+| Edit ▸ Content-Aware Scale（⌥⇧⌘C） | 内容识别缩放：按变换框缩放时保留重要内容；Amount、保护（Alpha 通道）、保护肤色 | 变换框只缩放和移动（不能旋转），Enter 提交 `layer.content_aware_scale`（protocol §5.5.2）。拖动时的预览是普通缩放，提交后才是接缝裁剪的结果；没有 Amount、保护通道、保护肤色；只对像素图层、无选区 | `beginContentAwareScale`；`actions/transform.ts` `commitTransform` |
+| Edit ▸ Puppet Warp | 操控变形：在图层网格上加图钉，拖图钉弯曲，⌥点图钉删除；模式（刚性 / 正常 / 扭曲）、浓度、扩展、图钉深度、旋转 | 点空白处加图钉（位置换算回未变形前），拖图钉弯曲，⌥ 点删除，Enter 确定、Esc 取消。变形用移动最小二乘（刚性，权重 1/d²）：页面把“当前图钉 → 原位置”的反向映射算到画布网格上，预览用 129 点网格交给 GPU（滤镜 kind 40），确定时用 513 点网格经 `filter.liquify` 提交（同一节点约定，protocol §5.1）。网格线按正向映射画在图层范围上。只有刚性模式；没有浓度、扩展、图钉深度和旋转角 | `model/geometry/puppet.ts`；`actions/puppet.ts`；`ui/overlays/puppet.tsx` |
+| Edit ▸ Transform ▸ Warp | 网格变形：角点、方向线手柄、在网格内拖动；选项栏的变形样式（Arc、Bulge、Flag……）和弯曲 | 一块双三次 Bézier 曲面（16 个控制点，`model/geometry/warp.ts`）：拖角点（连同它的两个方向线手柄）、拖手柄，或在网格内拖动（按该点的 Bernstein 权重最小范数地移动全部控制点，使光标下的点跟着走）；选项栏 Warp：Custom / Arc / Bulge / Flag，Bend −100..100 %。画布上画边界、1/3 与 2/3 等参线、角点方块和手柄圆点。预览走 GPU 滤镜预览（kind 37，逐像素牛顿求逆），Enter / ✓ 提交 `layer.warp`（protocol §5.5.1），Esc / ✗ 取消。整层变形：有选区时提示先取消选择；不变形图层蒙版；没有 Rise、Wave 等其余样式、拆分网格、自定义网格密度 | `actions/warp.ts` `beginWarp` / `commitWarp`；`ui/overlays/warp.tsx`；`ui/viewport/gestures/navigate.ts` `warpGesture`；选项栏 `OptionsBar` |
 | Edit ▸ Transform ▸ Rotate 180° / 90° / Flip | 精确的旋转和翻转 | 绕图层（或选中像素）边界的中心做精确的四分之一转和翻转；中心取整到使像素中心落在像素中心上，最近邻采样，所以没有任何像素值改变 | `transformPreset` |
-| 变换框上的拖动 | ⌘ 拖角 = Distort，⌘ 拖边 = Skew；Perspective 拖角时镜像 | 模式来自 Edit ▸ Transform 或 ⌘。选中像素的变换和 Transform Selection 只允许仿射：只有边上的 Skew。拖动规则见 `tools/projective.ts` `dragQuad`：Distort 自由移动角点；Perspective 移动角点，并把同样的位移镜像到沿拖动主轴共边的那个角点；Skew 让一条边的两个角点沿边滑动；任何模式下拖边的手柄都移动这条边的两个角点 | `ui/Viewport.tsx`（变换手势）；`dragQuad` |
+| 变换框上的拖动 | ⌘ 拖角 = Distort，⌘ 拖边 = Skew；Perspective 拖角时镜像 | 模式来自 Edit ▸ Transform 或 ⌘。选中像素的变换和 Transform Selection 只允许仿射：只有边上的 Skew。拖动规则见 `model/geometry/projective.ts` `dragQuad`：Distort 自由移动角点；Perspective 移动角点，并把同样的位移镜像到沿拖动主轴共边的那个角点；Skew 让一条边的两个角点沿边滑动；任何模式下拖边的手柄都移动这条边的两个角点 | `ui/viewport/viewport.tsx`（变换手势）；`dragQuad` |
 
 ## 2. 图像（Image）
 
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
-| Image ▸ Duplicate… | 复制文档 | Worker 复制整个文档（`document.duplicate`，protocol §4），页面为它开新会话、新标签，名字是 “<原名> copy” | `core/actions/documents.ts` `duplicateDocument`；`DocumentSession.duplicate` |
+| Image ▸ Duplicate… | 复制文档 | Worker 复制整个文档（`document.duplicate`，protocol §4），页面为它开新会话、新标签，名字是 “<原名> copy” | `actions/documents.ts` `duplicateDocument`；`DocumentSession.duplicate` |
 | Image ▸ Apply Image… | 把源（文档 / 图层 / 通道，可反相）按混合模式与不透明度混合到当前图层；保留透明区域、蒙版 | 源是“合并”或本文档的一个图层，通道 RGB / 红 / 绿 / 蓝，反相、混合模式（图层混合模式列表）、不透明度；没有别的文档、蒙版与“保留透明区域”；Worker 预览 | `ui/dialogs/applyImage.tsx`（`image.apply`） |
-| Image ▸ Trim… | 按透明或左上 / 右下角像素颜色裁掉边缘 | Worker 的 `canvas.trim` 合成并找出与透明（或角点颜色）不同的范围，只裁勾选的边，一个事务；没有可裁的给出提示、不留历史步骤 | `TrimDialog`（`ui/dialogs/image.tsx`）；`core/actions/image.ts` `trimImage` |
-| Image ▸ Reveal All | 把画布扩大到能装下所有图层（含画布外的隐藏像素） | 同（Worker `canvas.reveal_all`），背景图层新增部分填背景色；一个历史步骤 “Reveal All” | `core/actions/image.ts` `revealAll` |
+| Image ▸ Trim… | 按透明或左上 / 右下角像素颜色裁掉边缘 | Worker 的 `canvas.trim` 合成并找出与透明（或角点颜色）不同的范围，只裁勾选的边，一个事务；没有可裁的给出提示、不留历史步骤 | `TrimDialog`（`ui/dialogs/image.tsx`）；`actions/image.ts` `trimImage` |
+| Image ▸ Reveal All | 把画布扩大到能装下所有图层（含画布外的隐藏像素） | 同（Worker `canvas.reveal_all`），背景图层新增部分填背景色；一个历史步骤 “Reveal All” | `actions/image.ts` `revealAll` |
 | 裁剪工具 ▸ 删除裁剪的像素 | 勾选时删掉画布外的像素；不勾选时保留为隐藏像素 | 同（`canvas.crop` 的 `delete_cropped`，默认勾选）；Image ▸ Crop 与裁切总是删除 | 选项栏 `OptionsBar.tsx`；`store.cropDelete` |
 | Image ▸ Image Rotation | 整个画布旋转 / 翻转 | 无损（protocol §5.19） | `rotateImage` |
 | Image ▸ Crop | 裁到选区 | 画布裁到选区边界 | `cropToSelection` |
 | Image ▸ Adjustments ▸ HDR Toning… | 局部适应：边缘光（半径、强度）、色调和细节（灰度系数、曝光、细节）、高级（阴影、高光、自然饱和度、饱和度）、色调曲线；其他方法 | 只有“局部适应”，没有色调曲线与其他三种方法；对数亮度的基础 / 细节分解（protocol §5.11）；它是滤镜种类，所以对智能对象会成为智能滤镜；Worker 预览 | `HdrToningDialog`（`tone.tsx`） |
 | Image ▸ Adjustments ▸ Match Color… | 让当前图层的颜色统计接近另一图像 / 图层：明亮度、颜色强度、渐隐、中和；源可以是别的文档 | 源只能是同一文档里的图层；YCbCr 均值 / 标准差匹配（Reinhard 式），没有“使用选区计算”的两个选项；Worker 预览（提交后撤销，通用的 `previewWorkerOp` / `finishWorkerOp`） | `ui/dialogs/matchColor.tsx` |
 | Image ▸ Adjustments ▸ 各项 | 破坏性调整，带 Preview | 共用控件（见下面“调整控件”）+ Preview，OK 时破坏性应用。Gradient Map 对话框从前景色 → 背景色开始（`initialAdjustment`） | `ui/dialogs/adjust.tsx` `AdjustDialog`；`applyAdjust` |
-| Image ▸ Auto Tone（⇧⌘L）/ Auto Contrast（⌥⇧⌘L）/ Auto Color（⇧⌘B）/ Adjustments ▸ Equalize | 从直方图算参数，立即应用 | Worker 由图层直方图计算（protocol §5.7），和 Photoshop 一样不开对话框直接应用 | `core/actions/adjust.ts` `autoAdjust` |
+| Image ▸ Auto Tone（⇧⌘L）/ Auto Contrast（⌥⇧⌘L）/ Auto Color（⇧⌘B）/ Adjustments ▸ Equalize | 从直方图算参数，立即应用 | Worker 由图层直方图计算（protocol §5.7），和 Photoshop 一样不开对话框直接应用 | `actions/adjust.ts` `autoAdjust` |
 | Image ▸ Adjustments ▸ Replace Color… | 吸取颜色，容差内的颜色改 H/S/L | 点画布取色；Fuzziness 放宽匹配（灰度预览同 Color Range）；Hue / Saturation / Lightness 改变匹配到的颜色。对话框不挡画布 | `ReplaceColorDialog` |
 
 ### 调整控件（Image ▸ Adjustments 与调整图层 Properties 共用）
 
-`ui/adjustControls.tsx` 的 `AdjustControlsProps`：`onChange` 每次编辑都触发（预览），`onCommit` 在一次手势结束时触发（松开滑块或曲线、离开输入框或按 Enter），Properties 面板就在这时记一个历史步骤。
+`ui/widgets/adjustControls.tsx` 的 `AdjustControlsProps`：`onChange` 每次编辑都触发（预览），`onCommit` 在一次手势结束时触发（松开滑块或曲线、离开输入框或按 Enter），Properties 面板就在这时记一个历史步骤。
 
 | 调整 | Photoshop | 本实现 |
 |---|---|---|
@@ -76,7 +76,7 @@
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
 | Layer ▸ New ▸ Layer via Copy（⌘J）/ Layer via Cut（⇧⌘J） | 选区内容复制 / 剪切到新图层 | 没有选区时 ⌘J 复制整个图层，和 Photoshop 一样 | `layerViaCopy` |
-| Layer ▸ Merge Down / Merge Layers（⌘E） | 选了多层时合并所选，否则向下合并；对组是 Merge Group | 对组：组的内容合成一层，带组的不透明度和模式 | `core/actions/layers.ts` `mergeDown` |
+| Layer ▸ Merge Down / Merge Layers（⌘E） | 选了多层时合并所选，否则向下合并；对组是 Merge Group | 对组：组的内容合成一层，带组的不透明度和模式 | `actions/layers.ts` `mergeDown` |
 | Layer ▸ Merge Visible（⇧⌘E） | 所有可见层合到最上面的可见层 | 隐藏层保留 | `mergeVisible` |
 | 盖印可见图层（⌥⇧⌘E）/ 盖印所选图层（⌥⌘E） | 按住 ⌥ 选 Merge Visible / Merge Layers：把可见内容（或所选图层）合成到当前层上方的新图层，原图层不动；只选一层时 ⌥⌘E 把它的副本合并到下一层 | `layer.stamp`；可见盖印叫 “Layer N”，所选盖印叫 “<最上层名> (merged)”。菜单栏没有 ⌥ 换项，所以 Layer 菜单里多了一项 Stamp Visible；只选一层时 ⌥⌘E 是向下盖印（`layer.merge_down` `keep`，历史 “Stamp Down”） | `stampVisible` / `stampSelected` |
 | Layer ▸ Flatten Image | 拼合 | 一个不透明的 Background，底色白；隐藏层丢弃 | `flattenImage` |
@@ -84,19 +84,19 @@
 | Layer ▸ Align | 对齐到选区或所选图层 | 有选区时对齐到选区边界，否则对齐到所选图层的总边界（只有一层时对齐到画布） | `alignLayers` |
 | Layer ▸ Distribute | 均匀分布 | 至少三层；中心（或边）在最外两层之间等距 | `distributeLayers` |
 | Layer ▸ Group Layers（⌘G）/ New Group / Layers 面板的文件夹按钮 | 编组 | 包住当前图层；`empty` 时在当前层上面新建空组（文件夹按钮） | `groupLayer` |
-| Layer ▸ New Adjustment Layer / Adjustments 面板 | 在当前层上新建调整图层，Properties 显示设置 | Photoshop 的默认值 + 全显示蒙版。菜单顺序同 Photoshop（`core/adjustments.ts` `LAYER_ADJUSTMENTS`，Desaturate 不是调整图层）；默认值（`defaultAdjustment`）除了本身必然改变图像的种类外，都让图像保持不变。Properties 面板实时编辑（`DocumentSession.previewAdjustment` 只改显示），手势结束时提交一步（`commitAdjustment`）；提交后的设置变化（撤销、别处编辑）会让面板重新挂载 | `newAdjustmentLayer`、`commitAdjustment`；`ui/panels/properties.tsx` `AdjustmentProperties`、`AdjustmentsPage` |
+| Layer ▸ New Adjustment Layer / Adjustments 面板 | 在当前层上新建调整图层，Properties 显示设置 | Photoshop 的默认值 + 全显示蒙版。菜单顺序同 Photoshop（`model/adjustments.ts` `LAYER_ADJUSTMENTS`，Desaturate 不是调整图层）；默认值（`defaultAdjustment`）除了本身必然改变图像的种类外，都让图像保持不变。Properties 面板实时编辑（`DocumentSession.previewAdjustment` 只改显示），手势结束时提交一步（`commitAdjustment`）；提交后的设置变化（撤销、别处编辑）会让面板重新挂载 | `newAdjustmentLayer`、`commitAdjustment`；`ui/panels/properties.tsx` `AdjustmentProperties`、`AdjustmentsPage` |
 | 选中调整图层 | 调整图层没有像素，总是以蒙版为目标 | 同 Photoshop（`DocumentSession.setActive`） | — |
 | Layer ▸ New Fill Layer ▸ Pattern… | 图案填充图层：选图案、缩放、与图层链接、贴紧原点 | 用第一个预设图案（Checkerboard）建层；Properties 里点图案换图（随请求发一次图块像素）、Scale 1–1000 %（只发参数）。图案从画布原点平铺；没有角度、链接、贴紧原点；PSD 导出为像素。protocol §5.17 | `newFillLayer('pattern')`；`ui/panels/properties.tsx` `PatternFillProperties` |
-| 渐变编辑器（选项栏渐变条） | 预设、名称 / 新建、渐变类型（实底 / 杂色）、平滑度；上方不透明度色标、下方颜色色标、中点菱形；点空白加色标、拖动移动、拖离删除；色标颜色可为前景 / 背景 / 用户色 | 同 Photoshop，只有“实底”，没有平滑度、杂色渐变、导入 / 导出；用户预设存在浏览器本地（Alt-点击删除）。两色、中点 50 % 的渐变照旧发 `from` / `to`，其余发 `stops`（protocol §5.2） | `ui/dialogs/gradientEditor.tsx`；`core/gradient.ts`、`core/gradientPresets.ts` |
-| 图层样式 ▸ 渐变叠加、渐变填充图层的“渐变” | 渐变条，点开渐变编辑器 | 原来的“从 / 到 / 起止不透明度”四行换成一个渐变条（`GradientField`），点开同一个渐变编辑器（含不透明度色标）；两色、中点 50 % 时仍写 `from` / `to` | `ui/gradientField.tsx` |
-| Layer ▸ Layer Style ▸ Pattern Overlay… | 混合模式、不透明度、图案（图案拾色器）、缩放、与图层链接、贴紧原点 | 混合模式、不透明度、图案（内置与已定义的图案）、缩放 1–1000 %；图案从文档原点平铺。没有“与图层链接”“贴紧原点”、从当前图案新建预设；同时开着颜色 / 渐变叠加时图案叠加画在它们上面（PS 在下面）；图层复合切换到另一个图案会被拒绝（一个事务只带一份图案像素）；不进 PSD | `previewLayerStyle`（带图案像素）；`ui/layerStyle.tsx` |
+| 渐变编辑器（选项栏渐变条） | 预设、名称 / 新建、渐变类型（实底 / 杂色）、平滑度；上方不透明度色标、下方颜色色标、中点菱形；点空白加色标、拖动移动、拖离删除；色标颜色可为前景 / 背景 / 用户色 | 同 Photoshop，只有“实底”，没有平滑度、杂色渐变、导入 / 导出；用户预设存在浏览器本地（Alt-点击删除）。两色、中点 50 % 的渐变照旧发 `from` / `to`，其余发 `stops`（protocol §5.2） | `ui/dialogs/gradientEditor.tsx`；`model/gradient.ts`、`state/presets/gradientPresets.ts` |
+| 图层样式 ▸ 渐变叠加、渐变填充图层的“渐变” | 渐变条，点开渐变编辑器 | 原来的“从 / 到 / 起止不透明度”四行换成一个渐变条（`GradientField`），点开同一个渐变编辑器（含不透明度色标）；两色、中点 50 % 时仍写 `from` / `to` | `ui/widgets/gradientField.tsx` |
+| Layer ▸ Layer Style ▸ Pattern Overlay… | 混合模式、不透明度、图案（图案拾色器）、缩放、与图层链接、贴紧原点 | 混合模式、不透明度、图案（内置与已定义的图案）、缩放 1–1000 %；图案从文档原点平铺。没有“与图层链接”“贴紧原点”、从当前图案新建预设；同时开着颜色 / 渐变叠加时图案叠加画在它们上面（PS 在下面）；图层复合切换到另一个图案会被拒绝（一个事务只带一份图案像素）；不进 PSD | `previewLayerStyle`（带图案像素）；`ui/dialogs/layerStyle.tsx` |
 | Layer ▸ Matting ▸ Defringe… / Remove Black Matte / Remove White Matte | 去边与移去黑 / 白色杂边；颜色净化 | 去边按宽度从完全不透明像素向半透明边缘传颜色；黑 / 白杂边按预乘反推颜色（`layer.matting`）；没有“颜色净化” | `actions/retouch.ts` `matting`；`DefringeDialog` |
-| Layer ▸ New Fill Layer ▸ Solid Color / Gradient | 纯色填充（前景色）或渐变填充（前景 → 背景） | 默认值同 Photoshop；Properties 编辑，每次修改一步；有选区时 Worker 把它遮罩到选区（protocol §5.17） | `core/actions/shapes.ts` `newFillLayer`；`FillProperties` |
-| Layer ▸ Layer Style ▸ … | 效果列表 + 设置 | 只有有像素的图层能加样式。打开某个效果时自动勾上它（同 Photoshop）。每次修改（防抖后）提交预览，第一次新步骤、之后 amend；OK 留一个 “Layer Style” 步骤，Cancel 撤销。各效果默认值同 Photoshop（`core/styles.ts` `DEFAULT_STYLE`），没有样式的图层从全部关闭开始 | `openLayerStyle`、`previewLayerStyle`；`ui/layerStyle.tsx` |
+| Layer ▸ New Fill Layer ▸ Solid Color / Gradient | 纯色填充（前景色）或渐变填充（前景 → 背景） | 默认值同 Photoshop；Properties 编辑，每次修改一步；有选区时 Worker 把它遮罩到选区（protocol §5.17） | `actions/shapes.ts` `newFillLayer`；`FillProperties` |
+| Layer ▸ Layer Style ▸ … | 效果列表 + 设置 | 只有有像素的图层能加样式。打开某个效果时自动勾上它（同 Photoshop）。每次修改（防抖后）提交预览，第一次新步骤、之后 amend；OK 留一个 “Layer Style” 步骤，Cancel 撤销。各效果默认值同 Photoshop（`model/styles.ts` `DEFAULT_STYLE`），没有样式的图层从全部关闭开始 | `openLayerStyle`、`previewLayerStyle`；`ui/dialogs/layerStyle.tsx` |
 | Layers 面板的锁按钮 | 四把锁：透明像素、像素、位置、全部 | 顺序同 Photoshop（`ui/panels/layers.tsx` `LOCK_BUTTONS`）；只因所在组或“全部”而生效的锁显示为开但变暗。行尾的锁标：全部锁定时实心，部分锁定时浅色（`LockBadge`）。protocol §5.14 | `toggleLock` |
 | Layer ▸ Create / Release Clipping Mask（⌥⌘G） | 剪贴到下一层 | 切换当前层对下方图层的剪贴；面板上剪贴组的基底层名字加下划线（`isClipBase`） | `toggleClippingMask` |
 | Layers 面板：Shift / ⌘ 点击 | 范围选 / 增减 | Shift 选当前行到点击行之间的所有行；⌘ 加入或移出这一层（至少保留一层） | `ui/panels/layers.tsx` |
-| Layers 面板：拖放 | 拖到行上 / 行间 | 组的行中间一半表示“放进组”，其他行按中线分上下；拖到最后一行下面表示放到它下面。落点换算见 [page.md](page.md) 的图层树一节 | `dropAt`；`core/layerTree.ts` `planDrop` |
+| Layers 面板：拖放 | 拖到行上 / 行间 | 组的行中间一半表示“放进组”，其他行按中线分上下；拖到最后一行下面表示放到它下面。落点换算见 [page.md](page.md) 的图层树一节 | `dropAt`；`model/layerTree.ts` `planDrop` |
 
 ## 4. 选择（Select）
 
@@ -105,7 +105,7 @@
 | Select ▸ Modify ▸ Border / Smooth / Expand / Contract | 一个数字框 | 同 Photoshop | `ModifySelectionDialog`；`modifySelection` |
 | Select ▸ Color Range… | 点图像取样（Shift 加样），Fuzziness，选区预览 | 实时灰度预览由页面按 protocol §5.6.2 的覆盖率公式逐像素计算（`colorRangeValue`）；点画布在合成上取样（`sampleColorRange`，样本存在 `store.colorSamples`）。对话框不挡画布 | `ColorRangeDialog` |
 | Select ▸ Focus Area… | 按清晰度自动选出对焦区域：对焦范围（自动）、图像杂色级别（自动）、柔化边缘、输出到选区 / 蒙版 / 新图层等；视图模式、加减画笔 | 对焦范围（可勾 Auto）、图像杂色级别、柔化边缘、输出到 新选区 / 添加 / 减去 / 交叉；画布上即时预览（Worker 提交再撤销）。没有视图模式、加减画笔、输出到蒙版或新图层，杂色级别没有 Auto | `FocusAreaDialog`；`selection.focus_area` |
-| Select ▸ Edit in Quick Mask Mode（Q，工具栏颜色块下面的按钮） | 快速蒙版 | 进入时建一个快速蒙版通道，退出时删除（protocol §5.15）；显示为 Photoshop 的红色覆盖层 | `toggleQuickMask`；`ui/Toolbar.tsx` `QuickMaskButton` |
+| Select ▸ Edit in Quick Mask Mode（Q，工具栏颜色块下面的按钮） | 快速蒙版 | 进入时建一个快速蒙版通道，退出时删除（protocol §5.15）；显示为 Photoshop 的红色覆盖层 | `toggleQuickMask`；`ui/app/toolbar.tsx` `QuickMaskButton` |
 | Select ▸ Save Selection… | 目标通道，然后操作 | 新通道，或与已有通道组合 | `SaveSelectionDialog`；`saveSelection` |
 | Select ▸ Load Selection… / ⌘ 点击通道缩略图 | 源通道、反相、与当前选区的组合方式 | 同 Photoshop | `LoadSelectionDialog`；`loadSelection` |
 | Select ▸ Grow / Similar | 加入相邻（或全部）在魔棒容差内的像素 | 按选区颜色和魔棒容差（protocol §5.6） | `growSelection` |
@@ -113,14 +113,14 @@
 
 ## 5. 滤镜（Filter）
 
-带对话框的滤镜都在 `ui/dialogs/filters/*`，经 `core/actions/filters.ts` 预览和应用；参数含义以 protocol §5.11 为准。
+带对话框的滤镜都在 `ui/dialogs/filters/*`，经 `actions/filters.ts` 预览和应用；参数含义以 protocol §5.11 为准。
 
 - **扭曲类滤镜**（以及 Mosaic、Crystallize、Pointillize、Blur / Blur More、Sharpen / Sharpen More、Despeckle、Median、Dust & Scratches、Diffuse、Wind 等）在选区边界内（没有选区时整个画布）计算，和 Worker 一样；预览因此需要这个框和画布尺寸（`withDistortBox` 填 `FilterPreview.box` / `canvas`）。录制动作时不录这两个字段，播放时重算。
 - **没有对话框的滤镜**（Clouds、Solarize、Blur 等）：`applyFilterNow`。打开 HUD 时先短暂显示 GPU 预览（它的计算在后面的帧里跑），以便和 Worker 的结果对照。
 
 | 菜单 | Photoshop | 本实现 / 初值 | 入口 |
 |---|---|---|---|
-| Liquify…（⇧⌘X） | 独立工作区：左侧工具（向前变形、重建、顺时针旋转扭曲、褶皱、膨胀、冻结 / 解冻、脸部、手 / 缩放），中间预览，右侧画笔 / 重建 / 蒙版 / 视图选项 | 工作区布局同 PS；工具：向前变形 W、重建 R、顺时针旋转扭曲 C（按住 ⌥ 逆时针）、褶皱 S、膨胀 B（⌥ 互换）；画笔大小、密度、压力、速率；`[` `]` 改大小；⌘Z 撤销一笔（16 步）；Restore All；Show Mesh（按反向映射逐像素画，网格精确跟随内容）；Preview 关掉显示原图。预览在页面上按 mip 级别（长边 ≤ 1400）计算，OK 时把整张位移场一次发给 Worker（protocol §5.1）。没有冻结 / 解冻、平滑、左推、脸部识别、缩放 / 平移、显示背景、网格保存 / 载入；有选区时也作用于整个图层 | `ui/dialogs/liquify.tsx` `LiquifyDialog`；`core/liquify.ts` `LiquifyField`；`core/actions/liquify.ts` |
+| Liquify…（⇧⌘X） | 独立工作区：左侧工具（向前变形、重建、顺时针旋转扭曲、褶皱、膨胀、冻结 / 解冻、脸部、手 / 缩放），中间预览，右侧画笔 / 重建 / 蒙版 / 视图选项 | 工作区布局同 PS；工具：向前变形 W、重建 R、顺时针旋转扭曲 C（按住 ⌥ 逆时针）、褶皱 S、膨胀 B（⌥ 互换）；画笔大小、密度、压力、速率；`[` `]` 改大小；⌘Z 撤销一笔（16 步）；Restore All；Show Mesh（按反向映射逐像素画，网格精确跟随内容）；Preview 关掉显示原图。预览在页面上按 mip 级别（长边 ≤ 1400）计算，OK 时把整张位移场一次发给 Worker（protocol §5.1）。没有冻结 / 解冻、平滑、左推、脸部识别、缩放 / 平移、显示背景、网格保存 / 载入；有选区时也作用于整个图层 | `ui/dialogs/liquify.tsx` `LiquifyDialog`；`model/liquify.ts` `LiquifyField`；`actions/liquify.ts` |
 | Blur ▸ Box Blur… | (2r+1)² 方块内的均值 | 同 | `BoxBlurDialog` |
 | Blur ▸ Lens Blur… | 景深图（无 / 透明度 / 图层蒙版、模糊焦距、反相）、光圈（形状三角形到八边形、半径、叶片弯度、旋转）、镜面高光（亮度、阈值）、杂色 | 同（Worker 预览，`lens_blur`）；没有“设置焦点”的点按、杂色的高斯 / 单色选项；智能对象上景深按“无” | `LensBlurDialog` |
 | Blur ▸ Motion Blur… | 沿一条线的均值 | 同 | `MotionBlurDialog` |
@@ -131,13 +131,13 @@
 | Distort ▸ Pinch… / Spherize… | Amount -100..100 % | 同 | `AmountDistortDialog` |
 | Distort ▸ Polar Coordinates… | 直角 ↔ 极坐标 | 同 | `PolarDialog` |
 | Distort ▸ Ripple… | Amount -200..200 %，Size | Amount 是波高占四分之一波长的比例，负值反相；Size 选波长 | `RippleDialog` |
-| Image ▸ Adjustments ▸ Color Lookup… | 3DLUT 文件（内置一批 LUT + 载入）、Abstract、Device Link，可作调整图层 | 只有“载入 3D LUT…”（`.cube`，`LUT_3D_SIZE` 2–65、`DOMAIN_MIN/MAX`、`TITLE`；1D LUT 报错），破坏性应用，画布预览；没有内置 LUT、Abstract / Device Link、调整图层形式 | `ColorLookupDialog`；`core/cube.ts` |
+| Image ▸ Adjustments ▸ Color Lookup… | 3DLUT 文件（内置一批 LUT + 载入）、Abstract、Device Link，可作调整图层 | 只有“载入 3D LUT…”（`.cube`，`LUT_3D_SIZE` 2–65、`DOMAIN_MIN/MAX`、`TITLE`；1D LUT 报错），破坏性应用，画布预览；没有内置 LUT、Abstract / Device Link、调整图层形式 | `ColorLookupDialog`；`model/cube.ts` |
 | Filter ▸ Filter Gallery… | 艺术效果、画笔描边、扭曲、素描、纹理、风格化六组约 47 种效果，缩略图、效果图层叠加 | 全部四十七种：艺术效果 ▸ 彩色铅笔 / 木刻（Cutout）/ 干画笔 / 胶片颗粒 / 壁画 / 霓虹灯光（发光颜色：色块 + 十六进制输入，点色块取前景色）、绘画涂抹（六种画笔类型）、调色刀、塑料包装、海报边缘、粗糙蜡笔、涂抹棒、海绵、底纹效果、水彩，画笔描边 ▸ 强化的边缘 / 成角的线条 / 阴影线（Crosshatch）/ 深色线条 / 墨水轮廓（Ink Outlines）/ 喷溅 / 喷色描边（描边方向四选一）/ 烟灰墨，扭曲 ▸ 扩散亮光 / 玻璃（只有“磨砂”纹理）/ 海洋波纹，素描 ▸ 浅浮雕（光照八方向）/ 粉笔和炭笔 / 炭笔 / 铬黄 / 炭精笔（纹理固定画布）/ 绘图笔（描边方向四选一）/ 半调图案（网点 / 圆形 / 直线）/ 便条纸 / 影印 / 塑料效果 / 网状 / 图章 / 撕边 / 水彩画纸（除铬黄、水彩画纸外用前景色、背景色），纹理 ▸ 龟裂缝 / 颗粒（只有一种颗粒类型）/ 马赛克拼贴 / 拼缀图 / 染色玻璃 / 纹理化（砖形 / 粗麻布 / 画布 / 砂岩，不能载入纹理文件），风格化 ▸ 照亮边缘；左侧分组列表、右侧参数；效果图层叠加：设置区下方是效果图层列表（上面的后应用），每层自己的设置和眼睛开关，“New” 复制当前层、“Delete” 删除；点左侧效果改的是选中层；几层一起在一个提交里应用（历史一步 “Filter Gallery”，只有一层可见时用该效果名）；没有缩略图；预览在画布上（Worker） | `ui/dialogs/filters/gallery.tsx` |
 | Filter ▸ Lens Correction…（⇧⌘R） | 自动校正（镜头配置文件）与自定：几何扭曲、色差、晕影、变换（垂直 / 水平透视、角度、比例） | 只有“自定”：移去扭曲、红 / 青与蓝 / 黄色差、晕影数量与中点、角度、比例；没有自动校正、透视与网格；Worker 预览 | `LensCorrectionDialog`（`tone.tsx`） |
 | Filter ▸ Camera Raw Filter…（⇧⌘A） | Camera Raw：基本面板（白平衡、色调、存在感）、曲线、细节、HSL、分离色调、镜头、效果、校准…… | 只有“基本”面板：色温、色调、曝光、对比度、高光、阴影、白色、黑色、清晰度、自然饱和度、饱和度；一个对话框，预览由 Worker 计算；也可作为智能滤镜。公式见 protocol §5.11，是近似，不是 ACR 的处理管线 | `CameraRawDialog` |
-| Filter ▸ Blur Gallery ▸ Field Blur… | 画布上的场景模糊：多个图钉，各自的模糊量，之间平滑过渡 | 打开时中心一个 15 px 的图钉；点空白处加图钉（0 px）、拖动移动、⌥ 点删除；选中的图钉（黄色）由选项栏 Blur 设定，图钉外圈的弧长表示模糊量；其余同 Tilt-Shift | `core/actions/fieldBlur.ts`；`ui/FieldBlurOverlay.tsx`；`fieldBlurGesture` |
-| Filter ▸ Blur Gallery ▸ Iris Blur… | 画布上的光圈模糊：中心钉、椭圆（拖动改大小、圆角）、内部四个点（清晰范围）、旋转点 | 椭圆、虚线的清晰范围、中心钉、两个半径点、一个清晰范围点和蓝色旋转点；选项栏 Blur；其余同 Tilt-Shift。没有圆角（方形）控制 | `core/actions/irisBlur.ts`；`ui/IrisOverlay.tsx`；`irisGesture` |
-| Filter ▸ Blur Gallery ▸ Tilt-Shift… | 画布上的移轴模糊：中心钉、实线（清晰范围）、虚线（过渡）、旋转点；模糊量、扭曲、对称扭曲；“模糊效果”面板（光源散景等） | 画布上画中心钉、两条实线、两条虚线（裁到画布内）和蓝色旋转点：拖钉移动、拖白点改清晰范围 / 过渡、拖蓝点旋转；选项栏 Blur 0–500 px，Enter / ✓ 确定、Esc / ✗ 取消。预览由 Worker 计算（拖完后 250 ms），确定时沿用最后一次预览，历史一步 “Tilt-Shift”；也可作为智能滤镜。没有场景模糊、光圈模糊、路径模糊、旋转模糊，没有扭曲与散景 | `core/actions/tiltShift.ts`；`ui/TiltShiftOverlay.tsx`；`tiltShiftGesture` |
+| Filter ▸ Blur Gallery ▸ Field Blur… | 画布上的场景模糊：多个图钉，各自的模糊量，之间平滑过渡 | 打开时中心一个 15 px 的图钉；点空白处加图钉（0 px）、拖动移动、⌥ 点删除；选中的图钉（黄色）由选项栏 Blur 设定，图钉外圈的弧长表示模糊量；其余同 Tilt-Shift | `actions/fieldBlur.ts`；`ui/overlays/fieldBlur.tsx`；`fieldBlurGesture` |
+| Filter ▸ Blur Gallery ▸ Iris Blur… | 画布上的光圈模糊：中心钉、椭圆（拖动改大小、圆角）、内部四个点（清晰范围）、旋转点 | 椭圆、虚线的清晰范围、中心钉、两个半径点、一个清晰范围点和蓝色旋转点；选项栏 Blur；其余同 Tilt-Shift。没有圆角（方形）控制 | `actions/irisBlur.ts`；`ui/overlays/iris.tsx`；`irisGesture` |
+| Filter ▸ Blur Gallery ▸ Tilt-Shift… | 画布上的移轴模糊：中心钉、实线（清晰范围）、虚线（过渡）、旋转点；模糊量、扭曲、对称扭曲；“模糊效果”面板（光源散景等） | 画布上画中心钉、两条实线、两条虚线（裁到画布内）和蓝色旋转点：拖钉移动、拖白点改清晰范围 / 过渡、拖蓝点旋转；选项栏 Blur 0–500 px，Enter / ✓ 确定、Esc / ✗ 取消。预览由 Worker 计算（拖完后 250 ms），确定时沿用最后一次预览，历史一步 “Tilt-Shift”；也可作为智能滤镜。没有场景模糊、光圈模糊、路径模糊、旋转模糊，没有扭曲与散景 | `actions/tiltShift.ts`；`ui/overlays/tiltShift.tsx`；`tiltShiftGesture` |
 | Filter ▸ Render ▸ Lens Flare… | 镜头光晕：在预览图上点选中心，亮度 10–300 %，四种镜头 | 同 PS 的对话框布局（缩略图上点选中心、亮度、镜头类型）；画面是本编辑器自己的光晕模型（核心、光晕、光环、沿中心线的鬼影、电影镜头的横向条纹），不是 Photoshop 的像素复刻；GPU 预览与 Worker 同一公式（protocol §5.11） | `LensFlareDialog` |
 | Image ▸ Adjustments ▸ Shadows/Highlights… | 按局部明暗提亮阴影、压暗高光：数量、色调、半径（另有颜色、中间调等） | 阴影 35 %、高光 0 %、色调 50 %、半径 30 px 的默认值同 PS；没有颜色校正、中间调、黑白剪切。它是一个滤镜种类，所以对智能对象就成为智能滤镜。预览由 Worker 计算（提交后撤销再提交，200 ms 防抖），因为局部亮度需要先模糊整层。protocol §5.11 | `ui/dialogs/filters/tone.tsx`；`previewWorkerFilter` / `finishWorkerFilter` |
 | Blur ▸ Smart Blur… | 半径、阈值、品质（低 / 中 / 高）、模式（正常 / 仅限边缘 / 叠加边缘） | 同（Worker 预览，`smart_blur`）；品质隔行取样窗口 | `SmartBlurDialog` |
@@ -169,33 +169,33 @@
 | 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
 | View ▸ New Guide… | 方向、位置 | 位置以 px 为单位 | `NewGuideDialog` |
-| 从标尺拖出参考线 | 上标尺 = 水平，左标尺 = 竖直 | 松开时在视图内、越过标尺才保留 | `ui/Rulers.tsx` `dragGuide` |
-| 移动工具拖参考线 | 未锁定、显示时可拖；拖出画布删除 | 同；命中范围 4 个屏幕像素（`core/guides.ts` `guideAt`） | `ui/viewport/gestures/move.ts`（`dragGuide`） |
+| 从标尺拖出参考线 | 上标尺 = 水平，左标尺 = 竖直 | 松开时在视图内、越过标尺才保留 | `ui/overlays/rulers.tsx` `dragGuide` |
+| 移动工具拖参考线 | 未锁定、显示时可拖；拖出画布删除 | 同；命中范围 4 个屏幕像素（`actions/guides.ts` `guideAt`） | `ui/viewport/gestures/move.ts`（`dragGuide`） |
 | View ▸ Snap / Snap To ▸ Guides、Grid | 吸附 | 吸附距离 8 个屏幕像素（`SNAP_PX`）。目标：参考线、画布边缘，显示网格时加上最近的网格线或细分线（`targets`、`gridStep`）。移动图层时吸附它们的边和中心（`snapShift`） | `snapValue`、`snapShift` |
-| View ▸ Show ▸ Grid | Preferences ▸ Guides, Grid | 每 `gridSpacing` 个文档像素一条网格线，`gridSubdivisions` 个细分；灰色实线 + 点状细分，只画在画布上 | `ui/GuideOverlay.tsx` |
+| View ▸ Show ▸ Grid | Preferences ▸ Guides, Grid | 每 `gridSpacing` 个文档像素一条网格线，`gridSubdivisions` 个细分；灰色实线 + 点状细分，只画在画布上 | `ui/overlays/guide.tsx` |
 | View ▸ Show ▸ Pixel Grid | 放大到 500 % 以上时在每个像素之间画细线（默认开） | 同（默认开，`store.pixelGrid`）；只画视口里看得见的那部分像素，1 个设备像素宽、半透明灰；菜单里是 View ▸ Pixel Grid | `GuideOverlay` |
 | 参考线显示 | 1 px 青色线横贯视图 | 正在从标尺拖出的那条也画 | `GuideOverlay` |
 
-参考线按文档保存在页面上，v1 不存进文件、也不参与恢复（`core/types.ts` `Guides`）。
+参考线按文档保存在页面上，v1 不存进文件、也不参与恢复（`model/types.ts` `Guides`）。
 
 ## 7. 窗口（Window）与面板
 
 | 面板 / 命令 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
-| Brush Settings ▸ Shape Dynamics / Transfer | 形状动态：大小抖动、最小直径、角度抖动、圆度抖动、最小圆度（及压力控制）；传递：不透明度 / 流量抖动 | 页面为每个笔点随机生成 [大小, 流量, 角度, 圆度]，随 `dab_shapes` 发给 Worker，GPU 预览用同一组数（protocol §5.1）。没有压力等控制源（运行时报告 Pressure: n/a）、不透明度抖动（笔画的不透明度是整笔上限）、湿度 / 混合 | `tools/dabs.ts` `DabShaper`；`BrushSettingsPanel` |
-| Window ▸ Brush Settings（F5） | 画笔设置面板：笔尖形状（大小、角度、圆度、硬度、间距）、形状动态、散布、纹理、双重画笔、颜色动态、传递……，底部描边预览 | 笔尖形状同画笔弹出框；散布：Scatter 0–1000 %（垂直于笔画方向，或 Both Axes 两个方向）、Count 1–16、Count Jitter。散布只在页面上改变笔点位置与数量（`ScatterDabs`），Worker 与 GPU 收到的仍是普通笔点，所以预览与提交一致。底部预览用同一笔点生成器画一条 S 形。没有形状动态、传递等逐笔点变化的选项（要扩展笔点协议），设置不随页面重载保存 | `ui/BrushSettingsPanel.tsx`；`tools/dabs.ts` `ScatterDabs` |
-| Window ▸ Character / Paragraph | 字符面板（字体、字形、大小、行距、字距、颜色……）与段落面板（对齐、两端对齐、缩进……），作用于正在编辑的文字、选中的文字图层，或下一次的文字设置 | 两个标签同一面板（同 PS 的组合）。字符：字体、字形、大小、行距、字距（‰ em）、颜色；段落：左 / 中 / 右对齐、两端对齐（末行左，段落文字才有）。编辑中改的是编辑中的规格；选中文字图层时整层重新排版并提交（历史 “Character” / “Paragraph”）；都没有时改文字工具的默认值（颜色改前景色）。没有字偶距、基线偏移、垂直缩放、缩进与段前段后、逐字样式 | `ui/TypePanel.tsx`；`restyleTextLayer` |
+| Brush Settings ▸ Shape Dynamics / Transfer | 形状动态：大小抖动、最小直径、角度抖动、圆度抖动、最小圆度（及压力控制）；传递：不透明度 / 流量抖动 | 页面为每个笔点随机生成 [大小, 流量, 角度, 圆度]，随 `dab_shapes` 发给 Worker，GPU 预览用同一组数（protocol §5.1）。没有压力等控制源（运行时报告 Pressure: n/a）、不透明度抖动（笔画的不透明度是整笔上限）、湿度 / 混合 | `paint/dabs.ts` `DabShaper`；`BrushSettingsPanel` |
+| Window ▸ Brush Settings（F5） | 画笔设置面板：笔尖形状（大小、角度、圆度、硬度、间距）、形状动态、散布、纹理、双重画笔、颜色动态、传递……，底部描边预览 | 笔尖形状同画笔弹出框；散布：Scatter 0–1000 %（垂直于笔画方向，或 Both Axes 两个方向）、Count 1–16、Count Jitter。散布只在页面上改变笔点位置与数量（`ScatterDabs`），Worker 与 GPU 收到的仍是普通笔点，所以预览与提交一致。底部预览用同一笔点生成器画一条 S 形。没有形状动态、传递等逐笔点变化的选项（要扩展笔点协议），设置不随页面重载保存 | `ui/panels/brushSettings.tsx`；`paint/dabs.ts` `ScatterDabs` |
+| Window ▸ Character / Paragraph | 字符面板（字体、字形、大小、行距、字距、颜色……）与段落面板（对齐、两端对齐、缩进……），作用于正在编辑的文字、选中的文字图层，或下一次的文字设置 | 两个标签同一面板（同 PS 的组合）。字符：字体、字形、大小、行距、字距（‰ em）、颜色；段落：左 / 中 / 右对齐、两端对齐（末行左，段落文字才有）。编辑中改的是编辑中的规格；选中文字图层时整层重新排版并提交（历史 “Character” / “Paragraph”）；都没有时改文字工具的默认值（颜色改前景色）。没有字偶距、基线偏移、垂直缩放、缩进与段前段后、逐字样式 | `ui/panels/type.tsx`；`restyleTextLayer` |
 | History ▸ Create new snapshot（相机按钮）；点快照 | 快照：保存当前状态，之后随时点回去 | 快照列在打开时状态的下面，名称 Snapshot N；点快照把整个文档换成那时的状态，作为一步可撤销的历史（PS 直接跳过去，不加步骤）。快照不写入日志，页面重载 / 恢复后没有了，同 PS 关闭文档后的行为；不能作为历史画笔的源 | `ui/panels/history.tsx`；`DocumentSession.takeSnapshot` |
-| Window ▸ Layer Comps | 图层复合：记录各图层的可见性、位置、外观（不透明度、混合模式、图层样式），一键切换版本 | 面板列出 Last Document State 和各复合；底栏 上一个 / 下一个、更新、新建、删除。新建时记录全部图层的可见性、不透明度、混合模式、样式和边界左上角；应用时只对变化的图层发 `layer.visibility.set` / `opacity` / `blend` / `style` / `translate`，一步 “Apply Layer Comp”。复合存于文档（`document.comps.set`），随日志恢复；不写进 PSD；没有改名、注释、选择要记录的属性 | `ui/LayerCompsPanel.tsx`；`core/actions/comps.ts` |
-| Window ▸ Actions | 动作面板（History 的第二个标签）：组 → 动作 → 步骤，勾选列开关步骤，展开的步骤列出参数；底栏 Stop、Record、Play、New Set、New Action、Delete | 同 Photoshop 的布局；播放时把选中行（正在播放的步骤）滚动到可见 | `ui/actionsPanel.tsx` |
-| Actions ▸ 勾选列 | 开关一个步骤；对动作或组是其全部步骤 | 同 | `core/macros.ts` `toggleEnabled` |
+| Window ▸ Layer Comps | 图层复合：记录各图层的可见性、位置、外观（不透明度、混合模式、图层样式），一键切换版本 | 面板列出 Last Document State 和各复合；底栏 上一个 / 下一个、更新、新建、删除。新建时记录全部图层的可见性、不透明度、混合模式、样式和边界左上角；应用时只对变化的图层发 `layer.visibility.set` / `opacity` / `blend` / `style` / `translate`，一步 “Apply Layer Comp”。复合存于文档（`document.comps.set`），随日志恢复；不写进 PSD；没有改名、注释、选择要记录的属性 | `ui/panels/layerComps.tsx`；`actions/comps.ts` |
+| Window ▸ Actions | 动作面板（History 的第二个标签）：组 → 动作 → 步骤，勾选列开关步骤，展开的步骤列出参数；底栏 Stop、Record、Play、New Set、New Action、Delete | 同 Photoshop 的布局；播放时把选中行（正在播放的步骤）滚动到可见 | `ui/panels/actions.tsx` |
+| Actions ▸ 勾选列 | 开关一个步骤；对动作或组是其全部步骤 | 同 | `actions/macros.ts` `toggleEnabled` |
 | Actions ▸ New Action… | 命名后立即开始录制 | 加到选中的组（没有组时新建一个），立即开始录制 | `newMacro`；`NewActionDialog` |
 | Actions ▸ Play | 播放选中的动作，或从选中步骤播到动作末尾 | 用同样的命令函数逐条执行（关闭录制：`setReplaying`），每步等它的提交生效（先让一个宏任务过去，因为命令可能同步或在微任务里排队提交，再等 `DocumentSession.idle()`）；某一步没让文档变化就停下并提示“不可用”，和 Photoshop 一样 | `play` |
-| Actions 默认组 | Photoshop 自带 Default Actions | 两个只用本编辑器能录制的命令组成的动作（`defaultSets`） | `core/macroStore.ts` |
+| Actions 默认组 | Photoshop 自带 Default Actions | 两个只用本编辑器能录制的命令组成的动作（`defaultSets`） | `state/presets/macroStore.ts` |
 | 展开的步骤 | 显示参数 | 每行一条 “名称: 值” | `stepDetails` |
-| Histogram（Expanded View） | 每通道直方图和统计；有缓存时标 “cached data” | 从合成读，级别使像素数不超过约一百万；级别大于 0 时相当于 Photoshop 的 cached data。RGB / Colors 的统计用亮度（Photoshop 的 RGB 均值与之接近） | `ui/HistogramPanel.tsx` |
-| Info | 指针下颜色、位置、选区尺寸、文档尺寸 | 颜色是合成的 8 位 RGB；颜色取样点在每次文档变化后重读 | `ui/InfoPanel.tsx` |
-| Navigator | 缩略图上红框标出可见区域；拖框或点击滚动，滑块缩放 | 缩略图取能覆盖框的最粗级别的合成，编辑后重读；视图移动不改文档，单独订阅 | `ui/NavigatorPanel.tsx` |
+| Histogram（Expanded View） | 每通道直方图和统计；有缓存时标 “cached data” | 从合成读，级别使像素数不超过约一百万；级别大于 0 时相当于 Photoshop 的 cached data。RGB / Colors 的统计用亮度（Photoshop 的 RGB 均值与之接近） | `ui/panels/histogram.tsx` |
+| Info | 指针下颜色、位置、选区尺寸、文档尺寸 | 颜色是合成的 8 位 RGB；颜色取样点在每次文档变化后重读 | `ui/panels/info.tsx` |
+| Navigator | 缩略图上红框标出可见区域；拖框或点击滚动，滑块缩放 | 缩略图取能覆盖框的最粗级别的合成，编辑后重读；视图移动不改文档，单独订阅 | `ui/panels/navigator.tsx` |
 | Channels | 合成与红 / 绿 / 蓝，然后 Alpha 通道；快速蒙版模式下显示 Quick Mask | 缩略图只在这一页显示时读取（每次刷新都要读合成） | `ui/panels/channels.tsx`；`DocumentSession.requestChannelThumbs` |
 | Paths | 每条路径一行；选中的显示在画布上，钢笔工具扩展它，底栏按钮作用于它 | 行内缩略图 30 px | `ui/panels/paths.tsx` |
 | History 左列 | 设置历史记录画笔的源 | 同 | `ui/panels/history.tsx` |
@@ -205,35 +205,35 @@
 
 | 工具 | Photoshop | 本实现 / 限制 | 入口 |
 |---|---|---|---|
-| 画笔类笔尖 | Brush Preset 选择器：Size、Hardness、Angle、Roundness；Spacing 在 Brush Settings 面板 | 选择器里一起给出 Spacing；预览按 Worker 画一个印点的方式生成（`tipPixels`）。Spacing 是笔尖短轴的比例，扁笔尖也能画出连续笔画 | `ui/options/BrushPicker.tsx`；`ui/Viewport.tsx` |
+| 画笔类笔尖 | Brush Preset 选择器：Size、Hardness、Angle、Roundness；Spacing 在 Brush Settings 面板 | 选择器里一起给出 Spacing；预览按 Worker 画一个印点的方式生成（`tipPixels`）。Spacing 是笔尖短轴的比例，扁笔尖也能画出连续笔画 | `ui/options/brushPicker.tsx`；`ui/viewport/viewport.tsx` |
 | Dodge / Burn / Sponge | Range + Exposure；Sponge 的 Mode + Flow | 用画笔的大小和硬度；Exposure（Sponge 为 Flow）作为笔画强度 | `store.tone`；`Viewport` |
-| Blur / Sharpen / Smudge | Strength 每个工具单独记 | 同（`store.focus`）；Blur 组在 Photoshop 没有默认快捷键（`ui/toolDefs.ts`） | — |
+| Blur / Sharpen / Smudge | Strength 每个工具单独记 | 同（`store.focus`）；Blur 组在 Photoshop 没有默认快捷键（`ui/app/toolDefs.ts`） | — |
 | Smudge | Strength、Finger Painting | 每 5% 笔尖大小一个印点，使涂抹平滑；每个印点的拾取率取 Strength^(间距 / (size/4))，让单位距离的涂抹长度与常规 25% 间距时相同。笔尖保持圆形（和 Worker 的涂抹一样）。Finger Painting 从前景色开始 | `Viewport` |
 | Clone Stamp | ⌥ 点击设源；没有源时提示 | Aligned：源偏移由设源后的第一笔确定，直到下一次 ⌥ 点击（`store.cloneSource` / `cloneOffset`） | `Viewport` |
 | History Brush | 从历史步骤画回 | 等于偏移为 0 的仿制，源是历史源步骤时的图层（`DocumentSession.historySourceId`） | `Viewport` |
 | Pattern Stamp Tool（S） | 用图案绘画；对齐、印象派效果 | 选项栏选图案（内置与自定义）和“对齐”；预览是半透明前景色笔画，松开后换成 Worker 的结果（`stroke.pattern`，图案随请求作为二进制发送）；没有印象派效果 | `commitPatternStroke` |
 | Pencil Tool（B） | 硬边铅笔；自动抹除 | 与画笔共用笔尖设置，覆盖率只有 0 / 1（`tool: "pencil"`）；预览是硬度 100 % 的画笔，松开后换成 Worker 的结果。没有“自动抹除”（取样是异步的，预览颜色会不对） | `gestures/paint.ts` |
 | Color Replacement Tool（B） | 模式（色相 / 饱和度 / 颜色 / 明度）、取样（连续 / 一次 / 背景色板）、限制（连续 / 不连续）、容差 | 同 Photoshop（`tool: "color_replace"`，protocol §5）；预览是半透明前景色笔画，松开后换成 Worker 的结果；没有“查找边缘”限制与消除锯齿开关；不作用于蒙版 / 通道 | `ColorReplaceOptions` |
-| Freeform Pen Tool（P） | 手绘路径，曲线拟合（像素）、磁性 | 拖动画出路径：RDP 简化（屏幕上 2 px），每个锚点用 Catmull-Rom 切线（`(p[i+1] − p[i−1]) / 6`）给出两侧手柄，终点回到起点 8 px 内时闭合；加到当前路径或新建 Work Path（`path.set`）。没有曲线拟合选项与磁性模式，锚点比 Photoshop 多 | `core/paths.ts` `fitFreeform`；`gestures/select.ts` `freeformPen` |
+| Freeform Pen Tool（P） | 手绘路径，曲线拟合（像素）、磁性 | 拖动画出路径：RDP 简化（屏幕上 2 px），每个锚点用 Catmull-Rom 切线（`(p[i+1] − p[i−1]) / 6`）给出两侧手柄，终点回到起点 8 px 内时闭合；加到当前路径或新建 Work Path（`path.set`）。没有曲线拟合选项与磁性模式，锚点比 Photoshop 多 | `model/paths.ts` `fitFreeform`；`gestures/select.ts` `freeformPen` |
 | Single Row / Single Column Marquee Tool | 单击选一整行 / 一整列像素 | 同（`selection.set` 1 px 宽的矩形，按修饰键走新建 / 添加 / 减去 / 交叉） | `singleLine` |
-| Magnetic Lasso Tool（L） | 沿边缘自动吸附的套索：宽度、对比度、频率；点击加锚点，Backspace 删除，双击 / 回到起点 / Enter 闭合 | 第一次点击时读一次合成（最大约 400 万像素，必要时取低一级金字塔），Sobel 梯度做代价；移动时从最后一个锚点到吸附后的指针（宽度内梯度最大处）跑 Dijkstra（两点外扩“宽度”的窗口，8 邻域，对角 √2），路径长于 `10 + 2·(100 − 频率)` px 时在 60 % 处自动加锚点；闭合后是多边形选区（`selection.set` polygon）。没有钢笔压力宽度；闭合段是直线 | `core/magnetic.ts`；`gestures/select.ts` `magneticLasso` / `trackMagnetic` |
+| Magnetic Lasso Tool（L） | 沿边缘自动吸附的套索：宽度、对比度、频率；点击加锚点，Backspace 删除，双击 / 回到起点 / Enter 闭合 | 第一次点击时读一次合成（最大约 400 万像素，必要时取低一级金字塔），Sobel 梯度做代价；移动时从最后一个锚点到吸附后的指针（宽度内梯度最大处）跑 Dijkstra（两点外扩“宽度”的窗口，8 邻域，对角 √2），路径长于 `10 + 2·(100 − 频率)` px 时在 60 % 处自动加锚点；闭合后是多边形选区（`selection.set` polygon）。没有钢笔压力宽度；闭合段是直线 | `session/magnetic.ts`；`gestures/select.ts` `magneticLasso` / `trackMagnetic` |
 | Patch Tool（J） | 圈出要修的区域，拖到好的区域；“源 / 目标”；扩散、透明 | 选区外拖动画套索，选区内拖动显示移动后的选区轮廓，松开后 Worker 用修复画笔同一解算（选区作覆盖率）；“源”留选区在原处，“目标”同一事务里把选区移过去。没有“内容识别”模式、扩散与“透明”（`patch.apply`，protocol §5.0a） | `gestures/select.ts` `patchTool`；`actions/retouch.ts` |
 | Content-Aware Move Tool（J） | 选中物体拖到别处，原处内容识别填充；模式 移动 / 扩展；结构、颜色；放下时变换 | 一个事务：`patch.apply`（目标模式，边缘融合）+ `fill.content_aware`（原选区，“扩展”时跳过）+ `selection.translate`；没有结构 / 颜色滑块与放下时变换 | `actions/retouch.ts` `contentAwareMove` |
 | Red Eye Tool（J） | 点红眼；瞳孔大小、变暗量 | 点击附近找最红的像素，按瞳孔大小定阈值做 8 连通增长，3×3 羽化，向暗中性灰替换（`red_eye.apply`）；找不到红色时给出警告、不改像素 | `fixRedEye` |
-| Healing Brush / Spot Healing Brush | 修复 | Healing 预览成仿制；Spot Healing 预览成半透明深色笔画（同 Photoshop）；提交后 Worker 的像素替换预览 | `core/actions/guard.ts` `commitStroke` |
-| Background Eraser | Sampling、Limits、Tolerance、Protect Foreground Color | 拖动时反复发送到目前为止的整条笔画；第一次是新步骤，之后 amend | `core/actions/paint.ts` `backgroundErase` |
+| Healing Brush / Spot Healing Brush | 修复 | Healing 预览成仿制；Spot Healing 预览成半透明深色笔画（同 Photoshop）；提交后 Worker 的像素替换预览 | `actions/guard.ts` `commitStroke` |
+| Background Eraser | Sampling、Limits、Tolerance、Protect Foreground Color | 拖动时反复发送到目前为止的整条笔画；第一次是新步骤，之后 amend | `actions/paint.ts` `backgroundErase` |
 | Magic Eraser | 擦掉油漆桶会填充的区域；在 Background 上先把它变成普通图层 “Layer 0” | 同；选项是油漆桶的设置加 Anti-alias（protocol §5.1） | `magicErase` |
 | Quick Selection | 第一笔 New，之后自动切到 Add | 同；拖动时反复发送整条笔画，第一次新步骤、之后 amend（protocol §5.6） | `quickSelect` |
-| Pen | 点击 = 角点，拖动 = 平滑点（手柄跟随指针），点开放子路径的第一个锚点闭合 | 没有活动路径时新建 Work Path（或新子路径）；Enter / Esc 结束开放子路径 | `core/actions/paths.ts` `penAnchor`、`penFinish` |
-| Path Selection / Direct Selection | 拖整个子路径 / 拖锚点或其一个手柄（⌥ 独立） | Delete 删掉选中的锚点（只剩零个锚点的子路径一起删）；编辑以一次提交结束 | `editPath`、`deletePathAnchor`；`core/paths.ts` `moveHandle`、`deleteAnchor` |
+| Pen | 点击 = 角点，拖动 = 平滑点（手柄跟随指针），点开放子路径的第一个锚点闭合 | 没有活动路径时新建 Work Path（或新子路径）；Enter / Esc 结束开放子路径 | `actions/paths.ts` `penAnchor`、`penFinish` |
+| Path Selection / Direct Selection | 拖整个子路径 / 拖锚点或其一个手柄（⌥ 独立） | Delete 删掉选中的锚点（只剩零个锚点的子路径一起删）；编辑以一次提交结束 | `editPath`、`deletePathAnchor`；`model/paths.ts` `moveHandle`、`deleteAnchor` |
 | Add Anchor Point | 在线段上加点 | 找最近线段和参数 t（`hitSegment`），用 de Casteljau 在 t 处拆分并插入平滑锚点，曲线形状不变（`insertAnchor`） | `Viewport` |
 | Convert Point | 在手柄上拖只移动这个手柄；在锚点上拖拉出平滑手柄，点击变角点 | 同（`convertAnchor`） | `Viewport` |
 | ⌘Enter / Paths 面板 “Load path as a selection” | 路径转选区（Shift 加，⌥ 减） | 同 | `selectionFromPath` |
 | Paths 面板 “Stroke path with brush” | 沿路径用画笔描边 | 沿展平的路径按画笔间距放印点 | `strokePath` |
 | Paths 面板 “Make work path from selection” | 容差默认 2 px | 同 | `pathFromSelection` |
-| Polygon Tool / Line Tool（U） | 多边形（边数、星形比例）；直线（粗细）、箭头 | 多边形按拖出的框内切；直线从起点拉到终点，Shift 以 45° 为步长；选项栏有边数、星形比例 %、粗细 px；没有箭头、平滑拐角，旋转整张图后多边形的顶点仍朝上 | `core/shapeOutline.ts`（预览与 Worker 同一顶点公式） |
-| Rectangle / Rounded Rectangle / Ellipse | 新形状图层，前景色填充 | 放在当前层上面；拖动中的草稿按将来图层的样子画出 | `core/actions/shapes.ts` `createShape`；`ui/SelectionOverlay.tsx` |
+| Polygon Tool / Line Tool（U） | 多边形（边数、星形比例）；直线（粗细）、箭头 | 多边形按拖出的框内切；直线从起点拉到终点，Shift 以 45° 为步长；选项栏有边数、星形比例 %、粗细 px；没有箭头、平滑拐角，旋转整张图后多边形的顶点仍朝上 | `model/shapeOutline.ts`（预览与 Worker 同一顶点公式） |
+| Rectangle / Rounded Rectangle / Ellipse | 新形状图层，前景色填充 | 放在当前层上面；拖动中的草稿按将来图层的样子画出 | `actions/shapes.ts` `createShape`；`ui/overlays/selection.tsx` |
 | Color Sampler | 点击加取样点（最多 4 个），⌥ 点击删最近的；画带编号的靶标 | 同 | `Viewport`；`GuideOverlay` |
-| Ruler | 拖测量线（Shift 取 45° 的倍数）；选项栏显示起点、宽高、角度、长度；Straighten Layer | 拉直：绕画布中心旋转当前层，使测量线变水平（比 45° 陡时变竖直），用双三次的 `layer.transform` | `ui/options/RulerOptions.tsx`；`core/actions/transform.ts` `straightenLayer` |
+| Ruler | 拖测量线（Shift 取 45° 的倍数）；选项栏显示起点、宽高、角度、长度；Straighten Layer | 拉直：绕画布中心旋转当前层，使测量线变水平（比 45° 陡时变竖直），用双三次的 `layer.transform` | `ui/options/rulerOptions.tsx`；`actions/transform.ts` `straightenLayer` |
 | Move | 移动图层；参考线可拖 | 移动时把图层的边和中心吸附到参考线和画布边缘 | `Viewport` |
-| Gradient | 选项栏渐变选择器（Basics 预设），Reverse；点渐变条打开渐变编辑器 | 点色板打开 Gradient Editor，点右侧小箭头打开预设选择器（含“Saved”）；Reverse 翻转全部色标与中点；缩略图用和 Worker `gradient.apply` 相同的 t 公式（`gradientT`），所以显示的就是拖出来的结果；色板画在浅色棋盘格上，透明色标看得出透明 | `ui/options/GradientPicker.tsx`；`gradientSwatch` |
+| Gradient | 选项栏渐变选择器（Basics 预设），Reverse；点渐变条打开渐变编辑器 | 点色板打开 Gradient Editor，点右侧小箭头打开预设选择器（含“Saved”）；Reverse 翻转全部色标与中点；缩略图用和 Worker `gradient.apply` 相同的 t 公式（`gradientT`），所以显示的就是拖出来的结果；色板画在浅色棋盘格上，透明色标看得出透明 | `ui/options/gradientPicker.tsx`；`gradientSwatch` |

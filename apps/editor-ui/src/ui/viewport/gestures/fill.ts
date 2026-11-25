@@ -1,5 +1,5 @@
-import { docToScreen } from '../../../core/viewXf.ts'
-import * as actions from '../../../core/actions.ts'
+import { docToScreen } from '../../../model/viewXf.ts'
+import * as actions from '../../../actions/index.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 

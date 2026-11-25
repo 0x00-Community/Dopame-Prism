@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "../build/acdev-os dev --verbose",
     "typecheck": "tsc --noEmit -p .",
-    "build:native": "tools/build-native.sh"
+    "build:native": "tools/build-native.sh",
+    "check:layers": "bun tools/check-layers.ts"
   },
   "dependencies": {
     "lucide-static": "1.72.0",

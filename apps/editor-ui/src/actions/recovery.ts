@@ -1,0 +1,81 @@
+import { viewport } from './internal.ts'
+import { fit } from './view.ts'
+import { displayFactory } from './documents.ts'
+import { call, onDocumentCheck, onWorkerLost } from '../platform/rpc.ts'
+import { DocumentSession } from '../session/session.ts'
+import { store } from '../state/store.ts'
+import type { JournalEntry, Snapshot } from '../model/types.ts'
+
+interface Recovered extends Snapshot {
+  readonly recovery: { readonly restored_revision: number; readonly discarded_bytes: number; readonly tiles: number }
+}
+
+let running: Promise<void> | null = null
+
+async function recoverOne(journalId: string): Promise<{ session: DocumentSession; revision: number }> {
+  const reply = await call<Recovered>('document.recover', { journal_id: journalId })
+  const session = await DocumentSession.fromSnapshot(displayFactory(), reply.result)
+  session.onRedraw = () => viewport.invalidate()
+  return { session, revision: reply.result.recovery.restored_revision }
+}
+
+export function recoverOpenDocuments(): Promise<void> {
+  if (running) return running
+  running = (async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const docs = store.state.docs
+    const lines: string[] = []
+    for (const old of docs) {
+      try {
+        const { session, revision } = await recoverOne(old.id)
+        session.view = { ...old.view }
+        session.fitted = true
+        store.set((s) => ({
+          docs: s.docs.map((d) => (d === old ? session : d)),
+          activeDoc: s.activeDoc === old.id ? session.id : s.activeDoc,
+        }))
+        old.close(false)
+        lines.push(`“${session.snapshot.name}” at revision ${revision}`)
+        console.log(`[recovery] ${old.id} -> ${session.id} revision ${revision}`)
+      } catch (error) {
+        lines.push(`“${old.snapshot.name}” could not be recovered: ${String(error)}`)
+        console.log(`[recovery] ${old.id} failed: ${String(error)}`)
+      }
+    }
+    if (lines.length > 0) store.set({ status: `The image engine restarted. Recovered ${lines.join('; ')}. Undo history was not kept.` })
+    viewport.invalidate()
+  })().finally(() => {
+    running = null
+  })
+  return running
+}
+
+export function watchWorker(): void {
+  onDocumentCheck((id) => store.state.docs.some((d) => d.id === id))
+  onWorkerLost(() => void recoverOpenDocuments())
+}
+
+export async function offerRecovery(): Promise<void> {
+  const reply = await call<{ journals: JournalEntry[] }>('journal.list', {})
+  const open = new Set(store.state.docs.map((d) => d.id))
+  const journals = reply.result.journals.filter((j) => !open.has(j.journal_id))
+  if (journals.length > 0) store.set({ dialog: 'recover', journals })
+}
+
+export async function recoverJournals(entries: readonly JournalEntry[]): Promise<void> {
+  for (const entry of entries) {
+    if (!entry.recoverable) continue
+    try {
+      const { session } = await recoverOne(entry.journal_id)
+      store.set((s) => ({ docs: [...s.docs, session], activeDoc: session.id }))
+      fit(session)
+    } catch (error) {
+      store.set({ status: `Could not recover “${entry.name}”: ${String(error)}` })
+    }
+  }
+  viewport.invalidate()
+}
+
+export async function discardJournals(entries: readonly JournalEntry[]): Promise<void> {
+  for (const entry of entries) await call('journal.discard', { journal_id: entry.journal_id }).catch(() => undefined)
+}

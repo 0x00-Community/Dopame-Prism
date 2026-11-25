@@ -1,9 +1,9 @@
-import { useApp } from '../../../core/store.ts'
-import type { FilterPreview } from '../../../core/types.ts'
-import { Check, Field, NumberField, Slider } from '../../widgets.tsx'
+import { useApp } from '../../../state/store.ts'
+import type { FilterPreview } from '../../../model/types.ts'
+import { Check, Field, NumberField, Slider } from '../../widgets/widgets.tsx'
 import { close, Radios, useCancel, useEnter } from '../frame.tsx'
 import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
-import { useSticky } from '../../../core/sticky.ts'
+import { useSticky } from '../../hooks/sticky.ts'
 
 export function EmbossDialog() {
   const s = useSticky()

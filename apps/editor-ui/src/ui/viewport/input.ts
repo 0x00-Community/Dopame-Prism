@@ -1,8 +1,8 @@
-import { screenToDoc } from '../../core/viewXf.ts'
-import * as actions from '../../core/actions.ts'
-import { perf } from '../../core/perf.ts'
-import type { DocumentSession } from '../../core/session.ts'
-import { store, type SelectionMode, type ToolId } from '../../core/store.ts'
+import { screenToDoc } from '../../model/viewXf.ts'
+import * as actions from '../../actions/index.ts'
+import { perf } from '../../platform/perf.ts'
+import type { DocumentSession } from '../../session/session.ts'
+import { store, type SelectionMode, type ToolId } from '../../state/store.ts'
 
 export interface Gesture {
   move(e: PointerEvent): void

@@ -1,6 +1,6 @@
-import { useSticky } from '../../../core/sticky.ts'
-import type { FilterPreview, SmartSharpen } from '../../../core/types.ts'
-import { Dropdown, Field, Slider } from '../../widgets.tsx'
+import { useSticky } from '../../hooks/sticky.ts'
+import type { FilterPreview, SmartSharpen } from '../../../model/types.ts'
+import { Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 

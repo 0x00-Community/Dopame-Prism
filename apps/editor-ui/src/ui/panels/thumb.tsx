@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
-import type { Thumb } from '../../core/session.ts'
-import type { PathAnchor, Subpath, VectorMaskWire } from '../../core/types.ts'
-import { ImageCanvas } from '../widgets.tsx'
+import type { Thumb } from '../../session/session.ts'
+import type { PathAnchor, Subpath, VectorMaskWire } from '../../model/types.ts'
+import { ImageCanvas } from '../widgets/widgets.tsx'
 
 function thumbPixels(thumb: Thumb | undefined): { w: number; h: number; data: Uint8ClampedArray } | null {
   if (!thumb || thumb.width === 0) return null

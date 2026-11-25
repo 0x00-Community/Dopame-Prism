@@ -1,9 +1,9 @@
-import { useApp } from '../../../core/store.ts'
-import type { FilterPreview, MezzotintType } from '../../../core/types.ts'
-import { Dropdown, Field, Slider } from '../../widgets.tsx'
+import { useApp } from '../../../state/store.ts'
+import type { FilterPreview, MezzotintType } from '../../../model/types.ts'
+import { Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
-import { useSticky } from '../../../core/sticky.ts'
+import { useSticky } from '../../hooks/sticky.ts'
 
 export function MosaicDialog() {
   const s = useSticky()

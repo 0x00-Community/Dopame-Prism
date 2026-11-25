@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
-import type { DocumentSession } from '../../../core/session.ts'
-import type { ToolId } from '../../../core/store.ts'
+import type { DocumentSession } from '../../../session/session.ts'
+import type { ToolId } from '../../../state/store.ts'
 import type { InputMeter } from '../input.ts'
 
 export interface GestureInput {

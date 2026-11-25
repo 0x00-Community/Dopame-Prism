@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { setTool } from '../../core/actions/text.ts'
-import { store } from '../../core/store.ts'
-import { menus, type MenuEntry } from '../menus.ts'
-import { TOOLS } from '../toolDefs.ts'
-import { Icon, type IconName } from '../widgets.tsx'
+import { setTool } from '../../actions/text.ts'
+import { store } from '../../state/store.ts'
+import { menus, type MenuEntry } from '../app/menus.ts'
+import { TOOLS } from '../app/toolDefs.ts'
+import { Icon, type IconName } from '../widgets/widgets.tsx'
 import { close, useCancel } from './frame.tsx'
 
 interface Hit {

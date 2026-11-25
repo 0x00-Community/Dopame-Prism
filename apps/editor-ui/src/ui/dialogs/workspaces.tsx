@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { BUILTIN_WORKSPACES, deleteWorkspace, saveWorkspace, userWorkspaces } from '../../core/workspaces.ts'
-import { Dropdown, Field } from '../widgets.tsx'
+import { BUILTIN_WORKSPACES, deleteWorkspace, saveWorkspace, userWorkspaces } from '../../state/presets/workspaces.ts'
+import { Dropdown, Field } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 export function NewWorkspaceDialog() {

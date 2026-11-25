@@ -1,5 +1,5 @@
-import * as actions from '../../core/actions.ts'
-import { useDoc } from '../../core/store.ts'
+import * as actions from '../../actions/index.ts'
+import { useDoc } from '../../state/store.ts'
 import { useCancel, useEnter } from './frame.tsx'
 
 export function SaveChangesDialog() {

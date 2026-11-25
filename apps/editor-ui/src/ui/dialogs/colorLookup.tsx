@@ -1,8 +1,8 @@
-import { parseCube, type CubeLut } from '../../core/cube.ts'
-import { useSticky } from '../../core/sticky.ts'
-import { store } from '../../core/store.ts'
-import type { FilterPreview } from '../../core/types.ts'
-import { Field } from '../widgets.tsx'
+import { parseCube, type CubeLut } from '../../model/cube.ts'
+import { useSticky } from '../hooks/sticky.ts'
+import { store } from '../../state/store.ts'
+import type { FilterPreview } from '../../model/types.ts'
+import { Field } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 import { FilterDialog, useWorkerPreview } from './filters/shared.tsx'
 

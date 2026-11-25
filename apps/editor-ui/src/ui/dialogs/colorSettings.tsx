@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { savePrefs, type Preferences } from '../../core/prefs.ts'
-import { store, useApp } from '../../core/store.ts'
-import { Check, Field } from '../widgets.tsx'
+import { savePrefs, type Preferences } from '../../platform/prefs.ts'
+import { store, useApp } from '../../state/store.ts'
+import { Check, Field } from '../widgets/widgets.tsx'
 import { Radios, close, useCancel, useEnter } from './frame.tsx'
 
 const POLICIES: readonly { id: Preferences['rgbPolicy']; label: string }[] = [

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { runBatch, type BatchOptions } from '../../core/batch.ts'
-import type { ExportFormat } from '../../core/types.ts'
-import { useApp } from '../../core/store.ts'
-import { Dropdown, Field, Slider } from '../widgets.tsx'
+import { runBatch, type BatchOptions } from '../../actions/batch.ts'
+import type { ExportFormat } from '../../model/types.ts'
+import { useApp } from '../../state/store.ts'
+import { Dropdown, Field, Slider } from '../widgets/widgets.tsx'
 import { close, Radios, useCancel } from './frame.tsx'
 
 type BatchFormat = ExportFormat | 'svg' | 'pdf'

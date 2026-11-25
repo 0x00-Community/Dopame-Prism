@@ -7,7 +7,7 @@
 | 文件 | 内容 |
 |---|---|
 | `device.ts` | `GpuEngine`：适配器、设备、各 WGSL 程序的管线（全局一份，所有文档共用） |
-| `engine.ts` | `DocGpu`（实现 `core/display.ts` 的 `DisplayBackend`）：一个文档的全部 GPU 资源与每帧流程 |
+| `engine.ts` | `DocGpu`（实现 `model/display.ts` 的 `DisplayBackend`）：一个文档的全部 GPU 资源与每帧流程 |
 | `atlas.ts` | `PageAtlas` / `PagePool`：分级分页的纹理图集与页表 |
 | `pageStreamer.ts` | `PageStreamer`（`DocGpu` 持有一个）：按需加载缺页（经会话的加载器读 Worker，6 路并发）、按 `invalidate` 的代次丢弃过期结果、`warm` / `settle`、`resident`（取回 0 级页并钉住）；`dispose()` 后不再发起加载，已排队的仍会兑现 |
 | `strokeBuffer.ts` | `StrokeBuffer`（`DocGpu` 持有一个）：当前一笔的分页笔迹缓冲（按经过的 0 级瓦片分页，扩容时旧缓冲交给 `DocGpu` 的 `#retired`）、页表及其 CPU 副本、涂抹的 `accum`；`dispose()` 释放 |
@@ -29,7 +29,7 @@
 
 ## 3. Uniform 布局
 
-显示管线 binding 4 是 `ColorXf`（4160 字节，`core/colorProfile.ts` `displayTransformData`）：三行 `vec4` 为文档线性 RGB → 线性 sRGB 的矩阵，`on: vec4<u32>`（x = 1 时启用），`lut: array<vec4<f32>, 256>` 为每个编码值的三通道线性值。`toDisplay()` 在片元着色器里先插值查表、乘矩阵、再做 sRGB 编码，然后才与棋盘格混合；sRGB 文档 `on = 0`，结果与之前逐位相同。`DisplayBackend.setColor` 只在配置文件哈希变化时重写它。合成纹理与 golden 都还是文档值，显示转换由截图取样对比 Worker 的 `composite.read to_srgb` 核对（milestones 里程碑 92）。
+显示管线 binding 4 是 `ColorXf`（4160 字节，`model/colorProfile.ts` `displayTransformData`）：三行 `vec4` 为文档线性 RGB → 线性 sRGB 的矩阵，`on: vec4<u32>`（x = 1 时启用），`lut: array<vec4<f32>, 256>` 为每个编码值的三通道线性值。`toDisplay()` 在片元着色器里先插值查表、乘矩阵、再做 sRGB 编码，然后才与棋盘格混合；sRGB 文档 `on = 0`，结果与之前逐位相同。`DisplayBackend.setColor` 只在配置文件哈希变化时重写它。合成纹理与 golden 都还是文档值，显示转换由截图取样对比 Worker 的 `composite.read to_srgb` 核对（milestones 里程碑 92）。
 
 
 `layout.ts` 的 `UniformLayout(name, fields)` 是 uniform 结构的唯一定义：按 WGSL 的对齐规则算偏移（标量 4 字节对齐，`vec2` 8，`vec4` 16，结构大小向上取到 16 的倍数），生成 WGSL `struct` 文本（`.wgsl`，拼进着色器），并给 JS 一个按字段名写的 `UniformWriter`（值的个数不对会抛错）。用它定义的结构：
@@ -78,7 +78,7 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 - 前 `PREVIEW_LUT` = 768 项给对话框的破坏性预览（Color Balance 要 3 × 256）；
 - 之后每个用表的调整图层一块，`#layerLuts` 记 “图层 id → 块的起点”，缓冲不够时加倍重建，并拷回预览那一块。
 
-各种类的表（`core/adjustments.ts` `adjustTable`）：
+各种类的表（`model/adjustments.ts` `adjustTable`）：
 
 | 种类 | 表 |
 |---|---|
@@ -89,7 +89,7 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 
 另外几个约定：Photo Filter 的 `a.w` 是 Density，`b.y` 是 Preserve Luminosity（恢复 HSL 亮度）；Hue/Saturation 的色相以度为单位，饱和度、明度是 −1..1；Replace Color 的 `a.xyz` 是取样色、`a.w` 是 Fuzziness，`b.xyz` 是 H/S/L 的改变量。
 
-渐变叠加（`core/layerTree.ts` `gradientMeta`，对应 Worker 的 `gradient_position`）：线性 `t = dot(p, line.xy) + line.z`，径向 `t = |p − line.xy| · line.z`。
+渐变叠加（`model/layerTree.ts` `gradientMeta`，对应 Worker 的 `gradient_position`）：线性 `t = dot(p, line.xy) + line.z`，径向 `t = |p − line.xy| · line.z`。
 
 ## 6. 滤镜预览
 
@@ -160,7 +160,7 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 
 ## 8. 与 Worker 的一致性（golden）
 
-每个 WGSL 算子都有 C++ 参考实现，页面在提交后对照（`core/golden.ts` `GoldenDiff`）：逐字节比较 Worker 的结果与 GPU 的结果，记最大差（`maxDiff`）和差大于 1 的字节数（`over1`），日志 `[golden]`。**合格标准是最大差 ≤ 1**（8 位量化和浮点运算顺序带来的一个色阶）。对照的入口：
+每个 WGSL 算子都有 C++ 参考实现，页面在提交后对照（`platform/golden.ts` `GoldenDiff`）：逐字节比较 Worker 的结果与 GPU 的结果，记最大差（`maxDiff`）和差大于 1 的字节数（`over1`），日志 `[golden]`。**合格标准是最大差 ≤ 1**（8 位量化和浮点运算顺序带来的一个色阶）。对照的入口：
 
 - 笔画 / 本地 bake：`DocumentSession.#verify`、`#verifyMask`（HUD 打开时，`commitLocal` 带 `verify`，只对没有更新的本地提交排队时做）；
 - 滤镜预览：`DocumentSession.verifyPreview`；

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { guarded } from '../../core/actions/internal.ts'
-import { op } from '../../core/ops.ts'
-import { store, useDoc } from '../../core/store.ts'
-import { Dropdown, Field } from '../widgets.tsx'
+import { guarded } from '../../actions/internal.ts'
+import { op } from '../../model/ops.ts'
+import { store, useDoc } from '../../state/store.ts'
+import { Dropdown, Field } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 type Mode = 'mean' | 'median' | 'minimum' | 'maximum' | 'range' | 'sum' | 'std_dev' | 'variance' | 'entropy' | 'skewness'

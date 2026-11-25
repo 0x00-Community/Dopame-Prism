@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { checkerOf, savePrefs, type GridColors, type GridSize, type OtherCursor, type PaintingCursor, type Preferences } from '../../core/prefs.ts'
-import { store, useApp } from '../../core/store.ts'
-import { Check, Dropdown, NumberField } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { checkerOf, savePrefs, type GridColors, type GridSize, type OtherCursor, type PaintingCursor, type Preferences } from '../../platform/prefs.ts'
+import { store, useApp } from '../../state/store.ts'
+import { Check, Dropdown, NumberField } from '../widgets/widgets.tsx'
 import { close, Radios, useCancel, useEnter } from './frame.tsx'
 
 type Page = 'tools' | 'performance' | 'cursors' | 'transparency'

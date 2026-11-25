@@ -1,6 +1,6 @@
-import * as actions from '../../../core/actions.ts'
-import { store } from '../../../core/store.ts'
-import { bounds as textBounds } from '../../../tools/text.ts'
+import * as actions from '../../../actions/index.ts'
+import { store } from '../../../state/store.ts'
+import { bounds as textBounds } from '../../../paint/text.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 

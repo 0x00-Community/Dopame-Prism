@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { guarded } from '../../core/actions/internal.ts'
-import { op } from '../../core/ops.ts'
-import { useDoc } from '../../core/store.ts'
-import { Dropdown, Field } from '../widgets.tsx'
+import { guarded } from '../../actions/internal.ts'
+import { op } from '../../model/ops.ts'
+import { useDoc } from '../../state/store.ts'
+import { Dropdown, Field } from '../widgets/widgets.tsx'
 import { close, useCancel } from './frame.tsx'
 
 type Status = 'unknown' | 'copyrighted' | 'public'

@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
-import { applyDataSet, exportDataSets, parseCsv, saveVariables, savedVariables } from '../../core/actions/dataSets.ts'
-import type { ExportFormat } from '../../core/types.ts'
-import { useDoc } from '../../core/store.ts'
-import { Check, Dropdown, Field } from '../widgets.tsx'
+import { applyDataSet, exportDataSets, parseCsv, saveVariables, savedVariables } from '../../actions/dataSets.ts'
+import type { ExportFormat } from '../../model/types.ts'
+import { useDoc } from '../../state/store.ts'
+import { Check, Dropdown, Field } from '../widgets/widgets.tsx'
 import { close, useCancel } from './frame.tsx'
 
 export function VariablesDialog() {

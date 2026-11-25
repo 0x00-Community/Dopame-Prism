@@ -1,5 +1,5 @@
-import * as actions from '../../core/actions.ts'
-import { store } from '../../core/store.ts'
+import * as actions from '../../actions/index.ts'
+import { store } from '../../state/store.ts'
 import { useCancel, useEnter } from './frame.tsx'
 
 export function MaskRemoveDialog() {

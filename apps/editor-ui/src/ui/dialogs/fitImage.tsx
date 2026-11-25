@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { fitSize } from '../../core/actions.ts'
-import { useDoc } from '../../core/store.ts'
-import { Check, Field, NumberField } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { fitSize } from '../../actions/index.ts'
+import { useDoc } from '../../state/store.ts'
+import { Check, Field, NumberField } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 export function FitImageDialog() {

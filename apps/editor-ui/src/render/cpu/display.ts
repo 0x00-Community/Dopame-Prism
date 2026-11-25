@@ -1,0 +1,515 @@
+import { applyViewRotation, visibleDocRect } from '../../model/viewXf.ts'
+import { type ColorProfileInfo, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
+import { perf } from '../../platform/perf.ts'
+import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../../model/display.ts'
+import type { Rect, StrokeStyle } from '../../model/types.ts'
+import { invert, type Affine } from '../../model/geometry/affine.ts'
+
+const TILE = 256
+const MAX_LEVEL = 4
+const LANES = 4
+const MAX_TILES = 512
+const ANTS_MAX = 2048
+const STROKE_TIMEOUT_MS = 5000
+const BACKGROUND = '#282828'
+
+interface Tile {
+  readonly canvas: HTMLCanvasElement
+  readonly w: number
+  readonly h: number
+  epoch: number
+  stale: boolean
+  used: number
+}
+
+interface PendingStroke {
+  readonly style: StrokeStyle
+  readonly dabs: readonly number[]
+  readonly rect: Rect
+  readonly ended: number
+  awaiting: number
+}
+
+function intersects(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+function levelSize(size: number, level: number): number {
+  return Math.ceil(size / 2 ** level)
+}
+
+export class CpuDisplay implements DisplayBackend {
+  readonly kind = 'cpu' as const
+  readonly width: number
+  readonly height: number
+  readonly #composite: CompositeLoader
+  readonly #tiles = new Map<string, Tile>()
+  readonly #inflight = new Set<string>()
+  #queue: Array<{ key: string; level: number; tx: number; ty: number }> = []
+  #running = 0
+  #loader: PageLoader | null = null
+  #onLoaded: () => void = () => {}
+  #canvas: HTMLCanvasElement | null = null
+  #ctx: CanvasRenderingContext2D | null = null
+  #layers = ''
+  #epoch = 0
+  #frame = 0
+  #level = 0
+  #stroke: { style: StrokeStyle; dabs: number[] } | null = null
+  #pending: PendingStroke[] = []
+  #retry: ReturnType<typeof setTimeout> | null = null
+  #selection: { rect: Rect; canvas: HTMLCanvasElement; scale: number } | null = null
+  #settle: Array<() => void> = []
+  readonly #dirtyAt = new Map<string, number>()
+
+  constructor(width: number, height: number, composite: CompositeLoader) {
+    this.width = width
+    this.height = height
+    this.#composite = composite
+  }
+
+  get stroking(): boolean {
+    return this.#stroke !== null
+  }
+
+  get displayLevel(): number {
+    return this.#level
+  }
+
+  get memoryBytes(): number {
+    return this.#tiles.size * TILE * TILE * 4
+  }
+
+  setLoader(loader: PageLoader, onLoaded: () => void): void {
+    this.#loader = loader
+    this.#onLoaded = onLoaded
+  }
+
+  setLayers(order: readonly LayerDisplayMeta[]): void {
+    const key = JSON.stringify(order)
+    if (key !== this.#layers) {
+      this.#layers = key
+      this.#markStale({ x: 0, y: 0, w: this.width, h: this.height })
+    }
+  }
+
+  #colorKey = ''
+
+  setColor(profile: ColorProfileInfo | null): void {
+    const key = profileKey(profile)
+    if (key === this.#colorKey) return
+    this.#colorKey = key
+    this.#markStale({ x: 0, y: 0, w: this.width, h: this.height })
+  }
+
+  setProof(_setup: ProofSetup | null): void {}
+
+  setSelection(rect: Rect | null, bytes?: Uint8Array): void {
+    this.#selection = rect && bytes ? { rect, ...this.#ants(rect, bytes) } : null
+    this.#onLoaded()
+  }
+
+  invalidate(_id: string, rect: Rect): void {
+    this.#markStale(rect)
+  }
+
+  warm(): Promise<void> {
+    return Promise.resolve()
+  }
+
+  settle(): Promise<number> {
+    if (this.#inflight.size === 0 && this.#queue.length === 0) return Promise.resolve(0)
+    return new Promise((resolve) => this.#settle.push(() => resolve(0)))
+  }
+
+  residentRects(): Array<{ level: number; rect: Rect }> {
+    return []
+  }
+
+  uploadAt(_id: string, _kind: 'pixels' | 'mask', level: number, rect: Rect): void {
+    const n = 2 ** level
+    this.#markStale({ x: rect.x * n, y: rect.y * n, w: rect.w * n, h: rect.h * n })
+  }
+
+  uploadMask(_id: string, rect: Rect): void {
+    this.#markStale(rect)
+  }
+
+  release(): void {
+    this.#markStale({ x: 0, y: 0, w: this.width, h: this.height })
+  }
+
+  unpin(): void {}
+
+  async readPixels(source: 'composite' | { layer: string }, rect: Rect): Promise<Uint8Array> {
+    const bytes = source === 'composite' ? await this.#composite(rect, 0) : await this.#loader?.(source.layer, 'pixels', 0, rect)
+    return bytes ?? new Uint8Array(rect.w * rect.h * 4)
+  }
+
+  async readMask(id: string, rect: Rect): Promise<Uint8Array> {
+    return (await this.#loader?.(id, 'mask', 0, rect)) ?? new Uint8Array(rect.w * rect.h).fill(255)
+  }
+
+  readFilterPreview(): Promise<null> {
+    return Promise.resolve(null)
+  }
+
+  setTransform(): void {}
+  setHidden(): void {}
+  setOffset(): void {}
+  setFloat(): void {}
+  setAdjust(): void {}
+  setFilter(): void {}
+  bakeAdjust(): void {}
+
+  beginStroke(style: StrokeStyle): void {
+    this.#stroke = { style, dabs: [] }
+  }
+
+  recolorStroke(color: readonly [number, number, number]): void {
+    if (this.#stroke) this.#stroke = { ...this.#stroke, style: { ...this.#stroke.style, color } }
+  }
+
+  addDualDabs(): void {}
+
+  addDabs(dabs: readonly number[]): void {
+    this.#stroke?.dabs.push(...dabs)
+  }
+
+  endStroke(): Promise<Rect | null> {
+    const stroke = this.#stroke
+    this.#stroke = null
+    if (!stroke || stroke.dabs.length === 0) return Promise.resolve(null)
+    const r = Math.max(stroke.style.size / 2, 0.5)
+    let x0 = Infinity
+    let y0 = Infinity
+    let x1 = -Infinity
+    let y1 = -Infinity
+    for (let i = 0; i < stroke.dabs.length; i += 2) {
+      x0 = Math.min(x0, stroke.dabs[i]! - r)
+      y0 = Math.min(y0, stroke.dabs[i + 1]! - r)
+      x1 = Math.max(x1, stroke.dabs[i]! + r)
+      y1 = Math.max(y1, stroke.dabs[i + 1]! + r)
+    }
+    const rx = Math.max(0, Math.floor(x0))
+    const ry = Math.max(0, Math.floor(y0))
+    const rect = { x: rx, y: ry, w: Math.min(this.width, Math.ceil(x1)) - rx, h: Math.min(this.height, Math.ceil(y1)) - ry }
+    if (rect.w <= 0 || rect.h <= 0) return Promise.resolve(null)
+    this.#pending.push({ style: stroke.style, dabs: stroke.dabs, rect, ended: performance.now(), awaiting: Infinity })
+    return Promise.resolve(rect)
+  }
+
+  attach(canvas: HTMLCanvasElement): void {
+    if (this.#canvas === canvas) return
+    this.#canvas = canvas
+    this.#ctx = canvas.getContext('2d')
+  }
+
+  #checkerTile: { cell: number; pattern: CanvasPattern | null } | null = null
+
+  frame(view: ViewState): void {
+    const ctx = this.#ctx
+    const canvas = this.#canvas
+    if (!ctx || !canvas) return
+    const t0 = performance.now()
+    this.#frame++
+    const s = view.zoom * view.dpr
+    const level = displayLevel(view.zoom, view.dpr, MAX_LEVEL)
+    this.#level = level
+    const n = 2 ** level
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.globalAlpha = 1
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = BACKGROUND
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    applyViewRotation(ctx, view, canvas.width, canvas.height)
+    const seen = visibleDocRect(view, view.dpr, canvas.width, canvas.height)
+    const docX = Math.max(seen.x0 * s + view.panX, view.panX)
+    const docY = Math.max(seen.y0 * s + view.panY, view.panY)
+    const docR = Math.min(seen.x1 * s + view.panX, view.panX + this.width * s)
+    const docB = Math.min(seen.y1 * s + view.panY, view.panY + this.height * s)
+    if (docR <= docX || docB <= docY) return
+    this.#checker(ctx, docX, docY, docR, docB, view)
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(docX, docY, docR - docX, docB - docY)
+    ctx.clip()
+    ctx.imageSmoothingEnabled = s * n < 1
+    const lw = levelSize(this.width, level)
+    const lh = levelSize(this.height, level)
+    const tx0 = Math.max(0, Math.floor((docX - view.panX) / (s * n * TILE)))
+    const ty0 = Math.max(0, Math.floor((docY - view.panY) / (s * n * TILE)))
+    const tx1 = Math.min(Math.ceil(lw / TILE), Math.ceil((docR - view.panX) / (s * n * TILE)))
+    const ty1 = Math.min(Math.ceil(lh / TILE), Math.ceil((docB - view.panY) / (s * n * TILE)))
+    for (let ty = ty0; ty < ty1; ty++) {
+      for (let tx = tx0; tx < tx1; tx++) this.#drawTile(ctx, view, level, tx, ty)
+    }
+    this.#drawStrokes(ctx, view)
+    ctx.restore()
+    this.#drawSelection(ctx, view)
+    this.#drawCursor(ctx, view)
+    this.#trim()
+    this.#pump()
+    perf.sample('cpu:frame', performance.now() - t0)
+  }
+
+  destroy(): void {
+    if (this.#retry) clearTimeout(this.#retry)
+    this.#retry = null
+    this.#tiles.clear()
+    this.#queue = []
+    this.#pending = []
+  }
+
+  #tileRect(key: string): Rect {
+    const [level, tx, ty] = key.split(':').map(Number) as [number, number, number]
+    const n = 2 ** level
+    const w = Math.min(TILE, levelSize(this.width, level) - tx * TILE)
+    const h = Math.min(TILE, levelSize(this.height, level) - ty * TILE)
+    return { x: tx * TILE * n, y: ty * TILE * n, w: w * n, h: h * n }
+  }
+
+  #markStale(rect: Rect): void {
+    this.#epoch++
+    for (const key of [...this.#tiles.keys(), ...this.#inflight]) {
+      if (!intersects(rect, this.#tileRect(key))) continue
+      this.#dirtyAt.set(key, this.#epoch)
+      const tile = this.#tiles.get(key)
+      if (tile) tile.stale = true
+    }
+    for (const p of this.#pending) if (p.awaiting === Infinity && intersects(rect, p.rect)) p.awaiting = this.#epoch
+    this.#onLoaded()
+  }
+
+  #drawTile(ctx: CanvasRenderingContext2D, view: ViewState, level: number, tx: number, ty: number): void {
+    const key = `${level}:${tx}:${ty}`
+    const tile = this.#tiles.get(key)
+    const s = view.zoom * view.dpr
+    const n = 2 ** level
+    if (!tile || tile.stale) this.#request(key, level, tx, ty)
+    if (tile) {
+      tile.used = this.#frame
+      this.#blit(ctx, tile.canvas, 0, 0, tile.w, tile.h, view.panX + tx * TILE * n * s, view.panY + ty * TILE * n * s, tile.w * n * s, tile.h * n * s)
+      return
+    }
+    for (let k = level + 1; k <= MAX_LEVEL; k++) {
+      const f = 2 ** (k - level)
+      const parent = this.#tiles.get(`${k}:${Math.floor(tx / f)}:${Math.floor(ty / f)}`)
+      if (!parent) continue
+      const sx = ((tx % f) * TILE) / f
+      const sy = ((ty % f) * TILE) / f
+      const sw = Math.min(TILE / f, parent.w - sx)
+      const sh = Math.min(TILE / f, parent.h - sy)
+      if (sw <= 0 || sh <= 0) return
+      const m = 2 ** k
+      this.#blit(ctx, parent.canvas, sx, sy, sw, sh, view.panX + tx * TILE * n * s, view.panY + ty * TILE * n * s, sw * m * s, sh * m * s)
+      return
+    }
+  }
+
+  #blit(
+    ctx: CanvasRenderingContext2D,
+    image: HTMLCanvasElement,
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number,
+  ): void {
+    const x0 = Math.round(dx)
+    const y0 = Math.round(dy)
+    ctx.drawImage(image, sx, sy, sw, sh, x0, y0, Math.round(dx + dw) - x0, Math.round(dy + dh) - y0)
+  }
+
+  #request(key: string, level: number, tx: number, ty: number): void {
+    if (this.#inflight.has(key) || this.#queue.some((q) => q.key === key)) return
+    this.#queue.push({ key, level, tx, ty })
+  }
+
+  #pump(): void {
+    while (this.#running < LANES && this.#queue.length > 0) {
+      const job = this.#queue.shift()!
+      this.#running++
+      this.#inflight.add(job.key)
+      void this.#load(job).finally(() => {
+        this.#running--
+        this.#inflight.delete(job.key)
+        this.#pump()
+        if (this.#inflight.size === 0 && this.#queue.length === 0) {
+          for (const done of this.#settle.splice(0)) done()
+        }
+      })
+    }
+  }
+
+  async #load(job: { key: string; level: number; tx: number; ty: number }): Promise<void> {
+    const lw = levelSize(this.width, job.level)
+    const lh = levelSize(this.height, job.level)
+    const rect = { x: job.tx * TILE, y: job.ty * TILE, w: Math.min(TILE, lw - job.tx * TILE), h: Math.min(TILE, lh - job.ty * TILE) }
+    const epoch = this.#epoch
+    const bytes = await this.#composite(rect, job.level)
+    if (!bytes) return
+    const existing = this.#tiles.get(job.key)
+    const canvas = existing?.canvas ?? document.createElement('canvas')
+    canvas.width = rect.w
+    canvas.height = rect.h
+    const pixels = new Uint8ClampedArray(rect.w * rect.h * 4)
+    pixels.set(bytes.subarray(0, pixels.length))
+    const image = new ImageData(pixels, rect.w, rect.h)
+    canvas.getContext('2d')?.putImageData(image, 0, 0)
+    const stale = (this.#dirtyAt.get(job.key) ?? 0) > epoch
+    this.#tiles.set(job.key, { canvas, w: rect.w, h: rect.h, epoch, stale, used: this.#frame })
+    this.#onLoaded()
+  }
+
+  #trim(): void {
+    if (this.#tiles.size <= MAX_TILES) return
+    const old = [...this.#tiles.entries()].filter(([, t]) => t.used < this.#frame).sort((a, b) => a[1].used - b[1].used)
+    for (const [key] of old.slice(0, this.#tiles.size - MAX_TILES)) {
+      this.#tiles.delete(key)
+      this.#dirtyAt.delete(key)
+    }
+  }
+
+  #refreshed(rect: Rect, awaiting: number): boolean {
+    const level = this.#level
+    const n = 2 ** level
+    for (let ty = Math.floor(rect.y / n / TILE); ty <= Math.floor((rect.y + rect.h - 1) / n / TILE); ty++) {
+      for (let tx = Math.floor(rect.x / n / TILE); tx <= Math.floor((rect.x + rect.w - 1) / n / TILE); tx++) {
+        const tile = this.#tiles.get(`${level}:${tx}:${ty}`)
+        if (!tile || tile.stale || tile.epoch < awaiting) return false
+      }
+    }
+    return true
+  }
+
+  #drawStrokes(ctx: CanvasRenderingContext2D, view: ViewState): void {
+    const now = performance.now()
+    this.#pending = this.#pending.filter((p) => now - p.ended < STROKE_TIMEOUT_MS && !(p.awaiting !== Infinity && this.#refreshed(p.rect, p.awaiting)))
+    const strokes = [...this.#pending.map((p) => ({ style: p.style, dabs: p.dabs })), ...(this.#stroke ? [this.#stroke] : [])]
+    const s = view.zoom * view.dpr
+    for (const { style, dabs } of strokes) {
+      if (dabs.length === 0) continue
+      const r = Math.max((style.size / 2) * s, 0.5)
+      const [cr, cg, cb] = style.target === 'mask' ? [128, 128, 128] : style.tool === 'eraser' ? [255, 255, 255] : style.color
+      ctx.globalAlpha = Math.min(1, style.opacity * (style.tool === 'eraser' ? 0.6 : 1))
+      ctx.fillStyle = `rgb(${cr}, ${cg}, ${cb})`
+      ctx.beginPath()
+      for (let i = 0; i < dabs.length; i += 2) {
+        const x = view.panX + dabs[i]! * s
+        const y = view.panY + dabs[i + 1]! * s
+        ctx.moveTo(x + r, y)
+        ctx.arc(x, y, r, 0, Math.PI * 2)
+      }
+      ctx.fill()
+      ctx.globalAlpha = 1
+    }
+    if (this.#pending.length > 0 && !this.#retry) {
+      this.#retry = setTimeout(() => {
+        this.#retry = null
+        this.#onLoaded()
+      }, 100)
+    }
+  }
+
+  #checker(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, view: ViewState): void {
+    const shade = (v: number) => `rgb(${Math.round(v * 255)},${Math.round(v * 255)},${Math.round(v * 255)})`
+    if (view.checker.cell <= 0) {
+      ctx.fillStyle = shade(view.checker.light)
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+      return
+    }
+    const cell = view.checker.cell * view.dpr
+    const key = cell * 1000 + view.checker.light * 10 + view.checker.dark
+    if (!this.#checkerTile || this.#checkerTile.cell !== key) {
+      const tile = document.createElement('canvas')
+      tile.width = cell * 2
+      tile.height = cell * 2
+      const t = tile.getContext('2d')!
+      t.fillStyle = shade(view.checker.light)
+      t.fillRect(0, 0, cell * 2, cell * 2)
+      t.fillStyle = shade(view.checker.dark)
+      t.fillRect(cell, 0, cell, cell)
+      t.fillRect(0, cell, cell, cell)
+      this.#checkerTile = { cell: key, pattern: ctx.createPattern(tile, 'repeat') }
+    }
+    ctx.fillStyle = this.#checkerTile.pattern ?? '#ffffff'
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+  }
+
+  #ants(rect: Rect, bytes: Uint8Array): { canvas: HTMLCanvasElement; scale: number } {
+    const scale = Math.min(1, ANTS_MAX / Math.max(rect.w, rect.h))
+    const w = Math.max(1, Math.round(rect.w * scale))
+    const h = Math.max(1, Math.round(rect.h * scale))
+    const inside = (x: number, y: number) => {
+      if (x < 0 || y < 0 || x >= w || y >= h) return false
+      const sx = Math.min(rect.w - 1, Math.floor(x / scale))
+      const sy = Math.min(rect.h - 1, Math.floor(y / scale))
+      return bytes[sy * rect.w + sx]! >= 128
+    }
+    const image = new ImageData(w + 2, h + 2)
+    for (let y = -1; y <= h; y++) {
+      for (let x = -1; x <= w; x++) {
+        const here = inside(x, y)
+        if (here === inside(x + 1, y) && here === inside(x, y + 1) && here === inside(x + 1, y + 1)) continue
+        const o = ((y + 1) * (w + 2) + (x + 1)) * 4
+        const v = ((Math.floor((x + y) / 4) & 1) === 0) ? 0 : 255
+        image.data[o] = v
+        image.data[o + 1] = v
+        image.data[o + 2] = v
+        image.data[o + 3] = 255
+      }
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = w + 2
+    canvas.height = h + 2
+    canvas.getContext('2d')?.putImageData(image, 0, 0)
+    return { canvas, scale }
+  }
+
+  #drawSelection(ctx: CanvasRenderingContext2D, view: ViewState): void {
+    const sel = this.#selection
+    if (!sel || view.hideSelection) return
+    const s = view.zoom * view.dpr
+    const [ox, oy] = view.selectionOffset
+    ctx.imageSmoothingEnabled = false
+    const fwd = view.selectionInverse ? invert(view.selectionInverse as Affine) : null
+    if (fwd) {
+      ctx.save()
+      ctx.transform(s, 0, 0, s, view.panX, view.panY)
+      ctx.transform(fwd[0], fwd[1], fwd[2], fwd[3], fwd[4], fwd[5])
+      ctx.drawImage(sel.canvas, sel.rect.x - 1 / sel.scale, sel.rect.y - 1 / sel.scale, sel.canvas.width / sel.scale, sel.canvas.height / sel.scale)
+      ctx.restore()
+      return
+    }
+    const x = view.panX + (sel.rect.x + ox - 1 / sel.scale) * s
+    const y = view.panY + (sel.rect.y + oy - 1 / sel.scale) * s
+    ctx.drawImage(sel.canvas, x, y, (sel.canvas.width / sel.scale) * s, (sel.canvas.height / sel.scale) * s)
+  }
+
+  #drawCursor(ctx: CanvasRenderingContext2D, view: ViewState): void {
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.lineWidth = view.dpr
+    if (view.cursor) {
+      const r = Math.max(view.cursor.radius * view.zoom * view.dpr, 2 * view.dpr)
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)'
+      ctx.beginPath()
+      ctx.arc(view.cursor.x, view.cursor.y, r + view.dpr, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.strokeStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.arc(view.cursor.x, view.cursor.y, r, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    if (view.line) {
+      ctx.strokeStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.moveTo(view.line.x0, view.line.y0)
+      ctx.lineTo(view.line.x1, view.line.y1)
+      ctx.stroke()
+    }
+  }
+}

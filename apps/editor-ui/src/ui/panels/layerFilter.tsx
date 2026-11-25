@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
-import { LAYER_COLORS } from '../../core/types.ts'
-import { filterActive } from '../../core/layerTree.ts'
-import { store, useApp, type LayerFilter, type LayerFilterKind } from '../../core/store.ts'
-import { Dropdown, Icon, type IconName } from '../widgets.tsx'
+import { LAYER_COLORS } from '../../model/types.ts'
+import { filterActive } from '../../model/layerTree.ts'
+import { store, useApp, type LayerFilter, type LayerFilterKind } from '../../state/store.ts'
+import { Dropdown, Icon, type IconName } from '../widgets/widgets.tsx'
 
 const KINDS: readonly { id: LayerFilterKind; icon: IconName; label: string }[] = [
   { id: 'pixel', icon: 'image', label: 'Filter for pixel layers' },

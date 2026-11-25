@@ -1,7 +1,7 @@
-import type { CalcBlend, ChannelSourceWire } from '../../core/ops.ts'
-import type { DocumentSession as Session } from '../../core/session.ts'
-import { BLEND_MODES } from '../../core/types.ts'
-import { Check, Dropdown, Field, NumberField, Slider } from '../widgets.tsx'
+import type { CalcBlend, ChannelSourceWire } from '../../model/ops.ts'
+import type { DocumentSession as Session } from '../../session/session.ts'
+import { BLEND_MODES } from '../../model/types.ts'
+import { Check, Dropdown, Field, NumberField, Slider } from '../widgets/widgets.tsx'
 
 export const CALC_BLENDS: readonly { id: CalcBlend; label: string; group: number }[] = [
   ...BLEND_MODES,

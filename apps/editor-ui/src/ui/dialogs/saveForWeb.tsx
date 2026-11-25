@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { useDoc } from '../../core/store.ts'
-import { Check, Dropdown, Field, NumberField, Slider } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { useDoc } from '../../state/store.ts'
+import { Check, Dropdown, Field, NumberField, Slider } from '../widgets/widgets.tsx'
 import { close, useCancel } from './frame.tsx'
 
 type WebFormat = 'jpeg' | 'gif' | 'png'

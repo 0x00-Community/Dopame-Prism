@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { store, useDoc } from '../../core/store.ts'
-import { Check, Dropdown, Field, Icon, NumberField } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { store, useDoc } from '../../state/store.ts'
+import { Check, Dropdown, Field, Icon, NumberField } from '../widgets/widgets.tsx'
 import { useEnter, close } from './frame.tsx'
 
 type Resample = 'bicubic' | 'bilinear' | 'nearest'

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { Field, NumberField } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { Field, NumberField } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 export function ScaleEffectsDialog() {

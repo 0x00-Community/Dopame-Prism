@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { store } from '../../core/store.ts'
+import { store } from '../../state/store.ts'
 
 export function useEnter(run: () => void): void {
   const latest = useRef(run)

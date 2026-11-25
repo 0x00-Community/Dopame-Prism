@@ -1,9 +1,9 @@
 import type { ComponentType } from 'react'
-import type { AppState } from '../../core/store.ts'
-import { AboutDialog, NewDocumentDialog } from '../chrome.tsx'
-import { LayerStyleDialog } from '../layerStyle.tsx'
+import type { AppState } from '../../state/store.ts'
+import { AboutDialog, NewDocumentDialog } from '../app/chrome.tsx'
+import { LayerStyleDialog } from './layerStyle.tsx'
 import { MaskRemoveDialog } from './maskRemove.tsx'
-import { NewActionDialog } from '../actionsPanel.tsx'
+import { NewActionDialog } from '../panels/actions.tsx'
 import { AssignProfileDialog, ConvertProfileDialog, ProfileMismatchDialog } from './profiles.tsx'
 import { SelectAndMaskDialog } from './selection.tsx'
 import { LiquifyDialog } from './liquify.tsx'
@@ -36,7 +36,7 @@ import { PhotomergeDialog } from './photomerge.tsx'
 import { MergeHdrDialog } from './mergeHdr.tsx'
 import { VariablesDialog } from './variables.tsx'
 import { ConditionalModeDialog } from './conditionalMode.tsx'
-import { NewToolPresetDialog } from '../ToolPresets.tsx'
+import { NewToolPresetDialog } from '../panels/toolPresets.tsx'
 import { DuotoneDialog } from './duotone.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
 import { ChannelOptionsDialog } from './channelOptions.tsx'
@@ -53,7 +53,7 @@ import { EditToolbarDialog } from './toolbar.tsx'
 import { StrokePathDialog } from './strokePath.tsx'
 import { WarpTextDialog } from './warpText.tsx'
 import { GrayscaleDialog } from './grayscale.tsx'
-import { DefineBrushDialog, NewBrushPresetDialog } from '../BrushesPanel.tsx'
+import { DefineBrushDialog, NewBrushPresetDialog } from '../panels/brushes.tsx'
 import {
   AddNoiseDialog,
   BlackWhiteDialog,
@@ -130,7 +130,7 @@ import {
   WaveDialog,
   WindDialog,
   ZigZagDialog,
-} from '../dialogs.tsx'
+} from './index.tsx'
 
 export type DialogId = NonNullable<AppState['dialog']>
 

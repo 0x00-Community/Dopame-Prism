@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { exportSvg } from '../../core/actions/svgExport.ts'
-import { useDoc } from '../../core/store.ts'
-import { Check, Dropdown, Field, ImageCanvas, NumberField, Slider } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { exportSvg } from '../../actions/svgExport.ts'
+import { useDoc } from '../../state/store.ts'
+import { Check, Dropdown, Field, ImageCanvas, NumberField, Slider } from '../widgets/widgets.tsx'
 import { useCompositeThumb } from './filters/render.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 

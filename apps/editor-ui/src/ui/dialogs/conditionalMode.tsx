@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { conditionalModeChange, type ColorModeName } from '../../core/actions/image.ts'
-import { useDoc } from '../../core/store.ts'
-import { Check, Dropdown, Field } from '../widgets.tsx'
+import { conditionalModeChange, type ColorModeName } from '../../actions/image.ts'
+import { useDoc } from '../../state/store.ts'
+import { Check, Dropdown, Field } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 const MODES: readonly { id: ColorModeName; label: string }[] = [

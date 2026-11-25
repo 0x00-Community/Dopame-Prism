@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { store, useApp, useDoc } from '../../core/store.ts'
-import type { Rgb } from '../../core/types.ts'
-import { ColorField, Field, NumberField } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { store, useApp, useDoc } from '../../state/store.ts'
+import type { Rgb } from '../../model/types.ts'
+import { ColorField, Field, NumberField } from '../widgets/widgets.tsx'
 import { close, Radios, useCancel, useEnter } from './frame.tsx'
 
 type Indicates = 'masked' | 'selected'

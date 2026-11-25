@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { guarded } from '../../core/actions/internal.ts'
-import { panoramaSeamOps } from '../../core/actions/photomerge.ts'
-import { op } from '../../core/ops.ts'
-import { store, useDoc } from '../../core/store.ts'
+import { guarded } from '../../actions/internal.ts'
+import { panoramaSeamOps } from '../../actions/photomerge.ts'
+import { op } from '../../model/ops.ts'
+import { store, useDoc } from '../../state/store.ts'
 import { close, Radios, useCancel, useEnter } from './frame.tsx'
 
 export function AutoAlignDialog() {

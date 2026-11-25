@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { loadFilesIntoStack } from '../../core/actions/loadStack.ts'
-import { Check } from '../widgets.tsx'
+import { loadFilesIntoStack } from '../../actions/loadStack.ts'
+import { Check } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 export function LoadStackDialog() {

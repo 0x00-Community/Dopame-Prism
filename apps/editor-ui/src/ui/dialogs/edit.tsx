@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { store, useApp } from '../../core/store.ts'
-import { addGuide, applyGuideLayout, DEFAULT_GUIDE_LAYOUT, guideLayout, guidesOf, type GuideLayoutSpec } from '../../core/guides.ts'
-import { BLEND_MODES, type BlendMode } from '../../core/types.ts'
-import { Check, Dropdown, Field, ImageCanvas, NumberField, Slider } from '../widgets.tsx'
-import { patternThumb } from '../../core/patterns.ts'
+import * as actions from '../../actions/index.ts'
+import { store, useApp } from '../../state/store.ts'
+import { addGuide, applyGuideLayout, DEFAULT_GUIDE_LAYOUT, guideLayout, guidesOf, type GuideLayoutSpec } from '../../actions/guides.ts'
+import { BLEND_MODES, type BlendMode } from '../../model/types.ts'
+import { Check, Dropdown, Field, ImageCanvas, NumberField, Slider } from '../widgets/widgets.tsx'
+import { patternThumb } from '../../model/patterns.ts'
 import { useEnter, useCancel, close } from './frame.tsx'
 
 export function FillDialog() {

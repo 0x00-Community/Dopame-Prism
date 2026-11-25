@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { App } from './ui/App.tsx'
+import { App } from './ui/app/app.tsx'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('#root is missing')

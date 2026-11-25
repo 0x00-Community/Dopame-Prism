@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
-import { store, useApp } from '../../core/store.ts'
-import { commands, type Command } from '../menus.ts'
-import { formatCombo, parseKeys, saveShortcutOverrides } from '../shortcuts.ts'
-import { Dropdown } from '../widgets.tsx'
+import { store, useApp } from '../../state/store.ts'
+import { commands, type Command } from '../app/menus.ts'
+import { formatCombo, parseKeys, saveShortcutOverrides } from '../app/shortcuts.ts'
+import { Dropdown } from '../widgets/widgets.tsx'
 import { close, useCancel } from './frame.tsx'
 
 const MODIFIERS = new Set(['Meta', 'Control', 'Alt', 'Shift'])

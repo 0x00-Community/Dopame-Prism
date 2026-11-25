@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { cmykToRgb, hsvToRgb, labInGamut, labToRgb, parseHex, rgbToCmyk, rgbToHex, rgbToHsv, rgbToLab, webSafe } from '../../core/color.ts'
-import { store, useApp } from '../../core/store.ts'
-import type { Rgb } from '../../core/types.ts'
-import { dragWithin } from '../drag.ts'
-import { Check, ImageCanvas, NumberField } from '../widgets.tsx'
+import { cmykToRgb, hsvToRgb, labInGamut, labToRgb, parseHex, rgbToCmyk, rgbToHex, rgbToHsv, rgbToLab, webSafe } from '../../model/color.ts'
+import { store, useApp } from '../../state/store.ts'
+import type { Rgb } from '../../model/types.ts'
+import { dragWithin } from '../widgets/drag.ts'
+import { Check, ImageCanvas, NumberField } from '../widgets/widgets.tsx'
 
 const SIZE = 256
 const STRIP = 20

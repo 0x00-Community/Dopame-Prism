@@ -1,8 +1,8 @@
-import type { FilterPreview } from '../../../core/types.ts'
-import { Check, Field, Slider } from '../../widgets.tsx'
+import type { FilterPreview } from '../../../model/types.ts'
+import { Check, Field, Slider } from '../../widgets/widgets.tsx'
 import { useEnter, close } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, RadiusField } from './shared.tsx'
-import { useSticky } from '../../../core/sticky.ts'
+import { useSticky } from '../../hooks/sticky.ts'
 
 export function UnsharpMaskDialog() {
   const s = useSticky()

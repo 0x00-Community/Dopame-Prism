@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import type { StrokePathTool } from '../../core/actions/paths.ts'
-import { Check, Dropdown, Field } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import type { StrokePathTool } from '../../actions/paths.ts'
+import { Check, Dropdown, Field } from '../widgets/widgets.tsx'
 import { close, useEnter } from './frame.tsx'
 
 const TOOLS: readonly { id: StrokePathTool; label: string }[] = [

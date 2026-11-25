@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { useApp, useDoc } from '../../../core/store.ts'
-import type { FilterPreview, FlameSpec, FrameSpec, LensType, LightingSpec, TreeSpec } from '../../../core/types.ts'
-import { pathOf } from '../../../core/paths.ts'
-import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../../widgets.tsx'
+import { useApp, useDoc } from '../../../state/store.ts'
+import type { FilterPreview, FlameSpec, FrameSpec, LensType, LightingSpec, TreeSpec } from '../../../model/types.ts'
+import { pathOf } from '../../../model/paths.ts'
+import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from '../frame.tsx'
 import { useFilterPreview, useWorkerPreview, FilterDialog } from './shared.tsx'
-import { useSticky } from '../../../core/sticky.ts'
+import { useSticky } from '../../hooks/sticky.ts'
 
 export function FibersDialog() {
   const s = useSticky()

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { BUILTIN_PROFILES, type ProfilePolicy } from '../../core/colorProfile.ts'
-import { store, useApp, useDoc } from '../../core/store.ts'
-import { Dropdown, Field } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { BUILTIN_PROFILES, type ProfilePolicy } from '../../model/colorProfile.ts'
+import { store, useApp, useDoc } from '../../state/store.ts'
+import { Dropdown, Field } from '../widgets/widgets.tsx'
 import { Radios, close, useCancel, useEnter } from './frame.tsx'
 
 const WORKING = BUILTIN_PROFILES[0]!

@@ -6,14 +6,29 @@ The Photoshop-class image editor specified by `../Dopame-PS/SPEC` (ARCH-EDIT-001
 
 | Path | Layer | What |
 |---|---|---|
-| `apps/editor-ui/` | S7 / S5-GPU | React 19 + TypeScript page; WebGPU viewport and WGSL operators in `src/gpu/` |
+| `apps/editor-ui/` | S7 / S5-GPU | React 19 + TypeScript page, layered as below; WebGPU viewport and WGSL operators in `src/render/gpu/` |
 | `apps/editor-backend/` | S1 / S6 | Bun/Node backend: spawns and supervises the worker, `/rpc` frame proxy, agent gateway entry (disabled) |
 | `native/` | S2–S5 | C++17 worker: document graph, transactions, undo, tile store, CPU operators (golden references), PNG codec |
-| `packages/contracts/` | — | Early JSON schemas, not kept in step with the worker (not normative). `docs/protocol.md` is the normative wire description. The op names live in two places: the op table in `native/src/document/ops/` and `apps/editor-ui/src/core/ops.ts`. The page compares them with `capabilities.list` at startup (`core/protocol.ts`). |
+| `packages/contracts/` | — | Early JSON schemas, not kept in step with the worker (not normative). `docs/protocol.md` is the normative wire description. The op names live in two places: the op table in `native/src/document/ops/` and `apps/editor-ui/src/model/ops.ts`. The page compares them with `capabilities.list` at startup (`session/protocol.ts`). |
 | `public/bin/<os>-<arch>/editor-worker` | — | Built worker, copied into the package (SPEC-13 M4) |
 | `e2e/` | — | End-to-end checks driven through `acdev` (`input`, `shot`, `eval`) |
 | `tools/` | — | Build, profiling and measurement scripts |
 | `docs/` | — | Design notes, protocol, measurements |
+
+### Page source layers (`apps/editor-ui/src`)
+
+A file may import from its own directory tree and from any lower layer, never upward or sideways (`bun tools/check-layers.ts`, also `bun run check:layers`; type-only imports count too).
+
+| Rank | Directory | What lives there |
+|---|---|---|
+| 0 | `model/` | Pure data and maths: document types, wire op table (`ops.ts`), colour, gradients, paths, layer tree, display contract (`display.ts`), geometry (`geometry/`: affine, projective, warp, puppet, perspective warp) |
+| 1 | `platform/`, `formats/` | Runtime services (`rpc`, `perf`, `dispose`, `prefs`, golden diff); file encoders that need no document (`pdf`) |
+| 2 | `paint/` | Page-side stroke maths: dabs, symmetry, dual brush, colour dynamics, brush texture, text rasterising, vector coverage |
+| 3 | `render/`, `session/` | GPU display engine (`render/gpu`) and CPU fallback (`render/cpu`); one open document talking to the worker (`session/session.ts`), asset channel, protocol check |
+| 4 | `state/` | Application store, its value types (`types.ts`), presets persisted in `localStorage` (`presets/`), dialog memory |
+| 5 | `actions/` | Every user command (menus, shortcuts, panels and macros call the same functions); `actions/index.ts` is the public barrel |
+| 6 | `ui/` | React: `app/` (shell, menus, tool table, shortcuts), `viewport/`, `overlays/`, `panels/`, `dialogs/`, `options/` (options bar), `widgets/` (shared controls), `hooks/` |
+| 7 | `main.tsx` | Entry |
 
 ## Conventions
 

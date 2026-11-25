@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import type { BitmapOptions } from '../../core/actions/image.ts'
-import { topLevel } from '../../core/actions/internal.ts'
-import { useDoc } from '../../core/store.ts'
-import { Dropdown, Field, NumberField } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import type { BitmapOptions } from '../../actions/image.ts'
+import { topLevel } from '../../actions/internal.ts'
+import { useDoc } from '../../state/store.ts'
+import { Dropdown, Field, NumberField } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 type Method = BitmapOptions['method']

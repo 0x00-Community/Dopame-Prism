@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { contactSheet, sheetCells, type ContactSheetOptions } from '../../core/actions/contactSheet.ts'
-import { Check, Field, NumberField } from '../widgets.tsx'
+import { contactSheet, sheetCells, type ContactSheetOptions } from '../../actions/contactSheet.ts'
+import { Check, Field, NumberField } from '../widgets/widgets.tsx'
 import { close, Radios, useCancel } from './frame.tsx'
 
 export function ContactSheetDialog() {

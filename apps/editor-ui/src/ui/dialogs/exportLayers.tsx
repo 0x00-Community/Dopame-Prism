@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import type { LayerExportOptions } from '../../core/actions.ts'
-import { useDoc } from '../../core/store.ts'
-import { Check, Dropdown, Field, Slider } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import type { LayerExportOptions } from '../../actions/index.ts'
+import { useDoc } from '../../state/store.ts'
+import { Check, Dropdown, Field, Slider } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 type Format = LayerExportOptions['format']

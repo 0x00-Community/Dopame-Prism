@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react'
-import { ActionsPage } from '../actionsPanel.tsx'
-import * as actions from '../../core/actions.ts'
-import { guarded } from '../../core/actions/internal.ts'
-import { op } from '../../core/ops.ts'
-import { useDoc } from '../../core/store.ts'
-import { Icon, Panel } from '../widgets.tsx'
+import { ActionsPage } from './actions.tsx'
+import * as actions from '../../actions/index.ts'
+import { guarded } from '../../actions/internal.ts'
+import { op } from '../../model/ops.ts'
+import { useDoc } from '../../state/store.ts'
+import { Icon, Panel } from '../widgets/widgets.tsx'
 
 export function HistoryPanel() {
   const doc = useDoc()

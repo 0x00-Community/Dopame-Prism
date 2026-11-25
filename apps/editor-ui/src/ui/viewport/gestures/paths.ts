@@ -1,4 +1,4 @@
-import * as actions from '../../../core/actions.ts'
+import * as actions from '../../../actions/index.ts'
 import {
   deleteAnchor,
   hitAnchor,
@@ -11,8 +11,8 @@ import {
   hitSegment,
   insertAnchor,
   convertAnchor,
-} from '../../../core/paths.ts'
-import { store } from '../../../core/store.ts'
+} from '../../../model/paths.ts'
+import { store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 

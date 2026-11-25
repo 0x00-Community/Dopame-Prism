@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { gradientSwatch, resolveGradient, sampleGradient, type ColorStop, type GradientDef, type OpacityStop, type StopColor } from '../../core/gradient.ts'
-import { addGradientPreset, removeGradientPreset } from '../../core/gradientPresets.ts'
-import { store, useApp } from '../../core/store.ts'
-import type { Rgb3 } from '../../core/types.ts'
-import { GradientPresetGrid } from '../options/GradientPicker.tsx'
-import { ColorField, Dropdown, fieldKeys, ImageCanvas, NumberField } from '../widgets.tsx'
+import { gradientSwatch, resolveGradient, sampleGradient, type ColorStop, type GradientDef, type OpacityStop, type StopColor } from '../../model/gradient.ts'
+import { addGradientPreset, removeGradientPreset } from '../../state/presets/gradientPresets.ts'
+import { store, useApp } from '../../state/store.ts'
+import type { Rgb3 } from '../../model/types.ts'
+import { GradientPresetGrid } from '../options/gradientPicker.tsx'
+import { ColorField, Dropdown, fieldKeys, ImageCanvas, NumberField } from '../widgets/widgets.tsx'
 import { close, useCancel } from './frame.tsx'
 
 const BAR = 440

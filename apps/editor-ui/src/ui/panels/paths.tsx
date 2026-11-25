@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { store, useApp, useDoc, type SelectionMode } from '../../core/store.ts'
-import type { PathInfo } from '../../core/types.ts'
-import { flatten } from '../../core/paths.ts'
-import { Icon } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { store, useApp, useDoc, type SelectionMode } from '../../state/store.ts'
+import type { PathInfo } from '../../model/types.ts'
+import { flatten } from '../../model/paths.ts'
+import { Icon } from '../widgets/widgets.tsx'
 
 export function PathsPage() {
   const doc = useDoc()

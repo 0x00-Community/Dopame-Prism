@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import type { ProcessorTarget } from '../../core/actions.ts'
-import { useApp } from '../../core/store.ts'
-import { Check, Field, NumberField, Slider } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import type { ProcessorTarget } from '../../actions/index.ts'
+import { useApp } from '../../state/store.ts'
+import { Check, Field, NumberField, Slider } from '../widgets/widgets.tsx'
 import { close, Radios, useCancel } from './frame.tsx'
 
 type Source = 'open' | 'files'

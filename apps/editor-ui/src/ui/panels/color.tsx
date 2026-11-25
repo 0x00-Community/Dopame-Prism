@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { store, useApp } from '../../core/store.ts'
-import { hsvToRgb, rgbToHex, rgbToHsv } from '../../core/color.ts'
-import type { Rgb } from '../../core/types.ts'
-import { Icon, ImageCanvas, Panel } from '../widgets.tsx'
-import { dragWithin as drag } from '../drag.ts'
-import { openColorPicker } from '../pickerRequest.ts'
+import { store, useApp } from '../../state/store.ts'
+import { hsvToRgb, rgbToHex, rgbToHsv } from '../../model/color.ts'
+import type { Rgb } from '../../model/types.ts'
+import { Icon, ImageCanvas, Panel } from '../widgets/widgets.tsx'
+import { dragWithin as drag } from '../widgets/drag.ts'
+import { openColorPicker } from '../widgets/pickerRequest.ts'
 
 const FIELD_W = 216
 const FIELD_H = 96

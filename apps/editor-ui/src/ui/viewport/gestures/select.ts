@@ -1,9 +1,9 @@
-import * as actions from '../../../core/actions.ts'
-import { snapValue } from '../../../core/guides.ts'
-import { store } from '../../../core/store.ts'
+import * as actions from '../../../actions/index.ts'
+import { snapValue } from '../../../actions/guides.ts'
+import { store } from '../../../state/store.ts'
 import { modeOf, samplesOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
-import { edgesReady, liveWire, loadEdges, pathLength, snapToEdge } from '../../../core/magnetic.ts'
+import { edgesReady, liveWire, loadEdges, pathLength, snapToEdge } from '../../../session/magnetic.ts'
 
 function moveSelection(ctx: GestureContext, orClick: () => void): Gesture {
   const { d, canvas, start } = ctx

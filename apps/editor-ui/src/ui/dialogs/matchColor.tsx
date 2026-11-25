@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
-import * as actions from '../../core/actions.ts'
-import { op, type EditOp } from '../../core/ops.ts'
-import { useSticky } from '../../core/sticky.ts'
-import { useDoc } from '../../core/store.ts'
-import { Check, Dropdown, Field, Slider } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { op, type EditOp } from '../../model/ops.ts'
+import { useSticky } from '../hooks/sticky.ts'
+import { useDoc } from '../../state/store.ts'
+import { Check, Dropdown, Field, Slider } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 export function MatchColorDialog() {

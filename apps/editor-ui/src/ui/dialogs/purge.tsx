@@ -1,5 +1,5 @@
-import * as actions from '../../core/actions.ts'
-import { store, useApp } from '../../core/store.ts'
+import * as actions from '../../actions/index.ts'
+import { store, useApp } from '../../state/store.ts'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 const WHAT = { clipboard: 'the clipboard', histories: 'the history of every open document', all: 'the clipboard and the history of every open document' } as const

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { store } from '../../core/store.ts'
-import { defaultAdjustment } from '../../core/adjustments.ts'
-import type { Adjustment, AdjustKind } from '../../core/types.ts'
-import { AdjustControls } from '../adjustControls.tsx'
-import { Check } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { store } from '../../state/store.ts'
+import { defaultAdjustment } from '../../model/adjustments.ts'
+import type { Adjustment, AdjustKind } from '../../model/types.ts'
+import { AdjustControls } from '../widgets/adjustControls.tsx'
+import { Check } from '../widgets/widgets.tsx'
 import { useEnter, close } from './frame.tsx'
 
 function useHistogram(): Uint32Array | null {

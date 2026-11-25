@@ -1,0 +1,69 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, normalize, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'editor-ui', 'src')
+
+const LAYERS: readonly (readonly string[])[] = [
+  ['model'],
+  ['formats', 'platform'],
+  ['paint'],
+  ['render', 'session'],
+  ['state'],
+  ['actions'],
+  ['ui'],
+  ['main.tsx'],
+]
+
+const RANK = new Map<string, number>(LAYERS.flatMap((names, rank) => names.map((n) => [n, rank] as const)))
+
+function layerOf(path: string): string {
+  const top = path.split('/')[0] ?? ''
+  if (!RANK.has(top)) throw new Error(`${path}: top-level entry "${top}" has no layer; add it to LAYERS in tools/check-layers.ts`)
+  return top
+}
+
+function walk(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = join(dir, e.name)
+    if (e.isDirectory()) return walk(p)
+    return /\.tsx?$/.test(e.name) ? [p] : []
+  })
+}
+
+const IMPORT = /(^|\n)\s*(import|export)\s+(type\s+)?([^'";]*?)\s*from\s*'(\.{1,2}\/[^']+)'|import\(\s*'(\.{1,2}\/[^']+)'\s*\)/g
+
+interface Edge { readonly from: string; readonly to: string; readonly typeOnly: boolean }
+
+function edges(file: string): Edge[] {
+  const text = readFileSync(file, 'utf8')
+  const from = relative(ROOT, file)
+  const out: Edge[] = []
+  for (const m of text.matchAll(IMPORT)) {
+    const spec = m[5] ?? m[6] ?? ''
+    const to = normalize(join(dirname(from), spec))
+    const clause = m[4] ?? ''
+    const allTypes = /^\{[^}]*\}$/.test(clause.trim()) && clause.replace(/[{}\s]/g, '').split(',').filter(Boolean).every((n) => n.startsWith('type'))
+    out.push({ from, to, typeOnly: m[6] !== undefined || m[3] !== undefined || allTypes })
+  }
+  return out
+}
+
+const bad: string[] = []
+for (const file of walk(ROOT)) {
+  for (const e of edges(file)) {
+    const a = layerOf(e.from)
+    const b = layerOf(e.to)
+    if (a === b) continue
+    if (RANK.get(b)! < RANK.get(a)!) continue
+    bad.push(`${e.from} -> ${e.to}${e.typeOnly ? ' (type)' : ''}`)
+  }
+}
+
+if (bad.length > 0) {
+  console.error(`layer check: ${bad.length} upward or sideways imports`)
+  for (const line of bad.sort()) console.error(`  ${line}`)
+  console.error(`order, lowest first: ${LAYERS.map((l) => l.join(' | ')).join('  <  ')}`)
+  process.exit(1)
+}
+console.log(`layer check: ok (${LAYERS.map((l) => l.join(' | ')).join('  <  ')})`)

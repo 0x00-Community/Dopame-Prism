@@ -1,4 +1,4 @@
-import * as actions from '../../core/actions.ts'
+import * as actions from '../../actions/index.ts'
 import { close, useEnter } from './frame.tsx'
 
 export function GrayscaleDialog() {

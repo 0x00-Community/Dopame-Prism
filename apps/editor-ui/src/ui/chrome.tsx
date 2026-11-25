@@ -1,5 +1,0 @@
-export { MenuBar } from './MenuBar.tsx'
-export { GROUPS, TOOLS, toolForKey, chooseTool } from './toolDefs.ts'
-export { Toolbar } from './Toolbar.tsx'
-export { OptionsBar } from './options/OptionsBar.tsx'
-export { NewDocumentDialog, AboutDialog } from './dialogs/documents.tsx'

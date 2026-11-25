@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { LiquifyField, renderMesh, type LiquifyBrush, type LiquifyTool, type NodeBox } from '../../core/liquify.ts'
-import { store } from '../../core/store.ts'
-import { Check, Field, Icon, Slider, type IconName } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { LiquifyField, renderMesh, type LiquifyBrush, type LiquifyTool, type NodeBox } from '../../model/liquify.ts'
+import { store } from '../../state/store.ts'
+import { Check, Field, Icon, Slider, type IconName } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 const TOOLS: readonly { id: LiquifyTool; label: string; key: string; icon: IconName }[] = [

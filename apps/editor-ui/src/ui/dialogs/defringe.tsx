@@ -1,6 +1,6 @@
-import * as actions from '../../core/actions.ts'
-import { useSticky } from '../../core/sticky.ts'
-import { Field, NumberField } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { useSticky } from '../hooks/sticky.ts'
+import { Field, NumberField } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 export function DefringeDialog() {

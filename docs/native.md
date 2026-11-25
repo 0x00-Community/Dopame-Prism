@@ -559,7 +559,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - **不变式**：`check_tree` 检查 parent 存在且是组、没有环、每个组的内容连续且紧挨在组下面。每个事务应用完 op 之后检查一次，违反就是 Worker 的 bug：返回 `INTERNAL_ERROR`，`work` 丢弃，文档不变。
 - **插入规则**：新图层（`layer.create`、`image.place`、`text.create`、`layer.reorder` 落点）的 `parent` = 插入点下面那个节点的 `parent`（`parent_for_insert`）。插入点在组的顶层子节点上面 → 进组；在组节点上面 → 与组同级。这与 Photoshop 在选中组内图层时新建图层的行为一致。
 - **合成程序**：`composite_program(state)` 从下往上输出：在每个组的 `subtree_start` 处输出 Begin（嵌套组按外层先），图层输出 Layer，组节点处输出 End。不可见（自身或任一祖先隐藏或不透明度为 0）的组整段不输出。`composite_span_out` 给每块瓦片维护一个线程局部的背景栈：Begin 把当前累加器压栈；隔离组把累加器清成透明，pass-through 组保留（子图层直接与下面的图层混合）；End 调用 `end_group` 合回去（公式见 protocol §6）。`composite.read`、导出、`fill.flood` / `selection.wand` 的 `sample: "composite"` 和缩略级别都走这一条路径。
-- **页面一致性**：页面的 `displayProgram`（`core/layerTree.ts`）按同一规则生成程序，WGSL 合成用 8 层的 `vec4` 栈执行。`?perf` 下 Ctrl+Alt+G 把显示后端的整张合成与 `composite.read` 逐块比较（`[golden]` 日志）。
+- **页面一致性**：页面的 `displayProgram`（`model/layerTree.ts`）按同一规则生成程序，WGSL 合成用 8 层的 `vec4` 栈执行。`?perf` 下 Ctrl+Alt+G 把显示后端的整张合成与 `composite.read` 逐块比较（`[golden]` 日志）。
 - **拒绝**：读写像素的 op 对组返回 `INVALID_ARGUMENT`（`require_raster` / `source_layer`），`mask.add` 对组返回 `UNSUPPORTED`，`layer.merge_down` 遇到组或不同父级的相邻图层返回 `UNSUPPORTED`。
 - **测试**（`test_groups.cpp`）：
   - 合成：按协议公式写的逐像素参考实现（只复用 `blend.hpp` 的单像素混合，不经过 `raster_ops.cpp` 的瓦片合成和组程序）对比 pass-through / 隔离 / 隐藏 / 组不透明度 / 嵌套组，差 ≤ 1。
@@ -871,7 +871,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 - 每条接缝重新算一次全图能量和动态规划：1920 × 1080 缩到 1336 宽（584 条接缝）Worker 1.38 s（`[perf]` 1382 ms），100 条 240–267 ms。需要时可以只更新接缝两侧的能量。
 - 放大时先在副本上取出至多一半宽度的接缝并记下它们在原图里的列，再把这些列各复制一次。
 
-### 6.55 操控变形（页面 `tools/puppet.ts`，提交走液化）
+### 6.55 操控变形（页面 `model/geometry/puppet.ts`，提交走液化）
 
 - 移动最小二乘刚性变形（Schaefer 2006）：给定图钉的原位置 p 与当前位置 q，对任意点 v 用权重 1/|p − v|² 求加权质心和最优旋转，得到闭式映射。反过来用 q → p 就是渲染要的反向映射，不需要求逆。
 - 没有新的 Worker 算子：位移场按液化的节点约定（节点 i 在 `i · W / (gw − 1)`）算在画布网格上，提交 `filter.liquify`；GPU 预览新加的 kind 40 用同样的约定对场做双线性插值、对图层做双线性取样（画布外透明，与 Warp 相同）。
@@ -990,7 +990,7 @@ oil_paint:      高斯(清洁度) ──▶ R,G,B,L,L² 的 box mean（一次）
 
 代价：16 位文档内存约为 8 位的两倍（与 Photoshop 相同）；只跑在 8 位上的算子（画笔、滤镜、自由变换等）在被改动的瓦片上降为 8 位精度，屏幕显示仍按 8 位合成；图层样式的效果栅格是 8 位。
 
-### 6.65 绘画对称与喷枪（页面 `tools/symmetry.ts`、`gestures/paint.ts`；Worker 只改 `paint_ops.cpp` 的校验）
+### 6.65 绘画对称与喷枪（页面 `paint/symmetry.ts`、`gestures/paint.ts`；Worker 只改 `paint_ops.cpp` 的校验）
 
 - 对称完全在页面上做：每个笔点（散布、形状动态之后）按对称方式复制成 n 份，一起进 GPU 预览和同一个 `stroke.apply`。所以一笔仍是一个事务、一步历史；各份之间按同一笔的 `keep` 相乘，重叠处不会叠出双倍不透明度（与 Photoshop 一样）。
 - 复制只有两种：绕中心旋转 φ，或沿过中心、方向角 α 的轴反射。笔尖的像素函数是 `shape(R(θ)·Δ)`（`u = Δx cos θ − Δy sin θ`，`v = Δx sin θ + Δy cos θ`），θ = 样式角 σ + 逐笔点角 δ。旋转后的笔点是 `shape(R(θ)R(−φ)Δ)`，所以 δ' = δ − φ。反射矩阵 F = R(2α)·D（D = diag(1, −1)），`R(θ)F = D·R(−θ − 2α)`，所以 δ' = −2σ − δ − 2α，并且要把 v 取反。v 取反用负的圆度表示：Worker 的 `tip_with` 和印章着色器都按 `1 / roundness` 乘 v，负号直接把取样笔尖上下翻转；圆形和椭圆笔尖只用 v²，结果逐字节不变（测试 `brush_mirrored_dab_flips_a_sampled_tip_and_leaves_ellipses_alone`）。协议因此允许 `dab_shapes` 的圆度取 −1..−0.01。

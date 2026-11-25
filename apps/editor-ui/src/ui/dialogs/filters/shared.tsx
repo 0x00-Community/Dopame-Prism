@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import * as actions from '../../../core/actions.ts'
-import type { FilterPreview } from '../../../core/types.ts'
-import { Check, Field, NumberField, Slider } from '../../widgets.tsx'
+import * as actions from '../../../actions/index.ts'
+import type { FilterPreview } from '../../../model/types.ts'
+import { Check, Field, NumberField, Slider } from '../../widgets/widgets.tsx'
 import { close } from '../frame.tsx'
 
 export const RADIUS_MIN = 0.1

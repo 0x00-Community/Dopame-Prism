@@ -1,7 +1,7 @@
-import * as actions from '../../../core/actions.ts'
-import { carriedIds, contentBounds } from '../../../core/layerTree.ts'
-import { moveGuide, snapShift, type guideAt } from '../../../core/guides.ts'
-import { store } from '../../../core/store.ts'
+import * as actions from '../../../actions/index.ts'
+import { carriedIds, contentBounds } from '../../../model/layerTree.ts'
+import { moveGuide, snapShift, type guideAt } from '../../../actions/guides.ts'
+import { store } from '../../../state/store.ts'
 import { toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 

@@ -12,7 +12,7 @@
 │  React UI (S7)  ── actions.ts ──►  DocumentSession (session.ts) ──► rpc.ts ──fetch('/rpc')──┐ │
 │      │                                  │  ▲ receipt: affected rects                         │ │
 │      │ pointer/keys                     ▼  │                                                  │ │
-│  Viewport.tsx ─ DabPath ─► DocGpu (gpu/engine.ts) ── WGSL: stamp / composite / bake / display │ │
+│  Viewport.tsx ─ DabPath ─► DocGpu (render/gpu/engine.ts) ── WGSL: stamp / composite / bake / display │ │
 │                  (每帧反馈全在 GPU，不出进程：ADR-004)                                         │ │
 └──────────────────────────────────────────────────────────────────────────────────────────────┼─┘
                        运行时转发：同源非资源路径 → 应用的 unix socket（有拷贝，PC-IPC-01）       │
@@ -35,34 +35,34 @@
 
 | 文件 | 层 | 职责 | 依据 |
 |---|---|---|---|
-| `core/rpc.ts` | S1 客户端 | HTTP 帧体（`u32 json_len · json · bin`）、请求 ID、trace ID、耗时拆分（总耗时 / Backend / Worker） | SPEC-06 M2、SPEC-12 M1 |
-| `core/session.ts` | S6 | 一个文档：快照、提交队列（串行、自动带 `expected_revision`）、回执应用（先取齐受影响区域和选区 mask，再在同一个同步块里上传 GPU，不出现半应用的帧）、undo/redo、历史、缩略图、CPU↔GPU golden 校验；选区 mask 的 CPU 副本（点在选区内的判断） | SPEC-02、SPEC-05 M3 |
-| `core/actions/*`（`core/actions.ts` 统一导出） | S6 | 所有用户命令（菜单、快捷键、面板共用），按主题分约 20 个模块：`documents`（新建 / 关闭 / 显示工厂注入点 `setDisplayFactory`）、`files`、`layers`、`selection`、`masks`、`paths`、`text`、`shapes`、`fill`、`image`、`adjust`、`filters`、`transform`、`paint`、`brush`、`clipboard`、`history`、`view`、`color`、`profiles`、`debug`，公共部分在 `internal`、`guard`。`guardLayer`：隐藏 / 文字 / 蒙版目标的拒绝提示集中在这里；`commitLocal`：先在本地 bake，再提交并做 golden，出错时提示并重读图层；`commitStroke`：画布只负责逐帧的笔迹，提交在这里 | — |
-| `core/ops.ts` | S6 | 编辑 op 的类型：`OpArgs`（op 名 → 参数形状，按 protocol §4）、`op(name, target, args)`、`OP_NAMES`（`Record<OpName, true>`，漏掉任何 op 都编译不过） | protocol §4 |
-| `core/filterArgs.ts` | S6 | 滤镜设置（`FilterPreview`）→ `filter.apply` 参数的映射表：按全部滤镜种类列出，漏一种就编译不过（原先是 `applyFilter` 里落空到高斯模糊的长条件表达式） | protocol §5.11 |
-| `core/colorProfile.ts` | S6 | 快照里 `color.profile` 的类型、内置配置文件列表、ICC 曲线求值（与 Worker 相同的公式）、显示管线 `ColorXf` uniform 的打包、标题标记（`*` / `#`） | SPEC-04、protocol §3.3 |
-| `core/display.ts` | S7 | `DisplayBackend`：会话、动作、画布用到的显示接口（约 30 个方法），以及 `DisplayFactory`、`PageLoader`、`ViewState` 等共用类型。`DocGpu` 和 `CpuDisplay` 都实现它 | SPEC-05 M4 |
-| `cpu/display.ts` | S7 | `CpuDisplay`：没有 WebGPU（或 `?cpu`）时使用。每帧先整张 `clearRect` 再画（运行时的 2D canvas 保留命令，铺满的 `fillRect` 不会丢掉旧命令，见工作区 `docs/os/canvas-put-image-bitmap.md`），透明棋盘格用一次图案填充（原来每格一次 `fillRect`，4K 文档每帧几千条命令，每几帧触发一次整张离屏渲染）。每块是 Worker `composite.read` 按显示级别算好的 256² 合成，放在一个 2D canvas 里；按可见范围请求（4 路并发），在 2D 上下文里缩放绘制，放大时用最近邻，坐标对齐整像素以免拼缝；缺块时退到更粗级别的块；失效按矩形和代次计算（请求进行中失效的块，到达后仍然标为过期）；笔迹在提交回执刷新前画成覆盖层；蚂蚁线由选区 mask 预先生成边缘图（最长边 ≤ 2048）；最多缓存 512 块 | SPEC-05 M4 |
-| `core/layerTree.ts` | S6 | 图层组在页面上的树运算：`treeRows`（面板行：自顶向下、深度、跳过收起的组）、`planDrop`（拖放落点 → `layer.move` 的 `{parent, index}`）、`pixelSubtree`（移动组时一起偏移的图层）、`displayProgram`（与 Worker `composite_program` 相同规则的 begin / layer / end 显示程序） | protocol §3、§6 |
-| `ui/SelectionOverlay.tsx`（形状草稿） | S7 | 除了选区轮廓，也画形状工具拖动中的预览（按填充色、圆角、椭圆） | — |
-| `core/styles.ts` | S6 | 图层样式的默认值（与 Photoshop 相同）、对话框的页、`styleOf` / `hasEffects` | protocol §5.12 |
-| `core/adjustments.ts` | S6 | 调整的两种形式互转（线上是扁平的 `{kind, ...params, lut?, points?}`，页面是 `{kind, params, lut, points}`）、名字、新调整图层的默认值、菜单里的种类顺序 | protocol §5.7 |
-| `core/protocol.ts` | S6 | 启动时用 `capabilities.list` 核对页面的 op 名与 `BLEND_INDEX` 的顺序，不一致时 `console.warn` | — |
-| `core/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`） | — |
-| `core/perf.ts` | — | 滑动窗口 P50/P95、`[perf]` 日志（`?perf` 打开） | SPEC-12 M2/M5 |
-| `core/assets.ts` | S1 客户端 | 分块数据通道（protocol §3.1）：`uploadFile` 把 File 按 8 MiB 切片、3 路并行、每块 `crypto.subtle` SHA-256、可重试错误重发、块摘要清单提交；`downloadAsset` 按 8 MiB 顺序取回（预取一块）写进保存流 | SPEC-07 |
-| `gpu/atlas.ts` | S5-GPU | `PageAtlas`：每个图集两个页池（0 级；1–4 级用 rgba8，GPU 可写），2048² 纸、每页 256²；一张页表按“槽 × 级别 × 瓦片”排，条目 = 空（透明 / 蒙版 255）/ 缺（在 Worker 里，不在显存）/ 页号；每页记最近使用的帧号，每帧按预算裁剪（默认 768 + 256 MiB，`?budget=MiB` 测试用），可见与钉住的页不淘汰 | SPEC-03 M4、ARCH §6.4 |
-| `gpu/device.ts`、`gpu/engine.ts`、`gpu/pageStreamer.ts`、`gpu/strokeBuffer.ts`、`gpu/readback.ts` | S5-GPU | `device.ts`：WebGPU 设备与能力（`GpuEngine`）；`pageStreamer.ts`：页的按需加载与驻留（`PageStreamer`）；`strokeBuffer.ts`：每笔的 GPU 状态（`StrokeBuffer`）；`readback.ts`：回读（`mapRead` 保证释放暂存缓冲）；`engine.ts`：每个文档的 GPU 状态（`DocGpu`，拥有上述部件，`destroy()` 幂等、释放全部 GPU 对象）：分级分页的图层 / 蒙版、分页的笔迹 mask（每笔重置）、按选区边界大小的选区纹理、**只覆盖可见区域、按显示级别 L 合成的纹理**（L = ⌊log₂(1/(zoom·dpr))⌋ ≤ 4，直接读 L 级页，缺页退到更粗的级别）；每帧：按可见区域请求缺的瓦片（经会话的加载器读 Worker，6 路并发）、裁剪到预算；上传 / bake 后 GPU 从 0 级降采样到 1–4 级；笔迹先把经过的 0 级瓦片取回并钉住，`endStroke` 等到齐再 bake；滤镜预览（`FILTER` 三段、覆盖纹理）；`?probe=x,y`（测试用）每帧把合成纹理在文档坐标 (x, y) 处的像素读回并打印 `[probe]`，用来检查提交交接时是否闪回 | ADR-001、SPEC-05 M6、SPEC-03 M4 |
-| `gpu/layout.ts` | S5-GPU | uniform 结构的唯一定义：`UniformLayout` 按 WGSL 对齐规则算偏移，生成 WGSL `struct` 文本，并给 JS 一个按字段名写入的 writer（合成 `Params`、滤镜 `Filt` / `Pass`）；`ADJUST_CODES` 与生成的 WGSL 常量 `ADJ_*` | — |
-| `gpu/filter.ts` | S5-GPU | 滤镜预览 `FilterPass`：计划（`filterPlan`：级别、taps、精确核或三次盒式）、管线、中间纹理缓存、覆盖纹理；`DocGpu` 只传入页图集、级别表与槽位 | protocol §5.11 |
-| `gpu/shaders/*`（`gpu/shaders.ts` 统一导出） | S4-GPU | WGSL，每个程序一个模块：`PAGES`（页表查找：`cellXY`、`sheetOf`、`tileIndex`）、`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹，乘选区）、`BAKE`（把笔迹写进图层，乘选区）、`DISPLAY`（视图变换、棋盘格、从选区 mask 的 50% 边界画蚂蚁线、笔刷轮廓） | protocol §5–6 |
-| `tools/dabs.ts` | S7 | 指针采样 → 笔刷印点（间距 25%，余量跨段累计） | — |
-| `ui/layerStyle.tsx` | S7 | Layer Style 对话框：效果列表 + 每种效果的设置，防抖后 `amend` 提交预览，Cancel 撤销 | — |
-| `core/macros.ts`、`ui/actionsPanel.tsx` | S6 / S7 | Actions 面板（History 的第二个标签，对齐 Photoshop）：组 → 动作 → 步骤，勾选列开关步骤，展开步骤看参数；底栏 停止 / 录制 / 播放 / 新组 / 新动作 / 删除。**录制**：可录的命令（滤镜、图像调整、自动调整、新调整图层、图像大小、画布大小、旋转、修整、裁切到选区、填充、图层新建 / 复制 / 删除 / 合并 / 拼合、全选 / 取消选择 / 反选 / 羽化）在 `core/actions.ts` 里检查通过、提交之前调 `recordStep(标签, 命令)`，被拒绝的命令不留步骤；滤镜的预览框和画布尺寸不录，播放时重算。**播放**：用同样的函数逐条执行（关掉录制），每步之后等 `DocumentSession.idle()`（提交队列清空）；一步没让文档版本变化就停下并提示“命令当前不可用”。动作组存在页面的 `localStorage`（页面第一个持久的设置；读写出错时退回默认组），默认组是 Sepia Toning (layer) 和 Quick Enhance | — |
-| `ui/widgets.tsx` | S7 | 通用控件。`Slider`：4px 细轨道 + 圆形滑块 + 可输入的数字框 + 单位（单位从 `format` 的结果拆出）；数字框 Enter / 失焦提交、Esc 还原、↑↓ 步进（Shift ×10）。`Field`：标签 + 控件一行 | — |
-| 对话框与面板布局（`styles/app.css`、`ui/dialogs/*`，`ui/dialogs.tsx` 统一导出；`ui/panels/*`；`ui/menus.ts`、`ui/toolDefs.ts`、`ui/options/*`） | S7 | 按 Photoshop 排：标题下左边是内容（120px 右对齐的标签列，滑块统一 300px，复选框和说明对齐到控件列），右边是按钮列（OK、Cancel，Preview 在按钮下）。`useCancel`：Esc 执行对话框自己的 Cancel——Layer Style、Fade 用历史步骤做预览，Esc 必须撤掉那一步。右侧面板栏只有 Properties 收缩（`flex-shrink: 1`；小于 1 时只分到那个比例的溢出），太高时内部滚动，History 至少留两行 | — |
-| `ui/Viewport.tsx`、`ui/viewport/*` | S7 | 画布组件：`Viewport.tsx` 只持有 ref、事件接线和 JSX；`viewport/input.ts`（手势类型、光标、坐标换算）、`viewport/renderLoop.ts`（`useRenderLoop`：出帧、蚂蚁线定时器、卸载清理）、`viewport/gestures/*`（按工具分组的手势：`navigate`、`sample`、`paths`、`shapes`、`select`、`text`、`crop`、`region`、`fill`、`move`、`paint`，由 `gestures/index.ts` 的 `begin` 分派）、`ZoomField` / `PerfReadout` / `StartScreen` | — |
-| `ui/adjustControls.tsx` | S7 | 每种调整的控件（色阶输入框 + 直方图、曲线图、滑块），`onChange` 预览、`onCommit` 结束一次操作；Image ▸ Adjustments 对话框（`AdjustDialog`）和调整图层的 Properties 共用 | — |
+| `platform/rpc.ts` | S1 客户端 | HTTP 帧体（`u32 json_len · json · bin`）、请求 ID、trace ID、耗时拆分（总耗时 / Backend / Worker） | SPEC-06 M2、SPEC-12 M1 |
+| `session/session.ts` | S6 | 一个文档：快照、提交队列（串行、自动带 `expected_revision`）、回执应用（先取齐受影响区域和选区 mask，再在同一个同步块里上传 GPU，不出现半应用的帧）、undo/redo、历史、缩略图、CPU↔GPU golden 校验；选区 mask 的 CPU 副本（点在选区内的判断） | SPEC-02、SPEC-05 M3 |
+| `core/actions/*`（`actions/index.ts` 统一导出） | S6 | 所有用户命令（菜单、快捷键、面板共用），按主题分约 20 个模块：`documents`（新建 / 关闭 / 显示工厂注入点 `setDisplayFactory`）、`files`、`layers`、`selection`、`masks`、`paths`、`text`、`shapes`、`fill`、`image`、`adjust`、`filters`、`transform`、`paint`、`brush`、`clipboard`、`history`、`view`、`color`、`profiles`、`debug`，公共部分在 `internal`、`guard`。`guardLayer`：隐藏 / 文字 / 蒙版目标的拒绝提示集中在这里；`commitLocal`：先在本地 bake，再提交并做 golden，出错时提示并重读图层；`commitStroke`：画布只负责逐帧的笔迹，提交在这里 | — |
+| `model/ops.ts` | S6 | 编辑 op 的类型：`OpArgs`（op 名 → 参数形状，按 protocol §4）、`op(name, target, args)`、`OP_NAMES`（`Record<OpName, true>`，漏掉任何 op 都编译不过） | protocol §4 |
+| `model/filterArgs.ts` | S6 | 滤镜设置（`FilterPreview`）→ `filter.apply` 参数的映射表：按全部滤镜种类列出，漏一种就编译不过（原先是 `applyFilter` 里落空到高斯模糊的长条件表达式） | protocol §5.11 |
+| `model/colorProfile.ts` | S6 | 快照里 `color.profile` 的类型、内置配置文件列表、ICC 曲线求值（与 Worker 相同的公式）、显示管线 `ColorXf` uniform 的打包、标题标记（`*` / `#`） | SPEC-04、protocol §3.3 |
+| `model/display.ts` | S7 | `DisplayBackend`：会话、动作、画布用到的显示接口（约 30 个方法），以及 `DisplayFactory`、`PageLoader`、`ViewState` 等共用类型。`DocGpu` 和 `CpuDisplay` 都实现它 | SPEC-05 M4 |
+| `render/cpu/display.ts` | S7 | `CpuDisplay`：没有 WebGPU（或 `?cpu`）时使用。每帧先整张 `clearRect` 再画（运行时的 2D canvas 保留命令，铺满的 `fillRect` 不会丢掉旧命令，见工作区 `docs/os/canvas-put-image-bitmap.md`），透明棋盘格用一次图案填充（原来每格一次 `fillRect`，4K 文档每帧几千条命令，每几帧触发一次整张离屏渲染）。每块是 Worker `composite.read` 按显示级别算好的 256² 合成，放在一个 2D canvas 里；按可见范围请求（4 路并发），在 2D 上下文里缩放绘制，放大时用最近邻，坐标对齐整像素以免拼缝；缺块时退到更粗级别的块；失效按矩形和代次计算（请求进行中失效的块，到达后仍然标为过期）；笔迹在提交回执刷新前画成覆盖层；蚂蚁线由选区 mask 预先生成边缘图（最长边 ≤ 2048）；最多缓存 512 块 | SPEC-05 M4 |
+| `model/layerTree.ts` | S6 | 图层组在页面上的树运算：`treeRows`（面板行：自顶向下、深度、跳过收起的组）、`planDrop`（拖放落点 → `layer.move` 的 `{parent, index}`）、`pixelSubtree`（移动组时一起偏移的图层）、`displayProgram`（与 Worker `composite_program` 相同规则的 begin / layer / end 显示程序） | protocol §3、§6 |
+| `ui/overlays/selection.tsx`（形状草稿） | S7 | 除了选区轮廓，也画形状工具拖动中的预览（按填充色、圆角、椭圆） | — |
+| `model/styles.ts` | S6 | 图层样式的默认值（与 Photoshop 相同）、对话框的页、`styleOf` / `hasEffects` | protocol §5.12 |
+| `model/adjustments.ts` | S6 | 调整的两种形式互转（线上是扁平的 `{kind, ...params, lut?, points?}`，页面是 `{kind, params, lut, points}`）、名字、新调整图层的默认值、菜单里的种类顺序 | protocol §5.7 |
+| `session/protocol.ts` | S6 | 启动时用 `capabilities.list` 核对页面的 op 名与 `BLEND_INDEX` 的顺序，不一致时 `console.warn` | — |
+| `state/store.ts` | S7 | 应用状态与 React 订阅（`useSyncExternalStore`） | — |
+| `platform/perf.ts` | — | 滑动窗口 P50/P95、`[perf]` 日志（`?perf` 打开） | SPEC-12 M2/M5 |
+| `session/assets.ts` | S1 客户端 | 分块数据通道（protocol §3.1）：`uploadFile` 把 File 按 8 MiB 切片、3 路并行、每块 `crypto.subtle` SHA-256、可重试错误重发、块摘要清单提交；`downloadAsset` 按 8 MiB 顺序取回（预取一块）写进保存流 | SPEC-07 |
+| `render/gpu/atlas.ts` | S5-GPU | `PageAtlas`：每个图集两个页池（0 级；1–4 级用 rgba8，GPU 可写），2048² 纸、每页 256²；一张页表按“槽 × 级别 × 瓦片”排，条目 = 空（透明 / 蒙版 255）/ 缺（在 Worker 里，不在显存）/ 页号；每页记最近使用的帧号，每帧按预算裁剪（默认 768 + 256 MiB，`?budget=MiB` 测试用），可见与钉住的页不淘汰 | SPEC-03 M4、ARCH §6.4 |
+| `render/gpu/device.ts`、`render/gpu/engine.ts`、`render/gpu/pageStreamer.ts`、`render/gpu/strokeBuffer.ts`、`render/gpu/readback.ts` | S5-GPU | `device.ts`：WebGPU 设备与能力（`GpuEngine`）；`pageStreamer.ts`：页的按需加载与驻留（`PageStreamer`）；`strokeBuffer.ts`：每笔的 GPU 状态（`StrokeBuffer`）；`readback.ts`：回读（`mapRead` 保证释放暂存缓冲）；`engine.ts`：每个文档的 GPU 状态（`DocGpu`，拥有上述部件，`destroy()` 幂等、释放全部 GPU 对象）：分级分页的图层 / 蒙版、分页的笔迹 mask（每笔重置）、按选区边界大小的选区纹理、**只覆盖可见区域、按显示级别 L 合成的纹理**（L = ⌊log₂(1/(zoom·dpr))⌋ ≤ 4，直接读 L 级页，缺页退到更粗的级别）；每帧：按可见区域请求缺的瓦片（经会话的加载器读 Worker，6 路并发）、裁剪到预算；上传 / bake 后 GPU 从 0 级降采样到 1–4 级；笔迹先把经过的 0 级瓦片取回并钉住，`endStroke` 等到齐再 bake；滤镜预览（`FILTER` 三段、覆盖纹理）；`?probe=x,y`（测试用）每帧把合成纹理在文档坐标 (x, y) 处的像素读回并打印 `[probe]`，用来检查提交交接时是否闪回 | ADR-001、SPEC-05 M6、SPEC-03 M4 |
+| `render/gpu/layout.ts` | S5-GPU | uniform 结构的唯一定义：`UniformLayout` 按 WGSL 对齐规则算偏移，生成 WGSL `struct` 文本，并给 JS 一个按字段名写入的 writer（合成 `Params`、滤镜 `Filt` / `Pass`）；`ADJUST_CODES` 与生成的 WGSL 常量 `ADJ_*` | — |
+| `render/gpu/filter.ts` | S5-GPU | 滤镜预览 `FilterPass`：计划（`filterPlan`：级别、taps、精确核或三次盒式）、管线、中间纹理缓存、覆盖纹理；`DocGpu` 只传入页图集、级别表与槽位 | protocol §5.11 |
+| `gpu/shaders/*`（`render/gpu/shaders.ts` 统一导出） | S4-GPU | WGSL，每个程序一个模块：`PAGES`（页表查找：`cellXY`、`sheetOf`、`tileIndex`）、`STAMP`（笔迹覆盖率，乘积形式与顺序无关）、`COMPOSITE`（W3C 混合 + 当前图层的实时笔迹，乘选区）、`BAKE`（把笔迹写进图层，乘选区）、`DISPLAY`（视图变换、棋盘格、从选区 mask 的 50% 边界画蚂蚁线、笔刷轮廓） | protocol §5–6 |
+| `paint/dabs.ts` | S7 | 指针采样 → 笔刷印点（间距 25%，余量跨段累计） | — |
+| `ui/dialogs/layerStyle.tsx` | S7 | Layer Style 对话框：效果列表 + 每种效果的设置，防抖后 `amend` 提交预览，Cancel 撤销 | — |
+| `actions/macros.ts`、`ui/panels/actions.tsx` | S6 / S7 | Actions 面板（History 的第二个标签，对齐 Photoshop）：组 → 动作 → 步骤，勾选列开关步骤，展开步骤看参数；底栏 停止 / 录制 / 播放 / 新组 / 新动作 / 删除。**录制**：可录的命令（滤镜、图像调整、自动调整、新调整图层、图像大小、画布大小、旋转、修整、裁切到选区、填充、图层新建 / 复制 / 删除 / 合并 / 拼合、全选 / 取消选择 / 反选 / 羽化）在 `actions/index.ts` 里检查通过、提交之前调 `recordStep(标签, 命令)`，被拒绝的命令不留步骤；滤镜的预览框和画布尺寸不录，播放时重算。**播放**：用同样的函数逐条执行（关掉录制），每步之后等 `DocumentSession.idle()`（提交队列清空）；一步没让文档版本变化就停下并提示“命令当前不可用”。动作组存在页面的 `localStorage`（页面第一个持久的设置；读写出错时退回默认组），默认组是 Sepia Toning (layer) 和 Quick Enhance | — |
+| `ui/widgets/widgets.tsx` | S7 | 通用控件。`Slider`：4px 细轨道 + 圆形滑块 + 可输入的数字框 + 单位（单位从 `format` 的结果拆出）；数字框 Enter / 失焦提交、Esc 还原、↑↓ 步进（Shift ×10）。`Field`：标签 + 控件一行 | — |
+| 对话框与面板布局（`styles/app.css`、`ui/dialogs/*`，`ui/dialogs/index.tsx` 统一导出；`ui/panels/*`；`ui/app/menus.ts`、`ui/app/toolDefs.ts`、`ui/options/*`） | S7 | 按 Photoshop 排：标题下左边是内容（120px 右对齐的标签列，滑块统一 300px，复选框和说明对齐到控件列），右边是按钮列（OK、Cancel，Preview 在按钮下）。`useCancel`：Esc 执行对话框自己的 Cancel——Layer Style、Fade 用历史步骤做预览，Esc 必须撤掉那一步。右侧面板栏只有 Properties 收缩（`flex-shrink: 1`；小于 1 时只分到那个比例的溢出），太高时内部滚动，History 至少留两行 | — |
+| `ui/viewport/viewport.tsx`、`ui/viewport/*` | S7 | 画布组件：`Viewport.tsx` 只持有 ref、事件接线和 JSX；`viewport/input.ts`（手势类型、光标、坐标换算）、`viewport/renderLoop.ts`（`useRenderLoop`：出帧、蚂蚁线定时器、卸载清理）、`viewport/gestures/*`（按工具分组的手势：`navigate`、`sample`、`paths`、`shapes`、`select`、`text`、`crop`、`region`、`fill`、`move`、`paint`，由 `gestures/index.ts` 的 `begin` 分派）、`ZoomField` / `PerfReadout` / `StartScreen` | — |
+| `ui/widgets/adjustControls.tsx` | S7 | 每种调整的控件（色阶输入框 + 直方图、曲线图、滑块），`onChange` 预览、`onCommit` 结束一次操作；Image ▸ Adjustments 对话框（`AdjustDialog`）和调整图层的 Properties 共用 | — |
 | `ui/*.tsx` | S7 | 菜单栏、选项栏、工具栏、文档标签与画布（`Viewport`）、Color / Properties / Layers / History 面板、对话框；`SelectionOverlay` 画选区拖动中的形状（2D canvas 虚线），`TransformOverlay` 画变换框 | — |
 
 ### 一笔画的完整路径
@@ -102,7 +102,7 @@ receipt     ─► layer.read(受影响矩形) ─► 同步上传覆盖 GPU 结
 - **钢笔与形状**：没有自由钢笔、橡皮筋模式、自定形状；形状图层只有矩形 / 圆角矩形 / 椭圆，不能旋转，PSD 里存成像素。
 - **颜色深度**：只有 8 位 sRGB；PSD 的 16 位通道转成 8 位；智能对象按像素导入。
 - **动作**还不能录画笔（变换、调整图层修改、图层样式已在 M201 补上）。
-- **结构**：`core/session.ts` 仍较大（类的私有字段让它不便机械拆分）。快捷键已在 M198 合成一张命令表（菜单项的 `keys`）。
+- **结构**：`session/session.ts` 仍较大（类的私有字段让它不便机械拆分）。快捷键已在 M198 合成一张命令表（菜单项的 `keys`）。
 - **文档语言**：`protocol.md` 是英文，其余中文。
 - 只在 macOS 宿主上运行过；Linux、Dopame OS 会话、Windows 都没跑。
 

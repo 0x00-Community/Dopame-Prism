@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { store } from '../../core/store.ts'
-import { DEFAULT_EXTRAS, saveExtras } from '../../core/toolbarPrefs.ts'
-import { GROUPS, type ToolGroup } from '../toolDefs.ts'
-import { Check, Icon } from '../widgets.tsx'
+import { store } from '../../state/store.ts'
+import { DEFAULT_EXTRAS, saveExtras } from '../../platform/toolbarPrefs.ts'
+import { GROUPS, type ToolGroup } from '../app/toolDefs.ts'
+import { Check, Icon } from '../widgets/widgets.tsx'
 import { close, useEnter } from './frame.tsx'
 
 export function EditToolbarDialog() {

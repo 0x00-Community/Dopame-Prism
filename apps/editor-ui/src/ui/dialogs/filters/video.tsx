@@ -1,6 +1,6 @@
 import { useRef } from 'react'
-import { useSticky } from '../../../core/sticky.ts'
-import type { FilterPreview } from '../../../core/types.ts'
+import { useSticky } from '../../hooks/sticky.ts'
+import type { FilterPreview } from '../../../model/types.ts'
 import { close, Radios, useCancel, useEnter } from '../frame.tsx'
 import { FilterDialog, useWorkerPreview } from './shared.tsx'
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { mergeToHdr } from '../../core/actions/mergeHdr.ts'
-import { Check } from '../widgets.tsx'
+import { mergeToHdr } from '../../actions/mergeHdr.ts'
+import { Check } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 export function MergeHdrDialog() {

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { DUOTONE_PRESETS, DUOTONE_TINTS, DUOTONE_TYPES, LINEAR_CURVE, duotoneStops, type DuotoneInk } from '../../core/duotone.ts'
-import { store, useDoc } from '../../core/store.ts'
-import { openColorPicker } from '../pickerRequest.ts'
-import { Popover } from '../popover.tsx'
-import { Check, Dropdown, Field, NumberField } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { DUOTONE_PRESETS, DUOTONE_TINTS, DUOTONE_TYPES, LINEAR_CURVE, duotoneStops, type DuotoneInk } from '../../model/duotone.ts'
+import { store, useDoc } from '../../state/store.ts'
+import { openColorPicker } from '../widgets/pickerRequest.ts'
+import { Popover } from '../widgets/popover.tsx'
+import { Check, Dropdown, Field, NumberField } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 const EXTRA_INKS: readonly DuotoneInk[] = [

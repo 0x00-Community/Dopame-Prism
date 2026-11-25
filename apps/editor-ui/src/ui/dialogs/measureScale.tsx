@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { store, useApp } from '../../core/store.ts'
-import { Field, NumberField } from '../widgets.tsx'
+import { store, useApp } from '../../state/store.ts'
+import { Field, NumberField } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
 export function MeasureScaleDialog() {

@@ -1,8 +1,8 @@
-import * as actions from '../../../core/actions.ts'
-import { store } from '../../../core/store.ts'
-import { cropHandleAt } from '../../CropOverlay.tsx'
+import * as actions from '../../../actions/index.ts'
+import { store } from '../../../state/store.ts'
+import { cropHandleAt } from '../../overlays/crop.tsx'
 import { toDoc, type Gesture } from '../input.ts'
-import { insideQuad, moveQuad, rectQuad, type Quad } from '../../../tools/projective.ts'
+import { insideQuad, moveQuad, rectQuad, type Quad } from '../../../model/geometry/projective.ts'
 import type { GestureContext } from './context.ts'
 
 export function crop(ctx: GestureContext): Gesture {

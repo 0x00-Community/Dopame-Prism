@@ -1,12 +1,12 @@
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import type { FilterPreview, LensBlur, RadialBlur, SmartBlur } from '../../../core/types.ts'
-import { Check, Dropdown, Field, Slider } from '../../widgets.tsx'
+import type { FilterPreview, LensBlur, RadialBlur, SmartBlur } from '../../../model/types.ts'
+import { Check, Dropdown, Field, Slider } from '../../widgets/widgets.tsx'
 import { useEnter, useCancel, close, Radios } from '../frame.tsx'
 import { RADIUS_MIN, RADIUS_MAX, clampFloat, useFilterPreview, useWorkerPreview, RadiusField, FilterDialog } from './shared.tsx'
-import { useSticky } from '../../../core/sticky.ts'
-import { allShapes, fitShape } from '../../../core/customShapes.ts'
-import { store, useApp } from '../../../core/store.ts'
-import { ShapeGrid } from '../../shapeGrid.tsx'
+import { useSticky } from '../../hooks/sticky.ts'
+import { allShapes, fitShape } from '../../../state/presets/customShapes.ts'
+import { store, useApp } from '../../../state/store.ts'
+import { ShapeGrid } from '../../widgets/shapeGrid.tsx'
 
 export function GaussianBlurDialog() {
   const s = useSticky()

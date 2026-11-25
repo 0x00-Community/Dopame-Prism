@@ -1,8 +1,8 @@
-import type { FilterPreview } from '../../../core/types.ts'
-import { Check, Field, Slider } from '../../widgets.tsx'
+import type { FilterPreview } from '../../../model/types.ts'
+import { Check, Field, Slider } from '../../widgets/widgets.tsx'
 import { useEnter, close } from '../frame.tsx'
 import { useFilterPreview, FilterDialog } from './shared.tsx'
-import { useSticky } from '../../../core/sticky.ts'
+import { useSticky } from '../../hooks/sticky.ts'
 
 export function MedianDialog() {
   const s = useSticky()

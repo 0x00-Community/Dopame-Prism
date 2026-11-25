@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import * as actions from '../../core/actions.ts'
-import { store, useDoc } from '../../core/store.ts'
-import { NO_WARP, TEXT_WARP_STYLES, type TextWarp, type TextWarpStyle } from '../../tools/warpStyles.ts'
-import { Dropdown, Field, Slider } from '../widgets.tsx'
+import * as actions from '../../actions/index.ts'
+import { store, useDoc } from '../../state/store.ts'
+import { NO_WARP, TEXT_WARP_STYLES, type TextWarp, type TextWarpStyle } from '../../model/geometry/warpStyles.ts'
+import { Dropdown, Field, Slider } from '../widgets/widgets.tsx'
 import { close, Radios, useCancel, useEnter } from './frame.tsx'
 
 export function WarpTextDialog() {
