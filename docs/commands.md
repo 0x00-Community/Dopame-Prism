@@ -1,6 +1,6 @@
 # 用户命令对照（Photoshop → 本实现）
 
-每一行是一个用户能触发的命令：菜单路径 / 工具 / 快捷键，Photoshop 里它做什么，我们怎么做、有什么限制，以及入口函数。入口函数都在 `apps/editor-ui/src` 下：命令在 `core/actions/*`（经 `actions/index.ts` 汇出，菜单、快捷键、面板共用），菜单表在 `ui/app/menus.ts`，全局快捷键在 `ui/app/app.tsx` 的 `shortcut`，画布上的手势在 `ui/viewport/viewport.tsx`。线协议的章节号指 [protocol.md](protocol.md)。
+每一行是一个用户能触发的命令：菜单路径 / 工具 / 快捷键，Photoshop 里它做什么，我们怎么做、有什么限制，以及入口函数。入口函数都在 `apps/editor-ui/src` 下：命令在 `actions/*`（经 `actions/index.ts` 汇出，菜单、快捷键、面板共用），菜单表在 `ui/app/menus.ts`，全局快捷键在 `ui/app/app.tsx` 的 `shortcut`，画布上的手势在 `ui/viewport/viewport.tsx`。线协议的章节号指 [protocol.md](protocol.md)。
 
 共同规则：
 
@@ -233,12 +233,12 @@
 | Clone Stamp | ⌥ 点击设源；没有源时提示 | Aligned：源偏移由设源后的第一笔确定，直到下一次 ⌥ 点击（`store.cloneSource` / `cloneOffset`） | `Viewport` |
 | History Brush | 从历史步骤画回 | 等于偏移为 0 的仿制，源是历史源步骤时的图层（`DocumentSession.historySourceId`） | `Viewport` |
 | Pattern Stamp Tool（S） | 用图案绘画；对齐、印象派效果 | 选项栏选图案（内置与自定义）和“对齐”；预览是半透明前景色笔画，松开后换成 Worker 的结果（`stroke.pattern`，图案随请求作为二进制发送）；没有印象派效果 | `commitPatternStroke` |
-| Pencil Tool（B） | 硬边铅笔；自动抹除 | 与画笔共用笔尖设置，覆盖率只有 0 / 1（`tool: "pencil"`）；预览是硬度 100 % 的画笔，松开后换成 Worker 的结果。没有“自动抹除”（取样是异步的，预览颜色会不对） | `gestures/paint.ts` |
+| Pencil Tool（B） | 硬边铅笔；自动抹除 | 与画笔共用笔尖设置，覆盖率只有 0 / 1（`tool: "pencil"`）；预览是硬度 100 % 的画笔，松开后换成 Worker 的结果。没有“自动抹除”（取样是异步的，预览颜色会不对） | `ui/viewport/gestures/paint.ts` |
 | Color Replacement Tool（B） | 模式（色相 / 饱和度 / 颜色 / 明度）、取样（连续 / 一次 / 背景色板）、限制（连续 / 不连续）、容差 | 同 Photoshop（`tool: "color_replace"`，protocol §5）；预览是半透明前景色笔画，松开后换成 Worker 的结果；没有“查找边缘”限制与消除锯齿开关；不作用于蒙版 / 通道 | `ColorReplaceOptions` |
-| Freeform Pen Tool（P） | 手绘路径，曲线拟合（像素）、磁性 | 拖动画出路径：RDP 简化（屏幕上 2 px），每个锚点用 Catmull-Rom 切线（`(p[i+1] − p[i−1]) / 6`）给出两侧手柄，终点回到起点 8 px 内时闭合；加到当前路径或新建 Work Path（`path.set`）。没有曲线拟合选项与磁性模式，锚点比 Photoshop 多 | `model/paths.ts` `fitFreeform`；`gestures/select.ts` `freeformPen` |
+| Freeform Pen Tool（P） | 手绘路径，曲线拟合（像素）、磁性 | 拖动画出路径：RDP 简化（屏幕上 2 px），每个锚点用 Catmull-Rom 切线（`(p[i+1] − p[i−1]) / 6`）给出两侧手柄，终点回到起点 8 px 内时闭合；加到当前路径或新建 Work Path（`path.set`）。没有曲线拟合选项与磁性模式，锚点比 Photoshop 多 | `model/paths.ts` `fitFreeform`；`ui/viewport/gestures/select.ts` `freeformPen` |
 | Single Row / Single Column Marquee Tool | 单击选一整行 / 一整列像素 | 同（`selection.set` 1 px 宽的矩形，按修饰键走新建 / 添加 / 减去 / 交叉） | `singleLine` |
-| Magnetic Lasso Tool（L） | 沿边缘自动吸附的套索：宽度、对比度、频率；点击加锚点，Backspace 删除，双击 / 回到起点 / Enter 闭合 | 第一次点击时读一次合成（最大约 400 万像素，必要时取低一级金字塔），Sobel 梯度做代价；移动时从最后一个锚点到吸附后的指针（宽度内梯度最大处）跑 Dijkstra（两点外扩“宽度”的窗口，8 邻域，对角 √2），路径长于 `10 + 2·(100 − 频率)` px 时在 60 % 处自动加锚点；闭合后是多边形选区（`selection.set` polygon）。没有钢笔压力宽度；闭合段是直线 | `session/magnetic.ts`；`gestures/select.ts` `magneticLasso` / `trackMagnetic` |
-| Patch Tool（J） | 圈出要修的区域，拖到好的区域；“源 / 目标”；扩散、透明 | 选区外拖动画套索，选区内拖动显示移动后的选区轮廓，松开后 Worker 用修复画笔同一解算（选区作覆盖率）；“源”留选区在原处，“目标”同一事务里把选区移过去。没有“内容识别”模式、扩散与“透明”（`patch.apply`，protocol §5.0a） | `gestures/select.ts` `patchTool`；`actions/retouch.ts` |
+| Magnetic Lasso Tool（L） | 沿边缘自动吸附的套索：宽度、对比度、频率；点击加锚点，Backspace 删除，双击 / 回到起点 / Enter 闭合 | 第一次点击时读一次合成（最大约 400 万像素，必要时取低一级金字塔），Sobel 梯度做代价；移动时从最后一个锚点到吸附后的指针（宽度内梯度最大处）跑 Dijkstra（两点外扩“宽度”的窗口，8 邻域，对角 √2），路径长于 `10 + 2·(100 − 频率)` px 时在 60 % 处自动加锚点；闭合后是多边形选区（`selection.set` polygon）。没有钢笔压力宽度；闭合段是直线 | `session/magnetic.ts`；`ui/viewport/gestures/select.ts` `magneticLasso` / `trackMagnetic` |
+| Patch Tool（J） | 圈出要修的区域，拖到好的区域；“源 / 目标”；扩散、透明 | 选区外拖动画套索，选区内拖动显示移动后的选区轮廓，松开后 Worker 用修复画笔同一解算（选区作覆盖率）；“源”留选区在原处，“目标”同一事务里把选区移过去。没有“内容识别”模式、扩散与“透明”（`patch.apply`，protocol §5.0a） | `ui/viewport/gestures/select.ts` `patchTool`；`actions/retouch.ts` |
 | Content-Aware Move Tool（J） | 选中物体拖到别处，原处内容识别填充；模式 移动 / 扩展；结构、颜色；放下时变换 | 一个事务：`patch.apply`（目标模式，边缘融合）+ `fill.content_aware`（原选区，“扩展”时跳过）+ `selection.translate`；没有结构 / 颜色滑块与放下时变换 | `actions/retouch.ts` `contentAwareMove` |
 | Red Eye Tool（J） | 点红眼；瞳孔大小、变暗量 | 点击附近找最红的像素，按瞳孔大小定阈值做 8 连通增长，3×3 羽化，向暗中性灰替换（`red_eye.apply`）；找不到红色时给出警告、不改像素 | `fixRedEye` |
 | Healing Brush / Spot Healing Brush | 修复 | Healing 预览成仿制；Spot Healing 预览成半透明深色笔画（同 Photoshop）；提交后 Worker 的像素替换预览 | `actions/guard.ts` `commitStroke` |
@@ -256,6 +256,6 @@
 | Rectangle / Rounded Rectangle / Ellipse | 新形状图层，前景色填充 | 放在当前层上面；拖动中的草稿按将来图层的样子画出 | `actions/shapes.ts` `createShape`；`ui/overlays/selection.tsx` |
 | Color Sampler | 点击加取样点（最多 4 个），⌥ 点击删最近的；画带编号的靶标 | 同 | `Viewport`；`GuideOverlay` |
 | Ruler | 拖测量线（Shift 取 45° 的倍数）；选项栏显示起点、宽高、角度、长度；Straighten Layer | 拉直：绕画布中心旋转当前层，使测量线变水平（比 45° 陡时变竖直），用双三次的 `layer.transform` | `ui/options/rulerOptions.tsx`；`actions/transform.ts` `straightenLayer` |
-| 指针读数（HUD） | 拖动时指针旁的深色小标签：选框 W / H，移动 ΔX / ΔY，自由变换旋转角或 W / H %，拖参考线 X / Y | 同；一个组件 `PointerHud`，由手势写 `store.pointerHud`（`showHud`），松开指针时清掉（`Viewport` 的 pointerup、标尺拖动结束）。靠近窗口右 / 下边时翻到指针另一侧。角度顺时针为正，像素取整。⌃⌥ 拖动改笔刷大小 / 硬度还没有，读数也没有 | `ui/overlays/hud.tsx`；`gestures/select.ts`、`move.ts`、`navigate.ts`、`ui/overlays/rulers.tsx` |
+| 指针读数（HUD） | 拖动时指针旁的深色小标签：选框 W / H，移动 ΔX / ΔY，自由变换旋转角或 W / H %，拖参考线 X / Y | 同；一个组件 `PointerHud`，由手势写 `store.pointerHud`（`showHud`），松开指针时清掉（`Viewport` 的 pointerup、标尺拖动结束）。靠近窗口右 / 下边时翻到指针另一侧。角度顺时针为正，像素取整。⌃⌥ 拖动改笔刷大小 / 硬度还没有，读数也没有 | `ui/overlays/hud.tsx`；`ui/viewport/gestures/select.ts`、`move.ts`、`navigate.ts`、`ui/overlays/rulers.tsx` |
 | Move | 移动图层；参考线可拖 | 移动时把图层的边和中心吸附到参考线和画布边缘 | `Viewport` |
 | Gradient | 选项栏渐变选择器（Basics 预设），Reverse；点渐变条打开渐变编辑器 | 点色板打开 Gradient Editor，点右侧小箭头打开预设选择器（含“Saved”）；Reverse 翻转全部色标与中点；缩略图用和 Worker `gradient.apply` 相同的 t 公式（`gradientT`），所以显示的就是拖出来的结果；色板画在浅色棋盘格上，透明色标看得出透明 | `ui/options/gradientPicker.tsx`；`gradientSwatch` |

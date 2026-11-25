@@ -41,6 +41,7 @@ sleep 8
 sleep 3
 
 fail=0
+compared=0
 run() {
   name=$1
   group=$2
@@ -54,8 +55,15 @@ run() {
   sleep 4
   line=$(tail -n +"$start" "$LOG" | grep -a '\[golden\]' | grep -a '"preview"' | tail -1 || true)
   max=$(printf '%s' "$line" | sed -n 's/.*"maxDiff":\([0-9]*\).*/\1/p')
+  pixels=$(printf '%s' "$line" | sed -n 's/.*"pixels":\([0-9]*\).*/\1/p')
   echo "$name radius $radius: ${line#*\[golden\] }"
   if [ -z "$max" ] || [ "$max" -gt 1 ]; then fail=1; fi
+  if [ -z "$pixels" ] || [ "$pixels" -eq 0 ]; then
+    echo "$name radius $radius: compared 0 pixels"
+    fail=1
+  else
+    compared=$((compared + pixels))
+  fi
   "$D" keys z Meta
   sleep 2
 }
@@ -67,4 +75,8 @@ run gaussian "Blur" "Gaussian Blur…" 7.5
 run unsharp "Sharpen" "Unsharp Mask…" 1.2
 run unsharp "Sharpen" "Unsharp Mask…" 4
 
-if [ "$fail" = 0 ]; then echo PASS; else echo FAIL; exit 1; fi
+if [ "$compared" -eq 0 ]; then
+  echo "FAIL: compared 0 pixels"
+  exit 1
+fi
+if [ "$fail" = 0 ]; then echo "PASS ($compared pixels)"; else echo FAIL; exit 1; fi

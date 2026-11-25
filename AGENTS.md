@@ -47,3 +47,14 @@ tools/build-native.sh                      # CMake + Ninja → public/bin/darwin
 bun install                                # once
 ../build/acdev-main dev --verbose          # upstream main runtime (contains our O1-O20); see ../build/README.md
 ```
+
+## Gate and working rules
+
+`bun run check` (`tools/check.ts`) runs, in order, and stops at the first failure: `tsc --noEmit`, `tools/check-layers.ts`, `tools/check-tokens.ts`, the native build plus `native/build/editor_tests`, `tools/check-docs.ts` (every repo source path named in `docs/*.md` except `milestones.md`, and in this file, must exist; `page.md`, `gpu.md`, `commands.md` and `architecture.md` are also checked for `src/`-relative page paths), and `tools/check-ops.ts` (spawns the built worker and compares `capabilities.list` with the op table in `apps/editor-ui/src/model/ops.ts` and the blend mode indices). `--no-native` skips the native steps only when `native/build` does not exist, and says so.
+
+- Run the gate (`bun run check`) before every commit, and say in the commit body that it passed.
+- Do not delete, weaken or skip tests to make a check pass. A check that compares 0 items or is skipped counts as failed.
+- After two different failed fixes of the same failing check, stop and report instead of trying a third.
+- Moving code and changing behaviour go in separate commits.
+- Allowlists and exception lists (for example `FORBIDDEN` in `check-layers.ts`, `BUILD_OUTPUTS` and `HISTORY` in `check-docs.ts`) only shrink.
+- Partial or unsupported features are reported as such in the UI and in results, never as success.

@@ -1,4 +1,4 @@
-# WebGPU 显示与预览（`apps/editor-ui/src/gpu`）
+# WebGPU 显示与预览（`apps/editor-ui/src/render/gpu`）
 
 页面的 GPU 一侧：图层分页驻留在显存里，每帧合成可见区域，笔迹、调整、滤镜在 GPU 上即时预览，提交后由 Worker 的像素替换。Worker 是唯一的真值（CPU 参考实现，见 [native.md](native.md)）；这里的每个 WGSL 算子都要和它对得上（见第 8 节）。模块分工的总表在 [architecture.md](architecture.md) §2，这里写各模块内部的约定。
 

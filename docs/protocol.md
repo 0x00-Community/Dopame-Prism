@@ -329,7 +329,7 @@ Colours are 8-bit sRGB-encoded integers `0..255`; alpha in colours is `0..255` t
   "clip": {"x":…, "y":…, "w":…, "h":…} | null, "dabs": [x0, y0, x1, y1, …] }
 ```
 
-The page generates the dab centres (document pixels, float) from pointer input and sends the same list it used for the live preview, so CPU and GPU results come from identical input. This is the CPU reference (golden) semantics; the WGSL path (`apps/editor-ui/src/gpu/`) must match it within ±1 per 8-bit channel.
+The page generates the dab centres (document pixels, float) from pointer input and sends the same list it used for the live preview, so CPU and GPU results come from identical input. This is the CPU reference (golden) semantics; the WGSL path (`apps/editor-ui/src/render/gpu/`) must match it within ±1 per 8-bit channel.
 
 **Per-dab shape** (optional `"dab_shapes": [s0, f0, a0, k0, s1, …]`, four numbers per dab; Photoshop's Shape Dynamics and Transfer): dab `i` uses radius `r · sᵢ` (`sᵢ` in 0.01..1, so the stroke's bounds never grow), its own hardness core from that radius, flow `flow · fᵢ` (0..1), tip angle `angle + aᵢ` degrees (−360..360) and roundness `roundness · |kᵢ|` (`kᵢ` in 0.01..1, or −1..−0.01 for a mirrored dab: the tip's v axis is negated, so a sampled tip is drawn flipped; round and elliptical tips are symmetric and come out the same). `[1, 1, 0, 1]` is the plain dab, bit for bit. Paint Symmetry sends a reflected copy as angle `−2·angle − aᵢ − 2α` with `−kᵢ` (α = mirror axis), see `docs/native.md` §6.65. Brush, eraser, tone, blur / sharpen, clone and history use it; healing and Smudge ignore it. The page draws its live preview from the same numbers (stamp shader binding 4).
 
