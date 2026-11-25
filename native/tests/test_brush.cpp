@@ -625,6 +625,33 @@ TEST(brush_sharpen_protect_detail_limits_edge_overshoot) {
   CHECK_EQ(px(kept, 20, 16)[0], 60);
 }
 
+TEST(brush_smudge_and_blur_sample_another_raster) {
+  Raster merged(64, 32);
+  fill_raw(merged, {{255, 0, 0, 255}});
+  auto smudge = [&](const Raster *source) {
+    Raster layer(64, 32);
+    StrokeParams p = dab(16.0f, 16.0f, 12.0f, 1.0f);
+    p.smudge = true;
+    p.opacity = 0.5f;
+    p.dabs = {16.0f, 16.0f, 20.0f, 16.0f, 24.0f, 16.0f};
+    p.source = source;
+    apply_stroke(layer, p, pool());
+    return layer;
+  };
+  const Raster own = smudge(nullptr);
+  const Raster all = smudge(&merged);
+  CHECK_EQ(px(own, 20, 16)[3], 0);
+  CHECK(px(all, 20, 16)[3] > 200);
+  CHECK(px(all, 20, 16)[0] > 200);
+  Raster layer(64, 32);
+  StrokeParams b = dab(32.0f, 16.0f, 20.0f, 1.0f);
+  b.focus = FocusTool::Blur;
+  b.source = &merged;
+  apply_stroke(layer, b, pool());
+  CHECK(px(layer, 32, 16)[3] > 200);
+  CHECK(px(layer, 32, 16)[0] > 200);
+}
+
 TEST(brush_noise_roughens_soft_edges_only) {
   auto soft = [](bool noise) {
     Raster r(64, 64);

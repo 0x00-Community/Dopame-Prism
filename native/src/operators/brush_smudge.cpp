@@ -38,8 +38,9 @@ IRect apply_smudge(Raster &raster, const StrokeParams &params, ThreadPool &pool,
     return std::make_pair(static_cast<int>(std::floor(params.dabs[i * 2])) - R,
                           static_cast<int>(std::floor(params.dabs[i * 2 + 1])) - R);
   };
+  const Raster &from = params.source ? *params.source : raster;
   auto pixel = [&](int x, int y) -> const std::uint8_t * {
-    const Tile *t = raster.tile(x / kTileSize, y / kTileSize);
+    const Tile *t = from.tile(x / kTileSize, y / kTileSize);
     return t ? t->px + static_cast<std::size_t>(y % kTileSize) * kTileStride +
                    static_cast<std::size_t>(x % kTileSize) * 4
              : nullptr;
@@ -109,8 +110,13 @@ IRect apply_smudge(Raster &raster, const StrokeParams &params, ThreadPool &pool,
                            static_cast<std::size_t>(x - tx * kTileSize) * 4;
         for (; x < end; ++x, px += 4) {
           float *a = accum.data() + (static_cast<std::size_t>(y - oy) * D + (x - ox)) * 4;
-          const float al = unorm8(px[3]);
-          const float c[4] = {unorm8(px[0]) * al, unorm8(px[1]) * al, unorm8(px[2]) * al, al};
+          static constexpr std::uint8_t kClear[4] = {0, 0, 0, 0};
+          const std::uint8_t *sp = params.source ? pixel(x, y) : px;
+          if (!sp) {
+            sp = kClear;
+          }
+          const float al = unorm8(sp[3]);
+          const float c[4] = {unorm8(sp[0]) * al, unorm8(sp[1]) * al, unorm8(sp[2]) * al, al};
           for (int k = 0; k < 4; ++k) {
             a[k] = a[k] * strength + c[k] * (1.0f - strength);
           }

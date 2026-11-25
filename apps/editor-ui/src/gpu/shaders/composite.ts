@@ -52,6 +52,24 @@ ${LEVELS_STRUCT}
 @group(0) @binding(14) var<uniform> Lv: Levels;
 @group(0) @binding(15) var filtered: texture_2d<f32>;
 @group(0) @binding(16) var<storage, read> tipColor: array<f32>;
+@group(0) @binding(17) var merged: texture_2d<f32>;
+
+fn mergedBlurAt(q: vec2<i32>) -> vec4<f32> {
+  let size = vec2<i32>(P.canvas);
+  let base = q * i32(1u << P.level);
+  var taps = array<f32, 5>(0.0625, 0.25, 0.375, 0.25, 0.0625);
+  var acc = vec4<f32>(0.0);
+  for (var k = 0; k < 5; k++) {
+    let y = clamp(base.y + k - 2, 0, size.y - 1);
+    var row = vec4<f32>(0.0);
+    for (var i = 0; i < 5; i++) {
+      let c = textureLoad(merged, vec2<i32>(clamp(base.x + i - 2, 0, size.x - 1), y), 0);
+      row += vec4<f32>(c.rgb * c.a, c.a) * taps[i];
+    }
+    acc += row * taps[k];
+  }
+  return acc;
+}
 
 ${LEVEL_LOOKUP}
 
@@ -280,7 +298,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       }
     } else if (i == P.activeIndex && P.tool >= 9u && P.editMask == 0u) {
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
-      if (s > 0.0) { src = focusStroke(src, s, P.tool, focusBlurAt(m.slot, P.level, q, canvas)); }
+      if (s > 0.0) { src = focusStroke(src, s, P.tool, select(focusBlurAt(m.slot, P.level, q, canvas), mergedBlurAt(q), P.sampleAll != 0u)); }
     } else if (i == P.activeIndex && P.tool >= 5u && P.editMask == 0u) {
       let s = strokeBlock(q) * P.strokeOpacity * selAtL(q);
       src = toneStroke(src, s, P.tool, u32(P.color.r));

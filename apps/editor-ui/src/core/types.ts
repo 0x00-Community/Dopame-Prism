@@ -407,6 +407,7 @@ export interface StrokeStyle {
   readonly mixerLoad?: number
   readonly paintMode?: number
   readonly protectDetail?: boolean
+  readonly sampleAll?: boolean
   readonly dual?: { readonly size: number; readonly hardness: number; readonly mode: number; readonly tip?: { readonly w: number; readonly h: number; readonly data: Uint8Array } }
 }
 

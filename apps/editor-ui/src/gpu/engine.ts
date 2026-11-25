@@ -69,6 +69,9 @@ export class DocGpu implements DisplayBackend {
   #placeholderColor: GPUBuffer
   #pendingDual: { dabs: number[]; rect: Rect | null } = { dabs: [], rect: null }
   #smudgeIndex = 0
+  #merged: GPUTexture | null = null
+  #mergedReady: Promise<void> | null = null
+  #mergedPlaceholder: GPUTexture
   #tipDim: readonly [number, number] = [0, 0]
   #texBuffer: GPUBuffer
   #tex: readonly [number, number, number, number, number] = [0, 0, 1, 0, 0]
@@ -120,6 +123,7 @@ export class DocGpu implements DisplayBackend {
     this.#placeholderPlane = device.createBuffer({ label: 'stroke plane placeholder', size: 16, usage: GPUBufferUsage.STORAGE })
     this.#placeholderDual = device.createBuffer({ label: 'dual plane placeholder', size: 16, usage: GPUBufferUsage.STORAGE })
     this.#placeholderColor = device.createBuffer({ label: 'tip colour placeholder', size: 16, usage: GPUBufferUsage.STORAGE })
+    this.#mergedPlaceholder = device.createTexture({ label: 'merged placeholder', size: { width: 1, height: 1 }, format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING })
     this.#texBuffer = device.createBuffer({ label: 'brush texture', size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
     const uniform = (label: string, size: number) => device.createBuffer({ label, size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     this.#stampUniform = uniform('stamp', 112)
@@ -404,6 +408,8 @@ export class DocGpu implements DisplayBackend {
     this.#placeholderPlane.destroy()
     this.#placeholderDual.destroy()
     this.#placeholderColor.destroy()
+    this.#mergedPlaceholder.destroy()
+    this.#merged?.destroy()
   }
 
   #createSelection(width: number, height: number): GPUTexture {
@@ -749,6 +755,9 @@ export class DocGpu implements DisplayBackend {
     }
     this.#pendingDual = { dabs: [], rect: null }
     this.#smudgeIndex = 0
+    if (this.#merged) this.#retiredTextures.push(this.#merged)
+    this.#merged = null
+    this.#mergedReady = style.sampleAll ? this.#snapshotMerged() : null
     const dual = style.dual
     this.#dualTipDim = dual?.tip ? [dual.tip.w, dual.tip.h] : [0, 0]
     if (dual || (style.texture && !style.texture.eachTip)) this.#strokes.useDual()
@@ -927,6 +936,7 @@ export class DocGpu implements DisplayBackend {
   async endStroke(): Promise<Rect | null> {
     const stroke = this.#strokeStyle
     if (!stroke) return null
+    if (this.#mergedReady) await this.#mergedReady
     const flush = this.engine.device.createCommandEncoder({ label: 'stroke flush' })
     this.#encodeStamps(flush)
     this.#submit(flush)
@@ -1045,7 +1055,11 @@ export class DocGpu implements DisplayBackend {
         this.#layers.ensure(slot, halo, this.width, this.height)
         clone = this.#scratch(halo, 'rgba8unorm')
         scratches.push(clone)
-        this.#copyRegion(encoder, this.#layers, slot, halo, clone)
+        if (stroke.sampleAll && this.#merged) {
+          encoder.copyTextureToTexture({ texture: this.#merged, origin: { x: halo.x, y: halo.y } }, { texture: clone }, { width: halo.w, height: halo.h })
+        } else {
+          this.#copyRegion(encoder, this.#layers, slot, halo, clone)
+        }
         color = [rect.x - halo.x, rect.y - halo.y, halo.w, halo.h]
       } else if (stroke.cloneTransform) {
         const from = stroke.cloneId ? this.slotOf(stroke.cloneId) : slot
@@ -1103,7 +1117,33 @@ export class DocGpu implements DisplayBackend {
 
   #retiredTextures: GPUTexture[] = []
 
+  async #snapshotMerged(): Promise<void> {
+    const rect = { x: 0, y: 0, w: this.width, h: this.height }
+    const loads: Promise<void>[] = []
+    for (const meta of this.#order) {
+      const slot = this.#slots.get(meta.id)
+      if (slot === undefined || !meta.visible) continue
+      if (meta.op !== 'end') for (const t of this.#layers.touch(slot, 0, rect)) loads.push(this.#pages.request(meta.id, 'pixels', 0, t.tx, t.ty))
+      if (meta.mask) for (const t of this.#masks.touch(slot, 0, rect)) loads.push(this.#pages.request(meta.id, 'mask', 0, t.tx, t.ty))
+    }
+    await Promise.all(loads)
+    this.#sync()
+    const device = this.engine.device
+    const target = this.#createComposite(rect.w, rect.h)
+    const uniform = device.createBuffer({ label: 'merged snapshot', size: COMPOSITE_PARAMS.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    const encoder = device.createCommandEncoder({ label: 'merged snapshot' })
+    const stroke = this.#strokeStyle
+    this.#strokeStyle = null
+    this.#compositePass(encoder, target, uniform, rect, rect, 0)
+    this.#strokeStyle = stroke
+    this.#submit(encoder)
+    this.#retired.push(uniform)
+    this.#merged = target
+    if (this.#strokeRect) this.markDirty(this.#strokeRect)
+  }
+
   #encodeSmudge(encoder: GPUCommandEncoder, stroke: StrokeStyle, smudge: Smudge): void {
+    if (stroke.sampleAll && !this.#merged) return
     const pending = this.#pending
     this.#pending = { dabs: [], shapes: [], rect: null }
     const slot = this.#activeId ? this.#slots.get(this.#activeId) : undefined
@@ -1167,7 +1207,13 @@ export class DocGpu implements DisplayBackend {
       this.#smudgeIndex++
       const scratch = this.#scratch(empty ? { x: 0, y: 0, w: 1, h: 1 } : box, 'rgba8unorm')
       this.#retiredTextures.push(scratch)
-      if (!empty) this.#copyRegion(encoder, this.#layers, slot, box, scratch)
+      if (!empty) {
+        if (stroke.sampleAll && this.#merged) {
+          encoder.copyTextureToTexture({ texture: this.#merged, origin: { x: box.x, y: box.y } }, { texture: scratch }, { width: box.w, height: box.h })
+        } else {
+          this.#copyRegion(encoder, this.#layers, slot, box, scratch)
+        }
+      }
       if (!smudge.started) {
         write(k, empty ? { x: 0, y: 0, w: 0, h: 0 } : box, ox, oy, 0, cx, cy)
         this.#runSmudge(encoder, uniform, k++, scratch, Math.ceil(smudge.d / 8), Math.ceil(smudge.d / 8), smudge.accum)
@@ -1381,6 +1427,7 @@ export class DocGpu implements DisplayBackend {
     if (stroke) p.set('color', strokeColor(stroke))
     if (stroke?.tipColors && this.#strokes.color) p.set('tipColors', 1)
     if (stroke?.paintMode) p.set('strokeMode', stroke.paintMode)
+    if (stroke?.sampleAll && this.#merged) p.set('sampleAll', 1)
     if (stroke && onMask) p.set('gray', grayOf(stroke.color))
     if (stroke?.cloneOffset) p.set('cloneD', [stroke.cloneOffset[0], stroke.cloneOffset[1]])
     if (stroke?.cloneId) p.set('cloneSlot', this.slotOf(stroke.cloneId)).set('cloneOwn', 1)
@@ -1421,6 +1468,7 @@ export class DocGpu implements DisplayBackend {
           { binding: 14, resource: { buffer: this.#levels } },
           { binding: 15, resource: this.#filter.texture.createView() },
           { binding: 16, resource: { buffer: this.#strokes.color ?? this.#placeholderColor } },
+          { binding: 17, resource: (this.#merged ?? this.#mergedPlaceholder).createView() },
         ],
       }),
     )

@@ -386,7 +386,7 @@ export function OptionsBar() {
           <Field label="Strength:">
             <Slider value={Math.round(focus[tool] * 100)} min={1} max={100} format={(v) => `${v}%`} onChange={(v) => store.set((s) => ({ focus: { ...s.focus, [tool]: v / 100 } }))} width={90} />
           </Field>
-          <Check label="Sample All Layers" checked={false} disabled />
+          <Check label="Sample All Layers" checked={focus.sampleAll} onChange={(sampleAll) => store.set((s) => ({ focus: { ...s.focus, sampleAll } }))} />
           {tool === 'sharpen' ? <Check label="Protect Detail" checked={focus.protect} onChange={(protect) => store.set((s) => ({ focus: { ...s.focus, protect } }))} /> : null}
           {tool === 'smudge' ? <Check label="Finger Painting" checked={focus.finger} onChange={(finger) => store.set((s) => ({ focus: { ...s.focus, finger } }))} /> : null}
         </>

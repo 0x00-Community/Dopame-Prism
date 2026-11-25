@@ -51,6 +51,7 @@ export function MixerOptions() {
       {pct('Load:', mixer.load, 1, (load) => setMixer({ load }))}
       {pct('Mix:', mixer.mix, 0, (mix) => setMixer({ mix }))}
       {pct('Flow:', mixer.flow, 1, (flow) => setMixer({ flow }))}
+      <Check label="Sample All Layers" checked={mixer.sampleAll} onChange={(sampleAll) => setMixer({ sampleAll })} />
       <Field label="Smoothing:">
         <Slider
           value={Math.round(brush.smoothing * 100)}

@@ -405,6 +405,20 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
     }
     params.source = &then.layers[static_cast<std::size_t>(at)].raster;
   }
+  Raster merged;
+  if ((params.focus != FocusTool::None || params.smudge) && get_bool_or(args, "sample_all", false)) {
+    const IRect canvas = canvas_of(c.state);
+    const int margin = static_cast<int>(std::ceil(params.size / 2.0f)) + 4;
+    IRect r = stroke_bounds(params, canvas);
+    r = intersect(IRect{r.x - margin, r.y - margin, r.w + 2 * margin, r.h + 2 * margin}, canvas);
+    merged = Raster(c.state.width, c.state.height);
+    if (!r.empty()) {
+      std::vector<std::uint8_t> pixels(static_cast<std::size_t>(r.w) * static_cast<std::size_t>(r.h) * 4);
+      composite_region(composite_layers(c.state), r, pixels.data(), static_cast<std::size_t>(r.w) * 4, c.pool);
+      write_pixels(merged, r.x, r.y, pixels.data(), r.w, r.h, static_cast<std::size_t>(r.w) * 4, c.pool);
+    }
+    params.source = &merged;
+  }
   if ((params.clone || params.tone != ToneTool::None || params.focus != FocusTool::None || params.smudge) &&
       (alpha || on_mask)) {
     fail(StatusCode::Unsupported, "this tool paints layer pixels only");
