@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { guarded } from '../../actions/internal.ts'
-import { op } from '../../model/ops.ts'
+import * as actions from '../../actions/index.ts'
 import { useDoc } from '../../state/store.ts'
 import { Dropdown, Field } from '../widgets/widgets.tsx'
 import { close, useCancel } from './frame.tsx'
@@ -32,7 +31,7 @@ export function FileInfoDialog() {
       copyright_notice: notice.trim(),
       copyright_url: url.trim(),
     }
-    void guarded(() => doc.commit('File Info', [op('document.info.set', '', { info: next })]))
+    actions.setFileInfo(next)
   }
   useCancel(close)
   const text = (label: string, value: string, set: (v: string) => void, placeholder = '') => (

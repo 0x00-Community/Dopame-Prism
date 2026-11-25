@@ -15,6 +15,10 @@ const LAYERS: readonly (readonly string[])[] = [
   ['main.tsx'],
 ]
 
+const FORBIDDEN: readonly { readonly from: string; readonly to: string; readonly why: string }[] = [
+  { from: 'ui/', to: 'actions/internal.ts', why: 'the UI goes through actions/index.ts, not the commands\' shared internals' },
+]
+
 const RANK = new Map<string, number>(LAYERS.flatMap((names, rank) => names.map((n) => [n, rank] as const)))
 
 function layerOf(path: string): string {
@@ -60,6 +64,11 @@ for (const e of all.flat()) {
   bad.push(`${e.from} -> ${e.to}${e.typeOnly ? ' (type)' : ''}`)
 }
 
+for (const e of all.flat()) {
+  const rule = FORBIDDEN.find((r) => e.from.startsWith(r.from) && e.to === r.to)
+  if (rule) bad.push(`${e.from} -> ${e.to} (forbidden: ${rule.why})`)
+}
+
 const graph = new Map<string, string[]>(files.map((f) => [relative(ROOT, f), []]))
 for (const e of all.flat()) if (!e.typeOnly && graph.has(e.to)) graph.get(e.from)!.push(e.to)
 
@@ -99,7 +108,7 @@ function cycles(): string[][] {
 const loops = cycles()
 const order = LAYERS.map((l) => l.join(' | ')).join('  <  ')
 if (bad.length > 0 || loops.length > 0) {
-  if (bad.length > 0) console.error(`layer check: ${bad.length} upward or sideways imports`)
+  if (bad.length > 0) console.error(`layer check: ${bad.length} upward, sideways or forbidden imports`)
   for (const line of bad.sort()) console.error(`  ${line}`)
   if (loops.length > 0) console.error(`layer check: ${loops.length} import cycles (value imports)`)
   for (const group of loops) console.error(`  ${group.join(' <-> ')}`)

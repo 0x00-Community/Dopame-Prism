@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { guarded } from '../../actions/internal.ts'
-import { op } from '../../model/ops.ts'
-import { store, useDoc } from '../../state/store.ts'
+import * as actions from '../../actions/index.ts'
+import { useDoc } from '../../state/store.ts'
 import { Dropdown, Field } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
 
@@ -32,10 +31,7 @@ export function StatisticsDialog() {
   const ok = () => {
     remembered = mode
     close()
-    const d = store.doc
-    if (!d || ids.length < 2) return
-    const label = MODES.find((m) => m.id === mode)!.label
-    void guarded(() => d.commit(`Statistics: ${label}`, [op('layers.stack', '', { ids, mode, name: label })]))
+    actions.stackStatistics(ids, mode, MODES.find((m) => m.id === mode)!.label)
   }
   useEnter(ok)
   useCancel(close)

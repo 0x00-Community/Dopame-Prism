@@ -1,8 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { ActionsPage } from './actions.tsx'
 import * as actions from '../../actions/index.ts'
-import { guarded } from '../../actions/internal.ts'
-import { op } from '../../model/ops.ts'
 import { useDoc } from '../../state/store.ts'
 import { Icon, Panel } from '../widgets/widgets.tsx'
 
@@ -45,7 +43,7 @@ export function HistoryPanel() {
             key={`snap${s.index}`}
             className="history-row snapshot"
             title="Click to return to this snapshot (a new step)"
-            onClick={() => void guarded(() => doc.commit(s.name, [op('history.snapshot.restore', '', { index: s.index })]))}
+            onClick={() => actions.restoreSnapshot(s.index, s.name)}
           >
             <span className="history-source" />
             <Icon name="image" size={13} />

@@ -1,8 +1,6 @@
 import { useState } from 'react'
-import { guarded } from '../../actions/internal.ts'
-import { panoramaSeamOps } from '../../actions/photomerge.ts'
-import { op } from '../../model/ops.ts'
-import { store, useDoc } from '../../state/store.ts'
+import * as actions from '../../actions/index.ts'
+import { useDoc } from '../../state/store.ts'
 import { close, Radios, useCancel, useEnter } from './frame.tsx'
 
 export function AutoAlignDialog() {
@@ -11,9 +9,7 @@ export function AutoAlignDialog() {
   const [mode, setMode] = useState<'reposition' | 'sequence'>('reposition')
   const ok = () => {
     close()
-    const d = store.doc
-    if (!d || ids.length < 2) return
-    void guarded(() => d.commit('Auto-Align Layers', [op('layers.auto_align', '', { ids, ...(mode === 'sequence' ? { chain: true } : {}) })]))
+    actions.autoAlignLayers(ids, mode)
   }
   useEnter(ok)
   useCancel(close)
@@ -54,19 +50,7 @@ export function AutoBlendDialog() {
   const [method, setMethod] = useState<'panorama' | 'stack'>('panorama')
   const ok = () => {
     close()
-    const d = store.doc
-    if (!d || ids.length < 2) return
-    if (method === 'stack') {
-      void guarded(() => d.commit('Auto-Blend Layers', [op('layers.auto_blend', '', { ids })]))
-      return
-    }
-    const layers = d.layers.filter((n) => ids.includes(n.id))
-    const ops = panoramaSeamOps(layers)
-    if (ops.length === 0) {
-      store.set({ status: 'Auto-Blend: the selected layers do not overlap.' })
-      return
-    }
-    void guarded(() => d.commit('Auto-Blend Layers', ops))
+    actions.autoBlendLayers(ids, method)
   }
   useEnter(ok)
   useCancel(close)

@@ -64,3 +64,8 @@ export function cancelFade(): Promise<void> {
   const doc = store.doc
   return doc ? guarded(() => doc.dropPreview()) : Promise.resolve()
 }
+
+export function restoreSnapshot(index: number, name: string): void {
+  const doc = store.doc
+  if (doc) void guarded(() => doc.commit(name, [op('history.snapshot.restore', '', { index })]))
+}

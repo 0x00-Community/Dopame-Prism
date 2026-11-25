@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import type { BitmapOptions } from '../../actions/image.ts'
-import { topLevel } from '../../actions/internal.ts'
 import { useDoc } from '../../state/store.ts'
 import { Dropdown, Field, NumberField } from '../widgets/widgets.tsx'
 import { close, useCancel, useEnter } from './frame.tsx'
@@ -31,7 +30,7 @@ export function BitmapDialog() {
   const [frequency, setFrequency] = useState(12)
   const [angle, setAngle] = useState(45)
   const [shape, setShape] = useState<Shape>('round')
-  const layers = doc ? topLevel(doc) : []
+  const layers = doc ? actions.topLevel(doc) : []
   const flatten = layers.length !== 1 || layers[0]?.kind !== 'raster'
   const ok = () => {
     close()

@@ -2,7 +2,7 @@ import { displayFactory } from '../session/displayFactory.ts'
 import { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { guarded } from './internal.ts'
-import { op } from '../model/ops.ts'
+import { op, type OpArgs } from '../model/ops.ts'
 import { exportImage } from './files.ts'
 import { adopt, adoptWhenReady } from './view.ts'
 
@@ -110,3 +110,7 @@ export function saveDocument(): Promise<void> {
   }) as Promise<void>
 }
 
+export function setFileInfo(info: OpArgs['document.info.set']['info']): void {
+  const doc = store.doc
+  if (doc) void guarded(() => doc.commit('File Info', [op('document.info.set', '', { info })]))
+}
