@@ -1,3 +1,4 @@
+import { exportColorLookup } from '../core/actions/lutExport.ts'
 import { generateImageAssets, generatingFor, toggleGenerateAssets } from '../core/actions/imageAssets.ts'
 import { copyCss, copySvg } from '../core/actions/copyCss.ts'
 import { deleteEmptyLayers, flattenAllLayerEffects, flattenAllMasks } from '../core/actions/cleanup.ts'
@@ -149,6 +150,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
             { label: 'Generate Image Assets Once…', run: () => void generateImageAssets() },
           ],
         },
+        { label: 'Color Lookup Tables…', run: () => void exportColorLookup(), disabled: !hasDoc },
         { label: 'Export Layers to Files…', run: () => store.set({ dialog: 'exportLayers' }), disabled: !hasDoc },
         'separator',
         {
