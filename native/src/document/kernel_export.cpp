@@ -28,7 +28,11 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "kernel_internal.hpp"
+
 namespace editor {
+
+using kernel_internal::opaque_pixels;
 
 namespace {
 
@@ -271,13 +275,7 @@ Reply Kernel::export_asset(const Json &payload) {
       lut = doc.state.palette_lut ? doc.state.palette_lut : palette_lut(palette, pool_);
       dither = false;
     } else {
-      std::vector<std::uint8_t> opaque;
-      opaque.reserve(n * 4);
-      for (std::size_t i = 0; i < n; ++i) {
-        if (rgba[i * 4 + 3] >= 128) {
-          opaque.insert(opaque.end(), rgba.begin() + static_cast<std::ptrdiff_t>(i * 4), rgba.begin() + static_cast<std::ptrdiff_t>(i * 4 + 4));
-        }
-      }
+      const std::vector<std::uint8_t> opaque = opaque_pixels(rgba, 128);
       if (opaque.empty()) {
         palette.push_back({0, 0, 0});
       } else {

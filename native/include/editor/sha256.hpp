@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor/hex.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>

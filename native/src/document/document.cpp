@@ -3,6 +3,7 @@
 #include "editor/adjust_args.hpp"
 #include "editor/fill_layer_args.hpp"
 #include "editor/gradient_args.hpp"
+#include "editor/hex.hpp"
 #include "editor/layer_tree.hpp"
 #include "editor/shape_args.hpp"
 #include "editor/style_args.hpp"
@@ -98,40 +99,6 @@ bool profile_changed(const DocState &from, const DocState &to) {
   return from.profile->hash != to.profile->hash;
 }
 
-std::string hex_encode(const std::vector<std::uint8_t> &bytes) {
-  static const char kDigits[] = "0123456789abcdef";
-  std::string out;
-  out.reserve(bytes.size() * 2);
-  for (std::uint8_t b : bytes) {
-    out.push_back(kDigits[b >> 4]);
-    out.push_back(kDigits[b & 15]);
-  }
-  return out;
-}
-
-std::vector<std::uint8_t> hex_decode(const std::string &hex) {
-  auto nibble = [](char c) -> int {
-    if (c >= '0' && c <= '9') {
-      return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-      return c - 'a' + 10;
-    }
-    return -1;
-  };
-  std::vector<std::uint8_t> out;
-  out.reserve(hex.size() / 2);
-  for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
-    const int hi = nibble(hex[i]);
-    const int lo = nibble(hex[i + 1]);
-    if (hi < 0 || lo < 0) {
-      return {};
-    }
-    out.push_back(static_cast<std::uint8_t>(hi * 16 + lo));
-  }
-  return out;
-}
-
 Json profile_json(const ColorProfile *profile) {
   const ColorProfile &p = profile ? *profile : *srgb_profile();
   Matrix3 inv{};
@@ -157,7 +124,7 @@ Json profile_record(const DocState &state) {
   if (!state.profile) {
     return nullptr;
   }
-  return Json{{"name", state.profile->name}, {"icc", hex_encode(state.profile->icc)}};
+  return Json{{"name", state.profile->name}, {"icc", to_hex(state.profile->icc.data(), state.profile->icc.size())}};
 }
 
 ProfilePtr profile_from_record(const Json &record) {

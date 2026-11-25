@@ -1,12 +1,14 @@
 #include "editor/raster_formats.hpp"
 
 #include "editor/endian.hpp"
+#include "editor/png_codec.hpp"
 #include "editor/status.hpp"
 
 #include <algorithm>
 #include <climits>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 namespace editor {
 
@@ -125,13 +127,9 @@ std::vector<std::uint8_t> encode_bmp_rgb(int width, int height, const std::uint8
   w.u32(0);
   std::vector<std::uint8_t> line(row, 0);
   for (int y = height - 1; y >= 0; --y) {
-    const std::uint8_t *src = rgba + static_cast<std::size_t>(y) * static_cast<std::size_t>(width) * 4;
-    for (int x = 0; x < width; ++x) {
-      const unsigned a = src[x * 4 + 3];
-      for (int c = 0; c < 3; ++c) {
-        line[static_cast<std::size_t>(x) * 3 + static_cast<std::size_t>(2 - c)] =
-            static_cast<std::uint8_t>((src[x * 4 + c] * a + 255u * (255u - a) + 127u) / 255u);
-      }
+    flatten_over_white(rgba + static_cast<std::size_t>(y) * static_cast<std::size_t>(width) * 4, line.data(), width);
+    for (std::size_t x = 0; x < static_cast<std::size_t>(width); ++x) {
+      std::swap(line[x * 3], line[x * 3 + 2]);
     }
     w.bytes(line.data(), line.size());
   }

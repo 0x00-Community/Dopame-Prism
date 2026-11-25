@@ -34,5 +34,16 @@ inline std::string dump_line(const Json &record) { return record.dump(-1, ' ', f
 
 inline std::string journal_id(std::uint64_t revision) { return "j-" + std::to_string(revision); }
 
+inline std::vector<std::uint8_t> opaque_pixels(const std::vector<std::uint8_t> &rgba, std::uint8_t min_alpha) {
+  std::vector<std::uint8_t> out;
+  for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+    if (rgba[i + 3] >= min_alpha) {
+      out.insert(out.end(), rgba.begin() + static_cast<std::ptrdiff_t>(i),
+                 rgba.begin() + static_cast<std::ptrdiff_t>(i + 4));
+    }
+  }
+  return out;
+}
+
 }
 }

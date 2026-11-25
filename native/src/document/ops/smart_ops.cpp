@@ -110,11 +110,7 @@ void op_smart_replace(OpContext &c, const Json &op, const Json &args) {
   const std::size_t idx = smart_target(c, op);
   const int w = static_cast<int>(get_int_in(args, "w", 1, kMaxCanvas));
   const int h = static_cast<int>(get_int_in(args, "h", 1, kMaxCanvas));
-  const std::int64_t bi = get_int_or(args, "binary_index", 0);
-  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
-  }
-  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  const BinarySlice &slice = request_binary(c, args);
   if (slice.size != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4) {
     fail(StatusCode::InvalidArgument, "binary must hold w * h RGBA pixels");
   }

@@ -218,9 +218,7 @@ void op_canvas_reveal_all(OpContext &c, const Json &args) {
     c.warnings.push_back(c.prefix + "nothing is outside the canvas");
     return;
   }
-  if (all.w > kMaxCanvas || all.h > kMaxCanvas) {
-    fail(StatusCode::OutOfBudget, "revealing everything would exceed " + std::to_string(kMaxCanvas) + " pixels");
-  }
+  check_canvas(all.w, all.h, "the canvas revealing everything");
   const bool has_fill = has_field(args, "fill") && !args["fill"].is_null();
   const Rgba8 fill = has_fill ? parse_color(args["fill"], 4, "fill") : Rgba8{};
   resize_canvas_to(c, all.w, all.h, -all.x, -all.y, has_fill ? &fill : nullptr);
@@ -388,9 +386,7 @@ void op_image_rotate_arbitrary(OpContext &c, const Json &args) {
   const int h = c.state.height;
   const int width = std::max(1, static_cast<int>(std::ceil(std::fabs(w * cs) + std::fabs(h * sn) - 1e-6)));
   const int height = std::max(1, static_cast<int>(std::ceil(std::fabs(w * sn) + std::fabs(h * cs) - 1e-6)));
-  if (width > kMaxCanvas || height > kMaxCanvas) {
-    fail(StatusCode::OutOfBudget, "the rotated canvas would exceed " + std::to_string(kMaxCanvas) + " pixels");
-  }
+  check_canvas(width, height, "the rotated canvas");
   const bool has_fill = has_field(args, "fill") && !args["fill"].is_null();
   const Rgba8 fill = has_fill ? parse_color(args["fill"], 4, "fill") : Rgba8{};
   Affine m;
@@ -856,19 +852,13 @@ void op_layer_transform(OpContext &c, const Json &op, const Json &args) {
 }
 
 void op_image_place(OpContext &c, const Json &args) {
-  std::int64_t bi = get_int_or(args, "binary_index", 0);
-  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
-  }
-  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  const BinarySlice &slice = request_binary(c, args);
   int w = 0;
   int h = 0;
   if (!image_dimensions(slice.data, slice.size, w, h)) {
     fail(StatusCode::InvalidArgument, "binary is not a readable PNG or JPEG");
   }
-  if (w > kMaxCanvas || h > kMaxCanvas) {
-    fail(StatusCode::OutOfBudget, "image larger than max_canvas");
-  }
+  check_canvas(w, h, "image");
   std::int64_t x = get_int_or(args, "x", 0);
   std::int64_t y = get_int_or(args, "y", 0);
   const std::int64_t lim = std::int64_t{1} << 30;

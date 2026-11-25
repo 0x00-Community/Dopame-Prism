@@ -121,6 +121,14 @@ LayerMask &mask_for(OpContext &c, std::size_t idx) {
   return *layer.mask;
 }
 
+const BinarySlice &request_binary(const OpContext &c, const Json &obj, const std::string &label) {
+  const std::int64_t bi = get_int_or(obj, "binary_index", 0);
+  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
+    fail(StatusCode::InvalidArgument, label + " " + std::to_string(bi) + " has no binary in the request");
+  }
+  return c.binaries[static_cast<std::size_t>(bi)];
+}
+
 void require_raster(OpContext &c, std::size_t idx) {
   if (c.state.layers[idx].group) {
     fail(StatusCode::InvalidArgument, "the target is a layer group, which has no pixels");

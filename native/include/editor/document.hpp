@@ -203,7 +203,6 @@ Json profile_json(const ColorProfile *profile);
 Json profile_record(const DocState &state);
 ProfilePtr profile_from_record(const Json &record);
 std::string hex_encode(const std::vector<std::uint8_t> &bytes);
-std::vector<std::uint8_t> hex_decode(const std::string &hex);
 const DocState &history_state(const Document &doc, std::int64_t step);
 Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
                      const PixelRects &mask_rects, const TouchedSet &touched);

@@ -479,11 +479,7 @@ void op_selection_from_bitmap(OpContext &c, const Json &, const Json &args) {
   const std::int64_t y = get_int_in(rect, "y", -lim, lim);
   const std::int64_t w = get_int_in(rect, "w", 0, kMaxCanvas * 4);
   const std::int64_t h = get_int_in(rect, "h", 0, kMaxCanvas * 4);
-  const std::int64_t bi = get_int_or(args, "binary_index", 0);
-  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
-  }
-  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  const BinarySlice &slice = request_binary(c, args);
   if (slice.size != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4) {
     fail(StatusCode::InvalidArgument, "binary must hold w * h RGBA pixels; the alpha becomes the selection");
   }

@@ -173,14 +173,6 @@ Sha256Digest sha256_portable(const void *data, std::size_t size) {
   return h.finish();
 }
 
-std::string to_hex(const Sha256Digest &digest) {
-  static const char kDigits[] = "0123456789abcdef";
-  std::string out(64, '0');
-  for (std::size_t i = 0; i < digest.size(); ++i) {
-    out[i * 2] = kDigits[digest[i] >> 4];
-    out[i * 2 + 1] = kDigits[digest[i] & 15];
-  }
-  return out;
-}
+std::string to_hex(const Sha256Digest &digest) { return to_hex(digest.data(), digest.size()); }
 
 }

@@ -8,6 +8,15 @@
 
 namespace editor {
 
+void check_canvas(std::int64_t width, std::int64_t height, const std::string &what) {
+  if (width < 1 || height < 1) {
+    fail(StatusCode::InvalidArgument, what + " width and height must be >= 1");
+  }
+  if (width > kMaxCanvas || height > kMaxCanvas) {
+    fail(StatusCode::OutOfBudget, what + " larger than max_canvas " + std::to_string(kMaxCanvas));
+  }
+}
+
 TxHeader parse_transaction(const Json &tx, const std::string &document_id) {
   if (!tx.is_object()) {
     fail(StatusCode::InvalidArgument, "transaction must be an object");

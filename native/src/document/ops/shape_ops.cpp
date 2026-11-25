@@ -54,11 +54,7 @@ FillLayerSpec parse_fill_with_pattern(OpContext &c, const Json &fill, const Fill
     }
     fail(StatusCode::InvalidArgument, "fill.binary_index: a new pattern needs its pixels");
   }
-  const std::int64_t bi = get_int(fill, "binary_index");
-  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
-  }
-  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  const BinarySlice &slice = request_binary(c, fill);
   const std::size_t stride = static_cast<std::size_t>(spec.pattern_w) * 4;
   if (slice.size != stride * static_cast<std::size_t>(spec.pattern_h)) {
     fail(StatusCode::InvalidArgument, "the pattern binary must hold w * h * 4 bytes");

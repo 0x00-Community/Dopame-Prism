@@ -1,6 +1,7 @@
 #include "editor/psd_descriptor.hpp"
 
 #include "editor/endian.hpp"
+#include "editor/hex.hpp"
 #include "editor/text_encoding.hpp"
 
 #include <cstring>
@@ -77,13 +78,9 @@ Descriptor read_value(ByteReader &in, const std::string &type, int depth) {
   }
   if (type == "tdta" || type == "alis") {
     const std::uint32_t n = in.u32();
-    const std::string bytes = in.raw(n);
-    static const char kDigits[] = "0123456789abcdef";
-    std::string hex;
-    for (unsigned char c : bytes) {
-      hex.push_back(kDigits[c >> 4]);
-      hex.push_back(kDigits[c & 15]);
-    }
+    in.need(n);
+    const std::string hex = to_hex(in.here(), n);
+    in.skip(n);
     return Descriptor{{"_raw", type}, {"_hex", hex}};
   }
   throw std::runtime_error("descriptor value type '" + type + "' is not supported");

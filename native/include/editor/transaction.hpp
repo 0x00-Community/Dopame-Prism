@@ -33,6 +33,8 @@ struct TxOutcome {
 
 constexpr int kMaxCanvas = 16384;
 
+void check_canvas(std::int64_t width, std::int64_t height, const std::string &what = "canvas");
+
 TxHeader parse_transaction(const Json &tx, const std::string &document_id);
 void check_policy(const Json &tx, const TxHeader &header);
 std::vector<BinarySlice> split_binaries(const Json &operations, const std::vector<std::uint8_t> &binary);

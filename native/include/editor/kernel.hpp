@@ -86,6 +86,8 @@ private:
   std::vector<CompositeLayer> visible_layers(const Document &doc) const;
   std::vector<BinarySlice> binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary, MappedFile &mapped);
   std::unique_ptr<Document> new_document(const std::string &name, int width, int height);
+  Reply open_flat(const Json &payload, const std::uint8_t *data, std::size_t size, int width, int height,
+                  const char *kind);
   void reserve_journal_ids();
 
   ThreadPool &pool_;

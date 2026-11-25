@@ -255,11 +255,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
     }
     params.tip_w = static_cast<int>(get_int_in(tip, "w", 1, 2500));
     params.tip_h = static_cast<int>(get_int_in(tip, "h", 1, 2500));
-    const std::int64_t bi = get_int_or(tip, "binary_index", 0);
-    if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-      fail(StatusCode::InvalidArgument, "tip binary_index " + std::to_string(bi) + " has no binary in the request");
-    }
-    const BinarySlice &bytes = c.binaries[static_cast<std::size_t>(bi)];
+    const BinarySlice &bytes = request_binary(c, tip, "tip binary_index");
     const std::size_t offset = static_cast<std::size_t>(get_int_or(tip, "offset", 0));
     const std::size_t need = static_cast<std::size_t>(params.tip_w) * static_cast<std::size_t>(params.tip_h);
     if (offset > bytes.size || bytes.size - offset < need) {
@@ -310,11 +306,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
       }
       params.dual.tip_w = static_cast<int>(get_int_in(tip, "w", 1, 2500));
       params.dual.tip_h = static_cast<int>(get_int_in(tip, "h", 1, 2500));
-      const std::int64_t bi = get_int_or(tip, "binary_index", 0);
-      if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-        fail(StatusCode::InvalidArgument, "dual tip binary_index " + std::to_string(bi) + " has no binary in the request");
-      }
-      const BinarySlice &bytes = c.binaries[static_cast<std::size_t>(bi)];
+      const BinarySlice &bytes = request_binary(c, tip, "dual tip binary_index");
       const std::size_t offset = static_cast<std::size_t>(get_int_or(tip, "offset", 0));
       const std::size_t need = static_cast<std::size_t>(params.dual.tip_w) * static_cast<std::size_t>(params.dual.tip_h);
       if (offset > bytes.size || bytes.size - offset < need) {
@@ -330,11 +322,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
     }
     params.tex_w = static_cast<int>(get_int_in(tex, "w", 1, 4096));
     params.tex_h = static_cast<int>(get_int_in(tex, "h", 1, 4096));
-    const std::int64_t bi = get_int_or(tex, "binary_index", 0);
-    if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-      fail(StatusCode::InvalidArgument, "texture binary_index " + std::to_string(bi) + " has no binary in the request");
-    }
-    const BinarySlice &bytes = c.binaries[static_cast<std::size_t>(bi)];
+    const BinarySlice &bytes = request_binary(c, tex, "texture binary_index");
     const std::size_t offset = static_cast<std::size_t>(get_int_or(tex, "offset", 0));
     const std::size_t need = static_cast<std::size_t>(params.tex_w) * static_cast<std::size_t>(params.tex_h);
     if (offset > bytes.size || bytes.size - offset < need) {
@@ -360,11 +348,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   if (get_string(args, "tool") == "pattern") {
     const int w = static_cast<int>(get_int_in(args, "w", 1, 4096));
     const int h = static_cast<int>(get_int_in(args, "h", 1, 4096));
-    const std::int64_t bi = get_int_or(args, "binary_index", 0);
-    if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-      fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
-    }
-    const BinarySlice &tile = c.binaries[static_cast<std::size_t>(bi)];
+    const BinarySlice &tile = request_binary(c, args);
     if (tile.size != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4) {
       fail(StatusCode::InvalidArgument, "binary must hold w * h * 4 bytes");
     }
@@ -467,11 +451,7 @@ void op_fill_content_aware(OpContext &c, const Json &op, const Json &args) {
   MaskPtr sample;
   if (has_field(args, "sample")) {
     const Json &s = require_object(args, "sample");
-    const std::int64_t bi = get_int_or(s, "binary_index", 0);
-    if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-      fail(StatusCode::InvalidArgument, "sample.binary_index has no binary in the request");
-    }
-    const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+    const BinarySlice &slice = request_binary(c, s, "sample.binary_index");
     const std::size_t want = static_cast<std::size_t>(c.state.width) * static_cast<std::size_t>(c.state.height);
     if (slice.size != want) {
       fail(StatusCode::InvalidArgument, "sample must hold one byte per canvas pixel");
@@ -735,11 +715,7 @@ void op_filter_liquify(OpContext &c, const Json &op, const Json &args) {
   require_paintable(c, idx);
   const int gw = static_cast<int>(get_int_in(args, "gw", 2, 4096));
   const int gh = static_cast<int>(get_int_in(args, "gh", 2, 4096));
-  const std::int64_t bi = get_int_or(args, "binary_index", 0);
-  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
-  }
-  const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+  const BinarySlice &slice = request_binary(c, args);
   const std::size_t need = static_cast<std::size_t>(gw) * static_cast<std::size_t>(gh) * 2 * sizeof(float);
   if (slice.size != need) {
     fail(StatusCode::InvalidArgument, "binary must hold gw * gh * 2 float32 values");
@@ -767,11 +743,7 @@ void op_fill_pattern(OpContext &c, const Json &op, const Json &args) {
   const int w = static_cast<int>(get_int_in(args, "w", 1, 4096));
   const int h = static_cast<int>(get_int_in(args, "h", 1, 4096));
   const float opacity = static_cast<float>(get_unit(args, "opacity", 1.0, false));
-  const std::int64_t bi = get_int_or(args, "binary_index", 0);
-  if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-    fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
-  }
-  const BinarySlice &tile = c.binaries[static_cast<std::size_t>(bi)];
+  const BinarySlice &tile = request_binary(c, args);
   if (tile.size != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4) {
     fail(StatusCode::InvalidArgument, "binary must hold w * h * 4 bytes");
   }

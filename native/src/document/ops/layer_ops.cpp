@@ -197,11 +197,7 @@ void op_layer_style_set(OpContext &c, const Json &op, const Json &args) {
   PatternOverlay &po = style.pattern_overlay;
   const Json *pat = spec.is_object() && has_field(spec, "pattern_overlay") ? &spec["pattern_overlay"] : nullptr;
   if (pat && has_field(*pat, "binary_index")) {
-    const std::int64_t bi = get_int(*pat, "binary_index");
-    if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-      fail(StatusCode::InvalidArgument, "binary_index " + std::to_string(bi) + " has no binary in the request");
-    }
-    const BinarySlice &slice = c.binaries[static_cast<std::size_t>(bi)];
+    const BinarySlice &slice = request_binary(c, *pat);
     const std::size_t stride = static_cast<std::size_t>(po.w) * 4;
     if (po.w <= 0 || po.h <= 0 || slice.size != stride * static_cast<std::size_t>(po.h)) {
       fail(StatusCode::InvalidArgument, "the pattern binary must hold w * h * 4 bytes");
