@@ -1,4 +1,3 @@
-// ARCH-EDIT-001 v1.0 DESIGN CONTRACT (not a Dopame built-in API).
 export type DocumentId = string;
 export type ObjectId = string;
 export type Revision = number;
@@ -10,7 +9,7 @@ export interface Principal {
   id: string;
   origin: 'human' | 'agent' | 'automation' | 'plugin';
   grantedScopes: Scope[];
-  approvalToken?: string; // issued by host/app policy; never invented by an LLM
+  approvalToken?: string;
 }
 export interface ObjectRef { documentId: DocumentId; objectId: ObjectId; revision: Revision; }
 export interface DocumentSnapshot {
@@ -42,7 +41,6 @@ export interface PreviewTicket { jobId: JobId; baseRevision: Revision; tileTicke
 export interface CommitReceipt { transactionId: TxId; revision: Revision; committedAt: string; }
 export interface EditEvent { documentId: DocumentId; revision: Revision; type: string; objectIds: ObjectId[]; }
 
-/** Product-owned application layer, NOT the built-in acde:inspect interface. */
 export interface AgentEditingGateway {
   snapshot(documentId: DocumentId, principal: Principal): Promise<Result<DocumentSnapshot>>;
   query(documentId: DocumentId, selector: string, principal: Principal): Promise<Result<ObjectRef[]>>;
