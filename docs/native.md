@@ -31,6 +31,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/base/tile_grid.hpp` | base | 瓦片坐标工具：`TileRange` / `tile_range(rect)`、`local_of`（矩形换到瓦片内坐标）、`complete_tile`、`for_each_tile`、`parallel_tiles`（按行优先给出 `(tx, ty, i)`） |
 | `include/editor/base/endian.hpp`、`include/editor/base/name_table.hpp` | base | 大 / 小端读写（`load_*` / `store_*`）、带边界检查的 `ByteReader`（越界抛 `ByteRangeError`）与 `ByteWriter`（写入容器或回调，字节序显式）；`NameEntry<E>` 名字表、`find_name`、`name_list`（“a、b 或 c”的报错文本由表生成） |
 | `include/editor/base/text_encoding.hpp`、`src/base/text_encoding.cpp` | base | UTF-8 ↔ UTF-16（含代理对）与 Mac Roman；PSD 名字、描述符字符串、ICC `mluc` 共用 |
+| `include/editor/base/durable.hpp`、`src/base/durable.cpp` | base | 落盘：`sync_file`（`Durability::Os` = `fsync`；`Device` = macOS `F_FULLFSYNC`，失败退回 `fsync`）、`sync_directory` / `sync_parent`（rename 之后落盘目录项） |
 | `include/editor/base/status.hpp`、`src/base/status.cpp` | base | `StatusCode`（协议错误码）、`Error` 异常、`retryable` 规则 |
 | `include/editor/base/tile_store.hpp`、`src/base/tile_store.cpp` | base | 256² RGBA8 瓦片、`Raster`（稀疏瓦片网格 + 写时复制）、瓦片内非透明包围盒 |
 | `include/editor/base/memory.hpp`、`src/base/memory.cpp` | base | 页分配与瓦片块缓存、堆归还（§6.18） |
@@ -151,7 +152,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 
 ### 2.4 journal
 
-`<data-dir>/journal/<document_id>.wal`，每行一个 JSON，写完 `fsync` 后才回复：
+`<data-dir>/journal/<document_id>.wal`，每行一个 JSON，写完 `fsync` 后才回复（级别见 §6.28 末条）：
 
 | kind | 何时 | 内容 |
 |---|---|---|
@@ -502,7 +503,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 - `AssetStore`（`asset_store.cpp`）：每个资产是 `<data-dir>/assets/<pid>/<id>.part` 文件，`asset.begin` 时 `ftruncate` 到声明的大小；`asset.chunk` 用 `pwrite` 写到 `offset`，所以分块可以乱序、可以多个在途。每块都在 Worker 里算 SHA-256（硬件指令，16 MiB 约 8 ms），带 `sha256` 时比对，不符 → `INTERRUPTED`（可重试），块不落盘。
 - 整文件哈希边收边算：块按顺序到达时直接 `update`；乱序到达的块先落盘，等前面补齐后用 `pread` 读回接着算（`advance_hash`），所以 commit 时通常不需要再读一遍文件。`chunks_sha256` 是各块摘要串起来的 SHA-256：页面用 `crypto.subtle.digest` 只算每块一次就能核对整份上传。
-- 提交 = 检查块是否到齐 → 核对摘要 → `fsync` → `rename(.part → .bin)`。已提交的资产只读，打开 / 置入时 `mmap`（`MappedFile`，`MADV_SEQUENTIAL`），解码直接读映射，不再拷进堆。
+- 提交 = 检查块是否到齐 → 核对摘要 → `publish`：`fsync` 文件 → `rename(.part → .bin)` → `fsync` 所在目录（`durable.hpp` 的 `sync_file` / `sync_parent`），流式输出（`close_output`）与 `put()` 走同样三步，所以断电后不会留下名字已发布、内容或目录项却没落盘的资产。已提交的资产只读，打开 / 置入时 `mmap`（`MappedFile`，`MADV_SEQUENTIAL`），解码直接读映射，不再拷进堆。
 - 租约：每次访问续 120 s；每个 `asset.*` 调用先 `sweep()` 删掉过期的。上限：单个 4 GiB、同时 16 个、合计 8 GiB、磁盘至少剩 256 MiB。Worker 退出时删掉自己的目录；启动时删掉已不存在的 pid 的目录（崩溃残留）。
 - 导出：`document.export` 合成整张画布 → PNG（并行编码器）或 JPEG → `put()` 写成已提交的资产，页面再 `asset.read` 按 ≤ 16 MiB 一段取回。
 
@@ -625,9 +626,10 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 
 - **问题**（`editor-bench --loop journal-growth-off --size 2048 --iterations 1000`，每次一笔 60 个印点的随机笔画）：瓦片包只增不减，1,000 步后 822 MiB（活着的瓦片不到 32 MiB），WAL 3.4 MiB / 1,002 条，恢复要 1,353 ms。撤销历史本来就不恢复，所以包里只需要当前状态的瓦片。
 - **检查点**（`Kernel::checkpoint`）：一条 `kind: "checkpoint"` 记录，和文档的第一条记录同样形状（`snapshot` + 全部 `tiles` / `masks`（含通道）/ `selection`），加 `schema_version`、`revision` 和 `manifest`（瓦片数、字节数、按顺序拼接的瓦片摘要的 SHA-256）。回放遇到带 `snapshot` 的记录本来就会重置，所以恢复代码不用改。
-- **压缩**（`Journal::compact`）：新 WAL（只有检查点一行）和新瓦片包（只有活着的瓦片）先写到 `.tmp` 并 `fsync`，然后**先换 WAL、再换包**，每次 rename 后 `fsync` 目录。中途崩溃时是“新 WAL + 旧包”：旧包包含新检查点引用的全部瓦片，仍能完整恢复（`recovery_checkpoint_crash_between_renames_keeps_a_complete_journal`）。压缩后 `Document::packed` 换成活着的瓦片；之后撤销回到更早的状态时，变化的瓦片照常补写进包。
+- **压缩**（`Journal::compact`）：新 WAL（只有检查点一行）和新瓦片包（只有活着的瓦片）先写到 `.tmp` 并落盘，然后**先换 WAL、再换包**，每次 rename 后落盘目录。这里的“落盘”是 `Durability::Device`：macOS 上 `fcntl(F_FULLFSYNC)`（`fsync` 只把数据交给磁盘，磁盘自己的写缓存断电会丢），失败（如文件系统不支持）就退回 `fsync`；其他系统就是 `fsync`。中途崩溃时是“新 WAL + 旧包”：旧包包含新检查点引用的全部瓦片，仍能完整恢复（`recovery_checkpoint_crash_between_renames_keeps_a_complete_journal`）。压缩后 `Document::packed` 换成活着的瓦片；之后撤销回到更早的状态时，变化的瓦片照常补写进包。
 - **触发**（`maybe_checkpoint`，每次提交 / 撤销 / 重做之后）：包 ≥ 64 MiB 且 > 3 × 活着的瓦片字节；只在包又长了 64 MiB 之后才重新统计活着的瓦片。失败只记日志，不影响这一步（这一步已经写进 WAL）。测试可用 `Kernel::set_compaction` 调低阈值。
 - **结果**（同一基准，`--loop journal-growth`）：1,000 步后包 66 MiB（峰值约 80 MiB），WAL 0.23 MiB / 64 条，恢复 11 ms。
+- **每次提交要不要也用 `F_FULLFSYNC`**（`Journal::set_commit_sync`，`editor-bench --loop commit --seconds 10 --commit-sync os|device`，4096² 文档，每轮 = 一笔提交 + 撤销 = 3 次落盘写：WAL 两行 + 瓦片包一次，两种模式交替各跑两次）：`os`（`fsync`）1070 / 1027 轮，每轮 9.3–9.7 ms；`device`（`F_FULLFSYNC`）549 / 454 轮，每轮 18.2–22.0 ms，即每次落盘多约 3–4 ms、每笔提交多约 7 ms，提交延迟翻倍。WAL 防的是 Worker 或页面崩溃，这时 `fsync` 交给内核的数据不会丢；`F_FULLFSYNC` 只多防断电 / 内核崩溃。所以每次提交仍默认 `Durability::Os`，只有检查点与压缩（低频，且会替换整份日志）用 `Device`。
 
 ### 6.29 图层样式渲染的性能（`editor-bench --styles`）
 

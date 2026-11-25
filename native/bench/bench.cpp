@@ -1787,6 +1787,7 @@ int run(int argc, char **argv) {
   bool seam_only = false;
   bool jobs_only = false;
   std::vector<std::string> worker_args;
+  std::string commit_sync;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -1825,6 +1826,9 @@ int run(int argc, char **argv) {
       styles_only = true;
     } else if (a == "--dump" && i + 1 < argc) {
       dump = argv[++i];
+    } else if (a == "--commit-sync" && i + 1 < argc &&
+               (std::string(argv[i + 1]) == "os" || std::string(argv[i + 1]) == "device")) {
+      commit_sync = argv[++i];
     } else {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
@@ -1834,7 +1838,7 @@ int run(int argc, char **argv) {
                    "stops|resize-down|"
                    "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
                    "adjust-levels|adjust-hsl "
-                   "--seconds S] [--dump export.png] "
+                   "--seconds S] [--dump export.png] [--commit-sync os|device] "
                    "[--worker path]\n");
       return 2;
     }
@@ -1847,6 +1851,9 @@ int run(int argc, char **argv) {
     return 0;
   }
   Bench b(threads);
+  if (!commit_sync.empty()) {
+    b.journal.set_commit_sync(commit_sync == "device" ? Durability::Device : Durability::Os);
+  }
   if (fill_only || loop == "flood" || loop == "flood-unshared" || loop == "flood-noisy" || loop == "gradient") {
     std::printf("editor-bench fill: %d x %d, %u threads\n", size, size, b.pool.threads());
     return fill_bench(b, size, iterations, loop, seconds);
@@ -1962,10 +1969,16 @@ int run(int argc, char **argv) {
           std::printf("smudge %zu dabs %.1f ms\n", smudge.dabs.size() / 2, ms_since(t0));
         }
       } else if (loop == "commit") {
-        b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, {stroke_op(paint, dabs, n % 200)})}});
+        Bench::Result done =
+            b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, {stroke_op(paint, dabs, n % 200)})}});
         ++rev;
-        b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});
+        Bench::Result undone = b.call("edit.undo", {{"document_id", doc}, {"expected_revision", rev}});
         ++rev;
+        if (!done.response.value("ok", false) || !undone.response.value("ok", false)) {
+          std::fprintf(stderr, "commit loop failed: %s %s\n", done.response.dump().c_str(),
+                       undone.response.dump().c_str());
+          return 1;
+        }
       } else if (loop == "composite") {
         b.call("composite.read", {{"document_id", doc}, {"rect", {{"x", 0}, {"y", 0}, {"w", size}, {"h", size}}}});
       } else if (loop == "read") {

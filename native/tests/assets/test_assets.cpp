@@ -4,18 +4,21 @@
 #include "editor/assets/asset_store.hpp"
 #include "editor/assets/image_codec.hpp"
 #include "editor/assets/png_codec.hpp"
+#include "editor/base/durable.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/base/temp_file.hpp"
 #include "editor/document/asset_args.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <random>
 #include <string>
 #include <vector>
 #include <set>
+#include <unistd.h>
 #include <zlib.h>
 
 inline std::vector<std::uint8_t> to_vector(const editor::ByteBuffer &b) {
@@ -725,4 +728,25 @@ TEST(png_16_bit_composite_runs_adjustment_layers_in_16_bits) {
     seen.insert((l.raster.pixel(x, 1)[0] << 8) | l.low.pixel(x, 1)[0]);
   }
   CHECK(seen.size() >= 200u);
+}
+
+TEST(durable_sync_flushes_files_and_their_directory) {
+  test_support::TempDir dir("editor-durable");
+  const std::string path = dir.path() + "/f.bin";
+  UniqueFd fd(::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+  REQUIRE(static_cast<bool>(fd));
+  CHECK_EQ(::write(fd.get(), "abc", 3), static_cast<ssize_t>(3));
+  CHECK(sync_file(fd.get()));
+  CHECK(sync_file(fd.get(), Durability::Device));
+  CHECK(sync_parent(path));
+  CHECK(sync_parent(path, Durability::Device));
+  CHECK(sync_directory(dir.path(), Durability::Device));
+  CHECK(!sync_directory(dir.path() + "/missing"));
+  CHECK(!sync_file(-1));
+  CHECK(!sync_file(-1, Durability::Device));
+  Journal journal(dir.path());
+  CHECK(journal.commit_sync() == Durability::Os);
+  journal.set_commit_sync(Durability::Device);
+  journal.append("D1", "{}");
+  journal.close_all();
 }

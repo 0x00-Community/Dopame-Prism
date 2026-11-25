@@ -1,5 +1,6 @@
 #include "editor/assets/asset_store.hpp"
 
+#include "editor/base/durable.hpp"
 #include "editor/base/status.hpp"
 #include "editor/base/temp_file.hpp"
 
@@ -205,6 +206,9 @@ void AssetStore::insert(Entry &&e, TempFile &file) {
 }
 
 void AssetStore::publish(Entry &e) {
+  if (e.fd && !sync_file(e.fd.get())) {
+    fail(StatusCode::InternalError, "cannot flush asset file: " + errno_text());
+  }
   const std::string part = path_of(e);
   e.ready = true;
   if (::rename(part.c_str(), path_of(e).c_str()) != 0) {
@@ -212,6 +216,9 @@ void AssetStore::publish(Entry &e) {
     fail(StatusCode::InternalError, "cannot publish asset file: " + errno_text());
   }
   e.fd.reset();
+  if (!sync_parent(path_of(e))) {
+    fail(StatusCode::InternalError, "cannot flush the asset directory: " + errno_text());
+  }
 }
 
 void AssetStore::advance_hash(Entry &e) {
@@ -303,9 +310,6 @@ AssetInfo AssetStore::commit(const std::string &id, const std::string *sha256_he
   if (sha256_hex && *sha256_hex != sha) {
     fail(StatusCode::Interrupted, "asset sha256 does not match; upload it again");
   }
-  if (::fsync(e.fd.get()) != 0) {
-    fail(StatusCode::InternalError, "cannot flush asset file: " + errno_text());
-  }
   publish(e);
   e.info.sha256 = sha;
   e.received.clear();
@@ -365,6 +369,9 @@ AssetInfo AssetStore::put(const std::string &name, const std::string &mime, cons
     if (!write_at(fd.get(), data, size, 0)) {
       fail(StatusCode::InternalError, "cannot write asset file: " + errno_text());
     }
+    if (!sync_file(fd.get())) {
+      fail(StatusCode::InternalError, "cannot flush asset file: " + errno_text());
+    }
   }
   e.ready = true;
   std::string published = path_of(e);
@@ -373,6 +380,9 @@ AssetInfo AssetStore::put(const std::string &name, const std::string &mime, cons
     fail(StatusCode::InternalError, "cannot publish asset file: " + errno_text());
   }
   file.moved_to(std::move(published));
+  if (!sync_parent(file.path())) {
+    fail(StatusCode::InternalError, "cannot flush the asset directory: " + errno_text());
+  }
   insert(std::move(e), file);
   return info;
 }

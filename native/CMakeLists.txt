@@ -17,6 +17,7 @@ add_compile_options(-Wall -Wextra -Werror -ffp-contract=off)
 
 add_library(editor_base STATIC
   src/base/color_profile.cpp
+  src/base/durable.cpp
   src/base/mapped_file.cpp
   src/base/memory.cpp
   src/base/sha256.cpp

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/base/durable.hpp"
 #include "editor/base/unique_fd.hpp"
 
 #include <array>
@@ -52,6 +53,8 @@ public:
   void truncate(const std::string &document_id, std::uint64_t wal_bytes, std::uint64_t pack_bytes);
   void compact(const std::string &document_id, const std::string &line, const std::vector<PackBlob> &blobs);
   std::vector<std::string> list() const;
+  void set_commit_sync(Durability level) { commit_sync_ = level; }
+  Durability commit_sync() const { return commit_sync_; }
 
 private:
   int open_file(const std::string &path);
@@ -59,6 +62,7 @@ private:
 
   std::string dir_;
   std::map<std::string, UniqueFd> fds_;
+  Durability commit_sync_ = Durability::Os;
 };
 
 }

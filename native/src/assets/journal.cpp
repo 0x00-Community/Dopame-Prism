@@ -1,5 +1,7 @@
 #include "editor/assets/journal.hpp"
 
+#include "editor/base/durable.hpp"
+
 #include "editor/base/endian.hpp"
 #include "editor/base/status.hpp"
 #include "editor/base/temp_file.hpp"
@@ -113,10 +115,8 @@ void Journal::append(const std::string &document_id, const std::string &line) {
     }
     fail(StatusCode::InternalError, std::string("journal: write failed: ") + std::strerror(saved));
   }
-  while (::fsync(fd) != 0) {
-    if (errno != EINTR) {
-      fail(StatusCode::InternalError, std::string("journal: fsync failed: ") + std::strerror(errno));
-    }
+  if (!sync_file(fd, commit_sync_)) {
+    fail(StatusCode::InternalError, std::string("journal: fsync failed: ") + std::strerror(errno));
   }
 }
 
@@ -134,22 +134,6 @@ bool write_blobs(int fd, const std::vector<PackBlob> &blobs) {
   return true;
 }
 
-bool sync(int fd) {
-  while (::fsync(fd) != 0) {
-    if (errno != EINTR) {
-      return false;
-    }
-  }
-  return true;
-}
-
-void sync_dir(const std::string &dir) {
-  UniqueFd fd(::open(dir.c_str(), O_RDONLY | O_CLOEXEC));
-  if (fd) {
-    (void)::fsync(fd.get());
-  }
-}
-
 }
 
 void Journal::compact(const std::string &document_id, const std::string &line, const std::vector<PackBlob> &blobs) {
@@ -159,7 +143,7 @@ void Journal::compact(const std::string &document_id, const std::string &line, c
   TempFile pack_tmp(pack + ".tmp");
   auto write_file = [&](const std::string &path, auto &&body) {
     UniqueFd fd(::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
-    if (!fd || !body(fd.get()) || !sync(fd.get())) {
+    if (!fd || !body(fd.get()) || !sync_file(fd.get(), Durability::Device)) {
       const int saved = errno;
       fail(StatusCode::InternalError, "journal: checkpoint write failed for " + path + ": " + std::strerror(saved));
     }
@@ -176,11 +160,11 @@ void Journal::compact(const std::string &document_id, const std::string &line, c
     fail(StatusCode::InternalError, std::string("journal: checkpoint rename failed: ") + std::strerror(saved));
   }
   wal_tmp.commit();
-  sync_dir(dir_);
+  (void)sync_directory(dir_, Durability::Device);
   if (::rename(pack_tmp.path().c_str(), pack.c_str()) == 0) {
     pack_tmp.commit();
   }
-  sync_dir(dir_);
+  (void)sync_directory(dir_, Durability::Device);
 }
 
 void Journal::store(const std::string &document_id, const std::vector<PackBlob> &blobs) {
@@ -196,7 +180,7 @@ void Journal::store(const std::string &document_id, const std::vector<PackBlob> 
     }
     fail(StatusCode::InternalError, std::string("journal: tile pack write failed: ") + std::strerror(saved));
   }
-  if (!sync(fd)) {
+  if (!sync_file(fd, commit_sync_)) {
     fail(StatusCode::InternalError, std::string("journal: tile pack fsync failed: ") + std::strerror(errno));
   }
 }
