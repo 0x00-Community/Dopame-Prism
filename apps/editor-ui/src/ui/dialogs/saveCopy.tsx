@@ -1,9 +1,9 @@
-import { useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import type { ExportFormat } from '../../model/types.ts'
 import { useDoc } from '../../state/store.ts'
 import { Check, Dropdown, Field, Slider } from '../widgets/widgets.tsx'
-import { close, useCancel, useEnter } from './frame.tsx'
+import { DialogFrame, close } from './frame.tsx'
+import { useDialogValues } from '../hooks/sticky.ts'
 
 type CopyFormat = ExportFormat | 'pdf'
 
@@ -19,41 +19,29 @@ const FORMATS: readonly { id: CopyFormat; label: string; note: string }[] = [
 
 export function SaveCopyDialog() {
   const doc = useDoc()
-  const [format, setFormat] = useState<CopyFormat>('psd')
-  const [quality, setQuality] = useState(90)
-  const [embed, setEmbed] = useState(true)
+  const keep = useDialogValues()
+  const [format, setFormat] = keep<CopyFormat>('psd')
+  const [quality, setQuality] = keep(90)
+  const [embed, setEmbed] = keep(true)
   const info = FORMATS.find((f) => f.id === format)!
   const ok = () => {
     close()
     void actions.saveCopy(format, quality, embed)
   }
-  useEnter(ok)
-  useCancel(close)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog small">
-        <div className="dialog-title">Save a Copy</div>
-        <div className="dialog-body column adjust">
-          <Field label="Format:">
-            <Dropdown<CopyFormat> value={format} options={FORMATS.map((f) => ({ id: f.id, label: f.label }))} width={190} onChange={setFormat} />
-          </Field>
-          {format === 'jpeg' || format === 'pdf' ? (
-            <Field label="Quality:">
-              <Slider value={quality} min={1} max={100} format={(v) => `${v}%`} onChange={setQuality} width={150} />
-            </Field>
-          ) : null}
-          {format !== 'psd' && format !== 'gif' && format !== 'bmp' && format !== 'pdf' ? <Check label="Embed Color Profile" checked={embed} onChange={setEmbed} /> : null}
-          <span className="muted">
-            {info.note} The open document ({doc?.snapshot.name ?? 'Untitled'}) stays as it is.
-          </span>
-        </div>
-        <div className="dialog-actions">
-          <button onPointerUp={close}>Cancel</button>
-          <button className="primary" onPointerUp={ok}>
-            Save
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogFrame title="Save a Copy" body="dialog-body column adjust" buttons={{ ok: { label: 'Save', run: ok } }}>
+      <Field label="Format:">
+        <Dropdown<CopyFormat> value={format} options={FORMATS.map((f) => ({ id: f.id, label: f.label }))} width={190} onChange={setFormat} />
+      </Field>
+      {format === 'jpeg' || format === 'pdf' ? (
+        <Field label="Quality:">
+          <Slider value={quality} min={1} max={100} format={(v) => `${v}%`} onChange={setQuality} width={150} />
+        </Field>
+      ) : null}
+      {format !== 'psd' && format !== 'gif' && format !== 'bmp' && format !== 'pdf' ? <Check label="Embed Color Profile" checked={embed} onChange={setEmbed} /> : null}
+      <span className="muted">
+        {info.note} The open document ({doc?.snapshot.name ?? 'Untitled'}) stays as it is.
+      </span>
+    </DialogFrame>
   )
 }

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import { useDoc } from '../../state/store.ts'
 import { Check, Dropdown, Field, NumberField, Slider } from '../widgets/widgets.tsx'
-import { close, useCancel } from './frame.tsx'
+import { DialogFrame, close } from './frame.tsx'
+import { useDialogValues } from '../hooks/sticky.ts'
 
 type WebFormat = 'jpeg' | 'gif' | 'png'
 
@@ -86,9 +87,10 @@ export function SaveForWebDialog() {
   const doc = useDoc()
   const dw = doc?.snapshot.width ?? 1
   const dh = doc?.snapshot.height ?? 1
-  const [preset, setPreset] = useState('jpeg-high')
+  const keep = useDialogValues()
+  const [preset, setPreset] = keep('jpeg-high')
   const [s, setS] = useState<WebSettings>(PRESETS[0]!.settings)
-  const [width, setWidth] = useState(dw)
+  const [width, setWidth] = keep(dw)
   const height = Math.max(1, Math.round((width * dh) / dw))
   const [zoom, setZoom] = useState<'fit' | '100'>('fit')
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -139,7 +141,6 @@ export function SaveForWebDialog() {
       clearTimeout(t)
     }
   }, [doc, s, width, height])
-  useCancel(close)
   const name = doc?.snapshot.name ?? 'Untitled'
   const save = () => {
     if (!optimized) return
@@ -150,109 +151,98 @@ export function SaveForWebDialog() {
   const seconds = optimized ? Math.max(1, Math.ceil((optimized.bytes.length * 8) / 2_000_000)) : 0
   const label = s.format === 'jpeg' ? `JPEG · quality ${s.quality}` : s.format === 'gif' ? `GIF · ${s.colors} colors${s.dither ? ', dithered' : ''}` : 'PNG-24'
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog sfw">
-        <div className="dialog-title">Save for Web (Legacy) — 2-Up</div>
-        <div className="sfw-body">
-          <div className="sfw-views">
-            <div className="sfw-pair">
-              <div>
-                <Pane image={original} zoom={zoom} pan={pan} onPan={setPan} label="Original" />
-                <div className="sfw-info">
-                  <span>Original: “{name}”</span>
-                  <span className="muted">
-                    {width} × {height} px
-                  </span>
-                </div>
-              </div>
-              <div>
-                <Pane image={optimized?.bitmap ?? null} zoom={zoom} pan={pan} onPan={setPan} label="Optimized" />
-                <div className="sfw-info">
-                  <span>{label}</span>
-                  <span className="muted" aria-label="Optimized size">
-                    {busy ? 'Optimizing…' : optimized ? `${kb(optimized.bytes.length)} · ${seconds} sec @ 2 Mbps · encoded in ${Math.round(optimized.ms)} ms` : ''}
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div className="sfw-zoom">
-              <Dropdown<'fit' | '100'>
-                value={zoom}
-                options={[
-                  { id: 'fit', label: 'Fit on Screen' },
-                  { id: '100', label: '100%' },
-                ]}
-                width={130}
-                onChange={(z) => {
-                  setZoom(z)
-                  setPan({ x: 0, y: 0 })
-                }}
-              />
-              <span className="muted">{zoom === '100' ? 'Drag a preview to pan both.' : ''}</span>
+    <DialogFrame title="Save for Web (Legacy) — 2-Up" className="sfw" body="sfw-body" buttons={{ ok: { label: 'Save…', run: save, disabled: !optimized || busy } }}>
+      <div className="sfw-views">
+        <div className="sfw-pair">
+          <div>
+            <Pane image={original} zoom={zoom} pan={pan} onPan={setPan} label="Original" />
+            <div className="sfw-info">
+              <span>Original: “{name}”</span>
+              <span className="muted">
+                {width} × {height} px
+              </span>
             </div>
           </div>
-          <div className="dialog-body column adjust sfw-settings">
-            <Field label="Preset:">
-              <Dropdown<string>
-                value={preset}
-                options={[...PRESETS.map((p) => ({ id: p.id, label: p.label })), ...(preset === 'custom' ? [{ id: 'custom', label: '[Unnamed]' }] : [])]}
-                width={170}
-                onChange={(id) => {
-                  const p = PRESETS.find((x) => x.id === id)
-                  if (!p) return
-                  setPreset(id)
-                  setS(p.settings)
-                }}
-              />
-            </Field>
-            <Field label="Format:">
-              <Dropdown<WebFormat>
-                value={s.format}
-                options={[
-                  { id: 'jpeg', label: 'JPEG' },
-                  { id: 'gif', label: 'GIF' },
-                  { id: 'png', label: 'PNG-24' },
-                ]}
-                width={170}
-                onChange={(format) => set({ format })}
-              />
-            </Field>
-            {s.format === 'jpeg' ? (
-              <Field label="Quality:">
-                <Slider value={s.quality} min={1} max={100} format={(v) => String(v)} onChange={(quality) => set({ quality })} width={120} />
-              </Field>
-            ) : null}
-            {s.format === 'gif' ? (
-              <>
-                <Field label="Colors:">
-                  <Dropdown<string> value={String(s.colors)} options={COLORS.map((c) => ({ id: String(c), label: String(c) }))} width={90} onChange={(c) => set({ colors: Number(c) })} />
-                </Field>
-                <Check label="Dither" checked={s.dither} onChange={(dither) => set({ dither })} />
-              </>
-            ) : null}
-            {s.format !== 'jpeg' ? <Check label="Transparency" checked={s.transparency} onChange={(transparency) => set({ transparency })} /> : null}
-            <span className="dialog-section">Image Size</span>
-            <Field label="W:">
-              <NumberField label="Web width" value={width} min={1} max={dw * 4} width={80} onChange={setWidth} />
-              <span className="muted">px</span>
-            </Field>
-            <Field label="H:">
-              <span className="sfw-height">{height}</span>
-              <span className="muted">px</span>
-            </Field>
-            <Field label="Percent:">
-              <NumberField label="Web percent" value={Math.round((width / dw) * 1000) / 10} min={1} max={400} width={80} onChange={(p) => setWidth(Math.max(1, Math.round((dw * p) / 100)))} />
-              <span className="muted">%</span>
-            </Field>
+          <div>
+            <Pane image={optimized?.bitmap ?? null} zoom={zoom} pan={pan} onPan={setPan} label="Optimized" />
+            <div className="sfw-info">
+              <span>{label}</span>
+              <span className="muted" aria-label="Optimized size">
+                {busy ? 'Optimizing…' : optimized ? `${kb(optimized.bytes.length)} · ${seconds} sec @ 2 Mbps · encoded in ${Math.round(optimized.ms)} ms` : ''}
+              </span>
+            </div>
           </div>
         </div>
-        <div className="dialog-actions">
-          <button className="primary" disabled={!optimized || busy} onPointerUp={save}>
-            Save…
-          </button>
-          <button onPointerUp={close}>Cancel</button>
+        <div className="sfw-zoom">
+          <Dropdown<'fit' | '100'>
+            value={zoom}
+            options={[
+              { id: 'fit', label: 'Fit on Screen' },
+              { id: '100', label: '100%' },
+            ]}
+            width={130}
+            onChange={(z) => {
+              setZoom(z)
+              setPan({ x: 0, y: 0 })
+            }}
+          />
+          <span className="muted">{zoom === '100' ? 'Drag a preview to pan both.' : ''}</span>
         </div>
       </div>
-    </div>
+      <div className="dialog-body column adjust sfw-settings">
+        <Field label="Preset:">
+          <Dropdown<string>
+            value={preset}
+            options={[...PRESETS.map((p) => ({ id: p.id, label: p.label })), ...(preset === 'custom' ? [{ id: 'custom', label: '[Unnamed]' }] : [])]}
+            width={170}
+            onChange={(id) => {
+              const p = PRESETS.find((x) => x.id === id)
+              if (!p) return
+              setPreset(id)
+              setS(p.settings)
+            }}
+          />
+        </Field>
+        <Field label="Format:">
+          <Dropdown<WebFormat>
+            value={s.format}
+            options={[
+              { id: 'jpeg', label: 'JPEG' },
+              { id: 'gif', label: 'GIF' },
+              { id: 'png', label: 'PNG-24' },
+            ]}
+            width={170}
+            onChange={(format) => set({ format })}
+          />
+        </Field>
+        {s.format === 'jpeg' ? (
+          <Field label="Quality:">
+            <Slider value={s.quality} min={1} max={100} format={(v) => String(v)} onChange={(quality) => set({ quality })} width={120} />
+          </Field>
+        ) : null}
+        {s.format === 'gif' ? (
+          <>
+            <Field label="Colors:">
+              <Dropdown<string> value={String(s.colors)} options={COLORS.map((c) => ({ id: String(c), label: String(c) }))} width={90} onChange={(c) => set({ colors: Number(c) })} />
+            </Field>
+            <Check label="Dither" checked={s.dither} onChange={(dither) => set({ dither })} />
+          </>
+        ) : null}
+        {s.format !== 'jpeg' ? <Check label="Transparency" checked={s.transparency} onChange={(transparency) => set({ transparency })} /> : null}
+        <span className="dialog-section">Image Size</span>
+        <Field label="W:">
+          <NumberField label="Web width" value={width} min={1} max={dw * 4} width={80} onChange={setWidth} />
+          <span className="muted">px</span>
+        </Field>
+        <Field label="H:">
+          <span className="sfw-height">{height}</span>
+          <span className="muted">px</span>
+        </Field>
+        <Field label="Percent:">
+          <NumberField label="Web percent" value={Math.round((width / dw) * 1000) / 10} min={1} max={400} width={80} onChange={(p) => setWidth(Math.max(1, Math.round((dw * p) / 100)))} />
+          <span className="muted">%</span>
+        </Field>
+      </div>
+    </DialogFrame>
   )
 }

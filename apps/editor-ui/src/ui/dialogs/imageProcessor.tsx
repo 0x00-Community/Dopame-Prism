@@ -1,9 +1,9 @@
-import { useState } from 'react'
 import * as actions from '../../actions/index.ts'
 import type { ProcessorTarget } from '../../actions/index.ts'
 import { useApp } from '../../state/store.ts'
 import { Check, Field, NumberField, Slider } from '../widgets/widgets.tsx'
-import { close, Radios, useCancel } from './frame.tsx'
+import { DialogFrame, close, Radios } from './frame.tsx'
+import { useDialogValues } from '../hooks/sticky.ts'
 
 type Source = 'open' | 'files'
 
@@ -31,66 +31,55 @@ function TargetRow({ title, value, onChange, children }: { title: string; value:
 
 export function ImageProcessorDialog() {
   const open = useApp((s) => s.docs.length)
-  const [source, setSource] = useState<Source>(open > 0 ? 'open' : 'files')
-  const [jpeg, setJpeg] = useState<ProcessorTarget>({ enabled: true, resize: false, width: 1600, height: 1600 })
-  const [quality, setQuality] = useState(80)
-  const [toSrgb, setToSrgb] = useState(true)
-  const [psd, setPsd] = useState<ProcessorTarget>({ enabled: false, resize: false, width: 1600, height: 1600 })
-  const [tiff, setTiff] = useState<ProcessorTarget>({ enabled: false, resize: false, width: 1600, height: 1600 })
-  const [icc, setIcc] = useState(true)
-  const [copyright, setCopyright] = useState('')
+  const keep = useDialogValues()
+  const [source, setSource] = keep<Source>(open > 0 ? 'open' : 'files')
+  const [jpeg, setJpeg] = keep<ProcessorTarget>({ enabled: true, resize: false, width: 1600, height: 1600 })
+  const [quality, setQuality] = keep(80)
+  const [toSrgb, setToSrgb] = keep(true)
+  const [psd, setPsd] = keep<ProcessorTarget>({ enabled: false, resize: false, width: 1600, height: 1600 })
+  const [tiff, setTiff] = keep<ProcessorTarget>({ enabled: false, resize: false, width: 1600, height: 1600 })
+  const [icc, setIcc] = keep(true)
+  const [copyright, setCopyright] = keep('')
   const any = jpeg.enabled || psd.enabled || tiff.enabled
   const run = () => {
     if (!any) return
     close()
     void actions.runImageProcessor({ source, jpeg: { ...jpeg, quality, toSrgb }, psd, tiff, icc, copyright })
   }
-  useCancel(close)
   return (
-    <div className="dialog-backdrop">
-      <div className="dialog image-processor">
-        <div className="dialog-title">Image Processor</div>
-        <div className="dialog-body column">
-          <span className="dialog-section">1 · Select the images to process</span>
-          <Radios<Source>
-            value={source}
-            options={[
-              { id: 'open', label: `Use Open Images (${open})`, disabled: open === 0 },
-              { id: 'files', label: 'Select Files…' },
-            ]}
-            onChange={setSource}
-          />
-          <span className="dialog-section">2 · Select location to save processed images</span>
-          <span className="muted">You choose a folder after Run; each file type goes into its own JPEG, PSD or TIFF subfolder.</span>
-          <span className="dialog-section">3 · File Type</span>
-          <TargetRow title="Save as JPEG" value={jpeg} onChange={setJpeg}>
-            <div className="processor-row indent">
-              <span className="muted">Quality:</span>
-              <Slider value={quality} min={1} max={100} format={(v) => `${v}%`} onChange={setQuality} width={130} />
-              <Check label="Convert Profile to sRGB" checked={toSrgb} onChange={setToSrgb} />
-            </div>
-          </TargetRow>
-          <TargetRow title="Save as PSD" value={psd} onChange={setPsd} />
-          <TargetRow title="Save as TIFF" value={tiff} onChange={setTiff} />
-          <span className="dialog-section">4 · Preferences</span>
-          <Field label="Copyright Info:">
-            <input
-              className="dialog-input processor-copyright"
-              aria-label="Copyright Info"
-              value={copyright}
-              onChange={(e) => setCopyright(e.target.value)}
-              onKeyDown={(e) => e.stopPropagation()}
-            />
-          </Field>
-          <Check label="Include ICC Profile" checked={icc} onChange={setIcc} />
+    <DialogFrame title="Image Processor" className="image-processor" buttons={{ ok: { label: 'Run…', run, disabled: !any } }}>
+      <span className="dialog-section">1 · Select the images to process</span>
+      <Radios<Source>
+        value={source}
+        options={[
+          { id: 'open', label: `Use Open Images (${open})`, disabled: open === 0 },
+          { id: 'files', label: 'Select Files…' },
+        ]}
+        onChange={setSource}
+      />
+      <span className="dialog-section">2 · Select location to save processed images</span>
+      <span className="muted">You choose a folder after Run; each file type goes into its own JPEG, PSD or TIFF subfolder.</span>
+      <span className="dialog-section">3 · File Type</span>
+      <TargetRow title="Save as JPEG" value={jpeg} onChange={setJpeg}>
+        <div className="processor-row indent">
+          <span className="muted">Quality:</span>
+          <Slider value={quality} min={1} max={100} format={(v) => `${v}%`} onChange={setQuality} width={130} />
+          <Check label="Convert Profile to sRGB" checked={toSrgb} onChange={setToSrgb} />
         </div>
-        <div className="dialog-actions">
-          <button className="primary" disabled={!any} onPointerUp={run}>
-            Run…
-          </button>
-          <button onPointerUp={close}>Cancel</button>
-        </div>
-      </div>
-    </div>
+      </TargetRow>
+      <TargetRow title="Save as PSD" value={psd} onChange={setPsd} />
+      <TargetRow title="Save as TIFF" value={tiff} onChange={setTiff} />
+      <span className="dialog-section">4 · Preferences</span>
+      <Field label="Copyright Info:">
+        <input
+          className="dialog-input processor-copyright"
+          aria-label="Copyright Info"
+          value={copyright}
+          onChange={(e) => setCopyright(e.target.value)}
+          onKeyDown={(e) => e.stopPropagation()}
+        />
+      </Field>
+      <Check label="Include ICC Profile" checked={icc} onChange={setIcc} />
+    </DialogFrame>
   )
 }
