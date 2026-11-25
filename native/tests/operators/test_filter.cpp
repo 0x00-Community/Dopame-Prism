@@ -1883,3 +1883,161 @@ TEST(service_flame_burns_along_the_path_and_needs_one) {
   CHECK_EQ(env.commit(id, 1, Json::array({{{"op", "filter.apply"}, {"target_id", layer}, {"args", none}}})).code(),
            std::string("INVALID_ARGUMENT"));
 }
+
+namespace {
+
+void reference_mix(const std::uint8_t *orig, const float *filtered, float k, std::uint8_t *out) {
+  if (k <= 0.0f) {
+    std::copy(orig, orig + 4, out);
+    return;
+  }
+  const float a0 = unorm8(orig[3]);
+  const float a1 = filtered[3];
+  const float a = a0 + (a1 - a0) * k;
+  if (quantize8(a) == 0) {
+    out[0] = out[1] = out[2] = out[3] = 0;
+    return;
+  }
+  for (int c = 0; c < 3; ++c) {
+    out[c] = quantize8((unorm8(orig[c]) * a0 * (1.0f - k) + filtered[c] * a1 * k) / a);
+  }
+  out[3] = quantize8(a);
+}
+
+void reference_median(Raster &raster, const FilterParams &params, const Mask *selection) {
+  ThreadPool &pool = fpool();
+  const IRect canvas = raster.canvas();
+  const int r = std::max(1, static_cast<int>(std::lround(params.radius)));
+  IRect region = intersect(expand(raster.bounds(), r), canvas);
+  if (selection) {
+    region = intersect(region, selection->bounds());
+  }
+  if (region.empty()) {
+    return;
+  }
+  const IRect src = intersect(expand(region, r), canvas);
+  const std::size_t sstride = static_cast<std::size_t>(src.w) * 4;
+  Bytes in(sstride * static_cast<std::size_t>(src.h));
+  read_pixels(raster, src, in.data(), sstride, pool);
+  Bytes sel;
+  if (selection) {
+    sel.assign(static_cast<std::size_t>(region.w) * static_cast<std::size_t>(region.h), 0);
+    read_selection(*selection, region, sel.data(), static_cast<std::size_t>(region.w), pool);
+  }
+  auto at = [&](int x, int y) {
+    const int sx = std::min(std::max(x, 0), canvas.w - 1) - src.x;
+    const int sy = std::min(std::max(y, 0), canvas.h - 1) - src.y;
+    return in.data() + static_cast<std::size_t>(sy) * sstride + static_cast<std::size_t>(sx) * 4;
+  };
+  const int n = (2 * r + 1) * (2 * r + 1);
+  const int want = (n - 1) / 2 + 1;
+  const bool dust = params.kind == FilterKind::DustScratches;
+  const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
+  Bytes out(stride * static_cast<std::size_t>(region.h));
+  for (int ry = 0; ry < region.h; ++ry) {
+    const int y = region.y + ry;
+    std::array<std::array<int, 256>, 4> hist{};
+    auto column = [&](int x, int delta) {
+      for (int j = -r; j <= r; ++j) {
+        const std::uint8_t *p = at(x, y + j);
+        for (int c = 0; c < 4; ++c) {
+          hist[static_cast<std::size_t>(c)][p[c]] += delta;
+        }
+      }
+    };
+    for (int i = -r; i <= r; ++i) {
+      column(region.x + i, 1);
+    }
+    for (int x = region.x; x < region.right(); ++x) {
+      if (x > region.x) {
+        column(x - r - 1, -1);
+        column(x + r, 1);
+      }
+      std::uint8_t med[4];
+      const std::uint8_t *self = at(x, y);
+      for (int c = 0; c < 4; ++c) {
+        int acc = 0;
+        int v = 0;
+        const auto &h = hist[static_cast<std::size_t>(c)];
+        while (v < 255 && acc + h[static_cast<std::size_t>(v)] < want) {
+          acc += h[static_cast<std::size_t>(v)];
+          ++v;
+        }
+        med[c] = dust && std::abs(v - static_cast<int>(self[c])) <= params.threshold ? self[c]
+                                                                                     : static_cast<std::uint8_t>(v);
+      }
+      const float filtered[4] = {unorm8(med[0]), unorm8(med[1]), unorm8(med[2]), unorm8(med[3])};
+      const float k = selection ? unorm8(sel[static_cast<std::size_t>(ry) * static_cast<std::size_t>(region.w) +
+                                             static_cast<std::size_t>(x - region.x)])
+                                : 1.0f;
+      reference_mix(at(x, y), filtered, k,
+                    out.data() + static_cast<std::size_t>(ry) * stride + static_cast<std::size_t>(x - region.x) * 4);
+    }
+  }
+  write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
+}
+
+Bytes median_input(int w, int h, int variant, std::mt19937 &rng) {
+  Bytes px(static_cast<std::size_t>(w) * h * 4, 0);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = &px[(static_cast<std::size_t>(y) * w + x) * 4];
+      if (variant == 3 && (x < 40 || y < 30)) {
+        continue;
+      }
+      const bool solid = y < 24 || (variant == 2 && x > w / 2);
+      for (int c = 0; c < 3; ++c) {
+        p[c] = solid ? static_cast<std::uint8_t>(60 + 50 * c)
+                     : static_cast<std::uint8_t>((x * (c + 1) + y * 3 + static_cast<int>(rng() % 40)) & 255);
+      }
+      if (variant == 0) {
+        p[3] = 255;
+      } else if (variant == 1) {
+        p[3] = (x / 17 + y / 13) % 3 == 0 ? 0 : static_cast<std::uint8_t>(rng());
+      } else {
+        p[3] = (x / 23) % 2 == 0 ? 255 : static_cast<std::uint8_t>(128 + rng() % 128);
+      }
+    }
+  }
+  return px;
+}
+
+}
+
+TEST(median_and_dust_match_the_full_histogram_scan) {
+  const int w = 150;
+  const int h = 110;
+  std::mt19937 rng(77);
+  Bytes m(static_cast<std::size_t>(w) * h, 0);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const double d = std::hypot(x - 70.0, y - 50.0);
+      m[static_cast<std::size_t>(y) * w + x] =
+          static_cast<std::uint8_t>(std::clamp(255.0 - (d - 30.0) * 8.0, 0.0, 255.0));
+    }
+  }
+  SelectionPtr sel = selection_of(w, h, m);
+  int cases = 0;
+  int mismatched = 0;
+  for (int variant = 0; variant < 4; ++variant) {
+    const Bytes px = median_input(w, h, variant, rng);
+    for (FilterKind kind : {FilterKind::Median, FilterKind::DustScratches}) {
+      for (double radius : {1.0, 2.0, 3.0, 5.0, 9.0}) {
+        for (const Mask *s : {static_cast<const Mask *>(nullptr), static_cast<const Mask *>(sel.get())}) {
+          FilterParams p;
+          p.kind = kind;
+          p.radius = radius;
+          p.threshold = variant * 7;
+          Raster fast = raster_of(w, h, px);
+          Raster slow = raster_of(w, h, px);
+          apply_filter(fast, p, fpool(), s);
+          reference_median(slow, p, s);
+          mismatched += pixels_of(fast) != pixels_of(slow);
+          ++cases;
+        }
+      }
+    }
+  }
+  CHECK_EQ(cases, 80);
+  CHECK_EQ(mismatched, 0);
+}

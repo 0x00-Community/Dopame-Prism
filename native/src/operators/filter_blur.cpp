@@ -282,39 +282,86 @@ IRect apply_median(Raster &raster, const FilterParams &params, ThreadPool &pool,
   const bool dust = params.kind == FilterKind::DustScratches;
   const std::size_t stride = static_cast<std::size_t>(region.w) * 4;
   std::vector<std::uint8_t> out(stride * static_cast<std::size_t>(region.h));
+  const int span = 2 * r + 1;
+  auto column_offset = [&](int x) {
+    return static_cast<std::size_t>(std::min(std::max(x, 0), canvas.w - 1) - src.x) * 4;
+  };
   pool.parallel_for(static_cast<std::size_t>(region.h), [&](std::size_t ry) {
     const int y = region.y + static_cast<int>(ry);
+    std::vector<const std::uint8_t *> rows(static_cast<std::size_t>(span));
+    for (int j = 0; j < span; ++j) {
+      rows[static_cast<std::size_t>(j)] = at(src.x, y - r + j);
+    }
     std::array<std::array<int, 256>, 4> hist{};
-    auto column = [&](int x, int delta) {
-      for (int j = -r; j <= r; ++j) {
-        const std::uint8_t *p = at(x, y + j);
-        for (int c = 0; c < 4; ++c) {
-          hist[static_cast<std::size_t>(c)][p[c]] += delta;
+    std::array<int, 4> med{};
+    std::array<int, 4> below{};
+    std::array<bool, 4> flat{};
+    const std::uint8_t *corner = rows[0] + column_offset(region.x - r);
+    for (std::size_t c = 0; c < 4; ++c) {
+      flat[c] = true;
+      med[c] = corner[c];
+    }
+    for (int j = 0; j < span && (flat[0] || flat[1] || flat[2] || flat[3]); ++j) {
+      for (int x = region.x - r; x < region.right() + r; ++x) {
+        const std::uint8_t *p = rows[static_cast<std::size_t>(j)] + column_offset(x);
+        for (std::size_t c = 0; c < 4; ++c) {
+          flat[c] = flat[c] && p[c] == med[c];
         }
       }
-    };
+    }
+    std::array<std::size_t, 4> active{};
+    std::size_t count = 0;
+    for (std::size_t c = 0; c < 4; ++c) {
+      if (!flat[c]) {
+        med[c] = 0;
+        active[count++] = c;
+      }
+    }
     for (int i = -r; i <= r; ++i) {
-      column(region.x + i, 1);
+      const std::size_t o = column_offset(region.x + i);
+      for (const std::uint8_t *row : rows) {
+        for (std::size_t k = 0; k < count; ++k) {
+          ++hist[active[k]][row[o + active[k]]];
+        }
+      }
     }
     for (int x = region.x; x < region.right(); ++x) {
       if (x > region.x) {
-        column(x - r - 1, -1);
-        column(x + r, 1);
-      }
-      std::uint8_t med[4];
-      const std::uint8_t *self = at(x, y);
-      for (int c = 0; c < 4; ++c) {
-        int acc = 0;
-        int v = 0;
-        const auto &h = hist[static_cast<std::size_t>(c)];
-        while (v < 255 && acc + h[static_cast<std::size_t>(v)] < want) {
-          acc += h[static_cast<std::size_t>(v)];
-          ++v;
+        const std::size_t gone = column_offset(x - r - 1);
+        const std::size_t come = column_offset(x + r);
+        if (gone != come) {
+          for (const std::uint8_t *row : rows) {
+            for (std::size_t k = 0; k < count; ++k) {
+              const std::size_t c = active[k];
+              const std::uint8_t v_out = row[gone + c];
+              const std::uint8_t v_in = row[come + c];
+              --hist[c][v_out];
+              ++hist[c][v_in];
+              below[c] += static_cast<int>(v_in < med[c]) - static_cast<int>(v_out < med[c]);
+            }
+          }
         }
-        med[c] = dust && std::abs(v - static_cast<int>(self[c])) <= params.threshold ? self[c]
-                                                                                     : static_cast<std::uint8_t>(v);
       }
-      const float filtered[4] = {unorm8(med[0]), unorm8(med[1]), unorm8(med[2]), unorm8(med[3])};
+      std::uint8_t pick[4];
+      const std::uint8_t *self = at(x, y);
+      for (std::size_t c = 0; c < 4; ++c) {
+        int &m = med[c];
+        if (!flat[c]) {
+          const auto &h = hist[c];
+          int &b = below[c];
+          while (b + h[static_cast<std::size_t>(m)] < want) {
+            b += h[static_cast<std::size_t>(m)];
+            ++m;
+          }
+          while (b >= want) {
+            --m;
+            b -= h[static_cast<std::size_t>(m)];
+          }
+        }
+        pick[c] = dust && std::abs(m - static_cast<int>(self[c])) <= params.threshold ? self[c]
+                                                                                     : static_cast<std::uint8_t>(m);
+      }
+      const float filtered[4] = {unorm8(pick[0]), unorm8(pick[1]), unorm8(pick[2]), unorm8(pick[3])};
       const float k =
           selection ? unorm8(sel[ry * static_cast<std::size_t>(region.w) + static_cast<std::size_t>(x - region.x)])
                     : 1.0f;
