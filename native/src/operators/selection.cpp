@@ -1,5 +1,6 @@
 #include "editor/selection.hpp"
 
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 
 #include "editor/blend.hpp"
@@ -24,7 +25,7 @@ namespace {
 float color_range_value(const ColorRangeSpec &spec, int r, int g, int b) {
   using Range = ColorRangeSpec::Range;
   if (spec.range != Range::Sampled) {
-    const float y = static_cast<float>(299 * r + 587 * g + 114 * b) / 1000.0f;
+    const float y = static_cast<float>(luma601_milli(r, g, b)) / 1000.0f;
     switch (spec.range) {
     case Range::Shadows:
       return std::clamp((128.0f - y) / 64.0f, 0.0f, 1.0f);

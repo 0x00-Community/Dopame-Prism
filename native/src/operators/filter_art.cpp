@@ -1,6 +1,7 @@
 #include "editor/filter.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -16,7 +17,6 @@ namespace filter_internal {
 
 namespace {
 
-constexpr float kPi = 3.14159265358979323846f;
 
 std::vector<float> plane_box(const std::vector<float> &src, int w, int h, int r, ThreadPool &pool) {
   std::vector<float> tmp(src.size());
@@ -82,7 +82,7 @@ IRect apply_color_halftone(Raster &raster, const FilterParams &params, ThreadPoo
   float cs[3];
   float sn[3];
   for (int c = 0; c < 3; ++c) {
-    const float a = static_cast<float>(params.screen[static_cast<std::size_t>(c)]) * kPi / 180.0f;
+    const float a = static_cast<float>(params.screen[static_cast<std::size_t>(c)]) * kPiF / 180.0f;
     cs[c] = std::cos(a);
     sn[c] = std::sin(a);
   }
@@ -108,7 +108,7 @@ IRect apply_color_halftone(Raster &raster, const FilterParams &params, ThreadPoo
               const float value =
                   means[c][static_cast<std::size_t>(iy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(ix)];
               const float v4 = value * value * value * value;
-              const float radius = cell * (std::sqrt(value / kPi) + v4 * 0.1429f);
+              const float radius = cell * (std::sqrt(value / kPiF) + v4 * 0.1429f);
               const float d = std::hypot(u - cu, v - cv);
               best = std::max(best, std::clamp(radius - d + 0.5f, 0.0f, 1.0f));
             }
@@ -250,7 +250,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
   if (params.kind == FilterKind::Photocopy) {
     std::vector<float> lum(n);
     for (std::size_t i = 0; i < n; ++i) {
-      lum[i] = (0.299f * px[i * 4] + 0.587f * px[i * 4 + 1] + 0.114f * px[i * 4 + 2]) / 255.0f;
+      lum[i] = (luma601(px[i * 4], px[i * 4 + 1], px[i * 4 + 2])) / 255.0f;
     }
     const int r = std::max(1, static_cast<int>(params.art[0]));
     const std::vector<float> mean = plane_box(plane_box(lum, w, h, r, pool), w, h, r, pool);
@@ -369,8 +369,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
         } else if (params.kind == FilterKind::Stamp || params.kind == FilterKind::TornEdges ||
                    params.kind == FilterKind::Reticulation || params.kind == FilterKind::NotePaper) {
           const auto luma = [&](int ax, int ay) {
-            return 0.299f * at(px.data(), ax, ay, 0) + 0.587f * at(px.data(), ax, ay, 1) +
-                   0.114f * at(px.data(), ax, ay, 2);
+            return luma601(at(px.data(), ax, ay, 0), at(px.data(), ax, ay, 1), at(px.data(), ax, ay, 2));
           };
           const float lum = luma(x, y);
           float paper = 0.0f;
@@ -401,7 +400,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           }
         } else if (params.kind == FilterKind::FilmGrain) {
           const float lum =
-              0.299f * at(px.data(), x, y, 0) + 0.587f * at(px.data(), x, y, 1) + 0.114f * at(px.data(), x, y, 2);
+              luma601(at(px.data(), x, y, 0), at(px.data(), x, y, 1), at(px.data(), x, y, 2));
           const float grain = (unit_hash(61u, x, y, 0, 0u) - 0.5f) * static_cast<float>(params.art[0]) / 20.0f * 0.5f *
                               (1.0f - lum * lum);
           const float edge0 = 1.0f - static_cast<float>(params.art[1]) / 20.0f * 0.5f;
@@ -459,7 +458,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
             up[c] *= inv;
           }
           if (params.kind == FilterKind::DarkStrokes) {
-            const float tone = 0.299f * down[0] + 0.587f * down[1] + 0.114f * down[2];
+            const float tone = luma601(down[0], down[1], down[2]);
             const bool dark = tone < static_cast<float>(params.art[0]) / 10.0f;
             for (int c = 0; c < 3; ++c) {
               const float v = dark ? down[c] : up[c];
@@ -541,7 +540,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           if (tiles) {
             const int grout = std::min(static_cast<int>(params.art[1]), size - 1);
             const float lum =
-                0.299f * at(px.data(), x, y, 0) + 0.587f * at(px.data(), x, y, 1) + 0.114f * at(px.data(), x, y, 2);
+                luma601(at(px.data(), x, y, 0), at(px.data(), x, y, 1), at(px.data(), x, y, 2));
             const bool in_grout = lx < grout || ly < grout;
             const float vary = (unit_hash(109u, tx, ty, 0, 0u) - 0.5f) * 0.12f;
             for (int c = 0; c < 3; ++c) {
@@ -560,8 +559,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
         } else if (params.kind == FilterKind::Charcoal || params.kind == FilterKind::ChalkCharcoal ||
                    params.kind == FilterKind::BasRelief || params.kind == FilterKind::Chrome) {
           const auto luma = [&](int ax, int ay) {
-            return 0.299f * at(px.data(), ax, ay, 0) + 0.587f * at(px.data(), ax, ay, 1) +
-                   0.114f * at(px.data(), ax, ay, 2);
+            return luma601(at(px.data(), ax, ay, 0), at(px.data(), ax, ay, 1), at(px.data(), ax, ay, 2));
           };
           const float lum = luma(x, y);
           const auto streaks = [&](std::uint32_t seed, int dir, int length) {
@@ -651,7 +649,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
         } else if (params.kind == FilterKind::NeonGlow) {
           const float e = std::min(1.0f, (edge[i * 3] + edge[i * 3 + 1] + edge[i * 3 + 2]) / 3.0f * scale);
           const float lum =
-              0.299f * at(px.data(), x, y, 0) + 0.587f * at(px.data(), x, y, 1) + 0.114f * at(px.data(), x, y, 2);
+              luma601(at(px.data(), x, y, 0), at(px.data(), x, y, 1), at(px.data(), x, y, 2));
           const float glow = std::clamp(e * static_cast<float>(params.art[1]) / 15.0f, 0.0f, 1.0f);
           for (int c = 0; c < 3; ++c) {
             const float tint = static_cast<float>(params.foreground[static_cast<std::size_t>(c)]) / 255.0f;
@@ -660,8 +658,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
         } else if (params.kind == FilterKind::GraphicPen || params.kind == FilterKind::HalftonePattern ||
                    params.kind == FilterKind::Plaster) {
           const auto luma = [&](int ax, int ay) {
-            return 0.299f * at(px.data(), ax, ay, 0) + 0.587f * at(px.data(), ax, ay, 1) +
-                   0.114f * at(px.data(), ax, ay, 2);
+            return luma601(at(px.data(), ax, ay, 0), at(px.data(), ax, ay, 1), at(px.data(), ax, ay, 2));
           };
           const float lum = luma(x, y);
           float paper = 0.0f;
@@ -724,7 +721,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
         } else if (params.kind == FilterKind::ConteCrayon || params.kind == FilterKind::AngledStrokes ||
                    params.kind == FilterKind::SprayedStrokes || params.kind == FilterKind::SumiE) {
           const float lum =
-              0.299f * at(px.data(), x, y, 0) + 0.587f * at(px.data(), x, y, 1) + 0.114f * at(px.data(), x, y, 2);
+              luma601(at(px.data(), x, y, 0), at(px.data(), x, y, 1), at(px.data(), x, y, 2));
           if (params.kind == FilterKind::ConteCrayon) {
             const float canvas_tex =
                 ((x % 6 == 0) || (y % 6 == 0) ? -0.06f : 0.0f) + (unit_hash(157u, x, y, 0, 0u) - 0.5f) * 0.06f;
@@ -778,7 +775,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
                    params.kind == FilterKind::RoughPastels || params.kind == FilterKind::SmudgeStick ||
                    params.kind == FilterKind::Underpainting || params.kind == FilterKind::Texturizer) {
           const float lum =
-              0.299f * at(px.data(), x, y, 0) + 0.587f * at(px.data(), x, y, 1) + 0.114f * at(px.data(), x, y, 2);
+              luma601(at(px.data(), x, y, 0), at(px.data(), x, y, 1), at(px.data(), x, y, 2));
           const int texture =
               params.kind == FilterKind::Texturizer ? std::clamp(static_cast<int>(params.art[2]), 0, 3) : 2;
           const auto weave = [&](float scale, int ax, int ay) {
@@ -866,7 +863,7 @@ IRect apply_gallery(Raster &raster, const FilterParams &params, ThreadPool &pool
           }
         } else if (params.kind == FilterKind::DiffuseGlow) {
           const float lum =
-              0.299f * at(px.data(), x, y, 0) + 0.587f * at(px.data(), x, y, 1) + 0.114f * at(px.data(), x, y, 2);
+              luma601(at(px.data(), x, y, 0), at(px.data(), x, y, 1), at(px.data(), x, y, 2));
           const float clear = static_cast<float>(params.art[2]) / 20.0f;
           const float t = std::clamp((lum - clear * 0.9f) / std::max(0.05f, 1.0f - clear * 0.9f), 0.0f, 1.0f);
           const float glow =
@@ -985,7 +982,7 @@ IRect apply_oil_paint(Raster &raster, const FilterParams &params, ThreadPool &po
     const float r = unorm8(px[i * 4]);
     const float g = unorm8(px[i * 4 + 1]);
     const float b = unorm8(px[i * 4 + 2]);
-    const float l = 0.299f * r + 0.587f * g + 0.114f * b;
+    const float l = luma601(r, g, b);
     planes[0][i] = r;
     planes[1][i] = g;
     planes[2][i] = b;
@@ -1023,7 +1020,7 @@ IRect apply_oil_paint(Raster &raster, const FilterParams &params, ThreadPool &po
     }
   });
   const std::vector<float> relief = plane_box(lum, w, h, 1, pool);
-  const float a = static_cast<float>(params.angle) * kPi / 180.0f;
+  const float a = static_cast<float>(params.angle) * kPiF / 180.0f;
   const float lx = std::cos(a);
   const float ly = -std::sin(a);
   const float shine = static_cast<float>(params.oil[3]) * 1.5f;

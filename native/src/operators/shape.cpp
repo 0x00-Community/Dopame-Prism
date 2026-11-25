@@ -1,5 +1,6 @@
 #include "editor/shape.hpp"
 
+#include "editor/color_math.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -11,7 +12,6 @@ namespace editor {
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
 
 void rounded(std::vector<double> &pts, double x, double y, double w, double h, double r) {
   if (r < 0.5) {

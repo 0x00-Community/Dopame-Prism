@@ -1,6 +1,7 @@
 #include "editor/match_color.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -23,7 +24,7 @@ void to_ycc(const std::uint8_t *p, double *o) {
   const double r = p[0];
   const double g = p[1];
   const double b = p[2];
-  o[0] = 0.299 * r + 0.587 * g + 0.114 * b;
+  o[0] = luma601_double(r, g, b);
   o[1] = -0.168736 * r - 0.331264 * g + 0.5 * b;
   o[2] = 0.5 * r - 0.418688 * g - 0.081312 * b;
 }

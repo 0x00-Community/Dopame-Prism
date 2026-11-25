@@ -1,6 +1,7 @@
 #include "editor/adjust.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -367,7 +368,7 @@ float channel_target(AdjustKind kind, const Consts &k, std::uint8_t v) {
     break;
   }
   case AdjustKind::GradientMap: {
-    const float y = static_cast<float>(299 * q[0] + 587 * q[1] + 114 * q[2]) / 255000.0f;
+    const float y = static_cast<float>(luma601_milli(q[0], q[1], q[2])) / 255000.0f;
     if (k.gradient_table) {
       const int i = static_cast<int>(y * static_cast<float>(kGradientLut - 1) + 0.5f);
       const float *e = k.gradient_table->data() + static_cast<std::size_t>(i) * 4;
@@ -412,7 +413,7 @@ void target_of(const AdjustParams &p, const Consts &k, const std::uint8_t *rgb, 
     break;
   }
   case AdjustKind::Threshold: {
-    int y = 299 * rgb[0] + 587 * rgb[1] + 114 * rgb[2];
+    int y = luma601_milli(rgb[0], rgb[1], rgb[2]);
     float v = y >= k.threshold ? 1.0f : 0.0f;
     out[0] = v;
     out[1] = v;
@@ -465,7 +466,7 @@ void target_of_deep(const AdjustParams &p, const Consts &k, const float *c, floa
     }
     break;
   case AdjustKind::Threshold: {
-    const float y = (0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2]) * 255000.0f;
+    const float y = (luma601(c[0], c[1], c[2])) * 255000.0f;
     const float t = y >= static_cast<float>(k.threshold) ? 1.0f : 0.0f;
     out[0] = out[1] = out[2] = t;
     break;
@@ -556,7 +557,7 @@ void threshold_row(const Job &job, std::uint8_t *px, const std::uint8_t *km, int
     if (px[3] == 0 || k == 0) {
       continue;
     }
-    int y = 299 * px[0] + 587 * px[1] + 114 * px[2];
+    int y = luma601_milli(px[0], px[1], px[2]);
     const std::uint8_t *row = lut + (y >= threshold ? kLutPlane : 0) + k * kLutRow;
     px[0] = row[px[0]];
     px[1] = row[px[1]];

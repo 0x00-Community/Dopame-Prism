@@ -2,6 +2,7 @@
 
 #include "editor/args.hpp"
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/composite.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/raster_ops.hpp"
@@ -121,7 +122,7 @@ Plane source_plane(OpContext &c, const Json &spec, const std::string &key) {
         out.value[i] = p[3];
         continue;
       }
-      out.value[i] = pick < 3 ? p[pick] : static_cast<std::uint8_t>((299 * p[0] + 587 * p[1] + 114 * p[2] + 500) / 1000);
+      out.value[i] = pick < 3 ? p[pick] : static_cast<std::uint8_t>((luma601_milli(p[0], p[1], p[2]) + 500) / 1000);
       out.alpha[i] = p[3];
     }
   }

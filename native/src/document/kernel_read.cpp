@@ -1,5 +1,6 @@
 #include "editor/kernel.hpp"
 
+#include "editor/color_math.hpp"
 #include "editor/color_profile.hpp"
 #include "editor/find_photos.hpp"
 
@@ -265,7 +266,7 @@ Reply Kernel::composite_histogram(const Json &payload) {
         ++bin[px[i]];
         ++bin[256 + px[i + 1]];
         ++bin[512 + px[i + 2]];
-        const int l = (299 * px[i] + 587 * px[i + 1] + 114 * px[i + 2] + 500) / 1000;
+        const int l = (luma601_milli(px[i], px[i + 1], px[i + 2]) + 500) / 1000;
         ++bin[768 + static_cast<std::size_t>(l)];
       }
     });

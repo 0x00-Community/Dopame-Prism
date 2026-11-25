@@ -1,6 +1,7 @@
 #include "editor/filter.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -220,7 +221,7 @@ IRect apply_small_kernel(Raster &raster, const FilterParams &params, ThreadPool 
         if (despeckle) {
           auto luma = [&](int i, int j) {
             const std::uint8_t *p = window.at(x + i, y + j);
-            return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
+            return luma601(p[0], p[1], p[2]);
           };
           const float gx =
               (luma(1, -1) + 2.0f * luma(1, 0) + luma(1, 1)) - (luma(-1, -1) + 2.0f * luma(-1, 0) + luma(-1, 1));
@@ -359,7 +360,7 @@ IRect apply_surface_blur(Raster &raster, const FilterParams &params, ThreadPool 
   for (int d = 0; d <= span; ++d) {
     weight[static_cast<std::size_t>(d)] = smart ? 1.0 : 1.0 - d / reach;
   }
-  auto luma = [](const std::uint8_t *p) { return 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]; };
+  auto luma = [](const std::uint8_t *p) { return luma601_double(p[0], p[1], p[2]); };
   auto edge_at = [&](int x, int y) {
     const double l = luma(at(x, y));
     return std::abs(l - luma(at(x - 1, y))) > limit || std::abs(l - luma(at(x + 1, y))) > limit ||

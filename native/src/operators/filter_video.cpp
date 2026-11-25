@@ -1,6 +1,7 @@
 #include "editor/filter.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -93,7 +94,7 @@ IRect ntsc_colors(Raster &raster, ThreadPool &pool, const Mask *selection) {
                             const float r = unorm8(orig[0]);
                             const float g = unorm8(orig[1]);
                             const float b = unorm8(orig[2]);
-                            const float y = 0.299f * r + 0.587f * g + 0.114f * b;
+                            const float y = luma601(r, g, b);
                             const float i = 0.595716f * r - 0.274453f * g - 0.321263f * b;
                             const float q = 0.211456f * r - 0.522591f * g + 0.311135f * b;
                             const float chroma = std::sqrt(i * i + q * q);

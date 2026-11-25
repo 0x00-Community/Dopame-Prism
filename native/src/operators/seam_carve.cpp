@@ -1,5 +1,7 @@
 #include "editor/seam_carve.hpp"
 
+#include "editor/color_math.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -28,7 +30,7 @@ std::vector<float> luminance(const RgbaImage &a) {
   std::vector<float> l(static_cast<std::size_t>(a.w) * a.h);
   for (std::size_t i = 0; i < l.size(); ++i) {
     const std::uint8_t *p = a.px.data() + i * 4;
-    l[i] = (0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]) * (p[3] / 255.0f) + p[3] * 0.25f;
+    l[i] = (luma601(p[0], p[1], p[2])) * (p[3] / 255.0f) + p[3] * 0.25f;
   }
   return l;
 }

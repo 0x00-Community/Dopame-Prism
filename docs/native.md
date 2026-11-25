@@ -14,7 +14,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 
 | 目录 | 库 | 可依赖 | 内容 |
 |---|---|---|---|
-| `src/base/`、`src/scheduler/`、`src/host/` | `editor_base` | 系统库（Threads） | 错误码、瓦片与 `Raster`、内存、SHA-256、`MappedFile`、线程池、DPF1 帧；仅头文件的 `blob`、`unique_fd`、`temp_file`、`zlib_stream`、`endian`、`geometry`、`name_table`、`tile_grid`、`off_canvas`（`OffCanvas` 与 `kMaxOffCanvas`）、`json_types`（唯一的 `Json` 别名） |
+| `src/base/`、`src/scheduler/`、`src/host/` | `editor_base` | 系统库（Threads） | 错误码、瓦片与 `Raster`、内存、SHA-256、`MappedFile`、线程池、DPF1 帧；仅头文件的 `blob`、`unique_fd`、`temp_file`、`zlib_stream`、`endian`、`geometry`、`name_table`、`tile_grid`、`off_canvas`（`OffCanvas` 与 `kMaxOffCanvas`）、`json_types`（唯一的 `Json` 别名）、`color_math`（`kPi` / `kPiF`、Rec.601 亮度 `luma601` 三种精度，表达式顺序与原写法一致）、`hex` |
 | `src/operators/` | `editor_ops` | `editor_base` | CPU 算子（golden 参考实现）：合成、笔刷、滤镜、调整、选区、蒙版、变换、样式效果…… |
 | `src/assets/` | `editor_io` | `editor_base`、zlib | PNG / JPEG / PSD 编解码、资产库、journal 文件 |
 | `src/document/`、`src/document/ops/` | `editor_document` | `editor_ops`、`editor_io` | 文档模型、JSON 参数解析（`*_args`）、op 表与各 op、事务、`Kernel`（方法语义、journal 记录、恢复、导出、读像素） |

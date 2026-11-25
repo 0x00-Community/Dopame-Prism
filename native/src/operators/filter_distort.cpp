@@ -1,6 +1,7 @@
 #include "editor/filter.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -287,7 +288,6 @@ IRect apply_distort(Raster &raster, const FilterParams &params, ThreadPool &pool
 }
 
 void distort_source(const FilterParams &params, float px, float py, float &sx, float &sy) {
-  constexpr float kPi = 3.14159265358979323846f;
   const IRect &b = params.box;
   const float hw = static_cast<float>(b.w) * 0.5f;
   const float hh = static_cast<float>(b.h) * 0.5f;
@@ -301,7 +301,7 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
   switch (params.kind) {
   case FilterKind::Twirl: {
     if (d < 1.0f) {
-      const float t = static_cast<float>(params.angle) * kPi / 180.0f * (1.0f - d) * (1.0f - d);
+      const float t = static_cast<float>(params.angle) * kPiF / 180.0f * (1.0f - d) * (1.0f - d);
       const float su = u * std::cos(t) - v * std::sin(t);
       const float sv = u * std::sin(t) + v * std::cos(t);
       sx = cx + su * hw;
@@ -311,7 +311,7 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
   }
   case FilterKind::Pinch: {
     if (d < 1.0f && d > 0.0f) {
-      const float f = std::pow(std::sin(kPi * 0.5f * d), -static_cast<float>(params.amount));
+      const float f = std::pow(std::sin(kPiF * 0.5f * d), -static_cast<float>(params.amount));
       sx = cx + u * f * hw;
       sy = cy + v * f * hh;
     }
@@ -329,14 +329,14 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
   }
   case FilterKind::Polar: {
     if (params.distance == 0) {
-      float t = std::atan2(u, -v) / (2.0f * kPi);
+      float t = std::atan2(u, -v) / (2.0f * kPiF);
       t = t < 0.0f ? t + 1.0f : t;
       sx = static_cast<float>(b.x) + t * static_cast<float>(b.w);
       sy = static_cast<float>(b.y) + d * static_cast<float>(b.h);
     } else {
       const float t = (px - static_cast<float>(b.x)) / static_cast<float>(b.w);
       const float r = (py - static_cast<float>(b.y)) / static_cast<float>(b.h);
-      const float a = t * 2.0f * kPi;
+      const float a = t * 2.0f * kPiF;
       sx = cx + r * std::sin(a) * hw;
       sy = cy - r * std::cos(a) * hh;
     }
@@ -345,8 +345,8 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
   case FilterKind::Ripple: {
     const float lambda = static_cast<float>(std::max(1, params.distance));
     const float amp = static_cast<float>(params.amount) * lambda * 0.25f;
-    sx = px + amp * std::sin(2.0f * kPi * py / lambda);
-    sy = py + amp * std::sin(2.0f * kPi * px / lambda);
+    sx = px + amp * std::sin(2.0f * kPiF * py / lambda);
+    sy = py + amp * std::sin(2.0f * kPiF * px / lambda);
     break;
   }
   case FilterKind::Wave: {
@@ -358,7 +358,7 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
         const float f = t + 0.25f - std::floor(t + 0.25f);
         return 1.0f - 4.0f * std::fabs(f - 0.5f);
       }
-      const float s = std::sin(2.0f * kPi * t);
+      const float s = std::sin(2.0f * kPiF * t);
       return type == 2 ? (s >= 0.0f ? 1.0f : -1.0f) : s;
     };
     sx = px + amp * wave(py / lambda);
@@ -368,7 +368,7 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
   case FilterKind::ZigZag: {
     if (d < 1.0f && d > 0.0f) {
       const float a = static_cast<float>(params.amount);
-      const float w = std::sin(2.0f * kPi * static_cast<float>(params.distance) * d) * (1.0f - d);
+      const float w = std::sin(2.0f * kPiF * static_cast<float>(params.distance) * d) * (1.0f - d);
       const int style = static_cast<int>(params.angle);
       float su = u;
       float sv = v;
@@ -378,7 +378,7 @@ void distort_source(const FilterParams &params, float px, float py, float &sx, f
         sv *= f;
       }
       if (style != 1) {
-        const float t = a * kPi * 0.25f * w;
+        const float t = a * kPiF * 0.25f * w;
         const float ru = su * std::cos(t) - sv * std::sin(t);
         const float rv = su * std::sin(t) + sv * std::cos(t);
         su = ru;

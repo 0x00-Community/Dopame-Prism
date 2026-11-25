@@ -1,6 +1,7 @@
 #include "editor/filter.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -88,7 +89,7 @@ IRect apply_lens_blur(Raster &raster, const FilterParams &params, ThreadPool &po
       const std::uint8_t *p = px.data() + (y * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
       const float a = p[3] / 255.0f;
       float rgb[3] = {p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f};
-      const float lum = 0.299f * rgb[0] + 0.587f * rgb[1] + 0.114f * rgb[2];
+      const float lum = luma601(rgb[0], rgb[1], rgb[2]);
       const float gain = boost > 0.0f && lum >= threshold ? 1.0f + boost : 1.0f;
       for (int c = 0; c < 3; ++c) {
         acc[c] += rgb[c] * a * gain;

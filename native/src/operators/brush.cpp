@@ -1,6 +1,7 @@
 #include "editor/brush.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
@@ -144,7 +145,7 @@ void blend_tone_row(std::uint8_t *px, const float *p, const std::uint8_t *k, int
       continue;
     }
     float c[3] = {unorm8(px[0]), unorm8(px[1]), unorm8(px[2])};
-    const float l = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+    const float l = luma601(c[0], c[1], c[2]);
     if (tool == ToneTool::Dodge || tool == ToneTool::Burn) {
       float w = 4.0f * l * (1.0f - l);
       if (range == ToneRange::Shadows) {

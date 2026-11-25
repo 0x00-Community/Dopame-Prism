@@ -1,5 +1,6 @@
 #include "editor/focus_area.hpp"
 
+#include "editor/color_math.hpp"
 #include "editor/thread_pool.hpp"
 
 #include <algorithm>
@@ -96,7 +97,7 @@ std::vector<std::uint8_t> focus_area_mask(const std::uint8_t *rgba, int width, i
   std::vector<float> lum(n);
   for (std::size_t i = 0; i < n; ++i) {
     const std::uint8_t *p = rgba + i * 4;
-    lum[i] = (0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]) * p[3] / (255.0f * 255.0f);
+    lum[i] = (luma601(p[0], p[1], p[2])) * p[3] / (255.0f * 255.0f);
   }
   const int denoise = static_cast<int>(std::lround(spec.noise / 100.0 * 3.0));
   if (denoise > 0) {

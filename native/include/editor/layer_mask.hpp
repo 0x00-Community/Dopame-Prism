@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/color_math.hpp"
 #include "editor/geometry.hpp"
 #include "editor/off_canvas.hpp"
 #include "editor/selection.hpp"
@@ -50,7 +51,7 @@ void refresh_mask_display(LayerMask &mask, int width, int height, ThreadPool &po
 enum class MaskSource : std::uint8_t { RevealAll, HideAll, Selection, SelectionInverse };
 
 inline float mask_grey(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
-  int y = 299 * r + 587 * g + 114 * b;
+  int y = luma601_milli(r, g, b);
   return static_cast<float>(y) / 255000.0f;
 }
 

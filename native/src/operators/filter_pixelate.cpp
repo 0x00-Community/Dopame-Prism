@@ -1,6 +1,7 @@
 #include "editor/filter.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -98,7 +99,7 @@ IRect apply_pixelate(Raster &raster, const FilterParams &params, ThreadPool &poo
                                 for (int dy = 0; dy < 3; ++dy) {
                                   for (int dx = 0; dx < 3; ++dx) {
                                     const std::uint8_t *p = window.at(x + qx + dx, y + qy + dy);
-                                    const float l = 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
+                                    const float l = luma601(p[0], p[1], p[2]);
                                     lum += l;
                                     lum2 += l * l;
                                     for (int c = 0; c < 4; ++c) {

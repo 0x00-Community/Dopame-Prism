@@ -1,5 +1,7 @@
 #include "editor/find_photos.hpp"
 
+#include "editor/color_math.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -71,7 +73,7 @@ FoundPhoto min_rect(const std::vector<Pt> &h) {
       best.cy = cu * uy + cv * ux;
       best.width = u1 - u0;
       best.height = v1 - v0;
-      best.angle = std::atan2(uy, ux) * 180.0 / M_PI;
+      best.angle = std::atan2(uy, ux) * 180.0 / kPi;
     }
   }
   while (best.angle > 45) {

@@ -1,5 +1,6 @@
 #include "editor/exposure_fusion.hpp"
 
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -124,7 +125,7 @@ Raster fuse_exposures(const std::vector<const Raster *> &layers, ThreadPool &poo
         for (int k = 0; k < 3; ++k) {
           o[k] = px[i * 4 + static_cast<std::size_t>(k)] / 255.0f;
         }
-        gray.v[i] = 0.299f * o[0] + 0.587f * o[1] + 0.114f * o[2];
+        gray.v[i] = luma601(o[0], o[1], o[2]);
       }
     });
     pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {

@@ -1,5 +1,6 @@
 #include "editor/content_aware.hpp"
 
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -52,7 +53,7 @@ float luma(const Level &l, int x, int y) {
   x = std::clamp(x, 0, l.w - 1);
   y = std::clamp(y, 0, l.h - 1);
   const float *p = &l.img[l.at(x, y) * 4];
-  return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
+  return luma601(p[0], p[1], p[2]);
 }
 
 void feature_at(Level &l, int x, int y) {
@@ -501,7 +502,7 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
   }
   const int r = std::max(1, params.patch / 2);
   const int margin = params.context > 0 ? params.context : std::max({64, sel.w, sel.h});
-  const IRect area = intersect(IRect{sel.x - margin, sel.y - margin, sel.w + 2 * margin, sel.h + 2 * margin}, canvas);
+  const IRect area = intersect(expand(sel, margin), canvas);
   const std::size_t n = static_cast<std::size_t>(area.w) * static_cast<std::size_t>(area.h);
   std::vector<std::uint8_t> rgba(n * 4);
   read_pixels(raster, area, rgba.data(), static_cast<std::size_t>(area.w) * 4, pool);

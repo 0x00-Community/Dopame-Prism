@@ -1,3 +1,4 @@
+#include "editor/color_math.hpp"
 #include "filter_internal.hpp"
 
 #include <algorithm>
@@ -11,7 +12,6 @@ using namespace filter_internal;
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
 
 struct Rng {
   std::uint32_t s = 0;

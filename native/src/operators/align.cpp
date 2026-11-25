@@ -1,5 +1,6 @@
 #include "editor/align.hpp"
 
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -15,7 +16,6 @@ namespace editor {
 namespace {
 
 using Cx = std::complex<float>;
-constexpr float kPi = 3.14159265358979f;
 
 int pow2_at_least(int n) {
   int p = 1;
@@ -41,7 +41,7 @@ void fft(Cx *a, int n, int stride, bool inverse) {
     }
   }
   for (int len = 2; len <= n; len <<= 1) {
-    const float ang = 2.0f * kPi / static_cast<float>(len) * (inverse ? 1.0f : -1.0f);
+    const float ang = 2.0f * kPiF / static_cast<float>(len) * (inverse ? 1.0f : -1.0f);
     const Cx wl(std::cos(ang), std::sin(ang));
     for (int i = 0; i < n; i += len) {
       Cx w(1.0f, 0.0f);
@@ -68,7 +68,7 @@ float tukey(int i, int n) {
   const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(n);
   constexpr float kTaper = 0.125f;
   const float e = std::min(t, 1.0f - t);
-  return e >= kTaper ? 1.0f : 0.5f - 0.5f * std::cos(kPi * e / kTaper);
+  return e >= kTaper ? 1.0f : 0.5f - 0.5f * std::cos(kPiF * e / kTaper);
 }
 
 std::vector<float> luma_small(const Raster &r, int scale, int sw, int sh, ThreadPool &pool) {
@@ -86,7 +86,7 @@ std::vector<float> luma_small(const Raster &r, int scale, int sw, int sh, Thread
       for (int y = y0; y < std::min(h, y0 + scale); ++y) {
         for (int x = x0; x < std::min(w, x0 + scale); ++x) {
           const std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
-          sum += (0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]) * (p[3] / 255.0f);
+          sum += (luma601(p[0], p[1], p[2])) * (p[3] / 255.0f);
           ++n;
         }
       }

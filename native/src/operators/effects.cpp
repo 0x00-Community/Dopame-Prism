@@ -1,5 +1,6 @@
 #include "editor/layer_style.hpp"
 
+#include "editor/color_math.hpp"
 #include "editor/fill_layer.hpp"
 #include "editor/layer_mask.hpp"
 #include "editor/raster_ops.hpp"
@@ -13,7 +14,6 @@ namespace editor {
 namespace {
 
 constexpr float kFar = 1e20f;
-constexpr double kPi = 3.14159265358979323846;
 
 void edt_1d(const float *f, float *d, int n, int *v, double *z) {
   constexpr double inf = 1e300;

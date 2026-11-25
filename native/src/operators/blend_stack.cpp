@@ -1,5 +1,6 @@
 #include "editor/blend_stack.hpp"
 
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/thread_pool.hpp"
 
@@ -48,7 +49,7 @@ std::vector<float> sharpness(const Raster &r, int radius, ThreadPool &pool) {
   std::vector<float> luma(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
   for (std::size_t i = 0; i < luma.size(); ++i) {
     const std::uint8_t *p = px.data() + i * 4;
-    luma[i] = (0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]) * (p[3] / 255.0f);
+    luma[i] = (luma601(p[0], p[1], p[2])) * (p[3] / 255.0f);
   }
   std::vector<float> e(luma.size());
   pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t row) {

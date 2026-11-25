@@ -61,13 +61,6 @@ IRect apply_tree(Raster &raster, const FilterParams &params, ThreadPool &pool, c
 IRect apply_frame(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_flame(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 
-inline IRect expand(const IRect &r, int by) {
-  if (r.empty()) {
-    return {};
-  }
-  return {r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by};
-}
-
 inline std::uint8_t to8(float v) { return quantize8(v); }
 
 inline void mix_straight(const std::uint8_t *orig, const float *filtered, float k, std::uint8_t *out) {

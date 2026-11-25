@@ -70,4 +70,11 @@ inline IRect level_canvas(int width, int height, int level) {
   return {0, 0, (width + n - 1) / n, (height + n - 1) / n};
 }
 
+inline IRect expand(const IRect &r, int by) {
+  if (r.empty()) {
+    return {};
+  }
+  return {r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by};
+}
+
 }

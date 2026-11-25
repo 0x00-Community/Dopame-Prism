@@ -1,5 +1,6 @@
 #include "editor/filter.hpp"
 
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -228,7 +229,7 @@ IRect extrude(Raster &raster, const FilterParams &p, ThreadPool &pool, const Mas
         b.color[c] = sum[3] > 0 ? static_cast<float>(sum[c] / sum[3] / 255.0) : 0.0f;
       }
       b.color[3] = static_cast<float>(sum[3] / n / 255.0);
-      const float lum = 0.299f * b.color[0] + 0.587f * b.color[1] + 0.114f * b.color[2];
+      const float lum = luma601(b.color[0], b.color[1], b.color[2]);
       const float level = e.level ? lum : unit_hash(p.seed, bx, by, 0, 0x45787472u);
       b.depth = static_cast<float>(e.depth) * level;
       const double mx = rect.x + rect.w / 2.0 - cx;

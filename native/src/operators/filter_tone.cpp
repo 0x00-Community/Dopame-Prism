@@ -1,6 +1,7 @@
 #include "editor/filter.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -24,7 +25,7 @@ std::vector<std::uint8_t> blurred_luma(const Raster &raster, double radius, Thre
   read_pixels(raster, canvas, px.data(), stride, pool);
   for (std::size_t i = 0; i < px.size(); i += 4) {
     const std::uint8_t l =
-        static_cast<std::uint8_t>(std::lround(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]));
+        static_cast<std::uint8_t>(std::lround(luma601_double(px[i], px[i + 1], px[i + 2])));
     px[i] = px[i + 1] = px[i + 2] = l;
     px[i + 3] = 255;
   }
@@ -130,7 +131,7 @@ IRect apply_reduce_noise(Raster &raster, const FilterParams &params, ThreadPool 
     const float r = px[i];
     const float g = px[i + 1];
     const float b = px[i + 2];
-    const float yv = 0.299f * r + 0.587f * g + 0.114f * b;
+    const float yv = luma601(r, g, b);
     const auto q = [](float v) { return static_cast<std::uint8_t>(std::clamp(std::lround(v), 0L, 255L)); };
     luma[i] = luma[i + 1] = luma[i + 2] = q(yv);
     luma[i + 3] = 255;
@@ -230,7 +231,7 @@ IRect apply_camera_raw(Raster &raster, const FilterParams &params, ThreadPool &p
                               v = std::clamp(v, 0.0f, 1.0f);
                               v = std::clamp(0.5f + (v - 0.5f) * (1.0f + contrast), 0.0f, 1.0f);
                             }
-                            const float l = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+                            const float l = luma601(c[0], c[1], c[2]);
                             const float ws = (1.0f - l) * (1.0f - l);
                             const float wh = l * l;
                             const float ww = wh * wh;
@@ -248,7 +249,7 @@ IRect apply_camera_raw(Raster &raster, const FilterParams &params, ThreadPool &p
                               v += m;
                               v = std::clamp(v, 0.0f, 1.0f);
                             }
-                            const float g = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+                            const float g = luma601(c[0], c[1], c[2]);
                             const float mx = std::max(c[0], std::max(c[1], c[2]));
                             const float mn = std::min(c[0], std::min(c[1], c[2]));
                             const float sat = mx > 0.0f ? (mx - mn) / mx : 0.0f;

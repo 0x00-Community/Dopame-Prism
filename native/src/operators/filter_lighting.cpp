@@ -1,6 +1,7 @@
 #include "editor/filter.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -17,7 +18,6 @@ using namespace filter_internal;
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
 
 double smooth(double t) {
   t = std::clamp(t, 0.0, 1.0);

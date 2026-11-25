@@ -1,6 +1,7 @@
 #include "editor/filter.hpp"
 
 #include "editor/blend.hpp"
+#include "editor/color_math.hpp"
 #include "editor/raster_ops.hpp"
 #include "editor/selection.hpp"
 #include "editor/thread_pool.hpp"
@@ -26,7 +27,7 @@ IRect apply_local(Raster &raster, const FilterParams &params, ThreadPool &pool, 
   if (region.empty()) {
     return {};
   }
-  auto luma = [](const std::uint8_t *p) { return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]; };
+  auto luma = [](const std::uint8_t *p) { return luma601(p[0], p[1], p[2]); };
   const float amount = static_cast<float>(params.amount);
   return run_window_filter(raster, region, reach, pool, selection,
                            [&](int x, int y, const std::uint8_t *orig, const PixelWindow &window, float *filtered) {
