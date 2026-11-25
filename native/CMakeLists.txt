@@ -68,6 +68,7 @@ add_library(editor_ops STATIC
   src/operators/bitmap_mode.cpp
   src/operators/render_tree.cpp
   src/operators/find_photos.cpp
+  src/operators/exposure_fusion.cpp
   src/operators/flood.cpp
   src/operators/gradient.cpp
   src/operators/layer_mask.cpp

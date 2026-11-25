@@ -33,6 +33,7 @@ import { ContactSheetDialog } from './contactSheet.tsx'
 import { LoadStackDialog } from './loadStack.tsx'
 import { SaveForWebDialog } from './saveForWeb.tsx'
 import { PhotomergeDialog } from './photomerge.tsx'
+import { MergeHdrDialog } from './mergeHdr.tsx'
 import { NewToolPresetDialog } from '../ToolPresets.tsx'
 import { DuotoneDialog } from './duotone.tsx'
 import { DeleteWorkspaceDialog, NewWorkspaceDialog } from './workspaces.tsx'
@@ -229,6 +230,7 @@ export const DIALOGS: { readonly [K in DialogId]?: ComponentType } = {
   loadStack: LoadStackDialog,
   saveForWeb: SaveForWebDialog,
   photomerge: PhotomergeDialog,
+  mergeHdr: MergeHdrDialog,
   newWorkspace: NewWorkspaceDialog,
   deleteWorkspace: DeleteWorkspaceDialog,
   channelOptions: ChannelOptionsDialog,

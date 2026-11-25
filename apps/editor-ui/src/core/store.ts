@@ -390,6 +390,7 @@ export interface AppState {
     | 'loadStack'
     | 'saveForWeb'
     | 'photomerge'
+    | 'mergeHdr'
     | 'deleteWorkspace'
     | 'imageSize'
     | 'canvasSize'

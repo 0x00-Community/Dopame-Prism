@@ -374,3 +374,92 @@ TEST(auto_align_chain_lines_up_a_panorama_whose_ends_do_not_overlap) {
   CHECK_EQ(xs[1], 250);
   CHECK_EQ(xs[2], 500);
 }
+
+TEST(exposure_fusion_keeps_identity_and_recovers_shadows_and_highlights) {
+  Env env;
+  const int w = 256, h = 128;
+  Json snap = env.create(w, h);
+  const std::string doc = snap["document_id"];
+  std::vector<float> scene(static_cast<std::size_t>(w) * h);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const float base = 0.05f + 0.9f * static_cast<float>(x) / static_cast<float>(w - 1);
+      const float tex = ((x / 4 + y / 4) % 2) ? 0.06f : -0.06f;
+      scene[static_cast<std::size_t>(y) * w + x] = base * (1.0f + tex * 3.0f);
+    }
+  }
+  auto exposure = [&](float gain) {
+    std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+    for (std::size_t i = 0; i < scene.size(); ++i) {
+      const std::uint8_t v = static_cast<std::uint8_t>(std::clamp(std::lround(scene[i] * gain * 255.0f), 0L, 255L));
+      px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = v;
+      px[i * 4 + 3] = 255;
+    }
+    return px;
+  };
+  const Json rect{{"x", 0}, {"y", 0}, {"w", w}, {"h", h}};
+  std::uint64_t rev = 0;
+  auto paste = [&](const std::vector<std::uint8_t> &px, const std::string &name) {
+    Call r = env.commit(doc, rev, Json::array({{{"op", "pixels.paste"}, {"target_id", ""}, {"args", {{"rect", rect}, {"name", name}}}}}), Json::object(), px);
+    REQUIRE(r.ok());
+    rev = r.result()["revision"];
+  };
+  auto ids_named = [&](char first) {
+    Json ids = Json::array();
+    const Json s = env.call("document.snapshot", {{"document_id", doc}}).result();
+    for (const Json &n : s["nodes"]) {
+      if (n["name"].get<std::string>()[0] == first) ids.push_back(n["id"]);
+    }
+    return ids;
+  };
+  auto fused_pixels = [&](const Json &ids, const std::string &name) -> std::vector<std::uint8_t> {
+    Call r = env.commit(doc, rev, Json::array({{{"op", "layers.stack"}, {"target_id", ""}, {"args", {{"ids", ids}, {"mode", "exposure_fusion"}, {"name", name}}}}}));
+    CHECK(r.ok());
+    if (!r.ok()) return std::vector<std::uint8_t>(static_cast<std::size_t>(w) * h * 4, 0);
+    rev = r.result()["revision"];
+    const Json s = env.call("document.snapshot", {{"document_id", doc}}).result();
+    std::string id;
+    for (const Json &n : s["nodes"]) {
+      if (n["name"] == name) id = n["id"];
+    }
+    Call read = env.call("layer.read", {{"document_id", doc}, {"layer_id", id}, {"rect", rect}});
+    CHECK(read.ok());
+    if (!read.ok()) return std::vector<std::uint8_t>(static_cast<std::size_t>(w) * h * 4, 0);
+    return std::vector<std::uint8_t>(read.binary.bytes(), read.binary.bytes() + static_cast<std::size_t>(w) * h * 4);
+  };
+  const std::vector<std::uint8_t> mid = exposure(1.0f);
+  for (int k = 0; k < 3; ++k) paste(mid, "S" + std::to_string(k));
+  const std::vector<std::uint8_t> same = fused_pixels(ids_named('S'), "FusedSame");
+  int worst = 0;
+  for (std::size_t i = 0; i < same.size(); i += 4) worst = std::max(worst, std::abs(int(same[i]) - int(mid[i])));
+  CHECK(worst <= 2);
+  const std::vector<std::uint8_t> under = exposure(0.4f);
+  const std::vector<std::uint8_t> over = exposure(2.5f);
+  paste(under, "E0");
+  paste(mid, "E1");
+  paste(over, "E2");
+  const std::vector<std::uint8_t> fused = fused_pixels(ids_named('E'), "FusedHdr");
+  auto stats = [&](const std::vector<std::uint8_t> &px, int x0, int x1) {
+    double sum = 0, sq = 0;
+    int n = 0;
+    for (int y = 8; y < h - 8; ++y) {
+      for (int x = x0; x < x1; ++x) {
+        const double v = px[(static_cast<std::size_t>(y) * w + x) * 4];
+        sum += v;
+        sq += v * v;
+        ++n;
+      }
+    }
+    const double m = sum / n;
+    return std::make_pair(m, std::sqrt(std::max(0.0, sq / n - m * m)));
+  };
+  const auto shadow_under = stats(under, 8, 48);
+  const auto shadow_fused = stats(fused, 8, 48);
+  const auto high_over = stats(over, 200, 248);
+  const auto high_fused = stats(fused, 200, 248);
+  CHECK(high_over.second < 1.0);
+  CHECK(high_fused.first < 250.0);
+  CHECK(high_fused.second > 5.0);
+  CHECK(shadow_fused.second > shadow_under.second * 1.5);
+  CHECK(shadow_fused.first > shadow_under.first);
+}

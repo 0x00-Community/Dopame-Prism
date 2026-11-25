@@ -144,6 +144,7 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
             { label: 'Batch…', run: () => store.set({ dialog: 'batch' }) },
             { label: 'Contact Sheet II…', run: () => store.set({ dialog: 'contactSheet' }) },
             { label: 'Photomerge…', run: () => store.set({ dialog: 'photomerge' }) },
+            { label: 'Merge to HDR Pro…', run: () => store.set({ dialog: 'mergeHdr' }) },
             { label: 'Crop and Straighten Photos', run: () => void actions.cropAndStraighten(), disabled: !hasDoc },
             { label: 'Fit Image…', run: () => store.set({ dialog: 'fitImage' }), disabled: !hasDoc },
           ],

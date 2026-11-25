@@ -4,6 +4,7 @@
 #include "editor/align.hpp"
 #include "editor/blend_stack.hpp"
 #include "editor/stack_mode.hpp"
+#include "editor/exposure_fusion.hpp"
 #include "editor/args.hpp"
 #include "editor/blend.hpp"
 #include "editor/layer_mask.hpp"
@@ -459,8 +460,9 @@ void op_layers_stack(OpContext &c, const Json &, const Json &args) {
   }
   StackMode mode = StackMode::Median;
   const std::string name = get_string_or(args, "mode", "median");
-  if (!parse_stack_mode(name, mode)) {
-    fail(StatusCode::InvalidArgument, "mode must be mean, median, minimum, maximum, range, sum, std_dev, variance, entropy or skewness");
+  const bool fusion = name == "exposure_fusion";
+  if (!fusion && !parse_stack_mode(name, mode)) {
+    fail(StatusCode::InvalidArgument, "mode must be mean, median, minimum, maximum, range, sum, std_dev, variance, entropy, skewness or exposure_fusion");
   }
   std::sort(targets.begin(), targets.end());
   std::vector<const Raster *> rasters;
@@ -475,7 +477,7 @@ void op_layers_stack(OpContext &c, const Json &, const Json &args) {
   out.id = new_layer_id(c);
   out.name = has_field(args, "name") ? get_string(args, "name") : name;
   out.parent = c.state.layers[targets.back()].parent;
-  out.raster = stack_rasters(rasters, mode, c.pool);
+  out.raster = fusion ? fuse_exposures(rasters, c.pool) : stack_rasters(rasters, mode, c.pool);
   c.touched.insert(out.id);
   c.state.layers.insert(c.state.layers.begin() + static_cast<std::ptrdiff_t>(targets.back()) + 1, std::move(out));
 }
