@@ -1,22 +1,18 @@
 #include "editor/frame.hpp"
+#include "editor/json_types.hpp"
 #include "editor/png_codec.hpp"
 
-#include "json.hpp"
+#include "worker_process.hpp"
 
 #include <algorithm>
 #include <cstdio>
-#include <cstdlib>
-#include <filesystem>
 #include <fstream>
-#include <spawn.h>
+#include <stdexcept>
 #include <string>
-#include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
 
-extern char **environ;
-
-using Json = nlohmann::json;
+using editor::Json;
 
 namespace {
 
@@ -31,43 +27,8 @@ void expect(bool cond, const std::string &what) {
   }
 }
 
-struct Worker {
-  pid_t pid = -1;
-  int to_worker = -1;
-  int from_worker = -1;
-};
-
-Worker spawn_worker(const std::string &path, const std::string &data_dir) {
-  int in_pipe[2];
-  int out_pipe[2];
-  if (pipe(in_pipe) != 0 || pipe(out_pipe) != 0) {
-    std::perror("pipe");
-    std::exit(1);
-  }
-  posix_spawn_file_actions_t actions;
-  posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_adddup2(&actions, in_pipe[0], 0);
-  posix_spawn_file_actions_adddup2(&actions, out_pipe[1], 1);
-  posix_spawn_file_actions_addclose(&actions, in_pipe[1]);
-  posix_spawn_file_actions_addclose(&actions, out_pipe[0]);
-  std::vector<std::string> args = {path, "--data-dir", data_dir};
-  std::vector<char *> argv;
-  for (auto &a : args) {
-    argv.push_back(&a[0]);
-  }
-  argv.push_back(nullptr);
-  Worker w;
-  if (posix_spawn(&w.pid, path.c_str(), &actions, nullptr, argv.data(), environ) != 0) {
-    std::perror("posix_spawn");
-    std::exit(1);
-  }
-  posix_spawn_file_actions_destroy(&actions);
-  close(in_pipe[0]);
-  close(out_pipe[1]);
-  w.to_worker = in_pipe[1];
-  w.from_worker = out_pipe[0];
-  return w;
-}
+using test_support::TempDir;
+using Worker = test_support::WorkerProcess;
 
 int request_counter = 0;
 
@@ -75,9 +36,8 @@ void send(Worker &w, const std::string &method, const Json &payload, const std::
   Json req{{"protocol_version", "1.0"}, {"request_id", "r" + std::to_string(++request_counter)},
            {"session_id", "e2e"},       {"trace_id", "t-e2e"},
            {"method", method},          {"payload", payload}};
-  if (!editor::write_frame(w.to_worker, req.dump(), bin.data(), bin.size())) {
-    std::fprintf(stderr, "write to worker failed\n");
-    std::exit(1);
+  if (!editor::write_frame(w.to(), req.dump(), bin.data(), bin.size())) {
+    throw std::runtime_error("write to worker failed");
   }
 }
 
@@ -88,10 +48,9 @@ struct Response {
 
 Response receive(Worker &w) {
   editor::InFrame in;
-  editor::ReadStatus st = editor::read_frame(w.from_worker, in, std::size_t{16} << 20, std::size_t{256} << 20);
+  editor::ReadStatus st = editor::read_frame(w.from(), in, std::size_t{16} << 20, std::size_t{256} << 20);
   if (st != editor::ReadStatus::Ok) {
-    std::fprintf(stderr, "read from worker failed (%d)\n", static_cast<int>(st));
-    std::exit(1);
+    throw std::runtime_error("read from worker failed (" + std::to_string(static_cast<int>(st)) + ")");
   }
   return {Json::parse(in.json), std::move(in.binary)};
 }
@@ -111,27 +70,10 @@ Json tx(std::uint64_t rev, Json ops) {
               {"operations", ops}};
 }
 
-int wait_exit(Worker &w) {
-  int status = 0;
-  waitpid(w.pid, &status, 0);
-  return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-}
-
-std::string temp_dir() {
-  const char *tmp = std::getenv("TMPDIR");
-  std::string pattern = std::string(tmp && *tmp ? tmp : "/tmp") + "/editor-e2e-XXXXXX";
-  std::vector<char> buf(pattern.begin(), pattern.end());
-  buf.push_back('\0');
-  if (!mkdtemp(buf.data())) {
-    std::perror("mkdtemp");
-    std::exit(1);
-  }
-  return std::string(buf.data());
-}
-
 void session(const std::string &worker_path) {
-  std::string dir = temp_dir();
-  Worker w = spawn_worker(worker_path, dir);
+  const TempDir temp("editor-e2e");
+  const std::string &dir = temp.path();
+  Worker w(worker_path, {"--data-dir", dir});
 
   Response hs = call(w, "session.handshake", {{"client", "e2e"}, {"protocol_versions", {"1.0"}}});
   expect(hs.json["ok"] == true && hs.json["result"]["protocol_version"] == "1.0", "handshake");
@@ -475,12 +417,11 @@ void session(const std::string &worker_path) {
   expect(unraster.json["ok"] == true && unraster.json["result"]["snapshot"]["nodes"].back()["kind"] == "text",
          "undo layer.rasterize restores the text layer");
 
-  close(w.to_worker);
+  w.close_input();
   editor::InFrame tail;
-  editor::ReadStatus st = editor::read_frame(w.from_worker, tail, 1 << 20, 1 << 20);
+  editor::ReadStatus st = editor::read_frame(w.from(), tail, 1 << 20, 1 << 20);
   expect(st == editor::ReadStatus::Eof, "stdout reaches EOF after stdin EOF");
-  close(w.from_worker);
-  expect(wait_exit(w) == 0, "worker exits with code 0");
+  expect(w.wait() == 0, "worker exits with code 0");
 
   std::ifstream journal(dir + "/journal/" + doc + ".wal");
   int lines = 0;
@@ -491,25 +432,20 @@ void session(const std::string &worker_path) {
     parsed = parsed && Json::parse(line, nullptr, false).is_object();
   }
   expect(lines == 25 && parsed, "journal holds create + 17 commits + 7 undos");
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
 }
 
 void bad_magic(const std::string &worker_path) {
-  std::string dir = temp_dir();
-  Worker w = spawn_worker(worker_path, dir);
+  const TempDir temp("editor-e2e");
+  const std::string &dir = temp.path();
+  Worker w(worker_path, {"--data-dir", dir});
   const char garbage[] = "GET / HTTP/1.1\r\n\r\n";
-  ssize_t n = write(w.to_worker, garbage, sizeof(garbage) - 1);
+  ssize_t n = write(w.to(), garbage, sizeof(garbage) - 1);
   (void)n;
   editor::InFrame in;
-  editor::ReadStatus st = editor::read_frame(w.from_worker, in, 1 << 20, 1 << 20);
+  editor::ReadStatus st = editor::read_frame(w.from(), in, 1 << 20, 1 << 20);
   expect(st == editor::ReadStatus::Ok && Json::parse(in.json)["error"]["code"] == "INVALID_ARGUMENT",
          "bad magic answered with an error frame");
-  close(w.to_worker);
-  close(w.from_worker);
-  expect(wait_exit(w) == 2, "bad magic exits with code 2");
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
+  expect(w.wait() == 2, "bad magic exits with code 2");
 }
 
 }
@@ -519,8 +455,13 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "usage: editor_e2e <path-to-editor-worker>\n");
     return 2;
   }
-  session(argv[1]);
-  bad_magic(argv[1]);
+  try {
+    session(argv[1]);
+    bad_magic(argv[1]);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "  FAIL %s\n", e.what());
+    ++g_failures;
+  }
   std::fprintf(stderr, "%d failures\n", g_failures);
   return g_failures == 0 ? 0 : 1;
 }

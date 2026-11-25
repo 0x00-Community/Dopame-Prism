@@ -230,7 +230,8 @@ TEST(recovery_after_a_torn_write_lands_on_the_last_complete_revision) {
   REQUIRE(ends.size() == 5);
   int checked = 0;
   for (std::size_t cut = ends[2] + 1; cut <= wal.size(); cut += 7) {
-    const std::string dir = service_env::make_temp_dir();
+    const test_support::TempDir temp;
+    const std::string &dir = temp.path();
     std::filesystem::create_directories(dir + "/journal");
     write_bytes(dir + "/journal/" + doc + ".wal", wal, cut);
     write_bytes(dir + "/journal/" + doc + ".pack", pack, pack.size());
@@ -247,8 +248,6 @@ TEST(recovery_after_a_torn_write_lands_on_the_last_complete_revision) {
       CHECK_EQ(rec.result()["revision"].get<std::uint64_t>(), expect);
       CHECK(s.read("composite.read", {{"document_id", rec.result()["document_id"]}}) == composites[expect]);
     }
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
     ++checked;
   }
   CHECK(checked > 10);

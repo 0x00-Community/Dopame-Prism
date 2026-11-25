@@ -265,7 +265,8 @@ TEST(temp_file_unlinks_unless_committed) {
 }
 
 TEST(asset_store_chunks_out_of_order_and_checksums) {
-  std::string dir = make_temp_dir();
+  const test_support::TempDir temp;
+  const std::string &dir = temp.path();
   FakeClock clock;
   {
     AssetStore store(dir, [&] { return clock.t; });
@@ -340,11 +341,11 @@ TEST(asset_store_chunks_out_of_order_and_checksums) {
   }
   std::error_code ec;
   CHECK(std::filesystem::is_empty(std::filesystem::path(dir) / "assets", ec));
-  std::filesystem::remove_all(dir, ec);
 }
 
 TEST(asset_store_commit_retry_after_a_rejected_sha256) {
-  std::string dir = make_temp_dir();
+  const test_support::TempDir temp;
+  const std::string &dir = temp.path();
   {
     AssetStore store(dir);
     std::vector<std::uint8_t> data(150000);
@@ -369,12 +370,11 @@ TEST(asset_store_commit_retry_after_a_rejected_sha256) {
     REQUIRE(mapped.size() == data.size());
     CHECK(std::equal(data.begin(), data.end(), mapped.data()));
   }
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
 }
 
 TEST(asset_store_budgets_and_bad_requests) {
-  std::string dir = make_temp_dir();
+  const test_support::TempDir temp;
+  const std::string &dir = temp.path();
   {
     AssetStore store(dir);
     auto code_of = [](auto fn) {
@@ -403,8 +403,6 @@ TEST(asset_store_budgets_and_bad_requests) {
     }
     CHECK_EQ(code_of([&] { asset_begin(store, {{"size", 1}}); }), std::string("OUT_OF_BUDGET"));
   }
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
 }
 
 TEST(service_open_place_and_export_through_assets) {

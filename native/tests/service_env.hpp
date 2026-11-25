@@ -1,36 +1,20 @@
 #pragma once
 
 #include "harness.hpp"
+#include "worker_process.hpp"
 
 #include "editor/journal.hpp"
 #include "editor/kernel.hpp"
 #include "editor/service.hpp"
 #include "editor/thread_pool.hpp"
 
-#include <cstdio>
-#include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
 namespace service_env {
 
 using namespace editor;
-
-inline std::string make_temp_dir() {
-  const char *tmp = std::getenv("TMPDIR");
-  std::string pattern = std::string(tmp && *tmp ? tmp : "/tmp") + "/editor-test-XXXXXX";
-  std::vector<char> buf(pattern.begin(), pattern.end());
-  buf.push_back('\0');
-  char *dir = mkdtemp(buf.data());
-  if (!dir) {
-    std::fprintf(stderr, "mkdtemp failed\n");
-    std::exit(1);
-  }
-  return std::string(dir);
-}
 
 struct Call {
   Json response;
@@ -42,18 +26,15 @@ struct Call {
 
 struct Env {
   ThreadPool pool{4};
-  std::string dir = make_temp_dir();
+  test_support::TempDir temp{"editor-test"};
+  std::string dir = temp.path();
   Journal journal{dir};
   AssetStore assets{dir};
   Kernel kernel{pool, journal, assets};
   Service service{kernel};
   int counter = 0;
 
-  ~Env() {
-    journal.close_all();
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-  }
+  ~Env() { journal.close_all(); }
 
   Call call(const std::string &method, const Json &payload, const std::vector<std::uint8_t> &bin = {},
             const Json &extra = Json::object()) {

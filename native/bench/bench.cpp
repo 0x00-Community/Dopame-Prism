@@ -20,6 +20,8 @@
 #include "editor/thread_pool.hpp"
 #include "editor/transform.hpp"
 
+#include "worker_process.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -27,19 +29,17 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <random>
-#include <spawn.h>
+#include <stdexcept>
 #include <string>
-#include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
 
 inline std::vector<std::uint8_t> to_vector(const editor::ByteBuffer &b) {
   return std::vector<std::uint8_t>(b.begin(), b.end());
 }
-
-extern char **environ;
 
 using namespace editor;
 
@@ -64,26 +64,10 @@ Stats stats(std::vector<double> v) {
   return s;
 }
 
-std::string temp_dir() {
-  const char *tmp = std::getenv("TMPDIR");
-  std::string pattern = std::string(tmp && *tmp ? tmp : "/tmp") + "/editor-bench-XXXXXX";
-  std::vector<char> buf(pattern.begin(), pattern.end());
-  buf.push_back('\0');
-  if (!mkdtemp(buf.data())) {
-    std::perror("mkdtemp");
-    std::exit(1);
-  }
-  return std::string(buf.data());
-}
-
-void remove_dir(const std::string &dir) {
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
-}
-
 struct Bench {
   ThreadPool pool;
-  std::string dir = temp_dir();
+  test_support::TempDir temp{"editor-bench"};
+  std::string dir = temp.path();
   Journal journal{dir};
   AssetStore assets{dir};
   Kernel kernel{pool, journal, assets};
@@ -91,10 +75,7 @@ struct Bench {
   int counter = 0;
 
   explicit Bench(unsigned threads) : pool(threads) {}
-  ~Bench() {
-    journal.close_all();
-    remove_dir(dir);
-  }
+  ~Bench() { journal.close_all(); }
 
   struct Result {
     Json response;
@@ -116,8 +97,7 @@ struct Bench {
     double wall = ms_since(t0);
     Result r{Json::parse(out.json), out.binary, wall};
     if (!r.response["ok"].get<bool>()) {
-      std::fprintf(stderr, "bench call %s failed: %s\n", method.c_str(), out.json.c_str());
-      std::exit(1);
+      throw std::runtime_error("bench call " + method + " failed: " + out.json);
     }
     return r;
   }
@@ -940,37 +920,10 @@ int selection_bench(Bench &b, int iterations, const std::string &loop, double se
 }
 
 struct PipeWorker {
-  pid_t pid = -1;
-  int to = -1;
-  int from = -1;
-  int counter = 0;
+  PipeWorker(const std::string &path, const std::string &data_dir) : process(path, {"--data-dir", data_dir}) {}
 
-  bool start(const std::string &path, const std::string &data_dir) {
-    int in_pipe[2];
-    int out_pipe[2];
-    if (pipe(in_pipe) != 0 || pipe(out_pipe) != 0) {
-      return false;
-    }
-    posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_adddup2(&actions, in_pipe[0], 0);
-    posix_spawn_file_actions_adddup2(&actions, out_pipe[1], 1);
-    posix_spawn_file_actions_addclose(&actions, in_pipe[1]);
-    posix_spawn_file_actions_addclose(&actions, out_pipe[0]);
-    std::vector<std::string> args = {path, "--data-dir", data_dir};
-    std::vector<char *> argv;
-    for (auto &a : args) {
-      argv.push_back(&a[0]);
-    }
-    argv.push_back(nullptr);
-    int rc = posix_spawn(&pid, path.c_str(), &actions, nullptr, argv.data(), environ);
-    posix_spawn_file_actions_destroy(&actions);
-    close(in_pipe[0]);
-    close(out_pipe[1]);
-    to = in_pipe[1];
-    from = out_pipe[0];
-    return rc == 0;
-  }
+  test_support::WorkerProcess process;
+  int counter = 0;
 
   Json call(const std::string &method, const Json &payload, const std::vector<std::uint8_t> &bin, double &round_ms,
             double &worker_ms, std::size_t &bin_size) {
@@ -979,39 +932,27 @@ struct PipeWorker {
              {"method", method},
              {"payload", payload}};
     auto t0 = Clock::now();
-    write_frame(to, req.dump(), bin.data(), bin.size());
+    write_frame(process.to(), req.dump(), bin.data(), bin.size());
     InFrame in;
-    if (read_frame(from, in, kMaxJsonBytes, kMaxBinBytes) != ReadStatus::Ok) {
-      std::fprintf(stderr, "pipe read failed\n");
-      std::exit(1);
+    if (read_frame(process.from(), in, kMaxJsonBytes, kMaxBinBytes) != ReadStatus::Ok) {
+      throw std::runtime_error("pipe read failed");
     }
     round_ms = ms_since(t0);
     Json r = Json::parse(in.json);
     worker_ms = r.value("worker_ms", 0.0);
     bin_size = in.binary.size();
     if (!r["ok"].get<bool>()) {
-      std::fprintf(stderr, "pipe call %s failed: %s\n", method.c_str(), in.json.c_str());
-      std::exit(1);
+      throw std::runtime_error("pipe call " + method + " failed: " + in.json);
     }
     return r["result"];
   }
 
-  int stop() {
-    close(to);
-    close(from);
-    int status = 0;
-    waitpid(pid, &status, 0);
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-  }
+  int stop() { return process.wait(); }
 };
 
 void pipe_bench(const std::string &worker, int size, int iterations, const std::vector<double> &dabs) {
-  PipeWorker w;
-  std::string dir = temp_dir();
-  if (!w.start(worker, dir)) {
-    std::fprintf(stderr, "cannot start %s\n", worker.c_str());
-    std::exit(1);
-  }
+  const test_support::TempDir temp("editor-bench");
+  PipeWorker w(worker, temp.path());
   double round = 0;
   double inside = 0;
   std::size_t bytes = 0;
@@ -1055,7 +996,6 @@ void pipe_bench(const std::string &worker, int size, int iterations, const std::
   }
   print("pipe: layer.read 256x256", rw, ww);
   std::printf("pipe worker exit code %d\n", w.stop());
-  remove_dir(dir);
 }
 
 }
@@ -1546,7 +1486,7 @@ int mask_bench(Bench &b, int iterations) {
   return 0;
 }
 
-int main(int argc, char **argv) {
+int run(int argc, char **argv) {
   std::string loop;
   int iterations = 9;
   double seconds = 15;
@@ -1848,11 +1788,8 @@ int main(int argc, char **argv) {
       worker.push_back(r.response["worker_ms"].get<double>());
       bytes = r.binary.size;
       if (!dump.empty() && i == 0) {
-        FILE *f = std::fopen(dump.c_str(), "wb");
-        if (f) {
-          std::fwrite(r.binary.bytes(), 1, r.binary.size, f);
-          std::fclose(f);
-        }
+        std::ofstream file(dump, std::ios::binary);
+        file.write(reinterpret_cast<const char *>(r.binary.bytes()), static_cast<std::streamsize>(r.binary.size));
       }
     }
     print("document.export_png (5 layers, photo-like)", wall, worker);
@@ -1886,4 +1823,13 @@ int main(int argc, char **argv) {
                 t.deflate_ms, t.assemble_ms);
   }
   return 0;
+}
+
+int main(int argc, char **argv) {
+  try {
+    return run(argc, argv);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "editor-bench: %s\n", e.what());
+    return 1;
+  }
 }

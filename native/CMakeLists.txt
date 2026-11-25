@@ -179,6 +179,7 @@ target_link_libraries(editor-worker PRIVATE editor_service)
 
 add_executable(editor-bench bench/bench.cpp)
 target_link_libraries(editor-bench PRIVATE editor_service)
+target_include_directories(editor-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 
 enable_testing()
 
@@ -229,6 +230,7 @@ add_executable(editor_tests
   tests/test_filter_extra.cpp
   tests/test_perspective_warp.cpp
   tests/test_find_photos.cpp
+  tests/test_worker_process.cpp
 )
 target_link_libraries(editor_tests PRIVATE editor_service)
 add_test(NAME unit COMMAND editor_tests)

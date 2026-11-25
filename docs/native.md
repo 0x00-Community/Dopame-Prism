@@ -83,7 +83,7 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `src/document/kernel_persist.cpp`、`kernel_history.cpp`、`kernel_read.cpp`、`kernel_export.cpp`、`recovery.cpp`、`kernel_internal.hpp` | document | journal 记录与检查点；commit / undo / redo / 历史（`step_record` 生成两者共用的记录）；读像素与缩略图；导出；恢复 |
 | `include/editor/service.hpp`、`src/worker/service.cpp` | worker | 信封校验、`protocol_version`、`deadline_ms`、幂等缓存、方法表（每个方法带 heavy / side-effecting 标志）、`worker_ms`；`handle` 不抛异常（§6.36） |
 | `src/worker/main.cpp` | worker | 参数、`ReaderThread`（读帧线程 + 有界队列，析构时 join）、请求循环、退出码 |
-| `tests/*.cpp`、`tests/harness.hpp`、`tests/service_env.hpp` | — | 单元测试 + 端到端测试 |
+| `tests/*.cpp`、`tests/harness.hpp`、`tests/service_env.hpp`、`tests/worker_process.hpp` | — | 单元测试 + 端到端测试；`TempDir`（析构时删除目录）与 `WorkerProcess`（管道带 `FD_CLOEXEC`，析构时关管道、杀掉未等待的子进程并 `waitpid`）由测试、e2e 与 bench 共用 |
 | `bench/bench.cpp` | — | `editor-bench` 基准与 profile 循环（`--filter` 还打印每个结果的摘要，用来确认重构逐字节不变） |
 
 CMake 目标：`editor_base`、`editor_ops`、`editor_io`、`editor_document`、`editor_service`（静态库）、`editor_layer_check_*`（层检查）、`editor-worker`、`editor_tests`、`editor_e2e`、`editor-bench`。
