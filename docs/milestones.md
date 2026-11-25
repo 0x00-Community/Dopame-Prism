@@ -84,7 +84,6 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 |---|---|
 | 应用内：1600×1000 渐变 + 文字 “PDF copy”，存储副本 ▸ Photoshop PDF（存储框替换为脚本） | 70 KB，`%PDF-1.4`，含 `/ColorSpace [/ICCBased 7 0 R]` 与 548 字节的 ICC 流 |
 | macOS `sips` 把 PDF 栅格化 | 1600×1000，画面（渐变方向、文字位置）与 PNG 导出一致 |
-
 | 颜色：同一张 JPEG 单独存储后用 `sips` 转成 Display P3，与 PDF 的栅格化结果用同一个取样工具读 | 两者都是 (211,167,102)，完全相同——PDF 里的图像按 sRGB 正确做了颜色管理；第一次以为的 16 级偏差来自取样工具读 Display P3 文件的方式（PNG 导出是 sRGB 文件，不能直接比） |
 
 未做：图层保留（Photoshop 编辑能力）、多页、矢量文字。
