@@ -14,12 +14,19 @@ constexpr int kTileSize = 256;
 constexpr std::size_t kTileStride = static_cast<std::size_t>(kTileSize) * 4;
 constexpr std::size_t kTileBytes = kTileStride * kTileSize;
 
+struct TileBlockFree {
+  void operator()(std::uint8_t *block) const;
+};
+
 struct Tile {
   Tile();
-  ~Tile();
   Tile(const Tile &) = delete;
   Tile &operator=(const Tile &) = delete;
 
+private:
+  std::unique_ptr<std::uint8_t, TileBlockFree> block_;
+
+public:
   std::uint8_t *const px;
   IRect bounds;
   mutable std::array<std::uint8_t, 32> digest{};

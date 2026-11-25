@@ -7,9 +7,9 @@
 
 namespace editor {
 
-Tile::Tile() : px(static_cast<std::uint8_t *>(cached_block_alloc(kTileBytes))) {}
+void TileBlockFree::operator()(std::uint8_t *block) const { cached_block_free(block, kTileBytes); }
 
-Tile::~Tile() { cached_block_free(px, kTileBytes); }
+Tile::Tile() : block_(static_cast<std::uint8_t *>(cached_block_alloc(kTileBytes))), px(block_.get()) {}
 
 TilePtr make_zero_tile() {
   TilePtr tile = std::make_shared<Tile>();

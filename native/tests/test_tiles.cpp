@@ -1,9 +1,12 @@
 #include "harness.hpp"
 
+#include "editor/blob.hpp"
+#include "editor/memory.hpp"
 #include "editor/thread_pool.hpp"
 #include "editor/tile_store.hpp"
 
 #include <atomic>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
 
@@ -74,4 +77,28 @@ TEST(thread_pool_runs_every_item_once) {
   std::atomic<int> after{0};
   pool.parallel_for(10, [&](std::size_t) { after.fetch_add(1); });
   CHECK_EQ(after.load(), 10);
+}
+
+TEST(heap_malloc_refuses_sizes_that_overflow_its_header) {
+  CHECK(heap_malloc(SIZE_MAX) == nullptr);
+  CHECK(heap_malloc(SIZE_MAX - 8) == nullptr);
+  void *small = heap_malloc(32);
+  REQUIRE(small != nullptr);
+  CHECK(heap_realloc(small, SIZE_MAX) == nullptr);
+  heap_free(small);
+}
+
+TEST(released_tiles_return_their_blocks_to_the_cache) {
+  {
+    TilePtr a = make_zero_tile();
+    TilePtr b = clone_tile(*a);
+    CHECK(a->px != b->px);
+  }
+  CHECK(cached_blocks() >= 2);
+  Blob small = make_blob(100);
+  Blob large = make_blob(kPageBlockMin * 2);
+  REQUIRE(small.bytes() != nullptr);
+  REQUIRE(large.bytes() != nullptr);
+  small.bytes()[99] = 1;
+  large.bytes()[kPageBlockMin * 2 - 1] = 1;
 }

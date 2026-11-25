@@ -20,14 +20,23 @@ namespace editor {
 namespace {
 
 struct BlockCache {
+  BlockCache() = default;
+  BlockCache(const BlockCache &) = delete;
+  BlockCache &operator=(const BlockCache &) = delete;
+  ~BlockCache() {
+    for (void *block : free) {
+      page_free(block, bytes);
+    }
+  }
+
   std::mutex mutex;
   std::size_t bytes = 0;
   std::vector<void *> free;
 };
 
 BlockCache &block_cache() {
-  static BlockCache *cache = new BlockCache;
-  return *cache;
+  static BlockCache cache;
+  return cache;
 }
 
 }
@@ -90,6 +99,9 @@ std::size_t header_size(void *block) {
 }
 
 void *heap_malloc(std::size_t bytes) {
+  if (bytes > SIZE_MAX - kHeapHeader) {
+    return nullptr;
+  }
   const std::size_t total = bytes + kHeapHeader;
   void *base = nullptr;
   if (total >= kPageBlockMin) {
