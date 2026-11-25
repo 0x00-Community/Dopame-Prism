@@ -18,14 +18,10 @@ namespace editor {
 namespace ops {
 namespace layer_internal {
 
-namespace {
-
 inline void forget(OpContext &c, const std::string &id) {
   c.rects.erase(id);
   c.mask_rects.erase(id);
   c.touched.erase(id);
-}
-
 }
 
 }

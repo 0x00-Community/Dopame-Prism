@@ -54,8 +54,6 @@ IRect heal_region(Raster &raster, const IRect &box, const IRect &work, const std
 std::pair<int, int> spot_source(const Raster &raster, const StrokeParams &params);
 IRect apply_smudge(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
 
-namespace {
-
 inline IRect stroke_region(const StrokeParams &params, const IRect &canvas) {
   return params.has_clip ? intersect(canvas, params.clip) : canvas;
 }
@@ -177,7 +175,7 @@ inline void dab_row(float *__restrict row, int x0, int n, float cx, float dy, fl
   }
 }
 
-constexpr float kTipReach = 1.4143f;
+inline constexpr float kTipReach = 1.4143f;
 
 inline float tip_texel(const StrokeParams &p, int x, int y) {
   if (x < 0 || y < 0 || x >= p.tip_w || y >= p.tip_h) {
@@ -311,8 +309,6 @@ inline void source_row(const Raster &source, int x, int y, int n, std::uint8_t *
     }
     i += run;
   }
-}
-
 }
 
 }

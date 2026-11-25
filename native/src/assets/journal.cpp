@@ -180,7 +180,6 @@ void Journal::compact(const std::string &document_id, const std::string &line, c
   if (::rename(pack_tmp.path().c_str(), pack.c_str()) == 0) {
     pack_tmp.commit();
   }
-  pack_tmp.discard();
   sync_dir(dir_);
 }
 

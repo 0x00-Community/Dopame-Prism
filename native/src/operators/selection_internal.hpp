@@ -30,15 +30,11 @@ std::vector<std::size_t> tiles_in(const Mask &grid, const IRect &rect);
 void fill_rect(Mask &grid, const IRect &rect, std::uint8_t value, ThreadPool &pool);
 SelectionPtr finish_selection(Mask mask);
 
-namespace {
-
 inline std::shared_ptr<MaskTile> new_mask_tile() {
   auto tile = std::make_shared<MaskTile>();
   std::memset(tile->px, 0, kMaskTilePixels);
   tile->bounds = {};
   return tile;
-}
-
 }
 
 }

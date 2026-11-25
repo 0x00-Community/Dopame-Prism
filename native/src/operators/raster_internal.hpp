@@ -26,8 +26,6 @@ struct TileSpan {
   IRect sub;
 };
 
-namespace {
-
 inline std::vector<TileSpan> spans_of(const Raster &raster, const IRect &rect) {
   std::vector<TileSpan> out;
   IRect r = intersect(rect, raster.canvas());
@@ -55,8 +53,6 @@ inline IRect absolute_bounds(const Tile &tile, int tx, int ty) {
   b.x += tx * kTileSize;
   b.y += ty * kTileSize;
   return b;
-}
-
 }
 
 }

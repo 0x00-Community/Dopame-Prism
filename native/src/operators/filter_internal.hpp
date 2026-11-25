@@ -14,7 +14,7 @@
 namespace editor {
 namespace filter_internal {
 
-constexpr int kBandRows = 128;
+inline constexpr int kBandRows = 128;
 
 struct Box {
   int left = 0;
@@ -60,8 +60,6 @@ IRect apply_extra(Raster &raster, const FilterParams &params, ThreadPool &pool, 
 IRect apply_tree(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_frame(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
 IRect apply_flame(Raster &raster, const FilterParams &params, ThreadPool &pool, const Mask *selection);
-
-namespace {
 
 inline IRect expand(const IRect &r, int by) {
   if (r.empty()) {
@@ -179,8 +177,6 @@ IRect run_window_filter(Raster &raster, const IRect &region, int reach, ThreadPo
   });
   write_pixels(raster, region.x, region.y, out.data(), region.w, region.h, stride, pool);
   return region;
-}
-
 }
 
 }

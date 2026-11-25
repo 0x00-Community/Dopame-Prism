@@ -670,14 +670,9 @@ Reply Kernel::recover(const Json &payload) {
     next_layer_id_ = std::max(next_layer_id_, numeric_id(l.id, 'L'));
   }
   const std::string new_id = doc->id;
+  journal_.rename(old_id, new_id);
   Document &ref = *doc;
   docs_[new_id] = std::move(doc);
-  try {
-    journal_.rename(old_id, new_id);
-  } catch (...) {
-    docs_.erase(new_id);
-    throw;
-  }
   Json result = snapshot_json(ref);
   result["recovery"] = Json{{"journal_id", old_id},  {"restored_revision", rs.revision},
                             {"records", rs.records}, {"discarded_bytes", rs.discarded},
