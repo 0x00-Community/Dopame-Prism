@@ -196,6 +196,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 | `document.export_png` | `Kernel::export_png` | 全画布 `composite_region` → `encode_png` |
 | `layer.read` | `Kernel::layer_read` → `read_pixels` | 不传 `rect` = 全画布；输出 > `max_bin` → `OUT_OF_BUDGET` |
 | `composite.read` | `Kernel::composite_read` → `composite_region` | 同上 |
+| `edges.read` | `Kernel::edges_read` → `composite_region` → `edge_features` | 同上 |
 | `layer.thumbnail` | `Kernel::layer_thumbnail` → `thumbnail` / `mask_thumbnail` | `max` 默认 64，范围 1..1024；`channel: "mask"` 返回蒙版的灰度 `(n, n, n, 255)`（盒式平均，四舍五入），没有蒙版 → `NOT_FOUND`；其他 `channel` → `INVALID_ARGUMENT` |
 | `mask.read` | `Kernel::mask_read` → `read_layer_mask` | 不传 `rect` = 整张画布；r8 行优先、`stride = w`，没有存储的区域写缺省值；`generation` 是 `mask.generation`；图层不存在或没有蒙版 → `NOT_FOUND`；`rect` 与画布不相交 → `rect {0,0,0,0}`、`stride 0`、空二进制；输出 > `max_bin` → `OUT_OF_BUDGET` |
 | `selection.read` | `Kernel::selection_read` → `read_selection` | 不传 `rect` = 选区的非零包围盒；r8 行优先、`stride = w`；没有选区 → `rect {0,0,0,0}`、`stride 0`、空二进制（§9 解读 40）；输出 > `max_bin` → `OUT_OF_BUDGET` |
@@ -774,7 +775,7 @@ af == 0                              → 写洞：A = quantize8(ah)；有 fill �
 ### 6.35 选区算子补充（§5.6，`selection_ops.cpp`、`selection_modify.cpp`）
 
 - **扩大选取 / 选取相似**：颜色与选区里某个颜色（覆盖率 ≥ 128）逐通道相差在 `tolerance` 内（同魔棒）、且 alpha 在选区 alpha 范围的容差内的像素加入选区——相邻的（4 连通，扩大选取）或全部（选取相似）。选中的颜色记在 256³ 的位图里，再沿蓝、绿、红三轴各做一次按容差的最大值滤波（另两轴固定，沿该轴用滑动计数）；只有沿第 0 轴时不同的外层值写不同的字，其余轴用原子或。
-- **快速选择**：刷过的像素是种子；种子颜色在 16³ 网格里外扩一格作为颜色模型；区域从种子 4 连通向外漫，经过颜色格在模型里、且边缘强度（Sobel / 4，取最强通道）低于 48 的像素。4096² 以内在整个画布上做，更大时在笔画包围盒外扩 max(4 × 笔刷大小, 2048) 的范围内。结果加到选区（或减去、或替换）。
+- **快速选择**：一次最小割，见 §6.72。
 - **色彩范围**（`ColorRangeSpec`）：靠近取样颜色（`range == Sampled` 时的 `colors`，`fuzziness` 0..200）或位于某个色调范围的像素的软覆盖率，取自图层（给了合成时取自合成）。
 - **修改 > 扩展 / 收缩 / 边界 / 平滑**：距离是从选区 50 % 边缘起的精确欧氏距离（与图层样式同一变换）；画布外视为选区按边缘延续（“应用画布边界的效果”关闭）。平滑：(2r+1)² 邻域中过半选中则选中（Photoshop 的平滑）。结果为空时返回没有选区。
 - **重新选择**：恢复上一次“取消选择”去掉的选区（`last_selection`）。
@@ -1162,6 +1163,45 @@ DabPath → 品红叠加画布 ──松手──▶ stroke.remove {strokes, sam
 - 补丁大小：移除工具和内容识别污点修复用 9×9（`kRemovePatch`），内容识别填充仍是 7×7。真实照片（灯塔 4K 图，去掉灯塔脚下 ~380 px 的小屋，洞 11.8 万像素）上 7×7 在洞的下半部长出一团模糊的墙面（墙顶的补丁一路往上长），9×9 / 11×11 把地平线和墙顶接成直线、天空干净；两个种子结果一致。9×9 比 7×7 慢约 20 %（同一洞 283 ms 对 235 ms），11×11 更慢（359 ms）且看不出更好。改成“细层全部用权重最大的补丁投票”试过，墙面那团更糟，没有采用。
 - 污点修复 `type`：`content_aware` 把画笔覆盖率（含硬度衰减、不透明度、选区）当作洞的软边，调 `content_aware_fill`，工作区外扩 `max(32, 2 × 大小)`，结果按覆盖率混合；工作区太小时退回近似匹配。`texture`（创建纹理）先按“近似匹配”的同一环形差排出 8 个方向候选里最像的两个，`max(4, size / 4)` px 的格子角按哈希在两者中挑一个，格子中间三分之一取纯纹理、靠格边按 `clamp(3t − 1, 0, 1)` 过渡，再交给同一个修复求解（`heal_from_source`），低频跟着边界走，高频来自周围的纹理。最初是 8 个候选任挑 + 整格双线性：在灯塔边上会把天空的格子贴进塔身、格子里的颗粒被平均掉，改成上面的做法。`proximity` 是原来的行为，也是线上缺省值，旧客户端不变。三种在 `spot_healing_types_replace_a_blemish` 里都把 54 px 笔刷下的品红圆点去掉。
 - 创建纹理仍是“纹理”而不是结构：跨强边缘（塔身和天空交界）时会错开一格；内容识别是缺省类型。
+
+### 6.72 快速选择的图割与磁性套索的边缘图（`quick_select.cpp`、`max_flow.cpp`、`edge_map.cpp`；页面 `model/liveWire.ts`）
+
+模型、常数和窗口规则移植自 PhotoCraft `crates/algo/src/segment/quick.rs`（e22facf45，MIT OR Apache-2.0，见仓库根目录 `NOTICE`），常数是它对 Photoshop 25.4 黑盒实测的拟合。
+
+```
+selection.quick {size, dabs, mode, sample, enhance_edge?}
+  │ 笔画包围盒 → 窗口（外扩 max(48, 2·r) 个工作像素，对齐到步长）
+  │ 工作分辨率：文档 ≤ 512² 用原图，否则正好一半（2×2 盒式平均，透明处按 50 % 灰合成）
+  ▼
+三个窗口（m、2m、4m）并行各做一次割 ──► 取最小的、选区不碰窗口内侧边的那个
+  │       每个窗口：EDT(笔迹) → 每像素代价 AREA·(1 + DIST·max(d − grow, 0)^POW)
+  │                 笔迹外扩 grow = 1.69 + 0.103·r 的部分是硬前景
+  │                 8 邻域边权 FLOOR + 1/(1 + (|ΔRGB|/SIGMA)^K)，除以边长
+  │       > 10 万节点：先在 ½ 尺寸上割（颜色平均、代价求和、边权 ×2），
+  │                    再只在投影边界 3 px 的带里重割（Lombaert 2005）
+  │       最大流：≥ 256 节点用 FIFO push-relabel + 全局重标号，否则 Boykov–Kolmogorov
+  ▼
+双线性放大回原分辨率（边缘 64 / 191）→ enhance_edge：refine_selection(半径 4, 对比度 25) + 边缘内 3 px 降到 253–254
+  ▼
+apply_coverage(选区, 结果, mode)
+```
+
+- **为什么不用 BK 做主求解器**：每个自由像素都有一条很小的汇边（面积代价），BK 每次增广只能推走一个像素的代价，30 px 单击要 100 ms 以上；push-relabel 让超额就地向外扩散，同一单击 13 ms。
+- **加选 / 减选**：笔迹附近（距离 ≤ grow + 2·r + 4）已选的像素（减选时是未选的像素）当作硬前景，所以新的一笔会与原选区连上，不在接触处留缝；更远处这些像素代价为 0、彼此之间边权为 0，割不会因为原选区的边界去改动远处的选区。这一条是我们的规则，Photoshop 上没有实测。
+- **增强边缘**：PhotoCraft 用平滑 10；我们的 `refine_selection` 平滑是三次盒式模糊，σ 远大于它，边缘会糊成 75 / 179，所以只用半径和对比度。边缘内的 253–254 是 PhotoCraft #12923 的实测值。
+- **确定性**：并行的窗口按顺序取第一个不碰边的，与逐个尝试结果相同；同一输入两次结果逐字节相同（单元测试）。
+- **性能**（`editor-bench --quick`，Apple M4 10 线程，合成场景，算子本身不含提交）：
+
+| 场景 | 3840×2160 | 6000×4000 |
+|---|---|---|
+| 30 px 单击背景 | 10.0 ms | 9.5 ms |
+| 30 px 单击 500 px 方块（太大，只选笔迹） | 12.6 ms | 7.9 ms |
+| 120 px 在大圆里拖 8 点 | 68.5 ms | 44.3 ms |
+| 200 px 横扫天空 40 点（选中 83 万 / 172 万工作像素） | 72.8 ms | 66.2 ms |
+| 同一笔每次重发（2–40 点）中位 / 最大 | 52.8 / 81.9 ms | 66.2 / 92.4 ms |
+
+  优化顺序（火焰图 `tools/flame-native.sh`，循环 `--loop quick-sky`）：BK → push-relabel（2.9 s → 0.49 s）；直接割的阈值 30 万 → 10 万节点（0.26 s，Photoshop 规则仍全部通过，4 万时弱边规则失败）；带宽用圆盘膨胀代替整幅 EDT、边权查表、只遍历自由像素、EDT 并行（0.14 s）；三个窗口并行（0.07 s）。剩下的热点是 push-relabel 本身（约 60 %），其次是窗口读取与放大。
+- **边缘图**（`edges.read`）：合成在区域外扩 2 px 读入，预乘后的 R、G、B、A 各做 3×3 Sobel，取最强通道；强度 `min(|g|/4, 1)`，梯度轴角度（模 π）量化到 256 级；沿梯度量化到 8 方向做非极大抑制，脊上的亚像素偏移由三点抛物线顶点给出（±0.5 px，int8，0x80 表示不是脊）。页面按 256² 块读取，按文档修订号缓存（最多 256 块），活线搜索在页面上逐帧做（ADR-004）。
 
 ### 6.41 其它算子说明
 
