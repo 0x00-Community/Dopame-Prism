@@ -551,6 +551,14 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     layer.raster = Raster(w, h);
     return layer;
   };
+  auto pixel_mask = [&](const PsdMask &m) {
+    LayerMask mask;
+    mask.value = m.default_color;
+    mask.enabled = !m.disabled;
+    mask.generation = ++generation_clock;
+    mask.grid = mask_from_bytes(w, h, mask.value, m.rect, m.bytes.data(), static_cast<std::size_t>(m.rect.w), pool);
+    return mask;
+  };
   if (psd.layers.empty()) {
     Layer layer = new_layer("Background");
     if (!psd.merged.empty()) {
@@ -596,13 +604,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       group.raster = Raster(w, h);
       group.parent = open.empty() ? "" : open.back();
       if (l.has_mask) {
-        LayerMask mask;
-        mask.value = l.mask.default_color;
-        mask.enabled = !l.mask.disabled;
-        mask.generation = ++generation_clock;
-        mask.grid = mask_from_bytes(w, h, mask.value, l.mask.rect, l.mask.bytes.data(),
-                                    static_cast<std::size_t>(l.mask.rect.w), pool);
-        group.mask = std::move(mask);
+        group.mask = pixel_mask(l.mask);
         ++masks;
       }
       if (l.blend_key == "pass") {
@@ -632,14 +634,8 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       if (!blend_from_key(l.blend_key, layer.blend)) {
         report.degraded("adjustment layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
       }
-      LayerMask mask;
-      mask.value = l.has_mask ? l.mask.default_color : 255;
-      mask.enabled = !l.has_mask || !l.mask.disabled;
-      mask.generation = ++generation_clock;
       if (l.has_mask) {
-        mask.grid = mask_from_bytes(w, h, mask.value, l.mask.rect, l.mask.bytes.data(),
-                                    static_cast<std::size_t>(l.mask.rect.w), pool);
-        layer.mask = std::move(mask);
+        layer.mask = pixel_mask(l.mask);
       } else {
         layer.mask = make_layer_mask(MaskSource::RevealAll, nullptr, w, h, pool);
       }
@@ -693,13 +689,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       report.degraded("layer " + name + ": pixels outside the canvas cropped");
     }
     if (l.has_mask) {
-      LayerMask mask;
-      mask.value = l.mask.default_color;
-      mask.enabled = !l.mask.disabled;
-      mask.generation = ++generation_clock;
-      mask.grid = mask_from_bytes(w, h, mask.value, l.mask.rect, l.mask.bytes.data(),
-                                  static_cast<std::size_t>(l.mask.rect.w), pool);
-      layer.mask = std::move(mask);
+      layer.mask = pixel_mask(l.mask);
       ++masks;
     }
     if (has_block(l, {"TySh", "tySh"})) {
