@@ -830,6 +830,8 @@ const TOOL_KEYS = [
   'pencilAutoErase',
   'mixer',
   'eraseToHistory',
+  'spot',
+  'remove',
 ] as const
 
 export type ToolKey = (typeof TOOL_KEYS)[number]
@@ -856,6 +858,8 @@ const TOOL_GROUPS: Readonly<Record<string, readonly ToolKey[]>> = {
   move: ['moveOptions'],
   zoom: ['zoomOut'],
   crop: ['cropRatio', 'cropDelete'],
+  spotHealing: ['brush', 'spot'],
+  remove: ['brush', 'remove'],
 }
 
 export function toolSettingKeys(tool: string): readonly ToolKey[] {

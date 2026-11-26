@@ -146,12 +146,28 @@ export function restoreToolMemory(): () => void {
     if (id) groupTool[g.key] = id
   }
   const tool = TOOLS.find((t) => t.id === m.tool)?.id
-  store.set({ groupTool, ...(tool ? { tool } : {}), ...(m.fg ? { fg: [...m.fg] } : {}), ...(m.bg ? { bg: [...m.bg] } : {}) })
+  const o = m.options
+  store.set((s) => ({
+    groupTool,
+    ...(tool ? { tool } : {}),
+    ...(m.fg ? { fg: [...m.fg] } : {}),
+    ...(m.bg ? { bg: [...m.bg] } : {}),
+    ...(o?.size !== undefined ? { brush: { ...s.brush, size: o.size } } : {}),
+    ...(o?.spot ? { spot: o.spot } : {}),
+    ...(o?.remove ? { remove: o.remove } : {}),
+  }))
   let last = store.state
   return store.subscribe(() => {
     const s = store.state
-    if (s.tool === last.tool && s.groupTool === last.groupTool && s.fg === last.fg && s.bg === last.bg) return
+    const same = s.tool === last.tool && s.groupTool === last.groupTool && s.fg === last.fg && s.bg === last.bg
+    if (same && s.brush.size === last.brush.size && s.spot === last.spot && s.remove === last.remove) return
     last = s
-    saveToolMemory({ tool: s.tool, groupTool: s.groupTool, fg: [s.fg[0], s.fg[1], s.fg[2]], bg: [s.bg[0], s.bg[1], s.bg[2]] })
+    saveToolMemory({
+      tool: s.tool,
+      groupTool: s.groupTool,
+      fg: [s.fg[0], s.fg[1], s.fg[2]],
+      bg: [s.bg[0], s.bg[1], s.bg[2]],
+      options: { size: s.brush.size, spot: s.spot, remove: s.remove },
+    })
   })
 }
