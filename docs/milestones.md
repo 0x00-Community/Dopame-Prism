@@ -78,6 +78,19 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 
 **里程碑 254：画笔姿态（Brush Pose）**：画笔设置左栏“画笔姿态”（在传递之后，Photoshop 的位置）：倾斜 X / Y（−100 % … 100 %，对应 ±90°）、压力（1–100 %），以及“覆盖倾斜”“覆盖压力”。开启后鼠标输入一律用这里的倾斜和压力（鼠标本来没有），笔输入只在勾了覆盖时才用，所以用笔压 / 笔倾斜控制大小、角度、圆度、不透明度、流量的笔刷在鼠标下也能按设定的姿态工作；画笔设置底部预览同样经过姿态。只在页面里（`tools/dabs.ts` 的 `posed`），Worker 不变。没做：旋转（笔的转动角还没有进笔输入）。截图核对：60 px、圆度 30 % 的笔，大小控制 = 笔压、角度控制 = 笔倾斜；姿态关时鼠标笔迹全尺寸、扁椭圆水平；姿态开（压力 30 %、倾斜 Y 100 %）时笔迹变细、椭圆转向；预览与提交 golden 差 0。
 
+**里程碑 351：历史的字节预算与导入接收**（PhotoCraft 对照 README D7、05 §4.1、02 P2-11）：
+
+- **记账**：Worker 按“新到旧”的顺序给历史记账：当前状态 → 快照 → 停放的预览分支 → 各条历史，每块瓦片按指针只记一次（整层共享的填充瓦片只记一块，空瓦片 0 字节）；指针和上一个状态相同的图层只做指针比较。没有用 `use_count == 1`：相邻两条历史的 after / before 是同一批指针，历史里的瓦片计数永远不会是 1。代码在 `native/src/document/history_memory.cpp`。
+- **裁剪**：超出预算时从最老的撤销步开始丢，最新一步总是保留，redo 步不按字节丢；步数上限 50 照旧。预算缺省为物理内存的 1/8（本机 16 GiB → 2.0 GiB，夹在 256 MiB..8 GiB，读不到内存时 1 GiB），首选项 ▸ 性能 ▸ History Memory 全局设置，或 `history.configure {document_id, budget_bytes}` 按文档设置。
+- **快照与历史记录画笔的源**：快照永远不被裁剪。页面把历史记录画笔的源告诉 Worker（打开时为第 0 步，之后是用户点的那一行）；裁剪或清除要丢掉源所在的那一步时，先把它存成 “History Brush Source” 快照再丢；快照已满 64 个时源那一步保留、裁剪停在它前面（此时可能超出预算，面板显示真实数字）。历史记录画笔现在也能以快照为源。
+- **读数**：`history.list` 返回 `memory {history_bytes, budget_bytes, budget_from, snapshot_bytes, document_bytes, physical_bytes}` 与 `source`，`history.purge` 返回 `freed_bytes`；History 面板菜单显示 “History: X of Y”，清除对话框和状态栏显示字节数。日志与恢复语义不变。
+- **导入接收**：`document.open` / `document.open_png` / `image.place` 在解码前估算内存（瓦片网格 + 解码工作区，16 位 PNG 或 EXIF 旋转 ×2；PSD 按每个图层记录的瓦片网格 + 解码通道），与“物理内存 70 % − Worker 当前 footprint”比较，放不下就回 `OUT_OF_BUDGET` 并附 `details {reason, estimate_bytes, available_bytes, budget_bytes, estimate}`；读不到图层记录时 `estimate` 为 `canvas_only` 并在消息里说明。页面显示 Worker 的句子，清掉“Decoding…”。
+- **测量**（Apple M4，macOS 26.5.2）：
+  - `editor-bench --loop journal-growth`，2048²、1000 步（进程内，不经运行时）：64 MiB 预算下历史始终 ≤ 64 MiB（74–85 步），`vmmap` 物理 footprint 97.4M；自动预算（2 GiB）下 1000 步 809 MiB 历史、footprint 863.6M。`history.list`（含记账）0.2–2.8 ms（8192²、300 步 1.8 ms），恢复仍是 12 ms。
+  - 运行时 `acdev-next-8651fb4-f7ac8ab`，Bun 1.4.5：History Memory 设 32 MiB，4096² 新文档画 40 笔 300 px，面板显示 “History: 32 MiB of 32 MiB”、剩 6 步加源快照，Worker footprint 31 → 112 MB；历史记录画笔从源快照画出白色；清除历史 “Purged 6 history states (32 MiB)”，footprint 112 → 89 MB；16384² × 8 图层 PSD 被拒绝（估算 16.0 GiB，可用 11.1 GiB），footprint 不变、Worker 继续运行。截图逐张看过。
+- 测试：原生 491 → 498（`test_history_memory.cpp`：去重、裁剪顺序、最新步与 redo、清除字节、源转快照、64 快照满时源优先、四条拒绝路径与 `canvas_only`），页面单元测试 +3。`7cf8e25`、`64b309d`。
+- **没做**：Linux 内存探测只编译未运行；置入嵌入对象的拒绝只有原生测试，没在界面里试；只计像素瓦片（JSON、路径、PSD 保留块不计）；尺寸调整、滤镜、新建文档不做估算；不溢出到磁盘；自动预算是固定的 1/8 而不是研究里的“70 % − 当前占用”（为了面板上的 “X of Y” 稳定）。
+
 **里程碑 350：逐通道曲线和色阶、色相/饱和度的着色与六段色彩范围、黑白的色调**（PhotoCraft 对照 README C2、04 §5.1–5.4）：
 
 - **线格式**：原有键不变，新增可选键。
