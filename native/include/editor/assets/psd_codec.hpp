@@ -24,8 +24,20 @@ struct PsdMask {
   IRect rect;
   std::uint8_t default_color = 255;
   bool disabled = false;
+  bool from_render = false;
   std::vector<std::uint8_t> bytes;
 };
+
+struct PsdMaskParams {
+  std::uint8_t user_density = 255;
+  double user_feather = 0.0;
+  std::uint8_t vector_density = 255;
+  double vector_feather = 0.0;
+};
+
+bool psd_mask_params_set(const PsdMaskParams &p);
+std::vector<std::uint8_t> psd_mask_record(const IRect &rect, std::uint8_t default_color, bool disabled, bool from_render,
+                                          const PsdMaskParams &params, bool real);
 
 struct PsdBlock {
   std::string key;
@@ -51,6 +63,9 @@ struct PsdLayer {
   PsdSection section = PsdSection::None;
   bool has_mask = false;
   PsdMask mask;
+  bool has_real_mask = false;
+  PsdMask real_mask;
+  PsdMaskParams mask_params;
   std::vector<std::string> blocks;
   std::vector<PsdBlock> kept;
 };
@@ -104,6 +119,7 @@ struct PsdOutLayer {
   IRect mask_rect;
   std::uint8_t mask_default = 255;
   bool mask_disabled = false;
+  PsdMaskParams mask_params;
   PsdRows mask;
   std::vector<PsdBlock> blocks;
   std::vector<PsdBlock> kept;

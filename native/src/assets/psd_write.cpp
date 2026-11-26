@@ -168,6 +168,53 @@ std::uint8_t palette_index(const std::vector<std::array<std::uint8_t, 3>> &palet
 
 }
 
+bool psd_mask_params_set(const PsdMaskParams &p) {
+  return p.user_density != 255 || p.user_feather > 0.0 || p.vector_density != 255 || p.vector_feather > 0.0;
+}
+
+std::vector<std::uint8_t> psd_mask_record(const IRect &rect, std::uint8_t default_color, bool disabled, bool from_render,
+                                          const PsdMaskParams &params, bool real) {
+  std::vector<std::uint8_t> out;
+  ByteWriter<std::vector<std::uint8_t>> w(out);
+  const bool with_params = psd_mask_params_set(params);
+  auto put_rect = [&] {
+    w.i32(rect.y);
+    w.i32(rect.x);
+    w.i32(rect.bottom());
+    w.i32(rect.right());
+  };
+  put_rect();
+  w.u8(default_color);
+  w.u8(static_cast<std::uint8_t>((disabled ? 0x02 : 0x00) | (from_render ? 0x08 : 0x00) | (with_params ? 0x10 : 0x00)));
+  if (real) {
+    w.u8(disabled ? 0x02 : 0x00);
+    w.u8(default_color);
+    put_rect();
+  }
+  if (with_params) {
+    const bool user_density = params.user_density != 255;
+    const bool user_feather = params.user_feather > 0.0;
+    const bool vector_density = params.vector_density != 255;
+    const bool vector_feather = params.vector_feather > 0.0;
+    w.u8(static_cast<std::uint8_t>((user_density ? 1 : 0) | (user_feather ? 2 : 0) | (vector_density ? 4 : 0) |
+                                   (vector_feather ? 8 : 0)));
+    if (user_density) {
+      w.u8(params.user_density);
+    }
+    if (user_feather) {
+      w.f64(params.user_feather);
+    }
+    if (vector_density) {
+      w.u8(params.vector_density);
+    }
+    if (vector_feather) {
+      w.f64(params.vector_feather);
+    }
+  }
+  w.zeros((4 - out.size() % 4) % 4);
+  return out;
+}
+
 void write_psd_flat(int width, int height, int mode, const std::vector<std::array<std::uint8_t, 3>> &palette,
                     const PsdRows &rgba, const PsdSink &sink, ThreadPool &pool,
                     const std::vector<PsdResource> &resources) {
@@ -263,9 +310,30 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       plane.lane = lanes[i];
       p.planes.push_back(std::move(plane));
     }
+    const bool record = layer.has_mask || psd_mask_params_set(layer.mask_params);
+    std::vector<std::uint8_t> mask_record;
+    bool real = false;
     if (layer.has_mask) {
+      mask_record = psd_mask_record(layer.mask_rect, layer.mask_default, layer.mask_disabled, false, layer.mask_params,
+                                    false);
+      if (mask_record.size() >= 36) {
+        real = true;
+        mask_record = psd_mask_record(layer.mask_rect, layer.mask_default, layer.mask_disabled, false,
+                                      layer.mask_params, true);
+      }
+    } else if (record) {
+      mask_record = psd_mask_record(IRect{}, 255, false, true, layer.mask_params, false);
+    }
+    if (record) {
       Plane plane;
       plane.id = -2;
+      plane.rect = layer.has_mask ? layer.mask_rect : IRect{};
+      plane.mask = true;
+      p.planes.push_back(std::move(plane));
+    }
+    if (real) {
+      Plane plane;
+      plane.id = -3;
       plane.rect = layer.mask_rect;
       plane.mask = true;
       p.planes.push_back(std::move(plane));
@@ -275,23 +343,17 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
       colour.push_back(&p.planes[static_cast<std::size_t>(i)]);
     }
     measure(colour, layer_lanes, layer.rgba, pool, depth);
-    if (layer.has_mask) {
-      measure({&p.planes[static_cast<std::size_t>(colour_planes)]}, 1, layer.mask, pool, depth);
+    if (record) {
+      std::vector<Plane *> masks;
+      for (std::size_t i = static_cast<std::size_t>(colour_planes); i < p.planes.size(); ++i) {
+        masks.push_back(&p.planes[i]);
+      }
+      measure(masks, 1, layer.mask, pool, depth);
     }
     ByteBuffer &x = p.extra;
     ByteWriter<ByteBuffer> w(x);
-    if (layer.has_mask) {
-      w.u32(20);
-      w.i32(layer.mask_rect.y);
-      w.i32(layer.mask_rect.x);
-      w.i32(layer.mask_rect.bottom());
-      w.i32(layer.mask_rect.right());
-      w.u8(layer.mask_default);
-      w.u8(layer.mask_disabled ? 0x02 : 0x00);
-      w.zeros(2);
-    } else {
-      w.u32(0);
-    }
+    w.u32(static_cast<std::uint32_t>(mask_record.size()));
+    w.bytes(mask_record.data(), mask_record.size());
     w.u32(0);
     const std::string pascal = utf8_to_mac_roman(layer.name).substr(0, 255);
     w.u8(static_cast<std::uint8_t>(pascal.size()));

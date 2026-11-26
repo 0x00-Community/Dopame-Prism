@@ -34,6 +34,19 @@ std::uint32_t protect_from_locks(std::uint8_t locks) {
          (locks & kLockAll ? kProtectAll : 0u);
 }
 
+std::uint8_t density_byte(double density) {
+  return static_cast<std::uint8_t>(std::lround(std::clamp(density, 0.0, 1.0) * 255.0));
+}
+
+double density_from_byte(std::uint8_t byte) {
+  const long percent = std::lround(byte * 100.0 / 255.0);
+  return (percent * 255 + 50) / 100 == byte ? percent / 100.0 : byte / 255.0;
+}
+
+double feather_from_psd(double feather) { return std::isfinite(feather) ? std::clamp(feather, 0.0, 1000.0) : 0.0; }
+
+bool density_kept(double density) { return density_from_byte(density_byte(density)) == density; }
+
 constexpr std::size_t kMaxReportLines = 40;
 
 struct BlendKey {
@@ -559,6 +572,37 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     mask.grid = mask_from_bytes(w, h, mask.value, m.rect, m.bytes.data(), static_cast<std::size_t>(m.rect.w), pool);
     return mask;
   };
+  int vector_masks = 0;
+  auto import_masks = [&](Layer &layer, const PsdLayer &l, const std::string &what) {
+    bool approximated = false;
+    if (std::optional<VectorMask> vm = vector_mask_from_psd(l, w, h, approximated)) {
+      vm->density = density_from_byte(l.mask_params.vector_density);
+      vm->feather = feather_from_psd(l.mask_params.vector_feather);
+      layer.vmask = std::move(*vm);
+      ++vector_masks;
+      if (approximated) {
+        report.degraded(what + ": vector mask shape operations combined as one area");
+      }
+    } else if (has_block(l, {"vmsk", "vsms"})) {
+      report.degraded(what + ": vector mask ignored");
+    }
+    const PsdMask *pixel = l.has_real_mask                                  ? &l.real_mask
+                           : l.has_mask && !(l.mask.from_render && layer.vmask) ? &l.mask
+                                                                                : nullptr;
+    if (!pixel) {
+      return false;
+    }
+    layer.mask = pixel_mask(*pixel);
+    layer.mask->density = density_from_byte(l.mask_params.user_density);
+    layer.mask->feather = feather_from_psd(l.mask_params.user_feather);
+    return true;
+  };
+  auto modelled_masks = [](const Layer &layer, std::set<std::string> keys) {
+    if (layer.vmask) {
+      keys.insert({"vmsk", "vsms"});
+    }
+    return keys;
+  };
   if (psd.layers.empty()) {
     Layer layer = new_layer("Background");
     if (!psd.merged.empty()) {
@@ -578,7 +622,6 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   int adjustments = 0;
   int fills = 0;
   int styled = 0;
-  int vector_masks = 0;
   int masks = 0;
   int groups = 0;
   int kept_blocks = 0;
@@ -603,8 +646,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       group.generation = ++generation_clock;
       group.raster = Raster(w, h);
       group.parent = open.empty() ? "" : open.back();
-      if (l.has_mask) {
-        group.mask = pixel_mask(l.mask);
+      if (import_masks(group, l, "group " + quoted(l.name))) {
         ++masks;
       }
       if (l.blend_key == "pass") {
@@ -615,7 +657,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
           report.degraded("group " + quoted(l.name) + ": blend mode '" + l.blend_key + "' replaced by Normal");
         }
       }
-      kept_blocks += keep_blocks(group, l, {});
+      kept_blocks += keep_blocks(group, l, modelled_masks(group, {}));
       state.layers.push_back(std::move(group));
       ++groups;
       continue;
@@ -634,15 +676,13 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       if (!blend_from_key(l.blend_key, layer.blend)) {
         report.degraded("adjustment layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
       }
-      if (l.has_mask) {
-        layer.mask = pixel_mask(l.mask);
-      } else {
+      if (!import_masks(layer, l, "adjustment layer " + name)) {
         layer.mask = make_layer_mask(MaskSource::RevealAll, nullptr, w, h, pool);
       }
       for (const std::string &note : adj.notes) {
         report.degraded("adjustment layer " + name + " (" + adj.name + "): " + note);
       }
-      kept_blocks += keep_blocks(layer, l, kAdjustKeys);
+      kept_blocks += keep_blocks(layer, l, modelled_masks(layer, kAdjustKeys));
       state.layers.push_back(std::move(layer));
       ++adjustments;
       continue;
@@ -688,8 +728,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     if (l.pixels.w * static_cast<std::int64_t>(l.pixels.h) != l.rect.w * static_cast<std::int64_t>(l.rect.h)) {
       report.degraded("layer " + name + ": pixels outside the canvas cropped");
     }
-    if (l.has_mask) {
-      layer.mask = pixel_mask(l.mask);
+    if (import_masks(layer, l, "layer " + name)) {
       ++masks;
     }
     if (has_block(l, {"TySh", "tySh"})) {
@@ -710,16 +749,6 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       report.degraded("fill layer " + name + " imported as pixels" +
                       (fill.notes.empty() ? std::string() : " (" + fill.notes.front() + ")"));
     }
-    bool approximated = false;
-    if (std::optional<VectorMask> vm = vector_mask_from_psd(l, w, h, approximated)) {
-      layer.vmask = std::move(*vm);
-      ++vector_masks;
-      if (approximated) {
-        report.degraded("layer " + name + ": vector mask shape operations combined as one area");
-      }
-    } else if (has_block(l, {"vmsk", "vsms"})) {
-      report.degraded("layer " + name + ": vector mask ignored");
-    }
     const PsdStyleImport fx = style_from_psd(l.kept);
     if (fx.found && fx.ok) {
       if (fx.style.any_enabled()) {
@@ -736,10 +765,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
                   (fx.notes.empty() ? std::string() : " (" + fx.notes.front() + ")"));
     }
     layer.clipped = l.clipping;
-    std::set<std::string> modelled;
-    if (layer.vmask) {
-      modelled.insert({"vmsk", "vsms"});
-    }
+    std::set<std::string> modelled = modelled_masks(layer, {});
     if (layer.fill_layer) {
       modelled.insert({"SoCo", "GdFl"});
     }
@@ -866,14 +892,23 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     if (layer.vmask) {
       o.blocks.push_back({"vmsk", vector_mask_block(*layer.vmask, state.width, state.height)});
       ++vector_masks;
-      if (layer.vmask->density < 1.0 || layer.vmask->feather > 0.0) {
-        report.degraded("layer " + quoted(layer.name) + ": vector mask density and feather not saved");
+      o.mask_params.vector_density = density_byte(layer.vmask->density);
+      o.mask_params.vector_feather = layer.vmask->feather;
+      if (!density_kept(layer.vmask->density)) {
+        report.degraded("layer " + quoted(layer.name) + ": vector mask density saved as " +
+                        std::to_string(o.mask_params.vector_density) + "/255");
       }
     }
     if (!layer.mask) {
       return;
     }
     const LayerMask *mask = &*layer.mask;
+    o.mask_params.user_density = density_byte(mask->density);
+    o.mask_params.user_feather = mask->feather;
+    if (!density_kept(mask->density)) {
+      report.degraded("layer " + quoted(layer.name) + ": mask density saved as " +
+                      std::to_string(o.mask_params.user_density) + "/255");
+    }
     o.has_mask = true;
     o.mask_rect = intersect(stored_bounds(*mask->grid), canvas);
     o.mask_default = mask->value;

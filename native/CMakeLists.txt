@@ -230,6 +230,7 @@ add_executable(editor_tests
   tests/operators/test_filter.cpp
   tests/assets/test_psd.cpp
   tests/document/test_psd_layers.cpp
+  tests/document/test_psd_masks.cpp
   tests/document/test_psd_kept.cpp
   tests/document/test_recovery.cpp
   tests/document/test_adjust_layers.cpp

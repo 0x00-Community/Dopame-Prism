@@ -144,17 +144,51 @@ IRect rect_from(std::int32_t top, std::int32_t left, std::int32_t bottom, std::i
   return {left, top, right - left, bottom - top};
 }
 
-void parse_extra(ByteReader &r, std::size_t end, PsdLayer &layer, bool wide_file) {
+IRect read_rect(ByteReader &r) {
+  const std::int32_t top = r.i32();
+  const std::int32_t left = r.i32();
+  const std::int32_t bottom = r.i32();
+  const std::int32_t right = r.i32();
+  return rect_from(top, left, bottom, right);
+}
+
+void parse_mask_params(ByteReader &r, std::size_t end, PsdMaskParams &out) {
+  if (r.pos() + 1 > end) {
+    return;
+  }
+  const std::uint8_t bits = r.u8();
+  if ((bits & 1u) != 0 && r.pos() + 1 <= end) {
+    out.user_density = r.u8();
+  }
+  if ((bits & 2u) != 0 && r.pos() + 8 <= end) {
+    out.user_feather = r.f64();
+  }
+  if ((bits & 4u) != 0 && r.pos() + 1 <= end) {
+    out.vector_density = r.u8();
+  }
+  if ((bits & 8u) != 0 && r.pos() + 8 <= end) {
+    out.vector_feather = r.f64();
+  }
+}
+
+void parse_extra(ByteReader &r, std::size_t end, PsdLayer &layer, bool wide_file, bool real_channel) {
   const std::uint32_t mask_len = r.u32();
   const std::size_t mask_end = r.pos() + mask_len;
   if (mask_len >= 18) {
-    const std::int32_t top = r.i32();
-    const std::int32_t left = r.i32();
-    const std::int32_t bottom = r.i32();
-    const std::int32_t right = r.i32();
-    layer.mask.rect = rect_from(top, left, bottom, right);
+    layer.mask.rect = read_rect(r);
     layer.mask.default_color = r.u8();
-    layer.mask.disabled = (r.u8() & 0x02) != 0;
+    const std::uint8_t flags = r.u8();
+    layer.mask.disabled = (flags & 0x02) != 0;
+    layer.mask.from_render = (flags & 0x08) != 0;
+    if (real_channel && r.pos() + 18 <= mask_end) {
+      layer.real_mask.disabled = (r.u8() & 0x02) != 0;
+      layer.real_mask.default_color = r.u8();
+      layer.real_mask.rect = read_rect(r);
+      layer.has_real_mask = true;
+    }
+    if ((flags & 0x10) != 0) {
+      parse_mask_params(r, mask_end, layer.mask_params);
+    }
   }
   r.seek(mask_end);
   r.skip(r.u32());
@@ -242,7 +276,9 @@ void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &
     if (extra_end > end) {
       throw PsdError("PSD layer record runs past the layer section");
     }
-    parse_extra(r, extra_end, rec.layer, wide);
+    const bool real_channel =
+        std::any_of(rec.channels.begin(), rec.channels.end(), [](const ChannelRef &c) { return c.id == -3; });
+    parse_extra(r, extra_end, rec.layer, wide, real_channel);
   }
   for (Record &rec : records) {
     for (ChannelRef &ref : rec.channels) {
@@ -265,10 +301,10 @@ void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &
   pool.parallel_for(jobs.size(), [&](std::size_t j) {
     const Record &rec = records[jobs[j].record];
     const ChannelRef &ref = rec.channels[jobs[j].channel];
-    if (ref.id < -2) {
+    if (ref.id < -3 || (ref.id == -3 && !rec.layer.has_real_mask)) {
       return;
     }
-    const IRect area = ref.id == -2 ? rec.layer.mask.rect : rec.layer.rect;
+    const IRect area = ref.id == -3 ? rec.layer.real_mask.rect : ref.id == -2 ? rec.layer.mask.rect : rec.layer.rect;
     planes[j] = decode_channel(r.at(ref.offset), ref.length, area.w, area.h, doc.depth, wide,
                                doc.depth == 16 && ref.id >= -1 ? &lows[j] : nullptr);
   });
@@ -289,6 +325,10 @@ void parse_layers(ByteReader &r, std::size_t end, PsdDocument &doc, ThreadPool &
       if (id == -2) {
         layer.has_mask = true;
         layer.mask.bytes = std::move(plane);
+        continue;
+      }
+      if (id == -3) {
+        layer.real_mask.bytes = std::move(plane);
         continue;
       }
       const int lane = id == -1 ? 3 : doc.color_mode == 1 ? (id == 0 ? 0 : -1) : (id <= 2 ? id : -1);

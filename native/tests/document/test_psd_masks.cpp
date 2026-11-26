@@ -1,0 +1,246 @@
+#include "service_env.hpp"
+
+#include "editor/assets/psd_codec.hpp"
+
+#include <cstdio>
+
+using namespace service_env;
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+
+std::string hex(const Bytes &b) {
+  std::string out;
+  char buf[3];
+  for (std::uint8_t v : b) {
+    std::snprintf(buf, sizeof buf, "%02x", v);
+    out += buf;
+  }
+  return out;
+}
+
+Bytes download(Env &env, const Json &exported) {
+  Bytes file;
+  const std::size_t size = exported["size"];
+  for (std::size_t at = 0; at < size; at += 1 << 20) {
+    Call r = env.call("asset.read", {{"asset_id", exported["asset_id"]}, {"offset", at}, {"length", 1 << 20}});
+    if (!r.ok()) {
+      break;
+    }
+    file.insert(file.end(), r.binary.bytes(), r.binary.bytes() + r.binary.size);
+  }
+  return file;
+}
+
+std::string node_id(Env &env, const std::string &doc, const std::string &name) {
+  const Json snap = env.snapshot(doc);
+  for (const Json &n : snap["nodes"]) {
+    if (n["name"] == name) {
+      return n["id"];
+    }
+  }
+  return "";
+}
+
+Json by_name(const Json &nodes, const std::string &name) {
+  for (const Json &n : nodes) {
+    if (n["name"] == name) {
+      return n;
+    }
+  }
+  return Json();
+}
+
+Json rect_selection(int x, int y, int w, int h) {
+  return {{"op", "selection.set"},
+          {"args", {{"mode", "replace"}, {"shape", {{"kind", "ellipse"}, {"x", x}, {"y", y}, {"w", w}, {"h", h}}},
+                    {"antialias", true}, {"feather", 0}}}};
+}
+
+Json square_path(double x0, double y0, double x1, double y1) {
+  auto a = [](double x, double y) { return Json::array({x, y, x, y, x, y}); };
+  return Json::array(
+      {Json{{"closed", true}, {"anchors", Json::array({a(x0, y0), a(x1, y0), a(x1, y1), a(x0, y1)})}}});
+}
+
+PsdDocument parse(const Bytes &file) {
+  ThreadPool pool(2);
+  PsdDocument psd;
+  std::string error;
+  CHECK(read_psd(file.data(), file.size(), psd, error, pool));
+  return psd;
+}
+
+const PsdLayer *layer_named(const PsdDocument &psd, const std::string &name) {
+  for (const PsdLayer &l : psd.layers) {
+    if (l.name == name) {
+      return &l;
+    }
+  }
+  return nullptr;
+}
+
+}
+
+TEST(psd_mask_record_bytes_match_photoshop_files) {
+  const PsdMaskParams none;
+  CHECK_EQ(hex(psd_mask_record(IRect{1, 25, 23, 8}, 0, false, false, none, false)),
+           std::string("0000001900000001000000210000001800000000"));
+  PsdMaskParams user;
+  user.user_density = 64;
+  CHECK_EQ(hex(psd_mask_record(IRect{1, 25, 23, 8}, 0, false, false, user, false)),
+           std::string("0000001900000001000000210000001800100140"));
+  PsdMaskParams vector;
+  vector.vector_density = 64;
+  CHECK_EQ(hex(psd_mask_record(IRect{15, -1, 18, 10}, 0, false, true, vector, false)),
+           std::string("ffffffff0000000f000000090000002100180440"));
+  PsdMaskParams three;
+  three.user_feather = 3.0;
+  three.vector_density = 191;
+  three.vector_feather = 6.0;
+  CHECK_EQ(hex(psd_mask_record(IRect{0, 0, 256, 256}, 255, false, false, three, false)),
+           std::string("00000000000000000000010000000100ff100e4008000000000000bf4018000000000000"));
+  PsdMaskParams all;
+  all.user_density = 204;
+  all.user_feather = 2.6;
+  all.vector_density = 250;
+  all.vector_feather = 0.3;
+  CHECK_EQ(hex(psd_mask_record(IRect{23, 19, 162, 162}, 0, true, false, all, true)),
+           std::string("0000001300000017000000b5000000b9") + "00120200" + "0000001300000017000000b5000000b9" +
+               "0fcc4004cccccccccccdfa3fd333333333333300");
+  CHECK(!psd_mask_params_set(none));
+  CHECK(psd_mask_params_set(vector));
+}
+
+TEST(psd_mask_density_and_feather_round_trip) {
+  Env env;
+  Json snap = env.create(96, 64);
+  const std::string doc = snap["document_id"];
+  std::uint64_t rev = 0;
+  auto commit = [&](Json ops) {
+    Call r = env.commit(doc, rev, std::move(ops));
+    REQUIRE(r.ok());
+    ++rev;
+  };
+  commit({{{"op", "layer.create"}, {"args", {{"name", "Pixel"}, {"fill", {200, 40, 10, 255}}}}}});
+  const std::string pixel = node_id(env, doc, "Pixel");
+  commit({rect_selection(10, 8, 50, 40), {{"op", "mask.add"}, {"target_id", pixel}, {"args", {{"from", "selection"}}}},
+          {{"op", "selection.clear"}, {"args", Json::object()}},
+          {{"op", "mask.properties"}, {"target_id", pixel}, {"args", {{"density", 0.6}, {"feather", 12.5}}}}});
+  commit({{{"op", "layer.create"}, {"args", {{"name", "Vector"}, {"fill", {10, 120, 220, 255}}}}}});
+  const std::string vector = node_id(env, doc, "Vector");
+  commit({{{"op", "vector_mask.add"},
+           {"target_id", vector},
+           {"args", {{"from", "path"}, {"subpaths", square_path(40, 10, 90, 50)}}}},
+          {{"op", "vector_mask.properties"}, {"target_id", vector}, {"args", {{"density", 0.4}, {"feather", 7.25}}}}});
+  commit({{{"op", "layer.create"}, {"args", {{"name", "Both"}, {"fill", {30, 200, 90, 160}}}}}});
+  const std::string both = node_id(env, doc, "Both");
+  commit({rect_selection(0, 20, 70, 44), {{"op", "mask.add"}, {"target_id", both}, {"args", {{"from", "selection"}}}},
+          {{"op", "selection.clear"}, {"args", Json::object()}},
+          {{"op", "mask.properties"}, {"target_id", both}, {"args", {{"density", 0.85}, {"feather", 3.5}}}},
+          {{"op", "vector_mask.add"},
+           {"target_id", both},
+           {"args", {{"from", "path"}, {"subpaths", square_path(5, 5, 80, 60)}}}},
+          {{"op", "vector_mask.properties"}, {"target_id", both}, {"args", {{"density", 0.25}, {"feather", 2.0}}}}});
+  commit({{{"op", "layer.create"}, {"args", {{"name", "Inside"}, {"fill", {250, 250, 250, 220}}}}}});
+  const std::string inside = node_id(env, doc, "Inside");
+  commit({{{"op", "layer.group"}, {"target_id", inside}, {"args", {{"name", "Folder"}}}}});
+  const std::string folder = node_id(env, doc, "Folder");
+  commit({{{"op", "layer.blend.set"}, {"target_id", folder}, {"args", {{"mode", "normal"}}}},
+          rect_selection(20, 0, 60, 50), {{"op", "mask.add"}, {"target_id", folder}, {"args", {{"from", "selection"}}}},
+          {{"op", "selection.clear"}, {"args", Json::object()}},
+          {{"op", "mask.properties"}, {"target_id", folder}, {"args", {{"density", 0.35}, {"feather", 4.5}}}},
+          {{"op", "vector_mask.add"},
+           {"target_id", folder},
+           {"args", {{"from", "path"}, {"subpaths", square_path(0, 0, 70, 64)}}}},
+          {{"op", "vector_mask.properties"}, {"target_id", folder}, {"args", {{"density", 0.5}}}}});
+  commit({{{"op", "adjustment.create"}, {"args", {{"kind", "invert"}, {"name", "Invert"}}}}});
+  const std::string invert = node_id(env, doc, "Invert");
+  commit({{{"op", "vector_mask.add"},
+           {"target_id", invert},
+           {"args", {{"from", "path"}, {"subpaths", square_path(60, 30, 96, 64)}}}},
+          {{"op", "vector_mask.properties"}, {"target_id", invert}, {"args", {{"density", 0.7}, {"feather", 1.5}}}},
+          {{"op", "mask.properties"}, {"target_id", invert}, {"args", {{"density", 0.9}}}}});
+
+  const Json before = env.snapshot(doc)["nodes"];
+  const Bytes composite = env.read_composite(doc);
+  Call out = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(out.ok());
+  CHECK(out.result()["export_report"]["degraded"].empty());
+  CHECK(out.result()["export_report"]["lost"].empty());
+
+  const PsdDocument psd = parse(download(env, out.result()));
+  const PsdLayer *p = layer_named(psd, "Pixel");
+  REQUIRE(p != nullptr);
+  CHECK_EQ(int(p->mask_params.user_density), 153);
+  CHECK_EQ(p->mask_params.user_feather, 12.5);
+  CHECK(!p->has_real_mask);
+  const PsdLayer *v = layer_named(psd, "Vector");
+  REQUIRE(v != nullptr);
+  CHECK(v->has_mask);
+  CHECK(v->mask.from_render);
+  CHECK(v->mask.rect.empty());
+  CHECK_EQ(int(v->mask_params.vector_density), 102);
+  CHECK_EQ(v->mask_params.vector_feather, 7.25);
+  const PsdLayer *b = layer_named(psd, "Both");
+  REQUIRE(b != nullptr);
+  CHECK(b->has_real_mask);
+  CHECK(b->real_mask.rect == b->mask.rect);
+  CHECK(b->real_mask.bytes == b->mask.bytes);
+  CHECK_EQ(int(b->mask_params.user_density), 217);
+  CHECK_EQ(b->mask_params.user_feather, 3.5);
+  CHECK_EQ(int(b->mask_params.vector_density), 64);
+  CHECK_EQ(b->mask_params.vector_feather, 2.0);
+  const PsdLayer *f = layer_named(psd, "Folder");
+  REQUIRE(f != nullptr);
+  CHECK(f->section == PsdSection::GroupOpen);
+  CHECK_EQ(int(f->mask_params.user_density), 89);
+  CHECK_EQ(f->mask_params.user_feather, 4.5);
+  CHECK_EQ(int(f->mask_params.vector_density), 128);
+
+  Call back = env.call("document.open", {{"asset_id", out.result()["asset_id"]}});
+  REQUIRE(back.ok());
+  CHECK(back.result()["import_report"]["degraded"].empty());
+  CHECK(back.result()["import_report"]["lost"].empty());
+  const Json after = back.result()["nodes"];
+  REQUIRE(after.size() == before.size());
+  for (const char *name : {"Pixel", "Vector", "Both", "Folder", "Invert"}) {
+    const Json x = by_name(after, name);
+    const Json y = by_name(before, name);
+    REQUIRE(x.is_object());
+    CHECK_EQ(x.contains("mask"), y.contains("mask"));
+    CHECK_EQ(x.contains("vector_mask"), y.contains("vector_mask"));
+    if (y.contains("mask")) {
+      CHECK_EQ(x["mask"]["density"].get<double>(), y["mask"]["density"].get<double>());
+      CHECK_EQ(x["mask"]["feather"].get<double>(), y["mask"]["feather"].get<double>());
+      CHECK_EQ(x["mask"]["enabled"], y["mask"]["enabled"]);
+    }
+    if (y.contains("vector_mask")) {
+      CHECK_EQ(x["vector_mask"]["density"].get<double>(), y["vector_mask"]["density"].get<double>());
+      CHECK_EQ(x["vector_mask"]["feather"].get<double>(), y["vector_mask"]["feather"].get<double>());
+      CHECK_EQ(x["vector_mask"]["invert"], y["vector_mask"]["invert"]);
+    }
+  }
+  CHECK(env.read_composite(back.result()["document_id"]) == composite);
+}
+
+TEST(psd_mask_density_that_is_not_a_whole_percent_is_reported) {
+  Env env;
+  Json snap = env.create(16, 16);
+  const std::string doc = snap["document_id"];
+  REQUIRE(env.commit(doc, 0, {{{"op", "layer.create"}, {"args", {{"name", "Odd"}, {"fill", {1, 2, 3, 255}}}}}}).ok());
+  const std::string odd = node_id(env, doc, "Odd");
+  REQUIRE(env.commit(doc, 1,
+                     {{{"op", "mask.add"}, {"target_id", odd}, {"args", {{"from", "hide_all"}}}},
+                      {{"op", "mask.properties"}, {"target_id", odd}, {"args", {{"density", 0.123}}}}})
+              .ok());
+  Call out = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(out.ok());
+  const Json &degraded = out.result()["export_report"]["degraded"];
+  REQUIRE(degraded.size() == 1);
+  CHECK(degraded[0].get<std::string>().find("mask density saved as 31/255") != std::string::npos);
+  Call back = env.call("document.open", {{"asset_id", out.result()["asset_id"]}});
+  REQUIRE(back.ok());
+  CHECK_EQ(by_name(back.result()["nodes"], "Odd")["mask"]["density"].get<double>(), 0.12);
+}
