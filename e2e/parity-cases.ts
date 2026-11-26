@@ -1,0 +1,512 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const MAGIC = 0x31465044
+
+type Json = Record<string, unknown>
+type Rgba = readonly [number, number, number, number]
+
+interface Node {
+  readonly id: string
+  readonly kind: string
+  readonly parent_id: string | null
+  readonly name: string
+  readonly blend_mode: string
+  readonly opacity: number
+  readonly fill?: number
+  readonly clipped?: boolean
+  readonly mask?: Json
+  readonly style?: Json
+  readonly adjustment?: { readonly kind: string }
+}
+
+interface Snapshot {
+  readonly document_id: string
+  readonly revision: number
+  readonly width: number
+  readonly height: number
+  readonly bit_depth?: number
+  readonly nodes: readonly Node[]
+}
+
+interface Reply {
+  readonly result: Json
+  readonly bin: Uint8Array
+}
+
+class Worker {
+  readonly #proc: ChildProcessWithoutNullStreams
+  readonly #dir: string
+  #buf = new Uint8Array(0)
+  #waiters: Array<() => void> = []
+  #seq = 0
+
+  constructor(path: string) {
+    this.#dir = mkdtempSync(join(tmpdir(), 'parity-cases-'))
+    this.#proc = spawn(path, ['--data-dir', this.#dir])
+    this.#proc.stdout.on('data', (chunk: Uint8Array) => {
+      const next = new Uint8Array(this.#buf.length + chunk.length)
+      next.set(this.#buf)
+      next.set(chunk, this.#buf.length)
+      this.#buf = next
+      for (const w of this.#waiters.splice(0)) w()
+    })
+  }
+
+  async #read(n: number): Promise<Uint8Array> {
+    while (this.#buf.length < n) await new Promise<void>((resolve) => this.#waiters.push(resolve))
+    const out = this.#buf.slice(0, n)
+    this.#buf = this.#buf.slice(n)
+    return out
+  }
+
+  async call(method: string, payload: Json, binary: Uint8Array = new Uint8Array(0)): Promise<Reply> {
+    const body = new TextEncoder().encode(JSON.stringify({ protocol_version: '1.0', request_id: `p${++this.#seq}`, method, payload }))
+    const head = new Uint8Array(12)
+    const view = new DataView(head.buffer)
+    view.setUint32(0, MAGIC, true)
+    view.setUint32(4, body.length, true)
+    view.setUint32(8, binary.length, true)
+    this.#proc.stdin.write(head)
+    this.#proc.stdin.write(body)
+    if (binary.length > 0) this.#proc.stdin.write(binary)
+    const h = new DataView((await this.#read(12)).buffer)
+    if (h.getUint32(0, true) !== MAGIC) throw new Error('bad frame magic')
+    const reply = JSON.parse(new TextDecoder().decode(await this.#read(h.getUint32(4, true)))) as { ok: boolean; result: Json; error?: unknown }
+    const bin = h.getUint32(8, true) > 0 ? await this.#read(h.getUint32(8, true)) : new Uint8Array(0)
+    if (!reply.ok) throw new Error(`${method} failed: ${JSON.stringify(reply.error)}`)
+    return { result: reply.result, bin }
+  }
+
+  close(): void {
+    this.#proc.stdin.end()
+    rmSync(this.#dir, { recursive: true, force: true })
+  }
+}
+
+function storedIn8Bits(op: Json): Json {
+  const args = op.args as Json
+  if (op.op === 'layer.opacity.set') return { ...op, args: { opacity: Math.round((args.opacity as number) * 255) / 255 } }
+  if (op.op === 'layer.fill.set') return { ...op, args: { fill: Math.round((args.fill as number) * 255) / 255 } }
+  return op
+}
+
+class Doc {
+  snap: Snapshot
+
+  constructor(
+    readonly worker: Worker,
+    snap: Snapshot,
+  ) {
+    this.snap = snap
+  }
+
+  static async create(worker: Worker, name: string, width: number, height: number): Promise<Doc> {
+    const r = await worker.call('document.create', { name, width, height, background: 'white' })
+    return new Doc(worker, r.result as unknown as Snapshot)
+  }
+
+  get bg(): string {
+    return this.snap.nodes[0]!.id
+  }
+
+  async commit(ops: readonly Json[]): Promise<void> {
+    ops = ops.map(storedIn8Bits)
+    const tx = {
+      transaction_id: `tx${this.snap.revision}`,
+      expected_revision: this.snap.revision,
+      origin: 'human',
+      label: 'parity case',
+      policy: { principal: 'user', scopes: ['document:write'], approved: true },
+      operations: ops,
+    }
+    const r = await this.worker.call('edit.commit', { document_id: this.snap.document_id, transaction: tx })
+    this.snap = r.result.snapshot as Snapshot
+  }
+
+  async op(op: string, target: string | null, args: Json): Promise<void> {
+    await this.commit([{ op, ...(target ? { target_id: target } : {}), args }])
+  }
+
+  async added(op: string, target: string | null, args: Json): Promise<string> {
+    const before = new Set(this.snap.nodes.map((n) => n.id))
+    await this.op(op, target, args)
+    const fresh = this.snap.nodes.filter((n) => !before.has(n.id))
+    const id = fresh[fresh.length - 1]?.id
+    if (!id) throw new Error(`${op} created no node`)
+    return id
+  }
+
+  layer(name: string, fill?: Rgba): Promise<string> {
+    return this.added('layer.create', null, { name, ...(fill ? { fill } : {}) })
+  }
+
+  gradient(layer: string, x0: number, y0: number, x1: number, y1: number, from: Rgba, to: Rgba): Promise<void> {
+    return this.op('gradient.apply', layer, { kind: 'linear', x0, y0, x1, y1, from, to, opacity: 1 })
+  }
+
+  rect(layer: string, x: number, y: number, w: number, h: number, color: Rgba): Promise<void> {
+    return this.op('fill.apply', layer, { color, rect: { x, y, w, h } })
+  }
+
+  async ellipseMask(layer: string, x: number, y: number, w: number, h: number, feather: number): Promise<void> {
+    await this.op('selection.set', null, { mode: 'replace', shape: { kind: 'ellipse', x, y, w, h }, antialias: true, feather })
+    await this.op('mask.add', layer, { from: 'selection' })
+    await this.op('selection.clear', null, {})
+  }
+
+  async exportPsd(): Promise<Uint8Array> {
+    const r = await this.worker.call('document.export', { document_id: this.snap.document_id, format: 'psd' })
+    const size = r.result.size as number
+    const out = new Uint8Array(size)
+    for (let at = 0; at < size; at += 8 << 20) {
+      const part = await this.worker.call('asset.read', { asset_id: r.result.asset_id, offset: at, length: 8 << 20 })
+      out.set(part.bin, at)
+    }
+    await this.worker.call('asset.release', { asset_id: r.result.asset_id })
+    return out
+  }
+
+  async composite(): Promise<Uint8Array> {
+    const r = await this.worker.call('composite.read', { document_id: this.snap.document_id, rect: { x: 0, y: 0, w: this.snap.width, h: this.snap.height } })
+    return r.bin
+  }
+}
+
+async function openPsd(worker: Worker, file: Uint8Array, name: string): Promise<Doc> {
+  const begun = await worker.call('asset.begin', { name, size: file.length })
+  const chunk = begun.result.chunk_bytes as number
+  for (let at = 0; at < file.length; at += chunk) {
+    await worker.call('asset.chunk', { asset_id: begun.result.asset_id, offset: at }, file.subarray(at, Math.min(file.length, at + chunk)))
+  }
+  await worker.call('asset.commit', { asset_id: begun.result.asset_id })
+  const r = await worker.call('document.open', { asset_id: begun.result.asset_id })
+  await worker.call('asset.release', { asset_id: begun.result.asset_id })
+  return new Doc(worker, r.result as unknown as Snapshot)
+}
+
+const MODES = [
+  'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion',
+  'linear-dodge', 'dissolve', 'linear-burn', 'darker-color', 'lighter-color', 'vivid-light', 'linear-light', 'pin-light', 'hard-mix', 'subtract',
+  'divide', 'hue', 'saturation', 'color', 'luminosity',
+] as const
+const SPECIAL_EIGHT = ['color-burn', 'linear-burn', 'color-dodge', 'linear-dodge', 'vivid-light', 'linear-light', 'hard-mix', 'difference'] as const
+
+async function backdrop(d: Doc): Promise<void> {
+  const { width: w, height: h } = d.snap
+  await d.gradient(d.bg, 0, 0, w, h, [20, 40, 90, 255], [250, 210, 120, 255])
+  await d.op('filter.apply', d.bg, { kind: 'add_noise', amount: 0.1, seed: 3 })
+}
+
+async function stripes(d: Doc, modes: readonly string[], fill: number, opacity: (i: number) => number): Promise<void> {
+  const { width: w, height: h } = d.snap
+  const band = Math.floor(h / modes.length)
+  for (const [i, mode] of modes.entries()) {
+    const id = await d.layer(`${mode} ${i}`)
+    await d.op('selection.set', null, { mode: 'replace', shape: { kind: 'rect', x: 0, y: i * band, w, h: band }, antialias: true, feather: 0 })
+    await d.gradient(id, 0, 0, w, h / 3, [230, 30 + i * 7, 60, 255], [40, 200, 255 - i * 6, 90])
+    await d.op('selection.clear', null, {})
+    await d.commit([
+      { op: 'layer.blend.set', target_id: id, args: { mode } },
+      { op: 'layer.opacity.set', target_id: id, args: { opacity: opacity(i) } },
+      { op: 'layer.fill.set', target_id: id, args: { fill } },
+    ])
+  }
+}
+
+interface Case {
+  readonly name: string
+  readonly width: number
+  readonly height: number
+  readonly build: (d: Doc) => Promise<void>
+  readonly expect: (s: Snapshot) => string[]
+}
+
+const count = (s: Snapshot, pred: (n: Node) => boolean): number => s.nodes.filter(pred).length
+
+function depthOf(s: Snapshot): number {
+  const byId = new Map(s.nodes.map((n) => [n.id, n]))
+  let best = 0
+  for (const n of s.nodes) {
+    let d = 0
+    for (let p = n.parent_id; p; p = byId.get(p)?.parent_id ?? null) d++
+    best = Math.max(best, d)
+  }
+  return best
+}
+
+const CASES: readonly Case[] = [
+  {
+    name: 'blend-modes',
+    width: 1024,
+    height: 1040,
+    build: (d) => backdrop(d).then(() => stripes(d, MODES, 1, (i) => (i % 2 ? 0.7 : 1))),
+    expect: (s) => MODES.filter((m) => count(s, (n) => n.blend_mode === m) === 0).map((m) => `blend mode ${m} missing`),
+  },
+  {
+    name: 'special-eight-fill',
+    width: 1024,
+    height: 800,
+    build: (d) => backdrop(d).then(() => stripes(d, SPECIAL_EIGHT, 0.45, (i) => (i % 2 ? 0.8 : 1))),
+    expect: (s) => SPECIAL_EIGHT.filter((m) => count(s, (n) => n.blend_mode === m && Math.abs((n.fill ?? 1) - 0.45) < 0.01) === 0).map((m) => `${m} with fill 0.45 missing`),
+  },
+  {
+    name: 'clipping',
+    width: 1024,
+    height: 768,
+    build: async (d) => {
+      await backdrop(d)
+      const base = await d.layer('base')
+      await d.op('selection.set', null, { mode: 'replace', shape: { kind: 'ellipse', x: 200, y: 120, w: 600, h: 500 }, antialias: true, feather: 0 })
+      await d.op('fill.apply', base, { color: [40, 160, 90, 200] })
+      await d.op('selection.clear', null, {})
+      const modes = ['normal', 'multiply', 'screen', 'overlay']
+      for (const [i, mode] of modes.entries()) {
+        const id = await d.layer(`clipped ${mode}`)
+        await d.gradient(id, i * 100, 0, 1024 - i * 80, 768, [255, 40 * i, 0, 255], [0, 80, 255, 60])
+        await d.commit([
+          { op: 'layer.blend.set', target_id: id, args: { mode } },
+          { op: 'layer.opacity.set', target_id: id, args: { opacity: 0.85 } },
+          { op: 'layer.clip.set', target_id: id, args: { clipped: true } },
+        ])
+      }
+      const top = await d.layer('unclipped top')
+      await d.rect(top, 600, 400, 300, 250, [250, 250, 40, 160])
+    },
+    expect: (s) => (count(s, (n) => n.clipped === true) === 4 ? [] : [`expected 4 clipped layers, found ${count(s, (n) => n.clipped === true)}`]),
+  },
+  {
+    name: 'groups-nested-12',
+    width: 1024,
+    height: 768,
+    build: async (d) => {
+      await backdrop(d)
+      const modes = ['pass-through', 'normal', 'multiply', 'pass-through', 'screen', 'overlay', 'pass-through', 'difference', 'normal', 'pass-through', 'soft-light', 'color']
+      const first = await d.layer('innermost')
+      await d.gradient(first, 0, 0, 1024, 768, [255, 0, 0, 220], [0, 0, 255, 120])
+      let inner = first
+      for (let level = 0; level < 12; level++) {
+        const group = await d.added('layer.group', inner, { name: `group ${12 - level}` })
+        const sibling = await d.added('layer.create', null, { name: `in group ${12 - level}`, index: d.snap.nodes.findIndex((n) => n.id === group) })
+        await d.rect(sibling, 40 + level * 30, 30 + level * 25, 300, 200, [(level * 40) % 256, 200 - level * 10, 80 + level * 12, 180])
+        await d.commit([
+          { op: 'layer.blend.set', target_id: group, args: { mode: modes[level]! } },
+          { op: 'layer.opacity.set', target_id: group, args: { opacity: level % 3 === 0 ? 0.9 : 1 } },
+        ])
+        inner = group
+      }
+    },
+    expect: (s) => {
+      const groups = count(s, (n) => n.kind === 'group')
+      const depth = depthOf(s)
+      return groups === 12 && depth >= 12 ? [] : [`expected 12 nested groups, found ${groups} groups, depth ${depth}`]
+    },
+  },
+  {
+    name: 'masks',
+    width: 1024,
+    height: 768,
+    build: async (d) => {
+      await backdrop(d)
+      const a = await d.layer('feathered ellipse mask', [200, 40, 40, 255])
+      await d.ellipseMask(a, 100, 100, 400, 300, 40)
+      const b = await d.layer('gradient mask', [40, 200, 80, 255])
+      await d.op('mask.add', b, { from: 'reveal_all' })
+      await d.op('gradient.apply', b, { kind: 'linear', x0: 0, y0: 0, x1: 1024, y1: 0, from: [0, 0, 0, 255], to: [255, 255, 255, 255], opacity: 1, channel: 'mask' })
+      await d.op('layer.blend.set', b, { mode: 'multiply' })
+      const c = await d.layer('density feather', [40, 80, 220, 255])
+      await d.ellipseMask(c, 500, 300, 400, 400, 0)
+      await d.op('mask.properties', c, { density: 0.6, feather: 12 })
+      const e = await d.layer('disabled mask', [250, 200, 20, 120])
+      await d.op('mask.add', e, { from: 'hide_all' })
+      await d.op('mask.enable', e, { enabled: false })
+      const inGroup = await d.layer('in masked group', [255, 255, 255, 200])
+      const group = await d.added('layer.group', inGroup, { name: 'masked group' })
+      await d.op('layer.blend.set', group, { mode: 'normal' })
+      await d.ellipseMask(group, 300, 200, 500, 400, 25)
+    },
+    expect: (s) => {
+      const masked = count(s, (n) => n.mask !== undefined)
+      return masked >= 5 ? [] : [`expected 5 masks, found ${masked}`]
+    },
+  },
+  {
+    name: 'adjustment-layers',
+    width: 1024,
+    height: 768,
+    build: async (d) => {
+      await backdrop(d)
+      const paint = await d.layer('paint')
+      await d.gradient(paint, 0, 0, 1024, 0, [255, 0, 0, 255], [0, 0, 255, 255])
+      await d.ellipseMask(paint, 0, 0, 1024, 600, 60)
+      const adjustments: Json[] = [
+        { kind: 'levels', in_black: 20, in_white: 230, gamma: 1.4, out_black: 0, out_white: 255 },
+        { kind: 'hue_saturation', hue: 40, saturation: 30, lightness: -10 },
+        { kind: 'brightness_contrast', brightness: 20, contrast: 30 },
+        { kind: 'color_balance' },
+        { kind: 'invert' },
+        { kind: 'posterize', levels: 6 },
+        { kind: 'threshold', level: 128 },
+        { kind: 'black_white' },
+        { kind: 'vibrance', vibrance: 40, saturation: 10 },
+        { kind: 'exposure', exposure: 0.5, offset: 0, gamma: 1 },
+      ]
+      for (const [i, a] of adjustments.entries()) {
+        const id = await d.added('adjustment.create', null, { ...a, name: `adj ${a.kind as string}` })
+        const ops: Json[] = [{ op: 'layer.opacity.set', target_id: id, args: { opacity: 0.25 + (i % 4) * 0.2 } }]
+        if (i % 3 === 1) ops.push({ op: 'layer.blend.set', target_id: id, args: { mode: i % 2 ? 'multiply' : 'overlay' } })
+        await d.commit(ops)
+        if (i % 2 === 0) await d.op('fill.apply', id, { color: [0, 0, 0, 255], rect: { x: i * 90, y: 0, w: 90, h: 768 }, channel: 'mask' })
+      }
+    },
+    expect: (s) => {
+      const n = count(s, (x) => x.kind === 'adjustment')
+      return n === 10 ? [] : [`expected 10 adjustment layers, found ${n}`]
+    },
+  },
+  {
+    name: 'layer-styles',
+    width: 1024,
+    height: 768,
+    build: async (d) => {
+      await backdrop(d)
+      const styles: Json[] = [
+        { drop_shadow: { size: 18, distance: 14, opacity: 0.8 } },
+        { stroke: { size: 6, color: [250, 250, 0] } },
+        { outer_glow: { size: 20, color: [255, 255, 180] } },
+        { inner_shadow: { size: 14, distance: 8 } },
+        { inner_glow: { size: 16, color: [255, 220, 120] } },
+        { bevel_emboss: { size: 12, depth: 100 } },
+        { satin: { size: 14, distance: 11 } },
+        { color_overlay: { color: [200, 30, 120], opacity: 0.6, mode: 'multiply' } },
+        { gradient_overlay: { opacity: 0.8 } },
+        { drop_shadow: { size: 10 }, stroke: { size: 3 }, inner_glow: { size: 8 }, bevel_emboss: { size: 6 } },
+      ]
+      for (const [i, style] of styles.entries()) {
+        const id = await d.layer(`styled ${i}`)
+        const x = 40 + (i % 5) * 195
+        const y = 60 + Math.floor(i / 5) * 360
+        await d.op('selection.set', null, { mode: 'replace', shape: { kind: 'ellipse', x, y, w: 150, h: 260 }, antialias: true, feather: 0 })
+        await d.op('fill.apply', id, { color: [60 + i * 18, 120, 220 - i * 15, 255] })
+        await d.op('selection.clear', null, {})
+        await d.op('layer.style.set', id, { style })
+        if (i === 9) await d.op('layer.fill.set', id, { fill: 0.4 })
+      }
+    },
+    expect: (s) => {
+      const n = count(s, (x) => x.style !== undefined && x.style !== null)
+      return n === 10 ? [] : [`expected 10 styled layers, found ${n}`]
+    },
+  },
+  {
+    name: 'deep-16bit',
+    width: 1024,
+    height: 768,
+    build: async (d) => {
+      await backdrop(d)
+      const a = await d.layer('soft light')
+      await d.gradient(a, 0, 0, 1024, 768, [255, 120, 0, 255], [0, 60, 255, 120])
+      await d.op('layer.blend.set', a, { mode: 'soft-light' })
+      const b = await d.layer('color dodge fill', [90, 40, 200, 200])
+      await d.commit([
+        { op: 'layer.blend.set', target_id: b, args: { mode: 'color-dodge' } },
+        { op: 'layer.fill.set', target_id: b, args: { fill: 0.5 } },
+      ])
+      await d.ellipseMask(b, 200, 150, 600, 450, 30)
+      await d.added('adjustment.create', null, { kind: 'curves', lut: Array.from({ length: 256 }, (_, i) => Math.round(255 * Math.sqrt(i / 255))) })
+      await d.op('image.mode', null, { depth: 16 })
+      await d.op('adjust.apply', d.bg, { kind: 'levels', out_white: 64 })
+      await d.op('adjust.apply', d.bg, { kind: 'levels', in_white: 64 })
+    },
+    expect: (s) => (s.bit_depth === 16 ? [] : [`expected bit depth 16, snapshot says ${String(s.bit_depth)}`]),
+  },
+  {
+    name: 'large-2048',
+    width: 2048,
+    height: 2048,
+    build: async (d) => {
+      await backdrop(d)
+      const modes = ['multiply', 'screen', 'overlay', 'hard-light', 'difference', 'luminosity']
+      for (const [i, mode] of modes.entries()) {
+        const id = await d.layer(`photo ${mode}`)
+        await d.gradient(id, i * 200, 0, 2048 - i * 150, 2048, [255 - i * 30, 40 + i * 30, 90, 255], [20, 200 - i * 20, 255, 150])
+        await d.op('filter.apply', id, { kind: 'add_noise', amount: 0.15, seed: 10 + i })
+        await d.commit([
+          { op: 'layer.blend.set', target_id: id, args: { mode } },
+          { op: 'layer.opacity.set', target_id: id, args: { opacity: 0.6 + i * 0.07 } },
+        ])
+      }
+    },
+    expect: (s) => (count(s, (n) => n.kind === 'raster') === 7 ? [] : ['expected 7 raster layers']),
+  },
+]
+
+const KEPT = ['kind', 'blend_mode', 'opacity', 'fill', 'clipped', 'visible', 'mask', 'style', 'adjustment'] as const
+
+function roundTripChanges(a: Snapshot, b: Snapshot): string[] {
+  const out: string[] = []
+  const byName = new Map(b.nodes.map((n) => [n.name, n as unknown as Json]))
+  for (const n of a.nodes as unknown as Json[]) {
+    const m = byName.get(n.name as string)
+    if (!m) {
+      out.push(`${String(n.name)}: missing`)
+      continue
+    }
+    for (const k of KEPT) {
+      const strip = (v: unknown): string => JSON.stringify(v, (key, val: unknown) => (key === 'generation' || key === 'stored' ? undefined : val))
+      if (strip(n[k]) !== strip(m[k])) out.push(`${String(n.name)}.${k}: ${strip(n[k])} -> ${strip(m[k])}`)
+    }
+  }
+  return out
+}
+
+function maxDiff(a: Uint8Array, b: Uint8Array): number {
+  if (a.length !== b.length) return 256
+  let m = 0
+  for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i]! - b[i]!))
+  return m
+}
+
+async function main(): Promise<void> {
+  const [outDir = join(tmpdir(), 'parity-cases'), worker = join(ROOT, 'native', 'build', 'editor-worker')] = process.argv.slice(2)
+  mkdirSync(outDir, { recursive: true })
+  const w = new Worker(worker)
+  await w.call('session.handshake', { client: 'parity-cases', protocol_versions: ['1.0'] })
+  const manifest: Json[] = []
+  let failed = 0
+  try {
+    for (const c of CASES) {
+      const d = await Doc.create(w, `parity ${c.name}`, c.width, c.height)
+      await c.build(d)
+      const built = c.expect(d.snap)
+      const file = await d.exportPsd()
+      const path = join(outDir, `parity-${c.name}.psd`)
+      writeFileSync(path, file)
+      const reopened = await openPsd(w, file, `parity-${c.name}.psd`)
+      const lost = c.expect(reopened.snap)
+      const roundTrip = maxDiff(await d.composite(), await reopened.composite())
+      await w.call('document.close', { document_id: d.snap.document_id })
+      await w.call('document.close', { document_id: reopened.snap.document_id })
+      const problems = [...built.map((p) => `built: ${p}`), ...lost.map((p) => `after PSD round trip: ${p}`)]
+      if (problems.length > 0) failed++
+      console.log(`${c.name}: ${c.width}x${c.height}, ${d.snap.nodes.length} nodes, ${(file.length / 2 ** 20).toFixed(1)} MiB PSD, worker round-trip maxDiff ${roundTrip}${problems.length ? `, FAIL: ${problems.join('; ')}` : ''}`)
+      const changes = roundTripChanges(d.snap, reopened.snap)
+      for (const change of changes) console.log(`  round trip changed ${change}`)
+      manifest.push({ name: c.name, file: path, width: c.width, height: c.height, nodes: d.snap.nodes.length, roundTripMaxDiff: roundTrip, roundTripChanges: changes, problems })
+    }
+  } finally {
+    w.close()
+  }
+  writeFileSync(join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+  if (failed > 0) {
+    console.log(`parity cases: ${failed} case(s) do not carry their feature`)
+    process.exit(1)
+  }
+  console.log(`parity cases: ${CASES.length} PSDs in ${outDir}`)
+}
+
+await main()
