@@ -1140,6 +1140,7 @@ document_bytes snapshot_bytes   parked                  entries[i]（第 i 条�
 - 错误：`MemoryRefusal`（`Error` 的子类，`OUT_OF_BUDGET`），服务层在 `absorb` 里先于 `Error` 捕获，写 `error.details`；页面把消息原样显示在拒绝提示里。
 
 测试：`test_history_memory.cpp`（手工构造的文档：共享瓦片、同一块瓦片在两个槽位、与当前状态共享的瓦片、整层共享的白瓦片都只记一次；快照接管独占瓦片；预算 2.5 块时 5 次提交丢掉最老 3 条、留下的是最新两条且能撤销到第 3 次的颜色；预算 1 字节时最新一步保留、redo 步不丢；`history.purge` 报告释放 3 块；源在第 0 步时裁剪生成 `History Brush Source` 快照、`source_snapshot` 画回白色、原有快照仍可恢复；64 个快照满时源那一步不被丢、画回第 1 步的颜色；接收：1 MiB 物理内存下 256² PNG 可开、1024² PNG 经 `document.open` / `document.open_png` / `image.place` 都被拒绝且 details 数字正确、文档不变，三层 PSD 的估算等于手算值，截断 PSD 只按画布估）。
+
 ### 6.71 移除工具与污点修复的三种类型（`content_aware.cpp` `remove_hole`、`ops/paint_ops.cpp` `op_stroke_remove`、`brush_heal.cpp` `apply_spot`）
 
 ```
