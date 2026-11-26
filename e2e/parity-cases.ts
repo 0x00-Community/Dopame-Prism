@@ -20,6 +20,7 @@ interface Node {
   readonly fill?: number
   readonly clipped?: boolean
   readonly mask?: Json
+  readonly vector_mask?: Json
   readonly style?: Json
   readonly adjustment?: { readonly kind: string }
 }
@@ -228,6 +229,15 @@ interface Case {
 
 const count = (s: Snapshot, pred: (n: Node) => boolean): number => s.nodes.filter(pred).length
 
+function square(x0: number, y0: number, x1: number, y1: number): Json[] {
+  const a = (x: number, y: number): number[] => [x, y, x, y, x, y]
+  return [{ closed: true, anchors: [a(x0, y0), a(x1, y0), a(x1, y1), a(x0, y1)] }]
+}
+
+function drawnCurve(shift: number): number[] {
+  return Array.from({ length: 256 }, (_, i) => Math.round(40 + 0.6 * i + 4 * Math.sin(i / 10 + shift)))
+}
+
 function depthOf(s: Snapshot): number {
   const byId = new Map(s.nodes.map((n) => [n.id, n]))
   let best = 0
@@ -328,10 +338,25 @@ const CASES: readonly Case[] = [
       const group = await d.added('layer.group', inGroup, { name: 'masked group' })
       await d.op('layer.blend.set', group, { mode: 'normal' })
       await d.ellipseMask(group, 300, 200, 500, 400, 25)
+      await d.op('mask.properties', group, { density: 0.75, feather: 6 })
+      const v = await d.layer('vector density feather', [220, 120, 30, 255])
+      await d.op('vector_mask.add', v, { from: 'path', subpaths: square(60, 420, 420, 740) })
+      await d.op('vector_mask.properties', v, { density: 0.45, feather: 9.5 })
+      const both = await d.layer('pixel and vector feathers', [120, 30, 200, 230])
+      await d.ellipseMask(both, 560, 40, 420, 300, 0)
+      await d.op('mask.properties', both, { density: 0.8, feather: 5 })
+      await d.op('vector_mask.add', both, { from: 'path', subpaths: square(600, 20, 1000, 360) })
+      await d.op('vector_mask.properties', both, { density: 0.65, feather: 3.25 })
     },
     expect: (s) => {
       const masked = count(s, (n) => n.mask !== undefined)
-      return masked >= 5 ? [] : [`expected 5 masks, found ${masked}`]
+      const soft = count(s, (n) => n.mask !== undefined && (n.mask.density as number) < 1 && (n.mask.feather as number) > 0)
+      const vector = count(s, (n) => n.vector_mask !== undefined && (n.vector_mask.density as number) < 1 && (n.vector_mask.feather as number) > 0)
+      return [
+        ...(masked >= 6 ? [] : [`expected 6 masks, found ${masked}`]),
+        ...(soft >= 3 ? [] : [`expected 3 masks with density < 1 and feather > 0, found ${soft}`]),
+        ...(vector >= 2 ? [] : [`expected 2 vector masks with density < 1 and feather > 0, found ${vector}`]),
+      ]
     },
   },
   {
@@ -354,6 +379,7 @@ const CASES: readonly Case[] = [
         { kind: 'black_white' },
         { kind: 'vibrance', vibrance: 40, saturation: 10 },
         { kind: 'exposure', exposure: 0.5, offset: 0, gamma: 1 },
+        { kind: 'curves', lut: drawnCurve(0), lut_red: drawnCurve(2) },
       ]
       for (const [i, a] of adjustments.entries()) {
         const id = await d.added('adjustment.create', null, { ...a, name: `adj ${a.kind as string}` })
@@ -365,7 +391,8 @@ const CASES: readonly Case[] = [
     },
     expect: (s) => {
       const n = count(s, (x) => x.kind === 'adjustment')
-      return n === 10 ? [] : [`expected 10 adjustment layers, found ${n}`]
+      const drawn = count(s, (x) => x.adjustment?.kind === 'curves' && !('points' in x.adjustment))
+      return [...(n === 11 ? [] : [`expected 11 adjustment layers, found ${n}`]), ...(drawn === 1 ? [] : [`expected 1 drawn Curves layer, found ${drawn}`])]
     },
   },
   {
@@ -422,7 +449,10 @@ const CASES: readonly Case[] = [
       await d.op('adjust.apply', d.bg, { kind: 'levels', out_white: 64 })
       await d.op('adjust.apply', d.bg, { kind: 'levels', in_white: 64 })
     },
-    expect: (s) => (s.bit_depth === 16 ? [] : [`expected bit depth 16, snapshot says ${String(s.bit_depth)}`]),
+    expect: (s) => [
+      ...(s.bit_depth === 16 ? [] : [`expected bit depth 16, snapshot says ${String(s.bit_depth)}`]),
+      ...(count(s, (x) => x.adjustment?.kind === 'curves' && !('points' in x.adjustment)) === 1 ? [] : ['expected 1 drawn Curves layer']),
+    ],
   },
   {
     name: 'large-2048',
@@ -445,7 +475,7 @@ const CASES: readonly Case[] = [
   },
 ]
 
-const KEPT = ['kind', 'blend_mode', 'opacity', 'fill', 'clipped', 'visible', 'mask', 'style', 'adjustment'] as const
+const KEPT = ['kind', 'blend_mode', 'opacity', 'fill', 'clipped', 'visible', 'mask', 'vector_mask', 'style', 'adjustment'] as const
 
 function roundTripChanges(a: Snapshot, b: Snapshot): string[] {
   const out: string[] = []
@@ -491,7 +521,11 @@ async function main(): Promise<void> {
       const roundTrip = maxDiff(await d.composite(), await reopened.composite())
       await w.call('document.close', { document_id: d.snap.document_id })
       await w.call('document.close', { document_id: reopened.snap.document_id })
-      const problems = [...built.map((p) => `built: ${p}`), ...lost.map((p) => `after PSD round trip: ${p}`)]
+      const problems = [
+        ...built.map((p) => `built: ${p}`),
+        ...lost.map((p) => `after PSD round trip: ${p}`),
+        ...(roundTrip > 1 ? [`worker PSD round trip maxDiff ${roundTrip} > 1`] : []),
+      ]
       if (problems.length > 0) failed++
       console.log(`${c.name}: ${c.width}x${c.height}, ${d.snap.nodes.length} nodes, ${(file.length / 2 ** 20).toFixed(1)} MiB PSD, worker round-trip maxDiff ${roundTrip}${problems.length ? `, FAIL: ${problems.join('; ')}` : ''}`)
       const changes = roundTripChanges(d.snap, reopened.snap)
