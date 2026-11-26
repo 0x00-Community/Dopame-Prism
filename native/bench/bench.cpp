@@ -13,6 +13,7 @@
 #include "editor/operators/layer_style.hpp"
 #include "editor/operators/mask_transform.hpp"
 #include "editor/operators/move_pixels.hpp"
+#include "editor/operators/edge_map.hpp"
 #include "editor/operators/quick_select.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/resize.hpp"
@@ -1217,6 +1218,20 @@ int quick_bench(Bench &b, int iterations, const std::string &loop, double second
                   region.rect.w, region.rect.h, region.step, region.windows, region.nodes, selected, st.read_ms,
                   st.cut_ms, st.upsample_ms);
     }
+    std::vector<double> tiles;
+    for (int k = 0; k < 64; ++k) {
+      const IRect area = intersect(IRect{(k * 7 % 15) * 256, (k * 5 % 9) * 256, 256, 256}, IRect{0, 0, w, h});
+      const IRect source = edge_source_rect(area, IRect{0, 0, w, h});
+      auto t0 = Clock::now();
+      std::vector<std::uint8_t> rgba(static_cast<std::size_t>(source.w) * source.h * 4);
+      read(source, rgba.data(), static_cast<std::size_t>(source.w) * 4);
+      std::vector<std::uint8_t> out(static_cast<std::size_t>(area.w) * area.h * 4);
+      edge_features(rgba.data(), source, area, out.data(), b.pool);
+      tiles.push_back(ms_since(t0));
+    }
+    char tile_name[160];
+    std::snprintf(tile_name, sizeof(tile_name), "%dx%d edges.read one 256x256 tile (read + edge map)", w, h);
+    print(tile_name, tiles, tiles);
     SelectionShape band_shape;
     band_shape.kind = ShapeKind::Rect;
     band_shape.x = w * 0.3;

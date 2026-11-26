@@ -322,6 +322,12 @@ void op_selection_quick(OpContext &c, const Json &op, const Json &args) {
       read_pixels(raster, rect, dst, stride, c.pool);
     }
   };
+  const Layer &layer = c.state.layers[idx];
+  const bool drops_transparent = sample == "layer" && !layer.shape && !layer.fill_layer && !layer.smart;
+  if (drops_transparent && raster.bounds().empty()) {
+    c.state.selection = nullptr;
+    return;
+  }
   const Mask *existing = selection_of(c.state);
   const QuickBias bias = mode == SelectMode::Add ? QuickBias::Add
                          : mode == SelectMode::Subtract ? QuickBias::Subtract
@@ -350,8 +356,7 @@ void op_selection_quick(OpContext &c, const Json &op, const Json &args) {
   Coverage coverage;
   coverage.grid = *grid;
   c.state.selection = apply_coverage(existing, coverage, 0.0, mode, c.pool);
-  const Layer &layer = c.state.layers[idx];
-  if (sample == "layer" && c.state.selection && !layer.shape && !layer.fill_layer && !layer.smart) {
+  if (drops_transparent && c.state.selection) {
     const Coverage opaque = opaque_coverage(raster, *c.state.selection, c.pool);
     c.state.selection = apply_coverage(c.state.selection.get(), opaque, 0.0, SelectMode::Intersect, c.pool);
   }

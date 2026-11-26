@@ -1015,6 +1015,15 @@ TEST(quick_selection_photocraft_12919_layer_sample_drops_transparent_pixels) {
   REQUIRE(quick(22, 22, "subtract", "composite").ok());
   CHECK_EQ(selected(22, 22), 0);
   CHECK_EQ(selected(5, 70), 255);
+  REQUIRE(d.commit({op("layer.create", "", {{"name", "Empty"}})}).ok());
+  const Json now = env.snapshot(d.id);
+  CHECK_EQ(now["nodes"][2]["name"].get<std::string>(), std::string("Empty"));
+  std::string empty = now["nodes"][2]["id"];
+  REQUIRE(select_all().ok());
+  REQUIRE(d.commit({op("selection.quick", empty, {{"size", 10}, {"dabs", {50, 40}}, {"mode", "add"}, {"sample", "layer"}})}).ok());
+  CHECK_EQ(selected(50, 40), -1);
+  REQUIRE(d.commit({op("selection.quick", empty, {{"size", 10}, {"dabs", {50, 40}}, {"mode", "replace"}, {"sample", "composite"}})}).ok());
+  CHECK(selected(50, 40) > 0);
 }
 
 TEST(background_eraser_keeps_other_colours) {
