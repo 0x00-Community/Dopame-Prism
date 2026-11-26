@@ -1,4 +1,5 @@
 import type { DocumentSession } from './session.ts'
+import { perf } from '../platform/perf.ts'
 import type { Rect } from '../model/types.ts'
 import { snapPoint, trace, wireSettings, type EdgeField, type FieldSource, type Point, type TraceResult } from '../model/liveWire.ts'
 
@@ -10,7 +11,7 @@ interface EdgeCache {
   readonly doc: string
   readonly revision: number
   readonly tiles: Map<number, Uint8Array>
-  readonly pending: Set<number>
+  readonly pending: Map<number, number>
   readonly queue: number[]
   inFlight: number
 }
@@ -29,7 +30,7 @@ function tileRect(doc: DocumentSession, tx: number, ty: number): Rect {
 function cacheFor(doc: DocumentSession): EdgeCache {
   if (cache && cache.doc === doc.id && cache.revision === doc.snapshot.revision) return cache
   const fresh = cache?.doc !== doc.id
-  cache = { doc: doc.id, revision: doc.snapshot.revision, tiles: new Map(), pending: new Set(), queue: [], inFlight: 0 }
+  cache = { doc: doc.id, revision: doc.snapshot.revision, tiles: new Map(), pending: new Map(), queue: [], inFlight: 0 }
   if (fresh) doc.own(() => dropEdges(doc.id))
   return cache
 }
@@ -50,10 +51,13 @@ function pump(doc: DocumentSession, c: EdgeCache): void {
     const tx = key % 65536
     const ty = Math.floor(key / 65536)
     c.inFlight++
+    const sent = performance.now()
     doc
       .readEdges(tileRect(doc, tx, ty))
       .then((bytes) => {
         if (cache !== c) return
+        const now = performance.now()
+        perf.span('edges', 'tile', now - (c.pending.get(key) ?? sent), { rpc: +(now - sent).toFixed(1), queued: c.queue.length, inFlight: c.inFlight })
         c.tiles.set(key, bytes)
         while (c.tiles.size > MAX_TILES) c.tiles.delete(c.tiles.keys().next().value!)
         listener?.()
@@ -67,14 +71,22 @@ function pump(doc: DocumentSession, c: EdgeCache): void {
   }
 }
 
-export function prefetchEdges(doc: DocumentSession, rect: Rect): void {
+export function prefetchEdges(doc: DocumentSession, rect: Rect, urgent = false): void {
   const c = cacheFor(doc)
+  const first: number[] = []
   for (const [tx, ty] of tilesOf(doc, rect)) {
     const key = keyOf(tx, ty)
-    if (c.tiles.has(key) || c.pending.has(key)) continue
-    c.pending.add(key)
-    c.queue.push(key)
+    if (c.tiles.has(key)) continue
+    if (c.pending.has(key)) {
+      const at = urgent ? c.queue.indexOf(key) : -1
+      if (at >= 0) first.push(...c.queue.splice(at, 1))
+      continue
+    }
+    c.pending.set(key, performance.now())
+    if (urgent) first.push(key)
+    else c.queue.push(key)
   }
+  if (first.length > 0) c.queue.unshift(...first)
   pump(doc, c)
 }
 
@@ -82,8 +94,10 @@ function fieldSource(doc: DocumentSession): FieldSource {
   return (rect: Rect): EdgeField | null => {
     const c = cacheFor(doc)
     const tiles = tilesOf(doc, rect)
-    if (tiles.some(([tx, ty]) => !c.tiles.has(keyOf(tx, ty)))) {
-      prefetchEdges(doc, rect)
+    const missing = tiles.filter(([tx, ty]) => !c.tiles.has(keyOf(tx, ty))).length
+    if (missing > 0) {
+      perf.span('edges', 'miss', 0, { tiles: missing, of: tiles.length })
+      prefetchEdges(doc, rect, true)
       return null
     }
     const data = new Uint8Array(rect.w * rect.h * 4)

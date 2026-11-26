@@ -202,7 +202,7 @@ export function magneticLasso(ctx: GestureContext): Gesture | null {
   const mode = modeOf(e)
   const begin = () => {
     const { contrast, width } = store.state.magnetic
-    prefetchEdges(d, around(start.x, start.y, width + TILE_REACH))
+    prefetchEdges(d, around(start.x, start.y, width + TILE_REACH), true)
     guide = []
     lastCursor = null
     const [x, y] = edgeSnap(d, [start.x, start.y], width, contrast)
@@ -269,7 +269,7 @@ export function trackMagnetic(x: number, y: number): void {
   }
   const pad = width + 64
   prefetchEdges(doc, { x: Math.floor(bx0 - pad), y: Math.floor(by0 - pad), w: Math.ceil(bx1 - bx0 + 2 * pad), h: Math.ceil(by1 - by0 + 2 * pad) })
-  prefetchEdges(doc, around(x, y, width + TILE_REACH / 2))
+  prefetchEdges(doc, around(x, y, width + TILE_REACH), true)
   const spacing = 10 + (100 - frequency) * 2
   let wire = edgeTrace(doc, [ax, ay], [x, y], guide, width, contrast)
   for (let n = 0; n < MAX_FASTEN && wire.complete && polylineLength(wire.points) > spacing * 1.5; n++) {
