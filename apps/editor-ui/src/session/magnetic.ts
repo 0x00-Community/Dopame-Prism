@@ -103,7 +103,10 @@ function fieldSource(doc: DocumentSession): FieldSource {
     const data = new Uint8Array(rect.w * rect.h * 4)
     for (const [tx, ty] of tiles) {
       const tr = tileRect(doc, tx, ty)
-      const bytes = c.tiles.get(keyOf(tx, ty))!
+      const key = keyOf(tx, ty)
+      const bytes = c.tiles.get(key)!
+      c.tiles.delete(key)
+      c.tiles.set(key, bytes)
       const x0 = Math.max(rect.x, tr.x)
       const x1 = Math.min(rect.x + rect.w, tr.x + tr.w)
       const y0 = Math.max(rect.y, tr.y)
