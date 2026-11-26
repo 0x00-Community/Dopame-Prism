@@ -51,7 +51,7 @@ Side-effecting methods (`document.create`, `document.open_png`, `document.open`,
 
 | Method | Payload | Result | Binary |
 |---|---|---|---|
-| `session.handshake` | `{client, protocol_versions: ["1.0"]}` | `{protocol_version, worker_version, capabilities[], limits{max_json, max_bin, tile_size, max_canvas, chunk_bytes, max_chunk, max_asset}, endianness: "little", simd, threads}` | — |
+| `session.handshake` | `{client, protocol_versions: ["1.0"]}` | `{protocol_version, worker_version, capabilities[], limits{max_json, max_bin, tile_size, max_canvas, chunk_bytes, max_chunk, max_asset}, memory{physical_bytes}, endianness: "little", simd, threads}` | — (`memory.physical_bytes` is the machine's RAM: `hw.memsize` on macOS, `_SC_PHYS_PAGES` × page size on Linux, 0 when unknown; the page sizes its GPU page budget from it, gpu.md §2.1) |
 | `document.create` | `{name, width, height, background: "white" \| "transparent" \| [r,g,b,a]}` | snapshot | — |
 | `document.duplicate` | `{document_id, name?}` (Image ▸ Duplicate; default name `<name> copy`) | snapshot of a new document with the source's current state (tiles shared copy-on-write) and a fresh history, journaled like a new document | — |
 | `document.open_png` | `{name}` | snapshot | in: PNG bytes (small files only; the page uses `document.open` for every file). A file that does not fit the free memory → `OUT_OF_BUDGET` with `details` (§2 memory refusal) |
@@ -85,6 +85,7 @@ Side-effecting methods (`document.create`, `document.open_png`, `document.open`,
 | `history.snapshot` | `{document_id, name?}` | like `history.list` (Photoshop's "Create new snapshot": keeps the current state, at most 64, not journaled) | — |
 | `job.cancel` | `{job_id?, transaction_id?}` (at least one; `job_id` is the `request_id` the worker received, `transaction_id` matches an `edit.commit`) | `{cancelled: true, state: "running" \| "waiting", job_id}` or `{cancelled: false}` when nothing matches | Answered at once, also while a job runs. A running job stops at its next check (every row, tile or band handed out by the thread pool, i.e. within milliseconds) unless it has already reached the journal; its own reply is then `CANCELLED` and the document, history and journal are unchanged. A request still waiting behind the running job is dropped and answered `CANCELLED` right away. `cancelled: true` means the request was asked to stop; the job's own reply says whether it did |
 | `capabilities.list` | `{}` | `{methods[], ops[], blend_modes[]}` | — |
+| `system.memory` | `{}` | `{physical_bytes, footprint_bytes, heap_in_use_bytes, heap_reserved_bytes}` | — (`physical_bytes` as in the handshake; `footprint_bytes` is the worker process's own physical footprint, `phys_footprint` of `TASK_VM_INFO` on macOS (what `footprint` reports), resident pages on Linux; `heap_*` are the malloc zone's statistics. Read-only, cheap; used by measurements) |
 
 ### 3.0 Uniform tiles in pixel reads (`uniform_ok`)
 

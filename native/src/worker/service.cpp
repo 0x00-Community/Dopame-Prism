@@ -1,6 +1,7 @@
 #include "editor/worker/service.hpp"
 
 #include "editor/base/memory.hpp"
+#include "editor/base/system_memory.hpp"
 #include "editor/document/args.hpp"
 #include "editor/document/asset_args.hpp"
 #include "editor/document/kernel.hpp"
@@ -90,6 +91,7 @@ Reply handshake(Kernel &kernel, const Json &payload, const InFrame &) {
                 {"chunk_bytes", kDefaultChunkBytes},
                 {"max_chunk", kMaxChunkBytes},
                 {"max_asset", kMaxAssetBytes}}},
+              {"memory", {{"physical_bytes", system_memory().physical}}},
               {"endianness", "little"},
               {"simd", simd_name()},
               {"threads", kernel.pool().threads()}};
@@ -102,6 +104,16 @@ Reply capabilities(Kernel &, const Json &, const InFrame &) {
     names.push_back(m.first);
   }
   return {Json{{"methods", std::move(names)}, {"ops", supported_ops()}, {"blend_modes", blend_mode_names()}}, {}};
+}
+
+Reply memory_report(Kernel &, const Json &, const InFrame &) {
+  const SystemMemory m = system_memory();
+  const HeapState heap = heap_state();
+  return {Json{{"physical_bytes", m.physical},
+               {"footprint_bytes", m.footprint},
+               {"heap_in_use_bytes", heap.in_use},
+               {"heap_reserved_bytes", heap.reserved}},
+          {}};
 }
 
 Reply release_asset(Kernel &k, const Json &p, const InFrame &) {
@@ -143,6 +155,7 @@ const MethodTable &methods() {
   static const MethodTable table{
       {"session.handshake", {handshake, kRead}},
       {"capabilities.list", {capabilities, kRead}},
+      {"system.memory", {memory_report, kRead}},
       {"job.cancel", {not_direct, kRead}},
       {"document.create",
        {[](Kernel &k, const Json &p, const InFrame &) { return k.create_document(p); }, kSideEffecting}},

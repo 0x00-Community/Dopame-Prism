@@ -64,6 +64,14 @@ TEST(service_handshake_and_envelope) {
   CHECK_EQ(h.result()["limits"]["max_canvas"].get<int>(), 16384);
   CHECK_EQ(h.result()["endianness"].get<std::string>(), std::string("little"));
   CHECK(h.result()["threads"].get<int>() >= 1);
+  const std::uint64_t ram = h.result()["memory"]["physical_bytes"].get<std::uint64_t>();
+  CHECK(ram >= (std::uint64_t{256} << 20));
+  Call mem = env.call("system.memory", Json::object());
+  REQUIRE(mem.ok());
+  CHECK_EQ(mem.result()["physical_bytes"].get<std::uint64_t>(), ram);
+  CHECK(mem.result()["footprint_bytes"].get<std::uint64_t>() > 0);
+  CHECK(mem.result()["footprint_bytes"].get<std::uint64_t>() < ram);
+  CHECK(mem.result()["heap_in_use_bytes"].is_number());
   CHECK_EQ(h.response["trace_id"].get<std::string>(), std::string("t-1"));
   CHECK_EQ(h.response["request_id"].get<std::string>(), std::string("r1"));
   CHECK(h.response["worker_ms"].is_number());

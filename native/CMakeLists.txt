@@ -29,6 +29,7 @@ add_library(editor_base STATIC
   src/base/memory.cpp
   src/base/sha256.cpp
   src/base/status.cpp
+  src/base/system_memory.cpp
   src/base/text_encoding.cpp
   src/base/tile_store.cpp
   src/scheduler/thread_pool.cpp
