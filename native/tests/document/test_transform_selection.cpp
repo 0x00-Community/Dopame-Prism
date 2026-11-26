@@ -980,6 +980,43 @@ TEST(quick_selection_enhance_edge_photocraft_12923_rim_keeps_bounds) {
   CHECK_EQ(selected(75, 40), 0);
 }
 
+TEST(quick_selection_photocraft_12919_layer_sample_drops_transparent_pixels) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 128, 128, 128, 0, 0, kW, kH), op("layer.create", "", {{"name", "Art"}})}).ok());
+  std::string top = env.snapshot(d.id)["nodes"][1]["id"];
+  REQUIRE(d.commit({fill(top, 200, 30, 30, 10, 10, 25, 25), fill(top, 30, 30, 200, 60, 30, 25, 25)}).ok());
+  auto selected = [&](int x, int y) {
+    Call c = env.call("selection.read", {{"document_id", d.id}, {"rect", {{"x", x}, {"y", y}, {"w", 1}, {"h", 1}}}});
+    return c.binary.size ? static_cast<int>(c.binary.bytes()[0]) : -1;
+  };
+  auto quick = [&](double x, double y, const char *mode, const char *sample) {
+    return d.commit({op("selection.quick", top, {{"size", 10}, {"dabs", {x, y}}, {"mode", mode}, {"sample", sample}})});
+  };
+  auto select_all = [&] {
+    return d.commit({op("selection.clear", "", Json::object()), op("selection.invert", "", Json::object())});
+  };
+  REQUIRE(quick(5, 70, "replace", "layer").ok());
+  CHECK(selected(5, 70) <= 0);
+  REQUIRE(quick(5, 70, "replace", "composite").ok());
+  CHECK_EQ(selected(5, 70), 255);
+  REQUIRE(quick(22, 22, "replace", "layer").ok());
+  CHECK_EQ(selected(22, 22), 255);
+  CHECK_EQ(selected(5, 70), 0);
+  REQUIRE(select_all().ok());
+  REQUIRE(quick(22, 22, "subtract", "layer").ok());
+  CHECK_EQ(selected(22, 22), 0);
+  CHECK_EQ(selected(72, 42), 255);
+  CHECK_EQ(selected(5, 70), 0);
+  CHECK_EQ(selected(45, 5), 0);
+  REQUIRE(select_all().ok());
+  REQUIRE(quick(22, 22, "subtract", "composite").ok());
+  CHECK_EQ(selected(22, 22), 0);
+  CHECK_EQ(selected(5, 70), 255);
+}
+
 TEST(background_eraser_keeps_other_colours) {
   Env env;
   Json snap = env.create(kW, kH);

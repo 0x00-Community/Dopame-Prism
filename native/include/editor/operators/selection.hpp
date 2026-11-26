@@ -101,6 +101,7 @@ std::vector<float> gaussian_weights(double radius);
 
 Coverage rasterize_shape(const SelectionShape &shape, bool antialias, int width, int height, ThreadPool &pool);
 Coverage alpha_coverage(const Raster &raster, ThreadPool &pool);
+Coverage opaque_coverage(const Raster &raster, const Mask &within, ThreadPool &pool);
 
 struct ColorRangeSpec {
   std::vector<std::array<int, 3>> colors;

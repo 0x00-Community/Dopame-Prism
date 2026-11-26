@@ -350,6 +350,11 @@ void op_selection_quick(OpContext &c, const Json &op, const Json &args) {
   Coverage coverage;
   coverage.grid = *grid;
   c.state.selection = apply_coverage(existing, coverage, 0.0, mode, c.pool);
+  const Layer &layer = c.state.layers[idx];
+  if (sample == "layer" && c.state.selection && !layer.shape && !layer.fill_layer && !layer.smart) {
+    const Coverage opaque = opaque_coverage(raster, *c.state.selection, c.pool);
+    c.state.selection = apply_coverage(c.state.selection.get(), opaque, 0.0, SelectMode::Intersect, c.pool);
+  }
 }
 
 void op_selection_from_alpha(OpContext &c, const Json &op, const Json &args) {

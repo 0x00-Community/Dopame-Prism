@@ -150,6 +150,29 @@ Coverage alpha_coverage(const Raster &raster, ThreadPool &pool) {
   return out;
 }
 
+Coverage opaque_coverage(const Raster &raster, const Mask &within, ThreadPool &pool) {
+  Coverage out{Mask(raster.width(), raster.height()), 255};
+  pool.parallel_for(out.grid.tile_count(), [&](std::size_t i) {
+    int tx = static_cast<int>(i % static_cast<std::size_t>(out.grid.tiles_x()));
+    int ty = static_cast<int>(i / static_cast<std::size_t>(out.grid.tiles_x()));
+    const Tile *src = raster.tile(tx, ty);
+    if (!within.tile(tx, ty) || !src || src->bounds.empty()) {
+      return;
+    }
+    auto tile = new_mask_tile();
+    const IRect local = local_of(out.grid.tile_rect(tx, ty), tx, ty);
+    for (int y = local.y; y < local.bottom(); ++y) {
+      const std::uint8_t *p = src->px + static_cast<std::size_t>(y) * kTileStride;
+      std::uint8_t *d = tile->px + static_cast<std::size_t>(y) * kTileSize;
+      for (int x = local.x; x < local.right(); ++x) {
+        d[x] = p[static_cast<std::size_t>(x) * 4 + 3] ? 255 : 0;
+      }
+    }
+    out.grid.set_tile(tx, ty, finish_mask_tile(std::move(tile), local));
+  });
+  return out;
+}
+
 SelectionPtr invert_selection(const Mask *existing, int width, int height, ThreadPool &pool) {
   Mask out(width, height);
   if (existing && (existing->width() != width || existing->height() != height)) {
