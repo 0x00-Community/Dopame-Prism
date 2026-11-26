@@ -93,6 +93,10 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
     p.clone = true;
     p.heal = true;
     p.spot = true;
+    static const NameEntry<SpotType> kSpotTypes[] = {{"proximity", SpotType::Proximity},
+                                                     {"texture", SpotType::Texture},
+                                                     {"content_aware", SpotType::ContentAware}};
+    p.spot_type = get_enum_or(args, "type", kSpotTypes, SpotType::Proximity);
   } else if (tool == "dodge" || tool == "burn") {
     p.tone = tool == "dodge" ? ToneTool::Dodge : ToneTool::Burn;
     const std::string range = get_string_or(args, "range", "midtones");
@@ -492,6 +496,85 @@ void op_fill_content_aware(OpContext &c, const Json &op, const Json &args) {
     fail(StatusCode::InvalidArgument, error);
   }
   c.warnings.push_back(c.prefix + "content-aware: " + std::to_string(stats.hole_pixels) + " px, " +
+                       std::to_string(stats.levels) + " levels, " + std::to_string(static_cast<int>(stats.ms)) + " ms");
+  add_rect(c, layer.id, filled);
+}
+
+void op_stroke_remove(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  require_paintable(c, idx);
+  const Json &list = require_field(args, "strokes");
+  if (!list.is_array() || list.empty() || list.size() > 256) {
+    fail(StatusCode::InvalidArgument, "strokes must be an array of 1 to 256 {size, dabs}");
+  }
+  std::vector<RemoveStroke> strokes;
+  for (const Json &item : list) {
+    if (!item.is_object()) {
+      fail(StatusCode::InvalidArgument, "each stroke must be {size, dabs}");
+    }
+    RemoveStroke stroke;
+    stroke.size = static_cast<float>(get_number_in(item, "size", 1.0, 5000.0));
+    const Json &dabs = require_field(item, "dabs");
+    if (!dabs.is_array() || dabs.empty() || dabs.size() % 2 != 0) {
+      fail(StatusCode::InvalidArgument, "stroke dabs must be a flat array [x0, y0, x1, y1, ...]");
+    }
+    for (const Json &v : dabs) {
+      const double d = v.is_number() ? v.get<double>() : std::nan("");
+      if (!std::isfinite(d) || std::fabs(d) > 1.0e7) {
+        fail(StatusCode::InvalidArgument, "stroke dab coordinates must be finite and within +-1e7");
+      }
+      stroke.dabs.push_back(static_cast<float>(d));
+    }
+    strokes.push_back(std::move(stroke));
+  }
+  ContentAwareParams params;
+  params.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0x7FFFFFFF)) : 1u;
+  const bool sample_all = get_bool_or(args, "sample_all", false);
+  const IRect canvas = canvas_of(c.state);
+  IRect box;
+  std::vector<std::uint8_t> bytes = remove_hole(strokes, canvas, box);
+  if (box.empty()) {
+    fail(StatusCode::InvalidArgument, "the strokes do not cover any pixels of the canvas");
+  }
+  if (const Mask *selection = selection_of(c.state)) {
+    std::vector<std::uint8_t> sel(bytes.size());
+    read_selection(*selection, box, sel.data(), static_cast<std::size_t>(box.w), c.pool);
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+      bytes[i] = static_cast<std::uint8_t>((bytes[i] * sel[i] + 127) / 255);
+    }
+  }
+  if (std::all_of(bytes.begin(), bytes.end(), [](std::uint8_t v) { return v == 0; })) {
+    fail(StatusCode::InvalidArgument, "the strokes are outside the selection");
+  }
+  MaskPtr hole = mask_from_bytes(c.state.width, c.state.height, 0, box, bytes.data(), static_cast<std::size_t>(box.w),
+                                 c.pool);
+  std::string error;
+  ContentAwareStats stats;
+  Layer &layer = c.state.layers[idx];
+  IRect filled;
+  if (sample_all) {
+    const IRect area = intersect(expand(box, std::max({64, box.w, box.h})), canvas);
+    Raster merged(c.state.width, c.state.height);
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(area.w) * static_cast<std::size_t>(area.h) * 4);
+    composite_region(composite_layers(c.state), area, pixels.data(), static_cast<std::size_t>(area.w) * 4, c.pool);
+    write_pixels(merged, area.x, area.y, pixels.data(), area.w, area.h, static_cast<std::size_t>(area.w) * 4, c.pool);
+    params.context = std::max({64, box.w, box.h});
+    content_aware_fill(merged, *hole, params, c.pool, &stats, error);
+    if (!error.empty()) {
+      fail(StatusCode::InvalidArgument, error);
+    }
+    filled = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+      return merge_onto(layer.raster, merged, 1.0f, BlendMode::Normal, c.pool, hole.get(), 0);
+    });
+  } else {
+    filled = with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+      return content_aware_fill(layer.raster, *hole, params, c.pool, &stats, error);
+    });
+    if (!error.empty()) {
+      fail(StatusCode::InvalidArgument, error);
+    }
+  }
+  c.warnings.push_back(c.prefix + "remove: " + std::to_string(stats.hole_pixels) + " px, " +
                        std::to_string(stats.levels) + " levels, " + std::to_string(static_cast<int>(stats.ms)) + " ms");
   add_rect(c, layer.id, filled);
 }
@@ -1096,6 +1179,7 @@ void add_paint_ops(OpTable &table) {
                                 {"stroke.pattern", op_stroke_pattern, true},
                                 {"fill.apply", op_fill_apply, false},
                                 {"fill.content_aware", op_fill_content_aware, false},
+                                {"stroke.remove", op_stroke_remove, false},
                                 {"patch.apply", op_patch_apply, false},
                                 {"red_eye.apply", op_red_eye_apply, false},
                                 {"adjust.match_color", op_match_color, false},

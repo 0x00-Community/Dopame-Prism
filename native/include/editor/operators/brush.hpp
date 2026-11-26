@@ -20,6 +20,8 @@ enum class FocusTool : std::uint8_t { None, Blur, Sharpen };
 enum class ReplaceMode : std::uint8_t { Hue, Saturation, Color, Luminosity };
 enum class ReplaceSampling : std::uint8_t { Continuous, Once, Swatch };
 
+enum class SpotType : std::uint8_t { Proximity, Texture, ContentAware };
+
 enum class DualMode { Multiply, Darken, Overlay, ColorDodge, ColorBurn, LinearBurn };
 
 struct DualBrush {
@@ -44,6 +46,7 @@ struct StrokeParams {
   bool clone = false;
   bool heal = false;
   bool spot = false;
+  SpotType spot_type = SpotType::Proximity;
   bool aliased = false;
   bool replace = false;
   ReplaceMode replace_mode = ReplaceMode::Color;

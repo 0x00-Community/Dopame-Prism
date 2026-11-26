@@ -1140,6 +1140,25 @@ document_bytes snapshot_bytes   parked                  entries[i]（第 i 条�
 - 错误：`MemoryRefusal`（`Error` 的子类，`OUT_OF_BUDGET`），服务层在 `absorb` 里先于 `Error` 捕获，写 `error.details`；页面把消息原样显示在拒绝提示里。
 
 测试：`test_history_memory.cpp`（手工构造的文档：共享瓦片、同一块瓦片在两个槽位、与当前状态共享的瓦片、整层共享的白瓦片都只记一次；快照接管独占瓦片；预算 2.5 块时 5 次提交丢掉最老 3 条、留下的是最新两条且能撤销到第 3 次的颜色；预算 1 字节时最新一步保留、redo 步不丢；`history.purge` 报告释放 3 块；源在第 0 步时裁剪生成 `History Brush Source` 快照、`source_snapshot` 画回白色、原有快照仍可恢复；64 个快照满时源那一步不被丢、画回第 1 步的颜色；接收：1 MiB 物理内存下 256² PNG 可开、1024² PNG 经 `document.open` / `document.open_png` / `image.place` 都被拒绝且 details 数字正确、文档不变，三层 PSD 的估算等于手算值，截断 PSD 只按画布估）。
+### 6.71 移除工具与污点修复的三种类型（`content_aware.cpp` `remove_hole`、`ops/paint_ops.cpp` `op_stroke_remove`、`brush_heal.cpp` `apply_spot`）
+
+```
+页面（逐帧，不过进程）            Worker（松手 / ✓ 时一次）
+DabPath → 品红叠加画布 ──松手──▶ stroke.remove {strokes, sample_all, seed}
+                                   │
+                                   ▼
+                     remove_hole：胶囊（半径 size/2 + 膨胀）→ 首尾近则闭合
+                                   → 从外框边泛洪，围住的区域并入洞 → × 选区
+                                   │
+                 sample_all? ──是──▶ 合成可见图层（洞外扩 max(64, 长边)）→ 在副本上填 → Normal 合并进目标层（只在洞内）
+                                   │否
+                                   ▼
+                     content_aware_fill（§6.44：纹理通道、剥洋葱、颜色适配）直接写目标层
+```
+
+- 洞：每对相邻笔点之间画胶囊，半径 `size / 2 + clamp(round(size / 10), 2, 16)`（Photoshop 的移除工具也会把涂抹区域略为外扩，盖住物体的边缘和阴影的过渡）；首尾距离不超过 `max(2 · size, 0.2 · 外框对角线)` 的笔画补一段闭合胶囊；然后从洞的外接框边上按 4 连通泛洪，没被泛洪到的空白就是被围住的区域，并进洞——所以“圈住物体”和“涂满物体”效果相同。直线笔画的两端相距远，不会被闭合（测试 `remove_hole_closes_a_loop_fills_it_and_dilates`）。
+- `sample_all`：在合成上算，再按洞蒙版把结果用 Normal 合并进当前图层，所以在空图层上用时，新图层只有洞内的像素（`stroke_remove_samples_all_layers_into_an_empty_layer`：洞内 α = 255、洞外 α = 0、背景层不变、合成里物体消失）。
+- 污点修复 `type`：`content_aware` 把画笔覆盖率（含硬度衰减、不透明度、选区）当作洞的软边，调 `content_aware_fill`，工作区外扩 `max(32, 2 × 大小)`，结果按覆盖率混合；工作区太小时退回近似匹配。`texture`（创建纹理）在 `max(4, size / 4)` px 的格子角上按哈希从 8 个方向的候选偏移里各挑一个，像素取四角的双线性混合，再交给同一个修复求解（`heal_from_source`），低频跟着边界走，高频来自周围的纹理。`proximity` 是原来的行为，也是线上缺省值，旧客户端不变。三种在 `spot_healing_types_replace_a_blemish` 里都把 54 px 笔刷下的品红圆点去掉。
 
 ### 6.41 其它算子说明
 

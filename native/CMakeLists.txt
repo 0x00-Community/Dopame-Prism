@@ -202,6 +202,7 @@ add_executable(editor_tests
   tests/base/test_color.cpp
   tests/document/test_deep.cpp
   tests/operators/test_content_aware.cpp
+  tests/operators/test_remove.cpp
   tests/document/test_color_service.cpp
   tests/base/test_tiles.cpp
   tests/operators/test_brush.cpp

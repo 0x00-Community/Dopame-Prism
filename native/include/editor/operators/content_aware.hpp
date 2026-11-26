@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace editor {
 
@@ -32,5 +33,13 @@ struct ContentAwareStats {
 
 IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwareParams &params, ThreadPool &pool,
                          ContentAwareStats *stats, std::string &error);
+
+struct RemoveStroke {
+  float size = 1.0f;
+  std::vector<float> dabs;
+};
+
+int remove_dilation(float size);
+std::vector<std::uint8_t> remove_hole(const std::vector<RemoveStroke> &strokes, const IRect &canvas, IRect &box);
 
 }

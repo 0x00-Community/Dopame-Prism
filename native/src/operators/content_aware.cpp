@@ -984,4 +984,123 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
   return changed;
 }
 
+
+int remove_dilation(float size) { return std::clamp(static_cast<int>(std::lround(size * 0.1f)), 2, 16); }
+
+std::vector<std::uint8_t> remove_hole(const std::vector<RemoveStroke> &strokes, const IRect &canvas, IRect &box) {
+  struct Segment {
+    float x0;
+    float y0;
+    float x1;
+    float y1;
+    float r;
+  };
+  std::vector<Segment> segments;
+  IRect bounds;
+  for (const RemoveStroke &s : strokes) {
+    const std::size_t count = s.dabs.size() / 2;
+    if (count == 0) {
+      continue;
+    }
+    const float r = std::max(0.5f, s.size * 0.5f) + static_cast<float>(remove_dilation(s.size));
+    float lx = s.dabs[0];
+    float hx = s.dabs[0];
+    float ly = s.dabs[1];
+    float hy = s.dabs[1];
+    for (std::size_t i = 0; i < count; ++i) {
+      const float x = s.dabs[2 * i];
+      const float y = s.dabs[2 * i + 1];
+      const std::size_t j = std::min(i + 1, count - 1);
+      segments.push_back({x, y, s.dabs[2 * j], s.dabs[2 * j + 1], r});
+      lx = std::min(lx, x);
+      hx = std::max(hx, x);
+      ly = std::min(ly, y);
+      hy = std::max(hy, y);
+    }
+    const float fx = s.dabs[0];
+    const float fy = s.dabs[1];
+    const float ex = s.dabs[2 * count - 2];
+    const float ey = s.dabs[2 * count - 1];
+    const float gap = std::hypot(ex - fx, ey - fy);
+    if (count >= 3 && gap <= std::max(2.0f * s.size, 0.2f * std::hypot(hx - lx, hy - ly))) {
+      segments.push_back({ex, ey, fx, fy, r});
+    }
+    const IRect reach{static_cast<int>(std::floor(lx - r)) - 1, static_cast<int>(std::floor(ly - r)) - 1,
+                      static_cast<int>(std::ceil(hx - lx + 2 * r)) + 3,
+                      static_cast<int>(std::ceil(hy - ly + 2 * r)) + 3};
+    bounds = unite(bounds, reach);
+  }
+  box = intersect(bounds, canvas);
+  if (box.empty()) {
+    box = {};
+    return {};
+  }
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(box.w) * box.h, 0);
+  for (const Segment &g : segments) {
+    const IRect sb = intersect(IRect{static_cast<int>(std::floor(std::min(g.x0, g.x1) - g.r)) - 1,
+                                     static_cast<int>(std::floor(std::min(g.y0, g.y1) - g.r)) - 1,
+                                     static_cast<int>(std::ceil(std::fabs(g.x1 - g.x0) + 2 * g.r)) + 3,
+                                     static_cast<int>(std::ceil(std::fabs(g.y1 - g.y0) + 2 * g.r)) + 3},
+                               box);
+    const float dx = g.x1 - g.x0;
+    const float dy = g.y1 - g.y0;
+    const float len2 = dx * dx + dy * dy;
+    const float r2 = g.r * g.r;
+    for (int y = sb.y; y < sb.bottom(); ++y) {
+      std::uint8_t *row = out.data() + static_cast<std::size_t>(y - box.y) * box.w;
+      const float py = static_cast<float>(y) + 0.5f - g.y0;
+      for (int x = sb.x; x < sb.right(); ++x) {
+        const float px = static_cast<float>(x) + 0.5f - g.x0;
+        const float t = len2 > 0.0f ? std::clamp((px * dx + py * dy) / len2, 0.0f, 1.0f) : 0.0f;
+        const float ox = px - t * dx;
+        const float oy = py - t * dy;
+        if (ox * ox + oy * oy <= r2) {
+          row[x - box.x] = 255;
+        }
+      }
+    }
+  }
+  std::vector<std::uint8_t> outside(out.size(), 0);
+  std::vector<int> stack;
+  const auto seed = [&](int x, int y) {
+    const std::size_t i = static_cast<std::size_t>(y) * box.w + x;
+    if (!out[i] && !outside[i]) {
+      outside[i] = 1;
+      stack.push_back(static_cast<int>(i));
+    }
+  };
+  for (int x = 0; x < box.w; ++x) {
+    seed(x, 0);
+    seed(x, box.h - 1);
+  }
+  for (int y = 0; y < box.h; ++y) {
+    seed(0, y);
+    seed(box.w - 1, y);
+  }
+  while (!stack.empty()) {
+    const int i = stack.back();
+    stack.pop_back();
+    const int x = i % box.w;
+    const int y = i / box.w;
+    if (x > 0) {
+      seed(x - 1, y);
+    }
+    if (x + 1 < box.w) {
+      seed(x + 1, y);
+    }
+    if (y > 0) {
+      seed(x, y - 1);
+    }
+    if (y + 1 < box.h) {
+      seed(x, y + 1);
+    }
+  }
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    if (!outside[i]) {
+      out[i] = 255;
+    }
+  }
+  return out;
+}
+
 }

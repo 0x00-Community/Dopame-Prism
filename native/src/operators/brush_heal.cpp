@@ -1,6 +1,7 @@
 #include "editor/operators/brush.hpp"
 
 #include "editor/operators/blend.hpp"
+#include "editor/operators/content_aware.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
@@ -291,6 +292,128 @@ std::pair<int, int> spot_source(const Raster &raster, const StrokeParams &params
   return pick;
 }
 
+
+namespace {
+
+IRect spot_proximity(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
+  StrokeParams p = params;
+  const std::pair<int, int> off = spot_source(raster, params);
+  p.clone_dx = off.first;
+  p.clone_dy = off.second;
+  return apply_heal(raster, p, pool, mask);
+}
+
+std::uint32_t cell_hash(int x, int y) {
+  std::uint32_t h = static_cast<std::uint32_t>(x) * 0x9E3779B1u ^ static_cast<std::uint32_t>(y) * 0x85EBCA77u;
+  h ^= h >> 15;
+  h *= 0x2C1B3C6Du;
+  h ^= h >> 12;
+  return h;
+}
+
+IRect spot_texture(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
+  const IRect canvas = raster.canvas();
+  IRect box;
+  IRect work;
+  const std::vector<float> s = heal_coverage(params, canvas, mask, box, work);
+  if (box.empty()) {
+    return {};
+  }
+  const int dist = std::max(2, static_cast<int>(std::lround(params.size * 1.5f)));
+  std::vector<std::pair<int, int>> offsets;
+  for (int k = 0; k < 8; ++k) {
+    const double a = k * 3.14159265358979323846 / 4.0;
+    const int dx = static_cast<int>(std::lround(std::cos(a) * dist));
+    const int dy = static_cast<int>(std::lround(std::sin(a) * dist));
+    const IRect shifted{work.x - dx, work.y - dy, work.w, work.h};
+    if (intersect(shifted, canvas) == shifted) {
+      offsets.push_back({dx, dy});
+    }
+  }
+  if (offsets.empty()) {
+    return spot_proximity(raster, params, pool, mask);
+  }
+  const int w = work.w;
+  const int h = work.h;
+  const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  const Raster before = raster;
+  std::vector<std::uint8_t> tgt(n * 4);
+  std::vector<std::vector<std::uint8_t>> shifted(offsets.size(), std::vector<std::uint8_t>(n * 4));
+  for (int y = 0; y < h; ++y) {
+    const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4;
+    source_row(before, work.x, work.y + y, w, tgt.data() + row);
+    for (std::size_t k = 0; k < offsets.size(); ++k) {
+      source_row(before, work.x - offsets[k].first, work.y + y - offsets[k].second, w, shifted[k].data() + row);
+    }
+  }
+  const int cell = std::max(4, static_cast<int>(std::lround(params.size / 4.0f)));
+  const auto pick = [&](int cx, int cy) { return cell_hash(cx, cy) % static_cast<std::uint32_t>(offsets.size()); };
+  std::vector<std::uint8_t> src(n * 4);
+  for (int y = 0; y < h; ++y) {
+    const int gy = work.y + y;
+    const int cy = gy / cell;
+    const float ty = (static_cast<float>(gy - cy * cell) + 0.5f) / static_cast<float>(cell);
+    for (int x = 0; x < w; ++x) {
+      const int gx = work.x + x;
+      const int cx = gx / cell;
+      const float tx = (static_cast<float>(gx - cx * cell) + 0.5f) / static_cast<float>(cell);
+      const std::uint32_t corner[4] = {pick(cx, cy), pick(cx + 1, cy), pick(cx, cy + 1), pick(cx + 1, cy + 1)};
+      const float weight[4] = {(1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty};
+      const std::size_t i =
+          (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
+      for (int c = 0; c < 4; ++c) {
+        float v = 0;
+        for (int k = 0; k < 4; ++k) {
+          v += weight[k] * shifted[corner[k]][i + static_cast<std::size_t>(c)];
+        }
+        src[i + static_cast<std::size_t>(c)] = static_cast<std::uint8_t>(std::clamp(std::lround(v), 0L, 255L));
+      }
+    }
+  }
+  return heal_from_source(raster, box, work, s, tgt, src, pool);
+}
+
+IRect spot_content_aware(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
+  const IRect canvas = raster.canvas();
+  IRect box;
+  IRect work;
+  const std::vector<float> s = heal_coverage(params, canvas, mask, box, work);
+  if (box.empty()) {
+    return {};
+  }
+  std::vector<std::uint8_t> bytes(s.size());
+  bool any = false;
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    bytes[i] = quantize8(s[i]);
+    any = any || bytes[i] > 0;
+  }
+  if (!any) {
+    return {};
+  }
+  MaskPtr hole = mask_from_bytes(canvas.w, canvas.h, 0, work, bytes.data(), static_cast<std::size_t>(work.w), pool);
+  ContentAwareParams cp;
+  cp.context = std::max(32, static_cast<int>(std::ceil(params.size * 2.0f)));
+  std::string error;
+  const IRect changed = content_aware_fill(raster, *hole, cp, pool, nullptr, error);
+  if (!error.empty()) {
+    return spot_proximity(raster, params, pool, mask);
+  }
+  return changed;
+}
+
+}
+
+IRect apply_spot(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
+  switch (params.spot_type) {
+  case SpotType::ContentAware:
+    return spot_content_aware(raster, params, pool, mask);
+  case SpotType::Texture:
+    return spot_texture(raster, params, pool, mask);
+  case SpotType::Proximity:
+    break;
+  }
+  return spot_proximity(raster, params, pool, mask);
+}
 }
 
 }

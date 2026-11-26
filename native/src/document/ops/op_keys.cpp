@@ -56,7 +56,7 @@ const KeyList kFilterKeys = {"accent", "ambience", "amount", "amplitude", "angle
 const KeyList kStrokeKeys = {"aligned", "angle", "binary_index", "blend", "channel", "channel_id", "clip", "color",
     "dab_colors", "dab_opacity", "dab_shapes", "dabs", "dual", "finger", "flow", "h", "hardness", "limits", "load",
     "mode", "noise", "opacity", "protect_detail", "range", "roundness", "sample", "sample_all", "sampling", "size",
-    "source", "source_snapshot", "source_step", "texture", "tip", "tolerance", "tool", "w"};
+    "source", "source_snapshot", "source_step", "texture", "tip", "tolerance", "tool", "type", "w"};
 
 const KeyMap &arg_keys() {
   static const KeyMap kKeys = {
@@ -185,6 +185,7 @@ const KeyMap &arg_keys() {
       {"shape.create", {"index", "name", "shape"}},
       {"shape.update", {"shape"}},
       {"stroke.apply", kStrokeKeys},
+      {"stroke.remove", {"sample_all", "seed", "strokes"}},
       {"stroke.pattern", kStrokeKeys},
       {"stroke.selection", {"channel", "channel_id", "color", "location", "opacity", "width"}},
       {"text.create", {"binary_index", "index", "name", "rect", "text"}},

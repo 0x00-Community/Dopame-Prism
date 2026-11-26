@@ -581,11 +581,7 @@ IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool,
     return apply_smudge(raster, params, pool, mask);
   }
   if (params.spot) {
-    StrokeParams p = params;
-    const std::pair<int, int> off = spot_source(raster, params);
-    p.clone_dx = off.first;
-    p.clone_dy = off.second;
-    return apply_heal(raster, p, pool, mask);
+    return apply_spot(raster, params, pool, mask);
   }
   if (params.heal) {
     return apply_heal(raster, params, pool, mask);

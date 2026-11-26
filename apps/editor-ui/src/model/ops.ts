@@ -81,6 +81,7 @@ export interface OpArgs {
     | { readonly rotation: 'arbitrary'; readonly angle: number; readonly fill?: Rgba }
   'fill.content_aware': { readonly seed: number; readonly patch?: number; readonly context?: number; readonly sample?: { readonly binary_index: number }; readonly output?: 'current' | 'new_layer' }
   'patch.apply': { readonly dx: number; readonly dy: number; readonly mode: 'source' | 'destination' }
+  'stroke.remove': { readonly strokes: readonly RemoveStroke[]; readonly sample_all?: boolean; readonly seed?: number }
   'layer.matting': { readonly mode: 'defringe' | 'remove_black' | 'remove_white'; readonly width?: number }
   'image.apply': {
     readonly source_id: string
@@ -126,6 +127,7 @@ export interface OpArgs {
     readonly tool: 'brush' | 'pencil' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'history' | 'color_replace'
     readonly source?: { readonly dx: number; readonly dy: number; readonly transform?: readonly [number, number, number, number, number, number] }
     readonly finger?: boolean
+    readonly type?: SpotHealType
     readonly source_step?: number
     readonly source_snapshot?: number
     readonly range?: 'shadows' | 'midtones' | 'highlights'
@@ -483,6 +485,13 @@ export interface OpArgs {
 
 export type OpName = keyof OpArgs
 
+export type SpotHealType = 'content_aware' | 'texture' | 'proximity'
+
+export interface RemoveStroke {
+  readonly size: number
+  readonly dabs: readonly number[]
+}
+
 export type EditOp = { [K in OpName]: { readonly op: K; readonly target_id: string; readonly args: OpArgs[K] } }[OpName]
 
 const OP_TABLE: Record<OpName, true> = {
@@ -511,6 +520,7 @@ const OP_TABLE: Record<OpName, true> = {
   'image.rotate': true,
   'fill.content_aware': true,
   'patch.apply': true,
+  'stroke.remove': true,
   'adjust.match_color': true,
   'image.apply': true,
   'image.calculations': true,

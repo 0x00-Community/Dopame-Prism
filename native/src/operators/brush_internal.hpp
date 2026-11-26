@@ -56,6 +56,7 @@ IRect heal_region(Raster &raster, const IRect &box, const IRect &work, const std
 IRect heal_from_source(Raster &raster, const IRect &box, const IRect &work, const std::vector<float> &s,
                        const std::vector<std::uint8_t> &tgt, const std::vector<std::uint8_t> &src, ThreadPool &pool);
 std::pair<int, int> spot_source(const Raster &raster, const StrokeParams &params);
+IRect apply_spot(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
 IRect apply_smudge(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
 
 inline IRect stroke_region(const StrokeParams &params, const IRect &canvas) {
