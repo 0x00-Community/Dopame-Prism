@@ -32,7 +32,7 @@ function parseArgs(argv: readonly string[]): Args {
   const session = flags.get('session') ?? process.env.ACDEV_SESSION ?? ''
   if (!cmd || !session) {
     console.error(
-      'usage: bun e2e/os-workloads.ts <probe|pointer|remove|quick|lasso|tabs|pan|frames|open> --session <pid> [--runs n] [--out file] [--file path] [--tool key]',
+      'usage: bun e2e/os-workloads.ts <probe|pointer|remove|quick|lasso|tabs|pan|frames|open> --session <pid> [--runs n] [--out file] [--file path] [--tool key] [--radius r]',
     )
     process.exit(2)
   }
@@ -91,13 +91,13 @@ function viewport(): [number, number, number, number] {
   )
 }
 
-function path(kind: string, box: readonly [number, number, number, number], n: number, phase: number): Point[] {
+function path(kind: string, box: readonly [number, number, number, number], n: number, phase: number, radius = 0.3): Point[] {
   const [x, y, w, h] = box
   const pts: Point[] = []
   for (let i = 0; i <= n; i++) {
     const t = i / n
     if (kind === 'wave') pts.push([x + w * (0.2 + 0.6 * t), y + h * (0.5 + 0.25 * Math.sin(t * Math.PI * 4 + phase))])
-    else if (kind === 'loop') pts.push([x + w * (0.5 + 0.3 * Math.cos(t * Math.PI * 2 + phase)), y + h * (0.5 + 0.3 * Math.sin(t * Math.PI * 2 + phase))])
+    else if (kind === 'loop') pts.push([x + w * (0.5 + radius * Math.cos(t * Math.PI * 2 + phase)), y + h * (0.5 + radius * Math.sin(t * Math.PI * 2 + phase))])
     else pts.push([x + w * (0.25 + 0.5 * t), y + h * (0.45 + 0.1 * t)])
   }
   return pts.map(([a, b]) => [Math.round(a * 4) / 4, Math.round(b * 4) / 4] as Point)
@@ -257,7 +257,7 @@ async function lasso(): Promise<void> {
   page<string>(PROBE)
   const box = viewport()
   for (let r = 1; r <= num('runs', 2); r++) {
-    const pts = path('loop', box, num('points', 400), r * 0.9)
+    const pts = path('loop', box, num('points', 400), r * 0.9, num('radius', 0.3))
     const [x, y] = pts[0]!
     const ev: InputEvent[] = [
       { type: 'move', x, y },
