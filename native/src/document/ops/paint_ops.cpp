@@ -247,6 +247,31 @@ StrokeParams parse_stroke(const Json &args, const IRect &canvas) {
   return p;
 }
 
+namespace {
+
+IRect spot_heal_all_layers(OpContext &c, std::size_t idx, const StrokeParams &params) {
+  const IRect canvas = canvas_of(c.state);
+  IRect box;
+  std::vector<std::uint8_t> foot = stroke_footprint(params, canvas, selection_of(c.state), box);
+  if (box.empty() || std::all_of(foot.begin(), foot.end(), [](std::uint8_t v) { return v == 0; })) {
+    return {};
+  }
+  const int margin = std::max(64, static_cast<int>(std::ceil(params.size * 3.0f))) + 8;
+  const IRect area = intersect(expand(box, margin), canvas);
+  Raster merged(c.state.width, c.state.height);
+  std::vector<std::uint8_t> pixels(static_cast<std::size_t>(area.w) * static_cast<std::size_t>(area.h) * 4);
+  composite_region(composite_layers(c.state), area, pixels.data(), static_cast<std::size_t>(area.w) * 4, c.pool);
+  write_pixels(merged, area.x, area.y, pixels.data(), area.w, area.h, static_cast<std::size_t>(area.w) * 4, c.pool);
+  apply_stroke(merged, params, c.pool, selection_of(c.state));
+  MaskPtr hole =
+      mask_from_bytes(c.state.width, c.state.height, 0, box, foot.data(), static_cast<std::size_t>(box.w), c.pool);
+  return with_alpha_lock(c, idx, AlphaLock::Mode::Paint, [&] {
+    return merge_onto(c.state.layers[idx].raster, merged, 1.0f, BlendMode::Normal, c.pool, hole.get(), 0);
+  });
+}
+
+}
+
 void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   AlphaChannel *alpha = alpha_target(c, args);
@@ -429,6 +454,10 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
   require_paintable(c, idx);
   if (params.eraser && layer_locked(c, idx, kLockTransparent)) {
     fail(StatusCode::InvalidArgument, "the layer's transparent pixels are locked");
+  }
+  if (params.spot && get_bool_or(args, "sample_all", false)) {
+    add_rect(c, layer.id, spot_heal_all_layers(c, idx, params));
+    return;
   }
   const IRect rect = with_alpha_lock(c, idx, AlphaLock::Mode::Paint,
                                      [&] { return apply_stroke(layer.raster, params, c.pool, selection_of(c.state)); });

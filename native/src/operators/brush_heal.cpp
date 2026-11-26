@@ -443,4 +443,14 @@ IRect apply_spot(Raster &raster, const StrokeParams &params, ThreadPool &pool, c
 }
 }
 
+std::vector<std::uint8_t> stroke_footprint(const StrokeParams &params, const IRect &canvas, const Mask *mask, IRect &box) {
+  IRect bounds;
+  const std::vector<float> s = brush_internal::heal_coverage(params, canvas, mask, bounds, box);
+  std::vector<std::uint8_t> out(s.size());
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    out[i] = s[i] > 0.0f ? 255 : 0;
+  }
+  return out;
+}
+
 }

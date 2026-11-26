@@ -230,3 +230,37 @@ TEST(spot_healing_types_replace_a_blemish) {
     CHECK_EQ(px(p, 5, 5, 1), px(backdrop(), 5, 5, 1));
   }
 }
+
+TEST(spot_healing_samples_all_layers_into_an_empty_layer) {
+  Env env;
+  for (const char *type : {"content_aware", "texture", "proximity"}) {
+    Opened o = open_object(env);
+    const Json create{{"op", "layer.create"}, {"target_id", ""}, {"args", {{"name", "Fix"}}}};
+    REQUIRE(env.commit(o.doc, o.rev, Json::array({create})).ok());
+    std::string fix;
+    const Json now = env.snapshot(o.doc);
+    for (const Json &n : now["nodes"]) {
+      if (n["name"] == "Fix") {
+        fix = n["id"];
+      }
+    }
+    REQUIRE(!fix.empty());
+    Json dabs = Json::array();
+    for (int k = -3; k <= 3; ++k) {
+      dabs.push_back(kCx + k * 6);
+      dabs.push_back(kCy);
+    }
+    Json args{{"tool", "spot_heal"}, {"type", type}, {"size", 2 * kObject + 14}, {"hardness", 1.0}, {"dabs", dabs}};
+    const Json without{{"op", "stroke.apply"}, {"target_id", fix}, {"args", args}};
+    REQUIRE(env.commit(o.doc, o.rev + 1, Json::array({without})).ok());
+    CHECK_EQ(px(env.read_layer(o.doc, fix), kCx, kCy, 3), 0);
+    args["sample_all"] = true;
+    const Json with{{"op", "stroke.apply"}, {"target_id", fix}, {"args", args}};
+    REQUIRE(env.commit(o.doc, o.rev + 2, Json::array({with})).ok());
+    const std::vector<std::uint8_t> layer = env.read_layer(o.doc, fix);
+    CHECK_EQ(px(layer, kCx, kCy, 3), 255);
+    CHECK_EQ(px(layer, 5, 5, 3), 0);
+    CHECK_EQ(magenta_left(env.read_composite(o.doc)), 0);
+    CHECK(magenta_left(env.read_layer(o.doc, o.layer)) > 900);
+  }
+}

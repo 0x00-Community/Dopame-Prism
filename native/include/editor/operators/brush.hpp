@@ -94,6 +94,7 @@ float brush_radius(float size);
 float brush_inner(float radius, float hardness);
 float brush_falloff(float d, float inner);
 IRect stroke_bounds(const StrokeParams &params, const IRect &canvas);
+std::vector<std::uint8_t> stroke_footprint(const StrokeParams &params, const IRect &canvas, const Mask *mask, IRect &box);
 IRect apply_stroke(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask = nullptr);
 IRect apply_stroke_mask(LayerMask &target, const StrokeParams &params, ThreadPool &pool, const Mask *mask = nullptr);
 
