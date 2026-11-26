@@ -1,7 +1,6 @@
 #include "editor/worker/service.hpp"
 
 #include "editor/base/memory.hpp"
-#include "editor/base/system_memory.hpp"
 #include "editor/document/args.hpp"
 #include "editor/document/asset_args.hpp"
 #include "editor/document/kernel.hpp"
@@ -91,7 +90,7 @@ Reply handshake(Kernel &kernel, const Json &payload, const InFrame &) {
                 {"chunk_bytes", kDefaultChunkBytes},
                 {"max_chunk", kMaxChunkBytes},
                 {"max_asset", kMaxAssetBytes}}},
-              {"memory", {{"physical_bytes", system_memory().physical}}},
+              {"memory", {{"physical_bytes", physical_memory()}}},
               {"endianness", "little"},
               {"simd", simd_name()},
               {"threads", kernel.pool().threads()}};
@@ -107,10 +106,11 @@ Reply capabilities(Kernel &, const Json &, const InFrame &) {
 }
 
 Reply memory_report(Kernel &, const Json &, const InFrame &) {
-  const SystemMemory m = system_memory();
+  const std::uint64_t physical = physical_memory();
+  const std::uint64_t footprint = process_footprint();
   const HeapState heap = heap_state();
-  return {Json{{"physical_bytes", m.physical},
-               {"footprint_bytes", m.footprint},
+  return {Json{{"physical_bytes", physical},
+               {"footprint_bytes", footprint},
                {"heap_in_use_bytes", heap.in_use},
                {"heap_reserved_bytes", heap.reserved}},
           {}};

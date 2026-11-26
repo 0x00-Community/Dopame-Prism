@@ -188,7 +188,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 |---|---|---|
 | `session.handshake` | `Service::handshake` | `protocol_versions` 不含 `"1.0"` → `UNSUPPORTED`；`capabilities` 是特性字符串，`simd` = `neon`，`threads` = 池大小 |
 | `capabilities.list` | `Service::capabilities` | 方法表、`supported_ops()`、`blend_mode_names()` |
-| `system.memory` | `memory_report`（`service.cpp`） | `system_memory()`（`base/system_memory.cpp`：`hw.memsize` 与 `TASK_VM_INFO.phys_footprint`）加 `heap_state()`；握手的 `memory.physical_bytes` 也来自它 |
+| `system.memory` | `memory_report`（`service.cpp`） | `physical_memory()` 与 `process_footprint()`（`base/memory.cpp`，同 §6.70 历史预算用的探测）加 `heap_state()`；握手的 `memory.physical_bytes` 也来自它 |
 | `job.cancel` | `Service` | 恒 `{cancelled:false}`（没有长任务） |
 | `document.create` | `Kernel::create_document` | 一个 `Background` 层；`white` / `transparent` / `[r,g,b,a]` 直写；尺寸 ≤ 0 → `INVALID_ARGUMENT`，> 16384 → `OUT_OF_BUDGET` |
 | `document.open_png` | `Kernel::open_png` | 先 `stbi_info` 查尺寸再解码；不是 PNG → `INVALID_ARGUMENT` |
