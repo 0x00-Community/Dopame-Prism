@@ -2507,7 +2507,7 @@ button.small {
   gap: var(--s4);
 }
 
-.prefs-row > .muted {
+.prefs-row > .muted:first-child {
   width: 104px;
   text-align: right;
   white-space: nowrap;
