@@ -37,7 +37,8 @@
 | `::quickmask`（`QUICK_MASK_LAYER`） | 快速蒙版通道，走与图层蒙版相同的蒙版页 | `channel.read`（通道 `Q`） |
 | `<layer>@<step>@<entry>` | 历史记录画笔的源：该层在第 step 个历史步骤时的像素；`entry` 是那一步的 `transaction_id`（0 步为 `snapshot`），让之后不同的同号步骤区分开 | `layer.read` 带 `step` |
 
-- `historySourceId`：源步骤超过当前历史游标时退回 0；换源时释放上一个伪图层；新槽在被 `invalidate` 标为缺页之前读作空，之后按需加载。
+- `historySourceId`：源步骤超过当前历史游标时退回 0；源也可以是快照（`historySnapshotSource`，伪图层 `<id>@s<index>@snapshot`，读 `layer.read {source_snapshot}`）；换源时释放上一个伪图层；新槽在被 `invalidate` 标为缺页之前读作空，之后按需加载。
+- 历史记录画笔的源以 Worker 为准：文档载入时 `setHistorySource({step: 0})`，面板里点哪一行（步骤或快照）就发 `history.configure {document_id, source_step | source_snapshot}`；`refreshHistory` 每次回执后从 `history.list` 取回 `source` 与 `memory`，所以裁剪把源换成 `History Brush Source` 快照时画笔图标跟着移过去（native §6.70）。`historyMemory` 给 History 面板菜单的“History: X of Y”与 Purge 对话框用；首选项 Performance 的 History Memory（MiB，0 = 自动）与 History States 一起经 `configureHistory` 发给 Worker。内存拒绝（`OUT_OF_BUDGET` 且 `details.reason = memory`）在拒绝提示里只显示 Worker 的消息，不带错误码前缀。
 - `#effects` 记上一次显示的效果伪图层，下一次 `#pushLayers` 时不再出现的那些归还槽位。
 - 有显示槽的节点（`#slotNodes`）：除组以外的全部——像素层，以及为了蒙版的调整图层。组只影响合成程序。
 - **均匀块不传像素。** 给显示用的读取都经 `#readTiles(method, payload, bpp)`，它加上 `uniform_ok: true`（协议 §3.0），用 `model/tileReply.ts` 解回复：`tileData` 在整块只有一个值时给 `{uniform: [...]}`，否则把紧排的片展开成完整矩形（`expandTiles`）。走这条路的有：页面加载器（图层、蒙版、快速蒙版；加载器的返回类型是 `PageData = Uint8Array | UniformPage`，GPU 后端把 `{uniform}` 交给共享页，见 [gpu.md](gpu.md) §2，CPU 后端用 `pageBytes` 展开）、回执后的重读（展开后 `uploadAt`，`write()` 自己认出均匀块；`[perf] receipt` 的 `bytes` 是实际传输的字节）、移动工具的画布外预览、图层蒙版和快速蒙版的分条读取、CPU 显示的 `composite.read`。golden 对照、复制、导出等其余读取不带 `uniform_ok`，回复与以前相同。

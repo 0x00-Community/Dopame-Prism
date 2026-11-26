@@ -1491,6 +1491,7 @@ native/build/editor-bench --mask --iterations 7 --threads 1
 - 每步历史字节在 0.25–1.25 MiB（一笔碰到 1–5 块瓦片）；64 MiB 预算下历史稳定在 74–85 步，始终 ≤ 64 MiB。
 - 测量代价（`history.list` 整个请求，含 JSON 与 `measure_history`）：2048²、64 MiB 预算 0.16–0.34 ms；2048²、1000 步 0.2–2.8 ms（一次 5.6 ms 的离群值）；8192²、300 步（562 MiB 历史）1.8 ms。commit 里的裁剪多做一次同样的测量。
 - 恢复不受影响：两种预算下 `document.recover` 都是 12 ms、64 条记录、128 块瓦片（历史本来就不恢复）。
+- 在运行的编辑器里（运行时 `build/bin/acdev-next-8651fb4-f7ac8ab`，Backend Bun 1.4.5，同一台 M4）：首选项 History Memory 设为 32 MiB，4096² 白底文档用 300 px 画笔经 `acdev input` 画 40 笔，Worker（pid 95124）`footprint` 31 MB → 112 MB（`vmmap` Physical footprint 112.0M，峰值 112.8M）；History 面板菜单显示 `History: 32 MiB of 32 MiB`，只剩 6 步，第 0 步的源被保留成 `History Brush Source` 快照（画笔图标跟着移过去），用历史记录画笔从它画回的是白色。Edit ▸ Purge ▸ Histories 的对话框显示 `History holds 32 MiB in 1 document`，状态栏 `Purged 6 history states (32 MiB) from 1 document.`，footprint 112 → 89 MB（被丢的块先进 16 MiB 的瓦片块缓存，§6.18）。打开一个 16384² × 8 图层的 PSD（674 字节，只有图层记录）：拒绝提示 `Could not open "huge-layers": it needs about 16.0 GiB of memory once decoded, but only 11.1 GiB of the editor's 11.2 GiB memory budget is free.`，footprint 仍是 89 MB，Worker 没有退出。
 
 ## 8. Profile
 

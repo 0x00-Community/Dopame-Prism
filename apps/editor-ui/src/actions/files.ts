@@ -102,6 +102,9 @@ export function openImage(): Promise<void> {
       showSvgNote()
       if (profile?.action === 'ignored') store.set({ status: `Embedded profile ignored: ${profile.reason ?? 'unsupported'}` })
       showCompat(file.name, 'open', report)
+    } catch (error) {
+      store.set({ status: '' })
+      throw error
     } finally {
       releaseAsset(asset)
     }
@@ -120,6 +123,9 @@ export function placeImage(): Promise<void> {
       await doc.commit('Place Embedded', [op('image.place', '', { name: stripImageExtension(file.name), x: 0, y: 0, index, asset_id: asset.asset_id })])
       store.set({ status: '' })
       showSvgNote()
+    } catch (error) {
+      store.set({ status: '' })
+      throw error
     } finally {
       releaseAsset(asset)
     }

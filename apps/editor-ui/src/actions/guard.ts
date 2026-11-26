@@ -40,6 +40,7 @@ export interface StrokeCommit {
   readonly source?: { readonly dx: number; readonly dy: number }
   readonly finger?: boolean
   readonly source_step?: number
+  readonly source_snapshot?: number
   readonly range?: 'shadows' | 'midtones' | 'highlights'
   readonly mode?: 'saturate' | 'desaturate' | ReplaceMode
   readonly sampling?: 'continuous' | 'once' | 'swatch'

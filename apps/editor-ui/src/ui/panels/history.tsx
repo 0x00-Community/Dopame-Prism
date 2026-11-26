@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { ActionsPage } from './actions.tsx'
 import * as actions from '../../actions/index.ts'
 import { useDoc } from '../../state/store.ts'
+import { historyMemoryLine } from '../../model/memory.ts'
 import { Icon, Panel } from '../widgets/widgets.tsx'
 
 export function HistoryPanel() {
@@ -18,19 +19,21 @@ export function HistoryPanel() {
   }, [doc?.version, doc?.historyView.cursor])
   if (!doc) return <Panel id="history" tabs={['History', 'Actions']} pages={[<div key="none" className="empty">No document</div>, <ActionsPage key="actions" />]} grow />
   const step = (target: number) => actions.stepHistory(target)
-  const source = (i: number) => (
-    <span
-      className={doc.historySource === i ? 'history-source on' : 'history-source'}
-      title="Sets the source for the history brush"
-      onClick={(e) => {
-        e.stopPropagation()
-        doc.historySource = i
-        doc.changed()
-      }}
-    >
-      {doc.historySource === i ? <Icon name="brush" size={11} /> : null}
-    </span>
-  )
+  const source = (i: number, snapshot = false) => {
+    const on = snapshot ? doc.historySnapshotSource === i : doc.historySnapshotSource === null && doc.historySource === i
+    return (
+      <span
+        className={on ? 'history-source on' : 'history-source'}
+        title="Sets the source for the history brush"
+        onClick={(e) => {
+          e.stopPropagation()
+          void actions.setHistorySource(doc, snapshot ? { snapshot: i } : { step: i })
+        }}
+      >
+        {on ? <Icon name="brush" size={11} /> : null}
+      </span>
+    )
+  }
   const page = (
     <div className="history-list" ref={listRef}>
         <div className={doc.historyView.cursor === 0 ? 'history-row snapshot active' : 'history-row snapshot'} onClick={() => void step(0)}>
@@ -45,7 +48,7 @@ export function HistoryPanel() {
             title="Click to return to this snapshot (a new step)"
             onClick={() => actions.restoreSnapshot(s.index, s.name)}
           >
-            <span className="history-source" />
+            {source(s.index, true)}
             <Icon name="image" size={13} />
             <span>{s.name}</span>
           </div>
@@ -79,6 +82,7 @@ export function HistoryPanel() {
     { label: 'Toggle Last State', run: actions.toggleLastState },
     'separator' as const,
     { label: 'New Snapshot', run: () => void doc.takeSnapshot() },
+    ...(doc.historyMemory ? ['separator' as const, { label: historyMemoryLine(doc.historyMemory), disabled: true }] : []),
   ]
   return <Panel id="history" tabs={['History', 'Actions']} pages={[withFooter, <ActionsPage key="actions" />]} grow menu={menu} />
 }

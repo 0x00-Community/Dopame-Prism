@@ -13,6 +13,7 @@ export interface Preferences {
   readonly gridColors: GridColors
   readonly wheelZoom: boolean
   readonly historyStates: number
+  readonly historyMemoryMiB: number
   readonly rgbPolicy: 'off' | 'preserve' | 'convert'
   readonly askMismatch: boolean
   readonly pasteboard: Pasteboard
@@ -27,6 +28,7 @@ export const DEFAULT_PREFS: Preferences = {
   gridColors: 'light',
   wheelZoom: false,
   historyStates: 50,
+  historyMemoryMiB: 0,
   rgbPolicy: 'preserve',
   askMismatch: true,
   pasteboard: 'default',
@@ -34,6 +36,8 @@ export const DEFAULT_PREFS: Preferences = {
 }
 
 const KEY = 'dopame.prefs'
+
+export const MAX_HISTORY_MIB = 65536
 
 export const PASTEBOARDS: ReadonlyArray<readonly [Exclude<Pasteboard, 'custom'>, string, readonly [number, number, number]]> = [
   ['default', 'Default', [40, 40, 40]],
@@ -72,6 +76,8 @@ export function loadPrefs(): Preferences {
       gridColors: pick(o.gridColors, ['light', 'medium', 'dark'], DEFAULT_PREFS.gridColors),
       wheelZoom: typeof o.wheelZoom === 'boolean' ? o.wheelZoom : DEFAULT_PREFS.wheelZoom,
       historyStates: typeof o.historyStates === 'number' && o.historyStates >= 1 && o.historyStates <= 1000 ? Math.round(o.historyStates) : DEFAULT_PREFS.historyStates,
+      historyMemoryMiB:
+        typeof o.historyMemoryMiB === 'number' && o.historyMemoryMiB >= 0 && o.historyMemoryMiB <= MAX_HISTORY_MIB ? Math.round(o.historyMemoryMiB) : DEFAULT_PREFS.historyMemoryMiB,
       rgbPolicy: pick(o.rgbPolicy, ['off', 'preserve', 'convert'], DEFAULT_PREFS.rgbPolicy),
       askMismatch: typeof o.askMismatch === 'boolean' ? o.askMismatch : DEFAULT_PREFS.askMismatch,
       pasteboard: pick(o.pasteboard, ['default', 'black', 'darkGray', 'mediumGray', 'lightGray', 'custom'], DEFAULT_PREFS.pasteboard),

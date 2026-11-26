@@ -38,6 +38,7 @@ async function boot(): Promise<void> {
   restoreWorkspace()
   restoreToolMemory()
   DocumentSession.historyLimit = store.state.prefs.historyStates
+  DocumentSession.historyBudget = store.state.prefs.historyMemoryMiB * 2 ** 20
   const forceCpu = new URLSearchParams(location.search).has('cpu')
   const engine = forceCpu ? 'CPU display requested (?cpu)' : await GpuEngine.create().catch((error: unknown) => String(error))
   if (typeof engine === 'string') {

@@ -267,7 +267,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
       perf.span('stroke', 'gpu', performance.now() - t0, { dabs: dabs.length / 2 })
       if (!rect) return
       const { size, hardness, opacity, flow, clip } = style
-      const source = history ? { source_step: history.step } : cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1], ...(cloneTransform ? { transform: cloneTransform } : {}) } } : {}
+      const source = history ? (history.snapshot !== null ? { source_snapshot: history.snapshot } : { source_step: history.step }) : cloneOffset ? { source: { dx: cloneOffset[0], dy: cloneOffset[1], ...(cloneTransform ? { transform: cloneTransform } : {}) } } : {}
       const cr = store.state.colorReplace
       const replaceArgs =
         tool === 'color_replace'

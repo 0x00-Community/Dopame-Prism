@@ -12,6 +12,7 @@ import { type Thumb, unionRect, runLimited, boxThumb, firstRegion } from './sess
 import { buildTransaction } from './transaction.ts'
 import { Disposer } from '../platform/dispose.ts'
 import { type PageData, pageBytes, type TileReply, tileData } from '../model/tileReply.ts'
+import type { HistoryMemory, HistorySourceRef } from '../model/memory.ts'
 
 interface TileRead {
   readonly rect: Rect
@@ -67,6 +68,8 @@ const COLOR_CHANNELS: readonly ColorChannel[] = ['red', 'green', 'blue']
 
 export class DocumentSession {
   static historyLimit = 50
+  static historyBudget = 0
+  static automaticHistoryBudget = 0
 
   readonly id: string
   display: DisplayBackend
@@ -79,6 +82,8 @@ export class DocumentSession {
   historyCursor = 0
   historyView: { entries: HistoryEntry[]; cursor: number } = { entries: [], cursor: 0 }
   historySource = 0
+  historySnapshotSource: number | null = null
+  historyMemory: HistoryMemory | null = null
   #historyPseudo: string | null = null
   readonly thumbs = new Map<string, Thumb>()
   readonly maskThumbs = new Map<string, Thumb>()
@@ -135,16 +140,36 @@ export class DocumentSession {
     )
   }
 
-  historySourceId(layerId: string): { id: string; step: number } {
+  historySourceId(layerId: string): { id: string; step: number; snapshot: number | null } {
     if (this.historySource > this.historyCursor) this.historySource = 0
     const step = this.historySource
-    const id = `${layerId}@${step}@${step === 0 ? 'snapshot' : this.history[step - 1]!.transaction_id}`
+    const snapshot = this.historySnapshotSource
+    const id =
+      snapshot !== null ? `${layerId}@s${snapshot}@snapshot` : `${layerId}@${step}@${step === 0 ? 'snapshot' : this.history[step - 1]!.transaction_id}`
     if (this.#historyPseudo !== id) {
       if (this.#historyPseudo) this.display.release(this.#historyPseudo)
       this.display.invalidate(id, this.#fullCanvas(), this.#fullCanvas())
     }
     this.#historyPseudo = id
-    return { id, step }
+    return { id, step, snapshot }
+  }
+
+  async setHistorySource(source: HistorySourceRef): Promise<void> {
+    const arg = 'snapshot' in source ? { source_snapshot: source.snapshot } : { source_step: source.step }
+    const reply = await call<{ source: HistorySourceRef | null; memory: HistoryMemory }>('history.configure', { document_id: this.id, ...arg })
+    this.#adoptSource(reply.result.source)
+    this.historyMemory = reply.result.memory
+    this.changed()
+  }
+
+  #adoptSource(source: HistorySourceRef | null): void {
+    if (!source) return
+    if ('snapshot' in source) {
+      this.historySnapshotSource = source.snapshot
+    } else {
+      this.historySnapshotSource = null
+      this.historySource = source.step
+    }
   }
 
   #ghosts = new Map<string, { dx: number; dy: number }>()
@@ -252,7 +277,8 @@ export class DocumentSession {
     if (id.endsWith(MASK_VIEW)) return read({ layer_id: id.slice(0, -MASK_VIEW.length), channel: 'mask_gray' })
     if (id.endsWith(GHOST)) return read({ layer_id: id.slice(0, -GHOST.length), channel: 'outside', fit: true })
     const at = id.indexOf('@')
-    if (at > 0) return read({ layer_id: id.slice(0, at), step: Number(id.split('@')[1]) })
+    const from = id.split('@')[1] ?? ''
+    if (at > 0) return read({ layer_id: id.slice(0, at), ...(from.startsWith('s') ? { source_snapshot: Number(from.slice(1)) } : { step: Number(from) }) })
     const fx = parseEffectId(id)
     return read({ layer_id: fx ? fx.layer : id, ...(fx ? { channel: fx.channel } : {}) })
   }
@@ -280,7 +306,9 @@ export class DocumentSession {
   static async #loaded(session: DocumentSession): Promise<DocumentSession> {
     try {
       await session.#loadAll()
-      await call('history.configure', { limit: DocumentSession.historyLimit })
+      const configured = await call<{ automatic_budget_bytes: number }>('history.configure', { limit: DocumentSession.historyLimit, budget_bytes: DocumentSession.historyBudget })
+      DocumentSession.automaticHistoryBudget = configured.result.automatic_budget_bytes
+      await session.setHistorySource({ step: 0 })
       session.markSaved()
       return session
     } catch (error) {
@@ -738,7 +766,6 @@ export class DocumentSession {
     const kept = [...this.selectedIds].filter((id) => now.has(id) && receipt.affected.created.length === 0)
     this.selectedIds = new Set([...kept, this.activeLayerId])
     options.onApply?.()
-    if (receipt.history_trimmed) this.historySource = Math.max(0, this.historySource - receipt.history_trimmed)
     this.#setMask(mask)
     this.#setLayerMasks(layerMasks)
     if (this.maskTarget && !this.activeLayer?.mask) this.maskTarget = false
@@ -917,8 +944,12 @@ export class DocumentSession {
       cursor: number
       snapshots?: Array<{ index: number; name: string }>
       preview?: { transaction_id: string; parked: HistoryEntry[] }
+      source?: HistorySourceRef | null
+      memory?: HistoryMemory
     }>('history.list', { document_id: this.id })
     const { entries, cursor, preview } = reply.result
+    this.#adoptSource(reply.result.source ?? null)
+    this.historyMemory = reply.result.memory ?? null
     this.history = entries
     this.historyCursor = cursor
     this.historyView = preview ? { entries: [...entries.slice(0, cursor - 1), ...preview.parked], cursor: cursor - 1 } : { entries, cursor }

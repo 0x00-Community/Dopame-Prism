@@ -13,7 +13,7 @@ function report(error: unknown): void {
   console.log(`[editor] ${message}`)
   if (error instanceof DocumentClosed) return
   if (error instanceof RpcError && error.code === 'CANCELLED') return
-  notify('refusal', message)
+  notify('refusal', error instanceof RpcError && error.details?.reason === 'memory' ? error.reason : message)
 }
 
 export function lockRefusal(doc: DocumentSession, id: string, refuse: readonly LockName[]): boolean {

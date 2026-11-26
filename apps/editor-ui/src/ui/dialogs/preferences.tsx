@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import * as actions from '../../actions/index.ts'
-import { checkerOf, savePrefs, type GridColors, type GridSize, type OtherCursor, type PaintingCursor, type Preferences } from '../../platform/prefs.ts'
+import { checkerOf, MAX_HISTORY_MIB, savePrefs, type GridColors, type GridSize, type OtherCursor, type PaintingCursor, type Preferences } from '../../platform/prefs.ts'
 import { store, useApp } from '../../state/store.ts'
 import { Check, Dropdown, NumberField } from '../widgets/widgets.tsx'
 import { DialogFrame, Radios } from './frame.tsx'
 import { useDialogValues } from '../hooks/sticky.ts'
+import { formatBytes } from '../../model/memory.ts'
+import { DocumentSession } from '../../session/session.ts'
 
 type Page = 'tools' | 'performance' | 'cursors' | 'transparency'
 
@@ -37,10 +39,11 @@ export function PreferencesDialog() {
   const [draft, setDraft] = keep<Preferences>(saved)
   const [page, setPage] = useState<Page>('cursors')
   const set = (patch: Partial<Preferences>) => setDraft({ ...draft, ...patch })
+  const autoBudget = DocumentSession.automaticHistoryBudget
   const ok = () => {
     savePrefs(draft)
     store.set({ prefs: draft, dialog: null })
-    if (draft.historyStates !== saved.historyStates) void actions.configureHistory(draft.historyStates)
+    if (draft.historyStates !== saved.historyStates || draft.historyMemoryMiB !== saved.historyMemoryMiB) void actions.configureHistory(draft.historyStates, draft.historyMemoryMiB)
     actions.viewport.invalidate()
   }
   return (
@@ -67,7 +70,13 @@ export function PreferencesDialog() {
               <span className="muted">History States:</span>
               <NumberField label="History States" value={draft.historyStates} min={1} max={1000} width={64} onChange={(historyStates) => set({ historyStates })} />
             </div>
-            <span className="muted prefs-hint">Older steps are dropped from every document’s History and their memory is freed.</span>
+            <div className="prefs-row">
+              <span className="muted">History Memory:</span>
+              <NumberField label="History Memory" value={draft.historyMemoryMiB} min={0} max={MAX_HISTORY_MIB} width={64} unit="MiB" onChange={(historyMemoryMiB) => set({ historyMemoryMiB })} />
+            </div>
+            <span className="muted prefs-hint">
+              Older steps are dropped from every document’s History, and their memory freed, when either limit is passed. 0 MiB is automatic{autoBudget > 0 ? ` (${formatBytes(autoBudget)} on this machine)` : ''}. The newest step and the History Brush source are always kept.
+            </span>
           </>
         ) : null}
         {page === 'cursors' ? (

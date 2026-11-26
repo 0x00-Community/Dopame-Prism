@@ -1,6 +1,8 @@
 import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
 import type { BlendMode } from '../model/types.ts'
+import type { HistorySourceRef } from '../model/memory.ts'
+import type { DocumentSession } from '../session/session.ts'
 import { viewport, guarded } from './internal.ts'
 import { afterHistory, historyBlocked } from './sessions.ts'
 
@@ -21,6 +23,10 @@ export function stepHistory(target: number): void {
     while (doc.historyCursor > target) if (!(await doc.undo())) break
     while (doc.historyCursor < target) if (!(await doc.redo())) break
   }).then(afterHistory)
+}
+
+export function setHistorySource(doc: DocumentSession, source: HistorySourceRef): Promise<void> {
+  return guarded(() => doc.setHistorySource(source)) as Promise<void>
 }
 
 let toggled: { readonly doc: string; readonly cursor: number } | null = null

@@ -2508,8 +2508,9 @@ button.small {
 }
 
 .prefs-row > .muted {
-  width: 80px;
+  width: 104px;
   text-align: right;
+  white-space: nowrap;
 }
 
 .prefs-checker {

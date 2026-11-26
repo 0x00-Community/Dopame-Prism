@@ -3,11 +3,15 @@ import { perf } from './perf.ts'
 export class RpcError extends Error {
   readonly code: string
   readonly retryable: boolean
+  readonly reason: string
+  readonly details: Readonly<Record<string, unknown>> | null
 
-  constructor(code: string, message: string, retryable = false) {
+  constructor(code: string, message: string, retryable = false, details: Readonly<Record<string, unknown>> | null = null) {
     super(`${code}: ${message}`)
     this.code = code
     this.retryable = retryable
+    this.reason = message
+    this.details = details
   }
 }
 
@@ -66,7 +70,7 @@ export async function call<T>(method: string, payload: Record<string, unknown>, 
   const reply = JSON.parse(decoder.decode(buffer.subarray(4, 4 + jsonLength))) as {
     ok: boolean
     result?: T
-    error?: { code: string; message: string; retryable?: boolean }
+    error?: { code: string; message: string; retryable?: boolean; details?: Record<string, unknown> }
     worker_ms?: number
   }
   const backendMs = Number(response.headers.get('x-backend-ms') ?? 0)
@@ -76,7 +80,7 @@ export async function call<T>(method: string, payload: Record<string, unknown>, 
     const message = reply.error?.message ?? 'unknown error'
     const missing = reply.error?.code === 'NOT_FOUND' ? /^document (\S+) not found$/.exec(message) : null
     if (/worker exited/.test(message) || (missing && documentOpen(missing[1]!))) workerLost()
-    throw new RpcError(reply.error?.code ?? 'INTERNAL_ERROR', message, reply.error?.retryable)
+    throw new RpcError(reply.error?.code ?? 'INTERNAL_ERROR', message, reply.error?.retryable, reply.error?.details ?? null)
   }
   return { result: reply.result as T, bin: buffer.subarray(4 + jsonLength), totalMs, workerMs, backendMs }
 }
