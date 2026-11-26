@@ -1,0 +1,19 @@
+Dopame PS editor
+
+Third-party material
+
+PhotoCraft (https://github.com/storytold/photocraft, commit e22facf45)
+Copyright (c) 2026 ArtCraft Team and the PhotoCraft contributors.
+Licensed under the MIT License or the Apache License, Version 2.0, at your option.
+Ported, with changes, in:
+  native/src/operators/quick_select.cpp  (crates/algo/src/segment/quick.rs: Quick Selection
+                                          model, its constants fitted to Photoshop 25.4, window
+                                          growth, coarse-to-fine banded cut)
+  native/src/operators/edge_map.cpp      (crates/algo/src/magnetic.rs: edge features)
+  apps/editor-ui/src/model/liveWire.ts   (crates/algo/src/magnetic.rs: live-wire costs, corridor,
+                                          search, sub-pixel points)
+The regression cases in native/tests/operators/test_quick_select.cpp named photoshop254_* reproduce
+PhotoCraft's black-box measurements of Photoshop 25.4.
+
+MIT License text: https://opensource.org/license/mit
+Apache License 2.0 text: https://www.apache.org/licenses/LICENSE-2.0

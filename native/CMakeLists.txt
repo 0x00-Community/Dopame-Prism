@@ -78,6 +78,7 @@ add_library(editor_ops STATIC
   src/operators/bitmap_mode.cpp
   src/operators/render_tree.cpp
   src/operators/find_photos.cpp
+  src/operators/edge_map.cpp
   src/operators/exposure_fusion.cpp
   src/operators/flood.cpp
   src/operators/gradient.cpp
@@ -87,8 +88,10 @@ add_library(editor_ops STATIC
   src/operators/mask.cpp
   src/operators/mask_lut.cpp
   src/operators/mask_transform.cpp
+  src/operators/max_flow.cpp
   src/operators/move_pixels.cpp
   src/operators/overflow.cpp
+  src/operators/quick_select.cpp
   src/operators/raster_ops.cpp
   src/operators/resize.cpp
   src/operators/rotate.cpp
@@ -214,6 +217,7 @@ add_executable(editor_tests
   tests/service/test_service.cpp
   tests/service/test_jobs.cpp
   tests/operators/test_selection.cpp
+  tests/operators/test_quick_select.cpp
   tests/document/test_selection_service.cpp
   tests/operators/test_adjust.cpp
   tests/operators/test_adjust_channels.cpp

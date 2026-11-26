@@ -13,6 +13,7 @@
 #include "editor/operators/layer_style.hpp"
 #include "editor/operators/mask_transform.hpp"
 #include "editor/operators/move_pixels.hpp"
+#include "editor/operators/quick_select.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/resize.hpp"
 #include "editor/operators/retouch.hpp"
@@ -1109,6 +1110,125 @@ int selection_bench(Bench &b, int iterations, const std::string &loop, double se
                {"target_id", opened["nodes"][0]["id"]},
                {"args", {{"x", 960}, {"y", 540}, {"tolerance", 32}, {"contiguous", true}, {"mode", "replace"}}}};
   commit_loop("edit.commit selection.wand photo tol 32", wdoc, wrev, wand_op);
+  return 0;
+}
+
+std::vector<std::uint8_t> quick_scene(int w, int h) {
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  std::mt19937 rng(11);
+  const double cx = w * 0.62;
+  const double cy = h * 0.58;
+  const double rad = h * 0.3;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const int noise = static_cast<int>(rng() % 13) - 6;
+      const double fy = static_cast<double>(y) / h;
+      int r = static_cast<int>(90 + 60 * fy);
+      int g = static_cast<int>(140 + 50 * fy);
+      int b = static_cast<int>(220 - 40 * fy);
+      if ((x - cx) * (x - cx) + (y - cy) * (y - cy) < rad * rad) {
+        r = 190;
+        g = 120 + static_cast<int>(30 * std::sin(x * 0.01));
+        b = 60;
+      } else if (x > w / 10 && x < w / 10 + h / 8 && y > h / 10 && y < h / 10 + h / 8) {
+        r = 40;
+        g = 160;
+        b = 70;
+      }
+      p[0] = static_cast<std::uint8_t>(std::clamp(r + noise, 0, 255));
+      p[1] = static_cast<std::uint8_t>(std::clamp(g + noise, 0, 255));
+      p[2] = static_cast<std::uint8_t>(std::clamp(b + noise, 0, 255));
+      p[3] = 255;
+    }
+  }
+  return px;
+}
+
+int quick_bench(Bench &b, int iterations, const std::string &loop, double seconds) {
+  struct Case {
+    const char *name;
+    std::vector<double> dabs;
+    double size;
+  };
+  for (const auto &dim : std::vector<std::pair<int, int>>{{3840, 2160}, {6000, 4000}}) {
+    const int w = dim.first;
+    const int h = dim.second;
+    Raster layer(w, h);
+    std::vector<std::uint8_t> px = quick_scene(w, h);
+    write_pixels(layer, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, b.pool);
+    std::vector<std::uint8_t>().swap(px);
+    RgbaReader read = [&](const IRect &r, std::uint8_t *dst, std::size_t stride) {
+      read_pixels(layer, r, dst, stride, b.pool);
+    };
+    const double cx = w * 0.62;
+    const double cy = h * 0.58;
+    std::vector<double> disc;
+    for (int i = 0; i < 8; ++i) {
+      disc.push_back(cx - h * 0.1 + i * h * 0.025);
+      disc.push_back(cy + std::sin(i * 0.7) * h * 0.03);
+    }
+    std::vector<double> sky;
+    for (int i = 0; i < 40; ++i) {
+      sky.push_back(w * 0.05 + i * w * 0.02);
+      sky.push_back(h * 0.05 + std::sin(i * 0.3) * h * 0.02);
+    }
+    const std::vector<Case> cases = {
+        {"click 30 px in the background", {w * 0.4, h * 0.5}, 30.0},
+        {"click 30 px on the small square", {w / 10.0 + h / 16.0, h / 10.0 + h / 16.0}, 30.0},
+        {"drag 120 px inside the disc", disc, 120.0},
+        {"drag 200 px across the sky (40 dabs)", sky, 200.0},
+    };
+    if (!loop.empty()) {
+      const Case &c = loop == "quick-sky" ? cases[3] : cases[2];
+      if (w != 6000) {
+        continue;
+      }
+      auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
+      int n = 0;
+      while (Clock::now() < end) {
+        QuickRegion region;
+        quick_select(read, w, h, c.dabs, c.size, nullptr, QuickBias::None, b.pool, region);
+        ++n;
+      }
+      std::printf("loop %s %dx%d: %d iterations\n", loop.c_str(), w, h, n);
+      continue;
+    }
+    for (const Case &c : cases) {
+      std::vector<double> wall;
+      QuickRegion region;
+      QuickStats st;
+      for (int i = 0; i < iterations; ++i) {
+        region = QuickRegion();
+        st = QuickStats();
+        auto t0 = Clock::now();
+        quick_select(read, w, h, c.dabs, c.size, nullptr, QuickBias::None, b.pool, region, &st);
+        wall.push_back(ms_since(t0));
+      }
+      std::size_t selected = 0;
+      for (std::uint8_t v : region.cover) {
+        selected += v >= 128 ? 1 : 0;
+      }
+      char name[160];
+      std::snprintf(name, sizeof(name), "%dx%d %s", w, h, c.name);
+      print(name, wall, wall);
+      std::printf("  window %dx%d step %d, %d window sizes, %zu graph nodes, %zu px selected; last run: read %.1f cut %.1f "
+                  "upsample %.1f ms\n",
+                  region.rect.w, region.rect.h, region.step, region.windows, region.nodes, selected, st.read_ms,
+                  st.cut_ms, st.upsample_ms);
+    }
+    std::vector<double> updates;
+    for (std::size_t k = 2; k <= sky.size(); k += 8) {
+      std::vector<double> prefix(sky.begin(), sky.begin() + static_cast<std::ptrdiff_t>(k));
+      QuickRegion region;
+      auto t0 = Clock::now();
+      quick_select(read, w, h, prefix, 200.0, nullptr, QuickBias::None, b.pool, region);
+      updates.push_back(ms_since(t0));
+    }
+    char name[160];
+    std::snprintf(name, sizeof(name), "%dx%d sky stroke updates (2..40 dabs)", w, h);
+    print(name, updates, updates);
+  }
   return 0;
 }
 
@@ -2377,6 +2497,7 @@ int run(int argc, char **argv) {
   bool remove_only = false;
   bool jobs_only = false;
   bool gate = false;
+  bool quick_only = false;
   std::vector<std::string> worker_args;
   std::string commit_sync;
   std::uint64_t history_budget = 0;
@@ -2420,6 +2541,8 @@ int run(int argc, char **argv) {
       seam_only = true;
     } else if (a == "--remove") {
       remove_only = true;
+    } else if (a == "--quick") {
+      quick_only = true;
     } else if (a == "--jobs") {
       jobs_only = true;
     } else if (a == "--gate") {
@@ -2438,12 +2561,12 @@ int run(int argc, char **argv) {
     } else {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-                   "[--selection] [--adjust] [--mask] [--filter] [--seam] [--remove] [--jobs [--read-threads N]] "
+                   "[--selection] [--quick] [--adjust] [--mask] [--filter] [--seam] [--remove] [--jobs [--read-threads N]] "
                    "[--gate] [--json out.json] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
-                   "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
+                   "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|quick-disc|quick-sky|"
                    "adjust-levels|adjust-hsl|remove "
                    "--seconds S] [--dump export.png] [--commit-sync os|device] "
                    "[--history-budget MiB] [--history-limit N] [--hold S] "
@@ -2478,6 +2601,10 @@ int run(int argc, char **argv) {
   if (selection_only || loop == "select-feather" || loop == "select-wand") {
     std::printf("editor-bench selection: %u threads\n", b.pool.threads());
     return selection_bench(b, iterations, loop, seconds);
+  }
+  if (quick_only || loop == "quick-disc" || loop == "quick-sky") {
+    std::printf("editor-bench quick selection: %u threads\n", b.pool.threads());
+    return quick_bench(b, iterations, loop, seconds);
   }
   if (styles_only || loop == "style-all") {
     std::printf("editor-bench styles: %d x %d, %u threads\n", size, size, b.pool.threads());

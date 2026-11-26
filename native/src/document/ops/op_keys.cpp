@@ -174,7 +174,7 @@ const KeyMap &arg_keys() {
       {"selection.invert", {}},
       {"selection.load", {"channel_id", "invert", "mode"}},
       {"selection.modify", {"kind", "radius"}},
-      {"selection.quick", {"dabs", "mode", "sample", "size"}},
+      {"selection.quick", {"dabs", "enhance_edge", "mode", "sample", "size"}},
       {"selection.refine", {"contrast", "feather", "output", "radius", "shift", "smooth"}},
       {"selection.reselect", {}},
       {"selection.set", {"angle", "antialias", "feather", "fill", "h", "kind", "mode", "radius", "shape", "sides",

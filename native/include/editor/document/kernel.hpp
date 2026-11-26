@@ -72,6 +72,7 @@ public:
   Reply export_asset(const Json &payload);
   Reply layer_read(const Json &payload);
   Reply composite_read(const Json &payload);
+  Reply edges_read(const Json &payload);
   Reply composite_histogram(const Json &payload);
   Reply find_photos(const Json &payload);
   Reply layer_thumbnail(const Json &payload);

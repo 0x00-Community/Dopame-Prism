@@ -957,8 +957,27 @@ TEST(quick_selection_grows_to_edges) {
   CHECK_EQ(selected(45, 10), 255);
   REQUIRE(d.commit({op("selection.clear", "", Json::object()), fill(bg, 128, 128, 128, 0, 0, kW, kH)}).ok());
   REQUIRE(d.commit({op("selection.quick", bg, {{"size", 4}, {"dabs", {5, 5}}, {"mode", "add"}})}).ok());
-  CHECK_EQ(selected(15, 15), 255);
-  CHECK_EQ(selected(90, 70), 255);
+  CHECK_EQ(selected(5, 5), 255);
+  CHECK_EQ(selected(15, 15), 0);
+  CHECK_EQ(selected(90, 70), 0);
+}
+
+TEST(quick_selection_enhance_edge_photocraft_12923_rim_keeps_bounds) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 30, 30, 200, 0, 0, kW, kH), fill(bg, 200, 30, 30, 30, 20, 40, 40)}).ok());
+  auto selected = [&](int x, int y) {
+    Call c = env.call("selection.read", {{"document_id", d.id}, {"rect", {{"x", x}, {"y", y}, {"w", 1}, {"h", 1}}}});
+    return c.binary.size ? static_cast<int>(c.binary.bytes()[0]) : -1;
+  };
+  REQUIRE(d.commit({op("selection.quick", bg, {{"size", 10}, {"dabs", {50, 40}}, {"mode", "replace"}, {"enhance_edge", true}})})
+              .ok());
+  CHECK_EQ(selected(50, 40), 255);
+  CHECK(selected(30, 40) >= 250 && selected(30, 40) <= 254);
+  CHECK_EQ(selected(28, 40), 0);
+  CHECK_EQ(selected(75, 40), 0);
 }
 
 TEST(background_eraser_keeps_other_colours) {
@@ -1784,4 +1803,23 @@ TEST(clone_stamp_samples_through_a_source_transform) {
                         {{"tool", "clone"}, {"source", {{"dx", 1}, {"dy", 0}, {"transform", {1, 2, 2, 4, 0, 0}}}}, {"size", 9}, {"dabs", {9, 9}}})})
                .code(),
            std::string("INVALID_ARGUMENT"));
+}
+
+TEST(edges_read_returns_full_resolution_edge_features_of_the_composite) {
+  Env env;
+  Json snap = env.create(kW, kH);
+  Doc d{env, snap["document_id"]};
+  std::string bg = snap["nodes"][0]["id"];
+  REQUIRE(d.commit({fill(bg, 200, 30, 30, 0, 0, 50, kH), fill(bg, 30, 30, 200, 50, 0, kW - 50, kH)}).ok());
+  Call c = env.call("edges.read", {{"document_id", d.id}, {"rect", {{"x", 40}, {"y", 0}, {"w", 20}, {"h", 10}}}});
+  REQUIRE(c.ok());
+  CHECK_EQ(c.result()["format"].get<std::string>(), std::string("edge8"));
+  REQUIRE(c.binary.size == 20u * 10u * 4u);
+  const std::uint8_t *px = c.binary.bytes();
+  auto at = [&](int x, int y) { return px + (static_cast<std::size_t>(y) * 20 + static_cast<std::size_t>(x - 40)) * 4; };
+  CHECK(at(49, 5)[0] > 100);
+  CHECK(at(50, 5)[0] > 100);
+  CHECK_EQ(at(45, 5)[0], 0);
+  CHECK_EQ(at(49, 5)[1], 0);
+  CHECK_EQ(env.call("edges.read", {{"document_id", d.id}}).code(), std::string("INVALID_ARGUMENT"));
 }

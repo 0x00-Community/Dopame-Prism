@@ -203,6 +203,7 @@ const MethodTable &methods() {
         [](Kernel &k, const Json &p, const InFrame &) { return export_job(&Kernel::export_png, k, p); }}},
       {"layer.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.layer_read(p); }, kRead}},
       {"composite.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.composite_read(p); }, kRead}},
+      {"edges.read", {[](Kernel &k, const Json &p, const InFrame &) { return k.edges_read(p); }, kRead}},
       {"image.find_photos", {[](Kernel &k, const Json &p, const InFrame &) { return k.find_photos(p); }, kRead}},
       {"composite.histogram",
        {[](Kernel &k, const Json &p, const InFrame &) { return k.composite_histogram(p); }, kRead}},

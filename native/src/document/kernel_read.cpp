@@ -12,6 +12,7 @@
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_document.hpp"
 #include "editor/host/frame.hpp"
+#include "editor/operators/edge_map.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -409,6 +410,23 @@ Reply Kernel::composite_read(const Json &payload) {
       },
       result, &blob);
   return {std::move(result), std::move(packed)};
+}
+
+Reply Kernel::edges_read(const Json &payload) {
+  Document &doc = document_for(payload);
+  const IRect canvas{0, 0, doc.state.width, doc.state.height};
+  const IRect rect = parse_rect(require_field(payload, "rect"), canvas, "rect");
+  check_output_size(rect);
+  Json result{{"rect", rect_json(rect)}, {"stride", static_cast<std::int64_t>(rect.w) * 4}, {"format", "edge8"}};
+  if (rect.empty()) {
+    return {std::move(result), Blob()};
+  }
+  const IRect source = edge_source_rect(rect, canvas);
+  std::vector<std::uint8_t> rgba(static_cast<std::size_t>(source.w) * static_cast<std::size_t>(source.h) * 4);
+  composite_region(visible_layers(doc), source, rgba.data(), static_cast<std::size_t>(source.w) * 4, pool_);
+  Blob blob = make_blob(static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h) * 4);
+  edge_features(rgba.data(), source, rect, blob.bytes(), pool_);
+  return {std::move(result), std::move(blob)};
 }
 
 Reply Kernel::layer_thumbnail(const Json &payload) {
