@@ -1947,6 +1947,51 @@ int mask_bench(Bench &b, int iterations) {
   return 0;
 }
 
+struct FiveLayerDoc {
+  std::vector<std::uint8_t> photo;
+  std::size_t png_bytes = 0;
+  std::string doc;
+  std::string bg;
+  std::string paint;
+  std::uint64_t rev = 0;
+};
+
+FiveLayerDoc five_layer_document(Bench &b, int size) {
+  FiveLayerDoc d;
+  d.photo = photo_like(size, size);
+  const std::vector<std::uint8_t> photo_png =
+      to_vector(encode_png(d.photo.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool));
+  Json snap = b.call("document.open_png", {{"name", "bench"}}, photo_png).response["result"];
+  d.doc = snap["document_id"];
+  d.bg = snap["nodes"][0]["id"];
+  Json made =
+      b.call("edit.commit",
+             {{"document_id", d.doc},
+              {"transaction",
+               b.tx(d.rev, {{{"op", "layer.create"}, {"args", {{"name", "Paint"}}}},
+                          {{"op", "layer.create"}, {"args", {{"name", "Multiply"}, {"fill", {250, 200, 120, 160}}}}},
+                          {{"op", "layer.create"}, {"args", {{"name", "Screen"}, {"fill", {20, 60, 140, 200}}}}},
+                          {{"op", "layer.create"}, {"args", {{"name", "Overlay"}, {"fill", {128, 30, 220, 255}}}}}})}})
+          .response["result"];
+  d.rev = made["revision"];
+  std::vector<std::string> ids;
+  for (const Json &n : made["snapshot"]["nodes"]) {
+    ids.push_back(n["id"]);
+  }
+  d.paint = ids[1];
+  b.call("edit.commit",
+         {{"document_id", d.doc},
+          {"transaction",
+           b.tx(d.rev, {{{"op", "layer.blend.set"}, {"target_id", ids[2]}, {"args", {{"mode", "multiply"}}}},
+                      {{"op", "layer.blend.set"}, {"target_id", ids[3]}, {"args", {{"mode", "screen"}}}},
+                      {{"op", "layer.opacity.set"}, {"target_id", ids[3]}, {"args", {{"opacity", 0.7}}}},
+                      {{"op", "layer.blend.set"}, {"target_id", ids[4]}, {"args", {{"mode", "overlay"}}}},
+                      {{"op", "layer.opacity.set"}, {"target_id", ids[4]}, {"args", {{"opacity", 0.35}}}}})}});
+  ++d.rev;
+  d.png_bytes = photo_png.size();
+  return d;
+}
+
 int run(int argc, char **argv) {
   std::string loop;
   int iterations = 9;
@@ -2098,38 +2143,13 @@ int run(int argc, char **argv) {
   std::printf("editor-bench: %d x %d, %u threads, journal in %s\n", size, size, b.pool.threads(), b.dir.c_str());
 
   auto t_setup = Clock::now();
-  std::vector<std::uint8_t> photo = photo_like(size, size);
-  std::vector<std::uint8_t> photo_png =
-      to_vector(encode_png(photo.data(), size, size, static_cast<std::size_t>(size) * 4, &b.pool));
-  Json snap = b.call("document.open_png", {{"name", "bench"}}, photo_png).response["result"];
-  std::string doc = snap["document_id"];
-  std::string bg = snap["nodes"][0]["id"];
-  std::uint64_t rev = 0;
-  Json made =
-      b.call("edit.commit",
-             {{"document_id", doc},
-              {"transaction",
-               b.tx(rev, {{{"op", "layer.create"}, {"args", {{"name", "Paint"}}}},
-                          {{"op", "layer.create"}, {"args", {{"name", "Multiply"}, {"fill", {250, 200, 120, 160}}}}},
-                          {{"op", "layer.create"}, {"args", {{"name", "Screen"}, {"fill", {20, 60, 140, 200}}}}},
-                          {{"op", "layer.create"}, {"args", {{"name", "Overlay"}, {"fill", {128, 30, 220, 255}}}}}})}})
-          .response["result"];
-  rev = made["revision"];
-  std::vector<std::string> ids;
-  for (const Json &n : made["snapshot"]["nodes"]) {
-    ids.push_back(n["id"]);
-  }
-  std::string paint = ids[1];
-  b.call("edit.commit",
-         {{"document_id", doc},
-          {"transaction",
-           b.tx(rev, {{{"op", "layer.blend.set"}, {"target_id", ids[2]}, {"args", {{"mode", "multiply"}}}},
-                      {{"op", "layer.blend.set"}, {"target_id", ids[3]}, {"args", {{"mode", "screen"}}}},
-                      {{"op", "layer.opacity.set"}, {"target_id", ids[3]}, {"args", {{"opacity", 0.7}}}},
-                      {{"op", "layer.blend.set"}, {"target_id", ids[4]}, {"args", {{"mode", "overlay"}}}},
-                      {{"op", "layer.opacity.set"}, {"target_id", ids[4]}, {"args", {{"opacity", 0.35}}}}})}});
-  ++rev;
-  std::printf("setup %.0f ms (photo PNG %zu bytes)\n", ms_since(t_setup), photo_png.size());
+  FiveLayerDoc five = five_layer_document(b, size);
+  const std::vector<std::uint8_t> &photo = five.photo;
+  const std::string &doc = five.doc;
+  const std::string &bg = five.bg;
+  const std::string &paint = five.paint;
+  std::uint64_t rev = five.rev;
+  std::printf("setup %.0f ms (photo PNG %zu bytes)\n", ms_since(t_setup), five.png_bytes);
 
   std::vector<double> dabs = diagonal_dabs(2000, size);
 
