@@ -8,7 +8,6 @@ import { useDialogValues } from '../hooks/sticky.ts'
 import { formatBytes } from '../../model/memory.ts'
 import { DocumentSession } from '../../session/session.ts'
 import { applyGpuBudget, gpuBudgetFor } from '../app/gpuDevice.ts'
-import { MiB } from '../../render/gpu/budget.ts'
 
 type Page = 'tools' | 'performance' | 'cursors' | 'transparency'
 
@@ -72,12 +71,12 @@ export function PreferencesDialog() {
             <span className="dialog-section">Memory Usage</span>
             <div className="prefs-row">
               <span className="muted">Available RAM:</span>
-              <span className="muted">{ram > 0 ? `${Math.round(ram / MiB)} MB` : 'unknown'}</span>
+              <span className="muted">{ram > 0 ? formatBytes(ram) : 'unknown'}</span>
             </div>
             <div className="prefs-row">
               <span className="muted">GPU Cache:</span>
               <NumberField label="GPU cache share of RAM" value={draft.gpuMemory} min={5} max={75} width={48} unit="%" onChange={(gpuMemory) => set({ gpuMemory })} />
-              <span className="muted">{Math.round(gpuBudgetFor(draft.gpuMemory) / MiB)} MB</span>
+              <span className="muted">{formatBytes(gpuBudgetFor(draft.gpuMemory))}</span>
             </div>
             <span className="muted prefs-hint">The share of RAM for document pages on the GPU, shared by all open documents; background documents give theirs back first.</span>
             <span className="dialog-section">History &amp; Cache</span>
