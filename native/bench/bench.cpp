@@ -1217,6 +1217,37 @@ int quick_bench(Bench &b, int iterations, const std::string &loop, double second
                   region.rect.w, region.rect.h, region.step, region.windows, region.nodes, selected, st.read_ms,
                   st.cut_ms, st.upsample_ms);
     }
+    SelectionShape band_shape;
+    band_shape.kind = ShapeKind::Rect;
+    band_shape.x = w * 0.3;
+    band_shape.y = h * 0.05;
+    band_shape.w = 240.0;
+    band_shape.h = h * 0.6;
+    SelectionPtr band = apply_coverage(nullptr, rasterize_shape(band_shape, false, w, h, b.pool), 0.0,
+                                       SelectMode::Replace, b.pool);
+    std::vector<double> across;
+    for (int i = 0; i <= 12; ++i) {
+      across.push_back(w * 0.3 - 80.0 + i * 33.0);
+      across.push_back(h * 0.3);
+    }
+    for (const QuickBias bias : {QuickBias::Subtract, QuickBias::Add}) {
+      std::vector<double> wall;
+      QuickRegion region;
+      QuickStats st;
+      for (int i = 0; i < iterations; ++i) {
+        region = QuickRegion();
+        st = QuickStats();
+        auto t0 = Clock::now();
+        quick_select(read, w, h, across, 150.0, band.get(), bias, b.pool, region, &st);
+        wall.push_back(ms_since(t0));
+      }
+      char name[160];
+      std::snprintf(name, sizeof(name), "%dx%d %s 150 px across a 240 px band", w, h,
+                    bias == QuickBias::Subtract ? "subtract" : "add");
+      print(name, wall, wall);
+      std::printf("  window %dx%d, %d window sizes, %zu graph nodes; last run: read %.1f cut %.1f upsample %.1f ms\n",
+                  region.rect.w, region.rect.h, region.windows, region.nodes, st.read_ms, st.cut_ms, st.upsample_ms);
+    }
     std::vector<double> updates;
     for (std::size_t k = 2; k <= sky.size(); k += 8) {
       std::vector<double> prefix(sky.begin(), sky.begin() + static_cast<std::ptrdiff_t>(k));

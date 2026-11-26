@@ -22,6 +22,7 @@ constexpr std::uint8_t kFree = 0;
 constexpr std::uint8_t kFg = 1;
 constexpr std::uint8_t kBg = 2;
 constexpr float kBand = 3.0f;
+constexpr float kFreeReach = 4.0f;
 constexpr int kStripRows = 256;
 
 struct Rgb {
@@ -304,6 +305,8 @@ struct Cutter {
         ccost[c] += cost[i];
         if (fixed[i] == kFg) {
           cfix[c] = kFg;
+        } else if (fixed[i] == kBg && cfix[c] == kFree) {
+          cfix[c] = kBg;
         }
         if (!group.empty() && !group[i]) {
           cgroup[c] = 0;
@@ -342,7 +345,7 @@ struct Cutter {
     }
     std::vector<std::uint8_t> banded(n);
     for (std::size_t i = 0; i < n; ++i) {
-      banded[i] = fixed[i] == kFg ? kFg : proj[i] ? kFg : kBg;
+      banded[i] = fixed[i] != kFree ? fixed[i] : proj[i] ? kFg : kBg;
     }
     const int reach = static_cast<int>(kBand);
     for (int y = 0; y < h; ++y) {
@@ -361,7 +364,7 @@ struct Cutter {
               continue;
             }
             const std::size_t j = static_cast<std::size_t>(yy) * w + xx;
-            if (fixed[j] != kFg) {
+            if (fixed[j] == kFree) {
               banded[j] = kFree;
             }
           }
@@ -518,6 +521,7 @@ bool quick_select(const RgbaReader &read, int width, int height, const std::vect
   const double rw = r / step;
   const float grow = std::max(0.0f, t.grow + t.grow_frac * static_cast<float>(rw));
   const float zone = grow + 2.0f * static_cast<float>(rw) + 4.0f;
+  const float reach = kFreeReach * zone;
   int margin = static_cast<int>(std::max(48.0, 2.0 * rw)) * step;
   int tried = 0;
   for (;;) {
@@ -591,8 +595,10 @@ bool quick_select(const RgbaReader &read, int width, int height, const std::vect
           if (fixed[i] == kFree) {
             if (d[i] <= zone) {
               fixed[i] = kFg;
-            } else {
+            } else if (d[i] <= reach) {
               cost[i] = 0.0f;
+            } else {
+              fixed[i] = kBg;
             }
           }
         }

@@ -288,6 +288,20 @@ TEST(quick_select_subtract_frees_pixels_outside_the_selection) {
   expect(plain.at(228, 197) == 0, "without the selection the click should stay near the brush");
 }
 
+TEST(quick_select_subtract_across_a_band_cuts_only_near_the_stroke) {
+  const Image img = scene(1000, 2000, kBlue, kBlue, 0, 0, 0, 0);
+  SelectionPtr band = rect_selection(1000, 2000, 425, 200, 150, 1600);
+  std::vector<double> pts;
+  for (int x = 380; x <= 620; x += 20) {
+    pts.push_back(x);
+    pts.push_back(1000.0);
+  }
+  const Result r = run(img, pts, 150.0, band.get(), QuickBias::Subtract);
+  CHECK(r.at(500, 1000) >= 128);
+  CHECK(r.at(500, 300) < 128);
+  CHECK(r.at(500, 1700) < 128);
+}
+
 TEST(quick_select_add_closes_a_gap_to_the_selection) {
   const Image img = scene(300, 300, kBlue, kBlue, 0, 0, 0, 0);
   SelectionPtr left = rect_selection(300, 300, 0, 0, 150, 300);
