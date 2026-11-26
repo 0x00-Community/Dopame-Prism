@@ -1545,13 +1545,17 @@ int remove_bench(Bench &b, int iterations, const std::string &loop, double secon
   ContentAwareParams plain = params;
   plain.texture = false;
   plain.adapt = false;
-  for (const ContentAwareParams *run : {&params, &plain}) {
+  ContentAwareParams tool = params;
+  tool.patch = kRemovePatch;
+  for (const ContentAwareParams *run : {&params, &plain, &tool}) {
     const bool defaults = run == &params;
     ContentAwareStats st;
     Raster out;
     std::vector<double> search;
     std::vector<double> vote;
-    time_op(defaults ? "remove 3840x2160, 304 px disc, defaults" : "remove 3840x2160, 304 px disc, no texture/adapt",
+    time_op(defaults           ? "remove 3840x2160, 304 px disc, defaults"
+            : run == &plain    ? "remove 3840x2160, 304 px disc, no texture/adapt"
+                               : "remove 3840x2160, 304 px disc, Remove tool patch",
             iterations, [&] {
       out = photo;
       content_aware_fill(out, *hole, *run, b.pool, &st, error);

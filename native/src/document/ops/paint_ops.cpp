@@ -528,6 +528,7 @@ void op_stroke_remove(OpContext &c, const Json &op, const Json &args) {
     strokes.push_back(std::move(stroke));
   }
   ContentAwareParams params;
+  params.patch = kRemovePatch;
   params.seed = has_field(args, "seed") ? static_cast<std::uint32_t>(get_int_in(args, "seed", 0, 0x7FFFFFFF)) : 1u;
   const bool sample_all = get_bool_or(args, "sample_all", false);
   const IRect canvas = canvas_of(c.state);

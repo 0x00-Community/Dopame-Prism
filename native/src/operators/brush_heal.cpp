@@ -346,17 +346,43 @@ IRect spot_texture(Raster &raster, const StrokeParams &params, ThreadPool &pool,
       source_row(before, work.x - offsets[k].first, work.y + y - offsets[k].second, w, shifted[k].data() + row);
     }
   }
+  std::vector<std::pair<double, std::size_t>> ranked;
+  for (std::size_t k = 0; k < offsets.size(); ++k) {
+    double sum = 0;
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        if (y != 0 && y != h - 1 && x != 0 && x != w - 1) {
+          continue;
+        }
+        const std::size_t i =
+            (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
+        for (int c = 0; c < 4; ++c) {
+          const double e = static_cast<double>(tgt[i + static_cast<std::size_t>(c)]) -
+                           shifted[k][i + static_cast<std::size_t>(c)];
+          sum += e * e;
+        }
+      }
+    }
+    ranked.push_back({sum, k});
+  }
+  std::sort(ranked.begin(), ranked.end());
+  const std::size_t keep = std::min<std::size_t>(2, ranked.size());
   const int cell = std::max(4, static_cast<int>(std::lround(params.size / 4.0f)));
-  const auto pick = [&](int cx, int cy) { return cell_hash(cx, cy) % static_cast<std::uint32_t>(offsets.size()); };
+  const auto pick = [&](int cx, int cy) {
+    return static_cast<std::uint32_t>(ranked[cell_hash(cx, cy) % keep].second);
+  };
+  const auto ramp = [&](int at) {
+    return std::clamp((static_cast<float>(at) + 0.5f) / static_cast<float>(cell) * 3.0f - 1.0f, 0.0f, 1.0f);
+  };
   std::vector<std::uint8_t> src(n * 4);
   for (int y = 0; y < h; ++y) {
     const int gy = work.y + y;
     const int cy = gy / cell;
-    const float ty = (static_cast<float>(gy - cy * cell) + 0.5f) / static_cast<float>(cell);
+    const float ty = ramp(gy - cy * cell);
     for (int x = 0; x < w; ++x) {
       const int gx = work.x + x;
       const int cx = gx / cell;
-      const float tx = (static_cast<float>(gx - cx * cell) + 0.5f) / static_cast<float>(cell);
+      const float tx = ramp(gx - cx * cell);
       const std::uint32_t corner[4] = {pick(cx, cy), pick(cx + 1, cy), pick(cx, cy + 1), pick(cx + 1, cy + 1)};
       const float weight[4] = {(1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty};
       const std::size_t i =
@@ -392,6 +418,7 @@ IRect spot_content_aware(Raster &raster, const StrokeParams &params, ThreadPool 
   }
   MaskPtr hole = mask_from_bytes(canvas.w, canvas.h, 0, work, bytes.data(), static_cast<std::size_t>(work.w), pool);
   ContentAwareParams cp;
+  cp.patch = kRemovePatch;
   cp.context = std::max(32, static_cast<int>(std::ceil(params.size * 2.0f)));
   std::string error;
   const IRect changed = content_aware_fill(raster, *hole, cp, pool, nullptr, error);

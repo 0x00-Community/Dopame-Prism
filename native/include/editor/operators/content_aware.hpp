@@ -34,6 +34,8 @@ struct ContentAwareStats {
 IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwareParams &params, ThreadPool &pool,
                          ContentAwareStats *stats, std::string &error);
 
+constexpr int kRemovePatch = 9;
+
 struct RemoveStroke {
   float size = 1.0f;
   std::vector<float> dabs;
