@@ -286,7 +286,7 @@ export function stroke(ctx: GestureContext, requested: PaintTool, layerId: strin
         actions.commitPatternStroke(d, layerId, { color: fg, size, hardness, ...tip, opacity: opacityArg, flow, clip, dabs, ...shapes })
         return
       }
-      const stroke = { tool, color: fg, size, hardness, ...tip, opacity: opacityArg, flow, clip, dabs, ...shapes, ...source, ...toneArgs, ...(perTip ? { dab_colors: tipColors } : {}), ...(mixer ? { load: mixer.load } : {}), ...(modeTool ? { blend: base.paintMode } : {}), ...(active === 'sharpen' && store.state.focus.protect ? { protect_detail: true } : {}), ...(sampleAll ? { sample_all: true } : {}), ...(spot ? { type: store.state.spotType } : {}) }
+      const stroke = { tool, color: fg, size, hardness, ...tip, opacity: opacityArg, flow, clip, dabs, ...shapes, ...source, ...toneArgs, ...(perTip ? { dab_colors: tipColors } : {}), ...(mixer ? { load: mixer.load } : {}), ...(modeTool ? { blend: base.paintMode } : {}), ...(active === 'sharpen' && store.state.focus.protect ? { protect_detail: true } : {}), ...(sampleAll ? { sample_all: true } : {}), ...(spot ? { type: store.state.spot.type, ...(store.state.spot.sampleAll ? { sample_all: true } : {}) } : {}) }
       const tipBytes = sampled?.data.length ?? 0
       const tipArg = sampled ? { tip: { w: sampled.w, h: sampled.h, binary_index: 0, offset: 0 } } : {}
       const texArg = texture

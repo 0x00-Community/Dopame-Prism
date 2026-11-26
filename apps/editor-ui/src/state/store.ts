@@ -330,7 +330,7 @@ export interface AppState {
   readonly patch: { readonly mode: 'source' | 'destination' }
   readonly colorReplace: ColorReplaceSettings
   readonly caMove: 'move' | 'extend'
-  readonly spotType: SpotHealType
+  readonly spot: { readonly type: SpotHealType; readonly sampleAll: boolean }
   readonly remove: { readonly sampleAll: boolean; readonly eachStroke: boolean }
   readonly removeDraft: { readonly strokes: readonly RemoveStroke[]; readonly live: boolean; readonly version: number } | null
   readonly patternStamp: { readonly patternId: string | null; readonly aligned: boolean }
@@ -668,7 +668,7 @@ class Store {
     magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true, mode: 'normal' },
     patch: { mode: 'source' },
     caMove: 'move',
-    spotType: 'content_aware',
+    spot: { type: 'content_aware', sampleAll: false },
     remove: { sampleAll: false, eachStroke: true },
     removeDraft: null,
     patternStamp: { patternId: null, aligned: true },

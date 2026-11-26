@@ -84,7 +84,7 @@ export function OptionsBar() {
   const magic = useApp((s) => s.magicEraser)
   const patch = useApp((s) => s.patch)
   const caMove = useApp((s) => s.caMove)
-  const spotType = useApp((s) => s.spotType)
+  const spot = useApp((s) => s.spot)
   const removeOpts = useApp((s) => s.remove)
   const removeDraft = useApp((s) => s.removeDraft)
   const redEye = useApp((s) => s.redEye)
@@ -515,10 +515,11 @@ export function OptionsBar() {
             <>
               <span className="options-divider" />
               <Field label="Type:">
-                <Check label="Content-Aware" checked={spotType === 'content_aware'} onChange={() => store.set({ spotType: 'content_aware' })} />
-                <Check label="Create Texture" checked={spotType === 'texture'} onChange={() => store.set({ spotType: 'texture' })} />
-                <Check label="Proximity Match" checked={spotType === 'proximity'} onChange={() => store.set({ spotType: 'proximity' })} />
+                <Check label="Content-Aware" checked={spot.type === 'content_aware'} onChange={() => store.set((s) => ({ spot: { ...s.spot, type: 'content_aware' } }))} />
+                <Check label="Create Texture" checked={spot.type === 'texture'} onChange={() => store.set((s) => ({ spot: { ...s.spot, type: 'texture' } }))} />
+                <Check label="Proximity Match" checked={spot.type === 'proximity'} onChange={() => store.set((s) => ({ spot: { ...s.spot, type: 'proximity' } }))} />
               </Field>
+              <Check label="Sample All Layers" checked={spot.sampleAll} onChange={(sampleAll) => store.set((s) => ({ spot: { ...s.spot, sampleAll } }))} />
             </>
           ) : null}
           {tool === 'cloneStamp' || tool === 'healing' ? (
