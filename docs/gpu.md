@@ -9,7 +9,8 @@
 | `device.ts` | `GpuEngine`：适配器、设备、各 WGSL 程序的管线（全局一份，所有文档共用） |
 | `engine.ts` | `DocGpu`（实现 `model/display.ts` 的 `DisplayBackend`）：一个文档的全部 GPU 资源与每帧流程 |
 | `atlas.ts` | `PageAtlas` / `PagePool`：分级分页的纹理图集与页表 |
-| `pageStreamer.ts` | `PageStreamer`（`DocGpu` 持有一个）：按需加载缺页（经会话的加载器读 Worker，6 路并发）、按 `invalidate` 的代次丢弃过期结果、`warm` / `settle`、`resident`（取回 0 级页并钉住）；`dispose()` 后不再发起加载，已排队的仍会兑现 |
+| `pageStreamer.ts` | `PageStreamer`（`DocGpu` 持有一个）：按需加载缺页（经会话的加载器读 Worker，6 路并发，离视图中心近的先取，§2.1）、按 `invalidate` 的代次丢弃过期结果、`warm` / `settle`、`resident`（取回 0 级页并钉住）、`park()`（丢掉排队中的视图请求）；`dispose()` 后不再发起加载，已排队的仍会兑现 |
+| `pageQueue.ts` | 加载队列的纯函数：`pickNext`（先取比显示级别粗的回退页，再按到视图中心的距离）、`UploadMeter`（每 16 ms 的上传字节上限） |
 | `strokeBuffer.ts` | `StrokeBuffer`（`DocGpu` 持有一个）：当前一笔的分页笔迹缓冲（按经过的 0 级瓦片分页，扩容时旧缓冲交给 `DocGpu` 的 `#retired`）、页表及其 CPU 副本、涂抹的 `accum`；`dispose()` 释放 |
 | `readback.ts` | 读回：`mapRead`（暂存缓冲在 `finally` 里销毁）、`readAtlas`、`readTexture`、`?probe` 的 `encodeProbe` / `logProbe` |
 | `layout.ts` | `UniformLayout`：uniform 结构的唯一定义；`ADJUST_CODES` 与 WGSL 常量 `ADJUST_CONSTS` |
@@ -38,6 +39,13 @@
 
   golden 改前改后都是 `maxDiff 0`。剩下的时间主要是每块一次的 RPC 往返（中位 2–6 ms，6 路并发）；改前的两次长卡顿都是运行时 `acde-rt` 线程的 watchdog 报的停顿，发生在连续传整块像素时；改后这三个场景里没有出现，但别的大传输（例如全选后 64 MiB 的 `selection.read`，不在本改动范围内）仍会触发。
 - **槽。** 图层、蒙版、效果伪图层（`<id>::shadow` 等）、快速蒙版（`::quickmask`）、历史记录画笔的源（`<id>@<step>@<entry>`）各占一个槽（`DocGpu.slotOf`）；`release(id)` 归还槽和它的页。新槽在页被标为 `MISSING`（`invalidate`）之前读作空，之后按需加载。
+
+### 2.1 加载顺序与上传上限
+
+- **从视图中心开始。** `#pump` 每次用 `pickNext` 从队列里挑：先挑比显示级别粗的页（缺页时的回退，量小），再挑中心离视图中心（`PageHost.focus()`，0 级像素）最近的。
+- **离开视图就不取。** `#residency` 发出的请求带 `view = true`，记下发出时的帧号（`PageHost.frame()`）；之后每一帧仍缺的页会被重新请求、刷新帧号。轮到它时若帧号早于当前帧（已不在视图里，或显示级别变了），直接丢弃、不读 Worker（`stats.dropped`，`?perf` 的 `gpu stream` 里的 `dropped`）。读取前还会再查一次代次。`resident`、`warm`、golden 的请求不带 `view`，不会被丢；同一页先有非视图请求时也不会被丢。`#pump` 推迟到微任务里，一次 `#residency` 发完全部请求后再排序。
+- **每帧上传上限。** 非均匀页写进图集前过 `UploadMeter`：每 16 ms 的窗口最多 32 MiB（第一块总放行），超出的等下一个窗口。本机 Worker 一页 2–6 ms、6 路并发，实测从没碰到上限；它针对的是远端或很慢的大传输一次压住一帧。
+- 本机 Worker 足够快，实际操作里排队很短，丢弃很少发生（8192² 上 100 % 快速滚动、切换标签时 `dropped` 都是 0）；丢弃和顺序由 `pageStreamer.test.ts` 用假的图集和加载器检查。
 
 ## 3. Uniform 布局
 

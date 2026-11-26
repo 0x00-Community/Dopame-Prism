@@ -150,6 +150,14 @@ export class DocGpu implements DisplayBackend {
           sharedRefs: shared.refs + maskShared.refs,
         }
       },
+      focus: () => {
+        const r = this.#region
+        if (!r) return null
+        const v = this.#visible
+        const n = 2 ** r.level
+        return { x: (v.x + v.w / 2) * n, y: (v.y + v.h / 2) * n, level: r.level }
+      },
+      frame: () => this.#frame,
     })
   }
 
@@ -202,7 +210,7 @@ export class DocGpu implements DisplayBackend {
     const rect = this.#visible
     const cloneId = this.#strokeStyle?.cloneId
     if (cloneId) {
-      for (const t of this.#layers.touch(this.slotOf(cloneId), region.level, rect)) void this.#pages.request(cloneId, 'pixels', region.level, t.tx, t.ty)
+      for (const t of this.#layers.touch(this.slotOf(cloneId), region.level, rect)) void this.#pages.request(cloneId, 'pixels', region.level, t.tx, t.ty, true)
     }
     for (const meta of this.#order) {
       const op = meta.op ?? 'layer'
@@ -212,7 +220,7 @@ export class DocGpu implements DisplayBackend {
       const transformed = this.#transforms.has(meta.id)
       const want = transformed ? { x: 0, y: 0, w: this.#layers.geometry.width[region.level]!, h: this.#layers.geometry.height[region.level]! } : rect
       if (op === 'layer') {
-        for (const t of this.#layers.touch(slot, region.level, want)) void this.#pages.request(meta.id, 'pixels', region.level, t.tx, t.ty)
+        for (const t of this.#layers.touch(slot, region.level, want)) void this.#pages.request(meta.id, 'pixels', region.level, t.tx, t.ty, true)
         this.#layers.touch(slot, LEVELS - 1, levelRect(toBase(want, region.level), LEVELS - 1))
       }
       const filter = this.#filter.target
@@ -222,9 +230,9 @@ export class DocGpu implements DisplayBackend {
         const around = { x: want.x - margin, y: want.y - margin, w: want.w + 2 * margin, h: want.h + 2 * margin }
         const source = filter.params.kind === 'warp' && filter.params.box ? filter.params.box : null
         const rect = levelRect(union(toBase(around, region.level), source)!, plan.level)
-        for (const t of this.#layers.touch(slot, plan.level, rect)) void this.#pages.request(meta.id, 'pixels', plan.level, t.tx, t.ty)
+        for (const t of this.#layers.touch(slot, plan.level, rect)) void this.#pages.request(meta.id, 'pixels', plan.level, t.tx, t.ty, true)
       }
-      if (meta.mask) for (const t of this.#masks.touch(slot, region.level, want)) void this.#pages.request(meta.id, 'mask', region.level, t.tx, t.ty)
+      if (meta.mask) for (const t of this.#masks.touch(slot, region.level, want)) void this.#pages.request(meta.id, 'mask', region.level, t.tx, t.ty, true)
     }
     this.#layers.trim()
     this.#masks.trim()
