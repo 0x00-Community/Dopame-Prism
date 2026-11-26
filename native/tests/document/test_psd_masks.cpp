@@ -1,6 +1,7 @@
 #include "service_env.hpp"
 
 #include "editor/assets/psd_codec.hpp"
+#include "editor/document/psd_layers.hpp"
 
 #include <cstdio>
 
@@ -79,6 +80,15 @@ const PsdLayer *layer_named(const PsdDocument &psd, const std::string &name) {
     }
   }
   return nullptr;
+}
+
+Bytes block(const PsdLayer &l, const std::string &key) {
+  for (const PsdBlock &b : l.kept) {
+    if (b.key == key) {
+      return b.data;
+    }
+  }
+  return {};
 }
 
 }
@@ -243,4 +253,100 @@ TEST(psd_mask_density_that_is_not_a_whole_percent_is_reported) {
   Call back = env.call("document.open", {{"asset_id", out.result()["asset_id"]}});
   REQUIRE(back.ok());
   CHECK_EQ(by_name(back.result()["nodes"], "Odd")["mask"]["density"].get<double>(), 0.12);
+}
+
+TEST(psd_drawn_curves_round_trip_as_maps) {
+  for (int depth : {8, 16}) {
+    Env env;
+    Json snap = env.create(64, 32);
+    const std::string doc = snap["document_id"];
+    std::uint64_t rev = 0;
+    REQUIRE(env.commit(doc, rev++,
+                       {{{"op", "gradient.apply"},
+                         {"target_id", snap["nodes"][0]["id"]},
+                         {"args",
+                          {{"kind", "linear"}, {"x0", 0}, {"y0", 0}, {"x1", 64}, {"y1", 32}, {"from", {0, 30, 90, 255}},
+                           {"to", {255, 220, 140, 255}}, {"opacity", 1}}}}})
+                .ok());
+    Json lut = Json::array();
+    Json red = Json::array();
+    for (int i = 0; i < 256; ++i) {
+      lut.push_back((i * 7 + (i % 13) * 5) % 256);
+      red.push_back(255 - i);
+    }
+    REQUIRE(env.commit(doc, rev++,
+                       {{{"op", "adjustment.create"},
+                         {"args", {{"kind", "curves"}, {"name", "Drawn"}, {"lut", lut}, {"lut_red", red}}}}})
+                .ok());
+    if (depth == 16) {
+      REQUIRE(env.commit(doc, rev++, {{{"op", "image.mode"}, {"args", {{"depth", 16}}}}}).ok());
+    }
+    const Json before = by_name(env.snapshot(doc)["nodes"], "Drawn");
+    const Bytes composite = env.read_composite(doc);
+    Call png = env.call("document.export", {{"document_id", doc}, {"format", "png"}});
+    REQUIRE(png.ok());
+    const Bytes deep = download(env, png.result());
+    Call out = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+    REQUIRE(out.ok());
+    CHECK(out.result()["export_report"]["degraded"].empty());
+
+    const PsdDocument psd = parse(download(env, out.result()));
+    const PsdLayer *l = layer_named(psd, "Drawn");
+    REQUIRE(l != nullptr);
+    const Bytes curv = block(*l, "curv");
+    REQUIRE(curv.size() >= 7 + 512 + 10 + 2 * 258);
+    CHECK_EQ(hex(Bytes(curv.begin(), curv.begin() + 7)), std::string("01000100000003"));
+    for (int i = 0; i < 256; ++i) {
+      CHECK_EQ(int(curv[7 + i]), lut[i].get<int>());
+      CHECK_EQ(int(curv[7 + 256 + i]), red[i].get<int>());
+    }
+    CHECK_EQ(hex(Bytes(curv.begin() + 519, curv.begin() + 531)), std::string("437276200004000000020000"));
+    CHECK_EQ(int(curv[531 + 255]), lut[255].get<int>());
+    CHECK_EQ(hex(Bytes(curv.begin() + 787, curv.begin() + 789)), std::string("0001"));
+
+    Call back = env.call("document.open", {{"asset_id", out.result()["asset_id"]}});
+    REQUIRE(back.ok());
+    CHECK(back.result()["import_report"]["degraded"].empty());
+    const std::string doc2 = back.result()["document_id"];
+    CHECK_EQ(by_name(back.result()["nodes"], "Drawn")["adjustment"].dump(), before["adjustment"].dump());
+    CHECK(env.read_composite(doc2) == composite);
+    Call png2 = env.call("document.export", {{"document_id", doc2}, {"format", "png"}});
+    REQUIRE(png2.ok());
+    CHECK(download(env, png2.result()) == deep);
+  }
+}
+
+TEST(psd_curves_mixing_drawn_and_point_curves_keep_their_pixels) {
+  Env env;
+  Json snap = env.create(32, 16);
+  const std::string doc = snap["document_id"];
+  Json lut = Json::array();
+  for (int i = 0; i < 256; ++i) {
+    lut.push_back(i < 128 ? i * 2 : 255 - (i - 128));
+  }
+  const std::vector<std::array<int, 2>> pts = {{0, 20}, {128, 100}, {255, 240}};
+  const auto red = curve_lut(pts);
+  Json args = {{"kind", "curves"}, {"name", "Mixed"}, {"lut", lut}};
+  args["lut_red"] = std::vector<int>(red.begin(), red.end());
+  args["points_red"] = pts;
+  REQUIRE(env.commit(doc, 0, {{{"op", "adjustment.create"}, {"args", args}}}).ok());
+  REQUIRE(env.commit(doc, 1,
+                     {{{"op", "gradient.apply"},
+                       {"target_id", snap["nodes"][0]["id"]},
+                       {"args",
+                        {{"kind", "linear"}, {"x0", 0}, {"y0", 0}, {"x1", 32}, {"y1", 0}, {"from", {0, 0, 0, 255}},
+                         {"to", {255, 255, 255, 255}}, {"opacity", 1}}}}})
+              .ok());
+  const Bytes composite = env.read_composite(doc);
+  Call out = env.call("document.export", {{"document_id", doc}, {"format", "psd"}});
+  REQUIRE(out.ok());
+  const Json &degraded = out.result()["export_report"]["degraded"];
+  REQUIRE(degraded.size() == 1);
+  CHECK(degraded[0].get<std::string>().find("control points dropped") != std::string::npos);
+  Call back = env.call("document.open", {{"asset_id", out.result()["asset_id"]}});
+  REQUIRE(back.ok());
+  const Json adj = by_name(back.result()["nodes"], "Mixed")["adjustment"];
+  CHECK(!adj.contains("points_red"));
+  CHECK_EQ(adj["lut_red"].dump(), Json(std::vector<int>(red.begin(), red.end())).dump());
+  CHECK(env.read_composite(back.result()["document_id"]) == composite);
 }

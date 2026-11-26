@@ -87,6 +87,7 @@ void read_curve(ByteReader &in, bool is_map, std::array<std::uint8_t, 256> &lut,
     for (int i = 0; i < 256; ++i) {
       lut[static_cast<std::size_t>(i)] = in.u8();
     }
+    out.clear();
     return;
   }
   const int n = in.u16();
@@ -417,18 +418,6 @@ void put_points(Out &o, const std::vector<std::array<int, 2>> &points) {
   }
 }
 
-std::vector<std::array<int, 2>> points_for_lut(const std::array<std::uint8_t, 256> &lut,
-                                               const std::vector<std::array<int, 2>> &points) {
-  if (!points.empty()) {
-    return points;
-  }
-  std::vector<std::array<int, 2>> out;
-  for (int x = 0; x <= 255; x += 17) {
-    out.push_back({x, lut[static_cast<std::size_t>(x)]});
-  }
-  return out;
-}
-
 Descriptor gradient_descriptor(const GradientOverlay &g) {
   Descriptor grad = desc_object("Grdn");
   grad["Nm  "] = "Custom";
@@ -713,18 +702,42 @@ std::vector<PsdBlock> adjust_to_psd(const AdjustParams &p, std::vector<std::stri
     }
     return {{"levl", bytes}};
   case AdjustKind::Curves: {
-    std::vector<std::pair<int, std::vector<std::array<int, 2>>>> curves = {{0, points_for_lut(p.lut, p.points)}};
-    bool sampled = p.points.empty();
+    std::vector<std::pair<int, const std::array<std::uint8_t, 256> *>> luts = {{0, &p.lut}};
+    bool arbitrary = p.points.empty();
+    bool pointed = !p.points.empty();
     std::uint32_t map = 1;
     for (std::size_t c = 0; c < 3; ++c) {
       if (p.curves[c].on) {
-        curves.push_back({static_cast<int>(c + 1), points_for_lut(p.curves[c].lut, p.curves[c].points)});
-        sampled = sampled || p.curves[c].points.empty();
+        luts.push_back({static_cast<int>(c + 1), &p.curves[c].lut});
+        arbitrary = arbitrary || p.curves[c].points.empty();
+        pointed = pointed || !p.curves[c].points.empty();
         map |= 1u << (c + 1);
       }
     }
-    if (sampled) {
-      notes.push_back("Curves without control points saved as 16 sampled points");
+    if (arbitrary) {
+      if (pointed) {
+        notes.push_back("Curves mixes drawn and point curves: all saved as drawn 256-entry maps, control points dropped");
+      }
+      o.u8(1);
+      o.u16(1);
+      o.u32(map);
+      for (const auto &lut : luts) {
+        bytes.insert(bytes.end(), lut.second->begin(), lut.second->end());
+      }
+      o.fourcc("Crv ");
+      o.u16(4);
+      o.u32(static_cast<std::uint32_t>(luts.size()));
+      for (const auto &lut : luts) {
+        o.u16(lut.first);
+        bytes.insert(bytes.end(), lut.second->begin(), lut.second->end());
+      }
+      return {{"curv", bytes}};
+    }
+    std::vector<std::pair<int, std::vector<std::array<int, 2>>>> curves = {{0, p.points}};
+    for (std::size_t c = 0; c < 3; ++c) {
+      if (p.curves[c].on) {
+        curves.push_back({static_cast<int>(c + 1), p.curves[c].points});
+      }
     }
     o.u8(0);
     o.u16(1);
