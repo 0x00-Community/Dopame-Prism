@@ -302,7 +302,7 @@ export interface AppState {
   readonly gpuAdapter: string | null
   readonly cpu: boolean
   readonly gpuError: string | null
-  readonly backend: { runtime: string; worker: string } | null
+  readonly backend: { runtime: string; worker: string; ram: number } | null
   readonly docs: readonly DocumentSession[]
   readonly activeDoc: string | null
   readonly tool: ToolId

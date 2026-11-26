@@ -9,7 +9,7 @@ import { offerRecovery, watchWorker } from '../../actions/recovery.ts'
 import { SCREEN_MODES, store, useApp } from '../../state/store.ts'
 import { CpuDisplay } from '../../render/cpu/display.ts'
 import { GpuEngine } from '../../render/gpu/device.ts'
-import { installGpu, simulateDeviceLoss } from './gpuDevice.ts'
+import { applyGpuBudget, installGpu, simulateDeviceLoss } from './gpuDevice.ts'
 import { chooseTool, MenuBar, OptionsBar, Toolbar, toolForKey } from './chrome.tsx'
 import { restoreToolMemory } from './toolDefs.ts'
 import { menuShortcut } from './menus.ts'
@@ -51,16 +51,19 @@ async function boot(): Promise<void> {
     console.log(`[editor] webgpu ${JSON.stringify(engine.info)}`)
   }
   try {
-    const health = (await (await fetch('/health')).json()) as { runtime: string; worker: { state: string; pid?: number; handshake?: { worker_version?: string; simd?: string; threads?: number } } }
+    const health = (await (await fetch('/health')).json()) as {
+      runtime: string
+      worker: { state: string; pid?: number; handshake?: { worker_version?: string; simd?: string; threads?: number; memory?: { physical_bytes?: number } } }
+    }
     const w = health.worker
-    store.set({ backend: { runtime: health.runtime, worker: w.state === 'ready' ? `${w.handshake?.worker_version ?? '?'} ${w.handshake?.simd ?? ''} ×${w.handshake?.threads ?? '?'}` : w.state } })
+    const ram = w.handshake?.memory?.physical_bytes ?? 0
+    store.set({ backend: { runtime: health.runtime, worker: w.state === 'ready' ? `${w.handshake?.worker_version ?? '?'} ${w.handshake?.simd ?? ''} ×${w.handshake?.threads ?? '?'}` : w.state, ram } })
     console.log(`[editor] backend ${JSON.stringify(health)}`)
   } catch (error) {
     store.set({ status: `Backend unavailable: ${String(error)}` })
   }
   const params = new URLSearchParams(location.search)
-  const budget = Number(params.get('budget'))
-  if (budget > 0 && typeof engine !== 'string') engine.budget = { basePages: Math.max(16, Math.floor(budget * 3)), levelPages: Math.max(16, Math.floor(budget)) }
+  if (typeof engine !== 'string') applyGpuBudget(engine)
   const probe = params.get('probe')?.split(',').map(Number)
   if (probe?.length === 2 && probe.every(Number.isFinite) && typeof engine !== 'string') engine.probe = { x: probe[0]!, y: probe[1]! }
   if (params.has('perf')) {

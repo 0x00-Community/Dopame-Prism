@@ -1,3 +1,4 @@
+import { GpuMemory } from './budget.ts'
 import { createFilterPipelines, type FilterPipelines } from './filter.ts'
 import { ADJUST, BAKE, CLONE_RESAMPLE, COMPOSITE, DISPLAY, DOWNSAMPLE, MASK_BAKE, SMUDGE, STAMP } from './shaders.ts'
 
@@ -40,7 +41,7 @@ export class GpuEngine {
   readonly maskBakePipeline: GPURenderPipeline
   readonly displayPipeline: GPURenderPipeline
   readonly sampler: GPUSampler
-  budget: GpuBudget = { basePages: 3072, levelPages: 1024 }
+  readonly memory = new GpuMemory()
   probe: { x: number; y: number } | null = null
   lost: string | null = null
 
@@ -109,10 +110,3 @@ export class GpuEngine {
     return new GpuEngine(device, info)
   }
 }
-
-export interface GpuBudget {
-  readonly basePages: number
-  readonly levelPages: number
-}
-
-export const DEFAULT_BUDGET: GpuBudget = { basePages: 3072, levelPages: 1024 }

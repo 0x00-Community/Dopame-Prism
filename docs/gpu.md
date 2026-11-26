@@ -6,10 +6,11 @@
 
 | 文件 | 内容 |
 |---|---|
-| `device.ts` | `GpuEngine`：适配器、设备、各 WGSL 程序的管线（全局一份，所有文档共用） |
+| `device.ts` | `GpuEngine`：适配器、设备、各 WGSL 程序的管线、页预算 `memory`（`GpuMemory`）；全局一份，所有文档共用 |
+| `budget.ts` | 所有文档共用的页预算（§2.1）：`budgetBytes`（由内存大小、偏好、`?budget=` 得出总额）、`shareBudget` / `waterFill`（max-min 公平分配）、`GpuMemory`（登记各文档、当前文档、按需挤压后台文档） |
 | `engine.ts` | `DocGpu`（实现 `model/display.ts` 的 `DisplayBackend`）：一个文档的全部 GPU 资源与每帧流程 |
 | `atlas.ts` | `PageAtlas` / `PagePool`：分级分页的纹理图集与页表 |
-| `pageStreamer.ts` | `PageStreamer`（`DocGpu` 持有一个）：按需加载缺页（经会话的加载器读 Worker，6 路并发，离视图中心近的先取，§2.1）、按 `invalidate` 的代次丢弃过期结果、`warm` / `settle`、`resident`（取回 0 级页并钉住）、`park()`（丢掉排队中的视图请求）；`dispose()` 后不再发起加载，已排队的仍会兑现 |
+| `pageStreamer.ts` | `PageStreamer`（`DocGpu` 持有一个）：按需加载缺页（经会话的加载器读 Worker，6 路并发，离视图中心近的先取，§2.2）、按 `invalidate` 的代次丢弃过期结果、`warm` / `settle`、`resident`（取回 0 级页并钉住）、`park()`（文档转入后台时丢掉排队中的视图请求）；`dispose()` 后不再发起加载，已排队的仍会兑现 |
 | `pageQueue.ts` | 加载队列的纯函数：`pickNext`（先取比显示级别粗的回退页，再按到视图中心的距离）、`UploadMeter`（每 16 ms 的上传字节上限） |
 | `strokeBuffer.ts` | `StrokeBuffer`（`DocGpu` 持有一个）：当前一笔的分页笔迹缓冲（按经过的 0 级瓦片分页，扩容时旧缓冲交给 `DocGpu` 的 `#retired`）、页表及其 CPU 副本、涂抹的 `accum`；`dispose()` 释放 |
 | `readback.ts` | 读回：`mapRead`（暂存缓冲在 `finally` 里销毁）、`readAtlas`、`readTexture`、`?probe` 的 `encodeProbe` / `logProbe` |
@@ -22,7 +23,7 @@
 
 常量在 `atlas.ts`：瓦片 `TILE` = 256，一张纸 `SHEET` = 2048²，每张纸 `PAGES_PER_SHEET` = 64 页，级别 `LEVELS` = 5（0–4 级，第 L 级是 1/2^L）。
 
-- **两个页池。** 每个 `PageAtlas` 有 0 级池（图层为 `rgba8unorm`，蒙版为 `r8unorm`）和 1–4 级池（一律 `rgba8unorm`，带 `STORAGE_BINDING`，由 GPU 降采样写入）。池按纸增长（`PagePool.#grow` 整体拷贝到更大的纹理数组），超过预算时淘汰；可见的页和钉住的页不淘汰，实在腾不出就打印一次 “exceed the budget”。
+- **两个页池。** 每个 `PageAtlas` 有 0 级池（图层为 `rgba8unorm`，蒙版为 `r8unorm`）和 1–4 级池（一律 `rgba8unorm`，带 `STORAGE_BINDING`，由 GPU 降采样写入）。池从 0 张纸开始（只有一个 1×1 的占位纹理，空文档不占页内存），按纸增长（`PagePool.#growFor`：先向全局预算申请多长 1/4 的纸，不批准就只申请刚好够的；`#grow` 整体拷贝到更大的纹理数组），预算不批准时先淘汰本文档最久没用的页（本帧用过的、钉住的不淘汰），实在腾不出就照样增长并打印一次 “exceed the GPU budget”。
 - **页表。** 一个 `u32` 数组，按“槽 × 级别 × 瓦片”排：`entryIndex(slot, l, q) = slot * Lv.stride + lvOffset(l) + ty * lvTx(l) + tx`（`shaders/common.ts` 的 `LEVEL_LOOKUP`；偏移和每行瓦片数来自 `levelGeometry`，经 `LEVELS_STRUCT` 的 `Levels` uniform 传入，4 级单独放在 `offset4` / `tx4`）。条目取值：`0` = 空（图层透明，蒙版取槽的填充值），`MISSING`（`0xffffffff`）= 在 Worker 里但不在显存，其他 = 页号 + 1。
 - **页内寻址。** `cellXY(page, q)`：页在纸上的格子（8×8 格）加上 `q & 255`；`sheetOf(page)` = `page / 64`。`tileIndex` / `tilesPer` 是 0 级的瓦片编号；`strokeIndex(page, q)` 是笔迹 mask 缓冲（每页 65536 个 `f32`）里的下标。
 - **缺页回退。** `LAYER_AT` 的 `layerAt(slot, l, q)` 从第 l 级往粗的级别找，遇到 `MISSING` 就去下一级，遇到 `0` 返回透明。缩小显示时因此可能读到更粗的级别；这也是第 8 节里 golden 前要先把 0 级页取齐的原因。
@@ -40,7 +41,29 @@
   golden 改前改后都是 `maxDiff 0`。剩下的时间主要是每块一次的 RPC 往返（中位 2–6 ms，6 路并发）；改前的两次长卡顿都是运行时 `acde-rt` 线程的 watchdog 报的停顿，发生在连续传整块像素时；改后这三个场景里没有出现，但别的大传输（例如全选后 64 MiB 的 `selection.read`，不在本改动范围内）仍会触发。
 - **槽。** 图层、蒙版、效果伪图层（`<id>::shadow` 等）、快速蒙版（`::quickmask`）、历史记录画笔的源（`<id>@<step>@<entry>`）各占一个槽（`DocGpu.slotOf`）；`release(id)` 归还槽和它的页。新槽在页被标为 `MISSING`（`invalidate`）之前读作空，之后按需加载。
 
-### 2.1 加载顺序与上传上限
+### 2.1 显存预算（所有文档共用）
+
+WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就是系统内存。改前每个文档各有一份固定上限（0 级 3072 + 1–4 级 1024 页，蒙版各 1/4，约 1.25 GiB），没有跨文档的总额，后台文档也从不归还：10 个 8K 文档全读一遍后页面进程占 3.6 GiB。
+
+- **总额。** Worker 在握手里报告内存大小（[protocol.md](protocol.md) §3 `memory.physical_bytes`），页面启动时（`ui/app/app.tsx`）用 `budgetBytes` 算总额：内存 × 偏好 “GPU Cache”（Preferences ▸ Performance，5–75 %，默认 25 %），限在 512 MiB–8 GiB；内存未知时 2 GiB；`?budget=<MiB>`（测试用，最少 16 MiB）优先。改偏好时 `applyGpuBudget`（`ui/app/gpuDevice.ts`）重设，设得更小会立即挤压。设备丢失重建时沿用旧总额。
+- **记什么。** 只记页池纹理：每个文档 4 个池（图层 0 级 / 1–4 级、蒙版 0 级 / 1–4 级），字节 = 纸数 × 一张纸的字节（rgba8 16 MiB，r8 4 MiB）。页表、合成纹理、笔迹缓冲不计（合成纹理在文档转入后台时释放，见下）。
+- **当前文档。** `DocGpu.frame` 调 `GpuMemory.activate`；换了文档时，前一个文档 `#park()`：丢掉排队中的视图请求（`PageStreamer.park`），销毁合成纹理（换成 1×1，`displayLevel` 记住原来的级别），下次显示时重建并整幅重合成。
+- **什么时候挤压。** 只在有池要长纸、而所有文档合计会超过总额时（`GpuMemory.request`），以及总额变小时。总额够时后台文档保留全部页，切回来不必重新加载。挤压按 `shareBudget` 分：当前文档先得 `min(已有 + 申请 + 总额/16, 总额 − 后台保底之和)`（总额/16 是余量，免得每长一张纸就挤一次），剩下的在后台文档之间按 max-min 公平（`waterFill`：需求小的拿满，其余平分）。保底 = 不能淘汰的页所占的纸：钉住的页、共享的均匀页，当前文档还有本帧用过的页。申请者自己不被挤压，它拿不到就淘汰自己的旧页。
+- **怎样缩小。** `shrinkAtlases`（`atlas.ts`）：把该文档 4 个池里可淘汰的页按最近使用的帧号从旧到新排（两个图集共用 `DocGpu` 的帧号），逐页标成 `MISSING` 归还，直到按纸取整的字节不超过目标；然后每个池 `compact()`：纸数降到 ⌈在用页 / 64⌉，高处的页拷到低处的空位（不同纸之间 `copyTextureToTexture`），新建较小的纹理数组、拷入、销毁旧的，页表里私有页按 `owner` 改、共享页按映射扫一遍该池的级别改。被淘汰的蒙版页和图层页一样是 `MISSING`，切回后由每帧的 `#residency` 按需重读（`mask.read` / `layer.read`），1–4 级页同理。
+- **`?perf` 日志。** `gpu activate`（`t` = `performance.now()`、该文档的字节、合计、总额），`gpu shrink`（目标、前后字节、淘汰页数、耗时），`gpu stream` 多了 `dropped` 与 `gpuBytes`（合计）。切换后的“清晰时间”= 切换后最后一阵 `stream` 的 `t1` − `activate` 的 `t`。
+
+实测（Apple M4 16 GB，`acdev-next-8651fb4-f7ac8ab`，Bun 1.4.5，worker 0.1.0；10 个 8192² 噪声 JPEG（`tools/gen-image.cpp` 加 `sips` 旋转 / 翻转），每个打开后适合窗口并跑一次 Ctrl+Alt+G（读齐全部 0 级页），`footprint` 量页面进程）：
+
+| 预算 | 10 个文档后，物理占用 / 其中 GPU（`owned unmapped (graphics)`） | golden |
+|---|---|---|
+| 改前（每文档 1.25 GiB 上限） | 3.90 / 3.60 GB（空闲 20 s 后），峰值 4.2 GB；每多一个文档 +0.38 GB | 全部 `maxDiff 0` |
+| 默认（25 % × 16 GiB = 4 GiB） | 3.82 / 3.41 GB（10 个文档 × 约 300 MiB 的页还没到总额） | 全部 0 |
+| `?budget=1024` | 第 3 个文档起不再增长：1.88–1.96 / 1.44–1.59 GB；空闲后 1.58 / 1.19 GB | 全部 0 |
+| `?budget=256` | 0.82–1.20 / 0.42–0.77 GB | 全部 0 |
+
+切换标签（`?budget=64`，6 个文档，d0 适合窗口且带 Reveal Selection 蒙版，其余 100 %）：后台文档被挤压到 0–20 MiB；切回 100 % 的文档重读 24 页（6 MiB）、清晰时间 10–19 ms；切回适合窗口的 d0 重读 64 个 2 级页（16 MiB）、40–95 ms。被挤压、压缩、再恢复的 d0 上 Ctrl+Alt+G 为 `maxDiff 0`（`?budget=16` 下给蒙版拉了渐变再挤压、恢复，同样为 0；该次 golden 期间 0 级蒙版页被淘汰并重读约 1000 次）。截图（切换后立刻、2 s 后）没有黑块或缺页，各文档内容正确。总额 4 GiB 下同样的切换不重读任何页。
+
+### 2.2 加载顺序与上传上限
 
 - **从视图中心开始。** `#pump` 每次用 `pickNext` 从队列里挑：先挑比显示级别粗的页（缺页时的回退，量小），再挑中心离视图中心（`PageHost.focus()`，0 级像素）最近的。
 - **离开视图就不取。** `#residency` 发出的请求带 `view = true`，记下发出时的帧号（`PageHost.frame()`）；之后每一帧仍缺的页会被重新请求、刷新帧号。轮到它时若帧号早于当前帧（已不在视图里，或显示级别变了），直接丢弃、不读 Worker（`stats.dropped`，`?perf` 的 `gpu stream` 里的 `dropped`）。读取前还会再查一次代次。`resident`、`warm`、golden 的请求不带 `view`，不会被丢；同一页先有非视图请求时也不会被丢。`#pump` 推迟到微任务里，一次 `#residency` 发完全部请求后再排序。
@@ -199,7 +222,7 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 `GpuEngine` 的 `device.lost` 兑现时（驱动重置、切换显卡、`device.destroy()`），`ui/app/gpuDevice.ts` 的 `installGpu` 注册的回调重建显示：
 
 1. 状态栏提示正在重建；`GpuEngine.create()` 新建适配器、设备和全部管线，失败时隔 0.25 s、1 s、4 s 再试；
-2. 成功后沿用旧引擎的 `budget` / `probe`，把显示工厂换成新引擎的 `DocGpu`，对每个打开的文档调 `DocumentSession.replaceDisplay`（[page.md](page.md) §1.7），与改画布尺寸时的 `#reshape` 是同一条全量重载路径。画布元素不变，新 `DocGpu` 在下一帧 `attach` 时用新设备重新 `configure` 同一个 `webgpu` 上下文；
+2. 成功后沿用旧引擎的预算总额（`memory.total`）与 `probe`，把显示工厂换成新引擎的 `DocGpu`，对每个打开的文档调 `DocumentSession.replaceDisplay`（[page.md](page.md) §1.7），与改画布尺寸时的 `#reshape` 是同一条全量重载路径。画布元素不变，新 `DocGpu` 在下一帧 `attach` 时用新设备重新 `configure` 同一个 `webgpu` 上下文；
 3. 四次都失败时设 `gpuError`，并以拒绝提示告诉用户先保存再重载编辑器（文档的真值在 Worker，保存不受影响）。
 
 为什么重建 GPU 而不是退回 `CpuDisplay`：一个 canvas 只能有一种上下文，已经拿过 `webgpu` 的视口画布拿不到 `2d`，退回 CPU 得重新挂载视口；CPU 显示也没有笔刷、滤镜、调整的即时预览。设备丢失通常是暂时的，像素的真值在 Worker，重建只是重新取页，实测 1920×1080 一层的文档 33 ms 恢复画面。

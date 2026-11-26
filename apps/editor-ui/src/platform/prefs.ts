@@ -14,6 +14,7 @@ export interface Preferences {
   readonly wheelZoom: boolean
   readonly historyStates: number
   readonly historyMemoryMiB: number
+  readonly gpuMemory: number
   readonly rgbPolicy: 'off' | 'preserve' | 'convert'
   readonly askMismatch: boolean
   readonly pasteboard: Pasteboard
@@ -29,6 +30,7 @@ export const DEFAULT_PREFS: Preferences = {
   wheelZoom: false,
   historyStates: 50,
   historyMemoryMiB: 0,
+  gpuMemory: 25,
   rgbPolicy: 'preserve',
   askMismatch: true,
   pasteboard: 'default',
@@ -78,6 +80,7 @@ export function loadPrefs(): Preferences {
       historyStates: typeof o.historyStates === 'number' && o.historyStates >= 1 && o.historyStates <= 1000 ? Math.round(o.historyStates) : DEFAULT_PREFS.historyStates,
       historyMemoryMiB:
         typeof o.historyMemoryMiB === 'number' && o.historyMemoryMiB >= 0 && o.historyMemoryMiB <= MAX_HISTORY_MIB ? Math.round(o.historyMemoryMiB) : DEFAULT_PREFS.historyMemoryMiB,
+      gpuMemory: typeof o.gpuMemory === 'number' && o.gpuMemory >= 5 && o.gpuMemory <= 75 ? Math.round(o.gpuMemory) : DEFAULT_PREFS.gpuMemory,
       rgbPolicy: pick(o.rgbPolicy, ['off', 'preserve', 'convert'], DEFAULT_PREFS.rgbPolicy),
       askMismatch: typeof o.askMismatch === 'boolean' ? o.askMismatch : DEFAULT_PREFS.askMismatch,
       pasteboard: pick(o.pasteboard, ['default', 'black', 'darkGray', 'mediumGray', 'lightGray', 'custom'], DEFAULT_PREFS.pasteboard),

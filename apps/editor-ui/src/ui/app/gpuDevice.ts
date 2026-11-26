@@ -1,4 +1,5 @@
 import * as actions from '../../actions/index.ts'
+import { budgetBytes, MiB } from '../../render/gpu/budget.ts'
 import { GpuEngine } from '../../render/gpu/device.ts'
 import { DocGpu } from '../../render/gpu/engine.ts'
 import { notify } from '../../state/notify.ts'
@@ -16,6 +17,17 @@ export function installGpu(engine: GpuEngine): void {
   })
 }
 
+export function gpuBudgetFor(percent: number): number {
+  const override = Number(new URLSearchParams(location.search).get('budget'))
+  return budgetBytes(store.state.backend?.ram ?? 0, percent, override > 0 ? override : null)
+}
+
+export function applyGpuBudget(engine: GpuEngine | null = current): void {
+  if (!engine) return
+  engine.memory.total = gpuBudgetFor(store.state.prefs.gpuMemory)
+  console.log(`[gpu] page budget ${Math.round(engine.memory.total / MiB)} MiB for all documents (RAM ${Math.round((store.state.backend?.ram ?? 0) / MiB)} MiB)`)
+}
+
 export function simulateDeviceLoss(): void {
   current?.device.destroy()
 }
@@ -31,7 +43,7 @@ async function recoverGpu(lost: GpuEngine): Promise<void> {
       error = next
       continue
     }
-    next.budget = lost.budget
+    next.memory.total = lost.memory.total
     next.probe = lost.probe
     installGpu(next)
     const factory = actions.displayFactory()

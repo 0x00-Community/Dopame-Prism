@@ -72,17 +72,20 @@ export function levelRect(rect: Rect, level: number): Rect {
   return { x, y, w: Math.ceil((rect.x + rect.w) / n) - x, h: Math.ceil((rect.y + rect.h) / n) - y }
 }
 
+export type Grant = (bytes: number) => boolean
+
 class PagePool {
   readonly device: GPUDevice
   readonly format: 'rgba8unorm' | 'r8unorm'
   readonly bpp: number
   readonly fill: number
-  readonly budget: number
+  readonly #grant: Grant
+  readonly #maxSheets: number
   texture: GPUTexture
   used = new Uint32Array(0)
   owner = new Int32Array(0)
   #usage: number
-  #sheets = 1
+  #sheets = 0
   #free: number[] = []
   #next = 0
   #fillBuffers = new Map<string, GPUBuffer>()
@@ -91,15 +94,15 @@ class PagePool {
   readonly #sharedKey = new Map<number, number>()
   readonly #refs = new Map<number, number>()
 
-  constructor(device: GPUDevice, format: 'rgba8unorm' | 'r8unorm', fill: number, usage: number, budget: number) {
+  constructor(device: GPUDevice, format: 'rgba8unorm' | 'r8unorm', fill: number, usage: number, grant: Grant) {
     this.device = device
     this.format = format
     this.bpp = format === 'rgba8unorm' ? 4 : 1
     this.fill = fill
-    this.budget = budget
+    this.#grant = grant
+    this.#maxSheets = device.limits.maxTextureArrayLayers
     this.#usage = usage | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING
-    this.texture = this.#create(1)
-    this.#resizeMeta(PAGES_PER_SHEET)
+    this.texture = this.#create(0)
   }
 
   #fillName(value: number, wide: boolean): string {
@@ -177,12 +180,21 @@ class PagePool {
     this.#fillWith(pages, this.#fillBuffer(key, this.bpp === 4))
   }
 
+  get sheetBytes(): number {
+    return SHEET * SHEET * this.bpp
+  }
+
+  get sheets(): number {
+    return this.#sheets
+  }
+
   get bytes(): number {
-    return this.#sheets * SHEET * SHEET * this.bpp
+    return this.#sheets * this.sheetBytes
   }
 
   #create(sheets: number): GPUTexture {
-    return this.device.createTexture({ label: `${this.format} pages x${sheets}`, size: { width: SHEET, height: SHEET, depthOrArrayLayers: sheets }, format: this.format, usage: this.#usage })
+    const side = sheets > 0 ? SHEET : 1
+    return this.device.createTexture({ label: `${this.format} pages x${sheets}`, size: { width: side, height: side, depthOrArrayLayers: Math.max(1, sheets) }, format: this.format, usage: this.#usage })
   }
 
   #resizeMeta(pages: number): void {
@@ -197,35 +209,95 @@ class PagePool {
 
   #grow(sheets: number): void {
     const next = this.#create(sheets)
-    const encoder = this.device.createCommandEncoder({ label: 'grow pages' })
-    encoder.copyTextureToTexture({ texture: this.texture }, { texture: next }, { width: SHEET, height: SHEET, depthOrArrayLayers: this.#sheets })
-    this.device.queue.submit([encoder.finish()])
+    if (this.#sheets > 0) {
+      const encoder = this.device.createCommandEncoder({ label: 'grow pages' })
+      encoder.copyTextureToTexture({ texture: this.texture }, { texture: next }, { width: SHEET, height: SHEET, depthOrArrayLayers: this.#sheets })
+      this.device.queue.submit([encoder.finish()])
+    }
     this.texture.destroy()
     this.texture = next
     this.#sheets = sheets
     this.#resizeMeta(sheets * PAGES_PER_SHEET)
   }
 
+  #growFor(fresh: number): boolean {
+    const needed = Math.ceil((this.#next + fresh) / PAGES_PER_SHEET)
+    if (needed <= this.#sheets) return true
+    const ahead = Math.min(this.#maxSheets, Math.max(needed, this.#sheets + Math.ceil(this.#sheets / 4)))
+    if (ahead > needed && this.#grant((ahead - this.#sheets) * this.sheetBytes)) {
+      this.#grow(ahead)
+      return true
+    }
+    if (!this.#grant((needed - this.#sheets) * this.sheetBytes)) return false
+    this.#grow(needed)
+    return true
+  }
+
   reserve(pages: number): void {
-    const needed = Math.ceil(Math.min(this.budget, this.inUse + pages) / PAGES_PER_SHEET)
-    if (needed > this.#sheets) this.#grow(needed)
+    const fresh = Math.max(0, this.inUse + pages - this.#next)
+    if (fresh > 0) this.#growFor(fresh)
   }
 
   allocate(count: number, evict: (needed: number) => void): number[] {
-    if (this.#free.length < count && this.#next + (count - this.#free.length) > this.budget) evict(count - this.#free.length - Math.max(0, this.budget - this.#next))
     const out: number[] = []
-    while (out.length < count && this.#free.length) out.push(this.#free.pop()!)
-    const fresh = count - out.length
-    if (fresh > 0) {
-      if (this.#next + fresh > this.budget && !this.#warned) {
-        this.#warned = true
-        console.log(`[gpu] ${this.format} pages exceed the budget of ${this.budget}: everything left is pinned or in view`)
-      }
-      const needed = Math.ceil((this.#next + fresh) / PAGES_PER_SHEET)
-      if (needed > this.#sheets) this.#grow(Math.max(needed, Math.min(needed + 1, Math.ceil(this.budget / PAGES_PER_SHEET))))
-      for (let i = 0; i < fresh; i++) out.push(this.#next++)
+    const take = () => {
+      while (out.length < count && this.#free.length) out.push(this.#free.pop()!)
     }
+    take()
+    if (out.length < count && !this.#growFor(count - out.length)) {
+      evict(count - out.length - Math.max(0, this.#sheets * PAGES_PER_SHEET - this.#next))
+      take()
+      const fresh = count - out.length
+      const needed = Math.ceil((this.#next + fresh) / PAGES_PER_SHEET)
+      if (needed > this.#sheets) {
+        if (!this.#warned) {
+          this.#warned = true
+          console.log(`[gpu] ${this.format} pages exceed the GPU budget: everything left is pinned or in view`)
+        }
+        this.#grow(needed)
+      }
+    }
+    while (out.length < count) out.push(this.#next++)
     return out
+  }
+
+  compact(): Map<number, number> {
+    const moves = new Map<number, number>()
+    const target = Math.ceil(this.inUse / PAGES_PER_SHEET)
+    if (target >= this.#sheets) return moves
+    const limit = target * PAGES_PER_SHEET
+    const holes: number[] = []
+    for (let page = limit - 1; page >= 0; page--) if (page >= this.#next || this.owner[page] === -1) holes.push(page)
+    for (let page = limit; page < this.#next; page++) if (this.owner[page] !== -1) moves.set(page, holes.pop()!)
+    const next = this.#create(target)
+    const encoder = this.device.createCommandEncoder({ label: 'compact pages' })
+    if (target > 0) encoder.copyTextureToTexture({ texture: this.texture }, { texture: next }, { width: SHEET, height: SHEET, depthOrArrayLayers: target })
+    for (const [from, to] of moves) {
+      const a = cellOf(from)
+      const b = cellOf(to)
+      encoder.copyTextureToTexture({ texture: this.texture, origin: { x: a.x, y: a.y, z: a.sheet } }, { texture: next, origin: { x: b.x, y: b.y, z: b.sheet } }, { width: TILE, height: TILE })
+      this.owner[to] = this.owner[from]!
+      this.used[to] = this.used[from]!
+      this.owner[from] = -1
+      const key = this.#sharedKey.get(from)
+      if (key !== undefined) {
+        this.#sharedKey.delete(from)
+        this.#sharedKey.set(to, key)
+        this.#shared.set(key, to)
+        this.#refs.set(to, this.#refs.get(from)!)
+        this.#refs.delete(from)
+      }
+    }
+    this.device.queue.submit([encoder.finish()])
+    this.texture.destroy()
+    this.texture = next
+    this.#sheets = target
+    let high = 0
+    for (let page = 0; page < limit; page++) if (this.owner[page] !== -1) high = page + 1
+    this.#next = high
+    this.#free = []
+    for (let page = high - 1; page >= 0; page--) if (this.owner[page] === -1) this.#free.push(page)
+    return moves
   }
 
   release(page: number): void {
@@ -269,7 +341,7 @@ export class PageAtlas {
   #dirty = true
   readonly #pinned = new Set<number>()
 
-  constructor(device: GPUDevice, width: number, height: number, format: 'rgba8unorm' | 'r8unorm', fill: number, usage: number, slots: number, budgets: readonly [number, number]) {
+  constructor(device: GPUDevice, width: number, height: number, format: 'rgba8unorm' | 'r8unorm', fill: number, usage: number, slots: number, grant: Grant) {
     this.device = device
     this.fill = fill
     this.#width = width
@@ -277,8 +349,8 @@ export class PageAtlas {
     this.#srcBpp = format === 'rgba8unorm' ? 4 : 1
     this.geometry = levelGeometry(width, height)
     this.pools = [
-      new PagePool(device, format, fill, usage, budgets[0]),
-      new PagePool(device, 'rgba8unorm', fill, GPUTextureUsage.STORAGE_BINDING, budgets[1]),
+      new PagePool(device, format, fill, usage, grant),
+      new PagePool(device, 'rgba8unorm', fill, GPUTextureUsage.STORAGE_BINDING, grant),
     ]
     this.#slots = slots
     this.#cpu = new Uint32Array(Math.max(1, slots * this.geometry.stride))
@@ -445,10 +517,49 @@ export class PageAtlas {
     return { pages: this.pools[0].sharedPages + this.pools[1].sharedPages, refs: this.pools[0].sharedRefs + this.pools[1].sharedRefs }
   }
 
-  trim(): void {
-    for (const level of [0, 1]) {
-      const pool = this.pools[level]!
-      if (pool.inUse > pool.budget) this.#evict(level, pool.inUse - pool.budget)
+  evictable(pool: 0 | 1, keepFrame: number): number[] {
+    const p = this.pools[pool]
+    const out: number[] = []
+    for (let page = 0; page < p.owner.length; page++) {
+      const owner = p.owner[page]!
+      if (owner >= 0 && p.used[page]! < keepFrame && !this.#pinned.has(owner)) out.push(page)
+    }
+    return out
+  }
+
+  evictPage(pool: 0 | 1, page: number): void {
+    const p = this.pools[pool]
+    const owner = p.owner[page]!
+    if (owner < 0) return
+    this.#cpu[owner] = MISSING
+    p.release(page)
+    this.#dirty = true
+  }
+
+  compact(): void {
+    for (const pool of this.pools) {
+      const moves = pool.compact()
+      if (moves.size === 0) continue
+      const shared = new Map<number, number>()
+      for (const [from, to] of moves) {
+        const owner = pool.owner[to]!
+        if (owner >= 0) this.#cpu[owner] = to + 1
+        else shared.set(from + 1, to + 1)
+      }
+      if (shared.size > 0) {
+        const levels = pool === this.pools[0] ? [0] : [1, 2, 3, 4]
+        for (let slot = 0; slot < this.#slots; slot++) {
+          for (const level of levels) {
+            const base = this.index(slot, level, 0, 0)
+            const end = base + this.geometry.tilesX[level]! * this.geometry.tilesY[level]!
+            for (let i = base; i < end; i++) {
+              const e = shared.get(this.#cpu[i]!)
+              if (e !== undefined) this.#cpu[i] = e
+            }
+          }
+        }
+      }
+      this.#dirty = true
     }
   }
 
@@ -722,4 +833,38 @@ function uniformAt(data: Uint8Array, offset: number, stride: number, w: number, 
     for (let i = 0; i < rowBytes; i++) if (data[start + i] !== first[i % bpp]) return null
   }
   return first
+}
+
+export function atlasBytes(atlases: readonly PageAtlas[]): number {
+  return atlases.reduce((n, a) => n + a.pools[0].bytes + a.pools[1].bytes, 0)
+}
+
+export function pinnedBytes(atlases: readonly PageAtlas[], keepFrame: number): number {
+  let bytes = 0
+  for (const a of atlases) {
+    for (const i of [0, 1] as const) {
+      const pool = a.pools[i]
+      const fixed = pool.inUse - a.evictable(i, keepFrame).length
+      bytes += Math.ceil(fixed / PAGES_PER_SHEET) * pool.sheetBytes
+    }
+  }
+  return bytes
+}
+
+export function shrinkAtlases(atlases: readonly PageAtlas[], target: number, keepFrame: number): { evicted: number; bytes: number } {
+  const pools = atlases.flatMap((atlas) => ([0, 1] as const).map((i) => ({ atlas, i, pool: atlas.pools[i], live: atlas.pools[i].inUse })))
+  const total = () => pools.reduce((n, p) => n + Math.ceil(p.live / PAGES_PER_SHEET) * p.pool.sheetBytes, 0)
+  const candidates = pools.flatMap((p) => p.atlas.evictable(p.i, keepFrame).map((page) => ({ p, page, used: p.pool.used[page]! })))
+  candidates.sort((a, b) => a.used - b.used)
+  let bytes = total()
+  let evicted = 0
+  for (const c of candidates) {
+    if (bytes <= target) break
+    c.p.atlas.evictPage(c.p.i, c.page)
+    c.p.live--
+    evicted++
+    if (c.p.live % PAGES_PER_SHEET === 0) bytes = total()
+  }
+  for (const atlas of atlases) atlas.compact()
+  return { evicted, bytes: atlasBytes(atlases) }
 }

@@ -3,7 +3,8 @@ import { visibleDocRect } from '../../model/viewXf.ts'
 import { perf } from '../../platform/perf.ts'
 import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, ViewState } from '../../model/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../../model/types.ts'
-import { cellOf, LEVELS, levelRect, PageAtlas, TILE, tilesOf } from './atlas.ts'
+import { atlasBytes, cellOf, LEVELS, levelRect, PageAtlas, pinnedBytes, shrinkAtlases, TILE, tilesOf } from './atlas.ts'
+import type { BudgetAccount } from './budget.ts'
 import { COMPOSITE_PARAMS } from './layout.ts'
 import { adjustTable } from '../../model/adjustments.ts'
 import { FilterPass, filterPlan, kindPlan } from './filter.ts'
@@ -95,6 +96,8 @@ export class DocGpu implements DisplayBackend {
   #dirty: Rect | null = null
   #context: GPUCanvasContext | null = null
   #canvas: HTMLCanvasElement | null = null
+  #parkedLevel = 0
+  readonly #account: BudgetAccount
 
   constructor(engine: GpuEngine, width: number, height: number) {
     const device = engine.device
@@ -102,9 +105,17 @@ export class DocGpu implements DisplayBackend {
     this.width = width
     this.height = height
     this.#capacity = 4
-    const budget = engine.budget
-    this.#layers = new PageAtlas(device, width, height, 'rgba8unorm', 0, GPUTextureUsage.STORAGE_BINDING, this.#capacity, [budget.basePages, budget.levelPages])
-    this.#masks = new PageAtlas(device, width, height, 'r8unorm', 255, GPUTextureUsage.RENDER_ATTACHMENT, this.#capacity, [Math.max(64, budget.basePages / 4), Math.max(64, budget.levelPages / 4)])
+    this.#account = {
+      label: `${width}x${height}`,
+      held: () => atlasBytes([this.#layers, this.#masks]),
+      floor: (active) => pinnedBytes([this.#layers, this.#masks], active ? this.#frame : Infinity),
+      shrink: (bytes, active) => this.#shrink(bytes, active),
+      background: () => this.#park(),
+    }
+    const grant = (bytes: number) => engine.memory.request(this.#account, bytes)
+    this.#layers = new PageAtlas(device, width, height, 'rgba8unorm', 0, GPUTextureUsage.STORAGE_BINDING, this.#capacity, grant)
+    this.#masks = new PageAtlas(device, width, height, 'r8unorm', 255, GPUTextureUsage.RENDER_ATTACHMENT, this.#capacity, grant)
+    engine.memory.register(this.#account)
     const g = this.#layers.geometry
     const lv = new Uint32Array([g.offset[0]!, g.offset[1]!, g.offset[2]!, g.offset[3]!, g.tilesX[0]!, g.tilesX[1]!, g.tilesX[2]!, g.tilesX[3]!, g.offset[4]!, g.tilesX[4]!, g.stride, 0])
     this.#levels = device.createBuffer({ label: 'levels', size: lv.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
@@ -148,6 +159,7 @@ export class DocGpu implements DisplayBackend {
           maskBase: this.#masks.pagesInUse,
           shared: shared.pages + maskShared.pages,
           sharedRefs: shared.refs + maskShared.refs,
+          gpuBytes: this.engine.memory.used,
         }
       },
       focus: () => {
@@ -234,8 +246,22 @@ export class DocGpu implements DisplayBackend {
       }
       if (meta.mask) for (const t of this.#masks.touch(slot, region.level, want)) void this.#pages.request(meta.id, 'mask', region.level, t.tx, t.ty, true)
     }
-    this.#layers.trim()
-    this.#masks.trim()
+  }
+
+  #shrink(bytes: number, active: boolean): void {
+    const t0 = performance.now()
+    const before = atlasBytes([this.#layers, this.#masks])
+    const done = shrinkAtlases([this.#layers, this.#masks], bytes, active ? this.#frame : Infinity)
+    perf.span('gpu', 'shrink', performance.now() - t0, { doc: this.#account.label, active, target: bytes, before, after: done.bytes, evicted: done.evicted })
+  }
+
+  #park(): void {
+    this.#pages.park()
+    if (!this.#region) return
+    this.#parkedLevel = this.#region.level
+    this.#region = null
+    this.#composite.destroy()
+    this.#composite = this.#createComposite(1, 1)
   }
 
   invalidate(id: string, rect: Rect, bounds: Rect | null, kind: PageKind = 'pixels'): void {
@@ -249,7 +275,7 @@ export class DocGpu implements DisplayBackend {
     const slot = this.#slots.get(id)
     if (slot === undefined) return []
     const atlas = this.#atlas(kind)
-    const shown = this.#region?.level ?? 0
+    const shown = this.displayLevel
     const levels = [0, ...(shown > 0 ? [shown] : [])]
     const covered = cover ? intersect(rect, cover) : null
     const out: Array<{ level: number; rect: Rect }> = []
@@ -297,7 +323,7 @@ export class DocGpu implements DisplayBackend {
   }
 
   get displayLevel(): number {
-    return this.#region?.level ?? 0
+    return this.#region?.level ?? this.#parkedLevel
   }
 
   #downsample(encoder: GPUCommandEncoder, kind: PageKind, slot: number, rect: Rect): void {
@@ -383,7 +409,7 @@ export class DocGpu implements DisplayBackend {
     }
     this.#region = next
     this.#dirty = { x: 0, y: 0, w: this.width, h: this.height }
-    perf.span('gpu', 'region', 0, { level, w: next.w, h: next.h, base: this.#layers.pagesInUse, levels: this.#layers.levelPagesInUse, budget: this.engine.budget })
+    perf.span('gpu', 'region', 0, { level, w: next.w, h: next.h, base: this.#layers.pagesInUse, levels: this.#layers.levelPagesInUse, budget: this.engine.memory.total, used: this.engine.memory.used })
   }
 
   attach(canvas: HTMLCanvasElement): void {
@@ -403,6 +429,7 @@ export class DocGpu implements DisplayBackend {
   destroy(): void {
     if (this.#disposed) return
     this.#disposed = true
+    this.engine.memory.unregister(this.#account)
     this.#pages.dispose()
     this.#lut.destroy()
     this.#stampUniform.destroy()
@@ -1521,6 +1548,10 @@ export class DocGpu implements DisplayBackend {
     const canvas = this.#canvas
     if (!context || !canvas || canvas.width === 0 || canvas.height === 0) return
     this.#configure(context)
+    if (this.engine.memory.activate(this.#account)) {
+      const m = this.engine.memory
+      perf.span('gpu', 'activate', 0, { t: Math.round(performance.now()), doc: this.#account.label, held: this.#account.held(), used: m.used, total: m.total, docs: m.report().accounts.length })
+    }
     const t0 = performance.now()
     const device = this.engine.device
     const encoder = device.createCommandEncoder({ label: 'frame' })
