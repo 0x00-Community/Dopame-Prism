@@ -5,6 +5,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <vector>
 
 using namespace editor;
@@ -139,6 +143,47 @@ TEST(remove_hole_closes_a_loop_fills_it_and_dilates) {
   CHECK(box.h < 10 + 2 * remove_dilation(10) + 6);
   CHECK(remove_hole(line, IRect{200, 200, 50, 50}, box).empty());
   CHECK(box.empty());
+}
+
+TEST(remove_hole_matches_the_shared_fixture_the_page_also_checks) {
+  const std::string here = __FILE__;
+  const std::string path = here.substr(0, here.rfind("/operators/")) + "/fixtures/remove-hole.json";
+  std::ifstream in(path);
+  REQUIRE(in.good());
+  std::stringstream text;
+  text << in.rdbuf();
+  const Json fixture = Json::parse(text.str());
+  int checked = 0;
+  for (const Json &c : fixture["cases"]) {
+    std::vector<RemoveStroke> strokes;
+    for (const Json &s : c["strokes"]) {
+      RemoveStroke stroke;
+      stroke.size = static_cast<float>(s["size"].get<double>());
+      for (const Json &v : s["dabs"]) {
+        stroke.dabs.push_back(static_cast<float>(v.get<double>()));
+      }
+      strokes.push_back(std::move(stroke));
+    }
+    IRect box;
+    const std::vector<std::uint8_t> hole =
+        remove_hole(strokes, IRect{0, 0, c["canvas"][0].get<int>(), c["canvas"][1].get<int>()}, box);
+    std::uint32_t fnv = 2166136261u;
+    long area = 0;
+    for (std::uint8_t v : hole) {
+      fnv = (fnv ^ v) * 16777619u;
+      area += v == 255 ? 1 : 0;
+    }
+    const bool same = box.x == c["box"][0].get<int>() && box.y == c["box"][1].get<int>() &&
+                      box.w == c["box"][2].get<int>() && box.h == c["box"][3].get<int>() &&
+                      area == c["area"].get<long>() && fnv == c["fnv"].get<std::uint32_t>();
+    if (!same) {
+      std::printf("  %s: box [%d, %d, %d, %d], area %ld, fnv %u\n", c["name"].get<std::string>().c_str(), box.x, box.y,
+                  box.w, box.h, area, fnv);
+    }
+    CHECK(same);
+    ++checked;
+  }
+  CHECK(checked >= 9);
 }
 
 TEST(stroke_remove_fills_an_object_seamlessly_and_deterministically) {
