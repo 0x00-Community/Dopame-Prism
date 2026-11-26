@@ -274,7 +274,13 @@ export interface OpArgs {
   'layer.smart.filter.set': { readonly index: number; readonly enabled?: boolean; readonly args?: Readonly<Record<string, unknown>> }
   'layer.smart.filter.delete': { readonly index: number }
   'history.fade': { readonly step: number; readonly opacity: number; readonly mode: BlendMode }
-  'selection.quick': { readonly size: number; readonly dabs: readonly number[]; readonly mode: 'replace' | 'add' | 'subtract' | 'intersect'; readonly sample: 'layer' | 'composite' }
+  'selection.quick': {
+    readonly size: number
+    readonly dabs: readonly number[]
+    readonly mode: 'replace' | 'add' | 'subtract' | 'intersect'
+    readonly sample: 'layer' | 'composite'
+    readonly enhance_edge?: boolean
+  }
   'selection.grow': { readonly tolerance: number; readonly similar: boolean; readonly sample: 'layer' | 'composite' }
   'pixels.background_erase': { readonly dabs: readonly number[]; readonly size: number; readonly hardness: number; readonly tolerance: number; readonly sampling: 'continuous' | 'once'; readonly limits: 'contiguous' | 'discontiguous'; readonly protect?: readonly number[] }
   'pixels.magic_erase': { readonly x: number; readonly y: number; readonly tolerance: number; readonly contiguous: boolean; readonly antialias: boolean; readonly opacity: number; readonly sample: 'layer' | 'composite' }

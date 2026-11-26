@@ -4,7 +4,8 @@ import { store } from '../../../state/store.ts'
 import { modeOf, samplesOf, toDoc, type Gesture } from '../input.ts'
 import type { GestureContext } from './context.ts'
 import { px, showHud, signedPx } from '../../overlays/hud.tsx'
-import { edgesReady, liveWire, loadEdges, pathLength, snapToEdge } from '../../../session/magnetic.ts'
+import { edgeSnap, edgeTrace, onEdgesArrive, prefetchEdges } from '../../../session/magnetic.ts'
+import { polylineLength } from '../../../model/liveWire.ts'
 
 function moveSelection(ctx: GestureContext, orClick: () => void): Gesture {
   const { d, canvas, start } = ctx
@@ -159,6 +160,26 @@ export function freeformPen(ctx: GestureContext): Gesture | null {
   }
 }
 
+let guide: number[] = []
+let lastCursor: [number, number] | null = null
+let startPending = false
+
+function around(x: number, y: number, r: number): { x: number; y: number; w: number; h: number } {
+  return { x: Math.floor(x - r), y: Math.floor(y - r), w: Math.ceil(2 * r) + 1, h: Math.ceil(2 * r) + 1 }
+}
+
+function retrack(): void {
+  const draft = store.state.draft
+  const doc = store.doc
+  if (draft?.kind !== 'polygon' || !draft.magnetic || !doc) return
+  if (startPending && draft.points.length === 2) {
+    const { width, contrast } = store.state.magnetic
+    const [x, y] = edgeSnap(doc, [draft.points[0]!, draft.points[1]!], width, contrast)
+    store.set({ draft: { ...draft, points: [x, y] } })
+  }
+  if (lastCursor) trackMagnetic(lastCursor[0], lastCursor[1])
+}
+
 export function magneticLasso(ctx: GestureContext): Gesture | null {
   const { e, d, start, lastDown } = ctx
   const draft = store.state.draft
@@ -168,43 +189,98 @@ export function magneticLasso(ctx: GestureContext): Gesture | null {
   lastDown.current = { x: e.clientX, y: e.clientY, t: now }
   if (draft?.kind === 'polygon' && draft.magnetic) {
     const near = Math.hypot((draft.points[0]! - start.x) * d.view.zoom, (draft.points[1]! - start.y) * d.view.zoom) <= 8
-    if ((near && draft.points.length >= 6) || double) return actions.finishPolygon(), null
-    store.set({ draft: { ...draft, points: [...draft.points, ...(draft.live ?? [start.x, start.y])], live: [] } })
+    const live = draft.live && draft.live.length > 0 ? draft.live : [start.x, start.y]
+    store.set({ draft: { ...draft, points: [...draft.points, ...live], live: [] } })
+    guide = []
+    startPending = false
+    if ((near && draft.points.length >= 6) || double) {
+      onEdgesArrive(null)
+      actions.finishPolygon()
+    }
     return null
   }
   const mode = modeOf(e)
   const begin = () => {
     const { contrast, width } = store.state.magnetic
-    void loadEdges(d, contrast).then(() => {
-      const [x, y] = snapToEdge(start.x, start.y, width, contrast)
-      const current = store.state.draft
-      if (current?.kind === 'polygon' && current.magnetic && current.points.length === 2) store.set({ draft: { ...current, points: [x, y] } })
-    })
-    store.set({ draft: { kind: 'polygon', points: [start.x, start.y], cursor: [start.x, start.y], mode, magnetic: true, live: [] } })
+    prefetchEdges(d, around(start.x, start.y, width + TILE_REACH))
+    guide = []
+    lastCursor = null
+    const [x, y] = edgeSnap(d, [start.x, start.y], width, contrast)
+    startPending = x === start.x && y === start.y
+    onEdgesArrive(retrack)
+    store.set({ draft: { kind: 'polygon', points: [x, y], cursor: [start.x, start.y], mode, magnetic: true, live: [] } })
   }
   if (mode === 'replace' && d.selected(start.x, start.y)) return moveSelection(ctx, begin)
   begin()
   return null
 }
 
+const TILE_REACH = 256
+const MAX_FASTEN = 8
+
+function cutAt(p: readonly number[], length: number): { head: number[]; at: [number, number] } {
+  let acc = 0
+  for (let k = 2; k + 1 < p.length; k += 2) {
+    const seg = Math.hypot(p[k]! - p[k - 2]!, p[k + 1]! - p[k - 1]!)
+    if (acc + seg >= length && seg > 0) {
+      const t = (length - acc) / seg
+      const at: [number, number] = [p[k - 2]! + (p[k]! - p[k - 2]!) * t, p[k - 1]! + (p[k + 1]! - p[k - 1]!) * t]
+      return { head: p.slice(2, k), at }
+    }
+    acc += seg
+  }
+  return { head: p.slice(2, p.length - 2), at: [p[p.length - 2]!, p[p.length - 1]!] }
+}
+
+function trimGuide(g: readonly number[], at: readonly [number, number]): number[] {
+  let best = -1
+  let bestD = Infinity
+  for (let k = 0; k + 1 < g.length; k += 2) {
+    const dd = Math.hypot(g[k]! - at[0], g[k + 1]! - at[1])
+    if (dd < bestD) {
+      bestD = dd
+      best = k
+    }
+  }
+  return best < 0 ? [] : g.slice(best + 2)
+}
+
 export function trackMagnetic(x: number, y: number): void {
   const draft = store.state.draft
-  if (draft?.kind !== 'polygon' || !draft.magnetic || !store.doc || !edgesReady(store.doc.id)) return
+  const doc = store.doc
+  if (draft?.kind !== 'polygon' || !draft.magnetic || !doc) return
+  lastCursor = [x, y]
+  const gx = guide[guide.length - 2]
+  const gy = guide[guide.length - 1]
+  if (gx === undefined || gy === undefined || Math.hypot(x - gx, y - gy) >= 1) guide.push(x, y)
   const { width, contrast, frequency } = store.state.magnetic
-  const [tx, ty] = snapToEdge(x, y, width, contrast)
   let points = draft.points
-  let lx = points[points.length - 2]!
-  let ly = points[points.length - 1]!
-  let live = liveWire(lx, ly, tx, ty, width * 2)
-  const spacing = 10 + (100 - frequency) * 2
-  while (pathLength(live, lx, ly) > spacing && live.length > 8) {
-    const cut = Math.max(2, Math.floor((live.length / 2) * 0.6) * 2)
-    points = [...points, ...live.slice(0, cut)]
-    lx = points[points.length - 2]!
-    ly = points[points.length - 1]!
-    live = liveWire(lx, ly, tx, ty, width * 2)
+  let ax = points[points.length - 2]!
+  let ay = points[points.length - 1]!
+  let bx0 = Math.min(ax, x)
+  let by0 = Math.min(ay, y)
+  let bx1 = Math.max(ax, x)
+  let by1 = Math.max(ay, y)
+  for (let k = 0; k + 1 < guide.length; k += 2) {
+    bx0 = Math.min(bx0, guide[k]!)
+    by0 = Math.min(by0, guide[k + 1]!)
+    bx1 = Math.max(bx1, guide[k]!)
+    by1 = Math.max(by1, guide[k + 1]!)
   }
-  store.set({ draft: { ...draft, points, live, cursor: [x, y] } })
+  const pad = width + 64
+  prefetchEdges(doc, { x: Math.floor(bx0 - pad), y: Math.floor(by0 - pad), w: Math.ceil(bx1 - bx0 + 2 * pad), h: Math.ceil(by1 - by0 + 2 * pad) })
+  prefetchEdges(doc, around(x, y, width + TILE_REACH / 2))
+  const spacing = 10 + (100 - frequency) * 2
+  let wire = edgeTrace(doc, [ax, ay], [x, y], guide, width, contrast)
+  for (let n = 0; n < MAX_FASTEN && wire.complete && polylineLength(wire.points) > spacing * 1.5; n++) {
+    const { head, at } = cutAt(wire.points, spacing)
+    points = [...points, ...head, at[0], at[1]]
+    guide = trimGuide(guide, at)
+    ax = at[0]
+    ay = at[1]
+    wire = edgeTrace(doc, [ax, ay], [x, y], guide, width, contrast)
+  }
+  store.set({ draft: { ...draft, points, live: wire.points.slice(2), cursor: [x, y] } })
 }
 
 export function polygon(ctx: GestureContext): Gesture | null {

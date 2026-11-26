@@ -219,8 +219,10 @@ export function selectLayerPixels(layerId: string, mode: SelectionMode = 'replac
 export function quickSelect(dabs: readonly number[], size: number, mode: 'replace' | 'add' | 'subtract' | 'intersect', first: boolean): Promise<void> {
   const doc = store.doc
   if (!doc) return Promise.resolve()
-  const sample = store.state.wand.allLayers ? 'composite' : 'layer'
-  return guarded(() => doc.commit('Quick Selection', [op('selection.quick', doc.activeLayerId, { size, dabs, mode, sample })], { amend: !first })).then(() => viewport.invalidate())
+  const { allLayers, enhanceEdge } = store.state.wand
+  const sample: 'layer' | 'composite' = allLayers ? 'composite' : 'layer'
+  const args: OpArgs['selection.quick'] = enhanceEdge === true ? { size, dabs, mode, sample, enhance_edge: true } : { size, dabs, mode, sample }
+  return guarded(() => doc.commit('Quick Selection', [op('selection.quick', doc.activeLayerId, args)], { amend: !first })).then(() => viewport.invalidate())
 }
 
 export function growSelection(similar: boolean): void {

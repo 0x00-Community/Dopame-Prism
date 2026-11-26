@@ -38,15 +38,27 @@ function throttledAmend(ctx: GestureContext, path: DabPath, apply: (dabs: number
   const { d, canvas } = ctx
   let first = true
   let sent = 0
-  let chain = Promise.resolve()
+  let busy = false
+  let dirty = false
   let timer: ReturnType<typeof setTimeout> | null = null
   const send = () => {
     if (path.all.length === sent) return
+    if (busy) {
+      dirty = true
+      return
+    }
     sent = path.all.length
     const dabs = [...path.all]
     const isFirst = first
     first = false
-    chain = chain.then(() => apply(dabs, isFirst))
+    busy = true
+    void apply(dabs, isFirst).finally(() => {
+      busy = false
+      if (dirty) {
+        dirty = false
+        send()
+      }
+    })
   }
   send()
   return {

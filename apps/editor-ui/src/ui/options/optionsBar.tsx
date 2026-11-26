@@ -841,6 +841,7 @@ export function OptionsBar() {
             <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
           </Field>
           <Check label="Sample All Layers" checked={wand.allLayers} onChange={(v) => setWand({ allLayers: v })} />
+          <Check label="Enhance Edge" checked={wand.enhanceEdge === true} onChange={(v) => setWand({ enhanceEdge: v })} />
           <span className="options-divider" />
           <button className="small" disabled={!doc?.selection} onClick={() => store.set({ dialog: 'selectAndMask' })}>
             Select and Mask…

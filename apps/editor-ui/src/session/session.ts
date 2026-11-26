@@ -1019,6 +1019,11 @@ export class DocumentSession {
     return reply.bin
   }
 
+  async readEdges(rect: Rect): Promise<Uint8Array> {
+    const reply = await call<{ rect: Rect }>('edges.read', { document_id: this.id, rect })
+    return reply.bin
+  }
+
   async histogram(): Promise<{ r: number[]; g: number[]; b: number[]; l: number[] }> {
     const reply = await call<{ r: number[]; g: number[]; b: number[]; l: number[] }>('composite.histogram', { document_id: this.id })
     return reply.result

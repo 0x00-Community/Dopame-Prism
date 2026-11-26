@@ -95,6 +95,7 @@ export interface WandSettings {
   tolerance: number
   contiguous: boolean
   allLayers: boolean
+  enhanceEdge: boolean
 }
 
 export type SelectionDraft =
@@ -683,7 +684,7 @@ class Store {
     gradient: { kind: 'linear', def: DEFAULT_GRADIENT, opacity: 1, reverse: false, mode: 'normal', dither: true },
     gradientPresets: [],
     select: { mode: 'replace', feather: 0, antialias: true, style: 'normal', styleW: 1, styleH: 1 },
-    wand: { tolerance: 32, contiguous: true, allLayers: false },
+    wand: { tolerance: 32, contiguous: true, allLayers: false, enhanceEdge: false },
     draft: null,
     layerOffset: null,
     activePath: null,
