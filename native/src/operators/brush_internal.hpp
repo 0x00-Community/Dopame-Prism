@@ -48,9 +48,13 @@ struct StrokeJob {
 };
 
 IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
+std::vector<float> heal_coverage(const StrokeParams &params, const IRect &canvas, const Mask *mask, IRect &box,
+                                 IRect &work);
 IRect apply_color_replace(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
 IRect heal_region(Raster &raster, const IRect &box, const IRect &work, const std::vector<float> &s, int clone_dx,
                   int clone_dy, ThreadPool &pool, const StrokeParams *xf = nullptr);
+IRect heal_from_source(Raster &raster, const IRect &box, const IRect &work, const std::vector<float> &s,
+                       const std::vector<std::uint8_t> &tgt, const std::vector<std::uint8_t> &src, ThreadPool &pool);
 std::pair<int, int> spot_source(const Raster &raster, const StrokeParams &params);
 IRect apply_smudge(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask);
 

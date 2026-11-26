@@ -137,6 +137,14 @@ IRect heal_region(Raster &raster, const IRect &box, const IRect &work, const std
       source_row(before, work.x - clone_dx, work.y + y - clone_dy, w, row);
     }
   }
+  return heal_from_source(raster, box, work, s, tgt, src, pool);
+}
+
+IRect heal_from_source(Raster &raster, const IRect &box, const IRect &work, const std::vector<float> &s,
+                       const std::vector<std::uint8_t> &tgt, const std::vector<std::uint8_t> &src, ThreadPool &pool) {
+  const int w = work.w;
+  const int h = work.h;
+  const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
   std::vector<float> d(n * 3);
   for (std::size_t i = 0; i < n; ++i) {
     for (int c = 0; c < 3; ++c) {
@@ -192,13 +200,14 @@ IRect heal_region(Raster &raster, const IRect &box, const IRect &work, const std
   return box;
 }
 
-IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
-  const IRect canvas = raster.canvas();
-  const IRect box = stroke_bounds(params, canvas);
+std::vector<float> heal_coverage(const StrokeParams &params, const IRect &canvas, const Mask *mask, IRect &box,
+                                 IRect &work) {
+  box = stroke_bounds(params, canvas);
   if (box.empty()) {
+    work = {};
     return {};
   }
-  const IRect work = intersect({box.x - 1, box.y - 1, box.w + 2, box.h + 2}, canvas);
+  work = intersect({box.x - 1, box.y - 1, box.w + 2, box.h + 2}, canvas);
   const int w = work.w;
   const int h = work.h;
   const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
@@ -227,6 +236,16 @@ IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, c
       }
       s[i] = v;
     }
+  }
+  return s;
+}
+
+IRect apply_heal(Raster &raster, const StrokeParams &params, ThreadPool &pool, const Mask *mask) {
+  IRect box;
+  IRect work;
+  const std::vector<float> s = heal_coverage(params, raster.canvas(), mask, box, work);
+  if (box.empty()) {
+    return {};
   }
   return heal_region(raster, box, work, s, params.clone_dx, params.clone_dy, pool, &params);
 }
