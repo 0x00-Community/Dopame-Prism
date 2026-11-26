@@ -71,6 +71,82 @@ Stats stats(std::vector<double> v) {
   return s;
 }
 
+struct CaseRecord {
+  std::string name;
+  Stats wall;
+  std::size_t n = 0;
+  std::string digest;
+  double load_start = -1;
+};
+
+struct RunInfo {
+  std::string json_path;
+  unsigned threads = 0;
+  double next_load = -1;
+  std::vector<CaseRecord> cases;
+};
+
+RunInfo &run_info() {
+  static RunInfo info;
+  return info;
+}
+
+double load1() {
+  double avg[3] = {0, 0, 0};
+  return getloadavg(avg, 3) >= 1 ? avg[0] : -1;
+}
+
+Json loadavg_json() {
+  double avg[3] = {0, 0, 0};
+  if (getloadavg(avg, 3) != 3) {
+    return nullptr;
+  }
+  return Json::array({avg[0], avg[1], avg[2]});
+}
+
+void record_case(const std::string &name, const Stats &wall, std::size_t n) {
+  RunInfo &info = run_info();
+  info.cases.push_back({name, wall, n, {}, info.next_load});
+  info.next_load = load1();
+}
+
+void record_digest(const std::string &name, const std::string &digest) {
+  for (CaseRecord &c : run_info().cases) {
+    if (c.name == name) {
+      c.digest = digest;
+      return;
+    }
+  }
+  run_info().cases.push_back({name, {}, 0, digest, -1});
+}
+
+std::string short_digest(const void *data, std::size_t size) { return to_hex(sha256(data, size)).substr(0, 16); }
+
+bool write_json(const std::vector<std::string> &args, const Json &load_start) {
+  const RunInfo &info = run_info();
+  Json cases = Json::array();
+  for (const CaseRecord &c : info.cases) {
+    Json one{{"name", c.name}, {"n", c.n}, {"digest", c.digest.empty() ? Json(nullptr) : Json(c.digest)}};
+    if (c.n > 0) {
+      one["median_ms"] = c.wall.median;
+      one["min_ms"] = c.wall.min;
+      one["max_ms"] = c.wall.max;
+    }
+    one["load1_start"] = c.load_start >= 0 ? Json(c.load_start) : Json(nullptr);
+    cases.push_back(std::move(one));
+  }
+  const Json doc{{"tool", "editor-bench"},
+                 {"args", args},
+                 {"threads", info.threads},
+                 {"cores", std::thread::hardware_concurrency()},
+                 {"loadavg_start", load_start},
+                 {"loadavg_end", loadavg_json()},
+                 {"cases", cases}};
+  std::ofstream file(info.json_path);
+  file << doc.dump(2) << "\n";
+  return static_cast<bool>(file);
+}
+
 struct Bench {
   ThreadPool pool;
   test_support::TempDir temp{"editor-bench"};
@@ -168,6 +244,7 @@ void print(const char *name, const std::vector<double> &wall, const std::vector<
   std::printf("%-44s median %8.2f ms  min %8.2f  max %8.2f  (worker_ms median %8.2f)  n=%zu\n", name, w.median, w.min,
               w.max, k.median, wall.size());
   std::fflush(stdout);
+  record_case(name, w, wall.size());
 }
 
 std::vector<std::uint8_t> noisy(int w, int h) {
@@ -457,6 +534,28 @@ void time_op(const char *name, int iterations, const std::function<void()> &fn) 
   print(name, wall, wall);
 }
 
+std::string effects_digest(const LayerEffects &fx, ThreadPool &pool) {
+  std::vector<std::uint8_t> all;
+  for (const Raster *r : {&fx.shadow, &fx.stroke, &fx.gradient_fill, &fx.glow, &fx.inner, &fx.inner_glow,
+                          &fx.bevel_highlight, &fx.bevel_shadow}) {
+    if (r->width() > 0 && r->height() > 0) {
+      const std::size_t at = all.size();
+      all.resize(at + static_cast<std::size_t>(r->width()) * static_cast<std::size_t>(r->height()) * 4);
+      read_pixels(*r, r->canvas(), all.data() + at, static_cast<std::size_t>(r->width()) * 4, pool);
+    }
+  }
+  return short_digest(all.data(), all.size());
+}
+
+LayerStyle all_effects_style() {
+  LayerStyle s;
+  s.shadow.enabled = s.stroke.enabled = s.glow.enabled = s.inner.enabled = true;
+  s.inner_glow.enabled = s.bevel.enabled = s.gradient.enabled = true;
+  s.shadow.size = s.glow.size = s.inner.size = s.inner_glow.size = s.bevel.size = 20;
+  s.stroke.size = 6;
+  return s;
+}
+
 int style_bench(Bench &b, int size, int iterations, const std::string &loop, double seconds) {
   ShapeSpec shape;
   shape.kind = ShapeLayerKind::RoundedRect;
@@ -499,12 +598,7 @@ int style_bench(Bench &b, int size, int iterations, const std::string &loop, dou
          s.bevel.size = 20;
        })},
       {"gradient overlay", styled([](LayerStyle &s) { s.gradient.enabled = true; })},
-      {"all of them", styled([](LayerStyle &s) {
-         s.shadow.enabled = s.stroke.enabled = s.glow.enabled = s.inner.enabled = true;
-         s.inner_glow.enabled = s.bevel.enabled = s.gradient.enabled = true;
-         s.shadow.size = s.glow.size = s.inner.size = s.inner_glow.size = s.bevel.size = 20;
-         s.stroke.size = 6;
-       })},
+      {"all of them", all_effects_style()},
   };
   auto render = [&](const LayerStyle &style) {
     LayerEffects::Source source;
@@ -525,17 +619,9 @@ int style_bench(Bench &b, int size, int iterations, const std::string &loop, dou
     time_op(c.first, iterations, [&] { render(c.second); });
   }
   for (const auto &c : cases) {
-    const std::shared_ptr<const LayerEffects> fx = render(c.second);
-    std::vector<std::uint8_t> all;
-    for (const Raster *r : {&fx->shadow, &fx->stroke, &fx->gradient_fill, &fx->glow, &fx->inner, &fx->inner_glow,
-                            &fx->bevel_highlight, &fx->bevel_shadow}) {
-      if (r->width() > 0 && r->height() > 0) {
-        const std::size_t at = all.size();
-        all.resize(at + static_cast<std::size_t>(r->width()) * static_cast<std::size_t>(r->height()) * 4);
-        read_pixels(*r, r->canvas(), all.data() + at, static_cast<std::size_t>(r->width()) * 4, b.pool);
-      }
-    }
-    std::printf("digest %-24s %s\n", c.first, to_hex(sha256(all.data(), all.size())).substr(0, 16).c_str());
+    const std::string digest = effects_digest(*render(c.second), b.pool);
+    std::printf("digest %-24s %s\n", c.first, digest.c_str());
+    record_digest(c.first, digest);
   }
   {
     const LayerStyle &all = cases.back().second;
@@ -1624,8 +1710,10 @@ int filter_bench(Bench &b, int iterations) {
       Raster r = photo;
       apply_filter(r, c.params, b.pool, sel);
       read_pixels(r, {0, 0, w, h}, pixels.data(), static_cast<std::size_t>(w) * 4, b.pool);
-      std::printf("digest %-24s %-9s %s\n", c.name, sel ? "selection" : "whole",
-                  to_hex(sha256(pixels.data(), pixels.size())).substr(0, 16).c_str());
+      const std::string digest = short_digest(pixels.data(), pixels.size());
+      std::printf("digest %-24s %-9s %s\n", c.name, sel ? "selection" : "whole", digest.c_str());
+      std::snprintf(name, sizeof(name), sel ? "filter %s, feathered ellipse selection" : "filter %s 2048x1536", c.name);
+      record_digest(name, digest);
     }
   }
   return 0;
@@ -1647,7 +1735,12 @@ int seam_bench(Bench &b, int iterations) {
       std::snprintf(name, sizeof(name), "%s, %s", c.first, pool ? "pool" : "1 thread");
       time_op(name, iterations, [&] { out = seam_carve(photo, width, photo.h, pool); });
     }
-    std::printf("digest %-44s %s\n", c.first, to_hex(sha256(out.px.data(), out.px.size())).substr(0, 16).c_str());
+    const std::string digest = short_digest(out.px.data(), out.px.size());
+    std::printf("digest %-44s %s\n", c.first, digest.c_str());
+    for (const char *threads : {"1 thread", "pool"}) {
+      std::snprintf(name, sizeof(name), "%s, %s", c.first, threads);
+      record_digest(name, digest);
+    }
   }
   return 0;
 }
@@ -1992,6 +2085,278 @@ FiveLayerDoc five_layer_document(Bench &b, int size) {
   return d;
 }
 
+std::string raster_digest(const Raster &r, ThreadPool &pool) {
+  const IRect c = r.canvas();
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(c.w) * static_cast<std::size_t>(c.h) * 4);
+  read_pixels(r, c, px.data(), static_cast<std::size_t>(c.w) * 4, pool);
+  return short_digest(px.data(), px.size());
+}
+
+void gate_raster(Bench &b, const std::string &name, int iterations, const Raster &src,
+                 const std::function<void(Raster &)> &fn) {
+  std::vector<double> wall;
+  Raster last = src;
+  for (int i = 0; i < iterations; ++i) {
+    Raster r = src;
+    auto t0 = Clock::now();
+    fn(r);
+    wall.push_back(ms_since(t0));
+    if (i + 1 == iterations) {
+      last = std::move(r);
+    }
+  }
+  print(name.c_str(), wall, wall);
+  record_digest(name, raster_digest(last, b.pool));
+}
+
+std::string read_asset(Bench &b, const Json &exported) {
+  const std::size_t size = exported["size"];
+  const std::size_t chunk = 16u << 20;
+  std::string bytes;
+  for (std::size_t at = 0; at < size; at += chunk) {
+    Bench::Result r = b.call("asset.read", {{"asset_id", exported["asset_id"]}, {"offset", at}, {"length", chunk}});
+    bytes.append(reinterpret_cast<const char *>(r.binary.bytes()), r.binary.size);
+  }
+  return bytes;
+}
+
+Json full_rect(int w, int h) { return Json{{"x", 0}, {"y", 0}, {"w", w}, {"h", h}}; }
+
+std::string composite_digest(Bench &b, const std::string &doc, int w, int h) {
+  Bench::Result r = b.call("composite.read", {{"document_id", doc}, {"rect", full_rect(w, h)}});
+  return short_digest(r.binary.bytes(), r.binary.size);
+}
+
+std::string layer_digest(Bench &b, const std::string &doc, const std::string &layer, int w, int h) {
+  Bench::Result r = b.call("layer.read", {{"document_id", doc}, {"layer_id", layer}, {"rect", full_rect(w, h)}});
+  return short_digest(r.binary.bytes(), r.binary.size);
+}
+
+struct Timed {
+  std::vector<double> wall;
+  std::vector<double> worker;
+
+  void add(const Bench::Result &r) {
+    wall.push_back(r.wall_ms);
+    worker.push_back(r.response["worker_ms"].get<double>());
+  }
+  void done(const std::string &name, const std::string &digest) {
+    print(name.c_str(), wall, worker);
+    record_digest(name, digest);
+    wall.clear();
+    worker.clear();
+  }
+};
+
+void gate_document(Bench &b, int iterations) {
+  const int size = 4096;
+  FiveLayerDoc d = five_layer_document(b, size);
+  const std::vector<double> dabs = diagonal_dabs(2000, size);
+  Timed t;
+  for (int i = 0; i < iterations; ++i) {
+    const Json ops = Json::array({stroke_op(d.paint, dabs, i * 20 % 200)});
+    t.add(b.call("edit.commit", {{"document_id", d.doc}, {"transaction", b.tx(d.rev, ops)}}));
+    ++d.rev;
+  }
+  t.done("doc edit.commit stroke.apply 2000 dabs 4096", layer_digest(b, d.doc, d.paint, size, size));
+  for (int i = 0; i < iterations; ++i) {
+    t.add(b.call("edit.undo", {{"document_id", d.doc}, {"expected_revision", d.rev}}));
+    ++d.rev;
+  }
+  t.done("doc edit.undo stroke 4096", composite_digest(b, d.doc, size, size));
+  std::string digest;
+  for (int i = 0; i < iterations; ++i) {
+    Bench::Result r = b.call("composite.read", {{"document_id", d.doc}, {"rect", full_rect(size, size)}});
+    t.add(r);
+    digest = short_digest(r.binary.bytes(), r.binary.size);
+  }
+  t.done("doc composite.read 5 layers 4096", digest);
+  for (int i = 0; i < std::max(3, iterations / 3); ++i) {
+    Bench::Result r = b.call("document.export_png", {{"document_id", d.doc}});
+    t.add(r);
+    digest = short_digest(r.binary.bytes(), r.binary.size);
+  }
+  t.done("doc document.export_png 5 layers 4096", digest);
+  b.call("document.close", {{"document_id", d.doc}});
+}
+
+void gate_psd(Bench &b, int iterations) {
+  const int size = 2048;
+  FiveLayerDoc d = five_layer_document(b, size);
+  Timed t;
+  std::string file;
+  for (int i = 0; i < std::max(3, iterations / 3); ++i) {
+    Bench::Result r = b.call("document.export", {{"document_id", d.doc}, {"format", "psd"}});
+    t.add(r);
+    file = read_asset(b, r.response["result"]);
+  }
+  t.done("psd document.export 5 layers 2048", short_digest(file.data(), file.size()));
+  b.call("document.close", {{"document_id", d.doc}});
+  const std::vector<std::uint8_t> bytes(file.begin(), file.end());
+  std::string digest;
+  for (int i = 0; i < iterations; ++i) {
+    const Json begun = b.call("asset.begin", {{"name", "gate.psd"}, {"size", bytes.size()}}).response["result"];
+    const std::size_t chunk = begun["chunk_bytes"];
+    for (std::size_t at = 0; at < bytes.size(); at += chunk) {
+      const auto from = bytes.begin() + static_cast<std::ptrdiff_t>(at);
+      const std::vector<std::uint8_t> part(from, from + static_cast<std::ptrdiff_t>(std::min(chunk, bytes.size() - at)));
+      b.call("asset.chunk", {{"asset_id", begun["asset_id"]}, {"offset", at}}, part);
+    }
+    b.call("asset.commit", {{"asset_id", begun["asset_id"]}});
+    Bench::Result r = b.call("document.open", {{"asset_id", begun["asset_id"]}});
+    t.add(r);
+    const std::string doc = r.response["result"]["document_id"];
+    if (i + 1 == iterations) {
+      digest = composite_digest(b, doc, size, size);
+    }
+    b.call("document.close", {{"document_id", doc}});
+  }
+  t.done("psd document.open 5 layers 2048", digest);
+}
+
+void gate_journal(Bench &b, int iterations, int edits) {
+  const int size = 4096;
+  const Json create{{"name", "journal"}, {"width", size}, {"height", size}, {"background", "white"}};
+  const std::string doc = b.call("document.create", create).response["result"]["document_id"];
+  const Json paint = Json::array({{{"op", "layer.create"}, {"args", {{"name", "Paint"}}}}});
+  Json made = b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(0, paint)}}).response["result"];
+  std::uint64_t rev = made["revision"];
+  const std::string layer = made["snapshot"]["nodes"][1]["id"];
+  std::mt19937 rng(7);
+  std::uniform_real_distribution<double> pos(0.0, size);
+  Timed t;
+  for (int i = 1; i <= edits; ++i) {
+    std::vector<double> dabs;
+    double x = pos(rng);
+    double y = pos(rng);
+    for (int k = 0; k < 60; ++k) {
+      x = std::clamp(x + pos(rng) / 40 - size / 80.0, 0.0, static_cast<double>(size));
+      y = std::clamp(y + pos(rng) / 40 - size / 80.0, 0.0, static_cast<double>(size));
+      dabs.push_back(x);
+      dabs.push_back(y);
+    }
+    const Json ops = Json::array({stroke_op(layer, dabs, i % 255)});
+    Bench::Result r = b.call("edit.commit", {{"document_id", doc}, {"transaction", b.tx(rev, ops)}});
+    rev = r.response["result"]["revision"];
+    t.add(r);
+  }
+  const std::string n = std::to_string(edits);
+  t.done("journal edit.commit 60-dab stroke, " + n + " edits 4096", layer_digest(b, doc, layer, size, size));
+  std::string entries;
+  for (int i = 0; i < iterations; ++i) {
+    Bench::Result r = b.call("history.list", {{"document_id", doc}});
+    t.add(r);
+    entries = "entries " + std::to_string(r.response["result"]["entries"].size());
+  }
+  t.done("journal history.list after " + n + " edits", short_digest(entries.data(), entries.size()));
+  b.call("document.close", {{"document_id", doc}});
+}
+
+int gate_bench(Bench &b, int iterations) {
+  const int size = 4096;
+  {
+    StrokeParams params;
+    params.size = 100;
+    params.hardness = 0.8f;
+    params.color = {{200, 80, 100}};
+    for (double d : diagonal_dabs(2000, size)) {
+      params.dabs.push_back(static_cast<float>(d));
+    }
+    StrokeParams dual = params;
+    dual.has_dual = true;
+    dual.dual.size = 15.0f;
+    for (std::size_t i = 0; i + 1 < params.dabs.size(); i += 2) {
+      for (int k = 0; k < 2; ++k) {
+        const float j = static_cast<float>((i * 7 + static_cast<std::size_t>(k) * 13) % 61) - 30.0f;
+        dual.dual.dabs.push_back(params.dabs[i] + j);
+        dual.dual.dabs.push_back(params.dabs[i + 1] - j * 0.7f);
+      }
+    }
+    StrokeParams smudge = params;
+    smudge.smudge = true;
+    smudge.size = 225.0f;
+    smudge.opacity = 0.87f;
+    smudge.dabs.clear();
+    for (float t = 0.0f; t < static_cast<float>(size) * 0.4f; t += 11.25f) {
+      smudge.dabs.push_back(t);
+      smudge.dabs.push_back(t);
+    }
+    const Raster empty(size, size);
+    Raster filled(size, size);
+    fill_raw(filled, {{10, 20, 30, 255}});
+    const Raster photo = photo_raster(size, b.pool);
+    gate_raster(b, "stroke 2000 dabs empty layer 4096", iterations, empty,
+                [&](Raster &r) { apply_stroke(r, params, b.pool); });
+    gate_raster(b, "stroke 2000 dabs + dual brush empty layer 4096", iterations, empty,
+                [&](Raster &r) { apply_stroke(r, dual, b.pool); });
+    gate_raster(b, "stroke 2000 dabs opaque layer 4096", iterations, filled,
+                [&](Raster &r) { apply_stroke(r, params, b.pool); });
+    gate_raster(b, "smudge 146 dabs photo layer 4096", iterations, photo,
+                [&](Raster &r) { apply_stroke(r, smudge, b.pool); });
+    const double c = size / 2.0;
+    const Affine rot = rotate_about(15.0, 1.0, c, c);
+    const Affine half{0.5, 0.0, 0.0, 0.5, c / 2.0, c / 2.0};
+    gate_raster(b, "transform rotate 15 bicubic 4096", iterations, photo,
+                [&](Raster &r) { r = transform_raster(photo, rot, Resample::Bicubic, b.pool); });
+    gate_raster(b, "transform scale 50% bicubic 4096", iterations, photo,
+                [&](Raster &r) { r = transform_raster(photo, half, Resample::Bicubic, b.pool); });
+  }
+  {
+    const int w = 2048;
+    const int h = 1536;
+    std::vector<std::uint8_t> px = photo_like(w, h);
+    Raster photo(w, h);
+    write_pixels(photo, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, b.pool);
+    const std::vector<std::string> wanted = {"gaussian_blur r8",     "unsharp_mask r3",       "median r3",
+                                             "surface_blur r10 t25", "motion_blur 30deg d20", "lens_blur r15 hex"};
+    const std::vector<FilterCase> cases = filter_cases();
+    for (const std::string &want : wanted) {
+      for (const FilterCase &fc : cases) {
+        if (want == fc.name) {
+          gate_raster(b, "filter " + want + " 2048x1536", iterations, photo,
+                      [&](Raster &r) { apply_filter(r, fc.params, b.pool); });
+        }
+      }
+    }
+  }
+  {
+    const int w = 4000;
+    const int h = 3000;
+    std::vector<std::uint8_t> px = photo_like(w, h);
+    Raster photo(w, h);
+    write_pixels(photo, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, b.pool);
+    const std::vector<AdjustCase> cases = adjust_cases();
+    for (std::size_t i : {std::size_t{3}, std::size_t{4}, std::size_t{5}}) {
+      const AdjustCase &ac = cases[i];
+      gate_raster(b, std::string("adjust ") + ac.name + " 4000x3000", iterations, photo,
+                  [&](Raster &r) { apply_adjustment(r, ac.params, b.pool); });
+    }
+  }
+  {
+    const int s = 2048;
+    ShapeSpec shape;
+    shape.kind = ShapeLayerKind::RoundedRect;
+    shape.x = s * 0.1;
+    shape.y = s * 0.1;
+    shape.w = s * 0.8;
+    shape.h = s * 0.8;
+    shape.radius = s * 0.05;
+    shape.fill = {40, 90, 200};
+    const Raster pixels = render_shape(shape, s, s, b.pool);
+    const LayerStyle style = all_effects_style();
+    LayerEffects::Source source;
+    source.style_version = 1;
+    std::shared_ptr<const LayerEffects> fx;
+    time_op("layer style all effects 2048", iterations,
+            [&] { fx = render_effects(pixels, nullptr, style, source, b.pool); });
+    record_digest("layer style all effects 2048", effects_digest(*fx, b.pool));
+  }
+  gate_document(b, iterations);
+  gate_psd(b, iterations);
+  gate_journal(b, iterations, 1000);
+  return 0;
+}
+
 int run(int argc, char **argv) {
   std::string loop;
   int iterations = 9;
@@ -2011,6 +2376,7 @@ int run(int argc, char **argv) {
   bool seam_only = false;
   bool remove_only = false;
   bool jobs_only = false;
+  bool gate = false;
   std::vector<std::string> worker_args;
   std::string commit_sync;
   std::uint64_t history_budget = 0;
@@ -2056,6 +2422,10 @@ int run(int argc, char **argv) {
       remove_only = true;
     } else if (a == "--jobs") {
       jobs_only = true;
+    } else if (a == "--gate") {
+      gate = true;
+    } else if (a == "--json" && i + 1 < argc) {
+      run_info().json_path = argv[++i];
     } else if (a == "--read-threads" && i + 1 < argc) {
       worker_args = {"--read-threads", argv[++i]};
     } else if (a == "--styles") {
@@ -2069,6 +2439,7 @@ int run(int argc, char **argv) {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
                    "[--selection] [--adjust] [--mask] [--filter] [--seam] [--remove] [--jobs [--read-threads N]] "
+                   "[--gate] [--json out.json] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
@@ -2088,6 +2459,11 @@ int run(int argc, char **argv) {
     return 0;
   }
   Bench b(threads);
+  run_info().threads = b.pool.threads();
+  if (gate) {
+    std::printf("editor-bench gate: %u threads\n", b.pool.threads());
+    return gate_bench(b, iterations);
+  }
   if (!commit_sync.empty()) {
     b.journal.set_commit_sync(commit_sync == "device" ? Durability::Device : Durability::Os);
   }
@@ -2352,10 +2728,21 @@ int run(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
+  const Json load_start = loadavg_json();
+  run_info().next_load = load1();
+  int code = 0;
   try {
-    return run(argc, argv);
+    code = run(argc, argv);
   } catch (const std::exception &e) {
     std::fprintf(stderr, "editor-bench: %s\n", e.what());
     return 1;
   }
+  if (code == 0 && !run_info().json_path.empty()) {
+    const std::vector<std::string> args(argv + 1, argv + argc);
+    if (!write_json(args, load_start)) {
+      std::fprintf(stderr, "editor-bench: cannot write %s\n", run_info().json_path.c_str());
+      return 1;
+    }
+  }
+  return code;
 }
