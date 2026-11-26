@@ -217,6 +217,23 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 - **哪些可以被 golden 检查到。** 多数滤镜预览只在 0 级（100% 显示）精确：Mosaic 在格子 ≤ 16 px、Median / Dust & Scratches 在半径 ≤ 5 时于 0 级计算，因此这个范围内的预览受 golden 检查；更大时在更粗的级别上近似。Box / Motion Blur、Blur / Sharpen 工具的预览在缩小显示时是显示像素上的近似。选中像素的自由变换预览是双线性，提交是双三次，两者本来就不同。
 - **以 Worker 为准。** Healing、Spot Healing、Smudge 的预览只是示意（仿制 / 深色笔画 / GPU 涂抹），提交时总是由 Worker 的像素替换（`commitStroke` 不走本地 bake）。
 
+### 8.1 自动对拍（`e2e/parity.ts`，里程碑 355）
+
+`verifyComposite` 原来只在手按 Ctrl+Alt+G 时跑。`e2e/parity.ts` 把它变成一组固定的用例，在默认预算和 16 MiB 的极小预算下各跑一遍：
+
+```bash
+../build/acdev-next dev --verbose                        # 记下日志里 listening on …/<pid>.sock 的 pid
+ACDEV_CLI=../build/acdev-next bun e2e/parity.ts --session <pid> [--budgets default,16] [--only blend-modes,masks] [--out /tmp/parity]
+```
+
+- **用例**（`e2e/parity-cases.ts`）直接拉起 `native/build/editor-worker`（不经过页面），用 op 建 9 个文档，导出为 PSD：`blend-modes`（1024×1040，26 种非 normal 混合模式各一条带渐变 alpha 的横条，一半不透明度 0.7）、`special-eight-fill`（特殊八种，Fill 0.45）、`clipping`（椭圆底层上 4 个剪贴层，normal / multiply / screen / overlay）、`groups-nested-12`（12 层嵌套组，pass-through 与隔离组交替，部分组不透明度 0.9）、`masks`（羽化椭圆蒙版、渐变蒙版 + multiply、density / feather、停用的蒙版、组蒙版）、`adjustment-layers`（10 种调整图层，不同不透明度与混合模式，部分蒙版遮掉一列）、`layer-styles`（投影、描边、外发光、内阴影、内发光、斜面、光泽、颜色叠加、渐变叠加、组合 + Fill 0.4）、`deep-16bit`（16 位，柔光、Fill 0.5 的颜色减淡 + 蒙版、曲线调整图层，低字节与高字节不同）、`large-2048`（2048²，6 个带噪声的照片层）。不透明度和 Fill 取 k / 255，PSD 往返不改变它们。每个文档导出后在 Worker 里重新打开，检查该用例的特征（混合模式、Fill、剪贴、组深度、蒙版数、调整图层数、样式数、位深）还在，并报告原文档与重新打开后的合成之差（Worker 内的 PSD 往返）。
+- **驱动**：按预算把页面导航到 `?perf`（默认）或 `?perf&budget=16`，从控制台的 `[gpu] page budget N MiB` 确认预算生效；Recover Documents 对话框只按 Escape。第一轮依次 `acdev choose open` + ⌘O 打开 9 个 PSD（都保持打开，先开的被挤到后台），每个打开后按 Ctrl+Alt+G；第二轮逐个点标签切回去再按一次，这时 16 MiB 下后台文档的页已被淘汰、纹理已压缩，切回要重读。每次从控制台取 `[golden]` 行，并统计这段时间的 `gpu stream` 页数与 `gpu shrink` 淘汰页数，截图存到 `--out`。最后关掉全部文档，页面导航回默认预算。
+- **判定**：每次都要有 `[golden]`、比较的像素数等于文档像素数、`maxDiff` ≤ 1、期间没有控制台错误、页面没有重载（改了源文件时 `acdev dev` 会重载页面，查询参数丢失，算失败）。任何一次不满足就退出 1。
+
+结果（2026-11-26，`acdev-next-8651fb4-f7ac8ab`，Bun 1.4.5，Apple M4；36 次 = 9 用例 × 2 预算 × 打开 / 切回）：全部 `maxDiff 1`、`over1 0`。16 MiB 下切回时重读 36–448 页（例如 `blend-modes` 140 页，`large-2048` 448 页），切换时其他文档被淘汰 10–455 页；默认 4 GiB 下切回不重读。截图（16 MiB 切回后的图层样式、蒙版、12 层组等）没有黑块或缺页。
+
+PSD 往返的差异（Worker 内，与 GPU 无关）：`masks` 最大差 64——`mask.properties` 的 density / feather 不写进 PSD（重新打开后为 1 / 0），所以对拍用例里这一项实际上没有被页面检查到；`deep-16bit` 最大差 3——曲线调整图层的任意 LUT 以控制点写出，读回时略有不同。其余用例往返为 0。
+
 ## 9. 设备丢失
 
 `GpuEngine` 的 `device.lost` 兑现时（驱动重置、切换显卡、`device.destroy()`），`ui/app/gpuDevice.ts` 的 `installGpu` 注册的回调重建显示：

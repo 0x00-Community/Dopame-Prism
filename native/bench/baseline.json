@@ -1,0 +1,221 @@
+{
+  "schema": 1,
+  "recorded": "2026-11-26T14:51:28.289Z",
+  "commit": "3ab4cd3335f6",
+  "machine": {
+    "cpu": "Apple M4",
+    "cores": 10,
+    "perfCores": 4,
+    "memoryBytes": 17179869184,
+    "os": "macOS 26.5.2",
+    "buildType": "Release"
+  },
+  "iterations": 11,
+  "threads": 10,
+  "loadavg": {
+    "start": [
+      5.4345703125,
+      4.1416015625,
+      3.00439453125
+    ],
+    "end": [
+      7.11279296875,
+      4.6142578125,
+      3.1943359375
+    ]
+  },
+  "cases": {
+    "stroke 2000 dabs empty layer 4096": {
+      "median_ms": 8.133958,
+      "min_ms": 8.006667,
+      "max_ms": 9.086917,
+      "n": 11,
+      "digest": "18207218dbcf29a6",
+      "tolerance": 0.3
+    },
+    "stroke 2000 dabs + dual brush empty layer 4096": {
+      "median_ms": 8.270958,
+      "min_ms": 8.116667,
+      "max_ms": 8.803333,
+      "n": 11,
+      "digest": "8c2f3bdeeb3d0194",
+      "tolerance": 0.3
+    },
+    "stroke 2000 dabs opaque layer 4096": {
+      "median_ms": 7.831333,
+      "min_ms": 6.536541,
+      "max_ms": 8.848917,
+      "n": 11,
+      "digest": "c92c21c8cdba9420",
+      "tolerance": 0.3
+    },
+    "smudge 146 dabs photo layer 4096": {
+      "median_ms": 16.752,
+      "min_ms": 14.126834,
+      "max_ms": 16.927125,
+      "n": 11,
+      "digest": "defb03e021c08b07",
+      "tolerance": 0.3
+    },
+    "transform rotate 15 bicubic 4096": {
+      "median_ms": 39.630875,
+      "min_ms": 38.697334,
+      "max_ms": 44.731458,
+      "n": 11,
+      "digest": "4590712f211a3e56",
+      "tolerance": 0.3
+    },
+    "transform scale 50% bicubic 4096": {
+      "median_ms": 13.269125,
+      "min_ms": 11.669167,
+      "max_ms": 13.925667,
+      "n": 11,
+      "digest": "efe2fef91b53f598",
+      "tolerance": 0.3
+    },
+    "filter gaussian_blur r8 2048x1536": {
+      "median_ms": 15.409875,
+      "min_ms": 15.07275,
+      "max_ms": 17.462792,
+      "n": 11,
+      "digest": "6717c2e9bb54498c",
+      "tolerance": 0.3
+    },
+    "filter unsharp_mask r3 2048x1536": {
+      "median_ms": 15.583541,
+      "min_ms": 14.970542,
+      "max_ms": 16.516791,
+      "n": 11,
+      "digest": "f79ef161c7ee4321",
+      "tolerance": 0.3
+    },
+    "filter median r3 2048x1536": {
+      "median_ms": 25.508708,
+      "min_ms": 24.029459,
+      "max_ms": 26.686625,
+      "n": 11,
+      "digest": "b0d3ac780768182b",
+      "tolerance": 0.3
+    },
+    "filter surface_blur r10 t25 2048x1536": {
+      "median_ms": 153.80925,
+      "min_ms": 149.814916,
+      "max_ms": 154.631666,
+      "n": 11,
+      "digest": "2fd237dda9dda5ff",
+      "tolerance": 0.3
+    },
+    "filter motion_blur 30deg d20 2048x1536": {
+      "median_ms": 20.723125,
+      "min_ms": 20.078917,
+      "max_ms": 22.5025,
+      "n": 11,
+      "digest": "b543f808f59f6b94",
+      "tolerance": 0.3
+    },
+    "filter lens_blur r15 hex 2048x1536": {
+      "median_ms": 38.144375,
+      "min_ms": 36.686541,
+      "max_ms": 46.198708,
+      "n": 11,
+      "digest": "808ff51aca1731fc",
+      "tolerance": 0.3
+    },
+    "adjust levels 30/220 gamma 1.7 out 10/240 4000x3000": {
+      "median_ms": 3.009458,
+      "min_ms": 2.641834,
+      "max_ms": 3.789458,
+      "n": 11,
+      "digest": "30215fe304dfcc1e",
+      "tolerance": 0.5
+    },
+    "adjust hue_saturation 73/40/-20 4000x3000": {
+      "median_ms": 21.109958,
+      "min_ms": 20.267959,
+      "max_ms": 22.689541,
+      "n": 11,
+      "digest": "c44871e2ee8cf3b8",
+      "tolerance": 0.3
+    },
+    "adjust curves (v*v/255) 4000x3000": {
+      "median_ms": 2.620875,
+      "min_ms": 2.318,
+      "max_ms": 3.165709,
+      "n": 11,
+      "digest": "a7232807db659def",
+      "tolerance": 0.5
+    },
+    "layer style all effects 2048": {
+      "median_ms": 52.430542,
+      "min_ms": 50.0605,
+      "max_ms": 58.378459,
+      "n": 11,
+      "digest": "cc454abe610528ca",
+      "tolerance": 0.3
+    },
+    "doc edit.commit stroke.apply 2000 dabs 4096": {
+      "median_ms": 13.178958,
+      "min_ms": 10.469791,
+      "max_ms": 14.119833,
+      "n": 11,
+      "digest": "7eae60638afc7c37",
+      "tolerance": 0.3
+    },
+    "doc edit.undo stroke 4096": {
+      "median_ms": 0.199708,
+      "min_ms": 0.145541,
+      "max_ms": 0.329167,
+      "n": 11,
+      "digest": "f032c2086e89435e",
+      "tolerance": 1
+    },
+    "doc composite.read 5 layers 4096": {
+      "median_ms": 32.57525,
+      "min_ms": 31.816875,
+      "max_ms": 32.999875,
+      "n": 11,
+      "digest": "f032c2086e89435e",
+      "tolerance": 0.3
+    },
+    "doc document.export_png 5 layers 4096": {
+      "median_ms": 233.180042,
+      "min_ms": 231.396916,
+      "max_ms": 233.9355,
+      "n": 3,
+      "digest": "41e5a25694c05850",
+      "tolerance": 0.3
+    },
+    "psd document.export 5 layers 2048": {
+      "median_ms": 269.635458,
+      "min_ms": 268.916834,
+      "max_ms": 279.641958,
+      "n": 3,
+      "digest": "a753630461e2ea74",
+      "tolerance": 0.3
+    },
+    "psd document.open 5 layers 2048": {
+      "median_ms": 35.715083,
+      "min_ms": 34.823,
+      "max_ms": 43.031958,
+      "n": 11,
+      "digest": "65b5b38ddcc59ff1",
+      "tolerance": 0.3
+    },
+    "journal edit.commit 60-dab stroke, 1000 edits 4096": {
+      "median_ms": 1.605125,
+      "min_ms": 1.024167,
+      "max_ms": 922.609292,
+      "n": 1000,
+      "digest": "cc362b0709bbe476",
+      "tolerance": 0.5
+    },
+    "journal history.list after 1000 edits": {
+      "median_ms": 0.102292,
+      "min_ms": 0.101666,
+      "max_ms": 0.158541,
+      "n": 11,
+      "digest": "cdda08765f503a55",
+      "tolerance": 1
+    }
+  }
+}

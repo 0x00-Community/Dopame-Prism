@@ -1519,6 +1519,52 @@ native/build/editor-bench --mask --iterations 7 --threads 1
 - 恢复不受影响：两种预算下 `document.recover` 都是 12 ms、64 条记录、128 块瓦片（历史本来就不恢复）。
 - 在运行的编辑器里（运行时 `build/bin/acdev-next-8651fb4-f7ac8ab`，Backend Bun 1.4.5，同一台 M4）：首选项 History Memory 设为 32 MiB，4096² 白底文档用 300 px 画笔经 `acdev input` 画 40 笔，Worker（pid 95124）`footprint` 31 MB → 112 MB（`vmmap` Physical footprint 112.0M，峰值 112.8M）；History 面板菜单显示 `History: 32 MiB of 32 MiB`，只剩 6 步，第 0 步的源被保留成 `History Brush Source` 快照（画笔图标跟着移过去），用历史记录画笔从它画回的是白色。Edit ▸ Purge ▸ Histories 的对话框显示 `History holds 32 MiB in 1 document`，状态栏 `Purged 6 history states (32 MiB) from 1 document.`，footprint 112 → 89 MB（被丢的块先进 16 MiB 的瓦片块缓存，§6.18）。打开一个 16384² × 8 图层的 PSD（674 字节，只有图层记录）：拒绝提示 `Could not open "huge-layers": it needs about 16.0 GiB of memory once decoded, but only 11.1 GiB of the editor's 11.2 GiB memory budget is free.`，footprint 仍是 89 MB，Worker 没有退出。
 
+### 7.11 性能门（`bun run perf`，里程碑 355）
+
+前面各节的数字是在负载 5–60 的机器上逐次测的，同一指标能差 ±50 %，彼此不能直接比较，算子输出变了也没人发现。性能门把一组代表性场景固定下来，与仓库里的基线比较：
+
+```bash
+tools/build-native.sh                 # 一次，建好 native/build
+bun run perf                          # 与 native/bench/baseline.json 比较
+bun run perf --update                 # 安静的机器上重录基线（默认 11 次）
+bun run perf --keep /tmp/run.json     # 另存这次的原始结果
+```
+
+- **场景**（`editor-bench --gate`，`bench/bench.cpp` 的 `gate_bench`，约 10 s）：4096² 空图层 / 不透明图层上 2000 印点的笔刷、加双重画笔、照片层上 146 印点的涂抹；4096² 旋转 15° 与缩放 50 %（双三次）；2048×1536 照片的高斯 r8、USM r3、中值 r3、表面模糊 r10、动感模糊、镜头模糊 r15；4000×3000 的色阶、色相 / 饱和度、曲线；2048² 圆角矩形上全部图层效果；§7 的 4096² 5 层文档上 `edit.commit` 笔画、`edit.undo`、`composite.read`、`document.export_png`；2048² 5 层文档的 PSD 导出与打开；4096² 文档 1000 次 60 印点的 `edit.commit`（含 journal）与之后的 `history.list`。
+- **摘要。** 每个场景记一个输出摘要（SHA-256 前 16 位：结果像素、`layer.read` / `composite.read` 的字节、PNG / PSD 文件、历史条数）。摘要与线程数无关（10 线程与 `--threads 1` 相同），但依赖次数（提交场景的笔画颜色随次数变），所以比较时总是用基线记下的 `iterations`。
+- **`--json PATH`**（任何模式都可用）：每个计时场景的 `median_ms`、`min_ms`、`max_ms`、`n`、`digest`、开始时的 1 分钟负载 `load1_start`（取上一场景结束时），以及整个运行开始 / 结束时的 `loadavg_start` / `loadavg_end`、核数 `cores`、线程数。`--filter`、`--styles`、`--seam` 原有的 digest 行也写进对应场景。
+- **判定**（`tools/perf-gate.ts`）：摘要不同 → 失败（输出变了）；基线里的场景这次没有、或这次多出基线没有的场景 → 失败；中位数**和**最小值都超过基线 ×（1 + 容差）才算变慢（负载尖峰抬高中位数，很少抬高最小值），并且整套再跑一遍仍然变慢才失败；双双低于基线 /（1 + 容差）报“变快”，不失败，提示重录。容差按场景存在基线里（新场景默认：中位数 < 1 ms 为 100 %，< 5 ms 为 50 %，其余 30 %），可以手改，`--update` 会保留已有的容差。基线来自别的 CPU、核数或构建类型时不比较耗时，直接失败（摘要仍然检查）。
+- **基线策略。** `--update` 在运行前、运行开始、运行结束三处检查 1 分钟负载，任何一处超过每核 1（10 核即 10）就拒绝写入并说明原因（退出码 3）：在忙的机器上录的基线偏慢，会放过之后的回归。基线记录机器（CPU、核数、性能核数、内存、系统、构建类型）、提交（工作区有改动时带 `-dirty`）、负载、次数与线程数。改了算子使输出变化、或有意提速后，在安静的机器上重录并和改动一起提交。性能门不在 `bun run check` 里：它的结果依赖机器负载。
+
+当前基线（`native/bench/baseline.json`）：2026-11-26 22:51（3ab4cd3335f6），Apple M4（4P + 6E，10 线程），macOS 26.5.2，Release，`--gate --iterations 11`（1000 次提交的场景 n = 1000，导出场景 n = 3）；开始 / 结束时 1 分钟负载 5.43 / 7.11（每核 0.54 / 0.71），录制前停掉了本工作区的 `acdev-next dev`，同机仍有别的会话。随后在负载 7.1–7.5 下比较一次，24 个场景全部在容差内（中位数比 0.88–1.14）。
+
+| 场景 | 中位数 | 最小 | 容差 |
+|---|---|---|---|
+| stroke 2000 dabs empty layer 4096 | 8.13 ms | 8.01 ms | 30 % |
+| stroke 2000 dabs + dual brush empty layer 4096 | 8.27 ms | 8.12 ms | 30 % |
+| stroke 2000 dabs opaque layer 4096 | 7.83 ms | 6.54 ms | 30 % |
+| smudge 146 dabs photo layer 4096 | 16.8 ms | 14.1 ms | 30 % |
+| transform rotate 15 bicubic 4096 | 39.6 ms | 38.7 ms | 30 % |
+| transform scale 50% bicubic 4096 | 13.3 ms | 11.7 ms | 30 % |
+| filter gaussian_blur r8 2048x1536 | 15.4 ms | 15.1 ms | 30 % |
+| filter unsharp_mask r3 2048x1536 | 15.6 ms | 15.0 ms | 30 % |
+| filter median r3 2048x1536 | 25.5 ms | 24.0 ms | 30 % |
+| filter surface_blur r10 t25 2048x1536 | 153.8 ms | 149.8 ms | 30 % |
+| filter motion_blur 30deg d20 2048x1536 | 20.7 ms | 20.1 ms | 30 % |
+| filter lens_blur r15 hex 2048x1536 | 38.1 ms | 36.7 ms | 30 % |
+| adjust levels 30/220 gamma 1.7 out 10/240 4000x3000 | 3.01 ms | 2.64 ms | 50 % |
+| adjust hue_saturation 73/40/-20 4000x3000 | 21.1 ms | 20.3 ms | 30 % |
+| adjust curves (v*v/255) 4000x3000 | 2.62 ms | 2.32 ms | 50 % |
+| layer style all effects 2048 | 52.4 ms | 50.1 ms | 30 % |
+| doc edit.commit stroke.apply 2000 dabs 4096 | 13.2 ms | 10.5 ms | 30 % |
+| doc edit.undo stroke 4096 | 0.20 ms | 0.15 ms | 100 % |
+| doc composite.read 5 layers 4096 | 32.6 ms | 31.8 ms | 30 % |
+| doc document.export_png 5 layers 4096 | 233.2 ms | 231.4 ms | 30 % |
+| psd document.export 5 layers 2048 | 269.6 ms | 268.9 ms | 30 % |
+| psd document.open 5 layers 2048 | 35.7 ms | 34.8 ms | 30 % |
+| journal edit.commit 60-dab stroke, 1000 edits 4096 | 1.61 ms | 1.02 ms | 50 % |
+| journal history.list after 1000 edits | 0.10 ms | 0.10 ms | 100 % |
+
 ## 8. Profile
 
 命令（profile 期间 bench 进程在循环里跑，`sample` 每 1 ms 采一次全部 11 个线程，5 秒）：
