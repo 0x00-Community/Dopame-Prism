@@ -16,6 +16,8 @@ struct ContentAwareParams {
   std::uint32_t seed = 1;
   int context = 0;
   const Mask *sample = nullptr;
+  bool texture = true;
+  bool adapt = true;
 };
 
 struct ContentAwareStats {
@@ -25,6 +27,7 @@ struct ContentAwareStats {
   double ms = 0;
   double search_ms = 0;
   double vote_ms = 0;
+  double adapt_ms = 0;
 };
 
 IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwareParams &params, ThreadPool &pool,

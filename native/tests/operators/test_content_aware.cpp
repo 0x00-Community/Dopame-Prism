@@ -240,3 +240,179 @@ TEST(match_color_moves_target_statistics_to_source) {
   match_color(faded, source, none, pool);
   CHECK_EQ(+faded.pixel(10, 10)[2], 170 + (10 - 32) / 2);
 }
+
+namespace {
+
+Raster from_pixels(const std::vector<std::uint8_t> &px, int w, int h, ThreadPool &pool) {
+  Raster r(w, h);
+  write_pixels(r, 0, 0, px.data(), w, h, static_cast<std::size_t>(w) * 4, pool);
+  return r;
+}
+
+MaskPtr disc_mask(int w, int h, int cx, int cy, int radius, ThreadPool &pool) {
+  const int side = 2 * radius + 1;
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(side) * side, 0);
+  for (int y = 0; y < side; ++y) {
+    for (int x = 0; x < side; ++x) {
+      bytes[static_cast<std::size_t>(y) * side + x] = std::hypot(x - radius, y - radius) <= radius ? 255 : 0;
+    }
+  }
+  return mask_from_bytes(w, h, 0, IRect{cx - radius, cy - radius, side, side}, bytes.data(),
+                         static_cast<std::size_t>(side), pool);
+}
+
+double spread_in_disc(const Raster &r, int cx, int cy, int radius) {
+  double sum = 0;
+  double sq = 0;
+  int n = 0;
+  for (int y = cy - radius; y <= cy + radius; ++y) {
+    for (int x = cx - radius; x <= cx + radius; ++x) {
+      if (std::hypot(x - cx, y - cy) > radius) {
+        continue;
+      }
+      const double v = r.pixel(x, y)[1];
+      sum += v;
+      sq += v * v;
+      ++n;
+    }
+  }
+  const double mean = sum / n;
+  return std::sqrt(std::max(0.0, sq / n - mean * mean));
+}
+
+}
+
+TEST(content_aware_keeps_noise_texture_instead_of_flat_patches) {
+  ThreadPool pool{4};
+  const int w = 360;
+  const int h = 240;
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  std::uint32_t state = 12345;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      state = state * 1664525u + 1013904223u;
+      const int noise = static_cast<int>((state >> 24) % 101) - 50;
+      const int v = x < 180 ? 128 + noise : 128;
+      p[0] = p[1] = p[2] = static_cast<std::uint8_t>(v);
+      p[3] = 255;
+    }
+  }
+  double spread[2] = {0, 0};
+  for (bool texture : {false, true}) {
+    Raster r = from_pixels(px, w, h, pool);
+    MaskPtr hole = disc_mask(w, h, 140, 120, 30, pool);
+    ContentAwareParams params;
+    params.seed = 3;
+    params.texture = texture;
+    std::string error;
+    content_aware_fill(r, *hole, params, pool, nullptr, error);
+    CHECK(error.empty());
+    spread[texture ? 1 : 0] = spread_in_disc(r, 140, 120, 24);
+  }
+  CHECK(spread[1] > 22.0);
+  CHECK(spread[0] < spread[1] / 2);
+}
+
+TEST(content_aware_adapts_colour_across_a_lighting_gradient) {
+  ThreadPool pool{4};
+  const int w = 480;
+  const int h = 320;
+  std::vector<std::uint8_t> truth(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = truth.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const double stripe = 30.0 * std::sin((x + 0.6 * y) * 0.3);
+      p[0] = static_cast<std::uint8_t>(std::clamp(40.0 + x * 0.35 + stripe, 0.0, 255.0));
+      p[1] = static_cast<std::uint8_t>(std::clamp(60.0 + y * 0.4 + stripe, 0.0, 255.0));
+      p[2] = 120;
+      p[3] = 255;
+    }
+  }
+  double worst_of[2] = {0, 0};
+  double band_of[2] = {0, 0};
+  for (bool adapt : {false, true}) {
+    Raster r = from_pixels(truth, w, h, pool);
+    MaskPtr hole = disc_mask(w, h, 240, 160, 70, pool);
+    ContentAwareParams params;
+    params.seed = 5;
+    params.adapt = adapt;
+    std::string error;
+    content_aware_fill(r, *hole, params, pool, nullptr, error);
+    CHECK(error.empty());
+    double worst = 0;
+    double band = 0;
+    int band_n = 0;
+    for (int y = 100; y <= 220; y += 6) {
+      for (int x = 180; x <= 300; x += 6) {
+        const double d = std::hypot(x - 240, y - 160);
+        if (d > 58) {
+          continue;
+        }
+        double a[2] = {0, 0};
+        double t[2] = {0, 0};
+        for (int yy = y - 10; yy <= y + 10; ++yy) {
+          for (int xx = x - 10; xx <= x + 10; ++xx) {
+            for (int k = 0; k < 2; ++k) {
+              a[k] += r.pixel(xx, yy)[k];
+              t[k] += truth[(static_cast<std::size_t>(yy) * w + xx) * 4 + k];
+            }
+          }
+        }
+        for (int k = 0; k < 2; ++k) {
+          worst = std::max(worst, std::abs(a[k] - t[k]) / 441.0);
+        }
+      }
+    }
+    for (int y = 85; y <= 235; ++y) {
+      for (int x = 165; x <= 315; ++x) {
+        const double d = std::hypot(x - 240, y - 160);
+        if (d < 66 || d > 70) {
+          continue;
+        }
+        for (int k = 0; k < 2; ++k) {
+          band += std::abs(r.pixel(x, y)[k] - truth[(static_cast<std::size_t>(y) * w + x) * 4 + k]);
+          ++band_n;
+        }
+      }
+    }
+    worst_of[adapt ? 1 : 0] = worst;
+    band_of[adapt ? 1 : 0] = band / band_n;
+  }
+  CHECK(worst_of[1] < 12.0);
+  CHECK(worst_of[0] > 1.5 * worst_of[1]);
+  CHECK(band_of[1] < 7.0);
+}
+
+TEST(content_aware_is_deterministic_across_runs_and_thread_counts) {
+  ThreadPool one{1};
+  ThreadPool four{4};
+  const int w = 200;
+  const int h = 160;
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      p[0] = static_cast<std::uint8_t>(100 + 60 * std::sin(x * 0.4) + y / 4);
+      p[1] = static_cast<std::uint8_t>(90 + 50 * std::cos((x + y) * 0.21));
+      p[2] = static_cast<std::uint8_t>(x / 2 + 20);
+      p[3] = 255;
+    }
+  }
+  std::vector<std::vector<std::uint8_t>> outs;
+  for (ThreadPool *pool : {&four, &four, &one}) {
+    Raster r = from_pixels(px, w, h, *pool);
+    MaskPtr hole = disc_mask(w, h, 100, 80, 26, *pool);
+    ContentAwareParams params;
+    params.seed = 11;
+    std::string error;
+    content_aware_fill(r, *hole, params, *pool, nullptr, error);
+    CHECK(error.empty());
+    std::vector<std::uint8_t> got(px.size());
+    read_pixels(r, IRect{0, 0, w, h}, got.data(), static_cast<std::size_t>(w) * 4, *pool);
+    outs.push_back(std::move(got));
+  }
+  CHECK(outs[0] == outs[1]);
+  CHECK(outs[0] == outs[2]);
+  CHECK(outs[0] != px);
+}

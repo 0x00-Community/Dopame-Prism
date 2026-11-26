@@ -24,6 +24,7 @@ struct Level {
   int h = 0;
   std::vector<float> img;
   std::vector<float> feat;
+  float texture = 0;
   std::vector<std::uint8_t> hole;
   std::vector<std::uint8_t> allow;
   std::vector<std::uint8_t> center_ok;
@@ -46,24 +47,30 @@ std::uint32_t hash(std::uint32_t a, std::uint32_t b, std::uint32_t c) {
   return h;
 }
 
-constexpr int kFeatures = 6;
+constexpr int kChannels = 6;
+constexpr int kFeatures = 8;
 constexpr float kGradientWeight = 1.5f;
+constexpr int kTextureRadius = 2;
+constexpr float kTextureWeight = 2.0f;
 
 float luma(const Level &l, int x, int y) {
   x = std::clamp(x, 0, l.w - 1);
   y = std::clamp(y, 0, l.h - 1);
-  const float *p = &l.img[l.at(x, y) * 4];
+  const float *p = &l.img[l.at(x, y) * kChannels];
   return luma601(p[0], p[1], p[2]);
 }
 
 void feature_at(Level &l, int x, int y) {
   const std::size_t i = l.at(x, y);
   float *f = &l.feat[i * kFeatures];
+  const float *c = &l.img[i * kChannels];
   for (int k = 0; k < 4; ++k) {
-    f[k] = l.img[i * 4 + k];
+    f[k] = c[k];
   }
   f[4] = kGradientWeight * 0.5f * (luma(l, x + 1, y) - luma(l, x - 1, y));
   f[5] = kGradientWeight * 0.5f * (luma(l, x, y + 1) - luma(l, x, y - 1));
+  f[6] = l.texture * c[4];
+  f[7] = l.texture * c[5];
 }
 
 void features(Level &l, bool all) {
@@ -81,11 +88,72 @@ void features(Level &l, bool all) {
   }
 }
 
+void texture_channels(Level &l, ThreadPool &pool) {
+  const int w = l.w;
+  const int h = l.h;
+  const std::size_t n = static_cast<std::size_t>(w) * h;
+  std::vector<float> lum(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    const float *c = &l.img[i * kChannels];
+    lum[i] = luma601(c[0], c[1], c[2]);
+  }
+  std::vector<float> edge(n * 3, 0.0f);
+  pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
+    const int y = static_cast<int>(yy);
+    for (int x = 0; x < w; ++x) {
+      const int xl = std::max(0, x - 1);
+      const int xr = std::min(w - 1, x + 1);
+      const int yu = std::max(0, y - 1);
+      const int yd = std::min(h - 1, y + 1);
+      if (l.hole[l.at(x, y)] || l.hole[l.at(xl, y)] || l.hole[l.at(xr, y)] || l.hole[l.at(x, yu)] ||
+          l.hole[l.at(x, yd)]) {
+        continue;
+      }
+      float *e = &edge[l.at(x, y) * 3];
+      e[0] = 0.5f * std::fabs(lum[l.at(xr, y)] - lum[l.at(xl, y)]);
+      e[1] = 0.5f * std::fabs(lum[l.at(x, yd)] - lum[l.at(x, yu)]);
+      e[2] = 1.0f;
+    }
+  });
+  std::vector<float> rows(n * 3, 0.0f);
+  pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
+    const int y = static_cast<int>(yy);
+    for (int x = 0; x < w; ++x) {
+      float s[3] = {0, 0, 0};
+      for (int xx = std::max(0, x - kTextureRadius); xx <= std::min(w - 1, x + kTextureRadius); ++xx) {
+        const float *e = &edge[l.at(xx, y) * 3];
+        s[0] += e[0];
+        s[1] += e[1];
+        s[2] += e[2];
+      }
+      float *o = &rows[l.at(x, y) * 3];
+      o[0] = s[0];
+      o[1] = s[1];
+      o[2] = s[2];
+    }
+  });
+  pool.parallel_for(static_cast<std::size_t>(h), [&](std::size_t yy) {
+    const int y = static_cast<int>(yy);
+    for (int x = 0; x < w; ++x) {
+      float s[3] = {0, 0, 0};
+      for (int ty = std::max(0, y - kTextureRadius); ty <= std::min(h - 1, y + kTextureRadius); ++ty) {
+        const float *e = &rows[l.at(x, ty) * 3];
+        s[0] += e[0];
+        s[1] += e[1];
+        s[2] += e[2];
+      }
+      float *c = &l.img[l.at(x, y) * kChannels];
+      c[4] = s[2] > 0.0f ? s[0] / s[2] : 0.0f;
+      c[5] = s[2] > 0.0f ? s[1] / s[2] : 0.0f;
+    }
+  });
+}
+
 Level downsample(const Level &f) {
   Level c;
   c.w = (f.w + 1) / 2;
   c.h = (f.h + 1) / 2;
-  c.img.assign(static_cast<std::size_t>(c.w) * c.h * 4, 0.0f);
+  c.img.assign(static_cast<std::size_t>(c.w) * c.h * kChannels, 0.0f);
   c.hole.assign(static_cast<std::size_t>(c.w) * c.h, 0);
   if (!f.allow.empty()) {
     c.allow.assign(static_cast<std::size_t>(c.w) * c.h, 0);
@@ -99,7 +167,7 @@ Level downsample(const Level &f) {
   }
   for (int y = 0; y < c.h; ++y) {
     for (int x = 0; x < c.w; ++x) {
-      float sum[4] = {0, 0, 0, 0};
+      float sum[kChannels] = {};
       int n = 0;
       int seen = 0;
       for (int dy = 0; dy < 2; ++dy) {
@@ -114,8 +182,8 @@ Level downsample(const Level &f) {
           if (f.hole[i]) {
             continue;
           }
-          for (int k = 0; k < 4; ++k) {
-            sum[k] += f.img[i * 4 + k];
+          for (int k = 0; k < kChannels; ++k) {
+            sum[k] += f.img[i * kChannels + k];
           }
           ++n;
         }
@@ -125,8 +193,8 @@ Level downsample(const Level &f) {
         c.hole[o] = 1;
         continue;
       }
-      for (int k = 0; k < 4; ++k) {
-        c.img[o * 4 + k] = sum[k] / static_cast<float>(std::max(n, 1));
+      for (int k = 0; k < kChannels; ++k) {
+        c.img[o * kChannels + k] = sum[k] / static_cast<float>(std::max(n, 1));
       }
     }
   }
@@ -211,7 +279,7 @@ void diffuse_fill(Level &l) {
         if (known[i]) {
           continue;
         }
-        float sum[4] = {0, 0, 0, 0};
+        float sum[kChannels] = {};
         int n = 0;
         for (int dy = -1; dy <= 1; ++dy) {
           for (int dx = -1; dx <= 1; ++dx) {
@@ -220,15 +288,15 @@ void diffuse_fill(Level &l) {
             if (xx < 0 || yy < 0 || xx >= l.w || yy >= l.h || !known[l.at(xx, yy)]) {
               continue;
             }
-            for (int k = 0; k < 4; ++k) {
-              sum[k] += l.img[l.at(xx, yy) * 4 + k];
+            for (int k = 0; k < kChannels; ++k) {
+              sum[k] += l.img[l.at(xx, yy) * kChannels + k];
             }
             ++n;
           }
         }
         if (n > 0) {
-          for (int k = 0; k < 4; ++k) {
-            l.img[i * 4 + k] = sum[k] / static_cast<float>(n);
+          for (int k = 0; k < kChannels; ++k) {
+            l.img[i * kChannels + k] = sum[k] / static_cast<float>(n);
           }
           next[i] = 1;
           changed = true;
@@ -250,8 +318,26 @@ public:
 
   void set_known(std::vector<std::uint8_t> *known) { known_ = known; }
 
+  void set_winners(std::vector<int> *winners) {
+    winners_ = winners;
+    if (winners_) {
+      winners_->assign(l_.holes.size(), -1);
+    }
+  }
+
+  template <typename F> void each_target(const F &fn) {
+    constexpr std::size_t kChunk = 256;
+    const std::size_t count = l_.targets.size();
+    pool_.parallel_for((count + kChunk - 1) / kChunk, [&](std::size_t chunk) {
+      const std::size_t end = std::min(count, (chunk + 1) * kChunk);
+      for (std::size_t k = chunk * kChunk; k < end; ++k) {
+        fn(k);
+      }
+    });
+  }
+
   void randomize(std::uint32_t round) {
-    pool_.parallel_for(l_.targets.size(), [&](std::size_t k) {
+    each_target([&](std::size_t k) {
       const int p = l_.targets[k];
       if (nnf_[static_cast<std::size_t>(p)] < 0 ||
           !l_.center_ok[static_cast<std::size_t>(nnf_[static_cast<std::size_t>(p)])]) {
@@ -300,12 +386,12 @@ public:
   void vote(bool winner = false) {
     const float s2 = sigma2();
     weight_.resize(nnf_.size());
-    pool_.parallel_for(l_.targets.size(), [&](std::size_t k) {
+    each_target([&](std::size_t k) {
       const std::size_t p = static_cast<std::size_t>(l_.targets[k]);
       weight_[p] = static_cast<float>(std::exp(-static_cast<double>(dist_[p]) / (2.0 * s2)));
     });
     const std::size_t holes = l_.holes.size();
-    std::vector<float> fresh(holes * 4);
+    std::vector<float> fresh(holes * kChannels);
     std::vector<std::uint8_t> got(holes, 0);
     constexpr std::size_t kChunk = 1024;
     pool_.parallel_for((holes + kChunk - 1) / kChunk, [&](std::size_t chunk) {
@@ -314,8 +400,8 @@ public:
         const int q = l_.holes[h];
         const int x = q % l_.w;
         const int y = q / l_.w;
-        double acc[4] = {0, 0, 0, 0};
-        double plain[4] = {0, 0, 0, 0};
+        double acc[kChannels] = {};
+        double plain[kChannels] = {};
         double wsum = 0;
         int count = 0;
         double best = -1;
@@ -328,7 +414,7 @@ public:
             }
             const std::size_t p = l_.at(px, py);
             const int s = nnf_[p];
-            if (s < 0) {
+            if (s < 0 || (known_ && dist_[p] == std::numeric_limits<float>::max())) {
               continue;
             }
             const double w = weight_[p];
@@ -336,29 +422,32 @@ public:
             if (winner) {
               if (w > best) {
                 best = w;
-                for (int k = 0; k < 4; ++k) {
-                  acc[k] = l_.img[si * 4 + k];
+                for (int k = 0; k < kChannels; ++k) {
+                  acc[k] = l_.img[si * kChannels + k];
                 }
                 wsum = 1;
+                if (winners_) {
+                  (*winners_)[h] = static_cast<int>(si);
+                }
               }
               continue;
             }
-            for (int k = 0; k < 4; ++k) {
-              acc[k] += w * l_.img[si * 4 + k];
-              plain[k] += l_.img[si * 4 + k];
+            for (int k = 0; k < kChannels; ++k) {
+              acc[k] += w * l_.img[si * kChannels + k];
+              plain[k] += l_.img[si * kChannels + k];
             }
             wsum += w;
             ++count;
           }
         }
         if (wsum > 0) {
-          for (int k = 0; k < 4; ++k) {
-            fresh[h * 4 + k] = static_cast<float>(acc[k] / wsum);
+          for (int k = 0; k < kChannels; ++k) {
+            fresh[h * kChannels + k] = static_cast<float>(acc[k] / wsum);
           }
           got[h] = 1;
         } else if (count > 0) {
-          for (int k = 0; k < 4; ++k) {
-            fresh[h * 4 + k] = static_cast<float>(plain[k] / count);
+          for (int k = 0; k < kChannels; ++k) {
+            fresh[h * kChannels + k] = static_cast<float>(plain[k] / count);
           }
           got[h] = 1;
         }
@@ -369,15 +458,15 @@ public:
         continue;
       }
       const std::size_t q = static_cast<std::size_t>(l_.holes[h]);
-      for (int k = 0; k < 4; ++k) {
-        l_.img[q * 4 + k] = fresh[h * 4 + k];
+      for (int k = 0; k < kChannels; ++k) {
+        l_.img[q * kChannels + k] = fresh[h * kChannels + k];
       }
       if (known_) {
         (*known_)[q] = 1;
       }
     }
     features(l_, false);
-    pool_.parallel_for(l_.targets.size(), [&](std::size_t k) {
+    each_target([&](std::size_t k) {
       const int p = l_.targets[k];
       dist_[static_cast<std::size_t>(p)] =
           distance(p, nnf_[static_cast<std::size_t>(p)], std::numeric_limits<float>::max());
@@ -394,7 +483,9 @@ private:
     const int py = p / l_.w;
     const int sx = s % l_.w;
     const int sy = s / l_.w;
-    float sum = 0;
+    const int dx0 = std::max(-r_, -px);
+    const int dx1 = std::min(r_, l_.w - 1 - px);
+    float lanes[kFeatures] = {};
     int n = 0;
     const float limit = bound * static_cast<float>((2 * r_ + 1) * (2 * r_ + 1));
     for (int dy = -r_; dy <= r_; ++dy) {
@@ -402,23 +493,32 @@ private:
       if (y < 0 || y >= l_.h) {
         continue;
       }
-      const float *a = &l_.feat[l_.at(0, y) * kFeatures];
-      const float *b = &l_.feat[l_.at(0, sy + dy) * kFeatures];
-      for (int dx = -r_; dx <= r_; ++dx) {
-        const int x = px + dx;
-        if (x < 0 || x >= l_.w) {
-          continue;
+      const float *a = &l_.feat[l_.at(px + dx0, y) * kFeatures];
+      const float *b = &l_.feat[l_.at(sx + dx0, sy + dy) * kFeatures];
+      if (known_) {
+        const std::uint8_t *known = &(*known_)[l_.at(px + dx0, y)];
+        for (int dx = 0; dx <= dx1 - dx0; ++dx) {
+          if (!known[dx]) {
+            continue;
+          }
+          for (int k = 0; k < kFeatures; ++k) {
+            const float e = a[dx * kFeatures + k] - b[dx * kFeatures + k];
+            lanes[k] += e * e;
+          }
+          ++n;
         }
-        if (known_ && !(*known_)[l_.at(x, y)]) {
-          continue;
+      } else {
+        for (int dx = 0; dx <= dx1 - dx0; ++dx) {
+          for (int k = 0; k < kFeatures; ++k) {
+            const float e = a[dx * kFeatures + k] - b[dx * kFeatures + k];
+            lanes[k] += e * e;
+          }
         }
-        const float *pa = a + x * kFeatures;
-        const float *pb = b + (sx + dx) * kFeatures;
-        for (int k = 0; k < kFeatures; ++k) {
-          const float e = pa[k] - pb[k];
-          sum += e * e;
-        }
-        ++n;
+        n += dx1 - dx0 + 1;
+      }
+      float sum = 0;
+      for (int k = 0; k < kFeatures; ++k) {
+        sum += lanes[k];
       }
       if (sum > limit) {
         return std::numeric_limits<float>::max();
@@ -426,6 +526,10 @@ private:
     }
     if (n == 0 || (known_ && n * 3 < (2 * r_ + 1) * (2 * r_ + 1))) {
       return std::numeric_limits<float>::max();
+    }
+    float sum = 0;
+    for (int k = 0; k < kFeatures; ++k) {
+      sum += lanes[k];
     }
     return sum / static_cast<float>(n);
   }
@@ -484,10 +588,211 @@ private:
   std::uint32_t seed_;
   ThreadPool &pool_;
   std::vector<std::uint8_t> *known_ = nullptr;
+  std::vector<int> *winners_ = nullptr;
   std::vector<float> weight_;
   std::vector<int> nnf_;
   std::vector<float> dist_;
 };
+
+struct Membrane {
+  int w = 0;
+  int h = 0;
+  std::vector<std::uint8_t> free;
+  std::vector<float> rhs;
+  std::vector<float> c;
+
+  std::size_t at(int x, int y) const { return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + x; }
+};
+
+void relax_membrane(Membrane &m, int iterations, ThreadPool &pool) {
+  const float omega = 1.8f;
+  for (int it = 0; it < iterations; ++it) {
+    for (int colour = 0; colour < 2; ++colour) {
+      pool.parallel_for(static_cast<std::size_t>(m.h), [&](std::size_t yy) {
+        const int y = static_cast<int>(yy);
+        for (int x = (y + colour) % 2; x < m.w; x += 2) {
+          const std::size_t i = m.at(x, y);
+          if (!m.free[i]) {
+            continue;
+          }
+          float sum[4] = {0, 0, 0, 0};
+          int deg = 0;
+          const auto add = [&](int nx, int ny) {
+            if (nx < 0 || ny < 0 || nx >= m.w || ny >= m.h) {
+              return;
+            }
+            const float *n = &m.c[m.at(nx, ny) * 4];
+            for (int k = 0; k < 4; ++k) {
+              sum[k] += n[k];
+            }
+            ++deg;
+          };
+          add(x - 1, y);
+          add(x + 1, y);
+          add(x, y - 1);
+          add(x, y + 1);
+          if (deg == 0) {
+            continue;
+          }
+          for (int k = 0; k < 4; ++k) {
+            const float target = (sum[k] + m.rhs[i * 4 + k]) / static_cast<float>(deg);
+            m.c[i * 4 + k] += omega * (target - m.c[i * 4 + k]);
+          }
+        }
+      });
+    }
+  }
+}
+
+void solve_membrane(Membrane &m, ThreadPool &pool) {
+  const auto count = std::count(m.free.begin(), m.free.end(), static_cast<std::uint8_t>(1));
+  if (count == 0) {
+    return;
+  }
+  if (std::min(m.w, m.h) >= 16 && count >= 64) {
+    Membrane c;
+    c.w = (m.w + 1) / 2;
+    c.h = (m.h + 1) / 2;
+    c.free.assign(static_cast<std::size_t>(c.w) * c.h, 0);
+    c.rhs.assign(c.free.size() * 4, 0.0f);
+    c.c.assign(c.free.size() * 4, 0.0f);
+    for (int y = 0; y < c.h; ++y) {
+      for (int x = 0; x < c.w; ++x) {
+        bool all = true;
+        float sum[4] = {0, 0, 0, 0};
+        for (int dy = 0; dy < 2; ++dy) {
+          for (int dx = 0; dx < 2; ++dx) {
+            const int fx = 2 * x + dx;
+            const int fy = 2 * y + dy;
+            if (fx >= m.w || fy >= m.h) {
+              continue;
+            }
+            const std::size_t i = m.at(fx, fy);
+            all = all && m.free[i];
+            for (int k = 0; k < 4; ++k) {
+              sum[k] += m.rhs[i * 4 + k];
+            }
+          }
+        }
+        const std::size_t o = c.at(x, y);
+        c.free[o] = all ? 1 : 0;
+        for (int k = 0; k < 4; ++k) {
+          c.rhs[o * 4 + k] = all ? sum[k] : 0.0f;
+        }
+      }
+    }
+    solve_membrane(c, pool);
+    for (int y = 0; y < m.h; ++y) {
+      for (int x = 0; x < m.w; ++x) {
+        const std::size_t i = m.at(x, y);
+        if (!m.free[i]) {
+          continue;
+        }
+        const std::size_t o = c.at(std::min(x / 2, c.w - 1), std::min(y / 2, c.h - 1));
+        for (int k = 0; k < 4; ++k) {
+          m.c[i * 4 + k] = c.c[o * 4 + k];
+        }
+      }
+    }
+    relax_membrane(m, 24, pool);
+    return;
+  }
+  relax_membrane(m, std::max(64, 4 * std::max(m.w, m.h)), pool);
+}
+
+void adapt_colours(Level &l, const std::vector<int> &winners, ThreadPool &pool) {
+  if (l.holes.empty() || winners.size() != l.holes.size()) {
+    return;
+  }
+  int x0 = l.w;
+  int y0 = l.h;
+  int x1 = -1;
+  int y1 = -1;
+  for (int q : l.holes) {
+    x0 = std::min(x0, q % l.w);
+    x1 = std::max(x1, q % l.w);
+    y0 = std::min(y0, q / l.w);
+    y1 = std::max(y1, q / l.w);
+  }
+  x0 = std::max(0, x0 - 1);
+  y0 = std::max(0, y0 - 1);
+  x1 = std::min(l.w - 1, x1 + 1);
+  y1 = std::min(l.h - 1, y1 + 1);
+  Membrane m;
+  m.w = x1 - x0 + 1;
+  m.h = y1 - y0 + 1;
+  m.free.assign(static_cast<std::size_t>(m.w) * m.h, 0);
+  m.rhs.assign(m.free.size() * 4, 0.0f);
+  m.c.assign(m.free.size() * 4, 0.0f);
+  std::vector<int> src(m.free.size(), -1);
+  for (std::size_t h = 0; h < l.holes.size(); ++h) {
+    const int q = l.holes[h];
+    const std::size_t i = m.at(q % l.w - x0, q / l.w - y0);
+    m.free[i] = 1;
+    src[i] = winners[h];
+  }
+  const auto guide = [&](int ax, int ay, int bx, int by, float *out) {
+    const std::size_t ia = m.at(ax, ay);
+    const std::size_t ib = m.at(bx, by);
+    const float *fa = &l.img[l.at(ax + x0, ay + y0) * kChannels];
+    const float *fb = &l.img[l.at(bx + x0, by + y0) * kChannels];
+    for (int k = 0; k < 4; ++k) {
+      out[k] = fb[k] - fa[k];
+    }
+    if (!m.free[ia] || !m.free[ib] || src[ia] < 0) {
+      return;
+    }
+    const int s = src[ia];
+    const int sx = s % l.w + (bx - ax);
+    const int sy = s / l.w + (by - ay);
+    if (sx < 0 || sy < 0 || sx >= l.w || sy >= l.h || l.hole[l.at(sx, sy)]) {
+      return;
+    }
+    const float *a = &l.img[static_cast<std::size_t>(s) * kChannels];
+    const float *b = &l.img[l.at(sx, sy) * kChannels];
+    for (int k = 0; k < 4; ++k) {
+      out[k] = b[k] - a[k];
+    }
+  };
+  for (int y = 0; y < m.h; ++y) {
+    for (int x = 0; x < m.w; ++x) {
+      const std::size_t i = m.at(x, y);
+      if (!m.free[i]) {
+        continue;
+      }
+      const float *fq = &l.img[l.at(x + x0, y + y0) * kChannels];
+      float d[4];
+      const auto edge = [&](int nx, int ny) {
+        if (nx < 0 || ny < 0 || nx >= m.w || ny >= m.h) {
+          return;
+        }
+        const float *fn = &l.img[l.at(nx + x0, ny + y0) * kChannels];
+        if (nx > x || ny > y) {
+          guide(x, y, nx, ny, d);
+          for (int k = 0; k < 4; ++k) {
+            m.rhs[i * 4 + k] += fn[k] - fq[k] - d[k];
+          }
+        } else {
+          guide(nx, ny, x, y, d);
+          for (int k = 0; k < 4; ++k) {
+            m.rhs[i * 4 + k] += fn[k] - fq[k] + d[k];
+          }
+        }
+      };
+      edge(x - 1, y);
+      edge(x + 1, y);
+      edge(x, y - 1);
+      edge(x, y + 1);
+    }
+  }
+  solve_membrane(m, pool);
+  for (int q : l.holes) {
+    const std::size_t i = m.at(q % l.w - x0, q / l.w - y0);
+    for (int k = 0; k < 4; ++k) {
+      l.img[static_cast<std::size_t>(q) * kChannels + k] += m.c[i * 4 + k];
+    }
+  }
+}
 
 }
 
@@ -514,15 +819,18 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
   Level &base = levels[0];
   base.w = area.w;
   base.h = area.h;
-  base.img.resize(n * 4);
+  base.img.assign(n * kChannels, 0.0f);
   base.hole.resize(n);
   int hole_pixels = 0;
   for (std::size_t i = 0; i < n; ++i) {
     base.hole[i] = cover[i] > 0 ? 1 : 0;
     hole_pixels += base.hole[i];
     for (int k = 0; k < 4; ++k) {
-      base.img[i * 4 + k] = static_cast<float>(rgba[i * 4 + k]);
+      base.img[i * kChannels + k] = static_cast<float>(rgba[i * 4 + k]);
     }
+  }
+  if (params.texture) {
+    texture_channels(base, pool);
   }
   if (params.sample) {
     std::vector<std::uint8_t> allowed(n, 0);
@@ -546,6 +854,7 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
     levels.push_back(std::move(next));
   }
   for (Level &l : levels) {
+    l.texture = params.texture ? kTextureWeight : 0.0f;
     prepare(l, r);
     features(l, true);
   }
@@ -558,9 +867,11 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
   }
   double search_ms = 0;
   double vote_ms = 0;
+  double adapt_ms = 0;
   diffuse_fill(levels.back());
   features(levels.back(), true);
   std::vector<int> carried;
+  std::vector<int> winners;
   for (std::size_t li = levels.size(); li-- > 0;) {
     Level &l = levels[li];
     if (l.centers.empty()) {
@@ -572,9 +883,9 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
         const int cx = std::min((q % l.w) / 2, c.w - 1);
         const int cy = std::min((q / l.w) / 2, c.h - 1);
         const std::size_t ci = c.at(cx, cy);
-        for (int k = 0; k < 4; ++k) {
-          l.img[static_cast<std::size_t>(q) * 4 + static_cast<std::size_t>(k)] =
-              c.img[ci * 4 + static_cast<std::size_t>(k)];
+        for (int k = 0; k < kChannels; ++k) {
+          l.img[static_cast<std::size_t>(q) * kChannels + static_cast<std::size_t>(k)] =
+              c.img[ci * kChannels + static_cast<std::size_t>(k)];
         }
       }
       features(l, false);
@@ -622,13 +933,22 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
       m.search(2 * it);
       m.search(2 * it + 1);
       const auto tv = std::chrono::steady_clock::now();
-      m.vote(finest && it + 1 == rounds);
+      const bool last = finest && it + 1 == rounds;
+      if (last && params.adapt) {
+        m.set_winners(&winners);
+      }
+      m.vote(last);
       search_ms += std::chrono::duration<double, std::milli>(tv - ts).count();
       vote_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tv).count();
     }
     carried = m.nnf();
   }
 
+  if (params.adapt) {
+    const auto ta = std::chrono::steady_clock::now();
+    adapt_colours(levels[0], winners, pool);
+    adapt_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ta).count();
+  }
   const Level &finest = levels[0];
   std::vector<std::uint8_t> out = rgba;
   IRect changed;
@@ -640,7 +960,7 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
       }
       const float k = cover[i] / 255.0f;
       for (int c = 0; c < 4; ++c) {
-        const float v = finest.img[i * 4 + c];
+        const float v = finest.img[i * kChannels + c];
         out[i * 4 + c] =
             static_cast<std::uint8_t>(std::clamp(std::lround(rgba[i * 4 + c] + (v - rgba[i * 4 + c]) * k), 0L, 255L));
       }
@@ -659,6 +979,7 @@ IRect content_aware_fill(Raster &raster, const Mask &selection, const ContentAwa
     stats->ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     stats->search_ms = search_ms;
     stats->vote_ms = vote_ms;
+    stats->adapt_ms = adapt_ms;
   }
   return changed;
 }

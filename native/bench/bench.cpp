@@ -5,6 +5,7 @@
 #include "editor/document/style_args.hpp"
 #include "editor/operators/adjust.hpp"
 #include "editor/operators/brush.hpp"
+#include "editor/operators/content_aware.hpp"
 #include "editor/operators/filter.hpp"
 #include "editor/operators/flood.hpp"
 #include "editor/operators/gradient.hpp"
@@ -1431,6 +1432,160 @@ std::vector<FilterCase> filter_cases() {
   return out;
 }
 
+std::vector<std::uint8_t> textured_like(int w, int h) {
+  std::vector<std::uint8_t> px = photo_like(w, h);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+      const double t = 28.0 * std::sin((x + 0.6 * y) * 0.26) + 12.0 * std::sin(y * 0.11 - x * 0.05);
+      for (int c = 0; c < 3; ++c) {
+        p[c] = static_cast<std::uint8_t>(std::clamp(static_cast<int>(p[c] * 0.7 + 30 + t), 0, 255));
+      }
+    }
+  }
+  return px;
+}
+
+struct RemoveCase {
+  int w = 3840;
+  int h = 2160;
+  int cx = 1900;
+  int cy = 1000;
+  int object = 140;
+  int hole = 152;
+};
+
+double hole_error(const Raster &r, const std::vector<std::uint8_t> &truth, const RemoveCase &c, double inner,
+                  double outer) {
+  double sum = 0;
+  long n = 0;
+  for (int y = c.cy - c.hole; y <= c.cy + c.hole; ++y) {
+    for (int x = c.cx - c.hole; x <= c.cx + c.hole; ++x) {
+      const double d = std::hypot(x - c.cx + 0.5, y - c.cy + 0.5);
+      if (d < inner || d >= outer) {
+        continue;
+      }
+      const std::uint8_t *a = r.pixel(x, y);
+      const std::uint8_t *t = truth.data() + (static_cast<std::size_t>(y) * c.w + x) * 4;
+      for (int k = 0; k < 3; ++k) {
+        sum += std::abs(a[k] - t[k]);
+      }
+      n += 3;
+    }
+  }
+  return n ? sum / static_cast<double>(n) : 0.0;
+}
+
+double lowpass_error(const Raster &r, const std::vector<std::uint8_t> &truth, const RemoveCase &c) {
+  double worst = 0;
+  for (int y = c.cy - c.hole; y <= c.cy + c.hole; y += 8) {
+    for (int x = c.cx - c.hole; x <= c.cx + c.hole; x += 8) {
+      if (std::hypot(x - c.cx, y - c.cy) > c.hole - 12) {
+        continue;
+      }
+      double a[3] = {0, 0, 0};
+      double t[3] = {0, 0, 0};
+      for (int yy = y - 12; yy <= y + 12; ++yy) {
+        for (int xx = x - 12; xx <= x + 12; ++xx) {
+          const std::uint8_t *p = r.pixel(xx, yy);
+          const std::uint8_t *q = truth.data() + (static_cast<std::size_t>(yy) * c.w + xx) * 4;
+          for (int k = 0; k < 3; ++k) {
+            a[k] += p[k];
+            t[k] += q[k];
+          }
+        }
+      }
+      for (int k = 0; k < 3; ++k) {
+        worst = std::max(worst, std::abs(a[k] - t[k]) / 625.0);
+      }
+    }
+  }
+  return worst;
+}
+
+int remove_bench(Bench &b, int iterations, const std::string &loop, double seconds, const std::string &dump) {
+  RemoveCase c;
+  const std::vector<std::uint8_t> truth = textured_like(c.w, c.h);
+  std::vector<std::uint8_t> px = truth;
+  for (int y = c.cy - c.object; y <= c.cy + c.object; ++y) {
+    for (int x = c.cx - c.object; x <= c.cx + c.object; ++x) {
+      if (std::hypot(x - c.cx + 0.5, y - c.cy + 0.5) < c.object) {
+        std::uint8_t *p = px.data() + (static_cast<std::size_t>(y) * c.w + x) * 4;
+        p[0] = 200;
+        p[1] = 30;
+        p[2] = 40;
+      }
+    }
+  }
+  Raster photo(c.w, c.h);
+  write_pixels(photo, 0, 0, px.data(), c.w, c.h, static_cast<std::size_t>(c.w) * 4, b.pool);
+  const int side = 2 * c.hole + 1;
+  std::vector<std::uint8_t> disc(static_cast<std::size_t>(side) * side, 0);
+  for (int y = 0; y < side; ++y) {
+    for (int x = 0; x < side; ++x) {
+      disc[static_cast<std::size_t>(y) * side + x] = std::hypot(x - c.hole + 0.5, y - c.hole + 0.5) < c.hole ? 255 : 0;
+    }
+  }
+  MaskPtr hole = mask_from_bytes(c.w, c.h, 0, IRect{c.cx - c.hole, c.cy - c.hole, side, side}, disc.data(),
+                                 static_cast<std::size_t>(side), b.pool);
+  ContentAwareParams params;
+  params.seed = 7;
+  std::string error;
+  if (!loop.empty()) {
+    auto end = Clock::now() + std::chrono::milliseconds(static_cast<long long>(seconds * 1000));
+    int n = 0;
+    while (Clock::now() < end) {
+      Raster r = photo;
+      content_aware_fill(r, *hole, params, b.pool, nullptr, error);
+      ++n;
+    }
+    std::printf("loop %s: %d iterations\n", loop.c_str(), n);
+    return 0;
+  }
+  ContentAwareParams plain = params;
+  plain.texture = false;
+  plain.adapt = false;
+  for (const ContentAwareParams *run : {&params, &plain}) {
+    const bool defaults = run == &params;
+    ContentAwareStats st;
+    Raster out;
+    std::vector<double> search;
+    std::vector<double> vote;
+    time_op(defaults ? "remove 3840x2160, 304 px disc, defaults" : "remove 3840x2160, 304 px disc, no texture/adapt",
+            iterations, [&] {
+      out = photo;
+      content_aware_fill(out, *hole, *run, b.pool, &st, error);
+      search.push_back(st.search_ms);
+      vote.push_back(st.vote_ms);
+    });
+    std::printf("  levels %d, hole %d px, area %dx%d, search median %.1f ms, vote median %.1f ms, adapt %.1f ms\n",
+                st.levels, st.hole_pixels, st.area.w, st.area.h, stats(search).median, stats(vote).median, st.adapt_ms);
+    std::printf("  error vs truth: band(0-6 px inside edge) %.2f, whole hole %.2f, centre r<60 %.2f\n",
+                hole_error(out, truth, c, c.hole - 6, c.hole), hole_error(out, truth, c, 0, c.hole),
+                hole_error(out, truth, c, 0, 60));
+    std::printf("  worst 25x25 mean colour error inside the hole %.2f\n", lowpass_error(out, truth, c));
+    std::vector<std::uint8_t> got(static_cast<std::size_t>(c.w) * c.h * 4);
+    read_pixels(out, IRect{0, 0, c.w, c.h}, got.data(), static_cast<std::size_t>(c.w) * 4, b.pool);
+    std::printf("digest remove %s\n", to_hex(sha256(got.data(), got.size())).substr(0, 16).c_str());
+    if (defaults && !dump.empty()) {
+      const IRect crop{c.cx - 3 * c.hole, c.cy - 2 * c.hole, 6 * c.hole, 4 * c.hole};
+      std::vector<std::uint8_t> both(static_cast<std::size_t>(crop.w) * crop.h * 8);
+      for (int y = 0; y < crop.h; ++y) {
+        const std::size_t row = static_cast<std::size_t>(crop.y + y) * c.w + crop.x;
+        std::memcpy(both.data() + static_cast<std::size_t>(y) * crop.w * 8, px.data() + row * 4,
+                    static_cast<std::size_t>(crop.w) * 4);
+        std::memcpy(both.data() + static_cast<std::size_t>(y) * crop.w * 8 + static_cast<std::size_t>(crop.w) * 4,
+                    got.data() + row * 4, static_cast<std::size_t>(crop.w) * 4);
+      }
+      std::vector<std::uint8_t> png =
+          to_vector(encode_png(both.data(), crop.w * 2, crop.h, static_cast<std::size_t>(crop.w) * 8, &b.pool));
+      std::ofstream(dump, std::ios::binary)
+          .write(reinterpret_cast<const char *>(png.data()), static_cast<std::streamsize>(png.size()));
+    }
+  }
+  return error.empty() ? 0 : 1;
+}
+
 int filter_bench(Bench &b, int iterations) {
   const int w = 2048;
   const int h = 1536;
@@ -1805,6 +1960,7 @@ int run(int argc, char **argv) {
   bool styles_only = false;
   bool filter_only = false;
   bool seam_only = false;
+  bool remove_only = false;
   bool jobs_only = false;
   std::vector<std::string> worker_args;
   std::string commit_sync;
@@ -1847,6 +2003,8 @@ int run(int argc, char **argv) {
       filter_only = true;
     } else if (a == "--seam") {
       seam_only = true;
+    } else if (a == "--remove") {
+      remove_only = true;
     } else if (a == "--jobs") {
       jobs_only = true;
     } else if (a == "--read-threads" && i + 1 < argc) {
@@ -1861,12 +2019,12 @@ int run(int argc, char **argv) {
     } else {
       std::fprintf(stderr,
                    "usage: editor-bench [--iterations N] [--threads N] [--size S] [--fill] [--resize] [--transform] "
-                   "[--selection] [--adjust] [--mask] [--filter] [--seam] [--jobs [--read-threads N]] "
+                   "[--selection] [--adjust] [--mask] [--filter] [--seam] [--remove] [--jobs [--read-threads N]] "
                    "[--loop "
                    "stroke|smudge|composite|read|export|commit|flood|flood-unshared|flood-noisy|gradient|gradient-"
                    "stops|resize-down|"
                    "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
-                   "adjust-levels|adjust-hsl "
+                   "adjust-levels|adjust-hsl|remove "
                    "--seconds S] [--dump export.png] [--commit-sync os|device] "
                    "[--history-budget MiB] [--history-limit N] [--hold S] "
                    "[--worker path]\n");
@@ -1899,6 +2057,10 @@ int run(int argc, char **argv) {
   if (styles_only || loop == "style-all") {
     std::printf("editor-bench styles: %d x %d, %u threads\n", size, size, b.pool.threads());
     return style_bench(b, size, iterations, loop, seconds);
+  }
+  if (remove_only || loop == "remove") {
+    std::printf("editor-bench remove: %u threads\n", b.pool.threads());
+    return remove_bench(b, iterations, loop, seconds, dump);
   }
   if (seam_only) {
     std::printf("editor-bench seam: 1920 x 1080 photo-like, %u threads\n", b.pool.threads());
