@@ -107,8 +107,8 @@
 | `ruler` | 标尺工具的测量线（文档像素） |
 | `transform` | 自由变换：`selection` = 只变换选中的像素（protocol §5.5）；`outline` = Select ▸ Transform Selection（只动选区，不动像素）；`quad` = 角或边被当作任意四边形拖过（Skew / Distort / Perspective），`mode` 来自 Edit ▸ Transform 或 ⌘ 拖动 |
 | `macros` / `macroSelection` / `macroRecording` / `macroPlaying` | 动作面板：组、当前选择、正在录制 / 播放的动作 |
-| `spotType` | 污点修复画笔的类型（`content_aware` / `texture` / `proximity`），提交时作为 `stroke.apply` 的 `type` |
-| `remove` / `removeDraft` | 移除工具的选项（对所有图层取样、每笔后移除）；还没提交的笔画（每笔 `{size, dabs}`，文档像素）、是否正在画、版本号。正在画的那笔的 `dabs` 由 `actions/remove.ts` 原地追加，版本号 +1 触发叠加层重画；提交成功后只删掉已提交的那几笔，提交期间新画的笔留下 |
+| `spot` | 污点修复画笔的类型（`content_aware` / `texture` / `proximity`）与对所有图层取样，提交时作为 `stroke.apply` 的 `type` / `sample_all` |
+| `remove` / `removeDraft` | 移除工具的选项（对所有图层取样、每笔后移除）；还没提交的笔画（每笔 `{size, dabs}`，文档像素）、是否正在画、版本号。正在画的那笔的 `dabs` 由 `actions/remove.ts` 原地追加，版本号 +1 触发叠加层重画；提交成功后只删掉已提交的那几笔，提交期间新画的笔留下。`brush.size`、`spot`、`remove` 存进工具记忆（`dopame.toolbar.memory` 的 `options`），重载后恢复；`spot`、`remove` 也是工具设置键（工具预设、Reset Tool） |
 
 ## 5. 类型说明（`model/types.ts`）
 
@@ -152,6 +152,7 @@ Edit ▸ Transform ▸ Skew / Distort / Perspective 把自由变换框当作任�
 
 - `model/gradient.ts`：渐变工具的类型与预设（protocol §5.2）。`gradientT(kind, qx, qy, dx, dy)` 是相对起点偏移 (qx, qy)、拖动向量 (dx, dy) 时的 t，公式与 Worker 的 `gradient.apply` 相同；`gradientSwatch` 生成 w×h 的 RGBA 色板，合在浅色棋盘格上，带 `kind` 时显示从中心拖出的样子（Linear、Reflected 从左边 / 中心）。
 - `model/patterns.ts`：图案预设库（不属于文档）；`patternThumb` 平铺生成预览。
+- `paint/removeHole.ts`：移除工具的洞，是 Worker `remove_hole`（native §6.71）的页面副本：每一步都用 `Math.fround` 按 float32 算（Worker 以 `-ffp-contract=off` 编译，没有融合乘加，所以逐步取整就能对上），闭合判定 `strokeCloses` 与外扩 `removeDilation` 同规则，从外接框边上的扫描线泛洪找围住的区域；`clipHole` 按 `(洞 × 选区 + 127) / 255` 乘选区。`native/tests/fixtures/remove-hole.json` 的九个用例记着 Worker 的框、面积和 FNV-1a，Worker 测试和页面测试都对它检查，所以两份实现只要有一边变了就会有一边失败。4K 文档上 300 px 的圈 2.6 ms、700 px 10 ms、绕整张图 1200 px 的圈 45 ms（bun）。叠加层（`ui/overlays/removeStrokes.tsx`）把洞画成一张图；正在画且上一次算得慢时，拖动中最多每 3 倍耗时重算一次，其间在图上补画外扩后的笔画。
 - `ui/hooks/pointer.ts`：指针下的文档点，给跟随指针的面板（Info）订阅。
 - `model/adjustments.ts`：调整在线上是扁平的 `{kind, ...params, lut?}`（protocol §5.7），页面上是 `{kind, params, lut}`；破坏性的 `adjust.apply` 和调整图层共用这些转换（`adjustArgs`、`adjustmentOf`）。LUT 相关见 [gpu.md](gpu.md) §5。
 - `model/styles.ts`：`DEFAULT_STYLE` 是 Photoshop 各效果的默认值（protocol §5.12），没有样式的图层从它开始、全部关闭。
