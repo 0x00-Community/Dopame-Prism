@@ -49,6 +49,22 @@ std::vector<std::uint8_t> asset_icc(const std::uint8_t *data, std::size_t size) 
   return psd_signature(data, size) ? psd_icc(data, size) : embedded_icc(data, size);
 }
 
+std::string human_bytes(std::uint64_t bytes) {
+  char text[32];
+  const double gib = static_cast<double>(bytes) / static_cast<double>(std::uint64_t{1} << 30);
+  if (gib >= 1.0) {
+    std::snprintf(text, sizeof(text), "%.1f GiB", gib);
+  } else {
+    std::snprintf(text, sizeof(text), "%.0f MiB", static_cast<double>(bytes) / static_cast<double>(1u << 20));
+  }
+  return text;
+}
+
+std::string open_label(const Json &payload) {
+  const std::string name = get_string_or(payload, "name", "");
+  return name.empty() ? "open the image" : "open \"" + name + "\"";
+}
+
 void decode_background(const std::uint8_t *data, std::size_t size, Layer &layer, DocState &state, ThreadPool &pool) {
   const int w = state.width;
   Raster low(state.width, state.height);
@@ -236,6 +252,10 @@ StagedOpen Kernel::stage_open_png(const Json &payload, const std::vector<std::ui
 StagedOpen Kernel::open_flat(const Json &payload, const std::uint8_t *data, std::size_t size, int w, int h,
                              const char *kind) {
   check_canvas(w, h);
+  ImportEstimate estimate;
+  if (estimate_image(data, size, estimate)) {
+    admit(estimate.bytes, estimate.partial, open_label(payload));
+  }
   auto doc = new_document(get_string_or(payload, "name", ""), w, h);
   Layer layer;
   layer.id = "L" + std::to_string(++next_layer_id_);
@@ -294,6 +314,10 @@ StagedOpen Kernel::stage_open_asset(const Json &payload) {
       fail(StatusCode::InvalidArgument, "asset " + asset_id + " is not a readable PSD");
     }
     check_canvas(pw, ph);
+    ImportEstimate estimate;
+    if (estimate_psd(file.data(), file.size(), estimate)) {
+      admit(estimate.bytes, estimate.partial, open_label(payload));
+    }
     PsdDocument psd;
     std::string error;
     if (!read_psd(file.data(), file.size(), psd, error, pool_)) {
@@ -379,5 +403,52 @@ Reply Kernel::close_document(const Json &payload) {
 }
 
 std::vector<CompositeLayer> Kernel::visible_layers(const Document &doc) const { return composite_program(doc.state); }
+
+std::uint64_t Kernel::process_budget() const {
+  constexpr std::uint64_t kAssumedPhysical = std::uint64_t{4} << 30;
+  return (physical_ > 0 ? physical_ : kAssumedPhysical) / 10 * 7;
+}
+
+void Kernel::admit(std::uint64_t estimate, bool partial, const std::string &what) const {
+  const std::uint64_t budget = process_budget();
+  const std::uint64_t used = footprint_ ? footprint_() : 0;
+  const std::uint64_t available = budget > used ? budget - used : 0;
+  if (estimate <= available) {
+    return;
+  }
+  std::string message = "Could not " + what + ": it needs about " + human_bytes(estimate) +
+                        " of memory once decoded, but only " + human_bytes(available) + " of the editor's " +
+                        human_bytes(budget) + " memory budget is free";
+  if (partial) {
+    message += " (the estimate counts the canvas only because the layer records could not be read)";
+  }
+  throw MemoryRefusal(message + ".", estimate, available, budget, partial);
+}
+
+void Kernel::admit_places(const Json &ops, const std::vector<BinarySlice> &binaries) const {
+  std::uint64_t total = 0;
+  for (const Json &op : ops) {
+    if (!op.is_object() || !has_field(op, "op") || !op["op"].is_string() ||
+        op["op"].get<std::string>() != "image.place") {
+      continue;
+    }
+    static const Json kNoArgs = Json::object();
+    const Json &args = has_field(op, "args") && op["args"].is_object() ? op["args"] : kNoArgs;
+    const std::int64_t at = has_field(args, "binary_index") && args["binary_index"].is_number_integer()
+                                ? args["binary_index"].get<std::int64_t>()
+                                : 0;
+    if (at < 0 || static_cast<std::size_t>(at) >= binaries.size()) {
+      continue;
+    }
+    ImportEstimate estimate;
+    const BinarySlice &slice = binaries[static_cast<std::size_t>(at)];
+    if (estimate_image(slice.data, slice.size, estimate)) {
+      total += estimate.bytes;
+    }
+  }
+  if (total > 0) {
+    admit(total, false, "place the image");
+  }
+}
 
 }

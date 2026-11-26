@@ -32,9 +32,9 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/base/endian.hpp`、`include/editor/base/name_table.hpp` | base | 大 / 小端读写（`load_*` / `store_*`）、带边界检查的 `ByteReader`（越界抛 `ByteRangeError`）与 `ByteWriter`（写入容器或回调，字节序显式）；`NameEntry<E>` 名字表、`find_name`、`name_list`（“a、b 或 c”的报错文本由表生成） |
 | `include/editor/base/text_encoding.hpp`、`src/base/text_encoding.cpp` | base | UTF-8 ↔ UTF-16（含代理对）与 Mac Roman；PSD 名字、描述符字符串、ICC `mluc` 共用 |
 | `include/editor/base/durable.hpp`、`src/base/durable.cpp` | base | 落盘：`sync_file`（`Durability::Os` = `fsync`；`Device` = macOS `F_FULLFSYNC`，失败退回 `fsync`）、`sync_directory` / `sync_parent`（rename 之后落盘目录项） |
-| `include/editor/base/status.hpp`、`src/base/status.cpp` | base | `StatusCode`（协议错误码）、`Error` 异常、`retryable` 规则 |
+| `include/editor/base/status.hpp`、`src/base/status.cpp` | base | `StatusCode`（协议错误码）、`Error` 异常、`retryable` 规则；`MemoryRefusal`（导入接收拒绝，带估算 / 可用 / 预算字节，服务层写进 `error.details`，§6.70） |
 | `include/editor/base/tile_store.hpp`、`src/base/tile_store.cpp` | base | 256² RGBA8 瓦片、`Raster`（稀疏瓦片网格 + 写时复制）、瓦片内非透明包围盒 |
-| `include/editor/base/memory.hpp`、`src/base/memory.cpp` | base | 页分配与瓦片块缓存、堆归还（§6.18） |
+| `include/editor/base/memory.hpp`、`src/base/memory.cpp` | base | 页分配与瓦片块缓存、堆归还（§6.18）；`physical_memory`（macOS `hw.memsize`，Linux `_SC_PHYS_PAGES`，其他 0 = 未知）与 `process_footprint`（macOS `TASK_VM_INFO.phys_footprint`，Linux `/proc/self/statm` 常驻页），§6.70 |
 | `include/editor/base/sha256.hpp`、`src/base/sha256.cpp` | base | 自写 SHA-256：ARMv8 SHA2 指令路径 + 可移植路径 |
 | `include/editor/base/mapped_file.hpp`、`src/base/mapped_file.cpp` | base | 只读 `mmap` 的 RAII 封装（资产、WAL、瓦片包） |
 | `include/editor/base/blob.hpp`、`unique_fd.hpp`、`temp_file.hpp` | base | RAII：响应二进制的共享所有权；只能移动的文件描述符；`TempFile`（析构时删除，`commit()` 后保留，`moved_to()` 跟随 rename） |
@@ -68,14 +68,15 @@ C++17 实现的 S2–S5：文档图、事务、undo/redo、稀疏瓦片存储、
 | `include/editor/operators/shape.hpp`、`src/operators/shape.cpp` | ops | §5.13 形状图层的光栅化 |
 | `include/editor/operators/fill_layer.hpp`、`src/operators/fill_layer.cpp` | ops | §5.17 填充图层模型与 `render_fill_layer` |
 | `include/editor/assets/png_codec.hpp`、`src/assets/png_codec.cpp` | io | PNG 编解码（并行编码：行滤波 + 分块 zlib）、JPEG 编码、`flatten_over_white` |
-| `include/editor/assets/image_codec.hpp`、`src/assets/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测；`codec_internal.hpp` 放两边共用的 `kPngSignature`、PNG 块遍历 `walk_png_chunks`、JPEG 段遍历 `walk_jpeg_segments`、Paeth 预测器与 stb 缓冲的 `HeapPtr` |
-| `include/editor/assets/psd_codec.hpp`、`src/assets/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档 |
+| `include/editor/assets/image_codec.hpp`、`src/assets/image_codec.cpp`、`codec_internal.hpp` | io | 流式 PNG 解码、JPEG 解码、尺寸探测、解码前的内存估算 `estimate_image` / `tile_grid_bytes`（§6.70）；`codec_internal.hpp` 放两边共用的 `kPngSignature`、PNG 块遍历 `walk_png_chunks`、JPEG 段遍历 `walk_jpeg_segments`、Paeth 预测器与 stb 缓冲的 `HeapPtr` |
+| `include/editor/assets/psd_codec.hpp`、`src/assets/psd_read.cpp`、`psd_write.cpp`、`psd_internal.hpp` | io | PSD / PSB 读、PSD 写；只处理字节，不认识文档；`estimate_psd` 只走图层记录的矩形，不解码（§6.70） |
 | `src/assets/compression.{hpp,cpp}` | io | PSD 与 TIFF 共用的 PackBits 编解码、`inflate_exact`（按 `UINT_MAX` 分段喂 zlib，产出必须正好等于期望字节数）、`inflate_fits`（按 deflate 最大压缩比先拒绝不可能的尺寸） |
 | `include/editor/assets/asset_store.hpp`、`src/assets/asset_store.cpp` | io | 资产库（类型化接口，不认识 JSON）、`OutputAsset`（导出中途失败时自动释放） |
 | `include/editor/assets/journal.hpp`、`src/assets/journal.cpp` | io | WAL 追加写 + `fsync`、瓦片包、检查点压缩、包头编解码 |
 | `include/editor/document/args.hpp`、`src/document/args.cpp` | document | JSON 参数校验（类型、范围 `get_int_in` / `get_number_in`、名字表 `get_enum`、颜色、矩形），错误统一成 `INVALID_ARGUMENT` |
 | `include/editor/*_args.hpp`、`src/document/*_args.cpp` | document | 各结构的 JSON 形式：调整、形状、样式（含 `refresh_effects`）、填充图层、滤镜（`parse_filter`）、资产请求（`asset_begin` / `asset_chunk` / `asset_commit` / `asset_read`、`asset_json`） |
 | `include/editor/document/document.hpp`、`src/document/document.cpp` | document | `Layer` / `DocState` / `Document` / `HistoryEntry`，状态差分、generation 分配、变化瓦片枚举、快照 JSON |
+| `include/editor/document/history_memory.hpp`、`src/document/history_memory.cpp` | document | 历史的字节账：`measure_history`（当前状态、快照、预览停放分支、各条历史各自独占的瓦片字节，按指针去重）、`drop_for_budget`、`default_history_budget`（§6.70） |
 | `include/editor/document/layer_tree.hpp`、`src/document/layer_tree.cpp` | document | 图层组的树操作与合成程序 `composite_program`（§6.22） |
 | `include/editor/document/path.hpp`、`src/document/path.cpp` | document | §5.16 路径：校验、展平、围出的区域、选区描边成路径（§6.34） |
 | `include/editor/document/psd_document.hpp`、`src/document/psd_document.cpp` | document | PSD ↔ `DocState`、报告 |
@@ -135,7 +136,7 @@ HistoryEntry { transaction_id, label, origin, revision,
 - **为什么用稀疏瓦片而不是稠密数组**：16384² 的稠密 8 位掩码是 256 MiB，每条历史各存一份不可行，全选 / 反选 / 平移也都会变成 256 MiB 的写。瓦片化之后：全选 = 4096 个指针都指向进程里**唯一的一块**全 255 瓦片（`full_mask_tile()`），内存约为 0；§7.4 的 4000×3000 羽化椭圆：192 块里 152 块非空，其中 85 块是共享的全 255 瓦片，只有边缘一圈 67 块（约 4.2 MiB）是独立瓦片。规范化统一在 `finish_mask_tile`：全 0 → 空指针；完整瓦片且全 255 → 共享瓦片；否则记下非零包围盒 `bounds` 与 `uniform`（瓦片矩形内所有像素同值时的那个值，否则 -1；遮罩时 `uniform == 255` 的瓦片等同于 k = 1）。画布边缘的不完整瓦片超出画布的字节恒为 0（与 `Raster` 相同的不变式），不与共享瓦片合并。所有选区 op 的结果都经过 `finish_selection`：一个非空瓦片都没有就存空指针，这就是协议的“覆盖率处处为 0 = 没有选区”。
 - **图层蒙版属于 `Layer`**（`optional<LayerMask>`），undo/redo、`layer.duplicate`、删除图层都不需要特殊代码。蒙版复用选区的 `Mask` 类，区别只在于**空指针 = 缺省值 `value`**（选区的空指针 = 0）。规范化用同一个 `finish_mask_tile(tile, local, null_value)`：瓦片在画布内处处等于缺省值 → 空指针；完整瓦片全 255 → 进程里唯一的全 255 瓦片；完整瓦片全 0（缺省值不是 0 时）→ 共享的全 0 瓦片。所以 `reveal_all` / `hide_all` 不分配任何瓦片（16384² 也只是 4096 个空指针），从选区建蒙版（缺省 0）直接**共享选区的 `Mask` 对象**，之后在蒙版上画的瓦片才复制。读取方统一用 `layer_mask_tile(grid, value, tx, ty)`：存储的瓦片，或者“值为 `value` 的共享完整瓦片”，不需要为空指针写分支。蒙版尺寸恒等于画布（画布尺寸变化时随图层一起换网格）。
 - **文字图层也属于 `Layer`**：`text` 原样保存协议 §5.10 的 `text` 对象（校验后不改写，多余字段也保留），像素仍在 `raster` 里，undo/redo、`layer.duplicate`、合成、蒙版都不需要特殊代码。`text_version` 每次 `text.update` 加 1，只用来让 `same_meta` 认出“文字内容没变的更新”也是结构变化。
-- 内存：每条历史只多占“这一步改过的瓦片”，没改的瓦片在所有状态间共享。历史条数不设上限（见 §10）。
+- 内存：每条历史只多占“这一步改过的瓦片”，没改的瓦片在所有状态间共享。历史有两道上限：步数（`history.configure.limit`，缺省 50）与字节（只被历史持有的瓦片字节，缺省物理内存的 1/8），超出时从最老的撤销步开始丢；快照与历史记录画笔的源不会被丢（§6.70）。
 - `revision`：创建时 0，commit / undo / redo 各 +1，永不复用。
 - `generation`：文档级单调时钟。凡是像素可能变化的图层（`affected.rects` 里有它，或它是新出现的图层）都拿一个新值，**undo/redo 也拿新值**，所以 `(layer_id, generation)` 永远唯一对应一份像素，页面可以拿它做缓存键。
 - `bounds`：各瓦片 `bounds` 的并集，生成快照时现算（最多 4096 块，很便宜）。
@@ -1097,6 +1098,45 @@ oil_paint:      高斯(清洁度) ──▶ R,G,B,L,L² 的 box mean（一次）
 
 测试：`test_adjust_channels.cpp`（已知值：逐通道曲线 / 色阶先通道后复合、范围在边界处的权重与六段权重和为 1、范围的色相 / 饱和度 / 明度、着色、色调；8 位查表与逐像素公式、`AdjustMap` 逐位相同；16 位低字节平面结果与 8 位结果差 ≤ 1，另检查曲线插值与逐通道 γ 的 16 位精确值）；`test_adjust_matrix.cpp`（一个参数化测试：5 种调整 × 图层 / 调整图层 / 蒙版 / Alpha 通道 × 8 / 16 位 = 40 个组合，与逐像素公式（灰度目标用复合通道）最大差 ≤ 1）；`test_psd_layers.cpp` 的往返用例加了逐通道色阶 / 曲线、色彩范围、着色与色调，往返后快照 JSON 与合成逐字节相同。
 
+### 6.70 历史的字节预算与导入接收（`history_memory.cpp`、`kernel_history.cpp`、`kernel.cpp`）
+
+**字节账**（`measure_history`）。每个 `DocState` 都只是瓦片指针网格，同一块瓦片会同时出现在当前状态、几条历史的 `before` / `after` 与快照里，所以不能按 `use_count == 1` 数（相邻两条历史的 `after` / `before` 是同一组指针的两份拷贝，`use_count` 永远大于 1）。做法是按“新到旧”的顺序走一遍，每块瓦片归第一个碰到它的持有者：
+
+```
+当前状态 → 快照（按序）→ 预览停放的 redo 分支 → history[n-1].after, .before → … → history[0].after, .before
+   │            │                 │                          │
+document_bytes snapshot_bytes   parked                  entries[i]（第 i 条独占）
+```
+
+- 去重用一个 `unordered_set<const void *>`（瓦片、`Mask` 对象、画布外像素、效果缓存、智能对象都按指针记一次）。`Tile` 记 256 KiB，`MaskTile` 记 `sizeof(MaskTile)`（64 KiB + 头）；空指针（全透明 / 蒙版缺省值）记 0；整层填充共享的那一块只记一次，共享的全 255 蒙版瓦片也只记一次。
+- 捷径：走到一个状态时，每个图层先和**上一个走过的状态**里同 id 的图层逐槽比较指针，相同的槽直接跳过（它一定已经入集合），所以没改过的图层只花一次指针比较，不做哈希。`Mask` 对象指针相同直接跳过整张。
+- `entries[i]` 的含义：只有第 0..i 条历史都丢掉时才会被释放的字节，所以丢掉最老的 k 条释放 `Σ entries[0..k)`，`drop_for_budget` 从最老的开始累减到不超预算为止。`history_bytes = parked + Σ entries`。
+- 代价（§7.10）：2048² 上 1000 步约 0.2–2.3 ms，8192² 上 300 步 1.8 ms（`history.list` 整个请求，含 JSON）。
+
+**裁剪**（`trim_history`，每次 commit 安装新状态之后、`history.configure` 改上限之后）：
+
+1. 步数：超过 `limit` 的最老步（最多丢到 cursor，与 M227 相同）。
+2. 字节：`history_bytes` 超过预算时再多丢，但只丢撤销步、并且**保留最新的一步**（cursor − 1 封顶），redo 分支不按字节丢。预览打开时页面依赖顶上那一步是预览，所以这条也保证了预览不会被丢。
+3. 预算：文档自己的（`history.configure {document_id, budget_bytes}`）> 全局（`{budget_bytes}`，页面首选项）> 自动 = 物理内存 / 8，夹在 256 MiB..8 GiB，内存未知时 1 GiB（16 GiB 的 M4 上是 2 GiB）。用 1/8 而不是研究里“70 % − 当前占用”的动态值：动态值会随别的文档变化，同一份历史忽长忽短，也没法在面板上给出一个稳定的“X / Y”。
+4. 测量本身分配内存；`finish_commit` 在 journal 之后不能抛，所以 `bad_alloc` 时这一步只按步数裁剪。
+
+**快照与历史记录画笔的源**：
+
+- 快照是独立的 `DocState` 拷贝，不在 `history` 里，裁剪永远不碰；它们独占的字节单独报 `snapshot_bytes`，不占历史预算。
+- 历史记录画笔的源由页面告诉 Worker（`history.configure {document_id, source_step | source_snapshot}`；页面打开文档时把源设在第 0 步，用户在面板里点哪一行就发哪一行）。裁剪要丢掉源所在的那一步时，先把那个状态复制成名为 `History Brush Source` 的快照（只多占没有别人持有的瓦片），源改指这个快照，然后照常丢；快照已满 64 个时源那一步保留，裁剪停在它前面（上限因此可能被超过，`history.list.memory` 如实显示）。`history.purge` 用同一条规则；源在当前状态上时清空后变成第 0 步。提交丢弃 redo 分支时，如果源在那个分支里，源回到第 0 步（与页面原来的规则一致）。
+- 所以“源被悄悄换成另一个状态”的情况只剩一种：页面从没设过源（Worker 不知道，比如 bench 和 agent 直接调用），这时 `source_step: 0` 就是“最老的仍保留的状态”。
+
+**与 journal 一致**：WAL 只记录状态的变化（commit / undo / redo 的瓦片摘要），检查点只写当前状态（§6.28、§6.39），恢复不恢复撤销历史（protocol §7），所以历史条目在内存里被丢掉不需要写任何记录，恢复的结果也不变；被丢的瓦片如果还在瓦片包里，下一次检查点压缩时自然被去掉。
+
+**导入接收**（`Kernel::admit`）：
+
+- 可用 = 进程预算 − 当前占用。进程预算 = 物理内存的 70 %（研究里 PhotoCraft 的缺省；未知时按 4 GiB 算），当前占用 = `phys_footprint`（与 `footprint` 工具同一个数，含被压缩的页）。不看系统剩余内存：macOS 把文件缓存记成 inactive，压缩器与动态交换会腾地方，系统剩余忽高忽低；进程自己的占用是稳定、可复现的量。
+- 估算（解码前，只读文件头）：平面图像 = 瓦片网格字节（16 位 PNG ×2，EXIF 方向需要旋转时再 ×2，因为旋转时新旧两份都在）+ 解码工作区（非隔行 PNG 按行流式解码为 0，其他是 `w·h·4`，GIF 再加 `w·h·8`）；PSD = 每条图层记录矩形的瓦片网格 + `w·h·4` 解码缓冲（16 位 ×2；`read_psd` 先把所有图层解出来再建瓦片，两份同时存在），没有图层时用画布。图层记录读不了（截断、未知结构）时只按画布估，`estimate: "canvas_only"`，消息里写明。
+- 位置：`open_flat`（`document.open` 的平面格式与 `document.open_png`，在 `check_canvas` 之后）、`stage_open_asset` 的 PSD 分支（在 `read_psd` 之前）、`begin_commit` / `validate`（事务里所有 `image.place` 的估算相加）。拒绝时什么都没解码、没分配，文档与 revision 不变。
+- 错误：`MemoryRefusal`（`Error` 的子类，`OUT_OF_BUDGET`），服务层在 `absorb` 里先于 `Error` 捕获，写 `error.details`；页面把消息原样显示在拒绝提示里。
+
+测试：`test_history_memory.cpp`（手工构造的文档：共享瓦片、同一块瓦片在两个槽位、与当前状态共享的瓦片、整层共享的白瓦片都只记一次；快照接管独占瓦片；预算 2.5 块时 5 次提交丢掉最老 3 条、留下的是最新两条且能撤销到第 3 次的颜色；预算 1 字节时最新一步保留、redo 步不丢；`history.purge` 报告释放 3 块；源在第 0 步时裁剪生成 `History Brush Source` 快照、`source_snapshot` 画回白色、原有快照仍可恢复；64 个快照满时源那一步不被丢、画回第 1 步的颜色；接收：1 MiB 物理内存下 256² PNG 可开、1024² PNG 经 `document.open` / `document.open_png` / `image.place` 都被拒绝且 details 数字正确、文档不变，三层 PSD 的估算等于手算值，截断 PSD 只按画布估）。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。
@@ -1436,6 +1476,22 @@ native/build/editor-bench --mask --iterations 7 --threads 1
 
 **读池大小**（同一批运行，`--read-threads` 1 / 2 / 4 交替）：`composite.read` L2 的 p50 在 1 个参与者（串行）时 3.2 / 3.3 / 3.4 ms，2 个时 1.95 / 1.98 / 2.21 ms，4 个时 2.85 / 1.76 / 1.58 ms；`layer.read`（一块瓦片的拷贝）三者都在 0.2–0.4 ms；滤镜的 `worker_ms` 在三种设置下与单独运行的差别都在噪声内（≤ 1–2 %）。读池再大也不再稳定变快，却多占 job 的核，所以默认 2。另一种做法“读和 job 共用主池、互相等 `call_mutex_`”不可取：径向模糊一遍就是一次 `parallel_for`，读要等几百毫秒，和旧 Worker 一样。
 
+### 7.10 历史的字节预算（`editor-bench --loop journal-growth`，2026-11-26）
+
+`editor-bench --loop journal-growth --size 2048 --iterations 1000 --history-limit 1000 [--history-budget 64] --hold 25`：进程内调用（不经管道、不在 `acdev` 运行时里，没有 Backend），2048² 白底 + 一个空图层，每步一笔 60 个印点的随机笔画（§6.28 同一基准）；步数上限放到 1000，让字节预算成为唯一的约束。`footprint` 列是进程自己读的 `phys_footprint`；`--hold` 在结束后停住进程，再用 `footprint <pid>` 与 `vmmap -summary <pid>` 从外面核对。机器同 §7，macOS 26.5.2，1 分钟负载 3.7–6.6。
+
+| 步数 | 自动预算（2048 MiB）：历史步 / 历史字节 / footprint | 预算 64 MiB：历史步 / 历史字节 / footprint |
+|---|---|---|
+| 100 | 101 / 67.0 MiB / 98.6 MiB | 85 / 63.8 MiB / 96.5 MiB |
+| 300 | 301 / 235.5 MiB / 272.3 MiB | 76 / 63.5 MiB / 97.3 MiB |
+| 500 | 501 / 401.5 MiB / 443.0 MiB | 74 / 63.3 MiB / 97.4 MiB |
+| 1000 | 1000 / 809.3 MiB / 864.9 MiB | 81 / 63.8 MiB / 97.4 MiB |
+
+- 外部核对（第 1000 步之后）：`footprint` 864 MB（其中 `VM_ALLOCATE` 826 MB，3305 个区域）对 97 MB（`VM_ALLOCATE` 82 MB，330 个区域）；`vmmap -summary` 的 Physical footprint 863.6M（峰值 863.6M）对 97.4M（峰值 97.4M）。瓦片块是匿名 `mmap`（§6.18），被丢的历史瓦片立即归还，所以 footprint 与历史字节同步变平，不只是账面数字。
+- 每步历史字节在 0.25–1.25 MiB（一笔碰到 1–5 块瓦片）；64 MiB 预算下历史稳定在 74–85 步，始终 ≤ 64 MiB。
+- 测量代价（`history.list` 整个请求，含 JSON 与 `measure_history`）：2048²、64 MiB 预算 0.16–0.34 ms；2048²、1000 步 0.2–2.8 ms（一次 5.6 ms 的离群值）；8192²、300 步（562 MiB 历史）1.8 ms。commit 里的裁剪多做一次同样的测量。
+- 恢复不受影响：两种预算下 `document.recover` 都是 12 ms、64 条记录、128 块瓦片（历史本来就不恢复）。
+
 ## 8. Profile
 
 命令（profile 期间 bench 进程在循环里跑，`sample` 每 1 ms 采一次全部 11 个线程，5 秒）：
@@ -1606,8 +1662,9 @@ protocol.md 没写死、按“最简单的读法”实现的地方（也列在�
 
 - 油漆桶的 `Mixed` 瓦片各占 64 KiB 临时状态（只在 op 执行期间存在）：最坏情况（16384² 全画布都是混合瓦片）约 256 MiB，未做预算检查。连续模式的轮数等于前沿穿过的瓦片“步数”，蛇形 / 迷宫区域会有成千上万轮（单块瓦片的轮在调用线程上直接跑，开销是微秒级）。
 - 自由变换的“直接模式”（bicubic 缩小到约 1/180、bilinear 约 1/360 以下，单个目标像素的源足迹超过 2¹⁹ 像素）逐抽头读瓦片，没有优化：最坏每个目标像素要读整个图层。
-- 图像大小与非对齐的画布大小会给每个非均匀图层分配一整套新瓦片（无法与旧状态共享），它们和旧网格一起留在历史里：4096² 照片层每做一次约多 64–100 MiB；没有按内存预算检查或裁剪。
-- 历史条数不设上限，内存随“改过的瓦片”增长（COW 只存变化的瓦片；4096² 上一笔 2000 印点约 48 块 = 12 MiB）。没有按内存预算裁剪历史。
+- 图像大小与非对齐的画布大小会给每个非均匀图层分配一整套新瓦片（无法与旧状态共享），它们和旧网格一起留在历史里：4096² 照片层每做一次约多 64–100 MiB；历史的字节预算（§6.70）会丢掉旧步，但这一步本身执行前不做内存估算。
+- 历史按步数与字节两道上限裁剪（§6.70）。字节只数像素瓦片（图层、低字节平面、画布外像素、蒙版、通道、选区、效果缓存、智能对象源）；JSON 元数据、路径、PSD 原样保留块与 `DocState` 里的指针数组本身不计入。最新一步总是保留，所以一步就超过预算时历史仍比预算大（页面会显示）。没有溢出到磁盘（PhotoCraft 对比研究 D7 的结论：macOS 的压缩器与动态交换已经承担这一层）。
+- 导入接收只在 `document.open`、`document.open_png`、`image.place` 上做；`document.create`、`canvas.resize`、`image.resize`、滤镜等其他会大量分配的路径不预估，内存真的用尽时仍是 `bad_alloc` → `OUT_OF_BUDGET`。估算不含 journal 写瓦片摘要的临时内存与 PSD 的图层蒙版。
 - PSD：未建模的块只在图层未变时回写（§6.40），编辑过的文字 / 智能对象图层仍然只剩像素；智能对象导入为像素（嵌入的源文件不成为 M98 的智能对象图层）；不导出 PSB（超过 4 GiB 的图层数据以 `UNSUPPORTED` 拒绝，画布上限 16384² 时实际碰不到）；读入时一个图层整块解码在内存里（8192² 图层约 256 MiB 临时内存）；CMYK、Lab、索引色、32 位不支持。
 - journal：检查点与压缩已有（§6.28），但撤销历史不恢复。`fsync` 在 macOS 上不等于落到盘片（需要 `F_FULLFSYNC`，慢一个数量级），这里按协议用 `fsync`。
 - `deadline_ms` 只在开始执行前检查；执行中的操作不可中断，`job.cancel` 恒返回 `false`。

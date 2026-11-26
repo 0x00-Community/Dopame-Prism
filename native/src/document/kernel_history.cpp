@@ -5,6 +5,7 @@
 #include "editor/assets/psd_codec.hpp"
 #include "editor/base/sha256.hpp"
 #include "editor/document/args.hpp"
+#include "editor/document/history_memory.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_document.hpp"
 #include "editor/host/frame.hpp"
@@ -63,6 +64,16 @@ bool amends_top(const Document &doc, const Json &tx, const TxHeader &header) {
 void clear_preview(Document &doc) {
   doc.preview_tx.clear();
   doc.preview_redo.clear();
+}
+
+constexpr std::size_t kMaxSnapshots = 64;
+constexpr const char *kSourceSnapshotName = "History Brush Source";
+
+Json source_json(const Document &doc) {
+  if (!doc.source.set) {
+    return nullptr;
+  }
+  return Json{{doc.source.snapshot ? "snapshot" : "step", doc.source.index}};
 }
 
 }
@@ -137,6 +148,7 @@ Reply Kernel::validate(const Json &payload, const std::vector<std::uint8_t> &bin
   const Json &ops = tx["operations"];
   MappedFile mapped;
   std::vector<BinarySlice> binaries = binaries_for(ops, binary, mapped);
+  admit_places(ops, binaries);
   TxOutcome outcome = apply_operations(doc, ops, binaries, next_layer_id_, pool_, parse_tx_channel(tx));
   return {Json{{"warnings", outcome.warnings}}, {}};
 }
@@ -154,6 +166,7 @@ CommitJob Kernel::begin_commit(const Json &payload, const std::vector<std::uint8
   job.doc = &doc;
   job.tx = &tx;
   job.binaries = binaries_for(tx["operations"], binary, job.mapped);
+  admit_places(tx["operations"], job.binaries);
   job.channel = parse_tx_channel(tx);
   job.preview = get_bool_or(tx, "preview", false);
   job.amend = amends_top(doc, tx, header);
@@ -222,16 +235,13 @@ Reply Kernel::finish_commit(CommitJob &job) {
     doc.history.resize(doc.cursor - 1);
   } else {
     entry.before = std::move(doc.state);
+    if (!job.park && doc.source.set && !doc.source.snapshot && doc.source.index > doc.cursor) {
+      doc.source.index = 0;
+    }
     doc.history.resize(doc.cursor);
   }
   doc.history.push_back(std::move(entry));
   doc.cursor = doc.history.size();
-  std::size_t trimmed = 0;
-  if (history_limit_ > 0 && doc.history.size() > history_limit_) {
-    trimmed = doc.history.size() - history_limit_;
-    doc.history.erase(doc.history.begin(), doc.history.begin() + static_cast<std::ptrdiff_t>(trimmed));
-    doc.cursor -= trimmed;
-  }
   doc.state = std::move(job.outcome.state);
   doc.revision = job.revision;
   doc.generation_clock = job.clock;
@@ -244,6 +254,7 @@ Reply Kernel::finish_commit(CommitJob &job) {
       doc.preview_redo.swap(job.parked);
     }
   }
+  const std::size_t trimmed = trim_history(doc, doc.cursor, doc.cursor - 1);
 
   checkpoint_quietly(doc);
   Json receipt{{"transaction_id", job.header.transaction_id},
@@ -351,20 +362,71 @@ Reply Kernel::history(const Json &payload) {
     }
     out["preview"] = Json{{"transaction_id", doc.preview_tx}, {"parked", std::move(parked)}};
   }
+  out["source"] = source_json(doc);
+  out["memory"] = memory_json(doc);
   return {std::move(out), {}};
 }
 
 Reply Kernel::history_configure(const Json &payload) {
-  history_limit_ = static_cast<std::size_t>(get_int_in(payload, "limit", 1, 1000));
+  const bool for_doc = has_field(payload, "document_id");
+  const bool limit = has_field(payload, "limit");
+  const bool budget = has_field(payload, "budget_bytes");
+  const bool step = has_field(payload, "source_step");
+  const bool snap = has_field(payload, "source_snapshot");
+  if (!limit && !budget && !step && !snap) {
+    fail(StatusCode::InvalidArgument, "history.configure needs limit, budget_bytes, source_step or source_snapshot");
+  }
+  if ((step || snap) && !for_doc) {
+    fail(StatusCode::InvalidArgument, "source_step and source_snapshot need document_id");
+  }
+  if (step && snap) {
+    fail(StatusCode::InvalidArgument, "give either source_step or source_snapshot, not both");
+  }
+  if (limit && for_doc) {
+    fail(StatusCode::InvalidArgument, "limit applies to every document; send it without document_id");
+  }
+  Document *target = for_doc ? &document_for(payload) : nullptr;
+  const std::size_t next_limit =
+      limit ? static_cast<std::size_t>(get_int_in(payload, "limit", 1, 1000)) : history_limit_;
+  const std::uint64_t next_budget =
+      budget ? static_cast<std::uint64_t>(get_int_in(payload, "budget_bytes", 0, std::int64_t{1} << 50)) : 0;
+  HistorySource source;
+  if (step) {
+    const std::int64_t at = get_int_in(payload, "source_step", 0, std::int64_t{1} << 30);
+    if (static_cast<std::uint64_t>(at) > target->history.size()) {
+      fail(StatusCode::InvalidArgument, "source_step " + std::to_string(at) + " is not a History step");
+    }
+    source = HistorySource{true, false, static_cast<std::size_t>(at)};
+  } else if (snap) {
+    const std::int64_t at = get_int_in(payload, "source_snapshot", 0, 63);
+    if (static_cast<std::uint64_t>(at) >= target->snapshots.size()) {
+      fail(StatusCode::InvalidArgument, "snapshot " + std::to_string(at) + " does not exist");
+    }
+    source = HistorySource{true, true, static_cast<std::size_t>(at)};
+  }
+  history_limit_ = next_limit;
+  if (budget && target) {
+    target->history_budget = next_budget;
+  } else if (budget) {
+    history_budget_ = next_budget;
+  }
+  if (step || snap) {
+    target->source = source;
+  }
   for (auto &kv : docs_) {
     Document &doc = *kv.second;
-    if (doc.history.size() > history_limit_ && doc.preview_tx.empty()) {
-      const std::size_t drop = std::min(doc.history.size() - history_limit_, doc.cursor);
-      doc.history.erase(doc.history.begin(), doc.history.begin() + static_cast<std::ptrdiff_t>(drop));
-      doc.cursor -= drop;
+    if (doc.preview_tx.empty() && (!target || target == &doc)) {
+      trim_history(doc, doc.cursor, doc.cursor > 0 ? doc.cursor - 1 : 0);
     }
   }
-  return {Json{{"limit", history_limit_}}, {}};
+  Json out{{"limit", history_limit_},
+           {"budget_bytes", history_budget_},
+           {"automatic_budget_bytes", default_history_budget(physical_)}};
+  if (target) {
+    out["source"] = source_json(*target);
+    out["memory"] = memory_json(*target);
+  }
+  return {std::move(out), {}};
 }
 
 Reply Kernel::history_purge(const Json &payload) {
@@ -372,17 +434,29 @@ Reply Kernel::history_purge(const Json &payload) {
   if (!doc.preview_tx.empty()) {
     fail(StatusCode::InvalidArgument, "finish or cancel the open preview before purging the history");
   }
+  const HistoryBytes before = measure_history(doc);
   const std::size_t purged = doc.history.size();
+  if (doc.source.set && !doc.source.snapshot) {
+    if (doc.source.index < doc.cursor) {
+      keep_source(doc, doc.cursor);
+    }
+    if (!doc.source.snapshot) {
+      doc.source.index = 0;
+    }
+  }
   std::vector<HistoryEntry>().swap(doc.history);
   doc.cursor = 0;
   std::vector<HistoryEntry>().swap(doc.preview_redo);
+  const HistoryBytes after = measure_history(doc);
+  const std::uint64_t held = before.document + before.snapshots + before.history();
+  const std::uint64_t kept = after.document + after.snapshots + after.history();
   checkpoint(doc);
-  return {Json{{"purged", purged}}, {}};
+  return {Json{{"purged", purged}, {"freed_bytes", held > kept ? held - kept : 0}, {"source", source_json(doc)}}, {}};
 }
 
 Reply Kernel::history_snapshot(const Json &payload) {
   Document &doc = document_for(payload);
-  if (doc.snapshots.size() >= 64) {
+  if (doc.snapshots.size() >= kMaxSnapshots) {
     fail(StatusCode::OutOfBudget, "a document keeps at most 64 snapshots");
   }
   std::string name = get_string_or(payload, "name", "");
@@ -391,6 +465,60 @@ Reply Kernel::history_snapshot(const Json &payload) {
   }
   doc.snapshots.emplace_back(std::move(name), doc.state);
   return history(payload);
+}
+
+std::uint64_t Kernel::history_budget(const Document &doc) const {
+  if (doc.history_budget > 0) {
+    return doc.history_budget;
+  }
+  return history_budget_ > 0 ? history_budget_ : default_history_budget(physical_);
+}
+
+std::size_t Kernel::keep_source(Document &doc, std::size_t drop) {
+  if (!doc.source.set || doc.source.snapshot || doc.source.index >= drop) {
+    return drop;
+  }
+  if (doc.snapshots.size() >= kMaxSnapshots) {
+    return doc.source.index;
+  }
+  try {
+    doc.snapshots.emplace_back(kSourceSnapshotName, history_state(doc, static_cast<std::int64_t>(doc.source.index)));
+  } catch (const std::exception &) {
+    return doc.source.index;
+  }
+  doc.source = HistorySource{true, true, doc.snapshots.size() - 1};
+  return drop;
+}
+
+std::size_t Kernel::trim_history(Document &doc, std::size_t cap_max, std::size_t byte_max) {
+  std::size_t drop = 0;
+  if (history_limit_ > 0 && doc.history.size() > history_limit_) {
+    drop = std::min(doc.history.size() - history_limit_, cap_max);
+  }
+  try {
+    if (byte_max > drop) {
+      drop = std::max(drop, std::min(drop_for_budget(measure_history(doc), history_budget(doc)), byte_max));
+    }
+  } catch (const std::bad_alloc &) {
+  }
+  drop = keep_source(doc, drop);
+  if (drop == 0) {
+    return 0;
+  }
+  doc.history.erase(doc.history.begin(), doc.history.begin() + static_cast<std::ptrdiff_t>(drop));
+  doc.cursor -= drop;
+  if (doc.source.set && !doc.source.snapshot) {
+    doc.source.index -= drop;
+  }
+  return drop;
+}
+
+Json Kernel::memory_json(const Document &doc) const {
+  const HistoryBytes bytes = measure_history(doc);
+  const char *from = doc.history_budget > 0 ? "document" : history_budget_ > 0 ? "preferences" : "automatic";
+  return Json{{"history_bytes", bytes.history()}, {"budget_bytes", history_budget(doc)},
+              {"budget_from", from},              {"snapshot_bytes", bytes.snapshots},
+              {"document_bytes", bytes.document}, {"physical_bytes", physical_}};
 }
 
 }

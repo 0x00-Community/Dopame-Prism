@@ -18,6 +18,9 @@ constexpr std::size_t kTileCacheBlocks = 64;
 HeapState heap_state();
 std::size_t release_free_heap();
 
+std::uint64_t physical_memory();
+std::uint64_t process_footprint();
+
 void *page_alloc(std::size_t bytes);
 void page_free(void *block, std::size_t bytes);
 void *cached_block_alloc(std::size_t bytes);

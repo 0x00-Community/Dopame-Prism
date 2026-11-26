@@ -577,6 +577,94 @@ bool psd_dimensions(const std::uint8_t *data, std::size_t size, int &width, int 
   return width > 0 && height > 0 && width <= kMaxPsdSide && height <= kMaxPsdSide;
 }
 
+namespace {
+
+struct LayerArea {
+  int count = 0;
+  std::uint64_t pixels = 0;
+  std::uint64_t grid = 0;
+};
+
+LayerArea walk_layer_records(ByteReader &r, bool wide) {
+  LayerArea area;
+  area.count = std::abs(static_cast<int>(r.i16()));
+  for (int i = 0; i < area.count; ++i) {
+    const std::int64_t top = r.i32();
+    const std::int64_t left = r.i32();
+    const std::int64_t bottom = r.i32();
+    const std::int64_t right = r.i32();
+    const std::int64_t w = std::max<std::int64_t>(0, right - left);
+    const std::int64_t h = std::max<std::int64_t>(0, bottom - top);
+    area.pixels += static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h);
+    area.grid += tile_grid_bytes(w, h);
+    r.skip(static_cast<std::uint64_t>(r.u16()) * (wide ? 10 : 6));
+    r.skip(12);
+    r.skip(r.u32());
+  }
+  return area;
+}
+
+bool find_layer_area(ByteReader &r, bool wide, LayerArea &area) {
+  const std::uint64_t lm_len = length(r, wide);
+  const std::size_t lm_end = r.pos() + static_cast<std::size_t>(lm_len);
+  if (lm_len == 0 || lm_end > r.size()) {
+    return lm_len == 0;
+  }
+  const std::uint64_t li_len = length(r, wide);
+  const std::size_t li_end = r.pos() + static_cast<std::size_t>(li_len);
+  if (li_len > 0) {
+    area = walk_layer_records(r, wide);
+    return true;
+  }
+  r.seek(li_end);
+  r.skip(r.u32());
+  while (r.pos() + 12 <= lm_end) {
+    const std::string sig = r.fourcc();
+    if (sig != "8BIM" && sig != "8B64") {
+      return true;
+    }
+    const std::string key = r.fourcc();
+    const std::uint64_t len = length(r, wide && wide_block(key));
+    const std::size_t start = r.pos();
+    if ((key == "Lr16" || key == "Layr") && len > 0) {
+      area = walk_layer_records(r, wide);
+      return true;
+    }
+    r.seek(start + len);
+    while (r.pos() < lm_end && r.pos() % 4 != 0 && *r.at(r.pos()) == 0) {
+      r.skip(1);
+    }
+  }
+  return true;
+}
+
+}
+
+bool estimate_psd(const std::uint8_t *data, std::size_t size, ImportEstimate &out) {
+  if (!psd_dimensions(data, size, out.width, out.height)) {
+    return false;
+  }
+  const bool wide = load_be16(data + 4) == 2;
+  const std::uint64_t depth = std::max<std::uint64_t>(1, load_be16(data + 22) / 8);
+  const auto pixels = static_cast<std::uint64_t>(out.width) * static_cast<std::uint64_t>(out.height);
+  const std::uint64_t canvas = tile_grid_bytes(out.width, out.height) * depth + pixels * 4 * depth;
+  LayerArea area;
+  bool walked = false;
+  try {
+    ByteReader r = psd_reader(data, size);
+    r.seek(26);
+    r.skip(r.u32());
+    r.skip(r.u32());
+    walked = find_layer_area(r, wide, area);
+  } catch (const std::exception &) {
+    walked = false;
+  }
+  out.partial = !walked;
+  out.layers = std::max(1, area.count);
+  out.bytes = (area.count == 0 ? canvas : 0) + area.grid * depth + area.pixels * 4 * depth;
+  return true;
+}
+
 bool psd_record_block(const std::string &key) {
   return key == "luni" || key == "lsct" || key == "lsdk" || key == "iOpa" || key == "lspf";
 }

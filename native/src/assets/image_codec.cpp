@@ -3,6 +3,7 @@
 
 #include "editor/base/endian.hpp"
 #include "editor/base/memory.hpp"
+#include "editor/base/tile_store.hpp"
 
 #include <algorithm>
 #include <array>
@@ -600,6 +601,34 @@ std::vector<std::uint8_t> embedded_icc(const std::uint8_t *data, std::size_t siz
     out.insert(out.end(), p.begin(), p.end());
   }
   return out;
+}
+
+std::uint64_t tile_grid_bytes(std::int64_t width, std::int64_t height) {
+  if (width <= 0 || height <= 0) {
+    return 0;
+  }
+  const auto across = static_cast<std::uint64_t>((width + kTileSize - 1) / kTileSize);
+  const auto down = static_cast<std::uint64_t>((height + kTileSize - 1) / kTileSize);
+  return across * down * kTileBytes;
+}
+
+bool estimate_image(const std::uint8_t *data, std::size_t size, ImportEstimate &out) {
+  if (!image_dimensions(data, size, out.width, out.height)) {
+    return false;
+  }
+  const ImageFormat format = sniff_image(data, size);
+  const auto pixels = static_cast<std::uint64_t>(out.width) * static_cast<std::uint64_t>(out.height);
+  const bool png = format == ImageFormat::Png && size > 28;
+  const std::uint64_t planes = png && data[24] == 16 ? 2 : 1;
+  std::uint64_t workspace = png && data[28] == 0 ? 0 : pixels * 4;
+  if (format == ImageFormat::Gif) {
+    workspace += pixels * 8;
+  }
+  const std::uint64_t grid = tile_grid_bytes(out.width, out.height) * planes;
+  out.layers = 1;
+  out.bytes = grid * (image_orientation(data, size) != 1 ? 2 : 1) + workspace;
+  out.partial = false;
+  return true;
 }
 
 bool decode_image_stb(const std::uint8_t *data, std::size_t size, const RowSink &sink, std::string &error) {

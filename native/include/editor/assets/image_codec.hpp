@@ -19,6 +19,16 @@ inline bool image_fits(int width, int height) {
 
 using RowSink = std::function<void(int y, int rows, const std::uint8_t *rgba, std::size_t stride)>;
 
+struct ImportEstimate {
+  int width = 0;
+  int height = 0;
+  int layers = 1;
+  std::uint64_t bytes = 0;
+  bool partial = false;
+};
+
+std::uint64_t tile_grid_bytes(std::int64_t width, std::int64_t height);
+
 struct DecodeStats {
   bool streamed = false;
   double inflate_ms = 0;
@@ -36,6 +46,7 @@ std::string embedded_xmp(const std::uint8_t *data, std::size_t size);
 int image_orientation(const std::uint8_t *data, std::size_t size);
 inline bool orientation_swaps(int orientation) { return orientation >= 5 && orientation <= 8; }
 bool oriented_dimensions(const std::uint8_t *data, std::size_t size, int &width, int &height);
+bool estimate_image(const std::uint8_t *data, std::size_t size, ImportEstimate &out);
 bool decode_image_stb(const std::uint8_t *data, std::size_t size, const RowSink &sink, std::string &error);
 
 }

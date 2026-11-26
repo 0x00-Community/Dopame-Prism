@@ -134,6 +134,7 @@ add_library(editor_document STATIC
   src/document/fill_layer_args.cpp
   src/document/filter_args.cpp
   src/document/gradient_args.cpp
+  src/document/history_memory.cpp
   src/document/kernel.cpp
   src/document/kernel_export.cpp
   src/document/kernel_history.cpp
@@ -234,6 +235,7 @@ add_executable(editor_tests
   tests/operators/test_seam_carve.cpp
   tests/document/test_locks.cpp
   tests/document/test_channels.cpp
+  tests/document/test_history_memory.cpp
   tests/document/test_adjust_more.cpp
   tests/document/test_adjust_matrix.cpp
   tests/document/test_paths.cpp

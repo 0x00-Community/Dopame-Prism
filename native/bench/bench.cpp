@@ -741,11 +741,17 @@ Affine rotate_about(double degrees, double scale, double cx, double cy) {
   return m;
 }
 
-int journal_bench(Bench &b, int size, int iterations) {
+int journal_bench(Bench &b, int size, int iterations, std::uint64_t history_budget, int history_limit, double hold) {
   Json snap =
       b.call("document.create", {{"name", "journal"}, {"width", size}, {"height", size}, {"background", "white"}})
           .response["result"];
   const std::string doc = snap["document_id"];
+  if (history_limit > 0) {
+    b.call("history.configure", {{"limit", history_limit}});
+  }
+  if (history_budget > 0) {
+    b.call("history.configure", {{"document_id", doc}, {"budget_bytes", history_budget}});
+  }
   std::uint64_t rev = 0;
   Json made =
       b.call("edit.commit", {{"document_id", doc},
@@ -777,8 +783,22 @@ int journal_bench(Bench &b, int size, int iterations) {
             .response["result"];
     rev = r["revision"];
     if (i % 100 == 0 || i == iterations) {
-      std::printf("journal %5d edits: wal %8.2f MiB, pack %8.2f MiB\n", i, file_mb(wal), file_mb(pack));
+      auto t_list = Clock::now();
+      const Json listed = b.call("history.list", {{"document_id", doc}}).response["result"];
+      const double list_ms = ms_since(t_list);
+      const Json &memory = listed["memory"];
+      const double mib = 1024.0 * 1024.0;
+      std::printf("journal %5d edits: wal %8.2f MiB, pack %8.2f MiB, history %4zu steps %8.2f MiB of %8.2f MiB "
+                  "(history.list %.2f ms), footprint %8.2f MiB\n",
+                  i, file_mb(wal), file_mb(pack), listed["entries"].size(),
+                  memory["history_bytes"].get<double>() / mib, memory["budget_bytes"].get<double>() / mib, list_ms,
+                  static_cast<double>(process_footprint()) / mib);
     }
+  }
+  if (hold > 0) {
+    std::printf("holding pid %d for %.0f s\n", static_cast<int>(::getpid()), hold);
+    std::fflush(stdout);
+    std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<long long>(hold * 1000)));
   }
   b.journal.close_all();
   Journal journal2{b.dir};
@@ -1788,6 +1808,9 @@ int run(int argc, char **argv) {
   bool jobs_only = false;
   std::vector<std::string> worker_args;
   std::string commit_sync;
+  std::uint64_t history_budget = 0;
+  int history_limit = 0;
+  double hold = 0;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--loop" && i + 1 < argc) {
@@ -1800,6 +1823,12 @@ int run(int argc, char **argv) {
       threads = static_cast<unsigned>(std::atoi(argv[++i]));
     } else if (a == "--size" && i + 1 < argc) {
       size = std::atoi(argv[++i]);
+    } else if (a == "--history-budget" && i + 1 < argc) {
+      history_budget = static_cast<std::uint64_t>(std::atof(argv[++i]) * 1024.0 * 1024.0);
+    } else if (a == "--history-limit" && i + 1 < argc) {
+      history_limit = std::atoi(argv[++i]);
+    } else if (a == "--hold" && i + 1 < argc) {
+      hold = std::atof(argv[++i]);
     } else if (a == "--worker" && i + 1 < argc) {
       worker = argv[++i];
     } else if (a == "--fill") {
@@ -1839,6 +1868,7 @@ int run(int argc, char **argv) {
                    "resize-up|canvas|transform-rotate|transform-scale|select-feather|select-wand|"
                    "adjust-levels|adjust-hsl "
                    "--seconds S] [--dump export.png] [--commit-sync os|device] "
+                   "[--history-budget MiB] [--history-limit N] [--hold S] "
                    "[--worker path]\n");
       return 2;
     }
@@ -1889,11 +1919,11 @@ int run(int argc, char **argv) {
   if (loop == "journal-growth-off") {
     b.kernel.set_compaction(~0ull, 1e18);
     std::printf("editor-bench journal (no compaction): %d x %d, %u threads\n", size, size, b.pool.threads());
-    return journal_bench(b, size, iterations);
+    return journal_bench(b, size, iterations, history_budget, history_limit, hold);
   }
   if (loop == "journal-growth") {
     std::printf("editor-bench journal: %d x %d, %u threads\n", size, size, b.pool.threads());
-    return journal_bench(b, size, iterations);
+    return journal_bench(b, size, iterations, history_budget, history_limit, hold);
   }
   if (transform_only || loop == "transform-rotate" || loop == "transform-scale") {
     std::printf("editor-bench transform: %d x %d, %u threads\n", size, size, b.pool.threads());

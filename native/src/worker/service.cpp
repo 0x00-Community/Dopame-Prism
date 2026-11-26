@@ -296,6 +296,13 @@ void fail_with(Outcome &out, StatusCode code, const std::string &message) {
 void absorb(Outcome &out, std::exception_ptr error) {
   try {
     std::rethrow_exception(error);
+  } catch (const MemoryRefusal &e) {
+    fail_with(out, e.code(), e.what());
+    out.body["details"] = Json{{"reason", "memory"},
+                               {"estimate_bytes", e.estimate},
+                               {"available_bytes", e.available},
+                               {"budget_bytes", e.budget},
+                               {"estimate", e.partial ? "canvas_only" : "complete"}};
   } catch (const Error &e) {
     fail_with(out, e.code(), e.what());
   } catch (const Json::exception &e) {

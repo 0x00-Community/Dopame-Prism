@@ -176,8 +176,8 @@ Blob read_mask_tiles(const Json &payload, const LayerMask &mask, int width, int 
 Reply Kernel::layer_read(const Json &payload) {
   Document &doc = document_for(payload);
   std::string layer_id = get_string(payload, "layer_id");
-  if (has_field(payload, "step")) {
-    const DocState &then = history_state(doc, get_int(payload, "step"));
+  if (has_field(payload, "step") || has_field(payload, "source_snapshot")) {
+    const DocState &then = history_source(doc, payload, "step");
     const int level = parse_level(payload);
     IRect canvas = level_canvas(doc.state.width, doc.state.height, level);
     IRect rect = has_field(payload, "rect") ? parse_rect(payload["rect"], canvas, "rect") : canvas;

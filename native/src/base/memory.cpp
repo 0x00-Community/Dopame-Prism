@@ -10,9 +10,16 @@
 #include <vector>
 
 #if defined(__APPLE__)
+#include <mach/mach.h>
 #include <malloc/malloc.h>
+#include <sys/sysctl.h>
 #elif defined(__GLIBC__)
 #include <malloc.h>
+#endif
+
+#if defined(__linux__)
+#include <cstdio>
+#include <unistd.h>
 #endif
 
 namespace editor {
@@ -175,6 +182,44 @@ std::size_t release_free_heap() {
   malloc_trim(0);
   HeapState after = heap_state();
   return before.reserved > after.reserved ? before.reserved - after.reserved : 0;
+#else
+  return 0;
+#endif
+}
+
+std::uint64_t physical_memory() {
+#if defined(__APPLE__)
+  std::uint64_t bytes = 0;
+  std::size_t size = sizeof(bytes);
+  return ::sysctlbyname("hw.memsize", &bytes, &size, nullptr, 0) == 0 ? bytes : 0;
+#elif defined(__linux__)
+  const long pages = ::sysconf(_SC_PHYS_PAGES);
+  const long page = ::sysconf(_SC_PAGE_SIZE);
+  return pages > 0 && page > 0 ? static_cast<std::uint64_t>(pages) * static_cast<std::uint64_t>(page) : 0;
+#else
+  return 0;
+#endif
+}
+
+std::uint64_t process_footprint() {
+#if defined(__APPLE__)
+  task_vm_info_data_t info{};
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  if (::task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS) {
+    return 0;
+  }
+  return info.phys_footprint;
+#elif defined(__linux__)
+  std::FILE *f = std::fopen("/proc/self/statm", "r");
+  if (!f) {
+    return 0;
+  }
+  unsigned long long size = 0;
+  unsigned long long resident = 0;
+  const int got = std::fscanf(f, "%llu %llu", &size, &resident);
+  std::fclose(f);
+  const long page = ::sysconf(_SC_PAGE_SIZE);
+  return got == 2 && page > 0 ? resident * static_cast<std::uint64_t>(page) : 0;
 #else
   return 0;
 #endif

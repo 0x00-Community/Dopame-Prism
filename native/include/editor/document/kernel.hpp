@@ -3,6 +3,7 @@
 #include "editor/assets/asset_store.hpp"
 #include "editor/assets/journal.hpp"
 #include "editor/base/blob.hpp"
+#include "editor/base/memory.hpp"
 #include "editor/document/document.hpp"
 #include "editor/document/read_cache.hpp"
 #include "editor/document/transaction.hpp"
@@ -102,6 +103,12 @@ public:
   }
   ThreadPool &pool() { return pool_; }
   AssetStore &assets() { return assets_; }
+  void set_memory(std::uint64_t physical, std::uint64_t (*footprint)()) {
+    physical_ = physical;
+    footprint_ = footprint;
+  }
+  std::uint64_t history_budget(const Document &doc) const;
+  std::uint64_t process_budget() const;
 
 private:
   Document &document_for(const Json &payload);
@@ -118,6 +125,11 @@ private:
   void maybe_checkpoint(Document &doc);
   void checkpoint_quietly(Document &doc);
   Reply step_history(const Json &payload, bool forward);
+  std::size_t trim_history(Document &doc, std::size_t cap_max, std::size_t byte_max);
+  std::size_t keep_source(Document &doc, std::size_t drop);
+  Json memory_json(const Document &doc) const;
+  void admit(std::uint64_t estimate, bool partial, const std::string &what) const;
+  void admit_places(const Json &ops, const std::vector<BinarySlice> &binaries) const;
   std::vector<CompositeLayer> visible_layers(const Document &doc) const;
   std::vector<BinarySlice> binaries_for(const Json &ops, const std::vector<std::uint8_t> &binary, MappedFile &mapped);
   std::unique_ptr<Document> new_document(const std::string &name, int width, int height);
@@ -133,6 +145,9 @@ private:
   std::uint64_t next_document_id_ = 0;
   std::uint64_t compact_min_ = 64ull << 20;
   std::size_t history_limit_ = 50;
+  std::uint64_t history_budget_ = 0;
+  std::uint64_t physical_ = physical_memory();
+  std::uint64_t (*footprint_)() = process_footprint;
   double compact_ratio_ = 3.0;
   std::uint64_t next_layer_id_ = 0;
   ReadCache read_cache_;

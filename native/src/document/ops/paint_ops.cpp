@@ -377,7 +377,7 @@ void op_stroke_apply(OpContext &c, const Json &op, const Json &args) {
     params.source = &pattern;
   }
   if (get_string(args, "tool") == "history") {
-    const DocState &then = history_state(c.doc, get_int(args, "source_step"));
+    const DocState &then = history_source(c.doc, args, "source_step");
     const int at = find_layer(then, layer.id);
     if (at < 0) {
       fail(StatusCode::InvalidArgument,

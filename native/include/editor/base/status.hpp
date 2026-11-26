@@ -32,6 +32,19 @@ private:
   StatusCode code_;
 };
 
+class MemoryRefusal : public Error {
+public:
+  MemoryRefusal(const std::string &message, std::uint64_t estimate, std::uint64_t available, std::uint64_t budget,
+                bool partial)
+      : Error(StatusCode::OutOfBudget, message), estimate(estimate), available(available), budget(budget),
+        partial(partial) {}
+
+  std::uint64_t estimate;
+  std::uint64_t available;
+  std::uint64_t budget;
+  bool partial;
+};
+
 [[noreturn]] inline void fail(StatusCode code, const std::string &message) { throw Error(code, message); }
 
 }

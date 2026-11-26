@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/assets/image_codec.hpp"
 #include "editor/base/geometry.hpp"
 
 #include <array>
@@ -15,6 +16,7 @@ class ThreadPool;
 
 bool psd_signature(const std::uint8_t *data, std::size_t size);
 bool psd_dimensions(const std::uint8_t *data, std::size_t size, int &width, int &height);
+bool estimate_psd(const std::uint8_t *data, std::size_t size, ImportEstimate &out);
 
 enum class PsdSection : std::uint8_t { None, GroupOpen, GroupClosed, GroupEnd };
 

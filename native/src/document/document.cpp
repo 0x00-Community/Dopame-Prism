@@ -110,6 +110,20 @@ const DocState &history_state(const Document &doc, std::int64_t step) {
   return doc.history[static_cast<std::size_t>(step - 1)].after;
 }
 
+const DocState &history_source(const Document &doc, const Json &args, const char *step_key) {
+  if (!has_field(args, "source_snapshot")) {
+    return history_state(doc, get_int(args, step_key));
+  }
+  if (has_field(args, step_key)) {
+    fail(StatusCode::InvalidArgument, std::string("give either ") + step_key + " or source_snapshot, not both");
+  }
+  const std::int64_t index = get_int(args, "source_snapshot");
+  if (index < 0 || static_cast<std::uint64_t>(index) >= doc.snapshots.size()) {
+    fail(StatusCode::InvalidArgument, "source_snapshot " + std::to_string(index) + " does not exist");
+  }
+  return doc.snapshots[static_cast<std::size_t>(index)].second;
+}
+
 bool canvas_changed(const DocState &from, const DocState &to) {
   return from.width != to.width || from.height != to.height;
 }

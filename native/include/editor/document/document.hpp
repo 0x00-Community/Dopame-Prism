@@ -143,6 +143,12 @@ struct HistoryEntry {
   TouchedSet touched;
 };
 
+struct HistorySource {
+  bool set = false;
+  bool snapshot = false;
+  std::size_t index = 0;
+};
+
 struct Document {
   std::string id;
   std::string name;
@@ -156,6 +162,8 @@ struct Document {
   std::vector<HistoryEntry> preview_redo;
   std::unordered_set<std::string> packed;
   std::uint64_t compact_checked = 0;
+  std::uint64_t history_budget = 0;
+  HistorySource source;
 };
 
 struct Affected {
@@ -207,6 +215,7 @@ Json profile_record(const DocState &state);
 ProfilePtr profile_from_record(const Json &record);
 std::string hex_encode(const std::vector<std::uint8_t> &bytes);
 const DocState &history_state(const Document &doc, std::int64_t step);
+const DocState &history_source(const Document &doc, const Json &args, const char *step_key);
 Affected diff_states(const DocState &from, const DocState &to, const PixelRects &pixel_rects,
                      const PixelRects &mask_rects, const TouchedSet &touched);
 std::uint64_t assign_generations(DocState &to, const Affected &affected, std::uint64_t clock);
