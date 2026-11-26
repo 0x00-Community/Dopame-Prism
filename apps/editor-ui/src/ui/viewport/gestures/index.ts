@@ -17,6 +17,7 @@ import { typeTool } from './text.ts'
 import { countGesture, noteGesture } from './annotations.ts'
 import { perspectiveWarpGesture } from './perspectiveWarp.ts'
 import { sampleBrushGesture } from './contentAwareFill.ts'
+import { removeGesture } from './remove.ts'
 
 export type { GestureInput } from './context.ts'
 
@@ -65,6 +66,7 @@ export function begin(input: GestureInput): Gesture | null {
   if (active === 'patch') return patchTool(ctx)
   if (active === 'contentAwareMove') return patchTool(ctx, actions.contentAwareMove)
   if (active === 'redEye') return actions.fixRedEye(start.x, start.y), null
+  if (active === 'remove') return removeGesture(ctx)
   if (active === 'type' || active === 'typeMask') return typeTool(ctx, active === 'typeMask')
   if (active === 'crop') return crop(ctx)
   if (active === 'perspectiveCrop') return perspectiveCrop(ctx)

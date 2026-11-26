@@ -1968,6 +1968,10 @@ button.small {
   z-index: 1;
 }
 
+.remove-overlay {
+  opacity: 0.5;
+}
+
 .field-control {
   display: contents;
 }

@@ -246,7 +246,8 @@
 | Patch Tool（J） | 圈出要修的区域，拖到好的区域；“源 / 目标”；扩散、透明 | 选区外拖动画套索，选区内拖动显示移动后的选区轮廓，松开后 Worker 用修复画笔同一解算（选区作覆盖率）；“源”留选区在原处，“目标”同一事务里把选区移过去。没有“内容识别”模式、扩散与“透明”（`patch.apply`，protocol §5.0a） | `ui/viewport/gestures/select.ts` `patchTool`；`actions/retouch.ts` |
 | Content-Aware Move Tool（J） | 选中物体拖到别处，原处内容识别填充；模式 移动 / 扩展；结构、颜色；放下时变换 | 一个事务：`patch.apply`（目标模式，边缘融合）+ `fill.content_aware`（原选区，“扩展”时跳过）+ `selection.translate`；没有结构 / 颜色滑块与放下时变换 | `actions/retouch.ts` `contentAwareMove` |
 | Red Eye Tool（J） | 点红眼；瞳孔大小、变暗量 | 点击附近找最红的像素，按瞳孔大小定阈值做 8 连通增长，3×3 羽化，向暗中性灰替换（`red_eye.apply`）；找不到红色时给出警告、不改像素 | `fixRedEye` |
-| Healing Brush / Spot Healing Brush | 修复 | Healing 预览成仿制；Spot Healing 预览成半透明深色笔画（同 Photoshop）；提交后 Worker 的像素替换预览 | `actions/guard.ts` `commitStroke` |
+| Healing Brush / Spot Healing Brush | 修复；污点修复的类型 内容识别（默认）/ 创建纹理 / 近似匹配，对所有图层取样 | Healing 预览成仿制；Spot Healing 预览成半透明深色笔画（同 Photoshop）；提交后 Worker 的像素替换预览。选项栏 Type 三选一（`stroke.apply` 的 `type`，protocol §5，记在 `spotType`，缺省内容识别）；污点修复没有“对所有图层取样”和模式 | `actions/guard.ts` `commitStroke`；`ui/options/optionsBar.tsx` |
+| Remove Tool（J） | 涂抹要去掉的东西，松开后按周围内容填充；大小、对所有图层取样、每笔后移除（关掉时笔画累积，按 ✓ / Enter 才移除） | 同 Photoshop 的三项选项。拖动时页面在叠加画布上画半透明品红笔画（逐帧不过进程，ADR-004）；松开（或按 ✓ / Enter）时发一个 `stroke.remove`（protocol §5.0b），历史名 “Remove Tool”；Esc 或 ✗ 丢掉累积的笔画；圈住物体也会把圈内去掉（Worker 闭合笔画并填充围住的区域，叠加层只画笔画本身）。大小与画笔共用（`[` `]` 照样可用）。没有 Photoshop 的生成式 AI 模式 | `ui/viewport/gestures/remove.ts`；`actions/remove.ts`；`ui/overlays/removeStrokes.tsx` |
 | Background Eraser | Sampling、Limits、Tolerance、Protect Foreground Color | 拖动时反复发送到目前为止的整条笔画；第一次是新步骤，之后 amend | `actions/paint.ts` `backgroundErase` |
 | Magic Eraser | 擦掉油漆桶会填充的区域；在 Background 上先把它变成普通图层 “Layer 0” | 同；选项是油漆桶的设置加 Anti-alias（protocol §5.1） | `magicErase` |
 | Quick Selection | 第一笔 New，之后自动切到 Add | 同；拖动时反复发送整条笔画，第一次新步骤、之后 amend（protocol §5.6） | `quickSelect` |

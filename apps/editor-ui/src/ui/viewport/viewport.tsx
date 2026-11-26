@@ -16,6 +16,7 @@ import { PuppetOverlay } from '../overlays/puppet.tsx'
 import { PerspectiveWarpOverlay } from '../overlays/perspectiveWarp.tsx'
 import { AnnotationOverlay } from '../overlays/annotation.tsx'
 import { ContentAwareFillOverlay } from '../overlays/contentAwareFill.tsx'
+import { RemoveStrokesOverlay } from '../overlays/removeStrokes.tsx'
 import { FieldBlurOverlay } from '../overlays/fieldBlur.tsx'
 import { GuideOverlay } from '../overlays/guide.tsx'
 import { clearHud, PointerHud } from '../overlays/hud.tsx'
@@ -183,6 +184,7 @@ export function Viewport() {
         <PerspectiveWarpOverlay />
         <AnnotationOverlay />
         <ContentAwareFillOverlay />
+        <RemoveStrokesOverlay />
         <FieldBlurOverlay />
         <SelectionOverlay />
         <PathOverlay />

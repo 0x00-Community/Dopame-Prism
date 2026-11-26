@@ -1,5 +1,5 @@
 import type { CaFill, Measurement, MeasureScale, PurgeKind } from './types.ts'
-import type { ReplaceMode } from '../model/ops.ts'
+import type { RemoveStroke, ReplaceMode, SpotHealType } from '../model/ops.ts'
 import type { ProofSetup } from '../model/colorProfile.ts'
 import type { BlendMode } from '../model/types.ts'
 import { NO_SYMMETRY, type SymmetrySettings } from '../paint/symmetry.ts'
@@ -68,7 +68,7 @@ export interface CloneSlotState {
   readonly xf: CloneXf
 }
 
-export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
+export type ToolId = 'move' | 'marquee' | 'ellipse' | 'rowMarquee' | 'columnMarquee' | 'lasso' | 'polygon' | 'magneticLasso' | 'quickSelection' | 'wand' | 'crop' | 'perspectiveCrop' | 'pen' | 'freeformPen' | 'addAnchor' | 'deleteAnchor' | 'convertPoint' | 'type' | 'typeMask' | 'pathSelect' | 'directSelect' | 'rectangle' | 'roundedRect' | 'ellipseShape' | 'polygonShape' | 'lineShape' | 'customShape' | 'eyedropper' | 'note' | 'count' | 'colorSampler' | 'ruler' | 'brush' | 'pencil' | 'colorReplace' | 'mixer' | 'spotHealing' | 'remove' | 'healing' | 'patch' | 'contentAwareMove' | 'redEye' | 'cloneStamp' | 'patternStamp' | 'historyBrush' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'eraser' | 'backgroundEraser' | 'magicEraser' | 'bucket' | 'gradient' | 'hand' | 'rotateView' | 'zoom'
 
 export type SelectionMode = 'replace' | 'add' | 'subtract' | 'intersect'
 
@@ -329,6 +329,9 @@ export interface AppState {
   readonly patch: { readonly mode: 'source' | 'destination' }
   readonly colorReplace: ColorReplaceSettings
   readonly caMove: 'move' | 'extend'
+  readonly spotType: SpotHealType
+  readonly remove: { readonly sampleAll: boolean; readonly eachStroke: boolean }
+  readonly removeDraft: { readonly strokes: readonly RemoveStroke[]; readonly live: boolean; readonly version: number } | null
   readonly patternStamp: { readonly patternId: string | null; readonly aligned: boolean }
   readonly magnetic: { readonly width: number; readonly contrast: number; readonly frequency: number }
   readonly redEye: { readonly pupil: number; readonly darken: number }
@@ -664,6 +667,9 @@ class Store {
     magicEraser: { tolerance: 32, contiguous: true, allLayers: false, opacity: 1, antialias: true, mode: 'normal' },
     patch: { mode: 'source' },
     caMove: 'move',
+    spotType: 'content_aware',
+    remove: { sampleAll: false, eachStroke: true },
+    removeDraft: null,
     patternStamp: { patternId: null, aligned: true },
     magnetic: { width: 10, contrast: 10, frequency: 57 },
     colorReplace: { mode: 'color', sampling: 'continuous', limits: 'contiguous', tolerance: 30 },

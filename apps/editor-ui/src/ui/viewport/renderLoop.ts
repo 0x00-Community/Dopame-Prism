@@ -62,7 +62,7 @@ export function useRenderLoop(
       const t0 = performance.now()
       d.display.attach(canvas)
       const settings = store.state.tool === 'eraser' || store.state.tool === 'backgroundEraser' ? store.state.eraser : store.state.brush
-      const brushy = ['brush', 'pencil', 'colorReplace', 'patternStamp', 'eraser', 'backgroundEraser', 'quickSelection', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge', 'mixer'].includes(store.state.tool)
+      const brushy = ['brush', 'pencil', 'colorReplace', 'patternStamp', 'eraser', 'backgroundEraser', 'quickSelection', 'cloneStamp', 'historyBrush', 'healing', 'spotHealing', 'remove', 'dodge', 'burn', 'sponge', 'blur', 'sharpen', 'smudge', 'mixer'].includes(store.state.tool)
       const c = cursor.current
       const prefs = store.state.prefs
       const tipShown = prefs.paintingCursor === 'normal' || prefs.paintingCursor === 'full'

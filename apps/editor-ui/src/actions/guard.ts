@@ -4,7 +4,7 @@ import { store } from '../state/store.ts'
 import { op } from '../model/ops.ts'
 import type { LayerNode, LockName, Rect, Rgb } from '../model/types.ts'
 import { lockRefusal, commitLocal, guarded, channelArg } from './internal.ts'
-import type { ReplaceMode } from '../model/ops.ts'
+import type { ReplaceMode, SpotHealType } from '../model/ops.ts'
 import { notify } from '../state/notify.ts'
 
 export interface LayerGuard {
@@ -39,6 +39,7 @@ export interface StrokeCommit {
   readonly tool: 'brush' | 'pencil' | 'eraser' | 'clone' | 'heal' | 'spot_heal' | 'dodge' | 'burn' | 'sponge' | 'blur' | 'sharpen' | 'smudge' | 'history' | 'color_replace'
   readonly source?: { readonly dx: number; readonly dy: number }
   readonly finger?: boolean
+  readonly type?: SpotHealType
   readonly source_step?: number
   readonly source_snapshot?: number
   readonly range?: 'shadows' | 'midtones' | 'highlights'

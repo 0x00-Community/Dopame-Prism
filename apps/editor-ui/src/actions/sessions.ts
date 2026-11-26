@@ -6,6 +6,7 @@ import { penFinish } from './paths.ts'
 import { cancelPuppetWarp } from './puppet.ts'
 import { cancelPerspectiveWarp } from './perspectiveWarp.ts'
 import { cancelContentAwareFill } from './contentAwareFill.ts'
+import { cancelRemove } from './remove.ts'
 import { cancelDraft } from './selection.ts'
 import { cancelText } from './text.ts'
 import { cancelTiltShift } from './tiltShift.ts'
@@ -19,6 +20,7 @@ function openSession(): (() => void) | null {
   if (s.puppet) return cancelPuppetWarp
   if (s.perspWarp) return cancelPerspectiveWarp
   if (s.caFill) return cancelContentAwareFill
+  if (s.removeDraft && !s.removeDraft.live) return cancelRemove
   if (s.iris) return cancelIrisBlur
   if (s.tiltShift) return cancelTiltShift
   if (s.fieldBlur) return cancelFieldBlur

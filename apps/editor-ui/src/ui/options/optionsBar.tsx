@@ -84,6 +84,9 @@ export function OptionsBar() {
   const magic = useApp((s) => s.magicEraser)
   const patch = useApp((s) => s.patch)
   const caMove = useApp((s) => s.caMove)
+  const spotType = useApp((s) => s.spotType)
+  const removeOpts = useApp((s) => s.remove)
+  const removeDraft = useApp((s) => s.removeDraft)
   const redEye = useApp((s) => s.redEye)
   const cloneAligned = useApp((s) => s.cloneAligned)
   const tone = useApp((s) => s.tone)
@@ -508,6 +511,16 @@ export function OptionsBar() {
           <PressureToggle icon="pressureSize" on={brush.pressureSize} label="Always use pressure for size" onChange={(pressureSize) => actions.adjustBrush({ pressureSize })} />
           {SYMMETRY_TOOLS.includes(tool) ? <SymmetryMenu /> : null}
           {tool === 'patternStamp' ? <PatternStampOptions /> : null}
+          {tool === 'spotHealing' ? (
+            <>
+              <span className="options-divider" />
+              <Field label="Type:">
+                <Check label="Content-Aware" checked={spotType === 'content_aware'} onChange={() => store.set({ spotType: 'content_aware' })} />
+                <Check label="Create Texture" checked={spotType === 'texture'} onChange={() => store.set({ spotType: 'texture' })} />
+                <Check label="Proximity Match" checked={spotType === 'proximity'} onChange={() => store.set({ spotType: 'proximity' })} />
+              </Field>
+            </>
+          ) : null}
           {tool === 'cloneStamp' || tool === 'healing' ? (
             <>
               <span className="options-divider" />
@@ -532,6 +545,26 @@ export function OptionsBar() {
             <Slider value={Math.round((bge.tolerance / 255) * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => setBge({ tolerance: Math.round((v / 100) * 255) })} width={90} />
           </Field>
           <Check label="Protect Foreground Color" checked={bge.protect} onChange={(protect) => setBge({ protect })} />
+        </>
+      ) : null}
+      {tool === 'remove' ? (
+        <>
+          <Field label="Size:">
+            <Slider value={brush.size} min={1} max={500} format={(v) => `${v} px`} onChange={(v) => actions.adjustBrush({ size: v })} width={110} />
+          </Field>
+          <Check label="Sample All Layers" checked={removeOpts.sampleAll} onChange={(sampleAll) => store.set((s) => ({ remove: { ...s.remove, sampleAll } }))} />
+          <Check label="Remove after each stroke" checked={removeOpts.eachStroke} onChange={(eachStroke) => store.set((s) => ({ remove: { ...s.remove, eachStroke } }))} />
+          {removeDraft && !removeDraft.live ? (
+            <>
+              <span className="grow" />
+              <button className="small" title="Cancel (Esc)" onPointerUp={() => actions.cancelRemove()}>
+                <Icon name="x" size={13} />
+              </button>
+              <button className="small primary" title="Remove (Enter)" onPointerUp={() => actions.commitRemove()}>
+                <Icon name="check" size={13} />
+              </button>
+            </>
+          ) : null}
         </>
       ) : null}
       {tool === 'patch' ? (

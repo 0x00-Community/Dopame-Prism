@@ -107,6 +107,8 @@
 | `ruler` | 标尺工具的测量线（文档像素） |
 | `transform` | 自由变换：`selection` = 只变换选中的像素（protocol §5.5）；`outline` = Select ▸ Transform Selection（只动选区，不动像素）；`quad` = 角或边被当作任意四边形拖过（Skew / Distort / Perspective），`mode` 来自 Edit ▸ Transform 或 ⌘ 拖动 |
 | `macros` / `macroSelection` / `macroRecording` / `macroPlaying` | 动作面板：组、当前选择、正在录制 / 播放的动作 |
+| `spotType` | 污点修复画笔的类型（`content_aware` / `texture` / `proximity`），提交时作为 `stroke.apply` 的 `type` |
+| `remove` / `removeDraft` | 移除工具的选项（对所有图层取样、每笔后移除）；还没提交的笔画（每笔 `{size, dabs}`，文档像素）、是否正在画、版本号。正在画的那笔的 `dabs` 由 `actions/remove.ts` 原地追加，版本号 +1 触发叠加层重画；提交成功后只删掉已提交的那几笔，提交期间新画的笔留下 |
 
 ## 5. 类型说明（`model/types.ts`）
 

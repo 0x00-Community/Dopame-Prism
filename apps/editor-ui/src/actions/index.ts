@@ -53,6 +53,7 @@ export {
 } from './layers.ts'
 export { fillWith, definePattern, fillSelection } from './fill.ts'
 export { patchSelection, contentAwareMove, fixRedEye, matting } from './retouch.ts'
+export { addRemoveDabs, beginRemoveStroke, cancelRemove, commitRemove, endRemoveStroke } from './remove.ts'
 export {
   trimImage,
   setCrop,

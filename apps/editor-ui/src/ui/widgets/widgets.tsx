@@ -30,6 +30,7 @@ const GLYPHS = {
   eyeOff: 0xe0bb,
   plus: 0xe13d,
   bandage: 0xe61d,
+  brushCleaning: 0xe666,
   patch: 0xe509,
   contentAwareMove: 0xe1c4,
   pencil: 0xe1f9,

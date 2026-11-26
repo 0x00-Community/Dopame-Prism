@@ -118,6 +118,10 @@ function shortcut(e: KeyboardEvent): boolean {
     if (key === 'enter') return actions.commitFieldBlur(), true
     if (key === 'escape') return actions.cancelFieldBlur(), true
   }
+  if (store.state.removeDraft && !store.state.removeDraft.live) {
+    if (key === 'enter') return actions.commitRemove(), true
+    if (key === 'escape') return actions.cancelRemove(), true
+  }
   if (store.state.caFill) {
     if (key === 'enter') return actions.commitContentAwareFill(), true
     if (key === 'escape') return actions.cancelContentAwareFill(), true

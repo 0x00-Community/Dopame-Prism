@@ -50,6 +50,7 @@ export const CURSORS: Record<ToolId, string> = {
   historyBrush: 'none',
   healing: 'none',
   spotHealing: 'none',
+  remove: 'none',
   patch: 'crosshair',
   contentAwareMove: 'crosshair',
   redEye: 'crosshair',
