@@ -1,0 +1,112 @@
+== round 1 main box 4400 850 1260 1590 load { 12.26 11.39 9.34 }
+6000x4000 object box around the blob         median   272.92 ms  min   270.12  max   289.73  (worker_ms median   272.92)  n=9
+  window 1736x2066 step 8, 3 iterations, 93729 coarse nodes, 37932 band nodes in 14 tiles, 370207 px selected; last run: read 3.5 model 8.0 cut 174.0 refine 87.6 ms
+6000x4000 object lasso around the blob       median   583.56 ms  min   531.81  max   686.87  (worker_ms median   583.56)  n=9
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4095594 px selected; last run: read 18.5 model 12.2 cut 293.7 refine 255.9 ms
+6000x4000 select subject                     median   626.97 ms  min   538.09  max  1071.65  (worker_ms median   626.97)  n=9
+  window 6000x4000 step 20, 3 iterations, 177912 coarse nodes, 221904 band nodes in 80 tiles, 3627962 px selected; last run: read 53.7 model 19.2 cut 46.7 refine 503.2 ms
+== round 1 main box 200 800 5300 2700 load { 12.09 11.37 9.36 }
+6000x4000 object box around the blob         median   661.46 ms  min   581.50  max   700.01  (worker_ms median   661.46)  n=9
+  window 6000x3995 step 20, 2 iterations, 71550 coarse nodes, 249812 band nodes in 103 tiles, 4476105 px selected; last run: read 29.1 model 6.2 cut 69.5 refine 552.5 ms
+6000x4000 object lasso around the blob       median   573.01 ms  min   549.48  max   644.28  (worker_ms median   573.01)  n=9
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4095594 px selected; last run: read 14.4 model 11.6 cut 274.6 refine 259.9 ms
+6000x4000 select subject                     median   538.08 ms  min   497.16  max   567.89  (worker_ms median   538.08)  n=9
+  window 6000x4000 step 20, 3 iterations, 177912 coarse nodes, 221904 band nodes in 80 tiles, 3627962 px selected; last run: read 30.6 model 11.9 cut 37.1 refine 430.8 ms
+== round 1 new box 4400 850 1260 1590 load { 11.92 11.37 9.40 }
+6000x4000 object box around the blob         median   241.18 ms  min   228.70  max   263.55  (worker_ms median   241.18)  n=9
+  window 1736x2066 step 8, 3 iterations, 93729 coarse nodes, 37932 band nodes in 14 tiles, 370207 px selected; last run: read 3.6 model 8.9 cut 171.8 refine 42.6 (tiles 0.7, band cut 20.6 in 20 pieces) ms
+6000x4000 object lasso around the blob       median   422.21 ms  min   385.37  max   455.84  (worker_ms median   422.21)  n=9
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4096124 px selected; last run: read 11.5 model 8.0 cut 269.6 refine 93.5 (tiles 2.8, band cut 44.9 in 53 pieces) ms
+6000x4000 select subject                     median   329.28 ms  min   280.72  max   378.15  (worker_ms median   329.28)  n=9
+  window 6000x4000 step 20, 5 iterations, 296520 coarse nodes, 251244 band nodes in 101 tiles, 4452798 px selected; last run: read 30.7 model 18.4 cut 59.8 refine 183.5 (tiles 5.3, band cut 105.9 in 96 pieces) ms
+== round 1 new box 200 800 5300 2700 load { 11.25 11.24 9.38 }
+6000x4000 object box around the blob         median   361.16 ms  min   278.34  max   484.94  (worker_ms median   361.16)  n=9
+  window 6000x3995 step 20, 2 iterations, 71550 coarse nodes, 249812 band nodes in 103 tiles, 4475996 px selected; last run: read 52.8 model 13.7 cut 151.8 refine 172.1 (tiles 4.3, band cut 93.4 in 94 pieces) ms
+6000x4000 object lasso around the blob       median   473.22 ms  min   428.92  max   540.55  (worker_ms median   473.22)  n=9
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4096124 px selected; last run: read 11.5 model 8.6 cut 299.0 refine 117.0 (tiles 2.6, band cut 69.6 in 53 pieces) ms
+6000x4000 select subject                     median   350.09 ms  min   291.63  max   388.18  (worker_ms median   350.09)  n=9
+  window 6000x4000 step 20, 5 iterations, 296520 coarse nodes, 251244 band nodes in 101 tiles, 4452798 px selected; last run: read 49.0 model 33.2 cut 105.4 refine 191.1 (tiles 7.6, band cut 106.7 in 96 pieces) ms
+== round 2 main box 4400 850 1260 1590 load { 12.45 11.50 9.49 }
+6000x4000 object box around the blob         median   319.26 ms  min   296.13  max   376.55  (worker_ms median   319.26)  n=9
+  window 1736x2066 step 8, 3 iterations, 93729 coarse nodes, 37932 band nodes in 14 tiles, 370207 px selected; last run: read 12.7 model 10.9 cut 180.1 refine 99.5 ms
+6000x4000 object lasso around the blob       median   742.94 ms  min   619.75  max  1562.77  (worker_ms median   742.94)  n=9
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4095594 px selected; last run: read 17.2 model 11.5 cut 305.7 refine 409.8 ms
+6000x4000 select subject                     median   620.98 ms  min   549.77  max   772.21  (worker_ms median   620.98)  n=9
+  window 6000x4000 step 20, 3 iterations, 177912 coarse nodes, 221904 band nodes in 80 tiles, 3627962 px selected; last run: read 29.4 model 9.8 cut 41.9 refine 536.1 ms
+== round 2 main box 200 800 5300 2700 load { 13.54 11.79 9.63 }
+6000x4000 object box around the blob         median   691.05 ms  min   609.42  max   961.91  (worker_ms median   691.05)  n=9
+  window 6000x3995 step 20, 2 iterations, 71550 coarse nodes, 249812 band nodes in 103 tiles, 4476105 px selected; last run: read 51.2 model 8.6 cut 77.0 refine 569.8 ms
+6000x4000 object lasso around the blob       median   715.71 ms  min   651.65  max   839.79  (worker_ms median   715.71)  n=9
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4095594 px selected; last run: read 45.3 model 22.0 cut 412.9 refine 356.3 ms
+6000x4000 select subject                     median   653.91 ms  min   589.13  max   710.84  (worker_ms median   653.91)  n=9
+  window 6000x4000 step 20, 3 iterations, 177912 coarse nodes, 221904 band nodes in 80 tiles, 3627962 px selected; last run: read 43.9 model 19.8 cut 56.1 refine 526.5 ms
+== round 2 new box 4400 850 1260 1590 load { 14.54 12.12 9.80 }
+6000x4000 object box around the blob         median   285.20 ms  min   262.23  max   360.24  (worker_ms median   285.20)  n=9
+  window 1736x2066 step 8, 3 iterations, 93729 coarse nodes, 37932 band nodes in 14 tiles, 370207 px selected; last run: read 3.7 model 8.6 cut 190.6 refine 57.2 (tiles 1.4, band cut 24.9 in 20 pieces) ms
+6000x4000 object lasso around the blob       median   432.47 ms  min   410.64  max   478.47  (worker_ms median   432.47)  n=9
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4096124 px selected; last run: read 11.4 model 13.7 cut 286.9 refine 96.2 (tiles 2.0, band cut 49.5 in 53 pieces) ms
+6000x4000 select subject                     median   302.68 ms  min   283.62  max   371.23  (worker_ms median   302.68)  n=9
+  window 6000x4000 step 20, 5 iterations, 296520 coarse nodes, 251244 band nodes in 101 tiles, 4452798 px selected; last run: read 32.7 model 16.0 cut 66.0 refine 167.5 (tiles 4.0, band cut 93.5 in 96 pieces) ms
+== round 2 new box 200 800 5300 2700 load { 14.56 12.20 9.85 }
+6000x4000 object box around the blob         median   313.96 ms  min   261.53  max   338.22  (worker_ms median   313.96)  n=9
+  window 6000x3995 step 20, 2 iterations, 71550 coarse nodes, 249812 band nodes in 103 tiles, 4475996 px selected; last run: read 22.3 model 8.0 cut 72.4 refine 152.5 (tiles 2.9, band cut 81.2 in 94 pieces) ms
+6000x4000 object lasso around the blob       median   427.92 ms  min   396.16  max   505.14  (worker_ms median   427.92)  n=9
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4096124 px selected; last run: read 15.6 model 11.6 cut 302.5 refine 129.8 (tiles 2.3, band cut 66.6 in 53 pieces) ms
+6000x4000 select subject                     median   306.59 ms  min   279.17  max   410.04  (worker_ms median   306.59)  n=9
+  window 6000x4000 step 20, 5 iterations, 296520 coarse nodes, 251244 band nodes in 101 tiles, 4452798 px selected; last run: read 27.6 model 25.2 cut 74.5 refine 157.3 (tiles 4.4, band cut 82.9 in 96 pieces) ms
+== round 1 main box 4400 850 1260 1590 load { 5.98 6.70 7.67 }
+6000x4000 object box around the blob         median   233.00 ms  min   229.52  max   242.90  (worker_ms median   233.00)  n=7
+  window 1736x2066 step 8, 3 iterations, 93729 coarse nodes, 37932 band nodes in 14 tiles, 370207 px selected; last run: read 2.6 model 6.9 cut 155.4 refine 76.4 ms
+6000x4000 object lasso around the blob       median   473.44 ms  min   461.70  max   487.78  (worker_ms median   473.44)  n=7
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4095594 px selected; last run: read 10.9 model 8.6 cut 245.3 refine 212.9 ms
+6000x4000 select subject                     median   430.84 ms  min   412.97  max   452.48  (worker_ms median   430.84)  n=7
+  window 6000x4000 step 20, 3 iterations, 177912 coarse nodes, 221904 band nodes in 80 tiles, 3627962 px selected; last run: read 16.7 model 9.3 cut 32.6 refine 390.3 ms
+== round 1 main box 200 800 5300 2700 load { 6.07 6.70 7.66 }
+6000x4000 object box around the blob         median   501.79 ms  min   470.79  max   555.84  (worker_ms median   501.79)  n=7
+  window 6000x3995 step 20, 2 iterations, 71550 coarse nodes, 249812 band nodes in 103 tiles, 4476105 px selected; last run: read 17.3 model 5.6 cut 61.8 refine 415.4 ms
+6000x4000 object lasso around the blob       median   494.52 ms  min   474.14  max   529.71  (worker_ms median   494.52)  n=7
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4095594 px selected; last run: read 9.3 model 7.7 cut 234.1 refine 220.9 ms
+6000x4000 select subject                     median   451.39 ms  min   440.50  max   483.96  (worker_ms median   451.39)  n=7
+  window 6000x4000 step 20, 3 iterations, 177912 coarse nodes, 221904 band nodes in 80 tiles, 3627962 px selected; last run: read 20.2 model 9.3 cut 29.6 refine 395.5 ms
+== round 1 new box 4400 850 1260 1590 load { 6.19 6.71 7.66 }
+6000x4000 object box around the blob         median   194.78 ms  min   187.13  max   213.33  (worker_ms median   194.78)  n=7
+  window 1736x2066 step 8, 3 iterations, 93729 coarse nodes, 37932 band nodes in 14 tiles, 370207 px selected; last run: read 2.4 model 6.0 cut 144.2 refine 33.3 (tiles 0.5, band cut 16.6 in 20 pieces) ms
+6000x4000 object lasso around the blob       median   345.29 ms  min   315.60  max   351.59  (worker_ms median   345.29)  n=7
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4096124 px selected; last run: read 14.3 model 8.2 cut 256.6 refine 65.3 (tiles 1.5, band cut 34.1 in 53 pieces) ms
+6000x4000 select subject                     median   216.13 ms  min   198.40  max   219.28  (worker_ms median   216.13)  n=7
+  window 6000x4000 step 20, 5 iterations, 296520 coarse nodes, 251244 band nodes in 101 tiles, 4452798 px selected; last run: read 18.9 model 18.2 cut 55.4 refine 123.0 (tiles 3.0, band cut 70.1 in 96 pieces) ms
+== round 1 new box 200 800 5300 2700 load { 6.17 6.70 7.65 }
+6000x4000 object box around the blob         median   250.40 ms  min   238.16  max   281.87  (worker_ms median   250.40)  n=7
+  window 6000x3995 step 20, 2 iterations, 71550 coarse nodes, 249812 band nodes in 103 tiles, 4475994 px selected; last run: read 17.5 model 7.2 cut 73.7 refine 152.4 (tiles 3.0, band cut 73.7 in 94 pieces) ms
+6000x4000 object lasso around the blob       median   337.99 ms  min   327.93  max   405.73  (worker_ms median   337.99)  n=7
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4096124 px selected; last run: read 9.2 model 7.8 cut 241.2 refine 67.6 (tiles 1.4, band cut 34.8 in 53 pieces) ms
+6000x4000 select subject                     median   197.11 ms  min   187.86  max   219.34  (worker_ms median   197.11)  n=7
+  window 6000x4000 step 20, 5 iterations, 296520 coarse nodes, 251244 band nodes in 101 tiles, 4452798 px selected; last run: read 16.5 model 14.0 cut 49.3 refine 113.5 (tiles 2.7, band cut 62.4 in 96 pieces) ms
+== round 2 main box 4400 850 1260 1590 load { 5.91 6.63 7.61 }
+6000x4000 object box around the blob         median   234.07 ms  min   229.48  max   252.29  (worker_ms median   234.07)  n=7
+  window 1736x2066 step 8, 3 iterations, 93729 coarse nodes, 37932 band nodes in 14 tiles, 370207 px selected; last run: read 2.6 model 6.7 cut 150.2 refine 73.1 ms
+6000x4000 object lasso around the blob       median   489.79 ms  min   469.51  max   556.91  (worker_ms median   489.79)  n=7
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4095594 px selected; last run: read 9.8 model 8.0 cut 241.3 refine 208.3 ms
+6000x4000 select subject                     median   420.70 ms  min   402.25  max   427.84  (worker_ms median   420.70)  n=7
+  window 6000x4000 step 20, 3 iterations, 177912 coarse nodes, 221904 band nodes in 80 tiles, 3627962 px selected; last run: read 17.6 model 8.4 cut 31.0 refine 360.1 ms
+== round 2 main box 200 800 5300 2700 load { 5.84 6.60 7.59 }
+6000x4000 object box around the blob         median   496.13 ms  min   483.49  max   518.99  (worker_ms median   496.13)  n=7
+  window 6000x3995 step 20, 2 iterations, 71550 coarse nodes, 249812 band nodes in 103 tiles, 4476105 px selected; last run: read 16.1 model 5.6 cut 63.7 refine 415.0 ms
+6000x4000 object lasso around the blob       median   459.87 ms  min   449.61  max   483.06  (worker_ms median   459.87)  n=7
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4095594 px selected; last run: read 10.2 model 8.8 cut 232.2 refine 196.1 ms
+6000x4000 select subject                     median   408.96 ms  min   385.87  max   430.97  (worker_ms median   408.96)  n=7
+  window 6000x4000 step 20, 3 iterations, 177912 coarse nodes, 221904 band nodes in 80 tiles, 3627962 px selected; last run: read 19.4 model 7.8 cut 27.6 refine 371.6 ms
+== round 2 new box 4400 850 1260 1590 load { 5.80 6.56 7.57 }
+6000x4000 object box around the blob         median   207.29 ms  min   194.14  max   229.61  (worker_ms median   207.29)  n=7
+  window 1736x2066 step 8, 3 iterations, 93729 coarse nodes, 37932 band nodes in 14 tiles, 370207 px selected; last run: read 3.0 model 6.6 cut 183.1 refine 35.6 (tiles 0.5, band cut 17.2 in 20 pieces) ms
+6000x4000 object lasso around the blob       median   313.84 ms  min   304.96  max   331.21  (worker_ms median   313.84)  n=7
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4096124 px selected; last run: read 9.8 model 6.6 cut 221.7 refine 64.9 (tiles 1.5, band cut 35.5 in 53 pieces) ms
+6000x4000 select subject                     median   187.84 ms  min   182.70  max   193.61  (worker_ms median   187.84)  n=7
+  window 6000x4000 step 20, 5 iterations, 296520 coarse nodes, 251244 band nodes in 101 tiles, 4452798 px selected; last run: read 15.6 model 13.8 cut 47.9 refine 106.8 (tiles 1.8, band cut 61.1 in 96 pieces) ms
+== round 2 new box 200 800 5300 2700 load { 5.89 6.57 7.56 }
+6000x4000 object box around the blob         median   207.04 ms  min   202.40  max   213.54  (worker_ms median   207.04)  n=7
+  window 6000x3995 step 20, 2 iterations, 71550 coarse nodes, 249812 band nodes in 103 tiles, 4475994 px selected; last run: read 16.2 model 5.5 cut 64.8 refine 114.1 (tiles 2.7, band cut 56.1 in 94 pieces) ms
+6000x4000 object lasso around the blob       median   305.27 ms  min   302.44  max   328.71  (worker_ms median   305.27)  n=7
+  window 3265x3672 step 16, 5 iterations, 103300 coarse nodes, 96592 band nodes in 49 tiles, 4096124 px selected; last run: read 8.9 model 6.6 cut 219.0 refine 71.9 (tiles 1.5, band cut 39.2 in 53 pieces) ms
+6000x4000 select subject                     median   191.04 ms  min   169.72  max   207.61  (worker_ms median   191.04)  n=7
+  window 6000x4000 step 20, 5 iterations, 296520 coarse nodes, 251244 band nodes in 101 tiles, 4452798 px selected; last run: read 15.7 model 15.7 cut 54.2 refine 115.3 (tiles 6.1, band cut 61.9 in 96 pieces) ms

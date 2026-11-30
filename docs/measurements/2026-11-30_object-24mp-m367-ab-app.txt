@@ -1,0 +1,168 @@
+load main 1 { 12.64 10.62 10.05 }
+load main 2 { 11.78 10.50 10.01 }
+load main 3 { 10.80 10.33 9.96 }
+main {"kind":"edit","name":"Object Selection","ms":312.251,"workerMs":293.235,"rpcMs":299.96212500000183}
+main {"kind":"gesture","name":"object-selection","ms":315.688,"applied":313.3}
+main {"kind":"edit","name":"Object Selection","ms":681.655,"workerMs":606.344,"rpcMs":610.012625000003}
+main {"kind":"gesture","name":"object-selection","ms":684.25,"applied":681.9}
+main {"kind":"edit","name":"Select Subject","ms":522.718,"workerMs":487.554,"rpcMs":489.63000000000466}
+main {"kind":"gesture","name":"select-subject","ms":524.533,"applied":522.8}
+main {"kind":"edit","name":"Object Selection","ms":270.394,"workerMs":259.406,"rpcMs":261.56604100000186}
+main {"kind":"gesture","name":"object-selection","ms":279.746,"applied":270.6}
+main {"kind":"edit","name":"Object Selection","ms":638.969,"workerMs":591.816,"rpcMs":593.6026659999916}
+main {"kind":"gesture","name":"object-selection","ms":641.503,"applied":639.1}
+main {"kind":"edit","name":"Select Subject","ms":561.754,"workerMs":519.014,"rpcMs":524.6710420000018}
+main {"kind":"gesture","name":"select-subject","ms":563.611,"applied":561.9}
+main {"kind":"edit","name":"Object Selection","ms":278.188,"workerMs":267.507,"rpcMs":270.0993749999907}
+main {"kind":"gesture","name":"object-selection","ms":279.747,"applied":278.3}
+main {"kind":"edit","name":"Object Selection","ms":614.927,"workerMs":566.137,"rpcMs":567.9017920000042}
+main {"kind":"gesture","name":"object-selection","ms":616.534,"applied":615.1}
+main {"kind":"edit","name":"Select Subject","ms":541.568,"workerMs":497.783,"rpcMs":499.97979200000555}
+main {"kind":"gesture","name":"select-subject","ms":543.501,"applied":541.8}
+load new 1 { 9.51 10.16 9.91 }
+load new 2 { 8.58 9.94 9.84 }
+load new 3 { 7.86 9.74 9.77 }
+new {"kind":"edit","name":"Object Selection","ms":231.784,"workerMs":218.862,"rpcMs":221.53779099999883}
+new {"kind":"gesture","name":"object-selection","ms":234.148,"applied":232.2}
+new {"kind":"edit","name":"Object Selection","ms":342.253,"workerMs":285.934,"rpcMs":288.591333999997}
+new {"kind":"gesture","name":"object-selection","ms":348.426,"applied":342.5}
+new {"kind":"edit","name":"Select Subject","ms":310.229,"workerMs":262.455,"rpcMs":264.15729199999987}
+new {"kind":"gesture","name":"select-subject","ms":311.456,"applied":310.3}
+new {"kind":"edit","name":"Object Selection","ms":175.811,"workerMs":169.171,"rpcMs":170.81612499999756}
+new {"kind":"gesture","name":"object-selection","ms":176.982,"applied":175.9}
+new {"kind":"edit","name":"Object Selection","ms":239.421,"workerMs":205.011,"rpcMs":206.48062500000378}
+new {"kind":"gesture","name":"object-selection","ms":249.255,"applied":239.5}
+new {"kind":"edit","name":"Select Subject","ms":185.685,"workerMs":157.276,"rpcMs":159.81291699999565}
+new {"kind":"gesture","name":"select-subject","ms":200.732,"applied":185.7}
+new {"kind":"edit","name":"Object Selection","ms":150.49,"workerMs":144.665,"rpcMs":146.1495419999992}
+new {"kind":"gesture","name":"object-selection","ms":155.6,"applied":150.6}
+new {"kind":"edit","name":"Object Selection","ms":216.181,"workerMs":180.057,"rpcMs":181.15920800000458}
+new {"kind":"gesture","name":"object-selection","ms":227.657,"applied":216.3}
+new {"kind":"edit","name":"Select Subject","ms":334.992,"workerMs":277.531,"rpcMs":283.88262499999837}
+new {"kind":"gesture","name":"select-subject","ms":338.171,"applied":335.1}
+load main 1 { 5.84 9.03 9.51 }
+load main 2 { 5.09 8.76 9.41 }
+load main 3 { 5.20 8.67 9.37 }
+main {"kind":"edit","name":"Object Selection","ms":185.159,"workerMs":174.634,"rpcMs":178.10666599999604}
+main {"kind":"gesture","name":"object-selection","ms":186.422,"applied":185.4}
+main {"kind":"edit","name":"Object Selection","ms":394.602,"workerMs":353.251,"rpcMs":354.9460419999996}
+main {"kind":"gesture","name":"object-selection","ms":408.666,"applied":394.8}
+main {"kind":"edit","name":"Select Subject","ms":290.012,"workerMs":269.827,"rpcMs":270.7193330000009}
+main {"kind":"gesture","name":"select-subject","ms":298.283,"applied":290}
+main {"kind":"edit","name":"Object Selection","ms":177.461,"workerMs":170.425,"rpcMs":172.49737500000265}
+main {"kind":"gesture","name":"object-selection","ms":178.567,"applied":177.6}
+main {"kind":"edit","name":"Object Selection","ms":438.138,"workerMs":408.531,"rpcMs":409.99441699999807}
+main {"kind":"gesture","name":"object-selection","ms":449.553,"applied":438.3}
+main {"kind":"edit","name":"Select Subject","ms":330.065,"workerMs":312.764,"rpcMs":314.15929199999664}
+main {"kind":"gesture","name":"select-subject","ms":330.757,"applied":330.1}
+main {"kind":"edit","name":"Object Selection","ms":161.059,"workerMs":155.878,"rpcMs":156.9885839999988}
+main {"kind":"gesture","name":"object-selection","ms":161.883,"applied":161.1}
+main {"kind":"edit","name":"Object Selection","ms":432.695,"workerMs":387.969,"rpcMs":390.9424160000053}
+main {"kind":"gesture","name":"object-selection","ms":442.946,"applied":432.8}
+main {"kind":"edit","name":"Select Subject","ms":311.779,"workerMs":288.156,"rpcMs":289.8574579999986}
+main {"kind":"gesture","name":"select-subject","ms":312.654,"applied":311.9}
+load new 1 { 4.06 7.98 9.09 }
+load new 2 { 4.54 7.95 9.06 }
+load new 3 { 4.54 7.84 9.01 }
+new {"kind":"edit","name":"Object Selection","ms":162.747,"workerMs":151.599,"rpcMs":153.34862500000236}
+new {"kind":"gesture","name":"object-selection","ms":164.509,"applied":163.1}
+new {"kind":"edit","name":"Object Selection","ms":255.921,"workerMs":212.503,"rpcMs":214.53079199999775}
+new {"kind":"gesture","name":"object-selection","ms":259.231,"applied":256}
+new {"kind":"edit","name":"Select Subject","ms":245.497,"workerMs":205.212,"rpcMs":207.09108299999934}
+new {"kind":"gesture","name":"select-subject","ms":246.375,"applied":245.6}
+new {"kind":"edit","name":"Object Selection","ms":179.117,"workerMs":165.279,"rpcMs":170.66404200000034}
+new {"kind":"gesture","name":"object-selection","ms":180.586,"applied":179.4}
+new {"kind":"edit","name":"Object Selection","ms":238.527,"workerMs":199.432,"rpcMs":201.61933399999907}
+new {"kind":"gesture","name":"object-selection","ms":250.247,"applied":238.6}
+new {"kind":"edit","name":"Select Subject","ms":252.367,"workerMs":214.006,"rpcMs":216.12337500000285}
+new {"kind":"gesture","name":"select-subject","ms":258.104,"applied":252.5}
+new {"kind":"edit","name":"Object Selection","ms":181.192,"workerMs":162.701,"rpcMs":164.70970800000214}
+new {"kind":"gesture","name":"object-selection","ms":187.304,"applied":181.3}
+new {"kind":"edit","name":"Object Selection","ms":286.602,"workerMs":241.583,"rpcMs":244.03641700000298}
+new {"kind":"gesture","name":"object-selection","ms":294.173,"applied":286.7}
+new {"kind":"edit","name":"Select Subject","ms":253.045,"workerMs":218.774,"rpcMs":219.93424999999115}
+new {"kind":"gesture","name":"select-subject","ms":254.134,"applied":253.1}
+load new 1 { 6.45 7.49 8.72 }
+load new 2 { 6.38 7.45 8.68 }
+load new 3 { 6.55 7.45 8.67 }
+new {"kind":"edit","name":"Object Selection","ms":243.305,"workerMs":218.316,"rpcMs":229.0794590000005}
+new {"kind":"gesture","name":"object-selection","ms":245.141,"applied":243.7}
+new {"kind":"edit","name":"Object Selection","ms":392.441,"workerMs":312.979,"rpcMs":316.81833400000323}
+new {"kind":"gesture","name":"object-selection","ms":393.836,"applied":392.6}
+new {"kind":"edit","name":"Select Subject","ms":323.907,"workerMs":273.36,"rpcMs":277.1411249999983}
+new {"kind":"gesture","name":"select-subject","ms":324.923,"applied":324}
+new {"kind":"edit","name":"Object Selection","ms":254.407,"workerMs":243.064,"rpcMs":245.85866700000042}
+new {"kind":"gesture","name":"object-selection","ms":262.634,"applied":254.7}
+new {"kind":"edit","name":"Object Selection","ms":394.252,"workerMs":340.337,"rpcMs":342.8005409999969}
+new {"kind":"gesture","name":"object-selection","ms":401.397,"applied":394.4}
+new {"kind":"edit","name":"Select Subject","ms":321.374,"workerMs":267.041,"rpcMs":269.53016700000444}
+new {"kind":"gesture","name":"select-subject","ms":322.552,"applied":321.5}
+new {"kind":"edit","name":"Object Selection","ms":226.607,"workerMs":217.6,"rpcMs":219.58716699999786}
+new {"kind":"gesture","name":"object-selection","ms":231.354,"applied":226.7}
+new {"kind":"edit","name":"Object Selection","ms":322.782,"workerMs":270.388,"rpcMs":272.0784580000036}
+new {"kind":"gesture","name":"object-selection","ms":324.47,"applied":323}
+new {"kind":"edit","name":"Select Subject","ms":364.519,"workerMs":328.18,"rpcMs":330.30049999999756}
+new {"kind":"gesture","name":"select-subject","ms":368.432,"applied":364.6}
+load main 1 { 6.12 7.24 8.54 }
+load main 2 { 6.02 7.18 8.51 }
+load main 3 { 5.49 7.02 8.43 }
+main {"kind":"edit","name":"Object Selection","ms":271.438,"workerMs":247.491,"rpcMs":251.4594999999972}
+main {"kind":"gesture","name":"object-selection","ms":273.381,"applied":271.9}
+main {"kind":"edit","name":"Object Selection","ms":609.293,"workerMs":538.06,"rpcMs":542.2004589999997}
+main {"kind":"gesture","name":"object-selection","ms":612.616,"applied":609.6}
+main {"kind":"edit","name":"Select Subject","ms":514.293,"workerMs":463.175,"rpcMs":469.61587500000314}
+main {"kind":"gesture","name":"select-subject","ms":519.618,"applied":514.5}
+main {"kind":"edit","name":"Object Selection","ms":255.887,"workerMs":244.425,"rpcMs":247.3280829999967}
+main {"kind":"gesture","name":"object-selection","ms":263.715,"applied":256.1}
+main {"kind":"edit","name":"Object Selection","ms":681.097,"workerMs":595.766,"rpcMs":598.8845000000074}
+main {"kind":"gesture","name":"object-selection","ms":682.81,"applied":681.3}
+main {"kind":"edit","name":"Select Subject","ms":514.106,"workerMs":459.323,"rpcMs":475.5895409999939}
+main {"kind":"gesture","name":"select-subject","ms":522.967,"applied":514.2}
+main {"kind":"edit","name":"Object Selection","ms":246.886,"workerMs":235.851,"rpcMs":238.60674999999173}
+main {"kind":"gesture","name":"object-selection","ms":253.317,"applied":247.1}
+main {"kind":"edit","name":"Object Selection","ms":593.05,"workerMs":535.782,"rpcMs":543.2922079999989}
+main {"kind":"gesture","name":"object-selection","ms":600.386,"applied":593.3}
+main {"kind":"edit","name":"Select Subject","ms":545.317,"workerMs":485.051,"rpcMs":494.10558299999684}
+main {"kind":"gesture","name":"select-subject","ms":547.141,"applied":545.6}
+load new 1 { 5.74 6.91 8.33 }
+load new 2 { 5.39 6.80 8.28 }
+load new 3 { 5.40 6.75 8.24 }
+new {"kind":"edit","name":"Object Selection","ms":228.431,"workerMs":208.612,"rpcMs":217.65062500000204}
+new {"kind":"gesture","name":"object-selection","ms":231.313,"applied":229}
+new {"kind":"edit","name":"Object Selection","ms":457.419,"workerMs":390.566,"rpcMs":394.6158329999962}
+new {"kind":"gesture","name":"object-selection","ms":459.781,"applied":457.7}
+new {"kind":"edit","name":"Select Subject","ms":282.994,"workerMs":226.371,"rpcMs":232.95899999999892}
+new {"kind":"gesture","name":"select-subject","ms":284.374,"applied":283.2}
+new {"kind":"edit","name":"Object Selection","ms":230.389,"workerMs":217.645,"rpcMs":220.30320900000152}
+new {"kind":"gesture","name":"object-selection","ms":237.38,"applied":230.5}
+new {"kind":"edit","name":"Object Selection","ms":292.969,"workerMs":254.189,"rpcMs":256.64820800000234}
+new {"kind":"gesture","name":"object-selection","ms":294.357,"applied":293.1}
+new {"kind":"edit","name":"Select Subject","ms":341.731,"workerMs":286.895,"rpcMs":289.7525000000023}
+new {"kind":"gesture","name":"select-subject","ms":350.962,"applied":341.8}
+new {"kind":"edit","name":"Object Selection","ms":211.876,"workerMs":201.478,"rpcMs":203.45012499999575}
+new {"kind":"gesture","name":"object-selection","ms":216.157,"applied":212.1}
+new {"kind":"edit","name":"Object Selection","ms":281.819,"workerMs":238.097,"rpcMs":240.1984169999996}
+new {"kind":"gesture","name":"object-selection","ms":284.59,"applied":282}
+new {"kind":"edit","name":"Select Subject","ms":293.445,"workerMs":250.082,"rpcMs":256.1515419999996}
+new {"kind":"gesture","name":"select-subject","ms":294.839,"applied":293.6}
+load main 1 { 5.15 6.54 8.11 }
+load main 2 { 5.29 6.53 8.08 }
+load main 3 { 5.24 6.47 8.05 }
+main {"kind":"edit","name":"Object Selection","ms":230.695,"workerMs":220.456,"rpcMs":222.6570419999989}
+main {"kind":"gesture","name":"object-selection","ms":232.292,"applied":231}
+main {"kind":"edit","name":"Object Selection","ms":564.892,"workerMs":511.125,"rpcMs":513.1398339999978}
+main {"kind":"gesture","name":"object-selection","ms":577.137,"applied":565.1}
+main {"kind":"edit","name":"Select Subject","ms":497.07,"workerMs":457.646,"rpcMs":461.97641699999804}
+main {"kind":"gesture","name":"select-subject","ms":504.923,"applied":497.2}
+main {"kind":"edit","name":"Object Selection","ms":250.824,"workerMs":239.691,"rpcMs":241.94541599999866}
+main {"kind":"gesture","name":"object-selection","ms":255.146,"applied":251}
+main {"kind":"edit","name":"Object Selection","ms":622.788,"workerMs":576.467,"rpcMs":584.8538339999977}
+main {"kind":"gesture","name":"object-selection","ms":630.401,"applied":623}
+main {"kind":"edit","name":"Select Subject","ms":511.614,"workerMs":464.305,"rpcMs":466.7204169999968}
+main {"kind":"gesture","name":"select-subject","ms":516.339,"applied":511.8}
+main {"kind":"edit","name":"Object Selection","ms":267.952,"workerMs":257.063,"rpcMs":259.73208399999567}
+main {"kind":"gesture","name":"object-selection","ms":279.463,"applied":268.1}
+main {"kind":"edit","name":"Object Selection","ms":625.076,"workerMs":579.899,"rpcMs":582.1571250000052}
+main {"kind":"gesture","name":"object-selection","ms":631.083,"applied":625.2}
+main {"kind":"edit","name":"Select Subject","ms":645.694,"workerMs":596.588,"rpcMs":616.6274169999961}
+main {"kind":"gesture","name":"select-subject","ms":646.914,"applied":645.8}
