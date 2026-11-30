@@ -121,10 +121,10 @@ LayerMask &mask_for(OpContext &c, std::size_t idx) {
   return *layer.mask;
 }
 
-const BinarySlice &request_binary(const OpContext &c, const Json &obj, const std::string &label) {
+const BinarySlice &request_binary(const OpContext &c, const Json &obj, const char *label) {
   const std::int64_t bi = get_int_or(obj, "binary_index", 0);
   if (bi < 0 || static_cast<std::size_t>(bi) >= c.binaries.size()) {
-    fail(StatusCode::InvalidArgument, label + " " + std::to_string(bi) + " has no binary in the request");
+    fail(StatusCode::InvalidArgument, std::string(label) + " " + std::to_string(bi) + " has no binary in the request");
   }
   return c.binaries[static_cast<std::size_t>(bi)];
 }

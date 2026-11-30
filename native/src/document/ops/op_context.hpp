@@ -59,7 +59,7 @@ bool mask_channel(const Json &args);
 void pixels_only(const Json &args);
 LayerMask &mask_for(OpContext &c, std::size_t idx);
 void require_raster(OpContext &c, std::size_t idx);
-const BinarySlice &request_binary(const OpContext &c, const Json &obj, const std::string &label = "binary_index");
+const BinarySlice &request_binary(const OpContext &c, const Json &obj, const char *label = "binary_index");
 void require_paintable(OpContext &c, std::size_t idx);
 bool layer_locked(const OpContext &c, std::size_t idx, std::uint8_t bit);
 void require_movable(OpContext &c, std::size_t idx);

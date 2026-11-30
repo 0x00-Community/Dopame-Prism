@@ -157,7 +157,7 @@ TEST(every_op_survives_adversarial_arguments) {
         return std::string(e.what());
       }
     };
-    for (const Json &bad : {std::nan(""), HUGE_VAL, -HUGE_VAL}) {
+    for (const Json &bad : {Json(std::nan("")), Json(HUGE_VAL), Json(-HUGE_VAL)}) {
       direct(fill_keys(keys, bad), std::to_string(bad.get<double>()));
     }
     for (const char *key : keys) {
