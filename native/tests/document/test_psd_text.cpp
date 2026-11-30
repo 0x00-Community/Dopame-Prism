@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -384,4 +385,59 @@ TEST(psd_type_layer_edited_after_opening_writes_new_type_data_and_rasterized_wri
   for (const PsdLayer &l : flat.layers) {
     CHECK(block(l.kept, "TySh") == nullptr);
   }
+}
+
+TEST(psd_type_layer_rasterized_right_after_opening_drops_its_type_data) {
+  use_test_fonts();
+  Env env;
+  Call opened = env.call("document.open", {{"asset_id", upload(env, fixture("psd-tools-type-layer.psd"))}});
+  REQUIRE(opened.ok());
+  const std::string doc = opened.result()["document_id"];
+  const Json *layer = node_named(opened.result()["nodes"], "A");
+  REQUIRE(layer != nullptr);
+  REQUIRE(env.commit(doc, 0, {op("layer.rasterize", (*layer)["id"])}).ok());
+  Json saved;
+  const PsdDocument flat = parsed(exported(env, doc, &saved));
+  for (const PsdLayer &l : flat.layers) {
+    CHECK(block(l.kept, "TySh") == nullptr);
+  }
+  CHECK(block(flat.globals, "Txt2") == nullptr);
+  CHECK(!mentions(saved["preserved"], "type layers"));
+}
+
+TEST(psd_type_transform_scale_multiplies_sizes_and_rotation_keeps_pixels) {
+  const PsdDocument psd = parsed(fixture("psd-tools-type-layer.psd"));
+  PsdLayer l;
+  for (const PsdLayer &x : psd.layers) {
+    if (block(x.kept, "TySh")) {
+      l = x;
+    }
+  }
+  REQUIRE(block(l.kept, "TySh") != nullptr);
+  PsdBlock *ty = nullptr;
+  for (PsdBlock &b : l.kept) {
+    ty = b.key == "TySh" ? &b : ty;
+  }
+  auto put = [&](int index, double v) {
+    std::uint64_t bits = 0;
+    std::memcpy(&bits, &v, 8);
+    for (int k = 0; k < 8; ++k) {
+      ty->data[2 + index * 8 + k] = static_cast<std::uint8_t>(bits >> (56 - 8 * k));
+    }
+  };
+  put(0, 2.0);
+  put(3, 2.0);
+  put(4, 10.0);
+  const PsdTextImport scaled = text_from_psd(l);
+  REQUIRE(scaled.ok);
+  CHECK(near(scaled.spec["size"], 60.0));
+  CHECK(near(scaled.spec["leading"], 105.0));
+  CHECK(near(scaled.spec["box"]["w"], 64.0));
+  CHECK(near(scaled.spec["x"], 10.0));
+  CHECK(near(scaled.spec["runs"][0]["baseline_shift"], -1.18692));
+  put(1, 0.5);
+  const PsdTextImport rotated = text_from_psd(l);
+  CHECK(rotated.found);
+  CHECK(!rotated.ok);
+  CHECK(rotated.why.find("rotated") != std::string::npos);
 }
