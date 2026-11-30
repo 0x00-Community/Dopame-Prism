@@ -407,16 +407,16 @@ export function SelectAndMaskDialog() {
   }
   const slider = (label: string, value: number, min: number, max: number, unit: string, set: (v: number) => void, step = 1) => (
     <Field label={label}>
-      <Slider value={value} min={min} max={max} step={step} format={(v) => `${v}${unit}`} onChange={set} width={170} />
+      <Slider value={value} min={min} max={max} step={step} format={(v) => `${v}${unit}`} onChange={set} width={196} />
     </Field>
   )
   return (
-    <DialogFrame title="Select and Mask" className="select-mask" body="dialog-body column select-mask-body" passthrough buttons={{ ok, cancel }}>
+    <DialogFrame title="Select and Mask" className="select-mask" body="dialog-body" passthrough buttons={{ ok, cancel }}>
       <Section id="selectMask.view" title="View Mode">
         <div className="select-mask-view">
           <div className="rows">
             <Field label="View:">
-              <Dropdown<string> value={view} options={REFINE_VIEWS} onChange={setView} width={170} />
+              <Dropdown<string> value={view} options={REFINE_VIEWS} onChange={setView} width={196} />
             </Field>
           </div>
           <div className="select-mask-checks">
@@ -449,7 +449,7 @@ export function SelectAndMaskDialog() {
           </Field>
           <Field label="Amount:">
             <span className={decontaminate ? undefined : 'disabled-group'}>
-              <Slider value={amount} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => decontaminate && setAmount(v)} width={170} />
+              <Slider value={amount} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => decontaminate && setAmount(v)} width={196} />
             </span>
           </Field>
           <Field label="Output To:">
@@ -457,7 +457,7 @@ export function SelectAndMaskDialog() {
               value={output}
               options={REFINE_OUTPUTS.filter((o) => o.layer || !decontaminate)}
               onChange={setOutput}
-              width={200}
+              width={196}
             />
           </Field>
         </div>

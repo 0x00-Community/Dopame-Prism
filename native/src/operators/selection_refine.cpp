@@ -202,9 +202,9 @@ float pointwise(float v, const RefineParams &p) {
   return v;
 }
 
-constexpr double kSmartFloor = 0.02;
+constexpr double kSmartFloor = 0.015;
 constexpr double kConfidence = 0.1;
-constexpr double kSmartSpan = 0.10;
+constexpr double kSmartSpan = 0.05;
 
 struct Plan {
   int post = 0;

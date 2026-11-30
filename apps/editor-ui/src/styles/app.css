@@ -5593,8 +5593,50 @@ input:disabled {
   grid-column: 1;
 }
 
-.select-mask-body {
-  min-width: 360px;
+/* Select and Mask: a narrow Properties-style column beside the canvas, sections on top of
+   each other and Cancel / OK in one row at the bottom, as in Photoshop's workspace. */
+.dialog.select-mask {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  grid-template-areas:
+    'title'
+    'body'
+    'actions';
+  width: 340px;
+}
+
+.dialog.select-mask > .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0 var(--s5) var(--s3);
+}
+
+.dialog.select-mask .section:first-child {
+  border-top: none;
+}
+
+.dialog.select-mask .rows {
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+
+.dialog.select-mask .field-label {
+  width: auto;
+}
+
+.dialog.select-mask .slider-wrap {
+  width: 196px !important;
+}
+
+.dialog.select-mask > .dialog-actions {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--s4) var(--s5);
+}
+
+.dialog.select-mask > .dialog-actions > button.primary {
+  order: 1;
 }
 
 .select-mask-view {
@@ -5607,7 +5649,7 @@ input:disabled {
   display: flex;
   flex-direction: column;
   gap: var(--s3);
-  padding-left: var(--s5);
+  padding-left: calc(76px + var(--s4));
 }
 
 .disabled-group {
