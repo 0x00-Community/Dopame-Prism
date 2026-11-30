@@ -129,6 +129,59 @@ else()
   message(STATUS "editor_io: zlib not found, PNG export falls back to stb_image_write")
 endif()
 
+option(EDITOR_TEXT "Shape and rasterise text in the worker with HarfBuzz and FreeType (docs/native.md 6.77)" ON)
+option(EDITOR_TEXT_STATIC "Prefer static HarfBuzz / FreeType archives and link their private dependencies" ON)
+if(EDITOR_TEXT)
+  set(EDITOR_SAVED_SUFFIXES ${CMAKE_FIND_LIBRARY_SUFFIXES})
+  if(EDITOR_TEXT_STATIC)
+    set(CMAKE_FIND_LIBRARY_SUFFIXES .a ${CMAKE_FIND_LIBRARY_SUFFIXES})
+  endif()
+  find_package(Freetype REQUIRED)
+  find_path(HARFBUZZ_INCLUDE_DIR hb.h PATH_SUFFIXES harfbuzz REQUIRED)
+  find_library(HARFBUZZ_LIBRARY harfbuzz REQUIRED)
+  add_library(editor_text STATIC
+    src/text/font_source.cpp
+    src/text/layout.cpp
+    src/text/line_break.cpp
+    src/text/raster.cpp
+  )
+  target_include_directories(editor_text SYSTEM PRIVATE ${HARFBUZZ_INCLUDE_DIR} ${FREETYPE_INCLUDE_DIRS})
+  target_link_libraries(editor_text PUBLIC editor_base PRIVATE ${HARFBUZZ_LIBRARY} ${FREETYPE_LIBRARIES})
+  if(EDITOR_TEXT_STATIC)
+    foreach(dep png16 brotlidec brotlicommon bz2 graphite2)
+      find_library(EDITOR_TEXT_DEP_${dep} ${dep})
+      if(EDITOR_TEXT_DEP_${dep})
+        target_link_libraries(editor_text PRIVATE ${EDITOR_TEXT_DEP_${dep}})
+      endif()
+    endforeach()
+    if(ZLIB_FOUND)
+      target_link_libraries(editor_text PRIVATE ZLIB::ZLIB)
+    endif()
+  endif()
+  if(APPLE)
+    find_library(EDITOR_TEXT_HVF hvf)
+    if(EDITOR_TEXT_HVF)
+      target_link_libraries(editor_text PRIVATE ${EDITOR_TEXT_HVF})
+    endif()
+    target_link_libraries(editor_text PRIVATE "-framework CoreText" "-framework CoreFoundation" "-framework CoreGraphics"
+                                              "-framework ApplicationServices")
+  else()
+    find_package(Fontconfig)
+    if(Fontconfig_FOUND)
+      target_link_libraries(editor_text PRIVATE Fontconfig::Fontconfig)
+      target_compile_definitions(editor_text PRIVATE EDITOR_HAVE_FONTCONFIG=1)
+    else()
+      message(WARNING "editor_text: fontconfig not found, system fonts resolve only from /usr/share/fonts")
+    endif()
+  endif()
+  set(CMAKE_FIND_LIBRARY_SUFFIXES ${EDITOR_SAVED_SUFFIXES})
+  message(STATUS "editor_text: HarfBuzz ${HARFBUZZ_LIBRARY}, FreeType ${FREETYPE_LIBRARIES}")
+else()
+  add_library(editor_text STATIC src/text/text_disabled.cpp)
+  target_link_libraries(editor_text PUBLIC editor_base)
+  message(STATUS "editor_text: disabled (EDITOR_TEXT=OFF); text.layout and pixel-less text ops are UNSUPPORTED")
+endif()
+
 add_library(editor_document STATIC
   src/document/adjust_args.cpp
   src/document/duotone.cpp
@@ -177,20 +230,21 @@ add_library(editor_document STATIC
   src/document/ops/smart_ops.cpp
   src/document/ops/text_ops.cpp
 )
-target_link_libraries(editor_document PUBLIC editor_ops editor_io)
+target_link_libraries(editor_document PUBLIC editor_ops editor_io editor_text)
 
 add_library(editor_service STATIC src/worker/service.cpp)
 target_link_libraries(editor_service PUBLIC editor_document)
 
 set(EDITOR_LAYER_STUB ${CMAKE_CURRENT_BINARY_DIR}/layer_check_main.cpp)
 file(WRITE ${EDITOR_LAYER_STUB} "int main() { return 0; }\n")
-foreach(layer base ops io document service)
+foreach(layer base ops io text document service)
   add_executable(editor_layer_check_${layer} ${EDITOR_LAYER_STUB})
   target_link_libraries(editor_layer_check_${layer} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,editor_${layer}>")
 endforeach()
 target_link_libraries(editor_layer_check_ops PRIVATE editor_base)
 target_link_libraries(editor_layer_check_io PRIVATE editor_base)
-target_link_libraries(editor_layer_check_document PRIVATE editor_ops editor_io)
+target_link_libraries(editor_layer_check_text PRIVATE editor_base)
+target_link_libraries(editor_layer_check_document PRIVATE editor_ops editor_io editor_text)
 target_link_libraries(editor_layer_check_service PRIVATE editor_document)
 
 add_executable(editor-worker src/worker/main.cpp)
@@ -230,6 +284,7 @@ add_executable(editor_tests
   tests/operators/test_mask.cpp
   tests/document/test_mask_service.cpp
   tests/document/test_text.cpp
+  tests/text/test_text_layout.cpp
   tests/assets/test_png.cpp
   tests/assets/test_assets.cpp
   tests/assets/test_orientation.cpp

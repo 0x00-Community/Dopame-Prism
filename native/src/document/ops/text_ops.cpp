@@ -4,10 +4,12 @@
 #include <iterator>
 
 #include "editor/document/args.hpp"
+#include "editor/document/kernel.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/raster_ops.hpp"
 #include "editor/operators/selection.hpp"
+#include "editor/text/text_layout.hpp"
 
 namespace editor {
 
@@ -88,10 +90,87 @@ Json parse_text(const Json &args) {
       fail(StatusCode::InvalidArgument, "text.warp.orientation must be \"horizontal\" or \"vertical\"");
     }
   }
+  if (has_field(text, "runs")) {
+    const Json &runs = text["runs"];
+    if (!runs.is_array() || runs.empty()) {
+      fail(StatusCode::InvalidArgument, "text.runs must be a non-empty array");
+    }
+    static const char *const keys[] = {"length",      "font",        "size",      "color",  "tracking",
+                                       "baseline_shift", "faux_bold", "faux_italic", "underline", "strike"};
+    std::int64_t total = 0;
+    for (const Json &run : runs) {
+      if (!run.is_object()) {
+        fail(StatusCode::InvalidArgument, "text.runs[] must be objects");
+      }
+      for (auto it = run.begin(); it != run.end(); ++it) {
+        if (std::find_if(std::begin(keys), std::end(keys), [&](const char *k) { return it.key() == k; }) ==
+            std::end(keys)) {
+          fail(StatusCode::InvalidArgument, "text.runs[] has unknown key \"" + it.key() + "\"");
+        }
+      }
+      total += get_int_in(run, "length", 1, std::int64_t{1} << 30);
+      if (has_field(run, "font")) {
+        get_string(run, "font");
+      }
+      if (has_field(run, "size")) {
+        const double v = get_number(run, "size");
+        if (!(v > 0.0) || v > 1.0e6) {
+          fail(StatusCode::InvalidArgument, "text.runs[].size must be in (0, 1e6]");
+        }
+      }
+      if (has_field(run, "color")) {
+        parse_color(run["color"], 3, "text.runs[].color");
+      }
+      if (has_field(run, "tracking")) {
+        get_number_in(run, "tracking", -1000.0, 10000.0);
+      }
+      if (has_field(run, "baseline_shift")) {
+        get_number_in(run, "baseline_shift", -1.0e6, 1.0e6);
+      }
+      for (const char *key : {"faux_bold", "faux_italic", "underline", "strike"}) {
+        if (has_field(run, key)) {
+          get_bool(run, key);
+        }
+      }
+    }
+    const std::size_t units = utf16_length(text["content"].get<std::string>());
+    if (static_cast<std::size_t>(total) != units) {
+      fail(StatusCode::InvalidArgument, "text.runs lengths add up to " + std::to_string(total) +
+                                            " UTF-16 units, content has " + std::to_string(units));
+    }
+  }
   return text;
 }
 
+bool warped(const Json &text) {
+  if (!has_field(text, "warp")) {
+    return false;
+  }
+  const Json &w = text["warp"];
+  return w["style"] != "none" && (w["bend"] != 0 || w["horizontal"] != 0 || w["vertical"] != 0);
+}
+
+Raster engine_raster(OpContext &c, const Json &text) {
+  if (warped(text)) {
+    fail(StatusCode::InvalidArgument, "warped text needs the page's pixels (rect and binary_index)");
+  }
+  TextLayout layout = layout_text(text, 1.0);
+  TextRaster r = rasterize_text(text, layout);
+  Raster raster(c.state.width, c.state.height);
+  IRect target = clip_rect64(r.rect.x, r.rect.y, r.rect.w, r.rect.h, canvas_of(c.state));
+  if (!target.empty()) {
+    const std::size_t stride = static_cast<std::size_t>(r.rect.w) * 4;
+    const std::uint8_t *src = r.rgba.data() + static_cast<std::size_t>(target.y - r.rect.y) * stride +
+                              static_cast<std::size_t>(target.x - r.rect.x) * 4;
+    write_pixels(raster, target.x, target.y, src, target.w, target.h, stride, c.pool);
+  }
+  return raster;
+}
+
 Raster text_raster(OpContext &c, const Json &args, const char *what = "text") {
+  if (std::string(what) == "text" && !has_field(args, "rect") && !has_field(args, "binary_index")) {
+    return engine_raster(c, args["text"]);
+  }
   const Json &rect = require_object(args, "rect");
   const std::int64_t lim = std::int64_t{1} << 30;
   std::int64_t x = get_int_in(rect, "x", -lim, lim);
@@ -203,6 +282,24 @@ void op_layer_rasterize(OpContext &c, const Json &op) {
 }
 
 }
+
+}
+
+Reply text_layout_reply(const Json &payload) {
+  Json probe{{"text", payload.contains("text") ? payload["text"] : Json()}};
+  Json text = ops::parse_text(probe);
+  const double scale = has_field(payload, "scale") ? get_number_in(payload, "scale", 0.05, 16.0) : 1.0;
+  const bool raster = has_field(payload, "raster") && get_bool(payload, "raster");
+  TextLayout layout = layout_text(text, scale);
+  if (!raster) {
+    return Reply{text_layout_json(layout, nullptr), {}};
+  }
+  TextRaster r = rasterize_text(text, layout);
+  Json result = text_layout_json(layout, &r);
+  return Reply{std::move(result), blob_from(std::move(r.rgba))};
+}
+
+namespace ops {
 
 void add_text_ops(OpTable &table) {
   table.insert(

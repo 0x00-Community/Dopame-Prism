@@ -26,6 +26,8 @@ struct Reply {
   Blob binary;
 };
 
+Reply text_layout_reply(const Json &payload);
+
 struct StagedOpen {
   std::unique_ptr<Document> doc;
   Json result;

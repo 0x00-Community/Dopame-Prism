@@ -1,6 +1,8 @@
 #include "harness.hpp"
 #include "service_env.hpp"
 
+#include "editor/text/text_layout.hpp"
+
 #include <string>
 #include <vector>
 
@@ -414,4 +416,76 @@ TEST(text_paragraph_fields_validate_and_round_trip) {
     CHECK_EQ(env.validate(doc, 1, {op("text.create", "", create_args(bad, rect(0, 0, 4, 4)))}, glyphs(4, 4, 3)).code(),
              std::string("INVALID_ARGUMENT"));
   }
+}
+
+namespace {
+
+void use_test_fonts() {
+  const std::string here = __FILE__;
+  set_text_font_dir(here.substr(0, here.rfind("/document/")) + "/fixtures/fonts");
+}
+
+Json noto(const std::string &content) {
+  Json t = text_attr(content, 2, 30);
+  t["font"] = "\"Noto Sans\"";
+  return t;
+}
+
+}
+
+TEST(text_create_without_pixels_is_shaped_by_the_worker) {
+  use_test_fonts();
+  Env env;
+  Json snap = env.create(120, 50, "transparent");
+  const std::string doc = snap["document_id"];
+  Json t = noto(u8"Ab 中");
+  t["runs"] = Json::array({Json{{"length", 1}, {"color", {255, 0, 0}}}, Json{{"length", 3}}});
+  Call made = env.commit(doc, 0, {op("text.create", "", Json{{"name", "T"}, {"text", t}})});
+  REQUIRE(made.ok());
+  const std::string id = made.result()["affected"]["created"][0];
+  const Json *n = node(made.result()["snapshot"], id);
+  REQUIRE(n != nullptr);
+  CHECK_EQ((*n)["text"]["runs"].size(), std::size_t{2});
+  CHECK((*n)["bounds"]["w"].get<int>() > 30);
+  Call laid = env.call("text.layout", {{"text", t}, {"raster", true}});
+  REQUIRE(laid.ok());
+  const Json &r = laid.result()["rect"];
+  CHECK_EQ(laid.binary.size, static_cast<std::size_t>(r["w"].get<int>() * r["h"].get<int>() * 4));
+  CHECK_EQ(laid.result()["carets"].size(), std::size_t{5});
+  CHECK_EQ(laid.result()["lines"].size(), std::size_t{1});
+  Call no_pixels = env.call("text.layout", {{"text", t}});
+  REQUIRE(no_pixels.ok());
+  CHECK_EQ(no_pixels.binary.size, std::size_t{0});
+}
+
+TEST(text_runs_are_validated) {
+  use_test_fonts();
+  Env env;
+  Json snap = env.create(40, 40, "transparent");
+  const std::string doc = snap["document_id"];
+  auto code = [&](Json runs) {
+    Json t = noto("abc");
+    t["runs"] = std::move(runs);
+    return env.commit(doc, 0, {op("text.create", "", Json{{"name", "T"}, {"text", t}})}).code();
+  };
+  const std::string inv = "INVALID_ARGUMENT";
+  CHECK_EQ(code(Json::array({Json{{"length", 2}}})), inv);
+  CHECK_EQ(code(Json::array({Json{{"length", 3}, {"colour", {1, 2, 3}}}})), inv);
+  CHECK_EQ(code(Json::array({Json{{"length", 3}, {"size", 0}}})), inv);
+  CHECK_EQ(code(Json::array({Json{{"length", 0}}, Json{{"length", 3}}})), inv);
+  CHECK_EQ(code(Json::array()), inv);
+  CHECK_EQ(code(Json::array({Json{{"length", 1}}, Json{{"length", 2}, {"underline", true}}})), std::string());
+  Json emoji = noto(u8"a\U0001F600");
+  emoji["runs"] = Json::array({Json{{"length", 3}}});
+  CHECK(env.commit(doc, 1, {op("text.create", "", Json{{"name", "E"}, {"text", emoji}})}).ok());
+}
+
+TEST(text_warped_without_pixels_is_refused) {
+  use_test_fonts();
+  Env env;
+  Json snap = env.create(40, 40, "transparent");
+  Json t = noto("w");
+  t["warp"] = {{"style", "arc"}, {"bend", 0.5}, {"horizontal", 0}, {"vertical", 0}, {"orientation", "horizontal"}};
+  CHECK_EQ(env.commit(snap["document_id"], 0, {op("text.create", "", Json{{"name", "W"}, {"text", t}})}).code(),
+           std::string("INVALID_ARGUMENT"));
 }

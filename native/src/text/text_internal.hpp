@@ -1,0 +1,83 @@
+#pragma once
+
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include <hb.h>
+
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace editor {
+
+namespace text {
+
+struct FontFile {
+  std::string path;
+  int index = 0;
+  bool synthetic_bold = false;
+  bool synthetic_italic = false;
+};
+
+class FontSource {
+public:
+  virtual ~FontSource() = default;
+  virtual bool resolve(const std::string &family, bool bold, bool italic, FontFile &out) = 0;
+  virtual bool fallback(char32_t cp, const std::string &family, FontFile &out) = 0;
+};
+
+std::unique_ptr<FontSource> make_dir_source(const std::string &dir, FT_Library lib);
+std::unique_ptr<FontSource> make_system_source(FT_Library lib);
+
+struct Face {
+  FontFile file;
+  FT_Face ft = nullptr;
+  hb_face_t *hb = nullptr;
+  hb_font_t *font = nullptr;
+  double upem = 1000.0;
+  double ascender = 0.8;
+  double descender = 0.2;
+  double underline_position = -0.1;
+  double underline_thickness = 0.05;
+  double strike_position = 0.3;
+  double strike_thickness = 0.05;
+};
+
+class FaceRegistry {
+public:
+  FaceRegistry();
+  ~FaceRegistry();
+  FaceRegistry(const FaceRegistry &) = delete;
+  FaceRegistry &operator=(const FaceRegistry &) = delete;
+
+  std::size_t primary(const std::string &family, bool bold, bool italic);
+  std::size_t for_codepoint(std::size_t primary, char32_t cp, const std::string &family, bool &found);
+  bool has_glyph(std::size_t face, char32_t cp) const;
+  Face &face(std::size_t id) { return *faces_[id]; }
+  FT_Library library() const { return lib_; }
+  void set_dir(const std::string &dir);
+  const std::string &dir() const { return dir_; }
+
+private:
+  std::size_t open(const FontFile &file);
+  FontSource &source();
+
+  FT_Library lib_ = nullptr;
+  std::string dir_;
+  std::unique_ptr<FontSource> source_;
+  std::vector<std::unique_ptr<Face>> faces_;
+  std::unordered_map<std::string, std::size_t> primaries_;
+  std::unordered_map<std::string, std::size_t> fallbacks_;
+};
+
+FaceRegistry &registry();
+std::mutex &engine_mutex();
+
+std::string lower(std::string s);
+
+}
+
+}

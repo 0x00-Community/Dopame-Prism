@@ -1392,9 +1392,9 @@ TextSpec（原字段不变，是“基础样式”）
 | 位置 | 内容 |
 |---|---|
 | Worker `text/font_source.cpp` | 字体解析的唯一接口：`resolve(family, bold, italic) → {path, face index}`、`fallback(codepoint) → {path, index}`。macOS 用 CoreText（`CTFontDescriptor` 取 `kCTFontURLAttribute`，`.ttc` 里按 PostScript 名找 face），Linux 用 fontconfig（`FcFontMatch`、`FcFontSort` + 字符集）。测试用 `EDITOR_FONT_DIR` 指向仓库里的子集字体，解析与回退都只在这个目录里找，所以 golden 与机器无关 |
-| Worker `text/shaper.cpp` | 按 run 和字体覆盖切段（主字体缺字时找回退字体，同一回退字体的连续字符合成一段），每段 HarfBuzz 整形（`hb_ft`，不 hint，`kern` / `liga` 默认开），字距在每个簇后加 `tracking / 1000 · size` |
+| Worker `text/layout.cpp`（整形） | 按 run 和字体覆盖切段（主字体缺字时找回退字体，同一回退字体的连续字符合成一段），每段 HarfBuzz 整形（`hb_ft`，不 hint，`kern` / `liga` 默认开），字距在每个簇后加 `tracking / 1000 · size` |
 | Worker `text/line_break.cpp` | 断行（UAX #14 的子集）：空格后可断（行尾空格悬挂不计宽）；表意文字、假名、全角符号前后都可断；行首禁则（`，。、；：！？）》」』〉”’…` 等及拉丁 `,.;:!?)]}`）前不断，行尾禁则（`（《「『〈“‘([{`）后不断；一个词比框还宽时在字符间断。`\n` 是段落 |
-| Worker `text/layout.cpp` | 行盒、对齐、两端对齐（加宽空格）、竖排（每个码点直立、在列中居中、步长为该字 run 的字号加字距，列向左排）、插入点表 |
+| Worker `text/layout.cpp`（排版） | 行盒、对齐、两端对齐（加宽空格）、竖排（每个码点直立、在列中居中、步长为该字 run 的字号加字距，列向左排）、插入点表 |
 | Worker `text/raster.cpp` | FreeType 栅格化（`FT_LOAD_NO_HINTING`，字形按 1/64 像素的小数位置平移轮廓后再扫描，所以与缩放无关）；仿粗体 `FT_Outline_Embolden`（字号的 1/24）、仿斜体切变 0.2；下划线 / 删除线用字体的 `post` / `OS/2` 位置和粗细；颜色按 run 在浮点里 over 合成，最后转直通 alpha；抗锯齿方式用与原页面相同的曲线（无 = 阈值 128）；框文字裁到框内 |
 | 页面 `paint/text.ts` | 只剩字体列表、`font` 字符串、抗锯齿名称和 `text.layout` 的调用 / 缓存（一次只飞一个请求，后来的覆盖前面的） |
 | 页面 `ui/overlays/text.tsx` | 编辑时把 Worker 按视图比例返回的像素画在覆盖层上，插入点和选中高亮用返回的插入点表与行盒画 |
