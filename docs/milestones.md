@@ -93,6 +93,45 @@ Worker 侧（`docs/native.md` §6.12、§7.5）：4000×3000 不透明图层 10 
 
 **里程碑 254：画笔姿态（Brush Pose）**：画笔设置左栏“画笔姿态”（在传递之后，Photoshop 的位置）：倾斜 X / Y（−100 % … 100 %，对应 ±90°）、压力（1–100 %），以及“覆盖倾斜”“覆盖压力”。开启后鼠标输入一律用这里的倾斜和压力（鼠标本来没有），笔输入只在勾了覆盖时才用，所以用笔压 / 笔倾斜控制大小、角度、圆度、不透明度、流量的笔刷在鼠标下也能按设定的姿态工作；画笔设置底部预览同样经过姿态。只在页面里（`tools/dabs.ts` 的 `posed`），Worker 不变。没做：旋转（笔的转动角还没有进笔输入）。截图核对：60 px、圆度 30 % 的笔，大小控制 = 笔压、角度控制 = 笔倾斜；姿态关时鼠标笔迹全尺寸、扁椭圆水平；姿态开（压力 30 %、倾斜 Y 100 %）时笔迹变细、椭圆转向；预览与提交 golden 差 0。
 
+**里程碑 364：Blend If（混合颜色带）与标尺只在视图变化时重画**（PhotoCraft 对照 README C9、04 §4.3、05 §1.3，native §6.78，gpu §3 / §7 / §8.1）：
+
+- **界面**：Layer Style ▸ Blending Options 在 Fill Opacity 下面加 Photoshop 的 Blend If。
+  - 通道下拉（Gray / Red / Green / Blue），下面是 This Layer 和 Underlying Layer 两条色带，色带下有黑、白三角。
+  - 拖三角时，没分开的两半一起动。⌥ 拖动把三角分成两半，按拖动方向决定动哪一半；分开后两半可以单独拖，也可以再合上。数值显示为 “0 / 40”“149 / 229”。
+  - 组和调整图层也能打开这个对话框（图层面板右键 Blending Options…），只有混合选项页，没有 Fill 和效果；以前对它们直接拒绝。
+  - 每次改动和不透明度、填充一样作为预览提交，OK 留一步、Cancel 撤回；宏录制带上 Blend If。
+- **合成**（Worker 与 WGSL 同一公式，细节见 native §6.78）：
+  - 灰色 = `(30R + 59G + 11B + 49) / 100`。按 8 位色阶算，分开的点两端各算一级。公式和取整都来自 PhotoCraft 在 Photoshop 2025 里的实测（纯蓝 250 / 251 区分了它和 Rec. 601 四舍五入）。
+  - 权重乘进源的覆盖率，所以 27 种模式、特殊八种的 Fill 语义和不透明度都不变。
+  - 作用于图层、调整图层、组（隔离组与穿透组）、剪贴组的底层（放在剪贴组结束处）和向下合并。
+  - 显示着色器的 `LayerMeta` 从 208 字节扩到 240 字节，多了 `biOn` / `biThis` / `biUnder`。
+- **PSD**：图层记录里的 blending ranges 以前读时跳过、写时为空，现在读写。
+  - 只有非缺省时写 40 字节（与 Photoshop 同长），缺省仍为空，所以没用 Blend If 的文件导出逐字节不变。
+  - 灰度文件的通道范围归到灰色；CMYK / Lab 的非缺省范围报告 degraded。
+  - psd-tools 1.11 读回我们写的 9 个图层的范围全对。
+  - psd-tools 语料库 309 个文件里没有一个非缺省范围（逐个图层记录查过），所以 PSD 对照仍是 93 / 247，地板不变；也就没有带 Blend If 的语料文件能和它的合成图对照。
+- **验证**：
+  - 原生测试 564 → 569（`test_blend_if.cpp` 5 个，全是精确值），页面单元测试加 `model/blendIf.test.ts` 4 个。
+  - 变异检验：10 处变异（分开的点不算两端、灰色换成 Rec. 601、白点分开被忽略、绿通道被忽略、下一图层的权重替换本图层的、组 / 向下合并 / 普通图层不乘、PSD 写出全 0、PSD 导入丢掉范围）都有测试失败。
+  - GPU / Worker 对拍：`e2e/parity-cases.ts` 加 `blend-if` 用例（9 个带 Blend If 的条目，覆盖上面各种情况，加溶解和颜色减淡 Fill 0.45），Worker PSD 往返 0。页面上 `blend-if`、`special-eight-fill`、`clipping`、`adjustment-layers` 在默认预算和 16 MiB 下打开 / 切回共 16 次，全部 `maxDiff 1`、`over1 0`。
+  - 界面实测（`acdev-next`，Bun 1.4.5，Apple M4，机器负载 20 以上）：马的照片放在云彩天空层上，Underlying Layer 白点 ⌥ 拆成 149 / 229、This Layer 黑点拆成 0 / 40。结果是亮的云从照片里平滑地透出来，照片暗处也露出天空，没有硬边。Ctrl+Alt+G 在 1,048,576 个像素上 maxDiff 0。把照片编进穿透组、只给组设 Underlying 149 / 229，maxDiff 同样为 0。
+  - 截图在 `docs/measurements/2026-11-30_blend-if-{before,after}.jpg`、`2026-11-30_blend-if-dialog.png`。对话框截图里 Blend If 标签与 Opacity / Fill 标签右对齐，两条色带与数值同宽；第一版色带放在一个单独的块里，标签没对齐，已改。
+- **标尺**（M362 记下的遗留）：`ui/overlays/rulers.tsx` 原来每次光标移动都重画两条标尺（每个主刻度一次 `fillText`，竖标尺还要 `measureText`）。
+  - 现在刻度画布只在宽高、缩放、平移、dpr 变化时重画。光标位置改成一个 1 px 的元素，用 transform 移动。标签宽度有缓存。
+  - 测量：新加的 `e2e/os-workloads.ts hover` 让指针不按键在画布上移动 300 次（间隔 8 ms），同时用 MessageChannel 探针统计页面忙时，并给 canvas 2D 调用计时。同一会话里交替换 `rulers.tsx`，共 3 轮，负载 23–26 / 10 核，记录在 `docs/measurements/2026-11-30_m364-ruler-hover.txt`。
+  - main：每轮 canvas 2D 4.7–6.5 万次调用、214–246 ms，页面忙 35–50 %。M364：632–720 次、12–23 ms，页面忙 4–37 %。第一轮没有 2D 计时，两边都约 71 %，这时负载高，标尺的差别被淹没了。
+- **测试与门**：`bun run check` 8 步通过（原生 569、op 表 134、PSD 对照 93 / 247）。`bun run perf`：PERF_RESULT
+- **没做 / 未验证**：
+  - 挖空（Knockout）没做，按计划留到第二阶段。
+  - 通道限制、内部效果混合成组、剪贴图层混合成组、透明形状图层这些高级混合选项没做。
+  - Blend If 不影响图层效果（投影、叠加等）。Photoshop 在这方面怎么处理没有核对。
+  - 穿透组的“本图层”取的是含背景的合成，这是近似（PhotoCraft 对深层嵌套组也这样退化）。
+  - 16 位文档按 8 位色阶判断，没测 Photoshop 在 16 位上的行为。
+  - 本机没有 Photoshop，没有拿它的 Blend If 结果直接对照；公式和分级取整依据 PhotoCraft 的实测记录。
+  - 语料里没有带 Blend If 的 PSD，所以没能和 Photoshop 的合成图对照。
+  - 双击组的行仍然是改名（Photoshop 在组的空白处双击会打开混合选项）。
+  - 标尺的 hover 量是在高负载下量的，没在空闲机器上重测；其余 6 个对拍用例这次没在页面上重跑。
+
 **里程碑 361：文字排版移进 Worker（HarfBuzz + FreeType），逐字符 run**（PhotoCraft 对照 README C8 第一阶段、04 §6.1 / §6.2 / §6.5，native §6.77，protocol §5.10 与 `text.layout`）：
 
 - **做了什么**：页面不再用运行时 canvas 排版文字。Worker 新增 `native/src/text/`：字体解析（macOS CoreText 取文件路径，Linux fontconfig，测试用 `EDITOR_FONT_DIR` 的子集字体）、按 run 和字体覆盖切段并用 HarfBuzz 整形（字距对、`fi` 连字，字距不为 0 时关连字）、UAX #14 子集断行（中文任意处可断，行首禁则 / 行尾禁则，行尾空格悬挂）、竖排列、FreeType 无 hint 栅格化（小数位置、仿粗体 / 仿斜体、下划线 / 删除线、按 run 颜色 over 合成、抗锯齿曲线同原页面）。`text.create` / `text.update` 不带像素时由 Worker 画；带 `rect` + 二进制时照旧（旧日志重放、变形文字），所以旧文档、旧日志、PSD 导入的文字打开后不变。新只读方法 `text.layout` 返回行盒、每个 UTF-16 边界的插入点位置、缺字和（可选，可裁到视口的）像素。`TextSpec` 加 `runs`（长度按 UTF-16 计，缺的字段取层上的值）。
