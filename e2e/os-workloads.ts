@@ -32,7 +32,7 @@ function parseArgs(argv: readonly string[]): Args {
   const session = flags.get('session') ?? process.env.ACDEV_SESSION ?? ''
   if (!cmd || !session) {
     console.error(
-      'usage: bun e2e/os-workloads.ts <probe|pointer|remove|quick|lasso|tabs|pan|frames|open> --session <pid> [--runs n] [--out file] [--file path] [--tool key] [--radius r]',
+      'usage: bun e2e/os-workloads.ts <probe|pointer|remove|quick|draw|selmask|lasso|tabs|pan|frames|open> --session <pid> [--runs n] [--out file] [--file path] [--tool key] [--marker text] [--radius r] [--max-p99 ms]',
     )
     process.exit(2)
   }
@@ -248,7 +248,13 @@ async function drawLoad(tool: string, marker: string | null, kind: string, n: nu
     await sleep(gap)
   }
   const frames = page<number[]>('window.__o21.frames')
-  console.log(`frames ${JSON.stringify(frameStats(frames))}`)
+  const stats = frameStats(frames)
+  console.log(`frames ${JSON.stringify(stats)}`)
+  const limit = num('max-p99', 0)
+  if (limit > 0 && (stats.p99 ?? 0) > limit) {
+    console.error(`frame p99 ${stats.p99} ms is above --max-p99 ${limit} ms`)
+    process.exitCode = 1
+  }
 }
 
 async function lasso(): Promise<void> {
@@ -276,6 +282,18 @@ async function lasso(): Promise<void> {
   }
   const frames = page<number[]>('window.__o21.frames')
   console.log(`frames ${JSON.stringify(frameStats(frames))}`)
+}
+
+async function selectAndMask(): Promise<void> {
+  await selectTool('m', null)
+  const [x, y, w, h] = viewport()
+  input(gesture(path('line', [x + w * 0.1, y + h * 0.1, w * 0.6, h * 0.6], 20, 0), 0))
+  await sleep(800)
+  press('r', 'Alt', 'Meta')
+  for (let i = 0; i < 20 && !page<boolean>("document.body.textContent.includes('View Mode')"); i++) await sleep(250)
+  await sleep(1500)
+  await drawLoad('', null, flag('path', 'line'), num('points', 200), num('runs', 3), num('gap', 3000), null)
+  press('Escape')
 }
 
 async function open(file: string): Promise<void> {
@@ -372,6 +390,12 @@ async function main(): Promise<void> {
       break
     case 'quick':
       await drawLoad('w', flag('marker', 'Drag over the area'), flag('path', 'wave'), num('points', 300), num('runs', 3), num('gap', 2000), null)
+      break
+    case 'draw':
+      await drawLoad(flag('tool', ''), args.flags.get('marker') ?? null, flag('path', 'wave'), num('points', 300), num('runs', 3), num('gap', 2500), null)
+      break
+    case 'selmask':
+      await selectAndMask()
       break
     case 'lasso':
       await lasso()
