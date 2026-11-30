@@ -46,6 +46,7 @@ A file may import from its own directory tree and from any lower layer, never up
 tools/build-native.sh                      # CMake + Ninja → public/bin/darwin-arm64/editor-worker, runs native tests
 bun install                                # once
 ../build/acdev-next dev --verbose          # runtime built from GitHub Akira-TL/acdev-next by ../build/build-next.sh; see ../build/README.md
+../build/acdev-o22 dev --verbose           # the upstream CLI (renamed acdev) with the O22/O23 runtime; see ../docs/os/o23-editor-on-new-runtime.md
 ```
 
 ## Gate and working rules

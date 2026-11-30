@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "../build/acdev-next dev --verbose",
+    "dev:o22": "../build/acdev-o22 dev --verbose",
     "typecheck": "tsc --noEmit -p .",
     "build:native": "tools/build-native.sh",
     "check:layers": "bun tools/check-layers.ts",
