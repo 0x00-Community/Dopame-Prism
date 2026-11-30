@@ -1410,41 +1410,6 @@ TextSpec（原字段不变，是“基础样式”）
 
 **依赖与构建**：CMake 选项 `EDITOR_TEXT`（默认开）。FreeType 用 CMake 的 `FindFreetype`，HarfBuzz 用 `find_path` / `find_library`；`EDITOR_TEXT_STATIC`（默认开）优先链接 `.a` 并补上它们的私有依赖（libpng、brotli、bzip2、zlib；Apple 上加 `-lhvf` 和 CoreText / ApplicationServices 框架，Linux 上加 fontconfig）。Homebrew 的 HarfBuzz 静态库引用 graphite2，而 Homebrew 只装了 graphite2 的动态库，所以 macOS 开发机上的 Worker 会动态依赖 `libgraphite2`（`otool -L` 可见）；Dopame OS 上用发行版的库：找不到静态 HarfBuzz 时 FreeType 也改用共享库（静态 FreeType 配共享 HarfBuzz 会链接失败），这时 Worker 依赖 `libharfbuzz`、`libfreetype`、`libfontconfig`、`libgraphite2` 的共享库。Debian trixie（HarfBuzz 10.2、FreeType 2.13）上 golden 的位置和像素摘要与 macOS（15.2 / 2.15）相同。关掉 `EDITOR_TEXT` 时 `text.layout` 和不带像素的 `text.create` / `text.update` 返回 `UNSUPPORTED`。
 
-### 6.79 PSD 文字图层往返：`TySh` / `EngineData`（`psd_text.cpp`、`psd_document.cpp`、`text/font_source.cpp`，里程碑 365）
-
-PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2。此前 PSD 的文字图层按像素导入（报告 `type layer … imported as pixels`），编辑器的文字图层按像素导出（`saved as pixels`）；没改过的导入图层靠 M348 的保留块把原 `TySh` 写回。
-
-- **格式**（按 psd-tools 1.11 的读写代码与语料里 Photoshop 写的文件）：图层块 `TySh` = `u16 1 · 6 个 f64 变换（xx, xy, yx, yy, tx, ty）· u16 50 · u32 16 · 文字描述符（类 TxLr：Txt 、textGridding、Ornt、AntA、bounds、boundingBox、TextIndex、EngineData）· u16 1 · u32 16 · warp 描述符 · 4 个 i32`。`EngineData` 是 `tdta` 原始数据，内容是 Photoshop 文字引擎的类 PostScript 字典：`<< /Key value >>`、`[ … ]`、`(…)` 字符串（`FE FF` 开头的 UTF-16BE，`(`、`)`、`\` 前加反斜杠）、`/Name`、整数、小数（`.5`）、`true` / `false`。文档级 `Txt2` 是同语法的全局文字数据（键是数字）。
-- **EngineData 读写**（`parse_engine_data` / `write_engine_data`）：解析成 `Descriptor`（有序 JSON），字典 → 对象，数组 → 数组，整数和小数分开保存，UTF-16 字符串 → UTF-8，没有 BOM 的字符串 → `{_bytes: hex}`，名字值 → `{_name}`；嵌套上限 64。写回时用 Photoshop 的排版（制表符缩进、字典另起一行、标量数组写在一行），小数最多 8 位、去掉前导 0。Photoshop 文件解析后再写、再解析，树相同。
-- **读**（`text_from_psd`）：
-  - 内容是 `EngineDict.Editor.Text`，去掉结尾的 `\r`，`\r` 与 `\x03`（软回车）变成 `\n`。
-  - 字符样式按 `ResourceDict.StyleSheetSet[TheNormalStyleSheet]` → `StyleRun.DefaultRunData` → 每个 run 的 `StyleSheetData` 叠加；run 长度（UTF-16 码元，与编辑器的 run 相同）截到内容长度，相邻相同的 run 合并。字体是 `FontSet[Font].Name` 的 PostScript 名，经 Worker 的字体源找到已安装的字体（CoreText `CTFontCreateWithName`、fontconfig `FC_POSTSCRIPT_NAME`、测试目录比较 `FT_Get_Postscript_Name`），取其家族名与粗 / 斜体；找不到时按名字猜（`ArialMT` → Arial，`Arial-BoldMT` → Arial 粗体，`MyriadPro-Regular` → Myriad Pro），并报告 `font … is not installed`。字号、基线偏移、固定行距乘变换的缩放；颜色 `FillColor.Values` 是 `[a, r, g, b]`；`Tracking`、`FauxBold`、`FauxItalic`、`Underline`、`Strikethrough` 直接对应。
-  - 第一个 run 的样式成为层字段（`font`、`size`、`color`、`tracking`），各 run 只写与层不同的字段；只有一个 run 但带基线偏移、仿粗斜体或下划线 / 删除线时也写 `runs`。
-  - 段落：取第一段（`ParagraphSheetSet` → `DefaultRunData` → 第一段）的 `Justification`（0 左、1 右、2 中、3–5 两端对齐且末行左 / 右 / 中、6 全部两端对齐）。自动行距 = 段落的 `AutoLeading` 系数（缺省 1.2）× 最大字号。
-  - 点文字与框文字：`Rendered.Shapes.Children[0].Cookie.Photoshop.ShapeType` 0 是点文字，锚点 = 变换的平移；1 是框文字，`BoxBounds` 经变换给出 `x, y, box.w, box.h`。`Ornt` 为 `Vrtc` 时 `vertical`。`AntA`：`Anno` 无、`antiAliasSharp` 锐利、`AnCr` 犀利、`AnSt` 浑厚、`AnSm` 平滑。warp 的 `warpStyle`（去掉 `warp` 前缀，首字母小写，正好是 M187 的样式名）、`warpValue` / `warpPerspective` / `warpPerspectiveOther` 除以 100、`warpRotate` 给方向。
-  - 图层像素仍取文件里的像素，打开后合成不变；只有改了文字才由 Worker 重画（§6.77）。
-  - 仍按像素导入（原因写进报告）：变换带旋转、斜切或横纵缩放不同；路径文字或形状内文字（`ShapeType` 不是 0 / 1）；多个文字框；Photoshop 5 的 `tySh`；EngineData 读不出。
-  - 打开成文字、但改了之后会变的特性，每层每种报告一次 `type layer '…': … kept only in the pixels` 或 `… when edited`：水平 / 垂直缩放、全部大写 / 小型大写、上标 / 下标、描边（`StrokeFlag`）、无填充、手动或视觉字偶距、段落缩进与段前段后、各段对齐不同、逐字符行距不同、全部两端对齐、平台 LCD 抗锯齿、自定义 warp、竖排框文字。
-- **写**：
-  - 导入的 `TySh` 仍是受像素守卫的保留块；`LayerKept` 新增 `text`（导入时的文字 JSON），只有 generation、矢量蒙版与文字都没变时原样写出（栅格化文字不改 generation，靠这一条不再把 `TySh` 写给已栅格化的图层）。条件不满足时不报告丢弃，改由 `text_to_psd` 生成。
-  - 生成的 `TySh`：变换是平移到锚点（缩放 1）；框文字 `ShapeType 1`、`BoxBounds [0 0 w h]`，点文字 `ShapeType 0`、`PointBase [0 0]`；EngineData 有 `Editor`、`ParagraphRun`（每段一个 run，带对齐）、`StyleRun`（每个有效 run 写全部字段：字体序号、字号、仿粗斜体、行距 / 自动行距、字距、基线偏移、下划线、删除线、填充颜色）、`GridInfo`、`AntiAlias`、`Rendered`，`ResourceDict` 与 `DocumentResources` 有 `FontSet`（最后加 `AdobeInvisFont`）、Normal 样式表与段落表、上下标比例；`KinsokuSet` / `MojiKumiSet` 写空数组。字体的 PostScript 名取解析到的字体文件（`FT_Get_Postscript_Name`），用的是合成粗斜体或找不到时由家族名拼出（去空格，加 `-Bold` / `-Italic` / `-BoldItalic`）。自动行距判定：行距等于 1.2 × 最大字号。`bounds` / `boundingBox` 用图层像素范围相对锚点（框文字的 `bounds` 是框）。
-  - 有生成的 `TySh` 时不写原文件的 `Txt2`，报告 `Photoshop's document text data (Txt2) not written because type layers changed`；全部文字层都原样写出时 `Txt2` 照旧整块写回。导出报告 `N type layers with their text and character runs`，不再报 `saved as pixels`。
-- **测试**（`test_psd_text.cpp`；夹具 `psd-tools-type-layer.psd`、`psd-tools-text.psd` 取自 psd-tools 语料 96eb134，MIT 许可，见 `native/tests/fixtures/psd-tools-LICENSE.txt`）：
-  - EngineData：每种值的解析、按 Photoshop 排版逐字节写回、未结束字符串报错；两个 Photoshop 文件的 EngineData 解析—写—解析相同。
-  - `type-layer.psd`：打开成框文字（Arial 30、红、字距 15、居中、浑厚、行距 1.75 × 30、基线偏移 −0.59346 的 run），像素与 PSD 逐字节相同；原样保存时 `TySh`、`Txt2` 逐字节相同。`text.psd`：三段点文字、锚点 (83.812, 119.723)。
-  - 编辑器里做的点文字（4 个 run：颜色、字号、仿粗体、下划线、另一字体、基线偏移、删除线、仿斜体、字距）与带 warp 的两端对齐框文字：保存、重新打开后有效 run 相同，锚点、框、对齐、行距、抗锯齿、warp 相同；再保存，`TySh` 逐字节相同。
-  - 打开后改文字：写新的 `TySh`、不写 `Txt2`，读回是新 run；打开后直接栅格化：不写 `TySh`。把夹具的变换改成缩放 2：字号、行距、框、锚点、基线偏移按 2 倍；加上斜切：按像素导入并说明原因。
-  - `test_psd.cpp` 的服务层往返：文字图层不再报 `saved as pixels`，重新打开仍是文字。
-
-  变异测试：关掉导入，5 个测试失败；去掉文字守卫，栅格化那个失败；不生成 `TySh`，3 个失败；忽略框，2 个；不拆 run，4 个；忽略缩放、接受旋转，各 1 个；字符串不转义，2 个；照旧写 `Txt2`，1 个。
-- **语料对照**（`tools/psd-oracle.py`，与 4d7b487 的 Worker 逐文件比较）：`opened` 247、`within3` 93 不变，所有文件的最大差不变（文字像素仍取文件里的）。degraded 总数 269 → 267：`type-layer.psd`、`text.psd` / `.psb`、`artboard.psd` 1 → 0，`layer_effects.psd` 35 → 24（11 个文字层），`effect-stroke-gradient.psd` 6 → 4，`fill-opacity.psd` 2 → 1；`masks.psd` / `.psb` 7 → 14 / 11 → 18、`masks2.psd` / `.psb` 1 → 2，因为原来一条 `imported as pixels` 换成了逐项说明（ProximaNova / MyriadPro 未安装、手动字偶距、全部大写、平台 LCD 抗锯齿），`masks.psd` 的两个横纵缩放不同的图层仍按像素导入；`blend-and-clipping.psd` 4 条换成 4 条“水平缩放只在像素里”。
-- **psd-tools 读我们写的文件**（`tools/psd-check.py <worker> text <files>`）：编辑器里新建的 3 个 run 的文字，以及 11 个语料文件里的文字层原样保存、和把第一个字符改成另一颜色与 1.5 倍字号后保存，psd-tools 1.11 读出的 `kind` 都是 `type`，`text` 与内容相同，合并相邻 run 后的长度、颜色、字号（乘变换缩放）都相同，字体名是 PostScript 名（`ArialMT`、`Arial-Black`、`Helvetica-Bold` 等）：40 项 OK、0 个问题。
-- **没做**：
-  - 没有在 Photoshop 里打开过生成的 `TySh`（`KinsokuSet` / `MojiKumiSet` 为空、不写 `Txt2`，Photoshop 是否接受没有核对）。
-  - 旋转 / 斜切 / 横纵缩放不同的文字、路径文字、多段落不同样式、上下标、大小写、水平垂直缩放、描边、视觉字偶距没有建模；竖排框文字按竖排点文字重排。
-  - 写出时 `TextIndex` 一律为 0，变换只有平移；`boundingBox` 用像素范围，不是字形墨迹。
-  - 有文字层改过时整份 `Txt2` 都不写，没有只更新改过的那一项。
-
 ### 6.78 Blend If（混合颜色带）（`blend_if.hpp`、`blend_if_args.cpp`、`composite.cpp`、`layer_tree.cpp`、`psd_document.cpp`，里程碑 364）
 
 - **模型**：`Layer::blend_if` 有 4 个通道（灰色、红、绿、蓝），每个通道分“本图层 / 下一图层”两侧，每侧是一个 `BlendRange{black_lo, black_hi, white_lo, white_hi}`（0–255，顺序与 PSD 字节相同；缺省 0 0 255 255）。黑点或白点没分开时 `lo == hi`；⌥ 拖动把一个点分成两半。全部为缺省时 `is_default()` 为真，合成条目不带指针，像素路径与以前完全相同（`bun run perf` 的摘要不变）。
@@ -1482,6 +1447,41 @@ PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2。此前 PSD 的文
   - 本图层的红、灰、绿、蓝；下一图层的绿、蓝；隔离组与穿透组上的 Blend If；向下合并后与合并前的合成逐字节相同。
   - 坏参数被拒绝；PSD 字节布局；导出再打开后 `blend_if` 与合成都相同。
 - **变异检验**（10 处，每处只跑 `editor_tests blend_if`）：10 处都有测试失败。分别是：分开的点不算两端（+1 去掉）、灰色换成 Rec. 601 四舍五入、白点分开被忽略、绿通道被忽略、下一图层的权重替换掉本图层的权重、组的 `End` 不乘、向下合并不乘、PSD 写出全 0、PSD 导入丢掉像素图层的范围、普通图层条目不带 Blend If。
+
+### 6.79 PSD 文字图层往返：`TySh` / `EngineData`（`psd_text.cpp`、`psd_document.cpp`、`text/font_source.cpp`，里程碑 365）
+
+PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2。此前 PSD 的文字图层按像素导入（报告 `type layer … imported as pixels`），编辑器的文字图层按像素导出（`saved as pixels`）；没改过的导入图层靠 M348 的保留块把原 `TySh` 写回。
+
+- **格式**（按 psd-tools 1.11 的读写代码与语料里 Photoshop 写的文件）：图层块 `TySh` = `u16 1 · 6 个 f64 变换（xx, xy, yx, yy, tx, ty）· u16 50 · u32 16 · 文字描述符（类 TxLr：Txt 、textGridding、Ornt、AntA、bounds、boundingBox、TextIndex、EngineData）· u16 1 · u32 16 · warp 描述符 · 4 个 i32`。`EngineData` 是 `tdta` 原始数据，内容是 Photoshop 文字引擎的类 PostScript 字典：`<< /Key value >>`、`[ … ]`、`(…)` 字符串（`FE FF` 开头的 UTF-16BE，`(`、`)`、`\` 前加反斜杠）、`/Name`、整数、小数（`.5`）、`true` / `false`。文档级 `Txt2` 是同语法的全局文字数据（键是数字）。
+- **EngineData 读写**（`parse_engine_data` / `write_engine_data`）：解析成 `Descriptor`（有序 JSON），字典 → 对象，数组 → 数组，整数和小数分开保存，UTF-16 字符串 → UTF-8，没有 BOM 的字符串 → `{_bytes: hex}`，名字值 → `{_name}`；嵌套上限 64。写回时用 Photoshop 的排版（制表符缩进、字典另起一行、标量数组写在一行），小数最多 8 位、去掉前导 0。Photoshop 文件解析后再写、再解析，树相同。
+- **读**（`text_from_psd`）：
+  - 内容是 `EngineDict.Editor.Text`，去掉结尾的 `\r`，`\r` 与 `\x03`（软回车）变成 `\n`。
+  - 字符样式按 `ResourceDict.StyleSheetSet[TheNormalStyleSheet]` → `StyleRun.DefaultRunData` → 每个 run 的 `StyleSheetData` 叠加；run 长度（UTF-16 码元，与编辑器的 run 相同）截到内容长度，相邻相同的 run 合并。字体是 `FontSet[Font].Name` 的 PostScript 名，经 Worker 的字体源找到已安装的字体（CoreText `CTFontCreateWithName`、fontconfig `FC_POSTSCRIPT_NAME`、测试目录比较 `FT_Get_Postscript_Name`），取其家族名与粗 / 斜体；找不到时按名字猜（`ArialMT` → Arial，`Arial-BoldMT` → Arial 粗体，`MyriadPro-Regular` → Myriad Pro），并报告 `font … is not installed`。字号、基线偏移、固定行距乘变换的缩放；颜色 `FillColor.Values` 是 `[a, r, g, b]`；`Tracking`、`FauxBold`、`FauxItalic`、`Underline`、`Strikethrough` 直接对应。
+  - 第一个 run 的样式成为层字段（`font`、`size`、`color`、`tracking`），各 run 只写与层不同的字段；只有一个 run 但带基线偏移、仿粗斜体或下划线 / 删除线时也写 `runs`。
+  - 段落：取第一段（`ParagraphSheetSet` → `DefaultRunData` → 第一段）的 `Justification`（0 左、1 右、2 中、3–5 两端对齐且末行左 / 右 / 中、6 全部两端对齐）。自动行距 = 段落的 `AutoLeading` 系数（缺省 1.2）× 最大字号。
+  - 点文字与框文字：`Rendered.Shapes.Children[0].Cookie.Photoshop.ShapeType` 0 是点文字，锚点 = 变换的平移；1 是框文字，`BoxBounds` 经变换给出 `x, y, box.w, box.h`。`Ornt` 为 `Vrtc` 时 `vertical`。`AntA`：`Anno` 无、`antiAliasSharp` 锐利、`AnCr` 犀利、`AnSt` 浑厚、`AnSm` 平滑。warp 的 `warpStyle`（去掉 `warp` 前缀，首字母小写，正好是 M187 的样式名）、`warpValue` / `warpPerspective` / `warpPerspectiveOther` 除以 100、`warpRotate` 给方向。
+  - 图层像素仍取文件里的像素，打开后合成不变；只有改了文字才由 Worker 重画（§6.77）。
+  - 仍按像素导入（原因写进报告）：变换带旋转、斜切或横纵缩放不同；路径文字或形状内文字（`ShapeType` 不是 0 / 1）；多个文字框；Photoshop 5 的 `tySh`；EngineData 读不出。
+  - 打开成文字、但改了之后会变的特性，每层每种报告一次 `type layer '…': … kept only in the pixels` 或 `… when edited`：水平 / 垂直缩放、全部大写 / 小型大写、上标 / 下标、描边（`StrokeFlag`）、无填充、手动或视觉字偶距、段落缩进与段前段后、各段对齐不同、逐字符行距不同、全部两端对齐、平台 LCD 抗锯齿、自定义 warp、竖排框文字。
+- **写**：
+  - 导入的 `TySh` 仍是受像素守卫的保留块；`LayerKept` 新增 `text`（导入时的文字 JSON），只有 generation、矢量蒙版与文字都没变时原样写出（栅格化文字不改 generation，靠这一条不再把 `TySh` 写给已栅格化的图层）。条件不满足时不报告丢弃，改由 `text_to_psd` 生成。
+  - 生成的 `TySh`：变换是平移到锚点（缩放 1）；框文字 `ShapeType 1`、`BoxBounds [0 0 w h]`，点文字 `ShapeType 0`、`PointBase [0 0]`；EngineData 有 `Editor`、`ParagraphRun`（每段一个 run，带对齐）、`StyleRun`（每个有效 run 写全部字段：字体序号、字号、仿粗斜体、行距 / 自动行距、字距、基线偏移、下划线、删除线、填充颜色）、`GridInfo`、`AntiAlias`、`Rendered`，`ResourceDict` 与 `DocumentResources` 有 `FontSet`（最后加 `AdobeInvisFont`）、Normal 样式表与段落表、上下标比例；`KinsokuSet` / `MojiKumiSet` 写空数组。字体的 PostScript 名取解析到的字体文件（`FT_Get_Postscript_Name`），用的是合成粗斜体或找不到时由家族名拼出（去空格，加 `-Bold` / `-Italic` / `-BoldItalic`）。自动行距判定：行距等于 1.2 × 最大字号。`bounds` / `boundingBox` 用图层像素范围相对锚点（框文字的 `bounds` 是框）。
+  - 有生成的 `TySh` 时不写原文件的 `Txt2`，报告 `Photoshop's document text data (Txt2) not written because type layers changed`；全部文字层都原样写出时 `Txt2` 照旧整块写回。导出报告 `N type layers with their text and character runs`，不再报 `saved as pixels`。
+- **测试**（`test_psd_text.cpp`；夹具 `psd-tools-type-layer.psd`、`psd-tools-text.psd` 取自 psd-tools 语料 96eb134，MIT 许可，见 `native/tests/fixtures/psd-tools-LICENSE.txt`）：
+  - EngineData：每种值的解析、按 Photoshop 排版逐字节写回、未结束字符串报错；两个 Photoshop 文件的 EngineData 解析—写—解析相同。
+  - `type-layer.psd`：打开成框文字（Arial 30、红、字距 15、居中、浑厚、行距 1.75 × 30、基线偏移 −0.59346 的 run），像素与 PSD 逐字节相同；原样保存时 `TySh`、`Txt2` 逐字节相同。`text.psd`：三段点文字、锚点 (83.812, 119.723)。
+  - 编辑器里做的点文字（4 个 run：颜色、字号、仿粗体、下划线、另一字体、基线偏移、删除线、仿斜体、字距）与带 warp 的两端对齐框文字：保存、重新打开后有效 run 相同，锚点、框、对齐、行距、抗锯齿、warp 相同；再保存，`TySh` 逐字节相同。
+  - 打开后改文字：写新的 `TySh`、不写 `Txt2`，读回是新 run；打开后直接栅格化：不写 `TySh`。把夹具的变换改成缩放 2：字号、行距、框、锚点、基线偏移按 2 倍；加上斜切：按像素导入并说明原因。
+  - `test_psd.cpp` 的服务层往返：文字图层不再报 `saved as pixels`，重新打开仍是文字。
+
+  变异测试：关掉导入，5 个测试失败；去掉文字守卫，栅格化那个失败；不生成 `TySh`，3 个失败；忽略框，2 个；不拆 run，4 个；忽略缩放、接受旋转，各 1 个；字符串不转义，2 个；照旧写 `Txt2`，1 个。
+- **语料对照**（`tools/psd-oracle.py`，与 4d7b487 的 Worker 逐文件比较）：`opened` 247、`within3` 93 不变，所有文件的最大差不变（文字像素仍取文件里的）。degraded 总数 269 → 267：`type-layer.psd`、`text.psd` / `.psb`、`artboard.psd` 1 → 0，`layer_effects.psd` 35 → 24（11 个文字层），`effect-stroke-gradient.psd` 6 → 4，`fill-opacity.psd` 2 → 1；`masks.psd` / `.psb` 7 → 14 / 11 → 18、`masks2.psd` / `.psb` 1 → 2，因为原来一条 `imported as pixels` 换成了逐项说明（ProximaNova / MyriadPro 未安装、手动字偶距、全部大写、平台 LCD 抗锯齿），`masks.psd` 的两个横纵缩放不同的图层仍按像素导入；`blend-and-clipping.psd` 4 条换成 4 条“水平缩放只在像素里”。
+- **psd-tools 读我们写的文件**（`tools/psd-check.py <worker> text <files>`）：编辑器里新建的 3 个 run 的文字，以及 11 个语料文件里的文字层原样保存、和把第一个字符改成另一颜色与 1.5 倍字号后保存，psd-tools 1.11 读出的 `kind` 都是 `type`，`text` 与内容相同，合并相邻 run 后的长度、颜色、字号（乘变换缩放）都相同，字体名是 PostScript 名（`ArialMT`、`Arial-Black`、`Helvetica-Bold` 等）：40 项 OK、0 个问题。
+- **没做**：
+  - 没有在 Photoshop 里打开过生成的 `TySh`（`KinsokuSet` / `MojiKumiSet` 为空、不写 `Txt2`，Photoshop 是否接受没有核对）。
+  - 旋转 / 斜切 / 横纵缩放不同的文字、路径文字、多段落不同样式、上下标、大小写、水平垂直缩放、描边、视觉字偶距没有建模；竖排框文字按竖排点文字重排。
+  - 写出时 `TextIndex` 一律为 0，变换只有平移；`boundingBox` 用像素范围，不是字形墨迹。
+  - 有文字层改过时整份 `Txt2` 都不写，没有只更新改过的那一项。
 
 ### 6.41 其它算子说明
 
