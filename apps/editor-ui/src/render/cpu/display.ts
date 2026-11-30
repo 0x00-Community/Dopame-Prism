@@ -1,4 +1,4 @@
-import { applyViewRotation, sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
+import { applyViewRotation, isRotated, sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
 import { type ColorProfileInfo, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
 import { perf } from '../../platform/perf.ts'
 import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../../model/display.ts'
@@ -239,9 +239,11 @@ export class CpuDisplay implements DisplayBackend {
     ctx.beginPath()
     ctx.rect(docX, docY, docR - docX, docB - docY)
     ctx.clip()
-    const sharp = sharpSampling(view, view.dpr)
-    ctx.imageSmoothingEnabled = s * n < 1 || sharp
-    this.#prescale = sharp && level === 0 ? Math.min(SHARP_MAX, Math.floor(s)) : 1
+    const sharp = sharpSampling(view, view.dpr) && level === 0
+    const k = sharp ? Math.min(SHARP_MAX, Math.ceil(s)) : 1
+    const smooth = s * n < 1 || (sharp && (k >= s || isRotated(view)))
+    ctx.imageSmoothingEnabled = smooth
+    this.#prescale = smooth && k >= 2 ? k : 1
     const lw = levelSize(this.width, level)
     const lh = levelSize(this.height, level)
     const tx0 = Math.max(0, Math.floor((docX - view.panX) / (s * n * TILE)))
