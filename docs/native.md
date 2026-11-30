@@ -1371,6 +1371,45 @@ sample: "layer" 时与图层不透明像素求交 → apply_coverage(选区, 结
   火焰图（`tools/flame-native.sh`，`--loop object-box`）：`docs/measurements/flame-object-24mp-before.svg` 是 push-relabel、整窗双线性放大时，push-relabel 占主线程 47 %、整窗放大占全部线程时间的 36 %；`docs/measurements/flame-object-24mp.svg` 是改用 BK 和只在边缘格子插值之后，BK（`augment` / `adopt`）约 45 %，其次是按条带读图（`read_working`，约 13–20 %）。
 - **界面端到端**（`acdev-next`，Bun 1.4.5，`?perf` 的 `[perf] gesture`，从松手到显示新选区的那一帧；负载约 5.6）：6000 × 4000 马的照片，框住马头 95–147 ms（中位 108 ms），框住整匹马 390–601 ms（中位 418 ms），选择主体 425–595 ms（中位 580 ms）。`edit.commit` 里 Worker 占绝大部分，`selection.read` 1–35 ms。Worker `footprint`：打开 1024² 一张图并做过几次选择后峰值 216 MB；打开两份 6000 × 4000 并各做十几次对象选择 / 选择主体后峰值 460 MB。
 
+### 6.77 文字排版移进 Worker：HarfBuzz 整形、FreeType 栅格化、逐字符 run（`text/`、`ops/text_ops.cpp`，里程碑 361）
+
+PhotoCraft 对照 README C8 第一阶段、04 §6.1 / §6.2 / §6.5。此前排版和栅格化都在页面的运行时 canvas 上（M99、M102a），Worker 只存 `TextSpec`、收页面发来的像素。canvas 拿不到字体表，letterSpacing 要特性检测，PSD 文字往返也需要 run 和字形位置，所以排版整体移到 Worker，页面只画插入点和选中高亮。
+
+**模型：一层一个段落样式，加一串字符 run**
+
+```
+TextSpec（原字段不变，是“基础样式”）
+  content, font, size, color, tracking?, x, y, align, leading, antialias, aa?, box?, justify?, warp?, vertical?
+  runs?: [{length, font?, size?, color?, tracking?, baseline_shift?, faux_bold?, faux_italic?, underline?, strike?}]
+```
+
+- `length` 按 UTF-16 码元计（与页面字符串、`textarea.selectionStart` 一致），所有 `length` 之和必须等于 `content` 的长度，否则 `INVALID_ARGUMENT`。run 里缺的字段取层上的值，所以没有 `runs` 的旧文字就是一个覆盖全文的 run，像素不变。
+- 段落属性（对齐、行距、框、两端对齐、竖排、变形、抗锯齿）仍是整层一份；逐段落样式留到以后。行距是固定行距（Photoshop 的数值行距）：大字号的 run 不撑开行，只决定框文字第一条基线（第一行最大 ascent）。
+- 页面在 `actions/text.ts` 里维护 run：选中一段再改字体 / 字号 / 颜色 / 字距时只拆、改、合并这段的 run（相邻相同的 run 合并，全文同一样式时去掉 `runs` 并把样式写回层字段）；没有选区时改整层（原来的行为），层字段与所有 run 一起改。插入字符继承插入点前一个字符的 run，删除时 run 跟着缩短。
+
+**谁做什么**
+
+| 位置 | 内容 |
+|---|---|
+| Worker `text/font_source.cpp` | 字体解析的唯一接口：`resolve(family, bold, italic) → {path, face index}`、`fallback(codepoint) → {path, index}`。macOS 用 CoreText（`CTFontDescriptor` 取 `kCTFontURLAttribute`，`.ttc` 里按 PostScript 名找 face），Linux 用 fontconfig（`FcFontMatch`、`FcFontSort` + 字符集）。测试用 `EDITOR_FONT_DIR` 指向仓库里的子集字体，解析与回退都只在这个目录里找，所以 golden 与机器无关 |
+| Worker `text/shaper.cpp` | 按 run 和字体覆盖切段（主字体缺字时找回退字体，同一回退字体的连续字符合成一段），每段 HarfBuzz 整形（`hb_ft`，不 hint，`kern` / `liga` 默认开），字距在每个簇后加 `tracking / 1000 · size` |
+| Worker `text/line_break.cpp` | 断行（UAX #14 的子集）：空格后可断（行尾空格悬挂不计宽）；表意文字、假名、全角符号前后都可断；行首禁则（`，。、；：！？）》」』〉”’…` 等及拉丁 `,.;:!?)]}`）前不断，行尾禁则（`（《「『〈“‘([{`）后不断；一个词比框还宽时在字符间断。`\n` 是段落 |
+| Worker `text/layout.cpp` | 行盒、对齐、两端对齐（加宽空格）、竖排（每个码点直立、在列中居中、步长为该字 run 的字号加字距，列向左排）、插入点表 |
+| Worker `text/raster.cpp` | FreeType 栅格化（`FT_LOAD_NO_HINTING`，字形按 1/64 像素的小数位置平移轮廓后再扫描，所以与缩放无关）；仿粗体 `FT_Outline_Embolden`（字号的 1/24）、仿斜体切变 0.2；下划线 / 删除线用字体的 `post` / `OS/2` 位置和粗细；颜色按 run 在浮点里 over 合成，最后转直通 alpha；抗锯齿方式用与原页面相同的曲线（无 = 阈值 128）；框文字裁到框内 |
+| 页面 `paint/text.ts` | 只剩字体列表、`font` 字符串、抗锯齿名称和 `text.layout` 的调用 / 缓存（一次只飞一个请求，后来的覆盖前面的） |
+| 页面 `ui/overlays/text.tsx` | 编辑时把 Worker 按视图比例返回的像素画在覆盖层上，插入点和选中高亮用返回的插入点表与行盒画 |
+| 页面（暂留） | 变形文字（M187）：Worker 出未变形的像素，页面照旧用 `warpPixels` 网格变形后连同像素提交（`text.update` 带 `rect` + 二进制）。字形面板（M237）的格子缩略图与缺字检测仍用 canvas，这不是图层排版 |
+
+**协议**
+
+- 新方法 `text.layout`（只读，不碰文档）：`{text, scale? 0.05..16, raster?}` → `{rect, lines: [{start, end, x, baseline, ascent, descent, width}], carets: [...], missing}`，`raster` 时附 `rect` 大小的 RGBA 二进制。`carets` 有 `content.length + 1` 项：横排是每个 UTF-16 边界的 x，竖排是 y（连字内部按簇宽均分，代理对的后半与前半相同）。`missing` 是找不到任何字体的码点。所有坐标是文档像素 × `scale`。
+- `text.create` / `text.update`：`rect` + 二进制变成可选。没有二进制时 Worker 自己排版、栅格化（新路径）；有二进制时照旧按页面像素写（旧日志重放、变形文字、PSD 导入时文件里带的像素都走这条，所以旧文档、旧日志打开后逐字节不变）。
+- 打开文档、导入 PSD 都不会重新栅格化文字；只有改了文字（`text.update` 不带像素）才由 Worker 重画。
+
+**确定性**：同一字体文件、同一 HarfBuzz / FreeType 版本下，字形位置与像素逐字节确定（无 hint、无多线程归约）。golden 测试用 `native/tests/fixtures/fonts/` 里的 Noto Sans / Noto Sans SC 子集（OFL 1.1，许可证在同目录），位置用整数 1/64 像素比较，像素用 SHA-256 比较；HarfBuzz / FreeType 换版本时像素摘要可能变，位置摘要一般不变。
+
+**依赖与构建**：CMake 选项 `EDITOR_TEXT`（默认开）。FreeType 用 CMake 的 `FindFreetype`，HarfBuzz 用 `find_path` / `find_library`；`EDITOR_TEXT_STATIC`（默认开）优先链接 `.a` 并补上它们的私有依赖（libpng、brotli、bzip2、zlib；Apple 上加 `-lhvf` 和 CoreText / ApplicationServices 框架，Linux 上加 fontconfig）。Homebrew 的 HarfBuzz 静态库引用 graphite2，而 Homebrew 只装了 graphite2 的动态库，所以 macOS 开发机上的 Worker 会动态依赖 `libgraphite2`（`otool -L` 可见）；Dopame OS 上用发行版的静态库。关掉 `EDITOR_TEXT` 时 `text.layout` 和不带像素的 `text.create` / `text.update` 返回 `UNSUPPORTED`。
+
 ### 6.41 其它算子说明
 
 - **渐变**（§5.2）：Photoshop 的五种：t 从起点 a 向终点 b：线性沿 a→b，径向按到 a 的距离，角度是从 a→b 方向开始的逆时针扫角（角度以 y 向上测量，所以在屏幕上是逆时针），对称是关于 a 镜像，菱形是 a→b 坐标系里的 L1 距离（b 是一个角）。
