@@ -13,6 +13,7 @@
 #include <CoreText/CoreText.h>
 #elif defined(EDITOR_HAVE_FONTCONFIG)
 #include <fontconfig/fontconfig.h>
+#include <fontconfig/fcfreetype.h>
 #endif
 
 namespace editor {
@@ -376,8 +377,12 @@ private:
     if (ok) {
       int weight = FC_WEIGHT_REGULAR;
       int slant = FC_SLANT_ROMAN;
-      FcPatternGetInteger(m, FC_WEIGHT, 0, &weight);
-      FcPatternGetInteger(m, FC_SLANT, 0, &slant);
+      FcPattern *real = FcFreeTypeQuery(file, static_cast<unsigned>(index), nullptr, nullptr);
+      FcPatternGetInteger(real ? real : m, FC_WEIGHT, 0, &weight);
+      FcPatternGetInteger(real ? real : m, FC_SLANT, 0, &slant);
+      if (real) {
+        FcPatternDestroy(real);
+      }
       int want_weight = FC_WEIGHT_REGULAR;
       int want_slant = FC_SLANT_ROMAN;
       FcPatternGetInteger(pat, FC_WEIGHT, 0, &want_weight);
