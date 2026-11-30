@@ -288,7 +288,7 @@ export function previewRefine(settings: RefineSettings, view: RefineView = { sho
     .then(async () => {
       if (view.showOriginal || (refineIdle(settings, strokes) && !view.showEdge)) return doc.dropPreview()
       const args = { ...refineArgs(settings, 'selection', strokes), ...(view.showEdge ? { show_edge: true } : {}) }
-      await doc.commitPreview('Select and Mask', [op('selection.refine', '', args)], JSON.stringify(args), { cancellable: true })
+      await doc.commitPreview('Select and Mask', [op('selection.refine', '', args)], JSON.stringify(args), { cancellable: true, amend: true })
     })
     .catch(refineFailed)
     .finally(() => {
