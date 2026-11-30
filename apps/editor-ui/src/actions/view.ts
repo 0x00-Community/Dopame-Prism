@@ -1,7 +1,16 @@
-import { rotateDelta, unrotateScreen } from '../model/viewXf.ts'
+import { alignPan, rotateDelta, unrotateScreen } from '../model/viewXf.ts'
 import type { DocumentSession } from '../session/session.ts'
 import { store } from '../state/store.ts'
 import { viewport } from './internal.ts'
+
+const panRest = new WeakMap<DocumentSession, [number, number]>()
+
+export function setPan(doc: DocumentSession, x: number, y: number): void {
+  const [ax, ay] = alignPan(doc.view, x, y)
+  doc.view.panX = ax
+  doc.view.panY = ay
+  panRest.set(doc, [x - ax, y - ay])
+}
 
 export function adopt(doc: DocumentSession): void {
   doc.onRedraw = () => viewport.invalidate()
@@ -24,8 +33,7 @@ export function fit(doc = store.doc): void {
   const margin = 24
   const zoom = Math.min((viewport.width - margin * 2) / doc.snapshot.width, (viewport.height - margin * 2) / doc.snapshot.height, 1)
   setZoom(doc, Math.max(zoom, 0.01))
-  doc.view.panX = ((viewport.width - doc.snapshot.width * doc.view.zoom) / 2) * viewport.dpr
-  doc.view.panY = ((viewport.height - doc.snapshot.height * doc.view.zoom) / 2) * viewport.dpr
+  setPan(doc, ((viewport.width - doc.snapshot.width * doc.view.zoom) / 2) * viewport.dpr, ((viewport.height - doc.snapshot.height * doc.view.zoom) / 2) * viewport.dpr)
   doc.fitted = true
   doc.changed()
   viewport.invalidate()
@@ -34,8 +42,7 @@ export function fit(doc = store.doc): void {
 export function fillScreen(doc = store.doc): void {
   if (!doc) return
   setZoom(doc, Math.max(viewport.width / doc.snapshot.width, viewport.height / doc.snapshot.height))
-  doc.view.panX = ((viewport.width - doc.snapshot.width * doc.view.zoom) / 2) * viewport.dpr
-  doc.view.panY = ((viewport.height - doc.snapshot.height * doc.view.zoom) / 2) * viewport.dpr
+  setPan(doc, ((viewport.width - doc.snapshot.width * doc.view.zoom) / 2) * viewport.dpr, ((viewport.height - doc.snapshot.height * doc.view.zoom) / 2) * viewport.dpr)
   doc.fitted = false
   doc.changed()
   viewport.invalidate()
@@ -53,8 +60,7 @@ export function zoomAt(factor: number, cssX = viewport.width / 2, cssY = viewpor
   const docX = (ux - doc.view.panX) / (before * dpr)
   const docY = (uy - doc.view.panY) / (before * dpr)
   setZoom(doc, before * factor)
-  doc.view.panX = ux - docX * doc.view.zoom * dpr
-  doc.view.panY = uy - docY * doc.view.zoom * dpr
+  setPan(doc, ux - docX * doc.view.zoom * dpr, uy - docY * doc.view.zoom * dpr)
   doc.changed()
   viewport.invalidate()
 }
@@ -75,8 +81,8 @@ export function setRotation(degrees: number, doc = store.doc): void {
   const [cx, cy] = unrotateScreen(doc.view, w, h, w / 2, h / 2)
   doc.view.rotation = next
   const [nx, ny] = unrotateScreen(doc.view, w, h, w / 2, h / 2)
-  doc.view.panX += nx - cx
-  doc.view.panY += ny - cy
+  const [rx, ry] = panRest.get(doc) ?? [0, 0]
+  setPan(doc, doc.view.panX + rx + nx - cx, doc.view.panY + ry + ny - cy)
   doc.changed()
   viewport.invalidate()
 }
@@ -85,12 +91,21 @@ export function resetRotation(doc = store.doc): void {
   setRotation(0, doc)
 }
 
+export function flipView(doc = store.doc): void {
+  if (!doc) return
+  doc.view.flip = !doc.view.flip
+  doc.view.rotation = doc.view.rotation ? -doc.view.rotation : 0
+  doc.changed()
+  viewport.invalidate()
+  store.set({ status: doc.view.flip ? 'View flipped horizontally (display only).' : 'View flip cleared.' })
+}
+
 export function panBy(dx: number, dy: number): void {
   const doc = store.doc
   if (!doc) return
   const [rx, ry] = rotateDelta(doc.view, dx, dy)
-  doc.view.panX += rx * viewport.dpr
-  doc.view.panY += ry * viewport.dpr
+  const [ex, ey] = panRest.get(doc) ?? [0, 0]
+  setPan(doc, doc.view.panX + ex + rx * viewport.dpr, doc.view.panY + ey + ry * viewport.dpr)
   doc.changed()
   viewport.invalidate()
 }
@@ -119,8 +134,7 @@ export function matchViews(what: { readonly zoom?: boolean; readonly location?: 
       py = fy * doc.snapshot.height
     }
     if (what.zoom) setZoom(doc, active.view.zoom)
-    doc.view.panX = cx - px * doc.view.zoom
-    doc.view.panY = cy - py * doc.view.zoom
+    setPan(doc, cx - px * doc.view.zoom, cy - py * doc.view.zoom)
     if (what.rotation && doc.view.rotation !== active.view.rotation) setRotation(active.view.rotation, doc)
     doc.fitted = true
     doc.changed()

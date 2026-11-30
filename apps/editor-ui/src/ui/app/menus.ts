@@ -772,6 +772,8 @@ function baseMenus(): Array<[string, MenuEntry[]]> {
         { label: '100%', keys: '⌘1', run: actions.actualPixels, disabled: !hasDoc },
         { label: '200%', run: () => actions.zoomTo(200), disabled: !hasDoc },
         'separator',
+        { label: 'Flip Horizontal', check: !!store.doc?.view.flip, run: () => actions.flipView(), disabled: !hasDoc },
+        'separator',
         {
           label: 'Proof Setup',
           items: (Object.keys(PROOF_LABELS) as ProofSetup[]).map((id) => ({

@@ -1,4 +1,5 @@
 import type { DisplayBackend, DisplayFactory } from '../model/display.ts'
+import { alignPan } from '../model/viewXf.ts'
 import { channelViewMixer, GRAYSCALE_MIXER } from '../model/adjustments.ts'
 import type { AssetRef } from './assets.ts'
 import { perf } from '../platform/perf.ts'
@@ -48,6 +49,7 @@ export interface View {
   panX: number
   panY: number
   rotation: number
+  flip?: boolean
 }
 
 const CHUNK = 1024
@@ -895,8 +897,9 @@ export class DocumentSession {
     const t0 = performance.now()
     const old = this.display
     const scale = this.view.zoom * (globalThis.devicePixelRatio || 1)
-    this.view.panX += ((this.snapshot.width - receipt.snapshot.width) * scale) / 2
-    this.view.panY += ((this.snapshot.height - receipt.snapshot.height) * scale) / 2
+    const [px, py] = alignPan(this.view, this.view.panX + ((this.snapshot.width - receipt.snapshot.width) * scale) / 2, this.view.panY + ((this.snapshot.height - receipt.snapshot.height) * scale) / 2)
+    this.view.panX = px
+    this.view.panY = py
     this.snapshot = receipt.snapshot
     this.display = this.#createDisplay()
     this.#attachLoader()

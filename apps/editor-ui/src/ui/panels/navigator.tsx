@@ -85,8 +85,7 @@ export function NavigatorPanel() {
     const oy = (BOX_H - thumb.h) / 2
     const cx = (e.clientX - r.left - ox) / scale
     const cy = (e.clientY - r.top - oy) / scale
-    doc.view.panX = (actions.viewport.width / 2 - cx * doc.view.zoom) * dpr
-    doc.view.panY = (actions.viewport.height / 2 - cy * doc.view.zoom) * dpr
+    actions.setPan(doc, (actions.viewport.width / 2 - cx * doc.view.zoom) * dpr, (actions.viewport.height / 2 - cy * doc.view.zoom) * dpr)
     doc.changed()
     actions.viewport.invalidate()
   }

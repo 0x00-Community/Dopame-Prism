@@ -27,7 +27,7 @@ struct View {
   selM: vec4<f32>,
   selT: vec2<f32>,
   selXf: u32,
-  vp3: u32,
+  viewFlags: u32,
   checker: vec4<f32>,
   ovM: vec4<f32>,
   ovT: vec2<f32>,
@@ -119,11 +119,28 @@ fn checker(screen: vec2<f32>) -> vec3<f32> {
   return select(vec3<f32>(V.checker.y), vec3<f32>(V.checker.z), odd == 1);
 }
 
+fn loadDoc(q: vec2<i32>) -> vec4<f32> {
+  let c = textureLoad(image, clamp(q, vec2<i32>(0), vec2<i32>(V.region.zw) - vec2<i32>(1)), 0);
+  return vec4<f32>(c.rgb * c.a, c.a);
+}
+
 fn sampleDoc(doc: vec2<f32>) -> vec4<f32> {
   let at = doc / V.scale - V.region.xy;
   if (V.zoom * V.dpr >= 1.0) {
-    let texel = vec2<i32>(floor(at));
-    return textureLoad(image, clamp(texel, vec2<i32>(0), vec2<i32>(V.region.zw) - vec2<i32>(1)), 0);
+    if ((V.viewFlags & 2u) != 0u) {
+      let texel = vec2<i32>(floor(at));
+      return textureLoad(image, clamp(texel, vec2<i32>(0), vec2<i32>(V.region.zw) - vec2<i32>(1)), 0);
+    }
+    let m = V.zoom * V.dpr * V.scale;
+    let t = at - vec2<f32>(0.5);
+    let i = floor(t);
+    let w = clamp((t - i - vec2<f32>(0.5)) * m + vec2<f32>(0.5), vec2<f32>(0.0), vec2<f32>(1.0));
+    let q = vec2<i32>(i);
+    let top = mix(loadDoc(q), loadDoc(q + vec2<i32>(1, 0)), w.x);
+    let bottom = mix(loadDoc(q + vec2<i32>(0, 1)), loadDoc(q + vec2<i32>(1, 1)), w.x);
+    let p = mix(top, bottom, w.y);
+    if (p.a <= 0.0) { return vec4<f32>(0.0); }
+    return vec4<f32>(p.rgb / p.a, p.a);
   }
   let footprint = 1.0 / (V.zoom * V.dpr * V.scale);
   let size = vec2<f32>(textureDimensions(image));
@@ -148,7 +165,8 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   let screen = position.xy;
   let mid = V.viewport * 0.5;
   let off = screen - mid;
-  let flat = mid + vec2<f32>(V.rot.x * off.x + V.rot.y * off.y, -V.rot.y * off.x + V.rot.x * off.y);
+  let turned = vec2<f32>(V.rot.x * off.x + V.rot.y * off.y, -V.rot.y * off.x + V.rot.x * off.y);
+  let flat = mid + vec2<f32>(select(turned.x, -turned.x, (V.viewFlags & 1u) != 0u), turned.y);
   let doc = (flat - V.pan) / (V.zoom * V.dpr);
   var color = V.background.rgb;
   if (all(doc >= vec2<f32>(0.0)) && all(doc < V.canvas)) {

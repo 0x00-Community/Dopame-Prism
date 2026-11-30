@@ -84,7 +84,7 @@ WebGPU 查不到显存，也查不到内存；在 Apple 芯片上 GPU 内存就�
 
 - `LayerMeta`（`shaders/composite.ts`，每项 `META_STRIDE` = 240 字节，由 `DocGpu.#compositePass` 逐字段写）：`opacity`、`fill`（只在特殊八种模式且 Fill < 1 时不为 1，其余模式的 Fill 已乘进 `opacity`；`displayProgram` 的 `fillOf`）、`biOn` / `biThis` / `biUnder`（Blend If，里程碑 364：`biOn` = 1 时有效；两个 `vec4<u32>` 依次是灰、红、绿、蓝的范围，每项打包成 `black_lo | black_hi << 8 | white_lo << 16 | white_hi << 24`，由 `model/blendIf.ts` 的 `packBlendIf` 生成，在 `displayProgram` 里放到图层、组的 `end`、剪贴组底层的 `#clipend` 上，与 Worker 的 `composite_program` 相同）、`mode`（`BLEND_INDEX` 的混合模式序号）、`visible`、`slot`；`m` / `t` 是图层变换的逆矩阵（自由变换预览）；`interp` 0 = 最近邻，1 = 双线性，3 = 透视且 `w < 0` 一侧在前；`pw` 是透视预览的分母 `w = pw.x·X + pw.y·Y + 1`；`pad` 是蒙版状态（0 无，1 启用，2 停用）；`maskValue` 是蒙版缺省值；`op` 0 图层，1 组开始，2 组结束，3 调整图层，4 快速蒙版；`isolated` 1 隔离组，2 剪贴（source-atop）；`adjKind` / `adjA` / `adjB` 调整参数；`ovColor` / `ovMode` / `ovOn` 颜色叠加；`gr*` 渐变叠加（`grLine` 见第 5 节）。
 - `Stamp`（`shaders/stamp.ts`）：`tip` = (cos 角度, sin 角度, 1 / 圆度, 圆形时为 1)。
-- `View`（`shaders/display.ts`）：`tipCos` / `tipSin` / `tipRound` 是光标轮廓的笔尖（圆度 0 表示圆）；`selM` / `selT` / `selXf` 是 Transform Selection 预览时蚂蚁线用的逆矩阵。
+- `View`（`shaders/display.ts`）：`rot` 是视图旋转的 (cos, sin)；`viewFlags` 位 0 = View ▸ Flip Horizontal（旋转后的 x 取负，以画布中心为轴，见 [page.md](page.md) §3），位 1 = 整数倍放大且未旋转、用最近邻（见 §7.1）；`tipCos` / `tipSin` / `tipRound` 是光标轮廓的笔尖（圆度 0 表示圆）；`selM` / `selT` / `selXf` 是 Transform Selection 预览时蚂蚁线用的逆矩阵。
 - `Bake`（`shaders/bake.ts`）：Blur / Sharpen 时 `color.xy` 是笔迹矩形在 `cloneSrc` 里的偏移，`color.zw` 是它的尺寸。
 - `Smudge`、`Down`（降采样）、`adjust.ts` 的 `Params`：字段即用途。
 
@@ -200,6 +200,20 @@ LUT 是一个 `f32` 存储缓冲（`DocGpu.#lut`）：
 | Solarize | — | 大于 127 的通道反相 |
 | Emboss / Find Edges | — | Worker 的公式，在直通 8 位颜色上，alpha 保留 |
 | High Pass | — | 中灰加上模糊去掉的细节 |
+
+### 7.1 显示取样（`sampleDoc`，里程碑 368）
+
+设备像素对文档像素的放大率 m = `zoom·dpr·scale`（`scale` 是显示级别的 2^L）。
+
+- **m 是整数（误差 < 1e-4）且没有旋转**：最近邻（`textureLoad(floor)`）。平移在没有旋转时总是取整到设备像素（下面），所以 100 %、200 %……时纹素边落在设备像素边上，100 % 的屏幕像素就是合成纹理的字节。
+- **其余 m ≥ 1**（133 %、150 %、Retina 上的 66.7 % 即 m = 1.33，或任何旋转）：锐利双线性。在纹素中心坐标 `t = at − 0.5` 上取 `i = floor(t)`、`f = t − i`，权重 `w = clamp((f − 0.5)·m + 0.5, 0, 1)`（`model/viewXf.ts` 的 `sharpWeight` 是同一公式，有单元测试），四个 `textureLoad`（下标夹在 `region` 内，不经 sampler，不会取到区域外的纹素）按预乘 alpha 插值后再除回。纹素内部是平的，只有纹素边上约一个设备像素宽的过渡：不会出现 150 % 时 1、2 个设备像素交替的列宽在平移时闪烁，旋转视图也没有锯齿。m 越接近 1 越接近普通双线性；m = 1 且旋转时就是双线性。
+- **m < 1**：不变，合成纹理上 4 个双线性样本近似足迹面积平均。
+
+Photoshop 在放大时是最近邻、像素边缘清晰；这里在整数倍时与它相同，非整数倍时边缘多一个设备像素的抗锯齿（与 PhotoCraft 的做法相同，research 05 §2.2）。golden（§8）比的是 0 级合成纹理，不经过 `sampleDoc`，不受影响。
+
+**平移对齐。** `actions/view.ts` 的 `setPan` 是所有改平移的入口（适合窗口、填满屏幕、`zoomAt`、`panBy`、旋转、导航器、Match Location、画布尺寸改变后的 `#reshape`），视图没有旋转时用 `alignPan` 把 `panX` / `panY`（设备像素）取整；舍去的小数留在 `panRest` 里，下一次 `panBy` / `setRotation` 加回去，所以触控板一次不到半个设备像素的滚动累积起来仍会移动。旋转时不取整（取整误差会随旋转工具的每一小步累积成漂移）；回到 0° 时再取整。翻转的轴是 `Math.round(画布宽)/2`，与显示着色器用的整数画布宽相同，所以翻转不破坏对齐。
+
+**CPU 显示**（`render/cpu/display.ts`）用同一个判定（`sharpSampling`）：需要锐利双线性时，先把 0 级瓦片按 k = min(4, floor(m)) 倍最近邻放大到缓存画布（每帧没用到的丢掉），再开着平滑画到目标大小，过渡宽 m/k 个设备像素（GPU 是 1 个；k 封顶 4 是为了每块缓存不超过 4 MB）；其余情况与以前相同（m ≥ 1 关平滑，m < 1 开平滑）。
 
 ## 8. 与 Worker 的一致性（golden）
 

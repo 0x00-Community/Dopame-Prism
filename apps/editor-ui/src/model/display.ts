@@ -55,6 +55,7 @@ export interface ViewState {
   readonly panX: number
   readonly panY: number
   readonly rotation: number
+  readonly flip?: boolean
   readonly checker: Checker
   readonly background?: readonly [number, number, number]
   readonly dpr: number

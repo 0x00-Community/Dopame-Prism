@@ -1,5 +1,5 @@
 import { type ColorProfileInfo, DISPLAY_XF_BYTES, type DisplaySpace, displaySpaceFor, displayTransformData, PROOF_BYTES, proofData, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
-import { visibleDocRect } from '../../model/viewXf.ts'
+import { sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
 import { perf } from '../../platform/perf.ts'
 import type { DisplayBackend, FloatMove, LayerDisplayMeta, PageKind, PageLoader, ViewState } from '../../model/display.ts'
 import type { Adjustment, FilterPreview, Rect, StrokeStyle } from '../../model/types.ts'
@@ -1594,6 +1594,7 @@ export class DocGpu implements DisplayBackend {
     f.set(view.selectionOffset, 28)
     const turn = ((view.rotation ?? 0) * Math.PI) / 180
     f.set([Math.cos(turn), Math.sin(turn)], 30)
+    u[47] = (view.flip ? 1 : 0) | (view.zoom * view.dpr >= 1 && !sharpSampling(view, view.dpr) ? 2 : 0)
     if (view.selectionInverse) {
       f.set(view.selectionInverse.slice(0, 6), 40)
       u[46] = 1

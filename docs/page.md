@@ -83,6 +83,13 @@
 - `LayerDisplayMeta.op`：`layer` / `begin` / `end` / `adjust` / `quickmask`；`quickmask` 是快速蒙版通道，显示为 Photoshop 的红色覆盖层（只有蒙版页）。`atop`：剪贴层，source-atop 混合（保留剪贴组的 alpha）。`overlay`：颜色叠加，在着色器里作用到图层像素（protocol §5.12）。`gradient`：渐变叠加，在 `overlay` 之前作用。`mask`：0 无蒙版，1 启用，2 停用。
 - `FloatMove.inverse`：选中像素自由变换时的逆矩阵 `[a, b, c, d, e, f]`（此时 `dx`、`dy` 不用）。
 - `ViewState.selectionInverse`：Select ▸ Transform Selection 时蚂蚁线经这个逆矩阵绘制。
+- `ViewState.flip`：View ▸ Flip Horizontal（里程碑 368）。
+
+### 3.1 视图坐标（`model/viewXf.ts`）
+
+`DocumentSession.view` 是 `{zoom, panX, panY, rotation, flip?}`，平移以设备像素计。文档点 p 到屏幕：`flat = pan + p·zoom·dpr`，`screen = C + R(rotation)·F·(flat − C)`，其中 C 是画布中心（宽高先取整，与显示着色器的整数画布尺寸一致），F 在翻转时是 `diag(−1, 1)`。`viewRotationMatrix` 给出这个变换的 canvas 矩阵（叠加层用 `applyViewRotation` 设到 2D 上下文上，蚂蚁线、参考线、变换控制柄、路径、裁剪框等都因此跟着翻转），`screenToDoc` / `rotateDelta` 是逆变换，指针、`panBy`、`zoomAt`、`setRotation` 都走这里，所以翻转后画笔、选区落在指针下。`viewAngle` 把笔尖角度换成屏幕角度（翻转时取负再减旋转）。
+
+**View ▸ Flip Horizontal**（`actions.flipView`）只改视图，不进历史、不改文档，与 Photoshop 相同；没有默认快捷键（Photoshop 也没有）。切换时 `rotation` 取负：`F·R(θ) = R(−θ)·F`，所以切换的效果总是屏幕上以画布中心为轴的镜像，旋转后的视图也一样；之后 Rotate View 工具按屏幕方向转。水平标尺跟着镜像（数字从右往左增大，`ui/overlays/rulers.tsx`），垂直标尺不变；标尺仍不随旋转变化（以前就如此）。导航器的缩略图不翻转。平移取整与显示取样见 [gpu.md](gpu.md) §7.1。
 
 ## 4. 应用状态（`state/store.ts` `AppState`）
 

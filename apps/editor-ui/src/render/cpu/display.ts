@@ -1,4 +1,4 @@
-import { applyViewRotation, visibleDocRect } from '../../model/viewXf.ts'
+import { applyViewRotation, sharpSampling, visibleDocRect } from '../../model/viewXf.ts'
 import { type ColorProfileInfo, type ProofSetup, profileKey } from '../../model/colorProfile.ts'
 import { perf } from '../../platform/perf.ts'
 import { displayLevel, type CompositeLoader, type DisplayBackend, type LayerDisplayMeta, type PageLoader, type ViewState } from '../../model/display.ts'
@@ -13,6 +13,7 @@ const MAX_TILES = 512
 const ANTS_MAX = 2048
 const STROKE_TIMEOUT_MS = 5000
 const BACKGROUND = '#282828'
+const SHARP_MAX = 4
 
 interface Tile {
   readonly canvas: HTMLCanvasElement
@@ -58,6 +59,8 @@ export class CpuDisplay implements DisplayBackend {
   #level = 0
   #stroke: { style: StrokeStyle; dabs: number[] } | null = null
   #pending: PendingStroke[] = []
+  #sharp = new Map<string, { tile: Tile; k: number; canvas: HTMLCanvasElement; used: number }>()
+  #prescale = 1
   #retry: ReturnType<typeof setTimeout> | null = null
   #selection: { rect: Rect; canvas: HTMLCanvasElement; scale: number } | null = null
   #settle: Array<() => void> = []
@@ -236,7 +239,9 @@ export class CpuDisplay implements DisplayBackend {
     ctx.beginPath()
     ctx.rect(docX, docY, docR - docX, docB - docY)
     ctx.clip()
-    ctx.imageSmoothingEnabled = s * n < 1
+    const sharp = sharpSampling(view, view.dpr)
+    ctx.imageSmoothingEnabled = s * n < 1 || sharp
+    this.#prescale = sharp && level === 0 ? Math.min(SHARP_MAX, Math.floor(s)) : 1
     const lw = levelSize(this.width, level)
     const lh = levelSize(this.height, level)
     const tx0 = Math.max(0, Math.floor((docX - view.panX) / (s * n * TILE)))
@@ -251,6 +256,7 @@ export class CpuDisplay implements DisplayBackend {
     this.#drawSelection(ctx, view)
     this.#drawCursor(ctx, view)
     this.#trim()
+    for (const [key, entry] of this.#sharp) if (entry.used !== this.#frame) this.#sharp.delete(key)
     this.#pump()
     perf.sample('cpu:frame', performance.now() - t0)
   }
@@ -259,6 +265,7 @@ export class CpuDisplay implements DisplayBackend {
     if (this.#retry) clearTimeout(this.#retry)
     this.#retry = null
     this.#tiles.clear()
+    this.#sharp.clear()
     this.#queue = []
     this.#pending = []
   }
@@ -291,6 +298,12 @@ export class CpuDisplay implements DisplayBackend {
     if (!tile || tile.stale) this.#request(key, level, tx, ty)
     if (tile) {
       tile.used = this.#frame
+      const k = this.#prescale
+      if (k >= 2) {
+        const source = this.#prescaled(key, tile, k)
+        this.#blit(ctx, source, 0, 0, tile.w * k, tile.h * k, view.panX + tx * TILE * n * s, view.panY + ty * TILE * n * s, tile.w * n * s, tile.h * n * s)
+        return
+      }
       this.#blit(ctx, tile.canvas, 0, 0, tile.w, tile.h, view.panX + tx * TILE * n * s, view.panY + ty * TILE * n * s, tile.w * n * s, tile.h * n * s)
       return
     }
@@ -307,6 +320,24 @@ export class CpuDisplay implements DisplayBackend {
       this.#blit(ctx, parent.canvas, sx, sy, sw, sh, view.panX + tx * TILE * n * s, view.panY + ty * TILE * n * s, sw * m * s, sh * m * s)
       return
     }
+  }
+
+  #prescaled(key: string, tile: Tile, k: number): HTMLCanvasElement {
+    const hit = this.#sharp.get(key)
+    if (hit && hit.tile === tile && hit.k === k) {
+      hit.used = this.#frame
+      return hit.canvas
+    }
+    const canvas = hit?.canvas ?? document.createElement('canvas')
+    canvas.width = tile.w * k
+    canvas.height = tile.h * k
+    const c = canvas.getContext('2d')
+    if (c) {
+      c.imageSmoothingEnabled = false
+      c.drawImage(tile.canvas, 0, 0, tile.w * k, tile.h * k)
+    }
+    this.#sharp.set(key, { tile, k, canvas, used: this.#frame })
+    return canvas
   }
 
   #blit(

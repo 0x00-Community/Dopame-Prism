@@ -1,7 +1,7 @@
 export { viewport, backgroundFill, topLevel } from './internal.ts'
 export { guardLayer, commitStroke, commitPatternStroke } from './guard.ts'
 export type { LayerGuard, StrokeCommit } from './guard.ts'
-export { fit, fillScreen, zoomAt, actualPixels, panBy, zoomTo, setRotation, resetRotation, matchViews } from './view.ts'
+export { fit, fillScreen, zoomAt, actualPixels, panBy, zoomTo, setRotation, resetRotation, matchViews, flipView, setPan } from './view.ts'
 export { displayFactory, setDisplayFactory } from '../session/displayFactory.ts'
 export { newDocument, duplicateDocument, nextUntitled, closeDocument, closeAll, closeOthers, editSmartContents, saveDocument, answerSaveChanges, setFileInfo } from './documents.ts'
 export { openImage, placeImage, exportImage, exportWithOptions, saveCopy, exportLayersToFiles, exportableLayers, exportBytes, saveBytes, exportPdf, type ExportOptions, type LayerExportOptions } from './files.ts'

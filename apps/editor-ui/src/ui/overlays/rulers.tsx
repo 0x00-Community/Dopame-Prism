@@ -19,7 +19,7 @@ function labelWidth(ctx: CanvasRenderingContext2D, label: string): number {
   return w
 }
 
-function draw(canvas: HTMLCanvasElement | null, horizontal: boolean, length: number, zoom: number, pan: number): void {
+function draw(canvas: HTMLCanvasElement | null, horizontal: boolean, length: number, zoom: number, pan: number, mirror: number | null): void {
   if (!canvas) return
   const dpr = viewport.dpr
   const w = Math.max(1, Math.round((horizontal ? length : RULER) * dpr))
@@ -37,11 +37,13 @@ function draw(canvas: HTMLCanvasElement | null, horizontal: boolean, length: num
   ctx.font = '9px -apple-system, system-ui, sans-serif'
   const { major: step, minor } = rulerSteps(zoom)
   const origin = pan / dpr
-  const first = Math.floor(-origin / zoom / minor) * minor
-  const last = (length - origin) / zoom
+  const place = (v: number) => (mirror === null ? origin + v * zoom : mirror - origin - v * zoom)
+  const ends = mirror === null ? [-origin / zoom, (length - origin) / zoom] : [(mirror - origin - length) / zoom, (mirror - origin) / zoom]
+  const first = Math.floor(Math.min(ends[0]!, ends[1]!) / minor) * minor
+  const last = Math.max(ends[0]!, ends[1]!)
   ctx.beginPath()
   for (let v = first; v <= last; v += minor) {
-    const at = Math.round(origin + v * zoom) + 0.5
+    const at = Math.round(place(v)) + 0.5
     const major = Math.abs(v / step - Math.round(v / step)) < 1e-6
     const tick = major ? RULER : RULER * 0.3
     if (horizontal) {
@@ -78,20 +80,22 @@ export function Rulers({ point }: { point: { x: number; y: number } | null }) {
     if (!doc) return
     const { zoom, panX, panY } = doc.view
     const dpr = viewport.dpr
-    const keyTop = `${viewport.width}|${zoom}|${panX}|${dpr}`
+    const mirror = doc.view.flip ? Math.round(viewport.width * dpr) / dpr : null
+    const keyTop = `${viewport.width}|${zoom}|${panX}|${dpr}|${mirror}`
     const keyLeft = `${viewport.height}|${zoom}|${panY}|${dpr}`
     if (drawn.current.top !== keyTop || top.current?.width === 0) {
-      draw(top.current, true, viewport.width, zoom, panX)
+      draw(top.current, true, viewport.width, zoom, panX, mirror)
       drawn.current.top = keyTop
     }
     if (drawn.current.left !== keyLeft || left.current?.width === 0) {
-      draw(left.current, false, viewport.height, zoom, panY)
+      draw(left.current, false, viewport.height, zoom, panY, null)
       drawn.current.left = keyLeft
     }
   })
   if (!doc) return null
   const markAt = (v: number | undefined, pan: number) => (v === undefined ? null : Math.round(pan / viewport.dpr + v * doc.view.zoom))
-  const mx = markAt(point?.x, doc.view.panX)
+  const mx0 = markAt(point?.x, doc.view.panX)
+  const mx = mx0 !== null && doc.view.flip ? Math.round(Math.round(viewport.width * viewport.dpr) / viewport.dpr - mx0) : mx0
   const my = markAt(point?.y, doc.view.panY)
   const dragGuide = (axis: 'h' | 'v') => (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return

@@ -8,7 +8,7 @@ import { forward, invert } from '../../model/geometry/affine.ts'
 import { cloneMatrix } from '../../state/cloneSource.ts'
 import type { ViewState } from '../../model/display.ts'
 import type { DocumentSession } from '../../session/session.ts'
-import { screenToDoc } from '../../model/viewXf.ts'
+import { screenToDoc, viewAngle } from '../../model/viewXf.ts'
 
 function overlayOf(d: DocumentSession, c: { x: number; y: number } | null, space: boolean, radius: number): ViewState['cloneOverlay'] {
   const s = store.state
@@ -73,6 +73,7 @@ export function useRenderLoop(
         panX: d.view.panX,
         panY: d.view.panY,
         rotation: d.view.rotation,
+        flip: !!d.view.flip,
         checker: checkerOf(store.state.prefs),
         background: pasteboardOf(store.state.prefs),
         dpr: actions.viewport.dpr,
@@ -80,7 +81,7 @@ export function useRenderLoop(
         hideSelection: !!store.state.transform?.selection || (store.state.selectionView === 0 && !extraShown(store.state, 'selectionEdges')),
         selectionView: store.state.selectionView,
         selectionInverse: store.state.transform?.outline ? invert(actions.transformAffine(store.state.transform) ?? forward(store.state.transform)) : null,
-        cursor: brushy && c && !spaceDown.current && (tipShown || sm) ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: tipRadius, ...(!sm && store.state.tool !== 'smudge' && store.state.tool !== 'mixer' ? { angle: settings.angle - d.view.rotation, roundness: settings.roundness } : {}) } : null,
+        cursor: brushy && c && !spaceDown.current && (tipShown || sm) ? { x: c.x * actions.viewport.dpr, y: c.y * actions.viewport.dpr, radius: tipRadius, ...(!sm && store.state.tool !== 'smudge' && store.state.tool !== 'mixer' ? { angle: viewAngle(d.view, settings.angle), roundness: settings.roundness } : {}) } : null,
         line: guide.current,
         cloneOverlay: overlayOf(d, c, spaceDown.current, tipShown ? tipRadius : settings.size / 2),
         time: time / 1000,
