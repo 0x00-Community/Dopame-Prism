@@ -6,6 +6,7 @@
 #include "editor/base/tile_grid.hpp"
 #include "editor/document/adjust_args.hpp"
 #include "editor/document/args.hpp"
+#include "editor/document/blend_if_args.hpp"
 #include "editor/document/fill_layer_args.hpp"
 #include "editor/document/shape_args.hpp"
 #include "editor/document/style_args.hpp"
@@ -442,6 +443,9 @@ Restored restore_journal(const std::string &old_id, const std::string &wal_path,
       layer.psd_kept = parse_layer_kept(node.at("psd_kept"), load_kept);
     }
     layer.fill = node.value("fill", 1.0);
+    if (node.contains("blend_if")) {
+      layer.blend_if = parse_blend_if(node.at("blend_if"));
+    }
     if (node.contains("locks") && node.at("locks").is_object()) {
       const Json &locks = node.at("locks");
       layer.locks = static_cast<std::uint8_t>((locks.value("transparent", false) ? kLockTransparent : 0) |

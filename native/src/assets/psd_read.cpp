@@ -191,7 +191,10 @@ void parse_extra(ByteReader &r, std::size_t end, PsdLayer &layer, bool wide_file
     }
   }
   r.seek(mask_end);
-  r.skip(r.u32());
+  const std::uint32_t ranges_len = r.u32();
+  r.need(ranges_len);
+  layer.blend_ranges.assign(r.at(r.pos()), r.at(r.pos()) + ranges_len);
+  r.skip(ranges_len);
   const std::uint8_t name_len = r.u8();
   r.need(name_len);
   layer.name = mac_roman_to_utf8(std::string(reinterpret_cast<const char *>(r.at(r.pos())), name_len));

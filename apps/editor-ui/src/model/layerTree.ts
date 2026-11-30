@@ -1,4 +1,5 @@
 import { adjustmentOf } from './adjustments.ts'
+import { packBlendIf } from './blendIf.ts'
 import type { LayerDisplayMeta } from './display.ts'
 import { GRADIENT_TABLE, sampleGradient } from './gradient.ts'
 import { BLEND_INDEX, FILL_SPECIAL, type Adjustment, type GradientStops, type LayerLocks, type LayerNode, type LayerStyleSpec, type LockName, type Rect } from './types.ts'
@@ -308,7 +309,8 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       const b = clipEnds.get(i)
       if (b === undefined) return
       const base = nodes[b]!
-      out.push({ id: `${base.id}#clipend`, visible: true, opacity: base.opacity, mode: mode(base), mask: 0, maskValue: 255, op: 'end', isolated: true })
+      const blendIf = packBlendIf(base.blend_if)
+      out.push({ id: `${base.id}#clipend`, visible: true, opacity: base.opacity, mode: mode(base), mask: 0, maskValue: 255, op: 'end', isolated: true, ...(blendIf ? { blendIf } : {}) })
     }
     for (const g of (begins.get(i) ?? []).sort((a, b) => b - a)) {
       if (clipBase !== undefined && g <= clipBase) beginClip()
@@ -323,8 +325,9 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       return
     }
     const isBase = runEnd.has(i)
+    const blendIf = isBase ? undefined : packBlendIf(n.blend_if)
     if (isGroup(n)) {
-      out.push({ id: n.id, visible: true, opacity: isBase ? 1 : n.opacity, mode: isBase ? 0 : mode(n), mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase })
+      out.push({ id: n.id, visible: true, opacity: isBase ? 1 : n.opacity, mode: isBase ? 0 : mode(n), mask: maskFlag(n), maskValue: n.display_mask?.default ?? 255, op: 'end', isolated: n.blend_mode !== 'pass-through' || isBase, ...(blendIf ? { blendIf } : {}) })
       return
     }
     const layerOpacity = isBase ? 1 : n.opacity
@@ -347,6 +350,7 @@ export function displayProgram(nodes: readonly LayerNode[], adjusting?: Readonly
       id: n.id,
       visible: n.visible,
       ...fillOf(n, layerOpacity, isBase),
+      ...(blendIf ? { blendIf } : {}),
       mode: isBase ? 0 : mode(n),
       mask: maskFlag(n),
       maskValue: n.display_mask?.default ?? 255,

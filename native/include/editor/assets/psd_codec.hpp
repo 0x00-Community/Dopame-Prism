@@ -59,6 +59,7 @@ struct PsdLayer {
   std::uint8_t fill = 255;
   std::uint32_t protect = 0;
   bool clipping = false;
+  std::vector<std::uint8_t> blend_ranges;
   std::string blend_key = "norm";
   PsdSection section = PsdSection::None;
   bool has_mask = false;
@@ -114,6 +115,7 @@ struct PsdOutLayer {
   std::uint32_t protect = 0;
   std::string blend_key = "norm";
   bool clipping = false;
+  std::vector<std::uint8_t> blend_ranges;
   PsdRows rgba;
   bool has_mask = false;
   IRect mask_rect;

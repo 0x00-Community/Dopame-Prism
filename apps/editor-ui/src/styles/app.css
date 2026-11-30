@@ -5656,3 +5656,65 @@ input:disabled {
   opacity: 0.4;
   pointer-events: none;
 }
+
+/* Blend If (Layer Style > Blending Options): Photoshop's ramp with black and white triangles under it. */
+.blend-if {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin-top: var(--s4);
+}
+
+.blend-if-slider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin-left: var(--s5);
+}
+
+.blend-if-values {
+  display: flex;
+  align-items: baseline;
+  width: 268px;
+  color: var(--text);
+}
+
+.blend-if-label {
+  min-width: 112px;
+}
+
+.blend-if-number {
+  font-variant-numeric: tabular-nums;
+}
+
+.blend-if-number.end {
+  margin-left: auto;
+}
+
+.blend-if-track {
+  width: 268px;
+  padding: 0 6px;
+  touch-action: none;
+  cursor: default;
+}
+
+.blend-if-ramp {
+  width: 256px;
+  height: 12px;
+  border: 1px solid var(--surface-border);
+}
+
+.blend-if-handles {
+  display: block;
+  margin-left: -6px;
+}
+
+.blend-if-handle.black {
+  fill: var(--ink);
+  stroke: var(--edge-strong);
+}
+
+.blend-if-handle.white {
+  fill: var(--paper);
+  stroke: var(--ink-soft);
+}

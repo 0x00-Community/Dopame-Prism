@@ -103,6 +103,7 @@ const KeyMap &arg_keys() {
       {"image.resize", {"height", "resample", "width"}},
       {"image.rotate", {"angle", "fill", "rotation"}},
       {"layer.blend.set", {"mode"}},
+      {"layer.blend_if.set", {"blend_if"}},
       {"layer.clip.set", {"clipped"}},
       {"layer.color.set", {"color"}},
       {"layer.content_aware_scale", {"box", "target"}},

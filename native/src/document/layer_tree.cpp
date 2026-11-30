@@ -247,6 +247,9 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       e.opacity = static_cast<float>(base.opacity);
       e.mode = base.blend;
       e.index = end->second;
+      if (!base.blend_if.is_default()) {
+        e.blend_if = &base.blend_if;
+      }
       out.push_back(e);
     };
     const Layer &l = state.layers[i];
@@ -263,6 +266,9 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
       e.opacity = base ? 1.0f : static_cast<float>(l.opacity);
       e.mode = base ? BlendMode::Normal : l.blend;
       e.index = i;
+      if (!base && !l.blend_if.is_default()) {
+        e.blend_if = &l.blend_if;
+      }
       if (const std::optional<LayerMask> m = effective_mask(l)) {
         e.mask = m->grid.get();
         e.mask_value = m->value;
@@ -284,6 +290,9 @@ std::vector<CompositeLayer> layer_program(const DocState &state) {
     CompositeLayer c{&l.raster, static_cast<float>(special ? lo : lo * l.fill), own};
     c.fill = special ? static_cast<float>(l.fill) : 1.0f;
     c.index = i;
+    if (!base && !l.blend_if.is_default()) {
+      c.blend_if = &l.blend_if;
+    }
     c.low = l.low.width() == l.raster.width() && l.low.height() == l.raster.height() ? &l.low : nullptr;
     if (l.adjust) {
       c.op = CompositeOp::Adjust;

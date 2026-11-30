@@ -79,7 +79,7 @@ TEST(service_handshake_and_envelope) {
   CHECK_EQ(env.call("no.such.method", Json::object()).code(), std::string("UNSUPPORTED"));
   Call caps = env.call("capabilities.list", Json::object());
   CHECK_EQ(caps.result()["blend_modes"].size(), static_cast<std::size_t>(27));
-  CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(133));
+  CHECK_EQ(caps.result()["ops"].size(), static_cast<std::size_t>(134));
   int found = 0;
   for (const Json &op : caps.result()["ops"]) {
     found += op == "fill.flood" || op == "gradient.apply" || op == "canvas.resize" || op == "image.resize" ||

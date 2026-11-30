@@ -19,6 +19,7 @@ export interface LayerDisplayMeta {
   readonly visible: boolean
   readonly opacity: number
   readonly fill?: number
+  readonly blendIf?: readonly number[]
   readonly mode: number
   readonly mask: 0 | 1 | 2 | 3
   readonly maskValue: number

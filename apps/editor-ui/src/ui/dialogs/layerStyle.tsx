@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import * as actions from '../../actions/index.ts'
 import { store, useApp, useDoc } from '../../state/store.ts'
 import { DEFAULT_STYLE, STYLE_PAGES, styleOf, type StylePage } from '../../model/styles.ts'
-import { BLEND_MODES, type BlendMode, type LayerStyleSpec } from '../../model/types.ts'
+import { BLEND_MODES, type BlendIfChannel, type BlendIfWire, type BlendMode, type BlendRangeWire, type LayerStyleSpec } from '../../model/types.ts'
+import { BLEND_IF_CHANNELS, dragHandle, formatRange, rangeOf, withRange, type BlendHandle } from '../../model/blendIf.ts'
+import { ownsPixels } from '../../model/layerTree.ts'
 import { GradientField } from '../widgets/gradientField.tsx'
 import { patternThumb } from '../../model/patterns.ts'
 import { Check, ColorField, Dropdown, Field, ImageCanvas, Slider } from '../widgets/widgets.tsx'
@@ -47,6 +49,99 @@ function EffectCheck({ id, checked, onChange }: { id: keyof LayerStyleSpec; chec
   )
 }
 
+const BLEND_IF_LABELS: Record<BlendIfChannel, string> = { gray: 'Gray', red: 'Red', green: 'Green', blue: 'Blue' }
+const BLEND_IF_RAMP: Record<BlendIfChannel, string> = {
+  gray: 'linear-gradient(to right, rgb(0, 0, 0), rgb(255, 255, 255))',
+  red: 'linear-gradient(to right, rgb(0, 0, 0), rgb(255, 0, 0))',
+  green: 'linear-gradient(to right, rgb(0, 0, 0), rgb(0, 255, 0))',
+  blue: 'linear-gradient(to right, rgb(0, 0, 0), rgb(0, 0, 255))',
+}
+const BLEND_BAR = 256
+const BLEND_HIT = 7
+
+function BlendIfSlider({ label, channel, range, onChange }: { label: string; channel: BlendIfChannel; range: BlendRangeWire; onChange: (r: BlendRangeWire) => void }) {
+  const drag = useRef<{ handle: BlendHandle | 'black' | 'white'; alt: boolean; start: number; range: BlendRangeWire } | null>(null)
+  const bar = useRef<HTMLDivElement>(null)
+  const valueAt = (clientX: number) => {
+    const box = bar.current?.getBoundingClientRect()
+    if (!box) return 0
+    return Math.max(0, Math.min(255, Math.round(((clientX - box.left) / box.width) * 255)))
+  }
+  const [bl, bh, wl, wh] = range
+  const down = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const box = bar.current?.getBoundingClientRect()
+    if (!box) return
+    const px = e.clientX - box.left
+    const at = (v: number) => (v / 255) * box.width
+    const hits: { handle: BlendHandle | 'black' | 'white'; d: number }[] = [
+      { handle: bl === bh ? 'black' : 'black-lo', d: Math.abs(px - at(bl)) },
+      { handle: bl === bh ? 'black' : 'black-hi', d: Math.abs(px - at(bh)) },
+      { handle: wl === wh ? 'white' : 'white-lo', d: Math.abs(px - at(wl)) },
+      { handle: wl === wh ? 'white' : 'white-hi', d: Math.abs(px - at(wh)) },
+    ]
+    const best = hits.reduce((a, b) => (b.d < a.d || (b.d === a.d && px > at(wl) && b.handle.startsWith('white')) ? b : a))
+    if (best.d > BLEND_HIT) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { handle: best.handle, alt: e.altKey, start: valueAt(e.clientX), range }
+    e.preventDefault()
+  }
+  const move = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current
+    if (!d) return
+    const v = valueAt(e.clientX)
+    let handle = d.handle
+    if (handle === 'black' || handle === 'white') {
+      if (!d.alt) {
+        handle = handle === 'black' ? 'black-lo' : 'white-hi'
+      } else {
+        if (v === d.start) return
+        handle = handle === 'black' ? (v < d.start ? 'black-lo' : 'black-hi') : v < d.start ? 'white-lo' : 'white-hi'
+        d.handle = handle
+      }
+    }
+    onChange(dragHandle(d.range, handle, v, d.alt))
+    d.range = dragHandle(d.range, handle, v, d.alt)
+  }
+  const up = () => {
+    drag.current = null
+  }
+  const x = (v: number) => (v / 255) * BLEND_BAR
+  const tri = (v: number, half: 'both' | 'left' | 'right', white: boolean) => {
+    const c = x(v)
+    const pts = half === 'left' ? `${c},0 ${c - 5},9 ${c},9` : half === 'right' ? `${c},0 ${c},9 ${c + 5},9` : `${c},0 ${c - 5},9 ${c + 5},9`
+    return <polygon points={pts} className={white ? 'blend-if-handle white' : 'blend-if-handle black'} />
+  }
+  return (
+    <div className="blend-if-slider" data-blend-if={label === 'This Layer:' ? 'this' : 'under'}>
+      <div className="blend-if-values">
+        <span className="blend-if-label">{label}</span>
+        <span className="blend-if-number">{formatRange(bl, bh)}</span>
+        <span className="blend-if-number end">{formatRange(wl, wh)}</span>
+      </div>
+      <div className="blend-if-track" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        <div ref={bar} className="blend-if-ramp" style={{ background: BLEND_IF_RAMP[channel] }} />
+        <svg className="blend-if-handles" width={BLEND_BAR + 12} height={10} viewBox={`-6 0 ${BLEND_BAR + 12} 10`}>
+          {bl === bh ? tri(bl, 'both', false) : [tri(bl, 'left', false), tri(bh, 'right', false)]}
+          {wl === wh ? tri(wl, 'both', true) : [tri(wl, 'left', true), tri(wh, 'right', true)]}
+        </svg>
+      </div>
+    </div>
+  )
+}
+
+function BlendIfSection({ value, onChange }: { value: BlendIfWire | null; onChange: (v: BlendIfWire | null) => void }) {
+  const [channel, setChannel] = useState<BlendIfChannel>('gray')
+  return (
+    <div className="blend-if">
+      <Field label="Blend If:">
+        <Dropdown<BlendIfChannel> value={channel} options={BLEND_IF_CHANNELS.map((c) => ({ id: c, label: BLEND_IF_LABELS[c] }))} width={110} onChange={setChannel} />
+      </Field>
+      <BlendIfSlider label="This Layer:" channel={channel} range={rangeOf(value, channel, 'this')} onChange={(r) => onChange(withRange(value, channel, 'this', r))} />
+      <BlendIfSlider label="Underlying Layer:" channel={channel} range={rangeOf(value, channel, 'under')} onChange={(r) => onChange(withRange(value, channel, 'under', r))} />
+    </div>
+  )
+}
+
 export function LayerStyleDialog() {
   const doc = useDoc()
   const layer = doc?.activeLayer
@@ -60,28 +155,31 @@ export function LayerStyleDialog() {
   })
   const [fill, setFill] = keep(layer?.fill ?? 1)
   const [opacity, setOpacity] = keep(layer?.opacity ?? 1)
+  const [blendIf, setBlendIf] = keep<BlendIfWire | null>(layer?.blend_if ?? null)
   const committed = useRef(0)
   const pending = useRef<{ timer: ReturnType<typeof setTimeout>; run: () => void } | null>(null)
   const id = layer?.id
+  const effects = !!layer && ownsPixels(layer)
 
-  const schedule = (s: LayerStyleSpec, f: number, o: number) => {
+  const schedule = (s: LayerStyleSpec, f: number, o: number, bi: BlendIfWire | null) => {
     if (!id) return
     if (pending.current) clearTimeout(pending.current.timer)
     const run = () => {
       pending.current = null
-      void actions.previewLayerStyle(id, s, f, o, committed.current === 0)
+      void actions.previewLayerStyle(id, s, f, o, committed.current === 0, bi)
       committed.current++
     }
     pending.current = { timer: setTimeout(run, 120), run }
   }
-  const update = (s: LayerStyleSpec, f = fill, o = opacity) => {
+  const update = (s: LayerStyleSpec, f = fill, o = opacity, bi = blendIf) => {
     setStyle(s)
     setFill(f)
     setOpacity(o)
-    schedule(s, f, o)
+    setBlendIf(bi)
+    schedule(s, f, o, bi)
   }
   useEffect(() => {
-    if (page !== 'blending' && !styleOf(layer)[page].enabled) schedule(style, fill, opacity)
+    if (page !== 'blending' && !styleOf(layer)[page].enabled) schedule(style, fill, opacity, blendIf)
   }, [])
 
   const close = () => store.set({ dialog: null })
@@ -90,7 +188,7 @@ export function LayerStyleDialog() {
       clearTimeout(pending.current.timer)
       pending.current.run()
     }
-    actions.keepLayerStyle(style, fill, opacity)
+    actions.keepLayerStyle(style, fill, opacity, blendIf)
     const global = (['drop_shadow', 'inner_shadow', 'bevel_emboss'] as const).find((k) => style[k].enabled && usesGlobal(k))
     if (global) {
       const angle = style[global].angle
@@ -130,7 +228,7 @@ export function LayerStyleDialog() {
   return (
     <DialogFrame title="Layer Style" className="wide layer-style" body="layer-style-body" buttons={{ ok, cancel }}>
       <div className="layer-style-list">
-        {STYLE_PAGES.map((p) => (
+        {STYLE_PAGES.filter((p) => effects || p.id === 'blending').map((p) => (
           <div key={p.id} className={p.id === page ? 'layer-style-item active' : 'layer-style-item'} onPointerDown={() => select(p.id)}>
             {p.id === 'blending' ? (
               <span className="layer-style-check" />
@@ -147,7 +245,8 @@ export function LayerStyleDialog() {
             <span className="muted">General Blending</span>
             <Percent label="Opacity:" value={opacity} onChange={(v) => update(s, fill, v)} />
             <span className="muted">Advanced Blending</span>
-            <Percent label="Fill Opacity:" value={fill} onChange={(v) => update(s, v, opacity)} />
+            {effects ? <Percent label="Fill Opacity:" value={fill} onChange={(v) => update(s, v, opacity)} /> : null}
+            <BlendIfSection value={blendIf} onChange={(bi) => update(s, fill, opacity, bi)} />
           </>
         ) : null}
         {page === 'drop_shadow' ? (

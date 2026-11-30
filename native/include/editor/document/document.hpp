@@ -9,6 +9,7 @@
 #include "editor/document/vector_mask.hpp"
 #include "editor/operators/adjust.hpp"
 #include "editor/operators/blend.hpp"
+#include "editor/operators/blend_if.hpp"
 #include "editor/operators/fill_layer.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/layer_style.hpp"
@@ -53,6 +54,7 @@ struct Layer {
   std::optional<AdjustParams> adjust;
   std::uint64_t adjust_version = 0;
   double fill = 1.0;
+  BlendIf blend_if;
   std::optional<LayerStyle> style;
   std::uint64_t style_version = 0;
   std::shared_ptr<const LayerEffects> effects;

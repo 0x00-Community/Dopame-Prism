@@ -3,6 +3,7 @@
 #include "editor/base/geometry.hpp"
 #include "editor/base/tile_store.hpp"
 #include "editor/operators/blend.hpp"
+#include "editor/operators/blend_if.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -29,10 +30,12 @@ struct CompositeLayer {
   const AdjustParams *adjust = nullptr;
   const Raster *low = nullptr;
   float fill = 1.0f;
+  const BlendIf *blend_if = nullptr;
 };
 
 IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, ThreadPool &pool,
-                 const Mask *mask = nullptr, std::uint8_t mask_value = 255, float fill = 1.0f);
+                 const Mask *mask = nullptr, std::uint8_t mask_value = 255, float fill = 1.0f,
+                 const BlendIf *blend_if = nullptr);
 void composite_region(const std::vector<CompositeLayer> &layers, const IRect &rect, std::uint8_t *dst,
                       std::size_t stride, ThreadPool &pool);
 void composite_region_deep(const std::vector<CompositeLayer> &layers, const IRect &rect, std::uint8_t *dst,

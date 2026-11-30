@@ -193,6 +193,7 @@ add_library(editor_document STATIC
   src/document/args.cpp
   src/document/asset_args.cpp
   src/document/document.cpp
+  src/document/blend_if_args.cpp
   src/document/fill_layer_args.cpp
   src/document/filter_args.cpp
   src/document/gradient_args.cpp
@@ -274,6 +275,7 @@ add_executable(editor_tests
   tests/base/test_tiles.cpp
   tests/operators/test_brush.cpp
   tests/operators/test_blend.cpp
+  tests/document/test_blend_if.cpp
   tests/operators/test_ops.cpp
   tests/operators/test_fill.cpp
   tests/operators/test_resize.cpp

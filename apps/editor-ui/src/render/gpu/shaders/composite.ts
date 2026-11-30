@@ -34,6 +34,9 @@ struct LayerMeta {
   grReverse: u32,
   pw: vec2<f32>,
   fill: f32,
+  biOn: u32,
+  biThis: vec4<u32>,
+  biUnder: vec4<u32>,
 }
 
 ${COMPOSITE_PARAMS.wgsl}
@@ -164,6 +167,40 @@ fn bilinear(slot: u32, s: vec2<f32>, canvas: vec2<i32>) -> vec4<f32> {
   return vec4<f32>(v.rgb / v.a, v.a);
 }
 
+fn biLevel(v: f32) -> i32 {
+  return i32(floor(clamp(v, 0.0, 1.0) * 255.0 + 0.5));
+}
+
+fn biRange(packed: u32, v: i32) -> f32 {
+  let bl = i32(packed & 255u);
+  let bh = i32((packed >> 8u) & 255u);
+  let wl = i32((packed >> 16u) & 255u);
+  let wh = i32(packed >> 24u);
+  if (v < bl || v > wh) { return 0.0; }
+  var k = 1.0;
+  if (v < bh) { k = f32(v - bl + 1) / f32(bh - bl + 1); }
+  if (v > wl) { k = k * (f32(wh - v + 1) / f32(wh - wl + 1)); }
+  return k;
+}
+
+fn biSide(r: vec4<u32>, c: vec3<f32>) -> f32 {
+  let l = vec3<i32>(biLevel(c.r), biLevel(c.g), biLevel(c.b));
+  let gray = (30 * l.x + 59 * l.y + 11 * l.z + 49) / 100;
+  var k = biRange(r.x, gray);
+  k = k * biRange(r.y, l.x);
+  k = k * biRange(r.z, l.y);
+  k = k * biRange(r.w, l.z);
+  return k;
+}
+
+fn blendIfWeight(m: LayerMeta, own: vec4<f32>, under: vec4<f32>) -> f32 {
+  if (m.biOn == 0u) { return 1.0; }
+  var k = 1.0;
+  if (own.a > 0.0) { k = biSide(m.biThis, own.rgb); }
+  if (under.a > 0.0) { k = k * biSide(m.biUnder, under.rgb); }
+  return k;
+}
+
 fn place(acc: vec4<f32>, src: vec4<f32>, k: f32, fill: f32, mode: u32, atop: bool, p: vec2<i32>) -> vec4<f32> {
   if (!atop) { return overAt(acc, src, k, fill, mode, p); }
   if (acc.a <= 0.0) { return acc; }
@@ -199,6 +236,7 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
         }
         if (m.pad == 1u) { k = k * nm; }
       }
+      k = k * blendIfWeight(m, acc, back);
       if (m.isolated != 0u) {
         acc = overAt(back, acc, k, 1.0, m.mode, o * n);
       } else {
@@ -237,6 +275,8 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
       if (k <= 0.0) { continue; }
       let c8 = floor(clamp(acc.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + vec3<f32>(0.5)) / 255.0;
       let rgb = adjustRgb(c8, m.adjKind, m.adjA, m.adjB);
+      k = k * blendIfWeight(m, vec4<f32>(rgb, 1.0), vec4<f32>(acc.rgb, 1.0));
+      if (k <= 0.0) { continue; }
       let mixed = overAt(vec4<f32>(acc.rgb, 1.0), vec4<f32>(rgb, 1.0), k, m.fill, m.mode, o * n);
       acc = vec4<f32>(mixed.rgb, acc.a);
       continue;
@@ -342,7 +382,9 @@ fn compositeAt(o: vec2<i32>) -> vec4<f32> {
     }
     let atop = m.isolated == 2u;
     let dp = o * n;
-    acc = place(acc, src, m.opacity, m.fill, m.mode, atop, dp);
+    var under = acc;
+    if (atop) { under = vec4<f32>(acc.rgb, select(0.0, 1.0, acc.a > 0.0)); }
+    acc = place(acc, src, m.opacity * blendIfWeight(m, src, under), m.fill, m.mode, atop, dp);
     if (m.grOn != 0u && src.a > 0.0) { acc = place(acc, vec4<f32>(gc, src.a), m.grFrom.a * ga, 1.0, m.grMode, atop, dp); }
     if (m.ovOn != 0u && src.a > 0.0) { acc = place(acc, vec4<f32>(m.ovColor.rgb, src.a), m.ovColor.a, 1.0, m.ovMode, atop, dp); }
   }

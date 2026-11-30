@@ -2,6 +2,7 @@
 
 #include "editor/document/adjust_args.hpp"
 #include "editor/document/args.hpp"
+#include "editor/document/blend_if_args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/style_args.hpp"
 #include "editor/operators/align.hpp"
@@ -221,6 +222,15 @@ void op_layer_fill_set(OpContext &c, const Json &op, const Json &args) {
   std::size_t idx = target_index(c, op);
   require_unlocked(c, idx);
   c.state.layers[idx].fill = get_unit(args, "fill", 1.0, true);
+}
+
+void op_layer_blend_if_set(OpContext &c, const Json &op, const Json &args) {
+  std::size_t idx = target_index(c, op);
+  require_unlocked(c, idx);
+  if (!args.is_object() || !args.contains("blend_if")) {
+    fail(StatusCode::InvalidArgument, "blend_if is required (null resets it)");
+  }
+  c.state.layers[idx].blend_if = parse_blend_if(args.at("blend_if"));
 }
 
 std::vector<std::size_t> link_targets(OpContext &c, const Json &args) {
@@ -735,6 +745,7 @@ void add_layer_ops(OpTable &table) {
           {"adjustment.update", op_adjustment_update, false},
           {"layer.style.set", op_layer_style_set, true},
           {"layer.fill.set", op_layer_fill_set, false},
+          {"layer.blend_if.set", op_layer_blend_if_set, false},
           {"history.snapshot.restore", op_history_snapshot_restore, false},
           {"document.comps.set", op_document_comps_set, false},
           {"annotations.set", op_annotations_set, false},

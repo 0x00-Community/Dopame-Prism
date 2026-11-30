@@ -354,7 +354,8 @@ void write_psd(int width, int height, const std::vector<PsdOutLayer> &layers, co
     ByteWriter<ByteBuffer> w(x);
     w.u32(static_cast<std::uint32_t>(mask_record.size()));
     w.bytes(mask_record.data(), mask_record.size());
-    w.u32(0);
+    w.u32(static_cast<std::uint32_t>(layer.blend_ranges.size()));
+    w.bytes(layer.blend_ranges.data(), layer.blend_ranges.size());
     const std::string pascal = utf8_to_mac_roman(layer.name).substr(0, 255);
     w.u8(static_cast<std::uint8_t>(pascal.size()));
     w.raw(pascal);

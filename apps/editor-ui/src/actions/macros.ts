@@ -120,7 +120,7 @@ function run(cmd: MacroCommand): void | Promise<void> {
     case 'transform':
       return actions.transformActiveLayer(cmd.label, cmd.matrix)
     case 'layerStyle':
-      return actions.applyLayerStyle(cmd.style, cmd.fill, cmd.opacity)
+      return actions.applyLayerStyle(cmd.style, cmd.fill, cmd.opacity, cmd.blendIf ?? null)
     case 'adjustmentEdit':
       return actions.applyAdjustmentEdit(cmd.adj)
     case 'layer': {

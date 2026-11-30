@@ -13,7 +13,7 @@ export function LayerMenu({ id, x, y, close, rename }: { id: string; x: number; 
   const adjustment = layer?.kind === 'adjustment'
   const noun = group ? 'Group' : 'Layer'
   const items: MenuEntry[] = [
-    { label: 'Blending Options…', run: () => actions.openLayerStyle('blending'), disabled: group || adjustment },
+    { label: 'Blending Options…', run: () => actions.openLayerStyle('blending') },
     ...styleManagementItems().filter((e) => e !== 'separator' && e.label !== 'Scale Effects…' && e.label !== 'Global Light…' && !e.label.endsWith('All Effects')),
     'separator',
     { label: `Duplicate ${noun}…`, run: () => actions.duplicateLayer() },

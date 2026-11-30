@@ -20,7 +20,7 @@ import { GROUP_STACK } from './shaders/composite.ts'
 
 export { GpuEngine } from './device.ts'
 
-const META_STRIDE = 208
+const META_STRIDE = 240
 const PREVIEW_LUT = 3 * 4096
 const MAX_LEVEL = 4
 const REGION_MARGIN = 0.25
@@ -587,6 +587,7 @@ export class DocGpu implements DisplayBackend {
           o.visible !== m.visible ||
           o.opacity !== m.opacity ||
           o.fill !== m.fill ||
+          o.blendIf?.join() !== m.blendIf?.join() ||
           o.mode !== m.mode ||
           o.mask !== m.mask ||
           o.op !== m.op ||
@@ -1437,6 +1438,10 @@ export class DocGpu implements DisplayBackend {
       const inv = transform?.inverse ?? [1, 0, 0, 1, 0, 0]
       mf[base] = meta.opacity
       mf[base + 48] = meta.fill ?? 1
+      if (meta.blendIf) {
+        mu[base + 49] = 1
+        mu.set(meta.blendIf, base + 52)
+      }
       mu[base + 1] = meta.mode
       mu[base + 2] = meta.visible && meta.id !== this.#hidden ? 1 : 0
       mu[base + 3] = this.#slots.get(meta.id) ?? 0

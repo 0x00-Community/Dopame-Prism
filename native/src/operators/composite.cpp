@@ -1,6 +1,7 @@
 #include "editor/operators/composite.hpp"
 
 #include "editor/operators/adjust.hpp"
+#include "editor/operators/blend_if.hpp"
 #include "editor/operators/layer_mask.hpp"
 #include "editor/operators/selection.hpp"
 #include "editor/scheduler/thread_pool.hpp"
@@ -25,7 +26,7 @@ namespace {
 
 template <BlendMode M>
 void merge_span(Tile &dst, const Tile &src, int tx, int ty, const IRect &sub, float opacity, float fill,
-                const MaskTile *mask) {
+                const MaskTile *mask, const BlendIf *bi) {
   for (int y = sub.y; y < sub.bottom(); ++y) {
     std::uint8_t *d = tile_at(dst, tx, ty, sub.x, y);
     const std::uint8_t *s = tile_at(src, tx, ty, sub.x, y);
@@ -41,6 +42,12 @@ void merge_span(Tile &dst, const Tile &src, int tx, int ty, const IRect &sub, fl
       float rgb[3] = {unorm8(d[0]), unorm8(d[1]), unorm8(d[2])};
       float ab = unorm8(d[3]);
       float cs[3] = {unorm8(s[0]), unorm8(s[1]), unorm8(s[2])};
+      if (bi) {
+        as *= blend_if_weight(*bi, cs, 1.0f, rgb, ab);
+        if (as == 0.0f) {
+          continue;
+        }
+      }
       composite_pixel_t<M>(rgb, ab, cs, as, fill, sub.x + x, y);
       d[0] = quantize8(rgb[0]);
       d[1] = quantize8(rgb[1]);
@@ -53,7 +60,8 @@ void merge_span(Tile &dst, const Tile &src, int tx, int ty, const IRect &sub, fl
 template <BlendMode M, bool Masked>
 void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict cb, float *__restrict ca,
                    const std::uint8_t *__restrict src, const std::uint8_t *__restrict lo,
-                   const std::uint8_t *__restrict km, int n, float opacity, float fill, int x0, int y) {
+                   const std::uint8_t *__restrict km, int n, float opacity, float fill, int x0, int y,
+                   const BlendIf *bi) {
   (void)fill;
   (void)x0;
   (void)y;
@@ -96,6 +104,15 @@ void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict
     float *g = cg + base;
     float *b = cb + base;
     float *a = ca + base;
+    if (bi) {
+      for (int i = 0; i < m; ++i) {
+        if (sa[i] > 0.0f) {
+          const float own[3] = {sr[i], sg[i], sb[i]};
+          const float under[3] = {r[i], g[i], b[i]};
+          sa[i] *= blend_if_weight(*bi, own, 1.0f, under, a[i]);
+        }
+      }
+    }
     if constexpr (M == BlendMode::Dissolve) {
       for (int i = 0; i < m; ++i) {
         sa[i] = dissolve_noise(x0 + base + i, y) < sa[i] ? 1.0f : 0.0f;
@@ -138,7 +155,8 @@ void composite_row(float *__restrict cr, float *__restrict cg, float *__restrict
 
 template <BlendMode M>
 void composite_span(float *acc, int acc_w, std::size_t plane, const IRect &origin, const Tile &src, const Tile *low,
-                    int tx, int ty, const IRect &sub, float opacity, float fill, const MaskTile *mask) {
+                    int tx, int ty, const IRect &sub, float opacity, float fill, const MaskTile *mask,
+                    const BlendIf *bi) {
   if constexpr (!fill_special(M)) {
     opacity *= fill;
     fill = 1.0f;
@@ -151,10 +169,10 @@ void composite_span(float *acc, int acc_w, std::size_t plane, const IRect &origi
     if (mask) {
       composite_row<M, true>(r, r + plane, r + 2 * plane, r + 3 * plane, tile_at(src, tx, ty, sub.x, y), lo,
                              mask_row(*mask, sub.x - tx * kTileSize, y - ty * kTileSize), sub.w, opacity, fill, sub.x,
-                             y);
+                             y, bi);
     } else {
       composite_row<M, false>(r, r + plane, r + 2 * plane, r + 3 * plane, tile_at(src, tx, ty, sub.x, y), lo, nullptr,
-                              sub.w, opacity, fill, sub.x, y);
+                              sub.w, opacity, fill, sub.x, y, bi);
     }
   }
 }
@@ -178,10 +196,11 @@ void interleave_row(const std::uint8_t *__restrict q, std::uint8_t *__restrict o
   }
 }
 
-using MergeFn = void (*)(Tile &, const Tile &, int, int, const IRect &, float, float, const MaskTile *);
+using MergeFn = void (*)(Tile &, const Tile &, int, int, const IRect &, float, float, const MaskTile *,
+                         const BlendIf *);
 
 using CompositeFn = void (*)(float *, int, std::size_t, const IRect &, const Tile &, const Tile *, int, int,
-                             const IRect &, float, float, const MaskTile *);
+                             const IRect &, float, float, const MaskTile *, const BlendIf *);
 
 MergeFn select_merge(BlendMode mode) {
   return dispatch_blend(mode, [](auto m) -> MergeFn { return &merge_span<decltype(m)::value>; });
@@ -241,8 +260,15 @@ void adjust_span(float *acc, std::size_t plane, const IRect &sub, int tx, int ty
         const std::uint8_t q[3] = {quantize8(rgb[0]), quantize8(rgb[1]), quantize8(rgb[2])};
         map.apply(q, target);
       }
+      float k_if = k;
+      if (entry.blend_if) {
+        k_if *= blend_if_weight(*entry.blend_if, target, 1.0f, rgb, 1.0f);
+        if (k_if <= 0.0f) {
+          continue;
+        }
+      }
       float opaque = 1.0f;
-      composite_pixel(entry.mode, rgb, opaque, target, k, entry.fill, sub.x + x, y);
+      composite_pixel(entry.mode, rgb, opaque, target, k_if, entry.fill, sub.x + x, y);
       acc[i] = rgb[0];
       acc[i + plane] = rgb[1];
       acc[i + 2 * plane] = rgb[2];
@@ -263,6 +289,9 @@ void end_group(float *acc, const float *back, std::size_t plane, const IRect &su
     float a = back[i + 3 * plane];
     const float src[3] = {acc[i], acc[i + plane], acc[i + 2 * plane]};
     const float sa = acc[i + 3 * plane];
+    if (group.blend_if) {
+      o *= blend_if_weight(*group.blend_if, src, sa, rgb, a);
+    }
     if (group.isolated) {
       if (sa * o > 0.0f) {
         composite_pixel(group.mode, rgb, a, src, sa * o, 1.0f, sub.x + x, sub.y + y);
@@ -349,12 +378,12 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
         a[i] = keep[i] > 0.0f ? 1.0f : 0.0f;
       }
       active.fns[li](acc.data(), sub.w, plane, sub, *tile, low, tx, ty, part, active.layers[li].opacity,
-                   active.layers[li].fill, mask);
+                   active.layers[li].fill, mask, active.layers[li].blend_if);
       std::copy(keep.begin(), keep.end(), a);
       continue;
     }
     active.fns[li](acc.data(), sub.w, plane, sub, *tile, low, tx, ty, part, active.layers[li].opacity,
-                   active.layers[li].fill, mask);
+                   active.layers[li].fill, mask, active.layers[li].blend_if);
   }
   if (deep) {
     for (int y = sub.y; y < sub.bottom(); ++y) {
@@ -385,7 +414,7 @@ void composite_span_out(const ActiveLayers &active, int tx, int ty, const IRect 
 }
 
 IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, ThreadPool &pool, const Mask *mask,
-                 std::uint8_t mask_value, float fill) {
+                 std::uint8_t mask_value, float fill, const BlendIf *blend_if) {
   if (opacity <= 0.0f) {
     return {};
   }
@@ -415,7 +444,7 @@ IRect merge_onto(Raster &dst, const Raster &src, float opacity, BlendMode mode, 
   pool.parallel_for(spans.size(), [&](std::size_t i) {
     const TileSpan &s = spans[i];
     Tile &tile = dst.writable(s.tx, s.ty);
-    fn(tile, *src.tile(s.tx, s.ty), s.tx, s.ty, s.sub, opacity, fill, masks[i]);
+    fn(tile, *src.tile(s.tx, s.ty), s.tx, s.ty, s.sub, opacity, fill, masks[i], blend_if);
     dst.finish(s.tx, s.ty);
   });
   IRect out;

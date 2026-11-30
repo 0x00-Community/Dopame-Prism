@@ -4,6 +4,7 @@ import type { GradientWire } from './gradient.ts'
 import type {
   FillLayerWire,
   AdjustKind,
+  BlendIfWire,
   BlendMode,
   LayerLocks,
   LayerStyleSpec,
@@ -117,6 +118,7 @@ export interface OpArgs {
   'layer.via_copy': { readonly cut?: boolean; readonly fill?: Rgba; readonly name?: string }
   'pixels.paste': { readonly rect: Rect; readonly name?: string; readonly index?: number; readonly mask?: 'selection' | 'selection_inverse' }
   'layer.fill.set': { readonly fill: number }
+  'layer.blend_if.set': { readonly blend_if: BlendIfWire | null }
   'layer.locks.set': Partial<LayerLocks>
   'adjustment.create': { readonly kind: AdjustKind; readonly lut?: readonly number[]; readonly name?: string; readonly index?: number } & Readonly<Record<string, unknown>>
   'adjustment.update': { readonly kind: AdjustKind; readonly lut?: readonly number[] } & Readonly<Record<string, unknown>>
@@ -563,6 +565,7 @@ const OP_TABLE: Record<OpName, true> = {
   'layer.via_copy': true,
   'pixels.paste': true,
   'layer.fill.set': true,
+  'layer.blend_if.set': true,
   'layer.locks.set': true,
   'adjustment.create': true,
   'adjustment.update': true,

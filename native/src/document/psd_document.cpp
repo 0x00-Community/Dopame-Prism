@@ -1,6 +1,7 @@
 #include "editor/document/psd_document.hpp"
 
 #include "editor/base/endian.hpp"
+#include "editor/document/blend_if_args.hpp"
 #include "editor/document/layer_tree.hpp"
 #include "editor/document/psd_layers.hpp"
 #include "editor/document/psd_smart.hpp"
@@ -298,6 +299,14 @@ std::uint8_t label_from_psd(const PsdLayer &l) {
     }
   }
   return 0;
+}
+
+void put_blend_ranges(PsdOutLayer &out, const Layer &layer) {
+  if (layer.blend_if.is_default()) {
+    return;
+  }
+  out.blend_ranges.assign(40, 0);
+  blend_if_to_psd(layer.blend_if, out.blend_ranges.data());
 }
 
 void put_label(std::vector<PsdBlock> &blocks, std::uint8_t label) {
@@ -614,6 +623,19 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
   if (psd.color_mode == 2) {
     report.preserved("Indexed Color mode (" + std::to_string(psd.palette.size()) + " colors)");
   }
+  auto ranges_of = [&](const PsdLayer &l) {
+    BlendIf bi = blend_if_from_psd(l.blend_ranges.data(), l.blend_ranges.size());
+    if (psd.color_mode == 3 || bi.is_default()) {
+      return bi;
+    }
+    if (psd.color_mode == 1) {
+      BlendIf gray;
+      gray.ranges[kBlendIfGray] = bi.ranges[kBlendIfRed];
+      return gray;
+    }
+    report.degraded("layer " + quoted(l.name) + ": Blend If ranges of this color mode are not applied");
+    return BlendIf{};
+  };
   auto new_layer = [&](const std::string &name) {
     Layer layer;
     layer.id = "L" + std::to_string(++next_layer_id);
@@ -710,6 +732,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       group.color_label = label_from_psd(l);
       group.visible = l.visible;
       group.opacity = l.opacity / 255.0;
+      group.blend_if = ranges_of(l);
       group.locks = locks_from_protect(l.protect);
       group.generation = ++generation_clock;
       group.raster = Raster(w, h);
@@ -738,6 +761,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
       layer.parent = open.empty() ? "" : open.back();
       layer.visible = l.visible;
       layer.opacity = l.opacity / 255.0;
+      layer.blend_if = ranges_of(l);
       layer.locks = locks_from_protect(l.protect);
       layer.clipped = l.clipping;
       layer.adjust = adj.params;
@@ -767,6 +791,7 @@ Json import_psd(const PsdDocument &psd, DocState &state, std::uint64_t &next_lay
     layer.visible = l.visible;
     layer.opacity = l.opacity / 255.0;
     layer.fill = l.fill / 255.0;
+    layer.blend_if = ranges_of(l);
     layer.locks = locks_from_protect(l.protect);
     if (!blend_from_key(l.blend_key, layer.blend)) {
       report.degraded("layer " + name + ": blend mode '" + l.blend_key + "' replaced by Normal");
@@ -1026,6 +1051,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       folder.opacity = static_cast<std::uint8_t>(std::lround(std::clamp(layer.opacity, 0.0, 1.0) * 255.0));
       folder.blend_key = layer.pass_through ? "pass" : key_from_blend(layer.blend);
       folder.protect = protect_from_locks(layer.locks);
+      put_blend_ranges(folder, layer);
       attach_mask(folder, layer);
       put_label(folder.blocks, layer.color_label);
       kept.attach(folder, layer);
@@ -1048,6 +1074,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
       a.blend_key = key_from_blend(layer.blend);
       a.clipping = layer.clipped;
       a.protect = protect_from_locks(layer.locks);
+      put_blend_ranges(a, layer);
       a.blocks = std::move(blocks);
       attach_mask(a, layer);
       for (const std::string &note : notes) {
@@ -1068,6 +1095,7 @@ Json export_psd(const DocState &state, const std::vector<CompositeLayer> &visibl
     o.clipping = layer.clipped;
     o.fill = static_cast<std::uint8_t>(std::lround(std::clamp(layer.fill, 0.0, 1.0) * 255.0));
     o.protect = protect_from_locks(layer.locks);
+    put_blend_ranges(o, layer);
     put_label(o.blocks, layer.color_label);
     const bool style_kept = kept.attach(o, layer);
     if (layer.style && layer.style->any_enabled()) {

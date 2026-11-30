@@ -114,6 +114,12 @@ export const LAYER_COLORS: readonly { readonly id: LayerColor; readonly label: s
   { id: 'gray', label: 'Gray', css: '#7a7a7a' },
 ]
 
+export type BlendRangeWire = readonly [number, number, number, number]
+
+export type BlendIfChannel = 'gray' | 'red' | 'green' | 'blue'
+
+export type BlendIfWire = Partial<Record<BlendIfChannel, { readonly this?: BlendRangeWire; readonly under?: BlendRangeWire }>>
+
 export interface LayerNode {
   readonly id: string
   readonly kind: string
@@ -147,6 +153,7 @@ export interface LayerNode {
   }
   readonly text?: TextSpec
   readonly fill?: number
+  readonly blend_if?: BlendIfWire
   readonly clipped?: boolean
   readonly style?: LayerStyleSpec
   readonly shape?: ShapeSpecWire
@@ -700,7 +707,7 @@ export type MacroCommand =
   | { readonly kind: 'select'; readonly command: 'all' | 'deselect' | 'inverse' }
   | { readonly kind: 'feather'; readonly radius: number }
   | { readonly kind: 'transform'; readonly label: string; readonly matrix: readonly number[] }
-  | { readonly kind: 'layerStyle'; readonly style: LayerStyleSpec | null; readonly fill: number; readonly opacity: number }
+  | { readonly kind: 'layerStyle'; readonly style: LayerStyleSpec | null; readonly fill: number; readonly opacity: number; readonly blendIf?: BlendIfWire | null }
   | { readonly kind: 'adjustmentEdit'; readonly adj: Adjustment }
 
 export interface MacroStep {

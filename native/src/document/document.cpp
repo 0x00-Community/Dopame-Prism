@@ -2,6 +2,7 @@
 
 #include "editor/base/hex.hpp"
 #include "editor/document/adjust_args.hpp"
+#include "editor/document/blend_if_args.hpp"
 #include "editor/document/fill_layer_args.hpp"
 #include "editor/document/gradient_args.hpp"
 #include "editor/document/layer_tree.hpp"
@@ -493,6 +494,9 @@ Json layer_json(const DocState &state, std::size_t i) {
     out["adjustment"] = adjust_json(*layer.adjust);
   }
   out["fill"] = layer.fill;
+  if (!layer.blend_if.is_default()) {
+    out["blend_if"] = blend_if_json(layer.blend_if);
+  }
   if (!layer.link.empty()) {
     out["link"] = layer.link;
   }
