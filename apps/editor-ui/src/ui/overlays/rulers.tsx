@@ -7,7 +7,19 @@ import { trackGuide } from '../viewport/gestures/guide.ts'
 
 export const RULER = 16
 
-function draw(canvas: HTMLCanvasElement | null, horizontal: boolean, length: number, zoom: number, pan: number, mark: number | null): void {
+const LABEL_WIDTHS = new Map<string, number>()
+
+function labelWidth(ctx: CanvasRenderingContext2D, label: string): number {
+  let w = LABEL_WIDTHS.get(label)
+  if (w === undefined) {
+    w = ctx.measureText(label).width
+    if (LABEL_WIDTHS.size > 4096) LABEL_WIDTHS.clear()
+    LABEL_WIDTHS.set(label, w)
+  }
+  return w
+}
+
+function draw(canvas: HTMLCanvasElement | null, horizontal: boolean, length: number, zoom: number, pan: number): void {
   if (!canvas) return
   const dpr = viewport.dpr
   const w = Math.max(1, Math.round((horizontal ? length : RULER) * dpr))
@@ -46,25 +58,12 @@ function draw(canvas: HTMLCanvasElement | null, horizontal: boolean, length: num
         ctx.save()
         ctx.translate(9, at + 2)
         ctx.rotate(-Math.PI / 2)
-        ctx.fillText(label, -ctx.measureText(label).width, 0)
+        ctx.fillText(label, -labelWidth(ctx, label), 0)
         ctx.restore()
       }
     }
   }
   ctx.stroke()
-  if (mark !== null) {
-    ctx.strokeStyle = '#d8d8d8'
-    ctx.beginPath()
-    const at = Math.round(origin + mark * zoom) + 0.5
-    if (horizontal) {
-      ctx.moveTo(at, 0)
-      ctx.lineTo(at, RULER)
-    } else {
-      ctx.moveTo(0, at)
-      ctx.lineTo(RULER, at)
-    }
-    ctx.stroke()
-  }
   ctx.fillStyle = '#1d1d1d'
   if (horizontal) ctx.fillRect(0, RULER - 1, length, 1)
   else ctx.fillRect(RULER - 1, 0, 1, length)
@@ -74,12 +73,26 @@ export function Rulers({ point }: { point: { x: number; y: number } | null }) {
   const doc = useDoc()
   const top = useRef<HTMLCanvasElement>(null)
   const left = useRef<HTMLCanvasElement>(null)
+  const drawn = useRef({ top: '', left: '' })
   useEffect(() => {
     if (!doc) return
-    draw(top.current, true, viewport.width, doc.view.zoom, doc.view.panX, point?.x ?? null)
-    draw(left.current, false, viewport.height, doc.view.zoom, doc.view.panY, point?.y ?? null)
+    const { zoom, panX, panY } = doc.view
+    const dpr = viewport.dpr
+    const keyTop = `${viewport.width}|${zoom}|${panX}|${dpr}`
+    const keyLeft = `${viewport.height}|${zoom}|${panY}|${dpr}`
+    if (drawn.current.top !== keyTop || top.current?.width === 0) {
+      draw(top.current, true, viewport.width, zoom, panX)
+      drawn.current.top = keyTop
+    }
+    if (drawn.current.left !== keyLeft || left.current?.width === 0) {
+      draw(left.current, false, viewport.height, zoom, panY)
+      drawn.current.left = keyLeft
+    }
   })
   if (!doc) return null
+  const markAt = (v: number | undefined, pan: number) => (v === undefined ? null : Math.round(pan / viewport.dpr + v * doc.view.zoom))
+  const mx = markAt(point?.x, doc.view.panX)
+  const my = markAt(point?.y, doc.view.panY)
   const dragGuide = (axis: 'h' | 'v') => (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return
     const canvas = e.currentTarget.parentElement?.querySelector<HTMLCanvasElement>('.viewport-canvas')
@@ -91,6 +104,8 @@ export function Rulers({ point }: { point: { x: number; y: number } | null }) {
     <>
       <canvas ref={top} className="ruler top" onPointerDown={dragGuide('h')} />
       <canvas ref={left} className="ruler left" onPointerDown={dragGuide('v')} />
+      {mx !== null ? <div className="ruler-mark top" style={{ transform: `translateX(${mx}px)` }} /> : null}
+      {my !== null ? <div className="ruler-mark left" style={{ transform: `translateY(${my}px)` }} /> : null}
       <div className="ruler-corner" />
     </>
   )

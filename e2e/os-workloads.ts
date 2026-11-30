@@ -32,7 +32,7 @@ function parseArgs(argv: readonly string[]): Args {
   const session = flags.get('session') ?? process.env.ACDEV_SESSION ?? ''
   if (!cmd || !session) {
     console.error(
-      'usage: bun e2e/os-workloads.ts <probe|pointer|remove|quick|draw|selmask|lasso|tabs|pan|frames|open> --session <pid> [--runs n] [--out file] [--file path] [--tool key] [--marker text] [--radius r] [--max-p99 ms]',
+      'usage: bun e2e/os-workloads.ts <probe|pointer|hover|remove|quick|draw|selmask|lasso|tabs|pan|frames|open> --session <pid> [--runs n] [--out file] [--file path] [--tool key] [--marker text] [--radius r] [--max-p99 ms]',
     )
     process.exit(2)
   }
@@ -233,6 +233,73 @@ async function pointerRuns(): Promise<void> {
   console.log(`total foreign samples ${foreign} in ${report.length} gestures; frames ${JSON.stringify(frameStats(frames))}`)
 }
 
+const BUSY = `(() => {
+  const w = window
+  if (w.__busy) { w.__busy.on = false }
+  const s = { on: true, busy: 0, gaps: [], since: performance.now() }
+  const ch = new MessageChannel()
+  let last = performance.now()
+  ch.port1.onmessage = () => {
+    const t = performance.now()
+    const gap = t - last
+    if (gap > 1) { s.busy += gap; s.gaps.push(+gap.toFixed(2)) }
+    last = performance.now()
+    if (s.on) ch.port2.postMessage(0)
+  }
+  ch.port2.postMessage(0)
+  w.__busy = s
+  return 'busy probe'
+})()`
+
+const CANVAS2D = `(() => {
+  const w = window
+  const P = CanvasRenderingContext2D.prototype
+  if (!w.__c2d) {
+    const s = { calls: 0, ms: 0 }
+    for (const name of ['fillText', 'measureText', 'stroke', 'fillRect', 'clearRect', 'beginPath', 'moveTo', 'lineTo']) {
+      const f = P[name]
+      P[name] = function (...a) { const t = performance.now(); try { return f.apply(this, a) } finally { s.calls++; s.ms += performance.now() - t } }
+    }
+    w.__c2d = s
+  }
+  w.__c2d.calls = 0
+  w.__c2d.ms = 0
+  return 'canvas2d probe'
+})()`
+
+async function hover(): Promise<void> {
+  const runs = num('runs', 3)
+  const n = num('points', 300)
+  const wait = num('wait', 8)
+  if (!page<boolean>("!!document.querySelector('.ruler.top')")) {
+    press('r', 'Meta')
+    await sleep(500)
+  }
+  const box = viewport()
+  const rows: string[] = []
+  for (let r = 1; r <= runs; r++) {
+    const pts = path(flag('path', 'wave'), box, n, r * 0.7)
+    const ev: InputEvent[] = []
+    for (const p of pts) ev.push({ type: 'move', x: p[0], y: p[1] }, { type: 'wait', ms: wait })
+    page<string>(CANVAS2D)
+    page<string>(BUSY)
+    const t0 = Date.now()
+    input(ev)
+    await sleep(300)
+    const c2d = page<{ calls: number; ms: number }>('window.__c2d')
+    const res = page<{ busy: number; gaps: number[]; since: number; now: number }>('(() => { const s = window.__busy; s.on = false; return { busy: s.busy, gaps: s.gaps, since: s.since, now: performance.now() } })()')
+    const span = res.now - res.since
+    const gaps = [...res.gaps].sort((a, b) => a - b)
+    const pct = (q: number) => gaps[Math.min(gaps.length - 1, Math.floor(q * gaps.length))] ?? 0
+    const row = `hover ${r}: ${n} moves in ${Date.now() - t0} ms wall, page busy ${res.busy.toFixed(0)} ms of ${span.toFixed(0)} ms (${((100 * res.busy) / span).toFixed(1)} %), gaps>1ms ${gaps.length}, p50 ${pct(0.5)} p95 ${pct(0.95)} max ${gaps[gaps.length - 1] ?? 0} ms; canvas 2D calls ${c2d.calls} taking ${c2d.ms.toFixed(1)} ms`
+    rows.push(row)
+    console.log(row)
+    await sleep(num('gap', 500))
+  }
+  const out = flag('out', '')
+  if (out) writeFileSync(out, `${rows.join('\n')}\n`)
+}
+
 async function drawLoad(tool: string, marker: string | null, kind: string, n: number, runs: number, gap: number, after: (() => void) | null): Promise<void> {
   if (tool) await selectTool(tool, marker)
   page<string>(PROBE)
@@ -407,6 +474,10 @@ async function main(): Promise<void> {
       break
     case 'pan':
       await pan()
+      break
+    case 'hover':
+      if (args.flags.has('tool')) await selectTool(flag('tool', ''), args.flags.get('marker') ?? null)
+      await hover()
       break
     default:
       throw new Error(`unknown command ${args.cmd}`)

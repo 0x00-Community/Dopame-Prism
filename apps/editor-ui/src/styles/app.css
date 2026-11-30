@@ -1852,6 +1852,25 @@ button.small {
   height: 100%;
 }
 
+.ruler-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: var(--text);
+}
+
+.ruler-mark.top {
+  width: 1px;
+  height: 15px;
+}
+
+.ruler-mark.left {
+  width: 15px;
+  height: 1px;
+}
+
 .ruler-corner {
   position: absolute;
   left: 0;
@@ -5661,15 +5680,13 @@ input:disabled {
 .blend-if {
   display: flex;
   flex-direction: column;
-  gap: var(--s3);
-  margin-top: var(--s4);
+  gap: var(--s4);
 }
 
 .blend-if-slider {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
-  margin-left: var(--s5);
 }
 
 .blend-if-values {

@@ -1,0 +1,35 @@
+M364 ruler redraw: pointer hover over the canvas (no button), rulers shown, Move tool,
+1024x1024 two-layer document (sky-photo.psd), 300 moves 8 ms apart per run.
+Runtime build/acdev-next (acdev-next-latest), Bun 1.4.5 backend, Apple M4 (10 cores).
+Command: bun e2e/os-workloads.ts hover --session <pid> --runs 3 --points 300 --wait 8
+"page busy" = sum of gaps > 1 ms between MessageChannel pings (time the page thread ran other tasks).
+"canvas 2D" = CanvasRenderingContext2D fillText/measureText/stroke/fillRect/clearRect/beginPath/moveTo/lineTo, wrapped and timed.
+Variants alternated in one dev session (rulers.tsx swapped, page reloaded, PSD reopened):
+main = rulers.tsx of 8a1b9d1, new = M364.
+
+round 1 main (load 23.5 / 36.1 / 34.6) -- before the canvas 2D probe existed
+hover 1: page busy 2661 ms of 3739 ms (71.2 %), gaps>1ms 375, p50 2.88 p95 27.84 max 95.44 ms
+hover 2: page busy 2885 ms of 3980 ms (72.5 %), gaps>1ms 286, p50 2.68 p95 48.63 max 154.33 ms
+hover 3: page busy 2707 ms of 3753 ms (72.1 %), gaps>1ms 306, p50 2.8 p95 41.6 max 105.79 ms
+round 1 new (load 26.1 / 34.8 / 34.2)
+hover 1: page busy 2772 ms of 3916 ms (70.8 %), gaps>1ms 267, p50 2.73 p95 53.98 max 174.77 ms
+hover 2: page busy 2866 ms of 3948 ms (72.6 %), gaps>1ms 329, p50 2.64 p95 39.55 max 128.15 ms
+hover 3: page busy 2717 ms of 3911 ms (69.5 %), gaps>1ms 235, p50 2.42 p95 54.42 max 167.43 ms
+
+round 2 main
+hover 1: page busy 1470 ms of 4061 ms (36.2 %), p95 7.62 max 31.18 ms; canvas 2D calls 60378 taking 246.0 ms
+hover 2: page busy 1603 ms of 4152 ms (38.6 %), p95 11.42 max 44.41 ms; canvas 2D calls 56561 taking 215.8 ms
+hover 3: page busy 2040 ms of 4096 ms (49.8 %), p95 15.53 max 89.41 ms; canvas 2D calls 46845 taking 245.3 ms
+round 2 new
+hover 1: page busy 1521 ms of 4072 ms (37.3 %), p95 12.69 max 62.65 ms; canvas 2D calls 632 taking 14.3 ms
+hover 2: page busy 1025 ms of 4105 ms (25.0 %), p95 8.5 max 37.96 ms; canvas 2D calls 716 taking 12.1 ms
+hover 3: page busy 1207 ms of 4142 ms (29.1 %), p95 10.71 max 37.71 ms; canvas 2D calls 720 taking 18.5 ms
+
+round 3 main (load 22.95 / 31.7 / 33.1)
+hover 1: page busy 1462 ms of 4028 ms (36.3 %), p95 8.78 max 26.21 ms; canvas 2D calls 61419 taking 230.0 ms
+hover 2: page busy 1535 ms of 4168 ms (36.8 %), p95 9.49 max 33.74 ms; canvas 2D calls 64889 taking 230.8 ms
+hover 3: page busy 1399 ms of 4040 ms (34.6 %), p95 7.91 max 20.92 ms; canvas 2D calls 64889 taking 213.6 ms
+round 3 new (load 23.4 / 31.3 / 32.9)
+hover 1: page busy 1193 ms of 3892 ms (30.6 %), p95 11.73 max 37.09 ms; canvas 2D calls 680 taking 23.0 ms
+hover 2: page busy 143 ms of 3646 ms (3.9 %), p95 3.58 max 6.68 ms; canvas 2D calls 704 taking 21.0 ms
+hover 3: page busy 581 ms of 3818 ms (15.2 %), p95 4.06 max 31.55 ms; canvas 2D calls 700 taking 21.6 ms

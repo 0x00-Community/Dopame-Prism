@@ -132,13 +132,15 @@ function BlendIfSlider({ label, channel, range, onChange }: { label: string; cha
 function BlendIfSection({ value, onChange }: { value: BlendIfWire | null; onChange: (v: BlendIfWire | null) => void }) {
   const [channel, setChannel] = useState<BlendIfChannel>('gray')
   return (
-    <div className="blend-if">
+    <>
       <Field label="Blend If:">
         <Dropdown<BlendIfChannel> value={channel} options={BLEND_IF_CHANNELS.map((c) => ({ id: c, label: BLEND_IF_LABELS[c] }))} width={110} onChange={setChannel} />
       </Field>
-      <BlendIfSlider label="This Layer:" channel={channel} range={rangeOf(value, channel, 'this')} onChange={(r) => onChange(withRange(value, channel, 'this', r))} />
-      <BlendIfSlider label="Underlying Layer:" channel={channel} range={rangeOf(value, channel, 'under')} onChange={(r) => onChange(withRange(value, channel, 'under', r))} />
-    </div>
+      <div className="blend-if">
+        <BlendIfSlider label="This Layer:" channel={channel} range={rangeOf(value, channel, 'this')} onChange={(r) => onChange(withRange(value, channel, 'this', r))} />
+        <BlendIfSlider label="Underlying Layer:" channel={channel} range={rangeOf(value, channel, 'under')} onChange={(r) => onChange(withRange(value, channel, 'under', r))} />
+      </div>
+    </>
   )
 }
 

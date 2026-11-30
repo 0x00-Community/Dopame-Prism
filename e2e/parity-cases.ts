@@ -18,6 +18,7 @@ interface Node {
   readonly blend_mode: string
   readonly opacity: number
   readonly fill?: number
+  readonly blend_if?: Json
   readonly clipped?: boolean
   readonly mask?: Json
   readonly vector_mask?: Json
@@ -265,6 +266,63 @@ const CASES: readonly Case[] = [
     expect: (s) => SPECIAL_EIGHT.filter((m) => count(s, (n) => n.blend_mode === m && Math.abs((n.fill ?? 1) - 0.45) < 0.01) === 0).map((m) => `${m} with fill 0.45 missing`),
   },
   {
+    name: 'blend-if',
+    width: 1024,
+    height: 768,
+    build: async (d) => {
+      await backdrop(d)
+      const bi = (id: string, blend_if: Json) => d.op('layer.blend_if.set', id, { blend_if })
+      const a = await d.layer('this gray split')
+      await d.gradient(a, 0, 0, 1024, 300, [10, 30, 60, 255], [250, 240, 200, 255])
+      await bi(a, { gray: { this: [30, 80, 170, 230] } })
+      await d.op('layer.opacity.set', a, { opacity: 0.9 })
+      const b = await d.layer('under gray and red, multiply')
+      await d.gradient(b, 0, 768, 1024, 0, [200, 40, 160, 255], [30, 220, 90, 200])
+      await bi(b, { gray: { under: [0, 0, 120, 200] }, red: { under: [20, 60, 255, 255] } })
+      await d.op('layer.blend.set', b, { mode: 'multiply' })
+      const c = await d.layer('this green and blue, color dodge fill')
+      await d.gradient(c, 1024, 0, 0, 768, [90, 250, 30, 255], [10, 20, 240, 160])
+      await bi(c, { green: { this: [0, 0, 100, 180] }, blue: { this: [40, 40, 255, 255] } })
+      await d.commit([
+        { op: 'layer.blend.set', target_id: c, args: { mode: 'color-dodge' } },
+        { op: 'layer.fill.set', target_id: c, args: { fill: 0.45 } },
+      ])
+      const inner = await d.layer('in isolated group', [240, 200, 40, 230])
+      const g = await d.added('layer.group', inner, { name: 'isolated group' })
+      await d.op('layer.blend.set', g, { mode: 'normal' })
+      await bi(g, { blue: { under: [0, 50, 200, 255] } })
+      const pass = await d.layer('in pass-through group')
+      await d.gradient(pass, 0, 0, 0, 768, [255, 255, 255, 255], [0, 0, 0, 255])
+      const p = await d.added('layer.group', pass, { name: 'pass-through group' })
+      await bi(p, { gray: { this: [0, 0, 60, 140] } })
+      const adj = await d.added('adjustment.create', null, { kind: 'hue_saturation', hue: 120, saturation: 40, lightness: 0, name: 'hue under' })
+      await bi(adj, { gray: { under: [0, 0, 100, 160] } })
+      const base = await d.layer('clip base')
+      await d.op('selection.set', null, { mode: 'replace', shape: { kind: 'ellipse', x: 200, y: 120, w: 600, h: 500 }, antialias: true, feather: 0 })
+      await d.op('fill.apply', base, { color: [40, 160, 90, 220] })
+      await d.op('selection.clear', null, {})
+      await bi(base, { gray: { under: [60, 110, 255, 255] } })
+      const clipped = await d.layer('clipped screen')
+      await d.gradient(clipped, 0, 0, 1024, 768, [255, 120, 0, 255], [0, 80, 255, 120])
+      await d.commit([
+        { op: 'layer.blend.set', target_id: clipped, args: { mode: 'screen' } },
+        { op: 'layer.clip.set', target_id: clipped, args: { clipped: true } },
+      ])
+      await bi(clipped, { red: { this: [0, 0, 180, 250] } })
+      const dis = await d.layer('dissolve')
+      await d.gradient(dis, 0, 0, 1024, 768, [255, 0, 80, 255], [0, 255, 80, 255])
+      await d.commit([
+        { op: 'layer.blend.set', target_id: dis, args: { mode: 'dissolve' } },
+        { op: 'layer.opacity.set', target_id: dis, args: { opacity: 0.6 } },
+      ])
+      await bi(dis, { gray: { under: [0, 0, 90, 140] } })
+    },
+    expect: (s) => {
+      const n = count(s, (x) => x.blend_if !== undefined)
+      return n === 9 ? [] : [`expected 9 layers with Blend If, found ${n}`]
+    },
+  },
+  {
     name: 'clipping',
     width: 1024,
     height: 768,
@@ -475,7 +533,7 @@ const CASES: readonly Case[] = [
   },
 ]
 
-const KEPT = ['kind', 'blend_mode', 'opacity', 'fill', 'clipped', 'visible', 'mask', 'vector_mask', 'style', 'adjustment'] as const
+const KEPT = ['blend_if', 'kind', 'blend_mode', 'opacity', 'fill', 'clipped', 'visible', 'mask', 'vector_mask', 'style', 'adjustment'] as const
 
 function roundTripChanges(a: Snapshot, b: Snapshot): string[] {
   const out: string[] = []
