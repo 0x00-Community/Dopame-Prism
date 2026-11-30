@@ -4,7 +4,7 @@ import * as actions from '../../actions/index.ts'
 import { useApp, useDoc } from '../../state/store.ts'
 import { bounds, caretAt, layoutText, rememberLayout, selectionRects, type TextLayout } from '../../paint/text.ts'
 import { perf } from '../../platform/perf.ts'
-import type { TextSpec } from '../../model/types.ts'
+import type { Rect, TextSpec } from '../../model/types.ts'
 
 const MAX_SCALE = 4
 const MAX_PIXELS = 24_000_000
@@ -27,16 +27,25 @@ function picture(layout: TextLayout, rgba: Uint8Array): HTMLCanvasElement | null
   return c
 }
 
-function useWorkerLayout(spec: TextSpec | null, viewScale: number): Shown | null {
+function useWorkerLayout(spec: TextSpec | null, viewScale: number, view: { panX: number; panY: number; rotated: boolean }): Shown | null {
   const [shown, setShown] = useState<Shown | null>(null)
-  const pending = useRef<{ busy: boolean; next: { spec: TextSpec; scale: number; key: string } | null }>({ busy: false, next: null })
+  const pending = useRef<{ busy: boolean; next: { spec: TextSpec; scale: number; key: string; clip?: Rect } | null }>({ busy: false, next: null })
   const area = spec ? Math.max(1, bounds(spec).w * bounds(spec).h) : 1
-  const scale = Math.min(MAX_SCALE, viewScale, Math.sqrt(MAX_PIXELS / area))
-  const key = spec ? `${scale}|${JSON.stringify(spec)}` : ''
+  const scale = view.rotated ? Math.min(MAX_SCALE, viewScale, Math.sqrt(MAX_PIXELS / area)) : Math.min(MAX_SCALE, viewScale)
+  const k = scale / viewScale
+  const clip: Rect | undefined = view.rotated
+    ? undefined
+    : {
+        x: Math.floor(-view.panX * k) - 2,
+        y: Math.floor(-view.panY * k) - 2,
+        w: Math.ceil(actions.viewport.width * actions.viewport.dpr * k) + 4,
+        h: Math.ceil(actions.viewport.height * actions.viewport.dpr * k) + 4,
+      }
+  const key = spec ? `${scale}|${JSON.stringify(clip)}|${JSON.stringify(spec)}` : ''
   useEffect(() => {
     if (!spec) return
     const q = pending.current
-    q.next = { spec, scale, key }
+    q.next = { spec, scale, key, ...(clip ? { clip } : {}) }
     if (q.busy) return
     const pump = async () => {
       q.busy = true
@@ -44,7 +53,7 @@ function useWorkerLayout(spec: TextSpec | null, viewScale: number): Shown | null
         const job = q.next
         q.next = null
         try {
-          const { layout, rgba } = await layoutText(job.spec, job.scale, true)
+          const { layout, rgba } = await layoutText(job.spec, job.scale, true, job.clip)
           if (job.scale !== 1) void layoutText(job.spec, 1, false).then((r) => rememberLayout(job.spec, r.layout)).catch(() => undefined)
           else rememberLayout(job.spec, layout)
           if (!q.next) setShown({ key: job.key, layout, image: picture(layout, rgba) })
@@ -67,7 +76,7 @@ export function TextOverlay() {
   const [blink, setBlink] = useState(true)
   const dpr = actions.viewport.dpr
   const viewScale = doc ? doc.view.zoom * dpr : 1
-  const shown = useWorkerLayout(edit?.spec ?? null, viewScale)
+  const shown = useWorkerLayout(edit?.spec ?? null, viewScale, { panX: doc?.view.panX ?? 0, panY: doc?.view.panY ?? 0, rotated: !!doc?.view.rotation })
   const sel = edit?.sel ?? [edit?.spec.content.length ?? 0, edit?.spec.content.length ?? 0]
   useEffect(() => {
     if (!edit) return

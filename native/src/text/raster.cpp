@@ -156,17 +156,27 @@ TextLayout layout_text(const Json &spec, double scale) {
   return text::layout_entry(spec, scale);
 }
 
-TextRaster rasterize_text(const Json &spec, const TextLayout &layout) {
+TextRaster rasterize_text(const Json &spec, const TextLayout &layout, const TextRect *clip) {
   std::lock_guard<std::mutex> lock(text::engine_mutex());
   std::vector<Bitmap> parts;
   parts.reserve(layout.glyphs.size() + layout.decorations.size());
+  auto outside = [&](double x0, double y0, double x1, double y1) {
+    return clip && (x1 < static_cast<double>(clip->x) || y1 < static_cast<double>(clip->y) ||
+                    x0 > static_cast<double>(clip->x + clip->w) || y0 > static_cast<double>(clip->y + clip->h));
+  };
   for (const PlacedGlyph &g : layout.glyphs) {
+    if (outside(g.x - g.size, g.y - 2.0 * g.size, g.x + 2.0 * g.size, g.y + g.size)) {
+      continue;
+    }
     Bitmap b;
     if (render_glyph(g, layout.paints[g.run], b)) {
       parts.push_back(std::move(b));
     }
   }
   for (const TextDecoration &d : layout.decorations) {
+    if (outside(d.x0, d.y0, d.x1, d.y1)) {
+      continue;
+    }
     Bitmap b;
     decoration_cover(d, b);
     if (b.w > 0 && b.h > 0) {
@@ -196,6 +206,12 @@ TextRaster rasterize_text(const Json &spec, const TextLayout &layout) {
     y0 = std::max(y0, static_cast<std::int64_t>(std::floor(by)));
     x1 = std::min(x1, static_cast<std::int64_t>(std::ceil(bx + num(*box, "w", 0.0) * s)));
     y1 = std::min(y1, static_cast<std::int64_t>(std::ceil(by + num(*box, "h", 0.0) * s)));
+  }
+  if (clip) {
+    x0 = std::max(x0, clip->x);
+    y0 = std::max(y0, clip->y);
+    x1 = std::min(x1, clip->x + clip->w);
+    y1 = std::min(y1, clip->y + clip->h);
   }
   if (x1 <= x0 || y1 <= y0) {
     return out;

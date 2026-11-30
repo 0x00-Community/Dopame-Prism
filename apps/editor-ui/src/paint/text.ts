@@ -63,8 +63,8 @@ export interface LaidOut {
   readonly rgba: Uint8Array
 }
 
-export async function layoutText(spec: TextSpec, scale = 1, raster = false): Promise<LaidOut> {
-  const reply = await call<Omit<TextLayout, 'scale'>>('text.layout', { text: spec, scale, raster })
+export async function layoutText(spec: TextSpec, scale = 1, raster = false, clip?: Rect): Promise<LaidOut> {
+  const reply = await call<Omit<TextLayout, 'scale'>>('text.layout', { text: spec, scale, raster, ...(clip ? { clip } : {}) })
   return { layout: { ...reply.result, scale }, rgba: reply.bin }
 }
 

@@ -20,7 +20,7 @@ std::string text_font_dir() { return {}; }
 
 TextLayout layout_text(const Json &, double) { unavailable(); }
 
-TextRaster rasterize_text(const Json &, const TextLayout &) { unavailable(); }
+TextRaster rasterize_text(const Json &, const TextLayout &, const TextRect *) { unavailable(); }
 
 Json text_layout_json(const TextLayout &, const TextRaster *) { unavailable(); }
 

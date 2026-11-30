@@ -294,7 +294,15 @@ Reply text_layout_reply(const Json &payload) {
   if (!raster) {
     return Reply{text_layout_json(layout, nullptr), {}};
   }
-  TextRaster r = rasterize_text(text, layout);
+  TextRect clip;
+  const bool clipped = has_field(payload, "clip");
+  if (clipped) {
+    const Json &c = require_object(payload, "clip");
+    const std::int64_t lim = std::int64_t{1} << 30;
+    clip = {get_int_in(c, "x", -lim, lim), get_int_in(c, "y", -lim, lim), get_int_in(c, "w", 0, lim),
+            get_int_in(c, "h", 0, lim)};
+  }
+  TextRaster r = rasterize_text(text, layout, clipped ? &clip : nullptr);
   Json result = text_layout_json(layout, &r);
   return Reply{std::move(result), blob_from(std::move(r.rgba))};
 }

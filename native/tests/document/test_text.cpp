@@ -453,6 +453,10 @@ TEST(text_create_without_pixels_is_shaped_by_the_worker) {
   CHECK_EQ(laid.binary.size, static_cast<std::size_t>(r["w"].get<int>() * r["h"].get<int>() * 4));
   CHECK_EQ(laid.result()["carets"].size(), std::size_t{5});
   CHECK_EQ(laid.result()["lines"].size(), std::size_t{1});
+  Call clipped = env.call("text.layout", {{"text", t}, {"raster", true}, {"clip", {{"x", 0}, {"y", 0}, {"w", 20}, {"h", 1000}}}});
+  REQUIRE(clipped.ok());
+  CHECK(clipped.result()["rect"]["x"].get<int>() + clipped.result()["rect"]["w"].get<int>() <= 20);
+  CHECK(clipped.result()["rect"]["w"].get<int>() < r["w"].get<int>());
   Call no_pixels = env.call("text.layout", {{"text", t}});
   REQUIRE(no_pixels.ok());
   CHECK_EQ(no_pixels.binary.size, std::size_t{0});

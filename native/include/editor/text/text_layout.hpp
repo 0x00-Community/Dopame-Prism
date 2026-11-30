@@ -69,7 +69,7 @@ void set_text_font_dir(const std::string &dir);
 std::string text_font_dir();
 
 TextLayout layout_text(const Json &spec, double scale);
-TextRaster rasterize_text(const Json &spec, const TextLayout &layout);
+TextRaster rasterize_text(const Json &spec, const TextLayout &layout, const TextRect *clip = nullptr);
 Json text_layout_json(const TextLayout &layout, const TextRaster *raster);
 std::size_t utf16_length(const std::string &utf8);
 
