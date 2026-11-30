@@ -4,6 +4,13 @@
 
 ## 里程碑记录（M1 起，按写作时间累积）
 
+**里程碑 365：PSD 文字图层往返（`TySh` / EngineData）**（PhotoCraft 对照 README C8 第二阶段、04 §6.1 / §10.2，native §6.79，protocol §5.10）：
+
+- **做了什么**：新文件 `psd_text.cpp` 解析和写出 Photoshop 文字引擎的 EngineData，把 `TySh` 读成带 run 的文字图层：内容、逐 run 的字体（PostScript 名经 Worker 字体源解析成家族名和粗 / 斜体）、字号（乘变换缩放）、颜色、字距、基线偏移、仿粗斜体、下划线、删除线；对齐、行距、点 / 框文字、横 / 竖排、抗锯齿、M187 的变形样式。像素仍取文件里的，改了文字才重画。编辑器的文字图层导出为生成的 `TySh`；导入后没改的文字原样写回（`LayerKept.text` 守卫，栅格化也算改）。旋转 / 斜切 / 横纵缩放不同和路径文字仍按像素导入，建模不了的特性逐项报告。改过文字时不写原 `Txt2`，并报告。
+- **验证**（Apple M4，Bun 1.4.5，运行时 `acdev-next-latest`）：`bun run check` 8 步通过，native 586 个测试（新增 `test_psd_text.cpp` 8 个，变异测试 9 种全被抓到）；PSD 语料 `opened` 247、`within3` 93 不变，合成最大差逐文件不变，degraded 269 → 267（逐文件见 native §6.79）。`tools/psd-check.py text`：新建的多 run 文字、11 个语料文件里的文字层原样保存和改 run 后保存，psd-tools 1.11 读出的文字、run 长度、颜色、字号、字体名全部一致（40 项 OK）。
+- **界面**（`/tmp/m365` 的副本上跑 `acdev-next dev`）：打开 `layer_effects.psd`，兼容性对话框列出 `11 type layers with their text, character runs and paragraph settings`；图层面板是 T 缩览图，属性面板显示 Type Layer 与 Character（Arial Black、63 px、行距 75 px、#ffccff）。双击 Satin 的 T 缩览图进入编辑，选中 “Sa”，在选项栏把字号改成 90、在 Character 面板把颜色改成 #00a0ff，提交后 “Sa” 变成 90 px 蓝色、“tin” 不变，Satin 效果照常。另存为 `saved.psd`：报告 `11 type layers with their text and character runs`、`128 Photoshop data blocks … unchanged`，以及 Txt2 未写。psd-tools 读 `saved.psd`：Satin 是 `type`，run 为 `(2, Arial-Black, 90, [0,160,255])`、`(4, Arial-Black, 62.5, [255,204,255])`，其余 10 层原样。在编辑器里重新打开 `saved.psd`：仍是 11 个文字层，提交后与重新打开后的两张截图画布区（1592 × 1270 设备像素）逐像素相同，面板区最大差 1。
+- **没做**：Photoshop 打开我们生成的 `TySh`（`KinsokuSet` / `MojiKumiSet` 为空、无 `Txt2`）没有核对；旋转 / 斜切文字、路径文字、逐段落样式、上下标、大小写、字符缩放、描边、视觉字偶距没有建模；只更新改过的那一项 `Txt2` 没做；Linux（fontconfig 的 PostScript 名查找）只写了代码，没有在 Linux 上跑。
+
 **里程碑 363：换到新上游运行时（`acdev`，O23）**（工作区 `docs/os/o23-editor-on-new-runtime.md`）：
 
 - **换了什么**：上游 CLI 从 `acdev-next` 改名 `acdev`（1.1.0），历史重写过。新包装 `../build/acdev-o22`（CLI 在 `os/topics/o22-runtime-refresh/acdev-next`，运行时 `acdev-next-o22-6377afb-e7a8d08`），`bun run dev:o22` 用它；`bun run dev` 仍是旧的 `acdev-next-8651fb4-f7ac8ab`。SDK 用 `acdev sdk update` 升到 `@acde/api` 1.1.1（只多类型，契约级别仍是 1，旧 CLI 只警告）。`acde.config.jsonc`、页面和 Backend 代码不用改。
