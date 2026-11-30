@@ -397,6 +397,60 @@ RefineOutput refine_selection_tiles(const Mask &selection, const RefineParams &p
   }
   RefineOutput out;
   out.active_tiles = list.size();
+  std::vector<int> cache_index(static_cast<std::size_t>(tx_n) * ty_n, -1);
+  std::vector<std::vector<std::uint8_t>> cache;
+  if (plan.matting && !list.empty()) {
+    const int kh = (plan.halo + kTileSize - 1) / kTileSize;
+    std::vector<std::pair<int, int>> wanted;
+    for (const auto &t : list) {
+      for (int y = std::max(0, t.second - kh); y <= std::min(ty_n - 1, t.second + kh); ++y) {
+        for (int x = std::max(0, t.first - kh); x <= std::min(tx_n - 1, t.first + kh); ++x) {
+          int &slot = cache_index[static_cast<std::size_t>(y) * tx_n + x];
+          if (slot < 0) {
+            slot = static_cast<int>(wanted.size());
+            wanted.emplace_back(x, y);
+          }
+        }
+      }
+    }
+    if (wanted.size() * kTileBytes <= memory_budget / 2) {
+      cache.resize(wanted.size());
+      pool.parallel_for(wanted.size(), [&](std::size_t i) {
+        const IRect r = intersect(selection.tile_rect(wanted[i].first, wanted[i].second), canvas);
+        cache[i].resize(static_cast<std::size_t>(r.w) * r.h * 4);
+        guide(r, cache[i].data(), static_cast<std::size_t>(r.w) * 4);
+      });
+    } else {
+      std::fill(cache_index.begin(), cache_index.end(), -1);
+    }
+  }
+  auto read_guide = [&](const IRect &e, std::uint8_t *dst) {
+    const std::size_t stride = static_cast<std::size_t>(e.w) * 4;
+    if (cache.empty()) {
+      guide(e, dst, stride);
+      return;
+    }
+    for (int ty = e.y / kTileSize; ty <= (e.bottom() - 1) / kTileSize; ++ty) {
+      for (int tx = e.x / kTileSize; tx <= (e.right() - 1) / kTileSize; ++tx) {
+        const IRect r = intersect(selection.tile_rect(tx, ty), canvas);
+        const IRect part = intersect(r, e);
+        const int slot = cache_index[static_cast<std::size_t>(ty) * tx_n + tx];
+        if (part.empty()) {
+          continue;
+        }
+        if (slot < 0) {
+          guide(part, dst + (static_cast<std::size_t>(part.y - e.y) * e.w + (part.x - e.x)) * 4, stride);
+          continue;
+        }
+        const std::vector<std::uint8_t> &tile = cache[static_cast<std::size_t>(slot)];
+        for (int y = part.y; y < part.bottom(); ++y) {
+          std::memcpy(dst + (static_cast<std::size_t>(y - e.y) * e.w + (part.x - e.x)) * 4,
+                      tile.data() + (static_cast<std::size_t>(y - r.y) * r.w + (part.x - r.x)) * 4,
+                      static_cast<std::size_t>(part.w) * 4);
+        }
+      }
+    }
+  };
   Mask alpha = selection;
   Mask band(width, height);
   std::vector<RefineColorTile> color_tiles(decon ? list.size() : 0);
@@ -460,7 +514,7 @@ RefineOutput refine_selection_tiles(const Mask &selection, const RefineParams &p
       }
       if (any) {
         std::vector<std::uint8_t> rgba(n * 4);
-        guide(e, rgba.data(), static_cast<std::size_t>(w) * 4);
+        read_guide(e, rgba.data());
         const Means mm = local_means(known, rgba.data(), w, h, plan.window);
         for (std::size_t i = 0; i < n; ++i) {
           if (!in_band[i]) {
